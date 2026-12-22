@@ -44,6 +44,7 @@ Ajoute au même objet la clé "siret" (14 chiffres du FOURNISSEUR, jamais celui 
 Ajoute la clé "siren" : les 9 chiffres du SIREN du FOURNISSEUR, écrits sans espace. Il est souvent en petits caractères dans le pied de page ou les mentions légales, avec ou sans le mot SIREN (« SIREN », ou « RCS <ville> B » suivi de 9 chiffres) ; jamais celui du client (souvent écrit près de son adresse ou de « N° client ») ; null s'il ne figure pas sur la facture.
 Ajoute la clé "tva" : le n° de TVA intracommunautaire du FOURNISSEUR, écrit sans espace (ex. FR12345678901 ou PL1234567890), jamais celui du client ni d'un tiers (affactureur, transporteur) ; null s'il ne figure pas sur la facture.
 Ajoute la clé "adresse_fournisseur" : l'adresse du FOURNISSEUR (de son agence) en une ligne, ou null.
+Ajoute la clé "depot" : {"adresse":texte,"code_postal":5 chiffres,"ville":texte}, l'adresse du DÉPÔT, de l'AGENCE ou du MAGASIN du vendeur où la marchandise a été prise ou d'où elle est partie, telle qu'imprimée (souvent un cadre « AGENCE », une ligne « Agence de … », « Dépôt de … », « Votre agence », « Enlèvement », « Retrait », « Magasin ») ; cherche d'abord un cadre ou une ligne libellé « Agence ». JAMAIS le siège social (la ligne légale avec « R.C.S. », « capital » ou « Siège social » n'est jamais le dépôt), JAMAIS l'adresse du client, JAMAIS le chantier livré ni un nom de chantier (cadre « Réf/Cli », « CHT … », « Chantier … ») même s'il contient un nom de ville ; un numéro de boîte postale (« CS », « BP », « TSA » suivi de chiffres) n'est jamais le code postal. Si la facture n'imprime que le siège, ou plusieurs dépôts sans dire lequel a servi : null. N'invente rien.
 Ajoute la clé "destinataire" : {"nom":texte ou null,"adresse":texte ou null,"siren":9 chiffres ou null,"siret":14 chiffres ou null,"tva":n° de TVA intracommunautaire du client ou null}, le client à qui la facture est adressée (jamais le fournisseur) ; ce qui n'est pas écrit sur la facture est null.
 Ajoute la clé "contact_fournisseur" : {"nom":texte ou null,"fonction":texte ou null,"telephone":texte ou null,"email":texte ou null}, la personne DE L'ENTREPRISE DU VENDEUR qui suit ce client (chargé de clientèle, commercial, « votre contact », « affaire suivie par »), chaque valeur telle qu'imprimée ; jamais le client ni une personne du client (« commandé par », « contact chantier »), ni un tiers (transporteur, chauffeur, affactureur), jamais le standard ou l'adresse générale du vendeur sans personne nommée ; si aucune personne n'est écrite, mets null ; n'invente rien.
 Le port, l'éco-participation, les autres frais et la remise globale sont chacun une ligne de "lignes" quand ils figurent dans le tableau, avec "frais": true, quantite, unite et prix_unitaire_ht à null ; une remise a un total_ht négatif.
@@ -122,6 +123,79 @@ export function destinataireSur(v) {
   if (tvaClient?.siren) return { nom: texteSur(d.nom, 200), adresse: texteSur(d.adresse, 300), siren: tvaClient.siren, siret: null, tva: tvaClient.tva, siren_origine: 'tva' };
   return { nom: texteSur(d.nom, 200), adresse: texteSur(d.adresse, 300), siren, siret };
 }
+/**
+ * AD1 (22/12/2026) : le DÉPÔT du vendeur (l'endroit où la marchandise a été prise ou d'où elle est partie), rangé à part dans `extraction.depot` ; `fournisseur.adresse` ne change pas.
+ * Clé absente = pas cherché (lecture d'avant AD1, lecteur par code qui ne sait pas le lire) ; null = cherché, rien de sûr ; sinon { adresse, code_postal, ville, source } (source : code, xml, ia).
+ */
+export const SOURCES_DEPOT = Object.freeze(['code', 'xml', 'ia']);
+/** Une ligne légale (siège) : jamais un dépôt (décision du propriétaire du 22/12/2026). */
+export const LIGNE_LEGALE = /\bR\.?\s?C\.?\s?S\b|\bcapital\b|\bsi[eè]ge\b/i;
+/** Une ville comparable : sans casse, accents, tirets ni apostrophes, sans « Cedex … » ni « France » ; « St » = « Saint », « Ste » = « Sainte ». */
+export const villeComparable = (v) => normaliserTexte(String(v ?? '').replace(/['’`]/g, ''))
+  .replace(/\bcedex\b(?: \d+)?/g, ' ').replace(/\bfrance\b/g, ' ').replace(/\bste\b/g, 'sainte').replace(/\bst\b/g, 'saint').replace(/\s+/g, ' ').trim();
+/** Les codes postaux d'une adresse en une ligne : 5 chiffres à part entière, JAMAIS un numéro de boîte postale (« CS 40099 », « BP 12345 », « TSA 10001 », « Cedex 12345 »). */
+export function codesPostauxDe(texte) {
+  const t = String(texte ?? '');
+  return [...t.matchAll(/(?<!\d)\d{5}(?!\d)/g)].filter((m) => !/(?:\b(?:cs|b\.?\s?p\.?|tsa|cedex)|bo[iî]te postale)\s*[:.°n]*\s*$/i.test(t.slice(Math.max(0, m.index - 20), m.index))).map((m) => m[0]);
+}
+/** Vrai si l'adresse en une ligne `texte` porte ce code postal (hors boîte postale) ET cette ville (mots entiers). */
+export function adresseAuLieu(texte, { code_postal: cp, ville }) {
+  const v = villeComparable(ville);
+  return Boolean(cp && v) && codesPostauxDe(texte).includes(cp) && ` ${villeComparable(texte)} `.includes(` ${v} `);
+}
+/**
+ * Le dépôt est-il l'adresse du CLIENT ? Même règle que le contrôle « Destinataire » (js/modules/achatsfactures/controles.js) : RUE en mots entiers ET code postal, jamais la ville seule.
+ * La rue du dépôt = ce qui précède son code postal dans son adresse. Sans rue lue : on ne peut pas dire que c'est le client (le dépôt est gardé).
+ */
+export function depotEstLeClient(adresseClient, { adresse, code_postal: cp }) {
+  const t = String(adresse ?? '');
+  const i = cp ? t.lastIndexOf(cp) : -1;
+  const rue = i > 0 ? villeComparable(t.slice(0, i)) : '';
+  return Boolean(rue && cp) && codesPostauxDe(adresseClient).includes(cp) && ` ${villeComparable(adresseClient)} `.includes(` ${rue} `);
+}
+/**
+ * Contrôle de forme d'un dépôt lu (comme `texteSur`) : code postal de 5 chiffres (jamais un numéro de boîte postale), ville avec une lettre, textes bornés. Rend { depot, avertissement } :
+ * depot = null si la forme n'est pas bonne, si c'est la ligne légale du siège (`depot_est_le_siege`), ou si c'est l'adresse du client (rue ET code postal, `depot_est_le_client`).
+ * La source est TOUJOURS celle que donne l'appelant (jamais celle écrite dans la réponse de l'IA).
+ */
+export function depotSur(v, { source = 'ia', destinataire = null } = {}) {
+  const rien = (avertissement = null) => ({ depot: null, avertissement });
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return rien();
+  const cp = String(v.code_postal ?? '').replace(/\s/g, '');
+  const ville = texteSur(v.ville, 100);
+  const adresse = texteSur(v.adresse, 300);
+  if (!/^\d{5}$/.test(cp) || !ville || !/\p{L}/u.test(ville)) return rien();
+  // Le « code postal » rendu n'est qu'un numéro de boîte postale de l'adresse (« CS 40099 - 04999 Ville ») : pas sûr.
+  if (adresse && adresse.includes(cp) && !codesPostauxDe(adresse).includes(cp)) return rien();
+  if (LIGNE_LEGALE.test(adresse ?? '') || LIGNE_LEGALE.test(ville)) return rien('depot_est_le_siege');
+  if (destinataire?.adresse && depotEstLeClient(destinataire.adresse, { adresse, code_postal: cp })) return rien('depot_est_le_client');
+  return { depot: { adresse: adresse ?? `${cp} ${ville}`, code_postal: cp, ville, source: SOURCES_DEPOT.includes(source) ? source : 'ia' }, avertissement: null };
+}
+/**
+ * Le dépôt d'un Factur-X, dans l'ordre (décisions du propriétaire du 22/12/2026) : (1) le lieu d'expédition du XML (« ShipFromTradeParty ») ; (2) le cadre ou la ligne « Agence » lu par l'IA
+ * quand les lignes ont été lues par l'IA (`depotIa`) ; (3) l'adresse du vendeur du XML, SAUF si c'est celle de la ligne légale du siège imprimée sur le PDF (`depot_est_le_siege`) ; sinon null.
+ * Rend { depot (objet avec sa source, ou null), avertissement }.
+ */
+export function depotDuFacturX({ entete, rangs = [], depotIa = undefined }) {
+  const destinataire = { adresse: entete?.client_adresse ?? null };
+  const essais = [[entete?.expedition_lieu, 'xml'], [depotIa, 'ia']];
+  let avertissement = null;
+  for (const [v, source] of essais) {
+    const r = depotSur(v, { source, destinataire });
+    if (r.depot) return { depot: { ...r.depot, source }, avertissement: null };
+    avertissement ??= r.avertissement;
+  }
+  const r = depotSur(entete?.fournisseur_lieu, { source: 'xml', destinataire });
+  if (!r.depot) return { depot: null, avertissement: avertissement ?? r.avertissement };
+  // La ligne légale du siège tient souvent sur plusieurs rangées : on compare sur la rangée légale ± 2 rangées de la même page. Une rangée libellée « Agence » n'en fait jamais partie
+  // (c'est le dépôt, décision du propriétaire du 22/12/2026 ; mesuré : sinon un négoce dont la ligne « Agence … <ville> » est imprimée juste au-dessus de son « capital » perdait son dépôt).
+  const fenetres = (Array.isArray(rangs) ? rangs : []).flatMap((page) => {
+    const r2 = (Array.isArray(page) ? page : [page]).map((x) => String(x ?? '').replace(/\s*\|\s*/g, ' '));
+    return r2.flatMap((x, i) => (LIGNE_LEGALE.test(x) ? [r2.slice(Math.max(0, i - 2), i + 3).filter((y) => !/\bagence\b/i.test(y)).join(' ')] : []));
+  });
+  if (fenetres.some((x) => adresseAuLieu(x, r.depot))) return { depot: null, avertissement: 'depot_est_le_siege' };
+  return { depot: { ...r.depot, source: 'xml' }, avertissement };
+}
 const EMAIL_SIMPLE = /^[a-z0-9._%+'-]+@[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/i;
 /**
  * B3 (22/12/2026) : le contact du fournisseur lu sur la facture → { nom, fonction, telephone, email } (chacun texte ou null), ou null si rien n'est écrit. Nom 200 caractères au plus,
@@ -176,7 +250,7 @@ const arrondi = (n) => (n === null ? null : Math.round(n * 100) / 100);
  * Met en forme ce que l'IA ou le XML a lu pour la base : { scan, lignes }. `scan` = les colonnes du scan (fournisseur, numero, date_facture, montants, type_document, extraction) ;
  * `lignes` = les lignes pour `remplacer_lignes_facture`. Un montant négatif fait un AVOIR (valeurs absolues). Rien n'est inventé : une valeur illisible devient null.
  */
-export function mettreEnForme(lu, { typeAvoir = false, espace = null, parCode = false } = {}) {
+export function mettreEnForme(lu, { typeAvoir = false, espace = null, parCode = false, sourceDepot = null } = {}) {
   const l = lu && typeof lu === 'object' ? lu : {};
   const ht = nombreSur(l.total_ht); const tva = nombreSur(l.total_tva); const ttc = nombreSur(l.total_ttc);
   const avoir = typeAvoir || [ht, tva, ttc].some((n) => n !== null && n < 0);
@@ -295,6 +369,10 @@ export function mettreEnForme(lu, { typeAvoir = false, espace = null, parCode = 
   const destinataireFinal = inversion
     ? { nom: nomLu, adresse: adresseLue, siren: duClient ? siret.slice(0, 9) : null, siret: duClient && siret.length === 14 ? siret : null }
     : destinataire;
+  // AD1 : le dépôt, seulement si la lecture l'a cherché (clé présente, même à null). Jamais pour une lecture inversée, un fournisseur écarté ou douteux : null (cherché, rien de sûr).
+  const depotLu = Object.hasOwn(l, 'depot')
+    ? (inversion || estLeClient || doute ? { depot: null, avertissement: null } : depotSur(l.depot, { source: sourceDepot ?? (parCode ? 'code' : 'ia'), destinataire: destinataireFinal }))
+    : null;
   const extraction = {
     fournisseur: { nom: nomFournisseur, siret: siretFournisseur, siren: sirenFournisseur, adresse: inversion ? destinataire.adresse : (estLeClient ? null : adresseLue), ...(identite.tva_ue ? { tva_ue: identite.tva_ue } : {}), ...(identite.tva ? { tva: identite.tva } : {}) },
     ...(origine ? { origine_identifiant: origine } : {}),
@@ -305,6 +383,7 @@ export function mettreEnForme(lu, { typeAvoir = false, espace = null, parCode = 
     // B3 : le contact du fournisseur, SEULEMENT si la lecture l'a cherché (clé présente, même à null : « cherché, rien d'écrit ») ; clé absente = « pas cherché ».
     // Jamais pour une lecture inversée ou un fournisseur écarté : le contact lu peut être celui du client.
     ...(contactGarde(l, { inversion, estLeClient, doute, nomsClient: [destinataire.nom, ...nomsEspace] }) ? { contact_fournisseur: contactSur(l.contact_fournisseur) } : {}),
+    ...(depotLu ? { depot: depotLu.depot } : {}),
     numero, date_facture: date, echeance: dateSur(l.echeance), iban, montant_ht: m(ht), montant_tva: m(tva), montant_ttc: m(ttc),
   };
   const forme = {
@@ -315,6 +394,7 @@ export function mettreEnForme(lu, { typeAvoir = false, espace = null, parCode = 
   };
   // Relevés de la lecture de tout le monde, gardés hors des clés visibles (voir `releverParPosition`) : prix bruts imprimés et BL donnés par l'IA, ligne par ligne.
   Object.defineProperty(forme, 'releves', { value: { nbTableau, extras: extrasLignes }, enumerable: false });
+  if (depotLu?.avertissement) Object.defineProperty(forme, 'avertissementsDepot', { value: [depotLu.avertissement], enumerable: false, configurable: true });
   return forme;
 }
 
@@ -527,10 +607,12 @@ async function lireUneFacture({ fichier, modele, modeleSecours, delais, client, 
   if (tri.format === FORMATS.FACTURX) {
     const { entete, lignes: lignesXml, lignes_a_lire_comme_pdf: ia } = tri.lecture;
     const idXml = sirenFacturX(entete);
-    const former = (lignes, frais_pied = []) => mettreEnForme({ ...entete, ...idXml, adresse_fournisseur: entete.fournisseur_adresse, lignes, frais_pied, destinataire: { nom: entete.client, adresse: entete.client_adresse, siret: entete.client_siret } }, { typeAvoir: entete.type_code === '381', espace });
+    // AD1 : `depot` n'est passé qu'à la mise en forme finale (le jugement du modèle principal ne porte que sur les lignes).
+    const former = (lignes, frais_pied = [], depot = undefined) => mettreEnForme({ ...entete, ...idXml, adresse_fournisseur: entete.fournisseur_adresse, lignes, frais_pied, destinataire: { nom: entete.client, adresse: entete.client_adresse, siret: entete.client_siret }, ...(depot === undefined ? {} : { depot }) }, { typeAvoir: entete.type_code === '381', espace, sourceDepot: depot?.source ?? 'xml' });
     let lignes = lignesXml;
     let secours = false;
     let fraisPied = [];
+    let depotIa;
     // Règle propre à un fournisseur de factures électroniques : ses BONS DE LIVRAISON sont lus dans le XML (lignes lues par le XML, sans IA) et repérés sur le PDF. Reconnu par son SIREN seulement.
     const regleBons = !ia ? regleFacturXDuFournisseur({ siren: idXml.siren, siret: entete.fournisseur_siret }, regles) : null;
     const regle = ia ? reconnaitre({ nom: entete.fournisseur, siret: entete.fournisseur_siret }) : regleBons;
@@ -541,9 +623,12 @@ async function lireUneFacture({ fichier, modele, modeleSecours, delais, client, 
       if (r.json === COUPEE) return { ok: false, erreur: ERREUR_REPONSE_COUPEE, format: tri.format, appels, secours: r.secours };
       lignes = Array.isArray(r.json?.lignes) ? r.json.lignes : [];
       fraisPied = Array.isArray(r.json?.frais_pied) ? r.json.frais_pied : [];
+      depotIa = r.json?.depot;
       secours = r.secours;
     }
-    const forme = former(lignes, fraisPied);
+    const depotXml = depotDuFacturX({ entete, rangs: tri.rangs ?? [], depotIa });
+    const forme = former(lignes, fraisPied, depotXml.depot);
+    if (depotXml.avertissement && !depotXml.depot) avertissements.push(depotXml.avertissement);
     if (ia && convertirLignesTtc(forme)) avertissements.push('lignes_lues_en_ttc');
     if (forme.scan.montant_ht !== null && lignesFausses(forme.lignes, forme.scan.montant_ht)) avertissements.push('somme_lignes_differente_ht');
     if (forme.remiseAVerifier) avertissements.push('remise_a_verifier');
@@ -798,6 +883,7 @@ async function completerIbanAdresse({ forme, commun, delais, propres, signaler }
 /** F : ce que la lecture signale est rangé AVEC la facture (extraction), pour être vu à l'écran et par l'assistant. */
 function noter(forme, { avertissements, regle, lecture, ...plus }) {
   if (forme.avertissementsIdentite) { avertissements.push(...forme.avertissementsIdentite.filter((a) => !avertissements.includes(a))); delete forme.avertissementsIdentite; }
+  for (const a of forme.avertissementsDepot ?? []) if (!avertissements.includes(a)) avertissements.push(a);
   if (forme.scan.extraction.fournisseur_ecarte) avertissements.push('fournisseur_est_le_client');
   if (forme.scan.extraction.inversion) avertissements.push('fournisseur_destinataire_inverses');
   if (forme.scan.extraction.fournisseur_doute) avertissements.push(forme.scan.extraction.fournisseur_doute);
@@ -847,8 +933,11 @@ async function lireParCode({ regle, tri, commun, modele, espace, avertissements,
         // Le fournisseur reconnu par le code n'est pas rejugé : l'IA ne relit que les montants et les lignes.
         // B3 : le contact lu par le code passe avant celui de l'IA (même « cherché, rien d'écrit »).
         const avecContact = (j) => (Object.hasOwn(d.lu, 'contact_fournisseur') ? { ...j, contact_fournisseur: d.lu.contact_fournisseur } : j);
-        const avecFournisseur = (j) => avecContact(d.lu.fournisseur ? { ...j, fournisseur: d.lu.fournisseur, siret: d.lu.siret ?? j.siret, adresse_fournisseur: d.lu.adresse_fournisseur ?? j.adresse_fournisseur } : j);
-        const enForme = (j) => { const f = mettreEnForme(avecFournisseur(j), { typeAvoir: d.avoir, espace }); const ttc = convertirLignesTtc(f); return { f, ttc }; };
+        // AD1 : le dépôt lu par le code passe avant celui de l'IA (même « cherché, rien de sûr »).
+        const avecDepot = (j) => (Object.hasOwn(d.lu, 'depot') ? { ...j, depot: d.lu.depot } : j);
+        const avecFournisseur = (j) => avecDepot(avecContact(d.lu.fournisseur ? { ...j, fournisseur: d.lu.fournisseur, siret: d.lu.siret ?? j.siret, adresse_fournisseur: d.lu.adresse_fournisseur ?? j.adresse_fournisseur } : j));
+        const sourceDepot = Object.hasOwn(d.lu, 'depot') ? 'code' : null;   // le dépôt repassé est celui du code
+        const enForme = (j) => { const f = mettreEnForme(avecFournisseur(j), { typeAvoir: d.avoir, espace, sourceDepot }); const ttc = convertirLignesTtc(f); return { f, ttc }; };
         const juger = (j) => { const { f } = enForme(j); return f.scan.numero === d.numero && juste(f); };
         try {
           const r = await lireAvecSecours({ ...commun, consigne, modele, juger, etape: 'lecture' });
@@ -863,7 +952,7 @@ async function lireParCode({ regle, tri, commun, modele, espace, avertissements,
                 // Sauvetage : seules les LIGNES viennent de l'IA ; les totaux, la date, l'échéance, l'IBAN et le client lus par le code (fiables) restent.
                 const lu = d.lu;
                 g = mettreEnForme(avecFournisseur({ ...r.json, total_ht: lu.total_ht ?? r.json.total_ht, total_tva: lu.total_tva ?? r.json.total_tva, total_ttc: lu.total_ttc ?? r.json.total_ttc,
-                  date: lu.date ?? r.json.date, echeance: lu.echeance ?? r.json.echeance, iban: lu.iban ?? r.json.iban, destinataire: lu.destinataire ?? r.json.destinataire }), { typeAvoir: d.avoir, espace });
+                  date: lu.date ?? r.json.date, echeance: lu.echeance ?? r.json.echeance, iban: lu.iban ?? r.json.iban, destinataire: lu.destinataire ?? r.json.destinataire }), { typeAvoir: d.avoir, espace, sourceDepot });
                 lusTtc = convertirLignesTtc(g);
               }
               forme = g; lecture = 'ia';

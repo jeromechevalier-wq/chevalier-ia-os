@@ -9,7 +9,7 @@ import { lirePdf } from '../functions/src/base/lecture-factures/pdf.js';
 import { repererFacture } from '../functions/src/base/lecture-factures/reperes.js';
 import { noterReperesFacture, reperesDeLaLecture, sansCadreDeNumero, NATURE_FACTURE, SQL_REPERES, SQL_LIGNES_POUR_REPERES } from '../functions/src/base/factures-reperes.js';
 import { creerServiceRattrapageReperesFactures, SQL_FACTURE_ET_SCAN, ACTION_RATTRAPER_REPERES_FACTURES } from '../functions/src/base/factures-reperes-rattrapage.js';
-import { NATURES_REPERES, ENTREE_NUMERO, TEXTES_REPERES, reperesLus, indexerReperes, cadresDeLigne, cadresDeBon, cadreDuNumero, cadresAPoser, statutReperes } from '../js/modules/achatsfactures/reperes-facture.js';
+import { NATURES_REPERES, ENTREE_NUMERO, TEXTES_REPERES, reperesLus, indexerReperes, cadresDeLigne, cadresDeBon, cadreDuNumero, cadresAPoser, statutReperes, cadresDeLigneEtDeSonBon, premiereLigneDuBon } from '../js/modules/achatsfactures/reperes-facture.js';
 import { pdfDeRangees, ligne, texte, hautFraction } from './_factures-reperage-pdf.js';
 
 const racine = new URL('..', import.meta.url);
@@ -379,7 +379,9 @@ const brut = (extra = {}) => ({ ligne_id: 'l1', nature: 'ligne', page: 1, x: '0.
 const NUMERO = brut({ nature: 'facture', page: 2, x: '0.600000', y: '0.050000', largeur: '0.200000', hauteur: '0.020000' });
 const INDEX = indexerReperes(reperesLus([brut(), brut({ ligne_id: 'l2', y: '0.3' }), brut({ nature: 'bl', page: 3, y: '0.1' }), brut({ nature: 'chantier', page: 3, y: '0.14' }), NUMERO]));
 
-describe('N7 le cadre du numéro est affiché TOUJOURS, en plus de ceux de la ligne ou du bon choisi', () => {
+// Décision du propriétaire du 22/12/2026 (9 h 40) : le numéro de la facture est surligné PAR DÉFAUT tant que rien n'est choisi ; dès qu'une ligne ou un bon est choisi, SEUL ce choix est surligné.
+// Tests N7, N8, N9 MODIFIÉS par cette décision (jamais supprimés) : avant, le cadre du numéro était posé EN PLUS du choix.
+describe('N7 le cadre du numéro est surligné par défaut, tant que rien n\'est choisi ; un choix le remplace', () => {
   test('N7 la nature « facture » est lue (elle n\'est plus jetée en silence) et a son entrée À PART, pas sous la première ligne', () => {
     assert.ok(NATURES_REPERES.includes('facture'));
     assert.equal(reperesLus([NUMERO]).length, 1);
@@ -389,45 +391,47 @@ describe('N7 le cadre du numéro est affiché TOUJOURS, en plus de ceux de la li
     assert.deepEqual(cadresDeBon(INDEX, 'l1').map((c) => c.role), ['bl', 'chantier'], 'les cadres du bon restent les siens');
     assert.deepEqual(cadreDuNumero(INDEX), [{ page: 2, x: 0.6, y: 0.05, l: 0.2, h: 0.02, role: 'facture', libelle: 'Numéro de la facture' }]);
   });
-  test('N7 à toutes les étapes : sans choix, avec une ligne, avec un bon, le cadre du numéro est dans la liste posée (même forme que les autres : le lecteur le dessine pareil, jaune)', () => {
+  test('N7 à toutes les étapes : sans choix, le cadre du numéro seul ; avec une ligne ou un bon, seulement les siens (même forme que les autres : le lecteur le dessine pareil)', () => {
     const sans = cadresAPoser(INDEX, [], false);
     const ligne1 = cadresAPoser(INDEX, cadresDeLigne(INDEX, 'l2'), true);
     const bon = cadresAPoser(INDEX, cadresDeBon(INDEX, 'l1'), true);
     assert.deepEqual(sans.liste.map((c) => c.role), ['facture']);
-    assert.deepEqual(ligne1.liste.map((c) => c.role), ['ligne', 'facture']);
-    assert.deepEqual(bon.liste.map((c) => c.role), ['bl', 'chantier', 'facture']);
+    assert.deepEqual(ligne1.liste.map((c) => c.role), ['ligne'], 'une ligne choisie : le numéro n\'est plus surligné');
+    assert.deepEqual(bon.liste.map((c) => c.role), ['bl', 'chantier']);
+    assert.deepEqual(cadresAPoser(INDEX, cadresDeLigne(INDEX, 'l3'), true).liste, [], 'une ligne choisie sans cadre : rien, pas même le numéro');
     for (const c of [...sans.liste, ...ligne1.liste, ...bon.liste]) assert.deepEqual(Object.keys(c).sort(), ['h', 'l', 'libelle', 'page', 'role', 'x', 'y']);
   });
   test('N7 le cadre du numéro ne fait jamais dire « cadre posé » pour une ligne qui n\'a pas le sien', () => {
     assert.equal(statutReperes(cadresDeLigne(INDEX, 'l3'), {}), 'introuvable');
     const examiner = readFileSync(new URL('js/modules/achatsfactures/examiner.js', racine), 'utf8');
-    assert.match(examiner, /const statut = statutReperes\(cadresChoisis\(\), d\?\.f\?\.extraction\);/, 'la phrase sous le tableau se décide sur les cadres du CHOIX seulement');
-    assert.match(examiner, /cadresAPoser\(d\?\.reperes, cadresChoisis\(\), Boolean\(repereChoisi\), factureId !== null && numeroOuvertPour !== factureId\)/);
+    assert.match(examiner, /const statut = statutReperes\(cadresDuStatut\(\), d\?\.f\?\.extraction\);/, 'la phrase se décide sur les cadres du CHOIX seul (jamais sur le bon posé à côté)');
+    assert.match(examiner, /const \{ liste, ouvrir, page \} = cadresAPoser\(d\?\.reperes, cadresChoisis\(\), Boolean\(repereChoisi\), factureId !== null && numeroOuvertPour !== factureId\);/);
+    assert.match(examiner, /zonePdf\.poserReperes\(liste, \{ ouvrir, page \}\);/);
   });
 });
 
 describe('N8 la page ouverte', () => {
-  test('N8 sans ligne choisie : la visionneuse s\'ouvre sur la page du cadre du numéro ; une ligne ou un bon choisi : SA page, comme avant', () => {
+  test('N8 sans ligne choisie : la visionneuse s\'ouvre sur la page du numéro, surligné ; une ligne ou un bon choisi : SA page, comme avant', () => {
     const sans = cadresAPoser(INDEX, [], false);
-    assert.deepEqual([sans.ouvrir, sans.liste[0].page], [true, 2], 'le lecteur ouvre la page du premier cadre : celle du numéro');
+    assert.deepEqual([sans.ouvrir, sans.page, sans.liste[0].page, sans.liste.length], [true, 2, 2, 1], 'le lecteur ouvre la page du numéro et le surligne');
     const ligne1 = cadresAPoser(INDEX, cadresDeLigne(INDEX, 'l2'), true);
-    assert.deepEqual([ligne1.ouvrir, ligne1.liste[0].role, ligne1.liste[0].page], [true, 'ligne', 1]);
+    assert.deepEqual([ligne1.ouvrir, ligne1.liste[0].role, ligne1.liste[0].page, ligne1.page], [true, 'ligne', 1, null]);
     const bon = cadresAPoser(INDEX, cadresDeBon(INDEX, 'l1'), true);
     assert.deepEqual([bon.ouvrir, bon.liste[0].role, bon.liste[0].page], [true, 'bl', 3]);
   });
-  test('N8 une ligne choisie SANS cadre ne déplace pas le lecteur (comme avant), le cadre du numéro reste affiché', () => {
+  test('N8 une ligne choisie SANS cadre ne déplace pas le lecteur (comme avant) et rien n\'est surligné', () => {
     const r = cadresAPoser(INDEX, cadresDeLigne(INDEX, 'l3'), true);
-    assert.deepEqual([r.ouvrir, r.liste.map((c) => c.role).join()], [false, 'facture']);
+    assert.deepEqual([r.ouvrir, r.liste.length, r.page], [false, 0, null]);
     const lecteur = readFileSync(new URL('js/modules/achatscommun/pdf-lecteur.js', racine), 'utf8');
     assert.match(lecteur, /const cible = ouvrir === false \? null : pageGardee \?\? liste\[0\]\?\.page \?\? page;/, 'le lecteur ne change pas de page quand on le lui demande');
     assert.match(lecteur, /function poserReperes\(liste, \{ page = null, ouvrir = true, pageGardee = null \} = \{\}\)/, 'par défaut rien ne change pour les autres écrans');
   });
   test('N8 l\'ouverture sur la page du numéro vaut au PREMIER affichage de la facture seulement : une ligne désélectionnée ne fait plus bouger le lecteur', () => {
     // premier affichage, rien de choisi : on ouvre la page du numéro
-    assert.deepEqual([cadresAPoser(INDEX, [], false, true).ouvrir, cadresAPoser(INDEX, [], false).ouvrir], [true, true]);
-    // ensuite (la ligne choisie n'existe plus, la page est redessinée) : le cadre du numéro reste, le lecteur ne bouge pas
+    assert.deepEqual([cadresAPoser(INDEX, [], false, true).ouvrir, cadresAPoser(INDEX, [], false).ouvrir, cadresAPoser(INDEX, [], false).page], [true, true, 2]);
+    // ensuite (le choix est retiré : la ligne choisie n'existe plus, la page est redessinée) : retour au numéro surligné, mais le lecteur ne bouge pas
     const apres = cadresAPoser(INDEX, [], false, false);
-    assert.deepEqual([apres.ouvrir, apres.liste.map((c) => c.role).join()], [false, 'facture']);
+    assert.deepEqual([apres.ouvrir, apres.liste.map((c) => c.role).join(), apres.page], [false, 'facture', null]);
     // une ligne ou un bon choisi va toujours à SA page, premier affichage ou non
     assert.equal(cadresAPoser(INDEX, cadresDeLigne(INDEX, 'l2'), true, false).ouvrir, true);
     assert.equal(cadresAPoser(INDEX, cadresDeBon(INDEX, 'l1'), true, false).ouvrir, true);
@@ -438,7 +442,7 @@ describe('N8 la page ouverte', () => {
     assert.match(examiner, /if \(factureId !== null\) numeroOuvertPour = factureId;/);
     // le lecteur : une pose « sans changer de page » arrivée avant la fin du chargement ne fait pas oublier la page que la première pose devait ouvrir
     const lecteur = readFileSync(new URL('js/modules/achatscommun/pdf-lecteur.js', racine), 'utf8');
-    assert.match(lecteur, /const pageGardee = !ouvrir && e\?\.ouvrir \? e\.pageGardee \?\? e\.liste\[0\]\?\.page \?\? e\.page \?\? null : null;/);
+    assert.match(lecteur, /const pageGardee = !ouvrir && e\?\.ouvrir \? e\.pageGardee \?\? e\.liste\.find\(\(r\) => !r\.appui\)\?\.page \?\? e\.page \?\? null : null;/);
   });
 });
 
@@ -446,15 +450,55 @@ describe('N9 facture sans ce cadre : rien de neuf, aucun message', () => {
   test('N9 aucun cadre de numéro : rien n\'est posé de plus, le lecteur ne bouge pas autrement qu\'avant, aucun texte d\'erreur ; libellé accessible', () => {
     const sans = indexerReperes(reperesLus([brut(), brut({ nature: 'bl', page: 3 })]));
     assert.deepEqual(cadreDuNumero(sans), []);
-    assert.deepEqual(cadresAPoser(sans, [], false), { liste: [], ouvrir: true });
+    assert.deepEqual(cadresAPoser(sans, [], false), { liste: [], ouvrir: true, page: null });
     assert.deepEqual(cadresAPoser(sans, cadresDeLigne(sans, 'l1'), true).liste.map((c) => c.role), ['ligne']);
-    assert.deepEqual(cadresAPoser(null, [], false), { liste: [], ouvrir: true }, 'lecture des repères manquante : rien');
+    assert.deepEqual(cadresAPoser(null, [], false), { liste: [], ouvrir: true, page: null }, 'lecture des repères manquante : rien');
     assert.equal(TEXTES_REPERES.libelles.facture, 'Numéro de la facture');
     assert.deepEqual(Object.keys(TEXTES_REPERES).sort(), ['introuvable', 'libelles', 'scan', 'voirBon', 'voirLigne'], 'aucun nouveau message');
+    // la case « Numéro » de la fiche ne se clique pas (décision du 22/12, 9 h 40) : aucun choix « numéro », aucune phrase sous les champs
+    const examiner = readFileSync(new URL('js/modules/achatsfactures/examiner.js', racine), 'utf8');
+    assert.doesNotMatch(examiner, /type: 'numero'|repere-phrase-numero|champ-reperable|data-repere-numero/);
   });
   test('N9 deux cadres de numéro pour la même facture (la base l\'interdit : filet) : aucun des deux ; un cadre mal formé : écarté', () => {
     const deux = indexerReperes(reperesLus([NUMERO, { ...NUMERO, ligne_id: 'l2', page: 4 }]));
     assert.deepEqual(cadreDuNumero(deux), []);
     assert.deepEqual(cadreDuNumero(indexerReperes(reperesLus([{ ...NUMERO, x: '0.95' }]))), [], 'un cadre qui sort de la page');
+  });
+});
+
+// ───────────────────────────────────────────── A9 (22/12/2026, D10) : une ligne en haut d'une page, le numéro de son bon en bas de la page JUSTE AVANT : deux cadres.
+describe('V5 deux cadres : le numéro du bon sur la page juste avant, puis la ligne', () => {
+  // Bon BL-2 (première ligne l4) : son numéro en bas de la page 1 ; ses lignes l4 et l5 en haut de la page 2 ; l6 sans cadre ; bon BL-3 (première ligne l7) sur la même page que sa ligne ;
+  // bon BL-4 (première ligne l8) : son numéro page 1, sa ligne page 3 (deux pages plus haut) ; bon BL-5 (première ligne l9) : aucun cadre de numéro.
+  const idx = indexerReperes(reperesLus([
+    brut({ ligne_id: 'l4', nature: 'bl', page: 1, y: '0.9', hauteur: '0.03' }), brut({ ligne_id: 'l4', page: 2, y: '0.1' }), brut({ ligne_id: 'l5', page: 2, y: '0.15' }),
+    brut({ ligne_id: 'l6', nature: 'bl', page: 1, y: '0.5' }),
+    brut({ ligne_id: 'l7', nature: 'bl', page: 2, y: '0.5' }), brut({ ligne_id: 'l7', page: 2, y: '0.55' }),
+    brut({ ligne_id: 'l8', nature: 'bl', page: 1, y: '0.9' }), brut({ ligne_id: 'l8', page: 3, y: '0.1' }),
+    brut({ ligne_id: 'l9', page: 2, y: '0.3' }),
+  ]));
+  test('V5 la ligne et le bon de la page juste avant : le bon d\'abord, marqué « appui », puis la ligne', () => {
+    const c = cadresDeLigneEtDeSonBon(idx, 'l5', 'l4');
+    assert.deepEqual(c.map((x) => [x.role, x.page, Boolean(x.appui)]), [['bl', 1, true], ['ligne', 2, false]]);
+    assert.deepEqual(cadresDeLigneEtDeSonBon(idx, 'l4', 'l4').map((x) => x.role), ['bl', 'ligne'], 'la première ligne du bon aussi');
+  });
+  test('V5 bon sur la même page, deux pages plus haut, ou sans cadre : la ligne seule', () => {
+    assert.deepEqual(cadresDeLigneEtDeSonBon(idx, 'l7', 'l7').map((x) => x.role), ['ligne']);
+    assert.deepEqual(cadresDeLigneEtDeSonBon(idx, 'l8', 'l8').map((x) => x.role), ['ligne']);
+    assert.deepEqual(cadresDeLigneEtDeSonBon(idx, 'l9', 'l9').map((x) => x.role), ['ligne']);
+    assert.deepEqual(cadresDeLigneEtDeSonBon(idx, 'l5', null).map((x) => x.role), ['ligne'], 'ligne hors bon');
+  });
+  test('V5 ligne sans cadre dont le bon a un cadre : AUCUN cadre (un faux cadre est pire que pas de cadre) ; la phrase se décide sur la ligne seule', () => {
+    assert.deepEqual(cadresDeLigneEtDeSonBon(idx, 'l6', 'l4'), []);
+    assert.equal(statutReperes(cadresDeLigne(idx, 'l6'), {}), 'introuvable');
+  });
+  test('V5 la première ligne du bon d\'une ligne : d\'après les bons qui collent aux lignes ; une ligne ajoutée à la main n\'a pas de bon', () => {
+    const lignes = [1, 2, 3, 4].map((p) => ({ id: `x${p}`, position: p }));
+    const bons = [{ numero: 'B-1', premiere_ligne: 1, derniere_ligne: 2 }, { numero: 'B-2', premiere_ligne: 3, derniere_ligne: 3 }];
+    assert.equal(premiereLigneDuBon(lignes, bons, lignes[1])?.id, 'x1');
+    assert.equal(premiereLigneDuBon(lignes, bons, lignes[2])?.id, 'x3');
+    assert.equal(premiereLigneDuBon(lignes, bons, lignes[3]), null, 'hors bon');
+    assert.equal(premiereLigneDuBon(lignes, bons, { id: 'm', position: 1, ajoutee_a_la_main: true }), null);
+    assert.equal(premiereLigneDuBon(lignes, [], lignes[0]), null);
   });
 });
