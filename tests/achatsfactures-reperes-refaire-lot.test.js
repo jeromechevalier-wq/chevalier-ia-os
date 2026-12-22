@@ -185,7 +185,7 @@ describe('B6a refaire les cadres : le lot, le lanceur et l\'assistant (mécaniqu
 
   test('A12 les listes figées des outils sont tenues à jour (deux outils de plus)', () => {
     assert.ok(lire('tests/mcp-achats-contestations.test.js').includes("'essayer_refaire_cadres_achat', 'lancer_refaire_cadres_achat'"));
-    assert.equal(OUTILS_ACHATS.length, 75);
+    assert.equal(OUTILS_ACHATS.length, 78); // 140 (B6b) : + les trois outils de la relecture par le code
   });
 });
 
