@@ -114,12 +114,13 @@ export function compter(totaux, r) {
 }
 /** Ce qui sort d'UNE facture vers l'écran, l'assistant ou le rapport : identifiant, mots, raisons, signalements, comptages. Jamais un numéro, un nom ni un montant. */
 export const bilanCourt = (r) => ({ factureId: r.factureId, resultat: r.resultat, raisons: r.raisons, signalements: r.signalements, ecrit: Boolean(r.ecrit), fiche: Boolean(r.fiche),
-  lignes: r.lignes, liens: r.liens });
+  lignes: r.lignes, liens: r.liens, ...(r.liens_a_refaire ? { liens_a_refaire: true, liens_erreur: r.liens_erreur ?? 'echec' } : {}) });
 
 /**
  * LE LOT : une facture après l'autre. `relireUne(factureId)` rend le bilan de relireParCode ou lève. Une ErreurPorte (refus attendu : facture introuvable, changée pendant la relecture)
- * est comptée et le lot continue ; toute autre erreur l'ARRÊTE (les factures restantes sont « non relues »).
- * Rend { essai, arret: 'fin' | 'vide' | 'erreur', factures: [bilanCourt | { factureId, refus }], totaux, non_relues }.
+ * est comptée et le lot continue ; toute autre erreur l'ARRÊTE (les factures restantes sont « non relues »). Une facture dont les liens et les carnets n'ont pas pu être refaits
+ * (liens_a_refaire : la marque est sur sa fiche) ARRÊTE aussi le lot après elle (règle du propriétaire : arrêt au premier recul ; relecture Fable du croisement 137 × 140).
+ * Rend { essai, arret: 'fin' | 'vide' | 'erreur' | 'liens_a_refaire', factures: [bilanCourt | { factureId, refus }], totaux, non_relues }.
  */
 export async function relireLotParCode({ ids, relireUne, essai = true, journal = () => {} }) {
   if (!Array.isArray(ids) || !ids.every((x) => typeof x === 'string' && UUID.test(x)) || new Set(ids).size !== ids.length) throw new TypeError('relireLotParCode : ids invalides');
@@ -131,6 +132,12 @@ export async function relireLotParCode({ ids, relireUne, essai = true, journal =
       compter(sortie.totaux, r);
       sortie.factures.push(bilanCourt(r));
       journal(`${factureId} : ${r.resultat}${r.raisons?.length ? ` (${r.raisons.join(', ')})` : ''}${r.signalements?.length ? ` [${r.signalements.join(', ')}]` : ''}`);
+      if (r.liens_a_refaire) {
+        sortie.arret = 'liens_a_refaire';
+        sortie.non_relues = ids.length - n - 1;
+        journal(`${factureId} : liens et carnets pas refaits (${r.liens_erreur ?? 'echec'}), le lot s'arrête (${ids.length - n - 1} facture(s) non relue(s)) ; la relecture suivante de cette facture les refera.`);
+        return sortie;
+      }
     } catch (e) {
       if (e instanceof ErreurPorte) {
         sortie.totaux.refus[e.code] = (sortie.totaux.refus[e.code] ?? 0) + 1;
@@ -161,7 +168,7 @@ export function texteRapportCode(rapport, { versionRegles = 'inconnue' } = {}) {
     `Lignes sans article : ${t.lignes_sans_article} ; liens reportés : ${t.liens_reportes} ; lignes reliées : ${t.lignes_reliees} ; articles créés : ${t.articles_crees} ; liens à refaire : ${t.liens_a_refaire}`,
     `Scans ajoutés : ${t.scans_ajoutes} ; fiches d'enquête : ${t.fiches}`,
     '',
-    ...rapport.factures.map((f) => (f.refus ? `${f.factureId}\trefus\t${f.refus}` : `${f.factureId}\t${f.resultat}\t${(f.raisons ?? []).join(',')}\t${(f.signalements ?? []).join(',')}`)),
+    ...rapport.factures.map((f) => (f.refus ? `${f.factureId}\trefus\t${f.refus}` : `${f.factureId}\t${f.resultat}\t${(f.raisons ?? []).join(',')}\t${(f.signalements ?? []).join(',')}${f.liens_erreur ? `\tliens pas refaits : ${f.liens_erreur}` : ''}`)),
   ];
   return `${lignes.join('\n')}\n`;
 }

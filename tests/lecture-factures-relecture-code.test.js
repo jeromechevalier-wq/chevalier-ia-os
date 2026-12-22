@@ -151,7 +151,15 @@ describe('R11 et R18 : la fiche d\'enquête', () => {
     for (const [attendu, f, l] of cas) {
       const { r, m } = await relire(f, l);
       assert.equal(r.resultat, attendu, attendu);
-      assert.equal(m.ecritures.fiches.length, 1, `${attendu} : une fiche`);
+      // Lignes ou type changés : relier suit, dans une autre transaction ; la fiche de la relecture porte la marque « liens à refaire » jusque-là, puis une fiche courte la lève.
+      const relie = ['lignes_remplacees', 'type_change'].includes(attendu);
+      assert.equal(m.ecritures.fiches.length, relie ? 2 : 1, `${attendu} : ${relie ? 'la fiche puis la fiche qui lève la marque' : 'une fiche'}`);
+      assert.equal(m.ecritures.fiches[0].apres.signalements.includes('liens_a_refaire'), relie, `${attendu} : marque sur la fiche tant que relier n'a pas réussi`);
+      if (relie) {
+        assert.deepEqual(m.ecritures.fiches[1].apres.signalements, [], `${attendu} : la marque est levée`);
+        assert.equal(m.ecritures.fiches[1].apres.liens_refaits, true);
+        assert.equal(m.ecritures.fiches[1].role, 'robot_lecture');
+      }
       const fiche = m.ecritures.fiches[0];
       assert.equal(fiche.role, 'robot_lecture', 'écrite dans la transaction d\'écriture');
       assert.equal(fiche.qui, JEROME);
@@ -238,8 +246,12 @@ describe('R12, R13, R14 : essai, gratuit, rejouable', () => {
     const type = await relire(facture({ statut: 'acceptee' }), lecture({ scan: { type_document: 'avoir' } }));
     assert.equal(type.r.resultat, 'type_change');
     assert.equal(type.m.ecritures.relier.length, 1, 'type seul changé : relier appelé');
+    // Constat 5a du croisement 137 × 140 : un scan seulement complété (relevés) ne change ni les lignes ni le type : rien à refaire.
     const complete = await relire(facture({ statut: 'acceptee' }), lecture({ extraction: { bons: [{ numero: 'B1' }] } }));
-    assert.equal(complete.m.ecritures.relier.length, 1, 'scan complété : relier appelé');
+    assert.equal(complete.r.resultat, 'completee');
+    assert.equal(complete.m.ecritures.relier.length, 0, 'scan seulement complété : relier pas appelé');
+    const completeSans = await relire(facture({ statut: 'acceptee', sansArticle: 1 }), lecture({ extraction: { bons: [{ numero: 'B1' }] } }));
+    assert.equal(completeSans.m.ecritures.relier.length, 1, 'complété avec des lignes sans article (facture dont l\'agence est choisie) : relier appelé');
     const garde = await relire(facture({ statut: 'acceptee' }), lecture({ scan: { numero: 'N-9' } }));
     assert.equal(garde.m.ecritures.relier.length, 0, 'rien écrit : pas de relier');
     assert.match(lire('outils/base/migrations/140_relecture_code_toute_facture.sql'), /if v_statut = 'acceptee' and to_regprocedure\('public\.carnets_refaire_factures\(uuid\[\], boolean\)'\) is not null then/);
@@ -249,6 +261,57 @@ describe('R12, R13, R14 : essai, gratuit, rejouable', () => {
     assert.equal(r.liens_a_refaire, true);
     assert.ok(r.signalements.includes('liens_a_refaire'));
     assert.equal(m.ecritures.scans.length, 1);
+  });
+});
+
+describe('Croisement avec les carnets des hausses (137) : la marque « liens à refaire » (relecture Fable du 22/12)', () => {
+  const panne = () => Object.assign(new Error('interblocage'), { code: '40P01' });
+  test('C1 seconde transaction en échec après des lignes remplacées : la marque reste sur la fiche d\'enquête, le code est dit, rien n\'est avalé', async () => {
+    const { r, m } = await relire(facture({ statut: 'acceptee' }), lecture({ lignes: [ligne(1, { quantite: 2, prix: 50 })] }), { options: { erreurRelier: panne() } });
+    assert.equal(r.resultat, 'lignes_remplacees');
+    assert.deepEqual([r.liens_a_refaire, r.liens_erreur], [true, '40P01']);
+    assert.ok(r.signalements.includes('liens_a_refaire'));
+    assert.equal(m.ecritures.fiches.length, 1, 'la fiche de la relecture, écrite AVANT relier, porte déjà la marque : rien de plus');
+    assert.ok(m.ecritures.fiches[0].apres.signalements.includes('liens_a_refaire'), 'la marque est dans la fiche d\'enquête (base), pas seulement dans le bilan');
+  });
+  test('C2 seconde transaction en échec sans écriture (lignes sans article) : une fiche courte POSE la marque, avec le code', async () => {
+    const derniere = { resultat: 'identique', raisons: [], version_regles: VERSION, scan_apres: SCAN, signalements: [] };
+    const { r, m } = await relire(facture({ statut: 'acceptee', derniere, sansArticle: 2 }), lecture(), { options: { erreurRelier: Object.assign(new Error('délai'), { code: '57014' }) } });
+    assert.deepEqual([r.resultat, r.liens_a_refaire, r.liens_erreur], ['identique', true, '57014']);
+    assert.equal(m.ecritures.fiches.length, 1);
+    assert.deepEqual(m.ecritures.fiches[0].apres.signalements, ['liens_a_refaire']);
+    assert.equal(m.ecritures.fiches[0].apres.liens_erreur, '57014');
+    assert.equal(m.ecritures.fiches[0].role, 'robot_lecture', 'même voie que l\'écriture');
+    assert.equal(m.ecritures.fiches[0].qui, JEROME);
+  });
+  test('C3 rattrapage : la dernière fiche porte la marque ; liens à jour et rien à écrire : relier est rappelée et une fiche courte lève la marque', async () => {
+    const derniere = { resultat: 'identique', raisons: [], version_regles: VERSION, scan_apres: SCAN, signalements: ['liens_a_refaire'] };
+    const { r, m } = await relire(facture({ statut: 'acceptee', derniere, sansArticle: 0 }), lecture());
+    assert.equal(r.resultat, 'identique');
+    assert.equal(m.ecritures.relier.length, 1, 'relier rappelée sur la marque, même sans ligne sans article');
+    assert.equal(m.ecritures.scans.length, 0);
+    assert.equal(m.ecritures.fiches.length, 1, 'une fiche courte, et une seule');
+    assert.deepEqual(m.ecritures.fiches[0].apres.signalements, [], 'la marque est levée');
+    assert.equal(m.ecritures.fiches[0].apres.liens_refaits, true);
+    assert.equal(r.liens_a_refaire, false);
+    assert.equal(r.liens.carnets_refaits, false, 'carnets_refaits : rendu par la base (ici le faux : false)');
+    // Même rattrapage, nouvel échec : la marque déjà en base n'est pas réécrite.
+    const encore = await relire(facture({ statut: 'acceptee', derniere, sansArticle: 0 }), lecture(), { options: { erreurRelier: panne() } });
+    assert.deepEqual([encore.r.liens_a_refaire, encore.m.ecritures.fiches.length], [true, 0]);
+  });
+  test('C3 bis une coupure entre les deux transactions laisse la marque : la fiche de la relecture la porte avant relier', async () => {
+    const { m } = await relire(facture({ statut: 'acceptee' }), lecture({ scan: { type_document: 'avoir' } }), { options: { erreurRelier: new Error('coupure') } });
+    assert.ok(m.ecritures.fiches[0].apres.signalements.includes('liens_a_refaire'));
+    const i = m.requetes.findIndex((q) => q.sql.includes("journaliser_modification('factures', "));
+    const j = m.requetes.findIndex((q) => q.sql.includes('relier_lignes_relues'));
+    assert.ok(i >= 0 && j > i, 'la fiche marquée est écrite avant relier');
+  });
+  test('C4 la transaction de relier se donne 60 s (constat 4), pour elle seule', async () => {
+    const { m } = await relire(facture({ statut: 'acceptee' }), lecture({ lignes: [ligne(1, { quantite: 2, prix: 50 })] }));
+    const j = m.requetes.findIndex((q) => q.sql.includes('relier_lignes_relues'));
+    assert.match(m.requetes[j - 1].sql, /set_config\('statement_timeout', '60000', true\)/);
+    assert.equal(m.requetes[j - 1].role, 'porte');
+    assert.equal(m.requetes.filter((q) => q.sql.includes("'60000'")).length, 1, 'les autres transactions gardent le délai de la porte');
   });
 });
 
