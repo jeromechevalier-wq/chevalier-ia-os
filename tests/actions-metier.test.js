@@ -215,6 +215,7 @@ describe('A6 les actions par la porte (Cloud SQL) ou le webhook (Supabase) ; plu
       'retirer_nom_chantier_lu', // + AF5a (136 : Réglages › Achats › « Noms de chantiers lus », porte seulement)
       'rejeter', 'annuler_rejet', // + 113 (spec 10, écran PR 10c : rejeter une facture, annuler le rejet ; porte seulement)
       'acquitter_point', 'annuler_acquittement', // + 142 (Acquitter 1 : acquitter un point des contrôles, l'annuler ; porte seulement, écran avec Acquitter 2)
+      'choisir_agence', 'compter_essai', // + 145 (plus de validation : choisir l'agence d'une facture, l'essai chiffré ; porte seulement, éteint)
     ]); // + 052 + 053 (voir AN-A1)
   });
 

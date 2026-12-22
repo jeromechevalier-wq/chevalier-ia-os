@@ -472,6 +472,7 @@ select pg_temp.entrer(null, null);
 \ir ../migrations/138_factures_controles.sql
 \ir ../migrations/139_bl_lectures.sql
 \ir ../migrations/142_points_acquittes.sql
+\ir ../migrations/145_compter_sans_valider.sql
 \ir aides.inc
 select pg_temp.e1('après le retour arrière puis l''installation');
 do $$

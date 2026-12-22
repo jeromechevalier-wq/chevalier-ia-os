@@ -38,6 +38,12 @@ import { ErreurPorte, sqlRpc, resultatRpc, estUniteInconnue, MESSAGE_UNITE_INCON
 export { MESSAGE_UNITE_INCONNUE };
 import { ErreurConnexionBase } from './cloudsql.js';
 import { preparerReconnaissance, lecteurPreparation } from './ibans-reconnus.js';
+import {
+  essayerDeCompter, compterEssai, reponseComptage, reponseEssaiComptage, nombresEssaiPourJournal, identiteAttendueEssai, sansValidationActif, comptageInstalle, RefusComptage,
+  MESSAGE_COMPTAGE_PAS_INSTALLE, MESSAGE_COMPTAGE_PAS_BRANCHE, MESSAGE_VALIDATION_RETIREE, MESSAGE_REOUVERTURE_RETIREE, MESSAGE_ESSAI_COMPTAGE_RESERVE, MESSAGE_ESSAI_LECTURE_PARTIELLE,
+} from './compter-facture.js';
+import { MESSAGES_CASES } from './regles-ia-cases.js';
+import { ErreurLecturePartielle } from '../../partage/modules/achatsfactures/statut-controles.js';
 import { CONTROLES_ACQUITTABLES, ETATS_CONSTATES, CONSTAT_MAX, RAISON_ACQUITTEMENT_MAX, normaliserConstat, normaliserRaison } from '../../partage/achats-controles.js';
 import {
   DEFINITIONS_CORRECTION, MESSAGES_CORRECTION, VOIES_CORRECTION, DETAILS_PAS_INSTALLE, phraseOuCliquer, phraseLigneSansDesignation, reponseCorrection,
@@ -376,8 +382,10 @@ const DEFINITIONS = Object.freeze({
   // A1 (022) : accepter ou refuser une facture (une personne seulement ; la règle reste dans le déclencheur de la vue factures). Les alertes sont celles que
   // l'écran déclare (comme avec n8n) ou que l'assistant recalcule ; la base vérifie leur forme. A80 (041) : tant que 041-revenir.sql n'est pas passé, la base refuse aussi
   // (« iban_faux_ailleurs_non_confirme ») un IBAN déclaré faux avant le 12/12/2026 pour un autre fournisseur (blocage résiduel, voir MESSAGE_IBAN_FAUX_AILLEURS).
+  // 145 : interrupteur « plus de validation » allumé dans l'espace : accepter et rouvrir sont REFUSÉS par la porte (`retiree` : le code du refus), sans toucher aux fonctions
+  // de la base (écran périmé ou appel fabriqué). Éteint, ou base sans 145 : comme avant.
   accepter_facture: Object.freeze({
-    fonction: 'decider_facture', personne: true, doublon: 'doublon_deja_acceptee',
+    fonction: 'decider_facture', personne: true, doublon: 'doublon_deja_acceptee', retiree: 'validation_retiree',
     cles: Object.freeze({ facture_id: 'uuid', etablissement_id: 'uuid', chantier_id: 'uuid?', motif: 'texte?', alertes: 'alertes' }),
     args: (d) => ({ p_facture_id: d.facture_id, p_decision: 'accepter', p_etablissement_id: d.etablissement_id, p_chantier_id: d.chantier_id ?? null,
       p_motif: d.motif ?? null, p_alertes: d.alertes ?? null }),
@@ -389,8 +397,20 @@ const DEFINITIONS = Object.freeze({
   }),
   // A1 : les autres gestes qui passaient par n8n (fonctions de 005, inchangées).
   rouvrir_facture: Object.freeze({
-    fonction: 'rouvrir_facture', personne: true,
+    fonction: 'rouvrir_facture', personne: true, retiree: 'reouverture_retiree',
     cles: Object.freeze({ facture_id: 'uuid', motif: 'texte' }), args: (d) => ({ p_facture_id: d.facture_id, p_motif: d.motif }),
+  }),
+  // 145 (« Plus de validation », PR 1 ; ÉTEINT tant que l'interrupteur de la base n'est pas allumé) : choisir l'agence d'une facture « à traiter ». Le serveur RECALCULE ses
+  // contrôles (compter-facture.js, mêmes fichiers que l'écran) ; pastille verte : la facture compte avec cette agence (factures_compter) ; sinon rien n'est écrit et la réponse
+  // dit les points à vérifier. Une personne seulement (écran, assistants), jamais n8n ; qui vient du jeton. Réponse en LISTE BLANCHE (reponseComptage).
+  choisir_agence_facture: Object.freeze({
+    fonction: 'factures_compter', comptage: 'choisir', personne: true, sansQui: true, pasInstalle: MESSAGE_COMPTAGE_PAS_INSTALLE,
+    cles: Object.freeze({ facture_id: 'uuid', agence_id: 'uuid' }), args: (d) => ({ p_facture_id: d.facture_id, p_etablissement_id: d.agence_id }),
+  }),
+  // 145 : l'essai chiffré (des nombres seulement). Écran ET compte du titulaire seul (contrôlé ICI avant la base) ; transaction en LECTURE SEULE.
+  compter_essai: Object.freeze({
+    comptage: 'essai', personne: true, ecranSeulement: true, lectureSeule: true, messageEcran: MESSAGE_ESSAI_COMPTAGE_RESERVE, pasInstalle: MESSAGE_COMPTAGE_PAS_INSTALLE,
+    cles: Object.freeze({}),
   }),
   // 113 (spec 10) : rejeter (facture à traiter ou dont l'agence est choisie) et annuler le rejet. Jamais n8n. La base contrôle tout (motif, phrase, statut vu, original).
   // Base sans 113 : la fonction est absente du catalogue : « pas encore installé ». Réponses en LISTE BLANCHE (reponseRejet, reponseAnnulationRejet).
@@ -850,6 +870,7 @@ export const ACTIONS_ACHATSBASE_A_BLANC = Object.freeze([
   'saisir_facture_main', 'refuser_meme_facture', // 121 (A1a)
   'confirmer_meme_facture', 'trancher_ecart_saisie_facture', // 128 (A1b)
   'acquitter_point_facture', 'annuler_acquittement_point', // 142 (Acquitter 1)
+  'choisir_agence_facture', 'compter_essai', // 145 (une transaction ; l'essai chiffré est en lecture seule)
   'accepter_hausses', // 118 (NG1)
 ]);
 /** Refusées à blanc : l'annuaire officiel est un service EXTÉRIEUR, sans base (rien à annuler, et un essai ne doit rien envoyer dehors). */
@@ -937,6 +958,8 @@ export const REFUS_AFFECTATION = Object.freeze({
   affectation_hors_fonction: [403, MESSAGES_AFFECTATION.affectation_hors_fonction],
   // AF3b (16/12/2026) : la répartition rangée (108) est en panne : le geste est refusé avec sa phrase (jamais la phrase générale).
   repartition_non_rangee: [409, MESSAGES_AFFECTATION.repartition_non_rangee],
+  // 145 : la règle d'ordre de la base (« d'abord les contrôles, ensuite les assignations ») ; la même phrase que pour une case (regles-ia-cases.js).
+  controles_d_abord: [409, MESSAGES_CASES.controles_d_abord],
 });
 /** 136 (AF5a) : les refus de retirer_nom_chantier_lu. */
 export const REFUS_NOM_CHANTIER_LU = Object.freeze({
@@ -1126,6 +1149,7 @@ const DETAILS_PAR_ACTION = Object.freeze({
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const objetSimple = (v) => v !== null && typeof v === 'object' && !Array.isArray(v) && Object.getPrototypeOf(v) === Object.prototype;
 const CHAMPS_JOURNAL = ['action', 'statut', 'code', 'dureeMs'];
+export const NOMBRES_JOURNAL = Object.freeze(['points', 'avertissements', 'a_traiter', 'passent', 'agence_regle_1', 'agence_regle_2', 'agence_regle_3', 'agence_regle_4', 'agence_aucune']);
 
 /** Une ligne du journal du serveur : liste blanche de champs (comme ligneDeJournalDevisBase), valeurs courtes. */
 export function ligneDeJournalAchatsBase(entree) {
@@ -1135,6 +1159,8 @@ export function ligneDeJournalAchatsBase(entree) {
     if (v === undefined || v === null) continue;
     ligne[c] = typeof v === 'string' ? v.slice(0, 40) : v;
   }
+  // 145 : les NOMBRES du comptage (liste fermée, entiers seulement) : jamais un nom, un montant ni un numéro.
+  for (const c of NOMBRES_JOURNAL) if (Number.isSafeInteger(entree?.[c]) && entree[c] >= 0) ligne[c] = entree[c];
   return JSON.stringify(ligne);
 }
 
@@ -1146,6 +1172,9 @@ export function ligneDeJournalAchatsBase(entree) {
 export const actionDuRefus = (action) => action;
 
 export function traduireErreurAchats(e, action = null, d = null) {
+  // 145 : un refus de la porte déjà écrit (statut, code, phrase) : rendu tel quel.
+  if (e instanceof RefusComptage) return e;
+  if (e instanceof ErreurLecturePartielle && action === 'compter_essai') return new ErreurPorte(503, 'lecture_partielle', MESSAGE_ESSAI_LECTURE_PARTIELLE);
   if (e instanceof ErreurPorte) {
     // fonction absente du catalogue (base pas à jour ou droits) ; les gestes de 052 ont leur phrase (« pas encore installé »).
     if (e.code === 'fonction_inconnue') return new ErreurPorte(503, 'pas_installe', (action && Object.hasOwn(DEFINITIONS, action) && DEFINITIONS[action].pasInstalle) || MESSAGE_REFUS_BASE);
@@ -1198,6 +1227,8 @@ export function traduireErreurAchats(e, action = null, d = null) {
  * Jamais une valeur inventée.
  */
 function reponseDe(def, rendu) {
+  if (def.comptage === 'choisir') return reponseComptage(rendu); // 145
+  if (def.comptage === 'essai') return reponseEssaiComptage(rendu); // 145
   if (def.rendCorrection) return reponseCorrection(rendu, def.rendCorrection); // M16 : la base rend un objet (jsonb)
   if (def.rendAppel) return reponseAppel(rendu); // 079 : la base rend un objet (jsonb)
   if (def.rendHausses) return reponseHausses(rendu); // 118
@@ -1359,7 +1390,11 @@ export function reponseAnnuaire(r) {
  * l'écran et aux comptes de `comptesEssai` (les mêmes que la case « fournisseur d'essai »), dans une maison dont le secret porte `essai_a_blanc: true` ; sinon refus 403 avant la base.
  * Succès : `{ ok: true }` (plus ce que rend une action qui crée). Refus : lève ErreurPorte (statut, code, message ; la porte la rend telle quelle, le MCP la traduit).
  */
-export function creerServiceAchatsBase({ lireConfiguration, ouvrirConnexion, estCompteAutorise = null, chercherEntreprise = null, comptesEssai = [], maintenant = Date.now, journal = () => {} }) {
+// 145 : `controlesFacture` = { contexte(cx, cat, factureId, agenceId), lireIdentite(), calculer? } : de quoi RECALCULER les contrôles d'une facture comme la fiche
+// (assistant-achats.js, contexteComptage) et l'identité de l'espace pour l'essai chiffré. Absent : `choisir_agence_facture` et `compter_essai` répondent « pas encore branché »
+// (503), avant la base ; rien d'autre ne change.
+export function creerServiceAchatsBase({ lireConfiguration, ouvrirConnexion, estCompteAutorise = null, chercherEntreprise = null, comptesEssai = [], maintenant = Date.now, journal = () => {},
+  controlesFacture = null }) {
   const titulairesEssai = Object.freeze((Array.isArray(comptesEssai) ? comptesEssai : []).filter((e) => typeof e === 'string' && e.includes('@')).map((e) => e.trim().toLowerCase()));
   const acces = creerAccesBase({ ouvrirConnexion, maintenant, comptesEssaiABlanc: titulairesEssai });
   const reperesVus = new Set(); // 100 : les bases où la fonction repère a été vue (on ne garde que le « oui »)
@@ -1369,7 +1404,9 @@ export function creerServiceAchatsBase({ lireConfiguration, ouvrirConnexion, est
     const d = objetSimple(demande) ? demande : {};
     const action = typeof d.action === 'string' && Object.hasOwn(DEFINITIONS, d.action) ? d.action : null;
     const aBlanc = appelant?.aBlanc === true;
-    const noter = (statut, code) => journal({ action: action ?? 'inconnue', statut, ...(code ? { code: String(code).slice(0, 40) } : {}), dureeMs: maintenant() - debut });
+    // `nombres` (145, l'essai chiffré) : des nombres seulement, jamais un nom, un montant ni un numéro.
+    const noter = (statut, code, nombres = null) => journal({ action: action ?? 'inconnue', statut, ...(code ? { code: String(code).slice(0, 40) } : {}), dureeMs: maintenant() - debut,
+      ...(nombres ? Object.fromEntries(Object.entries(nombres).filter(([k, v]) => NOMBRES_JOURNAL.includes(k) && Number.isSafeInteger(v))) : {}) });
     const refuser = (erreur) => { noter(erreur.statut >= 500 ? 'erreur' : 'refus', erreur.code); throw erreur; };
 
     // 1. Voie, action et demande : contrôlées AVANT de lire la configuration et d'ouvrir la base.
@@ -1408,6 +1445,9 @@ export function creerServiceAchatsBase({ lireConfiguration, ouvrirConnexion, est
     if (action === 'regler_lecture_factures_moteur' && !(appelant.voie === 'navigateur' && titulairesEssai.includes(qui))) refuser(new ErreurPorte(403, 'moteur_lecture_reserve', MESSAGE_MOTEUR_LECTURE_RESERVE));
     // 138 : la source des contrôles des factures : même règle (écran ET compte du titulaire).
     if (action === 'regler_controles_factures_source' && !(appelant.voie === 'navigateur' && titulairesEssai.includes(qui))) refuser(new ErreurPorte(403, 'controles_source_reserve', MESSAGE_CONTROLES_SOURCE_RESERVE));
+    // 145 : l'essai chiffré : même règle (écran ET compte du titulaire). Les deux gestes du comptage ont besoin du recalcul des contrôles : pas branché = refus avant la base.
+    if (action === 'compter_essai' && !(appelant.voie === 'navigateur' && titulairesEssai.includes(qui))) refuser(new ErreurPorte(403, 'comptage_essai_reserve', MESSAGE_ESSAI_COMPTAGE_RESERVE));
+    if (def.comptage && typeof (def.comptage === 'essai' ? controlesFacture?.lireIdentite : controlesFacture?.contexte) !== 'function') refuser(new ErreurPorte(503, 'pas_branche', MESSAGE_COMPTAGE_PAS_BRANCHE));
     // Voies d'assistant : compte autorisé de la maison exigé ICI aussi (fermé par défaut : sans estCompteAutorise, ou s'il lève, c'est non).
     if (estVoieAssistant(appelant.voie)) {
       let autorise = false;
@@ -1448,6 +1488,16 @@ export function creerServiceAchatsBase({ lireConfiguration, ouvrirConnexion, est
     try {
       rendu = await acces.dansTransaction(config, { voie: appelant.voie, utilisateur: qui, ...(aBlanc ? { aBlanc: true } : {}) }, def.lectureSeule === true, async (cx, cat) => {
         const parQui = def.sansQui ? {} : { p_qui: qui };
+        // 145 : interrupteur « plus de validation » allumé : accepter et rouvrir sont refusés ICI (aucune requête de plus sur une base sans 145 : vu dans le catalogue).
+        if (def.retiree && await sansValidationActif(cx, cat)) {
+          throw new RefusComptage(409, def.retiree, def.retiree === 'validation_retiree' ? MESSAGE_VALIDATION_RETIREE : MESSAGE_REOUVERTURE_RETIREE);
+        }
+        // 145 : choisir l'agence (recalcul des contrôles puis comptage) et l'essai chiffré (lecture seule) : compter-facture.js, dans CETTE transaction.
+        if (def.comptage === 'choisir') return essayerDeCompter(cx, cat, { factureId: d.facture_id, agenceId: d.agence_id, qui }, { contexte: controlesFacture.contexte });
+        if (def.comptage === 'essai') {
+          if (!comptageInstalle(cat)) throw new ErreurPorte(404, 'fonction_inconnue', 'Fonction inconnue.');
+          return compterEssai(cx, cat, { identite: await identiteAttendueEssai(controlesFacture.lireIdentite), ...(typeof controlesFacture.calculer === 'function' ? { calculer: controlesFacture.calculer } : {}) });
+        }
         // 093 : une étape `preparer(lire, d)` (lire la facture, calculer la clé du fournisseur) AVANT la fonction, dans la MÊME transaction. Fonction absente (base sans 093) : « pas encore installé »,
         // regardé dans le catalogue AVANT toute lecture (une lecture qui échoue dans une transaction ferait échouer les suivantes).
         let prepare;
@@ -1472,6 +1522,16 @@ export function creerServiceAchatsBase({ lireConfiguration, ouvrirConnexion, est
       });
     } catch (e) {
       refuser(traduireErreurAchats(e, action, d));
+    }
+    // 145 : le journal dit si la facture a compté (ou la raison du refus, un code simple) et, pour l'essai, ses nombres ; jamais autre chose.
+    if (def.comptage === 'choisir') {
+      const rc = reponseComptage(rendu);
+      noter(rc.comptee ? 'ok' : 'refus', aBlanc ? 'a_blanc' : (rc.comptee ? (rc.deja ? 'deja_comptee' : 'comptee') : rc.raison), { points: rc.points.length, avertissements: rc.avertissements.length });
+      return aBlanc ? { ...rc, a_blanc: true } : rc;
+    }
+    if (def.comptage === 'essai') {
+      noter('ok', aBlanc ? 'a_blanc' : 'essai', nombresEssaiPourJournal(rendu));
+      return aBlanc ? { ...reponseEssaiComptage(rendu), a_blanc: true } : reponseEssaiComptage(rendu);
     }
     noter('ok', aBlanc ? 'a_blanc' : undefined);
     return aBlanc ? { ...reponseDe(def, rendu), a_blanc: true } : reponseDe(def, rendu);

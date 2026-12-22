@@ -1,0 +1,498 @@
+// 145 (« Plus de validation », PR 1 « Compter sans valider : base et porte », 22/12/2026), côté serveur et fonctions partagées. La base fait foi pour C1 à C14
+// (outils/base/tests/145_compter_sans_valider.sql) ; ici les critères C15 à C21 du brief : `passeLesControles` et `pourquoiPasEncore` (pastilles.js), `essayerDeCompter` et
+// `compterEssai` (compter-facture.js), les actions `choisir_agence_facture` et `compter_essai` de la porte, le refus de `accepter_facture` et de `rouvrir_facture` quand
+// l'interrupteur est allumé, le journal du serveur. Faux pg, données inventées (exemple.test, factures de 100 €) ; aucun réseau.
+import { test, describe } from 'node:test';
+import assert from 'node:assert/strict';
+import { LECTURES_NAVIGATEUR, LECTURES_INTERDITES_N8N, RPC_INTERDITES_N8N, RPC_PERMISES_N8N, validerConfiguration } from '../functions/src/base/porte-base.js';
+import { SQL_CATALOGUE_RELATIONS, SQL_CATALOGUE_FONCTIONS } from '../functions/src/base/porte-requetes.js';
+import { creerServiceAchatsBase, ACTIONS_ACHATSBASE, ACTIONS_ACHATSBASE_A_BLANC, REFUS_AFFECTATION, ligneDeJournalAchatsBase, NOMBRES_JOURNAL, traduireErreurAchats } from '../functions/src/base/achats-base.js';
+import {
+  SQL_INTERRUPTEUR, SQL_VERROU_FICHE, SQL_POINTS_ACQUITTES, MESSAGES_PAS_COMPTEE, MESSAGE_COMPTAGE_PAS_INSTALLE, MESSAGE_COMPTAGE_PAS_BRANCHE, MESSAGE_VALIDATION_RETIREE,
+  MESSAGE_REOUVERTURE_RETIREE, MESSAGE_ESSAI_LECTURE_PARTIELLE, MESSAGE_CONTROLE_NON_FAIT, reponseComptage, reponseEssaiComptage, regleAgence,
+} from '../functions/src/base/compter-facture.js';
+import { MESSAGES_CASES } from '../functions/src/base/regles-ia-cases.js';
+import { ErreurLecturePartielle } from '../functions/partage/modules/achatsfactures/statut-controles.js';
+import { niveauPastille, passeLesControles, pourquoiPasEncore, PHRASES_PAS_ENCORE, calculerPastilles } from '../js/modules/achatsfactures/pastilles.js';
+import { controlerFacture, sirenDe } from '../js/modules/achatsfactures/controles.js';
+import { MARQUE_LECTURE_DIFFEREE } from '../js/modules/achatsfactures/logique.js';
+import { ACTIONS_PAR_LA_PORTE, ACTIONS_PORTE_SEULEMENT } from '../js/os/actions-metier.js';
+import { IDENT, listeCompleteIbanConnu, nombreLignes } from './_donnees-achatsfactures.js';
+
+const F = '00000000-0000-4000-8000-000000000001';
+const AG = '00000000-0000-4000-8000-0000000000a1';
+const DECISION = '00000000-0000-4000-8000-0000000000d1';
+const CONFIG = validerConfiguration(JSON.stringify({
+  instance: 'projet-essai:europe-west9:base', base: 'plan', utilisateur: 'porte_fn', mot_de_passe: 'mdp-essai', espace: 'espace-essai', bucket: 'reserve-essai',
+  cle_liens: 'k'.repeat(48), origines: ['https://site-essai.web.app'],
+}));
+const fonction = (nom, noms = [], types = []) => ({ nom, ensemble: false, composite: false, vide: false, noms, modes: [], types });
+const FONCTIONS_145 = [
+  fonction('factures_compter', ['p_facture_id', 'p_etablissement_id', 'p_qui', 'p_qui_id'], ['uuid', 'uuid', 'text', 'uuid']),
+  fonction('sans_validation_actif'), fonction('assignations_ouvertes', ['p_facture_id'], ['uuid']),
+];
+const FONCTIONS_AVANT = [
+  fonction('decider_facture', ['p_facture_id', 'p_decision', 'p_etablissement_id', 'p_chantier_id', 'p_motif', 'p_alertes', 'p_qui', 'p_qui_id'], ['uuid', 'text', 'uuid', 'uuid', 'text', 'jsonb', 'text', 'uuid']),
+  fonction('rouvrir_facture', ['p_facture_id', 'p_motif', 'p_qui', 'p_qui_id'], ['uuid', 'text', 'text', 'uuid']),
+];
+const colonnes = (relation, noms) => noms.map((colonne) => ({ relation, colonne, type: 'text' }));
+const RELATIONS = [
+  ...colonnes('v_factures_points_acquittes', ['facture_id', 'controle', 'etat_constate', 'constat', 'autre_facture_id']),
+  ...colonnes('etablissements_fournisseur', ['id', 'fournisseur_id', 'siret', 'ville', 'actif', 'fusionne_dans']),
+  ...colonnes('fournisseurs', ['id', 'siren']),
+];
+
+/** Un faux pg : `installe` (145 dans le catalogue), `allume` (l'interrupteur), `rendu` (ce que rend factures_compter), `agences` / `fournisseurs` (lus par l'essai). */
+function base({ installe = true, sans142 = false, allume = true, rendu = { comptee: true, deja: false, raison: null, decision_id: DECISION }, agences = [], fournisseurs = [], acquittes = [] } = {}) {
+  const journal = [];
+  const ouvertures = { n: 0 };
+  const ouvrir = async () => {
+    ouvertures.n += 1;
+    return {
+      async interroger(sql, valeurs) {
+        journal.push({ sql, valeurs });
+        if (sql === SQL_CATALOGUE_RELATIONS) return { rows: sans142 ? RELATIONS.filter((r) => r.relation !== 'v_factures_points_acquittes') : RELATIONS };
+        if (sql === SQL_CATALOGUE_FONCTIONS) return { rows: [...FONCTIONS_AVANT, ...(installe ? FONCTIONS_145 : [])] };
+        if (sql === SQL_INTERRUPTEUR) return { rows: [{ actif: allume }] };
+        if (sql === SQL_VERROU_FICHE) return { rows: [{ la: 1 }] };
+        if (sql === SQL_POINTS_ACQUITTES) return { rows: acquittes };
+        if (/"factures_compter"/.test(sql)) return { rows: [{ valeur: rendu }] };
+        if (/"(decider_facture|rouvrir_facture)"/.test(sql)) return { rows: [{ valeur: null }] };
+        if (/etablissements_fournisseur/.test(sql)) return { rows: agences };
+        if (/"?fournisseurs"?/.test(sql) && /select/i.test(sql) && !/set_config/.test(sql)) return { rows: fournisseurs };
+        return { rows: [] };
+      },
+      liberer() {},
+    };
+  };
+  const sqls = () => journal.map((j) => j.sql);
+  return { ouvrir, journal, ouvertures, sqls, comptages: () => journal.filter((j) => /"factures_compter"/.test(j.sql)), anciens: () => journal.filter((j) => /"(decider_facture|rouvrir_facture)"/.test(j.sql)) };
+}
+const TITULAIRE = 'titulaire@exemple.test';
+const service = (b, { contexte, notes = [], calculer, lireIdentite = async () => ({ fiche: null, ancien: null, incomplet: false }), sansControles = false } = {}) => creerServiceAchatsBase({
+  lireConfiguration: async () => CONFIG, ouvrirConnexion: b.ouvrir, estCompteAutorise: async () => true, comptesEssai: [TITULAIRE], journal: (n) => notes.push(n),
+  ...(sansControles ? {} : { controlesFacture: { contexte: contexte ?? (async () => { throw new Error('contexte non prévu'); }), lireIdentite, ...(calculer ? { calculer } : {}) } }),
+});
+const ECRAN = { voie: 'navigateur', email: 'Personne@Exemple.test' };
+const CLAUDE = { voie: 'assistant_claude', email: 'personne@exemple.test' };
+const N8N = { voie: 'n8n' };
+const refus = async (p) => { try { await p; } catch (e) { return e; } return null; };
+const CHOISIR = { action: 'choisir_agence_facture', facture_id: F, agence_id: AG };
+
+// Les fausses factures de la liste (tests/_donnees-achatsfactures.js) : a12 est verte, a3 et a14 rouges, a4 sans analyse, a5 illisible.
+const LISTE = listeCompleteIbanConnu();
+const parId = (id) => LISTE.find((x) => x.id === id);
+const voisinesDe = (f) => { const siren = f.fournisseur_siren ?? sirenDe(f.extraction); return siren ? LISTE.filter((a) => a.fournisseur_siren === siren && a.id !== f.id) : []; };
+const lignesDe = (f) => Array.from({ length: nombreLignes()[f.id] ?? 0 }, (_, i) => ({ position: i + 1 }));
+/** Ce que rend `contexteComptage` (assistant-achats.js) pour une fausse facture : lu comme la fiche. */
+const contexteDe = (id, { plus = {}, agence = { id: AG, fournisseur: { nom: null } }, ctx = {} } = {}) => async () => {
+  const f = { ...parId(id), ...plus };
+  const lignes = lignesDe(f);
+  return { facture: f, agence, test: false, identite: IDENT,
+    ctx: { meme: voisinesDe(f), lignes, ibansReconnus: [], contenu: { voisines: [], lignesVoisines: new Map(), lignes }, ...ctx } };
+};
+const c = (etat, o = {}) => ({ id: `x${Math.random()}`, titre: 'T', etat, phrase: 'phrase', ...o });
+const six = (etat = 'ok') => Array.from({ length: 6 }, () => c(etat));
+const AV = { statut: 'a_valider', extraction: {}, extraction_erreur: null };
+
+describe('C15 passeLesControles et pourquoiPasEncore (pastilles.js)', () => {
+  test('C15 vrai seulement si la pastille est verte ; faux pour tout le reste', () => {
+    assert.equal(passeLesControles(six(), AV), true);
+    assert.equal(niveauPastille(six(), AV).niveau, 'ok');
+    const cas = {
+      'ne semble pas être une facture': [[c('indisponible', { nonFacture: true })], AV],
+      'facture pas encore lue': [six('indisponible'), { statut: 'a_valider', extraction: null, extraction_erreur: null }],
+      'lecture différée': [six('indisponible'), { statut: 'a_valider', extraction: null, extraction_erreur: MARQUE_LECTURE_DIFFEREE }],
+      'un contrôle non fait': [[...six().slice(1), c('indisponible')], AV],
+      'un point orange': [[...six().slice(1), c('alerte')], AV],
+      'un point rouge': [[...six().slice(1), c('anomalie')], AV],
+      'un « à confirmer »': [[...six().slice(1), c('indisponible', { aConfirmer: true })], AV],
+      'même contenu qu’une autre facture': [[...six(), c('alerte', { id: 'doublon_contenu', sansBlocage: true })], AV],
+      'un avertissement « IBAN différent »': [[...six().slice(1), c('alerte', { id: 'iban', sansMotif: true })], AV],
+      'il manque un contrôle': [six().slice(1), AV],
+      'facture déjà décidée': [six(), { ...AV, statut: 'acceptee' }],
+      'facture rejetée': [six(), { ...AV, statut: 'refusee' }],
+    };
+    for (const [nom, [controles, facture]] of Object.entries(cas)) {
+      assert.equal(passeLesControles(controles, facture), false, nom);
+      assert.notEqual(niveauPastille(controles, facture).niveau, 'ok', nom);
+    }
+    // Jamais vert par défaut : une liste absente, une facture absente, un calcul qui échoue.
+    const quiCasse = [...six().slice(1), { id: 'x', titre: 'T', phrase: 'p', get etat() { throw new Error('boum'); } }];
+    for (const [controles, facture] of [[null, AV], [undefined, AV], [six(), null], ['x', AV], [quiCasse, AV]]) {
+      assert.equal(passeLesControles(controles, facture), false);
+    }
+    // Sept contrôles verts (avec « même contenu ») : vert.
+    assert.equal(passeLesControles([...six(), c('ok', { id: 'doublon_contenu' })], AV), true);
+  });
+
+  test('C15 la MÊME règle que la pastille, jamais une seconde : parité sur chaque fausse facture (calcul de la liste = calcul d’une facture)', () => {
+    const pastilles = calculerPastilles(LISTE, nombreLignes(), true, true, IDENT);
+    let vertes = 0;
+    let n = 0;
+    for (const f of LISTE.filter((x) => x.statut === 'a_valider')) {
+      const controles = controlerFacture(f, voisinesDe(f), lignesDe(f), IDENT);
+      assert.equal(passeLesControles(controles, f), pastilles[f.id].niveau === 'ok', f.id);
+      assert.equal(passeLesControles(controles, f), niveauPastille(controles, f).niveau === 'ok', f.id);
+      if (pastilles[f.id].niveau === 'ok') vertes += 1;
+      n += 1;
+    }
+    assert.ok(n > 5 && vertes >= 1, 'les fausses données ont au moins une facture verte');
+    // Un point ACQUITTÉ et une information non obligatoire absente (IBAN absent, SIRET absent avec SIREN lu) deviennent verts par les PR « Acquitter » et « Contrôles 1 », qui
+    // changent `niveauPastille` : `passeLesControles` les suit sans rien changer ici (elle ne lit que la pastille). Aujourd'hui : la pastille n'est pas verte, la facture ne passe pas.
+    const sansIban = LISTE.find((x) => x.statut === 'a_valider' && pastilles[x.id].niveau !== 'ok' && !x.iban_normalise);
+    if (sansIban) assert.equal(passeLesControles(controlerFacture(sansIban, voisinesDe(sansIban), lignesDe(sansIban), IDENT), sansIban), false);
+  });
+
+  test('C15 pourquoiPasEncore : une phrase par cas, null quand la facture passe ou est décidée', () => {
+    assert.equal(pourquoiPasEncore(AV, six()), null);
+    assert.equal(pourquoiPasEncore({ ...AV, statut: 'acceptee' }, [c('anomalie')]), null);
+    assert.equal(pourquoiPasEncore(null, six()), null);
+    assert.deepEqual(pourquoiPasEncore(AV, [...six().slice(1), c('alerte')]), { code: 'points', phrase: PHRASES_PAS_ENCORE.points(1), points: 1 });
+    assert.deepEqual(pourquoiPasEncore(AV, [...six().slice(2), c('alerte'), c('anomalie')]), { code: 'points', phrase: PHRASES_PAS_ENCORE.points(2), points: 2 });
+    assert.match(PHRASES_PAS_ENCORE.points(1), /1 point à vérifier dans « Nos contrôles »/);
+    assert.match(PHRASES_PAS_ENCORE.points(2), /2 points à vérifier dans « Nos contrôles »/);
+    assert.equal(pourquoiPasEncore(AV, [...six().slice(1), c('indisponible')]).code, 'controle_non_fait');
+    assert.equal(pourquoiPasEncore(AV, null).code, 'controle_non_fait');
+    assert.equal(pourquoiPasEncore({ statut: 'a_valider', extraction: null, extraction_erreur: null }, six('indisponible')).code, 'pas_lue');
+    assert.equal(pourquoiPasEncore(AV, [c('indisponible', { nonFacture: true })]).code, 'non_facture');
+    for (const p of [PHRASES_PAS_ENCORE.points(1), PHRASES_PAS_ENCORE.points(3), PHRASES_PAS_ENCORE.controle_non_fait, PHRASES_PAS_ENCORE.pas_lue, PHRASES_PAS_ENCORE.non_facture]) {
+      assert.doesNotMatch(p, /valid/i, 'plus aucun mot de validation');
+    }
+  });
+});
+
+describe('C16 essayerDeCompter ne compte JAMAIS une facture pas lue ni un contrôle non fait', () => {
+  const essayer = async (contexte, options = {}) => {
+    const b = base(options);
+    const r = await service(b, { contexte }).executer(ECRAN, CHOISIR);
+    return { b, r };
+  };
+  test('C16 la fausse facture verte compte (le témoin : sans lui, les refus ci-dessous ne prouveraient rien)', async () => {
+    const { b, r } = await essayer(contexteDe('a12'));
+    assert.equal(r.comptee, true);
+    assert.equal(b.comptages().length, 1);
+  });
+  test('C16 lecture pas finie : aucun scan lu, lecture différée, lecture en échec : jamais comptée, factures_compter jamais appelée', async () => {
+    for (const [nom, plus] of [['aucun scan lu', { extraction: null, extraction_erreur: null }], ['lecture différée', { extraction: null, extraction_erreur: MARQUE_LECTURE_DIFFEREE }],
+      ['lecture en échec', { extraction: null, extraction_erreur: 'erreur de lecture' }]]) {
+      const { b, r } = await essayer(contexteDe('a12', { plus }));
+      assert.equal(r.comptee, false, nom);
+      assert.equal(r.raison, 'pas_lue', nom);
+      assert.equal(r.message, MESSAGES_PAS_COMPTEE.pas_lue, nom);
+      assert.equal(b.comptages().length, 0, nom);
+    }
+    for (const id of ['a4', 'a5']) {
+      const { b, r } = await essayer(contexteDe(id));
+      assert.equal(r.comptee, false, id);
+      assert.equal(b.comptages().length, 0, id);
+    }
+  });
+  test('C16 un contrôle qui n’a pas pu être fait : voisines illisibles (500 factures ou plus), lecture en échec, contexte absent : jamais comptée', async () => {
+    // Voisines illisibles : `meme` null et la lecture ciblée du doublon en échec (null) : le doublon est « à confirmer » (un point à vérifier), jamais vert.
+    let x = await essayer(contexteDe('a12', { ctx: { meme: null, memesDoublon: null } }));
+    assert.deepEqual([x.r.comptee, x.r.raison, x.b.comptages().length], [false, 'controles', 0]);
+    assert.ok(x.r.points.some((p) => p.code === 'doublon'));
+    // « Même contenu » non comparé (lignes des voisines illisibles).
+    x = await essayer(contexteDe('a12', { ctx: { contenu: { voisines: null, lignesVoisines: null, lignes: [], raison: 'illisible' } } }));
+    assert.deepEqual([x.r.comptee, x.b.comptages().length], [false, 0]);
+    // La lecture lève : point de reprise annulé, rien de compté, jamais d'erreur brute.
+    x = await essayer(async () => { throw Object.assign(new Error('texte interne de pg'), { code: '57014' }); });
+    assert.deepEqual([x.r.comptee, x.r.raison, x.b.comptages().length], [false, 'controle_non_fait', 0]);
+    assert.ok(x.b.sqls().includes('rollback to savepoint comptage_lectures'));
+    assert.doesNotMatch(JSON.stringify(x.r), /texte interne/);
+    // Contexte sans les lectures des contrôles.
+    x = await essayer(async () => ({ facture: parId('a12') }));
+    assert.deepEqual([x.r.comptee, x.r.raison, x.b.comptages().length], [false, 'controle_non_fait', 0]);
+    // Identité de l'espace illisible (absente du contexte) : le contrôle « Destinataire » n'est jamais vert.
+    x = await essayer(async () => { const k = await contexteDe('a12')(); delete k.identite; return k; });
+    assert.deepEqual([x.r.comptee, x.b.comptages().length], [false, 0]);
+    // Facture introuvable.
+    x = await essayer(async () => ({ facture: null }));
+    assert.deepEqual([x.r.comptee, x.r.raison, x.b.comptages().length], [false, 'facture_introuvable', 0]);
+  });
+  test('C16 une facture déjà décidée : la base répond (déjà comptée, ou rejetée), aucun contrôle recalculé', async () => {
+    let x = await essayer(async () => ({ facture: { ...parId('a12'), statut: 'acceptee' } }), { rendu: { comptee: true, deja: true, raison: null } });
+    assert.deepEqual([x.r.comptee, x.r.deja, x.b.comptages().length], [true, true, 1]);
+    x = await essayer(async () => ({ facture: { ...parId('a12'), statut: 'refusee' } }), { rendu: { comptee: false, deja: false, raison: 'facture_rejetee' } });
+    assert.deepEqual([x.r.comptee, x.r.raison, x.r.message], [false, 'facture_rejetee', MESSAGES_PAS_COMPTEE.facture_rejetee]);
+  });
+});
+
+describe('C17 choisir_agence_facture (la porte)', () => {
+  test('C17 les listes : une personne, faisable à blanc, fermée à n8n ; la vue du comptage jamais à n8n, pas encore à l’écran ; porte seulement côté écran', () => {
+    for (const a of ['choisir_agence_facture', 'compter_essai']) {
+      assert.ok(ACTIONS_ACHATSBASE.includes(a) && ACTIONS_ACHATSBASE_A_BLANC.includes(a), a);
+      assert.ok(RPC_INTERDITES_N8N.includes(a) && !RPC_PERMISES_N8N.includes(a), a);
+    }
+    for (const f of ['factures_compter', 'assignations_ouvertes', 'sans_validation_actif']) assert.ok(RPC_INTERDITES_N8N.includes(f) && !RPC_PERMISES_N8N.includes(f), f);
+    assert.ok(LECTURES_INTERDITES_N8N.includes('v_factures_comptage'));
+    assert.ok(!LECTURES_NAVIGATEUR.includes('v_factures_comptage'), 'aucun écran ne la lit encore (PR suivante)');
+    assert.equal(ACTIONS_PAR_LA_PORTE.choisir_agence, 'choisir_agence_facture');
+    assert.equal(ACTIONS_PAR_LA_PORTE.compter_essai, 'compter_essai');
+    assert.ok(ACTIONS_PORTE_SEULEMENT.includes('choisir_agence') && ACTIONS_PORTE_SEULEMENT.includes('compter_essai'));
+    // La phrase de la règle d'ordre : la même pour affecter et pour une case.
+    assert.deepEqual(REFUS_AFFECTATION.controles_d_abord, [409, MESSAGES_CASES.controles_d_abord]);
+    assert.match(MESSAGES_CASES.controles_d_abord, /^D’abord les contrôles/);
+    const e = traduireErreurAchats(Object.assign(new Error('pg'), { code: 'P0001', detail: 'controles_d_abord' }), 'affecter_facture');
+    assert.deepEqual([e.statut, e.code, e.message], [409, 'controles_d_abord', MESSAGES_CASES.controles_d_abord]);
+  });
+
+  test('C17 contrôles pas verts : refus avec la liste des points, rien d’écrit', async () => {
+    for (const id of ['a3', 'a14']) {
+      const b = base();
+      const r = await service(b, { contexte: contexteDe(id) }).executer(ECRAN, CHOISIR);
+      assert.equal(r.ok, true);
+      assert.deepEqual([r.comptee, r.deja, r.raison], [false, false, 'controles'], id);
+      assert.ok(r.points.length >= 1 && r.points.every((p) => ['orange', 'rouge'].includes(p.niveau) && typeof p.message === 'string' && p.message), id);
+      assert.match(r.message, /D’abord les contrôles : \d+ points? à vérifier/, id);
+      assert.deepEqual(r.avertissements, []);
+      assert.equal(b.comptages().length, 0, id);
+    }
+  });
+
+  test('C17 contrôles verts : comptée avec l’agence choisie ; l’identité vient du jeton (en minuscules) ; la fiche est verrouillée AVANT le recalcul', async () => {
+    for (const appelant of [ECRAN, CLAUDE]) {
+      const b = base();
+      const r = await service(b, { contexte: contexteDe('a12') }).executer(appelant, CHOISIR);
+      assert.deepEqual(r, { ok: true, comptee: true, deja: false, raison: null, points: [], avertissements: [] });
+      const [appel] = b.comptages();
+      assert.match(appel.sql, /"p_facture_id" => \$1::uuid, "p_etablissement_id" => \$2::uuid, "p_qui" => \$3::text/);
+      assert.deepEqual(appel.valeurs, [F, AG, 'personne@exemple.test']);
+      const s = b.sqls();
+      assert.ok(s.indexOf(SQL_INTERRUPTEUR) < s.indexOf(SQL_VERROU_FICHE) && s.indexOf(SQL_VERROU_FICHE) < s.indexOf(SQL_POINTS_ACQUITTES) && s.indexOf(SQL_POINTS_ACQUITTES) < s.indexOf(appel.sql));
+      assert.equal(s[0], 'begin');
+      assert.equal(s.at(-1), 'commit');
+    }
+  });
+
+  test('C17 une personne glissée dans la demande est refusée (400) sans ouvrir la base ; sans e-mail : refusé ; n8n refusé AVANT la base', async () => {
+    for (const intrus of [{ p_qui: 'autre@exemple.test' }, { qui: 'autre@exemple.test' }, { decide_par: 'autre@exemple.test' }, { par_ou: 'ecran' }, { etablissement_id: AG }]) {
+      const b = base();
+      const e = await refus(service(b, { contexte: contexteDe('a12') }).executer(ECRAN, { ...CHOISIR, ...intrus }));
+      assert.deepEqual([e?.statut, e?.code], [400, 'demande_invalide'], JSON.stringify(intrus));
+      assert.equal(b.ouvertures.n, 0);
+    }
+    for (const mauvais of [{ ...CHOISIR, agence_id: null }, { ...CHOISIR, agence_id: 'x' }, { action: 'choisir_agence_facture', facture_id: F }, { ...CHOISIR, facture_id: 'x' }]) {
+      const b = base();
+      const e = await refus(service(b, { contexte: contexteDe('a12') }).executer(ECRAN, mauvais));
+      assert.deepEqual([e?.statut, e?.code, b.ouvertures.n], [400, 'demande_invalide', 0]);
+    }
+    let b = base();
+    let e = await refus(service(b, { contexte: contexteDe('a12') }).executer({ voie: 'navigateur' }, CHOISIR));
+    assert.deepEqual([e.statut, e.code, b.ouvertures.n], [403, 'acces_refuse', 0]);
+    b = base();
+    e = await refus(service(b, { contexte: contexteDe('a12') }).executer(N8N, CHOISIR));
+    assert.deepEqual([e.statut, e.code, b.ouvertures.n], [403, 'personne_obligatoire', 0]);
+  });
+
+  test('C17 base sans 145 (ou sans 142) : « pas encore installé » ; serveur sans le recalcul branché : « pas encore branché », avant la base', async () => {
+    for (const options of [{ installe: false }, { sans142: true }]) {
+      const b = base(options);
+      const e = await refus(service(b, { contexte: contexteDe('a12') }).executer(ECRAN, CHOISIR));
+      assert.deepEqual([e.statut, e.code, e.message], [503, 'pas_installe', MESSAGE_COMPTAGE_PAS_INSTALLE]);
+      assert.equal(b.comptages().length, 0);
+      assert.ok(!b.sqls().includes(SQL_INTERRUPTEUR), 'aucune requête sur une base sans 145');
+    }
+    for (const action of [CHOISIR, { action: 'compter_essai' }]) {
+      const b = base();
+      const e = await refus(service(b, { sansControles: true }).executer({ voie: 'navigateur', email: TITULAIRE }, action));
+      assert.deepEqual([e.statut, e.code, e.message, b.ouvertures.n], [503, 'pas_branche', MESSAGE_COMPTAGE_PAS_BRANCHE, 0]);
+    }
+  });
+
+  test('C17 interrupteur éteint : « pas en service », rien n’est lu ni écrit ; refus nommés de la base : une phrase chacun, jamais un code inconnu brut', async () => {
+    const b = base({ allume: false });
+    let appele = 0;
+    const r = await service(b, { contexte: async () => { appele += 1; return contexteDe('a12')(); } }).executer(ECRAN, CHOISIR);
+    assert.deepEqual([r.comptee, r.raison, r.message, appele, b.comptages().length], [false, 'pas_allume', MESSAGES_PAS_COMPTEE.pas_allume, 0, 0]);
+    assert.ok(!b.sqls().includes(SQL_VERROU_FICHE));
+    for (const raison of ['agence_introuvable', 'agence_inactive', 'agence_a_choisir', 'doublon_meme_numero', 'iban_faux_ailleurs_non_acquitte', 'ligne_sans_designation', 'voie_refusee', 'personne_obligatoire']) {
+      const bb = base({ rendu: { comptee: false, deja: false, raison } });
+      const rr = await service(bb, { contexte: contexteDe('a12') }).executer(ECRAN, CHOISIR);
+      assert.deepEqual([rr.comptee, rr.raison, rr.message], [false, raison, MESSAGES_PAS_COMPTEE[raison]], raison);
+      assert.ok(rr.message && !rr.message.includes(raison), raison);
+    }
+    // Une réponse inattendue de la base : jamais « comptée », jamais une valeur inconnue rendue.
+    assert.deepEqual(reponseComptage(null), { ok: true, comptee: false, deja: false, raison: 'controle_non_fait', points: [], avertissements: [], message: MESSAGE_CONTROLE_NON_FAIT });
+    const etrange = reponseComptage({ comptee: 'oui', raison: 'DROP TABLE', points: [{ code: 'x y', message: 'm' }, { code: 'totaux', niveau: 'violet', message: ' un point ' }], secret: 'x' });
+    assert.deepEqual(etrange, { ok: true, comptee: false, deja: false, raison: 'controle_non_fait', points: [{ code: 'totaux', niveau: 'orange', message: 'un point' }], avertissements: [], message: MESSAGE_CONTROLE_NON_FAIT });
+  });
+
+  test('C17 à blanc : la même réponse, marquée, et la transaction annulée', async () => {
+    const config = validerConfiguration(JSON.stringify({ instance: 'projet-essai:europe-west9:base', base: 'plan', utilisateur: 'porte_fn', mot_de_passe: 'mdp-essai', espace: 'espace-essai',
+      bucket: 'reserve-essai', cle_liens: 'k'.repeat(48), origines: ['https://site-essai.web.app'], essai_a_blanc: true }));
+    const b = base();
+    const s = creerServiceAchatsBase({ lireConfiguration: async () => config, ouvrirConnexion: b.ouvrir, estCompteAutorise: async () => true, comptesEssai: [TITULAIRE],
+      controlesFacture: { contexte: contexteDe('a12'), lireIdentite: async () => ({}) } });
+    const r = await s.executer({ voie: 'navigateur', email: TITULAIRE, aBlanc: true }, CHOISIR);
+    assert.deepEqual([r.comptee, r.a_blanc], [true, true]);
+    assert.equal(b.sqls().at(-1), 'rollback');
+  });
+});
+
+describe('C18 écran périmé ou appel fabriqué : accepter et rouvrir sont refusés quand l’interrupteur est allumé', () => {
+  const ACCEPTER = { action: 'accepter_facture', facture_id: F, etablissement_id: AG, alertes: [] };
+  const ROUVRIR = { action: 'rouvrir_facture', facture_id: F, motif: 'Erreur de saisie' };
+  test('C18 allumé : accepter_facture (alertes vides sur une facture rouge) → validation_retiree ; rouvrir_facture → reouverture_retiree ; rien d’écrit', async () => {
+    for (const [demande, code, message] of [[ACCEPTER, 'validation_retiree', MESSAGE_VALIDATION_RETIREE], [ROUVRIR, 'reouverture_retiree', MESSAGE_REOUVERTURE_RETIREE]]) {
+      for (const appelant of [ECRAN, CLAUDE]) {
+        const b = base({ allume: true });
+        const notes = [];
+        const e = await refus(service(b, { notes }).executer(appelant, demande));
+        assert.deepEqual([e?.statut, e?.code, e?.message], [409, code, message]);
+        assert.equal(b.anciens().length, 0, 'la fonction de la base n’est jamais appelée');
+        assert.equal(b.sqls().at(-1), 'rollback');
+        assert.deepEqual([notes.at(-1).statut, notes.at(-1).code], ['refus', code]);
+      }
+    }
+    assert.match(MESSAGE_VALIDATION_RETIREE, /Recharge la page/);
+  });
+  test('C18 éteint : les deux marchent comme aujourd’hui ; base sans 145 : aucune requête de plus', async () => {
+    for (const demande of [ACCEPTER, ROUVRIR]) {
+      let b = base({ allume: false });
+      assert.deepEqual(await service(b).executer(ECRAN, demande), { ok: true });
+      assert.equal(b.anciens().length, 1);
+      assert.ok(b.sqls().includes(SQL_INTERRUPTEUR));
+      b = base({ installe: false });
+      assert.deepEqual(await service(b).executer(ECRAN, demande), { ok: true });
+      assert.equal(b.anciens().length, 1);
+      assert.ok(!b.sqls().includes(SQL_INTERRUPTEUR), 'base sans 145 : l’interrupteur n’est pas interrogé');
+    }
+  });
+  test('C18 les autres gestes ne lisent jamais l’interrupteur', async () => {
+    const b = base({ allume: true });
+    await refus(service(b).executer(ECRAN, { action: 'refuser_facture', facture_id: F, motif: 'Pas pour nous' }));
+    assert.ok(!b.sqls().includes(SQL_INTERRUPTEUR));
+  });
+});
+
+describe('C19 l’alerte « nom différent » ne bloque pas', () => {
+  test('C19 nom du fournisseur lu différent de celui de l’agence : rendu dans avertissements, la facture compte quand même', async () => {
+    const f = parId('a12');
+    const b = base();
+    const r = await service(b, { contexte: contexteDe('a12', { agence: { id: AG, fournisseur: { nom: 'Un tout autre fournisseur inventé' } } }) }).executer(ECRAN, CHOISIR);
+    assert.equal(r.comptee, true);
+    assert.equal(b.comptages().length, 1);
+    assert.equal(r.avertissements.length, 1);
+    assert.equal(r.avertissements[0].code, 'nom-fournisseur');
+    assert.match(r.avertissements[0].message, /^Nom différent : /);
+    // Même nom : aucun avertissement.
+    const meme = await service(base(), { contexte: contexteDe('a12', { agence: { id: AG, fournisseur: { nom: f.fournisseur } } }) }).executer(ECRAN, CHOISIR);
+    assert.deepEqual([meme.comptee, meme.avertissements], [true, []]);
+    // Pas comptée (refus de la base) : aucun avertissement rendu.
+    const non = await service(base({ rendu: { comptee: false, deja: false, raison: 'agence_inactive' } }),
+      { contexte: contexteDe('a12', { agence: { id: AG, fournisseur: { nom: 'Un tout autre fournisseur inventé' } } }) }).executer(ECRAN, CHOISIR);
+    assert.deepEqual([non.comptee, non.avertissements], [false, []]);
+  });
+});
+
+describe('C20 compter_essai : des nombres, rien d’écrit, compte titulaire seul', () => {
+  const ESSAI = { action: 'compter_essai' };
+  const TIT = { voie: 'navigateur', email: TITULAIRE };
+  const SIREN_A = '732829320';
+  const agence = (id, o = {}) => ({ id, fournisseur_id: 'fo-a', siret: null, ville: '', actif: true, fusionne_dans: null, ...o });
+  test('C20 compte titulaire seul, écran seul, demande sans rien d’autre ; refus avant la base', async () => {
+    for (const [appelant, statut] of [[ECRAN, 403], [CLAUDE, 403], [N8N, 403]]) {
+      const b = base();
+      const e = await refus(service(b, { calculer: async () => ({ liste: [], pastilles: {}, complete: true }) }).executer(appelant, ESSAI));
+      assert.equal(e?.statut, statut, appelant.voie);
+      assert.equal(b.ouvertures.n, 0);
+    }
+    const b = base();
+    const e = await refus(service(b, { calculer: async () => ({}) }).executer(TIT, { ...ESSAI, essai: true }));
+    assert.deepEqual([e.statut, e.code, b.ouvertures.n], [400, 'demande_invalide', 0]);
+  });
+  test('C20 cas vide : aucune facture « à traiter » : des zéros ; transaction en LECTURE SEULE ; aucune fonction d’écriture appelée', async () => {
+    const b = base();
+    const r = await service(b, { calculer: async () => ({ liste: [], pastilles: {}, complete: true }) }).executer(TIT, ESSAI);
+    const zeros = { regle_1: 0, regle_2: 0, regle_3: 0, regle_4: 0, aucune: 0 };
+    assert.deepEqual(r, { ok: true, essai: true, a_traiter: 0, passent: 0, agence: zeros, agence_parmi_passent: zeros, liste_complete: true });
+    assert.equal(b.sqls()[0], 'begin read only');
+    assert.equal(b.comptages().length + b.anciens().length, 0);
+    assert.ok(!b.sqls().some((s) => /\b(insert|update|delete)\b/i.test(s)));
+  });
+  test('C20 les nombres : à traiter, combien passent, agence par chacune des règles 1 à 4, aucune', async () => {
+    const siretA = `${SIREN_A}00074`;
+    const fo = [{ id: 'fo-a', siren: SIREN_A }, { id: 'fo-b', siren: '552100554' }];
+    const agences = [agence('ag-siret', { siret: siretA, ville: 'Villeneuve' }), agence('ag-ville', { ville: 'Bourgneuf' }), agence('ag-seule', { fournisseur_id: 'fo-b' })];
+    const x = (siret, adresse, siren = SIREN_A) => ({ fournisseur: { siren, siret, adresse } });
+    const liste = [
+      { id: 'f1', statut: 'a_valider', fournisseur_siren: SIREN_A, extraction: x(siretA, null) }, // règle 1 : le SIRET lu
+      { id: 'f2', statut: 'a_valider', fournisseur_siren: SIREN_A, extraction: x(null, '1 rue Inventée, 00000 Bourgneuf') }, // règle 2 : la ville
+      { id: 'f3', statut: 'a_valider', fournisseur_siren: '552100554', extraction: x(null, null, '552100554') }, // règle 3 : une seule agence
+      { id: 'f4', statut: 'a_valider', fournisseur_siren: SIREN_A, extraction: x(null, null) }, // règle 4 : la dernière agence utilisée
+      { id: 'f5', statut: 'a_valider', fournisseur_siren: null, extraction: { fournisseur: {} } }, // aucune
+      { id: 'h1', statut: 'acceptee', fournisseur_siren: SIREN_A, etablissement_id: 'ag-ville', date_decision: '2026-12-01T10:00:00Z' },
+      { id: 'r1', statut: 'refusee', fournisseur_siren: SIREN_A },
+    ];
+    const pastilles = { f1: { niveau: 'ok' }, f2: { niveau: 'danger' }, f3: { niveau: 'ok' }, f4: { niveau: 'neutre' }, f5: { niveau: 'ok' } };
+    const b = base({ agences, fournisseurs: fo });
+    const notes = [];
+    const r = await service(b, { notes, calculer: async () => ({ liste, pastilles, complete: true }) }).executer(TIT, ESSAI);
+    assert.deepEqual(r, { ok: true, essai: true, a_traiter: 5, passent: 3,
+      agence: { regle_1: 1, regle_2: 1, regle_3: 1, regle_4: 1, aucune: 1 }, agence_parmi_passent: { regle_1: 1, regle_2: 0, regle_3: 1, regle_4: 0, aucune: 1 }, liste_complete: true });
+    // Des nombres seulement : aucun identifiant, aucun nom, aucun SIREN dans la réponse.
+    assert.doesNotMatch(JSON.stringify(r), /f1|ag-|fo-|7328|Bourgneuf/);
+    // Liste incomplète : la règle 4 n'est pas devinée.
+    const r2 = await service(base({ agences, fournisseurs: fo }), { calculer: async () => ({ liste, pastilles, complete: false }) }).executer(TIT, ESSAI);
+    assert.deepEqual([r2.agence.regle_4, r2.agence.aucune, r2.liste_complete], [0, 2, false]);
+    // C21 : le journal de l'essai : action, statut, code, durée et nombres.
+    const n = notes.at(-1);
+    assert.deepEqual([n.action, n.statut, n.code, n.a_traiter, n.passent, n.agence_regle_1, n.agence_aucune], ['compter_essai', 'ok', 'essai', 5, 3, 1, 1]);
+  });
+  test('C20 regleAgence : la règle de l’écran (preselectionAgence), interrogée en boîte noire', () => {
+    const siret = `${SIREN_A}00074`;
+    const a1 = { id: 'a1', siret, ville: 'Villeneuve', actif: true, fusionne_dans: null, fournisseur: { siren: SIREN_A } };
+    const a2 = { id: 'a2', siret: null, ville: 'Bourgneuf', actif: true, fusionne_dans: null, fournisseur: { siren: SIREN_A } };
+    const x = (s, adresse) => ({ fournisseur: { siren: SIREN_A, siret: s, adresse } });
+    assert.equal(regleAgence(x(siret, null), [a1, a2], null), 'regle_1');
+    assert.equal(regleAgence(x(null, '1 rue Inventée, 00000 Bourgneuf'), [a1, a2], null), 'regle_2');
+    assert.equal(regleAgence(x(null, '1 rue Inventée, 00000 Bourgneuf'), [a2], null), 'regle_2', 'la ville passe avant « une seule agence »');
+    assert.equal(regleAgence(x(null, null), [a2], null), 'regle_3');
+    assert.equal(regleAgence(x(null, null), [a1, a2], [{ statut: 'acceptee', etablissement_id: 'a2', date_decision: '2026-12-01' }]), 'regle_4');
+    assert.equal(regleAgence(x(null, null), [a1, a2], null), 'aucune');
+    assert.equal(regleAgence(x(null, null), [a1, a2], []), 'aucune');
+    assert.equal(regleAgence({ fournisseur: {} }, [a1, a2], []), 'aucune');
+    assert.equal(regleAgence(null, [], null), 'aucune');
+  });
+  test('C20 cas d’erreur : une lecture en échec arrête tout (aucun nombre d’après des données partielles) ; base sans 145 : « pas encore installé »', async () => {
+    let b = base();
+    let e = await refus(service(b, { calculer: async () => { throw new ErreurLecturePartielle('analyses'); } }).executer(TIT, ESSAI));
+    assert.deepEqual([e.statut, e.code, e.message], [503, 'lecture_partielle', MESSAGE_ESSAI_LECTURE_PARTIELLE]);
+    b = base();
+    e = await refus(service(b, { calculer: async () => { throw new Error('texte interne'); } }).executer(TIT, ESSAI));
+    assert.deepEqual([e.statut, e.code], [503, 'lecture_partielle']);
+    b = base({ installe: false });
+    e = await refus(service(b, { calculer: async () => ({ liste: [], pastilles: {}, complete: true }) }).executer(TIT, ESSAI));
+    assert.deepEqual([e.statut, e.code, e.message], [503, 'pas_installe', MESSAGE_COMPTAGE_PAS_INSTALLE]);
+    // Une réponse mal formée ne sort jamais telle quelle.
+    assert.deepEqual(reponseEssaiComptage({ a_traiter: -1, passent: 'x', agence: { regle_1: 2.5, intrus: 9 }, liste_complete: 'oui', nom: 'x' }),
+      { ok: true, essai: true, a_traiter: 0, passent: 0, agence: { regle_1: 0, regle_2: 0, regle_3: 0, regle_4: 0, aucune: 0 },
+        agence_parmi_passent: { regle_1: 0, regle_2: 0, regle_3: 0, regle_4: 0, aucune: 0 }, liste_complete: false });
+  });
+});
+
+describe('C21 le journal du serveur', () => {
+  test('C21 action, statut, code, durée, nombres ; jamais un nom, un montant, un numéro ni un e-mail', async () => {
+    const notes = [];
+    const f = parId('a12');
+    await service(base(), { notes, contexte: contexteDe('a12', { agence: { id: AG, fournisseur: { nom: 'Un tout autre fournisseur inventé' } } }) }).executer(ECRAN, CHOISIR);
+    await service(base(), { notes, contexte: contexteDe('a3') }).executer(ECRAN, CHOISIR);
+    await service(base({ rendu: { comptee: true, deja: true, raison: null } }), { notes, contexte: async () => ({ facture: { ...f, statut: 'acceptee' } }) }).executer(ECRAN, CHOISIR);
+    await refus(service(base(), { notes, contexte: contexteDe('a12') }).executer(N8N, CHOISIR));
+    assert.deepEqual(notes.map((n) => [n.statut, n.code]), [['ok', 'comptee'], ['refus', 'controles'], ['ok', 'deja_comptee'], ['refus', 'personne_obligatoire']]);
+    assert.equal(notes[0].avertissements, 1);
+    assert.ok(notes[1].points >= 1);
+    for (const n of notes) {
+      assert.equal(n.action, 'choisir_agence_facture');
+      assert.ok(Object.keys(n).every((k) => ['action', 'statut', 'code', 'dureeMs', ...NOMBRES_JOURNAL].includes(k)), JSON.stringify(Object.keys(n)));
+      assert.ok(Object.entries(n).every(([k, v]) => ['action', 'statut', 'code'].includes(k) ? typeof v === 'string' : Number.isSafeInteger(v)), JSON.stringify(n));
+      const ligne = ligneDeJournalAchatsBase(n);
+      for (const interdit of [f.fournisseur, String(f.numero), 'exemple.test', F, AG, 'inventé', String(f.montant_ttc)]) assert.ok(!ligne.includes(interdit), `${interdit} dans ${ligne}`);
+    }
+    // La ligne du journal : liste blanche (un champ inconnu, un nombre hors liste ou un texte à la place d'un nombre ne sortent pas).
+    const ligne = JSON.parse(ligneDeJournalAchatsBase({ action: 'compter_essai', statut: 'ok', code: 'essai', dureeMs: 12, a_traiter: 5, passent: 3, agence_regle_1: 1, fournisseur: 'x', montant: 100, points: 'deux' }));
+    assert.deepEqual(ligne, { severity: 'INFO', message: 'achatsbase', action: 'compter_essai', statut: 'ok', code: 'essai', dureeMs: 12, a_traiter: 5, passent: 3, agence_regle_1: 1 });
+  });
+});

@@ -34,6 +34,8 @@ export const MESSAGES_CASES = Object.freeze({
   facture_rejetee: 'Cette facture est rejetée : ses cases ne se changent plus.',
   facture_archivee: 'La facture est encore marquée archivée (ancien archivage) : la mise à jour de la base n\'est pas faite.',
   agence_par_acceptation: 'L\'agence se choisit en acceptant la facture.',
+  // 145 (« d'abord les contrôles, ensuite les assignations ») : la même phrase que le refus d'affecter (achats-base.js, REFUS_AFFECTATION).
+  controles_d_abord: 'D’abord les contrôles : cette facture a encore un point à vérifier.',
   case_non_attendue: 'Cette case n\'est pas attendue pour cette facture.',
   valeur_invalide: 'Cette valeur n\'existe pas pour cette case.',
   chantier_ferme: 'Ce chantier est terminé, suspendu ou archivé.',
@@ -63,6 +65,7 @@ const REFUS_BASE = Object.freeze({
   case_non_attendue: [400, 'case_non_attendue'], valeur_invalide: [400, 'valeur_invalide'], chantier_ferme: [400, 'chantier_ferme'], demande_invalide: [400, 'demande_invalide'],
   validation_voie_refusee: [403, 'voie_refusee'], validation_personne_obligatoire: [403, 'voie_refusee'], proposition_voie_refusee: [403, 'voie_refusee'],
   facture_rejetee: [409, 'facture_rejetee'], agence_par_acceptation: [400, 'agence_par_acceptation'], facture_archivee: [409, 'facture_archivee'],
+  controles_d_abord: [409, 'controles_d_abord'], // 145 : la règle d'ordre de la base (case « bl », et case « chantier » par affecter_facture)
   // Les refus de la porte d'AF1 (affecter_facture, 100), par laquelle passe le chantier :
   chantier_introuvable: [400, 'valeur_invalide'], chantier_termine: [400, 'chantier_ferme'], chantier_suspendu: [400, 'chantier_ferme'],
   chantier_archive: [400, 'chantier_ferme'], reponse_interdite: [400, 'valeur_invalide'], facture_refusee: [409, 'facture_rejetee'], voie_refusee: [403, 'voie_refusee'],

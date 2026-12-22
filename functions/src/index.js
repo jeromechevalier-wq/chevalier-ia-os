@@ -236,6 +236,8 @@ const serviceAchatsPorte = avecRecherche(creerServiceAchatsBase({
   chercherEntreprise: creerChercheurEntreprise({ origine: 'saisie' }), // A49 : pré-remplissage de « + Fournisseur » (annuaire officiel ; muet = rien de pré-rempli)
   comptesEssai: COMPTES_BASE, // A41 : la case « fournisseur d'essai » (le compte de Jérôme seul, voie de l'écran)
   journal: (e) => process.stdout.write(`${ligneDeJournalAchatsBase(e)}\n`),
+  // 145 (« plus de validation », éteint) : le recalcul des contrôles d'une facture avant de la compter : la MÊME lecture que la fiche de l'assistant (créé plus bas : appelé à la demande).
+  controlesFacture: { contexte: (...a) => assistantAchats.contexteComptage(...a), lireIdentite: () => lireIdentiteAchats(donnees) },
 }), rechercheAchats);
 // Courrier (PR 3, 03/12/2026) : le service des ACTIONS (trier, ajouter et retirer une règle) sert la route /action de la porte, avec celui des Achats ; l'écran seul y a accès (n8n et
 // les assistants sont refusés avant la base). Les modules allumés de la maison (Firestore, reglages_maison/ecran, même lecture que le serveur MCP) décident quelles étiquettes sont
