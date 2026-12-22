@@ -628,6 +628,11 @@ async function lireUneFacture({ fichier, modele, modeleSecours, delais, client, 
       depotIa = r.json?.depot;
       secours = r.secours;
     }
+    // L'unité imprimée sur le PDF, quand la règle du fournisseur sait la lire (son XML porte un code passe-partout) : seule `unite` change ; sans preuve, celle du XML reste.
+    if (typeof regleBons?.lireUnitesFacturX === 'function') {
+      const unites = regleBons.lireUnitesFacturX({ lignes: lignesXml, rangs: tri.rangs ?? [], avoir: entete.type_code === '381' });
+      lignes = lignesXml.map((l, i) => (unites[i] ? { ...l, unite: unites[i] } : l));
+    }
     const depotXml = depotDuFacturX({ entete, rangs: tri.rangs ?? [], depotIa });
     const forme = former(lignes, fraisPied, depotXml.depot);
     if (depotXml.avertissement && !depotXml.depot) avertissements.push(depotXml.avertissement);
