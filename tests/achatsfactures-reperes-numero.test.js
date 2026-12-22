@@ -404,7 +404,8 @@ describe('N7 le cadre du numéro est surligné par défaut, tant que rien n\'est
   test('N7 le cadre du numéro ne fait jamais dire « cadre posé » pour une ligne qui n\'a pas le sien', () => {
     assert.equal(statutReperes(cadresDeLigne(INDEX, 'l3'), {}), 'introuvable');
     const examiner = readFileSync(new URL('js/modules/achatsfactures/examiner.js', racine), 'utf8');
-    assert.match(examiner, /const statut = statutReperes\(cadresDuStatut\(\), d\?\.f\?\.extraction\);/, 'la phrase se décide sur les cadres du CHOIX seul (jamais sur le bon posé à côté)');
+    // C7 (22/12/2026) : l'état des repères (`etatDesReperes()`) s'ajoute à l'appel, seulement pour dire « Cadre non disponible » ; les cadres du CHOIX seul décident toujours.
+    assert.match(examiner, /const statut = statutReperes\(cadresDuStatut\(\), d\?\.f\?\.extraction, etatDesReperes\(\)\);/, 'la phrase se décide sur les cadres du CHOIX seul (jamais sur le bon posé à côté)');
     assert.match(examiner, /const \{ liste, ouvrir, page \} = cadresAPoser\(d\?\.reperes, cadresChoisis\(\), Boolean\(repereChoisi\), factureId !== null && numeroOuvertPour !== factureId\);/);
     assert.match(examiner, /zonePdf\.poserReperes\(liste, \{ ouvrir, page \}\);/);
   });
@@ -454,7 +455,7 @@ describe('N9 facture sans ce cadre : rien de neuf, aucun message', () => {
     assert.deepEqual(cadresAPoser(sans, cadresDeLigne(sans, 'l1'), true).liste.map((c) => c.role), ['ligne']);
     assert.deepEqual(cadresAPoser(null, [], false), { liste: [], ouvrir: true, page: null }, 'lecture des repères manquante : rien');
     assert.equal(TEXTES_REPERES.libelles.facture, 'Numéro de la facture');
-    assert.deepEqual(Object.keys(TEXTES_REPERES).sort(), ['introuvable', 'libelles', 'scan', 'voirBon', 'voirLigne'], 'aucun nouveau message');
+    assert.deepEqual(Object.keys(TEXTES_REPERES).sort(), ['introuvable', 'libelles', 'nonDisponible', 'scan', 'voirBon', 'voirLigne'], 'aucun nouveau message (C7 : « nonDisponible » seul ajouté, bulle « Cadre non disponible »)');
     // la case « Numéro » de la fiche ne se clique pas (décision du 22/12, 9 h 40) : aucun choix « numéro », aucune phrase sous les champs
     const examiner = readFileSync(new URL('js/modules/achatsfactures/examiner.js', racine), 'utf8');
     assert.doesNotMatch(examiner, /type: 'numero'|repere-phrase-numero|champ-reperable|data-repere-numero/);
