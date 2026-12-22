@@ -3,12 +3,12 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import {
-  motsHistorique, quiHistorique, surQuoi, montantAffiche, texteRechercheHistorique, phraseRemettreValeurLue, bulleNonDefaisableHistorique, refusDefaireHistorique, texteToastRejetAnnule,
+  motsHistorique, quiHistorique, surQuoi, montantAffiche, texteRechercheHistorique,
   typesDe, FILTRES_HISTORIQUE_ACHATS, erreurHistorique, CHAMPS_FEMININS, BULLES_HISTORIQUE_ACHATS as B, TEXTES_HISTORIQUE_ACHATS as T, ACTION_HISTORIQUE_ACHATS, ROUTE_HISTORIQUE_ACHATS,
 } from '../js/modules/achatsfactures/logique-historique.js';
 import { ACTION_HISTORIQUE_ACHATS as ACTION_SERVEUR } from '../functions/src/base/historique-achats.js';
 import { BULLE_NON_LU, BULLE_NON_CONSERVE, BULLE_AJOUTEE, CHAMPS_ENTETE, CHAMPS_LIGNE } from '../js/modules/achatsfactures/corrections-logique.js';
-import { texteFinAnnulation } from '../js/modules/achatsfactures/fiche-rejetee-logique.js';
+import * as LH from '../js/modules/achatsfactures/logique-historique.js';
 import * as G from '../js/os/historique-gabarit-logique.js';
 
 const e = (sur = {}) => ({
@@ -133,49 +133,22 @@ describe('H2-15 données manquantes : « – » + ⓘ, la ligne reste', () => {
   });
 });
 
-describe('H2-7 « Défaire » : les bulles du ⓘ viennent du serveur', () => {
-  test('H2-7 se défait ou est défait : pas de bulle', () => {
-    assert.equal(bulleNonDefaisableHistorique(e({ defaisable: true, raison: null })), null);
-    assert.equal(bulleNonDefaisableHistorique(e({ defait: true, raison: 'deja_defait' })), null);
+// 22/12/2026 (décision du propriétaire : « l'historique montre ce qui s'est passé ») : plus de « Défaire » dans l'historique des Achats. Les anciens tests H2-7 à H2-10
+// (bulles du ⓘ de la colonne « Défaire », fenêtre « Remettre la valeur lue », refus « Rien n'a été défait », toast « Rejet annulé ») sont remplacés par ceux-ci.
+describe('H5 aucun texte de l\'historique des Achats ne promet un « Défaire »', () => {
+  test('H5 les fonctions de « Défaire » n\'existent plus ; aucun texte ni aucune bulle ne parle de défaire', () => {
+    for (const nom of ['bulleNonDefaisableHistorique', 'refusDefaireHistorique', 'phraseRemettreValeurLue', 'texteToastRejetAnnule']) assert.equal(LH[nom], undefined, nom);
+    for (const texte of [...Object.values(T), ...Object.values(B)]) assert.doesNotMatch(String(texte), /d[ée]fai|d[ée]fais|annuler|remettre la valeur/i, texte);
   });
-  test('H2-7 `remplacee` : la correction plus récente ; `pas_ici` + la suite selon l\'action', () => {
-    assert.equal(bulleNonDefaisableHistorique(e({ action: 'correction', raison: 'remplacee' })), 'Une correction plus récente a remplacé celle-ci sur le même champ.');
-    const ici = 'Ce changement ne se défait pas d’ici.';
-    const b = (action, sur) => bulleNonDefaisableHistorique(e({ action, raison: 'pas_ici', ...sur }));
-    assert.equal(b('accepter'), `${ici} Pour revenir en arrière, rouvre la facture dans sa fiche.`);
-    assert.equal(b('rouverte'), `${ici} Pour décider à nouveau, ouvre la facture dans sa fiche.`);
-    assert.equal(b('rejet_annule'), `${ici} Pour rejeter à nouveau, ouvre la facture dans sa fiche.`);
-    assert.equal(b('affecter'), `${ici} Pour changer l’affectation, ouvre la facture, étape « Chantiers ».`);
-    assert.equal(b('retour_lue'), `${ici} Pour corriger à nouveau, ouvre la facture dans sa fiche.`);
-    assert.equal(b('ajout_ligne'), `${ici} Pour corriger à nouveau, ouvre la facture dans sa fiche.`);
-    assert.equal(b('refuser', { par_ou: 'base' }), `${ici} Il a été fait par le logiciel.`);
-    assert.equal(b('refuser'), ici);
+  test('H5 les fichiers de l\'écran n\'appellent plus aucune porte de « Défaire » (annuler_rejet, revenir_valeur_lue)', () => {
+    for (const f of ['../js/modules/achatsfactures/logique-historique.js', '../js/modules/achatsfactures/ecran-historique.js']) {
+      const source = readFileSync(new URL(f, import.meta.url), 'utf8').split('\n').filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n');
+      assert.doesNotMatch(source, /defaire|annulerRejet|revenirChamp|plus_recent|undo-2/i, f);
+    }
   });
-  test('H2-7 les raisons de la Trésorerie (`plus_recent`) ne sont jamais écrites pour les Achats', () => {
-    const source = readFileSync(new URL('../js/modules/achatsfactures/logique-historique.js', import.meta.url), 'utf8');
-    assert.doesNotMatch(source, /plus_recent|défais-le d’abord/);
-  });
-});
-
-describe('H2-8 à H2-10 les fenêtres de « Défaire »', () => {
-  test('H2-9 la confirmation dit la valeur lue remise ; « aucune valeur lue » sans valeur ; « Cette ligne seulement. » dans un lot', () => {
-    const n = (t) => t.replace(/[\u202f\u00a0]/g, ' ');
-    assert.equal(n(phraseRemettreValeurLue(e({ action: 'correction', champ: 'montant_ttc', valeur_lue: '205', valeur: '250' }))),
-      'Remettre la valeur lue : Total TTC, Fournisseur A, FA-100 ? La valeur lue sur la facture (205,00 €) sera remise ; la correction reste dans l’historique.');
-    assert.match(phraseRemettreValeurLue(e({ action: 'correction', champ: 'numero', valeur_lue: null })), /\(aucune valeur lue\)/);
-    assert.match(phraseRemettreValeurLue(e({ action: 'correction', champ: 'ligne_quantite', ligne_id: 'L1', ligne_position: 2, valeur_lue: '2', lot_id: 'LOT' })), /Ligne 2 · quantité, Fournisseur A, FA-100 \? .* Cette ligne seulement\.$/);
-    assert.equal(T.titreRemettre, 'Remettre la valeur lue ?');
-  });
-  test('H2-10 le refus : « Rien n\'a été défait. » + la raison de la porte, sinon « Réessaie dans un instant. »', () => {
-    assert.equal(refusDefaireHistorique({ code: 'refus', message: 'La facture a changé : recharge la page.' }), 'Rien n’a été défait. La facture a changé : recharge la page.');
-    assert.equal(refusDefaireHistorique({ code: 'defaire_impossible', message: 'Cette correction a déjà été remplacée.' }), 'Rien n’a été défait. Cette correction a déjà été remplacée.');
-    assert.equal(refusDefaireHistorique(new Error('boum')), 'Rien n’a été défait. Réessaie dans un instant.');
-    assert.equal(refusDefaireHistorique({ code: 'reseau', message: 'Connexion impossible' }), 'Rien n’a été défait. Réessaie dans un instant.');
-  });
-  test('H2-8 le toast d\'une annulation de rejet : « Rejet annulé » sans raison (jamais « À traiter » à tort), la phrase de la porte avec une raison', () => {
-    assert.equal(texteToastRejetAnnule({ retour: 'acceptee', raison: null }, texteFinAnnulation), 'Rejet annulé');
-    assert.equal(texteToastRejetAnnule(null, texteFinAnnulation), 'Rejet annulé');
-    assert.match(texteToastRejetAnnule({ retour: 'a_traiter', raison: 'agence_disparue' }, texteFinAnnulation), /^Rejet annulé : /);
+  test('H4 un changement déjà défait reste lisible : phrase barrée (le gabarit écrit « défait »)', () => {
+    assert.equal(motsHistorique(e({ defait: true })).barre, true);
+    assert.equal(motsHistorique(e({ defait: false })).barre, false);
   });
 });
 

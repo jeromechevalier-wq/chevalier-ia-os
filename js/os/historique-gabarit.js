@@ -1,9 +1,10 @@
 // Gabarit « Historique » COMMUN (H1, 17/12/2026, décision 2 de Jérôme : « un gabarit réutilisable historique entre tous les modules », dessins historique-3 et historique-5 validés).
-// Il ne connaît AUCUN module : chaque module lui donne sa source (`lire`), ses mots (`enMots`, `qui`, `objet`), ses filtres et, s'il le veut, son « Défaire » (une porte qui existe).
+// Il ne connaît AUCUN module : chaque module lui donne sa source (`lire`), ses mots (`enMots`, `qui`, `objet`), et ses filtres.
+// 22/12/2026 (décision du propriétaire, « l'historique montre ce qui s'est passé ») : plus aucun bouton « Défaire » dans un historique ; un changement déjà défait reste barré « défait ».
 // Forme reprise du Journal des modifications (js/os/journal.js) : en-tête avec compteur et « Actualiser », barre commune (recherche, « Filtres », « Période »), tableau, pied « plus anciens ».
-// Colonnes : Quand · Qui · Sur quoi · Ce qui s'est passé · (action). Le serveur décide « défaisable » : l'écran ne fait que lire `defaisable`.
+// Colonnes : Quand · Qui · Sur quoi · Ce qui s'est passé.
 // Ordinateur seulement (décision du 01/12/2026) : aucune règle pour le téléphone. La logique pure est dans historique-gabarit-logique.js (testée sans navigateur).
-import { h, icone, remplir, confirmer, toast, iconeInfo, valeurManquante, dialogue } from './ui.js';
+import { h, icone, remplir, valeurManquante, dialogue } from './ui.js';
 import { listeACases, enListeDeroulante } from './liste-a-cases.js';
 import { barreListe, enteteListe, boutonFiltres } from '../modules/crm/barre-liste.js';
 import { menuPeriodes, calculerPeriode, jourTexte, PERSONNALISE } from './periodes.js';
@@ -13,11 +14,7 @@ import * as G from './historique-gabarit-logique.js';
 export const TEXTES_HISTORIQUE = Object.freeze({
   actualiser: 'Actualiser',
   colonnes: Object.freeze(['Quand', 'Qui', 'Sur quoi', 'Ce qui s’est passé']),
-  actions: 'Actions',
-  defaire: 'Défaire',
   defait: 'défait',
-  titreConfirmer: 'Défaire ce changement ?',
-  defaitOk: 'Changement défait',
   plusAnciens: 'Charger les changements plus anciens',
   videAujourdhui: 'Rien n’a été changé aujourd’hui.',
   voirSemaine: 'Voir la semaine courante',
@@ -50,23 +47,20 @@ const joindre = (morceaux) => morceaux.flatMap((m, i) => (i ? [' · ', neud(m)] 
 /**
  * Monte l'écran dans `conteneur` et rend la fonction d'arrêt.
  * Options : titre, rechercheAide, lire({ du, au, avant, limite }) → { entrees, curseur, fini }, enMots(e) → { phrase, barre }, qui(e) → { personne, canal },
- * objet(e) → { nom, details, ouvrir }, texteRecherche(e), defaire(e) (facultatif : sans lui, pas de colonne d'action), phraseDefaire(e), bulleNonDefaisable(e), refusDefaire(erreur),
- * demanderDefaire(e) (facultatif, H2 : REMPLACE la confirmation simple quand il existe ; rend false = abandon, true = confirmé (le gabarit appelle `defaire`), 'fait' = le module a déjà
- * tout fait lui-même (une fenêtre qui reste ouverte sur un refus de la porte) : le gabarit relit seulement),
+ * objet(e) → { nom, details, ouvrir }, texteRecherche(e),
  * `enMots(e)` peut aussi rendre `apres` : des morceaux (texte ou nœud) posés APRÈS la phrase, jamais barrés (H2 : « valeur lue : – ⓘ »),
  * filtres [{ cle, libelle, options(entreesChargees), garde(e, cochees) }], textes, erreurSpeciale(erreur) → null | { texte, reessayer, acces }, surAcces() (l'écran d'accès du module,
  * appelé quand `erreurSpeciale` dit `acces`), memoire { lire, ecrire }, maintenant.
  */
 export function creerEcranHistorique(conteneur, {
-  titre = 'Historique', rechercheAide = 'Rechercher', lire, enMots, qui, objet, texteRecherche = () => '', defaire = null, phraseDefaire = () => '', bulleNonDefaisable = () => null,
-  refusDefaire = () => '', demanderDefaire = null, filtres = [], textes = {}, erreurSpeciale = () => null, surAcces = null, memoire = null, maintenant = () => new Date(),
+  titre = 'Historique', rechercheAide = 'Rechercher', lire, enMots, qui, objet, texteRecherche = () => '',
+  filtres = [], textes = {}, erreurSpeciale = () => null, surAcces = null, memoire = null, maintenant = () => new Date(),
 }) {
   ajouterFeuilleHistorique();
   const T = { ...TEXTES_HISTORIQUE, ...textes };
   let vivant = true;
   let numero = 0;
   let enCours = false;
-  let enDefaire = false;
   let entrees = [];
   let curseur = null;
   let fini = false;
@@ -214,25 +208,6 @@ export function creerEcranHistorique(conteneur, {
     rendre();
   }
 
-  async function lancerDefaire(e, b) {
-    if (enDefaire) return;
-    enDefaire = true;   // verrou posé AVANT la confirmation : deux clics rapprochés n'ouvrent qu'une fenêtre (relecture Opus du 17/12)
-    b.disabled = true;
-    const oui = demanderDefaire ? await demanderDefaire(e) : await confirmer(T.titreConfirmer, phraseDefaire(e), { libelleOk: T.defaire });
-    if (!oui || !vivant) { enDefaire = false; b.disabled = false; return; }
-    try {
-      if (oui !== 'fait') {   // 'fait' : le module a déjà écrit lui-même (sa fenêtre et son message) ; le gabarit relit seulement
-        await defaire(e);
-        toast(T.defaitOk, { type: 'succes' });
-      }
-    } catch (err) {
-      toast(refusDefaire(err), { type: 'erreur' });
-    } finally {
-      enDefaire = false;
-    }
-    if (vivant) charger(true);   // relue dans les deux cas : la base a pu changer entre la lecture et le clic
-  }
-
   // ————— le dessin —————
   function ligneEntree(e) {
     const mots = enMots(e) ?? { phrase: '', barre: false };
@@ -246,14 +221,6 @@ export function creerEcranHistorique(conteneur, {
       ? [h('s', {}, mots.phrase), ' ', h('span', { class: 'historique-defait', dataset: { role: 'defait' } }, T.defait)]
       : [mots.phrase];
     if (Array.isArray(mots.apres) && mots.apres.length) phrase.push(...mots.apres.map(neud));
-    let action = null;
-    if (defaire) {
-      if (e.defaisable === true) {
-        const b = h('button', { type: 'button', class: 'bouton bouton-petit bouton-secondaire', dataset: { role: 'defaire' } }, icone('undo-2', { taille: 14 }), T.defaire);
-        b.addEventListener('click', () => lancerDefaire(e, b));
-        action = b;
-      } else if (e.defait !== true) action = iconeInfo(bulleNonDefaisable(e), T.defaire);
-    }
     return h('tr', { class: 'historique-ligne', dataset: { historique: e.id } },
       h('td', { class: 'historique-quand', dataset: { libelle: T.colonnes[0], role: 'quand' } }, G.heureDe(e.quand)),
       h('td', { class: 'historique-qui', dataset: { libelle: T.colonnes[1], role: 'qui' } },
@@ -262,8 +229,7 @@ export function creerEcranHistorique(conteneur, {
       h('td', { class: 'historique-sur-quoi', dataset: { libelle: T.colonnes[2], role: 'sur-quoi' } },
         h('div', { class: 'historique-nom', dataset: { role: 'nom' } }, nom),
         details.length ? h('div', { class: 'historique-details', dataset: { role: 'details' } }, ...joindre(details)) : null),
-      h('td', { class: 'historique-phrase', dataset: { libelle: T.colonnes[3], role: 'phrase' } }, ...phrase),
-      defaire ? h('td', { class: 'historique-action', dataset: { role: 'action' } }, action) : null);
+      h('td', { class: 'historique-phrase', dataset: { libelle: T.colonnes[3], role: 'phrase' } }, ...phrase));
   }
 
   function blocVide(texte, boutonLibelle = null, auClic = null, alerte = false) {
@@ -304,15 +270,14 @@ export function creerEcranHistorique(conteneur, {
         : cas === 'aujourdhui' ? blocVide(T.videAujourdhui, T.voirSemaine, () => { menu.choix.value = 'semaine'; const p = calculerPeriode('semaine', maintenant()); changerPeriode('semaine', p.du, p.au); })
           : blocVide(T.videPeriode));
     } else {
-      const largeur = defaire ? 5 : 4;
+      const largeur = T.colonnes.length;
       const corps = [];
       for (const g of G.grouperParJour(visibles)) {
         corps.push(h('tr', { class: 'historique-jour', dataset: { jour: g.jour } }, h('th', { scope: 'colgroup', colSpan: largeur }, g.titre)));
         for (const e of g.entrees) corps.push(ligneEntree(e));
       }
       remplir(zone, h('table', { class: 'tableau tableau-historique' },
-        h('thead', {}, h('tr', {}, ...T.colonnes.map((t) => h('th', { scope: 'col' }, h('span', { class: 'tri' }, t))),
-          defaire ? h('th', { scope: 'col', class: 'historique-action' }, h('span', { class: 'sr-only' }, T.actions)) : null)),
+        h('thead', {}, h('tr', {}, ...T.colonnes.map((t) => h('th', { scope: 'col' }, h('span', { class: 'tri' }, t))))),
         h('tbody', {}, ...corps)));
     }
     if (!entrees.length) { remplir(pied); return; }

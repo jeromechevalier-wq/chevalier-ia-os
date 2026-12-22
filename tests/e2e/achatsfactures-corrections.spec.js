@@ -245,16 +245,34 @@ test('3 effacer un champ propose la valeur lue ; rien n’est écrit avant de va
   expect(await gestes(page)).toEqual([]);
 });
 
-test('3 sur un champ déjà corrigé, « Remettre cette valeur » écrit le retour à la valeur lue', async ({ page }) => {
+// 22/12/2026 (plus de « Remettre » dans l'historique) : sur un champ corrigé, « Remettre cette valeur » se voit dès l'ouverture du crayon, sans vider la case (comme le Prévisionnel).
+test('3 sur un champ déjà corrigé, « Remettre cette valeur » se voit dès l’ouverture du crayon et écrit le retour à la valeur lue', async ({ page }) => {
   await ouvrir(page);
   await crayonChamp(page, 'numero').click();
   await saisie(page, 'numero').fill('X-1');
   await enregistrer(page);
   await crayonChamp(page, 'numero').click();
-  await saisie(page, 'numero').fill('');
-  await page.locator('[data-action="remettre-valeur"]').click();
+  await expect(saisie(page, 'numero')).toHaveValue('X-1');
+  const suggestion = page.locator('[data-role="suggestion"][data-pour="numero"]');
+  await expect(suggestion).toContainText('Lu sur la facture : FA-2026-0412');
+  await expect(suggestion.locator('[data-action="remettre-valeur"]')).toHaveText('Remettre cette valeur');
+  await capturer(page, '03b-champ-corrige-remettre-visible', champ(page, 'numero'));
+  await suggestion.locator('[data-action="remettre-valeur"]').click();
   await expect(champ(page, 'numero').locator('.valeur-lue')).toHaveText('FA-2026-0412');
   expect((await gestes(page)).at(-1)).toEqual({ nom: 'revenir_valeur_lue', facture_id: 'a1', champ: 'numero' });
+});
+
+test('3 le type (Facture / Avoir) corrigé a aussi « Remettre cette valeur » ; un champ jamais corrigé n’en a pas', async ({ page }) => {
+  await ouvrir(page);
+  await crayonChamp(page, 'type_document').click();
+  await expect(page.locator('[data-role="suggestion"][data-pour="type_document"] [data-action="remettre-valeur"]')).toHaveCount(0);
+  await saisie(page, 'type_document').selectOption('avoir');
+  await enregistrer(page);
+  await crayonChamp(page, 'type_document').click();
+  const suggestion = page.locator('[data-role="suggestion"][data-pour="type_document"]');
+  await expect(suggestion).toContainText('Lu sur la facture : Facture');
+  await suggestion.locator('[data-action="remettre-valeur"]').click();
+  expect((await gestes(page)).at(-1)).toEqual({ nom: 'revenir_valeur_lue', facture_id: 'a1', champ: 'type_document' });
 });
 
 test('2 fournisseur corrigé alors qu’une fiche est rattachée : le nom corrigé s’affiche, la fiche en petit, le crayon ouvre la même valeur', async ({ page }) => {
@@ -498,20 +516,26 @@ test('10 SIREN corrigé : « SIREN / SIRET saisi à la main » dans Nos contrôl
   await capturer(page, '10-siren-saisi', controle);
 });
 
-test('11 historique replié : tableau, « Remettre la valeur lue », correction annulée marquée, anciennes corrections en « – ⓘ »', async ({ page }) => {
-  const historique = [{ correction_id: 'vieux', facture_id: 'a1', ligne_id: null, champ: 'montant_ttc', valeur_lue: null, valeur: '720', genre: 'correction', en_vigueur: false, qui: null, quand: null, par_ou: null, lot_id: null, fournisseur: null, rang: 0 }];
+// 22/12/2026 (décision du propriétaire : « l'historique montre ce qui s'est passé ») : plus de « Remettre la valeur lue » ni « Annuler pour ces N lignes » dans l'historique des corrections.
+// Ce test cliquait « Remettre la valeur lue » dans l'historique : il vérifie maintenant que l'historique garde toutes ses lignes (dont une correction remise à la valeur lue) sans aucun bouton.
+test('11 H2 / H4 historique replié : tableau, correction annulée marquée, anciennes corrections en « – ⓘ », aucun bouton « Remettre » ni « Annuler » dans l’historique', async ({ page }) => {
+  const historique = [{ correction_id: 'vieux', facture_id: 'a1', ligne_id: null, champ: 'montant_ttc', valeur_lue: null, valeur: '720', genre: 'correction', en_vigueur: false, qui: null, quand: null, par_ou: null, lot_id: null, fournisseur: null, rang: 0 },
+    { correction_id: 'c-num', facture_id: 'a1', ligne_id: null, champ: 'numero', valeur_lue: 'FA-2026-0412', valeur: 'X-0', genre: 'correction', en_vigueur: false, qui: 'test@exemple.example', quand: '2026-12-01T09:00:00.000Z', par_ou: 'ecran', lot_id: null, fournisseur: null, rang: 1 },
+    { correction_id: 'r-num', facture_id: 'a1', ligne_id: null, champ: 'numero', valeur_lue: 'FA-2026-0412', valeur: 'FA-2026-0412', genre: 'retour_lue', en_vigueur: false, qui: 'test@exemple.example', quand: '2026-12-02T09:00:00.000Z', par_ou: 'ecran', lot_id: null, fournisseur: null, rang: 2 }];
   await ouvrir(page, { historique });
   await crayonChamp(page, 'numero').click();
   await saisie(page, 'numero').fill('X-1');
   await enregistrer(page);
   const h = bloc(page, 'historique');
-  await expect(h.locator('summary')).toHaveText('Corrections (2)');
+  await expect(h.locator('summary')).toHaveText('Corrections (4)');
   await h.locator('summary').click();
+  await expect(h.locator('tbody tr')).toHaveCount(4);
   await expect(h.locator('tr[data-correction="vieux"] [data-role="donnee-manquante"]').first()).toBeVisible();
-  await h.locator('[data-action="historique-remettre"]').click();
-  await expect(champ(page, 'numero').locator('.valeur-lue')).toHaveText('FA-2026-0412');
-  await expect(h).toHaveAttribute('open', '');
-  await expect(h).toContainText('remis à la valeur lue');
+  await expect(h.locator('tr[data-correction="c-num"]')).toContainText('(remis à la valeur lue)');
+  await expect(h.locator('tr[data-correction="r-num"]')).toContainText('remis à la valeur lue');
+  await expect(h.locator('tbody tr').first()).toContainText('X-1');
+  await expect(h.locator('[data-action="historique-remettre"], [data-action="historique-annuler-lot"]')).toHaveCount(0);
+  await expect(h.locator('tbody').getByRole('button', { name: /Remettre|Annuler|Défaire/ })).toHaveCount(0);   // seuls les ⓘ des « – ⓘ » restent des boutons
   await capturer(page, '11-historique', h);
 });
 

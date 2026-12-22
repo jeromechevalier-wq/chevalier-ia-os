@@ -2,10 +2,12 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  canalHistorique, quiHistorique, motsHistorique, montantSigne, surQuoi, texteRechercheHistorique, phraseDefaireHistorique, bulleNonDefaisableHistorique, refusDefaireHistorique,
+  canalHistorique, quiHistorique, motsHistorique, montantSigne, surQuoi, texteRechercheHistorique,
   typesDe, FILTRES_HISTORIQUE, LOGICIEL, erreurHistorique, BULLES_HISTORIQUE, TYPES_CHANGEMENT,
 } from '../js/modules/tresorerie/logique-historique.js';
 import { resumeHistorique } from '../js/modules/tresorerie/logique-fenetres.js';
+import * as LH from '../js/modules/tresorerie/logique-historique.js';
+import { readFileSync } from 'node:fs';
 import { messageErreur } from '../js/modules/tresorerie/logique.js';
 
 const ligne = (sur = {}) => ({
@@ -86,27 +88,22 @@ describe('H1-3 / H1-15 Sur quoi', () => {
   });
 });
 
-describe('H1-5 / H1-6 / H1-7 / H1-8 / H1-9 Défaire', () => {
-  test('H1-8 la phrase de confirmation saute ce qui manque', () => {
-    const regle = ligne({ action: 'regler', apres: { regle_le: '2026-12-17', moyen: 'virement' } });
-    assert.equal(phraseDefaireHistorique(regle), `Défaire : ${resumeHistorique(regle)}, Société A, F-2026-100, -100,00 € ?`);
-    assert.equal(phraseDefaireHistorique(ligne({ action: 'urgent', apres: { urgent: true }, numero: null, montant: null })), `Défaire : ${resumeHistorique({ action: 'urgent', apres: { urgent: true } })}, Société A ?`);
+// 22/12/2026 (décision du propriétaire : « l'historique montre ce qui s'est passé ») : plus de « Défaire » dans l'historique de la Trésorerie. Les anciens tests H1-5 à H1-9
+// (phrase de confirmation, bulles du ⓘ de la colonne « Défaire », refus « Rien n'a été défait ») sont remplacés par ceux-ci ; la porte tresorerie_defaire reste testée côté serveur.
+describe('H5 aucun texte de l\'historique de la Trésorerie ne promet un « Défaire »', () => {
+  test('H5 les fonctions de « Défaire » n\'existent plus ; aucune bulle ne dit « défais-le » ni « ne se défait pas d\'ici »', () => {
+    for (const nom of ['phraseDefaireHistorique', 'bulleNonDefaisableHistorique', 'refusDefaireHistorique']) assert.equal(LH[nom], undefined, nom);
+    for (const texte of Object.values(BULLES_HISTORIQUE)) assert.doesNotMatch(String(texte), /d[ée]fai|d[ée]fais/i, texte);
   });
-  test('H1-6 / H1-7 les bulles de la dernière colonne (textes du dessin 3)', () => {
-    assert.equal(bulleNonDefaisableHistorique(ligne({ raison: 'plus_recent', action: 'regler' })), 'Un changement plus récent existe sur cette ligne : défais-le d’abord.');
-    assert.equal(bulleNonDefaisableHistorique(ligne()), 'Ce changement ne se défait pas d’ici. Pour enlever la ligne, ouvre-la et choisis « Retirer ».');
-    assert.equal(bulleNonDefaisableHistorique(ligne({ action: 'decouper' })), 'Ce changement ne se défait pas d’ici. Pour changer les parts, ouvre la ligne et choisis « Redécouper le reste ».');
-    assert.equal(bulleNonDefaisableHistorique(ligne({ action: 'solde', objet: 'solde' })), 'Ce changement ne se défait pas d’ici. Il se corrige dans son écran.');
-    assert.equal(bulleNonDefaisableHistorique(ligne({ action: 'defaire' })), 'Ce changement ne se défait pas d’ici. Pour revenir en arrière, refais le geste depuis l’Échéancier.');
-    assert.equal(bulleNonDefaisableHistorique(ligne({ action: 'date_lue', qui: 'base', par_ou: 'base' })), 'Ce changement ne se défait pas d’ici. Il a été fait par le logiciel.');
-    assert.equal(bulleNonDefaisableHistorique(ligne({ action: 'relier' })), 'Ce changement ne se défait pas d’ici.');
-    assert.equal(bulleNonDefaisableHistorique(ligne({ defaisable: true, raison: null })), null);
-    assert.equal(bulleNonDefaisableHistorique(ligne({ defait: true, raison: 'deja_defait' })), null);
+  test('H5 l\'écran Historique et la fenêtre d\'une ligne n\'appellent plus la porte de « Défaire »', () => {
+    for (const f of ['../js/modules/tresorerie/ecran-historique.js', '../js/modules/tresorerie/fenetres.js', '../js/modules/tresorerie/donnees.js', '../js/modules/tresorerie/logique-fenetres.js']) {
+      const source = readFileSync(new URL(f, import.meta.url), 'utf8').split('\n').filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n');
+      assert.doesNotMatch(source, /tresorerie_defaire|donnees\.defaire|data-role="defaire"|role: 'defaire'|undo-2/, f);
+    }
   });
-  test('H1-9 le refus : « Rien n’a été défait. » + la raison de la porte', () => {
-    assert.equal(refusDefaireHistorique({ code: 'refus', codeServeur: 'defaire_impossible', message: 'Ce changement ne peut pas être défait.' }), 'Rien n’a été défait. Ce changement ne peut pas être défait.');
-    assert.equal(refusDefaireHistorique({ code: 'reseau' }), 'Rien n’a été défait. Réessaie dans un instant.');
-    assert.equal(refusDefaireHistorique({ code: 'refus', codeServeur: 'tresorerie_droit_refuse', message: 'x' }), 'Cet écran est réservé aux personnes autorisées.');
+  test('H4 un changement défait reste dans l\'historique : barré, et la ligne « Défait : … » dit ce qui a été défait', () => {
+    assert.equal(motsHistorique(ligne({ defait: true })).barre, true);
+    assert.equal(motsHistorique(ligne({ action: 'defaire', defait_de: { action: 'urgent', avant: { urgent: false }, apres: { urgent: true } } })).phrase.startsWith('Défait : '), true);
   });
 });
 
