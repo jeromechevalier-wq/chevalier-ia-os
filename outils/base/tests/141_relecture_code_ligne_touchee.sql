@@ -602,8 +602,8 @@ begin
   end;
   -- La lecture du jour ne donne un cadre que pour les lignes 1 et 3 ; « remplacer » FAUX.
   perform pg_temp.noter(f, jsonb_build_array(pg_temp.cadre(1, 0.11), pg_temp.cadre(3, 0.31)), false);
-  perform pg_temp.egal((select array[count(*)::text, min(c.scan_id::text), min(c.y)::text] from public.factures_reperes c where c.ligne_id = l2 and c.archive_le is null),
-    array['1', s2::text, 0.2::numeric::text], 'C15 : le cadre de la ligne gardée est toujours actif, avec le scan de sa lecture d''origine');
+  perform pg_temp.egal((select array[count(*)::text, min(c.scan_id::text), (min(c.y) = 0.2)::text] from public.factures_reperes c where c.ligne_id = l2 and c.archive_le is null),
+    array['1', s2::text, 'true'], 'C15 : le cadre de la ligne gardée est toujours actif, avec le scan de sa lecture d''origine');
   perform pg_temp.egal((select array[count(*)::text, min(c.scan_id::text), max(c.scan_id::text)] from public.factures_reperes c
                          where c.facture_id = f and c.archive_le is null and c.ligne_id <> l2), array['2', v_relu::text, v_relu::text], 'C15 : les cadres des lignes remplacées portent le scan relu');
   perform pg_temp.egal((select count(*)::int from public.factures_reperes c where c.facture_id = f and c.archive_le is not null), 2, 'C15 : les cadres des lignes archivées sont archivés (jamais effacés)');
