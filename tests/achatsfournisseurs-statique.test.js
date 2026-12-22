@@ -108,10 +108,13 @@ test('B4-1 cadre « À négocier chez ce fournisseur » : une raison de manque d
   const vue = code('js/modules/achatscommun/negociation-fournisseur-vue.js');
   assert.match(vue, /estInformation\(t\) \? t : valeurManquante\(bulleDeRaison\(t\), libelle\)/);
   assert.doesNotMatch(vue, /voir tout|nf-voir|'prix inconnu'|'dépense non lue'/);
-  // N3 (11/12/2026) : les cartes n'existent plus ; le dernier prix et le prix moyen d'un article sont dans le ⓘ « détail » de sa ligne « En cours » (même règle : « – ⓘ » et sa raison).
+  // N3 (11/12/2026) : les cartes n'existent plus ; le dernier prix d'un article est dans le ⓘ « détail » de sa ligne « En cours » (même règle : « – ⓘ » et sa raison).
   const simple = code('js/modules/achatscommun/negociation-fournisseur-simple-vue.js');
   assert.match(simple, /x\.r\.dernier\.prix \?\? valeurManquante\(TEXTES_SIMPLE\.bullePayeInconnu, 'Dernier prix'\)/);
-  assert.match(simple, /x\.r\.moyen\.prix \?\? valeurManquante\('Prix moyen inconnu : pas assez d’achats sur la période pour le calculer\.', 'Prix moyen'\)/);
+  // 22/12/2026 (dessin validé) : le prix moyen, « Moins cher ailleurs » et « Surcoût sur un an » ne sont plus dans cette bulle ; ils restent dans « Pour toi seulement ».
+  const bulleDetail = simple.slice(simple.indexOf('function detailEnCours'), simple.indexOf('function htmlFil'));
+  assert.ok(bulleDetail.length > 200);
+  assert.doesNotMatch(bulleDetail, /moyen|comparaison|surcout|moinsCher/i);
   assert.doesNotMatch(vue, TIRET_SEUL);
   assert.doesNotMatch(simple, TIRET_SEUL);
 });

@@ -3,6 +3,7 @@
 // Le navigateur n'écrit JAMAIS les compteurs (confirmations, contradictions), l'origine, l'expression ni les exemples d'un mot existant, et ne supprime jamais : un mot se désactive.
 // Les règles Firestore imposent la même liste (bloc `devis_vocabulaire`, PR 4 puis PR 424) : la validation humaine (valideLe, validePar, revoirLe, suggestionTraiteeLe) s'y ajoute ;
 // `suggestion` n'y est JAMAIS : seul le serveur l'écrit, le navigateur la marque « traitée » avec `suggestionTraiteeLe` (test E11).
+import { correspondSaisie } from '../crm/recherche-texte.js';
 import { ecritureCreer, ecritureModifier, MARQUES_CREATION, MARQUES_MODIFICATION, normaliser, nettoyerEspaces, ajouterMois } from '../crm/logique.js';
 import { cleDeExpression, identifiantDeRegle, cleTropGenerale, suggestionEnAttente, ciblesDe, SEUILS } from './vocabulaire.js';
 import { familleEffective, idsAvecSousFamilles, cheminFamille } from './familles.js';
@@ -310,15 +311,12 @@ export function tropGeneralMemoire(articles) {
  * Les cases d'un même groupe se combinent par « ou », les groupes par « et ». `tropGeneral` : fonction `(regle) => booléen` (voir tropGeneralMemoire).
  */
 export function filtrerMots(regles, criteres = {}, recherche = '', tropGeneral = () => false) {
-  const mots = normaliser(recherche).split(/\s+/).filter(Boolean);
   return (regles ?? []).filter((r) => {
     if (criteres.statuts?.length && !criteres.statuts.includes(r.statut)) return false;
     if (criteres.origines?.length && !criteres.origines.includes(r.origine)) return false;
     if (criteres.aTrancher && !estATrancher(r)) return false;
     if (criteres.tropGeneral && !tropGeneral(r)) return false;
-    if (!mots.length) return true;
-    const cible = normaliser([r.expression, r.cle, r.articleLibelle, ...ciblesDe(r).map((c) => c.libelle), r.note, ...(r.exemples ?? [])].join(' '));
-    return mots.every((m) => cible.includes(m));
+    return correspondSaisie(recherche, [r.expression, r.cle, r.articleLibelle, ...ciblesDe(r).map((c) => c.libelle), r.note, ...(r.exemples ?? []).map(String)]);
   });
 }
 

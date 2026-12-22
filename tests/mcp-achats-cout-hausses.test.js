@@ -270,13 +270,14 @@ describe('decider_hausse_achat, a_negocier en deux temps ; regler_reference_nego
     assert.doesNotMatch(JSON.stringify(b.journal.map((j) => j.valeurs)), /prix_convenu/);
   });
 
-  test('NA-13 maison sans 156 : le geste d’avant, le plafond une seule fois, une phrase si une date était donnée ; « acceptee » inchangé', async () => {
+  test('NA-13 maison sans 156 : le geste d’avant, le plafond une seule fois, toujours la phrase « ouverte tout de suite », et une de plus si une date était donnée ; « acceptee » inchangé', async () => {
     for (const [args, message] of [[vu, false], [{ ...vu, dateReference: '2026-06-12' }, true], [{ ...vu, factureId: F1, prixReference: 98 }, true], [{ ...vu, prixReference: 98 }, true]]) {
       const b = base({ porte: false, actions: { decider_hausse: D1 } });
       const { c, ctx } = compteur(service({ base: b }).s, args);
       const r = await decider_hausse_achat.executer(ctx);
       assert.deepEqual([r.ok, r.ouverte, r.decisionId, c.n], [true, true, D1, 1], JSON.stringify(args));
       assert.deepEqual(appels(b, 'decider_hausse').map((j) => j.valeurs), [[A1, 'a_negocier', '2026-11-20', 104, EMAIL]]);
+      assert.match(r.message, /ouverte tout de suite : cette maison n'a pas encore la proposition en deux temps/, 'M1 : toujours dit, même sans date ni facture');
       assert.equal(/n'ont pas été enregistrés/.test(r.message ?? ''), message);
     }
     const b = base({ actions: { decider_hausse: D1 } });

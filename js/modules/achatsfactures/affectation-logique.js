@@ -1,5 +1,6 @@
 // AF3b (16/12/2026) : la logique PURE de l'étape « Chantiers » (testée en Node : tests/achatsfactures-affectation-logique.test.js). AUCUNE règle d'héritage ici : ce que
 // chaque ligne reçoit vient de la vue v_affectation_lignes (migration 100) ; ce qui est posé vient de v_affectation_endroits. On ne fait que compter, grouper et nommer.
+import { correspondSaisie, exact } from '../crm/recherche-texte.js';
 import { MOTS_OU } from './affectation-mots.js';
 import { chantierAcceptable } from './agences.js';
 
@@ -132,9 +133,8 @@ export function destinationsFacture(lignes) {
 
 /** Les chantiers proposés dans le menu : seulement ceux qui acceptent une facture (ouverts, non archivés), triés par nom, filtrés par la saisie (chaque mot). */
 const chantiersQuiCollent = (chantiers, saisie, garde) => {
-  const mots = sansAccents(saisie).split(/\s+/).filter(Boolean);
   return [...(chantiers ?? [])].filter(garde)
-    .filter((c) => mots.every((m) => sansAccents(`${c.nom ?? ''} ${c.code ?? ''} ${c.client ?? ''} ${c.adresse ?? ''}`).includes(m)))
+    .filter((c) => correspondSaisie(saisie, [c.nom, exact(c.code), c.client, c.adresse]))
     .sort((a, b) => sansAccents(a.nom).localeCompare(sansAccents(b.nom), 'fr'));
 };
 export function chantiersOuverts(chantiers, saisie = '') { return chantiersQuiCollent(chantiers, saisie, chantierAcceptable); }

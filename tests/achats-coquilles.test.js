@@ -177,7 +177,9 @@ describe('A5 verrous du code', () => {
           // iront dans achatscommun (.github/A-FAIRE.md, PR à part car elle touche preparer-fonctions.js).
           if (resolu.startsWith('js/modules/')) assert.ok(resolu.startsWith(`${dossier}/`) || resolu.startsWith('js/modules/achatscommun/') || resolu === 'js/modules/crm/barre-liste.js' || resolu === 'js/modules/achatsfactures/controles.js'
             // Exception écrite (A10, 22/12/2026, décision du 22/12 « une étoile, trois états, partout ») : le composant partagé de l'étoile IA (js/modules/regles/), commun à toutes les règles de métier.
-            || resolu.startsWith('js/modules/regles/'), `${f} importe ${cible}`);
+            || resolu.startsWith('js/modules/regles/')
+            // Exception écrite (22/12/2026, demande de Jérôme « une correction globale dans toute l'application ») : LA comparaison commune des recherches, une fonction pure sans import ni donnée.
+            || resolu === 'js/modules/crm/recherche-texte.js', `${f} importe ${cible}`);
         }
         // Le Tableau de bord 2 a un onglet « Pilotage » (le mot est le sien) : pour lui, on exclut par NOM l'import du module Pilotage, pas le mot.
         if (dossier === 'js/modules/tableauachats') assert.doesNotMatch(lire(f), /modules\/pilotage|from '[^']*\/pilotage\//, f);

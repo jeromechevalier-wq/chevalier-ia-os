@@ -13,6 +13,7 @@
 // filtre, tri, texte de la pastille) et la fenêtre qui s'ouvre sous le bouton ▾ (`fenetreFiltreColonne` : tri, fourchette « entre … et … », recherche, cases, « Effacer ce filtre » et « OK »).
 // Le filtre et le tri se font dans le navigateur, sur les lignes déjà chargées : aucune lecture de plus. Une case vide (« – ⓘ ») a sa propre case « (sans nom) » / « (sans date) » et va
 // toujours en bas d'un tri, dans les deux sens (docs/consignes-ui.md, règle 9 des cases manquantes).
+import { correspondSaisie } from '../modules/crm/recherche-texte.js';
 import { h, icone } from './ui.js';
 
 /** Largeur minimale d'une colonne sans `min` (en pixels) : de quoi lire une date ou un montant. */
@@ -296,7 +297,6 @@ export function centimesSaisis(texte) {
   if (!/^[-+]?\d+(\.\d{0,2})?$/.test(t)) return Number.NaN;
   return Math.round(Number(t) * 100);
 }
-const sansAccents = (s) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
 
 /**
  * La fenêtre d'une colonne, ouverte sous son bouton ▾ (dessins 2 et 3 du 16/12/2026) : le tri (deux boutons, plus deux pour le second critère), la fourchette « entre … et … » (montants et dates ;
@@ -367,8 +367,7 @@ export function fenetreFiltreColonne({ def, lignes, filtre = null, tri = null, s
   const recherche = h('input', {
     type: 'search', class: 'champ feuille-excel-fc-recherche', placeholder: T.rechercher, autocomplete: 'off', 'aria-label': `Rechercher : ${def.libelle}`, dataset: { role: 'recherche-colonne' },
     oninput: () => {
-      const q = sansAccents(recherche.value);
-      for (const x of casesValeurs) x.label.hidden = q !== '' && !sansAccents(x.e.texte).includes(q);
+      for (const x of casesValeurs) x.label.hidden = !correspondSaisie(recherche.value, [x.e.texte], { phrase: true });
       rien.hidden = visibles().length > 0;
       majTout();
     },

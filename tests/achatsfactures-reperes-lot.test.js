@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs';
 import { creerServiceRepereLot, SQL_REPERES_LOT as S, ACTIONS_REPERES_LOT, PREFIXE_REPERES_LOT, SQL_RATTRAPABLES, choisirEssai, calculerPlan, jetonDuPlan, NON_RETROUVES_MAX, MOTIF_ECO, messageNonRetrouves, tauxEnClair,
   ESSAI_SCANS_MAX, COUT_ESPACE_MAX_CENTIMES, MESSAGE_COUT_ESPACE, messageCoutEspace, plafondIaValide, CHAMP_PLAFOND_IA, PLAFOND_IA_MIN_EUR, PLAFOND_IA_MAX_EUR } from '../functions/src/base/factures-reperes-lot.js';
 import { SQL_MOTEUR, SQL_FACTURE_ET_SCAN } from '../functions/src/base/factures-reperes-rattrapage.js';
-import { SQL_REPERES, SQL_LIGNES_POUR_REPERES, noterReperesFacture, SQL_AUTRES_NUMEROS } from '../functions/src/base/factures-reperes.js';
+import { NATURES_ENTETE, SQL_REPERES, SQL_LIGNES_POUR_REPERES, noterReperesFacture, SQL_AUTRES_NUMEROS } from '../functions/src/base/factures-reperes.js';
 import { MOTIF_ECO as MOTIF_ECO_SOURCE, estEcoContribution } from '../functions/src/base/lecture-factures/eco-contribution.js';
 import { MOTIF_ECO as MOTIF_ECO_ECRAN, estEcoContribution as estEcoEcran, indexerReperes, reperesLus, cadresDeLigne, cadresDeBon } from '../js/modules/achatsfactures/reperes-facture.js';
 import { pdf, xmlFacturX, pdfScanTableau } from './_pdf-essai.js';
@@ -49,7 +49,7 @@ function monde({ moteur = 'notre_code', installee = true, notesFaux = false, cou
     },
   };
   const actifs = (f) => e.reperes.filter((r) => r.facture_id === f && !r.archive);
-  const comptes = (f) => actifs(f).filter((r) => r.nature !== 'facture');   // le cadre du numéro de la facture ne fait jamais une facture « repérée »
+  const comptes = (f) => actifs(f).filter((r) => !NATURES_ENTETE.includes(r.nature));   // un cadre d'en-tête (numéro, date, totaux) ne fait jamais une facture « repérée »
   const rattrapables = () => [...e.factures.values()].filter((f) => f.fichier_path && f.lignes.some((l) => !l.ajoutee_a_la_main) && !comptes(f.id).length
     && !e.passages.some((p) => p.facture_id === f.id && FINALES.includes(p.issue))).sort((a, b) => (b.date.localeCompare(a.date)) || a.id.localeCompare(b.id));
   const dansLot = (lot) => e.passages.filter((p) => p.lot === lot);
@@ -1209,7 +1209,7 @@ describe('12d correctifs de relecture : deux lots, genre, annulation, coût, gar
     assert.equal(cadresDeLigne(index, 'l1').length, 1);
     assert.equal(cadresDeLigne(index, 'l3').length, 1, 'la mention plus loin : ligne normale');
     assert.equal(cadresDeLigne(indexerReperes(reperes), 'l2').length, 1, 'sans les lignes, rien ne change');
-    assert.match(readFileSync(new URL('js/modules/achatsfactures/examiner.js', racine), 'utf8'), /reperes: indexerReperes\(val\(rpr\), toutesLignes\)/, 'l\'écran donne ses lignes');
+    assert.match(readFileSync(new URL('js/modules/achatsfactures/examiner.js', racine), 'utf8'), /reperes: Array\.isArray\(val\(rpr\)\) \? indexerReperes\(val\(rpr\), toutesLignes\) : null/, 'l\'écran donne ses lignes');
   });
   test('G12 une facture dont toutes les lignes sont des éco-contributions : pas d\'erreur, « aucun cadre », aucun repère rangé, hors mesure du garde-fou', async () => {
     const m = monde();

@@ -25,6 +25,8 @@
 // - le cadre « bl » est le NUMÉRO du bon : resserré sur la place que la règle donne dans le texte de la rangée du bon, si c'est bien le N° du bon (sinon la rangée, comme avant) ;
 // - le cadre « bon_entier » (nature neuve, migration 153) : le bloc de toutes les lignes du bon, un cadre par page, chacun rattaché à la première ligne du bon sur sa page ;
 // - le cadre « chantier » d'un bon dont le chantier n'est pas sur sa rangée : les rangées du nom et de l'adresse données par la règle, si elles portent le chantier lu pour ce bon (un cadre englobant).
+// CAD (22/12/2026), cadres de la DATE et des TOTAUX (HT, TVA, TTC) de la facture : la valeur LUE (extraction), à côté de SON intitulé, dans la zone prouvée de la facture (`cadresDeLEntete`) ;
+// rattachés à la première ligne lue, comme le numéro ; ils ne changent aucun autre cadre.
 // Mêmes règles de lecture que `bons-livraison.js` (référence = première cellule, ou deuxième après un numéro de ligne, montant HT sur la rangée, en-têtes de bons) : on en importe les briques, sans les modifier.
 import { norm, nombresDe, enteteDeBon, RE_FIN_DE_BLOC } from './bons-livraison.js';
 import { REGLES_FOURNISSEURS, reconnaitFournisseur } from './fournisseurs/index.js';
@@ -419,6 +421,7 @@ function perimetreDeO(rs, numero, { etrangersBornent = false, autres = [], ancie
   const debut = miennes[0].i;
   const total = rs.findIndex((r, i) => i > debut && RE_FIN_DE_FACTURE.test(r.n));
   let fin = total === -1 ? rs.length : total;
+  let finDocument = rs.length;   // CAD : la fin du DOCUMENT (ses totaux compris), pour la date et les totaux seulement
   if (miennes.length !== ouvertures.length) {
     let blocs = 0;
     ouvertures.forEach((o, k) => { if (miennes.includes(o) && !(k > 0 && miennes.includes(ouvertures[k - 1]))) blocs += 1; });
@@ -426,8 +429,9 @@ function perimetreDeO(rs, numero, { etrangersBornent = false, autres = [], ancie
     const derniere = miennes[miennes.length - 1].i;
     const suivante = ouvertures.find((o) => o.i > derniere && !miennes.includes(o))?.i ?? rs.length;
     fin = Math.min(fin, suivante);
+    finDocument = suivante;
   }
-  return { debut, fin };
+  return { debut, fin, finDocument };
 }
 
 // ── Le cadre du NUMÉRO DE LA FACTURE (nature « facture », 20/12/2026) : un seul par facture, serré sur le numéro lui-même, jamais deviné. ──
@@ -730,6 +734,195 @@ function cadreDuNumeroDansSaZone(rs, voulu, numero, relire = false) {
   return choix[0].cadre;
 }
 
+// ── CAD (22/12/2026) : les cadres de la DATE et des TOTAUX de la facture (natures « date », « total_ht », « total_tva », « total_ttc », migration 154). ──
+// Même règle d'or que le numéro : UN cadre, serré sur la valeur LUE (celle de l'extraction, jamais une correction), ou RIEN, avec une raison nommée. Code commun : aucun cas propre à un fournisseur.
+/** Les natures de ces cadres, dans l'ordre où ils sont rendus (le numéro, « facture », vient après). LA liste du code : les autres fichiers la reprennent. */
+export const NATURES_CHAMPS = Object.freeze(['date', 'total_ht', 'total_tva', 'total_ttc']);
+/** Les raisons nommées d'un champ d'en-tête sans cadre (liste fermée), rendues dans `diagnostic.entete`. Jamais un texte lu sur la facture. */
+export const RAISONS_ENTETE = Object.freeze(['non_trouve', 'ambigu', 'voisin_a_verifier', 'valeur_absente']);
+const MOIS = ['janv(?:ier)?', 'f[ée]\u0301?v(?:r(?:ier)?)?', 'mars?', 'avr(?:il)?', 'mai', 'juin', 'juil(?:let)?', 'ao[uû]\u0302?t', 'sept?(?:embre)?', 'oct(?:obre)?', 'nov(?:embre)?', 'd[ée]\u0301?c(?:embre)?'];
+const RE_DATE_CHIFFRES = /(?<![\d/.-])(\d{1,2})\s?([/.-])\s?(\d{1,2})\s?\2\s?(\d{4}|\d{2})(?!\d|[/.-]\d)/g;
+const RE_DATE_ISO = /(?<![\d/.-])(\d{4})-(\d{2})-(\d{2})(?!\d|-\d)/g;
+const RE_DATE_LETTRES = new RegExp(`(?<![\\d.,/-])(\\d{1,2})(?:er)?[\\s.-]*(?:${MOIS.map((m) => `(${m})`).join('|')})[\\s.-]*(\\d{4}|\\d{2})(?!\\d)`, 'gi');
+/** Toutes les dates écrites dans un texte : [{ debut, fin, j, m, a }] (a : année sur 4 chiffres), dans l'ordre du texte. */
+function datesDuTexte(t) {
+  const sortie = [];
+  const garder = (x, j, m, a) => { if (m >= 1 && m <= 12 && j >= 1 && j <= 31) sortie.push({ debut: x.index, fin: x.index + x[0].length, j, m, a: a < 100 ? 2000 + a : a }); };
+  for (const x of t.matchAll(RE_DATE_CHIFFRES)) garder(x, +x[1], +x[3], +x[4]);
+  for (const x of t.matchAll(RE_DATE_ISO)) garder(x, +x[3], +x[2], +x[1]);
+  for (const x of t.matchAll(RE_DATE_LETTRES)) garder(x, +x[1], x.slice(2, 14).findIndex((v) => v !== undefined) + 1, +x[14]);
+  return sortie.sort((a, b) => a.debut - b.debut);
+}
+/** Les dates d'une rangée : dans un morceau, ou écrites en lettres sur plusieurs morceaux qui se suivent (« 12 | décembre | 2026 »). [{ mots (pour `cadreDeMots`), k, debut, j, m, a }] */
+function datesDeRangee(r) {
+  const textes = r.morceaux.map((x) => String(x.t ?? ''));
+  const sortie = textes.flatMap((t, k) => datesDuTexte(t).map((d) => ({ ...d, k, mots: [{ k, debut: d.debut, fin: d.fin, longueur: t.length }] })));
+  textes.forEach((t, k) => {
+    if (!/^\s*\d{1,2}(?:er)?\s*$/i.test(t) || k + 2 >= textes.length || !/^[\s\p{L}\p{M}.]+$/u.test(textes[k + 1]) || !/^\s*\d{4}\s*$/.test(textes[k + 2])) return;
+    const [d] = datesDuTexte(`${t.trim()} ${textes[k + 1].trim()} ${textes[k + 2].trim()}`);
+    if (d) sortie.push({ ...d, k, debut: 0, mots: [k, k + 1, k + 2].map((i) => ({ k: i, debut: 0, fin: textes[i].length, longueur: textes[i].length })) });
+  });
+  return sortie;
+}
+// Une date qui n'est PAS celle de la facture : le mot écrit à côté le dit.
+const RE_AUTRE_DATE = /\b(?:echeances?|livraisons?|livree?s?|commandes?|cde|reglements?|regler|paiements?|payer|payable|virement|prelevement|expedition|bons?|bl|depart|debut|fin|periode)\b/;
+const RE_EST_FACTURE = /\b(?:facture|avoir|facturation)\b/;
+const RE_TETE_DE_TABLEAU = /\b(?:designation|libelle|quantite|qte|prix|article|unite)\b/;
+/**
+ * Le voisin d'une date : 'bon' (l'intitulé dit que c'est la date de la facture : « Date », « Date de facture », « Facture … du »), 'autre' (échéance, livraison, commande, règlement, bon…), ou
+ * 'aucun' (rien ne le dit). L'intitulé : le texte écrit juste avant la date (même morceau, sinon le morceau de gauche), à partir de la date d'avant s'il y en a une ; à défaut, la case juste au-dessus.
+ */
+function voisinDeLaDate(rs, i, d, toutes, cadre) {
+  const r = rs[i];
+  const avantElle = toutes.filter((x) => x.k < d.k || (x.k === d.k && x.debut < d.debut)).at(-1) ?? null;
+  // Les morceaux de gauche, du plus proche au plus lointain, jusqu'à la date d'avant (exclue).
+  const gauche = [];
+  for (let k = d.k; k >= 0; k -= 1) {
+    const borne = avantElle && avantElle.mots.at(-1).k === k ? avantElle.mots.at(-1).fin : 0;
+    const t = String(r.morceaux[k].t ?? '');
+    gauche.push(norm(t.slice(borne, k === d.k ? d.debut : t.length)));
+    if (avantElle && avantElle.mots.at(-1).k === k) break;
+  }
+  const lettres = (t) => /[a-z]/.test(t);
+  const rang = lettres(gauche[0]) ? 0 : gauche.length > 1 && lettres(gauche[1]) ? 1 : -1;
+  if (rang >= 0) {
+    const mien = gauche[rang];
+    // Ce qui est écrit plus à gauche, dans l'ordre de lecture, après le dernier « facture ».
+    const loin = gauche.slice(rang + 1).reverse().join(' ');
+    const apresFacture = (t) => { const x = [...t.matchAll(new RegExp(RE_EST_FACTURE, 'g'))].at(-1); return x ? t.slice(x.index) : t; };
+    if (RE_AUTRE_DATE.test(apresFacture(mien))) return 'autre';
+    const reste = apresFacture(loin);
+    const autreDocument = RE_EST_FACTURE.test(mien) ? null : RE_AUTRE_DATE.exec(reste);
+    const du = /(?:^| )(?:du|le|en date du)$/.test(mien);
+    const dit = /\bdate\b/.test(mien) || (du && (RE_EST_FACTURE.test(mien) || (RE_EST_FACTURE.test(loin) && !autreDocument)));
+    // « BL n° 100201 | Date : … » : la date de ce bon ; « Adresse de livraison | Date : … » (aucun numéro entre les deux) : une autre case.
+    if (autreDocument && (du || /\d/.test(`${reste.slice(autreDocument.index)} ${mien}`))) return 'autre';
+    if (dit) return 'bon';
+  }
+  const dessus = casesAuDessus(rs, i, cadre).dessus;
+  if (!dessus.length) return 'aucun';
+  if (dessus.some((c) => RE_AUTRE_DATE.test(c))) return 'autre';
+  // Une colonne « Date » du tableau des lignes est la date d'une livraison ou d'une prestation.
+  if ([rs[i - 1], rs[i - 2]].some((x) => x && x.page === r.page && RE_TETE_DE_TABLEAU.test(x.n))) return 'aucun';
+  return dessus.some((c) => /\bdate\b/.test(c)) ? 'bon' : 'aucun';
+}
+/** { cadre } ou { raison } pour la date de la facture (`iso` : AAAA-MM-JJ, la valeur lue). `exclue(i)` : une rangée de ligne ou de bon. */
+function cadreDeLaDate(rs, iso, { debut, fin }, exclue) {
+  const v = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso ?? ''));
+  if (!v) return { raison: 'valeur_absente' };
+  const bons = [];
+  let refusees = 0;
+  for (let i = debut; i < fin; i += 1) {
+    if (exclue(i)) continue;
+    const toutes = datesDeRangee(rs[i]);
+    for (const d of toutes) {
+      if (d.a !== +v[1] || d.m !== +v[2] || d.j !== +v[3]) continue;
+      const cadre = cadreDeMots(rs[i], d.mots);
+      if (!cadre) continue;
+      const mot = voisinDeLaDate(rs, i, d, toutes, cadre);
+      if (mot === 'bon') bons.push(cadre); else if (mot === 'autre') refusees += 1;
+    }
+  }
+  if (!bons.length) return { raison: refusees ? 'voisin_a_verifier' : 'non_trouve' };
+  // L'en-tête répété en haut de chaque page (une fois par page, à la même place à 1 % près) n'est pas une ambiguïté : la première page.
+  const memeEnTete = new Set(bons.map((c) => c.page)).size === bons.length && bons.every((c) => Math.abs(c.y - bons[0].y) <= 0.01 && Math.abs(c.x - bons[0].x) <= 0.01);
+  return memeEnTete ? { cadre: bons[0] } : { raison: 'ambigu' };
+}
+// Un montant avec ses DEUX décimales (« 1 050,00 », « 1.050,00 », « 1050.00 », « 40,32- ») ; jamais un taux (« 20,00 % ») ni un morceau d'un nombre plus long.
+const RE_MONTANT = /(?<![\d.,])([-\u2212\u2013]\s?)?(\d{1,3}(?:[\s.]\d{3})+,\d{2}|\d{1,3}(?:,\d{3})+\.\d{2}|\d+[.,]\d{2})(?!\d|[.,]\d|\s*%)(-(?!\d))?/g;
+const INTITULES = Object.freeze({
+  total_ht: /\b(?:total|montant|net)(?: net| general)? (?:ht|hors taxes?)\b/g,
+  total_tva: /\btva\b/g,
+  total_ttc: /\b(?:(?:total|montant|net)(?: net| general)? ttc|(?:net|total) a payer(?: ttc)?(?! ht\b))\b/g,
+});
+/** L'intitulé le plus proche à gauche d'un montant : 'total_ht' | 'total_tva' | 'total_ttc' | null. « Sous-total … » n'est jamais un total de la facture. */
+function intituleDe(avant) {
+  const t = norm(avant).replace(/\bh t\b/g, 'ht').replace(/\bt v a\b/g, 'tva').replace(/\bt t c\b/g, 'ttc');
+  let mieux = null;
+  for (const [nature, re] of Object.entries(INTITULES)) for (const x of t.matchAll(re)) {
+    const fin = x.index + x[0].length;
+    if (!mieux || fin > mieux.fin) mieux = { nature, fin, sous: /\bsous $/.test(t.slice(0, x.index)) };
+  }
+  return mieux && !mieux.sous ? mieux.nature : null;
+}
+/** { cadre } ou { raison } pour UN total (`nature`, `valeur` lue ; signe ignoré : un avoir). La rangée la plus basse de la zone, si tous les montants trouvés sont écrits avec le même signe. */
+function cadreDuTotal(rs, nature, valeur, { debut, fin }, exclue) {
+  const v = nombreOuNull(valeur);
+  if (v === null || v === 0) return { raison: 'valeur_absente' };
+  const trouves = [];
+  for (let i = debut; i < fin; i += 1) {
+    if (exclue(i) || RE_REPORT.test(rs[i].n)) continue;
+    let gauche = '';
+    const ici = [];
+    rs[i].morceaux.forEach((x, k) => {
+      const t = String(x.t ?? '');
+      for (const m of t.matchAll(RE_MONTANT)) {
+        const decimale = m[2].at(-3);
+        const n = Number(m[2].slice(0, -3).replace(/[^\d]/g, '') + m[2].slice(-2));
+        if (!/[.,]/.test(decimale) || n !== Math.abs(centimes(v)) || intituleDe(`${gauche} ${t.slice(0, m.index)}`) !== nature) continue;
+        const cadre = cadreDeMots(rs[i], [{ k, debut: m.index, fin: m.index + m[0].length, longueur: t.length }]);
+        if (cadre) ici.push({ cadre, negatif: Boolean(m[1] || m[3]) });
+      }
+      gauche += ` ${t}`;
+    });
+    if (ici.length > 1) return { raison: 'ambigu' };   // deux fois le même montant sous le même intitulé, sur la même rangée
+    trouves.push(...ici);
+  }
+  if (!trouves.length) return { raison: 'non_trouve' };
+  return trouves.every((t) => t.negatif === trouves[0].negatif) ? { cadre: trouves.at(-1).cadre } : { raison: 'ambigu' };
+}
+/**
+ * La zone de CETTE facture dans le PDF, pour son en-tête et ses totaux : { debut, fin, haut } (fin exclue ; `haut` : le début de la page, la date est souvent imprimée au-dessus du titre), ou null (le PDF
+ * montre plusieurs documents et rien ne prouve lequel est le sien). Prouvée comme pour le cadre du numéro (`perimetreDeO`), mais jusqu'au document suivant : les totaux sont APRÈS le « net à payer ».
+ */
+function zoneDeLEntete(rs, numero, autres, cadreNumero) {
+  const z = perimetreDeO(rs, numero, { etrangersBornent: true, autres }) ?? perimetreDeO(rs, numero, { etrangersBornent: true, autres, relire: true });
+  if (z) {
+    let haut = z.debut;
+    while (haut > 0 && rs[haut - 1].page === rs[z.debut].page) haut -= 1;
+    // Le haut de la page peut porter la fin de la facture d'avant : ses totaux le disent.
+    if (rs.slice(haut, z.debut).some((r) => RE_FIN_DE_BLOC.test(r.n) || RE_FIN_DE_FACTURE.test(r.n))) haut = z.debut;
+    return { debut: z.debut, fin: z.finDocument, haut };
+  }
+  if (autres.length) return null;   // le fichier porte d'autres factures : jamais sans zone prouvée
+  const tout = { debut: 0, fin: rs.length, haut: 0 };
+  if (cadreNumero) return tout;     // les voies du cadre du numéro qui se passent de zone prouvent qu'il n'y a qu'un document
+  const voulu = compact(String(numero ?? ''));
+  const { etranger, ouvertures } = relirePourLeNumero(rs, voulu, ouverturesDeDocument(rs, voulu));
+  if (etranger || ouvertures.some((o) => /^(?:releve|total releve)\b/.test(rs[o.i].n))) return null;
+  // Un seul titre, ou plusieurs qui portent tous le numéro de cette facture (« Avoir n° … » répété à chaque page).
+  return ouvertures.length <= 1 || (voulu.length >= 3 && ouvertures.every((o) => occurrencesDuNumero(rs[o.i], voulu).length > 0)) ? tout : null;
+}
+/** Cette rangée est-elle, à coup sûr, celle d'une ligne de la facture ? (sa référence en tête, ou sa désignation avec son montant). Sert même quand les lignes ne collent plus à la lecture. */
+const rangeeDUneLigne = (r, lignes) => lignes.some((l) => {
+  const ref = norm(l.reference_fournisseur), des = norm(l.designation);
+  return (ref.length >= 3 && (r.premiere === ref || r.premiere.startsWith(`${ref} `))) || (des.length >= 4 && r.n.includes(des) && porteMontant(r.texte, l.montant_ht));
+});
+/**
+ * Les cadres de la date et des totaux : [{ nature, page, x, y, largeur, hauteur }], dans l'ordre date, total_ht, total_tva, total_ttc. Valeurs LUES : `extraction.date_facture`, `montant_ht`,
+ * `montant_tva`, `montant_ttc` (jamais les colonnes de la facture, qui portent une correction à la main). `cadreNumero` : le cadre du numéro déjà trouvé, ou null ; `prises(i)` : une rangée déjà
+ * donnée à une ligne ou à un bon. `diagnostic.entete` reçoit la raison nommée de chaque champ SANS cadre.
+ */
+export function cadresDeLEntete(rs, { extraction, numero, autres = [], lignes = [], cadreNumero = null, prises = () => false, diagnostic = null }) {
+  const zone = essayer(() => zoneDeLEntete(rs, numero, autres, cadreNumero), null);
+  const exclue = (i) => prises(i) || Boolean(enteteDeBon(rs[i].texte)) || rangeeDUneLigne(rs[i], lignes);
+  const absente = (v) => v === null || v === undefined || v === '';
+  const chercher = {
+    date: [extraction?.date_facture, (v) => cadreDeLaDate(rs, v, { debut: zone.haut, fin: zone.fin }, exclue)],
+    total_ht: [extraction?.montant_ht, (v) => cadreDuTotal(rs, 'total_ht', v, zone, exclue)],
+    total_tva: [extraction?.montant_tva, (v) => cadreDuTotal(rs, 'total_tva', v, zone, exclue)],
+    total_ttc: [extraction?.montant_ttc, (v) => cadreDuTotal(rs, 'total_ttc', v, zone, exclue)],
+  };
+  const sortie = [];
+  const raisons = {};
+  for (const [nature, [valeur, f]] of Object.entries(chercher)) {
+    const r = absente(valeur) ? { raison: 'valeur_absente' } : !zone ? { raison: 'ambigu' } : essayer(() => f(valeur), { raison: 'non_trouve' });
+    if (r.cadre) sortie.push({ nature, ...r.cadre }); else raisons[nature] = r.raison;
+  }
+  try { if (diagnostic && typeof diagnostic === 'object' && Object.keys(raisons).length) diagnostic.entete = raisons; } catch { /* objet figé : les raisons ne sont pas notées */ }
+  return sortie;
+}
+
 /**
  * Correctif O (ordre) : les lignes de la facture sont dans l'ordre du PDF. `choix` : [{ l, rangees: [indices dans rs, croissants] }] pour les lignes qui ont au moins une rangée candidate, dans l'ordre des positions.
  * Une ligne n'est posée que si TOUTES les solutions complètes strictement croissantes (une rangée par ligne, de plus en plus bas) lui donnent la même rangée ; aucune solution : rien. Rend Map(ligne -> indice de rangée).
@@ -882,7 +1075,7 @@ function bonsParRangee(rs, entetes, bons, positions, regle, chantiers = new Map(
   // Le texte de la rangée d'après est donné aussi : chez certains fournisseurs la référence de commande (le chantier) est écrite sur la rangée qui suit celle du bon.
   // La règle du fournisseur passe AVANT la règle commune (22/12/2026) : une rangée que la règle commune prend pour un en-tête (« BL N° … », même sans numéro lisible) est aussi proposée à la règle
   // du fournisseur, qui ne la reconnaît que si elle a SON format ; sinon rien ne change (null comme avant).
-  const lues = rs.map((r, i) => regle.rangeeDeBon(r.texte, rs[i + 1]?.texte ?? '') ?? null);
+  const lues = rs.map((r, i) => regle.rangeeDeBon(r.texte, rs[i + 1]?.texte ?? '', rs[i + 2]?.texte ?? '') ?? null);
   const meme = (a, b) => norm(a ?? '') === norm(b ?? '');
   // Toutes les rangées qui ouvrent un bon selon la règle, prouvé ou non : elles bornent la zone d'un bon (une rangée de bon non prouvé ne doit jamais être avalée par le bon d'avant).
   lues.forEach((x, i) => { if (x) ouvertures.add(i); });
@@ -907,8 +1100,11 @@ function bonsParRangee(rs, entetes, bons, positions, regle, chantiers = new Map(
       // La référence de commande écrite sur la rangée suivante : son cadre à elle, seulement si cette rangée est bien celle d'après dans le PDF et n'ouvre pas un autre bon (le texte a été vérifié ci-dessus).
       if (lues[rangees[k]].chantierSurRangeeSuivante) {
         // -1 : le chantier de cette règle n'est jamais sur la rangée du bon ; pas de cadre de chantier sans preuve.
-        const preuve = norm(b.chantier) && meme(b.chantier, lues[rangees[k]].chantier) && rs[rangees[k] + 1] && !lues[rangees[k] + 1] && !entetes[rangees[k] + 1];
-        chantiers.set(b, preuve ? rangees[k] + 1 : -1);
+        // `chantierDecalage` (22/12/2026, dit par la règle du fournisseur) : 2 quand le chantier est écrit une rangée plus bas, sous la référence de commande ; 1 sinon, comme avant.
+        const decalage = lues[rangees[k]].chantierDecalage === 2 ? 2 : 1;
+        const dessous = Array.from({ length: decalage }, (_, n) => rangees[k] + 1 + n);
+        const preuve = norm(b.chantier) && meme(b.chantier, lues[rangees[k]].chantier) && dessous.every((i) => rs[i] && !lues[i] && !entetes[i]);
+        chantiers.set(b, preuve ? dessous.at(-1) : -1);
       } else if (lues[rangees[k]].commandeEtChantierAilleurs === true) chantiers.set(b, -1);   // le chantier est imprimé ailleurs : jamais de cadre de chantier sur la rangée du bon
     });
   }
@@ -918,11 +1114,12 @@ function bonsParRangee(rs, entetes, bons, positions, regle, chantiers = new Map(
 /**
  * Les repères d'une facture. `lignes` : [{ position, reference_fournisseur, designation, quantite, montant_ht (valeur LUE), ajoutee_a_la_main }] ; `bons` : `extraction.bons` ;
  * `extraction` : si elle porte `lignes_lues` et que les lignes ne collent plus, rien (même règle que l'écran). Les lignes ajoutées à la main n'ont jamais de repère.
- * Rend [{ nature: 'ligne' | 'bl' | 'bon_entier' | 'chantier' | 'facture', position, page, x, y, largeur, hauteur }] ; [] si rien de sûr. Le cadre « facture » (au plus un, toujours le dernier de la liste) entoure le numéro
+ * Rend [{ nature: 'ligne' | 'bl' | 'bon_entier' | 'chantier' | 'date' | 'total_ht' | 'total_tva' | 'total_ttc' | 'facture', position, page, x, y, largeur, hauteur }] ; [] si rien de sûr. Le cadre « facture » (au plus un, toujours le dernier de la liste) entoure le numéro
  * de la facture et porte la position de la première ligne lue.
  * `autresNumeros` (21/12/2026) : les numéros des AUTRES factures rangées dans le même fichier (lus en base par l'appelant). Absent, vide ou illisible : rien ne change. Le numéro de la facture elle-même y est ignoré.
  * `diagnostic` (C2a, 22/12/2026, facultatif) : un objet que la fonction remplit, sans rien changer d'autre : `diagnostic.numero = NUMERO_A_VERIFIER` quand le cadre du numéro est refusé par la garde
- * du mot voisin (`numeroAVerifier`). Seulement une raison nommée, jamais un texte de la facture.
+ * du mot voisin (`numeroAVerifier`). Seulement une raison nommée, jamais un texte de la facture. CAD : `diagnostic.entete = { date?, total_ht?, total_tva?, total_ttc? }`, la raison
+ * (`RAISONS_ENTETE`) de chaque champ d'en-tête sans cadre.
  */
 export function repererFacture({ pages, lignes, bons = [], extraction = null, numero = null, regles = REGLES_FOURNISSEURS, autresNumeros = [], diagnostic = null }) {
   if (!Array.isArray(pages) || !pages.length || !Array.isArray(lignes) || !lignes.length) return [];
@@ -931,19 +1128,27 @@ export function repererFacture({ pages, lignes, bons = [], extraction = null, nu
   const aLire = lignes.filter((l) => !l.ajoutee_a_la_main);
   // 0. Le numéro de la facture (nature « facture ») : cherché MÊME si aucune ligne n'est repérée ou si la lecture ne colle plus, dès qu'il existe une ligne lue pour le rattacher (la première lue, jamais une
   //    ligne ajoutée à la main). Il ne change RIEN aux cadres des lignes, des bons et des chantiers ; une recherche qui plante ne perd aucun de ces cadres.
-  const leNumero = () => {
+  //    CAD (22/12/2026) : la date et les totaux, au même endroit et sous la même ligne, JUSTE AVANT le numéro (toujours le dernier de la liste). `prises(i)` : une rangée déjà donnée à une ligne ou à un bon.
+  const enTete = (prises = () => false) => {
     const positionsLues = aLire.map((l) => Number(l.position)).filter(Number.isInteger);
     if (!positionsLues.length) return [];
+    const position = Math.min(...positionsLues);
+    const { rsNumero, liste } = leNumero(position);
+    const champs = essayer(() => cadresDeLEntete(rsNumero, { extraction, numero: numero ?? extraction?.numero, lignes: aLire, cadreNumero: liste[0] ?? null, prises, diagnostic,
+      autres: [...new Set((Array.isArray(autresNumeros) ? autresNumeros : []).map((x) => compact(String(x ?? ''))).filter((x) => x && x !== compact(String(numero ?? extraction?.numero ?? ''))))] }), []);
+    return [...champs.map(({ nature, ...cadre }) => ({ nature, position, ...cadre })), ...liste];
+  };
+  const leNumero = (position) => {
+    let rsNumero = rs;
     try {
       // La commande d'un bon lu par le code n'est pas un numéro étranger (`sansCommandesDeSesBons`) ; si cette préparation plante, les rangées telles quelles, comme avant.
-      let rsNumero = rs;
       try { rsNumero = sansCommandesDeSesBons(rs, numero ?? extraction?.numero, bons, colle && Array.isArray(bons) ? regleDeBons(extraction, regles) : null); } catch { rsNumero = rs; }
       const cadre = cadreDuNumero(rsNumero, numero ?? extraction?.numero, diagnostic);
-      return cadre ? [{ nature: 'facture', position: Math.min(...positionsLues), ...cadre }] : [];
-    } catch { return []; }
+      return { rsNumero, liste: cadre ? [{ nature: 'facture', position, ...cadre }] : [] };
+    } catch { return { rsNumero, liste: [] }; }
   };
   const colle = lectureQuiColle(extraction, lignes);
-  if (Array.isArray(extraction?.lignes_lues) && !colle) return leNumero();
+  if (Array.isArray(extraction?.lignes_lues) && !colle) return enTete();
   const entetes = rs.map((r) => enteteDeBon(r.texte));
   const taux = tauxDeLaFacture(extraction);
   // `totaux_imprimes` (relevé par position d'une lecture par code, 22/12/2026) : le total de la ligne tel qu'imprimé, quand il diffère du montant rangé (colonnes en TTC). Seulement si l'analyse colle aux lignes.
@@ -1154,5 +1359,9 @@ export function repererFacture({ pages, lignes, bons = [], extraction = null, nu
     const dans = rs.slice(debut, fin).filter((r) => ` ${r.n} `.includes(` ${chantier} `));
     if (dans.length === 1) poser('chantier', b.premiere_ligne, cadreDeRangee(dans[0]));
   }
-  return [...sortie, ...leNumero()];
+  // Une rangée déjà donnée à une ligne ou à un bon n'est jamais la date ni un total de la facture. Les cadres fournis par la règle d'un fournisseur n'ont pas de rangée : comparés à la hauteur.
+  const lignesPosees = new Set([...(fournis ? [] : posees.values()), ...[...parRangee.values()].map((i) => rs[i])].map((r) => rs.indexOf(r)));
+  const cadresFournis = fournis ? [...fournis.values()] : [];
+  const prises = (i) => lignesPosees.has(i) || (cadresFournis.length > 0 && cadresFournis.some((c) => { const m = c.page === rs[i].page ? cadreDeRangee(rs[i]) : null; return m && m.y + m.hauteur / 2 > c.y && m.y + m.hauteur / 2 < c.y + c.hauteur; }));
+  return [...sortie, ...enTete(prises)];
 }

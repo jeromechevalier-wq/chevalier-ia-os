@@ -2,6 +2,7 @@
 // (fenêtre « Nouveau chantier » / « Modifier le chantier » de l'écran Chantiers, formulaire « + Chantier » et fiche chantier du volet de Factures).
 // Logique PURE : aucun réseau (on se sert des chantiers déjà chargés par l'écran), aucun écran. Le champ lui-même est le champ intelligent commun (champIntelligent de js/os/ui.js).
 // Étape 1 seulement : le client reste un texte libre ; le relier à une fiche Organisation ou Personne viendra plus tard.
+import { correspondSaisie } from '../crm/recherche-texte.js';
 
 /** Nombre de lettres à taper avant la première suggestion. */
 export const LETTRES_MINI_CLIENT = 3;
@@ -21,15 +22,14 @@ const cle = (s) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').repl
  * @returns {string[]}
  */
 export function clientsSuggeres(chantiers, saisie) {
-  const cherche = cle(saisie);
-  if (cherche.length < LETTRES_MINI_CLIENT) return [];
+  if (cle(saisie).length < LETTRES_MINI_CLIENT) return [];
   const tape = String(saisie ?? '').trim();
   const vus = new Map();
   for (const c of chantiers ?? []) {
     const nom = String(c?.client ?? '').replace(/\s+/g, ' ').trim();
     if (!nom) continue;
     const k = cle(nom);
-    if (k.includes(cherche) && !vus.has(k)) vus.set(k, nom);
+    if (!vus.has(k) && correspondSaisie(saisie, [nom], { phrase: true })) vus.set(k, nom);
   }
   return [...vus.values()].filter((nom) => nom !== tape).sort((a, b) => a.localeCompare(b, 'fr', { sensitivity: 'base' })).slice(0, SUGGESTIONS_MAXI_CLIENT);
 }

@@ -86,7 +86,7 @@ async function ouvrir(page, options) {
   await expect(page.locator('.pdf-page-bloc')).toHaveCount(2);   // le PDF fabriqué est chargé (deux pages, chacune dans son bloc)
 }
 const rangee = (page, n) => page.locator(`[data-bloc="lignes"] tbody tr[data-ligne="${n}"]`);
-const phrase = (page) => page.locator('[data-role="repere-phrase"]');
+const phrase = (page) => page.locator('[data-role="repere-phrase"][data-place="tableau"]');   // CAD : la carte « La facture » a la sienne (`data-place="carte"`)
 const cadres = (page) => page.locator('.pdf-repere');
 async function capturer(page, nom) {
   const dossier = process.env.CAPTURES_12C2;
@@ -218,14 +218,14 @@ test('12c.6 clic sur le titre d\'un bon : le cadre du numéro de BL et celui du 
   await capturer(page, 'bon-cadres');
 });
 
-test('12c.7 aucun repère : aucun cadre, « ⓘ » SEUL après la ligne (ni tiret, ni autre texte), la bulle dit pourquoi ; aucun appel de plus', async ({ page }) => {
+test('12c.7 aucun repère : aucun cadre, « Ligne 3 : – ⓘ » (CAD ; « ⓘ » seul avant), la bulle dit pourquoi ; aucun appel de plus', async ({ page }) => {
   await ouvrir(page);
   const avant = await page.evaluate(() => window.__appels.length);
   await rangee(page, 3).click();
   await expect(cadres(page)).toHaveCount(0);
-  await expect(phrase(page)).toHaveText('Ligne 3', { useInnerText: true });
+  await expect(phrase(page)).toHaveText('Ligne 3 : –', { useInnerText: true });
   await expect(phrase(page).locator('button[data-role="info"]')).toHaveCount(1);
-  await expect(phrase(page).locator('[data-role="donnee-manquante"]')).toHaveCount(0);   // « ⓘ » seul : pas de « – »
+  await expect(phrase(page).locator('[data-role="donnee-manquante"]')).toHaveCount(1);   // CAD : le composant commun, « – » puis ⓘ
   await expect(phrase(page).locator('[role="tooltip"]')).toHaveText('Repère non trouvé : l\'élément est lu mais je ne sais pas où il est écrit sur la page.');
   await expect(rangee(page, 3)).toHaveClass(/repere-actif/);
   expect(await page.evaluate(() => window.__appels.length)).toBe(avant);
@@ -243,7 +243,7 @@ test('12c.8 ligne ajoutée à la main : rangée non cliquable (ni curseur, ni ta
   await expect(rangee(page, 1)).toHaveClass(/ligne-reperable/);
 });
 
-test('12c.12 base arrêtée avant 127 (table absente) : la page s\'affiche sans erreur, aucun cadre, « ⓘ » seul au clic', async ({ page }) => {
+test('12c.12 base arrêtée avant 127 (table absente) : la page s\'affiche sans erreur, aucun cadre, « – ⓘ » au clic : les cadres n\'ont pas pu être chargés', async ({ page }) => {
   const erreurs = [];
   page.on('pageerror', (e) => erreurs.push(e.message));
   await ouvrir(page, { sansTable: true });
@@ -251,6 +251,7 @@ test('12c.12 base arrêtée avant 127 (table absente) : la page s\'affiche sans 
   await rangee(page, 1).click();
   await expect(cadres(page)).toHaveCount(0);
   await expect(phrase(page).locator('button[data-role="info"]')).toHaveCount(1);
+  await expect(phrase(page).locator('[role="tooltip"]')).toHaveText('Les cadres n\'ont pas pu être chargés. Recharge la page.');
   expect(await page.evaluate(() => window.__appels.filter((a) => a.chemin === '/rest/v1/factures_reperes').length)).toBe(1);   // une lecture, jamais refaite
   expect(erreurs).toEqual([]);
 });
@@ -295,7 +296,7 @@ test('N7 le cadre du numéro de la facture est affiché par défaut (rien de cho
   await expect(numeroDePage(page)).toHaveText('Page 2 sur 2');   // la page du numéro s'ouvre
   await expect(cadres(page)).toHaveCount(1);
   await expect(phrase(page)).toBeHidden();   // aucun message : rien n'est choisi
-  await expect(page.locator('[data-bloc="champs"] [data-champ="numero"]')).not.toHaveAttribute('tabindex', /.*/);   // la case « Numéro » ne se clique pas (décision du 22/12, 9 h 40)
+  await expect(page.locator('[data-bloc="champs"] [data-champ="numero"]')).not.toHaveClass(/repere-actif/);   // surligné par défaut n'est pas un choix (CAD : la case se clique, voir CAD8)
   await expect(cadres(page).first()).toHaveAttribute('aria-label', 'Numéro de la facture');
   expect(await roles(page)).toEqual(['facture']);
   const style = await cadres(page).first().evaluate((el) => { const s = getComputedStyle(el); return { fond: s.backgroundColor, trait: s.borderTopColor, classe: el.className }; });
@@ -424,7 +425,7 @@ test('C7-1 facture sans lignes_lues, repères concordants : chaque rangée lue e
   await photoC7(page, '1-sans-empreinte-cadre-pose', page.locator('[data-bloc="lignes"]'));
   await rangee(page, 3).click();
   await expect(cadres(page)).toHaveCount(0);
-  await expect(phrase(page)).toHaveText('Ligne 3', { useInnerText: true });
+  await expect(phrase(page)).toHaveText('Ligne 3 : –', { useInnerText: true });
   await expect(phrase(page).locator('[role="tooltip"]')).toHaveText(BULLE_INTROUVABLE);
   await ouvrirBulle(page);
   await photoC7(page, '2-sans-empreinte-ligne-sans-repere', page.locator('[data-bloc="lignes"]'));
@@ -447,8 +448,8 @@ test('C7-3 un repère pointe une ligne inconnue (incoherent) : aucun cadre de li
   for (const n of [1, 2]) {
     await rangee(page, n).click();
     await expect(cadres(page)).toHaveCount(0);
-    await expect(phrase(page)).toHaveText(`Ligne ${n}`, { useInnerText: true });
-    await expect(phrase(page).locator('[data-role="donnee-manquante"]')).toHaveCount(0);
+    await expect(phrase(page)).toHaveText(`Ligne ${n} : –`, { useInnerText: true });
+    await expect(phrase(page).locator('[data-role="donnee-manquante"]')).toHaveCount(1);
     await expect(phrase(page).locator('[role="tooltip"]')).toHaveText(BULLE_NON_DISPONIBLE);
   }
   await ouvrirBulle(page);
@@ -469,24 +470,28 @@ test('C7-5 empreinte qui ne colle plus (lecture_changee) : jamais un cadre ; « 
   await ouvrir(page, { empreinte: [100, 999, 300], bons: [], reperes: REPERES_LIGNES });
   await rangee(page, 1).click();
   await expect(cadres(page)).toHaveCount(0);
-  await expect(phrase(page)).toHaveText('Ligne 1', { useInnerText: true });
+  await expect(phrase(page)).toHaveText('Ligne 1 : –', { useInnerText: true });
   await expect(phrase(page).locator('[role="tooltip"]')).toHaveText(BULLE_NON_DISPONIBLE);
 });
 
-test('C7-6 facture sans lignes_lues et sans repère (cas vide) : rangées non cliquables, comme avant', async ({ page }) => {
+test('C7-6 facture sans lignes_lues et sans repère (cas vide) : rangées lues cliquables, « Ligne 1 : – ⓘ » dit que la facture n\'a pas encore de cadres (CAD ; non cliquables avant)', async ({ page }) => {
   await ouvrir(page, { empreinte: null, bons: [], reperes: [] });
   for (const n of [1, 2, 3]) {
-    await expect(rangee(page, n)).not.toHaveClass(/ligne-reperable/);
-    await expect(rangee(page, n)).not.toHaveAttribute('tabindex', /.*/);
+    await expect(rangee(page, n)).toHaveClass(/ligne-reperable/);
+    await expect(rangee(page, n)).toHaveAttribute('tabindex', '0');
   }
+  await expect(rangee(page, 4)).not.toHaveClass(/ligne-reperable/);   // ajoutée à la main : jamais
   await rangee(page, 1).click();
-  await expect(phrase(page)).toBeHidden();
-  await photoC7(page, '5-sans-repere-non-cliquable', page.locator('[data-bloc="lignes"]'));
+  await expect(cadres(page)).toHaveCount(0);
+  await expect(phrase(page)).toHaveText('Ligne 1 : –', { useInnerText: true });
+  await expect(phrase(page).locator('[role="tooltip"]')).toHaveText('Cette facture n\'a pas encore de cadres : elle a été lue avant leur création, ou ils n\'ont pas pu être posés.');
+  await photoC7(page, '5-sans-repere-cliquable', page.locator('[data-bloc="lignes"]'));
 });
 
-test('C7-10 lecture des repères en échec (table absente) sur une facture sans lignes_lues : rangées non cliquables, aucune erreur affichée', async ({ page }) => {
+test('C7-10 lecture des repères en échec (table absente) sur une facture sans lignes_lues : rangées lues cliquables, la bulle dit que les cadres n\'ont pas pu être chargés (CAD), aucune erreur affichée', async ({ page }) => {
   await ouvrir(page, { empreinte: null, bons: [], sansTable: true });
-  await expect(rangee(page, 1)).not.toHaveClass(/ligne-reperable/);
+  await rangee(page, 1).click();
+  await expect(phrase(page).locator('[role="tooltip"]')).toHaveText('Les cadres n\'ont pas pu être chargés. Recharge la page.');
   await expect(page.locator('[data-bloc="lignes"] [role="alert"]')).toHaveCount(0);
 });
 
@@ -548,4 +553,92 @@ test('L11.7 avant L11 (aucun cadre « bon_entier » en base, numéro du bon sur 
   await expect(cadres(page)).toHaveCount(1);
   expect(await roles(page)).toEqual(['bl']);
   await photoL11(page, 'L11-avant-clic-bon');
+});
+
+// ------------------------------------------------------------ CAD (22/12/2026) : la date et les totaux se cliquent comme une ligne ; « – ⓘ » dit pourquoi il n'y a pas de cadre. Ordinateur seulement.
+const champR = (nature, y, plus = {}) => ({ ligne_id: 'l1', nature, page: 1, x: '0.600000', y, largeur: '0.150000', hauteur: '0.020000', ...plus });
+const REPERES_ENTETE = [champR('facture', '0.060000'), champR('date', '0.090000'), champR('total_ht', '0.700000'), champR('total_tva', '0.730000'), champR('total_ttc', '0.760000', { page: 2 })];
+const caseDe = (page, cle) => page.locator(`[data-bloc="champs"] [data-champ="${cle}"]`);
+const cliquerCase = (page, cle) => caseDe(page, cle).locator('.etiquette').click();
+const phraseCarte = (page) => page.locator('[data-role="repere-phrase"][data-place="carte"]');
+const bulleDe = (p) => p.locator('[role="tooltip"]');
+
+test('CAD6 un clic sur Date, Total HT, TVA ou Total TTC pose SON cadre seul, marque la case et le dit sous la carte ; une ligne le remplace, et inversement ; aucune requête', async ({ page }) => {
+  await ouvrir(page, { reperes: [...REPERES, ...REPERES_ENTETE] });
+  const avant = await page.evaluate(() => window.__appels.length);
+  for (const [cle, nature, nom, y, p] of [['date', 'date', 'Date', 0.09, 1], ['ht', 'total_ht', 'Total HT', 0.7, 1], ['tva', 'total_tva', 'TVA', 0.73, 1], ['ttc', 'total_ttc', 'Total TTC', 0.76, 2]]) {
+    await cliquerCase(page, cle);
+    await expect(cadres(page)).toHaveCount(1);
+    expect(await roles(page)).toEqual([nature]);
+    const f = await fractions(page);
+    expect(f.page === p && proche(f.y, y)).toBe(true);
+    await expect(phraseCarte(page)).toHaveText(`${nom} : cadre posé sur la facture.`);
+    await expect(caseDe(page, cle)).toHaveAttribute('aria-current', 'true');
+    await expect(page.locator('.repere-actif')).toHaveCount(1);
+  }
+  await rangee(page, 2).click();
+  expect(await roles(page)).toEqual(['ligne']);
+  await expect(page.locator('.champ-reperable.repere-actif')).toHaveCount(0);
+  await expect(phraseCarte(page)).toBeHidden();
+  // Au clavier : Entrée sur la case.
+  await caseDe(page, 'date').focus();
+  await page.keyboard.press('Enter');
+  expect(await roles(page)).toEqual(['date']);
+  await expect(rangee(page, 2)).not.toHaveClass(/repere-actif/);
+  expect(await page.evaluate(() => window.__appels.length)).toBe(avant);
+  // Les autres cases de la carte ne se cliquent pas.
+  for (const cle of ['fournisseur', 'siret', 'type', 'recue']) await expect(caseDe(page, cle)).not.toHaveClass(/champ-reperable/);
+});
+
+test('CAD6 le crayon ne pose rien ; le choix d\'une case survit au rechargement de la fiche', async ({ page }) => {
+  await ouvrir(page, { reperes: [...REPERES, ...REPERES_ENTETE] });
+  await caseDe(page, 'date').locator('button').first().click();
+  expect(await roles(page)).toEqual(['facture']);   // toujours le numéro, par défaut
+  await expect(page.locator('.champ-reperable.repere-actif')).toHaveCount(0);
+  await cliquerCase(page, 'ht');
+  expect(await roles(page)).toEqual(['total_ht']);
+  await page.evaluate(async () => { (await import('/js/modules/achatsfactures/suite-factures.js')).annoncerFactureRemise('a1'); });
+  await expect.poll(() => page.evaluate(() => window.__appels.filter((a) => a.chemin === '/rest/v1/factures_reperes').length)).toBeGreaterThan(1);
+  await page.waitForTimeout(500);
+  await expect(caseDe(page, 'ht')).toHaveClass(/repere-actif/);
+  expect(await roles(page)).toEqual(['total_ht']);
+  await expect(phraseCarte(page)).toHaveText('Total HT : cadre posé sur la facture.');
+});
+
+test('CAD7 une case sans cadre : « Date : – ⓘ » et la raison ; les cadres d\'en-tête restent même quand les lignes ne collent plus', async ({ page }) => {
+  await ouvrir(page, { empreinte: [1, 2, 3], bons: [], reperes: [...REPERES_LIGNES, ...REPERES_ENTETE.filter((r) => r.nature !== 'date')] });
+  await cliquerCase(page, 'date');
+  await expect(cadres(page)).toHaveCount(0);
+  await expect(phraseCarte(page)).toHaveText('Date : –', { useInnerText: true });
+  await expect(bulleDe(phraseCarte(page))).toHaveText('Je n\'ai pas pu entourer ce champ avec certitude sur le PDF : plusieurs endroits conviennent, ou aucun.');
+  await cliquerCase(page, 'ht');
+  expect(await roles(page)).toEqual(['total_ht']);
+});
+
+test('CAD7 une ligne d\'éco-contribution cliquée dit sa raison', async ({ page }) => {
+  await ouvrir(page, { bons: [], lignes: LIGNES.map((l) => (l.id === 'l3' ? { ...l, designation: 'Eco-contribution' } : l)) });
+  await rangee(page, 3).click();
+  await expect(phrase(page)).toHaveText('Ligne 3 : –', { useInnerText: true });
+  await expect(bulleDe(phrase(page))).toHaveText('Les éco-contributions n\'ont jamais de cadre : c\'est un choix, pas un oubli.');
+});
+
+test('CAD7 cas vide et cas d\'erreur : une case dit « champ sans cadre » sans aucun repère, « pas pu être chargés » quand la lecture échoue ; aucune erreur', async ({ page }) => {
+  const erreurs = [];
+  page.on('pageerror', (e) => erreurs.push(e.message));
+  await ouvrir(page, { reperes: [] });
+  await cliquerCase(page, 'ttc');
+  await expect(bulleDe(phraseCarte(page))).toHaveText('Je n\'ai pas pu entourer ce champ avec certitude sur le PDF : plusieurs endroits conviennent, ou aucun.');
+  await rangee(page, 1).click();   // une empreinte qui colle, mais aucun cadre rangé : la vraie raison
+  await expect(bulleDe(phrase(page))).toHaveText('Cette facture n\'a pas encore de cadres : elle a été lue avant leur création, ou ils n\'ont pas pu être posés.');
+  expect(erreurs).toEqual([]);
+});
+
+test('CAD8 le numéro : surligné par défaut sans être un choix ; un clic sur sa case en fait un choix, avec sa phrase', async ({ page }) => {
+  await ouvrir(page, { reperes: [...REPERES, ...REPERES_ENTETE] });
+  expect(await roles(page)).toEqual(['facture']);
+  await expect(phraseCarte(page)).toBeHidden();
+  await cliquerCase(page, 'numero');
+  expect(await roles(page)).toEqual(['facture']);
+  await expect(phraseCarte(page)).toHaveText('Numéro : cadre posé sur la facture.');
+  await expect(caseDe(page, 'numero')).toHaveClass(/repere-actif/);
 });

@@ -97,7 +97,7 @@ export const MOTS_NON_TRAITES = Object.freeze(['non_traitee']);
 /** Des totaux vides (mêmes clés pour le service, le lanceur et le rapport). */
 export function totauxVides() {
   return { factures_vues: 0, ecrites: 0, a_ecrire: 0, sans_pdf_lisible: 0, refusees: 0, non_traitees: 0, rien_a_faire: 0, autres: 0, erreurs: 0,
-    cadres_avant: 0, gagnes: 0, identiques: 0, deplaces_meme_rangee: 0, deplaces_autre_rangee: 0, perdus: 0, notes: 0, archives: 0, cadres_apres: 0, numeros_a_verifier: 0 };
+    cadres_avant: 0, gagnes: 0, identiques: 0, deplaces_meme_rangee: 0, deplaces_autre_rangee: 0, perdus: 0, notes: 0, archives: 0, cadres_apres: 0, numeros_a_verifier: 0, champs_gagnes: 0 };
 }
 const n = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 const somme = (o) => (o && typeof o === 'object' ? Object.values(o).reduce((a, v) => a + n(v), 0) : 0);
@@ -118,6 +118,8 @@ export function compter(totaux, r) {
   totaux.cadres_apres += r?.apres ? somme(r.apres) : somme(r?.avant);
   // C2a : les factures dont le numéro rangé est à vérifier (raison nommée, comptage seulement).
   if (Array.isArray(r?.numero_a_verifier) && r.numero_a_verifier.length) totaux.numeros_a_verifier += 1;
+  // CAD : les cadres de date et de totaux gagnés, à part (ils ne sont pas dans `gagnes`, qui compte les lignes et les bons).
+  totaux.champs_gagnes += Object.values(r?.champs ?? {}).filter((x) => x === 'gagne').length;
   return totaux;
 }
 
@@ -165,6 +167,7 @@ export async function refaireLot({ choisir, faire, journal = () => {}, suiteDepa
 export function ligneTerminal(id, r) {
   const parts = [`${id}`, r?.etat ?? '-', r?.lecture ?? '-'];
   if (r && r.gagnes !== undefined) parts.push(`gagnés ${n(r.gagnes)}`, `identiques ${n(r.identiques)}`, `déplacés ${n(r.deplaces_meme_rangee)}+${n(r.deplaces_autre_rangee)}`, `perdus ${n(r.perdus)}`, `numéro ${r.numero ?? 'aucun'}`);
+  if (r?.champs) parts.push(`date et totaux ${Object.entries(r.champs).map(([k, v]) => `${k} ${v}${r.champs_a_verifier?.[k] ? ` (${r.champs_a_verifier[k]})` : ''}`).join(', ')}`);
   if (r && r.notes !== undefined) parts.push(`posés ${n(r.notes)}`, `archivés ${n(r.archives)}`);
   if (r?.raison) parts.push(`raison ${r.raison}`);
   if (Array.isArray(r?.numero_a_verifier) && r.numero_a_verifier.length) parts.push(`numéro à vérifier (${r.numero_a_verifier.join(', ')})`);

@@ -222,7 +222,7 @@ set role porte;
 create temp table rattrapables_130 (n int);
 grant all on rattrapables_130 to public;
 -- RATTRAPABLES-DEBUT
-insert into rattrapables_130 select count(*)::int from (select f.id, f.date_facture from public.factures f where f.fichier_path is not null and exists (select 1 from public.lignes_facture_detail d where d.facture_id = f.id and not d.ajoutee_a_la_main) and not exists (select 1 from public.factures_reperes r where r.facture_id = f.id and r.archive_le is null and r.nature <> 'facture') and not exists (select 1 from public.factures_reperes_passages p where p.facture_id = f.id and p.issue in ('trouves', 'aucun_cadre', 'ia_sans_cadre', 'sans_pdf', 'illisible', 'image_non_lue', 'abandon'))) x;
+insert into rattrapables_130 select count(*)::int from (select f.id, f.date_facture from public.factures f where f.fichier_path is not null and exists (select 1 from public.lignes_facture_detail d where d.facture_id = f.id and not d.ajoutee_a_la_main) and not exists (select 1 from public.factures_reperes r where r.facture_id = f.id and r.archive_le is null and r.nature not in ('facture', 'date', 'total_ht', 'total_tva', 'total_ttc')) and not exists (select 1 from public.factures_reperes_passages p where p.facture_id = f.id and p.issue in ('trouves', 'aucun_cadre', 'ia_sans_cadre', 'sans_pdf', 'illisible', 'image_non_lue', 'abandon'))) x;
 -- RATTRAPABLES-FIN
 do $$
 begin

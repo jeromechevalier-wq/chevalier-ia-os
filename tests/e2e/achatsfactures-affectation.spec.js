@@ -61,7 +61,7 @@ test('N7 le cadre du numéro de la facture est affiché par défaut à TOUTES le
   await expect(cadres).toHaveCount(1);
   await expect(cadres).toHaveAttribute('aria-label', 'Numéro de la facture');
   await expect(cadres).toHaveAttribute('data-role-repere', 'facture');
-  await expect(page.locator('[data-role="repere-phrase"]')).toBeHidden();   // aucun message : rien n'est choisi
+  await expect(page.locator('[data-role="repere-phrase"]:visible')).toHaveCount(0);   // aucun message : rien n'est choisi
   await photo('1-etape-bons-de-livraison');
   // L'étape « Chantiers » : le tableau change, le cadre du numéro reste.
   await ouvrirEtape(page);

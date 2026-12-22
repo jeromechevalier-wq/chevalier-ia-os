@@ -1,5 +1,6 @@
 // Module Achats « Fournisseurs » : règles pures (aucun réseau, aucun écran). UNE ligne par fournisseur. 12/12/2026 : l'IBAN n'est plus qu'une INFORMATION lue sur les factures
 // (plus d'état, de vérification, de saisie ni d'IBAN « faux » : les virements ne se font pas avec notre outil) ; la seule alerte IBAN est celle d'une facture (achatsfactures/controles.js).
+import { correspondSaisie, exact } from '../crm/recherche-texte.js';
 import { STATUTS_FOURNISSEUR, STATUTS_EN_COURS, STATUTS_VUE_NEGOCIATIONS, LIBELLES_STATUT, articlesAuxStatuts } from '../achatscommun/statuts-fournisseurs.js';
 export { STATUTS_FOURNISSEUR, STATUTS_EN_COURS, STATUTS_VUE_NEGOCIATIONS, LIBELLES_STATUT, articlesAuxStatuts };
 import { ibanValide, normaliserIban } from '../achatsfactures/controles.js';
@@ -170,8 +171,7 @@ export function correspondRechercheFournisseur(f, recherche, articles = []) {
   const ibans = f.ibans.map((x) => x.iban);
   if (sansEspaces(recherche).length >= 2 && ibans.some((i) => sansEspaces(i).includes(sansEspaces(recherche)))) return true;
   // N4 (D3) : on trouve aussi un fournisseur par le nom ou la référence d'un de ses articles en négociation (`articles` : { designation, reference }).
-  const texte = normaliser(`${f.nom ?? ''} ${f.nomCourt ?? ''} ${f.siren ?? ''} ${ibans.join(' ')} ${articles.map((a) => `${a.designation ?? ''} ${a.reference ?? ''}`).join(' ')}`); // 062 : on trouve par le nom court ET par le vrai nom
-  return q.split(/\s+/).filter(Boolean).every((m) => texte.includes(m));
+  return correspondSaisie(recherche, [f.nom, f.nomCourt, exact(f.siren), ...ibans.map(exact), ...articles.flatMap((a) => [a.designation, exact(a.reference)])]); // 062 : on trouve par le nom court ET par le vrai nom
 }
 
 /**
@@ -214,7 +214,7 @@ export function articleTrouve(f, recherche, articles) {
   // Les mots que le fournisseur couvre déjà (« trois » dans « Fournisseur trois ») ne comptent pas : l'article est celui qui porte les AUTRES mots (« ciment »).
   const mots = q.split(/\s+/).filter(Boolean).filter((m) => !correspondRechercheFournisseur(f, m));
   if (!mots.length) return null;
-  const a = (articles ?? []).find((x) => { const t = normaliser(`${x.designation ?? ''} ${x.reference ?? ''}`); return mots.every((m) => t.includes(m)); });
+  const a = (articles ?? []).find((x) => correspondSaisie(mots.join(' '), [x.designation, exact(x.reference)]));
   return a ? (a.designation ?? a.reference) : null;
 }
 

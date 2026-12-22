@@ -49,5 +49,6 @@ test('A42-3 : un nouveau nom se tape librement (champ intelligent en texte libre
   assert.match(fiche, /champIntelligent\(\{[^}]*libre: true/);
   // La logique des suggestions ne lit rien : elle travaille sur les chantiers déjà chargés par l'écran.
   const logique = readFileSync(new URL('../js/modules/achatscommun/clients-chantiers.js', import.meta.url), 'utf8');
-  assert.doesNotMatch(logique, /^import\b|fetch\(/m);
+  assert.deepEqual(logique.match(/^import\b.*$/gm), ["import { correspondSaisie } from '../crm/recherche-texte.js';"], 'seulement la comparaison commune des recherches (pure)');
+  assert.doesNotMatch(logique, /fetch\(/);
 });
