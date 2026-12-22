@@ -211,7 +211,7 @@ describe('H2-12 pages et curseur : fabriqué en SQL, un ordre total, jamais un t
     const sql = SQL_HISTORIQUE_ACHATS;
     assert.ok(!/select \*\s+from public\./.test(sql) && !/\.\*/.test(sql));
     for (const t of ['public.factures_decisions', 'public.factures_corrections', 'public.affectations_achats']) assert.ok(sql.includes(`from ${t} x`), t);
-    // 143 (G4) : le journal général n'est lu QUE pour les changements d'agence d'une facture (filtre complet, index partiel de 143).
+    // 143 (G4) : le journal général n'est lu QUE pour les changements d'agence d'une facture (filtre complet).
     assert.equal((sql.match(/journal_modifications/g) ?? []).length, 1);
     assert.ok(sql.includes("from public.journal_modifications x where " + bornesParis('x.quand') + " and x.table_nom = 'factures' and x.action = 'modification' and x.apres ->> 'quoi' = 'changement d''agence'"));
     const fin = sql.indexOf(') select ');

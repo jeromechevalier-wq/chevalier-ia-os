@@ -214,10 +214,27 @@ describe('S17 et S18 l’assistant', () => {
     assert.equal(r.ok, true);
     assert.deepEqual([r.agenceId, r.fournisseurChange, r.lignesRattachees, r.suivisEnCours], [A2, true, 3, 1]);
     assert.match(r.aDire, /3 lignes sont maintenant rattachées aux articles du nouveau fournisseur/);
-    assert.match(r.aDire, /1 contestation\(s\) ou négociation\(s\) en cours/);
+    assert.match(r.aDire, /1 contestation ou négociation en cours reste sur les articles de l'ancien fournisseur/);
+    assert.doesNotMatch(r.aDire, /\(s\)/);
     const appel = b.journal.find((j) => j.sql.includes('"changer_agence_facture"'));
     assert.ok(appel.valeurs.includes(EMAIL) && appel.valeurs.includes(A2));
     assert.ok(appel.valeurs.includes(AG_ACTIVE), 'l’agence lue juste avant est envoyée (a_change si elle a bougé)');
+  });
+  test('S18 aDire : même fournisseur, aucune phrase des suivis ; deux suivis, au pluriel ; fournisseur sans SIREN connu, la phrase le dit', async () => {
+    const lancer = async (rendu) => {
+      const d = donneesDeBase();
+      d.factures.find((x) => x.id === F2).etablissement_id = AG_ACTIVE;
+      const b = fausseBase({ donnees: d, fonctions: [...FONCTIONS, FONC_AGENCE],
+        panne: (sql) => (sql.includes('"changer_agence_facture"') ? { rows: [{ valeur: { ...RENDU, ancienne_agence_id: AG_ACTIVE, ...rendu } }] } : null) });
+      return changer_agence_facture_achat.executer(ctx(serviceAssistant({ base: b }).s, { factureId: F2, agenceId: A2 }));
+    };
+    const meme = await lancer({ fournisseur_change: false, lignes_rattachees: 0, suivis_en_cours: 2 });
+    assert.equal(meme.aDire, 'Agence changée.');
+    const deux = await lancer({ suivis_en_cours: 2 });
+    assert.match(deux.aDire, /2 contestations ou négociations en cours restent sur les articles de l'ancien fournisseur\./);
+    const sansSiren = await lancer({ suivis_en_cours: 0, avertissements: ['siren_inconnu'] });
+    assert.match(sansSiren.aDire, /Le SIREN de ce fournisseur n’est pas connu : la facture n’a plus de SIREN/);
+    assert.deepEqual(sansSiren.avertissements, ['siren_inconnu']);
   });
   test('S18 droits : un jeton de profil lecture ne voit pas l’outil ; une maison sans les Achats non plus ; ecriture et complet (éditeur d’un client) le voient', () => {
     const noms = (brut, profil) => outilsAutorises(profil, outilsDeLaMaison({ outils: OUTILS, outilsAchats: OUTILS_ACHATS, reglage: { etat: 'present', brut } })).map((o) => o.nom);

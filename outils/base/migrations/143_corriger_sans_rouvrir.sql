@@ -1,6 +1,6 @@
 -- 143 : corriger l'en-tête d'une facture dont l'agence est validée et changer son agence, SANS la rouvrir (PR 1 du brief « corriger sans rouvrir », 22/12/2026).
 -- PAS ENCORE INSTALLÉE. Installation : sauvegarde avant, répétition à blanc, une transaction, comptages avant / après identiques (scripts/143-comptage.sql), dans chaque espace
--- qui a les Achats. Elle NE MODIFIE AUCUNE LIGNE existante : des fonctions, des déclencheurs (corps redéfinis), un index partiel et des droits, rien d'autre.
+-- qui a les Achats. Elle NE MODIFIE AUCUNE LIGNE existante : des fonctions, des déclencheurs (corps redéfinis) et des droits, rien d'autre.
 --
 -- Décisions du propriétaire tenues ici : « Rouvrir la facture » n'a plus de sens ; toute facture non rejetée se corrige à tout moment ; chaque correction est écrite dans
 -- l'historique ; l'outil avertit, la personne a le dernier mot ; la valeur lue par l'IA n'est jamais écrasée. Le statut « agence validée » (acceptee) RESTE : il continue de
@@ -32,13 +32,13 @@
 --      existante « modification » avec apres.quoi = « changement d'agence » (modèle de 114 : liste_actions_journal n'est pas redéfinie). Réponse : { ok,
 --      ancienne_agence_id, agence_id, fournisseur_change, lignes_rattachees, suivis_en_cours, avertissements } ; suivis_en_cours = le compte de rejeter_facture (113),
 --      calculé AVANT le rattachement (rien n'est supprimé, on prévient).
---   5. Un index partiel du journal (les seules lignes « modification » des factures), pour que l'écran Historique lise les changements d'agence d'une période sans
---      parcourir tout le journal. Un index ne change aucune ligne.
---   6. Droits : porte seulement pour les deux fonctions neuves ; rien pour robot_reflets, indicateurs, robot_courrier, robot_lecture.
+--   5. (Aucun index : relecture Fable du 22/12, la création d'un index sur le journal général bloquerait toutes les écritures de l'application.)
+--   6. Droits : porte seulement pour les trois fonctions neuves ; rien pour robot_reflets, indicateurs, robot_courrier, robot_lecture.
 --
--- REJEU : tout rejeu va jusqu'à la DERNIÈRE migration. APRÈS un rejeu de 004, 026 ou 074 (qui redéfinissent les trois corps), REJOUER 143 ; si 144 est installée,
+-- REJEU : tout rejeu va jusqu'à la DERNIÈRE migration. APRÈS un rejeu de 004, 026 ou 074 (qui redéfinissent les trois corps) ou de 007 (qui redonne « exécuter »
+-- à n8n et aux indicateurs sur toutes les fonctions), REJOUER 143 ; si 144 est installée,
 -- rejouer 144 ensuite. Rejouable (create or replace, if not exists).
--- Retour arrière : scripts/143-revenir.sql (remet les trois corps d'avant, retire les deux fonctions neuves et l'index ; ne touche aucune donnée).
+-- Retour arrière : scripts/143-revenir.sql (remet les trois corps d'avant, retire les trois fonctions neuves (et l'index d'une version d'essai s'il existe) ; ne touche aucune donnée).
 
 do $$ begin perform set_config('app.utilisateur', 'migration', false); end $$;
 
@@ -225,8 +225,14 @@ begin
   select * into v_i from public.factures_identite where id = p_facture_id for update;
   if not found or public.statut_de_facture(p_facture_id) <> 'acceptee' then return; end if;
   select f.numero into v_num from public.factures f where f.id = p_facture_id;
-  -- La normalisation de cles_facture (004), sans l'analyse : un numéro vide (corrigé en vide) donne une clé vide, jamais celle de l'analyse.
-  v_cle := case when nullif(btrim(coalesce(v_num, '')), '') is null then null else (select k.numero_normalise from public.cles_facture('{}'::jsonb, v_num) k) end;
+  if exists (select 1 from public.corrections_entete_en_vigueur(p_facture_id) e where e.champ = 'numero') then
+    -- Un numéro corrigé : la normalisation de cles_facture (004), sans l'analyse : un numéro corrigé en vide donne une clé vide, jamais celle de l'analyse.
+    v_cle := case when nullif(btrim(coalesce(v_num, '')), '') is null then null else (select k.numero_normalise from public.cles_facture('{}'::jsonb, v_num) k) end;
+  else
+    -- Aucune correction du numéro en vigueur (« remettre la valeur lue ») : la clé du scan AFFICHÉ, son analyse comprise (même règle que la création de la fiche, 004),
+    -- jamais celle du dernier scan par rang.
+    select k.numero_normalise into v_cle from public.scan_affiche_facture(p_facture_id) s0 cross join lateral public.cles_facture(s0.extraction, s0.numero) k;
+  end if;
   if v_cle is not distinct from v_i.numero_normalise then return; end if;
   if v_cle is not null and v_i.fournisseur_siren is not null and exists (
        select 1 from public.factures_identite i where i.id <> p_facture_id and i.fournisseur_siren = v_i.fournisseur_siren and i.numero_normalise = v_cle) then
@@ -332,9 +338,10 @@ begin
   if v_ag_id = v_i.etablissement_id then
     raise exception 'C''est déjà l''agence de cette facture' using errcode = 'P0001', detail = 'meme_agence';
   end if;
-  -- Le SIREN de la fiche : celui du fournisseur de l'agence s'il est connu, sinon celui d'avant (règle de la validation, 074).
+  -- Le SIREN de la fiche : celui du fournisseur de l'agence s'il est connu. Inconnu : celui d'avant SEULEMENT si le fournisseur ne change pas (c'est encore le sien) ;
+  -- vers un AUTRE fournisseur sans SIREN connu, la fiche n'a plus de SIREN (jamais celui de l'ancien fournisseur) et la réponse le dit (siren_inconnu).
   select f.siren into v_four_siren from public.fournisseurs f where f.id = v_ag_four for share;
-  v_siren := coalesce(v_four_siren, v_i.fournisseur_siren);
+  v_siren := case when v_ag_four is not distinct from v_i.fournisseur_id then coalesce(v_four_siren, v_i.fournisseur_siren) else v_four_siren end;
   -- G3 b : un IBAN déclaré faux pour un AUTRE fournisseur (règle de decider_facture 041, recopiée comme dans annuler_rejet_facture 113) : refusé, sauf si la validation
   -- de la facture portait déjà l'avertissement « iban-partage » rouge accepté par la personne.
   select f.iban_normalise into v_iban from public.factures f where f.id = p_facture_id;
@@ -381,15 +388,12 @@ begin
     jsonb_build_object('quoi', 'changement d''agence', 'etablissement_id', v_ag_id, 'fournisseur_id', v_ag_four, 'fournisseur_siren', v_siren,
                        'agence', public.libelle_agence_journal(v_ag_id), 'fournisseur_change', v_change, 'lignes_rattachees', v_lignes));
   return jsonb_build_object('ok', true, 'ancienne_agence_id', v_i.etablissement_id, 'agence_id', v_ag_id, 'fournisseur_change', v_change,
-                            'lignes_rattachees', v_lignes, 'suivis_en_cours', coalesce(v_suivis, 0), 'avertissements', '[]'::jsonb);
+                            'lignes_rattachees', v_lignes, 'suivis_en_cours', coalesce(v_suivis, 0),
+                            'avertissements', case when v_siren is null then jsonb_build_array('siren_inconnu') else '[]'::jsonb end);
 end $$;
 
--- ------------------------------------------------------------------ 5. L'index des changements d'agence (écran Historique : une période, du plus récent au plus ancien)
-do $$ begin
-  perform set_config('lock_timeout', '5s', true);
-  create index if not exists journal_modifications_factures_modification_idx on public.journal_modifications (espace_id, quand desc)
-    where table_nom = 'factures' and action = 'modification';
-end $$;
+-- (5. L'index du journal prévu d'abord est retiré : sa création bloquerait toutes les écritures le temps de lire le journal ; journal_modifications_cible_idx de 001
+--  (table_nom, enregistrement_id, quand) y mène déjà, les lignes « factures » du journal étant peu nombreuses.)
 
 -- ------------------------------------------------------------------ 6. Droits (posés un par un : 007 redonne « exécuter » à robot_reflets et à indicateurs à chaque rejeu)
 do $$

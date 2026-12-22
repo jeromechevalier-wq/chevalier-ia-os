@@ -1269,10 +1269,16 @@ export function creerAssistantAchats({
     const r = await geste(e, voie, reserver, { action: 'changer_agence', facture_id: f.id, ancienne_agence_id: f.etablissement_id ?? null, agence_id: agenceId }, 'changer_agence');
     const dire = [];
     if (r.fournisseur_change) dire.push(`Agence changée : ${r.lignes_rattachees ?? 0} ligne${(r.lignes_rattachees ?? 0) > 1 ? 's sont' : ' est'} maintenant rattachée${(r.lignes_rattachees ?? 0) > 1 ? 's' : ''} aux articles du nouveau fournisseur. Les hausses et le suivi du chantier seront recalculés.`);
-    if (r.suivis_en_cours > 0) dire.push(`${r.suivis_en_cours} contestation(s) ou négociation(s) en cours restent sur les articles de l'ancien fournisseur.`);
+    // Relecture Fable n° 12 : la phrase des suivis ne sort que si le fournisseur change (même fournisseur : les articles ne bougent pas) ; singulier et pluriel écrits.
+    if (r.fournisseur_change && r.suivis_en_cours > 0) dire.push(r.suivis_en_cours > 1
+      ? `${r.suivis_en_cours} contestations ou négociations en cours restent sur les articles de l'ancien fournisseur.`
+      : `1 contestation ou négociation en cours reste sur les articles de l'ancien fournisseur.`);
+    // Le nouveau fournisseur n'a pas de SIREN connu : la fiche n'en a plus (jamais celui de l'ancien fournisseur).
+    if ((r.avertissements ?? []).includes('siren_inconnu')) dire.push('Le SIREN de ce fournisseur n’est pas connu : la facture n’a plus de SIREN tant qu’il n’est pas renseigné sur la fiche du fournisseur.');
     return {
       ok: true, factureId: f.id, ancienneAgenceId: r.ancienne_agence_id ?? f.etablissement_id ?? null, agenceId: r.agence_id ?? null, fournisseurChange: r.fournisseur_change === true,
       lignesRattachees: r.lignes_rattachees ?? 0, ...(r.suivis_en_cours > 0 ? { suivisEnCours: r.suivis_en_cours } : {}),
+      ...((r.avertissements ?? []).length ? { avertissements: r.avertissements } : {}),
       aDire: dire.length ? dire.join(' ') : 'Agence changée.',
       avertissement: AVERTISSEMENT,
     };

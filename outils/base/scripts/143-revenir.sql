@@ -3,11 +3,10 @@
 -- (les clés recalées et les agences changées restent celles d'aujourd'hui ; le journal garde la trace).
 --   Il remet, mot pour mot, les trois corps d'avant : factures_corrections_avant (074), factures_identite_garde (026), factures_corrections_apres (074) : une facture
 --   dont l'agence est validée refuse de nouveau la correction de son fournisseur, de son numéro, de son SIREN et de son type (facture_decidee_rouvrir), et sa clé n'est plus recalée.
---   Il retire les trois fonctions neuves (le serveur répond alors « pas encore installé » pour « changer l'agence ») et l'index partiel du journal.
+--   Il retire les trois fonctions neuves (le serveur répond alors « pas encore installé » pour « changer l'agence »).
 -- Pour tout remettre : migrations/143_corriger_sans_rouvrir.sql (rejouable).
 do $$ begin perform set_config('app.utilisateur', 'migration', false); end $$;
 drop function if exists public.changer_agence_facture(uuid, uuid, uuid, text, uuid);
-drop index if exists public.journal_modifications_factures_modification_idx;
 
 -- Le déclencheur d'avant-ajout des corrections : corps de 074, mot pour mot.
 create or replace function public.factures_corrections_avant() returns trigger

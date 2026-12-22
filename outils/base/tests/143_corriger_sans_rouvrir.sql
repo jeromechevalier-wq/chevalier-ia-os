@@ -182,6 +182,23 @@ begin
   r := public.revenir_valeur_lue(f, null, 'numero', null);
   perform pg_temp.egal(pg_temp.cle(f), 'F-130', 'S3 : et elle revient');
 end $$;
+-- S3 (relecture Fable n° 15) : le scan affiché n'a pas de colonne numéro mais son analyse en a un : « remettre la valeur lue » rend la clé d'origine (celle de l'analyse), pas une clé vide.
+do $$
+declare f uuid; r jsonb;
+begin
+  perform set_config('app.par_ou', '', false);
+  perform pg_temp.robot('n8n');
+  insert into public.factures (fournisseur, numero, date_facture, montant_ht, montant_tva, montant_ttc, extraction)
+  values ('Fournisseur Un', null, current_date - 3, 100, 0, 100, jsonb_build_object('numero', 'F-260', 'fournisseur', jsonb_build_object('siren', pg_temp.sir(1)))) returning id into f;
+  perform pg_temp.redevenir('porte', 'personne1@exemple.fr');
+  perform pg_temp.devant('espace-a');
+  perform pg_temp.accepter(f, 'U1');
+  perform pg_temp.egal(pg_temp.cle(f), 'F-260', 'S3 : clé d''origine tirée de l''analyse');
+  r := public.corriger_champ(f, 'numero', 'F-261');
+  perform pg_temp.egal(pg_temp.cle(f), 'F-261', 'S3 : la clé suit la correction');
+  r := public.revenir_valeur_lue(f, null, 'numero', null);
+  perform pg_temp.egal(pg_temp.cle(f), 'F-260', 'S3 : retour à la valeur lue : la clé de l''analyse revient (jamais vide)');
+end $$;
 
 -- ------------------------------------------------------------------ S4 (G1) : une lecture arrivée APRÈS la décision ne change jamais la clé
 do $$
@@ -414,6 +431,17 @@ begin
   -- Vers une agence du même fournisseur que la déclaration : rien ne change pour l'IBAN, le changement passe.
   perform pg_temp.egal(public.changer_agence_facture(f, pg_temp.id('U1'), pg_temp.id('U2'), current_setting('app.utilisateur')) ->> 'ok', 'true', 'S11 : IBAN : agence du même fournisseur : permis');
 end $$;
+-- Décision prise seul (relecture Fable n° 10) : la validation de la facture portait DÉJÀ l'avertissement « iban-partage » rouge, accepté avec un motif par la personne :
+-- le changement vers un autre fournisseur passe (l'humain a le dernier mot ; sinon la facture ne pourrait plus jamais changer d'agence).
+do $$
+declare f uuid := pg_temp.fa('S11-iban-accepte', 'F-214', 1, 'FR76 3000 6000 0112 3456 7890 189');
+begin
+  perform public.decider_facture(f, 'accepter', pg_temp.id('U1'), null, 'IBAN vérifié par téléphone avec le fournisseur',
+    jsonb_build_array(jsonb_build_object('code', 'iban-partage', 'niveau', 'rouge', 'message', 'Cet IBAN est déclaré faux pour un autre fournisseur')), current_setting('app.utilisateur'));
+  perform pg_temp.egal(public.changer_agence_facture(f, pg_temp.id('U1'), pg_temp.id('D1'), current_setting('app.utilisateur')) ->> 'ok', 'true',
+    'S11 : IBAN : avertissement « iban-partage » déjà accepté à la validation : le changement passe');
+  perform pg_temp.egal((select etablissement_id from public.factures_identite where id = f), pg_temp.id('D1'), 'S11 : IBAN accepté : agence changée');
+end $$;
 
 -- ------------------------------------------------------------------ Cas vide : facture sans ligne ; donnée manquante : fournisseur sans SIREN
 do $$
@@ -428,11 +456,12 @@ begin
   perform pg_temp.accepter(f, 'U1');
   r := public.changer_agence_facture(f, pg_temp.id('U1'), pg_temp.id('D1'), current_setting('app.utilisateur'));
   perform pg_temp.egal((r ->> 'fournisseur_change') || '/' || (r ->> 'lignes_rattachees'), 'true/0', 'Cas vide : facture sans ligne : 0 ligne rattachée');
-  -- Un fournisseur sans SIREN connu (agence créée avec un nom seulement) : le SIREN de la fiche est gardé.
+  -- Un AUTRE fournisseur sans SIREN connu (agence créée avec un nom seulement) : la fiche n'a plus de SIREN (jamais celui de l'ancien fournisseur), la réponse le dit.
   select a.agence_id, a.entreprise_id into x from public.creer_agence_et_fournisseur(null, null, 'Fournisseur Trois', 'Agence Trois', 'Ville Trois', current_setting('app.utilisateur')) a;
   r := public.changer_agence_facture(f, pg_temp.id('D1'), x.agence_id, current_setting('app.utilisateur'));
-  perform pg_temp.egal((select fournisseur_id::text || '/' || fournisseur_siren from public.factures_identite where id = f), x.entreprise_id::text || '/' || pg_temp.sir(2),
-    'Donnée manquante : fournisseur sans SIREN : le SIREN de la fiche est gardé');
+  perform pg_temp.egal((select fournisseur_id::text || '/' || coalesce(fournisseur_siren, 'vide') from public.factures_identite where id = f), x.entreprise_id::text || '/vide',
+    'Donnée manquante : autre fournisseur sans SIREN : la fiche n''a plus de SIREN (jamais celui de l''ancien)');
+  perform pg_temp.egal(r -> 'avertissements', '["siren_inconnu"]'::jsonb, 'Donnée manquante : avertissement siren_inconnu');
 end $$;
 
 -- ------------------------------------------------------------------ S12 : les chiffres
