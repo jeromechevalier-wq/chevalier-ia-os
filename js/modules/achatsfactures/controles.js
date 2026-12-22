@@ -19,8 +19,9 @@ const euros = (n) => n.toLocaleString('fr-FR', { style: 'currency', currency: 'E
 // 4 : Contrôles 1, obligatoire ou non (marques manque / nonFait / suit).
 // 5 : FOU1, le fournisseur lu est l'entreprise elle-même ; doublon possible d'une facture sans SIREN (même numéro et même total).
 // 6 : B1a, l'agence du fournisseur est obligatoire (contrôle « agence »).
-// 7 : Acquitter 2, un point acquitté est passé (`appliquerAcquittements`) ; l'autre facture d'un doublon est choisie de façon stable.
-export const VERSION_REGLE = 7;
+// 7 : AG1a, un SIRET lu à la clé fausse ne bloque plus le choix de l'agence (agences.js).
+// 8 : Acquitter 2, un point acquitté est passé (`appliquerAcquittements`) ; l'autre facture d'un doublon est choisie de façon stable.
+export const VERSION_REGLE = 8;
 // « libellé valeur » pour l'empreinte d'un acquittement (detailConstat, voir constatDe) ; valeur vide : rien.
 const detailDe = (libelle, valeur) => { const v = String(valeur ?? '').replace(/\s+/g, ' ').trim(); return v ? `${libelle} ${v}` : ''; };
 

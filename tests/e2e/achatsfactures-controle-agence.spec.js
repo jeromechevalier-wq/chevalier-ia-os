@@ -56,6 +56,19 @@ test('AG-3 agence proposée d’après la facture (une seule agence) : ligne ver
   await expect(ligneAgence(page).locator('.controle-phrase')).toHaveText('Agence : Fournisseur A · Agence 1');
 });
 
+test('AG1a AG-10 SIRET lu à la clé fausse, une seule agence (au SIRET différent) : case « Agence » remplie, ligne « Agence » verte ; « SIRET … invalide » reste rouge', async ({ page }) => {
+  const f = factures().find((x) => x.id === 'af3'); // 100 € HT
+  const juste = f.extraction.fournisseur.siret;
+  const faux = juste.slice(0, 13) + String((+juste[13] + 1) % 10);
+  await ouvrir(page, 'af3', { agences: [{ ...AGENCES[0], siret: juste }], factures: [{ ...f, extraction: { ...f.extraction, fournisseur: { ...f.extraction.fournisseur, siret: faux, siren: null } } }] });
+  await expect(page.locator('[data-bloc="champs"]').getByRole('combobox', { name: 'Agence du fournisseur' })).toHaveValue(/Agence 1/);
+  await ouvrirCarte(page);
+  await expect(ligneAgence(page)).toHaveAttribute('data-etat', 'ok');
+  const siret = page.locator('[data-bloc="controles"] li.controle', { hasText: 'SIRET du fournisseur' });
+  await expect(siret).toHaveAttribute('data-etat', 'anomalie');
+  await expect(siret).toContainText(`SIRET ${faux} invalide`);
+});
+
 test('AG-7 facture rejetée ou qui compte, sans agence : aucune ligne « Agence du fournisseur », aucun point', async ({ page }) => {
   await ouvrir(page, 'af5');
   await ouvrirCarte(page);

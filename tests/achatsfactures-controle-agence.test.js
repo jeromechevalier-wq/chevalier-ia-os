@@ -118,6 +118,18 @@ describe('B1a : l’agence du fournisseur est obligatoire', () => {
     assert.equal(lectures.filter((t) => t === 'etablissements_fournisseur').length, 1);
     for (const panne of ['etablissements_fournisseur', 'fournisseurs']) assert.equal((await creerDonnees({ client: client(panne), actions: null }).chargerFactures()).agences, null, panne);
   });
+  test('AG1a AG-10 SIRET lu à la clé fausse, une seule agence : « Agence » verte, « SIRET … invalide » reste rouge, la facture ne passe pas seule ; agences illisibles : gris', () => {
+    const faux = SIRET.slice(0, 13) + String((+SIRET[13] + 1) % 10);
+    const f = saine({}, { fournisseur: { nom: 'Fournisseur A', siret: faux, siren: null, adresse: null } });
+    const agences = [agence('Agence 1', { siret: SIRET })];
+    assert.equal(agenceRetenue(f, agences, []), 'Agence 1');
+    const c = tous(f, { agences, agenceChoisie: agenceRetenue(f, agences, []) });
+    assert.deepEqual([ligne(c).etat, ligne(c).phrase], ['ok', 'Agence : Fournisseur A · Agence 1']);
+    assert.deepEqual([ligne(c, 'siret').etat, ligne(c, 'siret').phrase], ['anomalie', `SIRET ${faux} invalide`]);
+    assert.deepEqual(pointsAffiches(c).map((p) => p.code), ['siret']);
+    assert.equal(passeLesControles(c, f), false);
+    assert.equal(ligne(tous(f, { agences: null })).etat, 'indisponible');
+  });
   test('AG-6 l’agence ne s’acquitte pas : le seul moyen est de la choisir', () => {
     assert.ok(!CONTROLES_ACQUITTABLES.includes('agence'));
   });
@@ -126,8 +138,8 @@ describe('B1a : l’agence du fournisseur est obligatoire', () => {
     assert.equal(controleAgence(saine({ statut: 'acceptee', etablissement_id: 'Agence 1' }), AGENCES).phrase, 'Agence : Fournisseur A · Agence 1');
     assert.equal(controleAgence(saine({ statut: 'refusee', etablissement_id: 'Agence 1' }), AGENCES), null);
   });
-  test('AG-8 serveur : même point que l’écran, version 7 (Acquitter 2) ; agences illisibles en calcul strict = arrêt, rien rangé', async () => {
-    assert.equal(VERSION_REGLE, 7);
+  test('AG-8 serveur : même point que l’écran, version 8 (Acquitter 2) ; agences illisibles en calcul strict = arrêt, rien rangé', async () => {
+    assert.equal(VERSION_REGLE, 8); // 7 : AG1a, un SIRET lu à la clé fausse ne bloque plus le choix de l'agence ; 8 : points acquittés
     const client = (panne) => ({ appeler: async () => [], lire: async (table) => {
       if (table === panne) throw Object.assign(new Error('panne'), { code: 'panne' });
       return { lignes: { factures: [saine()], etablissements_fournisseur: AGENCES.map(({ fournisseur, ...a }) => a), fournisseurs: [FICHE_A], lignes_facture: [{ facture_id: 'f1', position: 1 }] }[table] ?? [], tronque: false, message: '' };
