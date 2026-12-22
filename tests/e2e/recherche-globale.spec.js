@@ -55,6 +55,24 @@ test('9 trois résultats par groupe, puis « Voir tous les résultats pour … �
   await expect(liste(page).locator('a.suggestion-pied')).toHaveCount(0);
 });
 
+test('15 les points d’un sigle ne comptent pas : « xyz » trouve « X.Y.Z. », « x.y.z » trouve « XYZ »', async ({ page }) => {
+  await creerOrganisation('o1', { nom: 'X.Y.Z. Négoce', ville: 'Manosque' });
+  await creerOrganisation('o2', { nom: 'XYZ Toiture', ville: 'Manosque' });
+  await creerPersonne('p1', { nom: 'Léa Fictive', organisationId: 'o1', emails: [{ valeur: 'lea@exemple.fr', type: 'travail' }] });
+  await connecter(page, JEROME);
+  const resultats = liste(page).locator('a.suggestion:not(.suggestion-pied)');
+  for (const saisie of ['xyz', 'x.y.z', 'X.Y.Z.']) {
+    await champ(page).fill('');
+    await champ(page).fill(saisie);
+    await expect(resultats.filter({ hasText: 'X.Y.Z. Négoce' }).filter({ hasText: 'Manosque' }), saisie).toHaveCount(1);
+    await expect(resultats.filter({ hasText: 'XYZ Toiture' }), saisie).toHaveCount(1);
+    await expect(resultats.filter({ hasText: 'Léa Fictive' }), saisie).toHaveCount(1); // par son organisation
+  }
+  await champ(page).fill('xyz');
+  await expect(resultats).toHaveCount(3);
+  await capture('15-sigle-avec-points', liste(page));
+});
+
 test('11 « Voir tous les résultats » ouvre la page Résultats dans un onglet de travail, types à gauche avec compteurs, types à 0 en bas', async ({ page }) => {
   await semer();
   await connecter(page, JEROME);
