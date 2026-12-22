@@ -197,10 +197,10 @@ describe('L11.4 et L11.6 la nature neuve et la base sans elle', () => {
     assert.equal(natureRangeable('bon_entier', null), false);
     assert.equal(natureRangeable('ligne', null), true);
   });
-  test('L11.4 la liste des natures connues du code : « bon_entier » en plus, les quatre d\'avant gardées (serveur, comparaison, écran)', () => {
+  test('L11.4 la liste des natures connues du code : « bon_entier » en plus, les quatre d\'avant gardées, puis la date et les totaux (CAD) (serveur, comparaison, écran)', () => {
     assert.deepEqual(NATURES_DE_127, ['ligne', 'bl', 'chantier']);
-    assert.deepEqual(NATURES_CADRES, ['ligne', 'bl', 'bon_entier', 'chantier', 'facture']);
-    assert.deepEqual(NATURES_REPERES, ['ligne', 'bl', 'bon_entier', 'chantier', 'facture']);
+    assert.deepEqual(NATURES_CADRES, ['ligne', 'bl', 'bon_entier', 'chantier', 'facture', 'date', 'total_ht', 'total_tva', 'total_ttc']);
+    assert.deepEqual(NATURES_REPERES, ['ligne', 'bl', 'bon_entier', 'chantier', 'facture', 'date', 'total_ht', 'total_tva', 'total_ttc']);
     const m = readFileSync(new URL('outils/base/migrations/153_reperes_bon_entier.sql', racine), 'utf8');
     assert.match(m, /select array\['bl', 'bon_entier', 'chantier', 'facture', 'ligne'\]::text\[\]/);
     assert.match(m, /PAS ENCORE INSTALLÉE/);

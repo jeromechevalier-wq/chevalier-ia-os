@@ -1,6 +1,6 @@
 -- 153 : le cadre du BON ENTIER (migration 153 : la nature « bon_entier » dans la liste fermée des repères). Données INVENTÉES seulement (« Fournisseur 1 », références et montants inventés).
--- Le test REJOUE sa migration en tête (la migration est déjà jouée par le plan : ce rejeu prouve qu'il est sans effet).
---   153.1  la liste a cinq valeurs, les quatre d'avant gardées ; droits d'exécution comme en 127 et 133 ; la contrainte de 127 est validée ; rien d'autre n'a changé (règle, fonctions) ;
+-- Le test REJOUE sa migration en tête, puis 154 (qui refait la même liste après elle : tout rejeu va jusqu'à la dernière) (la migration est déjà jouée par le plan : ce rejeu prouve qu'il est sans effet).
+--   153.1  la liste complète, après toutes les migrations, a neuf valeurs depuis 154 (CAD : la date et les totaux), les cinq de 153 gardées ; droits d'exécution comme en 127 et 133 ; la contrainte de 127 est validée ; rien d'autre n'a changé (règle, fonctions) ;
 --   153.2  SOUS robot_lecture (voie robot:lecture) : un bon sur DEUX pages : deux cadres « bon_entier » actifs, chacun sur sa ligne (la première du bon, la première du bon sur la page 2),
 --          rangés avec le numéro du bon (« bl ») et le chantier ; identique : ignoré ; différent : l'ancien archivé ; une nature inconnue fait refuser l'appel ;
 --   153.3  SOUS porte (voie écran) : le rattrapage d'une facture reçoit le cadre « bon_entier » qui manque, rien d'autre n'est refait ;
@@ -9,6 +9,7 @@
 --   153.6  127 rejouée sur une base qui a des cadres « bon_entier », puis 153 DIRECTEMENT (sans 133) : liste à cinq valeurs, contrainte validée, aucun repère perdu.
 \ir aides.inc
 \ir ../migrations/153_reperes_bon_entier.sql
+\ir ../migrations/154_reperes_champs_facture.sql
 
 -- ------------------------------------------------------------------ Mise en place : une facture dans espace-a, quatre lignes lues (un bon : lignes 1 à 3, la ligne 3 sur la page 2 ; la ligne 4 hors bon)
 create temp table fix_153 (cle text primary key, scan uuid, fiche uuid);
@@ -43,7 +44,7 @@ grant select on essai_153 to public;
 select pg_temp.entrer('espace-a', 'personne-a@exemple.test');
 do $$
 begin
-  perform pg_temp.egal(public.liste_factures_natures_reperes(), array['bl', 'bon_entier', 'chantier', 'facture', 'ligne']::text[], '153.1 : cinq natures, les quatre d''avant gardées');
+  perform pg_temp.egal(public.liste_factures_natures_reperes(), array['bl', 'bon_entier', 'chantier', 'date', 'facture', 'ligne', 'total_ht', 'total_ttc', 'total_tva']::text[], '153.1 : neuf natures depuis 154, les cinq de 153 gardées');
   perform pg_temp.egal(has_function_privilege('robot_lecture', 'public.liste_factures_natures_reperes()', 'EXECUTE') and has_function_privilege('porte', 'public.liste_factures_natures_reperes()', 'EXECUTE')
     and has_function_privilege('robot_reflets', 'public.liste_factures_natures_reperes()', 'EXECUTE'), true, '153.1 : la liste reste exécutable par ceux qui écrivent (comme 127 et 133)');
   perform pg_temp.egal(has_function_privilege('indicateurs', 'public.liste_factures_natures_reperes()', 'EXECUTE') or has_function_privilege('robot_courrier', 'public.liste_factures_natures_reperes()', 'EXECUTE'), false, '153.1 : ni indicateurs ni robot_courrier');

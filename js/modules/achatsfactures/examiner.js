@@ -16,7 +16,7 @@ import { enteteListe } from '../crm/barre-liste.js';
 import { creerDonneesExaminer, lireContenuFiche } from './donnees-examiner.js';
 import { creerZonePdf } from './pdf-lecteur.js';
 import { colonnesUtiles, bonsDe, intertitres, aDesBonsLisibles, BULLE_BL_NON_RELEVE, prixImprime, fraisImprime, aDeuxPrix, lectureQuiColle } from './lignes-facture.js';
-import { TEXTES_REPERES, indexerReperes, rangeeReperable, etatReperes, rangeesCliquables, cadresDeLignesPermis, cadresDeLigne, cadresDeBon, cadresAPoser, cadresDeLigneEtDeSonBon, premiereLigneDuBon, ligneDuBon, autresLignesDuBon, statutReperes, bulleReperes, etiquetteLigne, etiquetteBon, phraseReperes } from './reperes-facture.js';
+import { TEXTES_REPERES, indexerReperes, rangeeReperable, etatReperes, rangeesCliquables, cadresDeLignesPermis, cadresDeChamp, sansCadreDeLigne, estEcoContribution, CHAMPS_REPERABLES, cadresDeLigne, cadresDeBon, cadresAPoser, cadresDeLigneEtDeSonBon, premiereLigneDuBon, ligneDuBon, autresLignesDuBon, statutReperes, bulleReperes, etiquetteLigne, etiquetteBon, phraseReperes } from './reperes-facture.js';
 import { chargement as chargementListe, etatErreur, etatVide } from './composants.js';
 import { controlerFacture, alertesAffichees, problemeLecture, synthese, normaliserIban, sirenDe, tvaUeDe, numeroFournisseurAffiche, controlesApresDecision, factureDeFournisseurEssai } from './controles.js';
 import { etiquetteTest } from '../achatscommun/essai.js';
@@ -26,7 +26,7 @@ import { fenetreResultat } from '../achatscommun/fenetre-resultat.js';
 import { recompterNegociations, recompterHaussesATraiter } from '../achatscommun/periode-base.js';
 import { dessinerBandeauxPrix } from './bandeau-prix.js';
 import { champOuTiret } from './courriel.js';
-import { ouManque } from '../achatscommun/donnee-manquante.js';
+import { ouManque, valeurManque } from '../achatscommun/donnee-manquante.js';
 import { alerteNomFournisseur, offreLiaison, construireCorps, motifValide, MOTIF_MIN, MESSAGE_ROUVERTE, MESSAGE_RELIEE, CODES_LIAISON_PERIMEE,
   BULLE_AUCUN_CHANTIER, BULLE_AGENCE_MANQUANTE, MENTION_REPRISE, AIDE_ACCEPTER_GRISE, AIDE_SANS_CHANTIER, TEXTE_CONFIRMATION,
   offreChangementChantier, MESSAGE_CHANTIER_CHANGE, RAISON_CHANGEMENT_SUPABASE, PHRASE_MEME_CHANTIER, CODES_CHANGEMENT_PERIME } from './decision.js';
@@ -453,10 +453,10 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     // lecture en échec ou encore coupée : null (contrôle non fait, comme avant). Absente de l'accès : undefined (comme avant).
     const memesDoublon = me.status === 'fulfilled' && me.value === null && typeof dn.listerMemeCleDoublon === 'function' ? await dn.listerMemeCleDoublon(f).catch((e) => { console.warn('Facture : lecture ciblée du doublon impossible', e?.code ?? e?.message); return null; }) : undefined;
     if (!vivant || n !== numeroLecture) return;
-    d = { f, etatIa: val(ei), rejet: val(rj), comptage: val(cpt), contenu, correction, toutesLignes, natures: val(nl)?.parLigne instanceof Map ? val(nl) : { etat: 'absente', parLigne: new Map() }, lignes: correction?.lignes ? correction.lignes.filter((l) => !l.ligne_vide) : val(li), meme: voisinesLues, ...(memesDoublon !== undefined ? { memesDoublon } : {}), memesNumeroSansSiren: val(mn), essais: val(es), tests: val(te), chantiers: val(ch), agences: val(ag), memeEnEchec: me.status === 'rejected', identite: val(qui), nomsCourts: val(nc), ibansReconnus: Array.isArray(val(ir)?.liste) ? val(ir).liste : [], reconnaissanceLisible: val(ir)?.lisible === true, reperes: indexerReperes(val(rpr), toutesLignes) };
+    d = { f, etatIa: val(ei), rejet: val(rj), comptage: val(cpt), contenu, correction, toutesLignes, natures: val(nl)?.parLigne instanceof Map ? val(nl) : { etat: 'absente', parLigne: new Map() }, lignes: correction?.lignes ? correction.lignes.filter((l) => !l.ligne_vide) : val(li), meme: voisinesLues, ...(memesDoublon !== undefined ? { memesDoublon } : {}), memesNumeroSansSiren: val(mn), essais: val(es), tests: val(te), chantiers: val(ch), agences: val(ag), memeEnEchec: me.status === 'rejected', identite: val(qui), nomsCourts: val(nc), ibansReconnus: Array.isArray(val(ir)?.liste) ? val(ir).liste : [], reconnaissanceLisible: val(ir)?.lisible === true, reperes: Array.isArray(val(rpr)) ? indexerReperes(val(rpr), toutesLignes) : null };   // CAD : null = la lecture des cadres a échoué (jamais confondu avec « aucun cadre »)
     // Le repère choisi ne vaut que pour une ligne encore affichée (lignes remplacées depuis : plus de cadre, jamais celui d'une autre ligne).
-    // A9 : le choix « numéro » n'est attaché à aucune ligne : il survit à la relecture.
-    if (repereChoisi && !(toutesLignes ?? []).some((l) => l.id && String(l.id) === repereChoisi.ligneId)) repereChoisi = null;
+    // CAD : une case de l'en-tête (« champ ») n'est attachée à aucune ligne : ce choix survit à la relecture.
+    if (repereChoisi && repereChoisi.type !== 'champ' && !(toutesLignes ?? []).some((l) => l.id && String(l.id) === repereChoisi.ligneId)) repereChoisi = null;
     d.f = nommer(d.f);
     ibanErreur = ''; // la ligne a été relue : l'ancien message ne vaut plus
     // A2-3 : « par toi » (l'adresse de la personne connectée) ; une lecture qui échoue laisse `moi` vide (le texte dit alors « par <début de l'adresse> »).
@@ -592,20 +592,32 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   function blocChamps(f) {
     const nonLu = lecturePasFinie(f)?.bulle ?? BULLES_FACTURE.nonLu;
     // Un champ avec son crayon (M16) ; la donnée manquante garde son « – ⓘ ».
-    const corrigeable = (libelle, valeur, cle, champ, bulle = nonLu) => corrections.champEntete({ cle, champ, libelle, valeur: ouManque(valeur, bulle, libelle) });
+    const corrigeable = (libelle, valeur, cle, champ, bulle = nonLu) => corrections.champEntete({ cle, champ, libelle, valeur: ouManque(valeur, bulle, libelle), clic: clicDuChamp(cle) });
     const fiche = d.correction?.fiche ?? null;
     // Sans SIRET écrit : le SIREN lu ailleurs (mentions légales, n° de TVA) ou, pour un fournisseur de l'UE, son n° de TVA ; sinon « – ⓘ ». Même lecture que le contrôle « SIRET du fournisseur » (controles.js).
     const numero = numeroFournisseurAffiche(f, fiche);
     return h('section', { class: 'carte-section examiner-bloc', dataset: { bloc: 'champs' } }, h('h2', {}, 'La facture'), corrections.bandeau(),
       h('div', { class: 'champs-lus' },
-        corrigeable('Fournisseur', valeurFournisseur(f), 'fournisseur', 'fournisseur'), caseAgence(), corrigeable('Numéro', champOuTiret(f.numero), 'numero', 'numero'),
-        corrigeable('Date', dateFr(f.date_facture), 'date', 'date_facture'), corrigeable('Total HT', eurosFacture(f.montant_ht, f), 'ht', 'montant_ht'),
-        corrigeable(libelleTva(), eurosFacture(f.montant_tva, f), 'tva', 'montant_tva'), corrigeable('Total TTC', eurosFacture(f.montant_ttc, f), 'ttc', 'montant_ttc'),
+        corrigeable('Fournisseur', valeurFournisseur(f), 'fournisseur', 'fournisseur'), caseAgence(), corrigeable('Numéro', valeurDuChamp('numero', f), 'numero', 'numero'),
+        corrigeable('Date', valeurDuChamp('date', f), 'date', 'date_facture'), corrigeable('Total HT', valeurDuChamp('ht', f), 'ht', 'montant_ht'),
+        corrigeable(libelleTva(), valeurDuChamp('tva', f), 'tva', 'montant_tva'), corrigeable('Total TTC', valeurDuChamp('ttc', f), 'ttc', 'montant_ttc'),
         corrigeable(fiche ? 'SIREN / SIRET' : 'SIRET lu', champOuTiret(numero), 'siret', 'siren', fiche ? lecturePasFinie(f)?.bulle ?? BULLE_SIREN : nonLu),
         corrigeable('Type', estAvoir(f) ? 'Avoir' : 'Facture', 'type', 'type_document'),
         ligneChamp('Reçue le', f.created_at ? dateHeureFr(f.created_at) : '—', 'recue', BULLES_FACTURE.recue)),
       contactLu(f, lecturePasFinie(f)?.bulle ?? null),
-      estAvoir(f) ? h('p', { class: 'aide' }, 'C’est un avoir : les montants sont comptés en négatif.') : null);
+      estAvoir(f) ? h('p', { class: 'aide' }, 'C’est un avoir : les montants sont comptés en négatif.') : null, phraseRepere('carte'));
+  }
+  /** Ce que montre une case cliquable de la carte (« — » ou vide : la valeur manque, la case écrit « – ⓘ »). */
+  function valeurDuChamp(cle, f) {
+    if (cle === 'numero') return champOuTiret(f.numero);
+    return cle === 'date' ? dateFr(f.date_facture) : eurosFacture(f[CHAMPS_REPERABLES[cle].champ], f);
+  }
+  /** CAD : ce qui rend une case de la carte cliquable (numéro, date, totaux), ou null pour les autres cases. Mêmes gestes que les rangées du tableau. */
+  function clicDuChamp(cle) {
+    const r = CHAMPS_REPERABLES[cle];
+    if (!r) return null;
+    const choix = { type: 'champ', cle, etiquette: r.etiquette };
+    return { actif: repereActif('champ', cle), nom: TEXTES_REPERES.voirChamp, onclick: (e) => { if (!surCelluleCliquable(e)) voirRepere(choix); }, onkeydown: (e) => touchesRepere(e, choix) };
   }
 
   /** LF-a (16/12/2026) : une ligne dont l'article est un article porte la petite étiquette grise « Article » ; les autres n'ont rien (ni mot, ni ⓘ, ni bouton). Elle compte toujours dans le total. */
@@ -691,7 +703,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     });
     const blNonReleve = !bons.length && lignes?.length && aDesBonsLisibles(d.f)
       ? h('p', { class: 'bl-non-releve', dataset: { role: 'bl-non-releve' } }, 'Numéros de BL : ', ouManque('—', BULLE_BL_NON_RELEVE, 'Numéros de BL')) : null;
-    // PR 12c-2 : une rangée LUE est cliquable (pas de bouton ni de colonne de plus) : un cadre jaune sur le PDF. Une ligne ajoutée à la main ou ignorée : rangée non cliquable. C7 : lignes qui ne sont plus celles qui ont été lues : rangée cliquable, aucun cadre, « Ligne n » + ⓘ qui dit pourquoi.
+    // PR 12c-2 : une rangée LUE est cliquable (pas de bouton ni de colonne de plus) : un cadre jaune sur le PDF. Une ligne ajoutée à la main ou ignorée : rangée non cliquable. Aucun cadre (lignes changées depuis la lecture, facture sans cadres, éco-contribution…) : rangée cliquable quand même, « Ligne n : – ⓘ » dit pourquoi.
     // C7 (22/12/2026) : la clic-abilité d'une LIGNE suit l'état des repères (`etatReperes`, même fonction pour les étapes) ; les bons et les prix imprimés restent derrière `lectureQuiColle`.
     const cliquables = rangeesCliquables(etatDesReperes());
     const rang = (l) => corrections.rangSaisie(l, nbColonnes) ?? h('tr', { class: [l.ligne_vide ? 'ligne-vide' : null, rangeeReperable(l, cliquables) ? 'ligne-reperable' : null, rangeeReperable(l, cliquables) && repereActif('ligne', String(l.id)) ? 'repere-actif' : null].filter(Boolean).join(' ') || null,
@@ -719,6 +731,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   /** Les cadres du repère choisi, d'après les repères lus avec la page (aucune lecture, aucun appel). Aucun repère choisi, ou aucun cadre rangé : liste vide. */
   function cadresChoisis() {
     if (!repereChoisi || !d) return [];
+    if (repereChoisi.type === 'champ') return cadresDeChamp(d.reperes, repereChoisi.cle);
     if (repereChoisi.type === 'bon') return cadresDeBon(d.reperes, repereChoisi.ligneId, repereChoisi.autresLignes);
     if (!cadresDeLignesPermis(etatDesReperes())) return [];   // C7 : lignes qui ne sont plus celles qui ont été lues : aucun cadre
     // A9 (D10) : une ligne, et le numéro de son bon s'il est sur la page JUSTE AVANT.
@@ -727,6 +740,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   /** Les cadres qui décident de la phrase (« cadre posé » ou ⓘ) : ceux du choix SEUL (le numéro d'un bon posé à côté d'une ligne ne fait jamais dire « cadre posé » pour la ligne). */
   function cadresDuStatut() {
     if (!repereChoisi || !d) return [];
+    if (repereChoisi.type === 'champ') return cadresDeChamp(d.reperes, repereChoisi.cle);
     if (repereChoisi.type === 'bon') return cadresDeBon(d.reperes, repereChoisi.ligneId, repereChoisi.autresLignes);
     return cadresDeLignesPermis(etatDesReperes()) ? cadresDeLigne(d.reperes, repereChoisi.ligneId) : [];
   }
@@ -753,7 +767,8 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     if (factureId !== null) numeroOuvertPour = factureId;
     zonePdf.poserReperes(liste, { ouvrir, page });
   }
-  const repereActif = (type, ligneId) => repereChoisi?.type === type && repereChoisi.ligneId === ligneId;
+  /** `id` : l'identifiant de la ligne (ligne, bon) ou la clé de la case (champ de l'en-tête). */
+  const repereActif = (type, id) => repereChoisi?.type === type && (type === 'champ' ? repereChoisi.cle : repereChoisi.ligneId) === id;
   /** A9 : les rangées des étapes (Chantiers, Catégories) se cliquent comme celles du tableau « Les lignes » : la fiche leur donne ces rappels (l'étape ne lit rien de plus). */
   const repereEtape = {
     choixLigne: (l) => (l?.id && rangeeReperable(l, rangeesCliquables(etatDesReperes())) ? { type: 'ligne', ligneId: String(l.id), etiquette: etiquetteLigne(l) } : null),
@@ -768,7 +783,10 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     cliquable: (e) => surCelluleCliquable(e),
     phrase: () => phraseRepere('tableau'),
   };
-  /** La phrase sous le tableau (« Ligne 3 : cadre posé sur la facture. ») ; rien de choisi : pas de phrase (le numéro surligné par défaut n'en a pas). */
+  /**
+   * La phrase du choix (« Ligne 3 : cadre posé sur la facture. ») ; rien de choisi : pas de phrase (le numéro surligné par défaut n'en a pas). `place` : 'tableau' (sous les lignes, sous les étapes) dit tout choix ;
+   * 'carte' (sous « La facture ») ne dit que le choix d'une case de la carte : une phrase qui apparaîtrait au-dessus du tableau ferait descendre la rangée sous le pointeur au moment du clic.
+   */
   function phraseRepere(place) {
     const p = h('p', { class: 'aide repere-phrase', role: 'status', dataset: { role: 'repere-phrase', place } });
     remplirPhraseRepere(p);
@@ -781,28 +799,36 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     e.preventDefault();
     voirRepere(choix);
   }
-  /** Le clic : le cadre est posé tout de suite sur le lecteur (le fichier n'est jamais rouvert) ; la rangée active et la phrase sous le tableau sont mises à jour sur place. */
+  /** Le clic : le cadre est posé tout de suite sur le lecteur (le fichier n'est jamais rouvert) ; la rangée ou la case active et les phrases sont mises à jour sur place. */
   function voirRepere(choix) {
     if (!vivant || !d) return;
     repereChoisi = choix;
     zonePdf?.poserReperes([], { ouvrir: false });   // un second clic sur la même rangée ramène le lecteur au cadre (la même liste ne rouvre pas la page)
     poserCadres();
-    // Une seule marque « active » pour toute la fiche : rangées du tableau, rangées des étapes (une part = sa ligne).
-    for (const el of racine.querySelectorAll('tr.ligne-reperable[data-ligne-id], tr.ligne-reperable[data-bon-ligne-id]')) {
-      const actif = el.dataset.bonLigneId ? repereActif('bon', el.dataset.bonLigneId) : repereActif('ligne', el.dataset.ligneId);
+    // Une seule marque « active » pour toute la fiche : rangées du tableau, rangées des étapes (une part = sa ligne), cases de la carte « La facture ».
+    for (const el of racine.querySelectorAll('tr.ligne-reperable[data-ligne-id], tr.ligne-reperable[data-bon-ligne-id], .champ-reperable[data-champ]')) {
+      const actif = el.dataset.champ ? repereActif('champ', el.dataset.champ) : el.dataset.bonLigneId ? repereActif('bon', el.dataset.bonLigneId) : repereActif('ligne', el.dataset.ligneId);
       el.classList.toggle('repere-actif', actif);
       if (actif) el.setAttribute('aria-current', 'true'); else el.removeAttribute('aria-current');
     }
     for (const phrase of racine.querySelectorAll('.repere-phrase[data-place]')) remplirPhraseRepere(phrase);
   }
-  /** « Ligne 3 : cadre posé sur la facture. » ; sans cadre : « Ligne 3 » suivi du ⓘ SEUL (sans tiret), dont la bulle dit pourquoi. */
+  /** CAD : ce que l'élément choisi dit de lui-même, pour nommer la bonne raison (`statutReperes`). */
+  function quoiChoisi() {
+    const nonCharges = d.reperes === null;
+    if (repereChoisi.type === 'champ') return { champ: true, nonCharges, valeurAbsente: valeurManque(valeurDuChamp(repereChoisi.cle, d.f)) };
+    const l = repereChoisi.type === 'ligne' ? (d.toutesLignes ?? []).find((x) => x.id && String(x.id) === repereChoisi.ligneId) : null;
+    return { nonCharges, eco: estEcoContribution(l?.valeur_lue_designation ?? l?.designation), sansCadres: sansCadreDeLigne(d.reperes) };
+  }
+  /** « Ligne 3 : cadre posé sur la facture. » ; sans cadre : « Ligne 3 : » suivi du composant commun « – ⓘ », dont la bulle dit pourquoi. */
   function remplirPhraseRepere(p) {
-    if (!repereChoisi) { p.hidden = true; p.replaceChildren(); delete p.dataset.statut; return; }
-    const statut = statutReperes(cadresDuStatut(), d?.f?.extraction, etatDesReperes());
-    const bulle = bulleReperes(statut);
+    if (!d || !repereChoisi || (p.dataset.place === 'carte' && repereChoisi.type !== 'champ')) { p.hidden = true; p.replaceChildren(); delete p.dataset.statut; return; }
+    const statut = statutReperes(cadresDuStatut(), d.f?.extraction, etatDesReperes(), quoiChoisi());
+    const bulle = bulleReperes(statut, lecturePasFinie(d.f)?.bulle ?? BULLES_FACTURE.nonLu);
+    const valeurLue = repereChoisi.type === 'champ' && Boolean(correctionEnVigueur(d.correction?.historique, CHAMPS_REPERABLES[repereChoisi.cle].champ));
     p.hidden = false;
     p.dataset.statut = statut;
-    p.replaceChildren(phraseReperes(repereChoisi.etiquette, statut), ...(bulle ? [' ', iconeInfo(bulle, 'Repère')] : []));
+    p.replaceChildren(phraseReperes(repereChoisi.etiquette, statut, { valeurLue }), ...(bulle ? [' ', valeurManquante(bulle, repereChoisi.etiquette)] : []));
   }
 
   /** A2-3 : le clic « Je reconnais ce nouvel IBAN » : la facture seule part à la porte ; puis relecture SILENCIEUSE (la ligne passe au vert, la page ne remonte pas). Un refus : sa phrase sous le bouton, l'avertissement reste orange. */

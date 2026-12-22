@@ -6,10 +6,10 @@
 // Toujours : la comparaison des cadres ACTIFS de la base avec ceux que le code poserait aujourd'hui (clé = nature + position de la ligne) :
 //   gagné (le code en rend un, la base n'en a pas), identique (même page, mêmes x, y, largeur, hauteur arrondis à 6 décimales), déplacé (même clé, autre cadre : « même rangée » si même page
 //   et écart de hauteur plus petit que la moitié de la hauteur du cadre d'avant, sinon « autre rangée »), perdu (la base en a un que le code ne rend plus). Le cadre du numéro de la facture
-//   (nature « facture ») est compté à part (`numero`). Les éco-contributions n'ont jamais de cadre de ligne : retirées des deux côtés.
+//   (nature « facture ») est compté à part (`numero`), ceux de la date et des totaux aussi (`champs`). Les éco-contributions n'ont jamais de cadre de ligne : retirées des deux côtés.
 // Niveaux (liste fermée) : `essai` (défaut : transactions en LECTURE SEULE, rien d'écrit, aucune ligne de journal) ; `ajouter` (défaut de toute écriture : seuls les cadres GAGNÉS sont posés,
 // aucun cadre existant n'est archivé, déplacés et perdus sont seulement comptés, « gardes ») ; `deplacer` (gagnés + déplacés : la base archive l'ancien cadre de la même ligne) ; `tout` (la
-// liste entière, les perdus archivés, SEULEMENT si la liste du jour a au moins un cadre autre que celui du numéro). `deplacer` et `tout` exigent les nombres de l'essai (`attendu`) :
+// liste entière, les perdus archivés, SEULEMENT si la liste du jour a au moins un cadre autre que ceux de l'en-tête : numéro, date, totaux). `deplacer` et `tout` exigent les nombres de l'essai (`attendu`) :
 // différents dans la transaction d'écriture = « essai_perime », rien d'écrit.
 // Écriture : la personne est contrôlée d'abord (porte, assistant : administrateurs seuls, COMPTES_BASE ; lanceur : --qui), puis la lecture des factures écrit sous SA voie (`robot_lecture`,
 // « par où » robot:lecture, la seule avec l'écran que la base laisse poser des cadres) AU NOM DE LA PERSONNE (voieEcriture : la base range son e-mail dans `qui` de chaque ligne de
@@ -21,19 +21,20 @@ import { createHash, randomBytes } from 'node:crypto';
 import { creerAccesBase, ConfigurationAbsente, UTILISATEUR_ROBOT_LECTURE } from './porte-base.js';
 import { ErreurPorte } from './porte-requetes.js';
 import { lirePdf } from './lecture-factures/pdf.js';
-import { repererFacture, NUMERO_A_VERIFIER } from './lecture-factures/reperes.js';
-import { noterReperesFacture, SQL_AUTRES_NUMEROS, facturesReperesInstalles, sansCadreDeNumero, NATURE_FACTURE, SQL_REPERES, SQL_LIGNES_POUR_REPERES, naturesConnues, natureRangeable, demanderNatures } from './factures-reperes.js';
+import { repererFacture, NUMERO_A_VERIFIER, RAISONS_ENTETE, NATURES_CHAMPS } from './lecture-factures/reperes.js';
+import { noterReperesFacture, SQL_AUTRES_NUMEROS, facturesReperesInstalles, sansCadresDEntete, estNatureEntete, NATURE_FACTURE, SQL_REPERES, SQL_LIGNES_POUR_REPERES, naturesConnues, natureRangeable, demanderNatures } from './factures-reperes.js';
 import { SQL_MOTEUR, SQL_FACTURE_ET_SCAN } from './factures-reperes-rattrapage.js';
 import { MOTIF_ECO } from './lecture-factures/eco-contribution.js';
 import { emailDans } from '../securite/reglages-maison.js';
 import { lirePortee, lireSuite, choisirPage, refaireLot, PAGE_REFAIRE_MAX, PAGE_REFAIRE_ASSISTANT, BUDGET_REFAIRE_MS, MESSAGE_PORTEE_VIDE } from './factures-reperes-refaire-lot.js';
+import { lireFichierFacture } from './reserve-factures.js';
 
 export const ACTION_REFAIRE_CADRES = 'achats_refaire_cadres_factures';
 /** Le préfixe est le nom ENTIER de l'action : aucune autre action, table ni fonction n'est capturée. */
 export const PREFIXE_REFAIRE_CADRES = ACTION_REFAIRE_CADRES;
 export const NIVEAUX_REFAIRE = Object.freeze(['essai', 'ajouter', 'deplacer', 'tout']);
-// L11 (22/12/2026) : « bon_entier » (le bloc d'un bon, migration 153) en plus.
-export const NATURES_CADRES = Object.freeze(['ligne', 'bl', 'bon_entier', 'chantier', 'facture']);
+// L11 (22/12/2026) : « bon_entier » (le bloc d'un bon, migration 153) en plus. CAD (22/12/2026) : la date et les totaux de la facture (migration 154) en plus.
+export const NATURES_CADRES = Object.freeze(['ligne', 'bl', 'bon_entier', 'chantier', 'facture', ...NATURES_CHAMPS]);
 /** La voie d'ÉCRITURE (et des lectures d'une facture) : celle de la lecture des factures. Jamais une voie d'entrée HTTP. */
 export const ROBOT_REFAIRE = Object.freeze({ voie: 'robot_lecture', utilisateur: UTILISATEUR_ROBOT_LECTURE });
 /**
@@ -148,7 +149,7 @@ export function classerCadres(actifs, nouveaux) {
 export function comparerCadres(actifs, nouveaux) {
   return Object.fromEntries(Object.entries(classerCadres(actifs, nouveaux)).map(([k, v]) => [k, v.length]));
 }
-/** Le mot du cadre du numéro de la facture : gagne | identique | deplace | perdu | aucun. */
+/** Le mot du cadre du numéro de la facture, ou d'un champ d'en-tête (`champs`) : gagne | identique | deplace | perdu | aucun. */
 export function motNumero(classes) {
   if (classes.gagnes.length) return 'gagne';
   if (classes.deplaces_meme_rangee.length || classes.deplaces_autre_rangee.length) return 'deplace';
@@ -156,7 +157,7 @@ export function motNumero(classes) {
   if (classes.perdus.length) return 'perdu';
   return 'aucun';
 }
-/** Compte des cadres par nature (les cinq natures de `NATURES_CADRES`, toujours). */
+/** Compte des cadres par nature (les neuf natures de `NATURES_CADRES`, toujours). */
 export function parNature(cadres) {
   const o = Object.fromEntries(NATURES_CADRES.map((n) => [n, 0]));
   for (const c of cadres ?? []) if (Object.hasOwn(o, c.nature)) o[c.nature] += 1;
@@ -171,12 +172,12 @@ class ArretFacture extends Error { constructor(mot, plus = {}) { super(mot); thi
 const fige = (c) => (c ? { page: Number(c.page), x: r6(c.x), y: r6(c.y), largeur: r6(c.largeur), hauteur: r6(c.hauteur) } : null);
 /**
  * Le DÉTAIL de la comparaison, cadre par cadre (fonction pure) : pour chaque cadre gagné, déplacé ou perdu, sa nature, la position de sa ligne, sa classe, le cadre d'avant et le cadre
- * proposé (page et fractions de page ; aucun texte de la facture). Les identiques n'y sont pas. `vivants` : les cadres actifs comparés ; `classes` : { hors, numero } de classerCadres.
+ * proposé (page et fractions de page ; aucun texte de la facture). Les identiques n'y sont pas. `vivants` : les cadres actifs comparés ; `classes` : { hors, numero, champs? } de classerCadres.
  */
 export function detailCadres(vivants, classes) {
   const A = new Map((vivants ?? []).map((c) => [cleCadre(c), c]));
   const sortie = [];
-  for (const g of [classes.hors, classes.numero]) {
+  for (const g of [classes.hors, classes.numero, ...(classes.champs ? [classes.champs] : [])]) {
     for (const [classe, liste] of [['gagne', g.gagnes], ['deplace_meme_rangee', g.deplaces_meme_rangee], ['deplace_autre_rangee', g.deplaces_autre_rangee]]) {
       for (const c of liste) sortie.push({ nature: c.nature, position: Number(c.position), classe, avant: fige(A.get(cleCadre(c))), apres: fige(c) });
     }
@@ -191,7 +192,7 @@ const differences = (a, b) => { const B = new Set(b); return a.filter((x) => !B.
 /**
  * Refait les cadres d'UNE facture. Ne contrôle PAS la personne : l'appelant (service ou lanceur) l'a fait avant.
  * { acces, config, stockage, factureId, niveau, attendu { gagnes?, deplaces, perdus, empreinte? }, qui, parOu, lot, avecDetail, lirePositions, reperer }
- * Rend une ligne : { lecture (mot), etat, avant, gagnes, identiques, deplaces_meme_rangee, deplaces_autre_rangee, perdus, numero, empreinte?, detail?, gardes?, raison?,
+ * Rend une ligne : { lecture (mot), etat, avant, gagnes, identiques, deplaces_meme_rangee, deplaces_autre_rangee, perdus, numero, champs { date, total_ht, total_tva, total_ttc }, champs_a_verifier?, empreinte?, detail?, gardes?, raison?,
  *   et, une fois écrite : notes, archives, apres, lot, poses (identifiants des cadres posés), archives_ids (identifiants des cadres archivés) }.
  * Une exception = erreur inattendue (base injoignable…).
  */
@@ -209,7 +210,7 @@ export async function refaireCadresFacture({ acces, config, stockage, factureId,
       const actifs = (await cx.interroger(SQL_CADRES_ACTIFS, [factureId])).rows;
       if (!scan.fichier_path || !scan.extraction || typeof scan.extraction !== 'object') return { lecture: 'sans_scan', etat, actifs };
       const lignes = (await cx.interroger(SQL_LIGNES_POUR_REPERES, [factureId])).rows;
-      // Les natures que la base connaît (133 : le numéro ; 153 : le bon entier), lues une fois : une nature inconnue ne serait pas rangée, elle n'est ni comptée ni comparée.
+      // Les natures que la base connaît (133 : le numéro ; 153 : le bon entier ; 154 : la date et les totaux), lues une fois : une nature inconnue ne serait pas rangée, elle n'est ni comptée ni comparée.
       const connues = [...((await naturesConnues(cx)) ?? [])];
       // Les numéros des autres factures du même fichier, lus SANS rattrapage : une panne ou un délai ne se remplace jamais par « aucun » (la règle poserait des cadres faux) ;
       // la facture n'est pas touchée et sort « non traitée », avec sa raison.
@@ -233,9 +234,12 @@ export async function refaireCadresFacture({ acces, config, stockage, factureId,
 
   // 2. Hors transaction : le PDF lu avec ses positions, puis la règle de repérage (le code seul).
   let pages = null;
+  let f = null;
+  try { f = stockage && typeof stockage.lire === 'function' ? await lireFichierFacture(stockage, config.bucket, avant.scan.fichier_path) : null; } catch (e) {
+    return { ...base, lecture: 'non_traitee', raison: e.code, message: e.message };   // réserve refusée ou en panne : la facture n'est pas touchée, et ce n'est pas « sans PDF »
+  }
   try {
-    const f = stockage && typeof stockage.lire === 'function' ? await stockage.lire(config.bucket, `factures/${avant.scan.fichier_path}`) : null;
-    if (f?.contenu?.length) {
+    if (f) {
       const lu = await lirePositions(new Uint8Array(f.contenu));
       pages = Array.isArray(lu?.pages_positionnees) && lu.pages_positionnees.length === lu.pages ? lu.pages_positionnees : null;
       // Un PDF scanné (aucun mot placé sur aucune page) n'a pas de positions : comme un PDF illisible, rien n'est touché.
@@ -250,39 +254,47 @@ export async function refaireCadresFacture({ acces, config, stockage, factureId,
     if (!Array.isArray(liste)) liste = [];
   } catch { return { ...base, lecture: 'regle_en_panne' }; }   // une règle qui plante ne retire jamais un cadre
 
-  // 3. La comparaison. Ce que le code rangerait VRAIMENT : sans éco-contribution, sans une nature que la base ne connaît pas (le numéro sans 133, le bon entier sans 153).
+  // 3. La comparaison. Ce que le code rangerait VRAIMENT : sans éco-contribution, sans une nature que la base ne connaît pas (le numéro sans 133, le bon entier sans 153, la date et les totaux sans 154).
   const connues = new Set(avant.connues ?? []);
   const rangeables = liste.filter((c) => NATURES_CADRES.includes(c?.nature) && pasEco(c) && natureRangeable(c.nature, connues));
   const comparer = (actifs) => {
     const vivants = actifs.filter((c) => c.ligne_active !== false && pasEco(c));
-    const hors = classerCadres(vivants.filter((c) => c.nature !== NATURE_FACTURE), rangeables.filter((c) => c.nature !== NATURE_FACTURE));
+    const hors = classerCadres(sansCadresDEntete(vivants), sansCadresDEntete(rangeables));
     const numero = classerCadres(vivants.filter((c) => c.nature === NATURE_FACTURE), rangeables.filter((c) => c.nature === NATURE_FACTURE));
-    return { hors, numero, vivants };
+    // CAD : la date et les totaux, à part comme le numéro : jamais dans les nombres des lignes et des bons.
+    const estChamp = (c) => estNatureEntete(c.nature) && c.nature !== NATURE_FACTURE;
+    const champs = classerCadres(vivants.filter(estChamp), rangeables.filter(estChamp));
+    return { hors, numero, champs, vivants };
   };
-  const nombres = ({ hors, numero }) => ({
+  const motsDesChamps = (champs) => Object.fromEntries(NATURES_CHAMPS.map((nature) => [nature, motNumero(Object.fromEntries(Object.entries(champs).map(([k, v]) => [k, v.filter((c) => c.nature === nature)])))]));
+  const nombres = ({ hors, numero, champs }) => ({
     gagnes: hors.gagnes.length, identiques: hors.identiques.length, deplaces_meme_rangee: hors.deplaces_meme_rangee.length,
-    deplaces_autre_rangee: hors.deplaces_autre_rangee.length, perdus: hors.perdus.length, numero: motNumero(numero),
+    deplaces_autre_rangee: hors.deplaces_autre_rangee.length, perdus: hors.perdus.length, numero: motNumero(numero), champs: motsDesChamps(champs),
   });
   const classes = comparer(avant.actifs);
   const detail = detailCadres(classes.vivants, classes);
   // « Numéro à vérifier » (C2a) : une raison nommée du rapport, jamais une condition de l'écriture.
   const aVerifier = [...(diagnostic.numero === NUMERO_A_VERIFIER ? ['mot_voisin'] : []), ...(avant.memeNumero > 0 ? ['meme_numero'] : [])];
+  // CAD : la raison nommée de chaque champ d'en-tête que le code n'a pas su entourer (liste fermée `RAISONS_ENTETE`) ; pour le rapport seulement, rien n'est gardé en base.
+  const champsAVerifier = Object.fromEntries(NATURES_CHAMPS.filter((k) => RAISONS_ENTETE.includes(diagnostic.entete?.[k])).map((k) => [k, diagnostic.entete[k]]));
   // Lecture « même numéro » en panne (null) : nommée à part, jamais confondue avec 0.
   const chiffres = { ...base, ...nombres(classes), empreinte: empreinteDetail(detail), ...(avecDetail ? { detail } : {}), ...(aVerifier.length ? { numero_a_verifier: aVerifier } : {}),
+    ...(Object.keys(champsAVerifier).length ? { champs_a_verifier: champsAVerifier } : {}),
     ...(avant.memeNumero === null ? { meme_numero: 'lecture_en_panne' } : {}) };
-  const deplaces = (c) => [...c.hors.deplaces_meme_rangee, ...c.hors.deplaces_autre_rangee, ...c.numero.deplaces_meme_rangee, ...c.numero.deplaces_autre_rangee];
+  const deplaces = (c) => [...c.hors.deplaces_meme_rangee, ...c.hors.deplaces_autre_rangee, ...c.numero.deplaces_meme_rangee, ...c.numero.deplaces_autre_rangee,
+    ...c.champs.deplaces_meme_rangee, ...c.champs.deplaces_autre_rangee];
   const aEnvoyer = (c) => {
     if (niveau === 'tout') return rangeables;
-    const gagnes = [...c.hors.gagnes, ...c.numero.gagnes];
+    const gagnes = [...c.hors.gagnes, ...c.numero.gagnes, ...c.champs.gagnes];
     return niveau === 'deplacer' ? [...gagnes, ...deplaces(c)] : gagnes;
   };
   const rienAFaire = (c) => (niveau === 'tout'
-    ? !c.hors.gagnes.length && !c.hors.perdus.length && !c.numero.gagnes.length && !c.numero.perdus.length && !deplaces(c).length
+    ? !c.hors.gagnes.length && !c.hors.perdus.length && !c.numero.gagnes.length && !c.numero.perdus.length && !c.champs.gagnes.length && !c.champs.perdus.length && !deplaces(c).length
     : !aEnvoyer(c).length);
   // À l'essai, `a_ecrire` dit si le niveau « ajouter » poserait quelque chose.
   if (niveau === 'essai') return { ...chiffres, lecture: 'essai', a_ecrire: aEnvoyer(classes).length > 0 };
   const gardes = niveau === 'ajouter' ? { gardes: { deplaces: chiffres.deplaces_meme_rangee + chiffres.deplaces_autre_rangee, perdus: chiffres.perdus } } : {};
-  if (niveau === 'tout' && !sansCadreDeNumero(rangeables).length) return { ...chiffres, ...gardes, lecture: 'rien_de_sur' };   // rien d'archivé
+  if (niveau === 'tout' && !sansCadresDEntete(rangeables).length) return { ...chiffres, ...gardes, lecture: 'rien_de_sur' };   // rien d'archivé
   if (rienAFaire(classes)) return { ...chiffres, ...gardes, lecture: 'rien_a_faire' };
 
   // 4. L'écriture : UNE transaction, voie de la lecture des factures au nom de la personne, la facture verrouillée et revérifiée.
@@ -313,7 +325,7 @@ export async function refaireCadresFacture({ acces, config, stockage, factureId,
       await cx.interroger(SQL_JOURNAL, [factureId, voie.utilisateur,
         JSON.stringify({ cadres: chiffres.avant, actifs_ids: actifsApres.map((x) => x.id).sort() }),
         JSON.stringify({ quoi: 'cadres refaits', lance_par: voie.utilisateur, demandee_par_ou: parOu, niveau, lot, gagnes: n.gagnes, deplaces: n.deplaces_meme_rangee + n.deplaces_autre_rangee,
-          perdus: n.perdus, identiques: n.identiques, numero: n.numero, notes: r.notes, archives: r.archives, cadres: apres, poses, archives_ids: archivesIds })]);
+          perdus: n.perdus, identiques: n.identiques, numero: n.numero, champs: n.champs, notes: r.notes, archives: r.archives, cadres: apres, poses, archives_ids: archivesIds })]);
       return { notes: r.notes, archives: r.archives, apres, lot, poses, archives_ids: archivesIds };
     });
     return { ...chiffres, ...gardes, lecture: 'rangee', ...ecrit };

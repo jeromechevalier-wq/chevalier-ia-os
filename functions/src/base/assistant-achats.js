@@ -39,7 +39,7 @@ import { resteACategoriser } from '../../partage/achats-affectation-logique.js';
 import { CATEGORIES_AFFECTATION, MESSAGES_AFFECTATION, MESSAGE_AFFECTATION_PAS_INSTALLEE, MOTS_ETAPE, motCategorie } from '../../partage/achats-affectation-mots.js';
 import { analyserRequete, sqlLecture, sqlCompte, sqlRpc, resultatRpc, cheminObjet, encoderChemin, LIMITE_MAX } from './porte-requetes.js';
 import { ErreurConnexionBase } from './cloudsql.js';
-import { controlerFacture, alertesAffichees, problemeLecture, sirenDe, tvaUeDe, avecSirenAffiche, synthese, candidatsContenu, cleNomFournisseur, cleDoublon, numeroNormalise, numerosDe, numerosSansSiren } from '../../partage/achats-controles.js';
+import { controlerFacture, alertesAffichees, problemeLecture, luhnValide, sirenDe, tvaUeDe, avecSirenAffiche, synthese, candidatsContenu, cleNomFournisseur, cleDoublon, numeroNormalise, numerosDe, numerosSansSiren } from '../../partage/achats-controles.js';
 import { PHRASES_AVERTISSEMENTS, MESSAGE_CORRECTION_PAS_INSTALLEE } from './achats-correction.js';
 import { construireCorps, corpsLiaison, motifValide, alerteNomFournisseur, offreLiaison, MOTIF_MIN, MOTIF_MAX } from '../../partage/achats-decision.js';
 import { chantierAcceptable, phraseChantierFerme, agenceRetenue, agencesProposables, sirenDeAgence, agenceEffective, verifierChampsAgence, corpsCreationAgence, phrasesAgenceTrouvee, textePreuve, RAISONS_AGENCE } from '../../partage/achats-agences.js';
@@ -49,7 +49,7 @@ import { PARAMETRES_FACTURES } from '../mcp/outils/liste-factures.js';
 import { decouperPage, resumer, garderChamps, PLAFOND_LECTURE } from '../mcp/outils/parametres-liste.js';
 import { etatFinalDe, MESSAGE_ETAT_FINAL_ILLISIBLE, MESSAGE_ETAT_FINAL_ILLISIBLE_SANS_GARANTIE } from '../mcp/outils/etat-final.js';
 import { identiteDestinataire, IDENTITE_ILLISIBLE } from '../../partage/achats-identite.js';
-import { creerServiceAchatsBase, VOIES_ASSISTANT, MESSAGE_CONTACTS_PAS_INSTALLES, MOTIFS_REJET } from './achats-base.js';
+import { creerServiceAchatsBase, VOIES_ASSISTANT, MESSAGE_CONTACTS_PAS_INSTALLES, MOTIFS_REJET, REFUS_COMPLETER_SIREN } from './achats-base.js';
 import { lireIbansReconnus } from './ibans-reconnus.js';
 import { ErreurPorte } from './porte-requetes.js';
 import { LIMITE_HISTORIQUE, reunirMemesNumero } from '../../partage/achats-pastilles.js';
@@ -61,6 +61,7 @@ import { verifierContenu, TAILLE_MAX_OCTETS, TAILLE_MIN_OCTETS, DELAI_MS, MESSAG
 import { lireHistoriqueAssistant } from './historique-facture.js';
 import { etatContact, explicationContact } from '../../partage/achats-contact-lu.js';
 import { PHRASE_HISTORIQUE_FACTURE_ABSENT, PHRASE_HISTORIQUE_FACTURE_PANNE, PHRASE_AUCUNE_LECTURE, ligneHistorique, ligneTotal, dateHistorique } from '../../partage/achats-historique-facture.js';
+import { MESSAGES_RESERVE } from './reserve-factures.js';
 
 export const MESSAGE_ACCES_REFUSE = 'Accès à la base refusé.';
 export const MESSAGE_PAS_BRANCHEE = 'La base n\'est pas encore branchée.';
@@ -1791,6 +1792,47 @@ export function creerAssistantAchats({
     return { ok: true, existait, agenceId, agence: agenceRendue(agence), message, avertissement: AVERTISSEMENT };
   }
 
+  /** Une ligne de `fournisseurs` par un filtre (droit de lecture de l'assistant), ou null. */
+  const lireUnFournisseur = async (lire, filtre) => (await lire('fournisseurs', { colonnes: colonnesFournisseurs(lire), filtres: [filtre], tri: ['id'], limite: 1 })).lignes[0] ?? null;
+  const fournisseurRendu = (f) => (f ? { id: f.id, nom: f.nom ?? null, siren: f.siren ?? null } : null);
+  /**
+   * 159 (AG1b) : remplit le SIREN d'une fiche fournisseur qui n'en a PAS (définitif), par l'action `completer_siren_fournisseur` du service des Achats. La fiche est lue d'abord,
+   * comme creerAgence cherche un doublon : un refus déjà certain (ou « déjà ce SIREN ») ne compte pas d'écriture. La base refait tous ces contrôles sous verrou : elle seule décide.
+   * SIREN déjà porté par une autre fiche : le refus nomme cette fiche ; rien n'est regroupé.
+   */
+  async function completerSirenFournisseur({ email, fournisseurId, siren, voie = 'assistant', reserver = async () => {} }) {
+    const e = await controler(email, 'ecrire');
+    const refus = (code) => new ErreurAchats(REFUS_COMPLETER_SIREN[code][1], code);
+    const dejaPris = (autre) => (autre
+      ? new ErreurAchats(`Une autre fiche porte déjà ce SIREN : « ${autre.nom ?? 'sans nom'} » (id ${autre.id}). Rien n'a été écrit ni créé. Les deux fiches sont à regrouper : cet outil ne le fait pas, dis-le à la personne.`, 'siren_deja_pris', { fournisseur: fournisseurRendu(autre) })
+      : refus('siren_deja_pris'));
+    if (!UUID.test(String(fournisseurId))) throw refus('fournisseur_introuvable');
+    const numero = (typeof siren === 'string' ? siren : '').replace(/\s/g, '');
+    if (!/^\d{9}$/.test(numero) || !luhnValide(numero)) throw refus('siren_invalide');
+    const lu = await transaction(e, true, 'completer_siren', async (lire) => ({ fiche: await lireUnFournisseur(lire, ['id', `eq.${fournisseurId}`]), porteur: await lireUnFournisseur(lire, ['siren', `eq.${numero}`]) }));
+    if (!lu.fiche) throw refus('fournisseur_introuvable');
+    if (lu.fiche.siren === numero) {
+      return { ok: true, existait: true, fournisseur: fournisseurRendu(lu.fiche), message: 'Cette fiche a déjà ce SIREN : rien n\'a été écrit.', avertissement: AVERTISSEMENT };
+    }
+    if (lu.fiche.siren) throw refus('cle_metier_figee');
+    if (lu.porteur) throw dejaPris(lu.porteur);
+    let r;
+    try {
+      r = await geste(e, voie, reserver, { action: 'completer_siren_fournisseur', id: fournisseurId, siren: numero }, 'completer_siren_fournisseur');
+    } catch (err) {
+      // Pris entre la lecture et l'écriture : la base a refusé, on relit l'autre fiche pour la nommer.
+      if (!(err instanceof ErreurAchats) || err.code !== 'siren_deja_pris') throw err;
+      let autre = null;
+      try { autre = await transaction(e, true, 'relire', (lire) => lireUnFournisseur(lire, ['siren', `eq.${numero}`])); } catch { autre = null; }
+      throw dejaPris(autre);
+    }
+    let fiche = null;
+    try { fiche = await transaction(e, true, 'relire', (lire) => lireUnFournisseur(lire, ['id', `eq.${fournisseurId}`])); } catch { fiche = null; }
+    const existait = r.existait === true;
+    const fait = existait ? 'Cette fiche a déjà ce SIREN : rien n\'a été écrit.' : 'SIREN enregistré : il ne change plus. Les contrôles des factures de ce fournisseur se recalculent tout seuls.';
+    return { ok: true, existait, fournisseur: fournisseurRendu(fiche), message: fiche ? fait : `${fait} La fiche n'a pas pu être relue : vérifie avec lister_agences_achat.`, avertissement: AVERTISSEMENT };
+  }
+
   // ———————————————————— ajout d'une facture (lien d'envoi)
 
   /** Avant de donner un lien : compte, base branchée, adresse d'ajout contrôlée (DÈS la demande du lien). */
@@ -2459,12 +2501,15 @@ export function creerAssistantAchats({
     ...(factureId === undefined ? {} : { facture_id: factureId }), ...(fournisseurId === undefined ? {} : { fournisseur_id: fournisseurId }),
     ...(toutLEspace === undefined ? {} : { tout_l_espace: toutLEspace }), ...(suite === undefined ? {} : { suite }),
   });
+  /** Réserve des factures refusée ou en panne : dit en clair dans la phrase de l'outil (les factures ne sont pas en cause). */
+  const phraseReserve = (codes) => Object.keys(MESSAGES_RESERVE).filter((k) => codes.includes(k)).map((k) => ` ${MESSAGES_RESERVE[k]}`).join('');
   const phraseRefaire = (r, essai) => {
     const t = r.totaux ?? {};
     if (r.message) return r.message;
-    const base = `${t.factures_vues ?? 0} facture(s) vue(s) : ${t.gagnes ?? 0} cadre(s) gagné(s), ${t.identiques ?? 0} identique(s), ${(t.deplaces_meme_rangee ?? 0) + (t.deplaces_autre_rangee ?? 0)} déplacé(s), ${t.perdus ?? 0} perdu(s), ${t.sans_pdf_lisible ?? 0} sans PDF lisible.`;
+    const base = `${t.factures_vues ?? 0} facture(s) vue(s) : ${t.gagnes ?? 0} cadre(s) gagné(s), ${t.identiques ?? 0} identique(s), ${(t.deplaces_meme_rangee ?? 0) + (t.deplaces_autre_rangee ?? 0)} déplacé(s), ${t.perdus ?? 0} perdu(s), ${t.champs_gagnes ? `${t.champs_gagnes} cadre(s) de date ou de total gagné(s), ` : ''}${t.sans_pdf_lisible ?? 0} sans PDF lisible.`;
     const suite = r.suite ? ` Encore ${r.reste} facture(s) : rappelle l'outil avec suite.` : '';
-    return essai ? `Essai : ${base} Rien n'a été écrit.${suite}` : `Fait : ${base} ${t.notes ?? 0} cadre(s) posé(s), ${t.archives ?? 0} archivé(s).${suite}`;
+    const reserve = phraseReserve((r.lignes ?? []).map((l) => l.raison));
+    return essai ? `Essai : ${base}${reserve} Rien n'a été écrit.${suite}` : `Fait : ${base}${reserve} ${t.notes ?? 0} cadre(s) posé(s), ${t.archives ?? 0} archivé(s).${suite}`;
   };
   async function essayerRefaireCadres({ email, voie, profil, factureId, fournisseurId, toutLEspace, suite }) {
     const r = await appelerRefaire('lire', { email, voie, profil }, { action: ACTION_REFAIRE_CADRES, niveau: 'essai', ...porteeRefaire({ factureId, fournisseurId, toutLEspace, suite }) });
@@ -2499,7 +2544,7 @@ export function creerAssistantAchats({
   const phraseCode = (r) => {
     const t = r.totaux ?? {};
     const m = Object.entries(t.resultats ?? {}).filter(([, v]) => v > 0).map(([k, v]) => `${v} ${k}`).join(', ') || 'aucune';
-    return `${r.essai ? `Essai sur ${r.a_relire ?? 0} facture(s)` : 'Fait'} : ${t.factures ?? 0} facture(s) relue(s) par le code (${m}).${r.essai ? ' Rien n\'a été écrit.' : ''}${r.suite ? ' Il en reste : rappelle avec suite.' : ''}`;
+    return `${r.essai ? `Essai sur ${r.a_relire ?? 0} facture(s)` : 'Fait'} : ${t.factures ?? 0} facture(s) relue(s) par le code (${m}).${phraseReserve(Object.keys(t.refus ?? {}))}${r.essai ? ' Rien n\'a été écrit.' : ''}${r.suite ? ' Il en reste : rappelle avec suite.' : ''}`;
   };
   async function essayerRelireParCode({ email, voie, profil, factureIds, fournisseurId, toutLEspace, suite, detail }) {
     // B6c : `detail: true` avec UNE facture : la réponse porte en plus `fiche_prevue` (la fiche d'enquête que la relecture écrirait ; rien n'est écrit).
@@ -2535,7 +2580,7 @@ export function creerAssistantAchats({
     essayerRefaireCadres, lancerRefaireCadres, // B6a : refaire les cadres de toute facture (administrateurs seuls)
     contexteComptage, // 145 : le recalcul des contrôles d'une facture pour la porte des Achats (index.js le donne à serviceAchatsPorte)
     essayerRelireParCode, lancerRelireParCode, lireRelecturesParCode, // 140 : relire par le code toute facture (Jérôme seul)
-    choisirNatureArticle, suggestionsArticles, listerReglagesIa, lireEcartsLecture, changerCauseEcartLecture, lireErreursConnues, creerErreurConnue, rattacherEcartErreur, noterCorrectifErreur, classerErreurSansSuite, rouvrirErreur, acquitterEcartLecture, prendreEnCompteErreur, droitsDe, controler, listerFactures, lireFacture, listerChantiers, listerAgences, validerFacture, refuserFacture, rejeterFacture, changerAgence, annulerRejetFacture, saisirFactureMain, listerMemeFacturePossible, refuserMemeFacture, confirmerMemeFacture, trancherEcartSaisie, marquerTestFacture, demarquerTestFacture, relierChantier, lireAffectation, affecterLignes, creerAgence, verifierAjout, deposerFacture, listerHausses, deciderHausse, accepterHausses, listerSurcoutFournisseurs, listerNegociations, noterResultatNegociation,
+    choisirNatureArticle, suggestionsArticles, listerReglagesIa, lireEcartsLecture, changerCauseEcartLecture, lireErreursConnues, creerErreurConnue, rattacherEcartErreur, noterCorrectifErreur, classerErreurSansSuite, rouvrirErreur, acquitterEcartLecture, prendreEnCompteErreur, droitsDe, controler, listerFactures, lireFacture, listerChantiers, listerAgences, validerFacture, refuserFacture, rejeterFacture, changerAgence, annulerRejetFacture, saisirFactureMain, listerMemeFacturePossible, refuserMemeFacture, confirmerMemeFacture, trancherEcartSaisie, marquerTestFacture, demarquerTestFacture, relierChantier, lireAffectation, affecterLignes, creerAgence, completerSirenFournisseur, verifierAjout, deposerFacture, listerHausses, deciderHausse, accepterHausses, listerSurcoutFournisseurs, listerNegociations, noterResultatNegociation,
     mettreANegocierFacture, noterContactNegociation, noterSuiviNegociation, accepterPrixFacture,
     corrigerFacture, corrigerLigne, ajouterLigneFacture, remettreValeurLue, lireCorrections,
     listerContactsFournisseur, ajouterContactFournisseur, modifierContactFournisseur, retirerContactFournisseur,

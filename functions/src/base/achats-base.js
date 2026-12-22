@@ -146,6 +146,8 @@ export const MESSAGE_CONTROLES_SOURCE_INCONNUE = 'Source inconnue : ecran ou sta
 export const SOURCES_CONTROLES = Object.freeze(['ecran', 'statut']);
 /** 058 : les moteurs possibles (liste fermée de la base, liste_moteurs_lecture()). */
 export const MOTEURS_LECTURE = Object.freeze(['n8n', 'notre_code']);
+/** 159 (AG1b) : la base de cette maison n'a pas encore « compléter le SIREN d'une fiche ». */
+export const MESSAGE_SIREN_PAS_INSTALLE = 'Compléter le SIREN d’une fiche n’est pas disponible sur cette base pour l’instant (mise à jour à installer).';
 export const MESSAGE_SANS_SIREN_AGENCE = 'Ce fournisseur n\'a pas de SIREN connu : ajoute l\'agence sans SIRET.';
 export const MESSAGES_FICHES = Object.freeze({
   champ_non_modifiable: [409, MESSAGE_CLE_FIGEE],
@@ -378,6 +380,12 @@ const DEFINITIONS = Object.freeze({
   // `champs` : seulement ce qui a changé ; la base dit quels champs sont permis (champ_non_modifiable sinon).
   modifier_fournisseur: Object.freeze({
     fonction: 'modifier_fournisseur', cles: Object.freeze({ id: 'uuid', champs: 'champs' }), args: (d) => ({ p_id: d.id, p_champs: d.champs }),
+  }),
+  // 159 (AG1b, 22/12/2026) : remplir le SIREN d'une fiche qui n'en a pas, UNE fois (définitif). Une personne seulement (jamais n8n) ; la base décide de tout.
+  completer_siren_fournisseur: Object.freeze({
+    fonction: 'completer_siren_fournisseur', personne: true, pasInstalle: MESSAGE_SIREN_PAS_INSTALLE,
+    rend: Object.freeze({ existait: Object.freeze(['existait', 'booleen']) }),
+    cles: Object.freeze({ id: 'uuid', siren: 'court' }), args: (d) => ({ p_id: d.id, p_siren: d.siren }),
   }),
   // 062 (nom court, 06/12/2026) : le nom court d'un article fournisseur (seul champ permis ; la désignation reste figée). `personne: true` : refusée à n8n avant la base
   // (la liste RPC_INTERDITES_N8N de porte-base.js ne ferme que la route /rpc).
@@ -935,6 +943,7 @@ export const ACTIONS_ACHATSBASE_A_BLANC = Object.freeze([
   'decider_hausse', 'noter_resultat_decision', 'mettre_a_negocier_ligne', 'noter_contact_decision', 'noter_suivi_decision', 'contester_prix_ligne',
   'noter_resultat_contestation', 'accepter_prix_ligne', 'regler_periode_achats', 'regler_lecture_factures_moteur',
   'regler_controles_factures_source', // 138 (A1a)
+  'completer_siren_fournisseur', // 159 (AG1b)
   'corriger_champ', 'corriger_ligne', 'ajouter_ligne', 'revenir_valeur_lue', 'lignes_semblables',
   'ajouter_contact_fournisseur', 'modifier_contact_fournisseur', 'retirer_contact_fournisseur', 'remettre_contact_fournisseur', // 078
   'noter_appel_fournisseur', 'noter_contacts_groupes', 'annuler_contacts_groupes', // 079 (N2)
@@ -1066,6 +1075,15 @@ export const REFUS_AFFECTATION = Object.freeze({
   // 145 : la règle d'ordre de la base (« d'abord les contrôles, ensuite les assignations ») ; la même phrase que pour une case (regles-ia-cases.js).
   controles_d_abord: [409, MESSAGES_CASES.controles_d_abord],
 });
+/** 159 (AG1b) : les refus de completer_siren_fournisseur (aucun code montré). */
+export const REFUS_COMPLETER_SIREN = Object.freeze({
+  qui_obligatoire: [403, MESSAGE_PERSONNE],
+  fournisseur_introuvable: [404, 'Fournisseur introuvable.'],
+  siren_invalide: [400, 'Ce SIREN n’est pas valide : il a 9 chiffres, vérifie-les un par un.'],
+  cle_metier_figee: [409, 'Cette fiche a déjà un autre SIREN : un SIREN connu ne change plus.'],
+  siren_deja_pris: [409, 'Une autre fiche fournisseur porte déjà ce SIREN : rien n’a été écrit.'],
+  siret_agence_different: [409, 'Une agence de ce fournisseur a un SIRET qui ne commence pas par ce SIREN : vérifie le numéro.'],
+});
 /** 136 (AF5a) : les refus de retirer_nom_chantier_lu. */
 export const REFUS_NOM_CHANTIER_LU = Object.freeze({
   nom_introuvable: [404, 'Cette écriture n’existe plus. Recharge la page.'],
@@ -1075,6 +1093,7 @@ export const REFUS_NOM_CHANTIER_LU = Object.freeze({
 const DETAILS_PAR_ACTION = Object.freeze({
   affecter_facture: REFUS_AFFECTATION,
   retirer_nom_chantier_lu: REFUS_NOM_CHANTIER_LU, // 136
+  completer_siren_fournisseur: REFUS_COMPLETER_SIREN, // 159
   rejeter_facture: REFUS_REJET, // 113
   annuler_rejet_facture: REFUS_REJET, // 113
   changer_agence: REFUS_CHANGER_AGENCE, // 143

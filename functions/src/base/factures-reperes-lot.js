@@ -15,7 +15,7 @@ import { ErreurPorte } from './porte-requetes.js';
 import { ErreurConnexionBase } from './cloudsql.js';
 import { emailDans } from '../securite/reglages-maison.js';
 import { SQL_MOTEUR, SQL_FACTURE_ET_SCAN } from './factures-reperes-rattrapage.js';
-import { SQL_LIGNES_POUR_REPERES, noterReperesFacture, autresNumerosDuFichier } from './factures-reperes.js';
+import { SQL_LIGNES_POUR_REPERES, noterReperesFacture, autresNumerosDuFichier, LISTE_ENTETE_SQL, estNatureEntete } from './factures-reperes.js';
 import { MOTIF_ECO } from './lecture-factures/eco-contribution.js';
 import { repererFacture } from './lecture-factures/reperes.js';
 import { trierFormat, FORMATS } from './lecture-factures/format.js';
@@ -92,10 +92,10 @@ const LISTE_FINALES_SQL = FINALES.map((f) => `'${f}'`).join(', ');
 
 // ————— Les requêtes (valeurs toujours en paramètres) —————
 const SQL_INSTALLE = "select to_regclass('public.factures_reperes_passages') is not null as installe";
-/** Une facture RATTRAPABLE : un fichier, une ligne lue active (pas ajoutée à la main), aucun repère actif (le cadre du numéro de la facture, nature « facture », ne compte pas), aucun passage final. Refusée, archivée ou décidée : comme les autres. */
+/** Une facture RATTRAPABLE : un fichier, une ligne lue active (pas ajoutée à la main), aucun repère actif (les cadres d'en-tête, numéro, date et totaux, ne comptent pas : `NATURES_ENTETE`), aucun passage final. Refusée, archivée ou décidée : comme les autres. */
 export const SQL_RATTRAPABLES = 'select f.id, f.date_facture from public.factures f where f.fichier_path is not null '
   + 'and exists (select 1 from public.lignes_facture_detail d where d.facture_id = f.id and not d.ajoutee_a_la_main) '
-  + "and not exists (select 1 from public.factures_reperes r where r.facture_id = f.id and r.archive_le is null and r.nature <> 'facture') "
+  + `and not exists (select 1 from public.factures_reperes r where r.facture_id = f.id and r.archive_le is null and r.nature not in (${LISTE_ENTETE_SQL})) `
   + `and not exists (select 1 from public.factures_reperes_passages p where p.facture_id = f.id and p.issue in (${LISTE_FINALES_SQL}))`;
 const SQL_REPERE_LIGNE = "exists (select 1 from public.factures_reperes r where r.ligne_id = d.id and r.nature = 'ligne' and r.archive_le is null)";
 // Les lignes mesurées par le garde-fou ($1 = lot, $2 = MOTIF_ECO) : un seul morceau pour les deux requêtes.
@@ -112,7 +112,7 @@ const SQL = Object.freeze({
   lot_essai_ouvert: "select lot from public.factures_reperes_passages where etape = 'essai' and issue <> 'annule' order by cree_le desc, id desc limit 1",
   lot_etape: 'select etape from public.factures_reperes_passages where lot = $1::uuid limit 1',
   lot_nb_lignes: "select count(*)::int as n, count(*) filter (where issue <> 'recense')::int as choisies from public.factures_reperes_passages where lot = $1::uuid and issue <> 'annule'",
-  avec_reperes: "select count(distinct facture_id)::int as n from public.factures_reperes where archive_le is null and nature <> 'facture'",
+  avec_reperes: `select count(distinct facture_id)::int as n from public.factures_reperes where archive_le is null and nature not in (${LISTE_ENTETE_SQL})`,
   sans_cadre: "select count(*)::int as n from public.factures_reperes_passages where issue in ('aucun_cadre', 'ia_sans_cadre')",
   images_suite: "select count(*)::int as n from public.factures_reperes_passages where lot = $1::uuid and issue <> 'annule' and genre in ('image', 'pdf_scanne')",
   utilises_aujourdhui: "select count(*)::int as n from public.factures_reperes_passages where appel_le >= date_trunc('day', now() at time zone 'Europe/Paris') at time zone 'Europe/Paris'",
@@ -148,8 +148,8 @@ const SQL = Object.freeze({
   abandonner: "update public.factures_reperes_passages set issue = 'abandon', traite_le = now() where id = $1::uuid",
   relire: 'select issue, cout_eur from public.factures_reperes_passages where id = $1::uuid for update',
   verrou: "select pg_advisory_xact_lock(hashtextextended('factures_reperes:' || $1::text, 0))",
-  // Le cadre du numéro de la facture (nature « facture ») ne dit jamais qu'une facture est « trouvée » : il n'est pas compté ici. `ids_actifs` les rend TOUS (annulation exacte de l'essai).
-  actifs: "select count(*)::int as n from public.factures_reperes where facture_id = $1::uuid and archive_le is null and nature <> 'facture'",
+  // Un cadre d'en-tête (numéro, date, totaux) ne dit jamais qu'une facture est « trouvée » : il n'est pas compté ici. `ids_actifs` les rend TOUS (annulation exacte de l'essai).
+  actifs: `select count(*)::int as n from public.factures_reperes where facture_id = $1::uuid and archive_le is null and nature not in (${LISTE_ENTETE_SQL})`,
   ids_actifs: 'select id, nature from public.factures_reperes where facture_id = $1::uuid and archive_le is null order by id',
   clore: 'update public.factures_reperes_passages set issue = $2::text, nb_lignes = $3::int, nb_reperes = $4::int, reperes_ids = $5::uuid[], cout_eur = case when $6::numeric is null then cout_eur else coalesce(cout_eur, 0) + $6::numeric end, traite_le = now() where id = $1::uuid',
   seul_cout: 'update public.factures_reperes_passages set cout_eur = coalesce(cout_eur, 0) + $2::numeric where id = $1::uuid',
@@ -528,8 +528,8 @@ export function creerServiceRepereLot({ lireConfiguration, ouvrirConnexion, stoc
         const poses = liste.length ? (await cx.interroger(SQL.ids_actifs, [passage.facture_id])).rows.filter((x) => !deja.has(x.id)) : [];
         const ids = poses.map((x) => x.id);   // TOUS les cadres posés par ce passage, celui du numéro compris : l'annulation de l'essai les archive tous
         if (Number(r.notes) !== ids.length) throw new ErreurPorte(500, 'reperes_incoherents', MESSAGE_SOUCI);
-        // L'issue et `nb_reperes` se décident SANS le cadre du numéro : seul, il ne fait pas une facture « trouvée ».
-        const nb = poses.filter((x) => x.nature !== 'facture').length;
+        // L'issue et `nb_reperes` se décident SANS les cadres d'en-tête (numéro, date, totaux) : seuls, ils ne font pas une facture « trouvée ».
+        const nb = poses.filter((x) => !estNatureEntete(x.nature)).length;
         return { issue: nb ? 'trouves' : null, ids, nb };
       };
 

@@ -8,7 +8,8 @@
 //    (« Ref. BC Client », texte libre, « . » quand elle est vide) est dans BuyerOrderReferencedDocument de la ligne. DespatchAdviceReferencedDocument n'est JAMAIS lu : il répète le premier BL sur toutes les lignes.
 //    Une ligne « Frais de gestion » termine la facture : elle n'appartient à aucun bon (le XML lui donne pourtant le BL de la première ligne : c'est faux).
 //  - PDF : chaque bon s'ouvre par une rangée « <AGENCE> - ATC <code> - BON <numéro> du <jj/mm/aaaa> - Enlevé - Magasin » (parfois « ATC » et « - » dans deux cellules, « Enlevé » mal encodé),
-//    suivie d'une rangée « Ref. BC Client : | <texte libre ou .> ». La date du bon ne se lit que dans le PDF.
+//    suivie d'une rangée « Ref. BC Client : | <texte libre ou .> » (pas toujours), puis d'une rangée « Chantier : <numéro> <nom> » (pas toujours). La date du bon et ce chantier ne se lisent que dans le PDF.
+//    Le chantier du bon = « Chantier : … » quand il est imprimé (22/12/2026) ; sinon la référence de commande, comme avant.
 // Cette règle fournit : `lireBonsFacturX` (les bons et leurs lignes, rangés dans `extraction.bons`) et `rangeeDeBon` (les cadres jaunes du bon et de sa référence de commande, voir reperes.js).
 // ======================================================================================================
 
@@ -22,6 +23,7 @@ const RE_BON = /\bATC\b.*?-\s*BON\s*(\d{6,15})\s+du\s+(\d{2})\/(\d{2})\/(\d{4})\
 // « N° BL:1234567890 » : le « ° » est abîmé dans le XML (« N� ») ; trois caractères au plus entre « N » et « BL ».
 const RE_BL_XML = /N.{0,3}\s*BL\s*:\s*(\d{6,15})(?!\d)/gi;
 const RE_REF_BC = /^Ref\.?\s*BC\s*Client\s*:?\s*(.*)$/i;
+const RE_CHANTIER = /^Chantier\s*:\s*(.*)$/i;
 
 /** La référence de commande lue après « Ref. BC Client » (ou sur la ligne du XML) : le texte, ou null quand elle est vide (« . », « - »). */
 function refDeCommande(brut) {
@@ -42,14 +44,27 @@ function refDeLaRangeeSuivante(suivante) {
 }
 
 /**
- * Une rangée de texte du PDF qui ouvre un bon : « <agence> - ATC <code> - BON <numéro> du <jj/mm/aaaa> - ... ». Rend { type, numero, jour, mois, commande, chantier, chantierSurRangeeSuivante }, ou null.
- * `suivante` = le texte de la rangée d'après : la référence de commande y est écrite (« Ref. BC Client : ... ») ; `chantier` en est la valeur (null si vide ou absente).
+ * Le chantier imprimé sous un bon (« Chantier : <numéro> <nom> ») : sur la rangée d'après, ou sur celle qui suit « Ref. BC Client : ... » ; jamais plus loin (ce serait une ligne ou un autre bon).
+ * Rend { texte, decalage (1 ou 2 rangées sous le bon) }, ou null s'il n'est pas imprimé ou s'il est vide.
+ */
+function chantierImprime(suivante, apres) {
+  const decalage = refDeLaRangeeSuivante(suivante) === undefined ? 1 : 2;
+  const m = RE_CHANTIER.exec(sansBarres(decalage === 1 ? suivante : apres));
+  const texte = m ? refDeCommande(m[1]) : null;
+  return texte ? { texte, decalage } : null;
+}
+
+/**
+ * Une rangée de texte du PDF qui ouvre un bon : « <agence> - ATC <code> - BON <numéro> du <jj/mm/aaaa> - ... ». Rend { type, numero, jour, mois, commande, chantier, chantierSurRangeeSuivante, chantierDecalage }, ou null.
+ * `suivante` et `apres` = le texte des deux rangées d'après : `chantier` = « Chantier : ... » s'il est imprimé, sinon la référence de commande (« Ref. BC Client : ... », null si vide ou absente) ;
+ * `chantierDecalage` = sur quelle rangée sous le bon il est écrit (1 ou 2).
  * Point d'entrée « règles de repères du fournisseur » : reperes.js s'en sert pour poser le cadre du bon et de sa référence sur le PDF.
  */
-function rangeeDeBon(texte, suivante = '') {
+function rangeeDeBon(texte, suivante = '', apres = '') {
   const m = RE_BON.exec(sansBarres(texte));
   if (!m) return null;
-  return { type: 'BL', numero: m[1], jour: m[2], mois: m[3], commande: null, chantier: refDeLaRangeeSuivante(suivante) ?? null, chantierSurRangeeSuivante: true };
+  const imprime = chantierImprime(suivante, apres);
+  return { type: 'BL', numero: m[1], jour: m[2], mois: m[3], commande: null, chantier: imprime?.texte ?? refDeLaRangeeSuivante(suivante) ?? null, chantierSurRangeeSuivante: true, chantierDecalage: imprime?.decalage ?? 1 };
 }
 
 // Toute ligne de frais (« Frais de gestion », « Frais de port »…) est hors bon : son numéro de bon dans le XML n'est pas fiable (celui de la première ligne). Au milieu des bons : aucun bon rangé.
@@ -58,8 +73,8 @@ const blsDeLaLigne = (l) => [...new Set([...String(l.description ?? '').matchAll
 
 /**
  * Les bons de la facture : { bons, avertissements, diagnostic }. `lignes` : les lignes du XML ({ designation, description, commande_client }), dans l'ordre ; `rangs` : les pages du PDF, chacune la liste de ses rangées.
- * Un bon = { type: 'BL', numero, date, commande: null, chantier, premiere_ligne, derniere_ligne } (positions 1 à n). `chantier` = la référence de commande « Ref. BC Client », seulement quand le XML et le PDF
- * la lisent pareil ; la date vient de la rangée du PDF. Prudence : au moindre doute (une ligne sans bon, un bon du XML sans rangée dans le PDF, un numéro répété ailleurs, un ordre différent),
+ * Un bon = { type: 'BL', numero, date, commande: null, chantier, premiere_ligne, derniere_ligne } (positions 1 à n). `chantier` = « Chantier : … » imprimé sous le bon ; s'il ne l'est pas,
+ * la référence de commande « Ref. BC Client », seulement quand le XML et le PDF la lisent pareil ; la date vient de la rangée du PDF. Prudence : au moindre doute (une ligne sans bon, un bon du XML sans rangée dans le PDF, un numéro répété ailleurs, un ordre différent),
  * AUCUN bon n'est rangé : `bons` est vide et `diagnostic` dit pourquoi (les lignes lues et leur total ne changent jamais).
  */
 function lireBonsFacturX({ lignes = [], rangs = [] } = {}) {
@@ -67,7 +82,7 @@ function lireBonsFacturX({ lignes = [], rangs = [] } = {}) {
   if (!Array.isArray(lignes) || !lignes.length) return { bons: [], avertissements: [], diagnostic: { bons: 'aucune_ligne' } };
   const rows = (Array.isArray(rangs) ? rangs : []).flat().map((r) => String(r ?? ''));
   const ouvertures = [];
-  rows.forEach((r, i) => { const m = RE_BON.exec(sansBarres(r)); if (m) ouvertures.push({ i, numero: m[1], date: dateIso(m[2], m[3], m[4]), ref: refDeLaRangeeSuivante(rows[i + 1] ?? '') }); });
+  rows.forEach((r, i) => { const m = RE_BON.exec(sansBarres(r)); if (m) ouvertures.push({ i, numero: m[1], date: dateIso(m[2], m[3], m[4]), ref: refDeLaRangeeSuivante(rows[i + 1] ?? ''), imprime: chantierImprime(rows[i + 1] ?? '', rows[i + 2] ?? '') }); });
   if (!ouvertures.length) return abandon('pdf_sans_rangee_de_bon');
   // 1. Le bon de chaque ligne (lu dans le XML) ; les lignes de frais n'ont aucun bon.
   const parLigne = [];
@@ -101,10 +116,10 @@ function lireBonsFacturX({ lignes = [], rangs = [] } = {}) {
     const o = trouvees[0];
     if (o.i < precedent) return abandon('ordre_different_du_pdf');
     precedent = o.i;
-    // La référence de commande : la même sur toutes les lignes du bon dans le XML, et la même sur la rangée du PDF ; sinon rien (le bon est gardé).
+    // « Chantier : … » imprimé sous le bon : c'est lui. Sinon la référence de commande : la même sur toutes les lignes du bon dans le XML, et la même sur la rangée du PDF ; sinon rien (le bon est gardé).
     const refs = new Set(g.refs.map((r) => (r === null ? '' : norm(r))));
     let chantier = null;
-    if (refs.size === 1 && [...refs][0] !== '' && o.ref && norm(o.ref) === [...refs][0]) { chantier = o.ref; chantiers.lus += 1; } else if (refs.size > 1 || [...refs][0] !== '' || o.ref) chantiers.differents += 1;
+    if (o.imprime) { chantier = o.imprime.texte; chantiers.lus += 1; } else if (refs.size === 1 && [...refs][0] !== '' && o.ref && norm(o.ref) === [...refs][0]) { chantier = o.ref; chantiers.lus += 1; } else if (refs.size > 1 || [...refs][0] !== '' || o.ref) chantiers.differents += 1;
     bons.push({ type: 'BL', numero: g.numero, date: o.date, commande: null, chantier, premiere_ligne: g.premiere + 1, derniere_ligne: g.derniere + 1 });
   }
   const numeros = new Set(groupes.map((g) => g.numero));
@@ -129,9 +144,10 @@ export function creerRegleFournisseurFacturX({ sirens = [SIREN] } = {}) {
       { code: 'reconnaissance', nom: 'Reconnaissance', quoi: 'Reconnu par le numéro SIREN écrit dans le fichier électronique (Factur-X) de la facture, jamais par son nom ni par le texte du PDF.', depuis: '2026-12-20', ref: null },
       { code: 'bons', nom: 'Bons de livraison', quoi: 'Le numéro de bon écrit dans chaque ligne du fichier électronique range les lignes sous leur bon de livraison ; la date du bon est lue sur sa rangée du PDF.', depuis: '2026-12-20', ref: null },
       { code: 'gestion_hors_bon', nom: 'Ligne de gestion', quoi: 'Les lignes de gestion ou de port de fin de facture n\'appartiennent à aucun bon, même si le fichier électronique leur donne le numéro d\'un bon.', depuis: '2026-12-20', ref: null },
-      { code: 'reference_commande', nom: 'Référence de commande du client', quoi: 'La référence « Ref. BC Client » sert de chantier du bon quand le fichier électronique et le PDF la lisent pareil ; un point seul veut dire « vide ».', depuis: '2026-12-20', ref: null },
+      { code: 'chantier_imprime', nom: 'Chantier imprimé sous le bon', quoi: 'Quand « Chantier : … » est imprimé sous le bon, c\'est lui le chantier du bon, jamais la référence de commande du client.', depuis: '2026-12-22', ref: null },
+      { code: 'reference_commande', nom: 'Référence de commande du client', quoi: 'Sans « Chantier : … » imprimé, « Ref. BC Client » sert de chantier si le fichier électronique et le PDF la lisent pareil ; un point seul veut dire « vide ».', depuis: '2026-12-20', ref: null },
       { code: 'prudence_bons', nom: 'Aucun bon en cas de doute', quoi: 'Si un bon n\'a pas sa rangée dans le PDF, ou si une ligne ne se range pas sous un bon, aucun bon n\'est rangé et la facture est signalée « BL à vérifier ».', depuis: '2026-12-20', ref: null },
-      { code: 'cadres_bons', nom: 'Cadres jaunes des bons', quoi: 'Le bon est surligné sur sa rangée « BON … du … » du PDF, et sa référence de commande sur la rangée d\'après ; sans preuve sûre, aucun cadre.', depuis: '2026-12-20', ref: null },
+      { code: 'cadres_bons', nom: 'Cadres jaunes des bons', quoi: 'Le bon est surligné sur sa rangée « BON … du … » du PDF, et son chantier (ou sa référence) sur sa rangée, juste dessous ; sans preuve sûre, aucun cadre.', depuis: '2026-12-20', ref: null },
     ].map(Object.freeze)),
   });
 }
