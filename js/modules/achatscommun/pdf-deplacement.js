@@ -78,5 +78,19 @@ export function vueVersCadres({ vue, cible, avant = null, hautPage = null, marge
   return { haut: borneA(cible.haut - dessus, vue.maxHaut), gauche, regle: regleLigne ?? 'cadre' };
 }
 
+/**
+ * A16 (22/12/2026) : une vue gardée (page, zoom, position) est-elle encore utilisable pour un PDF de `nbPages` pages ? Rend la vue nettoyée { page, zoom, gauche, haut }, ou null
+ * (départ normal, jamais d'erreur) : page entière dans 1..nbPages, zoom dans ZOOM_MIN..ZOOM_MAX, positions finies et positives (le navigateur les borne ensuite au défilement possible).
+ */
+export function vueGardeeValide(vue, nbPages) {
+  if (!vue || typeof vue !== 'object' || !Number.isInteger(nbPages) || nbPages < 1) return null;
+  const { page, zoom, gauche, haut } = vue;
+  if (!Number.isInteger(page) || page < 1 || page > nbPages) return null;
+  if (typeof zoom !== 'number' || !Number.isFinite(zoom) || zoom < ZOOM_MIN - 1e-9 || zoom > ZOOM_MAX + 1e-9) return null;
+  const pos = (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 1e6;
+  if (!pos(gauche) || !pos(haut)) return null;
+  return { page, zoom: Math.round(zoom * 100) / 100, gauche: Math.round(gauche), haut: Math.round(haut) };
+}
+
 /** Deux appuis du doigt ou du stylet assez proches dans le temps et l'espace comptent comme un double-appui (la souris a son propre double-clic). */
 export const estDoubleAppui = (a, b) => !!a && b.t - a.t < 350 && Math.hypot(b.x - a.x, b.y - a.y) < 30;

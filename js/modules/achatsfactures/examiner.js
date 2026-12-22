@@ -137,10 +137,12 @@ const BULLE_PRIX = 'Cette ligne n’a pas de prix lu : clique ✎ pour le saisir
  * Application Factures (27/11/2026) : `surDecision({ decision, facture, message })` reçoit la décision prise ('acceptee' | 'refusee') et la facture ; c'est la pile qui dit le message (avec « Annuler ») ;
  * `sansRetour` = pas de flèche vers la liste ; `titreTete(f)` = contenu du titre (le nom du fournisseur devient un bouton qui ouvre sa fiche) ;
  * `surRendu({ etat, f })` = appelée après chaque dessin (etat : 'chargement' | 'acces' | 'erreur' | 'introuvable' | 'ok').
+ * `memoirePdf` (A16, 22/12/2026) = { lire(factureId, chemin), garder(factureId, chemin, vue) } : la vue du PDF (page, zoom, position) gardée dans l'onglet de travail (memoire-pdf-onglet.js) ;
+ * une vue gardée pour CETTE facture et CE fichier l'emporte sur l'ouverture à la page du numéro. Sans elle, rien ne change.
  * La fonction d'arrêt renvoyée porte aussi `relire()` : une relecture silencieuse de la facture (voir en bas du fichier).
  */
 export function rendreExaminer(conteneur, factureId, options = {}) {
-  const { actionsTete = [], navigateur = null, surDecision = null, surOccupation = null, surPerimee = null, sansRetour = false, titreTete = null, surRendu = null, surAgenceCreee = null } = options;
+  const { actionsTete = [], navigateur = null, surDecision = null, surOccupation = null, surPerimee = null, sansRetour = false, titreTete = null, surRendu = null, surAgenceCreee = null, memoirePdf = null } = options;
   let focusAPoser = !!options.focusTitre;
   feuilleCommune(); // LF-a : la feuille commune (pilule « Article ») est chargée dès l'ouverture, avant le premier dessin du tableau
   let vivant = true;
@@ -1342,7 +1344,12 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
       zonePdf?.arreter();
       cheminPdf = f.fichier_path;
       // PR 12c-2 : le lecteur porte un calque de cadres (sans eux, rien ne change) ; A9 : il défile jusqu'au cadre d'un clic.
-      zonePdf = creerZonePdf({ chemin: f.fichier_path ?? null, lienPdf: (c) => donnees().lienPdf(c), pageEntiere: true, reperes: [], defilerAuCadre: true });
+      // A16 : la vue laissée dans cet onglet (même facture, même fichier) est reprise ; la page du numéro ne s'ouvre alors pas par-dessus.
+      const chemin = f.fichier_path ?? null;
+      const vueGardee = chemin && f.id !== null && f.id !== undefined ? memoirePdf?.lire?.(f.id, chemin) ?? null : null;
+      if (vueGardee) numeroOuvertPour = f.id;
+      const surVue = chemin && memoirePdf?.garder ? (vue) => memoirePdf.garder(f.id, chemin, vue) : null;
+      zonePdf = creerZonePdf({ chemin, lienPdf: (c) => donnees().lienPdf(c), pageEntiere: true, reperes: [], defilerAuCadre: true, vueDepart: vueGardee, surVue });
     }
     poserCadres();   // même liste que la dernière fois : rien n'est redessiné ni rouvert ; au premier affichage, le lecteur s'ouvre sur la page du numéro de la facture (sans cadre)
     return zonePdf.element;

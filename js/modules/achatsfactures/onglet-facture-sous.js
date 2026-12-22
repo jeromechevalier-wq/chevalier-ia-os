@@ -3,6 +3,7 @@
 // seul le module Factures peut monter la page Examiner (un module Achats n'en importe pas un autre). Aucune lecture ni écriture nouvelle.
 import { rendreExaminer } from './examiner.js';
 import { titreSousFacture } from './onglets-liens.js';
+import { memoirePdfDuPoste } from './memoire-pdf-onglet.js';
 
 /**
  * Monte la page Examiner de `factureId` dans `conteneur`. `poste` : le contexte de l'onglet donné par la coque (ou null : l'écran marche sans, le sous-onglet garde son titre provisoire) ;
@@ -18,6 +19,7 @@ export function monterFactureSous(conteneur, { factureId, poste = null, surAgenc
     },
     surAgenceCreee,
     // PERF1 · P5 : la croix du sous-onglet annule la suite du chargement de la facture (rien ne continue en fond pour un sous-onglet fermé).
+    memoirePdf: memoirePdfDuPoste(poste), // A16 : page, zoom et position du PDF gardés dans l'onglet (une vue par facture)
     sousOuvert: () => { try { const cs = poste?.cleSous; return !cs || typeof poste.sousOuverts !== 'function' || poste.sousOuverts().some((x) => x?.cle === cs); } catch { return true; } },
   });
 }
