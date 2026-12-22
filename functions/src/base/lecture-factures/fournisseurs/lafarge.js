@@ -418,6 +418,8 @@ export default Object.freeze({
   sirens: Object.freeze([SIREN]),
   motsNom: Object.freeze([]),   // jamais par le nom
   entetes: Object.freeze([]),   // jamais par une mention de texte : le SIREN seul (champ lu, ou écrit comme numéro isolé)
+  // Beaucoup de ses factures sont des scans : la règle n'y est reconnue qu'après une première lecture (SIREN lu), le moteur relit alors UNE fois avec la consigne ci-dessous.
+  relireLesScans: true,
   lire,
   rangeeDeBon,      // cadres jaunes des bons (reperes.js)
   cadresDeLignes,   // cadres jaunes des lignes, repérés par ce fichier (reperes.js les prend tels quels)
@@ -429,11 +431,13 @@ export default Object.freeze({
     '- Le numéro de bon n\'est jamais recopié dans la désignation ni dans la référence des autres lignes ; le site expéditeur n\'est pas le chantier.',
     '- Un document titré « avoir » est un avoir, jamais une facture.',
     '- Le poids CO2 et la classe du béton ne sont jamais la quantité ni le prix d\'une ligne.',
+    '- Toutes les lignes d\'un bon (surcharge énergie, contribution environnementale, voyage incomplet, temps d\'immobilisation, pompe) sont des lignes ordinaires, jamais des frais : "frais": false, avec leur "quantite", leur "unite" et leur "prix_unitaire_ht" tels qu\'imprimés sur leur rangée. Seules l\'éco-participation et les frais de facturation restent des frais.',
   ].join('\n'),
   // Ce que fait ce fichier, dit simplement (lecture seule, Réglages › Lecture IA › « Règles de lecture ») : même cadre que simc.js. AUCUNE logique ne s'en sert.
   regles: Object.freeze([
     { code: 'reconnaissance', nom: 'Reconnaissance', quoi: 'Reconnu seulement par son SIREN (lu, ou écrit comme un numéro isolé), jamais par son nom.', depuis: DEPUIS, ref: REF },
     { code: 'lecture_par_code', nom: 'Lecture par le code', quoi: 'Lues par le code si son SIREN est sur la rangée « RCS » ; IBAN et adresse du fournisseur complétés par un appel d\'IA (coût noté). Sinon : lecture commune.', depuis: DEPUIS, ref: REF },
+    { code: 'scans_relus', nom: 'Scans relus avec sa consigne', quoi: 'Un scan dont la lecture donne son SIREN est relu une fois avec sa consigne ; gardé seulement si juste, avec même numéro, même date, mêmes totaux.', depuis: DEPUIS, ref: REF },
     { code: 'type', nom: 'Facture ou avoir', quoi: 'Le type vient du titre imprimé (« FACTURE Nº » ou « AVOIR Nº ») : un avoir est lu comme un avoir.', depuis: DEPUIS, ref: REF },
     { code: 'pages_ignorees', nom: 'Pages de texte ignorées', quoi: 'Seules les pages qui portent le titre répété de la facture sont lues ; les conditions de vente et les pages de texte ne le sont jamais.', depuis: DEPUIS, ref: REF },
     { code: 'totaux', nom: 'Totaux', quoi: 'Total HT sur la rangée « VOLUME TOTAL CLIENT », TVA et TTC sur le tableau des taux et « à payer », même sur une autre page ; tout doit tomber juste au centime.', depuis: DEPUIS, ref: REF },

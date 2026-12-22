@@ -4,7 +4,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { pdf } from './_pdf-essai.js';
-import { lireFacture, mettreEnForme } from '../functions/src/base/lecture-factures/moteur.js';
+import { lireFacture, mettreEnForme, regleDuScanLu } from '../functions/src/base/lecture-factures/moteur.js';
 import { lirePdf } from '../functions/src/base/lecture-factures/pdf.js';
 import { repererFacture } from '../functions/src/base/lecture-factures/reperes.js';
 import { regleDuFournisseur, REGLES_FOURNISSEURS, decrireReglesFournisseurs } from '../functions/src/base/lecture-factures/fournisseurs/index.js';
@@ -360,5 +360,68 @@ describe('L14. Abstentions ajoutées après relecture', () => {
     assert.deepEqual(REGLE.lire(remplacer(BON1[0], BON1[0].replace('05/06', '32/06'))).documents, []);
     assert.deepEqual(REGLE.lire(remplacer(BON1[0], BON1[0].replace('05/06', '05/13'))).documents, []);
     assert.equal(REGLE.rangeeDeBon(BON1[0].replace('05/06', '00/06')), null);
+  });
+});
+
+// LAF2 : un scan (aucun texte) reconnu par le SIREN de sa première lecture est relu UNE fois avec la consigne du fournisseur. Lectures INVENTÉES.
+describe('LS. Scans relus une fois avec la consigne', () => {
+  // `frais` : la première lecture range la surcharge en « frais » (quantité et prix vidés par le moteur), comme la relecture sans la phrase de la consigne.
+  const LU = ({ frais = false, ...plus } = {}) => ({
+    fournisseur: 'Fournisseur Exemple', siret: `${SIREN}00011`, siren: SIREN, numero: '9000000001', date: '2026-06-30', echeance: '2026-08-15',
+    total_ht: 130, total_tva: 26, total_ttc: 156, destinataire: { nom: 'Client Exemple', siren: '999999999' },
+    lignes: [
+      { designation: 'BETON ESSAI', quantite: 1, unite: 'M3', prix_unitaire_ht: 100, total_ht: 100, taux_tva: 20, bon_livraison: '100001' },
+      { designation: 'Surcharge energie', quantite: 5, unite: 'M3', prix_unitaire_ht: 4, total_ht: 20, taux_tva: 20, bon_livraison: '100001', ...(frais ? { frais: true } : {}) },
+      { designation: 'Eco-participation', quantite: 5, unite: 'M3', prix_unitaire_ht: 2, total_ht: 10, taux_tva: 20, bon_livraison: '100001', frais: true },
+    ],
+    ...plus,
+  });
+  const scan = (client) => lireFacture({ fichier: { nom: 'f.pdf', octets: pdf({ texte: '' }) }, client, espace: { siren: '999999999', noms: ['Client Exemple'] } });
+  const texteEnvoye = (d) => d.messages[0].content.find((x) => x.type === 'text')?.text ?? '';
+  const prix = (lu) => lu.lignes.map((l) => [l.quantite, l.prix_unitaire_ht, l.montant_ht]);
+  const forme = () => mettreEnForme(LU(), { espace: { siren: '999999999' } });
+
+  test('LS-1 un scan dont la lecture donne ce SIREN : règle reconnue, relu UNE fois avec la consigne (2 appels), étape de coût distincte', async () => {
+    assert.equal(regleDuScanLu(forme())?.id, 'lafarge');
+    assert.equal(regleDuScanLu(mettreEnForme(LU({ siren: null, siret: null }), { espace: {} })), null, 'sans SIREN lu : jamais reconnu');
+    const client = faux(LU({ frais: true }), LU());
+    const lu = await scan(client);
+    assert.equal(client.vus.length, 2);
+    assert.ok(!texteEnvoye(client.vus[0]).includes(REGLE.consigne));
+    assert.ok(texteEnvoye(client.vus[1]).includes(REGLE.consigne));
+    assert.deepEqual([lu.regle_fournisseur, lu.appels.map((a) => a.etape)], ['lafarge', ['lecture', 'lecture_regle']]);
+  });
+  test('LS-2 fournisseur et client inversés, fournisseur écarté ou douteux : jamais de relecture', () => {
+    const { extraction } = forme().scan;
+    for (const k of ['inversion', 'fournisseur_ecarte', 'fournisseur_doute']) assert.equal(regleDuScanLu({ scan: { extraction: { ...extraction, [k]: 'x' } } }), null, k);
+  });
+  test('LS-3 la même règle sans `relireLesScans` : jamais reconnue', () => {
+    assert.equal(regleDuScanLu(forme(), REGLES_FOURNISSEURS.map((r) => (r.id === 'lafarge' ? { ...r, relireLesScans: false } : r))), null);
+  });
+  test('LS-4 un PDF à texte est toujours lu par le code : aucune relecture (`lecture_regle`)', async () => {
+    const lu = await lire(FACTURE());
+    assert.equal(lu.scan.extraction.lecture, 'code');
+    assert.ok(!lu.appels.some((a) => a.etape === 'lecture_regle'));
+  });
+  test('LS-5 relecture fausse, ou autre numéro, autre date, autre total : la première lecture reste, avec l\'avertissement', async () => {
+    for (const plus of [{ total_ht: 999 }, { numero: '9000000002' }, { date: '2026-06-29' }, { total_ht: 120, total_tva: 24, total_ttc: 144, lignes: LU().lignes.slice(0, 2) }]) {
+      const lu = await scan(faux(LU({ frais: true }), LU(plus)));
+      assert.deepEqual([lu.scan.numero, lu.scan.date_facture, lu.scan.montant_ht, lu.lignes.length], ['9000000001', '2026-06-30', 130, 3], JSON.stringify(plus));
+      assert.deepEqual(prix(lu)[1], [null, null, 20]);
+      assert.ok(lu.avertissements.includes('relecture_scan_non_retenue'));
+    }
+  });
+  test('LS-6 la règle « scans relus » est décrite dans les Réglages', () => {
+    assert.ok(decrireReglesFournisseurs().find((r) => r.id === 'lafarge').regles.some((r) => r.code === 'scans_relus'));
+  });
+  test('LS-9 la consigne : les lignes d\'un bon ne sont jamais des frais, avec quantité et prix ; la relecture gardée les remplit', async () => {
+    assert.match(REGLE.consigne, /surcharge énergie, contribution environnementale, voyage incomplet, temps d'immobilisation, pompe\) sont des lignes ordinaires, jamais des frais : "frais": false/);
+    const lu = await scan(faux(LU({ frais: true }), LU()));
+    assert.deepEqual(prix(lu).slice(0, 2), [[1, 100, 100], [5, 4, 20]]);
+  });
+  test('LS-10 l\'éco-participation reste un frais : montant gardé, sans quantité ni prix, même après la relecture', async () => {
+    assert.match(REGLE.consigne, /Seules l'éco-participation et les frais de facturation restent des frais\./);
+    const lu = await scan(faux(LU({ frais: true }), LU()));
+    assert.deepEqual(prix(lu)[2], [null, null, 10]);
   });
 });

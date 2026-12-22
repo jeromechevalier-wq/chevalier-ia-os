@@ -1034,7 +1034,8 @@ export default {
         "Un bon de livraison est un bloc de plusieurs lignes : il commence à la ligne qui porte la date, le site expéditeur et le numéro de bon, et toutes les lignes dessous sont du même bon, jusqu'au bon suivant.",
         "Le numéro de bon n'est jamais recopié dans la désignation ni dans la référence des autres lignes ; le site expéditeur n'est pas le chantier.",
         "Un document titré « avoir » est un avoir, jamais une facture.",
-        "Le poids CO2 et la classe du béton ne sont jamais la quantité ni le prix d'une ligne."
+        "Le poids CO2 et la classe du béton ne sont jamais la quantité ni le prix d'une ligne.",
+        "Toutes les lignes d'un bon (surcharge énergie, contribution environnementale, voyage incomplet, temps d'immobilisation, pompe) sont des lignes ordinaires, jamais des frais : \"frais\": false, avec leur \"quantite\", leur \"unite\" et leur \"prix_unitaire_ht\" tels qu'imprimés sur leur rangée. Seules l'éco-participation et les frais de facturation restent des frais."
       ],
       "regles": [
         {
@@ -1048,6 +1049,13 @@ export default {
           "code": "lecture_par_code",
           "nom": "Lecture par le code",
           "quoi": "Lues par le code si son SIREN est sur la rangée « RCS » ; IBAN et adresse du fournisseur complétés par un appel d'IA (coût noté). Sinon : lecture commune.",
+          "depuis": "2026-12-22",
+          "ref": "PR Lafarge"
+        },
+        {
+          "code": "scans_relus",
+          "nom": "Scans relus avec sa consigne",
+          "quoi": "Un scan dont la lecture donne son SIREN est relu une fois avec sa consigne ; gardé seulement si juste, avec même numéro, même date, mêmes totaux.",
           "depuis": "2026-12-22",
           "ref": "PR Lafarge"
         },
