@@ -380,6 +380,10 @@ select pg_temp.entrer('espace-a', 'migration');
 -- Après le rejeu de 138 seule, « point_acquitte » a quitté la liste (en-tête (1) de 142) : on rejoue 142.
 do $$ begin
   if 'point_acquitte' = any (public.liste_controles_demandes()) then raise exception 'AB-9 : 138 rejouée devrait remettre sa liste sans point_acquitte (en-tête (1))'; end if;
+  -- La file a des demandes « point_acquitte » (AB-7) : 138 rejouée seule laisse sa contrainte de liste NON VALIDÉE (relecture Fable du 22/12, constat 3) ; 142 la revalide (plus bas).
+  if (select convalidated from pg_constraint where conrelid = 'public.factures_controles_a_refaire'::regclass and conname = 'factures_controles_a_refaire_raison_liste') then
+    raise exception 'AB-9 : la contrainte de la file devrait être non validée après 138 rejouée seule (le cas que 142 répare)';
+  end if;
 end $$;
 \ir ../migrations/142_points_acquittes.sql
 \ir ../scripts/142-revenir.sql
@@ -400,7 +404,21 @@ begin
   perform pg_temp.egal((select count(*) from pg_policy p where p.polrelid = 'public.factures_points_acquittes'::regclass), a.regles, 'AB-9 : même règle de sécurité par ligne');
   perform pg_temp.egal(has_function_privilege('porte', 'public.factures_acquitter_point(uuid, text, text, text, uuid, text)', 'EXECUTE'), a.droit, 'AB-9 : mêmes droits');
   perform pg_temp.egal('point_acquitte' = any (public.liste_controles_demandes()), true, 'AB-9 : la liste des demandes connaît de nouveau point_acquitte');
+  -- Toutes les contraintes de liste validées après le dernier rejeu (celle de la file comprise), comme sur une base neuve.
+  perform pg_temp.egal((select string_agg(c.conrelid::regclass::text || '.' || c.conname, ', ') from pg_constraint c
+                         where c.connamespace = 'public'::regnamespace and c.contype = 'c' and c.conname like '%\_liste' and not c.convalidated), null::text,
+    'AB-9 : aucune contrainte de liste non validée après 138 puis 142');
+  -- Les deux clés étrangères : une seule fois chacune, validées.
+  perform pg_temp.egal((select count(*)::int from pg_constraint c where c.conrelid = 'public.factures_points_acquittes'::regclass and c.contype = 'f' and c.convalidated), 2,
+    'AB-9 : deux clés étrangères validées');
 end $$;
+-- Le script de comptage : refusé sans espace (la sécurité par ligne forcée compterait zéro), puis joué pour l'espace A.
+select pg_temp.entrer(null, 'migration');
+do $$ begin
+  if public.espace_courant() is not null then raise exception 'AB-9 : l''espace devrait être vide ici'; end if;
+end $$;
+select pg_temp.entrer('espace-a', 'migration');
+\ir ../scripts/142-comptage.sql
 -- Après le rejeu, un geste marche encore et ajoute sa demande.
 select pg_temp.devant('espace-a');
 do $$

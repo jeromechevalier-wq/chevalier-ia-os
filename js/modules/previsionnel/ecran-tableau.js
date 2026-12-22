@@ -478,9 +478,15 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
       dessiner();
       return;
     }
-    edition = null;
     avertirEcriture(r);
-    await lire(true);
+    // 22/12/2026 (relecture Fable de la PR 1311) : la feuille est relue crayons grisés, la case garde sa saisie grisée jusqu'au nouveau montant.
+    // Sinon un autre crayon ouvert pendant la relecture redessinait la feuille avec l'ANCIEN montant, et le crayon de la case le reprenait.
+    ed.occupe = true; occupe = true; dessiner();
+    try { await lire(true); } finally {
+      occupe = false;
+      if (edition === ed) edition = null;
+      if (vivant && reponse) dessiner();   // lecture en échec : la phrase d'erreur de `lire` reste
+    }
   }
   function avertirEcriture(r) {
     if (r?.avertissements?.includes('valeur_changee_entre_temps')) toast('Cette case avait changé entre-temps : ton montant l’a remplacée.');
