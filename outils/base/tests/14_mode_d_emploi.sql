@@ -353,6 +353,19 @@ begin
   insert into public.noms_chantiers_lus (ecrit, chantier_id) values ('chantier essai lot 1', (select c.id from public.chantiers c order by c.cree_le, c.id limit 1));
   perform set_config('app.noms_chantiers_lus_porte', '', true);
 end $$;
+-- 142 : un point acquitté (donnée inventée), écrit sous le rôle de la porte avec la marque que pose la fonction ; l'écran et une personne le temps du bloc (la garde les exige).
+do $$
+declare v_par text := coalesce(current_setting('app.par_ou', true), ''); v_qui text := coalesce(current_setting('app.utilisateur', true), '');
+begin
+  perform set_config('app.par_ou', 'ecran', false);
+  perform set_config('app.utilisateur', 'alice@exemple.test', false);
+  perform set_config('app.points_acquittes_fonction', '1', true);
+  insert into public.factures_points_acquittes (facture_id, controle, geste, etat_constate, constat, raison)
+    values ((select i.id from public.factures_identite i order by i.cree_le, i.id limit 1), 'totaux', 'acquitter', 'alerte', 'Point du mode d''emploi', 'Essai du mode d''emploi');
+  perform set_config('app.points_acquittes_fonction', '', true);
+  perform set_config('app.par_ou', v_par, false);
+  perform set_config('app.utilisateur', v_qui, false);
+end $$;
 -- La trésorerie (082) : une ligne dans chaque table, écrites PAR LES FONCTIONS du module (seule façon d'y écrire), sous le rôle de la porte, voie « écran » le temps du bloc
 -- (la règle de sécurité par ligne ne montre rien aux autres voies). Données inventées.
 do $$

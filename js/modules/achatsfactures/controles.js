@@ -846,3 +846,27 @@ export function pointsAffiches(controles) {
     .map((c) => ({ code: c.id.slice(0, TEXTE_MAX), niveau: c.etat === 'anomalie' ? 'rouge' : 'orange', message: (c.phrase.startsWith(c.titre) ? c.phrase : `${c.titre} : ${c.phrase}`).slice(0, TEXTE_MAX), ...(c.autreFactureId ? { autre: c.autreFactureId } : {}) }))
     .slice(0, ALERTES_MAX);
 }
+
+/* ------------------------------------------------------------------ Acquitter un point (brief « Acquitter », PR « Acquitter 1 : base et porte », migration 142)
+ * Un acquittement vaut pour UN point dans UN état précis : son CONSTAT (état d'origine, phrase mise au propre, autre facture d'un doublon). Si le constat recalculé diffère,
+ * le point se rallume (« l'alerte revient », décision du 22/12). La mise au propre est faite ICI, une seule fois, pour l'écran et pour la porte (la base vérifie seulement la forme).
+ * Aucune pastille ne change dans cette PR : VERSION_REGLE ne bouge pas. Un changement des mots d'un contrôle rallume les points acquittés concernés (voulu). */
+export const CONTROLES_ACQUITTABLES = Object.freeze(['totaux', 'siret', 'destinataire', 'numero_date', 'doublon', 'doublon_contenu', 'iban', 'lignes', 'document']);
+export const ETATS_CONSTATES = Object.freeze(['alerte', 'anomalie', 'indisponible']);
+export const CONSTAT_MAX = 700;
+export const RAISON_ACQUITTEMENT_MAX = 100;
+// Espaces (y compris retours à la ligne, tabulations) ramenés à un seul, sans bord ; les autres caractères de contrôle retirés (la base les refuse).
+const auPropre = (t) => String(t ?? '').normalize('NFC').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '').replace(/\s+/g, ' ').trim();
+/** La phrase d'un point mise au propre (NFC, espaces ramenés à un seul, sans bord), coupée à CONSTAT_MAX caractères (sans couper une lettre en deux). Vide : ''. */
+export function normaliserConstat(phrase) {
+  return Array.from(auPropre(phrase)).slice(0, CONSTAT_MAX).join('').trim();
+}
+/** La raison donnée par la personne, mise au propre ; vide : null. Jamais coupée : trop longue, elle est refusée (raison_trop_longue). */
+export function normaliserRaison(texte) {
+  const r = auPropre(texte);
+  return r ? r : null;
+}
+/** Le constat d'un contrôle (objet de controlerFacture : etat, phrase, autreFactureId) : ce que la base range et ce qu'on compare. */
+export function constatDe(c) {
+  return { etat_constate: c?.etat ?? null, constat: normaliserConstat(c?.phrase), autre_facture_id: c?.autreId ?? c?.autreFactureId ?? null };
+}

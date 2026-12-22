@@ -38,6 +38,7 @@ import { ErreurPorte, sqlRpc, resultatRpc, estUniteInconnue, MESSAGE_UNITE_INCON
 export { MESSAGE_UNITE_INCONNUE };
 import { ErreurConnexionBase } from './cloudsql.js';
 import { preparerReconnaissance, lecteurPreparation } from './ibans-reconnus.js';
+import { CONTROLES_ACQUITTABLES, ETATS_CONSTATES, CONSTAT_MAX, RAISON_ACQUITTEMENT_MAX, normaliserConstat, normaliserRaison } from '../../partage/achats-controles.js';
 import {
   DEFINITIONS_CORRECTION, MESSAGES_CORRECTION, VOIES_CORRECTION, DETAILS_PAS_INSTALLE, phraseOuCliquer, phraseLigneSansDesignation, reponseCorrection,
 } from './achats-correction.js';
@@ -285,6 +286,26 @@ export const REFUS_MEME_OUI = Object.freeze({
   facture_archivee: [409, 'Cette facture est archivée : elle ne peut plus être modifiée.'],
 });
 export const RETOURS_ANNULATION_REJET = Object.freeze(['acceptee', 'a_traiter']);
+/**
+ * 142 (« Acquitter 1 ») : acquitter un point des contrôles d'une facture, et la fenêtre « Annuler ». Une phrase par code de la base (aucun code montré).
+ * La porte met le constat et la raison au propre avec LA fonction de l'écran (achats-controles.js) ; elle ne recalcule pas le contrôle.
+ */
+export const MESSAGE_POINTS_ACQUITTES_PAS_INSTALLE = 'Acquitter un point n’est pas encore installé dans la base de cette maison.';
+export const REFUS_POINTS_ACQUITTES = Object.freeze({
+  voie_refusee: [403, 'Un point s’acquitte à l’écran ou par l’assistant d’une personne.'],
+  personne_obligatoire: [403, 'Ce geste demande une personne connue de cet espace.'],
+  facture_introuvable: [404, 'Facture introuvable.'],
+  facture_rejetee: [409, 'Cette facture est rejetée : elle n’a plus de point à acquitter.'],
+  controle_invalide: [400, 'Ce contrôle n’existe pas.'],
+  etat_invalide: [400, 'Seul un point orange ou rouge s’acquitte.'],
+  constat_invalide: [400, 'Ce point ne peut pas être lu : recharge la page.'],
+  raison_trop_longue: [400, `La raison fait ${RAISON_ACQUITTEMENT_MAX} caractères au plus.`],
+  raison_invalide: [400, 'La raison contient un caractère non permis.'],
+  rien_a_annuler: [409, 'Ce point n’a pas d’acquittement en cours : recharge la page.'],
+  acquittement_hors_fonction: [403, 'Un point s’acquitte sur la fiche de la facture (ou par l’assistant).'],
+});
+// Le texte reçu, avant la mise au propre : une chaîne bornée (la porte refuse le reste en 400 avant la base ; la base refait les contrôles).
+const texteAcquittement = (v, max) => typeof v === 'string' && v.length <= max && !v.includes('\u0000');
 
 /** Voies acceptées (le rôle Postgres de chacune est dans ROLES de porte-base.js). */
 export const VOIES_ACHATSBASE = Object.freeze(['navigateur', 'n8n', 'assistant', 'assistant_claude', 'assistant_chatgpt']);
@@ -403,6 +424,29 @@ const DEFINITIONS = Object.freeze({
     fonction: 'factures_trancher_ecart_saisie', personne: true, sansQui: true, rendTrancherEcart: true, pasInstalle: MESSAGE_MEME_OUI_PAS_INSTALLE,
     cles: Object.freeze({ facture_id: 'uuid', champ: 'champ_ecart_saisie', choix: 'choix_ecart_saisie' }),
     args: (d) => ({ p_facture_id: d.facture_id, p_champ: d.champ, p_choix: d.choix }),
+  }),
+  // 142 (« Acquitter 1 ») : acquitter un point des contrôles d'une facture (son constat : état, phrase, autre facture d'un doublon ; raison facultative), et annuler juste après.
+  // Une personne seulement (écran, assistants), jamais n8n ; qui vient du jeton. Constat et raison mis au propre ICI (même fonction que l'écran), refus de forme avant la base.
+  acquitter_point_facture: Object.freeze({
+    fonction: 'factures_acquitter_point', personne: true, sansQui: true, rendPointAcquitte: true, pasInstalle: MESSAGE_POINTS_ACQUITTES_PAS_INSTALLE,
+    cles: Object.freeze({ facture_id: 'uuid', controle: 'controle_acquittable', etat_constate: 'etat_constate', constat: 'constat', autre_facture_id: 'uuid_ou_vide?', raison: 'raison_acquittement?' }),
+    controle: (d) => {
+      const constat = normaliserConstat(d.constat);
+      if (!constat) return { statut: 400, code: 'constat_invalide', message: REFUS_POINTS_ACQUITTES.constat_invalide[1] };
+      if (d.etat_constate === 'indisponible' && d.controle !== 'document') return { statut: 400, code: 'etat_invalide', message: REFUS_POINTS_ACQUITTES.etat_invalide[1] };
+      const raison = normaliserRaison(d.raison);
+      if (raison && Array.from(raison).length > RAISON_ACQUITTEMENT_MAX) return { statut: 400, code: 'raison_trop_longue', message: REFUS_POINTS_ACQUITTES.raison_trop_longue[1] };
+      if (d.autre_facture_id && d.autre_facture_id.toLowerCase() === d.facture_id.toLowerCase()) return { statut: 400, code: 'constat_invalide', message: REFUS_POINTS_ACQUITTES.constat_invalide[1] };
+      return null;
+    },
+    args: (d) => ({
+      p_facture_id: d.facture_id, p_controle: d.controle, p_etat_constate: d.etat_constate, p_constat: normaliserConstat(d.constat),
+      p_autre_facture_id: d.autre_facture_id ? d.autre_facture_id : null, p_raison: normaliserRaison(d.raison),
+    }),
+  }),
+  annuler_acquittement_point: Object.freeze({
+    fonction: 'factures_annuler_acquittement', personne: true, sansQui: true, rendAnnulationAcquittement: true, pasInstalle: MESSAGE_POINTS_ACQUITTES_PAS_INSTALLE,
+    cles: Object.freeze({ facture_id: 'uuid', controle: 'controle_acquittable' }), args: (d) => ({ p_facture_id: d.facture_id, p_controle: d.controle }),
   }),
   relier_chantier: Object.freeze({
     fonction: 'relier_facture_chantier', personne: true,
@@ -727,6 +771,12 @@ const valeurPermise = (sorte, v) => {
   if (sorte === 'montant_main') return typeof v === 'number' && Number.isFinite(v) && v > 0 && v < 10_000_000_000 && Math.abs(v * 100 - Math.round(v * 100)) < 1e-6;
   if (sorte === 'montant_main_ht?') return v === undefined || v === null || (typeof v === 'number' && Number.isFinite(v) && v >= 0 && v < 10_000_000_000 && Math.abs(v * 100 - Math.round(v * 100)) < 1e-6);
   // 128 : les deux listes fermées du ⓘ d'écart (la base refait le contrôle).
+  // 142 : les listes fermées du point acquitté ; le constat (texte reçu de 1 à 4 fois CONSTAT_MAX : il est mis au propre puis coupé), la raison (absente, null, vide, ou un texte borné), l'autre facture (uuid, vide ou null).
+  if (sorte === 'controle_acquittable') return typeof v === 'string' && CONTROLES_ACQUITTABLES.includes(v);
+  if (sorte === 'etat_constate') return typeof v === 'string' && ETATS_CONSTATES.includes(v);
+  if (sorte === 'constat') return texteAcquittement(v, CONSTAT_MAX * 4) && v.trim().length >= 1;
+  if (sorte === 'raison_acquittement?') return v === undefined || v === null || texteAcquittement(v, RAISON_ACQUITTEMENT_MAX * 4);
+  if (sorte === 'uuid_ou_vide?') return v === undefined || v === null || v === '' || (typeof v === 'string' && UUID.test(v));
   if (sorte === 'champ_ecart_saisie') return typeof v === 'string' && CHAMPS_ECART_SAISIE.includes(v);
   if (sorte === 'choix_ecart_saisie') return typeof v === 'string' && CHOIX_ECART_SAISIE.includes(v);
   if (sorte === 'resultat_negociation') return typeof v === 'string' && RESULTATS_NEGOCIATION.includes(v);
@@ -799,6 +849,7 @@ export const ACTIONS_ACHATSBASE_A_BLANC = Object.freeze([
   'rejeter_facture', 'annuler_rejet_facture', // 113 (spec 10)
   'saisir_facture_main', 'refuser_meme_facture', // 121 (A1a)
   'confirmer_meme_facture', 'trancher_ecart_saisie_facture', // 128 (A1b)
+  'acquitter_point_facture', 'annuler_acquittement_point', // 142 (Acquitter 1)
   'accepter_hausses', // 118 (NG1)
 ]);
 /** Refusées à blanc : l'annuaire officiel est un service EXTÉRIEUR, sans base (rien à annuler, et un essai ne doit rien envoyer dehors). */
@@ -902,6 +953,8 @@ const DETAILS_PAR_ACTION = Object.freeze({
   refuser_meme_facture: REFUS_SAISIE_MAIN, // 121
   confirmer_meme_facture: REFUS_MEME_OUI, // 128
   trancher_ecart_saisie_facture: REFUS_MEME_OUI, // 128
+  acquitter_point_facture: REFUS_POINTS_ACQUITTES, // 142
+  annuler_acquittement_point: REFUS_POINTS_ACQUITTES, // 142
   reconnaitre_iban: MESSAGES_IBAN_RECONNU,
   retirer_iban_reconnu: MESSAGES_IBAN_RECONNU,
   ajouter_agence: Object.freeze({ fournisseur_sans_siren: [409, MESSAGE_SANS_SIREN_AGENCE] }),
@@ -1153,6 +1206,8 @@ function reponseDe(def, rendu) {
   if (def.rendSaisieMain) return reponseSaisieMain(rendu); // 121
   if (def.rendMemeOui) return reponseMemeOui(rendu); // 128
   if (def.rendTrancherEcart) return reponseTrancherEcart(rendu); // 128
+  if (def.rendPointAcquitte) return reponsePointAcquitte(rendu); // 142
+  if (def.rendAnnulationAcquittement) return reponseAnnulationAcquittement(rendu); // 142
   if (def.rendAnnulationRejet) return reponseAnnulationRejet(rendu); // 113
   if (!def.rend) return { ok: true };
   if (typeof def.rend === 'string') return typeof rendu === 'string' && UUID.test(rendu) ? { ok: true, [def.rend]: rendu } : { ok: true };
@@ -1223,6 +1278,21 @@ export function reponseMemeOui(rendu) {
   r.lecture = 'en_attente';
   if (['a_valider', 'acceptee'].includes(rendu.autre_ancien_statut)) r.autre_ancien_statut = rendu.autre_ancien_statut;
   r.autre_suivis_en_cours = Number.isSafeInteger(rendu.autre_suivis_en_cours) && rendu.autre_suivis_en_cours >= 0 ? rendu.autre_suivis_en_cours : 0;
+  return r;
+}
+/** 142 : la réponse de factures_acquitter_point en LISTE BLANCHE : id (uuid) et deja_acquitte (booléen ; faux si absent). Jamais le constat ni la raison. */
+export function reponsePointAcquitte(rendu) {
+  const r = { ok: true };
+  if (!objetSimple(rendu)) return r;
+  if (typeof rendu.id === 'string' && UUID.test(rendu.id)) r.id = rendu.id.toLowerCase();
+  r.deja_acquitte = rendu.deja_acquitte === true;
+  return r;
+}
+/** 142 : la réponse de factures_annuler_acquittement en LISTE BLANCHE : id (uuid). */
+export function reponseAnnulationAcquittement(rendu) {
+  const r = { ok: true };
+  if (!objetSimple(rendu)) return r;
+  if (typeof rendu.id === 'string' && UUID.test(rendu.id)) r.id = rendu.id.toLowerCase();
   return r;
 }
 /** 128 : la réponse de factures_trancher_ecart_saisie en LISTE BLANCHE : champ et choix (listes fermées), champs remis (liste fermée : date, HT, TVA, TTC). */
@@ -1398,7 +1468,7 @@ export function creerServiceAchatsBase({ lireConfiguration, ouvrirConnexion, est
         }
         const r = sqlRpc(def.fonction, { ...def.args(d, prepare), ...parQui }, cat);
         const res = await cx.interroger(r.sql, r.valeurs);
-        return def.rend || def.rendCorrection || def.rendAppel || def.rendHausses || def.rendAffectation || def.rendRejet || def.rendAnnulationRejet || def.rendSaisieMain || def.rendMemeOui || def.rendTrancherEcart ? resultatRpc(r.forme, res?.rows ?? []) : null;
+        return def.rend || def.rendCorrection || def.rendAppel || def.rendHausses || def.rendAffectation || def.rendRejet || def.rendAnnulationRejet || def.rendSaisieMain || def.rendMemeOui || def.rendTrancherEcart || def.rendPointAcquitte || def.rendAnnulationAcquittement ? resultatRpc(r.forme, res?.rows ?? []) : null;
       });
     } catch (e) {
       refuser(traduireErreurAchats(e, action, d));
