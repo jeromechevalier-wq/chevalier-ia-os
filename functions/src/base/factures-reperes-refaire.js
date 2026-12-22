@@ -96,7 +96,7 @@ export const SQL_CADRES_PAR_IDS = 'select r.id::text as id, r.nature, l."positio
  */
 export const SQL_MEME_NUMERO = 'select count(*)::int as n from public.factures f join public.factures x on x.id = $1::uuid where f.id <> x.id and f.numero_normalise is not null '
   + 'and f.numero_normalise = x.numero_normalise and (f.fournisseur_siren = x.fournisseur_siren or f.fournisseur_id = x.fournisseur_id)';
-/** Lit ce nombre sous un point de reprise (comme `autresNumerosDuFichier`) : une lecture en panne ne casse jamais la transaction ; elle rend null (rien de signalé). */
+/** Lit ce nombre sous un point de reprise (comme `autresNumerosDuFichier`) : une lecture en panne ne casse jamais la transaction ; elle rend null, rapporté « meme_numero: lecture_en_panne » dans la ligne de l'essai (jamais confondu avec 0). */
 async function memeNumeroAilleurs(cx, factureId) {
   let point = false;
   try {
@@ -264,7 +264,9 @@ export async function refaireCadresFacture({ acces, config, stockage, factureId,
   const detail = detailCadres(classes.vivants, classes);
   // « Numéro à vérifier » (C2a) : une raison nommée du rapport, jamais une condition de l'écriture.
   const aVerifier = [...(diagnostic.numero === NUMERO_A_VERIFIER ? ['mot_voisin'] : []), ...(avant.memeNumero > 0 ? ['meme_numero'] : [])];
-  const chiffres = { ...base, ...nombres(classes), empreinte: empreinteDetail(detail), ...(avecDetail ? { detail } : {}), ...(aVerifier.length ? { numero_a_verifier: aVerifier } : {}) };
+  // Lecture « même numéro » en panne (null) : nommée à part, jamais confondue avec 0.
+  const chiffres = { ...base, ...nombres(classes), empreinte: empreinteDetail(detail), ...(avecDetail ? { detail } : {}), ...(aVerifier.length ? { numero_a_verifier: aVerifier } : {}),
+    ...(avant.memeNumero === null ? { meme_numero: 'lecture_en_panne' } : {}) };
   const deplaces = (c) => [...c.hors.deplaces_meme_rangee, ...c.hors.deplaces_autre_rangee, ...c.numero.deplaces_meme_rangee, ...c.numero.deplaces_autre_rangee];
   const aEnvoyer = (c) => {
     if (niveau === 'tout') return rangeables;

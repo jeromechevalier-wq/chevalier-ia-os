@@ -44,12 +44,14 @@ describe('K5 le code croyait voir plusieurs documents sur la page du numéro', (
     assert.equal(numeroDe(repererFigee(args)).length, 0);
     assert.equal(numeroDe(repererFacture(args)).length, 0);
   });
-  test('K5-1 une date écrite seule sur sa rangée (« 28 - 07 - 2026 ») n\'est plus prise pour le numéro d\'une autre facture', () => {
-    const args = { pages: [page('53009032', '28 - 07 - 2026', LIGNE)], lignes, numero: '53009032' };
+  test('K5-1 une date écrite seule sur sa rangée (« 12 - 03 - 2031 ») n\'est plus prise pour le numéro d\'une autre facture', () => {
+    const args = { pages: [page('90000001', '12 - 03 - 2031', LIGNE)], lignes, numero: '90000001' };
     assert.equal(numeroDe(repererFigee(args)).length, 0, 'avant : la date passait pour un numéro étranger');
     assert.deepEqual(ou(numeroDe(repererFacture(args))[0]), [1, 0]);
     // Une vraie autre valeur de la même forme, seule sur sa rangée, borne toujours : aucun cadre.
-    assert.equal(numeroDe(repererFacture({ ...args, pages: [page('53009032', '53009033', LIGNE)] })).length, 0);
+    assert.equal(numeroDe(repererFacture({ ...args, pages: [page('90000001', '90000002', LIGNE)] })).length, 0);
+    // Une « date » impossible (jour 41, mois 13) n'est pas une date : elle borne toujours.
+    assert.equal(numeroDe(repererFacture({ ...args, pages: [page('90000001', '41 - 13 - 2031', LIGNE)] })).length, 0);
   });
   test('K5-2 numéro répété en en-tête à la même hauteur sur chaque page : le cadre va sur la première page (inchangé, verrouillé)', () => {
     const args = { pages: [page('FACTURE', '20260001', LIGNE), page('FACTURE', '20260001', 'NET A PAYER | 12,00')], lignes, numero: '20260001' };
@@ -144,6 +146,33 @@ describe('K8 numéro de client ou de bon rangé à la place du numéro de la fac
       assert.equal(diagnostic.numero, undefined, nom);
     }
   });
+  test('K8-1 « Bon de livraison | 4711025 », « N° BL : 4711026 », « Cde n° 4711027 » : aucun cadre, numéro à vérifier', () => {
+    for (const [rang, numero] of [['Bon de livraison | 4711025', '4711025'], ['N° BL : 4711026', '4711026'], ['Cde n° 4711027', '4711027']]) {
+      const { liste, diagnostic } = avecDiag({ pages: [page('Facture N° FA-INV-0805', rang, LIGNE)], lignes, numero });
+      assert.equal(numeroDe(liste).length, 0, rang);
+      assert.equal(diagnostic.numero, NUMERO_A_VERIFIER, rang);
+    }
+  });
+  test('K8-3 « Commande : 4500123 | FA-INV-0806 » sous « Commande | Facture », et « Facture client n° FA-INV-0807 » : le cadre est gardé', () => {
+    for (const [nom, pages, numero] of [
+      ['valeur à gauche', [page('FACTURE', 'Commande | Facture', 'Commande : 4500123 | FA-INV-0806', LIGNE)], 'FA-INV-0806'],
+      ['facture dans le libellé', [page('Fournisseur Exemple', 'Facture client n° FA-INV-0807', LIGNE)], 'FA-INV-0807'],
+    ]) {
+      const { liste, diagnostic } = avecDiag({ pages, lignes, numero });
+      assert.equal(numeroDe(liste).length, 1, nom);
+      assert.equal(diagnostic.numero, undefined, nom);
+    }
+  });
+  test('K8-1 une colonne « Numéro » qui n\'est ni au-dessus du numéro ni sa voisine de gauche n\'empêche pas le refus', () => {
+    for (const [nom, entete, valeurs, numero] of [
+      ['Numéro | Date | Code client', 'Numéro | Date | Code client', 'FA-INV-0808 | 30/09/2030 | 4711028', '4711028'],
+      ['N° | Date | Commande', 'N° | Date | Commande', 'FA-INV-0809 | 30/09/2030 | 4711029', '4711029'],
+    ]) {
+      const { liste, diagnostic } = avecDiag({ pages: [page('FACTURE', entete, valeurs, LIGNE)], lignes, numero });
+      assert.equal(numeroDe(liste).length, 0, nom);
+      assert.equal(diagnostic.numero, NUMERO_A_VERIFIER, nom);
+    }
+  });
   test('K8 sans objet `diagnostic`, ou avec un objet figé : même résultat, jamais d\'erreur', () => {
     const args = { pages: [page('Facture N° FA-INV-0801', 'N° client : | 4711022', LIGNE)], lignes, numero: '4711022' };
     const sans = repererFacture(args);
@@ -185,6 +214,8 @@ describe('K8-2 essai de « refaire les cadres » : le même numéro chez le mêm
     base.panneMemeNumero = true;
     const panne = await lancer(base, a);
     assert.equal(panne.numero_a_verifier, undefined);
+    assert.equal(panne.meme_numero, 'lecture_en_panne', 'la panne est nommée, jamais confondue avec 0');
+    assert.equal(ok.meme_numero, undefined);
     assert.equal(panne.lecture, ok.lecture);
     assert.equal(panne.gagnes, ok.gagnes);
   });
