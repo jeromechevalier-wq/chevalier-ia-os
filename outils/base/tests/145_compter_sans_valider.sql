@@ -396,6 +396,38 @@ begin
   perform pg_temp.egal(pg_temp.nb_dec(f), 1, 'C10 : aucune décision de plus');
 end $$;
 
+-- C10 (suite) : une RELECTURE PAR LE CODE (migration 140, si elle est installée) remplace les lignes de la facture comptée : acceptée ou refusée par 140 (ce test ne juge pas 140),
+-- dans les deux cas la facture reste comptée, dans les prix et dans l'engagé, ses assignations ouvertes et ses rangements intacts.
+do $$
+declare f uuid := pg_temp.id('C10'); x uuid := pg_temp.id('X'); v_avant text := pg_temp.budget(x); v_aff integer := pg_temp.nb_aff(f); v_role text := current_user;
+        v_qui text := current_setting('app.utilisateur'); v_voie text := current_setting('app.par_ou', true); v_r text;
+begin
+  if to_regprocedure('public.relecture_code_remplacer_lignes(uuid, jsonb, text)') is null then
+    raise notice 'C10 : migration 140 absente : la relecture par le code n''est pas jouée';
+    return;
+  end if;
+  perform set_config('app.utilisateur', 'robot:lecture', false);
+  perform set_config('app.par_ou', 'robot:lecture', false);
+  set role robot_lecture;
+  begin
+    v_r := public.relecture_code_remplacer_lignes(f, jsonb_build_array(jsonb_build_object('reference_fournisseur', 'REF-1', 'designation', 'Ciment relu', 'quantite', 1, 'unite', 'u',
+             'prix_unitaire_ht', 100, 'montant_ht', 100, 'taux_tva', 20)), 'robot:lecture')::text;
+  exception when others then
+    get stacked diagnostics v_r = pg_exception_detail;
+    v_r := 'refus : ' || coalesce(nullif(v_r, ''), 'sqlstate ' || sqlstate);
+  end;
+  execute format('set role %I', v_role);
+  perform set_config('app.utilisateur', v_qui, false);
+  perform set_config('app.par_ou', coalesce(v_voie, ''), false);
+  raise notice 'C10 : relecture par le code d''une facture comptée : %', v_r;
+  perform pg_temp.egal(pg_temp.statut(f), 'acceptee', 'C10 : après la relecture par le code, toujours comptée');
+  perform pg_temp.egal(pg_temp.dans_prix(f) >= 1, true, 'C10 : après la relecture par le code, toujours dans v_td_prix_lignes');
+  perform pg_temp.egal(pg_temp.budget(x), v_avant, 'C10 : après la relecture par le code, toujours dans l''engagé du chantier');
+  perform pg_temp.egal(public.assignations_ouvertes(f), true, 'C10 : après la relecture par le code, assignations toujours ouvertes');
+  perform pg_temp.egal(pg_temp.nb_aff(f), v_aff, 'C10 : après la relecture par le code, affectations intactes');
+  perform pg_temp.egal(pg_temp.nb_dec(f), 1, 'C10 : après la relecture par le code, aucune décision de plus');
+end $$;
+
 do $$
 declare f uuid := pg_temp.fa('C11-a'); g uuid := pg_temp.id('C6-a'); r jsonb; v_premiere timestamptz; x uuid := pg_temp.id('X');
 begin

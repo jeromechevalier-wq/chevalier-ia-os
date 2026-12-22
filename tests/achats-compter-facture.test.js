@@ -390,7 +390,9 @@ describe('C19 l’alerte « nom différent » ne bloque pas', () => {
 describe('C20 compter_essai : des nombres, rien d’écrit, compte titulaire seul', () => {
   const ESSAI = { action: 'compter_essai' };
   const TIT = { voie: 'navigateur', email: TITULAIRE };
-  const SIREN_A = '732829320';
+  const SIREN_A = '987654324'; // SIREN et SIRET inventés (suite 98765432…), à clé de contrôle valide : sans elle, le SIREN lu est ignoré
+  const SIREN_B = '987654332';
+  const SIRET_A = `${SIREN_A}00019`;
   const agence = (id, o = {}) => ({ id, fournisseur_id: 'fo-a', siret: null, ville: '', actif: true, fusionne_dans: null, ...o });
   test('C20 compte titulaire seul, écran seul, demande sans rien d’autre ; refus avant la base', async () => {
     for (const [appelant, statut] of [[ECRAN, 403], [CLAUDE, 403], [N8N, 403]]) {
@@ -413,14 +415,14 @@ describe('C20 compter_essai : des nombres, rien d’écrit, compte titulaire seu
     assert.ok(!b.sqls().some((s) => /\b(insert|update|delete)\b/i.test(s)));
   });
   test('C20 les nombres : à traiter, combien passent, agence par chacune des règles 1 à 4, aucune', async () => {
-    const siretA = `${SIREN_A}00074`;
-    const fo = [{ id: 'fo-a', siren: SIREN_A }, { id: 'fo-b', siren: '552100554' }];
+    const siretA = SIRET_A;
+    const fo = [{ id: 'fo-a', siren: SIREN_A }, { id: 'fo-b', siren: SIREN_B }];
     const agences = [agence('ag-siret', { siret: siretA, ville: 'Villeneuve' }), agence('ag-ville', { ville: 'Bourgneuf' }), agence('ag-seule', { fournisseur_id: 'fo-b' })];
     const x = (siret, adresse, siren = SIREN_A) => ({ fournisseur: { siren, siret, adresse } });
     const liste = [
       { id: 'f1', statut: 'a_valider', fournisseur_siren: SIREN_A, extraction: x(siretA, null) }, // règle 1 : le SIRET lu
       { id: 'f2', statut: 'a_valider', fournisseur_siren: SIREN_A, extraction: x(null, '1 rue Inventée, 00000 Bourgneuf') }, // règle 2 : la ville
-      { id: 'f3', statut: 'a_valider', fournisseur_siren: '552100554', extraction: x(null, null, '552100554') }, // règle 3 : une seule agence
+      { id: 'f3', statut: 'a_valider', fournisseur_siren: SIREN_B, extraction: x(null, null, SIREN_B) }, // règle 3 : une seule agence
       { id: 'f4', statut: 'a_valider', fournisseur_siren: SIREN_A, extraction: x(null, null) }, // règle 4 : la dernière agence utilisée
       { id: 'f5', statut: 'a_valider', fournisseur_siren: null, extraction: { fournisseur: {} } }, // aucune
       { id: 'h1', statut: 'acceptee', fournisseur_siren: SIREN_A, etablissement_id: 'ag-ville', date_decision: '2026-12-01T10:00:00Z' },
@@ -433,7 +435,7 @@ describe('C20 compter_essai : des nombres, rien d’écrit, compte titulaire seu
     assert.deepEqual(r, { ok: true, essai: true, a_traiter: 5, passent: 3,
       agence: { regle_1: 1, regle_2: 1, regle_3: 1, regle_4: 1, aucune: 1 }, agence_parmi_passent: { regle_1: 1, regle_2: 0, regle_3: 1, regle_4: 0, aucune: 1 }, liste_complete: true });
     // Des nombres seulement : aucun identifiant, aucun nom, aucun SIREN dans la réponse.
-    assert.doesNotMatch(JSON.stringify(r), /f1|ag-|fo-|7328|Bourgneuf/);
+    assert.doesNotMatch(JSON.stringify(r), /f1|ag-|fo-|9876|Bourgneuf/);
     // Liste incomplète : la règle 4 n'est pas devinée.
     const r2 = await service(base({ agences, fournisseurs: fo }), { calculer: async () => ({ liste, pastilles, complete: false }) }).executer(TIT, ESSAI);
     assert.deepEqual([r2.agence.regle_4, r2.agence.aucune, r2.liste_complete], [0, 2, false]);
@@ -442,7 +444,7 @@ describe('C20 compter_essai : des nombres, rien d’écrit, compte titulaire seu
     assert.deepEqual([n.action, n.statut, n.code, n.a_traiter, n.passent, n.agence_regle_1, n.agence_aucune], ['compter_essai', 'ok', 'essai', 5, 3, 1, 1]);
   });
   test('C20 regleAgence : la règle de l’écran (preselectionAgence), interrogée en boîte noire', () => {
-    const siret = `${SIREN_A}00074`;
+    const siret = SIRET_A;
     const a1 = { id: 'a1', siret, ville: 'Villeneuve', actif: true, fusionne_dans: null, fournisseur: { siren: SIREN_A } };
     const a2 = { id: 'a2', siret: null, ville: 'Bourgneuf', actif: true, fusionne_dans: null, fournisseur: { siren: SIREN_A } };
     const x = (s, adresse) => ({ fournisseur: { siren: SIREN_A, siret: s, adresse } });
