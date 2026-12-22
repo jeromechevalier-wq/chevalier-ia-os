@@ -42,7 +42,8 @@ export const valeurManque = (valeur) => valeur === null || valeur === undefined 
  * possible) et `libelle` (le nom de la case, lu à voix haute). Un élément déjà construit (span, tableau d'éléments) est toujours rendu tel quel.
  */
 export function ouManque(valeur, bulle, libelle = '') {
-  return valeurManque(valeur) ? valeurManquante(bulle, libelle) : valeur;
+  const vide = valeurManque(valeur);
+  return vide ? valeurManquante(bulle, libelle) : valeur;
 }
 
 /**
