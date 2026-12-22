@@ -1321,6 +1321,13 @@ export default {
           "ref": "PR F4"
         },
         {
+          "code": "regroupement_suit",
+          "nom": "Référence corrigée par une relecture",
+          "quoi": "Référence corrigée par une relecture : le regroupement de l'ancien article suit, seulement s'il n'a plus aucune ligne et contenait la référence imprimée.",
+          "depuis": "2026-12-22",
+          "ref": "A18"
+        },
+        {
           "code": "consigne_ia",
           "nom": "Consigne à l'IA",
           "quoi": "Quand l'IA lit ses factures, elle reçoit une consigne propre : SIRET du client en tête, référence seule, prix pour UP pièces, éco-contributions, bons.",
