@@ -10,7 +10,7 @@ import { ErreurPorte } from './porte-requetes.js';
 import { ErreurConnexionBase } from './cloudsql.js';
 import { lirePdf } from './lecture-factures/pdf.js';
 import { repererFacture } from './lecture-factures/reperes.js';
-import { noterReperesFacture, autresNumerosDuFichier, facturesReperesInstalles, sansCadreDeNumero, NATURE_FACTURE, SQL_REPERES, SQL_LIGNES_POUR_REPERES } from './factures-reperes.js';
+import { noterReperesFacture, autresNumerosDuFichier, facturesReperesInstalles, sansCadreDeNumero, SQL_LIGNES_POUR_REPERES, naturesConnues, natureRangeable } from './factures-reperes.js';
 import { MOTIF_ECO } from './lecture-factures/eco-contribution.js';
 
 export const ACTION_RATTRAPER_REPERES_FACTURES = 'achats_rattraper_reperes_factures';
@@ -70,11 +70,11 @@ export function creerServiceRattrapageReperesFactures({ lireConfiguration, ouvri
         const scan = (await cx.interroger(SQL_FACTURE_ET_SCAN, [d.facture_id])).rows[0];
         if (!scan?.fichier_path || !scan.extraction || typeof scan.extraction !== 'object') return { lecture: 'sans_scan' };
         const lignes = (await cx.interroger(SQL_LIGNES_POUR_REPERES, [d.facture_id])).rows;
-        // La base connaît-elle le cadre du numéro de la facture (migration 133) ? Sinon il ne sera pas rangé : il n'est pas compté non plus, même à l'essai.
-        const numeroConnu = (await cx.interroger(SQL_REPERES.nature_facture, []))?.rows?.[0]?.connue === true;
+        // Les natures que la base connaît (133 : le numéro de la facture ; 153 : le bon entier) : une nature inconnue ne sera pas rangée, elle n'est pas comptée non plus, même à l'essai.
+        const connues = [...((await naturesConnues(cx)) ?? [])];
         // Les numéros des autres factures du même fichier (relevé de plusieurs factures) : en panne, [] et comportement d'avant.
         const autresNumeros = await autresNumerosDuFichier(cx, scan.fichier_path, d.facture_id);
-        return { scan, lignes, numeroConnu, autresNumeros };
+        return { scan, lignes, connues, autresNumeros };
       });
       const rien = { lignes: 0, reperes: 0, lignes_attendues: 0, lignes_reperees: 0 };
       if (avant.lecture) { noter('ok', avant.lecture); return { ...sortie, ...rien, lecture: avant.lecture }; }
@@ -95,7 +95,8 @@ export function creerServiceRattrapageReperesFactures({ lireConfiguration, ouvri
       if (!pages) { noter('ok', 'pdf_sans_positions'); return { ...sortie, lignes: lignes.length, reperes: 0, lignes_attendues: attendues, lignes_reperees: 0, lecture: 'pdf_sans_positions' }; }
       const liste = repererFacture({ pages, lignes, bons: avant.scan.extraction?.bons ?? [], extraction: avant.scan.extraction, autresNumeros: avant.autresNumeros ?? [] });
       // Ce qui sera VRAIMENT rangé : sans le cadre de ligne d'une éco-contribution, sans le cadre du numéro si la base ne le connaît pas. Les mêmes nombres à l'essai et à l'écriture.
-      const rangeables = liste.filter((c) => !(c.nature === 'ligne' && eco.has(Number(c.position))) && (c.nature !== NATURE_FACTURE || avant.numeroConnu));
+      const connues = new Set(avant.connues);
+      const rangeables = liste.filter((c) => !(c.nature === 'ligne' && eco.has(Number(c.position))) && natureRangeable(c.nature, connues));
       const compte = { lignes: lignes.length, reperes: rangeables.length, lignes_attendues: attendues, lignes_reperees: new Set(rangeables.filter((c) => c.nature === 'ligne').map((c) => Number(c.position))).size };
       if (essai) { noter('ok', 'essai'); return { ...sortie, ...compte, lecture: 'essai' }; }
       // 4. L'écriture : une transaction, la facture revérifiée (mêmes lignes qu'à la lecture), UN appel de la fonction de la base.

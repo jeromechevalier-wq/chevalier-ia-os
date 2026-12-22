@@ -1010,7 +1010,7 @@ export default {
         {
           "code": "cadres_bons",
           "nom": "Cadres jaunes des bons",
-          "quoi": "Le bon est surligné sur sa rangée « date, site, N° de bon » ; sans preuve sûre, aucun cadre.",
+          "quoi": "Le numéro du bon seul, le bon entier (un cadre par page) et son chantier (nom et adresse) sont surlignés. Sans preuve sûre, aucun cadre.",
           "depuis": "2026-12-22",
           "ref": "PR Lafarge"
         },

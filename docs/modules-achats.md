@@ -357,6 +357,15 @@ Sur la ligne « IBAN » de « Nos contrôles » d'une facture (`js/modules/achat
 - **Fiche d'une facture** : « Rejeter la facture » (ou « Annuler le rejet ») est un bouton normal à droite de la ligne des étapes ; même fenêtre et même porte qu'avant.
 - Tri, filtre et export (« BL (%) », « Chantiers (%) », « Catégories (%) », en nombre) sur les trois colonnes.
 
+## Comparer deux factures de même numéro (A21, 22/12/2026, aucune migration)
+
+- **Où** : seulement sous l'alerte « Attention : Une facture de ce fournisseur porte déjà ce numéro. Ouvrir l'autre facture » du cadre « La facture » de la fiche (vue `v_factures_doublons_possibles`). Trois petits boutons : « ⇄ Comparer les deux factures » (jaune), « Garder celle-ci » et « Rejeter celle-ci ». Jamais dans « Nos contrôles », ni dans la liste, ni dans la fiche de l'autre facture ouverte par « Comparer » (décision du 22/12/2026). Compte en lecture seule : les deux gestes d'écriture sont grisés (« Comparer » reste).
+- **Comparer** : lit l'autre facture, puis ouvre les deux dans l'onglet du fournisseur, chacune dans son sous-onglet normal ; la facture regardée reste active et GARDE ses boutons (la vue 074 est à sens unique : seule la facture au numéro corrigé porte l'alerte) ; jamais de doublon d'onglet. Dans la fiche de l'autre facture, l'alerte reste celle d'avant (texte et lien, sans bouton) ; elle retrouve ses boutons quand on y arrive autrement (liste, lien, « ‹ n sur N › », recherche, adresse tapée) ou après la fermeture de son sous-onglet.
+- **Gestes** (les portes qui existaient, aucune règle neuve) : « Garder celle-ci » rejette l'AUTRE comme doublon (original = celle-ci) ; « Rejeter celle-ci » rejette la facture affichée (original = l'autre), puis la même suite que « Rejeter la facture » (facture suivante, vignette « Annuler » de 8 s) ; tous deux après une confirmation d'un clic qui résume les factures (« – ⓘ » pour une donnée non lue).
+- **Pas de bouton d'acquittement sous cette alerte** (décision du propriétaire du 22/12/2026) : « Les deux comptent : acquitter » est retiré jusqu'à l'écran « Acquitter 2 », car l'écran ne lit pas encore les acquittements (la ligne « Doublon » restait orange et l'alerte revenait). La porte et la base (142) ne changent pas.
+- **Limite connue** : la vue des doublons ne regarde pas le statut : après « Garder », l'alerte reste avec « L'autre facture est déjà rejetée. » (dit au premier clic après un rechargement).
+- Tests : `tests/achatsfactures-doublon-gestes.test.js`, `tests/e2e/achatsfactures-comparer-deux-factures.spec.js`.
+
 ## Les repères du surlignage des factures (PR 12c-1, 19/12/2026, migration 127 pas encore installée, rien de visible)
 
 - **Ce que ça prépare** : plus tard (PR 12c-2), un clic sur une ligne d'une facture montrera sa place sur le PDF. Cette PR ne fait que ranger, à la lecture, où est écrit chaque chose : une table `factures_reperes` (page et cadre en fractions de la page) pour chaque ligne lue, chaque numéro de bon de livraison et la ligne où le chantier est identifié. **Aucun texte du PDF, aucun montant n'est gardé** : seulement des positions et des identifiants.

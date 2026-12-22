@@ -2,7 +2,7 @@
 // CODE SPÉCIFIQUE AU FOURNISSEUR LAFARGE BÉTON (béton prêt à l'emploi) : ne concerne AUCUNE autre facture.
 // Voulu par le propriétaire le 22/12/2026 pour les factures de béton : un code spécifique, dans SON fichier, « N'essaye pas de généraliser cette facture ».
 // TOUT ce qui touche à ce fournisseur vit ici : la lecture par le code, les bons de livraison (un bon = un bloc de lignes), le chantier (nom et adresse), et le repérage des cadres jaunes
-// de ses lignes (`cadresDeLignes`) et de ses bons (`rangeeDeBon`). La règle commune (reperes.js) ne fait que prendre ce que ce fichier lui donne ; rien de ce fichier n'y est écrit.
+// de ses lignes (`cadresDeLignes`) et de ses bons (`rangeeDeBon` ; L11 : `blocsDesBons`, numéro du bon, bon entier et chantier). La règle commune (reperes.js) ne fait que prendre ce que ce fichier lui donne ; rien de ce fichier n'y est écrit.
 // Même cadre que simc.js et durance.js (un fichier par fournisseur, clairement repéré). Reconnu par son SIREN seulement ; la lecture par code n'a lieu que si ce SIREN est écrit sur la rangée
 // « RCS » du vendeur (jamais une mention citée ailleurs). Le SIREN ci-dessous est imprimé sur ses factures (donnée publique).
 // Constats sur ses factures (format « récent », vu le 22/12/2026 ; valeurs remplacées) :
@@ -113,7 +113,20 @@ function rangeeDatee(texte) {
     suite = q.reste.slice(1);
   }
   if (!libelle || /^\d+$/.test(libelle)) return null;
-  return { jour: d[1], mois: d[2], site, numero, libelle, q, indicateurs: indicateurs(suite) };
+  // `cellule` : le rang (parmi les cellules non vides) de la cellule qui COMMENCE par le N° du bon (L11, cadre resserré sur le numéro) ; null sans numéro.
+  return { jour: d[1], mois: d[2], site, numero, libelle, q, indicateurs: indicateurs(suite), cellule: numero ? j : null };
+}
+
+/** L11 : la place (indice de caractère dans `texte`) où commence la `k`-ième cellule non vide (mêmes cellules que `cellules`), ou -1. */
+function debutDeCellule(texte, k) {
+  let n = -1;
+  let pos = 0;
+  for (const brut of String(texte ?? '').split('|')) {
+    const t = brut.trim();
+    if (t !== '') { n += 1; if (n === k) return pos + brut.indexOf(t); }
+    pos += brut.length + 1;
+  }
+  return -1;
 }
 
 /**
@@ -185,7 +198,8 @@ function analyser(rangees) {
       // Des rangées entre le nom et le code postal, mais aucune ne commence par un chiffre : on ne sait pas où finit le nom et où commence l'adresse.
       // Le chantier n'est pas donné (null) ; la lecture des lignes continue.
       const douteux = !adresse && entre.length > 0;
-      chantier = douteux ? null : { nom: nom.slice(0, 200), adresse: [adresse, rangees[suite[kPostal]].texte.trim()].filter(Boolean).join(' ').slice(0, 300) };
+      // `rangees` (L11) : les rangées du nom, de l'adresse et du code postal, de « Chantier: » au code postal compris (pour le cadre du chantier ; jamais rendu par la lecture).
+      chantier = douteux ? null : { nom: nom.slice(0, 200), adresse: [adresse, rangees[suite[kPostal]].texte.trim()].filter(Boolean).join(' ').slice(0, 300), rangees: [i, ...suite.slice(0, kPostal + 1)] };
       n += kPostal + 1;
       etat = 'chantier';
       bon = null;
@@ -332,25 +346,67 @@ const normTexte = (s) => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036
  * Rend Map(position → cadre), ou null (un seul contrôle qui échoue : la règle commune travaille seule, comme avant).
  */
 function cadresDeLignes({ rangees, lignes, cadreDeRangee }) {
-  if (!Array.isArray(rangees) || !Array.isArray(lignes) || !lignes.length || typeof cadreDeRangee !== 'function') return null;
-  const a = analyser(rangees.map((r) => ({ texte: r.texte, page: r.page })));
-  if (!a) return null;
-  const lues = [...lignes].sort((x, y) => Number(x.position) - Number(y.position));
-  if (a.lignes.length !== lues.length || new Set(lues.map((l) => Number(l.position))).size !== lues.length) return null;
-  const prises = new Set();
+  if (typeof cadreDeRangee !== 'function') return null;
+  const p = apparier(rangees, lignes);
+  if (!p) return null;
+  const { a, lues } = p;
   const sortie = new Map();
   for (const [k, x] of a.lignes.entries()) {
     const l = lues[k];
-    if (!Number.isInteger(Number(l.position)) || l.montant_ht === null || l.montant_ht === undefined || l.montant_ht === '') return null;
-    if (cts(Math.abs(Number(l.montant_ht))) !== cts(x.total) || normTexte(l.designation) !== normTexte(x.designation)) return null;
-    if (prises.has(x.i) || !rangees[x.i]) return null;
-    prises.add(x.i);
     if (x.eco || estEcoContribution(l.designation)) continue;
     const cadre = cadreDeRangee(rangees[x.i]);
     if (!cadre) return null;
     const r4 = (v) => Math.round(v * 10000) / 10000;
     sortie.set(Number(l.position), { page: cadre.page, x: r4(cadre.x), y: r4(cadre.y), largeur: r4(cadre.largeur), hauteur: r4(cadre.hauteur) });
   }
+  return sortie;
+}
+
+/**
+ * La preuve commune de `cadresDeLignes` et de `blocsDesBons` : le tableau relu sur les rangées du PDF (mise en page reconnue, totaux justes) a autant de lignes que les lignes lues
+ * (sans celles ajoutées à la main), et pour chaque rang, dans l'ordre, même montant HT au centime et même désignation ; une rangée par ligne, jamais deux fois.
+ * Rend { a (le tableau relu), lues (les lignes lues, dans l'ordre des positions) }, ou null (un seul contrôle qui échoue).
+ */
+function apparier(rangees, lignes) {
+  if (!Array.isArray(rangees) || !Array.isArray(lignes) || !lignes.length) return null;
+  const a = analyser(rangees.map((r) => ({ texte: r.texte, page: r.page })));
+  if (!a) return null;
+  const lues = [...lignes].sort((x, y) => Number(x.position) - Number(y.position));
+  if (a.lignes.length !== lues.length || new Set(lues.map((l) => Number(l.position))).size !== lues.length) return null;
+  const prises = new Set();
+  for (const [k, x] of a.lignes.entries()) {
+    const l = lues[k];
+    if (!Number.isInteger(Number(l.position)) || l.montant_ht === null || l.montant_ht === undefined || l.montant_ht === '') return null;
+    if (cts(Math.abs(Number(l.montant_ht))) !== cts(x.total) || normTexte(l.designation) !== normTexte(x.designation)) return null;
+    if (prises.has(x.i) || !rangees[x.i]) return null;
+    prises.add(x.i);
+  }
+  return { a, lues };
+}
+
+/**
+ * L11 (22/12/2026) : point d'entrée « blocs des bons fournis par la règle du fournisseur » (reperes.js). Même preuve que `cadresDeLignes` (`apparier`) ; sinon null.
+ * Pour chaque bon NUMÉROTÉ : { numero, rangee (indice de la rangée du bon : date, site, N°), numeroDans { debut, fin } (la place du N° dans le texte de cette rangée : le cadre
+ * du numéro est resserré sur lui), lignes [{ position (ligne lue), rangee }] (toutes les lignes du bon, dans l'ordre, éco-participation comprise), chantier (les rangées du nom et de
+ * l'adresse du chantier, de « Chantier: » au code postal, ou null si le chantier n'est pas donné) }. Une livraison sans numéro n'est jamais un bon : rien pour elle.
+ * Ce fichier ne pose AUCUN cadre lui-même : reperes.js refait ses propres contrôles (même numéro, mêmes positions que le bon lu, rangées dans l'ordre) avant de s'en servir.
+ */
+function blocsDesBons({ rangees, lignes }) {
+  const p = apparier(rangees, lignes);
+  if (!p) return null;
+  const { a, lues } = p;
+  const sortie = [];
+  a.bons.forEach((b, n) => {
+    const siennes = [...a.lignes.entries()].filter(([, x]) => x.bon === n);
+    if (!siennes.length) return;
+    const premiere = siennes[0][1];
+    const d = rangeeDatee(rangees[premiere.i].texte);
+    if (!d || d.numero !== b.numero || d.cellule === null) return;
+    const debut = debutDeCellule(rangees[premiere.i].texte, d.cellule);
+    const numeroDans = debut >= 0 && rangees[premiere.i].texte.slice(debut, debut + b.numero.length) === b.numero ? { debut, fin: debut + b.numero.length } : null;
+    sortie.push({ numero: b.numero, rangee: premiere.i, numeroDans, lignes: siennes.map(([k, x]) => ({ position: Number(lues[k].position), rangee: x.i })),
+      chantier: Array.isArray(b.chantier?.rangees) ? [...b.chantier.rangees] : null });
+  });
   return sortie;
 }
 
@@ -365,6 +421,7 @@ export default Object.freeze({
   lire,
   rangeeDeBon,      // cadres jaunes des bons (reperes.js)
   cadresDeLignes,   // cadres jaunes des lignes, repérés par ce fichier (reperes.js les prend tels quels)
+  blocsDesBons,     // L11 : le bloc de chaque bon, la place de son N° et les rangées de son chantier (reperes.js refait ses contrôles avant de poser les cadres)
   // Valable pour TOUS les formats de ce fournisseur (elle sert quand le code s'abstient) : aucun mot propre à une seule mise en page.
   consigne: [
     'Consigne propre à ce fournisseur (Lafarge Béton) :',
@@ -388,7 +445,7 @@ export default Object.freeze({
     { code: 'cout_facturation', nom: 'Coût de facturation', quoi: 'La ligne du coût de facturation est hors articles, hors de tout bon et de tout chantier.', depuis: DEPUIS, ref: REF },
     { code: 'format_ancien', nom: 'Ancienne mise en page', quoi: 'L\'ancienne mise en page (avant avril 2026) n\'est pas lue par le code : la lecture commune décide.', depuis: DEPUIS, ref: REF },
     { code: 'cadres_lignes', nom: 'Cadres jaunes des lignes', quoi: 'Ce fichier repère lui-même la rangée de chaque ligne ; un cadre prend la ligne entière ; sans preuve, la règle commune.', depuis: DEPUIS, ref: REF },
-    { code: 'cadres_bons', nom: 'Cadres jaunes des bons', quoi: 'Le bon est surligné sur sa rangée « date, site, N° de bon » ; sans preuve sûre, aucun cadre.', depuis: DEPUIS, ref: REF },
+    { code: 'cadres_bons', nom: 'Cadres jaunes des bons', quoi: 'Le numéro du bon seul, le bon entier (un cadre par page) et son chantier (nom et adresse) sont surlignés. Sans preuve sûre, aucun cadre.', depuis: DEPUIS, ref: REF },
     { code: 'consigne_ia', nom: 'Consigne à l\'IA', quoi: 'L\'IA reçoit une consigne propre : un bon est un bloc de lignes, le numéro de bon n\'est pas recopié, un avoir est un avoir.', depuis: DEPUIS, ref: REF },
   ].map(Object.freeze)),
 });
