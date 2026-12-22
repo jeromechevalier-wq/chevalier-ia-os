@@ -31,6 +31,7 @@ import { adresseDeVue, vueParId, vueDeSegments, LISTE_FACTURES_A_VUES } from './
 import { etatDeRequete, requeteDeEtat } from './adresse-etat.js';
 import { rendreOngletFournisseur } from './onglet-fournisseur.js';
 import { monterFactureSous } from './onglet-facture-sous.js';
+import { memoirePdfDuPoste, oublierMemoirePdf } from './memoire-pdf-onglet.js';
 import { posteDeLigne, adresseFacture, titreFactureDansOnglet, TYPE_POSTE_FACTURE } from './onglets-liens.js';
 import { ouManque } from '../achatscommun/donnee-manquante.js';
 import { adresseChantier, TITRE_CHANTIER_PAR_DEFAUT } from '../achatscommun/onglet-chantier-liens.js';
@@ -68,7 +69,7 @@ function quitter() {
 }
 
 /** Arrêt du module (index.js, `arreter`) : l'écran monté. */
-export function arreterEcrans() { quitter(); memoireFactures.vider(); oublierPageRapide(); oublierOrdre(); oublierCriteresHistorique(); } // PERF1 · P1 et P5 : la mémoire des onglets, la réserve et les chargements de la page d'une facture sont oubliés (déconnexion, changement d'espace)
+export function arreterEcrans() { quitter(); memoireFactures.vider(); oublierPageRapide(); oublierOrdre(); oublierCriteresHistorique(); oublierMemoirePdf(); } // PERF1 · P1 et P5 : la mémoire des onglets, la réserve et les chargements de la page d'une facture sont oubliés (déconnexion, changement d'espace)
 
 // Crochet de test (émulateurs seulement, comme window.__accesBase) : `window.__pileFactures = true` rouvre la route de la pile pour que ses tests (code gardé) tournent encore.
 // Il ne remet jamais le bouton « Valider à la suite ». Hors émulateurs, il est ignoré.
@@ -186,7 +187,7 @@ export function afficher(conteneur, segs, ctx = {}) {
     const id = decodeURIComponent(segs[1]);
     // Une facture ouverte seule dans son onglet (clic sur une ligne sans fournisseur reconnu) : ni flèche de retour ni « N sur M » (ils mèneraient hors de l'onglet) ; la tête dit pourquoi.
     montee = poste?.type === TYPE_POSTE_FACTURE
-      ? rendreExaminer(conteneur, id, { sansRetour: true, titreTete: titreFactureSeule })
+      ? rendreExaminer(conteneur, id, { sansRetour: true, titreTete: titreFactureSeule, memoirePdf: memoirePdfDuPoste(poste) })
       : rendreExaminer(conteneur, id, { navigateur: () => lireNavigationFactures(id, { donnees: () => creerDonnees({ client: clientBase, actions: actionsBase }) }) });
   } else {
     montee = appli ? rendreAppli(conteneur, segs[0]) : rendreEcran(conteneur, { filtre: segs[1] ?? null }); // A21 : liste/a-examiner = filtre allumé
