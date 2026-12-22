@@ -134,6 +134,113 @@ export default {
       "depuis": "2026-12-22"
     },
     {
+      "id": "armafer",
+      "nom": "Armafer Construction",
+      "reconnu_par": [
+        "SIREN 912 585 759"
+      ],
+      "lecture_par_code": false,
+      "consigne_ia": [
+        "Ne lis que les pages de la facture de ce fournisseur (celles qui portent son en-tête) : les pages d'un autre émetteur (situation de travaux du client, délégation de paiement, certificat de paiement) et une annexe « Avancement » qui suit la facture ne sont pas lues.",
+        "\"numero\" est la valeur de la case « Numéro » du tableau « Numéro | Date | Date d'échéance | Mode de règlement » (ou le numéro de la facture en en-tête quand ce tableau n'existe pas).",
+        "Une bande grise ou une rangée sans montant (par exemple « Infrastructures ») est un titre de section : jamais une ligne, et jamais ajouté à la désignation des postes.",
+        "Chaque poste est un bloc de plusieurs rangées et donne UNE seule ligne : \"designation\" = l'intitulé du poste seul, tel qu'imprimé, sans « T= … », sans « Avancement … », sans « Facture <mois> … » ; \"quantite\" = la quantité de la rangée « Avancement N % = <quantité> » ; \"prix_unitaire_ht\" = le prix de la rangée « T= <quantité> / <prix> = <total> » ; \"total_ht\" = le montant de la colonne Montant HT : le montant restant facturé ce mois-ci, jamais le total du poste écrit après « T= ».",
+        "Recopie chaque montant tel qu'imprimé, même si quantité × prix ne retombe pas sur lui : ne corrige rien.",
+        "« Sub total » est le total de ce qui est au-dessus de lui (une page ou une section) : jamais une ligne, jamais le total de la facture. Le total est dans la case du bas de la dernière page : \"total_ht\" = « Total HT », \"total_tva\" = « Total TVA », \"total_ttc\" = « Net à payer » ou « Total TTC ». Si cette case manque : un seul « Sub total » sur toute la facture est le total HT ; s'il y en a plusieurs, mets \"total_ht\" à null (n'additionne rien).",
+        "Autoliquidation : quand la facture porte une mention d'autoliquidation de la TVA et une TVA à 0, mets \"taux_tva\": 0 sur chaque ligne et \"total_tva\": 0, même si une colonne imprime « Autoliquidé 20 % » ; sans cette mention, ne mets pas de taux que la facture n'imprime pas.",
+        "Un avoir (titre « AVOIR » ou « Avoir », numéro qui commence par « AV ») : totaux et montants des lignes NÉGATIFS ; ne dis jamais à quelle facture il se rapporte.",
+        "Ajoute la clé \"adresse_travaux\" : le texte de l'encadré « Adresse travaux : … », ou de la mention « Chantier <nom>, <ville> », tel qu'imprimé, sur une seule ligne ; null s'il n'y en a pas. C'est un indice : ne choisis jamais un chantier.",
+        "Ajoute la clé \"avertissements\" : une liste de codes ; mets \"annulee_remplacee\" si la facture porte la mention « annulé et remplacé » (même écrite à la main) ; sinon une liste vide ; aucun autre texte."
+      ],
+      "regles": [
+        {
+          "code": "reconnaissance",
+          "nom": "Reconnaissance",
+          "quoi": "Reconnu seulement par son SIREN (lu, ou écrit comme un numéro isolé), jamais par son nom.",
+          "depuis": "2026-12-22",
+          "ref": "PR Armafer"
+        },
+        {
+          "code": "scans_relus",
+          "nom": "Scans relus avec sa consigne",
+          "quoi": "Un scan dont la lecture donne son SIREN est relu une fois avec sa consigne ; gardé seulement si juste, avec même numéro, même date, mêmes totaux.",
+          "depuis": "2026-12-22",
+          "ref": "PR Armafer"
+        },
+        {
+          "code": "postes",
+          "nom": "Un poste, une ligne",
+          "quoi": "Un poste (bloc de rangées) = une ligne : intitulé seul, quantité restante, prix du « T= », montant de la colonne Montant HT (le restant, pas le total).",
+          "depuis": "2026-12-22",
+          "ref": "PR Armafer"
+        },
+        {
+          "code": "titres_sections",
+          "nom": "Titres de section",
+          "quoi": "Une bande grise (« Infrastructures ») est un titre : jamais une ligne, jamais ajouté à la désignation.",
+          "depuis": "2026-12-22",
+          "ref": "PR Armafer"
+        },
+        {
+          "code": "totaux",
+          "nom": "Totaux",
+          "quoi": "Le total se lit dans la case du bas (« Total HT », « Net à payer ») ; « Sub total » n'est ni une ligne ni le total.",
+          "depuis": "2026-12-22",
+          "ref": "PR Armafer"
+        },
+        {
+          "code": "autoliquidation",
+          "nom": "Autoliquidation",
+          "quoi": "Avec la mention d'autoliquidation et une TVA à 0 : taux 0 sur chaque ligne ; sans la mention, aucun taux inventé.",
+          "depuis": "2026-12-22",
+          "ref": "PR Armafer"
+        },
+        {
+          "code": "avoir",
+          "nom": "Avoir",
+          "quoi": "Un avoir (« AVOIR », numéro « AV… ») est lu en négatif ; jamais rattaché à une facture par supposition.",
+          "depuis": "2026-12-22",
+          "ref": "PR Armafer"
+        },
+        {
+          "code": "adresse_travaux",
+          "nom": "Adresse des travaux",
+          "quoi": "L'adresse des travaux (ou « Chantier <nom>, <ville> ») est gardée telle qu'imprimée comme indice ; jamais un chantier choisi d'office ; pas encore affichée.",
+          "depuis": "2026-12-22",
+          "ref": "PR Armafer"
+        },
+        {
+          "code": "autres_documents",
+          "nom": "Pages d'autres documents",
+          "quoi": "Les pages d'un autre émetteur et l'annexe « Avancement » sont ignorées.",
+          "depuis": "2026-12-22",
+          "ref": "PR Armafer"
+        },
+        {
+          "code": "annulee_remplacee",
+          "nom": "Annulée et remplacée",
+          "quoi": "Une mention « annulé et remplacé » (même manuscrite) donne un avertissement ; rien n'est bloqué, la personne décide.",
+          "depuis": "2026-12-22",
+          "ref": "PR Armafer"
+        },
+        {
+          "code": "cadres_lignes",
+          "nom": "Cadres jaunes des postes",
+          "quoi": "Sur le PDF texte, un cadre par poste, de l'intitulé à la colonne Montant HT, montants coupés recollés ; sans preuve complète, la règle commune.",
+          "depuis": "2026-12-22",
+          "ref": "PR Armafer"
+        },
+        {
+          "code": "consigne_ia",
+          "nom": "Consigne à l'IA",
+          "quoi": "L'IA reçoit une consigne propre : postes, titres de section, totaux, autoliquidation, avoir, adresse des travaux, mention « annulé et remplacé ».",
+          "depuis": "2026-12-22",
+          "ref": "PR Armafer"
+        }
+      ],
+      "depuis": "2026-12-22"
+    },
+    {
       "id": "dako",
       "nom": "Dako",
       "reconnu_par": [

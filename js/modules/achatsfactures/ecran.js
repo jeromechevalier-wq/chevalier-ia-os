@@ -186,6 +186,9 @@ async function fenetreFiltres(criteres, valeurs, listes, magasin, groupe = null,
   return null;
 }
 
+/** L'adresse affichée par le navigateur (null hors navigateur : tests sans page). */
+const adresseActuelle = () => (typeof location === 'undefined' ? null : location.hash);
+
 /** Monte l'écran dans `conteneur`. Renvoie la fonction d'arrêt (la réponse tardive d'un écran quitté est ignorée). */
 /** `filtre` (A21) : dernier segment de l'adresse (`a-examiner` = « Statut : À valider » déjà posé, ouvert depuis « Factures en cours » du menu).
  * `vues` (PR P2, page facture-dev ; P6 : la liste elle-même) : { vueId, etatDepart = null, surEtat = null, avis = null, aVues, ouvrirLigne = null } allume le mode « vues » : le titre est le bouton « Vue ▾ », la phrase remplace le compteur,
@@ -228,12 +231,19 @@ export function rendreEcran(conteneur, { filtre = null, vues = null, memoire = m
   const DELAI_RECHERCHE = 400;
   let minuterieAdresse = null;
   let rechercheVue = criteres.recherche; // la recherche à la dernière synchronisation : un changement = une frappe (écriture différée)
+  // L'adresse que CET écran tient (celle de son ouverture, puis celles qu'il écrit lui-même). Une autre adresse = quelqu'un d'autre a changé de page (lien tapé, menu,
+  // retour arrière), même si l'événement « hashchange » n'est pas encore arrivé : la liste ne l'écrase jamais (22/12/2026, cause du test P6.9 instable : la lecture
+  // de l'ancienne vue finissait entre le changement d'adresse et son événement, remettait son adresse, et la nouvelle vue ne s'affichait pas).
+  let adresseTenue = adresseActuelle();
+  const tenirAdresse = () => { adresseTenue = adresseActuelle(); };
   function ecrireAdresse() {
     if (minuterieAdresse !== null) { clearTimeout(minuterieAdresse); minuterieAdresse = null; }
     if (!adr || !vivant || etatAcces !== 'connecte' || lecture !== 'ok') return;
     const s = segments(); // l'adresse actuelle est-elle encore celle de la liste ? (jamais d'écriture par-dessus une autre page)
     if (s[0] !== 'achatsfactures' || (s[1] !== 'liste' && s[1] !== 'dev')) return;
+    if (adresseActuelle() !== adresseTenue) return; // jamais par-dessus une adresse arrivée d'ailleurs (autre vue de la même liste, lien reçu) : l'écran qui la suit va s'afficher
     remplacerAdresse(adresseDeVue(vueId, vues.aVues), { requete: requeteDeEtat(etatCourant()) });
+    tenirAdresse();
   }
   /** Écrit tout de suite une écriture d'adresse en attente (avant d'ouvrir une facture, à la sortie du champ de recherche, à Entrée). */
   function purgerAdresse() { if (minuterieAdresse !== null) ecrireAdresse(); }
@@ -530,6 +540,7 @@ export function rendreEcran(conteneur, { filtre = null, vues = null, memoire = m
     vueId = v.etat.vue; criteres = { ...CRITERES_VIDES, ...JSON.parse(JSON.stringify(v.etat.filtresAjoutes)), recherche: '' }; tri = { ...v.etat.tri };
     majChampRecherche(); montrerErreurAction(null);
     remplacerAdresse(adresseDeVue(vueId, vues.aVues)); // l'adresse reste celle de la vue fournie de départ (une vue de la personne n'a pas d'adresse)
+    tenirAdresse();
     majTitre(); rendre();
     zoneTitre.querySelector('button')?.focus();
   }
@@ -541,6 +552,7 @@ export function rendreEcran(conteneur, { filtre = null, vues = null, memoire = m
     vueId = e.vue; criteres = { ...CRITERES_VIDES };
     majChampRecherche(); montrerErreurAction(null);
     remplacerAdresse(adresseDeVue(id, vues.aVues)); // aucune entrée d'historique en plus ; l'écran se redessine lui-même
+    tenirAdresse();
     majTitre(); rendre();
     zoneTitre.querySelector('button')?.focus();
   }
@@ -560,6 +572,7 @@ export function rendreEcran(conteneur, { filtre = null, vues = null, memoire = m
     if (dev) vues.surEtat?.(etatCourant());
     boutonAjout.disabled = etatAcces !== 'connecte';
     if (!dev) remplir(bascule, basculeVues({ vues: VUES, courante: vue, surChangement: changerVue }));
+    // (Ancienne liste, en sommeil : cette écriture n'a pas la garde de l'adresse tenue ; elle ne part que d'un geste de la personne sur l'écran affiché.)
     if (filtreAdresse && !filtreEncorePose(criteres)) { filtreAdresse = false; remplacerAdresse(ROUTE_LISTE); } // filtre de l'adresse éteint (pastille, « Tout effacer », fenêtre « Filtres »)
     const pret = etatAcces === 'connecte' && lecture === 'ok';
     if (pret) synchroniserAdresse();

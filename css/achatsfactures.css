@@ -262,6 +262,8 @@ html body .examiner-bloc .tableau-tres-serre table.tableau-lignes td[data-libell
 .corr-suggestion:empty { display: none; }
 .corr-boutons { display: flex; flex-wrap: wrap; gap: var(--esp-3); }
 .corr-rouvrir { display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-3); font-size: var(--fs-menu); }
+/* A4 (22/12/2026, dessin page 05) : l'avertissement d'une facture qui compte, dans la case ouverte (fond orange pâle, le triangle et le mot portent le sens). */
+.corr-avertissement-compte { display: flex; align-items: flex-start; gap: var(--esp-2); margin: var(--esp-2) 0 0; padding: var(--esp-2) var(--esp-3); border-inline-start: 3px solid var(--attention); border-radius: var(--rayon-petit); background: color-mix(in srgb, var(--attention) 15%, transparent); font-size: var(--fs-menu); }
 .corr-cellule { width: 1%; white-space: nowrap; }
 /* La colonne du crayon reste la plus étroite possible : les montants gardent leur place (aucun tableau coupé, aucun montant sur deux lignes). */
 html body .examiner-bloc table.tableau-lignes th.corr-cellule, html body .examiner-bloc table.tableau-lignes td.corr-cellule { padding-inline: 0 2px; }
@@ -376,6 +378,13 @@ button.etape-rond { cursor: pointer; }
 .etape-radio.coche { background: var(--accent-trait); box-shadow: inset 0 0 0 2px var(--panneau); }
 .etape-rond-groupe { display: inline-flex; align-items: center; gap: var(--esp-1); }
 .etape-rond-manque { color: var(--texte2); font-size: var(--fs-menu); }
+/* A4 (22/12/2026, dessin page 02) : le nombre du bouton « 1 · Contrôles » : orange avec un triangle s'il reste des points, vert avec la coche sinon (le mot dit toujours le sens). */
+.etape-controles-nombre { display: inline-flex; align-items: center; gap: var(--esp-1); padding: 0 var(--esp-2); border-radius: 999px; font-size: var(--fs-micro); font-weight: var(--poids-moyen); }
+.etape-controles-nombre.a-verifier { background: color-mix(in srgb, var(--attention) 20%, transparent); color: var(--attention); }
+.etape-controles-nombre.tout-va-bien { background: color-mix(in srgb, var(--succes) 20%, transparent); color: var(--succes); }
+.etape-coche { display: inline-flex; color: var(--succes); }
+/* A4 : la phrase « Cette facture compte … depuis le … » de la carte « Nos contrôles » (dessin page 02). */
+.phrase-comptage { margin: var(--esp-2) 0; }
 .etape-menu-libelle { display: block; }
 .etape-menu-sous-titre { display: block; color: var(--texte2); font-size: var(--fs-micro); }
 .etape-destination .etape-reprise { display: block; }

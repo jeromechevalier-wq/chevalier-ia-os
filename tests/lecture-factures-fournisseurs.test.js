@@ -72,7 +72,7 @@ describe('3. Règles propres à un fournisseur (SIMC)', () => {
     const { readFileSync } = await import('node:fs');
     const dossier = new URL('../functions/src/base/lecture-factures/fournisseurs/', import.meta.url);
     assert.match(readFileSync(new URL('simc.js', dossier), 'utf8').split('\n').slice(0, 3).join('\n'), /CODE SPÉCIFIQUE AU FOURNISSEUR SIMC/);
-    assert.deepEqual(REGLES_FOURNISSEURS.map((r) => r.id), ['simc', 'denier', 'sylvestre', 'durance', 'lafarge', 'dmbp', 'abram', 'wurth', 'glc', 'dako', 'mycoop', 'fournisseur-facturx']);
+    assert.deepEqual(REGLES_FOURNISSEURS.map((r) => r.id), ['simc', 'denier', 'sylvestre', 'durance', 'lafarge', 'dmbp', 'abram', 'wurth', 'glc', 'dako', 'mycoop', 'armafer', 'fournisseur-facturx']);
   });
   test('3.2 choisie par le nom lu (ou le SIREN d\'une règle), sans effet sur un autre fournisseur', () => {
     assert.equal(regleDuFournisseur({ nom: 'SIMC SAS' })?.id, 'simc');

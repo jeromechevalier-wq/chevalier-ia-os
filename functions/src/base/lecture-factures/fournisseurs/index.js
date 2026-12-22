@@ -2,7 +2,8 @@
 // Une règle ne s'applique que si le fournisseur est reconnu : son SIREN (champ lu, ou écrit dans le texte comme un numéro isolé), un en-tête propre à ses factures (pour un vendeur d'un autre
 // pays de l'Union européenne, sans SIREN : son numéro de TVA imprimé, liste `tvasUe`), ou son nom quand c'est
 // le champ « fournisseur » d'un XML Factur-X. Jamais un mot n'importe où dans le texte. Sinon la lecture est exactement celle de tout le monde (test dédié).
-// Une règle peut fournir `lire(pages)` (lecture par code, sans IA) et une consigne pour les appels à l'IA. Un PDF scanné (sans texte) n'a pas de règle.
+// Une règle peut fournir `lire(pages)` (lecture par code, sans IA) et une consigne pour les appels à l'IA. Un PDF scanné (sans texte) n'a pas de règle avant sa lecture ; une règle qui déclare
+// `relireLesScans` est reconnue APRÈS la première lecture d'un scan, par le SIREN lu seulement, et le moteur relit alors le scan une fois avec sa consigne (moteur.js, `regleDuScanLu`).
 import simc from './simc.js';
 import denier from './denier.js';
 import sylvestre from './sylvestre.js';
@@ -14,9 +15,10 @@ import wurth from './wurth.js';
 import glc from './glc.js';
 import dako from './dako.js';
 import mycoop from './mycoop.js';
+import armafer from './armafer.js';
 import fournisseurFacturX from './fournisseur-facturx.js';
 
-export const REGLES_FOURNISSEURS = Object.freeze([simc, denier, sylvestre, durance, lafarge, dmbp, abram, wurth, glc, dako, mycoop, fournisseurFacturX]);
+export const REGLES_FOURNISSEURS = Object.freeze([simc, denier, sylvestre, durance, lafarge, dmbp, abram, wurth, glc, dako, mycoop, armafer, fournisseurFacturX]);
 
 const normaliser = (s) => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const chiffres = (s) => String(s ?? '').replace(/\D/g, '');

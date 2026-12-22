@@ -47,42 +47,39 @@ const poserRejet = ({ ligne, facture }) => {
   if (ligne) window.__faux.rejets = [ligne];
 };
 
-test('C8 l’étiquette d’état en tête de la fiche est le mot de etatAffiche : À traiter, En cours, Traitée, Rejetée (elle remplace les deux anciens badges)', async ({ page }) => {
+// A4 « fiche sans Rouvrir » (22/12/2026, FS-4, décision du propriétaire) : une seule étiquette reste en tête de la fiche, « Rejetée ». « À traiter », « En cours » et
+// « Traitée » ne s'affichent plus (ni en tête, ni dans une carte « Décision », retirée). Ces deux tests remplacent les C8 d'avant (mot de etatAffiche pour chaque état).
+test('C8 FS-4 l’étiquette en tête de la fiche : seulement « Rejetée » (plus de « À traiter », « En cours » ni « Traitée »)', async ({ page }) => {
   await demarrer(page, 'a1', () => { window.__faux.etatsIa = { a14: { cases_decidees: 1 }, h1: { cases_decidees: 2 } }; });
-  await expect(etiquette(page)).toHaveText('À traiter');
-  await expect(etiquette(page)).toHaveClass(/badge-attention/);
-  await capturer(page, 'C8-etat-a-traiter');
+  await expect(etiquette(page)).toHaveCount(0);
+  await capturer(page, 'C8-sans-etiquette-a-traiter');
   await aller(page, 'achatsfactures/examiner/a14');
   await attendreFiche(page, 'a14');
-  await expect(etiquette(page)).toHaveText('En cours');
-  await expect(etiquette(page)).toHaveClass(/badge-info/);
-  await capturer(page, 'C8-etat-en-cours');
+  await expect(etiquette(page)).toHaveCount(0);
   await aller(page, 'achatsfactures/examiner/h1');
   await attendreFiche(page, 'h1');
-  await expect(etiquette(page)).toHaveText('Traitée');
-  await expect(etiquette(page)).toHaveClass(/badge-succes/);
-  // Le second badge (bloc « Décision ») dit le même mot, sans « malgré alerte ».
-  await expect(decision(page).locator('[data-role="decision-prise"] .badge')).toHaveText('Traitée');
-  await capturer(page, 'C8-etat-traitee');
+  await expect(etiquette(page)).toHaveCount(0);
+  await expect(decision(page).locator('[data-role="decision-prise"]')).toHaveCount(0); // la carte « Décision » est retirée
+  await capturer(page, 'C8-sans-etiquette-qui-compte');
   await aller(page, 'achatsfactures/examiner/h2');
   await attendreFiche(page, 'h2');
   await expect(etiquette(page)).toHaveText('Rejetée');
   await expect(etiquette(page)).toHaveClass(/badge-retard/);
   await capturer(page, 'C8-etat-rejetee');
   // Aucun des anciens mots dans l'en-tête ni dans la décision.
-  for (const mot of ['À valider', 'Acceptée', 'Refusée']) await expect(page.locator('.page-examiner .compteur-liste, [data-bloc="decision"]').getByText(mot, { exact: true })).toHaveCount(0);
+  for (const mot of ['À valider', 'Acceptée', 'Refusée', 'À traiter', 'En cours', 'Traitée']) await expect(page.locator('.page-examiner .compteur-liste, [data-bloc="decision"]').getByText(mot, { exact: true })).toHaveCount(0);
 });
 
-test('C8 repli : base sans la vue de l’état, ou lecture en panne : le mot tiré du statut seul (jamais « En cours », jamais une case vide)', async ({ page }) => {
-  await demarrer(page, 'a14'); // vue absente (404) : a14 aurait une case décidée, on ne peut pas le savoir
-  await expect(etiquette(page)).toHaveText('À traiter');
+test('C8 repli : base sans la vue de l’état, ou lecture en panne : « Rejetée » reste, aucune autre étiquette, jamais une case vide', async ({ page }) => {
+  await demarrer(page, 'a14'); // vue absente (404)
+  await expect(etiquette(page)).toHaveCount(0);
   await aller(page, 'achatsfactures/examiner/h1');
   await attendreFiche(page, 'h1');
-  await expect(etiquette(page)).toHaveText('Traitée');
+  await expect(etiquette(page)).toHaveCount(0);
   await faux(page, () => { window.__faux.etatsIa = { a14: { cases_decidees: 1 } }; window.__faux.etatIaEnPanne = true; });
   await aller(page, 'achatsfactures/examiner/a14');
   await attendreFiche(page, 'a14');
-  await expect(etiquette(page)).toHaveText('À traiter');
+  await expect(etiquette(page)).toHaveCount(0);
   await aller(page, 'achatsfactures/examiner/h2');
   await attendreFiche(page, 'h2');
   await expect(etiquette(page)).toHaveText('Rejetée');
@@ -148,14 +145,18 @@ test('C9 sans explication : « Explication : – ⓘ » et sa bulle ; avec une p
   await expect(explication).toHaveText('Explication : IBAN inconnu du fournisseur, facture de 100,00 €.');
 });
 
-test('C10 les cases « Agence du fournisseur » et « Chantier » sont grisées, « non modifiable » : « – ⓘ » sans valeur, la valeur gardée sinon ; le reste de la fiche ne change pas', async ({ page }) => {
+// A4 « fiche sans Rouvrir » (22/12/2026, FS-5) : la case « Agence » grisée est passée dans « La facture » (même rendu, mêmes bulles) ; « Chantier » reste sous le bandeau.
+const caseAgenceRejetee = (page) => page.locator('[data-bloc="champs"] [data-champ="agence"]');
+test('C10 FS-5 les cases « Agence » (dans « La facture ») et « Chantier » sont grisées, « non modifiable » : « – ⓘ » sans valeur, la valeur gardée sinon ; le reste de la fiche ne change pas', async ({ page }) => {
   await demarrer(page, 'h2', poserRejet, { ligne: rejetDe({ motif_type: 'erreur', motif_refus: 'Erreur : mauvais montant.' }) });
-  for (const [cle, titre] of [['agence', 'Agence du fournisseur'], ['chantier', 'Chantier']]) {
-    await expect(uneCase(page, cle).locator('h2')).toHaveText(`${titre} non modifiable`);
-    await expect(uneCase(page, cle).locator('[data-role="non-modifiable"]')).toHaveText('non modifiable');
-    await expect(uneCase(page, cle).locator('[data-role="valeur-gardee"] [data-role="donnee-manquante"]')).toHaveCount(1);
-    await expect(uneCase(page, cle).locator('[data-role="info"]')).toHaveAttribute('aria-label', /Facture rejetée : rien à affecter\. « Annuler le rejet » la remet dans la liste\./);
+  for (const [zone, titre] of [[caseAgenceRejetee(page), 'Agence'], [uneCase(page, 'chantier'), 'Chantier']]) {
+    await expect(zone.locator('h2, .etiquette').first()).toHaveText(`${titre} non modifiable`);
+    await expect(zone.locator('[data-role="non-modifiable"]')).toHaveText('non modifiable');
+    await expect(zone.locator('[data-role="valeur-gardee"] [data-role="donnee-manquante"]')).toHaveCount(1);
+    await expect(zone.locator('[data-role="info"]')).toHaveAttribute('aria-label', /Facture rejetée : rien à affecter\. « Annuler le rejet » la remet dans la liste\./);
   }
+  await expect(uneCase(page, 'agence')).toHaveCount(0);
+  await expect(caseAgenceRejetee(page).locator('[data-action="corriger"], input')).toHaveCount(0);
   // Rien ne se saisit ni ne se décide dans ces cases ; le reste de la fiche est là, comme avant.
   await expect(decision(page).locator('input, select, textarea')).toHaveCount(0);
   await expect(decision(page).locator('[data-action="accepter"], [data-action="rejeter"], [data-action="rouvrir"]')).toHaveCount(0);
@@ -169,7 +170,7 @@ test('C10 les cases « Agence du fournisseur » et « Chantier » sont grisées,
   await attendreFiche(page, 'a1');
   await aller(page, 'achatsfactures/examiner/h2');
   await attendreFiche(page, 'h2');
-  await expect(uneCase(page, 'agence').locator('[data-role="valeur-gardee"]')).toContainText('Agence Nord');
+  await expect(caseAgenceRejetee(page).locator('[data-role="valeur-gardee"]')).toContainText('Agence Nord');
   await expect(uneCase(page, 'chantier').locator('[data-role="valeur-gardee"]')).toContainText('Villa Orvaline');
   await expect(page.locator('[data-role="cases-rejetees"] [data-role="donnee-manquante"]')).toHaveCount(0);
   await expect(decision(page).locator('input, select, textarea')).toHaveCount(0);
@@ -177,7 +178,7 @@ test('C10 les cases « Agence du fournisseur » et « Chantier » sont grisées,
   await capturer(page, 'C10-cases-grisees-valeurs-colonne', decision(page));
 });
 
-test('C11 la fenêtre « Annuler le rejet » : textes, phrase obligatoire, « Garder le rejet », erreurs dans la fenêtre, puis « Rejet annulé : la facture est « … » »', async ({ page }) => {
+test('C11 FS-11 la fenêtre « Annuler le rejet » : textes, phrase obligatoire, « Garder le rejet », erreurs dans la fenêtre, puis « Rejet annulé. »', async ({ page }) => {
   await demarrer(page, 'h2', (ligne) => {
     Object.assign(window.__faux.factures.find((f) => f.id === 'h2'), { decide_par: 'test@exemple.example' });
     window.__faux.rejets = [ligne]; window.__faux.etatsIa = { h2: { cases_decidees: 1 } };
@@ -185,7 +186,7 @@ test('C11 la fenêtre « Annuler le rejet » : textes, phrase obligatoire, « Ga
   await bandeau(page).locator('[data-action="annuler-rejet"]').click();
   const f = page.getByRole('dialog');
   await expect(f.getByRole('heading')).toHaveText('Annuler le rejet');
-  await expect(f.locator('[data-role="consigne-annulation"]')).toHaveText('La facture revient dans la liste : « À traiter », « En cours » ou « Traitée » selon ses cases (une facture dont l’agence était choisie peut revenir « Traitée »). Le rejet reste dans le journal.');
+  await expect(f.locator('[data-role="consigne-annulation"]')).toHaveText('La facture revient dans la liste, avec son agence et son chantier d’avant. Le rejet reste dans l’historique.');
   await expect(f.locator('label.bloc-champ > span')).toHaveText('Pourquoi ? (de 3 à 500 caractères)');
   const valider = f.getByRole('button', { name: 'Annuler le rejet' });
   const garder = f.getByRole('button', { name: 'Garder le rejet' });
@@ -221,12 +222,12 @@ test('C11 la fenêtre « Annuler le rejet » : textes, phrase obligatoire, « Ga
   await valider.click();
   await expect(f.locator('[data-erreur="fenetre"]')).toHaveText('Cette facture vient de changer : recharge la page.');
   expect(await statut(page, 'h2')).toBe('refusee');
-  // Réussite : la fiche redevient celle d'une facture à traiter, avec son mot d'état relu (une case décidée : « En cours »).
+  // Réussite : la fiche redevient celle d'une facture à traiter (A4 : plus de mot d'état ; « Rejet annulé. »).
   await faux(page, () => { window.__faux.refusAnnulation = null; });
   await valider.click();
   await expect(f).toHaveCount(0);
-  await expect(page.locator('.toast').filter({ hasText: 'Rejet annulé' })).toHaveText('Rejet annulé : la facture est « En cours »');
-  await expect(etiquette(page)).toHaveText('En cours');
+  await expect(page.locator('.toast').filter({ hasText: 'Rejet annulé' })).toHaveText('Rejet annulé.');
+  await expect(etiquette(page)).toHaveCount(0);
   await expect(bandeau(page)).toHaveCount(0);
   await expect(page.locator('[data-role="cases-rejetees"]')).toHaveCount(0);
   expect(await statut(page, 'h2')).toBe('a_valider');
@@ -234,21 +235,22 @@ test('C11 la fenêtre « Annuler le rejet » : textes, phrase obligatoire, « Ga
   await capturer(page, 'C11-rejet-annule');
 });
 
-test('C11 l’agence ou le chantier d’avant n’est plus disponible : la phrase de la porte ; base sans l’état calculé : « À traiter »', async ({ page }) => {
+test('C11 FS-11 l’agence ou le chantier d’avant n’est plus disponible : la phrase de la porte ; aucune étiquette d’état ensuite', async ({ page }) => {
   await demarrer(page, 'h2', (ligne) => { window.__faux.rejets = [ligne]; window.__faux.raisonAnnulation = 'agence_inactive'; }, rejetDe({ motif_type: 'erreur', motif_refus: 'Erreur : mauvais montant.' }));
   await bandeau(page).locator('[data-action="annuler-rejet"]').click();
   const f = page.getByRole('dialog');
   await f.locator('[data-champ="phrase-annulation"]').fill('Le montant était bon.');
   await f.getByRole('button', { name: 'Annuler le rejet' }).click();
-  await expect(page.locator('.toast').filter({ hasText: 'Rejet annulé' })).toHaveText('Rejet annulé : l’agence ou le chantier d’avant n’est plus disponible, la facture est « À traiter ».');
-  await expect(etiquette(page)).toHaveText('À traiter');
+  await expect(page.locator('.toast').filter({ hasText: 'Rejet annulé' })).toHaveText('Rejet annulé. L’agence ou le chantier d’avant n’est plus disponible : choisis-les à nouveau.');
+  await expect(etiquette(page)).toHaveCount(0);
   await capturer(page, 'C11-rejet-annule-indisponible');
 });
 
-test('C12 plus d’« Archiver / Désarchiver » ni de « sors-la des archives » sur la fiche ; « Rouvrir » reste sur une facture à agence choisie, pas sur une rejetée', async ({ page }) => {
+// A4 « fiche sans Rouvrir » (22/12/2026, FS-7) : plus de « Rouvrir la facture » sur une facture qui compte non plus ; « Rejeter » reste.
+test('C12 FS-7 plus d’« Archiver / Désarchiver » ni de « sors-la des archives » sur la fiche ; plus de « Rouvrir la facture » (qui compte ou rejetée)', async ({ page }) => {
   await demarrer(page, 'h1'); // agence choisie
-  await expect(decision(page).locator('[data-action="rouvrir"]')).toBeVisible();
-  await expect(decision(page).locator('[data-action="rejeter"]')).toBeVisible();
+  await expect(page.locator('.page-examiner [data-action="rouvrir"]')).toHaveCount(0);
+  await expect(page.locator('.page-examiner [data-action="rejeter"]')).toBeVisible();
   await expect(page.locator('.page-examiner [data-action="archiver"], .page-examiner [data-action="desarchiver"]')).toHaveCount(0);
   for (const mot of ['Archiver', 'Désarchiver', 'archives']) await expect(page.locator('.page-examiner').getByText(mot)).toHaveCount(0);
   await capturer(page, 'C12-fiche-agence-choisie');

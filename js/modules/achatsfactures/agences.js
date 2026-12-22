@@ -43,11 +43,24 @@ export const phraseChantierFerme = (c) => {
 /** Morceaux d'adresse qui ne sont pas une ville (bâtiment, lot, zone d'activité, pays). */
 const PAS_UNE_VILLE = /^(bat|batiment|lot|zone|za|zi|france)\b/;
 
-/** Ville de l'adresse lue sur la facture : le texte qui suit un code postal à 5 chiffres, sinon null. */
+/** AD3 : un nombre de 5 chiffres précédé de « CS », « BP », « TSA », « Cedex » ou « boîte postale » est un numéro de boîte postale, jamais un code postal
+ *  (même règle que `codesPostauxDe` de la lecture, functions/src/base/lecture-factures/moteur.js ; un test compare les deux). */
+const AVANT_BOITE_POSTALE = /(?:\b(?:cs|b\.?\s?p\.?|tsa|cedex)|bo[iî]te postale)\s*[:.°n]*\s*$/i;
+
+/** Le code postal et la ville d'une adresse en une ligne : le premier code postal à 5 chiffres suivi d'un texte (jamais un numéro de boîte postale), sinon null. */
+export function lieuDeAdresse(adresse) {
+  const t = String(adresse ?? '');
+  for (const m of t.matchAll(/\b(\d{5})\s+([^,;\n\d]+)/g)) {
+    if (AVANT_BOITE_POSTALE.test(t.slice(Math.max(0, m.index - 20), m.index))) continue;
+    const v = m[2].trim();
+    if (v) return { code_postal: m[1], ville: v };
+  }
+  return null;
+}
+
+/** Ville de l'adresse lue sur la facture : le texte qui suit un code postal à 5 chiffres (jamais un numéro de boîte postale : AD3), sinon null. */
 export function villeDeAdresse(adresse) {
-  const m = /\b\d{5}\s+([^,;\n\d]+)/.exec(adresse ?? '');
-  const v = m?.[1].trim();
-  return v || null;
+  return lieuDeAdresse(adresse)?.ville ?? null;
 }
 
 /** Ville d'un chantier, tirée de son adresse : le texte après le code postal, sinon le dernier segment après une virgule, sinon null. « Cedex 03 » est retiré ; bât, lot, zone, ZA, ZI, France ne sont pas des villes. */
@@ -140,6 +153,11 @@ export function optionsAgences(toutes) {
  * Seules les agences actives sont proposées : une agence fusionnée est remplacée par sa cible. `memeFournisseur` null (lecture en échec ou limite atteinte) : la règle 4 est sautée, on ne devine jamais.
  */
 export function preselectionAgence(extraction, agences, memeFournisseur = null) {
+  return preselectionAgenceAvecRegle(extraction, agences, memeFournisseur)?.id ?? null;
+}
+
+/** La même règle que `preselectionAgence`, qui dit en plus PAR QUELLE règle (1 à 4) l'agence est trouvée : { id, regle } ou null. AD3 : le secours par le SIRET range la règle. */
+export function preselectionAgenceAvecRegle(extraction, agences, memeFournisseur = null) {
   const actives = agencesProposables(agences);
   const effective = (a) => { const e = agenceEffective(a, agences); return actives.some((x) => x.id === e.id) ? e : null; };
   const siretLu = String(extraction?.fournisseur?.siret ?? '').replace(/\D/g, '');
@@ -149,7 +167,7 @@ export function preselectionAgence(extraction, agences, memeFournisseur = null) 
   if (siretLu.length === 14) {
     const a = agences.find((x) => x.siret === siretLu);
     const e = a ? effective(a) : null;
-    if (e) return e.id;
+    if (e) return { id: e.id, regle: 1 };
   }
   if (!sirenLu) return null;
   // SIRET de 14 chiffres lu mais inconnu : le prix dépend de l'agence, on ne propose jamais une agence au SIRET différent (seules les agences sans SIRET restent possibles).
@@ -161,10 +179,10 @@ export function preselectionAgence(extraction, agences, memeFournisseur = null) 
   const adresse = normaliser(villeLue ?? adresseBrute);
   if (adresse) {
     const memeVille = duSiren.filter((a) => { const v = normaliser(a.ville ?? ''); return v !== '' && ` ${adresse} `.includes(` ${v} `); });
-    if (memeVille.length === 1) return memeVille[0].id;
+    if (memeVille.length === 1) return { id: memeVille[0].id, regle: 2 };
   }
   // 3. une seule agence pour ce SIREN
-  if (duSiren.length === 1) return duSiren[0].id;
+  if (duSiren.length === 1) return { id: duSiren[0].id, regle: 3 };
   // 4. dernière agence utilisée par une facture acceptée du même SIREN
   if (memeFournisseur) {
     const dernieres = memeFournisseur
@@ -173,11 +191,138 @@ export function preselectionAgence(extraction, agences, memeFournisseur = null) 
     for (const f of dernieres) {
       const a = agences.find((x) => x.id === f.etablissement_id);
       const e = a ? effective(a) : null;
-      if (e && sirenDeAgence(e) === sirenLu && !(siretLu.length === 14 && e.siret)) return e.id;
+      if (e && sirenDeAgence(e) === sirenLu && !(siretLu.length === 14 && e.siret)) return { id: e.id, regle: 4 };
     }
   }
   // 5. vide
   return null;
+}
+
+// ------------------------------------------------------------------ AD3 : l'agence trouvée par le logiciel d'après le DÉPÔT imprimé (22/12/2026)
+/** Une ville comparable : sans casse, accents, tirets ni apostrophes, sans « Cedex … » ni « France » ; « St » = « Saint », « Ste » = « Sainte ».
+ *  MÊME règle que `villeComparable` de la lecture (functions/src/base/lecture-factures/moteur.js) : un test compare les deux sur les mêmes cas. */
+export const villeComparable = (v) => normaliser(String(v ?? '').replace(/['’`]/g, ''))
+  .replace(/\bcedex\b(?: \d+)?/g, ' ').replace(/\bfrance\b/g, ' ').replace(/\bste\b/g, 'sainte').replace(/\bst\b/g, 'saint').replace(/\s+/g, ' ').trim();
+
+/** Deux villes sont-elles la même (comparées par `villeComparable`) ? Une ville vide n'est jamais la même qu'une autre. */
+export function memeVille(a, b) {
+  const x = villeComparable(a);
+  return x !== '' && x === villeComparable(b);
+}
+
+/** Une agence est-elle au lieu du dépôt ? Même ville ET, si l'agence a un code postal, le même code postal (deux communes du même nom ne se confondent pas). */
+export const agenceAuDepot = (agence, depot) => memeVille(agence?.ville, depot?.ville) && (!agence?.code_postal || agence.code_postal === depot?.code_postal);
+
+/** Les raisons rangées par le logiciel (liste fermée de la migration 149). */
+export const RAISONS_AGENCE_TROUVEE = Object.freeze(['depot_une_agence', 'siret_secours']);
+export const RAISONS_AGENCE_ABSTENTION = Object.freeze(['depot_plusieurs_agences', 'depot_sans_agence', 'agences_sans_ville', 'pas_de_depot_ni_siret', 'siret_plusieurs_villes', 'fournisseur_sans_agence']);
+export const RAISONS_AGENCE = Object.freeze([...RAISONS_AGENCE_TROUVEE, ...RAISONS_AGENCE_ABSTENTION]);
+/** Longueur maximale d'un texte imprimé rangé dans la preuve. */
+export const PREUVE_TEXTE_MAX = 300;
+
+/** Un texte imprimé, mis au propre pour la preuve : retours à la ligne et caractères de contrôle retirés, espaces resserrés, 300 caractères au plus ; vide : null. */
+export function textePreuve(v) {
+  if (v === null || v === undefined) return null;
+  const t = String(v).replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ').replace(/\s+/g, ' ').trim();
+  return t ? Array.from(t).slice(0, PREUVE_TEXTE_MAX).join('').trim() : null;
+}
+
+/** Le dépôt lu sur la facture, s'il est sûr : { code_postal (5 chiffres), ville (avec une lettre), adresse } ; sinon null (clé absente, null, ou mal formé). */
+export function depotLu(extraction) {
+  const d = extraction?.depot;
+  if (!d || typeof d !== 'object' || Array.isArray(d)) return null;
+  const cp = String(d.code_postal ?? '').replace(/\s/g, '');
+  const ville = textePreuve(d.ville);
+  if (!/^\d{5}$/.test(cp) || !ville || !/\p{L}/u.test(ville)) return null;
+  return { code_postal: cp, ville, adresse: textePreuve(d.adresse) };
+}
+
+/**
+ * Les villes de dépôt vues pour chaque SIRET imprimé, chez UN fournisseur (D5 du brief AD3) : `lignes` = [{ siret, code_postal, ville }] (une par facture de ce fournisseur qui porte un
+ * SIRET de 14 chiffres ET un dépôt lu). Rend Map<siret, Set<ville comparable>>. Les factures sans dépôt lu ne comptent pas. Calcul fait une fois par fournisseur et par passage.
+ */
+export function villesParSiretDe(lignes) {
+  const m = new Map();
+  for (const l of lignes ?? []) {
+    const siret = String(l?.siret ?? '').replace(/\D/g, '');
+    const depot = depotLu({ depot: { code_postal: l?.code_postal, ville: l?.ville } });
+    if (siret.length !== 14 || !depot) continue;
+    (m.get(siret) ?? m.set(siret, new Set()).get(siret)).add(villeComparable(depot.ville));
+  }
+  return m;
+}
+
+/**
+ * L'AGENCE D'UNE FACTURE D'APRÈS LE DÉPÔT IMPRIMÉ (brief « agence remplie toute seule, par le dépôt », § 2.2 ; PR AD3). Suggestion du logiciel : la personne a toujours le dernier mot.
+ *  `extraction` : l'analyse du scan affiché ({ depot, fournisseur: { siret, siren, adresse } }) ; `agences` : celles du FOURNISSEUR de la facture (avec `code_postal` et
+ *  `fournisseur.siren`) ; `villesParSiret` : Map<siret, Set<ville>> de ce fournisseur (villesParSiretDe), null si inconnue.
+ * Rend { agence_id | null, raison, preuve } :
+ *  1. aucune agence active : `fournisseur_sans_agence` (preuve : le dépôt lu, pour pré-remplir « Créer l'agence », ou null) ;
+ *  2. pas de dépôt lu : secours = règles 1 à 3 de `preselectionAgence` (jamais la 4, « dernière agence utilisée ») ; interdit si ce SIRET a été vu avec des dépôts de deux villes
+ *     ou plus (`siret_plusieurs_villes`) ; trouvée : `siret_secours` (preuve { regle, siret }) ; sinon `pas_de_depot_ni_siret` (preuve null) ;
+ *  3. un dépôt lu (jamais de secours par le SIRET) : les agences au lieu du dépôt (agenceAuDepot) : une → `depot_une_agence` ; plusieurs → `depot_plusieurs_agences` ;
+ *     aucune et aucune agence n'a de ville → `agences_sans_ville` ; aucune → `depot_sans_agence`. Preuve { code_postal, ville, adresse }.
+ */
+export function agenceParLeDepot(extraction, agences, { villesParSiret = null } = {}) {
+  const toutes = Array.isArray(agences) ? agences : [];
+  const actives = agencesProposables(toutes);
+  const depot = depotLu(extraction);
+  const preuveDepot = depot ? { code_postal: depot.code_postal, ville: depot.ville, adresse: depot.adresse } : null;
+  const rendu = (agence_id, raison, preuve) => ({ agence_id, raison, preuve });
+  if (!actives.length) return rendu(null, 'fournisseur_sans_agence', preuveDepot);
+  if (!depot) {
+    const siretLu = String(extraction?.fournisseur?.siret ?? '').replace(/\D/g, '');
+    const siret = siretLu.length === 14 ? siretLu : null;
+    if (siret && (villesParSiret?.get?.(siret)?.size ?? 0) >= 2) return rendu(null, 'siret_plusieurs_villes', { siret });
+    const t = preselectionAgenceAvecRegle(extraction, toutes, null);
+    if (t && t.regle >= 1 && t.regle <= 3) return rendu(t.id, 'siret_secours', siret ? { regle: t.regle, siret } : { regle: t.regle });
+    return rendu(null, 'pas_de_depot_ni_siret', null);
+  }
+  const auDepot = actives.filter((a) => agenceAuDepot(a, depot));
+  if (auDepot.length === 1) return rendu(auDepot[0].id, 'depot_une_agence', preuveDepot);
+  if (auDepot.length > 1) return rendu(null, 'depot_plusieurs_agences', preuveDepot);
+  if (actives.every((a) => villeComparable(a.ville) === '')) return rendu(null, 'agences_sans_ville', preuveDepot);
+  return rendu(null, 'depot_sans_agence', preuveDepot);
+}
+
+/**
+ * Les phrases d'une agence trouvée (ou non) par le logiciel : UN seul endroit, lu par l'assistant (AD3) et par l'écran (AD4). Jamais de prénom.
+ * Rend { phrase (courte, sous la case), bulle (l'explication) } ; une raison inconnue : null.
+ */
+/** Longueur maximale de la ville imprimée dans une phrase ou une bulle. */
+export const VILLE_PHRASE_MAX = 60;
+export function phrasesAgenceTrouvee(raison, preuve) {
+  const p = preuve && typeof preuve === 'object' ? preuve : {};
+  // La ville imprimée, bornée à 60 caractères dans les phrases (relecture du 22/12) : une phrase sous une case reste courte.
+  const villeCourte = (v) => { const x = textePreuve(v); return x ? Array.from(x).slice(0, VILLE_PHRASE_MAX).join('').trim() : null; };
+  const ville = villeCourte(p.ville) ?? 'cette ville';
+  const lieu = [textePreuve(p.code_postal), villeCourte(p.ville)].filter(Boolean).join(' ') || 'une adresse illisible';
+  const changer = 'Tu peux la changer : ton choix passe toujours avant.';
+  switch (raison) {
+    case 'depot_une_agence': return { phrase: 'Trouvée par le logiciel d’après l’adresse du dépôt',
+      bulle: `Le dépôt imprimé sur la facture est à ${lieu}. C’est la seule agence de ce fournisseur dans cette ville. ${changer}` };
+    case 'siret_secours': {
+      const bulles = {
+        1: 'Aucun dépôt n’est imprimé sur la facture. Le SIRET imprimé est celui de cette agence.',
+        2: 'Aucun dépôt n’est imprimé sur la facture. Le SIREN imprimé est celui de ce fournisseur, et c’est sa seule agence dans la ville de l’adresse imprimée.',
+        3: 'Aucun dépôt n’est imprimé sur la facture. Le SIREN imprimé est celui de ce fournisseur, qui n’a qu’une agence.',
+      };
+      return { phrase: 'Trouvée par le logiciel d’après le SIRET', bulle: `${bulles[p.regle] ?? bulles[1]} ${changer}` };
+    }
+    case 'depot_sans_agence': return { phrase: `Aucune agence à ${ville}`,
+      bulle: `Dépôt lu sur la facture : ${lieu}. Ce fournisseur n’a pas encore d’agence dans cette ville. Le logiciel ne crée jamais une agence tout seul : crée-la d’un clic, ou choisis-en une autre.` };
+    case 'depot_plusieurs_agences': return { phrase: `Plusieurs agences à ${ville} : choisis-en une`,
+      bulle: `Dépôt lu sur la facture : ${lieu}. Ce fournisseur a plusieurs agences dans cette ville : le logiciel ne choisit pas entre elles. Choisis la bonne.` };
+    case 'agences_sans_ville': return { phrase: 'Les agences de ce fournisseur n’ont pas de ville enregistrée',
+      bulle: `Dépôt lu sur la facture : ${lieu}. Les agences de ce fournisseur n’ont pas de ville enregistrée : le logiciel ne peut pas les comparer. Choisis l’agence, ou complète sa ville dans la fiche du fournisseur.` };
+    case 'pas_de_depot_ni_siret': return { phrase: 'Pas d’adresse de dépôt lue et SIRET inconnu',
+      bulle: 'Le logiciel n’a pas rempli l’agence : la facture n’imprime ni l’adresse d’un dépôt, ni un SIRET qui désigne une agence connue. Choisis l’agence dans la liste.' };
+    case 'siret_plusieurs_villes': return { phrase: 'Le SIRET imprimé sert à des dépôts de plusieurs villes',
+      bulle: 'Le logiciel n’a pas rempli l’agence : aucun dépôt n’est lu sur cette facture, et ce fournisseur imprime le même SIRET pour des dépôts de plusieurs villes : le SIRET ne dit pas d’où vient la marchandise. Choisis l’agence.' };
+    case 'fournisseur_sans_agence': return { phrase: 'Ce fournisseur n’a pas encore d’agence',
+      bulle: 'Ce fournisseur n’a pas encore d’agence : crée-la (les champs lus sur la facture sont pré-remplis).' };
+    default: return null;
+  }
 }
 
 // ------------------------------------------------------------------ reprise après une réouverture (068)

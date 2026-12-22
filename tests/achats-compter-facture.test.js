@@ -4,7 +4,7 @@
 // l'interrupteur est allumé, le journal du serveur. Faux pg, données inventées (exemple.test, factures de 100 €) ; aucun réseau.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { LECTURES_NAVIGATEUR, LECTURES_INTERDITES_N8N, RPC_INTERDITES_N8N, RPC_PERMISES_N8N, validerConfiguration } from '../functions/src/base/porte-base.js';
+import { LECTURES_NAVIGATEUR, LECTURES_ASSISTANT, LECTURES_INTERDITES_N8N, RPC_INTERDITES_N8N, RPC_PERMISES_N8N, validerConfiguration } from '../functions/src/base/porte-base.js';
 import { SQL_CATALOGUE_RELATIONS, SQL_CATALOGUE_FONCTIONS } from '../functions/src/base/porte-requetes.js';
 import { creerServiceAchatsBase, ACTIONS_ACHATSBASE, ACTIONS_ACHATSBASE_A_BLANC, REFUS_AFFECTATION, ligneDeJournalAchatsBase, NOMBRES_JOURNAL, traduireErreurAchats } from '../functions/src/base/achats-base.js';
 import {
@@ -19,6 +19,10 @@ import { controlerFacture, sirenDe, pointsAffiches } from '../js/modules/achatsf
 import { MARQUE_LECTURE_DIFFEREE } from '../js/modules/achatsfactures/logique.js';
 import { ACTIONS_PAR_LA_PORTE, ACTIONS_PORTE_SEULEMENT } from '../js/os/actions-metier.js';
 import { IDENT, listeCompleteIbanConnu, nombreLignes } from './_donnees-achatsfactures.js';
+import { SQL_DEPOT_MESURABLE, SQL_CODE_POSTAL_AGENCE, SQL_CANDIDATS_ESSAI, SQL_DEPOTS_PAR_SIRET, sqlAgences, CLES_ESSAI_DEPOT } from '../functions/src/base/agence-depot.js';
+
+// AD3 : les nombres de la règle du dépôt quand la base ne sait pas les mesurer (fausse base sans les fonctions de 074 et 104).
+const DEPOT_ZEROS = Object.freeze(Object.fromEntries(CLES_ESSAI_DEPOT.map((k) => [k, 0])));
 
 const F = '00000000-0000-4000-8000-000000000001';
 const AG = '00000000-0000-4000-8000-0000000000a1';
@@ -45,7 +49,7 @@ const RELATIONS = [
 
 /** Un faux pg : `installe` (145 dans le catalogue), `allume` (l'interrupteur), `rendu` (ce que rend factures_compter), `agences` / `fournisseurs` (lus par l'essai). */
 function base({ installe = true, sans142 = false, allume = true, rendu = { comptee: true, deja: false, raison: null, decision_id: DECISION }, agences = [], fournisseurs = [], acquittes = [],
-  interrupteurEnPanne = null } = {}) {
+  interrupteurEnPanne = null, reponsesDepot = null } = {}) {
   const journal = [];
   const ouvertures = { n: 0 };
   const ouvrir = async () => {
@@ -53,6 +57,8 @@ function base({ installe = true, sans142 = false, allume = true, rendu = { compt
     return {
       async interroger(sql, valeurs) {
         journal.push({ sql, valeurs });
+        // AD3 : les lectures de la règle du dépôt (agence-depot.js), seulement quand le test les donne ; sinon la base ne sait pas mesurer (depot_mesure faux).
+        if (reponsesDepot && Object.hasOwn(reponsesDepot, sql)) return { rows: typeof reponsesDepot[sql] === 'function' ? reponsesDepot[sql](valeurs) : reponsesDepot[sql] };
         if (sql === SQL_CATALOGUE_RELATIONS) return { rows: sans142 ? RELATIONS.filter((r) => r.relation !== 'v_factures_points_acquittes') : RELATIONS };
         if (sql === SQL_CATALOGUE_FONCTIONS) return { rows: [...FONCTIONS_AVANT, ...(installe ? FONCTIONS_145 : [])] };
         // `interrupteurEnPanne` : le catalogue (gardé en mémoire) dit que la fonction existe, la base répond l'erreur de ce code (42883 = fonction inconnue, après le retour arrière).
@@ -157,8 +163,11 @@ describe('C15 passeLesControles et pourquoiPasEncore (pastilles.js)', () => {
     assert.equal(pourquoiPasEncore(null, six()), null);
     assert.deepEqual(pourquoiPasEncore(AV, [...six().slice(1), c('alerte')]), { code: 'points', phrase: PHRASES_PAS_ENCORE.points(1), points: 1 });
     assert.deepEqual(pourquoiPasEncore(AV, [...six().slice(2), c('alerte'), c('anomalie')]), { code: 'points', phrase: PHRASES_PAS_ENCORE.points(2), points: 2 });
-    assert.match(PHRASES_PAS_ENCORE.points(1), /1 point à vérifier dans « Nos contrôles »/);
-    assert.match(PHRASES_PAS_ENCORE.points(2), /2 points à vérifier dans « Nos contrôles »/);
+    // A4 (22/12/2026, FS-3) : la carte « Nos contrôles » vit dans l'étape « Contrôles » : les phrases nomment l'étape.
+    assert.match(PHRASES_PAS_ENCORE.points(1), /1 point à vérifier dans l’étape « Contrôles »/);
+    assert.match(PHRASES_PAS_ENCORE.points(2), /2 points à vérifier dans l’étape « Contrôles »/);
+    assert.match(PHRASES_PAS_ENCORE.non_facture, /dans l’étape « Contrôles »/);
+    for (const p of Object.values(PHRASES_PAS_ENCORE)) assert.doesNotMatch(typeof p === 'function' ? p(2) : p, /dans « Nos contrôles »/);
     assert.equal(pourquoiPasEncore(AV, [...six().slice(1), c('indisponible', { nonFait: 'panne' })]).code, 'controle_non_fait');
     assert.equal(pourquoiPasEncore(AV, null).code, 'controle_non_fait');
     assert.equal(pourquoiPasEncore({ statut: 'a_valider', extraction: null, extraction_erreur: null }, six('indisponible')).code, 'pas_lue');
@@ -317,14 +326,15 @@ describe('C16 la VRAIE lecture de la fiche (contexteComptage de assistant-achats
 });
 
 describe('C17 choisir_agence_facture (la porte)', () => {
-  test('C17 les listes : une personne, faisable à blanc, fermée à n8n ; la vue du comptage jamais à n8n, pas encore à l’écran ; porte seulement côté écran', () => {
+  test('C17 FS-9 les listes : une personne, faisable à blanc, fermée à n8n ; la vue du comptage : l’écran la lit ; n8n jamais ; porte seulement côté écran', () => {
     for (const a of ['choisir_agence_facture', 'compter_essai']) {
       assert.ok(ACTIONS_ACHATSBASE.includes(a) && ACTIONS_ACHATSBASE_A_BLANC.includes(a), a);
       assert.ok(RPC_INTERDITES_N8N.includes(a) && !RPC_PERMISES_N8N.includes(a), a);
     }
     for (const f of ['factures_compter', 'assignations_ouvertes', 'sans_validation_actif']) assert.ok(RPC_INTERDITES_N8N.includes(f) && !RPC_PERMISES_N8N.includes(f), f);
     assert.ok(LECTURES_INTERDITES_N8N.includes('v_factures_comptage'));
-    assert.ok(!LECTURES_NAVIGATEUR.includes('v_factures_comptage'), 'aucun écran ne la lit encore (PR suivante)');
+    assert.ok(LECTURES_NAVIGATEUR.includes('v_factures_comptage'), 'A4 : la fiche lit « compte depuis le … »');
+    assert.ok(!LECTURES_ASSISTANT.includes('v_factures_comptage'), 'pas encore à l’assistant');
     assert.equal(ACTIONS_PAR_LA_PORTE.choisir_agence, 'choisir_agence_facture');
     assert.equal(ACTIONS_PAR_LA_PORTE.compter_essai, 'compter_essai');
     assert.ok(ACTIONS_PORTE_SEULEMENT.includes('choisir_agence') && ACTIONS_PORTE_SEULEMENT.includes('compter_essai'));
@@ -535,7 +545,7 @@ describe('C20 compter_essai : des nombres, rien d’écrit, compte titulaire seu
     const b = base();
     const r = await service(b, { calculer: async () => ({ liste: [], pastilles: {}, complete: true }) }).executer(TIT, ESSAI);
     const zeros = { regle_1: 0, regle_2: 0, regle_3: 0, regle_4: 0, aucune: 0 };
-    assert.deepEqual(r, { ok: true, essai: true, a_traiter: 0, passent: 0, agence: zeros, agence_parmi_passent: zeros, liste_complete: true });
+    assert.deepEqual(r, { ok: true, essai: true, a_traiter: 0, passent: 0, agence: zeros, agence_parmi_passent: zeros, liste_complete: true, depot: DEPOT_ZEROS, depot_mesure: false });
     assert.equal(b.sqls()[0], 'begin read only');
     assert.equal(b.comptages().length + b.anciens().length, 0);
     assert.ok(!b.sqls().some((s) => /\b(insert|update|delete)\b/i.test(s)));
@@ -559,7 +569,7 @@ describe('C20 compter_essai : des nombres, rien d’écrit, compte titulaire seu
     const notes = [];
     const r = await service(b, { notes, calculer: async () => ({ liste, pastilles, complete: true }) }).executer(TIT, ESSAI);
     assert.deepEqual(r, { ok: true, essai: true, a_traiter: 5, passent: 3,
-      agence: { regle_1: 1, regle_2: 1, regle_3: 1, regle_4: 1, aucune: 1 }, agence_parmi_passent: { regle_1: 1, regle_2: 0, regle_3: 1, regle_4: 0, aucune: 1 }, liste_complete: true });
+      agence: { regle_1: 1, regle_2: 1, regle_3: 1, regle_4: 1, aucune: 1 }, agence_parmi_passent: { regle_1: 1, regle_2: 0, regle_3: 1, regle_4: 0, aucune: 1 }, liste_complete: true, depot: DEPOT_ZEROS, depot_mesure: false });
     // Des nombres seulement : aucun identifiant, aucun nom, aucun SIREN dans la réponse.
     assert.doesNotMatch(JSON.stringify(r), /f1|ag-|fo-|9876|Bourgneuf/);
     // Liste incomplète : la règle 4 n'est pas devinée.
@@ -568,6 +578,45 @@ describe('C20 compter_essai : des nombres, rien d’écrit, compte titulaire seu
     // C21 : le journal de l'essai : action, statut, code, durée et nombres.
     const n = notes.at(-1);
     assert.deepEqual([n.action, n.statut, n.code, n.a_traiter, n.passent, n.agence_regle_1, n.agence_aucune], ['compter_essai', 'ok', 'essai', 5, 3, 1, 1]);
+  });
+  test('AD3-11 essai chiffré avec la règle dépôt : des nombres par raison, rien d’écrit, les nombres d’avant inchangés, agences lues sans code postal avant 149', async () => {
+    const UUID = (n) => `00000000-0000-4000-9000-${String(n).padStart(12, '0')}`;
+    const FO = '00000000-0000-4000-8000-0000000000fa';
+    const ag = [{ id: UUID(101), fournisseur_id: FO, siret: SIRET_A, ville: 'Ville A', code_postal: null, actif: true, fusionne_dans: null, fournisseur_siren: SIREN_A },
+      { id: UUID(102), fournisseur_id: FO, siret: null, ville: 'Ville B', code_postal: null, actif: true, fusionne_dans: null, fournisseur_siren: SIREN_A }];
+    const ex = (depot, fournisseur = {}) => ({ ...(depot === undefined ? {} : { depot }), fournisseur: { siret: null, siren: null, adresse: null, ...fournisseur } });
+    const candidats = [
+      { facture_id: UUID(1), fournisseur_id: FO, depot_cherche: true, extraction: ex({ code_postal: '04000', ville: 'VILLE A', adresse: null }) },
+      { facture_id: UUID(2), fournisseur_id: FO, depot_cherche: true, extraction: ex({ code_postal: '04999', ville: 'Ville E', adresse: null }) },
+      { facture_id: UUID(3), fournisseur_id: FO, depot_cherche: true, extraction: ex(null, { siret: SIRET_A }) },
+      { facture_id: UUID(4), fournisseur_id: null, depot_cherche: true, extraction: ex(null) },
+      { facture_id: UUID(5), fournisseur_id: FO, depot_cherche: false, extraction: ex(undefined) },
+    ];
+    const reponsesDepot = { [SQL_DEPOT_MESURABLE]: [{ ok: true }], [SQL_CODE_POSTAL_AGENCE]: [{ oui: false }], [SQL_CANDIDATS_ESSAI]: candidats, [sqlAgences(false)]: ag, [SQL_DEPOTS_PAR_SIRET]: [] };
+    const b = base({ reponsesDepot });
+    const notes = [];
+    const r = await service(b, { notes, calculer: async () => ({ liste: [], pastilles: {}, complete: true }) }).executer(TIT, ESSAI);
+    assert.deepEqual(r.depot, { ...DEPOT_ZEROS, depot_une_agence: 1, depot_sans_agence: 1, siret_secours: 1, fournisseur_sans_agence: 1, sans_depot_lu: 1 });
+    assert.equal(r.depot_mesure, true);
+    // Les nombres d'avant ne changent pas ; rien d'écrit, transaction en lecture seule ; la lecture des agences sans la colonne code_postal (149 absente).
+    assert.deepEqual([r.a_traiter, r.passent, r.agence.aucune], [0, 0, 0]);
+    assert.equal(b.sqls()[0], 'begin read only');
+    assert.ok(!b.sqls().some((s) => /\b(insert|update|delete)\b/i.test(s) || /proposer_agence_facture/.test(s)));
+    assert.ok(b.sqls().includes(sqlAgences(false)) && !b.sqls().includes(sqlAgences(true)));
+    assert.doesNotMatch(JSON.stringify(r), /Ville|0000-4000/);
+    // Le journal : les nombres par raison, des entiers seulement.
+    const n = notes.at(-1);
+    assert.deepEqual([n.depot_depot_une_agence, n.depot_sans_depot_lu, n.depot_siret_plusieurs_villes], [1, 1, 0]);
+    for (const k of CLES_ESSAI_DEPOT) assert.ok(NOMBRES_JOURNAL.includes(`depot_${k}`), k);
+    const ligne = JSON.parse(ligneDeJournalAchatsBase(n));
+    assert.equal(ligne.depot_depot_une_agence, 1);
+    // Une réponse mal formée ne sort jamais telle quelle (liste blanche d'entiers).
+    assert.deepEqual(reponseEssaiComptage({ depot: { depot_une_agence: 2, intrus: 3, siret_secours: -1 }, depot_mesure: 'oui' }).depot, { ...DEPOT_ZEROS, depot_une_agence: 2 });
+    // Relecture du 22/12 : une lecture du dépôt en échec (ou plus de 10 s) ne fait pas tomber l'essai : depot_mesure faux, zéros, les autres nombres restent.
+    const casse = base({ reponsesDepot: { ...reponsesDepot, [SQL_CANDIDATS_ESSAI]: () => { throw new Error('texte interne'); } } });
+    const r2 = await service(casse, { calculer: async () => ({ liste: [], pastilles: {}, complete: true }) }).executer(TIT, ESSAI);
+    assert.deepEqual([r2.ok, r2.depot_mesure, r2.depot, r2.a_traiter, r2.liste_complete], [true, false, DEPOT_ZEROS, 0, true]);
+    assert.ok(casse.sqls().includes('rollback to savepoint ad3_essai_depot'));
   });
   test('C20 regleAgence : la règle de l’écran (preselectionAgence), interrogée en boîte noire', () => {
     const siret = SIRET_A;
@@ -597,7 +646,7 @@ describe('C20 compter_essai : des nombres, rien d’écrit, compte titulaire seu
     // Une réponse mal formée ne sort jamais telle quelle.
     assert.deepEqual(reponseEssaiComptage({ a_traiter: -1, passent: 'x', agence: { regle_1: 2.5, intrus: 9 }, liste_complete: 'oui', nom: 'x' }),
       { ok: true, essai: true, a_traiter: 0, passent: 0, agence: { regle_1: 0, regle_2: 0, regle_3: 0, regle_4: 0, aucune: 0 },
-        agence_parmi_passent: { regle_1: 0, regle_2: 0, regle_3: 0, regle_4: 0, aucune: 0 }, liste_complete: false });
+        agence_parmi_passent: { regle_1: 0, regle_2: 0, regle_3: 0, regle_4: 0, aucune: 0 }, liste_complete: false, depot: DEPOT_ZEROS, depot_mesure: false });
   });
 });
 

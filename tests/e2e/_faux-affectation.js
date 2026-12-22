@@ -52,7 +52,7 @@ export const AGENCE = (siret) => ({ id: 'ag1', fournisseur_id: null, siret, nom_
 /** Faux réseau posé AVANT le chargement. `options` : { vuesAbsentes, vuesEnPanne, endroits, reprises, agences, etatIa }. Pendant le test : `window.__faux.chantiersEnPanne`. */
 export async function poserFauxReseau(page, options = {}) {
   await page.addInitScript(() => { window.__facturesAncienne = true; });
-  await page.addInitScript(({ factures, chantiers, lignes, bons, vuesAbsentes, vuesEnPanne, endroits, reprises, agences, chantiersEnPanne, etatIa, reperes, propositions, fiches, reglesIa }) => {
+  await page.addInitScript(({ factures, chantiers, lignes, bons, vuesAbsentes, vuesEnPanne, endroits, reprises, agences, chantiersEnPanne, etatIa, reperes, propositions, comptage, fiches, reglesIa }) => {
     // Ce qui est posé survit à un rechargement de la page (comme dans la base).
     const garde = JSON.parse(sessionStorage.getItem('af3b-endroits') ?? 'null');
     const faux = { factures, chantiers, lignes, vuesAbsentes, vuesEnPanne, endroits: garde?.endroits ?? endroits ?? [], ordre: garde?.ordre ?? 100, reprises: reprises ?? {}, chantiersEnPanne };
@@ -207,13 +207,28 @@ export async function poserFauxReseau(page, options = {}) {
         if (!f) return liste([]);
         return liste([{ facture_id: f.id, statut: f.statut, cases_attendues: 2, cases_decidees: poses(f.id).some((e) => e.origine === 'personne') ? 1 : 0, marquee_traitee: false }]);
       }
+      // A4 « fiche sans Rouvrir » : la vue du comptage (145), seulement avec l'option `comptage` ({ <facture> : { comptee, comptee_le } } ou 'panne') ; sinon absente (404).
+      if (u.pathname === '/rest/v1/v_factures_comptage') {
+        if (!comptage) return rep({ code: 'relation_inconnue', message: 'Table ou vue inconnue.' }, 404);
+        if (comptage === 'panne') return rep({ message: 'panne' }, 500);
+        const c = comptage[eq(u, 'facture_id')];
+        return liste(c ? [{ facture_id: eq(u, 'facture_id'), ...c }] : []);
+      }
+      // A4 : changer l'agence d'une facture qui compte (porte 143) : refusée si l'agence vue a changé, ou pour l'agence « ag-autre » (d'un autre fournisseur), comme la base.
+      if (u.pathname === '/action/changer_agence' && init.method === 'POST') {
+        const f = faux.factures.find((x) => x.id === corps.facture_id);
+        if ((f.etablissement_id ?? null) !== (corps.ancienne_agence_id ?? null)) return rep({ code: 'a_change', message: 'Cette facture vient de changer : recharge la page.' }, 409);
+        if (corps.agence_id === 'ag-autre') return rep({ code: 'agence_autre_fournisseur', message: 'Cette agence est celle d’un autre fournisseur.' }, 409);
+        f.etablissement_id = corps.agence_id;
+        return rep({ ok: true, ancienne_agence_id: corps.ancienne_agence_id, agence_id: corps.agence_id, fournisseur_change: false });
+      }
       // Les repères du PDF (cadres jaunes), seulement avec l'option `reperes` ({ <facture> : [repères] }) ; sinon la table est absente, comme avant.
       if (u.pathname === '/rest/v1/factures_reperes' && reperes) return liste(reperes[eq(u, 'facture_id')] ?? []);
       if (u.pathname.startsWith('/storage/v1/object/sign/')) return rep({ signedURL: '/object/sign/factures/fichier.pdf?token=essai' });
       return rep({ message: 'inconnu' }, 404);
     };
     window.__accesBase = { fetchImpl, jeton: 'jeton-fictif', claims: { role: 'authenticated', espace_base: 'espace-essai' } };
-  }, { factures: factures(), chantiers: CHANTIERS, lignes: LIGNES, bons: BONS, vuesAbsentes: false, vuesEnPanne: false, agences: null, chantiersEnPanne: false, etatIa: false, reperes: null, propositions: null, fiches: null, reglesIa: null, ...options });
+  }, { factures: factures(), chantiers: CHANTIERS, lignes: LIGNES, bons: BONS, vuesAbsentes: false, vuesEnPanne: false, agences: null, chantiersEnPanne: false, etatIa: false, reperes: null, propositions: null, comptage: null, fiches: null, reglesIa: null, ...options });
   await page.route('**/storage/v1/object/sign/**', (route) => route.fulfill({ status: 200, contentType: 'application/pdf', headers: { 'access-control-allow-origin': '*' }, body: pdfFictif() }));
 }
 

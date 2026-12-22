@@ -234,7 +234,8 @@ export async function relireIdentite({
   };
   let lu;
   try {
-    lu = await lireFacture({ fichier: { nom: 'facture.pdf', octets: new Uint8Array(fichier.contenu) }, modele, modeleSecours, delais, client, espace, noterAppels: noterCouts });
+    // Seule l'identité est gardée : la relecture d'un scan avec la consigne d'une règle de fournisseur coûterait un appel pour rien (relireScans: false).
+    lu = await lireFacture({ fichier: { nom: 'facture.pdf', octets: new Uint8Array(fichier.contenu) }, modele, modeleSecours, delais, client, espace, noterAppels: noterCouts, relireScans: false });
   } catch (e) {
     if (e instanceof ErreurIaTransitoire) await noterCouts(e.appels ?? []).catch(() => {});
     throw e;   // erreur d'appel : le lot la compte (trois d'affilée l'arrêtent)

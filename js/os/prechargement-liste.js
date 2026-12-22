@@ -263,6 +263,7 @@ export const PRECHARGEMENT = {
     'js/modules/achatsfactures/fenetre-rejet.js',
     'js/modules/achatsfactures/fenetres.js',
     'js/modules/achatsfactures/fiche-rejetee-logique.js',
+    'js/modules/achatsfactures/fiche-sans-rouvrir-logique.js',
     'js/modules/achatsfactures/historique-facture-logique.js',
     'js/modules/achatsfactures/historique-facture.js',
     'js/modules/achatsfactures/iban-reconnu.js',
