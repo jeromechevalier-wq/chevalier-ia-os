@@ -192,19 +192,22 @@ select v.ligne_id, v.facture_id, v.date_prix, i.cree_le, ll."position", v.quanti
                               join public.lignes_facture_lues l2 on l2.id = la.ligne_id and l2.archive_le is null
                              where la.article_fournisseur_id = :'article_200' and la.archive_le is null)::uuid[])
    and v.article_fournisseur_id = :'article_200';
--- La lecture de repli, telle que l'écrit carnets_achats_article (137) : aucun parcours complet de factures_identite ni de lignes_facture_lues attendu.
-select coalesce(array_agg(distinct l2.facture_id), '{}') as factures_200 from public.lignes_facture_articles la
+-- La lecture de repli, telle que l'écrit carnets_achats_article (137) : aucun parcours complet de lignes_facture_lues attendu, et chaque morceau lu une seule fois.
+select coalesce(array_agg(distinct l2.facture_id), '{}') as factures_200, coalesce(array_agg(l2.id), '{}') as lignes_200 from public.lignes_facture_articles la
   join public.lignes_facture_lues l2 on l2.id = la.ligne_id and l2.archive_le is null
  where la.article_fournisseur_id = :'article_200' and la.archive_le is null \gset
 explain (analyze, costs off, timing off)
-select l.id, v.facture_id, v.date_ref, i.cree_le, ll."position", l.quantite, l.montant_ht, l.unite_normalisee
-  from public.v_td_factures v
-  join public.lignes_facture l on l.facture_id = v.facture_id and l.facture_id = any (:'factures_200'::uuid[])
-  join public.factures_identite i on i.id = v.facture_id and i.espace_id = 'espace-volume'
-  join public.lignes_facture_lues ll on ll.id = l.id and ll.espace_id = 'espace-volume'
- where v.facture_id = any (:'factures_200'::uuid[])
-   and v.statut = 'acceptee' and v.type_document = 'facture' and not v.date_future
-   and l.quantite > 0 and l.montant_ht > 0 and l.article_fournisseur_id = :'article_200';
+with f as materialized (
+  select v.facture_id, v.date_ref from public.v_td_factures v
+   where v.facture_id = any (:'factures_200'::uuid[]) and v.statut = 'acceptee' and v.type_document = 'facture' and not v.date_future
+), l as materialized (
+  select l0.id, l0.facture_id, l0."position", l0.quantite, l0.montant_ht, l0.unite_normalisee from public.lignes_facture l0
+   where l0.id = any (:'lignes_200'::uuid[]) and l0.quantite > 0 and l0.montant_ht > 0 and l0.article_fournisseur_id = :'article_200'
+), i as materialized (
+  select i0.id, i0.cree_le from public.factures_identite i0 where i0.id = any (:'factures_200'::uuid[]) and i0.espace_id = 'espace-volume'
+)
+select l.id, f.facture_id, f.date_ref, i.cree_le, l."position", l.quantite, l.montant_ht, l.unite_normalisee
+  from l join f on f.facture_id = l.facture_id join i on i.id = f.facture_id;
 
 -- ------------------------------------------------------------------ (b) accepter une facture de 30 lignes sur 30 articles de 200 achats (objectif : 1 s)
 do $$
