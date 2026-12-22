@@ -12,7 +12,6 @@ import {
 } from './corrections-logique.js';
 import { ligneBloquee, permisSurLigneBloquee } from '../achatscommun/correction-suivis.js';
 import { boutonCrayon, crayonGrise, gererTouches, morceauxValeurLue } from '../achatscommun/crayon.js';
-import { doublonAcquitte } from './doublon-gestes-logique.js';
 import { phraseSansEtiquette, phraseRapprochee, PHRASE_CHOIX_FOURNISSEUR, MESSAGE_ETIQUETTE_POSEE, MESSAGE_ETIQUETTE_RETIREE, phraseRefusEtiquette, BULLE_ETIQUETTES_PANNE,
   BULLE_ETIQUETTES_ABSENTES, BULLE_LIGNE_NON_RELIEE } from '../achatscommun/nature-ligne.js';
 /** Plafond de la relecture « occupée » qui suit une correction (relecture Fable de la PR 1311) : au-delà, la page est rendue avec « Réessayer ». */
@@ -24,7 +23,7 @@ const VIDES = new Set(['', '–', '-', '—']);
 
 /**
  * `page` (donnée par l'Examiner) : { d(), occupe(), poserOccupe(v), vivant(), redessiner(), relire(), rouvrir(), gestes(), choisirNature(articleId, nature), surSirenCorrige(),
- *   rangeeDoublon(autreId) (A21 : les quatre boutons sous l'alerte « porte déjà ce numéro », ou null) }.
+ *   rangeeDoublon(autreId) (A21 : les trois boutons sous l'alerte « porte déjà ce numéro », ou null) }.
  */
 export function creerCorrections(page) {
   let edition = null; // { genre: 'entete' | 'ligne' | 'rouvrir', champ, ligneId, saisies, initiales, erreurs, erreur, semblables, appliquer, focus }
@@ -468,15 +467,13 @@ export function creerCorrections(page) {
   }
 
   // ---------------------------------------------------------------- avertissements
-  // A21 : « Les deux comptent : acquitter » réussi éteint l'alerte de cette paire (doublon-gestes-logique.js, le temps de la session ; « Annuler » la rallume).
   const listeAvertissements = () => (corr()?.disponible === 'ok'
-    ? avertissements({ f: facture(), fiche: corr().fiche, doublons: corr().doublons, codes, autreFacture, lignes: lignesDetail() })
-      .filter((a) => !(a.code === 'doublon_possible' && a.autre && doublonAcquitte(facture().id, a.autre))) : []);
+    ? avertissements({ f: facture(), fiche: corr().fiche, doublons: corr().doublons, codes, autreFacture, lignes: lignesDetail() }) : []);
 
   function bandeau() {
     const liste = listeAvertissements();
     if (!liste.length) return null;
-    // A21 (dessin v3) : sous la ligne « porte déjà ce numéro » qui désigne l'autre facture, les quatre boutons (seulement ici : jamais dans « Nos contrôles » ni la liste).
+    // A21 (dessin v3) : sous la ligne « porte déjà ce numéro » qui désigne l'autre facture, les trois boutons (seulement ici : jamais dans « Nos contrôles » ni la liste).
     return h('div', { class: 'corr-attention', role: 'status', dataset: { role: 'avertissements-correction' } }, liste.map((a) => [h('p', { dataset: { avertissement: a.code } },
       icone('triangle-alert', { taille: 16 }), h('span', {}, h('b', {}, 'Attention : '), a.texte,
         a.autre ? [' ', h('a', { href: lien(`achatsfactures/examiner/${a.autre}`), dataset: { role: 'autre-facture' } }, 'Ouvrir l’autre facture')] : null)),

@@ -1,10 +1,9 @@
-// A21 (22/12/2026, dessin v3 validé par le propriétaire) : « Comparer les deux factures » et les trois gestes de décision dans l'alerte « Une facture de ce fournisseur porte déjà ce numéro ».
+// A21 (22/12/2026, dessin v3 validé par le propriétaire) : « Comparer les deux factures » et les deux gestes de décision dans l'alerte « Une facture de ce fournisseur porte déjà ce numéro ».
 // LOGIQUE PURE, sans écran (testée par node, tests/achatsfactures-doublon-gestes.test.js) : les mots, l'état des boutons, les corps envoyés aux portes qui existent déjà
-// (`rejeter_facture` de 113, `acquitter_point_facture` de 142), les adresses des deux onglets et la petite mémoire « ouvertes par Comparer ».
+// (`rejeter_facture` de 113), les adresses des deux onglets et la petite mémoire « ouvertes par Comparer ».
 // Aucune règle métier neuve : qui compte, quel état, le motif « Doublon », l'original et l'annulation sont ceux des portes ; l'écran appelle la porte puis relit.
+// Pas de bouton d'acquittement ici (décision du propriétaire du 22/12/2026) : il attend l'écran « Acquitter 2 », qui saura lire les acquittements.
 import { euros, dateFr } from './logique.js';
-import { constatDe, normaliserConstat } from './controles.js';
-import { PHRASE_DOUBLON } from './corrections-logique.js';
 import { corpsRejet } from './rejet-logique.js';
 import { posteDeLigne } from './onglets-liens.js';
 
@@ -12,7 +11,6 @@ export const TEXTES_DOUBLON = Object.freeze({
   comparer: 'Comparer les deux factures',
   garder: 'Garder celle-ci',
   rejeter: 'Rejeter celle-ci',
-  lesDeux: 'Les deux comptent : acquitter',
   autreDisparue: 'L’autre facture n’existe plus.',
   autreRejetee: 'L’autre facture est déjà rejetée.',
   dejaRejetee: 'Déjà rejetée',
@@ -22,10 +20,7 @@ export const TEXTES_DOUBLON = Object.freeze({
   okGarder: 'Oui, garder celle-ci',
   okRejeter: 'Oui, rejeter celle-ci',
   annulable: 'Tu pourras annuler le rejet.',
-  acquitte: 'Alerte acquittée',
   lecteur: 'Compte en lecture seule : ce geste n’est pas permis.',
-  acquittementAnnule: 'Acquittement annulé : l’alerte revient',
-  annulationAcquittementRatee: 'L’acquittement n’a pas pu être annulé. Réessaie.',
   erreurGeste: 'Le geste n’a pas pu être enregistré. Réessaie.',
 });
 
@@ -65,7 +60,7 @@ export function etatAutre(lue) {
 
 /**
  * Pourquoi chaque bouton est grisé (texte de son ⓘ), ou null quand il est actif. `statutCelleCi` : le statut de la facture affichée ; `autre` : `etatAutre(...)` ;
- * `lecteur` : compte en lecture seule (relecture Fable de la PR 1343) : les trois gestes d'écriture sont grisés, « Comparer » reste (il ne fait que lire).
+ * `lecteur` : compte en lecture seule (relecture Fable de la PR 1343) : les deux gestes d'écriture sont grisés, « Comparer » reste (il ne fait que lire).
  * Le reste (facture déjà traitée, panne) : c'est la porte qui refuse, la phrase est dite dans l'alerte (comme les autres boutons de la fiche).
  */
 export function boutonsGrises({ statutCelleCi = null, autre = 'inconnue', lecteur = false } = {}) {
@@ -75,32 +70,12 @@ export function boutonsGrises({ statutCelleCi = null, autre = 'inconnue', lecteu
     comparer: raisonAutre,
     garder: ecriture(raisonAutre),
     rejeter: ecriture(statutCelleCi === 'refusee' ? TEXTES_DOUBLON.dejaRejetee : null),
-    lesDeux: ecriture(raisonAutre), // relecture Fable : l'autre rejetée, il n'y a plus deux factures qui comptent
   });
 }
 
 export const corpsRejeterCelleCi = (f, autreId) => corpsRejet({ f, code: 'doublon', phrase: null, autreId });
 /** « Garder celle-ci » : c'est L'AUTRE facture qui part comme doublon, l'original est celle-ci (aucune porte neuve). `autre` : l'autre facture lue au clic (son statut vu). */
 export const corpsGarder = (autre, celleCiId) => corpsRejet({ f: autre, code: 'doublon', phrase: null, autreId: celleCiId });
-
-/**
- * « Les deux comptent : acquitter » : le corps de la porte `acquitter_point_facture` (142) pour le point « Doublon ». Le constat est celui du contrôle « Doublon » de la fiche
- * quand il désigne la même autre facture (même calcul que celui de la porte, `constatDe`) ; sinon (le contrôle ne l'a pas vue : clés différentes), le constat de l'alerte elle-même.
- */
-export function corpsAcquitter({ factureId, autreId, controle = null }) {
-  const autreDuControle = controle?.autreId ?? controle?.autreFactureId ?? null;
-  const memeAutre = controle && autreDuControle === autreId && (controle.etat === 'alerte' || controle.etat === 'anomalie');
-  const c = memeAutre ? constatDe(controle) : { etat_constate: 'alerte', constat: normaliserConstat(PHRASE_DOUBLON), autre_facture_id: autreId };
-  return { facture_id: factureId, controle: 'doublon', etat_constate: c.etat_constate, constat: c.constat, autre_facture_id: autreId };
-}
-
-// « Les deux comptent » réussi : l'alerte de cette paire s'éteint à l'écran. La vue des acquittements (142) n'est pas encore lisible par l'écran (elle s'ouvre avec la PR
-// « Acquitter 2 », test AB-8) : on garde ici, le temps de la session, les paires acquittées par ce geste ; « Annuler » les retire. Rien n'est lu ni écrit nulle part.
-let pairesAcquittees = new Set();
-const cleDePaire = (factureId, autreId) => `${String(factureId)}|${String(autreId)}`;
-export function noterAcquittement(factureId, autreId) { pairesAcquittees = new Set([...pairesAcquittees, cleDePaire(factureId, autreId)]); }
-export const doublonAcquitte = (factureId, autreId) => pairesAcquittees.has(cleDePaire(factureId, autreId));
-export function oublierAcquittement(factureId, autreId) { const c = cleDePaire(factureId, autreId); pairesAcquittees = new Set([...pairesAcquittees].filter((x) => x !== c)); }
 
 /**
  * Les adresses des deux sous-onglets ouverts par « Comparer », dans l'onglet du fournisseur de la facture affichée (les deux factures ont le même fournisseur, par définition
@@ -119,7 +94,6 @@ let ouvertesParComparer = new Set();
 export function noterComparaison(ids) { ouvertesParComparer = new Set([...ouvertesParComparer, ...ids.filter((x) => x !== null && x !== undefined).map(String)]); }
 export const ouverteParComparer = (id) => ouvertesParComparer.has(String(id));
 export function oublierComparaison(id) { if (ouvertesParComparer.has(String(id))) ouvertesParComparer = new Set([...ouvertesParComparer].filter((x) => x !== String(id))); }
-/** Arrêt du module (déconnexion, changement d'espace) : les deux mémoires sont vidées. */
 /**
  * L'identifiant de la facture que montre une adresse (« #/achatsfactures/examiner/<id> », ou « …/<fournisseur|fournisseur-sans-fiche|chantier|article|article-seul>/<x>/<id> »), sinon null.
  * Sert à rendre les boutons à une facture rouverte autrement que par « Comparer » (lien, « ‹ n sur N › », recherche, adresse tapée : relecture Fable de la PR 1343).
@@ -132,4 +106,5 @@ export function idFactureDeAdresse(adresse) {
   if (!brut) return null;
   try { return decodeURIComponent(brut); } catch { return null; }
 }
-export function oublierComparaisons() { ouvertesParComparer = new Set(); pairesAcquittees = new Set(); }
+/** Arrêt du module (déconnexion, changement d'espace) : la mémoire est vidée. */
+export function oublierComparaisons() { ouvertesParComparer = new Set(); }

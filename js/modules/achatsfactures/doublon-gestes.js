@@ -1,16 +1,15 @@
-// A21 (22/12/2026, dessin v3 validé) : les quatre boutons sous l'alerte « Une facture de ce fournisseur porte déjà ce numéro », à sa place actuelle (cadre « La facture » de la fiche) :
-// « ⇄ Comparer les deux factures » (les deux factures dans la vue normale des onglets, rien n'y est ajouté), « Garder celle-ci », « Rejeter celle-ci », « Les deux comptent : acquitter ».
+// A21 (22/12/2026, dessin v3 validé) : les trois boutons sous l'alerte « Une facture de ce fournisseur porte déjà ce numéro », à sa place actuelle (cadre « La facture » de la fiche) :
+// « ⇄ Comparer les deux factures » (les deux factures dans la vue normale des onglets, rien n'y est ajouté), « Garder celle-ci », « Rejeter celle-ci ».
 // Ces boutons n'existent NULLE PART ailleurs (ni « Nos contrôles », ni la liste, ni les onglets ouverts par « Comparer » : décision du 22/12). Aucune règle métier ici :
-// les portes existantes (`rejeter_facture`, `annuler_rejet_facture`, `acquitter_point_facture`, `annuler_acquittement_point`) décident ; l'écran confirme, appelle, relit.
+// les portes existantes (`rejeter_facture`, `annuler_rejet_facture`) décident ; l'écran confirme, appelle, relit.
 // L'autre facture n'est lue qu'au clic (« Comparer », ou l'ouverture de la confirmation de « Garder ») : aucune lecture de plus à l'affichage de la fiche.
-import { h, icone, iconeInfo, valeurManquante, confirmer, toast } from '../../os/ui.js';
+import { h, icone, iconeInfo, valeurManquante, confirmer } from '../../os/ui.js';
 import { naviguer } from '../../os/router.js';
-import { DUREE_MESSAGE, DUREE_ANNULATION } from './logique.js';
 import { messageErreurRejet } from './rejet-logique.js';
 import { surFactureRemise } from './suite-factures.js';
 import {
-  TEXTES_DOUBLON, resumeFacture, etatAutre, boutonsGrises, corpsRejeterCelleCi, corpsGarder, corpsAcquitter, adressesComparer, noterComparaison, ouverteParComparer,
-  noterAcquittement, oublierAcquittement, oublierComparaison, idFactureDeAdresse,
+  TEXTES_DOUBLON, resumeFacture, etatAutre, boutonsGrises, corpsRejeterCelleCi, corpsGarder, adressesComparer, noterComparaison, ouverteParComparer,
+  oublierComparaison, idFactureDeAdresse,
 } from './doublon-gestes-logique.js';
 
 // Relecture Fable de la PR 1343 : une facture ouverte par « Comparer » perd ses boutons tant que son sous-onglet reste celui de la comparaison. Toute autre façon d'y arriver
@@ -47,7 +46,7 @@ function ouvrirPuisAttendre(a) {
 }
 
 /**
- * `page` (donnée par la fiche, examiner.js) : { d(), occupe(), poserOccupe(v), vivant(), redessiner(), relire(), donnees(), controleDoublon(), ecrireRejet(corps),
+ * `page` (donnée par la fiche, examiner.js) : { d(), occupe(), poserOccupe(v), vivant(), redessiner(), relire(), donnees(), ecrireRejet(corps),
  *   suiteDuRejet(f, code, phrase), apresGarder(f, autre), lecteur() (compte en lecture seule), sousOuvert() (le sous-onglet de la fiche est-il encore ouvert ; absent hors onglet) }.
  * Rend { rangee(autreId) (les boutons, ou null), arreter() }.
  */
@@ -133,29 +132,6 @@ export function creerGestesDoublon(page) {
     if (page.vivant()) await page.relire();
   });
 
-  const acquitter = (autreId) => geste(async () => {
-    const celleCi = f();
-    if (!celleCi) return;
-    page.poserOccupe(true); page.redessiner();
-    let rendu;
-    try { rendu = await page.donnees().acquitterPoint(corpsAcquitter({ factureId: celleCi.id, autreId, controle: page.controleDoublon() })); } finally { page.poserOccupe(false); }
-    noterAcquittement(celleCi.id, autreId);
-    const id = celleCi.id;
-    // « Annuler » ne défait que l'acquittement posé par CE clic : un point déjà acquitté avant (deja_acquitte) n'est jamais retiré d'ici (relecture Fable de la PR 1343).
-    if (rendu?.deja_acquitte === true) { toast(TEXTES_DOUBLON.acquitte, { duree: DUREE_MESSAGE }); if (page.vivant()) await page.relire(); return; }
-    toast(TEXTES_DOUBLON.acquitte, { duree: DUREE_ANNULATION, action: { libelle: 'Annuler', surClic: async () => {
-      try { await page.donnees().annulerAcquittement(id, 'doublon'); } catch (e) {
-        console.warn('Doublon : acquittement non annulé', e?.code ?? e?.message);
-        toast(TEXTES_DOUBLON.annulationAcquittementRatee, { type: 'erreur', duree: 6000 });
-        return;
-      }
-      oublierAcquittement(id, autreId);
-      if (page.vivant() && f()?.id === id) page.redessiner();
-      toast(TEXTES_DOUBLON.acquittementAnnule, { duree: DUREE_MESSAGE });
-    } } });
-    if (page.vivant()) await page.relire();
-  });
-
   /** Un bouton du dessin : grisé avec son ⓘ quand `raison` est donnée ; grisé sans ⓘ pendant une écriture. */
   const bouton = (cle, libelle, classe, onclick, raison, avant = null) => [
     h('button', { type: 'button', class: `bouton bouton-petit ${classe}`, disabled: page.occupe() || Boolean(raison), 'aria-disabled': raison ? 'true' : null,
@@ -177,9 +153,7 @@ export function creerGestesDoublon(page) {
       h('div', { class: 'corr-doublon-boutons' },
         bouton('comparer', TEXTES_DOUBLON.comparer, 'bouton-principal', () => comparer(autreId), g.comparer, icone('arrow-right-left', { taille: 14 })),
         bouton('garder', TEXTES_DOUBLON.garder, 'bouton-secondaire corr-doublon-garder', () => garder(autreId), g.garder),
-        bouton('rejeter', TEXTES_DOUBLON.rejeter, 'bouton-secondaire corr-doublon-rejeter', () => rejeterCelleCi(autreId), g.rejeter)),
-      h('div', { class: 'corr-doublon-boutons' },
-        bouton('les-deux', TEXTES_DOUBLON.lesDeux, 'bouton-secondaire', () => acquitter(autreId), g.lesDeux)));
+        bouton('rejeter', TEXTES_DOUBLON.rejeter, 'bouton-secondaire corr-doublon-rejeter', () => rejeterCelleCi(autreId), g.rejeter)));
   }
 
   /** À l'arrêt de la fiche : si son sous-onglet vient d'être FERMÉ (pas un simple passage à un autre onglet), la mémoire « ouverte par Comparer » est vidée (brief A21). */

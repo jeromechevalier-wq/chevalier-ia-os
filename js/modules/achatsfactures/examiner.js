@@ -272,13 +272,12 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     choisirNature: (articleId, nature) => donnees().choisirNatureArticle(articleId, nature),
     // SIREN ou SIRET corrigé : une agence qui n'avait été que devinée est proposée de nouveau, d'après le numéro corrigé.
     surSirenCorrige: () => { if (agenceDevinee) { choixAgence = null; agenceDevinee = false; } },
-    // A21 : les quatre boutons sous l'alerte « porte déjà ce numéro » (doublon-gestes.js).
+    // A21 : les trois boutons sous l'alerte « porte déjà ce numéro » (doublon-gestes.js).
     rangeeDoublon: (autreId) => gestesDoublon.rangee(autreId),
   });
-  // A21 (dessin v3 du 22/12/2026) : « Comparer les deux factures », « Garder celle-ci », « Rejeter celle-ci », « Les deux comptent : acquitter ». Les portes existantes seulement.
+  // A21 (dessin v3 du 22/12/2026) : « Comparer les deux factures », « Garder celle-ci », « Rejeter celle-ci ». Les portes existantes seulement.
   const gestesDoublon = creerGestesDoublon({
     d: () => d, occupe: () => occupe, poserOccupe, vivant: () => vivant, redessiner: () => { if (vivant) rendre(); }, relire: () => relireJusquauBout(), donnees: () => donnees(),
-    controleDoublon: () => { try { return d ? controlesDe().find((c) => c.id === 'doublon') ?? null : null; } catch { return null; } },
     ecrireRejet: (corps) => ecrireRejet(corps), suiteDuRejet: (f, code, phrase) => suiteDuRejet(f, code, phrase),
     apresGarder: (f, autre) => { relireCompteurMenu(); vignetteRejet(autre.id, nomFactureRejetee(nomFournisseurAffiche(f), autre.numero), { avaitChoix: !!(autre.etablissement_id || autre.chantier_id) }); },
     lecteur: () => compteLecteur(), sousOuvert: typeof options.sousOuvert === 'function' ? options.sousOuvert : undefined,

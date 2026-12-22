@@ -284,10 +284,6 @@ export function creerDonneesExaminer({ client, actions }) {
       throw e;
     }
   }
-  // A21 : « Les deux comptent : acquitter » (porte `acquitter_point_facture`, 142) et son « Annuler » (`annuler_acquittement_point`). Porte seulement (ACTIONS_PORTE_SEULEMENT) :
-  // une base sans 142 répond « pas encore installé », la phrase est dite dans l'alerte.
-  const acquitterPoint = (corps) => valeur(actions).appelerActionMetier('acquitter_point', corps);
-  const annulerAcquittement = (factureId, controle) => valeur(actions).appelerActionMetier('annuler_acquittement', { facture_id: factureId, controle });
   /** Réponse { retour, raison } ; par l'ancienne réouverture (qui vide l'agence et le chantier) : `raison: 'reouverture'` si la facture en avait (`avaitChoix`), sinon null. */
   async function annulerRejet(id, phrase, { avaitChoix = false } = {}) {
     const parReouverture = async () => { await rouvrir(id, phrase); return { ok: true, retour: 'a_traiter', raison: avaitChoix ? 'reouverture' : null }; };
@@ -374,7 +370,7 @@ export function creerDonneesExaminer({ client, actions }) {
   }
 
   return { reconnaitreIban, retirerIbanReconnu, lireFacture, listerMemeFournisseur, listerMemeCleDoublon, listerMemeTvaUe, listerMemeNom, lireLignesContenu, listerChantiers, listerAgences, lireNomsCourts, listerLignes, lireNaturesLignes, lireReperes, choisirNatureArticle, lireReprise, listerEssais, listerIbansReconnus, lireIbansReconnusAvecEtat, lireTestFacture, lienPdf, decider, creerAgence, creerChantier, rouvrir, relier,
-    changerChantier, estSupabase, rejeter, annulerRejet, acquitterPoint, annulerAcquittement, lireNumeroOriginalDe, lireEtatIa, lireRejet, lireComptage, changerAgence, lireCorrectionsFacture, gestesDeCorrection, lireDepassements, lireDiscussions, lireDiscussionsDeFacture, lireNegociations, lireLettres, mettreANegocier, accepterPrix, noterResultat, noterSuivi };
+    changerChantier, estSupabase, rejeter, annulerRejet, lireNumeroOriginalDe, lireEtatIa, lireRejet, lireComptage, changerAgence, lireCorrectionsFacture, gestesDeCorrection, lireDepassements, lireDiscussions, lireDiscussionsDeFacture, lireNegociations, lireLettres, mettreANegocier, accepterPrix, noterResultat, noterSuivi };
 }
 
 /**

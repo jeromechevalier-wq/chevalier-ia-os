@@ -1,14 +1,12 @@
-// A21 (22/12/2026, dessin v3 validé) : la logique pure de « Comparer les deux factures » et des trois gestes de l'alerte « Une facture de ce fournisseur porte déjà ce numéro »
+// A21 (22/12/2026, dessin v3 validé) : la logique pure de « Comparer les deux factures » et des deux gestes de l'alerte « Une facture de ce fournisseur porte déjà ce numéro »
 // (doublon-gestes-logique.js). Un test par critère du brief, le nom commence par son numéro. Données inventées (dépôt public) : « Fournisseur A », N° 0001 à 100 € et 80 € HT.
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import {
-  TEXTES_DOUBLON, BULLES_DOUBLON, resumeFacture, etatAutre, boutonsGrises, corpsRejeterCelleCi, corpsGarder, corpsAcquitter, adressesComparer,
-  noterComparaison, ouverteParComparer, idFactureDeAdresse, oublierComparaison, oublierComparaisons, noterAcquittement, doublonAcquitte, oublierAcquittement,
+  TEXTES_DOUBLON, BULLES_DOUBLON, resumeFacture, etatAutre, boutonsGrises, corpsRejeterCelleCi, corpsGarder, adressesComparer,
+  noterComparaison, ouverteParComparer, idFactureDeAdresse, oublierComparaison, oublierComparaisons,
 } from '../js/modules/achatsfactures/doublon-gestes-logique.js';
-import { PHRASE_DOUBLON } from '../js/modules/achatsfactures/corrections-logique.js';
-import { constatDe } from '../js/modules/achatsfactures/controles.js';
 
 const lire = (chemin) => readFileSync(new URL(`../${chemin}`, import.meta.url), 'utf8');
 const CELLE_CI = { id: 'f-100', numero: '0001', date_facture: '2026-12-12', montant_ht: 100, statut: 'a_valider', fournisseur: 'Fournisseur A', fiche_fournisseur: { id: 'fo-a', nom: 'Fournisseur A' } };
@@ -42,7 +40,7 @@ describe('A21 : Comparer les deux factures (logique pure)', () => {
   });
 });
 
-describe('A21 : les trois gestes (corps des portes existantes)', () => {
+describe('A21 : les deux gestes (corps des portes existantes)', () => {
   test('C5 Garder celle-ci : c’est L’AUTRE qui part comme doublon, l’original est celle-ci, statut vu de l’autre', () => {
     assert.deepEqual(corpsGarder(AUTRE, 'f-100'), { facture_id: 'f-80', motif_type: 'doublon', phrase: null, original_id: 'f-100', ancien_statut_vu: 'a_valider' });
   });
@@ -51,25 +49,12 @@ describe('A21 : les trois gestes (corps des portes existantes)', () => {
     assert.deepEqual(corpsRejeterCelleCi(CELLE_CI, 'f-80'), { facture_id: 'f-100', motif_type: 'doublon', phrase: null, original_id: 'f-80', ancien_statut_vu: 'a_valider' });
   });
 
-  test('C7 Les deux comptent : le constat du contrôle « Doublon » quand il désigne la même autre facture, sinon celui de l’alerte ; toujours l’autre facture de l’alerte', () => {
-    const controle = { id: 'doublon', etat: 'alerte', phrase: 'Doublon possible : n° 0001 aussi sur une autre facture', autreId: 'f-80' };
-    assert.deepEqual(corpsAcquitter({ factureId: 'f-100', autreId: 'f-80', controle }),
-      { facture_id: 'f-100', controle: 'doublon', etat_constate: 'alerte', constat: constatDe(controle).constat, autre_facture_id: 'f-80' });
-    const autreControle = { ...controle, autreId: 'f-autre' };
-    assert.deepEqual(corpsAcquitter({ factureId: 'f-100', autreId: 'f-80', controle: autreControle }),
-      { facture_id: 'f-100', controle: 'doublon', etat_constate: 'alerte', constat: PHRASE_DOUBLON, autre_facture_id: 'f-80' });
-    assert.equal(corpsAcquitter({ factureId: 'f-100', autreId: 'f-80', controle: null }).constat, PHRASE_DOUBLON);
-    assert.equal(corpsAcquitter({ factureId: 'f-100', autreId: 'f-80', controle: { ...controle, etat: 'ok' } }).constat, PHRASE_DOUBLON, 'un contrôle vert ne donne pas son constat');
-  });
-
-  test('C7 l’alerte de la paire s’éteint après « Les deux comptent » et se rallume après « Annuler »', () => {
-    oublierComparaisons();
-    assert.equal(doublonAcquitte('f-100', 'f-80'), false);
-    noterAcquittement('f-100', 'f-80');
-    assert.equal(doublonAcquitte('f-100', 'f-80'), true);
-    assert.equal(doublonAcquitte('f-80', 'f-100'), false, 'une paire dans un sens seulement : la fiche où le geste a été fait');
-    oublierAcquittement('f-100', 'f-80');
-    assert.equal(doublonAcquitte('f-100', 'f-80'), false);
+  test('C7 aucun bouton « Les deux comptent : acquitter » (décision du 22/12/2026, jusqu’à « Acquitter 2 ») : ni mot, ni état, ni appel aux portes d’acquittement', () => {
+    assert.doesNotMatch(Object.values(TEXTES_DOUBLON).join(' '), /acquitt|les deux comptent/i);
+    assert.deepEqual(Object.keys(boutonsGrises()), ['comparer', 'garder', 'rejeter']);
+    for (const f of ['doublon-gestes.js', 'donnees-examiner.js', 'corrections.js']) {
+      assert.doesNotMatch(lire(`js/modules/achatsfactures/${f}`), /doublon-les-deux|'les-deux'|acquitter_point|annuler_acquittement|acquitterPoint|doublonAcquitte/, f);
+    }
   });
 });
 
@@ -79,14 +64,14 @@ describe('A21 : cas vides, donnée manquante', () => {
     assert.equal(etatAutre(null), 'disparue');
     assert.equal(etatAutre({ statut: 'refusee' }), 'rejetee');
     assert.equal(etatAutre({ statut: 'a_valider' }), 'ok');
-    assert.deepEqual({ ...boutonsGrises({ statutCelleCi: 'a_valider', autre: 'inconnue' }) }, { comparer: null, garder: null, rejeter: null, lesDeux: null });
+    assert.deepEqual({ ...boutonsGrises({ statutCelleCi: 'a_valider', autre: 'inconnue' }) }, { comparer: null, garder: null, rejeter: null });
     assert.deepEqual({ ...boutonsGrises({ statutCelleCi: 'a_valider', autre: 'disparue' }) },
-      { comparer: TEXTES_DOUBLON.autreDisparue, garder: TEXTES_DOUBLON.autreDisparue, rejeter: null, lesDeux: TEXTES_DOUBLON.autreDisparue });
+      { comparer: TEXTES_DOUBLON.autreDisparue, garder: TEXTES_DOUBLON.autreDisparue, rejeter: null });
     assert.deepEqual({ ...boutonsGrises({ statutCelleCi: 'a_valider', autre: 'rejetee' }) },
-      { comparer: TEXTES_DOUBLON.autreRejetee, garder: TEXTES_DOUBLON.autreRejetee, rejeter: null, lesDeux: TEXTES_DOUBLON.autreRejetee });
-    // Compte en lecture seule (relecture Fable de la PR 1343) : les trois gestes d'écriture sont grisés, « Comparer » reste.
+      { comparer: TEXTES_DOUBLON.autreRejetee, garder: TEXTES_DOUBLON.autreRejetee, rejeter: null });
+    // Compte en lecture seule (relecture Fable de la PR 1343) : les deux gestes d'écriture sont grisés, « Comparer » reste.
     assert.deepEqual({ ...boutonsGrises({ statutCelleCi: 'a_valider', autre: 'inconnue', lecteur: true }) },
-      { comparer: null, garder: TEXTES_DOUBLON.lecteur, rejeter: TEXTES_DOUBLON.lecteur, lesDeux: TEXTES_DOUBLON.lecteur });
+      { comparer: null, garder: TEXTES_DOUBLON.lecteur, rejeter: TEXTES_DOUBLON.lecteur });
     assert.equal(boutonsGrises({ statutCelleCi: 'refusee', autre: 'inconnue' }).rejeter, TEXTES_DOUBLON.dejaRejetee, 'D4 : déjà rejetée');
   });
 
