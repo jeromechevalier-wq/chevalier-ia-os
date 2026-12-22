@@ -72,6 +72,8 @@ describe('12c.7 et 12c.8 quand il n\'y a pas de cadre : un ⓘ seul, jamais une 
     assert.equal(phraseReperes(etiquetteLigne({ position: 3 }), 'introuvable'), 'Ligne 3');
     assert.equal(etiquetteBon({ numero: 'B-1' }), 'BL n° B-1');
     assert.equal(etiquetteBon({ numero: 'R-1', type: 'AV' }), 'Retour n° R-1');
+    assert.equal(etiquetteBon({ numero: '05/08 - LIEU EXEMPLE', type: 'LIV', date: '2026-08-05' }), 'Livraison du 05/08', 'livraison sans numéro imprimé : jamais le numéro fabriqué');
+    assert.equal(etiquetteBon({ numero: '05/08 - LIEU EXEMPLE', type: 'LIV', date: null }), 'Livraison');
   });
   test('seule une rangée LUE, reconnue, dont les lignes enregistrées sont celles qui ont été lues, est cliquable', () => {
     assert.equal(rangeeReperable({ id: 'l1' }, true), true);
