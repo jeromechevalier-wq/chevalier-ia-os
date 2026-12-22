@@ -4,13 +4,18 @@ import { expect } from './_expect-achatsfactures.js'
 import { IDENT } from './_donnees-achatsfactures.js'
 import { agenceEffective, champsAgenceDepuis, chantierAcceptable, corpsCreationAgence, filtrerOptions, optionsAgences, optionsChantiers, phraseChantierFerme, preselectionAgence, verifierChampsAgence, villeDeAdresse, villeChantier, libelleChantier, decouperSurligne, libelleAgence, repriseProposable } from '../js/modules/achatsfactures/agences.js'
 import * as AD3 from '../js/modules/achatsfactures/agences.js'
+import { luhnValide, siretValide, PREFIXE_SIRET_EXCEPTION } from '../js/modules/achatsfactures/controles.js'
 
 // Numéros fictifs : le SIREN et le SIRET de IDENT sont valides ; les autres en sont déduits (jamais écrits en toutes lettres : un test du dépôt interdit les numéros de 9 ou 14 chiffres).
 const SIREN = IDENT.siren
 const SIRET = IDENT.siret
-const SIRET_DEUX = SIREN + '00027'
-const SIRET_INCONNU = SIREN + '00035'
-const SIRET_AUTRE_AGENCE = SIREN + '00099'
+/** Un SIRET fictif à la clé JUSTE : les 13 premiers chiffres (SIREN + 4), puis le dernier chiffre trouvé par la clé. `siretFaux` : le même, dernier chiffre décalé (numéro impossible). */
+const siretJuste = (siren, quatre) => [...'0123456789'].map((c) => siren + quatre + c).find(luhnValide)
+const siretFaux = (siren, quatre) => { const s = siretJuste(siren, quatre); return s.slice(0, 13) + String((+s[13] + 1) % 10) }
+const SIRET_DEUX = siretJuste(SIREN, '0002')
+const SIRET_INCONNU = siretJuste(SIREN, '0003')
+const SIRET_AUTRE_AGENCE = siretJuste(SIREN, '0009')
+const SIRET_IMPOSSIBLE = siretFaux(SIREN, '0003') // AG1a : mal lu, clé fausse, mais les 9 premiers chiffres font le bon SIREN
 const cleLuhn = (base8) => { let s = 0; for (let i = 0; i < 8; i++) { let d = +base8[7 - i]; if (i % 2 === 0) { d *= 2; if (d > 9) d -= 9 } s += d } return String((10 - (s % 10)) % 10) }
 const sirenValide = (base8) => base8 + cleLuhn(base8)
 const SIREN_AUTRE = sirenValide('12345670')
@@ -412,5 +417,83 @@ describe('AD3 : agence trouvée par le dépôt', () => {
     expect(AD3.lieuDeAdresse('TSA 10001, 04000 Ville A')).toEqual({ code_postal: '04000', ville: 'Ville A' })
     expect(villeDeAdresse('1 rue Exemple, 04000 Ville A')).toBe('Ville A')
     expect(villeDeAdresse(null)).toBe(null)
+  })
+})
+
+// ------------------------------------------------------------------ AG1a (22/12/2026) : un SIRET lu à la clé fausse ne bloque plus le choix de l'agence
+describe('AG1a : SIRET lu à la clé de contrôle fausse', () => {
+  const nord = ag('nord', { siret: SIRET, ville: 'Bellevue' })
+  const sud = ag('sud', { siret: SIRET_DEUX, ville: 'Port-Exemple' })
+  const regle = AD3.preselectionAgenceAvecRegle
+  const secours = (fournisseur, extra = {}) => ({ depot: null, fournisseur: { siret: null, siren: null, adresse: null, ...fournisseur }, ...extra })
+
+  test('AG1a AG-1 les 9 premiers chiffres font le bon SIREN, une seule agence (au SIRET différent) : proposée, règle 3', () => {
+    expect([siretValide(SIRET_IMPOSSIBLE), siretValide(SIRET_INCONNU), siretValide(SIRET_DEUX)]).toEqual([false, true, true])
+    expect(regle(extr({ siret: SIRET_IMPOSSIBLE }), [nord])).toEqual({ id: 'nord', regle: 3 })
+    // Le SIRET imprimé avec des espaces : pareil.
+    expect(regle(extr({ siret: SIRET_IMPOSSIBLE.replace(/(\d{3})/g, '$1 ') }), [nord])).toEqual({ id: 'nord', regle: 3 })
+  })
+  test('AG1a AG-2 deux agences : la ville de l’adresse lue en désigne une seule, règle 2 ; sans ville qui départage : rien', () => {
+    expect(regle(extr({ siret: SIRET_IMPOSSIBLE, adresse: '1 rue Inventée, 99100 Port-Exemple' }), [nord, sud])).toEqual({ id: 'sud', regle: 2 })
+    expect(regle(extr({ siret: SIRET_IMPOSSIBLE }), [nord, sud])).toBeNull()
+    expect(regle(extr({ siret: SIRET_IMPOSSIBLE, adresse: '1 rue Inventée, 99200 Ailleurs' }), [nord, sud])).toBeNull()
+  })
+  test('AG1a AG-3 l’historique (règle 4) n’est plus écarté par ce SIRET', () => {
+    const memes = [liee('x', 'nord', '2026-11-05T10:00:00Z'), liee('y', 'sud', '2026-11-20T10:00:00Z')]
+    expect(regle(extr({ siret: SIRET_IMPOSSIBLE }), [nord, sud], memes)).toEqual({ id: 'sud', regle: 4 })
+  })
+  test('AG1a AG-4 un vrai SIRET (clé juste) mais inconnu : la garde d’avant, aucune agence au SIRET différent', () => {
+    expect(regle(extr({ siret: SIRET_INCONNU }), [nord])).toBeNull()
+    expect(regle(extr({ siret: SIRET_INCONNU, adresse: '1 rue Inventée, 99100 Port-Exemple' }), [nord, sud], [liee('x', 'nord', '2026-11-05T10:00:00Z')])).toBeNull()
+  })
+  test('AG1a AG-5 les 9 premiers chiffres ne font pas un SIREN juste : toujours aucune agence', () => {
+    const faux = siretFaux(SIREN_INVALIDE, '0003')
+    expect(regle(extr({ siret: faux }), [nord], [liee('x', 'nord', '2026-11-05T10:00:00Z')])).toBeNull()
+    // Un « SIRET » fait d'un SIREN précédé de zéros : pas débloqué non plus.
+    const zeros = '00000' + SIREN
+    expect(luhnValide(zeros.slice(0, 9))).toBe(false)
+    expect(regle(extr({ siret: zeros }), [nord])).toBeNull()
+  })
+  test('AG1a AG-6 La Poste : son SIRET ne répond pas à la clé, il n’est jamais ignoré', () => {
+    const poste = (quatre) => siretFaux(PREFIXE_SIRET_EXCEPTION, quatre)
+    expect(luhnValide(poste('0004'))).toBe(false)
+    const a = ag('poste', { siret: poste('0005'), fournisseur: { ...F, siren: PREFIXE_SIRET_EXCEPTION } })
+    expect(AD3.siretPourAgence(extr({ siret: poste('0004') }), [a])).toBe(poste('0004'))
+    expect(regle(extr({ siret: poste('0004') }), [a])).toBeNull()
+  })
+  test('AG1a AG-7 une agence connue porte exactement ce SIRET à la clé fausse : règle 1, et la preuve garde le siret', () => {
+    const connue = ag('connue', { siret: SIRET_IMPOSSIBLE, ville: 'Bellevue' })
+    expect(regle(extr({ siret: SIRET_IMPOSSIBLE }), [connue, sud])).toEqual({ id: 'connue', regle: 1 })
+    expect(AD3.agenceParLeDepot(secours({ siret: SIRET_IMPOSSIBLE }), [connue, sud])).toEqual({ agence_id: 'connue', raison: 'siret_secours', preuve: { regle: 1, siret: SIRET_IMPOSSIBLE } })
+  })
+  test('AG1a AG-8 secours sans dépôt lu : preuve { regle } sans siret, jamais « siret_plusieurs_villes »', () => {
+    const villesParSiret = new Map([[SIRET_IMPOSSIBLE, new Set(['ville a', 'ville b'])]])
+    const r = AD3.agenceParLeDepot(secours({ siret: SIRET_IMPOSSIBLE }), [nord], { villesParSiret })
+    expect(r).toEqual({ agence_id: 'nord', raison: 'siret_secours', preuve: { regle: 3 } })
+    expect(Object.keys(r.preuve)).toEqual(['regle'])
+    expect(AD3.agenceParLeDepot(secours({ siret: SIRET_IMPOSSIBLE, adresse: '1 rue Inventée, 99100 Port-Exemple' }), [nord, sud], { villesParSiret }).preuve).toEqual({ regle: 2 })
+    expect(AD3.agenceParLeDepot(secours({ siret: SIRET_IMPOSSIBLE }), [nord, sud], { villesParSiret })).toEqual({ agence_id: null, raison: 'pas_de_depot_ni_siret', preuve: null })
+  })
+  test('AG1a AG-9 un dépôt lu : le SIRET ne sert pas, qu’il soit juste, faux ou absent', () => {
+    for (const siret of [SIRET_IMPOSSIBLE, SIRET_INCONNU, null]) {
+      const x = (code_postal, ville) => secours({ siret, siren: SIREN }, { depot: { code_postal, ville, adresse: null } })
+      expect(AD3.agenceParLeDepot(x('99100', 'Port-Exemple'), [nord, sud])).toEqual({ agence_id: 'sud', raison: 'depot_une_agence', preuve: { code_postal: '99100', ville: 'Port-Exemple', adresse: null } })
+      expect(AD3.agenceParLeDepot(x('99200', 'Ailleurs'), [nord])).toEqual({ agence_id: null, raison: 'depot_sans_agence', preuve: { code_postal: '99200', ville: 'Ailleurs', adresse: null } })
+    }
+  })
+  test('AG1a AG-12 « Créer l’agence » : SIRET à la clé fausse pas pré-rempli, SIREN et ville comme avant ; SIRET juste inchangé', () => {
+    const adresse = '1 rue A, 99560 Val-des-Essais'
+    const attendu = { nom_fournisseur: 'Exemple SA', siret: '', siren: SIREN, nom_agence: '', ville: 'Val-des-Essais' }
+    expect(champsAgenceDepuis(extr({ siret: SIRET_IMPOSSIBLE, adresse }))).toEqual(attendu)
+    expect(champsAgenceDepuis(extr({ siret: SIRET_INCONNU, adresse }))).toEqual({ ...attendu, siret: SIRET_INCONNU })
+    // Un numéro incomplet (13 chiffres) : comme avant, la personne le complète.
+    expect(champsAgenceDepuis(extr({ siret: SIRET.slice(0, 13), siren: SIREN, adresse })).siret).toBe(SIRET.slice(0, 13))
+  })
+  test('AG1a cas vide et donnée manquante : aucune agence, agences absentes, pas de SIRET lu : comme avant', () => {
+    expect(regle(extr({ siret: SIRET_IMPOSSIBLE }), [])).toBeNull()
+    expect(AD3.agenceParLeDepot(secours({ siret: SIRET_IMPOSSIBLE }), [])).toEqual({ agence_id: null, raison: 'fournisseur_sans_agence', preuve: null })
+    expect(AD3.siretPourAgence(null, null)).toBe('')
+    expect(AD3.siretPourAgence(extr({ siret: SIRET_IMPOSSIBLE }), null)).toBe('')
+    expect(regle(extr({ siren: SIREN }), [nord])).toEqual({ id: 'nord', regle: 3 })
   })
 })
