@@ -191,7 +191,7 @@ export default {
         {
           "code": "designation_suite",
           "nom": "Désignation sur plusieurs rangées",
-          "quoi": "Les rangées sans chiffres sous une ligne sont la suite de sa désignation ; « Dont éco-contribution … » et les paragraphes d'information n'y entrent jamais.",
+          "quoi": "Les rangées sans chiffres sous un article sont la suite de sa désignation (jamais sous une livraison) ; un paragraphe d'information inconnu y entrerait.",
           "depuis": "2026-12-22",
           "ref": "PR F1"
         },
@@ -205,7 +205,7 @@ export default {
         {
           "code": "livraison",
           "nom": "Livraison et participation",
-          "quoi": "Les lignes de livraison et de participation sont hors articles, mais leur quantité et leur prix imprimés sont montrés dans Qté et Prix.",
+          "quoi": "« Livré déchargé … », « Livraison … » et « Participation … » sont hors articles ; leur quantité et leur prix imprimés sont montrés dans Qté et Prix.",
           "depuis": "2026-12-22",
           "ref": "PR F1"
         },

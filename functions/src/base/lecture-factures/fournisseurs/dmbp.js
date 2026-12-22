@@ -9,7 +9,7 @@
 //  - une ligne = « code | nombre | désignation | quantité | unité | prix | montant | code TVA » ; les rangées sans chiffres qui suivent sont la suite de la désignation ; « Dont éco-contribution … »
 //    et « Dont surcharge … » sont des informations, jamais des lignes ; des paragraphes d'information (garantie, espace client, facturation électronique…) suivent parfois les lignes ;
 //  - une remise est une ligne à montant négatif (le moteur commun la range sans quantité ni prix) ; « Réf. document : B… du … » au-dessus d'elle n'est PAS un bon ;
-//  - pied : « … | TAUX | K=20.0% | Frais Gestion | 9,9 | K » (frais de gestion, imprimés avec UNE décimale), « TOTAL HT | … », « TOTAL TVA | … », « TOTAL | TTC | EUR | 1 | 000,00 »
+//  - pied : « … | TAUX | K=20.0% | Frais Gestion | 5,0 | K » (frais de gestion, imprimés avec UNE décimale), « TOTAL HT | … », « TOTAL TVA | … », « TOTAL | TTC | EUR | 1 | 000,00 »
 //    (total coupé en deux cellules), « Echéance le jj/mm/aaaa », puis les mentions du vendeur : SIREN, « N° Intracom. <n° de TVA du VENDEUR> », « IBAN … - BIC … ».
 // Dans le doute (rangée chiffrée non comprise, total illisible, somme des lignes ≠ total HT au centime), le code s'abstient : la lecture de tout le monde prend le relais (avec la consigne ci-dessous).
 // L'entrée de `lire` : les pages, chacune étant la liste de ses rangées de texte, les cellules séparées par « | » (voir pdf.js).
@@ -25,6 +25,8 @@ const RE_TVA_CLIENT = /N° Intracom\. : (FR[0-9A-Z]{2}\d{9})\b/;
 const RE_ENTETE_TABLEAU = /^ARTICLE \| UNITAIRE \| H\.T\.$/;
 const RE_FIN_TABLEAU = /^(?:A \| reporter\b|Conditions de règlement\b)/;
 const RE_BON = /^\S.*? - ATC \d{1,6} - BON (\d{6}|\d{10}) du (\d{2})\/(\d{2})\/(\d{4}) - \S/;
+// Une rangée qui RESSEMBLE à un bon sans avoir la forme vue (autre longueur de numéro, mot manquant) : la règle s'abstient (jamais avalée dans une désignation, jamais ses lignes au bon d'avant).
+const RE_BON_SUPPOSE = /\bBON\s*\d+\s+du\s+\d{2}\/\d{2}\/\d{4}\b|\bATC\s*\d/i;
 const RE_REF_BC = /^Ref\. BC Client :(.*)$/;
 const RE_CHANTIER = /^Chantier : (.+)$/;
 const RE_REF_DOCUMENT = /^Réf\. document :/;
@@ -33,7 +35,8 @@ const RE_DONT = /^Dont\b/;
 // Les paragraphes d'information imprimés sous les lignes (vus sur ses factures) : ils ferment la désignation en cours, rien n'est recopié.
 const RE_INFORMATION = /^(?:A conserver pour\b|Gagnez du temps\b|Espace Client\b|IMPORTANT\b|Les éventuels écarts\b|Numéro CDC\b|Retrouvez vos\b)/;
 // Les lignes « hors articles » de son tableau, reconnues par le premier mot de leur désignation : livraison et participation (énergie).
-const RE_FRAIS = /^(?:LIVR[ÉE]E?S?|LIVRAISONS?|PARTICIPATION)(?![\p{L}\d])/iu;
+// Seulement les trois formes vues : « Livré déchargé … », « Livraison … », « Participation … » (« Livre … » sans accent n'en est pas une).
+const RE_FRAIS = /^(?:LIVR[ÉE] D[ÉE]CHARG[ÉE]|LIVRAISON|PARTICIPATION)(?![\p{L}\d])/iu;
 const RE_DECIMAL = /^-?\d+,\d+$/;
 
 const nombre = (s) => Number(String(s).replace(/\s/g, '').replace(',', '.'));
@@ -130,21 +133,26 @@ function lireDocument(pages) {
         suite = false; apresBon = 1;
         continue;
       }
+      if (RE_BON_SUPPOSE.test(sansBarres(rang))) return null;
       if (etaitApresBon === 1 && refDeCommande(rang) !== undefined) { bons.at(-1).commande = refDeCommande(rang); apresBon = 2; continue; }
       if (etaitApresBon && texteDeChantier(rang) !== undefined) { bons.at(-1).chantier = texteDeChantier(rang); continue; }
+      // Information sous la ligne (« Dont éco-contribution … », « Dont surcharge … 0,00 ? ») : testée AVANT les chiffres ; la désignation peut continuer après.
+      if (RE_DONT.test(rang)) continue;
       if (c.some((x) => RE_DECIMAL.test(x))) {
         const l = ligneDuTableau(c);
         if (!l) { nonComprises += 1; suite = false; continue; }
+        // Un code de TVA absent du pied : pas de taux supposé, la règle s'abstient.
+        if (!taux.has(l.codeTva)) return null;
         const estFrais = RE_FRAIS.test(l.designation);
         lignes.push({ reference: l.reference, designation: l.designation, quantite: l.quantite, unite: l.unite, prix_unitaire_ht: l.prix, total_ht: l.total,
-          taux_tva: taux.has(l.codeTva) ? taux.get(l.codeTva) : null, ...(estFrais ? { frais: true } : {}) });
+          taux_tva: taux.get(l.codeTva), ...(estFrais ? { frais: true } : {}) });
         // Livraison et participation : « hors articles » (le moteur leur retire quantité et prix), mais la quantité et le prix imprimés sont gardés à part, par position, pour l'écran.
         if (estFrais) (imprimes.frais_imprimes ??= {})[lignes.length] = { quantite: l.quantite, prix_unitaire_ht: l.prix };
         if (bons.length) bons.at(-1).derniere_ligne = lignes.length;
-        suite = true;
+        // Jamais de suite recollée sous une ligne de livraison ou de participation : sur ses factures, ce sont elles qui précèdent les paragraphes d'information.
+        suite = !estFrais;
         continue;
       }
-      if (RE_DONT.test(rang)) continue;   // information sous la ligne : la désignation peut continuer après
       if (RE_INFORMATION.test(rang) || RE_REF_DOCUMENT.test(rang) || RE_REF_BC.test(sansBarres(rang)) || RE_CHANTIER.test(sansBarres(rang))) { suite = false; continue; }
       if (suite && lignes.length) lignes.at(-1).designation = `${lignes.at(-1).designation} ${sansBarres(rang)}`.slice(0, 500);
     }
@@ -152,7 +160,8 @@ function lireDocument(pages) {
   if (!lignes.length || nonComprises) return null;
   if (frais.length) {
     const [designation, montant, code] = frais[0].split('|');
-    lignes.push({ designation, total_ht: nombre(montant), frais: true, taux_tva: taux.has(code) ? taux.get(code) : null });
+    if (!taux.has(code)) return null;
+    lignes.push({ designation, total_ht: nombre(montant), frais: true, taux_tva: taux.get(code) });
   }
   const ht = montantApres(rangs, /\bTOTAL HT \| (\d{1,3}(?: \d{3})*,\d{2}|\d+,\d{2})(?: \||$)/);
   const tva = montantApres(rangs, /\bTOTAL TVA \| (\d{1,3}(?: \d{3})*,\d{2}|\d+,\d{2})(?: \||$)/);
@@ -218,9 +227,9 @@ export default Object.freeze({
     { code: 'lecture_par_code', nom: 'Lecture par le code', quoi: 'Lues par le code, sans IA, si son SIREN est dans ses mentions du pied ; mise en page inconnue ou lignes qui ne font pas le total HT : lecture commune.', depuis: DEPUIS, ref: REF },
     { code: 'nom_fixe', nom: 'Nom du fournisseur', quoi: 'Le fournisseur est toujours écrit de la même façon, avec son SIREN ; le n° de TVA du titre est celui du client, celui du vendeur est lu dans le pied.', depuis: DEPUIS, ref: REF },
     { code: 'colonnes', nom: 'Colonnes d\'une ligne', quoi: 'Code, nombre, désignation, quantité, unité, prix, montant, code TVA ; la quantité est celle de la colonne avant l\'unité ; le taux vient du code TVA du pied.', depuis: DEPUIS, ref: REF },
-    { code: 'designation_suite', nom: 'Désignation sur plusieurs rangées', quoi: 'Les rangées sans chiffres sous une ligne sont la suite de sa désignation ; « Dont éco-contribution … » et les paragraphes d\'information n\'y entrent jamais.', depuis: DEPUIS, ref: REF },
+    { code: 'designation_suite', nom: 'Désignation sur plusieurs rangées', quoi: 'Les rangées sans chiffres sous un article sont la suite de sa désignation (jamais sous une livraison) ; un paragraphe d\'information inconnu y entrerait.', depuis: DEPUIS, ref: REF },
     { code: 'remise', nom: 'Remise', quoi: 'Une remise (montant négatif) est une ligne telle qu\'imprimée ; elle reste dans le total, sans quantité ni prix, hors des prix d\'articles.', depuis: DEPUIS, ref: REF },
-    { code: 'livraison', nom: 'Livraison et participation', quoi: 'Les lignes de livraison et de participation sont hors articles, mais leur quantité et leur prix imprimés sont montrés dans Qté et Prix.', depuis: DEPUIS, ref: REF },
+    { code: 'livraison', nom: 'Livraison et participation', quoi: '« Livré déchargé … », « Livraison … » et « Participation … » sont hors articles ; leur quantité et leur prix imprimés sont montrés dans Qté et Prix.', depuis: DEPUIS, ref: REF },
     { code: 'gestion_pied', nom: 'Montant de gestion en pied', quoi: 'Le montant de gestion imprimé dans le pied de page est une ligne à part, comptée une seule fois, placée en dernier, comprise dans le total HT, pas un article.', depuis: DEPUIS, ref: REF },
     { code: 'bons', nom: 'Bons de livraison', quoi: 'Chaque rangée « … - BON <numéro> du jj/mm/aaaa - … » ouvre un bon (6 ou 10 chiffres) ; « Chantier : … » est son texte de chantier, jamais une affectation.', depuis: DEPUIS, ref: REF },
     { code: 'cadres_bons', nom: 'Cadres jaunes des bons', quoi: 'Le bon est surligné sur sa rangée, et son texte de chantier sur la rangée d\'après ; « Réf. document : … » n\'est jamais un bon.', depuis: DEPUIS, ref: REF },

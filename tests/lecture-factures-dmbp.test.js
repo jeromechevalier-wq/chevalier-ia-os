@@ -40,6 +40,7 @@ const TABLEAU = [
   'SUITE DE LA DESIGNATION',
   'Dont éco-contribution PMCB HT : 0.10 Eur / M2',
   '1000002 | 1,0000 | Livré déchargé grue | 1,0000 | PI | 50,00 | 50,00 | K',
+  'Dont surcharge exemple | 10,00 ?',
   BON2,
   'Ref. BC Client : | TEXTE ESSAI',
   'Chantier : X0001 CHANTIER',
@@ -49,15 +50,15 @@ const TABLEAU = [
   'A conserver pour la garantie légale de conformité',
   'd\'une durée minimale de 2 ans sur les produits',
 ];
-const PIED_TABLEAU = (frais = '7,9') => [
+const PIED_TABLEAU = (frais = '5,0') => [
   'Conditions de règlement | T.V.A acquittée sur les débits',
   'Echéance le 15/03/2030',
   `Traite directe | TAUX | K=20.0% | Frais Gestion | ${frais} | K`,
-  'Votre IBAN FR00 1111 1111 1111 1111 1111 111 | BASE | 1 047,90 | 0,00 | 0,00',
-  'EXEMPLEFR | TAXE | 209,58 | 0,00 | 0,00 | TOTAL HT | 1 047,90',
+  'Votre IBAN FR00 1111 1111 1111 1111 1111 111 | BASE | 1 045,00 | 0,00 | 0,00',
+  'EXEMPLEFR | TAXE | 209,00 | 0,00 | 0,00 | TOTAL HT | 1 045,00',
   'Texte des conditions | Dont éco-contribution | PMCB HT | 0,50',
-  'Texte des conditions | TOTAL TVA | 209,58',
-  'TOTAL | TTC | EUR | 1 | 257,48',
+  'Texte des conditions | TOTAL TVA | 209,00',
+  'TOTAL | TTC | EUR | 1 | 254,00',
 ];
 const MENTIONS = (siren = SIREN, tvaVendeur = tva(SIREN)) => [
   'EXEMPLE',
@@ -102,7 +103,7 @@ describe('U2. Fournisseur : un nom fixe, son SIREN, son n° de TVA lu en pied', 
 describe('U3. Numéro, dates, totaux', () => {
   test('U3.1 numéro, date, échéance, HT, TVA, TTC ; le TTC coupé en deux cellules est recollé', async () => {
     const lu = await lire(FACTURE());
-    assert.deepEqual([lu.scan.numero, lu.scan.date_facture, lu.scan.montant_ht, lu.scan.montant_tva, lu.scan.montant_ttc], ['FA00000001', '2030-01-31', 1047.9, 209.58, 1257.48]);
+    assert.deepEqual([lu.scan.numero, lu.scan.date_facture, lu.scan.montant_ht, lu.scan.montant_tva, lu.scan.montant_ttc], ['FA00000001', '2030-01-31', 1045, 209, 1254]);
     assert.equal(lu.scan.extraction.echeance, '2030-03-15');
     assert.equal(doc().lu.iban, 'FR00 0000 0000 0000 0000 0000 000', 'l\'IBAN du vendeur, jamais « Votre IBAN »');
   });
@@ -127,22 +128,36 @@ describe('U4 à U6. Lignes, remise, éco-contribution, frais de gestion', () => 
     assert.equal(d.lu.lignes.length, 4);
     assert.ok(!d.lu.lignes.some((l) => /éco-contribution/i.test(l.designation)));
   });
+  test('U5.2 « Dont surcharge … 0,00 ? » (montant dans sa propre cellule) n\'est ni une ligne, ni une raison de s\'abstenir', () => {
+    const d = doc();
+    assert.ok(TABLEAU.includes('Dont surcharge exemple | 10,00 ?'));
+    assert.equal(d.lu.lignes.length, 4);
+    assert.ok(!d.lu.lignes.some((l) => /surcharge/i.test(l.designation)));
+  });
+  test('U5.3 rien n\'est jamais recollé sous une ligne de livraison (une rangée de texte inconnue y reste hors désignation)', () => {
+    const tableau = TABLEAU.flatMap((r) => (r.startsWith('1000002') ? [r, 'TEXTE INCONNU SANS CHIFFRE'] : [r]));
+    assert.equal(doc(FACTURE({ tableau })).lu.lignes[1].designation, 'Livré déchargé grue');
+  });
   test('U6.1 les frais de gestion du pied : UNE ligne de frais, en dernier, sans quantité ni prix, comptée une seule fois', async () => {
     const d = doc();
-    assert.deepEqual(d.lu.lignes.at(-1), { designation: 'Frais Gestion', total_ht: 7.9, frais: true, taux_tva: 20 });
+    assert.deepEqual(d.lu.lignes.at(-1), { designation: 'Frais Gestion', total_ht: 5, frais: true, taux_tva: 20 });
     const lu = await lire(FACTURE());
-    assert.deepEqual([lu.lignes.at(-1).quantite, lu.lignes.at(-1).prix_unitaire_ht, lu.lignes.at(-1).montant_ht], [null, null, 7.9]);
+    assert.deepEqual([lu.lignes.at(-1).quantite, lu.lignes.at(-1).prix_unitaire_ht, lu.lignes.at(-1).montant_ht], [null, null, 5]);
     // Deux pages qui répètent le même pied : une seule ligne de frais.
     const deuxPages = [[...ENTETE, ...TABLEAU, 'A | reporter | ... | 1040,00', ...MENTIONS()], [...ENTETE, 'Report... | 1040,00', ...PIED_TABLEAU(), ...MENTIONS()]];
     const d2 = REGLE.lire(deuxPages).documents[0];
     assert.equal(d2.lu.lignes.filter((l) => /Frais Gestion/.test(l.designation)).length, 1);
     // Deux montants de frais différents : on ne choisit pas.
-    assert.deepEqual(REGLE.lire([[...FACTURE()[0], 'Traite directe | TAUX | K=20.0% | Frais Gestion | 8,9 | K']]).documents, []);
+    assert.deepEqual(REGLE.lire([[...FACTURE()[0], 'Traite directe | TAUX | K=20.0% | Frais Gestion | 6,0 | K']]).documents, []);
   });
   test('U6.2 la livraison est hors articles, avec sa quantité et son prix imprimés gardés par position', () => {
     const d = doc();
     assert.deepEqual(d.lu.lignes.map((l) => l.frais === true), [false, true, false, true]);
     assert.deepEqual(d.imprimes, { frais_imprimes: { 2: { quantite: 1, prix_unitaire_ht: 50 } } });
+  });
+  test('U6.3 seulement les formes vues : « LIVRE … » sans accent reste un article', () => {
+    const tableau = TABLEAU.map((r) => (r.startsWith('1000002') ? '1000002 | 1,0000 | LIVRE DE CHANTIER EXEMPLE | 1,0000 | PI | 50,00 | 50,00 | K' : r));
+    assert.equal(doc(FACTURE({ tableau })).lu.lignes[1].frais, undefined);
   });
 });
 
@@ -175,6 +190,13 @@ describe('U7 et U8. Bons et leurs cadres', () => {
     assert.ok(pres(bl[0].y, yDe(BON1)) && pres(bl[1].y, yDe(BON2)), 'chaque bon sur SA rangée');
     assert.ok(!cadres.filter((c) => c.nature !== 'facture').some((c) => pres(c.y, yDe(REF_DOCUMENT))), 'aucun cadre sur « Réf. document »');
     assert.equal(cadres.filter((c) => c.nature === 'ligne').length, 4, 'chaque ligne garde son cadre');
+    // Aucun cadre de chantier sur « Ref. BC Client » : le 2e bon (commande sur la rangée d'après) n'a pas de cadre de chantier.
+    const chantiers = cadres.filter((c) => c.nature === 'chantier');
+    assert.ok(yDe('Ref. BC Client : | TEXTE ESSAI') !== undefined);
+    assert.ok(!chantiers.some((c) => pres(c.y, yDe('Ref. BC Client : | TEXTE ESSAI'))), 'aucun cadre de chantier sur « Ref. BC Client »');
+    assert.ok(!chantiers.some((c) => c.position === 3));
+    assert.deepEqual(chantiers.map((c) => c.position), [1]);
+    assert.ok(pres(chantiers[0].y, yDe('Chantier : X0000 CHANTIER')));
   });
 });
 
@@ -182,14 +204,25 @@ describe('U9. Dans le doute, rien', () => {
   test('U9.1 une colonne manquante, un total HT faux, une somme des lignes ≠ HT, un total illisible : { documents: [] }', () => {
     const sansUnite = TABLEAU.map((r) => (r.startsWith('1000001') ? '1000001 | 2,0000 | PANNEAU EXEMPLE 19MM | 5,0000 | 200,00 | 1000,00 | K' : r));
     assert.deepEqual(REGLE.lire(FACTURE({ tableau: sansUnite })).documents, []);
-    assert.deepEqual(REGLE.lire(FACTURE({ pied: PIED_TABLEAU('8,9') })).documents, [], 'somme des lignes ≠ HT');
-    assert.deepEqual(REGLE.lire(FACTURE({ pied: PIED_TABLEAU().map((r) => r.replace('TOTAL | TTC | EUR | 1 | 257,48', 'TOTAL | TTC | EUR | 1 | 257,49')) })).documents, [], 'HT + TVA ≠ TTC');
+    assert.deepEqual(REGLE.lire(FACTURE({ pied: PIED_TABLEAU('6,0') })).documents, [], 'somme des lignes ≠ HT');
+    assert.deepEqual(REGLE.lire(FACTURE({ pied: PIED_TABLEAU().map((r) => r.replace('TOTAL | TTC | EUR | 1 | 254,00', 'TOTAL | TTC | EUR | 1 | 254,01')) })).documents, [], 'HT + TVA ≠ TTC');
     assert.deepEqual(REGLE.lire(FACTURE({ pied: PIED_TABLEAU().filter((r) => !/TOTAL TVA/.test(r)) })).documents, []);
     assert.deepEqual(REGLE.lire([FACTURE()[0].filter((r) => r !== TITRE)]).documents, [], 'pas de titre');
   });
+  test('U9.3 une rangée qui ressemble à un bon sans en avoir la forme (8 chiffres, mot manquant) : { documents: [] }, jamais collée à une désignation', () => {
+    for (const autre of ['AGENCE ESSAI - ATC 0001 - BON 10000002 du 16/01/2030 - Livré - Magasin', 'AGENCE ESSAI - BON 1000000002 du 16/01/2030 - Livré - Magasin']) {
+      assert.deepEqual(REGLE.lire(FACTURE({ tableau: TABLEAU.map((r) => (r === BON2 ? autre : r)) })).documents, [], autre);
+    }
+  });
+  test('U9.4 un code de TVA absent du pied (sur une ligne ou sur le montant de gestion) : pas de taux supposé, { documents: [] }', () => {
+    const tableau = TABLEAU.map((r) => (r.startsWith('1000001') ? r.replace(/\| K$/, '| B') : r));
+    assert.deepEqual(REGLE.lire(FACTURE({ tableau })).documents, []);
+    const pied = PIED_TABLEAU().map((r) => r.replace('Frais Gestion | 5,0 | K', 'Frais Gestion | 5,0 | B'));
+    assert.deepEqual(REGLE.lire(FACTURE({ pied })).documents, []);
+  });
   test('U9.2 la lecture par code qui s\'abstient laisse la lecture de tout le monde prendre le relais (avec la consigne du fournisseur)', async () => {
     const sansUnite = TABLEAU.map((r) => (r.startsWith('1000001') ? '1000001 | 2,0000 | PANNEAU EXEMPLE 19MM | 5,0000 | 200,00 | 1000,00 | K' : r));
-    const client = faux({ fournisseur: 'Exemple', numero: 'FA00000001', date: '2030-01-31', total_ht: 1047.9, total_tva: 209.58, total_ttc: 1257.48, lignes: [{ designation: 'Exemple', total_ht: 1047.9 }] });
+    const client = faux({ fournisseur: 'Exemple', numero: 'FA00000001', date: '2030-01-31', total_ht: 1045, total_tva: 209, total_ttc: 1254, lignes: [{ designation: 'Exemple', total_ht: 1045 }] });
     const lu = await lire(FACTURE({ tableau: sansUnite }), client);
     assert.ok(lu.avertissements.includes('lecture_par_code_impossible'));
     assert.match(client.vus[0].messages.map((m) => (typeof m.content === 'string' ? m.content : JSON.stringify(m.content))).join('\n'), /Consigne propre à ce fournisseur/);
