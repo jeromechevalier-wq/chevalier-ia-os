@@ -134,7 +134,7 @@ describe('12c.4 et 12c.12 les repères sont lus AVEC la page : une lecture de pl
 // ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 // C7 (22/12/2026) : lignes cliquables et cadrées sur les factures SANS empreinte `lignes_lues` (anciennes factures, factures sans bons ni prix imprimés). Règle : le cadre d'une ligne n'est montré
 // que si son repère pointe l'identifiant même de cette ligne lue ; si un seul repère de la facture pointe un identifiant inconnu, aucun cadre de la facture n'est montré. Données INVENTÉES.
-import { etatReperes, rangeesCliquables, cadresDeLignesPermis, indexSelonEtat, cadresAPoser, cadreDuNumero, ETATS_REPERES } from '../js/modules/achatsfactures/reperes-facture.js';
+import { etatReperes, rangeesCliquables, cadresDeLignesPermis, cadresAPoser, cadreDuNumero, ETATS_REPERES } from '../js/modules/achatsfactures/reperes-facture.js';
 import { lectureQuiColle, bonsDe } from '../js/modules/achatsfactures/lignes-facture.js';
 
 const c7Lignes = () => [
@@ -181,7 +181,7 @@ describe('C7 lignes cliquables sur les factures sans empreinte lignes_lues', () 
     assert.equal(cliquableC7(lignes[3], {}, lignes, index), false);
     assert.equal(cliquableC7(lignes[4], {}, lignes, index), false);
   });
-  test('C7-3 un repère pointe un identifiant absent des lignes lues affichées (incoherent) : aucun cadre, ni sur cette ligne ni sur les autres ; bulle « Cadre non disponible »', () => {
+  test('C7-3 un repère pointe un identifiant absent des lignes lues affichées (incoherent) : aucun cadre de ligne, ni sur cette ligne ni sur les autres ; bulle « Cadre non disponible » ; le numéro reste', () => {
     const lignes = c7Lignes();
     const index = c7Index([c7Repere('a1'), c7Repere('a2'), c7Repere('a9')]);
     assert.equal(c7Etat({}, lignes, index), 'incoherent');
@@ -193,15 +193,20 @@ describe('C7 lignes cliquables sur les factures sans empreinte lignes_lues', () 
       assert.equal(bulleReperes(statut), 'Cadre non disponible : les lignes de cette facture ne sont plus celles qui ont été lues.');
       assert.equal(phraseReperes('Ligne 1', statut), 'Ligne 1');
     }
-    // aucun cadre pour TOUTE la facture : même le cadre du numéro n'est pas posé
+    // le cadre du NUMÉRO de la facture reste posé par défaut, comme avant C7 (aucune fonctionnalité perdue)
     const avecNumero = c7Index([c7Repere('a1'), c7Repere('a9'), brut({ ligne_id: 'a1', nature: 'facture', y: '0.02' })]);
     assert.equal(c7Etat({}, lignes, avecNumero), 'incoherent');
-    assert.deepEqual(cadresAPoser(indexSelonEtat(avecNumero, 'incoherent'), [], false, true).liste, []);
-    // un repère pointant une ligne AJOUTÉE À LA MAIN ou VIDE (pas une ligne lue affichée) : incoherent aussi
+    assert.deepEqual(cadresAPoser(avecNumero, [], false, true).liste.map((c) => c.role), ['facture']);
+    // un repère pointant une ligne AJOUTÉE À LA MAIN (pas une ligne lue) : incoherent
     const avecAjout = [...c7Lignes(), { id: 'm1', ajoutee_a_la_main: true, position: null }];
     assert.equal(c7Etat({}, avecAjout, c7Index([c7Repere('a1'), brut({ ligne_id: 'm1' })], avecAjout)), 'incoherent');
+    // une ligne VIDÉE par une personne garde son identifiant et son repère : connue, la facture reste prouvée ; la ligne vidée reste non cliquable
     const avecVide = [...c7Lignes(), { id: 'v1', ligne_vide: true, position: 4 }];
-    assert.equal(c7Etat({}, avecVide, c7Index([c7Repere('a1'), brut({ ligne_id: 'v1' })], avecVide)), 'incoherent');
+    const indexVide = c7Index([c7Repere('a1'), brut({ ligne_id: 'v1' })], avecVide);
+    assert.equal(c7Etat({}, avecVide, indexVide), 'sans_empreinte_prouve');
+    assert.equal(cliquableC7(avecVide[3], {}, avecVide, indexVide), false);
+    // un identifiant VRAIMENT absent, même à côté d'une ligne vidée : incoherent
+    assert.equal(c7Etat({}, avecVide, c7Index([c7Repere('a1'), brut({ ligne_id: 'v1' }), brut({ ligne_id: 'x7' })], avecVide)), 'incoherent');
     // un repère de BON ou de CHANTIER qui pointe une ligne inconnue suffit aussi
     assert.equal(c7Etat({}, lignes, c7Index([c7Repere('a1'), brut({ ligne_id: 'a8', nature: 'bl' })])), 'incoherent');
   });
@@ -215,7 +220,6 @@ describe('C7 lignes cliquables sur les factures sans empreinte lignes_lues', () 
         assert.equal(cliquableC7(l, extraction, lignes, index), cliquableAvantC7(l, extraction, lignes));
         assert.deepEqual(cadresC7(extraction, lignes, index, l.id), cadresDeLigne(index, l.id));
       }
-      assert.equal(indexSelonEtat(index, 'colle'), index);
     }
     assert.equal(bonsDe(lectureQuiColle(extraction, lignes), 3).length, 1);
     assert.equal(statutReperes([], {}, 'colle'), 'introuvable');
@@ -231,8 +235,6 @@ describe('C7 lignes cliquables sur les factures sans empreinte lignes_lues', () 
         assert.deepEqual(cadresC7(extraction, lignes, index, l.id), []);
         assert.equal(bulleReperes(statutReperes([], extraction, 'lecture_changee')), TEXTES_REPERES.nonDisponible);
       }
-      // le cadre du numéro : comme aujourd'hui (posé par défaut)
-      assert.equal(indexSelonEtat(index, 'lecture_changee'), index);
     }
   });
   test('C7-6 aucun repère actif « ligne » (cas vide) : rangées non cliquables comme avant', () => {
@@ -282,7 +284,7 @@ describe('C7 lignes cliquables sur les factures sans empreinte lignes_lues', () 
     const lignes = c7Lignes();
     const index = c7Index([brut({ ligne_id: 'a1', nature: 'facture', y: '0.02' })]);
     assert.equal(c7Etat({}, lignes, index), 'aucun_repere');
-    assert.equal(cadresAPoser(indexSelonEtat(index, 'aucun_repere'), [], false, true).liste.length, 1);
+    assert.equal(cadresAPoser(index, [], false, true).liste.length, 1);
     assert.equal(cadreDuNumero(index)[0].role, 'facture');
     // rangé sous une ligne qui n'existe plus : il ne rend PAS la facture incohérente (hors de la règle d'identifiants)
     const ailleurs = c7Index([c7Repere('a1'), brut({ ligne_id: 'zz', nature: 'facture', y: '0.02' })]);

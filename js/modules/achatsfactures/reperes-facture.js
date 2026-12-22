@@ -81,8 +81,8 @@ export const rangeeReperable = (ligne, lectureColle) => Boolean(lectureColle && 
  *  - 'colle' : l'empreinte `lignes_lues` existe et colle (`lectureQuiColle`) : comme avant C7 ;
  *  - 'aucun_repere' : aucun cadre de LIGNE rangé (le cadre du numéro de la facture ne compte pas) : rangées non cliquables, comme avant ;
  *  - 'lecture_changee' : l'empreinte existe mais ne colle plus : aucun cadre de ligne, le clic dit pourquoi ;
- *  - 'sans_empreinte_prouve' : pas d'empreinte, et CHAQUE repère (hors numéro de la facture) pointe une ligne lue affichée (ni ajoutée à la main, ni vide) : les cadres sont montrés ;
- *  - 'incoherent' : pas d'empreinte, et au moins un repère pointe un identifiant absent des lignes lues affichées : AUCUN cadre pour toute la facture, le clic dit pourquoi.
+ *  - 'sans_empreinte_prouve' : pas d'empreinte, et CHAQUE repère (hors numéro de la facture) pointe une ligne lue affichée (pas ajoutée à la main ; une ligne vidée compte) : les cadres sont montrés ;
+ *  - 'incoherent' : pas d'empreinte, et au moins un repère pointe un identifiant absent des lignes lues affichées : aucun cadre de LIGNE, le clic dit pourquoi (le cadre du numéro reste, comme avant C7).
  * `lectureColle` : le résultat de `lectureQuiColle(extraction, lignes) !== null` (calculé par l'appelant : la fonction des bons reste à un seul endroit, lignes-facture.js).
  */
 export const ETATS_REPERES = Object.freeze(['colle', 'aucun_repere', 'lecture_changee', 'sans_empreinte_prouve', 'incoherent']);
@@ -93,7 +93,8 @@ export function etatReperes(extraction, lignes, index, lectureColle) {
     if (!entrees.some(([, e]) => e && e.ligne)) return 'aucun_repere';
     const empreinte = extraction && typeof extraction === 'object' ? extraction.lignes_lues : undefined;
     if (empreinte !== undefined && empreinte !== null) return 'lecture_changee';
-    const lues = new Set((Array.isArray(lignes) ? lignes : []).filter((l) => l && l.id && !l.ajoutee_a_la_main && !l.ligne_vide).map((l) => String(l.id)));
+    // Une ligne VIDÉE par une personne (`ligne_vide`) garde son identifiant et son repère : elle compte comme connue ici (elle reste non cliquable, `rangeeReperable`).
+    const lues = new Set((Array.isArray(lignes) ? lignes : []).filter((l) => l && l.id && !l.ajoutee_a_la_main).map((l) => String(l.id)));
     return entrees.every(([cle]) => lues.has(String(cle))) ? 'sans_empreinte_prouve' : 'incoherent';
   } catch {
     return 'aucun_repere';
@@ -103,8 +104,6 @@ export function etatReperes(extraction, lignes, index, lectureColle) {
 export const rangeesCliquables = (etat) => etat === 'colle' || etat === 'sans_empreinte_prouve' || etat === 'incoherent' || etat === 'lecture_changee';
 /** C7 : les cadres des lignes peuvent-ils être montrés ? */
 export const cadresDeLignesPermis = (etat) => etat === 'colle' || etat === 'sans_empreinte_prouve';
-/** C7 : l'index dont le lecteur se sert pour les cadres hors lignes (numéro de la facture) : null pour une facture `incoherent` (aucun cadre pour toute la facture). */
-export const indexSelonEtat = (index, etat) => (etat === 'incoherent' ? null : index);
 
 /** Le cadre d'une ligne ([] s'il n'y en a pas). `index` : le résultat de `indexerReperes`, ou null (lecture manquante : aucun cadre). */
 export const cadresDeLigne = (index, ligneId) => { const r = ligneId ? index?.get(String(ligneId))?.ligne : null; return r ? [cadre(r)] : []; };

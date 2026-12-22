@@ -16,7 +16,7 @@ import { enteteListe } from '../crm/barre-liste.js';
 import { creerDonneesExaminer, lireContenuFiche } from './donnees-examiner.js';
 import { creerZonePdf } from './pdf-lecteur.js';
 import { colonnesUtiles, bonsDe, intertitres, aDesBonsLisibles, BULLE_BL_NON_RELEVE, prixImprime, fraisImprime, aDeuxPrix, lectureQuiColle } from './lignes-facture.js';
-import { TEXTES_REPERES, indexerReperes, rangeeReperable, etatReperes, rangeesCliquables, cadresDeLignesPermis, indexSelonEtat, cadresDeLigne, cadresDeBon, cadresAPoser, cadresDeLigneEtDeSonBon, premiereLigneDuBon, ligneDuBon, statutReperes, bulleReperes, etiquetteLigne, etiquetteBon, phraseReperes } from './reperes-facture.js';
+import { TEXTES_REPERES, indexerReperes, rangeeReperable, etatReperes, rangeesCliquables, cadresDeLignesPermis, cadresDeLigne, cadresDeBon, cadresAPoser, cadresDeLigneEtDeSonBon, premiereLigneDuBon, ligneDuBon, statutReperes, bulleReperes, etiquetteLigne, etiquetteBon, phraseReperes } from './reperes-facture.js';
 import { chargement as chargementListe, etatErreur, etatVide } from './composants.js';
 import { controlerFacture, alertesAffichees, problemeLecture, synthese, normaliserIban, sirenDe, tvaUeDe, numeroFournisseurAffiche, controlesApresDecision, factureDeFournisseurEssai } from './controles.js';
 import { etiquetteTest } from '../achatscommun/essai.js';
@@ -718,7 +718,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     if (!zonePdf) return;
     // L'ouverture sur la page du numéro ne vaut qu'au premier affichage de CETTE facture : une ligne désélectionnée ne ramène pas le lecteur au numéro.
     const factureId = d?.f?.id ?? null;
-    const { liste, ouvrir, page } = cadresAPoser(indexSelonEtat(d?.reperes, etatDesReperes()), cadresChoisis(), Boolean(repereChoisi), factureId !== null && numeroOuvertPour !== factureId);
+    const { liste, ouvrir, page } = cadresAPoser(d?.reperes, cadresChoisis(), Boolean(repereChoisi), factureId !== null && numeroOuvertPour !== factureId);
     if (factureId !== null) numeroOuvertPour = factureId;
     zonePdf.poserReperes(liste, { ouvrir, page });
   }

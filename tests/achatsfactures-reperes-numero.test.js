@@ -406,8 +406,7 @@ describe('N7 le cadre du numéro est surligné par défaut, tant que rien n\'est
     const examiner = readFileSync(new URL('js/modules/achatsfactures/examiner.js', racine), 'utf8');
     // C7 (22/12/2026) : l'état des repères (`etatDesReperes()`) s'ajoute à l'appel, seulement pour dire « Cadre non disponible » ; les cadres du CHOIX seul décident toujours.
     assert.match(examiner, /const statut = statutReperes\(cadresDuStatut\(\), d\?\.f\?\.extraction, etatDesReperes\(\)\);/, 'la phrase se décide sur les cadres du CHOIX seul (jamais sur le bon posé à côté)');
-    // C7 : une facture `incoherent` ne pose aucun cadre, pas même le numéro (`indexSelonEtat`) ; sinon le même index qu'avant.
-    assert.match(examiner, /const \{ liste, ouvrir, page \} = cadresAPoser\(indexSelonEtat\(d\?\.reperes, etatDesReperes\(\)\), cadresChoisis\(\), Boolean\(repereChoisi\), factureId !== null && numeroOuvertPour !== factureId\);/);
+    assert.match(examiner, /const \{ liste, ouvrir, page \} = cadresAPoser\(d\?\.reperes, cadresChoisis\(\), Boolean\(repereChoisi\), factureId !== null && numeroOuvertPour !== factureId\);/);
     assert.match(examiner, /zonePdf\.poserReperes\(liste, \{ ouvrir, page \}\);/);
   });
 });

@@ -439,10 +439,11 @@ test('C7-2 facture sans lignes_lues : la ligne ajoutée à la main n\'est jamais
   await expect(phrase(page)).toBeHidden();
 });
 
-test('C7-3 un repère pointe une ligne inconnue (incoherent) : aucun cadre, ni sur cette ligne ni sur les autres ; « Ligne n » + ⓘ « Cadre non disponible »', async ({ page }) => {
+test('C7-3 un repère pointe une ligne inconnue (incoherent) : aucun cadre de ligne ; « Ligne n » + ⓘ « Cadre non disponible » ; le cadre du numéro reste affiché par défaut, comme avant', async ({ page }) => {
   const numero = { ligne_id: 'l1', nature: 'facture', page: 1, x: '0.550000', y: '0.060000', largeur: '0.300000', hauteur: '0.035000' };
   await ouvrir(page, { empreinte: null, bons: [], reperes: [...REPERES_LIGNES, { ...REPERES_LIGNES[0], ligne_id: 'l9' }, numero] });
-  await expect(cadres(page)).toHaveCount(0);   // même le cadre du numéro n'est pas posé : aucune preuve pour toute la facture
+  await expect(cadres(page)).toHaveCount(1);   // rien de choisi : le cadre du numéro, comme avant C7
+  await expect(cadres(page)).toHaveAttribute('aria-label', 'Numéro de la facture');
   for (const n of [1, 2]) {
     await rangee(page, n).click();
     await expect(cadres(page)).toHaveCount(0);
