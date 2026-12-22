@@ -4,6 +4,8 @@
 // le champ « fournisseur » d'un XML Factur-X. Jamais un mot n'importe où dans le texte. Sinon la lecture est exactement celle de tout le monde (test dédié).
 // Une règle peut fournir `lire(pages)` (lecture par code, sans IA) et une consigne pour les appels à l'IA. Un PDF scanné (sans texte) n'a pas de règle avant sa lecture ; une règle qui déclare
 // `relireLesScans` est reconnue APRÈS la première lecture d'un scan, par le SIREN lu seulement, et le moteur relit alors le scan une fois avec sa consigne (moteur.js, `regleDuScanLu`).
+// Une telle règle peut aussi déclarer `prouveAvoir(json)` : vrai si la réponse brute de la relecture recopie la preuve IMPRIMÉE que le document est un avoir. Elle seule permet à la relecture de faire
+// passer un scan de facture à avoir (même en-tête exigé, avertissement `relecture_scan_avoir`) ; sans ce crochet, rien ne change (moteur.js, `relireUnScan`).
 import simc from './simc.js';
 import denier from './denier.js';
 import sylvestre from './sylvestre.js';
