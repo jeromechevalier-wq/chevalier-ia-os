@@ -51,6 +51,10 @@ import { quantiteUnite } from '../achatscommun/contestations.js';
 import { formater } from '../achatscommun/formats-prix.js';
 import { creerCorrections } from './corrections.js';
 import { creerHistoriqueFacture } from './historique-facture.js';
+import { creerContactLu } from './contact-lu-vue.js';
+import { compteLecteur } from '../achatscommun/compte-lecteur.js';
+import { lireContactsFournisseur } from '../achatscommun/negociation-fournisseur-donnees.js';
+import { creerGestesNegociation } from '../achatscommun/negociation-fournisseur-gestes.js';
 import { dessinIban, messageRefusIban } from './iban-reconnu.js';
 import { dessinAjoutNom, messageRefusNom } from './nom-entreprise.js';
 import { remplacerAliasEcran } from '../../os/comptes-maison.js';
@@ -546,6 +550,9 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
       lu ? petit('nom-lu', `lu sur la facture : ${lu}`) : null, fiche ? petit('fiche-rattachee', `fiche fournisseur : ${fiche}`) : null].flat().filter(Boolean);
   }
 
+  // B3 : le contact du fournisseur lu sur la facture, proposé à l'ajout (la porte des contacts, la même que l'écran Négociations). Contacts lus après l'affichage.
+  const contactLu = creerContactLu({ lireContacts: (id) => lireContactsFournisseur(id), ajouterContact: (corps) => creerGestesNegociation().ajouterContact(corps), estLecteur: compteLecteur, vivant: () => vivant });
+
   function blocChamps(f) {
     const nonLu = lecturePasFinie(f)?.bulle ?? BULLES_FACTURE.nonLu;
     // Un champ avec son crayon (M16) ; la donnée manquante garde son « – ⓘ ».
@@ -561,6 +568,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
         corrigeable(fiche ? 'SIREN / SIRET' : 'SIRET lu', champOuTiret(numero), 'siret', 'siren', fiche ? lecturePasFinie(f)?.bulle ?? BULLE_SIREN : nonLu),
         corrigeable('Type', estAvoir(f) ? 'Avoir' : 'Facture', 'type', 'type_document'),
         ligneChamp('Reçue le', f.created_at ? dateHeureFr(f.created_at) : '—', 'recue', BULLES_FACTURE.recue)),
+      contactLu(f, lecturePasFinie(f)?.bulle ?? null),
       estAvoir(f) ? h('p', { class: 'aide' }, 'C’est un avoir : les montants sont comptés en négatif.') : null);
   }
 
