@@ -134,6 +134,145 @@ export default {
       "depuis": "2026-12-22"
     },
     {
+      "id": "dako",
+      "nom": "Dako",
+      "reconnu_par": [
+        "n° de TVA PL7341000714",
+        "un en-tête propre à ses factures"
+      ],
+      "lecture_par_code": true,
+      "consigne_ia": [
+        "Le vendeur est dans la colonne de gauche (« Vendeur: », « NIF européen: ») ; « Acheteur: » et « NIP UE » sont ceux du CLIENT. Le vendeur n'a pas de SIRET.",
+        "Un produit est imprimé sur 4 rangées : sa désignation est le texte des rangées 3 et 4 (avec les dimensions « W: H: »), jamais la famille ni le texte de la 1re rangée.",
+        "Le n° « …/DOF » de la 1re rangée est le numéro de commande ; le nom de personne qui le suit n'est JAMAIS recopié, dans aucun champ ; « MAISON … » est le texte du chantier.",
+        "La référence d'une ligne est vide (aucun code d'article n'est imprimé). Le prix est le prix après remise (colonne « Prix ») ; « Avant remise » est le prix brut.",
+        "Chaque « éco-contribution PMCB » est une ligne à part, juste sous son produit ; le code de 7 chiffres de la rangée suivante n'entre pas dans sa désignation.",
+        "« Pour WZ: <numéro> » est le bon de livraison (sa date : « Date de vente ») ; la liste « Document de paiement » ne donne ni ligne ni bon."
+      ],
+      "regles": [
+        {
+          "code": "reconnaissance",
+          "nom": "Reconnaissance",
+          "quoi": "Pas de SIREN (vendeur d'un autre pays de l'Union européenne) : reconnu par son n° de TVA, imprimé seul après « NIF européen: » ; jamais par son nom.",
+          "depuis": "2026-12-22",
+          "ref": "PR F5"
+        },
+        {
+          "code": "lecture_par_code",
+          "nom": "Lecture par le code",
+          "quoi": "Lues par le code, sans IA ; une rangée d'une forme jamais vue ou des montants qui ne tombent pas juste au centime : lecture commune.",
+          "depuis": "2026-12-22",
+          "ref": "PR F5"
+        },
+        {
+          "code": "nom_fixe",
+          "nom": "Vendeur et client",
+          "quoi": "Le vendeur est toujours écrit de la même façon, avec son n° de TVA ; le n° « NIP UE » est celui du client ; le nom et l'adresse du client ne sont pas lus.",
+          "depuis": "2026-12-22",
+          "ref": "PR F5"
+        },
+        {
+          "code": "tva_zero",
+          "nom": "TVA à 0 %",
+          "quoi": "Total HT = total TTC, TVA 0 (livraison dans l'Union européenne) ; un autre taux, une autre monnaie que l'euro ou un avoir : lecture commune.",
+          "depuis": "2026-12-22",
+          "ref": "PR F5"
+        },
+        {
+          "code": "produit_4_rangees",
+          "nom": "Produit sur 4 rangées",
+          "quoi": "Un produit = une ligne : sa désignation est le texte des rangées 3 et 4 (avec les dimensions), sans la famille ; la référence reste vide.",
+          "depuis": "2026-12-22",
+          "ref": "PR F5"
+        },
+        {
+          "code": "client_final",
+          "nom": "Nom du client final",
+          "quoi": "Le nom de personne imprimé après le numéro de commande n'est recopié nulle part.",
+          "depuis": "2026-12-22",
+          "ref": "PR F5"
+        },
+        {
+          "code": "prix_avant_remise",
+          "nom": "Prix avant remise",
+          "quoi": "Le prix rangé est le prix après remise ; le prix d'avant et la remise % sont gardés seulement si le calcul retombe sur le prix, au centime.",
+          "depuis": "2026-12-22",
+          "ref": "PR F5"
+        },
+        {
+          "code": "eco_contribution",
+          "nom": "Éco-contribution",
+          "quoi": "Chaque éco-contribution est une ligne à part, juste sous son produit, sans le code imprimé dessous ; leur somme doit faire le « Dont éco-contribution ».",
+          "depuis": "2026-12-22",
+          "ref": "PR F5"
+        },
+        {
+          "code": "livraison",
+          "nom": "Livraison",
+          "quoi": "La ligne de livraison n'est pas un article ; sa quantité et son prix imprimés restent visibles ; « DT », dessous, n'entre pas dans son nom.",
+          "depuis": "2026-12-22",
+          "ref": "PR F5"
+        },
+        {
+          "code": "rangs",
+          "nom": "Rangs imprimés",
+          "quoi": "Le n° imprimé devant un produit est son rang parmi les lignes (l'éco-contribution prend le rang suivant) ; un rang qui ne suit pas : lecture commune.",
+          "depuis": "2026-12-22",
+          "ref": "PR F5"
+        },
+        {
+          "code": "totaux",
+          "nom": "Totaux",
+          "quoi": "Somme des lignes = « TOTAL EUR » = « Total à payer », au centime ; somme des quantités = celle du « TOTAL » ; sinon lecture commune.",
+          "depuis": "2026-12-22",
+          "ref": "PR F5"
+        },
+        {
+          "code": "bon",
+          "nom": "Bon, commande, chantier",
+          "quoi": "« Pour WZ: » est le bon (date de vente) ; le n° « …/DOF » est sa commande ; « MAISON … » est le texte du chantier, proposé seulement s'il est connu.",
+          "depuis": "2026-12-22",
+          "ref": "PR F5"
+        },
+        {
+          "code": "paiements",
+          "nom": "Paiements déjà faits",
+          "quoi": "La liste « Document de paiement » ne donne ni ligne, ni bon, ni total.",
+          "depuis": "2026-12-22",
+          "ref": "PR F5"
+        },
+        {
+          "code": "echeance",
+          "nom": "Échéance",
+          "quoi": "L'échéance est la « date de paiement » imprimée à côté du « Total à payer ».",
+          "depuis": "2026-12-22",
+          "ref": "PR F5"
+        },
+        {
+          "code": "cadres_lignes",
+          "nom": "Cadres jaunes des lignes",
+          "quoi": "Ce fichier repère lui-même ses lignes : un cadre entoure les 4 rangées d'un produit ; aucun pour une éco-contribution ; sans preuve, la règle commune.",
+          "depuis": "2026-12-22",
+          "ref": "PR F5"
+        },
+        {
+          "code": "cadre_bon",
+          "nom": "Cadre jaune du bon",
+          "quoi": "Le bon est surligné sur sa rangée « Pour WZ: » ; sa commande et son chantier sont imprimés ailleurs : aucun cadre de chantier sur cette rangée.",
+          "depuis": "2026-12-22",
+          "ref": "PR F5"
+        },
+        {
+          "code": "consigne_ia",
+          "nom": "Consigne à l'IA",
+          "quoi": "Quand l'IA lit ses factures, elle reçoit une consigne propre : vendeur à gauche, 4 rangées par produit, nom de personne jamais recopié, bon « WZ ».",
+          "depuis": "2026-12-22",
+          "ref": "PR F5"
+        }
+      ],
+      "depuis": "2026-12-22"
+    },
+    {
       "id": "denier",
       "nom": "Denier Énergies",
       "reconnu_par": [
