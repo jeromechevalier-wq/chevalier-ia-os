@@ -506,7 +506,7 @@ try {
     await propre();
   });
   await verifier('I6-5 n8n : les fonctions IBAN restées dans la base sont refusées par /rpc (403) ; les tables et vues du circuit retiré ne se lisent plus depuis l’écran', async () => {
-    for (const f of ['declarer_iban_faux', 'revoquer_iban_type', 'confirmer_iban_alerte', 'saisir_iban', 'enregistrer_iban_saisi']) assert.equal((await appel('POST', `/rest/v1/rpc/${f}`, N, { p_id: i6.four })).statut, 403, f);
+    for (const f of ['confirmer_iban', 'revoquer_iban', 'declarer_iban_faux', 'revoquer_iban_type', 'confirmer_iban_alerte', 'saisir_iban', 'enregistrer_iban_saisi']) assert.equal((await appel('POST', `/rest/v1/rpc/${f}`, N, { p_id: i6.four })).statut, 403, f);
     for (const t of ['ibans_confirmes', 'ibans_faux', 'ibans_saisis', 'v_ibans_saisis_etat', 'v_factures_ibans_arrivee']) {
       const nav = await appel('GET', `/rest/v1/${t}?select=*`, NAV('lea'));
       assert.deepEqual([nav.statut, nav.json.code], [403, 'lecture_refusee'], t);
