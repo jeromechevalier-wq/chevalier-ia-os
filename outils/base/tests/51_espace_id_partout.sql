@@ -475,6 +475,7 @@ select pg_temp.entrer(null, null);
 \ir ../migrations/140_relecture_code_toute_facture.sql
 \ir ../migrations/142_points_acquittes.sql
 \ir ../migrations/143_corriger_sans_rouvrir.sql
+\ir ../migrations/145_compter_sans_valider.sql
 \ir ../migrations/146_carnets_reprise_par_espace.sql
 \ir aides.inc
 select pg_temp.e1('après le retour arrière puis l''installation');
