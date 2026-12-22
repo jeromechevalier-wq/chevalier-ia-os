@@ -39,7 +39,7 @@ const sans = (re) => [FACTURE[0].filter((r) => !re.test(r))];
 const lire = (rangees, client = faux(), plus = {}, image = false) => lireFacture({ fichier: { nom: 'f.pdf', octets: pdf({ rangees, image }) }, client, ...plus });
 
 describe('D1. Reconnaissance : par le SIREN, jamais par une mention de texte', () => {
-  test('D1.1 le fichier est branché après SIMC', () => assert.deepEqual(REGLES_FOURNISSEURS.map((r) => r.id), ['simc', 'denier', 'sylvestre', 'durance', 'lafarge', 'dmbp', 'abram', 'wurth', 'glc', 'dako', 'mycoop', 'armafer', 'fournisseur-facturx']));
+  test('D1.1 le fichier est branché après SIMC', () => assert.deepEqual(REGLES_FOURNISSEURS.map((r) => r.id), ['simc', 'denier', 'sylvestre', 'durance', 'lafarge', 'dmbp', 'abram', 'wurth', 'glc', 'dako', 'mycoop', 'interim', 'armafer', 'fournisseur-facturx']));
   test('D1.2 SIREN écrit en cellules : reconnu ; le nom ou une mention seule ne suffit pas', () => {
     assert.equal(regleDuFournisseur({ texte: `TVA | : | FR | 04 | ${SIREN_ECRIT}` })?.id, 'denier');
     assert.equal(regleDuFournisseur({ nom: 'Denier Energies' }), null);

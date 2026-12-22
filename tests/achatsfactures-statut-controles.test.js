@@ -6,6 +6,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { etatDePastille, cleFournisseurControles, calculerPastilles, lignesContenuDeLaListe, PASTILLE_INCONNUE } from '../js/modules/achatsfactures/pastilles.js';
+import { agenceRetenue } from '../js/modules/achatsfactures/agences.js';
 import { indexerIbansReconnus, reconnusValables, VERSION_REGLE } from '../js/modules/achatsfactures/controles.js';
 import { creerDonnees, originesDeLaListe, COLONNES_ANALYSES } from '../js/modules/achatsfactures/donnees.js';
 import { TABLE_FACTURES, MARQUE_LECTURE_DIFFEREE } from '../js/modules/achatsfactures/logique.js';
@@ -106,7 +107,7 @@ async function calculEcran(d, identite) {
   const lue = await d.chargerFactures();
   const [nb, es, ct, ir] = await Promise.allSettled([d.chargerNombreLignes(lue.liste), d.chargerEssais(), lignesContenuDeLaListe(d, lue.liste, { analysesLues: lue.analysesLues, complete: lue.complete }), d.chargerIbansReconnus()]);
   const reconnus = indexerIbansReconnus(reconnusValables(ir.status === 'fulfilled' ? ir.value : [], originesDeLaListe(lue.liste)));
-  return calculerPastilles(lue.liste, nb.status === 'fulfilled' ? nb.value : null, lue.complete, lue.analysesLues, identite, es.status === 'fulfilled' ? es.value : null, ct.status === 'fulfilled' ? ct.value : null, reconnus);
+  return calculerPastilles(lue.liste, nb.status === 'fulfilled' ? nb.value : null, lue.complete, lue.analysesLues, identite, es.status === 'fulfilled' ? es.value : null, ct.status === 'fulfilled' ? ct.value : null, reconnus, lue.agences ?? null, agenceRetenue);
 }
 
 describe('A1-8 le remplissage calcule exactement ce que calcule l’écran', () => {
@@ -148,7 +149,7 @@ describe('A1-8 le remplissage calcule exactement ce que calcule l’écran', () 
   });
   test('A1-8 parité verrouillée : ecran.js fait toujours le même appel que statut-controles.js (sinon, aligner les deux dans la même PR)', () => {
     const ecran = lire('js/modules/achatsfactures/ecran.js');
-    assert.ok(ecran.includes("pastilles = calculerPastilles(toutes, nb.status === 'fulfilled' ? nb.value : null, complete, analysesLues, qui.status === 'fulfilled' ? qui.value : null, essais, ct.status === 'fulfilled' ? ct.value : null, reconnus);"));
+    assert.ok(ecran.includes("pastilles = calculerPastilles(toutes, nb.status === 'fulfilled' ? nb.value : null, complete, analysesLues, qui.status === 'fulfilled' ? qui.value : null, essais, ct.status === 'fulfilled' ? ct.value : null, reconnus, lue.agences ?? null, agenceRetenue);"));
     assert.ok(ecran.includes('const reconnus = indexerIbansReconnus(reconnusValables(ir.status === \'fulfilled\' ? ir.value : [], originesDeLaListe(toutes)));'));
   });
   test('138 les lectures des fournisseurs et factures de test sont les mêmes fonctions (sorties de essai.js sans changement)', () => {
@@ -325,7 +326,7 @@ describe('A1-8 mode strict : quatre pannes avalées par l’écran arrêtent le 
     assert.equal(await lireFacturesTest(client), null);
     await assert.rejects(client.lire('chantiers', {}));
     assert.equal(pannes.size, 0);
-    assert.deepEqual([...LECTURES_SURVEILLEES].sort(), ['fournisseurs', 'v_corrections_facture', 'v_factures_corrections_etat', 'v_factures_test', 'v_ibans_reconnus']);
+    assert.deepEqual([...LECTURES_SURVEILLEES].sort(), ['etablissements_fournisseur', 'fournisseurs', 'v_corrections_facture', 'v_factures_corrections_etat', 'v_factures_test', 'v_ibans_reconnus']);
   });
   test('A1-8 strict : dans le service, une panne avalée = 503 lecture_partielle, rien d’écrit, file non close, transaction annulée', async () => {
     // La vue des IBAN reconnus existe (catalogue) mais sa lecture tombe en panne : la lecture de l'écran rend [], le service la voit quand même.

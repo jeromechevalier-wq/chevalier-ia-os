@@ -17,7 +17,7 @@ const extraction = {
   iban: IBAN_D,
 }
 const liee = (o) => ({ id: 'z', statut: 'acceptee', numero: 'Z', numero_normalise: 'Z', montant_ttc: 1, date_facture: '2026-01-01', fournisseur: 'X', fournisseur_siren: IDENT.siren, iban_normalise: IBAN_D, email_expediteur: 'a@exemple.example', ...o })
-const controler = (f, memes, lignes) => controlerFacture(f, memes, lignes, IDENT, { contenu: { lignesVoisines: new Map() } }) // avec « même contenu » : c'est ce que montre l'Examiner
+const controler = (f, memes, lignes) => controlerFacture(f, memes, lignes, IDENT, { contenu: { lignesVoisines: new Map() }, agences: [] }) // avec « même contenu » : c'est ce que montre l'Examiner
 
 // A1 à A4 : les huit contrôles actifs (PR A d'Achats : le contrôle « Adresse d'envoi » est retiré) sont les mêmes dans le calcul, la liste « Nos contrôles anti-arnaque » et les « i ».
 describe('Nos contrôles : le texte de la ligne IBAN dit la règle « connu à partir de 2 factures qui comptent »', () => {
@@ -28,7 +28,7 @@ describe('Nos contrôles : le texte de la ligne IBAN dit la règle « connu à p
       'Vert : tout va bien.',
       'Orange ou rouge : à regarder. Rien n’est bloqué.',
       'Gris : contrôle non fait, ou information pas obligatoire.',
-      'Obligatoire : numéro et date, totaux, SIREN du fournisseur, destinataire, lignes. Tant qu’il en manque un, la facture n’est pas verte dans la liste.',
+      'Obligatoire : numéro et date, totaux, SIREN du fournisseur, destinataire, agence du fournisseur, lignes. Tant qu’il en manque un, la facture n’est pas verte dans la liste.',
       'Doute sur un IBAN : appeler le fournisseur à un numéro déjà connu.',
     ])
     // CO-16 : garde statique, ni « motif » ni « bloquant » dans la fenêtre
@@ -39,7 +39,7 @@ describe('Nos contrôles : le texte de la ligne IBAN dit la règle « connu à p
 })
 
 describe('A1 : les contrôles actifs sont cohérents partout', () => {
-  const calcules = controler({ extraction, extraction_erreur: null, lignes_etat: 'non_lues', email_expediteur: 'a@exemple.example' }, [liee({})], [], [], [])
+  const calcules = controler({ statut: 'a_valider', extraction, extraction_erreur: null, lignes_etat: 'non_lues', email_expediteur: 'a@exemple.example' }, [liee({})], [], [], [])
   test('A1a : les identifiants du calcul, de la fenêtre « Nos contrôles » et des « i » sont les mêmes, dans le même ordre', () => {
     expect(calcules.map((c) => c.id)).toEqual(ACTIFS.map((a) => a.id))
     expect(Object.keys(EXPLICATIONS).sort()).toEqual(ACTIFS.map((a) => a.id).sort())
@@ -47,8 +47,9 @@ describe('A1 : les contrôles actifs sont cohérents partout', () => {
   test('A1b : les titres de la fenêtre sont ceux affichés sur la facture', () => {
     expect(calcules.map((c) => c.titre)).toEqual(ACTIFS.map((a) => a.titre))
   })
-  test('A1c : 8 contrôles actifs (7 + « Doublon probable (même contenu) », 13/12/2026 ; « Numéro et date », Contrôles 1), dont UN seul contrôle de l’IBAN (12/12/2026) ; plus de contrôle d’adresse d’envoi (PR A d’Achats, A.2)', () => {
-    expect(ACTIFS).toHaveLength(8)
+  test('A1c : 9 contrôles actifs (« Doublon probable (même contenu) », 13/12/2026 ; « Numéro et date », Contrôles 1 ; « Agence du fournisseur », B1a), dont UN seul contrôle de l’IBAN (12/12/2026) ; plus de contrôle d’adresse d’envoi (PR A d’Achats, A.2)', () => {
+    expect(ACTIFS).toHaveLength(9)
+    expect(ACTIFS.map((a) => a.id)).toContain('agence')
     expect(ACTIFS.map((a) => a.id)).toContain('numero_date')
     expect(ACTIFS.map((a) => a.id)).toContain('doublon_contenu')
     expect(ACTIFS.map((a) => a.id)).toContain('iban')

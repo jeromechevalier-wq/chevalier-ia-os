@@ -42,7 +42,7 @@ import { ErreurConnexionBase } from './cloudsql.js';
 import { controlerFacture, alertesAffichees, problemeLecture, sirenDe, tvaUeDe, avecSirenAffiche, synthese, candidatsContenu, cleNomFournisseur, cleDoublon, numeroNormalise, numerosDe, numerosSansSiren } from '../../partage/achats-controles.js';
 import { PHRASES_AVERTISSEMENTS, MESSAGE_CORRECTION_PAS_INSTALLEE } from './achats-correction.js';
 import { construireCorps, corpsLiaison, motifValide, alerteNomFournisseur, offreLiaison, MOTIF_MIN, MOTIF_MAX } from '../../partage/achats-decision.js';
-import { chantierAcceptable, phraseChantierFerme, agencesProposables, sirenDeAgence, agenceEffective, verifierChampsAgence, corpsCreationAgence, phrasesAgenceTrouvee, textePreuve, RAISONS_AGENCE } from '../../partage/achats-agences.js';
+import { chantierAcceptable, phraseChantierFerme, agenceRetenue, agencesProposables, sirenDeAgence, agenceEffective, verifierChampsAgence, corpsCreationAgence, phrasesAgenceTrouvee, textePreuve, RAISONS_AGENCE } from '../../partage/achats-agences.js';
 import { normaliser, filtrer as filtrerFactures, trier as trierFactures, centimesSignes, CRITERES_VIDES as CRITERES_VIDES_ECRAN, CRITERES_TRI, TRI_DEFAUT as TRI_DEFAUT_ECRAN, SANS_CHANTIER } from '../../partage/achats-logique.js';
 import { requeteDeValeurs as requeteDeValeursFactures } from '../../partage/achats-adresse-schema.js';
 import { PARAMETRES_FACTURES } from '../mcp/outils/liste-factures.js';
@@ -528,6 +528,10 @@ export function lectureQuiColle(extraction, toutes) {
   const montantLu = (l) => (l.valeur_lue_montant_ht !== undefined ? l.valeur_lue_montant_ht : l.montant_ht);
   return Array.isArray(lues) && lues.length === lignes.length && lignes.every((l, i) => Number(l.position) === i + 1 && cts(montantLu(l)) === cts(lues[i])) ? extraction : null;
 }
+const texteLong = (v) => (typeof v === 'string' && v ? v.slice(0, 200) : null);
+/** Un bloc d'une facture d'intérim (une personne pour une semaine) : ce que la lecture a rangé avec lui, null quand la facture ne l'imprime pas. */
+const blocInterimRendu = (b) => ({ ...Object.fromEntries(['interimaire', 'qualification', 'semaine', 'contrat'].map((k) => [k, texteLong(b[k])])),
+  heures: typeof b.heures === 'number' ? b.heures : null, totalHt: typeof b.total_ht === 'number' ? b.total_ht : null });
 /** { bons: [...] } tiré de l'analyse (jamais rendue entière), seulement s'ils collent aux lignes ; sinon rien. Textes recopiés de la facture : des données. */
 function bonsRendus(extraction, nbLignes) {
   const bons = Array.isArray(extraction?.bons) ? extraction.bons : [];
@@ -537,12 +541,13 @@ function bonsRendus(extraction, nbLignes) {
   if (!bons.length || !bons.every(juste)) return {};
   const avecLignes = bons.filter((b) => b.derniere_ligne >= b.premiere_ligne); // un bon sans ligne n'est pas rendu
   if (!avecLignes.length) return {};
-  return { bons: avecLignes.map((b) => ({ type: b.type === 'AV' ? 'retour' : 'livraison', numero: texte(b.numero), date: texte(b.date), commande: texte(b.commande), chantier: texte(b.chantier),
+  return { bons: avecLignes.map((b) => ({ type: b.type === 'AV' ? 'retour' : b.type === 'INT' ? 'interim' : 'livraison', numero: texte(b.numero), date: texte(b.date), commande: texte(b.commande), chantier: b.type === 'INT' ? texteLong(b.chantier) : texte(b.chantier),
     // Le texte lu n'est pas toujours un chantier chez certains fournisseurs (« Réf ») : le même mot que l'écran, pour ne jamais le présenter comme un chantier.
     ...(typeof b.libelle_chantier === 'string' && /^[\p{L} ]{1,20}$/u.test(b.libelle_chantier.trim()) ? { libelleChantier: b.libelle_chantier.trim() } : {}),
     premiereLigne: b.premiere_ligne, derniereLigne: b.derniere_ligne,
     // Sous un plein de carburant (règle d'un fournisseur, 22/12/2026) : véhicule, numéro de carte et heure imprimés, rendus seulement quand la lecture les a relevés (jamais écrits dans un journal).
-    ...Object.fromEntries(['vehicule', 'carte', 'heure'].flatMap((k) => (texte(b[k]) ? [[k, texte(b[k]).slice(0, 40)]] : []))) })) };
+    ...Object.fromEntries(['vehicule', 'carte', 'heure'].flatMap((k) => (texte(b[k]) ? [[k, texte(b[k]).slice(0, 40)]] : []))),
+    ...(b.type === 'INT' ? blocInterimRendu(b) : {}) })) };
 }
 /** Les prix imprimés sur la facture pour cette position (« Prix un. », éco-contribution unitaire), seulement quand la lecture les a relevés. */
 function imprimesRendus(extraction, position) {
@@ -1099,12 +1104,14 @@ export function creerAssistantAchats({
 
   async function lireFacture({ email, factureId }) {
     const e = await controler(email, 'lire');
-    const { f, chantier, agence, ctx, config, test, depassements, etat, detail, corrections, natures, etatsIa, casesIa, rejets, historique, reclamer, ecarts } = await transaction(e, true, 'lire_facture', async (lire, cx, cat, cfg) => {
+    const { f, chantier, agence, agences, ctx, config, test, depassements, etat, detail, corrections, natures, etatsIa, casesIa, rejets, historique, reclamer, ecarts } = await transaction(e, true, 'lire_facture', async (lire, cx, cat, cfg) => {
       const facture = await lireUneFacture(lire, factureId);
       return {
         f: facture, config: cfg,
         chantier: facture.chantier_id ? await lireUnChantier(lire, facture.chantier_id) : null,
         agence: facture.etablissement_id ? await lireUneAgence(lire, facture.etablissement_id) : null,
+        // B1a : à traiter, toutes les agences (la même règle que l'écran : base, sinon proposition) ; décidée, la sienne suffit.
+        agences: facture.statut === 'a_valider' ? await lireToutesLesAgences(lire) : null,
         ctx: await lireContexteControles(lire, facture),
         test: (await lireTests(lire, [facture.id])).has(facture.id),
         etat: (await lireEtatsCorrections(lire, [facture.id])).get(facture.id) ?? null,
@@ -1122,7 +1129,8 @@ export function creerAssistantAchats({
         historique: await lireHistoriqueAssistant(lire, cx, facture.id),
       };
     });
-    const controles = controlerFacture(f, ctx.meme, ctx.lignes, await identiteAttendue(), { contenu: { ...ctx.contenu, test }, ibansReconnus: ctx.ibansReconnus, ...(ctx.memesDoublon !== undefined ? { memesDoublon: ctx.memesDoublon } : {}), memesNumeroSansSiren: ctx.memesNumeroSansSiren });
+    const agencesLues = agences ? (agences.tronque ? null : agences.agences) : agence ? [agence] : [];
+    const controles = controlerFacture(f, ctx.meme, ctx.lignes, await identiteAttendue(), { agences: agencesLues, agenceChoisie: agenceRetenue(f, agencesLues, ctx.meme), contenu: { ...ctx.contenu, test }, ibansReconnus: ctx.ibansReconnus, ...(ctx.memesDoublon !== undefined ? { memesDoublon: ctx.memesDoublon } : {}), memesNumeroSansSiren: ctx.memesNumeroSansSiren });
     const pdf = f.fichier_path ? await lienPdf(config, f.fichier_path) : { pdf: 'absent' };
     const cases = casesIa ? await casesRendues(casesIa) : null;
     return {
@@ -1362,7 +1370,7 @@ export function creerAssistantAchats({
     if (chantierId && !chantier) throw new ErreurAchats('Chantier introuvable.', 'chantier_introuvable');
     if (chantier && !chantierAcceptable(chantier)) throw new ErreurAchats(phraseChantierFerme(chantier), 'chantier_ferme');
     // Alertes RECALCULÉES par le serveur, exactement comme l'écran (examiner.js : controlesDe + alertesDeDecision).
-    const controles = controlerFacture(f, ctx.meme, ctx.lignes, await identiteAttendue(), { ibansReconnus: ctx.ibansReconnus, ...(ctx.memesDoublon !== undefined ? { memesDoublon: ctx.memesDoublon } : {}), memesNumeroSansSiren: ctx.memesNumeroSansSiren });
+    const controles = controlerFacture(f, ctx.meme, ctx.lignes, await identiteAttendue(), { agences: [agence], agenceChoisie: agence.id, ibansReconnus: ctx.ibansReconnus, ...(ctx.memesDoublon !== undefined ? { memesDoublon: ctx.memesDoublon } : {}), memesNumeroSansSiren: ctx.memesNumeroSansSiren });
     const nom = alerteNomFournisseur(f.fournisseur, agence.fournisseur?.nom);
     const alertes = nom ? [...alertesAffichees(controles), nom] : alertesAffichees(controles);
     if (alertes.length && !motifValide(motif ?? '')) {

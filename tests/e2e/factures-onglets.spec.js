@@ -28,11 +28,11 @@ const FOURNISSEUR = 'Point Q Matériaux';
 const TITRE_FOURNISSEUR = 'Point Q Maté…';
 
 /** Clic sur une entrée du menu, puis attente de l'onglet actif sur son adresse (la navigation est asynchrone). */
-async function clicMenu(page, chemin) {
+async function clicMenu(page, chemin, { etatGarde = '' } = {}) { // etatGarde : ce que la liste ajoute elle-même à l'adresse en s'ouvrant (le tri gardé)
   const lien = entree(page, chemin);
   const href = await lien.getAttribute('href');
   await lien.click();
-  await expect.poll(() => hash(page)).toBe(href); // le menu = une page : aucun onglet (06/12/2026)
+  await expect.poll(() => hash(page)).toBe(`${href}${etatGarde}`); // le menu = une page : aucun onglet (06/12/2026)
   await expect(actif(page)).toHaveCount(0);
 }
 
@@ -362,8 +362,9 @@ test('P6.10 menu et état : « Factures » n’ouvre aucun onglet (le menu = une
   await entree(page, 'achatsfactures/liste/a-examiner').click();
   await expect(page.locator('table[data-marque="oui"]')).toHaveCount(1);
   await expect(page.getByLabel('Rechercher une facture')).toHaveValue('FA-2026');
-  // autre entrée du menu : autre vue, sans recherche, même tri
-  await clicMenu(page, 'achatsfactures/liste');
+  // autre entrée du menu : autre vue, sans recherche, même tri. La liste écrit ce tri dans l'adresse juste après son ouverture : on attend cette adresse FINALE
+  // (attendre l'adresse nue ne marchait que si on la lisait avant cette écriture : rouge sur une machine lente, 22/12/2026).
+  await clicMenu(page, 'achatsfactures/liste', { etatGarde: '?tri=montant&sens=desc' });
   await expect(titre(page)).toContainText(/factures/i);
   expect(await noms(page)).toEqual([]);
   await expect(page.getByLabel('Rechercher une facture')).toHaveValue('');
