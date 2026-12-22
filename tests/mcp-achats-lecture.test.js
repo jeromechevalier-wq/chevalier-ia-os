@@ -229,6 +229,27 @@ describe('Achats par l’assistant : lectures', () => {
     assert.deepEqual(Object.keys(sans.bons[0]), ['type', 'numero', 'date', 'commande', 'chantier', 'premiereLigne', 'derniereLigne']);
   });
 
+  test('K6 contact du fournisseur lu sur la facture (B3) : rendu tel quel, ou null avec la MÊME phrase que l’écran (pas écrit, pas cherché) ; l’extraction reste cachée', async () => {
+    const { TEXTES_CONTACT_LU } = await import('../js/modules/achatsfactures/contact-lu.js');
+    const contact = { nom: 'Contact exemple', fonction: 'chargé de clientèle', telephone: '04 00 00 00 00', email: 'contact@exemple.test' };
+    const lireAvec = async (extraction) => {
+      const donnees = donneesDeBase();
+      donnees.factures.find((f) => f.id === F1).extraction = extraction;
+      return (await service({ base: fausseBase({ donnees }) }).s.lireFacture({ email: EMAIL, factureId: F1 })).facture;
+    };
+    const lu = await lireAvec({ contact_fournisseur: contact });
+    assert.deepEqual(lu.contactFournisseur, contact);
+    assert.ok(!('contactFournisseurExplication' in lu));
+    assert.ok(!('extraction' in lu), 'extraction jamais rendue');
+    const pasEcrit = await lireAvec({ contact_fournisseur: null });
+    assert.deepEqual([pasEcrit.contactFournisseur, pasEcrit.contactFournisseurExplication], [null, TEXTES_CONTACT_LU.pasEcrit]);
+    const pasCherche = await lireAvec({ numero: 'A1' });
+    assert.deepEqual([pasCherche.contactFournisseur, pasCherche.contactFournisseurExplication], [null, TEXTES_CONTACT_LU.pasCherche]);
+    assert.match(lire_facture_achat.description, /contactFournisseur/);
+    assert.match(lire_facture_achat.description, /ajouter_contact_fournisseur_achat, seulement avec l'accord de la personne/);
+    assert.equal(readFileSync(new URL('../functions/partage/achats-contact-lu.js', import.meta.url), 'utf8'), readFileSync(new URL('../js/modules/achatsfactures/contact-lu.js', import.meta.url), 'utf8'), 'copie fidèle pour le serveur');
+  });
+
   test('B8b lignes dans l’ordre des positions', async () => {
     const donnees = donneesDeBase();
     donnees.lignes_facture = [
