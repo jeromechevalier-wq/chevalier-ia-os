@@ -189,7 +189,7 @@ export default Object.freeze({
     { code: 'detail', nom: 'Une rangée, une ligne', quoi: 'Chaque rangée de détail (heures, prime, indemnité) = une ligne ; la désignation est le libellé seul, sans le nom ni la semaine.' },
     { code: 'totaux_de_bloc', nom: 'Totaux jamais des lignes', quoi: 'Le total d\'un bloc (en gras), la rangée « Semaine … | total » et le total du chantier ne sont jamais des lignes.' },
     { code: 'blocs', nom: 'Blocs', quoi: 'Un bloc = une personne intérimaire pour une semaine ; il est rangé avec la facture, avec ses heures et son total.' },
-    { code: 'interimaire', nom: 'Personne intérimaire', quoi: 'Le nom et la qualification sont lus dans l\'en-tête du bloc ; rangés dans les achats, jamais dans le répertoire.' },
+    { code: 'interimaire', nom: 'Personne intérimaire', quoi: 'Le nom et la qualification sont lus dans l\'en-tête du bloc ; rangés dans les achats, jamais dans les contacts.' },
     { code: 'semaine', nom: 'Semaine', quoi: 'La semaine du bloc, « AAAA.SS » (année et numéro de semaine), telle qu\'imprimée.' },
     { code: 'contrat', nom: 'Numéro de contrat', quoi: '« Ctr:NNNN » est le contrat du bloc, plus la référence d\'une ligne.' },
     { code: 'chantier', nom: 'Chantier', quoi: 'Le texte de la colonne de gauche, nom et adresse ensemble, tel qu\'imprimé : un indice, jamais un chantier choisi d\'office.' },

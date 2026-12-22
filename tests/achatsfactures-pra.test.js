@@ -72,10 +72,10 @@ describe('A.2 plus d’alerte « Adresse d’envoi », compte des contrôles coh
     assert.equal(c.length, 7);
     assert.ok(alertesAffichees(c).every((a) => !/e-mail|adresse d/i.test(a.message)));
   });
-  test('A.2 la liste « Nos contrôles anti-arnaque », les explications et la pastille comptent 8 contrôles (dont « même contenu », 13/12/2026, et « Numéro et date », Contrôles 1)', () => {
-    assert.equal(ACTIFS.length, 8);
+  test('A.2 la liste « Nos contrôles anti-arnaque », les explications et la pastille comptent 9 contrôles (dont « même contenu », 13/12/2026, « Numéro et date », Contrôles 1, et « Agence du fournisseur », B1a)', () => {
+    assert.equal(ACTIFS.length, 9);
     assert.ok(!ACTIFS.some((a) => a.id === 'adresse-envoi'));
-    assert.equal(Object.keys(EXPLICATIONS).length, 8);
+    assert.equal(Object.keys(EXPLICATIONS).length, 9);
     assert.ok(!('adresse-envoi' in EXPLICATIONS));
     const vert = (id) => ({ id, titre: id, etat: 'ok', phrase: 'ok' });
     const six = ACTIFS.map((a) => vert(a.id));

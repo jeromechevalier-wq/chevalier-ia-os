@@ -131,13 +131,16 @@ export async function essayerDeCompter(cx, cat, { factureId, agenceId, qui }, { 
   if (f.statut !== 'a_valider') return compter();
   if (!lu.ctx || !Array.isArray(acquittes)) return pasComptee('controle_non_fait');
 
+  // B1a : l'agence est un contrôle comme les autres ; ici, c'est celle que la personne vient de choisir (sa fiche seule est lue). Une agence inconnue garde son refus nommé.
+  if (agenceId && lu.agence === null) return pasComptee('agence_introuvable');
+  const agences = lu.agence ? [lu.agence] : agenceId ? null : [];
   let controles;
   try {
     // Les MÊMES options que la fiche (lireFacture) ; `pointsAcquittes` : les acquittements en vigueur (142), lus par les contrôles dès que la PR « Acquitter » les prend en compte.
     controles = controlerFacture(f, lu.ctx.meme, lu.ctx.lignes, lu.identite === undefined ? IDENTITE_ILLISIBLE : lu.identite, {
       contenu: { ...lu.ctx.contenu, test: lu.test === true }, ibansReconnus: lu.ctx.ibansReconnus,
       ...(lu.ctx.memesDoublon !== undefined ? { memesDoublon: lu.ctx.memesDoublon } : {}), memesNumeroSansSiren: lu.ctx.memesNumeroSansSiren,
-      pointsAcquittes: acquittes,
+      pointsAcquittes: acquittes, agences, agenceChoisie: agenceId ?? null,
     });
   } catch { return pasComptee('controle_non_fait'); }
   if (!passeLesControles(controles, f)) {

@@ -967,7 +967,7 @@ export default {
         {
           "code": "interimaire",
           "nom": "Personne intérimaire",
-          "quoi": "Le nom et la qualification sont lus dans l'en-tête du bloc ; rangés dans les achats, jamais dans le répertoire.",
+          "quoi": "Le nom et la qualification sont lus dans l'en-tête du bloc ; rangés dans les achats, jamais dans les contacts.",
           "depuis": "2026-12-22",
           "ref": "PR Intérim"
         },
