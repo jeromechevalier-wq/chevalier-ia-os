@@ -1,12 +1,11 @@
 // Module Achats « Factures », H2 (18/12/2026, dessin historique-4 validé comme EXEMPLE) : les MOTS de l'écran « Historique » (gabarit commun js/os/historique-gabarit.js). Logique PURE,
-// testée sans navigateur (tests/achats-historique-logique.test.js). AUCUNE règle métier : « défaisable », « défait » et leur raison viennent du serveur (porte `historique_achats`).
+// testée sans navigateur (tests/achats-historique-logique.test.js). AUCUNE règle métier : « défait » vient du serveur (porte `historique_achats`). 22/12/2026 : plus de « Défaire » dans l'historique.
 // Les mots RÉUTILISENT ceux de l'existant (même information, même mot) : champs et valeurs de corrections-logique.js, catégories et « Où ? » de affectation-mots.js, motifs de rejet
 // de rejet-logique.js. Aucun des mots retirés le 12/12 (voir le test H2-26) ; « accepter » s'écrit « Agence choisie ».
 import { canalDe } from '../../os/historique-gabarit-logique.js';
 import { libelleDuChamp, afficherValeur, BULLE_NON_LU, BULLE_NON_CONSERVE, BULLE_AJOUTEE } from './corrections-logique.js';
 import { motCategorie, MOTS_OU } from './affectation-mots.js';
 import { euros } from './logique.js';
-import { TEXTES_FICHE_REJETEE } from './fiche-rejetee-logique.js';
 
 export const ROUTE_HISTORIQUE_ACHATS = 'achatsfactures/historique';
 /** Le nom de l'action de lecture de la porte (route POST /action/historique_achats). Même chaîne que functions/src/base/historique-achats.js (un test les compare). */
@@ -17,13 +16,6 @@ export const TEXTES_HISTORIQUE_ACHATS = Object.freeze({
   recherche: 'Rechercher (fournisseur, n° de facture…)',
   chargement: 'Lecture de l’historique…',
   pasInstalle: 'L’historique n’est pas encore installé sur le serveur de cette maison : il arrivera avec la prochaine mise à jour.',
-  rienDefait: 'Rien n’a été défait.',
-  rejetAnnule: 'Rejet annulé',
-  titreRemettre: 'Remettre la valeur lue ?',
-  remettre: 'Remettre la valeur lue',
-  aucuneValeurLue: 'aucune valeur lue',
-  celleLigneSeulement: 'Cette ligne seulement.',
-  reessaieInstant: 'Réessaie dans un instant.',
 });
 const T = TEXTES_HISTORIQUE_ACHATS;
 
@@ -33,14 +25,6 @@ export const BULLES_HISTORIQUE_ACHATS = Object.freeze({
   factureIntrouvable: 'La facture de ce changement n’a pas été retrouvée.',
   chantier: 'Chantier introuvable : il a peut-être été retiré.',
   motif: 'Aucun motif n’a été noté pour cette décision.',
-  remplacee: 'Une correction plus récente a remplacé celle-ci sur le même champ.',
-  pasIci: 'Ce changement ne se défait pas d’ici.',
-  suiteAccepter: 'Pour revenir en arrière, rouvre la facture dans sa fiche.',
-  suiteRouverte: 'Pour décider à nouveau, ouvre la facture dans sa fiche.',
-  suiteRejetAnnule: 'Pour rejeter à nouveau, ouvre la facture dans sa fiche.',
-  suiteAffecter: 'Pour changer l’affectation, ouvre la facture, étape « Chantiers ».',
-  suiteCorriger: 'Pour corriger à nouveau, ouvre la facture dans sa fiche.',
-  suiteLogiciel: 'Il a été fait par le logiciel.',
 });
 const B = BULLES_HISTORIQUE_ACHATS;
 
@@ -141,37 +125,6 @@ export function surQuoi(e) {
 }
 /** Ce que lit la recherche : fournisseur, numéro, phrase, adresse e-mail, chantier. */
 export const texteRechercheHistorique = (e) => [e.fournisseur, e.numero, motsHistorique(e).phrase, e.qui, e.chantier].filter(Boolean).join(' ');
-
-// ————— Défaire —————
-/** « Remettre la valeur lue : <champ>, <fournisseur>, <numéro> ? La valeur lue sur la facture (<…>) sera remise ; la correction reste dans l'historique. » (+ « Cette ligne seulement. » dans un lot). */
-export function phraseRemettreValeurLue(e) {
-  const morceaux = [champDe(e), e.fournisseur, e.numero].filter(Boolean).join(', ');
-  const lue = afficherValeur(e.champ, e.valeur_lue) ?? T.aucuneValeurLue;
-  const lot = e.lot_id ? ` ${T.celleLigneSeulement}` : '';
-  return `Remettre la valeur lue : ${morceaux} ? La valeur lue sur la facture (${lue}) sera remise ; la correction reste dans l’historique.${lot}`;
-}
-/** La bulle du ⓘ de la dernière colonne ; null si le changement se défait ou s'il est déjà défait (phrase barrée). */
-export function bulleNonDefaisableHistorique(e) {
-  if (e.defaisable === true || e.defait === true || e.raison === 'deja_defait') return null;
-  if (e.raison === 'remplacee') return B.remplacee;
-  let suite = '';
-  if (e.action === 'accepter') suite = B.suiteAccepter;
-  else if (e.action === 'rouverte') suite = B.suiteRouverte;
-  else if (e.action === 'rejet_annule') suite = B.suiteRejetAnnule;
-  else if (e.action === 'affecter') suite = B.suiteAffecter;
-  else if (['retour_lue', 'ajout_ligne'].includes(e.action)) suite = B.suiteCorriger;
-  else if (parLeLogiciel(e)) suite = B.suiteLogiciel;
-  return suite ? `${B.pasIci} ${suite}` : B.pasIci;
-}
-/** Le refus de « Défaire » une correction : « Rien n'a été défait. » + la raison de la porte. */
-export function refusDefaireHistorique(erreur) {
-  // Les gestes passent par la couche des actions (ErreurAction) : un refus de la porte porte son code (`defaire_impossible`, `a_change`…) et sa phrase ; une panne de réseau ou une erreur sans code : « Réessaie ».
-  const raison = typeof erreur?.code === 'string' && !['reseau', 'reponse_inattendue', 'delai'].includes(erreur.code) && typeof erreur?.message === 'string' && erreur.message ? erreur.message : T.reessaieInstant;
-  return `${T.rienDefait} ${raison}`;
-}
-/** Le texte du toast après une annulation de rejet réussie : la phrase de la porte si elle a une `raison`, sinon « Rejet annulé » tout court (jamais le mot d'état de la fiche, qu'on n'a pas). */
-export const texteToastRejetAnnule = (reponse, texteFin) => (reponse && typeof reponse === 'object' && reponse.raison ? texteFin(reponse, null) : T.rejetAnnule);
-export { TEXTES_FICHE_REJETEE };
 
 // ————— Filtres (cases de la fenêtre « Filtres ») —————
 export const TYPES_CHANGEMENT = Object.freeze([

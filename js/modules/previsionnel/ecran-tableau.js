@@ -123,7 +123,7 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
     const avecCrayon = (...contenu) => (crayon ? [h('span', { class: 'previsionnel-case' }, crayon, h('span', { class: 'previsionnel-case-valeur' }, ...contenu))] : contenu);
     if (peut && historique?.ligneId === l.ligne_id && historique.mois === m) {
       td.classList.add('previsionnel-ancre');
-      remplirHistorique(td, { annee: reponse.annee, libelle: l.libelle, mois: m, c, etat: historique.etat, changements: historique.changements, remettre: () => revenir(l, c), fermer: fermerHistorique });
+      remplirHistorique(td, { annee: reponse.annee, libelle: l.libelle, mois: m, c, etat: historique.etat, changements: historique.changements, fermer: fermerHistorique });
     }
     if (c && Number.isInteger(c.valeur)) {
       // PR 8 : un clic sur le chiffre ouvre le document d'où il vient, à droite (l'historique de la case reste dans la fenêtre du crayon).
