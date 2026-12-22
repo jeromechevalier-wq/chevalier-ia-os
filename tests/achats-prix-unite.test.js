@@ -120,9 +120,20 @@ describe('147 les abréviations imprimées « Piè », « Uni », « Kil »', ()
       assert.equal(normaliserUnite(brut), voulu, brut);
     }
   });
-  test('147.4 la copie de l’écran et la migration 147 listent les mêmes trois abréviations', () => {
+  test('147.4 la copie de l’écran et normaliser_unite de la migration 147 donnent le même code pour chaque mot de leurs listes', () => {
     const sql = readFileSync(new URL('../outils/base/migrations/147_unites_imprimees.sql', import.meta.url), 'utf8');
-    assert.match(sql, /when x in \('pie', 'uni'\) then 'u'/);
-    assert.match(sql, /when x = 'kil' then 'kg'/);
+    const corps = sql.slice(sql.indexOf('create or replace function public.normaliser_unite'), sql.indexOf('$f$;'));
+    const regles = [...corps.matchAll(/when x (?:in \(([^)]*)\)|= ('[^']*')) then '([^']*)'/g)]
+      .map((m) => [(m[1] ?? m[2]).split(',').map((x) => x.trim().replace(/^'|'$/g, '')), m[3]]);
+    assert.ok(regles.length >= 10, 'les « when x » de la migration sont lus');
+    const motsSql = new Set();
+    for (const [mots, code] of regles) for (const mot of mots) { motsSql.add(mot); assert.equal(normaliserUnite(mot), code, `${mot} → ${code}`); }
+    for (const mot of ['pie', 'uni', 'kil']) assert.ok(motsSql.has(mot), `${mot} dans la migration`);
+    // Et l'inverse : chaque mot de la copie JavaScript est dans la migration (lu dans le source de l'écran).
+    const js = readFileSync(new URL('../js/modules/achatscommun/unite-achat.js', import.meta.url), 'utf8');
+    const fn = js.slice(js.indexOf('export function normaliserUnite'), js.indexOf('return x;', js.indexOf('export function normaliserUnite')));
+    const motsJs = [...fn.matchAll(/\[([^\]]*)\]\.includes\(x\)/g)].flatMap((m) => m[1].split(',').map((x) => x.trim().replace(/^'|'$/g, '')));
+    assert.ok(motsJs.length >= 30, 'les listes de la copie JavaScript sont lues');
+    assert.deepEqual([...new Set(motsJs)].sort(), [...motsSql].sort(), 'mêmes mots des deux côtés');
   });
 });

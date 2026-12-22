@@ -11,6 +11,7 @@ do $$ begin
 end $$;
 begin transaction read only;
 select public.espace_courant() as espace;
+show server_version_num;   -- 147 demande 170000 ou plus
 -- La clé comparée par normaliser_unite (casse, accents, points et espaces retirés) est écrite dans chaque requête.
 -- 1. Les lignes lues (en cours et archivées), par valeur, et combien sont liées à un article (lien en cours).
 select 'lignes_facture_lues' as quoi, k.cle, count(*) as lignes, count(*) filter (where l.archive_le is null) as en_cours,
@@ -44,4 +45,23 @@ select 'collisions_prevues' as quoi, count(*) as groupes, coalesce(sum(n), 0) as
          group by a.fournisseur_id, a.designation_normalisee,
                   case when k.cle in ('pie', 'uni') then 'u' when k.cle = 'kil' then 'kg' else a.unite_normalisee end
         having count(*) > 1) g;
+-- 5. Les copies de l'unité dans les carnets du coût des hausses (137) : à refaire APRÈS 147 (carnets_passage_du_jour, voir l'en-tête de 147).
+select 'carnets_hausses' as quoi, c.unite_normalisee as cle, count(*) as nombre
+  from public.carnets_hausses c where c.espace_id = public.espace_courant() and c.unite_normalisee in ('pie', 'uni', 'kil') group by 2
+union all
+select 'carnets_hausses_lignes', l.unite_normalisee, count(*)
+  from public.carnets_hausses_lignes l where l.espace_id = public.espace_courant() and l.unite_normalisee in ('pie', 'uni', 'kil') group by 2
+union all
+-- 6. Les articles fournisseur en « kil » rapprochés (en cours) d'un article interne dont l'unité n'est pas kg (035, 042 : coefficient à regarder après 147).
+select 'kil_rapproche_hors_kg', 'kil', count(*)
+  from public.articles_fournisseur a
+  join public.rapprochements_articles r on r.article_fournisseur_id = a.id
+  join public.articles_reference ar on ar.id = r.article_reference_id and ar.espace_id = a.espace_id
+ where a.espace_id = public.espace_courant() and replace(public.normaliser_texte(coalesce(a.unite, '')), ' ', '') = 'kil'
+   and public.normaliser_unite(ar.unite_reference) <> 'kg'
+union all
+-- 7. Les articles de vente (014) rangés en « pie », « uni » ou « kil » (la liste fermée les refuse : 0 attendu).
+select 'articles_vente', v.unite, count(*)
+  from public.articles_vente v where v.espace_id = public.espace_courant() and v.unite in ('pie', 'uni', 'kil') group by 2
+order by 1, 2;
 rollback;

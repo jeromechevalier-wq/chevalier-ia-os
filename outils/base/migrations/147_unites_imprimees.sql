@@ -20,12 +20,21 @@
 -- (héritage normal : une unité de vente « pie » se range « u »), les carnets du coût des hausses (leur unité est recopiée au prochain « refaire » de l'article).
 --
 -- AVANT L'INSTALLATION : scripts/147-comptage.sql, espace par espace, en lecture seule (lignes et articles par valeur, liés ou non, collisions prévues).
+-- APRÈS L'INSTALLATION, ÉTAPE OBLIGATOIRE (relecture Fable du 22/12/2026) : les carnets du coût des hausses (137) gardent une COPIE de l'unité normalisée
+-- (carnets_hausses.unite_normalisee, carnets_hausses_lignes.unite_normalisee) que 147 ne recalcule pas : la vue v_carnets_hausses_ecarts montre alors des écarts
+-- et des lignes restent en « autre_unite » jusqu'au refaire. Dans CHAQUE espace, rejouer
+--   select public.carnets_passage_du_jour();
+-- jusqu'à ce que  select count(*) from public.v_carnets_hausses_ecarts where sens <> 'date_trop_ancienne';  rende 0.
+-- Demande PostgreSQL 17 ou plus (« alter column … set expression »).
 -- REJEU : tout rejeu va jusqu'à la DERNIÈRE migration. Rejouable (create or replace ; contrôle ; recalcul sans effet la seconde fois).
 -- Retour arrière : scripts/147-revenir.sql (remet la fonction de 002 et recalcule ; refuse s'il créait une collision).
 
 -- Aucune ligne n'est écrite (pas de journal) : la personne de la séance (app.utilisateur) n'est pas posée ; un refus laisse donc la séance telle quelle.
 
 do $$ begin
+  if current_setting('server_version_num')::int < 170000 then
+    raise exception '147 demande PostgreSQL 17 ou plus (alter column … set expression)';
+  end if;
   if to_regprocedure('public.normaliser_unite(text)') is null or to_regprocedure('public.normaliser_texte(text)') is null
      or to_regclass('public.articles_fournisseur') is null or to_regclass('public.lignes_facture_lues') is null or to_regclass('public.lignes_facture_corrigees') is null
      or to_regclass('public.articles_fournisseur_sans_reference_unique') is null then
@@ -37,6 +46,7 @@ end $$;
 do $m147$
 declare v_forcee boolean; v_liste text; v_autres text;
 begin
+  perform set_config('lock_timeout', '5s', true);
   -- ---------------------------------------------------------------- 1. La fonction (corps de 002 ; les lignes « 147 » sont ajoutées)
   execute $f$
 create or replace function public.normaliser_unite(t text) returns text

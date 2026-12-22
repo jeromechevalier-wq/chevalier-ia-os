@@ -5,6 +5,9 @@
 -- Pour tout remettre : migrations/147_unites_imprimees.sql (rejouable).
 do $revenir$
 begin
+  if current_setting('server_version_num')::int < 170000 then
+    raise exception '147-revenir demande PostgreSQL 17 ou plus (alter column … set expression)';
+  end if;
   perform set_config('lock_timeout', '5s', true);
   execute $sql$
 create or replace function public.normaliser_unite(t text) returns text
