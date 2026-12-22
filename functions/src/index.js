@@ -31,6 +31,7 @@ import { creerServiceAjout } from './base/ajout-facture.js';
 import { creerServiceRegles } from './base/regles-ia.js';
 import { creerServiceReglesCases } from './base/regles-ia-cases.js';
 import { creerServiceReglesBloc } from './base/regles-ia-bloc.js';
+import { creerServiceRelectureCode } from './base/relecture-code-lot.js';
 import { creerServiceEcarts } from './base/ecarts-lecture.js';
 import { creerServiceAliasClient } from './base/alias-client.js';
 import { creerServiceErreurs } from './base/erreurs-connues.js';
@@ -314,6 +315,17 @@ const serviceReglesBlocPorte = creerServiceReglesBloc({
   comptesJerome: COMPTES_BASE,
   journal: (e) => process.stdout.write(`${JSON.stringify({ evenement: 'regles_bloc', action: e?.action, statut: e?.statut, code: e?.code, dureeMs: e?.dureeMs })}\n`),
 });
+// Relire PAR LE CODE toute facture (brief B6b, migration 140) : `achats_relire_code_essayer` (lecture seule), `achats_relire_code_lancer`, `achats_relire_code_lire` (fiches d'enquête).
+// Écran seulement par la porte, compte de Jérôme seul (COMPTES_BASE), contrôlé dans le service à chaque appel, avant la base. Gratuit (aucune IA), rien d'automatique.
+// Réservé à la maison qui a la base (RESERVEES_JEROME, .github/A-FAIRE.md) ; absent des autres plateformes.
+const serviceRelectureCodePorte = creerServiceRelectureCode({
+  lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
+  ouvrirConnexion: ouvreurPorte,
+  stockage: creerStockageGcs(),
+  lireIdentite: () => lireIdentiteAchats(donnees),
+  comptesJerome: COMPTES_BASE,
+  journal: (e) => process.stdout.write(`${JSON.stringify({ evenement: 'relire_code', action: e?.action, statut: e?.statut, code: e?.code, dureeMs: e?.dureeMs })}\n`),
+});
 // Chiffres du menu en UN appel (PERF1 · P2, 16/12/2026) : l'action de LECTURE `compteurs_menu`, écran seulement (service d'écran à préfixe : ni n8n, ni robot, ni assistant), qui
 // compte avec les MÊMES fichiers que l'écran (functions/partage/modules/, copiés par scripts/preparer-fonctions.js), seulement pour les modules actifs de la maison (même lecture
 // des réglages que le Courrier). Réservé à la maison qui a la base (RESERVEES_JEROME, .github/A-FAIRE.md) ; absent des autres plateformes et de la porte de test (l'écran revient
@@ -587,7 +599,7 @@ export const basePorte = onRequest(
     serviceAchats: serviceAchatsPorte,
     serviceCourrier: serviceCourrierPorte,
     serviceLecture: serviceLecturePorte,
-    servicesEcran: [serviceControlesFacturesPorte, serviceHistoriqueAchatsPorte, serviceRattrapageReperesFacturesPorte, serviceRepereLotPorte, serviceRefaireCadresPorte, serviceTresoreriePorte, servicePrevisionnelPorte, serviceEcartsPorte, serviceErreursPorte, serviceReglesCasesPorte, serviceReglesBlocPorte, serviceCompteursPorte, servicePageFacturePorte, serviceAliasPorte],
+    servicesEcran: [serviceControlesFacturesPorte, serviceHistoriqueAchatsPorte, serviceRattrapageReperesFacturesPorte, serviceRepereLotPorte, serviceRefaireCadresPorte, serviceTresoreriePorte, servicePrevisionnelPorte, serviceEcartsPorte, serviceErreursPorte, serviceReglesCasesPorte, serviceReglesBlocPorte, serviceRelectureCodePorte, serviceCompteursPorte, servicePageFacturePorte, serviceAliasPorte],
     servicesRobot: [serviceCopieTresorerie],   // PR 8 : le robot de copie de la Trésorerie, voie `robot_copie` seule
     lireCleCopie: creerLecteurCleCopie({ lireSecret: lecteurSecretsPorte }),
     // « + Facture » (07/12/2026) : base/ajout-facture.js ; écran seulement. Réservé à la maison qui a la base, comme basePorte.
