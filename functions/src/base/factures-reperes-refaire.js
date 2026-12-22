@@ -22,7 +22,7 @@ import { creerAccesBase, ConfigurationAbsente, UTILISATEUR_ROBOT_LECTURE } from 
 import { ErreurPorte } from './porte-requetes.js';
 import { lirePdf } from './lecture-factures/pdf.js';
 import { repererFacture, NUMERO_A_VERIFIER } from './lecture-factures/reperes.js';
-import { noterReperesFacture, SQL_AUTRES_NUMEROS, facturesReperesInstalles, sansCadreDeNumero, NATURE_FACTURE, SQL_REPERES, SQL_LIGNES_POUR_REPERES } from './factures-reperes.js';
+import { noterReperesFacture, SQL_AUTRES_NUMEROS, facturesReperesInstalles, sansCadreDeNumero, NATURE_FACTURE, SQL_REPERES, SQL_LIGNES_POUR_REPERES, naturesConnues, natureRangeable, demanderNatures } from './factures-reperes.js';
 import { SQL_MOTEUR, SQL_FACTURE_ET_SCAN } from './factures-reperes-rattrapage.js';
 import { MOTIF_ECO } from './lecture-factures/eco-contribution.js';
 import { emailDans } from '../securite/reglages-maison.js';
@@ -32,7 +32,8 @@ export const ACTION_REFAIRE_CADRES = 'achats_refaire_cadres_factures';
 /** Le préfixe est le nom ENTIER de l'action : aucune autre action, table ni fonction n'est capturée. */
 export const PREFIXE_REFAIRE_CADRES = ACTION_REFAIRE_CADRES;
 export const NIVEAUX_REFAIRE = Object.freeze(['essai', 'ajouter', 'deplacer', 'tout']);
-export const NATURES_CADRES = Object.freeze(['ligne', 'bl', 'chantier', 'facture']);
+// L11 (22/12/2026) : « bon_entier » (le bloc d'un bon, migration 153) en plus.
+export const NATURES_CADRES = Object.freeze(['ligne', 'bl', 'bon_entier', 'chantier', 'facture']);
 /** La voie d'ÉCRITURE (et des lectures d'une facture) : celle de la lecture des factures. Jamais une voie d'entrée HTTP. */
 export const ROBOT_REFAIRE = Object.freeze({ voie: 'robot_lecture', utilisateur: UTILISATEUR_ROBOT_LECTURE });
 /**
@@ -155,7 +156,7 @@ export function motNumero(classes) {
   if (classes.perdus.length) return 'perdu';
   return 'aucun';
 }
-/** Compte des cadres par nature (les quatre natures, toujours). */
+/** Compte des cadres par nature (les cinq natures de `NATURES_CADRES`, toujours). */
 export function parNature(cadres) {
   const o = Object.fromEntries(NATURES_CADRES.map((n) => [n, 0]));
   for (const c of cadres ?? []) if (Object.hasOwn(o, c.nature)) o[c.nature] += 1;
@@ -208,7 +209,8 @@ export async function refaireCadresFacture({ acces, config, stockage, factureId,
       const actifs = (await cx.interroger(SQL_CADRES_ACTIFS, [factureId])).rows;
       if (!scan.fichier_path || !scan.extraction || typeof scan.extraction !== 'object') return { lecture: 'sans_scan', etat, actifs };
       const lignes = (await cx.interroger(SQL_LIGNES_POUR_REPERES, [factureId])).rows;
-      const numeroConnu = (await cx.interroger(SQL_REPERES.nature_facture, []))?.rows?.[0]?.connue === true;
+      // Les natures que la base connaît (133 : le numéro ; 153 : le bon entier), lues une fois : une nature inconnue ne serait pas rangée, elle n'est ni comptée ni comparée.
+      const connues = [...((await naturesConnues(cx)) ?? [])];
       // Les numéros des autres factures du même fichier, lus SANS rattrapage : une panne ou un délai ne se remplace jamais par « aucun » (la règle poserait des cadres faux) ;
       // la facture n'est pas touchée et sort « non traitée », avec sa raison.
       let autresNumeros;
@@ -216,7 +218,7 @@ export async function refaireCadresFacture({ acces, config, stockage, factureId,
         autresNumeros = ((await cx.interroger(SQL_AUTRES_NUMEROS, [scan.fichier_path, factureId]))?.rows ?? []).map((x) => x?.numero).filter((x) => typeof x === 'string' && x.trim()).slice(0, 200);
       } catch { throw new ArretFacture('non_traitee', { raison: 'autres_numeros', etat, actifs }); }
       const memeNumero = await memeNumeroAilleurs(cx, factureId);
-      return { scan, etat, actifs, lignes, numeroConnu, autresNumeros, memeNumero };
+      return { scan, etat, actifs, lignes, connues, autresNumeros, memeNumero };
     });
   } catch (e) {
     if (!(e instanceof ArretFacture)) throw e;
@@ -248,8 +250,9 @@ export async function refaireCadresFacture({ acces, config, stockage, factureId,
     if (!Array.isArray(liste)) liste = [];
   } catch { return { ...base, lecture: 'regle_en_panne' }; }   // une règle qui plante ne retire jamais un cadre
 
-  // 3. La comparaison. Ce que le code rangerait VRAIMENT : sans éco-contribution, sans le cadre du numéro si la base ne connaît pas cette nature.
-  const rangeables = liste.filter((c) => NATURES_CADRES.includes(c?.nature) && pasEco(c) && (c.nature !== NATURE_FACTURE || avant.numeroConnu));
+  // 3. La comparaison. Ce que le code rangerait VRAIMENT : sans éco-contribution, sans une nature que la base ne connaît pas (le numéro sans 133, le bon entier sans 153).
+  const connues = new Set(avant.connues ?? []);
+  const rangeables = liste.filter((c) => NATURES_CADRES.includes(c?.nature) && pasEco(c) && natureRangeable(c.nature, connues));
   const comparer = (actifs) => {
     const vivants = actifs.filter((c) => c.ligne_active !== false && pasEco(c));
     const hors = classerCadres(vivants.filter((c) => c.nature !== NATURE_FACTURE), rangeables.filter((c) => c.nature !== NATURE_FACTURE));
@@ -346,14 +349,14 @@ export async function defaireCadresFacture({ acces, config, factureId, poses, ar
       // Un cadre archivé parce que SA LIGNE avait été remplacée ne se repose pas (la ligne n'existe plus) : compté à part.
       const reposables = anciens.filter((c) => c.ligne_active !== false);
       const aGarder = actifs.filter((c) => c.ligne_active !== false && !poses.includes(c.id));
-      // Ce que la base rangera VRAIMENT (le même filtre que noterReperesFacture) : jamais un cadre de ligne d'éco-contribution, ni un cadre du numéro si la base ne connaît pas cette nature.
+      // Ce que la base rangera VRAIMENT (le même filtre que noterReperesFacture) : jamais un cadre de ligne d'éco-contribution, ni une nature que la base ne connaît pas.
       const forme = (c) => ({ nature: c.nature, position: Number(c.position), ...fige(c) });
       let aReposer = [...aGarder, ...reposables].map(forme);
       if (aReposer.some((c) => c.nature === 'ligne')) {
         const eco = new Set(((await cx.interroger(SQL_REPERES.positions_eco, [factureId, MOTIF_ECO]))?.rows ?? []).map((x) => Number(x.position)));
         aReposer = aReposer.filter((c) => !(c.nature === 'ligne' && eco.has(c.position)));
       }
-      if (aReposer.some((c) => c.nature === NATURE_FACTURE) && (await cx.interroger(SQL_REPERES.nature_facture, []))?.rows?.[0]?.connue !== true) aReposer = aReposer.filter((c) => c.nature !== NATURE_FACTURE);
+      if (demanderNatures(aReposer)) { const sues = await naturesConnues(cx); aReposer = aReposer.filter((c) => natureRangeable(c.nature, sues)); }
       const nombresDefaire = { a_archiver: actifs.length, a_reposer: aReposer.length, dont_poses_du_lot: poses.length, dont_archives_du_lot: reposables.length,
         recrees_a_l_identique: aReposer.length - reposables.length, sans_ligne: anciens.length - reposables.length };
       if (!poses.length && !reposables.length) return { lecture: 'rien_a_faire', ...nombresDefaire, a_archiver: 0, a_reposer: 0, recrees_a_l_identique: 0 };

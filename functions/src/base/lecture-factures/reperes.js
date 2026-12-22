@@ -21,6 +21,10 @@
 //   bien sur la rangée suivante, dans la MÊME colonne, sans montant, et qu'UNE seule rangée du PDF convient (`candidatesParDebut`) ;
 // - cause 3 (K3-2) : une référence imprimée en 3e case ou plus loin, derrière une date (« date | n° de bon | RÉFÉRENCE | libellé ») est retrouvée, seulement si elle a 5 caractères ou plus dont un
 //   chiffre, n'est ni une date ni le numéro d'un bon, que le montant est APRÈS elle et qu'UNE seule rangée du PDF la porte avec le montant (`candidatesReferenceAilleurs`).
+// L11 (22/12/2026), cadres des BONS d'une règle de fournisseur qui le DEMANDE (point d'entrée `blocsDesBons` de son fichier ; aucun mot propre à un fournisseur ici) ; une phrase par cadre :
+// - le cadre « bl » est le NUMÉRO du bon : resserré sur la place que la règle donne dans le texte de la rangée du bon, si c'est bien le N° du bon (sinon la rangée, comme avant) ;
+// - le cadre « bon_entier » (nature neuve, migration 153) : le bloc de toutes les lignes du bon, un cadre par page, chacun rattaché à la première ligne du bon sur sa page ;
+// - le cadre « chantier » d'un bon dont le chantier n'est pas sur sa rangée : les rangées du nom et de l'adresse données par la règle, si elles portent le chantier lu pour ce bon (un cadre englobant).
 // Mêmes règles de lecture que `bons-livraison.js` (référence = première cellule, ou deuxième après un numéro de ligne, montant HT sur la rangée, en-têtes de bons) : on en importe les briques, sans les modifier.
 import { norm, nombresDe, enteteDeBon, RE_FIN_DE_BLOC } from './bons-livraison.js';
 import { REGLES_FOURNISSEURS, reconnaitFournisseur } from './fournisseurs/index.js';
@@ -794,6 +798,77 @@ function cadresFournisParLaRegle(rs, aLire, extraction, regles) {
   return [...sortie].every(([p, c]) => positions.has(p) && valable(c)) ? sortie : null;
 }
 
+/** L11 : le cadre qui englobe plusieurs cadres d'une MÊME page (4 décimales, dans la page), ou null (liste vide, pages différentes, cadre manquant). */
+function englobant(cadres) {
+  if (!cadres.length || cadres.some((c) => !c) || cadres.some((c) => c.page !== cadres[0].page)) return null;
+  const x1 = Math.min(...cadres.map((c) => c.x)), y1 = Math.min(...cadres.map((c) => c.y));
+  const x2 = Math.max(...cadres.map((c) => c.x + c.largeur)), y2 = Math.max(...cadres.map((c) => c.y + c.hauteur));
+  const x = arrondi(x1), y = arrondi(y1);
+  const largeur = arrondi(Math.min(x2, 1) - x), hauteur = arrondi(Math.min(y2, 1) - y);
+  if (!(largeur > 0) || !(hauteur > 0)) return null;
+  return { page: cadres[0].page, x, y, largeur: Math.min(largeur, arrondi(1 - x)), hauteur: Math.min(hauteur, arrondi(1 - y)) };
+}
+
+/**
+ * L11 : le cadre d'une PARTIE du texte d'une rangée (caractères `debut` à `fin` de `r.texte`, les morceaux étant joints par « | »), placé dans chaque morceau selon la largeur
+ * des caractères (`cadreDeMots`). La partie ne doit couvrir aucun séparateur « | » ; sinon (ou bornes illisibles) : null.
+ */
+function cadreDUnePartie(r, debut, fin) {
+  if (!Number.isInteger(debut) || !Number.isInteger(fin) || debut < 0 || fin <= debut || fin > r.texte.length) return null;
+  const mots = [];
+  let pos = 0;
+  let couverts = 0;
+  r.morceaux.forEach((m, k) => {
+    const t = String(m.t ?? '');
+    const a = Math.max(debut, pos), b = Math.min(fin, pos + t.length);
+    if (a < b) { mots.push({ k, debut: a - pos, fin: b - pos, longueur: t.length }); couverts += b - a; }
+    pos += t.length + 3;
+  });
+  return mots.length && couverts === fin - debut ? cadreDeMots(r, mots) : null;
+}
+
+/**
+ * L11 (22/12/2026) : ce que la règle d'un fournisseur DEMANDE pour ses bons prouvés (point d'entrée `blocsDesBons` de son fichier) ; le code commun exécute, après SES propres contrôles.
+ * Pour chaque bon prouvé par `bonsParRangee` (`parRangee` : bon -> rangée) : { numero (le cadre resserré sur le N° du bon, ou null), blocs ([{ position, cadre }] : le bon entier, UN cadre par
+ * page, rattaché à la première ligne du bon située sur cette page ; [] si un contrôle échoue) }. Contrôles : même numéro et même rangée que le bon prouvé ; les lignes données sont EXACTEMENT
+ * celles du bon lu (de `premiere_ligne` à `derniere_ligne`, chacune une fois, lues), la première sur la rangée du bon, les rangées dans l'ordre. Le numéro : la partie du texte donnée par la
+ * règle doit être le numéro du bon, à l'identique. Le chantier : seulement pour un bon dont le chantier n'est PAS sur sa rangée (`chantiers` vaut -1, `commandeEtChantierAilleurs`) : les
+ * rangées données (une même page, dans l'ordre) doivent porter le nom du chantier lu pour CE bon ; `chantiers` reçoit alors la liste de ces rangées (un cadre englobant). Sans preuve : rien.
+ */
+function blocsFournisParLaRegle(rs, aLire, parRangee, positions, regle, chantiers) {
+  const sortie = new Map();
+  const blocs = regle.blocsDesBons({ rangees: rs, lignes: aLire });
+  if (!Array.isArray(blocs)) return sortie;
+  const ordonnees = (ix) => ix.every((i, k) => Number.isInteger(i) && i >= 0 && i < rs.length && (k === 0 || i > ix[k - 1]));
+  for (const [b, rangee] of parRangee) {
+    const x = blocs.find((y) => y && y.rangee === rangee);
+    if (!x || String(x.numero ?? '').trim() !== b.numero.trim()) continue;
+    const r = { numero: null, blocs: [] };
+    const n = x.numeroDans;
+    if (n && rs[rangee].texte.slice(n.debut, n.fin) === b.numero.trim()) r.numero = essayer(() => cadreDUnePartie(rs[rangee], n.debut, n.fin), null);
+    const ls = Array.isArray(x.lignes) ? x.lignes : [];
+    const attendues = Number.isInteger(b.premiere_ligne) && Number.isInteger(b.derniere_ligne) ? b.derniere_ligne - b.premiere_ligne + 1 : 0;
+    const prouve = attendues > 0 && ls.length === attendues && ls.every((l, k) => Number(l?.position) === b.premiere_ligne + k && positions.has(b.premiere_ligne + k))
+      && ls[0].rangee === rangee && ordonnees(ls.map((l) => l.rangee));
+    if (prouve) {
+      const parPage = new Map();
+      for (const l of ls) {
+        const p = rs[l.rangee].page;
+        if (!parPage.has(p)) parPage.set(p, { position: Number(l.position), cadres: [] });
+        parPage.get(p).cadres.push(cadreDeRangee(rs[l.rangee]));
+      }
+      const morceaux = [...parPage.values()].map((m) => ({ position: m.position, cadre: englobant(m.cadres) }));
+      if (morceaux.every((m) => m.cadre)) r.blocs = morceaux;
+    }
+    const ch = Array.isArray(x.chantier) ? x.chantier : [];
+    if (chantiers.get(b) === -1 && norm(b.chantier) && ch.length && ordonnees(ch) && ch.every((i) => rs[i].page === rs[ch[0]].page)
+      && ` ${norm(ch.map((i) => rs[i].texte).join(' '))} `.includes(` ${norm(b.chantier)} `)) chantiers.set(b, [...ch]);
+    sortie.set(b, r);
+  }
+  return sortie;
+}
+const essayer = (f, defaut) => { try { return f(); } catch { return defaut; } };
+
 /**
  * Les cadres des bons d'un fournisseur dont le PDF écrit le bon sur une rangée « date, type, numéro » : Map(bon -> indice de rangée). Preuve exigée, numéro par numéro :
  * autant de rangées portant ce numéro dans TOUT le PDF que de bons lus avec ce numéro ; appariement dans l'ordre ; pour chaque couple, même jour et mois, même type, même commande, même chantier.
@@ -843,7 +918,7 @@ function bonsParRangee(rs, entetes, bons, positions, regle, chantiers = new Map(
 /**
  * Les repères d'une facture. `lignes` : [{ position, reference_fournisseur, designation, quantite, montant_ht (valeur LUE), ajoutee_a_la_main }] ; `bons` : `extraction.bons` ;
  * `extraction` : si elle porte `lignes_lues` et que les lignes ne collent plus, rien (même règle que l'écran). Les lignes ajoutées à la main n'ont jamais de repère.
- * Rend [{ nature: 'ligne' | 'bl' | 'chantier' | 'facture', position, page, x, y, largeur, hauteur }] ; [] si rien de sûr. Le cadre « facture » (au plus un, toujours le dernier de la liste) entoure le numéro
+ * Rend [{ nature: 'ligne' | 'bl' | 'bon_entier' | 'chantier' | 'facture', position, page, x, y, largeur, hauteur }] ; [] si rien de sûr. Le cadre « facture » (au plus un, toujours le dernier de la liste) entoure le numéro
  * de la facture et porte la position de la première ligne lue.
  * `autresNumeros` (21/12/2026) : les numéros des AUTRES factures rangées dans le même fichier (lus en base par l'appelant). Absent, vide ou illisible : rien ne change. Le numéro de la facture elle-même y est ignoré.
  * `diagnostic` (C2a, 22/12/2026, facultatif) : un objet que la fonction remplit, sans rien changer d'autre : `diagnostic.numero = NUMERO_A_VERIFIER` quand le cadre du numéro est refusé par la garde
@@ -886,7 +961,6 @@ export function repererFacture({ pages, lignes, bons = [], extraction = null, nu
     const autresHT = new Set(aLire.filter((x) => x !== l && nombreOuNull(x.montant_ht) !== null).map((x) => centimes(x.montant_ht)));
     base.set(l, candidates(rs, entetes, l, tl ? { taux: tl, autresHT } : null, aLire, false, totalImprime(l)));
   }
-  const essayer = (f, defaut) => { try { return f(); } catch { return defaut; } };
   const estEco = (l) => estEcoContribution(l.designation);
   const numeroFacture = numero ?? extraction?.numero;
   const voulu = compact(String(numeroFacture ?? ''));
@@ -976,6 +1050,9 @@ export function repererFacture({ pages, lignes, bons = [], extraction = null, nu
   const chantiersParRangee = new Map();
   const ouverturesDeBons = new Set();
   const parRangee = regleBons ? bonsParRangee(rs, entetes, bons, positions, regleBons, chantiersParRangee, ouverturesDeBons) : new Map();
+  // L11 : le numéro resserré, le bon entier et le chantier, seulement si la règle du fournisseur les DEMANDE (`blocsDesBons`) ; une erreur : rien de plus, comme avant.
+  const blocsDeBons = parRangee.size && typeof regleBons?.blocsDesBons === 'function'
+    ? essayer(() => blocsFournisParLaRegle(rs, aLire, parRangee, positions, regleBons, chantiersParRangee), new Map()) : new Map();
   // Départage par le bon (règle propre au fournisseur) : une ligne SANS cadre dont le bon est prouvé (sa rangée « BON n du date » est trouvée) ne cherche sa rangée que dans la zone de SON bon, de cette rangée
   // jusqu'à celle du bon suivant (ou la fin du PDF). Elle n'est posée que si UNE seule rangée candidate y est, jamais déjà donnée, et jamais voulue par une autre ligne du même bon. Jamais de cadre effacé ni déplacé.
   if (parRangee.size) {
@@ -1053,8 +1130,14 @@ export function repererFacture({ pages, lignes, bons = [], extraction = null, nu
       const cadre = cadreDeRangee(rs[parRangee.get(b)]);
       if (cadre && !rangeesDeBons.has(parRangee.get(b))) {
         rangeesDeBons.add(parRangee.get(b));
-        poser('bl', b.premiere_ligne, cadre);
-        if (chantiersParRangee.has(b)) { if (chantiersParRangee.get(b) >= 0) poser('chantier', b.premiere_ligne, cadreDeRangee(rs[chantiersParRangee.get(b)])); }   // le chantier est écrit sur la rangée d'après (règle du fournisseur) : son propre cadre
+        const demande = blocsDeBons.get(b);
+        // L11 : le cadre « bl » est le NUMÉRO du bon ; resserré sur lui quand la règle en donne la place (sinon la rangée, comme avant).
+        poser('bl', b.premiere_ligne, demande?.numero ?? cadre);
+        // L11 : le bon ENTIER (nature « bon_entier »), un cadre par page, chacun rattaché à la première ligne du bon sur sa page (l'index de la base : un seul cadre par ligne et par nature).
+        for (const m of demande?.blocs ?? []) poser('bon_entier', m.position, m.cadre);
+        const ch = chantiersParRangee.get(b);
+        if (Array.isArray(ch)) poser('chantier', b.premiere_ligne, englobant(ch.map((i) => cadreDeRangee(rs[i]))));   // L11 : nom et adresse du chantier, imprimés au-dessus des bons : un cadre englobant, répété sous chaque bon
+        else if (chantiersParRangee.has(b)) { if (ch >= 0) poser('chantier', b.premiere_ligne, cadreDeRangee(rs[ch])); }   // le chantier est écrit sur la rangée d'après (règle du fournisseur) : son propre cadre
         else if (norm(b.chantier)) poser('chantier', b.premiere_ligne, cadre);   // le chantier est écrit sur la même rangée : le même cadre sert aux deux natures
       }
       continue;

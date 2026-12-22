@@ -110,7 +110,7 @@ describe('B6a refaire les cadres : la porte et le cœur (mécanique seulement)',
     assert.deepEqual(r.gardes, { deplaces: 1, perdus: 1 });
     for (const x of avant) assert.ok(base.actifs(id).some((c) => c.id === x), 'chaque cadre d\'avant est encore actif, même identifiant');
     assert.equal(base.actifs(id).length, 4);
-    assert.deepEqual(r.apres, { ligne: 3, bl: 1, chantier: 0, facture: 0 });
+    assert.deepEqual(r.apres, { ligne: 3, bl: 1, bon_entier: 0, chantier: 0, facture: 0 });
   });
 
   test('A5 « deplacer » et « tout » : sans les nombres de l\'essai ou avec d\'autres nombres, rien d\'écrit ; « tout » sans cadre sûr n\'archive rien', async () => {
@@ -237,7 +237,7 @@ describe('B6a refaire les cadres : la porte et le cœur (mécanique seulement)',
     const j = base.journal[0];
     assert.equal(j.id, id);
     assert.equal(j.qui, ADMIN);
-    assert.deepEqual(j.avant, { cadres: { ligne: 0, bl: 1, chantier: 0, facture: 0 }, actifs_ids: [deja] });
+    assert.deepEqual(j.avant, { cadres: { ligne: 0, bl: 1, bon_entier: 0, chantier: 0, facture: 0 }, actifs_ids: [deja] });
     assert.deepEqual(Object.keys(j.apres).sort(), ['archives', 'archives_ids', 'cadres', 'deplaces', 'demandee_par_ou', 'gagnes', 'identiques', 'lance_par', 'lot', 'niveau', 'notes', 'numero', 'perdus', 'poses', 'quoi'].sort());
     // L'historique : les identifiants des cadres posés (et archivés) et le lot, dans le journal ET dans la ligne rendue.
     const poses = base.actifs(id).map((c) => c.id).filter((x) => x !== deja).sort();
@@ -250,7 +250,7 @@ describe('B6a refaire les cadres : la porte et le cœur (mécanique seulement)',
     assert.equal(j.apres.demandee_par_ou, 'ecran');
     assert.equal(j.apres.niveau, 'ajouter');
     assert.deepEqual([j.apres.gagnes, j.apres.identiques, j.apres.deplaces, j.apres.perdus], [2, 1, 0, 0]);
-    assert.deepEqual(j.apres.cadres, { ligne: 2, bl: 1, chantier: 0, facture: 0 });
+    assert.deepEqual(j.apres.cadres, { ligne: 2, bl: 1, bon_entier: 0, chantier: 0, facture: 0 });
     assert.ok(!JSON.stringify(j).includes('L1'), 'aucun libellé dans le journal');
     for (const x of m.journalServeur) assert.deepEqual(Object.keys(x).filter((k) => !['evenement', 'action', 'statut', 'code', 'dureeMs'].includes(k)), []);
   });

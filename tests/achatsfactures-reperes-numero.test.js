@@ -224,7 +224,7 @@ function fausseBase({ installee = true, connue = true, lignes = LIGNES, extracti
     async interroger(sql, v = []) {
       sqls.push(sql);
       if (sql === SQL_REPERES.installee) return { rows: [{ installe: installee }] };
-      if (sql === SQL_REPERES.nature_facture) return { rows: [{ connue }] };
+      if (sql === SQL_REPERES.natures_connues) return { rows: [{ natures: connue ? ['bl', 'chantier', 'facture', 'ligne'] : ['bl', 'chantier', 'ligne'] }] };   // L11 : la liste des natures de la base
       if (sql === SQL_REPERES.positions_eco) return { rows: lignes.filter((l) => typeof l.designation === 'string' && new RegExp(v[1], 'i').test(l.designation)).map((l) => ({ position: l.position })) };
       if (sql === SQL_REPERES.noter) {
         const liste = JSON.parse(v[1]);
@@ -252,7 +252,7 @@ describe('N4 base sans la migration 133 : la nature « facture » n\'est jamais 
     const r = await noterReperesFacture(base.cx, FACTURE, CADRES, { remplacer: true });
     assert.deepEqual(r, { notes: 2, archives: 0 });
     assert.deepEqual(base.notes[0].liste.map((c) => c.nature), ['ligne', 'bl']);
-    const ordre = [SQL_REPERES.point_reprise, SQL_REPERES.nature_facture, SQL_REPERES.noter, SQL_REPERES.liberer_point].map((s) => base.sqls.indexOf(s));
+    const ordre = [SQL_REPERES.point_reprise, SQL_REPERES.natures_connues, SQL_REPERES.noter, SQL_REPERES.liberer_point].map((s) => base.sqls.indexOf(s));
     assert.deepEqual(ordre, [...ordre].sort((a, b) => a - b), 'point de reprise, question, écriture, libération');
     assert.ok(ordre.every((i) => i >= 0));
     // en mode strict (rattrapage, lot) aussi
@@ -270,10 +270,11 @@ describe('N4 base sans la migration 133 : la nature « facture » n\'est jamais 
     assert.deepEqual(base.notes[0].liste.map((c) => c.nature), ['ligne', 'bl', 'facture']);
     const sans = fausseBase();
     await noterReperesFacture(sans.cx, FACTURE, CADRES.slice(0, 2));
-    assert.ok(!sans.sqls.includes(SQL_REPERES.nature_facture), 'aucune requête de plus pour les factures sans cadre de numéro');
+    assert.ok(!sans.sqls.includes(SQL_REPERES.natures_connues), 'aucune requête de plus pour les factures sans cadre de numéro');
   });
   test('N4 la question posée à la base est une lecture de la liste fermée, et le cadre du numéro d\'une éco-contribution est gardé', async () => {
-    assert.match(SQL_REPERES.nature_facture, /^select 'facture' = any \(public\.liste_factures_natures_reperes\(\)\) as connue$/);
+    // L11 : la question est devenue générale (toutes les natures de la base, lues une fois), toujours une simple lecture de la liste fermée.
+    assert.match(SQL_REPERES.natures_connues, /^select public\.liste_factures_natures_reperes\(\) as natures$/);
     assert.equal(NATURE_FACTURE, 'facture');
     const eco = [{ position: 1, reference_fournisseur: null, designation: 'Éco-contribution', quantite: 1, montant_ht: 2 }, { ...LIGNES[0], position: 2 }];
     const base = fausseBase({ lignes: eco });
@@ -322,7 +323,7 @@ describe('N6 toutes les voies posent le cadre du numéro', () => {
       assert.ok(!code.includes('SQL_REPERES.noter') && !code.includes('factures_noter_reperes('), `${f} n'appelle jamais la fonction de la base lui-même`);
     }
     const commun = readFileSync(new URL('functions/src/base/factures-reperes.js', racine), 'utf8');
-    assert.ok(commun.indexOf('SQL_REPERES.nature_facture, []') < commun.indexOf('SQL_REPERES.noter, ['), 'la question est posée avant l\'écriture');
+    assert.ok(commun.indexOf('await naturesConnues(cx)') > 0 && commun.indexOf('await naturesConnues(cx)') < commun.indexOf('SQL_REPERES.noter, ['), 'la question est posée avant l\'écriture');
   });
 });
 

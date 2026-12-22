@@ -1,11 +1,12 @@
 -- 133 : le cadre du NUMÉRO DE LA FACTURE (migration 133 : la nature « facture » dans la liste fermée des repères). Données INVENTÉES seulement (« Fournisseur 1 », références et montants inventés).
---   133.1  la liste a quatre valeurs, les trois d'avant gardées ; droits d'exécution comme en 127 ; la contrainte de 127 est validée ; rien d'autre n'a changé (table, règle, fonction d'écriture) ;
+--   133.1  la liste a cinq valeurs depuis la migration 153 (L11 : « bon_entier » ; le plan joue toutes les migrations), les trois d'avant gardées ainsi que « facture » ; droits d'exécution comme en 127 ; la contrainte de 127 est validée ; rien d'autre n'a changé (table, règle, fonction d'écriture) ;
 --   133.2  SOUS robot_lecture (voie robot:lecture) : le cadre « facture » est rangé avec les autres, rattaché à la première ligne lue ; identique : ignoré ; différent : l'ancien archivé (un seul actif par facture) ;
 --   133.3  une facture DÉJÀ repérée par la LECTURE (robot_lecture) est rattrapée SOUS porte (voie écran) : elle reçoit le seul cadre qui manque, sans toucher aux autres (1 noté, 0 archivé) ; les
 --          comptages « sans le numéro » des passages ; un cadre qui DIFFÈRE : l'appel réussit, l'ancien (rangé par l'autre voie) est archivé (migration 134) ;
 --   133.4  n8n (robot_reflets) et la porte par une autre voie restent refusés ;
 --   133.5  base SANS 133 (127 rejouée seule) : aucun repère retiré ; la nature « facture » fait refuser TOUT l'appel (les autres cadres avec) : d'où la question que le serveur pose avant d'écrire ;
---   133.6  127 puis 133 et 134 rejouées (133 deux fois) : la liste, les droits, la contrainte validée, les repères : tout est revenu, rien n'est perdu.
+--   133.6  127 puis 133 et 134 rejouées (133 deux fois) : la liste a l'état « après 127 + 133 » (quatre valeurs, SANS « bon_entier » : piège du rejeu de 153), les droits, la contrainte validée,
+--          les repères : rien n'est perdu ; puis 153 rejouée : cinq valeurs de nouveau (L11).
 \ir aides.inc
 
 -- ------------------------------------------------------------------ Mise en place : deux factures dans espace-a (a1, a2), trois lignes lues chacune
@@ -41,7 +42,7 @@ grant select on essai_133 to public;
 select pg_temp.entrer('espace-a', 'personne-a@exemple.test');
 do $$
 begin
-  perform pg_temp.egal(public.liste_factures_natures_reperes(), array['bl', 'chantier', 'facture', 'ligne']::text[], '133.1 : quatre natures, les trois d''avant gardées');
+  perform pg_temp.egal(public.liste_factures_natures_reperes(), array['bl', 'bon_entier', 'chantier', 'facture', 'ligne']::text[], '133.1 : cinq natures depuis 153 (L11), les trois d''avant et « facture » gardées');
   perform pg_temp.egal(has_function_privilege('robot_lecture', 'public.liste_factures_natures_reperes()', 'EXECUTE') and has_function_privilege('porte', 'public.liste_factures_natures_reperes()', 'EXECUTE')
     and has_function_privilege('robot_reflets', 'public.liste_factures_natures_reperes()', 'EXECUTE'), true, '133.1 : la liste reste exécutable par ceux qui écrivent (comme 127)');
   perform pg_temp.egal(has_function_privilege('indicateurs', 'public.liste_factures_natures_reperes()', 'EXECUTE') or has_function_privilege('robot_courrier', 'public.liste_factures_natures_reperes()', 'EXECUTE'), false, '133.1 : ni indicateurs ni robot_courrier');
@@ -59,7 +60,7 @@ do $$
 declare v record; v_j jsonb;
 begin
   select * into v from essai_133;
-  -- la question que le serveur pose avant d'écrire (functions/src/base/factures-reperes.js, SQL_REPERES.nature_facture)
+  -- la question que le serveur pose avant d'écrire (functions/src/base/factures-reperes.js, SQL_REPERES.natures_connues, L11)
   perform pg_temp.egal((select 'facture' = any (public.liste_factures_natures_reperes())), true, '133.2 : sous robot_lecture, la base dit qu''elle connaît la nature « facture »');
   v_j := public.factures_noter_reperes(v.f1, jsonb_build_array(
     jsonb_build_object('nature', 'ligne', 'position', 1, 'page', 1, 'x', 0.1, 'y', 0.30, 'largeur', 0.8, 'hauteur', 0.02),
@@ -182,7 +183,7 @@ select set_config('app.par_ou', '', false);
 select pg_temp.entrer('espace-a', 'personne-a@exemple.test');
 do $$
 begin
-  perform pg_temp.egal(public.liste_factures_natures_reperes(), array['bl', 'chantier', 'facture', 'ligne']::text[], '133.6 : rejouée, la liste a de nouveau quatre valeurs');
+  perform pg_temp.egal(public.liste_factures_natures_reperes(), array['bl', 'chantier', 'facture', 'ligne']::text[], '133.6 : état après 127 + 133 : quatre valeurs, sans « bon_entier » (piège du rejeu : rejouer 153 ensuite)');
   perform pg_temp.egal((select convalidated from pg_constraint where conrelid = 'public.factures_reperes'::regclass and conname = 'factures_reperes_nature_liste'), true, '133.6 : rejouée, la contrainte est de nouveau validée');
   perform pg_temp.egal(has_function_privilege('robot_lecture', 'public.liste_factures_natures_reperes()', 'EXECUTE') and has_function_privilege('porte', 'public.liste_factures_natures_reperes()', 'EXECUTE')
     and has_function_privilege('robot_reflets', 'public.liste_factures_natures_reperes()', 'EXECUTE') and not has_function_privilege('indicateurs', 'public.liste_factures_natures_reperes()', 'EXECUTE'), true, '133.6 : rejouée, mêmes droits');
@@ -210,3 +211,7 @@ begin
 end $$;
 reset role;
 select set_config('app.par_ou', '', false);
+-- 133.6 (L11) : le piège du rejeu se répare en rejouant 153 ensuite
+\ir ../migrations/153_reperes_bon_entier.sql
+select pg_temp.entrer('espace-a', 'personne-a@exemple.test');
+do $$ begin perform pg_temp.egal(public.liste_factures_natures_reperes(), array['bl', 'bon_entier', 'chantier', 'facture', 'ligne']::text[], '133.6 : 153 rejouée après 127 + 133 : cinq valeurs de nouveau'); end $$;
