@@ -297,6 +297,11 @@ test('40-6 (H14, 20/12/2026) la case « Fournisseur de test » n’existe plus :
 
 test('40-6c (20/12/2026) Réglages › Mes tests : la liste des fournisseurs de test, « Ne plus le marquer comme test » et un fournisseur à marquer, par la porte existante', async ({ page }) => {
   await demarrer(page, {}, { essai: true });
+  // La page « Mes tests » demande aussi au serveur la liste de ce qui serait supprimé (modeTestSupprimer) : réponse vide simulée, rien ne part sur le réseau extérieur.
+  const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
+  await page.route('**/modeTestSupprimer', (route) => (route.request().method() === 'OPTIONS'
+    ? route.fulfill({ status: 204, headers: cors })
+    : route.fulfill({ status: 200, headers: cors, contentType: 'application/json', body: JSON.stringify({ result: { ok: true, tests: { apercu: true, rien: true, total: 0, comptes: {}, noms: [], relies: [], nonRestaurables: 0, empreinte: 'VIDE' } } }) })));
   await page.evaluate(() => { location.hash = '#/reglages/tests'; });
   const sec = page.locator('#reglages-fournisseurs-test');
   await expect(sec.locator('h2')).toHaveText('Fournisseurs de test');
@@ -304,6 +309,7 @@ test('40-6c (20/12/2026) Réglages › Mes tests : la liste des fournisseurs de 
   await expect(ligne).toHaveCount(1);
   await expect(ligne).toContainText('Point Q Matériaux');
   await expect(ligne.locator('[data-badge="test"]')).toHaveText('[TEST]');
+  await expect(page.locator('[data-role="chargement-tests"]')).toHaveCount(0); // la section générale a bien reçu sa réponse simulée
   await expect(sec.locator('[data-action="marquer-fournisseur-test"]')).toBeDisabled(); // rien de choisi
   await sec.scrollIntoViewIfNeeded();
   await capture(page, '40-6c-reglages-fournisseurs-de-test');
