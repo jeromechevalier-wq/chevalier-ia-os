@@ -5,6 +5,8 @@
 //  - `achats_relire_code_essayer` { factures: [uuid] | fournisseur_id: uuid | tout_l_espace: true, suite? } : l'ESSAI, 25 factures au plus par appel, curseur `suite` ;
 //  - `achats_relire_code_lancer` (mêmes clés) : la relecture pour de bon, une facture après l'autre ; arrêt à la première erreur inattendue ;
 //  - `achats_relire_code_lire` { facture_id } (20 fiches au plus) ou { a_reprendre: true, suite? } (50 au plus) : les fiches d'enquête (vues v_relectures_code*, sous la porte).
+//    Par défaut un RÉSUMÉ par fiche (quand, qui, par où, résultat, raisons, signalements, nombres de lignes) ; { facture_id, journal_id } : le détail complet d'UNE fiche.
+// LANCER est lié à l'essai : `attendu` = le nombre de factures à relire annoncé par l'essai (`a_relire`) ; obligatoire pour l'assistant ; s'il a changé, refus « essai_perime ».
 // DROITS, à CHAQUE appel, avant tout le reste (avant la forme de la demande et la base) : écran = voie de l'écran + e-mail dans COMPTES_BASE ; assistant = voie d'un assistant NOMMÉ
 // (assistant_claude ou assistant_chatgpt) + e-mail dans COMPTES_BASE + profil (lecture pour essayer et lire, écriture pour lancer) + le mot OUI pour lancer. Refusés : n8n, l'assistant
 // sans nom, les robots, un éditeur ou un lecteur d'un espace, l'assistant d'un client.
@@ -18,6 +20,7 @@ import { lireFacture as lireFactureMoteur } from './lecture-factures/moteur.js';
 import { identiteDestinataire } from '../../partage/achats-identite.js';
 import { relireParCode, relectureCodeInstallee, RESULTATS_CODE, RAISONS_CODE, SIGNALEMENTS_CODE } from './relecture-facture.js';
 import { versionRegles as versionReglesLecture } from './version-regles-lecture.js';
+import { nouveauLot } from './factures-reperes-refaire.js';
 
 export const PREFIXE_RELIRE_CODE = 'achats_relire_code_';
 export const ACTION_RELIRE_CODE_ESSAYER = 'achats_relire_code_essayer';
@@ -39,10 +42,10 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const CLES_PORTEE = Object.freeze(['action', 'factures', 'fournisseur_id', 'tout_l_espace', 'suite']);
 const CLES = Object.freeze({
   [ACTION_RELIRE_CODE_ESSAYER]: CLES_PORTEE,
-  [ACTION_RELIRE_CODE_LANCER]: CLES_PORTEE,
-  [ACTION_RELIRE_CODE_LIRE]: Object.freeze(['action', 'facture_id', 'a_reprendre', 'suite']),
+  [ACTION_RELIRE_CODE_LANCER]: Object.freeze([...CLES_PORTEE, 'attendu']),
+  [ACTION_RELIRE_CODE_LIRE]: Object.freeze(['action', 'facture_id', 'journal_id', 'a_reprendre', 'suite']),
 });
-const CLES_ASSISTANT = Object.freeze({ ...CLES, [ACTION_RELIRE_CODE_LANCER]: Object.freeze([...CLES_PORTEE, 'confirmation']) });
+const CLES_ASSISTANT = Object.freeze({ ...CLES, [ACTION_RELIRE_CODE_LANCER]: Object.freeze([...CLES_PORTEE, 'attendu', 'confirmation']) });
 
 export const MESSAGES_RELIRE_CODE = Object.freeze({
   voie_refusee: 'Accès à la base refusé.',
@@ -51,6 +54,8 @@ export const MESSAGES_RELIRE_CODE = Object.freeze({
   portee_invalide: 'Donne UNE portée : une liste de factures (25 au plus), un fournisseur, ou tout l\'espace.',
   profil_insuffisant: 'Ton assistant est connecté en lecture seule : la relecture pour de bon demande l\'accès en écriture.',
   confirmation_obligatoire: 'Demande d\'abord OUI à la personne, après lui avoir annoncé le résultat de l\'essai.',
+  attendu_obligatoire: 'Donne le nombre de factures à relire annoncé par l\'essai (attendu).',
+  essai_perime: 'Le nombre de factures à relire a changé depuis l\'essai : refais l\'essai.',
   non_installe: 'La relecture par le code de toute facture n\'est pas encore installée dans cette base.',
   base_injoignable: 'La base a un souci, réessaie dans un instant.',
   porte_non_branchee: 'La base n’est pas encore branchée.',
@@ -63,8 +68,13 @@ export const SQL_PORTEE = 'select i.id from public.factures_identite i where ($1
 const SQL_EXISTE = 'select i.id from public.factures_identite i where i.id = any($1::uuid[])';
 const COLONNES_FICHE = 'v.journal_id, v.facture_id, v.quand, v.qui, v.par_ou, v.version_regles, v.regle_fournisseur, v.resultat, v.raisons, v.scan_avant, v.scan_apres, '
   + 'v.entete_avant, v.entete_apres, v.lignes_avant, v.lignes_apres, v.lecture_du_jour, v.lignes_gardees, v.signalements, v.lot';
-export const SQL_FICHES_FACTURE = `select ${COLONNES_FICHE} from public.v_relectures_code v where v.facture_id = $1 order by v.quand desc, v.journal_id desc limit ${FICHES_FACTURE_MAX}`;
-export const SQL_FICHES_A_REPRENDRE = `select ${COLONNES_FICHE} from public.v_relectures_code_a_reprendre v where ($1::uuid is null or v.facture_id > $1::uuid) order by v.facture_id limit ${FICHES_A_REPRENDRE_MAX + 1}`;
+// Le RÉSUMÉ d'une fiche (par défaut : 20 fiches × toutes les lignes × 3 photos serait trop gros, relecture Fable du 22/12) ; le détail complet pour UNE fiche.
+const COLONNES_RESUME = 'v.journal_id, v.facture_id, v.quand, v.qui, v.par_ou, v.version_regles, v.resultat, v.raisons, v.signalements, v.lot, v.scan_avant, v.scan_apres, '
+  + 'case when jsonb_typeof(v.lignes_avant) = \'array\' then jsonb_array_length(v.lignes_avant) end as nb_lignes_avant, '
+  + 'case when jsonb_typeof(v.lignes_apres) = \'array\' then jsonb_array_length(v.lignes_apres) end as nb_lignes_apres';
+export const SQL_FICHES_FACTURE = `select ${COLONNES_RESUME} from public.v_relectures_code v where v.facture_id = $1 order by v.quand desc, v.journal_id desc limit ${FICHES_FACTURE_MAX}`;
+export const SQL_FICHE_DETAIL = `select ${COLONNES_FICHE} from public.v_relectures_code v where v.facture_id = $1 and v.journal_id = $2`;
+export const SQL_FICHES_A_REPRENDRE = `select ${COLONNES_RESUME} from public.v_relectures_code_a_reprendre v where ($1::uuid is null or v.facture_id > $1::uuid) order by v.facture_id limit ${FICHES_A_REPRENDRE_MAX + 1}`;
 
 /** Le fichier des ids du lanceur (un par ligne ; lignes vides ignorées) → { ids } (doublons retirés, ordre gardé) ou { erreur } (rien n'est lancé). */
 export function lireIdsCode(texte) {
@@ -226,24 +236,27 @@ export function creerServiceRelectureCode({ lireConfiguration, ouvrirConnexion, 
     const { ids, inconnues, suite } = await idsDe(config, appelant, p);
     const espace = await identiteEspace();
     const version = await versionRegles();
-    const lot = ecrire ? `${parOu}:${new Date(maintenant()).toISOString()}` : null;
+    const lot = ecrire ? nouveauLot(parOu, maintenant) : null;   // même forme que la PR 1303 (« par où », heure, 8 caractères au hasard)
     const a = ids.filter((x) => !inconnues.includes(x));
+    if (ecrire && d.attendu !== undefined && d.attendu !== a.length) throw refus(409, 'essai_perime');
     const r = await relireLotParCode({ ids: a, essai: !ecrire, relireUne: (factureId) => relireUne({ config, factureId, qui, parOu, ecrire, lot, espace, version }) });
     for (const x of inconnues) { r.factures.push({ factureId: x, refus: 'fiche_introuvable' }); r.totaux.refus.fiche_introuvable = (r.totaux.refus.fiche_introuvable ?? 0) + 1; }
-    return { essai: !ecrire, arret: r.arret, versionRegles: version, factures: r.factures, totaux: r.totaux, nonRelues: r.non_relues, suite };
+    return { essai: !ecrire, a_relire: a.length, arret: r.arret, versionRegles: version, factures: r.factures, totaux: r.totaux, nonRelues: r.non_relues, suite, ...(lot ? { lot } : {}) };
   }
   async function faireLire(appelant, d) {
     const parFacture = d.facture_id !== undefined;
     if (parFacture === (d.a_reprendre !== undefined)) throw refus(400, 'demande_invalide');
     if (parFacture && (typeof d.facture_id !== 'string' || !UUID.test(d.facture_id) || d.suite !== undefined)) throw refus(400, 'demande_invalide');
+    if (d.journal_id !== undefined && (!parFacture || !/^[1-9][0-9]{0,17}$/.test(String(d.journal_id)))) throw refus(400, 'demande_invalide');
     if (!parFacture && (d.a_reprendre !== true || (d.suite !== undefined && (typeof d.suite !== 'string' || !UUID.test(d.suite))))) throw refus(400, 'demande_invalide');
     const config = await configuration();
     if (!(await relectureCodeInstallee(acces, config, appelant))) throw refus(503, 'non_installe');
     return acces.dansTransaction(config, appelant, true, async (cx) => {
-      if (parFacture) return { fiches: (await cx.interroger(SQL_FICHES_FACTURE, [d.facture_id])).rows, suite: null };
+      if (parFacture && d.journal_id !== undefined) return { fiches: (await cx.interroger(SQL_FICHE_DETAIL, [d.facture_id, String(d.journal_id)])).rows, detail: true, suite: null };
+      if (parFacture) return { fiches: (await cx.interroger(SQL_FICHES_FACTURE, [d.facture_id])).rows, detail: false, suite: null };
       const rows = (await cx.interroger(SQL_FICHES_A_REPRENDRE, [d.suite ?? null])).rows;
       const fiches = rows.slice(0, FICHES_A_REPRENDRE_MAX);
-      return { fiches, suite: rows.length > FICHES_A_REPRENDRE_MAX ? String(fiches[fiches.length - 1].facture_id) : null };
+      return { fiches, detail: false, suite: rows.length > FICHES_A_REPRENDRE_MAX ? String(fiches[fiches.length - 1].facture_id) : null };
     });
   }
 
@@ -258,6 +271,7 @@ export function creerServiceRelectureCode({ lireConfiguration, ouvrirConnexion, 
       if (!(await estJerome(qui))) throw refus(403, 'reserve_jerome');
       if (appelant?.aBlanc === true) throw refus(400, 'demande_invalide');   // l'essai est sa propre action
       if (!Object.hasOwn(CLES, d.action) || Object.keys(d).some((k) => !CLES[d.action].includes(k))) throw refus(400, 'demande_invalide');
+      if (d.attendu !== undefined && (!Number.isInteger(d.attendu) || d.attendu < 0)) throw refus(400, 'demande_invalide');
       const appel = { voie: 'navigateur', utilisateur: qui };
       const r = d.action === ACTION_RELIRE_CODE_LIRE ? await faireLire(appel, d) : await faireRelire(appel, d, d.action === ACTION_RELIRE_CODE_LANCER, PAR_OU.navigateur, qui);
       noter('ok');
@@ -285,6 +299,7 @@ export function creerServiceRelectureCode({ lireConfiguration, ouvrirConnexion, 
       if (!(ecriture ? PROFILS_ECRITURE : PROFILS_LECTURE).includes(appelant?.profil)) throw refus(403, 'profil_insuffisant');
       if (Object.keys(d).some((k) => !CLES_ASSISTANT[d.action].includes(k))) throw refus(400, 'demande_invalide');
       if (ecriture && d.confirmation !== 'OUI') throw refus(400, 'confirmation_obligatoire');
+      if (ecriture && (!Number.isInteger(d.attendu) || d.attendu < 0)) throw refus(400, 'attendu_obligatoire');
       if (ecriture && typeof appelant?.avantEcriture === 'function') await appelant.avantEcriture();
       const { confirmation, ...sansOui } = d;
       const appel = { voie: appelant.voie, utilisateur: qui };

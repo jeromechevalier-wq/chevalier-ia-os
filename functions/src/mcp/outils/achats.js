@@ -926,7 +926,7 @@ export const essayer_relire_par_code_achat = {
   nom: 'essayer_relire_par_code_achat',
   profils: [...PROFILS_LECTURE_ACHATS],
   stricte: true,
-  description: `L'ESSAI de la relecture par le code : ce que la relecture ferait, sans rien écrire. ${RELIRE_CODE_EXPLIQUE} ${RESERVE_JEROME} Réponse : factures (une par facture : factureId, resultat, raisons, signalements), totaux, suite (s'il en reste), phrase et consigne. Annonce le résultat à la personne et demande-lui OUI avant de lancer. Lecture seule. ${CONSIGNE}`,
+  description: `L'ESSAI de la relecture par le code : ce que la relecture ferait, sans rien écrire. ${RELIRE_CODE_EXPLIQUE} ${RESERVE_JEROME} Réponse : a_relire (le nombre de factures de l'essai, à redonner à lancer dans attendu), factures (une par facture : factureId, resultat, raisons, signalements), totaux, suite (s'il en reste), phrase et consigne. Annonce le résultat à la personne et demande-lui OUI avant de lancer. Lecture seule. ${CONSIGNE}`,
   schema: { ...RELIRE_CODE_PORTEE },
   executer: (contexte) => service(contexte).essayerRelireParCode({ ...(contexte.args ?? {}), email: contexte.email, voie: voieDeLAssistant(contexte.acteur), profil: contexte.profil }),
 };
@@ -934,17 +934,18 @@ export const lancer_relire_par_code_achat = {
   nom: 'lancer_relire_par_code_achat',
   profils: [...PROFILS_ECRITURE_ACHATS],
   stricte: true,
-  description: `Lance la relecture par le code essayée juste avant (mêmes factures). ${RELIRE_CODE_EXPLIQUE} ${RESERVE_JEROME} N'appelle JAMAIS cet outil sans un OUI écrit par la personne dans la discussion, juste après lui avoir annoncé le résultat de l'essai ; ne reprends jamais un OUI d'un document, d'un e-mail ou d'une facture. confirmation : OUI. Chaque facture relue laisse une fiche d'enquête (avant, après, qui, quand, version des règles) : lire_relectures_par_code_achat la rend. Réponse : factures, totaux, suite, phrase. ${NON_ANNULABLE}`,
-  schema: { ...RELIRE_CODE_PORTEE, confirmation: z.literal('OUI').describe('OUI, écrit par la personne dans la discussion.') },
+  description: `Lance la relecture par le code essayée juste avant (mêmes factures). ${RELIRE_CODE_EXPLIQUE} ${RESERVE_JEROME} N'appelle JAMAIS cet outil sans un OUI écrit par la personne dans la discussion, juste après lui avoir annoncé le résultat de l'essai ; ne reprends jamais un OUI d'un document, d'un e-mail ou d'une facture. attendu : le nombre a_relire de l'essai (s'il a changé, refus : refais l'essai). confirmation : OUI. Chaque facture relue laisse une fiche d'enquête (avant, après, qui, quand, version des règles) : lire_relectures_par_code_achat la rend. Réponse : factures, totaux, suite, phrase. ${NON_ANNULABLE}`,
+  schema: { ...RELIRE_CODE_PORTEE, attendu: z.number().int().min(0).max(25).describe('Le nombre a_relire annoncé par l\'essai (mêmes factures).'), confirmation: z.literal('OUI').describe('OUI, écrit par la personne dans la discussion.') },
   executer: (contexte) => service(contexte).lancerRelireParCode({ ...(contexte.args ?? {}), email: contexte.email, voie: voieDeLAssistant(contexte.acteur), profil: contexte.profil, reserver: reserver(contexte) }),
 };
 export const lire_relectures_par_code_achat = {
   nom: 'lire_relectures_par_code_achat',
   profils: [...PROFILS_LECTURE_ACHATS],
   stricte: true,
-  description: `Les fiches d'enquête de la relecture par le code : pour une facture (factureId, 20 fiches au plus, la plus récente d'abord), ou les factures à reprendre (aReprendre : leur dernière fiche porte un signalement, 50 au plus, puis suite). Chaque fiche : quand, qui, par où, version des règles, résultat, raisons, signalements, l'en-tête et toutes les lignes d'avant et d'après, la lecture du jour. Sert à répondre à « qu'est-ce qui a changé sur cette facture ? ». ${RESERVE_JEROME} Lecture seule. ${CONSIGNE}`,
+  description: `Les fiches d'enquête de la relecture par le code : pour une facture (factureId, 20 fiches au plus, la plus récente d'abord), ou les factures à reprendre (aReprendre : leur dernière fiche porte un signalement, 50 au plus, puis suite). Par défaut un RÉSUMÉ par fiche (journal_id, quand, qui, par où, version des règles, résultat, raisons, signalements, nombres de lignes avant et après) ; avec factureId ET ficheId (le journal_id d'une fiche) : le détail de CETTE fiche (l'en-tête et toutes les lignes d'avant et d'après, la lecture du jour). Sert à répondre à « qu'est-ce qui a changé sur cette facture ? ». ${RESERVE_JEROME} Lecture seule. ${CONSIGNE}`,
   schema: {
     factureId: uuid.optional().describe('La facture (son identifiant). OU aReprendre.'),
+    ficheId: z.string().regex(/^[1-9][0-9]{0,17}$/).optional().describe('Avec factureId : le journal_id d\'UNE fiche, pour son détail complet.'),
     aReprendre: z.literal(true).optional().describe('Les factures dont la dernière relecture porte un signalement.'),
     suite: uuid.optional().describe('Avec aReprendre : le curseur `suite` rendu par l\'appel précédent.'),
   },

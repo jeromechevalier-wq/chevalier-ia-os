@@ -2,7 +2,7 @@
 -- avec l'accord du propriétaire et une sauvegarde avant. Rejouable. N'ÉCRIT NI NE RETIRE AUCUNE LIGNE : les scans relus, les lignes remplacées (et les anciennes, archivées) et les
 -- fiches d'enquête du journal RESTENT (ajout seul).
 --   Ce script : (1) remet le cadenas des scans de 128 (corps recopié ci-dessous, mot pour mot) ; (2) remet le verrou des lignes lues de 004 (corps recopié, mot pour mot) ;
---   (3) retire les deux fonctions, le repère et les deux vues de 140.
+--   (3) retire les deux fonctions, le repère et les deux vues de 140, et le droit du rôle de lecture de lire la marque « saisie à la main ».
 --   GARDE : si une migration plus récente que 140 redéfinit l'un des deux corps, le script s'arrête avant toute écriture (la rejouer à la place).
 --   Pour tout remettre : migrations/140_relecture_code_toute_facture.sql (rejouable).
 \set autres `d=""; for x in ../migrations outils/base/migrations migrations; do [ -f "$x/140_relecture_code_toute_facture.sql" ] && d="$x" && break; done; [ -n "$d" ] && grep -lE "function public.(factures_scans_cadenas|lignes_facture_lues_verrou)" "$d"/*.sql | sed 's#.*/##' | awk -F_ '$1+0 > 140' | wc -l || echo 1`
@@ -254,5 +254,7 @@ drop view if exists public.v_relectures_code;
 drop function if exists public.relecture_code_remplacer_lignes(uuid, jsonb, text);
 drop function if exists public.relier_lignes_relues(uuid);
 drop function if exists public.relecture_code_toute_facture();
+-- Le droit de LIRE la marque « saisie à la main » donné par 140 au rôle de lecture (121 ne le donnait pas).
+revoke select on public.factures_a_la_main from robot_lecture;
 
 do $$ begin perform set_config('app.utilisateur', '', false); end $$;

@@ -38,10 +38,12 @@ export function lecture({ scan = {}, extraction = {}, lignes = [ligne(1)], ok = 
 
 /**
  * Le faux monde : `factures` (id → facture), `lu` (id → lecture du jour, ou une fonction). Rend { ouvrirConnexion, stockage, lireFacture, journal, ecritures, ouvertures, requetes, monde }.
- * Options : installee (140 dans la base), erreurRelier (lève sur relier_lignes_relues), erreurFiche (lève sur la fiche), erreurInattendue (id → lève à l'état).
+ * Options : installee (140 dans la base), erreurRelier (lève sur relier_lignes_relues), erreurFiche (lève sur la fiche), erreurInattendue (id → lève à l'état),
+ * cadres (les réponses successives du comptage des cadres par nature : la table des cadres est alors « installée »). `utilisateurs` : app.utilisateur posé par chaque transaction.
  */
-export function fauxMonde({ factures = {}, lu = {}, installee = true, erreurRelier = null, erreurFiche = null, erreurInattendue = null } = {}) {
-  const ecritures = { scans: [], remplacements: [], fiches: [], journaux: [], relier: [] };
+export function fauxMonde({ factures = {}, lu = {}, installee = true, erreurRelier = null, erreurFiche = null, erreurInattendue = null, cadres = null } = {}) {
+  const ecritures = { scans: [], remplacements: [], fiches: [], journaux: [], relier: [], utilisateurs: [] };
+  const cadresSuivants = cadres ? [...cadres] : null;
   const requetes = [];
   const ouvertures = { n: 0 };
   const appelsIa = { n: 0 };
@@ -55,6 +57,7 @@ export function fauxMonde({ factures = {}, lu = {}, installee = true, erreurReli
         requetes.push({ role, sql });
         const m = /^set local role (\w+)/.exec(sql);
         if (m) { role = m[1]; return lignes([]); }
+        if (sql.startsWith("select set_config('app.espace_id'")) { ecritures.utilisateurs.push({ role, utilisateur: v[1], par_ou: v[4] }); return lignes([]); }
         if (/^(begin|commit|rollback|savepoint|release|set constraints)/.test(sql) || sql.startsWith('select set_config')) return lignes([]);
         if (sql.includes('pg_catalog') || sql.includes('information_schema') || /from pg_/.test(sql)) return lignes([]);
         if (sql.includes('relecture_code_toute_facture')) return lignes([{ installee_140: installee }]);
@@ -73,7 +76,8 @@ export function fauxMonde({ factures = {}, lu = {}, installee = true, erreurReli
         if (sql.includes("to_regclass('public.tresorerie_lignes')")) return lignes([{ t: f ? f.tresorerieInstallee : true }]);
         if (sql.includes('from public.tresorerie_lignes')) { if (role !== 'porte') throw Object.assign(new Error('droit'), { code: '42501' }); return lignes([{ engagee: Boolean(f?.tresorerie) }]); }
         if (sql.includes('count(distinct h.id)')) return lignes([{ n: f?.negociations ?? 0 }]);
-        if (sql.includes("to_regclass('public.factures_reperes')")) return lignes([{ t: false }]);
+        if (sql.includes("to_regclass('public.factures_reperes')")) return lignes([{ t: Boolean(cadresSuivants) }]);
+        if (sql.includes('from public.factures_reperes r where r.facture_id = $1 and r.archive_le is null group by r.nature')) return lignes(cadresSuivants.length > 1 ? cadresSuivants.shift() : cadresSuivants[0]);
         if (sql.includes('from public.v_relectures_code v where v.facture_id = $1 order by v.quand desc, v.journal_id desc limit 1')) return lignes(f?.derniere ? [f.derniere] : []);
         if (sql.includes('not exists (select 1 from public.lignes_facture_articles')) return lignes([{ n: f?.sansArticle ?? 0 }]);
         if (sql.includes('f.fichier_path = $1')) return lignes([]);
@@ -94,7 +98,7 @@ export function fauxMonde({ factures = {}, lu = {}, installee = true, erreurReli
         }
         if (sql.includes("journaliser_modification('factures_scans'")) { ecritures.journaux.push({ role, apres: JSON.parse(v[3]) }); return lignes([{}]); }
         if (sql.includes('relier_lignes_relues')) {
-          ecritures.relier.push({ role, facture: v[0] });
+          ecritures.relier.push({ role, facture: v[0], utilisateur: ecritures.utilisateurs.at(-1)?.utilisateur });
           if (erreurRelier) throw erreurRelier;
           return lignes([{ r: { reliees: 1, articles_crees: 0, carnets_refaits: false } }]);
         }
@@ -103,6 +107,7 @@ export function fauxMonde({ factures = {}, lu = {}, installee = true, erreurReli
           return lignes(ids.slice(0, v[2]).map((id) => ({ id })));
         }
         if (sql.includes('where i.id = any($1::uuid[])')) return lignes(v[0].filter((id) => factures[id]).map((id) => ({ id })));
+        if (sql.includes('from public.v_relectures_code v where v.facture_id = $1 and v.journal_id = $2')) return lignes(ecritures.fiches.filter((x) => x.facture === v[0]).slice(0, 1).map((x) => ({ facture_id: x.facture, journal_id: v[1], resultat: x.apres.resultat, lignes_avant: x.avant.lignes, lignes_apres: x.apres.lignes })));
         if (sql.includes('from public.v_relectures_code v where v.facture_id = $1 order by')) return lignes(ecritures.fiches.filter((x) => x.facture === v[0]).map((x) => ({ facture_id: x.facture, resultat: x.apres.resultat })));
         if (sql.includes('from public.v_relectures_code_a_reprendre')) return lignes([]);
         throw new Error(`requête inattendue dans le faux : ${sql.slice(0, 80)}`);

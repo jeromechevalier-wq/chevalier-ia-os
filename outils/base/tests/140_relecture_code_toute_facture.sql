@@ -51,14 +51,14 @@ create or replace function pg_temp.lg(p_ref text, p_q numeric, p_prix numeric) r
   select jsonb_build_object('reference_fournisseur', p_ref, 'designation', 'L1 ' || p_ref, 'quantite', p_q, 'unite', 'u', 'prix_unitaire_ht', p_prix, 'montant_ht', p_q * p_prix, 'taux_tva', 20)
 $$;
 -- fa(nom, lignes) : une facture « à traiter » de 100 € HT lue par le robot de n8n (lignes données, ou aucune).
-create or replace function pg_temp.fa(p_nom text, p_lignes jsonb default null) returns uuid language plpgsql as $$
+create or replace function pg_temp.fa(p_nom text, p_lignes jsonb default null, p_plus jsonb default '{}'::jsonb) returns uuid language plpgsql as $$
 declare v_f uuid; v_role text := current_user; v_qui text := current_setting('app.utilisateur'); v_voie text := current_setting('app.par_ou', true);
 begin
   perform set_config('app.par_ou', '', false);
   perform pg_temp.robot('n8n');
   insert into public.factures (fournisseur, numero, date_facture, montant_ht, montant_tva, montant_ttc, fichier_path, extraction)
   values ('Fournisseur Relu', p_nom, current_date - 3, 100, 20, 120, 'factures/' || p_nom || '.pdf',
-          jsonb_build_object('numero', p_nom, 'fournisseur', jsonb_build_object('siren', pg_temp.siren_espace())))
+          jsonb_build_object('numero', p_nom, 'fournisseur', jsonb_build_object('siren', pg_temp.siren_espace())) || p_plus)
   returning id into v_f;
   if p_lignes is not null then
     perform public.remplacer_lignes_facture(v_f, p_lignes, 'n8n');
@@ -188,6 +188,10 @@ begin
                          where l.facture_id = pg_temp.id('A') and a.archive_le is null), 1, 'préparation : la ligne de A est reliée à son article');
 end $$;
 
+-- La valeur de bons_de_facture AVANT toute relecture (comparée en R2).
+create temp table b140 as select (select count(*)::int from public.bons_de_facture(pg_temp.id('A'))) as n;
+grant select on b140 to public;
+
 -- ------------------------------------------------------------------ R1 : un scan conforme entre dans les cinq cas ; un scan non conforme est refusé
 do $$
 declare n text;
@@ -202,6 +206,23 @@ begin
   perform pg_temp.egal(pg_temp.relire(pg_temp.id('T'), '{}', null, (select s.id from public.factures_scans s where s.facture_id = pg_temp.id('A') order by s.rang desc limit 1)),
     'relecture_refusee', 'R1 : source_ref = le scan d''une autre facture : refusé');
   perform pg_temp.egal(pg_temp.relire(pg_temp.id('T'), '{}', null, null, null, 'ecran'), 'relecture_refusee', 'R1 : autre voie que robot:lecture : refusé');
+end $$;
+-- 138 installée (déclencheurs zy_controles_* sur factures_scans et lignes_facture_lues) : une relecture par le code sous le rôle de lecture PASSE, et le déclencheur ajoute une
+-- demande de contrôle (file factures_controles_a_refaire, raison « scan », puis « lignes_lues » au remplacement des lignes).
+do $$
+declare f uuid; n0 int; n1 int; n2 int; r jsonb;
+begin
+  perform pg_temp.egal(to_regclass('public.factures_controles_a_refaire') is not null, true, '138 : la migration 138 est installée pendant ce test');
+  f := pg_temp.fa('K138', jsonb_build_array(pg_temp.lg('R1', 2, 50)));
+  n0 := (select count(*)::int from public.factures_controles_a_refaire d where d.facture_id = f);
+  perform pg_temp.egal(pg_temp.relire(f), 'ok', '138 : la relecture par le code passe avec 138 installée');
+  n1 := (select count(*)::int from public.factures_controles_a_refaire d where d.facture_id = f and d.raison = 'scan');
+  perform pg_temp.egal(n1 >= 1, true, '138 : une demande de contrôle « scan » est ajoutée pour la facture relue');
+  r := pg_temp.remplacer(f, jsonb_build_array(pg_temp.lg('R1', 4, 25)));
+  perform pg_temp.egal(r ->> 'refus', null, '138 : le remplacement des lignes passe avec 138 installée');
+  n2 := (select count(*)::int from public.factures_controles_a_refaire d where d.facture_id = f and d.raison = 'lignes_lues');
+  perform pg_temp.egal(n2 >= 1, true, '138 : une demande de contrôle « lignes_lues » est ajoutée au remplacement');
+  perform pg_temp.egal((select count(*)::int from public.factures_controles_a_refaire d where d.facture_id = f) > n0, true, '138 : la file a grandi (ajout seul)');
 end $$;
 -- Autre rôle : la porte (ou n8n) ne peut pas écrire un scan de relecture.
 set role porte;
@@ -222,7 +243,7 @@ begin
   select * into v_copie from public.factures_scans s where s.id = right(v_nouveau.source_ref, 36)::uuid;
   perform pg_temp.egal(v_nouveau.copie_le, v_copie.copie_le, 'R2 : facture décidée : le scan relu porte le copie_le du scan copié');
   perform pg_temp.egal((select s.id from public.scan_affiche_facture(f) s), v_nouveau.id, 'R2 : scan_affiche_facture rend le scan relu');
-  perform pg_temp.egal((select count(*)::int from public.bons_de_facture(f)), (select count(*)::int from public.bons_de_facture(f)), 'R2 : bons_de_facture se lit');
+  perform pg_temp.egal((select count(*)::int from public.bons_de_facture(f)), (select b.n from b140 b), 'R2 : bons_de_facture rend la même chose qu''avant la relecture');
   -- Un scan de courriel arrivé APRÈS la décision (même facture) reste sans effet sur le scan affiché.
   perform pg_temp.robot('n8n');
   insert into public.factures (fournisseur, numero, date_facture, montant_ht, montant_tva, montant_ttc, extraction)
@@ -233,12 +254,12 @@ begin
 end $$;
 select pg_temp.devant('espace-a');
 
--- ------------------------------------------------------------------ R3 : les onze clés libres passent ; une autre clé modifiée est refusée
+-- ------------------------------------------------------------------ R3 : les douze clés libres passent ; une autre clé modifiée est refusée
 do $$
 begin
   perform pg_temp.egal(pg_temp.relire(pg_temp.id('T'), jsonb_build_object('bons', '[{"numero":"BL1","vehicule":"V","carte":"C","heure":"10:00"}]'::jsonb, 'prix_catalogue', '[]'::jsonb,
     'eco_unitaires', '[]'::jsonb, 'lignes_lues', 1, 'regle_fournisseur', 'aucune', 'relecture', '{"lecture":"code"}'::jsonb, 'contact_fournisseur', '{"telephone":"0000"}'::jsonb,
-    'remises_par_unite', '[]'::jsonb, 'frais_imprimes', '[]'::jsonb, 'totaux_imprimes', '{"ht":100}'::jsonb, 'prix_nets_imprimes', '[]'::jsonb)), 'ok', 'R3 : les onze clés libres passent');
+    'remises_par_unite', '[]'::jsonb, 'frais_imprimes', '[]'::jsonb, 'totaux_imprimes', '{"ht":100}'::jsonb, 'prix_nets_imprimes', '[]'::jsonb, 'mentions_imprimees', '[]'::jsonb)), 'ok', 'R3 : les douze clés libres passent');
   perform pg_temp.egal(pg_temp.relire(pg_temp.id('T'), '{"autre_cle":1}'::jsonb), 'relecture_refusee', 'R3 : une autre clé modifiée est refusée');
 end $$;
 
@@ -315,6 +336,9 @@ begin
   perform pg_temp.egal(pg_temp.relire(f), 'ok', 'R4c (4) : scan relu');
   r := pg_temp.remplacer(f, jsonb_build_array(pg_temp.lg('R1', 1, 100)));
   perform pg_temp.egal(((r ->> 'archivees')::int, (r ->> 'posees')::int), (0, 1), 'R4c (4) : aucune ancienne ligne : posées');
+  -- Une seule fois par scan relu : un second appel sur le MÊME scan est refusé, rien d'archivé de plus.
+  perform pg_temp.egal(pg_temp.remplacer(f, jsonb_build_array(pg_temp.lg('R1', 2, 50))) ->> 'refus', 'relecture_refusee', 'R4c : un second remplacement sur le même scan relu : refus');
+  perform pg_temp.egal(pg_temp.archivees(f), 0, 'R4c : second remplacement refusé : rien d''archivé');
   -- Un appel quand le scan affiché n'est pas une relecture par le code : refusé.
   perform pg_temp.fa('N', jsonb_build_array(pg_temp.lg('R1', 2, 50)));
   perform pg_temp.egal(pg_temp.remplacer(pg_temp.id('N'), jsonb_build_array(pg_temp.lg('R1', 1, 100))) ->> 'refus', 'relecture_refusee', 'R4c : sans scan relu : refus');
@@ -380,6 +404,62 @@ begin
   perform pg_temp.egal(pg_temp.empreinte(), v_avant, 'R20 : hausses, contestations, décisions : rien d''écrit');
 end $$;
 
+-- R6 (suite) : réponse de chantier pour un BON (niveau « bon ») : refus, rien d'archivé.
+do $$
+declare f uuid;
+begin
+  f := pg_temp.fa('BN', jsonb_build_array(pg_temp.lg('R1', 2, 50)),
+                  jsonb_build_object('lignes_lues', jsonb_build_array(100), 'bons', jsonb_build_array(jsonb_build_object('numero', 'BL7', 'premiere_ligne', 1, 'derniere_ligne', 1))));
+  perform pg_temp.egal((select count(*)::int from public.bons_de_facture(f)), 1, 'R6 bon : préparation : la facture a un bon');
+  perform public.affecter_facture(f, 'ou', 'bon', 'BL7', null, null, 'chantier', pg_temp.id('CH'), null, null,
+    (select e.ordre from public.v_affectation_endroits e where e.facture_id = f and e.question = 'ou' and e.niveau = 'bon' and e.bon_numero = 'BL7'),
+    (select i.chantier_id from public.factures_identite i where i.id = f), current_setting('app.utilisateur'));
+  perform pg_temp.egal(public.facture_a_lignes_affectees(f), true, 'R6 bon : préparation : le bon a son chantier');
+  perform pg_temp.egal(pg_temp.relire(f), 'ok', 'R6 bon : scan relu');
+  perform pg_temp.egal(pg_temp.remplacer(f, jsonb_build_array(pg_temp.lg('R1', 4, 25))) ->> 'refus', 'geste_sur_ligne', 'R6 bon : réponse de BON : refus');
+  perform pg_temp.egal(pg_temp.archivees(f), 0, 'R6 bon : réponse de BON : rien d''archivé');
+end $$;
+-- R6 (suite) : ligne ajoutée à la main. La base ne sait pas encore en ajouter (075 : « lignes_ajoutees_pas_installees ») : la marque est SIMULÉE en coupant la garde le temps
+-- d'une ligne (données de test seulement), pour prouver que le jour où elle existera, la relecture par le code la garde.
+do $$
+declare f uuid; v_l uuid;
+begin
+  f := pg_temp.fa('AM', jsonb_build_array(pg_temp.lg('R1', 2, 50)));
+  select l.id into v_l from public.lignes_facture_lues l where l.facture_id = f and l.archive_le is null;
+  alter table public.lignes_facture_corrigees disable trigger ab_lignes_corrigees_garde;
+  insert into public.lignes_facture_corrigees (ligne_id, facture_id, ajoutee_a_la_main) values (v_l, f, true);
+  alter table public.lignes_facture_corrigees enable trigger ab_lignes_corrigees_garde;
+  perform pg_temp.egal(pg_temp.relire(f), 'ok', 'R6 main : scan relu');
+  perform pg_temp.egal(pg_temp.remplacer(f, jsonb_build_array(pg_temp.lg('R1', 4, 25))) ->> 'refus', 'geste_sur_ligne', 'R6 ligne ajoutée à la main : refus');
+  perform pg_temp.egal(pg_temp.archivees(f), 0, 'R6 ligne ajoutée à la main : rien d''archivé');
+end $$;
+-- R6-main : facture SAISIE À LA MAIN, avec un PDF (scan) et des lignes. La marque est posée comme le fait la saisie (porte, marque de la fonction). Sous le rôle de lecture (qui
+-- LIT la marque depuis 140) : (a) un scan qui change le type est refusé ; (b) un scan conforme passe, mais le remplacement des lignes est refusé, rien d'archivé.
+do $$
+begin
+  perform pg_temp.fa('MA', jsonb_build_array(pg_temp.lg('R1', 2, 50)));
+end $$;
+set role porte;
+select pg_temp.devant('espace-a');
+do $$
+begin
+  perform set_config('app.facture_main_porte', '1', true);
+  insert into public.factures_a_la_main (facture_id) values (pg_temp.id('MA'));
+  perform set_config('app.facture_main_porte', '', true);
+end $$;
+reset role;
+select pg_temp.devant('espace-a');
+do $$
+declare f uuid := pg_temp.id('MA');
+begin
+  perform pg_temp.egal(has_table_privilege('robot_lecture', 'public.factures_a_la_main', 'select'), true, 'R6-main : le rôle de lecture lit la marque');
+  perform pg_temp.egal(has_table_privilege('robot_lecture', 'public.factures_a_la_main', 'insert'), false, 'R6-main : il ne l''écrit pas');
+  perform pg_temp.egal(pg_temp.relire(f, '{"relecture":{"type_change":true}}'::jsonb, 'avoir'), 'relecture_refusee', 'R6-main (a) : saisie à la main, type changé : refusé par la base');
+  perform pg_temp.egal(pg_temp.relire(f), 'ok', 'R6-main (b) : scan conforme : passe');
+  perform pg_temp.egal(pg_temp.remplacer(f, jsonb_build_array(pg_temp.lg('R1', 4, 25))) ->> 'refus', 'saisie_a_la_main', 'R6-main (b) : remplacement refusé par la base');
+  perform pg_temp.egal(pg_temp.archivees(f), 0, 'R6-main (b) : rien d''archivé');
+end $$;
+
 -- ------------------------------------------------------------------ R7 : les autres voies restent fermées sur une facture décidée
 do $$
 declare f uuid := pg_temp.id('A');
@@ -426,17 +506,18 @@ begin
 end $$;
 
 -- ------------------------------------------------------------------ R18 : enquête : je retrouve l'avant et l'après d'une facture relue
--- La fiche est écrite par le serveur sous le rôle de lecture (même transaction) ; ici elle est écrite comme le serveur l'écrit, puis relue par la SEULE vue, sous la porte.
+-- La fiche est écrite par le serveur sous le rôle de lecture AU NOM de la personne (app.utilisateur = son e-mail, même forme que la PR 1303) ; ici elle est écrite comme le serveur
+-- l'écrit, puis relue par la SEULE vue, sous la porte. La seconde fiche (B) garde l'ancienne forme « demandee_par » : la vue la lit aussi.
 do $$
 declare f uuid := pg_temp.id('A');
 begin
-  perform set_config('app.utilisateur', 'robot:lecture', false);
+  perform set_config('app.utilisateur', 'personne1@exemple.fr', false);
   perform set_config('app.par_ou', 'robot:lecture', false);
   set role robot_lecture;
   perform public.journaliser_modification('factures', f, 'modification', 'personne1@exemple.fr', null,
     jsonb_build_object('scan_id', 's-avant', 'entete', jsonb_build_object('type_document', 'facture', 'montant_ht', 100),
                        'lignes', jsonb_build_array(jsonb_build_object('position', 1, 'quantite', 2, 'prix_unitaire_ht', 50, 'montant_ht', 100))),
-    jsonb_build_object('quoi', 'relue par le code', 'demandee_par', 'personne1@exemple.fr', 'demandee_par_ou', 'ecran', 'version_regles', 'abcdef012345',
+    jsonb_build_object('quoi', 'relue par le code', 'lance_par', 'personne1@exemple.fr', 'demandee_par_ou', 'ecran', 'version_regles', 'abcdef012345',
                        'resultat', 'lignes_remplacees', 'raisons', '[]'::jsonb, 'signalements', '[]'::jsonb, 'negociations_ouvertes', 0, 'lot', null,
                        'scan_id', 's-apres', 'entete', jsonb_build_object('type_document', 'avoir', 'montant_ht', 100),
                        'lignes', jsonb_build_array(jsonb_build_object('position', 1, 'quantite', 4, 'prix_unitaire_ht', 25, 'montant_ht', 100)),
@@ -456,6 +537,7 @@ begin
   select * into v from public.v_relectures_code r where r.facture_id = f;
   perform pg_temp.egal(v.qui, 'personne1@exemple.fr', 'R18 enquête : je retrouve l''avant et l''après d''une facture relue : qui');
   perform pg_temp.egal(v.par_ou, 'ecran', 'R18 enquête : par où');
+  perform pg_temp.egal((select j.qui from public.journal_modifications j where j.id = v.journal_id), 'personne1@exemple.fr', 'R18 enquête : la colonne qui du journal dit la personne');
   perform pg_temp.egal(v.version_regles, 'abcdef012345', 'R18 enquête : version des règles');
   perform pg_temp.egal(v.quand is not null, true, 'R18 enquête : quand');
   perform pg_temp.egal(v.entete_avant ->> 'type_document', 'facture', 'R18 enquête : en-tête d''avant');
@@ -471,6 +553,7 @@ begin
   perform pg_temp.doit_echouer(format('update public.journal_modifications set apres = null where id = %s', v_jid), null);
   -- Une facture GARDÉE : la fiche dit pourquoi et porte la lecture du jour ; « tresorerie_engagee » est dans la fiche et dans la liste à reprendre.
   select * into v from public.v_relectures_code r where r.facture_id = pg_temp.id('B');
+  perform pg_temp.egal(v.qui, 'personne1@exemple.fr', 'R18 enquête : une fiche de forme ancienne (demandee_par) se lit aussi');
   perform pg_temp.egal(v.raisons, '["tresorerie_engagee"]'::jsonb, 'R18 enquête : facture gardée : la raison');
   perform pg_temp.egal(v.lecture_du_jour -> 'entete' ->> 'type_document', 'avoir', 'R18 enquête : facture gardée : la lecture du jour');
   perform pg_temp.egal((select count(*)::int from public.v_relectures_code_a_reprendre r where r.facture_id = pg_temp.id('B')), 1, 'R18 enquête : B est à reprendre');

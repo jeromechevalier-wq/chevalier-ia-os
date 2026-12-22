@@ -10,7 +10,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { z } from 'zod';
 import {
-  completerCode, completerRemplacementCode, RELEVES_140, deciderRelecture, relireParCode, relireFacture, RESULTATS_CODE, RAISONS_CODE, SIGNALEMENTS_CODE, QUOI_FICHE,
+  completerCode, completerRemplacementCode, RELEVES_140, RELEVES_PAR_POSITION, ligneComparable, deciderRelecture, relireParCode, relireFacture, RESULTATS_CODE, RAISONS_CODE, SIGNALEMENTS_CODE, QUOI_FICHE,
 } from '../functions/src/base/relecture-facture.js';
 import { empreinteRegles, versionRegles, VERSION_INCONNUE } from '../functions/src/base/version-regles-lecture.js';
 import { creerServiceRelectureCode, ACTION_RELIRE_CODE_ESSAYER, ACTION_RELIRE_CODE_LANCER, ACTION_RELIRE_CODE_LIRE, PREFIXE_RELIRE_CODE } from '../functions/src/base/relecture-code-lot.js';
@@ -35,8 +35,8 @@ async function relire(f, lu, { ecrire = true, version = VERSION, parOu = 'ecran'
 const sansNegociation = (o) => assert.doesNotMatch(JSON.stringify(o), /n[ée]goci|contest|hausse/i, 'aucun mot sur une négociation');
 
 describe('R3 bis : les relevés gardés par la relecture', () => {
-  test('R3 bis completer et completerRemplacement gardent les neuf relevés (dont totaux_imprimes et prix_nets_imprimes) ; un contact seul suffit', () => {
-    assert.deepEqual([...RELEVES_140].sort(), ['bons', 'contact_fournisseur', 'eco_unitaires', 'frais_imprimes', 'lignes_lues', 'prix_catalogue', 'prix_nets_imprimes', 'remises_par_unite', 'totaux_imprimes']);
+  test('R3 bis completer et completerRemplacement gardent les dix relevés (dont totaux_imprimes, prix_nets_imprimes et mentions_imprimees) ; un contact seul suffit', () => {
+    assert.deepEqual([...RELEVES_140].sort(), ['bons', 'contact_fournisseur', 'eco_unitaires', 'frais_imprimes', 'lignes_lues', 'mentions_imprimees', 'prix_catalogue', 'prix_nets_imprimes', 'remises_par_unite', 'totaux_imprimes']);
     const neuve = Object.fromEntries(RELEVES_140.map((c) => [c, { lu: c }]));
     const ajout = completerCode({}, neuve, { le: 'L', scan: 'S' });
     for (const c of RELEVES_140) assert.deepEqual(ajout[c], { lu: c }, c);
@@ -51,6 +51,21 @@ describe('R3 bis : les relevés gardés par la relecture', () => {
     // Rien de neuf : null ; lignes remplacées : un relevé par position absent vaut null (aucun ancien ne survit à la mauvaise place).
     assert.equal(completerCode({ bons: [1] }, { bons: [1] }, {}), null);
     assert.equal(completerRemplacementCode({ lignes_lues: [1] }, {}).prix_nets_imprimes, null);
+  });
+  test('R3 bis lignes remplacées : aucun relevé d\'avant ne reste (tout est par position sauf le contact du fournisseur)', () => {
+    assert.deepEqual([...RELEVES_PAR_POSITION].sort(), RELEVES_140.filter((c) => c !== 'contact_fournisseur').sort());
+    // La lecture du jour n'apporte que les lignes : chaque relevé par position vaut null (il écrase l'ancien dans l'analyse copiée), le contact n'est pas touché.
+    const remp = completerRemplacementCode({ lignes_lues: [100] }, { le: 'L', scan: 'S' });
+    for (const c of RELEVES_PAR_POSITION.filter((x) => x !== 'lignes_lues')) assert.ok(Object.hasOwn(remp, c) && remp[c] === null, c);
+    assert.ok(!Object.hasOwn(remp, 'contact_fournisseur'));
+    const ancienne = { totaux_imprimes: { ht: 1 }, mentions_imprimees: ['m'], prix_nets_imprimes: [1], contact_fournisseur: { telephone: '0' } };
+    const copiee = { ...ancienne, ...remp };
+    for (const c of ['totaux_imprimes', 'mentions_imprimees', 'prix_nets_imprimes']) assert.equal(copiee[c], null, `${c} d'avant ne reste pas`);
+    assert.deepEqual(copiee.contact_fournisseur, { telephone: '0' });
+  });
+  test('prix unitaire comparé finement : 1,234 et 1,23 ne sont pas « identiques »', () => {
+    assert.notDeepEqual(ligneComparable(ligne(1, { prix: 1.234, montant: 1.23 })), ligneComparable(ligne(1, { prix: 1.23, montant: 1.23 })));
+    assert.deepEqual(ligneComparable(ligne(1, { prix: 0.1 + 0.2, montant: 1 })), ligneComparable(ligne(1, { prix: 0.3, montant: 1 })));
   });
 
   test('R3 bis une lecture qui n\'apporte QUE contact_fournisseur rend « completee »', async () => {
@@ -141,7 +156,7 @@ describe('R11 et R18 : la fiche d\'enquête', () => {
       assert.equal(fiche.role, 'robot_lecture', 'écrite dans la transaction d\'écriture');
       assert.equal(fiche.qui, JEROME);
       assert.deepEqual(Object.keys(fiche.avant).sort(), ['bons', 'cadres', 'entete', 'lignes', 'scan_id']);
-      for (const k of ['quoi', 'demandee_par', 'demandee_par_ou', 'version_regles', 'regle_fournisseur', 'resultat', 'raisons', 'lecture_du_jour', 'lignes_gardees', 'signalements', 'negociations_ouvertes', 'lot']) {
+      for (const k of ['quoi', 'lance_par', 'demandee_par_ou', 'version_regles', 'regle_fournisseur', 'resultat', 'raisons', 'lecture_du_jour', 'lignes_gardees', 'signalements', 'negociations_ouvertes', 'lot']) {
         assert.ok(Object.hasOwn(fiche.apres, k), `${attendu} : ${k}`);
       }
       assert.equal(fiche.apres.quoi, QUOI_FICHE);
@@ -154,7 +169,11 @@ describe('R11 et R18 : la fiche d\'enquête', () => {
     const { r, m } = await relire(facture({ statut: 'acceptee' }), lecture({ scan: { type_document: 'avoir' }, lignes: neuves }));
     assert.deepEqual(r.mots, ['lignes_remplacees', 'type_change']);
     const f = m.ecritures.fiches[0];
-    assert.equal(f.apres.demandee_par, JEROME);
+    assert.equal(f.apres.lance_par, JEROME);
+    // Même forme que la PR 1303 : la transaction d'écriture porte l'e-mail de la personne (qui du journal, archive_par), sous la voie de la lecture.
+    assert.ok(m.ecritures.utilisateurs.filter((u) => u.role === 'robot_lecture').every((u) => u.utilisateur === JEROME && u.par_ou === 'robot:lecture'));
+    assert.equal(m.ecritures.remplacements[0].qui, JEROME);
+    assert.equal(m.ecritures.relier[0].utilisateur, JEROME, 'relier : au nom de la personne (lance_par dans son journal)');
     assert.equal(f.apres.demandee_par_ou, 'ecran');
     assert.equal(f.apres.version_regles, VERSION);
     assert.equal(f.avant.scan_id, SCAN);
@@ -173,6 +192,14 @@ describe('R11 et R18 : la fiche d\'enquête', () => {
     assert.deepEqual(t.m.ecritures.fiches[0].apres.signalements, ['tresorerie_engagee']);
   });
 
+  test('R18 enquête : les cadres d\'APRÈS sont relus après l\'écriture (ils diffèrent de ceux d\'avant quand ils ont changé)', async () => {
+    const { m } = await relire(facture(), lecture({ lignes: [ligne(1, { quantite: 2, prix: 50 })] }),
+      { options: { cadres: [[{ nature: 'ligne', n: 1 }, { nature: 'numero', n: 1 }], [{ nature: 'numero', n: 1 }]] } });
+    const f = m.ecritures.fiches[0];
+    assert.deepEqual(f.avant.cadres, { ligne: 1, numero: 1 });
+    assert.deepEqual(f.apres.cadres, { numero: 1 });
+    assert.ok(m.requetes.some((q) => q.role === 'robot_lecture' && q.sql.includes('from public.factures_reperes r where r.facture_id')), 'relus dans la transaction d\'écriture');
+  });
   test('R11 l\'échec de la fiche ANNULE l\'écriture (même transaction) : pas de relecture sans trace', async () => {
     await assert.rejects(relire(facture(), lecture({ extraction: { bons: [{ numero: 'B1' }] } }), { options: { erreurFiche: new Error('journal en panne') } }), /journal en panne/);
   });
@@ -206,6 +233,16 @@ describe('R12, R13, R14 : essai, gratuit, rejouable', () => {
     const sans = await relire(facture({ statut: 'acceptee', derniere, sansArticle: 2 }), lecture());
     assert.equal(sans.m.ecritures.relier.length, 1);
     assert.equal(sans.m.ecritures.relier[0].role, 'porte', 'relier sous le rôle porte');
+  });
+  test('carnets : relier (et donc les carnets des hausses) est appelé après TOUTE écriture, type seul compris ; jamais pour une facture rejetée', async () => {
+    const type = await relire(facture({ statut: 'acceptee' }), lecture({ scan: { type_document: 'avoir' } }));
+    assert.equal(type.r.resultat, 'type_change');
+    assert.equal(type.m.ecritures.relier.length, 1, 'type seul changé : relier appelé');
+    const complete = await relire(facture({ statut: 'acceptee' }), lecture({ extraction: { bons: [{ numero: 'B1' }] } }));
+    assert.equal(complete.m.ecritures.relier.length, 1, 'scan complété : relier appelé');
+    const garde = await relire(facture({ statut: 'acceptee' }), lecture({ scan: { numero: 'N-9' } }));
+    assert.equal(garde.m.ecritures.relier.length, 0, 'rien écrit : pas de relier');
+    assert.match(lire('outils/base/migrations/140_relecture_code_toute_facture.sql'), /if v_statut = 'acceptee' and to_regprocedure\('public\.carnets_refaire_factures\(uuid\[\], boolean\)'\) is not null then/);
   });
   test('R14 l\'échec de relier_lignes_relues n\'annule pas la relecture : liens_a_refaire', async () => {
     const { r, m } = await relire(facture({ statut: 'acceptee' }), lecture({ lignes: [ligne(1, { quantite: 2, prix: 50 })] }), { options: { erreurRelier: new Error('panne') } });
@@ -243,14 +280,20 @@ describe('R10 et R16 : droits du service et de l\'assistant', () => {
       [{ voie: 'assistant_claude', email: 'editeur@client.test', profil: 'complet' }, { action: ACTION_RELIRE_CODE_ESSAYER, factures: [F1] }, 'reserve_jerome'],
       [{ voie: 'assistant_claude', email: 'lecteur@client.test', profil: 'lecture' }, { action: ACTION_RELIRE_CODE_LIRE, facture_id: F1 }, 'reserve_jerome'],
       [{ voie: 'assistant_claude', email: '', profil: 'complet' }, { action: ACTION_RELIRE_CODE_ESSAYER, factures: [F1] }, 'reserve_jerome'],
-      [{ voie: 'assistant_claude', email: JEROME, profil: 'lecture' }, { action: ACTION_RELIRE_CODE_LANCER, factures: [F1], confirmation: 'OUI' }, 'profil_insuffisant'],
-      [{ voie: 'assistant_claude', email: JEROME, profil: 'complet' }, { action: ACTION_RELIRE_CODE_LANCER, factures: [F1] }, 'confirmation_obligatoire'],
+      [{ voie: 'assistant_claude', email: JEROME, profil: 'lecture' }, { action: ACTION_RELIRE_CODE_LANCER, factures: [F1], attendu: 1, confirmation: 'OUI' }, 'profil_insuffisant'],
+      [{ voie: 'assistant_claude', email: JEROME, profil: 'complet' }, { action: ACTION_RELIRE_CODE_LANCER, factures: [F1], attendu: 1 }, 'confirmation_obligatoire'],
+      [{ voie: 'assistant_claude', email: JEROME, profil: 'complet' }, { action: ACTION_RELIRE_CODE_LANCER, factures: [F1], confirmation: 'OUI' }, 'attendu_obligatoire'],
       [{ voie: 'assistant_claude', email: JEROME, profil: 'complet' }, { action: ACTION_RELIRE_CODE_ESSAYER, factures: [F1], fournisseur_id: F2 }, 'portee_invalide'],
     ]) {
       await assert.rejects(s.executerAssistant(appelant, demande), (e) => e.code === code, `${JSON.stringify(appelant)} ${demande.action}`);
     }
     assert.equal(m.ouvertures.n, avant, 'aucune base ouverte, sauf la portée invalide jugée avant la base');
-    const lance = await s.executerAssistant({ voie: 'assistant_claude', email: JEROME, profil: 'ecriture' }, { action: ACTION_RELIRE_CODE_LANCER, factures: [F1], confirmation: 'OUI' });
+    await assert.rejects(s.executerAssistant({ voie: 'assistant_claude', email: JEROME, profil: 'ecriture' }, { action: ACTION_RELIRE_CODE_LANCER, factures: [F1], attendu: 2, confirmation: 'OUI' }),
+      (e) => e.code === 'essai_perime', 'le nombre annoncé par l\'essai a changé');
+    assert.equal(m.ecritures.fiches.length, 0, 'rien d\'écrit');
+    assert.equal(ok.a_relire, 1, 'l\'essai annonce le nombre à redonner');
+    const lance = await s.executerAssistant({ voie: 'assistant_claude', email: JEROME, profil: 'ecriture' }, { action: ACTION_RELIRE_CODE_LANCER, factures: [F1], attendu: 1, confirmation: 'OUI' });
+    assert.match(lance.lot, /^assistant:claude:\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z:[0-9a-f]{8}$/, 'identifiant de lot de la PR 1303');
     assert.equal(lance.essai, false);
     assert.equal(m.ecritures.fiches.length, 1, 'identique, sans fiche avant : une fiche (par où = assistant:claude)');
     assert.equal(m.ecritures.fiches[0].apres.demandee_par_ou, 'assistant:claude');
@@ -260,8 +303,9 @@ describe('R10 et R16 : droits du service et de l\'assistant', () => {
     assert.deepEqual(lancer_relire_par_code_achat.profils, ['ecriture', 'complet']);
     assert.deepEqual(essayer_relire_par_code_achat.profils, ['lecture', 'ecriture', 'complet']);
     const schema = z.strictObject(lancer_relire_par_code_achat.schema);
-    assert.equal(schema.safeParse({ factureIds: [F1] }).success, false, 'sans OUI');
-    assert.equal(schema.safeParse({ factureIds: [F1], confirmation: 'OUI' }).success, true);
+    assert.equal(schema.safeParse({ factureIds: [F1], attendu: 1 }).success, false, 'sans OUI');
+    assert.equal(schema.safeParse({ factureIds: [F1], confirmation: 'OUI' }).success, false, 'sans le nombre de l\'essai');
+    assert.equal(schema.safeParse({ factureIds: [F1], attendu: 1, confirmation: 'OUI' }).success, true);
     assert.equal(z.strictObject(essayer_relire_par_code_achat.schema).safeParse({ factureIds: Array.from({ length: 26 }, () => F1) }).success, false, '26 factures');
     assert.equal(PREFIXE_RELIRE_CODE, 'achats_relire_code_');
     assert.match(lire('functions/src/index.js'), /serviceReglesBlocPorte, serviceRelectureCodePorte,/);

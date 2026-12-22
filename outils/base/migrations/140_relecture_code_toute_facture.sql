@@ -6,8 +6,8 @@
 -- Ce que fait ce fichier :
 --   1. factures_scans_cadenas : le corps de 128 MOT POUR MOT, sauf la branche « relecture:facture » (bornée par « 140 : début » / « 140 : fin ») : la relecture par le code entre sur
 --      TOUTE facture (à traiter, dont l'agence est choisie, rejetée, archivée, corrigée) ; le scan copié doit être le scan AFFICHÉ ; l'en-tête reste identique, sauf le type quand la
---      lecture le dit et qu'il n'a jamais été corrigé (même annulé) ; onze clés d'analyse libres (dont totaux_imprimes et prix_nets_imprimes) ; le scan relu reprend le copie_le du scan copié (sa vraie heure est cree_le).
---   2. lignes_facture_lues_verrou : le corps de 004 MOT POUR MOT, plus UNE exception : la marque app.relecture_code posée par la fonction 3 pour CETTE facture.
+--      lecture le dit et qu'il n'a jamais été corrigé (même annulé) ; douze clés d'analyse libres (dont totaux_imprimes, prix_nets_imprimes et mentions_imprimees) ; le scan relu reprend le copie_le du scan copié (sa vraie heure est cree_le).
+--   2. lignes_facture_lues_verrou : le corps de 004 MOT POUR MOT, plus UNE exception : la marque app.relecture_code posée par la fonction 3 pour CETTE facture, sous le rôle de lecture.
 --   3. relecture_code_remplacer_lignes(facture, lignes, qui) : rôle de lecture seul ; remplace les lignes LUES d'une facture (même décidée) par celles du scan relu ; refuse
 --      (rien d'écrit) une facture rejetée, saisie à la main, ou dont une ligne porte un geste (bloc « 140 : gestes ») ; archive (jamais d'effacement), reporte les liens, journalise.
 --   4. relier_lignes_relues(facture) : porte seule (voie routine) : relie à un article les lignes sans lien (mêmes fonctions que l'arrivée et l'acceptation) ; idempotente.
@@ -16,12 +16,15 @@
 -- Hors périmètre : le « choix B » (garder la seule ligne touchée et remplacer les autres) est la PR suivante (B6c, migration 141).
 --
 -- Refus : errcode P0001 et un code dans « detail » : relecture_refusee, appel_refuse, qui_obligatoire, facture_introuvable, rejetee, saisie_a_la_main, geste_sur_ligne,
--- lecture_pas_juste, lignes_invalides.
+-- lecture_pas_juste, lignes_invalides. relecture_refusee couvre aussi un second remplacement sur le même scan relu (une seule fois par scan).
+-- Le nom version_regles (fiche d'enquête) n'est PAS la VERSION_REGLE de 138 (version des contrôles) : c'est l'empreinte des fichiers de règles de lecture (version-regles-lecture.js),
+-- qui ne couvre pas relecture-facture.js lui-même.
 -- EN-TÊTE DE MISE EN SERVICE (à relire avant d'installer) :
 --   (1) Après 004, 058, 070, 072, 074, 075, 100, 108, 113, 114, 121 et 128.
 --   (2) LE CADENAS : APRÈS un rejeu de 057, 058, 069, 070, 074, 089, 111 ou 128 (elles redéfinissent le cadenas des scans SANS la branche de 140) : REJOUER 140.
 --   (3) LE VERROU DES LIGNES : APRÈS un rejeu de 004 (il remet le verrou sans l'exception) : REJOUER 140.
---   (4) LES DROITS : après un rejeu de 007 (qui redonne des droits à tous les rôles) : rejouer 140 (ses « revoke » reprennent ce que 007 redonne).
+--   (4) LES DROITS : après un rejeu de 007 (qui redonne des droits à tous les rôles) : rejouer 140 (ses « revoke » reprennent ce que 007 redonne). Après un rejeu de 121
+--       (qui retire tout droit sur factures_a_la_main au rôle de lecture) : rejouer 140 (le droit de LIRE la marque).
 --   Tout rejeu complet va jusqu'à la DERNIÈRE migration.
 --   (5) Retour arrière : scripts/140-revenir.sql (remet les corps de 128 et de 004, retire les deux fonctions, le repère et les deux vues ; les fiches d'enquête restent dans le journal).
 --   (6) Comptage avant de lancer un lot réel : scripts/140-comptage.sql (lecture seule).
@@ -88,7 +91,7 @@ begin
          order by (v_dec.decision is null or v_dec.decision not in ('accepter', 'refuser') or s0.copie_le <= v_dec.decide_le) desc, s0.rang desc
          limit 1;
         if new.type_document is distinct from v_aff.type_document then
-          -- Saisie à la main : lue seulement si le rôle courant a le droit de lire la marque (le rôle de lecture ne l'a pas : le serveur l'a vérifié sous la porte avant d'écrire).
+          -- Saisie à la main : 140 donne au rôle de lecture le droit de LIRE la marque (lecture seule) : la base refuse elle-même ; le serveur le vérifie aussi avant, sous la porte.
           if to_regclass('public.factures_a_la_main') is not null and has_table_privilege('public.factures_a_la_main', 'select') then
             execute 'select exists (select 1 from public.factures_a_la_main h where h.facture_id = $1)' into v_main using new.facture_id;
           end if;
@@ -110,8 +113,8 @@ begin
                 v_aff.montant_ht, v_aff.montant_tva, v_aff.montant_ttc, v_aff.extraction_erreur)
            and (new.type_document is not distinct from v_aff.type_document or v_type_ok)
            and jsonb_typeof(v_aff.extraction) = 'object' and jsonb_typeof(new.extraction) = 'object'
-           and (new.extraction - array['bons', 'prix_catalogue', 'eco_unitaires', 'lignes_lues', 'regle_fournisseur', 'relecture', 'contact_fournisseur', 'remises_par_unite', 'frais_imprimes', 'totaux_imprimes', 'prix_nets_imprimes'])
-             = (v_aff.extraction - array['bons', 'prix_catalogue', 'eco_unitaires', 'lignes_lues', 'regle_fournisseur', 'relecture', 'contact_fournisseur', 'remises_par_unite', 'frais_imprimes', 'totaux_imprimes', 'prix_nets_imprimes']) then
+           and (new.extraction - array['bons', 'prix_catalogue', 'eco_unitaires', 'lignes_lues', 'regle_fournisseur', 'relecture', 'contact_fournisseur', 'remises_par_unite', 'frais_imprimes', 'totaux_imprimes', 'prix_nets_imprimes', 'mentions_imprimees'])
+             = (v_aff.extraction - array['bons', 'prix_catalogue', 'eco_unitaires', 'lignes_lues', 'regle_fournisseur', 'relecture', 'contact_fournisseur', 'remises_par_unite', 'frais_imprimes', 'totaux_imprimes', 'prix_nets_imprimes', 'mentions_imprimees']) then
           -- Toujours l'heure du scan copié : le scan relu devient le scan affiché, facture décidée comprise, et une correction faite après la lecture d'origine
           -- (ancien chemin : « plus récente que le scan affiché », 011 / 075) garde la main. La vraie heure d'écriture est cree_le.
           new.copie_le := v_aff.copie_le;
@@ -288,7 +291,7 @@ begin
   end if;
   -- 140 : la relecture par le code (relecture_code_remplacer_lignes) pose app.relecture_code = cette facture, le temps de remplacer ses lignes (local à la transaction).
   if public.statut_de_facture(new.facture_id) <> 'a_valider'
-     and nullif(current_setting('app.relecture_code', true), '') is distinct from new.facture_id::text then
+     and (nullif(current_setting('app.relecture_code', true), '') is distinct from new.facture_id::text or current_user <> 'robot_lecture') then
     raise exception 'Facture déjà décidée : ses lignes ne peuvent plus changer (% refusé)', tg_op using errcode = 'P0001', detail = 'facture_decidee_figee';
   end if;
   -- designation_normalisee et unite_normalisee sont des colonnes calculées : encore vides dans NEW à ce moment (déclencheur « before »),
@@ -335,14 +338,16 @@ begin
    order by (v_dec.decision is null or v_dec.decision not in ('accepter', 'refuser') or s0.copie_le <= v_dec.decide_le) desc, s0.rang desc
    limit 1;
   if v_scan.source_nom is distinct from 'relecture:facture' or v_scan.montant_ht is null
-     or v_scan.rang is distinct from (select max(m.rang) from public.factures_scans m where m.facture_id = p_facture_id) then
+     or v_scan.rang is distinct from (select max(m.rang) from public.factures_scans m where m.facture_id = p_facture_id)
+     -- Une seule fois par scan relu (relecture Fable du 22/12) : des lignes posées depuis CE scan = déjà remplacées.
+     or exists (select 1 from public.lignes_facture_lues l where l.scan_id = v_scan.id) then
     raise exception 'Relecture par le code : le scan affiché de cette facture n''est pas une relecture par le code' using errcode = 'P0001', detail = 'relecture_refusee';
   end if;
   v_statut := public.statut_de_facture(p_facture_id);
   if v_statut = 'refusee' then
     raise exception 'Relecture par le code : une facture rejetée garde ses lignes' using errcode = 'P0001', detail = 'rejetee';
   end if;
-  -- Saisie à la main : lue seulement si le rôle courant a le droit de lire la marque (le rôle de lecture ne l'a pas : le serveur l'a vérifié sous la porte avant d'écrire).
+  -- Saisie à la main : 140 donne au rôle de lecture le droit de LIRE la marque : la base refuse elle-même (le serveur le vérifie aussi avant, sous la porte).
   if to_regclass('public.factures_a_la_main') is not null and has_table_privilege('public.factures_a_la_main', 'select') then
     execute 'select exists (select 1 from public.factures_a_la_main h where h.facture_id = $1)' into v_main using p_facture_id;
     if v_main then
@@ -422,11 +427,13 @@ comment on function public.relecture_code_remplacer_lignes(uuid, jsonb, text) is
 -- ------------------------------------------------------------------ 4. relier_lignes_relues : relier à un article les lignes sans lien, après une relecture par le code (porte, voie routine)
 -- Facture à traiter : la règle de l'arrivée (relier_lignes_arrivee, 114, fournisseur reconnu par son SIREN). Facture dont l'agence est choisie : la règle du jour de la décision
 -- (article_pour_ligne puis lier_ligne_article, avec le fournisseur de la fiche, même boucle et même verrou que rattacher_lignes_facture_interne). Facture rejetée : rien.
--- Puis, si la migration des carnets de hausses est là, ses carnets sont refaits pour cette facture (requête dynamique). Idempotente : un second appel ne relie rien de plus.
+-- Puis, si la migration des carnets de hausses (137) est là et que l'agence est choisie, ses carnets sont refaits pour cette facture (requête dynamique), même sans ligne reliée ici.
+-- Idempotente : un second appel ne relie rien de plus. La personne qui a lancé (app.utilisateur, posé par le serveur) est notée dans le journal (lance_par).
 create or replace function public.relier_lignes_relues(p_facture_id uuid) returns jsonb
 language plpgsql
 set search_path = public, pg_temp as $$
-declare v_statut public.statut_facture; v_four uuid; v_siren text; v_l record; v_art uuid; v_r jsonb; v_qui text := 'robot:routine';
+declare v_statut public.statut_facture; v_four uuid; v_siren text; v_l record; v_art uuid; v_r jsonb;
+        v_qui text := coalesce(nullif(btrim(coalesce(current_setting('app.utilisateur', true), '')), ''), 'robot:routine');   -- la personne qui a lancé la relecture (le serveur l'y met)
         v_reliees integer := 0; v_avant integer := 0; v_apres integer := 0; v_carnets boolean := false;
 begin
   if not pg_has_role(current_user, 'porte', 'member') or current_user in ('robot_lecture', 'robot_reflets', 'robot_courrier', 'indicateurs')
@@ -443,6 +450,8 @@ begin
   end if;
   select count(*)::int into v_avant from public.articles_fournisseur a
    where a.fournisseur_id = v_four or (v_four is null and v_siren is not null and a.fournisseur_id in (select f.id from public.fournisseurs f where f.siren = v_siren));
+  -- Facture à traiter : relier_lignes_arrivee DIRECTEMENT (et non relier_lignes_arrivee_si_permis, qui avale les erreurs et ne rend pas le nombre de lignes reliées) : sous la porte
+  -- le droit d'écrire un article est là ; une erreur remonte au serveur, qui la note « liens à refaire » sans annuler la relecture.
   if v_statut = 'a_valider' then
     perform set_config('app.liens_arrivee', p_facture_id::text, true);
     begin
@@ -477,11 +486,13 @@ begin
    where a.fournisseur_id = v_four or (v_four is null and v_siren is not null and a.fournisseur_id in (select f.id from public.fournisseurs f where f.siren = v_siren));
   if v_reliees > 0 then
     perform public.journaliser_modification('lignes_facture', p_facture_id, 'modification', v_qui, null, null,
-      jsonb_build_object('quoi', 'rattachement apres relecture par le code', 'lignes_rattachees', v_reliees, 'articles_crees', greatest(v_apres - v_avant, 0)));
-    if to_regprocedure('public.carnets_refaire_factures(uuid[], boolean)') is not null then
-      execute 'select public.carnets_refaire_factures($1, $2)' using array[p_facture_id], false;
-      v_carnets := true;
-    end if;
+      jsonb_build_object('quoi', 'rattachement apres relecture par le code', 'lance_par', v_qui, 'lignes_rattachees', v_reliees, 'articles_crees', greatest(v_apres - v_avant, 0)));
+  end if;
+  -- Les carnets des hausses (137) : refaits pour une facture dont l'agence est choisie, MÊME si aucune ligne n'est reliée ici (liens reportés par la clé, type seul changé :
+  -- quantités, prix ou sens de l'achat ont pu changer ; relecture Fable du 22/12). « false » : rien pour une facture pas encore décidée (règle de 137).
+  if v_statut = 'acceptee' and to_regprocedure('public.carnets_refaire_factures(uuid[], boolean)') is not null then
+    execute 'select public.carnets_refaire_factures($1, $2)' using array[p_facture_id], false;
+    v_carnets := true;
   end if;
   return jsonb_build_object('reliees', v_reliees, 'articles_crees', greatest(v_apres - v_avant, 0), 'carnets_refaits', v_carnets);
 end $$;
@@ -489,10 +500,10 @@ comment on function public.relier_lignes_relues(uuid) is 'Relecture par le code 
 
 -- ------------------------------------------------------------------ 5. L'HISTORIQUE : les fiches d'enquête « relue par le code » (lecture seule, porte seule)
 -- La fiche est écrite par le serveur (journaliser_modification('factures', <facture>, 'modification', ...)) dans la même transaction que la relecture. Le journal remplace « qui » par le
--- rôle qui écrit (robot:lecture) : la personne qui a demandé la relecture est dans apres.demandee_par.
+-- `qui` du journal (app.utilisateur posé par le serveur, même forme que la PR 1303) et dans apres.lance_par ; apres.demandee_par : forme d'un premier jet, lue par prudence.
 create or replace view public.v_relectures_code with (security_invoker = true) as
 select j.id as journal_id, j.enregistrement_id as facture_id, j.quand,
-       coalesce(nullif(j.apres ->> 'demandee_par', ''), j.qui) as qui,
+       coalesce(nullif(j.apres ->> 'lance_par', ''), nullif(j.apres ->> 'demandee_par', ''), j.qui) as qui,
        j.apres ->> 'demandee_par_ou' as par_ou,
        j.apres ->> 'version_regles' as version_regles,
        j.apres -> 'regle_fournisseur' as regle_fournisseur,
@@ -532,5 +543,8 @@ revoke all on function public.relecture_code_toute_facture() from public, porte,
 grant execute on function public.relecture_code_toute_facture() to porte, robot_lecture;
 revoke all on public.v_relectures_code, public.v_relectures_code_a_reprendre from public, porte, robot_reflets, indicateurs, robot_courrier, robot_lecture;
 grant select on public.v_relectures_code, public.v_relectures_code_a_reprendre to porte;
+-- Décision de la session principale (22/12, relecture Fable) : le rôle de lecture LIT la marque « saisie à la main » (lecture seule, aucune écriture), pour que la base refuse
+-- elle-même la relecture d'une facture saisie à la main (cadenas et fonction 3). Retiré par scripts/140-revenir.sql.
+grant select on public.factures_a_la_main to robot_lecture;
 
 do $$ begin perform set_config('app.utilisateur', '', false); end $$;

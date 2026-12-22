@@ -26,6 +26,7 @@ import { creerOuvreurCloudSql } from '../../functions/src/base/cloudsql.js';
 import { lireFacture } from '../../functions/src/base/lecture-factures/moteur.js';
 import { relireParCode, relectureCodeInstallee } from '../../functions/src/base/relecture-facture.js';
 import { versionRegles } from '../../functions/src/base/version-regles-lecture.js';
+import { voieEcriture, nouveauLot } from '../../functions/src/base/factures-reperes-refaire.js';
 import { lireIdsCode, relireLotParCode, texteRapportCode, SQL_PORTEE, ROBOT_RELECTURE_CODE, ROUTINE_RELECTURE_CODE, PAR_OU_LOT, LOT_CODE_MAX } from '../../functions/src/base/relecture-code-lot.js';
 
 const RACINE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -41,7 +42,7 @@ const pourDeBon = args.includes('--pour-de-bon'); const confirmer = option('--co
 if (!projet || !/^[a-z][a-z0-9-]{4,29}$/.test(projet)) arret('Donne --projet <projet Google de l\'espace>.');
 if (!espaceArg) arret('Donne --espace <identifiant de l\'espace>.');
 if (!Number.isInteger(port) || port < 1024 || port > 65535) arret('Donne --port <port du cloud-sql-proxy local>.');
-if (!qui.includes('@')) arret('Donne --qui <e-mail de la personne qui lance> (il est rangé dans la fiche d\'enquête de chaque facture).');
+try { voieEcriture(qui); } catch { arret('Donne --qui <e-mail de la personne qui lance> (il est rangé dans la fiche d\'enquête de chaque facture).'); }
 if (!fichierRapport) arret('Donne --rapport <fichier hors du dépôt>.');
 if ([fichierIds !== undefined, fournisseur !== undefined, toutLEspace].filter(Boolean).length !== 1) arret('Donne UNE portée : --ids <fichier> OU --fournisseur <uuid> OU --tout-l-espace.');
 if (fournisseur !== undefined && !UUID.test(fournisseur)) arret('--fournisseur : un identifiant (uuid).');
@@ -83,7 +84,7 @@ if (!ids) {
   }
 }
 const version = await versionRegles();
-const lot = pourDeBon ? `${PAR_OU_LOT}:${new Date().toISOString()}` : null;
+const lot = pourDeBon ? nouveauLot(PAR_OU_LOT) : null;   // même forme que la PR 1303
 console.log(`${pourDeBon ? 'POUR DE BON' : 'ESSAI (rien ne sera écrit)'} : ${ids.length} facture(s), version des règles ${version}.`);
 const rapport = await relireLotParCode({
   ids, essai: !pourDeBon, journal: (ligne) => console.log(ligne),

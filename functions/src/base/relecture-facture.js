@@ -11,8 +11,9 @@ import { noterReperesFacture, reperesDeLaLecture, autresNumerosDuFichier } from 
 import { ErreurPorte } from './porte-requetes.js';
 import { UTILISATEUR_ROUTINE } from './porte-base.js';
 import { versionRegles as versionReglesLecture } from './version-regles-lecture.js';
+import { voieEcriture } from './factures-reperes-refaire.js';
 
-/** L'appelant des lectures de la relecture par le code (140) : la porte, voie routine (Trésorerie et marque « saisie à la main » ne se lisent que sous la porte). */
+/** L'appelant des lectures de la relecture par le code (140) : la porte, voie routine (la Trésorerie ne se lit que sous la porte ; la marque « saisie à la main » y est lue aussi, et la base la recontrôle à l'écriture). */
 export const ROUTINE_PAR_DEFAUT = Object.freeze({ voie: 'routine', utilisateur: UTILISATEUR_ROUTINE });
 
 export const SOURCE_RELECTURE = 'relecture:facture';
@@ -239,11 +240,14 @@ export async function relireFacture({ lireFacture, acces, robot, routine = ROUTI
 // au centime ET différente, sauf geste d'une personne sur une ligne, saisie à la main ou facture rejetée (gardées : le scan n'est complété que si les positions collent).
 // =====================================================================================================================================================================
 
-/** Les relevés que la relecture par le code peut ajouter à l'analyse (les neuf clés libres du cadenas de 140, sauf regle_fournisseur et relecture). */
+/** Les relevés que la relecture par le code peut ajouter à l'analyse (les douze clés libres du cadenas de 140, sauf regle_fournisseur et relecture). */
 export const RELEVES_070 = Object.freeze(['bons', 'prix_catalogue', 'eco_unitaires', 'lignes_lues']);
-export const RELEVES_140 = Object.freeze(['bons', 'prix_catalogue', 'eco_unitaires', 'lignes_lues', 'contact_fournisseur', 'remises_par_unite', 'frais_imprimes', 'totaux_imprimes', 'prix_nets_imprimes']);
-/** Les relevés rangés PAR POSITION de ligne : quand les lignes sont remplacées, ils viennent tous de la nouvelle lecture (un ancien se poserait sur la mauvaise ligne). */
-export const RELEVES_PAR_POSITION = Object.freeze(['bons', 'prix_catalogue', 'eco_unitaires', 'lignes_lues', 'remises_par_unite', 'frais_imprimes', 'prix_nets_imprimes']);
+export const RELEVES_140 = Object.freeze(['bons', 'prix_catalogue', 'eco_unitaires', 'lignes_lues', 'contact_fournisseur', 'remises_par_unite', 'frais_imprimes', 'totaux_imprimes', 'prix_nets_imprimes', 'mentions_imprimees']);
+/**
+ * Les relevés rangés PAR POSITION de ligne : quand les lignes sont remplacées, ils viennent tous de la nouvelle lecture (un ancien se poserait sur la mauvaise ligne). Par prudence
+ * (relecture Fable du 22/12) : TOUS sauf le contact du fournisseur, seul relevé qui ne dépend pas des lignes (un relevé ajouté plus tard est ainsi par position d'office).
+ */
+export const RELEVES_PAR_POSITION = Object.freeze(RELEVES_140.filter((c) => c !== 'contact_fournisseur'));
 
 /** Listes fermées (brief B6b). `ligne_touchee_introuvable` est réservée à la PR suivante (B6c) : jamais rendue ici. */
 export const RESULTATS_CODE = Object.freeze(['identique', 'completee', 'lignes_remplacees', 'type_change', 'gardee']);
@@ -280,10 +284,12 @@ export function completerRemplacementCode(nouvelle, repere, releves = RELEVES_14
 
 const nombre = (v) => (v === null || v === undefined || v === '' ? null : Number(v));
 const texte = (v) => (v === null || v === undefined ? '' : String(v).trim());
+// Le prix unitaire comparé au millionième (relecture Fable du 22/12 : au centime, un prix lu 1,234 et rangé 1,23 passait pour identique) ; les montants restent au centime.
+const prixFin = (v) => { const n = nombre(v); return n === null || !Number.isFinite(n) ? n : Math.round(n * 1e6) / 1e6; };
 /** Une ligne réduite à ce qui se compare (référence, désignation, quantité, unité, prix, remise, montant, taux de TVA). */
 export const ligneComparable = (l) => ({
   reference: texte(l.reference_fournisseur).toUpperCase(), designation: texte(l.designation), quantite: nombre(l.quantite), unite: texte(l.unite).toLowerCase(),
-  prix: centimes(l.prix_unitaire_ht), remise: nombre(l.remise_pct) ?? 0, montant: centimes(l.montant_ht), tva: nombre(l.taux_tva),
+  prix: prixFin(l.prix_unitaire_ht), remise: nombre(l.remise_pct) ?? 0, montant: centimes(l.montant_ht), tva: nombre(l.taux_tva),
 });
 /** Les lignes lues rangées sont-elles EXACTEMENT celles de la lecture du jour (même nombre, mêmes valeurs à chaque position) ? */
 export function memesLignes(lues, rangees) {
@@ -380,7 +386,7 @@ const SQL_NEGOCIATIONS = 'select ((select count(*) from public.contestations c w
   + 'and h.article_fournisseur_id in (select a.article_fournisseur_id from public.lignes_facture_articles a join public.lignes_facture_lues l on l.id = a.ligne_id '
   + 'where l.facture_id = $1 and a.archive_le is null and l.archive_le is null)))::int as n';
 const SQL_REPERES_INSTALLES = 'select to_regclass(\'public.factures_reperes\') is not null as t';
-const SQL_CADRES = 'select r.nature, count(*)::int as n from public.factures_reperes r where r.facture_id = $1 and r.archive_le is null group by r.nature order by r.nature';
+export const SQL_CADRES = 'select r.nature, count(*)::int as n from public.factures_reperes r where r.facture_id = $1 and r.archive_le is null group by r.nature order by r.nature';
 const SQL_DERNIERE_FICHE = 'select v.resultat, v.raisons, v.version_regles, v.scan_apres from public.v_relectures_code v where v.facture_id = $1 order by v.quand desc, v.journal_id desc limit 1';
 const SQL_SANS_ARTICLE = 'select count(*)::int as n from public.lignes_facture_lues l where l.facture_id = $1 and l.archive_le is null '
   + 'and not exists (select 1 from public.lignes_facture_articles a where a.ligne_id = l.id and a.archive_le is null)';
@@ -473,11 +479,14 @@ export async function relireParCode({ lireFacture, acces, robot, routine, config
     // Fiche d'une facture gardée ou identique : seulement si la dernière fiche ne dit pas déjà la même chose (résultat, raisons, version des règles, scan affiché).
     const memeFiche = av.derniere && av.derniere.resultat === d.resultat && canonique(versJson(av.derniere.raisons) ?? []) === canonique(d.raisons)
       && av.derniere.version_regles === versionRegles && String(av.derniere.scan_apres ?? '') === String(av.affiche?.id ?? '');
+    // La voie d'écriture : celle de la lecture des factures (rôle de lecture, « par où » robot:lecture) AU NOM de la personne (même forme que la PR 1303 : `qui` du journal,
+    // `archive_par` des lignes archivées = son e-mail ; le canal de la demande dans `demandee_par_ou`). Refus (TypeError) si `qui` n'est pas un e-mail.
+    const voie = voieEcriture(qui);
     if (ecrireScan || !memeFiche) {
-      await acces.dansTransaction(config, robot, false, async (cx) => {
+      await acces.dansTransaction(config, voie, false, async (cx) => {
         await cx.interroger(SQL_VERROU, [`relecture:${config.espace}:${factureId}`]);
         await cx.interroger(SQL_VERROU_FICHE, [factureId]);
-        let apresScan = av.affiche; let apresDetail = av.detail;
+        let apresScan = av.affiche; let apresDetail = av.detail; let apresCadres = av.cadres;
         if (ecrireScan) {
           let ecrit;
           try {
@@ -489,7 +498,7 @@ export async function relireParCode({ lireFacture, acces, robot, routine, config
           sortie.bons = Number(ecrit.bons);
           if (d.remplacer) {
             let r;
-            try { r = versJson((await cx.interroger(SQL_REMPLACER_140, [factureId, JSON.stringify(doc.lignes), qui])).rows[0]?.r); } catch (e) {
+            try { r = versJson((await cx.interroger(SQL_REMPLACER_140, [factureId, JSON.stringify(doc.lignes), voie.utilisateur])).rows[0]?.r); } catch (e) {
               if (['geste_sur_ligne', 'saisie_a_la_main', 'rejetee', 'lecture_pas_juste', 'relecture_refusee'].includes(e?.detail)) throw refus('changee');
               throw e;
             }
@@ -499,25 +508,30 @@ export async function relireParCode({ lireFacture, acces, robot, routine, config
           // Les cadres du PDF relu, dans la même transaction. Une liste vide n'archive JAMAIS les cadres existants.
           const reperes = reperesDeLaLecture({ pages: l?.pages_positionnees, lignes: doc.lignes, extraction: { ...(av.affiche.extraction ?? {}), ...d.ajout }, autresNumeros: av.autresNumeros });
           if (reperes.length) await noterReperesFacture(cx, factureId, reperes, { remplacer: d.remplacer });
+          // Les cadres d'APRÈS, relus dans la même transaction (relecture Fable du 22/12 : la fiche montrait deux fois ceux d'avant).
+          if ((await cx.interroger(SQL_REPERES_INSTALLES)).rows[0]?.t === true) {
+            apresCadres = Object.fromEntries((await cx.interroger(SQL_CADRES, [factureId])).rows.map((r) => [r.nature, Number(r.n)]));
+          }
           apresScan = { ...av.affiche, id: ecrit.id, type_document: d.typeChange ? doc.scan.type_document : av.affiche.type_document, extraction: { ...(av.affiche.extraction ?? {}), ...d.ajout } };
           apresDetail = (await cx.interroger(SQL_LIGNES_DETAIL_140, [factureId])).rows;
-          await cx.interroger(SQL_JOURNAL, [ecrit.id, qui, JSON.stringify({ scan: av.affiche.id }), JSON.stringify({ relecture_de: factureId, demandee_par_ou: parOu, bons: sortie.bons, resultat: d.resultat })]);
+          await cx.interroger(SQL_JOURNAL, [ecrit.id, voie.utilisateur, JSON.stringify({ scan: av.affiche.id }), JSON.stringify({ relecture_de: factureId, demandee_par_ou: parOu, bons: sortie.bons, resultat: d.resultat })]);
         }
         const apres = {
-          ...photo({ affiche: apresScan, detail: apresDetail, cadres: av.cadres }),
-          quoi: QUOI_FICHE, demandee_par: qui, demandee_par_ou: parOu, version_regles: versionRegles, regle_fournisseur: doc?.scan?.extraction?.regle_fournisseur ?? null,
+          ...photo({ affiche: apresScan, detail: apresDetail, cadres: apresCadres }),
+          quoi: QUOI_FICHE, lance_par: voie.utilisateur, demandee_par_ou: parOu, version_regles: versionRegles, regle_fournisseur: doc?.scan?.extraction?.regle_fournisseur ?? null,
           resultat: d.resultat, raisons: d.raisons, lecture_du_jour: ld, lignes_gardees: [], signalements: sortie.signalements, negociations_ouvertes: av.negociations, lot,
         };
         // Son échec ANNULE l'écriture (même transaction) : pas de relecture sans trace.
-        await cx.interroger(SQL_FICHE, [factureId, qui, JSON.stringify(photo(av)), JSON.stringify(apres)]);
+        await cx.interroger(SQL_FICHE, [factureId, voie.utilisateur, JSON.stringify(photo(av)), JSON.stringify(apres)]);
         sortie.fiche = true;
       });
       sortie.ecrit = ecrireScan;
     }
-    // Les liens d'article des lignes relues (porte, voie routine) : après une écriture, ou quand des lignes sont restées sans article (R14). Un échec n'annule pas la relecture.
-    if (av.etat.statut !== 'refusee' && ((sortie.ecrit && d.remplacer) || (av.sansArticle > 0 && av.etat.statut === 'acceptee'))) {
+    // Les liens d'article des lignes relues et les carnets des hausses (porte, voie routine, au nom de la personne) : après TOUTE écriture (lignes, type seul : le sens de l'achat
+    // change ; relecture Fable du 22/12), ou quand des lignes sont restées sans article (R14). Un échec n'annule pas la relecture.
+    if (av.etat.statut !== 'refusee' && (sortie.ecrit || (av.sansArticle > 0 && av.etat.statut === 'acceptee'))) {
       try {
-        const r = await acces.dansTransaction(config, routine, false, async (cx) => versJson((await cx.interroger(SQL_RELIER_140, [factureId])).rows[0]?.r));
+        const r = await acces.dansTransaction(config, { ...routine, utilisateur: voie.utilisateur }, false, async (cx) => versJson((await cx.interroger(SQL_RELIER_140, [factureId])).rows[0]?.r));
         sortie.liens.reliees = Number(r?.reliees ?? 0);
         sortie.liens.articles_crees = Number(r?.articles_crees ?? 0);
       } catch {

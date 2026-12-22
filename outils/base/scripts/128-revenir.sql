@@ -18,6 +18,13 @@ select ((:'autres')::int > 0 or (:'presents')::int = 0) as stop \gset
   \echo ARRÊT : une migration plus récente que 111 (autre que 128) redéfinit factures_scans_cadenas, ou le dossier des migrations est introuvable (lancer depuis la racine du dépôt, outils/base/scripts ou outils/base/tests).
   select 1/0;
 \endif
+-- GARDE DANS LA BASE (relecture Fable du 22/12) : si 140 est installée, ce script laisserait un état bancal (toute relecture par le code refusée comme « facture changée ») :
+-- arrêt avant toute écriture ; jouer D'ABORD scripts/140-revenir.sql.
+select (to_regprocedure('public.relecture_code_toute_facture()') is not null) as stop140 \gset
+\if :stop140
+  \echo ARRÊT : la migration 140 est installée : joue d abord scripts/140-revenir.sql. Rien n est fait.
+  select 1/0;
+\endif
 do $$ begin perform set_config('app.utilisateur', 'migration', false); end $$;
 do $$
 declare f text;

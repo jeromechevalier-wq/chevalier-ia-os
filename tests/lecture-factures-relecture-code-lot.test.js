@@ -91,6 +91,13 @@ describe('R16 : la porte, 25 factures au plus et le curseur', () => {
     assert.doesNotMatch(JSON.stringify(r), /n[ée]goci|contest|hausse/i);
     const fiches = await s.executer({ voie: 'navigateur', email: JEROME }, { action: ACTION_RELIRE_CODE_LIRE, facture_id: F1 });
     assert.equal(fiches.fiches.length, 1);
+    assert.equal(fiches.detail, false, 'par défaut : un résumé par fiche');
+    assert.ok(m.requetes.some((q) => q.sql.includes('nb_lignes_avant') && !q.sql.includes('v.lignes_avant, v.lignes_apres')), 'le résumé ne rend pas les lignes');
+    const une = await s.executer({ voie: 'navigateur', email: JEROME }, { action: ACTION_RELIRE_CODE_LIRE, facture_id: F1, journal_id: '7' });
+    assert.equal(une.detail, true);
+    assert.ok(Array.isArray(une.fiches[0].lignes_avant), 'le détail d\'UNE fiche rend toutes les lignes');
+    await assert.rejects(s.executer({ voie: 'navigateur', email: JEROME }, { action: ACTION_RELIRE_CODE_LIRE, a_reprendre: true, journal_id: '7' }), (e) => e.code === 'demande_invalide');
+    await assert.rejects(s.executer({ voie: 'navigateur', email: JEROME }, { action: ACTION_RELIRE_CODE_LANCER, factures: [F1], attendu: 3 }), (e) => e.code === 'essai_perime');
     await assert.rejects(s.executer({ voie: 'navigateur', email: JEROME }, { action: ACTION_RELIRE_CODE_ESSAYER, factures: [F1], tout_l_espace: true }), (e) => e.code === 'portee_invalide');
     await assert.rejects(s.executer({ voie: 'navigateur', email: JEROME }, { action: ACTION_RELIRE_CODE_ESSAYER, factures: Array.from({ length: 26 }, () => F1) }), (e) => e.code === 'portee_invalide');
     await assert.rejects(s.executer({ voie: 'navigateur', email: JEROME }, { action: ACTION_RELIRE_CODE_LIRE, facture_id: F1, a_reprendre: true }), (e) => e.code === 'demande_invalide');
