@@ -20,7 +20,8 @@ const euros = (n) => n.toLocaleString('fr-FR', { style: 'currency', currency: 'E
 // 5 : FOU1, le fournisseur lu est l'entreprise elle-même ; doublon possible d'une facture sans SIREN (même numéro et même total).
 // 6 : B1a, l'agence du fournisseur est obligatoire (contrôle « agence »).
 // 7 : AG1a, un SIRET lu à la clé fausse ne bloque plus le choix de l'agence (agences.js).
-export const VERSION_REGLE = 7;
+// 10 : AG-C, aucune agence proposée si le dépôt lu est dans une autre ville (agences.js). 8 et 9 sont pris par deux PR ouvertes (1368 et 1378).
+export const VERSION_REGLE = 10;
 // « libellé valeur » pour l'empreinte d'un acquittement (detailConstat, voir constatDe) ; valeur vide : rien.
 const detailDe = (libelle, valeur) => { const v = String(valeur ?? '').replace(/\s+/g, ' ').trim(); return v ? `${libelle} ${v}` : ''; };
 
