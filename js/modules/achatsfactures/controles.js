@@ -715,22 +715,36 @@ function controleIbanSansMarque(f, memeFournisseur, { ibansReconnus = [] }) {
 export function controleLignes(f, lignes) {
   return avecLecture(f.extraction_erreur ? null : f.extraction, controleSomme(f, lignes));
 }
-/** Ce que la lecture a signalé (rangé dans l'extraction) : jamais vert quand une alerte existe ; la lecture propre à un fournisseur est dite. La somme est déjà jugée par `controleSomme`. */
+/** Ce que la lecture a signalé (rangé dans l'extraction) : jamais vert quand une alerte existe ; la lecture propre à un fournisseur est dite. La somme est déjà jugée par `controleSomme`.
+ *  22/12/2026 (décision du propriétaire) : quand l'addition des lignes tombe juste (somme verte), deux avertissements ne font plus orange, ils restent écrits en petit :
+ *  lignes imprimées en TTC converties en HT, et lecture propre au fournisseur en échec relue par l'IA (`lecture === 'ia'` seulement ; code, XML ou champ absent : prudence, alerte comme avant).
+ *  Un seul autre avertissement suffit à garder l'alerte : ces deux mentions reprennent alors leurs mots d'alerte. */
 function avecLecture(x, c) {
   const a = Array.isArray(x?.avertissements) ? x.avertissements : [];
+  const sommeVerte = c.etat === 'ok';
+  // Chaque point : sa phrase d'alerte (mots d'avant), et sa mention en petit quand il n'allume plus le contrôle (null = toujours une alerte).
   const points = [];
-  if (a.includes('documents_non_saisis')) points.push(`PDF à plusieurs documents : n° ${(x.documents_non_saisis ?? []).map((d) => d.numero).join(', ')} à saisir`);
-  if (a.includes('lecture_par_code_incomplete') || a.includes('lecture_par_code_impossible')) points.push('lecture propre au fournisseur en échec : comparer avec le PDF');
-  if (a.includes('remise_a_verifier')) points.push('remise à vérifier : comparer avec le PDF');
-  if (a.includes('lignes_lues_en_ttc')) points.push('montants de lignes lus en TTC, convertis en HT : à vérifier');
-  if (a.includes('bl_ambigu')) points.push('numéro de BL ambigu sur certaines lignes : comparer avec le PDF');
-  if (a.includes('bl_pdf_sans_ligne')) points.push('un bon écrit sur le PDF n\'a aucune ligne rangée dessous : comparer avec le PDF');
-  if (a.includes('bl_a_verifier')) points.push('numéros de BL à vérifier : comparer avec le PDF');
-  if (a.includes('taux_tva_multiples')) points.push('plusieurs taux de TVA : taux des lignes non relevés');
-  if (a.includes('pages_non_lues') || a.includes('pages_non_reconnues')) points.push('des pages du PDF ne sont pas lues');
-  if (points.length) return { ...c, etat: c.etat === 'anomalie' ? 'anomalie' : 'alerte', phrase: `${c.phrase} ; ${points.join(' ; ')}` };
-  return x?.regle_fournisseur && c.etat === 'ok' ? { ...c, phrase: `${c.phrase} (règle propre au fournisseur)` } : c;
+  if (a.includes('documents_non_saisis')) points.push({ phrase: `PDF à plusieurs documents : n° ${(x.documents_non_saisis ?? []).map((d) => d.numero).join(', ')} à saisir` });
+  if (a.includes('lecture_par_code_incomplete') || a.includes('lecture_par_code_impossible')) points.push({ phrase: PHRASE_ECHEC_CODE, mention: sommeVerte && x?.lecture === 'ia' ? MENTION_ECHEC_CODE : null });
+  if (a.includes('remise_a_verifier')) points.push({ phrase: 'remise à vérifier : comparer avec le PDF' });
+  if (a.includes('lignes_lues_en_ttc')) points.push({ phrase: PHRASE_TTC, mention: sommeVerte ? MENTION_TTC : null });
+  if (a.includes('bl_ambigu')) points.push({ phrase: 'numéro de BL ambigu sur certaines lignes : comparer avec le PDF' });
+  if (a.includes('bl_pdf_sans_ligne')) points.push({ phrase: 'un bon écrit sur le PDF n\'a aucune ligne rangée dessous : comparer avec le PDF' });
+  if (a.includes('bl_a_verifier')) points.push({ phrase: 'numéros de BL à vérifier : comparer avec le PDF' });
+  if (a.includes('taux_tva_multiples')) points.push({ phrase: 'plusieurs taux de TVA : taux des lignes non relevés' });
+  if (a.includes('pages_non_lues') || a.includes('pages_non_reconnues')) points.push({ phrase: 'des pages du PDF ne sont pas lues' });
+  // Un seul point sans mention garde l'alerte : tous les points reprennent alors leurs mots d'alerte, dans l'ordre d'avant.
+  if (points.some((p) => !p.mention)) return { ...c, etat: c.etat === 'anomalie' ? 'anomalie' : 'alerte', phrase: `${c.phrase} ; ${points.map((p) => p.phrase).join(' ; ')}` };
+  if (!sommeVerte) return c;
+  const echecCode = points.some((p) => p.mention === MENTION_ECHEC_CODE);
+  // La règle du fournisseur n'est dite que si c'est elle qui a lu les lignes (si elle a échoué, la mention de l'IA le dit).
+  const mentions = [...(x?.regle_fournisseur && !echecCode ? ['règle propre au fournisseur'] : []), ...(points.some((p) => p.mention === MENTION_TTC) ? [MENTION_TTC] : []), ...(echecCode ? [MENTION_ECHEC_CODE] : [])];
+  return mentions.length ? { ...c, phrase: `${c.phrase} (${mentions.join(' ; ')})` } : c;
 }
+const PHRASE_ECHEC_CODE = 'lecture propre au fournisseur en échec : comparer avec le PDF';
+const PHRASE_TTC = 'montants de lignes lus en TTC, convertis en HT : à vérifier';
+export const MENTION_TTC = 'lignes imprimées en TTC sur le document, converties en HT';
+export const MENTION_ECHEC_CODE = 'lue par l\'IA : la lecture propre au fournisseur n\'a pas abouti';
 function controleSomme(f, lignes) {
   const base = { id: 'lignes', titre: 'Lignes' };
   if (lignes === null) return { ...base, etat: 'indisponible', aConfirmer: true, phrase: 'Non contrôlé : lignes illisibles, réessayer' };

@@ -530,6 +530,13 @@ html.avec-bandeau-serveur-test :is(.coquille, .zone) { min-height: calc(100dvh -
 #reglages-alias-client .alias-retrait { display: flex; flex-direction: column; gap: var(--esp-3); padding: var(--esp-4) var(--esp-5); border: 1px solid var(--retard); border-radius: var(--rayon-petit); background: var(--retard-fond); }
 #reglages-alias-client .alias-question { margin: 0; font-weight: var(--poids-moyen); }
 #reglages-alias-client .alias-bouton-retirer { background: var(--retard); border-color: var(--retard); color: var(--sur-retard); } /* rouge plein : écart voulu au style « danger » (contour), dessiné ainsi page 5 */
+/* AF5a (136) : Réglages › Achats › « Noms de chantiers lus » (la table des écritures retenues ; ici et non dans achatsfactures.css : la page des Réglages ne charge pas la feuille du module). */
+.noms-lus-table { width: 100%; border-collapse: collapse; font-size: var(--fs-texte); }
+.noms-lus-table th, .noms-lus-table td { padding: var(--esp-2) var(--esp-3); border-bottom: 1px solid var(--bordure); text-align: start; vertical-align: middle; }
+.noms-lus-table th { font-size: var(--fs-petit); font-weight: var(--poids-moyen); color: var(--texte2); }
+.noms-lus-table tbody tr:last-child td { border-bottom: 0; }
+.noms-lus-table .nombre { text-align: end; font-variant-numeric: tabular-nums; }
+.noms-lus-table td:last-child:not(.nombre) { text-align: end; width: 1%; white-space: nowrap; }
 .reglages-raccourcis { display: flex; flex-wrap: wrap; gap: var(--esp-2); }
 .reglages-raccourci { border: 1px solid var(--bordure-forte); background: transparent; color: var(--texte2); border-radius: 999px; padding: var(--esp-1) var(--esp-5); font: inherit; font-size: var(--fs-menu); cursor: pointer; }
 .reglages-raccourci:hover { background: var(--survol); color: var(--texte); }
