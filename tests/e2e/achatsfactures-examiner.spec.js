@@ -1693,11 +1693,11 @@ async function porteAlias(page, { peut = true } = {}) {
   }, { peut });
 }
 const IDENTITE_ADRESSE = { raison_sociale: 'SCOP ENTREPRISE TEST', siren: '987654324', adresse_ligne1: '2 rue des Essais', adresse_ligne2: '', code_postal: '00000', ville: 'Villetest', ligne_journal: 'ligneAdmin0000001' };
-async function examinerDestinataire(page, destinataire, options = {}) {
+async function examinerDestinataire(page, destinataire, { extraction = {}, ...options } = {}) {
   await page.setViewportSize({ width: 1280, height: 1900 });
   const a1 = listeComplete().find((f) => f.id === 'a1');
   await ecrireDocument('reglages_maison/identite', IDENTITE_ADRESSE);
-  await ouvrirExaminer(page, 'a1', { ...options, remplacements: { a1: { extraction: { ...a1.extraction, destinataire: { nom: null, siret: null, siren: null, adresse: null, ...destinataire } } } } });
+  await ouvrirExaminer(page, 'a1', { ...options, remplacements: { a1: { extraction: { ...a1.extraction, ...extraction, destinataire: { nom: null, siret: null, siren: null, adresse: null, ...destinataire } } } } });
   await versVerifications(page);
   return bloc(page, 'controles').locator('li[data-controle="destinataire"]');
 }
@@ -1754,6 +1754,19 @@ test('DEST-7 compte qui ne peut pas modifier les noms (porte : peut_modifier fau
   await expect.poll(() => page.evaluate(() => window.__aliasAppels.length)).toBeGreaterThan(0);
   await page.waitForTimeout(200);
   await expect(ligne.locator('[data-action="ajouter-nom-entreprise"]')).toHaveCount(0);
+});
+
+test('DEST-8 orange « nom lu différent » sans bouton (lecture peut-être inversée) : le nom lu reste affiché, suivi de « – ⓘ » qui dit pourquoi ; jamais de bouton', async ({ page }, info) => {
+  await porteAlias(page);
+  const ligne = await examinerDestinataire(page, { nom: 'Société Entreprise Test', adresse: '2 rue des Essais 00000 Villetest' }, { extraction: { fournisseur_doute: 'fournisseur_nom_du_client' } });
+  await expect(ligne).toHaveAttribute('data-etat', 'alerte');
+  await expect(ligne.locator('.controle-phrase')).toHaveText('Destinataire à vérifier : l’adresse correspond, mais le nom lu est différent');
+  await expect(ligne.locator('[data-role="nom-lu-destinataire"]')).toHaveText('Nom lu : « Société Entreprise Test »');
+  const manque = ligne.locator('[data-role="sans-bouton-nom"] [data-role="donnee-manquante"]');
+  await expect(manque).toHaveCount(1);
+  await expect(manque.locator('button, [role="button"]').first()).toHaveAttribute('aria-label', /lecture a peut-être échangé/);
+  await expect(ligne.locator('[data-action="ajouter-nom-entreprise"]')).toHaveCount(0);
+  await bloc(page, 'controles').screenshot({ path: `${DOSSIER}DEST-8-nom-lu-sans-bouton-${info.project.name}.png` });
 });
 
 // Retouche du 07/12/2026 : le PDF de la fiche facture dans un cadre A4, la page entière, avec « Page x sur N ».
