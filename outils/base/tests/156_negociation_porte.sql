@@ -14,6 +14,7 @@ create temp table def156 as
   select string_agg(p.oid::regprocedure::text || ':' || md5(p.prosrc) || ':' || coalesce(p.proacl::text, ''), '|' order by p.oid::regprocedure::text) as fonctions
     from pg_proc p where p.pronamespace = 'public'::regnamespace;
 \ir ../migrations/156_negociation_porte.sql
+\ir ../migrations/161_negocier_facture_non_rejetee.sql   -- 161 redéfinit suggerer_negociation : toujours rejouée après 156
 \ir aides.inc
 
 select set_config('app.par_ou', 'ecran', false);
@@ -289,7 +290,7 @@ begin
   -- Les refus, mêmes mots que le réglage.
   perform pg_temp.doit_echouer(format('select public.suggerer_negociation(%L)', gen_random_uuid()), 'article_introuvable');
   perform pg_temp.doit_echouer(format('select public.suggerer_negociation(%L, %L)', pg_temp.id('NP1'), pg_temp.id('NP2-a')), 'facture_sans_cet_article');
-  perform pg_temp.doit_echouer(format('select public.suggerer_negociation(%L, %L)', pg_temp.id('NP27'), pg_temp.id('NP27-av')), 'facture_sans_cet_article');
+  perform pg_temp.egal(pg_temp.sugg('NP27', pg_temp.id('NP27-av')) ->> 'cas', 'proposition', 'NP-27 (161) : une facture qui ne compte pas encore se propose');
   perform pg_temp.doit_echouer(format('select public.suggerer_negociation(%L, %L, %L)', pg_temp.id('NP1'), pg_temp.fa('NP1', pg_temp.jd(-1, 6, 12), 208), pg_temp.jd(-1, 6, 13)), 'date_facture_differente');
   perform pg_temp.doit_echouer(format('select public.suggerer_negociation(%L, null, %L)', pg_temp.id('NP1'), pg_temp.jd(-1, 9, 19)), 'aucun_achat_depuis');
   perform pg_temp.doit_echouer(format('select public.suggerer_negociation(%L, null, null, 0)', pg_temp.id('NP1')), 'prix_invalide');
@@ -391,12 +392,11 @@ begin
   perform pg_temp.egal((o ->> 'decision_id')::uuid || '|' || (o ->> 'deja_ouverte'), v_id || '|true', 'NP-11 : la même négociation, déjà ouverte');
   perform pg_temp.egal(pg_temp.nb('NP11'), '1/1 1/1 1/1', 'NP-11 : son carnet naît au geste');
 
-  -- NP-12 : un résultat est déjà noté, prix inchangé.
+  -- NP-12 (161) : un résultat est déjà noté, prix inchangé : une NOUVELLE négociation (détail : test 161, FN-10).
   o := pg_temp.ouvrir_a('NP12', pg_temp.fa('NP12', pg_temp.jd(-1, 9, 18), 520));
   perform public.noter_resultat_decision((o ->> 'decision_id')::uuid, 'obtenu', 100, null, null, current_setting('app.utilisateur'));
-  v_avant := pg_temp.etat('NP12') || pg_temp.photo('NP12');
-  perform pg_temp.egal(pg_temp.detail_de(format('select pg_temp.ouvrir_a(%L, %L)', 'NP12', pg_temp.fa('NP12', pg_temp.jd(-1, 9, 18), 520))), 'negociation_terminee', 'NP-12 : déjà un résultat : refus clair');
-  perform pg_temp.egal(pg_temp.etat('NP12') || pg_temp.photo('NP12'), v_avant, 'NP-12 : rien d''écrit');
+  perform pg_temp.egal(pg_temp.ouvrir_a('NP12', pg_temp.fa('NP12', pg_temp.jd(-1, 9, 18), 520)) ->> 'deja_ouverte', 'false', 'NP-12 : déjà un résultat : une nouvelle négociation');
+  perform pg_temp.egal(pg_temp.nb('NP12'), '2/1 2/2 2/1', 'NP-12 : l''ancienne est gardée, à l''historique');
 
   -- NP-13 : le prix a bougé depuis l'affichage.
   v_avant := pg_temp.etat('NP13');
@@ -410,12 +410,10 @@ begin
   perform pg_temp.doit_echouer(format('select public.ouvrir_negociation(null, null, null, null, null, null, null, null, null, %L)', 'achats-marqa@exemple.test'), 'demande_incoherente');
   perform pg_temp.doit_echouer(format('select public.ouvrir_negociation(null, null, null, %L, 110, null, null, null, null, %L)', gen_random_uuid(), 'achats-marqa@exemple.test'), 'ligne_introuvable');
 
-  -- NP-27 : une facture qui ne compte pas encore, puis une facture rejetée : rien ne s'ouvre.
+  -- NP-27 : une facture rejetée : rien ne s'ouvre. (Une facture qui ne compte pas encore s'ouvre depuis 161 : test 161, FN-1.)
   v_avant := pg_temp.etat('NP27');
-  perform pg_temp.egal(pg_temp.detail_de(format('select pg_temp.ouvrir_l(%L, 110)', pg_temp.lig(pg_temp.id('NP27-av')))), 'facture_sans_cet_article', 'NP-27 : facture « à valider » : refus du réglage');
-  perform pg_temp.egal(pg_temp.etat('NP27'), v_avant, 'NP-27 : et rien n''est ouvert (la décision que 052 venait de créer est annulée)');
   perform public.rejeter_facture(pg_temp.id('NP27-rej'), 'erreur', 'Facture inventée rejetée', null, 'acceptee', current_setting('app.utilisateur'));
-  perform pg_temp.egal(pg_temp.detail_de(format('select pg_temp.ouvrir_l(%L, 110)', pg_temp.lig(pg_temp.id('NP27-rej')))) <> 'ok', true, 'NP-27 : ligne d''une facture rejetée : refus');
+  perform pg_temp.egal(pg_temp.detail_de(format('select pg_temp.ouvrir_l(%L, 110)', pg_temp.lig(pg_temp.id('NP27-rej')))), 'facture_rejetee', 'NP-27 : ligne d''une facture rejetée : refus');
   perform pg_temp.egal(pg_temp.etat('NP27'), v_avant, 'NP-27 : rien n''est ouvert');
   perform pg_temp.egal(pg_temp.ecarts(), 0, 'NP-27 : la vue de contrôle reste vide');
 end $$;
@@ -493,6 +491,7 @@ begin
   perform pg_temp.egal(to_regprocedure('public.regler_reference_negociation(uuid, uuid, date, numeric, text, text, uuid)') is not null, true, 'NP-15 : et rien d''autre');
 end $$;
 \ir ../migrations/156_negociation_porte.sql
+\ir ../migrations/161_negocier_facture_non_rejetee.sql
 select pg_temp.entrer('espace-a', 'migration');
 do $$
 begin

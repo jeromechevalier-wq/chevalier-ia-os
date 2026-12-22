@@ -181,12 +181,12 @@ describe('156 : proposer, ouvrir et régler une négociation par la porte', () =
   });
 
   test('NP-19 chaque refus de la base a sa phrase en français, sans code ni texte de la base', async () => {
-    const sql = ['156_negociation_porte.sql', '137_carnets_hausses.sql', '060_negocier_tout_article.sql', '052_a_negocier.sql'];
+    const sql = ['156_negociation_porte.sql', '161_negocier_facture_non_rejetee.sql', '161_negocier_facture_non_rejetee.sql', '052_a_negocier.sql'];   // 161 redéfinit trois fonctions
     const detailsDe = (fichier, fonctions) => {
       const texte = lireMigration(fichier);
       return fonctions.flatMap((nom) => { const i = texte.indexOf(`function public.${nom}(`); assert.ok(i > 0, nom); return [...texte.slice(i, texte.indexOf('end $$;', i)).matchAll(/detail = '(\w+)'/g)].map((m) => m[1]); });
     };
-    const details = new Set([...detailsDe(sql[0], ['suggerer_negociation', 'ouvrir_negociation']), ...detailsDe(sql[1], ['regler_reference_negociation']),
+    const details = new Set([...detailsDe(sql[0], ['ouvrir_negociation']), ...detailsDe(sql[1], ['negociation_achats_article', 'suggerer_negociation', 'regler_reference_negociation']),
       ...detailsDe(sql[2], ['decider_hausse']), ...detailsDe(sql[3], ['mettre_a_negocier_ligne']), 'facture_rejetee', 'carnet_non_refait']);
     details.delete('decision_inconnue');   // la décision est écrite par la base elle-même (« a_negocier ») : ce refus ne peut pas sortir d'ici
     assert.ok(details.size >= 17, [...details].join(','));
@@ -202,7 +202,7 @@ describe('156 : proposer, ouvrir et régler une négociation par la porte', () =
     const date = await agir(monter({ base: leve(erreurPg('P0001', 'aucun_achat_depuis')) }), 'regler_reference_negociation', { decision_id: DEC, date_reference: '2026-09-19' });
     assert.equal(date.json().message, 'Aucun achat de cet article depuis le 19/09/26.');
     assert.equal(phraseAucunAchatDepuis(undefined), 'Aucun achat de cet article depuis cette date.');
-    assert.equal(REFUS_NEGOCIATION.facture_sans_cet_article[1], 'Cette facture ne compte pas encore, ou ne porte pas cet article : choisis-en une autre.');
+    assert.equal(REFUS_NEGOCIATION.facture_sans_cet_article[1], 'Cette facture ne peut pas servir à négocier cet article : choisis-en une autre.');
     // Une erreur inattendue : la phrase générale, jamais le texte de la base.
     const autre = await agir(monter({ base: leve(erreurPg('XX000')) }), 'ouvrir_negociation');
     assert.deepEqual([autre.statut, autre.json().message], [500, MESSAGE_SOUCI]);
@@ -277,5 +277,30 @@ describe('156 : le texte de la migration (les tests SQL ne tournent pas dans la 
     const retour = readFileSync(new URL('../outils/base/scripts/156-revenir.sql', import.meta.url), 'utf8').split('\n').filter((l) => l.trim() && !l.startsWith('--'));
     assert.equal(retour.length, 2);
     for (const l of retour) assert.match(l, /^drop function if exists public\.(ouvrir|suggerer)_negociation\(/);
+  });
+});
+
+describe('161 : toute facture non rejetée peut partir en négociation', () => {
+  const sans = (fichier) => readFileSync(new URL(`../outils/base/${fichier}`, import.meta.url), 'utf8').split('\n').map((l) => l.replace(/--.*$/, '')).join('\n');
+  const corps = (texte, nom) => { const i = texte.indexOf(`function public.${nom}(`); assert.ok(i > 0, nom); return texte.slice(i, texte.indexOf('end $$;', i)); };
+  const code = sans('migrations/161_negocier_facture_non_rejetee.sql');
+  test('FN-1 la porte ne demande plus « acceptee » ; seule une facture rejetée est refusée, avec son mot', () => {
+    for (const nom of ['negociation_achats_article', 'suggerer_negociation', 'regler_reference_negociation']) assert.doesNotMatch(corps(code, nom), /accept[eé]e/i, nom);
+    assert.match(corps(code, 'negociation_achats_article'), /= 'refusee'[^;]+then\s+raise exception [^;]+detail = 'facture_rejetee'/);
+    for (const k of ['facture_sans_cet_article', 'negociation_terminee']) assert.doesNotMatch(REFUS_NEGOCIATION[k][1], /accept|compte pas/i, k);
+  });
+  test('FN-3 seuls les carnets de négociation changent de calcul ; aucune table, aucune vue, aucun « security definer »', () => {
+    assert.match(corps(code, 'refaire_carnets_article'), /case when r\.sorte = 'negociation' then v_negociation else v_achats end/);
+    assert.doesNotMatch(code, /function public\.(carnets_achats_article|carnets_calculer|mettre_a_negocier_ligne)\(p_\w+ \w+/);
+    assert.doesNotMatch(code, /security\s+definer|\bdelete\b|\btruncate\b|create\s+(table|or replace view|view)|alter\s+table/i);
+    assert.deepEqual([...code.matchAll(/\bto (\w+);/g)].map((m) => m[1]), ['porte']);
+  });
+  test('FN-8 le retour arrière remet mot pour mot les dix corps d’avant', () => {
+    const retour = sans('scripts/161-revenir.sql');
+    const avant = { '060_negocier_tout_article': ['decider_hausse'], '156_negociation_porte': ['suggerer_negociation'], '146_carnets_reprise_par_espace': ['carnets_passage_du_jour'],
+      '137_carnets_hausses': ['regler_reference_negociation', 'refaire_carnets_article', 'carnets_refaire_factures', 'carnets_apres_ajout', 'carnets_apres_modification', 'carnets_apres_lien', 'carnets_apres_lien_modifie'] };
+    for (const [fichier, noms] of Object.entries(avant)) for (const nom of noms) assert.equal(corps(retour, nom), corps(sans(`migrations/${fichier}.sql`), nom), nom);
+    const refaites = [...code.matchAll(/create or replace function public\.(\w+)/g)].map((m) => m[1]).filter((n) => !/^negociation_/.test(n));
+    assert.deepEqual(refaites.sort(), Object.values(avant).flat().sort());
   });
 });

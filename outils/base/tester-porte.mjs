@@ -1737,13 +1737,14 @@ try {
     const ag = admin(`select id from public.etablissements_fournisseur where fournisseur_id = '${i6.four}' and archive_le is null order by id limit 1`);
     const chantier = admin("select id from public.chantiers where espace_id = 'esp-a' and statut = 'en_cours' order by id limit 1");
     const jour = (n) => admin(`select ((now() at time zone 'Europe/Paris')::date - ${n})::text`);
-    const acheter = async (numero, date, quantite, prix) => {
+    const acheter = async (numero, date, quantite, prix, compte = true) => {
       const f = await appel('POST', '/rest/v1/factures?select=id', { ...N, Prefer: 'return=representation' }, { fournisseur: 'Fournisseur MARQI', numero, date_facture: date, montant_ht: quantite * prix, montant_tva: 0,
         montant_ttc: quantite * prix, extraction: { numero, fournisseur: { siren } } });
       assert.equal(f.statut, 201, JSON.stringify(f.json));
       const l = await appel('POST', '/rest/v1/rpc/remplacer_lignes_facture', N, { p_facture_id: f.json[0].id, p_qui: 'n8n', p_lignes: [
         { reference_fournisseur: 'REF-NP-1', designation: 'Ciment essai NP', quantite, unite: 'sac', prix_unitaire_ht: prix, montant_ht: quantite * prix, taux_tva: 20 }] });
       assert.equal(l.statut, 200, JSON.stringify(l.json));
+      if (!compte) return f.json[0].id;
       const a = await achats.executer({ voie: 'navigateur', email: 'lea@exemple.fr' }, { action: 'accepter_facture', facture_id: f.json[0].id, etablissement_id: ag, chantier_id: chantier });
       assert.equal(a.ok, true);
       return f.json[0].id;
@@ -1770,6 +1771,16 @@ try {
     const regle = await appel('POST', '/action/regler_reference_negociation', NAV('lea'), { decision_id: o.json.decision_id, facture_id: f3, prix_reference: 98, origine_prix: 'prix_convenu' });
     assert.deepEqual([regle.statut, regle.json.prix_reference, regle.json.origine_reference, regle.json.total_euros], [200, 98, 'prix_convenu', 42], JSON.stringify(regle.json));
     assert.equal(admin(`select string_agg(distinct decide_par || '/' || par_ou, ',') from public.negociations_references where decision_id = '${o.json.decision_id}'`), 'lea@exemple.fr/ecran');
+    // 161 : une facture qui ne compte pas encore se choisit et entre dans l'avoir ; rejetée, elle en sort et elle est refusée avec sa phrase.
+    const f4 = await acheter('NP-4', jour(10), 1, 104, false);
+    admin(`select set_config('app.espace_id', 'esp-a', false), set_config('app.utilisateur', 'lea@exemple.fr', false), set_config('app.par_ou', 'robot:routine', false); select public.relier_lignes_en_attente(200)`);
+    const attente = await appel('POST', '/action/regler_reference_negociation', NAV('lea'), { decision_id: o.json.decision_id, facture_id: f4, date_reference: jour(30) });
+    assert.deepEqual([attente.statut, attente.json.facture_id, attente.json.prix_reference, attente.json.total_euros], [200, f4, 100, 32], JSON.stringify(attente.json));
+    admin(`select set_config('app.espace_id', 'esp-a', false), set_config('app.utilisateur', 'lea@exemple.fr', false), set_config('app.par_ou', 'ecran', false); select public.rejeter_facture('${f4}', 'erreur', 'Facture inventée rejetée', null, 'a_valider', 'lea@exemple.fr')`);
+    const refus = await appel('POST', '/action/regler_reference_negociation', NAV('lea'), { decision_id: o.json.decision_id, facture_id: f4 });
+    assert.deepEqual([refus.statut, refus.json.code], [409, 'facture_rejetee'], JSON.stringify(refus.json));
+    const remis = await appel('POST', '/action/regler_reference_negociation', NAV('lea'), { decision_id: o.json.decision_id, facture_id: f3 });
+    assert.deepEqual([remis.statut, remis.json.total_euros], [200, 28], JSON.stringify(remis.json));
     for (const nom of ['v_carnets_hausses', 'v_carnets_hausses_fournisseurs', 'v_carnets_hausses_mois', 'v_carnets_negociations', 'carnets_hausses_lignes']) {
       const r = await appel('GET', `/rest/v1/${nom}?select=*`, NAV('lea'));
       assert.equal(r.statut, 200, `${nom} : ${JSON.stringify(r.json).slice(0, 200)}`);

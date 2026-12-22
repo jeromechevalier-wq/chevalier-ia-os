@@ -235,6 +235,7 @@ reset role;
 
 -- ------------------------------------------------------------------ 7 : rejeu, retour arrière, rejeu
 \ir ../migrations/060_negocier_tout_article.sql
+\ir ../migrations/161_negocier_facture_non_rejetee.sql
 do $$ begin
   perform pg_temp.egal(pg_temp.fonction_dec(), (select f from def_depart), '1.7 : 060 rejouée : la fonction et ses droits sont identiques');
 end $$;
@@ -252,6 +253,7 @@ begin
   perform pg_temp.doit_echouer(format('select public.decider_hausse(%L, %L, %L, %s, %L)', pg_temp.id(e || '/ART-BAIS'), 'a_negocier', v_d, v_p, 'achats-marqa@exemple.test'), 'pas_en_hausse');
 end $$;
 \ir ../migrations/060_negocier_tout_article.sql
+\ir ../migrations/161_negocier_facture_non_rejetee.sql
 do $$ begin
   perform pg_temp.egal(pg_temp.fonction_dec(), (select f from def_depart), '1.7 : 060 rejouée après le retour : tout revient');
 end $$;
