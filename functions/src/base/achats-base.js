@@ -244,6 +244,24 @@ export const REFUS_REJET = Object.freeze({
   qui_obligatoire: [403, 'Ce geste demande une personne.'],
 });
 /**
+ * 143 (corriger sans rouvrir, PR 1) : changer l'agence d'une facture dont l'agence est validée. Les refus de la base, une phrase chacun (aucun code montré).
+ * ligne_sans_designation (phrase avec le numéro de la ligne) et rattachement_impossible : les phrases communes.
+ */
+export const MESSAGE_CHANGER_AGENCE_PAS_INSTALLE = 'Changer l’agence d’une facture validée n’est pas encore installé dans la base de cette maison.';
+export const REFUS_CHANGER_AGENCE = Object.freeze({
+  voie_refusee: [403, 'L’agence d’une facture se change à l’écran ou par l’assistant d’une personne.'],
+  qui_obligatoire: [403, 'Ce geste demande une personne.'],
+  agence_obligatoire: [400, 'Choisis la nouvelle agence.'],
+  agence_pas_encore_validee: [409, 'L’agence de cette facture n’est pas encore validée : choisis-la dans la fiche.'],
+  facture_rejetee: [409, 'Cette facture est rejetée : annule d’abord le rejet.'],
+  a_change: [409, 'Cette facture vient de changer : recharge la page.'],
+  meme_agence: [409, 'C’est déjà l’agence de cette facture.'],
+  agence_introuvable: [409, 'Cette agence n’existe pas : choisis-en une autre.'],
+  agence_inactive: [409, 'Cette agence n\'est plus active.'],
+  iban_faux_ailleurs_non_confirme: [409, 'Cet IBAN a été déclaré faux pour un autre fournisseur : l’agence n’a pas été changée.'],
+  doublon_meme_numero: [409, 'Une autre facture de ce fournisseur porte déjà ce numéro : l’agence n’a pas été changée.'],
+});
+/**
  * 121 (A1a) : saisir une facture fournisseur « à la main » (sans PDF d'abord) et refuser « c'est la même facture ». Refus de la base en français (aucun code montré).
  * AVERTISSEMENTS_SAISIE_MAIN : la liste fermée des avertissements rendus (jamais un texte inventé par la base).
  */
@@ -407,6 +425,15 @@ const DEFINITIONS = Object.freeze({
   relier_chantier: Object.freeze({
     fonction: 'relier_facture_chantier', personne: true,
     cles: Object.freeze({ facture_id: 'uuid', chantier_id: 'uuid' }), args: (d) => ({ p_facture_id: d.facture_id, p_chantier_id: d.chantier_id }),
+  }),
+  // 143 (corriger sans rouvrir) : changer l'agence d'une facture dont l'agence est validée, sans la rouvrir (la décision, le chantier et les affectations ne bougent pas).
+  // Une personne seulement (n8n refusé : personne). `ancienne_agence_id` = l'agence que l'appelant a lue juste avant ; absente : refusée ICI (a_change), avant la base.
+  // Base sans 143 : « pas encore installé ». Réponse en LISTE BLANCHE (reponseChangementAgence).
+  changer_agence: Object.freeze({
+    fonction: 'changer_agence_facture', personne: true, rendChangementAgence: true, pasInstalle: MESSAGE_CHANGER_AGENCE_PAS_INSTALLE,
+    cles: Object.freeze({ facture_id: 'uuid', ancienne_agence_id: 'uuid?', agence_id: 'uuid' }),
+    obligatoires: Object.freeze({ ancienne_agence_id: 'a_change' }),
+    args: (d) => ({ p_facture_id: d.facture_id, p_ancienne_agence_vue: d.ancienne_agence_id, p_agence_id: d.agence_id }),
   }),
   // A32 (026) : remplacer le chantier d'une facture acceptée déjà reliée, sans la rouvrir (la décision ne bouge pas). Une personne seulement.
   // A66 (034) : `ancien_chantier_id` = le chantier que l'appelant a lu juste avant ; absent ou null : refusé ICI (ancien_chantier_obligatoire), avant la base ;
@@ -797,6 +824,7 @@ export const ACTIONS_ACHATSBASE_A_BLANC = Object.freeze([
   'affecter_facture', // 100 (AF1)
   'retirer_nom_chantier_lu', // 136 (AF5a)
   'rejeter_facture', 'annuler_rejet_facture', // 113 (spec 10)
+  'changer_agence', // 143 (corriger sans rouvrir)
   'saisir_facture_main', 'refuser_meme_facture', // 121 (A1a)
   'confirmer_meme_facture', 'trancher_ecart_saisie_facture', // 128 (A1b)
   'accepter_hausses', // 118 (NG1)
@@ -898,6 +926,7 @@ const DETAILS_PAR_ACTION = Object.freeze({
   retirer_nom_chantier_lu: REFUS_NOM_CHANTIER_LU, // 136
   rejeter_facture: REFUS_REJET, // 113
   annuler_rejet_facture: REFUS_REJET, // 113
+  changer_agence: REFUS_CHANGER_AGENCE, // 143
   saisir_facture_main: REFUS_SAISIE_MAIN, // 121
   refuser_meme_facture: REFUS_SAISIE_MAIN, // 121
   confirmer_meme_facture: REFUS_MEME_OUI, // 128
@@ -1150,6 +1179,7 @@ function reponseDe(def, rendu) {
   if (def.rendHausses) return reponseHausses(rendu); // 118
   if (def.rendAffectation) return reponseAffectation(rendu); // 100 : la base rend un objet (jsonb)
   if (def.rendRejet) return reponseRejet(rendu); // 113
+  if (def.rendChangementAgence) return reponseChangementAgence(rendu); // 143
   if (def.rendSaisieMain) return reponseSaisieMain(rendu); // 121
   if (def.rendMemeOui) return reponseMemeOui(rendu); // 128
   if (def.rendTrancherEcart) return reponseTrancherEcart(rendu); // 128
@@ -1233,6 +1263,19 @@ export function reponseTrancherEcart(rendu) {
   if (CHOIX_ECART_SAISIE.includes(rendu.choix)) r.choix = rendu.choix;
   const permis = ['date_facture', 'montant_ht', 'montant_tva', 'montant_ttc'];
   r.champs_remis = Array.isArray(rendu.champs_remis) ? [...new Set(rendu.champs_remis.filter((x) => permis.includes(x)))] : [];
+  return r;
+}
+/**
+ * 143 : la réponse de changer_agence_facture en LISTE BLANCHE : ancienne_agence_id et agence_id (uuid), fournisseur_change (booléen), lignes_rattachees et
+ * suivis_en_cours (entiers >= 0), avertissements (codes simples). Jamais une valeur inventée : une valeur de mauvaise forme est absente (ou 0 / false / []).
+ */
+export function reponseChangementAgence(rendu) {
+  const r = { ok: true };
+  if (!objetSimple(rendu)) return r;
+  for (const k of ['ancienne_agence_id', 'agence_id']) if (typeof rendu[k] === 'string' && UUID.test(rendu[k])) r[k] = rendu[k].toLowerCase();
+  r.fournisseur_change = rendu.fournisseur_change === true;
+  for (const k of ['lignes_rattachees', 'suivis_en_cours']) r[k] = Number.isSafeInteger(rendu[k]) && rendu[k] >= 0 ? rendu[k] : 0;
+  r.avertissements = Array.isArray(rendu.avertissements) ? [...new Set(rendu.avertissements.filter((x) => typeof x === 'string' && /^[a-z0-9_]{1,64}$/.test(x)))] : [];
   return r;
 }
 /** 113 : la réponse de rejeter_facture en LISTE BLANCHE : statut (refusee), ancien_statut (a_valider | acceptee), suivis_en_cours (entier >= 0). */
@@ -1322,7 +1365,12 @@ export function creerServiceAchatsBase({ lireConfiguration, ouvrirConnexion, est
     // A66 : une clé facultative pour la forme ('uuid?') mais obligatoire pour l'action : refus avec son propre code, avant la base.
     if (def.obligatoires) {
       const manquante = Object.keys(def.obligatoires).find((k) => d[k] === undefined || d[k] === null);
-      if (manquante) { const code = def.obligatoires[manquante]; refuser(new ErreurPorte(DETAILS_REFUS[code][0], code, DETAILS_REFUS[code][1])); }
+      if (manquante) {
+        const code = def.obligatoires[manquante];
+        // 143 : la phrase propre à l'action d'abord (changer_agence : a_change), sinon la carte commune.
+        const carte = Object.hasOwn(DETAILS_PAR_ACTION, action) && Object.hasOwn(DETAILS_PAR_ACTION[action], code) ? DETAILS_PAR_ACTION[action][code] : DETAILS_REFUS[code];
+        refuser(new ErreurPorte(carte[0], code, carte[1]));
+      }
     }
 
     // 2. Qui : jamais lu dans la demande.
@@ -1398,7 +1446,7 @@ export function creerServiceAchatsBase({ lireConfiguration, ouvrirConnexion, est
         }
         const r = sqlRpc(def.fonction, { ...def.args(d, prepare), ...parQui }, cat);
         const res = await cx.interroger(r.sql, r.valeurs);
-        return def.rend || def.rendCorrection || def.rendAppel || def.rendHausses || def.rendAffectation || def.rendRejet || def.rendAnnulationRejet || def.rendSaisieMain || def.rendMemeOui || def.rendTrancherEcart ? resultatRpc(r.forme, res?.rows ?? []) : null;
+        return def.rend || def.rendCorrection || def.rendAppel || def.rendHausses || def.rendAffectation || def.rendRejet || def.rendChangementAgence || def.rendAnnulationRejet || def.rendSaisieMain || def.rendMemeOui || def.rendTrancherEcart ? resultatRpc(r.forme, res?.rows ?? []) : null;
       });
     } catch (e) {
       refuser(traduireErreurAchats(e, action, d));

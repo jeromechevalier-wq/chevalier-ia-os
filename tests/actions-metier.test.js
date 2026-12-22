@@ -214,6 +214,7 @@ describe('A6 les actions par la porte (Cloud SQL) ou le webhook (Supabase) ; plu
       'affecter_facture', // + AF3b (étape « Chantiers » de la fiche d'une facture, porte seulement)
       'retirer_nom_chantier_lu', // + AF5a (136 : Réglages › Achats › « Noms de chantiers lus », porte seulement)
       'rejeter', 'annuler_rejet', // + 113 (spec 10, écran PR 10c : rejeter une facture, annuler le rejet ; porte seulement)
+      'changer_agence', // + 143 (corriger sans rouvrir : changer l'agence d'une facture validée ; porte seulement)
     ]); // + 052 + 053 (voir AN-A1)
   });
 
