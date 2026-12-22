@@ -165,6 +165,26 @@ test('5 la facture imprime les deux prix : « Prix un. » et « Prix net » comm
   await capture(page, '5-deux-prix');
 });
 
+// B5 (22/12/2026) : un fournisseur dont chaque rangée datée ouvre une livraison sans numéro imprimé, et dont les taxes gardent leur quantité et leur prix imprimés (valeurs inventées).
+const LIVRAISONS = [{ type: 'LIV', numero: '08/01 - LIEU EXEMPLE', date: '2026-01-08', commande: null, chantier: 'LIEU EXEMPLE', libelle_chantier: 'Lieu', premiere_ligne: 1, derniere_ligne: 1 },
+  { type: 'LIV', numero: '12/01 - AUTRE LIEU', date: '2026-01-12', commande: null, chantier: 'AUTRE LIEU', libelle_chantier: 'Lieu', premiere_ligne: 2, derniere_ligne: 2 }];
+test('B5 livraisons sans numéro : « Livraison du jj/mm · Lieu : … » ; taxes : quantité et prix imprimés dans les cases Qté et Prix', async ({ page }) => {
+  const lignes = SIMPLES.map((l, i) => (i === 2 ? { ...l, reference_fournisseur: 'TXEX', designation: 'TAXES ESSAI' } : l));
+  await ouvrirA1(page, { lignesA1: lignes, retouches: { a1: { extraction: { bons: LIVRAISONS, lignes_lues: LUES, regle_fournisseur: 'durance', frais_imprimes: { 3: { quantite: 4, prix_unitaire_ht: 2 } } } } } });
+  await expect(page.locator('tr[data-role="bon"]')).toHaveText(['Livraison du 08/01 · Lieu : LIEU EXEMPLE', 'Livraison du 12/01 · Lieu : AUTRE LIEU', 'Autres lignes']);
+  await expect(page.locator('tr[data-ligne="3"] td[data-libelle="Qté"]')).toHaveText('4');
+  await expect(page.locator('tr[data-ligne="3"] td[data-libelle="Prix unitaire HT"]')).toContainText('2,00');
+  await aucunTableauCoupe(page);
+  await page.locator('table.tableau-lignes').scrollIntoViewIfNeeded();
+  await capture(page, 'B5-livraisons-et-taxes');
+});
+
+test('B5 une ligne de taxe SANS relevé imprimé s’affiche comme avant', async ({ page }) => {
+  await ouvrirA1(page, { lignesA1: SIMPLES, retouches: { a1: { extraction: { bons: LIVRAISONS, lignes_lues: LUES, regle_fournisseur: 'durance' } } } });
+  await expect(page.locator('tr[data-ligne="3"] td[data-libelle="Qté"]')).not.toHaveText('4');
+  await expect(page.locator('tr[data-ligne="3"] td[data-libelle="Prix unitaire HT"]')).not.toContainText('2,00');
+});
+
 test('5 autre fournisseur : aucune ligne sur les bons', async ({ page }) => {
   await ouvrirA1(page, { lignesA1: SIMPLES });
   await expect(page.locator('[data-role="bl-non-releve"]')).toHaveCount(0);

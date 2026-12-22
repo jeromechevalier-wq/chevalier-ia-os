@@ -216,6 +216,18 @@ export function lireRapportLot(texte) {
   return { lot: o.lot, factures };
 }
 
+/**
+ * La ligne du terminal d'UNE facture défaite (ou de son essai) : les VRAIS nombres de l'écriture (tous les cadres actifs archivés, ceux reposés en copie), puis leur détail.
+ * 22/12/2026 : l'ancienne ligne « à archiver 1 · à reposer 0 » cachait que l'écriture archivait les 28 cadres de la facture et en reposait 27.
+ */
+export function ligneDefaire(id, r) {
+  const n = (v) => Number(v) || 0;
+  const d = r?.dont_poses_du_lot === undefined ? ''
+    : ` (dont ${n(r.dont_poses_du_lot)} posé(s) par le lot) · à reposer en copie, nouveaux identifiants ${n(r.a_reposer)} (dont ${n(r.dont_archives_du_lot)} archivé(s) par le lot, `
+      + `${n(r.recrees_a_l_identique)} recréé(s) à l'identique)`;
+  return `${id} · ${r?.lecture}${r?.raison ? ` (${r.raison})` : ''} · à archiver ${n(r?.a_archiver)}${d || ` · à reposer ${n(r?.a_reposer)}`}${r?.sans_ligne ? ` · sans ligne ${r.sans_ligne}` : ''}`;
+}
+
 /** Le cadre proposé, ligne par ligne, pour le terminal : « nature position · classe · avant → proposé » (page et fractions de page ; aucun texte de la facture). */
 export function lignesDetail(detail) {
   const c = (x) => (x ? `p${x.page} (x ${x.x}, y ${x.y}, ${x.largeur} × ${x.hauteur})` : 'aucun');

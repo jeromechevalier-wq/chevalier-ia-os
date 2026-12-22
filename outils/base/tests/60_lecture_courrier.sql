@@ -218,7 +218,9 @@ create or replace function pg_temp.droits_lecture_attendus() returns text langua
       ('v_factures_affectees', 'SELECT'), ('v_affectation_lignes', 'SELECT'), ('factures', 'SELECT'),
       ('affectations_reparties', 'SELECT'), ('affectations_reparties', 'INSERT'),
       -- 139 (rapprochement des BL, PR A) : la lecture des BL scannés lit ses lectures et ses essais (l'ajout est par colonnes, plus bas).
-      ('achats_bl_lectures', 'SELECT'), ('achats_bl_lectures_commencees', 'SELECT')) v(t, d)
+      ('achats_bl_lectures', 'SELECT'), ('achats_bl_lectures_commencees', 'SELECT'),
+      -- 138 (A1a) : les déclencheurs des tables qu'il écrit (scan, lignes lues) ajoutent une demande dans la file des contrôles (ajout seul ; la garde refuse tout ajout direct).
+      ('factures_controles_a_refaire', 'INSERT')) v(t, d)
     -- colonnes (le droit sur une colonne rend aussi « vrai » à has_table_privilege seulement s'il couvre toute la table : ils n'y sont donc pas)
     union all select 'colonne:factures_scans.' || c || ':INSERT' from unnest(array['source_nom', 'source_ref', 'facture_id', 'fichier_path', 'piece_jointe', 'fournisseur', 'numero',
       'date_facture', 'montant_ht', 'montant_tva', 'montant_ttc', 'type_document', 'extraction', 'extraction_erreur',
@@ -266,6 +268,8 @@ create or replace function pg_temp.droits_lecture_attendus() returns text langua
       'factures_noter_reperes(uuid,jsonb,boolean)', 'liste_factures_natures_reperes()',
       -- 139 : la clé du numéro (colonne calculée) et les listes fermées de la lecture des BL (contraintes)
       'cle_bl(text)', 'liste_bl_lectures_origines()', 'liste_bl_lectures_gestes()', 'liste_bl_lectures_etats()', 'liste_bl_lectures_raisons()', 'liste_bl_essais_gestes()',
+      -- 138 (A1a) : les listes fermées du statut des contrôles (lues par la garde de la file).
+      'liste_controles_demandes()', 'liste_controles_etats()', 'liste_controles_portees()', 'liste_controles_raisons()', 'liste_controles_sources()',
       -- 140 : remplacer les lignes d'une facture relue par le code (voie robot:lecture seule : la fonction refuse toute autre voie) et le repère de la migration.
       'relecture_code_remplacer_lignes(uuid,jsonb,text)', 'relecture_code_toute_facture()']) f) s
 $$;
@@ -290,7 +294,7 @@ declare r record; v_essais int := 0; v_etat text;
   -- 100 (AF1) : affectations_achats lue par la garde des lignes lues (lecture seulement).
   v_lit text[] := array['factures_scans', 'factures_lectures_courrier', 'factures_identite', 'factures_decisions', 'factures_corrections', 'lignes_facture', 'lignes_facture_lues', 'lignes_facture_articles', 'contestations', 'decisions_hausses', 'lignes_facture_detail', 'lignes_facture_corrigees', 'affectations_achats', 'couts_ia', 'factures_reperes',  -- les deux derniers : 072, quelques colonnes
                      'v_factures_affectees', 'v_affectation_lignes', 'factures', 'affectations_reparties', 'achats_bl_lectures', 'achats_bl_lectures_commencees'];  -- 139 : lectures des BL  -- 108 : la répartition rangée ; 127 : factures_reperes (lue et ajoutée, voie robot:lecture)
-  v_ajoute text[] := array['factures_scans', 'factures_lectures_courrier', 'couts_ia', 'lignes_facture_lues', 'journal_modifications', 'factures_identite', 'lignes_facture_articles', 'affectations_reparties', 'factures_reperes', 'achats_bl_lectures', 'achats_bl_lectures_commencees'];  -- 139 : par colonnes, garde de voie  -- factures_identite : 069 ; lignes_facture_articles : 072 ; affectations_reparties : 108 (le cadenas refuse)
+  v_ajoute text[] := array['factures_scans', 'factures_lectures_courrier', 'couts_ia', 'lignes_facture_lues', 'journal_modifications', 'factures_identite', 'lignes_facture_articles', 'affectations_reparties', 'factures_reperes', 'achats_bl_lectures', 'achats_bl_lectures_commencees', 'factures_controles_a_refaire'];  -- 138 : la file (la garde refuse l'ajout direct)  -- 139 : par colonnes, garde de voie  -- factures_identite : 069 ; lignes_facture_articles : 072 ; affectations_reparties : 108 (le cadenas refuse)
 begin
   for r in select c.relname, c.relkind from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p', 'v', 'm') order by 1 loop
     begin

@@ -17,6 +17,9 @@ import { OUTILS_ACHATS, PROFILS_LECTURE_ACHATS, PROFILS_ECRITURE_ACHATS, essayer
 import { creerAssistantAchats } from '../functions/src/base/assistant-achats.js';
 import { COMPTES_BASE } from '../functions/src/base/acces-appel.js';
 import { fausseBase, cadre, pagesVides, CONFIG, stockageFaux, FOURNISSEUR, uuid } from './_refaire-cadres-base.js';
+import { voieEcriture } from '../functions/src/base/factures-reperes-refaire.js';
+import { ligneDefaire } from '../functions/src/base/factures-reperes-refaire-lot.js';
+import { existsSync } from 'node:fs';
 
 const ADMIN = 'administrateur@exemple.test';
 const racine = new URL('..', import.meta.url);
@@ -217,10 +220,13 @@ describe('B6a refaire les cadres : historique, défaire, budget, détail (relect
       lot: 'script:2030-01-02T00:00:00.000Z:89abcdef', lotDefait: ecrit.lot });
     const ecritures = base.ecritures.length;
     const e = await defaire(false);
-    assert.deepEqual([e.lecture, e.a_archiver, e.a_reposer], ['essai_defaire', 2, 1]);
+    // Les cadres posés (2) et archivés (1) par le lot, comme avant ; ET les vrais nombres de l'écriture (22/12/2026) : les 3 cadres actifs archivés, 2 reposés (1 ancien + 1 recréé).
+    assert.deepEqual([e.lecture, e.dont_poses_du_lot, e.dont_archives_du_lot], ['essai_defaire', 2, 1]);
+    assert.deepEqual([e.a_archiver, e.a_reposer, e.recrees_a_l_identique], [3, 2, 1]);
     assert.equal(base.ecritures.length, ecritures, 'l\'essai de défaire n\'écrit rien');
     const d = await defaire(true);
     assert.equal(d.lecture, 'defaite');
+    assert.deepEqual([d.archives, d.notes], [e.a_archiver, e.a_reposer], 'l\'écriture fait ce que l\'essai annonce');
     assert.deepEqual(base.actifs(id).map(geo).sort((a, b) => a.y - b.y), avant.sort((a, b) => a.y - b.y), 'les cadres sont comme avant le lot');
     assert.equal(base.journal.at(-1).apres.lot_defait, ecrit.lot);
     assert.equal(base.journal.at(-1).apres.quoi, 'cadres remis comme avant le lot');
@@ -326,5 +332,93 @@ describe('B6a refaire les cadres : historique, défaire, budget, détail (relect
       assert.equal(r.status, 2, `${a.join(' ')} : ${r.stderr}`);
       assert.ok(r.stderr.includes(attendu), `${attendu} / ${r.stderr}`);
     }
+  });
+});
+
+describe('Défaire : l\'essai dit la vérité ; le journal dit qui a lancé (premier usage réel, 22/12/2026)', () => {
+  const LOT = 'script:2030-01-01T00:00:00.000Z:0123abcd';
+  const faire = (base, id, niveau, liste, plus = {}) => refaireCadresFacture({ acces: creerAccesBase({ ouvrirConnexion: base.ouvrirConnexion }), config: CONFIG, stockage: stockageFaux,
+    factureId: id, niveau, qui: ADMIN, parOu: 'script', lot: LOT, lirePositions: pagesVides, reperer: () => liste, ...plus });
+  const defaire = (base, id, ecrit, ecrire) => defaireCadresFacture({ acces: creerAccesBase({ ouvrirConnexion: base.ouvrirConnexion }), config: CONFIG, factureId: id, poses: ecrit.poses,
+    archivesIds: ecrit.archives_ids, ecrire, qui: ADMIN, parOu: 'script', lot: 'script:2030-01-02T00:00:00.000Z:89abcdef', lotDefait: ecrit.lot });
+
+  test('DF2 essai du défaire = réel, lot « ajouter » (le cas mesuré : 1 cadre posé sur une facture qui en avait déjà) : mêmes nombres archivés et reposés', async () => {
+    const base = fausseBase();
+    const id = base.ajouterFacture({ lignes: 4 });
+    for (const p of [1, 2, 3]) base.poser(id, cadre('ligne', p, { y: p / 10 }));
+    const ecrit = await faire(base, id, 'ajouter', [1, 2, 3, 4].map((p) => cadre('ligne', p, { y: p / 10 })));
+    assert.deepEqual([ecrit.lecture, ecrit.poses.length, ecrit.archives_ids.length], ['rangee', 1, 0]);
+    const e = await defaire(base, id, ecrit, false);
+    assert.deepEqual([e.lecture, e.a_archiver, e.a_reposer, e.dont_poses_du_lot, e.dont_archives_du_lot, e.recrees_a_l_identique], ['essai_defaire', 4, 3, 1, 0, 3]);
+    assert.match(ligneDefaire(id, e), /à archiver 4 \(dont 1 posé\(s\) par le lot\) · à reposer en copie, nouveaux identifiants 3 \(dont 0 archivé\(s\) par le lot, 3 recréé\(s\) à l'identique\)/);
+    const d = await defaire(base, id, ecrit, true);
+    assert.deepEqual([d.lecture, d.archives, d.notes, d.a_archiver, d.a_reposer], ['defaite', 4, 3, 4, 3], 'mêmes nombres que l\'essai');
+    assert.deepEqual([d.poses.length, d.archives_ids.length], [3, 4]);
+    assert.equal(base.actifs(id).length, 3);
+  });
+
+  test('DF2 essai du défaire = réel même avec un cadre que la base ne repose pas (ligne d\'éco-contribution) : il n\'est pas compté dans « à reposer »', async () => {
+    const base = fausseBase();
+    const id = base.ajouterFacture({ lignes: 3, eco: [2] });
+    base.poser(id, cadre('ligne', 1, { y: 0.1 }));
+    base.poser(id, cadre('ligne', 2, { y: 0.2 }));   // un ancien cadre (lecture passée) sur la ligne d'éco-contribution
+    const ecrit = await faire(base, id, 'ajouter', [cadre('ligne', 1, { y: 0.1 }), cadre('ligne', 3, { y: 0.3 })]);
+    assert.equal(ecrit.poses.length, 1);
+    const e = await defaire(base, id, ecrit, false);
+    assert.deepEqual([e.a_archiver, e.a_reposer], [3, 1]);
+    const d = await defaire(base, id, ecrit, true);
+    assert.deepEqual([d.lecture, d.archives, d.notes], ['defaite', e.a_archiver, e.a_reposer]);
+    // Un refus n'écrit rien et le dit : 0 archivé, 0 reposé.
+    const n = base.ecritures.length;
+    const r = await defaire(base, id, ecrit, true);
+    assert.deepEqual([r.lecture, r.a_archiver, r.a_reposer], ['deja_change', 0, 0]);
+    assert.equal(base.ecritures.length, n);
+  });
+
+  test('DF6 journal : la personne de --qui (qui ET lance_par), le canal (« script ») et le lot, sur refaire ET sur défaire ; plus « robot:lecture » à la place de la personne', async () => {
+    const base = fausseBase();
+    const id = base.ajouterFacture({ lignes: 2 });
+    base.poser(id, cadre('ligne', 1, { y: 0.1 }));
+    const ecrit = await faire(base, id, 'ajouter', [cadre('ligne', 1, { y: 0.1 }), cadre('ligne', 2, { y: 0.2 })]);
+    await defaire(base, id, ecrit, true);
+    assert.equal(base.journal.length, 2);
+    for (const [j, quoi] of [[base.journal[0], 'cadres refaits'], [base.journal[1], 'cadres remis comme avant le lot']]) {
+      assert.equal(j.apres.quoi, quoi);
+      assert.equal(j.qui, ADMIN, `${quoi} : qui = la personne`);
+      assert.equal(j.utilisateur, ADMIN, `${quoi} : la base écrit au nom de la personne (qui du journal automatique, archive_par)`);
+      assert.deepEqual([j.role, j.parOu], ['robot_lecture', 'robot:lecture'], `${quoi} : la voie technique reste celle de la lecture des factures (garde de la base)`);
+      assert.equal(j.apres.lance_par, ADMIN);
+      assert.equal(j.apres.demandee_par_ou, 'script');
+    }
+    assert.equal(base.journal[0].apres.lot, LOT);
+    assert.deepEqual([base.journal[1].apres.lot, base.journal[1].apres.lot_defait], ['script:2030-01-02T00:00:00.000Z:89abcdef', LOT]);
+    // L'écran et l'assistant : la personne contrôlée, comme avant.
+    const b2 = fausseBase();
+    const id2 = b2.ajouterFacture({ lignes: 1 });
+    await creerServiceRefaireCadres({ lireConfiguration: async () => CONFIG, ouvrirConnexion: b2.ouvrirConnexion, stockage: stockageFaux, comptes: [ADMIN], lirePositions: pagesVides,
+      reperer: () => [cadre('ligne', 1)] }).executer({ voie: 'navigateur', email: ADMIN }, { action: ACTION_REFAIRE_CADRES, facture_id: id2, niveau: 'ajouter' });
+    assert.deepEqual([b2.journal[0].qui, b2.journal[0].utilisateur, b2.journal[0].apres.lance_par, b2.journal[0].apres.demandee_par_ou], [ADMIN, ADMIN, ADMIN, 'ecran']);
+  });
+
+  test('DF6 sans e-mail de la personne, aucune écriture : voieEcriture refuse « robot:lecture », un texte vide, un nom sans @', async () => {
+    assert.deepEqual({ ...voieEcriture(' Administrateur@Exemple.test ') }, { voie: 'robot_lecture', utilisateur: ADMIN });
+    for (const q of ['robot:lecture', '', 'n8n', undefined, 'a@b']) assert.throws(() => voieEcriture(q), TypeError, String(q));
+    const base = fausseBase();
+    const id = base.ajouterFacture({ lignes: 1 });
+    await assert.rejects(faire(base, id, 'ajouter', [cadre('ligne', 1)], { qui: 'robot:lecture' }), TypeError);
+    assert.deepEqual(base.ecritures, []);
+    await assert.rejects(defaireCadresFacture({ acces: creerAccesBase({ ouvrirConnexion: base.ouvrirConnexion }), config: CONFIG, factureId: id, poses: [], archivesIds: [], ecrire: true, qui: '' }), TypeError);
+  });
+
+  test('DF2 l\'aide (--help) dit en clair ce que fait « défaire » pour chaque niveau', () => {
+    const r = spawnSync(process.execPath, [new URL('outils/base/refaire-cadres-lot.mjs', racine).pathname, '--help'], { encoding: 'utf8', timeout: 20000 });
+    assert.equal(r.status, 0, r.stderr);
+    for (const morceau of ['ARCHIVE TOUS les cadres actifs', 'NOUVEAUX identifiants', 'lot « ajouter »', 'lot « deplacer »', 'lot « tout »', 'mêmes nombres que l\'écriture', 'qui = l\'e-mail donné par --qui'])
+      assert.ok(r.stdout.includes(morceau), morceau);
+  });
+
+  test('DF7 plateforme clients : la porte « refaire les cadres » n\'y existe pas (pas de dossier base/), rien à aligner', () => {
+    assert.equal(existsSync(new URL('functions-plateforme/src/base', racine)), false);
+    assert.ok(lire('.github/A-FAIRE.md').length > 0);
   });
 });
