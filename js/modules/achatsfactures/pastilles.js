@@ -1,7 +1,7 @@
 // Pastille de contrôle des cartes de factures (module Achats « Factures », 25/11/2026, PR 8a) : calcul PUR, sans appel réseau.
 // Une seule vérité : on appelle exactement `controlerFacture` (celle de l'écran Examiner) ; aucune règle n'est recopiée ici.
 // Les factures « liées » (doublon, IBAN du fournisseur) sont retrouvées dans la liste COMPLÈTE déjà chargée, avec les mêmes règles que l'écran Examiner.
-import { pointsAffiches, controlerFacture, factureDeFournisseurEssai, problemeLecture, sirenDe, PHRASE_PANNE, PHRASE_PAS_ENCORE_LUE, tvaUeDe, candidatsContenu, cleNomFournisseur, ibansReconnusDe, cleDoublon, numerosDe, ttcDateDeVoisine } from './controles.js';
+import { pointsAffiches, controlerFacture, factureDeFournisseurEssai, problemeLecture, sirenDe, PHRASE_PANNE, PHRASE_PAS_ENCORE_LUE, tvaUeDe, candidatsContenu, cleNomFournisseur, ibansReconnusDe, cleDoublon, numerosDe, ttcDateDeVoisine, numerosSansSiren } from './controles.js';
 import { TEXTES_NON_FACTURE, lecturePasFinie } from './logique.js';
 
 /** Nombre maximal de factures lues pour le même fournisseur : au-delà, l'historique est incomplet (contrôles « indisponibles », jamais verts). */
@@ -70,7 +70,23 @@ function indexerFournisseurs(toutes) {
     if (l.fournisseur_siren) (parSiren[l.fournisseur_siren] ??= []).push(l);
     else if (cleNomFournisseur(l.fournisseur)) (parNom[cleNomFournisseur(l.fournisseur)] ??= []).push(l);
   }
-  return { parSiren, parNom, doublon: new Map() };
+  return { parSiren, parNom, doublon: new Map(), parNumero: null };
+}
+/**
+ * FOU1 (22/12/2026) : les factures lues pour chaque numéro d'une facture sans SIREN (un groupe par numéro), réunies pour l'option `memesNumeroSansSiren`. Un groupe absent (lecture en
+ * échec) ou de 500 factures ou plus : null (contrôle non fait, jamais vert). La MÊME règle pour la liste, la fiche et l'assistant.
+ */
+export function reunirMemesNumero(groupes) {
+  if (groupes.some((g) => !Array.isArray(g) || g.length >= LIMITE_HISTORIQUE)) return null;
+  return [...new Map(groupes.flat().map((a) => [a.id, a])).values()];
+}
+/** FOU1 : les factures de toute la liste (avec ou sans SIREN) dont la clé est un des numéros de `f`. Index fait une fois, à la première facture sans SIREN (jamais de boucle n × n). */
+function memesNumeroDe(f, numeros, index, toutes) {
+  if (!index.parNumero) {
+    index.parNumero = new Map();
+    for (const a of toutes) if (a.numero_normalise) (index.parNumero.get(a.numero_normalise) ?? index.parNumero.set(a.numero_normalise, []).get(a.numero_normalise)).push(a);
+  }
+  return reunirMemesNumero(numeros.map((n) => (index.parNumero.get(n) ?? []).filter((a) => a.id !== f.id)));
 }
 /** Le groupe BRUT du fournisseur de `f` (même SIREN, sinon même nom), avant tout filtre : la clé de l'index du doublon. */
 const groupeDe = (f, index) => {
@@ -163,6 +179,9 @@ export function calculerPastilles(toutes, nombreLignes, complete, analysesLues, 
       // Contrôles 0 : fournisseur de 500 factures ou plus, liste complète : « Doublon » ne compare que les factures de même numéro (ou même TTC et même date), tirées de l'index.
       // « IBAN » et « Doublon probable » gardent la limite (null : gris, sans effet sur le vert). Liste incomplète : `memes` reste null pour tous (vraie limite).
       if (raison === 'trop' && (siren || tvaUeDe(f.extraction))) options.memesDoublon = memesDoublonDe(f, index, groupeDe(f, index));
+      // FOU1 : sans SIREN, les factures de toute la liste au même numéro ; liste incomplète : null (non fait).
+      const numeros = numerosSansSiren(f);
+      if (numeros.length) options.memesNumeroSansSiren = incomplete ? null : memesNumeroDe(f, numeros, index, toutes);
       // « Même contenu » : seulement quand l'écran a lu les lignes à comparer (`lignesContenu` : Map(identifiant → lignes), ou null si leur lecture a échoué : le contrôle est alors gris).
       if (lignesContenu !== undefined) options.contenu = { lignes: lignesContenu?.get(f.id) ?? [], lignesVoisines: lignesContenu, voisines, raison };
       if (nombreLignes === null) {
