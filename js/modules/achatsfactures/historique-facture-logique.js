@@ -80,7 +80,7 @@ export function dateHistorique(valeur, maintenant = new Date()) {
 // ------------------------------------------------------------------ les événements et le total
 const liste = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === 'string' && x.trim()) : typeof v === 'string' && v.startsWith('{') ? v.slice(1, -1).split(',').map((x) => x.replace(/^"|"$/g, '')).filter(Boolean) : []);
 const instant = (q) => { const t = new Date(q ?? '').getTime(); return Number.isFinite(t) ? t : 0; };
-const GENRES = new Set(['arrivee', 'lecture', 'relecture_fond', 'relecture_code', 'relecture_identite', 'essai_sans_resultat']);   // relecture_identite : migration 111
+const GENRES = new Set(['arrivee', 'lecture', 'relecture_fond', 'relecture_code', 'relecture_identite', 'relecture_depot', 'essai_sans_resultat']);   // relecture_identite : migration 111 ; relecture_depot : migration 151
 /** Les lignes de la vue → événements (le plus récent d'abord ; à égalité d'heure, le rang le plus grand d'abord). Une ligne d'un genre inconnu est ignorée (une brique future l'affichera). */
 export function evenementsHistorique(lignes) {
   return (Array.isArray(lignes) ? lignes : []).filter((l) => l && GENRES.has(l.genre)).map((l) => ({
@@ -91,7 +91,8 @@ export function evenementsHistorique(lignes) {
   })).sort((a, b) => (instant(b.quand) - instant(a.quand)) || (b.rang - a.rang));
 }
 /** Vrai quand l'événement est une lecture PAYÉE (décision du 15/12 : tous les appels payés comptent, essais ratés et lectures complétées par l'IA compris). */
-export const estLectureIa = (e) => (e.genre === 'lecture' && ['lue', 'echec', 'code_et_ia'].includes(e.resultat)) || e.genre === 'relecture_fond' || e.genre === 'relecture_identite' || e.genre === 'essai_sans_resultat';
+export const estLectureIa = (e) => (e.genre === 'lecture' && ['lue', 'echec', 'code_et_ia'].includes(e.resultat)) || e.genre === 'relecture_fond' || e.genre === 'relecture_identite'
+  || (e.genre === 'relecture_depot' && e.resultat === 'lue') || e.genre === 'essai_sans_resultat';
 /**
  * Le total d'une facture : l'argent vient de la vue de total (ligne absente = aucune ligne de coût) ; le nombre de lectures par l'IA se compte sur les événements.
  * `toutNonRelie` : la facture a des coûts connus, tous « non reliés », et aucune lecture n'a de coût relié (cas M9 : toutes les factures d'avant la migration).
@@ -142,10 +143,15 @@ export function ligneHistorique(e, { toutNonRelie = false } = {}) {
     return { texte: coutIa(e.coutEur) };
   };
   if (e.genre === 'relecture_code') return { texte: 'Relecture par notre code, sans IA', cout: { texte: coutIa(0) } };
-  if (e.genre === 'essai_sans_resultat') return { texte: { sans_resultat_fond: 'Relecture à fond sans résultat', sans_resultat_identite: 'Relecture du SIREN sans résultat' }[e.resultat] ?? 'Essai de lecture sans résultat', ...modele(), cout: cout() };
+  if (e.genre === 'essai_sans_resultat') return { texte: { sans_resultat_fond: 'Relecture à fond sans résultat', sans_resultat_identite: 'Relecture du SIREN sans résultat', sans_resultat_depot: 'Relecture du dépôt sans résultat' }[e.resultat] ?? 'Essai de lecture sans résultat', ...modele(), cout: cout() };
   if (e.genre === 'relecture_fond') return { texte: 'Relecture à fond par l’IA : ', mot: 'lue', etat: 'lue', ...modele(), cout: cout() };
   // Migration 111 : la relecture d'identité n'ajoute que le SIREN (et le SIRET) du fournisseur.
   if (e.genre === 'relecture_identite') return { texte: 'Relecture du SIREN par l’IA : ', mot: 'lue', etat: 'lue', ...modele(), cout: cout() };
+  // Migration 151 : la relecture du dépôt n'ajoute que le dépôt (l'endroit où la marchandise a été prise) ; par le code (0 €) ou par l'IA (modèle et coût).
+  if (e.genre === 'relecture_depot') {
+    if (e.resultat === 'lue') return { texte: 'Relecture du dépôt par l’IA : ', mot: 'lue', etat: 'lue', ...modele(), cout: cout() };
+    return { texte: 'Relecture du dépôt par notre code, sans IA', cout: { texte: coutIa(0) } };
+  }
   // genre « lecture »
   if (e.resultat === 'par_code') return { texte: 'Lecture par notre code, sans IA : ', mot: 'lue', etat: 'lue', sousLigne: 'Lu par notre code, sans appel à l’IA', cout: cout() };
   if (e.resultat === 'code_et_ia') return { texte: 'Lecture par notre code, complétée par l’IA : ', mot: 'lue', etat: 'lue', ...modele(), cout: cout() };
