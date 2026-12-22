@@ -409,7 +409,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     const controle = lirePrixSur(dn, f);
     if (!attendrePrix) void controle.then((prixLu) => appliquerPrix(prixLu, c));
     const siren = f.fournisseur_siren ?? sirenDe(f.extraction);
-    const [li, me, ch, ag, es, te, rp, qui, nc, co, nl, ir, ei, rj, rpr, cpt] = await Promise.allSettled([
+    const [li, me, ch, ag, es, te, rp, qui, nc, co, nl, ir, ei, rj, rpr, cpt, mn] = await Promise.allSettled([
       dn.listerLignes(f.id),
       siren ? dn.listerMemeFournisseur(siren, f.id) : tvaUeDe(f.extraction) && typeof dn.listerMemeTvaUe === 'function' ? dn.listerMemeTvaUe(tvaUeDe(f.extraction), f.fournisseur, f.id) : Promise.resolve([]),
       dn.listerChantiers(), dn.listerAgences(),
@@ -429,7 +429,9 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
       // PR 12c-2 : les repères (cadres du PDF) lus avec la page, une seule requête ; lecture manquante (table absente, panne) : liste vide, sans erreur ni nouvel essai.
       typeof dn.lireReperes === 'function' ? dn.lireReperes(f.id) : Promise.resolve(null),
       // A4 : « Cette facture compte … depuis le … » (vue 145) ; ne lève jamais (absente ou panne : « Depuis le – ⓘ »). Une facture rejetée n'en a pas besoin.
-      f.statut !== 'refusee' && typeof dn.lireComptage === 'function' ? dn.lireComptage(f.id) : Promise.resolve(null)]);
+      f.statut !== 'refusee' && typeof dn.lireComptage === 'function' ? dn.lireComptage(f.id) : Promise.resolve(null),
+      // FOU1 : facture sans SIREN : les factures de l'espace au même numéro (« Doublon ») ; undefined : rien à chercher ; en échec : null (contrôle non fait).
+      typeof dn.listerMemeNumero === 'function' ? dn.listerMemeNumero(f).catch((e) => { console.warn('Facture : lecture des factures de même numéro impossible', e?.code ?? e?.message); return null; }) : Promise.resolve(undefined)]);
     if (!vivant || n !== numeroLecture) return;
     if (attendrePrix) {
       const prixLu = await controle;
@@ -451,7 +453,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     // lecture en échec ou encore coupée : null (contrôle non fait, comme avant). Absente de l'accès : undefined (comme avant).
     const memesDoublon = me.status === 'fulfilled' && me.value === null && typeof dn.listerMemeCleDoublon === 'function' ? await dn.listerMemeCleDoublon(f).catch((e) => { console.warn('Facture : lecture ciblée du doublon impossible', e?.code ?? e?.message); return null; }) : undefined;
     if (!vivant || n !== numeroLecture) return;
-    d = { f, etatIa: val(ei), rejet: val(rj), comptage: val(cpt), contenu, correction, toutesLignes, natures: val(nl)?.parLigne instanceof Map ? val(nl) : { etat: 'absente', parLigne: new Map() }, lignes: correction?.lignes ? correction.lignes.filter((l) => !l.ligne_vide) : val(li), meme: voisinesLues, ...(memesDoublon !== undefined ? { memesDoublon } : {}), essais: val(es), tests: val(te), chantiers: val(ch), agences: val(ag), memeEnEchec: me.status === 'rejected', identite: val(qui), nomsCourts: val(nc), ibansReconnus: Array.isArray(val(ir)?.liste) ? val(ir).liste : [], reconnaissanceLisible: val(ir)?.lisible === true, reperes: indexerReperes(val(rpr), toutesLignes) };
+    d = { f, etatIa: val(ei), rejet: val(rj), comptage: val(cpt), contenu, correction, toutesLignes, natures: val(nl)?.parLigne instanceof Map ? val(nl) : { etat: 'absente', parLigne: new Map() }, lignes: correction?.lignes ? correction.lignes.filter((l) => !l.ligne_vide) : val(li), meme: voisinesLues, ...(memesDoublon !== undefined ? { memesDoublon } : {}), memesNumeroSansSiren: val(mn), essais: val(es), tests: val(te), chantiers: val(ch), agences: val(ag), memeEnEchec: me.status === 'rejected', identite: val(qui), nomsCourts: val(nc), ibansReconnus: Array.isArray(val(ir)?.liste) ? val(ir).liste : [], reconnaissanceLisible: val(ir)?.lisible === true, reperes: indexerReperes(val(rpr), toutesLignes) };
     // Le repère choisi ne vaut que pour une ligne encore affichée (lignes remplacées depuis : plus de cadre, jamais celui d'une autre ligne).
     // A9 : le choix « numéro » n'est attaché à aucune ligne : il survit à la relecture.
     if (repereChoisi && !(toutesLignes ?? []).some((l) => l.id && String(l.id) === repereChoisi.ligneId)) repereChoisi = null;
@@ -564,7 +566,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   const essaiDe = (f) => factureDeFournisseurEssai(f, d?.essais ?? null);
   // A64 : l'étiquette [TEST] de la facture : lue dans v_factures_test (036) ; sans la vue, son fournisseur de test (affichage seulement).
   const estFactureTest = (f) => (d?.tests ? d.tests.has(f.id) : essaiDe(f));
-  const controlesDe = () => controlerFacture(d.f, d.meme, d.lignes, d.identite ?? null, { fournisseurEssai: essaiDe(d.f), ibansReconnus: d.ibansReconnus ?? [], ...(d.memesDoublon !== undefined ? { memesDoublon: d.memesDoublon } : {}), ...(d.contenu ? { contenu: { ...d.contenu, lignes: d.lignes, test: estFactureTest(d.f) } } : {}) });
+  const controlesDe = () => controlerFacture(d.f, d.meme, d.lignes, d.identite ?? null, { fournisseurEssai: essaiDe(d.f), ibansReconnus: d.ibansReconnus ?? [], ...(d.memesDoublon !== undefined ? { memesDoublon: d.memesDoublon } : {}), memesNumeroSansSiren: d.memesNumeroSansSiren, ...(d.contenu ? { contenu: { ...d.contenu, lignes: d.lignes, test: estFactureTest(d.f) } } : {}) });
   // Règle du 02/12/2026 (« – » suivi d'un ⓘ) : un champ que la lecture n'a pas trouvé montre « – ⓘ » ; `bulle` dit pourquoi (par défaut : « Non lu sur la facture. »).
   const ligneChamp = (libelle, valeur, cle, bulle = lecturePasFinie(d?.f)?.bulle ?? BULLES_FACTURE.nonLu) => h('div', { class: 'champ-lu', dataset: { champ: cle } }, h('span', { class: 'etiquette' }, libelle), h('span', { class: 'valeur-lue' }, ouManque(valeur, bulle, libelle)));
 

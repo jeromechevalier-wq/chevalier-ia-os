@@ -223,8 +223,8 @@ describe('CO-16, CO-18, CO-19 : explications, version, alertes déclarées', () 
     assert.doesNotMatch(readFileSync(new URL('../js/modules/achatsfactures/explications.js', import.meta.url), 'utf8').replace(/^\s*\/\/.*$/gm, ''), /motif|bloquant/i);
     assert.doesNotMatch(JSON.stringify([EN_TETE, EXPLICATIONS]), /motif|bloquant/i);
   });
-  test('CO-18 VERSION_REGLE = 4 (3 pris par « Accepter ce nom ») ; `etatDePastille` : non fait → non_controle, verte → aucun', () => {
-    assert.equal(VERSION_REGLE, 4);
+  test('CO-18 VERSION_REGLE = 5 (3 : « Accepter ce nom » ; 4 : Contrôles 1 ; 5 : FOU1) ; `etatDePastille` : non fait → non_controle, verte → aucun', () => {
+    assert.equal(VERSION_REGLE, 5);
     assert.equal(etatDePastille({ niveau: 'neutre', nonFait: 'panne', texte: PHRASE_PANNE }).etat, 'non_controle');
     assert.equal(etatDePastille({ niveau: 'ok', texte: 'Contrôles automatiques : tout va bien' }).etat, 'aucun');
   });
