@@ -8,7 +8,7 @@
 //   - PAR L'IA (factures lues par l'IA), SEULEMENT sur une facture « à traiter » : un appel COURT qui ne demande que le numéro et le dépôt (moteur.js, `lireDepotParIA`) ; le coût de
 //     chaque appel est rangé AVEC la facture (`couts_ia`, workflow `relecture-depot`) AVANT toute autre écriture.
 // Ce qui s'écrit, dans UNE transaction (tout ou rien) : un scan « relecture:depot » (référence « <facture>/<scan affiché> ») et une ligne de journal (des états seulement : jamais un montant,
-// ni un nom, ni l'adresse). La BASE contrôle à son tour que rien d'autre ne change (cadenas de factures_scans : branche « relecture:depot », migration outils/base/migrations/150_relecture_depot.sql) ; sans elle,
+// ni un nom, ni l'adresse). La BASE contrôle à son tour que rien d'autre ne change (cadenas de factures_scans : branche « relecture:depot », migration outils/base/migrations/151_relecture_depot.sql) ; sans elle,
 // le repère `relecture_depot()` est absent et la relecture répond `pas_installee` sans rien lire.
 // Appelant : le lot (relecture-depot-lot.js, outils/base/relire-depot-lot.mjs), sous la voie du robot de lecture. Aucun écran, aucun outil de l'assistant, aucune porte.
 // Réservé à la maison qui a une base : absent de functions-plateforme/ (aucune base chez les clients de la plateforme).
@@ -66,7 +66,7 @@ const SQL_FICHE = 'select i.archive_le is not null as archivee, public.statut_de
   + 'from public.factures_identite i where i.id = $1';
 const SQL_SCAN_AFFICHE = 'select s.id, s.fichier_path, s.numero, s.date_facture, s.montant_ht, s.montant_tva, s.montant_ttc, s.type_document, s.extraction, s.extraction_erreur, s.piece_jointe '
   + 'from public.factures_scans s where s.facture_id = $1 order by '
-  // Le scan AFFICHÉ : même choix que le cadenas (migration 150, reprise de 140) et que scan_affiche_facture (074) : pour une facture décidée, le dernier scan d'avant la décision.
+  // Le scan AFFICHÉ : même choix que le cadenas (migration 151, reprise de 140) et que scan_affiche_facture (074) : pour une facture décidée, le dernier scan d'avant la décision.
   + 'coalesce((select d.decision not in (\'accepter\', \'refuser\') or s.copie_le <= d.decide_le from public.factures_decisions d where d.facture_id = s.facture_id order by d.rang desc limit 1), true) desc, '
   + 's.rang desc limit 1';
 const SQL_VERROU = 'select pg_advisory_xact_lock(hashtextextended($1, 0))';

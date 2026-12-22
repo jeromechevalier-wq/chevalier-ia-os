@@ -4,7 +4,7 @@
 // Ce script est MINCE : il lit les arguments, ouvre les connexions et écrit le rapport. Toute la logique (ordre, plafond, arrêts, rapport, essai d'abord) est dans
 // functions/src/base/relecture-depot-lot.js (testée), la relecture d'UNE facture dans functions/src/base/relecture-depot.js. Rien de propre à un espace ici (dépôt public).
 //
-// Prérequis : la MIGRATION de la relecture du dépôt (branche « relecture:depot » du cadenas des scans, repère relecture_depot() : migration 150_relecture_depot.sql) installée dans la base
+// Prérequis : la MIGRATION de la relecture du dépôt (branche « relecture:depot » du cadenas des scans, repère relecture_depot() : migration 151_relecture_depot.sql) installée dans la base
 // de l'espace ; un cloud-sql-proxy ouvert sur 127.0.0.1:<port> ; un compte Google (gcloud auth application-default) qui lit les secrets et le stockage du projet de l'espace.
 // Connexions : la configuration de la porte (secret, comme le service de lecture), l'hôte remplacé par 127.0.0.1:<port> ; rôle `robot_lecture` ; la clé OpenRouter DE L'ESPACE lue dans
 // Secret Manager (jamais affichée ni écrite) ; sans clé, seules les factures relues par le code avancent (les autres : refus « cle_absente », rien de payé).

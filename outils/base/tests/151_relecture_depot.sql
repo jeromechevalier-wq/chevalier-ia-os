@@ -1,4 +1,4 @@
--- 150 : la RELECTURE « DÉPÔT SEULEMENT » (PR AD1b, critère AD-25). La base n'accepte qu'une chose : la copie EXACTE du scan affiché d'une facture non rejetée, non archivée, lue,
+-- 151 : la RELECTURE « DÉPÔT SEULEMENT » (PR AD1b, critère AD-25). La base n'accepte qu'une chose : la copie EXACTE du scan affiché d'une facture non rejetée, non archivée, lue,
 -- où seule la clé `depot` (absente avant ; null ou { adresse, code_postal, ville, source }) est AJOUTÉE. Rôle de lecture seulement, voie robot:lecture.
 -- Données INVENTÉES seulement. Exemples à 100 €.
 \ir aides.inc
@@ -9,11 +9,11 @@ begin
   perform pg_temp.entrer(p_espace, coalesce(p_qui, case p_espace when 'espace-a' then 'personne1@exemple.fr' else 'personne2@exemple.fr' end));
   perform set_config('app.par_ou', coalesce(p_par_ou, ''), false);
 end $$;
-create temp table p150 (nom text primary key, id uuid);
-grant select, insert, update on p150 to public;
-create or replace function pg_temp.id(p text) returns uuid language sql as $$ select id from p150 where nom = current_setting('app.espace_id') || '/' || p $$;
+create temp table p151 (nom text primary key, id uuid);
+grant select, insert, update on p151 to public;
+create or replace function pg_temp.id(p text) returns uuid language sql as $$ select id from p151 where nom = current_setting('app.espace_id') || '/' || p $$;
 create or replace function pg_temp.garder(p text, v uuid) returns uuid language sql as $$
-  insert into p150 values (current_setting('app.espace_id') || '/' || p, v) on conflict (nom) do update set id = excluded.id returning id
+  insert into p151 values (current_setting('app.espace_id') || '/' || p, v) on conflict (nom) do update set id = excluded.id returning id
 $$;
 create or replace function pg_temp.siren_espace() returns text language sql as $$
   select pg_temp.siren(case current_setting('app.espace_id') when 'espace-a' then '7150001' else '7150002' end)
@@ -103,9 +103,9 @@ select pg_temp.egal(has_function_privilege('robot_lecture', 'public.relecture_de
 select pg_temp.egal(has_function_privilege('porte', 'public.relecture_depot()', 'execute') or has_function_privilege('robot_reflets', 'public.relecture_depot()', 'execute')
                     or has_function_privilege('indicateurs', 'public.relecture_depot()', 'execute'), false, 'repère : ni la porte, ni n8n, ni les indicateurs');
 select pg_temp.egal(strpos(pg_get_functiondef('public.factures_scans_cadenas()'::regprocedure), '128 : début de la branche') > 0
-                    and strpos(pg_get_functiondef('public.factures_scans_cadenas()'::regprocedure), '150 : début') > 0
+                    and strpos(pg_get_functiondef('public.factures_scans_cadenas()'::regprocedure), '151 : début') > 0
                     and strpos(pg_get_functiondef('public.factures_scans_cadenas()'::regprocedure), 'relecture:facture') > 0, true,
-                    'cadenas : le corps de 140 (branche de 128 et de 140 comprises) plus la branche de 150');
+                    'cadenas : le corps de 140 (branche de 128 et de 140 comprises) plus la branche de 151');
 
 -- ------------------------------------------------------------------ Préparation : un fournisseur, une agence, un chantier ; des factures dans chaque état
 select pg_temp.devant('espace-a');
@@ -211,7 +211,7 @@ select pg_temp.devant('espace-b');
 do $$ begin perform pg_temp.fa('B1'); end $$;
 select pg_temp.devant('espace-a');
 do $$
-declare v_b uuid := (select id from p150 where nom = 'espace-b/B1');
+declare v_b uuid := (select id from p151 where nom = 'espace-b/B1');
 begin
   perform pg_temp.egal(pg_temp.relire(v_b, jsonb_build_object('depot', pg_temp.depot())) <> 'ok', true, 'AD-25 d : facture d''un autre espace : refusé');
   perform pg_temp.egal((select count(*)::int from public.factures_scans s where s.source_nom = 'relecture:depot' and s.espace_id <> 'espace-a'), 0, 'AD-25 d : aucun scan relu hors de l''espace');
@@ -241,22 +241,22 @@ end $$;
 -- ------------------------------------------------------------------ Rejeu (deux fois), retour arrière puis réinstallation
 reset role;
 select pg_temp.entrer('espace-a', 'migration');
-\ir ../migrations/150_relecture_depot.sql
-\ir ../migrations/150_relecture_depot.sql
+\ir ../migrations/151_relecture_depot.sql
+\ir ../migrations/151_relecture_depot.sql
 \ir aides.inc
-select pg_temp.egal(public.relecture_depot(), true, 'rejeu : 150 rejouée deux fois');
-create temp table avant150 as select (select count(*) from public.factures_scans) as s, (select count(*) from public.couts_ia) as c;
-grant select on avant150 to public;
-\ir ../scripts/150-revenir.sql
+select pg_temp.egal(public.relecture_depot(), true, 'rejeu : 151 rejouée deux fois');
+create temp table avant151 as select (select count(*) from public.factures_scans) as s, (select count(*) from public.couts_ia) as c;
+grant select on avant151 to public;
+\ir ../scripts/151-revenir.sql
 \ir aides.inc
 do $$
 begin
   perform pg_temp.egal(to_regprocedure('public.relecture_depot()') is null, true, 'retour arrière : le repère est retiré');
-  perform pg_temp.egal(strpos(pg_get_functiondef('public.factures_scans_cadenas()'::regprocedure), '150 : début'), 0, 'retour arrière : le cadenas redit celui de 140');
+  perform pg_temp.egal(strpos(pg_get_functiondef('public.factures_scans_cadenas()'::regprocedure), '151 : début'), 0, 'retour arrière : le cadenas redit celui de 140');
   perform pg_temp.egal(strpos(pg_get_functiondef('public.factures_scans_cadenas()'::regprocedure), '140 : début') > 0, true, 'retour arrière : la branche de 140 est gardée');
   perform pg_temp.egal(position('relecture:depot' in pg_get_viewdef('public.v_historique_facture'::regclass)), 0, 'retour arrière : la vue d''historique est celle de 111');
-  perform pg_temp.egal((select count(*) from public.factures_scans), (select s from avant150), 'retour arrière : aucun scan retiré');
-  perform pg_temp.egal((select count(*) from public.couts_ia), (select c from avant150), 'retour arrière : aucun coût retiré');
+  perform pg_temp.egal((select count(*) from public.factures_scans), (select s from avant151), 'retour arrière : aucun scan retiré');
+  perform pg_temp.egal((select count(*) from public.couts_ia), (select c from avant151), 'retour arrière : aucun coût retiré');
 end $$;
 -- Après le retour arrière : un scan « relecture:depot » est refusé (le rôle de lecture tombe sur le refus final).
 select pg_temp.devant('espace-a');
@@ -265,8 +265,8 @@ do $$ begin
 end $$;
 reset role;
 select pg_temp.entrer('espace-a', 'migration');
-\ir ../scripts/150-revenir.sql
-\ir ../migrations/150_relecture_depot.sql
+\ir ../scripts/151-revenir.sql
+\ir ../migrations/151_relecture_depot.sql
 \ir aides.inc
 select pg_temp.egal(public.relecture_depot(), true, 'réinstallation : le repère est là');
 select pg_temp.egal(position('relecture:depot' in pg_get_viewdef('public.v_historique_facture'::regclass)) > 0, true, 'réinstallation : la vue connaît la relecture du dépôt');

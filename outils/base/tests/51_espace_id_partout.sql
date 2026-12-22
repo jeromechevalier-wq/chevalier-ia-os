@@ -481,7 +481,7 @@ select pg_temp.entrer(null, null);
 \ir ../migrations/146_carnets_reprise_par_espace.sql
 \ir ../migrations/147_unites_imprimees.sql
 \ir ../migrations/149_agence_par_le_depot.sql
-\ir ../migrations/150_relecture_depot.sql
+\ir ../migrations/151_relecture_depot.sql
 \ir aides.inc
 select pg_temp.e1('après le retour arrière puis l''installation');
 do $$

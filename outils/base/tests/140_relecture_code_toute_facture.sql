@@ -637,8 +637,8 @@ end $$;
 -- ------------------------------------------------------------------ Rejeu : 128 puis 004 puis 140 (règles de l'en-tête) ; le retour arrière puis la réinstallation
 reset role;
 select pg_temp.entrer('espace-a', 'migration');
--- 150 redéfinit aussi le cadenas : son retour arrière d'abord (140-revenir s'arrête si 150 est installée) ; 150 est remise après 140.
-\ir ../scripts/150-revenir.sql
+-- 151 redéfinit aussi le cadenas : son retour arrière d'abord (140-revenir s'arrête si 151 est installée) ; 151 est remise après 140.
+\ir ../scripts/151-revenir.sql
 \ir ../scripts/140-revenir.sql
 \ir aides.inc
 do $$
@@ -649,7 +649,7 @@ begin
     'retour arrière : les fiches d''enquête restent dans le journal');
 end $$;
 \ir ../migrations/140_relecture_code_toute_facture.sql
-\ir ../migrations/150_relecture_depot.sql
+\ir ../migrations/151_relecture_depot.sql
 \ir aides.inc
 do $$
 begin
