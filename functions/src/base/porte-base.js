@@ -205,8 +205,6 @@ export const LECTURES_NAVIGATEUR = Object.freeze([
   'v_factures_a_reclamer', 'v_factures_meme_possible',
   // 128 (A1b) : les écarts entre la saisie à la main et le PDF lu (le ⓘ de l'écran). Lecture de secours : base sans 128, aucun écart.
   'v_factures_saisie_ecarts', 'factures_meme_confirmes',
-  // 142 (Acquitter 1) : les points acquittés en vigueur et leur journal (qui, quand, par où, quel constat, pourquoi). Jamais la table elle-même. Lecture de secours : base sans 142, aucun acquittement.
-  'v_factures_points_acquittes', 'v_factures_points_acquittes_journal',
   // Brique A (15/12/2026, migration 105) : l'« Historique » d'une facture (arrivée, lectures de l'IA, modèle, coût) et son total. Lecture de secours : base sans 105, l'écran dit
   // « pas encore installé ». Les tables couts_ia et factures_scans ne sont PAS ouvertes en direct pour autant.
   'v_historique_facture', 'v_historique_facture_total',
@@ -266,8 +264,6 @@ export const LECTURES_ASSISTANT = Object.freeze(['factures', 'chantiers', 'etabl
   'v_factures_a_reclamer', 'v_factures_meme_possible',
   // 128 (A1b) : les mêmes écarts, pour lire_facture_achat.
   'v_factures_saisie_ecarts', 'factures_meme_confirmes',
-  // 142 (Acquitter 1) : les mêmes vues que l'écran (points acquittés en vigueur et journal), pour l'assistant.
-  'v_factures_points_acquittes', 'v_factures_points_acquittes_journal',
   // Brique A (15/12/2026, migration 105) : l'historique d'une facture, pour lire_facture_achat (mêmes vues et mêmes phrases que l'écran).
   'v_historique_facture', 'v_historique_facture_total',
   // C5-1 (16/12/2026) : lues par lister_articles_achat, lire_article_interne_achat (base/assistant-articles.js) : les articles internes et leurs liens (jamais le mot « coefficient »
@@ -341,8 +337,11 @@ export const MARQUE_N8N_FERMEE = 'porte_n8n_fermee';
  * n8n n'atteint la base que par cette porte : il reste donc hors des vues d'affectation. La lecture par la porte ne nomme qu'une relation (aucune jointure, « select »
  * ne prend que des colonnes de cette relation, porte-requetes.js) : aucune autre route ne permet de nommer ces vues.
  */
-export const LECTURES_INTERDITES_N8N = Object.freeze(['factures_rejets', 'v_factures_points_acquittes', 'v_factures_points_acquittes_journal', 'factures_points_acquittes', 'v_factures_a_reclamer', 'v_factures_meme_possible', 'v_factures_saisie_ecarts', 'factures_meme_confirmes', 'factures_saisie_ecarts_gardes', 'v_affectation_lignes', 'v_affectation_endroits', 'v_factures_destinations', 'v_factures_affectees', 'affectations_reparties', 'v_affectations_reparties_ecarts', 'v_factures_avancement',
-  'v_chantiers_lus_bons', 'v_noms_chantiers_lus', 'noms_chantiers_lus']); // 136 (AF5a) : propositions et écritures retenues, jamais n8n
+export const LECTURES_INTERDITES_N8N = Object.freeze(['factures_rejets', 'v_factures_a_reclamer', 'v_factures_meme_possible', 'v_factures_saisie_ecarts', 'factures_meme_confirmes', 'factures_saisie_ecarts_gardes', 'v_affectation_lignes', 'v_affectation_endroits', 'v_factures_destinations', 'v_factures_affectees', 'affectations_reparties', 'v_affectations_reparties_ecarts', 'v_factures_avancement',
+  'v_chantiers_lus_bons', 'v_noms_chantiers_lus', 'noms_chantiers_lus', // 136 (AF5a) : propositions et écritures retenues, jamais n8n
+  // 142 (Acquitter 1) : les points acquittés (table et vues), jamais n8n. Les deux vues s'ouvrent à l'écran (LECTURES_NAVIGATEUR) avec la PR qui les lit (« Acquitter 2 »),
+  // puis à l'assistant (« Acquitter 3 ») : une table de la liste blanche doit être lue par un écran (test 3.1c de base-porte.test.js).
+  'v_factures_points_acquittes', 'v_factures_points_acquittes_journal', 'factures_points_acquittes']);
 export const RPC_PERMISES_N8N = Object.freeze(['consommer_ticket_porte', 'remplacer_lignes_facture', 'catalogue_a_rapprocher', 'references_pour_suggestion', 'suggerer_groupe_rapprochement']);
 export const TABLES_ECRITES_PAR_N8N = Object.freeze(['factures', 'n8n_executions', 'couts_ia', 'courriels_recus', 'openrouter_cles_releves']);
 /** Colonnes de décision d'une facture : jamais écrites par n8n une fois la voie fermée (POST : `statut` permis seulement s'il vaut a_valider, l'ajout l'envoie). */

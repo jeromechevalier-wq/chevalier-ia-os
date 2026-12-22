@@ -182,9 +182,9 @@ describe('AB-8 la porte : acquitter un point, annuler', () => {
     }
   });
 
-  test('AB-8 les deux vues : lues par l\'écran et l\'assistant, jamais par n8n ; la table jamais lue en direct', () => {
+  test('AB-8 les deux vues : jamais par n8n ; ouvertes à l\'écran avec la PR qui les lit (Acquitter 2), à l\'assistant ensuite (Acquitter 3) ; la table jamais lue en direct', () => {
     for (const v of ['v_factures_points_acquittes', 'v_factures_points_acquittes_journal']) {
-      assert.ok(LECTURES_NAVIGATEUR.includes(v) && LECTURES_ASSISTANT.includes(v), v);
+      assert.ok(!LECTURES_NAVIGATEUR.includes(v) && !LECTURES_ASSISTANT.includes(v), v);
       assert.ok(LECTURES_INTERDITES_N8N.includes(v), v);
       assert.match(MIGRATION, new RegExp(`view public\\.${v} with \\(security_invoker = true\\)`), v);
     }
