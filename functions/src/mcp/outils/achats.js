@@ -100,7 +100,7 @@ export const lister_agences_achat = {
   nom: 'lister_agences_achat',
   profils: [...PROFILS_LECTURE_ACHATS],
   stricte: true,
-  description: `Liste les agences des fournisseurs (établissements, avec leur entreprise) : il en faut une pour accepter une facture (valider_facture_achat). Par défaut, seulement celles qu'on peut choisir (actives et non fusionnées) ; toutes : vrai pour les voir toutes. siren : 9 chiffres ; recherche : texte cherché dans le nom de l'entreprise, de l'agence, la ville ou le SIRET. Si le fournisseur n'a pas d'agence, crée-la avec creer_agence_achat (après accord de la personne). Pour les contacts d'un fournisseur (nom, téléphone, e-mail) : lister_contacts_fournisseur_achat. ${MODE_EMPLOI} Lecture seule. ${CONSIGNE}`,
+  description: `Liste les agences des fournisseurs (établissements, avec leur entreprise) : il en faut une pour accepter une facture (valider_facture_achat). Par défaut, seulement celles qu'on peut choisir (actives et non fusionnées) ; toutes : vrai pour les voir toutes. siren : 9 chiffres ; recherche : texte cherché dans le nom de l'entreprise, de l'agence, la ville ou le SIRET. Si le fournisseur n'a pas d'agence, crée-la avec creer_agence_achat (après accord de la personne). Fiche sans SIREN (entreprise.siren vide) : completer_siren_fournisseur_achat, avant de créer une agence avec ce SIREN (sinon une deuxième fiche serait créée). Pour les contacts d'un fournisseur (nom, téléphone, e-mail) : lister_contacts_fournisseur_achat. ${MODE_EMPLOI} Lecture seule. ${CONSIGNE}`,
   schema: {
     recherche: z.string().min(1).max(80).optional().describe('Texte cherché dans le nom de l\'entreprise, de l\'agence, la ville ou le SIRET.'),
     siren: z.string().regex(/^\d{9}$/, 'SIREN : 9 chiffres.').optional().describe('SIREN de l\'entreprise (9 chiffres).'),
@@ -516,6 +516,21 @@ export const creer_agence_achat = {
   executer: (contexte) => {
     const { nomFournisseur, siret, siren, nomAgence, ville, codePostal } = contexte.args ?? {};
     return service(contexte).creerAgence({ email: contexte.email, voie: voieDeLAssistant(contexte.acteur), nomFournisseur, siret, siren, nomAgence, ville, codePostal, reserver: reserver(contexte) });
+  },
+};
+
+export const completer_siren_fournisseur_achat = {
+  nom: 'completer_siren_fournisseur_achat',
+  profils: [...PROFILS_ECRITURE_ACHATS],
+  stricte: true,
+  description: `Remplit le SIREN d'une fiche fournisseur qui n'en a PAS (entreprise.siren vide dans lister_agences_achat) : ses factures, qui portent ce SIREN, retrouvent alors leur fiche et leur agence. C'est définitif : le SIREN ne change plus ensuite, ni ici ni à l'écran. Demande toujours l'accord de la personne avant, en lui montrant le nom de la fiche et le numéro. Vérifie d'abord que le numéro est bien celui du fournisseur, imprimé sur ses factures (pas un numéro de pied de page d'une autre société : transporteur, affactureur, logiciel). Jamais pour un fournisseur étranger : il n'a pas de SIREN. Ne crée ni fiche ni agence. Si une autre fiche porte déjà ce SIREN, l'outil refuse et la nomme : les deux fiches sont à regrouper, ce que cet outil ne fait pas. Si la fiche a déjà ce SIREN, rien n'est écrit (existait: vrai). ${NON_ANNULABLE} ${CONSIGNE}`,
+  schema: {
+    fournisseurId: uuid.describe('Identifiant de la fiche fournisseur (entreprise.id dans lister_agences_achat).'),
+    siren: z.string().min(1).max(20).describe('SIREN du fournisseur (9 chiffres, espaces acceptés), tel qu\'il est imprimé sur ses factures.'),
+  },
+  executer: (contexte) => {
+    const { fournisseurId, siren } = contexte.args ?? {};
+    return service(contexte).completerSirenFournisseur({ email: contexte.email, voie: voieDeLAssistant(contexte.acteur), fournisseurId, siren, reserver: reserver(contexte) });
   },
 };
 
@@ -1206,7 +1221,9 @@ export const choisir_nature_article_achat = {
 };
 
 export const OUTILS_ACHATS = [rechercher_achats, // H5 : la recherche commune à l'écran et à l'assistant
-  lister_factures_achat, lire_facture_achat, lister_chantiers_achat, lister_agences_achat, valider_facture_achat, refuser_facture_achat, rejeter_facture_achat, annuler_rejet_facture_achat, changer_agence_facture_achat, relier_facture_achat_chantier, creer_agence_achat, ajouter_facture_achat,
+  lister_factures_achat, lire_facture_achat, lister_chantiers_achat, lister_agences_achat, valider_facture_achat, refuser_facture_achat, rejeter_facture_achat, annuler_rejet_facture_achat, changer_agence_facture_achat, relier_facture_achat_chantier, creer_agence_achat,
+  completer_siren_fournisseur_achat, // 159 (AG1b) : remplir le SIREN vide d'une fiche (jamais à la fin : des tests lisent les derniers outils)
+  ajouter_facture_achat,
   ajouter_facture_achat_a_la_main, lister_meme_facture_possible_achat, refuser_meme_facture_achat, confirmer_meme_facture_achat, trancher_ecart_saisie_facture_achat, // 121 (A1a) + 128 (A1b) : une facture saisie à la main et le rapprochement avec le PDF reçu
   marquer_test_facture_achat, demarquer_test_facture_achat, // A64 (036) : les factures de test
   lister_hausses_achat, decider_hausse_achat, // 043 (idée 13) : les hausses de prix traitées
