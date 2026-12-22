@@ -1,5 +1,6 @@
 // Les règles propres à un fournisseur : un fichier par fournisseur dans ce dossier, branché ici. Chaque fichier commence par « CODE SPÉCIFIQUE AU FOURNISSEUR X ».
-// Une règle ne s'applique que si le fournisseur est reconnu : son SIREN (champ lu, ou écrit dans le texte comme un numéro isolé), un en-tête propre à ses factures, ou son nom quand c'est
+// Une règle ne s'applique que si le fournisseur est reconnu : son SIREN (champ lu, ou écrit dans le texte comme un numéro isolé), un en-tête propre à ses factures (pour un vendeur d'un autre
+// pays de l'Union européenne, sans SIREN : son numéro de TVA imprimé, liste `tvasUe`), ou son nom quand c'est
 // le champ « fournisseur » d'un XML Factur-X. Jamais un mot n'importe où dans le texte. Sinon la lecture est exactement celle de tout le monde (test dédié).
 // Une règle peut fournir `lire(pages)` (lecture par code, sans IA) et une consigne pour les appels à l'IA. Un PDF scanné (sans texte) n'a pas de règle.
 import simc from './simc.js';
@@ -9,9 +10,10 @@ import durance from './durance.js';
 import abram from './abram.js';
 import dmbp from './dmbp.js';
 import wurth from './wurth.js';
+import dako from './dako.js';
 import fournisseurFacturX from './fournisseur-facturx.js';
 
-export const REGLES_FOURNISSEURS = Object.freeze([simc, denier, sylvestre, durance, dmbp, abram, wurth, fournisseurFacturX]);
+export const REGLES_FOURNISSEURS = Object.freeze([simc, denier, sylvestre, durance, dmbp, abram, wurth, dako, fournisseurFacturX]);
 
 const normaliser = (s) => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const chiffres = (s) => String(s ?? '').replace(/\D/g, '');
@@ -26,6 +28,19 @@ export function reconnaitSiren(regle, numero) {
   const c = chiffres(numero);
   const s = c.length === 14 ? c.slice(0, 9) : c;
   return s.length === 9 && Boolean(regle) && (regle.sirens ?? []).includes(s);
+}
+
+/**
+ * La règle reconnaît-elle le fournisseur LU d'une facture (`extraction.fournisseur`) ? Par son SIREN (`reconnaitSiren`) ; ou, seulement si la règle déclare `tvasUe` (un vendeur d'un autre pays
+ * de l'Union européenne n'a pas de SIREN), par le numéro de TVA lu (`tva_ue`, sinon `tva`), comparé en entier. Un numéro de TVA français n'est jamais comparé à `tvasUe`.
+ * Une règle sans `tvasUe` : exactement `reconnaitSiren`, rien ne change.
+ */
+export function reconnaitFournisseur(regle, fournisseur) {
+  if (reconnaitSiren(regle, fournisseur?.siren)) return true;
+  const connues = Array.isArray(regle?.tvasUe) ? regle.tvasUe : [];
+  if (!connues.length) return false;
+  const compacte = (v) => (typeof v === 'string' ? v.toUpperCase().replace(/[^0-9A-Z]/g, '') : '');
+  return [fournisseur?.tva_ue, fournisseur?.tva].map(compacte).some((t) => t.length >= 4 && !t.startsWith('FR') && connues.includes(t));
 }
 
 /**
@@ -71,6 +86,7 @@ export function decrireReglesFournisseurs(regles = REGLES_FOURNISSEURS) {
     }
     const reconnu = [
       ...(r.sirens ?? []).filter(Boolean).map((s) => `SIREN ${sirenLisible(s)}`),
+      ...(r.tvasUe ?? []).filter(Boolean).map((t) => `n° de TVA ${t}`),
       ...((r.entetes ?? []).length ? ['un en-tête propre à ses factures'] : []),
       ...((r.motsNom ?? []).length ? ['son nom dans une facture électronique (Factur-X)'] : []),
     ];
