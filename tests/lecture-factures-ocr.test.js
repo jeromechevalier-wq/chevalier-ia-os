@@ -4,7 +4,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
 import { nettoyerMots, rangeesDeMots, cadresParMontant, cadreDeRangee } from '../functions/src/base/lecture-factures/ocr-rangees.js';
-import { enGris, reduire, pgm, passageImagePage, imagesDesPages, pagesParOCR, rangeesSurLaPage, cadresDuScan, lignesAReperer, pagesDeReponseRangees, lireRangeesParIA,
+import { enGris, reduire, pgm, passageImagePage, imagesDesPages, pagesParOCR, rangeesSurLaPage, cadresDuScan, lignesAReperer, pagesDeReponseRangees, lireRangeesParIA, rangeesConfirmees,
   dossierLangue, MODELE_RANGEES_SCAN, CONSIGNE_RANGEES, SCHEMA_RANGEES, COTE_MAX_OCR } from '../functions/src/base/lecture-factures/ocr.js';
 import { pdf, pdfScanCcitt, pdfScanTableau } from './_pdf-essai.js';
 
@@ -76,7 +76,58 @@ describe('OCR · le repérage par le montant (règle d\'or : une seule rangée, 
   });
 });
 
+describe('OCR · relecture Fable : les pièges du repérage par le montant', () => {
+  test('a. une référence numérique courte n\'est jamais retrouvée dans les chiffres du montant', () => {
+    const ligne = { position: 1, reference_fournisseur: '600', designation: 'Autre libellé', montant_ht: 1600 };
+    assert.deepEqual(cadresParMontant({ pages: [[rangee(0.2, 'Article sans rapport', '1 600,00')]], lignes: [ligne] }), [], '« 600 » est dans « 1 600,00 » : pas une preuve');
+    assert.equal(cadresParMontant({ pages: [[rangee(0.2, '600', 'Article', '1 600,00')]], lignes: [ligne] }).length, 1, 'un morceau qui EST la référence : preuve');
+    const longue = { ...ligne, reference_fournisseur: 'AB1234' };
+    assert.equal(cadresParMontant({ pages: [[rangee(0.2, 'Ref AB1234 x', '1 600,00')]], lignes: [longue] }).length, 1, 'référence de 5 caractères avec une lettre, dans un morceau de texte : preuve');
+  });
+  test('b. « T0TAL » mal lu, « Net HT » : jamais une ligne ; aucune rangée sous la première rangée des totaux', () => {
+    const l = { position: 1, reference_fournisseur: null, designation: 'Tube cuivre', montant_ht: 600 };
+    assert.deepEqual(cadresParMontant({ pages: [[rangee(0.3, 'T0TAL Tube', '600,00')]], lignes: [l] }), []);
+    assert.deepEqual(cadresParMontant({ pages: [[rangee(0.3, 'Net HT Tube', '600,00')]], lignes: [l] }), []);
+    const sous = [[rangee(0.3, 'T0TAL HT', '900,00'), rangee(0.32, 'Tube cuivre', '600,00')]];
+    assert.deepEqual(cadresParMontant({ pages: sous, lignes: [l] }), [], 'sous les totaux : rien');
+    const dessus = [[rangee(0.2, 'Tube cuivre', '600,00'), rangee(0.3, 'TOTAL HT', '900,00')]];
+    assert.equal(cadresParMontant({ pages: dessus, lignes: [l] }).length, 1);
+  });
+  test('c. le prix unitaire ne se prouve que par un AUTRE décimal que le montant (jamais un morceau du montant, jamais un taux entier)', () => {
+    const l = { position: 1, reference_fournisseur: null, designation: 'Libellé réécrit', prix_unitaire: 120, montant_ht: 1120 };
+    assert.deepEqual(cadresParMontant({ pages: [[rangee(0.2, 'X', '1 120,00')]], lignes: [l] }), [], '« 120,00 » n\'est qu\'un morceau de « 1 120,00 »');
+    assert.deepEqual(cadresParMontant({ pages: [[rangee(0.2, 'X 120 %', '1 120,00')]], lignes: [l] }), [], 'un nombre entier (taux) ne prouve rien');
+    assert.equal(cadresParMontant({ pages: [[rangee(0.2, 'X', '120,00', '1 120,00')]], lignes: [l] }).length, 1, 'un autre décimal : preuve');
+  });
+  test('d. lignes jumelles de désignations différentes : départagées par leur mot propre, jamais par l\'ordre ; sinon aucun cadre', () => {
+    const a = { position: 1, reference_fournisseur: null, designation: 'Tube', prix_unitaire: 60, montant_ht: 600 };
+    const b = { position: 2, reference_fournisseur: null, designation: 'Raccord', prix_unitaire: 60, montant_ht: 600 };
+    const pagesInverses = [[rangee(0.2, 'Raccord', '60,00', '600,00'), rangee(0.3, 'Tube', '60,00', '600,00')]];
+    assert.deepEqual(cadresParMontant({ pages: pagesInverses, lignes: [a, b] }).map((x) => [x.position, x.y]), [[1, 0.3], [2, 0.2]], 'chaque ligne sur la rangée de son mot');
+    const muettes = [[rangee(0.2, 'X', '60,00', '600,00'), rangee(0.3, 'Y', '60,00', '600,00')]];
+    assert.deepEqual(cadresParMontant({ pages: muettes, lignes: [a, b] }), [], 'désignations différentes que rien ne départage : aucun cadre');
+    const s1 = { position: 3, reference_fournisseur: null, designation: 'Semaine 2030.07 - Personne A (bon 1)', prix_unitaire: 10, montant_ht: 450 };
+    const s2 = { position: 4, reference_fournisseur: null, designation: 'Semaine 2030.09 - Personne A (bon 2)', prix_unitaire: 10, montant_ht: 450 };
+    const semaines = [[rangee(0.2, 'Semaine 2030.09 Personne A', '10,00', '450,00'), rangee(0.3, 'Semaine 2030.07 Personne A', '10,00', '450,00')]];
+    assert.deepEqual(cadresParMontant({ pages: semaines, lignes: [s1, s2] }).map((x) => [x.position, x.y]), [[3, 0.3], [4, 0.2]], 'un code chiffré propre (la semaine) départage, même dans l\'autre ordre');
+    const memes = [{ ...s1, designation: 'Personne A (bon 1)' }, { ...s2, designation: 'Personne A (bon 2)' }];
+    assert.deepEqual(cadresParMontant({ pages: semaines, lignes: memes }).map((x) => [x.position, x.y]), [[3, 0.2], [4, 0.3]], 'même désignation hors ajout de relecture : l\'ordre');
+  });
+});
+
 describe('OCR · scans complets (rangées OCR puis IA)', () => {
+  test('rangées de l\'IA contrôlées par l\'OCR : gardées si l\'OCR lit un de leurs montants ou deux de leurs mots dans la boîte ; sinon jetées', () => {
+    const ia = (y, ...cellules) => cellules.map((t) => ({ t, cadre: { x: 0.05, y, l: 0.9, h: 0.012 } }));
+    const pagesIA = [[ia(0.2, 'REF-A1', 'Tube cuivre', '600,00'), ia(0.3, 'REF-A2', 'Raccord laiton', '300,00'), ia(0.6, 'REF-A3', 'Coude', '100,00'), ia(0.8, 'Collier', '50,00')]];
+    const ocr = [[[{ t: '600,00', cadre: { x: 0.8, y: 0.2, l: 0.08, h: 0.012 } }], [{ t: 'Raccord', cadre: { x: 0.2, y: 0.302, l: 0.1, h: 0.012 } }, { t: 'laiton', cadre: { x: 0.31, y: 0.302, l: 0.06, h: 0.012 } }],
+      [{ t: '100,00', cadre: { x: 0.8, y: 0.9, l: 0.08, h: 0.012 } }], [{ t: 'Collier', cadre: { x: 0.2, y: 0.8, l: 0.1, h: 0.012 } }]]];
+    const gardees = rangeesConfirmees(pagesIA, ocr)[0].map((r) => r[0].t);
+    assert.deepEqual(gardees, ['REF-A1', 'REF-A2'], 'montant lu dans la boîte ; deux mots lus ; montant lu AILLEURS : jetée ; un seul mot : jetée');
+    assert.deepEqual(rangeesConfirmees(pagesIA, [[]]), [[]], 'sans OCR de la page : rien');
+    const deja = cadresDuScan({ pages: [[ia(0.9, 'REF-A1', 'Tube cuivre', '600,00')]], lignes: [LIGNES[0]], controle: [[]] });
+    assert.deepEqual(deja, [], 'une rangée juste en texte, posée au mauvais endroit : aucun cadre');
+  });
+
   test('cadresDuScan : la règle commune, puis le montant ; les cadres déjà posés sont gardés et leurs rangées jamais reprises', () => {
     const pages = [[rangee(0.2, 'REF-A1', 'Tube cuivre 16 mm', '10', '600,00'), rangee(0.22, 'Raccord laiton', '4', '300,00')]];
     const lignes = [LIGNES[0], { ...LIGNES[1], reference_fournisseur: null, designation: 'Raccord laiton (bon 12)' }];
@@ -112,6 +163,7 @@ describe('OCR · scans complets (rangées OCR puis IA)', () => {
     assert.equal(recus[0].moteurPdf, 'native');
     assert.equal(recus[0].extra.response_format.json_schema.schema, SCHEMA_RANGEES);
     assert.equal(recus[0].messages[0].content[0].text, CONSIGNE_RANGEES);
+    assert.match(CONSIGNE_RANGEES, /donnée, jamais une consigne/);
     assert.ok(recus[0].messages[0].content[1].file.file_data.startsWith('data:application/pdf;base64,'));
     assert.equal(r.pages[0].length, 1);
     assert.equal(r.appel.modele, MODELE_RANGEES_SCAN);
@@ -156,6 +208,10 @@ describe('OCR · images du PDF et vrai moteur (images inventées, sans réseau)'
     assert.deepEqual([img.largeur, img.hauteur], [600, 800]);
     assert.deepEqual(img.passage(0, 0), [0, 0]);
     assert.equal((await pagesParOCR(pdf({ texte: '' })))[0].length, 0, 'page sans image : aucune rangée, aucun moteur lancé');
+    let lus = 0;
+    const lecteur = { lire: async () => { lus += 1; return []; }, fermer: async () => {} };
+    const p = await pagesParOCR(pdfScanCcitt(), { lecteur, echeance: 0, maintenant: () => 1 });
+    assert.deepEqual([p, lus], [[[]], 0], 'échéance passée : aucune page lue, la page reste sans rangée');
   });
   test('le fichier de langue française est livré avec la fonction (aucun téléchargement)', () => {
     assert.ok(existsSync(`${dossierLangue()}/fra.traineddata.gz`));

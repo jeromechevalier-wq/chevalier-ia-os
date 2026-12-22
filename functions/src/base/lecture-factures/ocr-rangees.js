@@ -71,30 +71,41 @@ export function rangeesDeMots(motsBruts) {
 // --- Repérage par le montant (scans) ---
 
 const MOTS_VIDES = new Set(['de', 'du', 'des', 'la', 'le', 'les', 'et', 'un', 'une', 'au', 'aux', 'en', 'pour', 'sur', 'par', 'avec', 'dans', 'type', 'serie', 'location', 'livraison', 'bon', 'semaine', 'chantier']);
+/** « total » mal lu par l'OCR (« T0TAL », « TOTA1 ») compte comme « total ». */
+const TOTAL = 't[o0]ta[l1]';
 /** Rangées de totaux, de reports, de TVA ou de règlement : jamais la rangée d'une ligne. */
-const RE_PAS_UNE_LIGNE = /(?:^| )(?:sous total|total|totaux|net a payer|montant ht|montant tva|base ht|tva|ttc|report|a reporter|acompte|reglement|echeance|solde|deja regle|escompte)(?: |$)/;
-/** Les décimaux d'une rangée (« 1 113,00 », « 702,00 », « 18.12 »), en valeur absolue. Lit chaque mot et chaque morceau sans ses espaces (nombres coupés). */
-function decimaux(rangee) {
+const RE_PAS_UNE_LIGNE = new RegExp(`(?:^| )(?:sous ${TOTAL}|${TOTAL}|${TOTAL}s|${TOTAL}aux|t[o0]taux|net a payer|net ht|net ttc|montant ht|montant tva|montant ttc|base ht|tva|ttc|report|a reporter|acompte|reglement|echeance|solde|deja regle|escompte)(?: |$)`);
+/** La PREMIÈRE rangée des totaux de la page (avec un montant) : aucune rangée en dessous n'est la rangée d'une ligne (une ligne de totaux mal lue y échapperait sinon). */
+const RE_DEBUT_TOTAUX = new RegExp(`(?:^| )(?:${TOTAL} (?:ht|h t|ttc|net|general|facture|a payer)|net (?:ht|ttc|a payer)|base ht|montant (?:ht|ttc|net)|t[o0]taux)(?: |$)`);
+/** Les décimaux d'un texte, avec leur place : `w` = -1 pour le texte entier lu sans ses espaces (nombre coupé : « 1 113,00 »), sinon le rang du mot. En valeur absolue. */
+export function jetonsDecimaux(texte) {
   const sortie = [];
-  for (const m of rangee) {
-    const t = String(m.t).replace(/[\u2212\u2013\u2012]/g, '-');
-    for (const x of [t.replace(/\s/g, ''), ...t.split(/\s+/)]) {
-      const mm = x.replace(/€|eur$/i, '').match(/^-?(\d{1,3}(?:[.\s]\d{3})*|\d+)[.,](\d{2,3})-?$/);
-      if (mm) { const v = Number(`${mm[1].replace(/[.\s]/g, '')}.${mm[2]}`); if (Number.isFinite(v)) sortie.push(Math.abs(v)); }
-    }
-  }
+  const t = String(texte ?? '').replace(/[\u2212\u2013\u2012]/g, '-');
+  [t.replace(/\s/g, ''), ...t.split(/\s+/)].forEach((x, i) => {
+    const mm = x.replace(/€|eur$/i, '').match(/^-?(\d{1,3}(?:[.\s]\d{3})*|\d+)[.,](\d{2,3})-?$/);
+    if (mm) { const v = Number(`${mm[1].replace(/[.\s]/g, '')}.${mm[2]}`); if (Number.isFinite(v)) sortie.push({ v: Math.abs(v), w: i - 1 }); }
+  });
   return sortie;
 }
+/** Les décimaux d'un texte (« 1 113,00 », « 702,00 », « 18.12 »), en valeur absolue. */
+export const decimauxDuTexte = (texte) => jetonsDecimaux(texte).map((j) => j.v);
+/** Les lignes relues par l'IA portent souvent un ajout entre parenthèses (« (bon 123, livraison …) ») : il ne compte pas pour dire si deux désignations sont les mêmes. */
+const designationDuDocument = (d) => norm(String(d ?? '').replace(/\([^)]*\)/g, ' '));
 const egal = (a, b) => Math.abs(a - b) < 0.005;
+/** Un morceau qui n'est qu'un nombre (montant, quantité, taux) : on n'y cherche jamais une référence. */
+const RE_NOMBRE = /^[-+]?[\d\s.,%€]+$/;
 /** Les mots qui prouvent une ligne : 4 lettres ou plus, hors mots vides et hors mots que l'IA ajoute en relisant (« bon », « semaine »…). */
-const motsPreuve = (designation) => [...new Set(norm(designation).split(' ').filter((m) => m.length >= 4 && /\p{L}/u.test(m) && !MOTS_VIDES.has(m)))];
+export const motsPreuve = (designation) => [...new Set(norm(designation).split(' ').filter((m) => m.length >= 4 && /\p{L}/u.test(m) && !MOTS_VIDES.has(m)))];
 
 /**
- * Pour chaque ligne lue (jamais ajoutée à la main) avec un montant HT non nul : les rangées dont un décimal vaut le montant HT au centime ET qui portent une preuve :
- * sa référence (3 caractères ou plus, collée), ou un mot de sa désignation (4 lettres ou plus, hors mots vides), ou son prix unitaire (différent du montant).
- * Jamais une rangée de totaux, de TVA, de report ou de règlement. Décision :
+ * Pour chaque ligne lue (jamais ajoutée à la main) avec un montant HT non nul : les rangées dont un morceau porte le montant HT au centime ET qui portent une preuve :
+ *   - sa référence : un morceau qui EST la référence, ou une référence de 5 caractères au moins avec une lettre, cherchée hors des morceaux-nombres (jamais dans les chiffres d'un montant) ;
+ *   - ou un mot de sa désignation (4 lettres ou plus, hors mots vides) ;
+ *   - ou son prix unitaire (différent du montant), lu dans un AUTRE morceau que celui du montant.
+ * Jamais une rangée de totaux, de TVA, de report ou de règlement, ni une rangée sous la première rangée des totaux de sa page. Décision :
  *   - une seule rangée candidate, voulue par cette seule ligne : cadre ;
- *   - lignes JUMELLES (même montant, mêmes rangées candidates) : seulement si elles sont autant que leurs rangées, alors la n-ième ligne (ordre des positions) prend la n-ième rangée (ordre de lecture) ;
+ *   - lignes JUMELLES (mêmes rangées candidates), autant que leurs rangées : même désignation, la n-ième ligne (ordre des positions) prend la n-ième rangée (ordre de lecture) ;
+ *     (l'ajout entre parenthèses de la relecture, « (bon …) », ne compte pas) ; désignations différentes, chaque ligne doit être départagée par un mot qui n'appartient qu'à elle, sur une seule rangée ; sinon aucun cadre ;
  *   - sinon : aucun cadre.
  * `pages` : `pages_positionnees` (rangées de morceaux) ; `dejaPosees` : positions déjà repérées (rien n'est refait pour elles) ; `rangeesPrises` : clés « page:indice » déjà données.
  * Rend [{ nature: 'ligne', position, page, x, y, largeur, hauteur }].
@@ -102,23 +113,36 @@ const motsPreuve = (designation) => [...new Set(norm(designation).split(' ').fil
 export function cadresParMontant({ pages, lignes, dejaPosees = new Set(), rangeesPrises = new Set() }) {
   if (!Array.isArray(pages) || !Array.isArray(lignes)) return [];
   const rs = [];
-  pages.forEach((rangs, p) => (rangs ?? []).forEach((morceaux, i) => {
-    if (!Array.isArray(morceaux) || !morceaux.length) return;
-    const texte = morceaux.map((m) => m.t).join(' | ');
-    rs.push({ cle: `${p + 1}:${i}`, page: p + 1, morceaux, n: norm(texte), c: compact(texte), texte, decimaux: decimaux(morceaux) });
-  }));
+  pages.forEach((rangs, p) => {
+    let sousLesTotaux = false;
+    (rangs ?? []).forEach((morceaux, i) => {
+      if (!Array.isArray(morceaux) || !morceaux.length) return;
+      const texte = morceaux.map((m) => m.t).join(' | ');
+      const n = norm(texte);
+      // Un en-tête de colonne (« Montant HT ») n'ouvre pas les totaux : il faut un montant sur la rangée.
+      if (!sousLesTotaux && RE_DEBUT_TOTAUX.test(n) && morceaux.some((m) => decimauxDuTexte(m.t).length)) sousLesTotaux = true;
+      if (sousLesTotaux) return;
+      rs.push({ cle: `${p + 1}:${i}`, page: p + 1, morceaux, n, texte,
+        mots: morceaux.filter((m) => !RE_NOMBRE.test(String(m.t))).map((m) => compact(m.t)), entiers: morceaux.map((m) => compact(m.t)),
+        jetons: morceaux.flatMap((m, k) => jetonsDecimaux(m.t).map((j) => ({ ...j, k }))) });
+    });
+  });
   const aLire = lignes.filter((l) => l && !l.ajoutee_a_la_main && !dejaPosees.has(Number(l.position)) && Number.isFinite(Number(l.montant_ht)) && Number(l.montant_ht) !== 0);
+  const aLaReference = (r, ref) => ref.length >= 3 && (r.entiers.includes(ref) || (ref.length >= 5 && /\p{L}/u.test(ref) && r.mots.some((m) => m.includes(ref))));
   const candidatesDe = (l) => {
     const ht = Math.abs(Number(l.montant_ht));
     const ref = compact(l.reference_fournisseur);
-    const pu = Number(l.prix_unitaire ?? l.pu);
+    const pu = Math.abs(Number(l.prix_unitaire ?? l.pu));
     const mots = motsPreuve(l.designation);
     return rs.filter((r) => {
       if (rangeesPrises.has(r.cle) || RE_PAS_UNE_LIGNE.test(r.n)) return false;
-      if (!r.decimaux.some((v) => egal(v, ht))) return false;
-      if (ref.length >= 3 && r.c.includes(ref)) return true;
+      const ouMontant = r.jetons.filter((j) => egal(j.v, ht));
+      if (!ouMontant.length) return false;
+      if (aLaReference(r, ref)) return true;
       if (mots.some((m) => ` ${r.n} `.includes(` ${m} `))) return true;
-      return Number.isFinite(pu) && pu > 0 && !egal(Math.abs(pu), ht) && nombresDe(r.texte).some((v) => egal(v, Math.abs(pu)));
+      // Le prix unitaire : un AUTRE décimal que celui du montant (jamais le même nombre, ni le nombre entier qui le contient).
+      const chevauche = (a, b) => a.k === b.k && (a.w === -1 || b.w === -1 || a.w === b.w);
+      return Number.isFinite(pu) && pu > 0 && !egal(pu, ht) && r.jetons.some((j) => egal(j.v, pu) && !ouMontant.some((o) => chevauche(o, j)));
     });
   };
   const cands = new Map(aLire.map((l) => [l, candidatesDe(l)]));
@@ -134,11 +158,26 @@ export function cadresParMontant({ pages, lignes, dejaPosees = new Set(), rangee
   const voulue = new Map();
   for (const g of groupes.values()) for (const r of g.rangees) voulue.set(r.cle, (voulue.get(r.cle) ?? 0) + 1);
   const sortie = [];
+  const poser = (l, r) => { const cadre = cadreDeRangee(r); if (cadre) sortie.push({ nature: 'ligne', position: Number(l.position), ...cadre }); };
   for (const g of groupes.values()) {
     if (g.rangees.length !== g.lignes.length || g.rangees.some((r) => voulue.get(r.cle) > 1)) continue;
     const ls = [...g.lignes].sort((a, b) => Number(a.position) - Number(b.position));
-    const ordre = [...g.rangees].sort((a, b) => a.page - b.page || rs.indexOf(a) - rs.indexOf(b));
-    ls.forEach((l, k) => { const cadre = cadreDeRangee(ordre[k]); if (cadre) sortie.push({ nature: 'ligne', position: Number(l.position), ...cadre }); });
+    if (new Set(ls.map((l) => designationDuDocument(l.designation))).size <= 1) {
+      const ordre = [...g.rangees].sort((a, b) => a.page - b.page || rs.indexOf(a) - rs.indexOf(b));
+      ls.forEach((l, k) => poser(l, ordre[k]));
+      continue;
+    }
+    // Désignations différentes : chaque ligne doit avoir UNE rangée, et une seule, qui porte un mot n'appartenant qu'à elle ; deux lignes jamais sur la même rangée.
+    // Un mot propre : un mot de preuve, ou un code chiffré de 4 caractères au moins, écrit tel quel (« 2026.42 » : la semaine d'une ligne d'intérim).
+    const codes = (d) => String(d ?? '').replace(/\([^)]*\)/g, ' ').toLowerCase().split(/\s+/).map((x) => x.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '')).filter((x) => x.length >= 4 && /\d/.test(x));
+    const motsDe = new Map(ls.map((l) => [l, [...motsPreuve(l.designation).map((m) => ({ m, code: false })), ...codes(l.designation).map((m) => ({ m, code: true }))]]));
+    const porte = (r, { m, code }) => (code ? r.texte.toLowerCase().split(/[\s|]+/).map((x) => x.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '')).includes(m) : ` ${r.n} `.includes(` ${m} `));
+    const choix = ls.map((l) => {
+      const propres = motsDe.get(l).filter((x) => ls.every((o) => o === l || !motsDe.get(o).some((y) => y.m === x.m)));
+      const rangs = g.rangees.filter((r) => propres.some((x) => porte(r, x)));
+      return rangs.length === 1 ? rangs[0] : null;
+    });
+    if (choix.every(Boolean) && new Set(choix.map((r) => r.cle)).size === choix.length) ls.forEach((l, k) => poser(l, choix[k]));
   }
   return sortie.sort((a, b) => a.position - b.position);
 }
