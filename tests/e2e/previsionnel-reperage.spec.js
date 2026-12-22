@@ -1,5 +1,6 @@
 // Module Prévisionnel, PR 12b : le chiffre surligné sur le PDF quand on clique un nombre du tableau (cadres rangés à la lecture du PDF, lus au clic). Un test par critère visible (le nom commence par 12b.<n>), une capture par critère, en thème sombre ET clair,
 // à comparer aux dessins B3 (bulletin) et B4 (balance). Ordinateur seulement. Aucun réseau réel : la porte est le VRAI service du serveur sur une fausse base (tests/e2e/_previsionnel-faux.js). Données inventées.
+import { mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { test, expect, connecter, COMPTE_TITULAIRE, PROJET, FIRESTORE, ECRAN_PARCOURS } from './outils.js';
 import { semerFicheEmulateur } from '../_fiche-emulateur.js';
@@ -168,7 +169,8 @@ test('12b.2 balance Excel : rien ne change (tableau des comptes, ligne éclairé
   await expect(panneau.locator('.pdf-repere, [data-role="reperage-info"]')).toHaveCount(0);
 });
 
-test('12b.16 cohérence : le bulletin et la balance utilisent le même cadre (même classe, même jaune, même trait noir), lisible en mode clair et sombre', async ({ page }) => {
+// Modifié par la décision du 22/12/2026 (A9, D12 : « surligneur léger pour tous les cadres, partout, Prévisionnel compris »).
+test('12b.16 cohérence : le bulletin et la balance utilisent le même cadre (même classe, surligneur léger : jaune pâle, contour doré), lisible en mode clair et sombre', async ({ page }) => {
   await ouvrir(page, { preparer: deposerBalances });
   await caseDe(page, 'Produit 1', 2).locator('[data-action="ouvrir-origine"]').click();
   await attendreCanvas(page);
@@ -176,7 +178,12 @@ test('12b.16 cohérence : le bulletin et la balance utilisent le même cadre (m�
   for (const theme of ['sombre', 'clair']) {
     await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
     const s = await panneauDe(page).locator('.pdf-repere').first().evaluate((e) => { const c = getComputedStyle(e); return { fond: c.backgroundColor, trait: c.borderTopColor, largeur: c.borderTopWidth }; });
-    expect(s).toEqual({ fond: 'rgba(255, 221, 0, 0.55)', trait: 'rgb(0, 0, 0)', largeur: '2px' });
+    expect(s).toEqual({ fond: 'rgba(255, 214, 0, 0.25)', trait: 'rgb(200, 162, 0)', largeur: '1px' });   // A9 (22/12/2026, D12) : le surligneur léger, partout
+  }
+  // A9 (V12) : capture en clair pour la recette, seulement si CAPTURES_VISIONNEUSE donne un dossier (jamais écrite dans le dépôt).
+  if (process.env.CAPTURES_VISIONNEUSE) {
+    mkdirSync(process.env.CAPTURES_VISIONNEUSE, { recursive: true });
+    await page.screenshot({ path: `${process.env.CAPTURES_VISIONNEUSE}/V12-previsionnel-clair.png`, animations: 'disabled' });
   }
   await page.evaluate(() => { document.documentElement.dataset.theme = 'sombre'; });
 });
