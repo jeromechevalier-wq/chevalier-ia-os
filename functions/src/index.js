@@ -130,7 +130,7 @@ export const mcp = onRequest(
   {
     region: 'europe-west9',
     maxInstances: 3,
-    memory: '256MiB',
+    memory: '512MiB', // « relire par le code » et « refaire les cadres » ouvrent les PDF des factures dans ce processus (22/12/2026)
     timeoutSeconds: 120,
     invoker: 'public',
     cors: false,

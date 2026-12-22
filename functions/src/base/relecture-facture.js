@@ -12,6 +12,7 @@ import { ErreurPorte } from './porte-requetes.js';
 import { UTILISATEUR_ROUTINE } from './porte-base.js';
 import { versionRegles as versionReglesLecture } from './version-regles-lecture.js';
 import { voieEcriture } from './factures-reperes-refaire.js';
+import { lireFichierFacture } from './reserve-factures.js';
 
 /** L'appelant des lectures de la relecture par le code (140) : la porte, voie routine (la Trésorerie ne se lit que sous la porte ; la marque « saisie à la main » y est lue aussi, et la base la recontrôle à l'écriture). */
 export const ROUTINE_PAR_DEFAUT = Object.freeze({ voie: 'routine', utilisateur: UTILISATEUR_ROUTINE });
@@ -180,8 +181,8 @@ export async function relireFacture({ lireFacture, acces, robot, routine = ROUTI
   }
 
   // Hors de toute transaction. Le client d'IA est une porte fermée : tout ce qui demanderait l'IA échoue, sans rien coûter.
-  const fichier = await stockage.lire(config.bucket, `factures/${avant.scan.fichier_path}`);
-  if (!fichier?.contenu?.length) throw refus('fichier');
+  const fichier = await lireFichierFacture(stockage, config.bucket, avant.scan.fichier_path);
+  if (!fichier) throw refus('fichier');
   const client = { completer: async () => { throw new Error('sans IA'); } };
   let lu = null;
   try { lu = await lireFacture({ fichier: { nom: 'facture.pdf', octets: new Uint8Array(fichier.contenu) }, modele: 'aucun', modeleSecours: 'aucun', client, espace, positions: true }); } catch { /* seule l'IA saurait lire */ }
@@ -625,9 +626,9 @@ const photo = (l) => ({ scan_id: l.affiche?.id ?? null, entete: entete(l.affiche
 /** La lecture du PDF (hors transaction). Rend { document, raison } : document = celui dont l'en-tête est celui du scan affiché, sinon le premier lu par le code. */
 async function lirePdf({ lireFacture, stockage, config, espace, affiche }) {
   if (!affiche?.fichier_path) return { raison: 'fichier' };
-  let fichier;
-  try { fichier = await stockage.lire(config.bucket, `factures/${affiche.fichier_path}`); } catch { return { raison: 'fichier' }; }
-  if (!fichier?.contenu?.length) return { raison: 'fichier' };
+  // Réserve refusée ou en panne : une exception (rien n'est écrit, aucune fiche d'enquête), jamais la raison « fichier » (reserve-factures.js).
+  const fichier = await lireFichierFacture(stockage, config.bucket, affiche.fichier_path);
+  if (!fichier) return { raison: 'fichier' };
   const client = { completer: async () => { throw new Error('sans IA'); } };   // porte fermée : rien ne coûte
   let lu = null;
   try { lu = await lireFacture({ fichier: { nom: 'facture.pdf', octets: new Uint8Array(fichier.contenu) }, modele: 'aucun', modeleSecours: 'aucun', client, espace, positions: true }); } catch { return { raison: 'pdf' }; }

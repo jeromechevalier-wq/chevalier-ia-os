@@ -117,6 +117,37 @@ describe('R1 R2 résultats groupés', () => {
   });
 });
 
+describe('R7 les points des sigles', () => {
+  const tables = {
+    ...TABLES,
+    fournisseurs: [...TABLES.fournisseurs, { id: 'f3', nom: 'X.Y.Z. Négoce', siren: '222222222', nom_court: null, essai: false }, { id: 'f4', nom: 'XYZ Toiture', siren: null, nom_court: null, essai: false }],
+    factures: [{ ...TABLES.factures[0], id: 'x4', numero: 'FA-1.50', fournisseur: 'X Y Z NEGOCE', fournisseur_siren: '222222222' }, { ...TABLES.factures[0], id: 'x5', numero: 'K.150', fournisseur: 'Tiers Fictif', fournisseur_siren: null }],
+    chantiers: [{ ...TABLES.chantiers[0], client: 'S.C.I. Fictive' }],
+    articles_fournisseur: [{ ...TABLES.articles_fournisseur[0], fournisseur_id: 'f3' }],
+  };
+  const ids = (r, type) => r[type].resultats.map((x) => x.id).sort();
+  test('R7.1 « xyz » trouve « X.Y.Z. » et « x.y.z » trouve « XYZ » : fournisseur, facture, chantier (client), article (avec son fournisseur)', async () => {
+    const { chercher } = monter({ tables });
+    for (const s of ['XYZ', 'x.y.z', 'X.Y.Z.', 'x. y. z.']) {
+      const r = await chercher(s);
+      assert.deepEqual([ids(r, 'fournisseurs'), ids(r, 'factures')], [['f3', 'f4'], ['x4']], s);
+    }
+    assert.deepEqual(ids(await chercher('sci fictive'), 'chantiers'), ['c1']);
+    assert.deepEqual(ids(await chercher('ciment xyz'), 'articles'), ['af1']);
+    assert.deepEqual(ids(await chercher('xyz'), 'articles'), [], 'le fournisseur seul ne fait toujours pas remonter ses articles');
+  });
+  test('R7.2 numéros, références et montants : comparés comme avant', () => {
+    assert.equal(rang('1.50', { propres: ['Lot 150'] }), null);
+    assert.equal(rang('150', { propres: ['Lot 1.50'] }), null);
+    assert.equal(rang('fa-1.50', { numeros: ['FA-1.50'] }), 0);
+    assert.equal(rang('fa150', { numeros: ['FA-1.50'] }), 0);
+    assert.equal(rang('222 222 222', { numeros: ['222222222'] }), 0);
+    assert.equal(rang('ab', { numeros: ['A.B-7'] }), null, 'les points d’une référence ne sont pas un sigle');
+    assert.equal(rang('xyz', { propres: ['X.Y.Z. Négoce'] }), 0);
+    assert.equal(rang('xyz', { propres: ['Ets X.Y.Z.'] }), 1);
+  });
+});
+
 describe('R3 lecture seule, un seul espace', () => {
   test('R3.1 une transaction en lecture seule, rôle porte, espace du SECRET ; aucune écriture ; le texte tapé n’entre jamais dans le SQL', async () => {
     const { base, chercher } = monter();

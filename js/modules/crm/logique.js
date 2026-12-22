@@ -832,6 +832,28 @@ export function emailsNormalises(emails) {
 
 // ---------------------------------------------------------------- recherche intelligente et doublons
 
+// Des lettres SEULES séparées par des points ou des espaces : « x.y.z. », « x. y. z. », « x y z ».
+const SIGLE = /(^|[^\p{L}\p{N}])(\p{L}(?:(?:\.\s*|\s+)\p{L})+)(?![\p{L}\p{N}])/gu; // sans « (?<! » : un Safari ancien ne lirait plus ce fichier
+const SIGLE_POINTE = /(^|[^\p{L}\p{N}])(\p{L}(?:\.\p{L})+)(?![\p{L}\p{N}])/gu;
+// Un point ne s'enlève que s'il touche une lettre : « 1.50 » et « 12. » restent des nombres.
+const POINT_DE_LETTRE = /(\p{L})\.|\.(?=\p{L})/gu;
+const enlever = (texte, sigle) => normaliser(texte).split(/(\S*@\S*)/) // un e-mail garde ses points
+  .map((m) => (m.includes('@') ? m : m.replace(sigle, (x, avant, lettres) => avant + lettres.replace(/[.\s]+/g, '')).replace(POINT_DE_LETTRE, '$1'))).join('').replace(/\s+/g, ' ').trim();
+
+/** Un nom sans les points de ses sigles (22/12/2026) : « X.Y.Z. Négoce », « X. Y. Z. Négoce » et « X Y Z Négoce » deviennent « xyz negoce ». Nombres et e-mails gardent leurs points. */
+export const sansPoints = (texte) => enlever(texte, SIGLE);
+
+/**
+ * Les écritures d'une saisie à essayer, la sienne d'abord : une recherche trouve si UNE d'elles correspond, donc jamais moins de résultats qu'avant.
+ * La troisième garde les espaces : « x.y.z. n » (le mot suivant à peine commencé) reste « xyz n » ; elle ne sert pas si elle n'a que des lettres seules (elle trouverait tout).
+ */
+export function formesDeSaisie(saisie, min = MIN_LETTRES) {
+  const q = normaliserNom(saisie);
+  const espaces = enlever(q, SIGLE_POINTE);
+  const autres = [sansPoints(q), ...(espaces.split(' ').some((m) => m.length > 1) ? [espaces] : [])].filter((f) => f.length >= min);
+  return [...new Set([q, ...autres])];
+}
+
 function normaliserAvecIndex(texte) {
   let norm = '';
   const index = [];
@@ -846,13 +868,19 @@ function normaliserAvecIndex(texte) {
 /** Découpe un libellé en segments { texte, fort } : les lettres trouvées sont "fort". */
 export function surligner(libelle, saisie) {
   const original = String(libelle ?? '');
-  const mots = normaliser(saisie).split(/\s+/).filter(Boolean);
+  const mots = [...new Set(formesDeSaisie(saisie, 1).flatMap((f) => f.split(' ')))].filter(Boolean);
   const { norm, index } = normaliserAvecIndex(original);
+  const nu = sansPoints(original);
   let plages = [];
   for (const mot of mots) {
-    const pos = norm.indexOf(mot);
+    let pos = norm.indexOf(mot);
+    let longueur = mot.length;
+    if (pos === -1 && nu.includes(mot)) { // « xyz » dans « X.Y.Z. » : les points et les espaces du sigle sont pris avec
+      const m = new RegExp([...mot].map((c) => c.replace(/[^\p{L}\p{N}]/u, '\\$&')).join('[.\\s]*')).exec(norm);
+      if (m) { pos = m.index; longueur = m[0].length; }
+    }
     if (pos === -1) continue;
-    plages.push([index[pos], index[pos + mot.length - 1] + 1]);
+    plages.push([index[pos], index[pos + longueur - 1] + 1]);
   }
   plages.sort((a, b) => a[0] - b[0]);
   const fusion = [];
@@ -875,24 +903,30 @@ export function surligner(libelle, saisie) {
 /**
  * Suggestions d'un champ intelligent.
  * elements : [{ id, libelle, sousTitre?, extra?: [string] }]
- * Dès `min` lettres : valeurs qui CONTIENNENT la saisie (accents et casse ignorés), débuts de mot d'abord,
+ * Dès `min` lettres : valeurs qui CONTIENNENT la saisie (accents, casse et points des sigles ignorés), débuts de mot d'abord,
  * `max` résultats au plus. `creer` : texte à créer ("Créer « … »") s'il n'existe pas de valeur identique.
  */
 export function rechercherSuggestions(saisie, elements, { min = MIN_LETTRES, max = MAX_SUGGESTIONS, creer = false } = {}) {
   const q = normaliserNom(saisie);
   if (q.length < min) return { resultats: [], creer: null, total: 0 };
-  const mots = q.split(' ');
+  const formes = formesDeSaisie(q, min);
   const classes = [];
+  /** Le score d'une écriture de la saisie, ou null si un de ses mots manque. */
+  const noter = (forme, lib, botte) => {
+    const mots = forme.split(' ');
+    if (!mots.every((m) => botte.includes(m))) return null;
+    if (lib.startsWith(forme)) return 0;
+    if (!mots.every((m) => lib.includes(m))) return 3;
+    return lib.split(/[\s'’\-]+/).some((w) => w.startsWith(mots[0])) ? 1 : 2;
+  };
   for (const el of elements || []) {
+    const textes = [el.libelle, ...(el.extra || [])];
     const lib = normaliserNom(el.libelle);
-    const botte = normaliserNom([el.libelle, ...(el.extra || [])].join(' '));
-    if (!mots.every((m) => botte.includes(m))) continue;
-    let score;
-    if (lib.startsWith(q)) score = 0;
-    else if (lib.split(/[\s'’\-]+/).some((w) => w.startsWith(mots[0])) && mots.every((m) => lib.includes(m))) score = 1;
-    else if (mots.every((m) => lib.includes(m))) score = 2;
-    else score = 3;
-    classes.push({ el, score });
+    const botte = normaliserNom(textes.join(' '));
+    const libNu = sansPoints(el.libelle);
+    const botteNue = `${botte} ${textes.map(sansPoints).join(' ')}`; // champ par champ : deux champs voisins ne font pas un sigle
+    const scores = formes.flatMap((f) => [noter(f, lib, botte), noter(f, libNu, botteNue)]).filter((x) => x !== null);
+    if (scores.length) classes.push({ el, score: Math.min(...scores) });
   }
   classes.sort((a, b) => a.score - b.score || String(a.el.libelle).localeCompare(String(b.el.libelle), 'fr'));
   const resultats = classes.slice(0, max).map(({ el }) => ({ ...el, segments: surligner(el.libelle, saisie) }));
