@@ -262,7 +262,7 @@ test('E1 un clic sur une carte ouvre l\'Examiner : PDF dessiné, champs, trois l
   await expect(page.getByText(/Score de confiance|\/ 100/)).toHaveCount(0);
   await expect(bloc(page, 'message')).toHaveCount(0);
   await expect(page.getByText('Message de l’expéditeur')).toHaveCount(0);
-  await expect(bloc(page, 'controles').locator('li.controle[data-etat]')).toHaveCount(7); // 13/12/2026 : + « Doublon probable (même contenu) » ; PR A d'Achats : « Adresse d'envoi » retiré ; 12/12/2026 : un seul contrôle d'IBAN (plus d'« IBAN partagé »)
+  await expect(bloc(page, 'controles').locator('li.controle[data-etat]')).toHaveCount(8); // 22/12/2026 (Contrôles 1) : + « Numéro et date » ; 13/12/2026 : + « Doublon probable (même contenu) » ; PR A d'Achats : « Adresse d'envoi » retiré ; 12/12/2026 : un seul contrôle d'IBAN (plus d'« IBAN partagé »)
   await expect(bloc(page, 'controles').locator('li.controle-bientot')).toHaveCount(0);
   await expect(page.getByText(/aide, pas une garantie|Compte bancaire :|Bientôt/)).toHaveCount(0); // 07/12/2026 : retirés
   expect(await sansDefilementHorizontal(page)).toBe(true);
@@ -358,13 +358,14 @@ test('2 le nombre « Factures en cours » du menu suit la base toutes les minute
   await expect(entree).toHaveAttribute('data-compteur', String(avant + 1));
 });
 
-test('E2 « Nos contrôles anti-arnaque » (7 contrôles, plus d\'adresse d\'envoi) ; aucun bouton « Voir le courriel complet » (PR A d\'Achats, A.9)', async ({ page }, info) => {
+test('E2 « Nos contrôles anti-arnaque » (8 contrôles depuis « Numéro et date », Contrôles 1 ; plus d\'adresse d\'envoi) ; aucun bouton « Voir le courriel complet » (PR A d\'Achats, A.9)', async ({ page }, info) => {
   await ouvrirExaminer(page, 'a1');
   await versVerifications(page);
   await expect(page.getByRole('button', { name: 'Voir le courriel complet' })).toHaveCount(0);
   await bloc(page, 'controles').getByRole('button', { name: 'Nos contrôles anti-arnaque' }).click();
-  await expect(page.getByRole('dialog')).toContainText('Orange ou rouge : acceptation possible, avec motif (sauf n° déjà accepté).');
-  await expect(page.getByRole('dialog').locator('[data-controle]')).toHaveCount(7);
+  await expect(page.getByRole('dialog')).toContainText('Orange ou rouge : à regarder. Rien n’est bloqué.'); // Contrôles 1 (22/12/2026) : l'en-tête ne parle plus de motif
+  await expect(page.getByRole('dialog')).toContainText('Obligatoire : numéro et date, totaux, SIREN du fournisseur, destinataire, lignes.');
+  await expect(page.getByRole('dialog').locator('[data-controle]')).toHaveCount(8);
   await expect(page.getByRole('dialog')).not.toContainText('Adresse d’envoi');
   await capturer(page, info, 'E2-nos-controles');
   await page.getByRole('dialog').locator('.dialogue-pied').getByRole('button', { name: 'Fermer' }).click();
@@ -454,8 +455,7 @@ test('C2-1 IBAN différent de celui des factures acceptées : UNE ligne orange, 
   await expect(controle).toBeVisible();
   await expect(controle).toHaveAttribute('data-etat', 'alerte');
   await expect(controle).toContainText('IBAN différent de celui que ce fournisseur utilisait');
-  await expect(bloc(page, 'controles').locator('[data-role="synthese"]')).toContainText('1 avertissement');
-  await expect(bloc(page, 'controles').locator('[data-role="synthese"]')).not.toContainText('à vérifier');
+  await expect(bloc(page, 'controles').locator('[data-role="synthese"]')).toContainText('1 point à vérifier'); // Contrôles 1 (22/12/2026) : plus de partie « avertissement » à part, l'IBAN compte comme un point (toujours sans motif)
   const decision = bloc(page, 'decision');
   await expect(decision.locator('[data-action="accepter"]')).toHaveText(/^\s*Accepter\s*$/);
   await expect(decision.locator('[data-champ="motif-acceptation"]')).toHaveCount(0);
@@ -477,8 +477,7 @@ test('C2-3 clé de contrôle incorrecte (clé fausse, souvent mal lu) : UNE lign
   await expect(controle).toBeVisible();
   await expect(controle).toHaveAttribute('data-etat', 'alerte');
   await expect(controle).toContainText('Clé de contrôle de l’IBAN incorrecte : comparer avec le PDF');
-  await expect(bloc(page, 'controles').locator('[data-role="synthese"]')).toContainText('1 avertissement');
-  await expect(bloc(page, 'controles').locator('[data-role="synthese"]')).not.toContainText('à vérifier');
+  await expect(bloc(page, 'controles').locator('[data-role="synthese"]')).toContainText('1 point à vérifier'); // Contrôles 1 (22/12/2026) : plus de partie « avertissement » à part, l'IBAN compte comme un point (toujours sans motif)
   const decision = bloc(page, 'decision');
   await expect(decision.locator('[data-action="accepter"]')).toHaveText(/^\s*Accepter\s*$/);
   await expect(decision.locator('[data-champ="motif-acceptation"]')).toHaveCount(0);
@@ -496,9 +495,12 @@ test('C2-2 premier IBAN d’un fournisseur (aucune facture acceptée avec IBAN) 
   await versVerifications(page);
   const controle = bloc(page, 'controles').locator('li.controle', { hasText: 'IBAN' }).first();
   await expect(controle).toHaveAttribute('data-etat', 'indisponible');
-  await expect(controle).toContainText('Aucun IBAN sur ses factures acceptées : rien à comparer');
+  await expect(controle).toContainText('Aucun IBAN sur ses factures qui comptent : rien à comparer'); // Contrôles 1 : « qui comptent »
   await expect(bloc(page, 'controles').locator('[data-role="synthese"]')).not.toContainText('avertissement');
-  await expect(bloc(page, 'decision').locator('[data-champ="motif-acceptation"]')).toHaveCount(0);
+  // Contrôles 1 (décision prise seul n° 12) : a13 a ses lignes non lues, qui demandent désormais un motif ; l'IBAN, lui, n'en demande toujours aucun.
+  const motifs = bloc(page, 'decision').locator('[data-role="alertes-decision"]');
+  await expect(motifs).toContainText('Lignes non lues : obligatoire');
+  await expect(motifs).not.toContainText('IBAN');
   await bloc(page, 'controles').scrollIntoViewIfNeeded();
   await bloc(page, 'controles').screenshot({ path: `${DOSSIER}C2-2-premier-iban-${info.project.name}.png` });
 });
@@ -1404,15 +1406,15 @@ test('5.12 listes illisibles : les champs sont éteints, pas de « – ⓘ » tr
 
 test('5.6 avec des alertes : bloc gris à barre jaune, sans orange, « N points d’attention », jamais le mot « avertissement »', async ({ page }, info) => {
   test.skip(estTelephone(page), 'ordinateur seulement');
-  await ouvrirExaminer(page, 'a14'); // doublon : une alerte
+  await ouvrirExaminer(page, 'a14'); // doublon, et lignes non lues (Contrôles 1 : « Lignes non lues : obligatoire » demande un motif) : deux alertes
   const decision = bloc(page, 'decision');
   const alertes = decision.locator('[data-role="alertes-decision"]');
   await expect(alertes).toBeVisible();
-  await expect(alertes.locator('b')).toHaveText('1 point d’attention');
+  await expect(alertes.locator('b')).toHaveText('2 points d’attention');
   await expect(cadre(page, 'agence').locator('[data-role="agence-suggeree"]')).toBeVisible();
   await cadre(page, 'agence').getByRole('combobox', { name: 'Agence du fournisseur' }).click(); // une autre agence : l'alerte « nom du fournisseur différent » s'ajoute
   await cadre(page, 'agence').getByRole('option', { name: /Loxbel Location/ }).click();
-  await expect(alertes.locator('b')).toHaveText('2 points d’attention');
+  await expect(alertes.locator('b')).toHaveText('3 points d’attention');
   await expect(alertes).toContainText('pour accepter quand même, explique pourquoi (au moins 3 caractères).');
   const style = await alertes.evaluate((e) => { const c = getComputedStyle(e); return { barre: c.borderLeftWidth, couleurBarre: c.borderLeftColor }; });
   expect(style.barre).toBe('3px');
@@ -1646,7 +1648,7 @@ test('J5-1 « Nos contrôles » : « Destinataire » lit Réglages > Mon espace 
   await expect(destinataire()).toContainText('SIREN conforme : 987654324');
   await bloc(page, 'controles').screenshot({ path: `${DOSSIER}J5-1-nos-controles-${info.project.name}.png` });
   await bloc(page, 'controles').getByRole('button', { name: 'Nos contrôles anti-arnaque' }).click();
-  await expect(page.getByRole('dialog').locator('[data-controle]')).toHaveCount(7);
+  await expect(page.getByRole('dialog').locator('[data-controle]')).toHaveCount(8); // Contrôles 1 : + « Numéro et date »
   await expect(page.getByRole('dialog')).not.toContainText(/Bientôt|Un exemple|garantie/);
   await page.getByRole('dialog').screenshot({ path: `${DOSSIER}J5-1-fenetre-${info.project.name}.png` });
 });

@@ -58,10 +58,10 @@ describe('A.1 inventaire : chaque fichier de l’inventaire est traité', () => 
 });
 
 describe('A.2 plus d’alerte « Adresse d’envoi », compte des contrôles cohérent partout', () => {
-  test('A.2 les contrôles d’une facture sont au nombre de 6 (12/12/2026 : un seul contrôle de l’IBAN) et aucun n’est « adresse-envoi » (venue de Courrier, par e-mail ou à la main)', () => {
+  test('A.2 les contrôles d’une facture sont au nombre de 7 (12/12/2026 : un seul contrôle de l’IBAN ; Contrôles 1 : + « Numéro et date ») et aucun n’est « adresse-envoi » (venue de Courrier, par e-mail ou à la main)', () => {
     for (const o of [{}, { email_expediteur: 'compta@exemple.test', courriel_id: 'c1', email_message_id: '<m1@exemple.test>' }, { email_expediteur: null, courriel_id: null, email_message_id: null }]) {
       const c = controlerFacture(facture(o), [], [], IDENT);
-      assert.equal(c.length, 6, JSON.stringify(o));
+      assert.equal(c.length, 7, JSON.stringify(o));
       assert.ok(!c.some((x) => x.id === 'adresse-envoi' || /envoi/i.test(x.titre)));
       assert.ok(!alertesAffichees(c).some((a) => a.code === 'adresse-envoi'));
     }
@@ -69,18 +69,19 @@ describe('A.2 plus d’alerte « Adresse d’envoi », compte des contrôles coh
   test('A.2 une adresse jamais vue pour ce fournisseur ne donne plus aucune alerte (l’historique ne compare plus l’expéditeur)', () => {
     const passe = { id: 'h1', statut: 'acceptee', numero: 'Z', numero_normalise: 'z', montant_ttc: 1, date_facture: '2026-01-01', fournisseur_siren: SIREN, iban_normalise: null, email_expediteur: 'ancienne@exemple.test' };
     const c = controlerFacture(facture({ email_expediteur: 'nouvelle@exemple.test' }), [passe], [], IDENT);
-    assert.equal(c.length, 6);
+    assert.equal(c.length, 7);
     assert.ok(alertesAffichees(c).every((a) => !/e-mail|adresse d/i.test(a.message)));
   });
-  test('A.2 la liste « Nos contrôles anti-arnaque », les explications et la pastille comptent 7 contrôles (dont « même contenu », 13/12/2026) ; « tous verts » = 7', () => {
-    assert.equal(ACTIFS.length, 7);
+  test('A.2 la liste « Nos contrôles anti-arnaque », les explications et la pastille comptent 8 contrôles (dont « même contenu », 13/12/2026, et « Numéro et date », Contrôles 1)', () => {
+    assert.equal(ACTIFS.length, 8);
     assert.ok(!ACTIFS.some((a) => a.id === 'adresse-envoi'));
-    assert.equal(Object.keys(EXPLICATIONS).length, 7);
+    assert.equal(Object.keys(EXPLICATIONS).length, 8);
     assert.ok(!('adresse-envoi' in EXPLICATIONS));
     const vert = (id) => ({ id, titre: id, etat: 'ok', phrase: 'ok' });
     const six = ACTIFS.map((a) => vert(a.id));
     assert.equal(niveauPastille(six, { statut: 'a_valider', extraction: {}, extraction_erreur: null }).niveau, 'ok');
-    assert.notEqual(niveauPastille(six.slice(1), { statut: 'a_valider', extraction: {}, extraction_erreur: null }).niveau, 'ok', 'six verts sur sept ne suffisent pas');
+    // Contrôles 1 (22/12/2026) : plus de compte « 6 ou 7 contrôles » ; ce qui empêche le vert, c'est un point allumé ou un contrôle non fait.
+    assert.notEqual(niveauPastille([...six.slice(1), { id: 'x', titre: 'x', etat: 'indisponible', nonFait: 'panne', phrase: 'p' }], { statut: 'a_valider', extraction: {}, extraction_erreur: null }).niveau, 'ok', 'un contrôle non fait empêche le vert');
     assert.match(synthese(six), /Aucun point relevé/);
   });
   test('A.2 la pastille d’une liste de factures ne dépend d’aucune adresse (même résultat avec ou sans e-mail d’envoi)', () => {

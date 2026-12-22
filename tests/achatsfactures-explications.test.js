@@ -20,11 +20,21 @@ const liee = (o) => ({ id: 'z', statut: 'acceptee', numero: 'Z', numero_normalis
 const controler = (f, memes, lignes) => controlerFacture(f, memes, lignes, IDENT, { contenu: { lignesVoisines: new Map() } }) // avec « même contenu » : c'est ce que montre l'Examiner
 
 // A1 à A4 : les huit contrôles actifs (PR A d'Achats : le contrôle « Adresse d'envoi » est retiré) sont les mêmes dans le calcul, la liste « Nos contrôles anti-arnaque » et les « i ».
-describe('Nos contrôles : le texte de la ligne IBAN dit la règle « connu à partir de 2 factures acceptées »', () => {
-  test('la ligne IBAN et l’en-tête disent le nouveau texte (gris = aussi une simple information)', () => {
-    expect(EXPLICATIONS.iban.quoi).toBe('IBAN connu dès 2 factures acceptées du même fournisseur : pas d’alerte. Information, jamais bloquant. Un IBAN nouveau se reconnaît d’un clic (« Je reconnais ce nouvel IBAN ») : la ligne passe au vert pour toutes les factures de ce fournisseur au même IBAN, et « Ne plus reconnaître cet IBAN » défait ce choix.')
+describe('Nos contrôles : le texte de la ligne IBAN dit la règle « connu à partir de 2 factures qui comptent »', () => {
+  test('la ligne IBAN et l’en-tête disent le nouveau texte (Contrôles 1 : gris = contrôle non fait ou information pas obligatoire ; ni « motif » ni « bloquant »)', () => {
+    expect(EXPLICATIONS.iban.quoi).toBe('IBAN connu dès 2 factures du même fournisseur qui comptent : pas d’alerte. Information pas obligatoire. Un IBAN nouveau se reconnaît d’un clic (« Je reconnais ce nouvel IBAN ») : la ligne passe au vert pour toutes les factures de ce fournisseur au même IBAN, et « Ne plus reconnaître cet IBAN » défait ce choix.')
     expect(EXPLICATIONS.iban.orange).toBe('IBAN différent de celui que ce fournisseur utilisait.')
-    expect(EN_TETE.join(' ')).toContain('simple information pour l’IBAN')
+    expect(EN_TETE).toEqual([
+      'Vert : tout va bien.',
+      'Orange ou rouge : à regarder. Rien n’est bloqué.',
+      'Gris : contrôle non fait, ou information pas obligatoire.',
+      'Obligatoire : numéro et date, totaux, SIREN du fournisseur, destinataire, lignes. Tant qu’il en manque un, la facture n’est pas verte dans la liste.',
+      'Doute sur un IBAN : appeler le fournisseur à un numéro déjà connu.',
+    ])
+    // CO-16 : garde statique, ni « motif » ni « bloquant » dans la fenêtre
+    expect(JSON.stringify([EN_TETE, EXPLICATIONS])).not.toMatch(/motif|bloquant/i)
+    expect(EXPLICATIONS.siret.orange).toBe('numéro relu sur l’image, ou doute sur les numéros.')
+    expect(EXPLICATIONS.numero_date).toEqual({ quoi: 'Le numéro et la date de la facture sont lus.', orange: 'l’un des deux manque.' })
   })
 })
 
@@ -37,8 +47,9 @@ describe('A1 : les contrôles actifs sont cohérents partout', () => {
   test('A1b : les titres de la fenêtre sont ceux affichés sur la facture', () => {
     expect(calcules.map((c) => c.titre)).toEqual(ACTIFS.map((a) => a.titre))
   })
-  test('A1c : 7 contrôles actifs (6 + « Doublon probable (même contenu) », 13/12/2026), dont UN seul contrôle de l’IBAN (12/12/2026) ; plus de contrôle d’adresse d’envoi (PR A d’Achats, A.2)', () => {
-    expect(ACTIFS).toHaveLength(7)
+  test('A1c : 8 contrôles actifs (7 + « Doublon probable (même contenu) », 13/12/2026 ; « Numéro et date », Contrôles 1), dont UN seul contrôle de l’IBAN (12/12/2026) ; plus de contrôle d’adresse d’envoi (PR A d’Achats, A.2)', () => {
+    expect(ACTIFS).toHaveLength(8)
+    expect(ACTIFS.map((a) => a.id)).toContain('numero_date')
     expect(ACTIFS.map((a) => a.id)).toContain('doublon_contenu')
     expect(ACTIFS.map((a) => a.id)).toContain('iban')
     for (const id of ['iban-historique', 'iban-partage']) expect(ACTIFS.map((a) => a.id)).not.toContain(id)

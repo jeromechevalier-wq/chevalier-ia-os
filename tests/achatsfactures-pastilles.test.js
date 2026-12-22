@@ -22,20 +22,32 @@ describe('niveau de la pastille', () => {
     const p = niveauPastille([...six().slice(1), c('alerte')], AV)
     expect(p.niveau).toBe('danger'); expect(p.rouge).toBe(false)
   })
-  test('un « à confirmer » gris : danger orange, jamais vert', () => {
-    const p = niveauPastille([...six().slice(1), c('indisponible', { aConfirmer: true })], AV)
+  // Contrôles 1 (22/12/2026) : le gris « à confirmer » n'existe plus. Une information obligatoire qui manque est un orange (danger) ; un contrôle non fait, un gris jamais vert ;
+  // un gris sans marque (pas obligatoire) ou « même cause » n'empêche pas le vert.
+  test('une information obligatoire qui manque (manque) : danger orange, jamais vert', () => {
+    const p = niveauPastille([...six().slice(1), c('alerte', { manque: true })], AV)
     expect(p.niveau).toBe('danger'); expect(p.rouge).toBe(false)
   })
-  test('un contrôle indisponible simple : jamais vert, gris', () => {
-    const p = niveauPastille([...six().slice(1), c('indisponible')], AV)
-    expect(p.niveau).toBe('neutre'); expect(p.texte).toBe('Rien de spécial')
+  test('un contrôle non fait (panne, réglage, pas lue) : jamais vert, gris avec son texte et sa marque', () => {
+    const panne = niveauPastille([...six().slice(1), c('indisponible', { nonFait: 'panne' })], AV)
+    expect(panne).toMatchObject({ niveau: 'neutre', nonFait: 'panne', texte: 'Contrôle non fait : recharge la page' })
+    const reglage = niveauPastille([...six().slice(1), c('indisponible', { nonFait: 'reglage', phrase: 'SIREN à renseigner : Réglages > Mon espace > Identité légale' })], AV)
+    expect(reglage).toMatchObject({ niveau: 'neutre', nonFait: 'reglage', texte: 'SIREN à renseigner : Réglages > Mon espace > Identité légale' })
+    // Relecture Fable : « Facture pas encore lue » est réservé à la lecture différée ; sinon la phrase du problème (ici, celle portée par le contrôle).
+    expect(niveauPastille([...six().slice(1), c('indisponible', { nonFait: 'pas_lue' })], AV)).toMatchObject({ niveau: 'neutre', nonFait: 'pas_lue', texte: 'phrase' })
+  })
+  test('un gris sans marque (information pas obligatoire) ou « même cause » : la pastille reste verte ; « Rien de spécial » n’existe plus', () => {
+    expect(niveauPastille([...six().slice(1), c('indisponible')], AV)).toMatchObject({ niveau: 'ok', texte: 'Contrôles automatiques : tout va bien' })
+    expect(niveauPastille([...six().slice(1), c('indisponible', { suit: 'siret' })], AV).niveau).toBe('ok')
   })
   test('l’infobulle cite 2 points au plus', () => {
     const p = niveauPastille([c('anomalie', { phrase: 'T : un' }), c('anomalie', { phrase: 'T : deux' }), c('alerte', { phrase: 'T : trois' }), ...six().slice(3)], AV)
     expect(p.texte).toContain('un'); expect(p.texte).toContain('deux'); expect(p.texte).not.toContain('trois'); expect(p.texte).toContain('1 autre')
   })
-  test('facture illisible : gris avec la phrase dédiée', () => {
-    expect(niveauPastille(six('indisponible'), { statut: 'a_valider', extraction: null, extraction_erreur: 'pdf_trop_gros' }).texte).toBe('Contrôles non faits : à regarder à la main')
+  test('facture illisible (pas lue) : gris avec la phrase du problème, « PDF trop gros : non lu » (Contrôles 1, ligne 14 ; relecture Fable)', () => {
+    const f = { statut: 'a_valider', extraction: null, extraction_erreur: 'pdf_trop_gros', lignes_etat: 'non_lues' }
+    expect(niveauPastille(controlerFacture(f, [], [], IDENT), f)).toMatchObject({ niveau: 'neutre', nonFait: 'pas_lue', texte: 'PDF trop gros : non lu' })
+    expect(niveauPastille(six('indisponible'), f)).toMatchObject({ niveau: 'neutre', nonFait: 'pas_lue', texte: 'PDF trop gros : non lu' }) // garde : jamais vert pour une facture pas lue
   })
   test('facture décidée : toujours gris', () => {
     const p = niveauPastille([c('anomalie')], { ...AV, statut: 'acceptee' })
@@ -153,19 +165,19 @@ describe('IBAN : un seul avertissement, sans blocage (12/12/2026)', () => {
     extraction: { fournisseur: { nom: 'X', siret: '50000002100005', siren: '500000021', adresse: null }, destinataire: { nom: null, siret: null, siren: null, adresse: null }, numero: 'A1', date_facture: '2026-11-01', montant_ht: 100, montant_tva: 20, montant_ttc: 120, devise: 'EUR', iban: IBAN, annuaire: { interroge: false } },
   }
   const acceptee = (iban) => ({ ...facture, id: 'p0', statut: 'acceptee', numero: 'A0', numero_normalise: 'A0', montant_ttc: 99, date_decision: '2026-10-01T10:00:00Z', iban_normalise: iban })
-  test('IBAN différent de celui des factures acceptées : pastille grise qui le dit, jamais « danger » (aucun motif demandé), jamais verte', () => {
+  test('IBAN différent de celui des factures qui comptent : triangle orange dans la liste (Contrôles 1, ligne 16), toujours sans motif demandé', () => {
     const iban = controlerFacture(facture, [acceptee(IBAN_E)], [], IDENT).find((x) => x.id === 'iban')
     const p = niveauPastille([...six().slice(1), iban], AV) // les cinq autres contrôles étant verts
-    expect(p.niveau).toBe('neutre'); expect(p.rouge).toBe(false)
-    expect(p.texte).toContain('IBAN différent de celui que ce fournisseur utilisait')
+    expect(p.niveau).toBe('danger'); expect(p.rouge).toBe(false)
+    expect(p.texte).toBe('À vérifier : IBAN différent de celui que ce fournisseur utilisait')
     expect(iban.etat).toBe('alerte'); expect(iban.sansMotif).toBe(true)
     expect(alertesAffichees([iban])).toEqual([]) // le seul contrôle de l’IBAN ne demande jamais de motif
   })
   test('même IBAN que celui de 2 factures acceptées : vert ; sur 1 seule : gris « connu à partir de la 2e » (jamais d’alerte)', () => {
     const deux = controlerFacture(facture, [acceptee(IBAN), { ...acceptee(IBAN), id: 'p2', numero: 'A2', numero_normalise: 'A2', date_facture: '2026-09-01', montant_ttc: 77 }], [], IDENT)
-    expect(deux.find((x) => x.id === 'iban')).toMatchObject({ etat: 'ok', phrase: 'IBAN déjà utilisé sur 2 factures acceptées de ce fournisseur' })
+    expect(deux.find((x) => x.id === 'iban')).toMatchObject({ etat: 'ok', phrase: 'IBAN déjà utilisé sur 2 factures de ce fournisseur qui comptent' })
     const un = controlerFacture(facture, [acceptee(IBAN)], [], IDENT).find((x) => x.id === 'iban')
-    expect(un).toMatchObject({ etat: 'indisponible', phrase: 'IBAN vu sur 1 facture acceptée : connu à partir de la 2e facture acceptée' })
+    expect(un).toMatchObject({ etat: 'indisponible', phrase: 'IBAN vu sur 1 facture qui compte : connu à partir de la 2e' })
     expect(alertesAffichees([un])).toEqual([])
   })
   test('aucune facture acceptée de ce fournisseur : « rien à comparer », ni alerte ni vert', () => {

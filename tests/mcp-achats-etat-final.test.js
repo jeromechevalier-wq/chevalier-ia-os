@@ -227,7 +227,7 @@ describe('MCP1-D : état final après écriture (I6)', () => {
     const e = service();
     const v = await valider_facture_achat.executer(ctx(e.s, { factureId: F1, agenceId: AG_ACTIVE, motif: MOTIF }));
     assert.equal(v.avertissement, AVERTISSEMENT);
-    assert.deepEqual(sans(v, 'etatFinal', 'avertissement'), { ok: true, factureId: F1, statut: 'acceptee', accepteeMalgreAlertes: 2 });
+    assert.deepEqual(sans(v, 'etatFinal', 'avertissement'), { ok: true, factureId: F1, statut: 'acceptee', accepteeMalgreAlertes: 1 }); // Contrôles 1 (22/12/2026) : l'état inconnu des lignes est une panne (non fait), plus une alerte déclarée ; reste le SIRET invalide
     const r = await relier_facture_achat_chantier.executer(ctx(e.s, { factureId: F2, chantierId: CH_OUVERT }));
     assert.equal(r.avertissement, AVERTISSEMENT);
     assert.deepEqual(sans(r, 'etatFinal', 'avertissement'), { ok: true, factureId: F2, statut: 'acceptee', chantier: { id: CH_OUVERT, nom: 'Maison Dupont' } });
