@@ -16,7 +16,7 @@ import { enteteListe } from '../crm/barre-liste.js';
 import { creerDonneesExaminer, lireContenuFiche } from './donnees-examiner.js';
 import { creerZonePdf } from './pdf-lecteur.js';
 import { colonnesUtiles, bonsDe, intertitres, aDesBonsLisibles, BULLE_BL_NON_RELEVE, prixImprime, fraisImprime, aDeuxPrix, lectureQuiColle } from './lignes-facture.js';
-import { TEXTES_REPERES, indexerReperes, rangeeReperable, cadresDeLigne, cadresDeBon, cadresAPoser, cadresDeLigneEtDeSonBon, premiereLigneDuBon, ligneDuBon, statutReperes, bulleReperes, etiquetteLigne, etiquetteBon, phraseReperes } from './reperes-facture.js';
+import { TEXTES_REPERES, indexerReperes, rangeeReperable, etatReperes, rangeesCliquables, cadresDeLignesPermis, cadresDeLigne, cadresDeBon, cadresAPoser, cadresDeLigneEtDeSonBon, premiereLigneDuBon, ligneDuBon, statutReperes, bulleReperes, etiquetteLigne, etiquetteBon, phraseReperes } from './reperes-facture.js';
 import { chargement as chargementListe, etatErreur, etatVide } from './composants.js';
 import { controlerFacture, alertesAffichees, problemeLecture, synthese, normaliserIban, sirenDe, tvaUeDe, numeroFournisseurAffiche, controlesApresDecision, factureDeFournisseurEssai } from './controles.js';
 import { etiquetteTest } from '../achatscommun/essai.js';
@@ -674,10 +674,12 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     });
     const blNonReleve = !bons.length && lignes?.length && aDesBonsLisibles(d.f)
       ? h('p', { class: 'bl-non-releve', dataset: { role: 'bl-non-releve' } }, 'Numéros de BL : ', ouManque('—', BULLE_BL_NON_RELEVE, 'Numéros de BL')) : null;
-    // PR 12c-2 : une rangée LUE est cliquable (pas de bouton ni de colonne de plus) : un cadre jaune sur le PDF. Une ligne ajoutée à la main, ignorée, ou des lignes qui ne sont plus celles qui ont été lues : rangée non cliquable.
-    const rang = (l) => corrections.rangSaisie(l, nbColonnes) ?? h('tr', { class: [l.ligne_vide ? 'ligne-vide' : null, rangeeReperable(l, lu !== null) ? 'ligne-reperable' : null, rangeeReperable(l, lu !== null) && repereActif('ligne', String(l.id)) ? 'repere-actif' : null].filter(Boolean).join(' ') || null,
-      dataset: { ligne: String(l.position), ...(rangeeReperable(l, lu !== null) ? { ligneId: String(l.id) } : {}) },
-      ...(rangeeReperable(l, lu !== null) ? { 'aria-current': repereActif('ligne', String(l.id)) ? 'true' : null, tabIndex: 0, 'aria-label': TEXTES_REPERES.voirLigne, onclick: (e) => { if (!surCelluleCliquable(e)) voirRepere({ type: 'ligne', ligneId: String(l.id), etiquette: etiquetteLigne(l) }); },
+    // PR 12c-2 : une rangée LUE est cliquable (pas de bouton ni de colonne de plus) : un cadre jaune sur le PDF. Une ligne ajoutée à la main ou ignorée : rangée non cliquable. C7 : lignes qui ne sont plus celles qui ont été lues : rangée cliquable, aucun cadre, « Ligne n » + ⓘ qui dit pourquoi.
+    // C7 (22/12/2026) : la clic-abilité d'une LIGNE suit l'état des repères (`etatReperes`, même fonction pour les étapes) ; les bons et les prix imprimés restent derrière `lectureQuiColle`.
+    const cliquables = rangeesCliquables(etatDesReperes());
+    const rang = (l) => corrections.rangSaisie(l, nbColonnes) ?? h('tr', { class: [l.ligne_vide ? 'ligne-vide' : null, rangeeReperable(l, cliquables) ? 'ligne-reperable' : null, rangeeReperable(l, cliquables) && repereActif('ligne', String(l.id)) ? 'repere-actif' : null].filter(Boolean).join(' ') || null,
+      dataset: { ligne: String(l.position), ...(rangeeReperable(l, cliquables) ? { ligneId: String(l.id) } : {}) },
+      ...(rangeeReperable(l, cliquables) ? { 'aria-current': repereActif('ligne', String(l.id)) ? 'true' : null, tabIndex: 0, 'aria-label': TEXTES_REPERES.voirLigne, onclick: (e) => { if (!surCelluleCliquable(e)) voirRepere({ type: 'ligne', ligneId: String(l.id), etiquette: etiquetteLigne(l) }); },
         onkeydown: (e) => touchesRepere(e, { type: 'ligne', ligneId: String(l.id), etiquette: etiquetteLigne(l) }) } : {}) },
       // « Remise » : une ligne SANS remise n'est pas une donnée manquante (décision du 02/12/2026) : « — » comme avant, pas un ⓘ par ligne.
       h('td', { dataset: { libelle: 'Réf.' } }, l.ligne_vide || l.ajoutee_a_la_main ? champOuTiret(l.reference_fournisseur) : ouManque(champOuTiret(l.reference_fournisseur), BULLES_FACTURE.nonLu, 'Réf.')), celluleDesignation(l),
@@ -701,13 +703,21 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   function cadresChoisis() {
     if (!repereChoisi || !d) return [];
     if (repereChoisi.type === 'bon') return cadresDeBon(d.reperes, repereChoisi.ligneId);
+    if (!cadresDeLignesPermis(etatDesReperes())) return [];   // C7 : lignes qui ne sont plus celles qui ont été lues : aucun cadre
     // A9 (D10) : une ligne, et le numéro de son bon s'il est sur la page JUSTE AVANT.
     return cadresDeLigneEtDeSonBon(d.reperes, repereChoisi.ligneId, premiereDuBonDe(repereChoisi.ligneId));
   }
   /** Les cadres qui décident de la phrase (« cadre posé » ou ⓘ) : ceux du choix SEUL (le numéro d'un bon posé à côté d'une ligne ne fait jamais dire « cadre posé » pour la ligne). */
   function cadresDuStatut() {
     if (!repereChoisi || !d) return [];
-    return repereChoisi.type === 'bon' ? cadresDeBon(d.reperes, repereChoisi.ligneId) : cadresDeLigne(d.reperes, repereChoisi.ligneId);
+    if (repereChoisi.type === 'bon') return cadresDeBon(d.reperes, repereChoisi.ligneId);
+    return cadresDeLignesPermis(etatDesReperes()) ? cadresDeLigne(d.reperes, repereChoisi.ligneId) : [];
+  }
+  /** C7 : l'état des repères de la facture affichée (`etatReperes` : colle, sans_empreinte_prouve, incoherent, lecture_changee, aucun_repere). */
+  function etatDesReperes() {
+    if (!d) return 'aucun_repere';
+    const toutes = d.toutesLignes ?? [];
+    return etatReperes(d.f?.extraction, toutes, d.reperes, lectureQuiColle(d.f?.extraction, toutes) !== null);
   }
   /** A9 : la première ligne du bon qui contient la ligne `ligneId` (lignes qui collent à la lecture seulement), ou null. */
   function premiereDuBonDe(ligneId) {
@@ -729,7 +739,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   const repereActif = (type, ligneId) => repereChoisi?.type === type && repereChoisi.ligneId === ligneId;
   /** A9 : les rangées des étapes (Chantiers, Catégories) se cliquent comme celles du tableau « Les lignes » : la fiche leur donne ces rappels (l'étape ne lit rien de plus). */
   const repereEtape = {
-    choixLigne: (l) => (l?.id && rangeeReperable(l, lectureQuiColle(d?.f?.extraction, d?.toutesLignes ?? []) !== null) ? { type: 'ligne', ligneId: String(l.id), etiquette: etiquetteLigne(l) } : null),
+    choixLigne: (l) => (l?.id && rangeeReperable(l, rangeesCliquables(etatDesReperes())) ? { type: 'ligne', ligneId: String(l.id), etiquette: etiquetteLigne(l) } : null),
     choixBon: (bon) => {
       const lu = lectureQuiColle(d?.f?.extraction, d?.toutesLignes ?? []);
       const l = bon && lu !== null ? ligneDuBon(d.toutesLignes, bon) : null;
@@ -771,7 +781,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   /** « Ligne 3 : cadre posé sur la facture. » ; sans cadre : « Ligne 3 » suivi du ⓘ SEUL (sans tiret), dont la bulle dit pourquoi. */
   function remplirPhraseRepere(p) {
     if (!repereChoisi) { p.hidden = true; p.replaceChildren(); delete p.dataset.statut; return; }
-    const statut = statutReperes(cadresDuStatut(), d?.f?.extraction);
+    const statut = statutReperes(cadresDuStatut(), d?.f?.extraction, etatDesReperes());
     const bulle = bulleReperes(statut);
     p.hidden = false;
     p.dataset.statut = statut;

@@ -1443,3 +1443,34 @@ test('FS-8b vue du comptage absente ou en panne : « Depuis le – ⓘ » et la 
   await capturer(page, 'FS-8b-vue-absente', carteControles(page));
   await page.evaluate(() => sessionStorage.clear());
 });
+
+// C7 (22/12/2026) : une facture SANS empreinte `lignes_lues` (ancienne facture, ou sans bons ni prix imprimés) dont chaque repère pointe une ligne lue : la rangée de l'étape « Chantiers »
+// se clique comme celle du tableau « Les lignes » et pose LE MÊME cadre (même fonction d'état, examiner.js `etatReperes`). Captures seulement si CAPTURES_C7 donne un dossier.
+test('C7-9 même facture sans lignes_lues : tableau « Les lignes » et étape « Chantiers » donnent la même rangée cliquable et le même cadre', async ({ page }) => {
+  const sansEmpreinte = factures().map((f) => (f.id === 'af2' ? { ...f, extraction: { ...f.extraction, lignes_lues: undefined } } : f));
+  const R = (n, y) => ({ ligne_id: `af2-l${n}`, nature: 'ligne', page: 1, x: '0.100000', y, largeur: '0.600000', hauteur: '0.040000' });
+  await ouvrirFiche(page, 'af2', { factures: sansEmpreinte, reperes: { af2: [R(1, '0.200000'), R(2, '0.300000')] } });
+  const cadres = page.locator('[data-role="colonne-pdf"] .pdf-repere');
+  const position = () => cadres.first().evaluate((c) => { const b = c.closest('.pdf-page-bloc').getBoundingClientRect(); const r = c.getBoundingClientRect(); return Math.round(((r.top - b.top) / b.height) * 100) / 100; });
+  await page.locator('[data-bloc="lignes"] tbody tr[data-ligne="2"]').click();
+  await expect(cadres).toHaveCount(1);
+  const dansLeTableau = await position();
+  expect(dansLeTableau).toBe(0.3);
+  await ouvrirEtape(page);
+  const rangeeEtape = etape(page).locator('tr.ligne-reperable[data-ligne-id="af2-l2"]');
+  await expect(rangeeEtape).toHaveCount(1);
+  await rangeeEtape.click();
+  await expect(cadres).toHaveCount(1);
+  expect(await position()).toBe(dansLeTableau);
+  await expect(page.locator('[data-role="repere-phrase"]:visible').first()).toHaveText('Ligne 2 : cadre posé sur la facture.');
+  const dossier = process.env.CAPTURES_C7;
+  if (dossier) {
+    mkdirSync(dossier, { recursive: true });
+    const x = Math.max(0, Math.round((await page.locator('.page-examiner').boundingBox()).x));
+    if (page.viewportSize().width !== x + 900) await page.setViewportSize({ width: x + 900, height: 900 });
+    await attendreCalme(page, 300, 4000);
+    await rangeeEtape.evaluate((el) => { el.style.scrollMarginTop = '150px'; el.scrollIntoView({ block: 'start' }); });
+    await attendreCalme(page, 200, 2000);
+    await page.screenshot({ path: `${dossier}/6-etape-chantiers-meme-cadre.png`, animations: 'disabled', clip: { x, y: 0, width: 900, height: 900 } });
+  }
+});

@@ -340,6 +340,10 @@ export default Object.freeze({
   entetes: Object.freeze([]),   // jamais par une mention de texte : le SIREN seul (champ lu, ou écrit comme numéro isolé)
   lire,
   rangeeDeBon,   // cadres jaunes des bons (reperes.js)
+  // A18 (décision du propriétaire du 22/12/2026, migration 150) : propre à ce fournisseur. Quand la relecture par le code corrige une référence mal lue (position, boîtage ou
+  // quantité collés à la référence), le regroupement en article interne de l'ancien article suit vers le nouveau, SEULEMENT si l'ancien n'a plus aucune ligne et si sa référence
+  // fausse contenait la référence imprimée ; sinon rien ne bouge. Lu par relecture-facture.js ; la base juge chaque cas (regroupement_suit_reference).
+  regroupementSuitReferenceCorrigee: true,
   consigne: [
     'Consigne propre à ce fournisseur (Würth) :',
     '- Le SIRET et le n° de TVA imprimés en tête (« Nr SIRET », « TVA intracommunautaire ») sont ceux du CLIENT ; ceux du vendeur sont dans ses mentions, en pied de la dernière page.',
@@ -365,6 +369,7 @@ export default Object.freeze({
     { code: 'contact_vendeur', nom: 'Contact du vendeur', quoi: 'Le conseiller commercial imprimé en tête (nom, « M » ou « T », « E ») est lu comme le contact du fournisseur ; le nom et l\'adresse du client ne sont pas lus.', depuis: DEPUIS, ref: REF },
     { code: 'echeance', nom: 'Échéance', quoi: 'L\'échéance est la date de « Sans déduction jusqu\'au » ou de « Sans esc. jusqu\'au ».', depuis: DEPUIS, ref: REF },
     { code: 'conditions', nom: 'Conditions générales', quoi: 'Une page de conditions générales de vente n\'est ni une facture ni une page inconnue.', depuis: DEPUIS, ref: REF },
+    { code: 'regroupement_suit', nom: 'Référence corrigée par une relecture', quoi: 'Référence corrigée par une relecture : le regroupement de l\'ancien article suit, seulement s\'il n\'a plus aucune ligne et contenait la référence imprimée.', depuis: '2026-12-22', ref: 'A18' },
     { code: 'consigne_ia', nom: 'Consigne à l\'IA', quoi: 'Quand l\'IA lit ses factures, elle reçoit une consigne propre : SIRET du client en tête, référence seule, prix pour UP pièces, éco-contributions, bons.', depuis: DEPUIS, ref: REF },
   ].map(Object.freeze)),
 });

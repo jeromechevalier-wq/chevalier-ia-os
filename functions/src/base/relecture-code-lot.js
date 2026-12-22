@@ -116,7 +116,7 @@ export function totauxVides() {
     raisons: Object.fromEntries(RAISONS_CODE.map((r) => [r, 0])),
     signalements: Object.fromEntries(SIGNALEMENTS_CODE.map((s) => [s, 0])),
     refus: {},
-    lignes_sans_article: 0, liens_reportes: 0, lignes_reliees: 0, articles_crees: 0, liens_a_refaire: 0, scans_ajoutes: 0, fiches: 0,
+    lignes_sans_article: 0, liens_reportes: 0, lignes_reliees: 0, articles_crees: 0, liens_a_refaire: 0, scans_ajoutes: 0, fiches: 0, regroupements_suivis: 0,
   };
 }
 /** Ajoute le bilan d'UNE facture aux totaux. */
@@ -129,6 +129,7 @@ export function compter(totaux, r) {
   totaux.liens_reportes += Number(r.liens?.reportes ?? 0);
   totaux.lignes_reliees += Number(r.liens?.reliees ?? 0);
   totaux.articles_crees += Number(r.liens?.articles_crees ?? 0);
+  totaux.regroupements_suivis += Number(r.liens?.regroupements_suivis ?? 0);   // A18 (150)
   if (r.liens_a_refaire) totaux.liens_a_refaire += 1;
   if (r.ecrit) totaux.scans_ajoutes += 1;
   if (r.fiche) totaux.fiches += 1;
@@ -189,7 +190,7 @@ export function texteRapportCode(rapport, { versionRegles = 'inconnue' } = {}) {
     `Raisons : ${non0(t.raisons)}`,
     `Signalements : ${non0(t.signalements)}`,
     `Refus : ${non0(t.refus)}`,
-    `Lignes sans article : ${t.lignes_sans_article} ; liens reportés : ${t.liens_reportes} ; lignes reliées : ${t.lignes_reliees} ; articles créés : ${t.articles_crees} ; liens à refaire : ${t.liens_a_refaire}`,
+    `Lignes sans article : ${t.lignes_sans_article} ; liens reportés : ${t.liens_reportes} ; lignes reliées : ${t.lignes_reliees} ; articles créés : ${t.articles_crees} ; liens à refaire : ${t.liens_a_refaire} ; regroupements suivis : ${t.regroupements_suivis ?? 0}`,
     `Scans ajoutés : ${t.scans_ajoutes} ; fiches d'enquête : ${t.fiches}`,
     '',
     ...rapport.factures.map((f) => (f.refus ? `${f.factureId}\trefus\t${f.refus}` : `${f.factureId}\t${f.resultat}\t${(f.raisons ?? []).join(',')}\t${(f.signalements ?? []).join(',')}${f.liens_erreur ? `\tliens pas refaits : ${f.liens_erreur}` : ''}`

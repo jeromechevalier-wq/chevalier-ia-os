@@ -3,7 +3,7 @@
 // JAMAIS sur la place d'un cadre sur une vraie facture (la liste des cadres du jour est DONNÉE par un faux `reperer`). La qualité des cadres se juge sur de vraies factures, hors dépôt.
 import { SQL_MOTEUR, SQL_FACTURE_ET_SCAN } from '../functions/src/base/factures-reperes-rattrapage.js';
 import { SQL_REPERES, SQL_LIGNES_POUR_REPERES, SQL_AUTRES_NUMEROS } from '../functions/src/base/factures-reperes.js';
-import { SQL_CADRES_ACTIFS, SQL_CADRES_PAR_IDS, SQL_ETAT, SQL_VERROU, SQL_JOURNAL } from '../functions/src/base/factures-reperes-refaire.js';
+import { SQL_CADRES_ACTIFS, SQL_CADRES_PAR_IDS, SQL_ETAT, SQL_VERROU, SQL_JOURNAL, SQL_MEME_NUMERO } from '../functions/src/base/factures-reperes-refaire.js';
 import { SQL_SELECTION } from '../functions/src/base/factures-reperes-refaire-lot.js';
 import { SQL_CATALOGUE_RELATIONS, SQL_CATALOGUE_FONCTIONS } from '../functions/src/base/porte-requetes.js';
 
@@ -25,13 +25,13 @@ export function fausseBase({ moteur = 'notre_code', installee = true, numeroConn
   const e = { moteur, installee, numeroConnu, factures: new Map(), cadres: [], journal: [], ecritures: [], debuts: [], roles: [], inconnues: [], seq: 0, verrous: new Map(),
     // Tables que la porte ne doit JAMAIS toucher (A13) : leurs comptes ne bougent pas.
     autres: { factures_scans: 7, lignes_facture_lues: 11, lignes_facture_articles: 5, factures_decisions: 3 }, panneApres: null, appels: 0,
-    // `panneAutres` : la lecture des numéros des autres factures du même fichier tombe en panne (délai, coupure).
-    panneAutres: false };
+    // `panneAutres` : la lecture des numéros des autres factures du même fichier tombe en panne (délai, coupure). `panneMemeNumero` : pareil pour le comptage « même numéro » (C2a).
+    panneAutres: false, panneMemeNumero: false };
   let n = 0;
-  e.ajouterFacture = ({ statut = 'a_valider', archivee = false, test = false, date = '2030-01-15', lignes = 2, fichier = true, fournisseur_id = FOURNISSEUR, fournisseur_siren = SIREN, eco = [], designations = null } = {}) => {
+  e.ajouterFacture = ({ statut = 'a_valider', archivee = false, test = false, date = '2030-01-15', lignes = 2, fichier = true, fournisseur_id = FOURNISSEUR, fournisseur_siren = SIREN, eco = [], designations = null, numero = null } = {}) => {
     n += 1;
     const id = uuid(n);
-    e.factures.set(id, { id, statut, archivee, test, date, fournisseur_id, fournisseur_siren, fichier_path: fichier ? `f-${n}` : null, extraction: fichier ? { bons: [] } : null, numero: `N${n}`,
+    e.factures.set(id, { id, statut, archivee, test, date, fournisseur_id, fournisseur_siren, fichier_path: fichier ? `f-${n}` : null, extraction: fichier ? { bons: [] } : null, numero: numero ?? `N${n}`,
       lignes: Array.from({ length: lignes }, (_, i) => ({ id: `${id}-l${i + 1}`, position: i + 1, designation: designations?.[i] ?? (eco.includes(i + 1) ? 'Eco-contribution' : `L${i + 1}`), active: true })) });
     return id;
   };
@@ -72,6 +72,14 @@ export function fausseBase({ moteur = 'notre_code', installee = true, numeroConn
       }
       if (/^(savepoint|release savepoint|rollback to savepoint) autres_numeros$/.test(sql)) return { rows: [] };
       if (sql === SQL_AUTRES_NUMEROS && e.panneAutres) throw Object.assign(new Error('délai'), { code: '57014' });
+      // C2a : le comptage « même numéro chez le même fournisseur » (lecture seule, sous son point de reprise).
+      if (/^(savepoint|release savepoint|rollback to savepoint) meme_numero$/.test(sql)) return { rows: [] };
+      if (sql === SQL_MEME_NUMERO) {
+        if (e.panneMemeNumero) throw Object.assign(new Error('délai'), { code: '57014' });
+        const x = e.factures.get(v[0]);
+        const n2 = [...e.factures.values()].filter((f) => f.id !== x.id && f.numero && f.numero === x.numero && (f.fournisseur_siren === x.fournisseur_siren || f.fournisseur_id === x.fournisseur_id)).length;
+        return { rows: [{ n: n2 }] };
+      }
       if (sql === SQL_CADRES_PAR_IDS) {
         return { rows: e.cadres.filter((c) => c.facture_id === v[0] && v[1].includes(c.id)).map((c) => { const l = ligneDe(c); return { id: c.id, nature: c.nature, position: l.position, page: c.page, x: c.x, y: c.y, largeur: c.largeur, hauteur: c.hauteur, ligne_active: l.active, archive: c.archive }; }) };
       }
