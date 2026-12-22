@@ -503,7 +503,7 @@ test('A39-1 la fenêtre « Filtres » a un groupe par colonne, dans l\'ordre des
   const colonnes = await page.locator('thead th[data-colonne]').evaluateAll((els) => els.map((e) => e.dataset.colonne));
   expect(colonnes).toEqual(['fournisseur', 'numero', 'date', 'chantier', 'montant', 'statut', 'decision', 'controles']);
   await expect(fenetre(page).locator('[data-groupe="statut"] .cases input[type="checkbox"]')).toHaveCount(3); // 3 valeurs : cases en ligne
-  await expect(fenetre(page).locator('[data-groupe="controles"]').getByRole('radio')).toHaveCount(3); // Tous / Oui / Non
+  await expect(fenetre(page).locator('[data-groupe="controles"]').getByRole('radio')).toHaveCount(4); // Tous / Un point à vérifier / Aucun point / Avec un point acquitté
   expect(await boitesQuiDefilent(page)).toEqual([]);
   await capturer(page, info, 'A39-1-filtres-par-colonne');
 });

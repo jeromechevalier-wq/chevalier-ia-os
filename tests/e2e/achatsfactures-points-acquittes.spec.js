@@ -194,7 +194,7 @@ test('AE-5 la raison : le champ s’ouvre après le clic et par le lien ; 100 si
 test('AE-6 la vignette de 8 secondes : « Annuler » rallume le point et écrit une annulation ; elle disparaît ; le lien « Annuler l’acquittement » fait de même', async ({ page }) => {
   await ouvrir(page, ROUGE);
   await bouton(page, 'totaux').click();
-  const vignette = page.locator('.toast').filter({ hasText: 'Point acquitté.' });
+  const vignette = page.locator('.toast:not(.sortie)').filter({ hasText: 'Point acquitté.' }); // sans celle qui s'efface déjà
   await expect(vignette).toBeVisible();
   await capturer(page, 'AE-6a-vignette', page.locator(CARTE), 880);
   await vignette.getByRole('button', { name: 'Annuler' }).click();
