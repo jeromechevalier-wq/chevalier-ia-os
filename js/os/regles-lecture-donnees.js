@@ -565,7 +565,7 @@ export default {
           "nom": "Contact du vendeur",
           "quoi": "Le « Chargé clientèle », son « Tel » et son « Mail » du cadre du client sont lus comme le contact du fournisseur, jamais comme le client.",
           "depuis": "2026-12-22",
-          "ref": "PR 1306"
+          "ref": "PR 1308"
         },
         {
           "code": "consigne_ia",
