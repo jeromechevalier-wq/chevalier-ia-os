@@ -12,6 +12,10 @@ export const SENSIBLES = /^(firestore\.rules$|storage\.rules$|firebase[^/]*\.jso
 // Documentation seule : non publiée par Hosting (hosting.ignore de firebase.json) ou hors de tout déploiement.
 export const DOCS = /^(docs\/|wiki\/|README\.md$|CLAUDE\.md$|PROMPT-CONSTRUCTION\.md$|\.github\/A-FAIRE\.md$)/;
 const SPEC = /^tests\/e2e\/[A-Za-z0-9._-]+\.spec\.js$/;
+// La base (22/12/2026) : une PR qui touche ces chemins lance en plus le job « Base » (.github/workflows/base.yml : le passage entier de
+// outils/base/tester.js sur un PostgreSQL jetable), que la coche « Tests » attend. Mêmes chemins que le déclencheur « push » de base.yml.
+// Pas functions/src/base/ : aucun test SQL ne lit ce dossier. Pas les fichiers .md de outils/base/ (REGLES.md seul ne change aucun test).
+export const CHEMINS_BASE = /^(outils\/base\/(?!.*\.md$)|\.github\/workflows\/base\.yml$)/;
 
 export function decider({ evenement, completDemande, etiquettes = '', fichiers = [], fichiersAjoutesOuModifies = [] }) {
   let complet = false;
@@ -28,14 +32,18 @@ export function decider({ evenement, completDemande, etiquettes = '', fichiers =
     specs = fichiersAjoutesOuModifies.filter((f) => SPEC.test(f)).map((f) => `${f.replace(/^tests\//, '')} `).join('');
   }
   const docs = evenement === 'pull_request' && !complet && fichiers.length > 0 && fichiers.every((f) => DOCS.test(f));
-  return { complet, plateforme, specs, docs };
+  // Indépendant du niveau (rapide ou complet) ; jamais avec « docs » (aucun de ces chemins n'est de la documentation seule).
+  const base = evenement === 'pull_request' && fichiers.some((f) => CHEMINS_BASE.test(f));
+  return { complet, plateforme, specs, docs, base };
 }
 
+let gitEnPanne = false;
 function git(...args) {
   try {
     return execFileSync('git', args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }).split('\n').filter(Boolean);
   } catch (e) {
     console.error('git a échoué :', e.message);
+    gitEnPanne = true;
     return [];
   }
 }
@@ -43,12 +51,18 @@ function git(...args) {
 function main() {
   const { EVENEMENT, COMPLET_DEMANDE, ETIQUETTES = '', BASE = '', GITHUB_OUTPUT } = process.env;
   const pr = EVENEMENT === 'pull_request' && BASE;
-  const fichiers = pr ? git('diff', '--name-only', BASE, 'HEAD') : [];
-  const ajoutes = pr ? git('diff', '--name-only', '--diff-filter=AM', BASE, 'HEAD') : [];
+  // --no-renames : un fichier déplacé compte pour son ANCIEN et son NOUVEAU nom (sinon une migration sortie de outils/base/ ne serait pas vue).
+  const fichiers = pr ? git('diff', '--name-only', '--no-renames', BASE, 'HEAD') : [];
+  const ajoutes = pr ? git('diff', '--name-only', '--no-renames', '--diff-filter=AM', BASE, 'HEAD') : [];
+  // Liste des fichiers illisible : on ne décide pas sur « rien n'a changé » (les tests de la base seraient sautés) ; le job échoue, « Tests » est rouge.
+  if (pr && gitEnPanne) {
+    console.error('Impossible de lire les fichiers changés par la PR : aucun niveau choisi, la coche « Tests » sera rouge. Relancer le job.');
+    process.exit(1);
+  }
   const r = decider({ evenement: EVENEMENT, completDemande: COMPLET_DEMANDE, etiquettes: ETIQUETTES, fichiers, fichiersAjoutesOuModifies: ajoutes });
-  const sortie = { complet: String(r.complet), plateforme: r.plateforme, specs: r.specs, docs: String(r.docs) };
+  const sortie = { complet: String(r.complet), plateforme: r.plateforme, specs: r.specs, docs: String(r.docs), base: String(r.base) };
   const niveau = r.complet ? 'complet' : r.docs ? 'docs' : 'rapide';
-  console.log(`Niveau : ${niveau} (${fichiers.length} fichier(s) changé(s)). Parcours de la PR : ${r.specs.trim() || 'aucun'}.`);
+  console.log(`Niveau : ${niveau} (${fichiers.length} fichier(s) changé(s)). Parcours de la PR : ${r.specs.trim() || 'aucun'}. Tests de la base : ${r.base ? 'oui' : 'non'}.`);
   if (r.complet) {
     if (`,${ETIQUETTES},`.includes(',tests-complets,')) console.log('Étiquette tests-complets : palier complet.');
     const sensibles = fichiers.filter((f) => SENSIBLES.test(f));
