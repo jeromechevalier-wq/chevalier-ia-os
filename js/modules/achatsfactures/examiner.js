@@ -786,6 +786,11 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     if (vivant) rendre();
   }
 
+  /** Avertissement « Accepter ce nom » déplié : le focus clavier va sur « Annuler » (la touche Entrée annule ; retouche du 22/12/2026, aucun bouton mis en avant). */
+  function poserFocusAnnulerNom() {
+    queueMicrotask(() => { if (vivant) conteneur.querySelector('[data-action="annuler-accepter-nom"]')?.focus({ preventScroll: true }); });
+  }
+
   function blocControles(tous) {
     // Facture déjà acceptée ou refusée : les mêmes contrôles, sans les conseils « avant d’accepter » (correction du 28/11/2026).
     const decidee = d.f.statut !== 'a_valider';
@@ -796,7 +801,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
       const nomLu = montreNomLu(c);
       if (nomLu && c.nomAAccepter) demanderPeutNom();
       const ajoutNom = dessinAjoutNom(c, { peut: peutNom, enCours: nomEnCours, erreur: nomErreur, ouvert: nomOuvert },
-        { accepter: accepterNomEntreprise, ouvrir: () => { nomOuvert = true; nomErreur = ''; rendre(); }, annuler: () => { nomOuvert = false; nomErreur = ''; rendre(); } });
+        { accepter: accepterNomEntreprise, ouvrir: () => { nomOuvert = true; nomErreur = ''; rendre(); poserFocusAnnulerNom(); }, annuler: () => { nomOuvert = false; nomErreur = ''; rendre(); } });
       return h('li', { class: `controle controle-${c.etat}`, dataset: { controle: c.id, etat: c.etat } },
         h('span', { class: 'controle-icone', 'aria-hidden': 'true' }, icone(ICONE_ETAT[c.etat] ?? 'info', { taille: 18 })),
         h('span', { class: 'controle-texte' }, h('b', {}, c.titre), nomLu ? [' ', iconeInfo(BULLE_TITRE_DESTINATAIRE, c.titre)] : null, h('span', { class: 'controle-etat' }, ` · ${TEXTE_ETAT[c.etat] ?? c.etat}`), h('span', { class: 'controle-phrase' }, iban.phrase ?? c.phrase, c.bulle ? [' ', iconeInfo(c.bulle, c.titre)] : null,

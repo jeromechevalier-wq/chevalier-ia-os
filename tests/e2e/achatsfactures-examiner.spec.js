@@ -1780,6 +1780,11 @@ test('17 [A1] dessin page 3 (validé) : nom risqué (adresse approchée) : le 1e
   await expect(page.locator('dialog[open], .fenetre')).toHaveCount(0);
   await expect(ligne.locator('[data-action="accepter-nom"]')).toHaveCount(0);
   expect(await appelsAccepter(page)).toEqual([]);
+  // Retouche du 22/12/2026 (réponse 2 du propriétaire) : aucun bouton mis en avant (la souris, restée sur place au-dessus de « Accepter quand même », ne le borde pas de jaune) ;
+  // « Annuler » a le focus, sans contour après un clic de souris.
+  await expect(cadre.locator('[data-action="annuler-accepter-nom"]')).toBeFocused();
+  const allure = (action) => cadre.locator(`[data-action="${action}"]`).evaluate((b) => { const s = getComputedStyle(b); return [s.borderTopColor, s.backgroundColor, s.color, s.outlineStyle]; });
+  expect(await allure('accepter-nom-quand-meme')).toEqual(await allure('annuler-accepter-nom'));
   await bloc(page, 'controles').screenshot({ path: `${DOSSIER}A1-17b-avertissement-deplie-${info.project.name}.png` });
   // Relecture Fable C6 : le même état en thème clair ET en thème sombre.
   for (const theme of ['clair', 'sombre']) {
@@ -1789,6 +1794,12 @@ test('17 [A1] dessin page 3 (validé) : nom risqué (adresse approchée) : le 1e
   await cadre.locator('[data-action="annuler-accepter-nom"]').click();
   await expect(cadre).toHaveCount(0);
   await expect(ligne.locator('[data-action="accepter-nom"]')).toHaveText('Accepter ce nom');
+  expect(await appelsAccepter(page)).toEqual([]);
+  // La touche Entrée, juste après l'ouverture, annule (le focus est sur « Annuler ») : rien n'est envoyé.
+  await ligne.locator('[data-action="accepter-nom"]').click();
+  await expect(cadre.locator('[data-action="annuler-accepter-nom"]')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(cadre).toHaveCount(0);
   expect(await appelsAccepter(page)).toEqual([]);
   await ligne.locator('[data-action="accepter-nom"]').click();
   await ligne.locator('[data-action="accepter-nom-quand-meme"]').click();

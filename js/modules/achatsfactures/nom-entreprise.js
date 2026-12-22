@@ -60,7 +60,10 @@ export function dessinAjoutNom(c, { peut = null, enCours = false, erreur = '', o
   const message = erreur ? h('span', { class: 'erreur', role: 'alert', dataset: { role: 'ajout-nom-erreur' } }, erreur) : null;
   if (avertissement && ouvert) {
     return cadre(ligneNom(),
-      h('div', { class: 'controle-avertissement-nom', role: 'group', 'aria-label': 'Avertissement avant d’accepter ce nom', dataset: { role: 'avertissement-nom', risque: avertissement } },
+      // Retouche du 22/12/2026 (réponse 2 du propriétaire, retour au dessin page 3) : AUCUN bouton mis en avant. La souris est encore sur la place du bouton cliqué, donc au-dessus
+      // de « Accepter quand même » : son survol jaune n'apparaît qu'après un mouvement de la souris (`survolAttendu`, css/achatsfactures.css). Le focus va sur « Annuler » (examiner.js).
+      h('div', { class: 'controle-avertissement-nom', role: 'group', 'aria-label': 'Avertissement avant d’accepter ce nom', dataset: { role: 'avertissement-nom', risque: avertissement, survolAttendu: '' },
+        onpointermove: (e) => { delete e.currentTarget.dataset.survolAttendu; } },
         h('p', { class: 'controle-avertissement-phrase', dataset: { role: 'avertissement-nom-phrase' } }, AVERTISSEMENTS_NOM[avertissement]),
         h('div', { class: 'groupe-boutons' },
           h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', dataset: { action: 'accepter-nom-quand-meme' }, disabled: enCours, onclick: () => accepter?.(avertissement) },

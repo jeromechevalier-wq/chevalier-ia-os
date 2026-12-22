@@ -317,9 +317,13 @@ test('24 [A1] données manquantes : nom accepté avant la PR (sans facture) « �
   await expect(carte(page).locator('[data-role="alias-ouvrir-facture"]')).toHaveCount(1);
 });
 test('25 [A1] compte non titulaire : tout se lit (qui, quelle facture, malgré quoi), aucun bouton', async ({ page }, info) => {
-  await ouvrir(page, { alias: QUATRE, retenus: RETENUS_A1, peut: false, titulaire: false, vus: {} });
+  // Retouche du 22/12/2026 (réponse 8 du propriétaire : « Vu sur » visible par un compte non titulaire) : la porte rend le nombre à tous les comptes ; la capture montre « N factures ».
+  await ouvrir(page, { alias: QUATRE, retenus: RETENUS_A1, peut: false, titulaire: false, vus: { 'STE EXEMPLE 04': 3, 'EXEMPLE MANOSQUE': 1, 'EXEMPLE ANCIEN': 2, 'EXEMPLE SUPPRIME': 0 } });
   await attendreDroits(page);
   await expect(lignes(page).nth(0).locator('[data-role="alias-par"]')).toContainText('malgré l’avertissement');
+  await expect(lignes(page).locator('[data-role="alias-vus"]').first()).toHaveText('3 factures');
+  await expect(lignes(page).nth(1).locator('[data-role="alias-vus"]')).toHaveText('1 facture');
+  await expect(lignes(page).locator('[data-role="alias-vus"] [data-role="bulle-info"]')).toHaveCount(0);
   await page.waitForTimeout(300);
   await expect(carte(page).locator('[data-action="retirer-alias"], [data-action="ajouter-alias"]')).toHaveCount(0);
   await capturer(page, info, 'A1-25-carte-non-titulaire');
@@ -334,8 +338,9 @@ async function sansBouton(page) {
   await expect(carte(page).locator('[data-role="alias-modifier-legal"]')).toBeVisible();
 }
 test('AL.10 compte non titulaire (porte : peut_modifier faux) : liste et nom légal, sans crayon, sans corbeille, sans « + Ajouter » ; le lien reste', async ({ page }, info) => {
-  await ouvrir(page, { peut: false, titulaire: false });
+  await ouvrir(page, { peut: false, titulaire: false, vus: { 'STE EXEMPLE 04': 3, 'EXEMPLE MANOSQUE': 1 } });
   await sansBouton(page);
+  await expect(lignes(page).locator('[data-role="alias-vus"]')).toHaveText(['3 factures', '1 facture']);   // retouche du 22/12/2026 : « Vu sur » se lit aussi sans être titulaire
   await expect(page.locator('#reglages-lecture-factures')).toHaveCount(0);
   await capturer(page, info, 'C8-non-titulaire');
 });
