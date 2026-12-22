@@ -306,7 +306,7 @@ export const RPC_ASSISTANT = Object.freeze(['demander_ticket_n8n', 'liste_unites
 // A1 (022, 023) : decider_facture et personne_id ne sont jamais pour n8n (une personne décide) ; fermer_voie_n8n et rouvrir_voie_n8n sont des fonctions d'installation.
 // A31 (024) : confirmer_iban_alerte (fonction SQL restée installée, plus appelée depuis le 12/12/2026) : jamais pour n8n.
 // A57 (030) : annuler_refus_suggestion (le retour en arrière juste après un refus) est un geste d'une personne, jamais pour n8n.
-export const RPC_INTERDITES_N8N = Object.freeze(['poser_socle', 'poser_reflet', 'revoquer_iban_type', 'declarer_iban_faux', 'modifier_fournisseur', 'modifier_article_fournisseur', 'modifier_agence', 'ajouter_agence',
+export const RPC_INTERDITES_N8N = Object.freeze(['poser_socle', 'poser_reflet', 'confirmer_iban', 'revoquer_iban', 'revoquer_iban_type', 'declarer_iban_faux', 'modifier_fournisseur', 'modifier_article_fournisseur', 'modifier_agence', 'ajouter_agence',
   'decider_facture', 'personne_id', 'fermer_voie_n8n', 'rouvrir_voie_n8n', 'confirmer_iban_alerte',
   // A48 et A49 (028) : saisir un IBAN à la main et créer un fournisseur : des gestes d'une personne, jamais par /rpc pour n8n.
   'saisir_iban', 'creer_fournisseur', 'enregistrer_iban_saisi', 'defaire_groupe',
@@ -339,6 +339,7 @@ export const RPC_INTERDITES_N8N = Object.freeze(['poser_socle', 'poser_reflet', 
   'factures_compter', 'choisir_agence_facture', 'compter_essai', 'assignations_ouvertes', 'sans_validation_actif',
   'rejeter_facture', 'annuler_rejet_facture', // 113 (spec 10) : rejeter une facture, annuler le rejet : gestes d'une personne ; fermés aussi à n8n par la base (revoke)
   'changer_agence_facture', 'changer_agence', 'recaler_numero_facture_validee', 'libelle_agence_journal', // 143 : changer l'agence d'une facture validée, geste d'une personne ; fermées aussi à n8n par la base (revoke)
+  'completer_siren_fournisseur', // 159 (AG1b) : remplir le SIREN vide d'une fiche, geste définitif d'une personne ; fermée aussi à n8n par la base (revoke)
   'accepter_hausses', // 118 (NG1) : accepter les N hausses d'un coup, geste d'une personne ; fermé aussi à n8n par la base (revoke de robot_reflets)
   'ajouter_note_article_reference', 'changer_unite_reference', 'unite_reference_impact',
   // 149 et AD3 (152) : créer une agence (un clic d'une personne) et ranger l'agence trouvée (le robot des règles seulement) : jamais par /rpc pour n8n.

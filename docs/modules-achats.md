@@ -67,6 +67,7 @@ Dans la maison d'un client, l'assistant (Claude, ChatGPT) peut travailler sur le
 | `lire_affectation_facture_achat` | Lit ce qui est affecté sur une facture : où va chaque morceau (toute la facture, bon, ligne), sa catégorie, l'`ordre` à renvoyer, le reste à choisir (AF6) | lecture, ecriture, complet |
 | `affecter_lignes_facture_achat` | Affecte une facture par un lot de 1 à 20 gestes (« Où ? » chantier, Stock, Aucun chantier ; « Quoi ? » catégorie ; partage d'une ligne en quantités), par la même porte que l'écran (AF6) | ecriture, complet |
 | `creer_agence_achat` | Crée une agence de fournisseur (et le fournisseur s'il n'existe pas) | ecriture, complet |
+| `completer_siren_fournisseur_achat` | Remplit le SIREN d'une fiche fournisseur qui n'en a pas, une seule fois (définitif, avec l'accord de la personne) ; refuse un SIREN déjà porté par une autre fiche (migration 159) | ecriture, complet |
 | `marquer_test_facture_achat` | Marque une facture comme facture de test (A64, 036) : elle ne compte plus dans aucun chiffre | ecriture, complet |
 | `demarquer_test_facture_achat` | Retire le repère « test » ; refusé pour la facture d'un fournisseur de test | ecriture, complet |
 | `ajouter_facture_achat` | Rend un lien d'envoi (PDF seulement, 10 Mo au plus, 10 minutes, une seule fois) ; la facture arrive dans « À valider » | ecriture, complet |
