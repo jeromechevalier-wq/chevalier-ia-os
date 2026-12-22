@@ -133,6 +133,14 @@ test('H4 l’historique montre toujours qui, quand et quoi ; un changement défa
   await capturer(page, 'H4-defait-reste-lisible');
 });
 
+test('H4 une correction dit l’avant et l’après : « Corrigée : montant 100,00 € → 120,00 € » (plus besoin de « Défaire » pour retrouver l’ancienne valeur)', async ({ page }) => {
+  const corrigee = entreeHistorique({ action: 'corriger', avant: { ligne: { montant_ttc: 100, numero: 'F-2026-100' }, echeances: [] }, apres: { montant_ttc: 120 }, quand: quandParis(0, '16:10') });
+  await ouvrir(page, { historiqueGlobal: [corrigee] });
+  const phrase = lignes(page).first().locator('[data-role="phrase"]');
+  await expect(phrase).toHaveText(/^Corrigée : montant 100,00\s€ → 120,00\s€$/);
+  await capturer(page, 'H4-correction-avant-apres');
+});
+
 test('H1-10 le menu « Période » : les périodes habituelles ; « Semaine courante » relit du lundi au dimanche ; « Personnalisé » montre « Du » et « Au »', async ({ page }) => {
   await ouvrirJeu(page);
   const choix = ecran(page).locator('select').first();

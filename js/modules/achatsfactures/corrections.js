@@ -104,14 +104,18 @@ export function creerCorrections(page) {
     if (page.vivant()) toast('Valeur lue remise', { duree: DUREE_MESSAGE });
   }
 
-  /** Sous un champ en saisie : champ effacé, la valeur lue est proposée ; champ déjà corrigé, la valeur lue est rappelée. Rien n'est écrit tant qu'on ne valide pas. */
+  /**
+   * Sous un champ en saisie : champ effacé, la valeur lue est proposée ; champ déjà corrigé, la valeur lue est rappelée AVEC « Remettre cette valeur »
+   * (22/12/2026 : plus de « Remettre » dans l'historique ; comme le crayon d'une case du Prévisionnel). Sans valeur lue : pas de bouton.
+   * Champ non corrigé : rien n'est écrit tant qu'on ne valide pas.
+   */
   function suggestion(champ, { corrigee, lue }, ligneId) {
     const zone = h('span', { class: 'corr-suggestion', dataset: { role: 'suggestion', pour: champ } });
     const texteLu = () => (afficherValeur(champ, lue) === null ? valeurManquante(BULLE_NON_LU, 'Lu sur la facture') : h('b', {}, afficherValeur(champ, lue)));
     const maj = () => {
       const saisie = String(edition?.saisies?.[champ] ?? '').trim();
       const effacee = champ === 'ligne_designation' ? VIDES.has(saisie) : saisie === '';
-      if (effacee) {
+      if (effacee || corrigee) {
         const remettre = afficherValeur(champ, lue) !== null
           ? { onclick: () => {
             if (corrigee && ligneId) { void remettreDansLaLigne(champ, lue, ligneId); return; }
@@ -123,8 +127,7 @@ export function creerCorrections(page) {
             maj();
           } } : null;
         zone.replaceChildren(...morceauxValeurLue({ source: 'la facture', lu: texteLu(), remettre }));
-      } else if (corrigee) zone.replaceChildren(...morceauxValeurLue({ source: 'la facture', lu: texteLu() }));
-      else zone.replaceChildren();
+      } else zone.replaceChildren();
     };
     maj();
     return { element: zone, maj };
@@ -193,7 +196,7 @@ export function creerCorrections(page) {
     const raison = raisonEntete();
     const c = correctionEnVigueur(corr()?.historique, champ);
     if (!raison && edition?.genre === 'entete' && edition.champ === champ) {
-      const sug = champ === 'type_document' ? null : suggestion(champ, { corrigee: Boolean(c), lue: c ? c.valeur_lue : champ === 'fournisseur' ? facture().fournisseur : valeurEntete(champ) }, null);
+      const sug = suggestion(champ, { corrigee: Boolean(c), lue: c ? c.valeur_lue : champ === 'fournisseur' ? facture().fournisseur : valeurEntete(champ) }, null);
       const caseSaisie = boite(entreeDe(champ, libelle, () => sug?.maj()), sug?.element ?? null,
         edition.erreur ? h('p', { class: 'erreur', role: 'alert', dataset: { erreur: 'correction' } }, edition.erreur) : null, boutonsSaisie(enregistrerEntete));
       caseSaisie.classList.add('en-saisie');

@@ -1,5 +1,5 @@
 /* Gabarit « Historique » commun (H1, 17/12/2026 ; js/os/historique-gabarit.js). Chargé au premier affichage par le gabarit lui-même (index.html inchangé).
-   Peu de règles : compteur à côté du titre, ligne grise du jour, canal en petit sous l'e-mail, pastille « défait », colonne d'action étroite à droite.
+   Peu de règles : compteur à côté du titre, ligne grise du jour, canal en petit sous l'e-mail, pastille « défait » (plus de colonne d'action : décision du 22/12/2026).
    Couleurs : seulement les variables de css/tokens.css (lisibles en clair ET en sombre). Ordinateur seulement : aucune règle pour le téléphone. */
 .historique-tete > div:first-child { display: flex; align-items: baseline; gap: var(--esp-4); flex-wrap: wrap; }
 .historique-compteur { color: var(--texte2); font-size: var(--fs-texte); }

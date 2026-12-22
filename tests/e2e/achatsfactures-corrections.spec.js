@@ -245,16 +245,34 @@ test('3 effacer un champ propose la valeur lue ; rien n’est écrit avant de va
   expect(await gestes(page)).toEqual([]);
 });
 
-test('3 sur un champ déjà corrigé, « Remettre cette valeur » écrit le retour à la valeur lue', async ({ page }) => {
+// 22/12/2026 (plus de « Remettre » dans l'historique) : sur un champ corrigé, « Remettre cette valeur » se voit dès l'ouverture du crayon, sans vider la case (comme le Prévisionnel).
+test('3 sur un champ déjà corrigé, « Remettre cette valeur » se voit dès l’ouverture du crayon et écrit le retour à la valeur lue', async ({ page }) => {
   await ouvrir(page);
   await crayonChamp(page, 'numero').click();
   await saisie(page, 'numero').fill('X-1');
   await enregistrer(page);
   await crayonChamp(page, 'numero').click();
-  await saisie(page, 'numero').fill('');
-  await page.locator('[data-action="remettre-valeur"]').click();
+  await expect(saisie(page, 'numero')).toHaveValue('X-1');
+  const suggestion = page.locator('[data-role="suggestion"][data-pour="numero"]');
+  await expect(suggestion).toContainText('Lu sur la facture : FA-2026-0412');
+  await expect(suggestion.locator('[data-action="remettre-valeur"]')).toHaveText('Remettre cette valeur');
+  await capturer(page, '03b-champ-corrige-remettre-visible', champ(page, 'numero'));
+  await suggestion.locator('[data-action="remettre-valeur"]').click();
   await expect(champ(page, 'numero').locator('.valeur-lue')).toHaveText('FA-2026-0412');
   expect((await gestes(page)).at(-1)).toEqual({ nom: 'revenir_valeur_lue', facture_id: 'a1', champ: 'numero' });
+});
+
+test('3 le type (Facture / Avoir) corrigé a aussi « Remettre cette valeur » ; un champ jamais corrigé n’en a pas', async ({ page }) => {
+  await ouvrir(page);
+  await crayonChamp(page, 'type_document').click();
+  await expect(page.locator('[data-role="suggestion"][data-pour="type_document"] [data-action="remettre-valeur"]')).toHaveCount(0);
+  await saisie(page, 'type_document').selectOption('avoir');
+  await enregistrer(page);
+  await crayonChamp(page, 'type_document').click();
+  const suggestion = page.locator('[data-role="suggestion"][data-pour="type_document"]');
+  await expect(suggestion).toContainText('Lu sur la facture : Facture');
+  await suggestion.locator('[data-action="remettre-valeur"]').click();
+  expect((await gestes(page)).at(-1)).toEqual({ nom: 'revenir_valeur_lue', facture_id: 'a1', champ: 'type_document' });
 });
 
 test('2 fournisseur corrigé alors qu’une fiche est rattachée : le nom corrigé s’affiche, la fiche en petit, le crayon ouvre la même valeur', async ({ page }) => {

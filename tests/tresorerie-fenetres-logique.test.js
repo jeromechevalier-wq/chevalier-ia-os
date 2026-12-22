@@ -127,7 +127,7 @@ describe('T-PR4.25 historique, retirées, messages', () => {
     assert.match(resumeHistorique({ action: 'regler', apres: { regle_le: '2026-12-15', moyen: 'cheque' } }), /payée le 15\/12\/26 \(Chèque\)/);
     assert.match(resumeHistorique({ action: 'changer_date', avant: { date_saisie: '2026-12-31' }, apres: { date_saisie: '2027-01-15' } }), /31\/12\/26 → 15\/01\/27/);
     assert.equal(resumeHistorique({ action: 'retirer', apres: { commentaire_retrait: 'Doublon' } }), 'Retirée : Doublon');
-    assert.match(resumeHistorique({ action: 'corriger', apres: { montant_ttc: 1, numero: 'x' } }), /montant, numéro/);
+    assert.match(resumeHistorique({ action: 'corriger', apres: { montant_ttc: 1, numero: 'x' } }), /^Corrigée : montant – → 1,00\s€, numéro – → x$/);   // 22/12/2026 : l'avant et l'après (sans avant : « – »)
     assert.equal(resumeHistorique({ action: 'inconnue' }), 'Modifiée');
     assert.match(resumeHistorique({ action: 'retrait_auto' }), /Retirée automatiquement/);
     assert.equal(resumeHistorique({ action: 'remise_auto' }), 'Remise automatiquement');
@@ -167,7 +167,17 @@ describe('T-PR4.26 règles de code des fichiers de l\'écran', () => {
       assert.doesNotMatch(t, /Chevalier|Jérôme|Jerome|Charles|Hermes|\bCRM\b/i, f);
     }
   });
-  test('T-PR4.26 les noms d\'actions de l\'écran sont ceux de la porte (liste fermée de 16 actions hors tableau)', () => {
+  test('H4 / point 1 (22/12/2026) une correction dit l\'avant et l\'après de chaque champ : « Corrigée : montant 100,00 € → 120,00 € » ; « – » si une valeur manque', () => {
+    const n = (t) => t.replace(/[\u202f\u00a0]/g, ' ');
+    const avant = { ligne: { montant_ttc: 100, numero: 'F-1', date_piece: '2026-12-01', avoir: false, urgent: false, a_confirmer: false, societe_id: 's1' }, echeances: [{ id: 'e1', date_saisie: '2026-12-20', moyen: 'virement' }] };
+    assert.equal(n(resumeHistorique({ action: 'corriger', avant, apres: { montant_ttc: 120 } })), 'Corrigée : montant 100,00 € → 120,00 €');
+    assert.equal(n(resumeHistorique({ action: 'corriger', avant, apres: { numero: 'F-2', date_echeance: '2026-12-30', avoir: true } })), 'Corrigée : numéro F-1 → F-2, échéance 20/12/26 → 30/12/26, avoir non → oui');
+    assert.equal(n(resumeHistorique({ action: 'corriger', avant: null, apres: { montant_ttc: 120 } })), 'Corrigée : montant – → 120,00 €');
+    assert.equal(n(resumeHistorique({ action: 'corriger', avant: { ligne: { numero: null } }, apres: { numero: 'F-3' } })), 'Corrigée : numéro – → F-3');
+    assert.equal(resumeHistorique({ action: 'corriger', avant, apres: { societe_id: 's2' } }), 'Corrigée : société', 'la société est un identifiant : son nom seul');
+    assert.equal(resumeHistorique({ action: 'corriger', avant, apres: {} }), 'Corrigée');
+  });
+  test('T-PR4.26 les noms d\'actions de l\'écran sont ceux de la porte (liste fermée de 12 écritures et 4 lectures)', () => {
     assert.equal(Object.keys(ACTIONS_ECRITURE).length, 12);   // 22/12/2026 : − defaire (plus de bouton « Défaire » dans un historique ; la porte tresorerie_defaire reste au serveur)
     assert.equal(Object.keys(ACTIONS_LECTURE).length, 4);   // H1 (17/12/2026) : + historiqueGlobal (écran « Historique ») ; D2b (19/12/2026) : − doublon (la fenêtre d'ajout ne cherche plus de doublon de facture)
     for (const nom of [...Object.values(ACTIONS_ECRITURE), ...Object.values(ACTIONS_LECTURE)]) assert.match(nom, /^tresorerie_[a-z_]+$/);

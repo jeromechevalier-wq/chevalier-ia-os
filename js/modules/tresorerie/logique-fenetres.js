@@ -252,7 +252,29 @@ export function dateHeure(texte) {
 const champ = (o, k) => (o && typeof o === 'object' ? o[k] : undefined);
 const dateOuTiret = (d) => (typeof d === 'string' && d ? dateCourte(d) : 'sans date');
 const NOMS_CHAMPS = Object.freeze({ montant_ttc: 'montant', numero: 'numéro', date_piece: 'date de la facture', societe_id: 'société', avoir: 'avoir', date_echeance: 'échéance', moyen: 'moyen', urgent: 'urgent', a_confirmer: 'montant à confirmer' });
-/** Une ligne de l'historique, en mots : ce qui a changé (l'avant et l'après sont gardés en base, ici seulement un résumé). */
+const CHAMPS_ECHEANCE = Object.freeze({ date_echeance: 'date_saisie', moyen: 'moyen' });
+/** L'ancienne valeur d'un champ corrigé : `avant` = { ligne: {…}, echeances: [{ date_saisie, moyen }] } (migration 082) ; sinon undefined. */
+function avantCorrige(avant, k) {
+  if (!avant || typeof avant !== 'object') return undefined;
+  if (CHAMPS_ECHEANCE[k]) return Array.isArray(avant.echeances) ? avant.echeances[0]?.[CHAMPS_ECHEANCE[k]] : undefined;
+  return champ(avant.ligne, k);
+}
+/** Une valeur corrigée en mots ; « – » si elle manque. Montant en euros (la base garde des euros, pas des centimes). */
+function valeurCorrigee(k, v) {
+  if (v === null || v === undefined || v === '') return '–';
+  if (k === 'montant_ttc') { const n = Number(v); return Number.isFinite(n) ? `${eurosChamp(Math.round(n * 100))} €` : '–'; }
+  if (k === 'date_piece' || k === 'date_echeance') return typeof v === 'string' ? dateCourte(v) || '–' : '–';
+  if (k === 'moyen') return libelleMoyen(v) || '–';
+  if (typeof v === 'boolean') return v ? 'oui' : 'non';
+  return String(v);
+}
+/** « montant 100,00 € → 120,00 € » ; la société (un identifiant, pas un nom) : seulement « société ». */
+function changementCorrige(k, avant, apres) {
+  const nom = NOMS_CHAMPS[k] ?? k;
+  if (k === 'societe_id') return nom;
+  return `${nom} ${valeurCorrigee(k, avant)} → ${valeurCorrigee(k, apres)}`;
+}
+/** Une ligne de l'historique, en mots : ce qui a changé (pour une correction : l'avant et l'après de chaque champ). */
 export function resumeHistorique(entree) {
   const { action, avant, apres } = entree;
   switch (action) {
@@ -266,8 +288,9 @@ export function resumeHistorique(entree) {
     case 'delegation': return champ(apres, 'delegation') ? 'Mise en délégation : le client paie' : 'Délégation retirée';
     case 'delegation_payee': return `Payée par le client le ${dateOuTiret(champ(apres, 'delegation_payee_le'))}`;
     case 'corriger': {
-      const noms = Object.keys(apres && typeof apres === 'object' ? apres : {}).map((k) => NOMS_CHAMPS[k] ?? k);
-      return `Corrigée${noms.length ? ` : ${noms.join(', ')}` : ''}`;
+      // 22/12/2026 (plus de « Défaire » dans l'historique) : l'avant et l'après de chaque champ, pour pouvoir retaper l'ancienne valeur ; même forme que l'historique des Achats.
+      const morceaux = Object.keys(apres && typeof apres === 'object' ? apres : {}).map((k) => changementCorrige(k, avantCorrige(avant, k), apres[k]));
+      return `Corrigée${morceaux.length ? ` : ${morceaux.join(', ')}` : ''}`;
     }
     case 'retirer': return `Retirée : ${champ(apres, 'commentaire_retrait') ?? 'sans motif'}`;
     case 'remettre': return 'Remise dans le tableau';

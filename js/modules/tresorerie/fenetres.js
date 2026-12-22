@@ -250,7 +250,6 @@ export async function ouvrirFenetreModifier({ donnees, echeanceId = null, societ
     } catch { zoneHistorique.replaceChildren(h('summary', {}, T.historique), h('p', { class: 'erreur' }, T.erreurLecture)); }
   }
 
-
   function dessiner() {
     const e = courante();
     vider(racine);
