@@ -197,3 +197,46 @@ export function cleFournisseurControles(f) {
   const nom = cleNomFournisseur(f?.fournisseur);
   return nom ? `n:${nom}` : `f:${f?.id}`;
 }
+
+// ------------------------------------------------------------------ « Plus de validation » (brief du 22/12/2026, PR 1) : deux fonctions PURES, partagées par l'écran, l'assistant
+// et le serveur (ce fichier est copié tel quel dans functions/partage/). Rien ne les appelle encore à l'écran. Elles ne contiennent AUCUNE règle de contrôle : elles lisent la pastille.
+/**
+ * Une facture « à traiter » PASSE-t-elle ses contrôles ? Vrai seulement si sa pastille est verte (`niveauPastille(…).niveau === 'ok'`) : la même règle que la liste, jamais une
+ * seconde. Faux pour un document qui ne semble pas être une facture, une facture pas encore lue, un contrôle non fait, un point orange ou rouge (dont « même contenu qu'une autre
+ * facture »), un avertissement. Faux aussi pour une facture déjà décidée (rien à compter). Une liste de contrôles absente ou illisible : faux (jamais vert par défaut).
+ */
+export function passeLesControles(controles, facture) {
+  if (!Array.isArray(controles) || !facture || typeof facture !== 'object') return false;
+  try { return niveauPastille(controles, facture).niveau === 'ok'; } catch { return false; }
+}
+
+/** Les phrases de « pourquoi cette facture ne se range pas encore » (bulle des étapes grisées, colonnes « – ⓘ » de la liste, réponse de l'assistant) : UNE seule source. */
+export const PHRASES_PAS_ENCORE = Object.freeze({
+  points: (n) => (n > 1
+    ? `D’abord les contrôles : ${n} points à vérifier dans « Nos contrôles ». Corrige la facture ou acquitte chaque point, et tu pourras la ranger.`
+    : 'D’abord les contrôles : 1 point à vérifier dans « Nos contrôles ». Corrige la facture ou acquitte ce point, et tu pourras la ranger.'),
+  controle_non_fait: 'D’abord les contrôles : un contrôle n’a pas pu être fait. Recharge la page.',
+  pas_lue: 'Cette facture n’est pas encore lue : les contrôles se font après la lecture.',
+  non_facture: 'Ce document ne semble pas être une facture. Si c’en est une, dis-le dans « Nos contrôles ».',
+});
+
+/**
+ * Pourquoi une facture « à traiter » ne se range pas encore : null si elle passe ses contrôles ou si elle est déjà décidée (rien à dire) ; sinon { code, phrase, points } :
+ *  - non_facture : le document ne semble pas être une facture ;
+ *  - pas_lue : la lecture n'est pas finie (ou a échoué) ;
+ *  - points : N points à vérifier (`points` = leur nombre) ;
+ *  - controle_non_fait : tout autre cas (contrôle gris, avertissement, liste de contrôles absente) : jamais vert par défaut.
+ */
+export function pourquoiPasEncore(facture, controles) {
+  if (!facture || typeof facture !== 'object' || facture.statut !== 'a_valider') return null;
+  if (passeLesControles(controles, facture)) return null;
+  const liste = Array.isArray(controles) ? controles : [];
+  if (liste.length === 1 && liste[0]?.nonFacture) return { code: 'non_facture', phrase: PHRASES_PAS_ENCORE.non_facture, points: 0 };
+  let pasLue = false;
+  try { pasLue = Boolean(problemeLecture(facture)); } catch { pasLue = true; }
+  if (pasLue) return { code: 'pas_lue', phrase: PHRASES_PAS_ENCORE.pas_lue, points: 0 };
+  let n = 0;
+  try { n = pointsAffiches(liste).length; } catch { n = 0; }
+  if (n > 0) return { code: 'points', phrase: PHRASES_PAS_ENCORE.points(n), points: n };
+  return { code: 'controle_non_fait', phrase: PHRASES_PAS_ENCORE.controle_non_fait, points: 0 };
+}

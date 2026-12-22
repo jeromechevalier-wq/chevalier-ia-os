@@ -576,7 +576,8 @@ export function creerAssistantAchats({
   const ajoutDirect = creerServiceAjout({ lireConfiguration, ouvrirConnexion, stockage, lireSecret, maintenant, lireLimiteJour, journal: (e) => journal({ action: e.action, statut: e.statut, code: e.code }) });
   const acces = creerAccesBase({ ouvrirConnexion, maintenant });
   /** Service des Achats (PR A6) : mêmes injections que l'assistant ; il revérifie le compte autorisé (fermé par défaut) avant d'ouvrir la base. */
-  const achatsBase = creerServiceAchatsBase({ lireConfiguration, ouvrirConnexion, estCompteAutorise, maintenant, journal: (e) => journal({ action: e.action, statut: e.statut, code: e.code }) });
+  const achatsBase = creerServiceAchatsBase({ lireConfiguration, ouvrirConnexion, estCompteAutorise, maintenant, journal: (e) => journal({ action: e.action, statut: e.statut, code: e.code }),
+    controlesFacture: { contexte: (...a) => contexteComptage(...a), lireIdentite } }); // 145 : le recalcul des contrôles avant de compter (même lecture que la fiche)
 
   /** Le réglage de l'IA (moteur de règles, migration 088) : la LECTURE seulement (aucun outil d'écriture en R0). Même porte que l'écran (base/regles-ia.js), appelée dans ce processus. */
   const regles = creerServiceRegles({ lireConfiguration, ouvrirConnexion, maintenant, journal: (e) => journal({ action: e.action, statut: e.statut, code: e.code }) });
@@ -700,6 +701,29 @@ export function creerAssistantAchats({
     const ibansReconnus = await lireIbansReconnus(lire, f);
     // L'acceptation n'utilise que les alertes à motif : « même contenu » n'en est pas une, ses lectures sont inutiles ici.
     return { meme, ...(memesDoublon !== undefined ? { memesDoublon } : {}), lignes, ibansReconnus, contenu: avecContenu ? await lireContenuVoisines(lire, f, siren || ue, meme, lignes) : undefined };
+  }
+
+  /**
+   * 145 (« Plus de validation ») : ce que le comptage relit d'une facture, DANS la transaction de l'appelant (`cx`, `cat` : la porte des Achats, compter-facture.js) : la facture,
+   * le contexte de ses contrôles et sa case « test », lus EXACTEMENT comme la fiche (lireFacture), l'agence demandée (pour l'alerte « nom différent ») et l'identité de l'espace.
+   * Facture introuvable : { facture: null }. Toute autre erreur remonte (l'appelant ne compte alors jamais la facture).
+   */
+  async function contexteComptage(cx, cat, factureId, agenceId) {
+    const lire = lecteurAssistant(cx, cat);
+    let facture;
+    try { facture = await lireUneFacture(lire, factureId); } catch (e) {
+      if (e instanceof ErreurAchats && e.code === 'introuvable') return { facture: null };
+      throw e;
+    }
+    if (facture.statut !== 'a_valider') return { facture };
+    return {
+      facture,
+      ctx: await lireContexteControles(lire, facture, { avecContenu: true }),
+      agence: agenceId ? await lireUneAgence(lire, agenceId) : null,
+      // Lu en DERNIER (une vue absente est vue dans le catalogue, avant toute requête), comme la fiche.
+      test: (await lireTests(lire, [facture.id])).has(facture.id),
+      identite: await identiteAttendue(),
+    };
   }
 
   /**
@@ -2426,6 +2450,7 @@ export function creerAssistantAchats({
 
   return { essayerOrdreTraitee, lancerOrdreTraitee, annulerOrdreTraitee, // 112 : l'ordre en bloc « Traitée » (Jérôme seul)
     essayerRefaireCadres, lancerRefaireCadres, // B6a : refaire les cadres de toute facture (administrateurs seuls)
+    contexteComptage, // 145 : le recalcul des contrôles d'une facture pour la porte des Achats (index.js le donne à serviceAchatsPorte)
     essayerRelireParCode, lancerRelireParCode, lireRelecturesParCode, // 140 : relire par le code toute facture (Jérôme seul)
     choisirNatureArticle, suggestionsArticles, listerReglagesIa, lireEcartsLecture, changerCauseEcartLecture, lireErreursConnues, creerErreurConnue, rattacherEcartErreur, noterCorrectifErreur, classerErreurSansSuite, rouvrirErreur, acquitterEcartLecture, prendreEnCompteErreur, droitsDe, controler, listerFactures, lireFacture, listerChantiers, listerAgences, validerFacture, refuserFacture, rejeterFacture, changerAgence, annulerRejetFacture, saisirFactureMain, listerMemeFacturePossible, refuserMemeFacture, confirmerMemeFacture, trancherEcartSaisie, marquerTestFacture, demarquerTestFacture, relierChantier, lireAffectation, affecterLignes, creerAgence, verifierAjout, deposerFacture, listerHausses, deciderHausse, accepterHausses, listerSurcoutFournisseurs, listerNegociations, noterResultatNegociation,
     mettreANegocierFacture, noterContactNegociation, noterSuiviNegociation, accepterPrixFacture,
