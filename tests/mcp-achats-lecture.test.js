@@ -209,6 +209,14 @@ describe('Achats par l’assistant : lectures', () => {
     assert.equal((await lire([{ ...bon, premiere_ligne: 2 }])).bons, undefined); // bon sans ligne
   });
 
+  test('B8d S8 un bon dont le texte lu n’est pas toujours un chantier : l’assistant reçoit le même libellé que l’écran (« Réf »)', async () => {
+    const donnees = donneesDeBase();
+    donnees.lignes_facture = [{ id: id(406), facture_id: F1, position: 1, designation: 'A', montant_ht: 10 }];
+    donnees.factures.find((f) => f.id === F1).extraction = { lignes_lues: [10], bons: [{ type: 'BL', numero: 'BLX0001', date: '2026-01-08', commande: 'TEXTE ESSAI', chantier: 'TEXTE ESSAI', libelle_chantier: 'Réf', premiere_ligne: 1, derniere_ligne: 1 }] };
+    const r = await service({ base: fausseBase({ donnees }) }).s.lireFacture({ email: EMAIL, factureId: F1 });
+    assert.deepEqual(r.bons, [{ type: 'livraison', numero: 'BLX0001', date: '2026-01-08', commande: 'TEXTE ESSAI', chantier: 'TEXTE ESSAI', libelleChantier: 'Réf', premiereLigne: 1, derniereLigne: 1 }]);
+  });
+
   test('B8b lignes dans l’ordre des positions', async () => {
     const donnees = donneesDeBase();
     donnees.lignes_facture = [
