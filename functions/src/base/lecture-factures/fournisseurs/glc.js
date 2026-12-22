@@ -82,18 +82,19 @@ function texteDuBon(apresRef, suite = null) {
  * La quantité rangée est celle de la colonne « Quantité (Uv) », avec son unité : c'est elle qui, multipliée par le prix, donne le montant.
  */
 function ligneDuTableau(c) {
-  let designation; let quantite; let unite; let prix; let montant; let codeTva;
+  let designation; let quantite; let unite; let prix; let montant; let codeTva; let us;
   if (c.length === 7) {
-    let us;
     [designation, us, quantite, unite, prix, montant, codeTva] = c;
     if (!RE_QUANTITE_UNITE.test(us) || !RE_UNITE.test(unite)) return null;
+    us = RE_QUANTITE_UNITE.exec(us)[1];
   } else if (c.length === 6) {
-    let us;
     [designation, us, quantite, prix, montant, codeTva] = c;
     unite = null;
     if (!RE_QUANTITE.test(us)) return null;
   } else return null;
   if (!RE_QUANTITE.test(quantite) || !RE_PRIX.test(prix) || !RE_MONTANT.test(montant) || !/^\d$/.test(codeTva)) return null;
+  // Les deux colonnes de quantité portent le même nombre sur toutes les lignes vues (seule l'unité diffère parfois) : deux nombres différents, on ne choisit pas.
+  if (nombre(us) !== nombre(quantite)) return null;
   if (!designation || RE_DECIMAL.test(designation) || RE_AUTRE_RANGEE.test(designation)) return null;
   const l = { designation, quantite: nombre(quantite), unite, prix: nombre(prix), total: nombre(montant), codeTva };
   // Quantité × prix = montant, au centime (le montant imprimé est un arrondi du produit) ; un montant à 0,00 avec un prix : on ne lit pas.

@@ -41,7 +41,7 @@ const REMARQUE = 'AVOIR SUR LIVRAISON N° 20000001 DU 15/01/2030';
 const ECO = 'ECO CONTRIBUTION 0.10€ (0,100000 € / SAC) | 0,60 | 1';
 const ECO_RETOUR = 'ECO CONTRIBUTION 0.10€ (0,100000 € / SAC) | -0,50 | 1';
 const TRANSPORT = 'TRANSPORT AVEC CAMION EXEMPLE | 1,000 | 1,000 | 50,00 | 50,00 | 1';
-const CONSIGNE = 'CONSIGNE PALETTE EXEMPLE | 1,000 U | 1,000 | U | 24,00 | 24,00 | 1';
+const CONSIGNE = 'CONSIGNE PALETTE EXEMPLE | 1,000 U | 1,000 | U | 100,00 | 100,00 | 1';
 const SANS_UNITE = 'OUTIL EXEMPLE | 2,000 | 2,000 | 5,00 | 10,00 | 1';
 // Trois bons : un article sur deux rangées avec son éco-contribution ; un retour avec sa remarque (le texte du bon continue sur la rangée d'après) ; une commande, un transport, une consigne,
 // un article sans unité, et la JUMELLE du premier article (même texte, même montant).
@@ -50,8 +50,8 @@ const TABLEAU = [
   BON2, 'SUITE DU TEXTE', RETOUR, SUITE, REMARQUE, ECO_RETOUR,
   BON3, COMMANDE, TRANSPORT, CONSIGNE, SANS_UNITE, ARTICLE, SUITE,
 ];
-// 120 + 0,60 − 100 − 0,50 + 50 + 24 + 10 + 120 = 224,10 ; TVA 20 % = 44,82 ; TTC = 268,92.
-const PIED = ({ ht = '224,10', tva = '44,82', ttc = '268,92', net = ttc, base = ht, eco = '0,10', taxes = 'TAXES | TVA 1 20,00%', idu = `IDU : ${IDU}` } = {}) => [
+// 120 + 0,60 − 100 − 0,50 + 50 + 100 + 10 + 120 = 300,10 ; TVA 20 % = 60,02 ; TTC = 360,12.
+const PIED = ({ ht = '300,10', tva = '60,02', ttc = '360,12', net = ttc, base = ht, eco = '0,10', taxes = 'TAXES | TVA 1 20,00%', idu = `IDU : ${IDU}` } = {}) => [
   'ECO-CONTRIBUTION (H.T.)', `ECO CONTRIBUTION 0.10€ | ${eco}`, taxes, `Base | ${base}`, `Montant | ${tva}`, `TOTAL H.T. | ${ht}`, 'Conditions de règlement :', `T.V.A. | ${tva}`, 'MODE EXEMPLE',
   `TOTAL TTC | ${ttc}`, 'A 30 JOURS FIN DE MOIS LE 5 (le 05/03/2030)', `NET A PAYER | ${net}`, idu, 'IBAN FR00 0000 0000 0000 0000 0000 000 BIC EXEMPLEXXX COMPTE: EXEMPLE', '0'.repeat(64),
 ].filter(Boolean);
@@ -85,11 +85,11 @@ describe('U2. En-tête : numéro sans le code du client, dates, totaux, échéan
   test('U2.1 numéro (jamais le code client voisin), date, échéance, HT, TVA, TTC, IBAN ; nom fixe et SIREN ; lu par le code, sans IA', async () => {
     const d = doc();
     assert.deepEqual([d.lu.fournisseur, d.lu.siren, d.lu.siret, d.numero, d.lu.date, d.lu.echeance], [REGLE.nom, SIREN, null, '10000001', '2030-01-31', '2030-03-05']);
-    assert.deepEqual([d.lu.total_ht, d.lu.total_tva, d.lu.total_ttc, d.lu.iban], [224.1, 44.82, 268.92, 'FR00 0000 0000 0000 0000 0000 000']);
+    assert.deepEqual([d.lu.total_ht, d.lu.total_tva, d.lu.total_ttc, d.lu.iban], [300.1, 60.02, 360.12, 'FR00 0000 0000 0000 0000 0000 000']);
     assert.deepEqual(d.lu.destinataire, { nom: 'CLIENT EXEMPLE', adresse: 'RUE EXEMPLE, 00000 VILLE, PAYS', siret: null, siren: null });
     const lu = await lire(FACTURE());
     assert.deepEqual([lu.ok, lu.appels.length, lu.regle_fournisseur, lu.scan.extraction.lecture, lu.scan.numero], [true, 0, 'glc', 'code', '10000001']);
-    assert.deepEqual([lu.scan.montant_ht, lu.scan.montant_tva, lu.scan.montant_ttc, lu.scan.type_document], [224.1, 44.82, 268.92, 'facture']);
+    assert.deepEqual([lu.scan.montant_ht, lu.scan.montant_tva, lu.scan.montant_ttc, lu.scan.type_document], [300.1, 60.02, 360.12, 'facture']);
     assert.equal(lu.scan.extraction.fournisseur.siren, SIREN);
     assert.deepEqual(lu.scan.extraction.avertissements, []);
   });
@@ -112,9 +112,13 @@ describe('U3. Lignes : la rangée aux chiffres et ses rangées de suite', () => 
   test('U3.1 désignation (suite recollée), quantité de la colonne « Quantité (Uv) » avec son unité, prix, montant, taux ; pas de référence', () => {
     const [l1] = doc().lu.lignes;
     assert.deepEqual(l1, { designation: 'COLLE EXEMPLE BLANCHE SUITE DE LA DESIGNATION SAC 25KG', quantite: 6, unite: 'SAC', prix_unitaire_ht: 20, total_ht: 120, taux_tva: 20 });
-    // Deux quantités différentes : celle qui, multipliée par le prix, donne le montant (colonne Uv), avec SON unité.
-    const d = doc(FACTURE({ tableau: ['PANNEAU EXEMPLE | 1,000 LOT | 4,000 | U | 5,00 | 20,00 | 1'], pied: PIED({ ht: '20,00', tva: '4,00', ttc: '24,00', eco: null }).filter((r) => !/^ECO/.test(r)) }));
+    // Deux unités différentes pour la même quantité : l'unité gardée est celle de la colonne « Quantité (Uv) ».
+    const piedSeul = PIED({ ht: '100,00', tva: '20,00', ttc: '120,00' }).filter((r) => !/^ECO/.test(r));
+    const d = doc(FACTURE({ tableau: ['PANNEAU EXEMPLE | 4,000 LOT | 4,000 | U | 25,00 | 100,00 | 1'], pied: piedSeul }));
     assert.deepEqual([d.lu.lignes[0].quantite, d.lu.lignes[0].unite], [4, 'U']);
+    // Deux quantités DIFFÉRENTES dans les deux colonnes (jamais vu) : on ne choisit pas.
+    assert.deepEqual(REGLE.lire(FACTURE({ tableau: ['PANNEAU EXEMPLE | 1,000 LOT | 4,000 | U | 25,00 | 100,00 | 1'], pied: piedSeul })).documents, []);
+    assert.deepEqual(REGLE.lire(FACTURE({ tableau: ['PANNEAU EXEMPLE | 1,000 | 4,000 | 25,00 | 100,00 | 1'], pied: piedSeul })).documents, []);
   });
   test('U3.2 une ligne sans unité imprimée (six cellules) : lue, unité vide', () => {
     const l = doc().lu.lignes.find((x) => x.designation === 'OUTIL EXEMPLE');
@@ -189,17 +193,17 @@ describe('U8. Consigne et transport : pas des articles', () => {
   test('U8.1 consigne de palette et transport : hors articles, leur quantité et leur prix imprimés gardés par position ; toute autre ligne reste une ligne normale', async () => {
     const d = doc();
     assert.deepEqual(d.lu.lignes.map((l) => l.frais === true), [false, true, false, true, true, true, false, false]);
-    assert.deepEqual(d.imprimes.frais_imprimes, { 5: { quantite: 1, prix_unitaire_ht: 50 }, 6: { quantite: 1, prix_unitaire_ht: 24 } });
+    assert.deepEqual(d.imprimes.frais_imprimes, { 5: { quantite: 1, prix_unitaire_ht: 50 }, 6: { quantite: 1, prix_unitaire_ht: 100 } });
     const lu = await lire(FACTURE());
-    assert.deepEqual([lu.lignes[5].designation, lu.lignes[5].quantite, lu.lignes[5].prix_unitaire_ht, lu.lignes[5].montant_ht], ['CONSIGNE PALETTE EXEMPLE', null, null, 24]);
+    assert.deepEqual([lu.lignes[5].designation, lu.lignes[5].quantite, lu.lignes[5].prix_unitaire_ht, lu.lignes[5].montant_ht], ['CONSIGNE PALETTE EXEMPLE', null, null, 100]);
     assert.deepEqual(lu.scan.extraction.frais_imprimes, d.imprimes.frais_imprimes);
   });
   test('U8.2 une consigne rendue (négative) et un forfait de camion : hors articles aussi ; seulement les formes vues (« CONSIGNES … », « TRANSPORTEUR … » restent des articles)', () => {
-    const tableau = ['CONSIGNE PALETTE EXEMPLE | -5,000 U | -5,000 | U | 20,00 | -100,00 | 1', 'FORFAIT CAMION EXEMPLE ZONE 0 | 1,000 U | 1,000 | U | 200,00 | 200,00 | 1',
+    const tableau = ['CONSIGNE PALETTE EXEMPLE | -5,000 U | -5,000 | U | 20,00 | -100,00 | 1', 'FORFAIT CAMION EXEMPLE ZONE 0 | 1,000 U | 1,000 | U | 100,00 | 100,00 | 1',
       'CONSIGNES DE POSE EXEMPLE | 1,000 U | 1,000 | U | 10,00 | 10,00 | 1', 'TRANSPORTEUR A ROULEAUX EXEMPLE | 1,000 U | 1,000 | U | 10,00 | 10,00 | 1', 'FORFAIT EXEMPLE | 1,000 U | 1,000 | U | 10,00 | 10,00 | 1'];
-    const d = doc(FACTURE({ tableau, pied: PIED({ ht: '130,00', tva: '26,00', ttc: '156,00' }).filter((r) => !/^ECO/.test(r)) }));
+    const d = doc(FACTURE({ tableau, pied: PIED({ ht: '30,00', tva: '6,00', ttc: '36,00' }).filter((r) => !/^ECO/.test(r)) }));
     assert.deepEqual(d.lu.lignes.map((l) => l.frais === true), [true, true, false, false, false]);
-    assert.deepEqual(d.imprimes.frais_imprimes, { 1: { quantite: -5, prix_unitaire_ht: 20 }, 2: { quantite: 1, prix_unitaire_ht: 200 } });
+    assert.deepEqual(d.imprimes.frais_imprimes, { 1: { quantite: -5, prix_unitaire_ht: 20 }, 2: { quantite: 1, prix_unitaire_ht: 100 } });
   });
 });
 
@@ -235,12 +239,12 @@ describe('U11. Avoir : aucun n\'a été vu, pas de supposition', () => {
 describe('U12. Juste au centime, sinon rien', () => {
   test('U12.1 somme des lignes ≠ HT, HT + TVA ≠ TTC, net à payer ≠ TTC, base ≠ HT, TVA ≠ base × taux, un total absent : { documents: [] }', () => {
     assert.deepEqual(sans(remplacer(SANS_UNITE, 'OUTIL EXEMPLE | 3,000 | 3,000 | 5,00 | 15,00 | 1')), [], 'somme des lignes ≠ HT');
-    assert.deepEqual(REGLE.lire(FACTURE({ pied: PIED({ ttc: '268,93' }) })).documents, []);
+    assert.deepEqual(REGLE.lire(FACTURE({ pied: PIED({ ttc: '360,13' }) })).documents, []);
     assert.deepEqual(REGLE.lire(FACTURE({ pied: PIED({ net: '200,00' }) })).documents, []);
     assert.deepEqual(REGLE.lire(FACTURE({ pied: PIED({ base: '200,00' }) })).documents, []);
-    assert.deepEqual(REGLE.lire(FACTURE({ pied: PIED({ tva: '40,00', ttc: '264,10' }) })).documents, []);
+    assert.deepEqual(REGLE.lire(FACTURE({ pied: PIED({ tva: '40,00', ttc: '340,10' }) })).documents, []);
     assert.deepEqual(REGLE.lire(FACTURE({ pied: PIED().filter((r) => !/^T\.V\.A\./.test(r)) })).documents, []);
-    assert.deepEqual(REGLE.lire(FACTURE({ pied: [...PIED(), 'TOTAL TTC | 268,92'] })).documents, [], 'un total écrit deux fois');
+    assert.deepEqual(REGLE.lire(FACTURE({ pied: [...PIED(), 'TOTAL TTC | 360,12'] })).documents, [], 'un total écrit deux fois');
   });
   test('U12.2 code de TVA absent du pied, deux taux, colonne en plus (remise imprimée) ou en moins, unité illisible, quantité × prix ≠ montant, ligne à 0,00 avec un prix : { documents: [] }', () => {
     assert.deepEqual(sans(remplacer(SANS_UNITE, 'OUTIL EXEMPLE | 2,000 | 2,000 | 5,00 | 10,00 | 2')), [], 'code de TVA inconnu');
@@ -248,13 +252,13 @@ describe('U12. Juste au centime, sinon rien', () => {
     assert.deepEqual(REGLE.lire(FACTURE({ pied: [...PIED(), 'TAXES | TVA 2 10,00%'] })).documents, []);
     assert.deepEqual(sans(remplacer(ARTICLE, 'COLLE EXEMPLE BLANCHE | 6,000 SAC | 6,000 | SAC | 25,00 | 20,00 | 20,00 | 120,00 | 1')), [], 'remise imprimée');
     assert.deepEqual(sans(remplacer(SANS_UNITE, 'OUTIL EXEMPLE | 2,000 | 5,00 | 10,00 | 1')), []);
-    assert.deepEqual(sans(remplacer(CONSIGNE, 'CONSIGNE PALETTE EXEMPLE | 1,000 U | 1,000 | 12 | 24,00 | 24,00 | 1')), [], 'unité illisible');
+    assert.deepEqual(sans(remplacer(CONSIGNE, 'CONSIGNE PALETTE EXEMPLE | 1,000 U | 1,000 | 12 | 100,00 | 100,00 | 1')), [], 'unité illisible');
     assert.deepEqual(sans(remplacer(SANS_UNITE, 'OUTIL EXEMPLE | 2,000 | 2,000 | 6,00 | 10,00 | 1')), [], 'quantité × prix ≠ montant');
     assert.deepEqual(sans(remplacer(SANS_UNITE, 'OUTIL EXEMPLE | 2,000 | 2,000 | 0,00 | 0,00 | 1')), [], 'ligne à 0,00');
     assert.deepEqual(sans(remplacer(SANS_UNITE, 'OUTIL EXEMPLE | 0,000 | 0,000 | 5,00 | 0,00 | 1')), [], 'ligne à 0,00 avec un prix');
   });
   test('U12.3 la lecture par code qui s\'abstient laisse la lecture de tout le monde prendre le relais (avec la consigne du fournisseur)', async () => {
-    const client = faux({ fournisseur: 'Exemple', numero: '10000001', date: '2030-01-31', total_ht: 224.1, total_tva: 44.82, total_ttc: 268.92, lignes: [{ designation: 'Exemple', total_ht: 224.1 }] });
+    const client = faux({ fournisseur: 'Exemple', numero: '10000001', date: '2030-01-31', total_ht: 300.1, total_tva: 60.02, total_ttc: 360.12, lignes: [{ designation: 'Exemple', total_ht: 300.1 }] });
     const lu = await lire(FACTURE({ tableau: remplacer(SANS_UNITE, [SANS_UNITE, 'SUITE | COUPEE']) }), client);
     assert.ok(lu.avertissements.includes('lecture_par_code_impossible'));
     assert.match(client.vus[0].messages.map((m) => (typeof m.content === 'string' ? m.content : JSON.stringify(m.content))).join('\n'), /Consigne propre à ce fournisseur/);
@@ -314,6 +318,31 @@ describe('U14. Cadres jaunes des lignes, des bons et du numéro', () => {
     const hauteurSimple = cadres.find((c) => c.nature === 'ligne' && c.position === 6).hauteur;
     assert.ok(c1.page === 1 && pres(c1.y, yDe(ARTICLE, 1)[0]) && c1.hauteur < hauteurSimple * 1.5, 'la suite, sur la page suivante, n\'est pas dans le cadre');
     assert.deepEqual(cadres.filter((c) => c.nature === 'ligne').map((c) => c.page), [1, 2, 2, 2, 2, 2]);
+  });
+  test('U14.5 espace SANS SIREN du client : même lecture, fournisseur rangé sans SIREN, cadres de la règle commune seulement (moins de cadres, aucun sur une mauvaise rangée)', async () => {
+    const avec = await lire(FACTURE());
+    const sansSiren = await lireFacture({ fichier: { nom: 'f.pdf', octets: enPdf(FACTURE()) }, client: faux() });
+    assert.deepEqual([sansSiren.ok, sansSiren.appels.length, sansSiren.regle_fournisseur, sansSiren.scan.extraction.lecture], [true, 0, 'glc', 'code']);
+    assert.deepEqual(sansSiren.lignes, avec.lignes, 'la lecture est la même');
+    assert.deepEqual(sansSiren.scan.extraction.bons, avec.scan.extraction.bons);
+    // Le moteur commun ne garde un SIREN écrit seul que s'il connaît celui du client : ici le fournisseur est rangé sans SIREN.
+    assert.equal(avec.scan.extraction.fournisseur.siren, SIREN);
+    assert.ok(!sansSiren.scan.extraction.fournisseur?.siren);
+    const p = await lirePdf(enPdf(FACTURE()), { positions: true });
+    const lignes = sansSiren.lignes.map((l, i) => ({ position: i + 1, ...l }));
+    const cadres = repererFacture({ pages: p.pages_positionnees, lignes, bons: sansSiren.scan.extraction.bons, extraction: sansSiren.scan.extraction, numero: sansSiren.scan.numero });
+    // La règle du fournisseur ne pose plus ses cadres de ligne : pas de cadre agrandi à la suite de la désignation, et au plus un cadre par ligne.
+    const rangs = p.pages_positionnees[0].map((r) => ({ y: r[0].cadre.y, texte: r.map((m) => m.t).join(' | ') }));
+    const deLignes = cadres.filter((c) => c.nature === 'ligne');
+    assert.ok(deLignes.length <= lignes.length && new Set(deLignes.map((c) => c.position)).size === deLignes.length);
+    for (const c of deLignes) {
+      const rang = rangs.find((r) => pres(r.y, c.y));
+      const montant = Math.abs(lignes[c.position - 1].montant_ht).toFixed(2).replace('.', ',');
+      assert.ok(rang && rang.texte.includes(montant), `ligne ${c.position} : le cadre est sur une rangée qui porte son montant`);
+    }
+    // Un cadre de la règle commune sur une éco-contribution est retiré juste avant l'écriture (factures-reperes.js) : ici, seulement « jamais sur une autre rangée que la sienne » (ci-dessus).
+    assert.deepEqual(cadres.filter((c) => c.nature === 'bl').map((c) => c.position), [1, 3, 5], 'les bons gardent leur cadre');
+    assert.equal(cadres.filter((c) => c.nature === 'facture').length, 1, 'le numéro garde son cadre');
   });
   test('U14.4 un seul contrôle qui échoue (nombre de lignes, montant d\'une ligne, tableau non compris) : cadresDeLignes rend null, la règle commune travaille seule', async () => {
     const { pages, lignes } = await reperes(FACTURE());

@@ -229,6 +229,7 @@ export async function poserFauxTresorerie(page, options = {}) {
         window.__lecturesPrevision = (window.__lecturesPrevision ?? 0) + 1;
         if (opts.refusPrevision) return rep({ code: opts.refusPrevision.code, message: opts.refusPrevision.message }, opts.refusPrevision.statut);
         if (opts.previsionEnAttente) await new Promise((suite) => { window.__libererPrevision = suite; });
+        if (window.__lenteurPrevision) await new Promise((suite) => setTimeout(suite, window.__lenteurPrevision));   // relecture lente (test « relecture lente » de T-PR6.6)
         return rep({ ...(window.__previsionApresSaisie && opts.previsionApres ? opts.previsionApres : opts.prevision), ok: true });
       }
       if (u.pathname === '/action/tresorerie_exporter_excel' && init.method === 'POST') {   // PR 7 : le fichier est fabriqué dans Node par le VRAI fabricant du serveur (opts.excel)
