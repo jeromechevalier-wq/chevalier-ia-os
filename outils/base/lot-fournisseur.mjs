@@ -38,6 +38,10 @@ const args = process.argv.slice(2);
 const option = (nom) => { const i = args.indexOf(nom); return i >= 0 ? args[i + 1] : undefined; };
 // Toute sortie anticipée finit par la DERNIÈRE ligne du lot (le script shell la recopie telle quelle).
 const arret = (etape, message) => { console.log(`LOT_ARRET étape ${etape} : ${message}`); process.exit(2); };
+// Une erreur non attrapée (base, réseau, stockage) : une dernière ligne propre, jamais une pile qui montrerait du contenu.
+for (const evenement of ['uncaughtException', 'unhandledRejection']) {
+  process.on(evenement, (e) => { console.log(`LOT_ARRET étape 2 : erreur inattendue (${String(e?.code ?? e?.name ?? 'inconnue').replace(/[^A-Za-z0-9_]/g, '_').slice(0, 40)})`); process.exit(1); });
+}
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const projet = option('--projet'); const espaceArg = option('--espace'); const port = Number(option('--port'));
@@ -71,11 +75,11 @@ if (fichierExclues !== undefined) {
   if (lus.erreur) arret(1, `--exclues : ${lus.erreur}`);
   exclues = new Set(lus.ids);
 }
-let pretes = null; let idsEssai = null;
+let pretes = null; let idsEssai = null; let deCote = new Map();
 if (fichierEssai) {
   const e = lirePretes(fs.readFileSync(fichierEssai, 'utf8'));
   if (e.erreur) arret(1, e.erreur);
-  ({ pretes } = e); idsEssai = e.ids;
+  ({ pretes, deCote } = e); idsEssai = e.ids;
 }
 
 const lireSecret = creerLecteurSecrets({ projet });
@@ -122,7 +126,8 @@ const lireSansIa = (o) => lireFacture({ ...o, client: { completer: async () => {
 
 console.log(`${pourDeBon ? 'POUR DE BON' : 'ESSAI (rien ne sera écrit)'} : lot ${numero}/${lot.total}, ${decoupe.ids.length} facture(s), version des règles ${version}.`);
 const sortie = await enchainerLot({
-  ids: decoupe.ids, essai: !pourDeBon, pretes, appelsIa: () => reponsesIa, journal: (l) => console.log(l),
+  // --fournisseur <uuid> : une facture dont la lecture du jour ne reconnaît AUCUNE règle de fournisseur est mise de côté (ni relecture, ni cadre).
+  ids: decoupe.ids, essai: !pourDeBon, pretes, deCote, exigerRegle: fournisseur !== undefined, appelsIa: () => reponsesIa, journal: (l) => console.log(l),
   releverHorsLot: async () => ({
     ...(await acces.dansTransaction(config, ROBOT_RELECTURE_CODE, true, async (cx) => (await cx.interroger(SQL_HORS_LOT, [decoupe.ids])).rows[0])),
     ...(await acces.dansTransaction(config, ROUTINE_RELECTURE_CODE, true, async (cx) => (await cx.interroger(SQL_ECARTS_CARNETS)).rows[0])),

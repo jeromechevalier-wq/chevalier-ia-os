@@ -9,6 +9,7 @@
 // Réservé à la maison qui a une base (RESERVEES_JEROME, .github/A-FAIRE.md) : absent de functions-plateforme/ (aucun service, aucune route : un lanceur sans écran).
 import { ErreurPorte } from './porte-requetes.js';
 import { MOTIF_ECO } from './lecture-factures/eco-contribution.js';
+import { faitLeHT } from './relecture-facture.js';
 
 /** Un lot = 10 factures au plus d'UN fournisseur (décision du propriétaire du 22/12 : « un clic par lot de 10 factures »). */
 export const TAILLE_LOT = 10;
@@ -76,11 +77,15 @@ export function ligneJuste(l) {
   const r = vide(l?.remise_pct) ? 0 : Number(l.remise_pct);
   return Math.abs(Math.round(q * p * (1 - r / 100) * 100) - m) <= 1;
 }
-/** La valeur d'un champ se retrouve-t-elle dans une AUTRE colonne de la ligne (ex. : la référence passée dans la désignation) ? */
+/** Les champs NOMBRES : vidés, c'est toujours un recul (un nombre « retrouvé » dans un texte ne se range plus nulle part ; relecture Fable du 22/12 : « 2 » vidé et « 25 KG »). */
+const CHAMPS_NOMBRES = Object.freeze(['quantite', 'prix_unitaire_ht', 'montant_ht', 'taux_tva']);
+const echapper = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** Un champ TEXTE vidé se retrouve-t-il, en mot entier (3 caractères au moins), dans une AUTRE colonne texte de la nouvelle ligne (ex. : la référence passée dans la désignation) ? */
 function valeurAilleurs(valeur, ligne, champ) {
   const v = texte(valeur);
-  if (!v) return false;
-  return CHAMPS_LIGNE.filter((c) => c !== champ).some((c) => texte(ligne?.[c]).includes(v));
+  if (v.length < 3) return false;
+  const mot = new RegExp(`(^|[^0-9A-ZÀ-Ÿ])${echapper(v)}($|[^0-9A-ZÀ-Ÿ])`);
+  return ['reference_fournisseur', 'designation', 'unite'].filter((c) => c !== champ).some((c) => mot.test(texte(ligne?.[c])));
 }
 /** Associe chaque ligne d'avant à une ligne d'après par CONTENU : d'abord le même montant (au centime) à la même position, puis le même montant ailleurs ; sinon, pas de paire. */
 function paires(avant, apres) {
@@ -92,16 +97,15 @@ function paires(avant, apres) {
     return { a, b };
   });
 }
-/** La somme des lignes, sans signe (les montants sont rangés sans signe ; un avoir est compté en négatif par les vues, jamais par ses lignes). */
-const sommeLignes = (lignes) => lignes.reduce((s, l) => s + Math.abs(centimes(l.montant_ht) ?? 0), 0);
 
 /**
  * LE JUGEMENT « recul » d'une relecture, par contenu (C3-6). `avant` / `apres` : { entete: { montant_ht, type_document }, lignes: [...] } (la fiche d'enquête PRÉVUE de relireParCode).
  * Recul (raisons, mots courts) :
- *  - `somme_differente_du_total` : la somme des lignes d'après ne fait pas le total HT au centime (sans signe) ;
+ *  - `somme_differente_du_total` : la somme SIGNÉE des lignes d'après ne fait pas le total HT (même contrôle que la relecture : faitLeHT, une ligne négative compte, tolérance d'un centime
+ *    par ligne plus un) ; `total_absent` : des lignes sans total HT pour les juger ; `lignes_perdues` : des lignes avant, aucune après ;
  *  - `avoir_devenu_facture` : un avoir relu deviendrait une facture (C3-12 ; l'inverse, une facture lue en avoir, est un changement de type que la relecture sait faire) ;
  *  - `ligne_juste_devenue_fausse` : une ligne juste (quantité × prix = montant) a pour paire une ligne fausse dont la quantité, le prix ou le montant a changé ;
- *  - `champ_rempli_devenu_vide` : un champ rempli devient vide ET sa valeur ne se retrouve dans aucune autre colonne de la nouvelle ligne ;
+ *  - `champ_rempli_devenu_vide` : un NOMBRE rempli devient vide (toujours), ou un texte rempli devient vide sans se retrouver, en mot entier, dans une autre colonne texte ;
  *  - `ligne_touchee_changee` : une ligne corrigée ou ajoutée par une personne ne se retrouve pas à l'identique (garde-fou en plus de la base : l'humain a le dernier mot).
  * Ne sont PAS des reculs : une référence corrigée, un nombre de lignes différent dont la somme fait le total, une valeur passée d'une colonne à l'autre.
  * Rend { recul: bool, raisons: [mots, sans doublon] }.
@@ -113,7 +117,10 @@ export function jugerRecul({ avant, apres } = {}) {
   const typeAvant = avant?.entete?.type_document ?? null; const typeApres = apres?.entete?.type_document ?? typeAvant;
   if (typeAvant === 'avoir' && typeApres !== 'avoir') raisons.add('avoir_devenu_facture');
   const ht = centimes(apres?.entete?.montant_ht ?? avant?.entete?.montant_ht);
-  if (ht !== null && lb.length && sommeLignes(lb) !== Math.abs(ht)) raisons.add('somme_differente_du_total');
+  if (la.length && !lb.length) raisons.add('lignes_perdues');
+  if (lb.length && ht === null) raisons.add('total_absent');
+  // Les montants d'un avoir sont rangés sans signe : son total est comparé sans signe.
+  if (ht !== null && lb.length && faitLeHT(lb, typeApres === 'avoir' ? Math.abs(ht) / 100 : ht / 100, typeApres) === false) raisons.add('somme_differente_du_total');
   for (const { a, b } of paires(la, lb)) {
     const touchee = a.ajoutee_a_la_main === true || (Array.isArray(a.champs_corriges) && a.champs_corriges.length > 0);
     if (touchee) {
@@ -128,7 +135,7 @@ export function jugerRecul({ avant, apres } = {}) {
     if (!memesNombres && ligneJuste(a) === true && ligneJuste(b) === false) raisons.add('ligne_juste_devenue_fausse');
     for (const c of CHAMPS_LIGNE) {
       if (c === 'reference_fournisseur' && !vide(b[c])) continue;   // une référence corrigée n'est pas un recul
-      if (!vide(a[c]) && vide(b[c]) && !valeurAilleurs(a[c], b, c)) raisons.add('champ_rempli_devenu_vide');
+      if (!vide(a[c]) && vide(b[c]) && (CHAMPS_NOMBRES.includes(c) || !valeurAilleurs(a[c], b, c))) raisons.add('champ_rempli_devenu_vide');
     }
   }
   return { recul: raisons.size > 0, raisons: [...raisons] };
@@ -166,7 +173,7 @@ const arretLot = (sortie, etape, raison) => Object.assign(sortie, { arret: 'arre
  *  4. relevé « après » hors lot : différent du relevé « avant » = ARRÊT (étape 5, C3-14).
  * `essai` (défaut) : `relire` et `refaire` sont appelés en essai, rien n'est écrit. Rend { essai, arret: 'fin' | 'vide' | 'arret', etape?, raison?, factures, totaux }.
  */
-export async function enchainerLot({ ids, relire, refaire, essai = true, pretes = null, appelsIa = () => 0, releverHorsLot = null, journal = () => {} }) {
+export async function enchainerLot({ ids, relire, refaire, essai = true, pretes = null, deCote = new Map(), exigerRegle = false, appelsIa = () => 0, releverHorsLot = null, journal = () => {} }) {
   if (!Array.isArray(ids) || !ids.every((x) => typeof x === 'string' && UUID.test(x)) || new Set(ids).size !== ids.length) throw new TypeError('enchainerLot : ids invalides');
   if (ids.length > TAILLE_LOT) throw new TypeError(`enchainerLot : ${TAILLE_LOT} factures au plus par lot`);
   if (!essai && !(pretes instanceof Map)) throw new TypeError('enchainerLot : l\'écriture exige le résultat de l\'essai (pretes)');
@@ -186,6 +193,8 @@ export async function enchainerLot({ ids, relire, refaire, essai = true, pretes 
     const ligne = { factureId };
     sortie.factures.push(ligne);
     t.factures += 1;
+    // Mise de côté par l'essai (recul, règle non reconnue) : ni relecture ni cadre, comptée « de côté ».
+    if (!essai && deCote.has(factureId)) { ligne.de_cote = deCote.get(factureId); t.de_cote += 1; if (ligne.de_cote === 'recul') t.reculs += 1; journal(`${factureId} · de côté (essai) · ${ligne.de_cote}`); continue; }
     // Pas prête à l'essai (rien à relire : identique, gardée, refusée) : pas de relecture, mais ses cadres manquants se posent quand même (étape 3).
     if (!essai && !pretes.has(factureId)) { ligne.relecture_sautee = 'rien_a_relire'; t.rien_a_relire += 1; journal(`${factureId} · relecture · rien à relire (essai)`); continue; }
     let r;
@@ -214,7 +223,9 @@ export async function enchainerLot({ ids, relire, refaire, essai = true, pretes 
     if (essai) {
       const j = jugement(r);
       ligne.prete = !j.recul && ['lignes_remplacees', 'type_change', 'completee'].some((m) => (r.mots ?? [r.resultat]).includes(m));
-      if (j.recul) { ligne.reculs = j.raisons; t.reculs += 1; }
+      if (j.recul) { ligne.reculs = j.raisons; ligne.de_cote = 'recul'; t.reculs += 1; t.de_cote += 1; }
+      // Portée « un fournisseur » donné par son identifiant : sans règle de lecture reconnue aujourd'hui, ni relecture ni cadre (le code ne suppose rien).
+      if (exigerRegle && !r.fiche_prevue?.apres?.regle_fournisseur) { ligne.prete = false; ligne.de_cote = ligne.de_cote ?? 'sans_regle'; if (ligne.de_cote === 'sans_regle') t.de_cote += 1; }
     } else if (r.ecrit) t.ecrites += 1;
     journal(`${factureId} · relecture · ${r.resultat}${r.raisons?.length ? ` (${r.raisons.join(', ')})` : ''}${ligne.reculs ? ` · recul (${ligne.reculs.join(', ')})` : ''}`);
     if (r.liens_a_refaire) return arretLot(sortie, 'relire', 'carnets à refaire : les liens ou les carnets des hausses n\'ont pas pu être refaits');
@@ -222,7 +233,7 @@ export async function enchainerLot({ ids, relire, refaire, essai = true, pretes 
 
   // 3. Refaire les cadres (niveau « ajouter » ; en essai : l'essai des cadres). Les factures refusées à la relecture passent aussi : leurs cadres manquants se posent quand même.
   for (const ligne of sortie.factures) {
-    if (ligne.de_cote === 'recul' || ligne.de_cote === 'essai_perime') continue;   // la relecture n'a pas été faite : on n'encadre pas des lignes qu'elle remplacera
+    if (['recul', 'essai_perime', 'sans_regle'].includes(ligne.de_cote)) continue;   // la relecture n'a pas été faite : on n'encadre pas des lignes qu'elle remplacera
     let c;
     try { c = await refaire(ligne.factureId, { niveau: essai ? 'essai' : NIVEAU_CADRES_LOT }); } catch { return arretLot(sortie, 'cadres', 'erreur inattendue pendant les cadres'); }
     if (ia()) return arretLot(sortie, 'cadres', 'un appel à une IA a été constaté (le lot doit être gratuit)');
@@ -253,14 +264,19 @@ function jugement(r) {
   return jugerRecul({ avant: f.avant, apres: f.apres });
 }
 
-/** Les factures PRÊTES d'un rapport d'essai (JSON de texteRapportLot) : Map id → résultat de la relecture. Rend { pretes } ou { erreur }. */
+/** Les factures PRÊTES d'un rapport d'essai (JSON de texteRapportLot) : Map id → résultat de la relecture ; `deCote` : Map id → raison (recul, sans_regle). Rend { pretes, deCote, ids } ou { erreur }. */
 export function lirePretes(texteRapport) {
   let o;
   try { o = JSON.parse(String(texteRapport ?? '')); } catch { return { erreur: 'Le rapport d\'essai est illisible : rien n\'a été écrit.' }; }
   if (!o || o.quoi !== 'lot fournisseur' || o.essai !== true || o.arret !== 'fin' || !Array.isArray(o.factures)) return { erreur: 'Ce fichier n\'est pas le rapport d\'un ESSAI de lot arrivé au bout : rien n\'a été écrit.' };
   const pretes = new Map();
-  for (const f of o.factures) if (f?.prete === true && typeof f.factureId === 'string' && UUID.test(f.factureId)) pretes.set(f.factureId, f.relecture?.resultat);
-  return { pretes, ids: o.factures.map((f) => f.factureId).filter((x) => typeof x === 'string' && UUID.test(x)) };
+  const deCote = new Map();
+  for (const f of o.factures) {
+    if (typeof f?.factureId !== 'string' || !UUID.test(f.factureId)) continue;
+    if (f.prete === true) pretes.set(f.factureId, f.relecture?.resultat);
+    else if (['recul', 'sans_regle'].includes(f.de_cote)) deCote.set(f.factureId, f.de_cote);
+  }
+  return { pretes, deCote, ids: o.factures.map((f) => f.factureId).filter((x) => typeof x === 'string' && UUID.test(x)) };
 }
 
 /**
@@ -281,13 +297,13 @@ export function resumeLot(sortie, lot = {}) {
   const t = sortie.totaux;
   const ou = `${motCourt(lot.regle)} lot ${n(lot.numero)}/${n(lot.total)}`;
   const lignes = sortie.essai
-    ? [`ESSAI, rien n'a été écrit. ${t.factures} facture(s) regardée(s) : ${sortie.factures.filter((f) => f.prete).length} prête(s) à relire, ${t.reculs} mise(s) de côté parce que la nouvelle lecture serait moins bonne, ${t.refus} refusée(s).`,
+    ? [`ESSAI, rien n'a été écrit. ${t.factures} facture(s) regardée(s) : ${sortie.factures.filter((f) => f.prete).length} prête(s) à relire, ${t.de_cote} mise(s) de côté (${t.reculs} parce que la nouvelle lecture serait moins bonne, ${t.refus} refusée(s)).`,
       `Cadres jaunes : ${t.gagnes} à poser ; ${t.deplaces} différent(s) et ${t.perdus} absent(s) de la nouvelle lecture (ceux-là ne seront PAS touchés).`]
     : [`${t.ecrites} facture(s) relue(s) et écrite(s), ${t.de_cote} mise(s) de côté (${t.reculs} moins bonne(s), ${t.refus} refusée(s)), ${t.lignes_gardees} ligne(s) touchée(s) par une personne gardée(s).`,
       `Cadres jaunes : ${t.gagnes} posé(s) ; aucun cadre existant n'a bougé.`];
   if (t.cadres_sans_pdf) lignes.push(`${t.cadres_sans_pdf} facture(s) sans PDF lisible : pas de cadre possible.`);
   lignes.push(sortie.arret === 'arret'
     ? `LOT_ARRET étape ${sortie.etape} : ${sortie.raison}`
-    : `LOT_OK ${ou} : ${sortie.essai ? `ESSAI, ${sortie.factures.filter((f) => f.prete).length} prête(s)` : `${t.ecrites} écrite(s)`}, ${sortie.essai ? t.reculs + t.refus : t.de_cote} de côté, ${t.gagnes} cadre(s) ${sortie.essai ? 'à poser' : 'posé(s)'}`);
+    : `LOT_OK ${ou} : ${sortie.essai ? `ESSAI, ${sortie.factures.filter((f) => f.prete).length} prête(s)` : `${t.ecrites} écrite(s)`}, ${t.de_cote} de côté, ${t.gagnes} cadre(s) ${sortie.essai ? 'à poser' : 'posé(s)'}`);
   return lignes;
 }

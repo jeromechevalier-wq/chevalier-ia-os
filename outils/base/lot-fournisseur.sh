@@ -50,11 +50,15 @@ else arret "donne UNE portée : --regle <clé> ou --fournisseur <uuid>"; fi
 ICI="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
 [[ -n "$CODE" ]] || CODE="$ICI"
 CODE="$(cd "$CODE" 2>/dev/null && pwd -P)" || arret "--code : ce dossier n'existe pas"
-case "$CODE/" in */scratchpad/*|/tmp/*|/private/tmp/*|/var/folders/*) arret "--code : une copie jetable (dossier temporaire d'une session) ne sert jamais de code en ligne";; esac
+case "$CODE/" in */scratchpad/*|/tmp/*|/private/tmp/*|/var/folders/*|/private/var/folders/*) arret "--code : une copie jetable (dossier temporaire d'une session) ne sert jamais de code en ligne";; esac
 [[ -f "$CODE/outils/base/lot-fournisseur.mjs" && -d "$CODE/functions/src/base" ]] || arret "--code : ce dossier n'est pas une copie complète du code"
 [[ -d "$CODE/functions/node_modules" ]] || arret "--code : les dépendances du serveur ne sont pas installées (functions/node_modules)"
 COMMIT="$(git -C "$CODE" rev-parse --short=12 HEAD 2>/dev/null || cat "$CODE/.commit" 2>/dev/null || printf 'inconnu')"
+if [[ -n "$COMMIT_ATTENDU" ]] && ! [[ "$COMMIT_ATTENDU" =~ ^[0-9a-f]{7,40}$ ]]; then arret "--commit-attendu : 7 caractères hexadécimaux au moins"; fi
+if [[ "$ECRIRE" == "oui" && -z "$COMMIT_ATTENDU" ]]; then arret "--ecrire exige --commit-attendu <commit du code en ligne>"; fi
 if [[ -n "$COMMIT_ATTENDU" && "$COMMIT" != "${COMMIT_ATTENDU:0:12}"* && "${COMMIT_ATTENDU:0:12}" != "$COMMIT"* ]]; then arret "le code donné n'est pas celui attendu (commit $COMMIT)"; fi
+# Le code doit être EXACTEMENT celui du commit : aucune modification locale dans le serveur ni les outils.
+if git -C "$CODE" rev-parse --git-dir >/dev/null 2>&1 && [[ -n "$(git -C "$CODE" status --porcelain -- functions outils 2>/dev/null)" ]]; then arret "le code donné a des modifications locales (functions ou outils) : il n'est pas celui du commit"; fi
 
 [[ -n "$RACINE" ]] || arret "donne --racine <dossier privé hors du dépôt>"
 mkdir -p "$RACINE" 2>/dev/null || arret "dossier de travail impossible à créer"

@@ -78,7 +78,7 @@ describe('C3-3 : gratuit', () => {
       assert.doesNotMatch(t, /openrouter|client-ia|lecture-ia|lire-ia|reperage-ia|nomSecretLecture|OPENROUTER/i, `${f} n'importe aucun client ni secret d'IA`);
     }
     const imports = [...lire('functions/src/base/lot-fournisseur.js').matchAll(/^import .* from '([^']+)';$/gm)].map((m) => m[1]).sort();
-    assert.deepEqual(imports, ['./lecture-factures/eco-contribution.js', './porte-requetes.js'], 'la logique du lot n\'importe ni moteur, ni client d\'IA, ni base');
+    assert.deepEqual(imports, ['./lecture-factures/eco-contribution.js', './porte-requetes.js', './relecture-facture.js'], 'la logique du lot n\'importe ni moteur, ni client d\'IA, ni base (faitLeHT : le même contrôle que la relecture)');
     // Le lanceur donne à la lecture une porte fermée (qui lève toujours) et compte toute lecture qui se dirait faite par une IA.
     assert.match(lire('outils/base/lot-fournisseur.mjs'), /completer: async \(\) => \{ throw new Error\('sans IA'\); \}/);
   });
@@ -137,7 +137,7 @@ describe('C3-6 : le jugement « recul », par contenu', () => {
     // Une référence corrigée n'est pas un recul.
     assert.deepEqual(jugerRecul(fiche([L(1, { reference_fournisseur: 'AB1' })], [L(1, { reference_fournisseur: 'AB 1X' })])), { recul: false, raisons: [] });
     // Un champ qui devient vide n'est pas un recul quand l'ancienne valeur se retrouve dans une autre colonne.
-    assert.equal(jugerRecul(fiche([L(1, { unite: 'U', designation: 'L1' })], [L(1, { unite: null, designation: 'L1 U' })])).recul, false);
+    assert.equal(jugerRecul(fiche([L(1, { unite: 'SAC', designation: 'L1' })], [L(1, { unite: null, designation: 'L1 SAC' })])).recul, false);
     // … mais c'en est un quand elle ne se retrouve nulle part.
     assert.deepEqual(jugerRecul(fiche([L(1, { unite: 'KG' })], [L(1, { unite: null })])).raisons, ['champ_rempli_devenu_vide']);
     // Une valeur juste remplacée par une fausse.
@@ -145,12 +145,22 @@ describe('C3-6 : le jugement « recul », par contenu', () => {
     assert.deepEqual(jugerRecul(fiche([L(1)], [L(1, { quantite: 3 })])).raisons, ['ligne_juste_devenue_fausse']);
     // Mêmes quantité, prix et montant, une remise relevée en plus : aucune valeur rangée ne change, pas un recul par le calcul.
     assert.equal(jugerRecul(fiche([L(1)], [L(1, { remise_pct: 30 })])).recul, false);
-    // La somme des lignes ≠ total HT au centime.
-    assert.deepEqual(jugerRecul(fiche([L(1)], [L(1, { montant_ht: 99.99, prix: 99.99, prix_unitaire_ht: 99.99 })])).raisons, ['somme_differente_du_total']);
+    // La somme des lignes ≠ total HT (au-delà d'un centime par ligne plus un).
+    assert.deepEqual(jugerRecul(fiche([L(1)], [L(1, { montant_ht: 99.95, prix: 99.95, prix_unitaire_ht: 99.95 })])).raisons, ['somme_differente_du_total']);
     // Un nombre de lignes différent dont la somme fait le total : pas un recul.
     assert.equal(jugerRecul(fiche([L(1)], [L(1, { montant_ht: 60, prix_unitaire_ht: 60 }), L(2, { montant_ht: 40, prix_unitaire_ht: 40 })])).recul, false);
     // Une ligne corrigée par une personne qui ne se retrouve pas à l'identique.
     assert.deepEqual(jugerRecul(fiche([L(1, { champs_corriges: ['quantite'] })], [L(1, { designation: 'autre' })])).raisons, ['ligne_touchee_changee']);
+    // Relecture Fable : une ligne NÉGATIVE (remise, reprise) compte avec son signe, et 1 centime d'arrondi par ligne est toléré (même contrôle que la relecture).
+    assert.equal(jugerRecul(fiche([L(1)], [L(1, { montant_ht: 120, prix_unitaire_ht: 120 }), L(2, { montant_ht: -20, prix_unitaire_ht: -20 })])).recul, false);
+    assert.equal(jugerRecul(fiche([L(1)], [L(1, { montant_ht: 100.01, prix_unitaire_ht: 100.01 })])).recul, false);
+    // Un NOMBRE vidé est toujours un recul, même si « 25 KG » traîne dans la désignation.
+    assert.deepEqual(jugerRecul(fiche([L(1, { quantite: 2, prix_unitaire_ht: 50 })], [L(1, { quantite: null, prix_unitaire_ht: 50, designation: 'L1 25 KG' })])).raisons, ['champ_rempli_devenu_vide']);
+    // Un texte retrouvé seulement en morceau de mot ne compte pas.
+    assert.deepEqual(jugerRecul(fiche([L(1, { unite: 'SAC' })], [L(1, { unite: null, designation: 'L1 SACHET' })])).raisons, ['champ_rempli_devenu_vide']);
+    // Toutes les lignes perdues ; des lignes sans total pour les juger.
+    assert.ok(jugerRecul(fiche([L(1)], [])).raisons.includes('lignes_perdues'));
+    assert.ok(jugerRecul(fiche([L(1)], [L(1)], { ht: null })).raisons.includes('total_absent'));
     // Une ligne sans les trois nombres ne se juge pas (ni juste ni fausse).
     assert.equal(ligneJuste(L(1, { quantite: null })), null);
   });
@@ -161,6 +171,23 @@ describe('C3-6 : le jugement « recul », par contenu', () => {
     assert.deepEqual([essai.factures[0].prete, essai.factures[0].reculs, essai.totaux.reculs], [false, ['ligne_juste_devenue_fausse'], 1]);
     const r = await enchainerLot({ ids: [F1], essai: false, pretes: new Map([[F1, 'lignes_remplacees']]), relire, refaire: async () => cadres('rien_a_faire') });
     assert.deepEqual([ecrits, r.factures[0].de_cote, r.totaux.de_cote], [[], 'recul', 1], 'l\'essai du jour redit « recul » : rien n\'est écrit');
+    // Relecture Fable : une facture en recul à l'essai est rangée « de côté » dans le rapport ; à l'écriture, ni relecture ni cadre, jamais « rien à relire ».
+    assert.equal(essai.factures[0].de_cote, 'recul');
+    const { pretes, deCote } = lirePretes(texteRapportLot(essai));
+    const faits = [];
+    const r2 = await enchainerLot({ ids: [F1], essai: false, pretes, deCote, relire: async () => { faits.push('relire'); }, refaire: async () => { faits.push('cadres'); } });
+    assert.deepEqual([faits, r2.factures[0].de_cote, r2.totaux.de_cote, r2.totaux.reculs, r2.totaux.rien_a_relire], [[], 'recul', 1, 1, 0]);
+  });
+});
+
+describe('C3-7 bis : un fournisseur donné par son identifiant', () => {
+  test('C3-7 sans règle de lecture reconnue, ni relecture ni cadre', async () => {
+    const vus = [];
+    const r = await enchainerLot({ ids: [F1, F2], exigerRegle: true, relire: async (x) => bilan(x, 'lignes_remplacees', { fiche_prevue: { avant: fiche([ligne(1)], [ligne(1)]).avant,
+      apres: { ...fiche([ligne(1)], [ligne(1)]).apres, regle_fournisseur: x === F1 ? 'regle-essai' : null } } }), refaire: async (x) => { vus.push(x); return cadres('essai'); } });
+    assert.deepEqual([r.factures[0].prete, r.factures[1].prete, r.factures[1].de_cote, vus], [true, false, 'sans_regle', [F1]]);
+    assert.equal(lirePretes(texteRapportLot(r)).deCote.get(F2), 'sans_regle');
+    assert.match(lire('outils/base/lot-fournisseur.mjs'), /exigerRegle: fournisseur !== undefined/);
   });
 });
 
@@ -255,17 +282,25 @@ describe('C3-11 : le script générique', () => {
     assert.match(p0.stdout.trim().split('\n').at(-1), /^LOT_ARRET étape 1 : donne --espace/);
     // Un outil manque (aucun gcloud ici) : arrêt, verrou RENDU.
     const p1 = lancer(base);
-    assert.match(p1.stdout.trim().split('\n').at(-1), /^LOT_ARRET étape 1 : (outil absent : (gcloud|cloud-sql-proxy|lsof|node)|--code : les dépendances)/);
+    assert.match(p1.stdout.trim().split('\n').at(-1), /^LOT_ARRET étape 1 : (outil absent : (gcloud|cloud-sql-proxy|lsof|node)|--code : les dépendances|le code donné a des modifications locales)/);
     assert.equal(existsSync(path.join(dossier, '.verrou-lot')), false, 'verrou rendu après l\'erreur');
     // Un autre lot tourne (verrou tenu par un processus vivant) : arrêt, et ce verrou-là n'est PAS retiré.
     mkdirSync(path.join(dossier, '.verrou-lot'));
     writeFileSync(path.join(dossier, '.verrou-lot', 'pid'), `${process.pid}\n`);
     const p2 = lancer(base);
-    assert.match(p2.stdout.trim().split('\n').at(-1), /^LOT_ARRET étape 1 : (un autre lot tourne déjà|--code : les dépendances)/);
+    assert.match(p2.stdout.trim().split('\n').at(-1), /^LOT_ARRET étape 1 : (un autre lot tourne déjà|--code : les dépendances|le code donné a des modifications locales)/);
     assert.equal(readFileSync(path.join(dossier, '.verrou-lot', 'pid'), 'utf8').trim(), String(process.pid));
     // Une copie jetable de session ne sert jamais de code.
-    const p3 = lancer([...base, '--code', mkdtempSync(path.join(tmpdir(), 'scratchpad-'))]);
-    assert.match(p3.stdout.trim().split('\n').at(-1), /^LOT_ARRET étape 1 : --code : /);
+    const jetable = mkdtempSync(path.join(tmpdir(), 'scratchpad-'));
+    const p3 = lancer([...base, '--code', jetable]);
+    assert.match(p3.stdout.trim().split('\n').at(-1), /^LOT_ARRET étape 1 : --code : une copie jetable/);
+    assert.match(t, /\/private\/var\/folders\/\*/);
+    // --ecrire exige un commit attendu (7 caractères hexadécimaux au moins) ; le code doit être sans modification locale.
+    const p4 = lancer([...base, '--ecrire']);
+    assert.match(p4.stdout.trim().split('\n').at(-1), /^LOT_ARRET étape 1 : (--ecrire exige --commit-attendu|--code : les dépendances|le code donné a des modifications locales)/);
+    const p5 = lancer([...base, '--commit-attendu', 'abc']);
+    assert.match(p5.stdout.trim().split('\n').at(-1), /^LOT_ARRET étape 1 : (--commit-attendu : 7 caractères|--code : les dépendances)/);
+    assert.match(t, /status --porcelain -- functions outils/);
     assert.ok(readdirSync(dossier).every((f) => !f.endsWith('.json')), 'aucun rapport sans lancement');
   });
 });
