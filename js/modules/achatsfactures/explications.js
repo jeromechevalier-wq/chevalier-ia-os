@@ -5,7 +5,7 @@ export const EN_TETE = [
   'Vert : tout va bien.',
   'Orange ou rouge : à regarder. Rien n’est bloqué.',
   'Gris : contrôle non fait, ou information pas obligatoire.',
-  'Obligatoire : numéro et date, totaux, SIREN du fournisseur, destinataire, lignes. Tant qu’il en manque un, la facture n’est pas verte dans la liste.',
+  'Obligatoire : numéro et date, totaux, SIREN du fournisseur, destinataire, agence du fournisseur, lignes. Tant qu’il en manque un, la facture n’est pas verte dans la liste.',
   'Doute sur un IBAN : appeler le fournisseur à un numéro déjà connu.',
 ];
 
@@ -15,6 +15,7 @@ export const EXPLICATIONS = {
   // B7 (22/12/2026) : textes à confirmer par le propriétaire.
   destinataire: { quoi: 'SIRET ou SIREN (écrit, ou tiré du n° de TVA) ; à défaut, le nom de l’entreprise suffit, ou un autre nom de l’entreprise déclaré dans les réglages.', orange: 'adresse seule, ou même nom avec une autre forme juridique.', rouge: 'autre numéro, ou nom et adresse différents.' },
   numero_date: { quoi: 'Le numéro et la date de la facture sont lus.', orange: 'l’un des deux manque.' },
+  agence: { quoi: 'L’agence du fournisseur est choisie, ou proposée d’après la facture.', orange: 'aucune agence choisie.' },
   doublon: { quoi: 'Même fournisseur et même n° ; sans n°, même TTC et même date.', orange: 'doublon possible.', rouge: 'n° déjà porté par une facture qui compte.' },
   doublon_contenu: { quoi: 'Même fournisseur, même total et mêmes lignes de produits (références et quantités), même avec un autre n° ou une autre date. Information : rien n’est bloqué.', orange: 'même total et la plupart des lignes identiques (2 au moins).', rouge: 'presque toutes les lignes identiques et même total HT.' },
   iban: { quoi: 'IBAN connu dès 2 factures du même fournisseur qui comptent : pas d’alerte. Information pas obligatoire. Un IBAN nouveau se reconnaît d’un clic (« Je reconnais ce nouvel IBAN ») : la ligne passe au vert pour toutes les factures de ce fournisseur au même IBAN, et « Ne plus reconnaître cet IBAN » défait ce choix.', orange: 'IBAN différent de celui que ce fournisseur utilisait.' },
@@ -27,6 +28,7 @@ export const ACTIFS = [
   { id: 'siret', titre: 'SIRET du fournisseur' },
   { id: 'destinataire', titre: 'Destinataire' },
   { id: 'numero_date', titre: 'Numéro et date' },
+  { id: 'agence', titre: 'Agence du fournisseur' },
   { id: 'doublon', titre: 'Doublon' },
   { id: 'doublon_contenu', titre: 'Doublon probable (même contenu)' },
   { id: 'iban', titre: 'IBAN' },

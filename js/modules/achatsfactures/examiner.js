@@ -30,7 +30,7 @@ import { ouManque } from '../achatscommun/donnee-manquante.js';
 import { alerteNomFournisseur, offreLiaison, construireCorps, motifValide, MOTIF_MIN, MESSAGE_ROUVERTE, MESSAGE_RELIEE, CODES_LIAISON_PERIMEE,
   BULLE_AUCUN_CHANTIER, BULLE_AGENCE_MANQUANTE, MENTION_REPRISE, AIDE_ACCEPTER_GRISE, AIDE_SANS_CHANTIER, TEXTE_CONFIRMATION,
   offreChangementChantier, MESSAGE_CHANTIER_CHANGE, RAISON_CHANGEMENT_SUPABASE, PHRASE_MEME_CHANTIER, CODES_CHANGEMENT_PERIME } from './decision.js';
-import { filtrerOptions, optionsChantiers, optionsAgences, preselectionAgence, champsAgenceDepuis, decouperSurligne, libelleAgence, repriseProposable, phraseChantierFerme, libelleChantier, LETTRES_FILTRE } from './agences.js';
+import { filtrerOptions, optionsChantiers, optionsAgences, agenceRetenue, champsAgenceDepuis, decouperSurligne, libelleAgence, repriseProposable, phraseChantierFerme, libelleChantier, LETTRES_FILTRE } from './agences.js';
 import { fenetreControles, fenetreMotif, fenetreAgence, fenetreNouveauChantier, fenetreLiaison, fenetreChangementChantier, fenetreAction, MESSAGE_PAR_DEFAUT } from './fenetres.js';
 import { partDepuisPosition, bornerPart, lirePartMemorisee, PAS_CLAVIER, PART_MIN, PART_MAX, CLE_STOCKAGE, doitEmpiler } from './separateur.js';
 import { dessinerEtatAcces } from './ecran.js';
@@ -409,7 +409,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     const controle = lirePrixSur(dn, f);
     if (!attendrePrix) void controle.then((prixLu) => appliquerPrix(prixLu, c));
     const siren = f.fournisseur_siren ?? sirenDe(f.extraction);
-    const [li, me, ch, ag, es, te, rp, qui, nc, co, nl, ir, ei, rj, rpr, cpt] = await Promise.allSettled([
+    const [li, me, ch, ag, es, te, rp, qui, nc, co, nl, ir, ei, rj, rpr, cpt, mn] = await Promise.allSettled([
       dn.listerLignes(f.id),
       siren ? dn.listerMemeFournisseur(siren, f.id) : tvaUeDe(f.extraction) && typeof dn.listerMemeTvaUe === 'function' ? dn.listerMemeTvaUe(tvaUeDe(f.extraction), f.fournisseur, f.id) : Promise.resolve([]),
       dn.listerChantiers(), dn.listerAgences(),
@@ -429,7 +429,9 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
       // PR 12c-2 : les repères (cadres du PDF) lus avec la page, une seule requête ; lecture manquante (table absente, panne) : liste vide, sans erreur ni nouvel essai.
       typeof dn.lireReperes === 'function' ? dn.lireReperes(f.id) : Promise.resolve(null),
       // A4 : « Cette facture compte … depuis le … » (vue 145) ; ne lève jamais (absente ou panne : « Depuis le – ⓘ »). Une facture rejetée n'en a pas besoin.
-      f.statut !== 'refusee' && typeof dn.lireComptage === 'function' ? dn.lireComptage(f.id) : Promise.resolve(null)]);
+      f.statut !== 'refusee' && typeof dn.lireComptage === 'function' ? dn.lireComptage(f.id) : Promise.resolve(null),
+      // FOU1 : facture sans SIREN : les factures de l'espace au même numéro (« Doublon ») ; undefined : rien à chercher ; en échec : null (contrôle non fait).
+      typeof dn.listerMemeNumero === 'function' ? dn.listerMemeNumero(f).catch((e) => { console.warn('Facture : lecture des factures de même numéro impossible', e?.code ?? e?.message); return null; }) : Promise.resolve(undefined)]);
     if (!vivant || n !== numeroLecture) return;
     if (attendrePrix) {
       const prixLu = await controle;
@@ -451,7 +453,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     // lecture en échec ou encore coupée : null (contrôle non fait, comme avant). Absente de l'accès : undefined (comme avant).
     const memesDoublon = me.status === 'fulfilled' && me.value === null && typeof dn.listerMemeCleDoublon === 'function' ? await dn.listerMemeCleDoublon(f).catch((e) => { console.warn('Facture : lecture ciblée du doublon impossible', e?.code ?? e?.message); return null; }) : undefined;
     if (!vivant || n !== numeroLecture) return;
-    d = { f, etatIa: val(ei), rejet: val(rj), comptage: val(cpt), contenu, correction, toutesLignes, natures: val(nl)?.parLigne instanceof Map ? val(nl) : { etat: 'absente', parLigne: new Map() }, lignes: correction?.lignes ? correction.lignes.filter((l) => !l.ligne_vide) : val(li), meme: voisinesLues, ...(memesDoublon !== undefined ? { memesDoublon } : {}), essais: val(es), tests: val(te), chantiers: val(ch), agences: val(ag), memeEnEchec: me.status === 'rejected', identite: val(qui), nomsCourts: val(nc), ibansReconnus: Array.isArray(val(ir)?.liste) ? val(ir).liste : [], reconnaissanceLisible: val(ir)?.lisible === true, reperes: indexerReperes(val(rpr), toutesLignes) };
+    d = { f, etatIa: val(ei), rejet: val(rj), comptage: val(cpt), contenu, correction, toutesLignes, natures: val(nl)?.parLigne instanceof Map ? val(nl) : { etat: 'absente', parLigne: new Map() }, lignes: correction?.lignes ? correction.lignes.filter((l) => !l.ligne_vide) : val(li), meme: voisinesLues, ...(memesDoublon !== undefined ? { memesDoublon } : {}), memesNumeroSansSiren: val(mn), essais: val(es), tests: val(te), chantiers: val(ch), agences: val(ag), memeEnEchec: me.status === 'rejected', identite: val(qui), nomsCourts: val(nc), ibansReconnus: Array.isArray(val(ir)?.liste) ? val(ir).liste : [], reconnaissanceLisible: val(ir)?.lisible === true, reperes: indexerReperes(val(rpr), toutesLignes) };
     // Le repère choisi ne vaut que pour une ligne encore affichée (lignes remplacées depuis : plus de cadre, jamais celui d'une autre ligne).
     // A9 : le choix « numéro » n'est attaché à aucune ligne : il survit à la relecture.
     if (repereChoisi && !(toutesLignes ?? []).some((l) => l.id && String(l.id) === repereChoisi.ligneId)) repereChoisi = null;
@@ -472,9 +474,9 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
       if (chantier && !chantierTouche) { choixChantier = { id: chantier.id, libelle: libelleChantier(chantier) }; chantierRepris = true; }
     }
     if (!choixAgence && d.agences && f.statut === 'a_valider') {
-      const id = preselectionAgence(f.extraction, d.agences, d.meme);
+      const id = agenceRetenue(f, d.agences, d.meme); // B1a : la même règle que la liste et le serveur
       const a = id ? d.agences.find((x) => x.id === id) : null;
-      if (a) { choixAgence = { id: a.id, libelle: libelleAgence(a) }; agenceDevinee = true; }
+      if (a) { choixAgence = { id: a.id, libelle: libelleAgence(a) }; agenceDevinee = !f.etablissement_id; }
     }
     // A4 (Décision prise seul n° 2) : à l'arrivée sur la facture, l'étape « Contrôles » s'ouvre d'office s'il reste au moins un point (une fois par facture ouverte).
     etape.proposerControles(f.id, resumeDesControles()?.etat === 'points');
@@ -564,7 +566,9 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   const essaiDe = (f) => factureDeFournisseurEssai(f, d?.essais ?? null);
   // A64 : l'étiquette [TEST] de la facture : lue dans v_factures_test (036) ; sans la vue, son fournisseur de test (affichage seulement).
   const estFactureTest = (f) => (d?.tests ? d.tests.has(f.id) : essaiDe(f));
-  const controlesDe = () => controlerFacture(d.f, d.meme, d.lignes, d.identite ?? null, { fournisseurEssai: essaiDe(d.f), ibansReconnus: d.ibansReconnus ?? [], ...(d.memesDoublon !== undefined ? { memesDoublon: d.memesDoublon } : {}), ...(d.contenu ? { contenu: { ...d.contenu, lignes: d.lignes, test: estFactureTest(d.f) } } : {}) });
+  // B1a : l'agence du contrôle : à traiter, celle de la case « Agence » (choisie par la personne ou proposée ; vidée : aucune) ; décidée, celle de la base.
+  const agenceDuControle = () => (d.f.statut === 'a_valider' ? choixAgence?.id : d.f.etablissement_id) ?? null;
+  const controlesDe = () => controlerFacture(d.f, d.meme, d.lignes, d.identite ?? null, { fournisseurEssai: essaiDe(d.f), ibansReconnus: d.ibansReconnus ?? [], agences: d.agences ?? null, agenceChoisie: agenceDuControle(), ...(d.memesDoublon !== undefined ? { memesDoublon: d.memesDoublon } : {}), memesNumeroSansSiren: d.memesNumeroSansSiren, ...(d.contenu ? { contenu: { ...d.contenu, lignes: d.lignes, test: estFactureTest(d.f) } } : {}) });
   // Règle du 02/12/2026 (« – » suivi d'un ⓘ) : un champ que la lecture n'a pas trouvé montre « – ⓘ » ; `bulle` dit pourquoi (par défaut : « Non lu sur la facture. »).
   const ligneChamp = (libelle, valeur, cle, bulle = lecturePasFinie(d?.f)?.bulle ?? BULLES_FACTURE.nonLu) => h('div', { class: 'champ-lu', dataset: { champ: cle } }, h('span', { class: 'etiquette' }, libelle), h('span', { class: 'valeur-lue' }, ouManque(valeur, bulle, libelle)));
 
@@ -887,6 +891,15 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
       h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'nos-controles' }, onclick: () => fenetreControles() }, icone('info', { taille: 16 }), 'Nos contrôles anti-arnaque'));
   }
 
+  /** B1a : après un choix d'agence, la carte « Nos contrôles » et le nombre du bouton « 1 · Contrôles » suivent, sans redessiner la page (PDF, défilement et saisies gardés). */
+  function majControles() {
+    if (!vivant || lecture !== 'ok' || !d) return;
+    racine.querySelector('#nos-controles')?.replaceWith(blocControles(controlesDe()));
+    const ronds = racine.querySelector('[data-role="etape-ronds"]');
+    const neufs = ronds ? etape.ronds(d) : null;
+    if (neufs) ronds.replaceWith(neufs);
+  }
+
   /** A4 (dessin page 02) : « Cette facture compte dans les prix et les budgets depuis le JJ/MM/AAAA. » ; ne compte pas : la phrase courte ; vue illisible ou absente : « Depuis le – ⓘ ». */
   function ligneComptage() {
     const p = phraseComptage(d.f, d.comptage, dateFr);
@@ -923,7 +936,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   /** Le champ « Agence » d'une facture à traiter (le même qu'avant dans « Ta décision ») : choisir, changer la proposition, créer ; rien n'est écrit avant « Accepter ». */
   function champAgenceATraiter() {
     const listesPretes = !!d.chantiers && !!d.agences;
-    const champ = champAgenceListe(choixAgence, (el) => { choixAgence = el ? { id: el.id, libelle: el.libelle } : null; agenceDevinee = false; agenceReprise = false; agenceTouchee = true; erreurDecision = ''; majDecision(); }); // comme avant : la case est redessinée après un choix (majDecision)
+    const champ = champAgenceListe(choixAgence, (el) => { choixAgence = el ? { id: el.id, libelle: el.libelle } : null; agenceDevinee = false; agenceReprise = false; agenceTouchee = true; erreurDecision = ''; majDecision(); majControles(); }); // comme avant : la case est redessinée après un choix (majDecision)
     if (!listesPretes || compteLecteur()) champ.entree.disabled = true; // listes illisibles : rien à choisir (message + Réessayer dans « Ta décision ») ; lecteur : rien à écrire
     return [h('div', { class: 'bloc-champ' }, avecManque(champ, choixAgence || !listesPretes, BULLE_AGENCE_MANQUANTE, 'Agence du fournisseur')),
       agenceDevinee && choixAgence ? h('p', { class: 'aide', dataset: { role: 'agence-suggeree' } }, 'Agence proposée d’après la facture : vérifie qu’elle est bonne.') : null,
