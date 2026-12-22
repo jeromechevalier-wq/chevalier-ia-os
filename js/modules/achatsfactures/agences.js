@@ -1,5 +1,8 @@
 // Logique pure des champs « Chantier » et « Agence du fournisseur » de l'écran Examiner (PR 8b, portée de l'appli BTP : lib/agences.ts) : aucun appel réseau.
 import { luhnValide, normaliser, sirenDe } from './controles.js';
+import { libelleAgence } from './logique.js';
+
+export { libelleAgence }; // B1a : écrit dans logique.js (lu aussi par controles.js)
 
 // ------------------------------------------------------------------ liste déroulante filtrable
 /** Nombre de lettres à partir duquel la saisie filtre la liste. */
@@ -124,13 +127,6 @@ export function agenceEffective(a, toutes) {
 /** Agences proposées au choix : actives et non fusionnées. */
 export const agencesProposables = (toutes) => toutes.filter((a) => a.actif && !a.fusionne_dans);
 
-export const libelleAgence = (a) => {
-  const nom = a.fournisseur?.nom ?? 'Fournisseur inconnu';
-  // A49 : une agence créée sans SIRET porte sa ville pour nom ; la ville ne s'écrit alors qu'une fois.
-  const lieu = [a.nom_agence, a.ville].filter((x, i, t) => x && (i === 0 || String(x).toLowerCase() !== String(t[0] ?? '').toLowerCase())).join(' · ');
-  return lieu ? `${nom} · ${lieu}` : nom;
-};
-
 export function optionsAgences(toutes) {
   return agencesProposables(toutes)
     .map((a) => ({
@@ -154,6 +150,16 @@ export function optionsAgences(toutes) {
  */
 export function preselectionAgence(extraction, agences, memeFournisseur = null) {
   return preselectionAgenceAvecRegle(extraction, agences, memeFournisseur)?.id ?? null;
+}
+
+/**
+ * B1a (22/12/2026) : l'agence RETENUE d'une facture, LA règle du contrôle « Agence du fournisseur » (fiche avant tout choix, liste, statut rangé, assistant) : celle rangée en base,
+ * sinon celle que `preselectionAgence` propose ; null sinon. L'agence n'est écrite en base qu'à « Accepter » : sans la proposition, presque toute la liste serait orange.
+ * `agences` null (illisibles) : seulement celle de la base (le contrôle est alors gris).
+ */
+export function agenceRetenue(f, agences, memeFournisseur = null) {
+  if (f?.etablissement_id) return f.etablissement_id;
+  return Array.isArray(agences) ? preselectionAgence(f?.extraction, agences, memeFournisseur) : null;
 }
 
 /** La même règle que `preselectionAgence`, qui dit en plus PAR QUELLE règle (1 à 4) l'agence est trouvée : { id, regle } ou null. AD3 : le secours par le SIRET range la règle. */

@@ -1075,7 +1075,7 @@ const avecTotalFaux = () => factures().map((f) => (f.id === 'af1' ? { ...f, extr
 
 test('FS-2 FS-3 « N à vérifier » : la carte « Nos contrôles » s’ouvre d’office s’il reste un point, sous la barre et avant « La facture » ; un second clic la range ; un lecteur peut l’ouvrir', async ({ page }) => {
   await ecrireDocument('reglages_maison/identite', IDENTITE_ESSAI);
-  await ouvrirFiche(page, 'af1', { factures: avecTotalFaux() });
+  await ouvrirFiche(page, 'af1', { factures: avecTotalFaux(), agences: [AGENCE('50000000500008')] }); // B1a : l'agence est proposée par le SIRET, le total reste le seul point
   const nombre = boutonControles(page).locator('[data-role="nombre-controles"]');
   await expect(nombre).toHaveAttribute('data-etat', 'points');
   await expect(nombre).toHaveText(/^\s*1 à vérifier$/); // l'icône triangle, puis le nombre
@@ -1102,7 +1102,7 @@ test('FS-2 FS-3 « N à vérifier » : la carte « Nos contrôles » s’ouvre d
 
 test('FS-2c tout va bien : « 0 à vérifier » en vert avec la coche, la carte reste fermée ; contrôles non faits : « – ⓘ » avec la raison', async ({ page }) => {
   await ecrireDocument('reglages_maison/identite', IDENTITE_ESSAI);
-  await ouvrirFiche(page, 'af1');
+  await ouvrirFiche(page, 'af1', { agences: [AGENCE('50000000500008')] }); // B1a : l'agence est obligatoire, ici proposée par le SIRET
   const nombre = boutonControles(page).locator('[data-role="nombre-controles"]');
   await expect(nombre).toHaveAttribute('data-etat', 'ok');
   await expect(nombre).toHaveText('0 à vérifier');

@@ -2,7 +2,7 @@
 // les ÉCRITURES qui comptent (valider, rejeter, créer une agence, rouvrir, relier, ajouter une facture) seulement par la couche des actions (js/os/actions-metier.js : porte de la base,
 // une porte par action depuis la PR A1 du 29/11/2026, ou webhook avec un ticket neuf pour une base Supabase ; la base garde les règles : rien n'est recopié ici). Le lien du PDF vient du client (`lienPdf` : adresse signée, jamais écrite en dur). Aucun appel réseau n'est écrit ici.
 // Écart avec l'appli d'origine : elle lisait avec des jointures (`chantiers(nom)`, `fournisseurs(...)` dans les agences) ; le client ne lit qu'une table à la fois : les jointures sont refaites ici (même résultat).
-import { LIMITE_HISTORIQUE } from './pastilles.js';
+import { LIMITE_HISTORIQUE, reunirMemesNumero } from './pastilles.js';
 import { attendreNomsCourts } from '../achatscommun/noms-courts.js';
 import { lireIbansReconnusDuFournisseur, lireIbansReconnusEtat, TABLE_FACTURES, TABLE_CHANTIERS, TABLE_AGENCES, COLONNES_LIGNES_CONTENU, PAQUET_LIGNES } from './donnees.js';
 import { corpsCreationAgence } from './agences.js';
@@ -21,7 +21,7 @@ import { COLONNES_FACTURE_EXAMINER, COLONNES_LIEES, COLONNES_CHANTIERS_EXAMINER,
   VUE_LIENS_ARTICLES, COLONNES_LIENS_ARTICLES, VUE_ETAT_IA, COLONNES_ETAT_IA, VUE_REJETS, COLONNES_REJET, VUE_COMPTAGE, COLONNES_COMPTAGE, TABLE_REPERES, COLONNES_REPERES, TRI_REPERES } from './logique.js';
 import { reperesLus } from './reperes-facture.js';
 import { vueAbsente } from '../achatscommun/periode-base.js';
-import { voisinesMemeTvaUe, voisinesMemeNom, lecturesDoublon, memesDoublonLues, optionsDe } from './lectures-page.js';
+import { voisinesMemeTvaUe, voisinesMemeNom, lecturesDoublon, memesDoublonLues, lecturesMemeNumero, optionsDe } from './lectures-page.js';
 
 // PERF1 · P5 : les tables et colonnes lues par la page vivent dans logique.js (lu aussi par le serveur, action `page_facture`) ; réexportées ici telles quelles.
 export { COLONNES_FACTURE_EXAMINER, COLONNES_LIEES, COLONNES_CHANTIERS_EXAMINER, COLONNES_AGENCES_EXAMINER, TABLE_FOURNISSEURS, COLONNES_FOURNISSEURS, TABLE_LIGNES_FACTURE, COLONNES_LIGNE, VUE_REPRISE, COLONNES_REPRISE };
@@ -71,6 +71,17 @@ export function creerDonneesExaminer({ client, actions }) {
     if (r.some((x) => x.tronque)) return null;
     // CO-21 : une lecture par numéro de la facture (clé, numéro affiché), réunies ; la lecture « clé vide » (`cleVide`) à part.
     return memesDoublonLues(r.filter((_, i) => !l[i].cleVide).flatMap((x) => x.lignes), f, r.find((_, i) => l[i].cleVide)?.lignes ?? []);
+  }
+
+  /**
+   * FOU1 : facture sans SIREN ni n° de TVA de l'UE : les autres factures de l'espace au même numéro (`lecturesMemeNumero`, les mêmes requêtes que le plan de la page).
+   * undefined : rien à chercher (comme avant) ; null : lecture coupée (500 ou plus) ; lève une erreur si la lecture échoue (l'appelant passe alors null : contrôle non fait).
+   */
+  async function listerMemeNumero(f) {
+    const l = lecturesMemeNumero(f);
+    if (!l.length) return undefined;
+    const r = await Promise.all(l.map((x) => valeur(client).lire(x.table, optionsDe(x))));
+    return reunirMemesNumero(r.map((x) => (x.tronque ? null : x.lignes)));
   }
 
   /**
@@ -369,7 +380,7 @@ export function creerDonneesExaminer({ client, actions }) {
     }
   }
 
-  return { reconnaitreIban, retirerIbanReconnu, lireFacture, listerMemeFournisseur, listerMemeCleDoublon, listerMemeTvaUe, listerMemeNom, lireLignesContenu, listerChantiers, listerAgences, lireNomsCourts, listerLignes, lireNaturesLignes, lireReperes, choisirNatureArticle, lireReprise, listerEssais, listerIbansReconnus, lireIbansReconnusAvecEtat, lireTestFacture, lienPdf, decider, creerAgence, creerChantier, rouvrir, relier,
+  return { reconnaitreIban, retirerIbanReconnu, lireFacture, listerMemeFournisseur, listerMemeCleDoublon, listerMemeNumero, listerMemeTvaUe, listerMemeNom, lireLignesContenu, listerChantiers, listerAgences, lireNomsCourts, listerLignes, lireNaturesLignes, lireReperes, choisirNatureArticle, lireReprise, listerEssais, listerIbansReconnus, lireIbansReconnusAvecEtat, lireTestFacture, lienPdf, decider, creerAgence, creerChantier, rouvrir, relier,
     changerChantier, estSupabase, rejeter, annulerRejet, lireNumeroOriginalDe, lireEtatIa, lireRejet, lireComptage, changerAgence, lireCorrectionsFacture, gestesDeCorrection, lireDepassements, lireDiscussions, lireDiscussionsDeFacture, lireNegociations, lireLettres, mettreANegocier, accepterPrix, noterResultat, noterSuivi };
 }
 

@@ -8,7 +8,7 @@
 //  3. demande : `{ action, essai }` et rien d'autre ; `essai` (booléen, obligatoire) : true = transaction en LECTURE SEULE, calcul et comptages, rien d'écrit ;
 //  4. une lecture en échec ARRÊTE tout (calcul strict) : jamais un statut rangé d'après des données partielles ; la file n'est alors pas vidée. Deux filets : le mode strict de
 //     statut-controles.js (analyses, nombre de lignes, lignes à comparer) ET la surveillance des lectures que les fichiers de l'écran avalent (LECTURES_SURVEILLEES : factures et
-//     fournisseurs de test, IBAN reconnus, SIREN corrigés à la main) ; une identité de l'espace illisible (panne de lecture) arrête aussi le remplissage réel ;
+//     fournisseurs de test, IBAN reconnus, SIREN corrigés à la main, agences) ; une identité de l'espace illisible (panne de lecture) arrête aussi le remplissage réel ;
 //  4 bis. une facture qui n'est plus à valider (décidée) perd son statut (factures_controles_retirer) : le statut ne concerne que les factures à traiter ;
 //  5. la file : les demandes en attente sont prises AVANT la lecture des données (verrou « skip locked ») et closes après l'écriture, dans la MÊME transaction ;
 //  6. l'empreinte (sha-256) de l'identité de l'espace est notée (jamais l'identité elle-même) : une identité changée demandera « toutes » (A1b la traitera) ;
@@ -49,7 +49,7 @@ export const MESSAGE_IDENTITE = 'L’identité de l’entreprise n’a pas pu ê
  * Les lectures que les fichiers de l'écran AVALENT (repli silencieux : null, liste ou Map vide) et dont dépend une pastille : en remplissage, une panne ou une lecture coupée de
  * l'une d'elles arrête tout (ErreurLecturePartielle). Une table ou vue ABSENTE de la base (migration pas installée : « relation_inconnue ») reste un repli normal, comme à l'écran.
  */
-export const LECTURES_SURVEILLEES = Object.freeze(['v_factures_test', 'fournisseurs', 'v_ibans_reconnus', 'v_corrections_facture', 'v_factures_corrections_etat']);
+export const LECTURES_SURVEILLEES = Object.freeze(['v_factures_test', 'fournisseurs', 'v_ibans_reconnus', 'v_corrections_facture', 'v_factures_corrections_etat', 'etablissements_fournisseur']);
 export function surveillerLectures(client) {
   const pannes = new Set();
   const lire = async (table, options) => {

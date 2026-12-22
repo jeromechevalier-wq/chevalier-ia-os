@@ -178,7 +178,9 @@ test('LC-ecran-2 pas lue : au bout du délai, ou si la facture est décidée, l\
 });
 
 test('F2 pastille de contrôle : forme, couleur, texte et infobulle ; jamais verte tant que l\'identité de l\'espace n\'est pas réglée', async ({ page }, info) => {
-  await ouvrir(page);
+  // B1a : l'agence est obligatoire ; ici celle de a12 est proposée par son SIRET, il ne lui reste que le réglage vide de l'espace.
+  const siretA12 = LIGNES_TABLE().find((l) => l.id === 'a12').extraction.fournisseur.siret;
+  await ouvrir(page, { agences: [{ id: 'ag-a12', fournisseur_id: 'fo-a12', siret: siretA12, nom_agence: 'Agence 1', ville: null, actif: true, fusionne_dans: null }] });
   const pastille = (id) => carte(page, id).locator('.pastille-controles');
   // a14 : doublon d'une facture déjà acceptée : rouge, avec la phrase dans l'infobulle et le nom accessible.
   await expect(pastille('a14')).toHaveAttribute('data-niveau', 'danger');

@@ -12,7 +12,7 @@ import {
   TABLE_ARTICLES_REFERENCE, COLONNES_ARTICLES_REFERENCE, VUE_LIENS_ARTICLES, COLONNES_LIENS_ARTICLES, VUE_ETAT_IA, COLONNES_ETAT_IA, VUE_REJETS, COLONNES_REJET, VUE_COMPTAGE, COLONNES_COMPTAGE,
 } from './logique.js';
 import { TABLE_FOURNISSEURS_ESSAI, COLONNES_ESSAI, VUE_FACTURES_TEST, COLONNES_FACTURES_TEST } from '../achatscommun/base-supabase.js';
-import { sirenDe, tvaUeDe, cleNomFournisseur, candidatsContenu, cleDoublon, numeroNormalise, numerosDe } from './controles.js';
+import { sirenDe, tvaUeDe, cleNomFournisseur, candidatsContenu, cleDoublon, numeroNormalise, numerosDe, numerosSansSiren } from './controles.js';
 import { LIMITE_HISTORIQUE } from './pastilles.js';
 import { factureAffichee, VUE_ETAT, COLONNES_ETAT, VUE_LIGNES_DETAIL, COLONNES_LIGNES_DETAIL, VUE_HISTORIQUE, COLONNES_HISTORIQUE, VUE_VIGUEUR, COLONNES_VIGUEUR, VUE_DOUBLONS, COLONNES_DOUBLONS,
   TRI_HISTORIQUE_FACTURE as TRI_CORRECTIONS } from './corrections-donnees.js';
@@ -90,6 +90,13 @@ export function memesDoublonLues(lignes, f, vides = []) {
   const siren = f.fournisseur_siren ?? sirenDe(f.extraction);
   return siren ? toutes : voisinesMemeTvaUe(toutes, tvaUeDe(f.extraction), f.fournisseur);
 }
+
+/**
+ * FOU1 (22/12/2026) : facture sans SIREN ni n° de TVA de l'UE : une lecture par numéro (`numerosSansSiren` : 2 au plus) parmi TOUTES les factures de l'espace, 500 au plus. Liste vide :
+ * rien à lire. Une facture dont la clé `numero_normalise` est vide n'est pas cherchée (docs/modules-achats.md). Les mêmes requêtes pour le plan et la page.
+ */
+export const lecturesMemeNumero = (f, fid = f?.id) => numerosSansSiren(f).map((n) => (
+  { table: TABLE_FACTURES, colonnes: COLONNES_LIEES, filtres: [['numero_normalise', 'eq', n], ['id', 'neq', String(fid)]], tri: ['id'], tailleLot: LIMITE_HISTORIQUE, pagesMax: 1 }));
 
 // ---------------------------------------------------------------- le plan
 const paquets = (liste, taille) => { const r = []; for (let i = 0; i < liste.length; i += taille) r.push(liste.slice(i, i + taille)); return r; };
@@ -173,6 +180,8 @@ export function etapeSuivante(factureId, resultats) {
   const cleIban = siren ? ['fournisseur_siren', 'eq', siren] : tva ? ['fournisseur_tva_ue', 'eq', tva] : null;
   if (cleIban) ajouter('ibans', VUE_IBANS_RECONNUS, { colonnes: COLONNES_VUE_RECONNUS, filtres: [cleIban], tri: ['id'] });
   if (!siren && !tva && nomCle) ajouter('voisines_nom', TABLE_FACTURES, { colonnes: COLONNES_LIEES, filtres: [['fournisseur', 'ilike', String(f.fournisseur)], ['id', 'neq', fid]], tri: ['id'], ...lot });
+
+  lecturesMemeNumero(f, fid).forEach(({ table, ...l }, i) => ajouter(`meme_numero_${i}`, table, l)); // FOU1 : « Doublon » d'une facture sans SIREN
 
   // L'historique : le total seulement après les événements lus.
   if (ok('historique')) ajouter('historique_total', VUE_HISTORIQUE_TOTAL, { colonnes: COLONNES_HISTORIQUE_TOTAL, filtres: parFacture, tri: ['facture_id'] });
