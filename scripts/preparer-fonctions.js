@@ -224,11 +224,14 @@ const ENTREES_COMPTEURS_MENU = ['achatsfactures/compteur-menu.js', 'achatsarticl
 // PERF1 · P5 (16/12/2026) : le plan de lectures de la page d'une facture (action `page_facture`, functions/src/base/page-facture.js), copié de la même façon et avec le même
 // contrôle d'imports : le serveur joue EXACTEMENT les lectures de l'écran, sans copie à la main.
 const ENTREES_PAGE_FACTURE = ['achatsfactures/lectures-page.js'];
+// 138 (statut des contrôles des factures, A1a, 21/12/2026) : le calcul du statut rangé (remplissage par le serveur, functions/src/base/controles-factures.js), copié de la même façon :
+// le serveur calcule les pastilles avec EXACTEMENT les fichiers de l'écran.
+const ENTREES_STATUT_CONTROLES = ['achatsfactures/statut-controles.js'];
 const IMPORTS_DEMANDE_PERMIS = ['../../os/acces-base.js', '../../os/badges.js'];
 const dossierModules = join(racine, 'js', 'modules');
 const destinationModules = join(destination, 'modules');
 rmSync(destinationModules, { recursive: true, force: true });
-const aCopier = [...ENTREES_COMPTEURS_MENU, ...ENTREES_PAGE_FACTURE];
+const aCopier = [...ENTREES_COMPTEURS_MENU, ...ENTREES_PAGE_FACTURE, ...ENTREES_STATUT_CONTROLES];
 const copies = new Set();
 while (aCopier.length) {
   const rel = aCopier.pop();

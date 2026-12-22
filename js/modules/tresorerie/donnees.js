@@ -40,7 +40,6 @@ export function creerDonnees({ client }) {
     delegationPayee: (echeanceId, date) => appeler(W.delegationPayee, { echeance_id: echeanceId, ...(date ? { date } : {}) }),
     retirer: (ligneId, raison) => appeler(W.retirer, { ligne_id: ligneId, raison }),
     remettre: (ligneId) => appeler(W.remettre, { ligne_id: ligneId }),
-    defaire: (historiqueId) => appeler(W.defaire, { historique_id: historiqueId }),
     // D2b (19/12/2026) : « + Ajouter ▾ » = UNE porte, la porte d’ajout du serveur (sens, une personne en face OU une nouvelle fiche, montant en centimes, échéance) ; l'écran n'envoie que ce que logique-avec-qui.js (corpsAjout) fabrique.
     ajouterMouvement: (corps) => appeler(W.ajouterMouvement, corps),
     // PR 6 : la Prévision (lecture) et le solde lu à la banque (ajout seul : une saisie de plus, les anciennes restent) ; `montant` en centimes entiers, `date` AAAA-MM-JJ

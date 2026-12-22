@@ -94,4 +94,10 @@ describe('H1-21 ordinateur seulement, aucun mot d\'un module dans le gabarit', (
   test('H1-21 le gabarit ne connaît aucun module (ni trésorerie, ni facture, ni société)', () => {
     assert.ok(!/tresorerie|facture|soci[ée]t[ée]/i.test(js));
   });
+  test('H1 / H2 / H5 (22/12/2026) le gabarit commun ne dessine plus aucun bouton « Défaire » ni colonne d\'action ; un changement déjà défait reste barré « défait »', () => {
+    const code = js.split('\n').filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n');
+    assert.doesNotMatch(code, /defaire|Défaire|undo-2|historique-action|defaisable/);
+    assert.match(code, /defait: 'défait'/);
+    assert.doesNotMatch(css, /historique-action/);
+  });
 });

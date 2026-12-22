@@ -7,7 +7,7 @@ import {
 } from '../functions/src/base/historique-commun.js';
 import { HISTORIQUE_GLOBAL, etatsDefaire, construireHistoriqueGlobal } from '../functions/src/base/tresorerie-base.js';
 import * as G from '../js/os/historique-gabarit-logique.js';
-import { canalHistorique, bulleNonDefaisableHistorique, BULLES_HISTORIQUE } from '../js/modules/tresorerie/logique-historique.js';
+import { canalHistorique } from '../js/modules/tresorerie/logique-historique.js';
 import { PERIODES } from '../js/os/periodes.js';
 
 describe('H2-23 une seule constante, un seul canal', () => {
@@ -34,7 +34,7 @@ describe('H2-23 une seule constante, un seul canal', () => {
     assert.equal(G.canalDe(undefined), null);
     assert.equal(canalHistorique, G.canalDe, 'la Trésorerie ne réécrit plus la fonction');
   });
-  test('H2-23 constat F2 : `plus_recent` si le dernier changement se défait, `plus_recent_fixe` s\'il ne se défait pas d\'ici (decouper) ; la bulle dit la vérité', () => {
+  test('H2-23 constat F2 : `plus_recent` si le dernier changement se défait, `plus_recent_fixe` s\'il ne se défait pas d\'ici (decouper) ; calcul du serveur', () => {
     const e = etatsDefaire([{ id: 'h2', action: 'decouper', annule_id: null }, { id: 'h1', action: 'urgent', annule_id: null }]);
     assert.equal(e.get('h1').dernierSeDefait, false);
     assert.equal(etatsDefaire([{ id: 'h2', action: 'regler', annule_id: null }, { id: 'h1', action: 'urgent', annule_id: null }]).get('h1').dernierSeDefait, true);
@@ -42,8 +42,7 @@ describe('H2-23 une seule constante, un seul canal', () => {
     const sur = (dernier) => construireHistoriqueGlobal({ aujourdhui: '2026-12-18', rows: [ligne('h2', 2, dernier), ligne('h1', 1, 'urgent')], lignes: [{ id: 'h2', ligne_id: 'L1', action: dernier, annule_id: null }, { id: 'h1', ligne_id: 'L1', action: 'urgent', annule_id: null }] }, { limite: 100 }).entrees.find((x) => x.id === 'h1');
     assert.equal(sur('regler').raison, 'plus_recent');
     assert.equal(sur('decouper').raison, 'plus_recent_fixe');
-    assert.equal(bulleNonDefaisableHistorique({ raison: 'plus_recent_fixe', action: 'urgent' }), 'Un changement plus récent existe sur cette ligne ; il ne se défait pas d’ici.');
-    assert.equal(bulleNonDefaisableHistorique({ raison: 'plus_recent', action: 'urgent' }), BULLES_HISTORIQUE.plusRecent);
+    // 22/12/2026 : la bulle de la colonne « Défaire » n'existe plus à l'écran (décision du propriétaire) ; la raison calculée par le serveur reste testée ci-dessus.
   });
 });
 
