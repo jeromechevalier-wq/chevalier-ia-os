@@ -192,6 +192,9 @@ export function creerCorrections(page) {
     const champ = edition.champ;
     const lu = lireSaisie(champ, edition.saisies[champ]);
     if (lu.erreur) { edition.erreur = lu.erreur; page.redessiner(); return; }
+    // Relecture Fable de la PR 1314 : rien de changé DANS LA CASE depuis son ouverture = rien à écrire, même si la facture a été relue entre-temps
+    // (sinon, après le plafond de relecture, Entrée renverrait l'ancienne valeur et annulerait la correction qui vient d'être faite).
+    if (edition.saisies[champ] === edition.initiale) { fermer(); return; }
     if (inchange(champ, lu.valeur, valeurEntete(champ))) { fermer(); return; }
     if (!(await confirme()) || !page.vivant() || !edition) return;
     page.poserOccupe(true); edition.erreur = ''; page.redessiner();
@@ -228,7 +231,7 @@ export function creerCorrections(page) {
     const donnees = { champCorrige: champ };
     const bouton = raison ? crayonGrise(raison, libelle, donnees) : crayon(libelle, () => {
       edition = demandeReouverture(facture(), champ) ? { genre: 'rouvrir', champ }
-        : { genre: 'entete', champ, saisies: { [champ]: versSaisie(champ, valeurEntete(champ)) }, erreur: '', focus: champ };
+        : { genre: 'entete', champ, saisies: { [champ]: versSaisie(champ, valeurEntete(champ)) }, initiale: versSaisie(champ, valeurEntete(champ)), erreur: '', focus: champ };
       page.redessiner();
     }, donnees);
     // La valeur lue sur la facture reste visible à côté d'un champ d'en-tête corrigé (jamais sur les lignes).

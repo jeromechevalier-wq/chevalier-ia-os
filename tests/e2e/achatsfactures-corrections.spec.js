@@ -316,6 +316,31 @@ test('3b relecture qui dépasse son plafond : la page redevient utilisable, phra
   await expect(champ(page, 'numero').locator('.valeur-lue')).toHaveText('X-1');
 });
 
+// Relecture Fable de la PR 1314 (constat 1) : après le plafond, la page montre encore l'ancienne facture. Un crayon ouvert alors, puis la lecture en retard qui arrive,
+// puis Entrée sans rien changer : rien n'est écrit (avant : l'ancienne valeur repartait et annulait la correction).
+for (const [nom, champCorrige, avant, apres, changer] of [
+  ['numéro', 'numero', 'FA-2026-0412', 'X-1', (page) => saisie(page, 'numero').fill('X-1')],
+  ['type (Facture / Avoir)', 'type_document', 'facture', 'avoir', (page) => saisie(page, 'type_document').selectOption('avoir')],
+]) {
+  test(`3c ${nom} : crayon ouvert après le plafond, lecture en retard arrivée, Entrée sans rien changer : aucune seconde écriture, la correction reste`, async ({ page }) => {
+    await ouvrir(page);
+    await page.evaluate(() => { window.__lenteurRelecture = 1000; window.__delaiRelectureMaxMs = 500; });
+    await crayonChamp(page, champCorrige).click();
+    await changer(page);
+    await enregistrer(page);
+    const avis = page.locator('[data-etat="relecture-longue"]');
+    await expect(avis).toBeVisible({ timeout: 8000 });
+    await crayonChamp(page, champCorrige).click();
+    await expect(saisie(page, champCorrige)).toHaveValue(avant); // l'ancienne facture est encore affichée
+    await expect(avis).toHaveCount(0, { timeout: 30000 }); // la lecture en retard est arrivée
+    await saisie(page, champCorrige).press('Enter');
+    await expect(saisie(page, champCorrige)).toHaveCount(0);
+    expect((await gestes(page)).filter((g) => g.nom === 'corriger_champ')).toEqual([{ nom: 'corriger_champ', facture_id: 'a1', champ: champCorrige, valeur: apres }]);
+    await crayonChamp(page, champCorrige).click();
+    await expect(saisie(page, champCorrige)).toHaveValue(apres);
+  });
+}
+
 test('3 le type (Facture / Avoir) corrigé a aussi « Remettre cette valeur » ; un champ jamais corrigé n’en a pas', async ({ page }) => {
   await ouvrir(page);
   await crayonChamp(page, 'type_document').click();

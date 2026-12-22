@@ -94,6 +94,7 @@ test('7.1 relecture lente après « Entrée » : crayons grisés le temps de la 
   await ouvrir(page);
   await page.evaluate(() => { window.__lenteurLecture = 1500; });
   await corriger(page, 'Produit 1', '1 500');
+  await expect(autreCrayon(page)).toBeDisabled(); // crayons grisés pendant la relecture
   await autreCrayon(page).click(); // un autre crayon : la feuille se redessine
   await tout(page).locator('input[data-saisie="montant"]').press('Escape');
   await caseDe(page, 'Produit 1').locator('[data-action="corriger"]').click();
