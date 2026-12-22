@@ -269,6 +269,7 @@ export const PRECHARGEMENT = {
     'js/modules/achatsfactures/logique-historique.js',
     'js/modules/achatsfactures/memoire.js',
     'js/modules/achatsfactures/navigateur.js',
+    'js/modules/achatsfactures/nom-entreprise.js',
     'js/modules/achatsfactures/onglet-facture-sous.js',
     'js/modules/achatsfactures/onglet-fournisseur.js',
     'js/modules/achatsfactures/onglets-liens.js',

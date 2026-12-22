@@ -71,6 +71,21 @@ const PHRASE_SIRET_NON_LU = 'Non contrôlé : SIRET du fournisseur non lu';
 const PHRASE_PRECEDENTES_ILLISIBLES = 'Non contrôlé : factures précédentes illisibles, réessayer';
 export const PHRASE_IDENTITE_ABSENTE = 'SIREN à renseigner : Réglages > Mon espace > Identité légale';
 export const PHRASE_IDENTITE_ILLISIBLE = 'Non contrôlé : identité de l’espace illisible';
+// Contrôle « Destinataire » (B7, 22/12/2026) : plus d'alerte pour un SIREN absent (la loi ne l'exige pas). Textes marqués « à confirmer » : proposés, à faire valider par le propriétaire.
+/** Vert : le SIREN du client tiré de son n° de TVA français (`siren_origine: 'tva'`) est celui de l'espace. Texte à confirmer. */
+export const PHRASE_SIREN_PAR_TVA = 'SIREN conforme (tiré du n° de TVA)';
+/** Vert : nom identique à un nom de l'espace ET adresse de la fiche (rue en mots entiers ET code postal). */
+export const PHRASE_NOM_ET_ADRESSE = 'Nom et adresse concordants';
+/** Vert : nom identique à un nom de l'espace, sans l'adresse de la fiche (adresse d'un chantier, ville seule, ou rien de lu). */
+export const PHRASE_NOM_CONCORDANT = 'Nom concordant';
+/** B7 (relecture du 22/12) : un seul mot partout, « noms de l'entreprise » (bouton de l'Examiner, carte des Réglages, phrase verte). */
+export const PHRASE_NOM_DECLARE = 'Adressée à l’entreprise (nom déclaré dans les réglages)';
+/** Orange : même nom essentiel, mais forme juridique contradictoire (« SCI Nom » face à « SAS Nom » : deux entités). Texte à confirmer. */
+export const PHRASE_AUTRE_FORME = 'Destinataire à vérifier : même nom, mais autre forme juridique';
+/** Orange : l'adresse concorde, aucun nom lu (texte VALIDÉ par le propriétaire le 21/12/2026). */
+export const PHRASE_ADRESSE_SANS_NOM = 'Destinataire à vérifier : l’adresse correspond, mais pas de nom lu';
+/** Orange : l'adresse concorde, un AUTRE nom est lu. Texte ET couleur à confirmer (orange comme avant, ou rouge ?). */
+export const PHRASE_ADRESSE_AUTRE_NOM = 'Destinataire à vérifier : l’adresse correspond, mais le nom lu est différent';
 
 // ---------- 1. Totaux ----------
 /** `avoir` : les montants sont comparés en valeur absolue (un avoir peut être lu avec des montants négatifs ; la base les garde positifs). */
@@ -193,12 +208,12 @@ export function controleDestinataire(x, identite = null) {
   if (!x) return { ...base, etat: 'indisponible', phrase: 'Facture non analysée' };
   if (identite?.illisible) return { ...base, etat: 'indisponible', phrase: PHRASE_IDENTITE_ILLISIBLE };
   if (!identite || !identite.siren) return { ...base, etat: 'indisponible', phrase: PHRASE_IDENTITE_ABSENTE };
-  // Un nom reconnu reste orange (« nom concordant ») : seul un numéro SIREN ou SIRET identique, ou un nom identique avec l'adresse de la fiche (rue + code postal), donne le vert.
+  // B7 (22/12/2026) : un nom IDENTIQUE à un nom de l'espace suffit pour le vert, sans numéro (la loi n'exige pas le SIREN du destinataire). Un numéro lu passe toujours AVANT le nom.
   const estNomConnu = (nom) => {
     const n = nomEssentiel(nom);
     return n !== '' && (identite.noms ?? []).some((c) => nomEssentiel(c) === n);
   };
-  // Le vert « nom + adresse » : nom IDENTIQUE à un nom accepté de l'espace (aucun ajout deviné ; un établissement se déclare dans les noms acceptés), formes juridiques non contradictoires.
+  // Nom IDENTIQUE à un nom accepté de l'espace (aucun ajout deviné ; un établissement se déclare dans les noms acceptés), formes juridiques non contradictoires.
   const nomIdentique = (nom) => {
     const n = nomEssentiel(nom);
     const f = formesDe(nom);
@@ -211,27 +226,40 @@ export function controleDestinataire(x, identite = null) {
     const f = formesDe(nom);
     return n !== '' && (identite.alias ?? []).some((a) => nomEssentiel(a) === n && formesDe(a) === f);
   };
-  const d = x.destinataire ?? {}; // une extraction sans destinataire ne casse jamais la page
-  const siren = d.siren?.replace(/\D/g, '') || (d.siret ? d.siret.replace(/\D/g, '').slice(0, 9) : '');
-  const siret = d.siret?.replace(/\D/g, '') ?? '';
+  const d = x.destinataire && typeof x.destinataire === 'object' ? x.destinataire : {}; // une extraction sans destinataire (ou abîmée) ne casse jamais la page
+  const txt = (v) => (typeof v === 'string' || typeof v === 'number' ? String(v) : '');
+  const nomLu = txt(d.nom).trim() ? txt(d.nom) : null;
+  const siren = txt(d.siren).replace(/\D/g, '') || (d.siret ? txt(d.siret).replace(/\D/g, '').slice(0, 9) : '');
+  const siret = txt(d.siret).replace(/\D/g, '');
   if (siret && siret === identite.siret) return { ...base, etat: 'ok', phrase: `SIRET conforme : ${siret}` };
-  if (siren === identite.siren) return { ...base, etat: 'ok', phrase: `SIREN conforme : ${siren}` };
-  if (siren) return { ...base, etat: 'anomalie', phrase: `Autre numéro : ${siret || siren} (${d.nom ?? 'nom non lu'})` };
+  if (siren === identite.siren) return { ...base, etat: 'ok', phrase: d.siren_origine === 'tva' && !siret ? `${PHRASE_SIREN_PAR_TVA} : ${siren}` : `SIREN conforme : ${siren}` };
+  if (siren) return { ...base, etat: 'anomalie', phrase: `Autre numéro : ${siret || siren} (${nomLu ?? 'nom non lu'})` };
   // Un alias identique suffit, sans l'adresse (c'est une déclaration explicite). Un SIREN lu différent a déjà été refusé plus haut.
-  if (d.nom && estAlias(d.nom)) return { ...base, etat: 'ok', phrase: 'Adressée au client (alias déclaré dans les réglages)' };
-  const nomOk = !!d.nom && estNomConnu(d.nom);
-  const adresse = d.adresse ? normaliser(d.adresse) : '';
+  if (nomLu && estAlias(nomLu)) return { ...base, etat: 'ok', phrase: PHRASE_NOM_DECLARE };
+  const nomOk = !!nomLu && estNomConnu(nomLu);
+  const adresse = txt(d.adresse) ? normaliser(txt(d.adresse)) : '';
   const entier = (m) => ` ${adresse} `.includes(` ${m} `); // adresse de la fiche : mots entiers (« 2 rue » n'est pas « 12 rue »)
   const adresseOk = !!adresse && ((identite.adresseMots ?? []).some((m) => adresse.includes(m)) || (identite.adresses ?? []).some((a) => entier(a.rue) && (!a.cp || entier(a.cp))));
-  // Vert : nom identique à un nom accepté ET adresse de la fiche (rue en mots entiers ET code postal ; jamais la ville seule, jamais les mots d'adresse). Sinon, comme avant : orange.
+  // « Nom et adresse concordants » seulement avec l'adresse de la fiche (rue en mots entiers ET code postal ; jamais la ville seule, jamais les mots d'adresse).
   const adresseFiche = !!adresse && (identite.adresses ?? []).some((a) => a.rue && a.cp && entier(a.rue) && entier(a.cp));
-  if (nomOk && adresseFiche && nomIdentique(d.nom)) return { ...base, etat: 'ok', phrase: 'Nom et adresse concordants' };
-  if (nomOk || adresseOk) {
-    const quoi = nomOk && adresseOk ? 'nom et adresse concordants' : nomOk ? 'nom concordant' : 'adresse concordante';
-    return { ...base, etat: 'alerte', phrase: `Sans SIREN ni SIRET : ${quoi}` };
+  // Cas 5 : nom identique, sans numéro : VERT, quelle que soit l'adresse (souvent celle d'un chantier).
+  if (nomOk && nomIdentique(nomLu)) return { ...base, etat: 'ok', phrase: adresseFiche ? PHRASE_NOM_ET_ADRESSE : PHRASE_NOM_CONCORDANT };
+  // Cas 6 : même nom essentiel, formes juridiques contradictoires (deux entités) : orange, avec ou sans adresse concordante.
+  if (nomOk) return { ...base, etat: 'alerte', phrase: PHRASE_AUTRE_FORME };
+  // Cas 7 et 8 : l'adresse seule. `adresseSeule` est un champ TECHNIQUE (blocEstLeClient), jamais affiché. `nomAAjouter` : le nom lu, que la personne peut déclarer
+  // d'un clic comme un nom de l'entreprise (bouton « Ajouter aux noms de l'entreprise » de l'Examiner, porte alias_client_ajouter).
+  if (adresseOk && !nomLu) return { ...base, etat: 'alerte', phrase: PHRASE_ADRESSE_SANS_NOM, adresseSeule: true };
+  if (adresseOk) {
+    // Le bouton seulement quand ce nom peut vraiment être celui de l'entreprise (relecture Fable du 22/12) : adresse de la FICHE (rue ET code postal, jamais un simple mot
+    // d'adresse), aucune marque « lecture peut-être inversée », et pas le nom du fournisseur de la facture (sinon le vendeur deviendrait un nom de l'entreprise). L'orange reste.
+    const nomVendeur = txt(x.fournisseur && typeof x.fournisseur === 'object' ? x.fournisseur.nom : x.fournisseur);
+    const marque = !!(x.inversion || x.fournisseur_ecarte || x.fournisseur_doute);
+    const estVendeur = nomVendeur !== '' && nomEssentiel(nomVendeur) === nomEssentiel(nomLu);
+    const proposer = adresseFiche && !marque && !estVendeur;
+    return { ...base, etat: 'alerte', phrase: PHRASE_ADRESSE_AUTRE_NOM, adresseSeule: true, ...(proposer ? { nomAAjouter: nomLu.trim().replace(/\s+/g, ' ') } : {}) };
   }
-  if (!d.nom && !d.adresse) return { ...base, etat: 'indisponible', phrase: 'Destinataire non lu' };
-  return { ...base, etat: 'anomalie', phrase: `Adressée à « ${d.nom ?? 'inconnu'} »` };
+  if (!nomLu && !adresse) return { ...base, etat: 'indisponible', phrase: 'Destinataire non lu' };
+  return { ...base, etat: 'anomalie', phrase: `Adressée à « ${nomLu ?? 'inconnu'} »` };
 }
 
 /** Ce bloc (nom, SIREN, SIRET, adresse) est-il l'entreprise qui reçoit les factures ? (vert ou orange du contrôle « Destinataire » : numéro, alias, nom ; jamais « Adressée à un autre »). */
@@ -239,8 +267,8 @@ function blocEstLeClient(bloc, identite) {
   if (!bloc || (!bloc.nom && !bloc.siren && !bloc.siret)) return false;
   const texte = (v) => (typeof v === 'string' || typeof v === 'number' ? String(v) : null); // une valeur d'un autre type (ancienne lecture abîmée) ne fait jamais planter le contrôle
   const c = controleDestinataire({ destinataire: { nom: texte(bloc.nom), adresse: texte(bloc.adresse), siren: texte(bloc.siren), siret: texte(bloc.siret) } }, identite);
-  // Jamais l'adresse seule (un fournisseur de la même ville n'est pas le client).
-  return c.etat === 'ok' || (c.etat === 'alerte' && !c.phrase.endsWith('adresse concordante'));
+  // Jamais l'adresse seule (un fournisseur de la même ville n'est pas le client) : le champ technique `adresseSeule`, jamais la phrase (B7, D10).
+  return c.etat === 'ok' || (c.etat === 'alerte' && c.adresseSeule !== true);
 }
 /**
  * 14/12/2026 : INVERSION lue. Le « fournisseur » lu est le client lui-même ET le « destinataire » lu est quelqu'un d'autre (la lecture a échangé les deux).
@@ -275,7 +303,7 @@ export function controleDestinataireFacture(f, x, identite = null) {
   const refait = controleDestinataire({ ...x, destinataire: inv.fournisseur }, identite);
   // Le bloc a été reconnu comme le client (numéro, alias ou nom) et la personne a corrigé le fournisseur : plus d'alerte, sauf un numéro lu qui contredit.
   if (refait.etat === 'anomalie') return c;
-  return { ...refait, etat: 'ok', phrase: refait.etat === 'ok' ? `${refait.phrase} (lecture inversée, fournisseur corrigé)` : 'Adressée au client (lecture inversée, fournisseur corrigé)' };
+  return { ...refait, etat: 'ok', phrase: refait.etat === 'ok' ? `${refait.phrase} (lecture inversée, fournisseur corrigé)` : 'Adressée à l’entreprise (lecture inversée, fournisseur corrigé)' };
 }
 
 /** A41 : le fournisseur de la facture est-il un fournisseur d'essai ? `essais` : { sirens: Set } lu à part (achatscommun/essai.js), ou null (colonne absente, illisible : non). */
