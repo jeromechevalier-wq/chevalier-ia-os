@@ -1,7 +1,7 @@
 // Tableau « Les lignes » d'une facture (07/12/2026) : colonnes utiles et bons de livraison.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { colonnesUtiles, lectureQuiColle, bonsDe, intertitres, titreBon, FOURNISSEURS_AVEC_BONS } from '../js/modules/achatsfactures/lignes-facture.js';
+import { colonnesUtiles, lectureQuiColle, bonsDe, intertitres, titreBon, fraisImprime, FOURNISSEURS_AVEC_BONS } from '../js/modules/achatsfactures/lignes-facture.js';
 import { REGLES_FOURNISSEURS } from '../functions/src/base/lecture-factures/fournisseurs/index.js';
 
 test('Remise seulement si une ligne en a une ; TVA seulement avec deux taux', () => {
@@ -39,4 +39,22 @@ test('la liste de l’écran dit les mêmes fournisseurs que les règles de lect
   const regles = REGLES_FOURNISSEURS.filter((r) => r.lire || r.lireBonsFacturX);
   assert.deepEqual([...FOURNISSEURS_AVEC_BONS.regles], regles.map((r) => r.id));
   assert.deepEqual([...FOURNISSEURS_AVEC_BONS.mots], regles.flatMap((r) => [...r.motsNom]));
+});
+
+test('U12 livraison sans numéro imprimé (type LIV) : « Livraison du jj/mm · Lieu : … », jamais le numéro fabriqué ; BL et retours inchangés', () => {
+  const liv = { type: 'LIV', numero: '05/08 - LIEU EXEMPLE', date: '2026-08-05', commande: null, chantier: 'LIEU EXEMPLE', libelle_chantier: 'Lieu', premiere_ligne: 1, derniere_ligne: 2 };
+  assert.equal(titreBon(liv), 'Livraison du 05/08 · Lieu : LIEU EXEMPLE');
+  assert.equal(titreBon({ ...liv, chantier: null }), 'Livraison du 05/08');
+  assert.equal(titreBon({ ...liv, date: null }), 'Livraison · Lieu : LIEU EXEMPLE');
+  assert.equal(titreBon({ ...liv, type: 'BL' }), 'BL n° 05/08 - LIEU EXEMPLE · 05/08 · Lieu : LIEU EXEMPLE');
+  assert.equal(titreBon({ ...liv, type: 'AV', chantier: null }), 'Retour n° 05/08 - LIEU EXEMPLE · 05/08');
+  assert.deepEqual([...intertitres(bonsDe({ bons: [liv] }, 3), 3)], [[1, ['Livraison du 05/08 · Lieu : LIEU EXEMPLE']], [3, ['Autres lignes']]]);
+});
+
+test('U8 quantité et prix imprimés d’une ligne hors articles (`frais_imprimes`) ; absents ou illisibles : null', () => {
+  assert.deepEqual(fraisImprime({ frais_imprimes: { 3: { quantite: 4, prix_unitaire_ht: 2 } } }, 3), { quantite: 4, prix_unitaire_ht: 2 });
+  assert.equal(fraisImprime({ frais_imprimes: { 3: { quantite: 4, prix_unitaire_ht: 2 } } }, 2), null);
+  assert.equal(fraisImprime({}, 1), null);
+  assert.equal(fraisImprime(null, 1), null);
+  assert.equal(fraisImprime({ frais_imprimes: { 1: { quantite: '4', prix_unitaire_ht: 'x' } } }, 1), null);
 });
