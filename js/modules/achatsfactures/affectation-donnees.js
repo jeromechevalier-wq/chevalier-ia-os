@@ -6,7 +6,7 @@ import { vueAbsente } from '../achatscommun/periode-base.js';
 
 export const VUE_ENDROITS = 'v_affectation_endroits';
 export const VUE_LIGNES = 'v_affectation_lignes';
-export const COLONNES_ENDROITS = ['facture_id', 'question', 'niveau', 'bon_numero', 'ligne_id', 'ligne_position', 'ordre', 'reponse', 'chantier_id', 'categorie', 'parts', 'origine', 'endroit_existe'];
+export const COLONNES_ENDROITS = ['facture_id', 'question', 'niveau', 'bon_numero', 'ligne_id', 'ligne_position', 'ordre', 'reponse', 'chantier_id', 'categorie', 'parts', 'origine', 'cree_par', 'endroit_existe'];
 export const COLONNES_LIGNES_AFFECTEES = ['facture_id', 'rangee', 'ligne_id', 'position', 'montant_ht', 'quantite', 'ou', 'chantier_id', 'part_quantite', 'part_montant_ht', 'ou_vient_de', 'ou_ordre', 'partage_a_revoir', 'categorie', 'categorie_vient_de', 'categorie_utile'];
 
 /** PERF1 · P5 : les tris des deux lectures (exportés : le plan de la page d'une facture les lit aussi). */
@@ -22,6 +22,20 @@ export const VUE_NOMS_LUS = 'v_noms_chantiers_lus';
 export const COLONNES_NOMS_LUS = ['id', 'ecrit', 'chantier_id', 'chantier_nom', 'chantier_ferme', 'retenu_le', 'nb_proposes'];
 
 const valeur = (x) => (typeof x === 'function' ? x() : x);
+
+/**
+ * A10 (22/12/2026) : ce qui a été LU sur chaque bon (le texte tel quel et, sans proposition, la raison donnée par la base : inconnu, ambigu, ferme, depot), pour le montrer en petit
+ * gris sous le bon. Rien n'est comparé ici : c'est la base (v_chantiers_lus_bons) qui décide quoi proposer.
+ */
+export function lusParBon(rangees) {
+  const m = new Map();
+  for (const r of rangees ?? []) {
+    const numero = String(r?.bon_numero ?? '').trim();
+    const texte = typeof r?.chantier_lu === 'string' ? r.chantier_lu.trim() : '';
+    if (numero && texte && !m.has(numero)) m.set(numero, { texte, raison: r.chantier_propose_id ? null : (r.raison ?? null) });
+  }
+  return m;
+}
 
 /** @param {{ client: object | (() => object), actions: object | (() => object) }} dep */
 export function creerDonneesAffectation({ client, actions }) {

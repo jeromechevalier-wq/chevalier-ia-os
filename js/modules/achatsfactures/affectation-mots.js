@@ -172,10 +172,10 @@ export const phraseTropPartage = (ecart, cible, unite) => `Il y a ${ecart} ${uni
 /** Le bandeau qui suit le retrait d'un partage. */
 export const phraseBandeauPartage = (designation) => `Partage retiré · Ligne « ${designation} »`;
 
-// AF5a (20/12/2026, migration 136) : le chantier lu sur le bon de livraison est PROPOSÉ (✨ en pointillés, « ✓ Valider ») ; rien n'est enregistré avant « Valider ».
+// AF5a (20/12/2026, migration 136) : le chantier lu sur le bon de livraison est PROPOSÉ (✨ en pointillés) ; rien n'est enregistré avant « Valider ».
+// A10 (variante B validée le 22/12/2026) : plus de « ✓ Valider » sur chaque bon ; UN seul bouton par étape, « ✓ Valider les propositions (n) » (textes : js/modules/regles/textes.js).
 export const MOTS_PROPOSITION = Object.freeze({
   etoile: '✨',
-  valider: '✓ Valider',
   luSurLeBon: 'Proposé, lu sur le bon.',
   propose: 'Proposé',
   marqueListe: '(lu sur le bon)',

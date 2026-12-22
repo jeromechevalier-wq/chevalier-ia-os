@@ -7,8 +7,9 @@
 // Captures dans tests/e2e/captures/achatsfactures-affectation/ (non commitées), 900 px de large, la barre latérale rognée.
 import { fileURLToPath } from 'node:url';
 import { mkdirSync } from 'node:fs';
-import { test, expect, connecter, ecrireDocument, attendreCalme } from './outils.js';
+import { test, expect, ecrireDocument, attendreCalme } from './outils.js';
 import { listeComplete } from '../_donnees-achatsfactures.js';
+import { factures, CHANTIERS, A, B, BONS, LIGNES, AGENCE, ouvrirFiche, ronds, etape, caseFacture, caseBon, ouvrirEtape, choisir, affectations, grisDe } from './_faux-affectation.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/achatsfactures-affectation/', import.meta.url));
 /** Capture de 900 px de large, à partir du bord gauche de la page (la barre latérale est rognée). */
@@ -20,243 +21,6 @@ async function capturer(page, nom, cible = null, bloc = 'start') {
   await attendreCalme(page, 200, 2000);
   await page.screenshot({ path: `${DOSSIER}${nom}.png`, animations: 'disabled', clip: { x, y: 0, width: 900, height: 900 } });
 }
-/** Un petit PDF d'une page (décalages calculés), comme celui de achatsfactures-examiner.spec.js. */
-function pdfFictif() {
-  const flux = '0.9 g 30 30 535 782 re f 0 g BT /F1 28 Tf 60 760 Td (FACTURE FICTIVE) Tj ET';
-  const objets = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
-    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>', `<< /Length ${flux.length} >>\nstream\n${flux}\nendstream`,
-    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>'];
-  let texte = '%PDF-1.4\n';
-  const decalages = [];
-  objets.forEach((o, i) => { decalages.push(texte.length); texte += `${i + 1} 0 obj\n${o}\nendobj\n`; });
-  const xref = texte.length;
-  texte += `xref\n0 ${objets.length + 1}\n0000000000 65535 f \n${decalages.map((d) => `${String(d).padStart(10, '0')} 00000 n \n`).join('')}trailer\n<< /Size ${objets.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
-  return Buffer.from(texte, 'latin1');
-}
-const https = (hote, chemin = '') => `${['https', ''].join(':')}//${hote}${chemin}`;
-const FICHE = { adresseBase: https('base.exemple.test'), clePublique: 'cle-publique-fictive', espace: 'espace-essai', webhooks: { actions: https('hooks.exemple.test', '/actions') } };
-
-const CH = (i, nom, statut = 'en_cours') => ({ id: `0000000${i}-0000-4000-8000-00000000000c`, nom, client: null, adresse: null, statut, code: `CH-${i}`, archive: false });
-const CHANTIERS = [CH(1, 'chantier A'), CH(2, 'chantier B'), CH(3, 'chantier C'), CH(4, 'chantier D'), CH(5, 'chantier E', 'termine')];
-const [A, B] = CHANTIERS.map((c) => c.id);
-const BONS = [['8812', 1, 3, '2026-12-02'], ['8813', 4, 5, '2026-12-03'], ['8817', 6, 7, '2026-12-05'], ['8820', 8, 9, '2026-12-08'], ['8824', 10, 12, '2026-12-10']]
-  .map(([numero, premiere, derniere, date]) => ({ numero, premiere_ligne: premiere, derniere_ligne: derniere, date, type: 'BL' }));
-const NOMS = ['Sac de mortier 25 kg', 'Treillis soudé', 'Parpaing 20', 'Isolant 100 mm', 'Bande adhésive', 'Vis 6×100 (boîte)', 'Chevilles 8 mm (boîte)', 'Location nacelle (jour)', 'Disque 125',
-  'Plaque de plâtre BA13', 'Rail 48', 'Montant 48', 'Port'];
-const lignesDe = (id, n) => Array.from({ length: n }, (_, i) => ({ id: `${id}-l${i + 1}`, facture_id: id, position: i + 1, reference_fournisseur: `R-${i + 1}`, designation: NOMS[i] ?? `Ligne ${i + 1}`,
-  quantite: i === 12 ? 1 : 10, unite: i === 12 ? null : 'u', prix_unitaire_ht: i === 12 ? 100 : 10, remise_pct: 0, montant_ht: 100, taux_tva: 20 }));
-
-/** Les factures du jeu d'essai : af1 (5 bons, 12 lignes + 1 hors bon), af2 (sans bon lisible), af3 (sans ligne), af4 (rejetée), af5 (acceptée, cadre « Chantier » = chantier A),
- * af6 (aucun montant lu : le rond « Chantiers » dit « – ⓘ »). */
-function factures() {
-  const modele = listeComplete().find((f) => f.id === 'a1');
-  const { chantiers: _c, etablissements_fournisseur: _e, ...m } = modele;
-  const avec = (id, o = {}, ext = {}) => ({ ...m, id, fournisseur: 'Fournisseur A', numero: `F-${id}`, numero_normalise: `F-${id.toUpperCase()}`, montant_ht: 1300, montant_tva: 260, montant_ttc: 1560,
-    lignes_etat: 'lues', lignes_somme_ht: 1300, chantier_id: null, etablissement_id: null, fichier_path: `espace-essai/${id}.pdf`, alertes_a_la_decision: null, motif_acceptation: null, archivee_par: null,
-    extraction: { ...m.extraction, fournisseur: { ...m.extraction.fournisseur, nom: 'Fournisseur A' }, numero: `F-${id}`, montant_ht: 1300, montant_tva: 260, montant_ttc: 1560, lignes_lues: Array(13).fill(100), bons: BONS, ...ext }, ...o });
-  return [avec('af1'), avec('af2', {}, { bons: [] }), avec('af3', { montant_ht: 100, montant_tva: 20, montant_ttc: 120, lignes_somme_ht: null, lignes_etat: 'non_lues' }, { lignes_lues: [], bons: [], montant_ht: 100, montant_tva: 20, montant_ttc: 120 }),
-    avec('af4', { statut: 'refusee', motif_refus: 'Doublon d’une facture déjà reçue.', date_decision: '2026-12-10T09:00:00Z', decide_par: 'personne@exemple.test' }),
-    avec('af5', { statut: 'acceptee', chantier_id: A, date_decision: '2026-12-10T09:00:00Z', decide_par: 'personne@exemple.test' }),
-    avec('af6', { montant_ht: null, montant_tva: null, lignes_somme_ht: null }, { bons: [], lignes_lues: [null, null], montant_ht: null, montant_tva: null })];
-}
-// af2 : sa dernière ligne n'a pas de quantité lue (AF3b-2 : elle ne peut pas se partager).
-// af2 : sa ligne 12 a une quantité lue à 0 (« Quantité négative ou nulle »).
-const LIGNES = { af1: lignesDe('af1', 13), af2: lignesDe('af2', 13).map((l) => (l.position === 13 ? { ...l, quantite: null } : l.position === 12 ? { ...l, quantite: 0 } : l)), af3: [], af4: lignesDe('af4', 13), af5: lignesDe('af5', 13), af6: lignesDe('af6', 2).map((l) => ({ ...l, montant_ht: null })) };
-// L'agence de « Fournisseur A » (SIRET lu sur le modèle) : seulement avec l'option `agences` (sinon « Accepter » reste grisé, agence à choisir).
-const AGENCE = (siret) => ({ id: 'ag1', fournisseur_id: null, siret, nom_agence: 'Agence Nord', ville: 'Valmoran', actif: true, fusionne_dans: null });
-
-/** Faux réseau posé AVANT le chargement. `options` : { vuesAbsentes, vuesEnPanne, endroits, reprises, agences, etatIa }. Pendant le test : `window.__faux.chantiersEnPanne`. */
-async function poserFauxReseau(page, options = {}) {
-  await page.addInitScript(() => { window.__facturesAncienne = true; });
-  await page.addInitScript(({ factures, chantiers, lignes, bons, vuesAbsentes, vuesEnPanne, endroits, reprises, agences, chantiersEnPanne, etatIa, reperes, propositions, comptage }) => {
-    // Ce qui est posé survit à un rechargement de la page (comme dans la base).
-    const garde = JSON.parse(sessionStorage.getItem('af3b-endroits') ?? 'null');
-    const faux = { factures, chantiers, lignes, vuesAbsentes, vuesEnPanne, endroits: garde?.endroits ?? endroits ?? [], ordre: garde?.ordre ?? 100, reprises: reprises ?? {}, chantiersEnPanne };
-    window.__faux = faux;
-    window.__appels = [];
-    const rep = (corps, statut = 200, entetes = {}) => new Response(JSON.stringify(corps), { status: statut, headers: { 'Content-Type': 'application/json', ...entetes } });
-    const liste = (l) => rep(l, 200, { 'Content-Range': `0-${Math.max(0, l.length - 1)}/${l.length}` });
-    const eq = (u, k) => { const v = u.searchParams.get(k); return v && v.startsWith('eq.') ? v.slice(3) : null; };
-    // Ce qui est posé (le dernier de chaque endroit) et ce que chaque ligne reçoit : la petite règle du jeu d'essai (ligne, sinon bon, sinon facture posée par une personne, sinon cadre).
-    const poses = (fid, question = 'ou') => faux.endroits.filter((e) => e.facture_id === fid && (e.question ?? 'ou') === question);
-    // AF4 : « Quoi » : la catégorie de la ligne, sinon celle de son bon, sinon celle de toute la facture (même petite règle que « Où »). `utile` : faux si toutes les parts vont sur « Aucun chantier ».
-    const quoiDe = (f, l, parts) => {
-      const q = poses(f.id, 'quoi');
-      const el = q.find((e) => e.niveau === 'ligne' && e.ligne_id === l.id && e.reponse !== 'comme_au_dessus');
-      const eb = (f.extraction?.bons ?? []).length > 0 ? q.find((e) => e.niveau === 'bon' && e.bon_numero === bonDe(l.position) && e.reponse !== 'comme_au_dessus') : null;
-      const ef = q.find((e) => e.niveau === 'facture' && e.reponse === 'categorie');
-      const [src, vient] = el ? [el, 'ligne'] : eb ? [eb, 'bon'] : ef ? [ef, 'facture'] : [null, 'rien'];
-      return { categorie: src?.categorie ?? null, categorie_vient_de: vient, categorie_utile: parts.some((x) => x.ou !== 'aucun') };
-    };
-    const bonDe = (pos) => bons.find((b) => pos >= b.premiere_ligne && pos <= b.derniere_ligne)?.numero ?? null;
-    const valeurFacture = (f) => {
-      const e = poses(f.id).find((x) => x.niveau === 'facture' && x.origine === 'personne');
-      if (e) return { ou: e.reponse, chantier_id: e.chantier_id ?? null, vient: 'facture', ordre: e.ordre };
-      return f.chantier_id ? { ou: 'chantier', chantier_id: f.chantier_id, vient: 'cadre_chantier', ordre: null } : { ou: 'a_choisir', chantier_id: null, vient: 'rien', ordre: null };
-    };
-    const lignesAffectees = (f) => {
-      const vf = valeurFacture(f);
-      const ls = faux.lignes[f.id] ?? [];
-      const avecBons = (f.extraction?.bons ?? []).length > 0;
-      const rangs = ls.flatMap((l) => {
-        const el = poses(f.id).find((e) => e.niveau === 'ligne' && e.ligne_id === l.id && e.reponse !== 'comme_au_dessus');
-        const eb = avecBons ? poses(f.id).find((e) => e.niveau === 'bon' && e.bon_numero === bonDe(l.position) && e.reponse !== 'comme_au_dessus') : null;
-        const base = { facture_id: f.id, rangee: 'ligne', ligne_id: l.id, position: l.position, montant_ht: l.montant_ht, quantite: l.quantite, ou_ordre: null };
-        if (el && el.reponse === 'partage') {
-          // Partage : une rangée par part ; ne fait plus la quantité de la ligne : « à choisir », partage_a_revoir.
-          const somme = el.parts.reduce((t, x) => t + Number(x.quantite), 0);
-          if (!(l.quantite > 0) || Math.abs(somme - l.quantite) > 0.001) return [{ ...base, ou: 'a_choisir', chantier_id: null, part_quantite: l.quantite, part_montant_ht: l.montant_ht, ou_vient_de: 'ligne', partage_a_revoir: true }];
-          let deja = 0;
-          return el.parts.map((x, i) => {
-            const m = l.montant_ht === null ? null : i === el.parts.length - 1 ? Math.round((l.montant_ht - deja) * 100) / 100 : Math.round(l.montant_ht * Number(x.quantite) / l.quantite * 100) / 100;
-            if (m !== null) deja += m;
-            return { ...base, ou: x.ou, chantier_id: x.chantier_id ?? null, part_quantite: Number(x.quantite), part_montant_ht: m, ou_vient_de: 'ligne', partage_a_revoir: false };
-          });
-        }
-        const v = el ? { ou: el.reponse, chantier_id: el.chantier_id, vient: 'ligne' } : eb ? { ou: eb.reponse, chantier_id: eb.chantier_id, vient: 'bon' } : vf;
-        return [{ ...base, ou: v.ou, chantier_id: v.chantier_id ?? null, part_quantite: l.quantite, part_montant_ht: l.montant_ht, ou_vient_de: v.vient, partage_a_revoir: false }];
-      });
-      const parLigne = new Map();
-      for (const r of rangs) parLigne.set(r.ligne_id, [...(parLigne.get(r.ligne_id) ?? []), r]);
-      for (const r of rangs) Object.assign(r, quoiDe(f, ls.find((l) => l.id === r.ligne_id), parLigne.get(r.ligne_id)));
-      if (!ls.length) rangs.push({ facture_id: f.id, rangee: 'toute_la_facture', ligne_id: null, position: null, montant_ht: f.montant_ht, quantite: null, ou: vf.ou, chantier_id: vf.chantier_id, part_quantite: null, part_montant_ht: f.montant_ht, ou_vient_de: vf.vient, ou_ordre: null, partage_a_revoir: false,
-        categorie: poses(f.id, 'quoi').find((e) => e.niveau === 'facture' && e.reponse === 'categorie')?.categorie ?? null, categorie_vient_de: poses(f.id, 'quoi').some((e) => e.niveau === 'facture' && e.reponse === 'categorie') ? 'facture' : 'rien', categorie_utile: vf.ou !== 'aucun' });
-      return rangs;
-    };
-    const fetchImpl = async (url, init = {}) => {
-      const u = new URL(url);
-      const corps = init.body ? JSON.parse(init.body) : null;
-      window.__appels.push({ methode: init.method, chemin: u.pathname, corps });
-      if (u.pathname === '/rest/v1/factures') {
-        const id = eq(u, 'id');
-        const select = u.searchParams.get('select') ?? '';
-        const l = faux.factures.filter((f) => !id || f.id === id);
-        if (select === 'id,extraction') return liste(faux.factures.filter((f) => f.statut === 'a_valider').map((f) => ({ id: f.id, extraction: f.extraction })));
-        return liste(l.map(({ extraction, ...r }) => (select.includes('extraction') ? { extraction, ...r } : r)));
-      }
-      if (u.pathname === '/rest/v1/chantiers') { if (faux.chantiersEnPanne) return rep({ message: 'panne' }, 500); const id = eq(u, 'id'); return liste(faux.chantiers.filter((c) => !id || c.id === id)); }
-      if (u.pathname === '/rest/v1/lignes_facture') return liste(faux.lignes[eq(u, 'facture_id')] ?? []);
-      if (u.pathname === '/rest/v1/etablissements_fournisseur') return liste(agences ?? []);
-      if (u.pathname === '/rest/v1/fournisseurs') return liste([]);
-      // « Créer un chantier » (fenêtre « Nouveau chantier ») et « Accepter » : la porte de la base, comme le ferait le serveur.
-      if (u.pathname === '/action/creer_chantier' && init.method === 'POST') {
-        const id = '00000009-0000-4000-8000-00000000000c';
-        faux.chantiers.push({ id, nom: corps.nom, client: corps.client ?? null, adresse: corps.adresse ?? null, statut: corps.statut ?? 'en_preparation', code: 'CH-9', archive: false });
-        return rep({ ok: true, chantier_id: id });
-      }
-      if (u.pathname === '/action/accepter_facture' && init.method === 'POST') {
-        const f = faux.factures.find((x) => x.id === corps.facture_id);
-        Object.assign(f, { statut: 'acceptee', chantier_id: corps.chantier_id ?? null, etablissement_id: corps.etablissement_id, date_decision: '2026-12-16T10:00:00Z', decide_par: 'personne@exemple.test' });
-        return rep({ ok: true });
-      }
-      if (u.pathname === '/rest/v1/v_reprise_reouverture') { const r = faux.reprises[eq(u, 'facture_id')]; return liste(r ? [r] : []); }
-      if (u.pathname === '/rest/v1/rpc/lister_favoris_os') return rep([]);
-      if (u.pathname === '/rest/v1/v_affectation_endroits' || u.pathname === '/rest/v1/v_affectation_lignes') {
-        if (faux.vuesAbsentes) return rep({ code: 'relation_inconnue', message: 'Table ou vue inconnue.' }, 404);
-        if (faux.vuesEnPanne) return rep({ message: 'panne' }, 500);
-        const f = faux.factures.find((x) => x.id === eq(u, 'facture_id'));
-        if (!f) return liste([]);
-        return liste(u.pathname.endsWith('endroits') ? faux.endroits.filter((e) => e.facture_id === f.id).map((e) => ({ ...e, endroit_existe: e.endroit_existe ?? true })) : lignesAffectees(f));
-      }
-      // AF5a (136) : le chantier lu sur chaque bon, seulement avec l'option `propositions` ({ <facture> : [rangées] }) ; sinon la vue est absente (base sans 136 : 404).
-      if (u.pathname === '/rest/v1/v_chantiers_lus_bons') {
-        if (!propositions) return rep({ code: 'relation_inconnue', message: 'Table ou vue inconnue.' }, 404);
-        return liste((propositions[eq(u, 'facture_id')] ?? []).map((x) => ({ facture_id: eq(u, 'facture_id'), source: null, raison: null, ...x })));
-      }
-      if (u.pathname === '/action/affecter_facture' && init.method === 'POST') {
-        const f = faux.factures.find((x) => x.id === corps.facture_id);
-        if (f.statut === 'refusee') return rep({ code: 'facture_refusee', message: 'Cette facture est rejetée : son affectation ne se change plus.' }, 409);
-        const question = corps.question ?? 'ou';
-        const ici = poses(f.id, question).find((e) => e.niveau === corps.niveau && (e.bon_numero ?? null) === (corps.bon_numero ?? null) && (e.ligne_id ?? null) === (corps.ligne_id ?? null));
-        if ((ici?.ordre ?? null) !== (corps.ordre_vu ?? null) || (question === 'ou' && corps.niveau === 'facture' && (f.chantier_id ?? null) !== (corps.chantier_id_vu ?? null))) {
-          return rep({ code: 'a_change', message: 'Cette facture vient de changer : recharge la page.' }, 409);
-        }
-        if (question === 'quoi') {
-          // AF4 : « Comme au-dessus » sans choix propre : rien n'est écrit (comme la porte) ; sinon la réponse est rangée.
-          if (corps.reponse === 'comme_au_dessus' && !(ici && ici.reponse !== 'comme_au_dessus')) return rep({ ok: true, resultat: 'comme_au_dessus', ordre: ici?.ordre ?? null, reponse: 'comme_au_dessus' });
-          faux.ordre += 1;
-          const e = { facture_id: f.id, question: 'quoi', niveau: corps.niveau, bon_numero: corps.bon_numero ?? null, ligne_id: corps.ligne_id ?? null, ligne_position: corps.ligne_position ?? null, ordre: faux.ordre,
-            reponse: corps.reponse, chantier_id: null, categorie: corps.reponse === 'categorie' ? corps.categorie : null, parts: null, origine: 'personne' };
-          faux.endroits = [...faux.endroits.filter((x) => x !== ici), e];
-          sessionStorage.setItem('af3b-endroits', JSON.stringify({ endroits: faux.endroits, ordre: faux.ordre }));
-          return rep({ ok: true, resultat: 'ecrit', ordre: faux.ordre, reponse: corps.reponse });
-        }
-        // « Même valeur qu'au-dessus = pas d'exception » (bon et ligne) : sans choix propre, rien n'est écrit ; avec un choix propre (un partage compris), on écrit « Comme au-dessus ».
-        let ecrit = corps.reponse;
-        if (corps.niveau !== 'facture' && !['comme_au_dessus', 'partage'].includes(corps.reponse)) {
-          const vf = valeurFacture(f);
-          const eb = corps.niveau === 'ligne' ? poses(f.id).find((e) => e.niveau === 'bon' && e.bon_numero === bonDe(faux.lignes[f.id].find((l) => l.id === corps.ligne_id)?.position) && e.reponse !== 'comme_au_dessus') : null;
-          const dessus = eb ? { ou: eb.reponse, chantier_id: eb.chantier_id } : vf;
-          const propre = ici && ici.reponse !== 'comme_au_dessus';
-          if (dessus.ou === corps.reponse && (dessus.chantier_id ?? null) === (corps.chantier_id ?? null)) {
-            if (!propre) return rep({ ok: true, resultat: 'comme_au_dessus', ordre: ici?.ordre ?? null, reponse: 'comme_au_dessus' });
-            ecrit = 'comme_au_dessus';
-          }
-        }
-        faux.ordre += 1;
-        const e = { facture_id: f.id, question: 'ou', niveau: corps.niveau, bon_numero: corps.bon_numero ?? null, ligne_id: corps.ligne_id ?? null, ligne_position: corps.ligne_position ?? null, ordre: faux.ordre,
-          reponse: ecrit, chantier_id: ecrit === 'chantier' ? corps.chantier_id ?? null : null, parts: ecrit === 'partage' ? corps.parts : null, origine: 'personne' };
-        faux.endroits = [...faux.endroits.filter((x) => x !== ici), e];
-        sessionStorage.setItem('af3b-endroits', JSON.stringify({ endroits: faux.endroits, ordre: faux.ordre }));
-        return rep({ ok: true, resultat: 'ecrit', ordre: faux.ordre, reponse: ecrit });
-      }
-      // Spec 10, PR 10d (relecture Opus du 17/12, constat 2) : la vue de l'état calculé (104), seulement avec l'option `etatIa` (sinon absente : 404, le mot de repli).
-      // Petite règle du jeu d'essai : une case « chantier » est décidée dès qu'une personne a posé un endroit sur la facture.
-      if (u.pathname === '/rest/v1/factures_etat_ia') {
-        if (!etatIa) return rep({ code: 'relation_inconnue', message: 'Table ou vue inconnue.' }, 404);
-        const f = faux.factures.find((x) => x.id === eq(u, 'facture_id'));
-        if (!f) return liste([]);
-        return liste([{ facture_id: f.id, statut: f.statut, cases_attendues: 2, cases_decidees: poses(f.id).some((e) => e.origine === 'personne') ? 1 : 0, marquee_traitee: false }]);
-      }
-      // A4 « fiche sans Rouvrir » : la vue du comptage (145), seulement avec l'option `comptage` ({ <facture> : { comptee, comptee_le } } ou 'panne') ; sinon absente (404).
-      if (u.pathname === '/rest/v1/v_factures_comptage') {
-        if (!comptage) return rep({ code: 'relation_inconnue', message: 'Table ou vue inconnue.' }, 404);
-        if (comptage === 'panne') return rep({ message: 'panne' }, 500);
-        const c = comptage[eq(u, 'facture_id')];
-        return liste(c ? [{ facture_id: eq(u, 'facture_id'), ...c }] : []);
-      }
-      // A4 : changer l'agence d'une facture qui compte (porte 143) : refusée si l'agence vue a changé, ou pour l'agence « ag-autre » (d'un autre fournisseur), comme la base.
-      if (u.pathname === '/action/changer_agence' && init.method === 'POST') {
-        const f = faux.factures.find((x) => x.id === corps.facture_id);
-        if ((f.etablissement_id ?? null) !== (corps.ancienne_agence_id ?? null)) return rep({ code: 'a_change', message: 'Cette facture vient de changer : recharge la page.' }, 409);
-        if (corps.agence_id === 'ag-autre') return rep({ code: 'agence_autre_fournisseur', message: 'Cette agence est celle d’un autre fournisseur.' }, 409);
-        f.etablissement_id = corps.agence_id;
-        return rep({ ok: true, ancienne_agence_id: corps.ancienne_agence_id, agence_id: corps.agence_id, fournisseur_change: false });
-      }
-      // Les repères du PDF (cadres jaunes), seulement avec l'option `reperes` ({ <facture> : [repères] }) ; sinon la table est absente, comme avant.
-      if (u.pathname === '/rest/v1/factures_reperes' && reperes) return liste(reperes[eq(u, 'facture_id')] ?? []);
-      if (u.pathname.startsWith('/storage/v1/object/sign/')) return rep({ signedURL: '/object/sign/factures/fichier.pdf?token=essai' });
-      return rep({ message: 'inconnu' }, 404);
-    };
-    window.__accesBase = { fetchImpl, jeton: 'jeton-fictif', claims: { role: 'authenticated', espace_base: 'espace-essai' } };
-  }, { factures: factures(), chantiers: CHANTIERS, lignes: LIGNES, bons: BONS, vuesAbsentes: false, vuesEnPanne: false, agences: null, chantiersEnPanne: false, etatIa: false, reperes: null, propositions: null, comptage: null, ...options });
-  await page.route('**/storage/v1/object/sign/**', (route) => route.fulfill({ status: 200, contentType: 'application/pdf', headers: { 'access-control-allow-origin': '*' }, body: pdfFictif() }));
-}
-
-async function ouvrirFiche(page, id, options) {
-  await page.setViewportSize({ width: 1240, height: 900 });
-  await ecrireDocument('base_parametres/connexion', FICHE);
-  await poserFauxReseau(page, options);
-  await connecter(page, undefined, { route: `achatsfactures/examiner/${id}` });
-  await expect(page.locator('[data-role="examiner"] [data-etat="chargement"]')).toHaveCount(0);
-}
-const ronds = (page) => page.locator('[data-role="etape-ronds"]');
-const etape = (page) => page.locator('[data-bloc="etape-chantiers"]');
-const caseFacture = (page) => etape(page).locator('[data-role="toute-la-facture"] [data-role="case-ou"]');
-const caseBon = (page, n) => etape(page).locator(`tr[data-bon="${n}"] [data-role="case-ou"]`);
-async function ouvrirEtape(page) {
-  await ronds(page).locator('[data-rond="chantiers"]').click();
-  await expect(etape(page)).toBeVisible();
-}
-async function choisir(page, caseOu, texte) {
-  await caseOu.click();
-  const menu = page.locator('[data-role="menu-case"]');
-  await expect(menu).toBeVisible();
-  await menu.getByRole('option', { name: texte, exact: true }).click();
-  await expect(page.locator('[data-role="case-ou"].en-cours')).toHaveCount(0);
-}
-const affectations = (page) => page.evaluate(() => window.__appels.filter((a) => a.chemin === '/action/affecter_facture').map((a) => a.corps));
-const grisDe = (page, ligneId) => etape(page).locator(`tr[data-etape-cle="ligne:${ligneId}"] .etape-ou`);
 
 test('AF3b.1 quatre ronds sous l’en-tête ; « Chantiers » ouvre l’étape, un second clic rend le tableau des lignes d’aujourd’hui ; le PDF reste à côté', async ({ page }) => {
   await ouvrirFiche(page, 'af1');
@@ -1181,33 +945,37 @@ const LUS = { af1: [
   { bon_numero: '8824', chantier_lu: 'Double', chantier_propose_id: null, raison: 'ambigu' }] };
 const rangBon = (page, n) => etape(page).locator(`tr[data-bon="${n}"]`);
 
-test('C13 cas A : le chantier lu sur le bon est proposé (« ✨ chantier A » en pointillés, « ✓ Valider », « Proposé, lu sur le bon. ») ; RIEN n’est enregistré ni compté avant « Valider » ; « dépôt », inconnu, ambigu : « À choisir »', async ({ page }) => {
+// A10 (variante B du 22/12/2026) : plus de « ✓ Valider » par bon ; UN bouton en bas de l'étape, « ✓ Valider les propositions (n) », et « Proposé, lu sur le bon : « <texte lu> » ».
+test('C13 cas A : le chantier lu sur le bon est proposé (« ✨ chantier A » en pointillés, « à valider », « Proposé, lu sur le bon : « … » ») ; RIEN n’est enregistré ni compté avant « Valider les propositions » ; « dépôt », inconnu, ambigu : « À choisir »', async ({ page }) => {
   await ouvrirFiche(page, 'af1', { propositions: LUS });
   await ouvrirEtape(page);
   await expect(caseBon(page, '8812')).toHaveText(/✨ chantier A/);
   await expect(caseBon(page, '8812')).toHaveAttribute('data-style', 'proposee');
   expect(await caseBon(page, '8812').evaluate((el) => getComputedStyle(el).borderTopStyle)).toBe('dashed');
-  await expect(rangBon(page, '8812').locator('[data-action="valider-proposition"]')).toHaveText('✓ Valider');
-  await expect(rangBon(page, '8812').locator('[data-role="proposition-lue"]')).toHaveText('Proposé, lu sur le bon.');
+  await expect(rangBon(page, '8812').locator('[data-role="etiquette-etat"]')).toHaveText('à valider');
+  await expect(rangBon(page, '8812').locator('[data-role="proposition-lue"]')).toHaveText('Proposé, lu sur le bon : « CHANTIER A »');
+  await expect(rangBon(page, '8812').locator('[data-action="valider-proposition"]')).toHaveCount(0); // plus de bouton par bon
   // Dépôt, nom inconnu, nom qui vise deux chantiers : jamais deviné.
   for (const n of ['8813', '8817', '8824']) {
     await expect(caseBon(page, n)).not.toHaveText(/✨/);
-    await expect(rangBon(page, n).locator('[data-action="valider-proposition"], [data-role="proposition-lue"], [data-role="proposition-rappel"]')).toHaveCount(0);
+    await expect(rangBon(page, n).locator('[data-role="proposition-lue"], [data-role="proposition-rappel"]')).toHaveCount(0);
   }
-  await expect(etape(page).locator('[data-action="valider-proposition"]')).toHaveCount(2); // 8812 et 8820
+  await expect(etape(page).locator('[data-action="valider-propositions"]')).toHaveText('✓ Valider les propositions (2)'); // 8812 et 8820
   // Rien n'est enregistré, rien n'est compté : 0 % et les 13 lignes restent à choisir.
   expect(await affectations(page)).toEqual([]);
   await expect(ronds(page).locator('[data-role="reste"]')).toHaveText('Reste : 13 lignes à choisir');
   await expect(ronds(page).locator('[data-rond="chantiers"]')).not.toContainText('23 %');
   await capturer(page, 'AF5a-cas-A-propose', rangBon(page, '8812'));
-  await rangBon(page, '8812').locator('[data-action="valider-proposition"]').click();
+  await etape(page).locator('[data-action="valider-propositions"]').click();
   await expect(caseBon(page, '8812')).toHaveText(/^\s*chantier A/);
-  await expect(rangBon(page, '8812').locator('[data-action="valider-proposition"], [data-role="proposition-lue"]')).toHaveCount(0);
+  await expect(caseBon(page, '8820')).toHaveText(/^\s*chantier B/);
+  await expect(rangBon(page, '8812').locator('[data-role="proposition-lue"]')).toHaveCount(0);
+  await expect(etape(page).locator('[data-action="valider-propositions"]')).toHaveCount(0); // plus rien à valider : plus de bouton
   const gestes = await affectations(page);
-  expect(gestes).toHaveLength(1); // le geste ordinaire de l'étape : même porte que l'assistant
+  expect(gestes).toHaveLength(2); // le geste ordinaire de l'étape, un par bon : même porte que l'assistant
   expect(gestes[0]).toMatchObject({ facture_id: 'af1', niveau: 'bon', bon_numero: '8812', reponse: 'chantier', chantier_id: CHANTIERS[0].id });
-  await expect(ronds(page).locator('[data-rond="chantiers"]')).toContainText('23 %');
-  await expect(ronds(page).locator('[data-role="reste"]')).toHaveText('Reste : 10 lignes à choisir');
+  expect(gestes[1]).toMatchObject({ facture_id: 'af1', niveau: 'bon', bon_numero: '8820', reponse: 'chantier', chantier_id: CHANTIERS[1].id });
+  await expect(ronds(page).locator('[data-role="reste"]')).toHaveText('Reste : 8 lignes à choisir');
 });
 
 test('C14 cas B : un autre choix est fait ; la case montre ce choix et, dessous, « ✨ Proposé : chantier B · Reprendre » ; « Reprendre » pose le chantier proposé', async ({ page }) => {
@@ -1255,17 +1023,17 @@ test('C15 cas C : la liste ouverte ; la proposition en premier des chantiers, ma
   await expect(menu.locator('[data-role="entree-proposee"]')).toHaveCount(0);
 });
 
-test('C16 un compte lecteur lit la proposition sans « Valider » ni « Reprendre »', async ({ page }) => {
+test('C16 un compte lecteur lit la proposition sans « Valider les propositions » ni « Reprendre »', async ({ page }) => {
   await ouvrirFiche(page, 'af1', { propositions: LUS, endroits: [{ facture_id: 'af1', question: 'ou', niveau: 'bon', bon_numero: '8820', ligne_id: null, ordre: 50, reponse: 'chantier', chantier_id: CHANTIERS[2].id, origine: 'personne' }] });
   await ouvrirEtape(page);
-  await expect(etape(page).locator('[data-action="valider-proposition"]')).toHaveCount(1);
+  await expect(etape(page).locator('[data-action="valider-propositions"]')).toHaveText('✓ Valider les propositions (1)');
   // Le compte devient lecteur (la coque le dit à l'écran par `ctx.compte.role`) ; un redessin de l'étape (« … » d'un bon) le prend en compte.
   await page.evaluate(async () => { (await import('/js/modules/achatscommun/compte-lecteur.js')).noterCompte({ role: 'lecteur' }); });
   await rangBon(page, '8813').locator('[data-role="detailler"]').click();
   await expect(caseBon(page, '8812')).toHaveText(/✨ chantier A/);
-  await expect(rangBon(page, '8812').locator('[data-role="proposition-lue"]')).toHaveText('Proposé, lu sur le bon.');
+  await expect(rangBon(page, '8812').locator('[data-role="proposition-lue"]')).toHaveText('Proposé, lu sur le bon : « CHANTIER A »');
   await expect(rangBon(page, '8820').locator('[data-role="proposition-rappel"]')).toHaveText('✨ Proposé : chantier B');
-  await expect(etape(page).locator('[data-action="valider-proposition"], [data-action="reprendre-proposition"]')).toHaveCount(0);
+  await expect(etape(page).locator('[data-action="valider-propositions"], [data-action="reprendre-proposition"]')).toHaveCount(0);
   expect(await affectations(page)).toEqual([]);
 });
 
@@ -1273,7 +1041,7 @@ test('C16b une base sans la migration 136 (vue absente) : l’étape d’avant, 
   await ouvrirFiche(page, 'af1');
   await ouvrirEtape(page);
   await expect(caseBon(page, '8812')).toBeVisible();
-  await expect(etape(page).locator('[data-action="valider-proposition"], [data-role="proposition-lue"], [data-role="proposition-rappel"], [data-style="proposee"]')).toHaveCount(0);
+  await expect(etape(page).locator('[data-action="valider-propositions"], [data-role="proposition-lue"], [data-role="proposition-rappel"], [data-style="proposee"]')).toHaveCount(0);
   await expect(etape(page).locator('[role="alert"]:visible')).toHaveCount(0);
   expect(await page.evaluate(() => window.__appels.some((a) => a.chemin === '/rest/v1/v_chantiers_lus_bons'))).toBe(true);
   await choisir(page, caseBon(page, '8812'), 'chantier B');
