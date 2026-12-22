@@ -108,8 +108,8 @@ describe('A1 : tous les noms acceptés sont lus (correctif des 10 noms)', () => 
     assert.equal(identite.noms.length, 11, 'noms : raison sociale + 10 au plus (inchangé)');
     assert.equal(identite.adresseMots.length, 10, 'adresse_mots : 10 au plus (inchangé)');
   });
-  test('15 bis [A1] VERSION_REGLE vaut 2 (le correctif des 10 noms peut changer des pastilles)', () => {
-    assert.equal(VERSION_REGLE, 2);
+  test('15 bis [A1] VERSION_REGLE vaut 3 (2 : doublon des gros fournisseurs ; 3 : le correctif des 10 noms peut changer des pastilles)', () => {
+    assert.equal(VERSION_REGLE, 3);
   });
 });
 
