@@ -74,6 +74,7 @@ describe('B7 : règle du contrôle « Destinataire »', () => {
     const avec = (o, identite = IDENT) => controleDestinataire({ destinataire: { nom: ' Vendeur  Voisin Inventé', adresse: BONNE }, ...o }, identite);
     assert.deepEqual([avec({ fournisseur_doute: 'x' }).nomLuDestinataire, avec({ fournisseur_doute: 'x' }).sansBouton], ['Vendeur Voisin Inventé', 'marque']);
     assert.equal(avec({ fournisseur: { nom: 'VENDEUR VOISIN INVENTE' } }).sansBouton, 'vendeur');
+    assert.equal(avec({ fournisseur: { nom: 'VENDEUR VOISIN INVENTE' }, fournisseur_doute: 'x' }).sansBouton, 'vendeur', 'vendeur ET lecture marquée : la bulle du vendeur, jamais celle qui pousse à l\'ajouter');
     const motSeul = controleDestinataire({ destinataire: { nom: 'Vendeur Voisin Inventé', adresse: 'Zone artisanale Villetest' } }, { ...IDENT, adresseMots: ['villetest'] });
     assert.deepEqual([motSeul.nomLuDestinataire, motSeul.sansBouton, motSeul.nomAAjouter], ['Vendeur Voisin Inventé', 'adresse', undefined]);
     const propose = avec({});

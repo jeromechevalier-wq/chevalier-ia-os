@@ -10,13 +10,13 @@ export const LIBELLE_AJOUTER_NOM = 'Ajouter aux noms de l’entreprise';
 export const LIBELLE_AJOUT_EN_COURS = 'Enregistrement…';
 /** « Nom lu : « … » » (le nom tel que la lecture l'a rangé). */
 export const phraseNomLu = (nom) => `Nom lu : « ${nom} »`;
-/** Le message d'un refus de la porte (texte choisi d'après le code, jamais d'après un message reçu). */
 /** Pourquoi le bouton n'est pas proposé (le nom lu reste affiché, suivi de « – ⓘ ») : `sansBouton` du contrôle (controles.js). */
 export const BULLES_SANS_BOUTON = Object.freeze({
-  adresse: 'Pas de bouton : l’adresse lue n’est pas exactement celle de Mon espace (rue et code postal). Si ce nom est bien celui de l’entreprise, ajoute-le dans Réglages › Achats, carte « Noms de l’entreprise sur les factures ».',
+  adresse: 'Pas de bouton : l’adresse lue n’est pas exactement celle de Mon espace (rue et code postal). Vérifie sur le PDF ; si ce nom est bien celui de l’entreprise, ajoute-le dans Réglages › Achats, carte « Noms de l’entreprise sur les factures ».',
   marque: 'Pas de bouton : la lecture a peut-être échangé le fournisseur et le destinataire. Vérifie sur le PDF ; si ce nom est bien celui de l’entreprise, ajoute-le dans Réglages › Achats.',
   vendeur: 'Pas de bouton : ce nom est aussi celui du fournisseur de la facture. Vérifie sur le PDF.',
 });
+/** Le message d'un refus de la porte (texte choisi d'après le code, jamais d'après un message reçu). */
 export const messageRefusNom = (e) => texteAlias(typeof e?.codeServeur === 'string' ? e.codeServeur : typeof e?.code === 'string' ? e.code : null, typeof e?.detail === 'string' ? e.detail : '');
 
 /**

@@ -253,7 +253,7 @@ export function controleDestinataire(x, identite = null) {
     const nom = nomLu.trim().replace(/\s+/g, ' ');
     // 22/12 (après la mise en ligne) : le nom lu est TOUJOURS montré (`nomLuDestinataire`) ; sans bouton, l'écran dit pourquoi (`sansBouton`, règle « donnée manquante »).
     if (proposer) return { ...base, etat: 'alerte', phrase: PHRASE_ADRESSE_AUTRE_NOM, adresseSeule: true, nomLuDestinataire: nom, nomAAjouter: nom };
-    return { ...base, etat: 'alerte', phrase: PHRASE_ADRESSE_AUTRE_NOM, adresseSeule: true, nomLuDestinataire: nom, sansBouton: marque ? 'marque' : estVendeur ? 'vendeur' : 'adresse' };
+    return { ...base, etat: 'alerte', phrase: PHRASE_ADRESSE_AUTRE_NOM, adresseSeule: true, nomLuDestinataire: nom, sansBouton: estVendeur ? 'vendeur' : marque ? 'marque' : 'adresse' }; // le vendeur d'abord : sa bulle ne pousse jamais à l'ajouter
   }
   if (!nomLu && !adresse) return { ...base, etat: 'indisponible', phrase: 'Destinataire non lu' };
   return { ...base, etat: 'anomalie', phrase: `Adressée à « ${nomLu ?? 'inconnu'} »` };

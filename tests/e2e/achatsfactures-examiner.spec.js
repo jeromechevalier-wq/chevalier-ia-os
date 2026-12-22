@@ -1693,10 +1693,10 @@ async function porteAlias(page, { peut = true } = {}) {
   }, { peut });
 }
 const IDENTITE_ADRESSE = { raison_sociale: 'SCOP ENTREPRISE TEST', siren: '987654324', adresse_ligne1: '2 rue des Essais', adresse_ligne2: '', code_postal: '00000', ville: 'Villetest', ligne_journal: 'ligneAdmin0000001' };
-async function examinerDestinataire(page, destinataire, { extraction = {}, ...options } = {}) {
+async function examinerDestinataire(page, destinataire, { extraction = {}, identite = IDENTITE_ADRESSE, ...options } = {}) {
   await page.setViewportSize({ width: 1280, height: 1900 });
   const a1 = listeComplete().find((f) => f.id === 'a1');
-  await ecrireDocument('reglages_maison/identite', IDENTITE_ADRESSE);
+  await ecrireDocument('reglages_maison/identite', identite);
   await ouvrirExaminer(page, 'a1', { ...options, remplacements: { a1: { extraction: { ...a1.extraction, ...extraction, destinataire: { nom: null, siret: null, siren: null, adresse: null, ...destinataire } } } } });
   await versVerifications(page);
   return bloc(page, 'controles').locator('li[data-controle="destinataire"]');
@@ -1767,6 +1767,20 @@ test('DEST-8 orange « nom lu différent » sans bouton (lecture peut-être inve
   await expect(manque.locator('button, [role="button"]').first()).toHaveAttribute('aria-label', /lecture a peut-être échangé/);
   await expect(ligne.locator('[data-action="ajouter-nom-entreprise"]')).toHaveCount(0);
   await bloc(page, 'controles').screenshot({ path: `${DOSSIER}DEST-8-nom-lu-sans-bouton-${info.project.name}.png` });
+});
+
+test('DEST-8b orange « nom lu différent » sans bouton (adresse lue pas exactement celle de Mon espace, le vrai cas le plus courant) : le nom lu, « – ⓘ » et sa bulle « adresse » ; jamais de bouton', async ({ page }, info) => {
+  await porteAlias(page);
+  // Mon espace sans code postal : la rue concorde (orange), mais ce n'est pas « rue ET code postal » de la fiche (pas de bouton).
+  const ligne = await examinerDestinataire(page, { nom: 'Société Entreprise Test', adresse: '2 rue des Essais Villetest' }, { identite: { ...IDENTITE_ADRESSE, code_postal: '' } });
+  await expect(ligne).toHaveAttribute('data-etat', 'alerte');
+  await expect(ligne.locator('.controle-phrase')).toHaveText('Destinataire à vérifier : l’adresse correspond, mais le nom lu est différent');
+  await expect(ligne.locator('[data-role="nom-lu-destinataire"]')).toHaveText('Nom lu : « Société Entreprise Test »');
+  const info_ = ligne.locator('[data-role="sans-bouton-nom"] [data-role="info"]');
+  await expect(info_).toHaveAttribute('aria-label', /pas exactement celle de Mon espace .*Vérifie sur le PDF/);
+  await expect(ligne.locator('[data-action="ajouter-nom-entreprise"]')).toHaveCount(0);
+  await info_.click();
+  await bloc(page, 'controles').screenshot({ path: `${DOSSIER}DEST-8b-bulle-adresse-${info.project.name}.png` });
 });
 
 // Retouche du 07/12/2026 : le PDF de la fiche facture dans un cadre A4, la page entière, avec « Page x sur N ».
