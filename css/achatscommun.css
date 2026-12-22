@@ -361,9 +361,6 @@ a.ct-lien { display: inline; }
 .nf-tableau .nf-col-perdu { text-align: end; font-variant-numeric: tabular-nums; }
 .nf-col-actions { white-space: nowrap; text-align: end; }
 .nf-col-nom .nf-nom { display: block; }
-.nf-petites { position: relative; border: 1px dashed var(--bordure-forte); border-radius: var(--rayon); padding: var(--esp-3) var(--esp-4); }
-.nf-petites-suite > summary { cursor: pointer; padding-inline-end: 12rem; }
-.nf-petites-bouton { position: absolute; inset-block-start: var(--esp-2); inset-inline-end: var(--esp-4); }
 .nf-tiroirs { flex-direction: row; flex-wrap: wrap; align-items: flex-start; }
 .nf-tiroirs > details { flex: 1 1 14rem; }
 .nf-tiroirs > details[open] { flex-basis: 100%; }
