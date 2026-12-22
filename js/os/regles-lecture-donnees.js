@@ -160,14 +160,21 @@ export default {
         {
           "code": "lecture_par_code",
           "nom": "Lecture par le code",
-          "quoi": "Lues par le code, sans IA ; une rangée d'une forme jamais vue ou des montants qui ne tombent pas juste au centime : lecture commune.",
+          "quoi": "Lues par le code, sans IA ; une rangée du tableau d'une forme jamais vue ou des montants qui ne tombent pas juste au centime : lecture commune.",
           "depuis": "2026-12-22",
           "ref": "PR F5"
         },
         {
           "code": "nom_fixe",
           "nom": "Vendeur et client",
-          "quoi": "Le vendeur est toujours écrit de la même façon, avec son n° de TVA ; le n° « NIP UE » est celui du client ; le nom et l'adresse du client ne sont pas lus.",
+          "quoi": "Le vendeur est toujours écrit de la même façon, avec son n° de TVA ; le n° « NIP UE » est celui du client ; vendeur et client mal séparés : lecture commune.",
+          "depuis": "2026-12-22",
+          "ref": "PR F5"
+        },
+        {
+          "code": "iban",
+          "nom": "IBAN",
+          "quoi": "Un seul IBAN, français, sous le n° de TVA du vendeur ; absent, d'un autre pays ou en double : lecture commune.",
           "depuis": "2026-12-22",
           "ref": "PR F5"
         },

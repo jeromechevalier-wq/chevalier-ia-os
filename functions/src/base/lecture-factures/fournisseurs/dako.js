@@ -38,6 +38,12 @@ const RE_BON = /^Pour WZ: (\d{6}\/[A-Z]{1,4}\/\d{2}\/\d{4}\/WZ) \| Date de vente
 const RE_NIF = new RegExp(`^NIF européen: ${TVA_UE}$`);
 const RE_TVA_CLIENT = /^NIP UE (FR[0-9A-Z]{2}\d{9})$/;
 const RE_IBAN = /^FR\d{2}(?: [0-9A-Z]{4}){5} [0-9A-Z]{3}$/;
+// Toute rangée à la forme d'un IBAN, de n'importe quel pays, avec ou sans le mot « IBAN » devant : il ne doit y en avoir qu'UNE dans le document (celle du dessus), sinon on s'abstient.
+const RE_IBAN_TOUT_PAYS = /^(?:IBAN ?:? ?)?[A-Z]{2}\d{2}(?: ?[0-9A-Z]{4}){2,7}(?: ?[0-9A-Z]{1,3})?$/;
+// Le client : la 1re rangée sous « Acheteur: » est le nom du vendeur ; la dernière rangée du client est son code postal français « 00000 Ville ».
+const RE_NOM_VENDEUR = /^DAKO \S/;
+const RE_CODE_POSTAL_CLIENT = /^\d{5} \p{L}/u;
+const RE_ENTRE_PARENTHESES = /^\(.+\)$/;
 // La rue du vendeur (abréviations de son pays : allée, rue, place, quartier) et son code postal « 00-000 Ville » : jamais la forme d'une adresse française.
 const RE_RUE = /^(?:al|ul|pl|os)\. \S/i;
 const RE_CODE_POSTAL = /^\d{2}-\d{3} \p{L}/u;
@@ -60,6 +66,8 @@ const cellules = (rang) => String(rang ?? '').split('|').map((c) => c.trim()).fi
 const nombre = (s) => Number(String(s).replace(/\s/g, '').replace(',', '.'));
 const cts = (v) => Math.round(Number(v) * 100);
 const iso = (a, m, j) => `${a}-${m}-${j}`;
+/** Le jour existe-t-il dans le calendrier (pas de 31.02) ? */
+const dateExiste = (a, m, j) => { const d = new Date(Date.UTC(Number(a), Number(m) - 1, Number(j))); return d.getUTCFullYear() === Number(a) && d.getUTCMonth() === Number(m) - 1 && d.getUTCDate() === Number(j); };
 /** « 1 000,50 » → 100050 : un nombre imprimé à deux décimales, en centièmes entiers (calculs sans arrondi de virgule flottante). */
 const centiemes = (s) => Number(String(s).replace(/[\s,]/g, ''));
 /** Arrondi au plus proche (le demi vers le haut) d'une division d'entiers positifs. */
@@ -202,15 +210,33 @@ function lireDocument(pages) {
       frais[lignes.length] = { quantite, prix_unitaire_ht: prix };
     }
   }
-  // L'adresse du vendeur, mêlée à celle du client : seulement sa rue et son code postal, à la forme de son pays, chacun une seule fois, dans l'ordre, au-dessus de son n° de TVA ; sinon rien.
-  const bloc = rangs.slice(iVendeur + 1, iNif);
-  const rues = bloc.filter((r) => RE_RUE.test(r) && !r.includes('|'));
-  const codes = bloc.filter((r) => RE_CODE_POSTAL.test(r) && !r.includes('|'));
-  const adresse = rues.length === 1 && codes.length === 1 && bloc.indexOf(rues[0]) < bloc.indexOf(codes[0]) ? `${rues[0]}, ${codes[0]}` : null;
-  // Son IBAN : la seule rangée de cette forme du document, imprimée sous son n° de TVA, avant le tableau.
-  const ibans = rangs.map((r, i) => (RE_IBAN.test(r) ? i : -1)).filter((i) => i >= 0);
-  const iban = ibans.length === 1 && ibans[0] > iNif && ibans[0] < t.debut ? rangs[ibans[0]] : null;
-  const tvaClient = unique(rangs.slice(iVendeur, t.debut).map((r) => RE_TVA_CLIENT.exec(r)?.[1]).filter(Boolean));
+  // Le vendeur et le client sont imprimés côte à côte : leurs rangées arrivent mêlées, entre « Acheteur: » et le n° de TVA du vendeur. On ne les sépare que si TOUT est reconnu, sinon on s'abstient
+  // (un champ vidé ou mal rangé serait une perte) : la 1re rangée est le nom du vendeur ; sa rue et son code postal, à la forme de son pays, chacun une seule fois, dans l'ordre ;
+  // tout le reste est le client, et finit par son code postal français.
+  const bloc = rangs.slice(iVendeur + 2, iNif);
+  if (rangs[iVendeur + 1] !== 'Acheteur:' || bloc.some((r) => r.includes('|')) || !RE_NOM_VENDEUR.test(bloc[0] ?? '')) return null;
+  const rues = bloc.filter((r) => RE_RUE.test(r));
+  const codes = bloc.filter((r) => RE_CODE_POSTAL.test(r));
+  if (rues.length !== 1 || codes.length !== 1 || bloc.indexOf(rues[0]) > bloc.indexOf(codes[0])) return null;
+  const adresse = `${rues[0]}, ${codes[0]}`;
+  // Le client : son nom (1re rangée, et les rangées entre parenthèses qui la suivent), puis son adresse (les rangées suivantes, jusqu'au code postal).
+  const client = bloc.slice(1).filter((r) => r !== rues[0] && r !== codes[0]);
+  if (client.length < 2 || client.some((r) => !r || RE_NOM_VENDEUR.test(r)) || client.filter((r) => RE_CODE_POSTAL_CLIENT.test(r)).length !== 1 || !RE_CODE_POSTAL_CLIENT.test(client.at(-1))) return null;
+  let finNom = 1;
+  while (finNom < client.length - 1 && RE_ENTRE_PARENTHESES.test(client[finNom])) finNom += 1;
+  const nomClient = client.slice(0, finNom).join(' ').slice(0, 200);
+  const adresseClient = client.slice(finNom).join(', ').slice(0, 300);
+  // Son IBAN : la seule rangée à la forme d'un IBAN de tout le document, française, imprimée sous son n° de TVA, avant le tableau. Absent, d'un autre pays ou en double : on s'abstient
+  // (une facture lue sans IBAN ferait taire le contrôle du changement d'IBAN).
+  const ibans = rangs.map((r, i) => (RE_IBAN_TOUT_PAYS.test(r) ? i : -1)).filter((i) => i >= 0);
+  if (ibans.length !== 1 || !RE_IBAN.test(rangs[ibans[0]]) || ibans[0] < iNif || ibans[0] > t.debut) return null;
+  const iban = rangs[ibans[0]];
+  // Le n° de TVA du client (« NIP UE … »), une seule fois, entre « Vendeur: » et le tableau ; absent ou en double : on s'abstient.
+  const tvasClient = rangs.slice(iVendeur, t.debut).filter((r) => /^NIP UE\b/.test(r));
+  const tvaClient = tvasClient.length === 1 ? RE_TVA_CLIENT.exec(tvasClient[0])?.[1] : null;
+  if (!tvaClient) return null;
+  // Des dates qui existent (une date impossible : on s'abstient).
+  if (![[date[3], date[2], date[1]], [bon[4], bon[3], bon[2]], [aPayer[4], aPayer[3], aPayer[2]]].every(([a, m, j]) => dateExiste(a, m, j))) return null;
   const imprimes = { ...(Object.keys(frais).length ? { frais_imprimes: frais } : {}), ...(Object.keys(catalogue).length ? { prix_catalogue: catalogue } : {}) };
   return {
     numero, avoir: false, nonComprises: 0, avertissements: [], imprimes,
@@ -220,8 +246,8 @@ function lireDocument(pages) {
       fournisseur: NOM, adresse_fournisseur: adresse, siret: null, fournisseur_tva: TVA_UE, numero,
       date: iso(date[3], date[2], date[1]), echeance: iso(aPayer[4], aPayer[3], aPayer[2]), iban,
       total_ht: ttc / 100, total_tva: 0, total_ttc: ttc / 100,
-      // Le client : seulement son n° de TVA (son nom et son adresse sont mêlés à ceux du vendeur : rien n'est deviné).
-      destinataire: { nom: null, adresse: null, siret: null, siren: null, tva: tvaClient },
+      // Le client : son nom, son adresse et son n° de TVA (pas de SIRET imprimé).
+      destinataire: { nom: nomClient, adresse: adresseClient, siret: null, siren: null, tva: tvaClient },
       // Aucun contact du vendeur n'est imprimé (la personne qui signe la facture n'est jamais recopiée) : « cherché, rien d'écrit ».
       contact_fournisseur: null,
       lignes,
@@ -301,8 +327,9 @@ export default Object.freeze({
   // Ce que fait ce fichier, dit simplement (lecture seule, Réglages › Lecture IA › « Règles de lecture ») : même cadre que simc.js. AUCUNE logique ne s'en sert.
   regles: Object.freeze([
     { code: 'reconnaissance', nom: 'Reconnaissance', quoi: 'Pas de SIREN (vendeur d\'un autre pays de l\'Union européenne) : reconnu par son n° de TVA, imprimé seul après « NIF européen: » ; jamais par son nom.', depuis: DEPUIS, ref: REF },
-    { code: 'lecture_par_code', nom: 'Lecture par le code', quoi: 'Lues par le code, sans IA ; une rangée d\'une forme jamais vue ou des montants qui ne tombent pas juste au centime : lecture commune.', depuis: DEPUIS, ref: REF },
-    { code: 'nom_fixe', nom: 'Vendeur et client', quoi: 'Le vendeur est toujours écrit de la même façon, avec son n° de TVA ; le n° « NIP UE » est celui du client ; le nom et l\'adresse du client ne sont pas lus.', depuis: DEPUIS, ref: REF },
+    { code: 'lecture_par_code', nom: 'Lecture par le code', quoi: 'Lues par le code, sans IA ; une rangée du tableau d\'une forme jamais vue ou des montants qui ne tombent pas juste au centime : lecture commune.', depuis: DEPUIS, ref: REF },
+    { code: 'nom_fixe', nom: 'Vendeur et client', quoi: 'Le vendeur est toujours écrit de la même façon, avec son n° de TVA ; le n° « NIP UE » est celui du client ; vendeur et client mal séparés : lecture commune.', depuis: DEPUIS, ref: REF },
+    { code: 'iban', nom: 'IBAN', quoi: 'Un seul IBAN, français, sous le n° de TVA du vendeur ; absent, d\'un autre pays ou en double : lecture commune.', depuis: DEPUIS, ref: REF },
     { code: 'tva_zero', nom: 'TVA à 0 %', quoi: 'Total HT = total TTC, TVA 0 (livraison dans l\'Union européenne) ; un autre taux, une autre monnaie que l\'euro ou un avoir : lecture commune.', depuis: DEPUIS, ref: REF },
     { code: 'produit_4_rangees', nom: 'Produit sur 4 rangées', quoi: 'Un produit = une ligne : sa désignation est le texte des rangées 3 et 4 (avec les dimensions), sans la famille ; la référence reste vide.', depuis: DEPUIS, ref: REF },
     { code: 'client_final', nom: 'Nom du client final', quoi: 'Le nom de personne imprimé après le numéro de commande n\'est recopié nulle part.', depuis: DEPUIS, ref: REF },

@@ -36,9 +36,11 @@ const TITRE = `FACTURE TVA WDT no | ${NUMERO} | Lieu de facturation : | Ville`;
 const RANGEE_BON = `Pour WZ: ${WZ} | Date de vente: | 14.01.2030`;
 const NIF = `NIF européen: ${TVA}`;
 const IBAN = 'FR00 0000 0000 0000 0000 0000 000';
-const ENTETE = ({ titre = TITRE, bon = [RANGEE_BON], nif = [NIF], monnaie = 'Monnaie : EUR | Cours :4,0000', adresse = ['Al. Exemple 1', 'BATIMENT EXEMPLE', '00-000 Ville'] } = {}) => [
-  titre, 'Date de facturation: | 15.01.2030', ...bon, 'Vendeur:', 'Acheteur:', 'VENDEUR EXEMPLE', 'CLIENT EXEMPLE', ...adresse, '00000 VILLE', ...nif, `NIP UE ${TVA_CLIENT}`,
-  'BANQUE EXEMPLE', IBAN, monnaie, 'Organisme FR000000_00XXXX',
+// Le vendeur et le client sont imprimés côte à côte : leurs rangées arrivent mêlées (nom du vendeur, nom du client, rue du vendeur, adresse du client, code postal du vendeur, code postal du client).
+const ENTETE = ({ titre = TITRE, bon = [RANGEE_BON], nif = [NIF], monnaie = 'Monnaie : EUR | Cours :4,0000', adresse = ['Al. Exemple 1', 'BATIMENT EXEMPLE', '00-000 Ville'], date = '15.01.2030',
+  vendeur = ['DAKO Exemple'], client = ['CLIENT EXEMPLE', '(CLIENT EX)'], codeClient = ['00000 VILLE'], nip = [`NIP UE ${TVA_CLIENT}`], banque = ['BANQUE EXEMPLE', IBAN], acheteur = ['Acheteur:'] } = {}) => [
+  titre, `Date de facturation: | ${date}`, ...bon, 'Vendeur:', ...acheteur, ...vendeur, ...client, ...adresse, ...codeClient, ...nif, ...nip,
+  ...banque, monnaie, 'Organisme FR000000_00XXXX',
   'N | Marchandise/Service | Avant | Remise% | Quantité | unité de | Prix | Valeur net', 'remise | mesure',
 ];
 // Un produit sur 4 rangées (base 100 € : 200,00 avant remise, 50,0 % de remise, 2 pièces à 100,00 = 200,00), son éco-contribution et le code dessous.
@@ -89,19 +91,55 @@ describe('U2. En-tête : numéro, date, totaux, échéance ; vendeur et client',
     assert.deepEqual([d.numero, d.lu.date, d.lu.echeance, d.lu.total_ht, d.lu.total_tva, d.lu.total_ttc, d.avoir], [NUMERO, '2030-01-15', '2030-02-15', 414, 0, 414, false]);
     assert.deepEqual([d.lu.fournisseur_tva, d.lu.siret, d.lu.siren, d.lu.destinataire.tva], [TVA, null, undefined, TVA_CLIENT]);
     assert.deepEqual([d.lu.adresse_fournisseur, d.lu.iban], ['Al. Exemple 1, 00-000 Ville', IBAN]);
-    assert.deepEqual([d.lu.destinataire.nom, d.lu.destinataire.adresse], [null, null], 'le nom et l\'adresse du client, mêlés à ceux du vendeur, ne sont pas devinés');
+    assert.deepEqual([d.lu.destinataire.nom, d.lu.destinataire.adresse], ['CLIENT EXEMPLE (CLIENT EX)', 'BATIMENT EXEMPLE, 00000 VILLE'], 'le nom et l\'adresse du client, démêlés de ceux du vendeur');
     const lu = await lire(FACTURE());
     assert.deepEqual([lu.ok, lu.appels.length, lu.regle_fournisseur, lu.scan.extraction.lecture, lu.scan.type_document], [true, 0, 'dako', 'code', 'facture']);
     assert.deepEqual([lu.scan.numero, lu.scan.date_facture, lu.scan.montant_ht, lu.scan.montant_tva, lu.scan.montant_ttc, lu.scan.extraction.echeance], [NUMERO, '2030-01-15', 414, 0, 414, '2030-02-15']);
     const f = lu.scan.extraction.fournisseur;
     assert.deepEqual([f.siren, f.siret, f.tva_ue, lu.scan.extraction.origine_identifiant], [null, null, TVA, 'tva_ue']);
     assert.equal(lu.scan.extraction.destinataire.siren, CLIENT, 'le client, par son n° de TVA');
+    assert.deepEqual([lu.scan.extraction.destinataire.nom, lu.scan.extraction.destinataire.adresse], ['CLIENT EXEMPLE (CLIENT EX)', 'BATIMENT EXEMPLE, 00000 VILLE']);
+    assert.equal(lu.scan.extraction.iban, IBAN);
     assert.deepEqual(lu.scan.extraction.avertissements, []);
   });
-  test('U2.2 adresse du vendeur : seulement sa rue et son code postal à la forme de son pays, chacun une fois ; sinon rien (jamais l\'adresse du client)', () => {
-    assert.equal(doc(FACTURE({ entete: ENTETE({ adresse: ['RUE EXEMPLE', '00-000 Ville'] }) })).lu.adresse_fournisseur, null);
-    assert.equal(doc(FACTURE({ entete: ENTETE({ adresse: ['Al. Exemple 1', 'ul. Autre 2', '00-000 Ville'] }) })).lu.adresse_fournisseur, null);
-    assert.doesNotMatch(String(doc().lu.adresse_fournisseur), /BATIMENT|00000 VILLE/);
+  test('U2.2 adresse du vendeur : sa rue et son code postal à la forme de son pays, jamais l\'adresse du client ; rue absente, en double, ou après le code postal : { documents: [] }', () => {
+    assert.doesNotMatch(String(doc().lu.adresse_fournisseur), /BATIMENT|00000 VILLE|CLIENT/);
+    rien(FACTURE({ entete: ENTETE({ adresse: ['RUE EXEMPLE', '00-000 Ville'] }) }), 'rue du vendeur d\'une autre forme');
+    rien(FACTURE({ entete: ENTETE({ adresse: ['Al. Exemple 1', 'ul. Autre 2', '00-000 Ville'] }) }), 'deux rues');
+    rien(FACTURE({ entete: ENTETE({ adresse: ['Al. Exemple 1', 'BATIMENT EXEMPLE'] }) }), 'code postal du vendeur absent');
+    rien(FACTURE({ entete: ENTETE({ adresse: ['00-000 Ville', 'BATIMENT EXEMPLE', 'Al. Exemple 1'] }) }), 'code postal avant la rue');
+  });
+  test('U2.5 client : nom (et sa suite entre parenthèses) puis adresse jusqu\'à son code postal ; vendeur et client mal séparés : { documents: [] } (jamais un champ vidé ou mal rangé)', () => {
+    assert.deepEqual(doc(FACTURE({ entete: ENTETE({ client: ['CLIENT EXEMPLE'] }) })).lu.destinataire, { nom: 'CLIENT EXEMPLE', adresse: 'BATIMENT EXEMPLE, 00000 VILLE', siret: null, siren: null, tva: TVA_CLIENT });
+    assert.equal(doc(FACTURE({ entete: ENTETE({ adresse: ['Al. Exemple 1', '00-000 Ville'] }) })).lu.destinataire.adresse, '00000 VILLE', 'sans rangée d\'adresse : le code postal seul');
+    rien(FACTURE({ entete: ENTETE({ vendeur: ['VENDEUR EXEMPLE'] }) }), 'la 1re rangée n\'est pas le nom du vendeur');
+    rien(FACTURE({ entete: ENTETE({ vendeur: [] }) }), 'nom du vendeur absent');
+    rien(FACTURE({ entete: ENTETE({ acheteur: [] }) }), '« Acheteur: » absent');
+    rien(FACTURE({ entete: ENTETE({ acheteur: ['Autre rangée', 'Acheteur:'] }) }), '« Acheteur: » pas juste sous « Vendeur: »');
+    rien(FACTURE({ entete: ENTETE({ client: [], adresse: ['Al. Exemple 1', '00-000 Ville'] }) }), 'une seule rangée pour le client (son code postal)');
+    rien(FACTURE({ entete: ENTETE({ codeClient: [] }) }), 'code postal du client absent');
+    rien(FACTURE({ entete: ENTETE({ codeClient: ['00000 VILLE', 'PAYS EXEMPLE'] }) }), 'une rangée après le code postal du client');
+    rien(FACTURE({ entete: ENTETE({ client: ['CLIENT EXEMPLE', '00001 AUTRE VILLE'] }) }), 'deux codes postaux français');
+    rien(FACTURE({ entete: ENTETE({ client: ['CLIENT EXEMPLE | SUITE'] }) }), 'rangée du client en deux cellules');
+  });
+  test('U2.6 n° de TVA du client absent, en double ou d\'une autre forme : { documents: [] }', () => {
+    rien(FACTURE({ entete: ENTETE({ nip: [] }) }), 'absent');
+    rien(FACTURE({ entete: ENTETE({ nip: [`NIP UE ${TVA_CLIENT}`, `NIP UE ${TVA_CLIENT}`] }) }), 'en double');
+    rien(FACTURE({ entete: ENTETE({ nip: ['NIP UE XX000000000'] }) }), 'autre forme');
+  });
+  test('U2.7 IBAN du vendeur : absent, d\'un autre pays, en double, ou un second IBAN ailleurs dans le document : { documents: [] } (jamais une facture lue sans IBAN)', () => {
+    rien(FACTURE({ entete: ENTETE({ banque: ['BANQUE EXEMPLE'] }) }), 'absent');
+    rien(FACTURE({ entete: ENTETE({ banque: ['BANQUE EXEMPLE', 'XX00 0000 0000 0000 0000 0000 0000'] }) }), 'autre pays');
+    rien(FACTURE({ entete: ENTETE({ banque: ['BANQUE EXEMPLE', 'IBAN: XX00000000000000000000000000'] }) }), 'autre pays, écrit collé');
+    rien(FACTURE({ entete: ENTETE({ banque: ['BANQUE EXEMPLE', IBAN, IBAN.replace(/000$/, '001')] }) }), 'deux IBAN français');
+    rien(FACTURE({ entete: ENTETE({ banque: ['BANQUE EXEMPLE', IBAN, 'XX00 0000 0000 0000 0000 0000 0000'] }) }), 'un IBAN français et un autre');
+    rien(FACTURE({ page2: [...PAGE2, 'XX00 0000 0000 0000 0000 0000 0000'] }), 'un second IBAN en page 2');
+    rien(FACTURE({ entete: ENTETE({ banque: [], adresse: ['Al. Exemple 1', 'BATIMENT EXEMPLE', '00-000 Ville'] }), page2: [...PAGE2, IBAN] }), 'IBAN ailleurs que sous le n° de TVA du vendeur');
+  });
+  test('U2.8 une date qui n\'existe pas (facture, vente ou paiement) : { documents: [] }', () => {
+    rien(FACTURE({ entete: ENTETE({ date: '31.02.2030' }) }), 'date de la facture');
+    rien(FACTURE({ entete: ENTETE({ bon: [RANGEE_BON.replace('14.01.2030', '00.01.2030')] }) }), 'date de vente');
+    rien(FACTURE({ pied: PIED({ payer: 'Total à payer: | 414,00 EUR | date de paiement : | 15.13.2030' }) }), 'date de paiement');
   });
   test('U2.3 aucun contact du vendeur n\'est imprimé : « cherché, rien d\'écrit » ; la personne qui signe n\'est jamais recopiée', async () => {
     assert.equal(doc().lu.contact_fournisseur, null);
@@ -160,12 +198,12 @@ describe('U3 à U5. Produit sur 4 rangées', () => {
     assert.deepEqual(d.imprimes.prix_catalogue, { 1: 200 });
     const lu = await lire(FACTURE());
     assert.deepEqual([lu.lignes[0].remise_pct, lu.lignes[0].prix_unitaire_ht, lu.scan.extraction.prix_catalogue], [50, 100, { 1: 200 }]);
-    // 199,99 × 0,615 = 122,99385 → 122,99 : gardé ; avec 123,05 imprimé : ni remise ni prix d'avant (le prix imprimé reste prouvé par la valeur).
-    const avec = (prix, total) => doc(FACTURE({ tableau: remplacer(TABLEAU, P2[0], P2[0].replace('100,00 | 0,0 | 1,00 | pc | 100,00 | 100,00', `199,99 | 38,5 | 1,00 | pc | ${prix} | ${prix}`)), pied: PIED({ total }) }));
-    const juste = avec('122,99', '436,99');
-    assert.deepEqual([juste.lu.lignes[2].remise_pct, juste.imprimes.prix_catalogue[3], juste.lu.lignes[2].prix_unitaire_ht], [38.5, 199.99, 122.99]);
-    const faussee = avec('123,05', '437,05');
-    assert.deepEqual([faussee.lu.lignes[2].remise_pct, faussee.imprimes.prix_catalogue[3], faussee.lu.lignes[2].prix_unitaire_ht], [undefined, undefined, 123.05]);
+    // 199,99 × 0,875 = 174,99125 → 174,99 : gardé ; avec 175,05 imprimé : ni remise ni prix d'avant (le prix imprimé reste prouvé par la valeur).
+    const avec = (prix, total) => doc(FACTURE({ tableau: remplacer(TABLEAU, P2[0], P2[0].replace('100,00 | 0,0 | 1,00 | pc | 100,00 | 100,00', `199,99 | 12,5 | 1,00 | pc | ${prix} | ${prix}`)), pied: PIED({ total }) }));
+    const juste = avec('174,99', '488,99');
+    assert.deepEqual([juste.lu.lignes[2].remise_pct, juste.imprimes.prix_catalogue[3], juste.lu.lignes[2].prix_unitaire_ht], [12.5, 199.99, 174.99]);
+    const faussee = avec('175,05', '489,05');
+    assert.deepEqual([faussee.lu.lignes[2].remise_pct, faussee.imprimes.prix_catalogue[3], faussee.lu.lignes[2].prix_unitaire_ht], [undefined, undefined, 175.05]);
   });
 });
 
