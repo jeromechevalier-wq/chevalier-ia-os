@@ -34,9 +34,16 @@ export function etatAvecVuePdf(etat, factureId, chemin, vue, limite = LIMITE_VUE
  * null (aucune mémoire, départ normal comme avant) quand il n'y a pas d'onglet, ou que c'est une PAGE (sa mémoire est partagée avec une liste : on n'y écrit rien).
  * L'état lu au montage est le point de départ ; chaque vue gardée le complète (seul cet écran écrit dans l'onglet tant qu'il est affiché).
  */
+// La dernière liste écrite, et pour quel onglet. La coque copie l'état de l'onglet AVANT que l'écran précédent s'arrête : entre deux sous-onglets du MÊME onglet, le dernier
+// signal de la facture quittée (écrit à son arrêt) arrive après cette copie. On repart donc de cette liste quand elle vient du même onglet ET que l'état copié en a déjà une
+// (un onglet fermé puis rouvert n'a plus de liste : départ normal). Vidée à l'arrêt du module (`oublierMemoirePdf`, déconnexion, changement d'espace).
+let derniere = null;   // { cle, pdf }
+export function oublierMemoirePdf() { derniere = null; }
+
 export function memoirePdfDuPoste(poste) {
   if (!poste || poste.page || typeof poste.garder !== 'function') return null;
   let etat = estObjet(poste.etat) ? poste.etat : {};
+  if (derniere && poste.cle && derniere.cle === poste.cle && Array.isArray(etat.pdf)) etat = { ...etat, pdf: derniere.pdf };
   return {
     lire(factureId, chemin) {
       try { return lireVuePdf(etat, factureId, chemin); } catch (e) { console.warn('PDF : vue gardée illisible', e?.name); return null; }
@@ -46,6 +53,7 @@ export function memoirePdfDuPoste(poste) {
         const neuf = etatAvecVuePdf(etat, factureId, chemin, vue);
         poste.garder(neuf);
         etat = neuf;
+        derniere = { cle: poste.cle, pdf: neuf.pdf };
       } catch (e) { console.warn('PDF : vue non gardée', e?.name); }
     },
   };

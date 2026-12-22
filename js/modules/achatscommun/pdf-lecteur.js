@@ -38,7 +38,7 @@ function chargerPdfjs() {
  * `retablirPosition()` (A9, D6) : un élément retiré puis reposé dans la page perd sa position de défilement ; la fiche l'appelle après chaque redessin : même page, même zoom, même endroit.
  * A16 (22/12/2026), deux options facultatives (sans elles RIEN ne change : Courrier, Prévisionnel) :
  *  - `vueDepart` { page, zoom, gauche, haut } : la vue laissée la dernière fois (onglet quitté puis repris). Validée contre le document (`vueGardeeValide`) ; valide, elle est appliquée APRÈS la
- *    mise en page et l'emporte sur l'ouverture à la page du numéro ; invalide (page disparue, zoom hors bornes), départ normal.
+ *    mise en page et l'emporte sur l'ouverture à la page du numéro, pas sur une ligne choisie ; invalide (page disparue, zoom hors bornes), départ normal.
  *  - `surVue(vue)` : appelé quand la page, le zoom ou la position changent, une fois le PDF affiché (jamais pendant le chargement) ; en fin de geste (défilement : après une courte pause),
  *    et une dernière fois à l'arrêt s'il restait un changement non signalé.
  * Renvoie { element, arreter, poserReperes, retablirPosition }.
@@ -264,8 +264,9 @@ export function creerZonePdf({ chemin, lienPdf, nom = { zone: 'Facture en PDF', 
       if (vueEnAttente) {
         Promise.all(prets).then(() => {
           if (!a || !vueEnAttente || signature !== `${largeur}x${hauteur}x${zoom}`) return;
-          const v = vueEnAttente; vueEnAttente = null; ouvrirApres = null;
-          requestAnimationFrame(() => { if (a) appliquerVue(v); });
+          // Une ligne choisie pendant le chargement (pose avec ouverture) passe APRÈS la vue gardée : elle l'emporte (relecture Fable de la PR 1335).
+          const v = vueEnAttente; const o = ouvrirApres; vueEnAttente = null; ouvrirApres = null;
+          requestAnimationFrame(() => { if (!a) return; appliquerVue(v); if (o) allerA(o); });
         });
         return;
       }

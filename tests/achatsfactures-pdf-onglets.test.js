@@ -2,7 +2,7 @@
 import { describe, test } from 'node:test'
 import { expect } from './_expect-achatsfactures.js'
 import { vueGardeeValide, ZOOM_MIN, ZOOM_MAX } from '../js/modules/achatscommun/pdf-deplacement.js'
-import { lireVuePdf, etatAvecVuePdf, memoirePdfDuPoste, LIMITE_VUES_PDF } from '../js/modules/achatsfactures/memoire-pdf-onglet.js'
+import { lireVuePdf, etatAvecVuePdf, memoirePdfDuPoste, oublierMemoirePdf, LIMITE_VUES_PDF } from '../js/modules/achatsfactures/memoire-pdf-onglet.js'
 
 const VUE = { page: 2, zoom: 2, gauche: 120, haut: 900 }
 
@@ -103,5 +103,29 @@ describe('G7 la mémoire du PDF ne touche pas au reste de l’onglet', () => {
     try { m.garder('f1', 'f1.pdf', VUE) } finally { console.warn = avertir }
     expect(messages.length).toBe(1)
     expect(m.lire('f1', 'f1.pdf')).toBe(null)
+  })
+})
+
+describe('G2 deux sous-onglets du même onglet : la copie de l’état faite par la coque avant l’arrêt de la facture quittée', () => {
+  test('G2 la facture suivante repart de la DERNIÈRE liste écrite pour cet onglet, pas de la copie plus vieille', () => {
+    oublierMemoirePdf()
+    const copieVieille = { pdf: [{ id: 'f100', chemin: 'f100.pdf', page: 1, zoom: 1, gauche: 0, haut: 0 }] }
+    const ecrits = []
+    const f100 = memoirePdfDuPoste({ cle: 'fournisseur:fo1', etat: copieVieille, garder: (e) => ecrits.push(e) })
+    // La coque a déjà copié l'état pour F-101 ; puis F-100 s'arrête et écrit sa dernière vue.
+    const posteF101 = { cle: 'fournisseur:fo1', etat: copieVieille, garder: (e) => ecrits.push(e) }
+    f100.garder('f100', 'f100.pdf', VUE)
+    const f101 = memoirePdfDuPoste(posteF101)
+    expect(f101.lire('f100', 'f100.pdf')).toEqual(VUE)
+    f101.garder('f101', 'f101.pdf', { page: 2, zoom: 1, gauche: 0, haut: 0 })
+    expect(lireVuePdf(ecrits.at(-1), 'f100', 'f100.pdf')).toEqual(VUE)   // la vue de F-100 n'est pas réécrite par la copie vieille
+  })
+  test('G4 un autre onglet, ou un onglet rouvert (état sans liste), ne reprend pas la dernière liste', () => {
+    oublierMemoirePdf()
+    memoirePdfDuPoste({ cle: 'fournisseur:fo1', etat: {}, garder() {} }).garder('f100', 'f100.pdf', VUE)
+    expect(memoirePdfDuPoste({ cle: 'fournisseur:fo2', etat: { pdf: [] }, garder() {} }).lire('f100', 'f100.pdf')).toBe(null)
+    expect(memoirePdfDuPoste({ cle: 'fournisseur:fo1', etat: null, garder() {} }).lire('f100', 'f100.pdf')).toBe(null)
+    oublierMemoirePdf()
+    expect(memoirePdfDuPoste({ cle: 'fournisseur:fo1', etat: { pdf: [] }, garder() {} }).lire('f100', 'f100.pdf')).toBe(null)
   })
 })

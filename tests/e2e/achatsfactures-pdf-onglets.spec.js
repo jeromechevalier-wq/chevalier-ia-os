@@ -164,6 +164,26 @@ test('G1 page, zoom et position gardés en changeant d’onglet', async ({ page 
   await memeVue(page, vue, 'retour dans l’onglet');
   expect(fichiers.n, 'le PDF est relu au retour (l’écran est remonté)').toBe(lus + 1);
   await capturer(page, 'G1-retour-meme-vue');
+  // Relecture Fable (PR 1335) : vue gardée PUIS ligne choisie → le lecteur va au cadre (le zoom reste) ; départ et retour : c'est la vue du cadre qui revient.
+  await poserVue(page, { n: 3, pourcent: 200 });
+  await allerA(page, 'achatsfactures/fournisseur/fo2/v3');
+  await factureAffichee(page, 'F-102');
+  await onglet(page, 'Fournisseur A').click();
+  await factureAffichee(page, 'F-100');
+  await expect(numeroDePage(page)).toHaveText('Page 3 sur 3');
+  await expect(zoomTexte(page)).toHaveText('200 %');
+  await page.locator('[data-bloc="lignes"] tbody tr[data-ligne="2"] td').first().click();
+  await expect(page.locator('[data-role="colonne-pdf"] .pdf-repere')).toHaveCount(1);
+  await expect(page.locator('[data-role="colonne-pdf"] .pdf-repere')).toBeVisible();
+  await expect(numeroDePage(page)).toHaveText('Page 2 sur 3');
+  await expect(zoomTexte(page)).toHaveText('200 %');
+  await attendreCalme(page, 400, 3000);
+  const vueCadre = { ...(await position(page)), page: 'Page 2 sur 3', zoom: '200 %' };
+  await allerA(page, 'achatsfactures/fournisseur/fo2/v3');
+  await factureAffichee(page, 'F-102');
+  await onglet(page, 'Fournisseur A').click();
+  await factureAffichee(page, 'F-100');
+  await memeVue(page, vueCadre, 'vue du cadre retrouvée');
 });
 
 test('G2 deux factures du même onglet : chacune sa vue', async ({ page }) => {
@@ -186,6 +206,19 @@ test('G2 deux factures du même onglet : chacune sa vue', async ({ page }) => {
   await sousOnglet(page, 'v2').click();
   await factureAffichee(page, 'F-101');
   await memeVue(page, vue101, 'F-101 retrouvée');
+  // Relecture Fable (PR 1335) : le DERNIER défilement de F-100, suivi tout de suite (sans attendre de calme) d'un clic sur l'autre sous-onglet, n'est pas perdu.
+  await sousOnglet(page, 'v1').click();
+  await factureAffichee(page, 'F-100');
+  const derniere = await page.locator('[data-role="pdf-defilement"]').evaluate((c) => new Promise((ok) => {
+    c.scrollTop = Math.max(0, c.scrollTop - 150);
+    requestAnimationFrame(() => ok({ haut: Math.round(c.scrollTop), gauche: Math.round(c.scrollLeft) }));
+  }));
+  await sousOnglet(page, 'v2').click();
+  await factureAffichee(page, 'F-101');
+  await sousOnglet(page, 'v1').click();
+  await factureAffichee(page, 'F-100');
+  await expect(zoomTexte(page)).toHaveText('200 %');
+  await expect.poll(async () => { const p = await position(page); return Math.abs(p.haut - derniere.haut) <= 3 && Math.abs(p.gauche - derniere.gauche) <= 3; }, { message: 'dernier défilement de F-100 gardé' }).toBe(true);
 });
 
 test('G3 onglet d’un chantier et onglet d’un fournisseur sans fiche (qui remplace la facture ouverte seule)', async ({ page }) => {
