@@ -147,6 +147,107 @@ export default {
       "depuis": "2026-12-13"
     },
     {
+      "id": "dmbp",
+      "nom": "DMBP",
+      "reconnu_par": [
+        "SIREN 508 102 159"
+      ],
+      "lecture_par_code": true,
+      "consigne_ia": [
+        "Le n° de TVA imprimé sur la rangée du titre « Facture … du … » est celui du CLIENT ; le n° de TVA et le SIREN du vendeur sont dans le pied de page.",
+        "Chaque rangée « … - ATC … - BON <numéro> du jj/mm/aaaa - … » ouvre un bon ; « Chantier : … » qui la suit est le texte de chantier de ce bon. « Réf. document : … » n'est pas un bon.",
+        "Dans chaque ligne, la quantité est la colonne avant l'unité (UV), jamais la colonne « NOMBRE » ; les rangées « Dont éco-contribution … » ne sont pas des lignes.",
+        "Le montant de gestion imprimé dans le pied de page (rangée « … | TAUX | … ») est une ligne à part, comprise dans le total HT."
+      ],
+      "regles": [
+        {
+          "code": "reconnaissance",
+          "nom": "Reconnaissance",
+          "quoi": "Reconnu seulement par son SIREN (lu, ou écrit comme un numéro isolé), jamais par son nom.",
+          "depuis": "2026-12-22",
+          "ref": "PR F1"
+        },
+        {
+          "code": "lecture_par_code",
+          "nom": "Lecture par le code",
+          "quoi": "Lues par le code, sans IA, si son SIREN est dans ses mentions du pied ; mise en page inconnue ou lignes qui ne font pas le total HT : lecture commune.",
+          "depuis": "2026-12-22",
+          "ref": "PR F1"
+        },
+        {
+          "code": "nom_fixe",
+          "nom": "Nom du fournisseur",
+          "quoi": "Le fournisseur est toujours écrit de la même façon, avec son SIREN ; le n° de TVA du titre est celui du client, celui du vendeur est lu dans le pied.",
+          "depuis": "2026-12-22",
+          "ref": "PR F1"
+        },
+        {
+          "code": "colonnes",
+          "nom": "Colonnes d'une ligne",
+          "quoi": "Code, nombre, désignation, quantité, unité, prix, montant, code TVA ; la quantité est celle de la colonne avant l'unité ; le taux vient du code TVA du pied.",
+          "depuis": "2026-12-22",
+          "ref": "PR F1"
+        },
+        {
+          "code": "designation_suite",
+          "nom": "Désignation sur plusieurs rangées",
+          "quoi": "Les rangées sans chiffres sous une ligne sont la suite de sa désignation ; « Dont éco-contribution … » et les paragraphes d'information n'y entrent jamais.",
+          "depuis": "2026-12-22",
+          "ref": "PR F1"
+        },
+        {
+          "code": "remise",
+          "nom": "Remise",
+          "quoi": "Une remise (montant négatif) est une ligne telle qu'imprimée ; elle reste dans le total, sans quantité ni prix, hors des prix d'articles.",
+          "depuis": "2026-12-22",
+          "ref": "PR F1"
+        },
+        {
+          "code": "livraison",
+          "nom": "Livraison et participation",
+          "quoi": "Les lignes de livraison et de participation sont hors articles, mais leur quantité et leur prix imprimés sont montrés dans Qté et Prix.",
+          "depuis": "2026-12-22",
+          "ref": "PR F1"
+        },
+        {
+          "code": "gestion_pied",
+          "nom": "Montant de gestion en pied",
+          "quoi": "Le montant de gestion imprimé dans le pied de page est une ligne à part, comptée une seule fois, placée en dernier, comprise dans le total HT, pas un article.",
+          "depuis": "2026-12-22",
+          "ref": "PR F1"
+        },
+        {
+          "code": "bons",
+          "nom": "Bons de livraison",
+          "quoi": "Chaque rangée « … - BON <numéro> du jj/mm/aaaa - … » ouvre un bon (6 ou 10 chiffres) ; « Chantier : … » est son texte de chantier, jamais une affectation.",
+          "depuis": "2026-12-22",
+          "ref": "PR F1"
+        },
+        {
+          "code": "cadres_bons",
+          "nom": "Cadres jaunes des bons",
+          "quoi": "Le bon est surligné sur sa rangée, et son texte de chantier sur la rangée d'après ; « Réf. document : … » n'est jamais un bon.",
+          "depuis": "2026-12-22",
+          "ref": "PR F1"
+        },
+        {
+          "code": "total_coupe",
+          "nom": "Total coupé en deux",
+          "quoi": "Un total que le PDF sort en deux morceaux (« 1 | 000,00 ») est recollé.",
+          "depuis": "2026-12-22",
+          "ref": "PR F1"
+        },
+        {
+          "code": "consigne_ia",
+          "nom": "Consigne à l'IA",
+          "quoi": "Quand l'IA lit ses factures, elle reçoit une consigne propre : n° de TVA du client, bons, quantité, montant de gestion du pied.",
+          "depuis": "2026-12-22",
+          "ref": "PR F1"
+        }
+      ],
+      "depuis": "2026-12-22"
+    },
+    {
       "id": "durance",
       "nom": "Durance Béton",
       "reconnu_par": [
