@@ -54,7 +54,10 @@ const jourMois = (iso) => { const m = /^\d{4}-(\d{2})-(\d{2})/.exec(String(iso ?
 // Le libellé du texte lu sur le bon : « Chantier » par défaut ; un fournisseur dont ce texte n'est pas toujours un chantier le dit dans le bon (`libelle_chantier`, ex. « Réf »), lu tel quel.
 const libelleChantier = (b) => (typeof b.libelle_chantier === 'string' && /^[\p{L} ]{1,20}$/u.test(b.libelle_chantier.trim()) ? b.libelle_chantier.trim() : 'Chantier');
 // Une livraison SANS numéro imprimé (type « LIV », fournisseur dont chaque rangée datée ouvre une livraison) : « Livraison du jj/mm · Lieu : … », jamais le numéro fabriqué (dessin validé du 22/12/2026).
-export const titreBon = (b) => (b.type === 'LIV'
+// Un bloc de facture d'intérim (type « INT » : une personne pour une semaine) : « NOM PRÉNOM · semaine AAAA.SS · Chantier : … », jamais « BL n° … » ; sans nom lu, son numéro seul.
+const texteLu = (v) => (typeof v === 'string' ? v.trim() : '');
+export const nomDuBloc = (b) => (texteLu(b.interimaire) ? [texteLu(b.interimaire), texteLu(b.semaine) ? `semaine ${texteLu(b.semaine)}` : null].filter(Boolean).join(' · ') : String(b.numero));
+export const titreBon = (b) => (b.type === 'INT' ? [nomDuBloc(b), texteLu(b.interimaire) && b.chantier ? `${libelleChantier(b)} : ${b.chantier}` : null] : b.type === 'LIV'
   ? [jourMois(b.date) ? `Livraison du ${jourMois(b.date)}` : 'Livraison', b.chantier ? `${libelleChantier(b)} : ${b.chantier}` : null]
   : [`${b.type === 'AV' ? 'Retour' : 'BL'} n° ${b.numero}`, jourMois(b.date), b.chantier ? `${libelleChantier(b)} : ${b.chantier}` : null]).filter(Boolean).join(' · ');
 
