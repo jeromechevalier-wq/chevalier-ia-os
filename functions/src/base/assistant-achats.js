@@ -58,6 +58,7 @@ import { ETATS_DISCUSSION, ETATS_DISCUSSION_EN_COURS, ETATS_EN_COURS, libelleEta
 import { COLONNES_SURCOUT_FOURNISSEURS, COLONNES_SURCOUT_MOIS, RAISONS_SURCOUT_FOURNISSEUR, lireSurcoutFournisseur, montantsFournisseur, raisonsFournisseur, moisDuGraphique, etapesSurcoutFournisseur } from '../../partage/achats-surcout-fournisseurs.js';
 import { verifierContenu, TAILLE_MAX_OCTETS, TAILLE_MIN_OCTETS, DELAI_MS, MESSAGE_INCERTAIN, MESSAGES as MESSAGES_UPLOAD, erreurDoublon, issueAjout, MESSAGE_DEJA_CONNUE } from '../../partage/achats-upload.js';
 import { lireHistoriqueAssistant } from './historique-facture.js';
+import { etatContact, explicationContact } from '../../partage/achats-contact-lu.js';
 import { PHRASE_HISTORIQUE_FACTURE_ABSENT, PHRASE_HISTORIQUE_FACTURE_PANNE, PHRASE_AUCUNE_LECTURE, ligneHistorique, ligneTotal, dateHistorique } from '../../partage/achats-historique-facture.js';
 
 export const MESSAGE_ACCES_REFUSE = 'Accès à la base refusé.';
@@ -128,6 +129,11 @@ export const COLONNES_FACTURE = ['id', 'chantier_id', 'fournisseur', 'numero', '
   'iban_normalise', 'etablissement_id', 'type_document', 'lignes_etat', 'lignes_somme_ht'];
 /** Jamais rendus à l'assistant : l'analyse brute du PDF, le chemin du fichier, les alertes figées à la décision.
  * L'identité de la personne qui a décidé (decide_par) était cachée aussi : Jérôme a levé ce garde-fou le 28/11/2026 (« Oui, montre ») ; elle est rendue (decidePar). */
+/** B3 : { contactFournisseur: { nom, fonction, telephone, email } } quand il est lu ; sinon { contactFournisseur: null, contactFournisseurExplication } (même phrase que l'écran : pas écrit, ou pas cherché). */
+export function contactLuRendu(extraction) {
+  const { etat, contact } = etatContact(extraction);
+  return etat === 'lu' ? { contactFournisseur: contact } : { contactFournisseur: null, contactFournisseurExplication: explicationContact(etat) };
+}
 export const COLONNES_JAMAIS_RENDUES = Object.freeze(['extraction', 'fichier_path', 'alertes_a_la_decision']);
 export const COLONNES_LIEES = ['id', 'statut', 'numero', 'numero_normalise', 'montant_ttc', 'montant_ht', 'type_document', 'date_facture', 'fournisseur', 'fournisseur_siren', 'iban_normalise', 'etablissement_id', 'date_decision'];
 /** « Même contenu » : les lignes des voisines de même total (référence, désignation, quantité, montant), 80 factures par requête, lues page par page (la porte rend 1 000 lignes au plus par lecture) ; au-delà de 5 pages, contrôle gris. */
@@ -1029,6 +1035,8 @@ export function creerAssistantAchats({
         // Fournisseur d'un autre pays de l'UE (pas de SIREN) : son n° de TVA ; l'origine d'un identifiant lu ailleurs que sur un SIRET écrit (mentions légales, n° de TVA) : même lecture que l'écran.
         ...(tvaUeDe(f.extraction) ? { tvaUe: tvaUeDe(f.extraction) } : {}), ...(f.extraction?.origine_identifiant ? { origineIdentifiant: f.extraction.origine_identifiant } : {}),
         ...(etat ? { siren: etat.fournisseur_siren_affiche ?? null, siret: etat.fournisseur_siret_affiche ?? null, corrigee: etat.lecture_corrigee === true } : {}),
+        // B3 : le contact du fournisseur lu sur la facture (`extraction` n'est jamais rendue : ce champ est ajouté à la main), ou null avec la phrase de l'écran.
+        ...contactLuRendu(f.extraction),
       },
       // M16 : les corrections en vigueur (champ, valeur lue par l'IA, valeur corrigée, qui, quand, par où) ; liste vide si rien n'est corrigé.
       corrections,
