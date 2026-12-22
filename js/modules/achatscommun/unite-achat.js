@@ -17,6 +17,8 @@ const cleUnite = (t) => String(t ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '')
  */
 const TABLE = Object.freeze({
   u: 'unité', un: 'unité', uni: 'unité', unit: 'unité', unite: 'unité', unites: 'unité', pce: 'unité', pces: 'unité', pc: 'unité', pcs: 'unité', ea: 'unité',
+  // 147 (22/12/2026) : « Piè » (pièce) imprimé par un fournisseur lu par le code, comme « pce ».
+  pie: 'unité', piece: 'unité', pieces: 'unité',
   kg: 'kg', kil: 'kg', kilo: 'kg', kilos: 'kg',
   m: 'm', ml: 'm',
   m2: 'm²', m3: 'm³',
@@ -84,12 +86,13 @@ export const LONGUEUR_MAX_UNITE = 30;
 export function normaliserUnite(t) {
   const x = String(t ?? '').replace(/²/g, '2').replace(/³/g, '3').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
     .replace(/œ/g, 'oe').replace(/æ/g, 'ae').replace(/[^a-z0-9]+/g, ' ').trim().replace(/ /g, '');
-  if (['u', 'un', 'unite', 'unites', 'pce', 'pces', 'piece', 'pieces', 'pc', 'pcs', 'ea'].includes(x)) return 'u';
+  // 147 (22/12/2026) : « pie » (Piè imprimé) et « uni » = u, « kil » = kg, comme normaliser_unite de la base depuis 147.
+  if (['u', 'un', 'unite', 'unites', 'pce', 'pces', 'piece', 'pieces', 'pc', 'pcs', 'ea', 'pie', 'uni'].includes(x)) return 'u';
   if (['m', 'metre', 'metres'].includes(x)) return 'm';
   if (['ml', 'metrelineaire', 'metreslineaires'].includes(x)) return 'ml';
   if (['m2', 'metrecarre', 'metrescarres'].includes(x)) return 'm2';
   if (['m3', 'metrecube', 'metrescubes'].includes(x)) return 'm3';
-  if (['kg', 'kilo', 'kilos', 'kilogramme', 'kilogrammes'].includes(x)) return 'kg';
+  if (['kg', 'kilo', 'kilos', 'kilogramme', 'kilogrammes', 'kil'].includes(x)) return 'kg';
   if (['t', 'tonne', 'tonnes'].includes(x)) return 't';
   if (['l', 'litre', 'litres'].includes(x)) return 'l';
   if (['sac', 'sacs'].includes(x)) return 'sac';
