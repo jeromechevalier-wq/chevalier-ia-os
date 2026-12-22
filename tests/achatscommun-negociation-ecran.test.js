@@ -3,8 +3,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  SEUIL_PETITE_HAUSSE, LOT_ACCEPTER_MAX, TEXTES_ECRAN, deuxChiffres, ligneChiffreCours, ligneChiffreAutres, partagerADecider, trierADecider, actionDuMoment, etapesNegociation, filArticle,
-  scoreNegociation, texteGagne, libelleBouton, lotPetites, corpsAccepterHausses, libelleAccepter, confirmationAccepter, phraseRefusAccepter, textePourcent, pourcentHausse, etatArticle,
+  TEXTES_ECRAN, deuxChiffres, ligneChiffreCours, ligneChiffreAutres, resumerADecider, trierADecider, actionDuMoment, etapesNegociation, filArticle,
+  scoreNegociation, texteGagne, libelleBouton, textePourcent, pourcentHausse, etatArticle,
   TEXTES_CARTE_FICHE, resumeCarteFiche,
 } from '../js/modules/achatscommun/negociation-fournisseur-ecran.js';
 import { sommeHausse } from '../js/modules/achatscommun/hausse-an.js';
@@ -41,30 +41,32 @@ test('NG-4 les lignes grises sous les chiffres', () => {
   assert.equal(ligneChiffreAutres(0), 'aucune hausse à décider');
 });
 
-test('NG-5 le tri : Perdu / an décroissant, égalité par nom, sans calcul en bas ; petites = moins de 50 € (49,99 petite, 50 grosse)', () => {
+test('NG-5 le tri : toutes les hausses ensemble, Perdu / an décroissant, égalité par nom, sans calcul en bas ; aucune part « petites » (22/12/2026)', () => {
   const l = [P('Zeta', 40), P('Alpha', 40), P('Gros', 600), P('Sans', null), P('Limite', 50), P('Presque', 49.99)];
-  assert.deepEqual(trierADecider(l).map((x) => x.nom), ['Gros', 'Limite', 'Presque', 'Alpha', 'Zeta', 'Sans']);
-  const p = partagerADecider(l);
-  assert.equal(SEUIL_PETITE_HAUSSE, 50);
-  assert.deepEqual(p.listePetites.map((x) => x.nom).sort(), ['Alpha', 'Presque', 'Zeta']);
-  assert.equal(p.grosses, 2); assert.equal(p.sans, 1); assert.equal(p.principal.at(-1).nom, 'Sans');
-  assert.equal(Math.round(p.totalPetites * 100) / 100, 129.99);
+  const ordre = ['Gros', 'Limite', 'Presque', 'Alpha', 'Zeta', 'Sans'];
+  assert.deepEqual(trierADecider(l).map((x) => x.nom), ordre);
+  const p = resumerADecider(l);
+  assert.deepEqual(p.lignes.map((x) => x.nom), ordre);
+  assert.deepEqual(Object.keys(p).sort(), ['lignes', 'nb', 'sans', 'total']);
+  assert.equal(p.nb, 6); assert.equal(p.sans, 1);
+  assert.equal(Math.round(p.total * 100) / 100, 779.99);
+  assert.deepEqual(resumerADecider([]), { nb: 0, sans: 0, lignes: [], total: 0 });
 });
 
 test('NG-6 « À faire maintenant » : relancer > décider > contacter > noter sa réponse > rien', () => {
   const art = (o) => ({ nom: 'Ciment', contacte: true, aRelancer: false, jours: 5, nouvelleJours: 3, relanceLe: jour(4), ...o });
-  const decider = partagerADecider([P('Gros', 600), P('Petit', 20)]);
+  const decider = resumerADecider([P('Gros', 600), P('Petit', 20)]);
   assert.equal(actionDuMoment({ articles: [art({ aRelancer: true, nouvelleJours: 9 })], decider }).cle, 'relancer');
   assert.equal(actionDuMoment({ articles: [art()], decider }).cle, 'decider');
-  assert.equal(actionDuMoment({ articles: [art({ contacte: false })], decider: partagerADecider([]) }).cle, 'contacter');
-  assert.equal(actionDuMoment({ articles: [art()], decider: partagerADecider([]) }).cle, 'noter');
-  assert.equal(actionDuMoment({ articles: [], decider: partagerADecider([]) }).cle, 'rien');
-  assert.equal(actionDuMoment({ articles: [art({ aRelancer: null })], decider: partagerADecider([]) }).cle, 'noter', 'journal illisible : jamais « relance »');
+  assert.equal(actionDuMoment({ articles: [art({ contacte: false })], decider: resumerADecider([]) }).cle, 'contacter');
+  assert.equal(actionDuMoment({ articles: [art()], decider: resumerADecider([]) }).cle, 'noter');
+  assert.equal(actionDuMoment({ articles: [], decider: resumerADecider([]) }).cle, 'rien');
+  assert.equal(actionDuMoment({ articles: [art({ aRelancer: null })], decider: resumerADecider([]) }).cle, 'noter', 'journal illisible : jamais « relance »');
   assert.equal(actionDuMoment({ articles: [], decider: null }).cle, 'inconnu', 'statuts non lus : on ne dit pas « rien à faire »');
 });
 
 test('NG-7 la barre des 4 étapes : une seule jaune, des mots pour le lecteur d’écran', () => {
-  const decider = partagerADecider([P('Gros', 600)]);
+  const decider = resumerADecider([P('Gros', 600)]);
   const action = actionDuMoment({ articles: [], decider });
   const e = etapesNegociation({ articles: [], decider, gagne: { lu: true, valeur: 0, vide: true }, action });
   assert.equal(e.length, 4);
@@ -109,17 +111,17 @@ test('NG-10 le bouton de la note', () => {
   assert.equal(libelleBouton(r, new Map([[1, '104'], [2, '5']])), 'Enregistrer et fermer 2 négociations');
 });
 
-test('NG-15 « Accepter les N » : lot de 25 au plus, corps de la porte, phrases, refus avec le nom de l’article', () => {
-  assert.equal(LOT_ACCEPTER_MAX, 25);
-  const trente = Array.from({ length: 30 }, (_, i) => P(`P${i}`, 10));
-  const { lot, reste } = lotPetites(trente);
-  assert.equal(lot.length, 25); assert.equal(reste, 5);
-  assert.equal(libelleAccepter(25, 5), 'Accepter les 25 premières'); assert.equal(libelleAccepter(6), 'Accepter les 6'); assert.equal(libelleAccepter(1), 'Accepter la hausse');
-  assert.deepEqual(corpsAccepterHausses([P('A', 5)]), { hausses: [{ article_fournisseur_id: 'id-A', date_prix_dernier: '2026-12-01', prix_dernier: 10 }] });
-  const c = confirmationAccepter(6, 220); assert.doesNotMatch(c.texte + c.titre, /Annuler/); assert.match(ns(c.texte), /220 €/);
-  const noms = new Map([['id-A', 'Ciment 35 kg']]);
-  assert.equal(phraseRefusAccepter({ code: 'prix_change', detail: { article_fournisseur_id: 'id-A' } }, noms), 'Le prix de « Ciment 35 kg » a changé depuis l’affichage : relis-le.');
-  assert.equal(phraseRefusAccepter({ code: 'prix_change', message: 'Phrase de la porte.', detail: { article_fournisseur_id: 'inconnu' } }, noms), 'Phrase de la porte.');
+test('NG-15 « À faire maintenant » compte toutes les hausses ensemble, jamais « petite » ni « grosse » (22/12/2026)', () => {
+  const dire = (...montants) => { const a = actionDuMoment({ articles: [], decider: resumerADecider(montants.map((m, i) => P(`P${i}`, m))) }); return [a.phrase, ns(a.ligne)]; };
+  assert.deepEqual(dire(600, 20), ['À faire maintenant : décide les 2 hausses', 'Elles font 620 € par an en tout. Ensuite, un seul appel pour tout.']);
+  assert.deepEqual(dire(20), ['À faire maintenant : décide la hausse', 'Elle fait 20 € par an. Ensuite, un seul appel pour tout.']);
+  assert.deepEqual(dire(600, 20, null), ['À faire maintenant : décide les 3 hausses', 'Elles font 620 € par an en tout (1 sans montant calculé). Ensuite, un seul appel pour tout.']);
+  assert.deepEqual(dire(null, null), ['À faire maintenant : décide les 2 hausses', 'Aucun montant n’a pu être calculé pour ces hausses.']);
+  assert.deepEqual(dire(null), ['À faire maintenant : décide la hausse', 'Aucun montant n’a pu être calculé pour cette hausse.']);
+  for (const fichier of ['negociation-fournisseur-ecran.js', 'negociation-fournisseur-simple-vue.js']) {
+    const code = readFileSync(new URL(`../js/modules/achatscommun/${fichier}`, import.meta.url), 'utf8');
+    assert.doesNotMatch(code, /accepter-les-n|nf-petites|accepterHausses|petite hausse|grosses? hausses?/, fichier);
+  }
 });
 
 test('NG-11 pourcentage : rouge dès 5 % (la règle de Prix et hausses)', () => {
