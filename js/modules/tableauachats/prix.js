@@ -2,6 +2,7 @@
 // Tout est recalculé ici à partir des lignes de v_td_prix_lignes FILTRÉES (période, chantier, fournisseur, agence), avec les règles de la vue
 // v_td_prix_evolution (migration 029) : prix d'un jour = moyenne pondérée par les quantités, variation seulement avec 2 dates,
 // « peu de données » sous 3 achats. La vue v_td_prix_evolution ne donne que les attributs de l'article (référence, désignation, rapprochement).
+import { correspondSaisie, exact } from '../crm/recherche-texte.js';
 import { normaliser, dateJourFichier } from './filtrage.js';
 import { trier } from './tri.js';
 import { chiffresCourbe, chiffresPrix } from '../achatscommun/courbe-prix.js';
@@ -213,10 +214,7 @@ export function trierArticles(articles, tri = TRI_DEFAUT) {
 
 /** Recherche sans casse ni accents sur la désignation, la référence et le fournisseur. Tous les mots doivent s'y trouver ; « HA10 » trouve aussi « HA 10 ». */
 export function correspond(a, recherche) {
-  const mots = normaliser(recherche).split(' ').filter(Boolean)
-  if (mots.length === 0) return true
-  const foin = normaliser(`${a.designation} ${a.reference_fournisseur} ${a.fournisseur}`), colle = foin.replace(/ /g, '')
-  return mots.every((m) => foin.includes(m) || colle.includes(m))
+  return correspondSaisie(recherche, [a.designation, exact(a.reference_fournisseur), a.fournisseur], { colle: 'espaces' })
 }
 
 /** AFFICHAGE seulement : en dessous de 0,05 %, la colonne « Var. » (premier -> dernier prix) s'écrit « = 0 % ». Cela ne décide PAS d'une hausse (131 : plus aucun seuil). */

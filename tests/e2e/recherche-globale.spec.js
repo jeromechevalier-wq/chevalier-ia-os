@@ -73,6 +73,32 @@ test('15 les points d’un sigle ne comptent pas : « xyz » trouve « X.Y.Z. »
   await capture('15-sigle-avec-points', liste(page));
 });
 
+test('16 la même règle dans la recherche propre à chaque liste : Organisations et Personnes (par leur organisation)', async ({ page }) => {
+  await creerOrganisation('o1', { nom: 'X.Y.Z. Négoce', ville: 'Manosque' });
+  await creerOrganisation('o2', { nom: 'XYZ Toiture', ville: 'Manosque' });
+  await creerOrganisation('o3', { nom: 'Lot Neutre', ville: 'Manosque' });
+  await creerPersonne('p1', { nom: 'Léa Fictive', organisationId: 'o1', emails: [{ valeur: 'lea@exemple.fr', type: 'travail' }] });
+  await creerPersonne('p2', { nom: 'Hugo Inventé', organisationId: 'o3', emails: [{ valeur: 'hugo@exemple.fr', type: 'travail' }] });
+  await connecter(page, JEROME);
+  const vue = page.locator('#vue, main').first();
+  const saisir = (texte) => vue.locator('input[type="search"]').first().fill(texte);
+  await aller(page, '#/crm/organisations');
+  await expect(vue.getByText('Lot Neutre').first()).toBeVisible();
+  for (const saisie of ['xyz', 'x.y.z', 'X. Y. Z.']) {
+    await saisir(saisie);
+    await expect(vue.getByText('Lot Neutre'), saisie).toHaveCount(0);
+    await expect(vue.getByText('X.Y.Z. Négoce').first(), saisie).toBeVisible();
+    await expect(vue.getByText('XYZ Toiture').first(), saisie).toBeVisible();
+  }
+  await capture('16-liste-organisations', page);
+  await aller(page, '#/crm/personnes');
+  await expect(vue.getByText('Hugo Inventé').first()).toBeVisible();
+  await saisir('xyz');
+  await expect(vue.getByText('Hugo Inventé')).toHaveCount(0);
+  await expect(vue.getByText('Léa Fictive').first()).toBeVisible();
+  await capture('16-liste-personnes', page);
+});
+
 test('11 « Voir tous les résultats » ouvre la page Résultats dans un onglet de travail, types à gauche avec compteurs, types à 0 en bas', async ({ page }) => {
   await semer();
   await connecter(page, JEROME);

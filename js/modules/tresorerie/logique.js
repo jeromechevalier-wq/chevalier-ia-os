@@ -1,6 +1,7 @@
 // Module Trésorerie (PR 3) : FORMATS et TEXTES seulement (libellés, dates JJ/MM/AA, euros, mois en abrégé, bulles des cases manquantes). AUCUNE règle métier : les onglets, états,
 // étiquettes de retard, boutons et totaux sont calculés par le serveur (functions/src/base/tresorerie-onglets.js) ; l'écran choisit des classes à partir de ce qu'il reçoit.
 // Logique pure : aucun import, aucun réseau, aucune horloge.
+import { correspondSaisie, exact } from '../crm/recherche-texte.js';
 
 export const ROUTE_TABLEAU = 'tresorerie/tableau';
 export const ACTION_LIRE_TABLEAU = 'tresorerie_lire_tableau';
@@ -151,9 +152,8 @@ export function sousTitre({ vue, vues = null, base = [], affichees = [], filtre 
  * (« 30/09 », « 30/09/26 » : date de la facture ou de l'échéance). Saisie vide : toutes les lignes. Logique pure.
  */
 export function ligneCorrespond(ligne, saisie) {
-  const s = cleNom(saisie);
-  if (!s) return true;
-  if (cleNom(ligne.nom).includes(s) || cleNom(ligne.numero).includes(s)) return true;
+  if (!cleNom(saisie)) return true;
+  if ([ligne.nom, exact(ligne.numero)].some((t) => correspondSaisie(saisie, [t], { phrase: true }))) return true;
   const chiffre = String(saisie).replace(/[\s\u00a0\u202f]/g, '').replace(/€$/, '');
   const m = /^[+-]?(\d+)(?:[,.](\d{1,2}))?$/.exec(chiffre);
   if (m && Number.isInteger(ligne.montant)) {

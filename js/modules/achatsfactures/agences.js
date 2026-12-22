@@ -1,4 +1,5 @@
 // Logique pure des champs « Chantier » et « Agence du fournisseur » de l'écran Examiner (PR 8b, portée de l'appli BTP : lib/agences.ts) : aucun appel réseau.
+import { correspondSaisie, formesDeSaisie, motifSigle, sansPoints } from '../crm/recherche-texte.js';
 import { luhnValide, normaliser, sirenDe, siretValide } from './controles.js';
 import { libelleAgence } from './logique.js';
 
@@ -18,10 +19,7 @@ export function filtrerOptions(options, saisie) {
   const q = norm(saisie);
   const gardees = q.replace(/ /g, '').length < LETTRES_FILTRE
     ? options
-    : options.filter((o) => {
-      const texte = norm(`${o.libelle} ${o.detail ?? ''} ${o.recherche ?? ''}`);
-      return q.split(' ').every((m) => texte.includes(m));
-    });
+    : options.filter((o) => correspondSaisie(saisie, [o.libelle, o.detail, o.recherche], { separateurs: true }));
   return { options: gardees.slice(0, OPTIONS_MAX), tronque: gardees.length > OPTIONS_MAX };
 }
 
@@ -100,6 +98,12 @@ export function decouperSurligne(texteBrut, saisie) {
   });
   const marque = new Array(lettres.length).fill(false);
   for (const m of mots) for (let i = plat.indexOf(m); i >= 0; i = plat.indexOf(m, i + 1)) for (let k = i; k < i + m.length; k++) marque[origine[k]] = true;
+  // Un sigle (« xyz » dans « X.Y.Z. ») : surligné avec ses points et ses espaces.
+  const sansSigle = sansPoints(texte);
+  for (const m of new Set(formesDeSaisie(saisie).flatMap((f) => f.split(' ')))) {
+    const s = m.length >= 2 && !plat.includes(m) && sansSigle.includes(m) ? motifSigle(m).exec(plat) : null;
+    if (s) for (let k = s.index; k < s.index + s[0].length; k++) marque[origine[k]] = true;
+  }
   const segments = [];
   lettres.forEach((c, i) => {
     const dernier = segments[segments.length - 1];

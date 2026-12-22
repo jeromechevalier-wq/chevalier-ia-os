@@ -2,6 +2,7 @@
 // ce fichier se teste seul (tests/veille-logique.test.js).
 // Trois tables (règle de nommage `module_table`) : veille_sources (ce que Jérôme suit), veille_contenus (vidéos, épisodes, articles
 // détectés) et veille_resumes (un résumé produit pour un contenu : modèle, coût, qui paie, liens des fichiers).
+import { correspondSaisie } from '../crm/recherche-texte.js';
 
 export const TYPES = ['YouTube', 'Podcast', 'Newsletter'];
 export const LIBELLES_ETAT = { nouveau: 'Nouveau', en_cours: 'En cours', resume: 'Résumé', echec: 'Échec' };
@@ -160,7 +161,6 @@ export function nettoyerCriteres(criteres, contenus) {
  * l'ancienne forme à valeur unique (`sourceId`, `type`, `etat`) reste acceptée. `texte` : mot cherché dans le titre.
  */
 export function filtrer(contenus, { sources, sourceId, types, type, etats, etat, texte = '' } = {}) {
-  const mot = sansAccent(texte);
   const lesSources = enListe(sources ?? sourceId);
   const lesTypes = enListe(types ?? type);
   const lesEtats = enListe(etats ?? etat);
@@ -169,7 +169,7 @@ export function filtrer(contenus, { sources, sourceId, types, type, etats, etat,
       if (lesSources.length && !lesSources.includes(x.sourceId)) return false;
       if (lesTypes.length && !lesTypes.includes(normaliserType(x.type))) return false;
       if (lesEtats.length && !lesEtats.includes(normaliserEtat(x.etat))) return false;
-      if (mot && !sansAccent(x.titre).includes(mot)) return false;
+      if (!correspondSaisie(texte, [x.titre], { phrase: true })) return false;
       return true;
     })
     .sort((a, b) => dateDeTri(b) - dateDeTri(a) || String(a.id).localeCompare(String(b.id)));

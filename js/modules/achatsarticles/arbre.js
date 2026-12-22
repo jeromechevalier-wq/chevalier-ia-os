@@ -4,6 +4,7 @@
 //  - tout le reste (non rapproché, « Sans équivalent », suggestion seule de son article interne) = une ligne simple.
 // Un article VALIDÉ s'affiche avec son prix RAMENÉ à l'unité de l'article interne : le filtre « Prix », le tri et « le moins cher » portent sur ce même prix.
 // Les totaux viennent de regrouperParAssociation / poidsAssociation ; le surcoût reste celui de surcout-liste.js.
+import { correspondSaisie } from '../crm/recherche-texte.js';
 import { CRITERES_ARTICLES_VIDES, filtrerArticles, poidsAssociation, prixRamene, regrouperParAssociation, rangPoids } from './logique.js';
 import { normaliser } from './formats.js';
 import { comparerPrix, estLienValide } from './association.js';
@@ -132,9 +133,6 @@ export function trierNoeuds(noeuds, tri, outils) {
 export function ouvertDOffice(noeud, criteres) {
   if (noeud.type !== 'groupe') return false;
   if (criteres.fournisseurs?.length || criteres.statuts?.length || criteres.aRelancer) return true; // N5 : le filtre d'état de négociation déplie aussi les groupes
-  const nom = normaliser(noeud.groupe.nom);
-  return [criteres.recherche, criteres.article].some((t) => {
-    const mots = normaliser(t ?? '').split(/\s+/).filter(Boolean);
-    return mots.length > 0 && !mots.every((m) => nom.includes(m)) && filtrerArticles(noeud.enfants, { ...CRITERES_ARTICLES_VIDES, [t === criteres.recherche ? 'recherche' : 'article']: t }).length > 0;
-  });
+  return [criteres.recherche, criteres.article].some((t) => normaliser(t ?? '') !== '' && !correspondSaisie(t, [noeud.groupe.nom])
+    && filtrerArticles(noeud.enfants, { ...CRITERES_ARTICLES_VIDES, [t === criteres.recherche ? 'recherche' : 'article']: t }).length > 0);
 }

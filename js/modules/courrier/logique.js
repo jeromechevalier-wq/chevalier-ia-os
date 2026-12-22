@@ -1,6 +1,7 @@
 // Module « Courrier » (V1, PR 8, 03/12/2026) : la LOGIQUE PURE de l'écran (sans DOM, sans réseau), testée par tests/courrier-ecran-logique.test.js.
 // Elle met en forme ce que disent les VUES de la base (`v_courrier`…), choisit les textes de la spec §9 (tous écrits ICI, une seule fois), trie, filtre et fabrique le navigateur « N sur M ».
 // Aucun calcul métier : l'état d'une pièce, sa proposition et son rangement sont ceux que la base et Achats rendent ; l'écran ne fait que les lire.
+import { correspondSaisie, exact } from '../crm/recherche-texte.js';
 import { tailleLisible, typeLisible, preparerMessage } from '../achatscommun/courriel-commun.js';
 
 export const ROUTE_LISTE = 'courrier/liste';
@@ -336,10 +337,8 @@ export function compter(pieces) {
 const sansAccents = (t) => String(t ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 /** La loupe : expéditeur, objet et nom de pièce (jamais l'adresse de réception, D8 de §18). */
 export function correspond(piece, recherche) {
-  const q = sansAccents(recherche).trim();
-  if (!q) return true;
   const adresse = adresseDe(piece.ligne.expediteur_brut) ?? '';
-  return [piece.expediteur, adresse, piece.objet, piece.nomFichier].some((t) => sansAccents(t).includes(q));
+  return [piece.expediteur, exact(adresse), piece.objet, piece.nomFichier].some((t) => correspondSaisie(recherche, [t], { phrase: true }));
 }
 export const PASTILLES = Object.freeze(['a_valider', 'ranges', 'tous']);
 export function filtrer(pieces, { recherche = '', pastille = 'a_valider' } = {}) {

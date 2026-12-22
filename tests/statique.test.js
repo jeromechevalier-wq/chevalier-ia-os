@@ -639,7 +639,7 @@ describe('D5 Serveur MCP (étape 2) : déploiement, versions figées, sécurité
     assert.match(script, /js['"], ['"]modules['"], ['"]projets['"], ['"]logique\.js/);
     assert.match(script, /projets\.js/);
     assert.match(script, /\.\.\/crm\/logique\.js/);
-    assert.doesNotMatch(lire('js/modules/projets/logique.js'), /from '(?!\.\.\/crm\/logique\.js')[^']*'/, 'les règles des projets n’importent que celles du CRM (seule dépendance copiée avec elles)');
+    assert.doesNotMatch(lire('js/modules/projets/logique.js'), /from '(?!\.\.\/crm\/(?:logique|recherche-texte)\.js')[^']*'/, 'les règles des projets n’importent que celles du CRM et la comparaison commune des recherches (copiées avec elles)');
     const metier = lire('functions/src/coeur/metier.js');
     assert.match(metier, /import \* as PL from '\.\.\/\.\.\/partage\/projets\.js'/);
     assert.match(metier, /L\.planChangerEtape\b/);

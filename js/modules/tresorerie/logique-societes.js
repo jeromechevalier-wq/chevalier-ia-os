@@ -1,6 +1,7 @@
 // Module Trésorerie (PR 5) : FORMATS et TEXTES de l'écran « Sociétés » et de l'écran « Dépenses qui reviennent ». AUCUNE règle métier : la fusion, le lien fournisseur, la date d'après d'une dépense
 // qui revient et la création des lignes sont décidés par la base (migration 084), derrière les portes du serveur. Ici seulement : présenter, filtrer ce qui est déjà lu, dire à l'avance ce que
 // la base avertira (affichage seulement : la base AVERTIT elle aussi, et jamais ne bloque). Logique pure : aucun import de réseau, aucune horloge.
+import { correspondSaisie } from '../crm/recherche-texte.js';
 import { cleNom, dateCourte } from './logique.js';
 import { eurosTexte, libelleMoyen } from './logique-fenetres.js';
 
@@ -64,8 +65,7 @@ export const nomSimple = (nom) => cleNom(nom).replace(/[^a-z0-9]/g, '');
 
 /** Les sociétés à montrer : filtre par sens et recherche (nom ou fournisseur lié), déjà triées par nom par le serveur. */
 export function filtrerSocietes(societes, { sens = 'tous', texte = '' } = {}) {
-  const t = nomSimple(texte);
-  return (societes ?? []).filter((s) => (sens === 'tous' || s.sens === sens) && (!t || nomSimple(s.nom).includes(t) || nomSimple(s.fournisseur_nom ?? '').includes(t)));
+  return (societes ?? []).filter((s) => (sens === 'tous' || s.sens === sens) && correspondSaisie(texte, [s.nom, s.fournisseur_nom], { phrase: true, colle: 'tout' }));
 }
 
 /** Une société au nom très proche (même nom une fois les espaces, accents, majuscules et ponctuation retirés) : { nom } ou null. `ignorer` : l'identifiant de la société en cours de modification. */
@@ -104,8 +104,7 @@ export function phraseRythme(periodicite, jour) {
 
 export const FILTRES_ETAT = Object.freeze([{ id: 'en_cours', libelle: 'En cours' }, { id: 'arretees', libelle: 'Arrêtées' }, { id: 'toutes', libelle: 'Toutes' }]);
 export const filtrerRepetitions = (liste, { etat = 'en_cours', texte = '' } = {}) => {
-  const t = nomSimple(texte);
-  return (liste ?? []).filter((r) => (etat === 'toutes' || (etat === 'arretees') === r.arretee) && (!t || nomSimple(r.societe_nom).includes(t)));
+  return (liste ?? []).filter((r) => (etat === 'toutes' || (etat === 'arretees') === r.arretee) && correspondSaisie(texte, [r.societe_nom], { phrase: true, colle: 'tout' }));
 };
 
 export const TEXTES_REPETITIONS = Object.freeze({
