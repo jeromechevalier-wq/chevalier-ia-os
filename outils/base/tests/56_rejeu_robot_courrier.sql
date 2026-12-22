@@ -289,6 +289,7 @@ select pg_temp.entrer(null, '');
 \ir ../migrations/134_reperes_archivage_autre_voie.sql
 \ir ../migrations/135_factures_avancement.sql
 \ir ../migrations/139_bl_lectures.sql
+\ir ../migrations/140_relecture_code_toute_facture.sql
 \ir aides.inc
 select pg_temp.entrer('espace-a', 'migration');
 do $$

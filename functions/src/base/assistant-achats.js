@@ -28,6 +28,7 @@ import { creerServiceEcarts } from './ecarts-lecture.js';
 import { creerServiceErreurs } from './erreurs-connues.js';
 import { creerServiceReglesBloc, ACTION_ESSAYER as ORDRE_ESSAYER, ACTION_MARQUER as ORDRE_LANCER, ACTION_ANNULER as ORDRE_ANNULER } from './regles-ia-bloc.js';
 import { COMPTES_BASE } from './acces-appel.js';
+import { creerServiceRelectureCode, ACTION_RELIRE_CODE_ESSAYER, ACTION_RELIRE_CODE_LANCER, ACTION_RELIRE_CODE_LIRE } from './relecture-code-lot.js';
 import { creerServiceSuggestions } from './suggestions-articles.js';
 import { creerLecturesArticles } from './assistant-articles.js';
 import { creerEcrituresArticles } from './assistant-articles-ecritures.js';
@@ -580,6 +581,11 @@ export function creerAssistantAchats({
   /** L'ordre en bloc « Traitée » par l'assistant (migration 112) : même service que l'écran et le script (base/regles-ia-bloc.js), appelé dans ce processus par `executerAssistant`.
    *  Réservé à Jérôme : COMPTES_BASE seul, contrôlé par le service à chaque appel ; la fiche de la maison (comptes_jerome_seul) n'ouvre PAS ces outils (comptesTitulaires vide). */
   const ordreBloc = creerServiceReglesBloc({ lireConfiguration, ouvrirConnexion, comptesJerome: COMPTES_BASE, comptesTitulaires: [], maintenant,
+    journal: (e) => journal({ action: e.action, statut: e.statut, code: e.code, par_ou: e.par_ou }) });
+
+  /** Relire PAR LE CODE toute facture (brief B6b, migration 140) : même service que l'écran et le lanceur (base/relecture-code-lot.js), appelé dans ce processus par `executerAssistant`.
+   *  Réservé à Jérôme : COMPTES_BASE seul, contrôlé par le service à chaque appel. Gratuit (aucune IA). Sans `stockage` : le PDF est introuvable, la facture est gardée (raison « fichier »). */
+  const relectureCode = creerServiceRelectureCode({ lireConfiguration, ouvrirConnexion, stockage: stockage ?? { lire: async () => null }, lireIdentite, comptesJerome: COMPTES_BASE, maintenant,
     journal: (e) => journal({ action: e.action, statut: e.statut, code: e.code, par_ou: e.par_ou }) });
 
   /** Les suggestions de l'IA par le serveur (migration 090) : même porte que l'écran (base/suggestions-articles.js), appelée dans ce processus. Sans lecteur de secret : jamais lancées (« l'IA n'est pas réglée »). */
@@ -2245,6 +2251,41 @@ export function creerAssistantAchats({
       phrase: n >= 1 ? `Lot annulé : ${n} facture(s) reviennent à leur état d'avant.` : 'Rien à annuler : ce lot est déjà annulé ou n\'existe pas.' };
   }
 
+  // ------------------------------------------------------------------ Relire par le code toute facture (140) : essayer, lancer, lire les fiches d'enquête. Jérôme seul (contrôlé par le service).
+  async function appelerRelectureCode(droit, { email, voie = 'assistant', profil, reserver }, demande) {
+    const e = await controler(email, droit);
+    try {
+      return await relectureCode.executerAssistant({ voie, email: e, profil, ...(typeof reserver === 'function' ? { avantEcriture: reserver } : {}) }, demande);
+    } catch (err) {
+      if (err instanceof ErreurPorte) throw new ErreurAchats(err.message, err.code, err.details ?? undefined);
+      throw err;
+    }
+  }
+  /** La portée : la liste (factureIds), un fournisseur, ou tout l'espace ; le service refuse plusieurs portées à la fois. */
+  const porteeCode = ({ factureIds, fournisseurId, toutLEspace, suite }) => ({
+    ...(factureIds === undefined ? {} : { factures: factureIds }), ...(fournisseurId === undefined ? {} : { fournisseur_id: fournisseurId }),
+    ...(toutLEspace === undefined ? {} : { tout_l_espace: toutLEspace }), ...(suite === undefined ? {} : { suite }),
+  });
+  const phraseCode = (r) => {
+    const t = r.totaux ?? {};
+    const m = Object.entries(t.resultats ?? {}).filter(([, v]) => v > 0).map(([k, v]) => `${v} ${k}`).join(', ') || 'aucune';
+    return `${r.essai ? 'Essai' : 'Fait'} : ${t.factures ?? 0} facture(s) relue(s) par le code (${m}).${r.essai ? ' Rien n\'a été écrit.' : ''}${r.suite ? ' Il en reste : rappelle avec suite.' : ''}`;
+  };
+  async function essayerRelireParCode({ email, voie, profil, factureIds, fournisseurId, toutLEspace, suite }) {
+    const r = await appelerRelectureCode('lire', { email, voie, profil }, { action: ACTION_RELIRE_CODE_ESSAYER, ...porteeCode({ factureIds, fournisseurId, toutLEspace, suite }) });
+    return { ...r, phrase: phraseCode(r), consigne: 'Annonce ce résultat à la personne et demande-lui OUI avant lancer_relire_par_code_achat (mêmes factures).', avertissement: AVERTISSEMENT };
+  }
+  async function lancerRelireParCode({ email, voie, profil, reserver, factureIds, fournisseurId, toutLEspace, suite, confirmation }) {
+    const r = await appelerRelectureCode('ecrire', { email, voie, profil, reserver }, { action: ACTION_RELIRE_CODE_LANCER, ...porteeCode({ factureIds, fournisseurId, toutLEspace, suite }),
+      ...(confirmation === undefined ? {} : { confirmation }) });
+    return { ...r, phrase: phraseCode(r), avertissement: AVERTISSEMENT };
+  }
+  async function lireRelecturesParCode({ email, voie, profil, factureId, aReprendre, suite }) {
+    const r = await appelerRelectureCode('lire', { email, voie, profil }, { action: ACTION_RELIRE_CODE_LIRE, ...(factureId === undefined ? {} : { facture_id: factureId }),
+      ...(aReprendre === undefined ? {} : { a_reprendre: aReprendre }), ...(suite === undefined ? {} : { suite }) });
+    return { ...r, avertissement: AVERTISSEMENT };
+  }
+
   /** `lire_suggestions_articles_achat` (etape `etat`) et `lancer_suggestions_articles_achat` (`lancer` ou `continuer`) : la porte `suggestions_articles`, avec la voie et le profil de l'assistant. Ce que la base rend est une donnée. */
   async function suggestionsArticles({ email, voie = 'assistant', profil, etape, passeId }) {
     const e = await controler(email, etape === 'etat' ? 'lire' : 'ecrire');
@@ -2258,6 +2299,7 @@ export function creerAssistantAchats({
   }
 
   return { essayerOrdreTraitee, lancerOrdreTraitee, annulerOrdreTraitee, // 112 : l'ordre en bloc « Traitée » (Jérôme seul)
+    essayerRelireParCode, lancerRelireParCode, lireRelecturesParCode, // 140 : relire par le code toute facture (Jérôme seul)
     choisirNatureArticle, suggestionsArticles, listerReglagesIa, lireEcartsLecture, changerCauseEcartLecture, lireErreursConnues, creerErreurConnue, rattacherEcartErreur, noterCorrectifErreur, classerErreurSansSuite, rouvrirErreur, acquitterEcartLecture, prendreEnCompteErreur, droitsDe, controler, listerFactures, lireFacture, listerChantiers, listerAgences, validerFacture, refuserFacture, rejeterFacture, annulerRejetFacture, saisirFactureMain, listerMemeFacturePossible, refuserMemeFacture, confirmerMemeFacture, trancherEcartSaisie, marquerTestFacture, demarquerTestFacture, relierChantier, lireAffectation, affecterLignes, creerAgence, verifierAjout, deposerFacture, listerHausses, deciderHausse, accepterHausses, listerSurcoutFournisseurs, listerNegociations, noterResultatNegociation,
     mettreANegocierFacture, noterContactNegociation, noterSuiviNegociation, accepterPrixFacture,
     corrigerFacture, corrigerLigne, ajouterLigneFacture, remettreValeurLue, lireCorrections,

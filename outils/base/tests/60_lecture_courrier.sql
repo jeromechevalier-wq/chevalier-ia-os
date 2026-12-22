@@ -265,7 +265,9 @@ create or replace function pg_temp.droits_lecture_attendus() returns text langua
       -- 127 (PR 12c-1) : ranger les repères d'une facture à la lecture (voie robot:lecture seule : le déclencheur refuse toute autre voie), la garde qui l'accompagne et la liste fermée des natures.
       'factures_noter_reperes(uuid,jsonb,boolean)', 'liste_factures_natures_reperes()',
       -- 139 : la clé du numéro (colonne calculée) et les listes fermées de la lecture des BL (contraintes)
-      'cle_bl(text)', 'liste_bl_lectures_origines()', 'liste_bl_lectures_gestes()', 'liste_bl_lectures_etats()', 'liste_bl_lectures_raisons()', 'liste_bl_essais_gestes()']) f) s
+      'cle_bl(text)', 'liste_bl_lectures_origines()', 'liste_bl_lectures_gestes()', 'liste_bl_lectures_etats()', 'liste_bl_lectures_raisons()', 'liste_bl_essais_gestes()',
+      -- 140 : remplacer les lignes d'une facture relue par le code (voie robot:lecture seule : la fonction refuse toute autre voie) et le repère de la migration.
+      'relecture_code_remplacer_lignes(uuid,jsonb,text)', 'relecture_code_toute_facture()']) f) s
 $$;
 do $$
 declare v_en_trop text; v_manque text;
