@@ -98,15 +98,16 @@ end $$;
 
 -- ------------------------------------------------------------------ 3. Qui réclame la clé de cette facture ?
 -- Le premier tri (un scan de ce numéro, ou un numéro corrigé) évite de calculer les clés lues de toutes les fiches à chaque rejet ; la règle elle-même est celle de la vue.
+-- L'espace est écrit dans la requête (REGLES.md, règle de 146) : le rattrapage est joué par un compte qui peut passer outre la sécurité par ligne.
 create or replace function public.fiches_reclamant_cle(p_facture_id uuid) returns table(facture_id uuid)
 language sql stable
 set search_path = public, pg_temp as $$
   with r as materialized (
-    select x.id, x.fournisseur_siren, x.fournisseur_id, x.numero_normalise
+    select x.id, x.espace_id, x.fournisseur_siren, x.fournisseur_id, x.numero_normalise
       from public.factures_identite x where x.id = p_facture_id and x.numero_normalise is not null
   ), c as materialized (
     select i.id, i.fournisseur_siren, i.fournisseur_id, i.numero_normalise
-      from r join public.factures_identite i on i.id <> r.id
+      from r join public.factures_identite i on i.id <> r.id and i.espace_id = r.espace_id
      where exists (select 1 from public.factures_scans s where s.facture_id = i.id and s.numero_normalise = r.numero_normalise)
         or exists (select 1 from public.factures_corrections co where co.facture_id = i.id and co.champ = 'numero')
   )
@@ -216,14 +217,15 @@ create trigger zx_cle_numero after insert on public.factures_decisions for each 
 create or replace function public.rattraper_cles_rejetees(p_essai boolean default true) returns jsonb
 language plpgsql
 set search_path = public, pg_temp as $$
-declare v_id uuid; v_mot text; v_vues integer := 0; v_rendues integer := 0; v_non_prises integer := 0; v_erreurs integer := 0; v_detail text;
+declare v_espace text := public.espace_courant(); v_id uuid; v_mot text; v_vues integer := 0; v_rendues integer := 0; v_non_prises integer := 0; v_erreurs integer := 0; v_detail text;
 begin
-  if public.espace_courant() is null then
+  if v_espace is null then
     raise exception 'Rattrapage : aucun espace posé' using errcode = 'P0001', detail = 'espace_obligatoire';
   end if;
   begin
     for v_id in select i.id from public.factures_identite i
-                 where i.numero_normalise is not null and public.statut_de_facture(i.id) = 'refusee' order by i.id loop
+                 where i.espace_id = v_espace   -- l'espace, explicitement (règle de 146)
+                   and i.numero_normalise is not null and public.statut_de_facture(i.id) = 'refusee' order by i.id loop
       v_mot := public.rendre_cle_facture_rejetee(v_id, 'migration', null);
       if v_mot in ('rendue', 'cle_non_prise', 'erreur') then v_vues := v_vues + 1; end if;
       if v_mot = 'rendue' then v_rendues := v_rendues + 1;
