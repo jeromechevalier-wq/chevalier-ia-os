@@ -4,9 +4,17 @@
 // les lignes sont REMPLACÉES (les anciennes archivées) par `relecture_remplacer_lignes`, qui refait les contrôles en base.
 // Sinon rien n'est supprimé ni modifié : un scan « relecture:facture » est AJOUTÉ, copie exacte du scan affiché (montants, fournisseur, expéditeur, fichier), son `extraction` complétée des seuls relevés.
 // La décision, l'agence et le chantier ne sont jamais écrits ; les lignes seulement dans le cas ci-dessus. La base refait ces contrôles (cadenas de factures_scans, 070).
+// DEPUIS LA MIGRATION 140 (brief B6b) : quand la base a la migration 140, `relireFacture` passe par `relireParCode` (en bas du fichier) : TOUTE facture se relit (à traiter, dont
+// l'agence est choisie, rejetée, corrigée), sans jamais écraser un geste d'une personne, avec une fiche d'enquête. Sans 140 : tout ce qui suit, inchangé.
 import { REGLES_FOURNISSEURS } from './lecture-factures/fournisseurs/index.js';
-import { noterReperesFacture, reperesDeLaLecture } from './factures-reperes.js';
+import { noterReperesFacture, reperesDeLaLecture, autresNumerosDuFichier } from './factures-reperes.js';
 import { ErreurPorte } from './porte-requetes.js';
+import { UTILISATEUR_ROUTINE } from './porte-base.js';
+import { versionRegles as versionReglesLecture } from './version-regles-lecture.js';
+import { voieEcriture } from './factures-reperes-refaire.js';
+
+/** L'appelant des lectures de la relecture par le code (140) : la porte, voie routine (la Trésorerie ne se lit que sous la porte ; la marque « saisie à la main » y est lue aussi, et la base la recontrôle à l'écriture). */
+export const ROUTINE_PAR_DEFAUT = Object.freeze({ voie: 'routine', utilisateur: UTILISATEUR_ROUTINE });
 
 export const SOURCE_RELECTURE = 'relecture:facture';
 
@@ -137,7 +145,7 @@ export function completer(ancienne, nouvelle, { le, scan }) {
  * Relit UNE facture. `qui` : l'e-mail vérifié de la personne (le service a déjà contrôlé qu'elle en a le droit). Lève ErreurPorte (REFUS_RELECTURE) sans rien écrire.
  * Rend { bons } : le nombre de bons de livraison désormais rangés ; avec les lignes remplacées, { bons, lignes_remplacees: { avant, apres } }.
  */
-export async function relireFacture({ lireFacture, acces, robot, config, factureId, qui, stockage, espace, maintenant = Date.now }) {
+export async function relireFacture({ lireFacture, acces, robot, routine = ROUTINE_PAR_DEFAUT, config, factureId, qui, parOu = 'ecran', stockage, espace, versionRegles, maintenant = Date.now }) {
   const etat = async (cx) => {
     const m16 = Boolean((await cx.interroger(SQL_CORRECTIONS_INSTALLEES)).rows[0]?.ok);
     const e = (await cx.interroger(sqlEtat(m16), [factureId])).rows[0];
@@ -155,10 +163,21 @@ export async function relireFacture({ lireFacture, acces, robot, config, facture
   };
 
   const avant = await acces.dansTransaction(config, robot, true, async (cx) => {
+    // 140 : la relecture par le code de TOUTE facture (même cœur que le lot et l'assistant). Sans 140 : le comportement d'avant, inchangé.
+    if ((await cx.interroger(SQL_140_INSTALLEE)).rows[0]?.installee_140 === true) return { code140: true };
     if (!(await cx.interroger(SQL_INSTALLEE)).rows[0]?.ok) throw refus('pas_installee');
     const remplacement = Boolean((await cx.interroger(SQL_REMPLACEMENT_INSTALLE)).rows[0]?.ok);   // sans la 072 : comme avant
     return { ...(await etat(cx)), remplacement };
   });
+
+  if (avant.code140) {
+    const r = await relireParCode({ lireFacture, acces, robot, routine, config, factureId, qui, parOu, stockage, espace, versionRegles: versionRegles ?? (await versionReglesLecture()), ecrire: true, maintenant });
+    if (r.mots.includes('gardee')) {
+      throw new ErreurPorte(409, 'relecture_gardee', `Facture gardée telle quelle : ${r.raisons.map((x) => RAISONS_EN_FRANCAIS[x] ?? x).join(', ') || 'rien à changer'}. La raison est notée dans l'historique de la facture.`);
+    }
+    if (r.resultat === 'identique') throw refus('rien');
+    return { bons: r.bons ?? 0, ...(r.mots.includes('lignes_remplacees') ? { lignes_remplacees: r.lignes } : {}), resultat: r.resultat, raisons: r.raisons, signalements: r.signalements };
+  }
 
   // Hors de toute transaction. Le client d'IA est une porte fermée : tout ce qui demanderait l'IA échoue, sans rien coûter.
   const fichier = await stockage.lire(config.bucket, `factures/${avant.scan.fichier_path}`);
@@ -207,7 +226,334 @@ export async function relireFacture({ lireFacture, acces, robot, config, facture
     if (reperes.length) await noterReperesFacture(cx, factureId, reperes, { remplacer: Boolean(remplace) });   // rien de sûr à ranger : la base n'est pas interrogée
     const bons = Number(ecrit.bons);
     const plus = remplace ? { lignes_remplacees: remplace } : {};
-    await cx.interroger(SQL_JOURNAL, [ecrit.id, qui, JSON.stringify({ scan: apres.scan.id }), JSON.stringify({ relecture_de: factureId, demandee_par_ou: 'ecran', bons, ...plus })]);
+    await cx.interroger(SQL_JOURNAL, [ecrit.id, qui, JSON.stringify({ scan: apres.scan.id }), JSON.stringify({ relecture_de: factureId, demandee_par_ou: parOu, bons, ...plus })]);
     return { bons, ...plus };
   });
 }
+
+// =====================================================================================================================================================================
+// B6b (migration 140) : RELIRE PAR LE CODE TOUTE FACTURE. Gratuit (aucun appel à une IA : le client d'IA reste une porte fermée), essai à blanc par défaut dans le lot,
+// n'écrase JAMAIS ce qu'une personne a fait, et laisse UNE FICHE D'ENQUÊTE par relecture (journal « relue par le code » : l'avant et l'après complets, qui, quand, par où,
+// la version des règles, le résultat et ses raisons). Sans la migration 140 dans la base, `relireFacture` garde le comportement d'avant (rien ne change).
+// Trois étages : (1) l'en-tête lu (numéro, date, fournisseur, HT, TVA, TTC) doit être celui du scan affiché, sinon la facture est GARDÉE ; (2) le type est repris quand le code
+// lit un autre type, sauf type corrigé (même annulé), saisie à la main ou paiement engagé (dans le doute : gardée) ; (3) les lignes LUES sont remplacées quand la lecture est juste
+// au centime ET différente, sauf geste d'une personne sur une ligne, saisie à la main ou facture rejetée (gardées : le scan n'est complété que si les positions collent).
+// =====================================================================================================================================================================
+
+/** Les relevés que la relecture par le code peut ajouter à l'analyse (les douze clés libres du cadenas de 140, sauf regle_fournisseur et relecture). */
+export const RELEVES_070 = Object.freeze(['bons', 'prix_catalogue', 'eco_unitaires', 'lignes_lues']);
+export const RELEVES_140 = Object.freeze(['bons', 'prix_catalogue', 'eco_unitaires', 'lignes_lues', 'contact_fournisseur', 'remises_par_unite', 'frais_imprimes', 'totaux_imprimes', 'prix_nets_imprimes', 'mentions_imprimees']);
+/**
+ * Les relevés rangés PAR POSITION de ligne : quand les lignes sont remplacées, ils viennent tous de la nouvelle lecture (un ancien se poserait sur la mauvaise ligne). Par prudence
+ * (relecture Fable du 22/12) : TOUS sauf le contact du fournisseur, seul relevé qui ne dépend pas des lignes (un relevé ajouté plus tard est ainsi par position d'office).
+ */
+export const RELEVES_PAR_POSITION = Object.freeze(RELEVES_140.filter((c) => c !== 'contact_fournisseur'));
+
+/** Listes fermées (brief B6b). `ligne_touchee_introuvable` est réservée à la PR suivante (B6c) : jamais rendue ici. */
+export const RESULTATS_CODE = Object.freeze(['identique', 'completee', 'lignes_remplacees', 'type_change', 'gardee']);
+export const RAISONS_CODE = Object.freeze(['geste_sur_ligne', 'saisie_a_la_main', 'rejetee', 'positions_differentes', 'lecture_pas_juste', 'totaux_differents', 'numero_different',
+  'besoin_ia', 'cles', 'fichier', 'pdf', 'tresorerie_engagee', 'type_corrige', 'ligne_touchee_introuvable']);
+export const SIGNALEMENTS_CODE = Object.freeze(['tresorerie_engagee', 'a_reprendre_a_la_main', 'liens_a_refaire']);
+export const QUOI_FICHE = 'relue par le code';
+
+/**
+ * Ce qu'une relecture ajoute à l'analyse, avec la liste de relevés voulue (défaut : ceux de 070, comportement d'avant). Avec RELEVES_140, UN seul relevé neuf suffit
+ * (un contact du fournisseur seul n'est plus perdu en silence). Rend null si rien n'est neuf.
+ */
+export function completerCode(ancienne, nouvelle, repere, releves = RELEVES_140) {
+  if (!nouvelle || typeof nouvelle !== 'object') return null;
+  const neufs = releves.filter((c) => nouvelle[c] !== undefined && nouvelle[c] !== null && canonique(ancienne?.[c]) !== canonique(nouvelle[c]));
+  if (!neufs.length) return null;
+  return {
+    ...Object.fromEntries(neufs.map((c) => [c, nouvelle[c]])),
+    ...(nouvelle.regle_fournisseur ? { regle_fournisseur: nouvelle.regle_fournisseur } : {}),
+    relecture: { ...repere },
+  };
+}
+/** Lignes remplacées : les relevés PAR POSITION viennent tous de la nouvelle lecture (null s'il n'y en a pas) ; les autres (contact, totaux imprimés) seulement s'ils sont lus. */
+export function completerRemplacementCode(nouvelle, repere, releves = RELEVES_140) {
+  const parPosition = releves.filter((c) => RELEVES_PAR_POSITION.includes(c));
+  const autres = releves.filter((c) => !RELEVES_PAR_POSITION.includes(c) && nouvelle?.[c] !== undefined && nouvelle?.[c] !== null);
+  return {
+    ...Object.fromEntries(parPosition.map((c) => [c, nouvelle?.[c] ?? null])),
+    ...Object.fromEntries(autres.map((c) => [c, nouvelle[c]])),
+    ...(nouvelle?.regle_fournisseur ? { regle_fournisseur: nouvelle.regle_fournisseur } : {}),
+    relecture: { ...repere },
+  };
+}
+
+const nombre = (v) => (v === null || v === undefined || v === '' ? null : Number(v));
+const texte = (v) => (v === null || v === undefined ? '' : String(v).trim());
+// Le prix unitaire comparé au millionième (relecture Fable du 22/12 : au centime, un prix lu 1,234 et rangé 1,23 passait pour identique) ; les montants restent au centime.
+const prixFin = (v) => { const n = nombre(v); return n === null || !Number.isFinite(n) ? n : Math.round(n * 1e6) / 1e6; };
+/** Une ligne réduite à ce qui se compare (référence, désignation, quantité, unité, prix, remise, montant, taux de TVA). */
+export const ligneComparable = (l) => ({
+  reference: texte(l.reference_fournisseur).toUpperCase(), designation: texte(l.designation), quantite: nombre(l.quantite), unite: texte(l.unite).toLowerCase(),
+  prix: prixFin(l.prix_unitaire_ht), remise: nombre(l.remise_pct) ?? 0, montant: centimes(l.montant_ht), tva: nombre(l.taux_tva),
+});
+/** Les lignes lues rangées sont-elles EXACTEMENT celles de la lecture du jour (même nombre, mêmes valeurs à chaque position) ? */
+export function memesLignes(lues, rangees) {
+  if (lues.length !== rangees.length) return false;
+  return lues.every((l, i) => canonique(ligneComparable(l)) === canonique(ligneComparable(rangees[i])));
+}
+/** Les positions collent : même nombre de lignes et même montant HT à chaque position (les relevés rangés par position restent justes). */
+export function positionsCollent(lues, rangees) {
+  return lues.length === rangees.length && lues.every((l, i) => centimes(l.montant_ht) === centimes(rangees[i].montant_ht));
+}
+/** L'en-tête lu est-il celui du scan affiché : numéro, date, fournisseur, HT, TVA, TTC (le type est jugé à part). Rend null, ou la raison. */
+export function raisonEntete(scan, affiche) {
+  if (numeroNu(scan.numero) !== numeroNu(affiche.numero)) return 'numero_different';
+  if (String(scan.date_facture ?? '') !== String(affiche.date_facture ?? '') || !memeFournisseur(scan, affiche)) return 'totaux_differents';
+  if (centimes(scan.montant_ht) !== centimes(affiche.montant_ht) || centimes(scan.montant_tva) !== centimes(affiche.montant_tva) || centimes(scan.montant_ttc) !== centimes(affiche.montant_ttc)) return 'totaux_differents';
+  return null;
+}
+
+/**
+ * LA DÉCISION (fonction pure, testée seule) : ce que la relecture va faire d'UNE facture, à partir de ce qui a été lu en base et dans le PDF.
+ * Rend { resultat, mots, raisons, signalements, typeChange, remplacer, ajout } (ajout = ce qui sera posé sur l'analyse, ou null).
+ */
+export function deciderRelecture({ etat, affiche, rangees, document, repere }) {
+  const raisons = []; const signalements = [];
+  const gardee = (r, s = []) => ({ resultat: 'gardee', mots: ['gardee'], raisons: [...new Set([...raisons, ...r])], signalements: [...new Set([...signalements, ...s])], typeChange: false, remplacer: false, ajout: null });
+  if (!etat.cles_a_jour) return gardee(['cles']);
+  if (!document) return gardee([etat.raison_lecture ?? 'besoin_ia']);
+  const rEntete = raisonEntete(document.scan, affiche);
+  if (rEntete) return gardee([rEntete]);
+  const typeLu = document.scan.type_document === 'avoir' ? 'avoir' : 'facture';
+  const typeAffiche = affiche.type_document === 'avoir' ? 'avoir' : 'facture';
+  const typeChange = typeLu !== typeAffiche;
+  if (typeChange) {
+    if (etat.tresorerie_engagee) return gardee(['tresorerie_engagee'], ['tresorerie_engagee']);
+    if (etat.type_corrige) return gardee(['type_corrige']);
+    if (etat.saisie_a_la_main) return gardee(['saisie_a_la_main']);
+  }
+  const lignes = document.lignes ?? [];
+  const differentes = !memesLignes(lignes, rangees);
+  const juste = lignes.length > 0 && faitLeHT(lignes, affiche.montant_ht, typeLu) === true;
+  let remplacer = differentes && juste;
+  if (remplacer) {
+    const bloque = etat.statut === 'refusee' ? 'rejetee' : etat.saisie_a_la_main ? 'saisie_a_la_main' : etat.geste ? 'geste_sur_ligne' : null;
+    if (bloque) {
+      remplacer = false;
+      raisons.push(bloque);
+      if (bloque !== 'rejetee') signalements.push('a_reprendre_a_la_main');
+      if (!positionsCollent(lignes, rangees)) return gardee(['positions_differentes']);
+    }
+  } else if (differentes) {
+    raisons.push('lecture_pas_juste');
+    if (!positionsCollent(lignes, rangees)) return gardee([]);
+  }
+  const repereType = typeChange ? { type_change: true, type_avant: typeAffiche, type_apres: typeLu } : {};
+  const repereComplet = { ...repere, lecture: 'code', ...repereType, ...(remplacer ? { lignes_remplacees: { avant: rangees.length, apres: lignes.length } } : {}) };
+  let ajout = remplacer ? completerRemplacementCode(document.scan.extraction, repereComplet) : completerCode(affiche.extraction, document.scan.extraction, repereComplet);
+  if (!ajout && typeChange) ajout = { relecture: repereComplet };
+  const mots = [];
+  if (remplacer) mots.push('lignes_remplacees');
+  else if (ajout && Object.keys(ajout).some((k) => k !== 'relecture')) mots.push('completee');
+  if (typeChange && ajout) mots.push('type_change');
+  if (!mots.length) {
+    if (raisons.length) return gardee([]);
+    return { resultat: 'identique', mots: ['identique'], raisons: [], signalements, typeChange: false, remplacer: false, ajout: null };
+  }
+  return { resultat: mots.join('+'), mots, raisons: [...new Set(raisons)], signalements: [...new Set(signalements)], typeChange, remplacer, ajout };
+}
+
+// ------------------------------------------------------------------ Les requêtes (lectures sous la porte, voie routine ; écriture sous le rôle de lecture)
+export const SQL_140_INSTALLEE = 'select to_regprocedure(\'public.relecture_code_toute_facture()\') is not null as installee_140';
+const SQL_ETAT_140 = 'select public.statut_de_facture(i.id)::text as statut, i.archive_le is not null as archivee, i.fournisseur_id, '
+  + '(k.siren, k.numero_normalise) is not distinct from (i.fournisseur_siren, i.numero_normalise) as cles_a_jour, '
+  + 'exists (select 1 from public.factures_corrections c where c.facture_id = i.id and c.champ = \'type_document\') as type_corrige, '
+  // Les gestes d'une personne sur une ligne : EXACTEMENT le bloc « 140 : gestes » de la base.
+  + '(exists (select 1 from public.lignes_facture_corrigees c where c.facture_id = i.id and (c.ajoutee_a_la_main or cardinality(c.champs_corriges) > 0)) '
+  + ' or public.facture_a_lignes_affectees(i.id) '
+  + ' or exists (select 1 from public.contestations c where c.facture_id = i.id) '
+  + ' or exists (select 1 from public.decisions_hausses d where d.facture_origine_id = i.id or d.ligne_origine_id in (select l.id from public.lignes_facture_lues l where l.facture_id = i.id))) as geste '
+  + 'from public.factures_identite i cross join lateral public.cles_lues_facture(i.id) k where i.id = $1';
+const SQL_SCAN_AFFICHE_140 = 'select s.id, s.fichier_path, s.numero, s.date_facture, s.fournisseur, s.montant_ht, s.montant_tva, s.montant_ttc, s.type_document, s.extraction, s.extraction_erreur, s.rang '
+  + 'from public.scan_affiche_facture($1) s';
+const SQL_LIGNES_LUES_140 = 'select l.id, l."position", l.reference_fournisseur, l.designation, l.quantite, l.unite, l.prix_unitaire_ht, l.remise_pct, l.montant_ht, l.taux_tva '
+  + 'from public.lignes_facture_lues l where l.facture_id = $1 and l.archive_le is null order by l."position"';
+const SQL_LIGNES_DETAIL_140 = 'select d.id, d."position", d.reference_fournisseur, d.designation, d.quantite, d.unite, d.prix_unitaire_ht, d.remise_pct, d.montant_ht, d.taux_tva, '
+  + 'd.valeur_lue_reference_fournisseur, d.valeur_lue_designation, d.valeur_lue_quantite, d.valeur_lue_unite, d.valeur_lue_prix_unitaire_ht, d.valeur_lue_remise_pct, d.valeur_lue_montant_ht, '
+  + 'd.valeur_lue_taux_tva, d.champs_corriges, d.ajoutee_a_la_main, d.article_fournisseur_id from public.lignes_facture_detail d where d.facture_id = $1 order by d."position"';
+const SQL_MAIN_INSTALLEE = 'select to_regclass(\'public.factures_a_la_main\') is not null as t';
+const SQL_MAIN = 'select exists (select 1 from public.factures_a_la_main h where h.facture_id = $1) as a_la_main';
+const SQL_TRESO_INSTALLEE = 'select to_regclass(\'public.tresorerie_lignes\') is not null and to_regprocedure(\'public.tresorerie_ligne_engagee(uuid)\') is not null as t';
+// Une ligne de Trésorerie de cette facture dont une échéance est réglée ou en délégation (083 : la fonction prend l'identifiant d'une ligne de TRÉSORERIE).
+const SQL_TRESO = 'select exists (select 1 from public.tresorerie_lignes l where l.facture_id = $1 and public.tresorerie_ligne_engagee(l.id)) as engagee';
+// La trace seulement (réponse 2 du propriétaire) : le NOMBRE de négociations ouvertes sur les articles de la facture (comptage de 113). Jamais montré ni compté ailleurs.
+const SQL_NEGOCIATIONS = 'select ((select count(*) from public.contestations c where c.facture_id = $1) + (select count(distinct h.id) from public.decisions_hausses h where h.archive_le is null '
+  + 'and h.article_fournisseur_id in (select a.article_fournisseur_id from public.lignes_facture_articles a join public.lignes_facture_lues l on l.id = a.ligne_id '
+  + 'where l.facture_id = $1 and a.archive_le is null and l.archive_le is null)))::int as n';
+const SQL_REPERES_INSTALLES = 'select to_regclass(\'public.factures_reperes\') is not null as t';
+export const SQL_CADRES = 'select r.nature, count(*)::int as n from public.factures_reperes r where r.facture_id = $1 and r.archive_le is null group by r.nature order by r.nature';
+const SQL_DERNIERE_FICHE = 'select v.resultat, v.raisons, v.version_regles, v.scan_apres from public.v_relectures_code v where v.facture_id = $1 order by v.quand desc, v.journal_id desc limit 1';
+const SQL_SANS_ARTICLE = 'select count(*)::int as n from public.lignes_facture_lues l where l.facture_id = $1 and l.archive_le is null '
+  + 'and not exists (select 1 from public.lignes_facture_articles a where a.ligne_id = l.id and a.archive_le is null)';
+// L'écriture : la copie exacte du scan AFFICHÉ, son type seulement s'il change (la base le recontrôle), l'analyse complétée des seuls relevés.
+const SQL_COPIE_140 = 'insert into public.factures_scans (source_nom, source_ref, facture_id, courriel_id, email_message_id, email_expediteur, piece_jointe, fichier_path, fournisseur, numero, date_facture, '
+  + 'montant_ht, montant_tva, montant_ttc, type_document, extraction, extraction_erreur) '
+  + `select '${SOURCE_RELECTURE}', $1, s.facture_id, s.courriel_id, s.email_message_id, s.email_expediteur, s.piece_jointe, s.fichier_path, s.fournisseur, s.numero, s.date_facture, `
+  + 's.montant_ht, s.montant_tva, s.montant_ttc, coalesce($4, s.type_document), s.extraction || $2::jsonb, s.extraction_erreur from public.factures_scans s where s.id = $3 '
+  + 'returning id, case when jsonb_typeof(extraction -> \'bons\') = \'array\' then jsonb_array_length(extraction -> \'bons\') else 0 end as bons';
+const SQL_REMPLACER_140 = 'select public.relecture_code_remplacer_lignes($1, $2::jsonb, $3) as r';
+const SQL_FICHE = 'select public.journaliser_modification(\'factures\', $1, \'modification\', $2, null, $3::jsonb, $4::jsonb)';
+const SQL_RELIER_140 = 'select public.relier_lignes_relues($1) as r';
+
+const versJson = (o) => (typeof o === 'string' ? JSON.parse(o) : o);
+/** L'en-tête rangé dans la fiche (valeurs du scan, jamais de nom de fichier ni d'expéditeur). */
+const entete = (s) => (s ? { numero: s.numero ?? null, date_facture: s.date_facture ?? null, fournisseur: s.fournisseur ?? null, montant_ht: s.montant_ht ?? null, montant_tva: s.montant_tva ?? null,
+  montant_ttc: s.montant_ttc ?? null, type_document: s.type_document ?? null } : null);
+
+/** Tout ce qui est lu en base AVANT la lecture du PDF (porte, voie routine, transaction en lecture seule). */
+async function lireEtat(cx, factureId) {
+  const e = (await cx.interroger(SQL_ETAT_140, [factureId])).rows[0];
+  if (!e) throw refus('introuvable');
+  const affiche = (await cx.interroger(SQL_SCAN_AFFICHE_140, [factureId])).rows[0] ?? null;
+  const rangees = (await cx.interroger(SQL_LIGNES_LUES_140, [factureId])).rows;
+  const detail = (await cx.interroger(SQL_LIGNES_DETAIL_140, [factureId])).rows;
+  let saisieMain = false;
+  if ((await cx.interroger(SQL_MAIN_INSTALLEE)).rows[0]?.t === true) saisieMain = (await cx.interroger(SQL_MAIN, [factureId])).rows[0]?.a_la_main === true;
+  let tresorerie = false;
+  // Installée mais illisible = une erreur (le lot s'arrête) : jamais « pas engagé » par défaut.
+  if ((await cx.interroger(SQL_TRESO_INSTALLEE)).rows[0]?.t === true) tresorerie = (await cx.interroger(SQL_TRESO, [factureId])).rows[0]?.engagee === true;
+  let negociations = null;
+  try {
+    await cx.interroger('savepoint negociations_140');
+    negociations = Number((await cx.interroger(SQL_NEGOCIATIONS, [factureId])).rows[0]?.n ?? 0);
+    await cx.interroger('release savepoint negociations_140');
+  } catch { try { await cx.interroger('rollback to savepoint negociations_140'); } catch { /* rien */ } negociations = null; }
+  let cadres = {};
+  if ((await cx.interroger(SQL_REPERES_INSTALLES)).rows[0]?.t === true) cadres = Object.fromEntries((await cx.interroger(SQL_CADRES, [factureId])).rows.map((r) => [r.nature, Number(r.n)]));
+  const derniere = (await cx.interroger(SQL_DERNIERE_FICHE, [factureId])).rows[0] ?? null;
+  const sansArticle = Number((await cx.interroger(SQL_SANS_ARTICLE, [factureId])).rows[0]?.n ?? 0);
+  // Les numéros des AUTRES factures du même fichier (un PDF qui en porte plusieurs) : sans eux, un cadre de numéro se poserait sur le numéro d'une voisine. Jamais bloquant.
+  const autresNumeros = await autresNumerosDuFichier(cx, affiche?.fichier_path, factureId);
+  return {
+    etat: { statut: e.statut, archivee: e.archivee === true, cles_a_jour: e.cles_a_jour === true, type_corrige: e.type_corrige === true, geste: e.geste === true,
+      saisie_a_la_main: saisieMain, tresorerie_engagee: tresorerie, fournisseur_id: e.fournisseur_id ?? null },
+    affiche, rangees, detail, negociations, cadres, derniere, sansArticle, autresNumeros,
+  };
+}
+
+/** L'« avant » (ou l'« après ») complet d'une fiche d'enquête : scan, en-tête, toutes les lignes (valeurs courantes ET lues, champs corrigés, article), bons, cadres par nature. */
+const photo = (l) => ({ scan_id: l.affiche?.id ?? null, entete: entete(l.affiche), lignes: l.detail, bons: Array.isArray(l.affiche?.extraction?.bons) ? l.affiche.extraction.bons : [], cadres: l.cadres });
+
+/** La lecture du PDF (hors transaction). Rend { document, raison } : document = celui dont l'en-tête est celui du scan affiché, sinon le premier lu par le code. */
+async function lirePdf({ lireFacture, stockage, config, espace, affiche }) {
+  if (!affiche?.fichier_path) return { raison: 'fichier' };
+  let fichier;
+  try { fichier = await stockage.lire(config.bucket, `factures/${affiche.fichier_path}`); } catch { return { raison: 'fichier' }; }
+  if (!fichier?.contenu?.length) return { raison: 'fichier' };
+  const client = { completer: async () => { throw new Error('sans IA'); } };   // porte fermée : rien ne coûte
+  let lu = null;
+  try { lu = await lireFacture({ fichier: { nom: 'facture.pdf', octets: new Uint8Array(fichier.contenu) }, modele: 'aucun', modeleSecours: 'aucun', client, espace, positions: true }); } catch { return { raison: 'pdf' }; }
+  if (!lu?.ok) return { raison: 'besoin_ia', lu };
+  const documents = documentsRelus(lu);
+  if (!documents.length) return { raison: 'besoin_ia', lu };
+  const document = documents.find((d) => !raisonEntete(d.scan, affiche)) ?? documents.find((d) => numeroNu(d.scan.numero) === numeroNu(affiche.numero)) ?? documents[0];
+  return { document, lu };
+}
+
+/**
+ * Relit UNE facture par le code (140). `ecrire` false = l'essai : mêmes lectures, même calcul, rien d'écrit ni journalisé. `qui` : l'e-mail vérifié de la personne ;
+ * `parOu` : ecran | assistant_claude | assistant_chatgpt | lot. `robot` : l'appelant du rôle de lecture ; `routine` : la porte, voie routine.
+ * Rend { factureId, resultat, mots, raisons, signalements, ecrit, fiche, bons, lignes: { avant, apres }, liens: { reportes, reliees, articles_crees, sans_article }, liens_a_refaire }.
+ */
+export async function relireParCode({ lireFacture, acces, robot, routine, config, factureId, qui, parOu, stockage, espace, versionRegles = 'inconnue', ecrire = false, lot = null, maintenant = Date.now }) {
+  const avant = await acces.dansTransaction(config, routine, true, (cx) => lireEtat(cx, factureId));
+  if (!avant.affiche || typeof avant.affiche.extraction !== 'object' || avant.affiche.extraction === null) {
+    return fin({ avant, decision: { resultat: 'gardee', mots: ['gardee'], raisons: ['besoin_ia'], signalements: [] }, lecture: null });
+  }
+  const { document, raison, lu } = await lirePdf({ lireFacture, stockage, config, espace, affiche: avant.affiche });
+  const repere = { le: new Date(maintenant()).toISOString(), scan: avant.affiche.id };
+  const decision = deciderRelecture({ etat: { ...avant.etat, raison_lecture: raison }, affiche: avant.affiche, rangees: avant.rangees, document, repere });
+  const lecture = document ? { entete: entete(document.scan), lignes: document.lignes ?? [] } : null;
+  return fin({ avant, decision, lecture, document, lu });
+
+  async function fin({ avant: av, decision: d, lecture: ld, document: doc, lu: l }) {
+    const sortie = { factureId, resultat: d.resultat, mots: d.mots, raisons: d.raisons, signalements: [...d.signalements], ecrit: false, fiche: false, bons: null,
+      lignes: { avant: av.rangees.length, apres: d.remplacer ? doc.lignes.length : av.rangees.length }, liens: { reportes: 0, reliees: 0, articles_crees: 0, sans_article: av.sansArticle }, liens_a_refaire: false };
+    if (!ecrire) return sortie;
+    const ecrireScan = Boolean(d.ajout);
+    // Fiche d'une facture gardée ou identique : seulement si la dernière fiche ne dit pas déjà la même chose (résultat, raisons, version des règles, scan affiché).
+    const memeFiche = av.derniere && av.derniere.resultat === d.resultat && canonique(versJson(av.derniere.raisons) ?? []) === canonique(d.raisons)
+      && av.derniere.version_regles === versionRegles && String(av.derniere.scan_apres ?? '') === String(av.affiche?.id ?? '');
+    // La voie d'écriture : celle de la lecture des factures (rôle de lecture, « par où » robot:lecture) AU NOM de la personne (même forme que la PR 1303 : `qui` du journal,
+    // `archive_par` des lignes archivées = son e-mail ; le canal de la demande dans `demandee_par_ou`). Refus (TypeError) si `qui` n'est pas un e-mail.
+    const voie = voieEcriture(qui);
+    if (ecrireScan || !memeFiche) {
+      await acces.dansTransaction(config, voie, false, async (cx) => {
+        await cx.interroger(SQL_VERROU, [`relecture:${config.espace}:${factureId}`]);
+        await cx.interroger(SQL_VERROU_FICHE, [factureId]);
+        let apresScan = av.affiche; let apresDetail = av.detail; let apresCadres = av.cadres;
+        if (ecrireScan) {
+          let ecrit;
+          try {
+            ecrit = (await cx.interroger(SQL_COPIE_140, [`${factureId}/${av.affiche.id}`, JSON.stringify(d.ajout), av.affiche.id, d.typeChange ? doc.scan.type_document : null])).rows[0];
+          } catch (e) {
+            if (e?.detail === 'relecture_refusee') throw refus('changee');   // le scan affiché a changé entre la lecture et l'écriture, ou la base refuse le type
+            throw e;
+          }
+          sortie.bons = Number(ecrit.bons);
+          if (d.remplacer) {
+            let r;
+            try { r = versJson((await cx.interroger(SQL_REMPLACER_140, [factureId, JSON.stringify(doc.lignes), voie.utilisateur])).rows[0]?.r); } catch (e) {
+              if (['geste_sur_ligne', 'saisie_a_la_main', 'rejetee', 'lecture_pas_juste', 'relecture_refusee'].includes(e?.detail)) throw refus('changee');
+              throw e;
+            }
+            sortie.liens.reportes = Number(r?.liens_reportes ?? 0);
+            sortie.liens.sans_article = Number(r?.sans_article ?? 0);
+          }
+          // Les cadres du PDF relu, dans la même transaction. Une liste vide n'archive JAMAIS les cadres existants.
+          const reperes = reperesDeLaLecture({ pages: l?.pages_positionnees, lignes: doc.lignes, extraction: { ...(av.affiche.extraction ?? {}), ...d.ajout }, autresNumeros: av.autresNumeros });
+          if (reperes.length) await noterReperesFacture(cx, factureId, reperes, { remplacer: d.remplacer });
+          // Les cadres d'APRÈS, relus dans la même transaction (relecture Fable du 22/12 : la fiche montrait deux fois ceux d'avant).
+          if ((await cx.interroger(SQL_REPERES_INSTALLES)).rows[0]?.t === true) {
+            apresCadres = Object.fromEntries((await cx.interroger(SQL_CADRES, [factureId])).rows.map((r) => [r.nature, Number(r.n)]));
+          }
+          apresScan = { ...av.affiche, id: ecrit.id, type_document: d.typeChange ? doc.scan.type_document : av.affiche.type_document, extraction: { ...(av.affiche.extraction ?? {}), ...d.ajout } };
+          apresDetail = (await cx.interroger(SQL_LIGNES_DETAIL_140, [factureId])).rows;
+          await cx.interroger(SQL_JOURNAL, [ecrit.id, voie.utilisateur, JSON.stringify({ scan: av.affiche.id }), JSON.stringify({ relecture_de: factureId, demandee_par_ou: parOu, bons: sortie.bons, resultat: d.resultat })]);
+        }
+        const apres = {
+          ...photo({ affiche: apresScan, detail: apresDetail, cadres: apresCadres }),
+          quoi: QUOI_FICHE, lance_par: voie.utilisateur, demandee_par_ou: parOu, version_regles: versionRegles, regle_fournisseur: doc?.scan?.extraction?.regle_fournisseur ?? null,
+          resultat: d.resultat, raisons: d.raisons, lecture_du_jour: ld, lignes_gardees: [], signalements: sortie.signalements, negociations_ouvertes: av.negociations, lot,
+        };
+        // Son échec ANNULE l'écriture (même transaction) : pas de relecture sans trace.
+        await cx.interroger(SQL_FICHE, [factureId, voie.utilisateur, JSON.stringify(photo(av)), JSON.stringify(apres)]);
+        sortie.fiche = true;
+      });
+      sortie.ecrit = ecrireScan;
+    }
+    // Les liens d'article des lignes relues et les carnets des hausses (porte, voie routine, au nom de la personne) : après TOUTE écriture (lignes, type seul : le sens de l'achat
+    // change ; relecture Fable du 22/12), ou quand des lignes sont restées sans article (R14). Un échec n'annule pas la relecture.
+    if (av.etat.statut !== 'refusee' && (sortie.ecrit || (av.sansArticle > 0 && av.etat.statut === 'acceptee'))) {
+      try {
+        const r = await acces.dansTransaction(config, { ...routine, utilisateur: voie.utilisateur }, false, async (cx) => versJson((await cx.interroger(SQL_RELIER_140, [factureId])).rows[0]?.r));
+        sortie.liens.reliees = Number(r?.reliees ?? 0);
+        sortie.liens.articles_crees = Number(r?.articles_crees ?? 0);
+      } catch {
+        sortie.liens_a_refaire = true;
+        if (!sortie.signalements.includes('liens_a_refaire')) sortie.signalements.push('liens_a_refaire');
+      }
+    }
+    return sortie;
+  }
+}
+
+/** La migration 140 est-elle dans la base ? (une requête ; jamais gardée en mémoire : pas d'ordre imposé entre la mise en ligne et l'installation). */
+export async function relectureCodeInstallee(acces, config, appelant) {
+  try {
+    return await acces.dansTransaction(config, appelant, true, async (cx) => (await cx.interroger(SQL_140_INSTALLEE)).rows[0]?.installee_140 === true);
+  } catch { return false; }
+}
+
+export const RAISONS_EN_FRANCAIS = Object.freeze({
+  geste_sur_ligne: 'une ligne porte un geste d\'une personne', saisie_a_la_main: 'facture saisie à la main', rejetee: 'facture rejetée',
+  positions_differentes: 'les lignes lues ne se rangent pas aux mêmes positions', lecture_pas_juste: 'les lignes lues ne font pas le total au centime',
+  totaux_differents: 'les totaux, la date ou le fournisseur lus diffèrent', numero_different: 'le numéro lu diffère', besoin_ia: 'seule une IA saurait lire ce PDF',
+  cles: 'les références de la facture ne sont pas à jour', fichier: 'PDF introuvable', pdf: 'PDF illisible', tresorerie_engagee: 'lue en avoir alors qu\'un paiement est engagé',
+  type_corrige: 'le type a été corrigé par une personne', ligne_touchee_introuvable: 'une ligne touchée ne se retrouve pas',
+});

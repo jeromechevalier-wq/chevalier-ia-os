@@ -550,6 +550,8 @@ begin
 end $$;
 create temp table avant_revenir as select (select count(*) from public.factures_meme_confirmes) as c, (select count(*) from public.factures_saisie_ecarts_gardes) as g, (select count(*) from public.factures_scans) as s;
 grant select on avant_revenir to public;
+-- 140 redéfinit aussi le cadenas : son retour arrière d'abord (128-revenir s'arrête si 140 est installée) ; 140 est remise à la fin de ce fichier.
+\ir ../scripts/140-revenir.sql
 \ir ../scripts/128-revenir.sql
 \ir ../migrations/111_relecture_identite.sql
 do $$
@@ -624,3 +626,7 @@ end $$;
 \ir ../migrations/128_meme_facture_oui.sql
 select pg_temp.devant('espace-a');
 select pg_temp.egal((pg_temp.oui(pg_temp.lu('M_ETATS')::uuid, pg_temp.lu('A_ETATS')::uuid) ->> 'ok')::boolean, true, 'A1b-14 : rejouer 128 après 007 rend le « Oui » à la porte');
+-- Remise en état pour la suite : 140 (retirée plus haut avant 128-revenir).
+reset role;
+select pg_temp.entrer('espace-a', 'migration');
+\ir ../migrations/140_relecture_code_toute_facture.sql
