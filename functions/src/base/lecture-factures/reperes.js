@@ -250,8 +250,8 @@ function candidatesParMots(rs, entetes, l) {
 }
 // ── C2b, cause 3 : la désignation coupée sur deux rangées (K3-1), la référence dans une autre case (K3-2). Seulement pour une ligne sans cadre ; une seule rangée de tout le PDF, sinon rien. ──
 /**
- * K3-1 : les rangées qui portent les PREMIERS mots de la désignation (2 mots au moins, 6 lettres au moins, du plus long au plus court) et le montant HT, dont la rangée SUIVANTE (même page) porte
- * tous les mots qui manquent, commence dans la MÊME colonne que le morceau du début de la désignation (à 0,02 de la page près) et ne porte pas le montant (une suite de libellé n'a pas de prix ;
+ * K3-1 : les rangées qui portent les PREMIERS mots de la désignation (2 mots au moins, 6 lettres au moins, du plus long au plus court) et le montant HT comme DERNIER décimal, dont la rangée SUIVANTE (même page) porte
+ * tous les mots qui manquent, commence dans la MÊME colonne que le morceau du début de la désignation (à 0,02 de la page près) et ne porte AUCUN nombre décimal (une suite de libellé n'a pas de prix ;
  * sinon c'est une autre rangée du tableau : relu sur une vraie facture : une rangée d'intitulés de colonnes au-dessus de la vraie ligne). Une seule rangée de tout le PDF ;
  * deux ou plus : aucune (on ne raccourcit pas davantage). Jamais un total, un report ou un en-tête de bon.
  */
@@ -264,9 +264,11 @@ function candidatesParDebut(rs, entetes, l) {
     if (debut.replace(/ /g, '').length < 6) break;
     const reste = mots.slice(k);
     const trouvees = rs.filter((r, i) => {
-      if (entetes[i] || RE_REPORT.test(r.n) || RE_TOTAL.test(r.n) || !` ${r.n} `.includes(` ${debut} `) || !porteMontant(r.texte, ht)) return false;
+      if (entetes[i] || RE_REPORT.test(r.n) || RE_TOTAL.test(r.n) || !` ${r.n} `.includes(` ${debut} `)) return false;
+      const d = dernierDecimalSigne(r.texte);
+      if (d === null || !egal(d, ht)) return false;   // le HT est le DERNIER décimal de la rangée (une quantité égale au HT ne suffit pas)
       const suivante = rs[i + 1];
-      if (!suivante || suivante.page !== r.page || !reste.every((m) => ` ${suivante.n} `.includes(` ${m} `)) || porteMontant(suivante.texte, ht)) return false;
+      if (!suivante || suivante.page !== r.page || !reste.every((m) => ` ${suivante.n} `.includes(` ${m} `)) || cellulesDecimales(suivante.texte).length) return false;
       const ici = r.morceaux.find((m) => ` ${norm(m.t)} `.includes(` ${mots[0]} `));
       const la = suivante.morceaux.find((m) => ` ${norm(m.t)} `.includes(` ${reste[0]} `));
       return Boolean(ici?.cadre && la?.cadre) && Math.abs(ici.cadre.x - la.cadre.x) <= 0.02;
@@ -279,7 +281,7 @@ function candidatesParDebut(rs, entetes, l) {
 const RE_DATE_CELLULE = /^\d{1,2}[ ./-]\d{1,2}(?:[ ./-]\d{2,4})?$/;
 /**
  * K3-2 : la référence (5 caractères normalisés ou plus, dont un chiffre ; jamais une date ni le numéro d'un bon lu) écrite seule dans une case de rang 3 ou plus, quand la 1re case de la rangée est
- * une date ; le montant HT est cherché seulement dans les cases APRÈS la référence (jamais un numéro de bon ou de ligne pris pour le montant). Une seule rangée de tout le PDF ; sinon aucune.
+ * une date ; le montant HT doit être le DERNIER décimal des cases APRÈS la référence (jamais un numéro de bon ou de ligne pris pour le montant). Une seule rangée de tout le PDF ; sinon aucune.
  * Une référence en 2e case derrière autre chose qu'un numéro de ligne (« AB12 | réf », « 1234 | réf ») reste refusée, comme avant (tests 12c.19).
  */
 function candidatesReferenceAilleurs(rs, entetes, l, bons) {
@@ -292,17 +294,22 @@ function candidatesReferenceAilleurs(rs, entetes, l, bons) {
     const cellules = r.texte.split(' | ');
     if (!RE_DATE_CELLULE.test(cellules[0].trim())) return false;
     const k = cellules.findIndex((c, j) => j >= 2 && norm(c) === ref);
-    return k >= 2 && porteMontant(cellules.slice(k + 1).join(' | '), ht);
+    if (k < 2) return false;
+    const d = dernierDecimalSigne(cellules.slice(k + 1).join(' | '));
+    return d !== null && egal(d, ht);   // le HT est le DERNIER décimal, après la référence
   });
   return trouvees.length === 1 ? trouvees : [];
 }
 // ── C2b, cause 7 : le cadre d'une ligne s'arrête au tableau des totaux et au mode de règlement écrits sur la même rangée. ──
-const RE_MORCEAU_DE_TOTAUX = /^(?:total|net a payer|montant tva|tva)\b/;
-const RE_MORCEAU_DE_REGLEMENT = /\b(?:taux|traite|virement|reglement|echeance)\b/;
+const RE_MORCEAU_DE_TOTAUX = /^(?:total|net a payer|montant tva)\b/;
+// Un morceau qui n'est QUE un mode de règlement (« Virement », « Traite », « LCR », « Virement/Traite »…) ; jamais « BOIS TRAITÉ », jamais « Taux 20 ».
+const MOTS_DE_REGLEMENT = new Set(['virement', 'traite', 'lcr', 'cheque', 'prelevement', 'reglement', 'echeance']);
+const MOTS_AUTOUR_DU_REGLEMENT = new Set(['mode', 'de', 'par', 'bancaire']);
+const estUnModeDeReglement = (t) => { const w = norm(t).split(' ').filter(Boolean); return w.some((x) => MOTS_DE_REGLEMENT.has(x)) && w.every((x) => MOTS_DE_REGLEMENT.has(x) || MOTS_AUTOUR_DU_REGLEMENT.has(x)); };
 /**
  * Le cadre d'une ligne posée sur la rangée `r` : celui de la rangée (`cadreDeRangee`), sauf deux coupes, chacune prouvée sur la rangée elle-même :
- * à droite, à partir du premier morceau APRÈS le dernier morceau qui porte le montant, s'il commence par « total », « net à payer » ou « TVA » ; à gauche, tout ce qui précède le morceau
- * qui porte la référence (ou le premier mot de la désignation), si l'un de ces morceaux parle de taux, de traite, de virement, de règlement ou d'échéance. Montant ou début introuvable,
+ * à droite, à partir du premier morceau APRÈS le dernier morceau qui porte le montant, s'il commence par « total », « net à payer » ou « montant TVA » (jamais une simple colonne « TVA 20 % ») ;
+ * à gauche, tout ce qui précède le morceau qui porte la référence (ou le premier mot de la désignation), si l'un de ces morceaux n'est QU'un mode de règlement (« Virement », « Traite », « LCR »…). Montant ou début introuvable,
  * aucune coupe à faire, ou un morceau sans cadre : le cadre de la rangée, comme avant.
  */
 function cadreDeLigne(r, l, imprime = null) {
@@ -317,7 +324,7 @@ function cadreDeLigne(r, l, imprime = null) {
   const ref = norm(l.reference_fournisseur ?? '');
   const mot = norm(l.designation ?? '').split(' ').find((w) => w.length >= 3);
   const debut = ms.findIndex((m) => (ref.length >= 3 && norm(m.t).includes(ref)) || (mot && ` ${norm(m.t)} `.includes(` ${mot} `)));
-  if (debut > 0 && ms.slice(0, debut).some((m) => RE_MORCEAU_DE_REGLEMENT.test(norm(m.t)))) a = debut;
+  if (debut > 0 && ms.slice(0, debut).some((m) => estUnModeDeReglement(String(m.t ?? '')))) a = debut;
   if ((a === 0 && b === ms.length - 1) || a > b || (fin >= 0 && fin < a)) return entier;
   const coupe = cadreDeRangee({ ...r, morceaux: ms.slice(a, b + 1) });
   return coupe ?? entier;
@@ -910,6 +917,7 @@ export function repererFacture({ pages, lignes, bons = [], extraction = null, nu
   const cands = new Map();
   const reduites = new Set();   // lignes dont la rangée unique vient d'un écart (signe, sous-total, zone d'une autre facture) : prouvée seulement dans la zone d'une facture reconnue
   const zeroZone = new Set();   // lignes à 0 € dont la référence est sur plusieurs rangées : posées seulement dans la zone prouvée de leur facture
+  const sansCandidate = new Set();   // C2b : lignes sans aucune candidate par les règles d'avant
   for (const l of aLire) {
     if (posees.has(l)) { cands.set(l, [posees.get(l)]); continue; }
     let c = base.get(l);
@@ -922,9 +930,7 @@ export function repererFacture({ pages, lignes, bons = [], extraction = null, nu
       if (z.length) { c = z; zeroMulti = avecReference; zeroSansReference = !avecReference; }
     }
     if (!c.length) c = candidatesParMots(rs, entetes, l);
-    // C2b, cause 3 : seulement si rien d'autre n'a été trouvé, jamais pour une éco-contribution ; protégés (une erreur ne donne rien).
-    if (!c.length && !estEco(l)) c = essayer(() => candidatesReferenceAilleurs(rs, entetes, l, bons), []);
-    if (!c.length && !estEco(l)) c = essayer(() => candidatesParDebut(rs, entetes, l), []);
+    if (!c.length && !estEco(l)) sansCandidate.add(l);   // C2b, cause 3 : essayée tout à la fin (voir plus bas)
     const n0 = ecarterSigneContraire(departagerParSigne(sansSousTotal(c), l), l);
     let n = n0;
     // Ligne à 0 € sans référence dans un PDF qui montre un autre document : comme un écart, posée seulement dans la zone prouvée de sa facture.
@@ -1017,6 +1023,23 @@ export function repererFacture({ pages, lignes, bons = [], extraction = null, nu
       }, null);
     }
   }
+  // C2b, cause 3 (K3-2 puis K3-1) : APRÈS toutes les autres poses (étape 2, O, bons), pour une ligne qui n'avait AUCUNE candidate, jamais une éco-contribution. La rangée trouvée n'est prise que si
+  // elle n'est ni déjà donnée, ni candidate d'une autre ligne, ni dans la zone prouvée d'une autre facture, et qu'une seule ligne la veut. Elle n'entre jamais dans `cands` : elle ne peut donc ni
+  // retirer une rangée à une autre ligne, ni couper O. Protégé : une erreur ne pose rien.
+  essayer(() => {
+    const voulues = new Set();
+    for (const [l, c] of cands) if (!posees.has(l)) for (const r of c) voulues.add(r);
+    const k3 = new Map();
+    for (const l of aLire) {
+      if (posees.has(l) || !sansCandidate.has(l)) continue;
+      let c = essayer(() => candidatesReferenceAilleurs(rs, entetes, l, bons), []);
+      if (!c.length) c = essayer(() => candidatesParDebut(rs, entetes, l), []);
+      if (c.length === 1 && !dejaDonnees.has(c[0]) && !voulues.has(c[0]) && !(zonesAutres.length && chezUneAutre(c[0]))) k3.set(l, c[0]);
+    }
+    const comptes3 = new Map();
+    for (const r of k3.values()) comptes3.set(r, (comptes3.get(r) ?? 0) + 1);
+    for (const [l, r] of k3) if (comptes3.get(r) === 1) { posees.set(l, r); dejaDonnees.add(r); }
+  }, null);
   // Passage pour une règle de fournisseur qui FOURNIT elle-même les cadres de ses lignes (22/12/2026) : si elle en rend, on les prend ; sinon, ou en cas d'erreur, rien ne change.
   const fournis = essayer(() => cadresFournisParLaRegle(rs, aLire, extraction, regles), null);
   if (fournis) for (const [position, cadre] of fournis) poser('ligne', position, cadre);

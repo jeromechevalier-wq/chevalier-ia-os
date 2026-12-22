@@ -3,7 +3,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { lignesPourIA, consigneAvecLignes, CONSIGNE_REPERES, validerCadres, coutDeLAppel, lireCadresParIA, decalageEnLignes, HAUTEUR_MAX } from '../functions/src/base/lecture-factures/reperes-ia.js';
+import { lignesPourIA, consigneAvecLignes, CONSIGNE_REPERES, validerCadres, coutDeLAppel, lireCadresParIA, HAUTEUR_MAX } from '../functions/src/base/lecture-factures/reperes-ia.js';
 import { MODELE_SECOURS_FACTURES, MOTEUR_PDF_NATIF, EXTRA_SECOURS } from '../functions/src/base/lecture-factures/moteur.js';
 
 const LIGNES = [
@@ -124,30 +124,23 @@ describe('12d.3 la validation : l\'IA propose, le code décide', () => {
 });
 
 describe('C2b : le calage vertical (cause 10), les rangées répétées (K2-5, K2-6), la désignation reformulée (K3-5), les lignes sans montant (K9-3) ; données INVENTÉES', () => {
-  test('K10-1 l\'outil de mesure : +0,5 pour un cadre décalé d\'une demi-ligne vers le bas, 0 centré, -0,5 trop haut ; null si une donnée manque', () => {
-    const rangee = { y: 0.4, hauteur: 0.01 };
-    assert.equal(decalageEnLignes({ y: 0.4, hauteur: 0.01 }, rangee, 0.02), 0);
-    assert.equal(decalageEnLignes({ y: 0.41, hauteur: 0.01 }, rangee, 0.02), 0.5);
-    assert.equal(decalageEnLignes({ y: 0.39, hauteur: 0.01 }, rangee, 0.02), -0.5);
-    assert.equal(decalageEnLignes({ y: 0.4, hauteur: 0.01 }, rangee, 0), null);
-    assert.equal(decalageEnLignes({ y: 0.4 }, rangee, 0.02), null);
-    assert.equal(decalageEnLignes(null, rangee, 0.02), null);
-  });
+  // K10-1 (la mesure du calage) se fait hors dépôt, sur de vraies factures (voir la PR C2b) : aucun outil de mesure dans le code de production.
   // K10-2 (correctif du calage) n'est PAS codé : le décalage mesuré n'est pas constant (voir la PR). Ce test verrouille seulement que le code ne déplace rien et que la consigne demande « memes ».
   test('K10-2 aucun recalage : un cadre d\'une ligne déjà juste est rendu tel quel, à deux tailles de page ; la consigne demande le nombre de rangées du montant', () => {
     assert.ok(CONSIGNE_REPERES.includes('"memes"'));
     assert.ok(CONSIGNE_REPERES.includes('recopie le texte de la rangée **avec son montant**'));
     assert.equal(HAUTEUR_MAX, 0.03);
-    // Les fractions ne dépendent pas de la taille de l'image : la même rangée, décrite pour une page dessinée petite ou grande, donne le même cadre.
-    for (const echelle of [1, 2]) {
-      const r = valider([cadre(1, 0.3, TEXTES[1], { hauteur: (0.006 * echelle) / echelle })]);
-      assert.deepEqual(r.map((c) => [c.y, c.hauteur]), [[0.3, 0.006]]);
+    // Un cadre juste est rendu tel quel, pour deux hauteurs de ligne différentes (petite et grande écriture) : aucune constante n'est ajoutée ni retirée.
+    for (const [y, hauteur] of [[0.3, 0.006], [0.5123, 0.0211]]) {
+      const r = valider([cadre(1, y, TEXTES[1], { hauteur })]);
+      assert.deepEqual(r.map((c) => [c.y, c.hauteur]), [[y, hauteur]]);
     }
   });
-  test('K10-3 aucun cadre n\'est déplacé par une constante : deux cadres aux décalages différents sont rendus à leur place, ou refusés s\'ils couvrent plusieurs lignes', () => {
+  test('K10-3 la seule garde du calage est la hauteur : un cadre d\'une ligne est gardé à sa place, un cadre qui couvre plusieurs lignes (plus de 0,03 de la page) est refusé, la borne 0,03 comprise', () => {
     const r = valider([cadre(1, 0.3013, TEXTES[1], { hauteur: 0.008 }), cadre(2, 0.3527, TEXTES[2], { hauteur: 0.009 })]);
     assert.deepEqual(r.map((c) => c.y), [0.3013, 0.3527]);
     assert.deepEqual(valider([cadre(1, 0.3, TEXTES[1], { hauteur: 0.06 })]), [], 'un cadre de plusieurs lignes : position non prouvée, aucun cadre');
+    assert.equal(valider([cadre(1, 0.3, TEXTES[1], { hauteur: 0.03 })]).length, 1);
   });
   test('K2-5 le même montant sur plusieurs rangées (dit par l\'IA) : aucun cadre ; une seule rangée : cadre comme avant ; absent ou illisible : aucun cadre', () => {
     assert.deepEqual(valider([cadre(1, 0.3, 'REF-A1 Tube cuivre 7 612,50', { memes: 2 })]), []);
@@ -159,6 +152,8 @@ describe('C2b : le calage vertical (cause 10), les rangées répétées (K2-5, K
       assert.deepEqual(valider([cadre(1, 0.3, texte)]), [], texte);
     }
     assert.equal(valider([cadre(1, 0.3, 'REF-A1 Tube cuivre total 612,50')]).length, 1, 'le mot « total » au milieu d\'une désignation ne refuse rien');
+    const totale = lignesPourIA([{ position: 1, reference_fournisseur: null, designation: 'Total protection chantier', montant_ht: 50 }]);
+    assert.equal(validerCadres({ json: { cadres: [cadre(1, 0.3, 'Total protection chantier 50,00')] }, envoyees: totale, nbPages: 1 }).length, 1, 'une désignation qui commence elle-même par « Total » est acceptée');
   });
   test('K3-5 désignation reformulée sans la référence : aucun cadre (l\'exigence de la référence n\'est jamais baissée)', () => {
     assert.deepEqual(valider([cadre(1, 0.3, 'Tube de cuivre diamètre 16, sept unités 612,50')]), []);

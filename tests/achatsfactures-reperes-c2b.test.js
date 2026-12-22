@@ -37,6 +37,14 @@ describe('K7 le cadre d\'une ligne s\'arrête au tableau des totaux et au mode d
     const normal = { pages: [page('Fournisseur Exemple', '12 | Frais de gestion | 5,00')], lignes: args.lignes };
     assert.deepEqual(lignesDe(repererFacture(normal)), lignesDe(repererFigee(normal)));
   });
+  test('K7-1 inverses : « BOIS TRAITE » ou « Taux 20 » à gauche, colonne « TVA 20 % » à droite d\'une ligne normale : rien n\'est coupé (cadre identique à la copie figée)', () => {
+    const chevron = [{ position: 1, reference_fournisseur: null, designation: 'CHEVRON SAPIN', quantite: 1, montant_ht: 100 }];
+    for (const rangee of ['BOIS TRAITE CL4 | CHEVRON SAPIN | 100,00', '12 | Taux 20 | CHEVRON SAPIN | 100,00', 'CHEVRON SAPIN | 1 | 100,00 | TVA 20 %']) {
+      const args = { pages: [page('Fournisseur Exemple', rangee)], lignes: chevron };
+      const apres = lignesDe(repererFacture(args));
+      assert.deepEqual(apres, lignesDe(repererFigee(args)), rangee);
+    }
+  });
   test('K7-2 aucun cadre n\'est resserré s\'il perdrait un caractère du montant : montant à milliers coupé (« 1 | 431,00 ») : la rangée entière, comme avant', () => {
     const args = { pages: [page('Fournisseur Exemple', 'FRAIS DE PORT | 1 | 431,00 | TOTAL HT = 1 431,00')], lignes: [{ position: 1, reference_fournisseur: null, designation: 'FRAIS DE PORT', quantite: 1, montant_ht: 1431 }] };
     assert.deepEqual(lignesDe(repererFacture(args)), lignesDe(repererFigee(args)));
@@ -57,6 +65,25 @@ describe('K3 le libellé ou la référence ne sont pas écrits tels quels sur la
     const sansFin = { pages: [page('Fournisseur Exemple', 'SABLE DE RIVIERE | 2 | 50,00 | 100,00', 'AUTRE TEXTE')], lignes: [LIGNE_A] };
     assert.equal(lignesDe(repererFacture(sansFin)).length, 0);
   });
+  test('K3-1 inverses : une QUANTITÉ égale au HT ne suffit pas (le HT doit être le dernier décimal) ; une rangée suivante qui porte un prix n\'est pas une suite de libellé', () => {
+    const quantite = { pages: [page('Fournisseur Exemple', 'SABLE DE RIVIERE | 100 | 2,50 | 250,00', 'LAVE JAUNE')], lignes: [LIGNE_A] };
+    assert.equal(lignesDe(repererFacture(quantite)).length, 0, 'quantité 100 = HT 100 : aucun cadre sur la rangée à 250,00');
+    const prix = { pages: [page('Fournisseur Exemple', 'SABLE DE RIVIERE | 2 | 50,00 | 100,00', 'LAVE JAUNE GRAVIER | 3 | 10,00 | 30,00')], lignes: [LIGNE_A] };
+    assert.equal(lignesDe(repererFacture(prix)).length, 0, 'la rangée suivante porte des décimaux : aucun cadre');
+  });
+  test('K3 jamais au détriment d\'une autre ligne : la rangée d\'une ligne trouvée par les règles d\'avant garde son cadre ; une ligne K3 qui la voudrait aussi n\'en reçoit pas', () => {
+    const args = {
+      // La ligne 1 (mots dans un autre ordre) est trouvée à l'étape 2 par ses mots ; la ligne 2 voudrait la même rangée par K3-1. Premier jet de C2b : la ligne 1 perdait son cadre.
+      pages: [page('Fournisseur Exemple', 'SABLE DE RIVIERE | 2 | 50,00 | 100,00', 'LAVE JAUNE', 'ART-002 | Article deux | 1 | 30,00 | 30,00')],
+      lignes: [{ position: 1, reference_fournisseur: null, designation: 'RIVIERE SABLE', quantite: 2, montant_ht: 100 }, { ...LIGNE_A, position: 2 },
+        { position: 3, reference_fournisseur: 'ART-002', designation: 'Article deux', quantite: 1, montant_ht: 30 }],
+    };
+    const avant = lignesDe(repererFigee(args));
+    const apres = lignesDe(repererFacture(args));
+    assert.ok(avant.some((c) => c.position === 1 && rangeeDe(c) === 1), 'la copie figée pose la ligne 1');
+    for (const c of avant) assert.deepEqual(apres.find((x) => x.position === c.position), c, `ligne ${c.position}`);
+    assert.ok(!apres.some((c) => c.position === 2 && rangeeDe(c) === 1), 'la ligne K3 ne prend pas la rangée de la ligne 1');
+  });
   test('K3-2 référence dans la 3e case (« date | n° de bon | RÉFÉRENCE | libellé ») : retrouvée si UNE seule rangée la porte avec le montant ; avant : aucun cadre', () => {
     const l = { position: 1, reference_fournisseur: '700.1A2', designation: 'BLOC ESSAI 10X10X10', quantite: 100, montant_ht: 100 };
     const args = { pages: [page('Fournisseur Exemple', '01.02 | 4321 | 700.1A2 | BLOC ESSAI | 10X10X10 | 100 | 1,00 | 100,00')], lignes: [l] };
@@ -64,6 +91,8 @@ describe('K3 le libellé ou la référence ne sont pas écrits tels quels sur la
     assert.equal(rangeeDe(lignesDe(repererFacture(args))[0]), 1);
     const deux = { pages: [page('Fournisseur Exemple', '01.02 | 4321 | 700.1A2 | BLOC | 100,00', '02.02 | 4322 | 700.1A2 | BLOC | 100,00')], lignes: [l] };
     assert.equal(lignesDe(repererFacture(deux)).length, 0, 'deux rangées : aucun cadre');
+    const quantite = { pages: [page('Fournisseur Exemple', '01.02 | 4321 | 700.1A2 | BLOC | 100 | 2,50 | 250,00')], lignes: [l] };
+    assert.equal(lignesDe(repererFacture(quantite)).length, 0, 'une quantité égale au HT ne suffit pas : le HT doit être le dernier décimal');
   });
   test('K3-2 jamais une référence courte, sans chiffre, une date ou le numéro d\'un bon', () => {
     for (const ref of ['A12', 'ABCDEF', '15.06']) {

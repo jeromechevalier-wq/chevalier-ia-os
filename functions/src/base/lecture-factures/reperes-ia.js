@@ -72,24 +72,13 @@ function textePreuve(texte, ligne) {
 }
 
 /**
- * C2b, K10-1 : l'outil de mesure du calage (hors dépôt, sur de vraies factures) compare le centre vertical d'un cadre au centre de la rangée qui porte la ligne, en fraction de l'interligne :
- * 0 = centré, +0,5 = une demi-ligne trop bas, -0,5 = une demi-ligne trop haut. Un cadre est « juste » à plus ou moins une demi-ligne. `rangee` : { y, hauteur } du texte de la rangée ; `interligne` : la
- * distance entre deux rangées voisines (fractions de la page). Rend null si une donnée manque. Rien en production ne s'en sert : aucun cadre n'est déplacé par le code.
- */
-export function decalageEnLignes(cadre, rangee, interligne) {
-  const ok = (v) => typeof v === 'number' && Number.isFinite(v);
-  if (!cadre || !rangee || ![cadre.y, cadre.hauteur, rangee.y, rangee.hauteur, interligne].every(ok) || !(interligne > 0)) return null;
-  return Math.round((((cadre.y + cadre.hauteur / 2) - (rangee.y + rangee.hauteur / 2)) / interligne) * 100) / 100;
-}
-
-/**
  * L'IA propose, le CODE décide. `json` : la réponse de l'IA lue ({ cadres: [...] }) ; `envoyees` : `lignesPourIA` ; `nbPages` : le nombre de pages du fichier.
  * Rend [{ nature: 'ligne', position, page, x, y, largeur, hauteur }] (fractions de la page, 4 décimales, dans la page), dans l'ordre des positions. Le texte recopié est jeté.
  * Un cadre n'est GARDÉ que si : (1) `n` est le numéro d'une ligne envoyée et UNE seule réponse porte ce numéro (deux : aucune) ; (2) `page` est un entier de 1 au nombre de pages ;
  * (3) x, y, largeur, hauteur sont finis, dans la page (0 <= x, 0 <= y, x + largeur <= 1, y + hauteur <= 1), largeur >= 0,2 et 0,004 <= hauteur <= 0,03 (C2b : une seule ligne imprimée) ; (4) le texte recopié contient le montant HT de la ligne
  * ET sa référence (3 caractères normalisés ou plus) ; (5) il ne recouvre pas un autre cadre retenu de plus de 20 % de la plus petite surface (les deux sont jetés : on ne sait pas lequel est faux) ;
  * (6) sur une même page, l'ordre vertical suit l'ordre des positions (un cadre hors d'ordre est jeté, ainsi que le suivant, jusqu'à retrouver l'ordre : décidé seul) ;
- * (7, C2b K2-5) l'IA compte UNE seule rangée de la facture portant ce montant (`memes` === 1 ; absent, autre nombre ou autre type : aucun cadre) ; (8, C2b K2-6) le texte recopié ne commence pas
+ * (7, C2b K2-5) l'IA compte UNE seule rangée de la facture portant ce montant (`memes` === 1 ; absent, autre nombre ou autre type : aucun cadre) ; (8, C2b K2-6) le texte recopié (sauf si la désignation elle-même commence ainsi) ne commence pas
  * par « total », « sous-total », « report » ou « à reporter ».
  */
 export function validerCadres({ json, envoyees, nbPages }) {
@@ -111,7 +100,7 @@ export function validerCadres({ json, envoyees, nbPages }) {
     if (c.largeur < 0.2 || c.hauteur < 0.004 || c.hauteur > HAUTEUR_MAX) continue;
     if (!textePreuve(c.texte, l)) continue;
     if (c.memes !== 1) continue;                             // K2-5 : plusieurs rangées portent ce montant, ou l'IA ne le dit pas : on ne choisit pas
-    if (RE_RANGEE_DE_TOTAL.test(norm(c.texte))) continue;    // K2-6 : une rangée de total n'est jamais celle d'une ligne
+    if (RE_RANGEE_DE_TOTAL.test(norm(c.texte)) && !RE_RANGEE_DE_TOTAL.test(norm(l.designation ?? ''))) continue;   // K2-6 : une rangée de total n'est jamais celle d'une ligne (sauf une désignation qui commence elle-même par « total »)
     const x = arrondi(c.x), y = arrondi(c.y);
     retenus.push({ nature: 'ligne', position: l.position, page: c.page, x, y, largeur: Math.min(arrondi(c.largeur), arrondi(1 - x)), hauteur: Math.min(arrondi(c.hauteur), arrondi(1 - y)) });
   }
