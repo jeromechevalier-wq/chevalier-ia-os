@@ -134,7 +134,9 @@ test('7.3 liste : sans correction, la phrase « Aucune correction pour ce mois. 
   await expect(bloc).toContainText('Aucune correction pour ce mois.');
 });
 
-test('7.4 historique de case : le lien « Historique de cette case » (fenêtre du crayon) ouvre l\'historique, « Remettre la valeur lue » remet la balance', async ({ page }) => {
+// 22/12/2026 (décision du propriétaire : plus de « défaire » dans un historique) : 7.4 cliquait « Remettre la valeur lue » DANS la fenêtre d'historique ; ce bouton est retiré.
+// Le test vérifie maintenant que l'historique montre la correction sans aucun bouton, et que le crayon de la case garde « Remettre cette valeur » (même geste, même porte).
+test('7.4 historique de case : le lien « Historique de cette case » ouvre l\'historique (lecture seule, aucun bouton « Remettre ») ; le crayon remet la balance', async ({ page }) => {
   await ouvrir(page);
   const cellule = caseDe(page, 'Produit 1');
   const lu = sansEspaces(await cellule.innerText());
@@ -144,8 +146,13 @@ test('7.4 historique de case : le lien « Historique de cette case » (fenêtre 
   const hist = cellule.locator('[data-role="historique-popover"]');
   await expect(hist).toBeVisible();
   await expect(hist.locator('table[data-role="historique-case"] tbody tr')).toHaveCount(1);
+  await expect(hist.locator('[data-action="remettre-valeur-lue"]')).toHaveCount(0);
+  await expect(hist.getByRole('button', { name: /Remettre/ })).toHaveCount(0);
   await capturer(page, '7.4-historique');
-  await hist.locator('[data-action="remettre-valeur-lue"]').click();
+  await hist.locator('[data-action="fermer-historique"]').click();
+  await expect(hist).toHaveCount(0);
+  await cellule.locator('[data-action="corriger"]').click();
+  await cellule.locator('[data-role="valeur-lue"]').getByRole('button', { name: 'Remettre cette valeur' }).click();
   await expect.poll(async () => sansEspaces(await cellule.innerText())).toBe(lu);   // le montant ENTIER de la valeur lue est revenu
   expect((await appels(page, 'previsionnel_revenir_valeur_lue')).length).toBe(1);
 });
