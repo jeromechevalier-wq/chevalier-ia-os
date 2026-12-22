@@ -169,6 +169,14 @@ begin
   -- Agences (relecture du 22/12) : la vue des factures de test passe par le fournisseur de l'agence : un déclencheur de MODIFICATION seulement (une agence neuve n'a pas de facture).
   perform pg_temp.egal((select count(*)::int from pg_trigger g where g.tgrelid = 'public.etablissements_fournisseur'::regclass and g.tgname = 'zy_controles_modification' and not g.tgisinternal), 1,
     'A1-2 : etablissements_fournisseur a son déclencheur de modification (fournisseur de l''agence)');
+  -- 142 (points acquittés), si installée : un déclencheur d'AJOUT seulement (la table ne se modifie pas). Test 142 : AB-7.
+  if to_regclass('public.factures_points_acquittes') is not null then
+    perform pg_temp.egal((select string_agg(g.tgname, ',') from pg_trigger g where g.tgrelid = 'public.factures_points_acquittes'::regclass and g.tgname like 'zy_controles%' and not g.tgisinternal),
+      'zy_controles_ajout', 'A1-2 : factures_points_acquittes (142) a son déclencheur d''ajout, et lui seul');
+    perform pg_temp.egal((select string_agg(r, ', ') from unnest(array['porte', 'robot_reflets', 'robot_lecture', 'robot_courrier', 'indicateurs']) r
+                           where has_table_privilege(r, 'public.factures_points_acquittes', 'INSERT') and not has_table_privilege(r, 'public.factures_controles_a_refaire', 'INSERT')), null,
+      'A1-2 : factures_points_acquittes : chaque rôle qui l''écrit peut ajouter une demande');
+  end if;
   -- Pas besoin (aucun contrôle ne les lit) : chantiers, affectations, refus « pas la même facture ».
   foreach t in array array['chantiers', 'affectations_achats', 'factures_meme_refus'] loop
     perform pg_temp.egal((select count(*)::int from pg_trigger g where g.tgrelid = ('public.' || t)::regclass and g.tgname like 'zy_controles%'), 0, 'A1-2 : ' || t || ' sans déclencheur (aucun contrôle ne la lit)');
