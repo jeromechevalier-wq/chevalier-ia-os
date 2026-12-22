@@ -487,6 +487,23 @@ const regleDeBons = (extraction, regles = REGLES_FOURNISSEURS) => {
 };
 
 /**
+ * Règle PROPRE À UN FOURNISSEUR (22/12/2026) : point d'entrée `cadresDeLignes` de son fichier de fournisseurs/, qui repère LUI-MÊME les rangées de ses lignes et fait sa propre preuve.
+ * Pris seulement si le SIREN de la facture est celui de la règle, et si la règle rend un cadre valable pour des positions lues, chacune une seule fois. Sinon null : la règle commune seule, comme avant.
+ */
+function cadresFournisParLaRegle(rs, aLire, extraction, regles) {
+  const r = regles.find((x) => typeof x.cadresDeLignes === 'function' && reconnaitSiren(x, extraction?.fournisseur?.siren));
+  if (!r) return null;
+  const sortie = r.cadresDeLignes({ rangees: rs, lignes: aLire, cadreDeRangee });
+  if (!(sortie instanceof Map) || !sortie.size) return null;
+  const positions = new Set(aLire.map((l) => Number(l.position)));
+  // Un cadre doit tenir dans sa page (comme la base l'exige) ; sinon tout est rendu à la règle commune. 1e-9 : le bruit du calcul en virgule flottante, effacé par l'arrondi de la base.
+  const dedans = (v) => v <= 1 + 1e-9;
+  const valable = (c) => c && Number.isInteger(c.page) && c.page >= 1 && [c.x, c.y, c.largeur, c.hauteur].every(Number.isFinite)
+    && c.x >= 0 && c.y >= 0 && c.largeur > 0 && c.hauteur > 0 && dedans(c.x + c.largeur) && dedans(c.y + c.hauteur);
+  return [...sortie].every(([p, c]) => positions.has(p) && valable(c)) ? sortie : null;
+}
+
+/**
  * Les cadres des bons d'un fournisseur dont le PDF écrit le bon sur une rangée « date, type, numéro » : Map(bon -> indice de rangée). Preuve exigée, numéro par numéro :
  * autant de rangées portant ce numéro dans TOUT le PDF que de bons lus avec ce numéro ; appariement dans l'ordre ; pour chaque couple, même jour et mois, même type, même commande, même chantier.
  * Un seul contrôle qui échoue : aucun cadre pour ce numéro.
@@ -702,7 +719,10 @@ export function repererFacture({ pages, lignes, bons = [], extraction = null, nu
       }, null);
     }
   }
-  for (const [l, r] of posees) poser('ligne', Number(l.position), cadreDeRangee(r));
+  // Passage pour une règle de fournisseur qui FOURNIT elle-même les cadres de ses lignes (22/12/2026) : si elle en rend, on les prend ; sinon, ou en cas d'erreur, rien ne change.
+  const fournis = essayer(() => cadresFournisParLaRegle(rs, aLire, extraction, regles), null);
+  if (fournis) for (const [position, cadre] of fournis) poser('ligne', position, cadre);
+  else for (const [l, r] of posees) poser('ligne', Number(l.position), cadreDeRangee(r));
   // 2. Les bons : l'en-tête dont le numéro est celui du bon (un seul dans tout le PDF), puis la rangée du chantier dans le bloc de ce bon.
   const parNumero = (b) => rs.map((_, i) => i).filter((i) => entetes[i]?.numero && compact(entetes[i].numero) === compact(b.numero));
   const rangeesDeBons = new Set();
