@@ -63,7 +63,8 @@ export function fausseBase({ moteur = 'notre_code', installee = true, numeroConn
       if (sql === SQL_CATALOGUE_RELATIONS || sql === SQL_CATALOGUE_FONCTIONS) return { rows: [] };
       if (sql === SQL_MOTEUR) return { rows: [{ moteur: e.moteur }] };
       if (sql === SQL_REPERES.installee) return { rows: [{ installe: e.installee }] };
-      if (sql === SQL_REPERES.nature_facture) return { rows: [{ connue: e.numeroConnu }] };
+      // L11 : la liste des natures de la base (`numeroConnu` faux : base sans 133, pas de « facture »).
+      if (sql === SQL_REPERES.natures_connues) return { rows: [{ natures: e.numeroConnu ? ['bl', 'chantier', 'facture', 'ligne'] : ['bl', 'chantier', 'ligne'] }] };
       if (sql === SQL_FACTURE_ET_SCAN) { const f = e.factures.get(v[0]); return { rows: f ? [{ fichier_path: f.fichier_path, extraction: f.extraction }] : [] }; }
       if (sql === SQL_ETAT) { const f = e.factures.get(v[0]); return { rows: f ? [{ statut: f.statut, archivee: f.archivee }] : [] }; }
       if (sql === SQL_LIGNES_POUR_REPERES) {

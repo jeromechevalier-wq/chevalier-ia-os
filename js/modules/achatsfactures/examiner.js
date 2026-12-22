@@ -16,7 +16,7 @@ import { enteteListe } from '../crm/barre-liste.js';
 import { creerDonneesExaminer, lireContenuFiche } from './donnees-examiner.js';
 import { creerZonePdf } from './pdf-lecteur.js';
 import { colonnesUtiles, bonsDe, intertitres, aDesBonsLisibles, BULLE_BL_NON_RELEVE, prixImprime, fraisImprime, aDeuxPrix, lectureQuiColle } from './lignes-facture.js';
-import { TEXTES_REPERES, indexerReperes, rangeeReperable, etatReperes, rangeesCliquables, cadresDeLignesPermis, cadresDeLigne, cadresDeBon, cadresAPoser, cadresDeLigneEtDeSonBon, premiereLigneDuBon, ligneDuBon, statutReperes, bulleReperes, etiquetteLigne, etiquetteBon, phraseReperes } from './reperes-facture.js';
+import { TEXTES_REPERES, indexerReperes, rangeeReperable, etatReperes, rangeesCliquables, cadresDeLignesPermis, cadresDeLigne, cadresDeBon, cadresAPoser, cadresDeLigneEtDeSonBon, premiereLigneDuBon, ligneDuBon, autresLignesDuBon, statutReperes, bulleReperes, etiquetteLigne, etiquetteBon, phraseReperes } from './reperes-facture.js';
 import { chargement as chargementListe, etatErreur, etatVide } from './composants.js';
 import { controlerFacture, alertesAffichees, problemeLecture, synthese, normaliserIban, sirenDe, tvaUeDe, numeroFournisseurAffiche, controlesApresDecision, factureDeFournisseurEssai } from './controles.js';
 import { etiquetteTest } from '../achatscommun/essai.js';
@@ -670,7 +670,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
       const bon = bons.filter((b) => b.premiere_ligne === position)[j] ?? null;
       const ligneBon = bon && lu !== null ? ligneDuBon(lignes, bon) : null;
       const reperable = Boolean(ligneBon?.id);
-      const choix = reperable ? { type: 'bon', ligneId: String(ligneBon.id), etiquette: etiquetteBon(bon) } : null;
+      const choix = reperable ? { type: 'bon', ligneId: String(ligneBon.id), etiquette: etiquetteBon(bon), autresLignes: autresLignesDuBon(lignes, bon) } : null;
       return h('tr', { class: reperable ? `ligne-bon ligne-reperable${repereActif('bon', choix.ligneId) ? ' repere-actif' : ''}` : 'ligne-bon', dataset: { role: 'bon', ...(reperable ? { bonLigneId: choix.ligneId } : {}) },
         ...(reperable ? { 'aria-current': repereActif('bon', choix.ligneId) ? 'true' : null, tabIndex: 0, 'aria-label': TEXTES_REPERES.voirBon, onclick: (e) => { if (!surCelluleCliquable(e)) voirRepere(choix); }, onkeydown: (e) => touchesRepere(e, choix) } : {}) },
       h('th', { scope: 'colgroup', colspan: String(nbColonnes) }, t));
@@ -705,7 +705,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   /** Les cadres du repère choisi, d'après les repères lus avec la page (aucune lecture, aucun appel). Aucun repère choisi, ou aucun cadre rangé : liste vide. */
   function cadresChoisis() {
     if (!repereChoisi || !d) return [];
-    if (repereChoisi.type === 'bon') return cadresDeBon(d.reperes, repereChoisi.ligneId);
+    if (repereChoisi.type === 'bon') return cadresDeBon(d.reperes, repereChoisi.ligneId, repereChoisi.autresLignes);
     if (!cadresDeLignesPermis(etatDesReperes())) return [];   // C7 : lignes qui ne sont plus celles qui ont été lues : aucun cadre
     // A9 (D10) : une ligne, et le numéro de son bon s'il est sur la page JUSTE AVANT.
     return cadresDeLigneEtDeSonBon(d.reperes, repereChoisi.ligneId, premiereDuBonDe(repereChoisi.ligneId));
@@ -713,7 +713,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   /** Les cadres qui décident de la phrase (« cadre posé » ou ⓘ) : ceux du choix SEUL (le numéro d'un bon posé à côté d'une ligne ne fait jamais dire « cadre posé » pour la ligne). */
   function cadresDuStatut() {
     if (!repereChoisi || !d) return [];
-    if (repereChoisi.type === 'bon') return cadresDeBon(d.reperes, repereChoisi.ligneId);
+    if (repereChoisi.type === 'bon') return cadresDeBon(d.reperes, repereChoisi.ligneId, repereChoisi.autresLignes);
     return cadresDeLignesPermis(etatDesReperes()) ? cadresDeLigne(d.reperes, repereChoisi.ligneId) : [];
   }
   /** C7 : l'état des repères de la facture affichée (`etatReperes` : colle, sans_empreinte_prouve, incoherent, lecture_changee, aucun_repere). */
@@ -746,7 +746,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     choixBon: (bon) => {
       const lu = lectureQuiColle(d?.f?.extraction, d?.toutesLignes ?? []);
       const l = bon && lu !== null ? ligneDuBon(d.toutesLignes, bon) : null;
-      return l?.id ? { type: 'bon', ligneId: String(l.id), etiquette: etiquetteBon(bon) } : null;
+      return l?.id ? { type: 'bon', ligneId: String(l.id), etiquette: etiquetteBon(bon), autresLignes: autresLignesDuBon(d.toutesLignes, bon) } : null;
     },
     voir: (choix) => voirRepere(choix),
     actif: (choix) => Boolean(choix) && repereActif(choix.type, choix.ligneId),

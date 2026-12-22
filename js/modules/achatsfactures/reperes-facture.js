@@ -6,14 +6,15 @@
 
 // « facture » (20/12/2026, migration 133) : le cadre du NUMÉRO DE LA FACTURE, un seul par facture. Décision du propriétaire du 22/12/2026 (9 h 40, remplace D14) :
 // il est surligné PAR DÉFAUT tant que rien n'est choisi à droite ; dès qu'une ligne, un bon ou une rangée d'étape est choisi, SEUL ce choix est surligné. La visionneuse s'ouvre sur sa page au premier affichage.
-export const NATURES_REPERES = Object.freeze(['ligne', 'bl', 'chantier', 'facture']);
+// « bon_entier » (L11, 22/12/2026, migration 153) : le bloc d'un bon (toutes ses lignes), un cadre par page, chacun rattaché à la première ligne du bon sur sa page ; montré au clic sur le bon, À LA PLACE du petit cadre du numéro (« bl »).
+export const NATURES_REPERES = Object.freeze(['ligne', 'bl', 'bon_entier', 'chantier', 'facture']);
 /** L'entrée À PART du cadre du numéro dans l'index (jamais sous la première ligne, à laquelle la base le rattache : il n'est ni le cadre de cette ligne ni celui de son bon). */
 export const ENTREE_NUMERO = '#numero-de-la-facture';
 
 export const TEXTES_REPERES = Object.freeze({
   introuvable: 'Repère non trouvé : l\'élément est lu mais je ne sais pas où il est écrit sur la page.',
   scan: 'Document scanné : l\'élément ne peut pas être entouré. Saisis-le ou dépose un PDF avec du texte.',
-  libelles: Object.freeze({ ligne: 'Ligne de la facture', bl: 'Numéro de BL', chantier: 'Chantier', facture: 'Numéro de la facture' }),
+  libelles: Object.freeze({ ligne: 'Ligne de la facture', bl: 'Numéro de BL', bon_entier: 'Bon de livraison (toutes ses lignes)', chantier: 'Chantier', facture: 'Numéro de la facture' }),
   // C7 (22/12/2026) : les lignes de la facture ne sont plus celles qui ont été lues (empreinte qui ne colle plus, ou un repère qui pointe une ligne inconnue) : aucun cadre.
   nonDisponible: 'Cadre non disponible : les lignes de cette facture ne sont plus celles qui ont été lues.',
   voirLigne: 'Voir cette ligne sur la facture',
@@ -46,7 +47,7 @@ const ECO = new RegExp(MOTIF_ECO, 'i');
 export const estEcoContribution = (designation) => typeof designation === 'string' && ECO.test(designation);
 
 /**
- * Les repères rangés par ligne lue (`lignes` : les lignes de la facture, pour écarter le cadre de ligne d'une éco-contribution ; ses cadres de bon et de chantier restent) : Map(identifiant de ligne → { ligne, bl, chantier }). Deux repères pour le même couple (ligne, nature) : AUCUN des deux (ambigu = aucun cadre ; la base
+ * Les repères rangés par ligne lue (`lignes` : les lignes de la facture, pour écarter le cadre de ligne d'une éco-contribution ; ses cadres de bon et de chantier restent) : Map(identifiant de ligne → { ligne, bl, bon_entier, chantier }) ; le cadre « bon_entier » (bon entier, un par page) est rangé sur la première ligne du bon de sa page. Deux repères pour le même couple (ligne, nature) : AUCUN des deux (ambigu = aucun cadre ; la base
  * l'interdit déjà, c'est un filet). Le cadre du numéro de la facture a son entrée à part (`ENTREE_NUMERO`) ; deux cadres de numéro pour la même facture : aucun.
  */
 export function indexerReperes(reperes, lignes = []) {
@@ -108,10 +109,26 @@ export const cadresDeLignesPermis = (etat) => etat === 'colle' || etat === 'sans
 /** Le cadre d'une ligne ([] s'il n'y en a pas). `index` : le résultat de `indexerReperes`, ou null (lecture manquante : aucun cadre). */
 export const cadresDeLigne = (index, ligneId) => { const r = ligneId ? index?.get(String(ligneId))?.ligne : null; return r ? [cadre(r)] : []; };
 
-/** Les cadres d'un bon (le numéro de BL, puis la ligne du chantier s'il y en a une), rattachés à la première ligne du bon ; jamais plus d'un cadre par nature. */
-export function cadresDeBon(index, premiereLigneId) {
+/**
+ * Les cadres d'un bon, rattachés à sa première ligne (un seul par nature). Décision du propriétaire du 22/12/2026 : quand le bon ENTIER est rangé (L11, nature « bon_entier »), on montre le bon entier
+ * et le chantier, SANS le petit cadre du numéro (« bl », déjà dans le bloc ; il reste rangé en base). REPLI, sans « bon_entier » sur la première ligne (autres fournisseurs, factures déjà en base,
+ * base sans la migration 153) : le numéro de BL puis le chantier, comme avant. Le bon vient en PREMIER : la page du premier cadre est celle que le lecteur ouvre ou garde (le chantier peut être imprimé
+ * une page plus haut). Le bon entier : le morceau rattaché à la première ligne, puis ceux des pages suivantes, rattachés chacun à la première ligne du bon sur sa page (`autresLignesIds` : les identifiants des autres lignes affichées du bon,
+ * dans l'ordre ; voir `autresLignesDuBon`). Sans `autresLignesIds` : seulement le morceau de la première page. Une nature inconnue n'est jamais lue (`reperesLus`).
+ */
+export function cadresDeBon(index, premiereLigneId, autresLignesIds = []) {
   const e = premiereLigneId ? index?.get(String(premiereLigneId)) : null;
-  return [e?.bl, e?.chantier].filter(Boolean).map(cadre);
+  if (!e) return [];
+  const suite = (Array.isArray(autresLignesIds) ? autresLignesIds : []).filter((id) => id && String(id) !== String(premiereLigneId)).map((id) => index?.get(String(id))?.bon_entier);
+  return [e.bon_entier ?? e.bl, e.chantier, ...suite].filter(Boolean).map(cadre);
+}
+
+/** L11 : les identifiants des AUTRES lignes affichées et lues d'un bon (positions `premiere_ligne` + 1 à `derniere_ligne`), dans l'ordre ; jamais une ligne ajoutée à la main. */
+export function autresLignesDuBon(lignes, bon) {
+  if (!Array.isArray(lignes) || !bon) return [];
+  const p = Number(bon.premiere_ligne), q = Number(bon.derniere_ligne);
+  if (!Number.isInteger(p) || !Number.isInteger(q)) return [];
+  return lignes.filter((l) => l?.id && !l.ajoutee_a_la_main && Number(l.position) > p && Number(l.position) <= q).sort((a, b) => Number(a.position) - Number(b.position)).map((l) => String(l.id));
 }
 
 /** Le cadre du numéro de la facture ([] s'il n'y en a pas : facture pas encore reprise, base sans 133, numéro introuvable ; rien à dire à l'écran, aucun message). */

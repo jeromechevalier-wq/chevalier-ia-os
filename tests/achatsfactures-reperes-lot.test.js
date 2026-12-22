@@ -114,7 +114,8 @@ function monde({ moteur = 'notre_code', installee = true, notesFaux = false, cou
         if (!cx.cles.includes(cle)) cx.cles.push(cle);
         return { rows: [] };
       }
-      if (sql === SQL_REPERES.nature_facture) return { rows: [{ connue: e.natureFacture !== false }] };
+      // L11 : la liste des natures de la base (sans 133 : pas de « facture »).
+      if (sql === SQL_REPERES.natures_connues) return { rows: [{ natures: e.natureFacture !== false ? ['bl', 'chantier', 'facture', 'ligne'] : ['bl', 'chantier', 'ligne'] }] };
       if (sql === S.actifs) return { rows: [{ n: comptes(v[0]).length }] };
       if (sql === S.ids_actifs) return { rows: actifs(v[0]).map((r) => ({ id: r.id, nature: r.nature })) };
       if (sql === S.nb_rattrapables) return { rows: [{ n: rattrapables().length }] };
