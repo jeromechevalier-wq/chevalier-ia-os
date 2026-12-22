@@ -1441,9 +1441,9 @@ describe('051 : contester un prix, noter le résultat, accepter le nouveau prix 
 
   test('S9 chaque refus de la base a sa phrase (propre à l’action), en français simple, jamais le texte interne', () => {
     const attendus = {
-      contester_prix_ligne: { ligne_introuvable: 404, pas_de_depassement: 409, pas_negocie: 409, prix_change: 409 },
+      contester_prix_ligne: { ligne_introuvable: 404, facture_rejetee: 409, pas_de_depassement: 409, pas_negocie: 409, prix_change: 409 },
       noter_resultat_contestation: { contestation_introuvable: 404, resultat_inconnu: 400, montant_manquant: 400, montant_inutile: 400 },
-      accepter_prix_ligne: { ligne_introuvable: 404, pas_de_depassement: 409, prix_change: 409 },
+      accepter_prix_ligne: { ligne_introuvable: 404, facture_rejetee: 409, pas_de_depassement: 409, prix_change: 409 },
     };
     for (const [action, codes] of Object.entries(attendus)) {
       for (const [code, statut] of Object.entries(codes)) {
@@ -1573,7 +1573,7 @@ describe('052 : « À négocier » par la porte (mettre à négocier, noter le c
   });
 
   test('AN-P7 chaque refus de la base a sa phrase (« prix de référence », jamais « contestation »), en français simple', () => {
-    const attendus = { mettre_a_negocier_ligne: { ligne_introuvable: 404, pas_de_depassement: 409, prix_change: 409 }, noter_contact_decision: { decision_introuvable: 404, decision_changee: 409, pas_a_negocier: 409 },
+    const attendus = { mettre_a_negocier_ligne: { ligne_introuvable: 404, facture_rejetee: 409, pas_de_depassement: 409, prix_change: 409 }, noter_contact_decision: { decision_introuvable: 404, decision_changee: 409, pas_a_negocier: 409 },
       noter_resultat_decision: { somme_negative: 400, prix_manquant: 400, prix_inutile: 400 } };
     for (const [action, codes] of Object.entries(attendus)) {
       for (const [code, statut] of Object.entries(codes)) {
@@ -1586,6 +1586,20 @@ describe('052 : « À négocier » par la porte (mettre à négocier, noter le c
     assert.match(traduireErreurAchats(erreurPg('pas_de_depassement'), 'mettre_a_negocier_ligne').message, /prix de référence/);
     // Les codes propres à 052 ne sont pas dans la carte commune.
     assert.equal(traduireErreurAchats(erreurPg('decision_changee'), 'decider_hausse').code, 'refus_base');
+  });
+
+  test('R2-9 facture rejetée (155) : 409 facture_rejetee et sa phrase exacte pour « À négocier », « Contester » et « Accepter » ; une autre action de prix ne la traduit pas', async () => {
+    const NEGOCIER_OU_CONTESTER = 'Cette facture est rejetée : annule le rejet avant de négocier ou de contester un prix.';
+    const attendus = { mettre_a_negocier_ligne: NEGOCIER_OU_CONTESTER, contester_prix_ligne: NEGOCIER_OU_CONTESTER, accepter_prix_ligne: 'Cette facture est rejetée : annule le rejet avant d’accepter un nouveau prix.' };
+    for (const [action, phrase] of Object.entries(attendus)) {
+      const e = traduireErreurAchats(erreurPg('facture_rejetee'), action);
+      assert.deepEqual([e.statut, e.code, e.message], [409, 'facture_rejetee', phrase], action);
+      // De bout en bout : la base refuse, la porte rend le 409 et la phrase.
+      const refuse = fausseBase((sql) => { if (sql.includes(`"${action}"`)) throw erreurPg('facture_rejetee'); return { rows: [] }; });
+      const r = await appeler(monter({ base: refuse }), 'POST', `/action/${action}`, { entetes: NAV, corps: NEGOCIER });
+      assert.deepEqual([r.statut, r.json().code, r.json().message], [409, 'facture_rejetee', phrase], action);
+    }
+    assert.equal(traduireErreurAchats(erreurPg('facture_rejetee'), 'decider_hausse').code, 'refus_base');
   });
 });
 

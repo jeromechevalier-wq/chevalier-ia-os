@@ -623,7 +623,8 @@ const DEFINITIONS = Object.freeze({
   }),
   // 052 (« À négocier ») : mettre une ligne de facture à négocier. La demande dit le prix facturé que la personne a VU (prix_facture de v_lignes_prix_reference) :
   // la base refuse s'il a changé (prix_change) ou si la ligne n'est plus au-dessus du prix de référence (pas_de_depassement). Marche quel que soit le genre du prix
-  // de référence ; un second appel pour le même article rend la ligne déjà ouverte. Une personne seulement, jamais n8n. Rend l'identifiant de la décision.
+  // de référence ; un second appel pour le même article rend la ligne déjà ouverte. 155 : jamais depuis une facture rejetée (facture_rejetee), même si une négociation est
+  // déjà ouverte (elle reste comme elle est). Une personne seulement, jamais n8n. Rend l'identifiant de la décision.
   mettre_a_negocier_ligne: Object.freeze({
     fonction: 'mettre_a_negocier_ligne', personne: true, rend: 'decision_id', pasInstalle: MESSAGE_A_NEGOCIER_PAS_INSTALLE,
     cles: Object.freeze({ ligne_id: 'uuid', prix_facture: 'prix' }),
@@ -676,6 +677,7 @@ const DEFINITIONS = Object.freeze({
   // 051 (négociation des hausses, partie 2) : les trois gestes du prix de référence. La demande dit le prix facturé que la personne a VU (prix_facture de
   // v_lignes_prix_reference, dans l'unité du prix) : la base refuse s'il a changé (prix_change) ou si la ligne n'est plus au-dessus du prix de référence
   // (pas_de_depassement) ; les prix, la quantité et l'écart écrits sont lus dans la base. Une personne seulement, jamais n8n. Rien n'est envoyé au fournisseur.
+  // 155 : contester et accepter sont refusés depuis une facture rejetée (facture_rejetee) ; le résultat d'une contestation déjà ouverte se note toujours.
   // Contester : seulement contre un prix NÉGOCIÉ (pas_negocie sinon) ; la facture n'est jamais touchée ; un 2e clic rend la même contestation.
   contester_prix_ligne: Object.freeze({
     fonction: 'contester_prix_ligne', personne: true, rend: 'contestation_id',
@@ -1153,6 +1155,7 @@ const DETAILS_PAR_ACTION = Object.freeze({
   suggerer_negociation: REFUS_NEGOCIATION, ouvrir_negociation: REFUS_NEGOCIATION, regler_reference_negociation: REFUS_NEGOCIATION,
   mettre_a_negocier_ligne: Object.freeze({
     ligne_introuvable: [404, 'Cette ligne de facture n’existe plus (la facture a été relue) : recharge la page.'],
+    facture_rejetee: [409, 'Cette facture est rejetée : annule le rejet avant de négocier ou de contester un prix.'],
     pas_de_depassement: [409, 'Cette ligne n’est plus au-dessus du prix de référence : recharge la page.'],
     prix_change: [409, 'Le prix de la facture a changé depuis l’affichage : recharge la page.'],
   }),
@@ -1175,6 +1178,7 @@ const DETAILS_PAR_ACTION = Object.freeze({
   // 051 : contester un prix, noter le résultat, accepter le nouveau prix. La facture ou la liste a changé entre l'affichage et le clic : la personne recharge.
   contester_prix_ligne: Object.freeze({
     ligne_introuvable: [404, 'Cette ligne de facture n’existe plus (la facture a été relue) : recharge la page.'],
+    facture_rejetee: [409, 'Cette facture est rejetée : annule le rejet avant de négocier ou de contester un prix.'],
     pas_de_depassement: [409, 'Cette ligne n’est plus au-dessus du prix négocié : recharge la page.'],
     pas_negocie: [409, 'Ce prix avait été accepté, pas négocié : il n’y a rien à contester. Tu peux accepter le nouveau prix.'],
     prix_change: [409, 'Le prix de la facture a changé depuis l’affichage : recharge la page.'],
@@ -1187,6 +1191,7 @@ const DETAILS_PAR_ACTION = Object.freeze({
   }),
   accepter_prix_ligne: Object.freeze({
     ligne_introuvable: [404, 'Cette ligne de facture n’existe plus (la facture a été relue) : recharge la page.'],
+    facture_rejetee: [409, 'Cette facture est rejetée : annule le rejet avant d’accepter un nouveau prix.'],
     pas_de_depassement: [409, 'Cette ligne n’est plus au-dessus du prix de référence : recharge la page.'],
     prix_change: [409, 'Le prix de la facture a changé depuis l’affichage : recharge la page.'],
   }),
