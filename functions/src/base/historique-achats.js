@@ -1,7 +1,8 @@
 // H2 (18/12/2026) : la porte de LECTURE `historique_achats` : l'écran « Historique » des Achats (gabarit commun js/os/historique-gabarit.js). Tout ce que des personnes (et le logiciel) ont fait
 // sur les factures pendant une période : les décisions, les corrections, les affectations à un chantier ou à une catégorie. Écran seulement (jamais n8n, jamais un assistant, aucun outil MCP).
 // Source : les TROIS journaux métier en ajout seul qui existent déjà (`factures_decisions`, `factures_corrections` lue par la vue `v_corrections_facture`, `affectations_achats`) : aucune vue,
-// aucune table, aucune fonction neuves (la migration 124 ne pose que des index). Les lectures de l'IA et l'arrivée des factures restent dans le bloc « Historique » de la fiche (décision 6).
+// aucune table, aucune fonction neuves (la migration 124 ne pose que des index). 143 (garde-fou G4) : une QUATRIÈME source, les changements d'agence d'une facture validée,
+// lus dans le journal général (`journal_modifications`, table `factures`, action `modification`, apres.quoi = « changement d'agence » ; index partiel de 143). Les lectures de l'IA et l'arrivée des factures restent dans le bloc « Historique » de la fiche (décision 6).
 // Calcul simple, DEUX lectures du MÊME état (`repeatable read`, lecture seule) : (1) la page : les trois journaux filtrés par la période en heure de Paris, recoupés et triés, `limite + 1` lignes
 // au plus ; (2) l'état « défaisable » de ce qui est sur la page, calculé sur TOUT l'historique des factures de la page (jamais sur la seule page : une décision d'hier peut avoir une suite aujourd'hui).
 // Garde-fous (verrouillés par tests/historique-achats-porte.test.js) :
@@ -36,38 +37,42 @@ export const SQL_AUJOURDHUI_ACHATS = "select (now() at time zone 'Europe/Paris')
 // Les colonnes communes aux trois journaux (même ordre, mêmes types : `union all`). Une colonne qu'un journal n'a pas y est `null`.
 // [nom, type, expression pour décisions, expression pour corrections, expression pour affectations] ; `x` est l'alias de la table.
 const COLONNES = Object.freeze([
-  ['cle', 'text', "'decision:' || x.id::text", "'correction:' || x.id::text", "'affectation:' || x.id::text"],
-  ['quand', 'timestamptz', 'x.decide_le', 'coalesce(x.corrige_le, x.cree_le)', 'x.cree_le'],
-  ['source', 'text', "'decision'", "'correction'", "'affectation'"],
-  ['rang', 'bigint', 'x.rang', 'x.rang', 'x.ordre'],
-  ['facture_id', 'uuid', 'x.facture_id', 'x.facture_id', 'x.facture_id'],
-  ['qui', 'text', 'x.decide_par', 'x.cree_par', 'x.cree_par'],
-  ['par_ou', 'text', 'x.par_ou', 'x.par_ou', 'x.par_ou'],
-  ['action', 'text', 'x.decision', 'x.genre', "'affecter'"],
-  ['motif_type', 'text', 'x.motif_type', null, null],
+  ['cle', 'text', "'decision:' || x.id::text", "'correction:' || x.id::text", "'affectation:' || x.id::text", "'agence:' || x.id::text"],
+  ['quand', 'timestamptz', 'x.decide_le', 'coalesce(x.corrige_le, x.cree_le)', 'x.cree_le', 'x.quand'],
+  ['source', 'text', "'decision'", "'correction'", "'affectation'", "'agence'"],
+  ['rang', 'bigint', 'x.rang', 'x.rang', 'x.ordre', 'x.id'],
+  ['facture_id', 'uuid', 'x.facture_id', 'x.facture_id', 'x.facture_id', 'x.enregistrement_id'],
+  ['qui', 'text', 'x.decide_par', 'x.cree_par', 'x.cree_par', 'x.qui'],
+  ['par_ou', 'text', 'x.par_ou', 'x.par_ou', 'x.par_ou', 'x.par_ou'],
+  ['action', 'text', 'x.decision', 'x.genre', "'affecter'", "'changer_agence'"],
+  ['motif_type', 'text', 'x.motif_type', null, null, null],
   // Un seul champ « motif » (même règle que la vue journal_decisions, 113) : le refus dit motif_refus, l'agence choisie malgré une alerte motif_acceptation, les deux autres `motif`.
-  ['motif', 'text', "case x.decision when 'refuser' then x.motif_refus when 'accepter' then x.motif_acceptation else x.motif end", null, null],
-  ['malgre_alerte', 'boolean', 'x.acceptee_malgre_alerte', null, null],
-  ['original_id', 'uuid', 'x.original_id', null, null],
-  ['champ', 'text', null, 'x.champ', null],
-  ['ligne_id', 'uuid', null, 'x.ligne_id', 'x.ligne_id'],
-  ['lot_id', 'uuid', null, 'x.lot_id', null],
-  ['valeur_lue', 'text', null, 'x.valeur_lue', null],
-  ['valeur', 'text', null, 'x.valeur', null],
-  ['question', 'text', null, null, 'x.question'],
-  ['niveau', 'text', null, null, 'x.niveau'],
-  ['bon_numero', 'text', null, null, 'x.bon_numero'],
-  ['ligne_position', 'integer', null, null, 'x.ligne_position'],
-  ['reponse', 'text', null, null, 'x.reponse'],
-  ['chantier_id', 'uuid', null, null, 'x.chantier_id'],
-  ['categorie', 'text', null, null, 'x.categorie'],
-  ['parts', 'jsonb', null, null, 'x.parts'],
-  ['origine', 'text', null, null, 'x.origine'],
+  ['motif', 'text', "case x.decision when 'refuser' then x.motif_refus when 'accepter' then x.motif_acceptation else x.motif end", null, null, null],
+  ['malgre_alerte', 'boolean', 'x.acceptee_malgre_alerte', null, null, null],
+  ['original_id', 'uuid', 'x.original_id', null, null, null],
+  ['champ', 'text', null, 'x.champ', null, "'agence'"],
+  ['ligne_id', 'uuid', null, 'x.ligne_id', 'x.ligne_id', null],
+  ['lot_id', 'uuid', null, 'x.lot_id', null, null],
+  ['valeur_lue', 'text', null, 'x.valeur_lue', null, "x.avant ->> 'agence'"],
+  ['valeur', 'text', null, 'x.valeur', null, "x.apres ->> 'agence'"],
+  ['question', 'text', null, null, 'x.question', null],
+  ['niveau', 'text', null, null, 'x.niveau', null],
+  ['bon_numero', 'text', null, null, 'x.bon_numero', null],
+  ['ligne_position', 'integer', null, null, 'x.ligne_position', null],
+  ['reponse', 'text', null, null, 'x.reponse', null],
+  ['chantier_id', 'uuid', null, null, 'x.chantier_id', null],
+  ['categorie', 'text', null, null, 'x.categorie', null],
+  ['parts', 'jsonb', null, null, 'x.parts', null],
+  ['origine', 'text', null, null, 'x.origine', null],
 ]);
 const JOURNAUX = Object.freeze([
   { index: 2, table: 'public.factures_decisions', date: 'x.decide_le', source: 'decision', rang: 'x.rang', filtreSupplementaire: '' },
   { index: 3, table: 'public.factures_corrections', date: 'coalesce(x.corrige_le, x.cree_le)', source: 'correction', rang: 'x.rang', filtreSupplementaire: ' and x.archive_le is null' },
   { index: 4, table: 'public.affectations_achats', date: 'x.cree_le', source: 'affectation', rang: 'x.ordre', filtreSupplementaire: '' },
+  // 143 (corriger sans rouvrir, garde-fou G4) : les changements d'agence d'une facture validée, écrits au journal général (action « modification », apres.quoi). Index partiel de 143.
+  // Une base sans 143 n'a aucune de ces lignes : la branche ne rend rien.
+  { index: 5, table: 'public.journal_modifications', date: 'x.quand', source: 'agence', rang: 'x.id',
+    filtreSupplementaire: " and x.table_nom = 'factures' and x.action = 'modification' and x.apres ->> 'quoi' = 'changement d''agence'" },
 ]);
 /** Une branche : le journal, filtré par la période en heure de Paris (bornes indexables) et par le curseur, trié, limité à `limite + 1` ($6). */
 function brancheSql(j) {

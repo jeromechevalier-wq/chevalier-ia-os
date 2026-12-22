@@ -332,9 +332,18 @@ begin
   perform pg_temp.egal((select montant_ttc::text || '|' || statut from public.factures where id = v_acc), '120.01|acceptee', '10 : acceptée : la correction est affichée, la décision reste');
   r := public.corriger_champ(v_acc, 'date_facture', '2026-11-09');
   perform pg_temp.egal(pg_temp.a(r, 'facture_acceptee_hausses_recalculees'), true, '10 : acceptée : date corrigée avec l''avertissement');
+  -- Depuis 143 (corriger sans rouvrir) : ces champs se corrigent aussi sur une facture acceptée ; chacun est corrigé puis remis à la valeur lue (le reste du test garde
+  -- la facture d'origine). Sans 143 (base d'avant ou retour arrière) : refusés comme avant.
   foreach v_champ in array array['fournisseur', 'siren', 'siret', 'numero', 'type_document'] loop
-    perform pg_temp.doit_echouer(format('select public.corriger_champ(%L, %L, %L)', v_acc, v_champ, case v_champ when 'type_document' then 'avoir' else '123456789' end), 'facture_decidee_rouvrir');
+    if to_regprocedure('public.changer_agence_facture(uuid, uuid, uuid, text, uuid)') is null then
+      perform pg_temp.doit_echouer(format('select public.corriger_champ(%L, %L, %L)', v_acc, v_champ, case v_champ when 'type_document' then 'avoir' else '123456789' end), 'facture_decidee_rouvrir');
+    else
+      r := public.corriger_champ(v_acc, v_champ, case v_champ when 'type_document' then 'avoir' when 'siret' then '12345678900011' else '123456789' end);
+      perform pg_temp.egal((r ->> 'ok') || '|' || pg_temp.a(r, 'facture_acceptee_hausses_recalculees'), 'true|true', '10 (143) : acceptée : ' || v_champ || ' corrigé, avec l''avertissement des hausses');
+      r := public.revenir_valeur_lue(v_acc, null, case v_champ when 'siret' then 'siren' else v_champ end, null);
+    end if;
   end loop;
+  perform pg_temp.egal((select statut from public.factures where id = v_acc), 'acceptee', '10 : acceptée : la décision reste');
   r := public.revenir_valeur_lue(v_acc, null, 'date_facture', null);
   perform pg_temp.egal((select date_facture from public.factures where id = v_acc), date '2026-11-02', '10 : acceptée : la valeur lue se remet aussi');
   -- L'ancien chemin reste figé sur une facture décidée (code d'avant).

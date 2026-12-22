@@ -1260,6 +1260,24 @@ export function creerAssistantAchats({
     };
   }
   /**
+   * 143 (corriger sans rouvrir) : changer l'agence d'une facture dont l'agence est validée, SANS la rouvrir. L'agence lue ici est envoyée à la base, qui refuse si la facture a changé
+   * entre-temps (a_change). La décision, le chantier et les affectations ne bougent pas ; si le fournisseur change, les lignes sont rattachées aux articles du nouveau fournisseur.
+   */
+  async function changerAgence({ email, factureId, agenceId, voie = 'assistant', reserver = async () => {} }) {
+    const e = await controler(email, 'ecrire');
+    const f = await transaction(e, true, 'changer_agence', (lire) => lireUneFacture(lire, factureId, ['id', 'statut', 'etablissement_id']));
+    const r = await geste(e, voie, reserver, { action: 'changer_agence', facture_id: f.id, ancienne_agence_id: f.etablissement_id ?? null, agence_id: agenceId }, 'changer_agence');
+    const dire = [];
+    if (r.fournisseur_change) dire.push(`Agence changée : ${r.lignes_rattachees ?? 0} ligne${(r.lignes_rattachees ?? 0) > 1 ? 's sont' : ' est'} maintenant rattachée${(r.lignes_rattachees ?? 0) > 1 ? 's' : ''} aux articles du nouveau fournisseur. Les hausses et le suivi du chantier seront recalculés.`);
+    if (r.suivis_en_cours > 0) dire.push(`${r.suivis_en_cours} contestation(s) ou négociation(s) en cours restent sur les articles de l'ancien fournisseur.`);
+    return {
+      ok: true, factureId: f.id, ancienneAgenceId: r.ancienne_agence_id ?? f.etablissement_id ?? null, agenceId: r.agence_id ?? null, fournisseurChange: r.fournisseur_change === true,
+      lignesRattachees: r.lignes_rattachees ?? 0, ...(r.suivis_en_cours > 0 ? { suivisEnCours: r.suivis_en_cours } : {}),
+      aDire: dire.length ? dire.join(' ') : 'Agence changée.',
+      avertissement: AVERTISSEMENT,
+    };
+  }
+  /**
    * 121 (A1a) : enregistrer une facture reçue sans PDF (fournisseur, date, montant TTC ; HT facultatif : la TVA est calculée par la base, jamais saisie). La facture reste « À valider »,
    * marquée « à réclamer » tant qu'aucun PDF n'est rattaché. La base contrôle tout (fournisseur de cet espace, montants, date) ; une facture déjà connue (même fournisseur, même montant,
    * même date) est enregistrée aussi, avec l'avertissement « doublonProbable » à dire à la personne.
@@ -2317,7 +2335,7 @@ export function creerAssistantAchats({
 
   return { essayerOrdreTraitee, lancerOrdreTraitee, annulerOrdreTraitee, // 112 : l'ordre en bloc « Traitée » (Jérôme seul)
     essayerRefaireCadres, lancerRefaireCadres, // B6a : refaire les cadres de toute facture (administrateurs seuls)
-    choisirNatureArticle, suggestionsArticles, listerReglagesIa, lireEcartsLecture, changerCauseEcartLecture, lireErreursConnues, creerErreurConnue, rattacherEcartErreur, noterCorrectifErreur, classerErreurSansSuite, rouvrirErreur, acquitterEcartLecture, prendreEnCompteErreur, droitsDe, controler, listerFactures, lireFacture, listerChantiers, listerAgences, validerFacture, refuserFacture, rejeterFacture, annulerRejetFacture, saisirFactureMain, listerMemeFacturePossible, refuserMemeFacture, confirmerMemeFacture, trancherEcartSaisie, marquerTestFacture, demarquerTestFacture, relierChantier, lireAffectation, affecterLignes, creerAgence, verifierAjout, deposerFacture, listerHausses, deciderHausse, accepterHausses, listerSurcoutFournisseurs, listerNegociations, noterResultatNegociation,
+    choisirNatureArticle, suggestionsArticles, listerReglagesIa, lireEcartsLecture, changerCauseEcartLecture, lireErreursConnues, creerErreurConnue, rattacherEcartErreur, noterCorrectifErreur, classerErreurSansSuite, rouvrirErreur, acquitterEcartLecture, prendreEnCompteErreur, droitsDe, controler, listerFactures, lireFacture, listerChantiers, listerAgences, validerFacture, refuserFacture, rejeterFacture, changerAgence, annulerRejetFacture, saisirFactureMain, listerMemeFacturePossible, refuserMemeFacture, confirmerMemeFacture, trancherEcartSaisie, marquerTestFacture, demarquerTestFacture, relierChantier, lireAffectation, affecterLignes, creerAgence, verifierAjout, deposerFacture, listerHausses, deciderHausse, accepterHausses, listerSurcoutFournisseurs, listerNegociations, noterResultatNegociation,
     mettreANegocierFacture, noterContactNegociation, noterSuiviNegociation, accepterPrixFacture,
     corrigerFacture, corrigerLigne, ajouterLigneFacture, remettreValeurLue, lireCorrections,
     listerContactsFournisseur, ajouterContactFournisseur, modifierContactFournisseur, retirerContactFournisseur,

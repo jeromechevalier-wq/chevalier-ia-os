@@ -254,7 +254,7 @@ describe('A6 route /action de la porte (écran et n8n)', () => {
       'accepter_facture', 'refuser_facture', 'rouvrir_facture', 'rejeter_facture', 'annuler_rejet_facture', // 113 : achats-rejet-porte.test.js
       'saisir_facture_main', 'refuser_meme_facture', // 121 : facture-a-la-main.test.js
       'confirmer_meme_facture', 'trancher_ecart_saisie_facture', // 128 : facture-meme-oui.test.js
-      'relier_chantier', 'changer_chantier', 'creer_agence', 'creer_chantier', 'modifier_chantier',
+      'relier_chantier', 'changer_agence' /* 143 : achats-corriger-sans-rouvrir.test.js */, 'changer_chantier', 'creer_agence', 'creer_chantier', 'modifier_chantier',
       'valider_rapprochement', 'refuser_suggestion', 'reprendre_suggestion', 'dissocier_rapprochement', 'defaire_groupe', 'annuler_refus_suggestion', 'oublier_refus_suggestion',
       'marquer_test_facture', 'demarquer_test_facture', 'marquer_sans_equivalent', 'decider_hausse', 'accepter_hausses', 'noter_resultat_decision',
       'mettre_a_negocier_ligne', 'noter_contact_decision', 'noter_suivi_decision',

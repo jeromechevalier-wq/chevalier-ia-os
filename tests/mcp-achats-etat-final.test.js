@@ -295,7 +295,12 @@ describe('MCP1-D : état final après écriture (I6)', () => {
     for (const n of OUTILS_ETAT_FINAL) {
       const d = ACHATS[n].description;
       assert.equal(d.split(PHRASE_ETAT_FINAL).length - 1, 1, `${n} : la phrase partagée, une fois`);
-      assert.ok(d.length - AVANT.quatre[n].longueurAvant <= 400, `${n} : ${d.length - AVANT.quatre[n].longueurAvant} caractères ajoutés`);
+      // 143 (corriger sans rouvrir) : la phrase de corriger_facture_achat sur une facture validée a changé (texte du brief) ; ce n'est pas un ajout de I6 : l'écart est retiré, mot pour mot.
+      const ecart143 = n === 'corriger_facture_achat'
+        ? "Une facture dont l'agence est validée se corrige aussi : les hausses et le suivi du chantier sont alors recalculés. Une facture rejetée : annule d'abord le rejet (annuler_rejet_facture_achat).".length
+          - "Une facture acceptée se corrige (sauf fournisseur et type de document : il faut la rouvrir à l'écran) ; les hausses et le suivi du chantier sont alors recalculés.".length
+        : 0;
+      assert.ok(d.length - ecart143 - AVANT.quatre[n].longueurAvant <= 400, `${n} : ${d.length - ecart143 - AVANT.quatre[n].longueurAvant} caractères ajoutés`);
     }
     assert.equal(OUTILS_ACHATS.length, new Set(OUTILS_ACHATS.map((o) => o.nom)).size);
     const e = service();

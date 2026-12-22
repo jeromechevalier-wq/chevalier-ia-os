@@ -125,11 +125,13 @@ describe('H2-18 journal et listes : rien de sensible, aucun outil MCP, aucune le
     }
     assert.deepEqual(p.evenements.map((e) => e.statut), ['ok', 'refus', 'refus']);
   });
-  test('H2-18 historique_achats n\'est dans AUCUNE liste de lecture directe, de fonction ou d\'assistant ; aucun outil MCP ; le journal commun n\'est pas lu', () => {
+  test('H2-18 historique_achats n\'est dans AUCUNE liste de lecture directe, de fonction ou d\'assistant ; aucun outil MCP ; le journal commun n\'est lu QUE pour les changements d\'agence (143)', () => {
     assert.ok(!LECTURES_NAVIGATEUR.includes('historique_achats') && !LECTURES_ASSISTANT.includes('historique_achats') && !RPC_NAVIGATEUR.includes('historique_achats'));
     const racine = new URL('..', import.meta.url);
     const source = readFileSync(new URL('functions/src/base/historique-achats.js', racine), 'utf8');
-    assert.doesNotMatch(source, /journal_modifications/);
+    // 143 (garde-fou G4) : le journal commun est lu à UN seul endroit, la source « agence », filtrée sur les changements d'agence d'une facture (S15 de achats-corriger-sans-rouvrir.test.js).
+    assert.equal((source.match(/table: 'public\.journal_modifications'/g) ?? []).length, 1);
+    assert.match(source, /x\.table_nom = 'factures' and x\.action = 'modification' and x\.apres ->> 'quoi' = 'changement d''agence'/);
     for (const f of ['functions/src/mcp', 'functions-plateforme/src']) {
       if (!existsSync(new URL(f, racine))) continue;
     }
@@ -205,17 +207,19 @@ describe('H2-20 « défaisable » : calculé sur TOUT l\'historique de la factur
 });
 
 describe('H2-12 pages et curseur : fabriqué en SQL, un ordre total, jamais un trou ni un doublon', () => {
-  test('H2-12 le SQL : trois journaux, bornes de Paris indexables, tri quand/source/rang, curseur en microsecondes fabriqué en SQL, page choisie AVANT les jointures', () => {
+  test('H2-12 le SQL : trois journaux (+ les changements d’agence de 143), bornes de Paris indexables, tri quand/source/rang, curseur en microsecondes fabriqué en SQL, page choisie AVANT les jointures', () => {
     const sql = SQL_HISTORIQUE_ACHATS;
     assert.ok(!/select \*\s+from public\./.test(sql) && !/\.\*/.test(sql));
     for (const t of ['public.factures_decisions', 'public.factures_corrections', 'public.affectations_achats']) assert.ok(sql.includes(`from ${t} x`), t);
-    assert.ok(!/journal_modifications/.test(sql));
+    // 143 (G4) : le journal général n'est lu QUE pour les changements d'agence d'une facture (filtre complet, index partiel de 143).
+    assert.equal((sql.match(/journal_modifications/g) ?? []).length, 1);
+    assert.ok(sql.includes("from public.journal_modifications x where " + bornesParis('x.quand') + " and x.table_nom = 'factures' and x.action = 'modification' and x.apres ->> 'quoi' = 'changement d''agence'"));
     const fin = sql.indexOf(') select ');
     assert.ok(sql.startsWith('with page as (select * from (') && fin > 0);
     const page = sql.slice(0, fin);
     const suite = sql.slice(fin);
     assert.ok(!/left join/.test(page), 'aucune jointure dans le choix de la page');
-    assert.equal(page.split('union all').length, 3);
+    assert.equal(page.split('union all').length, 4);
     assert.ok(page.includes(bornesParis('x.decide_le')) && page.includes(bornesParis('x.cree_le')) && page.includes(bornesParis('coalesce(x.corrige_le, x.cree_le)')));
     assert.ok(page.includes('x.archive_le is null'), 'les corrections archivées sont ignorées (même règle que v_corrections_facture)');
     assert.ok(page.endsWith('order by u.quand desc, u.source collate "C" desc, u.rang desc limit $6::int'));
