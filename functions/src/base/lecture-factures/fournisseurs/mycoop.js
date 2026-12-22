@@ -2,7 +2,7 @@
 // CODE SPÉCIFIQUE AU FOURNISSEUR MYCOOP (coopérative d'achats) : ne concerne AUCUNE autre facture.
 // Même cadre que glc.js (un fichier par fournisseur, clairement repéré ; même logiciel de facturation, autres colonnes). Son nom, son adresse et ses numéros d'entreprise sont une IMAGE :
 // le texte de ses factures n'imprime ni SIREN, ni n° de TVA, ni identifiant officiel. Décision du propriétaire (22/12/2026, « A et B ensemble ») : il n'est reconnu que par DEUX preuves à la fois,
-//   1. son IBAN imprimé, comparé à l'IBAN de ses factures ACCEPTÉES rangées dans la base de l'espace (jamais écrit dans ce dépôt : il vient de la base à l'exécution, voir ibans-regles-lecture.js) ;
+//   1. son IBAN imprimé, comparé à l'IBAN de ses factures qui comptent (statut interne acceptee) rangées dans la base de l'espace (jamais écrit dans ce dépôt : il vient de la base à l'exécution, voir ibans-regles-lecture.js) ;
 //   2. une phrase toujours imprimée en pied de ses factures, seule sur sa rangée (`PHRASE` ; choisie par la mesure du 22/12/2026 : présente sur 100 % de ses factures, absente de tous les
 //      autres fournisseurs de l'espace).
 // Si l'une des deux manque, la règle n'est pas reconnue (fournisseurs/index.js, `reconnuParIbanEtPhrase`) : la lecture de tout le monde, comme avant. Le SIREN n'est écrit dans la lecture
@@ -100,7 +100,7 @@ function texteDuBon(apresRef) {
 /**
  * Une rangée chiffrée du tableau → { designation, quantite, unite, prix, total, codeTva, cadeau }, ou null (forme inconnue : remise imprimée, colonne de plus ou de moins, quantité × prix ≠ montant).
  * Trois formes vues : 7 cellules (avec conditionnement et unité), 6 cellules (la même SANS montant : seulement si quantité × prix arrondi au centime vaut 0, un cadeau), 5 cellules (quantité, prix,
- * montant, sans unité : transport, fonds de garantie).
+ * montant, sans unité : transport, fonds de garantie ; SEULEMENT pour une désignation « pas un article » connue, `RE_HORS_ARTICLE` : sinon on ne lit pas).
  */
 function ligneDuTableau(c) {
   let designation; let quantite; let unite = null; let prix; let montant = null; let codeTva; let cond = null;
@@ -108,6 +108,7 @@ function ligneDuTableau(c) {
   else if (c.length === 6) [designation, cond, quantite, unite, prix, codeTva] = c;
   else if (c.length === 5) [designation, quantite, prix, montant, codeTva] = c;
   else return null;
+  if (c.length === 5 && !RE_HORS_ARTICLE.test(designation)) return null;
   if (cond !== null) {
     const m = RE_CONDITIONNEMENT.exec(cond);
     // Le conditionnement porte le même signe que la quantité (un retour est négatif des deux côtés).
@@ -424,7 +425,7 @@ const DEPUIS = '2026-12-22';
 export default Object.freeze({
   id: 'mycoop',
   nom: NOM,
-  sirens: Object.freeze([SIREN]),   // jamais pour le reconnaître : seulement pour chercher dans la base l'IBAN de ses factures déjà vérifiées, et pour les cadres après la lecture par le code
+  sirens: Object.freeze([SIREN]),   // jamais pour le reconnaître : seulement pour chercher dans la base l'IBAN de ses factures qui comptent (statut interne acceptee), et pour les cadres après la lecture par le code
   motsNom: Object.freeze([]),       // jamais par le nom
   // Reconnu SEULEMENT par son IBAN (connu dans la base de l'espace) ET cette phrase, seule sur sa rangée (fournisseurs/index.js) : jamais par son SIREN, un mot ou un en-tête seul.
   reconnuParIbanEtPhrase: Object.freeze({ phrase: new RegExp(`(?:^|\\n)${RE_PHRASE.source.slice(1, -1)}(?=\\n|$)`) }),

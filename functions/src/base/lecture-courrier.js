@@ -476,14 +476,17 @@ export function creerServiceLecture({
     })());
   }
 
-  /** La lecture SANS IA (code d'un fournisseur, Factur-X) : { lu, ia } où `ia` dit que l'IA aurait été appelée ; null si rien ne se lit sans elle. */
-  async function lireSansIA(config, scan) {
+  /**
+   * La lecture SANS IA (code d'un fournisseur, Factur-X) : { lu, ia } où `ia` dit que l'IA aurait été appelée ; null si rien ne se lit sans elle.
+   * `espace` : l'identité de lecture du courrier en cours (une seule par courrier, pour que les IBAN connus ne soient demandés qu'une fois) ; absente : une neuve.
+   */
+  async function lireSansIA(config, scan, espace = null) {
     try {
       const f = await stockage.lire(config.bucket, `factures/${scan.fichier_path}`);
       if (!f?.contenu?.length) return null;
       let ia = false;
       const client = { completer: async () => { ia = true; throw new Error('sans IA'); } };
-      const lu = await lireFacture({ fichier: { nom: 'facture.pdf', octets: new Uint8Array(f.contenu) }, modele, modeleSecours, client, espace: await espaceDeLecture(config), positions: true });
+      const lu = await lireFacture({ fichier: { nom: 'facture.pdf', octets: new Uint8Array(f.contenu) }, modele, modeleSecours, client, espace: espace ?? await espaceDeLecture(config), positions: true });
       return { lu, ia };
     } catch { return null; }
   }
@@ -495,11 +498,14 @@ export function creerServiceLecture({
 
   async function lireUnScan(config, scan, client, declencheur, delais = DELAIS_IA_ROUTINE, controle = controleur(config, client, delais, declencheur)) {
     let pret = null;   // une lecture déjà faite sans IA (code ou Factur-X)
+    // Une seule identité de lecture pour tout ce courrier : les IBAN connus dans la base ne sont demandés qu'une fois (réponse gardée), même si le code puis l'IA le lisent.
+    let espaceMemo = null;
+    const espace = () => (espaceMemo ??= espaceDeLecture(config));
     const limite = await limiteDuJour();
     const arretLimite = async () => { await prevenirLimite(config, limite); return { resultat: 'limite' }; };
     if (await aFaire(config, scan)) {
       // Le code d'abord : ce qui se lit sans IA ne demande ni sonde ni clé.
-      const seul = await lireSansIA(config, scan);
+      const seul = await lireSansIA(config, scan, await espace());
       if (seul && !seul.ia) pret = seul.lu;
       else {
         // La limite AVANT le contrôle du service d'IA : plus rien n'est payé ensuite.
@@ -516,7 +522,7 @@ export function creerServiceLecture({
     if (r.etat === 'limite') return arretLimite();
     if (r.etat !== 'reserve') return { resultat: r.etat };
     if (r.decidee) {
-      const lu = (await lireSansIA(config, scan))?.lu;
+      const lu = (await lireSansIA(config, scan, await espace()))?.lu;
       if (lu?.ok && lu.autres?.length) { await ajouterAnnuaire(lu, declencheur); await ecrire(config, scan, r.essai, lu, declencheur); }
       return { resultat: 'decidee' };
     }
@@ -531,7 +537,7 @@ export function creerServiceLecture({
       if (!lu) {
         const f = await stockage.lire(config.bucket, `factures/${scan.fichier_path}`);
         if (!f || !f.contenu || f.contenu.length === 0) throw new ErreurIaTransitoire('fichier introuvable', []);
-        lu = await lireFacture({ fichier: { nom: 'facture.pdf', octets: new Uint8Array(f.contenu) }, modele, modeleSecours, delais, client, espace: await espaceDeLecture(config), noterAppels, positions: true,
+        lu = await lireFacture({ fichier: { nom: 'facture.pdf', octets: new Uint8Array(f.contenu) }, modele, modeleSecours, delais, client, espace: await espace(), noterAppels, positions: true,
           signaler: (code) => journal({ action: 'lecture_planifiee', statut: 'erreur', code }) });
       }
     } catch (e) {

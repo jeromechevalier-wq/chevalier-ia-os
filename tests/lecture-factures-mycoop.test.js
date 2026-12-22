@@ -9,6 +9,7 @@ import { lireFacture, mettreEnForme } from '../functions/src/base/lecture-factur
 import { lirePdf } from '../functions/src/base/lecture-factures/pdf.js';
 import { repererFacture } from '../functions/src/base/lecture-factures/reperes.js';
 import { regleDuFournisseur, REGLES_FOURNISSEURS, decrireReglesFournisseurs, ibanCompact, reconnuParIbanEtPhrase, sirensAVerifierParIban } from '../functions/src/base/lecture-factures/fournisseurs/index.js';
+import { readFileSync } from 'node:fs';
 import { ibansConnusDesSirens, avecIbansConnus, SQL_IBANS_REGLES } from '../functions/src/base/ibans-regles-lecture.js';
 import { FOURNISSEURS_AVEC_BONS } from '../js/modules/achatsfactures/lignes-facture.js';
 
@@ -171,6 +172,8 @@ describe('M3. Lignes', () => {
     rien(FACTURE({ tableau: remplacer(REF, [REF, 'ABC0123456780']) }));
     rien(FACTURE({ tableau: remplacer(QTE, [QTE, QTE]) }));
     rien(FACTURE({ tableau: TABLEAU.filter((r) => r !== LOT) }), 'référence collée sans rangée LOT : non devinée');
+    // La forme à 5 cellules (sans conditionnement ni unité) n'est lue que pour une désignation « pas un article » connue.
+    rien(FACTURE({ tableau: remplacer(TRANSPORT, 'OUTIL EXEMPLE | 1,000 | 40,0000 | 40,00 | 1') }));
   });
 });
 
@@ -324,7 +327,8 @@ describe('M9. IBAN connus dans la base (serveur)', () => {
     assert.match(SQL_IBANS_REGLES, /not exists/);
     const vus = [];
     assert.deepEqual(await ibansConnusDesSirens(cx([{ siren: SIREN, iban: IBAN.compact }, { siren: '000000001', iban: AUTRE_IBAN.compact }], vus), [SIREN, 'abc']), { [SIREN]: [IBAN.compact] });
-    assert.deepEqual(vus[0][1], [[SIREN]]);
+    assert.deepEqual(vus[0], ["select set_config('statement_timeout', $1, true)", ['3000']], 'un délai court, local à la transaction, AVANT la requête');
+    assert.deepEqual(vus[1][1], [[SIREN]]);
     assert.deepEqual(await ibansConnusDesSirens(cx([]), ['abc']), {});
   });
   test('M9.2 avecIbansConnus : transaction en lecture seule, un seul appel par jeu de SIREN, une erreur vaut « aucun » ; identité absente : rien ne change', async () => {
@@ -336,8 +340,50 @@ describe('M9. IBAN connus dans la base (serveur)', () => {
     await e.ibansFournisseurs([SIREN]);
     assert.deepEqual(appels, [['robot', true]]);
     const enPanne = avecIbansConnus(ESPACE, { acces: { dansTransaction: async () => { throw new Error('x'); } }, config: {}, robot: 'robot' });
-    assert.deepEqual(await enPanne.ibansFournisseurs([SIREN]), {});
+    assert.equal(await enPanne.ibansFournisseurs([SIREN]), null, 'une erreur : base indisponible (null), jamais « aucun IBAN »');
     assert.equal(avecIbansConnus(null, { acces, config: {}, robot: 'robot' }), null);
+  });
+});
+
+describe('M11. Un échec jamais muet, sans aucune valeur', () => {
+  const sansIa = () => faux({ fournisseur: 'Exemple', numero: '1', date: '2030-01-31', total_ht: 194.18, total_tva: 38.45, total_ttc: 232.63, lignes: [{ designation: 'X', total_ht: 194.18 }] });
+  const avert = async (espace, rangees = FACTURE()) => (await lire(rangees, { client: sansIa(), espace })).scan.extraction.avertissements;
+  const ibanOuSiren = new RegExp(`${IBAN.compact}|${AUTRE_IBAN.compact}|${SIREN}`);
+  test('M11.1 la phrase est là, la base a répondu mais sans cet IBAN (inconnu, ou vu chez un autre SIREN : la base ne le rend pas) : « iban_non_reconnu »', async () => {
+    for (const ibans of [{ [SIREN]: [AUTRE_IBAN.compact] }, {}]) {
+      const a = await avert(avecIbans(ibans));
+      assert.ok(a.includes('iban_non_reconnu') && !a.includes('iban_base_indisponible'), JSON.stringify(a));
+      assert.doesNotMatch(JSON.stringify(a), ibanOuSiren, 'aucune valeur dans l\'avertissement');
+    }
+  });
+  test('M11.2 la base en erreur, ou qui ne rend rien d\'utilisable : « iban_base_indisponible »', async () => {
+    for (const espace of [{ ...ESPACE, ibansFournisseurs: async () => { throw new Error('base injoignable'); } }, { ...ESPACE, ibansFournisseurs: async () => null }]) {
+      const a = await avert(espace);
+      assert.ok(a.includes('iban_base_indisponible') && !a.includes('iban_non_reconnu'), JSON.stringify(a));
+      assert.doesNotMatch(JSON.stringify(a), ibanOuSiren);
+    }
+  });
+  test('M11.3 la base trop lente (plus de 3,5 s) : « iban_base_indisponible », la lecture n\'attend pas plus', async () => {
+    const debut = Date.now();
+    const a = await avert({ ...ESPACE, ibansFournisseurs: () => new Promise(() => {}) });
+    assert.ok(a.includes('iban_base_indisponible'));
+    assert.ok(Date.now() - debut < 8000);
+  });
+  test('M11.4 reconnue, ou sans la phrase, ou sans base interrogée : aucun de ces avertissements', async () => {
+    const lu = await lire(FACTURE());
+    assert.ok(!lu.scan.extraction.avertissements.some((x) => /^iban_/.test(x)));
+    for (const [espace, rangees] of [[avecIbans({}), FACTURE({ pied: PIED({ phrase: null }) })], [ESPACE, FACTURE()]]) {
+      assert.ok(!(await avert(espace, rangees)).some((x) => /^iban_/.test(x)));
+    }
+  });
+});
+
+describe('M12. Même requête que le test de la base', () => {
+  test('M12.1 la requête du serveur est mot pour mot celle que joue outils/base/tests/IB1_ibans_regles_lecture.sql sous le rôle du robot de lecture', () => {
+    const sql = readFileSync(new URL('../outils/base/tests/IB1_ibans_regles_lecture.sql', import.meta.url), 'utf8');
+    const m = /-- debut-requete\n([\s\S]*?)\n-- fin-requete/.exec(sql);
+    assert.ok(m, 'les deux marques sont dans le test de la base');
+    assert.equal(m[1], SQL_IBANS_REGLES);
   });
 });
 
