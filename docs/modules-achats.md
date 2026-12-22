@@ -454,6 +454,18 @@ Sur la ligne « IBAN » de « Nos contrôles » d'une facture (`js/modules/achat
 - **Ce qui reste** : le filtre « Chantier » de `lister_factures_achat` suit le cadre seulement, comme l'écran aujourd'hui ; il sera aligné sur l'affectation (une facture dont une part va sur un chantier apparaît quand on filtre ce chantier) dans la PR AF3c, écran et outil ensemble.
 - **Absent chez les clients** : les deux outils y répondent « Les achats ne sont pas branchés sur ce serveur. » (rien à brancher dans `functions-plateforme/`).
 
+## Négociation avec une date et un prix de référence : la porte (machine à calculer les hausses, PR 2a, 22/12/2026, migration 156 pas encore installée, rien de visible)
+
+Exemple : un article acheté 100 €, puis 104 € le 12/06, puis 104 € le 18/09. En partant de la facture du 18/09, l'appli propose de négocier depuis le 12/06, avec 100 € comme prix de référence, et dit ce que la hausse a déjà coûté.
+
+- **Trois actions de la porte**, pour une personne (écran ou assistant), jamais n8n : `suggerer_negociation` (propose la facture, la date, le prix et le coût ; n'écrit rien), `ouvrir_negociation` (ouvre la négociation ET règle sa date et son prix, d'un seul coup : un refus n'ouvre rien) et `regler_reference_negociation` (change la date ou le prix d'une négociation ouverte ; l'ancien réglage est gardé).
+- **Ouvrir part d'un article ou d'une ligne de facture**, avec le prix que la personne a vu : s'il a changé entre-temps, c'est refusé. Déjà ouverte : rien n'est écrit, les chiffres en vigueur sont rendus. Un résultat est déjà noté et le prix n'a pas bougé : refus.
+- **Deux gestes au même moment sur le même article** : si la base en arrête un, le serveur le rejoue une fois.
+- **Lectures ouvertes à l'écran** : le coût des hausses par article, par fournisseur et par mois, les négociations, et les achats d'un carnet. L'assistant ne les lit pas encore ; n8n jamais.
+- **Le passage du jour** (`achatsCarnetsPassage`, chaque nuit à 0 h 40, heure de Paris) : le serveur refait les carnets en retard par lots de 50, puis lit la vue de contrôle. Il écrit une ligne de journal : en ERREUR s'il reste un écart ou s'il a manqué de temps, sinon en information. Sans base, sans la 137 ou sans le module Achats, il ne fait rien. Personne n'est encore prévenu par e-mail (`.github/A-FAIRE.md`, avec l'ordre d'installation).
+- **Pas encore fait** : la fenêtre à l'écran (PR 3), les outils de l'assistant (PR 2b). Absent chez les clients de la plateforme (pas de base SQL).
+- Code : `functions/src/base/achats-base.js`, `functions/src/base/carnets-passage.js`, `outils/base/migrations/156_negociation_porte.sql`.
+
 ## Ce qui n'est PAS fait
 
 Liste vivante : `.github/A-FAIRE.md` (parties « modules Achats »). En bref :
