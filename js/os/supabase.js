@@ -404,6 +404,22 @@ export function creerClient({ lireConnexion, obtenirBadge, fetchImpl, modeEmulat
   }
 
   /**
+   * Le CONTENU d'un fichier d'un dossier de la base (Blob), pour l'enregistrer sous un nom choisi : la base sert les PDF « en ligne » et depuis une autre adresse que le site, le navigateur
+   * ignorerait donc le nom demandé sur un simple lien. UN seul lien signé, demandé ici et jamais gardé ; le lien suffit (ni badge ni clé dans la demande du fichier).
+   */
+  async function lireFichier(dossier, chemin, secondes = 600) {
+    const url = await lienPdf(dossier, chemin, secondes);
+    let rep;
+    try { rep = await reseau(url, { method: 'GET', redirect: 'error' }); } catch { throw new ErreurBase('Connexion à la base impossible, réessaie.', 'reseau'); }
+    if (!rep.ok) {
+      let refus = null;
+      try { refus = await rep.json(); } catch { refus = null; }
+      throw new ErreurBase(rep.status < 500 && typeof refus?.message === 'string' && refus.message ? refus.message.slice(0, 300) : messageBase(rep.status, null), 'refus', rep.status);
+    }
+    try { return await rep.blob(); } catch { throw new ErreurBase('Connexion à la base impossible, réessaie.', 'reseau'); }
+  }
+
+  /**
    * Action prévue de la porte (PR A6) : POST /action/<nom>, avec le badge ; la porte reconnaît la personne et le « par où », jamais l'écran.
    * Seulement derrière une porte (base Cloud SQL) : refusée pour une base Supabase (la maison de Jérôme garde son service n8n).
    * Succès : la réponse doit être exactement `{ ok: true }`. Refus 4xx : le message de la porte (une phrase écrite côté serveur, carte fermée) et son code.
@@ -452,7 +468,7 @@ export function creerClient({ lireConnexion, obtenirBadge, fetchImpl, modeEmulat
     try { const c = lireConnexion(); return `${c.adresseBase}|${c.espace ?? ''}`; } catch { return null; }
   }
 
-  return { lire, compter, appeler, lienPdf, demanderTicket, tester, action, estSupabase, cleBase };
+  return { lire, compter, appeler, lienPdf, lireFichier, demanderTicket, tester, action, estSupabase, cleBase };
 }
 
 function messageBase(statut, corps) {
