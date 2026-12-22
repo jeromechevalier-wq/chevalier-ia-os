@@ -77,7 +77,7 @@ export const automatisationsRenommer = onCall(
 // Le nom « mcpclients » est celui du service Cloud Run visé par les réécritures de firebase.plateforme.json. Code : functions/src/clients/ (copié dans serveur/ au déploiement).
 // Compte dédié `mcp-clients@` : Firestore, « Créateur d'objets Storage » (dépôt de texte), secrets du brouillon d'e-mail, et (à donner, docs/securite-et-pannes.md section 12) la lecture du stockage + la signature de ses liens.
 export const mcpclients = onRequest(
-  { region: REGION, maxInstances: 3, memory: '256MiB', timeoutSeconds: 120, invoker: 'public', cors: false, serviceAccount: compteDeService('mcp-clients') },
+  { region: REGION, maxInstances: 3, memory: '512MiB', timeoutSeconds: 120, invoker: 'public', cors: false, serviceAccount: compteDeService('mcp-clients') },
   creerMcpClients(),
 );
 

@@ -12,6 +12,7 @@ import { lirePdf } from './lecture-factures/pdf.js';
 import { repererFacture } from './lecture-factures/reperes.js';
 import { noterReperesFacture, autresNumerosDuFichier, facturesReperesInstalles, sansCadresDEntete, SQL_LIGNES_POUR_REPERES, naturesConnues, natureRangeable } from './factures-reperes.js';
 import { MOTIF_ECO } from './lecture-factures/eco-contribution.js';
+import { lireFichierFacture } from './reserve-factures.js';
 
 export const ACTION_RATTRAPER_REPERES_FACTURES = 'achats_rattraper_reperes_factures';
 /** Le préfixe est le nom ENTIER de l'action (comme `historique_achats`) : aucune autre action de lecture n'est capturée. */
@@ -85,9 +86,9 @@ export function creerServiceRattrapageReperesFactures({ lireConfiguration, ouvri
       const attendues = lignes.length - eco.size;
       // 3. Hors de toute transaction : le PDF, lu avec ses positions (par le code seul).
       let pages = null;
+      const f = await lireFichierFacture(stockage, config.bucket, avant.scan.fichier_path);   // réserve refusée ou en panne : refus clair, jamais « sans positions »
       try {
-        const f = await stockage.lire(config.bucket, `factures/${avant.scan.fichier_path}`);
-        if (f?.contenu?.length) {
+        if (f) {
           const lu = await lirePositions(new Uint8Array(f.contenu));
           pages = Array.isArray(lu?.pages_positionnees) && lu.pages_positionnees.length === lu.pages ? lu.pages_positionnees : null;
         }
