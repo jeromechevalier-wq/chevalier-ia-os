@@ -296,7 +296,8 @@ export function mettreEnForme(lu, { typeAvoir = false, espace = null, parCode = 
         if (implicite >= 0.005 && implicite <= 0.8) remiseAVerifier = true;
       }
     }
-    extrasLignes.push({ brut, bl: texteSur(o.bon_livraison, 60) });
+    const groupe = nombreSur(o.groupe);
+    extrasLignes.push({ brut, bl: texteSur(o.bon_livraison, 60), groupe: Number.isInteger(groupe) && groupe >= 1 ? groupe : null });
     return {
       reference_fournisseur: texteSur(o.reference ?? o.reference_fournisseur, 120), designation, quantite: !avoir && q !== null && montant !== null && montant < 0 ? -Math.abs(q) : q, unite: horsPrix ? null : texteSur(o.unite, 40),
       prix_unitaire_ht: px, remise_pct: remisePct, montant_ht: montant,
@@ -392,7 +393,7 @@ export function mettreEnForme(lu, { typeAvoir = false, espace = null, parCode = 
     ...(remiseAVerifier ? { remiseAVerifier: true } : {}),
     ...(avertissementsIdentite.length ? { avertissementsIdentite } : {}),
   };
-  // Relevés de la lecture de tout le monde, gardés hors des clés visibles (voir `releverParPosition`) : prix bruts imprimés et BL donnés par l'IA, ligne par ligne.
+  // Relevés de la lecture de tout le monde, gardés hors des clés visibles (voir `releverParPosition`) : prix bruts imprimés, BL et rang de groupe donnés par l'IA, ligne par ligne.
   Object.defineProperty(forme, 'releves', { value: { nbTableau, extras: extrasLignes }, enumerable: false });
   if (depotLu?.avertissement) Object.defineProperty(forme, 'avertissementsDepot', { value: [depotLu.avertissement], enumerable: false, configurable: true });
   return forme;
@@ -679,6 +680,7 @@ async function lireUneFacture({ fichier, modele, modeleSecours, delais, client, 
   if (forme.scan.montant_ht !== null && lignesFausses(forme.lignes, forme.scan.montant_ht)) avertissements.push('somme_lignes_differente_ht');
   if (forme.remiseAVerifier) avertissements.push('remise_a_verifier');
   releverParPosition(forme, { rangs: (tri.rangs ?? []).flat(), avertissements });
+  bonsFournisParLaRegle(forme, { regle: regleLue, json: jsonLu, texte: tri.format === FORMATS.PDF_TEXTE ? texte : '', avertissements });
   const declare = lectureDeclaree(regleLue, jsonLu, forme.scan.extraction);
   for (const a of declare.avertissements) if (!avertissements.includes(a)) avertissements.push(a);
   noter(forme, { avertissements, regle: regleLue, lecture: 'ia', ...declare.cles });
@@ -791,6 +793,35 @@ function releverParPosition(forme, { rangs = [], avertissements }) {
   if (bons.length) ex.bons = bons;
   if (Object.keys(brutes).length) ex.prix_catalogue = brutes;
   ex.lignes_lues = forme.lignes.map((l) => l.montant_ht);
+}
+
+const BONS_MAX = 300;
+const longueur = (t) => Array.from(t).length;
+/** Un bon rendu par une règle a-t-il la forme attendue ? Un numéro (1 à 80 caractères, limite de la base, sans espace aux bords), des positions du tableau, et rien d'autre que des textes d'une ligne, des nombres ou null. */
+const bonValable = (b, nbTableau) => Boolean(b) && typeof b === 'object' && !Array.isArray(b)
+  && typeof b.numero === 'string' && b.numero !== '' && b.numero === b.numero.trim() && longueur(b.numero) <= 80
+  && Number.isInteger(b.premiere_ligne) && Number.isInteger(b.derniere_ligne) && b.premiere_ligne >= 1 && b.premiere_ligne <= b.derniere_ligne && b.derniere_ligne <= nbTableau
+  && Object.values(b).every((v) => v === null || (typeof v === 'number' && Number.isFinite(v)) || (typeof v === 'string' && longueur(v) <= 200 && !/[\u0000-\u001f\u007f\u2028\u2029]/.test(v)));
+
+/**
+ * Les bons qu'une règle de fournisseur tire de la réponse de l'IA (mécanisme commun, aucun fournisseur nommé ici) : point d'entrée `bonsDeLaLecture` de sa règle, appelé avec
+ * { json (la réponse gardée), lignes, groupes (le rang `groupe` de chaque ligne du tableau, ou null), nbTableau, texte (vide pour un scan), ht } ; rend { bons, avertissements }.
+ * Le moteur ne contrôle que la FORME : 300 bons au plus, chacun valable (`bonValable`), numéros tous différents, dans l'ordre et sans chevauchement. Un seul défaut : aucun bon rangé, l'analyse
+ * reste exactement comme `releverParPosition` l'a laissée. Avertissements : seulement les codes de la liste fermée de la règle (`avertissementsBons`), jamais un code du moteur.
+ * Une règle sans ce point d'entrée, ou une erreur : rien ne change. Jamais d'erreur levée. `forme` est modifié sur place.
+ */
+function bonsFournisParLaRegle(forme, { regle, json, texte, avertissements }) {
+  if (typeof regle?.bonsDeLaLecture !== 'function' || !forme.releves) return;
+  const { nbTableau, extras } = forme.releves;
+  let r = null;
+  try { r = regle.bonsDeLaLecture({ json, lignes: forme.lignes, groupes: extras.map((e) => e.groupe), nbTableau, texte, ht: forme.scan.montant_ht }); } catch { return; }
+  const permis = new Set((Array.isArray(regle.avertissementsBons) ? regle.avertissementsBons : []).filter((a) => typeof a === 'string' && !CODES_DU_MOTEUR.has(a) && !a.startsWith('xml_ignore')));
+  for (const a of Array.isArray(r?.avertissements) ? r.avertissements : []) if (permis.has(a) && !avertissements.includes(a)) avertissements.push(a);
+  const bons = r?.bons;
+  if (!Array.isArray(bons) || !bons.length || bons.length > BONS_MAX || !bons.every((b) => bonValable(b, nbTableau))) return;
+  if (new Set(bons.map((b) => b.numero)).size !== bons.length || bons.some((b, i) => i > 0 && b.premiere_ligne <= bons[i - 1].derniere_ligne)) return;
+  forme.scan.extraction.bons = bons;
+  forme.scan.extraction.lignes_lues = forme.lignes.map((l) => l.montant_ht);
 }
 
 /**
