@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { creerServiceRepereLot, SQL_REPERES_LOT as S, ACTIONS_REPERES_LOT, PREFIXE_REPERES_LOT, SQL_RATTRAPABLES, choisirEssai, calculerPlan, jetonDuPlan, NON_RETROUVES_MAX, MOTIF_ECO, messageNonRetrouves, tauxEnClair } from '../functions/src/base/factures-reperes-lot.js';
 import { SQL_MOTEUR, SQL_FACTURE_ET_SCAN } from '../functions/src/base/factures-reperes-rattrapage.js';
-import { SQL_REPERES, SQL_LIGNES_POUR_REPERES, noterReperesFacture } from '../functions/src/base/factures-reperes.js';
+import { SQL_REPERES, SQL_LIGNES_POUR_REPERES, noterReperesFacture, SQL_AUTRES_NUMEROS } from '../functions/src/base/factures-reperes.js';
 import { MOTIF_ECO as MOTIF_ECO_SOURCE, estEcoContribution } from '../functions/src/base/lecture-factures/eco-contribution.js';
 import { MOTIF_ECO as MOTIF_ECO_ECRAN, estEcoContribution as estEcoEcran, indexerReperes, reperesLus, cadresDeLigne, cadresDeBon } from '../js/modules/achatsfactures/reperes-facture.js';
 import { pdf, xmlFacturX } from './_pdf-essai.js';
@@ -90,6 +90,8 @@ function monde({ moteur = 'notre_code', installee = true, notesFaux = false, cou
       if (sql === SQL_REPERES.installee) return { rows: [{ installe: true }] };
       if (sql === S.cout_possible) { if (e.coutImpossible) throw new Error('refus'); return { rows: [{ ok: 1 }] }; }
       if (sql === SQL_FACTURE_ET_SCAN) { const f = e.factures.get(v[0]); return { rows: f ? [{ fichier_path: f.fichier_path, extraction: f.extraction }] : [] }; }
+      // Règle commune du 21/12 : les numéros des autres factures du même fichier (chaque facture a son propre fichier, sauf si un test en met deux dans le même).
+      if (sql === SQL_AUTRES_NUMEROS) { e.autresLus = (e.autresLus ?? 0) + 1; return { rows: [...e.factures.values()].filter((f) => f.fichier_path === v[0] && f.id !== v[1]).map((f) => ({ numero: f.numero })) }; }
       if (sql === SQL_LIGNES_POUR_REPERES) { const f = e.factures.get(v[0]); e.dernieresLignes = f.lignes; return { rows: f.lignes.map((l) => ({ ...l })) }; }
       if (sql === SQL_REPERES.positions_eco) { const f = e.factures.get(v[0]); return { rows: f.lignes.filter((l) => !l.ajoutee_a_la_main && typeof l.designation === 'string' && new RegExp(v[1], 'i').test(l.designation)).map((l) => ({ position: l.position })) }; }
       if (sql === SQL_REPERES.noter) {
@@ -1322,5 +1324,33 @@ describe('N5 le cadre du numéro de la facture et les passages', () => {
     const x = m.passages.find((q) => q.facture_id === uuid(1));
     assert.deepEqual([x.issue, x.nb_reperes, x.reperes_ids.length], ['trouves', 2, 2]);
     assert.deepEqual(m.actifs(uuid(1)).map((r) => r.nature), ['ligne', 'ligne']);
+  });
+});
+
+// Règle commune des cadres (21/12/2026) : un relevé INVENTÉ de deux factures dans le même fichier ; le lot lit les numéros voisins et départage l'achat et son retour.
+describe('Règle commune du 21/12 : le lot lit les numéros des autres factures du même fichier', () => {
+  const RELEVE = pdf({ rangees: [
+    ['FA-130-001', 'ART-001 | Article essai un | 2 U | 50,00 | 100,00', 'ART-005 | Couteau essai | 1 U | 7,00 | 7,00', 'ART-005 | Couteau essai | -1 U | 7,00 | -7,00', 'Total TTC | 120,00'],
+    ['FA-130-002', 'ART-005 | Couteau essai | 1 U | 7,00 | 7,00', 'Total TTC | 8,40'],
+  ] });
+  const lignes1 = [{ position: 1, reference_fournisseur: 'ART-001', designation: 'Article essai un', quantite: 2, montant_ht: 100, ajoutee_a_la_main: false },
+    { position: 2, reference_fournisseur: 'ART-005', designation: 'Couteau essai', quantite: 1, montant_ht: 7, ajoutee_a_la_main: false },
+    { position: 3, reference_fournisseur: 'ART-005', designation: 'Couteau essai', quantite: -1, montant_ht: -7, ajoutee_a_la_main: false }];
+  const lignes2 = [{ position: 1, reference_fournisseur: 'ART-005', designation: 'Couteau essai', quantite: 1, montant_ht: 7, ajoutee_a_la_main: false }];
+  const deuxDansLeMemeFichier = (m) => {
+    m.ajouterFacture(1, { fichier: RELEVE, lignes: lignes1, extraction: { bons: [], numero: 'FA-130-001' } });
+    m.ajouterFacture(2, { fichier: RELEVE, lignes: lignes2, extraction: { bons: [], numero: 'FA-130-002' } });
+    m.factures.get(uuid(2)).fichier_path = 'chemin-1';
+  };
+  test('les deux factures du relevé : chaque ligne a son cadre, dans la page de SA facture', async () => {
+    const m = monde();
+    deuxDansLeMemeFichier(m);
+    const { appeler } = service(m);
+    const p = await preparerTout(appeler, 'essai');
+    await traiterTout(appeler, p.lot_id);
+    assert.ok(m.autresLus >= 2, 'la requête des autres numéros est lue');
+    const lignes = (id) => m.actifs(id).filter((r) => r.nature === 'ligne').map((r) => [r.position, r.page]).sort();
+    assert.deepEqual(lignes(uuid(1)), [[1, 1], [2, 1], [3, 1]]);
+    assert.deepEqual(lignes(uuid(2)), [[1, 2]]);
   });
 });

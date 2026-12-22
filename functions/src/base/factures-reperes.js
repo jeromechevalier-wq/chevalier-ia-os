@@ -71,9 +71,9 @@ export async function noterReperesFacture(cx, factureId, liste, { remplacer = fa
 
 /**
  * Les repères d'une facture JUSTE LUE : `lu.pages_positionnees` (le PDF lu avec positions, la même lecture que le texte), `lignes` (celles qui viennent d'être écrites, dans l'ordre : position = rang + 1),
- * `extraction` (celle du scan : `bons`, `lignes_lues`). Sans pages (PDF de plus de 80 pages, trop long, scanné sans texte, absent) : aucun repère. Les lignes lues ne portent jamais de correction : leur valeur est la valeur lue.
+ * `extraction` (celle du scan : `bons`, `lignes_lues`), `autresNumeros` (facultatif : les numéros des autres factures du même fichier, voir `autresNumerosDuFichier`). Sans pages (PDF de plus de 80 pages, trop long, scanné sans texte, absent) : aucun repère. Les lignes lues ne portent jamais de correction : leur valeur est la valeur lue.
  */
-export function reperesDeLaLecture({ pages, lignes, extraction }) {
+export function reperesDeLaLecture({ pages, lignes, extraction, autresNumeros = [] }) {
   if (!Array.isArray(pages) || !Array.isArray(lignes) || !lignes.length) return [];
   try {
     return repererFacture({
@@ -81,6 +81,7 @@ export function reperesDeLaLecture({ pages, lignes, extraction }) {
       lignes: lignes.map((l, i) => ({ position: i + 1, reference_fournisseur: l.reference_fournisseur ?? null, designation: l.designation ?? null, quantite: l.quantite ?? null, montant_ht: l.montant_ht ?? null, taux_tva: l.taux_tva ?? null })),
       bons: extraction?.bons ?? [],
       extraction,
+      autresNumeros,
     });
   } catch { return []; }   // une règle qui plante ne perd jamais une lecture
 }
@@ -88,3 +89,24 @@ export function reperesDeLaLecture({ pages, lignes, extraction }) {
 /** Les lignes lues ACTIVES d'une facture, avec la valeur LUE (jamais la valeur corrigée) : pour refaire les repères d'une facture déjà lue. */
 export const SQL_LIGNES_POUR_REPERES = 'select d."position"::int as "position", d.valeur_lue_reference_fournisseur as reference_fournisseur, d.valeur_lue_designation as designation, '
   + 'd.valeur_lue_quantite::float8 as quantite, d.valeur_lue_montant_ht::float8 as montant_ht, d.valeur_lue_taux_tva::float8 as taux_tva, d.ajoutee_a_la_main from public.lignes_facture_detail d where d.facture_id = $1::uuid order by d."position"';
+
+/** Les numéros des AUTRES factures rangées dans le même fichier (un relevé de plusieurs factures) : ils bornent la zone de la facture dans le PDF (`repererFacture`, paramètre `autresNumeros`). Lecture seule. */
+export const SQL_AUTRES_NUMEROS = 'select f.numero from public.factures f where f.fichier_path = $1 and f.id <> $2::uuid and f.numero is not null';
+/**
+ * Lit ces numéros DANS la transaction de l'appelant, sous un point de reprise : une lecture en panne ne casse jamais la transaction ni la lecture de la facture ; elle rend [] (comportement d'avant).
+ * Au plus 200 numéros (un relevé n'en porte jamais autant).
+ */
+export async function autresNumerosDuFichier(cx, fichierPath, factureId) {
+  if (typeof fichierPath !== 'string' || !fichierPath.trim() || typeof factureId !== 'string' || !factureId) return [];
+  let point = false;
+  try {
+    await cx.interroger('savepoint autres_numeros');
+    point = true;
+    const rows = (await cx.interroger(SQL_AUTRES_NUMEROS, [fichierPath, factureId]))?.rows ?? [];
+    await cx.interroger('release savepoint autres_numeros');
+    return rows.map((r) => r?.numero).filter((n) => typeof n === 'string' && n.trim()).slice(0, 200);
+  } catch {
+    if (point) { try { await cx.interroger('rollback to savepoint autres_numeros'); await cx.interroger('release savepoint autres_numeros'); } catch { /* rien de plus */ } }
+    return [];
+  }
+}
