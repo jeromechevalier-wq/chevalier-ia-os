@@ -89,6 +89,7 @@ test('EN-14 avoir négatif : « Pas d’avoir demandé », l’article reste cit
   const { texte, total } = composer([ENDUIT(), TUILE(), PANNEAU()]);
   assert.ok(texte.includes('2. Tuile plate (réf. TP-96)\nPrix de référence : 100,00 € l’unité, facture FA-2026-0545 du 05/05/26\n02/10/26 : 95,00 € l’unité, facture FA-2026-1077, soit −5,0 %\nPas d’avoir demandé\n'));
   assert.equal(total, 500);
+  assert.ok(texte.startsWith('Bonjour,\nNous avons relevé une hausse sur 2 de ces 3 articles.\n'), 'la tuile n’a pas monté');
   assert.ok(texte.includes('Total de l’avoir demandé : 500,00 € HT'));
   const detail = texte.split('*** Détail du calcul des avoirs ***')[1];
   assert.ok(!detail.includes('Tuile') && !texte.includes('−50,00'), 'aucun montant négatif à déduire');
@@ -99,9 +100,30 @@ test('EN-14 seulement des baisses : ni total, ni détail, ni question qui récla
   const { texte, total } = composer([TUILE()]);
   assert.equal(total, 0);
   assert.ok(texte.includes('Pas d’avoir demandé'));
-  assert.ok(!/Total|\*\*\*|ci-dessous|Pouvons-nous/.test(texte), texte);
+  assert.ok(!/Total|\*\*\*|ci-dessous|Pouvons-nous|hausse/.test(texte), texte);
+  assert.ok(texte.startsWith('Bonjour,\nVoici les prix relevés sur cet article.\n'), 'pas de « hausse » quand le prix n’a fait que baisser');
+  assert.ok(composer([TUILE(), TUILE()]).texte.startsWith('Bonjour,\nVoici les prix relevés sur ces 2 articles.\n'));
   // avoir négatif mais dernier prix au-dessus de la référence : la demande de prix garde son sens
   assert.ok(composer([TUILE({ dernier_prix: '104' })]).texte.includes('Pouvons-nous revenir à ce prix de référence ?'));
+});
+
+test('avoir demandé mais dernier prix revenu sous la référence : pas de question qui réclamerait une hausse', () => {
+  // 50 × 4 = 200 €, puis 10 × −5 = −50 € : avoir 150 €, dernier prix payé 95 € pour une référence à 100 €.
+  const a = article('d1', 'Sable', 'S-1', { reference_facture_id: 'f0', reference_date: '2026-05-05' }, [achat('f1', '2026-06-12', 50, 104, 4), achat('f3', '2026-10-02', 10, 95, -5)]);
+  const { texte, total } = composer([a]);
+  assert.equal(total, 150);
+  assert.ok(texte.includes('Avoir demandé : 150,00 € HT') && texte.includes('Nous avons relevé une hausse sur cet article.'));
+  assert.ok(!texte.includes('Pouvons-nous'), texte);
+  const tape = { ...a, carnet: { ...a.carnet, origine_reference: 'tape', reference_facture_id: null } };
+  assert.ok(!composer([tape]).texte.includes('Pouvons-nous'));
+  // sans « dernier prix » dans le carnet, celui du dernier achat compté fait foi
+  assert.ok(!composer([{ ...a, carnet: { ...a.carnet, dernier_prix: null } }]).texte.includes('Pouvons-nous'));
+});
+
+test('prix de référence à 0 : jamais de pourcentage infini', () => {
+  const a = article('d1', 'Cale', 'C-1', { prix_reference: '0', reference_facture_id: 'f0', reference_date: '2026-05-05' }, [achat('f1', '2026-06-12', 10, 4, 4)]);
+  const { texte } = composer([a]);
+  assert.ok(!/∞|Infinity|NaN/.test(texte) && texte.includes('soit +4,00 €'), texte);
 });
 
 test('EN-13 sans carnet : l’article reste cité, aucun montant inventé, aucun total, et l’écran est prévenu', () => {

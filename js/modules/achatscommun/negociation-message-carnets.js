@@ -54,7 +54,8 @@ function preparer(article, numeros) {
   const reference = nombre(c.prix_reference);
   const total = nombre(c.total_euros);
   const sansAvoir = total !== null && total <= 0;
-  const dernier = nombre(c.dernier_prix);
+  // Le dernier prix payé : celui du carnet, sinon celui du dernier achat compté.
+  const dernier = nombre(c.dernier_prix) ?? achats.at(-1)?.prix ?? null;
   let probleme = null;
   if (total === null) probleme = 'sans_montant';
   else if (achats.reduce((s, a) => s + centimes(a.montant ?? NaN), 0) !== centimes(total)) probleme = 'detail_incomplet';
@@ -66,8 +67,11 @@ function preparer(article, numeros) {
     unite: c.unite_normalisee, achats, reference, total, sansAvoir, probleme, format,
     demande: total !== null && total > 0,
     tape: c.origine_reference === 'tape', convenu: c.origine_reference === 'prix_convenu',
-    // Rien à redemander quand aucun avoir n'est demandé ET que le dernier prix payé ne dépasse pas la référence : la question réclamerait une hausse.
-    prixAObtenir: reference !== null && !(sansAvoir && dernier !== null && dernier <= reference),
+    // La question sur le prix ne vaut que pour un article ENCORE plus cher que sa référence (décision du 22/12/2026), avoir demandé ou non : sinon elle réclamerait une hausse.
+    // Dernier prix inconnu : on la pose seulement si un avoir est demandé.
+    prixAObtenir: reference !== null && (dernier === null ? total !== null && total > 0 : dernier > reference),
+    // Au moins un achat plus cher que la référence ; sans achat connu, on ne sait pas : la négociation a été ouverte pour une hausse.
+    hausse: !achats.length || achats.some((a) => a.montant > 0 || a.ecart > 0),
     factureReference: c.reference_facture_id ? { numero: texte(numeros?.get(c.reference_facture_id)), jour: c.reference_date } : null,
   };
 }
@@ -85,8 +89,10 @@ function ligneReference(r) {
 
 /** « soit +4,0 % » par rapport au prix de référence (jamais à la facture précédente) ; « pas d'écart » quand l'achat ne coûte rien de plus ni de moins. */
 function motEcart(a, reference) {
-  if (!a.ecart || a.montant === 0) return 'pas d’écart';
-  const p = pourcent((a.ecart / reference) * 100);
+  if (a.montant === 0 || (!a.ecart && a.montant === null)) return 'pas d’écart';
+  // Référence nulle ou inconnue : pas de pourcentage (jamais d'infini), l'écart en euros.
+  if (!(reference > 0)) return a.ecart ? `soit ${a.ecart > 0 ? '+' : ''}${moins(formater(a.ecart, 'prix4'))}` : 'pas d’écart';
+  const p = pourcent(((a.ecart ?? 0) / reference) * 100);
   return p ? `soit ${p}` : 'écart de moins de 0,01\u00a0%';
 }
 
@@ -128,7 +134,10 @@ export function messageCarnets(articles, { entreprise = '', numeros = null } = {
   const demandes = tous.filter((r) => r.demande);
   const total = tous.some((r) => r.total === null) ? null : demandes.reduce((s, r) => s + centimes(r.total), 0) / 100;
 
-  const out = ['Bonjour,', seul ? 'Nous avons relevé une hausse sur cet article.' : `Nous avons relevé une hausse sur ces ${tous.length} articles.`];
+  // « Nous avons relevé une hausse » n'est écrit que si c'est vrai : pas pour un article dont tous les achats sont au prix de référence ou en dessous.
+  const enHausse = tous.filter((r) => r.hausse).length;
+  const ces = seul ? 'cet article' : `ces ${tous.length} articles`;
+  const out = ['Bonjour,', !enHausse ? `Voici les prix relevés sur ${ces}.` : enHausse === tous.length ? `Nous avons relevé une hausse sur ${ces}.` : `Nous avons relevé une hausse sur ${enHausse} de ${ces}.`];
   if (demandes.length) out.push(`Voir ci-dessous pour le détail du calcul ${demandes.length === 1 ? 'de l’avoir' : 'des avoirs'}.`);
   tous.forEach((r, i) => out.push('', ...blocArticle(r, prefixe(i), numeros)));
   if (!seul && total) out.push('', `Total de l’avoir demandé : ${montant(total)} HT`);
