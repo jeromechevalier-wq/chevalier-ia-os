@@ -424,7 +424,7 @@ describe('AF4 la logique de l’étape « Catégories »', () => {
 describe('AF5a le chantier lu sur le bon, proposé', async () => {
   const { propositionsParBon, chantierPropose, etatProposition, chantiersDuMenu, chantiersFermes } = await import('../js/modules/achatsfactures/affectation-logique.js');
   const { MOTS_PROPOSITION } = await import('../js/modules/achatsfactures/affectation-mots.js');
-  const { creerDonneesAffectation, VUE_PROPOSITIONS, VUE_NOMS_LUS } = await import('../js/modules/achatsfactures/affectation-donnees.js');
+  const { creerDonneesAffectation, VUE_PROPOSITIONS, VUE_NOMS_LUS, VUE_NOMS_LUS_FOURNISSEURS, COLONNES_NOMS_LUS, COLONNES_NOMS_LUS_FOURNISSEURS } = await import('../js/modules/achatsfactures/affectation-donnees.js');
   const C = 'cccccccc-0000-4000-8000-00000000000c';
   const ch = [{ id: A, nom: 'chantier A', statut: 'en_cours', archive: false }, { id: B, nom: 'chantier B', statut: 'en_preparation', archive: false },
     { id: C, nom: 'chantier C', statut: 'termine', archive: false }, { id: 'd', nom: 'chantier D', statut: 'en_cours', archive: true }];
@@ -473,6 +473,27 @@ describe('AF5a le chantier lu sur le bon, proposé', async () => {
     }
   });
 
+  test('NF-12 la table des Réglages : la vue par fournisseur ; absente ou fermée : l’ancienne ; les deux absentes : pas de section ; une panne reste une panne, jamais un repli', async () => {
+    const essai = async (reponses) => {
+      const appels = [];
+      const lire = async (vue, o) => { appels.push([vue, o.colonnes, o.tri]); const r = reponses[vue]; if (r instanceof Error) throw r; return { lignes: r, tronque: false }; };
+      try { return { appels, r: await creerDonneesAffectation({ client: { lire }, actions: {} }).lireNomsLus() }; } catch (e) { return { appels, erreur: e.message }; }
+    };
+    const absente = Object.assign(new Error('inconnue'), { statut: 404, codeServeur: 'relation_inconnue' });
+    const fermee = Object.assign(new Error('refusée'), { statut: 403, codeServeur: 'lecture_refusee' });
+    const N = [{ id: 'n1', ecrit: 'Villa des Pins', fournisseur_id: A, fournisseur_nom: 'Fournisseur A' }];
+    const neuve = await essai({ [VUE_NOMS_LUS_FOURNISSEURS]: N });
+    assert.deepEqual(neuve, { appels: [[VUE_NOMS_LUS_FOURNISSEURS, [...COLONNES_NOMS_LUS, 'fournisseur_id', 'fournisseur_nom'], ['ecrit', 'fournisseur_nom', 'id']]], r: { absente: false, parFournisseur: true, noms: N } });
+    assert.deepEqual(COLONNES_NOMS_LUS_FOURNISSEURS.slice(-2), ['fournisseur_id', 'fournisseur_nom']);
+    for (const e of [absente, fermee]) {
+      const repli = await essai({ [VUE_NOMS_LUS_FOURNISSEURS]: e, [VUE_NOMS_LUS]: [{ id: 'n1' }] });
+      assert.deepEqual([repli.r, repli.appels[1]], [{ absente: false, parFournisseur: false, noms: [{ id: 'n1' }] }, [VUE_NOMS_LUS, COLONNES_NOMS_LUS, ['ecrit', 'id']]]);
+    }
+    assert.deepEqual((await essai({ [VUE_NOMS_LUS_FOURNISSEURS]: absente, [VUE_NOMS_LUS]: absente })).r, { absente: true, parFournisseur: false, noms: [] });
+    const panne = await essai({ [VUE_NOMS_LUS_FOURNISSEURS]: new Error('panne'), [VUE_NOMS_LUS]: N });
+    assert.deepEqual([panne.erreur, panne.appels.length], ['panne', 1]);
+  });
+
   test('C12 les lectures : les propositions sont lues avec l’affectation ; vue absente ou panne : aucune proposition, SANS erreur ; table des Réglages : absente ou lue', async () => {
     const appels = [];
     const client = (absentes = [], pannes = []) => ({ lire: async (t, o) => {
@@ -491,9 +512,9 @@ describe('AF5a le chantier lu sur le bon, proposé', async () => {
         assert.deepEqual([s.absente, s.propositions], [false, []]);
       }
     } finally { console.warn = avertir; }
-    assert.deepEqual(await creerDonneesAffectation({ client: client([VUE_NOMS_LUS]), actions: {} }).lireNomsLus(), { absente: true, noms: [] });
-    assert.deepEqual(await creerDonneesAffectation({ client: client(), actions: {} }).lireNomsLus(), { absente: false, noms: [{ id: 'n1', ecrit: 'Villa' }] });
-    await assert.rejects(creerDonneesAffectation({ client: client([], [VUE_NOMS_LUS]), actions: {} }).lireNomsLus());
+    assert.deepEqual(await creerDonneesAffectation({ client: client([VUE_NOMS_LUS_FOURNISSEURS, VUE_NOMS_LUS]), actions: {} }).lireNomsLus(), { absente: true, parFournisseur: false, noms: [] });
+    assert.deepEqual(await creerDonneesAffectation({ client: client([VUE_NOMS_LUS_FOURNISSEURS]), actions: {} }).lireNomsLus(), { absente: false, parFournisseur: false, noms: [{ id: 'n1', ecrit: 'Villa' }] });
+    await assert.rejects(creerDonneesAffectation({ client: client([VUE_NOMS_LUS_FOURNISSEURS], [VUE_NOMS_LUS]), actions: {} }).lireNomsLus());
     const gestes = [];
     await creerDonneesAffectation({ client: client(), actions: { appelerActionMetier: async (n, c) => { gestes.push([n, c]); } } }).retirerNomLu('n1');
     assert.deepEqual(gestes, [['retirer_nom_chantier_lu', { id: 'n1' }]]);
