@@ -8,7 +8,7 @@
 //   - Tout le reste (XML seul, image, fichier abîmé) : « non lu » (V1 = PDF seulement, Q4), sans appel.
 import { analyserFichier, FORMATS } from './format.js';
 import { CONSIGNE_EXTRACTION, contenuAvecPdf, jsonDeReponse } from './client-ia.js';
-import { regleDuFournisseur, regleFacturXDuFournisseur, sirensAVerifierParIban, REGLES_FOURNISSEURS } from './fournisseurs/index.js';
+import { regleDuFournisseur, regleFacturXDuFournisseur, sirensAVerifierParIban, reconnaitSiren, REGLES_FOURNISSEURS } from './fournisseurs/index.js';
 import { chercherIdentifiantsVendeur, chercherTvaClient, lireTvaFrancaise, tvaUeValide, tvaCompacte, tvasFrancaisesDuTexte } from './identifiants.js';
 import { bonsDesLignes } from './bons-livraison.js';
 import { dollarsEnEuros, TAUX_DOLLAR_EN_EURO, TAUX_DOLLAR_EN_EURO_DATE } from './conversion.js';
@@ -654,11 +654,21 @@ async function lireUneFacture({ fichier, modele, modeleSecours, delais, client, 
     avertissements.push('lecture_par_code_impossible');   // mise en page inconnue : la lecture de tout le monde, avec la consigne du fournisseur
   }
   const juger = (j) => { const f = mettreEnForme(j, { espace }); convertirLignesTtc(f); return defautsLecture(f).length === 0; };
+  const debutLecture = Date.now();
   const { json, secours } = await lireAvecSecours({ ...commun, consigne: consigneAvec(regle), modele: tri.format === FORMATS.PDF_SCANNE ? null : modele, juger, etape: 'lecture' });
   if (json === COUPEE) return { ok: false, erreur: ERREUR_REPONSE_COUPEE, format: tri.format, appels, secours };
   if (!json) return { ok: false, erreur: 'Lecture impossible : la réponse de l\'IA est illisible.', format: tri.format, appels, secours };
-  const forme = mettreEnForme(json, { espace });
+  let forme = mettreEnForme(json, { espace });
   if (lectureVide(forme)) return { ok: false, erreur: 'Lecture impossible : rien de lisible sur la facture.', format: tri.format, appels, secours };
+  // Un scan n'a pas de texte : aucune règle de fournisseur n'a pu être reconnue avant la lecture. Si la lecture donne le SIREN d'une règle qui demande la relecture de ses scans,
+  // le scan est relu UNE fois avec sa consigne (`relireUnScan`) ; la première lecture reste si la seconde n'est pas meilleure, ou en cas d'échec.
+  let regleLue = regle;
+  let jsonLu = json;
+  const regleScan = tri.format === FORMATS.PDF_SCANNE && !regle ? regleDuScanLu(forme, regles) : null;
+  if (regleScan) {
+    const r = await relireUnScan({ regle: regleScan, premiere: forme, commun, delais, ecoule: Date.now() - debutLecture, espace, regles });
+    if (r.forme) { forme = r.forme; jsonLu = r.json; regleLue = regleScan; } else if (r.avertissement) avertissements.push(r.avertissement);
+  }
   if (convertirLignesTtc(forme)) avertissements.push('lignes_lues_en_ttc');
   // Un PDF texte sans SIRET ni SIREN du fournisseur et AVEC une image en première page (ou image non détectable) : le modèle qui lit les images regarde l'en-tête. Jamais si le secours a déjà lu le fichier.
   // Identifiants écrits dans le texte (pied de page, n° de TVA) : trouvés par le code, sans appel de plus ; ils passent AVANT le second regard sur l'image (qui ne se lance plus s'il y a déjà un identifiant).
@@ -667,8 +677,72 @@ async function lireUneFacture({ fichier, modele, modeleSecours, delais, client, 
   if (forme.scan.montant_ht !== null && lignesFausses(forme.lignes, forme.scan.montant_ht)) avertissements.push('somme_lignes_differente_ht');
   if (forme.remiseAVerifier) avertissements.push('remise_a_verifier');
   releverParPosition(forme, { rangs: (tri.rangs ?? []).flat(), avertissements });
-  noter(forme, { avertissements, regle, lecture: 'ia' });
-  return { ok: true, format: tri.format, ...forme, autres: [], appels, avertissements, secours, regle_fournisseur: regle?.id ?? null };
+  const declare = lectureDeclaree(regleLue, jsonLu, forme.scan.extraction);
+  for (const a of declare.avertissements) if (!avertissements.includes(a)) avertissements.push(a);
+  noter(forme, { avertissements, regle: regleLue, lecture: 'ia', ...declare.cles });
+  return { ok: true, format: tri.format, ...forme, autres: [], appels, avertissements, secours, regle_fournisseur: regleLue?.id ?? null };
+}
+
+/** Clés de l'analyse que la lecture d'une règle ne peut jamais remplacer (posées par le moteur lui-même). */
+const CLES_DU_MOTEUR = new Set(['lecture', 'regle_fournisseur', 'avertissements', 'diagnostic_bons', 'documents_non_saisis', 'bons', 'lignes_lues', 'prix_catalogue', 'eco_unitaires', 'contact_fournisseur',
+  'remises_par_unite', 'frais_imprimes', 'totaux_imprimes', 'prix_nets_imprimes', 'mentions_imprimees']);
+/**
+ * Ce qu'une règle de fournisseur DÉCLARE accepter de la réponse de l'IA, en plus des clés de tout le monde (mécanisme commun, aucun fournisseur nommé ici) :
+ *  - `regle.clesLues` : [{ cle, max }] : des textes courts (une ligne, `max` caractères au plus, 500 au plus), copiés dans l'analyse ; jamais une clé déjà posée (`deja`) ni une clé du moteur ;
+ *  - `regle.avertissementsIa` : une liste FERMÉE de codes ; la réponse de l'IA (`avertissements`) ne peut donner que ceux-là, jamais un texte libre.
+ * Sans règle, ou une règle qui ne déclare rien : { cles: {}, avertissements: [] }, rien ne change. Rend { cles, avertissements }.
+ */
+export function lectureDeclaree(regle, json, deja = {}) {
+  const cles = {};
+  const avertissements = [];
+  if (!regle || !json || typeof json !== 'object') return { cles, avertissements };
+  for (const d of Array.isArray(regle.clesLues) ? regle.clesLues : []) {
+    if (!d || typeof d.cle !== 'string' || !/^[a-z][a-z_]{2,39}$/.test(d.cle) || CLES_DU_MOTEUR.has(d.cle) || Object.hasOwn(deja ?? {}, d.cle)) continue;
+    const v = texteSur(json[d.cle], Number.isInteger(d.max) && d.max > 0 ? Math.min(d.max, 500) : 200);
+    if (v !== null) cles[d.cle] = v;
+  }
+  const permis = new Set(Array.isArray(regle.avertissementsIa) ? regle.avertissementsIa.filter((a) => typeof a === 'string') : []);
+  for (const a of Array.isArray(json.avertissements) ? json.avertissements : []) if (typeof a === 'string' && permis.has(a) && !avertissements.includes(a)) avertissements.push(a);
+  return { cles, avertissements };
+}
+
+/**
+ * La règle d'un SCAN reconnue APRÈS sa première lecture : seulement une règle qui déclare `relireLesScans`, par le SIREN lu du fournisseur (`reconnaitSiren`), jamais par un nom ;
+ * jamais quand la lecture a inversé fournisseur et client, écarté le fournisseur ou douté de lui. Fonction isolée : remplaçable plus tard par le SIREN lu dans le texte d'un OCR.
+ */
+export function regleDuScanLu(forme, regles = REGLES_FOURNISSEURS) {
+  const ex = forme?.scan?.extraction;
+  if (!ex || ex.inversion || ex.fournisseur_ecarte || ex.fournisseur_doute) return null;
+  return (regles ?? []).find((r) => r?.relireLesScans === true && reconnaitSiren(r, ex.fournisseur?.siren)) ?? null;
+}
+
+/** Temps minimum laissé à la relecture d'un scan : en dessous, elle n'est pas lancée (la première lecture reste, comme avant). */
+export const RELECTURE_SCAN_MIN_MS = 30_000;
+const memeEntete = (a, b) => a.numero === b.numero && a.date_facture === b.date_facture && a.montant_ht !== null && b.montant_ht !== null && a.montant_ttc !== null && b.montant_ttc !== null
+  && centimes(a.montant_ht) === centimes(b.montant_ht) && centimes(a.montant_ttc) === centimes(b.montant_ttc);
+
+/**
+ * La relecture UNIQUE d'un scan reconnu (voir `regleDuScanLu`), avec la consigne de sa règle, étape de coût distincte `lecture_regle`. Elle partage le délai d'un scan lu seul (`delais.seul`) avec la
+ * première lecture : le temps total d'un scan ne dépasse jamais celui d'avant ; s'il reste moins de RELECTURE_SCAN_MIN_MS, pas de relecture. Sans délais (essais), pas de limite.
+ * Gardée seulement si elle tombe juste (`juste`), avec le même fournisseur reconnu et, quand la première tombait juste, le même numéro, la même date et les mêmes HT et TTC.
+ * Rend { forme, json } (gardée), { avertissement: 'relecture_scan_non_retenue' } (lancée mais pas gardée, ou en échec : jamais d'erreur levée), ou {} (pas lancée).
+ */
+async function relireUnScan({ regle, premiere, commun, delais, ecoule, espace, regles }) {
+  let d = delais;
+  if (Number.isFinite(delais?.seul)) {
+    const reste = delais.seul - ecoule;
+    if (reste < RELECTURE_SCAN_MIN_MS) return {};
+    d = { ...delais, seul: reste };
+  }
+  try {
+    const { json } = await lireAvecSecours({ ...commun, delais: d, consigne: consigneAvec(regle), modele: null, juger: () => true, etape: 'lecture_regle' });
+    if (!json || json === COUPEE) return { avertissement: 'relecture_scan_non_retenue' };
+    const forme = mettreEnForme(json, { espace });
+    const bonne = !lectureVide(forme) && juste(forme) && regleDuScanLu(forme, regles) === regle && (!juste(premiere) || memeEntete(premiere.scan, forme.scan));
+    return bonne ? { forme, json } : { avertissement: 'relecture_scan_non_retenue' };
+  } catch {
+    return { avertissement: 'relecture_scan_non_retenue' };
+  }
 }
 
 /**
