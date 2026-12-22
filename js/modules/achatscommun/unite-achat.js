@@ -27,6 +27,8 @@ const TABLE = Object.freeze({
   boite: 'boîte',
   // NG2 (17/12/2026) : les codes d'unité NORMALISÉS (UN/ECE) que portent certaines factures électroniques ; C62 et H87 = « pièce » = unité. Sans effet sur le menu des unités (il garde le libellé brut d'une unité hors liste).
   c62: 'unité', h87: 'unité', kgm: 'kg', mtr: 'm', mtk: 'm²', mtq: 'm³', ltr: 'L', tne: 't',
+  // 22/12/2026 : les abréviations imprimées par un fournisseur de factures électroniques. Les autres (PN, BT, LO...) restent telles quelles : leur sens n'est pas prouvé.
+  ct: 'cent', sa: 'sac', pi: 'unité', pq: 'paquet', rl: 'rouleau',
 });
 
 /** L'unité écrite pour l'écran des Achats : traduite si la table la connaît, sinon telle quelle (nettoyée des espaces) ; `''` si elle est absente. */
