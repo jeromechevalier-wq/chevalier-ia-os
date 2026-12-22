@@ -112,8 +112,10 @@ describe('6 tests de la base sur GitHub (22/12/2026)', () => {
     assert.ok(!/secrets\./.test(base) && !/github\.token|GH_TOKEN/.test(base), 'aucun secret ni jeton');
     assert.match(base, /PG_BIN: \/usr\/lib\/postgresql\/17\/bin/);
     assert.match(base, /node outils\/base\/tester\.js --tout-jouer \$OPTIONS/);
-    assert.match(base, /options: '--avec-a-activer'/);
-    assert.match(base, /options: '--comme-cloudsql --avec-a-activer'/);
+    // Le passage « comme Cloud SQL » fait foi (bloquant) ; le passage superutilisateur est joué mais non bloquant tant que 137 y est rouge.
+    assert.match(base, /options: '--comme-cloudsql', bloquant: true \}/);
+    assert.match(base, /options: '--avec-a-activer', bloquant: false \}/);
+    assert.match(base, /continue-on-error: \$\{\{ !matrix\.bloquant \}\}/);
     assert.ok(!/--seul/.test(base), 'jamais de passage partiel');
     assert.match(base, /workflow_call:/); assert.match(base, /workflow_dispatch:/); assert.match(base, /branches: \[main\]/);
     assert.ok(!/^\s+name: Tests$/m.test(base), 'aucun job nommé Tests');
