@@ -252,10 +252,44 @@ function couverte(cadre, poses) {
   });
 }
 
+/** Élargissement : cadres de ligne posés par l'OCR qu'il faut au moins, sur la même page et de même bord gauche, pour s'aligner sur leur bord droit (un seul voisin ne prouve rien). */
+export const VOISINS_MIN = 2;
+/** Élargissement : écart toléré (fraction de la largeur de la page) entre deux bords gauches « identiques », et entre les bords droits de voisins « d'accord ». */
+export const ECART_BORDS_MAX = 0.01;
+
+/**
+ * Les cadres de LIGNE posés par le modèle de vision, élargis VERS LA DROITE seulement : sa boîte s'arrête parfois après le libellé, quantité et montant restent dehors.
+ *   1. si UNE seule rangée de l'OCR a son centre dans la hauteur du cadre : jusqu'à son morceau le plus à droite (zéro ou plusieurs rangées : rien, on ne sait pas laquelle est la bonne) ;
+ *   2. puis, si le cadre s'arrête encore avant ses voisins (l'OCR n'a pas lu le montant) : jusqu'au plus petit bord droit des cadres de ligne de `deja` de la même page et de même bord gauche,
+ *      s'ils sont au moins `VOISINS_MIN` et d'accord entre eux.
+ * Jamais rétréci, jamais hors de la page ; ni la rangée, ni le bord gauche, ni l'ordre, ni le nombre de cadres ne changent. Rendus tels quels (mêmes objets) : les cadres de `deja`, les autres natures,
+ * et tout cadre douteux (page sans OCR, page tournée : cadre, ou morceau de sa rangée, plus haut que large).
+ */
+export function elargirCadresDeLigne({ cadres, deja = [], controle }) {
+  const arrondi = (v) => Math.round(v * 10000) / 10000;
+  const proches = (a, b) => arrondi(Math.abs(a - b)) <= ECART_BORDS_MAX;
+  const lisible = (m) => m?.cadre && [m.cadre.x, m.cadre.y, m.cadre.l, m.cadre.h].every(Number.isFinite);
+  const parOCR = new Set(deja);
+  return cadres.map((c) => {
+    if (parOCR.has(c) || c.nature !== 'ligne' || c.hauteur > c.largeur) return c;
+    const rangs = (Array.isArray(controle?.[c.page - 1]) ? controle[c.page - 1] : []).map((r) => (Array.isArray(r) ? r : []).filter(lisible)).filter((r) => r.length);
+    if (!rangs.length) return c;
+    const dansLaBande = rangs.filter((r) => { const cy = r.reduce((s, m) => s + m.cadre.y + m.cadre.h / 2, 0) / r.length; return cy >= c.y && cy <= c.y + c.hauteur; });
+    if (dansLaBande.some((r) => r.some((m) => m.cadre.h > m.cadre.l))) return c;
+    let droite = c.x + c.largeur;
+    if (dansLaBande.length === 1) droite = Math.max(droite, ...dansLaBande[0].map((m) => m.cadre.x + m.cadre.l));
+    const bords = deja.filter((v) => v.nature === 'ligne' && v.page === c.page && proches(v.x, c.x)).map((v) => v.x + v.largeur);
+    if (bords.length >= VOISINS_MIN && proches(Math.max(...bords), Math.min(...bords))) droite = Math.max(droite, Math.min(...bords));
+    const largeur = arrondi(Math.min(1, droite) - c.x);
+    return largeur > c.largeur ? { ...c, largeur } : c;
+  });
+}
+
 /**
  * Les cadres d'un scan à partir de rangées posées (par l'OCR ou par l'IA) : d'abord la règle commune (`repererFacture`, la même que pour un PDF à texte), puis, pour les lignes qui restent,
  * le repérage par le montant (`cadresParMontant`). `deja` : des cadres déjà posés par une source précédente (gardés tels quels ; leurs positions et leurs rangées ne sont jamais reprises).
  * `controle` : pour des rangées posées par le modèle de vision, les pages lues par l'OCR du serveur ; seules les rangées confirmées par l'OCR servent (`rangeesConfirmees`).
+ * Avec `controle`, les cadres de ligne venus du modèle sont élargis à la toute fin, une fois tous les cadres choisis (`elargirCadresDeLigne`).
  * Rend la liste complète (cadres déjà posés compris), au format de `noterReperesFacture`.
  */
 export function cadresDuScan({ pages: brutes, lignes, extraction = null, bons = [], autresNumeros = [], deja = [], controle = undefined }) {
@@ -277,7 +311,7 @@ export function cadresDuScan({ pages: brutes, lignes, extraction = null, bons = 
   const horsChamps = sortie.filter((c) => !NATURES_CHAMPS.includes(c.nature));
   pages.forEach((rangs, p) => (rangs ?? []).forEach((r, i) => { const c = Array.isArray(r) && r.length ? cadreDeRangee({ page: p + 1, morceaux: r }) : null; if (c && couverte(c, horsChamps)) prises.add(`${p + 1}:${i}`); }));
   for (const c of cadresParMontant({ pages, lignes, dejaPosees: posees, rangeesPrises: prises })) { sortie.push(c); posees.add(c.position); }
-  return sortie;
+  return controle === undefined ? sortie : elargirCadresDeLigne({ cadres: sortie, deja, controle });
 }
 
 // --- La source payante : un modèle de vision par OpenRouter ---
