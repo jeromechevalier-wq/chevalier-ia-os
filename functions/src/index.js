@@ -422,6 +422,7 @@ const serviceRepereLotPorte = creerServiceRepereLot({
   comptesTitulaires: comptesJeromeSeul,
   lireSecret: lecteurSecretsPorte,
   lireLimiteJour: lireLimiteLecturesIa,
+  donnees,   // C5a : le plafond d'argent de l'IA de l'espace (champ `reperes_ia_plafond_eur` de reglages_maison/maison), relu à neuf ; écrit par l'action `plafond`, titulaire seul
   journal: (e) => process.stdout.write(`${JSON.stringify({ evenement: e?.evenement, action: e?.action, statut: e?.statut, code: e?.code, dureeMs: e?.dureeMs })}\n`),
 });
 // Plafond d'argent d'une passe de suggestions de l'IA (base/suggestions-articles.js) : 2 €, sauf champ `suggestions_ia_plafond_eur` de reglages_maison/maison.
