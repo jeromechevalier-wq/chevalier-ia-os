@@ -215,6 +215,13 @@ do $$ begin
   values ((select id from public.decisions_hausses order by cree_le limit 1), date '2026-11-02', 45, 'tape', (select facture_id from ids_a), 'personne', 'alice-marqa@exemple.test');
   perform set_config('app.reference_par_fonction', '', true);
 end $$;
+-- La copie d'un message (162) : écrite ici en direct avec le réglage local que pose noter_contacts_groupes (le test 162 essaie la vraie fonction).
+do $$ begin
+  perform set_config('app.copie_par_fonction', 'oui', true);
+  insert into public.negociations_copies (decision_id, total_euros, prix_reference, date_reference, copie_par)
+  values ((select id from public.decisions_hausses order by cree_le limit 1), 20, 100, date '2026-11-02', 'alice-marqa@exemple.test');
+  perform set_config('app.copie_par_fonction', '', true);
+end $$;
 -- Une ligne du journal des négociations (063) : écrite ici en direct avec le réglage local que posent les trois portes (le test 65 essaie les vraies portes).
 do $$ begin
   perform set_config('app.journal_negociation_par_fonction', 'oui', true);

@@ -95,6 +95,7 @@ end $$;
 do $$ begin
   perform pg_temp.egal(pg_temp.droits(), (select d from droits_avant), 'N2-01 : droits identiques après le rejeu de 063 puis 079');
 end $$;
+\ir ../migrations/162_copie_message_enjeu_an.sql   -- 162 redéfinit noter_contacts_groupes et annuler_contacts_groupes : toute la suite joue ses textes
 
 -- ------------------------------------------------------------------ Les données
 set role porte;
