@@ -630,6 +630,9 @@ describe('C20 compter_essai : des nombres, rien d’écrit, compte titulaire seu
     assert.equal(regleAgence(x(null, null), [a1, a2], [{ statut: 'acceptee', etablissement_id: 'a2', date_decision: '2026-12-01' }]), 'regle_4');
     assert.equal(regleAgence(x(null, null), [a1, a2], null), 'aucune');
     assert.equal(regleAgence(x(null, null), [a1, a2], []), 'aucune');
+    // AG1a AG-11 : un SIRET lu à la clé fausse (dernier chiffre décalé), une seule agence au SIRET différent : règle 3, et non « aucune ».
+    const faux = siret.slice(0, 13) + String((+siret[13] + 1) % 10);
+    assert.equal(regleAgence({ fournisseur: { siret: faux, siren: null, adresse: null } }, [a1], null), 'regle_3');
     assert.equal(regleAgence({ fournisseur: {} }, [a1, a2], []), 'aucune');
     assert.equal(regleAgence(null, [], null), 'aucune');
   });
