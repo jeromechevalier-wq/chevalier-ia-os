@@ -75,6 +75,7 @@ async function poserFauxReseau(page, options = {}) {
       const corps = envoi ? { champs: [...envoi.keys()], fichier: { nom: envoi.get('fichier')?.name, type: envoi.get('fichier')?.type, taille: envoi.get('fichier')?.size }, contentType: Object.keys(init.headers ?? {}).filter((k) => k.toLowerCase() === 'content-type') }
         : init.body ? JSON.parse(init.body) : null;
       if (!init.interne) window.__appels.push({ methode: init.method, chemin: u.pathname, corps, auth: init.headers?.Authorization ?? null });
+      if (u.pathname === '/rest/v1/factures' && u.searchParams.get('id')?.startsWith('eq.')) window.__lecturesFiche = (window.__lecturesFiche ?? 0) + 1; // la fiche seule (pas les nombres du menu)
       // 12/12/2026 : l'IBAN n'est plus qu'une information : tout appel aux endpoints retirés répond par une ERREUR et est compté (les tests exigent zéro).
       if (/ibans_confirmes|ibans_faux|ibans_saisis|v_ibans_saisis_etat|v_factures_ibans_arrivee|\/action\/(iban_|saisir_iban)/.test(u.pathname)) { (window.__appelsRetires ??= []).push(u.pathname); return rep({ message: 'endpoint retiré (12/12/2026)' }, 500); }
       // PR A1 (29/11/2026) : les gestes des Achats passent par la porte (POST /action/<nom>, sans ticket ni webhook). Le faux réseau leur applique la règle de
@@ -334,7 +335,24 @@ test('1 lecture longue : après 5 minutes « La lecture prend plus de temps que 
   const mot = page.locator('[data-role="probleme-lecture"]');
   await expect(mot).toContainText('Lecture en cours');
   const lectures = () => page.evaluate(() => window.__appels.filter((a) => a.chemin === '/rest/v1/factures').length);
-  for (let i = 0; i < 31; i += 1) { await page.clock.fastForward(10_000); await page.waitForTimeout(30); }
+  // Un tour = la fiche est relue, puis suivi-lecture.js repose son minuteur (ou les 5 minutes sont passées) : on attend CE signal avant d'avancer l'horloge, jamais un délai réel (sur une machine lente, un tour était perdu).
+  // L'horloge est arrêtée pendant ces tours : laissée en marche, elle peut revenir en arrière juste après une avance (vu le 22/12/2026 : 10 s perdues, donc un tour).
+  const debut = await page.evaluate(() => {
+    const poser = window.setTimeout;
+    window.__toursLecture = 0;
+    window.setTimeout = (f, ms, ...reste) => { if (new Error().stack.includes('/suivi-lecture.js')) window.__toursLecture += 1; return poser(f, ms, ...reste); };
+    return Date.now();
+  });
+  const etat = () => page.evaluate(() => ({ tours: window.__toursLecture, lectures: window.__lecturesFiche ?? 0,
+    longue: document.querySelector('[data-role="probleme-lecture"]')?.textContent.includes('La lecture prend plus de temps que prévu') ?? false }));
+  await page.clock.pauseAt(debut + 5000);
+  let longue = false;
+  for (let i = 0; i < 30 && !longue; i += 1) {
+    const avant = await etat();
+    await page.clock.fastForward(10_000);
+    await expect.poll(async () => { const e = await etat(); longue = e.longue; return e.lectures > avant.lectures && (e.longue || e.tours > avant.tours); }, { message: `tour ${i + 1} : la fiche est relue` }).toBe(true);
+  }
+  expect(await page.evaluate(() => Date.now()) - debut).toBeGreaterThan(4.5 * 60_000); // jamais avant 5 minutes de lecture (le suivi a commencé un peu avant `debut`)
   await expect(mot).toContainText('La lecture prend plus de temps que prévu');
   await expect(mot.locator('[data-role="rond-lecture"]')).toHaveCount(0);
   await photo(page, '3-lecture-longue');
@@ -342,6 +360,7 @@ test('1 lecture longue : après 5 minutes « La lecture prend plus de temps que 
   await page.clock.fastForward(60_000);
   await page.waitForTimeout(300);
   expect(await lectures() - arret).toBeLessThanOrEqual(1); // seul le nombre du menu est encore relu
+  await page.clock.resume();
   await finirLecture(page);
   await mot.locator('[data-action="verifier-lecture"]').click();
   await expect(bloc(page, 'champs').locator('[data-champ="numero"]')).toContainText('FA-LUE-0001');
