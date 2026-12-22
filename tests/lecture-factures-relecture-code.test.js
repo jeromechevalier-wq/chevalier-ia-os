@@ -426,3 +426,79 @@ describe('La version des règles', () => {
     assert.equal(pkg.files, undefined, 'aucune liste de fichiers : le dossier entier est envoyé');
   });
 });
+
+// A18 (migration 150) : le regroupement suit la référence corrigée. Décision du propriétaire du 22/12/2026 : SEULEMENT si l'ancien article n'a plus aucune ligne et si sa référence
+// fausse contenait la référence imprimée ; sinon rien ne bouge. Code propre à un seul fournisseur (sa règle le demande) ; la base juge chaque cas (test SQL 150). Données inventées.
+describe('A18 : le regroupement suit la référence corrigée (propre à un fournisseur)', () => {
+  const remplacees = lecture({ extraction: { regle_fournisseur: 'wurth' }, lignes: [ligne(1, { quantite: 2, prix: 50 })] });
+  test('A18-1 règle qui le demande + 150 installée + lignes remplacées : appelé APRÈS relier, dans la même transaction, sous la porte, au nom de la personne ; le bilan compte', async () => {
+    const regroupement = { suivis: 1, regroupements: [{ ancien: 'a', nouveau: 'b', article_reference_id: 'g' }], laisses: [] };
+    const { r, m } = await relire(facture({ statut: 'acceptee' }), remplacees, { options: { installee150: true, regroupement } });
+    assert.equal(r.resultat, 'lignes_remplacees');
+    assert.equal(m.ecritures.regroupements.length, 1, 'appelé une fois');
+    assert.equal(m.ecritures.regroupements[0].role, 'porte', 'sous la porte');
+    assert.equal(m.ecritures.regroupements[0].utilisateur, JEROME, 'au nom de la personne qui a lancé');
+    assert.equal(r.liens.regroupements_suivis, 1, 'le bilan compte les regroupements suivis');
+    const i = (motif) => m.requetes.findIndex((q) => q.sql.includes(motif));
+    assert.ok(i('relier_lignes_relues') >= 0 && i('relier_lignes_relues') < i('regroupement_suit_reference($1)'), 'après relier');
+    const entre = m.requetes.slice(i('relier_lignes_relues'), i('regroupement_suit_reference($1)')).map((q) => q.sql);
+    assert.ok(!entre.some((s) => /^(commit|begin)/.test(s)), 'dans la même transaction que relier');
+  });
+  test('A18-2 une autre règle de lecture (ou aucune) : jamais appelé, même avec 150 installée', async () => {
+    for (const regle of ['simc', 'sylvestre', null]) {
+      const { r, m } = await relire(facture({ statut: 'acceptee' }), lecture({ extraction: { regle_fournisseur: regle }, lignes: [ligne(1, { quantite: 2, prix: 50 })] }),
+        { options: { installee150: true } });
+      assert.equal(m.ecritures.relier.length, 1, `${regle} : relier appelé comme avant`);
+      assert.equal(m.ecritures.regroupements.length, 0, `${regle} : regroupement jamais appelé`);
+      assert.equal(r.liens.regroupements_suivis, 0);
+    }
+  });
+  test('A18-3 sans la migration 150 : rien n\'est appelé, aucune erreur, le reste comme avant (cas vide)', async () => {
+    const { r, m } = await relire(facture({ statut: 'acceptee' }), remplacees, { options: { installee150: false } });
+    assert.equal(r.resultat, 'lignes_remplacees');
+    assert.equal(r.liens_a_refaire, false);
+    assert.equal(m.ecritures.relier.length, 1);
+    assert.equal(m.ecritures.regroupements.length, 0);
+    assert.equal(r.liens.regroupements_suivis, 0);
+  });
+  test('A18-4 l\'essai n\'appelle rien ; une facture rejetée non plus', async () => {
+    const essai = await relire(facture({ statut: 'acceptee' }), remplacees, { ecrire: false, options: { installee150: true } });
+    assert.equal(essai.m.ecritures.regroupements.length, 0, 'essai : rien');
+    const rejetee = await relire(facture({ statut: 'refusee' }), remplacees, { options: { installee150: true } });
+    assert.equal(rejetee.m.ecritures.regroupements.length, 0, 'rejetée : rien');
+  });
+  test('A18-5 cas d\'erreur : la base refuse → la transaction de relier est annulée, la marque « liens à refaire » est posée (rattrapée au passage suivant), rien n\'est avalé', async () => {
+    const erreur = Object.assign(new Error('refus'), { code: 'P0001' });
+    const { r, m } = await relire(facture({ statut: 'acceptee' }), remplacees, { options: { installee150: true, erreurRegroupement: erreur } });
+    assert.equal(r.liens_a_refaire, true);
+    assert.equal(r.liens_erreur, 'P0001');
+    assert.ok(r.signalements.includes('liens_a_refaire'));
+    assert.equal(m.ecritures.scans.length, 1, 'la relecture déjà écrite reste');
+  });
+  test('A18-6 code propre au fournisseur : une seule règle le demande ; la règle est décrite (Réglages › Règles de lecture)', async () => {
+    const { regroupementSuitReference } = await import('../functions/src/base/relecture-facture.js');
+    const { REGLES_FOURNISSEURS } = await import('../functions/src/base/lecture-factures/fournisseurs/index.js');
+    assert.deepEqual(REGLES_FOURNISSEURS.filter((x) => x.regroupementSuitReferenceCorrigee === true).map((x) => x.id), ['wurth']);
+    assert.equal(regroupementSuitReference('wurth'), true);
+    for (const x of ['simc', 'durance', '', null, undefined, 'inconnue']) assert.equal(regroupementSuitReference(x), false, String(x));
+    const w = REGLES_FOURNISSEURS.find((x) => x.id === 'wurth');
+    assert.ok(w.regles.some((x) => x.code === 'regroupement_suit' && /plus aucune ligne/.test(x.quoi) && /contenait la référence imprimée/.test(x.quoi)));
+  });
+  test('A18-7 la base juge : les conditions de la décision sont écrites dans la migration 150 (contenue, plus aucune ligne, jamais un choix écrasé, dans le doute rien)', () => {
+    const sql = lire('outils/base/migrations/150_regroupement_suit_reference.sql');
+    assert.match(sql, /strpos\(ao\.reference_normalisee, an\.reference_normalisee\) > 0/, 'la référence fausse CONTIENT la référence imprimée');
+    assert.match(sql, /'ancien_a_des_lignes'/, 'l\'ancien n\'a plus aucune ligne');
+    assert.match(sql, /'nouveau_deja_regroupe'/, 'jamais un regroupement écrasé');
+    assert.match(sql, /'refus_sur_nouveau'/, 'jamais un refus écrasé');
+    assert.match(sql, /'plusieurs'/, 'dans le doute, rien');
+    const code = sql.split('\n').filter((l) => !/^\s*--/.test(l)).join('\n');   // le code seul, sans les commentaires
+    assert.doesNotMatch(code, /security definer/i);
+    assert.doesNotMatch(code, /\bdelete from\b/i, 'jamais effacé : archivé');
+  });
+  test('A18-8 le lot compte les regroupements suivis et le dit dans son rapport', async () => {
+    const { totauxVides, compter } = await import('../functions/src/base/relecture-code-lot.js');
+    const t = compter(totauxVides(), { mots: [], raisons: [], signalements: [], liens: { regroupements_suivis: 2 } });
+    assert.equal(t.regroupements_suivis, 2);
+    assert.match(lire('functions/src/base/relecture-code-lot.js'), /regroupements suivis : \$\{t\.regroupements_suivis \?\? 0\}/);
+  });
+});

@@ -47,9 +47,10 @@ export function lecture({ scan = {}, extraction = {}, lignes = [ligne(1)], ok = 
  * ([{ bon_numero, lignes_du_bon }]), `corrections` ({ position: { montant_ht, champs_corriges, … } } : la valeur courante de la ligne). La désignation « normalisée par la base »
  * est ici le texte en minuscules, espaces réduits.
  */
+// A18 (150) : options `installee150`, `regroupement` et `erreurRegroupement` (voir plus bas).
 const normaliser = (t) => String(t ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
-export function fauxMonde({ factures = {}, lu = {}, installee = true, erreurRelier = null, erreurFiche = null, erreurInattendue = null, cadres = null, installee141 = false, erreurRemplacer = null } = {}) {
-  const ecritures = { scans: [], remplacements: [], fiches: [], journaux: [], relier: [], utilisateurs: [], reperes: [] };
+export function fauxMonde({ factures = {}, lu = {}, installee = true, erreurRelier = null, erreurFiche = null, erreurInattendue = null, cadres = null, installee141 = false, erreurRemplacer = null, installee150 = false, regroupement = null, erreurRegroupement = null } = {}) {
+  const ecritures = { scans: [], remplacements: [], fiches: [], journaux: [], relier: [], utilisateurs: [], reperes: [], regroupements: [] };
   const cadresSuivants = cadres ? [...cadres] : null;
   const requetes = [];
   const ouvertures = { n: 0 };
@@ -119,6 +120,13 @@ export function fauxMonde({ factures = {}, lu = {}, installee = true, erreurReli
           return lignes([{}]);
         }
         if (sql.includes("journaliser_modification('factures_scans'")) { ecritures.journaux.push({ role, apres: JSON.parse(v[3]) }); return lignes([{}]); }
+        // A18 (150) : `installee150` (la fonction est dans la base), `regroupement` (ce qu'elle rend), `erreurRegroupement` (elle lève).
+        if (sql.includes('as installee_150')) return lignes([{ installee_150: installee150 }]);
+        if (sql.includes('regroupement_suit_reference($1)')) {
+          ecritures.regroupements.push({ role, facture: v[0], utilisateur: ecritures.utilisateurs.at(-1)?.utilisateur });
+          if (erreurRegroupement) throw erreurRegroupement;
+          return lignes([{ r: regroupement ?? { suivis: 0, regroupements: [], laisses: [] } }]);
+        }
         if (sql.includes('relier_lignes_relues')) {
           ecritures.relier.push({ role, facture: v[0], utilisateur: ecritures.utilisateurs.at(-1)?.utilisateur });
           if (erreurRelier) throw erreurRelier;
