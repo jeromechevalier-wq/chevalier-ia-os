@@ -88,7 +88,7 @@ test('2 le titre de la carte « Négociations » et celui de « Payé en trop »
   await capture(page, '2-titres-et-info');
 });
 
-test('3 (40-2) le même espace (30 px) entre deux blocs de la colonne unique : la rangée Résumé / Détails EN HAUT, la carte « Négociations », puis « Payé en trop »', async ({ page }) => {
+test('3 (40-2) le même espace (30 px) entre deux blocs de la colonne unique : la rangée Résumé / Détails EN HAUT, « Réglages de l’IA », la carte « Négociations », puis « Payé en trop »', async ({ page }) => {
   await demarrer(page);
   await attendreBlocs(page);
   const haut = (loc) => loc.evaluate((e) => e.getBoundingClientRect().top);
@@ -96,11 +96,16 @@ test('3 (40-2) le même espace (30 px) entre deux blocs de la colonne unique : l
   const neg = bloc(page, NEG);
   const sur = bloc(page, SUR);
   const rangee = page.locator('.ff-rangee-blocs');
+  const reglages = bloc(page, 'reglages-ia-fournisseur');
   expect(await rangee.evaluate((e) => getComputedStyle(e).marginTop)).toBe('0px'); // 20/12/2026 : Résumé et Détails sont le premier bloc de la colonne
-  expect(Math.round((await haut(neg)) - (await bas(rangee)))).toBe(30); // Résumé et Détails → la carte « Négociations »
+  // 22/12/2026 (étoile IA) : le bloc « Réglages de l'IA » s'est placé entre Résumé / Détails et la carte « Négociations » ; le même espace vaut avant ET après lui.
+  await expect(reglages).toBeVisible();
+  expect(Math.round((await haut(reglages)) - (await bas(rangee)))).toBe(30); // Résumé et Détails → « Réglages de l'IA »
+  expect(Math.round((await haut(neg)) - (await bas(reglages)))).toBe(30); // « Réglages de l'IA » → la carte « Négociations »
   expect(Math.round((await haut(sur)) - (await bas(neg)))).toBe(30); // la carte → « Payé en trop »
   await ouvrirTous(page); // l'espace ne change pas quand on ouvre « Payé en trop »
-  expect(Math.round((await haut(neg)) - (await bas(rangee)))).toBe(30);
+  expect(Math.round((await haut(reglages)) - (await bas(rangee)))).toBe(30);
+  expect(Math.round((await haut(neg)) - (await bas(reglages)))).toBe(30);
   expect(Math.round((await haut(sur)) - (await bas(neg)))).toBe(30);
   expect(await sur.evaluate((e) => getComputedStyle(e).marginTop)).toBe('30px');
   await alaJointure(page);
