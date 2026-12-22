@@ -318,6 +318,37 @@ export const REFUS_MEME_OUI = Object.freeze({
 });
 export const RETOURS_ANNULATION_REJET = Object.freeze(['acceptee', 'a_traiter']);
 /**
+ * 157 (rapprochement des BL) : lier un BL scanné à un bon cité sur une facture, le refuser, reprendre ce refus, défaire le lien, corriger le numéro d'un BL. Une phrase par code de
+ * la base (aucun code montré). Les trois mises en garde (fournisseur, date) ont EXACTEMENT la phrase de bl_raison_texte (139) : verrouillé par tests/bl-liens-porte.test.js.
+ */
+export const MESSAGE_LIENS_BL_PAS_INSTALLES = 'Le rapprochement des BL n’est pas encore installé dans la base de cette maison.';
+export const REFUS_LIENS_BL = Object.freeze({
+  voie_refusee: [403, 'Un bon de livraison se rapproche à l’écran ou par l’assistant d’une personne.'],
+  personne_obligatoire: [403, 'Ce geste demande une personne connue de cet espace.'],
+  bl_voie_refusee: [403, 'Un bon de livraison se rapproche avec ses boutons (ou par l’assistant).'],
+  facture_introuvable: [404, 'Facture introuvable.'],
+  facture_refusee: [409, 'Cette facture est rejetée : elle ne se rapproche plus.'],
+  facture_archivee: [409, 'Cette facture est archivée : elle ne se rapproche plus.'],
+  bon_inconnu: [409, 'Ce bon n’est pas (ou plus) sur cette facture : recharge la page.'],
+  bl_inconnu: [404, 'Ce bon de livraison scanné n’existe pas : recharge la page.'],
+  a_change: [409, 'Ce rapprochement vient de changer : recharge la page.'],
+  numero_different: [409, 'Le numéro du BL scanné n’est pas celui de la facture : corrige d’abord le numéro du BL.'],
+  fournisseur_different: [409, 'Même numéro, mais le fournisseur du BL n\'est pas celui de la facture.'],
+  fournisseur_non_lu: [409, 'Le fournisseur n\'a pas pu être lu sur ce BL.'],
+  bl_posterieur: [409, 'Ce BL est daté après la facture : pas proposé.'],
+  bon_deja_lie: [409, 'Ce bon de la facture a déjà son BL scanné : défais d’abord ce lien.'],
+  pas_de_proposition: [409, 'Ce BL n’est pas (ou plus) proposé pour cette facture : recharge la page.'],
+  pas_de_refus: [409, 'Ce BL n’a pas été refusé pour cette facture : recharge la page.'],
+  pas_de_lien: [409, 'Ce BL n’est pas lié à cette facture : recharge la page.'],
+  numero_invalide: [400, 'Écris le numéro du bon de livraison (80 caractères au plus).'],
+  fournisseur_invalide: [400, 'Ce nom de fournisseur n’est pas valide (160 caractères au plus).'],
+  rien_a_remettre: [409, 'Le numéro de ce BL n’a pas été corrigé à la main : il n’y a rien à remettre.'],
+});
+const REPERE_LIENS_BL = 'select to_regprocedure(\'public.valider_lien_bl(uuid, text, uuid, bigint, text, boolean)\') is not null as ok';
+const COMMUN_LIENS_BL = Object.freeze({ personne: true, sansQui: true, rendLienBl: true, pasInstalle: MESSAGE_LIENS_BL_PAS_INSTALLES, repere: REPERE_LIENS_BL });
+const CLES_PAIRE_BL = Object.freeze({ facture_id: 'uuid', bon_numero: 'court', bl_recu_id: 'uuid', ordre_vu: 'entier_positif?' });
+const argsPaireBl = (d) => ({ p_facture_id: d.facture_id, p_bon_numero: d.bon_numero, p_bl_recu_id: d.bl_recu_id, p_ordre_vu: d.ordre_vu ?? null });
+/**
  * 142 (« Acquitter 1 ») : acquitter un point des contrôles d'une facture, et la fenêtre « Annuler ». Une phrase par code de la base (aucun code montré).
  * La porte met le constat et la raison au propre avec LA fonction de l'écran (achats-controles.js) ; elle ne recalcule pas le contrôle.
  */
@@ -752,6 +783,22 @@ const DEFINITIONS = Object.freeze({
       p_parts: Array.isArray(d.parts) ? d.parts.map((x) => ({ ...x })) : null, p_ordre_vu: d.ordre_vu ?? null, p_chantier_id_vu: d.chantier_id_vu ?? null,
     }),
   }),
+  // 157 : le rapprochement des BL scannés et des bons cités. Une personne seulement (écran ou assistant), jamais n8n ; qui vient du jeton (la base lit la personne de la séance).
+  // `ordre_vu` = le dernier geste lu juste avant (absent : aucun geste) ; `numero_bl_vu` = le numéro du BL affiché. `force` lève une mise en garde (fournisseur, date), jamais un
+  // numéro différent. La règle est dans la base ; aucun écran ni outil d'assistant ne les appelle encore. Réponse en LISTE BLANCHE (reponseLienBl).
+  valider_lien_bl: Object.freeze({
+    ...COMMUN_LIENS_BL, fonction: 'valider_lien_bl', cles: Object.freeze({ ...CLES_PAIRE_BL, numero_bl_vu: 'court?', force: 'booleen?' }),
+    args: (d) => ({ ...argsPaireBl(d), p_numero_bl_vu: d.numero_bl_vu ?? null, p_force: d.force === true }),
+  }),
+  refuser_lien_bl: Object.freeze({ ...COMMUN_LIENS_BL, fonction: 'refuser_lien_bl', cles: CLES_PAIRE_BL, args: argsPaireBl }),
+  reprendre_lien_bl: Object.freeze({ ...COMMUN_LIENS_BL, fonction: 'reprendre_lien_bl', cles: CLES_PAIRE_BL, args: argsPaireBl }),
+  defaire_lien_bl: Object.freeze({ ...COMMUN_LIENS_BL, fonction: 'defaire_lien_bl', cles: CLES_PAIRE_BL, args: argsPaireBl }),
+  // Le numéro (et le fournisseur) d'un BL, à la main ; `remettre` rend la lecture de l'IA. Un champ absent ne change pas.
+  corriger_numero_bl: Object.freeze({
+    ...COMMUN_LIENS_BL, fonction: 'corriger_numero_bl',
+    cles: Object.freeze({ bl_recu_id: 'uuid', numero: 'court?', fournisseur: 'court?', ordre_vu: 'entier_positif?', remettre: 'booleen?' }),
+    args: (d) => ({ p_bl_recu_id: d.bl_recu_id, p_numero: d.numero ?? null, p_fournisseur: d.fournisseur ?? null, p_ordre_vu: d.ordre_vu ?? null, p_remettre: d.remettre === true }),
+  }),
   // 074 et 075 (M16) : corriger ce qui a été lu. Voies, formes et réponses : base/achats-correction.js.
   ...DEFINITIONS_CORRECTION,
   // 078 (fiche fournisseur, N1) : plusieurs contacts par fournisseur (nom, téléphone, e-mail ; un « principal »). Une personne seulement (écran ou assistant), jamais n8n.
@@ -949,6 +996,7 @@ export const ACTIONS_ACHATSBASE_A_BLANC = Object.freeze([
   'saisir_facture_main', 'refuser_meme_facture', // 121 (A1a)
   'confirmer_meme_facture', 'trancher_ecart_saisie_facture', // 128 (A1b)
   'acquitter_point_facture', 'annuler_acquittement_point', // 142 (Acquitter 1)
+  'valider_lien_bl', 'refuser_lien_bl', 'reprendre_lien_bl', 'defaire_lien_bl', 'corriger_numero_bl', // 157 (rapprochement des BL)
   'choisir_agence_facture', 'compter_essai', // 145 (une transaction ; l'essai chiffré est en lecture seule)
   'accepter_hausses', // 118 (NG1)
   'suggerer_negociation', 'ouvrir_negociation', 'regler_reference_negociation', // 156 (machine à calculer les hausses, PR 2a)
@@ -1086,6 +1134,11 @@ const DETAILS_PAR_ACTION = Object.freeze({
   trancher_ecart_saisie_facture: REFUS_MEME_OUI, // 128
   acquitter_point_facture: REFUS_POINTS_ACQUITTES, // 142
   annuler_acquittement_point: REFUS_POINTS_ACQUITTES, // 142
+  valider_lien_bl: REFUS_LIENS_BL, // 157
+  refuser_lien_bl: REFUS_LIENS_BL, // 157
+  reprendre_lien_bl: REFUS_LIENS_BL, // 157
+  defaire_lien_bl: REFUS_LIENS_BL, // 157
+  corriger_numero_bl: REFUS_LIENS_BL, // 157
   reconnaitre_iban: MESSAGES_IBAN_RECONNU,
   retirer_iban_reconnu: MESSAGES_IBAN_RECONNU,
   ajouter_agence: Object.freeze({ fournisseur_sans_siren: [409, MESSAGE_SANS_SIREN_AGENCE] }),
@@ -1358,6 +1411,7 @@ function reponseDe(def, rendu) {
   if (def.rendMemeOui) return reponseMemeOui(rendu); // 128
   if (def.rendTrancherEcart) return reponseTrancherEcart(rendu); // 128
   if (def.rendPointAcquitte) return reponsePointAcquitte(rendu); // 142
+  if (def.rendLienBl) return reponseLienBl(rendu); // 157
   if (def.rendAnnulationAcquittement) return reponseAnnulationAcquittement(rendu); // 142
   if (def.rendAnnulationRejet) return reponseAnnulationRejet(rendu); // 113
   if (!def.rend) return { ok: true };
@@ -1463,6 +1517,27 @@ export function reponsePointAcquitte(rendu) {
   if (!objetSimple(rendu)) return r;
   if (typeof rendu.id === 'string' && UUID.test(rendu.id)) r.id = rendu.id.toLowerCase();
   r.deja_acquitte = rendu.deja_acquitte === true;
+  return r;
+}
+/**
+ * 157 : la réponse des cinq gestes du rapprochement des BL en LISTE BLANCHE. Les phrases (raison_texte, alerte_texte) viennent de la base, jamais réécrites ici. L'avertissement
+ * (« déjà sur une autre facture ») n'est rendu qu'entier et connu : code deja_lie, niveau orange, phrase.
+ */
+export function reponseLienBl(rendu) {
+  const r = { ok: true };
+  if (!objetSimple(rendu)) return r;
+  if (['ecrit', 'deja_fait'].includes(rendu.resultat)) r.resultat = rendu.resultat;
+  const ordre = typeof rendu.ordre === 'string' && /^\d{1,15}$/.test(rendu.ordre) ? Number(rendu.ordre) : rendu.ordre;
+  r.ordre = Number.isSafeInteger(ordre) && ordre >= 1 ? ordre : null;
+  const phrase = (v) => typeof v === 'string' && v.length > 0 && v.length <= 600;
+  if (['lie', 'propose', 'cite_sans_recu', 'recu_sans_cite'].includes(rendu.sens)) r.sens = rendu.sens;
+  if (typeof rendu.raison === 'string' && /^[a-z_]{1,40}$/.test(rendu.raison)) r.raison = rendu.raison;
+  if (phrase(rendu.raison_texte)) r.raison_texte = rendu.raison_texte;
+  if (rendu.avertissement === 'deja_lie' && rendu.alerte_niveau === 'orange' && phrase(rendu.alerte_texte)) {
+    Object.assign(r, { avertissement: 'deja_lie', alerte_niveau: 'orange', alerte_texte: rendu.alerte_texte });
+    if (typeof rendu.autre_facture_id === 'string' && UUID.test(rendu.autre_facture_id)) r.autre_facture_id = rendu.autre_facture_id.toLowerCase();
+    if (phrase(rendu.autre_facture_numero)) r.autre_facture_numero = rendu.autre_facture_numero;
+  }
   return r;
 }
 /** 142 : la réponse de factures_annuler_acquittement en LISTE BLANCHE : id (uuid). */
@@ -1685,7 +1760,7 @@ export function creerServiceAchatsBase({ lireConfiguration, ouvrirConnexion, est
           ? sqlRpc(def.avecCodePostal.fonction, { ...def.args(d, prepare), [def.avecCodePostal.arg]: cp, ...parQui }, cat)
           : sqlRpc(def.fonction, { ...def.args(d, prepare), ...parQui }, cat);
         const res = await cx.interroger(r.sql, r.valeurs);
-        return def.rend || def.rendCorrection || def.rendAppel || def.rendHausses || def.rendNegociation || def.rendAffectation || def.rendRejet || def.rendChangementAgence || def.rendAnnulationRejet || def.rendSaisieMain || def.rendMemeOui || def.rendTrancherEcart || def.rendPointAcquitte || def.rendAnnulationAcquittement ? resultatRpc(r.forme, res?.rows ?? []) : null;
+        return def.rend || def.rendCorrection || def.rendAppel || def.rendHausses || def.rendNegociation || def.rendAffectation || def.rendRejet || def.rendChangementAgence || def.rendAnnulationRejet || def.rendSaisieMain || def.rendMemeOui || def.rendTrancherEcart || def.rendPointAcquitte || def.rendAnnulationAcquittement || def.rendLienBl ? resultatRpc(r.forme, res?.rows ?? []) : null;
     });
     try {
       // 156 (`reessai`) : un interblocage (40P01 : deux gestes sur le même article au même moment) est rejoué UNE fois, dans une transaction neuve ; le second échec est l'erreur habituelle.
