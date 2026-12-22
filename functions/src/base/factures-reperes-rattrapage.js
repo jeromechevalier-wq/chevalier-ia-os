@@ -10,7 +10,7 @@ import { ErreurPorte } from './porte-requetes.js';
 import { ErreurConnexionBase } from './cloudsql.js';
 import { lirePdf } from './lecture-factures/pdf.js';
 import { repererFacture } from './lecture-factures/reperes.js';
-import { noterReperesFacture, autresNumerosDuFichier, facturesReperesInstalles, sansCadreDeNumero, SQL_LIGNES_POUR_REPERES, naturesConnues, natureRangeable } from './factures-reperes.js';
+import { noterReperesFacture, autresNumerosDuFichier, facturesReperesInstalles, sansCadresDEntete, SQL_LIGNES_POUR_REPERES, naturesConnues, natureRangeable } from './factures-reperes.js';
 import { MOTIF_ECO } from './lecture-factures/eco-contribution.js';
 
 export const ACTION_RATTRAPER_REPERES_FACTURES = 'achats_rattraper_reperes_factures';
@@ -70,7 +70,7 @@ export function creerServiceRattrapageReperesFactures({ lireConfiguration, ouvri
         const scan = (await cx.interroger(SQL_FACTURE_ET_SCAN, [d.facture_id])).rows[0];
         if (!scan?.fichier_path || !scan.extraction || typeof scan.extraction !== 'object') return { lecture: 'sans_scan' };
         const lignes = (await cx.interroger(SQL_LIGNES_POUR_REPERES, [d.facture_id])).rows;
-        // Les natures que la base connaît (133 : le numéro de la facture ; 153 : le bon entier) : une nature inconnue ne sera pas rangée, elle n'est pas comptée non plus, même à l'essai.
+        // Les natures que la base connaît (133 : le numéro de la facture ; 153 : le bon entier ; 154 : la date et les totaux) : une nature inconnue ne sera pas rangée, elle n'est pas comptée non plus, même à l'essai.
         const connues = [...((await naturesConnues(cx)) ?? [])];
         // Les numéros des autres factures du même fichier (relevé de plusieurs factures) : en panne, [] et comportement d'avant.
         const autresNumeros = await autresNumerosDuFichier(cx, scan.fichier_path, d.facture_id);
@@ -104,8 +104,8 @@ export function creerServiceRattrapageReperesFactures({ lireConfiguration, ouvri
         const apres = (await cx.interroger(SQL_LIGNES_POUR_REPERES, [d.facture_id])).rows;
         if (empreinte(apres.filter((l) => !l.ajoutee_a_la_main)) !== empreinte(lignes)) throw new ErreurPorte(409, 'facture_changee', MESSAGE_CHANGEE);
         // `refaire` n'archive que si la relecture d'aujourd'hui a bien rendu des repères (un PDF peu lisible ce jour-là ne doit pas effacer les cadres rangés).
-        // Un cadre de numéro seul n'est pas « des repères » : il n'archive pas les cadres rangés.
-        return noterReperesFacture(cx, d.facture_id, liste, { remplacer: refaire && sansCadreDeNumero(liste).length > 0, strict: true });
+        // Des cadres d'en-tête seuls (numéro, date, totaux) ne sont pas « des repères » : il n'archive pas les cadres rangés.
+        return noterReperesFacture(cx, d.facture_id, liste, { remplacer: refaire && sansCadresDEntete(liste).length > 0, strict: true });
       });
       noter('ok', 'rangee');
       return { ...sortie, ...compte, notes: r.notes, archives: r.archives, lecture: 'rangee' };
