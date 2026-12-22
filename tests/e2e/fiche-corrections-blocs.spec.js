@@ -133,11 +133,15 @@ test('4 cas d’erreur : une vraie erreur de lecture dit « Le calcul n’a pas 
   await capture(page, '4-erreur-dans-le-bloc');
 });
 
-test('5 la pastille d’état (« À traiter ») de l’en-tête de la facture a la taille des autres pastilles de l’application (12 px, comme .pastille-statut)', async ({ page }) => {
+// A4 « fiche sans Rouvrir » (PR 1340) : « À traiter », « En cours » et « Traitée » ne sont plus écrits dans l'en-tête ; la seule pastille d'état qui reste est « Rejetée » :
+// c'est elle qui garde la taille des autres pastilles (même mesure qu'avant) ; une facture à traiter n'en a plus aucune.
+test('5 la pastille d’état (« Rejetée », la seule qui reste) de l’en-tête de la facture a la taille des autres pastilles de l’application (12 px, comme .pastille-statut) ; à traiter : aucune pastille', async ({ page }) => {
   await demarrer(page, {}, { route: 'achatsfactures/fournisseur/fo1/a1', attendre: '[data-action="accepter"]' });
   await expect(page.locator('[data-action="accepter"]')).toBeVisible();
+  await expect(page.locator('[data-role="statut"]')).toHaveCount(0);
+  await page.evaluate(() => { location.hash = '#/achatsfactures/examiner/h2'; });
   const badge = page.locator('[data-role="statut"]').first();
-  await expect(badge).toHaveText('À traiter');
+  await expect(badge).toHaveText('Rejetée');
   const mesure = await badge.evaluate((e) => {
     const c = getComputedStyle(e);
     const ref = document.createElement('span'); ref.className = 'pastille-statut'; ref.style.cssText = 'position:absolute;visibility:hidden'; document.body.append(ref);
