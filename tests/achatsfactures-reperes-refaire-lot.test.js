@@ -9,9 +9,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { z } from 'zod';
 import {
-  lirePortee, lireSuite, refaireLot, texteRapport, lireRapportEssai, totauxVides, PAGE_REFAIRE_MAX, IDS_REFAIRE_MAX, MESSAGE_PORTEE_VIDE,
+  lirePortee, lireSuite, refaireLot, texteRapport, lireRapportEssai, lireRapportLot, totauxVides, PAGE_REFAIRE_MAX, PAGE_REFAIRE_ASSISTANT, BUDGET_REFAIRE_MS, IDS_REFAIRE_MAX, MESSAGE_PORTEE_VIDE,
 } from '../functions/src/base/factures-reperes-refaire-lot.js';
-import { creerServiceRefaireCadres, ACTION_REFAIRE_CADRES } from '../functions/src/base/factures-reperes-refaire.js';
+import { creerServiceRefaireCadres, refaireCadresFacture, defaireCadresFacture, detailCadres, empreinteDetail, ACTION_REFAIRE_CADRES } from '../functions/src/base/factures-reperes-refaire.js';
+import { creerAccesBase } from '../functions/src/base/porte-base.js';
 import { OUTILS_ACHATS, PROFILS_LECTURE_ACHATS, PROFILS_ECRITURE_ACHATS, essayer_refaire_cadres_achat, lancer_refaire_cadres_achat, annuler_ordre_traitee_achat } from '../functions/src/mcp/outils/achats.js';
 import { creerAssistantAchats } from '../functions/src/base/assistant-achats.js';
 import { COMPTES_BASE } from '../functions/src/base/acces-appel.js';
@@ -182,5 +183,148 @@ describe('B6a refaire les cadres : le lot, le lanceur et l\'assistant (mécaniqu
   test('A12 les listes figées des outils sont tenues à jour (deux outils de plus)', () => {
     assert.ok(lire('tests/mcp-achats-contestations.test.js').includes("'essayer_refaire_cadres_achat', 'lancer_refaire_cadres_achat'"));
     assert.equal(OUTILS_ACHATS.length, 75);
+  });
+});
+
+// Relecture Fable de la PR (22/12/2026) : historique et « défaire » un lot, lecture préalable sans supposition, budget de temps, détail cadre par cadre, lanceur.
+describe('B6a refaire les cadres : historique, défaire, budget, détail (relecture)', () => {
+  const geo = (c) => ({ nature: c.nature, page: c.page, x: c.x, y: c.y, largeur: c.largeur, hauteur: c.hauteur });
+  const faire = (base, id, niveau, liste, plus = {}) => refaireCadresFacture({ acces: creerAccesBase({ ouvrirConnexion: base.ouvrirConnexion }), config: CONFIG, stockage: stockageFaux,
+    factureId: id, niveau, qui: ADMIN, parOu: 'script', lot: 'script:2030-01-01T00:00:00.000Z:0123abcd', lirePositions: pagesVides, reperer: () => liste, ...plus });
+
+  test('R1 historique : la ligne écrite porte le lot et les identifiants posés / archivés ; « défaire » (essai puis pour de bon) remet les cadres comme avant', async () => {
+    const base = fausseBase();
+    const id = base.ajouterFacture({ lignes: 3 });
+    base.poser(id, cadre('ligne', 1, { y: 0.2 }));
+    base.poser(id, cadre('ligne', 2, { y: 0.4 }));
+    const avant = base.actifs(id).map(geo);
+    const essai = await faire(base, id, 'essai', [cadre('ligne', 1, { y: 0.21 }), cadre('ligne', 2, { y: 0.4 }), cadre('ligne', 3, { y: 0.6 })]);
+    const ecrit = await faire(base, id, 'deplacer', [cadre('ligne', 1, { y: 0.21 }), cadre('ligne', 2, { y: 0.4 }), cadre('ligne', 3, { y: 0.6 })],
+      { attendu: { gagnes: essai.gagnes, deplaces: 1, perdus: 0, empreinte: essai.empreinte } });
+    assert.equal(ecrit.lecture, 'rangee');
+    assert.equal(ecrit.poses.length, 2, 'le déplacé et le gagné');
+    assert.equal(ecrit.archives_ids.length, 1, 'l\'ancien cadre du déplacé');
+    const j = base.journal.at(-1);
+    assert.deepEqual([j.apres.lot, j.apres.poses, j.apres.archives_ids], [ecrit.lot, ecrit.poses, ecrit.archives_ids]);
+    // Le rapport du lancement sert à défaire.
+    const rapport = texteRapport({ essai: false, niveau: 'deplacer', portee: { genre: 'facture' }, lot: ecrit.lot, lignes: [{ ...ecrit, facture_id: id }], totaux: totauxVides(), arret: 'fin' });
+    const lu = lireRapportLot(rapport);
+    assert.equal(lu.lot, ecrit.lot);
+    assert.deepEqual(lu.factures, [{ facture_id: id, poses: ecrit.poses, archives_ids: ecrit.archives_ids }]);
+    assert.ok(lireRapportLot(texteRapport({ essai: true, niveau: 'essai', portee: { genre: 'facture' }, lignes: [], totaux: totauxVides(), arret: 'fin' })).erreur, 'un essai ne se défait pas');
+    const acces = creerAccesBase({ ouvrirConnexion: base.ouvrirConnexion });
+    const defaire = (ecrire) => defaireCadresFacture({ acces, config: CONFIG, factureId: id, poses: ecrit.poses, archivesIds: ecrit.archives_ids, ecrire, qui: ADMIN, parOu: 'script',
+      lot: 'script:2030-01-02T00:00:00.000Z:89abcdef', lotDefait: ecrit.lot });
+    const ecritures = base.ecritures.length;
+    const e = await defaire(false);
+    assert.deepEqual([e.lecture, e.a_archiver, e.a_reposer], ['essai_defaire', 2, 1]);
+    assert.equal(base.ecritures.length, ecritures, 'l\'essai de défaire n\'écrit rien');
+    const d = await defaire(true);
+    assert.equal(d.lecture, 'defaite');
+    assert.deepEqual(base.actifs(id).map(geo).sort((a, b) => a.y - b.y), avant.sort((a, b) => a.y - b.y), 'les cadres sont comme avant le lot');
+    assert.equal(base.journal.at(-1).apres.lot_defait, ecrit.lot);
+    assert.equal(base.journal.at(-1).apres.quoi, 'cadres remis comme avant le lot');
+    // Défaire une seconde fois : les cadres posés par le lot ne sont plus actifs : refusé, rien d'écrit.
+    const n = base.ecritures.length;
+    assert.equal((await defaire(true)).lecture, 'deja_change');
+    assert.equal(base.ecritures.length, n);
+  });
+
+  test('R2 la lecture des autres numéros du fichier en panne : la facture n\'est PAS touchée, elle sort « non traitée » avec sa raison', async () => {
+    const base = fausseBase();
+    const id = base.ajouterFacture({ lignes: 2 });
+    base.panneAutres = true;
+    let appelee = false;
+    const r = await faire(base, id, 'ajouter', [cadre('ligne', 1)], { reperer: () => { appelee = true; return [cadre('ligne', 1)]; } });
+    assert.deepEqual([r.lecture, r.raison], ['non_traitee', 'autres_numeros']);
+    assert.equal(appelee, false, 'la règle n\'est jamais appelée avec une liste supposée vide');
+    assert.deepEqual(base.ecritures, []);
+    assert.deepEqual(base.actifs(id), []);
+    const s = service(base);
+    const page = await s.executer(ecran, demander({ facture_id: id, niveau: 'ajouter' }));
+    assert.equal(page.totaux.non_traitees, 1);
+    assert.equal(page.arret, 'fin', 'une ligne « non traitée » n\'arrête pas le lot');
+  });
+
+  test('R3 budget de temps : au-delà, plus aucune facture n\'est commencée ; `suite` reprend juste après, rien sauté ni fait deux fois ; l\'assistant par pages de 10', async () => {
+    assert.ok(BUDGET_REFAIRE_MS < 60000, 'la fonction est coupée à 60 s');
+    let t = 0;
+    const r = await refaireLot({ maintenant: () => t, budgetMs: 1000,
+      choisir: async () => ({ ids: [uuid(1), uuid(2), uuid(3)], cles: ['2030-01-03|a', '2030-01-02|b', '2030-01-01|c'], suite: null, reste: 4 }),
+      faire: async () => { t += 600; return { lecture: 'essai' }; } });
+    assert.deepEqual([r.lignes.length, r.arret, r.coupe, r.suite, r.reste], [2, 'page', 'budget', '2030-01-02|b', 5]);
+    // Branché sur le service : budget nul = une facture par appel ; tout est vu une fois.
+    const base = fausseBase();
+    const tous = Array.from({ length: 3 }, (_, i) => base.ajouterFacture({ date: `2030-01-0${i + 1}` }));
+    const s = creerServiceRefaireCadres({ lireConfiguration: async () => CONFIG, ouvrirConnexion: base.ouvrirConnexion, stockage: stockageFaux, comptes: [ADMIN], lirePositions: pagesVides,
+      reperer: () => [cadre('ligne', 1)], budgetMs: 0 });
+    const vus = [];
+    let suite;
+    for (let i = 0; i < 5; i += 1) {
+      const p = await s.executer(ecran, demander({ tout_l_espace: true, ...(suite ? { suite } : {}) }));
+      vus.push(...p.lignes.map((l) => l.facture_id));
+      suite = p.suite;
+      if (!suite) break;
+    }
+    assert.deepEqual([...vus].sort(), [...tous].sort());
+    // L'assistant : pages de 10.
+    const b2 = fausseBase();
+    for (let i = 0; i < 15; i += 1) b2.ajouterFacture();
+    const r2 = await service(b2).executerAssistant({ voie: 'assistant_claude', email: ADMIN, profil: 'lecture' }, demander({ tout_l_espace: true }));
+    assert.deepEqual([r2.lignes.length, r2.reste, PAGE_REFAIRE_ASSISTANT], [10, 5, 10]);
+  });
+
+  test('R4 l\'essai montre le cadre d\'avant et le cadre proposé (une facture) ; une empreinte différente à l\'écriture = « essai_perime », rien d\'écrit', async () => {
+    const base = fausseBase();
+    const id = base.ajouterFacture({ lignes: 2 });
+    base.poser(id, cadre('ligne', 1, { y: 0.2 }));
+    base.poser(id, cadre('bl', 2, { y: 0.3 }));
+    const liste = [cadre('ligne', 1, { y: 0.205 }), cadre('ligne', 2, { y: 0.5 })];
+    const e = (await service(base, { liste: () => liste }).executer(ecran, demander({ facture_id: id }))).lignes[0];
+    assert.deepEqual(e.detail.map((d) => [d.nature, d.position, d.classe]), [['bl', 2, 'perdu'], ['ligne', 1, 'deplace_meme_rangee'], ['ligne', 2, 'gagne']]);
+    assert.deepEqual([e.detail[1].avant.y, e.detail[1].apres.y], [0.2, 0.205]);
+    assert.equal(e.detail[0].apres, null);
+    assert.ok(!JSON.stringify(e.detail).includes('L1'), 'aucun texte de la facture');
+    assert.equal(e.empreinte, empreinteDetail(e.detail));
+    assert.equal(empreinteDetail(detailCadres([], { hors: { gagnes: [], identiques: [], deplaces_meme_rangee: [], deplaces_autre_rangee: [], perdus: [] }, numero: { gagnes: [], identiques: [], deplaces_meme_rangee: [], deplaces_autre_rangee: [], perdus: [] } })).length, 16);
+    // Une page entière : l'empreinte seulement (réponse courte).
+    const page = (await service(base, { liste: () => liste }).executer(ecran, demander({ tout_l_espace: true }))).lignes[0];
+    assert.equal(page.detail, undefined);
+    assert.equal(page.empreinte, e.empreinte);
+    const s = service(base, { liste: () => liste });
+    const faux = await s.executer(ecran, demander({ facture_id: id, niveau: 'tout', attendu: { gagnes: 1, deplaces: 1, perdus: 1, empreinte: '0000000000000000' } }));
+    assert.equal(faux.lignes[0].lecture, 'essai_perime');
+    assert.deepEqual(base.ecritures, []);
+    await assert.rejects(s.executer(ecran, demander({ facture_id: id, niveau: 'tout', attendu: { deplaces: 1, perdus: 1, empreinte: 'pas-une-empreinte' } })), code('attendu_obligatoire'));
+    const bon = await s.executer(ecran, demander({ facture_id: id, niveau: 'tout', attendu: { gagnes: 1, deplaces: 1, perdus: 1, empreinte: e.empreinte } }));
+    assert.equal(bon.lignes[0].lecture, 'rangee');
+    // Le lot se reprend d'un appel à l'autre (pages suivantes) ; un lot mal formé est refusé.
+    await assert.rejects(s.executer(ecran, demander({ facture_id: id, lot: 'nimporte' })), code('demande_invalide'));
+    assert.equal((await s.executer(ecran, demander({ facture_id: id, lot: bon.lot }))).lot, bon.lot);
+    // Le rapport d'essai garde l'empreinte pour le lanceur.
+    const { attendus } = lireRapportEssai(texteRapport({ essai: true, niveau: 'essai', portee: { genre: 'facture' }, lignes: [{ ...e, facture_id: id }], totaux: totauxVides(), arret: 'fin' }));
+    assert.equal(attendus.get(id).empreinte, e.empreinte);
+  });
+
+  test('R4 le lanceur : base d\'essai, administrateur seul, « défaire » ; refus AVANT toute connexion ; rapport au fil de l\'eau', () => {
+    const texte = lire('outils/base/refaire-cadres-lot.mjs');
+    for (const option of ['--environnement', '--defaire']) assert.ok(texte.includes(`'${option}'`), option);
+    assert.match(texte, /nomsSecretsPorte\(environnement\)\.porte/);
+    assert.match(texte, /finally \{\n {2}ecrireRapport\(\);/, 'le rapport s\'écrit aussi à l\'arrêt sur une erreur');
+    assert.ok((texte.match(/ecrireRapport\(\);/g) ?? []).length >= 4, 'au départ, après chaque page ou facture, et à l\'arrêt');
+    const dossier = mkdtempSync(join(tmpdir(), 'refaire-cadres-'));
+    const lancer = (...a) => spawnSync(process.execPath, [new URL('outils/base/refaire-cadres-lot.mjs', racine).pathname, ...a], { encoding: 'utf8', timeout: 20000 });
+    const commun = ['--projet', 'projet-essai', '--espace', 'essai', '--port', '5999', '--rapport', join(dossier, 'r.json')];
+    const cas = [
+      [[...commun, '--qui', ADMIN, '--tout-l-espace', '--environnement', 'preprod'], '--environnement'],
+      [[...commun, '--qui', ADMIN, '--tout-l-espace'], 'réservé à l\'administrateur'],
+      [[...commun, '--qui', ADMIN, '--defaire', join(dossier, 'x.json'), '--tout-l-espace'], 'UNE portée'],
+      [[...commun, '--qui', ADMIN, '--defaire', join(dossier, 'x.json'), '--pour-de-bon', '--confirmer', 'b', '--accepter-deplaces', '--essai', join(dossier, 'e.json')], '--defaire ne se combine'],
+    ];
+    for (const [a, attendu] of cas) {
+      const r = lancer(...a);
+      assert.equal(r.status, 2, `${a.join(' ')} : ${r.stderr}`);
+      assert.ok(r.stderr.includes(attendu), `${attendu} / ${r.stderr}`);
+    }
   });
 });

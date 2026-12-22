@@ -230,15 +230,22 @@ describe('B6a refaire les cadres : la porte et le cœur (mécanique seulement)',
   test('A10 journal : une ligne par facture écrite, qui, par où, avant / après ; que des nombres, des mots et des identifiants ; journal du serveur réduit', async () => {
     const base = fausseBase();
     const id = base.ajouterFacture({ lignes: 2 });
-    base.poser(id, cadre('bl', 1));
+    const deja = base.poser(id, cadre('bl', 1));
     const m = monde({ base, liste: () => [cadre('ligne', 1), cadre('ligne', 2), cadre('bl', 1)] });
-    await m.s.executer(ecran, demander({ facture_id: id, niveau: 'ajouter' }));
+    const rendu = await m.s.executer(ecran, demander({ facture_id: id, niveau: 'ajouter' }));
     assert.equal(base.journal.length, 1);
     const j = base.journal[0];
     assert.equal(j.id, id);
     assert.equal(j.qui, ADMIN);
-    assert.deepEqual(j.avant, { cadres: { ligne: 0, bl: 1, chantier: 0, facture: 0 } });
-    assert.deepEqual(Object.keys(j.apres).sort(), ['archives', 'cadres', 'deplaces', 'demandee_par_ou', 'gagnes', 'identiques', 'lot', 'niveau', 'notes', 'numero', 'perdus', 'quoi'].sort());
+    assert.deepEqual(j.avant, { cadres: { ligne: 0, bl: 1, chantier: 0, facture: 0 }, actifs_ids: [deja] });
+    assert.deepEqual(Object.keys(j.apres).sort(), ['archives', 'archives_ids', 'cadres', 'deplaces', 'demandee_par_ou', 'gagnes', 'identiques', 'lot', 'niveau', 'notes', 'numero', 'perdus', 'poses', 'quoi'].sort());
+    // L'historique : les identifiants des cadres posés (et archivés) et le lot, dans le journal ET dans la ligne rendue.
+    const poses = base.actifs(id).map((c) => c.id).filter((x) => x !== deja).sort();
+    assert.deepEqual(j.apres.poses, poses);
+    assert.deepEqual(j.apres.archives_ids, []);
+    assert.equal(j.apres.lot, rendu.lot);
+    assert.match(rendu.lot, /^ecran:\d{4}-\d{2}-\d{2}T[\d:.]+Z:[0-9a-f]{8}$/);
+    assert.deepEqual(rendu.lignes[0].poses, poses);
     assert.equal(j.apres.quoi, 'cadres refaits');
     assert.equal(j.apres.demandee_par_ou, 'ecran');
     assert.equal(j.apres.niveau, 'ajouter');

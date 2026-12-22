@@ -3,11 +3,13 @@
 // JAMAIS sur la place d'un cadre sur une vraie facture (la liste des cadres du jour est DONNÉE par un faux `reperer`). La qualité des cadres se juge sur de vraies factures, hors dépôt.
 import { SQL_MOTEUR, SQL_FACTURE_ET_SCAN } from '../functions/src/base/factures-reperes-rattrapage.js';
 import { SQL_REPERES, SQL_LIGNES_POUR_REPERES, SQL_AUTRES_NUMEROS } from '../functions/src/base/factures-reperes.js';
-import { SQL_CADRES_ACTIFS, SQL_ETAT, SQL_VERROU, SQL_JOURNAL } from '../functions/src/base/factures-reperes-refaire.js';
+import { SQL_CADRES_ACTIFS, SQL_CADRES_PAR_IDS, SQL_ETAT, SQL_VERROU, SQL_JOURNAL } from '../functions/src/base/factures-reperes-refaire.js';
 import { SQL_SELECTION } from '../functions/src/base/factures-reperes-refaire-lot.js';
 import { SQL_CATALOGUE_RELATIONS, SQL_CATALOGUE_FONCTIONS } from '../functions/src/base/porte-requetes.js';
 
 export const uuid = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+/** L'identifiant d'un cadre (un uuid, comme dans la base). */
+export const idCadre = (n) => `00000000-0000-4000-9000-${String(n).padStart(12, '0')}`;
 export const FOURNISSEUR = '11111111-1111-4111-8111-111111111111';
 export const SIREN = '000000001';
 /** Un cadre fabriqué (fractions de page). */
@@ -22,7 +24,9 @@ export const pagesVides = async () => ({ pages: 1, pages_positionnees: [[[{ x: 0
 export function fausseBase({ moteur = 'notre_code', installee = true, numeroConnu = true } = {}) {
   const e = { moteur, installee, numeroConnu, factures: new Map(), cadres: [], journal: [], ecritures: [], debuts: [], roles: [], inconnues: [], seq: 0, verrous: new Map(),
     // Tables que la porte ne doit JAMAIS toucher (A13) : leurs comptes ne bougent pas.
-    autres: { factures_scans: 7, lignes_facture_lues: 11, lignes_facture_articles: 5, factures_decisions: 3 }, panneApres: null, appels: 0 };
+    autres: { factures_scans: 7, lignes_facture_lues: 11, lignes_facture_articles: 5, factures_decisions: 3 }, panneApres: null, appels: 0,
+    // `panneAutres` : la lecture des numéros des autres factures du même fichier tombe en panne (délai, coupure).
+    panneAutres: false };
   let n = 0;
   e.ajouterFacture = ({ statut = 'a_valider', archivee = false, test = false, date = '2030-01-15', lignes = 2, fichier = true, fournisseur_id = FOURNISSEUR, fournisseur_siren = SIREN, eco = [], designations = null } = {}) => {
     n += 1;
@@ -34,7 +38,7 @@ export function fausseBase({ moteur = 'notre_code', installee = true, numeroConn
   /** Pose un cadre « déjà là » (comme une lecture passée). */
   e.poser = (factureId, c) => {
     const l = e.factures.get(factureId).lignes.find((x) => x.position === c.position && x.active);
-    const id = `c${(e.seq += 1)}`;
+    const id = idCadre((e.seq += 1));
     e.cadres.push({ id, facture_id: factureId, ligne_id: l.id, archive: false, ...c });
     return id;
   };
@@ -67,6 +71,10 @@ export function fausseBase({ moteur = 'notre_code', installee = true, numeroConn
         return { rows: f.lignes.filter((l) => l.active).map((l) => ({ position: l.position, reference_fournisseur: null, designation: l.designation, quantite: 1, montant_ht: 1, taux_tva: 20, ajoutee_a_la_main: false })) };
       }
       if (/^(savepoint|release savepoint|rollback to savepoint) autres_numeros$/.test(sql)) return { rows: [] };
+      if (sql === SQL_AUTRES_NUMEROS && e.panneAutres) throw Object.assign(new Error('délai'), { code: '57014' });
+      if (sql === SQL_CADRES_PAR_IDS) {
+        return { rows: e.cadres.filter((c) => c.facture_id === v[0] && v[1].includes(c.id)).map((c) => { const l = ligneDe(c); return { id: c.id, nature: c.nature, position: l.position, page: c.page, x: c.x, y: c.y, largeur: c.largeur, hauteur: c.hauteur, ligne_active: l.active, archive: c.archive }; }) };
+      }
       if (sql === SQL_AUTRES_NUMEROS) return { rows: [...e.factures.values()].filter((f) => f.fichier_path === v[0] && f.id !== v[1]).map((f) => ({ numero: f.numero })) };
       if (sql === SQL_CADRES_ACTIFS) {
         return { rows: e.actifs(v[0]).map((c) => { const l = ligneDe(c); return { id: c.id, nature: c.nature, position: l.position, page: c.page, x: c.x, y: c.y, largeur: c.largeur, hauteur: c.hauteur, ligne_active: l.active }; }) };
@@ -102,7 +110,7 @@ export function fausseBase({ moteur = 'notre_code', installee = true, numeroConn
             if (['page', 'x', 'y', 'largeur', 'hauteur'].every((k2) => actif[k2] === c[k2])) continue;
             archiver(actif);
           }
-          const neuf = { id: `c${(e.seq += 1)}`, facture_id: v[0], ligne_id: l.id, archive: false, ...c };
+          const neuf = { id: idCadre((e.seq += 1)), facture_id: v[0], ligne_id: l.id, archive: false, ...c };
           e.cadres.push(neuf);
           cx.annuler.push(() => e.cadres.splice(e.cadres.indexOf(neuf), 1));
           notes += 1;
