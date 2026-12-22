@@ -376,6 +376,7 @@ async function lecturesDeLaPage(client, factureId) {
   await lireContenuFiche(dn, f, voisinesLues, me.status === 'rejected');
   // Contrôles 0 : fournisseur de 500 factures ou plus (voisines null, lecture réussie) : la lecture ciblée du « Doublon » (examiner.js).
   if (me.status === 'fulfilled' && me.value === null) await dn.listerMemeCleDoublon(f).catch(() => null);
+  await dn.listerMemeNumero(f).catch(() => null); // FOU1 : facture sans SIREN, les factures de l'espace au même numéro
   await Promise.all([historique, etape, prix]);
 }
 const compte = (cles) => { const m = new Map(); for (const k of cles) m.set(k, (m.get(k) ?? 0) + 1); return m; };
@@ -410,6 +411,18 @@ describe('Contrôles 0 : le plan de la page lit aussi le « Doublon » ciblé d�
     const { client } = clientPlan(tablesPlan());
     const j = await jouerPlan(client, 'fa');
     expect(j.lectures.some((l) => (l.options.filtres ?? []).some(([c]) => c === 'numero_normalise'))).toBe(false);
+  });
+});
+
+describe('FOU1 : le plan de la page lit aussi les factures de même numéro d’une facture sans SIREN', () => {
+  test('FO-15 clé et numéro affiché différents : deux lectures, les mêmes pour la page et pour le plan', async () => {
+    const tables = () => { const t = tablesPlan(); t.factures = t.factures.map((f) => (f.id === 'fc' ? { ...f, numero: 'FA-129', numero_normalise: 'FA-100' } : f)); return t; };
+    const page = clientPlan(tables());
+    await lecturesDeLaPage(page.client, 'fc');
+    const plan = clientPlan(tables());
+    const j = await jouerPlan(plan.client, 'fc');
+    expect([...compte(j.lectures.map((l) => cleDeLecture(l.table, l.options)))].sort()).toEqual([...compte(page.appels)].sort());
+    for (const n of ['FA-100', 'FA-129']) expect(page.appels.filter((k) => k.includes('numero_normalise') && k.includes(n)).length).toBe(1);
   });
 });
 

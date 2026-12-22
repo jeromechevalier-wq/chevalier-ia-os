@@ -17,7 +17,8 @@ const euros = (n) => n.toLocaleString('fr-FR', { style: 'currency', currency: 'E
 // 2 : Contrôles 0, le « Doublon » des fournisseurs de 500 factures ou plus est fait (option `memesDoublon`).
 // 3 : « Accepter ce nom » (A1, 22/12/2026) : tous les noms acceptés sont lus (plus de coupe à 10), phrase verte « (nom accepté) ».
 // 4 : Contrôles 1, obligatoire ou non (marques manque / nonFait / suit).
-export const VERSION_REGLE = 4;
+// 5 : FOU1, le fournisseur lu est l'entreprise elle-même ; doublon possible d'une facture sans SIREN (même numéro et même total).
+export const VERSION_REGLE = 5;
 // « libellé valeur » pour l'empreinte d'un acquittement (detailConstat, voir constatDe) ; valeur vide : rien.
 const detailDe = (libelle, valeur) => { const v = String(valeur ?? '').replace(/\s+/g, ' ').trim(); return v ? `${libelle} ${v}` : ''; };
 
@@ -72,6 +73,8 @@ export function nomsCoherents(a, b) {
 /** 14/12/2026 : la lecture avait pris le client pour le fournisseur et le fournisseur pour le client ; les deux ont été échangés (la lecture d'origine est gardée dans `extraction.inversion`). */
 export const PHRASE_INVERSION = 'fournisseur et destinataire inversés à la lecture, ou facture émise par l’entreprise elle-même : à vérifier';
 export const PHRASE_FOURNISSEUR_ECARTE = 'Fournisseur à compléter : la lecture avait pris le destinataire pour le fournisseur';
+/** FOU1 (22/12/2026) : le numéro du fournisseur est celui de l'entreprise qui reçoit les factures (orange). Texte à montrer au propriétaire. */
+export const PHRASE_PROPRE_ENTREPRISE = 'Le fournisseur lu est ta propre entreprise : facture émise par toi ?';
 const PHRASE_SIRET_NON_LU = 'Non contrôlé : SIRET du fournisseur non lu';
 const PHRASE_PRECEDENTES_ILLISIBLES = 'Non contrôlé : factures précédentes illisibles, réessayer';
 /**
@@ -126,8 +129,27 @@ export function controleTotaux(x, avoir = false) {
 // ---------- 2. SIRET du fournisseur ----------
 /** 12/12/2026 : plus de contrôle dans l'annuaire officiel à l'acceptation (il était souvent en panne et bloquait la validation : « Non contrôlé : annuaire indisponible » exigeait un motif).
  *  Ce contrôle ne relit plus que le NUMÉRO lu sur la facture (présent, bonne longueur, clé de Luhn) et les doutes sur l'identité du fournisseur : aucun appel, aucune réponse d'annuaire.
- *  `_essai` (A41) est gardé dans la signature (les appelants le passent) mais ne change plus rien : sans annuaire, un fournisseur d'essai n'a plus de cas à part. */
-export function controleSiret(x, _essai = false, nomFacture = null) {
+ *  `_essai` (A41) est gardé dans la signature (les appelants le passent) mais ne change plus rien : sans annuaire, un fournisseur d'essai n'a plus de cas à part.
+ *  `propre` (FOU1, facultatif) : { identite, siren } = l'identité de l'espace et le SIREN rangé de la facture ; absent : aucun signal « ta propre entreprise ». */
+export function controleSiret(x, _essai = false, nomFacture = null, propre = null) {
+  return avecPropreEntreprise(controleSiretLu(x, nomFacture), propre ? sirenPropreEntreprise(propre.siren ?? sirenDe(x), propre.identite) : null);
+}
+/** FOU1 : le SIREN du fournisseur s'il est celui de l'entreprise elle-même (son SIREN, ou les 9 premiers chiffres de son SIRET), sinon null. Jamais comparé au destinataire LU ;
+ *  identité absente ou illisible : null (aucune alerte inventée). */
+export function sirenPropreEntreprise(siren, identite) {
+  if (!siren || !identite || identite.illisible) return null;
+  const chiffres = (v) => String(v ?? '').replace(/\D/g, '');
+  const siret = chiffres(identite.siret);
+  const siens = [chiffres(identite.siren), siret.length === 14 ? siret.slice(0, 9) : ''].filter((v) => v.length === 9);
+  const lu = chiffres(siren);
+  return siens.includes(lu) ? lu : null;
+}
+/** Vert : orange, la phrase seule ; déjà orange : la phrase s'ajoute ; rouge ou gris : rien ne change. `detailConstat` : le SIREN en cause (un acquittement ne masque jamais un autre numéro). */
+function avecPropreEntreprise(c, siren) {
+  if (!siren || (c.etat !== 'ok' && c.etat !== 'alerte')) return c;
+  return { ...c, etat: 'alerte', phrase: c.etat === 'ok' ? PHRASE_PROPRE_ENTREPRISE : `${c.phrase} ; ${PHRASE_PROPRE_ENTREPRISE}`, detailConstat: detailDe('SIREN', siren) };
+}
+function controleSiretLu(x, nomFacture) {
   const a = Array.isArray(x?.avertissements) ? x.avertissements : [];
   // « À compléter » seulement tant que la facture n'a aucun fournisseur ; sinon le contrôle normal.
   if (a.includes('fournisseur_est_le_client') && x.fournisseur && !String(nomFacture ?? '').trim()) return { id: 'siret', titre: 'SIRET du fournisseur', etat: 'anomalie', phrase: PHRASE_FOURNISSEUR_ECARTE, detailConstat: detailDe('fournisseur lu', typeof x.fournisseur === 'object' ? x.fournisseur?.nom : x.fournisseur) };
@@ -424,14 +446,47 @@ export const numeroDeVoisine = (a) => a?.numero_normalise ?? numeroNormalise(a?.
 export const numerosDe = (a, x = null) => [...new Set([a?.numero_normalise, numeroNormalise(a?.numero ?? x?.numero)].filter(Boolean))];
 export const ttcDateDeVoisine = (a) => (a?.montant_ttc != null && a?.date_facture ? `${Math.round(a.montant_ttc * 100)}|${a.date_facture}` : null);
 
+/**
+ * FOU1 (22/12/2026) : les numéros à chercher dans TOUT l'espace pour une facture dont le fournisseur n'a aucun identifiant (ni SIREN, ni n° de TVA de l'UE). Liste vide : rien à
+ * chercher (fournisseur identifié, numéro ou total absent). La MÊME question pour la liste, la fiche et l'assistant ; une analyse en erreur n'est pas lue, comme dans `controlerFacture`.
+ */
+export function numerosSansSiren(f) {
+  const x = f?.extraction_erreur ? null : f?.extraction ?? null;
+  if (!f || (f.fournisseur_siren ?? sirenDe(x)) || tvaUeDe(x)) return [];
+  return centimes(f.montant_ht) === null && centimes(f.montant_ttc) === null ? [] : numerosDe(f, x);
+}
+/** Même total : les HT au centime ; si le HT manque d'un côté, les deux TTC. Jamais un HT comparé à un TTC. */
+function memeTotal(a, b) {
+  const [htA, htB] = [centimes(a.montant_ht), centimes(b.montant_ht)];
+  if (htA !== null && htB !== null) return htA === htB;
+  const [ttcA, ttcB] = [centimes(a.montant_ttc), centimes(b.montant_ttc)];
+  return ttcA !== null && ttcA === ttcB;
+}
+/** FOU1 : la facture de même numéro (sa clé `numero_normalise`) et de même total, non rejetée ; plusieurs : celle qui compte, puis la plus ancienne, puis l'identifiant (jamais l'ordre reçu). */
+function jumelleSansSiren(f, numeros, autres) {
+  const texte = (v) => String(v ?? '');
+  const ordre = (a, b) => (b.statut === 'acceptee') - (a.statut === 'acceptee')
+    || (texte(a.date_facture) || '9999').localeCompare(texte(b.date_facture) || '9999') || texte(a.id).localeCompare(texte(b.id));
+  return autres.filter((a) => a.id !== f.id && a.statut !== 'refusee' && a.numero_normalise && numeros.includes(a.numero_normalise) && memeTotal(f, a)).sort(ordre)[0] ?? null;
+}
+
 /** Rouge : même fournisseur (SIREN) et même numéro qu'une facture qui compte (la base refuserait d'ailleurs l'acceptation).
  *  Orange : même numéro qu'une facture qui ne compte pas encore, ou, sans numéro lu, même montant TTC et même date qu'une facture non rejetée.
  *  Gris : SIREN non lu (`suit: 'siret'`), ou ni numéro ni repli possible (`suit: 'numero_date'`) : même cause qu'un autre point (Contrôles 1) ; historique illisible : `nonFait: 'panne'`.
- *  `phraseSeule` : la phrase du point quand l'autre ligne n'est pas allumée (voir `fusionnerMemeCause`). Les factures rejetées ne comptent pas. */
-export function controleDoublon(f, autres) {
+ *  `phraseSeule` : la phrase du point quand l'autre ligne n'est pas allumée (voir `fusionnerMemeCause`). Les factures rejetées ne comptent pas.
+ *  `memesNumeroSansSiren` (FOU1) : voir `controlerFacture` ; ne sert que sans SIREN ni n° de TVA de l'UE. Orange : même numéro et même total qu'une autre facture de l'espace. */
+export function controleDoublon(f, autres, memesNumeroSansSiren = undefined) {
   const base = { id: 'doublon', titre: 'Doublon' };
   const siren = f.fournisseur_siren ?? sirenDe(f.extraction);
   const ue = siren ? null : tvaUeDe(f.extraction);
+  // FOU1 : sans SIREN, les factures de tout l'espace qui portent le même numéro, si l'appelant les a lues.
+  const numerosEspace = !siren && !ue && memesNumeroSansSiren !== undefined ? numerosSansSiren(f) : [];
+  if (numerosEspace.length) {
+    if (!Array.isArray(memesNumeroSansSiren)) return { ...base, etat: 'indisponible', nonFait: 'panne', phrase: PHRASE_PRECEDENTES_ILLISIBLES };
+    const m = jumelleSansSiren(f, numerosEspace, memesNumeroSansSiren);
+    const nom = String(m?.fournisseur ?? '').trim();
+    if (m) return { ...base, etat: 'alerte', phrase: `Doublon possible : même numéro et même total ${nom ? `que la facture de ${nom}` : 'qu’une autre facture'}`, autreId: m.id };
+  }
   // Sans SIREN : le point est sur la ligne « SIRET du fournisseur » (un seul point pour une seule cause).
   if (!siren && !ue) return { ...base, etat: 'indisponible', suit: 'siret', phrase: 'Non contrôlé : voir la ligne « SIRET du fournisseur »', phraseSeule: 'Non contrôlé : SIRET du fournisseur non lu ou invalide' };
   if (autres === null) return { ...base, etat: 'indisponible', nonFait: 'panne', phrase: PHRASE_PRECEDENTES_ILLISIBLES };
@@ -905,14 +960,15 @@ export function problemeLecture(f) {
  *  `identite` : voir `controleDestinataire` (null = destinataire non vérifié).
  *  `fournisseurEssai` (A41) : le fournisseur de la facture est coché « fournisseur d'essai » (voir controleSiret).
  *  `memesDoublon` (Contrôles 0, 22/12/2026) : les factures du même fournisseur qui portent la même clé que celle-ci (`cleDoublon` : même numéro, sinon même TTC et même date), lues À PART
- *  quand le fournisseur a 500 factures ou plus (`memeFournisseur` est alors null) ; elles seules vont au contrôle « Doublon ». Absente : `memeFournisseur`, comme avant ; null : lecture en échec. */
-export function controlerFacture(f, memeFournisseur, lignes, identite = null, { fournisseurEssai = false, contenu = undefined, ibansReconnus = [], memesDoublon = undefined } = {}) {
+ *  quand le fournisseur a 500 factures ou plus (`memeFournisseur` est alors null) ; elles seules vont au contrôle « Doublon ». Absente : `memeFournisseur`, comme avant ; null : lecture en échec.
+ *  `memesNumeroSansSiren` (FOU1) : pour une facture sans SIREN ni n° de TVA de l'UE, les factures de tout l'espace qui portent un de ses numéros (`numerosSansSiren`). Absente : comme avant ; null : lecture en échec ou coupée. */
+export function controlerFacture(f, memeFournisseur, lignes, identite = null, { fournisseurEssai = false, contenu = undefined, ibansReconnus = [], memesDoublon = undefined, memesNumeroSansSiren = undefined } = {}) {
   // 14/12/2026 (A13) : un document que la lecture reconnaît clairement comme NON facture n'a qu'UNE ligne grise (ni SIRET, ni totaux, ni destinataire en alerte) ; dans le doute (voir `documentNonFacture`), c'est une facture.
   if (documentNonFacture(f, lignes)) return [controleNonFacture()];
   const x = f.extraction_erreur ? null : f.extraction;
   const probleme = problemeLecture(f);
-  const lues = [controleTotaux(x, f.type_document === 'avoir'), controleSiret(x, fournisseurEssai, f.fournisseur), controleDestinataireFacture(f, x, identite), controleNumeroDate(f)];
-  const doublon = controleDoublon({ id: f.id, numero: f.numero ?? null, montant_ttc: f.montant_ttc ?? null, date_facture: f.date_facture ?? null, fournisseur_siren: f.fournisseur_siren, numero_normalise: f.numero_normalise, extraction: x }, memesDoublon === undefined ? memeFournisseur : memesDoublon);
+  const lues = [controleTotaux(x, f.type_document === 'avoir'), controleSiret(x, fournisseurEssai, f.fournisseur, { identite, siren: f.fournisseur_siren }), controleDestinataireFacture(f, x, identite), controleNumeroDate(f)];
+  const doublon = controleDoublon({ id: f.id, numero: f.numero ?? null, montant_ht: f.montant_ht ?? null, montant_ttc: f.montant_ttc ?? null, date_facture: f.date_facture ?? null, fournisseur_siren: f.fournisseur_siren, numero_normalise: f.numero_normalise, extraction: x }, memesDoublon === undefined ? memeFournisseur : memesDoublon, memesNumeroSansSiren);
   const e = { id: f.id, statut: f.statut, type_document: f.type_document, test: f.test, fournisseur_siren: f.fournisseur_siren, iban_normalise: f.iban_normalise, extraction: x };
   const iban = controleIban(e, memeFournisseur, { ibansReconnus });
   const contenuCtl = contenu === undefined ? [] : [controleDoublonContenu({ id: f.id, type_document: f.type_document ?? null, montant_ht: f.montant_ht ?? null, montant_ttc: f.montant_ttc ?? null, date_facture: f.date_facture ?? null, statut: f.statut ?? null, test: (contenu?.test ?? f.test) === true }, contenu?.voisines !== undefined ? contenu.voisines : memeFournisseur, contenu, lignes)];
