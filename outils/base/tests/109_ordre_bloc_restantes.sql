@@ -133,10 +133,10 @@ update public.factures_decisions set decide_le = decide_le - interval '3 days' w
 alter table public.factures_decisions enable trigger user;
 set role porte;
 do $$
-declare r jsonb := public.essayer_traitee_ia_bloc(current_date, null); m int := pg_temp.marques();
+declare r jsonb := public.essayer_traitee_ia_bloc((now() at time zone 'Europe/Paris')::date, null); m int := pg_temp.marques();
 begin
   perform pg_temp.egal(r ->> 'nombre', '1', 'OB.5 : l''ancien filtre ne prend que l''acceptée sans cases (ni la « à valider », ni celles qui ont leurs cases)');
-  r := public.marquer_traitee_ia_bloc(current_date, null, r ->> 'empreinte');
+  r := public.marquer_traitee_ia_bloc((now() at time zone 'Europe/Paris')::date, null, r ->> 'empreinte');
   perform pg_temp.egal(r ->> 'nombre', '1', 'OB.5 : l''ancien ordre marque l''acceptée');
   perform pg_temp.egal(pg_temp.mot(pg_temp.id('OB-acc')), 'Traitée', 'OB.5 : marquée par l''ancien ordre = Traitée');
   perform pg_temp.egal((public.annuler_traitee_ia_bloc((r ->> 'lot_id')::uuid) ->> 'nombre'), '1', 'OB.5 : l''ancien lot s''annule');
@@ -286,7 +286,7 @@ set role porte;
 do $$
 begin
   perform pg_temp.egal(pg_temp.detail_de($q$select public.essayer_traitee_ia_bloc_restantes(null)$q$), 'sqlstate:42501', 'OB.R : après le retour arrière, plus d''essai « toutes restantes »');
-  perform pg_temp.egal(pg_temp.detail_de($q$select public.essayer_traitee_ia_bloc(current_date, null)$q$), 'ok', 'OB.R : l''ancien essai marche toujours');
+  perform pg_temp.egal(pg_temp.detail_de($q$select public.essayer_traitee_ia_bloc((now() at time zone 'Europe/Paris')::date, null)$q$), 'ok', 'OB.R : l''ancien essai marche toujours');
 end $$;
 reset role;
 select pg_temp.entrer('espace-ob', 'migration');
@@ -320,10 +320,10 @@ update public.factures_decisions set decide_le = decide_le - interval '3 days' w
 alter table public.factures_decisions enable trigger user;
 set role porte;
 do $$
-declare r jsonb := public.essayer_traitee_ia_bloc(current_date, null);
+declare r jsonb := public.essayer_traitee_ia_bloc((now() at time zone 'Europe/Paris')::date, null);
 begin
   perform pg_temp.egal(r ->> 'nombre', '1', 'OB.2 : l''ordre par date ne prend que l''ancienne acceptée sans cases');
-  perform pg_temp.egal(public.marquer_traitee_ia_bloc(current_date, null, r ->> 'empreinte') ->> 'nombre', '1', 'OB.2 : l''ordre par date la marque');
+  perform pg_temp.egal(public.marquer_traitee_ia_bloc((now() at time zone 'Europe/Paris')::date, null, r ->> 'empreinte') ->> 'nombre', '1', 'OB.2 : l''ordre par date la marque');
   perform pg_temp.egal(pg_temp.mot(pg_temp.id('OB-date')), 'Traitée', 'OB.2 : marquée par l''ordre par date = Traitée');
 end $$;
 do $$ begin perform public.rouvrir_facture(pg_temp.id('OB-date'), 'Erreur de saisie inventée', 'personne1@exemple.fr'); end $$;
@@ -334,7 +334,7 @@ declare i int;
 begin
   for i in 1..50 loop exit when public.rattraper_cases_factures(200) = 0; end loop;
   perform pg_temp.egal(pg_temp.mot(pg_temp.id('OB-date')), 'En cours', 'OB.2 : rouverte puis ré-acceptée, elle ne redevient pas Traitée toute seule : En cours jusqu''au chantier');
-  perform pg_temp.egal((public.essayer_traitee_ia_bloc(current_date, null) ->> 'nombre'), '0', 'OB.2 : l''ordre par date ne la reprend pas (dernière marque « poser », règle de 104)');
+  perform pg_temp.egal((public.essayer_traitee_ia_bloc((now() at time zone 'Europe/Paris')::date, null) ->> 'nombre'), '0', 'OB.2 : l''ordre par date ne la reprend pas (dernière marque « poser », règle de 104)');
 end $$;
 reset role;
 select pg_temp.entrer(null, '');

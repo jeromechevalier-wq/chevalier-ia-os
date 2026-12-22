@@ -355,7 +355,7 @@ end $$;
 reset role;
 -- Le résultat est noté « il y a 3 jours » (la garde force saisi_le à maintenant : l'administrateur du test la coupe le temps d'une écriture, comme le test 52).
 alter table public.resultats_decisions disable trigger ab_resultats_decisions_garde;
-update public.resultats_decisions r set saisi_le = now() - interval '3 days' where r.archive_le is null and r.decision_id = (select d.id from public.decisions_hausses d where d.article_fournisseur_id = (select id from p132 where nom = 'espace-a/RACHAT') and d.archive_le is null);
+update public.resultats_decisions r set saisi_le = ((now() at time zone 'Europe/Paris') - interval '3 days') at time zone 'Europe/Paris' where r.archive_le is null and r.decision_id = (select d.id from public.decisions_hausses d where d.article_fournisseur_id = (select id from p132 where nom = 'espace-a/RACHAT') and d.archive_le is null);
 alter table public.resultats_decisions enable trigger ab_resultats_decisions_garde;
 set role porte;
 select pg_temp.entrer('espace-a', 'achats-marqa@exemple.test');
