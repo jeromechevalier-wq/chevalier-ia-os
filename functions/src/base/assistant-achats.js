@@ -26,6 +26,7 @@ import { creerServiceAjout } from './ajout-facture.js';
 import { creerServiceRegles } from './regles-ia.js';
 import { creerServiceEcarts } from './ecarts-lecture.js';
 import { creerServiceErreurs } from './erreurs-connues.js';
+import { creerServiceRefaireCadres, ACTION_REFAIRE_CADRES } from './factures-reperes-refaire.js';
 import { creerServiceReglesBloc, ACTION_ESSAYER as ORDRE_ESSAYER, ACTION_MARQUER as ORDRE_LANCER, ACTION_ANNULER as ORDRE_ANNULER } from './regles-ia-bloc.js';
 import { COMPTES_BASE } from './acces-appel.js';
 import { creerServiceSuggestions } from './suggestions-articles.js';
@@ -583,6 +584,11 @@ export function creerAssistantAchats({
    *  Réservé à Jérôme : COMPTES_BASE seul, contrôlé par le service à chaque appel ; la fiche de la maison (comptes_jerome_seul) n'ouvre PAS ces outils (comptesTitulaires vide). */
   const ordreBloc = creerServiceReglesBloc({ lireConfiguration, ouvrirConnexion, comptesJerome: COMPTES_BASE, comptesTitulaires: [], maintenant,
     journal: (e) => journal({ action: e.action, statut: e.statut, code: e.code, par_ou: e.par_ou }) });
+
+  /** « Refaire les cadres » de toute facture (B6a) : même service que l'écran et le script (base/factures-reperes-refaire.js), appelé dans ce processus par `executerAssistant`.
+   *  Réservé aux administrateurs (COMPTES_BASE), contrôlé par le service à chaque appel ; par le code seul (aucune IA, aucun coût). */
+  const refaireCadres = creerServiceRefaireCadres({ lireConfiguration, ouvrirConnexion, stockage, comptes: COMPTES_BASE, maintenant,
+    journal: (e) => journal({ action: e.action, statut: e.statut, code: e.code }) });
 
   /** Les suggestions de l'IA par le serveur (migration 090) : même porte que l'écran (base/suggestions-articles.js), appelée dans ce processus. Sans lecteur de secret : jamais lancées (« l'IA n'est pas réglée »). */
   const suggestions = creerServiceSuggestions({
@@ -2247,6 +2253,44 @@ export function creerAssistantAchats({
       phrase: n >= 1 ? `Lot annulé : ${n} facture(s) reviennent à leur état d'avant.` : 'Rien à annuler : ce lot est déjà annulé ou n\'existe pas.' };
   }
 
+  // ------------------------------------------------------------------ « Refaire les cadres » (B6a) : essayer, lancer. Administrateurs seuls (contrôlé par le service).
+  /** `controler` d'abord (compte autorisé), puis le service (voie nommée, administrateur, profil, OUI, nombres de l'essai). Ce que la base rend est une donnée (identifiants, mots, nombres). */
+  async function appelerRefaire(droit, { email, voie = 'assistant', profil, reserver }, demande) {
+    const e = await controler(email, droit);
+    try {
+      return await refaireCadres.executerAssistant({ voie, email: e, profil, ...(typeof reserver === 'function' ? { avantEcriture: reserver } : {}) }, demande);
+    } catch (err) {
+      if (err instanceof ErreurPorte) throw new ErreurAchats(err.message, err.code, err.details ?? undefined);
+      throw err;
+    }
+  }
+  /** Traduit SANS JUGER (le service juge, après l'identité) : plusieurs portées données = plusieurs clés (refus « demande invalide »). */
+  const porteeRefaire = ({ factureId, fournisseurId, toutLEspace, suite }) => ({
+    ...(factureId === undefined ? {} : { facture_id: factureId }), ...(fournisseurId === undefined ? {} : { fournisseur_id: fournisseurId }),
+    ...(toutLEspace === undefined ? {} : { tout_l_espace: toutLEspace }), ...(suite === undefined ? {} : { suite }),
+  });
+  const phraseRefaire = (r, essai) => {
+    const t = r.totaux ?? {};
+    if (r.message) return r.message;
+    const base = `${t.factures_vues ?? 0} facture(s) vue(s) : ${t.gagnes ?? 0} cadre(s) gagné(s), ${t.identiques ?? 0} identique(s), ${(t.deplaces_meme_rangee ?? 0) + (t.deplaces_autre_rangee ?? 0)} déplacé(s), ${t.perdus ?? 0} perdu(s), ${t.sans_pdf_lisible ?? 0} sans PDF lisible.`;
+    const suite = r.suite ? ` Encore ${r.reste} facture(s) : rappelle l'outil avec suite.` : '';
+    return essai ? `Essai : ${base} Rien n'a été écrit.${suite}` : `Fait : ${base} ${t.notes ?? 0} cadre(s) posé(s), ${t.archives ?? 0} archivé(s).${suite}`;
+  };
+  async function essayerRefaireCadres({ email, voie, profil, factureId, fournisseurId, toutLEspace, suite }) {
+    const r = await appelerRefaire('lire', { email, voie, profil }, { action: ACTION_REFAIRE_CADRES, niveau: 'essai', ...porteeRefaire({ factureId, fournisseurId, toutLEspace, suite }) });
+    return { ...r, phrase: phraseRefaire(r, true),
+      consigne: 'Annonce ces nombres à la personne. Pour poser les cadres GAGNÉS (aucun cadre existant ne bouge), demande-lui OUI puis lancer_refaire_cadres_achat. Déplacer ou retirer : une facture à la fois, avec les nombres de son essai.' };
+  }
+  async function lancerRefaireCadres({ email, voie, profil, reserver, factureId, fournisseurId, toutLEspace, suite, niveau, deplacesAnnonces, perdusAnnonces, confirmation }) {
+    const avecNombres = niveau === 'deplacer' || niveau === 'tout';
+    const r = await appelerRefaire('ecrire', { email, voie, profil, reserver }, {
+      action: ACTION_REFAIRE_CADRES, niveau: niveau ?? 'ajouter', ...porteeRefaire({ factureId, fournisseurId, toutLEspace, suite }),
+      ...(avecNombres ? { attendu: { deplaces: deplacesAnnonces, perdus: perdusAnnonces } } : {}),
+      ...(confirmation === undefined ? {} : { confirmation }),
+    });
+    return { ...r, phrase: phraseRefaire(r, false) };
+  }
+
   /** `lire_suggestions_articles_achat` (etape `etat`) et `lancer_suggestions_articles_achat` (`lancer` ou `continuer`) : la porte `suggestions_articles`, avec la voie et le profil de l'assistant. Ce que la base rend est une donnée. */
   async function suggestionsArticles({ email, voie = 'assistant', profil, etape, passeId }) {
     const e = await controler(email, etape === 'etat' ? 'lire' : 'ecrire');
@@ -2260,6 +2304,7 @@ export function creerAssistantAchats({
   }
 
   return { essayerOrdreTraitee, lancerOrdreTraitee, annulerOrdreTraitee, // 112 : l'ordre en bloc « Traitée » (Jérôme seul)
+    essayerRefaireCadres, lancerRefaireCadres, // B6a : refaire les cadres de toute facture (administrateurs seuls)
     choisirNatureArticle, suggestionsArticles, listerReglagesIa, lireEcartsLecture, changerCauseEcartLecture, lireErreursConnues, creerErreurConnue, rattacherEcartErreur, noterCorrectifErreur, classerErreurSansSuite, rouvrirErreur, acquitterEcartLecture, prendreEnCompteErreur, droitsDe, controler, listerFactures, lireFacture, listerChantiers, listerAgences, validerFacture, refuserFacture, rejeterFacture, annulerRejetFacture, saisirFactureMain, listerMemeFacturePossible, refuserMemeFacture, confirmerMemeFacture, trancherEcartSaisie, marquerTestFacture, demarquerTestFacture, relierChantier, lireAffectation, affecterLignes, creerAgence, verifierAjout, deposerFacture, listerHausses, deciderHausse, accepterHausses, listerSurcoutFournisseurs, listerNegociations, noterResultatNegociation,
     mettreANegocierFacture, noterContactNegociation, noterSuiviNegociation, accepterPrixFacture,
     corrigerFacture, corrigerLigne, ajouterLigneFacture, remettreValeurLue, lireCorrections,

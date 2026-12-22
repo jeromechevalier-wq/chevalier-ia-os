@@ -1,0 +1,430 @@
+// Module Achats (factures), B6a (22/12/2026) : « REFAIRE LES CADRES » de TOUTE facture déjà rangée. Priorité du propriétaire : « Je veux pouvoir améliorer les factures existantes dans
+// ma base. Je veux pas de verrou qui m'empêche de faire ça. » La cause réparée : le rattrapage ne savait reprendre qu'une facture sans aucun cadre.
+// UNE porte, commune à l'écran (route /action, action `achats_refaire_cadres_factures`), à l'assistant (deux outils, base/assistant-achats.js) et au lanceur sans écran
+// (outils/base/refaire-cadres-lot.mjs) : elle recalcule PAR LE CODE SEUL (aucune IA, aucun coût, aucun secret d'IA lu) les cadres jaunes d'une facture, quel que soit son état
+// (à traiter, agence choisie, rejetée, archivée, de test) et qu'elle ait déjà des cadres ou non, pour une facture, une liste, un fournisseur entier ou l'espace entier.
+// Toujours : la comparaison des cadres ACTIFS de la base avec ceux que le code poserait aujourd'hui (clé = nature + position de la ligne) :
+//   gagné (le code en rend un, la base n'en a pas), identique (même page, mêmes x, y, largeur, hauteur arrondis à 6 décimales), déplacé (même clé, autre cadre : « même rangée » si même page
+//   et écart de hauteur plus petit que la moitié de la hauteur du cadre d'avant, sinon « autre rangée »), perdu (la base en a un que le code ne rend plus). Le cadre du numéro de la facture
+//   (nature « facture ») est compté à part (`numero`). Les éco-contributions n'ont jamais de cadre de ligne : retirées des deux côtés.
+// Niveaux (liste fermée) : `essai` (défaut : transactions en LECTURE SEULE, rien d'écrit, aucune ligne de journal) ; `ajouter` (défaut de toute écriture : seuls les cadres GAGNÉS sont posés,
+// aucun cadre existant n'est archivé, déplacés et perdus sont seulement comptés, « gardes ») ; `deplacer` (gagnés + déplacés : la base archive l'ancien cadre de la même ligne) ; `tout` (la
+// liste entière, les perdus archivés, SEULEMENT si la liste du jour a au moins un cadre autre que celui du numéro). `deplacer` et `tout` exigent les nombres de l'essai (`attendu`) :
+// différents dans la transaction d'écriture = « essai_perime », rien d'écrit.
+// Écriture : la personne est contrôlée d'abord (porte, assistant : administrateurs seuls, COMPTES_BASE), puis la lecture des factures écrit sous SA voie (`robot_lecture`, « par où »
+// robot:lecture, la seule avec l'écran que la base laisse poser des cadres), dans UNE transaction : verrou de la facture (le même que la fonction de la base), lignes et cadres actifs
+// inchangés depuis la lecture, UN appel de `factures_noter_reperes`, UNE ligne de journal métier avec l'e-mail de la personne et « par où » elle a demandé. Aucune migration.
+// Rien ne se lance tout seul : ni à l'installation, ni par une routine, ni par un déclencheur. Aucun outil d'écran (décision du propriétaire).
+// Réservé à la maison qui a une base (RESERVEES_JEROME, .github/A-FAIRE.md) : absent de functions-plateforme/ (pas de dossier base/, pas de base de données).
+import { createHash, randomBytes } from 'node:crypto';
+import { creerAccesBase, ConfigurationAbsente, UTILISATEUR_ROBOT_LECTURE } from './porte-base.js';
+import { ErreurPorte } from './porte-requetes.js';
+import { lirePdf } from './lecture-factures/pdf.js';
+import { repererFacture } from './lecture-factures/reperes.js';
+import { noterReperesFacture, SQL_AUTRES_NUMEROS, facturesReperesInstalles, sansCadreDeNumero, NATURE_FACTURE, SQL_REPERES, SQL_LIGNES_POUR_REPERES } from './factures-reperes.js';
+import { SQL_MOTEUR, SQL_FACTURE_ET_SCAN } from './factures-reperes-rattrapage.js';
+import { MOTIF_ECO } from './lecture-factures/eco-contribution.js';
+import { emailDans } from '../securite/reglages-maison.js';
+import { lirePortee, lireSuite, choisirPage, refaireLot, PAGE_REFAIRE_MAX, PAGE_REFAIRE_ASSISTANT, BUDGET_REFAIRE_MS, MESSAGE_PORTEE_VIDE } from './factures-reperes-refaire-lot.js';
+
+export const ACTION_REFAIRE_CADRES = 'achats_refaire_cadres_factures';
+/** Le préfixe est le nom ENTIER de l'action : aucune autre action, table ni fonction n'est capturée. */
+export const PREFIXE_REFAIRE_CADRES = ACTION_REFAIRE_CADRES;
+export const NIVEAUX_REFAIRE = Object.freeze(['essai', 'ajouter', 'deplacer', 'tout']);
+export const NATURES_CADRES = Object.freeze(['ligne', 'bl', 'chantier', 'facture']);
+/** La voie d'ÉCRITURE (et des lectures d'une facture) : celle de la lecture des factures. Jamais une voie d'entrée HTTP. */
+export const ROBOT_REFAIRE = Object.freeze({ voie: 'robot_lecture', utilisateur: UTILISATEUR_ROBOT_LECTURE });
+/** « Par où » la personne a demandé (rangé dans le journal métier ; la base, elle, note robot:lecture). */
+export const PAR_OU_DEMANDE = Object.freeze({ navigateur: 'ecran', assistant_claude: 'assistant:claude', assistant_chatgpt: 'assistant:chatgpt', script: 'script' });
+const VOIES_ASSISTANT = Object.freeze(['assistant_claude', 'assistant_chatgpt']);
+const PROFILS_ECRITURE = Object.freeze(['ecriture', 'complet']);
+const PROFILS_LECTURE = Object.freeze(['lecture', 'ecriture', 'complet']);
+
+export const MESSAGES_REFAIRE = Object.freeze({
+  voie_refusee: 'Accès à la base refusé.',
+  reserve: 'Réservé à l\'administrateur.',
+  demande_invalide: 'Demande invalide.',
+  profil_insuffisant: 'Ton assistant est connecté en lecture seule : refaire les cadres demande l\'accès en écriture.',
+  confirmation_obligatoire: 'Demande d\'abord OUI à la personne, après lui avoir annoncé les nombres de l\'essai.',
+  une_facture: 'Déplacer ou retirer des cadres se fait UNE facture à la fois, avec les nombres de son essai.',
+  attendu_obligatoire: 'Déplacer ou retirer des cadres demande les nombres de l\'essai de cette facture.',
+  porte_non_branchee: 'La base n\'est pas encore branchée.',
+  base_injoignable: 'La base a un souci, réessaie dans un instant.',
+  moteur_n8n: 'La lecture des factures de cet espace n\'est pas faite par notre code : aucun cadre.',
+  table_absente: 'Les cadres ne sont pas installés dans cet espace.',
+  vide: MESSAGE_PORTEE_VIDE,
+});
+const refus = (statut, code) => new ErreurPorte(statut, code, MESSAGES_REFAIRE[code] ?? MESSAGES_REFAIRE.demande_invalide);
+const CLES_DEMANDE = Object.freeze(['action', 'facture_id', 'ids', 'fournisseur_id', 'tout_l_espace', 'suite', 'niveau', 'attendu', 'confirmation', 'lot']);
+/** L'identifiant d'un LOT : « par où », l'heure du départ, 8 caractères au hasard. Porté par chaque ligne de journal du lot et par le rapport : un lot se relit sans deviner par l'heure. */
+const RE_LOT = /^[a-z_:]{1,24}:\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z:[0-9a-f]{8}$/;
+export function nouveauLot(parOu, maintenant = Date.now) {
+  return `${parOu}:${new Date(maintenant()).toISOString()}:${randomBytes(4).toString('hex')}`;
+}
+export const lotValide = (lot) => typeof lot === 'string' && RE_LOT.test(lot);
+const RE_EMPREINTE = /^[0-9a-f]{16}$/;
+
+/** Les cadres ACTIFS d'une facture, avec la position de leur ligne (lecture seule). `ligne_active` = faux : la ligne a été remplacée (la base archive ces cadres à toute écriture). */
+export const SQL_CADRES_ACTIFS = 'select r.id::text as id, r.nature, l."position"::int as "position", r.page::int as page, r.x::float8 as x, r.y::float8 as y, '
+  + 'r.largeur::float8 as largeur, r.hauteur::float8 as hauteur, (l.archive_le is null) as ligne_active '
+  + 'from public.factures_reperes r join public.lignes_facture_lues l on l.id = r.ligne_id where r.facture_id = $1::uuid and r.archive_le is null order by r.nature, l."position", r.id';
+/** Le mot d'état de la facture, pour le rapport SEULEMENT (jamais une condition). */
+export const SQL_ETAT = 'select f.statut::text as statut, (f.archivee_le is not null) as archivee from public.factures f where f.id = $1::uuid';
+/** Le verrou de la facture : la MÊME clé que factures_noter_reperes (127) : deux lancements sur la même facture passent l'un après l'autre, le second voit les cadres du premier. */
+export const SQL_VERROU = "select pg_advisory_xact_lock(hashtextextended('factures_reperes:' || $1::text, 0))";
+export const SQL_JOURNAL = 'select public.journaliser_modification(\'factures\', $1::uuid, \'modification\', $2, null, $3::jsonb, $4::jsonb)';
+/** Des cadres d'une facture par leurs identifiants, ARCHIVÉS ou non (pour DÉFAIRE un lot : reposer une copie des cadres que le lot a archivés). */
+export const SQL_CADRES_PAR_IDS = 'select r.id::text as id, r.nature, l."position"::int as "position", r.page::int as page, r.x::float8 as x, r.y::float8 as y, '
+  + 'r.largeur::float8 as largeur, r.hauteur::float8 as hauteur, (l.archive_le is null) as ligne_active, (r.archive_le is not null) as archive '
+  + 'from public.factures_reperes r join public.lignes_facture_lues l on l.id = r.ligne_id where r.facture_id = $1::uuid and r.id = any($2::uuid[]) order by r.id';
+
+const RE_ECO = new RegExp(MOTIF_ECO, 'i');
+const r6 = (v) => Math.round(Number(v) * 1e6) / 1e6;
+const cleCadre = (c) => `${c.nature}|${Number(c.position)}`;
+const empreinteLignes = (lignes) => JSON.stringify(lignes.map((l) => [l.position, l.reference_fournisseur ?? null, l.designation ?? null, l.quantite ?? null, l.montant_ht ?? null, l.ajoutee_a_la_main === true]));
+const empreinteActifs = (actifs) => JSON.stringify(actifs.map((c) => c.id).sort());
+
+/** Deux cadres à la même place (ce que compare la base, 127:158, une fois arrondis à 6 décimales). */
+export function memePlace(a, b) {
+  return Number(a.page) === Number(b.page) && ['x', 'y', 'largeur', 'hauteur'].every((k) => r6(a[k]) === r6(b[k]));
+}
+
+/**
+ * Classe les cadres (fonction pure) : `actifs` (ceux de la base) et `nouveaux` (ceux du code d'aujourd'hui), mêmes natures des deux côtés. Clé = nature + position ; pour une même clé
+ * dans `nouveaux`, le dernier compte (comme la fonction de la base). Rend les LISTES { gagnes, identiques, deplaces_meme_rangee, deplaces_autre_rangee, perdus } (cadres du code, sauf
+ * `perdus` : cadres de la base).
+ */
+export function classerCadres(actifs, nouveaux) {
+  const A = new Map((Array.isArray(actifs) ? actifs : []).map((c) => [cleCadre(c), c]));
+  const N = new Map((Array.isArray(nouveaux) ? nouveaux : []).map((c) => [cleCadre(c), c]));
+  const sortie = { gagnes: [], identiques: [], deplaces_meme_rangee: [], deplaces_autre_rangee: [], perdus: [] };
+  for (const [k, c] of N) {
+    const a = A.get(k);
+    if (!a) sortie.gagnes.push(c);
+    else if (memePlace(a, c)) sortie.identiques.push(c);
+    else if (Number(a.page) === Number(c.page) && Math.abs(Number(c.y) - Number(a.y)) < Number(a.hauteur) / 2) sortie.deplaces_meme_rangee.push(c);
+    else sortie.deplaces_autre_rangee.push(c);
+  }
+  for (const [k, a] of A) if (!N.has(k)) sortie.perdus.push(a);
+  return sortie;
+}
+/** Les cinq NOMBRES de la comparaison (fonction pure, critère A3). */
+export function comparerCadres(actifs, nouveaux) {
+  return Object.fromEntries(Object.entries(classerCadres(actifs, nouveaux)).map(([k, v]) => [k, v.length]));
+}
+/** Le mot du cadre du numéro de la facture : gagne | identique | deplace | perdu | aucun. */
+export function motNumero(classes) {
+  if (classes.gagnes.length) return 'gagne';
+  if (classes.deplaces_meme_rangee.length || classes.deplaces_autre_rangee.length) return 'deplace';
+  if (classes.identiques.length) return 'identique';
+  if (classes.perdus.length) return 'perdu';
+  return 'aucun';
+}
+/** Compte des cadres par nature (les quatre natures, toujours). */
+export function parNature(cadres) {
+  const o = Object.fromEntries(NATURES_CADRES.map((n) => [n, 0]));
+  for (const c of cadres ?? []) if (Object.hasOwn(o, c.nature)) o[c.nature] += 1;
+  return o;
+}
+const ETATS = Object.freeze({ a_valider: 'a_traiter', acceptee: 'agence_choisie', refusee: 'rejetee' });
+const motEtat = (e) => (e?.archivee ? 'archivee' : ETATS[e?.statut] ?? 'inconnu');
+
+/** Un arrêt DANS une transaction (tout est annulé) : rendu comme un mot de la ligne, jamais comme une erreur du lot. */
+class ArretFacture extends Error { constructor(mot, plus = {}) { super(mot); this.mot = mot; this.plus = plus; } }
+
+const fige = (c) => (c ? { page: Number(c.page), x: r6(c.x), y: r6(c.y), largeur: r6(c.largeur), hauteur: r6(c.hauteur) } : null);
+/**
+ * Le DÉTAIL de la comparaison, cadre par cadre (fonction pure) : pour chaque cadre gagné, déplacé ou perdu, sa nature, la position de sa ligne, sa classe, le cadre d'avant et le cadre
+ * proposé (page et fractions de page ; aucun texte de la facture). Les identiques n'y sont pas. `vivants` : les cadres actifs comparés ; `classes` : { hors, numero } de classerCadres.
+ */
+export function detailCadres(vivants, classes) {
+  const A = new Map((vivants ?? []).map((c) => [cleCadre(c), c]));
+  const sortie = [];
+  for (const g of [classes.hors, classes.numero]) {
+    for (const [classe, liste] of [['gagne', g.gagnes], ['deplace_meme_rangee', g.deplaces_meme_rangee], ['deplace_autre_rangee', g.deplaces_autre_rangee]]) {
+      for (const c of liste) sortie.push({ nature: c.nature, position: Number(c.position), classe, avant: fige(A.get(cleCadre(c))), apres: fige(c) });
+    }
+    for (const a of g.perdus) sortie.push({ nature: a.nature, position: Number(a.position), classe: 'perdu', avant: fige(a), apres: null });
+  }
+  return sortie.sort((p, q) => p.nature.localeCompare(q.nature) || p.position - q.position || p.classe.localeCompare(q.classe));
+}
+/** L'empreinte du détail (16 caractères) : l'essai la donne, l'écriture la recalcule ; différente = « essai_perime », rien d'écrit. */
+export const empreinteDetail = (detail) => createHash('sha256').update(JSON.stringify(detail)).digest('hex').slice(0, 16);
+const differences = (a, b) => { const B = new Set(b); return a.filter((x) => !B.has(x)).sort(); };
+
+/**
+ * Refait les cadres d'UNE facture. Ne contrôle PAS la personne : l'appelant (service ou lanceur) l'a fait avant.
+ * { acces, config, stockage, factureId, niveau, attendu { gagnes?, deplaces, perdus, empreinte? }, qui, parOu, lot, avecDetail, lirePositions, reperer }
+ * Rend une ligne : { lecture (mot), etat, avant, gagnes, identiques, deplaces_meme_rangee, deplaces_autre_rangee, perdus, numero, empreinte?, detail?, gardes?, raison?,
+ *   et, une fois écrite : notes, archives, apres, lot, poses (identifiants des cadres posés), archives_ids (identifiants des cadres archivés) }.
+ * Une exception = erreur inattendue (base injoignable…).
+ */
+export async function refaireCadresFacture({ acces, config, stockage, factureId, niveau = 'essai', attendu = null, qui, parOu, lot = null, avecDetail = true,
+  lirePositions = (octets) => lirePdf(octets, { positions: true }), reperer = repererFacture }) {
+  if (!NIVEAUX_REFAIRE.includes(niveau)) throw new TypeError('refaireCadresFacture : niveau inconnu');
+  // 1. Lecture seule, voie de la lecture des factures.
+  let avant;
+  try {
+    avant = await acces.dansTransaction(config, ROBOT_REFAIRE, true, async (cx) => {
+      if (!(await facturesReperesInstalles(cx))) return { lecture: 'table_absente' };
+      const scan = (await cx.interroger(SQL_FACTURE_ET_SCAN, [factureId])).rows[0];
+      if (!scan) return { lecture: 'introuvable' };
+      const etat = motEtat((await cx.interroger(SQL_ETAT, [factureId])).rows[0]);
+      const actifs = (await cx.interroger(SQL_CADRES_ACTIFS, [factureId])).rows;
+      if (!scan.fichier_path || !scan.extraction || typeof scan.extraction !== 'object') return { lecture: 'sans_scan', etat, actifs };
+      const lignes = (await cx.interroger(SQL_LIGNES_POUR_REPERES, [factureId])).rows;
+      const numeroConnu = (await cx.interroger(SQL_REPERES.nature_facture, []))?.rows?.[0]?.connue === true;
+      // Les numéros des autres factures du même fichier, lus SANS rattrapage : une panne ou un délai ne se remplace jamais par « aucun » (la règle poserait des cadres faux) ;
+      // la facture n'est pas touchée et sort « non traitée », avec sa raison.
+      let autresNumeros;
+      try {
+        autresNumeros = ((await cx.interroger(SQL_AUTRES_NUMEROS, [scan.fichier_path, factureId]))?.rows ?? []).map((x) => x?.numero).filter((x) => typeof x === 'string' && x.trim()).slice(0, 200);
+      } catch { throw new ArretFacture('non_traitee', { raison: 'autres_numeros', etat, actifs }); }
+      return { scan, etat, actifs, lignes, numeroConnu, autresNumeros };
+    });
+  } catch (e) {
+    if (!(e instanceof ArretFacture)) throw e;
+    avant = { lecture: e.mot, raison: e.plus.raison, etat: e.plus.etat, actifs: e.plus.actifs };
+  }
+  const base = { etat: avant.etat ?? 'inconnu', avant: parNature((avant.actifs ?? []).filter((c) => c.ligne_active !== false)) };
+  if (avant.lecture) return { ...base, lecture: avant.lecture, ...(avant.raison ? { raison: avant.raison } : {}) };
+  const lignes = avant.lignes.filter((l) => !l.ajoutee_a_la_main);
+  if (!lignes.length) return { ...base, lecture: 'sans_lignes' };
+  const eco = new Set(lignes.filter((l) => typeof l.designation === 'string' && RE_ECO.test(l.designation)).map((l) => Number(l.position)));
+  const pasEco = (c) => !(c.nature === 'ligne' && eco.has(Number(c.position)));
+
+  // 2. Hors transaction : le PDF lu avec ses positions, puis la règle de repérage (le code seul).
+  let pages = null;
+  try {
+    const f = stockage && typeof stockage.lire === 'function' ? await stockage.lire(config.bucket, `factures/${avant.scan.fichier_path}`) : null;
+    if (f?.contenu?.length) {
+      const lu = await lirePositions(new Uint8Array(f.contenu));
+      pages = Array.isArray(lu?.pages_positionnees) && lu.pages_positionnees.length === lu.pages ? lu.pages_positionnees : null;
+      // Un PDF scanné (aucun mot placé sur aucune page) n'a pas de positions : comme un PDF illisible, rien n'est touché.
+      if (pages && !pages.some((page) => Array.isArray(page) && page.some((rang) => (Array.isArray(rang) ? rang.length > 0 : Boolean(rang))))) pages = null;
+    }
+  } catch { pages = null; }
+  if (!pages) return { ...base, lecture: 'pdf_sans_positions' };   // rien d'écrit, RIEN d'archivé : les cadres d'avant (même posés par l'IA) restent
+  let liste;
+  try {
+    liste = reperer({ pages, lignes, bons: avant.scan.extraction?.bons ?? [], extraction: avant.scan.extraction, autresNumeros: avant.autresNumeros ?? [] });
+    if (!Array.isArray(liste)) liste = [];
+  } catch { return { ...base, lecture: 'regle_en_panne' }; }   // une règle qui plante ne retire jamais un cadre
+
+  // 3. La comparaison. Ce que le code rangerait VRAIMENT : sans éco-contribution, sans le cadre du numéro si la base ne connaît pas cette nature.
+  const rangeables = liste.filter((c) => NATURES_CADRES.includes(c?.nature) && pasEco(c) && (c.nature !== NATURE_FACTURE || avant.numeroConnu));
+  const comparer = (actifs) => {
+    const vivants = actifs.filter((c) => c.ligne_active !== false && pasEco(c));
+    const hors = classerCadres(vivants.filter((c) => c.nature !== NATURE_FACTURE), rangeables.filter((c) => c.nature !== NATURE_FACTURE));
+    const numero = classerCadres(vivants.filter((c) => c.nature === NATURE_FACTURE), rangeables.filter((c) => c.nature === NATURE_FACTURE));
+    return { hors, numero, vivants };
+  };
+  const nombres = ({ hors, numero }) => ({
+    gagnes: hors.gagnes.length, identiques: hors.identiques.length, deplaces_meme_rangee: hors.deplaces_meme_rangee.length,
+    deplaces_autre_rangee: hors.deplaces_autre_rangee.length, perdus: hors.perdus.length, numero: motNumero(numero),
+  });
+  const classes = comparer(avant.actifs);
+  const detail = detailCadres(classes.vivants, classes);
+  const chiffres = { ...base, ...nombres(classes), empreinte: empreinteDetail(detail), ...(avecDetail ? { detail } : {}) };
+  const deplaces = (c) => [...c.hors.deplaces_meme_rangee, ...c.hors.deplaces_autre_rangee, ...c.numero.deplaces_meme_rangee, ...c.numero.deplaces_autre_rangee];
+  const aEnvoyer = (c) => {
+    if (niveau === 'tout') return rangeables;
+    const gagnes = [...c.hors.gagnes, ...c.numero.gagnes];
+    return niveau === 'deplacer' ? [...gagnes, ...deplaces(c)] : gagnes;
+  };
+  const rienAFaire = (c) => (niveau === 'tout'
+    ? !c.hors.gagnes.length && !c.hors.perdus.length && !c.numero.gagnes.length && !c.numero.perdus.length && !deplaces(c).length
+    : !aEnvoyer(c).length);
+  // À l'essai, `a_ecrire` dit si le niveau « ajouter » poserait quelque chose.
+  if (niveau === 'essai') return { ...chiffres, lecture: 'essai', a_ecrire: aEnvoyer(classes).length > 0 };
+  const gardes = niveau === 'ajouter' ? { gardes: { deplaces: chiffres.deplaces_meme_rangee + chiffres.deplaces_autre_rangee, perdus: chiffres.perdus } } : {};
+  if (niveau === 'tout' && !sansCadreDeNumero(rangeables).length) return { ...chiffres, ...gardes, lecture: 'rien_de_sur' };   // rien d'archivé
+  if (rienAFaire(classes)) return { ...chiffres, ...gardes, lecture: 'rien_a_faire' };
+
+  // 4. L'écriture : UNE transaction, voie de la lecture des factures, la facture verrouillée et revérifiée.
+  try {
+    const ecrit = await acces.dansTransaction(config, ROBOT_REFAIRE, false, async (cx) => {
+      await cx.interroger(SQL_VERROU, [factureId]);
+      const lignesApres = (await cx.interroger(SQL_LIGNES_POUR_REPERES, [factureId])).rows.filter((l) => !l.ajoutee_a_la_main);
+      if (empreinteLignes(lignesApres) !== empreinteLignes(lignes)) throw new ArretFacture('facture_changee');
+      const actifsApres = (await cx.interroger(SQL_CADRES_ACTIFS, [factureId])).rows;
+      if (empreinteActifs(actifsApres) !== empreinteActifs(avant.actifs)) throw new ArretFacture('essai_perime');
+      const c = comparer(actifsApres);
+      if (attendu) {
+        const x = nombres(c);
+        const memes = x.deplaces_meme_rangee + x.deplaces_autre_rangee === Number(attendu.deplaces) && x.perdus === Number(attendu.perdus)
+          && (attendu.gagnes === undefined || attendu.gagnes === null || x.gagnes === Number(attendu.gagnes))
+          && (attendu.empreinte === undefined || attendu.empreinte === null || empreinteDetail(detailCadres(c.vivants, c)) === attendu.empreinte);
+        if (!memes) throw new ArretFacture('essai_perime');
+      }
+      const r = await noterReperesFacture(cx, factureId, aEnvoyer(c), { remplacer: niveau === 'tout', strict: true });
+      const rangs = (await cx.interroger(SQL_CADRES_ACTIFS, [factureId])).rows;
+      const apres = parNature(rangs.filter((x) => x.ligne_active !== false));
+      // L'historique : les identifiants des cadres POSÉS et ARCHIVÉS par cet appel (différence des cadres actifs avant / après, dans la même transaction, sous le verrou) et le lot.
+      // Avec le journal automatique de la table des cadres (ligne complète de chaque cadre posé ou archivé), l'avant / après se retrouve sans deviner par l'heure.
+      const poses = differences(rangs.map((x) => x.id), actifsApres.map((x) => x.id));
+      const archivesIds = differences(actifsApres.map((x) => x.id), rangs.map((x) => x.id));
+      const n = nombres(c);
+      await cx.interroger(SQL_JOURNAL, [factureId, qui,
+        JSON.stringify({ cadres: chiffres.avant, actifs_ids: actifsApres.map((x) => x.id).sort() }),
+        JSON.stringify({ quoi: 'cadres refaits', demandee_par_ou: parOu, niveau, lot, gagnes: n.gagnes, deplaces: n.deplaces_meme_rangee + n.deplaces_autre_rangee,
+          perdus: n.perdus, identiques: n.identiques, numero: n.numero, notes: r.notes, archives: r.archives, cadres: apres, poses, archives_ids: archivesIds })]);
+      return { notes: r.notes, archives: r.archives, apres, lot, poses, archives_ids: archivesIds };
+    });
+    return { ...chiffres, ...gardes, lecture: 'rangee', ...ecrit };
+  } catch (e) {
+    if (e instanceof ArretFacture) return { ...chiffres, ...gardes, lecture: e.mot };
+    throw e;
+  }
+}
+
+/**
+ * DÉFAIRE ce qu'un lot a écrit sur UNE facture (le lanceur, `--defaire <rapport du lot>`). `poses` et `archivesIds` : les identifiants que le lot a rangés (journal et rapport).
+ * Les cadres posés par le lot sont archivés ; une COPIE des cadres qu'il a archivés est reposée (un cadre archivé ne se désarchive pas : son historique reste) ; les autres cadres
+ * actifs restent à leur place (la base les archive et les recrée à l'identique : mode « remplacer »). Refus, rien d'écrit : un cadre posé par le lot n'est plus actif (quelqu'un est passé
+ * après : « deja_change ») ; un cadre à reposer est introuvable ou n'est plus archivé (« facture_changee »). Un cadre archivé dont la ligne a été remplacée ne se repose pas (`sans_ligne`). `ecrire` faux = ESSAI (lecture seule, rien d'écrit).
+ * Rend { lecture: essai_defaire | defaite | deja_change | facture_changee | rien_a_faire, a_archiver, a_reposer, notes?, archives?, poses?, archives_ids? }.
+ */
+export async function defaireCadresFacture({ acces, config, factureId, poses, archivesIds, ecrire = false, qui, parOu, lot, lotDefait }) {
+  if (!Array.isArray(poses) || !Array.isArray(archivesIds)) throw new TypeError('defaireCadresFacture : identifiants absents');
+  try {
+    return await acces.dansTransaction(config, ROBOT_REFAIRE, !ecrire, async (cx) => {
+      if (ecrire) await cx.interroger(SQL_VERROU, [factureId]);
+      const actifs = (await cx.interroger(SQL_CADRES_ACTIFS, [factureId])).rows;
+      const ids = new Set(actifs.map((c) => c.id));
+      if (poses.some((id) => !ids.has(id))) throw new ArretFacture('deja_change');
+      const anciens = archivesIds.length ? (await cx.interroger(SQL_CADRES_PAR_IDS, [factureId, archivesIds])).rows : [];
+      if (anciens.length !== archivesIds.length || anciens.some((c) => c.archive !== true)) throw new ArretFacture('facture_changee');
+      // Un cadre archivé parce que SA LIGNE avait été remplacée ne se repose pas (la ligne n'existe plus) : compté à part.
+      const reposables = anciens.filter((c) => c.ligne_active !== false);
+      const aGarder = actifs.filter((c) => c.ligne_active !== false && !poses.includes(c.id));
+      const nombresDefaire = { a_archiver: poses.length, a_reposer: reposables.length, sans_ligne: anciens.length - reposables.length };
+      if (!poses.length && !reposables.length) return { lecture: 'rien_a_faire', ...nombresDefaire };
+      if (!ecrire) return { lecture: 'essai_defaire', ...nombresDefaire };
+      const forme = (c) => ({ nature: c.nature, position: Number(c.position), ...fige(c) });
+      const r = await noterReperesFacture(cx, factureId, [...aGarder, ...reposables].map(forme), { remplacer: true, strict: true });
+      const rangs = (await cx.interroger(SQL_CADRES_ACTIFS, [factureId])).rows;
+      const nouveaux = differences(rangs.map((x) => x.id), actifs.map((x) => x.id));
+      const archives = differences(actifs.map((x) => x.id), rangs.map((x) => x.id));
+      await cx.interroger(SQL_JOURNAL, [factureId, qui,
+        JSON.stringify({ cadres: parNature(actifs.filter((c) => c.ligne_active !== false)), actifs_ids: actifs.map((x) => x.id).sort() }),
+        JSON.stringify({ quoi: 'cadres remis comme avant le lot', demandee_par_ou: parOu, lot, lot_defait: lotDefait, notes: r.notes, archives: r.archives,
+          cadres: parNature(rangs.filter((x) => x.ligne_active !== false)), poses: nouveaux, archives_ids: archives })]);
+      return { lecture: 'defaite', ...nombresDefaire, notes: r.notes, archives: r.archives, lot, poses: nouveaux, archives_ids: archives };
+    });
+  } catch (e) {
+    if (e instanceof ArretFacture) return { lecture: e.mot, a_archiver: poses.length, a_reposer: archivesIds.length };
+    throw e;
+  }
+}
+
+/**
+ * Le service (porte et assistant). Tout est injecté : lireConfiguration, ouvrirConnexion, stockage ({ lire }), comptes (les administrateurs : COMPTES_BASE), maintenant, journal,
+ * lirePositions, reperer (tests). Rend { prefixe, ecranSeulement: true, actions, executer(appelant, demande) [écran], executerAssistant(appelant, demande) [assistant, dans ce processus] }.
+ * Demande : { action, facture_id | ids | fournisseur_id | tout_l_espace, suite?, niveau?, attendu? { gagnes?, deplaces, perdus }, confirmation? (assistant) }.
+ */
+export function creerServiceRefaireCadres({ lireConfiguration, ouvrirConnexion, stockage = null, comptes = [], maintenant = Date.now, journal = () => {}, lirePositions, reperer,
+  budgetMs = BUDGET_REFAIRE_MS }) {
+  const acces = creerAccesBase({ ouvrirConnexion, maintenant });
+  const email = (appelant) => (typeof appelant?.email === 'string' ? appelant.email.trim().toLowerCase() : '');
+  async function administrateur(appelant) {
+    const e = email(appelant);
+    if (!e.includes('@')) throw refus(403, 'reserve');
+    let ok = false;
+    try { ok = (await emailDans(comptes, e, 'normalisee')) === true; } catch { ok = false; }   // liste illisible = personne
+    if (!ok) throw refus(403, 'reserve');
+    return e;
+  }
+  /** La forme de la demande (APRÈS la personne). */
+  function forme(d, assistant) {
+    if (!d || typeof d !== 'object' || Array.isArray(d) || d.action !== ACTION_REFAIRE_CADRES) throw refus(400, 'demande_invalide');
+    if (Object.keys(d).some((k) => !CLES_DEMANDE.includes(k)) || (!assistant && d.confirmation !== undefined)) throw refus(400, 'demande_invalide');
+    const niveau = d.niveau === undefined ? 'essai' : d.niveau;
+    if (!NIVEAUX_REFAIRE.includes(niveau)) throw refus(400, 'demande_invalide');
+    const p = lirePortee(d);
+    if (p.erreur) throw refus(400, 'demande_invalide');
+    const s = lireSuite(d.suite);
+    if (s.erreur) throw refus(400, 'demande_invalide');
+    let attendu = null;
+    if (niveau === 'deplacer' || niveau === 'tout') {
+      if (p.portee.genre !== 'facture') throw refus(400, 'une_facture');
+      const a = d.attendu;
+      const entier = (v) => Number.isInteger(v) && v >= 0;
+      if (!a || typeof a !== 'object' || Array.isArray(a) || !entier(a.deplaces) || !entier(a.perdus) || (a.gagnes !== undefined && !entier(a.gagnes))
+        || (a.empreinte !== undefined && !(typeof a.empreinte === 'string' && RE_EMPREINTE.test(a.empreinte)))
+        || Object.keys(a).some((k) => !['gagnes', 'deplaces', 'perdus', 'empreinte'].includes(k))) throw refus(400, 'attendu_obligatoire');
+      attendu = { deplaces: a.deplaces, perdus: a.perdus, ...(a.gagnes === undefined ? {} : { gagnes: a.gagnes }), ...(a.empreinte === undefined ? {} : { empreinte: a.empreinte }) };
+    } else if (d.attendu !== undefined) throw refus(400, 'demande_invalide');
+    if (d.lot !== undefined && !lotValide(d.lot)) throw refus(400, 'demande_invalide');
+    if (assistant && niveau !== 'essai' && d.confirmation !== 'OUI') throw refus(400, 'confirmation_obligatoire');
+    return { niveau, portee: p.portee, suite: s.suite, texteSuite: d.suite ?? null, attendu, lot: d.lot ?? null };
+  }
+  async function configuration() {
+    try { return await lireConfiguration(); } catch (e) { throw refus(503, e instanceof ConfigurationAbsente ? 'porte_non_branchee' : 'base_injoignable'); }
+  }
+  const traduire = (e) => (e instanceof ErreurPorte ? e : refus(503, 'base_injoignable'));
+
+  /** Le travail commun, une fois la personne et la demande contrôlées. `lecteur` = la voie de l'appelant (la sélection lit les fiches des fournisseurs, comme l'écran). */
+  async function travailler({ lecteur, qui, parOu, f, taille = PAGE_REFAIRE_MAX }) {
+    const config = await configuration();
+    // Le lot : repris de l'appel précédent (pages suivantes du même lancement) ou nouveau. Rendu dans la réponse, rangé dans chaque ligne de journal.
+    const lot = f.lot ?? nouveauLot(parOu, maintenant);
+    let choisie;
+    const r = await refaireLot({
+      suiteDepart: f.texteSuite, budgetMs, maintenant,
+      choisir: async () => acces.dansTransaction(config, lecteur, true, async (cx) => {
+        if ((await cx.interroger(SQL_MOTEUR)).rows[0]?.moteur !== 'notre_code') { choisie = 'moteur_n8n'; return { ids: [], suite: null, reste: 0 }; }
+        if (!(await facturesReperesInstalles(cx))) { choisie = 'table_absente'; return { ids: [], suite: null, reste: 0 }; }
+        return choisirPage(cx, f.portee, f.suite, taille);
+      }),
+      // Le détail cadre par cadre (avant → proposé) : pour UNE facture seulement (la réponse d'une page entière resterait trop longue) ; l'empreinte, toujours.
+      faire: (factureId) => refaireCadresFacture({ acces, config, stockage, factureId, niveau: f.niveau, attendu: f.attendu, qui, parOu, lot, avecDetail: f.portee.genre === 'facture',
+        lirePositions, reperer }),
+    });
+    const arret = choisie ?? r.arret;
+    return { ok: true, niveau: f.niveau, portee: f.portee.genre, lot, arret, ...(MESSAGES_REFAIRE[arret] ? { message: MESSAGES_REFAIRE[arret] } : {}), ...(r.code ? { code: r.code } : {}),
+      ...(r.coupe ? { coupe: r.coupe } : {}), lignes: r.lignes, totaux: r.totaux, suite: r.suite, reste: r.reste };
+  }
+
+  async function executer(appelant, demande) {
+    const debut = maintenant();
+    const noter = (statut, code) => journal({ evenement: 'refaire_cadres', action: ACTION_REFAIRE_CADRES, statut, ...(code ? { code: String(code).slice(0, 40) } : {}), dureeMs: maintenant() - debut });
+    try {
+      // EN PREMIER : la voie et la personne, avant la forme de la demande, la configuration et la base.
+      if (appelant?.voie !== 'navigateur') throw refus(403, 'voie_refusee');
+      const qui = await administrateur(appelant);
+      if (appelant?.aBlanc === true) throw refus(400, 'demande_invalide');   // pas d'essai à blanc de la porte : l'essai est le niveau « essai »
+      const f = forme(demande, false);
+      const r = await travailler({ lecteur: { voie: 'navigateur', utilisateur: qui }, qui, parOu: PAR_OU_DEMANDE.navigateur, f });
+      noter('ok', r.arret);
+      return r;
+    } catch (e) {
+      const erreur = traduire(e);
+      noter(erreur.statut >= 500 ? 'erreur' : 'refus', erreur.code);
+      throw erreur;
+    }
+  }
+
+  async function executerAssistant(appelant, demande) {
+    const debut = maintenant();
+    const noter = (statut, code) => journal({ evenement: 'refaire_cadres', action: ACTION_REFAIRE_CADRES, statut, ...(code ? { code: String(code).slice(0, 40) } : {}), dureeMs: maintenant() - debut });
+    try {
+      if (!VOIES_ASSISTANT.includes(appelant?.voie)) throw refus(403, 'voie_refusee');   // l'assistant sans nom, n8n, les robots, l'écran : refusés
+      const qui = await administrateur(appelant);
+      if (appelant?.aBlanc === true) throw refus(400, 'demande_invalide');
+      const niveauDemande = demande && typeof demande === 'object' && demande.niveau !== undefined ? demande.niveau : 'essai';
+      if (!(niveauDemande === 'essai' ? PROFILS_LECTURE : PROFILS_ECRITURE).includes(appelant?.profil)) throw refus(403, 'profil_insuffisant');
+      const f = forme(demande, true);
+      if (f.niveau !== 'essai' && typeof appelant?.avantEcriture === 'function') await appelant.avantEcriture();   // plafonds du jeton : après tous les contrôles, avant la base
+      const r = await travailler({ lecteur: { voie: appelant.voie, utilisateur: qui }, qui, parOu: PAR_OU_DEMANDE[appelant.voie], f, taille: PAGE_REFAIRE_ASSISTANT });
+      noter('ok', r.arret);
+      return r;
+    } catch (e) {
+      const erreur = traduire(e);
+      noter(erreur.statut >= 500 ? 'erreur' : 'refus', erreur.code);
+      throw erreur;
+    }
+  }
+
+  return { prefixe: PREFIXE_REFAIRE_CADRES, ecranSeulement: true, actions: Object.freeze([ACTION_REFAIRE_CADRES]), executer, executerAssistant };
+}
