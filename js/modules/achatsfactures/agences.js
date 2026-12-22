@@ -289,10 +289,14 @@ export function agenceParLeDepot(extraction, agences, { villesParSiret = null } 
  * Les phrases d'une agence trouvée (ou non) par le logiciel : UN seul endroit, lu par l'assistant (AD3) et par l'écran (AD4). Jamais de prénom.
  * Rend { phrase (courte, sous la case), bulle (l'explication) } ; une raison inconnue : null.
  */
+/** Longueur maximale de la ville imprimée dans une phrase ou une bulle. */
+export const VILLE_PHRASE_MAX = 60;
 export function phrasesAgenceTrouvee(raison, preuve) {
   const p = preuve && typeof preuve === 'object' ? preuve : {};
-  const ville = textePreuve(p.ville) ?? 'cette ville';
-  const lieu = [textePreuve(p.code_postal), textePreuve(p.ville)].filter(Boolean).join(' ') || 'une adresse illisible';
+  // La ville imprimée, bornée à 60 caractères dans les phrases (relecture du 22/12) : une phrase sous une case reste courte.
+  const villeCourte = (v) => { const x = textePreuve(v); return x ? Array.from(x).slice(0, VILLE_PHRASE_MAX).join('').trim() : null; };
+  const ville = villeCourte(p.ville) ?? 'cette ville';
+  const lieu = [textePreuve(p.code_postal), villeCourte(p.ville)].filter(Boolean).join(' ') || 'une adresse illisible';
   const changer = 'Tu peux la changer : ton choix passe toujours avant.';
   switch (raison) {
     case 'depot_une_agence': return { phrase: 'Trouvée par le logiciel d’après l’adresse du dépôt',

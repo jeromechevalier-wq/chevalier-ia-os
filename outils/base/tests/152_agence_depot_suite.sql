@@ -231,6 +231,27 @@ begin
   perform pg_temp.egal(pg_temp.refus(f, pg_temp.id('A1'), 'depot_une_agence', pg_temp.depot('04000', 'Ville A')), 'voie_refusee', 'AD3-16 : l''écran ne propose pas');
 end $$;
 
+-- ------------------------------------------------------------------ AD3-17 bis : l'humain a le dernier mot : une facture rejetée (refuser) ou rouverte sort de la vue
+select pg_temp.devant('espace-a', 'alice@exemple.test');
+do $$
+declare f uuid := pg_temp.fa('AD317r', pg_temp.siren_de('A')); g uuid := pg_temp.fa('AD317o', pg_temp.siren_de('A')); h uuid := pg_temp.fa('AD317t', pg_temp.siren_de('A'));
+begin
+  perform pg_temp.devant('espace-a', 'robot:regles', 'robot:regles');
+  perform pg_temp.prop(f, pg_temp.id('A1'), 'depot_une_agence', pg_temp.depot('04000', 'Ville A'));
+  perform pg_temp.prop(g, pg_temp.id('A1'), 'depot_une_agence', pg_temp.depot('04000', 'Ville A'));
+  perform pg_temp.prop(h, pg_temp.id('A1'), 'depot_une_agence', pg_temp.depot('04000', 'Ville A'));
+  perform pg_temp.devant('espace-a', 'alice@exemple.test', 'ecran');
+  perform pg_temp.egal((select count(*)::int from public.factures_agence_trouvee t where t.facture_id in (f, g, h)), 3, 'AD3-17 bis : trois factures à traiter, trois agences trouvées');
+  perform public.decider_facture(f, 'refuser', null, null, 'Pas pour nous', null, current_setting('app.utilisateur'));
+  perform public.decider_facture(g, 'accepter', pg_temp.id('A2'), null, null, null, current_setting('app.utilisateur'));
+  perform public.rouvrir_facture(g, 'Erreur d''agence', current_setting('app.utilisateur'), null);
+  perform pg_temp.egal((select count(*)::int from public.factures_agence_trouvee t where t.facture_id = f), 0, 'AD3-17 bis : une facture refusée n''est plus « trouvée par le logiciel »');
+  perform pg_temp.egal((select count(*)::int from public.factures_agence_trouvee t where t.facture_id = g), 0, 'AD3-17 bis : une facture rouverte non plus');
+  perform pg_temp.egal((select count(*)::int from public.factures_agence_trouvee t where t.facture_id = h), 1, 'AD3-17 bis : une facture à traiter reste');
+  perform pg_temp.egal((select count(*)::int from public.propositions_ia p where p.objet_cle in (f::text, g::text) and p.case_code = 'agence' and p.raison is not null), 2,
+    'AD3-17 bis : les propositions restent rangées (rien n''est supprimé)');
+end $$;
+
 -- ------------------------------------------------------------------ R : rejeu, factures_cases_ia intacte, retour arrière réel, aucune donnée touchée
 reset role;
 select pg_temp.entrer('espace-a', 'migration');

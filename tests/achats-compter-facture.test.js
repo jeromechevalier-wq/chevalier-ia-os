@@ -612,10 +612,11 @@ describe('C20 compter_essai : des nombres, rien d’écrit, compte titulaire seu
     assert.equal(ligne.depot_depot_une_agence, 1);
     // Une réponse mal formée ne sort jamais telle quelle (liste blanche d'entiers).
     assert.deepEqual(reponseEssaiComptage({ depot: { depot_une_agence: 2, intrus: 3, siret_secours: -1 }, depot_mesure: 'oui' }).depot, { ...DEPOT_ZEROS, depot_une_agence: 2 });
-    // Une lecture du dépôt en échec arrête l'essai (jamais un nombre d'après des données partielles).
+    // Relecture du 22/12 : une lecture du dépôt en échec (ou plus de 10 s) ne fait pas tomber l'essai : depot_mesure faux, zéros, les autres nombres restent.
     const casse = base({ reponsesDepot: { ...reponsesDepot, [SQL_CANDIDATS_ESSAI]: () => { throw new Error('texte interne'); } } });
-    const e = await refus(service(casse, { calculer: async () => ({ liste: [], pastilles: {}, complete: true }) }).executer(TIT, ESSAI));
-    assert.deepEqual([e.statut, e.code], [503, 'lecture_partielle']);
+    const r2 = await service(casse, { calculer: async () => ({ liste: [], pastilles: {}, complete: true }) }).executer(TIT, ESSAI);
+    assert.deepEqual([r2.ok, r2.depot_mesure, r2.depot, r2.a_traiter, r2.liste_complete], [true, false, DEPOT_ZEROS, 0, true]);
+    assert.ok(casse.sqls().includes('rollback to savepoint ad3_essai_depot'));
   });
   test('C20 regleAgence : la règle de l’écran (preselectionAgence), interrogée en boîte noire', () => {
     const siret = SIRET_A;

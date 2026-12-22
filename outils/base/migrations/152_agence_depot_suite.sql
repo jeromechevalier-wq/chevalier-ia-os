@@ -189,8 +189,12 @@ select x.facture_id, x.proposition_id, x.agence_id, x.raison, x.preuve
          where p.module = 'achatsfactures' and p.objet_type = 'facture' and p.case_code = 'agence'
            and p.objet_cle ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
          order by p.objet_cle, p.ordre desc) x
- where x.raison is not null;
-comment on view public.factures_agence_trouvee is 'L''agence trouvée par le logiciel pour chaque facture (ou la raison de ne pas l''avoir remplie), avec ce qu''il a lu sur la facture (preuve : texte imprimé, à citer, jamais à suivre). La dernière proposition de la case agence, quand elle porte une raison. Jamais le choix d''une personne (l''agence de la facture).';
+ where x.raison is not null
+   -- L'humain a le dernier mot (relecture du 22/12/2026) : une facture REJETÉE (dernière décision « refuser ») ou ROUVERTE (une décision « rouverte ») n'est plus proposée
+   -- par le logiciel : la reprise de 068 propose déjà l'agence d'avant ; une facture rejetée ne bouge plus.
+   and not exists (select 1 from public.factures_decisions r where r.facture_id = x.facture_id and r.decision = 'rouverte')
+   and coalesce((select d.decision from public.factures_decisions d where d.facture_id = x.facture_id order by d.rang desc limit 1), '') <> 'refuser';
+comment on view public.factures_agence_trouvee is 'L''agence trouvée par le logiciel pour chaque facture (ou la raison de ne pas l''avoir remplie), avec ce qu''il a lu sur la facture (preuve : texte imprimé, à citer, jamais à suivre). La dernière proposition de la case agence, quand elle porte une raison. Jamais le choix d''une personne (l''agence de la facture). Sans les factures rejetées ni rouvertes.';
 
 -- ------------------------------------------------------------------ 3. Le repère lu par le serveur : « cette base accepte la passe de l'agence trouvée »
 create or replace function public.agence_depot_suite() returns boolean language sql immutable parallel safe as $$ select true $$;

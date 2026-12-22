@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
   AGENCES_PAR_PASSAGE, BUDGET_AGENCES_MS, TOUR_AGENCES_MS, SQL_AGENCES_INSTALLEES, SQL_CANDIDATS_PASSE, SQL_CANDIDATS_ESSAI, SQL_DEPOTS_PAR_SIRET, SQL_PROPOSER,
-  SQL_DEPOT_MESURABLE, SQL_CODE_POSTAL_AGENCE, sqlAgences, creerPasseAgences, mesurerAgencesEssai, declencheurDe, CLES_ESSAI_DEPOT,
+  SQL_DEPOT_MESURABLE, SQL_CODE_POSTAL_AGENCE, sqlAgences, creerPasseAgences, mesurerAgencesEssai, mesurerAgencesEssaiBorne, declencheurDe, CLES_ESSAI_DEPOT, REFUS_DURABLES,
 } from '../functions/src/base/agence-depot.js';
 import { villeComparable as villeComparableLecture, codesPostauxDe } from '../functions/src/base/lecture-factures/moteur.js';
 import { memeVille, villeComparable, lieuDeAdresse, RAISONS_AGENCE } from '../js/modules/achatsfactures/agences.js';
@@ -140,9 +140,13 @@ describe('AD3 : la passe de l’agence trouvée', () => {
     // Refus durable : la facture n'est plus reprise par cette instance (elle ne bloque pas les autres).
     await p.passer({});
     assert.ok(b.requetes.filter(([s]) => s === SQL_CANDIDATS_PASSE).at(-1)[1][3].includes(fid(1)));
-    // Panne de la base : rien, jamais d'exception.
+    // Panne de la base : rien d'écrit, jamais d'exception, une ligne de journal « lecture_en_echec » (un code, aucune valeur).
     const casse = fausseBase({ panne: true });
-    assert.equal((await creerPasseAgences({ acces: casse.acces, robot: ROBOT }).passer({})).etat, 'erreur');
+    const jc = [];
+    assert.equal((await creerPasseAgences({ acces: casse.acces, robot: ROBOT, journal: (e) => jc.push(e) }).passer({})).etat, 'erreur');
+    assert.deepEqual(jc.map((e) => [e.action, e.statut, e.code]), [['agences_depot', 'erreur', 'lecture_en_echec']]);
+    // Refus durables : aussi les refus de forme et l'agence désactivée (même refus à chaque passage sinon).
+    for (const r of ['preuve_invalide', 'raison_invalide', 'declencheur_invalide', 'agence_inactive', 'proposition_figee']) assert.ok(REFUS_DURABLES.includes(r), r);
     // La routine : à côté de rattraperCases, avant relierLignes et la lecture ; voie du robot des règles ; try/catch.
     const source = lire('functions/src/base/lecture-courrier.js');
     assert.match(source, /await rattraperCases\(config, debut\);\n\s*await proposerAgences\(config\);\n\s*await relierLignes\(config, debut\);/);
@@ -182,7 +186,6 @@ describe('AD3 : la passe de l’agence trouvée', () => {
     await creerPasseAgences({ acces: b.acces, robot: ROBOT }).passer({});
     assert.deepEqual(b.props.map((x) => [x.facture_id, x.raison]), [[fid(2), 'siret_secours']]);
     assert.deepEqual(b.props[0].preuve, { regle: 1, siret: SIRET });
-    assert.match(SQL_CANDIDATS_PASSE, /c\.depot_cherche/);
     assert.match(SQL_CANDIDATS_PASSE.replace(/\s+/g, ' '), /s\.extraction \? 'depot'/);
   });
 
@@ -257,7 +260,10 @@ describe('AD3 : la passe de l’agence trouvée', () => {
     assert.equal(bilan.examinees, 0); assert.equal(b.ecritures(), 0);
     const sql = SQL_CANDIDATS_PASSE.replace(/\s+/g, ' ');
     assert.match(sql, /r\.decision = 'rouverte'/);
-    assert.match(sql, /st\.decision not in \('accepter', 'refuser'\)/);
+    assert.match(sql, /order by d\.rang desc limit 1\), ''\) not in \('accepter', 'refuser'\)/);
+    // Relecture du 22/12 : les filtres sur la facture passent AVANT le scan affiché ; le fournisseur n'est calculé que pour les lignes rendues.
+    assert.ok(sql.indexOf('i.id > $2::uuid') < sql.indexOf("s.extraction ? 'depot'"));
+    assert.match(SQL_DEPOTS_PAR_SIRET.replace(/\s+/g, ' '), /where \(i\.fournisseur_id = any\(\$1::uuid\[\]\) or i\.etablissement_id in .* or i\.fournisseur_siren in /);
     assert.match(sql, /i\.archive_le is null/);
   });
 
@@ -292,6 +298,24 @@ describe('AD3 : la passe de l’agence trouvée', () => {
     const sansCp = fausseBase({ factures: jeu(), agences: AGENCES, codePostal: false });
     await mesurerAgencesEssai(sansCp.cx);
     assert.ok(sansCp.requetes.some(([s]) => s === sqlAgences(false)) && !sansCp.requetes.some(([s]) => s === sqlAgences(true)));
+    // Essai BORNÉ : une erreur ou un dépassement des 10 s rendent « non mesuré » sans faire tomber l'essai ; le délai de chaque requête est remis comme avant.
+    const borne = (cx0, opts) => mesurerAgencesEssaiBorne({ interroger: async (sql, v) => {
+      if (/^(savepoint|release|rollback to|set local)/.test(sql)) { sqlsBorne.push(sql); return { rows: [] }; }
+      if (/current_setting\('statement_timeout'\)/.test(sql)) return { rows: [{ v: '0' }] };
+      if (/set_config\('statement_timeout'/.test(sql)) { sqlsBorne.push(`remis ${v[0]}`); return { rows: [] }; }
+      return cx0.interroger(sql, v);
+    } }, opts);
+    let sqlsBorne = [];
+    const ok = await borne(fausseBase({ factures: jeu(), agences: AGENCES }).cx);
+    assert.equal(ok.mesure, true);
+    assert.deepEqual(sqlsBorne, ['savepoint ad3_essai_depot', 'set local statement_timeout = 10000', 'release savepoint ad3_essai_depot', 'remis 0']);
+    sqlsBorne = [];
+    const ko = await borne(fausseBase({ panne: true }).cx);
+    assert.deepEqual([ko.mesure, ko.raison, ko.comptes.depot_une_agence], [false, 'erreur', 0]);
+    assert.ok(sqlsBorne.includes('rollback to savepoint ad3_essai_depot'));
+    const horloge = { t: 0 };
+    const lent = await borne(fausseBase({ factures: jeu(), agences: AGENCES, horloge, coutRequeteMs: 6_000 }).cx, { maintenant: () => horloge.t });
+    assert.deepEqual([lent.mesure, lent.raison], [false, 'delai']);
     const vieille = fausseBase({ mesurable: false });
     assert.deepEqual(await mesurerAgencesEssai(vieille.cx), { mesure: false, comptes: Object.fromEntries(CLES_ESSAI_DEPOT.map((k) => [k, 0])) });
   });

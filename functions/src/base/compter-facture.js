@@ -21,7 +21,7 @@ import { passeLesControles, pourquoiPasEncore } from '../../partage/achats-pasti
 import { alerteNomFournisseur } from '../../partage/achats-decision.js';
 import { preselectionAgence } from '../../partage/achats-agences.js';
 import { identiteDestinataire, IDENTITE_ILLISIBLE } from '../../partage/achats-identite.js';
-import { mesurerAgencesEssai, CLES_ESSAI_DEPOT } from './agence-depot.js';
+import { mesurerAgencesEssaiBorne, CLES_ESSAI_DEPOT } from './agence-depot.js';
 
 export const FONCTION_COMPTER = 'factures_compter';
 export const FONCTION_INTERRUPTEUR = 'sans_validation_actif';
@@ -228,8 +228,8 @@ export async function compterEssai(cx, cat, { identite, calculer = calculerParDe
   if (pannes.size) throw new ErreurLecturePartielle([...pannes].sort().join(', '));
   // AD3 (critère 11) : ce que la passe de l'agence trouvée rangerait, par raison, avec les MÊMES lectures et la MÊME règle que la passe (agence-depot.js) : le scan affiché,
   // les agences du fournisseur de la facture (avec leur code postal si 149 est installée), les villes vues pour chaque SIRET. Lecture seule ; marche sans 149 ni 152.
-  let depot;
-  try { depot = await mesurerAgencesEssai(cx); } catch { throw new ErreurLecturePartielle('depot'); }
+  // Relecture du 22/12 : une erreur ou plus de 10 s ne font jamais tomber l'essai : depot_mesure faux, les autres nombres restent.
+  const depot = await mesurerAgencesEssaiBorne(cx);
   const liste = Array.isArray(calcul?.liste) ? calcul.liste : [];
   const complete = calcul?.complete === true;
   const vides = () => Object.fromEntries(REGLES_AGENCE.map((k) => [k, 0]));

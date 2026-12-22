@@ -358,6 +358,10 @@ describe('AD3 : agence trouvée par le dépôt', () => {
     for (const r of AD3.RAISONS_AGENCE) expect(AD3.phrasesAgenceTrouvee(r, { code_postal: '04000', ville: 'Ville A', regle: 2 })?.phrase.length > 0).toBe(true)
     expect(AD3.phrasesAgenceTrouvee('inconnue', null)).toBe(null)
     expect(AD3.phrasesAgenceTrouvee('depot_sans_agence', { code_postal: '04000', ville: 'Ville A' }).phrase).toBe('Aucune agence à Ville A')
+    // La ville imprimée est bornée à 60 caractères dans les phrases et les bulles.
+    const longue = AD3.phrasesAgenceTrouvee('depot_sans_agence', { code_postal: '04000', ville: 'V'.repeat(200) })
+    expect(longue.phrase).toBe('Aucune agence à ' + 'V'.repeat(60))
+    expect(longue.bulle.includes('V'.repeat(61))).toBe(false)
   })
 
   test('AD3-3 le dépôt avant le SIRET', () => {

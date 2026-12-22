@@ -20,7 +20,9 @@ export const TOUR_AGENCES_MS = 30 * 60_000;
 /** Mémoire des refus durables d'une instance (au-delà, on oublie tout : la passe reprendra ces factures une fois). */
 const REFUS_DURABLES_MAX = 5_000;
 /** Les refus de la porte qui ne changeront pas au passage suivant : la facture n'est plus reprise par cette instance. */
-export const REFUS_DURABLES = Object.freeze(['case_non_attendue', 'proposition_figee', 'deja_choisie_par_une_personne', 'facture_rejetee', 'facture_introuvable', 'voie_refusee']);
+export const REFUS_DURABLES = Object.freeze(['case_non_attendue', 'proposition_figee', 'deja_choisie_par_une_personne', 'facture_rejetee', 'facture_introuvable', 'voie_refusee',
+  // Relecture du 22/12 : un calcul refusé pour sa forme ou une agence désactivée redonnerait le même refus à chaque passage.
+  'preuve_invalide', 'raison_invalide', 'declencheur_invalide', 'agence_inactive']);
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const CODE = /^[a-z][a-z0-9_]{0,39}$/;
@@ -38,23 +40,29 @@ export const SQL_CODE_POSTAL_AGENCE = "select exists (select 1 from pg_attribute
  * L'analyse est celle du SCAN AFFICHÉ (scan_affiche_facture, 074), réduite à ce que la règle lit : le dépôt et le SIRET, le SIREN et l'adresse du fournisseur.
  * `avecExamen` (passe, 149 installée) : la facture a-t-elle déjà une ligne de la case agence avec une raison ?
  */
-const candidats = (avecExamen) => 'select i.id as facture_id, public.fournisseur_facture_ia(i.id) as fournisseur_id, s.source_nom, '
-  + '(jsonb_typeof(s.extraction) = \'object\' and s.extraction ? \'depot\') as depot_cherche, '
-  + 'jsonb_build_object(\'depot\', s.extraction -> \'depot\', \'fournisseur\', jsonb_build_object(\'siret\', s.extraction #> \'{fournisseur,siret}\', '
-  + '\'siren\', s.extraction #> \'{fournisseur,siren}\', \'adresse\', s.extraction #> \'{fournisseur,adresse}\')) as extraction'
-  + (avecExamen ? ', exists (select 1 from public.propositions_ia p where p.module = \'achatsfactures\' and p.objet_type = \'facture\' and p.objet_cle = i.id::text '
-    + 'and p.case_code = \'agence\' and p.raison is not null) as examinee' : '')
-  + ' from public.factures_identite i'
-  + ' left join lateral (select d.decision from public.factures_decisions d where d.facture_id = i.id order by d.rang desc limit 1) st on true'
-  + ' left join lateral (select s0.extraction, s0.source_nom from public.scan_affiche_facture(i.id) s0) s on true'
-  + ' where i.archive_le is null and (st.decision is null or st.decision not in (\'accepter\', \'refuser\'))'
+// Une facture « à traiter » : ni archivée, ni acceptée ni rejetée (dernière décision), ni rouverte. Conditions sur la seule facture : posées AVANT le scan affiché.
+const A_TRAITER = 'i.archive_le is null'
+  + ' and coalesce((select d.decision from public.factures_decisions d where d.facture_id = i.id order by d.rang desc limit 1), \'\') not in (\'accepter\', \'refuser\')'
   + ' and not exists (select 1 from public.factures_decisions r where r.facture_id = i.id and r.decision = \'rouverte\')';
-/** La passe : $1 combien, $2 curseur (id >), $3 déjà examinées ou non, $4 factures à ne plus reprendre (refus durables de cette instance). */
-export const SQL_CANDIDATS_PASSE = `select c.facture_id, c.fournisseur_id, c.source_nom, c.extraction, c.examinee from (${candidats(true)}) c `
-  + 'where c.depot_cherche and c.examinee = $3::boolean and ($2::uuid is null or c.facture_id > $2::uuid) and c.facture_id::text <> all($4::text[]) '
-  + 'order by c.facture_id limit $1::integer';
-/** L'essai : toutes les factures à traiter (celles sans la clé « depot » sont comptées à part). */
-export const SQL_CANDIDATS_ESSAI = `select c.facture_id, c.fournisseur_id, c.depot_cherche, c.extraction from (${candidats(false)}) c order by c.facture_id`;
+const EXAMINEE = 'exists (select 1 from public.propositions_ia p where p.module = \'achatsfactures\' and p.objet_type = \'facture\' and p.objet_cle = i.id::text '
+  + 'and p.case_code = \'agence\' and p.raison is not null)';
+const REDUITE = 'jsonb_build_object(\'depot\', s.extraction -> \'depot\', \'fournisseur\', jsonb_build_object(\'siret\', s.extraction #> \'{fournisseur,siret}\', '
+  + '\'siren\', s.extraction #> \'{fournisseur,siren}\', \'adresse\', s.extraction #> \'{fournisseur,adresse}\'))';
+/**
+ * La passe : $1 combien, $2 curseur (id >), $3 déjà examinées ou non, $4 factures à ne plus reprendre (refus durables de cette instance). Relecture du 22/12 : les filtres sur la
+ * facture (curseur, à traiter, examinée) passent AVANT le scan affiché, parcourus dans l'ordre de la clé primaire et arrêtés à $1 ; le fournisseur n'est calculé que pour les lignes
+ * rendues.
+ */
+export const SQL_CANDIDATS_PASSE = `select i.id as facture_id, public.fournisseur_facture_ia(i.id) as fournisseur_id, s.source_nom, ${REDUITE} as extraction, $3::boolean as examinee `
+  + 'from public.factures_identite i cross join lateral (select s0.extraction, s0.source_nom from public.scan_affiche_facture(i.id) s0) s '
+  + `where ($2::uuid is null or i.id > $2::uuid) and i.id::text <> all($4::text[]) and ${A_TRAITER} and (${EXAMINEE}) = $3::boolean `
+  + 'and jsonb_typeof(s.extraction) = \'object\' and s.extraction ? \'depot\' '
+  + 'order by i.id limit $1::integer';
+/** L'essai : toutes les factures à traiter (celles sans la clé « depot » sont comptées à part). Lecture unique, à la demande. */
+export const SQL_CANDIDATS_ESSAI = 'select i.id as facture_id, public.fournisseur_facture_ia(i.id) as fournisseur_id, '
+  + `(jsonb_typeof(s.extraction) = 'object' and s.extraction ? 'depot') as depot_cherche, ${REDUITE} as extraction `
+  + 'from public.factures_identite i left join lateral (select s0.extraction, s0.source_nom from public.scan_affiche_facture(i.id) s0) s on true '
+  + `where ${A_TRAITER} order by i.id`;
 /** Les agences des fournisseurs donnés, avec le SIREN de leur fournisseur (et le code postal quand 149 est installée). */
 export const sqlAgences = (avecCodePostal) => `select e.id, e.fournisseur_id, e.siret, e.ville, ${avecCodePostal ? 'e.code_postal' : 'null::text as code_postal'}, e.actif, e.fusionne_dans, `
   + 'f.siren as fournisseur_siren from public.etablissements_fournisseur e left join public.fournisseurs f on f.id = e.fournisseur_id '
@@ -67,7 +75,10 @@ export const SQL_DEPOTS_PAR_SIRET = 'select x.fournisseur_id, x.siret, x.code_po
   + 'select public.fournisseur_facture_ia(i.id) as fournisseur_id, regexp_replace(coalesce(s.extraction #>> \'{fournisseur,siret}\', \'\'), \'\\D\', \'\', \'g\') as siret, '
   + 's.extraction #>> \'{depot,code_postal}\' as code_postal, s.extraction #>> \'{depot,ville}\' as ville '
   + 'from public.factures_identite i join lateral (select s0.extraction from public.scan_affiche_facture(i.id) s0) s on true '
-  + 'where jsonb_typeof(s.extraction -> \'depot\') = \'object\') x '
+  // Relecture du 22/12 : d'abord les seules factures qui PEUVENT être de ces fournisseurs (même règle que fournisseur_facture_ia : l'agence, le fournisseur, le SIREN), puis le scan.
+  + 'where (i.fournisseur_id = any($1::uuid[]) or i.etablissement_id in (select e.id from public.etablissements_fournisseur e where e.fournisseur_id = any($1::uuid[])) '
+  + 'or i.fournisseur_siren in (select f.siren from public.fournisseurs f where f.id = any($1::uuid[]) and f.siren is not null)) '
+  + 'and jsonb_typeof(s.extraction -> \'depot\') = \'object\') x '
   + 'where x.fournisseur_id = any($1::uuid[]) and char_length(x.siret) = 14';
 /** LA porte d'écriture (149, 152). La seule fonction de la base que cette passe appelle pour écrire. */
 export const SQL_PROPOSER = 'select public.proposer_agence_facture($1::uuid, $2::uuid, $3::text, $4::jsonb, $5::text) as r';
@@ -117,14 +128,47 @@ export const CLES_ESSAI_DEPOT = Object.freeze([...RAISONS_AGENCE, 'sans_depot_lu
  * L'ESSAI CHIFFRÉ (lecture seule, dans la transaction de l'essai) : pour chaque facture à traiter, la raison que la passe rangerait. Mêmes lectures, même règle que la passe.
  * Rend { mesure: true, comptes: { <raison>: n, sans_depot_lu: n } }, ou { mesure: false } si la base n'a pas les fonctions de 074 et 104. Une erreur de la base remonte.
  */
-export async function mesurerAgencesEssai(cx) {
+/** Plafond de l'essai pour la règle du dépôt (relecture du 22/12) : au-delà, l'essai rend ses autres nombres avec depot_mesure faux. */
+export const DELAI_ESSAI_DEPOT_MS = 10_000;
+
+/**
+ * L'essai de la règle du dépôt, BORNÉ : dans un point de sauvegarde, chaque requête limitée à 10 s (statement_timeout local, remis comme avant ensuite) et le tout à 10 s.
+ * Une erreur ou un dépassement ne fait jamais tomber l'essai : { mesure: false, comptes à zéro, raison: 'erreur' | 'delai' }.
+ */
+export async function mesurerAgencesEssaiBorne(cx, { delaiMs = DELAI_ESSAI_DEPOT_MS, maintenant = Date.now } = {}) {
+  const zeros = Object.fromEntries(CLES_ESSAI_DEPOT.map((k) => [k, 0]));
+  const debut = maintenant();
+  let avant = null;
+  try {
+    avant = (await lignes(cx, "select current_setting('statement_timeout') as v", []))[0]?.v ?? null;
+    await cx.interroger('savepoint ad3_essai_depot');
+  } catch { return { mesure: false, comptes: zeros, raison: 'erreur' }; }
+  try {
+    await cx.interroger(`set local statement_timeout = ${Math.max(1, Math.floor(delaiMs))}`);
+    const r = await mesurerAgencesEssai(cx, { finAu: debut + delaiMs, maintenant });
+    await cx.interroger('release savepoint ad3_essai_depot');
+    return r;
+  } catch (e) {
+    try { await cx.interroger('rollback to savepoint ad3_essai_depot'); await cx.interroger('release savepoint ad3_essai_depot'); } catch { /* transaction perdue : l'appelant le verra */ }
+    return { mesure: false, comptes: zeros, raison: e instanceof DelaiEssaiDepasse || e?.code === '57014' ? 'delai' : 'erreur' };
+  } finally {
+    if (typeof avant === 'string' && /^[0-9a-z ]{1,20}$/i.test(avant)) { try { await cx.interroger('select set_config(\'statement_timeout\', $1, true)', [avant]); } catch { /* sans effet */ } }
+  }
+}
+class DelaiEssaiDepasse extends Error {}
+
+export async function mesurerAgencesEssai(cx, { finAu = Infinity, maintenant = Date.now } = {}) {
+  const temps = () => { if (maintenant() > finAu) throw new DelaiEssaiDepasse('delai'); };
   const comptes = Object.fromEntries(CLES_ESSAI_DEPOT.map((k) => [k, 0]));
   if ((await lignes(cx, SQL_DEPOT_MESURABLE, []))[0]?.ok !== true) return { mesure: false, comptes };
   const avecCodePostal = (await lignes(cx, SQL_CODE_POSTAL_AGENCE, []))[0]?.oui === true;
+  temps();
   const factures = await lignes(cx, SQL_CANDIDATS_ESSAI, []);
+  temps();
   const cherchees = factures.filter((f) => f.depot_cherche === true);
   comptes.sans_depot_lu = factures.length - cherchees.length;
   const donnees = await lireDonneesAgences(cx, cherchees, { avecCodePostal });
+  temps();
   for (const f of cherchees) {
     const r = resultatAgence(f, donnees);
     if (Object.hasOwn(comptes, r?.raison)) comptes[r.raison] += 1;
@@ -158,7 +202,9 @@ export function creerPasseAgences({ acces, robot, maintenant = Date.now, journal
         return { neuves, tour, tourDu, tous, donnees: tous.length ? await lireDonneesAgences(cx, tous, { avecCodePostal: true }) : null };
       });
     } catch {
-      return { ...bilan, etat: 'erreur' };   // base injoignable ou en panne : rien, le passage suivant réessaie
+      // Base injoignable ou en panne : rien d'écrit, une ligne de journal (un code, jamais une valeur), le passage suivant réessaie.
+      journal({ action: 'agences_depot', statut: 'erreur', code: 'lecture_en_echec', dureeMs: maintenant() - debut });
+      return { ...bilan, etat: 'erreur' };
     }
     if (!lu) return { ...bilan, etat: 'non_installee' };
     if (lu.tourDu) dernierTour = debut;
