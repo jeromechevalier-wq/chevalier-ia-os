@@ -50,6 +50,9 @@ begin
        -- 108 (exception nommée) : affectations_reparties n'a PAS de journal automatique : c'est un résultat calculé, refait par la base à chaque changement ; la source
        -- journalisée est affectations_achats (le journal recopierait chaque rangée pour rien).
        and r.relname <> 'affectations_reparties'
+       -- 137 (exception nommée) : carnets_hausses et carnets_hausses_lignes n'ont PAS de journal automatique : ce sont des résultats calculés, refaits par la base à
+       -- chaque changement d'une facture ; les sources journalisées sont les factures, leurs lignes et negociations_references (qui, elle, garde son journal).
+       and r.relname <> all (array['carnets_hausses', 'carnets_hausses_lignes'])
        -- 138 (exceptions nommées) : factures_controles n'a PAS de journal automatique (la fonction d'écriture journalise elle-même chaque changement de pastille ; un recalcul sans
        -- changement ne doit pas écrire au journal) ; factures_controles_a_refaire non plus (registre technique : chaque écriture de facture est déjà au journal).
        and r.relname not in ('factures_controles', 'factures_controles_a_refaire')
