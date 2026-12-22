@@ -39,7 +39,7 @@ import { resteACategoriser } from '../../partage/achats-affectation-logique.js';
 import { CATEGORIES_AFFECTATION, MESSAGES_AFFECTATION, MESSAGE_AFFECTATION_PAS_INSTALLEE, MOTS_ETAPE, motCategorie } from '../../partage/achats-affectation-mots.js';
 import { analyserRequete, sqlLecture, sqlCompte, sqlRpc, resultatRpc, cheminObjet, encoderChemin, LIMITE_MAX } from './porte-requetes.js';
 import { ErreurConnexionBase } from './cloudsql.js';
-import { controlerFacture, alertesAffichees, problemeLecture, sirenDe, tvaUeDe, avecSirenAffiche, synthese, candidatsContenu, cleNomFournisseur, cleDoublon, numeroNormalise } from '../../partage/achats-controles.js';
+import { controlerFacture, alertesAffichees, problemeLecture, sirenDe, tvaUeDe, avecSirenAffiche, synthese, candidatsContenu, cleNomFournisseur, cleDoublon, numeroNormalise, numerosDe } from '../../partage/achats-controles.js';
 import { PHRASES_AVERTISSEMENTS, MESSAGE_CORRECTION_PAS_INSTALLEE } from './achats-correction.js';
 import { construireCorps, corpsLiaison, motifValide, alerteNomFournisseur, offreLiaison, MOTIF_MIN, MOTIF_MAX } from '../../partage/achats-decision.js';
 import { chantierAcceptable, phraseChantierFerme, agencesProposables, sirenDeAgence, agenceEffective, verifierChampsAgence, corpsCreationAgence } from '../../partage/achats-agences.js';
@@ -737,13 +737,20 @@ export function creerAssistantAchats({
     if (!siren && (!ue || !cleNomFournisseur(f.fournisseur))) return [];
     const parFournisseur = siren ? [['fournisseur_siren', `eq.${siren}`]] : [['fournisseur', motifNomExact(f.fournisseur)]];
     const colonnes = siren ? COLONNES_LIEES : [...COLONNES_LIEES, 'extraction'];
-    const parCles = cle.numero ? [[['numero_normalise', `eq.${cle.numero}`]], [['numero_normalise', 'is.null']]] : [[['montant_ttc', `eq.${cle.ttc}`], ['date_facture', `eq.${cle.date}`]]];
+    // CO-21 (relecture Fable) : une lecture par numéro de la facture (sa clé, puis son numéro affiché s'il diffère), puis la lecture « clé vide » ; comme lectures-page.js.
+    // Limite : une voisine dont seul le numéro AFFICHÉ correspond (clé = un autre numéro, non vide) n'est pas atteinte par un filtre sur `numero_normalise` (docs/modules-achats.md).
+    const numeros = cle.numero ? numerosDe(f, f.extraction_erreur ? null : f.extraction) : [];
+    const parNumero = cle.numero ? [cle.numero, ...numeros.filter((n) => n !== cle.numero)].map((n) => [['numero_normalise', `eq.${n}`]]) : [];
+    const parCles = cle.numero ? [...parNumero, [['numero_normalise', 'is.null']]] : [[['montant_ttc', `eq.${cle.ttc}`], ['date_facture', `eq.${cle.date}`]]];
+    const vide = cle.numero ? parCles.length - 1 : -1;
     let lignes = [];
     for (const [i, parCle] of parCles.entries()) {
       const r = await lire('factures', { colonnes, filtres: [...parFournisseur, ...parCle, ['id', `neq.${f.id}`]], tri: ['id'], limite: LIMITE_HISTORIQUE });
       if (r.lignes.length >= LIMITE_HISTORIQUE) return null;
-      lignes = lignes.concat(i === 0 ? r.lignes : r.lignes.filter((a) => !a.numero_normalise && numeroNormalise(a.numero) === cle.numero));
+      lignes = lignes.concat(i !== vide ? r.lignes : r.lignes.filter((a) => !a.numero_normalise && numeros.includes(numeroNormalise(a.numero))));
     }
+    const vus = new Set();
+    lignes = lignes.filter((a) => (vus.has(a.id) ? false : (vus.add(a.id), true)));
     if (!siren) {
       lignes = lignes.filter((a) => !a.fournisseur_siren && cleNomFournisseur(a.fournisseur) === cleNomFournisseur(f.fournisseur) && [ue, null].includes(tvaUeDe(a.extraction) ?? null)).map(({ extraction: e, ...a }) => (tvaUeDe(e) ? { ...a, tva_ue: ue } : a));
     }
@@ -1094,7 +1101,9 @@ export function creerAssistantAchats({
       // Contrôles 1 (22/12/2026) : les marques « obligatoire manquant » (manque), « contrôle non fait » (nonFait : panne, pas_lue, reglage) et « même cause » (suit : la ligne qui porte le point),
       // sinon l'assistant ne distingue pas un contrôle non fait d'une information pas obligatoire (deux gris).
       controles: controles.map((c) => ({ id: c.id, titre: c.titre, etat: c.etat, phrase: c.phrase, ...(c.autreFactureId ? { autreFactureId: c.autreFactureId } : {}),
-        ...(c.manque ? { manque: true } : {}), ...(c.nonFait ? { nonFait: c.nonFait } : {}), ...(c.suit ? { suit: c.suit } : {}) })),
+        ...(c.manque ? { manque: true } : {}), ...(c.nonFait ? { nonFait: c.nonFait } : {}), ...(c.suit ? { suit: c.suit } : {}),
+        // Relecture Fable : la raison d'une panne (l'ancienne phrase, passée dans la bulle ⓘ de l'écran).
+        ...(c.nonFait === 'panne' && typeof c.bulle === 'string' ? { raison: c.bulle } : {}) })),
       synthese: synthese(controles),
       alertes: alertesAffichees(controles),
       // 051 : les lignes au-dessus du prix de référence (négocié ou accepté) de leur article ; liste vide si rien ne dépasse (ou sans la migration 051).

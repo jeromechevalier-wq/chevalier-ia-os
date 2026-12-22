@@ -2,7 +2,7 @@
 // Une seule vérité : on appelle exactement `controlerFacture` (celle de l'écran Examiner) ; aucune règle n'est recopiée ici.
 // Les factures « liées » (doublon, IBAN du fournisseur) sont retrouvées dans la liste COMPLÈTE déjà chargée, avec les mêmes règles que l'écran Examiner.
 import { pointsAffiches, controlerFacture, factureDeFournisseurEssai, problemeLecture, sirenDe, PHRASE_PANNE, PHRASE_PAS_ENCORE_LUE, tvaUeDe, candidatsContenu, cleNomFournisseur, ibansReconnusDe, cleDoublon, numerosDe, ttcDateDeVoisine } from './controles.js';
-import { TEXTES_NON_FACTURE } from './logique.js';
+import { TEXTES_NON_FACTURE, lecturePasFinie } from './logique.js';
 
 /** Nombre maximal de factures lues pour le même fournisseur : au-delà, l'historique est incomplet (contrôles « indisponibles », jamais verts). */
 export const LIMITE_HISTORIQUE = 500;
@@ -16,7 +16,7 @@ const TEXTE_LIGNES_NON_VERIFIEES = 'Lignes non vérifiées dans la liste : ouvre
 
 /** Niveau et phrase d'après les contrôles de l'Examiner (Contrôles 1, 22/12/2026, « obligatoire ou non ») :
  *  1. au moins un point orange ou rouge (IBAN compris) → `danger` ;
- *  2. sinon, au moins un contrôle non fait (`nonFait`) → `neutre` (tiret gris), `nonFait` recopié, texte : « Facture pas encore lue », « Contrôle non fait : recharge la page » ou la phrase du réglage ;
+ *  2. sinon, au moins un contrôle non fait (`nonFait`) → `neutre` (tiret gris), `nonFait` recopié, texte : « Facture pas encore lue » (lecture différée) ou la phrase du problème (« PDF trop gros : non lu »…), « Contrôle non fait : recharge la page » ou la phrase du réglage ;
  *  3. sinon → `ok` (coche verte). Les gris sans marque (information pas obligatoire) et les gris « même cause » (`suit`) n'empêchent pas le vert. */
 export function niveauPastille(controles, facture) {
   const p = niveauSeul(controles, facture);
@@ -37,13 +37,18 @@ function niveauSeul(controles, facture) {
   }
   if (!Array.isArray(controles) || controles.length === 0) return { ...GRISE_ILLISIBLE }; // aucun contrôle calculé : jamais vert par défaut
   const nonFait = ORDRE_NON_FAIT.map((code) => controles.find((c) => c.etat === 'indisponible' && c.nonFait === code)).find(Boolean);
-  if (nonFait) return { niveau: 'neutre', rouge: false, texte: texteNonFait(nonFait), nonFait: nonFait.nonFait };
-  if (problemeLecture(facture)) return { niveau: 'neutre', rouge: false, texte: PHRASE_PAS_ENCORE_LUE, nonFait: 'pas_lue' }; // garde : jamais vert pour une facture pas lue
+  if (nonFait) return { niveau: 'neutre', rouge: false, texte: texteNonFait(nonFait, facture), nonFait: nonFait.nonFait };
+  if (problemeLecture(facture)) return { niveau: 'neutre', rouge: false, texte: textePasLue(facture), nonFait: 'pas_lue' }; // garde : jamais vert pour une facture pas lue
   return { niveau: 'ok', rouge: false, texte: 'Contrôles automatiques : tout va bien' };
 }
 /** Un seul texte par pastille grise : la facture pas lue d'abord, puis la panne, puis le réglage vide. */
 const ORDRE_NON_FAIT = Object.freeze(['pas_lue', 'panne', 'reglage']);
-const texteNonFait = (c) => (c.nonFait === 'pas_lue' ? PHRASE_PAS_ENCORE_LUE : c.nonFait === 'panne' ? PHRASE_PANNE : c.phrase);
+const texteNonFait = (c, facture) => (c.nonFait === 'pas_lue' ? textePasLue(facture, c.phrase) : c.nonFait === 'panne' ? PHRASE_PANNE : c.phrase);
+/** « Facture pas encore lue » seulement pour la lecture différée (`lecturePasFinie`) ; sinon la phrase du problème (« PDF trop gros : non lu », « Facture non analysée »…). */
+function textePasLue(facture, repli = null) {
+  if (lecturePasFinie(facture)) return PHRASE_PAS_ENCORE_LUE;
+  return problemeLecture(facture) ?? repli ?? PHRASE_PAS_ENCORE_LUE;
+}
 
 const versLiee = (f) => ({
   id: f.id, statut: f.statut, numero: f.numero, numero_normalise: f.numero_normalise ?? null, montant_ttc: f.montant_ttc, montant_ht: f.montant_ht ?? null, type_document: f.type_document ?? null, test: f.test === true, date_facture: f.date_facture,

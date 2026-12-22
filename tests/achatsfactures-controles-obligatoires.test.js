@@ -9,6 +9,7 @@ import {
   controlerFacture, synthese, pointsAffiches, alertesAffichees, fusionnerMemeCause, VERSION_REGLE, PHRASE_PANNE, PHRASE_PAS_ENCORE_LUE, numerosDe,
 } from '../js/modules/achatsfactures/controles.js';
 import { niveauPastille, calculerPastilles, etatDePastille } from '../js/modules/achatsfactures/pastilles.js';
+import { lecturesDoublon, memesDoublonLues } from '../js/modules/achatsfactures/lectures-page.js';
 import { EN_TETE, EXPLICATIONS, ACTIFS } from '../js/modules/achatsfactures/explications.js';
 import { IDENT, IBAN_D, IBAN_E } from './_donnees-achatsfactures.js';
 
@@ -148,14 +149,34 @@ describe('CO-11 à CO-14 : panne, facture pas lue, règle du vert, parité', () 
     assert.deepEqual([niveauPastille(c, f).niveau, niveauPastille(c, f).texte], ['neutre', PHRASE_PANNE]);
     assert.equal(pointsAffiches(c).length, 0);
   });
-  test('CO-12 Facture pas lue : toutes les lignes grises avec la phrase du problème, aucun point ; pastille « Facture pas encore lue »', () => {
-    for (const f of [saine({ extraction: null }), saine({ extraction_erreur: 'echec' })]) {
+  test('CO-12 Facture pas lue : toutes les lignes grises avec la phrase du problème, aucun point ; la liste dit la phrase du problème', () => {
+    for (const [f, phrase] of [[saine({ extraction: null }), 'Facture non analysée'], [saine({ extraction_erreur: 'echec' }), 'Lecture automatique en échec'], [saine({ extraction_erreur: 'pdf_trop_gros' }), 'PDF trop gros : non lu']]) {
       const c = tous(f);
       assert.ok(c.every((x) => x.etat === 'indisponible' && x.nonFait === 'pas_lue'));
-      assert.equal(new Set(c.map((x) => x.phrase)).size, 1);
+      assert.deepEqual([...new Set(c.map((x) => x.phrase))], [phrase]);
       assert.equal(pointsAffiches(c).length, 0);
-      assert.deepEqual([niveauPastille(c, f).niveau, niveauPastille(c, f).texte], ['neutre', PHRASE_PAS_ENCORE_LUE]);
+      assert.deepEqual([niveauPastille(c, f).niveau, niveauPastille(c, f).texte], ['neutre', phrase]);
     }
+  });
+  test('CO-12 bis « Facture pas encore lue » est réservé à la lecture différée (relecture Fable)', () => {
+    const f = saine({ extraction: null, extraction_erreur: 'lecture non branchée', created_at: new Date().toISOString() });
+    const p = niveauPastille(tous(f), f);
+    assert.deepEqual([p.niveau, p.nonFait, p.texte], ['neutre', 'pas_lue', PHRASE_PAS_ENCORE_LUE]);
+  });
+  test('CO-12 ter facture pas lue : un « Doublon » orange ou rouge garde son résultat, comme avant Contrôles 1 (relecture Fable)', () => {
+    // Même numéro qu'une facture qui compte, PDF trop gros : rouge gardé.
+    const rouge = ligne(tous(saine({ extraction_erreur: 'pdf_trop_gros' }), { memes: [compte('100')] }), 'doublon');
+    assert.deepEqual([rouge.etat, rouge.autreId], ['anomalie', '100']);
+    // Facture saisie à la main SANS PDF (migration 121 : aucune analyse, aucun numéro) : « Doublon possible : même TTC et même date » gardé, la facture n'est jamais verte.
+    const main = saine({ extraction: null, numero: null, numero_normalise: null, montant_ttc: 120, date_facture: '2026-11-20' });
+    const voisine = { ...compte('200'), statut: 'a_valider', montant_ttc: 120, date_facture: '2026-11-20' };
+    const c = tous(main, { memes: [voisine] });
+    const d = ligne(c, 'doublon');
+    assert.deepEqual([d.etat, d.phrase, d.autreId], ['alerte', 'Doublon possible : même TTC et même date que le n° F-200', '200']);
+    assert.ok(c.filter((x) => x.id !== 'doublon').every((x) => x.etat === 'indisponible' && x.nonFait === 'pas_lue'));
+    assert.equal(niveauPastille(c, main).niveau, 'danger');
+    // Sans doublon : tout gris, comme CO-12.
+    assert.ok(tous(main).every((x) => x.etat === 'indisponible'));
   });
   test('CO-13 La règle du vert : verte si et seulement si aucun point ET aucun non fait ; « Rien de spécial » n’existe plus', () => {
     const v = (id, etat, o = {}) => ({ id, titre: id, etat, phrase: 'p', ...o });
@@ -235,6 +256,18 @@ describe('CO-21 et CO-22 : numéro corrigé, mots interdits', () => {
     const p = calculerPastilles([autre, corrigee], { o: 1, c: 1 }, true, true, IDENT);
     assert.equal(p.o.rouge, true);
     assert.ok(p.o.points.some((x) => x.message === 'Doublon : N° F-129 déjà porté par une facture qui compte'));
+    // Relecture Fable : correspondance par l'ANCIENNE clé (F-100) : une vraie nouvelle F-100 lit « N° F-100 », jamais le numéro affiché de l'autre (F-129).
+    const nouvelle = saine({ id: 'n' });
+    const parAncienneCle = ligne(tous(nouvelle, { memes: [corrigee] }), 'doublon');
+    assert.deepEqual([parAncienneCle.etat, parAncienneCle.autreId, parAncienneCle.phrase], ['anomalie', 'c', 'N° F-100 déjà porté par une facture qui compte']);
+    // Relecture Fable : la lecture ciblée (fournisseur de 500 factures ou plus) lit AUSSI le numéro affiché de la facture, et `memesDoublonLues` garde ce qu'elle trouve.
+    const lectures = lecturesDoublon(aTraiter);
+    assert.deepEqual(lectures.map((l) => l.filtres.find(([c]) => c === 'numero_normalise')), [['numero_normalise', 'eq', 'F-100'], ['numero_normalise', 'eq', 'F-129'], ['numero_normalise', 'is', null]]);
+    assert.equal(lectures.at(-1).cleVide, true);
+    const memes = memesDoublonLues([autreQuiCompte], aTraiter, [{ ...compte('v'), numero: 'F-129', numero_normalise: null }]);
+    assert.deepEqual(memes.map((a) => a.id), ['o', 'v']);
+    const parFiche = ligne(tous(aTraiter, { memes: null, options: { memesDoublon: memes } }), 'doublon');
+    assert.deepEqual([parFiche.etat, parFiche.autreId, parFiche.phrase], ['anomalie', 'o', 'N° F-129 déjà porté par une facture qui compte']);
   });
   test('CO-22 aucune phrase rendue par `controlerFacture` ne contient « accept », « valider » ni « Traitée »', () => {
     const connus = [compte('a', { iban_normalise: IBAN_D }), compte('b', { iban_normalise: IBAN_D })];

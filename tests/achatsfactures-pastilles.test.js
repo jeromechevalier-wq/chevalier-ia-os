@@ -33,7 +33,8 @@ describe('niveau de la pastille', () => {
     expect(panne).toMatchObject({ niveau: 'neutre', nonFait: 'panne', texte: 'Contrôle non fait : recharge la page' })
     const reglage = niveauPastille([...six().slice(1), c('indisponible', { nonFait: 'reglage', phrase: 'SIREN à renseigner : Réglages > Mon espace > Identité légale' })], AV)
     expect(reglage).toMatchObject({ niveau: 'neutre', nonFait: 'reglage', texte: 'SIREN à renseigner : Réglages > Mon espace > Identité légale' })
-    expect(niveauPastille([...six().slice(1), c('indisponible', { nonFait: 'pas_lue' })], AV)).toMatchObject({ niveau: 'neutre', nonFait: 'pas_lue', texte: 'Facture pas encore lue' })
+    // Relecture Fable : « Facture pas encore lue » est réservé à la lecture différée ; sinon la phrase du problème (ici, celle portée par le contrôle).
+    expect(niveauPastille([...six().slice(1), c('indisponible', { nonFait: 'pas_lue' })], AV)).toMatchObject({ niveau: 'neutre', nonFait: 'pas_lue', texte: 'phrase' })
   })
   test('un gris sans marque (information pas obligatoire) ou « même cause » : la pastille reste verte ; « Rien de spécial » n’existe plus', () => {
     expect(niveauPastille([...six().slice(1), c('indisponible')], AV)).toMatchObject({ niveau: 'ok', texte: 'Contrôles automatiques : tout va bien' })
@@ -43,10 +44,10 @@ describe('niveau de la pastille', () => {
     const p = niveauPastille([c('anomalie', { phrase: 'T : un' }), c('anomalie', { phrase: 'T : deux' }), c('alerte', { phrase: 'T : trois' }), ...six().slice(3)], AV)
     expect(p.texte).toContain('un'); expect(p.texte).toContain('deux'); expect(p.texte).not.toContain('trois'); expect(p.texte).toContain('1 autre')
   })
-  test('facture illisible (pas lue) : gris « Facture pas encore lue » (Contrôles 1, ligne 14)', () => {
+  test('facture illisible (pas lue) : gris avec la phrase du problème, « PDF trop gros : non lu » (Contrôles 1, ligne 14 ; relecture Fable)', () => {
     const f = { statut: 'a_valider', extraction: null, extraction_erreur: 'pdf_trop_gros', lignes_etat: 'non_lues' }
-    expect(niveauPastille(controlerFacture(f, [], [], IDENT), f)).toMatchObject({ niveau: 'neutre', nonFait: 'pas_lue', texte: 'Facture pas encore lue' })
-    expect(niveauPastille(six('indisponible'), f)).toMatchObject({ niveau: 'neutre', nonFait: 'pas_lue', texte: 'Facture pas encore lue' }) // garde : jamais vert pour une facture pas lue
+    expect(niveauPastille(controlerFacture(f, [], [], IDENT), f)).toMatchObject({ niveau: 'neutre', nonFait: 'pas_lue', texte: 'PDF trop gros : non lu' })
+    expect(niveauPastille(six('indisponible'), f)).toMatchObject({ niveau: 'neutre', nonFait: 'pas_lue', texte: 'PDF trop gros : non lu' }) // garde : jamais vert pour une facture pas lue
   })
   test('facture décidée : toujours gris', () => {
     const p = niveauPastille([c('anomalie')], { ...AV, statut: 'acceptee' })

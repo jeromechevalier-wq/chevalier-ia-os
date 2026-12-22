@@ -12,7 +12,7 @@ import {
   TABLE_ARTICLES_REFERENCE, COLONNES_ARTICLES_REFERENCE, VUE_LIENS_ARTICLES, COLONNES_LIENS_ARTICLES, VUE_ETAT_IA, COLONNES_ETAT_IA, VUE_REJETS, COLONNES_REJET,
 } from './logique.js';
 import { TABLE_FOURNISSEURS_ESSAI, COLONNES_ESSAI, VUE_FACTURES_TEST, COLONNES_FACTURES_TEST } from '../achatscommun/base-supabase.js';
-import { sirenDe, tvaUeDe, cleNomFournisseur, candidatsContenu, cleDoublon, numeroNormalise } from './controles.js';
+import { sirenDe, tvaUeDe, cleNomFournisseur, candidatsContenu, cleDoublon, numeroNormalise, numerosDe } from './controles.js';
 import { LIMITE_HISTORIQUE } from './pastilles.js';
 import { factureAffichee, VUE_ETAT, COLONNES_ETAT, VUE_LIGNES_DETAIL, COLONNES_LIGNES_DETAIL, VUE_HISTORIQUE, COLONNES_HISTORIQUE, VUE_VIGUEUR, COLONNES_VIGUEUR, VUE_DOUBLONS, COLONNES_DOUBLONS,
   TRI_HISTORIQUE_FACTURE as TRI_CORRECTIONS } from './corrections-donnees.js';
@@ -46,8 +46,10 @@ export const voisinesMemeNom = (lignes, nom) => { const cle = cleNomFournisseur(
  * Descripteur `{ table, colonnes, filtres, tri, tailleLot, pagesMax }`, ou null (rien à comparer, ou fournisseur inconnu : le contrôle ne lit rien). Partagé par le plan, l'écran et le
  * serveur (`page_facture`) : la réserve de lectures reconnaît la même requête. L'index unique (espace, SIREN, n° normalisé) de la base la rend rapide : aucune migration.
  */
-export function lectureMemeCleDoublon(f, fid = f?.id, { cleVide = false } = {}) {
-  const cle = cleDoublon(f ?? {});
+export function lectureMemeCleDoublon(f, fid = f?.id, { cleVide = false, numero = null } = {}) {
+  const cle0 = cleDoublon(f ?? {});
+  // `numero` (CO-21, relecture Fable) : un AUTRE numéro de la facture (son numéro affiché normalisé, quand il diffère de sa clé) : même lecture, sur ce numéro-là.
+  const cle = numero && cle0?.numero ? { numero } : cle0;
   if (!cle || (cleVide && !cle.numero)) return null;
   const siren = f.fournisseur_siren ?? sirenDe(f.extraction);
   const tva = siren ? null : tvaUeDe(f.extraction);
@@ -58,18 +60,33 @@ export function lectureMemeCleDoublon(f, fid = f?.id, { cleVide = false } = {}) 
   // `cleVide` (relecture Fable, constat 1) : les factures du fournisseur dont la colonne `numero_normalise` (clé d'identité) est VIDE ; le contrôle compare alors leur numéro
   // affiché (`numeroDeVoisine`) : elles sont gardées en code par `memesDoublonLues`. Cas réel : numéro non lu puis corrigé vers un numéro déjà pris (074, l'identité garde sa clé vide).
   const parCle = cleVide ? [['numero_normalise', 'is', null]] : cle.numero ? [['numero_normalise', 'eq', cle.numero]] : [['montant_ttc', 'eq', String(cle.ttc)], ['date_facture', 'eq', String(cle.date)]];
-  return { table: TABLE_FACTURES, colonnes: base.colonnes, filtres: [...base.filtres, ...parCle, ['id', 'neq', String(fid)]], tri: ['id'], tailleLot: LIMITE_HISTORIQUE, pagesMax: 1 };
+  return { table: TABLE_FACTURES, colonnes: base.colonnes, filtres: [...base.filtres, ...parCle, ['id', 'neq', String(fid)]], tri: ['id'], tailleLot: LIMITE_HISTORIQUE, pagesMax: 1, ...(cleVide ? { cleVide: true } : {}) };
 }
-/** Les deux lectures ciblées du « Doublon » (même clé ; clé vide, quand la clé est un numéro), dans cet ordre ; liste vide : rien à lire. */
-export const lecturesDoublon = (f, fid = f?.id) => [lectureMemeCleDoublon(f, fid), lectureMemeCleDoublon(f, fid, { cleVide: true })].filter(Boolean);
+/** Les numéros de la facture comparés par le « Doublon » (CO-21) : sa clé, puis son numéro affiché normalisé s'il diffère (`numerosDe`). */
+const numerosLus = (f) => { const x = f?.extraction_erreur ? null : f?.extraction; return numerosDe(f ?? {}, x); };
 /**
- * Les lignes lues par `lecturesDoublon`, prêtes pour l'option `memesDoublon` : `lignes` (même clé) puis `vides` (clé vide, gardées si leur numéro affiché normalisé vaut la clé) ;
+ * Les lectures ciblées du « Doublon », dans cet ordre : une par numéro de la facture (sa clé, puis son numéro affiché s'il diffère : CO-21), sinon même TTC et même date ;
+ * puis, quand la clé est un numéro, la lecture « clé vide » (marquée `cleVide`). Liste vide : rien à lire.
+ * Limite (CO-21) : une voisine dont seul le numéro AFFICHÉ correspond (sa clé est un autre numéro, non vide) n'est pas atteinte par un filtre sur `numero_normalise` : elle n'est vue
+ * que dans la liste et par la lecture des 500 dernières factures du fournisseur (`docs/modules-achats.md`).
+ */
+export function lecturesDoublon(f, fid = f?.id) {
+  const cle = cleDoublon(f ?? {});
+  if (!cle) return [];
+  const autres = cle.numero ? numerosLus(f).filter((n) => n !== cle.numero) : [];
+  return [lectureMemeCleDoublon(f, fid), ...autres.map((n) => lectureMemeCleDoublon(f, fid, { numero: n })), lectureMemeCleDoublon(f, fid, { cleVide: true })].filter(Boolean);
+}
+/**
+ * Les lignes lues par `lecturesDoublon`, prêtes pour l'option `memesDoublon` : `lignes` (même numéro : toutes les lectures sans `cleVide`, réunies) puis `vides` (clé vide, gardées si leur
+ * numéro affiché normalisé vaut un des numéros de la facture, CO-21), sans doublon d'identifiant ;
  * fournisseur de l'UE : mêmes règles que `voisinesMemeTvaUe`. Une des deux lectures absente (échec) ou de 500 lignes ou plus : null (contrôle non fait, jamais vert).
  */
 export function memesDoublonLues(lignes, f, vides = []) {
   if (!Array.isArray(lignes) || lignes.length >= LIMITE_HISTORIQUE || !Array.isArray(vides) || vides.length >= LIMITE_HISTORIQUE) return null;
   const cle = cleDoublon(f);
-  const toutes = [...lignes, ...vides.filter((a) => cle?.numero && !a.numero_normalise && numeroNormalise(a.numero) === cle.numero)];
+  const numeros = cle?.numero ? numerosLus(f) : [];
+  const vus = new Set();
+  const toutes = [...lignes, ...vides.filter((a) => !a.numero_normalise && numeros.includes(numeroNormalise(a.numero)))].filter((a) => (vus.has(a.id) ? false : (vus.add(a.id), true)));
   const siren = f.fournisseur_siren ?? sirenDe(f.extraction);
   return siren ? toutes : voisinesMemeTvaUe(toutes, tvaUeDe(f.extraction), f.fournisseur);
 }
@@ -194,7 +211,7 @@ export function etapeSuivante(factureId, resultats) {
   // Contrôles 0 : « voisines » coupée (fournisseur de 500 factures ou plus) : la lecture ciblée du « Doublon » (même numéro, sinon même TTC et même date). Une lecture coupée
   // (`tronque`) arrive ici comme un échec (jouerPlan l'omet) : la lecture ciblée part aussi ; si c'était une vraie panne, la page ne s'en sert pas (entrée de réserve perdue, sans effet).
   if (voisinesLues === null) {
-    lecturesDoublon(f, fid).forEach((l, i) => ajouter(i === 0 ? 'voisines_doublon' : 'voisines_doublon_vides', l.table, { colonnes: l.colonnes, filtres: l.filtres, tri: l.tri, tailleLot: l.tailleLot, pagesMax: l.pagesMax }));
+    lecturesDoublon(f, fid).forEach((l, i) => ajouter(l.cleVide ? 'voisines_doublon_vides' : i === 0 ? 'voisines_doublon' : `voisines_doublon_${i}`, l.table, { colonnes: l.colonnes, filtres: l.filtres, tri: l.tri, tailleLot: l.tailleLot, pagesMax: l.pagesMax }));
   }
   let voisinesContenu;
   if (Array.isArray(voisinesLues) && voisinesLues.some((a) => a.statut === 'acceptee')) {

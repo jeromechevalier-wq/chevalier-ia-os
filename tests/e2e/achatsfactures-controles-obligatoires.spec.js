@@ -1,5 +1,5 @@
 // Contrôles 1 (22/12/2026) : « obligatoire ou non », dans la liste des factures (page à vues, colonnes « Contrôles » et « Détail des contrôles »). Ordinateur seulement.
-// CO-1 : une information obligatoire qui manque est un point ORANGE ; CO-12 et CO-17 : une facture pas lue n'est plus un point, sa case dit « – ⓘ » avec « Facture pas encore lue » ;
+// CO-1 : une information obligatoire qui manque est un point ORANGE ; CO-12 et CO-17 : une facture pas lue n'est plus un point, sa case dit « – ⓘ » avec la phrase du problème ;
 // CO-8 / CO-13 : une facture où seul l'IBAN est gris (information pas obligatoire) est verte. Captures en mode clair ET sombre dans
 // captures/achatsfactures-controles-obligatoires/ (non commitées). Faux réseau : _faux-reseau-factures.js ; aucune donnée réelle.
 import { fileURLToPath } from 'node:url';
@@ -52,14 +52,14 @@ test('CO-e2e-1 TTC non lu : point ORANGE « À vérifier · Totaux : HT, TVA ou 
   await deuxCaptures(page, ligne, 'CO1-ttc-non-lu-orange');
 });
 
-test('CO-e2e-2 facture pas lue : aucun point, la case dit « – ⓘ » et sa bulle « Facture pas encore lue » (CO-12, CO-17)', async ({ page }) => {
+test('CO-e2e-2 facture pas lue : aucun point, la case dit « – ⓘ » et sa bulle donne la phrase du problème, « Facture non analysée » (CO-12, CO-17 ; relecture Fable)', async ({ page }) => {
   await ouvrir(page);
   const ligne = page.locator('tr[data-facture="a4"]');
   await expect(ligne).toBeVisible();
   const detail = ligne.locator('td[data-role="pourquoi"]');
   await expect(detail.locator('.pourquoi-ligne')).toHaveCount(0);
   await expect(detail.locator('[data-role="donnee-manquante"]')).toBeVisible();
-  await expect(detail.locator('button[data-role="info"]')).toHaveAttribute('aria-label', /Facture pas encore lue/);
+  await expect(detail.locator('button[data-role="info"]')).toHaveAttribute('aria-label', /Facture non analysée/); // « Facture pas encore lue » : seulement pendant la lecture différée
   await deuxCaptures(page, ligne, 'CO12-pas-lue-gris');
 });
 

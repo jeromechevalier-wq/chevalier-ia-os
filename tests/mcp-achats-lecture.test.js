@@ -601,6 +601,8 @@ describe('CO-20 : lire_facture_achat rend manque, nonFait et suit', () => {
     assert.deepEqual([nonLues.etat, nonLues.manque, nonLues.phrase], ['alerte', true, 'Lignes non lues : obligatoire']);
     const inconnu = (await lireAvec(() => {})).find((c) => c.id === 'lignes');
     assert.deepEqual([inconnu.etat, inconnu.nonFait, inconnu.phrase], ['indisponible', 'panne', 'Contrôle non fait : recharge la page']);
+    assert.equal(inconnu.raison, 'Non contrôlé : état des lignes inconnu', 'relecture Fable : la raison de la panne est recopiée');
+    assert.ok(!('raison' in nonLues), 'pas de raison hors panne');
     const sansSiren = await lireAvec((f) => { f.fournisseur_siren = null; f.extraction = { ...f.extraction, fournisseur: { nom: 'Matériaux Essai', siret: null, siren: null } }; });
     assert.equal(sansSiren.find((c) => c.id === 'doublon').suit, 'siret');
     assert.ok(!('manque' in inconnu) && !('suit' in nonLues), 'une marque absente n’est pas rendue');

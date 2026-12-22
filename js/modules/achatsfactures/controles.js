@@ -412,8 +412,15 @@ export function controleDoublon(f, autres) {
     const memes = candidates.filter((a) => numerosDe(a).some((n) => numeros.includes(n)));
     const acceptee = memes.find((a) => a.statut === 'acceptee');
     // Spec 10, PR 10c (C6) : `autreId` = la facture trouvée (l'écran l'envoie comme original d'un rejet « Doublon ») ; `etat` et `phrase` ne changent pas.
-    if (acceptee) return { ...base, etat: 'anomalie', phrase: `N° ${acceptee.numero ?? numero} déjà porté par une facture qui compte`, autreId: acceptee.id };
-    if (memes.length) return { ...base, etat: 'alerte', phrase: `Doublon possible : n° ${memes[0].numero ?? numero} aussi sur une autre facture`, autreId: memes[0].id };
+    // Relecture Fable : la phrase dit le numéro COMMUN (celui qui a fait la correspondance), jamais le numéro affiché de l'autre facture quand c'est son ancienne clé qui correspond
+    // (A corrigée de F-100 en F-129, clé restée F-100 ; une vraie nouvelle F-100 doit lire « N° F-100 », pas « N° F-129 »). Écrit tel qu'imprimé quand l'une des deux le porte.
+    const commun = (a) => {
+      const n = numerosDe(a).find((v) => numeros.includes(v)) ?? numero;
+      const ici = f.numero ?? f.extraction?.numero;
+      return [a.numero, ici].find((v) => v != null && numeroNormalise(v) === n) ?? n;
+    };
+    if (acceptee) return { ...base, etat: 'anomalie', phrase: `N° ${commun(acceptee)} déjà porté par une facture qui compte`, autreId: acceptee.id };
+    if (memes.length) return { ...base, etat: 'alerte', phrase: `Doublon possible : n° ${commun(memes[0])} aussi sur une autre facture`, autreId: memes[0].id };
     return { ...base, etat: 'ok', phrase: 'Aucun' };
   }
   if (f.montant_ttc != null && f.date_facture) {
@@ -856,10 +863,15 @@ export function controlerFacture(f, memeFournisseur, lignes, identite = null, { 
   const iban = controleIban(e, memeFournisseur, { ibansReconnus });
   const contenuCtl = contenu === undefined ? [] : [controleDoublonContenu({ id: f.id, type_document: f.type_document ?? null, montant_ht: f.montant_ht ?? null, montant_ttc: f.montant_ttc ?? null, date_facture: f.date_facture ?? null, statut: f.statut ?? null, test: (contenu?.test ?? f.test) === true }, contenu?.voisines !== undefined ? contenu.voisines : memeFournisseur, contenu, lignes)];
   const tous = [...lues, doublon, ...contenuCtl, iban, controleLignes(f, lignes)];
-  // Facture pas encore lue (ou lecture en échec) : TOUS les contrôles sont gris « non fait », avec la phrase du problème ; aucun point (Contrôles 1, ligne 14).
-  if (probleme) return tous.map((c) => sansMarques({ ...c, etat: 'indisponible', nonFait: 'pas_lue', phrase: probleme }));
+  // Facture pas encore lue (ou lecture en échec) : les contrôles sont gris « non fait », avec la phrase du problème ; aucun point (Contrôles 1, ligne 14).
+  // SAUF un « Doublon » (ou « même contenu ») orange ou rouge, qui garde son résultat comme avant Contrôles 1 : il ne dépend pas de la lecture du PDF
+  // (une facture saisie à la main sans PDF n'a aucune analyse et garde ainsi son « Doublon possible : même TTC et même date »).
+  if (probleme) return tous.map((c) => (gardeSansLecture(c) ? c : sansMarques({ ...c, etat: 'indisponible', nonFait: 'pas_lue', phrase: probleme })));
   return fusionnerMemeCause(tous).map(avecPhrasePanne);
 }
+
+/** Contrôles qui gardent leur résultat même facture pas lue : un Doublon (numéro, ou TTC et date) ou un « même contenu » allumé. */
+const gardeSansLecture = (c) => (c.id === 'doublon' || c.id === 'doublon_contenu') && (c.etat === 'alerte' || c.etat === 'anomalie');
 
 /** Retire les champs d'un résultat qui ne valent plus (constat, détail, autre facture) quand une facture n'est pas lue : seule la phrase du problème reste. */
 function sansMarques(c) {
