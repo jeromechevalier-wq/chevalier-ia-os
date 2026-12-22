@@ -174,7 +174,7 @@ function lireDocument(pages) {
       }
       // Une rangée de suite : une seule cellule, courte, sous une ligne, qui ne ressemble ni à un bon ni à une date. Un avis d'une seule cellule plus longue (sous le tableau) clôt la ligne.
       // Toute autre rangée (plusieurs cellules sans montant, rangée courte orpheline ou douteuse, montant non compris) : le code s'abstient, rien n'est perdu ni collé en silence.
-      if (c.length === 1 && rang.length > SUITE_MAX) { derniere = null; continue; }
+      if (c.length === 1 && rang.length > SUITE_MAX && !/\d\.\d\d(?: \d)?$/.test(rang)) { derniere = null; continue; }
       if (derniere && c.length === 1 && !RE_PAS_UNE_SUITE.test(rang)) { derniere.designation = `${derniere.designation} ${accents(sansBarres(rang), casse)}`.trim(); continue; }
       derniere = null;
       if (/\d\.\d\d(?: \d)?$/.test(rang)) nonComprises += 1; else inconnues += 1;
