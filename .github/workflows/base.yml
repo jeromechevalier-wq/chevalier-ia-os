@@ -6,13 +6,16 @@
 #     bases). C'EST LUI QUI FAIT FOI : rouge, il rend « Base » rouge, donc la coche « Tests » d'une PR qui touche la base.
 #   - « superutilisateur, non bloquant » : node outils/base/tester.js --avec-a-activer (le superutilisateur passe outre la sécurité par ligne).
 #     NON BLOQUANT tant que tests/137_carnets_hausses.sql y est rouge (22/12/2026, réparé par une autre PR) : son rouge se voit (croix sur ce
-#     job, avertissement, bilan dans le résumé) mais ne rend pas « Base » rouge. Pour le rendre bloquant : « bloquant: true » dans la matrice.
+#     job, avertissement, bilan dans le résumé) mais ne rend pas « Base » rouge. Pour le rendre bloquant : retirer sa clé « non_bloquant »
+#     dans la matrice (un passage sans cette clé est bloquant). Il n'est PAS joué sur les PR (entrée « passages: bloquant » donnée par
+#     tests.yml : il ne peut pas changer la coche et la ferait attendre 5 minutes de plus) ; il l'est sur main, la nuit et à la main.
 # Chaque passage joue toutes les migrations deux fois, puis CHAQUE fichier de outils/base/tests sur une copie neuve (--tout-jouer : un fichier
 # rouge n'arrête pas le passage, le bilan liste tous les rouges). Aucun test n'est sauté ni allégé. Les contrôles au chronomètre sont rejoués
 # jusqu'à 3 fois (BASE_ESSAIS_VITESSE) sur une copie neuve, car la machine de GitHub est partagée ; encore trop lent au 3e essai = rouge.
 # Quand :
-#   - sur une PR qui touche outils/base/**, functions/src/base/** ou ce fichier : appelé par tests.yml (job « Base »), et la coche « Tests »
-#     l'attend (une PR qui touche la base ne peut plus avoir « Tests » vert si la base est rouge) ;
+#   - sur une PR qui touche outils/base/** (sauf les seuls fichiers .md) ou ce fichier : appelé par tests.yml (job « Base »), et la coche
+#     « Tests » l'attend (une PR qui touche la base ne peut plus avoir « Tests » vert si la base est rouge). functions/src/base/** n'y est
+#     pas : aucun test SQL ne lit ce dossier (les essais tester-*.mjs, qui le jouent, ne tournent pas ici) ;
 #   - à chaque push sur main qui touche ces mêmes chemins ;
 #   - chaque nuit avec les tests de nuit (tests-nuit.yml) ;
 #   - à la main (bouton « Run workflow »).
@@ -23,11 +26,16 @@ on:
     branches: [main]
     paths:
       - 'outils/base/**'
-      - 'functions/src/base/**'
+      - '!outils/base/**/*.md'
       - '.github/workflows/base.yml'
   workflow_dispatch:
   workflow_call:
     inputs:
+      passages:
+        description: « tous » (les deux passages) ou « bloquant » (le seul passage qui fait foi, pour les PR)
+        type: string
+        required: false
+        default: tous
       ref:
         description: Branche ou commit à tester (vide = celui du lancement)
         type: string
@@ -41,13 +49,17 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     # Un passage non bloquant peut être rouge sans rendre « Base » rouge (son job garde sa croix rouge dans la liste).
-    continue-on-error: ${{ !matrix.bloquant }}
+    # Une clé absente = bloquant : seul un passage qui porte « non_bloquant »: true peut être rouge sans rendre « Base » rouge.
+    continue-on-error: ${{ matrix.non_bloquant == true }}
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { nom: comme Cloud SQL, options: '--comme-cloudsql', bloquant: true }
-          - { nom: 'superutilisateur, non bloquant', options: '--avec-a-activer', bloquant: false }
+        # Deux listes écrites en JSON (une expression ne sait pas filtrer une matrice) : « bloquant » = le seul passage comme Cloud SQL ;
+        # sinon (push sur main, nuit, lancement à la main : entrée vide ou « tous ») = les deux passages.
+        include: >-
+          ${{ fromJSON(inputs.passages == 'bloquant'
+          && '[{"nom":"comme Cloud SQL","options":"--comme-cloudsql"}]'
+          || '[{"nom":"comme Cloud SQL","options":"--comme-cloudsql"},{"nom":"superutilisateur, non bloquant","options":"--avec-a-activer","non_bloquant":true}]') }}
     env:
       # La même version majeure que les bases réelles (outils/base/REGLES.md : PostgreSQL 17) ; tester.js refuse une version plus ancienne.
       PG_BIN: /usr/lib/postgresql/17/bin
@@ -95,7 +107,10 @@ jobs:
             echo
             echo '```'
             if [ -f "$RUNNER_TEMP/base.txt" ]; then
-              if grep -q '^BILAN' "$RUNNER_TEMP/base.txt"; then echo "::warning title=Tests de la base ($NOM)::$(grep -m1 '^BILAN' "$RUNNER_TEMP/base.txt")" >&2; sed -n '/^BILAN/,$p' "$RUNNER_TEMP/base.txt" | head -c 60000; else tail -n 25 "$RUNNER_TEMP/base.txt" | head -c 60000; fi
+              # Un fichier rejoué pour lenteur puis vert ne rougit rien : l'avertissement évite qu'une vue devenue lente passe sans bruit.
+              LENTS=$(grep -c '^  lent (essai' "$RUNNER_TEMP/base.txt" || true)
+              if [ "${LENTS:-0}" -gt 0 ]; then echo "::warning title=Tests de la base (${NOM//,/ -}) - vitesse::$LENTS rejeu(x) pour chronomètre dépassé : $(grep '^  lent (essai' "$RUNNER_TEMP/base.txt" | sed 's/.* : //' | sort -u | tr '\n' ' ')" >&2; fi
+              if grep -q '^BILAN' "$RUNNER_TEMP/base.txt"; then echo "::warning title=Tests de la base (${NOM//,/ -})::$(grep -m1 '^BILAN' "$RUNNER_TEMP/base.txt")" >&2; sed -n '/^BILAN/,$p' "$RUNNER_TEMP/base.txt" | head -c 60000; else tail -n 25 "$RUNNER_TEMP/base.txt" | head -c 60000; fi
               echo
               echo "Fichiers de tests verts : $(grep -c '^  ok  test' "$RUNNER_TEMP/base.txt" || true) ; rejoués pour lenteur : $(grep -c '^  lent (essai' "$RUNNER_TEMP/base.txt" || true)"
             else

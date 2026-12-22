@@ -93,10 +93,16 @@ describe('6 tests de la base sur GitHub (22/12/2026)', () => {
   const base = lire('.github/workflows/base.yml');
   const yml = lire('.github/workflows/tests.yml');
   const nuit = lire('.github/workflows/tests-nuit.yml');
-  test('6 decider : une PR qui touche la base, la porte ou base.yml lance Base ; les autres non', () => {
+  test('6 decider : une PR qui touche la base ou base.yml lance Base ; les autres non (ni la porte, ni un .md seul)', () => {
     assert.equal(decider({ ...PR, fichiers: ['outils/base/migrations/001_x.sql'] }).base, true);
-    assert.equal(decider({ ...PR, fichiers: ['js/a.js', 'functions/src/base/porte-base.js'] }).base, true);
+    assert.equal(decider({ ...PR, fichiers: ['js/a.js', 'outils/base/tests/01_structure.sql'] }).base, true);
+    assert.equal(decider({ ...PR, fichiers: ['outils/base/tester.js'] }).base, true);
     assert.equal(decider({ ...PR, fichiers: ['.github/workflows/base.yml'] }).base, true);
+    // Aucun test SQL ne lit functions/src/base/ : ce dossier ne lance pas le passage entier.
+    assert.equal(decider({ ...PR, fichiers: ['js/a.js', 'functions/src/base/porte-base.js'] }).base, false);
+    // Un fichier .md de outils/base/ seul ne change aucun test ; avec une migration, Base tourne.
+    assert.equal(decider({ ...PR, fichiers: ['outils/base/REGLES.md', 'outils/base/scripts/LISEZ.md'] }).base, false);
+    assert.equal(decider({ ...PR, fichiers: ['outils/base/REGLES.md', 'outils/base/migrations/001_x.sql'] }).base, true);
     assert.equal(decider({ ...PR, fichiers: ['outils/base/REGLES.md'] }).docs, false);
     assert.equal(decider({ ...PR, fichiers: ['js/a.js', 'functions/src/autre/x.js', 'outils/autre/x.js'] }).base, false);
     assert.equal(decider({ ...PR, fichiers: ['docs/x.md'] }).base, false);
@@ -105,24 +111,37 @@ describe('6 tests de la base sur GitHub (22/12/2026)', () => {
   });
   test('6 base.yml : les mêmes chemins que decider, lecture seule, aucun secret, PostgreSQL 17, rien de sauté', () => {
     const chemins = [...base.matchAll(/^      - '([^']+)'$/gm)].map((m) => m[1]);
-    assert.deepEqual(chemins, ['outils/base/**', 'functions/src/base/**', '.github/workflows/base.yml']);
-    for (const c of chemins) assert.equal(decider({ ...PR, fichiers: [c.replace(/\*\*$/, 'x')] }).base, true, c);
+    assert.deepEqual(chemins, ['outils/base/**', '!outils/base/**/*.md', '.github/workflows/base.yml']);
+    // Un chemin « ! » est une exclusion : decider dit non pour lui, oui pour les autres.
+    for (const c of chemins) assert.equal(decider({ ...PR, fichiers: [c.replace(/^!/, '').replace(/\*\*\/\*\.md$/, 'x/y.md').replace(/\*\*$/, 'x')] }).base, !c.startsWith('!'), c);
     assert.match(base, /\npermissions:\n  contents: read\njobs:/);
     assert.equal(base.match(/permissions:/g).length, 1, 'aucune autre permission');
     assert.ok(!/secrets\./.test(base) && !/github\.token|GH_TOKEN/.test(base), 'aucun secret ni jeton');
     assert.match(base, /PG_BIN: \/usr\/lib\/postgresql\/17\/bin/);
     assert.match(base, /node outils\/base\/tester\.js --tout-jouer \$OPTIONS/);
     // Le passage « comme Cloud SQL » fait foi (bloquant) ; le passage superutilisateur est joué mais non bloquant tant que 137 y est rouge.
-    assert.match(base, /options: '--comme-cloudsql', bloquant: true \}/);
-    assert.match(base, /options: '--avec-a-activer', bloquant: false \}/);
-    assert.match(base, /continue-on-error: \$\{\{ !matrix\.bloquant \}\}/);
+    // Une clé absente = bloquant : seul le passage superutilisateur porte « non_bloquant ». Les deux listes de la matrice sont du JSON valide.
+    assert.match(base, /continue-on-error: \$\{\{ matrix\.non_bloquant == true \}\}/);
+    const listes = [...base.matchAll(/'(\[\{[^']+\}\])'/g)].map((m) => JSON.parse(m[1]));
+    assert.match(base, /fromJSON\(inputs\.passages == 'bloquant'\s+&& '\[/);
+    assert.deepEqual(listes[0], [{ nom: 'comme Cloud SQL', options: '--comme-cloudsql' }], 'passages=bloquant : le seul passage qui fait foi');
+    assert.deepEqual(listes[1], [{ nom: 'comme Cloud SQL', options: '--comme-cloudsql' }, { nom: 'superutilisateur, non bloquant', options: '--avec-a-activer', non_bloquant: true }]);
+    assert.equal(listes.length, 2);
+    assert.match(base, /passages:\n\s+description:[^\n]*\n\s+type: string\n\s+required: false\n\s+default: tous\n/);
+    // Un rejeu pour lenteur laisse un avertissement, pas seulement une ligne du journal.
+    assert.match(base, /LENTS=\$\(grep -c '\^  lent \(essai'[^\n]*\n[^\n]*-gt 0 \]; then echo "::warning /);
     assert.ok(!/--seul/.test(base), 'jamais de passage partiel');
     assert.match(base, /workflow_call:/); assert.match(base, /workflow_dispatch:/); assert.match(base, /branches: \[main\]/);
     assert.ok(!/^\s+name: Tests$/m.test(base), 'aucun job nommé Tests');
     assert.ok(!/pull_request/.test(base), 'les PR passent par tests.yml (sinon deux lancements)');
   });
   test('6 tests.yml : Base tourne si base=true, sans secret transmis, et la coche Tests l\'attend', () => {
-    assert.match(yml, /\n  base:\n    name: Base\n    needs: niveau\n    if: needs\.niveau\.outputs\.base == 'true'\n    uses: \.\/\.github\/workflows\/base\.yml\n/);
+    // Sur une PR : le seul passage bloquant (le superutilisateur ne peut pas changer la coche). La nuit : les deux (aucune entrée « passages »).
+    assert.match(yml, /\n  base:\n    name: Base\n    needs: niveau\n    if: needs\.niveau\.outputs\.base == 'true'\n    uses: \.\/\.github\/workflows\/base\.yml\n    with:\n      passages: bloquant\n/);
+    assert.ok(!/passages:/.test(nuit), 'la nuit joue les deux passages');
+    const script = lire('tests/niveau-de-test.js');
+    assert.equal(script.match(/'diff', '--name-only', '--no-renames'/g).length, 2, 'un fichier déplacé compte pour ses deux noms');
+    assert.match(script, /if \(pr && gitEnPanne\) \{\n[^\n]*\n\s+process\.exit\(1\);/);
     assert.ok(!/secrets: inherit/.test(yml) && !/secrets: inherit/.test(nuit));
     assert.match(yml, /base: \$\{\{ steps\.niveau\.outputs\.base \}\}/);
     assert.match(yml, /BASE: \$\{\{ needs\.base\.result \}\}/);

@@ -14,7 +14,8 @@ export const DOCS = /^(docs\/|wiki\/|README\.md$|CLAUDE\.md$|PROMPT-CONSTRUCTION
 const SPEC = /^tests\/e2e\/[A-Za-z0-9._-]+\.spec\.js$/;
 // La base (22/12/2026) : une PR qui touche ces chemins lance en plus le job « Base » (.github/workflows/base.yml : le passage entier de
 // outils/base/tester.js sur un PostgreSQL jetable), que la coche « Tests » attend. Mêmes chemins que le déclencheur « push » de base.yml.
-export const CHEMINS_BASE = /^(outils\/base\/|functions\/src\/base\/|\.github\/workflows\/base\.yml$)/;
+// Pas functions/src/base/ : aucun test SQL ne lit ce dossier. Pas les fichiers .md de outils/base/ (REGLES.md seul ne change aucun test).
+export const CHEMINS_BASE = /^(outils\/base\/(?!.*\.md$)|\.github\/workflows\/base\.yml$)/;
 
 export function decider({ evenement, completDemande, etiquettes = '', fichiers = [], fichiersAjoutesOuModifies = [] }) {
   let complet = false;
@@ -36,11 +37,13 @@ export function decider({ evenement, completDemande, etiquettes = '', fichiers =
   return { complet, plateforme, specs, docs, base };
 }
 
+let gitEnPanne = false;
 function git(...args) {
   try {
     return execFileSync('git', args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }).split('\n').filter(Boolean);
   } catch (e) {
     console.error('git a échoué :', e.message);
+    gitEnPanne = true;
     return [];
   }
 }
@@ -48,8 +51,14 @@ function git(...args) {
 function main() {
   const { EVENEMENT, COMPLET_DEMANDE, ETIQUETTES = '', BASE = '', GITHUB_OUTPUT } = process.env;
   const pr = EVENEMENT === 'pull_request' && BASE;
-  const fichiers = pr ? git('diff', '--name-only', BASE, 'HEAD') : [];
-  const ajoutes = pr ? git('diff', '--name-only', '--diff-filter=AM', BASE, 'HEAD') : [];
+  // --no-renames : un fichier déplacé compte pour son ANCIEN et son NOUVEAU nom (sinon une migration sortie de outils/base/ ne serait pas vue).
+  const fichiers = pr ? git('diff', '--name-only', '--no-renames', BASE, 'HEAD') : [];
+  const ajoutes = pr ? git('diff', '--name-only', '--no-renames', '--diff-filter=AM', BASE, 'HEAD') : [];
+  // Liste des fichiers illisible : on ne décide pas sur « rien n'a changé » (les tests de la base seraient sautés) ; le job échoue, « Tests » est rouge.
+  if (pr && gitEnPanne) {
+    console.error('Impossible de lire les fichiers changés par la PR : aucun niveau choisi, la coche « Tests » sera rouge. Relancer le job.');
+    process.exit(1);
+  }
   const r = decider({ evenement: EVENEMENT, completDemande: COMPLET_DEMANDE, etiquettes: ETIQUETTES, fichiers, fichiersAjoutesOuModifies: ajoutes });
   const sortie = { complet: String(r.complet), plateforme: r.plateforme, specs: r.specs, docs: String(r.docs), base: String(r.base) };
   const niveau = r.complet ? 'complet' : r.docs ? 'docs' : 'rapide';

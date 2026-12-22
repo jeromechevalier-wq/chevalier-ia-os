@@ -325,14 +325,17 @@ jobs:
           include-hidden-files: true
           if-no-files-found: ignore
 
-  # Tests de la base (22/12/2026) : seulement si la PR touche outils/base/**, functions/src/base/** ou base.yml (décision : tests/niveau-de-test.js).
-  # Le passage entier de outils/base/tester.js sur un PostgreSQL 17 jetable, en deux passages (voir base.yml). Aucun secret transmis.
+  # Tests de la base (22/12/2026) : seulement si la PR touche outils/base/** (hors fichiers .md) ou base.yml (décision : tests/niveau-de-test.js).
+  # Le passage entier de outils/base/tester.js sur un PostgreSQL 17 jetable ; sur une PR, le seul passage qui fait foi (« comme Cloud SQL »,
+  # environ 17 minutes) : le passage superutilisateur, non bloquant, est joué sur main, la nuit et à la main (voir base.yml). Aucun secret transmis.
   # Il s'ajoute au niveau choisi (rapide ou complet) et tourne en même temps ; la coche « Tests » l'attend (job final ci-dessous).
   base:
     name: Base
     needs: niveau
     if: needs.niveau.outputs.base == 'true'
     uses: ./.github/workflows/base.yml
+    with:
+      passages: bloquant
 
   # La coche obligatoire de la protection de branche. Elle tourne toujours (always) et vérifie le résultat de chaque job :
   # - le niveau doit avoir réussi ;

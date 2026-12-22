@@ -99,6 +99,16 @@ async function principal() {
   let demarre = false;
   let code = 0;
   let nettoye = false;
+  // Les fichiers de tests rouges notés par --tout-jouer, et leur bilan (lu par le workflow GitHub : tout ce qui suit la ligne « BILAN »
+  // est recopié dans le résumé du lancement). Écrit en fin de passage, ou depuis le « catch » si une erreur dure arrête le passage avant.
+  const echecs = [];
+  const ecrireBilan = (suite) => {
+    console.error(`\nBILAN : ${echecs.length} fichier(s) de tests ROUGE(S) ${suite}`);
+    for (const x of echecs) {
+      const lignes = x.message.split('\n').filter((l) => l.trim() !== '');
+      console.error(`- ${x.lent ? `LENT (chronomètre dépassé, ${x.essais} essai(s))` : 'ROUGE'} : ${x.fichier}\n    ${lignes.slice(1, 4).join('\n    ')}`);
+    }
+  };
   // Arrêt de LA base jetable (pg_ctl stop -D, jamais de kill) puis effacement de CE seul dossier temporaire.
   const nettoyer = () => {
     if (nettoye) return;
@@ -194,8 +204,7 @@ async function principal() {
       if (g.status !== 0) throw new Error(`Droit SET sur les rôles refusé :\n${g.stderr}`);
     }
     // Chaque fichier de test part d'une copie neuve de la base migrée (les données d'un test ne gênent pas le suivant).
-    // Sans option : arrêt au premier fichier rouge (comme toujours). --tout-jouer : on note le rouge et on continue.
-    const echecs = [];
+    // Sans option : arrêt au premier fichier rouge (comme toujours). --tout-jouer : on note le rouge (echecs) et on continue.
     const testerChacun = async (modele, fichiers, etiquette) => {
       for (const [i, f] of fichiers.entries()) {
         for (let essai = 1; ; essai += 1) {
@@ -234,12 +243,7 @@ async function principal() {
       console.log('  (fichiers de a-activer/ non testés : relancer avec --avec-a-activer)');
     }
     if (echecs.length > 0) {
-      // Bilan lu par le workflow GitHub (tout ce qui suit la ligne « BILAN » est recopié dans le résumé du lancement).
-      console.error(`\nBILAN : ${echecs.length} fichier(s) de tests ROUGE(S) sur ${total}${SEUL ? ' (passage PARTIEL)' : ''}${COMME_CLOUDSQL ? ' (comme Cloud SQL)' : ''}, ${migrations.length} migrations jouées deux fois.`);
-      for (const x of echecs) {
-        const lignes = x.message.split('\n').filter((l) => l.trim() !== '');
-        console.error(`- ${x.lent ? `LENT (chronomètre dépassé, ${x.essais} essai(s))` : 'ROUGE'} : ${x.fichier}\n    ${lignes.slice(1, 4).join('\n    ')}`);
-      }
+      ecrireBilan(`sur ${total}${SEUL ? ' (passage PARTIEL)' : ''}${COMME_CLOUDSQL ? ' (comme Cloud SQL)' : ''}, ${migrations.length} migrations jouées deux fois.`);
       code = 1;
       process.exitCode = 1;   // le « return » saute le process.exit(code) du bas : le code de sortie est posé ici
       return;
@@ -251,6 +255,8 @@ async function principal() {
     console.log(`\nTout est vert : ${migrations.length} migrations, ${total} fichiers de tests${COMME_CLOUDSQL ? ' (comme Cloud SQL, sans superutilisateur)' : ''}.`);
   } catch (e) {
     console.error(`\n${e.message}`);
+    // Une erreur dure (migration rouge, base qui ne se crée pas) après des fichiers rouges déjà notés : leur liste n'est pas perdue.
+    if (echecs.length > 0) ecrireBilan(`avant l'arrêt du passage par l'erreur ci-dessus${COMME_CLOUDSQL ? ' (comme Cloud SQL)' : ''} : le passage n'est PAS allé au bout.`);
     code = 1;
   } finally {
     nettoyer();
