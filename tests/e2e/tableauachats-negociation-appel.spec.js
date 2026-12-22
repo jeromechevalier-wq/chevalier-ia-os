@@ -119,6 +119,12 @@ test('B4-7 le MÊME cadre « Négociations chez ce fournisseur » dans le détai
   await expect(cadre.locator('[data-role="pour-toi-surcout"]')).toContainText(/≈\s*700\s*€/);
   await expect(cadre.locator('h3')).toHaveText('Négociations chez ce fournisseur');
   await expect(cadre.locator('[data-role="legende-fournisseurs"]')).toHaveCount(0); // plus de lettres : les noms
+  // 22/12/2026 (4A-1, second hôte) : la bulle « détail » n'a plus ni prix moyen, ni « Moins cher ailleurs », ni « Surcoût ».
+  const bulleDetail = cadre.locator('[data-role="ligne-en-cours"]').first().locator('[data-role="voir-detail-article"]');
+  await bulleDetail.locator('summary').click();
+  await expect(bulleDetail).toContainText('Dernier prix');
+  await expect(bulleDetail).not.toContainText(/prix moyen|moins cher ailleurs|surcoût/i);
+  await bulleDetail.locator('summary').click();
   // La dépense du fournisseur est dans la carte du détail.
   await expect(detail.locator('[data-ligne="depense"]')).toContainText(/Dépensé sur 12 mois : [\d\s]+€ HT/);
   // Juste sous la carte du nom : dans l'ordre du détail, le cadre vient avant le tableau des agences.

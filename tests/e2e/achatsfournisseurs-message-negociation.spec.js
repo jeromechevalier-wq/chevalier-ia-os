@@ -4,7 +4,7 @@
 // Captures : tests/e2e/captures/achatsfournisseurs-message-negociation/ (jamais commitées).
 import { fileURLToPath } from 'node:url';
 import { mkdirSync } from 'node:fs';
-import { test, expect, jour } from './outils.js';
+import { test, expect, jour, basculerThemeParMenu } from './outils.js';
 import { neg, jeu, poserBase, ouvrirFiche, cadre, discussion, etatHausse, NOM_A } from './_faux-reseau-fiche-negociation.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/achatsfournisseurs-message-negociation/', import.meta.url));
@@ -226,4 +226,117 @@ test('NGmsg-13b « Contacter » et « Noter sa réponse » posent aussi leur cib
   const margeNote = await marge('note-appel');
   expect(margeNote).toBe(await marge('encart-contact'));
   expect(margeNote).toBeGreaterThanOrEqual(bas - 1);
+});
+
+// ------------------------------------------------------------------ « Factures citées dans ce message », « Copier » sous le message, bulle « détail » nettoyée (22/12/2026, dessins validés, pages 5 et 6)
+const jjmmaa = (j) => `${j.slice(8, 10)}/${j.slice(5, 7)}/${j.slice(2, 4)}`;
+/** Trois articles ; b et c ont la MÊME facture « après » (fb-b, numéro avec une barre oblique) ; la facture « avant » de c n'a pas de fichier. */
+function jeuFactures() {
+  const articles = ARTICLES.map((a) => (a.k === 'a' ? a : { ...a, numApres: 'FA 2026/1204' }));
+  const d = jeuMessage(articles);
+  for (const l of d.prixLignes) if (l.facture_id === 'fb-c') l.facture_id = 'fb-b';
+  for (const l of d.avoirs) if (l.facture_id === 'fb-c') l.facture_id = 'fb-b';
+  return { ...d, fichiers: { 'fa-a': 'essai/fa-a.pdf', 'fb-a': 'essai/fb-a.pdf', 'fa-b': 'essai/fa-b.pdf', 'fb-b': 'essai/fb-b.pdf', 'fa-c': null } };
+}
+const liste = (page) => cadre(page).locator('[data-role="factures-citees"]');
+const citees = (page) => liste(page).locator('[data-role="facture-citee"]');
+const citee = (page, id) => liste(page).locator(`[data-role="facture-citee"][data-facture="${id}"]`);
+const lecturesChemins = (page) => page.evaluate(() => window.__requetes.filter((r) => r.chemin === '/rest/v1/factures' && r.requete.select === 'id,fichier_path').length);
+
+test('4A-1 bulle « détail » : ni prix moyen, ni « Moins cher ailleurs », ni « Surcoût » ; « Dernier prix » et « Ouvrir la facture » toujours là', async ({ page }) => {
+  const d = jeuFactures();
+  Object.assign(d.discussions[0], { facture_origine_id: 'fb-a', facture_origine_numero: 'FA-2026-0877', facture_origine_date: J_APRES() });
+  await ouvrir(page, d);
+  const detail = cadre(page).locator('[data-role="ligne-en-cours"][data-decision="d-a"] [data-role="voir-detail-article"]');
+  await detail.locator('summary').click();
+  await expect(detail).toContainText(/Dernier prix\s+32,37/);
+  await expect(detail.locator('[data-role="ouvrir-facture"]')).toHaveText('Ouvrir la facture');
+  await expect(detail).not.toContainText(/prix moyen|moins cher ailleurs|surcoût/i);
+  await capturer(page, '4A-1-bulle-detail');
+});
+
+test('4A-3 « Copier » est sous la zone de texte, la liste des factures dessous ; un clic note le contact par UN appel', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await ouvrir(page, jeuFactures());
+  await expect(citees(page)).toHaveCount(5);
+  const copier = cadre(page).locator('[data-action="copier-texte"]');
+  const [z, c, l] = [await zone(page).boundingBox(), await copier.boundingBox(), await liste(page).boundingBox()];
+  expect(c.y).toBeGreaterThanOrEqual(z.y + z.height);
+  expect(l.y).toBeGreaterThanOrEqual(c.y + c.height);
+  expect(c.width).toBeLessThan(200); // un bouton, pas une barre sur toute la largeur
+  await copier.click();
+  await expect(cadre(page).locator('[data-role="copie-notee"]')).toBeVisible();
+  expect(await page.evaluate(() => window.__actions.map((a) => a.action))).toEqual(['noter_contacts_groupes']);
+  await capturer(page, '4A-3-apres-copie');
+});
+
+test('4A-4, 4A-5, 4A-6 et 4A-9 la liste : sans doublon, par date ; décocher retire ses factures ; sans fichier : « – ⓘ » ; UNE lecture des chemins, jamais au rendu', async ({ page }) => {
+  await ouvrir(page, jeuFactures());
+  await expect(liste(page).locator('[data-action="telecharger-facture"]')).toHaveCount(4);
+  await expect(liste(page)).toContainText('Factures citées dans ce message :');
+  expect((await citees(page).locator('> span:first-child').allInnerTexts())).toEqual([
+    `FA-2025-0412 du ${jjmmaa(J_AVANT())}`, `FA-2026-0530 du ${jjmmaa(J_AVANT())}`, `FA-2026-0545 du ${jjmmaa(J_AVANT())}`, `FA 2026/1204 du ${jjmmaa(J_APRES())}`, `FA-2026-0877 du ${jjmmaa(J_APRES())}`]);
+  // 4A-6 : la facture sans fichier
+  await expect(citee(page, 'fa-c').locator('[role="tooltip"]')).toHaveText('Pas de fichier pour cette facture');
+  await expect(citee(page, 'fa-c').locator('[data-action="telecharger-facture"], a')).toHaveCount(0);
+  await capturer(page, '4A-4-liste');
+  await basculerThemeParMenu(page);
+  await citee(page, 'fa-c').locator('[data-role="info"]').focus(); // la bulle de la facture sans fichier, dans l'autre thème
+  await page.waitForTimeout(400);
+  const b = await liste(page).boundingBox();
+  await page.screenshot({ path: `${DOSSIER}4A-4-liste-autre-theme.png`, animations: 'disabled', fullPage: true, clip: { x: b.x - 20, y: b.y + await page.evaluate(() => window.scrollY) - 120, width: b.width + 40, height: b.height + 160 } });
+  // 4A-5 : b décoché, sa facture « avant » sort, la facture partagée avec c reste ; c décoché aussi, elle sort
+  await ligneCase(page, 'b').locator('[data-role="case-article"]').uncheck();
+  await expect(citees(page)).toHaveCount(4);
+  await expect(citee(page, 'fb-b')).toHaveCount(1);
+  await ligneCase(page, 'c').locator('[data-role="case-article"]').uncheck();
+  await expect(citees(page)).toHaveCount(2);
+  await ligneCase(page, 'a').locator('[data-role="case-article"]').uncheck();
+  await expect(liste(page)).toBeHidden(); // aucune facture citée : pas de bloc
+  await ligneCase(page, 'b').locator('[data-role="case-article"]').check();
+  await expect(citees(page)).toHaveCount(2);
+  expect(await lecturesChemins(page)).toBe(1); // 4A-9
+});
+
+test('4A-7 « ↓ télécharger » : un seul lien demandé, au clic, et le fichier porte la date et le numéro nettoyé ; un échec est dit et la ligne reste', async ({ page }) => {
+  await ouvrir(page, jeuFactures());
+  const liens = () => page.evaluate(() => window.__requetes.filter((r) => r.chemin.startsWith('/storage/') && r.methode === 'POST').map((r) => r.chemin));
+  const bouton = citee(page, 'fb-b').locator('[data-action="telecharger-facture"]');
+  await expect(bouton).toHaveText('↓ télécharger');
+  expect(await liens()).toEqual([]);
+  const attente = page.waitForEvent('download');
+  await bouton.click();
+  expect((await attente).suggestedFilename()).toBe(`${J_APRES()}-FA-2026-1204.pdf`);
+  expect(await liens()).toEqual(['/storage/v1/object/sign/factures/essai/fb-b.pdf']);
+  await expect(bouton).toBeEnabled();
+  await page.evaluate(() => { window.__mode.telechargement = 'panne'; });
+  await bouton.click();
+  await expect(page.locator('.toast', { hasText: 'Fichier introuvable.' })).toBeVisible();
+  await expect(bouton).toBeEnabled();
+});
+
+test('4A-8 la lecture des fichiers échoue : « – ⓘ » sur chaque ligne et « Réessayer » ; le message et « Copier » marchent ; « Réessayer » remplit la liste', async ({ page }) => {
+  await ouvrir(page, jeuFactures(), { fichiers: 'panne' });
+  await expect(citees(page).locator('[role="tooltip"]')).toHaveCount(5);
+  await expect(citees(page).first().locator('[role="tooltip"]')).toHaveText('Pas disponible pour l’instant : les fichiers des factures n’ont pas pu être lus.');
+  await expect(cadre(page).locator('[data-action="copier-texte"]')).toBeEnabled();
+  expect(await texte(page)).toContain('Nous avons relevé une hausse sur ces articles :');
+  await capturer(page, '4A-8-panne');
+  await page.evaluate(() => { window.__mode.fichiers = null; });
+  await liste(page).locator('[data-action="reessayer-fichiers"]').click();
+  await expect(liste(page).locator('[data-action="telecharger-facture"]')).toHaveCount(4);
+  await expect(liste(page).locator('[data-action="reessayer-fichiers"]')).toHaveCount(0);
+});
+
+test('4A-10 un article parti d’une facture : le message cite cette facture, la liste aussi ; texte retouché à la main : la liste suit toujours les cases', async ({ page }) => {
+  const d = jeuFactures();
+  Object.assign(d.discussions[0], { facture_origine_id: 'fb-a', facture_origine_numero: 'FA-2026-0877', facture_origine_date: J_APRES(), prix_facture_origine: 32.37, prix_reference_garde: 21.95 });
+  await ouvrir(page, d);
+  expect(await texte(page)).toContain('Votre facture FA-2026-0877');
+  await expect(citee(page, 'fb-a').locator('[data-action="telecharger-facture"]')).toBeVisible();
+  await expect(citee(page, 'fa-a')).toHaveCount(0); // sa facture « avant » n'est pas dans ce message
+  await zone(page).fill('Bonjour, un texte à moi.');
+  await ligneCase(page, 'a').locator('[data-role="case-article"]').uncheck();
+  await expect(citee(page, 'fb-a')).toHaveCount(0);
+  expect(await texte(page)).toBe('Bonjour, un texte à moi.');
 });
