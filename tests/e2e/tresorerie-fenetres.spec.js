@@ -172,20 +172,26 @@ test('T-PR4.36 une ligne payée propose « Remettre à payer » ; une ligne des 
   await capturer(page, 'T-PR4.36-corriger-achats');
 });
 
-test('T-PR4.37 l\'historique se lit en mots et « Défaire » n\'est proposé que sur le dernier changement', async ({ page }) => {
+// 22/12/2026 (décision du propriétaire) : plus de « Défaire » dans l'historique de la ligne. T-PR4.37 vérifiait le bouton et cliquait dessus : réécrit (H1 / H4) pour vérifier que
+// l'historique se lit toujours (qui, quand, quoi, « défait » barré) et qu'aucun bouton ni aucune écriture n'existe.
+test('T-PR4.37 H1 / H4 l\'historique de la ligne se lit en mots (qui, quand, quoi), sans aucun bouton « Défaire »', async ({ page }) => {
   const historique = [
+    { id: 'h3', action: 'urgent', qui: 'a@exemple.test', par_ou: 'ecran', quand: '2026-12-15 10:00:00+00', avant: { urgent: false }, apres: { urgent: true }, defait: true, defaisable: false },
     { id: 'h2', action: 'changer_date', qui: 'a@exemple.test', par_ou: 'ecran', quand: '2026-12-14 09:30:00+00', avant: { date_saisie: '2026-12-20' }, apres: { date_saisie: '2026-12-30' }, defait: false, defaisable: true },
     { id: 'h1', action: 'creer_ligne', qui: 'a@exemple.test', par_ou: 'ecran', quand: '2026-12-01 08:00:00+00', avant: null, apres: {}, defait: false, defaisable: false },
   ];
   await ouvrir(page, { historique });
   await ligneDe(page, 'FA-202').click({ position: { x: 5, y: 5 } });
   await fenetre(page).locator('[data-role="historique"] summary').click();
+  await expect(fenetre(page).locator('[data-role="historique"] li')).toHaveCount(3);
   await expect(fenetre(page).locator('[data-historique="h2"]')).toContainText('20/12/26 → 30/12/26');
-  await expect(fenetre(page).locator('[data-role="defaire"]')).toHaveCount(1);
-  await expect(fenetre(page).locator('[data-historique="h1"] [data-role="defaire"]')).toHaveCount(0);
+  await expect(fenetre(page).locator('[data-historique="h2"] .tresorerie-historique-qui')).toContainText('a@exemple.test');
+  await expect(fenetre(page).locator('[data-historique="h3"]')).toHaveClass(/defait/);
+  await expect(fenetre(page).locator('[data-historique="h3"]')).toContainText('(défait)');
+  await expect(fenetre(page).locator('[data-role="historique"] [data-role="defaire"]')).toHaveCount(0);
+  await expect(fenetre(page).locator('[data-role="historique"] button')).toHaveCount(0);
   await capturer(page, 'T-PR4.37-historique');
-  await fenetre(page).locator('[data-role="defaire"]').click();
-  await expect.poll(async () => (await ecritures(page)).map((x) => x.nom)).toContain('tresorerie_defaire');
+  expect((await ecritures(page)).map((x) => x.nom)).not.toContain('tresorerie_defaire');
 });
 
 // D2b (19/12/2026) : T-PR4.38, T-PR4.39 et T-PR4.40 (ancienne fenêtre : société, numéro, « revient », doublon de facture) sont remplacés par tests/e2e/tresorerie-ajout.spec.js (D2b.*).

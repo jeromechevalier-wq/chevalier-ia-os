@@ -45,9 +45,10 @@ export function remplirSaisie(td, { libelle, mois, c, edition, enregistrer, annu
 }
 
 /**
- * Remplit `td` avec l'historique d'une case : { annee, libelle, mois, c, etat: 'charge' | 'ok' | 'erreur', changements }. Rappels : `remettre()`, `fermer()`.
+ * Remplit `td` avec l'historique d'une case : { annee, libelle, mois, c, etat: 'charge' | 'ok' | 'erreur', changements }. Rappel : `fermer()`.
+ * 22/12/2026 (décision du propriétaire : plus de « défaire » dans un historique) : plus de « Remettre la valeur lue » ici ; le crayon de la case garde « Remettre cette valeur ».
  */
-export function remplirHistorique(td, { annee, libelle, mois, c, etat, changements, remettre, fermer }) {
+export function remplirHistorique(td, { annee, libelle, mois, c, etat, changements, fermer }) {
   const lue = Number.isInteger(c?.valeur_lue) ? c.valeur_lue : null;
   const rangs = rangeesHistorique(changements);
   const source = sourceValeurLue(c?.valeur_lue_genre);
@@ -66,13 +67,11 @@ export function remplirHistorique(td, { annee, libelle, mois, c, etat, changemen
         h('td', {}, manque(r.apres, 'Case vidée par ce changement.', 'Après'), r.mention ? h('small', { class: 'aide' }, ` (${r.mention})`) : null),
         h('td', {}, r.parOu)))));
   }
-  const peutRemettre = etat === 'ok' && lue !== null && c?.valeur !== lue;
   td.classList.add('previsionnel-avec-historique');
   td.append(h('div', { class: 'previsionnel-popover previsionnel-popover-large', role: 'dialog', 'aria-label': `${nomCase(libelle, mois)} ${annee} : historique`, dataset: { role: 'historique-popover' } },
     h('div', { class: 'previsionnel-popover-tete' },
       h('strong', {}, `${libelle || 'Ligne'} · ${nomMois(mois)} ${annee} : historique`),
       h('button', { type: 'button', class: 'bouton-icone', 'aria-label': TEXTES.fermer, title: TEXTES.fermer, dataset: { action: 'fermer-historique' }, onclick: fermer }, icone('x', { taille: 14 }))),
-    corps,
-    peutRemettre ? h('button', { type: 'button', class: 'bouton bouton-petit bouton-secondaire', dataset: { action: 'remettre-valeur-lue' }, onclick: remettre }, `Remettre la valeur lue (${montantEuros(lue)})`) : null));
+    corps));
   td.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); fermer(); } });
 }

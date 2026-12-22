@@ -240,6 +240,8 @@ export const PRECHARGEMENT = {
     'js/modules/achatsfactures/appli.js',
     'js/modules/achatsfactures/bandeau-prix.js',
     'js/modules/achatsfactures/composants.js',
+    'js/modules/achatsfactures/contact-lu-vue.js',
+    'js/modules/achatsfactures/contact-lu.js',
     'js/modules/achatsfactures/corrections-donnees.js',
     'js/modules/achatsfactures/corrections-logique.js',
     'js/modules/achatsfactures/corrections-sirens.js',

@@ -39,7 +39,7 @@ import { resteACategoriser } from '../../partage/achats-affectation-logique.js';
 import { CATEGORIES_AFFECTATION, MESSAGES_AFFECTATION, MESSAGE_AFFECTATION_PAS_INSTALLEE, MOTS_ETAPE, motCategorie } from '../../partage/achats-affectation-mots.js';
 import { analyserRequete, sqlLecture, sqlCompte, sqlRpc, resultatRpc, cheminObjet, encoderChemin, LIMITE_MAX } from './porte-requetes.js';
 import { ErreurConnexionBase } from './cloudsql.js';
-import { controlerFacture, alertesAffichees, problemeLecture, sirenDe, tvaUeDe, avecSirenAffiche, synthese, candidatsContenu, cleNomFournisseur } from '../../partage/achats-controles.js';
+import { controlerFacture, alertesAffichees, problemeLecture, sirenDe, tvaUeDe, avecSirenAffiche, synthese, candidatsContenu, cleNomFournisseur, cleDoublon, numeroNormalise } from '../../partage/achats-controles.js';
 import { PHRASES_AVERTISSEMENTS, MESSAGE_CORRECTION_PAS_INSTALLEE } from './achats-correction.js';
 import { construireCorps, corpsLiaison, motifValide, alerteNomFournisseur, offreLiaison, MOTIF_MIN, MOTIF_MAX } from '../../partage/achats-decision.js';
 import { chantierAcceptable, phraseChantierFerme, agencesProposables, sirenDeAgence, agenceEffective, verifierChampsAgence, corpsCreationAgence } from '../../partage/achats-agences.js';
@@ -59,6 +59,7 @@ import { ETATS_DISCUSSION, ETATS_DISCUSSION_EN_COURS, ETATS_EN_COURS, libelleEta
 import { COLONNES_SURCOUT_FOURNISSEURS, COLONNES_SURCOUT_MOIS, RAISONS_SURCOUT_FOURNISSEUR, lireSurcoutFournisseur, montantsFournisseur, raisonsFournisseur, moisDuGraphique, etapesSurcoutFournisseur } from '../../partage/achats-surcout-fournisseurs.js';
 import { verifierContenu, TAILLE_MAX_OCTETS, TAILLE_MIN_OCTETS, DELAI_MS, MESSAGE_INCERTAIN, MESSAGES as MESSAGES_UPLOAD, erreurDoublon, issueAjout, MESSAGE_DEJA_CONNUE } from '../../partage/achats-upload.js';
 import { lireHistoriqueAssistant } from './historique-facture.js';
+import { etatContact, explicationContact } from '../../partage/achats-contact-lu.js';
 import { PHRASE_HISTORIQUE_FACTURE_ABSENT, PHRASE_HISTORIQUE_FACTURE_PANNE, PHRASE_AUCUNE_LECTURE, ligneHistorique, ligneTotal, dateHistorique } from '../../partage/achats-historique-facture.js';
 
 export const MESSAGE_ACCES_REFUSE = 'Accès à la base refusé.';
@@ -129,6 +130,11 @@ export const COLONNES_FACTURE = ['id', 'chantier_id', 'fournisseur', 'numero', '
   'iban_normalise', 'etablissement_id', 'type_document', 'lignes_etat', 'lignes_somme_ht'];
 /** Jamais rendus à l'assistant : l'analyse brute du PDF, le chemin du fichier, les alertes figées à la décision.
  * L'identité de la personne qui a décidé (decide_par) était cachée aussi : Jérôme a levé ce garde-fou le 28/11/2026 (« Oui, montre ») ; elle est rendue (decidePar). */
+/** B3 : { contactFournisseur: { nom, fonction, telephone, email } } quand il est lu ; sinon { contactFournisseur: null, contactFournisseurExplication } (même phrase que l'écran : pas écrit, ou pas cherché). */
+export function contactLuRendu(extraction) {
+  const { etat, contact } = etatContact(extraction);
+  return etat === 'lu' ? { contactFournisseur: contact } : { contactFournisseur: null, contactFournisseurExplication: explicationContact(etat) };
+}
 export const COLONNES_JAMAIS_RENDUES = Object.freeze(['extraction', 'fichier_path', 'alertes_a_la_decision']);
 export const COLONNES_LIEES = ['id', 'statut', 'numero', 'numero_normalise', 'montant_ttc', 'montant_ht', 'type_document', 'date_facture', 'fournisseur', 'fournisseur_siren', 'iban_normalise', 'etablissement_id', 'date_decision'];
 /** « Même contenu » : les lignes des voisines de même total (référence, désignation, quantité, montant), 80 factures par requête, lues page par page (la porte rend 1 000 lignes au plus par lecture) ; au-delà de 5 pages, contrôle gris. */
@@ -681,6 +687,9 @@ export function creerAssistantAchats({
       const r = await lire('factures', { colonnes: [...COLONNES_LIEES, 'extraction'], filtres: [['fournisseur', motifNomExact(f.fournisseur)], ['id', `neq.${f.id}`]], tri: ['id'], limite: LIMITE_HISTORIQUE });
       meme = r.lignes.length >= LIMITE_HISTORIQUE ? null : r.lignes.filter((a) => !a.fournisseur_siren && cleNomFournisseur(a.fournisseur) === cleNomFournisseur(f.fournisseur) && [ue, null].includes(tvaUeDe(a.extraction) ?? null)).map(({ extraction: e, ...a }) => (tvaUeDe(e) ? { ...a, tva_ue: ue } : a));
     }
+    // Contrôles 0 (22/12/2026) : fournisseur de 500 factures ou plus (`meme` null) : le « Doublon » lit seulement les factures de même numéro (sinon même TTC et même date), comme la
+    // fiche (lectures-page.js, lecturesDoublon) et la liste (index) ; encore 500 ou plus, ou lecture en échec : null (contrôle non fait). « IBAN » et « Doublon probable » gardent la limite.
+    const memesDoublon = meme === null ? await lireMemesDoublon(lire, f, siren, ue).catch((e) => { journal({ action: 'lecture_doublon', statut: 'erreur', code: typeof e?.code === 'string' ? e.code.slice(0, 20) : 'erreur' }); return null; }) : undefined;
     // « IBAN connu » ne compte pas les factures de test : on les marque sur les voisines acceptées (lecture en échec : voisines inchangées).
     if (Array.isArray(meme) && meme.some((a) => a.statut === 'acceptee')) {
       const tests = await lireTests(lire, meme.filter((a) => a.statut === 'acceptee').map((a) => a.id)).catch(() => new Set());
@@ -690,8 +699,38 @@ export function creerAssistantAchats({
     // A2-2 : les IBAN reconnus du fournisseur (SIREN affiché, sinon TVA de l'UE), comme l'écran ; vue absente (093 pas installée) : liste vide, vue regardée dans le catalogue avant toute requête.
     const ibansReconnus = await lireIbansReconnus(lire, f);
     // L'acceptation n'utilise que les alertes à motif : « même contenu » n'en est pas une, ses lectures sont inutiles ici.
-    return { meme, lignes, ibansReconnus, contenu: avecContenu ? await lireContenuVoisines(lire, f, siren || ue, meme, lignes) : undefined };
+    return { meme, ...(memesDoublon !== undefined ? { memesDoublon } : {}), lignes, ibansReconnus, contenu: avecContenu ? await lireContenuVoisines(lire, f, siren || ue, meme, lignes) : undefined };
   }
+
+  /**
+   * Contrôles 0 : les lectures ciblées du « Doublon » (même fournisseur ET même clé `cleDoublon`, 500 au plus ; quand la clé est un numéro, AUSSI les factures du fournisseur
+   * dont la colonne `numero_normalise` est vide, gardées si leur numéro affiché normalisé vaut la clé : relecture Fable, constat 1), comme lectures-page.js `lecturesDoublon`.
+   * Rend la liste, ou null si une lecture est coupée (500 ou plus). Lève si une lecture échoue.
+   */
+  async function lireMemesDoublon(lire, f, siren, ue) {
+    const cle = cleDoublon(f);
+    if (!cle) return [];
+    if (!siren && (!ue || !cleNomFournisseur(f.fournisseur))) return [];
+    const parFournisseur = siren ? [['fournisseur_siren', `eq.${siren}`]] : [['fournisseur', motifNomExact(f.fournisseur)]];
+    const colonnes = siren ? COLONNES_LIEES : [...COLONNES_LIEES, 'extraction'];
+    const parCles = cle.numero ? [[['numero_normalise', `eq.${cle.numero}`]], [['numero_normalise', 'is.null']]] : [[['montant_ttc', `eq.${cle.ttc}`], ['date_facture', `eq.${cle.date}`]]];
+    let lignes = [];
+    for (const [i, parCle] of parCles.entries()) {
+      const r = await lire('factures', { colonnes, filtres: [...parFournisseur, ...parCle, ['id', `neq.${f.id}`]], tri: ['id'], limite: LIMITE_HISTORIQUE });
+      if (r.lignes.length >= LIMITE_HISTORIQUE) return null;
+      lignes = lignes.concat(i === 0 ? r.lignes : r.lignes.filter((a) => !a.numero_normalise && numeroNormalise(a.numero) === cle.numero));
+    }
+    if (!siren) {
+      lignes = lignes.filter((a) => !a.fournisseur_siren && cleNomFournisseur(a.fournisseur) === cleNomFournisseur(f.fournisseur) && [ue, null].includes(tvaUeDe(a.extraction) ?? null)).map(({ extraction: e, ...a }) => (tvaUeDe(e) ? { ...a, tva_ue: ue } : a));
+    }
+    // 128 (A1b) : un couple « Oui, c'est la même facture » confirmé n'est pas un doublon possible (même règle que pour `meme`, plus haut).
+    if (lignes.length && aVue(lire, 'factures_meme_confirmes', 'autre_id')) {
+      const conf = (await lire('factures_meme_confirmes', { colonnes: ['autre_id'], filtres: [['manuelle_id', `eq.${f.id}`]], tri: ['autre_id'], limite: 5 })).lignes.map((l) => l.autre_id);
+      if (conf.length) lignes = lignes.filter((a) => !conf.includes(a.id));
+    }
+    return lignes;
+  }
+
 
   /**
    * « Même contenu » (13/12/2026), comme l'écran : voisines du fournisseur (même SIREN, sinon même nom), puis les lignes de celles qui ont le même total seulement.
@@ -990,7 +1029,7 @@ export function creerAssistantAchats({
         historique: await lireHistoriqueAssistant(lire, cx, facture.id),
       };
     });
-    const controles = controlerFacture(f, ctx.meme, ctx.lignes, await identiteAttendue(), { contenu: { ...ctx.contenu, test }, ibansReconnus: ctx.ibansReconnus });
+    const controles = controlerFacture(f, ctx.meme, ctx.lignes, await identiteAttendue(), { contenu: { ...ctx.contenu, test }, ibansReconnus: ctx.ibansReconnus, ...(ctx.memesDoublon !== undefined ? { memesDoublon: ctx.memesDoublon } : {}) });
     const pdf = f.fichier_path ? await lienPdf(config, f.fichier_path) : { pdf: 'absent' };
     const cases = casesIa ? await casesRendues(casesIa) : null;
     return {
@@ -1002,6 +1041,8 @@ export function creerAssistantAchats({
         // Fournisseur d'un autre pays de l'UE (pas de SIREN) : son n° de TVA ; l'origine d'un identifiant lu ailleurs que sur un SIRET écrit (mentions légales, n° de TVA) : même lecture que l'écran.
         ...(tvaUeDe(f.extraction) ? { tvaUe: tvaUeDe(f.extraction) } : {}), ...(f.extraction?.origine_identifiant ? { origineIdentifiant: f.extraction.origine_identifiant } : {}),
         ...(etat ? { siren: etat.fournisseur_siren_affiche ?? null, siret: etat.fournisseur_siret_affiche ?? null, corrigee: etat.lecture_corrigee === true } : {}),
+        // B3 : le contact du fournisseur lu sur la facture (`extraction` n'est jamais rendue : ce champ est ajouté à la main), ou null avec la phrase de l'écran.
+        ...contactLuRendu(f.extraction),
       },
       // M16 : les corrections en vigueur (champ, valeur lue par l'IA, valeur corrigée, qui, quand, par où) ; liste vide si rien n'est corrigé.
       corrections,
@@ -1223,7 +1264,7 @@ export function creerAssistantAchats({
     if (chantierId && !chantier) throw new ErreurAchats('Chantier introuvable.', 'chantier_introuvable');
     if (chantier && !chantierAcceptable(chantier)) throw new ErreurAchats(phraseChantierFerme(chantier), 'chantier_ferme');
     // Alertes RECALCULÉES par le serveur, exactement comme l'écran (examiner.js : controlesDe + alertesDeDecision).
-    const controles = controlerFacture(f, ctx.meme, ctx.lignes, await identiteAttendue(), { ibansReconnus: ctx.ibansReconnus });
+    const controles = controlerFacture(f, ctx.meme, ctx.lignes, await identiteAttendue(), { ibansReconnus: ctx.ibansReconnus, ...(ctx.memesDoublon !== undefined ? { memesDoublon: ctx.memesDoublon } : {}) });
     const nom = alerteNomFournisseur(f.fournisseur, agence.fournisseur?.nom);
     const alertes = nom ? [...alertesAffichees(controles), nom] : alertesAffichees(controles);
     if (alertes.length && !motifValide(motif ?? '')) {
