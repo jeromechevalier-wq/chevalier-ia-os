@@ -9,6 +9,9 @@
 //               node outils/base/tester.js --comme-cloudsql   (migrations et tests joués par un compte d'administration
 //                 NON superutilisateur, comme « postgres » dans Cloud SQL : CREATEROLE et CREATEDB, sans SUPERUSER ni BYPASSRLS ;
 //                 il crée la base et les rôles, il en est propriétaire, et la sécurité par ligne forcée s'applique à lui)
+//               node outils/base/tester.js --seul <motif>     (pendant le travail : les migrations sont TOUJOURS jouées deux fois, puis seulement
+//                 les fichiers de tests dont le nom contient <motif>, plus les fichiers transversaux, toujours inclus ; la sortie dit
+//                 « PARTIEL : N fichiers sur M », jamais « Tout est vert » : avant une PR, le passage ENTIER reste obligatoire)
 // Binaires : ~/Applications/Postgres.app/Contents/Versions/17/bin (PostgreSQL 17), ou le dossier donné par PG_BIN.
 // S'arrête en erreur au premier échec.
 'use strict';
@@ -22,6 +25,15 @@ const { spawnSync } = require('child_process');
 const ICI = __dirname;
 const AVEC_A_ACTIVER = process.argv.includes('--avec-a-activer');
 const COMME_CLOUDSQL = process.argv.includes('--comme-cloudsql');
+// --seul <motif> : un passage PARTIEL. Les fichiers transversaux (structure, isolement, surveillant, reflets, mode d'emploi, espace partout,
+// rejeux, droits des robots, cadenas voisins) sont toujours joués : leur nom COMMENCE exactement par l'un de ces préfixes.
+const i_seul = process.argv.indexOf('--seul');
+const SEUL = i_seul >= 0 ? process.argv[i_seul + 1] : null;
+if (i_seul >= 0 && (!SEUL || SEUL.startsWith('--'))) {
+  console.error('--seul demande un motif (exemple : --seul 137)');
+  process.exit(1);
+}
+const TOUJOURS_INCLUS = ['01_', '02_', '11_', '13_', '14_', '51_', '56_', '60_', 'AF3a_', '113_', '128_', '74_', '75_', '73_', '53_', '62_', '65_', 'E_liens'];
 // Le compte qui joue les migrations et les tests. plan_admin = le superutilisateur créé par initdb (il passe outre la sécurité
 // par ligne) ; admin_cloudsql = un compte ordinaire qui a seulement les pouvoirs de « postgres » dans Cloud SQL.
 const ADMIN = COMME_CLOUDSQL ? 'admin_cloudsql' : 'plan_admin';
@@ -154,7 +166,11 @@ async function principal() {
     };
 
     const migrations = fichiersSql(path.join(ICI, 'migrations'));
-    const tests = fichiersSql(path.join(ICI, 'tests'));
+    const tousLesTests = fichiersSql(path.join(ICI, 'tests'));
+    const tests = SEUL
+      ? tousLesTests.filter((f) => { const n = path.basename(f); return n.includes(SEUL) || TOUJOURS_INCLUS.some((p) => n.startsWith(p)); })
+      : tousLesTests;
+    if (SEUL && !tousLesTests.some((f) => path.basename(f).includes(SEUL))) throw new Error(`--seul ${SEUL} : aucun fichier de tests ne porte ce motif`);
     if (migrations.length === 0) throw new Error('Aucune migration trouvée');
 
     let r = commande('postgres', 'create database plan');
@@ -191,6 +207,10 @@ async function principal() {
       total += testsA.length;
     } else {
       console.log('  (fichiers de a-activer/ non testés : relancer avec --avec-a-activer)');
+    }
+    if (SEUL) {
+      console.log(`\nPARTIEL : ${tests.length} fichiers sur ${tousLesTests.length} (motif « ${SEUL} » et fichiers transversaux), ${migrations.length} migrations jouées deux fois${COMME_CLOUDSQL ? ' (comme Cloud SQL)' : ''}. Le passage ENTIER reste obligatoire avant une PR.`);
+      return;
     }
     console.log(`\nTout est vert : ${migrations.length} migrations, ${total} fichiers de tests${COMME_CLOUDSQL ? ' (comme Cloud SQL, sans superutilisateur)' : ''}.`);
   } catch (e) {

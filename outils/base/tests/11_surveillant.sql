@@ -44,6 +44,8 @@ create or replace function pg_temp.colonnes_libres() returns table(colonne text)
     ('lignes_facture_corrigees', 'unite_normalisee', 'calculée à partir de l''unité corrigée (075)'),
     ('articles_fournisseur', 'unite', 'recopiée de l''unité lue sur la facture'),
     ('articles_fournisseur', 'unite_normalisee', 'calculée à partir de l''unité lue'),
+    ('carnets_hausses', 'unite_normalisee', 'recopiée de l''unité normalisée de la ligne de facture (137) : résultat calculé par la base, jamais saisi'),
+    ('carnets_hausses_lignes', 'unite_normalisee', 'recopiée de l''unité normalisée de la ligne de facture (137) : résultat calculé par la base, jamais saisi'),
     ('mode_emploi_champs', 'champ', 'nom d''une vraie colonne : le test 14 vérifie qu''elle existe'),
     ('courrier_pieces', 'type_mime', 'type annoncé par l''expéditeur dans l''e-mail, recopié tel quel (liste ouverte)'),
     ('achats_bl_recus', 'type_mime', 'type de la pièce du Courrier, recopié tel quel (liste ouverte, comme courrier_pieces)'),
