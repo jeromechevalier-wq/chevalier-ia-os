@@ -877,8 +877,8 @@ begin
     end loop;
   end loop;
   perform pg_temp.egal((select count(*)::int from pg_proc p where p.pronamespace = 'public'::regnamespace
-                         and (p.proname like 'carnets\_%' or p.proname in ('refaire_carnets_article', 'regler_reference_negociation', 'negociations_references_garde'))), 26,
-                       'CH-26 : les 26 fonctions de 137 sont là');
+                         and (p.proname like 'carnets\_%' or p.proname in ('refaire_carnets_article', 'regler_reference_negociation', 'negociations_references_garde'))), 28,
+                       'CH-26 : les 28 fonctions de 137 sont là');
   perform pg_temp.egal(has_function_privilege('porte', 'public.regler_reference_negociation(uuid, uuid, date, numeric, text, text, uuid)', 'execute'), true, 'CH-26 : la porte règle une négociation');
   perform pg_temp.egal(has_function_privilege('porte', 'public.carnets_refaire_tout()', 'execute'), false, 'CH-26 : la porte ne refait pas tout');
   perform pg_temp.egal(has_function_privilege('porte', 'public.carnets_reprendre(integer, integer)', 'execute'), false, 'CH-26 : la porte ne lance pas la reprise');
@@ -924,13 +924,15 @@ begin
   perform pg_temp.egal(pg_temp.ecarts(), 0, 'CH-26 : la vue de contrôle est de nouveau vide');
 end $$;
 -- Relevé au catalogue : qui peut écrire les tables déclencheuses (épinglé : un rôle de plus qui écrit une de ces tables fait échouer ce test, pour qu'on regarde ses droits).
+-- TOUS les rôles de la base sont regardés (aucune liste de noms) ; seuls sont écartés les rôles du système (pg_…), les superutilisateurs et le propriétaire de la table,
+-- qui peuvent tout par nature. Un rôle NOUVEAU qui écrit une de ces tables sans être dans la liste des robots apparaît donc ici.
 select pg_temp.egal((select string_agg(x.ligne, ' | ' order by x.ligne) from (
   select c.relname || ' : ' || string_agg(r.rolname || case when has_table_privilege(r.rolname, c.oid, 'INSERT') then ' ajoute' else '' end
          || case when has_any_column_privilege(r.rolname, c.oid, 'UPDATE') then ' modifie' else '' end, ', ' order by r.rolname) as ligne
     from pg_class c cross join pg_roles r
    where c.relnamespace = 'public'::regnamespace and c.relname in ('factures_decisions', 'lignes_facture_lues', 'lignes_facture_corrigees', 'factures_corrections', 'lignes_facture_articles',
          'factures_identite', 'fournisseurs', 'resultats_decisions', 'decisions_hausses')
-     and r.rolname in ('porte', 'robot_reflets', 'robot_lecture', 'robot_courrier', 'indicateurs')
+     and r.rolname not like 'pg\_%' and not r.rolsuper and r.oid <> c.relowner and not pg_has_role(r.oid, c.relowner, 'USAGE')
      and (has_table_privilege(r.rolname, c.oid, 'INSERT') or has_any_column_privilege(r.rolname, c.oid, 'UPDATE'))
    group by c.relname) x),
   'decisions_hausses : porte ajoute modifie | factures_corrections : porte ajoute modifie, robot_reflets ajoute modifie | factures_decisions : porte ajoute modifie, robot_reflets ajoute modifie | '
@@ -1134,6 +1136,68 @@ begin
   end loop;
 end $$;
 
+-- ------------------------------------------------------------------ Compléments de la relecture du 22/12/2026 : plancher de T3, pourcentage borné, date future gardée
+-- T3-plancher : une facture mal datée (cent ans trop tôt) ne crée aucun carnet permanent avant le plancher ; la vue de contrôle la montre (date_trop_ancienne).
+-- POURCENTAGE-borne : un prix de référence minuscule ne fait pas déborder le pourcentage et n'empêche pas d'accepter la facture.
+-- Ces factures restent dans le jeu jusqu'à la fin (CH-23 bis les lit), avec une facture acceptée datée dans le futur (EX23F).
+select pg_temp.entrer('espace-a', 'achats-marqa@exemple.test');
+do $$
+declare v_f uuid; v_r jsonb; v_avant text; v_c public.carnets_hausses;
+begin
+  perform pg_temp.egal(public.carnets_annee_plancher(), pg_temp.an(-10), 'T3-plancher : le plancher est l''année en cours moins 10');
+  perform pg_temp.egal(public.carnets_premiere_annee(pg_temp.an(-100)), pg_temp.an(-10), 'T3-plancher : la première année ne descend jamais sous le plancher');
+  perform pg_temp.egal(public.carnets_premiere_annee(pg_temp.an(-3)), pg_temp.an(-3), 'T3-plancher : au-dessus du plancher, T3 ne change pas');
+  -- EXPL : un achat daté cent ans trop tôt, puis un achat d'aujourd'hui.
+  perform pg_temp.un('A', 'EXPL', pg_temp.jd(-100, 3, 3), 1, 100);
+  perform pg_temp.art('A', 'EXPL');
+  perform pg_temp.egal((select count(*)::int from public.carnets_hausses c where c.article_fournisseur_id = pg_temp.id('EXPL')), 0,
+                       'T3-plancher : un seul achat, daté avant le plancher : aucun carnet n''est créé (sans le plancher : 101 carnets permanents)');
+  perform pg_temp.un('A', 'EXPL', pg_temp.j(), 1, 110);
+  perform pg_temp.egal((select string_agg(extract(year from c.date_depart)::int::text, ',' order by c.date_depart) from public.carnets_hausses c
+                         where c.article_fournisseur_id = pg_temp.id('EXPL') and c.sorte = 'annuel' and c.archive_le is null),
+                       pg_temp.an(-1) || ',' || pg_temp.an(), 'T3-plancher : avec un achat d''aujourd''hui : deux carnets permanents (A-1 et A), pas cent');
+  perform pg_temp.egal((select string_agg(e.sens, ',') from public.v_carnets_hausses_ecarts e where e.article_fournisseur_id = pg_temp.id('EXPL')), 'date_trop_ancienne',
+                       'T3-plancher : la vue de contrôle montre l''achat mal daté, une fois, sous le sens date_trop_ancienne');
+  perform pg_temp.egal((select e.date_achat from public.v_carnets_hausses_ecarts e where e.article_fournisseur_id = pg_temp.id('EXPL')), pg_temp.jd(-100, 3, 3),
+                       'T3-plancher : avec sa date');
+  v_avant := pg_temp.rangees();
+  v_r := public.carnets_passage_du_jour();
+  perform pg_temp.egal(v_r, '{"traites": 0, "refaits": 0, "restants": 0}'::jsonb, 'T3-plancher : le passage du jour ne tourne pas en rond sur cet achat (rien à refaire : c''est la date qu''il faut corriger)');
+  perform pg_temp.egal(pg_temp.rangees(), v_avant, 'T3-plancher : et il n''écrit rien');
+  -- EXPB : un achat daté dans l'année du plancher : les carnets partent du plancher (11 carnets), sans signalement.
+  perform pg_temp.un('A', 'EXPB', pg_temp.jd(-10, 6, 6), 1, 100);
+  perform pg_temp.art('A', 'EXPB');
+  perform pg_temp.egal((select count(*)::int from public.carnets_hausses c where c.article_fournisseur_id = pg_temp.id('EXPB') and c.sorte = 'annuel' and c.archive_le is null), 11,
+                       'T3-plancher : un achat dans l''année du plancher : un carnet par 1er janvier depuis le plancher (11)');
+  perform pg_temp.egal((select count(*)::int from public.v_carnets_hausses_ecarts e where e.article_fournisseur_id = pg_temp.id('EXPB')), 0, 'T3-plancher : et aucun signalement');
+
+  -- POURCENTAGE-borne : 100 000 unités pour 0,01 € (quantité mal lue), puis un achat normal à 100 €.
+  perform pg_temp.egal(public.carnets_pourcentage(110, 100), 10.00, 'POURCENTAGE-borne : 100 € puis 110 € : 10,00 %');
+  perform pg_temp.egal(public.carnets_pourcentage(1000100, 100), 1000000.00, 'POURCENTAGE-borne : 1 000 000 % exactement : encore rendu');
+  perform pg_temp.egal(public.carnets_pourcentage(1000101, 100) is null, true, 'POURCENTAGE-borne : au-delà de 1 000 000 % : vide');
+  perform pg_temp.egal(public.carnets_pourcentage(100, 0.0000001) is null, true, 'POURCENTAGE-borne : prix de référence minuscule : vide, sans erreur');
+  perform pg_temp.egal(100 * (100 - 0.0000001) / 0.0000001 > 9999999999.99, true, 'POURCENTAGE-borne : (témoin : sans la borne, ce pourcentage déborde numeric(12,2))');
+  perform pg_temp.un('A', 'EXPC', pg_temp.jd(-1, 3, 3), 100000, 0.01);
+  perform pg_temp.art('A', 'EXPC');
+  v_f := pg_temp.un('A', 'EXPC', pg_temp.j(), 1, 100);
+  perform pg_temp.egal(public.statut_de_facture(v_f), 'acceptee', 'POURCENTAGE-borne : la facture qui suit un prix de référence minuscule est acceptée (pas de carnet_non_refait)');
+  v_c := pg_temp.ca('EXPC');
+  perform pg_temp.egal(v_c.etat, 'calcule', 'POURCENTAGE-borne : son carnet est calculé');
+  perform pg_temp.egal(v_c.total_euros, 100.00, 'POURCENTAGE-borne : son total est juste (100,00 €)');
+  perform pg_temp.egal(v_c.pourcentage is null, true, 'POURCENTAGE-borne : son pourcentage est vide');
+  perform pg_temp.egal(public.refaire_carnets_article(pg_temp.id('EXPC')), 'inchange', 'POURCENTAGE-borne : refait une seconde fois : inchangé');
+
+  -- EX23F : une facture acceptée datée dans le futur, gardée jusqu'à la fin pour CH-23 bis (condition « pas de date future » de la lecture de repli).
+  perform pg_temp.un('A', 'EX23F', pg_temp.jd(-1, 3, 3), 1, 100);
+  perform pg_temp.art('A', 'EX23F');
+  v_avant := pg_temp.photo('EX23F');
+  v_f := pg_temp.garder('EX23F-FUTUR', pg_temp.un('A', 'EX23F', pg_temp.j() + 30, 1, 150));
+  perform pg_temp.egal(public.statut_de_facture(v_f), 'acceptee', 'CH-23 bis : la facture datée dans le futur est acceptée');
+  perform pg_temp.egal(pg_temp.photo('EX23F'), v_avant, 'CH-23 bis : elle n''entre dans aucun carnet');
+  perform pg_temp.egal((select count(*)::int from public.v_carnets_hausses_ecarts e where e.sens <> 'date_trop_ancienne'), 0,
+                       'CH-23 : après ces compléments, la vue de contrôle ne montre que l''achat mal daté');
+end $$;
+
 -- ------------------------------------------------------------------ CH-23 bis : la lecture de repli (carnets_achats_article) = v_td_prix_lignes, sur tout le jeu d'essai
 -- Le repli (calcul compliqué annoncé C3) recopie cinq conditions de v_td_prix_lignes (045) : ce test échoue le jour où la vue change sans lui.
 do $$
@@ -1152,6 +1216,12 @@ begin
     select count(*) into v_n from ((select * from repli137 except all select * from vue137) union all (select * from vue137 except all select * from repli137)) d;
     perform pg_temp.egal(v_lus > 0, true, 'CH-23 bis : ' || v_e || ' : la vue rend des achats (le test ne passe pas à vide)');
     perform pg_temp.egal(v_n, 0, 'CH-23 bis : ' || v_e || ' : la lecture de repli et v_td_prix_lignes rendent exactement les mêmes lignes (' || v_lus || ' achats)');
+    if v_e = 'espace-a' then
+      perform pg_temp.egal((select count(*)::int from public.factures f where f.id = pg_temp.id('EX23F-FUTUR') and f.statut = 'acceptee' and f.date_facture > pg_temp.j()), 1,
+                           'CH-23 bis : le jeu contient bien une facture acceptée datée dans le futur (le test de la date future ne passe pas à vide)');
+      perform pg_temp.egal((select count(*)::int from repli137 r2 where r2.facture_id = pg_temp.id('EX23F-FUTUR')), 0, 'CH-23 bis : la lecture de repli ne rend pas la facture datée dans le futur');
+      perform pg_temp.egal((select count(*)::int from repli137 r2 where r2.article_fournisseur_id = pg_temp.id('EX23F')), 1, 'CH-23 bis : elle rend l''autre achat du même article');
+    end if;
     drop table repli137; drop table vue137;
   end loop;
 end $$;

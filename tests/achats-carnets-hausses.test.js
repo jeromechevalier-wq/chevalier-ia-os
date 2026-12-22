@@ -149,7 +149,7 @@ describe('CH-33 le texte de 137', () => {
     const vues = [...CODE.matchAll(/create (?:or replace )?view public\.([a-z0-9_]+)/g)].map((m) => m[1]);
     assert.deepEqual(vues.sort(), [...VUES].sort());
     const fonctions = [...CODE.matchAll(/create or replace (?:function|procedure) public\.([a-z0-9_]+)/g)].map((m) => m[1]);
-    assert.equal(fonctions.length, 26);
+    assert.equal(fonctions.length, 28);
     for (const f of fonctions) {
       assert.ok(/^carnets_/.test(f) || ['refaire_carnets_article', 'regler_reference_negociation', 'negociations_references_garde'].includes(f), f);
     }
@@ -209,6 +209,19 @@ describe('CH-51 les déclencheurs de 137', () => {
     assert.doesNotMatch(CODE, /create trigger [a-z_]+ [^;]* on public\.factures_scans/);
     assert.ok(!poses.some((p) => p.table === 'decisions_hausses' && p.evenement === 'insert'));
   });
+  test('CH-51 bis la liste des rôles de robot recopiée dans 137 est exactement celle de facture_main_appelant_robot (migration 121)', () => {
+    const m121 = lire('outils/base/migrations/121_facture_a_la_main.sql');
+    const corps121 = m121.slice(m121.indexOf('function public.facture_main_appelant_robot()'));
+    const listes121 = [...corps121.slice(0, corps121.indexOf('$$;')).matchAll(/array\[('robot_[^\]]*|'indicateurs'[^\]]*)\]/g)].map((m) => m[0]);
+    assert.ok(listes121.length >= 2, 'la liste des robots de 121 est lue');
+    const reference = listes121[0];
+    for (const l of listes121) assert.equal(l, reference, 'une seule liste dans 121');
+    const noms = (l) => [...l.matchAll(/'([a-z_]+)'/g)].map((m) => m[1]).sort();
+    const listes137 = [...CODE.matchAll(/=\s*any\s*\(array\[([^\]]*)\]\)/g)].map((m) => m[0]).filter((l) => /robot_|indicateurs/.test(l));
+    assert.equal(listes137.length, 18, 'neuf fonctions de déclencheur, deux listes chacune');
+    for (const l of listes137) assert.deepEqual(noms(l), noms(reference), 'liste des robots différente de celle de 121 : ' + l);
+  });
+
   test('CH-51 chaque fonction de déclencheur sort d\'abord sous un rôle de robot (aucun droit neuf, aucune écriture de robot qui échoue)', () => {
     for (const f of new Set(poses.map((p) => p.fonction))) {
       const debut = CODE.indexOf(`create or replace function public.${f}() returns trigger`);

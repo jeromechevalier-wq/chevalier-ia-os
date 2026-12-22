@@ -78,6 +78,8 @@ drop function if exists public.carnets_suggestion_negociation(jsonb, uuid);
 drop function if exists public.carnets_prix_facture(jsonb, uuid, text);
 drop function if exists public.carnets_etat_tout_hors_unite();
 drop function if exists public.carnets_premiere_annee(integer);
+drop function if exists public.carnets_annee_plancher();
+drop function if exists public.carnets_pourcentage(numeric, numeric);
 drop function if exists public.carnets_date_arret(uuid);
 drop function if exists public.carnets_montant_ligne(numeric, numeric, numeric);
 drop function if exists public.negociations_references_garde();

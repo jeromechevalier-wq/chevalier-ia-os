@@ -146,7 +146,7 @@ comment on column public.carnets_hausses.origine_reference is 'D''où vient le p
 comment on column public.carnets_hausses.etat is 'Ce que la case affichera : calcule, premier_achat, un_seul_achat, aucun_achat, sans_prix, hors_unite.';
 comment on column public.carnets_hausses.total_euros is 'La somme des montants des lignes comptées ; vide pour les états sans calcul.';
 comment on column public.carnets_hausses.depense_ht is 'La somme des montants HT des lignes comptées (sert au pourcentage pondéré d''un fournisseur).';
-comment on column public.carnets_hausses.pourcentage is 'Dernier prix payé compté comparé au prix de référence, en pour cent, 2 décimales.';
+comment on column public.carnets_hausses.pourcentage is 'Dernier prix payé compté comparé au prix de référence, en pour cent, 2 décimales. Vide au-delà de 1 000 000 % (prix de référence minuscule).';
 comment on column public.carnets_hausses.nb_hors_unite is 'Les achats écartés parce qu''ils sont facturés dans une autre unité que le prix de référence.';
 comment on column public.carnets_hausses.refait_le is 'Le dernier changement réel du carnet (une passe sans changement ne le bouge pas).';
 create unique index if not exists carnets_hausses_annuel_unique on public.carnets_hausses (espace_id, article_fournisseur_id, date_depart) where sorte = 'annuel' and archive_le is null;
@@ -299,11 +299,26 @@ set search_path = public, pg_temp as $$
               then (select (min(r.saisi_le) at time zone 'Europe/Paris')::date from public.resultats_decisions r where r.decision_id = p_decision_id) end
 $$;
 
+-- Le plancher des carnets permanents : l'année en cours (heure de Paris) moins 10. La borne est écrite ICI seulement (pour la changer : changer le 10).
+-- Un carnet permanent déjà là avant le plancher (le plancher avance chaque 1er janvier) reste refait comme les autres : le plancher n'empêche que d'en CRÉER.
+create or replace function public.carnets_annee_plancher() returns integer
+language sql stable parallel safe as $$ select extract(year from (now() at time zone 'Europe/Paris'))::integer - 10 $$;
+
 -- Règle T3 (tranchée le 21/12/2026) : les carnets permanents d'un article commencent au 1er janvier de la plus petite des deux années : l'année de SON plus ancien
 -- achat ; l'année d'avant l'année en cours (jamais « depuis la plus ancienne facture de l'espace »). Rend cette année.
+-- COMPLÉMENT de T3 (relecture du 22/12/2026, À ANNONCER AU PROPRIÉTAIRE) : jamais avant le plancher (carnets_annee_plancher). Une facture mal datée (« 1926 » lu
+-- pour « 2026 ») ne crée donc pas cent carnets permanents : aucun carnet n'est créé avant le plancher, et la vue de contrôle montre l'achat (sens date_trop_ancienne).
 create or replace function public.carnets_premiere_annee(p_annee_premier_achat integer) returns integer
 language sql stable parallel safe as $$
-  select least(p_annee_premier_achat, extract(year from (now() at time zone 'Europe/Paris'))::integer - 1)
+  select greatest(public.carnets_annee_plancher(), least(p_annee_premier_achat, extract(year from (now() at time zone 'Europe/Paris'))::integer - 1))
+$$;
+
+-- Le pourcentage d'un carnet : dernier prix payé comparé au prix de référence, 2 décimales. VIDE au-delà de la borne (1 000 000 % en valeur absolue, écrite ICI
+-- seulement) : un prix de référence minuscule (quantité mal lue) ne doit jamais faire déborder la colonne ni empêcher d'accepter une facture.
+create or replace function public.carnets_pourcentage(p_dernier_prix numeric, p_prix_reference numeric) returns numeric
+language sql immutable parallel safe as $$
+  select case when p_dernier_prix is not null and p_prix_reference > 0 and abs(100 * (p_dernier_prix - p_prix_reference) / p_prix_reference) <= 1000000
+              then round(100 * (p_dernier_prix - p_prix_reference) / p_prix_reference, 2) end
 $$;
 
 -- Règle T4 (tranchée le 21/12/2026) : tous les achats depuis la date sont facturés dans une autre unité que le prix de référence : état « hors_unite », totaux vides
@@ -513,7 +528,7 @@ begin
       'total_euros', case when v_calcule then coalesce(v_total, 0) end,
       'total_quantite', v_q, 'depense_ht', v_dep,
       'dernier_prix', round(v_der, 4), 'date_dernier_achat', v_der_date,
-      'pourcentage', case when v_calcule and v_der is not null and v_prix > 0 then round(100 * (v_der - v_prix) / v_prix, 2) end,
+      'pourcentage', case when v_calcule then public.carnets_pourcentage(v_der, v_prix) end,
       'nb_achats', v_nc, 'nb_hors_unite', v_nh),
     'lignes', v_lignes);
 end $$;
@@ -522,7 +537,7 @@ end $$;
 --   1. Verrou consultatif d'abord, TOUJOURS, avant toute lecture ; refus si l'espace posé n'est pas celui de l'article.
 --   2. Les achats de l'article lus UNE fois (4.1).
 --   3. Règle T7 : les carnets de négociation dont la décision est archivée sont archivés (avec leurs lignes) et ne sont plus refaits.
---   4. Carnets permanents : un par 1er janvier, de la première année (règle T3, ou l'année du plus ancien carnet déjà là) à l'année en cours (heure de Paris).
+--   4. Carnets permanents : un par 1er janvier, de la première année (règle T3 et son plancher, ou l'année du plus ancien carnet déjà là) à l'année en cours (heure de Paris).
 --      Un article sans aucun achat et sans carnet n'en reçoit pas ; un carnet permanent déjà là est toujours refait, jamais archivé.
 --   5. Carnets de négociation : un par réglage en vigueur dont la décision est en vigueur.
 --   6. Pour chaque carnet : calcul (4.2), puis écriture SEULEMENT de ce qui a changé (lignes archivées, lignes ajoutées, en-tête) ; refait_le ne bouge que s'il y a
@@ -550,7 +565,9 @@ begin
 
     if public.carnets_archiver_negociation(p_article_fournisseur_id) > 0 then v_change := true; end if;   -- règle T7
 
-    select min(extract(year from a.date_achat))::integer into v_premier from jsonb_to_recordset(v_achats) a(date_achat date);
+    -- Complément de T3 : un achat daté avant le plancher (date sans doute mal lue) ne fait naître aucun carnet permanent ; la vue de contrôle le montre.
+    select min(extract(year from a.date_achat))::integer into v_premier from jsonb_to_recordset(v_achats) a(date_achat date)
+     where extract(year from a.date_achat) >= public.carnets_annee_plancher();
     select min(extract(year from c.date_depart))::integer into v_ancien
       from public.carnets_hausses c
      where c.espace_id = v_espace and c.article_fournisseur_id = p_article_fournisseur_id and c.sorte = 'annuel' and c.archive_le is null;
@@ -710,7 +727,7 @@ declare
   v_janvier date := make_date(extract(year from (now() at time zone 'Europe/Paris'))::integer, 1, 1);
 begin
   select coalesce(array_agg(s.x order by s.x), '{}') into v_ids
-    from (select e.article_fournisseur_id as x from public.v_carnets_hausses_ecarts e where e.article_fournisseur_id is not null
+    from (select e.article_fournisseur_id as x from public.v_carnets_hausses_ecarts e where e.article_fournisseur_id is not null and e.sens <> 'date_trop_ancienne'
           union
           select c.article_fournisseur_id from public.carnets_hausses c
            where c.espace_id = v_espace and c.sorte = 'annuel' and c.archive_le is null
@@ -1151,7 +1168,9 @@ comment on view public.v_carnets_negociations is 'Une ligne par négociation en 
 -- 7.5 LA VUE DE CONTRÔLE (calcul compliqué annoncé C2 : elle relit TOUS les achats de l'espace ; jamais lue par un écran). VIDE = tout est juste.
 --   manque  : un achat de v_td_prix_lignes absent du plus ancien carnet permanent de son article (ou article sans carnet) ;
 --   en_trop : une ligne rangée dans ce carnet qui n'est plus un achat ;
---   total   : un carnet dont total_euros diffère de la somme de ses lignes comptées.
+--   total   : un carnet dont total_euros diffère de la somme de ses lignes comptées ;
+--   date_trop_ancienne : un achat daté avant le plancher des carnets permanents (complément de T3), dans aucun carnet : la date de la facture est sans doute
+--             mal lue. Rien à refaire : c'est la date qu'il faut corriger (le passage du jour ne s'en occupe pas).
 -- Elle ne recalcule pas le prix de référence.
 create or replace view public.v_carnets_hausses_ecarts with (security_invoker = true) as
 with calcule as (
@@ -1166,7 +1185,7 @@ with calcule as (
      and c.date_depart = (select min(c2.date_depart) from public.carnets_hausses c2
                            where c2.article_fournisseur_id = c.article_fournisseur_id and c2.sorte = 'annuel' and c2.archive_le is null)
 )
-select 'manque'::text as sens, x.article_fournisseur_id, null::uuid as carnet_id, x.ligne_id, x.facture_id, x.date_achat, x.quantite, x.montant_ht, x.unite_normalisee,
+select case when x.date_achat < make_date(public.carnets_annee_plancher(), 1, 1) then 'date_trop_ancienne' else 'manque' end::text as sens, x.article_fournisseur_id, null::uuid as carnet_id, x.ligne_id, x.facture_id, x.date_achat, x.quantite, x.montant_ht, x.unite_normalisee,
        null::numeric as total_range, null::numeric as total_lignes
   from (select * from calcule except all select * from range) x
 union all
@@ -1179,7 +1198,7 @@ select 'total'::text, c.article_fournisseur_id, c.id, null::uuid, null::uuid, nu
                       where l.carnet_id = c.id and l.archive_le is null and l.compte) s on true
  where c.archive_le is null
    and c.total_euros is distinct from (case when c.etat in ('calcule', 'premier_achat') then coalesce(s.somme, 0) end);
-comment on view public.v_carnets_hausses_ecarts is 'Contrôle des carnets du coût des hausses : achats absents des carnets (manque), lignes rangées qui ne sont plus des achats (en_trop), totaux différents de la somme des lignes (total). Vide = tout est juste. Jamais lue par un écran.';
+comment on view public.v_carnets_hausses_ecarts is 'Contrôle des carnets du coût des hausses : achats absents des carnets (manque), lignes rangées qui ne sont plus des achats (en_trop), totaux différents de la somme des lignes (total), achats datés avant le plancher des carnets permanents (date_trop_ancienne : date de facture à corriger). Vide = tout est juste. Jamais lue par un écran.';
 
 -- ------------------------------------------------------------------ 8. Les droits, rôle par rôle (refaits à CHAQUE passage ; 007 redonne tout à porte, n8n et indicateurs)
 -- Écriture des carnets : seulement la porte (et le propriétaire) : elle seule écrit sur une facture ACCEPTÉE. Les robots (n8n, lecture IA, courrier) et les
@@ -1197,7 +1216,7 @@ declare f record;
 begin
   -- Toutes les fonctions de ce fichier : retirées à tout le monde (007 rend « execute » à porte, n8n et indicateurs), puis rendues une à une.
   for f in select p.oid::regprocedure as sig, p.prokind from pg_proc p where p.pronamespace = 'public'::regnamespace
-              and p.proname in ('carnets_hausses_garde', 'negociations_references_garde', 'carnets_montant_ligne', 'carnets_date_arret', 'carnets_premiere_annee',
+              and p.proname in ('carnets_hausses_garde', 'negociations_references_garde', 'carnets_montant_ligne', 'carnets_date_arret', 'carnets_premiere_annee', 'carnets_annee_plancher', 'carnets_pourcentage',
                                 'carnets_etat_tout_hors_unite', 'carnets_prix_facture', 'carnets_suggestion_negociation', 'carnets_archiver_negociation',
                                 'carnets_achats_article', 'carnets_calculer', 'refaire_carnets_article', 'carnets_refaire_tout', 'carnets_reprendre',
                                 'carnets_passage_du_jour', 'regler_reference_negociation', 'carnets_refaire_factures', 'carnets_apres_decision', 'carnets_apres_ajout',
@@ -1209,7 +1228,8 @@ begin
 end $$;
 -- La porte : tout ce que ses écritures déclenchent, le réglage d'une négociation et le passage du jour.
 grant execute on function public.carnets_hausses_garde(), public.negociations_references_garde(), public.carnets_montant_ligne(numeric, numeric, numeric),
-  public.carnets_date_arret(uuid), public.carnets_premiere_annee(integer), public.carnets_etat_tout_hors_unite(), public.carnets_prix_facture(jsonb, uuid, text),
+  public.carnets_date_arret(uuid), public.carnets_premiere_annee(integer), public.carnets_annee_plancher(), public.carnets_pourcentage(numeric, numeric),
+  public.carnets_etat_tout_hors_unite(), public.carnets_prix_facture(jsonb, uuid, text),
   public.carnets_suggestion_negociation(jsonb, uuid), public.carnets_archiver_negociation(uuid), public.carnets_achats_article(uuid),
   public.carnets_calculer(jsonb, text, date, date, numeric, text, uuid), public.refaire_carnets_article(uuid), public.carnets_passage_du_jour(integer),
   public.regler_reference_negociation(uuid, uuid, date, numeric, text, text, uuid), public.carnets_refaire_factures(uuid[], boolean),
