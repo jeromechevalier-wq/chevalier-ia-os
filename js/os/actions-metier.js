@@ -100,6 +100,8 @@ export const ACTIONS_PAR_LA_PORTE = Object.freeze({
   retirer_nom_chantier_lu: 'retirer_nom_chantier_lu',
   // 113 (spec 10, écran PR 10c) : rejeter une facture (4 motifs) et annuler le rejet (porte seulement, voir ACTIONS_PORTE_SEULEMENT ; une base Supabase garde l'ancien refus, donnees-examiner.js).
   rejeter: 'rejeter_facture', annuler_rejet: 'annuler_rejet_facture',
+  // 143 (corriger sans rouvrir) : changer l'agence d'une facture validée (porte seulement ; le bouton de l'écran vient avec la PR suivante).
+  changer_agence: 'changer_agence',
 });
 /** Champs renommés pour la porte (le corps du webhook de Supabase, lui, ne change pas). */
 const CHAMPS_POUR_LA_PORTE = Object.freeze({
@@ -113,7 +115,7 @@ export const ACTIONS_PORTE_SEULEMENT = Object.freeze(['modifier_fournisseur', 'm
   'corriger_champ', 'corriger_ligne', 'ajouter_ligne', 'revenir_valeur_lue', 'lignes_semblables',
   'ajouter_contact_fournisseur', 'modifier_contact_fournisseur', 'retirer_contact_fournisseur', 'remettre_contact_fournisseur',
   'noter_appel_fournisseur', 'noter_contacts_groupes', 'annuler_contacts_groupes', 'reconnaitre_iban', 'retirer_iban_reconnu',
-  'ajouter_note_article_reference', 'changer_unite_reference', 'affecter_facture', 'retirer_nom_chantier_lu', 'rejeter', 'annuler_rejet']);
+  'ajouter_note_article_reference', 'changer_unite_reference', 'affecter_facture', 'retirer_nom_chantier_lu', 'rejeter', 'annuler_rejet', 'changer_agence']);
 /**
  * PR A57 : action de la porte qui a, pour une base Supabase (la maison de Jérôme), une action d'avant qui fait le même geste. Son n8n ne connaît pas
  * annuler_refus_suggestion, mais sa base garde encore le refus : « reprendre_suggestion » remet la même suggestion (même référence, même coefficient).

@@ -171,6 +171,20 @@ export const annuler_rejet_facture_achat = {
     phrase: contexte.args.phrase, reserver: reserver(contexte) }),
 };
 
+// 143 (corriger sans rouvrir) : changer l'agence d'une facture dont l'agence est validée, par la même porte que l'écran (action changer_agence). Jamais n8n.
+export const changer_agence_facture_achat = {
+  nom: 'changer_agence_facture_achat',
+  profils: [...PROFILS_ECRITURE_ACHATS],
+  stricte: true,
+  description: `Change l'agence d'une facture dont l'agence est déjà validée, sans la rouvrir : le chantier et les affectations ne bougent pas. Si la nouvelle agence est celle d'un autre fournisseur, les lignes sont rattachées aux articles de ce fournisseur et les hausses sont recalculées. AVANT d'appeler : lis la facture, montre à la personne l'agence actuelle et l'agence proposée (lister_agences_achat), et demande son accord. La réponse contient aDire : répète-le à la personne. ${NON_ANNULABLE}`,
+  schema: {
+    factureId: uuid.describe('Identifiant de la facture (agence déjà validée).'),
+    agenceId: uuid.describe('La nouvelle agence (voir lister_agences_achat).'),
+  },
+  executer: (contexte) => service(contexte).changerAgence({ email: contexte.email, voie: voieDeLAssistant(contexte.acteur), factureId: contexte.args.factureId,
+    agenceId: contexte.args.agenceId, reserver: reserver(contexte) }),
+};
+
 // 121 (A1a) : une facture reçue SANS PDF (saisie à la main) et le rapprochement avec la facture qui arrivera ou qui est arrivée. Écran et assistant seulement (jamais n8n).
 export const ajouter_facture_achat_a_la_main = {
   nom: 'ajouter_facture_achat_a_la_main',
@@ -539,7 +553,7 @@ export const corriger_facture_achat = {
   nom: 'corriger_facture_achat',
   profils: [...PROFILS_ECRITURE_ACHATS],
   stricte: true,
-  description: `Corrige UN champ d'en-tête ou un total d'une facture d'achat, quand l'IA a mal lu le PDF : fournisseur, date_facture (AAAA-MM-JJ), montant_ht, montant_tva, montant_ttc (jamais négatifs), type_document (facture ou avoir). Le numéro, le SIREN et le SIRET (numero, siren, siret) se corrigent à l'écran seulement : l'outil refuse et dit où cliquer, répète-le à la personne. valeur null : le champ est effacé. Une facture acceptée se corrige (sauf fournisseur et type de document : il faut la rouvrir à l'écran) ; les hausses et le suivi du chantier sont alors recalculés. Exemple : total HT lu 1 000 €, la facture dit 100 € → champ montant_ht, valeur 100. ${AVANT_DE_CORRIGER} ${REPONSE_CORRECTION} ${PHRASE_ETAT_FINAL} ${NON_ANNULABLE_CORRECTION} ${CONSIGNE}`,
+  description: `Corrige UN champ d'en-tête ou un total d'une facture d'achat, quand l'IA a mal lu le PDF : fournisseur, date_facture (AAAA-MM-JJ), montant_ht, montant_tva, montant_ttc (jamais négatifs), type_document (facture ou avoir). Le numéro, le SIREN et le SIRET (numero, siren, siret) se corrigent à l'écran seulement : l'outil refuse et dit où cliquer, répète-le à la personne. valeur null : le champ est effacé. Une facture dont l'agence est validée se corrige aussi : les hausses et le suivi du chantier sont alors recalculés. Une facture rejetée : annule d'abord le rejet (annuler_rejet_facture_achat). Exemple : total HT lu 1 000 €, la facture dit 100 € → champ montant_ht, valeur 100. ${AVANT_DE_CORRIGER} ${REPONSE_CORRECTION} ${PHRASE_ETAT_FINAL} ${NON_ANNULABLE_CORRECTION} ${CONSIGNE}`,
   schema: {
     factureId: uuid.describe('Identifiant de la facture (voir lister_factures_achat).'),
     champ: z.enum(CHAMPS_ENTETE_OUTIL).describe('Le champ à corriger. numero, siren et siret : à l\'écran seulement.'),
@@ -1191,7 +1205,7 @@ export const choisir_nature_article_achat = {
 };
 
 export const OUTILS_ACHATS = [rechercher_achats, // H5 : la recherche commune à l'écran et à l'assistant
-  lister_factures_achat, lire_facture_achat, lister_chantiers_achat, lister_agences_achat, valider_facture_achat, refuser_facture_achat, rejeter_facture_achat, annuler_rejet_facture_achat, relier_facture_achat_chantier, creer_agence_achat, ajouter_facture_achat,
+  lister_factures_achat, lire_facture_achat, lister_chantiers_achat, lister_agences_achat, valider_facture_achat, refuser_facture_achat, rejeter_facture_achat, annuler_rejet_facture_achat, changer_agence_facture_achat, relier_facture_achat_chantier, creer_agence_achat, ajouter_facture_achat,
   ajouter_facture_achat_a_la_main, lister_meme_facture_possible_achat, refuser_meme_facture_achat, confirmer_meme_facture_achat, trancher_ecart_saisie_facture_achat, // 121 (A1a) + 128 (A1b) : une facture saisie à la main et le rapprochement avec le PDF reçu
   marquer_test_facture_achat, demarquer_test_facture_achat, // A64 (036) : les factures de test
   lister_hausses_achat, decider_hausse_achat, // 043 (idée 13) : les hausses de prix traitées

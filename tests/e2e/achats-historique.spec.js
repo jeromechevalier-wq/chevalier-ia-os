@@ -5,7 +5,7 @@
 import { fileURLToPath } from 'node:url';
 import { test, expect, connecter, JEROME, PROJET, FIRESTORE, ECRAN_PARCOURS } from './outils.js';
 import { semerFicheEmulateur } from '../_fiche-emulateur.js';
-import { poserFauxHistoriqueAchats, decision, correction, affectation, quandParis, jourParis } from './_historique-achats-faux.js';
+import { poserFauxHistoriqueAchats, decision, correction, affectation, changementAgence, quandParis, jourParis } from './_historique-achats-faux.js';
 
 const DOSSIER = process.env.DOSSIER_CAPTURES ? `${process.env.DOSSIER_CAPTURES.replace(/\/$/, '')}/` : fileURLToPath(new URL('./captures/achats-historique/', import.meta.url));
 const capturer = (page, nom) => page.screenshot({ path: `${DOSSIER}${nom}.png`, fullPage: false, animations: 'disabled' });
@@ -72,6 +72,26 @@ test('H2-4 et H2-5 une correction « Total TTC corrigé : 205,00 € → 250,00 
   await expect(ligneAvec(page, 'Total TTC corrigé').first()).toBeVisible();
   await expect(ligneAvec(page, 'Affectée au chantier « Chantier 1 »')).toHaveCount(1);
   await capturer(page, 'H2-4-corrections-affectations');
+});
+
+// 143 (corriger sans rouvrir, critère S16, garde-fou G4) : un changement d'agence d'une facture validée a sa ligne, sans « Défaire » (plus aucun « Défaire » dans l'historique depuis le 22/12), et le filtre « Corrections » la garde.
+test('S16 un changement d’agence : « Agence changée : A → B », rangé dans « Corrections », sans « Défaire »', async ({ page }) => {
+  const j = jeu();
+  const agence = changementAgence({ facture_id: 'F2', valeur_lue: 'Fournisseur B · Agence Nord · Ville Un', valeur: 'Fournisseur B · Agence Sud · Ville Un', quand: quandParis(0, '11:30') });
+  await ouvrir(page, { journal: [...j.journal, agence] });
+  const ligne = ligneAvec(page, 'Agence changée');
+  await expect(ligne).toHaveCount(1);
+  await expect(ligne.locator('[data-role="phrase"]')).toHaveText('Agence changée : Fournisseur B · Agence Nord · Ville Un → Fournisseur B · Agence Sud · Ville Un');
+  await expect(ligne.locator('[data-role="defaire"]')).toHaveCount(0);
+  await expect(ligne.getByRole('button', { name: /Défaire|Remettre/ })).toHaveCount(0);
+  await page.locator('[data-action="filtres"]').click();
+  const dlg = page.locator('.dialogue[role="dialog"]');
+  await dlg.locator('fieldset[data-groupe="types"] [data-action="ouvrir-liste-a-cases"]').click();
+  await dlg.locator('fieldset[data-groupe="types"] label', { hasText: 'Corrections' }).locator('input').check();
+  await dlg.locator('.dialogue-pied button', { hasText: 'Appliquer' }).click();
+  await expect(lignes(page)).toHaveCount(3); // les deux corrections du jeu (H2-13) + le changement d'agence
+  await expect(ligneAvec(page, 'Agence changée')).toHaveCount(1);
+  await capturer(page, 'S16-agence-changee');
 });
 
 test('H2-6 l’avoir : « -100,00 € » ; le logiciel : « – ⓘ » à la place de la personne et canal « Automatique »', async ({ page }) => {

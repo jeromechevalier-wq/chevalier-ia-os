@@ -387,7 +387,7 @@ const SQL_NEGOCIATIONS = 'select ((select count(*) from public.contestations c w
   + 'where l.facture_id = $1 and a.archive_le is null and l.archive_le is null)))::int as n';
 const SQL_REPERES_INSTALLES = 'select to_regclass(\'public.factures_reperes\') is not null as t';
 export const SQL_CADRES = 'select r.nature, count(*)::int as n from public.factures_reperes r where r.facture_id = $1 and r.archive_le is null group by r.nature order by r.nature';
-const SQL_DERNIERE_FICHE = 'select v.resultat, v.raisons, v.version_regles, v.scan_apres from public.v_relectures_code v where v.facture_id = $1 order by v.quand desc, v.journal_id desc limit 1';
+const SQL_DERNIERE_FICHE = 'select v.resultat, v.raisons, v.version_regles, v.scan_apres, v.signalements from public.v_relectures_code v where v.facture_id = $1 order by v.quand desc, v.journal_id desc limit 1';
 const SQL_SANS_ARTICLE = 'select count(*)::int as n from public.lignes_facture_lues l where l.facture_id = $1 and l.archive_le is null '
   + 'and not exists (select 1 from public.lignes_facture_articles a where a.ligne_id = l.id and a.archive_le is null)';
 // L'écriture : la copie exacte du scan AFFICHÉ, son type seulement s'il change (la base le recontrôle), l'analyse complétée des seuls relevés.
@@ -399,6 +399,10 @@ const SQL_COPIE_140 = 'insert into public.factures_scans (source_nom, source_ref
 const SQL_REMPLACER_140 = 'select public.relecture_code_remplacer_lignes($1, $2::jsonb, $3) as r';
 const SQL_FICHE = 'select public.journaliser_modification(\'factures\', $1, \'modification\', $2, null, $3::jsonb, $4::jsonb)';
 const SQL_RELIER_140 = 'select public.relier_lignes_relues($1) as r';
+// Le recalcul des carnets d'une grosse facture peut dépasser les 10 s de la porte (relecture Fable du croisement 137 × 140, constat 4) : 60 s pour CETTE transaction seulement.
+const SQL_DELAI_RELIER = "select set_config('statement_timeout', '60000', true)";
+/** La marque « liens à refaire » : le signalement qui reste sur la DERNIÈRE fiche d'enquête tant que les liens et les carnets de la facture ne sont pas refaits. */
+export const MARQUE_LIENS = 'liens_a_refaire';
 
 const versJson = (o) => (typeof o === 'string' ? JSON.parse(o) : o);
 /** L'en-tête rangé dans la fiche (valeurs du scan, jamais de nom de fichier ni d'expéditeur). */
@@ -458,7 +462,8 @@ async function lirePdf({ lireFacture, stockage, config, espace, affiche }) {
 /**
  * Relit UNE facture par le code (140). `ecrire` false = l'essai : mêmes lectures, même calcul, rien d'écrit ni journalisé. `qui` : l'e-mail vérifié de la personne ;
  * `parOu` : ecran | assistant_claude | assistant_chatgpt | lot. `robot` : l'appelant du rôle de lecture ; `routine` : la porte, voie routine.
- * Rend { factureId, resultat, mots, raisons, signalements, ecrit, fiche, bons, lignes: { avant, apres }, liens: { reportes, reliees, articles_crees, sans_article }, liens_a_refaire }.
+ * Rend { factureId, resultat, mots, raisons, signalements, ecrit, fiche, bons, lignes: { avant, apres }, liens: { reportes, reliees, articles_crees, sans_article, carnets_refaits },
+ *   liens_a_refaire, liens_erreur } ; liens_a_refaire vrai = la marque est sur la fiche d'enquête, liens_erreur = le code de l'échec (SQLSTATE ou « echec »).
  */
 export async function relireParCode({ lireFacture, acces, robot, routine, config, factureId, qui, parOu, stockage, espace, versionRegles = 'inconnue', ecrire = false, lot = null, maintenant = Date.now }) {
   const avant = await acces.dansTransaction(config, routine, true, (cx) => lireEtat(cx, factureId));
@@ -473,7 +478,7 @@ export async function relireParCode({ lireFacture, acces, robot, routine, config
 
   async function fin({ avant: av, decision: d, lecture: ld, document: doc, lu: l }) {
     const sortie = { factureId, resultat: d.resultat, mots: d.mots, raisons: d.raisons, signalements: [...d.signalements], ecrit: false, fiche: false, bons: null,
-      lignes: { avant: av.rangees.length, apres: d.remplacer ? doc.lignes.length : av.rangees.length }, liens: { reportes: 0, reliees: 0, articles_crees: 0, sans_article: av.sansArticle }, liens_a_refaire: false };
+      lignes: { avant: av.rangees.length, apres: d.remplacer ? doc.lignes.length : av.rangees.length }, liens: { reportes: 0, reliees: 0, articles_crees: 0, sans_article: av.sansArticle, carnets_refaits: false }, liens_a_refaire: false, liens_erreur: null };
     if (!ecrire) return sortie;
     const ecrireScan = Boolean(d.ajout);
     // Fiche d'une facture gardée ou identique : seulement si la dernière fiche ne dit pas déjà la même chose (résultat, raisons, version des règles, scan affiché).
@@ -482,6 +487,23 @@ export async function relireParCode({ lireFacture, acces, robot, routine, config
     // La voie d'écriture : celle de la lecture des factures (rôle de lecture, « par où » robot:lecture) AU NOM de la personne (même forme que la PR 1303 : `qui` du journal,
     // `archive_par` des lignes archivées = son e-mail ; le canal de la demande dans `demandee_par_ou`). Refus (TypeError) si `qui` n'est pas un e-mail.
     const voie = voieEcriture(qui);
+    // La marque « liens à refaire » laissée par un passage précédent (seconde transaction en échec ou coupée) : relier est rappelée MÊME si rien n'est écrit et que les liens
+    // sont à jour (relecture Fable du croisement 137 × 140, constat 1).
+    const marque = (versJson(av.derniere?.signalements) ?? []).includes(MARQUE_LIENS);
+    // Relier (liens d'article et carnets des hausses) : après une écriture qui change les lignes ou le type, quand des lignes d'une facture dont l'agence est choisie sont
+    // restées sans article (R14), ou sur la marque. Pas pour un scan seulement complété (relevés) : rien ne change pour les carnets (constat 5a).
+    const appelerRelier = av.etat.statut !== 'refusee' && (marque || (ecrireScan && (Boolean(d.remplacer) || Boolean(d.typeChange)))
+      || (av.sansArticle > 0 && av.etat.statut === 'acceptee'));
+    // La fiche d'APRÈS (scan, lignes, cadres) : celle de l'écriture de ce passage, sinon l'état lu au début.
+    let photoApres = photo(av);
+    const ficheApres = (signalements, plus = {}) => ({
+      ...photoApres, quoi: QUOI_FICHE, lance_par: voie.utilisateur, demandee_par_ou: parOu, version_regles: versionRegles, regle_fournisseur: doc?.scan?.extraction?.regle_fournisseur ?? null,
+      resultat: d.resultat, raisons: d.raisons, lecture_du_jour: ld, lignes_gardees: [], signalements, negociations_ouvertes: av.negociations, lot, ...plus,
+    });
+    const avecMarque = (s) => (s.includes(MARQUE_LIENS) ? [...s] : [...s, MARQUE_LIENS]);
+    // La marque est-elle sur la dernière fiche en base ? (posée par un passage précédent, ou par la fiche de ce passage, écrite AVANT relier : une coupure entre les deux
+    // transactions laisse donc la marque, et le passage suivant refait les liens et les carnets.)
+    let marqueEnBase = marque;
     if (ecrireScan || !memeFiche) {
       await acces.dansTransaction(config, voie, false, async (cx) => {
         await cx.interroger(SQL_VERROU, [`relecture:${config.espace}:${factureId}`]);
@@ -516,28 +538,43 @@ export async function relireParCode({ lireFacture, acces, robot, routine, config
           apresDetail = (await cx.interroger(SQL_LIGNES_DETAIL_140, [factureId])).rows;
           await cx.interroger(SQL_JOURNAL, [ecrit.id, voie.utilisateur, JSON.stringify({ scan: av.affiche.id }), JSON.stringify({ relecture_de: factureId, demandee_par_ou: parOu, bons: sortie.bons, resultat: d.resultat })]);
         }
-        const apres = {
-          ...photo({ affiche: apresScan, detail: apresDetail, cadres: apresCadres }),
-          quoi: QUOI_FICHE, lance_par: voie.utilisateur, demandee_par_ou: parOu, version_regles: versionRegles, regle_fournisseur: doc?.scan?.extraction?.regle_fournisseur ?? null,
-          resultat: d.resultat, raisons: d.raisons, lecture_du_jour: ld, lignes_gardees: [], signalements: sortie.signalements, negociations_ouvertes: av.negociations, lot,
-        };
+        photoApres = photo({ affiche: apresScan, detail: apresDetail, cadres: apresCadres });
+        // Relier vient après, dans une autre transaction : la fiche porte la marque jusqu'à ce qu'elle réussisse.
+        const apres = ficheApres(appelerRelier ? avecMarque(sortie.signalements) : sortie.signalements);
         // Son échec ANNULE l'écriture (même transaction) : pas de relecture sans trace.
         await cx.interroger(SQL_FICHE, [factureId, voie.utilisateur, JSON.stringify(photo(av)), JSON.stringify(apres)]);
         sortie.fiche = true;
       });
       sortie.ecrit = ecrireScan;
+      marqueEnBase = appelerRelier;
     }
-    // Les liens d'article des lignes relues et les carnets des hausses (porte, voie routine, au nom de la personne) : après TOUTE écriture (lignes, type seul : le sens de l'achat
-    // change ; relecture Fable du 22/12), ou quand des lignes sont restées sans article (R14). Un échec n'annule pas la relecture.
-    if (av.etat.statut !== 'refusee' && (sortie.ecrit || (av.sansArticle > 0 && av.etat.statut === 'acceptee'))) {
+    /** Une fiche courte (même voie que l'écriture) : la marque posée après un échec, ou levée après un rattrapage réussi. Son échec n'est jamais avalé. */
+    const ficheCourte = (signalements, plus) => acces.dansTransaction(config, voie, false, async (cx) => {
+      await cx.interroger(SQL_VERROU, [`relecture:${config.espace}:${factureId}`]);
+      await cx.interroger(SQL_FICHE, [factureId, voie.utilisateur, JSON.stringify(photoApres), JSON.stringify(ficheApres(signalements, plus))]);
+      sortie.fiche = true;
+    });
+    // Les liens d'article des lignes relues et les carnets des hausses (porte, voie routine, au nom de la personne). Un échec n'annule pas l'écriture déjà faite, mais il n'est
+    // plus avalé : la marque reste (ou est posée) sur la fiche d'enquête, le bilan le dit avec son code, et le lot s'arrête (relecture-code-lot.js).
+    if (appelerRelier) {
+      let r;
       try {
-        const r = await acces.dansTransaction(config, { ...routine, utilisateur: voie.utilisateur }, false, async (cx) => versJson((await cx.interroger(SQL_RELIER_140, [factureId])).rows[0]?.r));
-        sortie.liens.reliees = Number(r?.reliees ?? 0);
-        sortie.liens.articles_crees = Number(r?.articles_crees ?? 0);
-      } catch {
+        r = await acces.dansTransaction(config, { ...routine, utilisateur: voie.utilisateur }, false, async (cx) => {
+          await cx.interroger(SQL_DELAI_RELIER);
+          return versJson((await cx.interroger(SQL_RELIER_140, [factureId])).rows[0]?.r);
+        });
+      } catch (e) {
         sortie.liens_a_refaire = true;
-        if (!sortie.signalements.includes('liens_a_refaire')) sortie.signalements.push('liens_a_refaire');
+        sortie.liens_erreur = typeof e?.code === 'string' && /^[0-9A-Z]{5}$/.test(e.code) ? e.code : 'echec';
+        sortie.signalements = avecMarque(sortie.signalements);
+        if (!marqueEnBase) await ficheCourte(sortie.signalements, { liens_erreur: sortie.liens_erreur });
+        return sortie;
       }
+      sortie.liens.reliees = Number(r?.reliees ?? 0);
+      sortie.liens.articles_crees = Number(r?.articles_crees ?? 0);
+      sortie.liens.carnets_refaits = r?.carnets_refaits === true;
+      // La marque est levée par une fiche courte sans elle (la vue « à reprendre » lit la dernière fiche).
+      if (marqueEnBase) await ficheCourte(sortie.signalements.filter((s) => s !== MARQUE_LIENS), { liens_refaits: true, carnets_refaits: sortie.liens.carnets_refaits });
     }
     return sortie;
   }
