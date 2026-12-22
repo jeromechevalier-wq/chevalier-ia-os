@@ -1,5 +1,6 @@
 // Lecture du CRM pour le serveur MCP : mêmes règles que l'écran (partage/logique.js), sans aucune écriture.
 // Toutes les fonctions reçoivent l'accès aux données (Firestore ou mémoire) et renvoient des valeurs JSON (dates en texte).
+import { correspondSaisie, exact } from '../../partage/recherche-texte.js';
 import * as L from '../../partage/logique.js';
 import * as PL from '../../partage/projets.js';
 import * as DA from '../../partage/devis-articles.js';
@@ -409,16 +410,11 @@ export async function listerDevis(donnees, { statut, affaireId, texte, archives,
   const aujourdhui = L.aujourdhuiParis(maintenant);
   const [devis, organisations, personnes] = await Promise.all([C.devis, C.organisations, C.personnes].map((nom) => donnees.liste(nom)));
   const contexte = { organisations, personnes, aujourdhui };
-  const mots = L.normaliserNom(texte ?? '').split(/\s+/).filter(Boolean);
   const lignes = selonTests(devis, tests)
     .filter((d) => (archives === true || d.archive !== true) && (!affaireId || d.affaireId === affaireId))
     .map((d) => { const l = lienEcran(d); return { ...resumeDevis(d, contexte), ...(l ? { lienEcran: l } : {}) }; }) // statut STOCKÉ pour le lien (un devis expiré n'est pas un brouillon)
     .filter((r) => (!statut || statut === 'tous' || r.statut === statut))
-    .filter((r) => {
-      if (!mots.length) return true;
-      const cible = L.normaliserNom(`${r.numero ?? ''} ${r.objet} ${r.nom} ${r.client?.nom ?? ''}`);
-      return mots.every((m) => cible.includes(m));
-    })
+    .filter((r) => correspondSaisie(texte, [exact(r.numero), r.objet, r.nom, r.client?.nom]))
     .sort((a, b) => (L.versDate(b.creeLe)?.getTime() ?? 0) - (L.versDate(a.creeLe)?.getTime() ?? 0) || String(b.id).localeCompare(String(a.id)));
   const { total, tronque, elements } = borne(lignes, Math.min(limite ?? MAX_LIGNES, MAX_LIGNES));
   return serialiser({ total, tronque, devis: elements });

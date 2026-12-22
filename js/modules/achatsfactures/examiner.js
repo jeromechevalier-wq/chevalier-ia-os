@@ -1133,7 +1133,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
       h('h2', {}, titre, badge ? h('span', { class: 'badge-cadre', dataset: { role: 'badge-cadre' } }, badge) : null), ...enfants);
     remplir(zoneDecision,
       listesPretes ? null : h('p', { class: 'erreur', role: 'alert', dataset: { etat: 'listes-illisibles' } }, 'Les chantiers ou les agences n’ont pas pu être lus : tu peux rejeter la facture, mais pas l’accepter pour l’instant.',
-        h('button', { type: 'button', class: 'bouton bouton-secondaire', disabled: occupe, dataset: { action: 'reessayer-listes' }, onclick: () => { if (!occupe) void charger(true); } }, icone('refresh-cw', { taille: 16 }), 'Réessayer')),
+        h('button', { type: 'button', class: 'bouton bouton-secondaire', disabled: occupe, dataset: { action: 'reessayer-listes' }, onclick: () => (occupe ? null : charger(true)) }, icone('refresh-cw', { taille: 16 }), 'Réessayer')),
       // A : Ta décision, tout en haut (07/12/2026) : boutons sous le titre (avec ce qui explique leur état), puis points d'attention, puis motif
       cadre('decision', 'Ta décision',
         null,
@@ -1597,7 +1597,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     if (focusAPoser) { focusAPoser = false; queueMicrotask(() => { if (vivant) tete.querySelector('h1')?.focus(); }); }
     remplir(racine, tete, peutEtreAncienne ? h('p', { class: 'aide', role: 'status' }, 'La page n’a pas pu être relue : elle n’est peut-être pas à jour. Recharge-la pour la rafraîchir.') : null,
       relectureLongue && !peutEtreAncienne ? h('p', { class: 'aide', role: 'status', dataset: { etat: 'relecture-longue' } }, 'La page met trop de temps à se relire : ce qui vient d’être enregistré l’est bien, mais la page n’est peut-être pas à jour. ',
-        h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', disabled: occupe, dataset: { action: 'reessayer-relecture' }, onclick: () => { if (!occupe) void charger(true); } }, icone('refresh-cw', { taille: 14 }), 'Réessayer')) : null, bandeauxPrix(), etape.ronds(d), onglets, grille);
+        h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', disabled: occupe, dataset: { action: 'reessayer-relecture' }, onclick: () => (occupe ? null : charger(true)) }, icone('refresh-cw', { taille: 14 }), 'Réessayer')) : null, bandeauxPrix(), etape.ronds(d), onglets, grille);
     zonePdf?.retablirPosition();   // A9 (D6) : la feuille du PDF reposée dans la grille neuve garde sa page, son zoom et sa position
     corrections.apresDessin(racine);
   }

@@ -288,7 +288,7 @@ describe('C11 actions appelées (verrou « lecture seule » de 3a remplacé en P
     assert.deepEqual([...lire('js/modules/devis/ouvrages.js').matchAll(/^import .* from '([^']+)'/gm)].map((m) => m[1]), ['./logique.js']);
     assert.deepEqual([...lire('js/modules/devis/menu-taux.js').matchAll(/^import .* from '([^']+)'/gm)].map((m) => m[1]), ['../../os/ui.js', './articles.js']);
     // articles.js n'importe que des fichiers purs (ni Firebase ni le DOM).
-    assert.deepEqual([...new Set([...lire('js/modules/devis/articles.js').matchAll(/from '([^']+)'/g)].map((m) => m[1]))].sort(), ['../crm/logique.js', './familles.js', './logique.js', './ouvrages.js']);
+    assert.deepEqual([...new Set([...lire('js/modules/devis/articles.js').matchAll(/from '([^']+)'/g)].map((m) => m[1]))].sort(), ['../crm/logique.js', '../crm/recherche-texte.js', './familles.js', './logique.js', './ouvrages.js']);
   });
   test('C11 seul donnees.js parle au réseau (Firestore, fonctions) ; signal.js reste pur', () => {
     for (const f of ['logique.js', 'signal.js', 'ecran.js', 'export.js', 'index.js', 'reglages-familles.js', 'fiche-article.js', 'fiche-logique.js', 'composition-compose.js', 'prix-reels.js']) assert.doesNotMatch(lire(`js/modules/devisbase/${f}`), /firebase-firestore|firebase-functions|httpsCallable|onSnapshot/, f);

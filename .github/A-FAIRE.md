@@ -45,6 +45,11 @@ Mise à jour : **09/11/2026, nuit « GO NUIT »** (PR 562 à 567) ; avant : **08
 - **Factures déjà lues** : leurs cadres neufs n'apparaissent qu'après « refaire les cadres » de la facture (niveau `deplacer` pour le cadre du numéro du bon resserré, `ajouter` pour le bon entier et le chantier). Aucun passage automatique n'est lancé par cette PR.
 - **Suite plus tard** : `beton_imprime` dans `RELEVES_140` (relecture par le code) demande d'abord une migration du cadenas `factures_scans_cadenas` (corps de 151 + la clé, test R3 à 13 clés) et un code qui ne recopie jamais `null` pour une clé absente de l'ancien scan.
 
+## Achats : LAF2, scans d'un fournisseur de béton relus avec sa consigne (22/12/2026)
+- **Scans déjà rangés** : aucune porte ne relit un scan rangé avec la consigne de son fournisseur ; seuls les prochains scans en profitent. La reprise est un chantier à part, à décider (coût d'IA, porte à écrire).
+- **Avoirs scannés (LAF2-av)** : un prochain avoir scanné est rangé en avoir sur la preuve de son titre imprimé ; un avoir DÉJÀ rangé en facture n'est pas repris (aucune porte ne relit un scan rangé). Après la mise en ligne : ouvrir à l'image chaque `relecture_scan_avoir` ; une facture rangée en avoir à tort = retirer `prouveAvoir` de la règle.
+- **Absent chez les clients de la plateforme** : `functions-plateforme/` n'a pas de dossier `base/` (pas de base de données).
+
 ## Achats : OCR des scans, cadres jaunes des PDF scannés (22/12/2026)
 - **Absent chez les clients de la plateforme** : `functions-plateforme/` n'a pas de dossier `base/` (pas de base de données). Les modules `functions/src/base/lecture-factures/ocr.js` et `ocr-rangees.js`, et les dépendances `tesseract.js` et `@tesseract.js-data/fra` (versions exactes, langue française livrée avec la fonction, jamais téléchargée), ne servent que le rattrapage en lot des maisons à base (`factures-reperes-lot.js`).
 - **Non vérifié** : la durée et la mémoire de l'OCR dans la fonction en ligne (moteur WebAssembly d'environ 43 Mo dans le paquet ; environ 1 s par page sur le Mac) ; un vrai appel du modèle de vision depuis la fonction ; les scans penchés (aucun cadre de l'OCR, l'IA prend le relais).

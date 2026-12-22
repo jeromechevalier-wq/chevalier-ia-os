@@ -1,6 +1,7 @@
 // Règles pures de l'écran « Relations » du module Réseaux sociaux : quelles personnes y figurent, dans quelle colonne, avec quel badge, et comment on les filtre.
 // Aucune dépendance à Firebase ni au DOM (importable par les tests Node). Aucune donnée n'est copiée : tout se calcule à partir des personnes, des étiquettes
 // et des activités « linkedin » du CRM ; la colonne et le badge viennent de `etapeRelation` (logique.js du module), la seule table de règles.
+import { correspondSaisie } from '../crm/recherche-texte.js';
 import * as L from '../crm/logique.js';
 import { CATEGORIES, etapeRelation } from './logique.js';
 
@@ -98,10 +99,9 @@ function comparerRelations(a, b) {
  */
 export function filtrerRelations(relations, criteres, nomOrganisation = () => '') {
   const c = criteresRelations(criteres);
-  const mot = L.normaliser(c.recherche);
   return (relations || []).filter((r) => {
     if (!L.testsCorrespond(c.tests, r.personne)) return false;
-    if (mot && !L.normaliser(r.personne.nom).includes(mot) && !L.normaliser(nomOrganisation(r.personne)).includes(mot)) return false;
+    if (![r.personne.nom, nomOrganisation(r.personne)].some((t) => correspondSaisie(c.recherche, [t], { phrase: true }))) return false;
     if (c.categories.length && !c.categories.some((id) => (id === SANS_CATEGORIE ? r.categories.length === 0 : r.categories.includes(id)))) return false;
     if (c.aRelancer || c.aRepondre) {
       const garde = (c.aRelancer && r.badge === 'relancer') || (c.aRepondre && r.badge === 'repondre');

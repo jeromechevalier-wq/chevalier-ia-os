@@ -6,11 +6,12 @@
 //  - les fonctions qui modifient un document renvoient un "patch" (champs à écrire) et, quand il y a lieu,
 //    la liste des événements du journal à ajouter ; c'est donnees.js qui écrit.
 
+import { normaliser, normaliserNom, sansPoints, formesDeSaisie, motifSigle, correspondSaisie, exact, MIN_LETTRES } from './recherche-texte.js';
+
 export const FUSEAU = 'Europe/Paris';
 export const JOURS_RAPPEL_EXPORT = 30;
 export const MAX_HISTORIQUE = 500;
 export const MAX_SUGGESTIONS = 8;
-export const MIN_LETTRES = 2;
 export const VERSION_EXPORT = '2.0.0';
 
 // ---------------------------------------------------------------- référentiels fixes
@@ -697,19 +698,8 @@ export function idAleatoire() {
 
 // ---------------------------------------------------------------- texte : normalisation, noms, emails
 
-/** Minuscules, sans accents, sans espaces aux bords. */
-export function normaliser(texte) {
-  return String(texte ?? '')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .trim();
-}
-
-/** Comme normaliser, mais les espaces multiples deviennent un seul espace (comparaison de noms). */
-export function normaliserNom(texte) {
-  return normaliser(texte).replace(/\s+/g, ' ');
-}
+// Déplacées dans recherche-texte.js (la comparaison commune des recherches) ; toujours offertes ici.
+export { normaliser, normaliserNom, sansPoints, formesDeSaisie, MIN_LETTRES };
 
 /** Clé de regroupement d'une ville : minuscules, accents retirés, espaces réduits (« Manosque  » = « manosque » = « Mánosque »). */
 export const cleVille = (ville) => normaliserNom(ville);
@@ -832,28 +822,6 @@ export function emailsNormalises(emails) {
 
 // ---------------------------------------------------------------- recherche intelligente et doublons
 
-// Des lettres SEULES séparées par des points ou des espaces : « x.y.z. », « x. y. z. », « x y z ».
-const SIGLE = /(^|[^\p{L}\p{N}])(\p{L}(?:(?:\.\s*|\s+)\p{L})+)(?![\p{L}\p{N}])/gu; // sans « (?<! » : un Safari ancien ne lirait plus ce fichier
-const SIGLE_POINTE = /(^|[^\p{L}\p{N}])(\p{L}(?:\.\p{L})+)(?![\p{L}\p{N}])/gu;
-// Un point ne s'enlève que s'il touche une lettre : « 1.50 » et « 12. » restent des nombres.
-const POINT_DE_LETTRE = /(\p{L})\.|\.(?=\p{L})/gu;
-const enlever = (texte, sigle) => normaliser(texte).split(/(\S*@\S*)/) // un e-mail garde ses points
-  .map((m) => (m.includes('@') ? m : m.replace(sigle, (x, avant, lettres) => avant + lettres.replace(/[.\s]+/g, '')).replace(POINT_DE_LETTRE, '$1'))).join('').replace(/\s+/g, ' ').trim();
-
-/** Un nom sans les points de ses sigles (22/12/2026) : « X.Y.Z. Négoce », « X. Y. Z. Négoce » et « X Y Z Négoce » deviennent « xyz negoce ». Nombres et e-mails gardent leurs points. */
-export const sansPoints = (texte) => enlever(texte, SIGLE);
-
-/**
- * Les écritures d'une saisie à essayer, la sienne d'abord : une recherche trouve si UNE d'elles correspond, donc jamais moins de résultats qu'avant.
- * La troisième garde les espaces : « x.y.z. n » (le mot suivant à peine commencé) reste « xyz n » ; elle ne sert pas si elle n'a que des lettres seules (elle trouverait tout).
- */
-export function formesDeSaisie(saisie, min = MIN_LETTRES) {
-  const q = normaliserNom(saisie);
-  const espaces = enlever(q, SIGLE_POINTE);
-  const autres = [sansPoints(q), ...(espaces.split(' ').some((m) => m.length > 1) ? [espaces] : [])].filter((f) => f.length >= min);
-  return [...new Set([q, ...autres])];
-}
-
 function normaliserAvecIndex(texte) {
   let norm = '';
   const index = [];
@@ -876,7 +844,7 @@ export function surligner(libelle, saisie) {
     let pos = norm.indexOf(mot);
     let longueur = mot.length;
     if (pos === -1 && nu.includes(mot)) { // « xyz » dans « X.Y.Z. » : les points et les espaces du sigle sont pris avec
-      const m = new RegExp([...mot].map((c) => c.replace(/[^\p{L}\p{N}]/u, '\\$&')).join('[.\\s]*')).exec(norm);
+      const m = motifSigle(mot).exec(norm);
       if (m) { pos = m.index; longueur = m[0].length; }
     }
     if (pos === -1) continue;
@@ -2250,12 +2218,7 @@ const inter = (liste, valeur) => !liste.length || liste.includes(valeur);
 const interAvec = (liste, valeurs) => !liste.length || (valeurs || []).some((v) => liste.includes(v));
 
 function recherchePersonne(p, orgNom) {
-  return normaliser([p.nom, orgNom, p.ville, texteAdresses(p), ...(p.emails || []).map((e) => e.valeur), ...(p.telephones || []).map((t) => t.valeur)].join(' \u0001 '));
-}
-
-function correspond(botte, recherche) {
-  const q = normaliser(recherche);
-  return !q || q.split(/\s+/).every((mot) => botte.includes(mot));
+  return [p.nom, orgNom, p.ville, texteAdresses(p), ...(p.emails || []).map((e) => exact(e.valeur)), ...(p.telephones || []).map((t) => exact(t.valeur))];
 }
 
 export function filtrerPersonnes(personnes, criteres, { organisations = [] } = {}) {
@@ -2264,7 +2227,7 @@ export function filtrerPersonnes(personnes, criteres, { organisations = [] } = {
   return personnes.filter((p) => {
     if (c.archives ? !estArchivee(p) : estArchivee(p)) return false;
     if (!testsCorrespond(c.tests, p)) return false;
-    if (!correspond(recherchePersonne(p, orgs.get(p.organisationId)?.nom), c.recherche)) return false;
+    if (!correspondSaisie(c.recherche, recherchePersonne(p, orgs.get(p.organisationId)?.nom))) return false;
     if (!interAvec(c.etiquettes, p.etiquettes)) return false;
     if (!inter(c.organisations, p.organisationId)) return false;
     if (!inter(c.sources, p.source)) return false;
@@ -2278,7 +2241,7 @@ export function filtrerOrganisations(organisations, criteres) {
   return organisations.filter((o) => {
     if (c.archives ? !estArchivee(o) : estArchivee(o)) return false;
     if (!testsCorrespond(c.tests, o)) return false;
-    if (!correspond(normaliser([o.nom, o.ville, o.adresse, texteAdresses(o)].join(' \u0001 ')), c.recherche)) return false;
+    if (!correspondSaisie(c.recherche, [o.nom, o.ville, o.adresse, texteAdresses(o)])) return false;
     if (!interAvec(c.etiquettes, o.etiquettes)) return false;
     if (!inter(c.secteurs, o.secteur)) return false;
     if (!villeCorrespond(c.villes, o.ville)) return false;
@@ -2295,8 +2258,7 @@ export function filtrerAffaires(affaires, criteres, { activites = [], personnes 
   return affaires.filter((a) => {
     if (c.archives ? !estArchivee(a) : estArchivee(a)) return false;
     if (!testsCorrespond(c.tests, a)) return false;
-    const botte = normaliser([a.titre, pers.get(a.personneId)?.nom, orgs.get(a.organisationId)?.nom].join(' \u0001 '));
-    if (!correspond(botte, c.recherche)) return false;
+    if (!correspondSaisie(c.recherche, [a.titre, pers.get(a.personneId)?.nom, orgs.get(a.organisationId)?.nom])) return false;
     if (!inter(c.etapes, a.etape)) return false;
     if (!inter(c.statuts, statutAffiche(a))) return false;
     if (!inter(c.priorites, a.priorite)) return false;
@@ -2976,14 +2938,11 @@ export function filtrerJournal(operations, { canal = 'tous', canaux = [], aVerif
   // `canaux` : tableau de cases cochées (OU entre elles, vide = tous) ; `canal` (une chaîne) reste accepté.
   const choisis = canaux.length ? canaux : (canal === 'ecran' || canal === 'mcp' ? [canal] : []);
   const seuil = depuis ? versDate(`${depuis}T00:00`)?.getTime() ?? 0 : 0;
-  const mots = normaliser(texte).split(/\s+/).filter(Boolean);
   return operations.filter((o) => {
     if (choisis.length && !choisis.some((c) => (c === 'ecran' && o.canal === 'Appli') || (c === 'mcp' && o.canal === 'MCP'))) return false;
     if (aVerifier && o.statut === 'succes') return false;
     if (seuil && o.date < seuil) return false;
-    if (!mots.length) return true;
-    const foin = normaliser([o.acteur, o.outil, o.canal, o.resume, o.operationId, ...o.lignes.flatMap((l) => [l.docId, l.collection, l.outil])].join(' '));
-    return mots.every((m) => foin.includes(m));
+    return correspondSaisie(texte, [o.acteur, exact(o.outil), o.canal, o.resume, exact(o.operationId), ...o.lignes.flatMap((l) => [l.docId, l.collection, l.outil].map(exact))]);
   });
 }
 

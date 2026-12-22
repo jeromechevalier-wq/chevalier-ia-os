@@ -2,6 +2,7 @@
 // ni dans une petite boîte qui défile, mais dans un champ « Tous ▾ » (ou « Toutes ▾ ») qui s'ouvre sur un champ « Rechercher » et toutes les cases (plusieurs choix possibles).
 // La liste s'ouvre DANS la fenêtre, en entier (aucune boîte qui défile à l'intérieur) : seule la fenêtre défile. 3 valeurs ou moins : cases en ligne (règle du 01/12/2026 : tout ce qui ne tient pas sur une ligne).
 // Utilisée par la fenêtre commune (js/modules/crm/filtres.js) et par les fenêtres propres aux modules Achats (Factures, Articles).
+import { correspondSaisie } from '../modules/crm/recherche-texte.js';
 import { h, icone, remplir } from './ui.js';
 
 /** Au-delà de ce nombre de valeurs, un groupe de cases devient une liste déroulante à cases. */
@@ -65,11 +66,11 @@ export function listeACases({ libelle, cle = '', options, choisis = [], surChang
   function basculer() { if (panneau.hidden) ouvrir(); else fermer(); }
 
   function appliquerRecherche() {
-    const q = sansAccents(recherche.value);
+    const vide = recherche.value.trim() === '';
     let visibles = 0;
     for (const l of zone.children) {
-      if (l.classList.contains('liste-a-cases-sep')) { l.hidden = q !== ''; continue; }
-      const voir = q === '' || sansAccents(l.dataset.texte).includes(q);
+      if (l.classList.contains('liste-a-cases-sep')) { l.hidden = !vide; continue; }
+      const voir = correspondSaisie(recherche.value, [l.dataset.texte], { phrase: true });
       l.hidden = !voir;
       if (voir) visibles += 1;
     }
