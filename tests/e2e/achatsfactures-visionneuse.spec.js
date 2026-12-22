@@ -1,6 +1,6 @@
 // A9 (22/12/2026) : la visionneuse du PDF de la fiche d'une facture, plus confortable sans rien perdre. Un test par critère (le nom commence par son numéro, V1 à V11 ; V12 = 12b.16 du Prévisionnel) :
 // V1 page, zoom et position gardés à chaque redessin (D6) ; V2 autre facture ; V3 surligneur léger (D8, D12) ; V4 le PDF défile jusqu'au cadre (D9) ; V5 deux cadres, le bon de la page d'avant (D10, D15) ;
-// V6 et V7 un clic sur une ligne surligne CETTE ligne aux étapes Chantiers et Catégories (D13) ; V8 rangée sans cadre ; V9 le numéro surligné seulement au clic sur « Numéro » (D14) ;
+// V6 et V7 un clic sur une ligne surligne CETTE ligne aux étapes Chantiers et Catégories (D13) ; V8 rangée sans cadre ; V9 le numéro surligné par défaut tant que rien n'est choisi (décision du 22/12, 9 h 40, qui remplace D14) ;
 // V10 un seul choix pour toute la fiche ; V11 inventaire intact (seulement ce que les autres tests ne couvrent pas).
 // Aucun réseau réel : faux réseau posé par `window.__accesBase`, PDF de trois pages FABRIQUÉ ici, données inventées (« Article A », facture F-100 de 100 € par ligne). Dépôt public : aucun nom réel.
 // Captures (thème sombre ; V3 aussi en clair) seulement si la variable CAPTURES_VISIONNEUSE donne un dossier (jamais écrites dans le dépôt).
@@ -52,14 +52,14 @@ const REPERES = [
 ];
 const CH = (i, nom) => ({ id: `0000000${i}-0000-4000-8000-00000000000c`, nom, client: null, adresse: null, statut: 'en_cours', code: `CH-${i}`, archive: false });
 
-/** Le faux réseau. `autres` : d'autres factures { id, numero, fichier, lignes, reperes } (une autre facture ou une facture du même relevé). */
+/** Le faux réseau. `autres` : d'autres factures { id, numero, fichier, lignes, reperes, extra } (une autre facture, une facture du même relevé, une facture rejetée : `extra` = ses champs propres). */
 async function poser(page, { autres = [] } = {}) {
   await ecrireDocument('base_parametres/connexion', FICHE);
   const modele = listeComplete().find((f) => f.id === 'a1');
   const { chantiers: _c, etablissements_fournisseur: _e, ...m } = modele;
-  const facture = (id, numero, fichier, lignes) => ({ ...m, id, numero, fournisseur: 'Fournisseur A', statut: 'a_valider', chantier_id: null, etablissement_id: null, fichier_path: fichier,
-    extraction: { ...m.extraction, fournisseur: { ...m.extraction.fournisseur, nom: 'Fournisseur A' }, numero, lignes_lues: lignes.filter((l) => !l.ajoutee_a_la_main).map((l) => l.montant_ht), bons: id === 'v1' ? BONS : [] } });
-  const factures = [facture('v1', 'F-100', 'espace-essai/v1.pdf', LIGNES), ...autres.map((a) => facture(a.id, a.numero, a.fichier, a.lignes))];
+  const facture = (id, numero, fichier, lignes, extra = {}) => ({ ...m, id, numero, fournisseur: 'Fournisseur A', statut: 'a_valider', chantier_id: null, etablissement_id: null, fichier_path: fichier,
+    extraction: { ...m.extraction, fournisseur: { ...m.extraction.fournisseur, nom: 'Fournisseur A' }, numero, lignes_lues: lignes.filter((l) => !l.ajoutee_a_la_main).map((l) => l.montant_ht), bons: id === 'v1' ? BONS : [] }, ...extra });
+  const factures = [facture('v1', 'F-100', 'espace-essai/v1.pdf', LIGNES), ...autres.map((a) => facture(a.id, a.numero, a.fichier, a.lignes, a.extra))];
   await page.addInitScript(({ factures, lignes, reperes, chantiers }) => {
     window.__appels = [];
     const faux = { endroits: [], ordre: 100 };
@@ -118,7 +118,6 @@ const bon = (page, numero) => page.locator('[data-bloc="lignes"] tr[data-role="b
 const etapeLigne = (page, id) => page.locator(`tr.etape-ligne[data-etape-cle="ligne:${id}"]`);
 const etapeBon = (page, numero) => page.locator(`tr[data-role="bon"][data-bon="${numero}"]`);
 const phrase = (page) => page.locator('[data-role="repere-phrase"]');
-const phraseNumero = (page) => page.locator('[data-role="repere-phrase-numero"]');
 const cadres = (page) => page.locator('[data-role="colonne-pdf"] .pdf-repere');
 const roles = (page) => cadres(page).evaluateAll((els) => els.map((el) => el.dataset.roleRepere));
 const numeroDePage = (page) => page.locator('[data-role="numero-page"]');
@@ -145,6 +144,7 @@ async function capturer(page, nom, themes = ['sombre']) {
   const dossier = process.env.CAPTURES_VISIONNEUSE;
   if (!dossier) return;
   mkdirSync(dossier, { recursive: true });
+  await page.mouse.move(700, 180);   // la souris sur une zone vide : aucune rangée survolée sur la capture
   for (const theme of themes) {
     await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
     await attendreCalme(page, 300, 3000);
@@ -188,7 +188,7 @@ test('V1 page, zoom et position gardés à chaque redessin : étape Chantiers, C
   await capturer(page, 'V1-page-zoom-gardes');
 });
 
-test('V2 autre facture : page de SON numéro, sans cadre, choix oublié ; même chose pour une facture du même relevé', async ({ page }) => {
+test('V2 autre facture : page de SON numéro, surligné par défaut, choix oublié ; même chose pour une facture du même relevé', async ({ page }) => {
   const autre = { id: 'v2', numero: 'F-200', fichier: 'espace-essai/v2.pdf', lignes: [L(1, 'Article H')].map((l) => ({ ...l, id: 'm1' })), reperes: [R('m1', 'facture', 2, 0.06, 0.09, 0.33), R('m1', 'ligne', 2, 0.3)] };
   const releve = { id: 'v3', numero: 'F-300', fichier: 'espace-essai/v1.pdf', lignes: [L(1, 'Article K')].map((l) => ({ ...l, id: 'k1' })), reperes: [R('k1', 'facture', 3, 0.06, 0.09, 0.33), R('k1', 'ligne', 3, 0.3)] };
   await ouvrir(page, { autres: [autre, releve] });
@@ -196,22 +196,24 @@ test('V2 autre facture : page de SON numéro, sans cadre, choix oublié ; même 
   await zoomer(page, 150);
   await rangee(page, 2).click();
   await expect(cadres(page)).toHaveCount(2);
-  // Une autre facture, un autre fichier : lecteur neuf, 100 %, page de son numéro, aucun cadre, aucun choix.
+  // Une autre facture, un autre fichier : lecteur neuf, 100 %, page de son numéro, seul SON numéro surligné, aucun choix.
   await page.evaluate(() => { window.location.hash = '#/achatsfactures/examiner/v2'; });
   await expect(page.locator('[data-bloc="lignes"] tbody tr[data-ligne="1"]')).toContainText('Article H');
   await expect(page.locator('.pdf-page-bloc')).toHaveCount(3);
   await expect(numeroDePage(page)).toHaveText('Page 2 sur 3');
   await expect(zoomTexte(page)).toHaveText('100 %');
-  await expect(cadres(page)).toHaveCount(0);
+  await expect(cadres(page)).toHaveCount(1);
+  expect(await roles(page)).toEqual(['facture']);
   await expect(page.locator('.repere-actif')).toHaveCount(0);
   await expect(phrase(page)).toBeHidden();
   await capturer(page, 'V2-autre-facture');
-  // Une facture du MÊME relevé (même fichier) : la page de SON numéro (page 3), sans cadre, aucun choix.
+  // Une facture du MÊME relevé (même fichier) : la page de SON numéro (page 3), SON numéro surligné, aucun choix.
   await page.evaluate(() => { window.location.hash = '#/achatsfactures/examiner/v3'; });
   await expect(page.locator('[data-bloc="lignes"] tbody tr[data-ligne="1"]')).toContainText('Article K');
   await expect(page.locator('.pdf-page-bloc')).toHaveCount(3);
   await expect(numeroDePage(page)).toHaveText('Page 3 sur 3');
-  await expect(cadres(page)).toHaveCount(0);
+  await expect(cadres(page)).toHaveCount(1);
+  expect((await cadres(page).first().evaluate((el) => el.closest('.pdf-page-bloc') === document.querySelectorAll('.pdf-page-bloc')[2]))).toBe(true);
   await expect(page.locator('.repere-actif')).toHaveCount(0);
   await capturer(page, 'V2-releve-meme-fichier');
 });
@@ -304,8 +306,10 @@ test('V5 deux cadres : le numéro du bon sur la page juste avant + la ligne ; le
   await expect(phrase(page).locator('button[data-role="info"]')).toHaveCount(1);
 });
 
-test('V6 étape Chantiers : un clic sur une ligne surligne CETTE ligne, un bon ses cadres ; la case « Où » ne pose rien ; « Toute la facture » et une ligne ajoutée ne se cliquent pas ; compte lecteur ; choix gardé', async ({ page }) => {
-  await ouvrir(page);
+const REJETEE = { id: 'v4', numero: 'F-400', fichier: 'espace-essai/v1.pdf', lignes: [L(1, 'Article R')].map((l) => ({ ...l, id: 'q1' })), reperes: [R('q1', 'ligne', 2, 0.3)],
+  extra: { statut: 'refusee', motif_refus: 'Doublon d’une facture déjà reçue.', date_decision: '2026-12-10T09:00:00Z', decide_par: 'personne@exemple.test' } };
+test('V6 étape Chantiers : un clic sur une ligne surligne CETTE ligne, un bon ses cadres ; la case « Où » ne pose rien ; « Toute la facture » et une ligne ajoutée ne se cliquent pas ; compte lecteur ; choix gardé ; facture rejetée', async ({ page }) => {
+  await ouvrir(page, { autres: [REJETEE] });
   await ronds(page).locator('[data-rond="chantiers"]').click();
   await expect(page.locator('[data-bloc="etape-chantiers"]')).toBeVisible();
   await etapeLigne(page, 'l1').locator('td').first().click();
@@ -344,6 +348,16 @@ test('V6 étape Chantiers : un clic sur une ligne surligne CETTE ligne, un bon s
   await expect(etapeLigne(page, 'l4')).toHaveClass(/repere-actif/);
   await expect(cadres(page)).toHaveCount(1);
   await expect(phrase(page)).toHaveText('Ligne 4 : cadre posé sur la facture.');
+  // Une facture REJETÉE (relecture du 22/12) : l'étape se lit, et un clic sur une ligne la surligne quand même (c'est une lecture).
+  await page.evaluate(() => { window.location.hash = '#/achatsfactures/examiner/v4'; });
+  await expect(page.locator('[data-role="examiner"]').getByText('Article R').first()).toBeVisible();
+  await attendreCalme(page, 300, 3000);
+  if (!(await page.locator('[data-bloc="etape-chantiers"]').isVisible())) await ronds(page).locator('[data-rond="chantiers"]').click();
+  await expect(page.locator('[data-bloc="etape-chantiers"] [data-role="affectation-bloquee"]')).toContainText('rejetée');
+  await etapeLigne(page, 'q1').locator('td').first().click();
+  await expect(cadres(page)).toHaveCount(1);
+  expect(await roles(page)).toEqual(['ligne']);
+  await expect(etapeLigne(page, 'q1')).toHaveClass(/repere-actif/);
 });
 
 test('V7 étape Catégories : même comportement (ligne, bon ; la case « Quoi » ne pose rien) ; au clavier aussi', async ({ page }) => {
@@ -391,43 +405,35 @@ test('V8 une rangée cliquable sans cadre, à chaque étape : aucun cadre, le le
   await verifier();
 });
 
-test('V9 le numéro de la facture : surligné seulement au clic sur « Numéro » (sa page s\'ouvre, la case est marquée) ; le crayon ne pose rien ; une ligne le remplace ; le choix survit à une relecture', async ({ page }) => {
+// Décision du propriétaire du 22/12/2026 (9 h 40), qui remplace D14 : « par défaut, c'est le numéro de facture qui est surligné ». V9 MODIFIÉ (avant : surligné au clic sur la case « Numéro »).
+test('V9 le numéro de la facture : surligné par défaut tant que rien n\'est choisi (sa page ouverte) ; une ligne choisie le remplace ; la case « Numéro » ne se clique pas ; le choix survit à une relecture', async ({ page }) => {
   await ouvrir(page);
-  await expect(cadres(page)).toHaveCount(0);
-  await expect(caseNumero(page)).toHaveAttribute('tabindex', '0');
-  await expect(caseNumero(page)).toHaveAttribute('aria-label', 'Voir le numéro sur la facture');
-  // Le crayon (ou un ⓘ) ne pose rien.
-  await caseNumero(page).locator('button').first().dispatchEvent('click');
-  await expect(cadres(page)).toHaveCount(0);
-  const annuler = page.locator('[data-action="annuler-correction"]');
-  if (await annuler.count()) await annuler.first().click();
-  // La page 3 est ouverte ; un clic sur « Numéro » ramène à la page 1 et entoure le numéro.
-  await page.locator('[data-action="page-suivante"]').click();
-  await page.locator('[data-action="page-suivante"]').click();
-  await expect(numeroDePage(page)).toHaveText('Page 3 sur 3');
-  await caseNumero(page).click();
+  await expect(numeroDePage(page)).toHaveText('Page 1 sur 3');
   await expect(cadres(page)).toHaveCount(1);
   expect(await roles(page)).toEqual(['facture']);
-  await expect(numeroDePage(page)).toHaveText('Page 1 sur 3');
-  await expect(caseNumero(page)).toHaveClass(/repere-actif/);
-  await expect(caseNumero(page)).toHaveAttribute('aria-current', 'true');
-  await expect(phraseNumero(page)).toHaveText('Numéro de la facture : cadre posé sur la facture.');
-  await expect(phrase(page)).toBeHidden();
-  // Une relecture de la fiche (facture remise en place ailleurs) : le choix « numéro » reste.
+  await expect(cadres(page).first()).toHaveAttribute('aria-label', 'Numéro de la facture');
+  await expect(phrase(page)).toBeHidden();   // rien de choisi : aucune phrase
+  await expect(page.locator('[data-role="repere-phrase-numero"]')).toHaveCount(0);
+  // La case « Numéro » redevient une case comme les autres : ni clic, ni marque, ni rôle.
+  await expect(caseNumero(page)).not.toHaveAttribute('tabindex', /.*/);
+  await expect(caseNumero(page)).not.toHaveClass(/champ-reperable|repere-actif/);
+  await expect(caseNumero(page)).not.toHaveAttribute('role', /.*/);
+  await capturer(page, 'V9-numero-par-defaut', ['clair']);
+  // Une ligne choisie : SEUL son cadre ; le numéro n'est plus surligné.
+  await rangee(page, 1).click();
+  await expect(cadres(page)).toHaveCount(1);
+  expect(await roles(page)).toEqual(['ligne']);
+  await expect(phrase(page)).toHaveText('Ligne 1 : cadre posé sur la facture.');
+  await capturer(page, 'V9-ligne-choisie-numero-plus-surligne', ['clair']);
+  // Un clic sur la case « Numéro » ne change rien.
+  await caseNumero(page).click();
+  expect(await roles(page)).toEqual(['ligne']);
+  await expect(rangee(page, 1)).toHaveClass(/repere-actif/);
+  // Une relecture de la fiche (facture remise en place ailleurs) : le choix reste, le numéro ne revient pas.
   await page.evaluate(async () => { (await import('/js/modules/achatsfactures/suite-factures.js')).annoncerFactureRemise('v1'); });
   await attendreCalme(page, 400, 4000);
-  await expect(caseNumero(page)).toHaveClass(/repere-actif/);
-  await expect(cadres(page)).toHaveCount(1);
-  await capturer(page, 'V9-numero-au-clic');
-  // Clavier : Entrée sur la case.
-  await rangee(page, 1).click();
+  await expect(rangee(page, 1)).toHaveClass(/repere-actif/);
   expect(await roles(page)).toEqual(['ligne']);
-  await expect(caseNumero(page)).not.toHaveClass(/repere-actif/);
-  await expect(phraseNumero(page)).toBeHidden();
-  await caseNumero(page).focus();
-  await page.keyboard.press('Enter');
-  expect(await roles(page)).toEqual(['facture']);
-  await expect(rangee(page, 1)).not.toHaveClass(/repere-actif/);
 });
 
 test('V10 un seul choix à la fois dans toute la fiche : une ligne du tableau, puis une autre à l\'étape Chantiers : seule la seconde est surlignée et marquée', async ({ page }) => {
@@ -449,8 +455,9 @@ test('V10 un seul choix à la fois dans toute la fiche : une ligne du tableau, p
 
 test('V11 inventaire de la visionneuse intact : lien du PDF, zoom − % +, « Page x sur N », ‹ ›, glisser, double-clic, ← →, ouverture sur la page du numéro, éco sans cadre, aucune requête au clic', async ({ page }) => {
   await ouvrir(page);
-  // Ouverture sur la page du numéro au premier affichage (page 1 ici), sans cadre.
+  // Ouverture sur la page du numéro au premier affichage (page 1 ici), le numéro surligné.
   await expect(numeroDePage(page)).toHaveText('Page 1 sur 3');
+  expect(await roles(page)).toEqual(['facture']);
   await expect(page.locator('a.pdf-lien')).toHaveText('Ouvrir le PDF dans un nouvel onglet');
   await expect(page.locator('a.pdf-lien')).toHaveAttribute('target', '_blank');
   // Zoom − % + et retour à 100 %.

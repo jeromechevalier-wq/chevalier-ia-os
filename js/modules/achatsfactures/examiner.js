@@ -16,7 +16,7 @@ import { enteteListe } from '../crm/barre-liste.js';
 import { creerDonneesExaminer, lireContenuFiche } from './donnees-examiner.js';
 import { creerZonePdf } from './pdf-lecteur.js';
 import { colonnesUtiles, bonsDe, intertitres, aDesBonsLisibles, BULLE_BL_NON_RELEVE, prixImprime, fraisImprime, aDeuxPrix, lectureQuiColle } from './lignes-facture.js';
-import { TEXTES_REPERES, indexerReperes, rangeeReperable, cadresDeLigne, cadresDeBon, cadreDuNumero, cadresAPoser, cadresDeLigneEtDeSonBon, premiereLigneDuBon, ligneDuBon, statutReperes, bulleReperes, etiquetteLigne, etiquetteBon, phraseReperes } from './reperes-facture.js';
+import { TEXTES_REPERES, indexerReperes, rangeeReperable, cadresDeLigne, cadresDeBon, cadresAPoser, cadresDeLigneEtDeSonBon, premiereLigneDuBon, ligneDuBon, statutReperes, bulleReperes, etiquetteLigne, etiquetteBon, phraseReperes } from './reperes-facture.js';
 import { chargement as chargementListe, etatErreur, etatVide } from './composants.js';
 import { controlerFacture, alertesAffichees, problemeLecture, synthese, normaliserIban, sirenDe, tvaUeDe, numeroFournisseurAffiche, controlesApresDecision, factureDeFournisseurEssai } from './controles.js';
 import { etiquetteTest } from '../achatscommun/essai.js';
@@ -149,7 +149,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   let numeroLecture = 0;
   let d = null; // { f, lignes, meme, chantiers, agences, noteListes }
   // PR 12c-2 : le repère choisi par un clic sur une rangée du tableau « Les lignes » ou sur le titre d'un bon : { type: 'ligne' | 'bon', ligneId, etiquette }. Les cadres se retrouvent à chaque dessin d'après `d.reperes` (jamais relus).
-  // A9 (22/12/2026) : un SEUL choix pour toute la fiche, aux étapes aussi (Chantiers, Catégories), et un troisième type, 'numero' (la case « Numéro », ligneId null).
+  // A9 (22/12/2026) : un SEUL choix pour toute la fiche, aux étapes aussi (Chantiers, Catégories), Rien de choisi : le numéro de la facture est surligné par défaut (décision du 22/12, 9 h 40).
   let repereChoisi = null;
   let numeroOuvertPour = null;   // la facture dont la visionneuse a déjà été ouverte sur la page de son numéro
   let peutEtreAncienne = false;
@@ -426,7 +426,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     d = { f, etatIa: val(ei), rejet: val(rj), contenu, correction, toutesLignes, natures: val(nl)?.parLigne instanceof Map ? val(nl) : { etat: 'absente', parLigne: new Map() }, lignes: correction?.lignes ? correction.lignes.filter((l) => !l.ligne_vide) : val(li), meme: voisinesLues, ...(memesDoublon !== undefined ? { memesDoublon } : {}), essais: val(es), tests: val(te), chantiers: val(ch), agences: val(ag), memeEnEchec: me.status === 'rejected', identite: val(qui), nomsCourts: val(nc), ibansReconnus: Array.isArray(val(ir)?.liste) ? val(ir).liste : [], reconnaissanceLisible: val(ir)?.lisible === true, reperes: indexerReperes(val(rpr), toutesLignes) };
     // Le repère choisi ne vaut que pour une ligne encore affichée (lignes remplacées depuis : plus de cadre, jamais celui d'une autre ligne).
     // A9 : le choix « numéro » n'est attaché à aucune ligne : il survit à la relecture.
-    if (repereChoisi && repereChoisi.type !== 'numero' && !(toutesLignes ?? []).some((l) => l.id && String(l.id) === repereChoisi.ligneId)) repereChoisi = null;
+    if (repereChoisi && !(toutesLignes ?? []).some((l) => l.id && String(l.id) === repereChoisi.ligneId)) repereChoisi = null;
     d.f = nommer(d.f);
     ibanErreur = ''; // la ligne a été relue : l'ancien message ne vaut plus
     // A2-3 : « par toi » (l'adresse de la personne connectée) ; une lecture qui échoue laisse `moi` vide (le texte dit alors « par <début de l'adresse> »).
@@ -564,30 +564,14 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     const numero = numeroFournisseurAffiche(f, fiche);
     return h('section', { class: 'carte-section examiner-bloc', dataset: { bloc: 'champs' } }, h('h2', {}, 'La facture'), corrections.bandeau(),
       h('div', { class: 'champs-lus' },
-        corrigeable('Fournisseur', valeurFournisseur(f), 'fournisseur', 'fournisseur'), caseNumeroCliquable(corrigeable('Numéro', champOuTiret(f.numero), 'numero', 'numero')),
+        corrigeable('Fournisseur', valeurFournisseur(f), 'fournisseur', 'fournisseur'), corrigeable('Numéro', champOuTiret(f.numero), 'numero', 'numero'),
         corrigeable('Date', dateFr(f.date_facture), 'date', 'date_facture'), corrigeable('Total HT', eurosFacture(f.montant_ht, f), 'ht', 'montant_ht'),
         corrigeable(libelleTva(), eurosFacture(f.montant_tva, f), 'tva', 'montant_tva'), corrigeable('Total TTC', eurosFacture(f.montant_ttc, f), 'ttc', 'montant_ttc'),
         corrigeable(fiche ? 'SIREN / SIRET' : 'SIRET lu', champOuTiret(numero), 'siret', 'siren', fiche ? lecturePasFinie(f)?.bulle ?? BULLE_SIREN : nonLu),
         corrigeable('Type', estAvoir(f) ? 'Avoir' : 'Facture', 'type', 'type_document'),
         ligneChamp('Reçue le', f.created_at ? dateHeureFr(f.created_at) : '—', 'recue', BULLES_FACTURE.recue)),
       contactLu(f, lecturePasFinie(f)?.bulle ?? null),
-      estAvoir(f) ? h('p', { class: 'aide' }, 'C’est un avoir : les montants sont comptés en négatif.') : null,
-      phraseRepere('champs'));
-  }
-  /** A9 (D14) : la case « Numéro » se clique (curseur main, Entrée ou Espace) : le numéro est surligné sur le PDF, sa page s'ouvre. Pas pendant sa saisie ; le crayon et un ⓘ ne posent rien. */
-  function caseNumeroCliquable(caseNumero) {
-    if (!caseNumero || caseNumero.classList.contains('en-saisie')) return caseNumero;
-    const choix = { type: 'numero', ligneId: null, etiquette: TEXTES_REPERES.libelles.facture };
-    const actif = repereActif('numero', null);
-    caseNumero.classList.add('champ-reperable');
-    caseNumero.classList.toggle('repere-actif', actif);
-    caseNumero.tabIndex = 0;
-    caseNumero.setAttribute('aria-label', TEXTES_REPERES.voirNumero);
-    if (actif) caseNumero.setAttribute('aria-current', 'true');
-    caseNumero.dataset.repereNumero = 'oui';
-    caseNumero.addEventListener('click', (e) => { if (!surCelluleCliquable(e)) voirRepere(choix); });
-    caseNumero.addEventListener('keydown', (e) => touchesRepere(e, choix));
-    return caseNumero;
+      estAvoir(f) ? h('p', { class: 'aide' }, 'C’est un avoir : les montants sont comptés en négatif.') : null);
   }
 
   /** LF-a (16/12/2026) : une ligne dont l'article est un article porte la petite étiquette grise « Article » ; les autres n'ont rien (ni mot, ni ⓘ, ni bouton). Elle compte toujours dans le total. */
@@ -699,7 +683,6 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   /** Les cadres du repère choisi, d'après les repères lus avec la page (aucune lecture, aucun appel). Aucun repère choisi, ou aucun cadre rangé : liste vide. */
   function cadresChoisis() {
     if (!repereChoisi || !d) return [];
-    if (repereChoisi.type === 'numero') return cadreDuNumero(d.reperes);
     if (repereChoisi.type === 'bon') return cadresDeBon(d.reperes, repereChoisi.ligneId);
     // A9 (D10) : une ligne, et le numéro de son bon s'il est sur la page JUSTE AVANT.
     return cadresDeLigneEtDeSonBon(d.reperes, repereChoisi.ligneId, premiereDuBonDe(repereChoisi.ligneId));
@@ -707,7 +690,6 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   /** Les cadres qui décident de la phrase (« cadre posé » ou ⓘ) : ceux du choix SEUL (le numéro d'un bon posé à côté d'une ligne ne fait jamais dire « cadre posé » pour la ligne). */
   function cadresDuStatut() {
     if (!repereChoisi || !d) return [];
-    if (repereChoisi.type === 'numero') return cadreDuNumero(d.reperes);
     return repereChoisi.type === 'bon' ? cadresDeBon(d.reperes, repereChoisi.ligneId) : cadresDeLigne(d.reperes, repereChoisi.ligneId);
   }
   /** A9 : la première ligne du bon qui contient la ligne `ligneId` (lignes qui collent à la lecture seulement), ou null. */
@@ -718,10 +700,10 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     const l = lignes.find((x) => x.id && String(x.id) === String(ligneId));
     return premiereLigneDuBon(lignes, bonsDe(lu, lignes.filter((x) => !x.ajoutee_a_la_main).length), l)?.id ?? null;
   }
-  /** Pose sur le lecteur les cadres du choix, et seulement eux (A9, D14 : plus de cadre du numéro en permanence). Même liste que la dernière fois : rien n'est redessiné ni rouvert. */
+  /** Pose sur le lecteur les cadres du choix, et seulement eux ; rien de choisi : le cadre du numéro de la facture (décision du propriétaire du 22/12, 9 h 40). Même liste que la dernière fois : rien n'est redessiné ni rouvert. */
   function poserCadres() {
     if (!zonePdf) return;
-    // L'ouverture sur la page du numéro (sans cadre) ne vaut qu'au premier affichage de CETTE facture : une ligne désélectionnée ne ramène pas le lecteur au numéro.
+    // L'ouverture sur la page du numéro ne vaut qu'au premier affichage de CETTE facture : une ligne désélectionnée ne ramène pas le lecteur au numéro.
     const factureId = d?.f?.id ?? null;
     const { liste, ouvrir, page } = cadresAPoser(d?.reperes, cadresChoisis(), Boolean(repereChoisi), factureId !== null && numeroOuvertPour !== factureId);
     if (factureId !== null) numeroOuvertPour = factureId;
@@ -742,9 +724,9 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     cliquable: (e) => surCelluleCliquable(e),
     phrase: () => phraseRepere('tableau'),
   };
-  /** La phrase sous le tableau (« Ligne 3 : cadre posé sur la facture. ») ou sous le bloc des champs (« Numéro de la facture : … ») : elle ne parle que si le choix est à cet endroit. */
+  /** La phrase sous le tableau (« Ligne 3 : cadre posé sur la facture. ») ; rien de choisi : pas de phrase (le numéro surligné par défaut n'en a pas). */
   function phraseRepere(place) {
-    const p = h('p', { class: 'aide repere-phrase', role: 'status', dataset: { role: place === 'champs' ? 'repere-phrase-numero' : 'repere-phrase', place } });
+    const p = h('p', { class: 'aide repere-phrase', role: 'status', dataset: { role: 'repere-phrase', place } });
     remplirPhraseRepere(p);
     return p;
   }
@@ -761,9 +743,9 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     repereChoisi = choix;
     zonePdf?.poserReperes([], { ouvrir: false });   // un second clic sur la même rangée ramène le lecteur au cadre (la même liste ne rouvre pas la page)
     poserCadres();
-    // Une seule marque « active » pour toute la fiche : rangées du tableau, rangées des étapes (une part = sa ligne), case « Numéro ».
-    for (const el of racine.querySelectorAll('tr.ligne-reperable[data-ligne-id], tr.ligne-reperable[data-bon-ligne-id], [data-repere-numero]')) {
-      const actif = el.dataset.repereNumero ? repereActif('numero', null) : el.dataset.bonLigneId ? repereActif('bon', el.dataset.bonLigneId) : repereActif('ligne', el.dataset.ligneId);
+    // Une seule marque « active » pour toute la fiche : rangées du tableau, rangées des étapes (une part = sa ligne).
+    for (const el of racine.querySelectorAll('tr.ligne-reperable[data-ligne-id], tr.ligne-reperable[data-bon-ligne-id]')) {
+      const actif = el.dataset.bonLigneId ? repereActif('bon', el.dataset.bonLigneId) : repereActif('ligne', el.dataset.ligneId);
       el.classList.toggle('repere-actif', actif);
       if (actif) el.setAttribute('aria-current', 'true'); else el.removeAttribute('aria-current');
     }
@@ -771,8 +753,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   }
   /** « Ligne 3 : cadre posé sur la facture. » ; sans cadre : « Ligne 3 » suivi du ⓘ SEUL (sans tiret), dont la bulle dit pourquoi. */
   function remplirPhraseRepere(p) {
-    const ici = (repereChoisi?.type === 'numero') === (p.dataset.place === 'champs');
-    if (!repereChoisi || !ici) { p.hidden = true; p.replaceChildren(); delete p.dataset.statut; return; }
+    if (!repereChoisi) { p.hidden = true; p.replaceChildren(); delete p.dataset.statut; return; }
     const statut = statutReperes(cadresDuStatut(), d?.f?.extraction);
     const bulle = bulleReperes(statut);
     p.hidden = false;

@@ -273,7 +273,8 @@ test('12c.17 facture déjà décidée : les cadres sont rendus comme pour une fa
 });
 
 // ───────────────────────────── Le cadre du NUMÉRO DE LA FACTURE (20/12/2026, migration 133, nature « facture ») : la visionneuse s'ouvre sur sa page.
-// A9 (22/12/2026, décision D14) : le cadre n'est PLUS affiché en permanence ; il s'allume au clic sur la case « Numéro ». Tests N7 et N8 modifiés par cette décision (l'ouverture sur la page reste).
+// Décision du propriétaire du 22/12/2026 (9 h 40) : le numéro est surligné PAR DÉFAUT tant que rien n'est choisi ; une ligne ou un bon choisi le REMPLACE (seul le choix est surligné).
+// Tests N7 et N8 modifiés par cette décision (avant : le cadre du numéro restait posé en plus du choix).
 // Captures (900 px de large, barre latérale rognée) seulement si la variable CAPTURES_NUMERO donne un dossier (jamais écrites dans le dépôt).
 const NUMERO_P2 = { ligne_id: 'l1', nature: 'facture', page: 2, x: '0.550000', y: '0.060000', largeur: '0.300000', hauteur: '0.035000' };
 const numeroDePage = (page) => page.locator('[data-role="numero-page"]');
@@ -288,20 +289,19 @@ async function photoNumero(page, nom) {
   await page.screenshot({ path: `${dossier}/${nom}.png`, animations: 'disabled', clip: { x, y: 0, width: 900, height: 900 } });
 }
 
-test('N7 le cadre du numéro de la facture n\'est plus affiché sans clic ; un clic sur la case « Numéro » le pose (même surligneur, libellé « Numéro de la facture ») ; une ligne le remplace', async ({ page }) => {
+test('N7 le cadre du numéro de la facture est affiché par défaut (rien de choisi) : même surligneur, libellé « Numéro de la facture » ; une ligne ou un bon choisi le remplace', async ({ page }) => {
   await ouvrir(page, { reperes: [...REPERES, NUMERO_P2] });
-  await expect(numeroDePage(page)).toHaveText('Page 2 sur 2');   // la page du numéro s'ouvre toujours
-  await expect(cadres(page)).toHaveCount(0);
-  await expect(phrase(page)).toBeHidden();   // aucun message : rien n'est choisi
-  await page.locator('[data-bloc="champs"] [data-champ="numero"]').click();
+  await expect(numeroDePage(page)).toHaveText('Page 2 sur 2');   // la page du numéro s'ouvre
   await expect(cadres(page)).toHaveCount(1);
+  await expect(phrase(page)).toBeHidden();   // aucun message : rien n'est choisi
+  await expect(page.locator('[data-bloc="champs"] [data-champ="numero"]')).not.toHaveAttribute('tabindex', /.*/);   // la case « Numéro » ne se clique pas (décision du 22/12, 9 h 40)
   await expect(cadres(page).first()).toHaveAttribute('aria-label', 'Numéro de la facture');
   expect(await roles(page)).toEqual(['facture']);
   const style = await cadres(page).first().evaluate((el) => { const s = getComputedStyle(el); return { fond: s.backgroundColor, trait: s.borderTopColor, classe: el.className }; });
   expect(style).toEqual({ fond: 'rgba(255, 214, 0, 0.25)', trait: 'rgb(200, 162, 0)', classe: 'pdf-repere' });   // le même cadre que les autres
   const f = await fractions(page);
   expect(f.page === 2 && proche(f.x, 0.55) && proche(f.y, 0.06) && proche(f.l, 0.3) && proche(f.h, 0.035)).toBe(true);
-  // Une ligne choisie : SON cadre seulement.
+  // Une ligne choisie : SON cadre seulement (le numéro n'est plus surligné).
   await rangee(page, 2).click();
   await expect(cadres(page)).toHaveCount(1);
   expect(await roles(page)).toEqual(['ligne']);
@@ -321,7 +321,7 @@ test('N8 à l\'ouverture, sans ligne choisie, la visionneuse s\'ouvre sur la pag
   await expect(numeroDePage(page)).toHaveText('Page 2 sur 2');
   await rangee(page, 1).click();
   await expect(numeroDePage(page)).toHaveText('Page 1 sur 2');
-  // La ligne 3 n'a pas de cadre : le lecteur reste où il est (comme avant), rien n'est surligné (A9 : plus de cadre du numéro en permanence), la bulle dit pourquoi la LIGNE n'est pas entourée.
+  // La ligne 3 n'a pas de cadre : le lecteur reste où il est (comme avant), rien n'est surligné (le choix remplace le numéro), la bulle dit pourquoi la LIGNE n'est pas entourée.
   await rangee(page, 3).click();
   await expect(phrase(page)).toHaveAttribute('data-statut', 'introuvable');
   await expect(cadres(page)).toHaveCount(0);
@@ -338,7 +338,7 @@ test('N9 facture sans cadre de numéro : rien de neuf à l\'écran, aucun messag
   await expect(page.locator('[data-role="examiner"]')).not.toContainText('Numéro de la facture');
 });
 
-test('N8 un relevé de DEUX factures dans le même PDF : chaque facture s\'ouvre sur SA page (A9 : sans cadre ; un clic sur « Numéro » l\'entoure)', async ({ page }) => {
+test('N8 un relevé de DEUX factures dans le même PDF : chaque facture s\'ouvre sur SA page, son numéro surligné par défaut', async ({ page }) => {
   const releve = { id: 'r2', numero: 'FA-FICTIVE-2',
     lignes: [{ id: 'm1', position: 1, reference_fournisseur: 'REF-9', designation: 'Article fictif 9', quantite: 1, unite: 'u', prix_unitaire_ht: 100, remise_pct: 0, montant_ht: 100, taux_tva: 20 }],
     reperes: [{ ligne_id: 'm1', nature: 'facture', page: 2, x: '0.550000', y: '0.060000', largeur: '0.300000', hauteur: '0.035000' }, { ligne_id: 'm1', nature: 'ligne', page: 2, x: '0.100000', y: '0.200000', largeur: '0.600000', hauteur: '0.040000' }] };
@@ -346,15 +346,14 @@ test('N8 un relevé de DEUX factures dans le même PDF : chaque facture s\'ouvre
   await ouvrir(page, { reperes: [...REPERES, numeroP1], releve });
   // La première facture du relevé : page 1.
   await expect(numeroDePage(page)).toHaveText('Page 1 sur 2');
-  await expect(cadres(page)).toHaveCount(0);
+  await expect(cadres(page)).toHaveCount(1);
+  expect((await fractions(page)).page).toBe(1);
   await photoNumero(page, '3a-releve-facture-1-page-1');
-  // La seconde facture du MÊME fichier : la visionneuse s'ouvre sur la page 2, sans cadre ; un clic sur « Numéro » entoure SON numéro, page 2.
+  // La seconde facture du MÊME fichier : la visionneuse s'ouvre sur la page 2, où SON numéro est surligné.
   await page.evaluate(() => { window.location.hash = '#/achatsfactures/examiner/r2'; });
   await expect(page.locator('[data-bloc="lignes"] tbody tr[data-ligne="1"]')).toContainText('Article fictif 9');
   await expect(page.locator('.pdf-page-bloc')).toHaveCount(2);
   await expect(numeroDePage(page)).toHaveText('Page 2 sur 2');
-  await expect(cadres(page)).toHaveCount(0);
-  await page.locator('[data-bloc="champs"] [data-champ="numero"]').click();
   await expect(cadres(page)).toHaveCount(1);
   await expect(cadres(page).first()).toHaveAttribute('aria-label', 'Numéro de la facture');
   expect((await fractions(page)).page).toBe(2);
@@ -367,7 +366,7 @@ test('N8 l\'ouverture sur la page du numéro vaut au premier affichage de la fac
     reperes: [{ ligne_id: 'm1', nature: 'facture', page: 1, x: '0.550000', y: '0.060000', largeur: '0.300000', hauteur: '0.035000' }] };
   await ouvrir(page, { reperes: [...REPERES, NUMERO_P2], releve });
   await expect(numeroDePage(page)).toHaveText('Page 2 sur 2');   // premier affichage : la page du numéro
-  // La personne revient page 1 : une ligne sans cadre choisie ensuite ne la ramène pas au numéro (A9 : aucun cadre posé).
+  // La personne revient page 1 : une ligne sans cadre choisie ensuite ne la ramène pas au numéro (et ne surligne rien : le choix remplace le numéro).
   await page.locator('[data-action="page-precedente"]').first().click();
   await expect(numeroDePage(page)).toHaveText('Page 1 sur 2');
   await rangee(page, 3).click();
@@ -383,7 +382,7 @@ test('N8 l\'ouverture sur la page du numéro vaut au premier affichage de la fac
   // Une AUTRE facture du même fichier : premier affichage, elle s'ouvre sur la page de SON numéro (page 1) ; le retour à la première rouvre sur la sienne (page 2).
   await page.evaluate(() => { window.location.hash = '#/achatsfactures/examiner/r2'; });
   await expect(page.locator('[data-bloc="lignes"] tbody tr[data-ligne="1"]')).toContainText('Article fictif 9');
-  await expect(cadres(page)).toHaveCount(0);
+  await expect(cadres(page)).toHaveCount(1);   // autre facture, rien de choisi : SON numéro surligné
   await expect(numeroDePage(page)).toHaveText('Page 1 sur 2');
   await page.evaluate(() => { window.location.hash = '#/achatsfactures/examiner/a1'; });
   await expect(page.locator('[data-bloc="lignes"] tbody tr[data-ligne="1"]')).not.toContainText('Article fictif 9');

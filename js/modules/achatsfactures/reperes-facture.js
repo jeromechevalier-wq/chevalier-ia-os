@@ -4,8 +4,8 @@
 // même élément) est ignoré. Le clic ne lit rien de plus : tout est déjà là.
 // Le format d'un cadre est celui du lecteur commun (achatscommun/pdf-lecteur.js, `poserReperes`) : { page, x, y, l, h, role, libelle }, fractions de la page.
 
-// « facture » (20/12/2026, migration 133) : le cadre du NUMÉRO DE LA FACTURE, un seul par facture. A9 (22/12/2026, D14) : il n'est plus montré en permanence ; il s'allume au clic sur la case
-// « Numéro » de la fiche, comme tout autre cadre. La visionneuse s'ouvre toujours sur sa page au premier affichage (relevé de plusieurs factures), sans le surligner.
+// « facture » (20/12/2026, migration 133) : le cadre du NUMÉRO DE LA FACTURE, un seul par facture. Décision du propriétaire du 22/12/2026 (9 h 40, remplace D14) :
+// il est surligné PAR DÉFAUT tant que rien n'est choisi à droite ; dès qu'une ligne, un bon ou une rangée d'étape est choisi, SEUL ce choix est surligné. La visionneuse s'ouvre sur sa page au premier affichage.
 export const NATURES_REPERES = Object.freeze(['ligne', 'bl', 'chantier', 'facture']);
 /** L'entrée À PART du cadre du numéro dans l'index (jamais sous la première ligne, à laquelle la base le rattache : il n'est ni le cadre de cette ligne ni celui de son bon). */
 export const ENTREE_NUMERO = '#numero-de-la-facture';
@@ -16,7 +16,6 @@ export const TEXTES_REPERES = Object.freeze({
   libelles: Object.freeze({ ligne: 'Ligne de la facture', bl: 'Numéro de BL', chantier: 'Chantier', facture: 'Numéro de la facture' }),
   voirLigne: 'Voir cette ligne sur la facture',
   voirBon: 'Voir ce bon sur la facture',
-  voirNumero: 'Voir le numéro sur la facture',   // A9 : la case « Numéro » de la fiche
 });
 
 const arrondi = (v) => Math.round(Number(v) * 10000) / 10000;   // 4 décimales (le lecteur arrondit lui-même l'affichage)
@@ -83,18 +82,16 @@ export function cadresDeBon(index, premiereLigneId) {
 /** Le cadre du numéro de la facture ([] s'il n'y en a pas : facture pas encore reprise, base sans 133, numéro introuvable ; rien à dire à l'écran, aucun message). */
 export const cadreDuNumero = (index) => { const r = index?.get(ENTREE_NUMERO)?.facture; return r ? [cadre(r)] : []; };
 
-/** A9 (D14) : le cadre du numéro n'est plus ajouté à chaque liste. Le remettre en permanence = remplacer `[]` par `cadreDuNumero(index)` dans `cadresAPoser` (un seul endroit). */
-const CADRES_TOUJOURS_POSES = (_index) => [];
-
 /**
- * Ce que le lecteur reçoit : { liste, ouvrir, page }. `liste` : les cadres du choix (ligne, bon ou numéro) et seulement eux. `ouvrir` : le lecteur va aux cadres du choix ;
- * sans choix, au PREMIER affichage de la facture seulement, il ouvre la `page` du numéro de la facture (relevé de plusieurs factures), SANS cadre ; ensuite (ligne désélectionnée, page
- * redessinée) il reste où la personne l'a laissé. Un choix SANS cadre ne déplace pas le lecteur (comme avant).
+ * Ce que le lecteur reçoit : { liste, ouvrir, page }. Décision du propriétaire du 22/12/2026 (9 h 40) : `liste` = les cadres du choix (ligne ou bon) et seulement eux ; RIEN de choisi :
+ * le cadre du numéro de la facture, surligné par défaut (aucun s'il n'a pas de cadre en base). `ouvrir` : le lecteur va aux cadres du choix ; sans choix, au PREMIER affichage de la facture
+ * seulement, il ouvre la `page` du numéro (relevé de plusieurs factures) ; ensuite (choix retiré, page redessinée) il reste où la personne l'a laissé. Un choix SANS cadre ne déplace pas
+ * le lecteur et ne surligne rien (comme avant).
  */
 export function cadresAPoser(index, cadresDuChoix, aUnChoix, premierAffichage = true) {
   const choix = Array.isArray(cadresDuChoix) ? cadresDuChoix : [];
   const page = !aUnChoix && premierAffichage === true ? cadreDuNumero(index)[0]?.page ?? null : null;
-  return { liste: [...choix, ...CADRES_TOUJOURS_POSES(index)], ouvrir: choix.length > 0 || (!aUnChoix && premierAffichage === true), page };
+  return { liste: aUnChoix ? choix : cadreDuNumero(index), ouvrir: choix.length > 0 || (!aUnChoix && premierAffichage === true), page };
 }
 
 /**

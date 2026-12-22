@@ -132,14 +132,17 @@ export function creerZonePdf({ chemin, lienPdf, nom = { zone: 'Facture en PDF', 
       precedente.disabled = courante <= 1; suivante.disabled = courante >= doc.numPages;
     };
     const hautPage = (i) => blocs[i].offsetTop - blocs[0].offsetTop;
+    // A9 (D6) : la dernière position connue tant que la feuille est dans la page ; reposée après un redessin de la fiche (l'élément retiré puis remis revient sinon tout en haut).
+    // Notée au défilement ET juste après chaque défilement fait par le code (page, cadres, zoom) : un redessin qui arrive avant l'événement de défilement ne ramène pas l'ancienne vue.
+    let memoire = null;
+    function noter() { if (colonne.isConnected && colonne.clientHeight > 0) memoire = { haut: colonne.scrollTop, gauche: colonne.scrollLeft }; }
     function allerPage(n) {
       majPage(n);
       colonne.scrollTop = hautPage(courante - 1);
       posee = colonne.scrollTop;
+      noter();
     }
-    // A9 (D6) : la dernière position connue tant que la feuille est dans la page ; reposée après un redessin de la fiche (l'élément retiré puis remis revient sinon tout en haut).
-    let memoire = null;
-    colonne.addEventListener('scroll', () => { if (colonne.isConnected && colonne.clientHeight > 0) memoire = { haut: colonne.scrollTop, gauche: colonne.scrollLeft }; }, { passive: true });
+    colonne.addEventListener('scroll', noter, { passive: true });
     function retablirPosition() {
       if (!memoire || !colonne.isConnected || colonne.clientHeight <= 0) return;
       if (Math.abs(colonne.scrollTop - memoire.haut) < 1 && Math.abs(colonne.scrollLeft - memoire.gauche) < 1) return;
@@ -168,8 +171,9 @@ export function creerZonePdf({ chemin, lienPdf, nom = { zone: 'Facture en PDF', 
       const vue = { haut: colonne.scrollTop, gauche: colonne.scrollLeft, hauteur: colonne.clientHeight, largeur: colonne.clientWidth, maxHaut: colonne.scrollHeight - colonne.clientHeight, maxGauche: colonne.scrollWidth - colonne.clientWidth };
       const r = vueVersCadres({ vue, cible, avant: appui ? rect(appui) : null, hautPage: page >= 1 && page <= doc.numPages ? hautPage(page - 1) : null });
       colonne.dataset.regleVue = r.regle;   // lu par les tests (a, b, c, visible, page, cadre)
-      if (r.regle === 'page') { allerPage(page); colonne.scrollLeft = r.gauche; return; }
+      if (r.regle === 'page') { allerPage(page); colonne.scrollLeft = r.gauche; noter(); return; }
       colonne.scrollTop = r.haut; colonne.scrollLeft = r.gauche;
+      noter();
     }
     /** Ce que demande la dernière pose : une page (comme avant) ou des cadres (A9, `defilerAuCadre`). */
     const allerA = (o) => (o.cadres ? allerCadres(o.cadres) : allerPage(o.page));
@@ -253,6 +257,7 @@ export function creerZonePdf({ chemin, lienPdf, nom = { zone: 'Facture en PDF', 
         requestAnimationFrame(() => {
           const p = defilementApresZoom(avant, point, zoom, { x: colonne.scrollWidth - colonne.clientWidth, y: colonne.scrollHeight - colonne.clientHeight }, geometrie);
           colonne.scrollLeft = p.gauche; colonne.scrollTop = p.haut;
+          noter();
         });
       }
     }
@@ -355,7 +360,8 @@ export function creerZonePdf({ chemin, lienPdf, nom = { zone: 'Facture en PDF', 
       // Document pas encore prêt. Une pose « sans changer de page » ne fait pas oublier la page qu'une pose en attente devait ouvrir (l'ouverture d'une facture sur la page de son numéro).
       const ouvrir = options.ouvrir !== false;
       const e = reperesEnAttente;
-      const pageGardee = !ouvrir && e?.ouvrir ? e.pageGardee ?? e.liste[0]?.page ?? e.page ?? null : null;
+      // A9 : la page gardée est celle du premier cadre du choix, jamais celle du cadre d'appui (le bon de la page d'avant).
+      const pageGardee = !ouvrir && e?.ouvrir ? e.pageGardee ?? e.liste.find((r) => !r.appui)?.page ?? e.page ?? null : null;
       reperesEnAttente = { liste, page: options.page ?? null, ouvrir: ouvrir || pageGardee !== null, pageGardee };
     },
   };

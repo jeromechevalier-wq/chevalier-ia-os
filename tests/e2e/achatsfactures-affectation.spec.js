@@ -261,10 +261,10 @@ test('AF3b.1 quatre ronds sous l’en-tête ; « Chantiers » ouvre l’étape, 
   await expect(page.locator('[data-role="colonne-pdf"]')).toBeVisible();
 });
 
-// Le cadre du numéro de la facture (20/12/2026, migration 133). Modifié par la décision du 22/12/2026 (A9, D14 : « pourquoi il est toujours affiché ce cadre ? Ça me semble inutile ») :
-// sans clic, aucun cadre à aucune étape ; après un clic sur la case « Numéro », le cadre du numéro est posé et reste quand on passe d'une étape à l'autre.
+// Le cadre du numéro de la facture (20/12/2026, migration 133). Décision du propriétaire du 22/12/2026 (9 h 40) : surligné PAR DÉFAUT à toutes les étapes tant que rien n'est choisi ;
+// une rangée d'étape choisie le remplace (seul le choix est surligné). Test N7 de nouveau celui d'avant A9, avec ce dernier point en plus.
 // Captures (900 px, barre latérale rognée) seulement si la variable CAPTURES_NUMERO donne un dossier (jamais écrites dans le dépôt).
-test('N7 le cadre du numéro de la facture : aucun sans clic, à aucune étape ; après un clic sur « Numéro », il reste à l\'étape « Chantiers », à l\'étape « Catégories » et au retour', async ({ page }) => {
+test('N7 le cadre du numéro de la facture est affiché par défaut à TOUTES les étapes : tableau des lignes (bons de livraison), étape « Chantiers », étape « Catégories », et au retour ; une rangée choisie le remplace', async ({ page }) => {
   const NUMERO = { ligne_id: 'af1-l1', nature: 'facture', page: 1, x: '0.550000', y: '0.060000', largeur: '0.300000', hauteur: '0.035000' };
   await ouvrirFiche(page, 'af1', { reperes: { af1: [NUMERO] } });
   const cadres = page.locator('[data-role="colonne-pdf"] .pdf-repere');
@@ -275,34 +275,32 @@ test('N7 le cadre du numéro de la facture : aucun sans clic, à aucune étape ;
     const x = Math.max(0, Math.round((await page.locator('.page-examiner').boundingBox()).x));
     if (page.viewportSize().width !== x + 900) await page.setViewportSize({ width: x + 900, height: 900 });
     await attendreCalme(page, 300, 4000);
+    await expect(cadres).toHaveCount(1);
     await page.screenshot({ path: `${dossier}/${nom}.png`, animations: 'disabled', clip: { x, y: 0, width: 900, height: 900 } });
   };
-  // Sans clic : aucun cadre, au tableau des lignes comme aux étapes.
-  await expect(page.locator('.pdf-page-bloc')).toHaveCount(1);
-  await expect(cadres).toHaveCount(0);
-  await expect(page.locator('[data-role="repere-phrase"]')).toBeHidden();   // aucun message : rien n'est choisi
-  await ouvrirEtape(page);
-  await expect(cadres).toHaveCount(0);
-  await ronds(page).locator('[data-rond="categories"]').click();
-  await expect(cadres).toHaveCount(0);
-  await ronds(page).locator('[data-rond="categories"]').click();
-  await expect(page.locator('[data-bloc="lignes"]')).toHaveCount(1);
-  // Un clic sur la case « Numéro » : le numéro est entouré ; il le reste à chaque étape.
-  await page.locator('[data-bloc="champs"] [data-champ="numero"]').click();
+  // Le tableau des lignes, groupé par bon de livraison (aucune ligne choisie) : le numéro est déjà entouré.
   await expect(cadres).toHaveCount(1);
   await expect(cadres).toHaveAttribute('aria-label', 'Numéro de la facture');
   await expect(cadres).toHaveAttribute('data-role-repere', 'facture');
+  await expect(page.locator('[data-role="repere-phrase"]')).toBeHidden();   // aucun message : rien n'est choisi
   await photo('1-etape-bons-de-livraison');
+  // L'étape « Chantiers » : le tableau change, le cadre du numéro reste.
   await ouvrirEtape(page);
   await expect(page.locator('[data-bloc="lignes"]')).toHaveCount(0);
   await expect(cadres).toHaveCount(1);
   await expect(cadres).toHaveAttribute('aria-label', 'Numéro de la facture');
   await photo('2-etape-chantiers');
+  // L'étape « Catégories », puis le retour au tableau des lignes : toujours là.
   await ronds(page).locator('[data-rond="categories"]').click();
   await expect(cadres).toHaveCount(1);
   await ronds(page).locator('[data-rond="categories"]').click();
   await expect(page.locator('[data-bloc="lignes"]')).toHaveCount(1);
   await expect(cadres).toHaveCount(1);
+  // Une rangée choisie à l'étape « Chantiers » : seul son cadre (ici aucun : la ligne n'en a pas), et plus celui du numéro.
+  await ouvrirEtape(page);
+  await etape(page).locator('tr.ligne-reperable').first().click();
+  await expect(etape(page).locator('tr.ligne-reperable.repere-actif')).toHaveCount(1);
+  await expect(cadres).toHaveCount(0);
 });
 
 test('AF3b.2 AF3b.3 le même tableau groupé par bon, 4 colonnes ; une case sur « Toute la facture » et sur chaque bon, les lignes en petit gris ; clair et sombre (AF3b.24)', async ({ page }) => {

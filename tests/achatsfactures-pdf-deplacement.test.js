@@ -125,3 +125,26 @@ describe('V5 deux cadres : où va la vue (a, b, c)', () => {
     expect(2150 >= v.haut && 2180 <= v.haut + 600).toBe(true)
   })
 })
+
+// A9, relecture Fable du 22/12/2026 : la position gardée au redessin (D6) est notée JUSTE APRÈS chaque défilement fait par le code, pas seulement par l'événement de défilement
+// (qui arrive plus tard : un redessin de la fiche entre les deux ramenait l'ancienne vue). Et une pose en attente garde la page du CHOIX, jamais celle du cadre d'appui (le bon de la page d'avant).
+describe('lecteur commun : mémoire de la position et page gardée', async () => {
+  const { readFileSync } = await import('node:fs')
+  const assert = (await import('node:assert/strict')).default
+  const lecteur = readFileSync(new URL('../js/modules/achatscommun/pdf-lecteur.js', import.meta.url), 'utf8')
+  const corps = (debut) => { const i = lecteur.indexOf(debut); assert.ok(i >= 0, debut); let n = 0; for (let j = debut.endsWith('{') ? i + debut.length - 1 : lecteur.indexOf('{', i); j < lecteur.length; j++) { if (lecteur[j] === '{') n++; else if (lecteur[j] === '}' && --n === 0) return lecteur.slice(i, j + 1) } return '' }
+  test('V1 la mémoire est notée à la fin de allerPage, de allerCadres (les deux sorties) et dans le requestAnimationFrame du zoom', () => {
+    assert.match(lecteur, /function noter\(\) \{ if \(colonne\.isConnected && colonne\.clientHeight > 0\) memoire = \{ haut: colonne\.scrollTop, gauche: colonne\.scrollLeft \}; \}/)
+    assert.match(corps('function allerPage(n)'), /posee = colonne\.scrollTop;\s*noter\(\);\s*\}$/)
+    const cadres = corps('function allerCadres(liste)')
+    assert.match(cadres, /allerPage\(page\); colonne\.scrollLeft = r\.gauche; noter\(\); return;/)
+    assert.match(cadres, /colonne\.scrollTop = r\.haut; colonne\.scrollLeft = r\.gauche;\s*noter\(\);\s*\}$/)
+    assert.match(corps('function definirZoom('), /requestAnimationFrame\(\(\) => \{[\s\S]*?colonne\.scrollLeft = p\.gauche; colonne\.scrollTop = p\.haut;\s*noter\(\);/)
+    assert.match(lecteur, /colonne\.addEventListener\('scroll', noter, \{ passive: true \}\);/)
+  })
+  test('V5 une pose « sans changer de page » arrivée avant la fin du chargement garde la page du premier cadre qui n\'est PAS un appui', () => {
+    const enveloppe = corps('    poserReperes(liste, options = {}) {')
+    assert.match(enveloppe, /e\.pageGardee \?\? e\.liste\.find\(\(r\) => !r\.appui\)\?\.page \?\? e\.page \?\? null/)
+    assert.doesNotMatch(enveloppe, /e\.liste\[0\]\?\.page/)
+  })
+})

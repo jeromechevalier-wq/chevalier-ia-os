@@ -379,9 +379,9 @@ const brut = (extra = {}) => ({ ligne_id: 'l1', nature: 'ligne', page: 1, x: '0.
 const NUMERO = brut({ nature: 'facture', page: 2, x: '0.600000', y: '0.050000', largeur: '0.200000', hauteur: '0.020000' });
 const INDEX = indexerReperes(reperesLus([brut(), brut({ ligne_id: 'l2', y: '0.3' }), brut({ nature: 'bl', page: 3, y: '0.1' }), brut({ nature: 'chantier', page: 3, y: '0.14' }), NUMERO]));
 
-// A9 (22/12/2026, décision D14 du propriétaire, « ça me semble inutile ») : le cadre du numéro n'est PLUS affiché en permanence ; il s'allume au clic sur la case « Numéro ».
-// Tests N7, N8, N9 MODIFIÉS par cette décision (jamais supprimés) : la liste posée ne contient plus que le choix ; l'ouverture sur la page du numéro reste, SANS cadre (`page`).
-describe('N7 le cadre du numéro n\'est plus affiché en permanence (A9, D14) : seulement quand il est le choix', () => {
+// Décision du propriétaire du 22/12/2026 (9 h 40) : le numéro de la facture est surligné PAR DÉFAUT tant que rien n'est choisi ; dès qu'une ligne ou un bon est choisi, SEUL ce choix est surligné.
+// Tests N7, N8, N9 MODIFIÉS par cette décision (jamais supprimés) : avant, le cadre du numéro était posé EN PLUS du choix.
+describe('N7 le cadre du numéro est surligné par défaut, tant que rien n\'est choisi ; un choix le remplace', () => {
   test('N7 la nature « facture » est lue (elle n\'est plus jetée en silence) et a son entrée À PART, pas sous la première ligne', () => {
     assert.ok(NATURES_REPERES.includes('facture'));
     assert.equal(reperesLus([NUMERO]).length, 1);
@@ -391,16 +391,15 @@ describe('N7 le cadre du numéro n\'est plus affiché en permanence (A9, D14) : 
     assert.deepEqual(cadresDeBon(INDEX, 'l1').map((c) => c.role), ['bl', 'chantier'], 'les cadres du bon restent les siens');
     assert.deepEqual(cadreDuNumero(INDEX), [{ page: 2, x: 0.6, y: 0.05, l: 0.2, h: 0.02, role: 'facture', libelle: 'Numéro de la facture' }]);
   });
-  test('N7 à toutes les étapes : sans choix, aucun cadre ; avec une ligne ou un bon, seulement les siens ; le choix « numéro » pose le cadre du numéro (même forme que les autres)', () => {
+  test('N7 à toutes les étapes : sans choix, le cadre du numéro seul ; avec une ligne ou un bon, seulement les siens (même forme que les autres : le lecteur le dessine pareil)', () => {
     const sans = cadresAPoser(INDEX, [], false);
     const ligne1 = cadresAPoser(INDEX, cadresDeLigne(INDEX, 'l2'), true);
     const bon = cadresAPoser(INDEX, cadresDeBon(INDEX, 'l1'), true);
-    const numero = cadresAPoser(INDEX, cadreDuNumero(INDEX), true);
-    assert.deepEqual(sans.liste, []);
-    assert.deepEqual(ligne1.liste.map((c) => c.role), ['ligne']);
+    assert.deepEqual(sans.liste.map((c) => c.role), ['facture']);
+    assert.deepEqual(ligne1.liste.map((c) => c.role), ['ligne'], 'une ligne choisie : le numéro n\'est plus surligné');
     assert.deepEqual(bon.liste.map((c) => c.role), ['bl', 'chantier']);
-    assert.deepEqual([numero.liste.map((c) => c.role), numero.ouvrir, numero.page], [['facture'], true, null]);
-    for (const c of [...ligne1.liste, ...bon.liste, ...numero.liste]) assert.deepEqual(Object.keys(c).sort(), ['h', 'l', 'libelle', 'page', 'role', 'x', 'y']);
+    assert.deepEqual(cadresAPoser(INDEX, cadresDeLigne(INDEX, 'l3'), true).liste, [], 'une ligne choisie sans cadre : rien, pas même le numéro');
+    for (const c of [...sans.liste, ...ligne1.liste, ...bon.liste]) assert.deepEqual(Object.keys(c).sort(), ['h', 'l', 'libelle', 'page', 'role', 'x', 'y']);
   });
   test('N7 le cadre du numéro ne fait jamais dire « cadre posé » pour une ligne qui n\'a pas le sien', () => {
     assert.equal(statutReperes(cadresDeLigne(INDEX, 'l3'), {}), 'introuvable');
@@ -412,9 +411,9 @@ describe('N7 le cadre du numéro n\'est plus affiché en permanence (A9, D14) : 
 });
 
 describe('N8 la page ouverte', () => {
-  test('N8 sans ligne choisie : la visionneuse s\'ouvre sur la page du numéro (sans cadre) ; une ligne ou un bon choisi : SA page, comme avant', () => {
+  test('N8 sans ligne choisie : la visionneuse s\'ouvre sur la page du numéro, surligné ; une ligne ou un bon choisi : SA page, comme avant', () => {
     const sans = cadresAPoser(INDEX, [], false);
-    assert.deepEqual([sans.ouvrir, sans.page, sans.liste.length], [true, 2, 0], 'le lecteur ouvre la page du numéro, sans rien surligner');
+    assert.deepEqual([sans.ouvrir, sans.page, sans.liste[0].page, sans.liste.length], [true, 2, 2, 1], 'le lecteur ouvre la page du numéro et le surligne');
     const ligne1 = cadresAPoser(INDEX, cadresDeLigne(INDEX, 'l2'), true);
     assert.deepEqual([ligne1.ouvrir, ligne1.liste[0].role, ligne1.liste[0].page, ligne1.page], [true, 'ligne', 1, null]);
     const bon = cadresAPoser(INDEX, cadresDeBon(INDEX, 'l1'), true);
@@ -430,9 +429,9 @@ describe('N8 la page ouverte', () => {
   test('N8 l\'ouverture sur la page du numéro vaut au PREMIER affichage de la facture seulement : une ligne désélectionnée ne fait plus bouger le lecteur', () => {
     // premier affichage, rien de choisi : on ouvre la page du numéro
     assert.deepEqual([cadresAPoser(INDEX, [], false, true).ouvrir, cadresAPoser(INDEX, [], false).ouvrir, cadresAPoser(INDEX, [], false).page], [true, true, 2]);
-    // ensuite (la ligne choisie n'existe plus, la page est redessinée) : rien n'est posé, le lecteur ne bouge pas
+    // ensuite (le choix est retiré : la ligne choisie n'existe plus, la page est redessinée) : retour au numéro surligné, mais le lecteur ne bouge pas
     const apres = cadresAPoser(INDEX, [], false, false);
-    assert.deepEqual([apres.ouvrir, apres.liste.length, apres.page], [false, 0, null]);
+    assert.deepEqual([apres.ouvrir, apres.liste.map((c) => c.role).join(), apres.page], [false, 'facture', null]);
     // une ligne ou un bon choisi va toujours à SA page, premier affichage ou non
     assert.equal(cadresAPoser(INDEX, cadresDeLigne(INDEX, 'l2'), true, false).ouvrir, true);
     assert.equal(cadresAPoser(INDEX, cadresDeBon(INDEX, 'l1'), true, false).ouvrir, true);
@@ -443,7 +442,7 @@ describe('N8 la page ouverte', () => {
     assert.match(examiner, /if \(factureId !== null\) numeroOuvertPour = factureId;/);
     // le lecteur : une pose « sans changer de page » arrivée avant la fin du chargement ne fait pas oublier la page que la première pose devait ouvrir
     const lecteur = readFileSync(new URL('js/modules/achatscommun/pdf-lecteur.js', racine), 'utf8');
-    assert.match(lecteur, /const pageGardee = !ouvrir && e\?\.ouvrir \? e\.pageGardee \?\? e\.liste\[0\]\?\.page \?\? e\.page \?\? null : null;/);
+    assert.match(lecteur, /const pageGardee = !ouvrir && e\?\.ouvrir \? e\.pageGardee \?\? e\.liste\.find\(\(r\) => !r\.appui\)\?\.page \?\? e\.page \?\? null : null;/);
   });
 });
 
@@ -455,9 +454,10 @@ describe('N9 facture sans ce cadre : rien de neuf, aucun message', () => {
     assert.deepEqual(cadresAPoser(sans, cadresDeLigne(sans, 'l1'), true).liste.map((c) => c.role), ['ligne']);
     assert.deepEqual(cadresAPoser(null, [], false), { liste: [], ouvrir: true, page: null }, 'lecture des repères manquante : rien');
     assert.equal(TEXTES_REPERES.libelles.facture, 'Numéro de la facture');
-    // A9 : un seul mot nouveau, le nom accessible de la case « Numéro » cliquable.
-    assert.deepEqual(Object.keys(TEXTES_REPERES).sort(), ['introuvable', 'libelles', 'scan', 'voirBon', 'voirLigne', 'voirNumero'], 'aucun autre message');
-    assert.equal(TEXTES_REPERES.voirNumero, 'Voir le numéro sur la facture');
+    assert.deepEqual(Object.keys(TEXTES_REPERES).sort(), ['introuvable', 'libelles', 'scan', 'voirBon', 'voirLigne'], 'aucun nouveau message');
+    // la case « Numéro » de la fiche ne se clique pas (décision du 22/12, 9 h 40) : aucun choix « numéro », aucune phrase sous les champs
+    const examiner = readFileSync(new URL('js/modules/achatsfactures/examiner.js', racine), 'utf8');
+    assert.doesNotMatch(examiner, /type: 'numero'|repere-phrase-numero|champ-reperable|data-repere-numero/);
   });
   test('N9 deux cadres de numéro pour la même facture (la base l\'interdit : filet) : aucun des deux ; un cadre mal formé : écarté', () => {
     const deux = indexerReperes(reperesLus([NUMERO, { ...NUMERO, ligne_id: 'l2', page: 4 }]));
