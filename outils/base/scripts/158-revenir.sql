@@ -6,8 +6,10 @@
 --   Il retire à `porte` la lecture de v_noms_chantiers_lus_fournisseurs : l'écran se replie seul sur l'ancienne table, sans colonne « Fournisseur ».
 --   À SAVOIR : deux fournisseurs qui ont la même écriture vers deux chantiers donnent alors « ambigu » : rien n'est proposé pour cette écriture.
 --   Pour tout remettre : migrations/158_noms_chantiers_par_fournisseur.sql (rejouable ; elle reprend aussi les écritures nées entre-temps sans fournisseur, si elle le retrouve).
---   Pour retirer aussi 136 : ce script PUIS 136-revenir.sql.
---   ATTENTION : un rejeu de 007 (droits) APRÈS ce retour arrière redonne la vue à `porte` ; rejouer ce script.
+--   ORDRE, pour retirer aussi 136 : 158-revenir.sql (ce script) AVANT 136-revenir.sql, jamais l'inverse.
+--   ATTENTION, tant que l'on reste en état « retour arrière » :
+--     - après un rejeu de 136, REJOUER CE SCRIPT DANS LA MÊME TRANSACTION : 136 remet sa mémoire, qui vise un index qui n'existe plus ; choisir le chantier d'un bon serait REFUSÉ ;
+--     - après un rejeu de 007 (droits), qui redonne la vue à `porte` : rejouer 136, puis ce script.
 do $$ begin perform set_config('app.utilisateur', 'migration', false); end $$;
 do $$ begin
   if to_regprocedure('public.proposition_chantier_lu(text, uuid)') is null then
