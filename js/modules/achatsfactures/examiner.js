@@ -51,6 +51,8 @@ import { formater } from '../achatscommun/formats-prix.js';
 import { creerCorrections } from './corrections.js';
 import { creerHistoriqueFacture } from './historique-facture.js';
 import { dessinIban, messageRefusIban } from './iban-reconnu.js';
+import { dessinAjoutNom, messageRefusNom } from './nom-entreprise.js';
+import { remplacerAliasEcran } from '../../os/comptes-maison.js';
 import { BULLE_SIREN, BULLE_LIGNE_VIDE, BULLE_AJOUTEE, correctionEnVigueur } from './corrections-logique.js';
 // AF3b (16/12/2026) : l'étape « Chantiers » (ronds, toute la facture, bon par bon), dans ses propres fichiers.
 import { creerEtapeChantiers } from './affectation-etape.js';
@@ -206,6 +208,10 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   // A2-3 : « Je reconnais ce nouvel IBAN » / « Ne plus reconnaître cet IBAN » : un seul appel à la fois (bouton éteint), le message d'un refus sous le bouton.
   let ibanEnCours = false;
   let ibanErreur = '';
+  // B7 : « Ajouter aux noms de l'entreprise » (ligne « Destinataire ») : `peutNom` = réponse de la porte alias_client_lire (null : pas encore demandé), une seule fois par page.
+  let peutNom = null;
+  let nomEnCours = false;
+  let nomErreur = '';
   // R4, R5 (02/12/2026) : `numeroControle` : le dernier contrôle du prix LANCÉ (c'est lui qui fait foi, même si une relecture plus récente de la facture a échoué avant de
   // lancer le sien) ; `prixEnCours` : le premier contrôle de la page tourne encore (une seule ligne le dit : « Contrôle du prix en cours… » ; N3-A : plus de place réservée pour un bandeau entier).
   let numeroControle = 0;
@@ -710,6 +716,28 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     return id ? geste(() => donnees().retirerIbanReconnu(id)) : undefined;
   };
 
+  /** B7 : la porte dit-elle que ce compte peut ajouter un nom de l'entreprise ? Demandé une fois, seulement quand une facture le propose ; sans réponse : pas de bouton. */
+  function demanderPeutNom() {
+    if (peutNom !== null) return;
+    peutNom = false;
+    clientBase().action('alias_client_lire', {}).then((r) => { peutNom = r?.peut_modifier === true; if (peutNom && vivant) rendre(); })
+      .catch((e) => console.warn('Examiner : droits sur les noms de l’entreprise illisibles', e?.codeServeur ?? e?.code));
+  }
+  /** B7 : le clic « Ajouter aux noms de l'entreprise » : la porte ajoute le nom (origine « facture ») ; la mémoire de l'écran et l'identité des contrôles le voient aussitôt. */
+  async function ajouterNomEntreprise(nom) {
+    if (nomEnCours || !d) return;
+    nomEnCours = true; nomErreur = ''; rendre();
+    try {
+      const r = await clientBase().action('alias_client_ajouter', { nom, origine: 'facture' });
+      if (Array.isArray(r?.alias)) remplacerAliasEcran(r.alias);
+      d.identite = await chargerIdentiteEspace();
+    } catch (e) {
+      nomErreur = messageRefusNom(e);
+    }
+    nomEnCours = false;
+    if (vivant) rendre();
+  }
+
   function blocControles(tous) {
     // Facture déjà acceptée ou refusée : les mêmes contrôles, sans les conseils « avant d’accepter » (correction du 28/11/2026).
     const decidee = d.f.statut !== 'a_valider';
@@ -717,10 +745,12 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     const ligne = (c) => {
       // A2-3 : seule la ligne « IBAN » ajoute son détail et son geste (dessin validé du 15/12/2026) ; décidée ou non, la facture montre le même détail.
       const iban = dessinIban(c, { lisible: d.reconnaissanceLisible === true, moi, enCours: ibanEnCours, erreur: ibanErreur }, { reconnaitre: reconnaitreIban, retirer: retirerIbanReconnu });
+      if (c.nomAAjouter) demanderPeutNom();
+      const ajoutNom = dessinAjoutNom(c, { peut: peutNom === true, enCours: nomEnCours, erreur: nomErreur }, { ajouter: ajouterNomEntreprise });
       return h('li', { class: `controle controle-${c.etat}`, dataset: { controle: c.id, etat: c.etat } },
         h('span', { class: 'controle-icone', 'aria-hidden': 'true' }, icone(ICONE_ETAT[c.etat] ?? 'info', { taille: 18 })),
         h('span', { class: 'controle-texte' }, h('b', {}, c.titre), h('span', { class: 'controle-etat' }, ` · ${TEXTE_ETAT[c.etat] ?? c.etat}`), h('span', { class: 'controle-phrase' }, iban.phrase ?? c.phrase, c.bulle ? [' ', iconeInfo(c.bulle, c.titre)] : null,
-          c.autreFactureId ? [' ', h('a', { href: lien(`achatsfactures/examiner/${c.autreFactureId}`), dataset: { role: 'autre-facture' } }, 'Ouvrir l’autre facture')] : null), iban.detail));
+          c.autreFactureId ? [' ', h('a', { href: lien(`achatsfactures/examiner/${c.autreFactureId}`), dataset: { role: 'autre-facture' } }, 'Ouvrir l’autre facture')] : null), iban.detail, ajoutNom));
     };
     return h('section', { class: 'carte-section examiner-bloc', dataset: { bloc: 'controles' }, id: 'nos-controles' },
       h('h2', {}, 'Nos contrôles'), h('p', { class: 'aide', dataset: { role: 'synthese' } }, synthese(controles, decidee)),

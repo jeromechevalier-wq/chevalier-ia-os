@@ -46,6 +46,7 @@ import { creerServicePageFacture } from './base/page-facture.js';
 import { creerServiceHistoriqueAchats } from './base/historique-achats.js';
 import { creerServiceRattrapageReperesFactures } from './base/factures-reperes-rattrapage.js';
 import { creerServiceRepereLot } from './base/factures-reperes-lot.js';
+import { creerServiceRefaireCadres } from './base/factures-reperes-refaire.js';
 import { creerServiceCourrierActions } from './base/courrier-actions.js';
 import { creerServiceTresorerie } from './base/tresorerie-base.js';
 import { creerServiceCopieTresorerie, ligneDeJournalCopie, MESSAGE_ALERTE_COPIE_ECHEC } from './base/tresorerie-copie.js';
@@ -360,6 +361,16 @@ const serviceRattrapageReperesFacturesPorte = creerServiceRattrapageReperesFactu
   comptes: COMPTES_BASE,
   journal: (e) => process.stdout.write(`${JSON.stringify({ evenement: e?.evenement, action: e?.action, statut: e?.statut, code: e?.code, dureeMs: e?.dureeMs })}\n`),
 });
+// « Refaire les cadres » de TOUTE facture (B6a, 22/12/2026) : l'action `achats_refaire_cadres_factures`, écran seulement ici (l'assistant passe par le même service, dans son processus),
+// administrateur seul (COMPTES_BASE), contrôlé par le service à chaque appel. Par le code seul (aucune IA, aucun coût), essai par défaut, niveau « ajouter » par défaut pour écrire.
+// Rien ne se lance tout seul. Réservé à la maison qui a la base et la migration 127 (RESERVEES_JEROME, .github/A-FAIRE.md).
+const serviceRefaireCadresPorte = creerServiceRefaireCadres({
+  lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
+  ouvrirConnexion: ouvreurPorte,
+  stockage: creerStockageGcs(),
+  comptes: COMPTES_BASE,
+  journal: (e) => process.stdout.write(`${JSON.stringify({ evenement: e?.evenement, action: e?.action, statut: e?.statut, code: e?.code, dureeMs: e?.dureeMs })}\n`),
+});
 // Copie de nuit de la Trésorerie (PR 8) : DEUX portes pour UN appelant, le robot de copie (voie `robot_copie`, en-tête X-Porte-Cle-Copie, secret BASE_PORTE_COPIE, jamais la clé de n8n) : rendre le fichier Excel du jour
 // et noter le résultat de la copie (réussie / échouée + une cause d'une liste fermée). Le connecteur qui dépose le fichier chez le client reste à construire (n8n, plus tard) : il n'écrit jamais dans la base. Le contrôle
 // des 36 heures (fonction planifiée plus bas) écrit une ligne de journal en ERREUR si la copie manque ; l'alerte e-mail est une alerte de journal (scripts/maison/alerte-copie-tresorerie.js, à lancer avec l'accord de Jérôme).
@@ -577,7 +588,7 @@ export const basePorte = onRequest(
     serviceAchats: serviceAchatsPorte,
     serviceCourrier: serviceCourrierPorte,
     serviceLecture: serviceLecturePorte,
-    servicesEcran: [serviceHistoriqueAchatsPorte, serviceRattrapageReperesFacturesPorte, serviceRepereLotPorte, serviceTresoreriePorte, servicePrevisionnelPorte, serviceEcartsPorte, serviceErreursPorte, serviceReglesCasesPorte, serviceReglesBlocPorte, serviceRelectureCodePorte, serviceCompteursPorte, servicePageFacturePorte, serviceAliasPorte],
+    servicesEcran: [serviceHistoriqueAchatsPorte, serviceRattrapageReperesFacturesPorte, serviceRepereLotPorte, serviceRefaireCadresPorte, serviceTresoreriePorte, servicePrevisionnelPorte, serviceEcartsPorte, serviceErreursPorte, serviceReglesCasesPorte, serviceReglesBlocPorte, serviceRelectureCodePorte, serviceCompteursPorte, servicePageFacturePorte, serviceAliasPorte],
     servicesRobot: [serviceCopieTresorerie],   // PR 8 : le robot de copie de la Trésorerie, voie `robot_copie` seule
     lireCleCopie: creerLecteurCleCopie({ lireSecret: lecteurSecretsPorte }),
     // « + Facture » (07/12/2026) : base/ajout-facture.js ; écran seulement. Réservé à la maison qui a la base, comme basePorte.

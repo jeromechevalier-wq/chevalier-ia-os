@@ -192,3 +192,14 @@ export function chercherTvaClient(texte) {
   const distincts = uniques(trouves, (t) => t.tva);
   return distincts.length === 1 ? distincts[0] : null;
 }
+
+/**
+ * B7 (22/12/2026) : tous les n° de TVA FRANÇAIS valides (SIREN juste, clé qui colle) écrits n'importe où dans le texte, SANS étiquette exigée : [{ tva, siren }], sans doublon.
+ * Même lecture du format que le reste du fichier (tvaDansLigne : IBAN retirés, groupes entiers) ; jamais un n° étranger. Sert seulement à retrouver le n° de TVA de l'ESPACE
+ * (comparaison stricte faite par l'appelant), jamais à deviner un vendeur ou un client.
+ */
+export function tvasFrancaisesDuTexte(texte) {
+  const trouves = [];
+  for (const ligne of lignesDe(texte)) for (const t of tvaDansLigne(ligne)) if (t.francaise && t.siren) trouves.push({ tva: t.tva, siren: t.siren });
+  return uniques(trouves, (t) => t.tva);
+}

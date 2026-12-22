@@ -304,6 +304,8 @@ describe('051 + 052 : le prix de référence et « À négocier » depuis une fa
       'acquitter_ecart_lecture', 'prendre_en_compte_erreur',
       // 112 : l'ordre en bloc « Traitée » par l'assistant (trois outils, Jérôme seul).
       'essayer_ordre_traitee_achat', 'lancer_ordre_traitee_achat', 'annuler_ordre_traitee_achat',
+      // B6a (22/12/2026) : refaire les cadres de toute facture (deux outils, administrateurs seuls), juste après l'ordre en bloc.
+      'essayer_refaire_cadres_achat', 'lancer_refaire_cadres_achat',
       // 140 (B6b) : relire par le code toute facture (trois outils, Jérôme seul).
       'essayer_relire_par_code_achat', 'lancer_relire_par_code_achat', 'lire_relectures_par_code_achat',
       // AF6 (18/12/2026) : lire et affecter une facture (deux outils), avant les contacts.

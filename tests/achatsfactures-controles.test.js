@@ -106,8 +106,8 @@ describe('Vérification 2 : SIRET du fournisseur', () => {
 describe('Vérification 3 : destinataire', () => {
   test('vert : SIRET de l’entreprise de l’espace', () => expect(dest(extr()).etat).toBe('ok'))
   test('vert : SIREN seul', () => expect(dest(extr({ destinataire: { ...vide, siren: IDENT.siren } })).etat).toBe('ok'))
-  test('orange : seul le nom correspond (avec Construction)', () =>
-    expect(dest(extr({ destinataire: { ...vide, nom: 'Entreprise Test Construction' } })).etat).toBe('alerte'))
+  test('vert : seul le nom correspond (avec Construction), sans numéro (B7, 22/12/2026)', () =>
+    expect(dest(extr({ destinataire: { ...vide, nom: 'Entreprise Test Construction' } })).etat).toBe('ok'))
   test('orange : seule l’adresse de l’espace correspond', () =>
     expect(dest(extr({ destinataire: { ...vide, nom: 'M. Gilles', adresse: '12 rue des Tests, 99999 Villeneuve-Test' } })).etat).toBe('alerte'))
   test('rouge : une autre entreprise (autre SIREN)', () =>

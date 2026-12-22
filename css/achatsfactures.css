@@ -317,6 +317,11 @@ button.etape-rond { cursor: pointer; }
 .etape-case-ici { border: 1px solid var(--bordure-forte); }
 .etape-case-dessus { border: 1px dashed var(--bordure-forte); color: var(--texte2); }
 .etape-case-afaire { border: 2px solid var(--attention); font-weight: var(--poids-moyen); }
+/* AF5a : le chantier lu sur le bon, proposé : pointillés (rien n'est enregistré), « ✓ Valider » à côté, la phrase dessous ; un chantier fermé est barré dans la liste. */
+.etape-case-proposee { border: 2px dashed var(--attention); font-weight: var(--poids-moyen); }
+.etape-proposition { display: block; margin-top: var(--esp-1); }
+.etape-menu-marque { color: var(--texte2); }
+.etape-menu-ferme s { color: var(--texte2); }
 .etape-case:disabled { cursor: not-allowed; opacity: .6; }
 .etape-case.en-cours { opacity: 1; font-style: italic; }
 .etape-chevron, .etape-fleche { color: var(--texte2); }
