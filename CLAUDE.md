@@ -1,6 +1,6 @@
 # Chevalier IA OS : consignes pour Claude
 
-Version courte (22/12/2026). Histoire et raisons : `docs/decisions-detaillees.md`. Socle commun : `~/.claude/regles-communes.md` sur le Mac (les sessions cloud ne le voient pas : la section « Règles dures » ci-dessous en est la copie).
+Version courte (22/12/2026). Histoire et raisons : `docs/decisions-detaillees.md` (en cas d'écart, CLAUDE.md fait foi). Socle commun : `~/.claude/regles-communes.md` sur le Mac (les sessions cloud ne le voient pas : la section « Règles dures » ci-dessous en est la copie).
 
 ## Règles dures
 - **Dépôt public** : aucun secret, donnée ni nom de client, nom d'hôte, nom de secret, description de l'infrastructure ou détail confidentiel, `docs/` et `wiki/` compris. Ne pas le repasser en privé.
@@ -12,8 +12,11 @@ Version courte (22/12/2026). Histoire et raisons : `docs/decisions-detaillees.md
 - Une session de codage (cloud ou sous-agent) ne fusionne jamais sa PR, ne pose pas `tests-complets`, fait un seul push ; seule la session principale fusionne.
 - Écart à une décision écrite ou à un dessin validé : PR en brouillon, jamais fusionnée sans Jérôme.
 - Le cloud n'a aucun accès aux projets Google. Refus de permission : reformuler une fois, puis noter et passer.
-- Ne jamais supprimer ou désactiver un test pour passer au vert.
-- Aucune porte dérobée dans le serveur MCP. Console et réglages d'espace par le MCP : Jérôme seul, contrôle côté serveur à chaque appel, chaque cas testé.
+- Un test n'est ni supprimé, ni ignoré, ni désactivé pour passer au vert.
+- Dans le cloud, `.claude/cloud-garde.sh` est un filet, pas un verrou (absent si plusieurs dépôts sont attachés) : ces règles s'appliquent même s'il laisse passer.
+- `git fetch` avant de commencer ; en cloud, toujours sur une branche.
+- Aucune porte dérobée dans le serveur MCP. Console et réglages d'espace par le MCP : Jérôme seul, par son identité (le profil `complet` ne suffit pas), contrôle côté serveur à chaque appel, chaque cas testé. Console : aucune valeur de secret lue ni affichée ; écritures en PR séparées relues par Fable.
+- Achats et Trésorerie : jamais sur la plateforme clients (`seulJerome` à garder).
 - RGPD : aucune mesure pour l'instant, journaux d'audit jamais effacés ; ne pas le proposer.
 
 ## Décisions produit et technique
@@ -33,10 +36,10 @@ Version courte (22/12/2026). Histoire et raisons : `docs/decisions-detaillees.md
 Français simple (niveau 12 ans) ; lien exact et où cliquer ; faire sans demander ce qui est convenu ; travail long en arrière-plan ; questions à la fin, avec ma suggestion, un sujet à la fois ; ne pas inventer de nombre ; éviter tout geste manuel (moi, workflow, écran, une commande, puis des clics) ; commandes zsh commençant par `cd`.
 
 ## Recette
-Chaque point du brief = un critère observable, un test nommé par le numéro, une capture regardée par la session principale. Avant de rendre la main : 5 vérifications (1 ou 2 si très petite PR), cas vide, cas d'erreur, ce qui n'a pas été vérifié.
+Chaque point du brief = un critère observable, un test nommé par le numéro, une capture regardée par la session principale. Avant de rendre la main : 5 vérifications (1 ou 2 si très petite PR), cas vide, cas d'erreur, ce qui n'a pas été vérifié. Navigateur de test en panne : écrire « captures impossibles : raison ». Un brief d'agent est vérifié contre le code (`grep` et Fable) avant l'envoi.
 
 ## Tests
-`npm run test:module <nom>` pendant le travail ; `test:rapide` puis `test:smoke` avant la PR ; la suite complète tourne sur GitHub, ne pas l'attendre. Deux suites au plus en même temps, `TESTS_DECALAGE` différents (jamais 2 ni 7). Plus de 2 minutes : arrière-plan. `npm ci` seulement si le verrou a changé. `wiki/` est généré (`node scripts/wiki/construire.js`), un wiki en retard ne bloque pas. Une seule PR de docs par session.
+`npm run test:module <nom>` pendant le travail ; `test:rapide` puis `test:smoke` avant la PR ; la suite complète tourne sur GitHub : ne jamais la lancer dans la session ni l'attendre. Pas d'étiquette posée sur une PR dont les tests tournent. Deux suites au plus en même temps, `TESTS_DECALAGE` différents (jamais 2 ni 7). Plus de 2 minutes : arrière-plan. `npm ci` seulement si le verrou a changé. `wiki/` est généré (`node scripts/wiki/construire.js`), un wiki en retard ne bloque pas. Une seule PR de docs par session.
 
 ## Relecture Fable
 Obligatoire : serveur et MCP, données et migrations, règles, workflows, sécurité, liens et adresses, briefs d'agents, gros écrans ou changement de comportement. Pas pour les retouches d'interface (l'écrire dans la PR). Vérifier le quota ; sans Fable, les PR obligatoires attendent : jamais de relecture faite en le cachant.
@@ -46,4 +49,4 @@ Aucune question avant le matin (« Décision prise seul »). Avant qu'il dorme :
 **Avant une nuit, une PR sensible ou des sessions parallèles : lire `docs/lecons-des-nuits.md`.** Pièges : « Tests de nuit » teste `main` (étiquette `tests-complets` avant la mise à jour de branche) ; un push annule « Tests » (un seul push) ; une PR en conflit ne teste rien ; écran changé : `grep tests/e2e/` ; CSS : `test:module look-compact` ; après fusion d'écran ou serveur : « Tests de nuit » ; ne pas commiter les captures.
 
 ## Démarrage
-`docs/roadmap.md`, `docs/reprise-prochaine-session.md` ; MCP : `docs/plan-mcp.md`, `docs/securite-et-pannes.md`, `docs/playbook-mcp-firebase.md` ; démo : `docs/donnees-demo.md` ; reprise : `docs/script-de-reprise.md` ; pièces d'or : `docs/accueil-village.md`. Accès et specs : second cerveau privé (fiche « accès et outils de Claude » ; `specs/<module>/`, `INDEX.md`, `STATUT.md`, commit et push de `specs/`, jamais de spec dans ce dépôt).
+`docs/roadmap.md`, `docs/reprise-prochaine-session.md` ; idées affaires et projets : `docs/idees-affaires-projets.md` ; MCP : `docs/plan-mcp.md`, `docs/securite-et-pannes.md`, `docs/playbook-mcp-firebase.md` ; démo : `docs/donnees-demo.md` ; reprise : `docs/script-de-reprise.md` ; pièces d'or : `docs/accueil-village.md`. Accès et specs : second cerveau privé (fiche « accès et outils de Claude » ; `specs/<module>/`, `INDEX.md`, `STATUT.md`, commit et push de `specs/`, jamais de spec dans ce dépôt).
