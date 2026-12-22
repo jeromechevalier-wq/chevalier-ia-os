@@ -161,6 +161,8 @@ export async function poserFauxReseau(page, options = {}) {
         return liste((propositions[eq(u, 'facture_id')] ?? []).map((x) => ({ facture_id: eq(u, 'facture_id'), source: null, raison: null, ...x })));
       }
       if (u.pathname === '/action/affecter_facture' && init.method === 'POST') {
+        // A10 : `window.__faux.refuserBons` = numéros de bons dont le geste est refusé (« a changé »), pour l'échec partiel du bouton « Valider les propositions ».
+        if ((faux.refuserBons ?? []).includes(corps.bon_numero)) return rep({ code: 'a_change', message: 'Cette facture vient de changer : recharge la page.' }, 409);
         const f = faux.factures.find((x) => x.id === corps.facture_id);
         if (f.statut === 'refusee') return rep({ code: 'facture_refusee', message: 'Cette facture est rejetée : son affectation ne se change plus.' }, 409);
         const question = corps.question ?? 'ou';

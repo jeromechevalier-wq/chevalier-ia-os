@@ -7,18 +7,22 @@
 /** Le caractère de l'étoile : LE MÊME que la pastille « ✨ N suggestions » de l'écran Articles et que la proposition AF5a de l'étape Chantiers. */
 export const ETOILE = '✨';
 
-/** Les trois réglages (modes de la porte `regles_regler`), dans l'ordre du cadre (dessin 03) : le libellé du choix et le mot court de la ligne de réglage. */
+/**
+ * Les trois réglages (modes de la porte `regles_regler`), dans l'ordre du cadre (dessin 03 corrigé) : le libellé du choix, la phrase d'explication dessous (`explication`, sans le point
+ * final : « (aujourd'hui : « … ») » peut s'y ajouter), le libellé de l'encart de la fiche fournisseur (`long`, dessin 09) et le mot court de la ligne de l'étape (`court`, variante B).
+ */
 export const MODES_ETOILE = Object.freeze([
-  Object.freeze({ mode: 'auto', libelle: 'Valider automatiquement ce que l’IA propose', court: 'validation automatique', aspect: 'pleine' }),
-  Object.freeze({ mode: 'manuel', libelle: 'Je valide moi-même', court: 'je valide moi-même', aspect: 'pointilles' }),
-  Object.freeze({ mode: 'sans_ia', libelle: 'Ne pas utiliser l’IA', court: 'sans IA', aspect: 'grise' }),
+  Object.freeze({ mode: 'auto', libelle: 'Valider automatiquement ce que l’IA propose', explication: 'L’IA remplit et valide seule', long: 'Valider automatiquement', court: 'validation automatique', aspect: 'pleine' }),
+  Object.freeze({ mode: 'manuel', libelle: 'Valider moi-même ce que l’IA propose', explication: 'L’IA remplit, tu valides à chaque fois', long: 'Valider moi-même', court: 'je valide moi-même', aspect: 'pointilles' }),
+  Object.freeze({ mode: 'sans_ia', libelle: 'Ne pas utiliser l’IA', explication: null, long: 'Ne pas utiliser l’IA', court: 'sans IA', aspect: 'grise' }),
 ]);
 export const MODE_PAR_DEFAUT = 'manuel';
 /** Le mode décrit (le défaut pour une valeur inconnue : « je valide moi-même », comme la porte). */
 export const modeDecrit = (mode) => MODES_ETOILE.find((m) => m.mode === mode) ?? MODES_ETOILE.find((m) => m.mode === MODE_PAR_DEFAUT);
 
-/** Le nom d'une case dans les titres (« Réglage de … pour : Chantier »). */
-export const NOMS_CASES = Object.freeze({ chantier: 'Chantier', agence: 'Agence', bl: 'Bons de livraison' });
+/** Le nom d'une case : dans la ligne de l'étape et l'encart (« Chantier », variante B et dessin 09) et, avec son article, dans le titre du cadre (« pour : le chantier », dessin 03 corrigé). */
+export const NOMS_CASES = Object.freeze({ chantier: 'Chantier', agence: 'Agence du fournisseur', bl: 'BL' });
+export const NOMS_CASES_ARTICLE = Object.freeze({ chantier: 'le chantier', agence: 'l’agence du fournisseur', bl: 'les bons de livraison' });
 
 /** « de » ou « d' » devant un nom (voyelle ou h muet ; « h » compté muet : un nom propre de fournisseur, on ne devine pas l'aspiré). */
 export function de(nom) {
@@ -27,8 +31,22 @@ export function de(nom) {
 }
 
 export const TEXTES_ETOILE = Object.freeze({
-  /** Le titre du cadre de réglage et de la ligne en tête de l'étape (dessin 03 ; « Réglage d'<fournisseur> pour : <case> »). */
+  /** Le titre de la ligne en tête de l'étape (« Chantier ») et du cadre (« le chantier ») : « Réglage d'<fournisseur> pour : <case> » (variante B, dessin 03 corrigé). */
   titre: (fournisseur, nomCase) => `Réglage ${de(fournisseur)} pour : ${nomCase}`,
+  /** Au-dessus des trois choix (dessin 03 corrigé). */
+  pourProchaines: (fournisseur) => `Pour les prochaines factures ${de(fournisseur)} :`,
+  /** Sous chaque choix : l'explication, l'exemple du jour pour les deux premiers (« aujourd'hui : « … » ») ; « sans IA » : « Tu saisis <la case> toi-même. ». */
+  explication: (mode, { exemple = null, caseArticle = 'le chantier' } = {}) => {
+    const m = modeDecrit(mode);
+    if (!m.explication) return `Tu saisis ${caseArticle} toi-même.`;
+    return exemple ? `${m.explication} (aujourd’hui : « ${exemple} »).` : `${m.explication}.`;
+  },
+  /** Après « ✓ Réglage enregistré. » : ce qui se passera aux prochaines factures (dessin 03 corrigé). */
+  suiteEnregistre: (mode, fournisseur, caseArticle = 'le chantier') => ({
+    auto: `Les prochaines factures ${de(fournisseur)} seront validées automatiquement, sauf si l’IA hésite ou que la facture est inhabituelle.`,
+    manuel: `Pour les prochaines factures ${de(fournisseur)}, l’IA remplit et tu valides à chaque fois.`,
+    sans_ia: `Pour les prochaines factures ${de(fournisseur)}, tu saisis ${caseArticle} toi-même.`,
+  })[modeDecrit(mode).mode],
   /** Ce que lit un lecteur d'écran sur l'étoile. */
   aria: (mode) => `Réglage de l’IA : ${modeDecrit(mode).court}`,
   ariaModifier: (mode) => `Réglage de l’IA : ${modeDecrit(mode).court}. Modifier le réglage`,
@@ -38,16 +56,21 @@ export const TEXTES_ETOILE = Object.freeze({
   enregistre: '✓ Réglage enregistré.',
   enCours: 'Enregistrement…',
   echec: 'Le réglage n’a pas pu être enregistré. Réessaie.',
-  /** Dessin 03 corrigé (15/12/2026) : la phrase d'aide sous les choix. */
-  aide: 'Valider confirme d’un coup toutes les cases « à valider ».',
+  // (La phrase « Valider confirme d'un coup toutes les cases « à valider ». » du dessin 03 corrigé est périmée : elle parlait du bouton « Ta décision », retiré par la variante B.)
   /** Q4 (choix pris seul, à confirmer) : « automatique » se voit, grisé, tant que la validation automatique (R3) n'existe pas. */
   autoPasEncore: 'Pas encore disponible : bientôt, l’IA validera seule ce qu’elle propose.',
   // Fiabilité (dessin 05).
-  fiabiliteTitre: 'Fiabilité de l’IA pour ce fournisseur',
+  fiabiliteTitre: 'Fiabilité de l’IA pour ce fournisseur :',
   fiabiliteVide: 'Personne n’a encore validé ou corrigé une suggestion de l’IA pour ce fournisseur.',
   fiabiliteIllisible: 'Pas disponible pour l’instant : la fiabilité n’a pas pu être lue.',
-  fiabiliteCinq: (phrase) => `Sur les 5 dernières : ${phrase}`,
-  fiabiliteVingt: (phrase) => `Sur les 20 dernières : ${phrase}`,
+  /** Dessin 05 : « 17 suggestions IA sur les 20 dernières ont été validées ». null si les chiffres ne se lisent pas. */
+  fiabilitePhrase: (validees, jugees) => {
+    const v = Number(validees);
+    const j = Number(jugees);
+    if (!Number.isInteger(v) || !Number.isInteger(j) || j <= 0 || v < 0 || v > j) return null;
+    const pl = v > 1;
+    return `${v} suggestion${pl ? 's' : ''} IA sur ${j === 1 ? 'la dernière' : `les ${j} dernières`} ${pl ? 'ont' : 'a'} été validée${pl ? 's' : ''}`;
+  },
   // Lecture seule et réglages absents (dessin 08).
   lectureSeule: 'Tu peux voir ce réglage, pas le changer.',
   nonInstalle: 'Les réglages de l’IA ne sont pas encore disponibles ici : tu valides toi-même.',
@@ -66,7 +89,8 @@ export const ETIQUETTES_ETAT = Object.freeze({
   auto: 'validée automatiquement',
   par: (qui) => `validée ${qui}`,
   partie: 'validée par',
-  partieBulle: 'Cette personne n’a plus accès à l’espace.',
+  partieBulle: 'Cette personne n’est plus dans l’espace.', // même phrase que etiquetteCase (achatsfactures/etat-ia.js)
+  ancienCircuit: 'validée par l’ancien circuit', // auteur sans adresse (robot, ancien chemin) : même mot que etiquetteCase
 });
 
 /** Variante B du 22/12/2026 : UN seul bouton par étape, en bas, et la phrase dessous. Même libellé avec 1 proposition (décision prise seul). */
@@ -83,6 +107,16 @@ export const TEXTES_BON = Object.freeze({
   luSansChantier: (texte) => `Lu sur le bon : « ${texte} » (aucun chantier de ce nom)`,
   luAmbigu: (texte) => `Lu sur le bon : « ${texte} » (plusieurs chantiers de ce nom)`,
   luFerme: (texte) => `Lu sur le bon : « ${texte} » (chantier fermé)`,
+  /** Variante B page 4 : un bon livré au dépôt du fournisseur. */
+  luDepot: (texte) => `Lu sur le bon : « ${texte} » (pas un chantier)`,
+});
+
+/** La phrase sous un bon « À choisir », selon la raison donnée par la base (vue v_chantiers_lus_bons) : rien pour une raison inconnue. */
+export const LU_PAR_RAISON = Object.freeze({ inconnu: TEXTES_BON.luSansChantier, ambigu: TEXTES_BON.luAmbigu, ferme: TEXTES_BON.luFerme, depot: TEXTES_BON.luDepot });
+
+/** Variante B page 4 : sous la ligne de réglage, « 6 bons · 3 propositions ». */
+export const TEXTES_ETAPE_IA = Object.freeze({
+  resume: (bons, propositions) => `${bons} bon${bons > 1 ? 's' : ''} · ${propositions} proposition${propositions > 1 ? 's' : ''}`,
 });
 
 /**

@@ -3,9 +3,9 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { TEXTES_ETOILE, ETIQUETTES_ETAT, TEXTES_VALIDER, TEXTES_BON, MODES_ETOILE, MOTS_INTERDITS, NOMS_CASES, de, modeDecrit, ETOILE } from '../js/modules/regles/textes.js';
+import { TEXTES_ETOILE, ETIQUETTES_ETAT, TEXTES_VALIDER, TEXTES_BON, TEXTES_ETAPE_IA, LU_PAR_RAISON, MODES_ETOILE, MOTS_INTERDITS, NOMS_CASES, NOMS_CASES_ARTICLE, de, modeDecrit, ETOILE } from '../js/modules/regles/textes.js';
 import { creerDonneesRegles, fournisseurValide } from '../js/modules/regles/donnees.js';
-import { inscriptionsRegles, csvTableRegles, TABLES_EXPORT, MESSAGE_ABSENT } from '../js/modules/regles/export.js';
+import { inscriptionsRegles, csvTableRegles, TABLES_EXPORT, MESSAGE_COUPE } from '../js/modules/regles/export.js';
 import { lusParBon } from '../js/modules/achatsfactures/affectation-donnees.js';
 
 const lire = (chemin) => readFileSync(new URL(`../${chemin}`, import.meta.url), 'utf8');
@@ -21,7 +21,7 @@ function tousLesTextes() {
     else if (typeof v === 'function') sortie.push(String(v('Fournisseur A', 'Chantier')));
     else if (v && typeof v === 'object') for (const x of Object.values(v)) prendre(x);
   };
-  for (const o of [TEXTES_ETOILE, ETIQUETTES_ETAT, TEXTES_VALIDER, TEXTES_BON, MODES_ETOILE, NOMS_CASES]) prendre(o);
+  for (const o of [TEXTES_ETOILE, ETIQUETTES_ETAT, TEXTES_VALIDER, TEXTES_BON, TEXTES_ETAPE_IA, MODES_ETOILE, NOMS_CASES, NOMS_CASES_ARTICLE]) prendre(o);
   return sortie;
 }
 
@@ -51,7 +51,27 @@ describe('S13 textes et mots interdits', () => {
     assert.equal(de('Hôtel B'), 'd’Hôtel B');
     assert.equal(TEXTES_ETOILE.choixActuel, '(choix actuel)');
     assert.equal(TEXTES_ETOILE.enregistre, '✓ Réglage enregistré.');
-    assert.equal(TEXTES_ETOILE.fiabiliteTitre, 'Fiabilité de l’IA pour ce fournisseur');
+    assert.equal(TEXTES_ETOILE.fiabiliteTitre, 'Fiabilité de l’IA pour ce fournisseur :');
+    // Dessin 05 : les deux phrases de fiabilité.
+    assert.equal(TEXTES_ETOILE.fiabilitePhrase(17, 20), '17 suggestions IA sur les 20 dernières ont été validées');
+    assert.equal(TEXTES_ETOILE.fiabilitePhrase(1, 1), '1 suggestion IA sur la dernière a été validée');
+    assert.equal(TEXTES_ETOILE.fiabilitePhrase(0, 0), null);
+    // Dessin 03 corrigé : titre du cadre, « Pour les prochaines factures de … : », les trois choix et leur phrase.
+    assert.equal(TEXTES_ETOILE.titre('Fournisseur A', NOMS_CASES_ARTICLE.chantier), 'Réglage de Fournisseur A pour : le chantier');
+    assert.equal(TEXTES_ETOILE.pourProchaines('Fournisseur A'), 'Pour les prochaines factures de Fournisseur A :');
+    assert.deepEqual(MODES_ETOILE.map((m) => m.libelle), ['Valider automatiquement ce que l’IA propose', 'Valider moi-même ce que l’IA propose', 'Ne pas utiliser l’IA']);
+    assert.deepEqual(MODES_ETOILE.map((m) => m.long), ['Valider automatiquement', 'Valider moi-même', 'Ne pas utiliser l’IA']);
+    assert.equal(TEXTES_ETOILE.explication('auto', { exemple: 'Aucun chantier' }), 'L’IA remplit et valide seule (aujourd’hui : « Aucun chantier »).');
+    assert.equal(TEXTES_ETOILE.explication('manuel', { exemple: 'chantier A' }), 'L’IA remplit, tu valides à chaque fois (aujourd’hui : « chantier A »).');
+    assert.equal(TEXTES_ETOILE.explication('manuel'), 'L’IA remplit, tu valides à chaque fois.');
+    assert.equal(TEXTES_ETOILE.explication('sans_ia'), 'Tu saisis le chantier toi-même.');
+    assert.equal(TEXTES_ETOILE.suiteEnregistre('auto', 'Fournisseur A'), 'Les prochaines factures de Fournisseur A seront validées automatiquement, sauf si l’IA hésite ou que la facture est inhabituelle.');
+    assert.equal('aide' in TEXTES_ETOILE, false, 'la phrase « Valider confirme d’un coup… » est périmée (variante B)');
+    assert.equal(TEXTES_BON.luDepot('dépot'), 'Lu sur le bon : « dépot » (pas un chantier)');
+    assert.equal(LU_PAR_RAISON.depot, TEXTES_BON.luDepot);
+    assert.equal(TEXTES_ETAPE_IA.resume(6, 3), '6 bons · 3 propositions');
+    assert.equal(TEXTES_ETAPE_IA.resume(1, 1), '1 bon · 1 proposition');
+    assert.equal(ETIQUETTES_ETAT.ancienCircuit, 'validée par l’ancien circuit');
     assert.equal(TEXTES_ETOILE.fiabiliteVide, 'Personne n’a encore validé ou corrigé une suggestion de l’IA pour ce fournisseur.');
     assert.equal(TEXTES_ETOILE.lectureSeule, 'Tu peux voir ce réglage, pas le changer.');
     assert.equal(TEXTES_ETOILE.nonInstalle, 'Les réglages de l’IA ne sont pas encore disponibles ici : tu valides toi-même.');
@@ -65,6 +85,8 @@ describe('S13 textes et mots interdits', () => {
     assert.equal(TEXTES_BON.luSansChantier('Résidence'), 'Lu sur le bon : « Résidence » (aucun chantier de ce nom)');
     assert.equal(ETOILE, '✨');
     assert.ok(lire('js/modules/achatsarticles/ecran.js').includes('✨'), 'même caractère que la pastille des Articles');
+    // L'auteur sans adresse : même mot que etiquetteCase (etat-ia.js).
+    assert.ok(lire('js/modules/achatsfactures/etat-ia.js').includes('validée par l\'ancien circuit'));
   });
   test('S1 trois aspects, dans l\'ordre du cadre ; un mode inconnu vaut « je valide moi-même » (défaut de la porte)', () => {
     assert.deepEqual(MODES_ETOILE.map((m) => [m.mode, m.aspect]), [['auto', 'pleine'], ['manuel', 'pointilles'], ['sans_ia', 'grise']]);
@@ -142,10 +164,17 @@ describe('S14 export des réglages (côté écran)', () => {
     assert.deepEqual(TABLES_EXPORT.map((t) => t.cle), ['reglages', 'propositions', 'validations']);
     assert.ok(csvTableRegles(TABLES_EXPORT[0], []).includes('cible_cle'));
   });
-  test('S14 base sans les tables : fichiers à en-têtes seuls et un message, jamais une sauvegarde refusée', async () => {
+  test('S14 base sans les tables : fichiers à en-têtes seuls, sans message, jamais une sauvegarde refusée ; plus de 20 000 lignes : le message s’affiche', async () => {
     const ins = inscriptionsRegles({ jour: () => '2026-12-22', donnees: { exporter: async () => ({ installe: false, reglages: [], propositions: [], validations: [] }) } });
     const f = await ins[0].fabriquer();
-    assert.equal(f.message, MESSAGE_ABSENT);
+    assert.equal(f.message, '');
+    assert.ok(f.contenu.includes('cible_cle'));
+    const coupe = inscriptionsRegles({ jour: () => '2026-12-22', donnees: { exporter: async () => ({ installe: true, tronque: true, reglages: [], propositions: [], validations: [] }) } });
+    assert.equal((await coupe[1].fabriquer()).message, MESSAGE_COUPE);
+    // L'avis de la Sauvegarde reprend le message (avertissements de rassemblerSauvegarde).
+    const { rassemblerSauvegarde } = await import('../js/modules/achatscommun/sauvegarde-logique.js');
+    const r = await rassemblerSauvegarde(coupe, { actifs: ['achatsfactures'] });
+    assert.deepEqual(r.avertissements, [MESSAGE_COUPE]);
     const d = creerDonneesRegles({ actions: { appelerActionMetier: async () => { throw Object.assign(new Error('x'), { code: 'non_disponible' }); } } });
     assert.equal((await d.exporter()).installe, false);
   });

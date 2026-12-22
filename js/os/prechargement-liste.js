@@ -373,7 +373,6 @@ export const PRECHARGEMENT = {
     'js/modules/achatscommun/surcout-fournisseurs.js',
     'js/modules/achatscommun/telecharger-csv.js',
     'js/modules/achatscommun/unite-achat.js',
-    'js/modules/achatsfactures/etat-ia.js',
     'js/modules/achatsfournisseurs/adresse-etat.js',
     'js/modules/achatsfournisseurs/adresse-schema.js',
     'js/modules/achatsfournisseurs/csv.js',

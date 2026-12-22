@@ -41,6 +41,12 @@ test('S1 trois aspects de l’étoile : pointillés par défaut (je valide moi-m
   await ouvrir(page);
   await ouvrirEtape(page);
   await expect(ligneReglage(page)).toContainText('Réglage de Fournisseur A pour : Chantier · je valide moi-même');
+  // Variante B page 4 : titre en gras, réglage en petit gris, l'étoile à DROITE, puis « N bons · M propositions ».
+  await expect(ligneReglage(page).locator('strong')).toHaveText('Réglage de Fournisseur A pour : Chantier');
+  await expect(ligneReglage(page).locator('[data-role="resume-propositions"]')).toHaveText('5 bons · 3 propositions');
+  const [boiteTexte, boiteEtoile, boiteLigne] = await Promise.all([ligneReglage(page).locator('strong').boundingBox(), etoile(page).boundingBox(), ligneReglage(page).boundingBox()]);
+  expect(boiteEtoile.x).toBeGreaterThan(boiteTexte.x + boiteTexte.width);
+  expect(boiteLigne.x + boiteLigne.width - (boiteEtoile.x + boiteEtoile.width)).toBeLessThan(8);
   await expect(etoile(page)).toHaveAttribute('data-aspect', 'pointilles');
   expect(await etoile(page).evaluate((el) => getComputedStyle(el).borderTopStyle)).toBe('dashed');
   expect(await appelsPorte(page, 'regles_lire')).toEqual([{ module: 'achatsfactures', cible_type: 'fournisseur', cible_cle: UUID_F }]);
@@ -57,12 +63,16 @@ test('S1 trois aspects de l’étoile : pointillés par défaut (je valide moi-m
   await capturer(page, 'S1-trois-etoiles', etape(page));
 });
 
-test('S2 cadre de réglage : titre, fiabilité en haut, trois choix avec « (choix actuel) », automatique grisé ; « Enregistrer » change l’étoile tout de suite', async ({ page }) => {
+test('S2 cadre de réglage : titre « pour : le chantier », fiabilité, « Pour les prochaines factures de … : », trois choix et leur phrase, « (choix actuel) », automatique grisé ; « Enregistrer » change l’étoile tout de suite', async ({ page }) => {
   await ouvrir(page);
   await ouvrirEtape(page);
   await etoile(page).click();
   await expect(cadre(page)).toBeVisible();
-  await expect(cadre(page).locator('.reglage-ia-cadre-titre')).toHaveText('Réglage de Fournisseur A pour : Chantier');
+  await expect(cadre(page).locator('.reglage-ia-cadre-titre')).toHaveText('Réglage de Fournisseur A pour : le chantier');
+  await expect(cadre(page).locator('[data-role="pour-prochaines"]')).toHaveText('Pour les prochaines factures de Fournisseur A :');
+  await expect(cadre(page).locator('[data-role="explication-choix"]')).toHaveText(['L’IA remplit et valide seule (aujourd’hui : « chantier A »).',
+    'L’IA remplit, tu valides à chaque fois (aujourd’hui : « chantier A »).', 'Tu saisis le chantier toi-même.']);
+  await expect(cadre(page)).not.toContainText('Valider confirme d’un coup');
   // La fiabilité est le premier bloc du cadre, sous le titre.
   expect(await cadre(page).evaluate((c) => c.children[1].dataset.role)).toBe('fiabilite-ia');
   const choix = cadre(page).locator('[data-role="choix-reglage"]');
@@ -71,13 +81,18 @@ test('S2 cadre de réglage : titre, fiabilité en haut, trois choix avec « (cho
   await expect(choix.nth(0).locator('input')).toBeDisabled(); // Q4 : visible mais pas encore disponible
   await expect(choix.nth(0).locator('.icone-info, [data-role="info"], button')).toHaveCount(1);
   await expect(choix.nth(1).locator('[data-role="choix-actuel"]')).toHaveText('(choix actuel)');
+  await expect(choix.nth(1)).toContainText('Valider moi-même ce que l’IA propose');
   await expect(choix.nth(1).locator('input')).toBeChecked();
   await capturer(page, 'S2-cadre-reglage', ligneReglage(page));
-  await choix.nth(2).locator('input').check();
+  // Cocher un choix au clavier garde le focus sur le bouton rond (rien n'est redessiné).
+  await choix.nth(1).locator('input').focus();
+  await page.keyboard.press('ArrowDown');
+  await expect(choix.nth(2).locator('input')).toBeChecked();
+  await expect(choix.nth(2).locator('input')).toBeFocused();
   await cadre(page).locator('[data-action="enregistrer-reglage-ia"]').click();
-  await expect(cadre(page).locator('[data-role="message-reglage-ia"]')).toHaveText('✓ Réglage enregistré.');
+  await expect(cadre(page).locator('[data-role="message-reglage-ia"]')).toHaveText('✓ Réglage enregistré. Pour les prochaines factures de Fournisseur A, tu saisis le chantier toi-même.');
   await expect(etoile(page)).toHaveAttribute('data-aspect', 'grise');
-  await expect(ligneReglage(page).locator('[data-role="reglage-court"]')).toHaveText('sans IA');
+  await expect(ligneReglage(page).locator('[data-role="reglage-court"]')).toHaveText('· sans IA');
   expect(await appelsPorte(page, 'regles_regler')).toEqual([{ module: 'achatsfactures', cible_type: 'fournisseur', cible_cle: UUID_F, case_code: 'chantier', mode: 'sans_ia', mode_attendu: 'manuel' }]);
   // Sans IA : plus de proposition ni de bouton ; aucune écriture d'affectation.
   await expect(rangBon(page, '8812').locator('[data-role="proposition-lue"]')).toHaveCount(0);
@@ -95,28 +110,43 @@ test('S2 cas d’erreur : la porte refuse, le message le dit et l’étoile ne c
   await expect(etoile(page)).toHaveAttribute('data-aspect', 'pointilles');
 });
 
+test('S2 « a changé » : quelqu’un d’autre a réglé entre-temps ; le message le dit et le réglage est relu', async ({ page }) => {
+  await ouvrir(page);
+  await ouvrirEtape(page);
+  await etoile(page).click();
+  await page.evaluate(() => { window.__faux.reglesIa.mode = 'sans_ia'; }); // changé ailleurs pendant que le cadre est ouvert
+  await cadre(page).locator('[data-role="choix-reglage"][data-mode="sans_ia"] input').check();
+  await cadre(page).locator('[data-action="enregistrer-reglage-ia"]').click();
+  await expect(cadre(page).locator('[data-role="message-reglage-ia"]')).toHaveText('Ce réglage vient de changer : recharge la page.');
+  await expect(etoile(page)).toHaveAttribute('data-aspect', 'grise'); // relu
+  expect((await appelsPorte(page, 'regles_lire')).length).toBe(2);
+});
+
 test('S3 phrases de fiabilité : deux phrases (20 et 5 dernières) rendues par la porte ; aucune suggestion jugée : « – ⓘ »', async ({ page }) => {
   await ouvrir(page, { reglesIa: { mode: null, fiabilite: { validees: 7, jugees: 9, validees_5: 4, jugees_5: 5 } } });
   await ouvrirEtape(page);
   await etoile(page).click();
-  await expect(cadre(page).locator('[data-role="fiabilite-phrase"]')).toHaveCount(2);
+  await expect(cadre(page).locator('[data-role="fiabilite-phrase"]')).toHaveText(['7 suggestions IA sur les 9 dernières ont été validées', '4 suggestions IA sur les 5 dernières ont été validées']);
   expect(await appelsPorte(page, 'regles_cases_fiabilite')).toEqual([{ module: 'achatsfactures', case_code: 'chantier', fournisseur_id: UUID_F }]);
   await capturer(page, 'S3-fiabilite', ligneReglage(page));
   await page.evaluate(() => { window.__faux.reglesIa.fiabilite = { validees: 0, jugees: 0, validees_5: 0, jugees_5: 0 }; });
-  await cadre(page).locator('[data-action="fermer-reglage-ia"]').click();
+  await etoile(page).click(); // l'étoile ferme le cadre (dessin 03 : pas de bouton « Fermer »)
+  await expect(cadre(page)).toHaveCount(0);
   await etoile(page).click();
   await expect(cadre(page).locator('[data-role="fiabilite-vide"]')).toContainText('–');
   await expect(cadre(page).locator('[data-role="fiabilite-phrase"]')).toHaveCount(0);
 });
 
-test('S4 étiquettes d’état des cases : « à valider », « validée automatiquement », « validée par … », en petit gris sous la case', async ({ page }) => {
+// « validée automatiquement » viendra avec R3 (la base n'accepte aujourd'hui que « personne » ou « cadre_chantier ») : l'étiquette existe dans le composant, pas encore à l'écran.
+test('S4 étiquettes d’état des cases : « à valider », « validée par … », « validée par l’ancien circuit » (auteur sans adresse), en petit gris sous la case', async ({ page }) => {
   const endroits = [
-    { facture_id: 'af1', question: 'ou', niveau: 'bon', bon_numero: '8820', ligne_id: null, ordre: 50, reponse: 'chantier', chantier_id: CHANTIERS[1].id, origine: 'ia_auto', cree_par: null },
+    { facture_id: 'af1', question: 'ou', niveau: 'bon', bon_numero: '8820', ligne_id: null, ordre: 50, reponse: 'chantier', chantier_id: CHANTIERS[1].id, origine: 'personne', cree_par: 'robot-n8n' },
     { facture_id: 'af1', question: 'ou', niveau: 'bon', bon_numero: '8824', ligne_id: null, ordre: 51, reponse: 'chantier', chantier_id: CHANTIERS[3].id, origine: 'personne', cree_par: 'personne@exemple.test' }];
   await ouvrir(page, { endroits });
   await ouvrirEtape(page);
   await expect(rangBon(page, '8812').locator('[data-role="etiquette-etat"]')).toHaveText('à valider');
-  await expect(rangBon(page, '8820').locator('[data-role="etiquette-etat"]')).toHaveText('validée automatiquement');
+  await expect(rangBon(page, '8820').locator('[data-role="etiquette-etat"]')).toHaveText('validée par l’ancien circuit');
+  await expect(rangBon(page, '8820')).not.toContainText('plus dans l’espace');
   await expect(rangBon(page, '8824').locator('[data-role="etiquette-etat"]')).toHaveText(/^validée par \S+/);
   const style = await rangBon(page, '8812').locator('[data-role="etiquette-etat"]').evaluate((e) => ({ taille: parseFloat(getComputedStyle(e).fontSize), bloc: getComputedStyle(e).display }));
   expect(style.taille).toBeLessThanOrEqual(12);
@@ -131,7 +161,7 @@ test('S6 AF5a intact : ✨ en pointillés, « à valider », « Proposé, lu sur
   await expect(caseBon(page, '8812')).toHaveAttribute('data-style', 'proposee');
   await expect(rangBon(page, '8812').locator('[data-role="proposition-lue"]')).toHaveText('Proposé, lu sur le bon : « CHANTIER A »');
   await expect(rangBon(page, '8817').locator('[data-role="lu-sans-proposition"]')).toHaveText('Lu sur le bon : « Résidence inconnue » (aucun chantier de ce nom)');
-  await expect(rangBon(page, '8813').locator('[data-role="lu-sans-proposition"], [data-role="proposition-lue"]')).toHaveCount(0); // dépôt : rien
+  await expect(rangBon(page, '8813').locator('[data-role="lu-sans-proposition"]')).toHaveText('Lu sur le bon : « Dépôt » (pas un chantier)'); // variante B page 4
   await choisir(page, caseBon(page, '8820'), 'chantier C');
   await expect(rangBon(page, '8820').locator('[data-role="proposition-rappel"]')).toHaveText('✨ Proposé : chantier B · Reprendre');
   await caseBon(page, '8812').click();
@@ -244,6 +274,28 @@ test('S16 sans aucune proposition : la ligne de réglage, aucun bouton « Valide
   await expect(boutonValider(page)).toHaveCount(0);
 });
 
+test('S16 échec partiel : le 2e geste est refusé ; le premier reste validé, le message le dit, la suite n’est pas envoyée', async ({ page }) => {
+  await ouvrir(page);
+  await ouvrirEtape(page);
+  await page.evaluate(() => { window.__faux.refuserBons = ['8820']; });
+  await boutonValider(page).click();
+  await expect(etape(page).locator('[data-role="erreur-validation"]')).toHaveText('1 proposition sur 3 validée : la suivante a été refusée. Cette facture vient de changer : recharge la page.');
+  const gestes = (await affectations(page)).map((g) => g.bon_numero);
+  expect(gestes).toEqual(['8812', '8820']); // le 3e (8824) n'est pas envoyé
+  await expect(caseBon(page, '8812')).toHaveText(/^\s*chantier A/);
+  await expect(boutonValider(page)).toHaveText('✓ Valider les propositions (2)'); // les deux restantes se revalident
+  await capturer(page, 'S16-echec-partiel', etape(page).locator('[data-role="valider-propositions"]'));
+});
+
+test('S16 double clic sur « Valider les propositions » : chaque proposition n’est envoyée qu’une fois', async ({ page }) => {
+  await ouvrir(page);
+  await ouvrirEtape(page);
+  await boutonValider(page).dblclick();
+  await expect(boutonValider(page)).toHaveCount(0);
+  const gestes = (await affectations(page)).map((g) => g.bon_numero);
+  expect(gestes).toEqual(['8812', '8820', '8824']);
+});
+
 // --- Fiche fournisseur (S9) -------------------------------------------------------------------------------------------------------------------------------------------
 const UUID_FO = '0000000b-0000-4000-8000-0000000000f2';
 async function ficheFournisseur(page, reglesIa = { mode: 'sans_ia' }) {
@@ -280,14 +332,20 @@ test('S9 encart de la fiche fournisseur : « Réglages de l’IA » sous « Dét
   await expect(ligne).toHaveCount(1);
   await expect(ligne).toContainText('Chantier');
   await expect(ligne.locator('[data-role="etoile-ia"]')).toHaveAttribute('data-aspect', 'grise');
-  await expect(ligne.locator('[data-role="reglage-court"]')).toHaveText('sans IA');
+  await expect(ligne.locator('[data-role="reglage-court"]')).toHaveText('Ne pas utiliser l’IA'); // dessin 09 : le libellé long
+  // « Modifier » est un lien, à droite de la ligne.
+  await expect(ligne.locator('[data-action="modifier-reglage-ia"]')).toHaveClass(/reglage-ia-modifier/);
+  const [bl, bm] = await Promise.all([ligne.boundingBox(), ligne.locator('[data-action="modifier-reglage-ia"]').boundingBox()]);
+  expect(bl.x + bl.width - (bm.x + bm.width)).toBeLessThan(8);
   await expect(encart.locator('[data-role="phrase-encart"]')).toHaveText(`Ces réglages valent pour les prochaines factures de ${FOURNISSEURS[0].nom}. Les anciens réglages restent dans l’historique.`);
-  await capturer(page, 'S9-fiche-fournisseur', encart);
+  // Fiche LARGE (Résumé et Détails côte à côte), photographiée à 1280 px puis ramenée à 900 px hors du test.
+  if (DOSSIER) { await attendreCalme(page, 300, 4000); await encart.evaluate((el) => el.scrollIntoView({ block: 'center' })); await page.screenshot({ path: `${DOSSIER}/S9-fiche-fournisseur-large.png`, animations: 'disabled' }); }
   await ligne.locator('[data-action="modifier-reglage-ia"]').click();
-  await expect(encart.locator('[data-role="cadre-reglage"] .reglage-ia-cadre-titre')).toHaveText(`Réglage de ${FOURNISSEURS[0].nom} pour : Chantier`);
+  await expect(encart.locator('[data-role="cadre-reglage"] .reglage-ia-cadre-titre')).toHaveText(`Réglage de ${FOURNISSEURS[0].nom} pour : le chantier`);
+  await expect(encart.locator('[data-role="explication-choix"]').nth(1)).toHaveText('L’IA remplit, tu valides à chaque fois.'); // pas d'exemple du jour hors d'une facture
   await encart.locator('[data-role="choix-reglage"][data-mode="manuel"] input').check();
   await encart.locator('[data-action="enregistrer-reglage-ia"]').click();
-  await expect(encart.locator('[data-role="message-reglage-ia"]')).toHaveText('✓ Réglage enregistré.');
+  await expect(encart.locator('[data-role="message-reglage-ia"]')).toContainText('✓ Réglage enregistré.');
   await expect(ligne.locator('[data-role="etoile-ia"]')).toHaveAttribute('data-aspect', 'pointilles');
   expect(await page.evaluate(() => window.__regles.appels.filter((a) => a[0] === '/action/regles_regler').map((a) => a[1]))).toEqual([
     { module: 'achatsfactures', cible_type: 'fournisseur', cible_cle: '0000000b-0000-4000-8000-0000000000f2', case_code: 'chantier', mode: 'manuel', mode_attendu: 'sans_ia' }]);

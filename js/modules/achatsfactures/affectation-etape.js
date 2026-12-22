@@ -36,7 +36,7 @@ import { compteLecteur } from '../achatscommun/compte-lecteur.js';
 import { TEXTES_REPERES } from './reperes-facture.js';
 import { creerReglageIA, etiquetteEtat } from '../regles/etoile.js';
 import { creerDonneesRegles } from '../regles/donnees.js';
-import { TEXTES_VALIDER, TEXTES_BON } from '../regles/textes.js';
+import { TEXTES_VALIDER, TEXTES_BON, TEXTES_ETAPE_IA, LU_PAR_RAISON } from '../regles/textes.js';
 import { parQui } from '../achatscommun/qui-quand.js';
 
 const nombre = (n) => (n === null || n === undefined || n === '' || !Number.isFinite(Number(n)) ? '—' : Number(n).toLocaleString('fr-FR', { maximumFractionDigits: 3 }));
@@ -62,7 +62,8 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
   let erreurValidation = '';
   const regles = donneesRegles ?? creerDonneesRegles();
   const reglageIA = creerReglageIA({ donnees: () => regles, caseCode: 'chantier', variante: 'ligne', lectureSeule: () => lecture(),
-    surChangement: (mode) => { const s = mode === 'sans_ia'; if (s !== sansIa) { sansIa = s; redessiner(); } } });
+    // Après chaque lecture ou enregistrement du réglage : l'étape se redessine (tant que le réglage n'est pas lu, rien n'est proposé : pas d'éclair de propositions en « sans IA »).
+    surChangement: (mode) => { sansIa = mode === 'sans_ia'; redessiner(); } });
   let factureLue = null;
   let numero = 0;
   let etapeOuverte = null; // AF4 : null | 'chantiers' | 'categories' (l'étape qui remplace le tableau « Les lignes »)
@@ -168,23 +169,25 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
   function sousLeBon(numero, etatBon, propose) {
     const endroit = poses().bons.get(numero);
     if (propose && endroit && etatBon.style === 'ici' && etatBon.reponse !== 'a_choisir') {
-      if (endroit.origine === 'ia_auto') return h('span', { class: 'etape-sous-case' }, etiquetteEtat('auto'));
-      const qui = typeof endroit.cree_par === 'string' && endroit.cree_par.includes('@') ? parQui(endroit.cree_par, moi()) : '';
-      return h('span', { class: 'etape-sous-case' }, etiquetteEtat('personne', { qui }));
+      // (« validée automatiquement » viendra avec R3 : la base n'écrit aujourd'hui que « personne » ou « cadre_chantier ».)
+      // Comme etiquetteCase (etat-ia.js) : un auteur sans adresse = « validée par l'ancien circuit », jamais « n'est plus dans l'espace ».
+      const auteur = typeof endroit.cree_par === 'string' ? endroit.cree_par.trim() : '';
+      return h('span', { class: 'etape-sous-case' }, auteur.includes('@') ? etiquetteEtat('personne', { qui: parQui(auteur, moi()) }) : etiquetteEtat('ancien'));
     }
     const lu = lus.get(numero);
     if (sansIa || propose || !lu || etatBon.reponse !== 'a_choisir') return null;
-    const phrase = lu.raison === 'inconnu' ? TEXTES_BON.luSansChantier(lu.texte) : lu.raison === 'ambigu' ? TEXTES_BON.luAmbigu(lu.texte) : lu.raison === 'ferme' ? TEXTES_BON.luFerme(lu.texte) : null;
+    const phrase = LU_PAR_RAISON[lu.raison]?.(lu.texte) ?? null;
     return phrase ? h('small', { class: 'aide etape-proposition', dataset: { role: 'lu-sans-proposition' } }, phrase) : null;
   }
 
   /** A10 (variante B) : le SEUL bouton « Valider » de l'étape, en bas ; seulement s'il y a au moins une proposition à valider et que la personne peut écrire. */
   function boutonValider(d, liste, peut) {
     if (!liste.length || !peut) return erreurValidation ? h('p', { class: 'erreur', role: 'alert', dataset: { role: 'erreur-validation' } }, erreurValidation) : null;
+    // Variante B page 4 : la phrase à gauche, le bouton à droite.
     return h('div', { class: 'etape-valider-zone', dataset: { role: 'valider-propositions' } },
+      h('small', { class: 'aide', dataset: { role: 'rien-avant-clic' } }, TEXTES_VALIDER.phrase),
       h('button', { type: 'button', class: 'bouton bouton-principal bouton-petit etape-valider', disabled: enCours !== null, 'aria-busy': enCours === 'propositions' ? 'true' : 'false',
         dataset: { action: 'valider-propositions' }, onclick: () => { void validerPropositions(d, liste); } }, enCours === 'propositions' ? TEXTES_VALIDER.enCours : TEXTES_VALIDER.bouton(liste.length)),
-      h('small', { class: 'aide', dataset: { role: 'rien-avant-clic' } }, TEXTES_VALIDER.phrase),
       erreurValidation ? h('p', { class: 'erreur', role: 'alert', dataset: { role: 'erreur-validation' } }, erreurValidation) : null);
   }
 
@@ -602,11 +605,10 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
     if (etat !== 'ok') { tete.append(h('p', { class: 'erreur', role: 'alert' }, MOTS_ETAPE.erreur)); return tete; }
     // A10 : la ligne de réglage de l'IA pour la case « Chantier » (fournisseur reconnu par sa fiche ; nom court s'il existe).
     reglageIA.pour(d.f.fiche_fournisseur?.id ?? null, d.f.nom_court_fournisseur || d.f.fiche_fournisseur?.nom || d.f.fournisseur || '');
-    reglageIA.redessiner(); // le compte a pu devenir lecteur depuis le dernier dessin
-    reglageIA.redessiner();
     tete.append(reglageIA.element);
     // A10 : les propositions encore à valider de l'étape (bon, chantier, ordre vu), dans l'ordre des bons.
     const aValider = [];
+    let nbBons = 0;
     // Toute la facture.
     const plusBas = choixPlusBas(endroits);
     const caseFacture = caseOu(d, { cle: 'facture', niveau: 'facture', etatCase: etatCaseFacture(vF), bloque });
@@ -632,11 +634,12 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
           const etatBon = etatCaseBon(p.bons.get(numero), vF);
           valeurDessus = etatBon;
           // AF5a : le chantier lu sur CE bon, proposé par la base (null : rien à montrer). Un compte lecteur et une facture rejetée lisent la proposition sans pouvoir la poser.
-          // A10 : réglage « sans IA » : aucune proposition n'est montrée.
-          const propose = sansIa ? null : propositions.get(numero) ?? null;
+          // A10 : réglage « sans IA », ou réglage pas encore lu : aucune proposition n'est montrée ni ne se valide.
+          const propose = sansIa || reglageIA.etat() === 'chargement' ? null : propositions.get(numero) ?? null;
+          nbBons += 1;
           const proposition = etatProposition(propose, etatBon, d.chantiers);
           const peutPoser = !bloque && !lecture();
-          if (proposition?.mode === 'a_valider') aValider.push({ numero, chantierId: proposition.chantier.id, ordre: p.bons.get(numero)?.ordre ?? null });
+          if (proposition?.mode === 'a_valider') aValider.push({ numero, chantierId: proposition.chantier.id, chantier: proposition.chantier, ordre: p.bons.get(numero)?.ordre ?? null });
           const choixDuBon = choixBon(g.bon);
           corps.push(h('tr', { class: `etape-rang-bon${surligne.has(cle) ? ' etape-surligne' : ''}${classeRepere(choixDuBon)}`, dataset: { etapeCle: cle, role: 'bon', bon: numero, ...(choixDuBon ? { bonLigneId: choixDuBon.ligneId } : {}) }, ...attributsRepere(choixDuBon, TEXTES_REPERES.voirBon) },
             h('th', { scope: 'colgroup', colspan: '3' }, titreBon(g.bon), diff),
@@ -652,6 +655,10 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
         corps.push(...g.lignes.flatMap((x) => rangLigne(d, x, { ouvert, valeurDessus, bloque })));
       }
     }
+    // A10 (variante B page 4) : sous la ligne de réglage, « N bons · M propositions » ; l'exemple du jour du cadre = le premier chantier proposé. Le compte a pu devenir lecteur : un seul redessin.
+    reglageIA.resume(nbBons ? TEXTES_ETAPE_IA.resume(nbBons, aValider.length) : null);
+    reglageIA.exemple(aValider.length ? libelleChantier(aValider[0].chantier) : null);
+    reglageIA.redessiner();
     const orphelins = choixOrphelins(endroits);
     tete.append(...[
       bloque ? h('p', { class: 'aide etape-bloque', role: 'status', dataset: { role: 'affectation-bloquee' } }, MESSAGES_AFFECTATION[bloque]) : null,
