@@ -191,7 +191,7 @@ async function poserBase(page, m = {}) {
 async function ouvrir(page, m = {}) {
   await poserBase(page, m);
   await connecter(page, undefined, { route: 'achatsfactures/examiner/fa1042' });
-  await expect(page.locator('[data-role="statut"]')).toBeVisible();
+  await expect(page.locator('[data-bloc="champs"]')).toBeVisible(); // A4 : plus d'étiquette d'état en tête (seule « Rejetée » reste)
   await expect(page.locator('[data-role="examiner"] [data-etat="chargement"]')).toHaveCount(0);
 }
 const bandeaux = (page) => page.locator('[data-role="bandeau-prix"]');

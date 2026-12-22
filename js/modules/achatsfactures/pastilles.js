@@ -223,11 +223,11 @@ export function passeLesControles(controles, facture) {
 /** Les phrases de « pourquoi cette facture ne se range pas encore » (bulle des étapes grisées, colonnes « – ⓘ » de la liste, réponse de l'assistant) : UNE seule source. */
 export const PHRASES_PAS_ENCORE = Object.freeze({
   points: (n) => (n > 1
-    ? `D’abord les contrôles : ${n} points à vérifier dans « Nos contrôles ». Corrige la facture ou acquitte chaque point, et tu pourras la ranger.`
-    : 'D’abord les contrôles : 1 point à vérifier dans « Nos contrôles ». Corrige la facture ou acquitte ce point, et tu pourras la ranger.'),
+    ? `D’abord les contrôles : ${n} points à vérifier dans l’étape « Contrôles ». Corrige la facture ou acquitte chaque point, et tu pourras la ranger.`
+    : 'D’abord les contrôles : 1 point à vérifier dans l’étape « Contrôles ». Corrige la facture ou acquitte ce point, et tu pourras la ranger.'),
   controle_non_fait: 'D’abord les contrôles : un contrôle n’a pas pu être fait. Recharge la page.',
   pas_lue: 'Cette facture n’est pas encore lue : les contrôles se font après la lecture.',
-  non_facture: 'Ce document ne semble pas être une facture. Si c’en est une, dis-le dans « Nos contrôles ».',
+  non_facture: 'Ce document ne semble pas être une facture. Si c’en est une, dis-le dans l’étape « Contrôles ».',
 });
 
 /**
