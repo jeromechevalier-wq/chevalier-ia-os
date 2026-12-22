@@ -4,7 +4,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { pdf } from './_pdf-essai.js';
-import { lireFacture, mettreEnForme, relevesParPosition } from '../functions/src/base/lecture-factures/moteur.js';
+import { lireFacture, mettreEnForme, relevesParPosition, uniteRangee } from '../functions/src/base/lecture-factures/moteur.js';
 import { lirePdf } from '../functions/src/base/lecture-factures/pdf.js';
 import { repererFacture } from '../functions/src/base/lecture-factures/reperes.js';
 import { MOTIF_ECO, estEcoContribution } from '../functions/src/base/lecture-factures/eco-contribution.js';
@@ -275,5 +275,39 @@ describe('U12. Branchement et description', () => {
   test('U12.2 mise en page inconnue ou vide : aucun document', () => {
     assert.deepEqual(REGLE.lire([['FACTURE 77', 'TOTAL 10.00']]).documents, []);
     assert.deepEqual(REGLE.lire([]).documents, []);
+  });
+});
+
+// U13 (22/12/2026, décision du propriétaire : « On peut utiliser "unité" ») : l'abréviation imprimée de « pièce » se range en « u », par le code comme par l'IA (une seule table, dans
+// mettreEnForme du moteur, que les deux chemins traversent). Seules les abréviations au sens certain et dont l'unité existe dans la liste de la base sont traduites ; les autres restent imprimées.
+describe('U13. Unités imprimées : même unité rangée par le code et par l\'IA', () => {
+  const uneLigne = (unite) => mettreEnForme({ ...BASE, lignes: [{ designation: 'Article (inventé)', quantite: 2, unite, prix_unitaire_ht: 50, total_ht: 100, taux_tva: 20 }] }, { parCode: true }).lignes[0].unite;
+  for (const [imprimee, rangee] of [['Piè', 'u'], ['PIE', 'u'], ['pie', 'u'], ['PCE', 'u'], ['PCS', 'u'], ['pc', 'u'], ['piece', 'u'], ['Pièce', 'u'], ['PIÈCES', 'u'], ['P.C.E.', 'u'], ['Uni', 'u'], ['UNI', 'u'], ['Kil', 'kg'], ['KIL', 'kg']]) {
+    test(`U13.1 « ${imprimee} » imprimé se range en « ${rangee} »`, () => {
+      assert.equal(uneLigne(imprimee), rangee);
+      assert.equal(uniteRangee(imprimee), rangee);
+    });
+  }
+  for (const laissee of ['BAR', 'PAI', 'Bid', 'POT', 'AER', 'COU', 'ETU', 'm2', 'ML', 'sac']) {
+    test(`U13.2 « ${laissee} » reste tel qu'imprimé (aucune supposition)`, () => assert.equal(uneLigne(laissee), laissee));
+  }
+  test('U13.3 unité absente ou vide : null ; ligne de frais : jamais d\'unité', () => {
+    assert.deepEqual([uneLigne(null), uneLigne(''), uneLigne('   '), uniteRangee(undefined)], [null, null, null, null]);
+    const frais = mettreEnForme({ ...BASE, lignes: [{ designation: 'Port (inventé)', frais: true, unite: 'PIE', total_ht: 100, taux_tva: 20 }] }).lignes[0];
+    assert.equal(frais.unite, null);
+  });
+  test('U13.4 la même ligne lue par le code (« PIE » imprimé) et par l\'IA (« PIE » ou « u ») donne la même unité rangée', async () => {
+    const ligneCode = '00000003 | 2.00 | PIE | COUPE ESSAI | 2.00 | PIE | 614.15 | 1 228.30 1';
+    const parCode = await lire(remplacer('00000003 | 2.00 | Uni | COUPE ESSAI | 2.00 | Uni | 614.15 | 1 228.30 1', ligneCode));
+    assert.equal(parCode.scan.extraction.lecture, 'code');
+    assert.equal(parCode.lignes[2].designation, 'COUPE ESSAI');
+    const sans = remplacer(PAGE1[9], 'BIC : XXXXFRPP - APE : 0000A | 1 RUE DES ESSAIS');
+    const ia = (unite) => ({ ...BASE, lignes: [{ designation: 'COUPE ESSAI', quantite: 2, unite, prix_unitaire_ht: 50, total_ht: 100, taux_tva: 20 }] });
+    const parIaImprime = await lire(sans, faux(ia('PIE')));
+    const parIaCode = await lire(sans, faux(ia('u')));
+    assert.deepEqual([parIaImprime.scan.extraction.lecture, parIaCode.scan.extraction.lecture], ['ia', 'ia']);
+    assert.deepEqual([parCode.lignes[2].unite, parIaImprime.lignes[0].unite, parIaCode.lignes[0].unite], ['u', 'u', 'u']);
+    // Les autres lignes de la même facture lue par le code : « Kil » → « kg » ; la taxe (frais) sans unité.
+    assert.deepEqual(parCode.lignes.map((l) => l.unite), ['kg', null, 'u', null]);
   });
 });
