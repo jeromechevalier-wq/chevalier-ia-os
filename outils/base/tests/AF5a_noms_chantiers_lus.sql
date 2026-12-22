@@ -303,3 +303,49 @@ begin
   perform pg_temp.egal((select count(*)::int from public.noms_chantiers_lus n where n.cle = 'villa des pins 2' and n.archive_le is null), 1, 'C10 : et la mémoire');
 end $$;
 reset role;
+
+-- ------------------------------------------------------------------ I8 (22/12/2026) : un BLOC d'une facture d'intérim (bon de type « INT », analyse de fournisseurs/interim.js) nourrit la même mémoire
+-- Tout est inventé. Bloc 1 : nom et adresse ensemble ; bloc 2 : la même écriture (autre casse, autre ponctuation) ; bloc 3 : un texte de 200 caractères et un numéro de 80 (les deux limites) ;
+-- bloc 4 : sans chantier lu.
+set role porte;
+select pg_temp.devant('espace-a', 'alice@exemple.test');
+do $$
+declare v_f uuid; v_id uuid; v record; v_n integer := (select count(*)::int from public.v_noms_chantiers_lus);
+  v_adresse text := 'RUE DES LILAS;12 AVENUE DU PORT 13000 MARSEILLE 01';
+  v_long text := rpad('RESIDENCE INVENTEE BATIMENT C ', 199, 'AVENUE DU PORT 13000 ') || '9';
+  v_num text := rpad('2026.11 DUPONT', 79, 'X') || 'Z';
+begin
+  perform set_config('app.par_ou', '', false);
+  perform pg_temp.robot('n8n');
+  insert into public.factures (fournisseur, numero, date_facture, montant_ht, montant_tva, montant_ttc, type_document, extraction)
+  values ('Fournisseur A', 'INT-1', current_date - 3, 400, 0, 400, 'facture',
+          jsonb_build_object('numero', 'INT-1', 'fournisseur', jsonb_build_object('siren', pg_temp.siren('7100001')), 'lignes_lues', '[100,100,100,100]'::jsonb, 'bons', jsonb_build_array(
+            jsonb_build_object('type', 'INT', 'numero', '2026.10 DUPONT MARTIN', 'date', null, 'commande', null, 'chantier', v_adresse, 'premiere_ligne', 1, 'derniere_ligne', 1, 'interimaire', 'DUPONT MARTIN', 'semaine', '2026.10', 'heures', 10, 'total_ht', 100),
+            jsonb_build_object('type', 'INT', 'numero', '2026.11 DUPONT MARTIN', 'date', null, 'commande', null, 'chantier', 'Rue des Lilas ; 12 avenue du Port, 13000 Marseille 01', 'premiere_ligne', 2, 'derniere_ligne', 2, 'interimaire', 'DUPONT MARTIN', 'semaine', '2026.11'),
+            jsonb_build_object('type', 'INT', 'numero', v_num, 'date', null, 'commande', null, 'chantier', v_long, 'premiere_ligne', 3, 'derniere_ligne', 3, 'interimaire', 'DUPONT', 'semaine', '2026.11'),
+            jsonb_build_object('type', 'INT', 'numero', '2026.12 DUPONT MARTIN', 'date', null, 'commande', null, 'premiere_ligne', 4, 'derniere_ligne', 4, 'interimaire', 'DUPONT MARTIN', 'semaine', '2026.12'))))
+  returning id into v_f;
+  perform public.remplacer_lignes_facture(v_f, jsonb_build_array(pg_temp.lg('H1'), pg_temp.lg('H2'), pg_temp.lg('H3'), pg_temp.lg('H4')), 'n8n');
+  perform pg_temp.redevenir('porte', 'alice@exemple.test');
+  perform set_config('app.par_ou', 'ecran', false);
+
+  perform pg_temp.egal((select count(*)::int from public.bons_de_facture(v_f)), 4, 'I8 : la base rend les quatre blocs');
+  perform pg_temp.egal(pg_temp.prop(v_f, '2026.10 DUPONT MARTIN'), '-:inconnu', 'I8 : une adresse jamais vue n''est pas proposée : rien n''est choisi d''office');
+  perform pg_temp.aff(v_f, 'bon', '2026.10 DUPONT MARTIN', 'chantier', pg_temp.id('X'));
+  select * into v from public.v_noms_chantiers_lus n where n.ecrit = v_adresse;
+  perform pg_temp.egal(v.chantier_nom || '|' || v.nb_proposes::text, 'Chantier X|2', 'I8 : l''écriture apprise est dans la table des Réglages, nom ET adresse entiers, avec son chantier et ses deux blocs');
+  perform pg_temp.egal(pg_temp.prop(v_f, '2026.11 DUPONT MARTIN'), 'ecriture:X', 'I8 : le bloc suivant à la même adresse (casse, ponctuation) est proposé');
+  v_id := v.id;
+
+  perform pg_temp.aff(v_f, 'bon', v_num, 'chantier', pg_temp.id('Y'));
+  perform pg_temp.egal((select n.ecrit = v_long from public.v_noms_chantiers_lus n where n.chantier_nom = 'Chantier Y' and n.ecrit like 'RESIDENCE INVENTEE%'), true, 'I8 : 200 caractères et un numéro de 80 : retenus en entier');
+  perform pg_temp.egal(pg_temp.prop(v_f, v_num), 'ecriture:Y', 'I8 : et proposés');
+  perform pg_temp.egal(pg_temp.prop(v_f, '2026.12 DUPONT MARTIN'), null, 'I8 : un bloc sans chantier lu n''a pas de proposition');
+
+  perform pg_temp.egal(public.retirer_nom_chantier_lu(v_id), v_id, 'I8 : l''écriture d''un bloc se supprime');
+  perform public.retirer_nom_chantier_lu((select n.id from public.v_noms_chantiers_lus n where n.ecrit = v_long));
+  perform pg_temp.egal((select count(*)::int from public.v_noms_chantiers_lus), v_n, 'I8 : les deux écritures ont quitté la table des Réglages');
+  perform pg_temp.egal(pg_temp.prop(v_f, '2026.11 DUPONT MARTIN'), '-:inconnu', 'I8 : supprimée, elle n''est plus proposée');
+  perform pg_temp.egal((select a.chantier_id = pg_temp.id('X') from public.v_affectation_lignes a where a.facture_id = v_f and a.position = 1), true, 'I8 : le bloc déjà rangé garde son chantier');
+end $$;
+reset role;
