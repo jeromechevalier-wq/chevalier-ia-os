@@ -248,10 +248,12 @@ select pg_temp.hors('noms_chantiers_lus', format('update public.noms_chantiers_l
 select pg_temp.hors('noms_chantiers_lus', 'update public.noms_chantiers_lus set fournisseur_id = null where espace_id = ''espace-a''');
 -- Le comportement d'avant 158 (propositions communes), pour que l'essai du comptage compare vraiment 136 et 158 : 9 bons proposés par une écriture avant, 4 perdent leur proposition, 5 après.
 \ir ../scripts/158-revenir.sql
+set role porte;   -- la sécurité par ligne s'applique : un superutilisateur verrait aussi les écritures de l'espace B
 select pg_temp.entrer('espace-a', 'alice@exemple.test');
 do $$ begin
   perform pg_temp.egal((select count(*)::int from public.v_chantiers_lus_bons v where v.espace_id = 'espace-a' and v.source = 'ecriture'), 9, 'NF-7 : avant 158, neuf bons proposés par une écriture');
 end $$;
+reset role;
 select pg_temp.entrer('espace-a', 'migration');
 \ir ../scripts/158-comptage.sql
 \ir ../migrations/158_noms_chantiers_par_fournisseur.sql
