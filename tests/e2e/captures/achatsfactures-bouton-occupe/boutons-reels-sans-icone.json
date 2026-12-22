@@ -1,0 +1,32 @@
+[
+ {
+  "classe": "bouton",
+  "texte": "Éteindre",
+  "padGauche": 14
+ },
+ {
+  "classe": "bouton bouton-discret bouton-petit",
+  "texte": "‹",
+  "padGauche": 10
+ },
+ {
+  "classe": "bouton bouton-discret bouton-petit",
+  "texte": "›",
+  "padGauche": 10
+ },
+ {
+  "classe": "bouton bouton-discret bouton-petit",
+  "texte": "−",
+  "padGauche": 10
+ },
+ {
+  "classe": "bouton bouton-discret bouton-petit",
+  "texte": "100 %",
+  "padGauche": 10
+ },
+ {
+  "classe": "bouton bouton-discret bouton-petit",
+  "texte": "+",
+  "padGauche": 10
+ }
+]

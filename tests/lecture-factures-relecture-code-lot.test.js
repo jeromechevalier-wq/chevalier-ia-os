@@ -40,6 +40,21 @@ describe('R15 : le lot et son rapport', () => {
     const r = await relireLotParCode({ ids: [F1, F2, F3], relireUne: async (id) => { vus.push(id); if (id === F2) throw new Error('panne'); return bilan(id, 'identique'); } });
     assert.deepEqual([r.arret, r.non_relues, vus], ['erreur', 2, [F1, F2]]);
   });
+  test('C5 arrêt à la PREMIÈRE facture dont les liens et les carnets n\'ont pas pu être refaits (croisement 137 × 140) ; le rapport dit laquelle et le code', async () => {
+    const vus = [];
+    const r = await relireLotParCode({ ids: [F1, F2, F3], essai: false, relireUne: async (id) => {
+      vus.push(id);
+      return id === F1 ? bilan(id, 'lignes_remplacees', { signalements: ['liens_a_refaire'], liens_a_refaire: true, liens_erreur: '40P01' }) : bilan(id, 'identique');
+    } });
+    assert.deepEqual([r.arret, r.non_relues, vus], ['liens_a_refaire', 2, [F1]]);
+    assert.equal(r.totaux.liens_a_refaire, 1);
+    assert.deepEqual([r.factures[0].liens_a_refaire, r.factures[0].liens_erreur], [true, '40P01']);
+    const texte = texteRapportCode(r);
+    assert.match(texte, /fin : liens_a_refaire/);
+    assert.match(texte, /liens à refaire : 1/);
+    assert.match(texte, new RegExp(`${F1}\tlignes_remplacees\t\tliens_a_refaire\tliens pas refaits : 40P01`));
+    assert.match(texte, /Factures : 1 relue\(s\), 2 non relue\(s\)/);
+  });
   test('R15 le rapport : totaux et une ligne par facture ; jamais un numéro, un nom ni un montant ; RIEN sur les négociations (R20)', async () => {
     const r = await relireLotParCode({ ids: [F1], relireUne: async (id) => bilan(id, 'completee') });
     const texte = texteRapportCode(r, { versionRegles: 'abcdef012345' });
@@ -90,7 +105,7 @@ describe('R16 : la porte, 25 factures au plus et le curseur', () => {
     assert.equal(r.factures[0].resultat, 'lignes_remplacees');
     assert.doesNotMatch(JSON.stringify(r), /n[ée]goci|contest|hausse/i);
     const fiches = await s.executer({ voie: 'navigateur', email: JEROME }, { action: ACTION_RELIRE_CODE_LIRE, facture_id: F1 });
-    assert.equal(fiches.fiches.length, 1);
+    assert.equal(fiches.fiches.length, 2, 'la fiche de la relecture (avec la marque « liens à refaire ») puis la fiche courte qui la lève');
     assert.equal(fiches.detail, false, 'par défaut : un résumé par fiche');
     assert.ok(m.requetes.some((q) => q.sql.includes('nb_lignes_avant') && !q.sql.includes('v.lignes_avant, v.lignes_apres')), 'le résumé ne rend pas les lignes');
     const une = await s.executer({ voie: 'navigateur', email: JEROME }, { action: ACTION_RELIRE_CODE_LIRE, facture_id: F1, journal_id: '7' });

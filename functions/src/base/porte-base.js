@@ -323,6 +323,7 @@ export const RPC_INTERDITES_N8N = Object.freeze(['poser_socle', 'poser_reflet', 
   'factures_confirmer_meme', 'factures_trancher_ecart_saisie', 'confirmer_meme_facture', 'trancher_ecart_saisie_facture', // 128 (A1b) : « Oui, c'est la même facture » et l'écart saisie / PDF : gestes d'une personne
   'factures_acquitter_point', 'factures_annuler_acquittement', 'acquitter_point_facture', 'annuler_acquittement_point', // 142 (Acquitter 1) : acquitter un point, l'annuler : gestes d'une personne ; fermés aussi à n8n par la base (revoke, voie, garde)
   'rejeter_facture', 'annuler_rejet_facture', // 113 (spec 10) : rejeter une facture, annuler le rejet : gestes d'une personne ; fermés aussi à n8n par la base (revoke)
+  'changer_agence_facture', 'changer_agence', 'recaler_numero_facture_validee', 'libelle_agence_journal', // 143 : changer l'agence d'une facture validée, geste d'une personne ; fermées aussi à n8n par la base (revoke)
   'accepter_hausses', // 118 (NG1) : accepter les N hausses d'un coup, geste d'une personne ; fermé aussi à n8n par la base (revoke de robot_reflets)
   'ajouter_note_article_reference', 'changer_unite_reference', 'unite_reference_impact']); // 097 (C3-1) : notes et unité d'un article interne, gestes d'une personne ; fermées aussi à n8n par la base (revoke)
 /**

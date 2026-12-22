@@ -505,6 +505,60 @@ begin
   perform pg_temp.egal(pg_temp.relier(f, 'porte', 'ecran') ->> 'refus', 'appel_refuse', 'R9 : refusée hors de la voie routine');
 end $$;
 
+-- ------------------------------------------------------------------ C : le croisement avec les carnets des hausses (137 ; relecture Fable du 22/12)
+-- Une facture dont l'agence est choisie, son article a un carnet. Le remplacement des lignes (sous le rôle de lecture) ne refait AUCUN carnet : la vue de contrôle montre
+-- l'écart (c'est l'état laissé par une seconde transaction en échec ou coupée). relier_lignes_relues, appelée ensuite alors que les liens sont DÉJÀ à jour (le rattrapage
+-- sur la marque « liens à refaire »), refait les carnets : écarts = 0, le carnet porte la nouvelle ligne. Même chose quand le type passe à « avoir » (l'achat sort) puis revient.
+create or replace function pg_temp.ecarts_article(p_art uuid, p_sens text default null) returns int language sql as $c$
+  select count(*)::int from public.v_carnets_hausses_ecarts e where e.article_fournisseur_id = p_art and (p_sens is null or e.sens = p_sens) $c$;
+create or replace function pg_temp.carnet_facture(p_art uuid, p_f uuid) returns jsonb language sql as $c$
+  select jsonb_build_object('lignes', count(*), 'quantite', coalesce(sum(l.quantite), 0),
+         'sur_lignes_en_vigueur', coalesce(bool_and(ll.archive_le is null), true))
+    from public.carnets_hausses_lignes l join public.carnets_hausses c on c.id = l.carnet_id join public.lignes_facture_lues ll on ll.id = l.ligne_id
+   where l.archive_le is null and c.archive_le is null and c.sorte = 'annuel' and c.article_fournisseur_id = p_art and l.facture_id = p_f
+     -- le plus ancien carnet permanent de l'article (celui que lit la vue de contrôle ; un carnet par 1er janvier)
+     and c.date_depart = (select min(c2.date_depart) from public.carnets_hausses c2 where c2.article_fournisseur_id = p_art and c2.sorte = 'annuel' and c2.archive_le is null) $c$;
+grant execute on function pg_temp.ecarts_article(uuid, text), pg_temp.carnet_facture(uuid, uuid) to public;
+do $$
+declare f uuid; v_art uuid; r jsonb;
+begin
+  if to_regclass('public.carnets_hausses') is null or to_regclass('public.v_carnets_hausses_ecarts') is null then
+    raise exception 'C : la migration 137 (carnets des hausses) doit être dans la base d''essai pour ce test';
+  end if;
+  perform pg_temp.fa('CK', jsonb_build_array(pg_temp.lg('RK', 2, 50)));
+  perform pg_temp.accepter(pg_temp.id('CK'));
+  f := pg_temp.id('CK');
+  select a.article_fournisseur_id into v_art from public.lignes_facture_articles a join public.lignes_facture_lues l on l.id = a.ligne_id where l.facture_id = f and a.archive_le is null;
+  perform pg_temp.egal(v_art is not null, true, 'C préparation : la ligne est reliée à son article');
+  -- AVANT : un carnet porte l'achat ; la vue de contrôle ne montre rien pour cet article.
+  perform pg_temp.egal(pg_temp.carnet_facture(v_art, f), '{"lignes": 1, "quantite": 2, "sur_lignes_en_vigueur": true}'::jsonb, 'C avant : le carnet porte la ligne (quantité 2)');
+  perform pg_temp.egal(pg_temp.ecarts_article(v_art), 0, 'C avant : aucun écart');
+  -- (1) Lignes remplacées (5 × 20, même total) sous le rôle de lecture : aucun carnet refait ; la vue de contrôle montre l'ancienne ligne en trop et la nouvelle qui manque.
+  perform pg_temp.egal(pg_temp.relire(f), 'ok', 'C (1) : scan relu');
+  r := pg_temp.remplacer(f, jsonb_build_array(pg_temp.lg('RK', 5, 20)));
+  perform pg_temp.egal(((r ->> 'liens_reportes')::int, (r ->> 'sans_article')::int), (1, 0), 'C (1) : le lien est reporté par la clé, aucune ligne sans article');
+  perform pg_temp.egal((pg_temp.ecarts_article(v_art, 'en_trop'), pg_temp.ecarts_article(v_art, 'manque')), (1, 1),
+                       'C (1) : seconde transaction pas encore faite (en échec ou coupée) : l''écart se voit dans la vue de contrôle');
+  -- (2) Rattrapage : relier, liens déjà à jour (rien à relier), refait quand même les carnets.
+  r := pg_temp.relier(f);
+  perform pg_temp.egal(r ->> 'refus', null, 'C (2) : relier passe');
+  perform pg_temp.egal(((r ->> 'reliees')::int, (r ->> 'carnets_refaits')::boolean), (0, true), 'C (2) : rien à relier, carnets refaits');
+  perform pg_temp.egal(pg_temp.ecarts_article(v_art), 0, 'C (2) : après le rattrapage, écarts = 0');
+  perform pg_temp.egal(pg_temp.carnet_facture(v_art, f), '{"lignes": 1, "quantite": 5, "sur_lignes_en_vigueur": true}'::jsonb, 'C (2) : le carnet porte la NOUVELLE ligne (quantité 5)');
+  -- (3) Le type passe à « avoir » : l'achat sort ; écart jusqu'à relier, puis 0 et plus aucune ligne de carnet pour la facture.
+  perform pg_temp.egal(pg_temp.relire(f, '{"relecture":{"type_change":true,"type_avant":"facture","type_apres":"avoir"}}'::jsonb, 'avoir'), 'ok', 'C (3) : le type change');
+  perform pg_temp.egal(pg_temp.ecarts_article(v_art, 'en_trop'), 1, 'C (3) : avant relier, la ligne rangée n''est plus un achat');
+  perform pg_temp.egal((pg_temp.relier(f) ->> 'carnets_refaits')::boolean, true, 'C (3) : relier refait les carnets');
+  perform pg_temp.egal(pg_temp.ecarts_article(v_art), 0, 'C (3) : écarts = 0');
+  perform pg_temp.egal((pg_temp.carnet_facture(v_art, f) ->> 'lignes')::int, 0, 'C (3) : l''avoir ne compte dans aucun carnet');
+  -- (4) Retour à « facture » : l'achat rentre.
+  perform pg_temp.egal(pg_temp.relire(f, '{"relecture":{"type_change":true,"type_avant":"avoir","type_apres":"facture"}}'::jsonb, 'facture'), 'ok', 'C (4) : le type revient');
+  perform pg_temp.egal(pg_temp.ecarts_article(v_art, 'manque'), 1, 'C (4) : avant relier, l''achat manque au carnet');
+  perform pg_temp.egal((pg_temp.relier(f) ->> 'carnets_refaits')::boolean, true, 'C (4) : relier refait les carnets');
+  perform pg_temp.egal(pg_temp.ecarts_article(v_art), 0, 'C (4) : écarts = 0');
+  perform pg_temp.egal(pg_temp.carnet_facture(v_art, f), '{"lignes": 1, "quantite": 5, "sur_lignes_en_vigueur": true}'::jsonb, 'C (4) : le carnet porte de nouveau la ligne');
+end $$;
+
 -- ------------------------------------------------------------------ R18 : enquête : je retrouve l'avant et l'après d'une facture relue
 -- La fiche est écrite par le serveur sous le rôle de lecture AU NOM de la personne (app.utilisateur = son e-mail, même forme que la PR 1303) ; ici elle est écrite comme le serveur
 -- l'écrit, puis relue par la SEULE vue, sous la porte. La seconde fiche (B) garde l'ancienne forme « demandee_par » : la vue la lit aussi.
