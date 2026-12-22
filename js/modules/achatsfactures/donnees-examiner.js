@@ -20,7 +20,7 @@ import { COLONNES_FACTURE_EXAMINER, COLONNES_LIEES, COLONNES_CHANTIERS_EXAMINER,
   COLONNES_CHANTIER_NOM, COLONNES_LIGNES_ARTICLES, VUE_ARTICLES_NATURE, COLONNES_ARTICLES_NATURE, TABLE_RAPPROCHEMENTS, COLONNES_RAPPROCHEMENTS, TABLE_ARTICLES_REFERENCE, COLONNES_ARTICLES_REFERENCE,
   VUE_LIENS_ARTICLES, COLONNES_LIENS_ARTICLES, VUE_ETAT_IA, COLONNES_ETAT_IA, VUE_REJETS, COLONNES_REJET, TABLE_REPERES, COLONNES_REPERES, TRI_REPERES } from './logique.js';
 import { reperesLus } from './reperes-facture.js';
-import { voisinesMemeTvaUe, voisinesMemeNom } from './lectures-page.js';
+import { voisinesMemeTvaUe, voisinesMemeNom, lecturesDoublon, memesDoublonLues, optionsDe } from './lectures-page.js';
 
 // PERF1 · P5 : les tables et colonnes lues par la page vivent dans logique.js (lu aussi par le serveur, action `page_facture`) ; réexportées ici telles quelles.
 export { COLONNES_FACTURE_EXAMINER, COLONNES_LIEES, COLONNES_CHANTIERS_EXAMINER, COLONNES_AGENCES_EXAMINER, TABLE_FOURNISSEURS, COLONNES_FOURNISSEURS, TABLE_LIGNES_FACTURE, COLONNES_LIGNE, VUE_REPRISE, COLONNES_REPRISE };
@@ -56,6 +56,19 @@ export function creerDonneesExaminer({ client, actions }) {
   async function listerMemeFournisseur(siren, sauf) {
     const r = await valeur(client).lire(TABLE_FACTURES, { colonnes: COLONNES_LIEES, filtres: [['fournisseur_siren', 'eq', siren], ['id', 'neq', sauf]], tri: ['id'], tailleLot: LIMITE_HISTORIQUE, pagesMax: 1 });
     return r.tronque || r.lignes.length >= LIMITE_HISTORIQUE ? null : r.lignes;
+  }
+
+  /**
+   * Contrôles 0 (22/12/2026) : fournisseur de 500 factures ou plus (`listerMemeFournisseur` ou `listerMemeTvaUe` ont rendu null) : les seules factures que le « Doublon » compare
+   * (même numéro, sinon même TTC et même date, plus les factures à clé vide de même numéro affiché ; `lecturesDoublon`, les mêmes requêtes que le plan de la page). Rend la liste (vide : rien à comparer), null si elle est encore
+   * coupée (500 ou plus) ; lève une erreur si la lecture échoue (l'appelant passe alors null : contrôle non fait).
+   */
+  async function listerMemeCleDoublon(f) {
+    const l = lecturesDoublon(f, f.id);
+    if (!l.length) return [];
+    const r = await Promise.all(l.map((x) => valeur(client).lire(x.table, optionsDe(x))));
+    if (r.some((x) => x.tronque)) return null;
+    return memesDoublonLues(r[0].lignes, f, r[1]?.lignes ?? []);
   }
 
   /**
@@ -330,7 +343,7 @@ export function creerDonneesExaminer({ client, actions }) {
     }
   }
 
-  return { reconnaitreIban, retirerIbanReconnu, lireFacture, listerMemeFournisseur, listerMemeTvaUe, listerMemeNom, lireLignesContenu, listerChantiers, listerAgences, lireNomsCourts, listerLignes, lireNaturesLignes, lireReperes, choisirNatureArticle, lireReprise, listerEssais, listerIbansReconnus, lireIbansReconnusAvecEtat, lireTestFacture, lienPdf, decider, creerAgence, creerChantier, rouvrir, relier,
+  return { reconnaitreIban, retirerIbanReconnu, lireFacture, listerMemeFournisseur, listerMemeCleDoublon, listerMemeTvaUe, listerMemeNom, lireLignesContenu, listerChantiers, listerAgences, lireNomsCourts, listerLignes, lireNaturesLignes, lireReperes, choisirNatureArticle, lireReprise, listerEssais, listerIbansReconnus, lireIbansReconnusAvecEtat, lireTestFacture, lienPdf, decider, creerAgence, creerChantier, rouvrir, relier,
     changerChantier, estSupabase, rejeter, annulerRejet, lireNumeroOriginalDe, lireEtatIa, lireRejet, lireCorrectionsFacture, gestesDeCorrection, lireDepassements, lireDiscussions, lireDiscussionsDeFacture, lireNegociations, lireLettres, mettreANegocier, accepterPrix, noterResultat, noterSuivi };
 }
 
