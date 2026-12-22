@@ -50,6 +50,9 @@ begin
        -- 108 (exception nommée) : affectations_reparties n'a PAS de journal automatique : c'est un résultat calculé, refait par la base à chaque changement ; la source
        -- journalisée est affectations_achats (le journal recopierait chaque rangée pour rien).
        and r.relname <> 'affectations_reparties'
+       -- 138 (exceptions nommées) : factures_controles n'a PAS de journal automatique (la fonction d'écriture journalise elle-même chaque changement de pastille ; un recalcul sans
+       -- changement ne doit pas écrire au journal) ; factures_controles_a_refaire non plus (registre technique : chaque écriture de facture est déjà au journal).
+       and r.relname not in ('factures_controles', 'factures_controles_a_refaire')
        and r.relname not like 'previsionnel\_%'
        and not exists (select 1 from pg_trigger g where g.tgrelid = r.oid and g.tgname = 'zz_socle_journal') then
       raise exception 'Règle 7 : % n''a pas le déclencheur du journal', r.relname;
