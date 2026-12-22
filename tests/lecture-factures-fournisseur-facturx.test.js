@@ -80,6 +80,16 @@ describe('lecture : le XML Factur-X porte les bons', () => {
     assert.deepEqual(bonsDe(r).map((b) => [b.numero, b.chantier]), [['1000000001', null], ['1000000002', null]]);
     assert.equal(r.scan.extraction.diagnostic_bons.chantiers_a_verifier, 1);
   });
+  test('« Chantier : … » imprimé sous le bon : c\'est lui le chantier, avec ou sans « Ref. BC Client » au-dessus ; vide ou plus loin que deux rangées : comme avant', async () => {
+    const page = (sous1, sous2 = []) => [[bonPdf('1000000001', '05')[0], ...sous1, ligneRang('REF1', 'Article A', '10.00'), ligneRang('REF2', 'Article B', '20.00'),
+      bonPdf('1000000002', '08')[0], ...sous2, ligneRang('REF3', 'Article C', '30.00'), ligneRang('REF4', 'Article D', '40.00'), ligneRang('REF5', 'Frais  de gestion', '6.25'), ...PIED]];
+    const chantiers = async (...x) => bonsDe(await lire(fichier(LIGNES, page(...x)))).map((b) => b.chantier);
+    const REF = 'Ref. BC Client : | Chantier Lot 9';
+    assert.deepEqual(await chantiers([REF, 'Chantier : 1234567890 Les Essais'], ['Chantier : | 1234567891 Le Modèle']), ['1234567890 Les Essais', '1234567891 Le Modèle']);
+    assert.deepEqual(await chantiers(['Ref. BC Client : | Autre texte', 'Chantier : 1234567890 Les Essais'], ['Ref. BC Client : | .', 'Chantier : .']), ['1234567890 Les Essais', null]);
+    assert.deepEqual(await chantiers([REF, 'Chantier :'], ['Une rangée', 'Chantier : 1234567891 Le Modèle']), ['Chantier Lot 9', null]);
+    assert.deepEqual(await chantiers([REF], []), ['Chantier Lot 9', null]);
+  });
   test('garde-fou : un bon du XML sans rangée dans le PDF : rien n\'est rangé, « bl_a_verifier » et la raison', async () => {
     const pages = [[...bonPdf('1000000001', '05'), ligneRang('REF1', 'Article A', '10.00'), ligneRang('REF2', 'Article B', '20.00'), ligneRang('REF3', 'Article C', '30.00'), ...PIED]];
     const r = await lire(fichier(LIGNES, pages));
@@ -148,8 +158,8 @@ describe('reconnaissance par le SIREN, sans l\'écrire en clair', () => {
   test('affichage dans Réglages › Lecture IA › Règles de lecture : nom court, phrases simples, date, SIREN non écrit', () => {
     const d = decrireReglesFournisseurs().find((x) => x.id === 'fournisseur-facturx');
     assert.equal(d.nom, 'Fournisseur Factur-X');
-    assert.deepEqual(d.regles.map((x) => x.code), ['reconnaissance', 'bons', 'gestion_hors_bon', 'reference_commande', 'prudence_bons', 'cadres_bons']);
-    assert.ok(d.regles.every((x) => x.nom && x.quoi && x.depuis === '2026-12-20'));
+    assert.deepEqual(d.regles.map((x) => x.code), ['reconnaissance', 'bons', 'gestion_hors_bon', 'chantier_imprime', 'reference_commande', 'prudence_bons', 'cadres_bons']);
+    assert.ok(d.regles.every((x) => x.nom && x.quoi && x.depuis === (x.code === 'chantier_imprime' ? '2026-12-22' : '2026-12-20')));
     assert.deepEqual(d.reconnu_par.map((x) => x.replace(/\d/g, '9')), ['SIREN 999 999 999']);
     assert.equal(d.lecture_par_code, false);
   });
@@ -176,6 +186,13 @@ describe('repères : le bon et sa référence de commande', () => {
     assert.deepEqual(par(liste, 'bl').map((r) => [r.position, Math.round(r.y * 100)]), [[1, 10], [2, 30]]);
     assert.deepEqual(par(liste, 'chantier').map((r) => [r.position, Math.round(r.y * 100)]), [[1, 13]]);
     assert.equal(par(liste, 'ligne').length, 2);
+  });
+  test('« Chantier : … » imprimé : son cadre est posé sur SA rangée (sous la référence, ou juste sous le bon) ; un bon rangé avec l\'ancienne référence n\'a pas de cadre de chantier', () => {
+    const p = [[pages[0][0], pages[0][1], rangee(0.145, 'Chantier : 1234567890 Les Essais'), pages[0][2], pages[0][3], rangee(0.33, 'Chantier : 1234567891 Le Modèle'), pages[0][5]]];
+    const lus = [{ ...bons[0], chantier: '1234567890 Les Essais' }, { ...bons[1], chantier: '1234567891 Le Modèle' }];
+    const cadres = (b) => par(rep({ pages: p, lignes, bons: b, extraction: extraction([10, 20]) }), 'chantier').map((r) => [r.position, Math.round(r.y * 1000)]);
+    assert.deepEqual(cadres(lus), [[1, 145], [2, 330]]);
+    assert.deepEqual(cadres([bons[0], lus[1]]), [[2, 330]]);
   });
   test('un contrôle qui échoue (date, type) : aucun cadre pour ce bon, les lignes restent', () => {
     for (const autre of [{ date: '2032-04-06' }, { date: '2032-05-05' }, { type: 'AV' }]) {

@@ -44,7 +44,9 @@ test('FO-1 fiche : « ta propre entreprise » en orange sur la ligne « SIRET du
 test('FO-8 fiche : « même numéro et même total » en orange sur la ligne « Doublon » ; FO-17 rejet « Doublon » : l’autre facture part comme original', async ({ page }) => {
   await demarrer(page, 'achatsfactures/examiner/a4');
   await expect(ligne(page, 'doublon')).toHaveAttribute('data-etat', 'alerte');
-  await expect(ligne(page, 'doublon').locator('.controle-phrase')).toHaveText(DOUBLON);
+  // Acquitter 2 (dessins pages 11 et 11b) : la phrase est suivie du lien vers l'autre facture.
+  await expect(ligne(page, 'doublon').locator('.controle-phrase')).toHaveText(`${DOUBLON} Ouvrir l’autre facture`);
+  await expect(ligne(page, 'doublon').locator('[data-role="autre-facture"]')).toHaveAttribute('href', /achatsfactures\/examiner\/h1$/);
   await capturer(page, 'B-doublon-sans-siren-apres', page.locator('#nos-controles'));
   await rejeter(page, { zone: page.locator('[data-bloc="decision"]'), motif: 'doublon', phrase: '' });
   await expect.poll(() => page.evaluate(() => window.__faux.rejetsRecus?.[0])).toMatchObject({ facture_id: 'a4', motif_type: 'doublon', original_id: 'h1' });

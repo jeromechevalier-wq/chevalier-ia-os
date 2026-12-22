@@ -763,9 +763,16 @@ export default {
           "ref": null
         },
         {
+          "code": "chantier_imprime",
+          "nom": "Chantier imprimé sous le bon",
+          "quoi": "Quand « Chantier : … » est imprimé sous le bon, c'est lui le chantier du bon, jamais la référence de commande du client.",
+          "depuis": "2026-12-22",
+          "ref": null
+        },
+        {
           "code": "reference_commande",
           "nom": "Référence de commande du client",
-          "quoi": "La référence « Ref. BC Client » sert de chantier du bon quand le fichier électronique et le PDF la lisent pareil ; un point seul veut dire « vide ».",
+          "quoi": "Sans « Chantier : … » imprimé, « Ref. BC Client » sert de chantier si le fichier électronique et le PDF la lisent pareil ; un point seul veut dire « vide ».",
           "depuis": "2026-12-20",
           "ref": null
         },
@@ -779,7 +786,7 @@ export default {
         {
           "code": "cadres_bons",
           "nom": "Cadres jaunes des bons",
-          "quoi": "Le bon est surligné sur sa rangée « BON … du … » du PDF, et sa référence de commande sur la rangée d'après ; sans preuve sûre, aucun cadre.",
+          "quoi": "Le bon est surligné sur sa rangée « BON … du … » du PDF, et son chantier (ou sa référence) sur sa rangée, juste dessous ; sans preuve sûre, aucun cadre.",
           "depuis": "2026-12-20",
           "ref": null
         }
