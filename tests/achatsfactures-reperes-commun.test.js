@@ -359,6 +359,38 @@ describe('C10 banc de non-régression : 0 faux cadre', () => {
   }
 });
 
+describe('C13 titre sur trois rangées en tête de chaque page : « FACTURE » seul, puis « Date | Numéro | Client », puis les valeurs', () => {
+  const TITRE = (numero = '90000001') => ['FACTURE', 'Date | Numéro | Client', `30/09/2030 | ${numero} | 0CLIENT`];
+  const pagesAvec = ({ p2 = TITRE(), avant2 = [] } = {}) => [
+    page(...TITRE(), 'Article essai G | 1 | 12,00 | 12,00'),
+    page(...avant2, ...p2, 'Article essai ZC | 2 | 5,00 | 10,00'),
+    page(...TITRE(), 'NET A PAYER | 26,40'),
+  ];
+  const lignes = [L(1, null, 12, 'Article essai G'), L(2, null, 10, 'Article essai ZC')];
+  const numeroDe = (pages, nom, numero = '90000001') => reperer({ pages, lignes, numero }, nom).filter((c) => c.nature === 'facture');
+  test('C13 cause prouvée : avant, aucun cadre (le mot « facture » n\'est pas sur la rangée du dessus, le numéro est sur trois pages) ; désormais la cellule du numéro, sur la première page', () => {
+    assert.equal(repererFigee({ pages: pagesAvec(), lignes, numero: '90000001' }).filter((c) => c.nature === 'facture').length, 0, 'avant : aucun cadre');
+    const [n, ...autres] = numeroDe(pagesAvec(), 'C13');
+    assert.ok(n && autres.length === 0);
+    assert.deepEqual(ou(n), [1, 2]);
+    assert.ok(n.x >= 0.05 + 0.18 - 0.001 && n.x + n.largeur <= 0.05 + 0.18 + 0.15 + 0.001, 'sur la cellule du numéro, jamais sur la date ni sur le code du client');
+  });
+  test('C13 une page sans ce titre, avec un AUTRE numéro sous « Numéro », à une autre hauteur, ou avec deux titres : aucun cadre (comme avant)', () => {
+    assert.equal(numeroDe(pagesAvec({ p2: ['Suite du document'] }), 'C13 page sans titre').length, 0);
+    assert.equal(numeroDe(pagesAvec({ p2: TITRE('90000002') }), 'C13 autre numéro').length, 0);
+    assert.equal(numeroDe(pagesAvec({ avant2: ['Fournisseur Exemple'] }), 'C13 décalé').length, 0);
+    assert.equal(numeroDe(pagesAvec({ p2: [...TITRE(), ...TITRE()] }), 'C13 deux titres').length, 0);
+  });
+  test('C13 le numéro ailleurs que sous la cellule « Numéro », un intitulé absent, un titre qui n\'est pas seul sur sa rangée : aucun cadre', () => {
+    const autre = (rangs) => pagesAvec().map((p, k) => page(...rangs, ['Article essai G | 1 | 12,00 | 12,00', 'Article essai ZC | 2 | 5,00 | 10,00', 'NET A PAYER | 26,40'][k]));
+    assert.equal(numeroDe(autre(['FACTURE', 'Date | Numéro | Client', '30/09/2030 | 0CLIENT | 90000001']), 'C13 autre cellule').length, 0);
+    assert.equal(numeroDe(autre(['FACTURE', 'Date | Référence | Client', '30/09/2030 | 90000001 | 0CLIENT']), 'C13 sans intitulé').length, 0);
+    assert.equal(numeroDe(autre(['FACTURE | Page', 'Date | Numéro | Client', '30/09/2030 | 90000001 | 0CLIENT']), 'C13 titre pas seul').length, 0);
+    assert.equal(numeroDe(autre(['DEVIS', 'Date | Numéro | Client', '30/09/2030 | 90000001 | 0CLIENT']), 'C13 autre titre').length, 0);
+    assert.equal(numeroDe(autre(['FACTURE', 'Date | Numéro | Client', '30/09/2030 | 190000001 | 0CLIENT']), 'C13 numéro contenu dans un plus long').length, 0);
+  });
+});
+
 describe('C9 aucun cadre existant ne bouge', () => {
   test('C9 sur tous les jeux de ce fichier et du banc : chaque cadre de la copie figée d\'avant la PR est rendu à l\'identique ; seuls des cadres EN PLUS', () => {
     assert.ok(JEUX.length >= 30, `${JEUX.length} jeux`);

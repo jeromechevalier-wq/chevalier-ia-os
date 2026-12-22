@@ -10,10 +10,11 @@ import durance from './durance.js';
 import abram from './abram.js';
 import dmbp from './dmbp.js';
 import wurth from './wurth.js';
+import glc from './glc.js';
 import dako from './dako.js';
 import fournisseurFacturX from './fournisseur-facturx.js';
 
-export const REGLES_FOURNISSEURS = Object.freeze([simc, denier, sylvestre, durance, dmbp, abram, wurth, dako, fournisseurFacturX]);
+export const REGLES_FOURNISSEURS = Object.freeze([simc, denier, sylvestre, durance, dmbp, abram, wurth, glc, dako, fournisseurFacturX]);
 
 const normaliser = (s) => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const chiffres = (s) => String(s ?? '').replace(/\D/g, '');

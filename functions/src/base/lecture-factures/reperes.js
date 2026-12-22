@@ -401,7 +401,38 @@ function occurrencesDuNumero(r, voulu) {
 function cadreDuNumero(rs, numero) {
   const voulu = compact(String(numero ?? ''));
   if (voulu.length < 3 || !/\d/.test(voulu)) return null;
-  return cadreDuNumeroDansSaZone(rs, voulu, numero) ?? enTeteRepete(rs, voulu);
+  return cadreDuNumeroDansSaZone(rs, voulu, numero) ?? enTeteRepete(rs, voulu) ?? titreSurTroisRangees(rs, voulu);
+}
+/**
+ * TROISIÈME voie (22/12/2026), essayée seulement quand les deux autres ne rendent rien ; elle ne peut donc ni retirer ni déplacer un cadre : le titre imprimé sur TROIS rangées en tête de chaque page.
+ * Une rangée faite d'UNE seule cellule « FACTURE » ou « AVOIR » ; juste dessous, une rangée d'intitulés dont une cellule est exactement « Numéro » ; juste dessous, une rangée de valeurs dont la cellule
+ * de même rang est le numéro de la facture, en entier. Elle fait sa propre preuve, sans lire le garde-fou des numéros étrangers : CHAQUE page du PDF porte ce titre, une seule fois, avec CE numéro,
+ * à la même hauteur (à 1 % de la page près). Une page sans ce titre, avec deux titres, ou avec un autre numéro sous « Numéro » : aucun cadre. Le cadre rendu : celui de la première page.
+ */
+function titreSurTroisRangees(rs, voulu) {
+  const parPage = new Map();
+  for (let i = 0; i < rs.length; i += 1) {
+    if (!parPage.has(rs[i].page)) parPage.set(rs[i].page, []);
+    if (rs[i].texte.includes(' | ') || !/^(?:facture|avoir)$/.test(rs[i].n)) continue;
+    const intitules = rs[i + 1], valeurs = rs[i + 2];
+    if (!intitules || !valeurs || intitules.page !== rs[i].page || valeurs.page !== rs[i].page) continue;
+    const rang = intitules.texte.split(' | ').map((c) => norm(c)).indexOf('numero');
+    if (rang < 0 || intitules.texte.split(' | ').filter((c) => norm(c) === 'numero').length !== 1) continue;
+    // Ce titre est celui d'un document : son numéro (la cellule sous « Numéro ») est gardé même s'il n'est pas celui de la facture, pour que la page compte comme « un autre numéro ».
+    const cellule = valeurs.texte.split(' | ')[rang] ?? '';
+    const occurrences = compact(cellule) === voulu ? occurrencesDuNumero(valeurs, voulu) : [];
+    parPage.get(rs[i].page).push(occurrences.length === 1 ? occurrences[0] : null);
+  }
+  const pages = [...parPage.keys()];
+  // Toutes les pages, de la première à la dernière sans trou, chacune avec UN titre qui porte CE numéro.
+  if (!pages.length || pages.some((p, k) => p !== k + 1)) return null;
+  const cadres = [];
+  for (const titres of parPage.values()) {
+    if (titres.length !== 1 || !titres[0]) return null;
+    cadres.push(titres[0]);
+  }
+  if (cadres.some((c) => Math.abs(c.y - cadres[0].y) > 0.01)) return null;
+  return cadres[0];
 }
 /**
  * Numéro écrit dans l'en-tête de CHAQUE page (21/12/2026) : « Date | N° client | FACTURE » puis, dessous, la valeur. Sans mot « facture » devant le numéro, rien ne prouve le segment, et le numéro est sur
