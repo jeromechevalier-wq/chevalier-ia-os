@@ -144,6 +144,10 @@ html body .examiner-bloc .tableau-tres-serre table.tableau-lignes td[data-libell
 /* A2-3 (15/12/2026) : détail de la ligne « IBAN » (les deux IBAN masqués, le bouton « Je reconnais ce nouvel IBAN », puis le lien « Ne plus reconnaître cet IBAN »). Couleurs : variables seulement (clair et sombre). */
 .controle-iban-detail { flex-basis: 100%; display: flex; flex-direction: column; align-items: flex-start; gap: var(--esp-2); margin-top: var(--esp-2); min-width: 0; color: var(--texte); }
 .controle-iban-ligne { margin: 0; overflow-wrap: anywhere; }
+/* A1 « Accepter ce nom » (22/12/2026, dessin page 3 validé) : l'avertissement déplié DANS la ligne (pas de fenêtre), la phrase puis « Accepter quand même » et « Annuler ». */
+.controle-avertissement-nom { display: flex; flex-direction: column; gap: var(--esp-2); align-self: stretch; padding: var(--esp-2) var(--esp-3); border: 1px solid var(--attention); border-radius: var(--rayon); background: color-mix(in srgb, var(--attention) 14%, transparent); color: var(--texte); }
+.controle-avertissement-nom[data-survol-attendu] .bouton-secondaire:hover:not(:disabled) { border-color: var(--bordure-champ); } /* aucun bouton mis en avant à l’ouverture (souris restée sur place) */
+.controle-avertissement-phrase { margin: 0; overflow-wrap: anywhere; }
 .controle-phrase [data-role="iban-reconnu-phrase"] { color: var(--texte); font-size: var(--fs-texte); } /* « IBAN reconnu le … par … » : même texte courant que le détail d'avant le clic (dessin bloc 3) */
 .controle-iban-erreur { margin: 0; font-size: var(--fs-menu); }
 .lien-iban { padding: 0; border: 0; background: none; color: var(--texte2); font: inherit; font-size: var(--fs-menu); text-decoration: underline; cursor: pointer; text-align: left; }

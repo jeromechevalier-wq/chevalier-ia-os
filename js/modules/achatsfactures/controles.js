@@ -14,7 +14,9 @@ const euros = (n) => n.toLocaleString('fr-FR', { style: 'currency', currency: 'E
  * 138 (statut des contrôles, A1a, 21/12/2026) : la version des règles de contrôle. Le statut rangé dans la base garde la version qui l'a calculé ; un statut d'une autre version est
  * « périmé » et se recalcule (statut-controles.js). À AUGMENTER de 1 à chaque changement d'une règle de ce fichier ou de pastilles.js qui peut changer une pastille.
  */
-export const VERSION_REGLE = 2; // 2 : Contrôles 0, le « Doublon » des fournisseurs de 500 factures ou plus est fait (option `memesDoublon`)
+// 2 : Contrôles 0, le « Doublon » des fournisseurs de 500 factures ou plus est fait (option `memesDoublon`).
+// 3 : « Accepter ce nom » (A1, 22/12/2026) : tous les noms acceptés sont lus (plus de coupe à 10), phrase verte « (nom accepté) ».
+export const VERSION_REGLE = 3;
 // « libellé valeur » pour l'empreinte d'un acquittement (detailConstat, voir constatDe) ; valeur vide : rien.
 const detailDe = (libelle, valeur) => { const v = String(valeur ?? '').replace(/\s+/g, ' ').trim(); return v ? `${libelle} ${v}` : ''; };
 
@@ -80,8 +82,15 @@ export const PHRASE_SIREN_PAR_TVA = 'SIREN conforme (tiré du n° de TVA)';
 export const PHRASE_NOM_ET_ADRESSE = 'Nom et adresse concordants';
 /** Vert : nom identique à un nom de l'espace, sans l'adresse de la fiche (adresse d'un chantier, ville seule, ou rien de lu). */
 export const PHRASE_NOM_CONCORDANT = 'Nom concordant';
-/** B7 (relecture du 22/12) : un seul mot partout, « noms de l'entreprise » (bouton de l'Examiner, carte des Réglages, phrase verte). */
-export const PHRASE_NOM_DECLARE = 'Adressée à l’entreprise (nom déclaré dans les réglages)';
+/** A1 « Accepter ce nom » (22/12/2026) : le vert d'un nom accepté (bouton « Accepter ce nom » ou carte des Réglages). Texte à remontrer au propriétaire (page 1). */
+export const PHRASE_NOM_DECLARE = 'Adressée à l’entreprise (nom accepté)';
+/**
+ * A1 « Accepter ce nom » (22/12/2026, décision du propriétaire de 3 h 01) : les risques d'un nom lu à accepter, dans l'ordre de gravité. Le PREMIER est l'avertissement montré
+ * (une seule phrase, dans la ligne, avant « Accepter quand même ») ; la liste entière va dans l'historique. `marque` : lecture marquée (inversion déjà échangée, fournisseur
+ * écarté ou douteux) ; `rouge` : ni le nom ni l'adresse ne sont ceux de l'entreprise ; `forme` : même nom, autre forme juridique ; `adresse` : l'adresse lue n'est pas
+ * exactement celle de Mon espace (rue ET code postal).
+ */
+export const RISQUES_NOM = Object.freeze(['marque', 'rouge', 'forme', 'adresse']);
 /** Orange : même nom essentiel, mais forme juridique contradictoire (« SCI Nom » face à « SAS Nom » : deux entités). Texte à confirmer. */
 export const PHRASE_AUTRE_FORME = 'Destinataire à vérifier : même nom, mais autre forme juridique';
 /** Orange : l'adresse concorde, aucun nom lu (texte VALIDÉ par le propriétaire le 21/12/2026). */
@@ -246,27 +255,27 @@ export function controleDestinataire(x, identite = null) {
   const adresseFiche = !!adresse && (identite.adresses ?? []).some((a) => a.rue && a.cp && entier(a.rue) && entier(a.cp));
   // Cas 5 : nom identique, sans numéro : VERT, quelle que soit l'adresse (souvent celle d'un chantier).
   if (nomOk && nomIdentique(nomLu)) return { ...base, etat: 'ok', phrase: adresseFiche ? PHRASE_NOM_ET_ADRESSE : PHRASE_NOM_CONCORDANT };
+  // A1 « Accepter ce nom » : le nom lu, et ce qu'il faut pour l'accepter. Jamais de bouton pour le nom du fournisseur LU de la facture (`sansBouton: 'vendeur'`, décision de
+  // 3 h 01) ; le fournisseur de la FICHE et l'inversion calculée sont vus par controleDestinataireFacture. Sinon : `nomAAccepter`, les `risques` et l'`avertissement` (le premier).
+  const marque = !!(x.inversion || x.fournisseur_ecarte || x.fournisseur_doute);
+  const nomVendeur = txt(x.fournisseur && typeof x.fournisseur === 'object' ? x.fournisseur.nom : x.fournisseur);
+  const aAccepter = (nom, risques) => {
+    const propre = nom.trim().replace(/\s+/g, ' ');
+    if (nomVendeur !== '' && nomEssentiel(nomVendeur) === nomEssentiel(propre)) return { nomLuDestinataire: propre, sansBouton: 'vendeur' };
+    const liste = RISQUES_NOM.filter((r) => risques.includes(r));
+    return { nomLuDestinataire: propre, nomAAccepter: propre, risques: liste, avertissement: liste[0] ?? null };
+  };
   // Cas 6 : même nom essentiel, formes juridiques contradictoires (deux entités) : orange, avec ou sans adresse concordante.
   const lue = { nom: detailDe('nom lu', nomLu), adresse: detailDe('adresse lue', txt(d.adresse)) }; // détail de l'empreinte d'un acquittement (constatDe), jamais affiché
-  if (nomOk) return { ...base, etat: 'alerte', phrase: PHRASE_AUTRE_FORME, detailConstat: [lue.nom, lue.adresse].filter(Boolean).join(' ; ') };
-  // Cas 7 et 8 : l'adresse seule. `adresseSeule` est un champ TECHNIQUE (blocEstLeClient), jamais affiché. `nomAAjouter` : le nom lu, que la personne peut déclarer
-  // d'un clic comme un nom de l'entreprise (bouton « Ajouter aux noms de l'entreprise » de l'Examiner, porte alias_client_ajouter).
+  if (nomOk) return { ...base, etat: 'alerte', phrase: PHRASE_AUTRE_FORME, detailConstat: [lue.nom, lue.adresse].filter(Boolean).join(' ; '), ...aAccepter(nomLu, [marque && 'marque', 'forme', !adresseFiche && 'adresse']) };
+  // Cas 7 et 8 : l'adresse seule. `adresseSeule` est un champ TECHNIQUE (blocEstLeClient), jamais affiché.
   if (adresseOk && !nomLu) return { ...base, etat: 'alerte', phrase: PHRASE_ADRESSE_SANS_NOM, adresseSeule: true, detailConstat: lue.adresse };
-  if (adresseOk) {
-    // Le bouton seulement quand ce nom peut vraiment être celui de l'entreprise (relecture Fable du 22/12) : adresse de la FICHE (rue ET code postal, jamais un simple mot
-    // d'adresse), aucune marque « lecture peut-être inversée », et pas le nom du fournisseur de la facture (sinon le vendeur deviendrait un nom de l'entreprise). L'orange reste.
-    const nomVendeur = txt(x.fournisseur && typeof x.fournisseur === 'object' ? x.fournisseur.nom : x.fournisseur);
-    const marque = !!(x.inversion || x.fournisseur_ecarte || x.fournisseur_doute);
-    const estVendeur = nomVendeur !== '' && nomEssentiel(nomVendeur) === nomEssentiel(nomLu);
-    const proposer = adresseFiche && !marque && !estVendeur;
-    const nom = nomLu.trim().replace(/\s+/g, ' ');
-    // 22/12 (après la mise en ligne) : le nom lu est TOUJOURS montré (`nomLuDestinataire`) ; sans bouton, l'écran dit pourquoi (`sansBouton`, règle « donnée manquante »).
-    const detailConstat = [lue.nom, lue.adresse].filter(Boolean).join(' ; ');
-    if (proposer) return { ...base, etat: 'alerte', phrase: PHRASE_ADRESSE_AUTRE_NOM, adresseSeule: true, nomLuDestinataire: nom, nomAAjouter: nom, detailConstat };
-    return { ...base, etat: 'alerte', phrase: PHRASE_ADRESSE_AUTRE_NOM, adresseSeule: true, nomLuDestinataire: nom, detailConstat, sansBouton: estVendeur ? 'vendeur' : marque ? 'marque' : 'adresse' }; // le vendeur d'abord : sa bulle ne pousse jamais à l'ajouter
-  }
+  // Le nom lu est TOUJOURS montré (`nomLuDestinataire`). A1 (décision de 3 h 01) : le bouton reste quand le nom est risqué, avec un avertissement ; sans risque (adresse de la
+  // FICHE, rue ET code postal, aucune marque) : un clic, comme avant.
+  if (adresseOk) return { ...base, etat: 'alerte', phrase: PHRASE_ADRESSE_AUTRE_NOM, adresseSeule: true, detailConstat: [lue.nom, lue.adresse].filter(Boolean).join(' ; '), ...aAccepter(nomLu, [marque && 'marque', !adresseFiche && 'adresse']) };
   if (!nomLu && !adresse) return { ...base, etat: 'indisponible', phrase: 'Destinataire non lu' };
-  return { ...base, etat: 'anomalie', phrase: `Adressée à « ${nomLu ?? 'inconnu'} »` };
+  if (!nomLu) return { ...base, etat: 'anomalie', phrase: 'Adressée à « inconnu »' };
+  return { ...base, etat: 'anomalie', phrase: `Adressée à « ${nomLu} »`, ...aAccepter(nomLu, [marque && 'marque', 'rouge']) };
 }
 
 /** Ce bloc (nom, SIREN, SIRET, adresse) est-il l'entreprise qui reçoit les factures ? (vert ou orange du contrôle « Destinataire » : numéro, alias, nom ; jamais « Adressée à un autre »). */
@@ -298,18 +307,40 @@ export function detecterInversion(x, identite = null) {
  * corrigé le fournisseur (nom ou SIREN : `f.fournisseur`, `f.fournisseur_siren` après `avecSirenAffiche`) pour y mettre celui que la lecture avait pris pour le destinataire,
  * le contrôle est refait sur ce que la lecture avait pris pour le fournisseur (le client). Sinon : le contrôle d'avant, avec un conseil si une inversion est probable.
  */
-export function controleDestinataireFacture(f, x, identite = null) {
-  const c = controleDestinataire(x, identite);
-  const inv = c.etat === 'anomalie' ? detecterInversion(x, identite) : null;
-  if (!inv) return c;
+/** Les champs « Accepter ce nom » d'un contrôle (retirés quand le contrôle est refait ou qu'il n'y a pas de bouton). */
+const sansAcceptation = ({ nomAAccepter: _n, risques: _r, avertissement: _a, sansBouton: _s, ...reste }) => reste;
+/**
+ * A1 « Accepter ce nom » (22/12/2026) : pas de bouton pour le nom du fournisseur de la FICHE (corrigé à la main, `f.fournisseur`), ni quand la lecture a très probablement échangé
+ * fournisseur et destinataire (`inverse` : le nom lu est alors celui du vendeur). Le vendeur passe avant l'inversion (sa bulle est la plus claire).
+ */
+function sansBoutonVendeur(c, f, inverse) {
+  if (!c.nomAAccepter) return c;
+  const fiche = nomEssentiel(typeof f?.fournisseur === 'string' ? f.fournisseur : '');
+  if (fiche !== '' && fiche === nomEssentiel(c.nomAAccepter)) return { ...sansAcceptation(c), sansBouton: 'vendeur' };
+  return inverse ? { ...sansAcceptation(c), sansBouton: 'inverse' } : c;
+}
+/** Le fournisseur de la FICHE a-t-il été corrigé pour y mettre ce que la lecture avait pris pour le destinataire (nom ou SIREN) ? */
+function inversionCorrigee(f, inv) {
   const d = inv.destinataire;
   const sirenDest = String(d.siret ?? d.siren ?? '').replace(/\D/g, '').slice(0, 9);
   const nom = nomEssentiel(f?.fournisseur ?? '');
-  const corrige = (nom !== '' && nom === nomEssentiel(d.nom)) || (sirenDest !== '' && String(f?.fournisseur_siren ?? '') === sirenDest);
-  if (!corrige) return { ...c, phrase: `${c.phrase} ; fournisseur et destinataire peut-être inversés : corrige le fournisseur` };
-  const refait = controleDestinataire({ ...x, destinataire: inv.fournisseur }, identite);
+  return (nom !== '' && nom === nomEssentiel(d.nom)) || (sirenDest !== '' && String(f?.fournisseur_siren ?? '') === sirenDest);
+}
+export function controleDestinataireFacture(f, x, identite = null) {
+  const c = controleDestinataire(x, identite);
+  // Relecture Fable de la PR 1309 (B1) : hors rouge, une inversion probable ne change ni l'état ni la phrase, mais retire le bouton « Accepter ce nom » (le nom lu serait
+  // celui du vendeur) tant que le fournisseur de la fiche n'est pas corrigé ; corrigé, le nom lu est celui de la fiche : `sansBoutonVendeur` le refuse comme « vendeur ».
+  if (c.etat !== 'anomalie') {
+    const invHorsRouge = c.nomAAccepter ? detecterInversion(x, identite) : null;
+    return sansBoutonVendeur(c, f, !!invHorsRouge && !inversionCorrigee(f, invHorsRouge));
+  }
+  const inv = detecterInversion(x, identite);
+  if (!inv) return sansBoutonVendeur(c, f, false);
+  const corrige = inversionCorrigee(f, inv);
+  if (!corrige) return sansBoutonVendeur({ ...c, phrase: `${c.phrase} ; fournisseur et destinataire peut-être inversés : corrige le fournisseur` }, f, true);
+  const { nomLuDestinataire: _lu, ...refait } = sansAcceptation(controleDestinataire({ ...x, destinataire: inv.fournisseur }, identite));
   // Le bloc a été reconnu comme le client (numéro, alias ou nom) et la personne a corrigé le fournisseur : plus d'alerte, sauf un numéro lu qui contredit.
-  if (refait.etat === 'anomalie') return c;
+  if (refait.etat === 'anomalie') return sansBoutonVendeur(c, f, true);
   return { ...refait, etat: 'ok', phrase: refait.etat === 'ok' ? `${refait.phrase} (lecture inversée, fournisseur corrigé)` : 'Adressée à l’entreprise (lecture inversée, fournisseur corrigé)' };
 }
 

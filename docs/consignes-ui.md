@@ -566,3 +566,10 @@ Un devis finalisé peut exister sans affaire (PR 1, 07/11). On peut lui en chois
 - **« Accepter les N »** : une confirmation, UN seul appel de la porte `accepter_hausses` (tout ou rien, 25 articles au plus par appel : au-delà, « Accepter les 25 premières » et les autres restent à décider), un message « N nouveaux prix acceptés. ». Les boutons sont grisés dès le clic.
 - **Le score est un aperçu** : (il voulait − tu obtiens) × quantité d'un an, jamais négatif ; le chiffre définitif est calculé par la base à l'enregistrement (la bulle le dit). Un prix pas plus bas que ce qu'il voulait est accepté (0 € gagné), sans blocage.
 - **Mots interdits** : jamais « refusé », « Terminer » ni « perdu » pour une négociation (« Perdu / an » désigne des euros) ; jamais de prénom ; ordinateur seulement.
+
+## Accepter avec un avertissement : la phrase se déplie dans la ligne (22/12/2026, A1 « Accepter ce nom », dessin page 3 validé)
+
+- Un geste qui accepte une valeur lue (« Accepter ce nom ») reste visible même quand la valeur est risquée : le bouton ne disparaît pas. Sans risque, un clic suffit.
+- Avec un risque, le premier clic déplie **dans la ligne** (jamais une fenêtre) une phrase courte qui dit le risque et ce qui sera fait, suivie de deux boutons : « Accepter quand même » et « Annuler ». « Annuler » remet le bouton, rien n'est envoyé.
+- Le seul cas sans bouton : accepter serait une erreur certaine (le nom est celui du fournisseur de la facture, ou la lecture est inversée). La case montre « – ⓘ » et la bulle dit pourquoi ; même forme pour un compte qui n'a pas le droit.
+- L'historique dit qui a accepté, sur quelle facture et malgré quel avertissement ; il n'a pas de bouton « défaire » (on supprime dans la carte des Réglages).

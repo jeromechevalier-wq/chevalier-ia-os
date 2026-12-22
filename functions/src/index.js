@@ -76,7 +76,7 @@ import { creerDevisBase } from './base/devis-base.js';
 import { creerAppelDevisBase, ligneDeJournalDevisBase } from './devisbase-appel.js';
 import { creerCrmsqlBase } from './base/crmsql-base.js';
 import { creerAppelCrmsqlBase, ligneDeJournalCrmsqlBase } from './crmsqlbase-appel.js';
-import { lireReglageDevisEcran, lireReglageMaisonEcran, lireIdentiteAchats } from './coeur/config.js';
+import { lireReglageDevisEcran, lireReglageMaisonEcran, lireIdentiteAchats, lireFicheIdentiteLegale } from './coeur/config.js';
 import { onDocumentUpdated } from 'firebase-functions/v2/firestore';
 import { creerAppelDevisPdf, creerAppelDevisPdfLien, ligneDeJournalDevisPdf } from './devis/pdf-appel.js';
 import { creerDeclencheurPdf } from './devis/pdf-declencheur.js';
@@ -288,13 +288,14 @@ const serviceErreursPorte = creerServiceErreurs({
   comptesJerome: COMPTES_BASE,
   journal: (e) => process.stdout.write(`${JSON.stringify({ evenement: 'erreurs_connues', action: e?.action, statut: e?.statut, code: e?.code, dureeMs: e?.dureeMs })}\n`),
 });
-// Les « autres noms » du client sur ses factures (alias, PR AL du 15/12/2026) : quatre actions `alias_client_*`, écran seulement (ni n8n, ni robot ; l'outil de l'assistant viendra en PR AL-2).
+// Les « autres noms » du client sur ses factures (alias, PR AL du 15/12/2026) : cinq actions `alias_client_*` (la cinquième, « Accepter ce nom », A1 du 22/12/2026), écran seulement (ni n8n, ni robot ; l'outil de l'assistant viendra en PR AL-2).
 // Écriture du champ `identite_destinataire.alias` de reglages_maison/ecran (Firestore) et de sa ligne de journal dans le même lot ; personne contrôlée ICI (titulaire de la fiche ou compte
 // de Jérôme). Jamais dans `basePorteTest` (réglages Firestore partagés avec la production). Réservé à la maison qui a la base (.github/A-FAIRE.md) ; absent des autres plateformes.
 const serviceAliasPorte = creerServiceAliasClient({
   donnees,
   lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
   ouvrirConnexion: ouvreurPorte,
+  lireFicheIdentite: () => lireFicheIdentiteLegale(donnees),   // A1 « Accepter ce nom » : l'identité relue à neuf (jamais le cache de 60 s)
   comptesTitulaires: comptesJeromeSeul,
   comptesJerome: COMPTES_BASE,
   journal: (e) => process.stdout.write(`${JSON.stringify({ evenement: 'alias_client', action: e?.action, statut: e?.statut, code: e?.code, dureeMs: e?.dureeMs })}\n`),

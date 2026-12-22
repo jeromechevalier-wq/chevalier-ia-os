@@ -15,10 +15,10 @@ const ANCIEN = { nom: 'Société Exemple', siren: SIREN, alias: ['MODELE', 'ETS 
 const identite = (alias = ANCIEN.alias) => identiteDestinataire(FICHE, { ...ANCIEN, alias })
 const fact = (d) => ({ destinataire: { nom: null, siret: null, siren: null, adresse: null, ...d } })
 const dest = (d, i = identite()) => controleDestinataire(fact(d), i)
-const PHRASE = 'Adressée à l’entreprise (nom déclaré dans les réglages)' // B7, relecture du 22/12 : un seul mot, « noms de l’entreprise »
+const PHRASE = 'Adressée à l’entreprise (nom accepté)' // A1 « Accepter ce nom » (22/12/2026) : remplace « (nom déclaré dans les réglages) »
 
 describe('1 : un alias identique est reconnu, en vert, sans adresse', () => {
-  test('1 : alias identique → vert, la phrase dit « nom déclaré dans les réglages »', () => {
+  test('1 : alias identique → vert, la phrase dit « nom accepté »', () => {
     const c = dest({ nom: 'MODELE' })
     assert.deepEqual([c.etat, c.phrase], ['ok', PHRASE])
     assert.equal(dest({ nom: 'ETS MODELE 7' }).phrase, PHRASE)
