@@ -181,7 +181,8 @@ begin
   raise notice 'MESURE (a) dont la lecture seule des achats de l''article (% achats lus) : % ms en moyenne sur 20 appels', jsonb_array_length(v_x),
     round(extract(epoch from clock_timestamp() - t)::numeric * 1000 / 20, 1);
 end $$;
--- La lecture des achats d'un article, telle que l'écrit carnets_achats_article (137) : aucun parcours complet de factures_identite ni de lignes_facture_lues attendu.
+-- POUR MÉMOIRE, la méthode d'abord imposée (v_td_prix_lignes filtrée par les factures de l'article) : elle parcourt TOUTES les fiches de factures (mesure du 22/12/2026 :
+-- 176 à 215 ms pour 200 achats), d'où la lecture de repli de carnets_achats_article (137, point 4.1), dont le plan suit.
 explain (analyze, costs off, timing off)
 select v.ligne_id, v.facture_id, v.date_prix, i.cree_le, ll."position", v.quantite, v.montant_ht, v.unite_normalisee
   from public.v_td_prix_lignes v
@@ -191,10 +192,23 @@ select v.ligne_id, v.facture_id, v.date_prix, i.cree_le, ll."position", v.quanti
                               join public.lignes_facture_lues l2 on l2.id = la.ligne_id and l2.archive_le is null
                              where la.article_fournisseur_id = :'article_200' and la.archive_le is null)::uuid[])
    and v.article_fournisseur_id = :'article_200';
+-- La lecture de repli, telle que l'écrit carnets_achats_article (137) : aucun parcours complet de factures_identite ni de lignes_facture_lues attendu.
+select coalesce(array_agg(distinct l2.facture_id), '{}') as factures_200 from public.lignes_facture_articles la
+  join public.lignes_facture_lues l2 on l2.id = la.ligne_id and l2.archive_le is null
+ where la.article_fournisseur_id = :'article_200' and la.archive_le is null \gset
+explain (analyze, costs off, timing off)
+select l.id, v.facture_id, v.date_ref, i.cree_le, ll."position", l.quantite, l.montant_ht, l.unite_normalisee
+  from public.v_td_factures v
+  join public.lignes_facture l on l.facture_id = v.facture_id and l.facture_id = any (:'factures_200'::uuid[])
+  join public.factures_identite i on i.id = v.facture_id and i.espace_id = 'espace-volume'
+  join public.lignes_facture_lues ll on ll.id = l.id and ll.espace_id = 'espace-volume'
+ where v.facture_id = any (:'factures_200'::uuid[])
+   and v.statut = 'acceptee' and v.type_document = 'facture' and not v.date_future
+   and l.quantite > 0 and l.montant_ht > 0 and l.article_fournisseur_id = :'article_200';
 
 -- ------------------------------------------------------------------ (b) accepter une facture de 30 lignes sur 30 articles de 200 achats (objectif : 1 s)
 do $$
-declare v_f uuid := (select i.id from public.factures_identite i where i.numero = 'VIT-201'); v_ag uuid := pg_temp.vit_agence(); v_ch uuid := (select id from public.chantiers limit 1);
+declare v_f uuid := (select i.id from public.factures_identite i where i.id = (select f.id from public.factures f where f.numero = 'VIT-201')); v_ag uuid := pg_temp.vit_agence(); v_ch uuid := (select id from public.chantiers limit 1);
   t timestamptz := clock_timestamp(); v_ms numeric;
 begin
   update public.factures set statut = 'acceptee', etablissement_id = v_ag, chantier_id = v_ch, decide_par = 'volume@exemple.test', decide_par_id = gen_random_uuid() where id = v_f;

@@ -4,7 +4,8 @@
 --   - un carnet par négociation réglée (« negociation ») : date et prix de référence choisis par une personne ; arrêté au jour du premier résultat noté.
 -- Exemple à 100 € : prix de référence 100 €, 10 unités achetées à 104 € : 10 × (104 − 100) = 40 €. Une baisse donne une ligne négative, déduite du total.
 -- Les carnets sont refaits tout seuls à chaque changement d'une facture (déclencheurs), et les écrans (PR suivantes) ne feront que les lire.
--- LA RÈGLE « QUEL ACHAT COMPTE » RESTE À UN SEUL ENDROIT : la vue v_td_prix_lignes (045). Ce fichier la LIT (carnets_achats_article) ; il ne la recopie pas.
+-- LA RÈGLE « QUEL ACHAT COMPTE » est celle de la vue v_td_prix_lignes (045). Pour la vitesse (mesure : point 4.1), carnets_achats_article en RECOPIE les cinq
+-- conditions (lecture de repli, calcul compliqué annoncé C3) ; un test (CH-23 bis) et la vue de contrôle, qui lit v_td_prix_lignes, gardent les deux d'accord.
 -- RIEN DE VISIBLE NE CHANGE : aucune vue existante n'est réécrite, aucune fonction existante n'est redéfinie, aucune ligne existante n'est modifiée.
 -- PLAN : PAS ENCORE INSTALLÉE.
 --
@@ -372,14 +373,22 @@ begin
 end $$;
 
 -- ------------------------------------------------------------------ 4. Le calcul
--- 4.1 LA LECTURE DES ACHATS D'UN ARTICLE (le seul endroit qui lit les achats). Méthode imposée par le brief (relecture B1) : on ne filtre JAMAIS v_td_prix_lignes
--- par l'article seul (le filtre ne descend pas dans sa jointure latérale fermée par « offset 0 » : chaque appel lirait toutes les factures). On relève d'abord les
--- factures de l'article par l'index des liens (lignes_facture_article_idx, 004), puis on lit la vue pour ces factures-là.
+-- 4.1 LA LECTURE DES ACHATS D'UN ARTICLE (le seul endroit des carnets qui lit les achats d'UN article). On relève d'abord les factures de l'article par l'index
+-- des liens (lignes_facture_article_idx, 004), puis on lit ces factures-là.
+-- LECTURE DE REPLI (calcul compliqué annoncé C3, autorisé d'avance par le brief) : la méthode imposée (v_td_prix_lignes filtrée par ces factures) a été MESURÉE à
+-- 176 ms pour un article de 200 achats sur le jeu de volume (scripts/137-volume.sql ; seuil : 100 ms) : le filtre sur la facture ne descend pas assez dans la vue.
+-- On lit donc v_td_factures (filtrée par les factures : le filtre descend jusqu'à factures_identite) jointe à lignes_facture ; les CINQ conditions de
+-- v_td_prix_lignes (045) sont recopiées ci-dessous et marquées. La règle « quel achat compte » existe donc à DEUX endroits : le test CH-23 bis
+-- (tests/137_carnets_hausses.sql) compare les deux lectures sur tout le jeu d'essai, et la vue de contrôle (7.5), qui lit v_td_prix_lignes, montre tout écart.
+-- QUI CHANGE v_td_prix_lignes CHANGE AUSSI CETTE FONCTION.
 -- Rend un tableau JSON trié (date, arrivée de la facture, identifiant de la facture, position de la ligne) : ligne_id, facture_id, date_achat, arrivee, position,
 -- quantite, montant_ht, unite (l'unité normalisée de la ligne). Les nombres restent exacts (numeric).
+-- « plan_cache_mode = force_custom_plan » : MESURÉ sur le jeu de volume : au sixième appel d'une même session, PostgreSQL passe à un plan « générique » (qui ne
+-- connaît pas la liste des factures) et la lecture d'un article de 200 achats passe de 20 ms à 2 000 ms. Le plan est donc refait à chaque appel (quelques ms).
 create or replace function public.carnets_achats_article(p_article_fournisseur_id uuid) returns jsonb
 language plpgsql stable
-set search_path = public, pg_temp as $$
+set search_path = public, pg_temp
+set plan_cache_mode = force_custom_plan as $$
 declare v_espace text := public.espace_courant(); v_factures uuid[]; v_achats jsonb;
 begin
   select coalesce(array_agg(distinct ll.facture_id), '{}') into v_factures
@@ -387,14 +396,18 @@ begin
     join public.lignes_facture_lues ll on ll.id = la.ligne_id and ll.espace_id = la.espace_id and ll.archive_le is null
    where la.espace_id = v_espace and la.article_fournisseur_id = p_article_fournisseur_id and la.archive_le is null;
   if cardinality(v_factures) = 0 then return '[]'::jsonb; end if;
-  select coalesce(jsonb_agg(jsonb_build_object('ligne_id', v.ligne_id, 'facture_id', v.facture_id, 'date_achat', v.date_prix, 'arrivee', i.cree_le, 'position', ll."position",
-                                               'quantite', v.quantite, 'montant_ht', v.montant_ht, 'unite', v.unite_normalisee)
-                            order by v.date_prix, i.cree_le, v.facture_id, ll."position"), '[]'::jsonb)
+  select coalesce(jsonb_agg(jsonb_build_object('ligne_id', l.id, 'facture_id', v.facture_id, 'date_achat', v.date_ref, 'arrivee', i.cree_le, 'position', ll."position",
+                                               'quantite', l.quantite, 'montant_ht', l.montant_ht, 'unite', l.unite_normalisee)
+                            order by v.date_ref, i.cree_le, v.facture_id, ll."position"), '[]'::jsonb)
     into v_achats
-    from public.v_td_prix_lignes v
+    from public.v_td_factures v
+    join public.lignes_facture l on l.facture_id = v.facture_id and l.facture_id = any (v_factures)
     join public.factures_identite i on i.id = v.facture_id and i.espace_id = v_espace
-    join public.lignes_facture_lues ll on ll.id = v.ligne_id and ll.espace_id = v_espace
-   where v.facture_id = any (v_factures) and v.article_fournisseur_id = p_article_fournisseur_id;
+    join public.lignes_facture_lues ll on ll.id = l.id and ll.espace_id = v_espace
+   where v.facture_id = any (v_factures)
+     and v.statut = 'acceptee' and v.type_document = 'facture' and not v.date_future   -- recopié de v_td_prix_lignes (045)
+     and l.quantite > 0 and l.montant_ht > 0                                           -- recopié de v_td_prix_lignes (045)
+     and l.article_fournisseur_id = p_article_fournisseur_id;
   return v_achats;
 end $$;
 

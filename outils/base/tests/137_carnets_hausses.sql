@@ -1133,3 +1133,25 @@ begin
     perform pg_temp.egal(pg_temp.ecarts(), 0, 'CH-23 : ' || r.espace || ' : la vue de contrôle est vide à la fin');
   end loop;
 end $$;
+
+-- ------------------------------------------------------------------ CH-23 bis : la lecture de repli (carnets_achats_article) = v_td_prix_lignes, sur tout le jeu d'essai
+-- Le repli (calcul compliqué annoncé C3) recopie cinq conditions de v_td_prix_lignes (045) : ce test échoue le jour où la vue change sans lui.
+do $$
+declare r record; v_e text; v_n integer; v_lus integer;
+begin
+  foreach v_e in array array['espace-a', 'espace-b', 'espace-gros'] loop
+    perform pg_temp.entrer(v_e, 'migration');
+    create temp table repli137 on commit drop as
+      select a.id as article_fournisseur_id, (x ->> 'ligne_id')::uuid as ligne_id, (x ->> 'facture_id')::uuid as facture_id, (x ->> 'date_achat')::date as date_achat,
+             (x ->> 'quantite')::numeric as quantite, (x ->> 'montant_ht')::numeric as montant_ht, x ->> 'unite' as unite_normalisee
+        from public.articles_fournisseur a cross join lateral jsonb_array_elements(public.carnets_achats_article(a.id)) x;
+    create temp table vue137 on commit drop as
+      select v.article_fournisseur_id, v.ligne_id, v.facture_id, v.date_prix as date_achat, v.quantite, v.montant_ht, v.unite_normalisee
+        from public.v_td_prix_lignes v where v.article_fournisseur_id is not null;
+    select count(*) into v_lus from vue137;
+    select count(*) into v_n from ((select * from repli137 except all select * from vue137) union all (select * from vue137 except all select * from repli137)) d;
+    perform pg_temp.egal(v_lus > 0, true, 'CH-23 bis : ' || v_e || ' : la vue rend des achats (le test ne passe pas à vide)');
+    perform pg_temp.egal(v_n, 0, 'CH-23 bis : ' || v_e || ' : la lecture de repli et v_td_prix_lignes rendent exactement les mêmes lignes (' || v_lus || ' achats)');
+    drop table repli137; drop table vue137;
+  end loop;
+end $$;

@@ -75,7 +75,7 @@ try {
   const ecarts = () => Number(admin(`${PERSONNE} select count(*) from public.v_carnets_hausses_ecarts;`));
   const lignesRangees = (factures) => Number(admin(`${PERSONNE} select count(distinct ligne_id) from public.carnets_hausses_lignes
     where archive_le is null and facture_id in (${factures.map((f) => `'${f}'`).join(', ')});`));
-  const acceptees = (factures) => Number(admin(`${PERSONNE} select count(*) from public.factures_identite where statut = 'acceptee' and id in (${factures.map((f) => `'${f}'`).join(', ')});`));
+  const acceptees = (factures) => Number(admin(`${PERSONNE} select count(*) from public.factures where statut = 'acceptee' and id in (${factures.map((f) => `'${f}'`).join(', ')});`));
 
   const require = createRequire(path.join(RACINE_DEPOT, 'functions/package.json'));
   const pg = require('pg');
