@@ -294,6 +294,7 @@ function tablesPlan() {
     v_historique_facture: [{ facture_id: 'fa', quand: '2026-12-01T10:00:00Z', rang: 1 }, { facture_id: 'fb', quand: '2026-12-01T10:00:00Z', rang: 1 }],
     v_historique_facture_total: [{ facture_id: 'fa' }],
     v_affectation_endroits: [{ facture_id: 'fa', question: 'ou', niveau: 'facture', ligne_id: null }],
+    v_chantiers_lus_bons: [{ facture_id: 'fa', bon_numero: '8812', chantier_lu: 'chantier A', chantier_propose_id: 'c1', source: 'nom', raison: null }], // AF5a (136)
     v_affectation_lignes: [{ facture_id: 'fa', ligne_id: 'l1', rangee: 1, position: 1 }],
     v_lignes_prix_reference: [{ ligne_id: 'l1', facture_id: 'fa', position: 1, article_fournisseur_id: 'a1', fournisseur_id: 'F1', fournisseur: 'Fournisseur Essai', prix_reference: 90, prix_facture: 100, ecart_unitaire: 10, ecart_montant: 10, ecart_pct: 11 }],
     v_discussions: [

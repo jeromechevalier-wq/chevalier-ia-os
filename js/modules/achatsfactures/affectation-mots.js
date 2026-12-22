@@ -164,3 +164,13 @@ export const phraseManquePartage = (ecart, cible, unite) => `Il manque ${ecart} 
 export const phraseTropPartage = (ecart, cible, unite) => `Il y a ${ecart} ${unite} en trop : le total doit faire ${cible} ${unite}.`;
 /** Le bandeau qui suit le retrait d'un partage. */
 export const phraseBandeauPartage = (designation) => `Partage retiré · Ligne « ${designation} »`;
+
+// AF5a (20/12/2026, migration 136) : le chantier lu sur le bon de livraison est PROPOSÉ (✨ en pointillés, « ✓ Valider ») ; rien n'est enregistré avant « Valider ».
+export const MOTS_PROPOSITION = Object.freeze({
+  etoile: '✨',
+  valider: '✓ Valider',
+  luSurLeBon: 'Proposé, lu sur le bon.',
+  propose: 'Proposé',
+  marqueListe: '(lu sur le bon)',
+  ferme: 'fermé',
+});

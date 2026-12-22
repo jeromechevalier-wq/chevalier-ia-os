@@ -26,6 +26,7 @@ import { creerServiceAjout } from './ajout-facture.js';
 import { creerServiceRegles } from './regles-ia.js';
 import { creerServiceEcarts } from './ecarts-lecture.js';
 import { creerServiceErreurs } from './erreurs-connues.js';
+import { creerServiceRefaireCadres, ACTION_REFAIRE_CADRES } from './factures-reperes-refaire.js';
 import { creerServiceReglesBloc, ACTION_ESSAYER as ORDRE_ESSAYER, ACTION_MARQUER as ORDRE_LANCER, ACTION_ANNULER as ORDRE_ANNULER } from './regles-ia-bloc.js';
 import { COMPTES_BASE } from './acces-appel.js';
 import { creerServiceSuggestions } from './suggestions-articles.js';
@@ -80,6 +81,8 @@ export const AVERTISSEMENT_FACTURE = `${AVERTISSEMENT} L'IBAN lu sur une facture
  * plus la catégorie et qui a posé la réponse), et les phrases propres aux deux outils (les refus de la base gardent leur phrase : achats-base.js, REFUS_AFFECTATION).
  */
 export const VUE_AFFECTATION_ENDROITS = 'v_affectation_endroits';
+/** AF5a (136) : le chantier lu sur chaque bon et le chantier que la base propose (même vue que l'écran). Base sans 136 : rien n'est ajouté à la réponse. */
+export const VUE_CHANTIERS_LUS_BONS = 'v_chantiers_lus_bons';
 export const VUE_AFFECTATION_LIGNES = 'v_affectation_lignes';
 export const COLONNES_AFFECTATION_ENDROITS = Object.freeze(['facture_id', 'question', 'niveau', 'bon_numero', 'ligne_id', 'ligne_position', 'ordre', 'reponse', 'chantier_id', 'categorie', 'parts', 'origine',
   'endroit_existe', 'cree_par', 'cree_le', 'par_ou']);
@@ -583,6 +586,11 @@ export function creerAssistantAchats({
    *  Réservé à Jérôme : COMPTES_BASE seul, contrôlé par le service à chaque appel ; la fiche de la maison (comptes_jerome_seul) n'ouvre PAS ces outils (comptesTitulaires vide). */
   const ordreBloc = creerServiceReglesBloc({ lireConfiguration, ouvrirConnexion, comptesJerome: COMPTES_BASE, comptesTitulaires: [], maintenant,
     journal: (e) => journal({ action: e.action, statut: e.statut, code: e.code, par_ou: e.par_ou }) });
+
+  /** « Refaire les cadres » de toute facture (B6a) : même service que l'écran et le script (base/factures-reperes-refaire.js), appelé dans ce processus par `executerAssistant`.
+   *  Réservé aux administrateurs (COMPTES_BASE), contrôlé par le service à chaque appel ; par le code seul (aucune IA, aucun coût). */
+  const refaireCadres = creerServiceRefaireCadres({ lireConfiguration, ouvrirConnexion, stockage, comptes: COMPTES_BASE, maintenant,
+    journal: (e) => journal({ action: e.action, statut: e.statut, code: e.code }) });
 
   /** Les suggestions de l'IA par le serveur (migration 090) : même porte que l'écran (base/suggestions-articles.js), appelée dans ce processus. Sans lecteur de secret : jamais lancées (« l'IA n'est pas réglée »). */
   const suggestions = creerServiceSuggestions({
@@ -1396,19 +1404,24 @@ export function creerAssistantAchats({
       const lignes = await lire(VUE_AFFECTATION_LIGNES, { colonnes: [...COLONNES_AFFECTATION_LIGNES], filtres: filtre, tri: [...TRI_AFFECTATION_LIGNES], limite: LIMITE_AFFECTATION_LIGNES, compter: true });
       let detail = await lireLignesDetail(lire, f.id);
       if (detail === null) detail = (await lire('lignes_facture', { colonnes: ['id', ...COLONNES_LIGNE], filtres: filtre, tri: ['position', 'id'] })).lignes;
+      // AF5a (136) : le chantier lu sur chaque bon et le chantier proposé (rien n'est enregistré : valider = un geste « bon / chantier » ordinaire). Vue absente : aucune proposition.
+      const lus = aVue(lire, VUE_CHANTIERS_LUS_BONS, 'facture_id')
+        ? (await lire(VUE_CHANTIERS_LUS_BONS, { colonnes: ['bon_numero', 'chantier_lu', 'chantier_propose_id'], filtres: filtre, tri: ['bon_numero'], limite: LIMITE_REFERENTIEL })).lignes
+        : [];
       const ids = new Set();
       const note = (v) => { if (UUID.test(String(v ?? ''))) ids.add(String(v).toLowerCase()); };
       note(f.chantier_id);
+      for (const x of lus) note(x.chantier_propose_id);
       for (const x of endroits.lignes) { note(x.chantier_id); for (const p of Array.isArray(x.parts) ? x.parts : []) note(p?.chantier_id); }
       for (const x of lignes.lignes) note(x.chantier_id);
       // Au plus LIMITE_REFERENTIEL (200) noms : au-delà (cas irréel sur une seule facture), les suivants sortent « Chantier inconnu ».
       const chantiers = ids.size
         ? (await lire('chantiers', { colonnes: ['id', 'nom'], filtres: [['id', `in.(${[...ids].join(',')})`]], tri: ['id'], limite: LIMITE_REFERENTIEL })).lignes
         : [];
-      return { f, endroits, lignes, detail, chantiers };
+      return { f, endroits, lignes, detail, chantiers, lus };
     });
     if (l === null) return { etat: 'absent', message: MESSAGE_AFFECTATION_PAS_INSTALLEE };
-    const { f, endroits, lignes, detail, chantiers } = l;
+    const { f, endroits, lignes, detail, chantiers, lus } = l;
     const noms = new Map(chantiers.map((c) => [String(c.id).toLowerCase(), c.nom ?? null]));
     const chantierDe = (id) => {
       if (!id) return null;
@@ -1416,7 +1429,12 @@ export function creerAssistantAchats({
       return nom === null ? { id, nom: null, nomExplication: MESSAGES_AFFECTATION_ASSISTANT.chantier_inconnu } : { id, nom };
     };
     const montantRendu = (v) => nombreOuNull(v);
-    const bons = (bonsRendus(lectureQuiColle(f.extraction, detail), lignesLues(detail).length).bons ?? []).map((b) => ({ numero: b.numero, premiereLigne: b.premiereLigne, derniereLigne: b.derniereLigne }));
+    const luDuBon = new Map(lus.map((x) => [String(x.bon_numero), x]));
+    const bons = (bonsRendus(lectureQuiColle(f.extraction, detail), lignesLues(detail).length).bons ?? []).map((b) => {
+      const lu = luDuBon.get(String(b.numero));
+      return { numero: b.numero, premiereLigne: b.premiereLigne, derniereLigne: b.derniereLigne,
+        ...(lu?.chantier_lu ? { chantierLu: lu.chantier_lu } : {}), ...(lu?.chantier_propose_id ? { chantierPropose: chantierDe(lu.chantier_propose_id) } : {}) };
+    });
     const bonDeLaPosition = (position) => bons.find((b) => Number(position) >= b.premiereLigne && Number(position) <= b.derniereLigne)?.numero ?? null;
     const detailParId = new Map(detail.map((d) => [d.id, d]));
 
@@ -2247,6 +2265,44 @@ export function creerAssistantAchats({
       phrase: n >= 1 ? `Lot annulé : ${n} facture(s) reviennent à leur état d'avant.` : 'Rien à annuler : ce lot est déjà annulé ou n\'existe pas.' };
   }
 
+  // ------------------------------------------------------------------ « Refaire les cadres » (B6a) : essayer, lancer. Administrateurs seuls (contrôlé par le service).
+  /** `controler` d'abord (compte autorisé), puis le service (voie nommée, administrateur, profil, OUI, nombres de l'essai). Ce que la base rend est une donnée (identifiants, mots, nombres). */
+  async function appelerRefaire(droit, { email, voie = 'assistant', profil, reserver }, demande) {
+    const e = await controler(email, droit);
+    try {
+      return await refaireCadres.executerAssistant({ voie, email: e, profil, ...(typeof reserver === 'function' ? { avantEcriture: reserver } : {}) }, demande);
+    } catch (err) {
+      if (err instanceof ErreurPorte) throw new ErreurAchats(err.message, err.code, err.details ?? undefined);
+      throw err;
+    }
+  }
+  /** Traduit SANS JUGER (le service juge, après l'identité) : plusieurs portées données = plusieurs clés (refus « demande invalide »). */
+  const porteeRefaire = ({ factureId, fournisseurId, toutLEspace, suite }) => ({
+    ...(factureId === undefined ? {} : { facture_id: factureId }), ...(fournisseurId === undefined ? {} : { fournisseur_id: fournisseurId }),
+    ...(toutLEspace === undefined ? {} : { tout_l_espace: toutLEspace }), ...(suite === undefined ? {} : { suite }),
+  });
+  const phraseRefaire = (r, essai) => {
+    const t = r.totaux ?? {};
+    if (r.message) return r.message;
+    const base = `${t.factures_vues ?? 0} facture(s) vue(s) : ${t.gagnes ?? 0} cadre(s) gagné(s), ${t.identiques ?? 0} identique(s), ${(t.deplaces_meme_rangee ?? 0) + (t.deplaces_autre_rangee ?? 0)} déplacé(s), ${t.perdus ?? 0} perdu(s), ${t.sans_pdf_lisible ?? 0} sans PDF lisible.`;
+    const suite = r.suite ? ` Encore ${r.reste} facture(s) : rappelle l'outil avec suite.` : '';
+    return essai ? `Essai : ${base} Rien n'a été écrit.${suite}` : `Fait : ${base} ${t.notes ?? 0} cadre(s) posé(s), ${t.archives ?? 0} archivé(s).${suite}`;
+  };
+  async function essayerRefaireCadres({ email, voie, profil, factureId, fournisseurId, toutLEspace, suite }) {
+    const r = await appelerRefaire('lire', { email, voie, profil }, { action: ACTION_REFAIRE_CADRES, niveau: 'essai', ...porteeRefaire({ factureId, fournisseurId, toutLEspace, suite }) });
+    return { ...r, phrase: phraseRefaire(r, true),
+      consigne: 'Annonce ces nombres à la personne. Pour poser les cadres GAGNÉS (aucun cadre existant ne bouge), demande-lui OUI puis lancer_refaire_cadres_achat. Déplacer ou retirer : une facture à la fois, avec les nombres de son essai.' };
+  }
+  async function lancerRefaireCadres({ email, voie, profil, reserver, factureId, fournisseurId, toutLEspace, suite, niveau, deplacesAnnonces, perdusAnnonces, confirmation }) {
+    const avecNombres = niveau === 'deplacer' || niveau === 'tout';
+    const r = await appelerRefaire('ecrire', { email, voie, profil, reserver }, {
+      action: ACTION_REFAIRE_CADRES, niveau: niveau ?? 'ajouter', ...porteeRefaire({ factureId, fournisseurId, toutLEspace, suite }),
+      ...(avecNombres ? { attendu: { deplaces: deplacesAnnonces, perdus: perdusAnnonces } } : {}),
+      ...(confirmation === undefined ? {} : { confirmation }),
+    });
+    return { ...r, phrase: phraseRefaire(r, false) };
+  }
+
   /** `lire_suggestions_articles_achat` (etape `etat`) et `lancer_suggestions_articles_achat` (`lancer` ou `continuer`) : la porte `suggestions_articles`, avec la voie et le profil de l'assistant. Ce que la base rend est une donnée. */
   async function suggestionsArticles({ email, voie = 'assistant', profil, etape, passeId }) {
     const e = await controler(email, etape === 'etat' ? 'lire' : 'ecrire');
@@ -2260,6 +2316,7 @@ export function creerAssistantAchats({
   }
 
   return { essayerOrdreTraitee, lancerOrdreTraitee, annulerOrdreTraitee, // 112 : l'ordre en bloc « Traitée » (Jérôme seul)
+    essayerRefaireCadres, lancerRefaireCadres, // B6a : refaire les cadres de toute facture (administrateurs seuls)
     choisirNatureArticle, suggestionsArticles, listerReglagesIa, lireEcartsLecture, changerCauseEcartLecture, lireErreursConnues, creerErreurConnue, rattacherEcartErreur, noterCorrectifErreur, classerErreurSansSuite, rouvrirErreur, acquitterEcartLecture, prendreEnCompteErreur, droitsDe, controler, listerFactures, lireFacture, listerChantiers, listerAgences, validerFacture, refuserFacture, rejeterFacture, annulerRejetFacture, saisirFactureMain, listerMemeFacturePossible, refuserMemeFacture, confirmerMemeFacture, trancherEcartSaisie, marquerTestFacture, demarquerTestFacture, relierChantier, lireAffectation, affecterLignes, creerAgence, verifierAjout, deposerFacture, listerHausses, deciderHausse, accepterHausses, listerSurcoutFournisseurs, listerNegociations, noterResultatNegociation,
     mettreANegocierFacture, noterContactNegociation, noterSuiviNegociation, accepterPrixFacture,
     corrigerFacture, corrigerLigne, ajouterLigneFacture, remettreValeurLue, lireCorrections,
