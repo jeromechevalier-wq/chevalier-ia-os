@@ -1,8 +1,17 @@
 -- 142-comptage : les COMPTAGES avant / après l'installation de 142 dans un espace (règle du 15/12 : comptages identiques). LECTURE SEULE (transaction en lecture seule, annulée).
--- À jouer AVANT puis APRÈS l'installation, par le compte d'administration, dans la base de l'espace : psql -X -v ON_ERROR_STOP=1 -f outils/base/scripts/142-comptage.sql <base>
+-- À jouer AVANT puis APRÈS l'installation, par le compte d'administration, dans la base de la maison, ESPACE PAR ESPACE : la sécurité par ligne est forcée (propriétaire
+-- compris) et ne montre que l'espace posé ; sans espace, tout compterait zéro (relecture Fable du 22/12). Dans psql, pour chaque espace de la maison :
+--   select set_config('app.espace_id', '<espace>', false);  puis  \ir outils/base/scripts/142-comptage.sql
+-- Le script s'arrête si aucun espace n'est posé (même garde que 108-avant.sql).
 -- 142 n'écrit aucune ligne existante : les nombres des tables existantes doivent être identiques avant et après ; la table neuve (absente avant) a 0 ligne après.
 -- Aucun nom, aucun montant, aucune valeur ne sort : seulement des nombres par table.
+do $$ begin
+  if public.espace_courant() is null then
+    raise exception '142-comptage : aucun espace posé (select set_config(''app.espace_id'', ''<espace>'', false) d''abord)';
+  end if;
+end $$;
 begin transaction read only;
+select public.espace_courant() as espace;
 select current_database() as base;
 select 'factures_identite' as quoi, count(*) as nombre from public.factures_identite
 union all select 'factures_decisions', count(*) from public.factures_decisions

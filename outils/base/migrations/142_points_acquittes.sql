@@ -78,10 +78,15 @@ select public.poser_socle('factures_points_acquittes');
 select public.poser_listes_socle('factures_points_acquittes');
 select public.poser_par_ou('factures_points_acquittes');
 -- public.factures est une VUE : les clés étrangères visent la table d'identité des factures (même espace).
-alter table public.factures_points_acquittes drop constraint if exists factures_points_acquittes_facture_fk;
-alter table public.factures_points_acquittes add constraint factures_points_acquittes_facture_fk foreign key (espace_id, facture_id) references public.factures_identite (espace_id, id);
-alter table public.factures_points_acquittes drop constraint if exists factures_points_acquittes_autre_fk;
-alter table public.factures_points_acquittes add constraint factures_points_acquittes_autre_fk foreign key (espace_id, autre_facture_id) references public.factures_identite (espace_id, id);
+-- Posées une seule fois (comme 138) : un rejeu ne les revalide pas et ne reprend pas de verrou sur factures_identite.
+do $$ begin
+  if not exists (select 1 from pg_constraint where conrelid = 'public.factures_points_acquittes'::regclass and conname = 'factures_points_acquittes_facture_fk') then
+    alter table public.factures_points_acquittes add constraint factures_points_acquittes_facture_fk foreign key (espace_id, facture_id) references public.factures_identite (espace_id, id);
+  end if;
+  if not exists (select 1 from pg_constraint where conrelid = 'public.factures_points_acquittes'::regclass and conname = 'factures_points_acquittes_autre_fk') then
+    alter table public.factures_points_acquittes add constraint factures_points_acquittes_autre_fk foreign key (espace_id, autre_facture_id) references public.factures_identite (espace_id, id);
+  end if;
+end $$;
 create index if not exists factures_points_acquittes_point_idx on public.factures_points_acquittes (espace_id, facture_id, controle, rang desc);
 
 comment on table public.factures_points_acquittes is 'Les acquittements des points des contrôles d''une facture (« Nos contrôles ») : une ligne par geste (acquitter, annuler), ajout seul, gardée pour toujours. Le dernier geste d''un point fait foi ; un acquittement vaut pour le constat rangé (s''il change, le point se rallume). Écrite seulement par factures_acquitter_point et factures_annuler_acquittement.';
@@ -254,6 +259,9 @@ comment on view public.v_factures_points_acquittes_journal is 'Tous les gestes s
 create or replace function public.liste_controles_demandes() returns text[] language sql immutable parallel safe as
   $$ select array['facture', 'scan', 'decision', 'correction', 'lignes_lues', 'lignes_corrigees', 'iban_reconnu', 'fournisseur', 'facture_a_la_main', 'meme_facture',
                   'identite_espace', 'version_regle', 'serveur', 'point_acquitte']::text[] $$;
+-- Reposée (relecture Fable du 22/12) : après « 138 rejouée puis 142 » sur une base qui a déjà des demandes « point_acquitte », 138 laisse cette contrainte NON VALIDÉE
+-- (sa liste ne connaît pas point_acquitte) ; la reposer ici la revalide avec la liste complète.
+select public.poser_contrainte_liste('factures_controles_a_refaire', 'factures_controles_a_refaire_raison_liste', 'raison = any (public.liste_controles_demandes())');
 -- Portée « facture » (le serveur en déduit le groupe du fournisseur). Pas de déclencheur de modification : la table ne se modifie pas.
 drop trigger if exists zy_controles_ajout on public.factures_points_acquittes;
 create trigger zy_controles_ajout after insert on public.factures_points_acquittes referencing new table as nouvelles
