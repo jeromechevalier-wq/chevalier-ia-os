@@ -13,6 +13,7 @@ import { chargerMoi, zoneDecision } from './hausses.js';
 import { negociationDe, libelleMoyenCourt, moisDeLaListe } from './negociations-logique.js';
 import { AVERTISSEMENT_TRONQUE } from './onglet-prix.js';
 import { alerte } from './composants.js';
+import { articleAvecReference } from '../achatscommun/a-negocier.js';
 
 export const TEXTE_LECTURE = 'Lecture de la décision sur le prix…';
 export const TEXTE_ILLISIBLE = 'La décision sur le prix n’a pas pu être lue.';
@@ -29,7 +30,7 @@ function ajouterFeuille() {
 }
 
 /**
- * `membres` : [{ id, entete }] (les articles fournisseurs de la fiche, `entete` = nœud qui nomme le fournisseur). `surChange` : après une décision ou un résultat.
+ * `membres` : [{ id, entete, nom, fournisseur }] (les articles fournisseurs de la fiche, `entete` = nœud qui nomme le fournisseur ; `nom` et `fournisseur` : l'en-tête de la fenêtre « Ouvrir la négociation »). `surChange` : après une décision ou un résultat.
  * Rend l'élément tout de suite ; il se remplit quand les prix sont lus. Une panne se dit, avec « Réessayer ».
  */
 export function zoneDecisionFiche({ membres, surChange = () => {} }) {
@@ -76,7 +77,7 @@ export function zoneDecisionFiche({ membres, surChange = () => {} }) {
       const serie = a ? seriesGroupe(achats, [a], new Map())[0] : null;
       const carte = chiffresDeLaBase((donnees.hausses ?? []).find((x) => x.article_fournisseur_id === m.id) ?? null, donnees.cartes?.get(m.id) ?? null, serie?.unite ?? '')
         ?? (a ? chiffresCarte(a, serie, achats, fenetre) : null);
-      const zone = zoneDecision({ articleId: m.id, carte, hausses: donnees.hausses, filtres, donnees, dernierAchat: achats[0] ?? null, fournisseurId: a?.fournisseur_id ?? m.fournisseurId ?? null,
+      const zone = zoneDecision({ articleId: m.id, carte, hausses: donnees.hausses, filtres, donnees, dernierAchat: achats[0] ?? null, fournisseurId: a?.fournisseur_id ?? m.fournisseurId ?? null, nom: a ? articleAvecReference(a) : m.nom ?? '', fournisseur: m.fournisseur ?? a?.fournisseur ?? '',
         negociation: (id, decisionId) => negociationDe(donnees.negociations ?? [], id, decisionId), libelleMoyen: () => libelleMoyenCourt(moisDeLaListe(donnees.negociations ?? [])),
         surDecision: () => { recompter(); void lireNegociations(donnees); surChange(); },
         surPerime: () => { toast('Le prix a changé : la fiche est relue.'); void charger(); } });

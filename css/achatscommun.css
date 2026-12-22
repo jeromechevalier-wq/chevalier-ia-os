@@ -240,6 +240,18 @@ a.ct-lien { display: inline; }
 .dialogue-resultat .ct-erreur-champ { font-size: var(--fs-petit); }
 .ct-lien { background: none; border: 0; padding: 0; color: var(--texte2); text-decoration: underline; cursor: pointer; font: inherit; font-size: var(--fs-petit); }
 .ct-lien:disabled { cursor: default; opacity: .6; }
+/* Étape 3 des hausses : les cases « Date de référence » et « Prix de référence », dans la fenêtre « Ouvrir la négociation » (dessins MH3 du 22/12/2026). */
+.dialogue-ouvrir-negociation p, .neg-ref p { margin: 0; }
+.neg-ref { display: flex; flex-direction: column; gap: var(--esp-3); }
+.neg-ref [hidden] { display: none; }
+.neg-ref-cases { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--esp-3) var(--esp-5); }
+.neg-ref-champ { display: flex; flex-direction: column; gap: var(--esp-1); min-width: 0; }
+.neg-ref-saisie { display: flex; align-items: center; gap: var(--esp-2); }
+.neg-ref-saisie > .neg-ref-case { flex: none; width: 130px; }
+.neg-ref-tape, .neg-ref-aide { color: var(--texte2); font-size: var(--fs-petit); }
+.neg-ref-aide { min-height: 1.4em; }
+.neg-ref-aide-erreur { color: var(--retard); }
+.neg-ref-montants { display: flex; flex-direction: column; gap: var(--esp-1); min-height: 3.6em; padding-top: var(--esp-3); border-top: 1px solid var(--bordure); }
 /* « Les lignes » : le prix unitaire au-dessus du prix de référence, en rouge, avec dessous « réf. 95,00 € ». */
 .ct-prix-depasse .ct-prix-rouge { display: block; color: var(--retard); font-weight: var(--poids-moyen); }
 .ct-prix-depasse .ct-prix-mention { display: block; color: var(--retard); font-size: var(--fs-petit); white-space: nowrap; }

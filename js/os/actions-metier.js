@@ -107,7 +107,7 @@ export const ACTIONS_PAR_LA_PORTE = Object.freeze({
   choisir_agence: 'choisir_agence_facture', compter_essai: 'compter_essai',
   // 143 (corriger sans rouvrir) : changer l'agence d'une facture validée (porte seulement ; le bouton de l'écran vient avec la PR suivante).
   changer_agence: 'changer_agence',
-  // 156 (machine à calculer les hausses, PR 2a) : proposer la date et le prix de référence d'une négociation, l'ouvrir, la régler (porte seulement ; aucun bouton encore, l'écran vient avec la PR 3).
+  // 156 (machine à calculer les hausses, PR 2a) : proposer la date et le prix de référence d'une négociation, l'ouvrir, la régler (porte seulement ; les deux premières servent à la fenêtre « Ouvrir la négociation », la troisième attend l'écran de l'étape 4).
   suggerer_negociation: 'suggerer_negociation', ouvrir_negociation: 'ouvrir_negociation', regler_reference_negociation: 'regler_reference_negociation',
   // A10 (moteur de règles « étoile IA » à l'écran) : lire et changer le réglage de l'IA d'un fournisseur, sa fiabilité, et l'export des trois tables du moteur (porte seulement).
   regles_lire: 'regles_lire', regles_regler: 'regles_regler', regles_cases_fiabilite: 'regles_cases_fiabilite', regles_exporter: 'regles_exporter',
