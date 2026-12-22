@@ -12,9 +12,10 @@ import dmbp from './dmbp.js';
 import wurth from './wurth.js';
 import glc from './glc.js';
 import dako from './dako.js';
+import mycoop from './mycoop.js';
 import fournisseurFacturX from './fournisseur-facturx.js';
 
-export const REGLES_FOURNISSEURS = Object.freeze([simc, denier, sylvestre, durance, dmbp, abram, wurth, glc, dako, fournisseurFacturX]);
+export const REGLES_FOURNISSEURS = Object.freeze([simc, denier, sylvestre, durance, dmbp, abram, wurth, glc, dako, mycoop, fournisseurFacturX]);
 
 const normaliser = (s) => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const chiffres = (s) => String(s ?? '').replace(/\D/g, '');
@@ -53,12 +54,48 @@ export function regleFacturXDuFournisseur({ siren = null, siret = null } = {}, r
   return (s9 && regles.find((r) => typeof r.lireBonsFacturX === 'function' && reconnaitSiren(r, s9))) || null;
 }
 
-/** Rend la règle du fournisseur reconnu, ou null. `indices` : { nom, siret, siren, texte } (tout est facultatif). */
-export function regleDuFournisseur({ nom = null, siret = null, siren = null, texte = null } = {}, regles = REGLES_FOURNISSEURS) {
+/** Un IBAN sans espaces, en majuscules, s'il est complet et que sa clé (modulo 97) est juste ; sinon null. */
+export function ibanCompact(v) {
+  const i = String(v ?? '').replace(/\s/g, '').toUpperCase();
+  if (!/^[A-Z]{2}\d{2}[0-9A-Z]{11,30}$/.test(i)) return null;
+  const n = [...`${i.slice(4)}${i.slice(0, 4)}`].map((c) => (/\d/.test(c) ? c : String(c.charCodeAt(0) - 55))).join('');
+  let r = 0; for (const c of n) r = (r * 10 + Number(c)) % 97;
+  return r === 1 ? i : null;
+}
+
+/**
+ * Règle qui déclare `reconnuParIbanEtPhrase` (fournisseur dont le texte n'imprime aucun numéro d'entreprise ; décision du propriétaire du 22/12/2026) : reconnue SEULEMENT si les DEUX preuves sont là :
+ *  1. sa phrase, seule sur sa rangée ;
+ *  2. chaque rangée du texte qui parle d'IBAN a la forme « IBAN : <IBAN> » (au moins une), et cet IBAN, à la clé juste, est l'un de ceux que la BASE de l'espace connaît pour SON SIREN
+ *     (`ibans` : { <siren>: [IBAN…] }, chargé par l'appelant, voir base/ibans-regles-lecture.js ; jamais écrit dans le dépôt).
+ * Une seule preuve, `ibans` absent, ou un IBAN inconnu : faux (la lecture de tout le monde, comme avant). Jamais par son SIREN, son nom ou un en-tête seul.
+ */
+export function reconnuParIbanEtPhrase(regle, texte, ibans) {
+  const p = regle?.reconnuParIbanEtPhrase?.phrase;
+  if (!(p instanceof RegExp) || !p.test(String(texte ?? ''))) return false;
+  const connus = new Set((regle.sirens ?? []).flatMap((s) => (Array.isArray(ibans?.[s]) ? ibans[s] : [])).map(ibanCompact).filter(Boolean));
+  if (!connus.size) return false;
+  const rangees = String(texte ?? '').split('\n').map((r) => r.trim()).filter((r) => /IBAN/i.test(r));
+  if (!rangees.length) return false;
+  return rangees.every((r) => { const m = /^IBAN : ([A-Z]{2}\d{2}(?: ?[0-9A-Z]{1,4}){3,8})$/.exec(r); return Boolean(m) && connus.has(ibanCompact(m[1])); });
+}
+
+/** Les règles qui demandent l'IBAN connu dans la base (`reconnuParIbanEtPhrase`) et dont la phrase est dans ce texte : leurs SIREN, pour ne charger les IBAN que lorsqu'ils peuvent servir. */
+export function sirensAVerifierParIban(texte, regles = REGLES_FOURNISSEURS) {
+  const t = String(texte ?? '');
+  return [...new Set(regles.filter((r) => r.reconnuParIbanEtPhrase?.phrase instanceof RegExp && r.reconnuParIbanEtPhrase.phrase.test(t)).flatMap((r) => r.sirens ?? []))];
+}
+
+/**
+ * Rend la règle du fournisseur reconnu, ou null. `indices` : { nom, siret, siren, texte, ibans } (tout est facultatif). `ibans` : les IBAN connus dans la base, par SIREN (seulement pour les règles
+ * qui déclarent `reconnuParIbanEtPhrase` : celles-là ne sont reconnues QUE par `reconnuParIbanEtPhrase`, jamais par les autres chemins).
+ */
+export function regleDuFournisseur({ nom = null, siret = null, siren = null, texte = null, ibans = null } = {}, regles = REGLES_FOURNISSEURS) {
   const s9 = chiffres(siren).length === 9 ? chiffres(siren) : chiffres(siret).length === 14 ? chiffres(siret).slice(0, 9) : null;
   const mots = new Set(normaliser(nom).split(/[^a-z0-9]+/).filter(Boolean));
   const t = String(texte ?? '');
   for (const r of regles) {
+    if (r.reconnuParIbanEtPhrase) { if (reconnuParIbanEtPhrase(r, t, ibans)) return r; continue; }
     if (s9 && r.sirens.includes(s9)) return r;
     if (r.sirens.some((x) => x && sirenEcrit(x, t))) return r;
     if ((r.entetes ?? []).some((e) => e.test(t))) return r;
@@ -85,7 +122,7 @@ export function decrireReglesFournisseurs(regles = REGLES_FOURNISSEURS) {
     if (!Array.isArray(r.regles) || !r.regles.length) {
       throw new Error(`Règle du fournisseur « ${r.id ?? r.nom ?? '?'} » sans description : ajoute son champ \`regles\` (ce que fait chaque règle, depuis quand) dans son fichier de fournisseurs/.`);
     }
-    const reconnu = [
+    const reconnu = r.reconnuParIbanEtPhrase ? ['son IBAN, égal à celui de ses factures déjà vérifiées, ET une phrase imprimée sur ses factures (les deux ensemble), jamais son SIREN seul'] : [
       ...(r.sirens ?? []).filter(Boolean).map((s) => `SIREN ${sirenLisible(s)}`),
       ...(r.tvasUe ?? []).filter(Boolean).map((t) => `n° de TVA ${t}`),
       ...((r.entetes ?? []).length ? ['un en-tête propre à ses factures'] : []),

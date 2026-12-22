@@ -70,6 +70,13 @@ export function lireFacturX(contenuXml) {
   const vendeur = accord.SellerTradeParty ?? {};
   const acheteur = accord.BuyerTradeParty ?? {};
   const moyen = liste(reglement.SpecifiedTradeSettlementPaymentMeans)[0] ?? {};
+  const livraison = transaction.ApplicableHeaderTradeDelivery ?? {};
+  // AD1 (22/12/2026) : un lieu (adresse en une ligne, code postal, ville) tel qu'écrit dans le XML ; null sans code postal NI ville. Le contrôle de forme est fait par moteur.js (depotSur).
+  const lieu = (a) => {
+    const o = a && typeof a === 'object' ? a : {};
+    const [ligne, cp, ville] = [o.LineOne, o.PostcodeCode, o.CityName].map(texte);
+    return cp || ville ? { adresse: [ligne, cp, ville].filter(Boolean).join(' '), code_postal: cp, ville } : null;
+  };
 
   const entete = {
     numero: texte(doc.ID),
@@ -83,6 +90,9 @@ export function lireFacturX(contenuXml) {
     fournisseur_id_schema: ((v) => (v && typeof v === 'object' ? texte(v['@_schemeID']) : null))(nœud(vendeur, 'SpecifiedLegalOrganization', 'ID')),
     fournisseur_tva: texte(nœud(liste(vendeur.SpecifiedTaxRegistration)[0], 'ID')),
     fournisseur_adresse: ((a) => [a.LineOne, a.PostcodeCode, a.CityName].map(texte).filter(Boolean).join(' ') || null)(vendeur.PostalTradeAddress ?? {}),
+    // AD1 : l'adresse du vendeur découpée (2e preuve du dépôt) et le lieu d'EXPÉDITION (« ShipFromTradeParty », 1re preuve : d'où la marchandise est partie).
+    fournisseur_lieu: lieu(vendeur.PostalTradeAddress),
+    expedition_lieu: lieu(nœud(livraison, 'ShipFromTradeParty', 'PostalTradeAddress')),
     client: texte(acheteur.Name),
     client_siret: texte(nœud(acheteur, 'SpecifiedLegalOrganization', 'ID')),
     client_adresse: ((a) => [a.LineOne, a.PostcodeCode, a.CityName].map(texte).filter(Boolean).join(' ') || null)(acheteur.PostalTradeAddress ?? {}),

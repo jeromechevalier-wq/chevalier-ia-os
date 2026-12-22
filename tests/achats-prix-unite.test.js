@@ -3,7 +3,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { libelleUniteAchat, prixParUnite, BULLE_UNITE_NON_LUE } from '../js/modules/achatscommun/unite-achat.js';
+import { libelleUniteAchat, normaliserUnite, prixParUnite, BULLE_UNITE_NON_LUE } from '../js/modules/achatscommun/unite-achat.js';
 import { TEXTE_POIDS_CLASSES } from '../js/os/poids-euros.js';
 
 const lire = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
@@ -101,5 +101,39 @@ describe('NG-13 les codes normalisés sont traduits', () => {
   });
   test('NG-13 la ligne de prix du cadre des négociations passe par la table (plus de « / C62 » brut)', () => {
     assert.match(lire('js/modules/achatscommun/negociation-fournisseur-simple-vue.js'), /\/ \$\{libelleUniteAchat\(x\.unite\)\}/);
+  });
+});
+
+// 147 (22/12/2026) : « Piè » (pièce) imprimé par un fournisseur lu par le code s'affiche « unité », comme « pce » ; la copie de normaliser_unite de l'écran suit la base
+// (147 : pie, uni → u ; kil → kg), sans faux positif.
+describe('147 les abréviations imprimées « Piè », « Uni », « Kil »', () => {
+  test('147.1 affichage : « Piè », « PIE », « Pièce », « pieces » → unité ; « Uni » → unité ; « Kil » → kg', () => {
+    for (const brut of ['Piè', 'PIE', 'pie', 'Pièce', 'pieces', 'Uni']) assert.equal(libelleUniteAchat(brut), 'unité', brut);
+    assert.equal(libelleUniteAchat('Kil'), 'kg');
+  });
+  test('147.2 affichage : « pied », « BAR », « AER » restent tels quels', () => {
+    for (const brut of ['pied', 'BAR', 'AER', 'COU', 'ETU']) assert.equal(libelleUniteAchat(brut), brut, brut);
+  });
+  test('147.3 normaliserUnite (copie de la base) : pie, uni → u ; kil → kg ; pas de faux positif', () => {
+    for (const [brut, voulu] of [['Piè', 'u'], ['P.I.E.', 'u'], ['Uni', 'u'], ['Kil', 'kg'], ['PCE', 'u'], ['kilo', 'kg'],
+      ['pied', 'pied'], ['pieds', 'pieds'], ['km', 'km'], ['kl', 'kl'], ['unit', 'unit'], ['2 pc', '2pc'], ['pc/m', 'pcm'], ['BAR', 'bar']]) {
+      assert.equal(normaliserUnite(brut), voulu, brut);
+    }
+  });
+  test('147.4 la copie de l’écran et normaliser_unite de la migration 147 donnent le même code pour chaque mot de leurs listes', () => {
+    const sql = readFileSync(new URL('../outils/base/migrations/147_unites_imprimees.sql', import.meta.url), 'utf8');
+    const corps = sql.slice(sql.indexOf('create or replace function public.normaliser_unite'), sql.indexOf('$f$;'));
+    const regles = [...corps.matchAll(/when x (?:in \(([^)]*)\)|= ('[^']*')) then '([^']*)'/g)]
+      .map((m) => [(m[1] ?? m[2]).split(',').map((x) => x.trim().replace(/^'|'$/g, '')), m[3]]);
+    assert.ok(regles.length >= 10, 'les « when x » de la migration sont lus');
+    const motsSql = new Set();
+    for (const [mots, code] of regles) for (const mot of mots) { motsSql.add(mot); assert.equal(normaliserUnite(mot), code, `${mot} → ${code}`); }
+    for (const mot of ['pie', 'uni', 'kil']) assert.ok(motsSql.has(mot), `${mot} dans la migration`);
+    // Et l'inverse : chaque mot de la copie JavaScript est dans la migration (lu dans le source de l'écran).
+    const js = readFileSync(new URL('../js/modules/achatscommun/unite-achat.js', import.meta.url), 'utf8');
+    const fn = js.slice(js.indexOf('export function normaliserUnite'), js.indexOf('return x;', js.indexOf('export function normaliserUnite')));
+    const motsJs = [...fn.matchAll(/\[([^\]]*)\]\.includes\(x\)/g)].flatMap((m) => m[1].split(',').map((x) => x.trim().replace(/^'|'$/g, '')));
+    assert.ok(motsJs.length >= 30, 'les listes de la copie JavaScript sont lues');
+    assert.deepEqual([...new Set(motsJs)].sort(), [...motsSql].sort(), 'mêmes mots des deux côtés');
   });
 });

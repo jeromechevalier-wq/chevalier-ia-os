@@ -261,9 +261,10 @@ test('AF3b.1 quatre ronds sous l’en-tête ; « Chantiers » ouvre l’étape, 
   await expect(page.locator('[data-role="colonne-pdf"]')).toBeVisible();
 });
 
-// Le cadre du numéro de la facture (20/12/2026, migration 133) : « TOUJOURS, quelle que soit l'étape, on surligne le numéro de la facture ».
+// Le cadre du numéro de la facture (20/12/2026, migration 133). Décision du propriétaire du 22/12/2026 (9 h 40) : surligné PAR DÉFAUT à toutes les étapes tant que rien n'est choisi ;
+// une rangée d'étape choisie le remplace (seul le choix est surligné). Test N7 de nouveau celui d'avant A9, avec ce dernier point en plus.
 // Captures (900 px, barre latérale rognée) seulement si la variable CAPTURES_NUMERO donne un dossier (jamais écrites dans le dépôt).
-test('N7 le cadre du numéro de la facture est affiché à TOUTES les étapes : tableau des lignes (bons de livraison), étape « Chantiers », étape « Catégories », et au retour', async ({ page }) => {
+test('N7 le cadre du numéro de la facture est affiché par défaut à TOUTES les étapes : tableau des lignes (bons de livraison), étape « Chantiers », étape « Catégories », et au retour ; une rangée choisie le remplace', async ({ page }) => {
   const NUMERO = { ligne_id: 'af1-l1', nature: 'facture', page: 1, x: '0.550000', y: '0.060000', largeur: '0.300000', hauteur: '0.035000' };
   await ouvrirFiche(page, 'af1', { reperes: { af1: [NUMERO] } });
   const cadres = page.locator('[data-role="colonne-pdf"] .pdf-repere');
@@ -295,6 +296,11 @@ test('N7 le cadre du numéro de la facture est affiché à TOUTES les étapes : 
   await ronds(page).locator('[data-rond="categories"]').click();
   await expect(page.locator('[data-bloc="lignes"]')).toHaveCount(1);
   await expect(cadres).toHaveCount(1);
+  // Une rangée choisie à l'étape « Chantiers » : seul son cadre (ici aucun : la ligne n'en a pas), et plus celui du numéro.
+  await ouvrirEtape(page);
+  await etape(page).locator('tr.ligne-reperable').first().click();
+  await expect(etape(page).locator('tr.ligne-reperable.repere-actif')).toHaveCount(1);
+  await expect(cadres).toHaveCount(0);
 });
 
 test('AF3b.2 AF3b.3 le même tableau groupé par bon, 4 colonnes ; une case sur « Toute la facture » et sur chaque bon, les lignes en petit gris ; clair et sombre (AF3b.24)', async ({ page }) => {

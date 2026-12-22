@@ -4,7 +4,8 @@
 // même élément) est ignoré. Le clic ne lit rien de plus : tout est déjà là.
 // Le format d'un cadre est celui du lecteur commun (achatscommun/pdf-lecteur.js, `poserReperes`) : { page, x, y, l, h, role, libelle }, fractions de la page.
 
-// « facture » (20/12/2026, migration 133) : le cadre du NUMÉRO DE LA FACTURE, un seul par facture, montré TOUJOURS (à toutes les étapes, avec ou sans ligne choisie).
+// « facture » (20/12/2026, migration 133) : le cadre du NUMÉRO DE LA FACTURE, un seul par facture. Décision du propriétaire du 22/12/2026 (9 h 40, remplace D14) :
+// il est surligné PAR DÉFAUT tant que rien n'est choisi à droite ; dès qu'une ligne, un bon ou une rangée d'étape est choisi, SEUL ce choix est surligné. La visionneuse s'ouvre sur sa page au premier affichage.
 export const NATURES_REPERES = Object.freeze(['ligne', 'bl', 'chantier', 'facture']);
 /** L'entrée À PART du cadre du numéro dans l'index (jamais sous la première ligne, à laquelle la base le rattache : il n'est ni le cadre de cette ligne ni celui de son bon). */
 export const ENTREE_NUMERO = '#numero-de-la-facture';
@@ -82,13 +83,35 @@ export function cadresDeBon(index, premiereLigneId) {
 export const cadreDuNumero = (index) => { const r = index?.get(ENTREE_NUMERO)?.facture; return r ? [cadre(r)] : []; };
 
 /**
- * Ce que le lecteur reçoit : les cadres du choix (ligne ou bon), puis TOUJOURS celui du numéro de la facture. `ouvrir` : la page à ouvrir est celle du premier cadre (le choix d'abord ;
- * sans choix, la page du numéro : la visionneuse s'ouvre sur la page de la facture affichée) ; une ligne ou un bon choisi SANS cadre ne déplace pas le lecteur (comme avant).
+ * Ce que le lecteur reçoit : { liste, ouvrir, page }. Décision du propriétaire du 22/12/2026 (9 h 40) : `liste` = les cadres du choix (ligne ou bon) et seulement eux ; RIEN de choisi :
+ * le cadre du numéro de la facture, surligné par défaut (aucun s'il n'a pas de cadre en base). `ouvrir` : le lecteur va aux cadres du choix ; sans choix, au PREMIER affichage de la facture
+ * seulement, il ouvre la `page` du numéro (relevé de plusieurs factures) ; ensuite (choix retiré, page redessinée) il reste où la personne l'a laissé. Un choix SANS cadre ne déplace pas
+ * le lecteur et ne surligne rien (comme avant).
  */
 export function cadresAPoser(index, cadresDuChoix, aUnChoix, premierAffichage = true) {
   const choix = Array.isArray(cadresDuChoix) ? cadresDuChoix : [];
-  // Sans choix, le lecteur n'ouvre la page du numéro qu'au PREMIER affichage de la facture : ensuite (ligne désélectionnée, page redessinée), il reste où la personne l'a laissé.
-  return { liste: [...choix, ...cadreDuNumero(index)], ouvrir: choix.length > 0 || (!aUnChoix && premierAffichage === true) };
+  const page = !aUnChoix && premierAffichage === true ? cadreDuNumero(index)[0]?.page ?? null : null;
+  return { liste: aUnChoix ? choix : cadreDuNumero(index), ouvrir: choix.length > 0 || (!aUnChoix && premierAffichage === true), page };
+}
+
+/**
+ * A9 (D10, 22/12/2026) : les cadres d'une ligne cliquée. Sans cadre pour la ligne : aucun (même si son bon en a un : « un faux cadre est pire que pas de cadre »). Avec : le sien ; et si le
+ * numéro du bon de cette ligne (le cadre « bl » rangé sous la première ligne du bon) est sur la page JUSTE AVANT celle de la ligne, ce cadre d'abord, marqué `appui` (le lecteur montre les deux ensemble,
+ * ou le bon d'abord quand ils ne tiennent pas). Bon sur la même page, ou deux pages plus haut ou plus : la ligne seule.
+ */
+export function cadresDeLigneEtDeSonBon(index, ligneId, premiereLigneDuBonId) {
+  const ligne = cadresDeLigne(index, ligneId);
+  if (!ligne.length) return [];
+  const bl = premiereLigneDuBonId ? index?.get(String(premiereLigneDuBonId))?.bl : null;
+  return bl && bl.page === ligne[0].page - 1 ? [{ ...cadre(bl), appui: true }, ...ligne] : ligne;
+}
+
+/** A9 : la première ligne affichée du bon qui contient `ligne` (bons qui collent aux lignes : `bonsDe`), ou null. Une ligne ajoutée à la main n'appartient à aucun bon. */
+export function premiereLigneDuBon(lignes, bons, ligne) {
+  if (!ligne || ligne.ajoutee_a_la_main || !Array.isArray(bons)) return null;
+  const p = Number(ligne.position);
+  const bon = bons.find((b) => p >= b.premiere_ligne && p <= b.derniere_ligne);
+  return bon ? ligneDuBon(lignes, bon) : null;
 }
 
 /** La ligne affichée qui ouvre un bon (`premiere_ligne` = position de la ligne lue), ou null. Les lignes ajoutées à la main n'ont pas de position lue. */
