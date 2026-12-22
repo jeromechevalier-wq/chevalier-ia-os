@@ -270,6 +270,7 @@ export const PRECHARGEMENT = {
     'js/modules/achatsfactures/lignes-facture.js',
     'js/modules/achatsfactures/logique-appli.js',
     'js/modules/achatsfactures/logique-historique.js',
+    'js/modules/achatsfactures/memoire-pdf-onglet.js',
     'js/modules/achatsfactures/memoire.js',
     'js/modules/achatsfactures/navigateur.js',
     'js/modules/achatsfactures/nom-entreprise.js',
