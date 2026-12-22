@@ -33,6 +33,7 @@ import { relireFacture } from './relecture-facture.js';
 import { noterReperesFacture, reperesDeLaLecture } from './factures-reperes.js';
 import { LECTURES_IA_PAR_JOUR, MESSAGE_ALERTE_LIMITE, limiteValide, jourDeParis } from './lecture-limite.js';
 import { identiteDestinataire } from '../../partage/achats-identite.js';
+import { avecIbansConnus } from './ibans-regles-lecture.js';
 import { randomUUID } from 'node:crypto';
 import { lienCoutsInstalle, ajouterCout } from './historique-facture.js';
 
@@ -393,6 +394,10 @@ export function creerServiceLecture({
       return i ? { siren: i.siren ?? null, siret: i.siret ?? null, noms: [...(i.noms ?? []), ...(i.alias ?? [])] } : null; // un alias est un nom du client : jamais pris pour un fournisseur
     } catch { return null; }
   }
+  /** L'identité de l'espace pour une lecture : avec les IBAN connus dans la base, demandés seulement pour un fournisseur reconnu par « IBAN et phrase » (ibans-regles-lecture.js). */
+  async function espaceDeLecture(config) {
+    return avecIbansConnus(await identiteEspace(), { acces, config, robot: ROBOT });
+  }
 
   /**
    * L'annuaire officiel, rangé dans `extraction.annuaire` (depuis le 12/12/2026 plus aucun contrôle ne le lit : il ne bloque plus l'acceptation ; gardé pour information) : après la lecture, hors de toute transaction, une fois par numéro. La routine laisse les délais de l'annuaire
@@ -478,7 +483,7 @@ export function creerServiceLecture({
       if (!f?.contenu?.length) return null;
       let ia = false;
       const client = { completer: async () => { ia = true; throw new Error('sans IA'); } };
-      const lu = await lireFacture({ fichier: { nom: 'facture.pdf', octets: new Uint8Array(f.contenu) }, modele, modeleSecours, client, espace: await identiteEspace(), positions: true });
+      const lu = await lireFacture({ fichier: { nom: 'facture.pdf', octets: new Uint8Array(f.contenu) }, modele, modeleSecours, client, espace: await espaceDeLecture(config), positions: true });
       return { lu, ia };
     } catch { return null; }
   }
@@ -526,7 +531,7 @@ export function creerServiceLecture({
       if (!lu) {
         const f = await stockage.lire(config.bucket, `factures/${scan.fichier_path}`);
         if (!f || !f.contenu || f.contenu.length === 0) throw new ErreurIaTransitoire('fichier introuvable', []);
-        lu = await lireFacture({ fichier: { nom: 'facture.pdf', octets: new Uint8Array(f.contenu) }, modele, modeleSecours, delais, client, espace: await identiteEspace(), noterAppels, positions: true,
+        lu = await lireFacture({ fichier: { nom: 'facture.pdf', octets: new Uint8Array(f.contenu) }, modele, modeleSecours, delais, client, espace: await espaceDeLecture(config), noterAppels, positions: true,
           signaler: (code) => journal({ action: 'lecture_planifiee', statut: 'erreur', code }) });
       }
     } catch (e) {
@@ -710,7 +715,7 @@ export function creerServiceLecture({
     if (d.relire) {
       let bilan;
       try {
-        bilan = await relireFacture({ lireFacture, acces, robot: ROBOT, config, factureId: d.fiche_id, qui, stockage, espace: await identiteEspace(), maintenant });
+        bilan = await relireFacture({ lireFacture, acces, robot: ROBOT, config, factureId: d.fiche_id, qui, stockage, espace: await espaceDeLecture(config), maintenant });
       } catch (e) { refuser(traduire(e)); }
       noter('ok', 'relue');
       return { ok: true, ...bilan };

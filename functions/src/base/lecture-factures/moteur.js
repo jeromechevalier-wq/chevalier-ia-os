@@ -8,7 +8,7 @@
 //   - Tout le reste (XML seul, image, fichier abîmé) : « non lu » (V1 = PDF seulement, Q4), sans appel.
 import { analyserFichier, FORMATS } from './format.js';
 import { CONSIGNE_EXTRACTION, contenuAvecPdf, jsonDeReponse } from './client-ia.js';
-import { regleDuFournisseur, regleFacturXDuFournisseur, REGLES_FOURNISSEURS } from './fournisseurs/index.js';
+import { regleDuFournisseur, regleFacturXDuFournisseur, sirensAVerifierParIban, REGLES_FOURNISSEURS } from './fournisseurs/index.js';
 import { chercherIdentifiantsVendeur, chercherTvaClient, lireTvaFrancaise, tvaUeValide, tvaCompacte, tvasFrancaisesDuTexte } from './identifiants.js';
 import { bonsDesLignes } from './bons-livraison.js';
 import { dollarsEnEuros, TAUX_DOLLAR_EN_EURO, TAUX_DOLLAR_EN_EURO_DATE } from './conversion.js';
@@ -476,11 +476,20 @@ async function lireAvecSecours({ juger, modele, modeleSecours, delais, etape, no
   return { json, secours: Boolean(modele) };
 }
 
+/** Les IBAN connus dans la base, par SIREN, pour les règles reconnues par « IBAN et phrase » dont la phrase est dans `texte` ; null sinon (jamais d'erreur : un échec vaut « aucun »). */
+async function ibansSiBesoin(texte, espace) {
+  if (typeof espace?.ibansFournisseurs !== 'function') return null;
+  const sirens = sirensAVerifierParIban(texte);
+  if (!sirens.length) return null;
+  try { const r = await espace.ibansFournisseurs(sirens); return r && typeof r === 'object' ? r : null; } catch { return null; }
+}
+
 /**
  * Lit UNE facture. `fichier` = { nom, octets }. Rend :
  *   { ok: true, format, scan, lignes, appels, avertissements } ; ou { ok: false, erreur (texte court), format, appels } pour une lecture ratée DÉFINITIVE (format non lu, PDF illisible, réponse illisible ou vide) ;
  *   lève ErreurIaTransitoire (avec `appels`) si l'appel à l'IA échoue : rien à écrire, on réessaie plus tard.
  * `espace` = { siren, siret, noms } de l'entreprise qui reçoit les factures (Réglages, identité légale) : jamais pris pour ceux du fournisseur.
+ *   `espace.ibansFournisseurs(sirens)` (facultatif) : les IBAN de ces fournisseurs connus dans la base ({ <siren>: [IBAN…] }), demandés seulement pour une règle reconnue par « IBAN et phrase ».
  * Un PDF à plusieurs documents (lecture par code) : les suivants sont dans `autres` [{ scan, lignes, avertissements }].
  * `modele` vide : lève une Error claire (la lecture est refusée, voir MODELE_LECTURE_FACTURES).
  */
@@ -532,7 +541,9 @@ async function lireUneFacture({ fichier, modele, modeleSecours, delais, client, 
   }
   if (!FORMATS_PDF.has(tri.format)) return { ok: false, erreur: `Lecture impossible : ${String(tri.raison ?? tri.format).slice(0, 150)}`, format: tri.format, appels };
   const texte = (tri.rangs ?? []).map((p) => p.join('\n')).join('\n') || tri.texte;
-  const regle = tri.format === FORMATS.PDF_TEXTE ? reconnaitre({ texte }) : null;
+  // Un fournisseur reconnu seulement par son IBAN connu dans la base ET une phrase (fournisseurs/index.js, `reconnuParIbanEtPhrase`) : les IBAN ne sont demandés à l'appelant
+  // (`espace.ibansFournisseurs`, une fonction) que si la phrase d'une telle règle est dans le texte. Pas de fonction, ou une erreur : aucun IBAN, la règle n'est pas reconnue (lecture d'avant).
+  const regle = tri.format === FORMATS.PDF_TEXTE ? reconnaitre({ texte, ibans: await ibansSiBesoin(texte, espace) }) : null;
   const pagesNonLues = tri.rangs && tri.pages > tri.rangs.length;
   if (pagesNonLues) avertissements.push('pages_non_lues');
   if (regle?.lire && tri.rangs && !pagesNonLues) {
