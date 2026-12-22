@@ -102,6 +102,12 @@ function tableau(textes) {
       continue;
     }
     const suivante = i + 1 < fin ? cellules(textes[i + 1]) : [];
+    // Une rangée « jj/mm - LIEU » sans ses chiffres : une rangée datée sortie en deux morceaux. Jamais lue comme une ligne ordinaire (elle perdrait sa livraison) : non comprise.
+    if (/^\d{2}\/\d{2}\s*-/.test(c.join(' '))) {
+      nonComprises += 1;
+      if (chiffree(suivante)) i += 1;
+      continue;
+    }
     const q = chiffree(suivante) ? queue(suivante) : null;
     // Forme b : « TEXTE | RÉF » puis une rangée faite SEULEMENT des trois nombres.
     if (q && q.reste.length === 0 && c.length >= 2 && RE_REF.test(c.at(-1))) {
@@ -238,7 +244,7 @@ function cadresDeLignes({ rangees, lignes, cadreDeRangee }) {
 }
 
 const REF = 'PR B5';
-const DEPUIS = '2026-12-21';   // décisions du propriétaire des 21 et 22/12 ; la date du 21 évite un test faux le 22 avant 1 h (le test compare à la date en temps universel)
+const DEPUIS = '2026-12-22';
 export default Object.freeze({
   id: 'durance',
   nom: 'Durance Béton',

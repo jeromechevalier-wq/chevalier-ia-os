@@ -81,6 +81,13 @@ describe('U2. Lecture juste au centime ; mise en page inconnue ou avoir : rien',
     const d = doc(FACTURE([...TABLEAU.slice(0, 3), '99 | ZZZ | 1,00 | 2,00 | 9,00', ...TABLEAU.slice(3)]));
     assert.deepEqual([d.nonComprises, d.avertissements], [1, ['lecture_par_code_incomplete']]);
   });
+  test('U2.4 (lu dans le code, pas vu sur une vraie facture) une rangée « jj/mm - LIEU » sortie en deux rangées : non comprise, jamais une ligne ordinaire', () => {
+    for (const morceaux of [['05/03 | - | BOURG ESSAI | BX100', '10,00 | 100,00 | 1 | 000,00'], ['05/03 | - | BOURG ESSAI', 'BX100 | 10,00 | 100,00 | 1 | 000,00']]) {
+      const d = doc(FACTURE([...morceaux, ...TABLEAU.slice(1)]));
+      assert.deepEqual([d.nonComprises, d.avertissements], [1, ['lecture_par_code_incomplete']]);
+      assert.ok(!d.lu.lignes.some((l) => /BOURG/.test(l.designation)), 'la rangée datée n\'est pas lue comme une ligne ordinaire');
+    }
+  });
 });
 
 describe('U3 à U5. Les trois formes de ligne', () => {
@@ -210,6 +217,23 @@ describe('U10. Cadres des lignes fournis par la règle du fournisseur', () => {
       const regle = { ...REGLE, cadresDeLignes };
       assert.deepEqual(repererFacture({ pages: p.pages_positionnees, lignes, bons: d.bons, extraction, numero: d.numero, regles: [...sansRegle, regle] }), attendu);
     }
+  });
+  test('U10.6 un cadre qui ne tient pas dans la page (page 0, x ou y négatif, dépasse à droite ou en bas) : la règle commune seule', async () => {
+    const rangees = FACTURE();
+    const p = await lirePdf(pdf({ rangees }), { positions: true });
+    const d = doc(rangees);
+    const { lignes, extraction } = pourReperes(d);
+    const attendu = repererFacture({ pages: p.pages_positionnees, lignes, bons: d.bons, extraction, numero: d.numero, regles: [...sansRegle, { ...REGLE, cadresDeLignes: undefined }] });
+    const bon = { page: 1, x: 0.1, y: 0.1, largeur: 0.5, hauteur: 0.02 };
+    const tous = (mauvais) => () => new Map(lignes.map((l) => [Number(l.position), Number(l.position) === 1 ? { ...bon, ...mauvais } : bon]));
+    for (const mauvais of [{ page: 0 }, { x: -0.01 }, { y: -0.01 }, { x: 0.6 }, { y: 0.99 }]) {
+      const regle = { ...REGLE, cadresDeLignes: tous(mauvais) };
+      assert.deepEqual(repererFacture({ pages: p.pages_positionnees, lignes, bons: d.bons, extraction, numero: d.numero, regles: [...sansRegle, regle] }), attendu, JSON.stringify(mauvais));
+    }
+    // contre-épreuve : des cadres qui tiennent tout juste dans la page sont pris
+    const juste = { ...REGLE, cadresDeLignes: tous({ x: 0.5, largeur: 0.5, y: 0.98 }) };
+    const pris = repererFacture({ pages: p.pages_positionnees, lignes, bons: d.bons, extraction, numero: d.numero, regles: [...sansRegle, juste] }).filter((c) => c.nature === 'ligne' && c.position === 1);
+    assert.deepEqual(pris.map((c) => [c.x, c.largeur, c.y]), [[0.5, 0.5, 0.98]]);
   });
 });
 

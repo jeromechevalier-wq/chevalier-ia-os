@@ -492,7 +492,10 @@ function cadresFournisParLaRegle(rs, aLire, extraction, regles) {
   const sortie = r.cadresDeLignes({ rangees: rs, lignes: aLire, cadreDeRangee });
   if (!(sortie instanceof Map) || !sortie.size) return null;
   const positions = new Set(aLire.map((l) => Number(l.position)));
-  const valable = (c) => c && Number.isInteger(c.page) && [c.x, c.y, c.largeur, c.hauteur].every(Number.isFinite) && c.largeur > 0 && c.hauteur > 0;
+  // Un cadre doit tenir dans sa page (comme la base l'exige) ; sinon tout est rendu à la règle commune. 1e-9 : le bruit du calcul en virgule flottante, effacé par l'arrondi de la base.
+  const dedans = (v) => v <= 1 + 1e-9;
+  const valable = (c) => c && Number.isInteger(c.page) && c.page >= 1 && [c.x, c.y, c.largeur, c.hauteur].every(Number.isFinite)
+    && c.x >= 0 && c.y >= 0 && c.largeur > 0 && c.hauteur > 0 && dedans(c.x + c.largeur) && dedans(c.y + c.hauteur);
   return [...sortie].every(([p, c]) => positions.has(p) && valable(c)) ? sortie : null;
 }
 
