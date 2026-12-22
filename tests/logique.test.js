@@ -137,6 +137,31 @@ describe('B3 Recherche intelligente', () => {
     assert.equal(L.rechercherSuggestions('Nouvelle Org', el).creer, null);
     assert.equal(L.rechercherSuggestions('n', el, { creer: true }).creer, null);
   });
+  test('B3 les points et les espaces d’un sigle ne comptent pas, dans les deux sens', () => {
+    const noms = ['X.Y.Z. Négoce', 'X. Y. Z. Bois', 'X Y Z Béton', 'XYZ Toiture', 'Lax Yzeure'].map((libelle, i) => ({ id: String(i), libelle }));
+    const ids = (s, liste = noms) => L.rechercherSuggestions(s, liste).resultats.map((r) => r.id).sort();
+    for (const s of ['XYZ', 'xyz', 'x.y.z', 'X.Y.Z.', 'x. y. z.', 'xy', 'x.y']) assert.deepEqual(ids(s), ['0', '1', '2', '3'], s);
+    for (const s of ['xyz négoce', 'x.y.z. négoce', 'x.y.z. n', 'x. y. z. negoce']) assert.ok(ids(s).includes('0'), s);
+    for (const s of ['xyz toiture', 'x.y.z. t', 'x y z toiture']) assert.ok(ids(s).includes('3'), s);
+    assert.deepEqual(ids('xyz', [{ id: 'p', libelle: 'Léa Fictive', extra: ['X.Y.Z. Négoce'] }]), ['p'], 'par son organisation');
+    assert.deepEqual(ids('xy', [{ id: 'p', libelle: 'Lot X', extra: ['Y Zone'] }]), [], 'deux champs voisins ne font pas un sigle');
+    assert.equal(L.rechercherSuggestions('xyz', [{ id: 'a', libelle: 'Atelier XYZ' }, { id: 'b', libelle: 'X.Y.Z. Négoce' }]).resultats[0].id, 'b', 'commence par la saisie : en premier');
+  });
+  test('B3 les nombres et les e-mails gardent leurs points', () => {
+    const el2 = [{ id: 'm', libelle: 'Lot à 1.50' }, { id: 'n', libelle: 'Lot 150' }, { id: 'e', libelle: 'Léa', extra: ['lea.b.c@exemple.fr'] }];
+    const ids = (s) => L.rechercherSuggestions(s, el2).resultats.map((r) => r.id);
+    assert.deepEqual(ids('1.50'), ['m']);
+    assert.deepEqual(ids('150'), ['n']);
+    assert.deepEqual(ids('lea.b.c@exemple.fr'), ['e']);
+    assert.deepEqual(ids('lea.b'), ['e']);
+    assert.deepEqual(ids('leabc'), []);
+    assert.equal(L.sansPoints('X.Y.Z. pour 1.50, lea.b.c@exemple.fr'), 'xyz pour 1.50, lea.b.c@exemple.fr');
+  });
+  test('B3 un sigle trouvé est en gras avec ses points', () => {
+    assert.deepEqual(L.surligner('Ets X.Y.Z. Négoce', 'xyz'), [{ texte: 'Ets ', fort: false }, { texte: 'X.Y.Z', fort: true }, { texte: '. Négoce', fort: false }]);
+    assert.deepEqual(L.surligner('XYZ Toiture', 'x.y.z.'), [{ texte: 'XYZ', fort: true }, { texte: ' Toiture', fort: false }]);
+    assert.deepEqual(L.surligner('Tuyau (gris)', 'zz('), [{ texte: 'Tuyau (gris)', fort: false }]);
+  });
   test('B3 lettres trouvées en gras', () => {
     const segs = L.surligner('Marie Durand', 'dur');
     assert.deepEqual(segs, [{ texte: 'Marie ', fort: false }, { texte: 'Dur', fort: true }, { texte: 'and', fort: false }]);

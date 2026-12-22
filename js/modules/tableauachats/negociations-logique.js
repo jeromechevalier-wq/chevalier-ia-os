@@ -4,6 +4,7 @@
 // Règles de Jérôme : un seul tableau, les lignes fermées restent avec leur état (filtre État réglé au départ sur « en cours », pas de bouton Archives) ; tri de départ « En jeu
 // au dernier prix », du plus gros au plus petit, une ligne sans montant va en bas et dit pourquoi ; trois lignes au plus par cellule de texte (on n'enlève jamais le texte :
 // l'export et la base gardent tout) ; les fournisseurs sont des lettres A, B, C… (légende) ; une donnée manquante est dite, jamais une case vide ni une ligne cachée.
+import { correspondSaisie, exact } from '../crm/recherche-texte.js';
 import { formater } from '../achatscommun/formats-prix.js';
 import { arrondiSurcout } from '../achatscommun/ecarts.js';
 import { eurosCalcul, moisLibelle } from '../achatscommun/calcul-surcout.js';
@@ -219,12 +220,10 @@ const jourDansBornes = (j, du, au) => {
 /** Les lignes qui passent les critères (la recherche et chaque filtre de la fenêtre « Filtres »). `lettres` : Map fournisseur → { lettre } (pour la recherche par lettre). */
 export function filtrerNegociations(lignes, criteres, lettres = new Map()) {
   const c = { ...CRITERES_VIDES, ...(criteres ?? {}) };
-  const q = sansAccents(c.recherche);
-  const a = sansAccents(c.article);
   return (lignes ?? []).filter((l) => {
     const lettre = lettres.get(l.fournisseur_id)?.lettre ?? '';
-    if (q && !sansAccents(`${nomArticle(l)} ${l.reference_fournisseur ?? ''} ${l.fournisseur} ${lettre}${l.facture_origine_id ? ` facture ${numeroFacture(l.facture_origine_numero)}` : ''}`).includes(q)) return false;
-    if (a && !sansAccents(`${nomArticle(l)} ${l.reference_fournisseur ?? ''}`).includes(a)) return false;
+    if (!correspondSaisie(c.recherche, [nomArticle(l), exact(l.reference_fournisseur), l.fournisseur, exact(lettre), l.facture_origine_id ? exact(`facture ${numeroFacture(l.facture_origine_numero)}`) : null], { phrase: true })) return false;
+    if (!correspondSaisie(c.article, [nomArticle(l), exact(l.reference_fournisseur)], { phrase: true })) return false;
     if (c.fournisseurs.length && !c.fournisseurs.includes(l.fournisseur_id)) return false;
     if (c.etats.length && !c.etats.includes(l.etat_discussion)) return false;
     if (!jourDansBornes(l.depuis, c.depuisDu, c.depuisAu)) return false;

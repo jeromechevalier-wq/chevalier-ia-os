@@ -1,6 +1,7 @@
 // Gabarit « Historique » (H1, 17/12/2026, dessins validés par Jérôme) : la LOGIQUE PURE, testée sans navigateur (tests/historique-gabarit-logique.test.js).
 // Aucun mot d'un module ici : grouper par jour, titre du jour, filtrer (recherche + cases : « ou » dans un filtre, « et » entre filtres), compteur, pages réunies sans doublon.
 // Aucune horloge, aucun réseau. Les dates arrivent du serveur en texte « AAAA-MM-JJ HH:MM » (heure de Paris) : jamais de `toISOString` (décalage d'un jour).
+import { correspondSaisie } from '../modules/crm/recherche-texte.js';
 
 const JOURS = Object.freeze(['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi']);
 const MOIS = Object.freeze(['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre']);
@@ -49,9 +50,8 @@ export const filtreActif = ({ recherche = '', choix = {} } = {}) => cleTexte(rec
  * Rien de coché = tout. `filtres` : [{ cle, garde }].
  */
 export function filtrerEntrees(entrees, { recherche = '', choix = {} } = {}, { texteRecherche = () => '', filtres = [] } = {}) {
-  const cle = cleTexte(recherche);
   const actifs = (filtres ?? []).filter((f) => Array.isArray(choix?.[f.cle]) && choix[f.cle].length);
-  return (entrees ?? []).filter((e) => (!cle || cleTexte(texteRecherche(e)).includes(cle)) && actifs.every((f) => f.garde(e, choix[f.cle])));
+  return (entrees ?? []).filter((e) => correspondSaisie(recherche, [texteRecherche(e)], { phrase: true }) && actifs.every((f) => f.garde(e, choix[f.cle])));
 }
 
 /** Les pages réunies, dans l'ordre, sans doublon (par `id`). */

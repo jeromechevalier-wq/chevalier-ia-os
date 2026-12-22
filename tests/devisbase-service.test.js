@@ -763,6 +763,9 @@ describe('S13 familles', () => {
     const like = base.journal.find((j) => j.sql.includes('ilike'));
     assert.ok(like.valeurs.includes('%100\\%\\_%'), JSON.stringify(like.valeurs));
     assert.ok(base.journal.filter((j) => j.sql.startsWith('select "id", "libelle"')).every((j) => /order by "libelle_normalise" asc, "id" asc/.test(j.sql)));
+    // 22/12/2026 : un sigle se trouve avec ou sans ses points, par la liste exacte des libellés (base/filtre-texte.js).
+    const sigles = service({ base: fausseBase({ articles: [articleDe(A1, { libelle: 'Colle X.Y.Z. grise, "sac"', code: null }), articleDe(uuid(12), { libelle: 'Colle XYZ', code: null }), articleDe(uuid(13), { libelle: 'Sable', code: null })] }) });
+    for (const recherche of ['xyz', 'X.Y.Z.', 'colle x. y. z.']) assert.deepEqual((await sigles.executer({ action: 'lister_articles', recherche })).articles.map((x) => x.id).sort(), [A1, uuid(12)].sort(), recherche);
     assert.ok((await executer({ action: 'lister_articles', limite: 501 })).erreurs.limite);
     assert.ok((await executer({ action: 'lister_articles', actif: 'oui' })).erreurs.actif);
     r = await executer({ action: 'lister_unites' });
@@ -2057,7 +2060,7 @@ describe('S21 prix réels (PR 5-2)', () => {
     const { executer } = service({ base: b });
     const r = await executer({ action: 'lister_references', recherche: 'ciment' });
     assert.deepEqual(r, { ok: true, references: [{ id: R1, nom: 'Ciment 25 kg', uniteReference: 'sac', actif: true }] });
-    const sql = b.journal.find((j) => j.sql.includes('from public."articles_reference"'));
+    const sql = b.journal.find((j) => j.sql.includes('from public."articles_reference"') && j.sql.includes('ilike')); // avant elle : les noms seuls (base/filtre-texte.js)
     assert.match(sql.sql, /"actif" is true and "nom"::text ilike \$1 order by "nom_normalise" asc, "id" asc limit/);
     assert.equal(sql.valeurs.at(-2), 20);
     assert.equal((await executer({ action: 'lister_references' })).references.length, 2, 'le désactivé ne se propose pas');

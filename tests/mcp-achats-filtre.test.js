@@ -166,6 +166,15 @@ describe('Tri des outils par module (reglages_maison/ecran, champ « modules »)
     for (const n of rl.data.outils) assert.ok(n === 'qui_suis_je' || OUTILS_ACHATS.find((o) => o.nom === n).profils.includes('lecture'), n);
   });
 
+  test('SV-12 completer_siren_fournisseur_achat : proposé aux profils d’écriture, absent et refusé au profil lecture', async () => {
+    for (const profil of ['ecriture', 'complet']) assert.ok(noms(await (await demarrer({ ecran: { modules: MODULES_ACHATS }, profil })).lister()).includes('completer_siren_fournisseur_achat'), profil);
+    const lecture = await demarrer({ ecran: { modules: MODULES_ACHATS }, profil: 'lecture' });
+    assert.ok(!noms(await lecture.lister()).includes('completer_siren_fournisseur_achat'));
+    const r = await lecture.appeler('completer_siren_fournisseur_achat', { fournisseurId: '00000000-0000-4000-8000-000000000001', siren: '1'.repeat(9) });
+    assert.equal(r.isError, true);
+    assert.match(r.texte, /Tool completer_siren_fournisseur_achat not found/);
+  });
+
   test('A2 creer_agence_achat : proposé au profil écriture, absent et refusé au profil lecture', async () => {
     const ecriture = await demarrer({ ecran: { modules: MODULES_ACHATS }, profil: 'ecriture' });
     assert.ok(noms(await ecriture.lister()).includes('creer_agence_achat'));

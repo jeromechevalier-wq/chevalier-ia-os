@@ -2,6 +2,7 @@
 // Il répond à « qui sont mes fournisseurs et leurs agences, combien de factures, combien dépensé, dernière facture » à partir des vues de la migration 030 :
 // v_td_fournisseurs_fiches (TOUS les fournisseurs enregistrés, même sans facture), v_td_fournisseurs_agences (agences hors fusion) et
 // v_td_fournisseurs_factures (factures ACCEPTÉES, un avoir en négatif). Le filtre du haut (Période, Chantier) choisit les FACTURES ; les fiches et les agences restent toutes listées.
+import { correspondSaisie, exact } from '../crm/recherche-texte.js';
 import { normaliser } from './filtrage.js';
 import { nombre } from './formats.js';
 import { enLigneAchat, filtrerAchats, regrouperAchats } from './lignes.js';
@@ -74,10 +75,9 @@ export function tableauFournisseurs(fiches, factures) {
 
 /** Recherche libre sur le nom et le SIREN (sans casse ni accents ; tous les mots doivent s'y trouver ; les espaces d'un SIREN ne comptent pas). */
 export function chercherFournisseurs(lignes, recherche) {
-  const mots = normaliser(recherche).split(' ').filter(Boolean)
-  if (mots.length === 0) return lignes
+  if (!normaliser(recherche)) return lignes
   const colle = normaliser(recherche).replace(/ /g, '')
-  return lignes.filter((l) => { const foin = normaliser(`${l.nom} ${l.siren}`); return mots.every((m) => foin.includes(m)) || (/^\d+$/.test(colle) && l.siren.includes(colle)) })
+  return lignes.filter((l) => correspondSaisie(recherche, [l.nom, exact(l.siren)]) || (/^\d+$/.test(colle) && l.siren.includes(colle)))
 }
 
 /** Résumé au-dessus du tableau : nombre de fournisseurs, combien ont au moins une facture acceptée sur la sélection, nombre de factures et total. */

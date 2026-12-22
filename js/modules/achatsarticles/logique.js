@@ -5,6 +5,7 @@
 //   prix par unité de référence = prix par unité du fournisseur × coefficient
 //   donc coefficient = nombre d'unités DU FOURNISSEUR contenues dans UNE unité de référence.
 //   Exemple : référence « sac de 25 kg », fournisseur « sac de 35 kg » : coefficient = 25/35 ≈ 0,714 (et NON 1,4). À 100 € le sac de 35 kg : 71,43 €.
+import { correspondSaisie, exact } from '../crm/recherche-texte.js'
 import { normaliser, dateFr, euros, nombreFr } from './formats.js'
 import { libelleAchete } from '../achatscommun/periode.js'
 import { erreurUnite, normaliserUnite } from '../achatscommun/unite-achat.js'
@@ -365,29 +366,16 @@ export function triApresClicColonneArticle(tri, critere) {
 /** Filtres combinés (« ou » dans un groupe, « et » entre groupes ; rien de coché = tout) et recherche sans accents ni casse, mot par mot. Un espace au début de la saisie force le premier mot à commencer un mot du texte, un espace à la fin force le dernier mot à finir un mot du texte (les deux = mot entier) ; la ponctuation sépare les mots. */
 export function filtrerArticles(liste, criteres) {
   const c = criteresPropres(criteres)
-  const mots = normaliser(c.recherche).split(/\s+/).filter(Boolean)
-  const debut = /^\s/.test(c.recherche) && mots.length > 0
-  const fin = /\s$/.test(c.recherche) && mots.length > 0
-  const bornes = debut || fin
-  const article = normaliser(c.article)
   return liste.filter((x) => {
     if (c.etats?.length && !c.etats.includes(x.etat)) return false
     if (c.fournisseurs?.length && !c.fournisseurs.includes(x.fournisseur)) return false
     // A39 : colonne « Article du fournisseur » (désignation, référence, unité) et colonne « Dernier prix HT ».
-    if (article && !normaliser(`${x.article.designation} ${x.article.nom_court ?? ''} ${x.article.reference ?? ''} ${x.article.unite ?? ''}`).includes(article)) return false
+    if (!correspondSaisie(c.article, [x.article.designation, x.article.nom_court, exact(x.article.reference), exact(x.article.unite)], { phrase: true })) return false
     if (!prixDansBornes(x.stats.dernierPrix, c)) return false
     // A75 : classes « Poids € » et colonne « Acheté (12 mois) ».
     if (!passeClasse(x, c)) return false
     if (bornesAchete(c) && !acheteDansBornes(x.poids?.achete ?? null, c)) return false
-    if (!mots.length) return true
-    const texte = normaliser(`${x.fournisseur} ${x.article.fournisseurs?.nom_court ?? ''} ${x.article.designation} ${x.article.nom_court ?? ''} ${x.article.reference ?? ''} ${x.article.unite ?? ''} ${x.reference?.nom ?? ''}`)
-    if (!bornes) return mots.every((m) => texte.includes(m))
-    const mn = ` ${normaliserNom(texte)} `
-    return mots.every((m, i) => {
-      const n = normaliserNom(m)
-      if (!n) return true
-      return mn.includes(`${debut && i === 0 ? ' ' : ''}${n}${fin && i === mots.length - 1 ? ' ' : ''}`)
-    })
+    return correspondSaisie(c.recherche, [x.fournisseur, x.article.fournisseurs?.nom_court, x.article.designation, x.article.nom_court, exact(x.article.reference), exact(x.article.unite), x.reference?.nom], { bornes: true })
   })
 }
 export const fournisseursDe = (liste) =>
@@ -530,10 +518,9 @@ export function lignesAssociations(liste, c, tri, valeurSurcout = () => null) {
   const texte = (a, b) => normaliser(a).localeCompare(normaliser(b), 'fr')
   const departage = (a, b) => texte(a.nom, b.nom) || a.referenceId.localeCompare(b.referenceId)
   const lignes = (l) => l.articles.reduce((n, x) => n + x.stats.nbLignes, 0)
-  const article = normaliser(c.article)
   const tailles = c.tailles ?? []
   const garder = (l) => {
-    if (article && !normaliser(`${l.nom} ${l.references.join(' ')}`).includes(article)) return false
+    if (!correspondSaisie(c.article, [l.nom, ...l.references.map(exact)], { phrase: true })) return false
     if ((montantSaisi(c.prixDe) !== null || montantSaisi(c.prixA) !== null)
       && !l.articles.some((x) => prixDansBornes(prixRamene(x.stats.dernierPrix, x.rapprochement?.coefficient ?? null), c))) return false
     if (tailles.length && !tailles.includes(l.nb > 1 ? 'groupe' : 'seul')) return false

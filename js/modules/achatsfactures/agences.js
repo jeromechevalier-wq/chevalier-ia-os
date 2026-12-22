@@ -1,5 +1,6 @@
 // Logique pure des champs « Chantier » et « Agence du fournisseur » de l'écran Examiner (PR 8b, portée de l'appli BTP : lib/agences.ts) : aucun appel réseau.
-import { luhnValide, normaliser, sirenDe } from './controles.js';
+import { correspondSaisie, formesDeSaisie, motifSigle, sansPoints } from '../crm/recherche-texte.js';
+import { luhnValide, normaliser, sirenDe, siretValide } from './controles.js';
 import { libelleAgence } from './logique.js';
 
 export { libelleAgence }; // B1a : écrit dans logique.js (lu aussi par controles.js)
@@ -18,10 +19,7 @@ export function filtrerOptions(options, saisie) {
   const q = norm(saisie);
   const gardees = q.replace(/ /g, '').length < LETTRES_FILTRE
     ? options
-    : options.filter((o) => {
-      const texte = norm(`${o.libelle} ${o.detail ?? ''} ${o.recherche ?? ''}`);
-      return q.split(' ').every((m) => texte.includes(m));
-    });
+    : options.filter((o) => correspondSaisie(saisie, [o.libelle, o.detail, o.recherche], { separateurs: true }));
   return { options: gardees.slice(0, OPTIONS_MAX), tronque: gardees.length > OPTIONS_MAX };
 }
 
@@ -100,6 +98,12 @@ export function decouperSurligne(texteBrut, saisie) {
   });
   const marque = new Array(lettres.length).fill(false);
   for (const m of mots) for (let i = plat.indexOf(m); i >= 0; i = plat.indexOf(m, i + 1)) for (let k = i; k < i + m.length; k++) marque[origine[k]] = true;
+  // Un sigle (« xyz » dans « X.Y.Z. ») : surligné avec ses points et ses espaces.
+  const sansSigle = sansPoints(texte);
+  for (const m of new Set(formesDeSaisie(saisie).flatMap((f) => f.split(' ')))) {
+    const s = m.length >= 2 && !plat.includes(m) && sansSigle.includes(m) ? motifSigle(m).exec(plat) : null;
+    if (s) for (let k = s.index; k < s.index + s[0].length; k++) marque[origine[k]] = true;
+  }
   const segments = [];
   lettres.forEach((c, i) => {
     const dernier = segments[segments.length - 1];
@@ -162,22 +166,33 @@ export function agenceRetenue(f, agences, memeFournisseur = null) {
   return Array.isArray(agences) ? preselectionAgence(f?.extraction, agences, memeFournisseur) : null;
 }
 
+/**
+ * AG1a (22/12/2026) : le SIRET lu qui compte pour CHOISIR l'agence : 14 chiffres dont la clé de contrôle est juste, ou que porte une agence connue (la base ne contrôle pas la clé
+ * d'une agence) ; '' sinon. Un numéro impossible est une erreur de lecture : il ne dit rien de l'établissement, il est traité comme s'il n'avait pas été lu. La ligne
+ * « SIRET du fournisseur » des contrôles, elle, le dit toujours invalide. La Poste : ses SIRET sont acceptés par `siretValide`, donc jamais ignorés.
+ */
+export function siretPourAgence(extraction, agences) {
+  const lu = String(extraction?.fournisseur?.siret ?? '').replace(/\D/g, '');
+  if (lu.length !== 14) return '';
+  return siretValide(lu) || (agences ?? []).some((a) => a.siret === lu) ? lu : '';
+}
+
 /** La même règle que `preselectionAgence`, qui dit en plus PAR QUELLE règle (1 à 4) l'agence est trouvée : { id, regle } ou null. AD3 : le secours par le SIRET range la règle. */
 export function preselectionAgenceAvecRegle(extraction, agences, memeFournisseur = null) {
   const actives = agencesProposables(agences);
   const effective = (a) => { const e = agenceEffective(a, agences); return actives.some((x) => x.id === e.id) ? e : null; };
-  const siretLu = String(extraction?.fournisseur?.siret ?? '').replace(/\D/g, '');
+  const siretLu = siretPourAgence(extraction, agences); // 14 chiffres, ou '' (rien de lu, ou numéro impossible)
   const sirenLu = sirenDe(extraction);
 
   // 1. SIRET
-  if (siretLu.length === 14) {
+  if (siretLu) {
     const a = agences.find((x) => x.siret === siretLu);
     const e = a ? effective(a) : null;
     if (e) return { id: e.id, regle: 1 };
   }
   if (!sirenLu) return null;
-  // SIRET de 14 chiffres lu mais inconnu : le prix dépend de l'agence, on ne propose jamais une agence au SIRET différent (seules les agences sans SIRET restent possibles).
-  const duSiren = actives.filter((a) => sirenDeAgence(a) === sirenLu && !(siretLu.length === 14 && a.siret));
+  // Vrai SIRET lu mais inconnu : le prix dépend de l'agence, on ne propose jamais une agence au SIRET différent (seules les agences sans SIRET restent possibles).
+  const duSiren = actives.filter((a) => sirenDeAgence(a) === sirenLu && !(siretLu && a.siret));
 
   // 2. même SIREN + ville de l'adresse lue
   const adresseBrute = extraction?.fournisseur?.adresse ?? '';
@@ -197,7 +212,7 @@ export function preselectionAgenceAvecRegle(extraction, agences, memeFournisseur
     for (const f of dernieres) {
       const a = agences.find((x) => x.id === f.etablissement_id);
       const e = a ? effective(a) : null;
-      if (e && sirenDeAgence(e) === sirenLu && !(siretLu.length === 14 && e.siret)) return { id: e.id, regle: 4 };
+      if (e && sirenDeAgence(e) === sirenLu && !(siretLu && e.siret)) return { id: e.id, regle: 4 };
     }
   }
   // 5. vide
@@ -277,8 +292,7 @@ export function agenceParLeDepot(extraction, agences, { villesParSiret = null } 
   const rendu = (agence_id, raison, preuve) => ({ agence_id, raison, preuve });
   if (!actives.length) return rendu(null, 'fournisseur_sans_agence', preuveDepot);
   if (!depot) {
-    const siretLu = String(extraction?.fournisseur?.siret ?? '').replace(/\D/g, '');
-    const siret = siretLu.length === 14 ? siretLu : null;
+    const siret = siretPourAgence(extraction, toutes) || null;
     if (siret && (villesParSiret?.get?.(siret)?.size ?? 0) >= 2) return rendu(null, 'siret_plusieurs_villes', { siret });
     const t = preselectionAgenceAvecRegle(extraction, toutes, null);
     if (t && t.regle >= 1 && t.regle <= 3) return rendu(t.id, 'siret_secours', siret ? { regle: t.regle, siret } : { regle: t.regle });
@@ -347,12 +361,13 @@ export function repriseProposable(reprise, agences, chantiers, extraction = null
 }
 
 // ------------------------------------------------------------------ création d'une agence
-/** Ce que l'IA a lu sur la facture, pour pré-remplir la fenêtre « Créer l'agence » (le nom de l'agence est laissé vide : à choisir). */
+/** Ce que l'IA a lu sur la facture, pour pré-remplir la fenêtre « Créer l'agence » (le nom de l'agence est laissé vide : à choisir).
+ *  AG1a : un SIRET de 14 chiffres à la clé fausse n'est pas pré-rempli (on ne crée pas d'un clic une agence au numéro impossible) ; le SIREN et la ville restent. */
 export function champsAgenceDepuis(extraction) {
   const f = extraction?.fournisseur;
   const siret = String(f?.siret ?? '').replace(/\D/g, '');
   const siren = String(f?.siren ?? '').replace(/\D/g, '') || (siret.length === 14 ? siret.slice(0, 9) : '');
-  return { nom_fournisseur: String(f?.nom ?? '').trim(), siret, siren, nom_agence: '', ville: villeDeAdresse(f?.adresse) ?? '' };
+  return { nom_fournisseur: String(f?.nom ?? '').trim(), siret: siret.length === 14 ? siretPourAgence(extraction, []) : siret, siren, nom_agence: '', ville: villeDeAdresse(f?.adresse) ?? '' };
 }
 
 const chiffres = (v) => v.replace(/\D/g, '');

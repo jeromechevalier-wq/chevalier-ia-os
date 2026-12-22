@@ -2,6 +2,7 @@
 // Les posts viennent de Buffer (texte, statut, dates, chiffres : toujours lus, jamais copiés) ; le module ne garde que le classement de chaque post
 // (pilier, format, services ; clé = identifiant Buffer). Ici : fusion des deux, colonnes, filtres, tableau des statistiques, matrice pilier × format et contrôle éditorial
 // (source : fiche « Ligne éditoriale LinkedIn Chevalier IA » du second cerveau). Les jours et les heures se calculent à Paris (heure d'été et d'hiver).
+import { correspondSaisie } from '../crm/recherche-texte.js';
 import * as L from '../crm/logique.js';
 import * as R from './logique.js';
 
@@ -51,9 +52,8 @@ export const criteresVides = () => ({ recherche: '', piliers: [], formats: [], s
 /** Filtres combinés : « ou » dans un groupe, « et » entre groupes ; rien de coché = tout. La recherche porte sur le texte du post (sans tenir compte des accents ni des majuscules). */
 export function filtrerPosts(posts, criteres = {}) {
   const c = { ...criteresVides(), ...criteres };
-  const mot = L.normaliser(c.recherche || '').trim();
   return (posts || []).filter((p) => {
-    if (mot && !L.normaliser(p.texte || '').includes(mot)) return false;
+    if (!correspondSaisie(c.recherche, [p.texte], { phrase: true })) return false;
     if (c.piliers.length && !c.piliers.includes(p.classement?.pilier)) return false;
     if (c.formats.length && !c.formats.includes(p.classement?.format)) return false;
     if (c.services.length && !(p.classement?.services || []).some((s) => c.services.includes(s))) return false;

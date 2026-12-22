@@ -108,6 +108,12 @@ html body .examiner-bloc table.tableau-lignes tr.ligne-reperable:hover > td, htm
 html body .examiner-bloc table.tableau-lignes tr.ligne-reperable:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 html body .examiner-bloc table.tableau-lignes tr.repere-actif > td, html body .examiner-bloc table.tableau-lignes tr.repere-actif > th { background: var(--survol); font-weight: var(--poids-moyen); }
 html body .examiner-bloc table.tableau-lignes tr.repere-actif > td:first-child, html body .examiner-bloc table.tableau-lignes tr.repere-actif > th:first-child { box-shadow: inset 4px 0 0 var(--texte); }
+/* CAD : une case cliquable de la carte « La facture » (numéro, date, totaux) : mêmes signes qu'une rangée du tableau (curseur, fond au survol, liseré et gras quand elle est choisie) ; l'ombre déborde, la mise en page ne bouge pas. */
+.champ-reperable { cursor: pointer; border-radius: 1px; }
+.champ-reperable:hover { background: var(--survol); box-shadow: 0 0 0 6px var(--survol); }
+.champ-reperable:focus-visible { outline: 2px solid var(--accent); outline-offset: 6px; }
+.champ-reperable.repere-actif { background: var(--survol); box-shadow: 0 0 0 6px var(--survol), -4px 0 0 6px var(--texte); }
+.champ-reperable.repere-actif .valeur-lue { font-weight: var(--poids-moyen); }
 .repere-phrase { margin: var(--esp-2) 0 0; }
 .repere-phrase[hidden] { display: none; }
 /* La désignation n'est jamais coupée (décision du 16/12) ; l'étiquette « Article » la suit sur sa dernière ligne, les mentions viennent après. */

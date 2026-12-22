@@ -2,7 +2,7 @@
 // dans la MÊME transaction que les lignes, en UN appel par facture. Table `factures_reperes` (migration 127) : jamais de texte du PDF, jamais de montant.
 // Le code marche SANS la migration : avant d'écrire, il demande à la base si la table existe (réponse jamais gardée) ; absente = aucun repère, aucune erreur.
 // Un repère est un confort : une erreur d'écriture des repères n'annule JAMAIS la lecture d'une facture (point de reprise : on revient avant l'appel, la lecture reste).
-import { repererFacture } from './lecture-factures/reperes.js';
+import { repererFacture, NATURES_CHAMPS } from './lecture-factures/reperes.js';
 import { MOTIF_ECO } from './lecture-factures/eco-contribution.js';
 
 /** Le plafond de la fonction de la base (une liste plus longue y est refusée). */
@@ -15,14 +15,22 @@ export const SQL_REPERES = Object.freeze({
   retour_point: 'rollback to savepoint reperes_factures',
   noter: 'select public.factures_noter_reperes($1::uuid, $2::jsonb, $3::boolean) as r',
   // Les positions des éco-contributions de la facture ($2 = MOTIF_ECO) : leur cadre de ligne n'est jamais rangé.
-  // Les natures que la BASE connaît (liste fermée de 127, complétée par 133 « facture » et 153 « bon_entier ») : une nature inconnue ferait refuser TOUT l'appel (L11, filtre général).
+  // Les natures que la BASE connaît (liste fermée de 127, complétée par 133 « facture », 153 « bon_entier » et 154 : la date et les totaux) : une nature inconnue ferait refuser TOUT l'appel (L11, filtre général).
   natures_connues: 'select public.liste_factures_natures_reperes() as natures',
   positions_eco: 'select d."position"::int as "position" from public.lignes_facture_detail d where d.facture_id = $1::uuid and not d.ajoutee_a_la_main and d.valeur_lue_designation ~* $2::text',
 });
 
 /** La nature du cadre du numéro de la facture (migration 133). Elle ne compte jamais dans « la facture a des repères » : les passages et le garde-fou l'ignorent. */
 export const NATURE_FACTURE = 'facture';
-/** Les natures de la migration 127 : toute base qui a la table les connaît (aucune question à la base pour elles). Les autres (« facture » de 133, « bon_entier » de 153) se demandent. */
+/**
+ * CAD (22/12/2026, migration 154) : les natures d'EN-TÊTE (le numéro, la date, les totaux), toutes rattachées à la première ligne lue. LE filtre partagé : aucune ne compte jamais dans
+ * « la facture a des repères » (passages, garde-fou, « rien de sûr »). La même liste, écrite en dur, est dans les requêtes du lot (`LISTE_ENTETE_SQL`).
+ */
+export const NATURES_ENTETE = Object.freeze([NATURE_FACTURE, ...NATURES_CHAMPS]);
+export const estNatureEntete = (nature) => NATURES_ENTETE.includes(nature);
+/** Cette liste fermée, pour une requête (valeurs du code seulement, jamais une chaîne venue d'ailleurs) : `nature not in (…)`. */
+export const LISTE_ENTETE_SQL = NATURES_ENTETE.map((x) => `'${x}'`).join(', ');
+/** Les natures de la migration 127 : toute base qui a la table les connaît (aucune question à la base pour elles). Les autres (« facture » de 133, « bon_entier » de 153, la date et les totaux de 154) se demandent. */
 export const NATURES_DE_127 = Object.freeze(['ligne', 'bl', 'chantier']);
 /**
  * L11 : les natures que la base connaît, lues UNE fois (Set), ou null si la réponse est illisible (alors seules celles de 127 passent). Une question en panne remonte à l'appelant
@@ -36,8 +44,8 @@ export async function naturesConnues(cx) {
 export const natureRangeable = (nature, connues) => NATURES_DE_127.includes(nature) || Boolean(connues?.has(nature));
 /** L11 : faut-il demander à la base ses natures avant d'écrire cette liste ? Seulement si elle porte une nature hors de 127. */
 export const demanderNatures = (liste) => Array.isArray(liste) && liste.some((c) => !NATURES_DE_127.includes(c?.nature));
-/** Les cadres hors numéro de facture : ce qui dit si une facture est « repérée ». */
-export const sansCadreDeNumero = (liste) => (Array.isArray(liste) ? liste.filter((c) => c?.nature !== NATURE_FACTURE) : []);
+/** Les cadres hors en-tête (numéro, date, totaux) : ce qui dit si une facture est « repérée ». */
+export const sansCadresDEntete = (liste) => (Array.isArray(liste) ? liste.filter((c) => !estNatureEntete(c?.nature)) : []);
 
 /** La table des repères existe-t-elle ? (une requête, jamais gardée en mémoire). */
 export async function facturesReperesInstalles(cx) {
@@ -49,7 +57,7 @@ export async function facturesReperesInstalles(cx) {
  * LE point commun de toutes les voies (lecture neuve, relectures, rattrapage d'une facture, lot ; code comme IA) : le cadre de nature « ligne » d'une éco-contribution est retiré ICI, juste avant l'écriture
  * (le repérage, lui, connaît toujours la ligne : elle sert à reconnaître les rangées). Les cadres de bon et de chantier restent, même si la première ligne du bon est une éco-contribution.
  * Le cadre du NUMÉRO de la facture (nature « facture ») reste aussi, même rattaché à une éco-contribution. Filtre GÉNÉRAL (L11) : toute nature que la base ne connaît pas (« facture » sans la
- * migration 133, « bon_entier » sans la 153, une nature inconnue) est retirée ICI, dans le point de reprise, avant l'appel (la fonction de la base refuserait toute la liste et ferait perdre
+ * migration 133, « bon_entier » sans la 153, la date et les totaux sans la 154, une nature inconnue) est retirée ICI, dans le point de reprise, avant l'appel (la fonction de la base refuserait toute la liste et ferait perdre
  * les autres cadres). La liste de la base n'est lue qu'UNE fois, et seulement si la liste porte une nature hors de celles de 127.
  * `remplacer` : archive d'abord tous les repères actifs de la facture (lignes remplacées, relecture à fond, rattrapage « refaire »). Rien n'est demandé à la base si la liste est vide et que rien n'est à remplacer.
  */

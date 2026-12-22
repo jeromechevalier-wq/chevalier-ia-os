@@ -11,6 +11,7 @@
 // - Le code d'un article est facultatif ; l'unicité se compare sans accents ni casse, parmi les articles ACTIFS seulement.
 //   Réactiver un article dont le code est pris par un article actif est refusé avec un message qui dit quoi faire.
 // - Plus de 2 décimales dans un prix : refusé (message) plutôt qu'arrondi en silence.
+import { correspondSaisie, exact } from '../crm/recherche-texte.js';
 import {
   ecritureCreer, ecritureModifier, MARQUES_CREATION, MARQUES_MODIFICATION, normaliser, normaliserNom, nettoyerEspaces,
 } from '../crm/logique.js';
@@ -398,15 +399,12 @@ export function avecCalculOuvrage(articles, toutes, reglages) {
  */
 export function filtrerArticles(articles, { recherche = '', statut = 'actifs', type = '', familleId = '', familles = FAMILLES_PAR_DEFAUT } = {}) {
   const idsFamille = familleId && familleId !== 'sans_famille' ? idsAvecSousFamilles(familles, familleId) : null;
-  const mots = normaliser(recherche).split(/\s+/).filter(Boolean);
   const gardes = (articles ?? []).filter((a) => {
     if (statut === 'actifs' && a.actif === false) return false;
     if (statut === 'desactives' && a.actif !== false) return false;
     if (type === 'non_classe' ? !!a.type : (type && a.type !== type)) return false;
     if (familleId === 'sans_famille' ? !!familleEffective(a) : (idsFamille && !idsFamille.includes(familleEffective(a)))) return false;
-    if (!mots.length) return true;
-    const cible = normaliser(`${a.code ?? ''} ${a.libelle ?? ''} ${a.reference ?? ''} ${a.marque ?? ''}`);
-    return mots.every((m) => cible.includes(m));
+    return correspondSaisie(recherche, [exact(a.code), a.libelle, exact(a.reference), a.marque]);
   });
   return gardes.sort((a, b) => normaliser(a.libelle).localeCompare(normaliser(b.libelle), 'fr') || String(a.id).localeCompare(String(b.id)));
 }

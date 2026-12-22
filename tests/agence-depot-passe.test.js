@@ -154,6 +154,16 @@ describe('AD3 : la passe de l’agence trouvée', () => {
     assert.match(source, /async function proposerAgences\(config\) \{\n\s*try \{ await passeAgences\.passer\(config\); \} catch/);
   });
 
+  test('AG1a AG-8 SIRET lu à la clé fausse, sans dépôt : la passe range « siret_secours », preuve { regle: 3 } sans siret, même vu avec deux villes ; preuve acceptée par la porte (152)', async () => {
+    const faux = SIRET.slice(0, 13) + String((+SIRET[13] + 1) % 10);
+    const autres = [facture(10, { decision: 'accepter', extraction: { depot: depot('04000', 'Ville A'), fournisseur: { siret: faux } } }), facture(11, { decision: 'accepter', extraction: { depot: depot('04100', 'Ville B'), fournisseur: { siret: faux } } })];
+    const b = fausseBase({ factures: [...autres, facture(1, { extraction: { depot: null, fournisseur: { siret: faux } } })], agences: [AGENCES[0]] });
+    await creerPasseAgences({ acces: b.acces, robot: ROBOT, journal: () => {} }).passer({});
+    assert.deepEqual(b.props.map((x) => [x.facture_id, x.agence_id, x.raison, x.preuve]), [[fid(1), A1, 'siret_secours', { regle: 3 }]]);
+    // La porte : le siret n'est obligatoire que pour la règle 1.
+    assert.match(lire('outils/base/migrations/152_agence_depot_suite.sql').replace(/\s+/g, ' '), /\(p_preuve ->> 'regle'\) <> '1' and coalesce\(jsonb_typeof\(p_preuve -> 'siret'\), 'null'\) = 'null'/);
+  });
+
   test('AD3-7 D5 : les villes par SIRET sont lues en UNE requête par passage, seulement quand une facture sans dépôt porte un SIRET', async () => {
     const autres = [facture(10, { extraction: { depot: depot('04000', 'Ville A'), fournisseur: { siret: SIRET } } }), facture(11, { decision: 'accepter', extraction: { depot: depot('04100', 'Ville B'), fournisseur: { siret: SIRET } } })];
     const b = fausseBase({ factures: [...autres, facture(1, { extraction: { depot: null, fournisseur: { siret: SIRET } } }), facture(2, { extraction: { depot: null, fournisseur: { siret: SIRET } } })], agences: AGENCES });

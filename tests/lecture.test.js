@@ -43,8 +43,10 @@ describe('Copie partagée de logique.js (test 12)', () => {
   });
   test('logique.js ne dépend d’aucune API de navigateur ni de Firebase (elle s’exécute telle quelle sous Node)', () => {
     const t = readFileSync(join(RACINE, 'js/modules/crm/logique.js'), 'utf8');
-    assert.doesNotMatch(t, /^import /m);
-    assert.doesNotMatch(t, /\b(window|document|localStorage|navigator)\b\./);
+    assert.deepEqual(t.match(/^import .*$/gm)?.map((l) => /from '(.+)'/.exec(l)[1]), ['./recherche-texte.js'], 'seulement la comparaison commune des recherches');
+    const r = readFileSync(join(RACINE, 'js/modules/crm/recherche-texte.js'), 'utf8');
+    assert.doesNotMatch(r, /^import /m);
+    for (const x of [t, r]) assert.doesNotMatch(x, /\b(window|document|localStorage|navigator)\b\./);
   });
 });
 

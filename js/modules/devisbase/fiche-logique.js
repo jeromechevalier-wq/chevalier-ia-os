@@ -5,6 +5,7 @@
 // pendant la saisie. Décision prise seul (nuit) : l'aperçu appelle prixVenteArticle de Devis 0.1.0, le MÊME fichier que le serveur importe (copie partagée
 // functions/partage/devis-ouvrages.js) : aucune règle recopiée ; le prix affiché dans la liste reste celui que le service rend.
 // Imports permis depuis Devis 0.1.0 (fichiers purs) : ouvrages.js, articles.js, familles.js. À déplacer dans un dossier commun quand Devis 0.1.0 sera retiré.
+import { correspondSaisie } from '../crm/recherche-texte.js';
 import { prixVenteArticle } from '../devis/ouvrages.js';
 import { lireNombre, LIMITES } from '../devis/articles.js';
 import { cheminFamille } from '../devis/familles.js';
@@ -101,7 +102,7 @@ export function libelleFamille(familles, id) {
  */
 export function groupesFamilles(familles, saisie = '', actuelle = '') {
   const liste = familles ?? [];
-  const mots = normaliserNom(saisie).split(' ').filter(Boolean);
+  const vide = normaliserNom(saisie) === '';
   const garde = (f) => f.actif !== false || f.id === actuelle;
   const groupes = [];
   for (const haut of liste.filter((f) => !f.parentId)) {
@@ -109,8 +110,8 @@ export function groupesFamilles(familles, saisie = '', actuelle = '') {
     const enfants = liste.filter((e) => e.parentId === haut.id && (haut.actif !== false ? garde(e) : e.id === actuelle));
     const membres = [...(garde(haut) ? [haut] : []), ...enfants];
     const resultats = membres.map((f) => ({ id: f.id, libelle: libelleFamille(liste, f.id) }))
-      .filter((r) => { const n = normaliserNom(r.libelle); return mots.every((m) => n.includes(m)); })
-      .map((r) => ({ ...r, segments: mots.length ? surligner(r.libelle, saisie) : null }));
+      .filter((r) => correspondSaisie(saisie, [r.libelle]))
+      .map((r) => ({ ...r, segments: vide ? null : surligner(r.libelle, saisie) }));
     if (resultats.length) groupes.push({ titre: haut.nom, resultats });
   }
   return groupes;

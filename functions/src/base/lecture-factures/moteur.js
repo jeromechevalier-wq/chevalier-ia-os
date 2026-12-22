@@ -670,7 +670,7 @@ async function lireUneFacture({ fichier, modele, modeleSecours, delais, client, 
   if (regleScan) {
     const r = await relireUnScan({ regle: regleScan, premiere: forme, commun, delais, ecoule: Date.now() - debutLecture, espace, regles });
     if (r.forme) { forme = r.forme; jsonLu = r.json; regleLue = regleScan; }
-    if (r.avertissement) avertissements.push(r.avertissement);
+    avertissements.push(...(r.avertissements ?? []));
   }
   if (convertirLignesTtc(forme)) avertissements.push('lignes_lues_en_ttc');
   // Un PDF texte sans SIRET ni SIREN du fournisseur et AVEC une image en première page (ou image non détectable) : le modèle qui lit les images regarde l'en-tête. Jamais si le secours a déjà lu le fichier.
@@ -693,7 +693,7 @@ const CLES_DU_MOTEUR = new Set(['lecture', 'regle_fournisseur', 'avertissements'
   // clés sensibles de l'identité et du paiement (relecture Fable du 22/12/2026) : jamais données par une règle
   'inversion', 'fournisseur_doute', 'fournisseur_ecarte', 'iban', 'depot', 'relecture', 'fournisseur', 'destinataire', 'numero', 'date_facture', 'echeance', 'montant_ht', 'montant_tva', 'montant_ttc']);
 /** Les codes d'avertissement que le moteur pose LUI-MÊME : une règle ne peut jamais les laisser donner par l'IA (`avertissementsIa`). */
-const CODES_DU_MOTEUR = new Set(['relecture_scan_non_retenue', 'relecture_scan_impossible', 'relecture_scan_autre_numero', 'somme_lignes_differente_ht', 'lignes_lues_en_ttc', 'remise_a_verifier',
+const CODES_DU_MOTEUR = new Set(['relecture_scan_non_retenue', 'relecture_scan_impossible', 'relecture_scan_autre_numero', 'relecture_scan_avoir', 'somme_lignes_differente_ht', 'lignes_lues_en_ttc', 'remise_a_verifier',
   'pages_non_lues', 'pages_non_reconnues', 'lecture_par_code_impossible', 'lecture_par_code_incomplete', 'documents_non_saisis', 'bl_a_verifier', 'bl_ambigu', 'bl_pdf_sans_ligne',
   'taux_tva_multiples', 'iban_base_indisponible', 'iban_non_reconnu', 'identifiants_differents', 'identite_client_inconnue', 'identite_completee_par_image', 'adresse_lue_sur_image',
   'iban_lu_sur_image', 'fournisseur_destinataire_inverses', 'fournisseur_est_le_client', 'fournisseur_nom_du_client', 'fournisseur_egal_destinataire', 'tva_cle_incorrecte',
@@ -732,13 +732,36 @@ export function regleDuScanLu(forme, regles = REGLES_FOURNISSEURS) {
 export const RELECTURE_SCAN_MIN_MS = 30_000;
 const memeEntete = (a, b) => a.type_document === b.type_document && a.numero === b.numero && a.date_facture === b.date_facture && a.montant_ht !== null && b.montant_ht !== null && a.montant_ttc !== null && b.montant_ttc !== null
   && centimes(a.montant_ht) === centimes(b.montant_ht) && centimes(a.montant_ttc) === centimes(b.montant_ttc);
+/** Le même en-tête, le type mis à part ; la TVA aussi doit être la même quand les deux lectures la donnent. */
+const memeEnteteSaufType = (a, b) => memeEntete({ ...a, type_document: b.type_document }, b) && (a.montant_tva === null || b.montant_tva === null || centimes(a.montant_tva) === centimes(b.montant_tva));
+
+/** La règle prouve-t-elle, sur la réponse BRUTE de la relecture, que le document est un avoir (`regle.prouveAvoir`) ? Tout sauf `true` (absent, faux, exception) : pas de preuve. */
+function avoirProuve(regle, json) {
+  try { return typeof regle.prouveAvoir === 'function' && regle.prouveAvoir(json) === true; } catch { return false; }
+}
+
+/**
+ * Les lignes d'un avoir PROUVÉ, rendues en négatif par l'IA : la base range des montants positifs, le signe vient du type. Aucun montant négatif : la réponse telle quelle. Des négatifs sans aucun
+ * positif (les zéros et les absents ne comptent pas) : une COPIE aux lignes en valeur absolue (montant, quantité, prix). Des signes mêlés : null (on ne devine pas). Les totaux ne sont jamais touchés.
+ */
+function lignesAvoirPositives(json) {
+  const lignes = Array.isArray(json.lignes) ? json.lignes : [];
+  const montants = lignes.map((x) => nombreSur(x?.total_ht ?? x?.montant_ht)).filter((n) => n !== null);
+  if (!montants.some((n) => n < 0)) return json;
+  if (montants.some((n) => n > 0)) return null;
+  const CHAMPS = ['total_ht', 'montant_ht', 'quantite', 'prix_unitaire_ht', 'prix_brut_ht', 'prix_catalogue_ht'];
+  return { ...json, lignes: lignes.map((x) => (x && typeof x === 'object' ? { ...x, ...Object.fromEntries(CHAMPS.filter((c) => nombreSur(x[c]) < 0).map((c) => [c, Math.abs(nombreSur(x[c]))])) } : x)) };
+}
 
 /**
  * La relecture UNIQUE d'un scan reconnu (voir `regleDuScanLu`), avec la consigne de sa règle, étape de coût distincte `lecture_regle`. Elle partage le délai d'un scan lu seul (`delais.seul`) avec la
  * première lecture : le temps total d'un scan ne dépasse jamais celui d'avant ; s'il reste moins de RELECTURE_SCAN_MIN_MS, pas de relecture. Sans délais (essais), pas de limite.
  * Gardée seulement si elle tombe juste (`juste`), avec le même fournisseur reconnu et, quand la première tombait juste, le même type, le même numéro, la même date et les mêmes HT et TTC.
- * Rend { forme, json, avertissement? } (gardée ; `relecture_scan_autre_numero` si son numéro diffère de celui de la première, qui ne tombait pas juste : un PDF à plusieurs documents est possible),
- * { avertissement: 'relecture_scan_non_retenue' } (les deux lectures se contredisent : alerte), { avertissement: 'relecture_scan_impossible' } (échec technique : réseau, refus, réponse coupée ou
+ * Une règle qui déclare `prouveAvoir(json)` (preuve IMPRIMÉE, recopiée par la relecture) permet en plus de passer de facture à AVOIR : seulement avec la preuve et, quand la première tombait juste, le
+ * même en-tête au type près (TVA comprise) ; SANS la preuve, ce passage est toujours refusé, même si la première ne tombait pas juste. Le type vient toujours du signe rendu par l'IA, jamais du code.
+ * Rend { forme, json, avertissements } (gardée ; `relecture_scan_autre_numero` si son numéro diffère de celui de la première, qui ne tombait pas juste : un PDF à plusieurs documents est possible ;
+ * `relecture_scan_avoir` si la preuve l'a fait passer de facture à avoir),
+ * { avertissements: ['relecture_scan_non_retenue'] } (les deux lectures se contredisent : alerte), { avertissements: ['relecture_scan_impossible'] } (échec technique : réseau, refus, réponse coupée ou
  * illisible ; la première lecture reste, simple mention), ou {} (pas lancée). Jamais d'erreur levée.
  */
 async function relireUnScan({ regle, premiere, commun, delais, ecoule, espace, regles }) {
@@ -750,13 +773,27 @@ async function relireUnScan({ regle, premiere, commun, delais, ecoule, espace, r
   }
   try {
     const { json } = await lireAvecSecours({ ...commun, delais: d, consigne: consigneAvec(regle), modele: null, juger: () => true, etape: 'lecture_regle' });
-    if (!json || json === COUPEE) return { avertissement: 'relecture_scan_impossible' };
-    const forme = mettreEnForme(json, { espace });
-    const bonne = !lectureVide(forme) && juste(forme) && regleDuScanLu(forme, regles) === regle && (!juste(premiere) || memeEntete(premiere.scan, forme.scan));
-    if (!bonne) return { avertissement: 'relecture_scan_non_retenue' };
-    return premiere.scan.numero && forme.scan.numero !== premiere.scan.numero ? { forme, json, avertissement: 'relecture_scan_autre_numero' } : { forme, json };
+    if (!json || json === COUPEE) return { avertissements: ['relecture_scan_impossible'] };
+    const nonRetenue = { avertissements: ['relecture_scan_non_retenue'] };
+    const preuve = avoirProuve(regle, json);
+    let retenu = json;
+    let forme = mettreEnForme(json, { espace });
+    if (preuve && forme.scan.type_document === 'avoir') {
+      retenu = lignesAvoirPositives(json);
+      if (!retenu) return nonRetenue;
+      if (retenu !== json) forme = mettreEnForme(retenu, { espace });
+    }
+    const passeEnAvoir = premiere.scan.type_document === 'facture' && forme.scan.type_document === 'avoir';
+    const memeDocument = memeEntete(premiere.scan, forme.scan) || (passeEnAvoir && preuve && memeEnteteSaufType(premiere.scan, forme.scan));
+    const sansPreuve = passeEnAvoir && Boolean(regle.prouveAvoir) && !preuve;
+    const bonne = !lectureVide(forme) && juste(forme) && regleDuScanLu(forme, regles) === regle && (!juste(premiere) || memeDocument) && !sansPreuve;
+    if (!bonne) return nonRetenue;
+    const avertissements = [];
+    if (premiere.scan.numero && forme.scan.numero !== premiere.scan.numero) avertissements.push('relecture_scan_autre_numero');
+    if (passeEnAvoir && preuve) avertissements.push('relecture_scan_avoir');
+    return { forme, json: retenu, avertissements };
   } catch {
-    return { avertissement: 'relecture_scan_impossible' };
+    return { avertissements: ['relecture_scan_impossible'] };
   }
 }
 

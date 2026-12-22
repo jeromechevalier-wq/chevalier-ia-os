@@ -763,9 +763,16 @@ export default {
           "ref": null
         },
         {
+          "code": "chantier_imprime",
+          "nom": "Chantier imprimé sous le bon",
+          "quoi": "Quand « Chantier : … » est imprimé sous le bon, c'est lui le chantier du bon, jamais la référence de commande du client.",
+          "depuis": "2026-12-22",
+          "ref": null
+        },
+        {
           "code": "reference_commande",
           "nom": "Référence de commande du client",
-          "quoi": "La référence « Ref. BC Client » sert de chantier du bon quand le fichier électronique et le PDF la lisent pareil ; un point seul veut dire « vide ».",
+          "quoi": "Sans « Chantier : … » imprimé, « Ref. BC Client » sert de chantier si le fichier électronique et le PDF la lisent pareil ; un point seul veut dire « vide ».",
           "depuis": "2026-12-20",
           "ref": null
         },
@@ -779,7 +786,7 @@ export default {
         {
           "code": "cadres_bons",
           "nom": "Cadres jaunes des bons",
-          "quoi": "Le bon est surligné sur sa rangée « BON … du … » du PDF, et sa référence de commande sur la rangée d'après ; sans preuve sûre, aucun cadre.",
+          "quoi": "Le bon est surligné sur sa rangée « BON … du … » du PDF, et son chantier (ou sa référence) sur sa rangée, juste dessous ; sans preuve sûre, aucun cadre.",
           "depuis": "2026-12-20",
           "ref": null
         }
@@ -1026,8 +1033,9 @@ export default {
       "consigne_ia": [
         "Un bon de livraison est un bloc de plusieurs lignes : il commence à la ligne qui porte la date, le site expéditeur et le numéro de bon, et toutes les lignes dessous sont du même bon, jusqu'au bon suivant.",
         "Le numéro de bon n'est jamais recopié dans la désignation ni dans la référence des autres lignes ; le site expéditeur n'est pas le chantier.",
-        "Un document titré « avoir » est un avoir, jamais une facture.",
-        "Le poids CO2 et la classe du béton ne sont jamais la quantité ni le prix d'une ligne."
+        "Copie dans \"titre_document\" le titre imprimé du document, mot pour mot (par exemple « FACTURE Nº … » ou « AVOIR Nº … »), et dans \"mention_net\" le libellé imprimé devant le montant final, mot pour mot ; null si tu ne le lis pas, sans jamais le deviner. Un avoir (titre « AVOIR Nº », « NET A VOTRE CREDIT ») : \"total_ht\", \"total_tva\" et \"total_ttc\" NÉGATIFS, même si la page les imprime sans signe ; quantités, prix et montants des lignes positifs, tels qu'imprimés. Une facture : totaux positifs, toujours.",
+        "Le poids CO2 et la classe du béton ne sont jamais la quantité ni le prix d'une ligne.",
+        "Toutes les lignes d'un bon (surcharge énergie, contribution environnementale, voyage incomplet, temps d'immobilisation, pompe) sont des lignes ordinaires, jamais des frais : \"frais\": false, avec leur \"quantite\", leur \"unite\" et leur \"prix_unitaire_ht\" tels qu'imprimés sur leur rangée. Seules l'éco-participation et les frais de facturation restent des frais."
       ],
       "regles": [
         {
@@ -1045,9 +1053,23 @@ export default {
           "ref": "PR Lafarge"
         },
         {
+          "code": "scans_relus",
+          "nom": "Scans relus avec sa consigne",
+          "quoi": "Un scan dont la lecture donne son SIREN est relu une fois avec sa consigne ; gardé seulement si juste, avec même numéro, même date, mêmes totaux.",
+          "depuis": "2026-12-22",
+          "ref": "PR Lafarge"
+        },
+        {
           "code": "type",
           "nom": "Facture ou avoir",
           "quoi": "Le type vient du titre imprimé (« FACTURE Nº » ou « AVOIR Nº ») : un avoir est lu comme un avoir.",
+          "depuis": "2026-12-22",
+          "ref": "PR Lafarge"
+        },
+        {
+          "code": "avoir_scanne",
+          "nom": "Avoir scanné",
+          "quoi": "Rangé en avoir si la relecture recopie le titre « AVOIR » et la mention de crédit, avec même numéro, date et totaux ; sinon la première lecture reste.",
           "depuis": "2026-12-22",
           "ref": "PR Lafarge"
         },

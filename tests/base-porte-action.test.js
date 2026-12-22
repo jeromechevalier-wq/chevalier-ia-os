@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { creerGestionnaireBasePorte, validerConfiguration, ConfigurationAbsente, RPC_INTERDITES_N8N, RPC_PERMISES_N8N, LECTURES_NAVIGATEUR, LECTURES_ASSISTANT } from '../functions/src/base/porte-base.js';
 import { analyserRoute, SQL_CATALOGUE_RELATIONS, SQL_CATALOGUE_FONCTIONS } from '../functions/src/base/porte-requetes.js';
 import {
-  MESSAGE_NOM_PRIS, MESSAGE_SANS_SIREN_AGENCE, MESSAGES_FICHES,
+  MESSAGE_NOM_PRIS, MESSAGE_SANS_SIREN_AGENCE, MESSAGES_FICHES, REFUS_COMPLETER_SIREN, MESSAGE_SIREN_PAS_INSTALLE,
   actionDuRefus,
   creerServiceAchatsBase, ligneDeJournalAchatsBase, ACTIONS_ACHATSBASE, DETAILS_REFUS, MESSAGE_TEST_PAR_FOURNISSEUR, MESSAGE_INTROUVABLE,
   MESSAGE_REFUS_BASE, MESSAGE_ACCES_REFUSE, MESSAGE_PERSONNE, MESSAGE_CLE_FIGEE, traduireErreurAchats, MESSAGE_ESSAI_RESERVE,
@@ -249,7 +249,7 @@ describe('A6 route /action de la porte (écran et n8n)', () => {
     assert.deepEqual(analyserRoute('POST', '/basePorte/action/marquer_test_facture'), { type: 'action', nom: 'marquer_test_facture' });
     for (const c of ['/action', '/action/', '/action/a-b', '/action/x/y', `/action/${'a'.repeat(61)}`]) assert.deepEqual(analyserRoute('POST', c), { type: 'inconnu' }, c);
     assert.deepEqual([...ACTIONS_ACHATSBASE], ['creer_fournisseur', 'chercher_entreprise',
-      'modifier_fournisseur', 'modifier_article_fournisseur', 'modifier_agence', 'ajouter_agence', 'creer_article_reference', 'renommer_reference',
+      'modifier_fournisseur', 'completer_siren_fournisseur' /* 159 (AG1b) : SV-11, à la fin de ce fichier */, 'modifier_article_fournisseur', 'modifier_agence', 'ajouter_agence', 'creer_article_reference', 'renommer_reference',
       'ajouter_note_article_reference', 'changer_unite_reference', // 097 (C3-1) : achatsarticles-notes-unite.test.js
       'accepter_facture', 'refuser_facture', 'rouvrir_facture',
       'choisir_agence_facture', 'compter_essai', // 145 : achats-compter-facture.test.js
@@ -2055,5 +2055,52 @@ describe('AD2 créer une agence avec son code postal (149)', () => {
     const r = await appeler(p, 'POST', '/action/creer_agence', { entetes: NAV, corps: { ...CORPS, code_postal: '1'.repeat(201) } });
     assert.equal(r.statut, 400);
     assert.equal(p.base.ouvertures.n, 0);
+  });
+});
+
+// ———————————————————————————————————————————————— 159 (AG1b, 22/12/2026) : compléter le SIREN d'une fiche fournisseur qui n'en a pas
+describe('SV-11 compléter le SIREN d’une fiche (159)', () => {
+  const NOM = 'completer_siren_fournisseur';
+  const AVEC_159 = { nom: NOM, ensemble: true, composite: false, vide: false, noms: ['p_id', 'p_siren', 'p_qui', 'p_qui_id', 'siren', 'existait'],
+    modes: ['i', 'i', 'i', 'i', 't', 't'], types: ['uuid', 'text', 'text', 'uuid'] };
+  const NUMERO = '1'.repeat(9);
+  const corps = { id: F, siren: NUMERO };
+  const base = (repondre = () => ({ rows: [{ siren: NUMERO, existait: false }] }), fonctions = [...FONCTIONS, AVEC_159]) => fausseBase((sql) => (sql.includes(`"${NOM}"`) ? repondre() : { rows: [] }), fonctions);
+
+  test('SV-11 une personne : la fonction est appelée avec la fiche, le SIREN et l’e-mail vérifié ; `existait` est rendu', async () => {
+    const p = monter({ base: base() });
+    const r = await appeler(p, 'POST', `/action/${NOM}`, { entetes: NAV, corps });
+    assert.equal(r.statut, 200, r.corps);
+    assert.deepEqual(r.json(), { ok: true, existait: false });
+    assert.deepEqual(p.base.journal.find((j) => j.sql.includes(`"${NOM}"`)).valeurs, [F, NUMERO, 'lea@exemple.fr']);
+  });
+  test('SV-11 n8n est refusé avant la base (action et /rpc) ; une demande mal formée aussi', async () => {
+    const p = monter({ base: base() });
+    const r = await appeler(p, 'POST', `/action/${NOM}`, { entetes: N8N, corps });
+    assert.deepEqual([r.statut, r.json().message], [403, MESSAGE_PERSONNE]);
+    assert.ok(RPC_INTERDITES_N8N.includes(NOM) && !RPC_PERMISES_N8N.includes(NOM));
+    for (const mauvais of [{ siren: NUMERO }, { id: F }, { id: 'x', siren: NUMERO }, { id: F, siren: Number(NUMERO) }, { ...corps, qui: 'pirate@exemple.test' }]) {
+      assert.equal((await appeler(p, 'POST', `/action/${NOM}`, { entetes: NAV, corps: mauvais })).statut, 400, JSON.stringify(mauvais));
+    }
+    assert.equal(p.base.ouvertures.n, 0);
+  });
+  test('SV-11 chaque refus de la base rend sa phrase, sans code ; base sans la migration : « pas disponible »', async () => {
+    assert.deepEqual(Object.keys(REFUS_COMPLETER_SIREN).sort(), ['cle_metier_figee', 'fournisseur_introuvable', 'qui_obligatoire', 'siren_deja_pris', 'siren_invalide', 'siret_agence_different']);
+    for (const [detail, [statut, message]] of Object.entries(REFUS_COMPLETER_SIREN)) {
+      const p = monter({ base: base(() => { throw erreurPg(detail); }) });
+      const r = await appeler(p, 'POST', `/action/${NOM}`, { entetes: NAV, corps });
+      assert.deepEqual([r.statut, r.json().code, r.json().message], [statut, detail, message], detail);
+      assert.ok(!/_|\b[A-Z]\d/.test(message) && !r.corps.includes('secrète'), message);
+      assert.ok(p.base.sqls().includes('rollback') && !p.base.sqls().includes('commit'), 'rien n’est écrit');
+    }
+    const r = await appeler(monter({ base: base(undefined, FONCTIONS) }), 'POST', `/action/${NOM}`, { entetes: NAV, corps });
+    assert.deepEqual([r.statut, r.json().code, r.json().message], [503, 'pas_installe', MESSAGE_SIREN_PAS_INSTALLE]);
+  });
+  test('SV-11 faisable à blanc : la fonction est jouée puis annulée', async () => {
+    const config = async () => ({ ...CONFIG, essai_a_blanc: true });
+    const p = monter({ base: base(), config, comptes: ['jerome@exemple.fr'], comptesEssai: ['jerome@exemple.fr'] });
+    const r = await p.service.executer({ voie: 'navigateur', email: 'jerome@exemple.fr', aBlanc: true }, { action: NOM, ...corps });
+    assert.equal(r.a_blanc, true);
+    assert.ok(p.base.sqls().some((s) => s.includes(`"${NOM}"`)) && p.base.sqls().includes('rollback') && !p.base.sqls().includes('commit'));
   });
 });

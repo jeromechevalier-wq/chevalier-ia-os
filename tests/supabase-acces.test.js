@@ -247,6 +247,22 @@ describe('fonctions, ticket, lien de PDF, test de connexion', () => {
     await assert.rejects(autre.lienPdf('factures', 'a.pdf'), /refusé/);
     await assert.rejects(client(() => ({ status: 200, corps: {} })).c.lienPdf('factures', 'a.pdf'), (e) => e.code === 'reponse');
   });
+  test('lireFichier : UN lien signé, puis le fichier lu avec ce lien seul (ni badge ni clé) ; fichier introuvable : la phrase de la base ; réseau coupé : dit', async () => {
+    const appels = [];
+    const c = creerClient({ lireConnexion: connexion, obtenirBadge: badgeBon, fetchImpl: async (url, init) => {
+      appels.push({ url: String(url), init });
+      if (init.method === 'POST') return new Response(JSON.stringify({ signedURL: '/object/sign/factures/a.pdf?token=zzz' }), { status: 200 });
+      return new Response('%PDF-essai', { status: 200 });
+    } });
+    assert.equal(await (await c.lireFichier('factures', 'a.pdf', 600)).text(), '%PDF-essai');
+    assert.deepEqual(appels.map((a) => a.init.method), ['POST', 'GET']);
+    assert.equal(appels[1].url, `${BASE}/storage/v1/object/sign/factures/a.pdf?token=zzz`);
+    assert.equal(appels[1].init.headers, undefined);
+    const avec = (suite) => creerClient({ lireConnexion: connexion, obtenirBadge: badgeBon, fetchImpl: async (url, init) => (init.method === 'POST' ? new Response(JSON.stringify({ signedURL: '/object/sign/factures/a.pdf?token=z' }), { status: 200 }) : suite()) });
+    await assert.rejects(avec(() => new Response(JSON.stringify({ message: 'Fichier introuvable.' }), { status: 404 })).lireFichier('factures', 'a.pdf'), (e) => e.message === 'Fichier introuvable.' && e.statut === 404);
+    await assert.rejects(avec(() => { throw new Error('coupé'); }).lireFichier('factures', 'a.pdf'), (e) => e.code === 'reseau');
+    await assert.rejects(c.lireFichier('factures', '../a.pdf'), /refusé/);
+  });
   test('tester : appelle lister_favoris_os (une liste vide ne suffit pas à dire « ça marche » : un refus est une erreur)', async () => {
     const { f, c } = client(() => ({ status: 200, corps: [] }));
     assert.deepEqual(await c.tester(), { ok: true });

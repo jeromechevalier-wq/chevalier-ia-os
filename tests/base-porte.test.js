@@ -649,7 +649,7 @@ describe('A1 voie de n8n : deux voies ouvertes sans la marque, listes fermées a
     { relation: 'couts_ia', colonne: 'id', type: 'uuid' }, { relation: 'couts_ia', colonne: 'cout', type: 'text' },
   ];
   const vide = (nom) => ({ nom, ensemble: false, composite: false, vide: true, noms: ['p_x'], modes: [], types: ['text'] });
-  const FONCTIONS_A1 = [...FONCTIONS, ...RPC_PERMISES_N8N.map(vide), vide('relier_facture_chantier'), vide('confirmer_iban')];
+  const FONCTIONS_A1 = [...FONCTIONS, ...RPC_PERMISES_N8N.map(vide), vide('relier_facture_chantier'), vide('confirmer_iban'), vide('revoquer_iban')];
   const MARQUE = { nom: MARQUE_N8N_FERMEE, ensemble: false, composite: false, vide: false, noms: [], modes: [], types: [] };
   const baseA1 = (fermee) => fausseBase(() => ({ rows: [] }), { relations: RELATIONS_A1, fonctions: fermee ? [...FONCTIONS_A1, MARQUE] : FONCTIONS_A1 });
   const appelee = (base, nom) => base.sqls().some((q) => q.includes(`"${nom}"`));
@@ -681,7 +681,14 @@ describe('A1 voie de n8n : deux voies ouvertes sans la marque, listes fermées a
       const r = await appeler(porte({ base: b }), methode, url, { entetes: N8N, corps });
       assert.equal(r.statut, statut, `${methode} ${url} ${JSON.stringify(corps)} ${r.corps}`);
     };
-    for (const f of ['rouvrir_facture', 'relier_facture_chantier', 'confirmer_iban', 'demander_ticket_n8n', 'lister_favoris_os']) await refus('POST', `/rest/v1/rpc/${f}`, { p_x: 'a' }, 'fonction_refusee');
+    for (const f of ['rouvrir_facture', 'relier_facture_chantier', 'demander_ticket_n8n', 'lister_favoris_os']) await refus('POST', `/rest/v1/rpc/${f}`, { p_x: 'a' }, 'fonction_refusee');
+    // Dans la liste fermée à n8n : refusées avant toute requête à la base, avec ou sans la marque.
+    for (const f of ['confirmer_iban', 'revoquer_iban']) for (const fermee of [true, false]) {
+      const b = baseA1(fermee);
+      const r = await appeler(porte({ base: b }), 'POST', `/rest/v1/rpc/${f}`, { entetes: N8N, corps: { p_x: 'a' } });
+      assert.deepEqual([r.statut, r.json().code], [403, 'fonction_refusee'], f);
+      assert.deepEqual(b.sqls(), [], `${f} : la base n'est pas touchée`);
+    }
     for (const f of RPC_PERMISES_N8N) await passe('POST', `/rest/v1/rpc/${f}`, { p_x: 'a' }, 200);
     for (const col of COLONNES_FACTURE_FERMEES_N8N.filter((c) => RELATIONS_A1.some((x) => x.relation === 'factures' && x.colonne === c))) {
       await refus('PATCH', '/rest/v1/factures?id=eq.u1', { numero: 'B', [col]: col === 'statut' ? 'acceptee' : null }, 'ecriture_refusee');
