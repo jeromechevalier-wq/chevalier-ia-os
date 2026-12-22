@@ -32,9 +32,10 @@ begin
   end loop;
   raise exception 'pas de SIRET';
 end $$;
--- Une ligne anonyme : référence, quantité, prix ; la désignation est inventée et fixe (« Vis exemple »).
-create or replace function pg_temp.lg(p_ref text, p_q numeric, p_prix numeric) returns jsonb language sql as $$
-  select jsonb_build_object('reference_fournisseur', p_ref, 'designation', 'Vis exemple ' || p_ref, 'quantite', p_q, 'unite', 'u', 'prix_unitaire_ht', p_prix, 'montant_ht', p_q * p_prix, 'taux_tva', 20)
+-- Une ligne anonyme : référence, quantité, prix ; la désignation est inventée (« Vis exemple » + la référence, sauf si elle est donnée), l'unité « u » sauf si elle est donnée.
+create or replace function pg_temp.lg(p_ref text, p_q numeric, p_prix numeric, p_des text default null, p_unite text default 'u') returns jsonb language sql as $$
+  select jsonb_build_object('reference_fournisseur', p_ref, 'designation', coalesce(p_des, 'Vis exemple ' || p_ref), 'quantite', p_q, 'unite', p_unite, 'prix_unitaire_ht', p_prix,
+                            'montant_ht', p_q * p_prix, 'taux_tva', 20)
 $$;
 -- fa(nom, lignes) : une facture de 100 € HT lue par le robot de n8n, puis son agence choisie (les lignes sont reliées à leurs articles à la décision).
 create or replace function pg_temp.fa(p_nom text, p_lignes jsonb, p_accepter boolean default true) returns uuid language plpgsql as $$
@@ -242,20 +243,99 @@ begin
   perform pg_temp.egal(pg_temp.groupe(a), g, 'G5 : l''ancien garde son regroupement');
 end $$;
 
--- ------------------------------------------------------------------ G6 : deux nouveaux articles dont la référence est contenue dans l'ancienne : rien ne bouge (dans le doute)
+-- ------------------------------------------------------------------ G6 : deux nouveaux articles appariés à la même ancienne ligne (l'un par la position, l'autre par la désignation et le
+-- montant), tous deux contenus dans la référence fausse : rien ne bouge (dans le doute)
 do $$
 declare f uuid; a uuid; g uuid; r jsonb;
 begin
-  f := pg_temp.fa('G6', jsonb_build_array(pg_temp.lg('660000 0000777', 2, 50)));
+  f := pg_temp.fa('G6', jsonb_build_array(pg_temp.lg('660000 0000777', 1, 50, 'Vis G6 X'), pg_temp.lg('0066999999', 1, 50, 'Vis G6 Z')));
   a := pg_temp.art('660000 0000777');
   g := pg_temp.grouper('Interne G6', a, null);
-  perform pg_temp.relire_remplacer(f, jsonb_build_array(pg_temp.lg('660000', 1, 50), pg_temp.lg('0000777', 1, 50)));
+  perform pg_temp.relire_remplacer(f, jsonb_build_array(pg_temp.lg('660000', 1, 50, 'Vis G6 Y'), pg_temp.lg('0000777', 1, 50, 'Vis G6 X')));
   r := pg_temp.suivre(f);
   perform pg_temp.egal((r ->> 'suivis')::int, 0, 'G6 : deux candidats : rien ne suit');
   perform pg_temp.egal(r -> 'laisses' -> 0 ->> 'raison', 'plusieurs', 'G6 : la raison est dite');
   perform pg_temp.egal(pg_temp.groupe(a), g, 'G6 : l''ancien garde son regroupement');
   perform pg_temp.egal(pg_temp.groupe(pg_temp.art('660000')), null::uuid, 'G6 : ni le premier nouveau');
   perform pg_temp.egal(pg_temp.groupe(pg_temp.art('0000777')), null::uuid, 'G6 : ni le second');
+end $$;
+
+-- ------------------------------------------------------------------ G12 : référence contenue, mais PAS la même ligne (autre position, autre désignation ou autre montant) : rien
+do $$
+declare f uuid; a uuid; g uuid; r jsonb;
+begin
+  f := pg_temp.fa('G12', jsonb_build_array(pg_temp.lg('12 0012121212', 1, 60, 'Vis G12 A'), pg_temp.lg('0012999999', 1, 40, 'Vis G12 B')));
+  a := pg_temp.art('12 0012121212');
+  g := pg_temp.grouper('Interne G12', a, null);
+  -- La référence imprimée contenue arrive en position 2, avec une autre désignation et un autre montant que l'ancienne ligne.
+  perform pg_temp.relire_remplacer(f, jsonb_build_array(pg_temp.lg('0012999999', 1, 60, 'Vis G12 C'), pg_temp.lg('0012121212', 1, 40, 'Vis G12 D')));
+  r := pg_temp.suivre(f);
+  perform pg_temp.egal((r ->> 'suivis')::int, 0, 'G12 : pas la même ligne : rien ne suit');
+  perform pg_temp.egal(jsonb_array_length(r -> 'laisses'), 0, 'G12 : pas même une paire candidate');
+  perform pg_temp.egal(pg_temp.groupe(a), g, 'G12 : l''ancien garde son regroupement');
+  perform pg_temp.egal(pg_temp.groupe(pg_temp.art('0012121212')), null::uuid, 'G12 : le nouveau n''est pas regroupé');
+end $$;
+
+-- ------------------------------------------------------------------ G13 : référence imprimée de moins de 6 caractères : rien
+do $$
+declare f uuid; a uuid; g uuid; r jsonb;
+begin
+  f := pg_temp.fa('G13', jsonb_build_array(pg_temp.lg('13 54321 9', 2, 50)));
+  a := pg_temp.art('13 54321 9');
+  g := pg_temp.grouper('Interne G13', a, null);
+  perform pg_temp.relire_remplacer(f, jsonb_build_array(pg_temp.lg('54321', 2, 50)));
+  r := pg_temp.suivre(f);
+  perform pg_temp.egal((r ->> 'suivis')::int, 0, 'G13 : référence imprimée trop courte : rien ne suit');
+  perform pg_temp.egal(pg_temp.groupe(a), g, 'G13 : l''ancien garde son regroupement');
+end $$;
+
+-- ------------------------------------------------------------------ G14 : unités différentes (le coefficient serait faux) : rien
+do $$
+declare f uuid; a uuid; g uuid; r jsonb;
+begin
+  f := pg_temp.fa('G14', jsonb_build_array(pg_temp.lg('14 0014141414', 2, 50)));
+  a := pg_temp.art('14 0014141414');
+  g := pg_temp.grouper('Interne G14', a, null);
+  perform pg_temp.relire_remplacer(f, jsonb_build_array(pg_temp.lg('0014141414', 2, 50, null, 'kg')));
+  r := pg_temp.suivre(f);
+  perform pg_temp.egal((r ->> 'suivis')::int, 0, 'G14 : unités différentes : rien ne suit');
+  perform pg_temp.egal(r -> 'laisses' -> 0 ->> 'raison', 'unite_differente', 'G14 : la raison est dite');
+  perform pg_temp.egal(pg_temp.groupe(a), g, 'G14 : l''ancien garde son regroupement');
+end $$;
+
+-- ------------------------------------------------------------------ G15 : le nouvel article n'est pas un article (choix d'une personne : « frais ») : rien
+do $$
+declare f uuid; a uuid; b uuid; g uuid; r jsonb;
+begin
+  perform pg_temp.fa('G15x', jsonb_build_array(pg_temp.lg('0015151515', 1, 100)));
+  b := pg_temp.art('0015151515');
+  perform public.choisir_nature_article(b, 'frais', current_setting('app.utilisateur'));
+  f := pg_temp.fa('G15', jsonb_build_array(pg_temp.lg('15 0015151515', 2, 50)));
+  a := pg_temp.art('15 0015151515');
+  g := pg_temp.grouper('Interne G15', a, null);
+  perform pg_temp.relire_remplacer(f, jsonb_build_array(pg_temp.lg('0015151515', 2, 50)));
+  r := pg_temp.suivre(f);
+  perform pg_temp.egal((r ->> 'suivis')::int, 0, 'G15 : nouvel article « pas un article » : rien ne suit');
+  perform pg_temp.egal(r -> 'laisses' -> 0 ->> 'raison', 'nouveau_pas_un_article', 'G15 : la raison est dite');
+  perform pg_temp.egal((select a0.nature_choisie from public.articles_fournisseur a0 where a0.id = b), 'frais', 'G15 : le choix de la personne est intact');
+  perform pg_temp.egal(pg_temp.groupe(a), g, 'G15 : l''ancien garde son regroupement');
+end $$;
+
+-- ------------------------------------------------------------------ G16 : deux anciens articles visent le même nouveau, UN SEUL est regroupé : rien (dans le doute)
+do $$
+declare f uuid; a1 uuid; a2 uuid; g uuid; r jsonb;
+begin
+  f := pg_temp.fa('G16', jsonb_build_array(pg_temp.lg('81 0081818181', 1, 50, 'Vis G16 W'), pg_temp.lg('82 0081818181', 1, 50, 'Vis G16 W')));
+  a1 := pg_temp.art('81 0081818181');
+  a2 := pg_temp.art('82 0081818181');
+  g := pg_temp.grouper('Interne G16', a1, null);
+  perform pg_temp.egal(pg_temp.groupe(a2), null::uuid, 'G16 : le second ancien n''est pas regroupé');
+  perform pg_temp.relire_remplacer(f, jsonb_build_array(pg_temp.lg('0081818181', 1, 50, 'Vis G16 W'), pg_temp.lg('0082828282', 1, 50, 'Vis G16 V')));
+  r := pg_temp.suivre(f);
+  perform pg_temp.egal((r ->> 'suivis')::int, 0, 'G16 : deux anciens pour un nouveau : rien ne suit');
+  perform pg_temp.egal(r -> 'laisses' -> 0 ->> 'raison', 'plusieurs', 'G16 : la raison est dite');
+  perform pg_temp.egal(pg_temp.groupe(a1), g, 'G16 : l''ancien regroupé le reste');
+  perform pg_temp.egal(pg_temp.groupe(pg_temp.art('0081818181')), null::uuid, 'G16 : le nouveau n''est pas regroupé');
 end $$;
 
 -- ------------------------------------------------------------------ G9 : une SUGGESTION de l'IA (non validée) suit aussi, telle quelle (toujours une suggestion)
@@ -315,6 +395,15 @@ do $$
 declare v_f uuid := (select id from p150 where nom = 'G1');
 begin
   perform pg_temp.egal(pg_temp.suivre(v_f) ->> 'refus', 'facture_introuvable', 'G11 : depuis un autre espace, la facture est introuvable');
+end $$;
+
+-- ------------------------------------------------------------------ Le comptage se joue (lecture seule, transaction annulée)
+reset role;
+select pg_temp.entrer('espace-a', 'migration');
+\ir ../scripts/150-comptage.sql
+do $$
+begin
+  perform pg_temp.egal(current_setting('transaction_read_only'), 'off', 'comptage : rien ne reste en lecture seule après lui');
 end $$;
 
 -- ------------------------------------------------------------------ Rejeu de 007 puis 150 (droits) ; retour arrière puis réinstallation

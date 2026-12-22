@@ -491,6 +491,9 @@ describe('A18 : le regroupement suit la référence corrigée (propre à un four
     assert.match(sql, /'nouveau_deja_regroupe'/, 'jamais un regroupement écrasé');
     assert.match(sql, /'refus_sur_nouveau'/, 'jamais un refus écrasé');
     assert.match(sql, /'plusieurs'/, 'dans le doute, rien');
+    assert.match(sql, /'unite_differente'/, 'même unité, sinon le coefficient serait faux');
+    assert.match(sql, /'nouveau_pas_un_article'/, 'un « pas un article » choisi par une personne n\'est jamais regroupé');
+    assert.match(sql, /n\.position = o\.position or \(n\.designation_normalisee = o\.designation_normalisee and n\.montant_ht = o\.montant_ht\)/, 'la MÊME ligne de la facture');
     const code = sql.split('\n').filter((l) => !/^\s*--/.test(l)).join('\n');   // le code seul, sans les commentaires
     assert.doesNotMatch(code, /security definer/i);
     assert.doesNotMatch(code, /\bdelete from\b/i, 'jamais effacé : archivé');
