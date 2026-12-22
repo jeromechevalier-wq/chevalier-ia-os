@@ -1,6 +1,7 @@
 // TEMPORAIRE : à retirer une fois le rattrapage joué dans les deux espaces à base (voir .github/A-FAIRE.md et docs/outils-reglages.md).
 // Module Achats (factures), PR 12d-1 (migration 130) : le RATTRAPAGE EN LOT des repères de surlignage des anciennes factures, avec un essai sur dix factures puis la suite. Écran seulement, titulaire seul.
-// QUATRE actions d'un seul service (préfixe `achats_reperes_lot_`) : `etat` (lecture), `preparer` (recense les fichiers par le code seul), `traiter` (UN passage par appel), `annuler_essai` (retour arrière exact de l'essai).
+// CINQ actions d'un seul service (préfixe `achats_reperes_lot_`) : `etat` (lecture), `preparer` (recense les fichiers par le code seul), `traiter` (UN passage par appel), `annuler_essai` (retour arrière exact de l'essai),
+// `plafond` (C5a, 22/12/2026 : le plafond d'argent de l'IA pour l'espace, champ `reperes_ia_plafond_eur` de la fiche reglages_maison/maison, écrit par le serveur avec sa ligne de journal ; titulaire seul).
 // Le code d'abord : un PDF texte ou un Factur-X se range par le code seul (briques de la 12c : `repererFacture`, `noterReperesFacture`), gratuit. SEUL un PDF scanné peut appeler l'IA (`lecture-factures/reperes-ia.js`) :
 // jamais un PDF texte (re-trié avant l'envoi), jamais une photo (JPG, PNG : `image_non_lue`), jamais un montant ni une quantité dans la consigne. Un appel payant n'a lieu qu'après une RÉSERVATION (issue `en_cours`,
 // `tentatives` + 1, `appel_le`) ; au plus deux appels payants par facture, pour toujours. Le plafond du jour et le coût se comptent dans la table des passages, JAMAIS en relisant `couts_ia` (aucun droit de lecture n'est ajouté).
@@ -23,9 +24,10 @@ import { PAGES_LECTURE_MAX } from './lecture-factures/pdf.js';
 import { nomSecretLecture } from './lecture-courrier.js';
 import { LECTURES_IA_PAR_JOUR, limiteValide } from './lecture-limite.js';
 import { nomPourNommer } from '../securite/nom-espace.js';
+import { lirePlafondCentimes, ecrirePlafond, plafondIaValide, CHAMP_PLAFOND_IA, PLAFOND_IA_MIN_EUR, PLAFOND_IA_MAX_EUR, PLAFOND_IA_DEFAUT_CENTIMES } from './reperes-plafond-ia.js';
 
 export const PREFIXE_REPERES_LOT = 'achats_reperes_lot_';
-export const ACTIONS_REPERES_LOT = Object.freeze(['achats_reperes_lot_etat', 'achats_reperes_lot_preparer', 'achats_reperes_lot_traiter', 'achats_reperes_lot_annuler_essai']);
+export const ACTIONS_REPERES_LOT = Object.freeze(['achats_reperes_lot_etat', 'achats_reperes_lot_preparer', 'achats_reperes_lot_traiter', 'achats_reperes_lot_annuler_essai', 'achats_reperes_lot_plafond']);
 export const MESSAGE_ACCES_REFUSE = 'Accès à la base refusé.';
 export const MESSAGE_DEMANDE_INVALIDE = 'Demande invalide.';
 export const MESSAGE_PAS_BRANCHEE = 'La base n\'est pas encore branchée.';
@@ -41,14 +43,25 @@ const CLES = Object.freeze({
   achats_reperes_lot_preparer: ['action', 'etape', 'lot_id'],
   achats_reperes_lot_traiter: ['action', 'lot_id', 'confirme'],
   achats_reperes_lot_annuler_essai: ['action', 'lot_id'],
+  achats_reperes_lot_plafond: ['action', 'plafond_eur'],
 });
 export const ESSAI_TAILLE = 10;
 export const ESSAI_VUES_MAX = 60;
 export const PAQUET_RECENSEMENT = 25;
-export const ESSAI_SCANS_MAX = 2;
+// C5a (22/12/2026) : l'essai prend jusqu'à DIX scans quand l'espace en a (avant : deux), étalés dans le temps (voir choisirEssai) ; toujours dix factures au plus.
+export const ESSAI_SCANS_MAX = 10;
 export const ESSAI_FACTURX_MAX = 2;
 export const DELAI_EN_COURS_MS = 4 * 60 * 1000;
-export const COUT_ESPACE_MAX_CENTIMES = 100;          // garde-fou : jamais plus de 1 € d'IA pour un espace
+export const COUT_ESPACE_MAX_CENTIMES = PLAFOND_IA_DEFAUT_CENTIMES;   // garde-fou PAR DÉFAUT : jamais plus de 1 € d'IA pour un espace
+// C5a (22/12/2026) : le plafond d'argent de l'IA pour l'espace se règle (fiche reglages_maison/maison, champ `reperes_ia_plafond_eur`, 0,10 à 10 €, au centime : reperes-plafond-ia.js).
+// Absent, mal formé, hors bornes ou fiche illisible : le défaut (1 €), jamais plus. Seul le titulaire l'écrit, par l'action `plafond` (personne contrôlée ici, côté serveur).
+export { plafondIaValide, CHAMP_PLAFOND_IA, PLAFOND_IA_MIN_EUR, PLAFOND_IA_MAX_EUR };
+/** « 1 € », « 3 € », « 2,50 € » (centimes entiers). */
+export const eurosEnClair = (centimes) => (centimes % 100 === 0 ? `${centimes / 100} €` : `${Math.floor(centimes / 100)},${String(centimes % 100).padStart(2, '0')} €`);
+/** Le message de l'arrêt « coût de l'espace » : il dit le plafond en vigueur. */
+export const messageCoutEspace = (centimes) => `Arrêté : le coût de l'IA dépasserait ${eurosEnClair(centimes)} pour cet espace. Je ne reprends rien tout seul. Rien n'est perdu.`;
+export const MESSAGE_PLAFOND_INVALIDE = `Le plafond doit être un montant de ${String(PLAFOND_IA_MIN_EUR).replace('.', ',')}0 € à ${PLAFOND_IA_MAX_EUR} €, au centime près.`;
+export const MESSAGE_PLAFOND_INDISPONIBLE = 'Le plafond n\'a pas pu être enregistré : réessaie dans un instant. Rien n\'a changé.';
 // Valeur provisoire : un lot normal sur factures hétérogènes en donne facilement 15 à 30 % ; en dessous de 30 % on continue (seuil non encore tranché par le propriétaire).
 // Le taux est pondéré par lignes et se compte EN DIRECT (pas avec nb_lignes / nb_reperes du passage) : lignes lues actives, hors éco-contributions (jamais de cadre, décision du propriétaire) ;
 // une ligne est trouvée si elle porte un repère actif de nature « ligne » (un cadre de bon ou de chantier ne compense rien) ; une facture relue après son passage est hors mesure.
@@ -56,14 +69,17 @@ export const NON_RETROUVES_MAX = 0.3;
 export const NON_RETROUVES_MIN_PASSAGES = 5;          // (sous cinq factures mesurées, un pourcentage ne veut rien dire)
 export { MOTIF_ECO };                                // le motif des éco-contributions (lecture-factures/eco-contribution.js) : hors mesure du garde-fou, jamais de cadre
 export const SCANS_SANS_COUT_MAX = 2;                 // suite sans coût connu : au plus deux scans pour l'apprendre
-export const MESSAGE_COUT_ESPACE = 'Arrêté : le coût de l\'IA dépasserait 1 € pour cet espace. Je ne reprends rien tout seul. Rien n\'est perdu.';
+export const MESSAGE_COUT_ESPACE = messageCoutEspace(COUT_ESPACE_MAX_CENTIMES);   // le texte du défaut (1 €), inchangé
 const NOMS_GENRES = Object.freeze({ facturx: 'Factur-X', pdf_texte: 'PDF texte', pdf_scanne: 'PDF scanné' });
 /** Le taux de lignes sans repère, arrondi AU DIXIÈME SUPÉRIEUR (jamais « 30 % » quand la règle est « plus de 30 % »), écrit « 42 % » ou « 30,4 % ». Calcul en entiers. */
 export const tauxEnClair = (manquantes, lignes) => { const dixiemes = Math.ceil((manquantes * 1000) / lignes - 1e-9) / 10; return `${String(dixiemes).replace('.', ',')} %`; };
-/** « Arrêté : 42 % des lignes sans repère (surtout : Factur-X). Je ne reprends rien tout seul. Rien n'est perdu. » : le taux et les genres de facture qui comptent le plus (jusqu'à deux). */
+/**
+ * « Arrêté : 42 % des lignes sans repère (surtout : Factur-X), plus que les 30 % permis. Je ne reprends rien tout seul. Rien n'est perdu, rien n'est effacé. » :
+ * le taux, les genres de facture qui comptent le plus (jusqu'à deux) et POURQUOI l'arrêt (C5a : le seuil dépassé). L'arrêt n'efface rien (aucun repère archivé, aucun passage changé).
+ */
 export function messageNonRetrouves(manquantes, lignes, genres) {
   const surtout = (genres ?? []).filter((g) => g && Number(g.manquantes) > 0).sort((a, b) => Number(b.manquantes) - Number(a.manquantes) || String(a.genre).localeCompare(String(b.genre))).slice(0, 2).map((g) => NOMS_GENRES[g.genre] ?? g.genre);
-  return `Arrêté : ${tauxEnClair(manquantes, lignes)} des lignes sans repère${surtout.length ? ` (surtout : ${surtout.join(', ')})` : ''}. Je ne reprends rien tout seul. Rien n'est perdu.`;
+  return `Arrêté : ${tauxEnClair(manquantes, lignes)} des lignes sans repère${surtout.length ? ` (surtout : ${surtout.join(', ')})` : ''}, plus que les ${Math.round(NON_RETROUVES_MAX * 100)} % permis. Je ne reprends rien tout seul. Rien n'est perdu, rien n'est effacé.`;
 }
 const FINALES = Object.freeze(['trouves', 'aucun_cadre', 'ia_sans_cadre', 'sans_pdf', 'illisible', 'image_non_lue', 'abandon']);
 const LISTE_FINALES_SQL = FINALES.map((f) => `'${f}'`).join(', ');
@@ -163,13 +179,17 @@ export function calculerPlan(lignesGenre, moyenneEur) {
 export const jetonDuPlan = (lot, appels, estimationCentimes) => createHash('sha256').update(`${lot}|${appels}|${estimationCentimes ?? 'inconnue'}`).digest('hex').slice(0, 32);
 
 /**
- * Le choix des dix factures de l'essai (règle écrite, déterministe). `vues` : [{ id, genre }] dans l'ordre (la plus récente d'abord). Jusqu'à 2 scans (au plus `scansMax`), jusqu'à 2 Factur-X,
- * le reste en PDF texte jusqu'à 10 ; si un genre manque, les places vont au genre suivant (Factur-X en plus, puis PDF texte). Image, sans PDF, illisible : jamais choisis. L'ordre rendu est celui de `vues`.
+ * Le choix des dix factures de l'essai (règle écrite, déterministe). `vues` : [{ id, genre }] dans l'ordre (la plus récente d'abord). D'abord les scans, jusqu'à 10 (au plus `scansMax`) :
+ * s'il y en a plus que de places, ils sont ÉTALÉS sur toute la liste vue (la plus récente, puis à intervalles réguliers : des dates, donc des fournisseurs, variés ; C5a du 22/12/2026) ;
+ * puis jusqu'à 2 Factur-X, le reste en PDF texte jusqu'à 10 ; si un genre manque, les places vont au genre suivant (Factur-X en plus, puis PDF texte). Image, sans PDF, illisible : jamais choisis.
+ * L'ordre rendu est celui de `vues`.
  */
 export function choisirEssai(vues, { scansMax = ESSAI_SCANS_MAX, taille = ESSAI_TAILLE } = {}) {
   const gardes = new Set();
   const prendre = (genre, max) => { let n = 0; for (const v of vues) { if (gardes.size >= taille || n >= max) break; if (v.genre === genre && !gardes.has(v.id)) { gardes.add(v.id); n += 1; } } };
-  prendre('pdf_scanne', Math.max(0, Math.min(ESSAI_SCANS_MAX, scansMax)));
+  const scans = vues.filter((v) => v.genre === 'pdf_scanne');
+  const nScans = Math.min(scans.length, Math.max(0, Math.min(ESSAI_SCANS_MAX, scansMax, taille)));
+  for (let i = 0; i < nScans; i += 1) gardes.add(scans[Math.floor((i * scans.length) / nScans)].id);
   prendre('facturx', ESSAI_FACTURX_MAX);
   prendre('pdf_texte', taille);
   prendre('facturx', taille);
@@ -192,8 +212,10 @@ export async function genreDuFichier(octets) {
  * Fabrique le service. Tout est injecté : lireConfiguration, ouvrirConnexion, stockage ({ lire }), comptesTitulaires (fonction asynchrone : `comptes_jerome_seul`), lireSecret (clé OpenRouter), lireLimiteJour,
  * fetchImpl (pour les essais : jamais le vrai service), maintenant, journal. Rend `{ prefixe, ecranSeulement: true, executer(appelant, demande), actions }`.
  */
-export function creerServiceRepereLot({ lireConfiguration, ouvrirConnexion, stockage, comptesTitulaires, lireSecret = async () => '', lireLimiteJour = async () => undefined, fetchImpl = globalThis.fetch, maintenant = Date.now, journal = () => {} }) {
+export function creerServiceRepereLot({ lireConfiguration, ouvrirConnexion, stockage, comptesTitulaires, lireSecret = async () => '', lireLimiteJour = async () => undefined, fetchImpl = globalThis.fetch, maintenant = Date.now, journal = () => {}, donnees = null }) {
   const acces = creerAccesBase({ ouvrirConnexion, maintenant });
+  // C5a : le plafond d'argent de l'espace, relu À NEUF dans la fiche de la maison (`donnees` : coeur/donnees.js, jamais le cache de 60 s). Tout doute : le défaut (1 €).
+  const plafondCentimes = () => lirePlafondCentimes(donnees);
 
   async function executer(appelant, demande) {
     const debut = maintenant();
@@ -212,6 +234,14 @@ export function creerServiceRepereLot({ lireConfiguration, ouvrirConnexion, stoc
     if (d.action === 'achats_reperes_lot_preparer' && !['essai', 'suite'].includes(d.etape)) refuser(new ErreurPorte(400, 'demande_invalide', MESSAGE_DEMANDE_INVALIDE));
     if ((d.action === 'achats_reperes_lot_traiter' || d.action === 'achats_reperes_lot_annuler_essai') && d.lot_id === undefined) refuser(new ErreurPorte(400, 'demande_invalide', MESSAGE_DEMANDE_INVALIDE));
     if (d.confirme !== undefined && (typeof d.confirme !== 'string' || d.confirme.length > 100)) refuser(new ErreurPorte(400, 'demande_invalide', MESSAGE_DEMANDE_INVALIDE));
+    // ————— plafond (C5a) : écrit par reperes-plafond-ia.js dans la fiche de la maison, sans ouvrir la base ; la personne (titulaire, voie de l'écran) est déjà contrôlée ci-dessus —————
+    if (d.action === 'achats_reperes_lot_plafond') {
+      if (!plafondIaValide(d.plafond_eur)) refuser(new ErreurPorte(400, 'plafond_invalide', MESSAGE_PLAFOND_INVALIDE));
+      let r;
+      try { r = await ecrirePlafond(donnees, { acteur: qui, euros: d.plafond_eur, maintenant }); } catch { refuser(new ErreurPorte(503, 'plafond_indisponible', MESSAGE_PLAFOND_INDISPONIBLE)); }
+      noter('ok', 'plafond');
+      return { ok: true, plafond_ia_eur: r.apres, avant_eur: r.avant ?? COUT_ESPACE_MAX_CENTIMES / 100 };
+    }
     let config;
     try { config = await lireConfiguration(); } catch (e) { refuser(new ErreurPorte(503, e instanceof ConfigurationAbsente ? 'porte_non_branchee' : 'secret', MESSAGE_PAS_BRANCHEE)); }
     const identite = { voie: 'navigateur', utilisateur: qui };
@@ -257,6 +287,7 @@ export function creerServiceRepereLot({ lireConfiguration, ouvrirConnexion, stoc
     try {
       // ————— etat —————
       if (d.action === 'achats_reperes_lot_etat') {
+        const plafond = await plafondCentimes();   // C5a : lu hors de la transaction de la base
         const r = await lecture(async (cx) => {
           const probleme = await entete(cx);
           if (probleme === 'moteur_n8n') return { moteur: 'moteur_n8n' };
@@ -291,6 +322,7 @@ export function creerServiceRepereLot({ lireConfiguration, ouvrirConnexion, stoc
           return {
             moteur: 'notre_code', a_rattraper: aRattraper, avec_reperes: Number((await cx.interroger(SQL.avec_reperes)).rows[0]?.n ?? 0), sans_cadre_sur: Number((await cx.interroger(SQL.sans_cadre)).rows[0]?.n ?? 0),
             images, essai, suite, reste_aujourdhui: Math.max(0, limite - utilises), cout_connu_eur: Number(cout?.total ?? 0),
+            plafond_ia_eur: plafond / 100, plafond_ia_min_eur: PLAFOND_IA_MIN_EUR, plafond_ia_max_eur: PLAFOND_IA_MAX_EUR,
           };
         });
         noter('ok', r.non_installe ? 'non_installe' : (r.moteur === 'moteur_n8n' ? 'moteur_n8n' : 'etat'));
@@ -384,6 +416,7 @@ export function creerServiceRepereLot({ lireConfiguration, ouvrirConnexion, stoc
       // ————— traiter : UN passage —————
       const lot = d.lot_id;
       const traiterUn = async (sansScans) => {
+      const plafond = await plafondCentimes();   // C5a : lu hors de la transaction de la base
       // (A) lecture et choix du prochain passage.
       const choix = await ecriture(async (cx) => {
         exiger(await entete(cx));
@@ -404,7 +437,7 @@ export function creerServiceRepereLot({ lireConfiguration, ouvrirConnexion, stoc
         // Garde-fous voulus par le propriétaire : jamais de reprise automatique, un message en français simple.
         const cc = (await cx.interroger(SQL.cout_connu)).rows[0];
         const coutEspace = Number(cc?.total ?? 0);
-        if ((estimation ?? 0) > COUT_ESPACE_MAX_CENTIMES || coutEspace * 100 > COUT_ESPACE_MAX_CENTIMES) return { arret: 'cout_espace', reste: Number(p.reste), message: MESSAGE_COUT_ESPACE };
+        if ((estimation ?? 0) > plafond || coutEspace * 100 > plafond) return { arret: 'cout_espace', reste: Number(p.reste), message: messageCoutEspace(plafond) };
         const nr = (await cx.interroger(SQL.non_retrouves, [lot, MOTIF_ECO])).rows[0];
         // Le seuil : plus de 30 % de lignes sans repère (exactement 30 % : on continue), hors éco-contributions, compté en direct (voir NON_RETROUVES_MAX).
         if (Number(nr?.n ?? 0) >= NON_RETROUVES_MIN_PASSAGES && Number(nr.lignes) > 0 && (Number(nr.lignes) - Number(nr.reperes)) / Number(nr.lignes) > NON_RETROUVES_MAX) {

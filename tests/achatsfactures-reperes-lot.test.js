@@ -6,7 +6,8 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { creerServiceRepereLot, SQL_REPERES_LOT as S, ACTIONS_REPERES_LOT, PREFIXE_REPERES_LOT, SQL_RATTRAPABLES, choisirEssai, calculerPlan, jetonDuPlan, NON_RETROUVES_MAX, MOTIF_ECO, messageNonRetrouves, tauxEnClair } from '../functions/src/base/factures-reperes-lot.js';
+import { creerServiceRepereLot, SQL_REPERES_LOT as S, ACTIONS_REPERES_LOT, PREFIXE_REPERES_LOT, SQL_RATTRAPABLES, choisirEssai, calculerPlan, jetonDuPlan, NON_RETROUVES_MAX, MOTIF_ECO, messageNonRetrouves, tauxEnClair,
+  ESSAI_SCANS_MAX, COUT_ESPACE_MAX_CENTIMES, MESSAGE_COUT_ESPACE, messageCoutEspace, plafondIaValide, CHAMP_PLAFOND_IA, PLAFOND_IA_MIN_EUR, PLAFOND_IA_MAX_EUR } from '../functions/src/base/factures-reperes-lot.js';
 import { SQL_MOTEUR, SQL_FACTURE_ET_SCAN } from '../functions/src/base/factures-reperes-rattrapage.js';
 import { SQL_REPERES, SQL_LIGNES_POUR_REPERES, noterReperesFacture, SQL_AUTRES_NUMEROS } from '../functions/src/base/factures-reperes.js';
 import { MOTIF_ECO as MOTIF_ECO_SOURCE, estEcoContribution } from '../functions/src/base/lecture-factures/eco-contribution.js';
@@ -207,7 +208,24 @@ function fauxFetch(m, { coupe = null, statut = 200, avant = null, cadres = null,
   };
 }
 
-function service(m, { titulaires = [TITULAIRE], cle = 'cle-essai', limite = 200, fetchImpl = null, journal = [] } = {}) {
+/** La fausse fiche de la maison (coeur/donnees.js : document, nouvelId, appliquer). `fiche` null : absente ; `panne` : toute lecture ou écriture échoue. */
+function fausseFiche({ fiche = { comptes_jerome_seul: [TITULAIRE] }, panne = false } = {}) {
+  const f = { docs: new Map(fiche === null ? [] : [['reglages_maison/maison', { ...fiche }]]), lots: [], lectures: 0, ids: 0 };
+  return Object.assign(f, {
+    async document(c, id) { f.lectures += 1; if (panne) throw new Error('panne'); const d = f.docs.get(`${c}/${id}`); return d ? { ...d, id } : null; },
+    nouvelId() { f.ids += 1; return `audit-${f.ids}`; },
+    async appliquer(lot) {
+      if (panne) throw new Error('panne');
+      f.lots.push(lot);
+      for (const e of lot) {
+        const cle = `${e.collection}/${e.id}`;
+        if (e.type === 'update') { if (!f.docs.has(cle)) throw new Error('absent'); f.docs.set(cle, { ...f.docs.get(cle), ...e.donnees }); } else f.docs.set(cle, { ...e.donnees });
+      }
+    },
+  });
+}
+
+function service(m, { titulaires = [TITULAIRE], cle = 'cle-essai', limite = 200, fetchImpl = null, journal = [], donnees = undefined } = {}) {
   const s = creerServiceRepereLot({
     lireConfiguration: async () => { m.lectures += 1; return { espace: 'espace-a', bucket: 'bucket-essai' }; },
     ouvrirConnexion: m.ouvrir,
@@ -218,6 +236,7 @@ function service(m, { titulaires = [TITULAIRE], cle = 'cle-essai', limite = 200,
     fetchImpl: fetchImpl ?? fauxFetch(m),
     maintenant: () => m.horloge,
     journal: (j) => journal.push(j),
+    ...(donnees === undefined ? {} : { donnees }),
   });
   const appeler = (action, extra = {}, appelant = { voie: 'navigateur', email: TITULAIRE }) => s.executer(appelant, { action: `achats_reperes_lot_${action}`, ...extra });
   return { s, appeler, journal };
@@ -358,12 +377,12 @@ describe('12d.2 le gratuit d\'abord : PDF texte et Factur-X par le code seul, au
 });
 
 describe('12d.4 l\'essai : dix factures, déterministe, recensement par paquets de 25, arrêt à 60', () => {
-  test('la règle de choix : deux scans au plus, deux Factur-X au plus, le reste en PDF texte ; un genre qui manque cède sa place', () => {
+  test('C5a.1 la règle de choix : les scans d\'abord (tous s\'il y en a moins de dix), puis deux Factur-X au plus, le reste en PDF texte ; un genre qui manque cède sa place', () => {
     const v = (genre, n) => Array.from({ length: n }, (_, i) => ({ id: `${genre}-${i}`, genre }));
     const ordre = [...v('pdf_texte', 3), ...v('pdf_scanne', 4), ...v('facturx', 4), ...v('pdf_texte', 10).map((x, i) => ({ ...x, id: `t2-${i}` })), ...v('image', 2), ...v('sans_pdf', 2)];
     const c = choisirEssai(ordre);
     assert.equal(c.length, 10);
-    assert.equal(c.filter((i) => i.startsWith('pdf_scanne')).length, 2);
+    assert.equal(c.filter((i) => i.startsWith('pdf_scanne')).length, 4, 'les quatre scans vus');
     assert.equal(c.filter((i) => i.startsWith('facturx')).length, 2);
     assert.ok(!c.some((i) => i.startsWith('image') || i.startsWith('sans_pdf')));
     assert.deepEqual(c, choisirEssai(ordre), 'déterministe');
@@ -392,7 +411,7 @@ describe('12d.4 l\'essai : dix factures, déterministe, recensement par paquets 
     assert.equal(m.passages.filter((p) => p.issue === 'recense').length, 50);
     assert.ok(r3.scans_dans_echantillon >= 1);
     const prevus = m.passages.filter((p) => p.issue === 'prevu');
-    assert.ok(prevus.filter((p) => p.genre === 'pdf_scanne').length <= 2);
+    assert.equal(prevus.filter((p) => p.genre === 'pdf_scanne').length, Math.min(10, r3.scans_dans_echantillon), 'C5a : tous les scans vus, dix au plus');
     assert.ok(prevus.filter((p) => p.genre === 'facturx').length <= 2);
     assert.equal(r3.jeton_plan.length, 32);
     // un essai commencé n'en autorise pas un second
@@ -601,12 +620,12 @@ describe('12d.6 plafonds : le jour et l\'argent se comptent dans la table des pa
     // un coût noté d'avant : 1 centime l'appel
     m.passages.push({ id: 'p-0', seq: 0, lot: uuid(900), etape: 'essai', facture_id: uuid(1), genre: 'pdf_scanne', issue: 'annule', tentatives: 1, appel_ia: true, appel_le: m.horloge - 86_400_000 * 3, cout_eur: 0.01, nb_lignes: 2, nb_reperes: 0, reperes_ids: [], plan_appels: 1, plan_estimation_centimes: 1, lot_confirme_le: 1, verrou: null });
     const p = await preparerTout(appeler, 'essai');
-    assert.equal(p.plan.estimation_centimes, 2);
-    // chaque appel réel coûte 1,8 centime : après deux appels (3,6) le plafond de 4 centimes tient ; après trois (5,4) il est dépassé
+    assert.equal(p.plan.estimation_centimes, 3, 'C5a : les trois scans sont dans l\'essai (dix au plus)');
+    // chaque appel réel coûte 1,8 centime : après trois appels (5,4) le plafond de 6 centimes tient
     const sorties = await traiterTout(appeler, p.lot_id, p.jeton_plan);
     assert.ok(sorties.length >= 1);
     const coutLot = m.passages.filter((x) => x.lot === p.lot_id).reduce((s, x) => s + (x.cout_eur ?? 0), 0);
-    assert.ok(coutLot * 100 <= 2 * 2 + 1.8 + 1e-9, 'le coût du lot reste borné par le plafond plus un dernier appel');
+    assert.ok(coutLot * 100 <= 2 * 3 + 1.8 + 1e-9, 'le coût du lot reste borné par le plafond plus un dernier appel');
     const dernier = sorties.at(-1);
     if (m.passages.filter((x) => x.lot === p.lot_id && x.issue === 'prevu').length) { assert.equal(dernier.arret, 'plafond_cout'); assert.match(dernier.message, /deux fois l'estimation/); }
   });
@@ -893,7 +912,7 @@ describe('12d.13 disparition : le compte de factures à rattraper tombe à zéro
     m.ajouterFacture(1, { fichier: PDF_TEXTE });
     const t = service(m, { limite: 200 });
     const e = await t.appeler('etat');
-    assert.deepEqual(Object.keys(e).sort(), ['a_rattraper', 'avec_reperes', 'cout_connu_eur', 'essai', 'images', 'moteur', 'ok', 'reste_aujourdhui', 'sans_cadre_sur', 'suite']);
+    assert.deepEqual(Object.keys(e).sort(), ['a_rattraper', 'avec_reperes', 'cout_connu_eur', 'essai', 'images', 'moteur', 'ok', 'plafond_ia_eur', 'plafond_ia_max_eur', 'plafond_ia_min_eur', 'reste_aujourdhui', 'sans_cadre_sur', 'suite']);
     assert.equal(e.reste_aujourdhui, 200);
     assert.equal(e.images, null, 'avant le recensement de la suite : inconnu');
     assert.ok(!/Fournisseur|chemin-/.test(JSON.stringify(e)));
@@ -901,10 +920,10 @@ describe('12d.13 disparition : le compte de factures à rattraper tombe à zéro
 });
 
 describe('12d.14 12d.16 les portes : un seul service d\'écran, rien de plus ouvert', () => {
-  test('le service a exactement les quatre actions, écran seulement, un préfixe, et il est dans servicesEcran', () => {
+  test('le service a exactement les cinq actions (C5a : `plafond`), écran seulement, un préfixe, et il est dans servicesEcran', () => {
     const m = monde();
     const { s } = service(m);
-    assert.deepEqual([...s.actions], ['achats_reperes_lot_etat', 'achats_reperes_lot_preparer', 'achats_reperes_lot_traiter', 'achats_reperes_lot_annuler_essai']);
+    assert.deepEqual([...s.actions], ['achats_reperes_lot_etat', 'achats_reperes_lot_preparer', 'achats_reperes_lot_traiter', 'achats_reperes_lot_annuler_essai', 'achats_reperes_lot_plafond']);
     assert.deepEqual([...s.actions], [...ACTIONS_REPERES_LOT]);
     assert.equal(s.prefixe, PREFIXE_REPERES_LOT);
     assert.equal(s.prefixe, 'achats_reperes_lot_');
@@ -912,7 +931,7 @@ describe('12d.14 12d.16 les portes : un seul service d\'écran, rien de plus ouv
     assert.ok(s.actions.every((a) => a.startsWith(s.prefixe)));
     const index = readFileSync(new URL('functions/src/index.js', racine), 'utf8');
     assert.match(index, /servicesEcran: \[[^\]]*serviceRepereLotPorte/);
-    assert.match(index, /comptesTitulaires: comptesJeromeSeul,\n\s+lireSecret: lecteurSecretsPorte,\n\s+lireLimiteJour: lireLimiteLecturesIa/);
+    assert.match(index, /comptesTitulaires: comptesJeromeSeul,\n\s+lireSecret: lecteurSecretsPorte,\n\s+lireLimiteJour: lireLimiteLecturesIa,\n\s+donnees,/);
     assert.ok(!/serviceRepereLotPorte[^\n]*COMPTES_BASE/.test(index));
   });
   test('aucune fonction ni table de la 130 dans RPC_NAVIGATEUR, LECTURES_NAVIGATEUR ni les outils des assistants', () => {
@@ -1087,7 +1106,7 @@ describe('12d correctifs de relecture : deux lots, genre, annulation, coût, gar
   test('G7 les genres du message suivent le même compte (sans les éco)', async () => {
     // PDF texte : 3 lignes normales manquantes (et 15 éco sans cadre, hors compte) ; Factur-X : 6 manquantes. 9 sur 14.
     const { r } = await gardeFou([...fois(3, () => ({ genre: 'pdf_texte', lignes: [{ r: [] }, { r: ['ligne'] }, ...fois(5, ECO)] })), ...fois(2, () => ({ genre: 'facturx', lignes: [...fois(3, { r: [] }), { r: ['ligne'] }] }))]);
-    assert.equal(r.message, 'Arrêté : 64,3 % des lignes sans repère (surtout : Factur-X, PDF texte). Je ne reprends rien tout seul. Rien n\'est perdu.');
+    assert.equal(r.message, 'Arrêté : 64,3 % des lignes sans repère (surtout : Factur-X, PDF texte), plus que les 30 % permis. Je ne reprends rien tout seul. Rien n\'est perdu, rien n\'est effacé.');
   });
   test('G8 une facture relue après son passage est hors mesure (ni dans le minimum de cinq, ni dans les lignes)', async () => {
     const sans = { lignes: fois(2, { r: [] }) };
@@ -1201,7 +1220,7 @@ describe('12d correctifs de relecture : deux lots, genre, annulation, coût, gar
     };
     const arret = await jouer(31);
     assert.equal(arret.r.arret, 'reperes_manquants');
-    assert.equal(arret.r.message, 'Arrêté : 31 % des lignes sans repère (surtout : Factur-X). Je ne reprends rien tout seul. Rien n\'est perdu.');
+    assert.equal(arret.r.message, 'Arrêté : 31 % des lignes sans repère (surtout : Factur-X), plus que les 30 % permis. Je ne reprends rien tout seul. Rien n\'est perdu, rien n\'est effacé.');
     assert.equal(arret.r.fini, true);
     assert.equal(arret.m.passages.filter((x) => x.issue === 'prevu').length, 1, 'rien n\'est repris tout seul');
     assert.notEqual((await jouer(29)).r.arret, 'reperes_manquants');
@@ -1217,8 +1236,8 @@ describe('12d correctifs de relecture : deux lots, genre, annulation, coût, gar
     assert.equal(tauxEnClair(300, 1000), '30 %');
     assert.equal(tauxEnClair(42, 100), '42 %');
     assert.equal(tauxEnClair(1, 3), '33,4 %');
-    assert.equal(messageNonRetrouves(304, 1000, []), 'Arrêté : 30,4 % des lignes sans repère. Je ne reprends rien tout seul. Rien n\'est perdu.');
-    assert.equal(messageNonRetrouves(42, 100, [{ genre: 'pdf_texte', manquantes: 5 }, { genre: 'facturx', manquantes: 30 }, { genre: 'pdf_scanne', manquantes: 1 }]), 'Arrêté : 42 % des lignes sans repère (surtout : Factur-X, PDF texte). Je ne reprends rien tout seul. Rien n\'est perdu.');
+    assert.equal(messageNonRetrouves(304, 1000, []), 'Arrêté : 30,4 % des lignes sans repère, plus que les 30 % permis. Je ne reprends rien tout seul. Rien n\'est perdu, rien n\'est effacé.');
+    assert.equal(messageNonRetrouves(42, 100, [{ genre: 'pdf_texte', manquantes: 5 }, { genre: 'facturx', manquantes: 30 }, { genre: 'pdf_scanne', manquantes: 1 }]), 'Arrêté : 42 % des lignes sans repère (surtout : Factur-X, PDF texte), plus que les 30 % permis. Je ne reprends rien tout seul. Rien n\'est perdu, rien n\'est effacé.');
     const egal = [{ genre: 'pdf_texte', manquantes: 7 }, { genre: 'facturx', manquantes: 7 }];
     assert.equal(messageNonRetrouves(14, 20, egal), messageNonRetrouves(14, 20, [...egal].reverse()), 'même texte à égalité, quel que soit l\'ordre reçu');
     assert.match(messageNonRetrouves(14, 20, egal), /surtout : Factur-X, PDF texte\)/);
@@ -1352,5 +1371,161 @@ describe('Règle commune du 21/12 : le lot lit les numéros des autres factures 
     const lignes = (id) => m.actifs(id).filter((r) => r.nature === 'ligne').map((r) => [r.position, r.page]).sort();
     assert.deepEqual(lignes(uuid(1)), [[1, 1], [2, 1], [3, 1]]);
     assert.deepEqual(lignes(uuid(2)), [[1, 2]]);
+  });
+});
+
+// ————— C5a (22/12/2026) : l'essai de dix scans, le plafond d'argent réglable, l'arrêt à 30 % qui dit pourquoi et n'efface rien —————
+describe('C5a l\'essai de dix scans, le plafond réglable, l\'arrêt qui dit pourquoi', () => {
+  const v = (genre, n, prefixe = genre) => Array.from({ length: n }, (_, i) => ({ id: `${prefixe}-${i}`, genre }));
+  const ancienPassage = (m, cout) => m.passages.push({ id: 'p-0', seq: 0, lot: uuid(900), etape: 'essai', facture_id: uuid(1), genre: 'pdf_scanne', issue: 'annule', tentatives: 1, appel_ia: true, appel_le: m.horloge - 86_400_000 * 3,
+    cout_eur: cout, nb_lignes: 2, nb_reperes: 0, reperes_ids: [], plan_appels: 1, plan_estimation_centimes: 1, lot_confirme_le: 1, verrou: null });
+
+  test('C5a.1 dix scans quand l\'espace en a : l\'essai prend dix scans, étalés sur toute la liste vue (la plus récente d\'abord), toujours dix factures', () => {
+    assert.equal(ESSAI_SCANS_MAX, 10);
+    const ordre = [...v('pdf_scanne', 54, 's'), ...v('pdf_texte', 4), ...v('facturx', 2)];
+    const c = choisirEssai(ordre);
+    assert.equal(c.length, 10);
+    assert.ok(c.every((i) => i.startsWith('s-')), 'que des scans');
+    assert.deepEqual(c, ['s-0', 's-5', 's-10', 's-16', 's-21', 's-27', 's-32', 's-37', 's-43', 's-48'], 'étalés à intervalles réguliers, déterministes');
+    assert.deepEqual(choisirEssai(ordre), c);
+    // Le plafond du jour limite les scans : les places restantes vont aux Factur-X puis aux PDF texte.
+    const trois = choisirEssai(ordre, { scansMax: 3 });
+    assert.equal(trois.length, 9, 'trois scans, deux Factur-X et les quatre PDF texte : il n\'y a pas de quoi faire dix');
+    assert.deepEqual(trois.filter((i) => i.startsWith('s-')), ['s-0', 's-18', 's-36']);
+    assert.equal(trois.filter((i) => i.startsWith('facturx')).length, 2);
+    assert.equal(trois.filter((i) => i.startsWith('pdf_texte')).length, 4);
+    // Plus de scans demandés que de places : jamais plus de dix factures.
+    assert.equal(choisirEssai(ordre, { scansMax: 50 }).length, 10);
+  });
+
+  test('C5a.1 bout à bout : 60 fichiers vus dont 54 scans, l\'essai prévoit dix scans ; le plafond du jour presque atteint en laisse moins', async () => {
+    const m = monde();
+    for (let i = 1; i <= 60; i += 1) m.ajouterFacture(i, { fichier: i % 10 === 0 ? PDF_TEXTE : PDF_SCAN });
+    const p = await preparerTout(service(m).appeler, 'essai');
+    assert.equal(p.scans_dans_echantillon, 54);
+    const prevus = m.passages.filter((x) => x.issue === 'prevu');
+    assert.equal(prevus.length, 10);
+    assert.equal(prevus.filter((x) => x.genre === 'pdf_scanne').length, 10);
+    assert.equal(p.plan.appels, 10);
+    const m2 = monde();
+    for (let i = 1; i <= 60; i += 1) m2.ajouterFacture(i, { fichier: i % 10 === 0 ? PDF_TEXTE : PDF_SCAN });
+    await preparerTout(service(m2, { limite: 4 }).appeler, 'essai');
+    assert.equal(m2.passages.filter((x) => x.issue === 'prevu' && x.genre === 'pdf_scanne').length, 4, 'quatre appels restants aujourd\'hui : quatre scans');
+    assert.equal(m2.passages.filter((x) => x.issue === 'prevu').length, 10);
+  });
+
+  test('C5a.2 plafond par défaut : 1 € (fiche sans champ, champ hors bornes, fiche illisible ou absente) ; l\'état le rend', async () => {
+    for (const donnees of [undefined, fausseFiche(), fausseFiche({ fiche: { [CHAMP_PLAFOND_IA]: 50 } }), fausseFiche({ fiche: { [CHAMP_PLAFOND_IA]: '3' } }), fausseFiche({ panne: true }), fausseFiche({ fiche: null })]) {
+      const m = monde();
+      m.ajouterFacture(1, { fichier: PDF_TEXTE });
+      const etat = await service(m, { donnees }).appeler('etat');
+      assert.equal(etat.plafond_ia_eur, 1);
+      assert.equal(etat.plafond_ia_min_eur, PLAFOND_IA_MIN_EUR);
+      assert.equal(etat.plafond_ia_max_eur, PLAFOND_IA_MAX_EUR);
+    }
+    assert.equal(COUT_ESPACE_MAX_CENTIMES, 100, 'le défaut des autres espaces ne change pas');
+    assert.equal(MESSAGE_COUT_ESPACE, 'Arrêté : le coût de l\'IA dépasserait 1 € pour cet espace. Je ne reprends rien tout seul. Rien n\'est perdu.');
+  });
+
+  test('C5a.2 plafond réglé à 3 € : un espace qui a déjà dépensé 1,50 € continue ; à 3,50 € il s\'arrête et le message dit « 3 € »', async () => {
+    // Défaut : 1,50 € déjà dépensés, arrêt.
+    const m0 = monde();
+    m0.ajouterFacture(1, { fichier: PDF_SCAN }); m0.ajouterFacture(2, { fichier: PDF_TEXTE });
+    ancienPassage(m0, 1.5);
+    const t0 = service(m0, { donnees: fausseFiche() });
+    const p0 = await preparerTout(t0.appeler, 'essai');
+    assert.equal((await t0.appeler('traiter', { lot_id: p0.lot_id, confirme: p0.jeton_plan })).arret, 'cout_espace');
+    // 3 € : l'essai continue (le PDF texte, puis le scan avec l'IA).
+    const m = monde();
+    m.ajouterFacture(1, { fichier: PDF_SCAN }); m.ajouterFacture(2, { fichier: PDF_TEXTE });
+    ancienPassage(m, 1.5);
+    const t = service(m, { donnees: fausseFiche({ fiche: { [CHAMP_PLAFOND_IA]: 3 } }) });
+    const p = await preparerTout(t.appeler, 'essai');
+    const sorties = await traiterTout(t.appeler, p.lot_id, p.jeton_plan);
+    assert.ok(sorties.every((r) => r.arret !== 'cout_espace'));
+    assert.equal(m.appelsIA.length, 1, 'le scan est lu');
+    // 3,50 € déjà dépensés avec un plafond de 3 € : arrêt, le message dit le plafond en vigueur.
+    const m2 = monde();
+    m2.ajouterFacture(1, { fichier: PDF_SCAN }); m2.ajouterFacture(2, { fichier: PDF_TEXTE });
+    ancienPassage(m2, 3.5);
+    const t2 = service(m2, { donnees: fausseFiche({ fiche: { [CHAMP_PLAFOND_IA]: 3 } }) });
+    const p2 = await preparerTout(t2.appeler, 'essai');
+    const r2 = await t2.appeler('traiter', { lot_id: p2.lot_id, confirme: p2.jeton_plan });
+    assert.equal(r2.arret, 'cout_espace');
+    assert.equal(r2.message, 'Arrêté : le coût de l\'IA dépasserait 3 € pour cet espace. Je ne reprends rien tout seul. Rien n\'est perdu.');
+    assert.equal(m2.appelsIA.length, 0);
+    assert.equal(messageCoutEspace(250), 'Arrêté : le coût de l\'IA dépasserait 2,50 € pour cet espace. Je ne reprends rien tout seul. Rien n\'est perdu.');
+  });
+
+  test('C5a.2 le titulaire règle le plafond : un seul champ écrit dans la fiche de la maison, avec sa ligne de journal (avant / après) ; l\'état le relit tout de suite', async () => {
+    const m = monde();
+    m.ajouterFacture(1, { fichier: PDF_TEXTE });
+    const fiche = fausseFiche({ fiche: { comptes_jerome_seul: [TITULAIRE], comptes_autorises: [ADMIN] } });
+    const { appeler, journal } = service(m, { donnees: fiche });
+    const r = await appeler('plafond', { plafond_eur: 3 });
+    assert.deepEqual(r, { ok: true, plafond_ia_eur: 3, avant_eur: 1 });
+    assert.equal(fiche.lots.length, 1);
+    const [maj, ligne, copie] = fiche.lots[0];
+    assert.deepEqual(maj, { type: 'update', collection: 'reglages_maison', id: 'maison', donnees: { reperes_ia_plafond_eur: 3 } }, 'un update d\'UN champ, jamais un set qui écraserait les comptes');
+    assert.equal(ligne.collection, 'crm_audit');
+    assert.equal(ligne.donnees.acteur, TITULAIRE);
+    assert.equal(ligne.donnees.via, 'ecran');
+    assert.deepEqual(ligne.donnees.champsModifies, ['reperes_ia_plafond_eur']);
+    assert.deepEqual([copie.donnees.avant, copie.donnees.apres], [{ reperes_ia_plafond_eur: null }, { reperes_ia_plafond_eur: 3 }]);
+    assert.deepEqual(fiche.docs.get('reglages_maison/maison').comptes_jerome_seul, [TITULAIRE], 'les comptes restent');
+    assert.equal((await appeler('etat')).plafond_ia_eur, 3);
+    assert.equal(m.lectures, 1, 'le réglage n\'ouvre pas la base (seul l\'état l\'a lue)');
+    assert.deepEqual(Object.keys(journal.find((j) => j.code === 'plafond')).sort(), ['action', 'code', 'dureeMs', 'evenement', 'statut']);
+    // Au centime : 2,50 € accepté ; le réglage suivant garde l'ancien dans la copie.
+    await appeler('plafond', { plafond_eur: 2.5 });
+    assert.deepEqual(fiche.lots[1][2].donnees.avant, { reperes_ia_plafond_eur: 3 });
+  });
+
+  test('C5a.2 refus : un autre compte (administrateur non titulaire), une autre voie, une valeur hors bornes ; rien n\'est écrit', async () => {
+    const m = monde();
+    const fiche = fausseFiche();
+    const { appeler } = service(m, { donnees: fiche });
+    await refus(appeler('plafond', { plafond_eur: 3 }, { voie: 'navigateur', email: ADMIN }), 'acces_refuse');
+    for (const voie of ['n8n', 'assistant', 'robot_lecture', undefined]) await refus(appeler('plafond', { plafond_eur: 3 }, { voie, email: TITULAIRE }), 'voie_refusee');
+    for (const mauvais of [0, 0.05, 10.01, 50, -1, 2.555, '3', null, Number.NaN, Infinity]) await refus(appeler('plafond', { plafond_eur: mauvais }), 'plafond_invalide');
+    await refus(appeler('plafond', {}), 'plafond_invalide');
+    await refus(appeler('plafond', { plafond_eur: 3, lot_id: uuid(1) }), 'demande_invalide');
+    assert.equal(fiche.lots.length, 0);
+    assert.equal(fiche.lectures, 0, 'la fiche n\'est même pas lue');
+    assert.equal(m.lectures, 0);
+    assert.ok(plafondIaValide(0.1) && plafondIaValide(10) && !plafondIaValide(10.001));
+  });
+
+  test('C5a.2 fiche absente ou en panne : refus « plafond_indisponible », rien n\'est créé', async () => {
+    for (const fiche of [fausseFiche({ fiche: null }), fausseFiche({ panne: true })]) {
+      const { appeler } = service(monde(), { donnees: fiche });
+      await refus(appeler('plafond', { plafond_eur: 3 }), 'plafond_indisponible');
+      assert.equal(fiche.lots.length, 0);
+      assert.equal(fiche.docs.size, 0 + (fiche.docs.has('reglages_maison/maison') ? 1 : 0));
+    }
+    await refus(service(monde()).appeler('plafond', { plafond_eur: 3 }), 'plafond_indisponible');
+  });
+
+  test('C5a.3 plus de 30 % des lignes sans repère : l\'arrêt dit pourquoi en une phrase et n\'efface rien (aucun repère archivé, aucun passage changé)', async () => {
+    const m = monde();
+    const A = uuid(801);
+    for (let n = 1; n <= 5; n += 1) {
+      const lignes = Array.from({ length: 10 }, (_, j) => ({ position: j + 1, reference_fournisseur: `R-${j}`, designation: 'Tube cuivre 16 mm', quantite: 1, montant_ht: 10, ajoutee_a_la_main: false, cree_le: 0 }));
+      m.ajouterFacture(n, { fichier: PDF_TEXTE, lignes });
+      for (let j = 0; j < 6; j += 1) m.reperes.push({ id: `c-${n}-${j}`, facture_id: uuid(n), archive: false, nature: 'ligne', position: j + 1 });
+      m.passages.push({ id: `pc-${n}`, seq: 900 + n, lot: A, etape: 'essai', facture_id: uuid(n), genre: 'pdf_scanne', issue: 'trouves', tentatives: 1, appel_ia: true, appel_le: null, cout_eur: 0.002,
+        nb_lignes: 10, nb_reperes: 6, reperes_ids: [], plan_appels: 6, plan_estimation_centimes: 1, lot_confirme_le: 1, verrou: null, traite_le: m.horloge });
+    }
+    m.ajouterFacture(99, { fichier: PDF_SCAN });
+    m.passages.push({ id: 'pc-99', seq: 999, lot: A, etape: 'essai', facture_id: uuid(99), genre: 'pdf_scanne', issue: 'prevu', tentatives: 0, appel_ia: false, appel_le: null, cout_eur: null,
+      nb_lignes: null, nb_reperes: null, reperes_ids: [], plan_appels: 6, plan_estimation_centimes: 1, lot_confirme_le: 1, verrou: null });
+    const avant = JSON.stringify({ p: m.passages, r: m.reperes });
+    const r = await service(m).appeler('traiter', { lot_id: A, confirme: jetonDuPlan(A, 6, 1) });
+    assert.equal(r.arret, 'reperes_manquants');
+    assert.equal(r.message, 'Arrêté : 40 % des lignes sans repère (surtout : PDF scanné), plus que les 30 % permis. Je ne reprends rien tout seul. Rien n\'est perdu, rien n\'est effacé.');
+    assert.equal(r.fait, false);
+    assert.equal(JSON.stringify({ p: m.passages, r: m.reperes }), avant, 'rien n\'a bougé : ni repère, ni passage');
+    assert.equal(m.appelsIA.length, 0);
+    assert.equal(NON_RETROUVES_MAX, 0.3, 'le seuil reste 30 %');
   });
 });

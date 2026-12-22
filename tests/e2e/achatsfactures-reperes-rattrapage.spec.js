@@ -13,24 +13,24 @@ const capturer = (page, info, nom) => page.locator('.reglages-contenu').screensh
  * La fausse porte suit le contrat du serveur : `etat`, `preparer` (deux paquets puis `pret`), `traiter` (un passage par appel, jeton obligatoire), `annuler_essai`.
  */
 async function ouvrir(page, o = {}) {
-  const opts = { a_rattraper: 279, scans: 2, estimation: null, panne: false, nonInstalle: false, moteur: 'notre_code', lent: false, ...o };
+  const opts = { a_rattraper: 279, scans: 2, estimation: null, panne: false, nonInstalle: false, moteur: 'notre_code', lent: false, plafond: 1, dixScans: false, ...o };
   if (opts.titulaire === false) await semerFicheEmulateur({ projet: PROJET, hote: new URL(FIRESTORE).host, document: 'ecran', fiche: { ...ECRAN_PARCOURS, comptes_jerome_seul: [CHARLES], modules: ['achatsfactures'] } });
   await ecrireDocument('base_parametres/connexion', FICHE());
   await page.addInitScript((c) => {
     window.__appels = [];
     const rep = (corps, statut = 200) => new Response(JSON.stringify(corps), { status: statut, headers: { 'Content-Type': 'application/json', 'Content-Range': '0-0/0' } });
-    const S = { aRattraper: c.a_rattraper, avec: 0, essai: null, suite: null, paquets: 0, plan: { essai: false, suite: false } };
+    const S = { aRattraper: c.a_rattraper, avec: 0, essai: null, suite: null, paquets: 0, plan: { essai: false, suite: false }, plafond: c.plafond };
     const FINALES = ['trouves', 'aucun_cadre', 'ia_sans_cadre', 'sans_pdf', 'illisible', 'image_non_lue', 'abandon'];
-    const genres = ['pdf_texte', 'facturx', 'pdf_texte', 'pdf_scanne', 'pdf_texte', 'pdf_texte', 'pdf_scanne', 'facturx', 'pdf_texte', 'pdf_texte'].map((g) => (g === 'pdf_scanne' && c.scans === 0 ? 'pdf_texte' : g));
+    const genres = c.dixScans ? Array(10).fill('pdf_scanne') : ['pdf_texte', 'facturx', 'pdf_texte', 'pdf_scanne', 'pdf_texte', 'pdf_texte', 'pdf_scanne', 'facturx', 'pdf_texte', 'pdf_texte'].map((g) => (g === 'pdf_scanne' && c.scans === 0 ? 'pdf_texte' : g));
     const factures = () => genres.map((genre, i) => ({ facture_id: `00000000-0000-4000-8000-0000000000${String(10 + i)}`, numero: `A-${10432 - i * 20}`, date: `2026-12-${String(12 - i).padStart(2, '0')}`, genre, issue: 'prevu', nb_reperes: null, cout_eur: null }));
     const lot = (l) => ({ total: l.factures.length, faits: l.factures.filter((f) => FINALES.includes(f.issue)).length, reste: l.factures.filter((f) => !FINALES.includes(f.issue)).length });
     const etat = () => {
       if (c.panne) return rep({ message: 'panne' }, 503);
       if (c.moteur !== 'notre_code') return rep({ ok: true, moteur: 'moteur_n8n' });
       if (c.nonInstalle) return rep({ ok: true, moteur: 'notre_code', non_installe: true });
-      const essai = S.essai && !(S.suite && S.suite.plan_confirme) ? { lot_id: S.essai.lot_id, statut: S.essai.statut, factures: S.essai.factures, cout_eur: S.essai.factures.reduce((t, f) => t + (f.cout_eur ?? 0), 0), plan_appels: c.scans === 0 ? 0 : 2, plan_estimation_centimes: S.essai.coutConnu, jeton_plan: 'jeton-essai' } : null;
+      const essai = S.essai && !(S.suite && S.suite.plan_confirme) ? { lot_id: S.essai.lot_id, statut: S.essai.statut, factures: S.essai.factures, cout_eur: S.essai.factures.reduce((t, f) => t + (f.cout_eur ?? 0), 0), plan_appels: c.scans === 0 ? 0 : genres.filter((g) => g === 'pdf_scanne').length, plan_estimation_centimes: S.essai.coutConnu, jeton_plan: 'jeton-essai' } : null;
       const suite = S.suite ? { lot_id: S.suite.lot_id, total: S.suite.total, faits: S.suite.total - S.suite.reste, reste: S.suite.reste, cout_eur: 0, plan_appels: 2, plan_estimation_centimes: S.suite.estimation, jeton_plan: 'jeton-suite', plan_confirme: S.suite.plan_confirme } : null;
-      return rep({ ok: true, moteur: 'notre_code', a_rattraper: S.suite ? S.suite.reste : S.aRattraper, avec_reperes: S.avec, sans_cadre_sur: 0, images: S.suite ? 2 : null, essai, suite, reste_aujourdhui: 196, cout_connu_eur: 0 });
+      return rep({ ok: true, moteur: 'notre_code', a_rattraper: S.suite ? S.suite.reste : S.aRattraper, avec_reperes: S.avec, sans_cadre_sur: 0, images: S.suite ? 2 : null, essai, suite, reste_aujourdhui: 196, cout_connu_eur: 0, plafond_ia_eur: S.plafond, plafond_ia_min_eur: 0.1, plafond_ia_max_eur: 10 });
     };
     window.__accesBase = {
       jeton: 'jeton-fictif', claims: { role: 'authenticated', espace_base: 'espace-essai' },
@@ -66,6 +66,11 @@ async function ouvrir(page, o = {}) {
           }
           l.plan_confirme = true; l.reste -= 1; S.avec += 1;
           return rep({ ok: true, lot_id: corps.lot_id, fait: true, issue: 'trouves', reste: l.reste, fini: l.reste === 0, plafond_atteint: false });
+        }
+        if (nom === 'plafond') {
+          const v = corps.plafond_eur;
+          if (typeof v !== 'number' || v < 0.1 || v > 10) return rep({ code: 'plafond_invalide', message: 'Le plafond doit être un montant de 0,10 € à 10 €, au centime près.' }, 400);
+          S.plafond = v; return rep({ ok: true, plafond_ia_eur: v, avant_eur: 1 });
         }
         if (nom === 'annuler_essai') { S.essai = null; S.suite = null; S.avec = 0; S.paquets = 0; return rep({ ok: true, lot_id: corps.lot_id, archives: 83, annules: 10 }); }
         return rep({ message: 'inconnu' }, 404);
@@ -231,3 +236,39 @@ for (const [nom, cas] of [['espace sans ancienne facture', { a_rattraper: 0 }], 
     if (cas.a_rattraper === 0) await capturer(page, info, 'sans-section');
   });
 }
+
+// ————— C5a (22/12/2026) : l'essai de dix scans et le plafond d'IA réglable par le titulaire —————
+test('C5a.1 fenêtre de l’essai : dix scans lus avec l’IA, le plafond d’IA de l’espace rappelé, rien n’est envoyé avant « Lancer l’essai »', async ({ page }, info) => {
+  await ouvrir(page, { dixScans: true, estimation: 2, plafond: 3 });
+  await lancerEssai(page);
+  const f = page.locator('[data-role="fenetre-essai"]');
+  await expect(f).toContainText('L’essai porte sur 10 factures (0 PDF avec texte, 0 Factur-X, 10 scans).');
+  await expect(f).toContainText(/Les 10 scans sont lus avec l’IA : environ 0,02\s€/);
+  await expect(f.locator('[data-role="plafond-essai"]')).toContainText(/Plafond d’IA pour cet espace : 3,00\s€\. Au-delà de ce montant d’IA pour l’espace, le rattrapage s’arrête tout seul, sans rien perdre\./);
+  await expect(f.locator('tbody tr')).toHaveCount(5);
+  await page.screenshot({ path: `${DOSSIER}C5a-fenetre-essai-dix-scans-${info.project.name}.png`, animations: 'disabled' });
+  await page.getByRole('button', { name: 'Annuler', exact: true }).click();
+  expect(await appels(page, 'traiter')).toEqual([]);
+});
+
+test('C5a.2 « Changer le plafond » : la ligne dit le plafond et la dépense, une saisie hors bornes est refusée sans appel, 3 € est enregistré puis relu', async ({ page }, info) => {
+  await ouvrir(page);
+  const ligne = section(page).locator('[data-role="plafond"]');
+  await expect(ligne).toContainText(/Plafond d’IA pour cet espace : 1,00\s€ \(déjà dépensé : 0,00\s€\)/);
+  await expect(section(page).locator('.bouton-principal')).toHaveCount(0);   // « Changer le plafond » n'est pas un bouton jaune
+  await ligne.locator('[data-action="changer-plafond"]').click();
+  const f = page.locator('[data-role="fenetre-plafond"]');
+  await expect(f).toBeVisible();
+  await f.locator('[data-role="saisie-plafond"]').fill('25');
+  await page.getByRole('button', { name: 'Enregistrer', exact: true }).click();
+  await expect(f.locator('[data-role="erreur-plafond"]')).toHaveText(/Écris un montant de 0,10\s€ à 10,00\s€, au centime près\./);
+  expect(await appels(page, 'plafond')).toEqual([]);
+  await f.locator('[data-role="saisie-plafond"]').fill('3');
+  await expect(f.locator('[data-role="erreur-plafond"]')).toBeHidden();   // une nouvelle saisie efface l'ancien refus
+  await page.screenshot({ path: `${DOSSIER}C5a-fenetre-plafond-${info.project.name}.png`, animations: 'disabled' });
+  await page.getByRole('button', { name: 'Enregistrer', exact: true }).click();
+  await expect(page.locator('#toasts')).toContainText(/Plafond enregistré : 3,00\s€\./);
+  expect(await appels(page, 'plafond')).toEqual([{ plafond_eur: 3 }]);
+  await expect(ligne).toContainText(/Plafond d’IA pour cet espace : 3,00\s€/);
+  await capturer(page, info, 'C5a-plafond-3-euros');
+});

@@ -1,7 +1,7 @@
 // TEMPORAIRE : à retirer une fois le rattrapage joué dans les deux espaces à base (voir .github/A-FAIRE.md et docs/outils-reglages.md).
 // Réglages > Achats > « Outils » (PR 12d-2, dessins validés du 19/12/2026) : un bouton temporaire qui pose les repères de surlignage sur les ANCIENNES factures (celles lues avant la PR 12c-1), en deux temps :
 // « Essayer sur 10 factures » (la liste reste affichée, un lien mène à chaque facture, « Effacer les repères de l'essai » défait tout), puis « Continuer sur les autres » (par lots, avec barre, arrêt et reprise).
-// Montré au seul compte titulaire (comptes_jerome_seul) : ce fichier ne fait que MONTRER, le serveur est la barrière (quatre actions `achats_reperes_lot_*`, écran seulement). Les actions s'appellent par l'ACTION DIRECTE du client
+// Montré au seul compte titulaire (comptes_jerome_seul) : ce fichier ne fait que MONTRER, le serveur est la barrière (cinq actions `achats_reperes_lot_*`, écran seulement ; la cinquième, `plafond`, C5a du 22/12/2026, règle le plafond d'argent de l'IA de l'espace). Les actions s'appellent par l'ACTION DIRECTE du client
 // de base, jamais par `appelerActionMetier` (qui enverrait un nom inconnu à n8n). Aucune IA n'est appelée avant « Lancer » dans une fenêtre qui annonce le coût ; le serveur refuse de toute façon un appel que l'écran n'a pas montré.
 // DISPARITION : la section est créée masquée ; elle n'est montrée que si le serveur dit qu'il reste des factures à rattraper (ou un essai à voir). Dans tous les autres cas (erreur de lecture, migration absente,
 // moteur n8n, espace neuf, rattrapage fini) elle n'est PAS dans la page, sans « – ⓘ » ni message : exception voulue à la règle « donnée manquante » (décision du propriétaire du 19/12/2026).
@@ -11,7 +11,7 @@ import { estCompteTitulaire } from '../../os/comptes-maison.js';
 import {
   TITRE_SECTION, TITRE_BLOC, LIGNE_TRACE, TEXTE_AIDE, TEXTE_FIN, BULLE_IMAGES, BULLE_COUT_ESSAI, BULLE_COUT_INCONNU, TEXTE_ARRET_MANUEL, TEXTE_EFFACER, LIBELLES_GENRE,
   sectionVisible, rattrapageFini, phraseEtat, phraseEssai, phraseSansScan, rangeesEssai, resultatLigne, coutEssai, avancementEssai, planSuite, avancementRecensement, decisionApresTraiter,
-  eurosDepuisCentimes, dateFr,
+  eurosDepuisCentimes, dateFr, BULLE_PLAFOND, TEXTE_PLAFOND_AIDE, lignePlafond, bornesPlafond, lirePlafondSaisi, messagePlafondRefuse,
 } from './reglage-outils-reperes-logique.js';
 
 export const ID_SECTION_OUTILS = 'reglages-outils-reperes';
@@ -103,11 +103,20 @@ export function reglagesOutilsReperes(page, { compte } = {}) {
     corps.replaceChildren(...enfants);
   }
 
+  /** C5a : « Plafond d'IA pour cet espace : 3,00 € (déjà dépensé : 0,02 €) » et le bouton « Changer le plafond ». */
+  function lignePlafondIa() {
+    const l = lignePlafond(etat);
+    return h('div', { class: 'outils-reperes-ligne', dataset: { role: 'plafond' } },
+      h('p', {}, 'Plafond d’IA pour cet espace : ', l.plafond ?? caseManquante(BULLE_PLAFOND, 'plafond d’IA'), ` (déjà dépensé : ${l.depense ?? '0,00 €'})`),
+      bouton('Changer le plafond', 'changer-plafond', () => changerPlafond()));
+  }
+
   function vueDepart(essai) {
     const p = phraseEtat(etat);
     const ligne = h('p', { dataset: { role: 'etat' } }, p.avec, ' · ', p.sans, ' · ',
       p.images === null ? h('span', {}, 'images ou scans : ', caseManquante(BULLE_IMAGES, 'images ou scans')) : p.images);
     return [ligne, h('p', { class: 'aide', dataset: { role: 'aide' } }, TEXTE_AIDE),
+      lignePlafondIa(),
       h('div', {}, bouton('Essayer sur 10 factures', 'essayer', () => essayer(essai))),
       h('p', { class: 'outils-reperes-trace', dataset: { role: 'trace' } }, LIGNE_TRACE)];
   }
@@ -125,6 +134,7 @@ export function reglagesOutilsReperes(page, { compte } = {}) {
       h('div', { class: 'outils-reperes-defile' }, h('table', { class: 'outils-reperes-table', dataset: { role: 'liste-essai' } },
         h('thead', {}, h('tr', {}, h('th', {}, 'Numéro'), h('th', {}, 'Date'), h('th', {}, 'Genre'), h('th', {}, 'Résultat'), h('th', {}, ''))), h('tbody', {}, ...lignes))),
       h('p', { class: 'aide' }, 'Un clic sur « Ouvrir la facture » mène à l’Examiner de cette facture : on clique une ligne et on voit le cadre jaune.'),
+      lignePlafondIa(),
       h('div', { class: 'outils-reperes-boutons' },
         bouton('Continuer sur les autres', 'continuer', () => continuer(suite), { principal: true }),
         bouton('Effacer les repères de l’essai', 'effacer', () => effacer(essai))),
@@ -225,6 +235,32 @@ export function reglagesOutilsReperes(page, { compte } = {}) {
     }
   }
 
+  /** C5a : la fenêtre du plafond. Le serveur contrôle la personne (titulaire) et les bornes ; l'écran refuse d'avance une saisie hors bornes. */
+  async function changerPlafond() {
+    const bornes = bornesPlafond(etat);
+    const champ = h('input', { type: 'text', class: 'champ', inputmode: 'decimal', id: 'outils-reperes-plafond', value: etat?.plafond_ia_eur != null ? String(etat.plafond_ia_eur).replace('.', ',') : '', dataset: { role: 'saisie-plafond' } });
+    const erreur = h('p', { class: 'erreur', role: 'alert', hidden: true, dataset: { role: 'erreur-plafond' } });
+    champ.addEventListener('input', () => { erreur.hidden = true; });   // une nouvelle saisie efface l'ancien refus
+    const contenu = h('div', { class: 'outils-reperes-fenetre', dataset: { role: 'fenetre-plafond' } },
+      h('label', { for: 'outils-reperes-plafond' }, 'Plafond en euros'), champ, erreur,
+      h('p', { class: 'aide' }, `${TEXTE_PLAFOND_AIDE} ${messagePlafondRefuse(bornes).replace('Écris un', 'Un')}`));
+    let valeur = null;
+    const ok = await dialogue({ titre: 'Plafond d’IA pour cet espace', classe: 'dialogue-outils-reperes', contenu,
+      boutons: [{ libelle: 'Annuler', valeur: false }, { libelle: 'Enregistrer', valeur: true, style: 'principal', avantFermeture: () => {
+        valeur = lirePlafondSaisi(champ.value, bornes);
+        if (valeur === null) { erreur.textContent = messagePlafondRefuse(bornes); erreur.hidden = false; return false; }
+        return true;
+      } }] });
+    if (ok !== true || valeur === null) return;
+    try {
+      await appeler('plafond', { plafond_eur: valeur });
+      await rafraichir();
+      toast(`Plafond enregistré : ${lignePlafond({ plafond_ia_eur: valeur }).plafond}.`);
+    } catch (e) {
+      toast(messageDe(e), { type: 'erreur' });
+    }
+  }
+
   // ————— les fenêtres —————
   function fenetreEssai(essai) {
     const c = avancementEssai(essai).total;
@@ -238,6 +274,7 @@ export function reglagesOutilsReperes(page, { compte } = {}) {
         ? h('p', {}, `Les ${scans} ${scans === 1 ? 'scan est lu' : 'scans sont lus'} avec l’IA : environ `, estimation ?? caseManquante(BULLE_COUT_ESSAI, 'coût de l’essai'))
         : h('p', {}, phraseSansScan(vuesEssai)),
       h('table', { class: 'outils-reperes-table' }, h('thead', {}, h('tr', {}, ...['Numéro', 'Date', 'Genre', 'Numéro', 'Date', 'Genre'].map((t) => h('th', {}, t)))), h('tbody', {}, ...lignes)),
+      scans > 0 ? h('p', { class: 'aide', dataset: { role: 'plafond-essai' } }, `Plafond d’IA pour cet espace : ${lignePlafond(etat).plafond ?? '1,00 €'}. ${TEXTE_PLAFOND_AIDE}`) : null,
       h('p', { class: 'aide' }, 'Rien n’est envoyé à l’IA avant « Lancer l’essai ».'));
     return dialogue({ titre: `Essayer sur ${c} factures`, classe: 'dialogue-outils-reperes', contenu,
       boutons: [{ libelle: 'Annuler', valeur: false }, { libelle: 'Lancer l’essai', valeur: true, style: 'principal' }] }).then((v) => v === true);
@@ -252,6 +289,7 @@ export function reglagesOutilsReperes(page, { compte } = {}) {
         ? h('p', {}, `${p.scans} ${p.scans === 1 ? 'scan lu' : 'scans lus'} avec l’IA : environ `, p.estimation ?? caseManquante(p.raison, 'coût de la suite'))
         : h('p', {}, 'Aucun scan à lire avec l’IA : tout se fait sans IA.'),
       p.scans > 0 ? h('p', { class: 'aide' }, `Plafond du jour : ${r} ${r === 1 ? 'appel restant' : 'appels restants'}. Si le plafond est atteint, le reste attend demain.`) : null,
+      p.scans > 0 ? h('p', { class: 'aide', dataset: { role: 'plafond-suite' } }, `Plafond d’IA pour cet espace : ${lignePlafond(etat).plafond ?? '1,00 €'}. ${TEXTE_PLAFOND_AIDE}`) : null,
       p.inconnu ? h('p', { class: 'outils-reperes-explication', dataset: { role: 'explication' } }, p.raison) : null);
     return dialogue({ titre: 'Continuer sur les autres', classe: 'dialogue-outils-reperes', contenu,
       boutons: [{ libelle: 'Annuler', valeur: false }, { libelle: 'Lancer', valeur: true, style: 'principal', desactive: !p.peutLancer }] }).then((v) => v === true);

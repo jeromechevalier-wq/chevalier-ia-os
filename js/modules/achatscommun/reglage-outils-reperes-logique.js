@@ -130,6 +130,31 @@ export function planSuite(suite, genres = null) {
   return { sansIA, scans, estimation, peutLancer: !inconnu, inconnu, raison: inconnu ? BULLE_COUT_SUITE : null };
 }
 
+/** C5a (22/12/2026) : le plafond d'argent de l'IA pour l'espace, réglable par le titulaire. Bornes par défaut (le serveur les rend aussi dans l'état et contrôle de son côté). */
+export const PLAFOND_MIN_EUR = 0.1;
+export const PLAFOND_MAX_EUR = 10;
+export const BULLE_PLAFOND = 'Le serveur n’a pas donné le plafond : le garde-fou de 1 € s’applique.';
+export const TEXTE_PLAFOND_AIDE = 'Au-delà de ce montant d’IA pour l’espace, le rattrapage s’arrête tout seul, sans rien perdre.';
+/** La ligne du plafond : { plafond: '3,00 €' | null, depense: '0,02 €' | null }. `plafond` null : l'écran écrit « – ⓘ ». */
+export function lignePlafond(etat) {
+  return { plafond: euros(etat?.plafond_ia_eur), depense: euros(etat?.cout_connu_eur ?? 0) };
+}
+/** Les bornes du plafond, lues dans l'état (le serveur fait foi), sinon celles par défaut. */
+export function bornesPlafond(etat) {
+  const min = nombreOuNul(etat?.plafond_ia_min_eur);
+  const max = nombreOuNul(etat?.plafond_ia_max_eur);
+  return { min: min !== null && min > 0 ? min : PLAFOND_MIN_EUR, max: max !== null && max > 0 ? max : PLAFOND_MAX_EUR };
+}
+/** Le texte saisi (« 3 », « 2,5 », « 2,50 € ») en euros, ou null s'il n'est pas un montant au centime entre les bornes. */
+export function lirePlafondSaisi(texte, { min = PLAFOND_MIN_EUR, max = PLAFOND_MAX_EUR } = {}) {
+  const t = String(texte ?? '').replace(/\s|€/g, '').replace(',', '.');
+  if (!/^\d+(\.\d{1,2})?$/.test(t)) return null;
+  const v = Number(t);
+  return Number.isFinite(v) && v >= min - 1e-9 && v <= max + 1e-9 ? Math.round(v * 100) / 100 : null;
+}
+/** Le message d'une saisie refusée : « Écris un montant de 0,10 € à 10,00 €, au centime près. » */
+export const messagePlafondRefuse = ({ min = PLAFOND_MIN_EUR, max = PLAFOND_MAX_EUR } = {}) => `Écris un montant de ${euros(min)} à ${euros(max)}, au centime près.`;
+
 /** Le suivi d'un recensement : { fait, total } d'après la réponse de `preparer` (l'essai s'arrête à 60 fichiers). */
 export function avancementRecensement(reponse, etape, vuesMax = 60) {
   const vues = entier(reponse?.vues);
