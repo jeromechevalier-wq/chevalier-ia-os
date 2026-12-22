@@ -6,7 +6,7 @@
 
 // « facture » (20/12/2026, migration 133) : le cadre du NUMÉRO DE LA FACTURE, un seul par facture. Décision du propriétaire du 22/12/2026 (9 h 40, remplace D14) :
 // il est surligné PAR DÉFAUT tant que rien n'est choisi à droite ; dès qu'une ligne, un bon ou une rangée d'étape est choisi, SEUL ce choix est surligné. La visionneuse s'ouvre sur sa page au premier affichage.
-// « bon_entier » (L11, 22/12/2026, migration 153) : le bloc d'un bon (toutes ses lignes), un cadre par page, chacun rattaché à la première ligne du bon sur sa page ; montré au clic sur le bon.
+// « bon_entier » (L11, 22/12/2026, migration 153) : le bloc d'un bon (toutes ses lignes), un cadre par page, chacun rattaché à la première ligne du bon sur sa page ; montré au clic sur le bon, À LA PLACE du petit cadre du numéro (« bl »).
 export const NATURES_REPERES = Object.freeze(['ligne', 'bl', 'bon_entier', 'chantier', 'facture']);
 /** L'entrée À PART du cadre du numéro dans l'index (jamais sous la première ligne, à laquelle la base le rattache : il n'est ni le cadre de cette ligne ni celui de son bon). */
 export const ENTREE_NUMERO = '#numero-de-la-facture';
@@ -110,15 +110,17 @@ export const cadresDeLignesPermis = (etat) => etat === 'colle' || etat === 'sans
 export const cadresDeLigne = (index, ligneId) => { const r = ligneId ? index?.get(String(ligneId))?.ligne : null; return r ? [cadre(r)] : []; };
 
 /**
- * Les cadres d'un bon : le numéro de BL, puis le chantier s'il y en a un (rattachés à la première ligne du bon ; un seul par nature), puis le bon ENTIER (L11, nature « bon_entier ») : le morceau
- * rattaché à la première ligne, puis ceux des pages suivantes, rattachés chacun à la première ligne du bon sur sa page (`autresLignesIds` : les identifiants des autres lignes affichées du bon,
+ * Les cadres d'un bon, rattachés à sa première ligne (un seul par nature). Décision du propriétaire du 22/12/2026 : quand le bon ENTIER est rangé (L11, nature « bon_entier »), on montre le bon entier
+ * et le chantier, SANS le petit cadre du numéro (« bl », déjà dans le bloc ; il reste rangé en base). REPLI, sans « bon_entier » sur la première ligne (autres fournisseurs, factures déjà en base,
+ * base sans la migration 153) : le numéro de BL puis le chantier, comme avant. Le bon vient en PREMIER : la page du premier cadre est celle que le lecteur ouvre ou garde (le chantier peut être imprimé
+ * une page plus haut). Le bon entier : le morceau rattaché à la première ligne, puis ceux des pages suivantes, rattachés chacun à la première ligne du bon sur sa page (`autresLignesIds` : les identifiants des autres lignes affichées du bon,
  * dans l'ordre ; voir `autresLignesDuBon`). Sans `autresLignesIds` : seulement le morceau de la première page. Une nature inconnue n'est jamais lue (`reperesLus`).
  */
 export function cadresDeBon(index, premiereLigneId, autresLignesIds = []) {
   const e = premiereLigneId ? index?.get(String(premiereLigneId)) : null;
   if (!e) return [];
   const suite = (Array.isArray(autresLignesIds) ? autresLignesIds : []).filter((id) => id && String(id) !== String(premiereLigneId)).map((id) => index?.get(String(id))?.bon_entier);
-  return [e.bl, e.chantier, e.bon_entier, ...suite].filter(Boolean).map(cadre);
+  return [e.bon_entier ?? e.bl, e.chantier, ...suite].filter(Boolean).map(cadre);
 }
 
 /** L11 : les identifiants des AUTRES lignes affichées et lues d'un bon (positions `premiere_ligne` + 1 à `derniere_ligne`), dans l'ordre ; jamais une ligne ajoutée à la main. */

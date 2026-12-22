@@ -103,9 +103,14 @@ describe('L11.2 le cadre du BON ENTIER (« bon_entier »)', () => {
     const bon = d.bons[1];
     assert.deepEqual(autresLignesDuBon(affichees, bon), ['ligne-8', 'ligne-9', 'ligne-10']);
     const montres = cadresDeBon(index, ids(7), autresLignesDuBon(affichees, bon));
-    assert.deepEqual(montres.map((c) => [c.role, c.page]), [['bl', 1], ['chantier', 1], ['bon_entier', 1], ['bon_entier', 2]]);
-    assert.equal(montres[2].libelle, 'Bon de livraison (toutes ses lignes)');
-    assert.deepEqual(cadresDeBon(index, ids(7)).map((c) => c.role), ['bl', 'chantier', 'bon_entier'], 'sans les autres lignes : le morceau de la première page seulement');
+    assert.deepEqual(montres.map((c) => [c.role, c.page]), [['bon_entier', 1], ['chantier', 1], ['bon_entier', 2]], 'le petit cadre du numéro n\'est plus montré');
+    assert.equal(montres[0].libelle, 'Bon de livraison (toutes ses lignes)');
+    assert.deepEqual(cadresDeBon(index, ids(7)).map((c) => c.role), ['bon_entier', 'chantier'], 'sans les autres lignes : le morceau de la première page seulement');
+    // Repli : les mêmes repères sans « bon_entier » (base sans 153, facture pas refaite, autre fournisseur) : le numéro puis le chantier, comme avant.
+    const sansBloc = indexerReperes(reperesLus(brut.filter((r) => r.nature !== 'bon_entier')), affichees);
+    assert.deepEqual(cadresDeBon(sansBloc, ids(7), autresLignesDuBon(affichees, bon)).map((c) => [c.role, c.page]), [['bl', 1], ['chantier', 1]]);
+    // Le numéro reste rangé : une ligne du bon sur la page suivante le montre toujours en appui (A9, inchangé).
+    assert.ok(index.get(ids(7)).bl, 'le cadre du numéro reste dans l\'index');
     assert.deepEqual(cadresDeLigne(index, ids(10)), [], 'le cadre du bon entier rattaché à une ligne n\'est jamais le cadre de cette ligne');
     assert.deepEqual(cadresDeLigne(index, ids(7)).map((c) => c.role), ['ligne'], 'clic sur une ligne : sa rangée, inchangé');
   });

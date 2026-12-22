@@ -3,6 +3,7 @@ import { describe, test } from 'node:test'
 import { expect } from './_expect-achatsfactures.js'
 import { IDENT } from './_donnees-achatsfactures.js'
 import { agenceEffective, champsAgenceDepuis, chantierAcceptable, corpsCreationAgence, filtrerOptions, optionsAgences, optionsChantiers, phraseChantierFerme, preselectionAgence, verifierChampsAgence, villeDeAdresse, villeChantier, libelleChantier, decouperSurligne, libelleAgence, repriseProposable } from '../js/modules/achatsfactures/agences.js'
+import * as AD3 from '../js/modules/achatsfactures/agences.js'
 
 // Numéros fictifs : le SIREN et le SIRET de IDENT sont valides ; les autres en sont déduits (jamais écrits en toutes lettres : un test du dépôt interdit les numéros de 9 ou 14 chiffres).
 const SIREN = IDENT.siren
@@ -312,5 +313,104 @@ describe('AD2 (149) : le code postal à la création d’une agence', () => {
     expect(corpsCreationAgence(c).code_postal).toBeUndefined()
     expect(corpsCreationAgence({ ...c, code_postal: '04 000' }).code_postal).toBe('04000')
     expect(corpsCreationAgence({ ...c, code_postal: '' }).code_postal).toBeUndefined()
+  })
+})
+
+// ------------------------------------------------------------------ AD3 (22/12/2026) : l'agence trouvée d'après le dépôt imprimé (fonctions pures)
+// La comparaison avec `villeComparable` et `codesPostauxDe` de la lecture (serveur) est dans tests/agence-depot-passe.test.js (suite des fonctions).
+describe('AD3 : agence trouvée par le dépôt', () => {
+  const FA = { siren: SIREN }
+  const agD = (id, extra = {}) => ({ id, siret: null, ville: null, code_postal: null, actif: true, fusionne_dans: null, fournisseur: FA, ...extra })
+  const depot = (code_postal, ville, adresse = null) => ({ code_postal, ville, adresse, source: 'code' })
+  const ex = (d, fournisseur = {}) => ({ ...(d === undefined ? {} : { depot: d }), fournisseur: { siret: null, siren: null, adresse: null, ...fournisseur } })
+
+  test('AD3-1 même ville', () => {
+    expect(AD3.memeVille("Saint-Martin-d'Exemple", 'Saint Martin dExemple')).toBe(true)
+    expect(AD3.memeVille('Villeneuve-Exemple Cedex 3', 'Villeneuve-Exemple')).toBe(true)
+    expect(AD3.memeVille('BOURG SUR RIVIERE France', 'Bourg-sur-Rivière')).toBe(true)
+    expect(AD3.memeVille('St Exemple', 'Saint-Exemple')).toBe(true)
+    expect(AD3.memeVille('Ste Exemple', 'Sainte Exemple')).toBe(true)
+    expect(AD3.memeVille('Ville A', 'Ville B')).toBe(false)
+    expect(AD3.memeVille('', '')).toBe(false)
+    expect(AD3.memeVille(null, null)).toBe(false)
+    // Même ville, codes postaux différents quand l'agence en a un : pas au lieu du dépôt.
+    expect(AD3.agenceAuDepot({ ville: 'Ville A', code_postal: '04000' }, depot('04999', 'VILLE A'))).toBe(false)
+    expect(AD3.agenceAuDepot({ ville: 'Ville A', code_postal: '04000' }, depot('04000', 'VILLE A'))).toBe(true)
+    expect(AD3.agenceAuDepot({ ville: 'Ville A', code_postal: null }, depot('04999', 'VILLE A'))).toBe(true)
+  })
+
+  test('AD3-2 les raisons', () => {
+    const a1 = agD('a1', { ville: 'Ville A' }); const a2 = agD('a2', { ville: 'Ville A' }); const b = agD('b', { ville: 'Ville B' })
+    expect(AD3.agenceParLeDepot(ex(depot('04000', 'VILLE A', '1 rue Exemple')), [a1, b])).toEqual({ agence_id: 'a1', raison: 'depot_une_agence', preuve: { code_postal: '04000', ville: 'VILLE A', adresse: '1 rue Exemple' } })
+    expect(AD3.agenceParLeDepot(ex(depot('04000', 'Ville A')), [a1, a2, b]).raison).toBe('depot_plusieurs_agences')
+    expect(AD3.agenceParLeDepot(ex(depot('04999', 'Ville E')), [a1, b])).toEqual({ agence_id: null, raison: 'depot_sans_agence', preuve: { code_postal: '04999', ville: 'Ville E', adresse: null } })
+    expect(AD3.agenceParLeDepot(ex(depot('04000', 'Ville A')), [agD('x'), agD('y')]).raison).toBe('agences_sans_ville')
+    expect(AD3.agenceParLeDepot(ex(null, { siret: SIRET }), [agD('s', { siret: SIRET, ville: 'Ville B' }), b])).toEqual({ agence_id: 's', raison: 'siret_secours', preuve: { regle: 1, siret: SIRET } })
+    expect(AD3.agenceParLeDepot(ex(null), [a1, b])).toEqual({ agence_id: null, raison: 'pas_de_depot_ni_siret', preuve: null })
+    expect(AD3.agenceParLeDepot(ex(depot('04000', 'Ville A')), [])).toEqual({ agence_id: null, raison: 'fournisseur_sans_agence', preuve: { code_postal: '04000', ville: 'Ville A', adresse: null } })
+    expect(AD3.agenceParLeDepot(ex(null), [agD('z', { actif: false, ville: 'Ville A' })])).toEqual({ agence_id: null, raison: 'fournisseur_sans_agence', preuve: null })
+    const villes = new Map([[SIRET, new Set(['ville a', 'ville b'])]])
+    expect(AD3.agenceParLeDepot(ex(null, { siret: SIRET }), [agD('s', { siret: SIRET, ville: 'Ville A' })], { villesParSiret: villes })).toEqual({ agence_id: null, raison: 'siret_plusieurs_villes', preuve: { siret: SIRET } })
+    // Une agence fusionnée ou désactivée n'est jamais proposée.
+    expect(AD3.agenceParLeDepot(ex(depot('04000', 'Ville A')), [agD('f', { ville: 'Ville A', fusionne_dans: 'a1' }), a1]).agence_id).toBe('a1')
+    // Les 8 raisons sont la liste fermée de la migration 149.
+    expect([...AD3.RAISONS_AGENCE].sort()).toEqual(['agences_sans_ville', 'depot_plusieurs_agences', 'depot_sans_agence', 'depot_une_agence', 'fournisseur_sans_agence', 'pas_de_depot_ni_siret', 'siret_plusieurs_villes', 'siret_secours'])
+    for (const r of AD3.RAISONS_AGENCE) expect(AD3.phrasesAgenceTrouvee(r, { code_postal: '04000', ville: 'Ville A', regle: 2 })?.phrase.length > 0).toBe(true)
+    expect(AD3.phrasesAgenceTrouvee('inconnue', null)).toBe(null)
+    expect(AD3.phrasesAgenceTrouvee('depot_sans_agence', { code_postal: '04000', ville: 'Ville A' }).phrase).toBe('Aucune agence à Ville A')
+    // La ville imprimée est bornée à 60 caractères dans les phrases et les bulles.
+    const longue = AD3.phrasesAgenceTrouvee('depot_sans_agence', { code_postal: '04000', ville: 'V'.repeat(200) })
+    expect(longue.phrase).toBe('Aucune agence à ' + 'V'.repeat(60))
+    expect(longue.bulle.includes('V'.repeat(61))).toBe(false)
+  })
+
+  test('AD3-3 le dépôt avant le SIRET', () => {
+    const sB = agD('b', { siret: SIRET, ville: 'Ville B' }); const a = agD('a', { ville: 'Ville A' })
+    expect(AD3.agenceParLeDepot(ex(depot('04000', 'Ville A'), { siret: SIRET }), [sB, a])).toMatchObject({ agence_id: 'a', raison: 'depot_une_agence' })
+    // Dépôt lu sans agence dans sa ville : abstention, jamais le secours par le SIRET.
+    expect(AD3.agenceParLeDepot(ex(depot('04999', 'Ville E'), { siret: SIRET }), [sB, a])).toMatchObject({ agence_id: null, raison: 'depot_sans_agence' })
+  })
+
+  test('AD3-4 pas de dernière agence', () => {
+    // La règle 4 de preselectionAgence (dernière agence utilisée chez ce fournisseur) n'est jamais un secours ; deux agences : aucune règle 1 à 3 ne tranche.
+    const a = agD('a', { ville: 'Ville A' }); const b = agD('b', { ville: 'Ville B' })
+    expect(preselectionAgence(extr({ siren: SIREN }), [a, b], [liee('x', 'a', '2026-01-02')])).toBe('a')
+    expect(AD3.agenceParLeDepot(ex(null, { siren: SIREN }), [a, b])).toEqual({ agence_id: null, raison: 'pas_de_depot_ni_siret', preuve: null })
+    // Une seule agence pour ce SIREN : règle 3 (pas une « dernière agence »).
+    expect(AD3.agenceParLeDepot(ex(null, { siren: SIREN }), [a])).toEqual({ agence_id: 'a', raison: 'siret_secours', preuve: { regle: 3 } })
+  })
+
+  test('AD3-5 SIRET de plusieurs villes', () => {
+    const s = agD('s', { siret: SIRET, ville: 'Ville A' })
+    const deuxVilles = AD3.villesParSiretDe([{ siret: SIRET, code_postal: '04000', ville: 'Ville A' }, { siret: SIRET, code_postal: '04100', ville: 'VILLE-B' }, { siret: SIRET, code_postal: '04000', ville: 'ville a' }])
+    expect(deuxVilles.get(SIRET).size).toBe(2)
+    expect(AD3.agenceParLeDepot(ex(null, { siret: SIRET }), [s], { villesParSiret: deuxVilles })).toMatchObject({ agence_id: null, raison: 'siret_plusieurs_villes' })
+    const uneVille = AD3.villesParSiretDe([{ siret: SIRET, code_postal: '04000', ville: 'Ville A' }, { siret: SIRET, code_postal: null, ville: 'Ville B' }, { siret: '123', code_postal: '04100', ville: 'Ville B' }])
+    expect(uneVille.get(SIRET).size).toBe(1)
+    expect(AD3.agenceParLeDepot(ex(null, { siret: SIRET }), [s], { villesParSiret: uneVille })).toMatchObject({ agence_id: 's', raison: 'siret_secours' })
+  })
+
+  test('AD3-6 clé depot absente ou nulle (règle pure : null et absente sont « pas de dépôt » ; la passe saute la clé absente)', () => {
+    const a = agD('a', { ville: 'Ville A' })
+    expect(AD3.depotLu(ex(undefined))).toBe(null)
+    expect(AD3.depotLu(ex(null))).toBe(null)
+    expect(AD3.depotLu(ex(depot('4000', 'Ville A')))).toBe(null)
+    expect(AD3.depotLu(ex(depot('04000', '123')))).toBe(null)
+    expect(AD3.depotLu(ex(depot('04 000', ' Ville\nA ')))).toEqual({ code_postal: '04000', ville: 'Ville A', adresse: null })
+    expect(AD3.agenceParLeDepot(ex(null, { siren: SIREN }), [a]).raison).toBe('siret_secours')
+    expect(AD3.agenceParLeDepot(ex(undefined, { siren: SIREN }), [a]).raison).toBe('siret_secours')
+    // Preuve : textes nettoyés et bornés à 300 caractères.
+    expect(AD3.textePreuve('a\u0000b\nc\u2028d')).toBe('a b c d')
+    expect(Array.from(AD3.textePreuve('é'.repeat(400))).length).toBe(300)
+    expect(AD3.textePreuve('   ')).toBe(null)
+  })
+
+  test('AD3 découpage de l’adresse : un numéro de boîte postale n’est jamais un code postal', () => {
+    expect(villeDeAdresse('CS 40099 - 04999 VILLE-A Cedex')).toBe('VILLE-A Cedex')
+    expect(AD3.lieuDeAdresse('CS 40099 - 04999 VILLE-A Cedex')).toEqual({ code_postal: '04999', ville: 'VILLE-A Cedex' })
+    expect(AD3.lieuDeAdresse('BP 12345 04000 Ville A')).toEqual({ code_postal: '04000', ville: 'Ville A' })
+    expect(AD3.lieuDeAdresse('TSA 10001, 04000 Ville A')).toEqual({ code_postal: '04000', ville: 'Ville A' })
+    expect(villeDeAdresse('1 rue Exemple, 04000 Ville A')).toBe('Ville A')
+    expect(villeDeAdresse(null)).toBe(null)
   })
 })

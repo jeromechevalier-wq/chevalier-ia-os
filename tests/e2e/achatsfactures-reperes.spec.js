@@ -490,7 +490,7 @@ test('C7-10 lecture des repères en échec (table absente) sur une facture sans 
   await expect(page.locator('[data-bloc="lignes"] [role="alert"]')).toHaveCount(0);
 });
 
-// L11 (22/12/2026) : le bon ENTIER (nature « bon_entier », un cadre par page) montré au clic sur le titre du bon, avec le numéro du bon et le chantier ; une ligne cliquée : sa rangée seule.
+// L11 (22/12/2026) : le bon ENTIER (nature « bon_entier », un cadre par page) montré au clic sur le titre du bon, avec le chantier, sans le petit cadre du numéro (décision du propriétaire du 22/12) ; une ligne cliquée : sa rangée seule.
 // Captures avant / après (900 px de large) seulement si CAPTURES_L11 donne un dossier (jamais écrites dans le dépôt). « Avant » = les cadres de la PR d'avant (numéro du bon = toute la rangée, pas de bloc).
 const REPERES_L11 = [
   { ligne_id: 'l1', nature: 'ligne', page: 1, x: '0.100000', y: '0.200000', largeur: '0.600000', hauteur: '0.030000' },
@@ -511,16 +511,15 @@ async function photoL11(page, nom) {
   await page.screenshot({ path: `${dossier}/${nom}.png`, animations: 'disabled', clip: { x, y: 0, width: 900, height: 900 } });
 }
 
-test('L11.7 clic sur le titre d\'un bon sur deux pages : le numéro du bon, le chantier et le bon ENTIER (un cadre par page) ; clic sur une ligne : sa rangée seule', async ({ page }) => {
+test('L11.7 clic sur le titre d\'un bon sur deux pages : le chantier et le bon ENTIER (un cadre par page), sans le petit cadre du numéro ; clic sur une ligne : sa rangée seule', async ({ page }) => {
   await ouvrir(page, { reperes: REPERES_L11 });
   const titre = page.locator('[data-bloc="lignes"] tr[data-role="bon"]').first();
   await titre.click();
-  await expect(cadres(page)).toHaveCount(4);
-  expect(await roles(page)).toEqual(['bl', 'chantier', 'bon_entier', 'bon_entier']);
-  await expect(cadres(page).nth(0)).toHaveAttribute('aria-label', 'Numéro de BL');
-  await expect(cadres(page).nth(2)).toHaveAttribute('aria-label', 'Bon de livraison (toutes ses lignes)');
-  const [bl, bloc1, bloc2] = [await fractions(page, 0), await fractions(page, 2), await fractions(page, 3)];
-  expect(bl.page === 1 && proche(bl.x, 0.25) && proche(bl.l, 0.06)).toBe(true);
+  await expect(cadres(page)).toHaveCount(3);
+  expect(await roles(page)).toEqual(['bon_entier', 'chantier', 'bon_entier']);   // jamais « bl » : le numéro est déjà dans le bloc
+  await expect(cadres(page).nth(0)).toHaveAttribute('aria-label', 'Bon de livraison (toutes ses lignes)');
+  await expect(cadres(page).nth(1)).toHaveAttribute('aria-label', 'Chantier');
+  const [bloc1, bloc2] = [await fractions(page, 0), await fractions(page, 2)];
   expect(bloc1.page === 1 && proche(bloc1.h, 0.2)).toBe(true);
   expect(bloc2.page === 2 && proche(bloc2.y, 0.15)).toBe(true);
   await expect(phrase(page)).toHaveText('BL n° B-100 : cadre posé sur la facture.');
@@ -530,6 +529,17 @@ test('L11.7 clic sur le titre d\'un bon sur deux pages : le numéro du bon, le c
   await expect(cadres(page)).toHaveCount(1);
   expect(await roles(page)).toEqual(['ligne']);
   await photoL11(page, 'L11-apres-clic-ligne');
+});
+
+test('L11.7 repli : un bon SANS cadre « bon_entier » (autre fournisseur, base sans la migration 153) garde le cadre de son numéro, avec le chantier', async ({ page }) => {
+  await ouvrir(page, { reperes: REPERES_L11.filter((r) => r.nature !== 'bon_entier') });
+  await page.locator('[data-bloc="lignes"] tr[data-role="bon"]').first().click();
+  await expect(cadres(page)).toHaveCount(2);
+  expect(await roles(page)).toEqual(['bl', 'chantier']);
+  await expect(cadres(page).nth(0)).toHaveAttribute('aria-label', 'Numéro de BL');
+  const bl = await fractions(page, 0);
+  expect(bl.page === 1 && proche(bl.x, 0.25) && proche(bl.l, 0.06)).toBe(true);
+  await expect(phrase(page)).toHaveText('BL n° B-100 : cadre posé sur la facture.');
 });
 
 test('L11.7 avant L11 (aucun cadre « bon_entier » en base, numéro du bon sur toute la rangée) : le clic sur le bon montre ce qui est rangé, sans erreur', async ({ page }) => {
