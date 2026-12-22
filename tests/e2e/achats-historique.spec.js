@@ -74,7 +74,7 @@ test('H2-4 et H2-5 une correction « Total TTC corrigé : 205,00 € → 250,00 
   await capturer(page, 'H2-4-corrections-affectations');
 });
 
-// 143 (corriger sans rouvrir, critère S16, garde-fou G4) : un changement d'agence d'une facture validée a sa ligne, sans « Défaire » (ⓘ « ne se défait pas d'ici »).
+// 143 (corriger sans rouvrir, critère S16, garde-fou G4) : un changement d'agence d'une facture validée a sa ligne, sans « Défaire » (plus aucun « Défaire » dans l'historique depuis le 22/12), et le filtre « Corrections » la garde.
 test('S16 un changement d’agence : « Agence changée : A → B », rangé dans « Corrections », sans « Défaire »', async ({ page }) => {
   const j = jeu();
   const agence = changementAgence({ facture_id: 'F2', valeur_lue: 'Fournisseur B · Agence Nord · Ville Un', valeur: 'Fournisseur B · Agence Sud · Ville Un', quand: quandParis(0, '11:30') });
@@ -83,8 +83,14 @@ test('S16 un changement d’agence : « Agence changée : A → B », rangé dan
   await expect(ligne).toHaveCount(1);
   await expect(ligne.locator('[data-role="phrase"]')).toHaveText('Agence changée : Fournisseur B · Agence Nord · Ville Un → Fournisseur B · Agence Sud · Ville Un');
   await expect(ligne.locator('[data-role="defaire"]')).toHaveCount(0);
-  await ligne.locator('[data-role="info"]').first().hover();
-  await expect(ligne.locator('[data-role="bulle-info"]').first()).toHaveText('Ce changement ne se défait pas d’ici.');
+  await expect(ligne.getByRole('button', { name: /Défaire|Remettre/ })).toHaveCount(0);
+  await page.locator('[data-action="filtres"]').click();
+  const dlg = page.locator('.dialogue[role="dialog"]');
+  await dlg.locator('fieldset[data-groupe="types"] [data-action="ouvrir-liste-a-cases"]').click();
+  await dlg.locator('fieldset[data-groupe="types"] label', { hasText: 'Corrections' }).locator('input').check();
+  await dlg.locator('.dialogue-pied button', { hasText: 'Appliquer' }).click();
+  await expect(lignes(page)).toHaveCount(3); // les deux corrections du jeu (H2-13) + le changement d'agence
+  await expect(ligneAvec(page, 'Agence changée')).toHaveCount(1);
   await capturer(page, 'S16-agence-changee');
 });
 

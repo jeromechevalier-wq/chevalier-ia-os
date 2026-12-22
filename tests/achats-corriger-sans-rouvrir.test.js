@@ -12,7 +12,7 @@ import {
 } from '../functions/src/base/achats-base.js';
 import { SQL_HISTORIQUE_ACHATS, construireHistoriqueAchats, validerHistoriqueAchats } from '../functions/src/base/historique-achats.js';
 import { FORME_CURSEUR_ACHATS } from '../functions/src/base/historique-commun.js';
-import { motsHistorique, bulleNonDefaisableHistorique, typesDe, BULLES_HISTORIQUE_ACHATS } from '../js/modules/achatsfactures/logique-historique.js';
+import { motsHistorique, typesDe } from '../js/modules/achatsfactures/logique-historique.js';
 import { ACTIONS_PAR_LA_PORTE, ACTIONS_PORTE_SEULEMENT } from '../js/os/actions-metier.js';
 import { outilsAutorises, OUTILS } from '../functions/src/mcp/outils/index.js';
 import { outilsDeLaMaison } from '../functions/src/mcp/outils-maison.js';
@@ -168,13 +168,12 @@ describe('S15 l’Historique : la porte historique_achats lit les changements d�
 });
 
 describe('S16 la phrase de l’Historique', () => {
-  test('S16 « Agence changée : A → B » ; un nom absent : « – » ; type « Corrections » ; bulle « ne se défait pas d’ici » seule', () => {
+  test('S16 « Agence changée : A → B » ; un nom absent : « – » ; type « Corrections » (aucun « Défaire » dans l’historique depuis le 22/12)', () => {
     const e = { action: 'changer_agence', valeur_lue: 'Fournisseur Un · Agence Nord', valeur: 'Fournisseur Deux · Agence Est', par_ou: 'ecran', defaisable: false, raison: 'pas_ici' };
     assert.equal(motsHistorique(e).phrase, 'Agence changée : Fournisseur Un · Agence Nord → Fournisseur Deux · Agence Est');
     assert.equal(motsHistorique({ ...e, valeur_lue: null }).phrase, 'Agence changée : – → Fournisseur Deux · Agence Est');
     assert.equal(motsHistorique({ ...e, valeur: null }).phrase, 'Agence changée : Fournisseur Un · Agence Nord → –');
     assert.deepEqual(typesDe(e), ['corrections']);
-    assert.equal(bulleNonDefaisableHistorique(e), BULLES_HISTORIQUE_ACHATS.pasIci);
   });
 });
 
