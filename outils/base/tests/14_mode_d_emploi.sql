@@ -208,6 +208,13 @@ do $$ begin
   values ((select id from public.decisions_hausses order by cree_le limit 1), 'obtenu', 45, 50, date '2026-11-02', 'alice-marqa@exemple.test');
   perform set_config('app.resultat_par_fonction', '', true);
 end $$;
+-- Le réglage d'une négociation (137) : écrit ici en direct avec le réglage local que pose regler_reference_negociation (le test 137 essaie la vraie fonction).
+do $$ begin
+  perform set_config('app.reference_par_fonction', 'oui', true);
+  insert into public.negociations_references (decision_id, date_reference, prix_tape, origine_tape, facture_id, facture_reliee_par, decide_par)
+  values ((select id from public.decisions_hausses order by cree_le limit 1), date '2026-11-02', 45, 'tape', (select facture_id from ids_a), 'personne', 'alice-marqa@exemple.test');
+  perform set_config('app.reference_par_fonction', '', true);
+end $$;
 -- Une ligne du journal des négociations (063) : écrite ici en direct avec le réglage local que posent les trois portes (le test 65 essaie les vraies portes).
 do $$ begin
   perform set_config('app.journal_negociation_par_fonction', 'oui', true);
