@@ -12,6 +12,8 @@ select pg_temp.entrer('espace-a', 'alice@exemple.test');
 \ir ../migrations/136_noms_chantiers_lus.sql
 \ir ../migrations/158_noms_chantiers_par_fournisseur.sql
 \ir ../migrations/166_nom_chantier_toute_la_facture.sql
+-- 177 (la mémoire commune et ses compteurs, qui retient aussi un nom exact) est retirée ici : ce fichier prouve l'état d'avant 177 ; 177 a son propre test, 177_memoire_choix_ia.sql.
+\ir ../scripts/177-revenir.sql
 \ir aides.inc
 
 create or replace function pg_temp.devant(p_espace text, p_qui text, p_par_ou text default 'ecran') returns void language plpgsql as $$

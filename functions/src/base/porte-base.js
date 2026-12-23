@@ -230,6 +230,9 @@ export const LECTURES_NAVIGATEUR = Object.freeze([
   'v_chantiers_lus_factures',
   // L10 (22/12/2026, migration 158) : la même table, fournisseur par fournisseur. Pas ouverte à l'assistant ; jamais n8n. Base sans 158 : l'écran se replie sur l'ancienne vue.
   'v_noms_chantiers_lus_fournisseurs',
+  // 177 (23/12/2026) : tous les liens « texte lu → choix » (chantiers et agences), leur étoile et leurs deux compteurs (Réglages › Achats) ; et l'agence que la mémoire propose pour UNE facture.
+  // Pas pour l'assistant ; jamais n8n. Base sans 177 : la table d'avant, et l'agence proposée comme avant.
+  'v_choix_ia_retenus', 'v_agences_lues_factures',
   // 145, écran A4 « fiche sans Rouvrir » (22/12/2026) : la phrase « Cette facture compte dans les prix et les budgets depuis le … » de la fiche (comptee, comptee_le).
   // Lecture seule ; pas ouverte à l'assistant ; jamais n8n (elle RESTE dans LECTURES_INTERDITES_N8N). Lecture de secours : base sans 145, la fiche dit « – ⓘ ».
   'v_factures_comptage',
@@ -349,6 +352,7 @@ export const RPC_INTERDITES_N8N = Object.freeze(['poser_socle', 'poser_reflet', 
   'noter_appel_fournisseur', 'noter_contacts_groupes', 'annuler_contacts_groupes', // 079 (N2) : noter un appel, « message copié », « Annuler » un contact : gestes d'une personne
   'reconnaitre_iban', 'retirer_iban_reconnu', // 093 (A2-2) : reconnaître ou retirer un IBAN, geste d'une personne depuis l'écran seulement ; les fonctions SQL sont aussi fermées à n8n par la base (revoke)
   'affecter_facture', // 100 (AF1) : affecter une facture (chantier, Stock, catégorie), geste d'une personne ; la base le refuse aussi à n8n (revoke, voie et personne)
+  'regler_mode_choix_ia', 'poser_agence_facture_proposee', 'retenir_choix_ia', 'noter_verdict_choix', // 177 : la mémoire des propositions, gestes d'une personne ; fermées aussi à n8n par la base
   'retirer_nom_chantier_lu', // 136 (AF5a) : supprimer une écriture de chantier retenue, geste d'une personne ; la base le refuse aussi à n8n (revoke, voie et personne)
   'factures_saisir_main', 'factures_refuser_meme', 'saisir_facture_main', 'refuser_meme_facture', // 121 (A1a) : saisir une facture à la main, refuser un rapprochement : gestes d'une personne
   'factures_confirmer_meme', 'factures_trancher_ecart_saisie', 'confirmer_meme_facture', 'trancher_ecart_saisie_facture', // 128 (A1b) : « Oui, c'est la même facture » et l'écart saisie / PDF : gestes d'une personne
@@ -383,6 +387,7 @@ export const LECTURES_INTERDITES_N8N = Object.freeze(['factures_rejets', 'v_fact
   'v_chantiers_lus_bons', 'v_noms_chantiers_lus', 'noms_chantiers_lus', // 136 (AF5a) : propositions et écritures retenues, jamais n8n
   'v_chantiers_lus_factures', // 166 : le chantier lu en tête d'une facture sans bon
   'v_agences_posees', // 175 : qui a posé l'agence d'une facture
+  'v_choix_ia_retenus', 'v_agences_lues_factures', 'choix_ia_verdicts', // 177 : la mémoire des propositions, ses compteurs et ses verdicts
   'v_noms_chantiers_lus_fournisseurs', // 158 (L10) : les écritures retenues, fournisseur par fournisseur
   // 137 (machine à calculer les hausses) : les trois tables et les cinq vues des carnets : jamais n8n. Cinq d'entre elles se lisent à l'écran depuis la PR 2a (LECTURES_NAVIGATEUR) ;
   // carnets_hausses, negociations_references et v_carnets_hausses_ecarts ne se lisent par aucune voie de la porte. L'assistant : quatre vues (PR 2b, LECTURES_ASSISTANT).

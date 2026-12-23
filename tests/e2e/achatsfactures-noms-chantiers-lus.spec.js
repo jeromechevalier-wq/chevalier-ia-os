@@ -2,7 +2,8 @@
 // son numéro). Faux réseau posé par `window.__accesBase` (émulateurs seulement) : jamais la vraie base. Données inventées (dépôt public) : « chantier A », « chantier E ».
 // Captures dans tests/e2e/captures/achatsfactures-noms-chantiers-lus/ (non commitées), 900 px de large, la barre latérale rognée.
 import { fileURLToPath } from 'node:url';
-import { test, expect, connecter, ecrireDocument, ouvrirSectionReglages, attendreCalme } from './outils.js';
+import { test, expect, connecter, ecrireDocument, ouvrirSectionReglages, attendreCalme, CHARLES, PROJET, FIRESTORE, ECRAN_PARCOURS } from './outils.js';
+import { semerFicheEmulateur } from '../_fiche-emulateur.js';
 import { FICHE } from './_faux-base-articles.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/achatsfactures-noms-chantiers-lus/', import.meta.url));
@@ -22,10 +23,13 @@ const DEUX = [
 ];
 
 /** `noms` : les écritures retenues ; `absente` : base sans la migration 136 (404) ; `sans158` : base avec 136 mais sans 158 ; `courts` : les noms courts des fournisseurs ; `panne` : la lecture échoue ; `refus` : la porte refuse « Supprimer ». */
-async function ouvrir(page, { noms = NOMS, absente = false, sans158 = false, courts = [], panne = false, refus = '' } = {}) {
+async function ouvrir(page, { noms = NOMS, absente = false, sans158 = false, courts = [], panne = false, refus = '', liens = null, refusEtoile = '', titulaire = true } = {}) {
+  // 177 : la table est pour le seul titulaire ; `titulaire` faux : une maison dont le titulaire est un autre compte. `liens` : base avec 177 (la vue des liens) ; null : base sans 177.
+  await semerFicheEmulateur({ projet: PROJET, hote: new URL(FIRESTORE).host, document: 'ecran', fiche: { ...ECRAN_PARCOURS, ...(titulaire ? {} : { comptes_jerome_seul: [CHARLES], modules: ['achatsfactures'] }) } });
   await ecrireDocument('base_parametres/connexion', FICHE());
   await page.addInitScript((o) => {
     let noms = o.noms;
+    let liens = o.liens;
     window.__appels = [];
     const rep = (corps, statut = 200) => new Response(JSON.stringify(corps), { status: statut, headers: { 'Content-Type': 'application/json', 'Content-Range': `0-${Math.max(0, (Array.isArray(corps) ? corps.length : 1) - 1)}/${Array.isArray(corps) ? corps.length : 0}` } });
     window.__accesBase = {
@@ -33,6 +37,14 @@ async function ouvrir(page, { noms = NOMS, absente = false, sans158 = false, cou
       fetchImpl: async (url, init = {}) => {
         const chemin = new URL(url).pathname;
         if (chemin === '/rest/v1/fournisseurs') return rep(o.courts);
+        if (chemin === '/rest/v1/v_choix_ia_retenus') { window.__appels.push({ chemin }); return liens ? rep(liens) : rep({ code: 'relation_inconnue', message: 'Table ou vue inconnue.' }, 404); }
+        if (chemin === '/action/regler_mode_choix_ia') {
+          const corps = JSON.parse(init.body);
+          window.__appels.push({ chemin, corps });
+          if (o.refusEtoile) return rep({ code: 'a_change', message: o.refusEtoile }, 409);
+          liens = liens.map((n) => (n.id === corps.id ? { ...n, mode_ia: corps.mode } : n));
+          return rep({ ok: true, lien_id: corps.id });
+        }
         if (chemin === '/rest/v1/v_noms_chantiers_lus_fournisseurs' || chemin === '/rest/v1/v_noms_chantiers_lus') {
           window.__appels.push({ chemin });
           if (o.absente || (o.sans158 && chemin.endsWith('_fournisseurs'))) return rep({ code: 'relation_inconnue', message: 'Table ou vue inconnue.' }, 404);
@@ -50,7 +62,7 @@ async function ouvrir(page, { noms = NOMS, absente = false, sans158 = false, cou
         return rep({ message: 'inconnu' }, 404);
       },
     };
-  }, { noms, absente, sans158, courts, panne, refus });
+  }, { noms, absente, sans158, courts, panne, refus, liens, refusEtoile });
   await connecter(page, undefined, { route: 'reglages' });
   await ouvrirSectionReglages(page, 'Achats');
   await expect(page.locator('#reglages-export-achatsfactures')).toBeAttached();
@@ -206,4 +218,81 @@ test('NF-16 supprimer le rang de A : seul son identifiant part à la porte, le r
   await expect(rangs(page)).toHaveCount(1);
   await expect(rangs(page).nth(0)).toContainText('Fournisseur B');
   expect(await retraits(page)).toEqual([{ id: DEUX[0].id }]);
+});
+
+// ------------------------------------------------------------ 177 : les liens « texte lu → choix », leur étoile et leurs deux compteurs
+const lien = (n, o) => ({ id: `0000004${n}-0000-4000-8000-00000000000e`, case_code: 'chantier', choix_ferme: false, mode_ia: 'manuel', retenu_le: '2026-12-02T09:30:00Z', nb_proposes: 3, nb_valides: 3, nb_autres: 0, ...DE_A, ...o });
+const LIENS = [
+  lien(1, { ecrit: '12 rue du Dépôt 99001 Villessai', case_code: 'agence', choix_id: 'a1', choix_nom: 'Agence Nord', nb_proposes: 14, nb_valides: 12 }),
+  lien(2, { ecrit: 'Arthur', choix_id: 'c2', choix_nom: 'chantier Barbara', nb_proposes: 9, nb_valides: 6, nb_autres: 2 }),
+  lien(3, { ecrit: 'chantier Bob', choix_id: 'c3', choix_nom: 'chantier Bob', nb_proposes: 4, nb_valides: 4, ...DE_B }),
+  lien(4, { ecrit: 'SIRET 90000000100008', case_code: 'agence', choix_id: 'a2', choix_nom: 'Agence Sud', choix_ferme: true, mode_ia: 'sans_ia', nb_proposes: 1, nb_valides: 0, nb_autres: 1, ...DE_B }),
+];
+const etoile = (page, i) => rangs(page).nth(i).locator('[data-action="regler-ia"]');
+const reglages = (page) => page.evaluate(() => window.__appels.filter((a) => a.chemin === '/action/regler_mode_choix_ia').map((a) => a.corps));
+
+test('MC-13 la table des liens : chantiers et agences, les deux compteurs, l’étoile à droite du choix ; une ligne contredite est orange et le dit', async ({ page }) => {
+  await ouvrir(page, { liens: LIENS });
+  await expect(section(page).locator('h2')).toHaveText('Textes lus et choix proposés');
+  expect(await section(page).locator('thead th').allTextContents()).toEqual(['Texte lu', 'Fournisseur', 'Pour', 'Choix proposé', 'Retenu le', 'Proposé', 'Validé', 'Autre choix', 'Supprimer']);
+  expect(await rangs(page).nth(0).locator('td').allTextContents()).toEqual(['12 rue du Dépôt 99001 Villessai', 'Fournisseur A', 'Agence', 'Agence Nord✨', '02/12/2026', '14', '12', '0', 'Supprimer']);
+  await expect(rangs(page).nth(1).locator('[data-role="nom-lu-autres"]')).toContainText('2 Contredit : un autre choix a été fait');
+  await expect(rangs(page).nth(3)).toContainText('Agence Sud (plus active)');
+  expect(await rangs(page).evaluateAll((l) => l.map((t) => t.dataset.contredit))).toEqual(['non', 'oui', 'non', 'oui']);
+  const fond = (i) => rangs(page).nth(i).locator('td').first().evaluate((e) => getComputedStyle(e).backgroundColor);
+  expect(await fond(1)).not.toBe(await fond(0));
+  await expect(section(page).locator('[data-role="aide-orange"]')).toBeVisible();
+  await expect(etoile(page, 0)).toHaveAttribute('data-aspect', 'pointilles');
+  await expect(etoile(page, 3)).toHaveAttribute('data-aspect', 'grise');
+  await expect(etoile(page, 0)).toHaveAttribute('title', 'Valider moi-même');
+  await expect.poll(() => etoile(page, 0).evaluate((e) => getComputedStyle(e).borderTopStyle)).toBe('dashed');
+  const nom = await rangs(page).nth(0).locator('.lien-choix > span').first().boundingBox();
+  expect((await etoile(page, 0).boundingBox()).x).toBeGreaterThanOrEqual(nom.x + nom.width);
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await capturer(page, 'MC-13-table-des-liens');
+  expect(await section(page).evaluate((s) => [...s.querySelectorAll('table, button')].some((e) => e.getBoundingClientRect().right > s.getBoundingClientRect().right + 1))).toBe(false);
+});
+
+test('MC-14 l’étoile d’un lien : trois réglages, « automatique » grisé ; « sans IA » enregistré pour ce lien seul ; Échap ferme ; un refus est dit', async ({ page }) => {
+  await ouvrir(page, { liens: LIENS });
+  await etoile(page, 1).click();
+  const cadre = section(page).locator('[data-role="cadre-reglage"]');
+  await expect(cadre).toContainText('Quand « Arthur » est lu :');
+  await expect(cadre.locator('input[value="auto"]')).toBeDisabled();
+  await expect(cadre.locator('input[value="manuel"]')).toBeChecked();
+  await capturer(page, 'MC-14-etoile-ouverte');
+  await cadre.locator('input[value="manuel"]').press('Escape');
+  await expect(cadre).toHaveCount(0);
+  await expect(etoile(page, 1)).toBeFocused();
+  await etoile(page, 1).click();
+  await cadre.locator('input[value="sans_ia"]').check();
+  await cadre.locator('[data-action="enregistrer-reglage-ia"]').click();
+  await expect(cadre).toHaveCount(0);
+  await expect(etoile(page, 1)).toHaveAttribute('data-aspect', 'grise');
+  await expect(etoile(page, 0)).toHaveAttribute('data-aspect', 'pointilles');
+  expect(await reglages(page)).toEqual([{ id: LIENS[1].id, mode: 'sans_ia', mode_vu: 'manuel' }]);
+});
+
+test('MC-14b un refus de la porte : sa phrase dans le cadre, l’étoile ne bouge pas', async ({ page }) => {
+  await ouvrir(page, { liens: LIENS, refusEtoile: 'Ce réglage vient de changer. Recharge la page.' });
+  await etoile(page, 0).click();
+  await section(page).locator('input[value="sans_ia"]').check();
+  await section(page).locator('[data-action="enregistrer-reglage-ia"]').click();
+  await expect(section(page).locator('[data-role="message-reglage-ia"]')).toHaveText('Ce réglage vient de changer. Recharge la page.');
+  await expect(etoile(page, 0)).toHaveAttribute('data-aspect', 'pointilles');
+});
+
+test('MC-15 « Supprimer » un lien d’agence : la même action, le seul identifiant ; table vide : sa phrase', async ({ page }) => {
+  await ouvrir(page, { liens: [LIENS[0]] });
+  await section(page).getByRole('button', { name: 'Supprimer : 12 rue du Dépôt 99001 Villessai, Agence, Fournisseur A' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Supprimer', exact: true }).click();
+  await expect(section(page).locator('[data-role="noms-lus-vide"]')).toHaveText('Aucun texte retenu pour l’instant. Ils arrivent ici quand un chantier ou une agence est choisi sur une facture.');
+  expect(await retraits(page)).toEqual([{ id: LIENS[0].id }]);
+});
+
+test('MC-16 un compte qui n’est pas le titulaire : pas de table, rien de lu', async ({ page }) => {
+  await ouvrir(page, { liens: LIENS, titulaire: false });
+  await expect(page.locator('#reglages-alias-client')).toBeAttached();
+  await expect(section(page)).toHaveCount(0);
+  expect(await page.evaluate(() => window.__appels.length)).toBe(0);
 });
