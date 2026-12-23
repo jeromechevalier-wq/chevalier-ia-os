@@ -106,8 +106,8 @@ test('un état écrit puis relu donne la même adresse, avec ou sans le « ? » 
   const e = etat(true, { recherche: 'a & b', fournisseurs: ['X'] }, { vueNeg: 'liste', tri: { critere: 'hausse', sens: 'asc' } });
   const r = requeteDeEtat(e, true);
   assert.equal(requeteDeEtat(etatDeRequete(`?${r}`, true).etat, true), r);
-  assert.deepEqual(schemaFournisseurs('tous').map((c) => c.param), ['tri', 'sens', 'statut', 'fournisseur', 'iban', 'factures_min', 'factures_max', 'surcout_min', 'surcout_max', 'date_du', 'date_au', 'periode', 'q']);
-  assert.deepEqual(schemaFournisseurs('negociations').map((c) => c.param), ['tri', 'sens', 'statut', 'fournisseur', 'iban', 'factures_min', 'factures_max', 'surcout_min', 'surcout_max', 'date_du', 'date_au', 'periode', 'affichage', 'q']);
+  assert.deepEqual(schemaFournisseurs('tous').map((c) => c.param), ['tri', 'sens', 'statut', 'fournisseur', 'favoris', 'iban', 'factures_min', 'factures_max', 'surcout_min', 'surcout_max', 'date_du', 'date_au', 'periode', 'q']);
+  assert.deepEqual(schemaFournisseurs('negociations').map((c) => c.param), ['tri', 'sens', 'statut', 'fournisseur', 'favoris', 'iban', 'factures_min', 'factures_max', 'surcout_min', 'surcout_max', 'date_du', 'date_au', 'periode', 'affichage', 'q']);
 });
 
 test('limite connue : dans « Négociations », aucun statut coché (état rare) n\'a pas d\'écriture propre : l\'adresse nue rend les statuts de la vue', () => {

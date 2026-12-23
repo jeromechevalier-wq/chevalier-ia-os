@@ -56,6 +56,11 @@ test('FAV3 aucun fournisseur favori : pas de seconde lecture ; lecture en échec
   assert.match(P.libellePastille({ cle: 'favoris', libelle: 'Mes favoris' }), /pas lus/);
   assert.equal(P.libellePastille({ cle: 'iban', libelle: 'IBAN' }), 'IBAN');
 });
+test('FAV3 bis après un échec, un redessin ne redemande pas tout de suite', async () => {
+  const c = faux({ favoris: new Error('panne') }); P.preparerFavorisPourTests(c);
+  await P.chargerFavoris(); await P.chargerFavoris(); await P.chargerFavoris();
+  assert.deepEqual(c.appels, ['lister_favoris_os']);
+});
 test('FAV4 une autre base : les étoiles d’avant sont oubliées, même si sa lecture échoue', async () => {
   P.preparerFavorisPourTests(faux({ favoris: [{ genre: 'chantier', cle: 'c1' }] })); await P.chargerFavoris();
   assert.equal(P.estFavori('chantier', 'c1'), true);
@@ -88,4 +93,25 @@ test('FAV7 « Mes favoris » : compté, en pastille, retiré, dans l’adresse e
   assert.match(FoA.requeteDeEtat(f, false), /favoris=oui/); assert.equal(FoA.etatDeRequete('favoris=oui', false).etat.criteres.favoris, 'oui'); assert.equal(FoA.etatDeRequete('favoris=bidon', false).etat.criteres.favoris, '');
   assert.match(ArA.requeteDeEtat({ ...Ar.CRITERES_ARTICLES_VIDES, favoris: 'oui' }, null), /favoris=oui/); assert.equal(ArA.etatDeRequete('favoris=oui').criteres.favoris, 'oui');
   assert.equal(filtresDeVue({ ...Ar.CRITERES_ARTICLES_VIDES, favoris: 'oui' }).favoris, 'oui');
+});
+test('FAV8 lire les favoris ne sépare pas deux lectures identiques en vol (une seule part) ; mettre une étoile, si', async () => {
+  const { creerClient } = await import('../js/os/supabase.js');
+  const essai = async (fonction) => {
+    const lectures = []; let liberer;
+    const attente = new Promise((r) => { liberer = r; });
+    const fetchImpl = async (url) => {
+      if (String(url).includes('/rpc/')) return new Response('[]', { status: 200 });
+      lectures.push(url); await attente;
+      return new Response('[]', { status: 200, headers: { 'Content-Range': '*/0' } });
+    };
+    const c = creerClient({ lireConnexion: () => ({ adresseBase: ['https', '//base.exemple.test'].join(':'), clePublique: 'cle-publique-fictive', espace: 'espace-essai' }), obtenirBadge: async () => ({ jeton: 'jeton-fictif', claims: { role: 'authenticated', espace_base: 'espace-essai' } }), fetchImpl });
+    const lire = () => c.lire('chantiers', { colonnes: ['id'], tri: ['id'] });
+    const un = lire(); await new Promise((r) => setTimeout(r, 5));
+    await c.appeler(fonction, {});
+    const deux = lire(); await new Promise((r) => setTimeout(r, 5));
+    liberer(); await Promise.all([un, deux]);
+    return lectures.length;
+  };
+  assert.equal(await essai('lister_favoris_os'), 1);
+  assert.equal(await essai('basculer_favori_os'), 2);
 });

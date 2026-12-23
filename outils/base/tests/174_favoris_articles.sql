@@ -7,10 +7,12 @@ set lock_timeout = '20s';
 set statement_timeout = '120s';
 reset role;
 select set_config('app.par_ou', 'ecran', false);
+set role porte;   -- comme les autres tests : sous les règles d'accès, un espace ne voit pas l'autre
 create temp table jeu_a as select * from pg_temp.peupler('espace-a', 'FAVA', '7340001');
 create temp table jeu_b as select * from pg_temp.peupler('espace-b', 'FAVB', '7340002');
 grant select on jeu_a, jeu_b to public;
 create or replace function pg_temp.nb(p_genre text) returns integer language sql as $$ select count(*)::integer from public.lister_favoris_os() f where f.genre = p_genre $$;
+grant execute on function pg_temp.nb(text) to public;
 
 set role porte;
 select pg_temp.entrer('espace-a', 'lea@exemple.test');

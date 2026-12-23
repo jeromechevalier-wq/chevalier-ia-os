@@ -285,6 +285,8 @@ export function creerClient({ lireConnexion, obtenirBadge, fetchImpl, modeEmulat
     const envoyer = (signal = null) => envoi(methode, url, cle, jeton, corps, en, signal);
     // Lecture : file de 3 et lectures identiques partagées. Écriture : tout de suite, et la génération change avant et après (une lecture d'avant n'est plus réutilisée).
     if (methode === 'GET' && corps === undefined) return lectureCommune(cleFile, JSON.stringify([url.toString(), cle, jeton, en]), envoyer);
+    // Les favoris (23/12/2026) se lisent sur presque tous les écrans des Achats, par un POST qui n'écrit rien : il ne sépare pas deux lectures identiques en vol (sinon elles partent deux fois).
+    if (chemin === '/rest/v1/rpc/lister_favoris_os') return envoyer();
     generationEcritures += 1;
     try { return await envoyer(); } finally { generationEcritures += 1; if (estEcriture(chemin, corps)) annoncerEcriture(); }
   }

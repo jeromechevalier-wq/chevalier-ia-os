@@ -5,8 +5,9 @@ import { h, icone, toast } from '../../os/ui.js';
 import { LIBELLE_MES_FAVORIS, creerMagasinFavoris, favorisDeReponse, favorisEnTete, clesParNom, libelleEtoile, normaliser, GENRE_ENTREPRISE } from './favoris.js';
 
 const DUREE_MS = 60_000;
+const PAUSE_ECHEC_MS = 15_000; // après un échec : pas de nouvelle demande à chaque redessin
 let clientFourni = null; // tests : un faux client
-let cleLue = null; let quand = 0; let enVol = null; let lus = false;
+let cleLue = null; let quand = 0; let echec = 0; let enVol = null; let lus = false;
 let nomsEntreprises = new Set(); // noms (normalisés) des fournisseurs favoris, pour les listes qui ne connaissent que des noms
 
 async function client() {
@@ -40,13 +41,14 @@ export function chargerFavoris() {
     try {
       const c = await client();
       const cle = cleDe(c);
-      if (cle !== cleLue) { cleLue = cle; quand = 0; lus = false; nomsEntreprises = new Set(); magasin.charger([]); } // une autre base : on oublie les étoiles d'avant
+      if (cle !== cleLue) { cleLue = cle; quand = 0; echec = 0; lus = false; nomsEntreprises = new Set(); magasin.charger([]); } // une autre base : on oublie les étoiles d'avant
       if (lus && Date.now() - quand < DUREE_MS) return true;
+      if (echec && Date.now() - echec < PAUSE_ECHEC_MS) return lus;
       const liste = favorisDeReponse(await c.appeler('lister_favoris_os', {}));
       nomsEntreprises = await lireNoms(c, liste);
-      lus = true; quand = Date.now();
+      lus = true; quand = Date.now(); echec = 0;
       magasin.charger(liste);
-    } catch (e) { console.warn('Favoris : lecture impossible', e?.code ?? e?.message); }
+    } catch (e) { echec = Date.now(); console.warn('Favoris : lecture impossible', e?.code ?? e?.message); }
     return lus;
   })().finally(() => { enVol = null; });
   return enVol;
@@ -116,4 +118,4 @@ export const ligneFavori = (o, label) => h('div', { class: 'ligne-favori', datas
 /** Tests seulement : change de client sans rien oublier (une autre base). */
 export function changerClientPourTests(c) { clientFourni = c; }
 /** Tests seulement : un faux client, et tout est oublié. */
-export function preparerFavorisPourTests(c = null) { clientFourni = c; cleLue = null; quand = 0; lus = false; enVol = null; nomsEntreprises = new Set(); magasin.charger([]); }
+export function preparerFavorisPourTests(c = null) { clientFourni = c; cleLue = null; quand = 0; echec = 0; lus = false; enVol = null; nomsEntreprises = new Set(); magasin.charger([]); }
