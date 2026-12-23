@@ -19,6 +19,8 @@ import { verifierAcces, obtenirBadge } from '../../os/acces-base.js';
 import { memoireArticles } from './memoire.js';
 import { cleBaseArticles } from './donnees.js';
 import { cleInstantane, memesDonnees, texteRelectureImpossible } from '../achatscommun/instantanes.js';
+import { GENRE_ARTICLE, GENRE_ARTICLE_INTERNE } from '../achatscommun/favoris.js';
+import { chargerFavoris, etoileFavori } from '../achatscommun/favoris-partages.js';
 import { creerFiche } from '../achatscommun/fiche.js';
 import { bulleCadenas } from '../achatscommun/cadenas.js';
 import { texteAcces, TEXTE_CHARGEMENT } from '../achatscommun/etat.js';
@@ -331,7 +333,8 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
     const zone = h('div', { class: 'fa-titre-ligne', dataset: { role: 'titre-ligne' } });
     const lecture = () => {
       remplir(zone, h('h2', { tabIndex: -1, dataset: { role: 'fiche-titre' } }, modele.nom),
-        h('button', { type: 'button', class: 'af-crayon', 'aria-label': 'Renommer l’article interne', title: 'Renommer l’article interne', disabled: crayonOuvert !== null, dataset: { action: 'renommer-article' }, onclick: edition }, icone('pencil', { taille: 14 })));
+        h('button', { type: 'button', class: 'af-crayon', 'aria-label': 'Renommer l’article interne', title: 'Renommer l’article interne', disabled: crayonOuvert !== null, dataset: { action: 'renommer-article' }, onclick: edition }, icone('pencil', { taille: 14 })),
+        etoileFavori(GENRE_ARTICLE_INTERNE, id, modele.nom));
     };
     function edition() {
       if (crayonOuvert !== null) return;
@@ -840,7 +843,7 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
         ecran: ECRAN_ARTICLE_LU, groupes: [],
         entete: () => h('header', { class: 'ff-tete' }, avatar(`${m.lettre} ${m.designation}`),
           h('div', { class: 'ff-titre' }, h('h2', { tabIndex: -1, dataset: { role: 'fiche-titre' } }, pastilleLettre(m.lettre, m.rang), ' ', m.designation), h('p', { class: 'aide' }, `Article fournisseur sur les factures de ${m.fournisseurAffiche ?? m.fournisseur}`), identite), // l'en-tête garde la VRAIE désignation ; l'identité et le crayon du nom court juste dessous
-          h('div', { class: 'ff-actions' })),
+          h('div', { class: 'ff-actions' }, etoileFavori(GENRE_ARTICLE, m.id, m.designationAffichee ?? m.designation))),
         // Même ordre que la fiche de l'article interne : [Décision à gauche | Évolution à droite], les factures, puis « Repères » (SIMPLIF-FICHE).
         bandeau: seul ? blocRefus(m) : null, gauche: decision ? [decision] : [blocCourbe.element], droite: decision ? [blocCourbe.element] : [],
       },
@@ -885,6 +888,7 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
   }
   // Rang 4 : le sous-onglet « Rapprochement » (ou la liste) a écrit : la fiche se relit en silence (son compteur d'articles reliés change).
   const arretModifies = surArticlesModifies(() => { if (vivant) void charger(true); });
+  void chargerFavoris();
   return () => { vivant = false; arretModifies(); courbe?.liberer(); notesBloc?.arreter(); };
 }
 

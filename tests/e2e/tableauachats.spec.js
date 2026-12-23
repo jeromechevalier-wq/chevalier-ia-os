@@ -149,7 +149,8 @@ test('T2 lecture seule : que des lectures (GET) de vues v_td_* (et, A87, de la t
   await poserBase(page);
   await ouvrir(page);
   for (const cle of ['pilotage', 'liste', 'prix', 'lignes', 'fournisseurs']) { await aller(page, cle); await attendreCalme(page); }
-  const r = await requetes(page);
+  // Favoris (23/12/2026) : `lister_favoris_os` est une LECTURE, par une fonction de la base (donc un POST) ; l'écriture `basculer_favori_os`, elle, ferait échouer ce test.
+  const r = (await requetes(page)).filter((x) => x.chemin !== '/rest/v1/rpc/lister_favoris_os');
   expect(r.length).toBeGreaterThan(5);
   // Le menu Achats rangé par métiers (30/11/2026) lit ses nombres une fois après son premier affichage : factures à examiner, suggestions d'articles
   // (tables des modules Factures et Articles) et hausses de prix (plan C8 : compte de v_hausses_a_traiter, lue aussi par l'écran). Elles restent des lectures nommées.

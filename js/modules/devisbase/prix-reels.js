@@ -6,6 +6,7 @@
 // l'« attendu » le plus frais de la fiche, et rangent celui que le service rend (`poserAttendu`) : Enregistrer et Désactiver partent ensuite avec lui.
 import { h, icone } from '../../os/ui.js';
 import { retirerAvecAnnulation } from '../../os/retrait.js';
+import { GENRE_ARTICLE_INTERNE, chargerFavoris, estFavori, favorisConnus, favorisEnTete, marqueFavori } from '../../os/favoris.js';
 import { boutonAjouter } from '../crm/composants.js';
 import * as D from './donnees.js';
 import {
@@ -253,11 +254,12 @@ export function blocPrixReels({ articleId, uniteVente = '', articleActif = true,
     }
   }
 
-  function dessinerResultats(refs) {
+  function dessinerResultats(recus) {
+    const refs = favorisEnTete(recus, (x) => estFavori(GENRE_ARTICLE_INTERNE, x.id)); // tes articles internes favoris en haut
     dernieres = refs;
     if (!refs.length) { resultats.replaceChildren(h('li', { class: 'aide', dataset: { etat: 'aucune-reference' } }, MESSAGE_AUCUNE_REFERENCE)); return; }
     resultats.replaceChildren(...refs.map((x) => h('li', {}, h('button', { type: 'button', class: 'devisbase-resultat', dataset: { action: 'choisir-reference', reference: x.id }, onclick: () => choisir(x) },
-      h('span', {}, `${x.nom} · ${libelleUnite(x.uniteReference)}`)))));
+      h('span', {}, x.favori ? marqueFavori() : null, `${x.nom} · ${libelleUnite(x.uniteReference)}`)))));
     marquerDejaLies();
   }
 
@@ -286,6 +288,7 @@ export function blocPrixReels({ articleId, uniteVente = '', articleActif = true,
     if (!dernieres.length) resultats.replaceChildren();
     champRecherche.focus();
     chercher();
+    if (!favorisConnus()) void chargerFavoris().then((lus) => { if (lus && dernieres.length && !choixEnCours && resultats.isConnected) dessinerResultats(dernieres); });
   }
 
   async function choisir(x) {

@@ -17,6 +17,7 @@ import { CODES_A_RECHARGER } from '../../os/actions-metier.js';
 import { enteteListe, barreListe, basculeVues } from '../crm/barre-liste.js';
 import { texteAcces } from '../achatscommun/etat.js';
 import { creerDonnees } from './donnees.js';
+import { groupeMesFavoris, noterFavori } from '../achatscommun/favoris-partages.js';
 import { creerMagasinFavoris, GENRE_CHANTIER } from './favoris.js';
 import { posteDeChantier } from '../achatscommun/onglet-chantier-liens.js';
 import { ongletsPossibles } from '../achatscommun/onglets-possibles.js';
@@ -82,6 +83,7 @@ async function fenetreFiltres(criteres, { groupe = null, chiffresDisponibles = t
   for (const u of part.querySelectorAll('.filtre-unite')) u.textContent = '%';
   if (!chiffresDisponibles) part.append(h('p', { class: 'aide', dataset: { role: 'chiffres-indisponibles' } }, 'Les chiffres du budget ne sont pas disponibles pour l’instant : ce filtre ne garde aucun chantier.'));
   const corps = h('div', { class: 'pile filtres-corps' },
+    groupeMesFavoris(brouillon.favoris, champ('favoris')),
     groupeContient({ cle: 'code', libelle: 'Code', valeur: brouillon.code, surChange: champ('code') }),
     groupeContient({ cle: 'nom', libelle: 'Chantier', valeur: brouillon.nom, surChange: champ('nom') }),
     groupeContient({ cle: 'client', libelle: 'Client', valeur: brouillon.client, surChange: champ('client') }),
@@ -150,7 +152,7 @@ export function rendreEcran(conteneur, { seul = null, poste = null, memoire = me
   };
   let tri = lireTriChantiers(lirePreference('tri.achatschantiers', ''));
   const donnees = () => creerDonnees({ client: clientBase(), actions: actionsBase() });
-  const favoris = creerMagasinFavoris((genre, cle) => donnees().basculerFavori(genre, cle));
+  const favoris = creerMagasinFavoris(async (genre, cle) => noterFavori(genre, cle, await donnees().basculerFavori(genre, cle)));
 
   const compteur = h('span', { class: 'compteur-liste', 'aria-live': 'polite' });
   const avis = h('p', { class: 'aide', role: 'status', hidden: true, dataset: { role: 'chantiers-avis' } });
@@ -350,14 +352,14 @@ export function rendreEcran(conteneur, { seul = null, poste = null, memoire = me
     const archives = vue === 'archives';
     const unSeul = seul !== null ? chantierSeul(chantiers, seul) : null;
     const dansLaVue = unSeul ?? chantiersDeVue(chantiers, vue);
-    const affiches = trierChantiers(filtrerChantiers(dansLaVue, criteres, { part }), tri, { part });
+    const affiches = trierChantiers(filtrerChantiers(criteres.favoris === 'oui' && favorisDispo ? dansLaVue.filter((c) => favoris.est(GENRE_CHANTIER, c.id)) : dansLaVue, criteres, { part }), tri, { part });
     dernier = { archives, affiches };
     filtres.majCompte(nombreFiltresChantiers(criteres));
     choixTri.maj(tri.critere, tri.sens);
     remplir(zonePastilles,
       unSeul?.length ? h('span', { class: 'pastille-filtre', dataset: { role: 'pastille-chantier-seul' } }, `Chantier : ${libelleChantier(unSeul[0])}`,
         h('button', { type: 'button', class: 'pastille-retrait', 'aria-label': 'Voir tous les chantiers', onclick: () => naviguer(ROUTE) }, icone('x', { taille: 12 }))) : null,
-      pastillesChantiers(criteres).map((p) => h('span', { class: 'pastille-filtre' }, p.libelle,
+      pastillesChantiers(criteres).map((p) => h('span', { class: 'pastille-filtre' }, p.cle === 'favoris' && !favorisDispo ? `${p.libelle} (pas lus pour l’instant : tout est montré)` : p.libelle,
         h('button', { type: 'button', class: 'pastille-retrait', 'aria-label': `Retirer le filtre : ${p.libelle}`, onclick: () => { criteres = retirerCritereChantier(criteres, p); rendre(); } }, icone('x', { taille: 12 })))),
       nombreFiltresChantiers(criteres) > 1 || (nombreFiltresChantiers(criteres) && criteres.recherche) ? h('button', { type: 'button', class: 'bouton bouton-discret bouton-petit', onclick: () => { criteres = { ...CRITERES_CHANTIERS_VIDES }; majChampRecherche(); rendre(); } }, 'Tout effacer') : null);
     remplir(compteur, texteCompteurChantiers(dansLaVue.length, affiches.length, archives));

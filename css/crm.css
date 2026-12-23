@@ -516,6 +516,17 @@ th[aria-sort='ascending'] .tri, th[aria-sort='descending'] .tri { color: var(--t
 .bouton-etoile { color: var(--texte2); }
 .bouton-etoile.est-favori { color: var(--jaune); }
 .bouton-etoile.est-favori .icone { fill: currentColor; }
+/* Dans une liste de choix (23/12/2026) : l'étoile montre, elle ne se clique pas ; un trait fin sépare les favoris des autres. */
+.marque-favori { flex: none; display: inline-flex; vertical-align: -2px; margin-inline: var(--esp-1); color: var(--jaune); }
+.marque-favori .icone { fill: currentColor; }
+:root[data-theme='clair'] .marque-favori { color: #b8860b; }
+.favori-sep { list-style: none; margin: var(--esp-1) 0; padding: 0; border: 0; border-top: 1px solid var(--bordure); height: 0; }
+.ligne-favori { display: flex; align-items: center; }
+.ligne-favori .case { flex: 1; min-width: 0; }
+.suggestion .marque-favori { margin-left: auto; }
+.arbre-nom .bouton-etoile, .tableau-fournisseurs .bouton-etoile { flex: none; width: 22px; height: 22px; min-height: 22px; padding: 0; }
+.arbre-nom .bouton-etoile .icone, .tableau-fournisseurs .bouton-etoile .icone { width: 14px; height: 14px; }
+.tableau-fournisseurs .bouton-etoile { vertical-align: middle; margin-inline-start: var(--esp-1); }
 :root[data-theme='clair'] .bouton-etoile.est-favori { color: #b8860b; }
 .liste-favoris .ligne-simple > a { font-weight: var(--poids-moyen); }
 .liste-favoris .favori-retire > a, .liste-favoris .favori-retire > .activite-meta { opacity: .55; }

@@ -9,6 +9,7 @@ import { h, icone, dialogue } from '../../os/ui.js';
 import { listeACases, enListeDeroulante } from '../../os/liste-a-cases.js';
 import { groupeContient, groupeIntervalle, amenerGroupe } from '../../os/filtres-colonnes.js';
 import { CLASSES_POIDS, MOTS_POIDS } from '../../os/poids-euros.js';
+import { estFournisseurFavori, groupeMesFavoris, ligneFavori, marqueFavori, optionsFavoris } from '../achatscommun/favoris-partages.js';
 import { libelleAchete } from '../achatscommun/periode.js';
 import { STATUTS_FOURNISSEUR, LIBELLES_STATUT } from '../achatscommun/statuts-fournisseurs.js';
 import { statutsVoulus, LIBELLE_A_RELANCER } from './vue-negociations.js';
@@ -25,19 +26,20 @@ export function ouvrirFiltres({ criteres, fournisseurs, parAssociation = false, 
   const statuts = new Set(statutsVoulus(criteres));
   const classes = new Set(criteres.poids ?? []);
   const relancer = new Set(criteres.aRelancer ? ['oui'] : []);
-  let brouillon = { article: criteres.article ?? '', prixDe: criteres.prixDe ?? '', prixA: criteres.prixA ?? '', acheteDe: criteres.acheteDe ?? '', acheteA: criteres.acheteA ?? '' };
+  let brouillon = { favoris: criteres.favoris ?? '', article: criteres.article ?? '', prixDe: criteres.prixDe ?? '', prixA: criteres.prixA ?? '', acheteDe: criteres.acheteDe ?? '', acheteA: criteres.acheteA ?? '' };
   const case_ = (ensemble, valeur, ...libelle) => h('label', { class: 'case' },
     h('input', { type: 'checkbox', checked: ensemble.has(valeur), dataset: { valeur }, onchange: (e) => { if (e.target.checked) ensemble.add(valeur); else ensemble.delete(valeur); } }), ...libelle);
   const groupeFournisseurs = () => {
     if (fournisseurs.length === 0) return h('span', { class: 'aide' }, 'Aucun pour l’instant.');
-    if (!enListeDeroulante(fournisseurs.length)) return h('div', { class: 'cases' }, fournisseurs.map((f) => case_(choisis, f, f)));
-    return listeACases({ libelle: 'Fournisseur', options: fournisseurs.map((f) => ({ valeur: f, libelle: f })), choisis: [...choisis],
+    if (!enListeDeroulante(fournisseurs.length)) return h('div', { class: 'cases' }, optionsFavoris(fournisseurs, estFournisseurFavori).filter((o) => !o.separateur).map((o) => case_(choisis, o.valeur, o.libelle, o.favori ? marqueFavori() : null)));
+    return listeACases({ libelle: 'Fournisseur', options: optionsFavoris(fournisseurs, estFournisseurFavori), ligne: ligneFavori, choisis: [...choisis],
       surChange: (valeurs) => { choisis.clear(); for (const v of valeurs) choisis.add(v); } }).element;
   };
   // Les cases d'état (le filtre d'avant) : « Suggestions IA à valider » garde son étincelle, comme son bouton de filtre et sa pastille dans la liste.
   const casesEtats = () => h('div', { class: 'cases' }, ETATS.map((e) => case_(etats, e.id, e.id === 'suggere' ? icone('sparkles', { taille: 14 }) : null, libelleEtatFiltre(e.id))));
   const groupeValeurs = (cle, titre, ...contenu) => h('fieldset', { class: 'bloc-champ groupe-cases', dataset: { groupe: cle, type: 'valeurs' } }, h('legend', { class: 'etiquette' }, titre), ...contenu);
   const contenu = h('div', { class: 'pile filtres-corps' },
+    groupeMesFavoris(brouillon.favoris, (v) => { brouillon = { ...brouillon, favoris: v }; }),
     groupeContient({ cle: 'article', libelle: parAssociation ? 'Article interne' : 'Article fournisseur', valeur: brouillon.article, surChange: (v) => { brouillon = { ...brouillon, article: v }; } }),
     h('fieldset', { class: 'bloc-champ groupe-cases', dataset: { filtre: 'fournisseurs', groupe: 'fournisseur', type: 'valeurs' } },
       h('legend', { class: 'etiquette' }, parAssociation ? 'Fournisseurs' : 'Fournisseur'), groupeFournisseurs()),

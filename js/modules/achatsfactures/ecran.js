@@ -35,6 +35,7 @@ import { fenetreAjout } from './fenetres.js';
 import { MESSAGE_DEJA_CONNUE } from './upload.js';
 import { listeACases, enListeDeroulante } from '../../os/liste-a-cases.js';
 import { groupeContient, groupeIntervalle, groupeOuiNon, amenerGroupe, entonnoirColonne } from '../../os/filtres-colonnes.js';
+import { noterFavori } from '../achatscommun/favoris-partages.js';
 import { creerMagasinFavoris, favorisDeListe, clesParNom, cleEntreprise, ordonnerAvecFavoris, GENRE_CHANTIER, GENRE_ENTREPRISE } from './favoris.js';
 import { facturesCsv, nomFichierExport, TEXTE_RIEN_A_EXPORTER } from './export-csv.js';
 import { calculerPastilles, lignesContenuDeLaListe, PASTILLE_INCONNUE } from './pastilles.js';
@@ -256,7 +257,7 @@ export function rendreEcran(conteneur, { filtre = null, vues = null, memoire = m
       minuterieAdresse = setTimeout(ecrireAdresse, DELAI_RECHERCHE);
     } else ecrireAdresse();
   }
-  const favoris = creerMagasinFavoris((genre, cle) => donnees().basculerFavori(genre, cle));
+  const favoris = creerMagasinFavoris(async (genre, cle) => noterFavori(genre, cle, await donnees().basculerFavori(genre, cle)));
   // PR P8 (page à vues seulement) : les colonnes choisies et les vues enregistrées de la personne (lecture facultative, la liste ne l'attend pas).
   const prefs = dev ? creerPreferencesListe({ typeListe: 'facture', colonnes: COLONNES_VUES, etatValide, nomsFournis: VUES_FACTURES.map((v) => v.nom), lireEtat: () => etatCourant(), raisonIllisible: BULLE_VUE_ILLISIBLE, colonneTriee: () => tri.critere, vueFournie: () => vueParId(vueId), depart: instantane?.valeur?.prefs ?? null }) : null;
 

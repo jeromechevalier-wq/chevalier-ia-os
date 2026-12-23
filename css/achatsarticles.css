@@ -335,6 +335,10 @@ body:has(.avec-barre) .toasts { bottom: 7.5em; }
    Couleurs : celles du thème (clair et sombre). */
 /* Le crayon mord sur la marge droite de la case (8 px) et sur l'écart du flex : il ne prend qu'environ 10 px au nom (au lieu de 25), pour ne pas faire passer les noms sur deux lignes. */
 .arbre-nom .crayon-etiquette { flex: none; width: 16px; height: 18px; min-height: 18px; padding: 0; margin-inline: calc(2px - var(--esp-2)) calc(2px - var(--esp-5)); display: inline-flex; align-items: center; justify-content: center; color: var(--texte2); background: none; border: 0; }
+/* L'étoile des favoris au-dessus du crayon (23/12/2026) : une seule petite colonne, le nom garde sa place. */
+.arbre-gestes { flex: none; width: 18px; display: flex; flex-direction: column; align-items: center; margin-inline: calc(2px - var(--esp-2)) calc(2px - var(--esp-5)); }
+.arbre-gestes .crayon-etiquette { margin-inline: 0; }
+.arbre-gestes .bouton-etoile { width: 18px; height: 18px; min-height: 18px; }
 .arbre-nom .crayon-etiquette svg { width: 13px; height: 13px; }
 .arbre-nom .crayon-etiquette:hover:not(:disabled), .arbre-nom .crayon-etiquette:focus-visible { color: var(--texte); }
 .arbre-nom .crayon-etiquette.crayon-grise { opacity: .45; cursor: not-allowed; }

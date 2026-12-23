@@ -86,7 +86,7 @@ test('5. tri sans sens = sens du premier clic de la colonne (le même que l’é
 });
 
 test('6. les noms et les listes de valeurs sont ceux de l’écran (jamais renommés), et les tris de l’assistant y sont tous', () => {
-  assert.deepEqual(SCHEMA_ARTICLES.map((c) => c.param), ['tri', 'sens', 'etat', 'fournisseur', 'poids', 'article', 'prix_min', 'prix_max', 'achete_min', 'achete_max', 'rapprochement', 'negociation', 'a_relancer', 'q']);
+  assert.deepEqual(SCHEMA_ARTICLES.map((c) => c.param), ['tri', 'sens', 'etat', 'fournisseur', 'favoris', 'poids', 'article', 'prix_min', 'prix_max', 'achete_min', 'achete_max', 'rapprochement', 'negociation', 'a_relancer', 'q']);
   assert.deepEqual(SCHEMA_ARTICLES.find((c) => c.param === 'etat').autorises, ETATS.map((e) => e.id));
   assert.deepEqual(SCHEMA_ARTICLES.find((c) => c.param === 'rapprochement').autorises, TAILLES_ASSOCIATION.map((t) => t.id));
   assert.deepEqual(SCHEMA_ARTICLES.find((c) => c.param === 'negociation').autorises, [...STATUTS_FOURNISSEUR]);

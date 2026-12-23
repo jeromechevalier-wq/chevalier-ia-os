@@ -16,6 +16,8 @@
 // boutons en haut à droite et menu « … » (case « Fournisseur de test »), colonne de gauche en blocs repliables Résumé / Détails, colonne de droite
 // « À négocier » (ouvert), « Payé en trop » (replié) et « Factures de ce fournisseur » (ouvert). Rien n'est retiré : seules les places changent (tableau des 17 changements dans la PR).
 import { h, icone, toast, valeurManquante, dialogue } from '../../os/ui.js';
+import { GENRE_ENTREPRISE } from './favoris.js';
+import { chargerFavoris, etoileFavori } from './favoris-partages.js';
 import { creerFiche } from './fiche.js';
 import { fenetreAction } from './fenetre-action.js';
 import { bulleCadenas } from './cadenas.js';
@@ -323,10 +325,11 @@ export function creerFicheFournisseur({ donnees, rechargerFournisseurs, dessiner
   /** L'en-tête de la fiche (comme la fiche Organisation) : pastille de 52 px au style des organisations, nom, sous-titre, étiquette « Test ». 20/12/2026 : plus de gros bouton « Modifier » (stylos)
    *  ni de menu « … » (il ne portait que la case « Fournisseur de test », retirée de l'application) ; `barre` reste posée à droite pour d'éventuels boutons de lecture. */
   function enteteFournisseur(fo, barre) {
+    void chargerFavoris();
     return h('header', { class: 'ff-tete' },
       h('span', { class: 'avatar-initiales avatar-organisation ff-avatar', style: { '--taille': '52px' }, 'aria-hidden': 'true' }, initiales(fo.nom)),
       h('div', { class: 'ff-titre' }, h('h2', { tabIndex: -1, dataset: { role: 'fiche-titre' } }, fo.nom), h('p', { class: 'aide' }, 'Fiche fournisseur'), fo.essai ? h('p', { class: 'af-etiquettes' }, etiquetteTest()) : null),
-      h('div', { class: 'ff-actions' }, barre));
+      h('div', { class: 'ff-actions' }, etoileFavori(GENRE_ENTREPRISE, fo.siren, fo.nom), barre));
   }
 
   /**

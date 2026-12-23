@@ -12,6 +12,8 @@
 // Vue table (A39, partie 2, règles validées le 29/11/2026) : chaque colonne du tableau affiché (une ligne par article, ou l'onglet « Rapprochés ») se filtre selon son type
 // dans « Filtres » (filtres.js) ; l'entonnoir de chaque en-tête ouvre la fenêtre sur le groupe de sa colonne (en couleur quand elle est filtrée) ; chaque colonne se trie
 // par son en-tête (re-clic = sens inverse). Pas de bouton « + » (table reflet, A36) : rien n'est ajouté.
+import { GENRE_ARTICLE, GENRE_ARTICLE_INTERNE } from '../achatscommun/favoris.js';
+import { chargerFavoris, estFavori, etoileFavori, garderFavoris, libellePastille, surFavoris } from '../achatscommun/favoris-partages.js';
 import { h, icone, remplir, vider, toast, iconeInfo, valeurManquante, confirmer, dialogue } from '../../os/ui.js';
 import { crayonGrise } from '../achatscommun/crayon.js';
 import { feuilleCommune } from '../achatscommun/feuille-commune.js';
@@ -432,6 +434,8 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
     const ids = idsDansLeFiltre(arbre(toute));
     return trierAvecNegociation(toute.filter((x) => ids.has(x.article.id)), tri, statuts, valeurSurcoutArticle, valeurAvoirArticle, valeurHausseArticle);
   }
+  /** « Mes favoris » : l'article du fournisseur est en favori, ou l'article interne auquel il est relié (lien validé). */
+  const articleEnFavori = (x) => estFavori(GENRE_ARTICLE, x.article.id) || Boolean(x.reference && estLienValide(x, x.reference.id) && estFavori(GENRE_ARTICLE_INTERNE, x.reference.id));
   /** Les lignes de premier niveau du tableau à déplier. « Rapprochés » : les lignes retenues sont celles de lignesAssociations (mêmes règles de filtre qu'avant). */
   function arbre(toute) {
     const outils = { liste: toute, tri, statuts, valeurSurcoutArticle, valeurSurcoutGroupe, valeurAvoirArticle, valeurHausseArticle };
@@ -439,7 +443,7 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
     const parAssociation = vueAssociationsActive(criteres);
     // En « Rapprochés », « Article » et « Acheté » portent sur l'article interne (lignesAssociations) : pas une seconde fois article par article. « Prix » porte sur le prix affiché de chaque ligne.
     const criteresArticles = parAssociation ? { ...criteres, article: '', acheteDe: '', acheteA: '' } : criteres;
-    return construireArbre({ ...outils, passants: filtrerNegociation(filtrerArticles(surPrixAffiche(toute), criteresArticles), statuts, criteres),
+    return construireArbre({ ...outils, passants: filtrerNegociation(filtrerArticles(garderFavoris(surPrixAffiche(toute), criteres, articleEnFavori), criteresArticles), statuts, criteres),
       associations: parAssociation ? lignesAssociations(toute, criteres, tri, valeurSurcoutGroupe) : null });
   }
   function majTitre() {
@@ -511,7 +515,7 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
     remplir(zonePastilles,
       seul !== null ? h('span', { class: 'pastille-filtre', dataset: { role: 'pastille-article-seul' } }, uneLigne ? `Article fournisseur : ${uneLigne.designationAffichee}` : 'Article fournisseur : introuvable',
         h('button', { type: 'button', class: 'pastille-retrait', 'aria-label': 'Voir tous les articles', onclick: () => naviguer(ROUTE_LISTE) }, icone('x', { taille: 12 }))) : null,
-      pastilles.map((p) => h('span', { class: 'pastille-filtre', dataset: { pastille: `${p.cle}-${p.valeur}` } }, p.libelle,
+      pastilles.map((p) => h('span', { class: 'pastille-filtre', dataset: { pastille: `${p.cle}-${p.valeur}` } }, libellePastille(p),
       h('button', { type: 'button', class: 'pastille-retrait', 'aria-label': `Retirer le filtre : ${p.libelle}`, onclick: () => { utilisateurAChange = true; criteres = p.cle === 'statuts' || p.cle === 'aRelancer' ? retirerPastilleNegociation(criteres, p) : retirerPastille(criteres, p); maj(); } }, icone('x', { taille: 12 })))),
     pastilles.length > 1 ? h('button', { type: 'button', class: 'bouton bouton-discret bouton-petit', onclick: () => { utilisateurAChange = true; criteres = { ...CRITERES_ARTICLES_VIDES, recherche: criteres.recherche }; maj(); } }, 'Tout effacer') : null);
     // A39 : les critères « de colonne seulement » (menu: false) ne sont proposés que s'ils sont le critère courant (clic sur l'en-tête de leur colonne).
@@ -580,6 +584,8 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
     if (cleOuverture !== null && cle !== cleOuverture) for (const [id, v] of deplis) { if (!v) deplis.delete(id); }
     cleOuverture = cle;
 
+    // L'étoile suit la fiche que la ligne ouvre : l'article interne d'un « Sans équivalent », sinon l'article du fournisseur.
+    const etoileArticle = (x, enfant) => (!enfant && sansEquivalent(x, groupes) ? etoileFavori(GENRE_ARTICLE_INTERNE, x.reference.id, x.reference.nom) : etoileFavori(GENRE_ARTICLE, x.article.id, x.designationAffichee));
     const nomArticle = (x, enfant, hors) => {
       const interne = !enfant && sansEquivalent(x, groupes);
       const nom = interne ? x.reference.nom : x.designationAffichee;
@@ -594,7 +600,7 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
     const cellules = {
       article: (x, enfant, o) => h('td', { dataset: { libelle: 'Article fournisseur' } },
         h('div', { class: `arbre-nom${enfant ? ' arbre-enfant' : ''}` },
-          h('span', { class: 'arbre-marge', 'aria-hidden': 'true' }, enfant ? '↳' : ''), h('div', {}, nomArticle(x, enfant, o.hors)), crayonEtiquette(x))),
+          h('span', { class: 'arbre-marge', 'aria-hidden': 'true' }, enfant ? '↳' : ''), h('div', {}, nomArticle(x, enfant, o.hors)), h('span', { class: 'arbre-gestes' }, etoileArticle(x, enfant), crayonEtiquette(x)))),
       fournisseur: (x) => h('td', { dataset: { libelle: 'Fournisseur' }, title: libelleAvecSurvol(x.article.fournisseurs?.nom_court, x.fournisseur).titre || null }, x.fournisseurAffiche),
       prix: (x, enfant, o) => h('td', { class: 'montant', dataset: { libelle: 'Dernier prix HT', role: 'prix-article' } }, (x.etat === 'valide' && x.reference && estLienValide(x, x.reference.id)) || estSuggere(x) ? prixValide(x, o.moinsCher) : (prixAvecUnite(x.stats.dernierPrix, x.article.unite, { libelle: 'Dernier prix HT' }) ?? ouManque(euros(x.stats.dernierPrix), BULLES_ARTICLES.prix, 'Dernier prix HT'))),
       achete: (x) => h('td', { class: 'montant cellule-achete', dataset: { libelle: libelleAchete() } }, h('span', { class: 'texte-achete' }, acheteOuManque(texteAchete(x)))),
@@ -630,7 +636,7 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
           h('button', { type: 'button', class: 'arbre-triangle', 'aria-expanded': String(ouvert), 'aria-label': `${ouvert ? 'Replier' : 'Déplier'} : ${nomGroupe}`, dataset: { deplier: g.referenceId },
             onclick: () => deplier(g.referenceId, !ouvert) }, icone(ouvert ? 'chevron-down' : 'chevron-right', { taille: 16 })),
           h('div', {}, h('button', { type: 'button', class: 'lien-ligne', 'aria-label': `Ouvrir l’article interne : ${nomGroupe}`, onclick: ouvrirGroupeLigne }, h('span', { class: 'cellule-nom' }, nomManquant ? valeurManquante(BULLE_NOM_PROPOSE, 'Nom de l’article interne') : h('b', {}, g.nom))),
-            g.references.length > 0 ? h('span', { class: 'aide association-refs' }, texteReferencesAssociation(g)) : null))),
+            g.references.length > 0 ? h('span', { class: 'aide association-refs' }, texteReferencesAssociation(g)) : null), h('span', { class: 'arbre-gestes' }, etoileFavori(GENRE_ARTICLE_INTERNE, g.referenceId, nomGroupe)))),
         fournisseur: () => h('td', { dataset: { libelle: 'Fournisseurs' }, title: g.fournisseursAffiches.join(', ') }, texteFournisseursGroupe(g)),
         prix: () => h('td', { class: 'montant', dataset: { libelle: 'Dernier prix HT', role: 'prix-association' } }, g.prixMin !== null ? [avecUnite(textePrixAssociation(g), g.articles[0].reference.unite_reference, { libelle: 'Dernier prix HT' }),
           // Le prix le plus bas est celui d'une suggestion : le signe « à valider » se voit aussi sur la ligne parent repliée (dessin du 06/12/2026).
@@ -1404,6 +1410,7 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
     try { moi = String((await obtenirBadge())?.claims?.email ?? ''); } catch { moi = ''; }
     if (!vivant) return;
     prefs.charger();
+    void chargerFavoris();
     if (enArrierePlan) void chargerPoids({ silencieux: true }); // relecture Fable : le « Poids € » est relu aussi au retour (en silence s'il était déjà là)
     await charger(enArrierePlan);
     // « Modifier » de la fiche d'un article : la fenêtre « Groupe » s'ouvre dès que la liste est lue, puis l'adresse redevient celle de la liste (jamais un onglet piégé sur l'adresse de passage).
@@ -1442,5 +1449,6 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
     if (ids.length > 0) selection = selection.filter((i) => !ids.includes(String(i)));
     void charger(true);
   });
-  return () => { vivant = false; clearTimeout(minuteurEtat); if (adr.minuterie !== null) clearTimeout(adr.minuterie); conteneur.removeEventListener('focusout', surChampRecherche); conteneur.removeEventListener('keydown', surChampRecherche); prefs.arreter(); arretCompteur(); fenetre?.fermer(); fenetre = null; conteneur.removeEventListener('scroll', surDefilement); if (imageDefilement) cancelAnimationFrame(imageDefilement); };
+  const sansFavoris = surFavoris(() => { if (vivant && criteres.favoris === 'oui') maj(); }); // le filtre « Mes favoris » suit les étoiles
+  return () => { vivant = false; sansFavoris(); clearTimeout(minuteurEtat); if (adr.minuterie !== null) clearTimeout(adr.minuterie); conteneur.removeEventListener('focusout', surChampRecherche); conteneur.removeEventListener('keydown', surChampRecherche); prefs.arreter(); arretCompteur(); fenetre?.fermer(); fenetre = null; conteneur.removeEventListener('scroll', surDefilement); if (imageDefilement) cancelAnimationFrame(imageDefilement); };
 }

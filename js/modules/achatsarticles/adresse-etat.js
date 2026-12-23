@@ -12,7 +12,7 @@ export function etatVersValeurs(criteres, tri) {
   return {
     tri: tri?.critere ?? TRI_ADRESSE_DEFAUT.critere, sens: tri?.sens ?? TRI_ADRESSE_DEFAUT.sens,
     etats: etatsConnus(c.etats), ...Object.fromEntries(CLES_LISTES.map((k) => [k, [...(c[k] ?? [])]])),
-    article: c.article ?? '', prixDe: c.prixDe ?? '', prixA: c.prixA ?? '', acheteDe: c.acheteDe ?? '', acheteA: c.acheteA ?? '',
+    favoris: c.favoris === 'oui' ? 'oui' : '', article: c.article ?? '', prixDe: c.prixDe ?? '', prixA: c.prixA ?? '', acheteDe: c.acheteDe ?? '', acheteA: c.acheteA ?? '',
     aRelancer: c.aRelancer === true ? 'oui' : '', recherche: c.recherche ?? '',
   };
 }
@@ -22,7 +22,7 @@ export function valeursVersEtat(valeurs) {
   const v = valeurs ?? {};
   const criteres = {
     ...CRITERES_ARTICLES_VIDES, recherche: v.recherche ?? '', etats: [...(v.etats ?? [])], fournisseurs: [...(v.fournisseurs ?? [])], poids: [...(v.poids ?? [])], tailles: [...(v.tailles ?? [])],
-    article: v.article ?? '', prixDe: v.prixDe ?? '', prixA: v.prixA ?? '', acheteDe: v.acheteDe ?? '', acheteA: v.acheteA ?? '',
+    favoris: v.favoris === 'oui' ? 'oui' : '', article: v.article ?? '', prixDe: v.prixDe ?? '', prixA: v.prixA ?? '', acheteDe: v.acheteDe ?? '', acheteA: v.acheteA ?? '',
     statuts: [...(v.statuts ?? [])], aRelancer: v.aRelancer === 'oui',
   };
   return { criteres, tri: { critere: v.tri ?? TRI_ADRESSE_DEFAUT.critere, sens: v.sens ?? TRI_ADRESSE_DEFAUT.sens } };

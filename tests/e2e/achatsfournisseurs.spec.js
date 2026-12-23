@@ -433,7 +433,7 @@ test('A39-2-2 « Filtres » : un groupe par colonne, dans l\'ordre, chacun du bo
   await ouvrir(page);
   await page.locator('[data-action="filtres"]').click();
   const groupes = await fenetreA39(page).locator('[data-groupe]').evaluateAll((els) => els.map((e) => `${e.dataset.groupe}:${e.dataset.type}`));
-  expect(groupes).toEqual(['fournisseur:valeurs', 'iban:contient', 'factures:montant', 'total:date', 'surcout:montant', 'negociation:valeurs']);
+  expect(groupes).toEqual(['favoris:valeurs', 'fournisseur:valeurs', 'iban:contient', 'factures:montant', 'total:date', 'surcout:montant', 'negociation:valeurs']);
   await expect(fenetreA39(page).locator('[data-groupe="fournisseur"] .liste-a-cases')).toHaveCount(1); // 4 fournisseurs (plus de 3) : liste déroulante à cases
   await expect(fenetreA39(page).locator('[data-groupe="fournisseur"] input[type="checkbox"]')).toHaveCount(4);
   await expect(fenetreA39(page).locator('[data-groupe="factures"] .filtre-unite')).toHaveCount(0); // un nombre de factures, pas des euros

@@ -51,9 +51,6 @@
 /* Fenêtre « Filtres » : cases avec étoile de favori (en ligne jusqu’à 3 valeurs, liste déroulante à cases au-delà : js/os/liste-a-cases.js), trait fin entre favoris et autres, période. */
 .cases-favoris .ligne-favori .case { flex: none; }
 .filtre-periode { display: grid; grid-template-columns: 1fr 1fr; gap: var(--esp-5); }
-.favori-sep { list-style: none; margin: var(--esp-1) 0; padding: 0; border: 0; border-top: 1px solid var(--bordure); height: 0; }
-.ligne-favori { display: flex; align-items: center; }
-.ligne-favori .case { flex: 1; min-width: 0; }
 .favori-erreur { margin: var(--esp-1) 0 0; }
 @media (max-width: 767px) { .filtre-periode { grid-template-columns: 1fr; } }
 

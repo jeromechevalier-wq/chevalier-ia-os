@@ -25,6 +25,7 @@ export function schemaFournisseurs(vueId = 'tous') {
     { cle: 'sens', param: 'sens', type: 'choix', choix: ['asc', 'desc'], defaut: triVue.sens, ecrireSiNonStandard: true, defautSelon: (v) => SENS_NATUREL[v.tri] },
     { cle: 'statuts', param: 'statut', type: 'liste', autorises: [...STATUTS_FOURNISSEUR], defaut: statutsEnOrdre(vue.statuts) },
     { cle: 'fournisseurs', param: 'fournisseur', type: 'liste', defaut: [] },
+    { cle: 'favoris', param: 'favoris', type: 'choix', choix: ['oui'], defaut: '' },
     { cle: 'iban', param: 'iban', type: 'texte', max: 60, defaut: '' },
     { cle: 'facturesDe', param: 'factures_min', type: 'montant', centimes: centimesNombre, defaut: '' },
     { cle: 'facturesA', param: 'factures_max', type: 'montant', centimes: centimesNombre, defaut: '' },

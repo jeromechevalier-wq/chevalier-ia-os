@@ -968,7 +968,7 @@ test('A39-2-1 une ligne par article, une colonne par information, en-têtes visi
 test('A39-2-2 « Filtres » : un groupe par colonne de l\'onglet affiché, dans l\'ordre, du bon type ; l\'entonnoir ouvre son groupe et devient coloré', async ({ page }, info) => {
   await ouvrirEcran(page);
   await page.locator('[data-action="ouvrir-filtres"]').click();
-  expect(await groupesFiltres(page)).toEqual(['article:contient', 'fournisseur:valeurs', 'prix:montant', 'achete:montant', 'poids:valeurs', 'rapprochement:valeurs']); // A75 : + « Acheté (12 mois) »
+  expect(await groupesFiltres(page)).toEqual(['favoris:valeurs', 'article:contient', 'fournisseur:valeurs', 'prix:montant', 'achete:montant', 'poids:valeurs', 'rapprochement:valeurs']); // A75 : + « Acheté (12 mois) »
   await expect(fenetreFiltres(page).locator('[data-groupe="fournisseur"] .liste-a-cases')).toHaveCount(0); // 3 fournisseurs : cases en ligne
   // La suggestion de l'IA garde son étincelle : elle ne ressemble pas à un rapprochement validé.
   await expect(fenetreFiltres(page).locator('[data-groupe="rapprochement"] label:has(input[data-valeur="suggere"]) svg')).toHaveCount(1);
@@ -1052,7 +1052,7 @@ test('A39-2-6 onglet « Rapprochés » : ses propres colonnes et ses filtres (Gr
   await expect(page.locator('th[data-colonne="article"]')).toContainText('Article'); // l'en-tête dit « Article »
   await expect(entonnoir(page, 'article')).toHaveAttribute('data-filtree', 'oui'); // le filtre posé suit l'onglet
   await page.locator('[data-action="ouvrir-filtres"]').click();
-  expect(await groupesFiltres(page)).toEqual(['article:contient', 'fournisseur:valeurs', 'prix:montant', 'achete:montant', 'poids:valeurs', 'rapprochement:valeurs', 'etats:valeurs']);
+  expect(await groupesFiltres(page)).toEqual(['favoris:valeurs', 'article:contient', 'fournisseur:valeurs', 'prix:montant', 'achete:montant', 'poids:valeurs', 'rapprochement:valeurs', 'etats:valeurs']);
   await expect(fenetreFiltres(page).getByLabel('Article interne : contient')).toHaveValue('planche');
   await fenetreFiltres(page).locator('[data-groupe="rapprochement"]').getByRole('checkbox', { name: 'Sans équivalent' }).check();
   await capturer(page, info, 'A39-2-6-rapproches-filtres');

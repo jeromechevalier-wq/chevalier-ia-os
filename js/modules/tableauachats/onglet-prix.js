@@ -9,6 +9,7 @@ import { h, icone, iconeInfo, ouvrirMenu, remplir, valeurManquante } from '../..
 import { comboPoids, comptesPoids, poidsDeDepart, TEXTE_POIDS_ERREUR, TEXTE_POIDS_INDISPONIBLE } from '../../os/poids-euros.js';
 import { carte, pagination, PAR_PAGE, alerte, filtresBarre } from './composants.js';
 import { nbFiltresActifs, valeursDistinctes } from './filtrage.js';
+import { estFournisseurFavori } from '../achatscommun/favoris-partages.js';
 import { formater } from './formats.js';
 import { triSuivant } from './tri.js';
 import { FILTRES_ETAT, comparerDerniersPrix, ecartFort, classeArticle, classeLigne, comptesEtats, TRI_DEFAUT, TRI_GROUPES_DEFAUT, chiffresCarte, filtrerArticles, trierArticles, achatsDe, agenceDe, chantierDe, enHausse, evolutionArticles, filtrerGroupes, filtrerLignesPrix, groupesPrix, lettreArticle, pontDe, seriesGroupe, trierGroupes, variationNulle } from './prix.js';
@@ -709,7 +710,7 @@ export function rendrePrix(ctx, donnees, filtres) {
     if (etat.choisi && !groupes.some((g) => g.cle === etat.choisi)) etat.choisi = null; // le détail se ferme si son groupe n'est plus dans la liste
     const filtreLocal = etat.recherche.trim() !== '' || fournisseursChoisis().length > 0 || etat.hausses || (etat.traiter && Boolean(donnees.aTraiter)) || etat.negocier || etat.discussion || Boolean(etatEffectif()) || poidsEffectif().length > 0;
     if (refaireOutils) {
-      const defs = [{ id: 'fournisseur', libelle: 'Fournisseur', type: 'liste', options: valeursDistinctes(lignes.filter((l) => l.article_fournisseur_id).map((l) => l.fournisseur)) }];
+      const defs = [{ id: 'fournisseur', libelle: 'Fournisseur', type: 'liste', options: valeursDistinctes(lignes.filter((l) => l.article_fournisseur_id).map((l) => l.fournisseur)), estFavori: estFournisseurFavori }];
       remplir(zoneOutils, champRecherche,
         filtresBarre({ defs, valeurs: etat.locaux, modifie: false, surReinit: () => {}, surChangement: (v) => { etat.locaux = v; etat.page = 0; agir(); }, sansRepli: true, etiquette: 'Filtre fournisseur' }),
         prefs?.bouton ?? null, ligneDesPastilles);

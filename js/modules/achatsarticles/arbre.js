@@ -132,7 +132,7 @@ export function trierNoeuds(noeuds, tri, outils) {
  */
 export function ouvertDOffice(noeud, criteres) {
   if (noeud.type !== 'groupe') return false;
-  if (criteres.fournisseurs?.length || criteres.statuts?.length || criteres.aRelancer) return true; // N5 : le filtre d'état de négociation déplie aussi les groupes
+  if (criteres.fournisseurs?.length || criteres.statuts?.length || criteres.aRelancer || criteres.favoris === 'oui') return true; // N5 : le filtre d'état de négociation déplie aussi les groupes
   return [criteres.recherche, criteres.article].some((t) => normaliser(t ?? '') !== '' && !correspondSaisie(t, [noeud.groupe.nom])
     && filtrerArticles(noeud.enfants, { ...CRITERES_ARTICLES_VIDES, [t === criteres.recherche ? 'recherche' : 'article']: t }).length > 0);
 }
