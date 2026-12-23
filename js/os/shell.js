@@ -4,7 +4,7 @@ import { MODULES } from './modules.js';
 import { blocsDuMenu, routeArriveeMenu, moduleDeRoute, COMPTEURS_SUIVIS } from './registre.js';
 import { badgeDe, definirBadge, surBadge, texteBadge, phraseBadge, compteurDe, compteurValide, annoncerCompteur, surCompteur, texteCompteur, suivreCompteurs, promessesCompteurs, oublierCompteursServeur } from './badges.js';
 import { naviguer, lien, routeCourante as routeDeLAdresse, requeteCourante, surAdresseRemplacee, surNavigationAnnulee, estUnRemplacement } from './router.js';
-import { rendreHauteur } from './hauteur-retenue.js';
+import { rendreHauteur, noterReplis, rendreReplis } from './hauteur-retenue.js';
 import { creerMagasinPostes } from './postes.js';
 import { creerBarrePostes } from './barre-postes.js';
 import { creerBarreSousPostes } from './barre-sous-postes.js';
@@ -481,9 +481,10 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
   let routeCourante = ''; // la route affichée : sa famille est celle de la barre quand aucun onglet n'est actif
   const adresseActuelle = (adresse) => { try { return decodeURIComponent(adresse) === decodeURIComponent(location.hash); } catch { return adresse === location.hash; } }; // le navigateur peut encoder l'adresse
   let fermetureSousEnAttente = null; // { cle, cleSous } : le sous-onglet actif qu'on ferme ne disparaît qu'à l'arrivée de l'adresse voisine (comme la fermeture d'un onglet du haut)
-  // Un geste sur les onglets (clic, « ▾ N autres », ✕) affiche la page EN HAUT, recherche et « + » visibles (bug du 09/12/2026). La hauteur retenue ne vaut plus que pour le retour arrière et les liens.
-  let versLeHaut = false;
-  const allerAUnOnglet = (adresse) => { if (adresseActuelle(adresse)) return; versLeHaut = true; location.hash = adresse; };
+  // 23/12/2026 (demande de Jérôme, remplace « en haut » du 09/12/2026) : un geste sur les onglets (clic, « ▾ N autres », ✕) retrouve l'écran tel qu'il a été quitté : hauteur et parties ouvertes.
+  // Pour un onglet principal (une liste, sans onglet de chose), ce geste seul rend la hauteur : le menu, lui, ouvre la liste en haut.
+  let parOnglet = false;
+  const allerAUnOnglet = (adresse) => { if (adresseActuelle(adresse)) return; parOnglet = true; location.hash = adresse; };
   // UNE barre par famille (06/12/2026) : la barre ne montre que les onglets de la famille affichée, à gauche ses onglets principaux (16/12/2026) ; rien à montrer = rangée masquée (`.coquille.sans-postes` : hauteur 0).
   const familleCourante = () => { try { return familleAffichee(magasinPostes, routeCourante, accueil || null); } catch { return null; } };
   // Onglets principaux (16/12/2026) : la dernière liste vue de chaque onglet principal (en mémoire seulement, rien au rechargement ; seulement une entrée du menu : `listeARetenir`).
@@ -531,7 +532,7 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
     const adresse = cible.adresse ?? lien(cible.route ?? accueil);
     if (adresseActuelle(adresse)) { cles.forEach((c) => magasinPostes.fermer(c)); activerPostes(routeCourante); return; } // naviguer ne ferait rien
     fermetureEnAttente = cles;
-    versLeHaut = true;
+    parOnglet = true;
     if (cible.adresse) location.hash = cible.adresse; else naviguer(cible.route ?? accueil);
   };
   const barrePostes = creerBarrePostes({
@@ -565,7 +566,7 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
   barresCollantes.addEventListener('click', (e) => {
     const onglet = e.target.closest?.('a[role="tab"]');
     // Un clic qui ouvre ailleurs (Ctrl, Cmd, Maj) ou sur l'onglet déjà affiché ne change rien ici.
-    if (onglet && !(e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) && !adresseActuelle(onglet.getAttribute('href'))) versLeHaut = true;
+    if (onglet && !(e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) && !adresseActuelle(onglet.getAttribute('href'))) parOnglet = true;
   });
   const zone = h('div', { class: 'zone' }, barreOutils, barresCollantes, bandeauTest, contenu);
   const coquille = h('div', { class: 'coquille', dataset: { menu: elargi ? 'elargi' : 'replie' } }, barreHaut, menu, voile, zone);
@@ -605,7 +606,7 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
   });
   const arretAnnulationDemande = surNavigationAnnulee(() => postesDeEcran.effacer());
   const arretAnnulationSous = surNavigationAnnulee(() => { fermetureSousEnAttente = null; }); // « Rester » : le sous-onglet qu'on voulait fermer reste ouvert
-  const arretAnnulationHaut = surNavigationAnnulee(() => { versLeHaut = false; }); // « Rester » : le geste sur les onglets n'a mené nulle part
+  const arretAnnulationHaut = surNavigationAnnulee(() => { parOnglet = false; }); // « Rester » : le geste sur les onglets n'a mené nulle part
 
   const ignorerTouche = (e) => {
     const cible = e.target;
@@ -639,16 +640,27 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
   document.addEventListener('keydown', surToucheTiroir);
   document.addEventListener('keydown', surToucheRepli);
 
-  // Hauteur retenue (A13) : notée en quittant un onglet, rendue quand son contenu est revenu par le retour arrière ou un lien. Geste sur les onglets, onglet nouveau, page sans onglet : en haut.
+  // Hauteur retenue (A13) : notée en quittant un onglet, rendue quand son contenu est revenu (onglet, retour arrière, lien), avec ce qui était ouvert. Onglet nouveau, page ouverte par le menu : en haut.
   let lieu = null; // { cle, adresse } de l'onglet affiché (null : une page)
   let arrivee = false; // une vraie navigation attend d'être affichée (jamais une redirection, une adresse remplacée ni une relecture)
   let restauration = null;
+  let replisEnCours = null;
+  let pageAffichee = null; // la page sans onglet de chose (liste d'un onglet principal), sans ses réglages d'adresse (?tri=…)
+  const pagesQuittees = new Map(); // page → { y, replis }, en mémoire seulement
   const reglageDefilement = history.scrollRestoration;
   history.scrollRestoration = 'manual'; // le retour arrière du navigateur ne doit pas passer avant la hauteur retenue
   // Posé avant l'écouteur qui affiche l'écran (main.js, espace-modules.js) : l'ancien contenu est encore là, la hauteur est juste.
   const surDepart = () => {
     if (estUnRemplacement()) { restauration?.arreter(); return; }
-    if (lieu && !restauration?.enCours()) magasinPostes.noterHauteur(lieu.cle, lieu.adresse, window.scrollY); // retour interrompu avant la fin : la hauteur retenue reste
+    replisEnCours?.arreter();
+    const pasRetrouves = replisEnCours?.restants() ?? null; // onglet quitté avant l'arrivée de son contenu : ce qui n'a pas pu être rouvert reste noté
+    replisEnCours = null;
+    if (!restauration?.enCours()) { // retour interrompu avant la fin : ce qui est retenu reste
+      const replis = noterReplis(contenu);
+      if (pasRetrouves) { for (const [cle, ouvert] of pasRetrouves.etats) if (!replis.etats.has(cle)) replis.etats.set(cle, ouvert); for (const action of pasRetrouves.actions) replis.actions.add(action); }
+      if (lieu) magasinPostes.noterHauteur(lieu.cle, lieu.adresse, window.scrollY, replis);
+      else if (pageAffichee) pagesQuittees.set(pageAffichee, { y: window.scrollY, replis });
+    }
     restauration?.arreter();
     lieu = null;
     arrivee = true;
@@ -683,10 +695,10 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
     activerPostes(route);
     if (!arrivee) return;
     arrivee = false;
-    const parOnglet = versLeHaut;
-    versLeHaut = false;
-    const y = lieu && !parOnglet ? magasinPostes.lireHauteur(lieu.cle, lieu.adresse) : 0;
-    if (y > 0) restauration = rendreHauteur(y, zone);
+    const retenue = lieu ? { y: magasinPostes.lireHauteur(lieu.cle, lieu.adresse), replis: magasinPostes.lireReplis(lieu.cle, lieu.adresse) } : (parOnglet && pagesQuittees.get(pageAffichee)) || null;
+    parOnglet = false;
+    if (retenue?.replis) replisEnCours = rendreReplis(retenue.replis, contenu);
+    if (retenue?.y > 0) restauration = rendreHauteur(retenue.y, zone);
   }
   const descriptionsEntrees = () => entrees.map((a) => ({ chemin: a.dataset.chemin, prefixe: a.dataset.prefixe, libelle: a.dataset.infobulle }));
   const contexteDePostes = (laDemande) => ({
@@ -709,6 +721,7 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
     dessinerPostes();
     const a = magasinPostes.actif();
     lieu = a ? { cle: a.cle, adresse: a.adresse } : null;
+    pageAffichee = a ? null : routeCourante.split('?')[0] || null;
   }
   /** Nouveau nom et nouveau logo de l'espace (un éditeur vient de les enregistrer chez un client) dans le menu et la barre du haut, sans recharger la page. */
   function majClient(nouveau) {

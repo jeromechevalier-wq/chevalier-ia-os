@@ -240,14 +240,16 @@ export function creerMagasinPostes() {
     return copierPoste(postes[i]).etat;
   }
 
-  function noterHauteur(cle, adresse, y) {
+  function noterHauteur(cle, adresse, y, replis = null) {
     const p = postes[index(cle)];
     if (!p || typeof adresse !== 'string' || !Number.isFinite(y)) return;
     if (!hauteurs.has(p)) hauteurs.set(p, new Map());
-    hauteurs.get(p).set(adresse, Math.max(0, Math.round(y)));
+    hauteurs.get(p).set(adresse, { y: Math.max(0, Math.round(y)), replis });
   }
   // La hauteur retenue de cette adresse dans ce poste, 0 (en haut) sinon.
-  const lireHauteur = (cle, adresse) => hauteurs.get(postes[index(cle)])?.get(adresse) ?? 0;
+  const lireHauteur = (cle, adresse) => hauteurs.get(postes[index(cle)])?.get(adresse)?.y ?? 0;
+  // Ce qui était ouvert ou replié sur cette adresse (js/os/hauteur-retenue.js, noterReplis), null sinon.
+  const lireReplis = (cle, adresse) => hauteurs.get(postes[index(cle)])?.get(adresse)?.replis ?? null;
 
   // P6 : un écran qui apprend le vrai nom de sa chose (le nom d'un fournisseur lu) change le titre du poste, sans toucher à sa place, à son état ni au poste actif.
   function renommer(cle, titre) {
@@ -372,5 +374,5 @@ export function creerMagasinPostes() {
     return { resultat: 'ferme', retourAccueil: false, actif: actif() };
   }
 
-  return { ouvrir, aucunActif, fermerFamille, garderPage, lirePage, noterPage, dernierePage, remplacerActif, remplacerEnPlace, trouver, trouverParAdresse, actif, liste, activer, garderEtat, renommer, fermer, poserFiche, activerFiche, ouvrirSous, activerSous, renommerSous, cibleFermetureSous, fermerSous, trouverSousParAdresse, noterHauteur, lireHauteur };
+  return { ouvrir, aucunActif, fermerFamille, garderPage, lirePage, noterPage, dernierePage, remplacerActif, remplacerEnPlace, trouver, trouverParAdresse, actif, liste, activer, garderEtat, renommer, fermer, poserFiche, activerFiche, ouvrirSous, activerSous, renommerSous, cibleFermetureSous, fermerSous, trouverSousParAdresse, noterHauteur, lireHauteur, lireReplis };
 }

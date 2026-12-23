@@ -6,6 +6,7 @@
 // DELAI_PLACE_LECTURE_MS (une lecture muette est annulée au bout de 20 s). Un geste de la personne arrête toujours l'attente tout de suite.
 const DELAI_MAX = 20000;
 const GESTES = ['wheel', 'pointerdown', 'keydown', 'touchstart'];
+const GESTES_REPLIS = ['pointerdown', 'keydown']; // défiler n'empêche pas de rouvrir ce qui était ouvert
 const TOUCHES_SEULES = ['Shift', 'Alt', 'AltGraph', 'Control', 'Meta', 'CapsLock'];
 // Liens et commandes des onglets (« N autres » et son menu, croix) : s'ils quittent la page, la navigation arrête elle-même l'attente.
 const COMMANDES_ONGLETS = 'a[href], [data-role$="postes-autres"], [id$="postes-autres"], [data-role="fermer-poste"], [data-role="fermer-sous-poste"]';
@@ -50,10 +51,78 @@ export function rendreHauteur(cible, element, { delai = DELAI_MAX } = {}) {
   return { arreter, enCours: () => !fini };
 }
 
+// ---------------------------------------------------------------- Parties ouvertes ou repliées (23/12/2026 : « je veux retrouver l'écran tel qu'il était quand je suis parti »)
+// Un écran quitté est détruit : la coque note ce qui était ouvert, puis le rouvre quand le contenu revient. Seulement de vrais replis, jamais une bulle, un menu ni un bouton qui écrit :
+//  - les tiroirs <details> (sauf les bulles de calcul) ; - les triangles `data-deplier` ; - les boutons de REPLIS ci-dessous ;
+//  - `data-repli-ouvert="<action>"` sur un contenu déplié pour de bon (« Voir toutes ») : le bouton de cette action est rejoué.
+const REPLIS = '[data-deplier][aria-expanded], [data-action="detailler"][aria-expanded], [data-action="autres-iban"][aria-expanded], details:not(.cs-calcul)';
+
+/** Les replis présents dans `racine` : Map clé → { element, ouvert }. La clé tient d'un dessin à l'autre (identifiant de la ligne, sinon rôle et rang). */
+function replisDe(racine) {
+  const rangs = new Map();
+  const trouves = new Map();
+  for (const e of racine.querySelectorAll(REPLIS)) {
+    if (e.closest('.cs-calcul')) continue;
+    const tiroir = e.tagName === 'DETAILS';
+    // Les nombres d'un titre (« Historique (3) ») peuvent changer entre-temps : ils ne comptent pas.
+    const base = tiroir ? `tiroir:${e.dataset.role ?? ''}:${(e.querySelector('summary')?.textContent ?? '').replace(/\d+/g, '').trim().slice(0, 40)}` : e.dataset.deplier ? `deplier:${e.dataset.deplier}` : `action:${e.dataset.action}`;
+    const rang = rangs.get(base) ?? 0;
+    rangs.set(base, rang + 1);
+    trouves.set(`${base}#${rang}`, { element: e, ouvert: tiroir ? e.open : e.getAttribute('aria-expanded') === 'true' });
+  }
+  return trouves;
+}
+
+/** Note ce qui est ouvert ou replié dans `racine` : Map clé → ouvert, plus les actions « Voir toutes » déjà faites. */
+export function noterReplis(racine) {
+  return {
+    etats: new Map([...replisDe(racine)].map(([cle, r]) => [cle, r.ouvert])),
+    actions: new Set([...racine.querySelectorAll('[data-repli-ouvert]')].map((e) => e.dataset.repliOuvert)),
+  };
+}
+
+/** Remet les replis notés dès que le contenu arrive dans `racine`, chacun une seule fois. Abandon au premier geste de la personne ou au bout de 20 s. Renvoie { arreter(), restants() }. */
+export function rendreReplis(notes, racine, { delai = DELAI_MAX } = {}) {
+  const etats = new Map(notes?.etats ?? []);
+  const actions = new Set(notes?.actions ?? []);
+  let observateur = null;
+  let minuteur = null;
+  const arreter = () => { observateur?.disconnect(); observateur = null; clearTimeout(minuteur); for (const type of GESTES_REPLIS) window.removeEventListener(type, surGeste, true); };
+  const surGeste = (e) => { if (e.type === 'keydown' && TOUCHES_SEULES.includes(e.key)) return; arreter(); };
+  const rejouer = (element) => { const actif = document.activeElement; element.click(); if (actif?.isConnected && actif !== document.activeElement) actif.focus?.({ preventScroll: true }); };
+  const essayer = () => {
+    for (const action of [...actions]) {
+      const bouton = racine.querySelector(`[data-action="${CSS.escape(action)}"]`);
+      if (bouton && !bouton.disabled) { actions.delete(action); rejouer(bouton); }
+    }
+    let vus = etats.size ? replisDe(racine) : null; // une seule lecture de l'écran, refaite seulement après un geste rejoué (qui a pu le redessiner) : une longue liste ne fige pas la page
+    for (const cle of [...etats.keys()]) {
+      const r = vus.get(cle);
+      if (!r || r.element.disabled) continue;
+      const voulu = etats.get(cle);
+      etats.delete(cle);
+      if (r.ouvert === voulu) continue;
+      if (r.element.tagName === 'DETAILS') r.element.open = voulu; else { rejouer(r.element); vus = replisDe(racine); }
+    }
+    if (!etats.size && !actions.size) arreter();
+  };
+  // Ce qui n'a pas encore été retrouvé à l'écran (contenu pas arrivé) : la coque le garde si l'on repart avant, au lieu de noter un écran encore vide.
+  const restants = () => ({ etats: new Map(etats), actions: new Set(actions) });
+  if (!etats.size && !actions.size) return { arreter, restants };
+  for (const type of GESTES_REPLIS) window.addEventListener(type, surGeste, { capture: true, passive: true });
+  minuteur = setTimeout(arreter, delai);
+  observateur = new MutationObserver(essayer);
+  observateur.observe(racine, { childList: true, subtree: true, attributes: true, attributeFilter: ['disabled'] });
+  essayer();
+  return { arreter, restants };
+}
+
 // Cliquer un bouton ne remonte jamais la page ni un panneau (règle de Jérôme, 23/12/2026). Pendant un redessin, la page est un instant à moitié vide ;
 // si le navigateur la mesure à ce moment (il le fait quand le bouton cliqué, qui a le focus, est retiré), il la croit plus courte et ramène le défilement vers le haut.
 const EN_CHARGEMENT = '[data-etat="chargement"], [class*="chargement"]';
 let attente = null;
+// On change d'écran : la hauteur attendue pour l'ancien n'est jamais rendue au nouveau (même s'ils partagent le même conteneur).
+if (typeof window !== 'undefined') window.addEventListener('hashchange', () => { attente?.arreter(); attente = null; });
 
 // Un morceau réutilisé d'un dessin à l'autre (PDF, bloc déjà chargé) sert d'ancre au navigateur, qui décale ensuite la page « pour le suivre » : coupé le temps de deux images.
 let ancresFigees = 0;
