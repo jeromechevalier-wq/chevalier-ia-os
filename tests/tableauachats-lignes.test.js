@@ -3,7 +3,7 @@ import { expect } from './_expect-tableauachats.js'
 import { FILTRES_PAR_ONGLET, appliquerChangement, memoireParDefaut, reinitialiser } from '../js/modules/tableauachats/filtrage.js'
 import { filtrerLignesPrix,                                       } from '../js/modules/tableauachats/prix.js'
 import { FOURNISSEUR_INCONNU, SANS_DESIGNATION, TOP_GRAPHIQUE, TRI_LIGNES_DEFAUT, cleArticle, enLigneAchat, filtrerAchats, listeFournisseurs, rapprochementDe, regrouperAchats, topGroupes, totalAchats, trierAchats } from '../js/modules/tableauachats/lignes.js'
-import * as O from '../js/modules/tableauachats/options.js'
+import { optionBarres } from '../js/modules/tableauachats/une-page-graphiques.js' // 23/12/2026 : remplace options.js (ancien tableau de bord, rangé)
 
 let n = 0
 const L = (o                    )            => ({ ligne_id: `l${String(++n).padStart(4, '0')}`, facture_id: 'f1', numero: 'F-1', date_prix: '2026-06-01', fournisseur: 'Aciers du Sud', etablissement_id: 'e1', nom_agence: 'Agence Nord', ville: 'Ville A',
@@ -112,12 +112,11 @@ describe('Lignes et articles : calculs', () => {
     expect(top[0]).toEqual({ nom: 'Article 19', valeur: 29 }); expect(top[14]).toEqual({ nom: 'Article 5', valeur: 15 })
     expect(topGroupes(regrouperAchats(ls.slice(0, 3), 'article')).length).toBe(3)
   })
-  it('12 : option du graphique en barres : une barre par groupe, la plus grosse en haut, deux noms identiques restent deux barres', () => {
-    const o = O.barresHorizontales([{ nom: 'Transport', valeur: 300 }, { nom: 'Transport', valeur: 120 }], COULEURS, 'Dépense HT', (v) => `${v} €`)                                                                                                                                        
-    expect(o.series[0].type).toBe('bar'); expect(o.series[0].data).toEqual([300, 120])
-    expect(o.yAxis.inverse).toBe(true); expect(o.yAxis.data.map((d) => d.value)).toEqual(['1. Transport', '2. Transport'])
-    expect(o.yAxis.axisLabel.width).toBe(170)
-    expect((O.barresHorizontales([], COULEURS, 'x', String, 96)                                               ).yAxis.axisLabel.width).toBe(96) // téléphone : libellés plus étroits
+  it('12 : option du graphique en barres : une barre par groupe, la plus grosse en haut, deux noms identiques restent deux barres (23/12/2026 : les barres du nouveau tableau de bord, l’ancien onglet « Lignes et articles » est supprimé)', () => {
+    const o = optionBarres({ lignes: [{ nom: 'Transport', morceaux: [{ valeur: 300, sorte: 'plein' }], texte: '300 €' }, { nom: 'Transport', morceaux: [{ valeur: 120, sorte: 'plein' }], texte: '120 €' }], couleurs: COULEURS })
+    expect(o.series[0].type).toBe('bar'); expect(o.series[0].data.map((d) => d.value)).toEqual([300, 120])
+    expect(o.yAxis[0].inverse).toBe(true); expect(o.yAxis[0].data.length).toBe(2)
+    expect(optionBarres({ lignes: [], couleurs: COULEURS }).yAxis[0].data.length).toBe(0) // cas vide
   })
   it('14 : la recherche trouve aussi le nom de l’article de référence et celui de la fiche article (vue « Par article »)', () => {
     const fiches = new Map                          ([['a3', { article_fournisseur_id: 'a3', fournisseur: 'Béton Démo', reference_fournisseur: 'C2530', designation: 'Béton prêt à l’emploi C25/30', unite: 'm3', article_reference_id: null, libelle_reference: null, unite_reference: null, coefficient: null, rapproche: false, origine_rapprochement: null }]])

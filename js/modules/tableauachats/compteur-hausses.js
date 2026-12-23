@@ -7,4 +7,5 @@
 export { CLE_COMPTEUR_HAUSSES_A_TRAITER as CLE_COMPTEUR_HAUSSES } from '../achatscommun/periode-base.js'; // 'achats.hausses-a-traiter'
 /** Adresse du raccourci du menu (tableauachats/tableau/hausses) : onglet « Prix et hausses », pastille « À décider » allumée. */
 export const FILTRE_HAUSSES = 'hausses';
-export const ROUTE_TABLEAU = 'tableauachats/tableau';
+/** « Prix et hausses » sans la pastille « À décider » (23/12/2026 : `tableauachats/tableau` seul est devenu le tableau de bord en une page). */
+export const ROUTE_TABLEAU = 'tableauachats/tableau/prix';

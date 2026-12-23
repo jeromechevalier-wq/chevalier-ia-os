@@ -260,7 +260,7 @@ describe('registre : le menu de Jérôme (modules, routes, écrans ; Archives et
     { id: 'achatschantiers', libelle: 'Chantiers', icone: 'folder-kanban', prefixe: 'achatschantiers', seulJerome: true, entrees: [{ chemin: 'achatschantiers/liste', libelle: 'Chantiers', icone: 'folder-kanban' }] },
     { id: 'achatsarticles', libelle: 'Articles', icone: 'tag', prefixe: 'achatsarticles', seulJerome: true, entrees: [{ chemin: 'achatsarticles/liste', libelle: 'Articles', icone: 'tag' }] },
     { id: 'achatsfactures', libelle: 'Factures', icone: 'file-text', prefixe: 'achatsfactures', seulJerome: true, entrees: [{ chemin: 'achatsfactures/liste', libelle: 'Factures', icone: 'file-text' }, { chemin: 'achatsfactures/historique', libelle: 'Historique', icone: 'history' }] },   // H2 (18/12/2026)
-    { id: 'tableauachats', libelle: 'Tableau de bord 2', icone: 'chart-column', prefixe: 'tableauachats', seulJerome: true, entrees: [{ chemin: 'tableauachats/tableau', libelle: 'Tableau de bord 2', icone: 'chart-column' }] },
+    { id: 'tableauachats', libelle: 'Tableau de bord des achats', icone: 'chart-column', prefixe: 'tableauachats', seulJerome: true, entrees: [{ chemin: 'tableauachats/tableau', libelle: 'Tableau de bord des achats', icone: 'chart-column' }] },
     // Ajout voulu (PR B, 18/10/2026) : « Connecter mon ChatGPT » est chez Jérôme aussi (il s'ouvre depuis le menu utilisateur, pas depuis le menu principal).
     { id: 'mcp', libelle: 'Connecter mon ChatGPT', icone: 'link', prefixe: 'mcp', entrees: [
       { chemin: 'mcp/infos', libelle: 'Connexion', icone: 'link' },
