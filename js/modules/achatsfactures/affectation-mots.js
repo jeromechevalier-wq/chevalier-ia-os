@@ -181,3 +181,12 @@ export const MOTS_PROPOSITION = Object.freeze({
   marqueListe: '(lu sur le bon)',
   ferme: 'fermé',
 });
+/** 166 (23/12/2026) : le même petit texte sous « Toute la facture », pour une facture SANS bon qui porte un nom de chantier en tête. `raison` : celle de la base (inconnu, ambigu, ferme, depot) ou vide. */
+export const MOTS_LU_FACTURE = Object.freeze({
+  marqueListe: '(lu sur la facture)',
+  propose: (texte) => `Proposé, lu sur la facture : « ${texte} »`,
+  lu: (texte, raison = null) => {
+    const suite = { inconnu: 'aucun chantier de ce nom', ambigu: 'plusieurs chantiers de ce nom', ferme: 'chantier fermé', depot: 'pas un chantier' }[raison];
+    return `Lu sur la facture : « ${texte} »${suite ? ` (${suite})` : ''}`;
+  },
+});
