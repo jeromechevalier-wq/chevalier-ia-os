@@ -294,6 +294,13 @@ export function creerDonneesExaminer({ client, actions }) {
   async function changerAgence(factureId, ancienneAgenceId, agenceId) {
     return valeur(actions).appelerActionMetier('changer_agence', { facture_id: factureId, ancienne_agence_id: ancienneAgenceId ?? null, agence_id: agenceId });
   }
+  /**
+   * PR B2 (145) : choisir l'agence d'une facture qui ne compte pas encore. La porte recalcule les contrôles : tous passés, la facture compte ; sinon rien n'est écrit (l'agence n'est PAS gardée).
+   * Rend { comptee, deja, raison, message, points, avertissements } ; un vrai refus (droits, panne) est levé.
+   */
+  async function choisirAgence(factureId, agenceId) {
+    return valeur(actions).appelerActionMetier('choisir_agence', { facture_id: factureId, agence_id: agenceId });
+  }
   async function rejeter(corps) {
     if (estSupabase()) return ancienRefus(corps);
     try { return await valeur(actions).appelerActionMetier('rejeter', corps); } catch (e) {
@@ -386,7 +393,7 @@ export function creerDonneesExaminer({ client, actions }) {
     }
   }
 
-  return { reconnaitreIban, retirerIbanReconnu, lirePointsAcquittes, acquitterPoint, annulerAcquittement, lireFacture, listerMemeFournisseur, listerMemeCleDoublon, listerMemeNumero, listerMemeTvaUe, listerMemeNom, lireLignesContenu, listerChantiers, listerAgences, lireNomsCourts, listerLignes, lireNaturesLignes, lireReperes, choisirNatureArticle, lireReprise, listerEssais, listerIbansReconnus, lireIbansReconnusAvecEtat, lireTestFacture, lienPdf, decider, creerAgence, creerChantier, rouvrir, relier,
+  return { choisirAgence, reconnaitreIban, retirerIbanReconnu, lirePointsAcquittes, acquitterPoint, annulerAcquittement, lireFacture, listerMemeFournisseur, listerMemeCleDoublon, listerMemeNumero, listerMemeTvaUe, listerMemeNom, lireLignesContenu, listerChantiers, listerAgences, lireNomsCourts, listerLignes, lireNaturesLignes, lireReperes, choisirNatureArticle, lireReprise, listerEssais, listerIbansReconnus, lireIbansReconnusAvecEtat, lireTestFacture, lienPdf, decider, creerAgence, creerChantier, rouvrir, relier,
     changerChantier, estSupabase, rejeter, annulerRejet, lireNumeroOriginalDe, lireEtatIa, lireRejet, lireComptage, changerAgence, lireCorrectionsFacture, gestesDeCorrection, lireDepassements, lireDiscussions, lireDiscussionsDeFacture, lireNegociations, lireLettres, mettreANegocier, accepterPrix, noterResultat, noterSuivi };
 }
 

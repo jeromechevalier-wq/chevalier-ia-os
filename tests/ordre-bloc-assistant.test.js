@@ -429,7 +429,7 @@ describe('OBA.11 bis la migration 112 (lecture du texte, dans la coche « Tests 
 
 describe('OBA.12 le catalogue', () => {
   test('OBA.12 OUTILS_ACHATS compte 68 outils (112, puis 113, puis C5-2) ; les trois suivent prendre_en_compte_erreur dans l’ordre ; stricts ; profils ; schémas exacts', () => {
-    assert.equal(OUTILS_ACHATS.length, 82); // 137 (PR 2b) : + cout_hausses_fournisseurs_achat, regler_reference_negociation_achat ; 159 (AG1b) : + completer_siren_fournisseur_achat ; 143 : + changer_agence_facture_achat ; 140 (B6b) : + les trois outils de la relecture par le code ; B6a : + essayer_refaire_cadres_achat, lancer_refaire_cadres_achat ; // 118 (NG1) : + accepter_hausses_achat ; 117 (18/12/2026) : − archiver_facture_achat ; C5-2 : + les neuf écritures des articles ; 113 : + rejeter_facture_achat, annuler_rejet_facture_achat ; C5-3 : + deux outils ; 66 + 2 = 68 : AF6
+    assert.equal(OUTILS_ACHATS.length, 83); // 145 (PR B2) : + choisir_agence_facture_achat ; 137 (PR 2b) : + cout_hausses_fournisseurs_achat, regler_reference_negociation_achat ; 159 (AG1b) : + completer_siren_fournisseur_achat ; 143 : + changer_agence_facture_achat ; 140 (B6b) : + les trois outils de la relecture par le code ; B6a : + essayer_refaire_cadres_achat, lancer_refaire_cadres_achat ; // 118 (NG1) : + accepter_hausses_achat ; 117 (18/12/2026) : − archiver_facture_achat ; C5-2 : + les neuf écritures des articles ; 113 : + rejeter_facture_achat, annuler_rejet_facture_achat ; C5-3 : + deux outils ; 66 + 2 = 68 : AF6
     const i = OUTILS_ACHATS.indexOf(prendre_en_compte_erreur);
     assert.deepEqual(OUTILS_ACHATS.slice(i + 1, i + 4), TROIS);
     for (const o of TROIS) assert.equal(o.stricte, true, o.nom);

@@ -2,6 +2,8 @@
 // bouton « Rouvrir ». Aucune lecture ni écriture ici : le résumé du bouton « 1 · Contrôles », la phrase « compte depuis le … », l'étiquette du titre et les mots de la case « Agence ».
 // Testé par tests/achatsfactures-fiche-sans-rouvrir.test.js.
 
+import { TEXTES_SANS_VALIDATION } from '../achatscommun/sans-validation.js';
+
 /** Les mots de la fiche (écrits une fois ici). */
 export const TEXTES_FICHE_COMPTE = Object.freeze({
   compte: (date) => `Cette facture compte dans les prix et les budgets depuis le ${date}.`,
@@ -38,11 +40,12 @@ export function resumeControles(pastille, bulleParDefaut) {
  * La phrase « compte depuis » de la carte « Nos contrôles » (dessin page 02). `f` : la facture ; `comptage` : la lecture de `v_factures_comptage`
  * ({ etat: 'ok', comptee, comptee_le } | { etat: 'absente' } | { etat: 'panne' } | null) ; `dateFr` : la mise en forme de l'écran.
  * Rend null (facture rejetée : l'étiquette « Rejetée » suffit), { texte } ou { prefixe, bulle } (« Depuis le – ⓘ »).
- * B1a ne lit pas l'interrupteur de la migration 145 : une facture qui ne compte pas a toujours la phrase courte (la version avec le nombre de points arrive avec B2).
+ * PR B2 : `allume` (interrupteur de l'espace) : une facture qui ne compte pas dit le nombre de ses points (`points`). Éteint : la phrase courte, comme avant.
  */
-export function phraseComptage(f, comptage, dateFr = (x) => String(x ?? '')) {
+export function phraseComptage(f, comptage, dateFr = (x) => String(x ?? ''), { allume = false, points = 0 } = {}) {
   if (!f || f.statut === 'refusee') return null;
   const T = TEXTES_FICHE_COMPTE;
+  if (allume && f.statut === 'a_valider') return { texte: points > 0 ? TEXTES_SANS_VALIDATION.neComptePas(points) : TEXTES_SANS_VALIDATION.neComptePasSansNombre };
   if (!comptage || comptage.etat === 'panne') return { prefixe: T.depuisLe, bulle: T.bulleIllisible };
   if (comptage.etat === 'absente') return { prefixe: T.depuisLe, bulle: T.bulleAbsente };
   if (comptage.comptee !== true) return { texte: T.neComptePas };

@@ -38,8 +38,10 @@ describe('A4 · le bouton « 1 · Contrôles »', () => {
     const etape = lire('../js/modules/achatsfactures/affectation-etape.js');
     const bouton = etape.slice(etape.indexOf('function boutonControles'), etape.indexOf('function ronds'));
     assert.doesNotMatch(bouton, /lecture\(|compteLecteur/);
-    assert.match(etape, /ouverte: \(\) => \(etapeOuverte === 'chantiers' \|\| etapeOuverte === 'categories'\)/);
-    assert.match(etape, /etapeOuverte: \(\) => etapeOuverte,/);
+    // PR B2 : `ouverteMaintenant()` rend l'étape ouverte, « Contrôles » si « Chantiers » ou « Catégories » vient de se refermer (interrupteur allumé seulement).
+    assert.match(etape, /const deRangement = \(quelle\) => quelle === 'chantiers' \|\| quelle === 'categories';/);
+    assert.match(etape, /ouverte: \(\) => deRangement\(ouverteMaintenant\(\)\)/);
+    assert.match(etape, /etapeOuverte: \(\) => ouverteMaintenant\(\),/);
   });
 });
 
@@ -55,10 +57,10 @@ describe('A4 · « compte depuis le … » (vue 145)', () => {
     // Compte mais date vide : jamais une date inventée.
     assert.deepEqual(phraseComptage(f, { etat: 'ok', comptee: true, comptee_le: null }, dateFr), { prefixe: 'Cette facture compte dans les prix et les budgets depuis le', bulle: TEXTES_FICHE_COMPTE.bulleIllisible });
   });
-  test('FS-9 la porte : l’écran lit la vue du comptage ; n8n jamais ; l’assistant pas encore ; seulement les colonnes utiles', () => {
+  test('FS-9 la porte : l’écran lit la vue du comptage ; n8n jamais ; l’assistant aussi depuis la PR B2 ; seulement les colonnes utiles', () => {
     assert.ok(LECTURES_NAVIGATEUR.includes('v_factures_comptage'));
     assert.ok(LECTURES_INTERDITES_N8N.includes('v_factures_comptage'));
-    assert.ok(!LECTURES_ASSISTANT.includes('v_factures_comptage'));
+    assert.ok(LECTURES_ASSISTANT.includes('v_factures_comptage'));
     assert.equal(VUE_COMPTAGE, 'v_factures_comptage');
     assert.deepEqual(COLONNES_COMPTAGE, ['facture_id', 'comptee', 'comptee_le']);
   });

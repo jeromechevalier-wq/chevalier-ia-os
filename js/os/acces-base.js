@@ -31,6 +31,11 @@ export const compteursServeurPermis = () => !MODE_EMULATEURS || crochet()?.compt
  * En mode émulateurs, seulement si le faux réseau du test l'accepte (`window.__accesBase.pageFacture === true`) : les faux réseaux d'avant gardent les lectures d'avant.
  */
 export const pageFacturePermis = () => !MODE_EMULATEURS || crochet()?.pageFacture === true;
+/**
+ * « Plus de validation » (PR B2, 23/12/2026) : la lecture de l'interrupteur de l'espace (action `comptage_interrupteur`, js/modules/achatscommun/sans-validation.js) : même règle.
+ * En mode émulateurs, seulement si le faux réseau du test l'accepte (`window.__accesBase.interrupteurComptage === true`) ; les autres parcours sont ceux d'un espace éteint.
+ */
+export const interrupteurComptagePermis = () => !MODE_EMULATEURS || crochet()?.interrupteurComptage === true;
 
 /** Badge de la session : { jeton, claims }. `forcer` = true demande un badge neuf au serveur de connexion (après avoir reçu l'accès). Lève une erreur lisible sans session. */
 export async function obtenirBadge(forcer = false) {
@@ -51,7 +56,8 @@ export function connexionPrete() {
 
 /** Client de la base (lire, appeler, lien de PDF, ticket) : construit à chaque appel, il relit donc toujours les réglages en mémoire. */
 export function clientBase() {
-  return creerClient({ lireConnexion, obtenirBadge, fetchImpl: reseauSimule(), modeEmulateurs: MODE_EMULATEURS });
+  const client = creerClient({ lireConnexion, obtenirBadge, fetchImpl: reseauSimule(), modeEmulateurs: MODE_EMULATEURS });
+  return interrupteurComptagePermis() ? client : { ...client, interrupteurComptage: false };
 }
 
 /** Les gestes de actions-metier.js qui écrivent (ou font écrire n8n ou la porte). Verrou : tests/supabase-acces.test.js (P4.10). */

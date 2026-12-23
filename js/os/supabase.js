@@ -132,7 +132,7 @@ const RPC_DE_LECTURE = new Set(['lister_preferences_personnes', 'lister_favoris_
 // PERF1 · P2 : `compteurs_menu` (les chiffres du menu, lecture seule) : relu chaque minute, il ne doit pas vider les instantanés des écrans.
 // PERF1 · P5 : `page_facture` (toutes les lectures de la page d'une facture, lecture seule) : chaque ouverture d'une facture ne doit pas vider les instantanés ni la réserve.
 // H2 (18/12/2026) : `historique_achats` (l'écran « Historique » des Achats, lecture seule) : même règle. PR 12d-2 : `achats_reperes_lot_etat` (l'état de la section temporaire « Outils », lecture seule) : même règle.
-const ACTION_DE_LECTURE = (nom, corps) => nom === 'rechercher_achats' || nom === 'compteurs_menu' || nom === 'page_facture' || nom === 'historique_achats' || nom === 'achats_reperes_lot_etat'
+const ACTION_DE_LECTURE = (nom, corps) => nom === 'rechercher_achats' || nom === 'compteurs_menu' || nom === 'page_facture' || nom === 'historique_achats' || nom === 'comptage_interrupteur' || nom === 'achats_reperes_lot_etat'
   || (nom === 'suggestions_articles' && corps?.etape === 'etat') || (nom === 'achats_lancer_lecture_courrier' && corps?.etat === true);
 export function estEcriture(chemin, corps) {
   const c = String(chemin).split('?')[0];
