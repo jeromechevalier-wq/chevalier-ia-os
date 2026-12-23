@@ -12,6 +12,8 @@ import { z } from 'zod';
 import {
   completerCode, completerRemplacementCode, RELEVES_140, RELEVES_PAR_POSITION, ligneComparable, deciderRelecture, relireParCode, relireFacture, RESULTATS_CODE, RAISONS_CODE, SIGNALEMENTS_CODE, QUOI_FICHE,
 } from '../functions/src/base/relecture-facture.js';
+import { valeursRetirees } from '../functions/src/base/relecture-facture.js';
+import { texteRapportCode, relireLotParCode } from '../functions/src/base/relecture-code-lot.js';
 import { empreinteRegles, versionRegles, VERSION_INCONNUE } from '../functions/src/base/version-regles-lecture.js';
 import { creerServiceRelectureCode, ACTION_RELIRE_CODE_ESSAYER, ACTION_RELIRE_CODE_LANCER, ACTION_RELIRE_CODE_LIRE, PREFIXE_RELIRE_CODE } from '../functions/src/base/relecture-code-lot.js';
 import { creerAccesBase } from '../functions/src/base/porte-base.js';
@@ -439,6 +441,50 @@ describe('La version des règles', () => {
 
 // A18 (migration 150) : le regroupement suit la référence corrigée. Décision du propriétaire du 22/12/2026 : SEULEMENT si l'ancien article n'a plus aucune ligne et si sa référence
 // fausse contenait la référence imprimée ; sinon rien ne bouge. Code propre à un seul fournisseur (sa règle le demande) ; la base juge chaque cas (test SQL 150). Données inventées.
+describe('VR : une quantité ou un prix qu\'une ligne relue n\'a plus est dit, avec son sort (port, ligne offerte)', () => {
+  const offerte = (n, o = {}) => ({ ...ligne(n, { prix: 0, montant: 0 }), ...o });
+  const videe = (n, montant = 0) => ({ ...ligne(n, { montant }), quantite: null, prix_unitaire_ht: null, unite: null });
+  const avant = () => facture({ lignes: [ligne(1), offerte(2)] });   // neuve à chaque fois : le faux monde y écrit
+  test('VR-1 ligne offerte : la quantité imprimée est « gardée à part », le prix « pas imprimé » ; l\'essai le dit (positions et sorts), la fiche prévue donne les valeurs', async () => {
+    const lu = lecture({ lignes: [ligne(1), videe(2)], extraction: { frais_imprimes: { 2: { quantite: 1, prix_unitaire_ht: null } } } });
+    const { r, m } = await relire(avant(), lu, { ecrire: false });
+    assert.equal(r.resultat, 'lignes_remplacees');
+    assert.deepEqual(r.valeurs_retirees, [{ position: 2, champ: 'quantite', sort: 'gardee_a_part' }, { position: 2, champ: 'prix_unitaire_ht', sort: 'non_imprimee' }]);
+    assert.equal(m.ecritures.scans.length + m.ecritures.fiches.length, 0, 'l\'essai n\'écrit rien');
+    const ecrit = await relire(avant(), lu);
+    assert.deepEqual(ecrit.r.valeurs_retirees, r.valeurs_retirees);
+    assert.deepEqual(ecrit.m.ecritures.scans[0].ajout.frais_imprimes, { 2: { quantite: 1, prix_unitaire_ht: null } }, 'la quantité imprimée est écrite dans le scan relu');
+    assert.deepEqual(ecrit.m.ecritures.fiches[0].apres.valeurs_retirees, [{ position: 2, champ: 'quantite', avant: 1, sort: 'gardee_a_part', imprimee: 1 }, { position: 2, champ: 'prix_unitaire_ht', avant: 0, sort: 'non_imprimee' }]);
+  });
+  test('VR-2 sans aucun relevé imprimé : « perdue » ; le rapport du lot le compte et l\'écrit, sans aucune valeur', async () => {
+    const { r } = await relire(avant(), lecture({ lignes: [ligne(1), videe(2)] }), { ecrire: false });
+    assert.deepEqual(r.valeurs_retirees.map((v) => v.sort), ['perdue', 'perdue']);
+    const lot = await relireLotParCode({ ids: [F1], relireUne: async () => r });
+    assert.deepEqual([lot.totaux.valeurs_perdues, lot.totaux.valeurs_gardees_a_part, lot.totaux.valeurs_non_imprimees], [2, 0, 0]);
+    assert.deepEqual(lot.factures[0].valeurs_retirees, r.valeurs_retirees);
+    const texte = texteRapportCode(lot);
+    assert.match(texte, /Quantités et prix retirés des lignes : 0 gardé\(s\) à part ; 0 pas imprimé\(s\) ; 2 perdu\(s\)/);
+    assert.match(texte, /retirés des lignes : quantité ligne 2 \(PERDU\), prix ligne 2 \(PERDU\)/);
+  });
+  test('VR-3 deux lignes échangées, une valeur corrigée, une ligne gardée, une ligne disparue : aucune fausse alerte ; cas vide', () => {
+    const eco = { ...ligne(1, { ref: null, montant: 0.04 }), quantite: null, prix_unitaire_ht: null };
+    const art = ligne(2, { quantite: 5, prix: 20 });
+    assert.deepEqual(valeursRetirees({ rangees: [eco, art], lignes: [{ ...art, position: 1 }, { ...eco, position: 2 }] }), []);
+    assert.deepEqual(valeursRetirees({ rangees: [ligne(1)], lignes: [ligne(1, { quantite: 2, prix: 50 })] }), []);
+    assert.deepEqual(valeursRetirees({ rangees: [offerte(1)], lignes: [videe(1)], gardees: [{ position: 1 }] }), []);
+    assert.deepEqual(valeursRetirees({ rangees: [ligne(1)], lignes: [videe(1, 50)] }), [], 'pas de ligne du même montant : pas jugée');
+    assert.deepEqual(valeursRetirees({}), []);
+  });
+  test('VR-4 un prix imprimé à part (port, éco-contribution) est « gardé à part » ; une facture gardée ou identique ne dit rien', async () => {
+    const port = valeursRetirees({ rangees: [ligne(1, { prix: 7 })], lignes: [videe(1, 7)], extraction: { frais_imprimes: { 1: { quantite: 1, prix_unitaire_ht: 7 } } } });
+    assert.deepEqual(port.map((v) => [v.champ, v.sort, v.imprimee]), [['quantite', 'gardee_a_part', 1], ['prix_unitaire_ht', 'gardee_a_part', 7]]);
+    const eco = valeursRetirees({ rangees: [ligne(1, { prix: 7 })], lignes: [videe(1, 7)], extraction: { eco_unitaires: { 1: 7 } } });
+    assert.deepEqual(eco.map((v) => v.sort), ['perdue', 'gardee_a_part']);
+    assert.deepEqual((await relire(facture(), lecture())).r.valeurs_retirees, []);
+    assert.deepEqual((await relire(facture({ statut: 'refusee', lignes: [ligne(1), offerte(2)] }), lecture({ lignes: [ligne(1), videe(2)] }))).r.valeurs_retirees, []);
+  });
+});
+
 describe('A18 : le regroupement suit la référence corrigée (propre à un fournisseur)', () => {
   const remplacees = lecture({ extraction: { regle_fournisseur: 'wurth' }, lignes: [ligne(1, { quantite: 2, prix: 50 })] });
   test('A18-1 règle qui le demande + 150 installée + lignes remplacées : appelé APRÈS relier, dans la même transaction, sous la porte, au nom de la personne ; le bilan compte', async () => {
