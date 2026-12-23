@@ -345,6 +345,7 @@ create or replace function pg_temp.rangees() returns text language sql as $$
 $$;
 -- Ces deux aides rendent une ligne de vue : elles empêcheraient le retour arrière de refaire les vues.
 drop function pg_temp.vn(text), pg_temp.va(text, integer);
+\ir ../scripts/165-revenir.sql   -- 165 d'abord : la fin de ce fichier rejoue et compare les textes d'avant elle
 create temp table avant162 as select pg_temp.forme() as f, pg_temp.rangees() as r, pg_temp.colonnes('v_carnets_hausses') as h, pg_temp.colonnes('v_carnets_negociations') as n;
 \ir ../migrations/162_copie_message_enjeu_an.sql
 \ir ../migrations/137_carnets_hausses.sql

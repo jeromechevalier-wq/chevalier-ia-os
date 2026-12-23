@@ -16,6 +16,7 @@ create temp table def156 as
 \ir ../migrations/156_negociation_porte.sql
 \ir ../migrations/161_negocier_facture_non_rejetee.sql   -- 161 redéfinit suggerer_negociation : toujours rejouée après 156
 \ir ../migrations/163_proposition_negociation.sql   -- 163 redéfinit les trois fonctions : toute la suite joue ses textes
+\ir ../migrations/165_vitesse_negociation.sql   -- 165 redéfinit negociation_repere_propose (mêmes résultats, plus vite)
 \ir aides.inc
 
 select set_config('app.par_ou', 'ecran', false);
@@ -494,6 +495,7 @@ end $$;
 \ir ../migrations/156_negociation_porte.sql
 \ir ../migrations/161_negocier_facture_non_rejetee.sql
 \ir ../migrations/163_proposition_negociation.sql
+\ir ../migrations/165_vitesse_negociation.sql
 select pg_temp.entrer('espace-a', 'migration');
 do $$
 begin

@@ -432,6 +432,7 @@ select pg_temp.entrer('espace-a', 'migration');
 create or replace function pg_temp.fonctions() returns text language sql as $$
   select string_agg(p.oid::regprocedure::text || ':' || md5(p.prosrc) || ':' || coalesce(p.proacl::text, ''), '|' order by p.oid::regprocedure::text) from pg_proc p where p.pronamespace = 'public'::regnamespace
 $$;
+\ir ../scripts/165-revenir.sql   -- 165 d'abord : la fin de ce fichier rejoue et compare les textes d'avant elle
 create temp table avant161 as select pg_temp.fonctions() as f, pg_temp.compter() as c, pg_temp.rangees() as r;
 do $$
 declare f text; r text;
