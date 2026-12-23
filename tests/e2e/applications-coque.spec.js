@@ -86,28 +86,6 @@ test('1 un besoin qui vise une vue précise arrive où il le demande (vue débra
   await expect(page).toHaveURL(/#\/achatschantiers\/liste$/);
 });
 
-test('2 dans l’application Factures, la roue dentée ouvre les réglages de cette appli seulement : aucun autre module, aucun réglage de l’espace', async ({ page }, info) => {
-  await semerMaison({ besoins: [FACTURES] });
-  await poserBaseVide(page);
-  await page.addInitScript(() => { window.__pileFactures = true; }); // pile débranchée le 30/11/2026 : crochet de test (émulateurs seulement) pour joindre l'appli gardée
-  await ouvrir(page, CHARLES, 'achatsfactures/pile');
-  await expect(page.locator('[data-role="appli-factures"][data-vue="pile"]')).toBeVisible();
-  await page.locator('[data-role="appli-entete"] [data-action="reglages-factures"]').click();
-  await expect(page).toHaveURL(/#\/achatsfactures\/reglages$/);
-  const reglages = page.locator('[data-role="reglages-factures"]');
-  await expect(reglages.getByRole('heading', { name: 'Réglages des factures', level: 1 })).toBeVisible();
-  // Une seule section, celle des factures ; rien des quatre autres modules allumés dans la maison, rien de l'espace (Mon espace, Modules actifs…).
-  const sections = await page.locator('#contenu .carte-section').evaluateAll((els) => els.map((e) => e.id));
-  expect(sections).toEqual(['reglages-export-achatsfactures']);
-  await expect(page.locator('#contenu .reglages-menu, #contenu .reglages-menu-lien, #contenu .page-reglages')).toHaveCount(0);
-  const texte = await page.locator('#contenu').innerText();
-  for (const autre of ['Fournisseurs', 'Chantiers', 'Articles', 'Tableau de bord 2', 'Modules actifs', 'Mon espace', 'Connexion à la base']) expect(texte, autre).not.toContain(autre);
-  await expect(page.locator('.coquille .menu')).toBeHidden();
-  await expect(page.locator('.coquille .barre-haut')).toBeHidden();
-  expect(await sansDefilementHorizontal(page)).toBe(true);
-  await capturer(page, info, '2-roue-dentee-reglages-des-factures');
-});
-
 test('3 maison d’un client, compte client : « Modules actifs » ne montre que les modules allumés de la maison, avec leur vrai état', async ({ page }, info) => {
   await semerMaison();
   await ouvrir(page, CHARLES, 'reglages/modules');

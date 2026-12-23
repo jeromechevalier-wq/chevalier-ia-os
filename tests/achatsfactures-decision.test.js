@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { expect } from './_expect-achatsfactures.js'
 import { alertesAffichees } from '../js/modules/achatsfactures/controles.js'
-import { alerteNomFournisseur, comparerNomFournisseur, construireCorps, motifValide, CODES_LIAISON_PERIMEE, AUCUN_CHANTIER, chantierDepuisChamp, corpsLiaison, offreLiaison, valeurChampChantier, corpsRouverture, MESSAGE_MOTIF, motifRouverture, offreRouverture,
+import { alerteNomFournisseur, comparerNomFournisseur, construireCorps, motifValide, CODES_LIAISON_PERIMEE, corpsLiaison, offreLiaison, corpsRouverture, MESSAGE_MOTIF, motifRouverture, offreRouverture,
   offreChangementChantier, corpsChangementChantier, RAISON_CHANGEMENT_SUPABASE, PHRASE_MEME_CHANTIER, MESSAGE_CHANTIER_CHANGE, CODES_CHANGEMENT_PERIME } from '../js/modules/achatsfactures/decision.js'
 import { valeursDeFiltre, SANS_CHANTIER } from '../js/modules/achatsfactures/logique.js'
 import { creerActions, messageServeur } from '../js/os/actions-metier.js'
@@ -95,11 +95,7 @@ describe('3 : relier plus tard une facture acceptée à un chantier', () => {
     expect(() => corpsLiaison('f1', null)).toThrow(/chantier/)
   })
   test('1 : « Aucun chantier » est une vraie option du champ : valeur null côté facture, jamais envoyée comme un identifiant', () => {
-    expect(valeurChampChantier(null)).toBe(AUCUN_CHANTIER)
-    expect(valeurChampChantier('ch1')).toBe('ch1')
-    expect(chantierDepuisChamp(AUCUN_CHANTIER)).toBeNull()
-    expect(chantierDepuisChamp('ch1')).toBe('ch1')
-    expect(construireCorps('f1', 'accepter', undefined, undefined, { chantier_id: chantierDepuisChamp(AUCUN_CHANTIER), etablissement_id: 'ag1' }))
+    expect(construireCorps('f1', 'accepter', undefined, undefined, { chantier_id: null, etablissement_id: 'ag1' }))
       .toEqual({ facture_id: 'f1', decision: 'accepter', chantier_id: null, etablissement_id: 'ag1' })
   })
   test('7 : le filtre « Chantier non affecté » existe dans la liste des factures dès qu\'une facture n\'a pas de chantier', () => {

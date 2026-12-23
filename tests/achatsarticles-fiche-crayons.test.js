@@ -107,11 +107,8 @@ test('C3a.6 « Modifier » remplacé par « Gérer les articles du groupe » (bo
   assert.match(fiche, /naviguer\(adresseModifierGroupe\(id\)\)/);
 });
 
-test('C3a.7 cohérence : le volet de l’application Factures dit où se change l’unité de référence ; plus aucun « se choisit à la création »', () => {
-  const volet = lire('js/modules/achatsfactures/volet.js');
-  assert.match(volet, /PHRASE_UNITE = 'L’unité de référence se change sur la fiche de l’article interne \(✎\)\.'/);
-  assert.match(volet, /unite: 'Unité de référence non renseignée : elle se change sur la fiche de l’article interne \(✎\)\.'/);
-  for (const f of ['js/modules/achatsfactures/volet.js', 'js/modules/achatsarticles/fiche-article.js', 'js/modules/achatsarticles/ecran-association.js']) assert.doesNotMatch(lire(f), /se choisit à la création/, f);
+test('C3a.7 cohérence : plus aucun « se choisit à la création »', () => {
+  for (const f of ['js/modules/achatsarticles/fiche-article.js', 'js/modules/achatsarticles/ecran-association.js']) assert.doesNotMatch(lire(f), /se choisit à la création/, f);
 });
 
 test('C3a.6 (suite) fenêtre « Groupe » : un lien d’avant le changement d’unité, resté coché, est renvoyé même sans changement de coefficient', async () => {

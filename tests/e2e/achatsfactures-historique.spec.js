@@ -26,7 +26,6 @@ const DESSIN = {
 
 /** `options` : { evenements, total, absent (base sans 105), panne (500 à chaque lecture), panneApres (la n-ième lecture et les suivantes en panne) }. */
 async function poser(page, options = {}) {
-  await page.addInitScript(() => { window.__facturesAncienne = true; });
   await page.addInitScript(({ liste, lignes, evenements, total, absent, panne, panneApres }) => {
     window.__appels = [];
     let lectures = 0;

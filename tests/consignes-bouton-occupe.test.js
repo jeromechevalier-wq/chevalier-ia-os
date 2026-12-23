@@ -283,7 +283,6 @@ test('AM2-6 garde : aucun bouton existant ne remplace son libellé pendant l\'at
   const interdits = [
     ['js/modules/achatsfactures/iban-reconnu.js', /enCours \? LIBELLE_ENREGISTREMENT/],
     ['js/modules/tresorerie/export-excel.js', /TEXTES_EXCEL\.occupe/],
-    ['js/modules/achatscommun/negociation-fournisseur-encart.js', /envoi \? TEXTES_ENCART\.envoi/],
     ['js/modules/achatscommun/negociation-fournisseur-simple-vue.js', /libelleBouton\([^)]*envoi/],
     ['js/modules/achatsfactures/affectation-etape.js', /enCours === cle \? MOTS_ETAPE\.enCours/],
   ];

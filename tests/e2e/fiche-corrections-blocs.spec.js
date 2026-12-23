@@ -32,7 +32,6 @@ async function demarrer(page, options = {}, { route = 'achatsfactures/fournisseu
   await page.addInitScript((cle) => {
     try { if (!sessionStorage.getItem('purge-blocs')) { sessionStorage.setItem('purge-blocs', '1'); localStorage.removeItem(cle); } } catch { /* sans mémoire locale */ }
   }, CLE_MEMOIRE);
-  await page.addInitScript(() => { window.__facturesVues = true; });
   await connecter(page, undefined, { route });
   await expect(page.locator(attendre)).toBeVisible();
 }

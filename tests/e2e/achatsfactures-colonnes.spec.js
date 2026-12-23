@@ -154,7 +154,7 @@ test('P8.11 « + Enregistrer comme nouvelle vue… » : un nom ; la vue garde fi
   await fenetre(page).getByRole('button', { name: 'Enregistrer' }).click();
   await expect(fenetre(page)).toHaveCount(0);
   await expect(titre(page)).toContainText('Locations à contrôler');
-  await expect(page).toHaveURL(/#\/achatsfactures\/dev(\/a-controler)?(\?.*)?$/); // l'adresse reste celle de la vue fournie de départ (AM3 : la requête décrit le tri et les filtres)
+  await expect(page).toHaveURL(/#\/achatsfactures\/liste\/a-examiner(\?.*)?$/); // l'adresse reste celle de la vue fournie de départ (AM3 : la requête décrit le tri et les filtres)
   const ecrit = (await appelsPreferences(page)).filter((a) => a.fonction === 'enregistrer_preference_personne').at(-1).corps;
   expect(ecrit.p_genre).toBe('vue');
   expect(ecrit.p_type_liste).toBe('facture');
@@ -301,19 +301,6 @@ test('P8.15 cas vide et donnée manquante : sans préférence, les 9 colonnes, n
   await capturer(page, 'P8.15-vue-grisee');
   await page.keyboard.press('Escape');
   await expect(titre(page)).toContainText('Factures en cours');
-});
-
-test('P8.16 interrupteur éteint : l’ancienne page des Factures ne change pas (ni bouton « Colonnes », ni « Enregistrer… », aucun appel aux préférences)', async ({ page }) => {
-  await ouvrir(page, { route: 'achatsfactures/liste' });
-  await expect(page.getByRole('heading', { name: 'Factures', level: 1 })).toBeVisible();
-  await expect(page.locator('.kanban')).toBeVisible();
-  await expect(boutonColonnes(page)).toHaveCount(0);
-  await expect(boutonVue(page)).toHaveCount(0);
-  await page.getByRole('button', { name: 'Liste', exact: true }).click();
-  await expect(page.locator('table.tableau-factures thead th[data-colonne]')).toHaveCount(8);
-  await expect(boutonColonnes(page)).toHaveCount(0);
-  await capturer(page, 'P8.16-ancienne-page');
-  expect(await appelsPreferences(page)).toEqual([]);
 });
 
 // ── Correctifs de la relecture de la PR 950 (un test par correctif) ──

@@ -34,7 +34,6 @@ const factures = (surA1) => listeComplete().map((f) => {
  * LF-d : liens (lignes de la vue v_factures_liens_articles ; null = vue absente ; 'panne') }.
  */
 async function poser(page, options = {}) {
-  await page.addInitScript(() => { window.__facturesAncienne = true; });
   if (options.avecAjout) await page.addInitScript(() => { window.__ajoutDeLigne = true; });
   await page.addInitScript(({ liste: facturesDepart, chantiers, agences, fournisseurs, lignes, historique, sansBase, ajoutAbsent, discussions, doublons, refus, historiqueEnPanne, natures, rapprochements, references, refusNature, liens }) => {
     const faux = { factures: facturesDepart, lignes, historique, discussions, doublons, refus, siret: null, saisi: false, natures, rapprochements, references, refusNature, liens };

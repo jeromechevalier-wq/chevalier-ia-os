@@ -1,6 +1,6 @@
 // Navigateur « ‹ N sur M › » de l'écran d'une facture (Courrier V1, PR 8, critères 8.9 et 8.17 ; 03/12/2026) : il parcourt les factures « à valider »,
-// DANS L'ORDRE DE LA LISTE des factures (le tri mémorisé de la liste, le même que celui de l'écran Factures), en réutilisant la logique de la « pile » (la liste des factures à valider)
-// SANS rebrancher la pile (PILE_FACTURES_ACTIVE reste faux). Une facture qui n'est pas « à valider » (déjà décidée) n'a pas de navigateur. Rien n'est écrit ici.
+// DANS L'ORDRE DE LA LISTE des factures (le tri mémorisé de la liste, le même que celui de l'écran Factures), à partir de la liste des factures à valider.
+// Une facture qui n'est pas « à valider » (déjà décidée) n'a pas de navigateur. Rien n'est écrit ici.
 import { naviguer } from '../../os/router.js';
 import { lirePreference } from '../../os/ui.js';
 import { trier, lireTri, TRI_DEFAUT } from './logique.js';

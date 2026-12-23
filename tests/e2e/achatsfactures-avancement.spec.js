@@ -32,7 +32,7 @@ async function ouvrir(page, { route = 'achatsfactures/liste', avancement = AVANC
   await page.setViewportSize({ width: 1440, height: 900 });
   await ecrireDocument('base_parametres/connexion', FICHE());
   await poserFauxReseau(page, { toutesAValider: true, affectation: true, ...options });
-  await page.addInitScript((a) => { window.__facturesVues = true; window.__faux.avancement = a; }, avancement);
+  await page.addInitScript((a) => { window.__faux.avancement = a; }, avancement);
   await connecter(page, undefined, { route });
   await expect(page.locator('h1').first()).toBeVisible();
   await expect(page.locator('[data-etat="chargement"]')).toHaveCount(0);
