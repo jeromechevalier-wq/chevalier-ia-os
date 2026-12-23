@@ -1091,7 +1091,7 @@ export const REFUS_NEGOCIATION = Object.freeze({
   article_introuvable: [404, 'Cet article n’existe pas (ou plus) : recharge la page.'],
   ligne_introuvable: [404, 'Cette ligne de facture n’existe plus (la facture a été relue) : recharge la page.'],
   decision_introuvable: [404, 'Cette négociation n’existe pas (ou plus) : recharge la page.'],
-  facture_sans_cet_article: [409, 'Cette facture ne compte pas encore, ou ne porte pas cet article : choisis-en une autre.'],
+  facture_sans_cet_article: [409, 'Cette facture ne peut pas servir à négocier cet article : choisis-en une autre.'],
   facture_rejetee: [409, MESSAGE_FACTURE_REJETEE_NEGOCIATION],
   date_facture_differente: [409, 'La date choisie est après la facture choisie : prends une date plus tôt, ou une autre facture.'],
   aucun_achat_depuis: [409, 'Aucun achat de cet article depuis cette date.'],
@@ -1099,7 +1099,7 @@ export const REFUS_NEGOCIATION = Object.freeze({
   pas_en_hausse: [409, 'Ce prix n’est plus en hausse sur la période : recharge la page.'],
   pas_de_depassement: [409, 'Cette ligne n’est plus au-dessus du prix de référence : recharge la page.'],
   prix_change: [409, 'Le prix a changé depuis l’affichage : relis-le.'],
-  negociation_terminee: [409, 'Cette négociation a déjà un résultat, et le prix n’a pas changé depuis : il n’y a rien de nouveau à négocier.'],
+  negociation_terminee: [409, 'Cette négociation est terminée : pour en ouvrir une nouvelle, pars de l’article.'],
   carnet_non_refait: [503, 'Le coût des hausses n’a pas pu être recalculé : rien n’a été enregistré. Réessaie dans un instant.'],
 });
 /** « Aucun achat de cet article depuis le JJ/MM/AA. », avec la date de la demande ; sans date lisible : la phrase générale. */

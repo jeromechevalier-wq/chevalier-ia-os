@@ -6,7 +6,12 @@
 // La décision, l'agence et le chantier ne sont jamais écrits ; les lignes seulement dans le cas ci-dessus. La base refait ces contrôles (cadenas de factures_scans, 070).
 // DEPUIS LA MIGRATION 140 (brief B6b) : quand la base a la migration 140, `relireFacture` passe par `relireParCode` (en bas du fichier) : TOUTE facture se relit (à traiter, dont
 // l'agence est choisie, rejetée, corrigée), sans jamais écraser un geste d'une personne, avec une fiche d'enquête. Sans 140 : tout ce qui suit, inchangé.
+// DEPUIS C3d (23/12/2026) : `relireParCode` accepte un objet `ia` (absent partout sauf dans relecture-scan-lot.js) : un SCAN déjà rangé, d'un fournisseur dont la règle relit ses scans, est
+// alors relu UNE fois avec sa consigne, sur ordre, sous plafond. Sans `ia` : aucun appel payant n'est possible dans ce fichier (le client reçu par le moteur est fermé).
+import { createHash } from 'node:crypto';
 import { REGLES_FOURNISSEURS } from './lecture-factures/fournisseurs/index.js';
+import { analyserFichier, FORMATS } from './lecture-factures/format.js';
+import { regleDuScanLu } from './lecture-factures/moteur.js';
 import { noterReperesFacture, reperesDeLaLecture, autresNumerosDuFichier } from './factures-reperes.js';
 import { ErreurPorte } from './porte-requetes.js';
 import { UTILISATEUR_ROUTINE } from './porte-base.js';
@@ -253,7 +258,10 @@ export const RELEVES_PAR_POSITION = Object.freeze(RELEVES_140.filter((c) => c !=
 /** Listes fermées (brief B6b). `ligne_touchee_introuvable` est réservée à la PR suivante (B6c) : jamais rendue ici. */
 export const RESULTATS_CODE = Object.freeze(['identique', 'completee', 'lignes_remplacees', 'type_change', 'gardee']);
 export const RAISONS_CODE = Object.freeze(['geste_sur_ligne', 'saisie_a_la_main', 'rejetee', 'positions_differentes', 'lecture_pas_juste', 'totaux_differents', 'numero_different',
-  'besoin_ia', 'cles', 'fichier', 'pdf', 'tresorerie_engagee', 'type_corrige', 'ligne_touchee_introuvable']);
+  'besoin_ia', 'cles', 'fichier', 'pdf', 'tresorerie_engagee', 'type_corrige', 'ligne_touchee_introuvable',
+  'relecture_non_retenue', 'avoir_garde', 'avoir_sans_preuve', 'recul', 'article_travaille', 'differe_de_l_essai']);
+/** C3d : les six raisons que seule la relecture d'un scan avec sa consigne peut rendre (les six dernières de RAISONS_CODE). */
+export const RAISONS_SCAN = Object.freeze(RAISONS_CODE.slice(-6));
 export const SIGNALEMENTS_CODE = Object.freeze(['tresorerie_engagee', 'a_reprendre_a_la_main', 'liens_a_refaire']);
 export const QUOI_FICHE = 'relue par le code';
 
@@ -265,7 +273,9 @@ export const QUOI_FICHE = 'relue par le code';
 function traceDeRelecture(ancienne, nouvelle, repere) {
   const r = ancienne?.relecture;
   const remplacees = Boolean(r?.lignes_remplacees);
-  const bons = (Array.isArray(nouvelle?.bons) && nouvelle.bons.length > 0) || remplacees || r?.bons_par_code === true;
+  const bonsPoses = Array.isArray(nouvelle?.bons) && nouvelle.bons.length > 0;
+  // C3d : des bons posés par la relecture de l'IA (`ia_regle`) ne sont jamais dits « du code » (les cadres des bons s'y fient, reperes.js).
+  const bons = bonsPoses ? repere?.lecture !== 'ia_regle' : remplacees || r?.bons_par_code === true;
   return { ...repere, ...(bons ? { bons_par_code: true } : {}), ...(remplacees || r?.lignes_par_code === true ? { lignes_par_code: true } : {}) };
 }
 
@@ -478,7 +488,9 @@ export function deciderRelecture({ etat, affiche, rangees, document, repere, det
   // Une personne regarde : la lecture du jour ne dit plus la même chose qu'une ligne gardée (mélange écrit), ou seules des positions touchées ont changé (rien n'est remplacé).
   if ((gardees.length && lignesGardees.some((g) => g.differe.length)) || seulesTouchees) signalements.push('a_reprendre_a_la_main');
   const repereType = typeChange ? { type_change: true, type_avant: typeAffiche, type_apres: typeLu } : {};
-  const repereComplet = { ...repere, lecture: 'code', ...repereType, ...(remplacer ? { lignes_remplacees: { avant: rangees.length, apres: lignes.length } } : {}),
+  // C3d : « lignes_remplacees » veut dire « lignes et bons lus PAR LE CODE » pour les cadres des bons (reperes.js) et l'écran : la relecture par l'IA a son propre mot, elle ne se fait jamais passer pour du code.
+  const motRemplacees = repere.lecture === 'ia_regle' ? 'lignes_remplacees_par_ia' : 'lignes_remplacees';
+  const repereComplet = { ...repere, lecture: repere.lecture ?? 'code', ...repereType, ...(remplacer ? { [motRemplacees]: { avant: rangees.length, apres: lignes.length } } : {}),
     ...(gardees.length ? { lignes_gardees: gardees.map((g) => ({ position: g.position, raison: g.raison })) } : {}) };
   // Seules des positions touchées diffèrent ET les montants ne collent plus : les relevés rangés par position ne se posent pas (ils se poseraient sur la mauvaise ligne).
   const sansReleves = seulesTouchees && !positionsCollent(lignes, rangees);
@@ -547,7 +559,7 @@ const SQL_NEGOCIATIONS = 'select ((select count(*) from public.contestations c w
   + 'where l.facture_id = $1 and a.archive_le is null and l.archive_le is null)))::int as n';
 const SQL_REPERES_INSTALLES = 'select to_regclass(\'public.factures_reperes\') is not null as t';
 export const SQL_CADRES = 'select r.nature, count(*)::int as n from public.factures_reperes r where r.facture_id = $1 and r.archive_le is null group by r.nature order by r.nature';
-const SQL_DERNIERE_FICHE = 'select v.resultat, v.raisons, v.version_regles, v.scan_apres, v.signalements from public.v_relectures_code v where v.facture_id = $1 order by v.quand desc, v.journal_id desc limit 1';
+const SQL_DERNIERE_FICHE = 'select v.resultat, v.raisons, v.version_regles, v.scan_apres, v.signalements, v.regle_fournisseur from public.v_relectures_code v where v.facture_id = $1 order by v.quand desc, v.journal_id desc limit 1';
 const SQL_SANS_ARTICLE = 'select count(*)::int as n from public.lignes_facture_lues l where l.facture_id = $1 and l.archive_le is null '
   + 'and not exists (select 1 from public.lignes_facture_articles a where a.ligne_id = l.id and a.archive_le is null)';
 // L'écriture : la copie exacte du scan AFFICHÉ, son type seulement s'il change (la base le recontrôle), l'analyse complétée des seuls relevés.
@@ -643,12 +655,164 @@ async function lirePdf({ lireFacture, stockage, config, espace, affiche }) {
   if (!fichier) return { raison: 'fichier' };
   const client = { completer: async () => { throw new Error('sans IA'); } };   // porte fermée : rien ne coûte
   let lu = null;
-  try { lu = await lireFacture({ fichier: { nom: 'facture.pdf', octets: new Uint8Array(fichier.contenu) }, modele: 'aucun', modeleSecours: 'aucun', client, espace, positions: true }); } catch { return { raison: 'pdf' }; }
-  if (!lu?.ok) return { raison: 'besoin_ia', lu };
+  try { lu = await lireFacture({ fichier: { nom: 'facture.pdf', octets: new Uint8Array(fichier.contenu) }, modele: 'aucun', modeleSecours: 'aucun', client, espace, positions: true }); } catch { return { raison: 'pdf', fichier }; }
+  if (!lu?.ok) return { raison: 'besoin_ia', lu, fichier };
   const documents = documentsRelus(lu);
-  if (!documents.length) return { raison: 'besoin_ia', lu };
+  if (!documents.length) return { raison: 'besoin_ia', lu, fichier };
   const document = documents.find((d) => !raisonEntete(d.scan, affiche)) ?? documents.find((d) => numeroNu(d.scan.numero) === numeroNu(affiche.numero)) ?? documents[0];
   return { document, lu };
+}
+
+// ------------------------------------------------------------------ C3d (23/12/2026) : un SCAN déjà rangé, relu une fois avec la consigne de son fournisseur, sur ordre (relecture-scan-lot.js)
+/** Pourquoi AUCUN appel n'est fait pour une facture (liste fermée, pour le rapport du lot seulement : jamais dans une fiche d'enquête). */
+export const RAISONS_SANS_APPEL = Object.freeze(['archivee', 'saisie_a_la_main', 'cles', 'rejetee', 'pas_a_valider', 'pas_un_scan_lu_par_ia', 'deja_relue', 'sans_regle', 'fichier', 'pas_un_scan']);
+/** Le moteur fait au plus deux appels pour un scan (`lecture`, puis `lecture_regle`) : un troisième ne part jamais. */
+export const APPELS_MAX_SCAN = 2;
+const AVERTISSEMENTS_NON_RETENUE = Object.freeze(['relecture_scan_non_retenue', 'relecture_scan_impossible', 'relecture_scan_autre_numero']);
+const EMPREINTE = /^[0-9a-f]{64}$/;
+
+/**
+ * Les contrôles GRATUITS lus dans la base, avant tout appel (fonction pure). Rend { regle } (la règle du fournisseur qui relit ses scans) ou { raison } (RAISONS_SANS_APPEL).
+ * `deja_relue` : le scan affiché a déjà été lu avec une consigne, ou la dernière fiche d'enquête est celle d'une relecture de cette porte (une de ses six raisons, ou la règle du
+ * fournisseur notée alors que ce scan ne se lit pas par le code), à la même version des règles et sur le même scan : une relecture payante pour de bon par facture et par version.
+ */
+export function scanRelisible({ etat, affiche, derniere = null, versionRegles, avecAcceptees = false }) {
+  if (etat.archivee) return { raison: 'archivee' };
+  if (etat.saisie_a_la_main) return { raison: 'saisie_a_la_main' };
+  if (!etat.cles_a_jour) return { raison: 'cles' };
+  if (etat.statut === 'refusee') return { raison: 'rejetee' };
+  if (etat.statut !== 'a_valider' && !(avecAcceptees === true && etat.statut === 'acceptee')) return { raison: 'pas_a_valider' };
+  const extraction = affiche?.extraction;
+  if (!extraction || typeof extraction !== 'object' || extraction.lecture !== 'ia') return { raison: 'pas_un_scan_lu_par_ia' };
+  const raisonsFiche = versJson(derniere?.raisons) ?? [];
+  const ficheDeLaPorte = Boolean(derniere) && (raisonsFiche.some((x) => RAISONS_SCAN.includes(x)) || Boolean(derniere.regle_fournisseur))
+    && derniere.version_regles === versionRegles && String(derniere.scan_apres ?? '') === String(affiche.id ?? '');
+  if (extraction.regle_fournisseur || ficheDeLaPorte) return { raison: 'deja_relue' };
+  const regle = regleDuScanLu({ scan: { extraction } });
+  return regle ? { regle } : { raison: 'sans_regle' };
+}
+
+/**
+ * L'EMPREINTE d'une lecture (SHA-256) : le type, le nombre de lignes et, par position, référence, quantité, unité, prix, remise, montant et taux de TVA (jamais la désignation, qui varie
+ * d'un tour à l'autre). Le pour de bon n'écrit que la lecture qui a l'empreinte de l'essai : celle que le juge a vue.
+ */
+export function empreinteLecture({ scan, lignes = [] }) {
+  const parLigne = lignes.map((l) => { const c = ligneComparable(l); return [c.reference, c.quantite, c.unite, c.prix, c.remise, c.montant, c.tva]; });
+  return createHash('sha256').update(JSON.stringify([scan?.type_document === 'avoir' ? 'avoir' : 'facture', lignes.length, parLigne])).digest('hex');
+}
+
+/** Un oubli du programme qui appelle est une erreur de programmation : rien n'est lu ni payé. */
+function verifierIa(ia, { ecrire, espace }) {
+  if (ia.compter === true) {
+    if (ecrire) throw new TypeError('relireParCode : « compter » n\'écrit jamais');
+    return;
+  }
+  for (const f of ['jugerRecul', 'noterCout']) if (typeof ia[f] !== 'function') throw new TypeError(`relireParCode : ia.${f} obligatoire`);
+  if (typeof ia.client?.completer !== 'function' || !ia.modele || !ia.modeleSecours || !ia.robot) throw new TypeError('relireParCode : client, modèles et robot obligatoires');
+  if (!espace?.siren) throw new TypeError('relireParCode : identité de l\'espace obligatoire');
+  if (ecrire && !EMPREINTE.test(String(ia.empreinteAttendue ?? ''))) throw new TypeError('relireParCode : empreinte de l\'essai obligatoire pour écrire');
+}
+
+/**
+ * LA LECTURE PAYANTE d'un scan : le moteur tel quel (première lecture, puis relecture avec la consigne et toutes ses gardes). Chaque appel est noté AVANT le suivant et avant toute autre
+ * écriture, même quand le moteur lève (un appel coupé y figure avec un coût vide). Rend { document, appels } si le moteur a GARDÉ sa relecture avec la règle attendue, sinon { appels }.
+ */
+async function lireScanAvecConsigne({ lireFacture, ia, config, espace, contenu, regle, factureId, acces, debut }) {
+  let notes = 0; let partis = 0; let trop = false; let panneCout = null;
+  const recus = [];
+  const noter = async (liste) => {
+    for (const appel of liste.slice(notes)) {
+      await ia.noterCout({ acces, config, robot: ia.robot, factureId, appel, rang: notes + 1, debut });
+      notes += 1;
+    }
+  };
+  const client = { completer: async (demande) => {
+    if (partis >= APPELS_MAX_SCAN) { trop = true; throw new Error('un appel de trop pour un scan'); }
+    partis += 1;
+    const reponse = await ia.client.completer(demande);
+    recus.push(reponse);
+    return reponse;
+  } };
+  let lu;
+  try {
+    lu = await lireFacture({ fichier: { nom: 'facture.pdf', octets: new Uint8Array(contenu) }, modele: ia.modele, modeleSecours: ia.modeleSecours, delais: ia.delais ?? null, client, espace, positions: true,
+      // Le moteur avale une erreur levée ici : elle est gardée, et relevée plus bas (un coût pas noté arrête le lot).
+      noterAppels: async (liste) => { try { await noter(liste); } catch (e) { panneCout = e; throw e; } } });
+  } catch (e) {
+    // Le moteur donne ses appels (`e.appels`) ; une autre erreur : les réponses reçues sont notées avec un coût inconnu.
+    await noter(Array.isArray(e?.appels) ? e.appels : [...Array(notes).fill(null), ...recus.slice(notes).map((r, i) => ({ etape: notes + i === 0 ? 'lecture' : 'lecture_regle', modele: r?.modele ?? ia.modeleSecours,
+      jetons_entree: r?.jetons_entree ?? null, jetons_sortie: r?.jetons_sortie ?? null, id: r?.id ?? null, cout_eur: null, taux_usd_eur: null, date_taux: null }))]);
+    throw e;
+  }
+  const appels = Array.isArray(lu?.appels) ? lu.appels : [];
+  await noter(appels);
+  if (panneCout) throw panneCout;
+  if (trop || appels.length > APPELS_MAX_SCAN) throw new Error('relecture d\'un scan : plus de deux appels');
+  const garde = lu?.ok === true && lu.format === FORMATS.PDF_SCANNE && lu.regle_fournisseur === regle.id && lu.scan?.extraction?.lecture === 'ia' && !(lu.autres ?? []).length
+    && !(lu.avertissements ?? []).some((a) => AVERTISSEMENTS_NON_RETENUE.includes(a));
+  return { appels: appels.length, ...(garde ? { document: lu } : {}) };
+}
+
+/** Le type, avant toute autre question : un avoir rangé ne devient jamais une facture ; une facture ne devient un avoir qu'avec la preuve imprimée relevée par le moteur. */
+function raisonType(document, affiche) {
+  const lu = document.scan.type_document === 'avoir'; const range = affiche.type_document === 'avoir';
+  if (range && !lu) return 'avoir_garde';
+  if (!range && lu && !(document.avertissements ?? []).includes('relecture_scan_avoir')) return 'avoir_sans_preuve';
+  return null;
+}
+
+// Les lignes d'une facture qui ont un article, avec le sort de leur lien si les lignes $2 (hors lignes gardées $3) les remplaçaient. LE MÊME calcul que relecture_code_remplacer_lignes (141) :
+// le lien est reporté « par la clé » (référence en majuscules, désignation et unité normalisées PAR LA BASE) si toutes les anciennes lignes de la clé ont le même article.
+// `travaille` : l'article porte le travail d'une personne (regroupement en cours, nature choisie, décision de hausse en cours). Lecture seule, sous la porte.
+export const SQL_LIENS_RELUS = 'with anciennes as (select l.id, a.article_fournisseur_id as article, '
+  + 'jsonb_build_array(upper(btrim(coalesce(l.reference_fournisseur, \'\'))), l.designation_normalisee, l.unite_normalisee)::text as cle from public.lignes_facture_lues l '
+  + 'left join public.lignes_facture_articles a on a.ligne_id = l.id and a.archive_le is null where l.facture_id = $1 and l.archive_le is null), '
+  + 'reportables as (select o.cle from anciennes o group by o.cle having count(o.article) = count(*) and count(distinct o.article) = 1), '
+  + 'neuves as (select jsonb_build_array(upper(btrim(coalesce(e.val ->> \'reference_fournisseur\', \'\'))), public.normaliser_texte(e.val ->> \'designation\'), '
+  + 'public.normaliser_unite(nullif(btrim(e.val ->> \'unite\'), \'\')))::text as cle from jsonb_array_elements($2::jsonb) as e(val)) '
+  + 'select o.id::text as id, (o.id = any($3::uuid[])) as gardee, (o.cle in (select r.cle from reportables r) and o.cle in (select n.cle from neuves n)) as reporte, '
+  + '(exists (select 1 from public.rapprochements_articles_tous g where g.article_fournisseur_id = o.article and g.archive_le is null) '
+  + 'or exists (select 1 from public.articles_fournisseur f where f.id = o.article and f.nature_choisie is not null) '
+  + 'or exists (select 1 from public.decisions_hausses h where h.article_fournisseur_id = o.article and h.archive_le is null)) as travaille '
+  + 'from anciennes o where o.article is not null';
+/** Les liens d'article avant, et ceux qui resteraient (reportés par la clé, ou ligne gardée) ; `travaille` : au moins un article travaillé par une personne perdrait sa ligne. */
+async function liensApresRelecture({ acces, config, routine, factureId, decision, document, detail }) {
+  if (!decision.remplacer) { const n = detail.filter((l) => l.article_fournisseur_id).length; return { avant: n, reportes: n, travaille: false }; }
+  const gardees = decision.gardees ?? [];
+  const posees = document.lignes.filter((_, i) => !gardees.some((g) => Number(g.position) === i + 1))
+    .map((l) => ({ reference_fournisseur: l.reference_fournisseur ?? null, designation: l.designation ?? null, unite: l.unite ?? null }));
+  const rows = await acces.dansTransaction(config, routine, true, async (cx) => (await cx.interroger(SQL_LIENS_RELUS, [factureId, JSON.stringify(posees), gardees.map((g) => String(g.ligne_id))])).rows);
+  const reste = (l) => l.gardee === true || l.reporte === true;
+  return { avant: rows.length, reportes: rows.filter(reste).length, travaille: rows.some((l) => l.travaille === true && !reste(l)) };
+}
+
+// Les cadres jaunes ACTIFS posés sur une ligne qui serait remplacée ($2 : les lignes gardées), toutes natures (ligne, bon, chantier, et l'en-tête rattaché à la première ligne).
+// Un cadre tient à SA ligne : la ligne remplacée, l'écran ne le montre plus. Et rien ne le repose pour un scan : « Refaire les cadres » ne lit que les PDF à texte
+// (`pdf_sans_positions`), et le rattrapage par l'OCR ne reprend pas une facture qui a encore un cadre actif ou un passage fini. Lecture seule, sous la porte.
+export const SQL_CADRES_DES_LIGNES = 'select count(*)::int as n from public.factures_reperes r join public.lignes_facture_lues l on l.id = r.ligne_id '
+  + 'where r.facture_id = $1 and r.archive_le is null and l.archive_le is null and not (l.id = any($2::uuid[]))';
+/** Combien de cadres jaunes cette relecture ferait perdre (0 : aucune ligne remplacée, table des cadres absente, ou aucun cadre sur les lignes remplacées). */
+async function cadresQuiSeraientPerdus({ acces, config, routine, factureId, decision }) {
+  if (!decision.remplacer) return 0;
+  return acces.dansTransaction(config, routine, true, async (cx) => {
+    if ((await cx.interroger(SQL_REPERES_INSTALLES)).rows[0]?.t !== true) return 0;
+    const n = Number((await cx.interroger(SQL_CADRES_DES_LIGNES, [factureId, (decision.gardees ?? []).map((g) => String(g.ligne_id))])).rows[0]?.n);
+    if (!Number.isInteger(n) || n < 0) throw new Error('cadres illisibles');   // jamais « 0 » par défaut : la facture ne serait plus gardée
+    return n;
+  });
+}
+
+/** L'état PRÉVU d'une facture si la décision était écrite (scan, en-tête, lignes, bons), sans rien écrire. Vides : l'identifiant du scan relu et des lignes neuves, leur article. */
+function photoPrevue(av, d, doc) {
+  const type = d.typeChange ? doc.scan.type_document : av.affiche.type_document;
+  const prevues = !d.remplacer ? av.detail : doc.lignes.map((x, i) => {
+    const g = (d.gardees ?? []).find((k) => Number(k.position) === i + 1);
+    if (g) return av.detail.find((y) => Number(y.position) === i + 1);
+    const v = { reference_fournisseur: texte(x.reference_fournisseur) || null, designation: x.designation ?? null, quantite: nombre(x.quantite), unite: texte(x.unite) || null,
+      prix_unitaire_ht: nombre(x.prix_unitaire_ht), remise_pct: nombre(x.remise_pct), montant_ht: nombre(x.montant_ht), taux_tva: nombre(x.taux_tva) };
+    return { id: null, position: i + 1, ...v, ...Object.fromEntries(Object.entries(v).map(([k, y]) => [`valeur_lue_${k}`, y])), champs_corriges: [], ajoutee_a_la_main: false, article_fournisseur_id: null };
+  });
+  return photo({ affiche: { ...av.affiche, id: null, type_document: type, extraction: { ...(av.affiche.extraction ?? {}), ...d.ajout } }, detail: prevues, cadres: av.cadres });
 }
 
 /**
@@ -656,26 +820,66 @@ async function lirePdf({ lireFacture, stockage, config, espace, affiche }) {
  * `parOu` : ecran | assistant_claude | assistant_chatgpt | lot. `robot` : l'appelant du rôle de lecture ; `routine` : la porte, voie routine.
  * Rend { factureId, resultat, mots, raisons, signalements, ecrit, fiche, bons, lignes: { avant, apres }, liens: { reportes, reliees, articles_crees, sans_article, carnets_refaits, regroupements_suivis },
  *   liens_a_refaire, liens_erreur } ; liens_a_refaire vrai = la marque est sur la fiche d'enquête, liens_erreur = le code de l'échec (SQLSTATE ou « echec »).
+ * C3d : `ia` (relecture-scan-lot.js SEULEMENT) = { client, modele, modeleSecours, delais, robot, noterCout, jugerRecul, avecAcceptees, empreinteAttendue } ou { compter: true }. Le bilan porte alors en
+ * plus : `sans_appel` (raison : aucun appel, RIEN n'est écrit, ni fiche ni scan), ou `relisible` (compter), ou `appels`, `regle`, `empreinte` et `liens_articles` { avant, reportes } ;
+ * `cadres_a_perdre` (nombre) quand la facture est gardée (« recul ») parce que ses lignes remplacées portent des cadres jaunes.
  */
 export async function relireParCode({ lireFacture, acces, robot, routine, config, factureId, qui, parOu, stockage, espace, versionRegles = 'inconnue', ecrire = false, lot = null, maintenant = Date.now,
-  detail = false }) {
+  detail = false, ia = null }) {
+  if (ia) verifierIa(ia, { ecrire, espace });
   const avant = await acces.dansTransaction(config, routine, true, (cx) => lireEtat(cx, factureId));
   if (!avant.affiche || typeof avant.affiche.extraction !== 'object' || avant.affiche.extraction === null) {
-    return fin({ avant, decision: { resultat: 'gardee', mots: ['gardee'], raisons: ['besoin_ia'], signalements: [] }, lecture: null });
+    return fin({ avant, decision: { resultat: 'gardee', mots: ['gardee'], raisons: ['besoin_ia'], signalements: [] }, lecture: null,
+      ...(ia ? { plusIa: { sans_appel: scanRelisible({ etat: avant.etat, affiche: avant.affiche, versionRegles }).raison } } : {}) });
   }
-  const { document, raison, lu } = await lirePdf({ lireFacture, stockage, config, espace, affiche: avant.affiche });
+  let { document, raison, lu, fichier } = await lirePdf({ lireFacture, stockage, config, espace, affiche: avant.affiche });
   const repere = { le: new Date(maintenant()).toISOString(), scan: avant.affiche.id };
+  // C3d : le scan relu avec sa consigne. Tous les contrôles gratuits d'abord ; un « non » laisse la décision d'aujourd'hui, sans aucun appel.
+  let plusIa = null;
+  if (ia) {
+    const possible = scanRelisible({ etat: avant.etat, affiche: avant.affiche, derniere: avant.derniere, versionRegles, avecAcceptees: ia.avecAcceptees });
+    let sansAppel = possible.raison ?? (raison === 'fichier' ? 'fichier' : document ? 'pas_un_scan' : null);
+    if (!sansAppel && (await analyserFichier({ nom: 'facture.pdf', octets: new Uint8Array(fichier.contenu) })).format !== FORMATS.PDF_SCANNE) sansAppel = 'pas_un_scan';
+    if (sansAppel) plusIa = { sans_appel: sansAppel };
+    else if (ia.compter === true) plusIa = { relisible: true, regle: possible.regle.id };
+    else {
+      const paye = await lireScanAvecConsigne({ lireFacture, ia, config, espace, contenu: fichier.contenu, regle: possible.regle, factureId, acces, debut: repere.le });
+      document = paye.document;
+      raison = 'relecture_non_retenue';
+      lu = null;   // un scan n'a pas de texte placé : aucun cadre jaune ne se pose ici (et une ligne qui en porte un n'est jamais remplacée : `cadresQuiSeraientPerdus`)
+      repere.lecture = 'ia_regle';
+      plusIa = { appels: paye.appels, regle: possible.regle.id, ...(document ? { empreinte: empreinteLecture(document) } : {}) };
+    }
+  }
   // B6c : des lignes touchées et un document lu : la désignation de chaque ligne lue aujourd'hui est normalisée par la base (lecture seule), comme celle des lignes rangées.
   let melange = avant.etat.melange ?? null;
   if (melange?.touchees.length && document?.lignes?.length) {
     const d = await acces.dansTransaction(config, routine, true, async (cx) => (await cx.interroger(SQL_NORMALISER_141, [document.lignes.map((x) => String(x.designation ?? ''))])).rows);
     melange = { ...melange, nouvellesNormalisees: document.lignes.map((_, i) => String(d.find((x) => Number(x.position) === i + 1)?.d ?? '')) };
   }
-  const decision = deciderRelecture({ etat: { ...avant.etat, ...(melange ? { melange } : {}), raison_lecture: raison }, affiche: avant.affiche, rangees: avant.rangees, document, repere, detail: avant.detail });
+  let decision = deciderRelecture({ etat: { ...avant.etat, ...(melange ? { melange } : {}), raison_lecture: raison }, affiche: avant.affiche, rangees: avant.rangees, document, repere, detail: avant.detail });
+  if (plusIa?.empreinte) {
+    // C3d : les gardes de la relecture payante, AVANT toute écriture et en essai aussi. Dans l'ordre : le type, la lecture de l'essai, le recul, le travail d'une personne sur un article, les cadres jaunes.
+    const garder = (r, s = []) => { decision = { ...decision, resultat: 'gardee', mots: ['gardee'], raisons: [r], signalements: s, typeChange: false, remplacer: false, ajout: null, ...(melange ? { gardees: [], introuvable: null } : {}) }; };
+    const liens = await liensApresRelecture({ acces, config, routine, factureId, decision, document, detail: avant.detail });
+    plusIa.liens_articles = { avant: liens.avant, reportes: liens.reportes };
+    const rType = raisonType(document, avant.affiche);
+    if (rType) garder(rType, rType === 'avoir_sans_preuve' ? ['a_reprendre_a_la_main'] : []);
+    else if (decision.ajout) {
+      if (ecrire && plusIa.empreinte !== ia.empreinteAttendue) garder('differe_de_l_essai');
+      else if (ia.jugerRecul({ avant: photo(avant), apres: photoPrevue(avant, decision, document) }).recul) garder('recul');
+      else if (liens.travaille) garder('article_travaille', ['a_reprendre_a_la_main']);
+      else {
+        // Relecture Fable du 23/12 : remplacer une ligne qui porte un cadre jaune ferait perdre ce cadre, sans rien pour le reposer sur un scan : c'est un recul, la facture est gardée.
+        const perdus = await cadresQuiSeraientPerdus({ acces, config, routine, factureId, decision });
+        if (perdus > 0) { plusIa.cadres_a_perdre = perdus; garder('recul'); }
+      }
+    }
+  }
   const lecture = document ? { entete: entete(document.scan), lignes: document.lignes ?? [] } : null;
-  return fin({ avant, decision, lecture, document, lu });
+  return fin({ avant, decision, lecture, document, lu, plusIa });
 
-  async function fin({ avant: av, decision, lecture: ld, document: doc, lu: l }) {
+  async function fin({ avant: av, decision, lecture: ld, document: doc, lu: l, plusIa: porteIa = null }) {
     let d = decision;   // B6c : un refus de la base pendant l'écriture la remplace par une décision « gardée »
     const avec141 = Boolean(av.etat.melange);
     /** Ce que le bilan dit des lignes gardées (positions et raisons seulement : jamais un numéro, un nom ni un montant). */
@@ -683,8 +887,9 @@ export async function relireParCode({ lireFacture, acces, robot, routine, config
       ...(d.introuvable ? { precision: d.introuvable.precision, position: d.introuvable.position } : {}) } : {});
     const sortie = { factureId, resultat: d.resultat, mots: d.mots, raisons: d.raisons, signalements: [...d.signalements], ecrit: false, fiche: false, bons: null,
       lignes: { avant: av.rangees.length, apres: d.remplacer ? doc.lignes.length : av.rangees.length }, liens: { reportes: 0, reliees: 0, articles_crees: 0, sans_article: av.sansArticle, carnets_refaits: false, regroupements_suivis: 0 }, liens_a_refaire: false, liens_erreur: null,
-      ...bilan141() };
-    if (!ecrire && !detail) return sortie;
+      ...bilan141(), ...(porteIa ?? {}) };
+    // C3d : aucun appel n'a été fait : rien n'est écrit, pas même une fiche (elle effacerait la trace de la relecture payante, et la facture serait payée une seconde fois).
+    if ((!ecrire && !detail) || porteIa?.sans_appel) return sortie;
     const ecrireScan = Boolean(d.ajout);
     // Fiche d'une facture gardée ou identique : seulement si la dernière fiche ne dit pas déjà la même chose (résultat, raisons, version des règles, scan affiché).
     const memeFiche = av.derniere && av.derniere.resultat === d.resultat && canonique(versJson(av.derniere.raisons) ?? []) === canonique(d.raisons)
@@ -713,6 +918,7 @@ export async function relireParCode({ lireFacture, acces, robot, routine, config
       ...photoApres, lignes: avecSort(photoApres.lignes), quoi: QUOI_FICHE, lance_par: voie.utilisateur, demandee_par_ou: parOu, version_regles: versionRegles,
       regle_fournisseur: doc?.scan?.extraction?.regle_fournisseur ?? null,
       resultat: d.resultat, raisons: d.raisons, lecture_du_jour: ld, lignes_gardees: avec141 ? (d.lignesGardees ?? []) : [], signalements, negociations_ouvertes: av.negociations, lot,
+      ...(porteIa ? { relecture_par: 'ia_regle' } : {}),
       ...(d.introuvable ? { ligne_touchee_introuvable: d.introuvable } : {}), ...(d.refusBase ? { refus_base: d.refusBase } : {}), ...plus,
     });
     const avecMarque = (s) => (s.includes(MARQUE_LIENS) ? [...s] : [...s, MARQUE_LIENS]);
@@ -720,16 +926,8 @@ export async function relireParCode({ lireFacture, acces, robot, routine, config
     // connaître est vide : l'identifiant du scan relu et des lignes neuves, leur article (les liens se reportent à l'écriture), les cadres d'après (ceux d'avant sont montrés).
     if (!ecrire) {
       if (ecrireScan) {
-        const type = d.typeChange ? doc.scan.type_document : av.affiche.type_document;
-        const prevues = !d.remplacer ? av.detail : doc.lignes.map((x, i) => {
-          const g = (d.gardees ?? []).find((k) => Number(k.position) === i + 1);
-          if (g) return av.detail.find((y) => Number(y.position) === i + 1);
-          const v = { reference_fournisseur: texte(x.reference_fournisseur) || null, designation: x.designation ?? null, quantite: nombre(x.quantite), unite: texte(x.unite) || null,
-            prix_unitaire_ht: nombre(x.prix_unitaire_ht), remise_pct: nombre(x.remise_pct), montant_ht: nombre(x.montant_ht), taux_tva: nombre(x.taux_tva) };
-          return { id: null, position: i + 1, ...v, ...Object.fromEntries(Object.entries(v).map(([k, y]) => [`valeur_lue_${k}`, y])), champs_corriges: [], ajoutee_a_la_main: false, article_fournisseur_id: null };
-        });
         lignesRemplacees = Boolean(d.remplacer);
-        photoApres = photo({ affiche: { ...av.affiche, id: null, type_document: type, extraction: { ...(av.affiche.extraction ?? {}), ...d.ajout } }, detail: prevues, cadres: av.cadres });
+        photoApres = photoPrevue(av, d, doc);
       }
       sortie.fiche_prevue = { avant: photo(av), apres: { ...ficheApres(appelerRelier ? avecMarque(sortie.signalements) : sortie.signalements), prevue: true } };
       return sortie;
@@ -861,4 +1059,7 @@ export const RAISONS_EN_FRANCAIS = Object.freeze({
   totaux_differents: 'les totaux, la date ou le fournisseur lus diffèrent', numero_different: 'le numéro lu diffère', besoin_ia: 'seule une IA saurait lire ce PDF',
   cles: 'les références de la facture ne sont pas à jour', fichier: 'PDF introuvable', pdf: 'PDF illisible', tresorerie_engagee: 'lue en avoir alors qu\'un paiement est engagé',
   type_corrige: 'le type a été corrigé par une personne', ligne_touchee_introuvable: 'une ligne touchée ne se retrouve pas',
+  relecture_non_retenue: 'la relecture du scan avec la consigne du fournisseur n\'a pas été retenue', avoir_garde: 'un avoir relu en facture reste un avoir',
+  avoir_sans_preuve: 'lue en avoir sans la preuve imprimée', recul: 'la relecture serait moins bonne que ce qui est rangé',
+  article_travaille: 'un article travaillé par une personne perdrait sa ligne', differe_de_l_essai: 'la relecture diffère de celle de l\'essai',
 });
