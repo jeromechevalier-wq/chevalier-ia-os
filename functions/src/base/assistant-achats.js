@@ -35,6 +35,7 @@ import { creerServiceRelectureCode, ACTION_RELIRE_CODE_ESSAYER, ACTION_RELIRE_CO
 import { creerServiceSuggestions } from './suggestions-articles.js';
 import { creerLecturesArticles, lireParIds, lireTout } from './assistant-articles.js';
 import { VUE_CARNETS, VUE_CARNETS_FOURNISSEURS, VUE_CARNETS_MOIS, VUE_CARNETS_NEGOCIATIONS, COLONNES_CARNETS_FOURNISSEURS, COLONNES_CARNETS_MOIS, COLONNES_CARNETS_NEGOCIATIONS, LECTURE_CARNETS_ANNUELS,
+  VUE_ENJEUX, COLONNES_ENJEUX, COLONNES_ENJEU_NEGOCIATION, enjeuParArticle,
   coutHaussesParArticle, carnetVide, carnetNegociation, carnetDeLaPorte, suggestionNegociation, coutFournisseur, coutFournisseurVide, coutMois, trierFournisseurs } from './cout-hausses-assistant.js';
 import { MOTS_COUT_HAUSSES } from '../../partage/achats-cout-hausses-mots.js';
 import { creerEcrituresArticles } from './assistant-articles-ecritures.js';
@@ -2002,6 +2003,7 @@ export function creerAssistantAchats({
         }
       }
       const coutHausses = coutHaussesParArticle(await lireCarnetsArticles(lire, ids)); // 137 : le coût des hausses, lu après tout le reste (une panne ne casse rien d'autre)
+      const enjeuAn = enjeuParArticle(await lireEnjeux(lire, ids)); // 170 : l'enjeu par an, depuis le prix d'avant la hausse ; en tout dernier
       // La vue ne garde que les articles qui ont un surcoût (a) OU (b). Un article absent alors que la vue répond : hors groupe, rien à comparer (rien en plus,
       // comme aujourd'hui) ; sinon les raisons de raisonsHorsCalcul (mêmes mots que l'écran).
       const sansLigne = (h, carte) => {
@@ -2042,6 +2044,7 @@ export function creerAssistantAchats({
           ...chiffresCarte,
           ...chiffresCalcul(h, a, c),
           ...coutHausses(h.article_fournisseur_id),
+          ...enjeuAn(h.article_fournisseur_id),
         };
       });
       const total = r.total ?? hausses.length;
@@ -2159,6 +2162,18 @@ export function creerAssistantAchats({
     }
   }
 
+  /** 170 : l'enjeu par an de chaque article, et de quoi l'expliquer. À lire EN DERNIER (même raison). */
+  async function lireEnjeux(lire, ids) {
+    if (!lire.aColonne(VUE_ENJEUX, 'enjeu_an')) return { etat: 'absent' };
+    try {
+      return { etat: 'ok', lignes: (await lireParIds(lire, VUE_ENJEUX, 'article_fournisseur_id', ids, { colonnes: [...COLONNES_ENJEUX], tri: ['article_fournisseur_id'] })).lignes };
+    } catch (err) {
+      if (err instanceof ErreurAchats) throw err;
+      journal({ action: 'enjeux_hausses', statut: 'erreur', code: 'enjeux_hausses_indisponibles' });
+      return { etat: 'panne' };
+    }
+  }
+
   /** Les numéros et les dates de quelques factures (Map id → ligne) ; une panne ou une facture absente : rien, jamais une erreur. */
   async function lireNumerosFactures(lire, ids) {
     const utiles = [...new Set(ids.filter(Boolean))];
@@ -2177,7 +2192,7 @@ export function creerAssistantAchats({
     if (!lire.aColonne(VUE_CARNETS_NEGOCIATIONS, 'decision_id')) return () => carnetVide(MOTS_COUT_HAUSSES.pas_installe);
     let lignes;
     try {
-      lignes = (await lireParIds(lire, VUE_CARNETS_NEGOCIATIONS, 'decision_id', decisions, { colonnes: [...COLONNES_CARNETS_NEGOCIATIONS], tri: ['decision_id'] })).lignes;
+      lignes = (await lireParIds(lire, VUE_CARNETS_NEGOCIATIONS, 'decision_id', decisions, { colonnes: [...COLONNES_CARNETS_NEGOCIATIONS, ...(lire.aColonne(VUE_CARNETS_NEGOCIATIONS, 'enjeu_an') ? COLONNES_ENJEU_NEGOCIATION : [])], tri: ['decision_id'] })).lignes;
     } catch (err) {
       if (err instanceof ErreurAchats) throw err;
       journal({ action: 'cout_hausses', statut: 'erreur', code: 'carnets_negociations_indisponibles' });

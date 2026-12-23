@@ -2,6 +2,7 @@
 // Aucun calcul ici : ni somme, ni pourcentage (la base les range) ; les mots viennent de js/modules/achatscommun/cout-hausses-mots.js (copie : functions/partage/achats-cout-hausses-mots.js).
 // Quatre vues seulement (LECTURES_ASSISTANT, porte-base.js) : jamais les achats d'un carnet, un par un. Fichier pur : les lectures sont faites par assistant-achats.js et assistant-articles.js.
 import { MOTS_COUT_HAUSSES, raisonCarnet, raisonFournisseur } from '../../partage/achats-cout-hausses-mots.js';
+import { RAISONS_ENJEU, expliquerEnjeu, expliquerLigneEnjeu, precisionReference } from '../../partage/achats-enjeu-mots.js';
 
 export const VUE_CARNETS = 'v_carnets_hausses';
 export const VUE_CARNETS_FOURNISSEURS = 'v_carnets_hausses_fournisseurs';
@@ -12,6 +13,12 @@ export const COLONNES_CARNETS_FOURNISSEURS = Object.freeze(['fournisseur_id', 'd
 export const COLONNES_CARNETS_MOIS = Object.freeze(['fournisseur_id', 'date_depart', 'mois', 'total_euros', 'nb_achats']);
 export const COLONNES_CARNETS_NEGOCIATIONS = Object.freeze(['decision_id', 'carnet_id', 'etat', 'date_reference', 'date_arret', 'unite_normalisee', 'prix_reference', 'origine_reference', 'reference_date',
   'total_euros', 'pourcentage', 'nb_achats', 'nb_hors_unite', 'facture_id', 'facture_reliee_par']);
+/** 162 : l'enjeu par an d'une négociation et de quoi l'expliquer (une base sans 162 n'a pas ces colonnes). */
+export const COLONNES_ENJEU_NEGOCIATION = Object.freeze(['dernier_prix', 'quantite_12_mois', 'enjeu_an']);
+/** 170 : l'enjeu par an d'une hausse, depuis le prix d'avant la hausse. */
+export const VUE_ENJEUX = 'v_enjeux_hausses';
+export const COLONNES_ENJEUX = Object.freeze(['article_fournisseur_id', 'etat', 'unite_normalisee', 'origine_avant', 'prix_avant', 'date_avant', 'facture_avant_numero', 'nb_factures_avant', 'prix_actuel', 'date_actuel',
+  'quantite_12_mois', 'enjeu_an']);
 /** Les carnets permanents (un par 1er janvier) d'une liste d'articles : pour lireParIds, le plus récent d'abord. */
 export const LECTURE_CARNETS_ANNUELS = Object.freeze({ colonnes: [...COLONNES_CARNETS], filtres: [['sorte', 'eq.annuel']], tri: ['date_depart.desc', 'article_fournisseur_id'] });
 
@@ -41,6 +48,24 @@ export function coutHaussesParArticle({ etat, lignes = [] }) {
   };
 }
 
+/** L'enjeu par an des articles en hausse. `lu` : { etat: 'absent' (base sans 170) | 'panne' | 'ok', lignes }. Rend article → { enjeuAn, explicationEnjeuAn } ou { enjeuAn: null, raisonEnjeuAn }. */
+export function enjeuParArticle({ etat, lignes = [] }) {
+  const parArticle = new Map(lignes.map((l) => [l.article_fournisseur_id, l]));
+  return (article) => {
+    const l = parArticle.get(article);
+    const enjeu = nombre(l?.enjeu_an);
+    if (enjeu !== null) return { enjeuAn: enjeu, explicationEnjeuAn: expliquerLigneEnjeu(l)?.texte ?? null };
+    return { enjeuAn: null, raisonEnjeuAn: etat === 'absent' ? RAISONS_ENJEU.pas_installe : etat === 'panne' ? RAISONS_ENJEU.illisible : RAISONS_ENJEU[l?.etat] ?? RAISONS_ENJEU.sans_achat };
+  };
+}
+/** L'enjeu par an d'une négociation (il part de SON prix de référence) ; rien quand la base ne le donne pas (base sans 162, négociation terminée, quantité inconnue). */
+function enjeuNegociation(c) {
+  const enjeu = nombre(c.enjeu_an);
+  if (enjeu === null) return {};
+  return { enjeuAn: enjeu, explicationEnjeuAn: expliquerEnjeu({ prixAvant: c.prix_reference, prixActuel: c.dernier_prix, quantite: c.quantite_12_mois, enjeu, unite: c.unite_normalisee, nomAvant: 'Prix de référence',
+    precisionAvant: precisionReference({ origine: c.origine_reference, date: c.reference_date }) })?.texte ?? null };
+}
+
 /** Le carnet d'une négociation, vide, avec sa raison (base sans 137, lecture en panne, décision remplacée). */
 export const carnetVide = (raison) => ({ carnetId: null, etat: null, avoirDemande: null, dateReference: null, prixReference: null, unite: null, originePrix: null, factureId: null, factureNumero: null, factureDate: null,
   factureRelieePar: null, dateArret: null, pourcentage: null, nbAchats: null, nbHorsUnite: null, raison });
@@ -49,7 +74,7 @@ export const carnetVide = (raison) => ({ carnetId: null, etat: null, avoirDemand
 export function carnetNegociation(c, facture = null) {
   return { carnetId: c.carnet_id ?? null, etat: c.etat ?? null, avoirDemande: nombre(c.total_euros), dateReference: c.date_reference ?? null, prixReference: nombre(c.prix_reference), unite: c.unite_normalisee ?? null,
     originePrix: c.origine_reference ?? null, factureId: c.facture_id ?? null, factureNumero: facture?.numero ?? null, factureDate: facture?.date_facture ?? null, factureRelieePar: c.facture_reliee_par ?? null,
-    dateArret: c.date_arret ?? null, pourcentage: nombre(c.pourcentage), nbAchats: nombre(c.nb_achats), nbHorsUnite: nombre(c.nb_hors_unite), raison: raisonCarnet(c),
+    dateArret: c.date_arret ?? null, pourcentage: nombre(c.pourcentage), nbAchats: nombre(c.nb_achats), nbHorsUnite: nombre(c.nb_hors_unite), raison: raisonCarnet(c), ...enjeuNegociation(c),
     ...(c.etat === 'sans_carnet' ? { aide: AIDE_SANS_CARNET } : {}) };
 }
 

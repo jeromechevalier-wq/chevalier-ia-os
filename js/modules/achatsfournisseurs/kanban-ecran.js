@@ -17,7 +17,7 @@ const LIBELLE_PAR_AN = 'Par an';
 function ligneMontant(c, enLecture) {
   if (enLecture) return h('span', { class: 'carte-sous', role: 'status', dataset: { role: 'montant' } }, `${LIBELLE_PAR_AN} : …`);
   if (c.total === null) return h('span', { class: 'carte-sous', dataset: { role: 'montant' } }, `${LIBELLE_PAR_AN} : `, valeurManquante(raisonHausse(c), LIBELLE_PAR_AN));
-  return h('span', { class: 'carte-sous', dataset: { role: 'montant' } }, `${texteHausse(c.total)} par an${c.sansCalcul ? ` · ${c.sansCalcul} sans calcul` : ''}`, iconeInfo(bulleHausse(c), 'Hausse sur un an'));
+  return h('span', { class: 'carte-sous', dataset: { role: 'montant' } }, `${texteHausse(c.total)} par an${c.sansCalcul ? ` · ${c.sansCalcul} sans calcul` : ''}`, iconeInfo(bulleHausse(c), 'Hausse sur un an', { garderLignes: true }));
 }
 
 const TEXTES_PASTILLE = Object.freeze({ a_decider: (n) => `${n} à décider`, a_negocier: (n) => `${n} à négocier`, en_negociation: (n) => `${n} en négociation` });

@@ -477,12 +477,12 @@ export function creerCorpsSimple(ctx) {
   }
 
   // ---------------------------------------------------------------- les lignes
-  /** L'enjeu par an d'une hausse à décider : { montant } ou { raison }, lu dans la base (le carnet de l'année de l'article). */
-  const perduDe = (annuels) => (id) => { const e = enjeuADecider(annuels, id); return e.valeur !== null ? { montant: e.valeur } : { raison: e.raison }; };
+  /** L'enjeu par an d'une hausse à décider : { montant, court, explication } ou { raison }, lu dans la base (170 : depuis le prix d'avant la hausse). */
+  const perduDe = (annuels) => (id) => { const e = enjeuADecider(annuels, id); return e.valeur !== null ? { montant: e.valeur, court: e.court, explication: e.aCote } : { raison: e.raison }; };
   /** « Avoir demandé : 200,00 € » et « Enjeu par an (estimation) : ≈ 660 € ⓘ » d'un article en négociation, lus dans son carnet ; inconnu : « – ⓘ » avec la raison, jamais 0. */
   function montantsArticle(r, x) {
     const partie = (role, titre, m) => h('span', { dataset: { role, decision: x.id } }, m.valeur !== null && m.texte === TEXTES_CARNETS_ECRAN.pasDAvoir ? m.texte : [`${titre} : `, m.texte === null ? valeurManquante(m.raison, titre) : h('strong', {}, m.texte)],
-      m.texte !== null && m.aCote ? [' ', iconeInfo(m.aCote, titre)] : null);
+      m.texte !== null && m.aCote ? [' ', iconeInfo(m.aCote, titre, { garderLignes: true })] : null);
     return h('div', { class: 'nf-carte-montants' }, partie('avoir-article', TEXTES_CARNETS_ECRAN.avoir, avoirDe(r.carnets, x.id)), partie('enjeu-article', TEXTES_CARNETS_ECRAN.enjeu, enjeuDe(r.carnets, x.id)), detailEnCours(r, x));
   }
   /** « +12 % » (rouge dès 5 %, avec un mot pour le lecteur d'écran) ; un prix qui manque : « – ⓘ » avec sa raison. */
@@ -550,7 +550,7 @@ export function creerCorpsSimple(ctx) {
         : flechePrix({ ancien: x.ancien, nouveau: x.nouveau, unite: x.unite })),
       h('td', { class: 'nf-col-pct' }, cellulePourcent(avant, x.nouveau)),
       h('td', { class: 'nf-col-perdu', dataset: { role: 'hausse-article', article: x.articleId } },
-        x.perdu?.montant !== undefined && x.perdu.montant !== null ? h('strong', {}, texteEnjeu(x.perdu.montant)) : valeurManquante(x.perdu?.raison || TEXTES_SIMPLE.bulleNouveauInconnu, TEXTES_CARNETS_ECRAN.enjeu)),
+        x.perdu?.montant !== undefined && x.perdu.montant !== null ? [h('strong', {}, texteEnjeu(x.perdu.montant)), calculEnjeu(x.perdu)] : valeurManquante(x.perdu?.raison || TEXTES_SIMPLE.bulleNouveauInconnu, TEXTES_CARNETS_ECRAN.enjeu)),
       h('td', { class: 'nf-col-actions' },
         bouton('bouton-principal', 'negocier-hausse', TEXTES_SIMPLE.negocier, () => { void decider(x, 'a_negocier'); }, { disabled: grise, title: raison }),
         ' ', bouton('bouton-secondaire', 'accepter-hausse', TEXTES_SIMPLE.accepter, () => { void decider(x, 'acceptee'); }, { disabled: grise, title: raison })));
@@ -630,12 +630,17 @@ export function creerCorpsSimple(ctx) {
 
   // ---------------------------------------------------------------- le haut de l'écran : deux cases de deux montants, trois étapes, « À faire maintenant »
   /** Une case : un montant depuis la date de référence (ou le 1er janvier) et l'enjeu par an. `t` : { montant, enjeu } (`totauxEnCours`, `totauxADecider`) ; `manque` : la raison quand rien n'a pu être compté. */
-  function caseChiffre({ cle, titre, t, ligne, phrase, role, manque = null }) {
+  /** Le calcul de l'enjeu, écrit sous le montant (« 2,00 € de plus × 150 palettes ») ; un clic le raconte en entier, sur place, une phrase par ligne (enjeu-mots.js). Pas de ⓘ de plus (peu de ⓘ à l'écran). */
+  function calculEnjeu({ court, explication }) {
+    return court === null ? h('span', { class: 'nf-calcul-enjeu nf-sous' }, 'pas plus cher qu’avant')
+      : h('details', { class: 'nf-calcul-enjeu nf-sous', dataset: { role: 'calcul-enjeu' } }, h('summary', { title: 'Voir le calcul' }, court), explication.split('\n').map((l) => h('p', {}, l)));
+  }
+  function caseChiffre({ cle, titre, t, ligne, phrase, phraseEnjeu, role, manque = null }) {
     const valeurDe = (m, nom) => (manque || m.texte === null ? valeurManquante(manque ?? m.raison, nom) : [h('strong', {}, m.texte), m.sans ? h('span', { class: 'nf-sans-calcul' }, ` · ${m.sans} sans calcul`) : null]);
     return h('div', { class: `nf-chiffre-case nf-chiffre-case-${cle}`, dataset: { role } },
       h('p', { class: 'nf-chiffre-titre' }, titre), h('p', { class: 'nf-chiffre-gros' }, valeurDe(t.montant, titre)),
-      h('p', { class: 'nf-chiffre-enjeu', dataset: { role: 'chiffre-enjeu' } }, h('span', { class: 'nf-chiffre-titre' }, `${TEXTES_CARNETS_ECRAN.enjeu} : `), valeurDe(t.enjeu, TEXTES_CARNETS_ECRAN.enjeu)),
-      h('p', { class: 'nf-chiffre-ligne nf-sous' }, ligne ?? '', manque ? null : [' ', iconeInfo(bulleTotal(phrase, t.montant), titre)]));
+      h('p', { class: 'nf-chiffre-enjeu', dataset: { role: 'chiffre-enjeu' } }, h('span', { class: 'nf-chiffre-titre' }, `${TEXTES_CARNETS_ECRAN.enjeu} : `), valeurDe(t.enjeu, TEXTES_CARNETS_ECRAN.enjeu),),
+      h('p', { class: 'nf-chiffre-ligne nf-sous' }, ligne ?? '', manque ? null : [' ', iconeInfo(`${titre} : ${bulleTotal(phrase, t.montant)}\n${TEXTES_CARNETS_ECRAN.enjeu} : ${bulleTotal(phraseEnjeu, t.enjeu)}`, titre, { garderLignes: true })]));
   }
   function barreEtapes(etapes) {
     return h('ol', { class: 'nf-etapes', dataset: { role: 'etapes' } }, etapes.map((e) => {
@@ -698,10 +703,10 @@ export function creerCorpsSimple(ctx) {
     }
     // 1. les deux cases ; 2. les trois étapes ; 3. « À faire maintenant »
     enfants.push(h('div', { class: 'nf-chiffres', dataset: { role: 'deux-chiffres' } },
-      caseChiffre({ cle: 'cours', titre: TEXTES_CARNETS_ECRAN.titreCours, t: totauxEnCours(r.carnets, enCours.map((x) => x.id)), ligne: ligneChiffreCours(etats), phrase: TEXTES_CARNETS_ECRAN.bulleAvoir, role: 'chiffre-en-cours' }),
-      caseChiffre({ cle: 'autres', titre: TEXTES_CARNETS_ECRAN.titreADecider(r.annuels?.depuis), t: totauxADecider(r.annuels, nouvelles.map((x) => x.articleId)), ligne: r.hausse ? ligneChiffreAutres(aDecider) : null, phrase: TEXTES_CARNETS_ECRAN.bulleCout,
+      caseChiffre({ cle: 'cours', titre: TEXTES_CARNETS_ECRAN.titreCours, t: totauxEnCours(r.carnets, enCours.map((x) => x.id)), ligne: ligneChiffreCours(etats), phrase: TEXTES_CARNETS_ECRAN.bulleAvoir, phraseEnjeu: TEXTES_CARNETS_ECRAN.bulleEnjeuCours, role: 'chiffre-en-cours' }),
+      caseChiffre({ cle: 'autres', titre: TEXTES_CARNETS_ECRAN.titreADecider(r.annuels?.depuis), t: totauxADecider(r.annuels, nouvelles.map((x) => x.articleId)), ligne: r.hausse ? ligneChiffreAutres(aDecider) : null, phrase: TEXTES_CARNETS_ECRAN.bulleCout, phraseEnjeu: TEXTES_CARNETS_ECRAN.bulleEnjeuDecider,
         role: 'chiffre-a-decider', manque: r.hausse ? null : TEXTES_ECRAN.statutsNonLus })));
-    if (r.carnets?.lecture === 'panne' || r.annuels?.lecture === 'panne') enfants.push(h('p', { class: 'cs-erreur', role: 'alert', dataset: { role: 'carnets-panne' } }, MOTS_COUT_HAUSSES.lecture_impossible, ' ',
+    if (r.carnets?.lecture === 'panne' || r.annuels?.lecture === 'panne' || r.annuels?.enjeux?.lecture === 'panne') enfants.push(h('p', { class: 'cs-erreur', role: 'alert', dataset: { role: 'carnets-panne' } }, MOTS_COUT_HAUSSES.lecture_impossible, ' ',
       bouton('bouton-secondaire', 'reessayer-carnets', TEXTES_FACTURES_CITEES.reessayer, async () => { if (!(await recharger({ silencieux: true })) && vivant()) toast(MOTS_COUT_HAUSSES.lecture_impossible, { type: 'erreur' }); })));
     if (rien && !ui.resume?.plusRien) enfants.push(h('p', { class: 'nf-vide', dataset: { role: 'negociation-vide' } }, TEXTES_SIMPLE.vide));
     enfants.push(barreEtapes(etapes), bandeauAction(action));

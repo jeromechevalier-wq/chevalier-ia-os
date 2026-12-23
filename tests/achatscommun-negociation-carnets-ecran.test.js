@@ -73,8 +73,52 @@ test('EN-11 les factures d’un carnet : celle du prix de référence puis les a
   assert.deepEqual(E.facturesDuCarnet(lus([carnet('a', { origine_reference: 'tape' })], { lignes, factures }), 'a').map((f) => f.factureId), ['f1', 'f2']);
 });
 
+/** Une ligne de v_enjeux_hausses (170) : l'exemple à 300 €. */
+const enjeu = (x = {}) => ({ article_fournisseur_id: 'h1', etat: 'hausse', unite_normalisee: 'palette', origine_avant: 'achat', prix_avant: '100.0000', date_avant: '2025-11-03', facture_avant_numero: 'FA-12', nb_factures_avant: 1,
+  prix_actuel: '102.0000', date_actuel: '2026-11-23', quantite_12_mois: '150', enjeu_an: '300.00', ...x });
+const lusEnjeux = (l) => ({ lecture: 'ok', parArticle: new Map(), enjeux: { lecture: 'ok', parArticle: new Map(l ? [['h1', l]] : []) } });
+
+test('170 l’explication : le prix d’avant et sa facture, le prix d’aujourd’hui, la différence, la quantité, la multiplication ; une phrase par ligne', () => {
+  const e = E.enjeuADecider(lusEnjeux(enjeu()), 'h1');
+  assert.equal(ns(e.texte), '≈ 300 €');
+  assert.equal(ns(e.court), '2,00 € de plus × 150 palettes');
+  assert.deepEqual(e.aCote.split('\n').map(ns), ['Avant la hausse : 100,00 € / palette (facture FA-12 du 03/11/25).', 'Aujourd’hui : 102,00 € / palette (achat du 23/11/26).', 'C’est 2,00 € de plus par palette.',
+    'Tu achètes 150 palettes en 12 mois : 2,00 € × 150 = 300,00 € de plus par an.', 'C’est une estimation, pour toi seulement.']);
+});
+
+test('170 l’explication dans les cas particuliers : prix obtenu, plusieurs factures, numéro pas lu, prix à 4 décimales, une seule unité ; jamais « dernier prix » ni « prix moyen »', () => {
+  const dire = (x) => ns(E.enjeuADecider(lusEnjeux(enjeu(x)), 'h1').aCote).replaceAll('\n', ' ');
+  assert.match(dire({ origine_avant: 'prix_obtenu', date_avant: '2026-11-04', facture_avant_numero: null, nb_factures_avant: null }), /\(prix obtenu en négociation le 04\/11\/26\)/);
+  assert.match(dire({ nb_factures_avant: 2 }), /\(2 factures du 03\/11\/25\)/);
+  assert.match(dire({ facture_avant_numero: null }), /\(facture sans numéro lu du 03\/11\/25\)/);
+  assert.match(dire({ prix_avant: '1.1802', prix_actuel: '1.1854', quantite_12_mois: '1000', enjeu_an: '5.20', unite_normalisee: 'kg' }), /1,1802 € \/ kg.*1,1854 € \/ kg.*0,0052 € × 1 000 = 5,20 €/);
+  assert.match(dire({ quantite_12_mois: '1', enjeu_an: '2.00' }), /1 palette en 12 mois/);
+  assert.match(dire({ etat: 'pas_en_hausse', prix_actuel: '99', enjeu_an: '0' }), /Le prix n’est pas plus haut qu’avant/);
+  for (const x of [{}, { origine_avant: 'prix_obtenu' }, { nb_factures_avant: 2 }]) assert.doesNotMatch(dire(x), /dernier prix|prix moyen|1er janvier/i);
+});
+
+test('170 un enjeu qui manque dit pourquoi, jamais 0 ; base sans 170 et panne : deux raisons ; le coût depuis janvier reste', () => {
+  const vide = { enjeu_an: null };
+  assert.match(E.enjeuADecider(lusEnjeux(enjeu({ ...vide, etat: 'sans_quantite' })), 'h1').raison, /Aucun achat depuis 12 mois/);
+  assert.match(E.enjeuADecider(lusEnjeux(enjeu({ ...vide, etat: 'sans_prix_avant' })), 'h1').raison, /rien à comparer/);
+  assert.match(E.enjeuADecider(lusEnjeux(null), 'h1').raison, /Aucun achat retrouvé/);
+  const annuels = (lecture) => ({ lecture: 'ok', depuis: '2026-01-01', parArticle: new Map([['h1', carnet('x', { total_euros: '120' })]]), enjeux: { lecture, parArticle: new Map() } });
+  assert.match(E.enjeuADecider(annuels('absente'), 'h1').raison, /pas encore installé/);
+  assert.match(E.enjeuADecider(annuels('panne'), 'h1').raison, /n’a pas pu être lu/);
+  assert.equal(ns(E.totauxADecider(annuels('panne'), ['h1']).montant.texte), '120,00 €');
+});
+
+test('170 une négociation : l’explication part de SON prix de référence et cite sa facture', () => {
+  const l = lus([carnet('a', { prix_reference: '100', dernier_prix: '104', unite_normalisee: 'u', origine_reference: 'dernier_prix', reference_date: '2026-05-05', reference_facture_id: 'f0' })]);
+  l.factures = new Map([['f0', { numero: 'FA-488' }]]);
+  const e = E.enjeuDe(l, 'a');
+  assert.match(ns(e.aCote).replaceAll('\n', ' '), /^Prix de référence : 100,00 € \/ unité \(facture FA-488 du 05\/05\/26\)\. Aujourd’hui : 104,00 € \/ unité\..*4,00 € × 165 = 660,00 € de plus par an/);
+  assert.match(ns(E.enjeuDe(lus([carnet('a', { prix_reference: '100', dernier_prix: '104', origine_reference: 'tape' })]), 'a').aCote), /\(le prix que tu as tapé\)/);
+});
+
 test('EN-17 « À décider » : coût depuis janvier et enjeu, article sans carnet compté à part', () => {
-  const annuels = { lecture: 'ok', complet: true, depuis: '2026-01-01', parArticle: new Map([['h1', carnet('x', { total_euros: '120', enjeu_an: '300' })], ['h2', carnet('y', { total_euros: '80.5', enjeu_an: '700' })]]) };
+  const annuels = { lecture: 'ok', depuis: '2026-01-01', parArticle: new Map([['h1', carnet('x', { total_euros: '120', enjeu_an: '0' })], ['h2', carnet('y', { total_euros: '80.5', enjeu_an: '0' })]]),
+    enjeux: { lecture: 'ok', parArticle: new Map([['h1', enjeu()], ['h2', enjeu({ enjeu_an: '700', quantite_12_mois: '350' })]]) } }; // 170 : l'enjeu ne vient plus du carnet de l'année (0 € après le 1er janvier)
   const t = E.totauxADecider(annuels, ['h1', 'h2', 'h3']);
   assert.equal(ns(t.montant.texte), '200,50 €');
   assert.equal(ns(t.enjeu.texte), '≈ 1 000 €');
@@ -110,7 +154,12 @@ test('EN-17 les carnets de l’année : par paquets, depuis le 1er janvier de Pa
   const c = client({ v_carnets_hausses: [] });
   const r = await lireCarnetsAnnuels(ids, c, new Date('2026-12-31T23:30:00Z')); // à Paris, on est déjà le 01/01/2027
   assert.equal(r.depuis, '2027-01-01');
-  assert.equal(c.appels.length, 3);
+  const de = (vue) => c.appels.filter(([v]) => v === vue);
+  assert.deepEqual([de('v_carnets_hausses').length, de('v_enjeux_hausses').length, c.appels.length], [3, 3, 6]); // 170 : l'enjeu, par les mêmes paquets
+  assert.ok(!de('v_carnets_hausses')[0][1].colonnes.includes('enjeu_an'), 'l’ancien enjeu (depuis le 1er janvier) n’est plus lu');
+  assert.ok(!JSON.stringify(de('v_enjeux_hausses')).includes('date_depart'), 'l’enjeu ne dépend pas de l’année');
+  const sans = await lireCarnetsAnnuels(['h1'], client({ v_carnets_hausses: [carnet('x', { article_fournisseur_id: 'h1' })], v_enjeux_hausses: () => { throw erreur(404, 'relation_inconnue'); } }));
+  assert.deepEqual([sans.lecture, sans.parArticle.size, sans.enjeux.lecture], ['ok', 1, 'absente'], 'base sans 170 : le coût depuis janvier reste');
   const vide = client({});
   assert.equal((await lireCarnetsAnnuels([], vide)).lecture, 'ok');
   assert.equal(vide.appels.length, 0);
