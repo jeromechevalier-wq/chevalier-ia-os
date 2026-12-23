@@ -11,10 +11,10 @@ import fs from 'node:fs';
 import { pdf, xmlFacturX } from './_pdf-essai.js';
 import { lireFacture, ErreurIaTransitoire } from '../functions/src/base/lecture-factures/moteur.js';
 import { REGLES_FOURNISSEURS } from '../functions/src/base/lecture-factures/fournisseurs/index.js';
-import { relireParCode, scanRelisible, empreinteLecture, deciderRelecture, SQL_CADRES_DES_LIGNES, RAISONS_CODE, RAISONS_SCAN, RAISONS_SANS_APPEL, RAISONS_EN_FRANCAIS, SIGNALEMENTS_CODE } from '../functions/src/base/relecture-facture.js';
+import { relireParCode, scanRelisible, empreinteLecture, deciderRelecture, SQL_CADRES_DES_LIGNES, SQL_CORRECTIONS_EN_VIGUEUR, sommeExacte, RAISONS_CODE, RAISONS_SCAN, RAISONS_SANS_APPEL, RAISONS_EN_FRANCAIS, SIGNALEMENTS_CODE } from '../functions/src/base/relecture-facture.js';
 import {
   relireScansLot, iaPourScan, modeDemande, empreintesEssai, essaiCouvreScans, texteRapportScans, noterCoutScan, ROBOT_SCANS, WORKFLOW_SCAN, SQL_DEPENSE_SCANS, SQL_MOYENNE_SCANS, SQL_COUT_SCAN,
-  LOT_SCANS_MAX, PLAFOND_TOTAL_SCANS_EUR, COUT_INCONNU_EUR,
+  LOT_SCANS_MAX, PLAFOND_TOTAL_SCANS_EUR, COUT_INCONNU_EUR, LOT_TOUS_MAX, PLAFOND_TOTAL_TOUS_EUR, SQL_SCANS_CANDIDATS, partDe, dejaVuesEssai, aEcrireEssai,
 } from '../functions/src/base/relecture-scan-lot.js';
 import { ErreurPorte } from '../functions/src/base/porte-requetes.js';
 import { creerAccesBase } from '../functions/src/base/porte-base.js';
@@ -84,6 +84,7 @@ function monde(factures, options = {}) {
       }
       if (sql === SQL_DEPENSE_SCANS) return { rows: [{ total: couts.filter((c) => c.workflow === WORKFLOW_SCAN).reduce((t, c) => t + (c.cout ?? v[0]), 0) }] };
       if (sql === SQL_MOYENNE_SCANS) { const k = couts.filter((c) => c.cout !== null); return { rows: [{ moyenne: k.length ? k.reduce((t, c) => t + c.cout, 0) / k.length : null }] }; }
+      if (sql === SQL_CORRECTIONS_EN_VIGUEUR) return { rows: options.correctionsIllisibles ? [] : [{ corrigee: factures[v[0]].enteteCorrigee === true }] };
       if (sql === SQL_CADRES_DES_LIGNES) {
         assert.equal(role, 'porte', 'les cadres se lisent sous la porte');
         if (options.cadresIllisibles) return { rows: [] };
@@ -101,10 +102,10 @@ function monde(factures, options = {}) {
   return { ...m, m, couts, ordre, stockage, acces: creerAccesBase({ ouvrirConnexion }) };
 }
 /** Une relecture par la porte. `mode` : essai (défaut), pour_de_bon ou compter. Un pour de bon sans empreinte donnée prend celle de la lecture attendue. */
-async function relire(f, reponses, { mode = 'essai', empreinte, options = {}, w = monde({ [F1]: f }, options), client = fauxClient(reponses), avecAcceptees = false, espace = IDENTITE, moteur = lireFacture, version = VERSION, plus = {} } = {}) {
+async function relire(f, reponses, { mode = 'essai', empreinte, options = {}, w = monde({ [F1]: f }, options), client = fauxClient(reponses), avecAcceptees = false, tousFournisseurs = false, espace = IDENTITE, moteur = lireFacture, version = VERSION, plus = {} } = {}) {
   const r = await relireParCode({ lireFacture: moteur, acces: w.acces, robot: ROBOT_SCANS, routine: ROUTINE, config: CONFIG, factureId: F1, qui: JEROME, parOu: 'lot', stockage: w.stockage, espace, versionRegles: version,
     ecrire: mode === 'pour_de_bon', maintenant: () => Date.parse('2026-12-23T10:00:00Z'),
-    ia: { ...iaPourScan({ mode, client, modele: 'essai/principal', modeleSecours: 'essai/secours', avecAcceptees, empreinteAttendue: empreinte ?? null }), ...plus } });
+    ia: { ...iaPourScan({ mode, client, modele: 'essai/principal', modeleSecours: 'essai/secours', avecAcceptees, tousFournisseurs, empreinteAttendue: empreinte ?? null }), ...plus } });
   return { r, w, client };
 }
 /** Essai puis pour de bon, avec l'empreinte de l'essai ; la même lecture aux deux tours. */
@@ -539,3 +540,89 @@ function lotReel(ids, w, { mode = 'essai', client = fauxClient([]), empreintes =
     relire: ({ factureId, client: c, identite, empreinteAttendue }) => relireParCode({ lireFacture, acces: w.acces, robot: ROBOT_SCANS, routine: ROUTINE, config: CONFIG, factureId, qui: JEROME, parOu: 'lot', stockage: w.stockage,
       espace: identite, versionRegles: VERSION, ecrire: mode === 'pour_de_bon', ia: iaPourScan({ mode, client: c, modele: 'essai/principal', modeleSecours: 'essai/secours', empreinteAttendue }) }) });
 }
+
+// ------------------------------------------------------------------ tous les fournisseurs (23/12/2026)
+describe('TF : les scans de tous les fournisseurs, quel que soit leur état non rejeté', () => {
+  const TOUS = { tousFournisseurs: true };
+  const AUTRE = '123456782';   // un SIREN sans aucune consigne
+  const lu = (plus = {}) => ({ ...LU(), siret: `${AUTRE}00011`, siren: AUTRE, ...plus });
+  const sans = (plus = {}) => FACTURE({ affiche: AFFICHE({}, { fournisseur: { siren: AUTRE } }), ...plus });
+  test('TF-1 sans consigne de fournisseur : UN appel, lignes remplacées, repère « ia_regle » ; jamais sans l\'option ; la seconde fois ne coûte rien', async () => {
+    await sansAppel(sans(), 'sans_regle');
+    const { essai, r, w, client } = await pourDeBon(() => sans(), [lu()], TOUS);
+    assert.deepEqual([essai.r.resultat, essai.r.ecrit, essai.client.vus.length, essai.r.regle], ['lignes_remplacees', false, 1, null]);
+    assert.deepEqual([r.resultat, r.ecrit, client.vus.length, w.ecritures.remplacements.length, w.couts.length], ['lignes_remplacees', true, 1, 1, 1]);
+    const { ajout } = w.ecritures.scans[0];
+    assert.equal(ajout.relecture.lecture, 'ia_regle');
+    await sansAppel(sans({ affiche: AFFICHE({ id: SCAN_NEUF }, { fournisseur: { siren: AUTRE }, ...ajout }) }), 'deja_relue', TOUS);
+  });
+  test('TF-2 toute facture non rejetée : agence choisie comprise ; une facture avec consigne garde sa consigne (deux appels) ; rejetée : aucun appel', async () => {
+    const a = await pourDeBon(() => sans({ statut: 'acceptee' }), [lu()], TOUS);
+    assert.deepEqual([a.r.ecrit, a.client.vus.length], [true, 1]);
+    const b = await relire(FACTURE({ statut: 'acceptee' }), AVANT, TOUS);
+    assert.deepEqual([b.r.regle, b.client.vus.length], [REGLE.id, 2]);
+    await sansAppel(sans({ statut: 'refusee' }), 'rejetee', TOUS);
+  });
+  test('TF-3 une facture qu\'une personne a touchée n\'est jamais envoyée à l\'IA : en-tête, type, geste, ligne ; illisible = touchée', async () => {
+    for (const plus of [{ enteteCorrigee: true }, { type_corrige: true }, { gesteFacture: true }, { touchees: { 2: 'correction' } }]) await sansAppel(sans(plus), 'touchee_par_une_personne', TOUS);
+    await sansAppel(sans(), 'touchee_par_une_personne', { ...TOUS, options: { correctionsIllisibles: true } });
+    await sansAppel(sans({ main: true }), 'saisie_a_la_main', TOUS);
+  });
+  test('TF-4 une facture dont une ligne porte un cadre jaune : aucun appel (elle serait gardée après avoir été payée)', async () => {
+    await sansAppel(sans({ cadresSurLignes: ['ligne-1'] }), 'cadres_poses', { ...TOUS, options: { cadres: [[]] } });
+  });
+  test('TF-5 la somme au centime, sans tolérance : un centime de trop garde les lignes d\'avant', async () => {
+    const faux = lu({ lignes: LU().lignes.map((l, i) => (i === 2 ? { ...l, total_ht: 10.01 } : l)) });
+    const { r, w } = await relire(sans(), [faux, faux], TOUS);
+    assert.deepEqual([r.resultat, r.ecrit, ecritMetier(w)], ['gardee', false, 0], JSON.stringify(r));
+    const l = (...m) => m.map((x) => ({ montant_ht: x }));
+    assert.deepEqual([sommeExacte(l(0.1, 0.2), { montant_ht: 0.3 }), sommeExacte(l(0.1, 0.21), { montant_ht: 0.3 }), sommeExacte(l(-10), { montant_ht: 10 }), sommeExacte(l(-10), { montant_ht: 10, type_document: 'avoir' }), sommeExacte([], { montant_ht: 0 }), sommeExacte(l(1), {})],
+      [true, false, false, true, false, false]);
+  });
+  test('TF-6 les mêmes valeurs, un libellé différent : rien ne change ; des lignes déjà exactes ne perdent pas le lien d\'un article', async () => {
+    const lignes = LU().lignes.map((x, i) => range(i + 1, `${x.designation} AVANT`, x.total_ht, { quantite: x.quantite ?? null, unite: x.unite ?? null, prix_unitaire_ht: x.prix_unitaire_ht ?? null }));
+    const premier = await relire(sans(), [lu()], TOUS);
+    const memes = premier.w.m.posees.map((x, i) => ({ ...lignes[i], ...x, id: `ligne-${i + 1}`, position: i + 1, designation: `${x.designation} AVANT` }));
+    const { r } = await relire(sans({ lignes: memes }), [lu()], TOUS);
+    assert.equal(r.resultat, 'identique', JSON.stringify(r));
+    const lien = { id: 'ligne-1', article_fournisseur_id: 'a', travaille: false, reporte: false };
+    const autres = memes.map((x) => ({ ...x, reference_fournisseur: 'REF-AVANT' }));   // mêmes quantités, mêmes prix, une référence relue autrement
+    const perdu = await relire(sans({ lignes: autres, liens: [lien] }), [lu()], TOUS);
+    assert.equal(perdu.r.liens_articles.avant > perdu.r.liens_articles.reportes, true, JSON.stringify(perdu.r));
+    assert.deepEqual(perdu.r.raisons, ['recul']);
+    // Des lignes sans quantité ni prix : la relecture les apporte, elle est retenue (le lien se refait).
+    assert.equal((await relire(sans({ liens: [lien] }), [lu()], TOUS)).r.resultat, 'lignes_remplacees');
+  });
+  test('TF-7 le lot : 1 000 factures, 5 € en tout, dix en-têtes différents d\'affilée ; sans l\'option, 50, 2 € et trois ; un appel prévu sans consigne', async () => {
+    assert.deepEqual([LOT_TOUS_MAX, PLAFOND_TOTAL_TOUS_EUR], [1000, 5]);
+    const ids = Array.from({ length: 60 }, (_, i) => uuid(i + 1));
+    assert.equal((await lot(ids, { tous: true, cout: 0.001 })).r.totaux.lues ?? 60, 60);
+    await assert.rejects(lot(ids), TypeError);
+    await assert.rejects(lot([uuid(1)], { tous: true, plafondEur: 5.01 }), TypeError);
+    assert.equal((await lot([uuid(1)], { tous: true, deja: 4.95 })).r.arret, 'plafond');
+    const x = await lot(ids, { tous: true, cout: 0.001, relire: async () => bilan({ resultat: 'gardee', raisons: ['totaux_differents'] }) });
+    assert.deepEqual([x.r.arret, x.d.lues.length], ['refus_structurels', 10]);
+    assert.match(modeDemande({ tous: true, essai: true, plafondEur: '5.5' }).erreur, /5 €/);
+    assert.deepEqual(modeDemande({ tous: true, essai: true, plafondEur: '4' }), { mode: 'essai' });
+    const c = await lot([uuid(1), uuid(2)], { tous: true, mode: 'compter', relire: async ({ factureId }) => ({ relisible: true, regle: factureId === uuid(1) ? null : 'x' }) });
+    assert.equal(c.r.estimation.appels_prevus, 3);
+    assert.match(SQL_SCANS_CANDIDATS, /<> 'refusee'/);
+    assert.doesNotMatch(SQL_SCANS_CANDIDATS, /a_valider|acceptee/);
+  });
+  test('TF-8 les parts ne se croisent pas et couvrent tout ; un rapport d\'essai dit ce qui est déjà vu et ce qui est à écrire ; il s\'écrit au fil de l\'eau', async () => {
+    const ids = Array.from({ length: 10 }, (_, i) => uuid(i + 1));
+    assert.deepEqual([1, 2, 3].flatMap((k) => partDe(ids, `${k}/3`)).sort(), ids);
+    assert.deepEqual([partDe(ids), partDe(ids, '4/3'), partDe(ids, 'x')], [ids, null, null]);
+    const jets = [];
+    const { r } = await lot(ids.slice(0, 4), { tous: true, auFil: (y) => jets.push(y.lignes.length), relire: async ({ factureId }) => {
+      if (factureId === uuid(2)) return bilan({ resultat: 'gardee', raisons: ['recul'] });
+      if (factureId === uuid(3)) throw new ErreurIaTransitoire('x', []);
+      return bilan(factureId === uuid(4) ? { resultat: 'identique' } : {});
+    } });
+    const texte = texteRapportScans(r);
+    assert.deepEqual(jets, [1, 2, 3, 4]);
+    assert.deepEqual([dejaVuesEssai(texte), aEcrireEssai(texte)], [[uuid(1), uuid(2), uuid(4)], [uuid(1)]]);
+    assert.match(texte, /Portée : tous les fournisseurs, toutes les factures non rejetées/);
+    assert.deepEqual([dejaVuesEssai('autre'), aEcrireEssai('autre')], [[], []]);
+  });
+});

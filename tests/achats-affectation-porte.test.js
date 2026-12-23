@@ -326,6 +326,21 @@ describe('AF5a la porte : propositions lues, « Supprimer » une écriture reten
     assert.match(lire('outils/base/scripts/158-revenir.sql'), new RegExp(`revoke all on public\\.${v} from public, porte`));
   });
 
+  test('TF-11 (166) la vue de « Toute la facture » : ouverte à l’écran et à l’assistant, jamais à n8n ; la migration ne touche ni affecter_facture ni la mémoire des bons, sans « security definer »', () => {
+    const v = 'v_chantiers_lus_factures';
+    assert.ok(LECTURES_NAVIGATEUR.includes(v) && LECTURES_ASSISTANT.includes(v) && LECTURES_INTERDITES_N8N.includes(v));
+    const code = lire('outils/base/migrations/166_nom_chantier_toute_la_facture.sql').split('\n').filter((l) => !l.startsWith('--')).join('\n');
+    assert.deepEqual([...code.matchAll(/create or replace (?:function|view) public\.([a-z_0-9]+)/g)].map((m) => m[1]).sort(),
+      ['nom_chantier_lu_facture', 'noms_chantiers_lus_retenir_facture', 'v_chantiers_lus_factures', 'v_noms_chantiers_lus_fournisseurs']);
+    assert.match(code, new RegExp(`view public\\.${v} with \\(security_invoker = true\\)`));
+    assert.ok(!/security definer/i.test(code) && !/grant (update|insert)/i.test(code));
+    // Retour arrière : la vue des Réglages redevient celle de 158, mot pour mot ; 136-revenir débranche aussi 166 (un choix de chantier n'est jamais refusé).
+    const vue = (t) => /create or replace view public\.v_noms_chantiers_lus_fournisseurs[\s\S]*?;\n/.exec(t)[0];
+    const revenir = lire('outils/base/scripts/166-revenir.sql');
+    assert.equal(vue(revenir), vue(lire('outils/base/migrations/158_noms_chantiers_par_fournisseur.sql')));
+    for (const t of [revenir, lire('outils/base/scripts/136-revenir.sql')]) for (const table of ['affectations_achats', 'factures_identite']) assert.ok(t.includes(`drop trigger if exists zz_noms_chantiers_lus_retenir_facture on public.${table}`));
+  });
+
   test('C11 « Supprimer » : une action d’une personne, à blanc, fermée à n8n ; la base reçoit le seul identifiant ; la réponse est en liste blanche', async () => {
     assert.ok(ACTIONS_ACHATSBASE.includes('retirer_nom_chantier_lu'));
     assert.ok(ACTIONS_ACHATSBASE_A_BLANC.includes('retirer_nom_chantier_lu') && !ACTIONS_ACHATSBASE_REFUSEES_A_BLANC.includes('retirer_nom_chantier_lu'));

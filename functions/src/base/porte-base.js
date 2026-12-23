@@ -224,6 +224,8 @@ export const LECTURES_NAVIGATEUR = Object.freeze([
   // AF5a (20/12/2026, migration 136) : le chantier lu sur chaque bon et sa proposition (étape « Chantiers »), et la table Réglages › Achats › « Noms de chantiers lus ».
   // Lecture de secours : base sans 136, aucune proposition et la section dit « pas encore installé ». La table noms_chantiers_lus n'est jamais ouverte en direct.
   'v_chantiers_lus_bons', 'v_noms_chantiers_lus',
+  // 166 (23/12/2026) : le chantier lu en tête d'une facture sans bon, et sa proposition sur « Toute la facture ». Lecture de secours : base sans 166, aucune proposition.
+  'v_chantiers_lus_factures',
   // L10 (22/12/2026, migration 158) : la même table, fournisseur par fournisseur. Pas ouverte à l'assistant ; jamais n8n. Base sans 158 : l'écran se replie sur l'ancienne vue.
   'v_noms_chantiers_lus_fournisseurs',
   // 145, écran A4 « fiche sans Rouvrir » (22/12/2026) : la phrase « Cette facture compte dans les prix et les budgets depuis le … » de la fiche (comptee, comptee_le).
@@ -298,6 +300,7 @@ export const LECTURES_ASSISTANT = Object.freeze(['factures', 'chantiers', 'etabl
   'v_affectation_endroits', 'v_affectation_lignes',
   // AF5a (136) : le chantier lu sur chaque bon et sa proposition, pour lire_affectation_facture_achat (même vue que l'écran).
   'v_chantiers_lus_bons',
+  'v_chantiers_lus_factures', // 166 : et le chantier lu en tête d'une facture sans bon
   // 137 (machine à calculer les hausses, PR 2b) : le coût des hausses par article, par fournisseur, par mois et par négociation. PAS carnets_hausses_lignes, les achats un par un (décision Q4 de C12,
   // pas d'outil), ni carnets_hausses, negociations_references, v_carnets_hausses_ecarts.
   'v_carnets_hausses', 'v_carnets_hausses_fournisseurs', 'v_carnets_hausses_mois', 'v_carnets_negociations']);
@@ -373,6 +376,7 @@ export const MARQUE_N8N_FERMEE = 'porte_n8n_fermee';
  */
 export const LECTURES_INTERDITES_N8N = Object.freeze(['factures_rejets', 'v_factures_a_reclamer', 'v_factures_meme_possible', 'v_factures_saisie_ecarts', 'factures_meme_confirmes', 'factures_saisie_ecarts_gardes', 'v_affectation_lignes', 'v_affectation_endroits', 'v_factures_destinations', 'v_factures_affectees', 'affectations_reparties', 'v_affectations_reparties_ecarts', 'v_factures_avancement',
   'v_chantiers_lus_bons', 'v_noms_chantiers_lus', 'noms_chantiers_lus', // 136 (AF5a) : propositions et écritures retenues, jamais n8n
+  'v_chantiers_lus_factures', // 166 : le chantier lu en tête d'une facture sans bon
   'v_noms_chantiers_lus_fournisseurs', // 158 (L10) : les écritures retenues, fournisseur par fournisseur
   // 137 (machine à calculer les hausses) : les trois tables et les cinq vues des carnets : jamais n8n. Cinq d'entre elles se lisent à l'écran depuis la PR 2a (LECTURES_NAVIGATEUR) ;
   // carnets_hausses, negociations_references et v_carnets_hausses_ecarts ne se lisent par aucune voie de la porte. L'assistant : quatre vues (PR 2b, LECTURES_ASSISTANT).

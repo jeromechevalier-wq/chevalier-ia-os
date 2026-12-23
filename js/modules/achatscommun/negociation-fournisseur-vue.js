@@ -8,6 +8,7 @@
 // Le cadre garde sa place : il se redessine SUR PLACE (lecture, échec avec « Réessayer », ok), la fiche n'est pas redessinée.
 import { h, iconeInfo, valeurManquante, toast } from '../../os/ui.js';
 import { creerBlocRepliable } from '../../os/bloc-repliable.js';
+import { garderDefilement } from '../../os/hauteur-retenue.js';
 import { feuilleCommune } from './feuille-commune.js';
 import { phraseBulle } from './donnee-manquante.js';
 import { boutonVoirCalcul } from './calcul-surcout-vue.js';
@@ -156,7 +157,7 @@ export function creerBlocNegociation({ ecran = null, ouvertParDefaut = false } =
   const resumeManque = () => valeurManquante(TEXTES.erreurCadre, TEXTES.titreCadre);
   function dessiner(p) {
     // Filet (relecture Fable de la PR 899, mineur 12) : un plantage du dessin ne laisse jamais le cadre vide ou à moitié dessiné.
-    try { dessinerCadre(p); } catch (e) {
+    try { garderDefilement(element, () => dessinerCadre(p)); } catch (e) { // un geste dans le cadre ne fait pas glisser la page
       console.warn('Négociations : le cadre n’a pas pu être dessiné', e?.message);
       element.dataset.etat = 'echec';
       poser(null, [h('p', { class: 'cs-erreur', role: 'alert', dataset: { role: 'negociation-erreur' } }, h('span', { 'aria-hidden': 'true' }, '⚠'), ' ', TEXTES.erreurCadre, ' ', reessayer(p))], resumeManque());

@@ -142,7 +142,7 @@ export default Object.freeze({
     { code: 'totaux', nom: 'Totaux', quoi: 'Le total se lit dans la case du bas (« Total HT », « Net à payer ») ; « Sub total » n\'est ni une ligne ni le total.', depuis: DEPUIS, ref: REF },
     { code: 'autoliquidation', nom: 'Autoliquidation', quoi: 'Avec la mention d\'autoliquidation et une TVA à 0 : taux 0 sur chaque ligne ; sans la mention, aucun taux inventé.', depuis: DEPUIS, ref: REF },
     { code: 'avoir', nom: 'Avoir', quoi: 'Un avoir (« AVOIR », numéro « AV… ») est lu en négatif ; jamais rattaché à une facture par supposition.', depuis: DEPUIS, ref: REF },
-    { code: 'adresse_travaux', nom: 'Adresse des travaux', quoi: 'L\'adresse des travaux (ou « Chantier <nom>, <ville> ») est gardée telle qu\'imprimée comme indice ; jamais un chantier choisi d\'office ; pas encore affichée.', depuis: DEPUIS, ref: REF },
+    { code: 'adresse_travaux', nom: 'Adresse des travaux', quoi: 'L\'adresse des travaux (ou « Chantier <nom>, <ville> ») est gardée telle qu\'imprimée comme indice ; jamais un chantier choisi d\'office ; proposé s\'il est connu.', depuis: DEPUIS, ref: REF },
     { code: 'autres_documents', nom: 'Pages d\'autres documents', quoi: 'Les pages d\'un autre émetteur et l\'annexe « Avancement » sont ignorées.', depuis: DEPUIS, ref: REF },
     { code: 'annulee_remplacee', nom: 'Annulée et remplacée', quoi: 'Une mention « annulé et remplacé » (même manuscrite) donne un avertissement ; rien n\'est bloqué, la personne décide.', depuis: DEPUIS, ref: REF },
     { code: 'cadres_lignes', nom: 'Cadres jaunes des postes', quoi: 'Sur le PDF texte, un cadre par poste, de l\'intitulé à la colonne Montant HT, montants coupés recollés ; sans preuve complète, la règle commune.', depuis: DEPUIS, ref: REF },
