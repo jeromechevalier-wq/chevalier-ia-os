@@ -1,13 +1,14 @@
 // La LECTURE du numéro des bons de livraison (BL) scannés (rapprochement des BL, PR A, migration 139). Le service, côté serveur ; AUCUN écran, AUCUNE porte (les gestes d'une personne
 // viennent avec la PR B). Une seule entrée : la routine planifiée `achatsLireBlCourrier` (index.js), À PART de celle des factures (son budget de temps n'est jamais partagé).
-// Ce qui est lu : le numéro du bon, le fournisseur qui livre (nom, SIREN s'il est imprimé), la date du bon. Rien d'autre (ni lignes, ni prix).
+// Ce qui est lu : le numéro du bon, le fournisseur qui livre (nom, SIREN s'il est imprimé), la date du bon et, DANS LE MÊME APPEL (T57, 23/12/2026, migration 180), ce qui est écrit au stylo
+// et peut désigner un chantier (tout le bon, ou une ligne). C'est un indice montré à la personne, jamais une affectation. Rien d'autre (ni lignes, ni prix).
 // CE QUI EST LU D'OFFICE : seulement les BL rangés APRÈS l'installation de 139 (`bl_lecture_depuis()`), et ceux d'avant qu'une personne a demandé de reprendre, par lots
 // (`bl_reprise_preparer`, compte propriétaire : outils/base/scripts/139-reprise-bl.sql, essai à blanc d'abord, avec le nombre et le coût estimé). L'installation ne lance donc aucune
 // lecture payante de l'existant.
 // Mécanique (la même que base/lecture-courrier.js, en plus simple) :
 //   0. la liste « à lire » est lue par la porte, voie neutre `robot:routine` (rôle porte : lecture seule) ; le rôle de la lecture ne lit jamais la table des BL reçus ;
-//   1. sans IA, d'abord : une photo (JPEG, PNG, HEIC…) n'est pas envoyée (raison `type_non_lu`), un PDF illisible (`document_illisible`), un PDF de plus de PAGES_MAX_BL pages
-//      (`document_trop_long`) : la lecture est écrite tout de suite, sans appel payant ;
+//   1. sans IA, d'abord : une photo JPEG est posée dans un PDF d'une page et lue comme un scan (T57 : les bons arrivent en photo), réduite d'abord si elle est très grande ; les autres images (PNG, HEIC…) ne sont pas envoyées
+//      (raison `type_non_lu`), ni un PDF illisible (`document_illisible`), ni un PDF de plus de PAGES_MAX_BL pages (`document_trop_long`) : la lecture est écrite tout de suite, sans appel payant ;
 //   2. transaction COURTE (rôle robot_lecture, voie robot:lecture) : verrou `pg_try_advisory_xact_lock` (espace + BL) : pris = on PASSE ; on relit qu'aucune lecture n'existe et qu'aucun
 //      essai récent n'est en cours ; limite du jour ; on AJOUTE l'essai « commencé » (unique par BL et par essai : un second est refusé par la base) ; commit ;
 //   3. l'appel à l'IA, HORS de toute transaction (aucune connexion tenue pendant l'IA) ;
@@ -25,7 +26,8 @@ import { creerAccesBase, ConfigurationAbsente, UTILISATEUR_ROBOT_LECTURE, UTILIS
 import { ErreurConnexionBase } from './cloudsql.js';
 import { creerClientIA, contenuAvecPdf, jsonDeReponse, STATUTS_REFUS } from './lecture-factures/client-ia.js';
 import { MODELE_SECOURS_FACTURES, MOTEUR_PDF_NATIF } from './lecture-factures/moteur.js';
-import { lirePdf } from './lecture-factures/pdf.js';
+import { lirePdf, TAILLE_MAX_PDF } from './lecture-factures/pdf.js';
+import { estJpeg, pdfPourEnvoi } from './lecture-factures/photo-en-pdf.js';
 import { dollarsEnEuros, TAUX_DOLLAR_EN_EURO, TAUX_DOLLAR_EN_EURO_DATE } from './lecture-factures/conversion.js';
 import { jourDeParis } from './lecture-limite.js';
 import { nomSecretLecture } from './lecture-courrier.js';
@@ -48,15 +50,20 @@ export const RENDUS_MAX_BL = 5;
 /** Délai d'un appel (un BL est court) et budget de temps d'un passage (fonction de 540 s : plus aucun BL n'est démarré après 120 s). */
 export const DELAI_IA_BL_MS = 90_000;
 export const BUDGET_ROUTINE_BL_MS = 120_000;
-export const JETONS_SORTIE_BL = 2_000;
+/** Plafond de sortie (pas un coût : seul ce qui est écrit se paie) : assez pour quarante textes au stylo, sinon la réponse coupée ferait perdre aussi le numéro. */
+export const JETONS_SORTIE_BL = 6_000;
+/** Au plus 40 textes au stylo par bon (contrainte de 180). */
+export const ECRITURES_MAX_BL = 40;
 export const MESSAGE_ALERTE_LIMITE_BL = 'lecture bl alerte limite du jour';
 
 export const CONSIGNE_BL = [
   'Tu lis un bon de livraison (BL) reçu par un artisan du bâtiment et tu réponds par UN SEUL objet JSON, sans texte autour, avec exactement ces clés :',
-  '{"lisible":true ou false,"bons":[{"numero":texte,"date":"AAAA-MM-JJ" ou null}],"numero_sur":true ou false,"fournisseur":{"nom":texte ou null,"siren":texte ou null}}',
+  '{"lisible":true ou false,"bons":[{"numero":texte,"date":"AAAA-MM-JJ" ou null}],"numero_sur":true ou false,"fournisseur":{"nom":texte ou null,"siren":texte ou null},"ecrit_a_la_main":[{"texte":texte,"sur":true ou false,"ligne":{"reference":texte ou null,"designation":texte ou null} ou null}]}',
   '"bons" : un élément par bon de livraison DIFFÉRENT présent dans le document ; "numero" est le numéro du bon de livraison, jamais celui d\'une commande, d\'une facture ou d\'un client.',
   '"fournisseur" : l\'entreprise qui LIVRE (en-tête du bon), jamais le client livré ni l\'adresse de livraison ; "siren" : 9 chiffres s\'ils sont imprimés (SIREN ou début du SIRET).',
   '"numero_sur" : false si tu hésites entre plusieurs numéros. "lisible" : false si la page est floue ou vide.',
+  '"ecrit_a_la_main" : les noms écrits AU STYLO sur le bon qui peuvent désigner un chantier (nom d\'un client, d\'un lieu, d\'un chantier), recopiés tels quels. Jamais un texte imprimé, même surligné ; jamais une signature, un paraphe, une coche, un prix, une quantité, une date ou un numéro de téléphone.',
+  '"ligne" : null si le nom vaut pour tout le bon ; s\'il est écrit devant ou à côté d\'une ligne d\'article, la référence et la désignation IMPRIMÉES de cette ligne, recopiées telles quelles. Un nom qui vise plusieurs lignes (accolade, trait) : un élément par ligne. "sur" : false si tu hésites sur les lettres. Aucun nom au stylo : [].',
   'Si une valeur est absente ou illisible, mets null : n\'invente jamais rien.',
 ].join('\n');
 
@@ -90,6 +97,9 @@ export const SQL_DU_JOUR = 'with debut as (select date_trunc(\'day\', clock_time
   + 'where w.le >= debut.t and w.geste in (\'commencee\', \'reprise\')';
 export const SQL_LECTURE = 'insert into public.achats_bl_lectures (bl_recu_id, origine, geste, numero, fournisseur, siren, date_bon, etat, raison, essai, modele, lecture_ref) '
   + 'values ($1, \'ia\', \'lecture\', $2, $3, $4, $5::date, $6, $7, $8, $9, $10)';
+// 180 : les textes au stylo de la lecture qui vient d'être écrite ($2 : son lecture_ref ; $3 : la liste JSON). Jouée mot pour mot par outils/base/tests/180_bl_ecritures_main.sql.
+export const SQL_ECRITURES = 'insert into public.achats_bl_ecritures_main (bl_recu_id, rang, texte, sur, ligne_reference, ligne_designation, lecture_ref) '
+  + 'select $1, e.rang, e.texte, e.sur, e.ligne_reference, e.ligne_designation, $2 from jsonb_to_recordset($3::jsonb) as e(rang integer, texte text, sur boolean, ligne_reference text, ligne_designation text)';
 // La règle de « même numéro » est dans la base (cle_bl) : chaque numéro lu reçoit sa clé (dans l'ordre rendu), jamais calculée en JavaScript.
 export const SQL_CLES = 'select u.x as numero, public.cle_bl(u.x) as cle from unnest($1::text[]) with ordinality u(x, i) order by u.i';
 export const SQL_COUT = 'insert into public.couts_ia (courriel_id, cle_fiche, piece_jointe, workflow, etape, declencheur, nb_elements, modele, jetons_entree, jetons_sortie, cle_openrouter, cout_eur, taux_usd_eur, date_taux, source_nom, source_ref, lecture_ref) '
@@ -111,9 +121,13 @@ const sirenDe = (v) => {
 };
 const nomCompare = (v) => String(v ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 
-/** Ce qui se décide SANS appeler l'IA. Rend { raison } (lecture écrite tout de suite) ou { ia: true } (à envoyer) ou { transitoire: true } (fichier introuvable : essai suivant). */
+/** Ce qui se décide SANS appeler l'IA. Rend { raison } (lecture écrite tout de suite) ou { ia: true } (à envoyer ; `envoi` : le PDF fait d'une photo) ou { transitoire: true } (fichier introuvable : essai suivant). */
 export async function analyserSansIa({ typeMime, octets, lirePages = async (o) => (await lirePdf(o)).pages }) {
   if (!octets || !octets.length) return { transitoire: true };
+  if (estJpeg(octets)) {
+    const envoi = await pdfPourEnvoi(octets, { tailleMax: TAILLE_MAX_PDF });   // une très grande photo est réduite ; l'original rangé chez nous ne change pas
+    return envoi ? { ia: true, pages: 1, envoi } : { raison: 'type_non_lu' };
+  }
   const pdf = octets.length > 4 && Buffer.from(octets.slice(0, 5)).toString('latin1') === '%PDF-';
   if (!pdf || (typeof typeMime === 'string' && /^image\//i.test(typeMime))) return { raison: 'type_non_lu' };
   let pages;
@@ -150,6 +164,30 @@ export function interpreterLecture(json, cles, identite = null) {
     if ((siren && sirenClient && siren === sirenClient) || (fournisseur && nomsClient.includes(nomCompare(fournisseur)))) { fournisseur = null; siren = null; }
   }
   return { etat: 'lu', raison: null, numero: texteCourt(retenu.numero, 80), fournisseur, siren, date_bon: dateIso(retenu.date) };
+}
+
+/**
+ * Les textes au stylo rendus par l'IA → les lignes à ranger (180) : { rang, texte, sur, ligne_reference, ligne_designation }. Un texte sans deux lettres (prix, coche, numéro) n'est pas gardé ;
+ * le même texte devant la même ligne ne compte qu'une fois. Fichier de plusieurs bons, ou document illisible : rien (on ne sait pas de quel bon il s'agit).
+ */
+export function ecrituresARanger(json, lecture) {
+  if (!Array.isArray(json?.ecrit_a_la_main) || lecture?.raison === 'a_separer' || lecture?.raison === 'document_illisible') return [];
+  const vus = new Set();
+  const gardes = [];
+  for (const e of json.ecrit_a_la_main) {
+    const texte = texteCourt(e?.texte, 120);
+    if (!texte || (texte.match(/\p{L}/gu) ?? []).length < 2) continue;
+    const ligne_reference = texteCourt(e.ligne?.reference, 80);
+    const ligne_designation = texteCourt(e.ligne?.designation, 200);
+    const cle = [texte, ligne_reference, ligne_designation].map(nomCompare).join('|');
+    if (vus.has(cle)) continue;
+    vus.add(cle);
+    // Une ligne visée mais non recopiée : le texte ne vaut pas pour tout le bon, il est donc rangé comme incertain (montré, jamais proposé).
+    const ligneInconnue = Boolean(e.ligne) && !ligne_reference && !ligne_designation;
+    gardes.push({ rang: gardes.length + 1, texte, sur: e.sur !== false && !ligneInconnue, ligne_reference, ligne_designation });
+    if (gardes.length >= ECRITURES_MAX_BL) break;
+  }
+  return gardes;
 }
 
 /**
@@ -199,6 +237,19 @@ export function creerServiceLectureBl({
     if (ecrit !== 'refus') return ecrit;
     journal({ action: 'lecture_bl', statut: 'erreur', code: 'donnee_refusee' });
     return ecrire({ etat: 'erreur', raison: 'lecture_en_erreur', numero: null, fournisseur: null, siren: null, date_bon: null });
+  }
+
+  /** Range les textes au stylo de la lecture qui vient d'être écrite. À part (savepoint) : base sans 180, ou texte refusé : le numéro lu et payé reste rangé, et le journal le dit. */
+  async function ecrireEcritures(cx, bl, essai, ecritures) {
+    if (!ecritures.length) return;
+    await cx.interroger('savepoint ecritures_bl');
+    try {
+      await cx.interroger(SQL_ECRITURES, [bl.id, `${bl.id}/${essai}`, JSON.stringify(ecritures)]);
+      await cx.interroger('release savepoint ecritures_bl');
+    } catch (e) {
+      await cx.interroger('rollback to savepoint ecritures_bl');
+      journal({ action: 'lecture_bl', statut: CODES_PAS_INSTALLE.has(e?.code) ? 'ok' : 'erreur', code: CODES_PAS_INSTALLE.has(e?.code) ? 'ecriture_main_pas_installee' : 'ecriture_main_refusee' });
+    }
   }
 
   /**
@@ -274,7 +325,7 @@ export function creerServiceLectureBl({
     let appel;
     try {
       appel = await client.completer({
-        modele, messages: [{ role: 'user', content: contenuAvecPdf({ consigne: CONSIGNE_BL, nomFichier: 'bl.pdf', octets }) }],
+        modele, messages: [{ role: 'user', content: contenuAvecPdf({ consigne: CONSIGNE_BL, nomFichier: 'bl.pdf', octets: analyse.envoi ?? octets }) }],
         moteurPdf: MOTEUR_PDF_NATIF, extra: { reasoning: { effort: 'low' }, max_tokens: JETONS_SORTIE_BL, temperature: undefined }, delaiMs: DELAI_IA_BL_MS,
       });
     } catch (e) {
@@ -297,7 +348,9 @@ export function creerServiceLectureBl({
       const numeros = bonsRendus(json).map((b) => texteCourt(b.numero, 80));
       const cles = numeros.length ? (await cx.interroger(SQL_CLES, [numeros])).rows.map((x) => x.cle ?? null) : [];
       const l = interpreterLecture(json, cles, identite);
-      return ecrireLecture(cx, bl, r.essai, l, String(appel.modele ?? modele).slice(0, 120));
+      const etat = await ecrireLecture(cx, bl, r.essai, l, String(appel.modele ?? modele).slice(0, 120));
+      if (etat === 'lu' || etat === 'illisible') await ecrireEcritures(cx, bl, r.essai, ecrituresARanger(json, l));
+      return etat;
     });
     return { resultat: ecrit === 'lu' ? 'lu' : ecrit === 'illisible' ? 'illisible' : ecrit === 'erreur' ? 'en_erreur' : 'deja_lu' };
   }
@@ -325,7 +378,7 @@ export function creerServiceLectureBl({
       throw e;
     }
     if (!bls.length) return rien('aucun_bl');
-    let client = null;   // sans clé : les photos et les PDF illisibles s'écrivent quand même (aucun appel)
+    let client = null;   // sans clé : les images non lues et les PDF illisibles s'écrivent quand même (aucun appel)
     try { client = await clientPour(config); } catch { journal({ action: 'lecture_bl', statut: 'erreur', code: 'cle_ia_absente' }); bilan.erreur = 'cle_ia_absente'; }
     let arret = false;
     let suivant = 0;
