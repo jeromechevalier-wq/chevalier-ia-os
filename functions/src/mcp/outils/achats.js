@@ -972,13 +972,14 @@ const REFAIRE_PORTEE = {
   fournisseurId: uuid.optional().describe('Toutes les factures de ce fournisseur (son identifiant).'),
   toutLEspace: z.literal(true).optional().describe('Toutes les factures de l\'espace.'),
   suite: z.string().max(60).optional().describe('Le curseur `suite` rendu par l\'appel précédent (page suivante de 25 factures).'),
+  lignesSeulement: z.literal(true).optional().describe('true : seulement les cadres des LIGNES du tableau ; numéro, date, totaux, bons et chantiers ne sont ni comptés ni touchés. Le même à l\'essai et au lancement. Refusé avec le niveau tout.'),
 };
 const REFAIRE_GRATUIT = 'Gratuit : par le code seul, aucune IA, aucun coût. Toute facture, quel que soit son état. 25 factures au plus par appel (relance avec suite) ; au-delà de quelques dizaines de factures, c\'est le script du propriétaire (outils/base/refaire-cadres-lot.mjs).';
 export const essayer_refaire_cadres_achat = {
   nom: 'essayer_refaire_cadres_achat',
   profils: [...PROFILS_LECTURE_ACHATS],
   stricte: true,
-  description: `L'ESSAI de « refaire les cadres jaunes » des factures : compare, sans rien écrire, les cadres posés aujourd'hui avec ceux que le code poserait. ${RESERVE_JEROME} ${REFAIRE_GRATUIT} Réponse : par facture (identifiant, état, mot) et en totaux : gagnes (cadres qui manquent), identiques, deplaces_meme_rangee, deplaces_autre_rangee, perdus, numero (le cadre du numéro de la facture), champs (les cadres de la date et des totaux, comptés à part : champs_gagnes en totaux ; champs_a_verifier : la raison de ceux qui manquent), suite et reste. Annonce ces nombres à la personne et demande-lui OUI avant lancer_refaire_cadres_achat. Lecture seule. ${CONSIGNE}`,
+  description: `L'ESSAI de « refaire les cadres jaunes » des factures : compare, sans rien écrire, les cadres posés aujourd'hui avec ceux que le code poserait. ${RESERVE_JEROME} ${REFAIRE_GRATUIT} Réponse : par facture (identifiant, état, mot) et en totaux : gagnes (cadres qui manquent), identiques, deplaces_meme_rangee, deplaces_autre_rangee, perdus, numero (le cadre du numéro de la facture ; s'il a été corrigé, c'est le numéro corrigé qui est cherché : numero_corrige), champs (les cadres de la date et des totaux, comptés à part : champs_gagnes en totaux ; champs_a_verifier : la raison de ceux qui manquent), suite et reste. Annonce ces nombres à la personne et demande-lui OUI avant lancer_refaire_cadres_achat. Lecture seule. ${CONSIGNE}`,
   schema: { ...REFAIRE_PORTEE },
   executer: (contexte) => service(contexte).essayerRefaireCadres({ ...(contexte.args ?? {}), email: contexte.email, voie: voieDeLAssistant(contexte.acteur), profil: contexte.profil }),
 };

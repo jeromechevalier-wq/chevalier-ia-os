@@ -33,7 +33,7 @@ async function ouvrir(page, { interrupteur = true, comptage = 'ok', route = 'ach
   }, { interrupteur, comptage, ancienne, avancement: AVANCEMENT });
   if (dejaConnecte) await page.goto(`${URL_APP}#/${route}`); // un 2e onglet du même navigateur : la personne est déjà connectée
   else await connecter(page, undefined, { route });
-  await expect(page.locator('tbody tr[data-facture]').first()).toBeVisible();
+  await expect(page.locator(ancienne ? 'article[data-facture]' : 'tbody tr[data-facture]').first()).toBeVisible();
 }
 const ligne = (page, id) => page.locator(`tr[data-facture="${id}"]`);
 const ids = (page) => page.locator('tbody tr[data-facture]').evaluateAll((trs) => trs.map((tr) => tr.dataset.facture).sort());
@@ -142,10 +142,16 @@ test('FS-24 éteint : la liste et la fenêtre « Filtres » sont EXACTEMENT cell
 
 test('FS-26 allumé, ANCIENNE page de la liste (code en sommeil, crochet de test) : tous les mots d’avant, aucun mot neuf au milieu, et le comptage n’est pas lu', async ({ page }) => {
   await ouvrir(page, { ancienne: true });
-  await page.waitForTimeout(1000);
-  const textes = await page.locator('main').evaluate((el) => [el.textContent, ...[...el.querySelectorAll('[aria-label], [title]')].map((x) => `${x.getAttribute('aria-label') ?? ''} ${x.getAttribute('title') ?? ''}`)].join(' '));
-  expect(textes).not.toMatch(/Contrôles à passer|Contrôles passés|une fois les contrôles passés|D’abord les contrôles/);
-  await expect(page.locator('[data-ferme]')).toHaveCount(0);
+  const verifier = async () => {
+    const textes = await page.locator('main').evaluate((el) => [el.textContent, ...[...el.querySelectorAll('[aria-label], [title]')].map((x) => `${x.getAttribute('aria-label') ?? ''} ${x.getAttribute('title') ?? ''}`)].join(' '));
+    expect(textes).not.toMatch(/Contrôles à passer|Contrôles passés|une fois les contrôles passés|D’abord les contrôles/);
+    await expect(page.locator('main [data-ferme]')).toHaveCount(0);
+    return textes;
+  };
+  expect(await verifier()).toMatch(/À valider.*Acceptées.*Refusées/s);
+  await page.getByRole('button', { name: 'Liste', exact: true }).click(); // l'autre vue de l'ancienne page
+  await expect(page.locator('tbody tr[data-facture]').first()).toBeVisible();
+  expect(await verifier()).toMatch(/À valider/);
   expect((await page.evaluate(() => window.__lectures)).filter((l) => l.includes('comptee_le'))).toEqual([]);
   await capturer(page, 'FS-26-ancienne-liste-allumee');
 });

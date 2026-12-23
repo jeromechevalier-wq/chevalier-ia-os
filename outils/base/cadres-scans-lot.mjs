@@ -6,7 +6,7 @@
 // ORDRE : relire les lignes D'ABORD (relire-scans-lot.mjs --tous-fournisseurs), les cadres ENSUITE : une ligne qui porte un cadre n'est plus relue.
 //
 //   node outils/base/cadres-scans-lot.mjs --projet <projet Google> --espace <identifiant> --port <port> --qui <e-mail> --rapport <fichier NEUF hors du dépôt> [--environnement test]
-//        [--ids <fichier, un uuid par ligne>] [--part 1/4] [--sauf <ancien rapport>]…
+//        [--ids <fichier, un uuid par ligne>] [--part 1/4] [--sauf <ancien rapport>]… [--lignes-seulement]
 //     (rien de plus)                  COMPTER : gratuit, rien d'écrit ; combien de scans à faire, combien d'appels au plus.
 //     --essai --plafond-eur <€> [--nombre 10]     ESSAI PAYANT : les coûts sont rangés, aucun cadre ; les places sont dans le rapport.
 //     --pour-de-bon --confirmer <nom exact de la base> --apres-essai <rapport>… --plafond-eur <€>     range l'essai sans le repayer, puis paie et range le reste.
@@ -15,6 +15,7 @@
 // Les PDF à texte : refaire-cadres-lot.mjs --tout-l-espace (le code seul, gratuit).
 // --plafond-eur : la dépense d'IA TOTALE des cadres dans la base (avant ce lancement compris), 10 au plus. C'est le vrai frein. --appels : appels de CE lancement (1 000 par défaut).
 // --part 1/4 … 4/4 : quatre lancements côte à côte, sans facture commune, un rapport chacun. --sauf : ne repaie pas ce qu'un ancien rapport a déjà fait lire à l'IA.
+// --lignes-seulement : seuls les cadres des lignes du tableau (ni numéro, ni date, ni totaux, ni bon, ni chantier) ; à donner à l'essai et au pour de bon.
 // Défaire un pour de bon : refaire-cadres-lot.mjs --defaire <son rapport>.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -43,8 +44,8 @@ const projet = option('--projet'); const espaceArg = option('--espace'); const p
 const qui = String(option('--qui') ?? '').trim().toLowerCase(); const fichierRapport = option('--rapport'); const part = option('--part'); const confirmer = option('--confirmer');
 if (args.includes('--essai') && args.includes('--pour-de-bon')) arret('--essai et --pour-de-bon ne vont pas ensemble.');
 const mode = args.includes('--pour-de-bon') ? 'pour_de_bon' : args.includes('--essai') ? 'essai' : 'compter';
-const effacer = args.includes('--effacer-essai');
-if (effacer && (args.includes('--essai') || ['--ids', '--part', '--sauf', '--apres-essai', '--plafond-eur'].some((o) => args.includes(o)))) arret('--effacer-essai ne va qu\'avec --pour-de-bon --confirmer <base>.');
+const effacer = args.includes('--effacer-essai'); const lignesSeulement = args.includes('--lignes-seulement');
+if (effacer && (args.includes('--essai') || ['--ids', '--part', '--sauf', '--apres-essai', '--plafond-eur', '--lignes-seulement'].some((o) => args.includes(o)))) arret('--effacer-essai ne va qu\'avec --pour-de-bon --confirmer <base>.');
 const plafondEur = Number(option('--plafond-eur')); const appelsMax = option('--appels') === undefined ? APPELS_DEFAUT : Number(option('--appels'));
 const nombre = option('--nombre') === undefined ? ESSAI_NOMBRE : Number(option('--nombre'));
 if (!['production', 'test'].includes(environnement)) arret('--environnement : production (par défaut) ou test.');
@@ -103,11 +104,11 @@ if (mode !== 'compter') {
   if (!cle) arret('La clé d\'IA de cet espace n\'est pas réglée : rien n\'a été lancé.');
   client = creerClientIA({ cle, delaiMs: DELAI_RANGEES_SCAN_MS });
 }
-console.log(`Cadres des scans (${environnement}), ${mode} : ${ids.length} facture(s) avec au moins une ligne sans cadre.${lot ? ` Lot : ${lot}` : ''}`);
+console.log(`Cadres des scans (${environnement}), ${mode}${lignesSeulement ? ', LIGNES seulement' : ''} : ${ids.length} facture(s) avec au moins une ligne sans cadre.${lot ? ` Lot : ${lot}` : ''}`);
 const rapport = await encadrerScansLot({ ids, mode, plafondEur, appelsMax, essais, lot, journal: (l) => console.log(l), auFil: ecrireRapport, scansMax: mode === 'essai' && option('--ids') === undefined ? nombre : Infinity,   // un PDF à texte ne compte pas : il ne coûte rien
  
   depense: () => lire(async (cx) => (await cx.interroger(SQL_DEPENSE_CADRES, [COUT_PRUDENT_EUR])).rows[0]?.total),
-  encadrer: ({ factureId, permis, essai }) => encadrerScan({ acces, config, stockage, factureId, mode, qui, lot, client, permis, essai, source: `${nomPourNommer(String(config.espace)) ?? config.espace} - achats` }) });
+  encadrer: ({ factureId, permis, essai }) => encadrerScan({ acces, config, stockage, factureId, mode, qui, lot, client, permis, essai, lignesSeulement, source: `${nomPourNommer(String(config.espace)) ?? config.espace} - achats` }) });
 const t = rapport.totaux;
 console.log(`Vues ${t.factures_vues}, pas vues ${t.non_vues}, appels ${t.appels}, cadres ${t.cadres}, lignes sans cadre ${t.lignes_sans_cadre_avant} -> ${t.lignes_sans_cadre} ; ${Object.entries(t.par_mot).map(([k, v]) => `${k} ${v}`).join(', ')}.`);
 if (rapport.estimation) console.log(`Au plus ${rapport.estimation.appels_au_plus} appel(s), environ ${rapport.estimation.cout_eur_au_plus} € au plus.`);

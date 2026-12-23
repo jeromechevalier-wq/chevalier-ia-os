@@ -2788,7 +2788,8 @@ export function creerAssistantAchats({
     }
   }
   /** Traduit SANS JUGER (le service juge, après l'identité) : plusieurs portées données = plusieurs clés (refus « demande invalide »). */
-  const porteeRefaire = ({ factureId, fournisseurId, toutLEspace, suite }) => ({
+  const porteeRefaire = ({ factureId, fournisseurId, toutLEspace, suite, lignesSeulement }) => ({
+    ...(lignesSeulement === undefined ? {} : { lignes_seulement: lignesSeulement }),
     ...(factureId === undefined ? {} : { facture_id: factureId }), ...(fournisseurId === undefined ? {} : { fournisseur_id: fournisseurId }),
     ...(toutLEspace === undefined ? {} : { tout_l_espace: toutLEspace }), ...(suite === undefined ? {} : { suite }),
   });
@@ -2800,17 +2801,18 @@ export function creerAssistantAchats({
     const base = `${t.factures_vues ?? 0} facture(s) vue(s) : ${t.gagnes ?? 0} cadre(s) gagné(s), ${t.identiques ?? 0} identique(s), ${(t.deplaces_meme_rangee ?? 0) + (t.deplaces_autre_rangee ?? 0)} déplacé(s), ${t.perdus ?? 0} perdu(s), ${t.champs_gagnes ? `${t.champs_gagnes} cadre(s) de date ou de total gagné(s), ` : ''}${t.sans_pdf_lisible ?? 0} sans PDF lisible.`;
     const suite = r.suite ? ` Encore ${r.reste} facture(s) : rappelle l'outil avec suite.` : '';
     const reserve = phraseReserve((r.lignes ?? []).map((l) => l.raison));
-    return essai ? `Essai : ${base}${reserve} Rien n'a été écrit.${suite}` : `Fait : ${base}${reserve} ${t.notes ?? 0} cadre(s) posé(s), ${t.archives ?? 0} archivé(s).${suite}`;
+    const seules = r.lignes_seulement ? 'cadres des LIGNES seulement. ' : '';
+    return essai ? `Essai : ${seules}${base}${reserve} Rien n'a été écrit.${suite}` : `Fait : ${seules}${base}${reserve} ${t.notes ?? 0} cadre(s) posé(s), ${t.archives ?? 0} archivé(s).${suite}`;
   };
-  async function essayerRefaireCadres({ email, voie, profil, factureId, fournisseurId, toutLEspace, suite }) {
-    const r = await appelerRefaire('lire', { email, voie, profil }, { action: ACTION_REFAIRE_CADRES, niveau: 'essai', ...porteeRefaire({ factureId, fournisseurId, toutLEspace, suite }) });
+  async function essayerRefaireCadres({ email, voie, profil, factureId, fournisseurId, toutLEspace, suite, lignesSeulement }) {
+    const r = await appelerRefaire('lire', { email, voie, profil }, { action: ACTION_REFAIRE_CADRES, niveau: 'essai', ...porteeRefaire({ factureId, fournisseurId, toutLEspace, suite, lignesSeulement }) });
     return { ...r, phrase: phraseRefaire(r, true),
-      consigne: 'Annonce ces nombres à la personne. Pour poser les cadres GAGNÉS (aucun cadre existant ne bouge), demande-lui OUI puis lancer_refaire_cadres_achat. Déplacer ou retirer : une facture à la fois, avec les nombres de son essai.' };
+      consigne: 'Annonce ces nombres à la personne. Pour poser les cadres GAGNÉS (aucun cadre existant ne bouge), demande-lui OUI puis lancer_refaire_cadres_achat (avec le même lignesSeulement que l\'essai). Déplacer ou retirer : une facture à la fois, avec les nombres de son essai.' };
   }
-  async function lancerRefaireCadres({ email, voie, profil, reserver, factureId, fournisseurId, toutLEspace, suite, niveau, deplacesAnnonces, perdusAnnonces, confirmation }) {
+  async function lancerRefaireCadres({ email, voie, profil, reserver, factureId, fournisseurId, toutLEspace, suite, lignesSeulement, niveau, deplacesAnnonces, perdusAnnonces, confirmation }) {
     const avecNombres = niveau === 'deplacer' || niveau === 'tout';
     const r = await appelerRefaire('ecrire', { email, voie, profil, reserver }, {
-      action: ACTION_REFAIRE_CADRES, niveau: niveau ?? 'ajouter', ...porteeRefaire({ factureId, fournisseurId, toutLEspace, suite }),
+      action: ACTION_REFAIRE_CADRES, niveau: niveau ?? 'ajouter', ...porteeRefaire({ factureId, fournisseurId, toutLEspace, suite, lignesSeulement }),
       ...(avecNombres ? { attendu: { deplaces: deplacesAnnonces, perdus: perdusAnnonces } } : {}),
       ...(confirmation === undefined ? {} : { confirmation }),
     });
