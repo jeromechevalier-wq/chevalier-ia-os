@@ -31,6 +31,8 @@
 // - le cadre « chantier » d'un bon dont le chantier n'est pas sur sa rangée : les rangées du nom et de l'adresse données par la règle, si elles portent le chantier lu pour ce bon (un cadre englobant).
 // CAD (22/12/2026), cadres de la DATE et des TOTAUX (HT, TVA, TTC) de la facture : la valeur LUE (extraction), à côté de SON intitulé, dans la zone prouvée de la facture (`cadresDeLEntete`) ;
 // rattachés à la première ligne lue, comme le numéro ; ils ne changent aucun autre cadre.
+// CAD-F (23/12/2026) : quand l'intitulé n'est pas dans le TEXTE du PDF (papier à en-tête dessiné), la règle du fournisseur peut DONNER la place d'un champ (`champsDEntete` de son fichier) ; seulement pour un
+// champ que la règle commune n'a pas trouvé, et seulement si le texte à cette place est exactement la valeur lue (`champFourniParLaRegle`).
 // Mêmes règles de lecture que `bons-livraison.js` (référence = première cellule, ou deuxième après un numéro de ligne, montant HT sur la rangée, en-têtes de bons) : on en importe les briques, sans les modifier.
 import { norm, nombresDe, enteteDeBon, RE_FIN_DE_BLOC } from './bons-livraison.js';
 import { REGLES_FOURNISSEURS, reconnaitFournisseur } from './fournisseurs/index.js';
@@ -1029,11 +1031,32 @@ const rangeeDUneLigne = (r, lignes) => lignes.some((l) => {
   return (ref.length >= 3 && (r.premiere === ref || r.premiere.startsWith(`${ref} `))) || (des.length >= 4 && r.n.includes(des) && porteMontant(r.texte, l.montant_ht));
 });
 /**
+ * CAD-F : le cadre d'un champ à la place DONNÉE par la règle du fournisseur (`place` : { rangee, debut, fin }, caractères de `r.texte`), ou null. Le code commun refait la preuve : le texte à cette place, et
+ * lui seul, est la valeur LUE (la même date, ou le même montant au centime, signe ignoré comme dans `cadreDuTotal`). La valeur peut être écrite sur plusieurs morceaux (« 12 MARS | 2032 »).
+ */
+function champFourniParLaRegle(rs, nature, valeur, place) {
+  const r = Number.isInteger(place?.rangee) ? rs[place.rangee] : null;
+  if (!r || valeur === null || valeur === undefined || valeur === '') return null;
+  const t = r.texte.slice(place.debut, place.fin).split(' | ').join(' ');
+  if (nature === 'date') {
+    const v = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(valeur));
+    const [d, autre] = datesDuTexte(t);
+    if (!v || !d || autre || d.debut !== 0 || d.fin !== t.length || d.a !== +v[1] || d.m !== +v[2] || d.j !== +v[3]) return null;
+  } else {
+    const v = nombreOuNull(valeur);
+    const [m, autre] = [...t.matchAll(RE_MONTANT)];
+    if (!v || !m || autre || m[0] !== t || Number(m[2].slice(0, -3).replace(/[^\d]/g, '') + m[2].slice(-2)) !== Math.abs(centimes(v))) return null;
+  }
+  return cadreDUnePartie(r, place.debut, place.fin, { plusieursMorceaux: true });
+}
+/** CAD-F : la règle du fournisseur de cette facture qui donne la place des champs d'en-tête, ou null (mêmes conditions que `cadresFournisParLaRegle`). */
+const regleDesChamps = (extraction, regles) => regles.find((x) => typeof x.champsDEntete === 'function' && reconnaitFournisseur(x, extraction?.fournisseur) && (!x.reconnuParIbanEtPhrase || extraction?.regle_fournisseur === x.id)) ?? null;
+/**
  * Les cadres de la date et des totaux : [{ nature, page, x, y, largeur, hauteur }], dans l'ordre date, total_ht, total_tva, total_ttc. Valeurs LUES : `extraction.date_facture`, `montant_ht`,
  * `montant_tva`, `montant_ttc` (jamais les colonnes de la facture, qui portent une correction à la main). `cadreNumero` : le cadre du numéro déjà trouvé, ou null ; `prises(i)` : une rangée déjà
- * donnée à une ligne ou à un bon. `diagnostic.entete` reçoit la raison nommée de chaque champ SANS cadre.
+ * donnée à une ligne ou à un bon. `regle` : la règle du fournisseur qui donne la place de ces champs (CAD-F), ou null. `diagnostic.entete` reçoit la raison nommée de chaque champ SANS cadre.
  */
-export function cadresDeLEntete(rs, { extraction, numero, autres = [], lignes = [], cadreNumero = null, prises = () => false, diagnostic = null }) {
+export function cadresDeLEntete(rs, { extraction, numero, autres = [], lignes = [], cadreNumero = null, prises = () => false, diagnostic = null, regle = null }) {
   const zone = essayer(() => zoneDeLEntete(rs, numero, autres, cadreNumero), null);
   const exclue = (i) => prises(i) || Boolean(enteteDeBon(rs[i].texte)) || rangeeDUneLigne(rs[i], lignes);
   const absente = (v) => v === null || v === undefined || v === '';
@@ -1045,9 +1068,11 @@ export function cadresDeLEntete(rs, { extraction, numero, autres = [], lignes = 
   };
   const sortie = [];
   const raisons = {};
+  const fournis = regle ? essayer(() => regle.champsDEntete({ rangees: rs, numero }), null) : null;
   for (const [nature, [valeur, f]] of Object.entries(chercher)) {
     const r = absente(valeur) ? { raison: 'valeur_absente' } : !zone ? { raison: 'ambigu' } : essayer(() => f(valeur), { raison: 'non_trouve' });
-    if (r.cadre) sortie.push({ nature, ...r.cadre }); else raisons[nature] = r.raison;
+    const cadre = r.cadre ?? essayer(() => champFourniParLaRegle(rs, nature, valeur, fournis?.[nature]), null);
+    if (cadre) sortie.push({ nature, ...cadre }); else raisons[nature] = r.raison;
   }
   try { if (diagnostic && typeof diagnostic === 'object' && Object.keys(raisons).length) diagnostic.entete = raisons; } catch { /* objet figé : les raisons ne sont pas notées */ }
   return sortie;
@@ -1137,9 +1162,9 @@ function englobant(cadres) {
 
 /**
  * L11 : le cadre d'une PARTIE du texte d'une rangée (caractères `debut` à `fin` de `r.texte`, les morceaux étant joints par « | »), placé dans chaque morceau selon la largeur
- * des caractères (`cadreDeMots`). La partie ne doit couvrir aucun séparateur « | » ; sinon (ou bornes illisibles) : null.
+ * des caractères (`cadreDeMots`). La partie ne doit couvrir aucun séparateur « | », sauf avec `plusieursMorceaux` ; sinon (ou bornes illisibles) : null.
  */
-function cadreDUnePartie(r, debut, fin) {
+function cadreDUnePartie(r, debut, fin, { plusieursMorceaux = false } = {}) {
   if (!Number.isInteger(debut) || !Number.isInteger(fin) || debut < 0 || fin <= debut || fin > r.texte.length) return null;
   const mots = [];
   let pos = 0;
@@ -1150,7 +1175,7 @@ function cadreDUnePartie(r, debut, fin) {
     if (a < b) { mots.push({ k, debut: a - pos, fin: b - pos, longueur: t.length }); couverts += b - a; }
     pos += t.length + 3;
   });
-  return mots.length && couverts === fin - debut ? cadreDeMots(r, mots) : null;
+  return mots.length && (couverts === fin - debut || (plusieursMorceaux && couverts + 3 * (mots.length - 1) === fin - debut)) ? cadreDeMots(r, mots) : null;
 }
 
 /**
@@ -1267,7 +1292,7 @@ export function repererFacture({ pages, lignes, bons = [], extraction = null, nu
     if (!positionsLues.length) return [];
     const position = Math.min(...positionsLues);
     const { rsNumero, liste } = leNumero(position);
-    const champs = essayer(() => cadresDeLEntete(rsNumero, { extraction, numero: numero ?? extraction?.numero, lignes: aLire, cadreNumero: liste[0] ?? null, prises, diagnostic,
+    const champs = essayer(() => cadresDeLEntete(rsNumero, { extraction, numero: numero ?? extraction?.numero, lignes: aLire, cadreNumero: liste[0] ?? null, prises, diagnostic, regle: essayer(() => regleDesChamps(extraction, regles), null),
       autres: [...new Set((Array.isArray(autresNumeros) ? autresNumeros : []).map((x) => compact(String(x ?? ''))).filter((x) => x && x !== compact(String(numero ?? extraction?.numero ?? ''))))] }), []);
     return [...champs.map(({ nature, ...cadre }) => ({ nature, position, ...cadre })), ...liste];
   };
