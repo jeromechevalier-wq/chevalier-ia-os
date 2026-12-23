@@ -53,11 +53,11 @@ test('OR2 liste des factures descendue : une facture ouverte puis un clic sur «
   await menu.click();
   await expect(page.locator('tbody tr[data-facture]').first()).toBeVisible();
   await defiler(page, 260);
-  await page.locator('tbody tr[data-facture="a1"] td[data-role="date"]').click({ position: { x: 5, y: 5 } });
+  await page.locator('tbody tr[data-facture="a1"] td[data-role="date"]').evaluate((e) => e.click()); // un clic qui ne fait pas défiler la page
   await attendreFacture(page);
   await principal(page).click();
   await expect(page.locator('tbody tr[data-facture]').first()).toBeAttached();
-  await expect.poll(() => y(page), { timeout: 8000 }).toBeGreaterThan(100);
+  await proche(page, 260);
   await page.evaluate(() => { location.hash = '#/achatsfactures/fournisseur/fo1'; });
   await expect(lignesFiche(page).first()).toBeVisible();
   await menu.click();
