@@ -5,10 +5,13 @@
 // Jamais le texte d'une erreur `pg`, jamais une valeur de la facture dans un journal : ce fichier ne journalise rien.
 import { creerAccesBase } from './porte-base.js';
 import { lecteurAssistant } from './assistant-achats.js';
+import { sansValidationActif } from './compter-facture.js';
 import { fraisPourGain } from '../../partage/village-jeu-regles.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const COLONNES = ['id', 'statut', 'date_decision'];
+/** « Plus de validation » allumé (145) : on lit aussi QUI a fait compter la facture. */
+const COLONNES_COMPTAGE = [...COLONNES, 'decide_par'];
 
 /** Date de la base (Date de `pg` ou texte ISO) -> millisecondes ; null sinon. */
 function enMs(v) {
@@ -25,10 +28,17 @@ export function creerVerificateurAchat({ lireConfiguration, ouvrirConnexion, mai
     let config;
     try { config = await lireConfiguration(); } catch { return 'indisponible'; }
     try {
-      const { lignes } = await acces.dansTransaction(config, { voie: 'assistant', utilisateur: String(email ?? '').toLowerCase() }, true,
-        (cx, catalogue) => lecteurAssistant(cx, catalogue)('factures', { colonnes: COLONNES, filtres: [['id', `eq.${id}`]], tri: ['id'], limite: 1 }));
+      const moi = String(email ?? '').trim().toLowerCase();
+      const { lignes, sansValidation } = await acces.dansTransaction(config, { voie: 'assistant', utilisateur: moi }, true, async (cx, catalogue) => {
+        const allume = await sansValidationActif(cx, catalogue);
+        const lu = await lecteurAssistant(cx, catalogue)('factures', { colonnes: allume ? COLONNES_COMPTAGE : COLONNES, filtres: [['id', `eq.${id}`]], tri: ['id'], limite: 1 });
+        return { lignes: lu.lignes, sansValidation: allume };
+      });
       const f = lignes[0];
       if (!f || f.statut !== 'acceptee') return 'autre';
+      // Décision du 23/12/2026 : interrupteur allumé, les pièces vont à la PERSONNE qui a choisi l'agence d'une facture aux contrôles passés, jamais à un comptage automatique
+      // (un robot n'a pas l'adresse de la personne ; l'écran, lui, n'annonce rien quand il compte avec une agence seulement proposée).
+      if (sansValidation && (!moi || String(f.decide_par ?? '').trim().toLowerCase() !== moi)) return 'autre';
       return fraisPourGain('facture-validee', enMs(f.date_decision), maintenant()) ? 'acceptee' : 'trop_ancien';
     } catch {
       return 'indisponible';

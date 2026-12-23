@@ -45,7 +45,7 @@ import { resteACategoriser } from '../../partage/achats-affectation-logique.js';
 import { CATEGORIES_AFFECTATION, MESSAGES_AFFECTATION, MESSAGE_AFFECTATION_PAS_INSTALLEE, MOTS_ETAPE, motCategorie } from '../../partage/achats-affectation-mots.js';
 import { analyserRequete, sqlLecture, sqlCompte, sqlRpc, resultatRpc, cheminObjet, encoderChemin, LIMITE_MAX } from './porte-requetes.js';
 import { ErreurConnexionBase } from './cloudsql.js';
-import { controlerFacture, alertesAffichees, problemeLecture, luhnValide, sirenDe, tvaUeDe, avecSirenAffiche, synthese, candidatsContenu, cleNomFournisseur, cleDoublon, numeroNormalise, numerosDe, numerosSansSiren } from '../../partage/achats-controles.js';
+import { controlerFacture, pointsAffiches, alertesAffichees, problemeLecture, luhnValide, sirenDe, tvaUeDe, avecSirenAffiche, synthese, candidatsContenu, cleNomFournisseur, cleDoublon, numeroNormalise, numerosDe, numerosSansSiren } from '../../partage/achats-controles.js';
 import { PHRASES_AVERTISSEMENTS, MESSAGE_CORRECTION_PAS_INSTALLEE } from './achats-correction.js';
 import { construireCorps, corpsLiaison, motifValide, alerteNomFournisseur, offreLiaison, MOTIF_MIN, MOTIF_MAX } from '../../partage/achats-decision.js';
 import { chantierAcceptable, phraseChantierFerme, agenceRetenue, agencesProposables, sirenDeAgence, agenceEffective, verifierChampsAgence, corpsCreationAgence, phrasesAgenceTrouvee, textePreuve, RAISONS_AGENCE } from '../../partage/achats-agences.js';
@@ -57,9 +57,9 @@ import { etatFinalDe, MESSAGE_ETAT_FINAL_ILLISIBLE, MESSAGE_ETAT_FINAL_ILLISIBLE
 import { identiteDestinataire, IDENTITE_ILLISIBLE } from '../../partage/achats-identite.js';
 import { creerServiceAchatsBase, VOIES_ASSISTANT, MESSAGE_CONTACTS_PAS_INSTALLES, MOTIFS_REJET, REFUS_COMPLETER_SIREN } from './achats-base.js';
 import { lireIbansReconnus } from './ibans-reconnus.js';
-import { SQL_POINTS_ACQUITTES, VUE_POINTS_ACQUITTES } from './compter-facture.js';
+import { SQL_POINTS_ACQUITTES, VUE_POINTS_ACQUITTES, sansValidationActif } from './compter-facture.js';
 import { ErreurPorte } from './porte-requetes.js';
-import { LIMITE_HISTORIQUE, reunirMemesNumero } from '../../partage/achats-pastilles.js';
+import { LIMITE_HISTORIQUE, reunirMemesNumero, pourquoiPasEncore, passeLesControles } from '../../partage/achats-pastilles.js';
 import { etatAffiche, etiquetteCase, RAISON_ETAT_INCONNU } from '../../partage/achats-etat-ia.js';
 import { COLONNES_CALCUL_SURCOUT, RAISONS_SURCOUT, raisonsHorsCalcul, lireCalcul, raisonsSurcout, etapesCalculSurcout } from '../../partage/achats-calcul-surcout.js';
 import { ETATS_DISCUSSION, ETATS_DISCUSSION_EN_COURS, ETATS_EN_COURS, libelleEtatDiscussion, etatDepuisNegociation, raisonEnJeu, inactiviteNegociation, BULLE_SANS_NOUVELLES_ILLISIBLE } from '../../partage/achats-negociations.js';
@@ -197,6 +197,16 @@ const LIMITE_CONTACTS = 20;
 export const MESSAGE_AUCUN_CONTACT = 'Aucun contact saisi pour ce fournisseur.';
 export const MESSAGE_CONTACT_RIEN_A_MODIFIER = 'Dis ce qui change : le nom, le téléphone, l’e-mail ou « principal ».';
 const contactRendu = (c) => ({ contactId: c.id, fournisseurId: c.fournisseur_id, nom: c.nom ?? null, telephone: c.telephone ?? null, email: c.email ?? null, principal: c.principal === true });
+/** 145 : la suite à donner quand des points restent (la correction ou l'acquittement, toujours avec la personne). */
+const CONSEIL_CONTROLES = 'Corrige la facture ou acquitte chaque point (avec l\'accord de la personne), puis recommence.';
+/** « D'abord les contrôles : N points à vérifier : … » ; tout est vert mais l'agence n'est pas enregistrée : la phrase le dit ; un contrôle pas fait garde sa phrase. */
+export function phraseControlesDAbord(f, controles) {
+  const pourquoi = pourquoiPasEncore(f, controles);
+  if (!pourquoi && passeLesControles(controles, f)) return 'Les contrôles de cette facture sont passés, mais son agence n\'est pas encore enregistrée : choisis-la d\'abord avec choisir_agence_facture_achat.';
+  if (pourquoi?.code !== 'points') return pourquoi?.phrase ?? 'Un contrôle n\'a pas pu être fait : réessaie.';
+  const points = pointsAffiches(controles);
+  return `D'abord les contrôles : ${points.length} point${points.length > 1 ? 's' : ''} à vérifier : ${points.map((p, i) => `${i + 1}. ${p.message}`).join(' ')} ${CONSEIL_CONTROLES}`;
+}
 const aVue = (lire, vue, colonne) => typeof lire.aColonne === 'function' && lire.aColonne(vue, colonne);
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -390,6 +400,22 @@ async function lireEtatsIa(lire, ids) {
 }
 /** 113 (spec 10) : les rejets en vigueur de ces factures (Map par identifiant : motif, phrase, original d'un doublon), vide sans la vue (base sans 113). */
 export const VUE_REJETS = 'factures_rejets';
+/** 145 : { facture_id → rangée de v_factures_comptage } si l'interrupteur de l'espace est allumé, sinon null. La même vue que la fiche et la liste. */
+async function lireComptages(lire, cx, cat, ids) {
+  if (!(await sansValidationActif(cx, cat)) || !aVue(lire, 'v_factures_comptage', 'facture_id')) return null;
+  const r = new Map();
+  for (let i = 0; i < ids.length; i += 200) {
+    const l = await lire('v_factures_comptage', { colonnes: ['facture_id', 'comptee', 'comptee_le', 'assignations_ouvertes'], filtres: [['facture_id', `in.(${ids.slice(i, i + 200).join(',')})`]], tri: ['facture_id'] });
+    for (const x of l.lignes) r.set(x.facture_id, x);
+  }
+  return r;
+}
+/** Une facture rejetée n'est pas dans la vue : elle ne compte pas et ses assignations ne se ferment pas (la règle `assignations_ouvertes` ne la regarde pas). */
+const champsComptage = (comptages, f) => {
+  if (!comptages) return {};
+  const x = comptages.get(f.id);
+  return { comptee: x?.comptee === true, compteeLe: x?.comptee_le ?? null, assignationsOuvertes: x ? x.assignations_ouvertes === true : null };
+};
 async function lireRejets(lire, ids) {
   if (!aVue(lire, VUE_REJETS, 'motif_type')) return new Map();
   const propres = [...new Set(ids.filter((id) => UUID.test(String(id ?? ''))))];
@@ -1047,11 +1073,11 @@ export function creerAssistantAchats({
 
     if (!p.demandeAvancee) {
       // Comme avant MCP1-B : une page lue par la base, dans l'ordre d'avant ; seuls s'ajoutent adresse_ecran et le choix des champs.
-      const { lignes, total, chantier, ...contexteListe } = await transaction(e, true, 'lister_factures', async (lire) => {
+      const { lignes, total, chantier, comptages, ...contexteListe } = await transaction(e, true, 'lister_factures', async (lire, cx, cat) => {
         const r = await lire('factures', { colonnes: COLONNES_LISTE, filtres: await filtresDe(lire), tri: ['date_facture.desc.nullslast', 'created_at.desc', 'id'], limite: n, decalage, compter: true });
-        return { lignes: r.lignes, total: r.total, ...(await enrichir(lire, r.lignes)), chantier: await chantierDemande(lire) };
+        return { lignes: r.lignes, total: r.total, ...(await enrichir(lire, r.lignes)), comptages: await lireComptages(lire, cx, cat, r.lignes.map((x) => x.id)), chantier: await chantierDemande(lire) };
       });
-      const factures = lignes.map((f) => garderChamps(factureDeListe(f, contexteListe), p.champs));
+      const factures = lignes.map((f) => garderChamps({ ...factureDeListe(f, contexteListe), ...champsComptage(comptages, f) }, p.champs));
       const incomplet = decalage + factures.length < total;
       const message = total === 0 ? 'Aucune facture ne correspond à ces critères.'
         : incomplet ? `${factures.length} factures rendues sur ${total} : demande la page suivante (page ${Math.floor(decalage / n) + 2}) pour la suite.`
@@ -1061,7 +1087,7 @@ export function creerAssistantAchats({
 
     // Réglage de tri, de période, de montant ou « compter » : lecture légère de tout ce qui correspond aux filtres de la base (par paquets de 1 000, 10 000 au plus),
     // puis EXACTEMENT les fonctions de l'écran (filtrer, trier : functions/partage/achats-logique.js), jamais un calcul de plus.
-    const { page: morceau, filtrees, totalBase, tronque, sansDate, sansMontant, chantier, testsIds, ...contexteListe } = await transaction(e, true, 'lister_factures', async (lire) => {
+    const { page: morceau, filtrees, totalBase, tronque, sansDate, sansMontant, chantier, testsIds, comptages, ...contexteListe } = await transaction(e, true, 'lister_factures', async (lire, cx, cat) => {
       const lues = [];
       let totalBase = 0;
       const poses = await filtresDe(lire);
@@ -1087,7 +1113,7 @@ export function creerAssistantAchats({
       // Compter : les factures de TEST ne comptent dans aucun chiffre (règle A64) ; lues par paquets de 200 parmi celles qui restent.
       const testsIds = new Set();
       if (p.compter) for (let i = 0; i < filtrees.length; i += 200) for (const t of await lireTests(lire, filtrees.slice(i, i + 200).map((f) => f.id))) testsIds.add(t);
-      return { page, filtrees, totalBase, tronque, sansDate, sansMontant, chantier: await chantierDemande(lire), testsIds, ...(await enrichir(lire, page.lignes)) };
+      return { page, filtrees, totalBase, tronque, sansDate, sansMontant, chantier: await chantierDemande(lire), testsIds, comptages: await lireComptages(lire, cx, cat, page.lignes.map((x) => x.id)), ...(await enrichir(lire, page.lignes)) };
     }, { repeatableRead: true }); // plusieurs lectures qui doivent voir le MÊME état de la base : une facture qui arrive entre deux paquets ne décale rien
     const lesTests = p.compter ? filtrees.filter((f) => testsIds.has(f.id)) : [];
     // Compter (règle du propriétaire du 22/12/2026) : une facture rejetée (statut « refusee ») n'est comptée dans aucun total ; elle est dite à part (rejetees),
@@ -1118,7 +1144,7 @@ export function creerAssistantAchats({
       };
       return reponse(corps, chantier);
     }
-    const factures = morceau.lignes.map((f) => garderChamps(factureDeListe(f, contexteListe), p.champs));
+    const factures = morceau.lignes.map((f) => garderChamps({ ...factureDeListe(f, contexteListe), ...champsComptage(comptages, f) }, p.champs));
     const incomplet = morceau.incomplet || tronque;
     const message = resume.nombre === 0 ? dit('Aucune facture ne correspond à ces critères')
       : factures.length === 0 ? dit(`Page ${p.page} hors limites : ${resume.nombre} facture${resume.nombre > 1 ? 's' : ''} sur ${Math.ceil(resume.nombre / n)} page${Math.ceil(resume.nombre / n) > 1 ? 's' : ''}`)
@@ -1129,7 +1155,7 @@ export function creerAssistantAchats({
 
   async function lireFacture({ email, factureId }) {
     const e = await controler(email, 'lire');
-    const { f, chantier, agence, agences, ctx, acquittes, config, test, depassements, etat, detail, corrections, natures, etatsIa, casesIa, rejets, historique, reclamer, ecarts } = await transaction(e, true, 'lire_facture', async (lire, cx, cat, cfg) => {
+    const { f, chantier, agence, agences, ctx, acquittes, config, test, depassements, etat, detail, corrections, natures, etatsIa, casesIa, rejets, historique, reclamer, ecarts, comptages } = await transaction(e, true, 'lire_facture', async (lire, cx, cat, cfg) => {
       const facture = await lireUneFacture(lire, factureId);
       return {
         f: facture, config: cfg,
@@ -1149,6 +1175,7 @@ export function creerAssistantAchats({
         rejets: await lireRejets(lire, [facture.id]), // 113 : le motif du rejet (vide sans la vue)
         reclamer: await lireAReclamer(lire, [facture.id]), // 121 : saisie à la main, à réclamer ou non (vide sans la vue)
         ecarts: await lireEcartsSaisie(lire, [facture.id]), // 128 : écarts saisie / PDF (vide sans la vue)
+        comptages: await lireComptages(lire, cx, cat, [facture.id]), // 145 : null si l'interrupteur est éteint (la réponse reste celle d'avant)
         // 051 : lu en DERNIER (une vue absente est vue dans le catalogue, avant toute requête).
         depassements: await lireDepassementsPrix(lire, facture.id),
         // Brique A (105) : l'historique (arrivée, lectures de l'IA, modèle, coût), APRÈS tout le reste et sous un point de reprise : une panne ne change rien au reste de la réponse.
@@ -1163,6 +1190,7 @@ export function creerAssistantAchats({
       facture: {
         ...versCamel(f), etatAffiche: motEtat(etatsIa, f), ...(motEtat(etatsIa, f) === '–' ? { etatExplication: RAISON_ETAT_INCONNU } : {}), ...(test ? { test: true } : {}),
         ...champsRejet(rejets, f.id), // 113
+        ...champsComptage(comptages, f), ...(comptages && f.statut === 'a_valider' ? { pourquoiPasEncore: phraseControlesDAbord(f, controles) } : {}), // 145
         ...champsAReclamer(reclamer, f.id), // 121
         ...champsEcartsFiche(ecarts, f.id), // 128 : liste { champ, saisie, lue } (absente hors saisie à la main ou sans écart)
         // Fournisseur d'un autre pays de l'UE (pas de SIREN) : son n° de TVA ; l'origine d'un identifiant lu ailleurs que sur un SIRET écrit (mentions légales, n° de TVA) : même lecture que l'écran.
@@ -1380,6 +1408,50 @@ export function creerAssistantAchats({
     } catch { return null; }
   }
 
+  // ———————————————————— « Plus de validation » (145, PR B2, 23/12/2026) : tout ce bloc ne joue que si l'interrupteur de l'espace est allumé ; éteint, les outils répondent comme avant.
+  /**
+   * Une facture jamais passée ne se range pas encore : le refus NOMMÉ avec ses points (les mêmes contrôles que la fiche), AVANT tout geste. Éteint, facture qui compte ou rejetée : null
+   * (la base garde sa propre ceinture, `controles_d_abord`).
+   */
+  async function pointsAvantRangement(e, factureId) {
+    return transaction(e, true, 'controles_d_abord', async (lire, cx, cat) => {
+      if (!(await sansValidationActif(cx, cat))) return null;
+      const lu = await contexteComptage(cx, cat, factureId, null);
+      if (!lu.facture || lu.facture.statut !== 'a_valider') return null;
+      const agences = await lireToutesLesAgences(lire);
+      const acquittes = await lirePointsAcquittes(cx, cat, factureId);
+      const liste = agences.tronque ? null : agences.agences;
+      const controles = controlerFacture(lu.facture, lu.ctx.meme, lu.ctx.lignes, lu.identite, {
+        agences: liste, agenceChoisie: agenceRetenue(lu.facture, liste, lu.ctx.meme), contenu: { ...lu.ctx.contenu, test: lu.test === true }, ibansReconnus: lu.ctx.ibansReconnus,
+        ...(lu.ctx.memesDoublon !== undefined ? { memesDoublon: lu.ctx.memesDoublon } : {}), memesNumeroSansSiren: lu.ctx.memesNumeroSansSiren, pointsAcquittes: acquittes });
+      return phraseControlesDAbord(lu.facture, controles);
+    });
+  }
+  async function refuserAvantControles(e, factureId) {
+    const phrase = await pointsAvantRangement(e, factureId);
+    if (phrase) throw new ErreurAchats(phrase, 'controles_d_abord', { statut: 409 });
+  }
+
+  /**
+   * L'outil choisir_agence_facture_achat : la MÊME porte que l'écran (choisir_agence_facture) : elle recalcule les contrôles et ne compte la facture que s'ils sont tous passés.
+   * Interrupteur éteint (ou base sans 145) : refus clair, rien n'est écrit (cet outil n'accepte JAMAIS une facture par l'ancien geste).
+   */
+  async function choisirAgenceFacture({ email, factureId, agenceId, voie = 'assistant', reserver = async () => {} }) {
+    const e = await controler(email, 'ecrire');
+    if (!(await transaction(e, true, 'choisir_agence', (_lire, cx, cat) => sansValidationActif(cx, cat)))) {
+      throw new ErreurAchats('Cet outil n\'est pas encore en service dans cet espace : rien n\'a été écrit, l\'agence n\'est pas enregistrée et la facture ne compte pas. Dis-le à la personne.', 'pas_allume', { statut: 409 });
+    }
+    const r = await geste(e, voie, reserver, { action: 'choisir_agence_facture', facture_id: factureId, agence_id: agenceId }, 'choisir_agence');
+    if (r.comptee !== true) {
+      const points = r.points ?? [];
+      const suite = points.length ? ` ${listeAlertes(points)} ${CONSEIL_CONTROLES} L'agence n'a pas été enregistrée : rappelle cet outil ensuite.` : '';
+      throw new ErreurAchats(`${r.message ?? 'Cette facture ne compte pas encore.'}${suite}`, r.raison ?? 'controle_non_fait', { points, statut: 409 });
+    }
+    const fin = await relireEtatFinal(e, factureId);
+    const dire = [r.deja ? 'Cette facture comptait déjà : rien n’a changé.' : 'Contrôles passés : la facture compte dans les prix et les budgets.', ...(r.avertissements ?? []).map((a) => a.message)];
+    return { ok: true, factureId, comptee: true, deja: r.deja === true, ...((r.avertissements ?? []).length ? { avertissements: r.avertissements } : {}), aDire: dire.join(' '), ...fin, avertissement: AVERTISSEMENT };
+  }
+
   const listeAlertes = (alertes) => alertes.map((a, i) => `${i + 1}. ${a.message}`).join(' ');
 
   async function validerFacture({ email, factureId, agenceId, chantierId = null, motif, voie = 'assistant', reserver = async () => {} }) {
@@ -1576,6 +1648,7 @@ export function creerAssistantAchats({
 
   async function relierChantier({ email, factureId, chantierId, voie = 'assistant', reserver = async () => {} }) {
     const e = await controler(email, 'ecrire');
+    await refuserAvantControles(e, factureId); // 145 : rien n'est tenté tant qu'un point reste
     const { f, chantier } = await transaction(e, true, 'relier', async (lire) => ({
       f: await lireUneFacture(lire, factureId, ['id', 'statut', 'chantier_id']),
       chantier: await lireUnChantier(lire, chantierId),
@@ -1747,6 +1820,7 @@ export function creerAssistantAchats({
       parts: Array.isArray(g.parts) ? g.parts.map((p) => sansVide({ ou: p.ou, chantier_id: p.chantierId, quantite: p.quantite })) : undefined,
       ordre_vu: g.ordreVu, chantier_id_vu: g.chantierCadreVu,
     });
+    await refuserAvantControles(e, factureId); // 145 : rien n'est tenté tant qu'un point reste
     const resultats = gestes.map((g, i) => sansVide({ rang: i + 1, question: g.question, niveau: g.niveau, bonNumero: g.niveau === 'bon' ? g.bonNumero : undefined, ligneId: g.niveau === 'ligne' ? g.ligneId : undefined, etat: 'pas_tente' }));
     const ACCEPTES = ['ecrit', 'deja_pose', 'comme_au_dessus'];
     for (let i = 0; i < gestes.length; i += 1) {
@@ -2797,6 +2871,7 @@ export function creerAssistantAchats({
 
   return { essayerOrdreTraitee, lancerOrdreTraitee, annulerOrdreTraitee, // 112 : l'ordre en bloc « Traitée » (Jérôme seul)
     essayerRefaireCadres, lancerRefaireCadres, // B6a : refaire les cadres de toute facture (administrateurs seuls)
+    choisirAgenceFacture, // 145 : l'outil choisir_agence_facture_achat
     contexteComptage, // 145 : le recalcul des contrôles d'une facture pour la porte des Achats (index.js le donne à serviceAchatsPorte)
     essayerRelireParCode, lancerRelireParCode, lireRelecturesParCode, // 140 : relire par le code toute facture (Jérôme seul)
     choisirNatureArticle, suggestionsArticles, listerReglagesIa, lireEcartsLecture, changerCauseEcartLecture, lireErreursConnues, creerErreurConnue, rattacherEcartErreur, noterCorrectifErreur, classerErreurSansSuite, rouvrirErreur, acquitterEcartLecture, prendreEnCompteErreur, droitsDe, controler, listerFactures, lireFacture, listerChantiers, listerAgences, validerFacture, refuserFacture, rejeterFacture, changerAgence, annulerRejetFacture, saisirFactureMain, listerMemeFacturePossible, refuserMemeFacture, confirmerMemeFacture, trancherEcartSaisie, marquerTestFacture, demarquerTestFacture, relierChantier, lireAffectation, affecterLignes, creerAgence, completerSirenFournisseur, verifierAjout, deposerFacture, listerHausses, deciderHausse, accepterHausses, listerSurcoutFournisseurs, listerNegociations, noterResultatNegociation,
