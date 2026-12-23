@@ -180,20 +180,13 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
     if (!m.sections.length) continue;
     const groupe = h('div', { class: 'menu-groupe', dataset: { bloc: m.id } });
     m.sections.forEach((liste, i) => {
-      // Menu rangé par métiers (A21, registre.js `rubriques`) : une rubrique a un titre (petites capitales grises) ; les autres sections gardent leur fine ligne, sans titre.
+      // Menu rangé par métiers (A21, registre.js `rubriques`) : une rubrique a un titre (petites capitales grises, ou nom de famille : `familles`) ; les autres sections gardent leur fine ligne, sans titre.
       const titre = m.titres?.[i] ?? null;
-      const section = h('div', { class: `menu-section${titre ? ' menu-section-titree' : ''}`, ...(titre ? { role: 'group', 'aria-label': titre, dataset: { rubrique: titre } } : {}) },
+      const section = h('div', { class: `menu-section${titre ? ' menu-section-titree' : ''}${m.familles ? ' menu-section-famille' : ''}`, ...(titre ? { role: 'group', 'aria-label': titre, dataset: { rubrique: titre } } : {}) },
         titre ? h('div', { class: 'menu-titre-rubrique menu-texte', 'aria-hidden': 'true' }, titre) : null);
       for (const e of liste) {
-        if (e.bientot) {
-          // « À venir » : visible dès aujourd'hui, grisé, sans adresse (rien à ouvrir) ; ce n'est pas un lien, il ne prend pas le focus du clavier.
-          const s = h('span', { class: 'menu-entree menu-entree-bientot', 'aria-disabled': 'true', dataset: { infobulle: `${e.libelle} (à venir)`, role: 'entree-bientot' } },
-            icone(e.icone), h('span', { class: 'menu-texte' }, e.libelle), ' ', h('span', { class: 'menu-compteur menu-compteur-gris menu-bientot' }, 'à venir')); // l'espace (invisible dans la ligne flexible) sépare les deux mots pour la lecture
-          section.append(s);
-          continue;
-        }
-        const a = h('a', { class: 'menu-entree', href: lien(e.chemin), dataset: { infobulle: e.libelle, chemin: e.chemin, ...(e.prefixe ? { prefixe: e.prefixe } : {}) } },
-          icone(e.icone), h('span', { class: 'menu-texte' }, e.libelle));
+        const a = h('a', { class: 'menu-entree', href: lien(e.chemin), dataset: { infobulle: m.familles && titre ? `${titre} · ${e.court ?? e.libelle}` : e.libelle, nom: e.libelle, chemin: e.chemin, ...(e.prefixe ? { prefixe: e.prefixe } : {}) } },
+          icone(e.icone), h('span', { class: 'menu-texte' }, e.court ?? e.libelle));
         // AM3 : l'adresse d'une liste porte maintenant son état (?tri=…). Cliquer l'entrée de la page où l'on est déjà ne fait rien, comme avant (sinon l'adresse « nue » du lien diffère de l'adresse actuelle et l'écran se remonte).
         a.addEventListener('click', (ev) => { if (ev.button === 0 && !ev.ctrlKey && !ev.metaKey && !ev.shiftKey && !ev.altKey && requeteCourante() !== '' && routeDeLAdresse() === e.chemin) ev.preventDefault(); });
         if (e.compteur) {
@@ -700,7 +693,7 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
     if (retenue?.replis) replisEnCours = rendreReplis(retenue.replis, contenu);
     if (retenue?.y > 0) restauration = rendreHauteur(retenue.y, zone);
   }
-  const descriptionsEntrees = () => entrees.map((a) => ({ chemin: a.dataset.chemin, prefixe: a.dataset.prefixe, libelle: a.dataset.infobulle }));
+  const descriptionsEntrees = () => entrees.map((a) => ({ chemin: a.dataset.chemin, prefixe: a.dataset.prefixe, libelle: a.dataset.nom }));
   const contexteDePostes = (laDemande) => ({
     entrees: descriptionsEntrees(), sousEntree: ROUTES_SOUS_ENTREE, accueil: accueil || null, lienDe: (x) => lien(x), demande: laDemande,
     nomDeModule: (segment) => moduleDeRoute(segment)?.nom ?? null,
