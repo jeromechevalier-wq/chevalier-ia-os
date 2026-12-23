@@ -55,6 +55,8 @@ export function rendreHauteur(cible, element, { delai = DELAI_MAX } = {}) {
 // Un écran quitté est détruit : la coque note ce qui était ouvert, puis le rouvre quand le contenu revient. Seulement de vrais replis, jamais une bulle, un menu ni un bouton qui écrit :
 //  - les tiroirs <details> (sauf les bulles de calcul) ; - les triangles `data-deplier` ; - les boutons de REPLIS ci-dessous ;
 //  - `data-repli-ouvert="<action>"` sur un contenu déplié pour de bon (« Voir toutes ») : le bouton de cette action est rejoué.
+//  - 23/12/2026 : l'onglet choisi À L'INTÉRIEUR d'un écran (« Notes » d'une fiche, « Prévisualisation » d'un devis, onglets du tableau de bord). Le mois de la Trésorerie est gardé par son écran.
+const ONGLETS_INTERNES = 'button[role="tab"]:not([data-mois]), .ta-onglets button[data-onglet]';
 const REPLIS = '[data-deplier][aria-expanded], [data-action="detailler"][aria-expanded], [data-action="autres-iban"][aria-expanded], details:not(.cs-calcul)';
 
 /** Les replis présents dans `racine` : Map clé → { element, ouvert }. La clé tient d'un dessin à l'autre (identifiant de la ligne, sinon rôle et rang). */
@@ -70,13 +72,22 @@ function replisDe(racine) {
     rangs.set(base, rang + 1);
     trouves.set(`${base}#${rang}`, { element: e, ouvert: tiroir ? e.open : e.getAttribute('aria-expanded') === 'true' });
   }
+  // Un onglet interne : seul celui qui est choisi est noté ; sa clé porte son groupe et son nom, sans les nombres (« Documents 3 »).
+  for (const e of racine.querySelectorAll(ONGLETS_INTERNES)) {
+    const groupe = e.closest('[role="tablist"], [role="group"]')?.getAttribute('aria-label') ?? '';
+    const cle = `onglet:${groupe}:${e.dataset.onglet ?? (e.textContent ?? '').replace(/\d+/g, '').trim()}`;
+    if (!trouves.has(cle)) trouves.set(cle, { element: e, onglet: true, ouvert: (e.getAttribute('aria-selected') ?? e.getAttribute('aria-pressed')) === 'true' });
+  }
   return trouves;
 }
+
+/** Le groupe d'un onglet interne noté (« onglet:<groupe>: »), ou null pour un repli : un groupe n'a qu'un onglet choisi, le dernier vu l'emporte. */
+export const groupeOnglet = (cle) => (cle.startsWith('onglet:') ? cle.slice(0, cle.lastIndexOf(':') + 1) : null);
 
 /** Note ce qui est ouvert ou replié dans `racine` : Map clé → ouvert, plus les actions « Voir toutes » déjà faites. */
 export function noterReplis(racine) {
   return {
-    etats: new Map([...replisDe(racine)].map(([cle, r]) => [cle, r.ouvert])),
+    etats: new Map([...replisDe(racine)].filter(([, r]) => !r.onglet || r.ouvert).map(([cle, r]) => [cle, r.ouvert])),
     actions: new Set([...racine.querySelectorAll('[data-repli-ouvert]')].map((e) => e.dataset.repliOuvert)),
   };
 }
@@ -89,6 +100,13 @@ export function rendreReplis(notes, racine, { delai = DELAI_MAX } = {}) {
   let minuteur = null;
   const arreter = () => { observateur?.disconnect(); observateur = null; clearTimeout(minuteur); for (const type of GESTES_REPLIS) window.removeEventListener(type, surGeste, true); };
   const surGeste = (e) => { if (e.type === 'keydown' && TOUCHES_SEULES.includes(e.key)) return; arreter(); };
+  // Un onglet choisi peut prendre le curseur (« Notes ») : ni le curseur ni la hauteur ne bougent, la personne n'a rien cliqué.
+  const rejouerOnglet = (element) => {
+    const actif = document.activeElement; const y = window.scrollY;
+    element.click();
+    if (document.activeElement !== actif) { if (actif && actif !== document.body && actif.isConnected) actif.focus?.({ preventScroll: true }); else document.activeElement?.blur?.(); }
+    if (window.scrollY !== y) window.scrollTo(0, y);
+  };
   const rejouer = (element) => { const actif = document.activeElement; element.click(); if (actif?.isConnected && actif !== document.activeElement) actif.focus?.({ preventScroll: true }); };
   const essayer = () => {
     for (const action of [...actions]) {
@@ -102,7 +120,7 @@ export function rendreReplis(notes, racine, { delai = DELAI_MAX } = {}) {
       const voulu = etats.get(cle);
       etats.delete(cle);
       if (r.ouvert === voulu) continue;
-      if (r.element.tagName === 'DETAILS') r.element.open = voulu; else { rejouer(r.element); vus = replisDe(racine); }
+      if (r.onglet) { rejouerOnglet(r.element); vus = replisDe(racine); } else if (r.element.tagName === 'DETAILS') r.element.open = voulu; else { rejouer(r.element); vus = replisDe(racine); }
     }
     if (!etats.size && !actions.size) arreter();
   };

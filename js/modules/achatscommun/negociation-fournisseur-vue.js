@@ -181,7 +181,7 @@ export function creerBlocNegociation({ ecran = null, ouvertParDefaut = false } =
 /**
  * La CARTE « Négociations » de la fiche d'un fournisseur (décision de Jérôme du 20/12/2026 : « les négociations, c'est dans la partie Négociations ; la fiche peut en parler pour résumer vite fait ») :
  * UNE ligne (« 3 en cours · 3 hausses à décider · 3 494 € / an en jeu », ou « Aucune négociation en cours ») et le lien « Ouvrir les négociations de ce fournisseur → ».
- * Même forme que `creerBlocNegociation` ({ element, dessiner(p), liberer }) : la lecture et les chiffres sont ceux de l'écran Négociations (un seul calcul, `deuxChiffres`).
+ * Même forme que `creerBlocNegociation` ({ element, dessiner(p), liberer }) : la lecture et les chiffres sont ceux de l'écran Négociations (un seul calcul : `totauxEnCours` et `totauxADecider`).
  * Le lien est TOUJOURS là (lecture en cours ou en échec comprise) : on peut toujours aller négocier.
  */
 export function creerCarteNegociations({ fournisseurId }) {
@@ -273,7 +273,7 @@ export function creerCadreNegociation({ fournisseurId, nomFournisseur = '', lire
     const mien = ++numero;
     if (!silencieux) bloc.dessiner({ etat: 'lecture', fournisseurId });
     let r = null;
-    try { r = await lire(fournisseurId, { carnets: forme !== 'carte' }); } catch (e) { console.warn('Négociations du fournisseur : lecture impossible', e?.code ?? e?.message); r = null; }
+    try { r = await lire(fournisseurId, { carnets: forme === 'carte' ? 'enjeux' : true }); } catch (e) { console.warn('Négociations du fournisseur : lecture impossible', e?.code ?? e?.message); r = null; }
     if (!vivant() || mien !== numero) return true;
     if (!r) { if (!silencieux) { remplirDepense(null); remplirContacts(null); bloc.dessiner({ etat: 'echec', fournisseurId, surReessayer: () => recharger() }); } return false; }
     dernier = r;

@@ -4,6 +4,8 @@
 // Le reste de l'état de l'onglet n'est jamais touché. Aucune mémoire durable : l'état des onglets vit en mémoire seulement (rien n'est gardé au rechargement, règle O12 de js/os/postes.js).
 
 export const LIMITE_VUES_PDF = 20;
+/** 23/12/2026 : l'ÉTAPE ouverte d'une facture (« retrouver l'écran tel que quitté »), rangée à part dans `etat.etapes` : une liste { id, etape }, même limite. */
+export const ETAPES_FACTURE = Object.freeze(['controles', 'chantiers', 'categories']);
 
 const estObjet = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
 const memeFacture = (v, id, chemin) => estObjet(v) && v.id === String(id) && v.chemin === chemin;
@@ -26,6 +28,21 @@ export function etatAvecVuePdf(etat, factureId, chemin, vue, limite = LIMITE_VUE
   const id = String(factureId);
   const autres = (Array.isArray(base.pdf) ? base.pdf : []).filter((x) => estObjet(x) && x.id !== id);
   base.pdf = [...autres, { id, chemin, page: vue.page, zoom: vue.zoom, gauche: vue.gauche, haut: vue.haut }].slice(-Math.max(1, limite));
+  return base;
+}
+
+/** L'étape gardée pour cette facture : son nom, null (aucune étape ouverte), ou undefined (rien de gardé, ou illisible). */
+export function lireEtape(etat, factureId) {
+  if (!estObjet(etat) || !Array.isArray(etat.etapes)) return undefined;
+  const e = etat.etapes.find((x) => estObjet(x) && x.id === String(factureId));
+  return e && (e.etape === null || ETAPES_FACTURE.includes(e.etape)) ? e.etape : undefined;
+}
+/** Un NOUVEL état d'onglet avec l'étape de cette facture ; le reste ne change pas. */
+export function etatAvecEtape(etat, factureId, etape, limite = LIMITE_VUES_PDF) {
+  const base = estObjet(etat) ? { ...etat } : {};
+  if (factureId === null || factureId === undefined || !(etape === null || ETAPES_FACTURE.includes(etape))) return base;
+  const id = String(factureId);
+  base.etapes = [...(Array.isArray(base.etapes) ? base.etapes : []).filter((x) => estObjet(x) && x.id !== id), { id, etape }].slice(-Math.max(1, limite));
   return base;
 }
 
@@ -55,6 +72,13 @@ export function memoirePdfDuPoste(poste) {
         etat = neuf;
         derniere = { cle: poste.cle, pdf: neuf.pdf };
       } catch (e) { console.warn('PDF : vue non gardée', e?.name); }
+    },
+    // Écrite au clic (jamais à l'arrêt de l'écran) : la copie que reçoit l'écran suivant l'a déjà.
+    etape: {
+      lire: (factureId) => lireEtape(etat, factureId),
+      garder(factureId, etape) {
+        try { const neuf = etatAvecEtape(etat, factureId, etape); poste.garder(neuf); etat = neuf; } catch (e) { console.warn('Facture : étape non gardée', e?.name); }
+      },
     },
   };
 }

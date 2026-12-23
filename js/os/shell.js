@@ -4,7 +4,7 @@ import { MODULES } from './modules.js';
 import { blocsDuMenu, routeArriveeMenu, moduleDeRoute, COMPTEURS_SUIVIS } from './registre.js';
 import { badgeDe, definirBadge, surBadge, texteBadge, phraseBadge, compteurDe, compteurValide, annoncerCompteur, surCompteur, texteCompteur, suivreCompteurs, promessesCompteurs, oublierCompteursServeur } from './badges.js';
 import { naviguer, lien, routeCourante as routeDeLAdresse, requeteCourante, surAdresseRemplacee, surNavigationAnnulee, estUnRemplacement } from './router.js';
-import { rendreHauteur, noterReplis, rendreReplis } from './hauteur-retenue.js';
+import { rendreHauteur, noterReplis, rendreReplis, groupeOnglet } from './hauteur-retenue.js';
 import { creerMagasinPostes } from './postes.js';
 import { creerBarrePostes } from './barre-postes.js';
 import { creerBarreSousPostes } from './barre-sous-postes.js';
@@ -657,7 +657,7 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
     replisEnCours = null;
     if (!restauration?.enCours()) { // retour interrompu avant la fin : ce qui est retenu reste
       const replis = noterReplis(contenu);
-      if (pasRetrouves) { for (const [cle, ouvert] of pasRetrouves.etats) if (!replis.etats.has(cle)) replis.etats.set(cle, ouvert); for (const action of pasRetrouves.actions) replis.actions.add(action); }
+      if (pasRetrouves) { const groupes = new Set([...replis.etats.keys()].map(groupeOnglet).filter(Boolean)); for (const [cle, ouvert] of pasRetrouves.etats) if (!replis.etats.has(cle) && !groupes.has(groupeOnglet(cle))) replis.etats.set(cle, ouvert); for (const action of pasRetrouves.actions) replis.actions.add(action); }
       if (lieu) magasinPostes.noterHauteur(lieu.cle, lieu.adresse, window.scrollY, replis);
       else if (pageAffichee) pagesQuittees.set(pageAffichee, { y: window.scrollY, replis });
     }

@@ -81,7 +81,7 @@ const parNom = (a, b) => String(a.nom ?? '').localeCompare(String(b.nom ?? ''), 
 
 // ------------------------------------------------------------------ Les deux chiffres (§5.1)
 /**
- * Partage de l'ancien total « Leurs hausses te coûtent… » en DEUX sommes du MÊME calcul (`sommeHausse`) : les articles « à négocier » et « en négociation » d'un côté, les articles « à décider »
+ * N'EST PLUS LU PAR UN ÉCRAN (23/12/2026 : la carte de la fiche dit l'enjeu des carnets, comme l'écran Négociations). Partage de l'ancien total « Leurs hausses te coûtent… » en DEUX sommes du MÊME calcul (`sommeHausse`) : les articles « à négocier » et « en négociation » d'un côté, les articles « à décider »
  * de l'autre. Leur total est celui de `hausseFournisseur` (mêmes statuts en cours, un test le verrouille). `statuts` : `ligne.statuts` de la Map des statuts (ou null : non lus) ;
  * `details` : de lireDetailsHausse (ou null). Rend { lu, enCours, aDecider }, chacun { nb, total (null : aucun article calculable), sansCalcul, raisons }.
  */
@@ -135,7 +135,7 @@ export const TEXTES_CARTE_FICHE = Object.freeze({
 });
 /**
  * Le résumé de la carte : « 3 en cours · 3 hausses à décider · 3 494 € / an en jeu ». Logique pure.
- *  nbEnCours : le nombre de négociations en cours (lignes « en négociation » du cadre) ; chiffres : `deuxChiffres` (mêmes sommes que l'écran Négociations : un seul calcul).
+ *  nbEnCours : le nombre de négociations en cours (lignes « en négociation » du cadre) ; chiffres : `chiffresCarte` (negociation-carnets-ecran.js : l'enjeu par an des deux cases de l'écran Négociations, un seul calcul).
  * Rend { rien, parties: [texte], aDeciderManque (raison ou null), enJeu: { texte, manque, bulle } ou null }. « Rien » = ni négociation ni hausse à décider, ET on le sait (statuts lus).
  * Une partie à zéro n'est pas écrite ; un compte ou un montant illisible reste écrit, « – ⓘ » avec sa raison.
  */

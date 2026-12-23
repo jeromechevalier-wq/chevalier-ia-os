@@ -12,10 +12,10 @@ const attendreFacture = (page) => expect(page.locator('[data-action="accepter"]'
 const lignesFiche = (page) => page.locator('[data-role="factures-fournisseur"] tr[data-facture]');
 
 /** `enPlus` factures inventées du fournisseur de la fiche, pour que « Voir toutes » existe et que la page défile. */
-async function demarrer(page, enPlus = 0) {
+async function demarrer(page, enPlus = 0, options = {}) {
   await page.setViewportSize({ width: 1280, height: 500 });
   await ecrireDocument('base_parametres/connexion', FICHE());
-  await poserFauxReseau(page, { toutesAValider: true });
+  await poserFauxReseau(page, { toutesAValider: true, ...options });
   await page.addInitScript((n) => {
     window.__facturesVues = true;
     window.__ajouterFactures = (combien, prefixe) => { const m = window.__faux.factures.find((f) => f.id === 'a1'); for (let i = 1; i <= combien; i += 1) window.__faux.factures.push({ ...structuredClone(m), id: `${prefixe}${i}`, numero: `${prefixe}-${i}`, statut: 'acceptee' }); };
@@ -119,4 +119,64 @@ test('OR4 les tiroirs et les replis (aide de la coque) : l’état noté est rem
     return { rendu, clicsRendus, ensuite, apresGeste, restantsAvant, restantsApres };
   });
   expect(r).toEqual({ rendu: [true, false, 'true'], clicsRendus: 1, ensuite: [false, false, 'false'], apresGeste: [false, false, 'false'], restantsAvant: 2, restantsApres: 0 });
+});
+
+const rond = (page, nom) => page.locator(`[data-role="etape-ronds"] [data-rond="${nom}"]`);
+const factureSous = async (page, id) => { await page.evaluate((x) => { location.hash = `#/achatsfactures/fournisseur/fo1/${x}`; }, id); await expect(rond(page, 'chantiers')).toBeVisible(); };
+
+test('OR5 facture quittée à l’étape « Chantiers », « Catégories » ou sans étape : retrouvée ainsi (jamais « Contrôles » rouvert d’office) ; onglet fermé : arrivée ordinaire', async ({ page }) => {
+  await ecrireDocument('reglages_maison/identite', { raison_sociale: 'Entreprise Exemple', siren: '987654324', adresse_ligne1: '', adresse_ligne2: '', code_postal: '', ville: '', ligne_journal: 'ligneAdmin0000001' }); // sinon les contrôles ne tournent pas
+  await demarrer(page, 0, { affectation: true });
+  await page.evaluate(() => { const f = window.__faux.factures.find((x) => x.id === 'a1'); f.extraction = { ...f.extraction, montant_ttc: Number(f.montant_ttc) + 50 }; f.montant_ttc = f.extraction.montant_ttc; }); // un total faux : un contrôle à vérifier
+  await versLaFiche(page);
+  await factureSous(page, 'a1');
+  await expect(rond(page, 'controles')).toHaveAttribute('aria-pressed', 'true'); // l'arrivée ordinaire
+  await rond(page, 'chantiers').click();
+  await expect(page.locator('[data-bloc="etape-chantiers"]')).toBeVisible();
+  const retour = async () => { await sousOnglets(page).first().click(); await expect(lignesFiche(page).first()).toBeVisible(); await sousOnglets(page).nth(1).click(); await expect(rond(page, 'chantiers')).toBeVisible(); };
+  await retour();
+  await expect(rond(page, 'chantiers')).toHaveAttribute('aria-pressed', 'true');
+  await expect(rond(page, 'controles')).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.locator('[data-bloc="etape-chantiers"]')).toBeVisible();
+  // Une autre page du menu, puis retour ; une étape changée est la nouvelle retenue.
+  await rond(page, 'categories').click();
+  await page.locator('.menu a.menu-entree[data-chemin="achatsfactures/liste"]').click();
+  await expect(page.locator('tbody tr[data-facture]').first()).toBeVisible();
+  await factureSous(page, 'a1');
+  await expect(rond(page, 'categories')).toHaveAttribute('aria-pressed', 'true');
+  // Aucune étape ouverte : retenu aussi.
+  await rond(page, 'categories').click();
+  await retour();
+  await page.waitForTimeout(500);
+  for (const nom of ['controles', 'chantiers', 'categories']) await expect(rond(page, nom)).toHaveAttribute('aria-pressed', 'false');
+  // L'onglet fermé puis rouvert : comme la première fois.
+  await page.locator('[data-role="barre-postes"] [data-role="fermer-poste"], [data-role="fermer-poste"]').first().click();
+  await factureSous(page, 'a1');
+  await expect(rond(page, 'controles')).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('OR6 l’onglet choisi à l’intérieur d’un écran (aide de la coque) : remis une fois, sans prendre le curseur ; un nombre changé ne gêne pas ; le mois de la Trésorerie n’est pas touché', async ({ page }) => {
+  await demarrer(page);
+  const r = await page.evaluate(async () => {
+    const { noterReplis, rendreReplis } = await import('/js/os/hauteur-retenue.js');
+    const zone = document.createElement('div');
+    document.body.append(zone);
+    let clics = 0;
+    const dessiner = (n) => {
+      zone.innerHTML = `<div role="tablist"><button role="tab" aria-selected="true">Activité</button><button role="tab" aria-selected="false">Notes ${n}</button></div><input><div role="tablist" aria-label="Mois"><button role="tab" data-mois="1" aria-selected="true">1</button><button role="tab" data-mois="2" aria-selected="false">2</button></div>`;
+      for (const b of zone.querySelectorAll('button')) b.onclick = () => { clics += 1; for (const x of b.parentElement.children) x.setAttribute('aria-selected', String(x === b)); zone.querySelector('input').focus(); };
+    };
+    const lire = () => [...zone.querySelectorAll('button')].map((b) => b.getAttribute('aria-selected') === 'true');
+    const souffle = () => new Promise((f) => setTimeout(f, 50));
+    dessiner(3);
+    zone.querySelectorAll('button')[1].click(); zone.querySelectorAll('button')[3].click();
+    const notes = noterReplis(zone);
+    document.activeElement.blur(); clics = 0; zone.replaceChildren();
+    const attente = rendreReplis(notes, zone);
+    dessiner(4); await souffle();
+    const rendu = lire(); const curseur = document.activeElement === zone.querySelector('input'); const reste = attente.restants().etats.size;
+    attente.arreter(); zone.remove();
+    return { rendu, clics, curseur, reste };
+  });
+  expect(r).toEqual({ rendu: [false, true, true, false], clics: 1, curseur: false, reste: 0 });
 });
