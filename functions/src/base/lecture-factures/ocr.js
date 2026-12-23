@@ -7,6 +7,7 @@ import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { rangeesDeMots, cadresParMontant, cadresParSemaine, jumellesDansLOrdre, cadreDeRangee, decimauxDuTexte } from './ocr-rangees.js';
 import { norm } from './bons-livraison.js';
+import { montantRepete } from './montant-repete.js';
 import { repererFacture, placesDeLaValeur, NATURES_CHAMPS } from './reperes.js';
 import { contenuAvecPdf, jsonDeReponse } from './client-ia.js';
 import { MOTEUR_PDF_NATIF } from './moteur.js';
@@ -396,6 +397,8 @@ export function cadresDuScan({ pages: brutes, lignes, extraction = null, bons = 
   };
   // Le montant et sa preuve d'abord ; puis, pour l'intérim, les blocs d'une semaine que l'ordre et le total prouvent (rangées prises relues : celles du premier passage comptent).
   for (const poser of [cadresParMontant, cadresParSemaine]) for (const c of poser({ pages, lignes, dejaPosees: posees, rangeesPrises: rangeesPrises(), ttc: extraction?.montant_ttc ?? null })) { sortie.push(c); posees.add(c.position); }
+  // Le montant de la ligne est aussi écrit sur le titre de sa rubrique ou sur un sous-total : le cadre va sur la rangée de la ligne (montant-repete.js).
+  sortie.splice(0, sortie.length, ...montantRepete({ pages, lignes, cadres: sortie, deja }));
   // Le même article deux fois au même montant : l'ordre des lignes prime sur tout le reste ; un doute = aucun cadre.
   const finaux = jumellesDansLOrdre({ pages, lignes, cadres: sortie, deja });
   return controle === undefined ? finaux : elargirCadresDeLigne({ cadres: finaux, deja, controle });
