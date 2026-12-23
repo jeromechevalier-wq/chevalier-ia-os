@@ -213,10 +213,11 @@ test('PH6 cas vide : aucun achat, la page reste avec sa phrase et son titre de v
   await capture(page, 'PH6-vide-900');
 });
 
-test('PH7 l’ancienne adresse tableau/hausses ouvre toujours l’onglet « Prix et hausses » avec son détail sous le tableau', async ({ page }) => {
+test('PH7 l’ancienne adresse tableau/hausses ouvre toujours « Prix et hausses » (sans barre d’onglets depuis le 23/12/2026) avec son détail sous le tableau', async ({ page }) => {
   await poserBase(page);
   await connecter(page, undefined, { route: 'tableauachats/tableau/hausses' });
-  await expect(page.locator('.ta-onglets [data-onglet="prix"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.ta-grille[data-onglet="prix"]')).toBeVisible();
+  await expect(page.locator('.ta-onglets')).toHaveCount(0);
   await page.locator(ROND).click();
   await expect(page.locator('[data-role="detail-groupe"]')).toBeVisible();
   expect(await hash(page)).toBe('#/tableauachats/tableau/hausses');

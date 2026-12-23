@@ -265,8 +265,6 @@ const CHAMPS = {
   'js/modules/reseauxsociaux/posts-ecran.js': 'Posts',
   'js/modules/reseauxsociaux/relations-ecran.js': 'Relations',
   'js/modules/tableauachats/composants.js': '=correspondSaisie dans le fichier',
-  'js/modules/tableauachats/onglet-fournisseurs.js': 'Tableau de bord, fournisseurs',
-  'js/modules/tableauachats/onglet-lignes.js': 'Prix et lignes',
   'js/modules/tableauachats/onglet-prix.js': 'Prix et lignes',
   'js/modules/tresorerie/ecran-repetitions.js': 'Trésorerie, dépenses qui reviennent',
   'js/modules/tresorerie/ecran-societes.js': 'Trésorerie, sociétés',

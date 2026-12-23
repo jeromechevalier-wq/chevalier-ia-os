@@ -5,7 +5,7 @@ import { chiffresCourbe, chiffresPrix } from '../js/modules/achatscommun/courbe-
 import { chiffresCarte, FILTRES_ETAT, SEUIL_ECART_FORT, ecartFort, classeArticle, classeLigne, comparerDerniersPrix, comptesEtats, etatArticle } from '../js/modules/tableauachats/prix.js'
 import { ORDRE_PRIX_LIGNES, SEUIL_AFFICHAGE_ZERO, enBase100, enHausse, fenetre12Mois, filtrerGroupes, groupesPrix, lettreArticle, seriesGroupe, trierGroupes, variationNulle } from '../js/modules/tableauachats/prix.js'
 import { achatsDe, agenceDe, chantierDe, correspond, evolutionArticles, filtrerArticles, filtrerLignesPrix, memeReference, pontDe, seriePrix, trierArticles,                                                  } from '../js/modules/tableauachats/prix.js'
-import * as O from '../js/modules/tableauachats/options.js'
+import * as O from '../js/modules/achatscommun/courbe-prix.js' // 23/12/2026 : options.js (graphiques de l'ancien tableau de bord) est rangé ; la courbe d'un groupe vit ici
 import { formater } from '../js/modules/tableauachats/formats.js'
 
 let n = 0
