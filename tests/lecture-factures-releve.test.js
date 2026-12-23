@@ -68,7 +68,7 @@ describe('relevé de factures : un scan, jugé par le code sur la réponse de l\
       'pas de clé': { ...REPONSE, releve_factures: undefined }, 'clé null': { ...REPONSE, releve_factures: null }, 'autre titre': avec({}, { titre: 'FACTURE' }), 'autres pages': avec({}, { toutes_les_pages: false }),
       'total faux': avec({}, { total: 2401 }), 'total absent': avec({}, { total: null }), 'aucune facture': avec({}, { factures: [] }), 'pas de date': avec({}, { factures: [f1, { ...f2, date: null }] }),
       'même numéro': avec({}, { factures: [f1, { ...f2, numero: '50000001' }] }), 'numéro absent': avec({}, { factures: [f1, { ...f2, numero: null }] }),
-      'HT et TVA': avec({ total_ht: 2000, total_tva: 400 }), 'une ligne d\'article': avec({ lignes: [{ designation: 'Tube inventé', total_ht: 100 }] }), 'des frais': avec({ frais_pied: [{ designation: 'Port', montant_ht: 10 }] }), vide: null,
+      'HT et TVA': avec({ total_ht: 2000, total_tva: 400 }), 'HT sans TVA (autoliquidation)': avec({ total_ht: 2400, total_tva: 0 }), 'TVA seule': avec({ total_tva: 400 }), 'une ligne d\'article': avec({ lignes: [{ designation: 'Tube inventé', total_ht: 100 }] }), 'des frais': avec({ frais_pied: [{ designation: 'Port', montant_ht: 10 }] }), vide: null,
     })) assert.equal(releveProuveParLaReponse(j), false, nom);
   });
 });

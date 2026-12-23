@@ -90,7 +90,7 @@ export function releveProuveParLaReponse(json) {
   const r = json?.releve_factures;
   if (!r || typeof r !== 'object' || r.toutes_les_pages !== true || typeof r.titre !== 'string' || r.titre.length > 200 || !estTitreDeReleve(r.titre)) return false;
   if (!Array.isArray(r.factures) || !r.factures.length) return false;
-  if (nombre(json.total_ht) !== null && nombre(json.total_tva)) return false;   // un total HT et une TVA : une facture
+  if (nombre(json.total_ht) !== null || nombre(json.total_tva)) return false;   // un total HT (même sans TVA : autoliquidation) ou une TVA : une facture
   const lues = r.factures.map((f) => ({ numero: net(f?.numero).slice(0, 60), date: /^\d{4}-\d\d-\d\d$/.test(f?.date ?? ''), montant: nombre(f?.montant), solde: nombre(f?.solde) }));
   if (lues.some((f) => !new RegExp(`^${NUMERO}$`).test(f.numero) || !f.date || f.montant === null) || new Set(lues.map((f) => f.numero)).size !== lues.length) return false;
   const total = nombre(r.total);
