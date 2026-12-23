@@ -1233,7 +1233,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   /** Ce qui reste sous « Nos contrôles » d'une facture qui ne compte pas : plus de « Ta décision » ; « Rejeter la facture » seulement si la barre des étapes ne le porte pas. */
   function blocSansValidation() {
     const rejeter = etape.porteAction() || compteLecteur() ? null : boutonRejeter();
-    const listes = d.agences ? null : h('p', { class: 'erreur', role: 'alert', dataset: { etat: 'listes-illisibles' } }, TEXTES_SANS_VALIDATION.listesIllisibles, ' ',
+    const listes = d.agences && d.chantiers ? null : h('p', { class: 'erreur', role: 'alert', dataset: { etat: 'listes-illisibles' } }, TEXTES_SANS_VALIDATION.listesIllisibles, ' ',
       h('button', { type: 'button', class: 'bouton bouton-secondaire', disabled: occupe, dataset: { action: 'reessayer-listes' }, onclick: () => (occupe ? null : charger(true)) }, icone('refresh-cw', { taille: 16 }), 'Réessayer'));
     // Interrupteur éteint : rien ne peut faire compter la facture, la fiche le dit (illisible : la phrase du comptage montre déjà « – ⓘ »).
     const eteint = allume() || d.comptage?.etat === 'panne' ? null : h('p', { class: 'aide', dataset: { role: 'pas-allume' } }, PHRASE_PAS_ALLUME);

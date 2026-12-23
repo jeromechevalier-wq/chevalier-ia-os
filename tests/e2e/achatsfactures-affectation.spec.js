@@ -436,28 +436,30 @@ test('AF3b.23c (ancien 5.10) refus du serveur à la création d’un chantier : 
 });
 
 test('AF3b.23d (ancien 5.11) au clavier : Entrée sur « Créer un chantier » ouvre la fenêtre ; nom vide refusé ; clients déjà connus proposés dans « Client »', async ({ page }) => {
-  await ouvrirFiche(page, 'af1');
+  await ouvrirFiche(page, 'af1', { chantiers: CHANTIERS.map((c, n) => (n ? c : { ...c, client: 'Client fictif' })) });
   await ouvrirEtape(page);
-  await page.evaluate(() => { window.__faux.chantiers[0].client = 'Client fictif'; });
   await caseFacture(page).click();
   await page.locator('[data-role="menu-case"] [data-role="creer-chantier"]').press('Enter');
   const fenetre = page.getByRole('dialog');
   await expect(fenetre.getByRole('heading', { name: 'Nouveau chantier' })).toBeVisible();
   await fenetre.getByRole('button', { name: 'Créer le chantier' }).click(); // nom vide : refus de forme, la fenêtre reste
   await expect(fenetre.locator('[data-erreur="fenetre"]')).toContainText('Le nom du chantier est obligatoire.');
+  await fenetre.locator('[data-champ="client"]').fill('Client fic');
+  await expect(fenetre.getByRole('option', { name: 'Client fictif' })).toBeVisible(); // client d'un chantier existant
 });
 
 test('AF3b.23b la facture qui compte (agence validée) : le geste n’envoie pas de chantier ; ensuite la destination reste celle de l’étape (plus de « Chantier : »)', async ({ page }) => {
   const siret = listeComplete().find((f) => f.id === 'a1').extraction?.fournisseur?.siret;
   await ouvrirFiche(page, 'af1', { allume: true, agences: [AGENCE(String(siret ?? '').replace(/\D/g, ''))] });
-  await ouvrirEtape(page);
-  await choisir(page, caseFacture(page), 'chantier B');
   await validerLAgence(page);
   await attendreComptee(page, 'af1');
   await sansAccepter(page);
   const corps = await agencesChoisies(page);
   expect(corps).toHaveLength(1);
   expect(Object.keys(corps[0]).sort()).toEqual(['agence_id', 'facture_id']);
+  // Comptée : l'étape « Chantiers » s'ouvre, le chantier s'y choisit.
+  await ouvrirEtape(page);
+  await choisir(page, caseFacture(page), 'chantier B');
   // A4 (FS-7) : plus de carte « Décision » ni de « Chantier : » ; la destination reste celle de l'étape.
   await expect(page.locator('[data-role="chantier-decide"]')).toHaveCount(0);
   expect((await affectations(page)).at(-1)).toMatchObject({ niveau: 'facture', reponse: 'chantier', chantier_id: B });

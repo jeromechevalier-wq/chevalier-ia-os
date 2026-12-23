@@ -43,6 +43,9 @@ try {
     r = psql('plan', ['-f', path.join(dossier, f)]);
     if (r.status) throw new Error(`${f} : ${r.stderr}`);
   }
+  // Depuis 180 une base neuve naît allumée ; ces essais prouvent le comportement d'une base existante éteinte (ranger avant les contrôles).
+  r = psql('plan', ['-f', path.join(RACINE_DEPOT, 'outils/base/tests/interrupteur-eteint.inc')]);
+  if (r.status) throw new Error(r.stderr);
   r = psql('plan', ['-c', 'create role porte_fn login noinherit in role porte, robot_reflets, robot_courrier, robot_lecture']);
   if (r.status) throw new Error(r.stderr);
   r = psql('plan', ['-c', "select public.preparer_espace('esp-a'); select public.preparer_espace('esp-b'); select public.preparer_espace('esp-c'); select public.preparer_espace('esp-d'); select public.preparer_espace('esp-e'); select public.preparer_espace('esp-f'); select public.preparer_espace('esp-g'); select public.preparer_espace('esp-h'); select public.preparer_espace('esp-i'); select public.preparer_espace('esp-j'); select public.preparer_espace('esp-m');"]);

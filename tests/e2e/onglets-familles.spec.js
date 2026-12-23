@@ -155,7 +155,8 @@ test('TF « Tout fermer » dans Factures : sans confirmation propre (la garde de
   page.on('dialog', async (d) => { dialogues += 1; await d.dismiss(); });
   await troisChantiers(page);
   await deuxFournisseurs(page);
-  const champ = page.locator('#contenu input[type="text"], #contenu textarea').first(); // une saisie de la page de la facture (sans garde de sortie : perdue sans question)
+  await page.locator('#contenu [data-role="case-agence"]').click();
+  const champ = page.locator('#contenu').getByRole('searchbox', { name: 'Chercher une agence' }); // une saisie de la page de la facture (sans garde de sortie : perdue sans question)
   await champ.fill('saisie en cours');
   await expect(champ).toHaveValue('saisie en cours');
   await toutFermer(page).click();

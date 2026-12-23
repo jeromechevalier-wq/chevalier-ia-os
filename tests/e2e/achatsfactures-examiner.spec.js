@@ -818,12 +818,13 @@ test('A30 l’agence validée, la facture compte (page Examiner seule, service e
   await poserMarque(page);
   const decision = bloc(page, 'decision');
   await validerLAgence(page);
-  await expect(page.locator('[data-role="statut"]')).toHaveText('Contrôles passés', { timeout: 1000 });
+  await expect(decision.locator('[data-action="relier"]')).toBeVisible({ timeout: 1000 }); // tout de suite : avant même que la base montre le changement
   await expect(decision.locator('[data-role=\"decision-prise\"]')).toHaveCount(0); // A4 : la carte « Décision » est retirée
   await sansAccepter(page);
   await expect(decision.locator('[data-action="relier"]')).toBeVisible(); // comptée sans chantier : le bouton est proposé
   await page.waitForTimeout(1300);
-  await expect(page.locator('[data-role="statut"]')).toHaveText('Contrôles passés');
+  await expect(decision.locator('[data-action="relier"]')).toBeVisible();
+  await expect(bloc(page, 'champs').locator('[data-role="case-agence"][data-style="proposee"]')).toHaveCount(0);
   await sansRechargement(page);
 });
 

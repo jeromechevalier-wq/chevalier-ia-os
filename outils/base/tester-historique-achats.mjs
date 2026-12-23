@@ -38,6 +38,9 @@ try {
     if (r.status) throw new Error(`${f} : ${r.stderr}`);
   }
   console.log(`migrations jouées avant 124 : ${fichiers.length - 1} ; dernière : ${fichiers.filter((x) => !x.startsWith('124_')).at(-1)}`);
+  // Depuis 180 une base neuve naît allumée : ce semis range des factures avant leurs contrôles, comme une base existante éteinte.
+  r = psql('plan', ['-f', path.join(RACINE_DEPOT, 'outils/base/tests/interrupteur-eteint.inc')]);
+  if (r.status) throw new Error(r.stderr);
   r = psql('plan', ['-c', 'create role porte_fn login noinherit in role porte, robot_reflets, robot_courrier, robot_lecture']);
   if (r.status) throw new Error(r.stderr);
   r = psql('plan', ['-c', "select public.preparer_espace('esp-a'); select public.preparer_espace('esp-b');"]);
