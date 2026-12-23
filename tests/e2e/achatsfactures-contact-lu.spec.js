@@ -104,7 +104,8 @@ test('K4.2 et K4.3 clic : UNE action par la porte avec les valeurs lues (ni fonc
   const ajouts = await page.evaluate(() => window.__contactsFaux.ajouts);
   expect(ajouts).toEqual([{ fournisseur_id: 'fo1', nom: 'Contact exemple', telephone: '04 00 00 00 00', email: 'contact@exemple.test' }]);
   await expect(bloc(page).getByRole('button', { name: BOUTON })).toHaveCount(0);
-  const ecritures = await page.evaluate(() => window.__appels.filter((a) => a.methode !== 'GET' && !a.chemin.startsWith('/storage/') && (a.chemin.startsWith('/rest/') || a.chemin.startsWith('/action/'))));
+  // La liste des favoris se lit par une fonction de la base (POST), sans rien écrire : cet appel exact est permis, tout autre POST reste une écriture.
+  const ecritures = await page.evaluate(() => window.__appels.filter((a) => a.methode !== 'GET' && a.chemin !== '/rest/v1/rpc/lister_favoris_os' && !a.chemin.startsWith('/storage/') && (a.chemin.startsWith('/rest/') || a.chemin.startsWith('/action/'))));
   expect(ecritures).toEqual([]);
   await capture(page, 'K4.3-ajoute');
 });
