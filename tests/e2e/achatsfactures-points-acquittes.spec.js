@@ -414,11 +414,35 @@ test('AH-1 AH-2 AH-4 AH-6 l’Historique : chaque geste avec qui, par où, quel 
   await historique(page, [acquittement({ quand: quandParis(0, '00:01'), raison: 'Remise en pied de page' }), acquittement({ quand: quandParis(0, '00:02'), par_ou: 'assistant', etat_constate: 'anomalie', controle: 'totaux', constat: 'HT + TVA ≠ TTC (écart 10,00 €)' }),
     acquittement({ quand: quandParis(0, '00:03'), geste: 'annuler' }), acquittement({ quand: quandParis(0, '00:04'), controle: 'document', etat_constate: 'indisponible', constat: 'x', qui: null }), decision({ quand: quandParis(0, '00:05'), decision: 'accepter' })]);
   const phrases = await page.locator('tr.historique-ligne [data-role="phrase"]').allInnerTexts();
-  expect(phrases.map((t) => t.trim())).toEqual(['Agence choisie', 'Document : déclaré « c’est bien une facture »', 'Acquittement annulé · Lignes · À vérifier : « Somme des lignes ≠ total HT (écart 2,00 €) »',
-    'Point acquitté · Totaux · Anomalie : « HT + TVA ≠ TTC (écart 10,00 €) »', 'Point acquitté · Lignes · À vérifier : « Somme des lignes ≠ total HT (écart 2,00 €) » · raison : « Remise en pied de page »']);
+  expect(phrases.map((t) => t.trim())).toEqual(['Agence choisie', 'Document : déclaré « c’est bien une facture »', 'Acquittement annulé · Lignes de la facture · À vérifier : « L’addition des lignes ne donne pas le total hors taxe (2,00 € de différence) »',
+    'Point acquitté · Total de la facture · Anomalie : « HT + TVA ne donnent pas TTC (10,00 € de différence) »', 'Point acquitté · Lignes de la facture · À vérifier : « L’addition des lignes ne donne pas le total hors taxe (2,00 € de différence) » · raison : « Remise en pied de page »']);
   const lignes = page.locator('tr.historique-ligne').filter({ hasText: /acquitt|Document/i });
   await expect(lignes).toHaveCount(4);
   await expect(lignes.getByRole('button', { name: /Défaire|Annuler/ })).toHaveCount(0);
   await expect(lignes.first().locator('[data-role="personne"] [data-role="donnee-manquante"]')).toHaveCount(1);
   await capturer(page, 'AH-1-historique', page.locator('table.tableau-historique'), 560);
+});
+
+test('MC-1 mots validés (23/12/2026) : les montants du bas sont cohérents, les lignes lues non : deux phrases sans contradiction ; aucun « ≠ » ni « écart » dans « Nos contrôles »', async ({ page }) => {
+  await ouvrir(page, { f: { montant_ht: 100, montant_tva: 20, montant_ttc: 120, lignes_etat: 'somme_ecart', lignes_somme_ht: 90 }, extr: { montant_ht: 100, montant_tva: 20, montant_ttc: 120 } });
+  await expect(point(page, 'totaux')).toContainText(/Les montants écrits en bas de la facture sont cohérents · Tout va bien.*Total hors taxe 100,00\s€ \+ TVA 20,00\s€ = total à payer 120,00\s€\./);
+  await expect(point(page, 'lignes')).toContainText(/L’IA n’a sans doute pas lu toute la facture · À vérifier.*on trouve 90,00\s€\..*est 100,00\s€\. Il y a 10,00\s€ de différence/);
+  await expect(page.locator(CARTE)).not.toContainText(/≠|écart/);
+  await capturer(page, 'MC-1-lignes-en-ecart', undefined, 860);
+});
+
+test('MC-2 tout est juste', async ({ page }) => {
+  await ouvrir(page, { f: { montant_ht: 100, montant_tva: 20, montant_ttc: 120, lignes_etat: 'lues', lignes_somme_ht: 100 }, extr: { montant_ht: 100, montant_tva: 20, montant_ttc: 120 } });
+  await expect(point(page, 'lignes')).toContainText(/L’IA a lu toute la facture · Tout va bien.*donne bien le total hors taxe écrit en bas : 100,00\s€\./);
+  await capturer(page, 'MC-2-juste', undefined, 860);
+});
+
+test('MC-2b trop de lignes et total à payer faux ; le point s’acquitte comme avant', async ({ page }) => {
+  await ouvrir(page, { f: { montant_ht: 100, montant_tva: 20, montant_ttc: 130, lignes_etat: 'somme_ecart', lignes_somme_ht: 115 }, extr: { montant_ht: 100, montant_tva: 20, montant_ttc: 130 } });
+  await expect(point(page, 'lignes')).toContainText(/L’IA a sans doute mal lu la facture.*15,00\s€ de différence/);
+  await expect(point(page, 'totaux')).toContainText(/ne sont pas cohérents · Anomalie/);
+  await capturer(page, 'MC-2b-trop', undefined, 860);
+  await bouton(page, 'lignes').click();
+  await expect(point(page, 'lignes')).toHaveAttribute('data-etat', 'ok');
+  await expect(point(page, 'lignes')).toContainText('acquittée');
 });

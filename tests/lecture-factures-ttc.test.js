@@ -51,7 +51,7 @@ describe('T1. Lignes en TTC : le moteur convertit au lieu de tout jeter', () => 
     const lu = await lire(FACTURE_TTC().map((p) => p.filter((r) => r !== '100,00 | 20,00 | 20,00')));
     const k = controleLignes({ extraction: lu.scan.extraction, lignes_etat: 'lues', montant_ht: 100, lignes_somme_ht: 100 }, lu.lignes);
     assert.equal(k.etat, 'ok');
-    assert.equal(k.phrase, '2 lignes = total HT (règle propre au fournisseur ; lignes imprimées en TTC sur le document, converties en HT)');
+    assert.match(k.phrase, /^L’addition des lignes .* donne bien le total hors taxe.* \(règle propre au fournisseur ; lignes imprimées en TTC sur le document, converties en HT\)\.$/);
     const e = controleLignes({ extraction: lu.scan.extraction, lignes_etat: 'somme_ecart', montant_ht: 100, lignes_somme_ht: 98 }, lu.lignes);
     assert.equal(e.etat, 'alerte');
     assert.match(e.phrase, /montants de lignes lus en TTC, convertis en HT : à vérifier/);

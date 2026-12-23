@@ -360,6 +360,8 @@ export function apercuModeles(parametres) {
 /** Les neuf alertes (la dernière, « solde bas », ne concerne aucun rendez-vous). Chaque modèle est réglable comme ceux des participants, sous la clé `alerte-<sousType>` dans `modeles`. Aucune mention STOP (elles vont à la professionnelle). */
 export const SOUS_TYPES_ALERTE = ['commun', 'aucun', 'incomprise', 'fin-relances', 'ambigu', 'echec-envoi', 'tardive', 'desinscription', 'solde-bas'];
 export const cleAlerte = (sousType) => `alerte-${sousType}`;
+/** Les deux alertes qui demandent une décision dans l'appli : au plus UN lien pour elles deux par tour de propositions (voir `smsDus`). */
+export const ALERTES_DE_DECISION = Object.freeze(['commun', 'aucun']);
 export const LIBELLES_ALERTES = Object.freeze({
   'alerte-commun': 'Alerte : un créneau convient à tous',
   'alerte-aucun': 'Alerte : aucun créneau commun',
@@ -371,16 +373,16 @@ export const LIBELLES_ALERTES = Object.freeze({
   'alerte-desinscription': 'Alerte : une personne a répondu STOP',
   'alerte-solde-bas': 'Alerte : solde ClickSend bas',
 });
-/** Une liste de variables PAR alerte : seules celles-ci sont acceptées dans son modèle. `{lien}` : l'adresse du rendez-vous dans l'appli, seulement pour « un créneau convient » et « aucun créneau ». */
+/** Une liste de variables PAR alerte : seules celles-ci sont acceptées dans son modèle. `{lien}` : l'adresse du rendez-vous dans l'appli, permise partout mais écrite dans les textes de départ de « un créneau convient » et « aucun créneau » seulement (un lien coûte des caractères). */
 export const VARIABLES_ALERTE = Object.freeze({
   'alerte-commun': ['client', 'creneau', 'lien'],
   'alerte-aucun': ['client', 'lien'],
-  'alerte-incomprise': ['client', 'nom', 'reponse'],
-  'alerte-fin-relances': ['client'],
-  'alerte-ambigu': ['client'],
-  'alerte-echec-envoi': ['client', 'nom'],
-  'alerte-tardive': ['client', 'nom', 'reponse'],
-  'alerte-desinscription': ['client', 'nom'],
+  'alerte-incomprise': ['client', 'nom', 'reponse', 'lien'],
+  'alerte-fin-relances': ['client', 'lien'],
+  'alerte-ambigu': ['client', 'lien'],
+  'alerte-echec-envoi': ['client', 'nom', 'lien'],
+  'alerte-tardive': ['client', 'nom', 'reponse', 'lien'],
+  'alerte-desinscription': ['client', 'nom', 'lien'],
   'alerte-solde-bas': ['solde', 'seuil', 'lien'], // `{lien}` : la page de recharge de ClickSend (aucun rendez-vous ici, donc pas de `{client}`)
 });
 /** Pas de caractère hors GSM-7 (« À » s'écrit « A ») : le texte par défaut est déjà celui qui partira. */
@@ -419,7 +421,7 @@ function valeursAlerte(sousType, ctx = {}) {
     reponse: ctx.reponse ? abreger(ctx.reponse) || '(sans texte)' : '(sans texte)',
     solde: ctx.solde === undefined || ctx.solde === null ? '?' : formaterSolde(ctx.solde),
     seuil: ctx.seuil === undefined || ctx.seuil === null ? '?' : formaterSeuil(ctx.seuil),
-    lien: VARIABLES_ALERTE[cleAlerte(sousType)]?.includes('lien') ? (ctx.lien || '') : '', // jamais de lien pour une alerte qui ne le prévoit pas, même si un modèle stocké l'écrit
+    lien: ctx.lien || '',
   };
 }
 
@@ -859,12 +861,19 @@ export function smsDus({ rdv, participants = [], parametres, messages = [], main
   };
   const valeurs = valeursSms(rdv, p);
   const actifsAlerte = p.numerosAlerte.map((n, i) => (n ? { ...n, id: n.id || `n${i + 1}` } : n)).filter((n) => n && n.actif !== false && n.numero);
+  // Un tour de propositions = UNE décision = UN lien par numéro d'alerte : quand une alerte de décision est déjà PARTIE avec l'adresse dans ce tour, l'autre part sans. Le repère est le SMS « envoyé » lui-même
+  // (posé en une seule écriture avec l'envoi) : un SMS abandonné ne compte pas. Les six autres alertes n'ont le lien que si l'utilisateur l'a écrit dans leur modèle : elles ne comptent pas et ne sont pas limitées.
+  const lienDejaParti = (n) => ALERTES_DE_DECISION.some((s) => {
+    const m = deja.get(idEcheance(rdv.id, tour, cleAlerte(s), n.id));
+    return m?.etatEnvoi === 'envoye' && String(m.texte ?? '').includes(`/rdv/liste/${rdv.id}`);
+  });
+  const lienPour = (sousType, n) => (ALERTES_DE_DECISION.includes(sousType) && lienDejaParti(n) ? '' : lien);
   const alerter = (sousType, nature, ctx, sauf = '') => {
     for (const n of actifsAlerte) {
       if (sauf && deja.has(idEcheance(rdv.id, tour, `alerte-${sauf}`, n.id))) continue;
       proposer({
         idEcheance: idEcheance(rdv.id, tour, `alerte-${nature}`, n.id), typeMessage: 'alerte', sousType, numero: n.numero,
-        instant: ctx.instant, avant: ctx.avant, texte: texteAlerte(sousType, { client: rdv.client, ...ctx }, p).texte,
+        instant: ctx.instant, avant: ctx.avant, texte: texteAlerte(sousType, { client: rdv.client, lien: lienPour(sousType, n), ...ctx }, p).texte,
       });
     }
   };
@@ -905,15 +914,15 @@ export function smsDus({ rdv, participants = [], parametres, messages = [], main
     const instantReponses = dateDerniere || nowMs;
     // « Un créneau convient à tous » cite le premier créneau commun ENCORE À VENIR. Si tous les créneaux communs sont passés, la professionnelle reçoit « aucun créneau commun » (aucun créneau à venir ne convient),
     // sauf si l'alerte « commun » lui a déjà été envoyée (sinon elle recevrait « aucun » juste après, quand son créneau passe).
-    // `lien` (adresse du rendez-vous, construite par le serveur) n'est utilisé que par ces deux alertes ; une seule alerte par numéro et par série (l'identifiant d'échéance `alerte-commun` / `alerte-aucun`).
+    // `lien` (adresse du rendez-vous, construite par le serveur) est dans le texte de départ de ces deux alertes ; une seule alerte de chaque sorte par numéro et par série (l'identifiant d'échéance `alerte-commun` / `alerte-aucun`), et un seul lien pour les deux (`lienPour`).
     const prochain = b.communs.map((i) => rdv.creneaux[i - 1]).find((c) => enMs(c) > nowMs);
-    if (b.complet && prochain) alerter('commun', 'commun', { instant: instantReponses, creneau: prochain, lien });
+    if (b.complet && prochain) alerter('commun', 'commun', { instant: instantReponses, creneau: prochain });
     // Borne d'âge : si le dernier créneau commun est passé depuis plus de 7 jours, rien n'est envoyé (un vieux rendez-vous ne doit jamais déclencher un SMS au premier tir après un déploiement).
     const dernierCommun = Math.max(...b.communs.map((i) => enMs(rdv.creneaux[i - 1])).filter(Number.isFinite), -Infinity);
     // Même borne pour « aucun créneau commun » : sans créneau commun, on regarde le dernier créneau proposé (tous passés depuis plus de 7 jours = plus d'alerte).
     const reference = b.communs.length > 0 ? dernierCommun : dernierCreneau(rdv);
     const tropVieux = Number.isFinite(reference) && nowMs - reference > AGE_MAX_ALERTE_AUCUN_JOURS * 24 * HEURE_MS;
-    if (b.complet && !prochain && !tropVieux) alerter('aucun', 'aucun', { instant: instantReponses, lien }, b.communs.length ? 'commun' : '');
+    if (b.complet && !prochain && !tropVieux) alerter('aucun', 'aucun', { instant: instantReponses }, b.communs.length ? 'commun' : '');
     for (const x of participants.filter((y) => y.etatReponse === 'incomprise')) {
       alerter(x.desinscrit ? 'desinscription' : x.ambigu ? 'ambigu' : 'incomprise', `incomprise-${x.id}-${x.idReponse || 'r'}`, { instant: enMs(x.reponseLe) || nowMs, nom: x.nom, reponse: x.reponse });
     }

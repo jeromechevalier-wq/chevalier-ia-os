@@ -177,7 +177,7 @@ describe('5. Lecture par code (SIMC)', () => {
     assert.match(texteConsigne(c.vus[0]), /ne lis QUE le document numéro 900000001/);
     assert.deepEqual(lu.scan.extraction.avertissements, ['lecture_par_code_incomplete', 'somme_lignes_differente_ht']);
     const k = controleLignes({ extraction: lu.scan.extraction, lignes_etat: 'somme_ecart', montant_ht: 107, lignes_somme_ht: 106.2 }, lu.lignes);
-    assert.equal(k.etat, 'alerte'); assert.match(k.phrase, /écart.*lecture propre au fournisseur en échec/);
+    assert.equal(k.etat, 'alerte'); assert.match(k.phrase, /de différence.*lecture propre au fournisseur en échec/);
     const panne = await lire(faussee, { completer: async () => { throw new Error('503'); } });
     assert.deepEqual([panne.ok, panne.lignes.length], [true, 6], 'IA en panne : rien n\'est perdu');
   });

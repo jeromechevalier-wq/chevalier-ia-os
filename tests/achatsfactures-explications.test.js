@@ -28,7 +28,7 @@ describe('Nos contrôles : le texte de la ligne IBAN dit la règle « connu à p
       'Vert : tout va bien.',
       'Orange ou rouge : à regarder. Rien n’est bloqué.',
       'Gris : contrôle non fait, ou information pas obligatoire.',
-      'Obligatoire : numéro et date, totaux, SIREN du fournisseur, destinataire, agence du fournisseur, lignes. Tant qu’il en manque un, la facture n’est pas verte dans la liste.',
+      'Obligatoire : numéro et date, total de la facture, SIREN du fournisseur, destinataire, agence du fournisseur, lignes. Tant qu’il en manque un, la facture n’est pas verte dans la liste.',
       'Doute sur un IBAN : appeler le fournisseur à un numéro déjà connu.',
     ])
     // CO-16 : garde statique, ni « motif » ni « bloquant » dans la fenêtre
@@ -45,7 +45,8 @@ describe('A1 : les contrôles actifs sont cohérents partout', () => {
     expect(Object.keys(EXPLICATIONS).sort()).toEqual(ACTIFS.map((a) => a.id).sort())
   })
   test('A1b : les titres de la fenêtre sont ceux affichés sur la facture', () => {
-    expect(calcules.map((c) => c.titre)).toEqual(ACTIFS.map((a) => a.titre))
+    // Pour « totaux » et « lignes », la facture montre une phrase (le résultat) et garde le même nom court.
+    expect(calcules.map((c) => c.nom ?? c.titre)).toEqual(ACTIFS.map((a) => a.titre))
   })
   test('A1c : 9 contrôles actifs (« Doublon probable (même contenu) », 13/12/2026 ; « Numéro et date », Contrôles 1 ; « Agence du fournisseur », B1a), dont UN seul contrôle de l’IBAN (12/12/2026) ; plus de contrôle d’adresse d’envoi (PR A d’Achats, A.2)', () => {
     expect(ACTIFS).toHaveLength(9)
