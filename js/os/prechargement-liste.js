@@ -323,6 +323,7 @@ export const PRECHARGEMENT = {
     'js/modules/regles/donnees.js',
     'js/modules/regles/etoile.js',
     'js/modules/regles/export.js',
+    'js/modules/regles/liste-choix.js',
     'js/modules/regles/textes.js',
     'js/os/bloc-repliable.js',
     'js/os/etat-adresse.js',

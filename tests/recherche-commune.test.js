@@ -258,6 +258,7 @@ const CHAMPS = {
   'js/modules/projets/projets.js': 'Projets',
   'js/modules/rdv/creation.js': 'Champs à suggestions',
   'js/modules/rdv/liste.js': 'Rendez-vous',
+  'js/modules/regles/liste-choix.js': '=le composant, sans comparaison', // la liste de choix unique : chaque écran qui l'ouvre (`ouvrirListe(zone, …)`) compare, et reste vérifié ci-dessous
   'js/modules/reseauxsociaux/idees-ecran.js': 'Idées de posts',
   'js/modules/reseauxsociaux/inspirations-ecran.js': 'Inspirations',
   'js/modules/reseauxsociaux/posts-ecran.js': 'Posts',
@@ -292,7 +293,7 @@ describe('RC4 le verrou', () => {
     for (const p of PERMIS) assert.ok(p.raison && lire(p.fichier).includes(p.extrait), `exception à retirer : ${p.fichier} « ${p.extrait} »`);
   });
   test('RC4.3 chaque champ de recherche est connu', () => {
-    const vus = CODE.filter((f) => f.startsWith('js/') && /type: 'search'|\bchamp(?:De)?Recherche\(|\bbarreListe\(|\bchampIntelligent\(|h\('datalist'/.test(sansCommentaires(lire(f))));
+    const vus = CODE.filter((f) => f.startsWith('js/') && /type: 'search'|\bchamp(?:De)?Recherche\(|\bbarreListe\(|\bchampIntelligent\(|\bouvrirListe\(zone\b|h\('datalist'/.test(sansCommentaires(lire(f))));
     assert.deepEqual(vus.sort(), Object.keys(CHAMPS).sort(), 'Un écran offre une recherche neuve (ou n’en offre plus) : mets CHAMPS à jour et teste sa comparaison dans LISTES.');
     const noms = new Set(LISTES.map(([n]) => n));
     for (const [f, par] of Object.entries(CHAMPS)) assert.ok(par.startsWith('=') ? !par.includes('correspondSaisie dans') || /correspondSaisie\(/.test(lire(f)) : noms.has(par), `${f} : ${par}`);

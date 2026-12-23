@@ -109,6 +109,8 @@ export const ACTIONS_PAR_LA_PORTE = Object.freeze({
   choisir_agence: 'choisir_agence_facture', compter_essai: 'compter_essai',
   // 143 (corriger sans rouvrir) : changer l'agence d'une facture validée (porte seulement ; le bouton de l'écran vient avec la PR suivante).
   changer_agence: 'changer_agence',
+  // 175 (liste de choix unique) : l'agence d'une facture qui ne compte pas encore, enregistrée tout de suite (porte seulement).
+  poser_agence: 'poser_agence', retirer_agence: 'retirer_agence',
   // 156 (machine à calculer les hausses, PR 2a) : proposer la date et le prix de référence d'une négociation, l'ouvrir, la régler (porte seulement ; les deux premières servent à la fenêtre « Ouvrir la négociation », la troisième attend l'écran de l'étape 4).
   suggerer_negociation: 'suggerer_negociation', ouvrir_negociation: 'ouvrir_negociation', regler_reference_negociation: 'regler_reference_negociation',
   // A10 (moteur de règles « étoile IA » à l'écran) : lire et changer le réglage de l'IA d'un fournisseur, sa fiabilité, et l'export des trois tables du moteur (porte seulement).
@@ -127,7 +129,7 @@ export const ACTIONS_PORTE_SEULEMENT = Object.freeze(['modifier_fournisseur', 'm
   'ajouter_contact_fournisseur', 'modifier_contact_fournisseur', 'retirer_contact_fournisseur', 'remettre_contact_fournisseur',
   'noter_appel_fournisseur', 'noter_contacts_groupes', 'annuler_contacts_groupes', 'reconnaitre_iban', 'retirer_iban_reconnu',
   'ajouter_note_article_reference', 'changer_unite_reference', 'affecter_facture', 'retirer_nom_chantier_lu', 'rejeter', 'annuler_rejet',
-  'acquitter_point', 'annuler_acquittement', 'choisir_agence', 'compter_essai', 'changer_agence',
+  'acquitter_point', 'annuler_acquittement', 'choisir_agence', 'compter_essai', 'changer_agence', 'poser_agence', 'retirer_agence',
   'suggerer_negociation', 'ouvrir_negociation', 'regler_reference_negociation', 'regles_lire', 'regles_regler', 'regles_cases_fiabilite', 'regles_exporter',
   'valider_lien_bl', 'refuser_lien_bl', 'reprendre_lien_bl', 'defaire_lien_bl', 'corriger_numero_bl']);
 /**

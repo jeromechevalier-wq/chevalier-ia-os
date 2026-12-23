@@ -33,8 +33,9 @@ describe('cadres de la décision', () => {
     const i = ['cadre(\'decision\'', 'cadre(\'chantier\''].map((m) => cadres.indexOf(m))
     expect(i.every((n) => n > 0) && i[0] < i[1]).toBe(true)
     expect(cadres.includes('cadre(\'agence\'')).toBe(false)
-    const caseAgence = examiner.slice(examiner.indexOf('function champAgenceATraiter'), examiner.indexOf('function majCaseAgence'))
-    expect(caseAgence.includes('BULLE_AGENCE_MANQUANTE') && caseAgence.includes('agence-suggeree')).toBe(true)
+    // 23/12/2026 : la case « Agence » est celle du gabarit commun (liste de choix unique) ; « ✨ » et « à valider » remplacent la phrase « Agence proposée… ».
+    const caseAgence = examiner.slice(examiner.indexOf('function majCaseAgence'), examiner.indexOf('async function changerLAgence'))
+    expect(caseAgence.includes('BULLE_AGENCE_MANQUANTE') && caseAgence.includes('caseChoix(') && caseAgence.includes('sousCase(')).toBe(true)
     expect(examiner.includes('valeurManquante(raison, nom)')).toBe(true)
     expect(cadres.includes('BULLE_AUCUN_CHANTIER') && cadres.includes('AIDE_ACCEPTER_GRISE')).toBe(true)
   })
@@ -53,10 +54,10 @@ describe('cadres de la décision', () => {
     expect(/bouton-danger/.test(cadres)).toBe(false)
     expect((cadres.match(/bouton-principal/g) ?? []).length).toBe(1)
   })
-  test('aucun bouton « Créer » à côté des champs : la création passe par la ligne fixe de la liste (libelleCreer + creerToujours)', () => {
-    expect(/libelleCreer: 'Créer un chantier'/.test(examiner) && /libelleCreer: 'Créer une agence'/.test(examiner)).toBe(true)
-    expect((examiner.match(/creerToujours: true/g) ?? []).length).toBe(2)
-    expect(/nomFournisseur\(d\.f\)\s*\}\s*;?\s*\n\s*\}/.test(examiner.slice(examiner.indexOf('function fournirAgences'), examiner.indexOf('async function creerUneAgence')))).toBe(false)
+  test('aucun bouton « Créer » à côté des champs : la création passe par la ligne fixe de la liste (chantier : libelleCreer + creerToujours ; agence : gabarit)', () => {
+    expect(/libelleCreer: 'Créer un chantier'/.test(examiner)).toBe(true)
+    expect((examiner.match(/creerToujours: true/g) ?? []).length).toBe(1)
+    expect(/creer: true, texte: T\.creerAgence/.test(examiner)).toBe(true) // liste de choix unique (23/12/2026) : « + Créer une agence » est la dernière entrée de la liste
   })
   test('la création d’un chantier réutilise l’action existante creer_chantier : aucune nouvelle porte, un seul corps (copie du module Chantiers)', () => {
     const donnees = lire('../js/modules/achatsfactures/donnees-examiner.js')
