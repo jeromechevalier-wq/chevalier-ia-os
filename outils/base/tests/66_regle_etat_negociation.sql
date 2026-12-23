@@ -168,7 +168,7 @@ reset role;
 -- Les gardes posent « maintenant » : les résultats sont reculés à J-10 et les décisions « glissées » vues à J-200 (avant le premier achat), par le propriétaire.
 select pg_temp.entrer('espace-a', 'achats-marqa@exemple.test');
 alter table public.resultats_decisions disable trigger ab_resultats_decisions_garde;
-update public.resultats_decisions set saisi_le = now() - interval '10 days';
+update public.resultats_decisions set saisi_le = ((now() at time zone 'Europe/Paris') - interval '10 days') at time zone 'Europe/Paris';
 alter table public.resultats_decisions enable trigger ab_resultats_decisions_garde;
 alter table public.decisions_hausses disable trigger ab_decisions_hausses_garde;
 update public.decisions_hausses d set date_vue = (select j from jour) - 200

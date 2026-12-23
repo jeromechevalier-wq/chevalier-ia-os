@@ -307,7 +307,11 @@ select pg_temp.entrer(null, '');
 \ir ../migrations/153_reperes_bon_entier.sql
 \ir ../migrations/154_reperes_champs_facture.sql
 \ir ../migrations/156_negociation_porte.sql
+\ir ../migrations/158_noms_chantiers_par_fournisseur.sql
 \ir ../migrations/159_completer_siren_fournisseur.sql
+\ir ../migrations/161_negocier_facture_non_rejetee.sql
+\ir ../migrations/162_copie_message_enjeu_an.sql
+\ir ../migrations/163_proposition_negociation.sql
 \ir aides.inc
 select pg_temp.entrer('espace-a', 'migration');
 do $$

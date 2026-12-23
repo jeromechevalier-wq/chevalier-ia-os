@@ -122,23 +122,26 @@ describe('6 tests de la base sur GitHub (22/12/2026)', () => {
     // Le passage « comme Cloud SQL » fait foi (bloquant) ; le passage superutilisateur est joué mais non bloquant tant que 137 y est rouge.
     // Une clé absente = bloquant : seul le passage superutilisateur porte « non_bloquant ». Les deux listes de la matrice sont du JSON valide.
     assert.match(base, /continue-on-error: \$\{\{ matrix\.non_bloquant == true \}\}/);
-    const listes = [...base.matchAll(/'(\[\{[^']+\}\])'/g)].map((m) => JSON.parse(m[1]));
-    assert.match(base, /fromJSON\(inputs\.passages == 'bloquant'\s+&& '\[/);
-    assert.deepEqual(listes[0], [{ nom: 'comme Cloud SQL', options: '--comme-cloudsql' }], 'passages=bloquant : le seul passage qui fait foi');
-    assert.deepEqual(listes[1], [{ nom: 'comme Cloud SQL', options: '--comme-cloudsql' }, { nom: 'superutilisateur, non bloquant', options: '--avec-a-activer', non_bloquant: true }]);
-    assert.equal(listes.length, 2);
+    // La matrice vient de choisir-tests.js (contenu testé dans base-choix-tests.test.js) ; « Base » est rouge si le choix n'a pas réussi.
+    assert.match(base, /include: \$\{\{ fromJSON\(needs\.choix\.outputs\.matrice\) \}\}/);
+    assert.match(base, /fail-fast: false/);
+    assert.match(base, /needs: \[choix, base\]\n    if: always\(\)/);
+    assert.match(base, /if \[ "\$CHOIX" != "success" \]; then [^\n]*exit 1; fi\n\s+if \[ "\$RESULTAT" != "success" \]; then [^\n]*exit 1; fi/);
+    assert.match(base, /--partie "\$PARTIE" \$\{LISTE:\+--liste "\$LISTE"\}/);
+    // Sans « depuis » (main, nuit, à la main) : passage entier.
+    assert.match(base, /depuis:\n\s+description:[^\n]*\n\s+type: string\n\s+required: false\n\s+default: ''\n/);
     assert.match(base, /passages:\n\s+description:[^\n]*\n\s+type: string\n\s+required: false\n\s+default: tous\n/);
     // Un rejeu pour lenteur laisse un avertissement, pas seulement une ligne du journal.
     assert.match(base, /LENTS=\$\(grep -c '\^  lent \(essai'[^\n]*\n[^\n]*-gt 0 \]; then echo "::warning /);
-    assert.ok(!/--seul/.test(base), 'jamais de passage partiel');
+    assert.ok(!/--seul/.test(base), 'jamais --seul (réservé au travail sur le Mac)');
     assert.match(base, /workflow_call:/); assert.match(base, /workflow_dispatch:/); assert.match(base, /branches: \[main\]/);
     assert.ok(!/^\s+name: Tests$/m.test(base), 'aucun job nommé Tests');
     assert.ok(!/pull_request/.test(base), 'les PR passent par tests.yml (sinon deux lancements)');
   });
   test('6 tests.yml : Base tourne si base=true, sans secret transmis, et la coche Tests l\'attend', () => {
     // Sur une PR : le seul passage bloquant (le superutilisateur ne peut pas changer la coche). La nuit : les deux (aucune entrée « passages »).
-    assert.match(yml, /\n  base:\n    name: Base\n    needs: niveau\n    if: needs\.niveau\.outputs\.base == 'true'\n    uses: \.\/\.github\/workflows\/base\.yml\n    with:\n      passages: bloquant\n/);
-    assert.ok(!/passages:/.test(nuit), 'la nuit joue les deux passages');
+    assert.match(yml, /\n  base:\n    name: Base\n    needs: niveau\n    if: needs\.niveau\.outputs\.base == 'true'\n    uses: \.\/\.github\/workflows\/base\.yml\n    with:\n      passages: bloquant\n      depuis: \$\{\{ needs\.niveau\.outputs\.complet != 'true' && github\.event\.pull_request\.base\.sha \|\| '' \}\}\n/);
+    assert.ok(!/passages:|depuis:/.test(nuit), 'la nuit joue les deux passages, en entier');
     const script = lire('tests/niveau-de-test.js');
     assert.equal(script.match(/'diff', '--name-only', '--no-renames'/g).length, 2, 'un fichier déplacé compte pour ses deux noms');
     assert.match(script, /if \(pr && gitEnPanne\) \{\n[^\n]*\n\s+process\.exit\(1\);/);

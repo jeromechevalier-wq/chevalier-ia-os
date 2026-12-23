@@ -1041,7 +1041,7 @@ export const REFUS_NEGOCIATION = Object.freeze({
   article_introuvable: [404, 'Cet article n’existe pas (ou plus) : recharge la page.'],
   ligne_introuvable: [404, 'Cette ligne de facture n’existe plus (la facture a été relue) : recharge la page.'],
   decision_introuvable: [404, 'Cette négociation n’existe pas (ou plus) : recharge la page.'],
-  facture_sans_cet_article: [409, 'Cette facture ne compte pas encore, ou ne porte pas cet article : choisis-en une autre.'],
+  facture_sans_cet_article: [409, 'Cette facture ne peut pas servir à négocier cet article : choisis-en une autre.'],
   facture_rejetee: [409, MESSAGE_FACTURE_REJETEE_NEGOCIATION],
   date_facture_differente: [409, 'La date choisie est après la facture choisie : prends une date plus tôt, ou une autre facture.'],
   aucun_achat_depuis: [409, 'Aucun achat de cet article depuis cette date.'],
@@ -1049,7 +1049,7 @@ export const REFUS_NEGOCIATION = Object.freeze({
   pas_en_hausse: [409, 'Ce prix n’est plus en hausse sur la période : recharge la page.'],
   pas_de_depassement: [409, 'Cette ligne n’est plus au-dessus du prix de référence : recharge la page.'],
   prix_change: [409, 'Le prix a changé depuis l’affichage : relis-le.'],
-  negociation_terminee: [409, 'Cette négociation a déjà un résultat, et le prix n’a pas changé depuis : il n’y a rien de nouveau à négocier.'],
+  negociation_terminee: [409, 'Cette négociation est terminée : pour en ouvrir une nouvelle, pars de l’article.'],
   carnet_non_refait: [503, 'Le coût des hausses n’a pas pu être recalculé : rien n’a été enregistré. Réessaie dans un instant.'],
 });
 /** « Aucun achat de cet article depuis le JJ/MM/AA. », avec la date de la demande ; sans date lisible : la phrase générale. */
@@ -1428,6 +1428,9 @@ const FORMES_NEGOCIATION = Object.freeze({
   date_reference: dateExiste, reference_date: dateExiste, prix_reference: nombreFini, total_euros: nombreFini, nb_achats: entierPositif, nb_hors_unite: entierPositif,
   origine_reference: parmi('achat', 'premier_achat', 'tape', 'prix_convenu', 'aucun'), etat: (v) => typeof v === 'string' && /^[a-z_]{1,40}$/.test(v),
   unite: (v) => typeof v === 'string' && v.length >= 1 && v.length <= 60, deja_ouverte: (v) => typeof v === 'boolean',
+  // 163 : ce que la fenêtre « Ouvrir la négociation » affiche. La clé facture_numero dit à l'écran que la base est à jour : elle n'est jamais retirée (numéro illisible : vide).
+  facture_numero: (v) => typeof v === 'string' && v.length >= 1 && v.length <= 200, facture_date: dateExiste, facture_prix: nombreFini,
+  quantite_12_mois: nombreFini, enjeu_an: (v) => nombreFini(v) && v >= 0, date_plancher: dateExiste,
 });
 export function reponseNegociation(rendu) {
   const r = { ok: true };
@@ -1438,6 +1441,7 @@ export function reponseNegociation(rendu) {
     if (v === null) r[cle] = null;
     else if (forme === 'uuid') { if (typeof v === 'string' && UUID.test(v)) r[cle] = v.toLowerCase(); }
     else if (forme(v)) r[cle] = v;
+    else if (cle === 'facture_numero') r[cle] = null;
   }
   return r;
 }

@@ -361,20 +361,20 @@ begin
   perform pg_temp.egal(public.rattraper_cases_factures(200), 0, 'R1.5 : un second passage ne fait rien');
   -- R1.17 : l'essai (fonction en lecture seule) ne change rien ; l'ordre sans empreinte est refusé.
   avant := pg_temp.comptage();
-  r := public.essayer_traitee_ia_bloc(current_date, null);
-  perform pg_temp.egal(pg_temp.detail_de(format($q$select public.marquer_traitee_ia_bloc(current_date, null, null)$q$)), 'essai_obligatoire', 'R1.17 : l''ordre sans l''empreinte de l''essai est refusé');
+  r := public.essayer_traitee_ia_bloc((now() at time zone 'Europe/Paris')::date, null);
+  perform pg_temp.egal(pg_temp.detail_de(format($q$select public.marquer_traitee_ia_bloc((now() at time zone 'Europe/Paris')::date, null, null)$q$)), 'essai_obligatoire', 'R1.17 : l''ordre sans l''empreinte de l''essai est refusé');
   perform pg_temp.egal((select p.provolatile from pg_proc p where p.oid = 'public.essayer_traitee_ia_bloc(date, uuid)'::regprocedure)::text, 's', 'R1.17 : l''essai est une fonction en lecture seule (stable)');
   perform pg_temp.egal(pg_temp.comptage(), avant, 'R1.17 : l''essai ne change rien (comptage identique)');
   perform pg_temp.egal(r ->> 'nombre', '2', 'R1.17 : deux anciennes acceptées concernées (la facture de test, celles qui ont des cases sont exclues)');
-  perform pg_temp.egal(pg_temp.detail_de(format($q$select public.marquer_traitee_ia_bloc(current_date, null, 'empreinte-fausse')$q$)), 'essai_perime', 'R1.17 : une empreinte périmée est refusée');
-  perform pg_temp.egal(pg_temp.detail_de(format($q$select public.essayer_traitee_ia_bloc(current_date + 1, null)$q$)), 'filtre_invalide', 'R1.17 : la date doit être passée');
-  perform pg_temp.egal((public.essayer_traitee_ia_bloc(current_date, gen_random_uuid()) ->> 'nombre'), '0', 'R1.17 : un autre fournisseur : aucune facture concernée');
-  perform pg_temp.egal((public.essayer_traitee_ia_bloc(current_date, pg_temp.id('FO')) ->> 'nombre'), '2', 'R1.17 : le fournisseur de la facture (lu par fournisseur_facture_ia) : les deux');
+  perform pg_temp.egal(pg_temp.detail_de(format($q$select public.marquer_traitee_ia_bloc((now() at time zone 'Europe/Paris')::date, null, 'empreinte-fausse')$q$)), 'essai_perime', 'R1.17 : une empreinte périmée est refusée');
+  perform pg_temp.egal(pg_temp.detail_de(format($q$select public.essayer_traitee_ia_bloc((now() at time zone 'Europe/Paris')::date + 1, null)$q$)), 'filtre_invalide', 'R1.17 : la date doit être passée');
+  perform pg_temp.egal((public.essayer_traitee_ia_bloc((now() at time zone 'Europe/Paris')::date, gen_random_uuid()) ->> 'nombre'), '0', 'R1.17 : un autre fournisseur : aucune facture concernée');
+  perform pg_temp.egal((public.essayer_traitee_ia_bloc((now() at time zone 'Europe/Paris')::date, pg_temp.id('FO')) ->> 'nombre'), '2', 'R1.17 : le fournisseur de la facture (lu par fournisseur_facture_ia) : les deux');
   perform set_config('r1.empreinte', r ->> 'empreinte', false);
 end $$;
 -- L'ordre réel (avec l'empreinte de l'essai), puis ses vérifications (dans une autre transaction).
 do $$
-declare r jsonb := public.marquer_traitee_ia_bloc(current_date, null, current_setting('r1.empreinte'));
+declare r jsonb := public.marquer_traitee_ia_bloc((now() at time zone 'Europe/Paris')::date, null, current_setting('r1.empreinte'));
 begin
   perform pg_temp.egal(r ->> 'nombre', '2', 'R1.17 : l''ordre marque les deux factures');
   perform set_config('r1.lot', r ->> 'lot_id', false);
@@ -387,7 +387,7 @@ begin
   perform pg_temp.egal((select count(*)::int from public.marques_traitee_ia where lot_id = lot and action = 'poser' and par_ou = 'ecran' and cree_par = 'personne1@exemple.fr'), 2, 'R1.17 : une ligne par facture, un même lot');
   perform pg_temp.egal((select count(*)::int from public.journal_modifications j join public.marques_traitee_ia m on m.id = j.enregistrement_id where j.table_nom = 'marques_traitee_ia' and m.lot_id = lot), 2,
     'R1.17 : une ligne de journal par facture');
-  perform pg_temp.egal((public.essayer_traitee_ia_bloc(current_date, null) ->> 'nombre'), '0', 'R1.17 : les factures déjà marquées sont exclues (essai : 0)');
+  perform pg_temp.egal((public.essayer_traitee_ia_bloc((now() at time zone 'Europe/Paris')::date, null) ->> 'nombre'), '0', 'R1.17 : les factures déjà marquées sont exclues (essai : 0)');
   perform pg_temp.egal((public.annuler_traitee_ia_bloc(lot) ->> 'nombre'), '2', 'R1.17 : l''annulation ajoute une ligne « annuler » par facture du lot');
   perform pg_temp.egal(pg_temp.mot(f_old), 'À traiter', 'R1.17 : après l''annulation, À traiter');
   perform pg_temp.egal((public.annuler_traitee_ia_bloc(lot) ->> 'nombre'), '0', 'R1.17 : une seconde annulation ne fait rien');
@@ -396,7 +396,7 @@ begin
   perform pg_temp.egal(pg_temp.detail_de(format($q$insert into public.marques_traitee_ia (facture_id, action, lot_id, motif) values (%L, 'poser', gen_random_uuid(), 'Marque inventée')$q$, pg_temp.id('R1-old-av'))),
     'marque_facture_non_acceptee', 'R1.17 : une facture « à valider » ne se marque pas');
   perform pg_temp.devant('espace-a', 'personne1@exemple.fr', 'assistant');
-  perform pg_temp.egal(pg_temp.detail_de(format($q$select public.marquer_traitee_ia_bloc(current_date, null, %L)$q$, current_setting('r1.empreinte'))), 'marque_voie_refusee', 'R1.17 : refusé par la voie d''un assistant');
+  perform pg_temp.egal(pg_temp.detail_de(format($q$select public.marquer_traitee_ia_bloc((now() at time zone 'Europe/Paris')::date, null, %L)$q$, current_setting('r1.empreinte'))), 'marque_voie_refusee', 'R1.17 : refusé par la voie d''un assistant');
   perform pg_temp.devant('espace-a', 'personne1@exemple.fr', 'ecran');
 end $$;
 
@@ -470,7 +470,7 @@ begin
   perform pg_temp.egal(pg_temp.detail_de(format($q$select public.assurer_cases_facture(%L, 'arrivee')$q$, pg_temp.fa('R1-R'))), 'sqlstate:42501', 'R1.R : après le retour arrière, plus aucune case posée');
   perform pg_temp.egal(pg_temp.detail_de('select count(*) from public.factures_etat_ia'), 'sqlstate:42501', 'R1.R : porte ne lit plus les vues (le serveur revient au repli)');
   perform pg_temp.egal(pg_temp.detail_de('select count(*) from public.factures_cases_ia'), 'sqlstate:42501', 'R1.R : ni la vue des cases');
-  perform pg_temp.egal(pg_temp.detail_de($q$select public.essayer_traitee_ia_bloc(current_date, null)$q$), 'sqlstate:42501', 'R1.R : plus d''essai d''ordre en bloc');
+  perform pg_temp.egal(pg_temp.detail_de($q$select public.essayer_traitee_ia_bloc((now() at time zone 'Europe/Paris')::date, null)$q$), 'sqlstate:42501', 'R1.R : plus d''essai d''ordre en bloc');
   perform pg_temp.egal((select count(*)::int from public.propositions_ia where objet_cle = pg_temp.id('R1-1')::text), 2, 'R1.R : les lignes restent');
 end $$;
 reset role;
