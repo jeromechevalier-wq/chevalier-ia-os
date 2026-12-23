@@ -5,8 +5,9 @@
 import { STATUTS_FOURNISSEUR, STATUTS_EN_COURS, LIBELLES_STATUT } from '../achatscommun/statuts-fournisseurs.js';
 import { BULLE_SANS_NOUVELLES_ILLISIBLE } from '../achatscommun/negociations.js';
 import { libelleAchete } from '../achatscommun/periode.js';
-import { TEXTES_AVOIR, avoirDeListe } from '../achatscommun/negociation-fournisseur-avoir.js';
-import { hausseArticle } from '../achatscommun/hausse-an.js';
+import { TEXTES_AVOIR } from '../achatscommun/negociation-fournisseur-avoir.js';
+import { avoirDeListe } from '../achatscommun/negociation-avoir-liste.js';
+import { ANNEE_COUT, COUTS_PAR_DEFAUT, CRITERES_TRI_COUT, anneeDeCout, colonneCout, estCout, triRetire } from '../achatscommun/cout-hausses-liste.js';
 import { CRITERES_TRI_ARTICLES, trierArticles } from './logique.js';
 
 export const TYPE_LISTE = 'article';
@@ -19,15 +20,15 @@ export const COLONNES_ARTICLES = [
   { id: 'prix', libelle: 'Dernier prix HT', tri: 'prix', classe: 'col-montant' }, { id: 'achete', get libelle() { return libelleAchete(); }, tri: 'achete', classe: 'col-montant' },
   // « sur demande » : montrée d'elle-même seulement dans les vues qui la déclarent (« Articles » et les vues enregistrées depuis elle), même avec des colonnes mémorisées avant elle.
   { id: 'poids', libelle: 'Poids', tri: 'poids', surDemande: true },
-  { id: 'surcout', libelle: 'Surcoût sur un an', tri: 'surcout', classe: 'col-montant' }, // lu après l'affichage de la liste (une lecture des cartes)
+  // « Coût de la hausse depuis le 01/01/.. » : une colonne par date de départ (les plus anciennes s'ajoutent à la lecture), lues dans les carnets de la base après l'affichage de la liste.
+  { ...colonneCout(ANNEE_COUT), classe: 'col-montant' }, { ...colonneCout(ANNEE_COUT - 1), classe: 'col-montant' },
   { id: 'rapprochement', libelle: 'Rapprochement', tri: 'etat' },
   { id: 'negociation', libelle: 'État de la négociation', tri: 'statut' },
   { id: 'nouvelles', libelle: 'Sans nouvelles depuis', tri: 'nouvelles' },
-  { id: 'hausse', libelle: 'Hausse sur un an', tri: 'hausse', classe: 'col-montant', surDemande: true }, // le même calcul que les cartes du Kanban
-  { id: 'avoir', libelle: 'Avoir envisageable', tri: 'avoir', classe: 'col-montant', surDemande: true }, // lu dans la base (066) seulement quand la colonne, le tri ou l'export en ont besoin
+  { id: 'avoir', libelle: 'Avoir envisageable', tri: 'avoir', classe: 'col-montant', surDemande: true }, // lu dans les carnets de la base (137) seulement quand la colonne, le tri ou l'export en ont besoin
 ];
 export const VUES_ARTICLES = Object.freeze([
-  Object.freeze({ id: VUE_TOUS, nom: 'Articles', colonnes: Object.freeze(['article', 'fournisseur', 'prix', 'achete', 'poids', 'surcout', 'rapprochement']) }),
+  Object.freeze({ id: VUE_TOUS, nom: 'Articles', colonnes: Object.freeze(['article', 'fournisseur', 'prix', 'achete', 'poids', ...COUTS_PAR_DEFAUT, 'rapprochement']) }),
 ]);
 export const vueArticles = (id) => VUES_ARTICLES.find((v) => v.id === id) ?? VUES_ARTICLES[0];
 export const TEXTE_NEGOCIATIONS_ILLISIBLES = 'Pas disponible pour l’instant : les négociations n’ont pas pu être lues.';
@@ -44,9 +45,8 @@ export const CRITERES_TRI_NEGOCIATION = Object.freeze([
   Object.freeze({ id: 'nouvelles', libelle: 'Sans nouvelles depuis', sens: 'desc' }),
   Object.freeze({ id: 'statut', libelle: 'État de la négociation', sens: 'asc', menu: false }),
   Object.freeze({ id: 'avoir', libelle: 'Avoir envisageable', sens: 'desc', menu: false }),
-  Object.freeze({ id: 'hausse', libelle: 'Hausse sur un an', sens: 'desc', menu: false }),
 ]);
-export const criteresDeTri = () => [...CRITERES_TRI_ARTICLES, ...CRITERES_TRI_NEGOCIATION];
+export const criteresDeTri = () => [...CRITERES_TRI_ARTICLES, ...CRITERES_TRI_COUT, ...CRITERES_TRI_NEGOCIATION];
 export const triConnu = (t) => Boolean(t) && ['asc', 'desc'].includes(t.sens) && criteresDeTri().some((c) => c.id === t.critere);
 export function triApresClic(tri, critere) {
   if (tri.critere === critere) return { critere, sens: tri.sens === 'asc' ? 'desc' : 'asc' };
@@ -85,8 +85,6 @@ export const pastillesNegociation = (c) => [
 ];
 export const retirerPastilleNegociation = (c, p) => (p.cle === 'statuts' ? { ...c, statuts: c.statuts.filter((s) => s !== p.valeur) } : { ...c, aRelancer: false });
 
-/** La case « Hausse sur un an » d'un article : la même que sa carte. `statuts` : la Map lue. */
-export const hausseDArticle = (statuts, details, x) => hausseArticle(de(statuts, x)?.statut, x.article.id, details);
 /** La case « Avoir envisageable » d'un article : seules « À négocier » et « En négociation » se calculent. `statuts` doit être la Map lue. */
 export function avoirArticle(statuts, avoirs, x) {
   const s = de(statuts, x)?.statut;
@@ -100,13 +98,13 @@ export function celluleExportAvoir(statuts, avoirs, x) {
   return { valeur: a.total, remarque: a.total === null ? a.pourquoi : '' };
 }
 
-/** Tri : « Sans nouvelles depuis » et « État » ici (sans valeur : toujours en dernier), le reste comme avant. */
-export function trierAvecNegociation(liste, tri, statuts, valeurSurcout, valeurAvoir = () => null, valeurHausse = () => null) {
-  if (tri.critere !== 'nouvelles' && tri.critere !== 'statut' && tri.critere !== 'avoir' && tri.critere !== 'hausse') return trierArticles(liste, tri, valeurSurcout);
+/** Tri : le coût des hausses (`valeurCout(x, annee)`), « Avoir envisageable », « Sans nouvelles depuis » et « État » ici (sans valeur : toujours en dernier), le reste comme avant. */
+export function trierAvecNegociation(liste, tri, statuts, valeurCout = () => null, valeurAvoir = () => null) {
+  if (tri.critere !== 'nouvelles' && tri.critere !== 'statut' && tri.critere !== 'avoir' && !estCout(tri.critere)) return trierArticles(liste, tri);
   const s = tri.sens === 'asc' ? 1 : -1;
   const valeur = (x) => {
     if (tri.critere === 'avoir') return valeurAvoir(x) ?? null;
-    if (tri.critere === 'hausse') return valeurHausse(x) ?? null;
+    if (estCout(tri.critere)) return valeurCout(x, anneeDeCout(tri.critere)) ?? null;
     const l = de(statuts, x);
     if (tri.critere === 'nouvelles') return l?.inactivite?.jours ?? null;
     return l ? STATUTS_FOURNISSEUR.indexOf(l.statut) : null;
@@ -139,10 +137,10 @@ const CLES_TEXTES = ['article', 'prixDe', 'prixA', 'acheteDe', 'acheteA'];
 export const filtresDeVue = (c) => ({
   ...Object.fromEntries(CLES_LISTES.map((k) => [k, [...(c[k] ?? [])]])), ...Object.fromEntries(CLES_TEXTES.map((k) => [k, c[k] ?? ''])), aRelancer: c.aRelancer === true,
 });
-/** Une vue enregistrée est-elle encore lisible ? */
+/** Une vue enregistrée est-elle encore lisible ? Un ancien tri (« Surcoût sur un an », « Hausse sur un an ») ne la bloque pas : elle s'ouvre avec le tri de départ. */
 export function etatValide(e) {
   const f = e?.filtresAjoutes;
-  return e?.typeListe === TYPE_LISTE && (VUES_ARTICLES.some((v) => v.id === e.vue) || e.vue === VUE_ANCIENNE_NEGOCIATIONS) && triConnu(e.tri) && Boolean(f) && typeof f === 'object'
+  return e?.typeListe === TYPE_LISTE && (VUES_ARTICLES.some((v) => v.id === e.vue) || e.vue === VUE_ANCIENNE_NEGOCIATIONS) && (triConnu(e.tri) || triRetire(e.tri)) && Boolean(f) && typeof f === 'object'
     && CLES_LISTES.every((k) => f[k] === undefined || (Array.isArray(f[k]) && f[k].every((x) => typeof x === 'string')))
     && CLES_TEXTES.every((k) => f[k] === undefined || typeof f[k] === 'string');
 }

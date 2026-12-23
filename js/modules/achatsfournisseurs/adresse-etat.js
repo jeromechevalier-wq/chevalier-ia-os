@@ -13,7 +13,7 @@ export function etatVersValeurs(etat) {
   return {
     tri: etat?.tri?.critere ?? TRI_FOURNISSEURS_DEFAUT.critere, sens: etat?.tri?.sens ?? TRI_FOURNISSEURS_DEFAUT.sens,
     statuts: statutsEnOrdre(c.statuts), fournisseurs: [...(c.fournisseurs ?? [])], iban: c.iban ?? '',
-    facturesDe: c.facturesDe ?? '', facturesA: c.facturesA ?? '', surcoutDe: c.surcoutDe ?? '', surcoutA: c.surcoutA ?? '',
+    facturesDe: c.facturesDe ?? '', facturesA: c.facturesA ?? '', coutDe: c.coutDe ?? '', coutA: c.coutA ?? '',
     periodeDe: c.periodeDe ?? '', periodeA: c.periodeA ?? '', periodeToutes: c.periodeToutes === true ? 'toutes' : '',
     affichage: etat?.vueNeg === 'liste' ? 'liste' : 'kanban', recherche: c.recherche ?? '',
   };
@@ -27,7 +27,7 @@ export function valeursVersEtat(valeurs) {
     criteres: {
       ...CRITERES_FOURNISSEURS_VIDES,
       recherche: v.recherche ?? '', fournisseurs: [...(v.fournisseurs ?? [])], iban: v.iban ?? '',
-      facturesDe: v.facturesDe ?? '', facturesA: v.facturesA ?? '', surcoutDe: v.surcoutDe ?? '', surcoutA: v.surcoutA ?? '',
+      facturesDe: v.facturesDe ?? '', facturesA: v.facturesA ?? '', coutDe: v.coutDe ?? '', coutA: v.coutA ?? '',
       periodeDe: v.periodeDe ?? '', periodeA: v.periodeA ?? '', periodeToutes: !dates && v.periodeToutes === 'toutes',
       statuts: statutsEnOrdre(v.statuts),
     },

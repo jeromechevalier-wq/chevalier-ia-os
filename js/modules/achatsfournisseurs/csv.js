@@ -2,7 +2,7 @@
 // Séparateur « ; », UTF-8 avec BOM, dates JJ/MM/AAAA. Le fichier ne contient que ce que la personne voit déjà : volontairement SANS coordonnées bancaires (aucun IBAN).
 // PR A15-2 : l'écran montre une ligne par fournisseur ; le fichier a désormais aussi UNE LIGNE PAR FOURNISSEUR (12/12/2026) ; la colonne « État » (IBAN) est gardée mais vide.
 import { dateFr, TEXTE_12_MOIS, TEXTE_TOUTES_FACTURES } from './logique.js';
-import { montantsFournisseur, raisonsFournisseur } from '../achatscommun/surcout-fournisseurs.js';
+import { anneesDesCouts, coutFournisseur, entetesCout, exportCout } from '../achatscommun/cout-hausses-liste.js';
 import { texteSansCalcul } from '../achatscommun/negociation-fournisseur-avoir.js';
 
 export const BOM = '\uFEFF';
@@ -31,36 +31,23 @@ export function construireCsv(entetes, lignes) {
 
 const date = (v) => (v ? dateFr(v) : '');
 
-export const ENTETES_FOURNISSEURS = Object.freeze(['Fournisseur', 'SIREN', 'État', 'Nombre de factures', 'Dernière facture', 'Total dépensé HT (€)', 'Surcoût sur un an au dernier prix (€)', 'Surcoût sur un an au prix moyen (€)', 'Remarque', 'Nom court', 'Articles en négociation', 'Sans nouvelles depuis (jours)', 'Articles à décider', 'Articles terminés', 'Avoir envisageable (€)', 'Hausse sur un an (€)', 'À relancer (jours)']); // N4 (11/12/2026) : « À relancer (jours) » À LA FIN : le nombre de jours quand le fournisseur est à relancer (7 jours et plus), sinon vide. 062 : « Nom court » puis (06/12/2026) « Articles en négociation » À LA FIN (les colonnes déjà utilisées ne bougent pas) ; vide = pas de nom court ; aucun article en négociation, ou nombre non lu
-
 /**
- * Idée 33 : les deux colonnes de surcoût d'un fournisseur : le montant EXACT (deux décimales, virgule). Règle du 02/12/2026 (cas 3 de docs/consignes-ui.md) : jamais de texte dans une colonne
- * de chiffres ; un montant absent laisse sa colonne VIDE et la dernière colonne, « Remarque », dit pourquoi en toutes lettres (F1 à F5, les mêmes mots que l'écran et l'assistant).
- * Rend [dernier, moyen, remarque]. `surcouts` : { lues, ligneDe(f), periodeMois } ; sans lecture (`lues` faux : vue absente, panne) : « pas disponible pour l'instant » (F4).
+ * Les en-têtes. À la place des colonnes de surcoût d'avant : « Coût de la hausse depuis le 01/01/.. (€) » et « (%) » pour chaque date de départ (`annees`). Les colonnes ajoutées depuis restent À LA FIN :
+ * 062 « Nom court » ; 06/12/2026 « Articles en négociation » ; N4 (11/12/2026) « À relancer (jours) » : le nombre de jours quand le fournisseur est à relancer (7 jours et plus), sinon vide.
  */
-export function cellulesSurcoutCsv(f, surcouts) {
-  const lues = surcouts?.lues === true;
-  const ligne = lues ? surcouts.ligneDe(f) : null;
-  const m = lues ? montantsFournisseur(ligne) : null;
-  const r = raisonsFournisseur(ligne, { vueLue: lues, periodeMois: surcouts?.periodeMois ?? null });
-  // Un zéro CONNU (« 0 € (le moins cher) ») écrit 0 dans la colonne de chiffres (la remarque garde ses mots) ; la colonne ne reste vide que si la valeur manque.
-  const zeroConnu = (raison) => /^0\s€/.test(String(raison?.texte ?? ''));
-  const cellule = (montant, raison) => (montant ? montant.exact : zeroConnu(raison) ? 0 : '');
-  const dernier = m?.dernier ?? null, moyen = m?.moyen ?? null;
-  const pourquoi = (montant, raison, libelle) => (montant ? '' : `${libelle} : ${raison?.texte ?? 'pas disponible pour l’instant'}`);
-  // Les deux montants manquent pour la même raison : elle n'est écrite qu'une fois.
-  const remarque = !dernier && !moyen && r.dernier?.texte === r.moyen?.texte ? `Surcoût : ${r.dernier?.texte ?? 'pas disponible pour l’instant'}`
-    : [pourquoi(dernier, r.dernier, 'Surcoût au dernier prix'), pourquoi(moyen, r.moyen, 'Surcoût au prix moyen')].filter(Boolean).join(' ; ');
-  return [cellule(dernier, r.dernier), cellule(moyen, r.moyen), remarque];
-}
+export const entetesFournisseurs = (annees = anneesDesCouts()) => ['Fournisseur', 'SIREN', 'État', 'Nombre de factures', 'Dernière facture', 'Total dépensé HT (€)', ...entetesCout(annees), 'Remarque', 'Nom court', 'Articles en négociation', 'Sans nouvelles depuis (jours)', 'Articles à décider', 'Articles terminés', 'Avoir envisageable (€)', 'À relancer (jours)'];
+
+/** Le coût des hausses à écrire dans le fichier : { annees, coutDe(f, annee) }. `lus` : le résultat de lireCoutsFournisseurs. */
+export const coutsPourCsv = (lus) => ({ annees: anneesDesCouts(lus), coutDe: (f, annee) => coutFournisseur(lus, f.fournisseurId, annee) });
 
 /**
  * Une ligne par fournisseur donné (lignes de `fournisseursDepuis`) ; volontairement SANS coordonnées bancaires (l'export n'en contient jamais).
- * A35 : un fournisseur qui n'a encore aucun IBAN a lui aussi sa ligne, avec l'état vide. Idée 33 : le surcoût du fournisseur est répété sur chacune de ses lignes.
+ * A35 : un fournisseur qui n'a encore aucun IBAN a lui aussi sa ligne, avec l'état vide. `couts` : { annees, coutDe } (coutsPourCsv) ; sans lui : colonnes vides, et « Remarque » le dit (règle du 02/12/2026 : jamais de texte dans une colonne de chiffres).
  */
-export function fournisseursCsv(fournisseurs, surcouts = null, totaux = null, negociations = null) {
+export function fournisseursCsv(fournisseurs, couts = null, totaux = null, negociations = null) {
+  const { annees, coutDe } = couts ?? coutsPourCsv({ lecture: 'panne' });
   const lignes = fournisseurs.flatMap((f) => {
-    const sur = cellulesSurcoutCsv(f, surcouts);
+    const cout = exportCout((annee) => coutDe(f, annee), annees);
     // « Articles en négociation » : le même nombre que la colonne de l'écran ; aucun (« – ») : case vide ; non lu : case vide et « Remarque » le dit. Écrit sur la première ligne du fournisseur seulement.
     const nbNegociation = negociations?.lues === true ? negociations.valeurDe(f) : null;
     const texteNegociation = nbNegociation > 0 ? String(nbNegociation) : '';
@@ -76,25 +63,20 @@ export function fournisseursCsv(fournisseurs, surcouts = null, totaux = null, ne
     const avoir = nbNegociation > 0 ? negociations.avoirDe?.(f) ?? null : null;
     const montantAvoir = avoir?.total ?? null;
     const remarqueAvoir = !avoir ? '' : avoir.total === null ? `Avoir envisageable : ${avoir.pourquoi}` : avoir.nbSans ? `Avoir envisageable : ${texteSansCalcul(avoir.nbSans)}` : '';
-    const hausse = negociations?.lues === true ? negociations.hausseDe?.(f) ?? null : null;
-    const montantHausse = hausse?.valeur ?? null;
-    const aUneNegociation = nbNegociation > 0 || comptes?.aDecider > 0 || comptes?.termines > 0;
-    const remarqueHausse = hausse && aUneNegociation && hausse.remarque ? `Hausse sur un an : ${hausse.remarque}` : '';
-    // Total dépensé : le montant EXACT (deux décimales) ; non lu ou non calculable : colonne VIDE, et « Remarque » dit pourquoi (même règle que le surcoût).
+    // Total dépensé : le montant EXACT (deux décimales) ; non lu ou non calculable : colonne VIDE, et « Remarque » dit pourquoi (même règle que le coût des hausses).
     // Le total n'est écrit que sur la PREMIÈRE ligne d'IBAN du fournisseur (une somme de la colonne dans Excel ne compte pas deux fois) ; les autres lignes le disent dans « Remarque ».
     const tot = totaux?.lus === true ? totaux.valeurDe(f) : null;
-    const [dernier, moyen, remarque] = sur;
     // La période comptée est toujours dite (12 derniers mois par défaut), sauf « toutes les factures » où il n'y a rien à préciser.
     const periode = totaux?.lus === true && totaux.periode && totaux.periode !== TEXTE_TOUTES_FACTURES ? `Total dépensé : factures ${totaux.periode === TEXTE_12_MOIS ? 'des 12 derniers mois' : totaux.periode}` : '';
     const nSansDate = totaux?.lus === true && typeof totaux.sansDateDe === 'function' ? totaux.sansDateDe(f) : 0;
     const nApres = totaux?.lus === true && typeof totaux.apresDe === 'function' ? totaux.apresDe(f) : 0;
     const sansDate = [nApres > 0 ? `${nApres} facture${nApres > 1 ? 's' : ''} datée${nApres > 1 ? 's' : ''} après aujourd’hui non comptée${nApres > 1 ? 's' : ''}` : '', nSansDate > 0 ? `${nSansDate} facture${nSansDate > 1 ? 's' : ''} sans date lisible non comptée${nSansDate > 1 ? 's' : ''}` : ''].filter(Boolean).join(' ; ');
-    const fin = (premiere) => [premiere ? tot : null, dernier, moyen,
-      [premiere ? (tot === null ? 'Total dépensé : pas disponible pour l’instant' : [periode, sansDate].filter(Boolean).join(' ; ')) : 'Total dépensé : voir la première ligne de ce fournisseur', remarque, remarqueNegociation, remarqueNouvelles, premiere ? remarqueAvoir : '', premiere ? remarqueHausse : ''].filter(Boolean).join(' ; ')];
+    const fin = (premiere) => [premiere ? tot : null, ...cout.valeurs,
+      [premiere ? (tot === null ? 'Total dépensé : pas disponible pour l’instant' : [periode, sansDate].filter(Boolean).join(' ; ')) : 'Total dépensé : voir la première ligne de ce fournisseur', cout.remarque, remarqueNegociation, remarqueNouvelles, premiere ? remarqueAvoir : ''].filter(Boolean).join(' ; ')];
     // 12/12/2026 : UNE ligne par fournisseur (le fichier n'a pas l'IBAN : une ligne par IBAN ne se distinguait pas) ; la colonne « État » est gardée, vide, pour ne pas décaler les suivantes.
-    return [[f.nom, f.siren, '', f.nbFactures === null || f.nbFactures === undefined ? null : String(f.nbFactures), date(f.derniere), ...fin(true), f.nomCourt ?? '', texteNegociation, texteNouvelles, texteADecider, texteTermines, montantAvoir, montantHausse, joursARelancer]];
+    return [[f.nom, f.siren, '', f.nbFactures === null || f.nbFactures === undefined ? null : String(f.nbFactures), date(f.derniere), ...fin(true), f.nomCourt ?? '', texteNegociation, texteNouvelles, texteADecider, texteTermines, montantAvoir, joursARelancer]];
   });
-  return construireCsv(ENTETES_FOURNISSEURS, lignes);
+  return construireCsv(entetesFournisseurs(annees), lignes);
 }
 
 /** Les deux colonnes de la fin : à décider et terminés (« Articles en négociation » compte à négocier + en négociation, à sa place d'avant). */

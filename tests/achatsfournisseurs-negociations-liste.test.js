@@ -1,14 +1,14 @@
 // Chantier « Négociations », PR 1 (06/12/2026) : la liste des fournisseurs filtrée par statut, la colonne « Négociations », l'entrée de menu (statuts : A15, 07/12/2026). Règles pures (sans navigateur).
 // Un nom de test commence par le numéro du critère du brief (N7, N8, N10, N30…). Fournisseurs inventés.
-import { montantArticle, carteKanban, moisCouverts, RAISONS_MONTANT } from '../js/modules/achatsfournisseurs/kanban.js';
-import { sommeHausse, bulleHausse } from '../js/modules/achatscommun/hausse-an.js';
+import { carteKanban } from '../js/modules/achatsfournisseurs/kanban.js';
+import { sommeHausse, bulleHausse, montantArticle, moisCouverts, RAISONS_MONTANT } from '../js/modules/achatscommun/hausse-an.js';
 import test, { describe } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   CRITERES_FOURNISSEURS_VIDES, CRITERES_TRI_FOURNISSEURS, colonneFiltreeFournisseur, filtrerFournisseurs, lireAdresseFournisseurs, lignesStatuts,
   nombreFiltresFournisseurs, pastillesFournisseurs, retirerCritereFournisseur, ROUTE_NEGOCIATIONS, trierFournisseurs, ouOnEnEst, prioriteFournisseur, articleTrouve,
 } from '../js/modules/achatsfournisseurs/logique.js';
-import { ENTETES_FOURNISSEURS, fournisseursCsv, comptesCsv } from '../js/modules/achatsfournisseurs/csv.js';
+import { entetesFournisseurs, fournisseursCsv, comptesCsv } from '../js/modules/achatsfournisseurs/csv.js';
 import { lireTotauxNegociations } from '../js/modules/achatscommun/negociations-donnees.js';
 import { lireBasePartagee, oublierStatutsPartages, oublierVueLegereAbsente, lireStatutsFournisseurs, nombreFournisseursEnCours, statutsParFournisseur, colonneKanban, STATUTS_EN_COURS } from '../js/modules/achatscommun/statuts-fournisseurs.js';
 import { fichierNegociations, fichierNegociationsDetail } from '../js/modules/achatscommun/negociations-lignes.js';
@@ -82,16 +82,17 @@ describe('R4 phrase de la vue', () => {
 });
 
 describe('N10 export', () => {
+  const ENTETES = entetesFournisseurs();
   const lignesCsv = (neg) => fournisseursCsv(liste, null, null, neg).split('\r\n').filter(Boolean);
   test('N10 « Articles en négociation » à sa place, « Articles à décider » et « Articles terminés » à la fin ; vide sans article', () => {
-    assert.deepEqual([ENTETES_FOURNISSEURS.at(-7), ...ENTETES_FOURNISSEURS.slice(-5, -1)], ['Articles en négociation', 'Articles à décider', 'Articles terminés', 'Avoir envisageable (€)', 'Hausse sur un an (€)']);
-    assert.equal(ENTETES_FOURNISSEURS.at(-1), 'À relancer (jours)'); // N4 : la colonne ajoutée À LA FIN
+    assert.deepEqual([ENTETES.at(-6), ...ENTETES.slice(-4, -1)], ['Articles en négociation', 'Articles à décider', 'Articles terminés', 'Avoir envisageable (€)']);
+    assert.equal(ENTETES.at(-1), 'À relancer (jours)'); // N4 : la colonne ajoutée À LA FIN
     const l = lignesCsv({ lues: true, valeurDe: valeur, comptesDe: (x) => comptesCsv(ligneDe(x)) });
-    assert.deepEqual(l.slice(1).map((x) => { const c = x.split(';'); return [c.at(-7), c.at(-5), c.at(-4)]; }), [['1', '', ''], ['2', '1', ''], ['', '', '1']]);
+    assert.deepEqual(l.slice(1).map((x) => { const c = x.split(';'); return [c.at(-6), c.at(-4), c.at(-3)]; }), [['1', '', ''], ['2', '1', ''], ['', '', '1']]);
   });
   test('N10 nombre non lu : colonnes vides et « Remarque » le dit', () => {
     const l = lignesCsv({ lues: false });
-    assert.ok(l.slice(1).every((x) => x.endsWith(';;;;;;;') && x.includes('Articles en négociation, à décider et terminés : pas disponible pour l’instant')));
+    assert.ok(l.slice(1).every((x) => x.endsWith(';;;;;;') && x.includes('Articles en négociation, à décider et terminés : pas disponible pour l’instant')));
   });
 });
 
@@ -337,7 +338,7 @@ test('Kanban : données manquantes dites, somme des seuls calculables, repère �
   assert.equal(montantArticle('a_negocier', 'a', null).raison, RAISONS_MONTANT.nonLu);
   const ligne = (statuts, extra = {}) => { const l = { statuts: { a_decider: [], a_negocier: [], en_negociation: [], termine: [], ...statuts }, ...extra }; l.colonne = colonneKanban(l); return l; };
   const c = carteKanban(ligne({ a_negocier: [{ id: 'a', inactivite: { jours: 31, aRelancer: true } }, { id: 'b', inactivite: { jours: 1, aRelancer: false } }] }, { inactivite: { jours: 31, aRelancer: true } }), detailsEssai());
-  assert.deepEqual([c.statut, c.nombre, c.total, c.sansCalcul, c.relancer, c.jours], ['a_negocier', 2, 100, 1, true, 31]);
+  assert.deepEqual([c.statut, c.nombre, c.relancer, c.jours], ['a_negocier', 2, true, 31]);
   assert.equal(carteKanban(ligne({ a_negocier: [{ id: 'a', inactivite: null }] }), detailsEssai()).relancer, null);
 });
 
@@ -403,7 +404,7 @@ test('N4-05/08 ouOnEnEst : « à relancer (N j) » seulement à partir de 7 jour
   assert.equal(ouOnEnEst(undefined), null);
 });
 
-test('N4-08 prioriteFournisseur : à relancer d’abord (le plus ancien en premier), puis « à décider », puis la hausse', () => {
+test('N4-08 prioriteFournisseur : à relancer d’abord (le plus ancien en premier), puis « à décider », puis le coût des hausses', () => {
   const relancer = (j) => lg({ en_negociation: [{}] }, { inactivite: { jours: j, aRelancer: j >= 7 } });
   assert.ok(prioriteFournisseur(relancer(30)) > prioriteFournisseur(relancer(8)));
   assert.ok(prioriteFournisseur(relancer(7)) > prioriteFournisseur(lg({ a_decider: [{}] }), 99999));

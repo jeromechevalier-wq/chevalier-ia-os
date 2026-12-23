@@ -5,11 +5,11 @@ import { h, icone, toast } from '../../os/ui.js';
 import { construireListe, libelleEtat, statistiquesLignes } from './logique.js';
 import { dateFr } from './formats.js';
 import { contenuAffiche } from './contenu.js';
+import { entetesCout, exportCout } from '../achatscommun/cout-hausses-liste.js';
 
 export const BOM = '\uFEFF';
 export const SEPARATEUR = ';';
 export const FIN_DE_LIGNE = '\r\n';
-export const ENTETES_SURCOUT = ['Surcoût sur un an', 'Remarque surcoût'];
 export const ENTETES = ['Fournisseur', 'Référence', 'Désignation', 'Unité', 'Dernier prix HT', 'Date du dernier prix', 'Nombre de lignes', 'Rapprochement', 'Article interne', 'Unité de l’article interne', 'Coefficient', 'Contenu (en unité de référence)'];
 
 /** Nombre : au plus 6 décimales, virgule décimale, sans espace de milliers. */
@@ -34,17 +34,17 @@ export function ligneCsv(x) {
     x.rapprochement ? contenuAffiche(x.rapprochement.coefficient) : null, // C3-2b : le contenu (1 ÷ coefficient), la colonne brute du coefficient reste
   ];
 }
-/** `surcoutDe` (facultatif, bouton de l'écran seulement) : x → { valeur, remarque } ; ajoute les colonnes « Surcoût sur un an » (chiffre arrondi comme l'écran, vide s'il manque) et « Remarque surcoût » (pourquoi il manque). */
+/** `couts` (facultatif, bouton de l'écran seulement) : { annees, coutDe(x, annee) } ; ajoute « Coût de la hausse depuis le 01/01/.. (€) » et « (%) » pour chaque date (vides s'ils manquent) et « Remarque coût de la hausse » (pourquoi). */
+export const ENTETE_REMARQUE_COUT = 'Remarque coût de la hausse';
 export const ENTETES_NEGOCIATION = ['État', 'Sans nouvelles depuis (jours)'];
 /** `negociationDe` (facultatif, bouton de l'écran) : x → { etat, jours } ; ajoute les deux colonnes de négociation. */
 export const ENTETES_AVOIR = ['Avoir envisageable (€)', 'Remarque avoir'];
-export const ENTETES_HAUSSE = ['Hausse sur un an (€)', 'Remarque hausse'];
-/** `avoirDe` (facultatif, bouton de l'écran) : x → { valeur, remarque } ; deux colonnes à la fin. `poidsDe` : x → « Fort » | « Moyen » | « Faible » | '' (avant les colonnes de surcoût). */
-export const articlesCsv = (liste, surcoutDe = null, negociationDe = null, avoirDe = null, hausseDe = null, poidsDe = null) => construireCsv(
-  [...ENTETES, ...(negociationDe ? ENTETES_NEGOCIATION : []), ...(poidsDe ? ['Poids'] : []), ...(surcoutDe ? ENTETES_SURCOUT : []), ...(hausseDe ? ENTETES_HAUSSE : []), ...(avoirDe ? ENTETES_AVOIR : [])],
+/** `avoirDe` (facultatif, bouton de l'écran) : x → { valeur, remarque } ; deux colonnes à la fin. `poidsDe` : x → « Fort » | « Moyen » | « Faible » | '' (avant le coût des hausses). */
+export const articlesCsv = (liste, couts = null, negociationDe = null, avoirDe = null, poidsDe = null) => construireCsv(
+  [...ENTETES, ...(negociationDe ? ENTETES_NEGOCIATION : []), ...(poidsDe ? ['Poids'] : []), ...(couts ? [...entetesCout(couts.annees), ENTETE_REMARQUE_COUT] : []), ...(avoirDe ? ENTETES_AVOIR : [])],
   liste.map((x) => {
-    const s = surcoutDe?.(x), n = negociationDe?.(x), v = avoirDe?.(x), u = hausseDe?.(x);
-    return [...ligneCsv(x), ...(n ? [n.etat, n.jours] : []), ...(poidsDe ? [poidsDe(x)] : []), ...(s ? [s.valeur, s.remarque] : []), ...(u ? [u.valeur, u.remarque] : []), ...(v ? [v.valeur, v.remarque] : [])];
+    const c = couts ? exportCout((annee) => couts.coutDe(x, annee), couts.annees) : null, n = negociationDe?.(x), v = avoirDe?.(x);
+    return [...ligneCsv(x), ...(n ? [n.etat, n.jours] : []), ...(poidsDe ? [poidsDe(x)] : []), ...(c ? [...c.valeurs, c.remarque] : []), ...(v ? [v.valeur, v.remarque] : [])];
   }));
 
 /** Nom du fichier : articles-AAAA-MM-JJ.csv (date de Paris). */
@@ -66,9 +66,9 @@ export const listeDepuisDonnees = (d) => construireListe(d.articles, d.rapproche
 
 
 /** Exporte `liste` (déjà construite). Renvoie true si le fichier est parti. */
-export function exporterListe(liste, { telecharger = telechargerCsv, maintenant = new Date(), prevenir = toast, surcoutDe = null, negociationDe = null, avoirDe = null, hausseDe = null, poidsDe = null } = {}) {
+export function exporterListe(liste, { telecharger = telechargerCsv, maintenant = new Date(), prevenir = toast, couts = null, negociationDe = null, avoirDe = null, poidsDe = null } = {}) {
   try {
-    telecharger(nomFichier(maintenant), articlesCsv(liste, surcoutDe, negociationDe, avoirDe, hausseDe, poidsDe));
+    telecharger(nomFichier(maintenant), articlesCsv(liste, couts, negociationDe, avoirDe, poidsDe));
     prevenir(`${liste.length} article${liste.length > 1 ? 's' : ''} exporté${liste.length > 1 ? 's' : ''}`);
     return true;
   } catch (e) {

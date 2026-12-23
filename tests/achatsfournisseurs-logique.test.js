@@ -8,8 +8,8 @@ import {
   lireTriFournisseurs, normaliserIban, pastillesFournisseurs, retirerCritereFournisseur, texteAutres, texteCompteur, trierFournisseurs, TRI_FOURNISSEURS_DEFAUT,
   valeursFournisseurs, TEXTE_SANS_NOM, nombreFiltresFournisseurs, colonneFiltreeFournisseur, triApresClicColonneFournisseur, CRITERES_TRI_FOURNISSEURS,
 } from '../js/modules/achatsfournisseurs/logique.js';
-import { valeurSurcout } from '../js/modules/achatscommun/surcout-fournisseurs-detail.js';
-import { cellulesSurcoutCsv, BOM, construireCsv, ENTETES_FOURNISSEURS, formaterCellule, fournisseursCsv, nomFichierFournisseurs, nombreCsv, protegerFormule, TEXTE_RIEN_A_EXPORTER } from '../js/modules/achatsfournisseurs/csv.js';
+import { ANNEE_COUT, ANNEE_COUT_DEFAUT, idCout, libelleCout, entetesCout } from '../js/modules/achatscommun/cout-hausses-liste.js';
+import { coutsPourCsv, BOM, construireCsv, entetesFournisseurs, formaterCellule, fournisseursCsv, nomFichierFournisseurs, nombreCsv, protegerFormule, TEXTE_RIEN_A_EXPORTER } from '../js/modules/achatsfournisseurs/csv.js';
 import { ibansLusSurLesFactures } from '../js/modules/achatsfournisseurs/logique.js';
 import { readFileSync } from 'node:fs';
 import { IBAN, IBAN2, IBAN3, IBAN_NL, IBAN_BE, ligne } from './fixtures/achats/fournisseurs.js';
@@ -114,15 +114,15 @@ describe('I18. export des fournisseurs : une ligne par fournisseur, sans l’IBA
   const csv = fournisseursCsv(lignes);
   const rangs = csv.replace(BOM, '').split('\r\n').filter(Boolean);
   test('I18a. en-têtes (N3-B : « Remarque » en dernière colonne) ; UNE ligne par fournisseur (12/12/2026)', () => {
-    assert.equal(rangs[0], ENTETES_FOURNISSEURS.join(';'));
-    assert.deepEqual([...ENTETES_FOURNISSEURS], ['Fournisseur', 'SIREN', 'État', 'Nombre de factures', 'Dernière facture', 'Total dépensé HT (€)', 'Surcoût sur un an au dernier prix (€)', 'Surcoût sur un an au prix moyen (€)', 'Remarque', 'Nom court', 'Articles en négociation', 'Sans nouvelles depuis (jours)', 'Articles à décider', 'Articles terminés', 'Avoir envisageable (€)', 'Hausse sur un an (€)', 'À relancer (jours)']); // 062 : « Nom court », puis les négociations, ajoutés À LA FIN
+    assert.equal(rangs[0], entetesFournisseurs().join(';'));
+    assert.deepEqual([...entetesFournisseurs()], ['Fournisseur', 'SIREN', 'État', 'Nombre de factures', 'Dernière facture', 'Total dépensé HT (€)', ...entetesCout([ANNEE_COUT, ANNEE_COUT - 1]), 'Remarque', 'Nom court', 'Articles en négociation', 'Sans nouvelles depuis (jours)', 'Articles à décider', 'Articles terminés', 'Avoir envisageable (€)', 'À relancer (jours)']); // 062 : « Nom court », puis les négociations, ajoutés À LA FIN
     assert.equal(rangs.length, 1 + 3); // un fournisseur = une ligne
   });
   test('I18b. colonne « État » gardée mais vide ; nombre de factures vide pour un fournisseur sans IBAN lu', () => {
     assert.ok(csv.includes(';4;19/11/2026')); assert.ok(csv.includes(';2;18/11/2026'));
     assert.doesNotMatch(csv, /IBAN vérifié|IBAN suspect|IBAN à vérifier/);
-    // N3-B (cas 3 du 02/12/2026) : sans lecture du surcoût (F4), les deux colonnes de chiffres restent vides et « Remarque » dit pourquoi, une seule fois.
-    assert.match(csv, /Chaux;552100554;;;;;;;"Total dépensé : pas disponible pour l’instant ; Surcoût : pas disponible pour l’instant";;;;;;;;\r\n/);
+    // N3-B (cas 3 du 02/12/2026) : sans lecture du coût des hausses, les colonnes de chiffres restent vides et « Remarque » dit pourquoi, une seule fois.
+    assert.match(csv, /Chaux;552100554;;;;;;;;;"Total dépensé : pas disponible pour l’instant ; Le coût des hausses n'a pas pu être lu\. Réessaie\.";;;;;;;\r\n/);
   });
   test('I18c. échappement des « ; », guillemets, retours à la ligne et formules ; aucun IBAN dans le fichier', () => {
     assert.ok(csv.includes('"A;B ""chez"" lui\nligne"')); assert.ok(csv.includes("'=CMD()"));
@@ -147,7 +147,7 @@ describe('I18. export des fournisseurs : une ligne par fournisseur, sans l’IBA
   });
   test('B6g. fichier : BOM, séparateur « ; », fin de ligne Windows ; liste vide = seulement les en-têtes', () => {
     assert.equal(construireCsv(['A', 'B'], [['x', 1.5]]), `${BOM}A;B\r\nx;1,50\r\n`);
-    assert.equal(fournisseursCsv([]), `${BOM}${ENTETES_FOURNISSEURS.join(';')}\r\n`);
+    assert.equal(fournisseursCsv([]), `${BOM}${entetesFournisseurs().join(';')}\r\n`);
   });
 });
 
@@ -196,7 +196,7 @@ describe('A35. les fournisseurs sans IBAN sont aussi dans la liste', () => {
     assert.deepEqual(trierFournisseurs(r, { critere: 'factures', sens: 'desc' }).map((f) => f.cle), ['fo', 'fo-sans']); // nombre inconnu : en dernier
     const lignesCsv = fournisseursCsv(r).split('\r\n').filter(Boolean);
     assert.equal(lignesCsv.length, 3);
-    assert.equal(lignesCsv[2], 'Bois Sans Iban;900000009;;;;;;;"Total dépensé : pas disponible pour l’instant ; Surcoût : pas disponible pour l’instant";;;;;;;;'); // trois dernières colonnes vides : nom court, négociations
+    assert.equal(lignesCsv[2], 'Bois Sans Iban;900000009;;;;;;;;;"Total dépensé : pas disponible pour l’instant ; Le coût des hausses n\'a pas pu être lu. Réessaie.";;;;;;;'); // trois dernières colonnes vides : nom court, négociations
   });
 });
 
@@ -241,60 +241,61 @@ describe('A49 nouveau fournisseur (sans IBAN depuis le 12/12/2026)', () => {
 });
 
 
-// Idée 33 (PR B, 01/12/2026) : la colonne « Surcoût sur un an » de la liste : tri, filtre, pastilles, export. Le montant vient d'une fonction injectée (les fonctions restent pures).
-describe('S33. colonne « Surcoût sur un an » : tri, filtre, pastilles, export', () => {
+// Étape 5 de la machine à calculer les hausses (23/12/2026) : les colonnes « Coût de la hausse depuis le 01/01/.. » de la liste : tri, filtre, pastilles, export. Le montant vient d'une fonction injectée (les fonctions restent pures).
+describe('S33. colonnes « Coût de la hausse » (à la place de « Surcoût sur un an ») : tri, filtre, pastilles, export', () => {
   const r = fournisseursDepuis(lignesIban([ligne({ fournisseur_id: 'a', siren: '100000001', nom: 'Aciers' }), ligne({ fournisseur_id: 'b', siren: '100000002', nom: 'Béton' }),
     ligne({ fournisseur_id: 'c', siren: '100000003', nom: 'Chaux' }), ligne({ fournisseur_id: 'd', siren: '100000004', nom: 'Dalles' })], []));
   const montants = { a: 1234.5, b: 120, c: 0, d: null };
   const valeur = (f) => montants[f.cle] ?? null;
   const cles = (l) => l.map((f) => f.cle);
 
-  test('S33-1 le tri « surcoût » va du plus gros au plus petit, un fournisseur sans montant toujours en dernier (dans les deux sens)', () => {
-    assert.ok(CRITERES_TRI_FOURNISSEURS.some((c) => c.id === 'surcout'));
-    assert.deepEqual(cles(trierFournisseurs(r, { critere: 'surcout', sens: 'desc' }, valeur)), ['a', 'b', 'c', 'd']);
-    assert.deepEqual(cles(trierFournisseurs(r, { critere: 'surcout', sens: 'asc' }, valeur)), ['c', 'b', 'a', 'd']);
+  test('S33-1 le tri « coût des hausses » va du plus gros au plus petit, un fournisseur sans montant toujours en dernier (dans les deux sens)', () => {
+    assert.ok(CRITERES_TRI_FOURNISSEURS.some((c) => c.id === idCout(ANNEE_COUT)));
+    assert.deepEqual(cles(trierFournisseurs(r, { critere: idCout(ANNEE_COUT), sens: 'desc' }, valeur)), ['a', 'b', 'c', 'd']);
+    assert.deepEqual(cles(trierFournisseurs(r, { critere: idCout(ANNEE_COUT), sens: 'asc' }, valeur)), ['c', 'b', 'a', 'd']);
+  });
+  test('S33-1b chaque date a son tri : le montant demandé est celui de l’année de la colonne ; les anciens tris « surcout » et « hausse » ne sont plus proposés', () => {
+    const demandees = new Set();
+    trierFournisseurs(r, { critere: idCout(ANNEE_COUT - 1), sens: 'desc' }, (f, annee) => { demandees.add(annee); return montants[f.cle]; });
+    assert.deepEqual([...demandees], [ANNEE_COUT - 1]);
+    for (const id of ['surcout', 'hausse']) assert.ok(!CRITERES_TRI_FOURNISSEURS.some((c) => c.id === id), id);
   });
   test('S33-2 le filtre « de … à … € » ne garde jamais un fournisseur sans montant ; un montant de 0 € (donné par la fonction) est gardé par « de 0 »', () => {
-    assert.deepEqual(cles(filtrerFournisseurs(r, { ...CRITERES_FOURNISSEURS_VIDES, surcoutDe: '100' }, valeur)), ['a', 'b']);
-    assert.deepEqual(cles(filtrerFournisseurs(r, { ...CRITERES_FOURNISSEURS_VIDES, surcoutA: '200' }, valeur)), ['b', 'c']);
-    assert.deepEqual(cles(filtrerFournisseurs(r, { ...CRITERES_FOURNISSEURS_VIDES, surcoutDe: '0' }, valeur)), ['a', 'b', 'c']);
-    assert.equal(filtrerFournisseurs(r, { ...CRITERES_FOURNISSEURS_VIDES, surcoutDe: '5000' }, valeur).length, 0);
+    assert.deepEqual(cles(filtrerFournisseurs(r, { ...CRITERES_FOURNISSEURS_VIDES, coutDe: '100' }, valeur)), ['a', 'b']);
+    assert.deepEqual(cles(filtrerFournisseurs(r, { ...CRITERES_FOURNISSEURS_VIDES, coutA: '200' }, valeur)), ['b', 'c']);
+    assert.deepEqual(cles(filtrerFournisseurs(r, { ...CRITERES_FOURNISSEURS_VIDES, coutDe: '0' }, valeur)), ['a', 'b', 'c']);
+    assert.equal(filtrerFournisseurs(r, { ...CRITERES_FOURNISSEURS_VIDES, coutDe: '5000' }, valeur).length, 0);
   });
-  test('S33-2b avec le vrai montant de la vue : « 0 € (le moins cher) » n’a pas de montant, « de 0 » ne le garde pas ; un vrai surcoût est gardé', () => {
-    const vue = (x) => ({ fournisseur_id: 'x', nb_articles: 2, nb_articles_groupe: 2, nb_articles_compares: 2, nb_plus_chers: 2, nb_plus_chers_moyen: 2, surcout_periode: 300, surcout_an: 300, surcout_periode_moyen: 100, surcout_an_moyen: 100, periode_mois: 12, mois_couverts: 12, ...x });
-    const lignesReelles = { a: vue({}), b: vue({ nb_plus_chers: 0, nb_plus_chers_moyen: 0, surcout_periode: 0, surcout_an: 0, surcout_periode_moyen: 0, surcout_an_moyen: 0 }) };
-    assert.equal(valeurSurcout(lignesReelles.b), null);
-    assert.ok(valeurSurcout(lignesReelles.a) > 0);
-    const reel = (f) => (lignesReelles[f.cle] ? valeurSurcout(lignesReelles[f.cle]) : null);
-    assert.deepEqual(cles(filtrerFournisseurs(r, { ...CRITERES_FOURNISSEURS_VIDES, surcoutDe: '0' }, reel)), ['a']);
+  test('S33-2b avec les vrais carnets : un fournisseur sans calcul n’est pas gardé par « de 0 » ; un vrai montant l’est, une baisse (montant négatif) ne l’est pas', () => {
+    const depart = `${ANNEE_COUT_DEFAUT}-01-01`;
+    const lus = { lecture: 'ok', lignes: [{ fournisseur_id: 'a', date_depart: depart, total_euros: '40', pourcentage: '4', nb_articles_sans_calcul: 0 }, { fournisseur_id: 'b', date_depart: depart, total_euros: null, pourcentage: null, nb_articles_sans_calcul: 2 },
+      { fournisseur_id: 'c', date_depart: depart, total_euros: '-12', pourcentage: '-2', nb_articles_sans_calcul: 0 }] };
+    const reel = (f) => coutsPourCsv(lus).coutDe({ fournisseurId: f.cle }, ANNEE_COUT_DEFAUT).euros;
+    assert.deepEqual(cles(filtrerFournisseurs(r, { ...CRITERES_FOURNISSEURS_VIDES, coutDe: '0' }, reel)), ['a']);
   });
   test('S33-3 l’entonnoir de la colonne, le nombre de filtres, les pastilles et leur retrait suivent le filtre', () => {
-    const c = { ...CRITERES_FOURNISSEURS_VIDES, surcoutDe: '100', surcoutA: '500' };
-    assert.equal(colonneFiltreeFournisseur(c, 'surcout'), true);
-    assert.equal(colonneFiltreeFournisseur(CRITERES_FOURNISSEURS_VIDES, 'surcout'), false);
+    const c = { ...CRITERES_FOURNISSEURS_VIDES, coutDe: '100', coutA: '500' };
+    assert.equal(colonneFiltreeFournisseur(c, idCout(ANNEE_COUT_DEFAUT)), true);
+    assert.equal(colonneFiltreeFournisseur(CRITERES_FOURNISSEURS_VIDES, idCout(ANNEE_COUT_DEFAUT)), false);
     assert.equal(nombreFiltresFournisseurs(c), 2);
     const libelles = pastillesFournisseurs(c).map((p) => p.libelle);
-    assert.equal(libelles.length, 2); assert.ok(libelles[0].startsWith('Surcoût d’au moins') && libelles[1].startsWith('Surcoût d’au plus'));
-    assert.deepEqual(retirerCritereFournisseur(c, { cle: 'surcoutDe' }), { ...c, surcoutDe: '' });
+    assert.equal(libelles.length, 2); assert.ok(libelles[0].startsWith(`${libelleCout(ANNEE_COUT_DEFAUT)} d’au moins`) && libelles[1].startsWith(`${libelleCout(ANNEE_COUT_DEFAUT)} d’au plus`));
+    assert.deepEqual(retirerCritereFournisseur(c, { cle: 'coutDe' }), { ...c, coutDe: '' });
   });
-  test('S33-4 B7-export le fichier CSV : deux colonnes de chiffres (montant exact, virgule), VIDES quand le montant manque ; la raison en toutes lettres dans « Remarque », la dernière colonne', () => {
-    const lignesVue = { a: { fournisseur_id: 'a', nb_articles: 3, nb_articles_groupe: 3, nb_articles_compares: 3, nb_plus_chers: 2, nb_plus_chers_moyen: 2, surcout_periode: 1200, surcout_an: 1234.5, surcout_periode_moyen: 600, surcout_an_moyen: 640, periode_mois: 12, mois_couverts: 12 } };
-    const surcouts = { lues: true, ligneDe: (f) => lignesVue[f.cle] ?? null, periodeMois: 12 };
-    const [a, , , d] = r;
-    assert.deepEqual(cellulesSurcoutCsv(a, surcouts), [1234.5, 640, '']); // des nombres : le fichier les écrit avec deux décimales et la virgule ; rien à remarquer
-    assert.deepEqual(cellulesSurcoutCsv(d, surcouts), ['', '', 'Surcoût : aucun achat sur 12 mois']); // F3 : colonnes vides, la raison (une seule fois) dans « Remarque »
-    assert.deepEqual(cellulesSurcoutCsv(a, null), ['', '', 'Surcoût : pas disponible pour l’instant']); // F4 : lecture impossible
-    // Relecture de la PR 911 : un zéro CONNU (« 0 € (le moins cher) », F1) écrit 0 dans la colonne (la remarque garde ses mots) ; vide seulement si la valeur manque.
-    const moinsCher = { lues: true, ligneDe: () => ({ ...lignesVue.a, nb_plus_chers: 0, nb_plus_chers_moyen: 0, surcout_periode: 0, surcout_an: 0, surcout_periode_moyen: 0, surcout_an_moyen: 0 }), periodeMois: 12 };
-    assert.deepEqual(cellulesSurcoutCsv(a, moinsCher), [0, 0, 'Surcoût : 0 € (le moins cher)']);
-    assert.match(fournisseursCsv([a], moinsCher), /;0,00;0,00;"Total dépensé : pas disponible pour l’instant ; Surcoût : 0 € \(le moins cher\)";;;;;;;;\r\n/);
-    // Un seul des deux montants n'a pas de surcoût : la remarque dit lequel.
-    const unSeul = { lues: true, ligneDe: () => ({ ...lignesVue.a, nb_plus_chers_moyen: 0, surcout_periode_moyen: null, surcout_an_moyen: null }), periodeMois: 12 };
-    const [dernierU, moyenU, remarqueU] = cellulesSurcoutCsv(a, unSeul);
-    assert.equal(dernierU, 1234.5); assert.equal(moyenU, 0); assert.equal(remarqueU, 'Surcoût au prix moyen : 0 € (le moins cher)'); assert.doesNotMatch(remarqueU, /dernier prix/); // un zéro connu : 0 dans la colonne
-    for (const c of [cellulesSurcoutCsv(d, surcouts), cellulesSurcoutCsv(a, null), cellulesSurcoutCsv(a, unSeul)]) for (const v of c.slice(0, 2)) assert.ok(v === '' || typeof v === 'number', 'jamais de texte dans une colonne de chiffres');
-    const csvComplet = fournisseursCsv([a], surcouts);
-    assert.match(csvComplet, /;1234,50;640,00;Total dépensé : pas disponible pour l’instant;;;;;;;;\r\n/);
+  test('S33-4 B7-export le fichier CSV : pour chaque date, le montant et le pourcentage exacts, VIDES quand ils manquent ; la raison en toutes lettres dans « Remarque »', () => {
+    const [a, b, , d] = r;
+    const [cette, avant] = [`${ANNEE_COUT}-01-01`, `${ANNEE_COUT - 1}-01-01`];
+    const ligneCout = (fournisseur_id, date_depart, total_euros, pourcentage, nb = 0) => ({ fournisseur_id, date_depart, total_euros, pourcentage, nb_articles_sans_calcul: nb });
+    const couts = coutsPourCsv({ lecture: 'ok', lignes: [ligneCout('a', cette, '1234.50', '10.25'), ligneCout('a', avant, '-12', '-2', 1), ligneCout('b', cette, '0', '0'), ligneCout('b', avant, '100', null), ligneCout('d', cette, null, null, 2)] });
+    const ligneDe = (f, c = couts) => fournisseursCsv([f], c).split('\r\n')[1];
+    const an = (x) => String(x).slice(2);
+    assert.ok(ligneDe(a).includes(`;1234,50;10,25;-12,00;-2,00;"Total dépensé : pas disponible pour l’instant ; ${libelleCout(ANNEE_COUT - 1)} : 1 article sans achat depuis le 01/01/${an(ANNEE_COUT - 1)} n’est pas compté.";`), ligneDe(a));
+    assert.ok(ligneDe(b).includes(';0,00;0,00;100,00;;'), 'un zéro connu est écrit 0 ; un pourcentage inconnu reste vide'); assert.match(ligneDe(b), /Pas d'achat récent pour donner un pourcentage\./);
+    assert.ok(ligneDe(d).includes(';;;;;"')); assert.match(ligneDe(d), /Aucun article avec un coût calculé/); assert.match(ligneDe(d), /Aucun coût calculé pour ce fournisseur/);
+    assert.equal((ligneDe(a, null).match(/Le coût des hausses n'a pas pu être lu/g) ?? []).length, 1, 'la même cause pour les deux dates n’est écrite qu’une fois');
+    // Une date plus ancienne lue dans la base a ses deux colonnes.
+    const vieux = coutsPourCsv({ lecture: 'ok', lignes: [ligneCout('a', `${ANNEE_COUT - 2}-01-01`, '100', '5')] });
+    assert.ok(fournisseursCsv([a], vieux).split('\r\n')[0].includes(`${libelleCout(ANNEE_COUT - 2)} (€);${libelleCout(ANNEE_COUT - 2)} (%)`));
   });
 });
 

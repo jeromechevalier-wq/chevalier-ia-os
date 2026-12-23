@@ -1,11 +1,12 @@
 // N4 (11/12/2026) : le menu « Négociations » : Kanban par défaut à UNE carte par fournisseur, Liste à côté. Un test par critère du brief (N4-01 à N4-13), une capture par critère
 // (rangées HORS du dépôt : N4_CAPTURES, sinon le dossier du test). Réseau SIMULÉ (window.__accesBase), aucun appel réel. Fournisseurs, articles et montants inventés.
-// Exemple chiffré : prix 100 € puis 110 €, 10 unités par an : (110 − 100) × 10 = 100 € par an ; accord à 105 € : 50 €.
+// Coût de la hausse (lu dans les carnets) depuis le 1er janvier de l'année précédente : fournisseur un 200 €, trois 100 €, cinq 50 € ; depuis cette année : trois 900 €, un 150 €.
 import { fileURLToPath } from 'node:url';
 import { readFile } from 'node:fs/promises';
 import { test, expect, connecter, ecrireDocument, jour } from './outils.js';
 import { IBAN } from '../fixtures/achats/fournisseurs.js';
 import { poserFauxPreferences } from './_faux-preferences.js';
+import { AN, AVANT, colonneCout, coutFournisseur, libelleCout } from './_couts-hausses.js';
 
 const DOSSIER = process.env.N4_CAPTURES ? `${process.env.N4_CAPTURES.replace(/\/?$/, '/')}` : fileURLToPath(new URL('./captures/negociations-une-carte/', import.meta.url));
 const capturer = (page, nom) => page.screenshot({ path: `${DOSSIER}${nom}.png`, fullPage: false, animations: 'disabled' });
@@ -35,9 +36,8 @@ async function poserBase(page, mode = 'ok', { silence = 7 } = {}) {
   ];
   const journal = [{ id: 'j1', decision_id: 'd1', type: 'contact', ecrit_le: `${jour(-2)}T09:00:00Z` }, ...(mode === 'deux-ferme' ? [] : [{ id: 'j2', decision_id: 'd3', type: 'contact', ecrit_le: `${jour(-silence)}T09:00:00Z` }])];
   const aDecider = [['a2', 'f-un', 'A'], ['q1', 'f-quatre', 'A']];
-  const surcouts = [['f-un', 500], ['f-trois', 900]].map(([fournisseur_id, s]) => ({ fournisseur_id, fournisseur: fournisseur_id, nb_articles: 1, nb_articles_groupe: 1, nb_articles_compares: 1, nb_plus_chers: 1, nb_plus_chers_moyen: 1,
-    surcout_periode: s, surcout_an: s, surcout_periode_moyen: s / 2, surcout_an_moyen: s / 2, periode_mois: 12, mois_couverts: 12 }));
-  await page.addInitScript(([fournisseurs, lignes, jrn, candidats, m, iban, sur]) => {
+  const COUTS = [['f-un', 200, 150], ['f-deux', 80, 40], ['f-trois', 100, 900], ['f-quatre', 60, 30], ['f-cinq', 50, 20]].flatMap(([f, avant, an]) => [coutFournisseur(f, AVANT, avant, 10), coutFournisseur(f, AN, an, 5)]);
+  await page.addInitScript(([fournisseurs, lignes, jrn, candidats, m, iban, couts]) => {
     const vide = m === 'vide';
     const rep = (statut, data, entetes = {}) => new Response(JSON.stringify(data), { status: statut, headers: { 'Content-Type': 'application/json', ...entetes } });
     const factsDe = (file) => (file ?? []).flatMap((l) => Array.from({ length: l.nb_factures || 1 }, (_, i) => ({ id: `${l.fournisseur_id}-${i}-${l.iban}`, fournisseur_siren: l.siren, iban_normalise: l.iban, statut: l.vu_seulement_sur_refusee ? 'refusee' : 'a_valider', date_facture: (l.derniere_facture_le || '').slice(0, 10), created_at: l.derniere_facture_le }))); // 12/12/2026 : les IBAN de la liste viennent des factures
@@ -58,7 +58,7 @@ async function poserBase(page, mode = 'ok', { silence = 7 } = {}) {
         if (vue === 'factures') return liste(factsDe(fournisseurs.map(([fournisseur_id, nom, siren]) => ({ fournisseur_id, nom, siren, iban, nb_factures: 2, derniere_facture_le: '2026-11-20T09:00:00Z', a_une_facture_acceptee: true, vu_seulement_sur_refusee: false, facture_a_confirmer: null, revoque_le: null, motif_revocation: null, confirme_pour_autre_siren: false, vu_chez_autre_siren: false }))));
         if (vue === 'fournisseurs') return liste(fournisseurs.map(([id, nom, siren]) => ({ id, siren, nom, statut: 'actif' })));
         if (['ibans_confirmes', 'etablissements_fournisseur', 'factures', 'v_td_fournisseurs_factures'].includes(vue)) return liste([]);
-        if (vue === 'v_hausses_surcout_fournisseurs') return liste(sur);
+        if (vue === 'v_carnets_hausses_fournisseurs') return liste(couts.map((l) => (m === 'une-date' && l.fournisseur_id === 'f-trois' ? { ...l, total_euros: null, pourcentage: null, nb_articles_sans_calcul: 1 } : l)));
         if (vue === 'v_negociations') return m === 'panne' ? rep(500, { message: 'panne' }) : liste(negs);
         if (vue === 'v_discussions') return liste(negs.map((l) => ({ decision_id: l.decision_id, article_fournisseur_id: l.article_fournisseur_id, etat: l.discussion, decision_archivee_le: null, contacte_le: null })));
         if (vue === 'v_hausses_a_traiter') return liste(cands.filter((c) => c[2] === 'A').map(([article_fournisseur_id]) => ({ article_fournisseur_id })));
@@ -81,7 +81,7 @@ async function poserBase(page, mode = 'ok', { silence = 7 } = {}) {
         return rep(404, { code: 'relation_inconnue', message: 'relation inconnue' });
       },
     };
-  }, [FOURNISSEURS, negos, journal, aDecider, mode, IBAN, surcouts]);
+  }, [FOURNISSEURS, negos, journal, aDecider, mode, IBAN, COUTS]);
 }
 
 const entree = (page, chemin) => page.locator(`.menu .menu-entree[data-chemin="${chemin}"]`);
@@ -101,13 +101,13 @@ async function ouvrirKanban(page, mode, options) {
   await poserFauxPreferences(page);
   await ouvrir(page);
   await expect(page.locator('.kanban-negociations')).toBeVisible();
-  await expect(cartes(page, 'en_negociation').first().locator('[data-role="montant"]')).toContainText('par an'); // les montants sont lus
+  await expect(cartes(page, 'en_negociation').first().locator('[data-role="montant"]')).toContainText('€'); // les montants sont lus
 }
 async function ouvrirListe(page, mode, options) {
   await ouvrirKanban(page, mode, options);
   await bouton(page, 'liste').click();
   await expect(page.locator('table.tableau-fournisseurs')).toBeVisible();
-  await expect(page.locator('td.col-hausse [data-role="hausse-lecture"]')).toHaveCount(0);
+  await expect(page.locator('td.col-cout [data-role="cout-lecture"]')).toHaveCount(0);
 }
 const ligneListe = (page, f) => page.locator(`tr.ligne-liste[data-cle="${f}"]`);
 
@@ -131,7 +131,7 @@ test('N4-02 : un fournisseur avec 1 article en négociation et 1 à décider n�
   await expect(c.locator('[data-role="nombre"]')).toHaveText('1 article');
   await expect(c.locator('.carte-pastille')).toHaveText(['1 à décider']);
   await expect(c.locator('[data-role="contact"]')).toHaveText(`contacté le ${jjmm(-2)}`);
-  await expect(c.locator('[data-role="montant"]')).toHaveText(/^≈ 200\s€ par an/); // 100 + 100 : la même somme que la colonne « Hausse sur un an » de la liste
+  await expect(c.locator('[data-role="montant"]')).toHaveText(new RegExp(`^${libelleCout(AVANT)} : 200\\s€ ·\\s\\+10\\s%`)); // la même case que la liste
   await capturer(page, 'N4-02-une-carte-et-pastille');
 });
 
@@ -201,19 +201,19 @@ test('N4-07 : le compteur du menu = le nombre de cartes hors « Terminé » (sta
   await capturer(page, 'N4-07-compteur-menu');
 });
 
-test('N4-08 : « Liste » montre Fournisseur, Hausse sur un an, Où on en est ; le tri par défaut met « à relancer » d’abord', async ({ page }) => {
+test('N4-08 : « Liste » montre Fournisseur, Coût de la hausse, Où on en est ; le tri par défaut met « à relancer » d’abord', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await ouvrirListe(page);
-  await expect(page.locator('table.tableau-fournisseurs thead th')).toHaveText([/^Fournisseur/, /^Hausse sur un an/, /^Où on en est/])
-  await expect(page.locator('table.tableau-fournisseurs thead th[data-colonne]').evaluateAll((l) => l.map((x) => x.dataset.colonne))).resolves.toEqual(['fournisseur', 'hausse', 'ou']);
+  await expect(page.locator('table.tableau-fournisseurs thead th')).toHaveText([/^Fournisseur/, /^Coût de la hausse/, /^Où on en est/])
+  await expect(page.locator('table.tableau-fournisseurs thead th[data-colonne]').evaluateAll((l) => l.map((x) => x.dataset.colonne))).resolves.toEqual(['fournisseur', colonneCout(AVANT), 'ou']);
   await expect(page.locator('tr.ligne-liste').evaluateAll((l) => l.map((x) => x.dataset.cle))).resolves.toEqual(['f-deux', 'f-un', 'f-quatre', 'f-trois', 'f-cinq']);
   await expect(ligneListe(page, 'f-deux').locator('[data-role="ou-relancer"]')).toHaveText('⚠ à relancer (7 j)');
   await expect(ligneListe(page, 'f-deux').locator('[data-role="ou-statuts"] .pastille-ou')).toHaveText(['1 en négociation']);
   await expect(ligneListe(page, 'f-un').locator('[data-role="ou-statuts"] .pastille-ou')).toHaveText(['1 à décider', '1 en négociation']);
   await expect(ligneListe(page, 'f-trois').locator('[data-role="ou-statuts"] .pastille-ou')).toHaveText(['1 à négocier']);
   await expect(ligneListe(page, 'f-cinq').locator('[data-role="ou-ferme"]')).toHaveText(`fermé le ${jjmm(-5)}`);
-  await expect(ligneListe(page, 'f-un').locator('td.col-hausse [data-role="hausse-montant"]')).toHaveText(/^≈ 200\s€$/); // la même somme que sa carte
-  await expect(ligneListe(page, 'f-cinq').locator('td.col-hausse [data-role="hausse-montant"]')).toHaveText(/^≈ 50\s€$/); // « Terminé » : pas de montant sur la carte (dessin validé), il reste dans la liste
+  await expect(ligneListe(page, 'f-un').locator('td.col-cout [data-role="cout-montant"]')).toHaveText(/^200\s€ ·/); // la même somme que sa carte
+  await expect(ligneListe(page, 'f-cinq').locator('td.col-cout [data-role="cout-montant"]')).toHaveText(/^50\s€ ·/); // « Terminé » : pas de montant sur la carte (dessin validé), il reste dans la liste
   await expect(page.locator('.page-fournisseurs [data-role="phrase-suite"]')).toContainText('trié par À relancer d’abord');
   await capturer(page, 'N4-08-liste');
 });
@@ -237,18 +237,18 @@ test('N4-09 : la recherche d’un nom d’article en négociation (ou de sa réf
   await expect(page.locator('tr.ligne-liste')).toHaveCount(0);
 });
 
-test('N4-10 : la colonne « Surcoût sur un an » s’ajoute par « Colonnes » et se trie', async ({ page }) => {
+test('N4-10 : la colonne « Coût de la hausse » de l’année en cours s’ajoute par « Colonnes » et se trie', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await ouvrirListe(page);
-  await expect(page.locator('th[data-colonne="surcout"]')).toHaveCount(0);
+  await expect(page.locator(`th[data-colonne="${colonneCout(AN)}"]`)).toHaveCount(0);
   await page.locator('[data-action="colonnes"]').click();
-  await page.locator('.dialogue-colonnes input[data-colonne="surcout"]').check();
+  await page.locator(`.dialogue-colonnes input[data-colonne="${colonneCout(AN)}"]`).check();
   await page.locator('.dialogue-colonnes').getByRole('button', { name: 'Appliquer' }).click();
-  await expect(page.locator('th[data-colonne="surcout"]')).toBeVisible();
-  await page.locator('th[data-colonne="surcout"] button[data-tri="surcout"]').click(); // le plus gros surcoût d'abord (900 puis 500)
+  await expect(page.locator(`th[data-colonne="${colonneCout(AN)}"]`)).toBeVisible();
+  await page.locator(`th[data-colonne="${colonneCout(AN)}"] button.tri`).click(); // le plus gros coût d'abord (900 puis 150)
   await expect(page.locator('tr.ligne-liste').evaluateAll((l) => l.map((x) => x.dataset.cle).slice(0, 2))).resolves.toEqual(['f-trois', 'f-un']);
-  await expect(page.locator('th[data-colonne="surcout"]')).toHaveAttribute('aria-sort', 'descending');
-  await capturer(page, 'N4-10-surcout-ajoute-et-trie');
+  await expect(page.locator(`th[data-colonne="${colonneCout(AN)}"]`)).toHaveAttribute('aria-sort', 'descending');
+  await capturer(page, 'N4-10-cout-ajoute-et-trie');
 });
 
 test('N4-11 : « Exporter le détail par article » : une ligne par article, avec « État » et « Sans nouvelles depuis (jours) » ; « Exporter la liste » ajoute « À relancer (jours) »', async ({ page }) => {
@@ -321,16 +321,16 @@ test('N4-13 lecture illisible : « Les négociations n’ont pas pu être lues. 
   await capturer(page, 'N4-13-illisible');
 });
 
-test('N4-13 hausse non calculable : « Par an : – ⓘ » sur la carte, « – ⓘ » dans la liste, et la ligne passe en bas du tri', async ({ page }) => {
+test('N4-13 coût non calculable : « – ⓘ » sur la carte, « – ⓘ » dans la liste, et la ligne passe en bas du tri', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await ouvrirKanban(page, 'une-date');
   const montant = carte(page, 'a_negocier', 'f-trois').locator('[data-role="montant"]');
-  await expect(montant).toContainText('Par an :');
+  await expect(montant).toContainText(libelleCout(AVANT));
   await expect(montant.locator('[data-role="donnee-manquante"]')).toHaveText('–', { useInnerText: true });
-  await expect(montant.locator('[role="tooltip"]')).toHaveText('Pas de prix d’avant sur la période.');
-  await capturer(page, 'N4-13-par-an-non-calculable');
+  await expect(montant.locator('[role="tooltip"]')).toContainText('Aucun article avec un coût calculé depuis le');
+  await capturer(page, 'N4-13-cout-non-calculable');
   await bouton(page, 'liste').click();
-  await expect(ligneListe(page, 'f-trois').locator('td.col-hausse [data-role="donnee-manquante"]')).toBeVisible();
+  await expect(ligneListe(page, 'f-trois').locator('td.col-cout [data-role="donnee-manquante"]')).toBeVisible();
   await expect(page.locator('tr.ligne-liste').evaluateAll((l) => l.map((x) => x.dataset.cle).at(-1))).resolves.toBe('f-trois');
 });
 

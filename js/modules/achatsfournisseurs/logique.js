@@ -5,6 +5,7 @@ import { STATUTS_FOURNISSEUR, STATUTS_EN_COURS, STATUTS_VUE_NEGOCIATIONS, LIBELL
 export { STATUTS_FOURNISSEUR, STATUTS_EN_COURS, STATUTS_VUE_NEGOCIATIONS, LIBELLES_STATUT, articlesAuxStatuts };
 import { ibanValide, normaliserIban } from '../achatsfactures/controles.js';
 import { moisAvant } from '../achatscommun/periode.js';
+import { ANNEE_COUT_DEFAUT, CRITERES_TRI_COUT, anneeDeCout, estCout, idCout, libelleCout } from '../achatscommun/cout-hausses-liste.js';
 import { ibansDuFournisseur } from '../achatscommun/fiche-fournisseur-logique.js';
 export { ibanValide, normaliserIban };
 
@@ -122,7 +123,7 @@ export const texteAutres = (n) => (n > 0 ? `+ ${n} autre${n > 1 ? 's' : ''}` : '
 
 // Vue table (A39, partie 2, règles validées le 29/11/2026) : chaque colonne du tableau se filtre selon son type, dans la fenêtre « Filtres », un groupe par colonne,
 // dans l'ordre des colonnes : Fournisseur (valeurs), IBAN (contient), Factures (nombre, de … à …).
-export const CRITERES_FOURNISSEURS_VIDES = Object.freeze({ recherche: '', fournisseurs: [], iban: '', facturesDe: '', facturesA: '', surcoutDe: '', surcoutA: '', periodeDe: '', periodeA: '', periodeToutes: false, statuts: [] });
+export const CRITERES_FOURNISSEURS_VIDES = Object.freeze({ recherche: '', fournisseurs: [], iban: '', facturesDe: '', facturesA: '', coutDe: '', coutA: '', periodeDe: '', periodeA: '', periodeToutes: false, statuts: [] });
 
 const plein = (v) => typeof v === 'string' && v.trim() !== '';
 
@@ -142,7 +143,7 @@ export const valeursFournisseurs = (fournisseurs) => [...new Set(fournisseurs.ma
 
 /** Nombre de filtres actifs de la fenêtre « Filtres » (la recherche a son propre champ). Un critère absent (ancienne forme) compte pour rien. */
 export const nombreFiltresFournisseurs = (c) => (c.fournisseurs?.length ?? 0) + (plein(c.iban) ? 1 : 0)
-  + [c.facturesDe, c.facturesA, c.surcoutDe, c.surcoutA].filter((v) => nombreSaisi(v) !== null).length
+  + [c.facturesDe, c.facturesA, c.coutDe, c.coutA].filter((v) => nombreSaisi(v) !== null).length
   + [c.periodeDe, c.periodeA].filter((v) => jourSaisi(v) !== null).length + (c.periodeToutes === true ? 1 : 0) + (c.statuts?.length ?? 0);
 /** Jour saisi dans un filtre « du … au … » (AAAA-MM-JJ, comme le champ date du navigateur) ou null s'il ne se lit pas. */
 export const jourSaisi = (t) => (typeof t === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(t.trim()) ? t.trim() : null);
@@ -157,7 +158,7 @@ export function colonneFiltreeFournisseur(c, colonne) {
     case 'fournisseur': return (c.fournisseurs?.length ?? 0) > 0;
     case 'iban': return plein(c.iban);
     case 'factures': return nombreSaisi(c.facturesDe) !== null || nombreSaisi(c.facturesA) !== null;
-    case 'surcout': return nombreSaisi(c.surcoutDe) !== null || nombreSaisi(c.surcoutA) !== null;
+    case idCout(ANNEE_COUT_DEFAUT): return nombreSaisi(c.coutDe) !== null || nombreSaisi(c.coutA) !== null;
     case 'negociation': return (c.statuts?.length ?? 0) > 0;
     case 'total': return jourSaisi(c.periodeDe) !== null || jourSaisi(c.periodeA) !== null || c.periodeToutes === true; // « Total dépensé » : le filtre de la colonne est la période des factures
     default: return false;
@@ -178,12 +179,12 @@ export function correspondRechercheFournisseur(f, recherche, articles = []) {
  * Un filtre par colonne, puis la recherche. Fournisseur : son nom (plusieurs possibles) ; IBAN : un de ses IBAN contient le texte (avec ou sans espaces ; un fournisseur
  * sans IBAN ne passe pas) ; État : l'état du fournisseur (celui de sa pastille) ; Factures : son nombre de factures, bornes comprises (inconnu : ne passe pas).
  */
-export function filtrerFournisseurs(fournisseurs, c, valeurSurcout = () => null, ligneNegociation = () => null, lectureNegociations = 'lues', articlesDe = () => []) {
+export function filtrerFournisseurs(fournisseurs, c, valeurCout = () => null, ligneNegociation = () => null, lectureNegociations = 'lues', articlesDe = () => []) {
   const iban = sansEspaces(c.iban);
   const de = nombreSaisi(c.facturesDe);
   const a = nombreSaisi(c.facturesA);
-  const surDe = nombreSaisi(c.surcoutDe);
-  const surA = nombreSaisi(c.surcoutA);
+  const coutDe = nombreSaisi(c.coutDe);
+  const coutA = nombreSaisi(c.coutA);
   return fournisseurs.filter((f) => {
     if ((c.fournisseurs?.length ?? 0) > 0 && !c.fournisseurs.includes(nomFiltreFournisseur(f))) return false;
     if (iban && !f.ibans.some((x) => sansEspaces(x.iban).includes(iban))) return false;
@@ -191,11 +192,11 @@ export function filtrerFournisseurs(fournisseurs, c, valeurSurcout = () => null,
       if (f.nbFactures === null || f.nbFactures === undefined) return false;
       if ((de !== null && f.nbFactures < de) || (a !== null && f.nbFactures > a)) return false;
     }
-    // Idée 33 : le montant au dernier prix (exact) ; un fournisseur sans montant (F1 à F4 : « le moins cher », pas de comparaison, aucun achat, pas encore lu) n'est jamais gardé par un « de … ».
-    if (surDe !== null || surA !== null) {
-      const v = valeurSurcout(f);
+    // Le coût des hausses depuis la date de départ par défaut (montant exact) ; un fournisseur sans montant (rien à compter, pas encore lu) n'est jamais gardé par un « de … ».
+    if (coutDe !== null || coutA !== null) {
+      const v = valeurCout(f);
       if (v === null || v === undefined) return false;
-      if ((surDe !== null && v < surDe) || (surA !== null && v > surA)) return false;
+      if ((coutDe !== null && v < coutDe) || (coutA !== null && v > coutA)) return false;
     }
     // Statuts de négociation : gardé s'il a au moins un article dans un des statuts cochés. Pas encore lu ('attente') : aucun fournisseur n'est gardé pour l'instant (l'écran le dit) ;
     // lecture en échec ('echec') : le critère ne s'applique pas, la liste reste complète (jamais une liste vide qui laisserait croire qu'il n'y a rien).
@@ -226,8 +227,8 @@ export function pastillesFournisseurs(c) {
     ...(plein(c.iban) ? [{ cle: 'iban', valeur: c.iban, libelle: `IBAN contient « ${c.iban.trim()} »` }] : []),
     ...(nombreSaisi(c.facturesDe) !== null ? [{ cle: 'facturesDe', valeur: c.facturesDe, libelle: `Au moins ${nombreSaisi(c.facturesDe)} facture${nombreSaisi(c.facturesDe) > 1 ? 's' : ''}` }] : []),
     ...(nombreSaisi(c.facturesA) !== null ? [{ cle: 'facturesA', valeur: c.facturesA, libelle: `Au plus ${nombreSaisi(c.facturesA)} facture${nombreSaisi(c.facturesA) > 1 ? 's' : ''}` }] : []),
-    ...(nombreSaisi(c.surcoutDe) !== null ? [{ cle: 'surcoutDe', valeur: c.surcoutDe, libelle: `Surcoût d’au moins ${eurosSaisi(c.surcoutDe)}` }] : []),
-    ...(nombreSaisi(c.surcoutA) !== null ? [{ cle: 'surcoutA', valeur: c.surcoutA, libelle: `Surcoût d’au plus ${eurosSaisi(c.surcoutA)}` }] : []),
+    ...(nombreSaisi(c.coutDe) !== null ? [{ cle: 'coutDe', valeur: c.coutDe, libelle: `${libelleCout(ANNEE_COUT_DEFAUT)} d’au moins ${eurosSaisi(c.coutDe)}` }] : []),
+    ...(nombreSaisi(c.coutA) !== null ? [{ cle: 'coutA', valeur: c.coutA, libelle: `${libelleCout(ANNEE_COUT_DEFAUT)} d’au plus ${eurosSaisi(c.coutA)}` }] : []),
     ...(jourSaisi(c.periodeDe) !== null ? [{ cle: 'periodeDe', valeur: c.periodeDe, libelle: `Total dépensé : depuis le ${dateFr(jourSaisi(c.periodeDe))}` }] : []),
     ...(jourSaisi(c.periodeA) !== null ? [{ cle: 'periodeA', valeur: c.periodeA, libelle: `Total dépensé : jusqu’au ${dateFr(jourSaisi(c.periodeA))}` }] : []),
     ...(c.periodeToutes === true ? [{ cle: 'periodeToutes', valeur: 'oui', libelle: 'Total dépensé : toutes les factures' }] : []),
@@ -237,7 +238,7 @@ export function pastillesFournisseurs(c) {
 export function retirerCritereFournisseur(c, p) {
   switch (p.cle) {
     case 'fournisseur': return { ...c, fournisseurs: (c.fournisseurs ?? []).filter((v) => v !== p.valeur) };
-    case 'iban': case 'facturesDe': case 'facturesA': case 'surcoutDe': case 'surcoutA': case 'periodeDe': case 'periodeA': return { ...c, [p.cle]: '' };
+    case 'iban': case 'facturesDe': case 'facturesA': case 'coutDe': case 'coutA': case 'periodeDe': case 'periodeA': return { ...c, [p.cle]: '' };
     case 'periodeToutes': return { ...c, periodeToutes: false };
     case 'statut': return { ...c, statuts: (c.statuts ?? []).filter((v) => v !== p.valeur) };
     default: return c;
@@ -304,15 +305,14 @@ export const CRITERES_TRI_FOURNISSEURS = Object.freeze([
   { id: 'factures', libelle: 'Nombre de factures', sens: 'desc' },
   { id: 'derniere', libelle: 'Dernière facture', sens: 'desc' },
   // Idée 33 : le fournisseur qui coûte le plus en trop (au dernier prix) d'abord ; les lignes sans montant restent en dernier, dans les deux sens.
-  { id: 'surcout', libelle: 'Surcoût sur un an', sens: 'desc' },
+  ...CRITERES_TRI_COUT,
   // Total dépensé : le fournisseur qui a le plus dépensé d'abord ; les lignes sans montant restent en dernier, dans les deux sens.
   { id: 'total', libelle: 'Total dépensé', sens: 'desc' },
   // Négociations : le fournisseur qui a le plus d'articles à décider, à négocier ou en négociation d'abord ; sans négociation ou nombre inconnu : en dernier, dans les deux sens. Critère de colonne seulement.
   { id: 'negociation', libelle: 'Négociations', sens: 'desc', menu: false },
   // « Sans nouvelles depuis » (07/12/2026) : le silence le plus long d'abord ; sans négociation ou date illisible : en dernier, dans les deux sens.
   { id: 'nouvelles', libelle: 'Sans nouvelles depuis', sens: 'desc', menu: false },
-  { id: 'hausse', libelle: 'Hausse sur un an', sens: 'desc', menu: false },
-  // N4 (11/12/2026) : « Où on en est » et le tri de départ de la vue « Négociations » : à relancer d'abord (le plus de jours en premier), puis les fournisseurs avec une hausse à décider, puis la hausse sur un an.
+  // N4 (11/12/2026) : « Où on en est » et le tri de départ de la vue « Négociations » : à relancer d'abord (le plus de jours en premier), puis les fournisseurs avec une hausse à décider, puis le coût des hausses.
   { id: 'priorite', libelle: 'À relancer d’abord', sens: 'desc', menu: true },
   // « Avoir envisageable » : le plus gros montant d'abord ; sans montant : en dernier, dans les deux sens.
   { id: 'avoir', libelle: 'Avoir envisageable', sens: 'desc', menu: false },
@@ -334,35 +334,34 @@ export function lireTriFournisseurs(texte) {
 }
 
 /**
- * N4 : la clé du tri « à relancer d'abord » d'un fournisseur (`ligne` de la Map des statuts, `hausse` : son montant sur un an ou null). Un nombre : à relancer (le plus de jours d'abord)
- * > a au moins une hausse à décider > le montant de la hausse sur un an. null : négociations non lues.
+ * N4 : la clé du tri « à relancer d'abord » d'un fournisseur (`ligne` de la Map des statuts, `cout` : son coût des hausses depuis la date de départ par défaut, ou null). Un nombre : à relancer (le plus de jours d'abord)
+ * > a au moins une hausse à décider > le coût des hausses. null : négociations non lues.
  */
-export function prioriteFournisseur(ligne, hausse = null) {
+export function prioriteFournisseur(ligne, cout = null) {
   if (!ligne) return 0;
   const relancer = ligne.inactivite?.aRelancer === true;
-  return (relancer ? 1e15 + Math.min(ligne.inactivite.jours, 9999) * 1e10 : 0) + ((ligne.statuts?.a_decider?.length ?? 0) > 0 ? 1e9 : 0) + Math.min(Math.max(Number(hausse) || 0, 0), 999999999);
+  return (relancer ? 1e15 + Math.min(ligne.inactivite.jours, 9999) * 1e10 : 0) + ((ligne.statuts?.a_decider?.length ?? 0) > 0 ? 1e9 : 0) + Math.min(Math.max(Number(cout) || 0, 0), 999999999);
 }
 
 /** Tri stable. `defaut` : l'ordre de `fournisseursDepuis` (inversable). Une valeur absente est rangée en dernier dans les deux sens. */
-export function trierFournisseurs(lignes, tri, valeurSurcout = () => null, valeurTotal = () => null, valeurNegociation = () => null, valeurNouvelles = () => null, valeurAvoir = () => null, valeurHausse = () => null, valeurPriorite = () => null) {
+export function trierFournisseurs(lignes, tri, valeurCout = () => null, valeurTotal = () => null, valeurNegociation = () => null, valeurNouvelles = () => null, valeurAvoir = () => null, valeurPriorite = () => null) {
   const signe = tri.sens === 'asc' ? 1 : -1;
   const cle = (l) => {
+    if (estCout(tri.critere)) return valeurCout(l, anneeDeCout(tri.critere)) ?? null; // sans montant : en dernier
     switch (tri.critere) {
       case 'nom': return (l.nomCourt || l.nom)?.trim() ? normaliser(l.nomCourt || l.nom) : null; // 062 : le tri suit ce qu'on voit
       case 'factures': return l.nbFactures;
       case 'derniere': return l.derniere;
-      case 'surcout': return valeurSurcout(l) ?? null; // sans montant (F1 à F4) : en dernier
       case 'total': return valeurTotal(l) ?? null; // montant non lu : en dernier
       case 'negociation': { const n = valeurNegociation(l); return typeof n === 'number' && n > 0 ? n : null; } // aucun article en négociation, ou nombre inconnu : en dernier
       case 'nouvelles': return valeurNouvelles(l) ?? null; // aucune négociation, ou date illisible : en dernier
       case 'avoir': return valeurAvoir(l) ?? null; // sans montant : en dernier
-      case 'hausse': return valeurHausse(l) ?? null; // sans montant : en dernier
       case 'priorite': return valeurPriorite(l) ?? null; // négociations non lues : en dernier
       case 'iban': return l.montre?.iban ?? null;
       default: return null;
     }
   };
-  if (!['nom', 'factures', 'derniere', 'surcout', 'total', 'negociation', 'nouvelles', 'avoir', 'hausse', 'priorite', 'iban'].includes(tri.critere)) return tri.sens === 'asc' ? [...lignes] : [...lignes].reverse();
+  if (!estCout(tri.critere) && !['nom', 'factures', 'derniere', 'total', 'negociation', 'nouvelles', 'avoir', 'priorite', 'iban'].includes(tri.critere)) return tri.sens === 'asc' ? [...lignes] : [...lignes].reverse();
   return lignes
     .map((l, i) => ({ l, i, k: cle(l) }))
     .sort((a, b) => {

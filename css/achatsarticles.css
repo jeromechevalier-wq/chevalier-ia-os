@@ -158,11 +158,11 @@ body:has(.avec-barre) .toasts { bottom: 7.5em; }
   .page-rapprochements .tableau-liste-unique col[data-largeur='prix'] { inline-size: 12%; }
   .page-rapprochements .tableau-liste-unique col[data-largeur='achete'] { inline-size: 11%; }
   .page-rapprochements .tableau-liste-unique col[data-largeur='poids'] { inline-size: 7rem; } /* assez pour « Poids », son ⓘ et son entonnoir sans chevauchement */
-  .page-rapprochements .tableau-liste-unique col[data-largeur='surcout'] { inline-size: 10%; }
+  .page-rapprochements .tableau-liste-unique col[data-largeur='cout'] { inline-size: 10%; }
   .page-rapprochements .tableau-liste-unique col[data-largeur='rapprochement'] { inline-size: 26%; } /* « Article interne · N » et « ✨ N suggestions » tiennent côte à côte, sans être coupés */
   .page-rapprochements .tableau-liste-unique col[data-largeur='negociation'] { inline-size: 16%; }
   .page-rapprochements .tableau-liste-unique col[data-largeur='nouvelles'] { inline-size: 20%; }
-  .page-rapprochements .tableau-liste-unique col[data-largeur='avoir'], .page-rapprochements .tableau-liste-unique col[data-largeur='hausse'] { inline-size: 15%; }
+  .page-rapprochements .tableau-liste-unique col[data-largeur='avoir'] { inline-size: 15%; }
   .page-rapprochements .tableau-liste-unique th, .page-rapprochements .tableau-liste-unique th .tri { white-space: normal; }
   .page-rapprochements .tableau-liste-unique th.col-montant .tri { text-align: right; }
   .page-rapprochements .tableau-liste-unique td { overflow-wrap: anywhere; }
@@ -178,11 +178,11 @@ body:has(.avec-barre) .toasts { bottom: 7.5em; }
   .page-rapprochements .tableau-liste-unique col[data-largeur='prix'] { inline-size: 7rem; }
   .page-rapprochements .tableau-liste-unique col[data-largeur='achete'] { inline-size: 7rem; }
   .page-rapprochements .tableau-liste-unique col[data-largeur='poids'] { inline-size: 6.5rem; }
-  .page-rapprochements .tableau-liste-unique col[data-largeur='surcout'] { inline-size: 7rem; }
+  .page-rapprochements .tableau-liste-unique col[data-largeur='cout'] { inline-size: 7rem; } /* deux dates : tout tient dès 1280 px ; en dessous, le cadre du tableau défile */
   .page-rapprochements .tableau-liste-unique col[data-largeur='rapprochement'] { inline-size: 12rem; }
   .page-rapprochements .tableau-liste-unique col[data-largeur='negociation'] { inline-size: 9rem; }
   .page-rapprochements .tableau-liste-unique col[data-largeur='nouvelles'] { inline-size: 10rem; }
-  .page-rapprochements .tableau-liste-unique col[data-largeur='avoir'], .page-rapprochements .tableau-liste-unique col[data-largeur='hausse'] { inline-size: 8rem; }
+  .page-rapprochements .tableau-liste-unique col[data-largeur='avoir'] { inline-size: 8rem; }
   .page-rapprochements .tableau-liste-unique th { padding-inline: var(--esp-3); letter-spacing: .04em; }
   .page-rapprochements .tableau-liste-unique td { padding-inline: var(--esp-3); }
   .page-rapprochements .tableau-liste-unique .cellule-coche, .page-rapprochements .tableau-liste-unique th.col-coche { padding-inline: 0; text-align: center; }
@@ -190,6 +190,7 @@ body:has(.avec-barre) .toasts { bottom: 7.5em; }
 /* Dès 1400 px, assez de place pour « Article interne · N » et « N suggestion(s) » côte à côte ; en dessous, ils passent sur deux lignes plutôt que de faire défiler le tableau. */
 @media (min-width: 1400px) and (max-width: 1599px) {
   .page-rapprochements .tableau-liste-unique col[data-largeur='rapprochement'] { inline-size: 15.5rem; }
+  .page-rapprochements .tableau-liste-unique col[data-largeur='cout'] { inline-size: 8rem; }
 }
 
 /* Téléphone : une seule colonne, boutons au doigt (44 px), aucune largeur fixe, rien ne dépasse de l'écran. */
@@ -273,8 +274,8 @@ body:has(.avec-barre) .toasts { bottom: 7.5em; }
 .bandeau-surcout { display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-3); margin: var(--esp-3) 0; }
 .bandeau-surcout .aide { margin: 0; }
 
-/* Colonne « Surcoût sur un an » : chiffres alignés à droite ; la bulle ⓘ de l'en-tête reste à côté du libellé. */
-.tableau-articles td.col-surcout { text-align: right; font-variant-numeric: tabular-nums; }
+/* Colonnes « Coût de la hausse » : chiffres alignés à droite ; la bulle ⓘ de l'en-tête reste à côté du libellé. */
+.tableau-articles td.col-cout { text-align: right; font-variant-numeric: tabular-nums; }
 /* La pastille d'état sous le nom du fournisseur (fiche de l'article) : sur sa propre ligne (flex-basis 100 % : le conteneur .fa-fournisseur passe à la ligne), « À traiter +N » et son ⓘ côte à côte. */
 .page-fiche-article .fa-etat { flex-basis: 100%; display: inline-flex; align-items: center; gap: var(--esp-3); }
 .page-fiche-article .fa-etat .ta-hausse-pastille { white-space: nowrap; }
