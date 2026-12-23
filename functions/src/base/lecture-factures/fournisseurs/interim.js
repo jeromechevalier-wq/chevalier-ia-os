@@ -174,6 +174,7 @@ export default Object.freeze({
     '- La rangée de fin de bloc n\'est JAMAIS une ligne : c\'est la dernière rangée du bloc, souvent en gras, faite du nom de l\'en-tête du bloc suivi de « Semaine AAAA.SS », puis d\'un nombre d\'heures et d\'un total, sans taux.',
     '- La rangée « Semaine AAAA.SS » suivie d\'un total, sans nom, juste avant la rangée de fin de bloc, n\'est JAMAIS une ligne.',
     '- Le total du chantier (à la fin : le chantier, un nombre d\'heures, un montant) n\'est JAMAIS une ligne ; ni les rangées « Nb Heures | Base exo | Base HT | Taux | TVA » et « Total TTC ».',
+    '- "unite" = "h" sur chaque rangée d\'heures (libellé qui commence par « Hrs » ou « Heures » : normales, supplémentaires, fériés, visite médicale…), parce que la colonne « Qté ou Hres » y compte des heures ; null sur toutes les autres rangées (prime, indemnité, panier, repas, trajet, déplacement, intempérie, remboursement).',
     '- "reference" reste null sur chaque ligne : « Ctr:NNNN » est le numéro de contrat du bloc, pas la référence d\'une ligne.',
     '- "bon_livraison" reste null sur chaque ligne : ces factures n\'ont pas de bon de livraison.',
     '- Ajoute la clé "blocs" : la liste des blocs dans l\'ordre du document, un élément par bloc, même quand la même personne ou le même chantier revient : {"interimaire":texte,"qualification":texte ou null,"semaine":texte,"contrat":texte ou null,"chantier":texte ou null,"heures":nombre ou null,"total_ht":nombre ou null}.',
