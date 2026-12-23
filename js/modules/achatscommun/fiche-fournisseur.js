@@ -22,7 +22,7 @@ import { creerFiche } from './fiche.js';
 import { fenetreAction } from './fenetre-action.js';
 import { bulleCadenas } from './cadenas.js';
 import { PHRASE_SIRET } from './cles-metier.js';
-import { creerBlocSurcout } from './surcout-fournisseurs-vue.js';
+import { creerBlocCout } from './cout-hausses-fiche-vue.js';
 import { creerCadreNegociation, libelleDepense, BULLE_AUCUN_CONTACT } from './negociation-fournisseur-vue.js';
 import { periodeAchats } from './periode.js';
 import { creerBlocFactures } from './factures-fournisseur-bloc.js';
@@ -201,7 +201,7 @@ export function creerFicheFournisseur({ donnees, rechargerFournisseurs, dessiner
         bandeau: null,
         gauche: [],
         haut: [],
-        bas: [blocReglagesIa(fo), negociation, blocSurcout(fo), blocFactures(fo)].filter(Boolean),
+        bas: [blocReglagesIa(fo), negociation, blocCout(fo), blocFactures(fo)].filter(Boolean),
       },
       stylos: true, // règle commune du 20/12/2026 : un petit stylo par champ modifiable, plus de gros bouton « Modifier »
       surEnregistrer: peut ? async (brute) => {
@@ -333,46 +333,38 @@ export function creerFicheFournisseur({ donnees, rechargerFournisseurs, dessiner
   }
 
   /**
-   * Idée 33 (PR B, dessins validés du 01/12) : le bloc « Payé en trop, mois par mois », sous tout le reste (rien n'est retiré). Il est dans LA fiche commune : le même sur l'écran
-   * Fournisseurs et dans le volet de l'application Factures (règle A53). La fiche ne lit rien elle-même : `donnees()` lit (lireSurcoutFournisseur, lireSurcoutMois, lireDetailSurcout).
-   * La lecture part à la première ouverture de la fiche de ce fournisseur, une seule à la fois ; le bloc dit « … » pendant ce temps, puis se redessine SUR PLACE (la fiche n'est pas
-   * redessinée) ; l'état est gardé tant que la fiche reste montée : un redessin de la fiche (après « Modifier ») ne relit rien.
+   * « Coût de la hausse depuis le 01/01/.. » (23/12/2026, à la place de « Payé en trop, mois par mois »), sous la carte des négociations. Il est dans LA fiche commune : le même sur l'écran
+   * Fournisseurs et dans le volet de l'application Factures (règle A53). La fiche ne lit rien elle-même : `donnees()` lit (lireCout à l'ouverture, lireDetailCout au clic sur l'ⓘ).
+   * Une seule lecture à la fois ; le bloc dit « … » pendant ce temps, puis se redessine SUR PLACE ; l'état est gardé tant que la fiche reste montée : un redessin de la fiche ne relit rien.
    */
-  const blocs = new Map(); // identifiant du fournisseur → { etat, ligne, lignesMois, bloc, lecture }
+  const blocs = new Map(); // identifiant du fournisseur → { lus, bloc, lecture, dessine }
   function dessinerBloc(id, nom) {
     const b = blocs.get(id);
     if (!b) return;
-    const d = (() => { try { return donnees(); } catch { return null; } })();
-    b.dessine = `${b.etat}|${nom}`;
-    b.bloc.dessiner({
-      etat: b.etat, ligne: b.ligne, lignesMois: b.lignesMois, nomFournisseur: nom, periodeMois: periodeAchats(),
-      lireDetail: () => d.lireDetailSurcout(id), surReessayer: () => { void lireBloc(id, nom); },
-    });
+    b.dessine = nom;
+    b.bloc.dessiner({ lus: b.lus, id, nomFournisseur: nom, lireDetail: async (annee) => donnees().lireDetailCout(id, annee), surReessayer: () => { void lireBloc(id, nom); } });
   }
   async function lireBloc(id, nom) {
     const b = blocs.get(id);
     if (!b) return;
     const numero = ++b.lecture;
-    b.etat = 'lecture';
+    b.lus = undefined;
     dessinerBloc(id, nom);
-    let un = null; let mois = null;
-    try {
-      const d = donnees();
-      [un, mois] = await Promise.all([d.lireSurcoutFournisseur(id), d.lireSurcoutMois(id)]);
-    } catch { un = null; mois = null; }
+    let lus;
+    try { lus = await donnees().lireCout(id); } catch { lus = null; }
     if (!vivant() || blocs.get(id) !== b || numero !== b.lecture) return;
-    if (un === null || un === undefined || mois === null || mois === undefined) { b.etat = 'echec'; b.ligne = null; b.lignesMois = []; } else { b.etat = 'ok'; b.ligne = un.ligne; b.lignesMois = mois; }
-    dessinerBloc(id, nom);
+    b.lus = lus ?? { lecture: 'panne', lignes: [], mois: [] };
+    dessinerBloc(id, b.dessine ?? nom);
   }
-  function blocSurcout(fo) {
+  function blocCout(fo) {
     const id = String(fo.id);
     // Une seule fiche est montrée à la fois : passer à un autre fournisseur libère le graphique du précédent (et oublie sa lecture).
     for (const [autre, x] of [...blocs]) if (autre !== id) { x.bloc.liberer(); blocs.delete(autre); }
     let b = blocs.get(id);
     const nouveau = !b;
-    if (!b) { b = { etat: 'lecture', ligne: null, lignesMois: [], bloc: creerBlocSurcout({ ecran: ECRAN_FICHE }), lecture: 0, dessine: null }; blocs.set(id, b); }
+    if (!b) { b = { lus: undefined, bloc: creerBlocCout({ ecran: ECRAN_FICHE }), lecture: 0, dessine: null }; blocs.set(id, b); }
     if (nouveau) void lireBloc(id, fo.nom);
-    else if (b.dessine !== `${b.etat}|${fo.nom}`) dessinerBloc(id, fo.nom); // rien n'a changé : le graphique reste, l'ⓘ ouvert reste ouvert
+    else if (b.dessine !== fo.nom) dessinerBloc(id, fo.nom); // rien n'a changé : le graphique reste, l'ⓘ ouvert reste ouvert
     return b.bloc.element;
   }
   /**

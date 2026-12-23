@@ -15,3 +15,19 @@ export const texteCase = async (loc) => (await loc.innerText()).replace(/\s+/g, 
 /** Une ligne de v_carnets_negociations (« Coût de la hausse récente »). `total` null : négociation sans carnet. */
 export const avoirNegociation = (decision, article, fournisseur, total) => ({ decision_id: decision, article_fournisseur_id: article, fournisseur_id: fournisseur, carnet_id: total === null ? null : `k-${decision}`, etat: total === null ? 'sans_carnet' : 'calcule',
   date_reference: total === null ? null : depart(AN), date_arret: null, unite_normalisee: 'u', prix_reference: total === null ? null : 100, reference_date: null, total_euros: total, nb_hors_unite: 0 });
+/**
+ * Le bloc « Coût de la hausse » de la fiche d'un fournisseur (données inventées, exemple à 100 €) : { fournisseurs, mois, carnets, lignes }. Un sac à 100 € au 1er janvier de l'an dernier, 10 sacs à 106 €
+ * en septembre (60 €), 10 à 110 € en octobre (100 €), 10 à 108 € en janvier de cette année (80 €) = 240 € ; depuis le 1er janvier de cette année (110 €) : −20 €.
+ */
+export function coutsFiche(id = 'fo1') {
+  const achats = [[`${AVANT}-09-10`, 106, 60], [`${AVANT}-10-10`, 110, 100], [`${AN}-01-01`, 108, 80]];
+  const carnet = (annee, prix, total) => ({ ...coutArticle('ar1', annee, total, 8, { fournisseur_id: id, unite_normalisee: 'sac', prix_reference: prix, reference_date: `${annee - 1}-11-10`, origine_reference: 'achat' }), carnet_id: `k-${id}-${annee}`, designation: 'Sac de mortier', reference: 'MO-25' });
+  const ligne = (annee, i, montant) => ({ ligne_id: `l-${i}`, carnet_id: `k-${id}-${annee}`, facture_id: `fc-${i}`, date_achat: achats[i][0], quantite: 10, unite_normalisee: 'sac', prix_paye: achats[i][1], compte: true, raison: null, montant, archive_le: null });
+  const mois = (annee, i, total) => ({ fournisseur_id: id, date_depart: depart(annee), mois: `${achats[i][0].slice(0, 7)}-01`, total_euros: total, total_quantite: 10, nb_achats: 1 });
+  return {
+    fournisseurs: [coutFournisseur(id, AVANT, 240, 8, { nb_articles_sans_calcul: 1 }), coutFournisseur(id, AN, -20, -1.8)],
+    mois: [mois(AVANT, 0, 60), mois(AVANT, 1, 100), mois(AVANT, 2, 80), mois(AN, 2, -20)],
+    carnets: [carnet(AVANT, 100, 240), carnet(AN, 110, -20)],
+    lignes: [ligne(AVANT, 0, 60), ligne(AVANT, 1, 100), ligne(AVANT, 2, 80), ligne(AN, 2, -20)],
+  };
+}

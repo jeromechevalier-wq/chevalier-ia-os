@@ -9,7 +9,7 @@ export const COLONNES_COUTS_FOURNISSEURS = Object.freeze(['fournisseur_id', 'dat
 export const COLONNES_COUTS_ARTICLES = Object.freeze(['article_fournisseur_id', 'date_depart', 'etat', 'unite_normalisee', 'reference_date', 'total_euros', 'depense_ht', 'pourcentage', 'nb_hors_unite']);
 
 /** `couper` : une lecture volontairement limitée (sa coupe n'est pas une erreur). */
-async function lireCouts(vue, demande, client, { couper = false } = {}) {
+export async function lireCouts(vue, demande, client, { couper = false } = {}) {
   try {
     let c = client;
     if (!c) { const a = await import('../../os/acces-base.js'); await a.connexionPrete(); c = a.clientBase(); }
@@ -42,3 +42,5 @@ export async function lireAnneesCouts(client = null) {
   const premiere = Number(String(r.lignes[0]?.date_depart ?? '').slice(0, 4));
   return premiere > 0 && premiere <= ANNEE_COUT ? Array.from({ length: ANNEE_COUT - premiere + 1 }, (_, i) => ANNEE_COUT - i) : [];
 }
+/** Les carnets annuels de CES articles, toutes les dates (la fiche d'un article interne). */
+export const lireCoutsDesArticles = (ids, client = null) => lireCouts(VUE_COUTS_ARTICLES, { colonnes: [...COLONNES_COUTS_ARTICLES], filtres: [ANNUELS, ['article_fournisseur_id', 'in', ids.map(String)]], tri: ['article_fournisseur_id', 'date_depart'] }, client);

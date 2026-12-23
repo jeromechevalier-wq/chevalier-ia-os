@@ -269,7 +269,9 @@ export function produitDifferent(l) {
   const net = brut * (1 - remise / 100);
   const tolerance = Math.max(2, Math.abs(q) * 0.5); // en centimes : max(0,02 €, |quantité| × 0,005 €)
   const proche = (v) => Math.abs(Math.round(Math.abs(v) * 100) - Math.round(Math.abs(total) * 100)) <= tolerance;
-  return proche(brut) || (remise && proche(net)) ? null : { q, p, total, remise, net };
+  // Facture de situation : une quantité en « % » est un avancement, « 65 % × 1 000 € » font 650 €.
+  const avancement = /^\s*%/.test(String(l.unite ?? '')) && (proche(brut / 100) || (remise && proche(net / 100)));
+  return proche(brut) || (remise && proche(net)) || avancement ? null : { q, p, total, remise, net };
 }
 
 // ---------------------------------------------------------------- document qui n'est pas une facture (14/12/2026, A13)

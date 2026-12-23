@@ -3,6 +3,7 @@
 // Faux réseau : _faux-reseau-factures-onglets.js (noms et montants inventés, aucun prénom). La fiche est celle de l'onglet fournisseur de Factures : la même que l'écran Fournisseurs et le volet. Ordinateur seulement.
 import { fileURLToPath } from 'node:url';
 import { test, expect, connecter, ecrireDocument, cliquerStylo } from './outils.js';
+import { coutsFiche } from './_couts-hausses.js';
 import { FICHE, poserFauxReseau } from './_faux-reseau-factures-onglets.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/achatsfournisseurs-negociation-ecran/', import.meta.url));
@@ -18,16 +19,12 @@ const NEGOCIATION = {
   calculs: [], factures: [],
 };
 const NEGOCIATION_VIDE = { negociations: [], totaux: [], calculs: [], factures: [] };
-const SURCOUT = {
-  fournisseurs: [{ fournisseur_id: 'fo1', fournisseur: 'Point Q Matériaux', nb_articles: 2, nb_articles_groupe: 2, nb_articles_compares: 2, nb_plus_chers: 1, nb_plus_chers_moyen: 1, surcout_periode: 240, surcout_an: 240, surcout_periode_moyen: 120, surcout_an_moyen: 120, periode_mois: 12, mois_couverts: 3 }],
-  mois: [['2026-09', 60], ['2026-10', 100], ['2026-11', 80]].map(([m, v]) => ({ fournisseur_id: 'fo1', fournisseur: 'Point Q Matériaux', article_fournisseur_id: 'ar1', article_reference_id: 'r1', mois: m, nb_achats: 1, quantite: 10, unite: 'sac', ecart_unitaire: v / 10, ecart_unitaire_moyen: v / 20, surcout_mois: v, surcout_mois_moyen: v / 2, periode_mois: 12, mois_couverts: 3 })),
-};
 
 
 async function demarrer(page, options = {}, { theme = null, largeur = 1440 } = {}) {
   await page.setViewportSize({ width: largeur, height: 900 });
   await ecrireDocument('base_parametres/connexion', FICHE());
-  await poserFauxReseau(page, { toutesAValider: true, negociation: NEGOCIATION, surcout: SURCOUT, ...options });
+  await poserFauxReseau(page, { toutesAValider: true, negociation: NEGOCIATION, couts: coutsFiche(), ...options });
   // Mémoire locale des blocs vidée UNE fois par onglet : la personne n'a rien retenu, les blocs démarrent dans leur état de départ.
   await page.addInitScript((cle) => {
     try { if (!sessionStorage.getItem('purge-blocs')) { sessionStorage.setItem('purge-blocs', '1'); localStorage.removeItem(cle); } } catch { /* sans mémoire locale */ }
@@ -35,7 +32,7 @@ async function demarrer(page, options = {}, { theme = null, largeur = 1440 } = {
   await connecter(page, undefined, { route: 'achatsfactures/fournisseur/fo1' });
   await expect(page.locator('[data-role="fiche"]')).toBeVisible();
   await expect(page.locator('section[data-role="carte-negociations"]')).toHaveAttribute('data-etat', /ok|vide|echec/); // 20/12/2026 : la fiche porte la carte « Négociations »
-  await expect(page.locator('section[data-role="surcout-fiche"]')).toHaveAttribute('data-etat', /ok|echec/);
+  await expect(page.locator('section[data-role="cout-fiche"]')).toHaveAttribute('data-etat', /ok|echec/);
   if (theme) await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
 }
 const fiche = (page) => page.locator('[data-role="fiche"]');
@@ -43,23 +40,23 @@ const resume = (page) => fiche(page).locator('section[data-role="fiche-bloc-resu
 const details = (page) => fiche(page).locator('section[data-role="fiche-bloc-details"]');
 const carte = (page) => page.locator('section[data-role="carte-negociations"]');
 const negociation = (page) => page.locator('section[data-role="negociation-fiche"]'); // le cadre complet : dans l'écran Négociations du fournisseur
-const surcout = (page) => page.locator('section[data-role="surcout-fiche"]');
+const cout = (page) => page.locator('section[data-role="cout-fiche"]');
 const memoire = (page) => page.evaluate((c) => JSON.parse(localStorage.getItem(c) || '{}')['fiche-fournisseur'] ?? {}, CLE_MEMOIRE);
 
-test('NG-1 (40-2, 20/12/2026) la fiche est en une colonne : Résumé et Détails repliés EN HAUT avec leur rappel, puis la carte « Négociations » à toute largeur, puis « Payé en trop »', async ({ page }) => {
+test('NG-1 (40-2, 20/12/2026) la fiche est en une colonne : Résumé et Détails repliés EN HAUT avec leur rappel, puis la carte « Négociations » à toute largeur, puis « Coût de la hausse »', async ({ page }) => {
   await demarrer(page, {}, { theme: 'clair' });
   const cadre = await fiche(page).boundingBox();
   const n = await carte(page).boundingBox();
   const r = await resume(page).boundingBox();
   const d = await details(page).boundingBox();
-  const p = await surcout(page).boundingBox();
+  const p = await cout(page).boundingBox();
   expect(n.width).toBeGreaterThan(cadre.width * 0.8); // la carte « Négociations » prend plus de 80 % de la largeur de la fiche
   await expect(resume(page)).toHaveAttribute('data-ouvert', '0');
   await expect(details(page)).toHaveAttribute('data-ouvert', '0');
   expect(Math.abs(r.y - d.y)).toBeLessThan(2); // Résumé et Détails sont sur une même ligne
   expect(d.x).toBeGreaterThan(r.x + r.width - 1);
   expect(n.y).toBeGreaterThan(r.y + r.height - 1); // la carte est SOUS Résumé et Détails
-  expect(p.y).toBeGreaterThan(n.y + n.height - 1); // et au-dessus de « Payé en trop »
+  expect(p.y).toBeGreaterThan(n.y + n.height - 1); // et au-dessus de « Coût de la hausse »
   await expect(resume(page).locator('[data-role="bloc-resume"]')).toHaveText('SIREN, SIRET, agences, contacts, IBAN, ce qu’il vend', { useInnerText: true }); // pas de « · » devant (décision de Jérôme)
   await expect(resume(page).locator('.bloc-repliable-point')).toBeHidden();
   await expect(details(page).locator('[data-role="bloc-resume"]')).toHaveText('factures, dernière facture, dépense', { useInnerText: true });
