@@ -3,7 +3,7 @@
 // JAMAIS sur la place d'un cadre sur une vraie facture (la liste des cadres du jour est DONNÉE par un faux `reperer`). La qualité des cadres se juge sur de vraies factures, hors dépôt.
 import { SQL_MOTEUR, SQL_FACTURE_ET_SCAN } from '../functions/src/base/factures-reperes-rattrapage.js';
 import { SQL_REPERES, SQL_LIGNES_POUR_REPERES, SQL_AUTRES_NUMEROS } from '../functions/src/base/factures-reperes.js';
-import { SQL_CADRES_ACTIFS, SQL_CADRES_PAR_IDS, SQL_ETAT, SQL_VERROU, SQL_JOURNAL, SQL_MEME_NUMERO } from '../functions/src/base/factures-reperes-refaire.js';
+import { SQL_CADRES_ACTIFS, SQL_CADRES_PAR_IDS, SQL_ETAT, SQL_VERROU, SQL_JOURNAL, SQL_MEME_NUMERO, SQL_NUMERO_CORRIGE } from '../functions/src/base/factures-reperes-refaire.js';
 import { SQL_SELECTION } from '../functions/src/base/factures-reperes-refaire-lot.js';
 import { SQL_CATALOGUE_RELATIONS, SQL_CATALOGUE_FONCTIONS } from '../functions/src/base/porte-requetes.js';
 
@@ -26,7 +26,9 @@ export function fausseBase({ moteur = 'notre_code', installee = true, numeroConn
     // Tables que la porte ne doit JAMAIS toucher (A13) : leurs comptes ne bougent pas.
     autres: { factures_scans: 7, lignes_facture_lues: 11, lignes_facture_articles: 5, factures_decisions: 3 }, panneApres: null, appels: 0,
     // `panneAutres` : la lecture des numéros des autres factures du même fichier tombe en panne (délai, coupure). `panneMemeNumero` : pareil pour le comptage « même numéro » (C2a).
-    panneAutres: false, panneMemeNumero: false };
+    panneAutres: false, panneMemeNumero: false,
+    // `numeroCorrige` d'une facture : la correction du numéro en vigueur (absent = aucune). `panneCorrige` : sa lecture tombe en panne.
+    panneCorrige: false };
   let n = 0;
   e.ajouterFacture = ({ statut = 'a_valider', archivee = false, test = false, date = '2030-01-15', lignes = 2, fichier = true, fournisseur_id = FOURNISSEUR, fournisseur_siren = SIREN, eco = [], designations = null, numero = null } = {}) => {
     n += 1;
@@ -80,6 +82,11 @@ export function fausseBase({ moteur = 'notre_code', installee = true, numeroConn
         const x = e.factures.get(v[0]);
         const n2 = [...e.factures.values()].filter((f) => f.id !== x.id && f.numero && f.numero === x.numero && (f.fournisseur_siren === x.fournisseur_siren || f.fournisseur_id === x.fournisseur_id)).length;
         return { rows: [{ n: n2 }] };
+      }
+      if (sql === SQL_NUMERO_CORRIGE) {
+        if (e.panneCorrige) throw Object.assign(new Error('délai'), { code: '57014' });
+        const f = e.factures.get(v[0]);
+        return { rows: f && f.numeroCorrige !== undefined ? [{ numero: f.numeroCorrige }] : [] };
       }
       if (sql === SQL_CADRES_PAR_IDS) {
         return { rows: e.cadres.filter((c) => c.facture_id === v[0] && v[1].includes(c.id)).map((c) => { const l = ligneDe(c); return { id: c.id, nature: c.nature, position: l.position, page: c.page, x: c.x, y: c.y, largeur: c.largeur, hauteur: c.hauteur, ligne_active: l.active, archive: c.archive }; }) };

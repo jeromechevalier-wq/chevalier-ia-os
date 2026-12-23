@@ -46,6 +46,7 @@ import { creerServiceCompteursMenu } from './base/compteurs-menu.js';
 import { creerServicePageFacture } from './base/page-facture.js';
 import { creerServiceControlesFactures } from './base/controles-factures.js';
 import { creerServiceHistoriqueAchats } from './base/historique-achats.js';
+import { creerServiceInterrupteurComptage } from './base/interrupteur-comptage.js';
 import { creerServiceRattrapageReperesFactures } from './base/factures-reperes-rattrapage.js';
 import { creerServiceRepereLot } from './base/factures-reperes-lot.js';
 import { creerServiceRefaireCadres } from './base/factures-reperes-refaire.js';
@@ -367,6 +368,13 @@ const serviceHistoriqueAchatsPorte = creerServiceHistoriqueAchats({
   ouvrirConnexion: ouvreurPorte,
   journal: (e) => process.stdout.write(`${JSON.stringify({ evenement: e?.evenement, action: e?.action, statut: e?.statut, code: e?.code, dureeMs: e?.dureeMs })}\n`),
 });
+// « Plus de validation » (145), PR B2 (23/12/2026) : l'action de LECTURE `comptage_interrupteur` (l'interrupteur de l'espace est-il allumé ?), écran seulement. Rien n'est allumé d'ici. Réservé à la
+// maison qui a la base (RESERVEES_JEROME, .github/A-FAIRE.md) ; absent des autres plateformes et de la porte de test (l'écran reste alors comme avant).
+const serviceInterrupteurComptagePorte = creerServiceInterrupteurComptage({
+  lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
+  ouvrirConnexion: ouvreurPorte,
+  journal: (e) => process.stdout.write(`${JSON.stringify({ evenement: e?.evenement, action: e?.action, statut: e?.statut, code: e?.code, dureeMs: e?.dureeMs })}\n`),
+});
 // Rattrapage des repères des factures déjà lues (PR 12c-1, migration 127) : l'action `achats_rattraper_reperes_factures`, écran seulement, administrateur seul (COMPTES_BASE), jamais n8n ni un assistant.
 // Relit le PDF d'UNE facture par le code seul (aucune IA, aucun coût) et range ses cadres par la fonction de la base. Réservé à la maison qui a la base et la migration 127 (RESERVEES_JEROME, .github/A-FAIRE.md).
 const serviceRattrapageReperesFacturesPorte = creerServiceRattrapageReperesFactures({
@@ -617,7 +625,7 @@ export const basePorte = onRequest(
     serviceAchats: serviceAchatsPorte,
     serviceCourrier: serviceCourrierPorte,
     serviceLecture: serviceLecturePorte,
-    servicesEcran: [serviceControlesFacturesPorte, serviceHistoriqueAchatsPorte, serviceRattrapageReperesFacturesPorte, serviceRepereLotPorte, serviceRefaireCadresPorte, serviceTresoreriePorte, servicePrevisionnelPorte, serviceEcartsPorte, serviceErreursPorte, serviceReglesCasesPorte, serviceReglesBlocPorte, serviceRelectureCodePorte, serviceCompteursPorte, servicePageFacturePorte, serviceAliasPorte],
+    servicesEcran: [serviceControlesFacturesPorte, serviceHistoriqueAchatsPorte, serviceInterrupteurComptagePorte, serviceRattrapageReperesFacturesPorte, serviceRepereLotPorte, serviceRefaireCadresPorte, serviceTresoreriePorte, servicePrevisionnelPorte, serviceEcartsPorte, serviceErreursPorte, serviceReglesCasesPorte, serviceReglesBlocPorte, serviceRelectureCodePorte, serviceCompteursPorte, servicePageFacturePorte, serviceAliasPorte],
     servicesRobot: [serviceCopieTresorerie],   // PR 8 : le robot de copie de la Trésorerie, voie `robot_copie` seule
     lireCleCopie: creerLecteurCleCopie({ lireSecret: lecteurSecretsPorte }),
     // « + Facture » (07/12/2026) : base/ajout-facture.js ; écran seulement. Réservé à la maison qui a la base, comme basePorte.

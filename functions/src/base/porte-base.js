@@ -277,6 +277,8 @@ export const LECTURES_ASSISTANT = Object.freeze(['factures', 'chantiers', 'etabl
   'v_articles_rejetes_seulement',
   // A2-2 (15/12/2026, migration 093) : les IBAN reconnus, pour que lire_facture_achat et valider_facture_achat jugent l'IBAN comme l'écran (sinon : vert à l'écran, orange chez l'assistant).
   'v_ibans_reconnus',
+  // 145 (« plus de validation ») : comptee, compteeLe et assignationsOuvertes (lire_facture_achat, lister_factures_achat), la vue de la fiche ; lue seulement interrupteur allumé.
+  'v_factures_comptage',
   // R1 (migration 104) : l'état affiché (etatAffiche) de lister_factures_achat et lire_facture_achat, et les cases de lire_facture_achat.
   'factures_etat_ia', 'factures_cases_ia',
   // AD3 (migration 152) : l'agence trouvée par le logiciel, pour lire_facture_achat (agenceTrouvee). Lecture seule : l'assistant ne l'écrit jamais.

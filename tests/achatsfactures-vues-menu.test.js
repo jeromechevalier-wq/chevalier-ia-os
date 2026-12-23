@@ -152,6 +152,7 @@ test('P3.8 verrous statiques : registre.js sans import, vues.js n’importe que 
   assert.equal(/^\s*import\s/m.test(sansComm(lire('js/os/registre.js'))), false, 'registre.js est copié tel quel au serveur : aucun import');
   const imports = [...sansComm(lire('js/modules/achatsfactures/vues.js')).matchAll(/from '([^']+)'/g)].map((m) => m[1]);
   assert.deepEqual(imports.sort(), ['../achatscommun/vues-communes.js', './logique.js']);
+  assert.equal(/^\s*import\s|fetch\(/m.test(sansComm(lire('js/modules/achatscommun/mots-sans-validation.js'))), false, 'mots-sans-validation.js : des mots seulement, aucun import');
   for (const f of ['js/modules/achatsfactures/vues.js', 'js/modules/achatsfactures/compteur-menu.js', 'js/modules/achatsfactures/donnees.js']) {
     const code = sansComm(lire(f));
     assert.equal(/https?:\/\//.test(code), false, f);

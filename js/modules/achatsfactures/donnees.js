@@ -10,7 +10,7 @@ import { avecSirenAffiche, reconnusValables, ibanReconnuDeLigne } from './contro
 import { favorisDeReponse } from './favoris.js';
 import { filtresBaseDeLaVue, appliquerVue, VUE_A_VALIDER } from './vues.js';
 import { compterAExaminer } from './compteur-menu.js';
-import { lireAvancement, ETATS_AVANCEMENT, poserAvancement, marquerAttenteLecture, TABLE_FACTURES, TABLE_CHANTIERS, TABLE_AGENCES, TABLE_LIGNES, COLONNES_LIGNES_CONTENU, PAQUET_LIGNES, VUE_IBANS_RECONNUS, COLONNES_VUE_RECONNUS, PAQUET_ORIGINES_IBAN, COLONNES_ORIGINES_IBAN, VUE_POINTS_ACQUITTES, COLONNES_POINTS_ACQUITTES } from './logique.js';
+import { lireAvancement, ETATS_AVANCEMENT, poserAvancement, poserComptage, VUE_COMPTAGE, COLONNES_COMPTAGE, marquerAttenteLecture, TABLE_FACTURES, TABLE_CHANTIERS, TABLE_AGENCES, TABLE_LIGNES, COLONNES_LIGNES_CONTENU, PAQUET_LIGNES, VUE_IBANS_RECONNUS, COLONNES_VUE_RECONNUS, PAQUET_ORIGINES_IBAN, COLONNES_ORIGINES_IBAN, VUE_POINTS_ACQUITTES, COLONNES_POINTS_ACQUITTES } from './logique.js';
 import { MAXIMUM_FACTURES } from './pastilles.js';
 import { lireEssais, lireFacturesTest } from '../achatscommun/base-supabase.js';
 import { attendreNomsCourts, nomFournisseurParSiren, nomFournisseurParAgence } from '../achatscommun/noms-courts.js';
@@ -95,6 +95,14 @@ export function rattacher(factures, chantiers, agences, fiches = [], nomsCourts 
   }));
 }
 
+/** Les rangées de `v_factures_comptage` de tout l'espace ; null si la vue est illisible ou coupée (la colonne dit alors « – ⓘ », jamais une fausse date). */
+async function lireComptages(c) {
+  try { const r = await c.lire(VUE_COMPTAGE, { colonnes: COLONNES_COMPTAGE, tri: ['facture_id'] }); return r.tronque ? null : r.lignes; } catch (e) {
+    console.warn('Factures : comptage illisible', e?.codeServeur ?? e?.code ?? e?.message);
+    return null;
+  }
+}
+
 /** @param {{ client: object | (() => object), actions: object | (() => object) }} dep */
 export function creerDonnees({ client, actions }) {
   /**
@@ -104,7 +112,7 @@ export function creerDonnees({ client, actions }) {
    * A64 : `testsLus` = true si la vue des factures de test (036) a été lue : le menu « Marquer comme test » et le filtre « Tests » n'existent qu'alors.
    * Une lecture des tests en échec ne casse jamais la liste.
    */
-  async function chargerFactures() {
+  async function chargerFactures({ interrupteur = null } = {}) {
     const c = valeur(client);
     // Liste des factures (20/12/2026) : l'avancement de chaque facture (vue 135), lu EN MÊME TEMPS que les factures. LA règle du chiffre du menu (logique.js, lireAvancement) :
     // vue absente ou fermée par la porte : sans message (colonnes « – ⓘ », « Factures en cours » redevient « à valider ») ; panne ou lecture coupée : la liste RESTE ouverte
@@ -122,6 +130,10 @@ export function creerDonnees({ client, actions }) {
     // B1a : les agences avec leur entreprise, pour le contrôle « Agence du fournisseur » (aucune lecture de plus) ; l'une des deux lectures en échec ou coupée : null (contrôle gris).
     const ficheDe = new Map(fiches.map((x) => [x.id, x]));
     const agencesDeLaListe = agencesLues && fichesLues ? agences.map((x) => ({ ...x, fournisseur: ficheDe.get(x.fournisseur_id) ?? null })) : null;
+    // « Plus de validation » (PR B3) : `interrupteur` (promesse de lireInterrupteur) ; allumé SEULEMENT, la vue du comptage est lue (depuis quand chaque facture compte). Éteint : aucune lecture de plus.
+    const allume = interrupteur ? (await interrupteur)?.allume === true : false;
+    const comptages = allume ? await lireComptages(c) : null;
+    const poser = (factures) => (allume ? poserComptage(factures, comptages) : factures);
     const complete = !lue.tronque && lue.lignes.length < MAXIMUM_FACTURES;
     const nomsCourts = await attendreNomsCourts(c); // 062 : jamais d'exception ; vrais noms si illisible ou trop lent
     const { liste, limite: limiteLecture } = await marquerAttenteLecture(rattacher(lue.lignes, chantiers.lignes, agences, fiches, nomsCourts), actions);
@@ -144,9 +156,9 @@ export function creerDonnees({ client, actions }) {
       for (const l of a.lignes) par[l.id] = l.extraction;
       // M16 : un SIREN ou un SIRET saisi à la main remplace la lecture, comme sur la fiche (pastilles de contrôle, agence proposée).
       const corrigee = fusionnerExtractions(liste, par).map((f) => (sirens.has(f.id) ? avecSirenAffiche(f, sirens.get(f.id)) : f));
-      return { liste: poserAvancement(marquerTests(corrigee, tests, essais), avancement), complete, analysesLues: true, testsLus, message, fichesLues: fichesLues && agencesLues, agences: agencesDeLaListe, limiteLecture, avancementLu, avancementEnPanne };
+      return { liste: poser(poserAvancement(marquerTests(corrigee, tests, essais), avancement)), allume, complete, analysesLues: true, testsLus, message, fichesLues: fichesLues && agencesLues, agences: agencesDeLaListe, limiteLecture, avancementLu, avancementEnPanne };
     } catch {
-      return { liste: poserAvancement(marquerTests(liste, tests, essais), avancement), complete, analysesLues: false, testsLus, message, fichesLues: fichesLues && agencesLues, agences: agencesDeLaListe, limiteLecture, avancementLu, avancementEnPanne };
+      return { liste: poser(poserAvancement(marquerTests(liste, tests, essais), avancement)), allume, complete, analysesLues: false, testsLus, message, fichesLues: fichesLues && agencesLues, agences: agencesDeLaListe, limiteLecture, avancementLu, avancementEnPanne };
     }
   }
 

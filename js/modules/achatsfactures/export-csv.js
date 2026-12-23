@@ -1,7 +1,8 @@
 // Export CSV (Excel français) des factures : séparateur « ; », UTF-8 avec BOM, dates JJ/MM/AAAA, montants avec virgule décimale. Fonctions PURES, sans réseau :
 // le bouton n'exporte que ce que la personne voit déjà. Recopié de l'appli d'origine (cellules protégées contre les formules d'un tableur).
 // Volontairement SANS coordonnées bancaires : l'export n'en contient jamais.
-import { dateFr, estAvoir, montantSigne, LIBELLE_STATUT, nombreAvancement } from './logique.js';
+import { motEtatFacture } from '../achatscommun/mots-sans-validation.js';
+import { dateDecision, dateFr, estAvoir, montantSigne, LIBELLE_STATUT, nombreAvancement } from './logique.js';
 
 export const BOM = '﻿';
 export const SEPARATEUR = ';';
@@ -32,11 +33,12 @@ const date = (v) => (v ? dateFr(v) : '');
 export const ENTETES_FACTURES = ['Numéro', 'Fournisseur', 'SIREN', 'Date de la facture', 'HT', 'TVA', 'TTC', 'Type', 'Statut', 'Décideur', 'Date de décision', 'Motif de refus', 'Chantier', 'BL (%)', 'Chantiers (%)', 'Catégories (%)', 'Test'];
 
 /** Un avoir sort en négatif (montantSigne), comme à l'écran. */
-export function facturesCsv(factures) {
+/** `allume` (« plus de validation ») : les mots de l'État et la date « Contrôles passés le » ; les colonnes et leur ordre ne changent pas (un tableur déjà branché continue de marcher). */
+export function facturesCsv(factures, { allume = false } = {}) {
   return construireCsv(ENTETES_FACTURES, factures.map((f) => [
     f.numero, f.fournisseur, f.fournisseur_siren, date(f.date_facture),
     montantSigne(f.montant_ht, f), montantSigne(f.montant_tva, f), montantSigne(f.montant_ttc, f),
-    estAvoir(f) ? 'Avoir' : 'Facture', LIBELLE_STATUT[f.statut] ?? f.statut, f.decide_par, date(f.date_decision), f.motif_refus, f.chantiers?.nom,
+    estAvoir(f) ? 'Avoir' : 'Facture', allume ? motEtatFacture(f.statut) : LIBELLE_STATUT[f.statut] ?? f.statut, f.decide_par, date(allume && f.statut === 'acceptee' ? dateDecision(f) : f.date_decision), f.motif_refus, f.chantiers?.nom,
     // Liste des factures (20/12/2026) : l'avancement EN NOMBRE (vide : pas de nombre, ou facture rejetée), comme les trois colonnes de l'écran.
     nombreAvancement(f, 'bl'), nombreAvancement(f, 'chantiers'), nombreAvancement(f, 'categories'),
     f.test === true ? 'Oui' : '', // A64 : colonne « Test » en dernier (« Oui » pour une facture de test, vide sinon)

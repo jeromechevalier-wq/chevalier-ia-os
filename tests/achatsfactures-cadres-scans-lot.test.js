@@ -182,6 +182,41 @@ describe('une facture', () => {
     assert.deepEqual(await lancer({ ia: false, lire: async () => assert.fail('pas d\'OCR') }), { date: 0.61, total_ttc: 0.6 });
     assert.deepEqual([client.vus.length, e.couts.length], [0, 0]);
   });
+  // Un scan avec un numéro de client (lu par erreur) et le vrai numéro de la facture, plus un total.
+  const ENTETE = [[{ t: 'Code client', cadre: { x: 0.1, y: 0.05, l: 0.1, h: 0.015 } }, { t: 'CL778899', cadre: { x: 0.3, y: 0.05, l: 0.1, h: 0.015 } }], [{ t: 'Facture', cadre: { x: 0.1, y: 0.1, l: 0.1, h: 0.015 } }, { t: 'FA20310042', cadre: { x: 0.3, y: 0.1, l: 0.1, h: 0.015 } }]];
+  const OCR_ENTETE = async () => { const [rs] = await OCR_COMPLET(); return [[...ENTETE, rs[1], rs[0], [{ t: 'Total TTC', cadre: { x: 0.6, y: 0.8, l: 0.1, h: 0.015 } }, { t: '1080,00', cadre: { x: 0.8, y: 0.8, l: 0.1, h: 0.015 } }]]]; };
+  const autres = (e, id) => Object.fromEntries(e.actifs(id).filter((c) => c.nature !== 'ligne').map((c) => [c.nature, c.y]));
+  test('CS-16 lignes seulement, scan : ni numéro, ni total, à l\'essai comme au pour de bon, même avec un essai fait sans l\'option ; sans l\'option ils y sont', async () => {
+    const e = monde();
+    const neuve = () => { const id = e.ajouterFacture(); Object.assign(e.factures.get(id).extraction, { numero: 'FA20310042', montant_ht: 900, montant_ttc: 1080 }); return id; };
+    const a = neuve(); await une(e, a, { lireOCR: OCR_ENTETE });
+    assert.ok(autres(e, a).facture && autres(e, a).total_ttc, JSON.stringify(autres(e, a)));
+    const b = neuve();
+    const x = await une(e, b, { mode: 'essai', lireOCR: OCR_ENTETE, lignesSeulement: true });
+    assert.deepEqual([x.lecture, x.lignes_seulement, x.cadres.map((c) => c.nature)], ['essai', true, ['ligne', 'ligne']]);
+    const plein = await une(e, b, { mode: 'essai', lireOCR: OCR_ENTETE });
+    const r = await une(e, b, { lireOCR: OCR_ENTETE, lignesSeulement: true, essai: { empreinte: plein.empreinte, ia: false, cadres: plein.cadres } });
+    assert.deepEqual([r.lecture, autres(e, b), places(e, b)], ['rangee', {}, [[1, 0.5], [2, 0.25]]]);
+    assert.equal(e.journal.at(-1).apres.lignes_seulement, true);
+  });
+  test('CS-17 numéro corrigé, scan : le cadre va sur le numéro corrigé ; introuvable, aucun ; un essai d\'avant la correction ne pose jamais l\'ancien cadre ; corrigé pendant la lecture, rien n\'est rangé', async () => {
+    const e = monde(); const client = fauxClient();
+    const neuve = (corrige) => { const id = e.ajouterFacture(); const f = e.factures.get(id); f.extraction.numero = 'CL778899'; if (corrige) f.numeroCorrige = corrige; return id; };
+    const a = neuve('FA20310042'); await une(e, a, { client, lireOCR: OCR_ENTETE }); assert.deepEqual(autres(e, a), { facture: 0.1 });
+    const b = neuve('FA99999999'); await une(e, b, { client, lireOCR: OCR_ENTETE }); assert.deepEqual(autres(e, b), {});
+    // L'essai portait un cadre sur le numéro de client ; la correction arrive ensuite.
+    for (const [lireOCR, attendu] of [[OCR_ENTETE, { facture: 0.1 }], [async () => { throw new Error('ocr'); }, {}]]) {
+      const c = neuve();
+      const { empreinte } = await une(e, c, { mode: 'essai', lireOCR: OCR_ENTETE });
+      const essai = { empreinte, ia: false, cadres: [cadre('ligne', 1, { y: 0.5 }), cadre('ligne', 2, { y: 0.25 }), cadre('facture', 1, { x: 0.3, y: 0.05, largeur: 0.1, hauteur: 0.015 })] };
+      e.factures.get(c).numeroCorrige = 'FA20310042';
+      const r = await une(e, c, { client, essai, lireOCR });
+      assert.deepEqual([r.lecture, r.numero_corrige, autres(e, c), places(e, c)], ['rangee', true, attendu, [[1, 0.5], [2, 0.25]]]);
+    }
+    const d = neuve();
+    const r = await une(e, d, { client, lireOCR: async () => { e.factures.get(d).numeroCorrige = 'FA20310042'; return OCR_ENTETE(); } });
+    assert.deepEqual([r.lecture, e.actifs(d).length, client.vus.length], ['facture_changee', 0, 0]);
+  });
   test('CS-7 la facture change pendant la lecture : rien n\'est rangé, le coût reste noté ; un coût qui ne se range pas arrête tout avant les cadres', async () => {
     const e = monde(); const id = e.ajouterFacture();
     const client = fauxClient(); const envoi = client.completer;
@@ -294,6 +329,7 @@ describe('le lot', () => {
     refuse(/--effacer-essai/, ...commun, '--effacer-essai', '--essai');
     refuse(/--confirmer/, ...commun, '--effacer-essai', '--pour-de-bon');
     refuse(/--part/, ...commun, '--part', '5/4');
+    refuse(/--effacer-essai/, ...commun, '--effacer-essai', '--lignes-seulement');
     assert.ok(/cadres-scans-lot\.js[^\n]*absent chez les clients/.test(fs.readFileSync(path.join(racine, '.github/A-FAIRE.md'), 'utf8')));
   });
 });

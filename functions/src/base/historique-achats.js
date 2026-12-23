@@ -17,6 +17,7 @@
 import { creerAccesBase, ConfigurationAbsente } from './porte-base.js';
 import { ErreurPorte } from './porte-requetes.js';
 import { ErreurConnexionBase } from './cloudsql.js';
+import { comptageInstalle } from './compter-facture.js';
 import { enCentimes } from './tresorerie-base.js';
 import { LIMITE_DEFAUT, LIGNES_MAX_HISTORIQUE, periodeValide, limiteValide, limiteEffective, curseurValide, FORME_CURSEUR_ACHATS, bornesParis } from './historique-commun.js';
 
@@ -112,6 +113,10 @@ export const SQL_DECISIONS_DES_FACTURES = 'select id::text as id, facture_id::te
 export const SQL_CORRECTIONS_DES_FACTURES = 'select correction_id::text as correction_id, facture_id::text as facture_id, ligne_id::text as ligne_id, champ, genre, en_vigueur, lot_id::text as lot_id, rang::text as rang '
   + `from public.v_corrections_facture where facture_id = any($1::uuid[]) order by facture_id, rang desc limit ${LIGNES_MAX_HISTORIQUE + 1}`;
 
+// 145 (« plus de validation ») : parmi les décisions « accepter », celles qui viennent du comptage (`factures_compter` écrit une ligne au journal général : apres.quoi = « comptage », apres.decision_id).
+export const SQL_COMPTAGES_DES_FACTURES = "select apres ->> 'decision_id' as decision_id from public.journal_modifications where enregistrement_id = any($1::uuid[]) "
+  + `and table_nom = 'factures' and action = 'modification' and apres ->> 'quoi' = 'comptage' limit ${LIGNES_MAX_HISTORIQUE + 1}`;
+
 /** La demande de l'écran → ses valeurs ; lève `ErreurPorte` 400 `demande_invalide` (avant toute lecture de configuration et toute base). */
 export function validerHistoriqueAchats(d) {
   const refuse = () => new ErreurPorte(400, 'demande_invalide', MESSAGE_DEMANDE_INVALIDE);
@@ -178,12 +183,13 @@ export function construireHistoriqueAchats(lu, { limite = LIMITE_DEFAUT } = {}) 
   const corrections = Array.isArray(lu.corrections) ? lu.corrections : [];
   if (decisions.length > LIGNES_MAX_HISTORIQUE || corrections.length > LIGNES_MAX_HISTORIQUE) throw new ErreurPorte(500, 'trop_de_lignes', MESSAGE_TROP_DE_LIGNES);   // jamais une coupe silencieuse
   const etats = etatsAchats({ decisions, corrections });
+  const comptees = new Set((Array.isArray(lu.comptages) ? lu.comptages : []).map((c) => `decision:${c.decision_id}`)); // 145 : « Contrôles passés : la facture compte »
   const fini = rows.length <= limite;
   const entrees = rows.slice(0, limite).map((r) => {
     const etat = etats.get(r.cle) ?? { defait: false, defaisable: false, raison: 'pas_ici', geste: null };
     const nbParts = Array.isArray(r.parts) ? r.parts.length : null;
     return {
-      id: r.cle, quand: texteOuNull(r.quand), qui: texteOuNull(r.qui), par_ou: texteOuNull(r.par_ou), source: texteOuNull(r.source), action: texteOuNull(r.action),
+      id: r.cle, quand: texteOuNull(r.quand), qui: texteOuNull(r.qui), par_ou: texteOuNull(r.par_ou), source: texteOuNull(r.source), action: r.action === 'accepter' && comptees.has(r.cle) ? 'compter' : texteOuNull(r.action),
       facture_id: texteOuNull(r.facture_id), fournisseur: texteOuNull(r.fournisseur), numero: texteOuNull(r.numero), montant: enCentimes(r.montant_ttc), avoir: r.type_document === 'avoir', facture_trouvee: r.facture_trouvee === true,
       champ: texteOuNull(r.champ), ligne_id: texteOuNull(r.ligne_id), ligne_position: Number.isInteger(r.ligne_position) ? r.ligne_position : null, lot_id: texteOuNull(r.lot_id),
       valeur_lue: texteOuNull(r.valeur_lue), valeur: texteOuNull(r.valeur), motif_type: texteOuNull(r.motif_type), motif: texteOuNull(r.motif), malgre_alerte: r.malgre_alerte === true,
@@ -227,7 +233,9 @@ export function creerServiceHistoriqueAchats({ lireConfiguration, ouvrirConnexio
         const ids = [...new Set(rows.slice(0, params.limite).map((r) => r.facture_id).filter((x) => typeof x === 'string' && x !== ''))];
         const decisions = ids.length ? (await cx.interroger(SQL_DECISIONS_DES_FACTURES, [ids])).rows : [];
         const corrections = ids.length ? (await cx.interroger(SQL_CORRECTIONS_DES_FACTURES, [ids])).rows : [];
-        return { aujourdhui, rows, decisions, corrections };
+        const acceptees = rows.slice(0, params.limite).filter((r) => r.action === 'accepter').map((r) => r.facture_id);
+        const comptages = acceptees.length && comptageInstalle(cat) ? (await cx.interroger(SQL_COMPTAGES_DES_FACTURES, [[...new Set(acceptees)]])).rows : [];
+        return { aujourdhui, rows, decisions, corrections, comptages };
       }, null, { repeatableRead: true });
     } catch (e) {
       refuser(e instanceof ErreurPorte ? e : new ErreurPorte(503, e instanceof ErreurConnexionBase ? 'base_injoignable' : 'erreur_base', MESSAGE_SOUCI));
