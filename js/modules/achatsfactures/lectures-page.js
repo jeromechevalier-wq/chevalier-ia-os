@@ -10,7 +10,8 @@ import {
   VUE_POINTS_ACQUITTES, COLONNES_POINTS_ACQUITTES,
   COLONNES_FACTURE_EXAMINER, COLONNES_LIEES, COLONNES_CHANTIERS_EXAMINER, COLONNES_CHANTIER_NOM, COLONNES_AGENCES_EXAMINER, TABLE_FOURNISSEURS, COLONNES_FOURNISSEURS, TABLE_LIGNES_FACTURE,
   COLONNES_LIGNE, VUE_REPRISE, COLONNES_REPRISE, TABLE_REPERES, COLONNES_REPERES, TRI_REPERES, COLONNES_LIGNES_ARTICLES, VUE_ARTICLES_NATURE, COLONNES_ARTICLES_NATURE, TABLE_RAPPROCHEMENTS, COLONNES_RAPPROCHEMENTS,
-  TABLE_ARTICLES_REFERENCE, COLONNES_ARTICLES_REFERENCE, VUE_LIENS_ARTICLES, COLONNES_LIENS_ARTICLES, VUE_ETAT_IA, COLONNES_ETAT_IA, VUE_REJETS, COLONNES_REJET, VUE_COMPTAGE, VUE_AGENCE_POSEE, COLONNES_AGENCE_POSEE, VUE_AGENCE_LUE, COLONNES_AGENCE_LUE, COLONNES_COMPTAGE,
+  TABLE_ARTICLES_REFERENCE, COLONNES_ARTICLES_REFERENCE, VUE_LIENS_ARTICLES, COLONNES_LIENS_ARTICLES, VUE_ETAT_IA, COLONNES_ETAT_IA, VUE_REJETS, COLONNES_REJET, VUE_COMPTAGE, VUE_AGENCE_POSEE, COLONNES_AGENCE_POSEE, COLONNES_COMPTAGE,
+  VUE_AGENCE_LUE, COLONNES_AGENCE_LUE,
 } from './logique.js';
 import { TABLE_FOURNISSEURS_ESSAI, COLONNES_ESSAI, VUE_FACTURES_TEST, COLONNES_FACTURES_TEST } from '../achatscommun/base-supabase.js';
 import { sirenDe, tvaUeDe, cleNomFournisseur, candidatsContenu, cleDoublon, numeroNormalise, numerosDe, numerosSansSiren } from './controles.js';
@@ -146,9 +147,6 @@ export function etapeSuivante(factureId, resultats) {
   ajouter('affectation_lignes', VUE_LIGNES_AFFECTEES, { colonnes: COLONNES_LIGNES_AFFECTEES, filtres: parFacture, tri: TRI_LIGNES_AFFECTEES });
   ajouter('affectation_propositions', VUE_PROPOSITIONS, { colonnes: COLONNES_PROPOSITIONS, filtres: parFacture, tri: TRI_PROPOSITIONS }); // AF5a (136) : le chantier lu sur chaque bon
   ajouter('affectation_proposition_facture', VUE_PROPOSITION_FACTURE, { colonnes: COLONNES_PROPOSITION_FACTURE, filtres: parFacture, tri: TRI_PROPOSITION_FACTURE }); // 166 : le chantier lu en tête d'une facture sans bon
-  // 157 : l'étape « Bons de livraison » (lireBons), lue à chaque ouverture de la fiche.
-  ajouter('bl_compte', VUE_COMPTE_BL, { colonnes: COLONNES_COMPTE_BL, filtres: parFacture, tri: ['facture_id'] });
-  ajouter('bl_rapprochement', VUE_RAPPROCHEMENT, { colonnes: COLONNES_RAPPROCHEMENT, filtres: parFacture, tri: ['bon_numero'] });
   // 178 : l'étoile de chaque texte lu (chantiers ; agence sauf facture rejetée) : mêmes lectures que lireLiensFacture.
   const liensDe = (caseCode) => ({ colonnes: COLONNES_LIENS_FACTURE, filtres: [['facture_id', 'eq', fid], ['case_code', 'eq', caseCode]], tri: ['endroit'] });
   ajouter('liens_ia_chantier', VUE_LIENS_FACTURE, liensDe('chantier'));
@@ -196,6 +194,9 @@ export function etapeSuivante(factureId, resultats) {
   if (!siren && !tva && nomCle) ajouter('voisines_nom', TABLE_FACTURES, { colonnes: COLONNES_LIEES, filtres: [['fournisseur', 'ilike', String(f.fournisseur)], ['id', 'neq', fid]], tri: ['id'], ...lot });
 
   lecturesMemeNumero(f, fid).forEach(({ table, ...l }, i) => ajouter(`meme_numero_${i}`, table, l)); // FOU1 : « Doublon » d'une facture sans SIREN
+  // 157 : l'étape « Bons de livraison » (lireBons, bl-donnees.js), en dernier : si le serveur manque de temps, c'est elle qui est omise, jamais la facture.
+  ajouter('bl_compte', VUE_COMPTE_BL, { colonnes: COLONNES_COMPTE_BL, filtres: parFacture, tri: ['facture_id'] });
+  ajouter('bl_rapprochement', VUE_RAPPROCHEMENT, { colonnes: COLONNES_RAPPROCHEMENT, filtres: parFacture, tri: ['bon_numero'] });
 
   // L'historique : le total seulement après les événements lus.
   if (ok('historique')) ajouter('historique_total', VUE_HISTORIQUE_TOTAL, { colonnes: COLONNES_HISTORIQUE_TOTAL, filtres: parFacture, tri: ['facture_id'] });

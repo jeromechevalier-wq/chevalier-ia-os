@@ -251,8 +251,8 @@ describe('A38-4 filtre « Fournisseur » par fiche fournisseur', () => {
 import { etapeSuivante, jouerPlan } from '../js/modules/achatsfactures/lectures-page.js';
 import { creerDonneesExaminer, lireContenuFiche } from '../js/modules/achatsfactures/donnees-examiner.js';
 import { lireHistoriqueFacture } from '../js/modules/achatsfactures/historique-facture.js';
-import { creerDonneesBl } from '../js/modules/achatsfactures/bl-donnees.js';
 import { creerDonneesAffectation } from '../js/modules/achatsfactures/affectation-donnees.js';
+import { creerDonneesBl } from '../js/modules/achatsfactures/bl-donnees.js';
 import { invaliderNomsCourts } from '../js/modules/achatscommun/noms-courts.js';
 import { enDepassement as enDepassementPlan } from '../js/modules/achatscommun/contestations.js';
 import { enDiscussion as enDiscussionPlan, petitsBandeaux as petitsPlan, bandeauxFacture as bandeauxPlan } from '../js/modules/achatscommun/a-negocier.js';
@@ -277,8 +277,6 @@ function tablesPlan() {
     factures_etat_ia: [{ facture_id: 'fa', statut: 'a_valider', cases_attendues: 2, cases_decidees: 1, marquee_traitee: false }, { facture_id: 'fd', statut: 'refusee', cases_attendues: 2, cases_decidees: 0, marquee_traitee: false }],
     v_factures_comptage: [{ facture_id: 'fb', comptee: true, comptee_le: '2026-12-01T09:00:00Z' }], // A4 : données inventées
     v_agences_posees: [{ facture_id: 'fb', etablissement_id: 'e1', pose_par: 'essai@exemple.fr', pose_le: '2026-12-01T09:00:00Z' }], // 175
-    v_bl_facture: [{ facture_id: 'fa', cites: 1, recus: 0, raison: null, raison_texte: null }], v_bl_rapprochement: [{ sens: 'cite_sans_recu', facture_id: 'fa', bon_numero: '8812' }], // 157
-    v_agences_lues_factures: [{ facture_id: 'fa', texte_lu: 'depot essai', agence_proposee_id: 'e1', raison: null }], // 177
     factures_rejets: [{ facture_id: 'fd', motif_type: 'doublon', motif_refus: 'Doublon', original_id: 'fa', original_numero: 'F-1', rejetee_le: '2026-12-15T10:00:00Z', rejetee_par: 'essai@exemple.fr' }],
     v_factures_corrections_etat: [{ facture_id: 'fb', siren_saisi_a_la_main: null }],
     chantiers: [{ id: 'c1', nom: 'Chantier essai' }],
@@ -303,6 +301,8 @@ function tablesPlan() {
     v_affectation_endroits: [{ facture_id: 'fa', question: 'ou', niveau: 'facture', ligne_id: null }],
     v_chantiers_lus_bons: [{ facture_id: 'fa', bon_numero: '8812', chantier_lu: 'chantier A', chantier_propose_id: 'c1', source: 'nom', raison: null }], // AF5a (136)
     v_liens_ia_facture: [{ facture_id: 'fa', case_code: 'agence', endroit: 'facture', texte_lu: '04100 Valmoran', retenable: true }], // 178
+    v_agences_lues_factures: [{ facture_id: 'fa', texte_lu: '04100 Valmoran', agence_proposee_id: 'e1', raison: null }], // 177
+    v_bl_facture: [{ facture_id: 'fa', cites: 1, recus: 0 }], v_bl_rapprochement: [{ facture_id: 'fa', sens: 'cite_sans_recu', bon_numero: '8812' }], // 157
     v_chantiers_lus_factures: [{ facture_id: 'fa', chantier_lu: 'chantier A', chantier_propose_id: 'c1', source: 'nom', raison: null }], // 166
     v_affectation_lignes: [{ facture_id: 'fa', ligne_id: 'l1', rangee: 1, position: 1 }],
     v_lignes_prix_reference: [{ ligne_id: 'l1', facture_id: 'fa', position: 1, article_fournisseur_id: 'a1', fournisseur_id: 'F1', fournisseur: 'Fournisseur Essai', prix_reference: 90, prix_facture: 100, ecart_unitaire: 10, ecart_montant: 10, ecart_pct: 11 }],
@@ -347,7 +347,6 @@ async function lecturesDeLaPage(client, factureId) {
   const etatCorrection = f.etatCorrection ?? null;
   const historique = lireHistoriqueFacture(client, f.id).catch(() => null);
   const etape = creerDonneesAffectation({ client, actions: {} }).lireAffectation(f.id).catch(() => null);
-  const bons = creerDonneesBl({ client, actions: {} }).lireBons(f.id).catch(() => null); // 157 : étape « Bons de livraison »
   const prix = (async () => { // lirePrix d'examiner.js
     let de; try { de = { lignes: (await dn.lireDepassements(f.id)).lignes }; } catch (e) { de = { erreur: e }; }
     const depassements = de.erreur ? [] : de.lignes.map(enDepassementPlan).filter(Boolean);
@@ -377,8 +376,9 @@ async function lecturesDeLaPage(client, factureId) {
     dn.lireIbansReconnusAvecEtat(siren ? { siren } : tvaPlan(f.extraction) ? { tvaUe: tvaPlan(f.extraction) } : null),
     dn.lireEtatIa(f.id), f.statut === 'refusee' ? dn.lireRejet(f.id) : Promise.resolve(null), dn.lireReperes(f.id),
     f.statut !== 'refusee' ? dn.lireComptage(f.id) : Promise.resolve(null), dn.lirePointsAcquittes(f.id),
-    f.statut === 'a_valider' ? dn.lireAgenceLue(f.id) : Promise.resolve(null), // 177
     f.statut !== 'refusee' ? dn.lireAgencePosee(f.id) : Promise.resolve(null),
+    f.statut === 'a_valider' ? dn.lireAgenceLue(f.id) : Promise.resolve(null), // 177
+    creerDonneesBl({ client, actions: {} }).lireBons(f.id), // 157 : l'étape « Bons de livraison »
     f.statut !== 'refusee' ? dn.lireLiensAgence(f.id) : Promise.resolve(null)]); // 178 : l'étoile de l'agence ; 175 ; A4 (22/12/2026) : « compte depuis le … » (vue 145), sauf une facture rejetée ; spec 10, PR 10d : l'état calculé, et le rejet d'une facture rejetée ; PR 12c-2 : les repères
   let voisinesLues = me.status === 'fulfilled' ? me.value : null;
   if (Array.isArray(voisinesLues) && voisinesLues.some((a) => a.statut === 'acceptee')) {
@@ -389,7 +389,7 @@ async function lecturesDeLaPage(client, factureId) {
   // Contrôles 0 : fournisseur de 500 factures ou plus (voisines null, lecture réussie) : la lecture ciblée du « Doublon » (examiner.js).
   if (me.status === 'fulfilled' && me.value === null) await dn.listerMemeCleDoublon(f).catch(() => null);
   await dn.listerMemeNumero(f).catch(() => null); // FOU1 : facture sans SIREN, les factures de l'espace au même numéro
-  await Promise.all([historique, etape, bons, prix]);
+  await Promise.all([historique, etape, prix]);
 }
 const compte = (cles) => { const m = new Map(); for (const k of cles) m.set(k, (m.get(k) ?? 0) + 1); return m; };
 const tableDe = (cle) => JSON.parse(cle)[0];
@@ -462,7 +462,7 @@ describe('PERF1 · P5 T-PLAN (V3) : le plan de lectures de la page d’une factu
     }
     for (const n of ['facture', 'etat', 'chantier', 'voisines', 'voisines_nom', 'tests_voisines', 'contenu_0', 'tests_contenu', 'ibans', 'origines_0', 'tests_ibans', 'reprise', 'natures', 'rapprochements',
       'articles_reference', 'liens_articles', 'historique_total', 'affectation_endroits', 'discussions_articles', 'suivis_articles', 'negociations', 'lettres', 'corr_lignes', 'corr_vigueur',
-      'corr_doublons', 'corr_suivis_lignes', 'noms_courts_0', 'noms_courts_1', 'etat_ia', 'rejet', 'comptage', 'points_acquittes']) expect(noms.has(n)).toBe(true);
+      'corr_doublons', 'corr_suivis_lignes', 'noms_courts_0', 'noms_courts_1', 'etat_ia', 'rejet', 'comptage', 'points_acquittes', 'agence_lue', 'bl_compte', 'bl_rapprochement']) expect(noms.has(n)).toBe(true);
   });
   test('V3 deux descripteurs identiques (v_factures_test jusqu’à 3 fois) : UNE requête par jouerPlan, rendue autant de fois que le plan la compte', async () => {
     const { client, appels } = clientPlan(tablesPlan());

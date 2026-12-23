@@ -309,7 +309,16 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     if (bl) onglet = 'facture'; // petit écran : la colonne du document passe devant
     rendre();
   }
-  const etapeBons = creerEtapeBons({ donnees: () => creerDonneesBl({ client: rapide.client(clientBase()), actions: actionsBase() }), redessiner: () => { if (vivant && lecture === 'ok' && d) rendre(); }, lecture: () => compteLecteur(),
+  // Les bons arrivent parfois après la page : jamais de redessin sous une saisie en cours (il attend qu'elle soit quittée, comme le navigateur « ‹ N sur M › »).
+  let bonsEnAttente = false;
+  function redessinerBons() {
+    if (!(vivant && lecture === 'ok' && d)) return;
+    if (!saisieEnCours(racine)) { rendre(); return; }
+    if (bonsEnAttente) return;
+    bonsEnAttente = true;
+    setTimeout(() => { bonsEnAttente = false; redessinerBons(); }, 400);
+  }
+  const etapeBons = creerEtapeBons({ donnees: () => creerDonneesBl({ client: clientBase(), clientPage: rapide.client(clientBase()), actions: actionsBase() }), redessiner: redessinerBons, lecture: () => compteLecteur(),
     repere: () => repereEtape, voirBl: (bl) => montrerBl(bl), blVu: () => blVu });
   const etape = creerEtapeChantiers({
     bons: etapeBons,
@@ -427,21 +436,16 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     }
     if (!vivant || n !== numeroLecture) return;
     if (!f) { d = null; lecture = 'introuvable'; rendre(); return; }
-    void historique.charger(f.id, { silencieux });
-    void etape.charger(f, { silencieux });
-    void etapeBons.charger(f);
     // A10 : l'adresse de la personne connectée, pour « validée par toi » sous un bon (lue une fois, sans attendre ; un échec laisse « par <début de l'adresse> »).
     if (!moi) void obtenirBadge().then((b) => { if (!moi) moi = String(b?.claims?.email ?? ''); }).catch(() => {});
-    // R4 : le contrôle du prix part tout de suite (il ne lève jamais). Première lecture de la page : rien de l'ancienne lecture n'est montré, une ligne
+    // R4 : le contrôle du prix part avec la page (il ne lève jamais). Première lecture de la page : rien de l'ancienne lecture n'est montré, une ligne
     // dit que le contrôle tourne ; relecture silencieuse : le bandeau déjà affiché reste jusqu'au nouveau.
     const c = ++numeroControle;
     if (!silencieux) { prix = null; lettres = new Map(); prixEnCours = true; }
-    const controle = lirePrixSur(dn, f);
-    if (!attendrePrix) void controle.then((prixLu) => appliquerPrix(prixLu, c));
     const siren = f.fournisseur_siren ?? sirenDe(f.extraction);
     const gestesAvant = gestesAcquittement;
     const pointsAvant = () => (d?.f?.id === f.id && gestesAvant !== gestesAcquittement ? d.pointsAcquittes : null);
-    const [li, me, ch, ag, es, te, rp, qui, nc, co, nl, ir, ei, rj, rpr, cpt, mn, pa, ap, al, lia] = await Promise.allSettled([
+    const essentielles = Promise.allSettled([
       dn.listerLignes(f.id),
       siren ? dn.listerMemeFournisseur(siren, f.id) : tvaUeDe(f.extraction) && typeof dn.listerMemeTvaUe === 'function' ? dn.listerMemeTvaUe(tvaUeDe(f.extraction), f.fournisseur, f.id) : Promise.resolve([]),
       dn.listerChantiers(), dn.listerAgences(),
@@ -472,6 +476,19 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
       f.statut === 'a_valider' && typeof dn.lireAgenceLue === 'function' ? dn.lireAgenceLue(f.id) : Promise.resolve(null),
       // 178 : l'étoile du texte qui désigne l'agence ; ne lève jamais (vue absente : le réglage par fournisseur d'avant).
       f.statut !== 'refusee' && typeof dn.lireLiensAgence === 'function' ? dn.lireLiensAgence(f.id) : Promise.resolve(null)]);
+    void etape.charger(f, { silencieux });
+    // La file ne laisse partir que 3 lectures à la fois, dans l'ordre des demandes : ce que la page n'attend pas pour s'afficher (historique, contrôle du prix, bons de livraison) passe APRÈS
+    // tout ce qu'elle attend ; tout de suite si les réponses sont déjà en réserve (appel unique, retour immédiat : aucun réseau), ou si l'appelant attend le contrôle du prix.
+    let controle = null;
+    const lancerLaSuite = () => {
+      if (controle) return;
+      void historique.charger(f.id, { silencieux });
+      controle = lirePrixSur(dn, f);
+      if (!attendrePrix) void controle.then((prixLu) => appliquerPrix(prixLu, c));
+      void etapeBons.charger(f);
+    };
+    if (attendrePrix || rapide.servie()) lancerLaSuite();
+    const [li, me, ch, ag, es, te, rp, qui, nc, co, nl, ir, ei, rj, rpr, cpt, mn, pa, ap, al, lia] = await essentielles;
     if (!vivant || n !== numeroLecture) return;
     if (attendrePrix) {
       const prixLu = await controle;
@@ -485,9 +502,12 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     // « IBAN connu » ne compte pas les factures de test : on les marque sur les voisines acceptées (lecture en échec : voisines inchangées).
     let voisinesLues = val(me);
     if (Array.isArray(voisinesLues) && typeof dn.lireTestFacture === 'function' && voisinesLues.some((a) => a.statut === 'acceptee')) {
-      const testsTous = await dn.lireTestFacture(null).catch(() => null);
+      const testsEnLecture = dn.lireTestFacture(null).catch(() => null);
+      lancerLaSuite();
+      const testsTous = await testsEnLecture;
       if (testsTous?.has) voisinesLues = voisinesLues.map((a) => (testsTous.has(a.id) ? { ...a, test: true } : a));
     }
+    lancerLaSuite();
     const contenu = await lireContenuFiche(dn, f, voisinesLues, me.status === 'rejected');
     // Contrôles 0 : fournisseur de 500 factures ou plus (voisines null, lecture réussie) : le « Doublon » lit seulement les factures de même numéro (ou même TTC et même date) ;
     // lecture en échec ou encore coupée : null (contrôle non fait, comme avant). Absente de l'accès : undefined (comme avant).

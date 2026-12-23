@@ -34,7 +34,6 @@ async function demarrer(page, { pageFacture, route = 'achatsfactures/examiner/a1
   await ecrireDocument('base_parametres/connexion', FICHE());
   await poserFauxReseau(page, { toutesAValider: true, affectation: true, ...(pageFacture === undefined ? {} : { pageFacture }), ...options });
   if (options.comptage) await poserComptage(page);
-  if (options.vuesRecentes) await page.addInitScript(() => { window.__faux.vuesRecentes = true; });
   await page.addInitScript(() => {
     window.__mode = null;
     window.__enVol = 0;
@@ -86,13 +85,13 @@ const instantanes = (page, ids) => page.evaluate(async (liste) => { const { memo
   return liste.filter((id) => memoireFactures.retrouver(`${'https'}://base.exemple.test|espace-essai#facture/${id}`)).length; }, ids);
 
 test('V1 un appel au lieu de N : sans l’action, chaque lecture part ; avec l’action, 1 POST page_facture et presque plus de GET', async ({ page, browser }) => {
-  await demarrer(page, { options: { vuesRecentes: true } });
+  await demarrer(page);
   await attendreComplete(page);
   const sans = (await gets(page)).length;
   expect((await posts(page)).length).toBe(0);
   await page.close();
   const p2 = await nouvellePage(browser);
-  await demarrer(p2, { pageFacture: true, options: { vuesRecentes: true } });
+  await demarrer(p2, { pageFacture: true });
   await attendreComplete(p2);
   const avec = await gets(p2);
   expect((await posts(p2)).length).toBe(1);
