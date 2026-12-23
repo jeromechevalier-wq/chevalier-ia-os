@@ -3,7 +3,7 @@
 -- PN-1 le prix au 1er janvier, de la liste jusqu'à l'avoir ; PN-2 un prix plus bas entre-temps ne compte pas ; PN-3 article nouveau ; PN-4 un seul 1er janvier : une vieille hausse jamais réglée est oubliée ;
 -- PN-5 sous le prix du 1er janvier : pas une hausse ; PN-6 hausse acceptée ; PN-7 prix convenu ; PN-8 la main de la personne ; PN-9 la vue et la fonction disent pareil, et comme les carnets ;
 -- PN-10 ce qui ne change pas (coûts, négociations d'avant) ; PN-11 droits, autre espace, rejeu, retour arrière ;
--- PN-12 négociation refusée ; PN-13 facture pas encore acceptée, bruit d'arrondi.
+-- PN-12 négociation refusée ; PN-13 facture pas encore acceptée, bruit d'arrondi ; PN-14 une facture PLUS CHÈRE choisie à la main l'emporte sur le 1er janvier et sur le prix négocié.
 \ir aides.inc
 set lock_timeout = '20s';
 set statement_timeout = '300s';
@@ -274,9 +274,29 @@ do $$ declare s jsonb; begin
   perform pg_temp.egal(round((s ->> 'prix_reference')::numeric, 2) || '|' || (s ->> 'date_reference') || '|' || (s ->> 'total_euros'), '100.00|' || pg_temp.jd(-1, 4, 2) || '|40.00',
                        'PN-12 : une nouvelle négociation ne recompte pas les achats de l''ancienne (date plancher), au même prix de référence');
   s := pg_temp.prop('ACCEPTE', pg_temp.id('ACCEPTE-att'));
-  perform pg_temp.egal(round((s ->> 'prix_reference')::numeric, 2) || '|' || round((s ->> 'facture_prix')::numeric, 2), '104.00|110.00', 'PN-13 : facture à valider choisie : comparée au prix négocié');
+  perform pg_temp.egal(round((s ->> 'prix_reference')::numeric, 2) || '|' || round((s ->> 'facture_prix')::numeric, 2), '106.00|110.00', 'PN-14 : facture plus chère choisie à la main (à valider) : le choix l''emporte sur le prix négocié (104 €)');
   perform pg_temp.egal((select e.en_hausse from public.v_hausses_etat e where e.article_fournisseur_id = pg_temp.id('BRUIT')), false, 'PN-13 : moins d''un centime d''écart : bruit d''arrondi, pas une hausse');
   perform pg_temp.egal(pg_temp.prop('BRUIT') ->> 'cas', 'aucune_hausse', 'PN-13 : ni dans la proposition');
+end $$;
+
+-- ------------------------------------------------------------------ PN-14 : une facture PLUS CHÈRE choisie à la main : le dernier prix plus bas avant elle, pas le prix de la règle
+select pg_temp.un('A', 'REFUSEE', pg_temp.j() - 1, 10, 1040);
+do $$
+declare s jsonb; r jsonb; v_f uuid := pg_temp.fa('JANVIER', pg_temp.j(), 1040);
+begin
+  perform pg_temp.egal(round((pg_temp.prop('JANVIER') ->> 'prix_reference')::numeric, 2), 100.00, 'PN-14 : sans choix, la règle : 100 €');
+  s := pg_temp.prop('JANVIER', v_f);
+  perform pg_temp.egal(pg_temp.dit(s) || '|' || (s ->> 'total_euros'), 'achat|102.00|' || pg_temp.jd(-1, 3, 1) || '|' || pg_temp.jd(-1, 9, 1) || '|' || pg_temp.j() || '|40.00',
+                       'PN-14 : 104 € choisie à la main, au-dessus des 100 € du 1er janvier : référence 102 €, avoir 10 × 2 + 10 × 2');
+  r := pg_temp.regler('JANVIER', v_f, (s ->> 'date_reference')::date);
+  perform pg_temp.egal(round((r ->> 'prix_reference')::numeric, 2) || '|' || (r ->> 'total_euros'), '102.00|40.00', 'PN-14 : enregistré = affiché');
+  r := pg_temp.regler('JANVIER', v_f, null);
+  perform pg_temp.egal(round((r ->> 'prix_reference')::numeric, 2) || '|' || (r ->> 'date_reference'), '102.00|' || pg_temp.jd(-1, 9, 1), 'PN-14 : pareil quand la date n''est pas renvoyée');
+  r := pg_temp.regler('JANVIER', v_f, (s ->> 'date_reference')::date, 101);
+  perform pg_temp.egal(round((r ->> 'prix_reference')::numeric, 2), 101.00, 'PN-14 : un prix tapé gagne toujours');
+  -- Après une négociation terminée : les anciens achats ne sont pas recomptés, et le dernier prix plus bas (100 €, avant la date plancher) est gardé.
+  s := pg_temp.prop('REFUSEE', pg_temp.fa('REFUSEE', pg_temp.j() - 1, 1040));
+  perform pg_temp.egal(round((s ->> 'prix_reference')::numeric, 2) || '|' || (s ->> 'date_reference') || '|' || (s ->> 'total_euros'), '100.00|' || pg_temp.jd(-1, 4, 2) || '|80.00', 'PN-14 : date plancher respectée, prix gardé');
 end $$;
 
 -- ------------------------------------------------------------------ PN-9 : la vue (tous les articles) et la fonction (un article) disent pareil, et comme les carnets, sur un jeu tiré au hasard

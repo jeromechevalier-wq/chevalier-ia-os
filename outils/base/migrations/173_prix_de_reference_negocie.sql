@@ -12,8 +12,10 @@
 --       la première fois après cette date : son premier prix.
 --   (b) Un article ne se lit que s'il est encore acheté : au moins un achat sur la période de l'espace (12 ou 24 mois), comme avant.
 --   (c) Un prix négocié ne compte que si l'article a gardé le même rapprochement et la même unité (sinon les prix ne se comparent pas).
---   (d) La personne choisit elle-même une facture qui n'est pas plus chère que le prix au 1er janvier : son choix l'emporte (CONFIRMÉ, 23/12/2026), avec la suggestion d'avant (T5). Elle change la date à la main : le prix suit la date
---       (CONFIRMÉ, 23/12/2026), sauf si un prix négocié vaut déjà à cette date.
+--   (d) La personne choisit elle-même une facture : son choix L'EMPORTE sur le prix au 1er janvier ET sur le prix négocié, même si cette facture est PLUS CHÈRE (CONFIRMÉ, 23/12/2026).
+--       La référence est le dernier prix plus bas AVANT cette facture (règle T5). Exemple : 100 € au 1er janvier, 102 €, 104 €, 104 € ; elle choisit la dernière : 102 €, pas 100 €.
+--       La facture que le logiciel propose déjà garde la règle (la base ne voit pas la différence entre « proposée » et « choisie » : la fenêtre renvoie la même).
+--       La personne change la date à la main : le prix suit la date (CONFIRMÉ, 23/12/2026), sauf si un prix négocié vaut déjà à cette date.
 --   (e) LIMITE CONNUE, ACCEPTÉE (23/12/2026) : seul le DERNIER prix négocié est connu (v_prix_reference, 052) ; une facture d'avant lui se compare au prix au 1er janvier.
 --
 -- Ce que fait ce fichier :
@@ -341,15 +343,11 @@ begin
     if (r ->> 'facture_id')::uuid = v_facture then return r; end if;
     select a.date_achat into v_date_facture from jsonb_to_recordset(p_achats) a(facture_id uuid, date_achat date) where a.facture_id = v_facture limit 1;
     if not found then return null; end if;
-    r := public.prix_reference_article(p_article_fournisseur_id, p_achats, v_facture);
-    if (r ->> 'en_hausse')::boolean then
-      v_date := (r ->> 'date_hausse')::date;
-    elsif r ->> 'origine' = 'janvier' then
-      r := null;   -- pas plus chère qu'au 1er janvier, le choix de la personne l'emporte : la suggestion d'avant (règle T5), le prix suit la date
-      v_date := coalesce((public.carnets_suggestion_negociation(p_achats, v_facture) ->> 'date_reference')::date, v_date_facture);
-    else
-      v_date := v_date_facture;   -- au prix négocié ou en dessous : le prix négocié reste la référence
-    end if;
+    -- Une autre facture : la personne l'a choisie, son choix l'emporte sur le prix au 1er janvier ET sur le prix négocié, même plus chère (décision du 23/12/2026). La référence est le
+    -- dernier prix plus bas AVANT elle (règle T5) : le prix suit la date ; date ramenée au plancher : ce même prix est gardé.
+    r := public.carnets_suggestion_negociation(p_achats, v_facture);
+    v_date := coalesce((r ->> 'date_reference')::date, v_date_facture);
+    r := case when v_date < p_plancher and r ->> 'prix_reference' is not null then jsonb_build_object('date_prix', v_date) end;
   end if;
   if v_date < p_plancher then
     if p_facture_id is not null then
@@ -364,7 +362,7 @@ begin
   return jsonb_build_object('facture_id', v_facture, 'date_reference', v_date, 'date_prix', r -> 'date_prix',
                             'prix_convenu', case when r ->> 'date_prix' is null then r -> 'prix' end);
 end $$;
-comment on function public.negociation_repere_propose(uuid, jsonb, uuid, date) is 'Lecture seule : la facture, la date et le prix de référence proposés quand la personne ne donne pas de date (prix négocié, sinon prix au 1er janvier ; jamais avant le plancher). Rien à proposer : vide.';
+comment on function public.negociation_repere_propose(uuid, jsonb, uuid, date) is 'Lecture seule : la facture, la date et le prix de référence proposés quand la personne ne donne pas de date (prix négocié, sinon prix au 1er janvier ; une autre facture choisie par la personne : le dernier prix plus bas avant elle ; jamais avant le plancher). Rien à proposer : vide.';
 
 -- 4.3 Le prix de la règle pour CE réglage : { prix_convenu } ou { date_prix } ; vide : le prix suit la date (Q9). La fenêtre confirme en renvoyant la facture et la date AFFICHÉES : quand ce sont
 -- celles de la proposition, son prix vaut toujours. p_repere : la proposition déjà calculée par l'appelant, s'il l'a.
