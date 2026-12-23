@@ -188,6 +188,7 @@ describe('le lot', () => {
   });
   test('CS-12 la sélection : non rejetée, au moins une ligne à montant sans cadre, sans regarder les anciens passages ; les rapports relus sont contrôlés', () => {
     assert.match(SQL_A_ENCADRER, /<> 'refusee'/);
+    assert.match(SQL_A_ENCADRER, /f\.archivee_le is null/);   // relecture du 23/12 : une facture archivée n'est jamais payée
     assert.doesNotMatch(SQL_A_ENCADRER, /passages|acceptee|a_valider/);
     const bon = { facture_id: uuid(1), lecture: 'essai', ia: true, empreinte: 'a'.repeat(32), cadres: [cadre('ligne', 1)] };
     const rapport = (lignes, plus = {}) => JSON.stringify({ quoi: 'cadres des scans', mode: 'essai', lignes, ...plus });

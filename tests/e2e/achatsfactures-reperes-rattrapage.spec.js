@@ -88,7 +88,7 @@ const appels = (page, nom) => page.evaluate((n) => window.__appels.filter((a) =>
 for (const [nom, cas] of [['titulaire, avec des factures à rattraper', {}], ['autre compte', { titulaire: false }]]) {
   test(`12d.25 @smoke la carte « Outils » n’est pas dans la page (${nom}), aucune question au serveur, le reste intact`, async ({ page }, info) => {
     await ouvrir(page, cas);
-    if (cas.titulaire !== false) await expect(page.locator('#reglages-lecture-factures')).toBeVisible();
+    await expect(page.locator('#reglages-lecture-factures')).toHaveCount(0);   // retirée aussi le 23/12/2026
     await expect(page.locator('#reglages-alias-client')).toBeAttached();
     await expect(section(page)).toHaveCount(0);
     await expect(page.locator('.reglages-contenu')).not.toContainText('Surligner');

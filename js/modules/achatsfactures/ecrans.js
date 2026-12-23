@@ -15,7 +15,6 @@ import { rendreHistoriqueAchats } from './ecran-historique.js';
 import { oublierCriteresHistorique } from './etat-historique.js';
 import { VUES_APPLI, PILE_FACTURES_ACTIVE } from './logique-appli.js';
 import { reglagesExportFactures, fichierFactures } from './export.js';
-import { reglagesLectureFactures } from '../achatscommun/reglage-lecture.js';
 import { reglagesAliasClient } from '../achatscommun/alias-client-carte.js';
 import { reglagesNomsChantiersLus } from './noms-chantiers-lus-carte.js';
 import { noterCompte } from '../achatscommun/compte-lecteur.js';
@@ -53,7 +52,7 @@ function ajouterFeuille() {
 
 /**
  * Réglages du module : sa table dans la « Sauvegarde complète des achats » (.zip) et sa propre section d'export, repliée sous « Sauvegardes séparées » ; puis
- * « Noms de l’entreprise sur les factures » (PR AL, tous les comptes) juste au-dessus de « Lecture des factures » (titulaire seul).
+ * « Noms de l’entreprise sur les factures » (PR AL, tous les comptes), en dernier (la carte « Lecture des factures » est retirée de la page depuis le 23/12/2026).
  */
 export function reglages(page, ctx) {
   reglagesExportFactures(zoneSauvegardesAchats(page, { module: 'achatsfactures', table: 'Factures', fabriquer: () => fichierFactures() }, ctx));
@@ -61,7 +60,6 @@ export function reglages(page, ctx) {
   for (const i of inscriptionsRegles({ module: 'achatsfactures', jour: () => jourDeParis() })) zoneSauvegardesAchats(page, i, ctx);
   reglagesNomsChantiersLus(page, ctx); // AF5a (136) : « Noms de chantiers lus », au-dessus de « Noms du client sur les factures »
   reglagesAliasClient(page, ctx);
-  reglagesLectureFactures(page, ctx);
 }
 
 let montee = null;
