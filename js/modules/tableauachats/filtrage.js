@@ -166,11 +166,11 @@ export const actionNAValider = (m, cachees, mot) => ({ ...m, liste: { ...(cachee
 export const actionToutesPeriodes = (m) => ({ ...m, liste: sansCle(m.liste, 'periode') });
 
 /** Rappel de la Liste : toutes les factures à valider (hors période) et combien le filtre Période en cache (jamais en silence). */
-export function rappelAValider(lignes, f, destinations = [], mot = STATUT_A_VALIDER) {
+export function rappelAValider(lignes, f, destinations = [], libelleEtat = STATUT_A_VALIDER) {
   const sansPeriode = filtrerFacturesParParts(lignes, destinations, { ...f, periode: undefined, statut: undefined }).factures.filter((l) => l.statut === 'a_valider');
   const visibles = filtrerFactures(sansPeriode, { periode: f.periode });
   const st = choixDe(f, 'statut');
-  const statutLesGarde = !st || st.includes(mot);
+  const statutLesGarde = !st || st.includes(libelleEtat);
   return { total: sansPeriode.length, cachees: statutLesGarde ? sansPeriode.length - visibles.length : 0 };
 }
 /** Phrase d'avertissement : toujours vraie (une facture à valider peut être plus ancienne OU datée dans le futur). */
