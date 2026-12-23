@@ -1,5 +1,27 @@
 # À faire au début de la prochaine session
 
+## Rapport de la nuit du 23/12/2026
+
+**Fusionné cette nuit** (vérifié sur GitHub, « Tests » vert) :
+
+| PR | Ce que ça change |
+|---|---|
+| 1430 | Nouveau fournisseur : le curseur ne revient plus au SIREN pendant la saisie |
+| 1431 | Cadres jaunes : une ligne d'abonnement est retrouvée par sa période imprimée |
+| 1432 | Un test réparé (lire les favoris n'est pas une écriture) |
+| 1434 | Rendez-vous : un seul lien par tour dans les alertes, et `{lien}` ajoutable aux autres |
+| 1435 | Agence d'un fournisseur : case « Code postal » |
+| 1436 | Un test remis à jour (l'étoile « favori » de la fiche fournisseur) |
+
+**Mise en ligne** (notée par la session principale, GitHub n'en garde pas la trace) : faite chez les clients autorisés, avec sauvegarde ; migrations 173 et 174 installées ; cadres jaunes ajoutés sans rien remplacer.
+
+**En attente d'accord** (PR en brouillon, non fusionnées) :
+- PR 1433 : liste de choix unique sur la fiche facture. Sa migration 175 n'est pas installée.
+- PR 1437 : bandeau « Au-dessus du prix convenu » et hausses en négociation sur la carte du fournisseur.
+- PR 1427 : des messages de contrôle plus clairs.
+
+**Non codé** : l'écran de rapprochement des bons de livraison, faute de dessin validé.
+
 ## Rapport de la nuit du 22 au 23/12/2026 : négociations, lecture des factures, agences
 
 « Les deux maisons » : celles qui ont le module Achats. PR fusionnées du 22/12 à 18 h au 23/12 à 8 h.
