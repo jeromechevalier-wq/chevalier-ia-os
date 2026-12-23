@@ -509,7 +509,7 @@ describe('Courrier PR 3 : les trois outils MCP (lecture seule)', () => {
         if (sql === SQL_CATALOGUE_RELATIONS) {
           const cols = (relation, noms) => noms.map((colonne) => ({ relation, colonne, type: colonne === 'a_valider' ? 'boolean' : 'text' }));
           return { rows: [
-            ...cols('v_courrier', ['piece_id', 'courriel_id', 'rang', 'nom_fichier', 'type_mime', 'raison_non_gardee', 'recu_le', 'expediteur_nom', 'expediteur_brut', 'objet', 'a_valider', 'proposition', 'proposition_regle_numero', 'tri_etiquette', 'tri_par', 'tri_le', 'tri_juste', 'date_courriel', 'authentification', 'corps_texte', 'corps_coupe', 'illisible', 'trop_lourd', 'tri_etiquette_proposee']),
+            ...cols('v_courrier', ['piece_id', 'courriel_id', 'rang', 'nom_fichier', 'type_mime', 'taille_octets', 'raison_non_gardee', 'recu_le', 'expediteur_nom', 'expediteur_brut', 'objet', 'a_valider', 'proposition', 'proposition_regle_numero', 'tri_etiquette', 'tri_par', 'tri_le', 'tri_juste', 'date_courriel', 'authentification', 'corps_texte', 'corps_coupe', 'illisible', 'trop_lourd', 'tri_etiquette_proposee']),
             ...cols('v_courrier_regles_etat', ['regle_id', 'numero', 'debut_objet', 'etiquette', 'etiquette_nom', 'module_cible', 'creee_par', 'creee_le', 'nb_triees', 'nb_justes']),
           ] };
         }
