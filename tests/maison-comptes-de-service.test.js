@@ -76,6 +76,7 @@ const AVANT_OS = Object.freeze({
   tableaudebordSaisir: "porte-serveur@chevalier-ia-os.iam.gserviceaccount.com",
   veille: "<ResetValue>",
   villageOr: "porte-serveur@chevalier-ia-os.iam.gserviceaccount.com", // ajoutée le 27/11/2026 (or du village), compte déjà existant
+  achatsCadresScansReception: "porte-serveur@chevalier-ia-os.iam.gserviceaccount.com", // ajoutée le 23/12/2026 (T56 : cadres des scans à la réception), compte déjà existant
   achatsLireBlCourrier: "porte-serveur@chevalier-ia-os.iam.gserviceaccount.com", // ajoutée le 21/12/2026 (rapprochement des BL, PR A : lecture planifiée du numéro des BL scannés), compte déjà existant
 });
 const AVANT_APP = Object.freeze({

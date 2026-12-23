@@ -1,0 +1,258 @@
+// Rapprochement des bons de livraison, lot 1 (23/12/2026) : l'étape « 2 · Bons de livraison » de la fiche d'une facture (dessin du 23/12, pages 1 à 5 ; choix à valider par le propriétaire).
+// Quatre groupes : « À regarder », « Retrouvés, à valider », « Pas encore reçus », puis « Validés » repliés. Rien n'est jamais lié tout seul ; chaque geste est enregistré tout de suite.
+// « Valider les N retrouvés » appelle la porte `valider_lien_bl` bon par bon (un refus arrête la suite et le dit) et ne prend JAMAIS un bon à regarder.
+// La barre des étapes (affectation-etape.js) dessine le bouton ; ce fichier garde l'état et dessine le bloc. Aucune règle de rapprochement ici : voir bl-logique.js.
+import { h, icone, iconeInfo, toast, valeurManquante } from '../../os/ui.js';
+import { lien } from '../../os/router.js';
+import { ouManque } from '../achatscommun/donnee-manquante.js';
+import { bonsDe, lectureQuiColle } from './lignes-facture.js';
+import { euros } from './logique.js';
+import { adresseFacture } from './onglets-liens.js';
+import { TEXTES_REPERES } from './reperes-facture.js';
+import { MOTS_BL, GROUPES_BL, rangerBons, etatDuBouton, phraseResteBons, phraseValiderTous, phraseValides, phraseEchecPartiel, detailDuBon, corpsPaire, corpsValider, corpsCorriger, trierSansFacture, dateDuBl } from './bl-logique.js';
+
+const DUREE_ANNULER = 8000;
+
+/**
+ * `donnees()` : creerDonneesBl ; `redessiner()` : redessine la fiche ; `lecture()` : vrai pour un compte lecteur (aucun geste) ; `repere()` : les rappels du surlignage de la fiche ;
+ * `voirBl(bl | null)` : montre ce BL à la place de la facture (null : retour à la facture) ; `blVu()` : le BL montré, ou null.
+ */
+export function creerEtapeBons({ donnees, redessiner, lecture = () => false, repere = () => null, voirBl = () => {}, blVu = () => null }) {
+  let etat = 'chargement'; // chargement | ok | absente | erreur
+  let compte = null;
+  let rangees = [];
+  let factureLue = null;
+  let numero = 0;
+  let enCours = null; // la clé du bon (ou 'groupe') qui s'enregistre
+  let erreur = null; // { cle, texte } : sous le bon concerné, ou 'groupe'
+  let valides = false; // « Validés » déplié
+  let forcer = null; // la clé du bon dont « Lier quand même ? » est ouvert
+  let recherche = null; // { cle, etat: 'chargement' | 'ok' | 'erreur', liste, choisi } : « Chercher… » ouvert sous un bon
+  let ouvertureBl = null; // l'identifiant du BL en cours d'ouverture
+
+  function oublier() { compte = null; rangees = []; enCours = null; erreur = null; valides = false; forcer = null; recherche = null; ouvertureBl = null; }
+
+  /** Lit les bons de la facture `f` ; la fiche ne l'attend jamais. Une relecture garde l'affichage. */
+  async function charger(f) {
+    const n = ++numero;
+    if (factureLue !== f.id) { oublier(); etat = 'chargement'; }
+    factureLue = f.id;
+    try {
+      const r = await donnees().lireBons(f.id);
+      if (n !== numero) return;
+      etat = r.absente ? 'absente' : 'ok';
+      compte = r.compte; rangees = r.rangees;
+    } catch (e) {
+      if (n !== numero) return;
+      console.warn('Facture : bons de livraison illisibles', e?.code ?? e?.message);
+      etat = 'erreur';
+    }
+    redessiner();
+  }
+
+  function groupes(d) {
+    const lignes = Array.isArray(d.toutesLignes) ? d.toutesLignes : [];
+    const lues = lignes.filter((l) => !l.ajoutee_a_la_main);
+    const lu = lectureQuiColle(d.f.extraction, lignes);
+    return rangerBons(rangees, lu ? bonsDe(lu, lues.length) : [], lues, { avoir: d.f.type_document === 'avoir' });
+  }
+  const bouton = (d) => etatDuBouton(compte, groupes(d));
+
+  // ------------------------------------------------------------ les gestes
+  /** Un geste sur un bon : `faire()` écrit ; un refus est dit sous le bon ; l'étape est relue dans tous les cas (un refus dit souvent que l'écran n'est plus à jour). */
+  async function geste(d, cle, faire) {
+    if (enCours !== null || lecture()) return;
+    enCours = cle; erreur = null; redessiner();
+    try { await faire(); forcer = null; recherche = null; } catch (e) {
+      console.warn('Facture : geste sur un bon de livraison refusé', e?.code ?? e?.message);
+      erreur = { cle, texte: e?.message || MOTS_BL.geste };
+    }
+    enCours = null;
+    await relire(d);
+  }
+  const relire = async (d) => { if (factureLue === d.f.id) await charger(d.f); };
+
+  async function validerTous(d, liste) {
+    if (enCours !== null || lecture()) return;
+    enCours = 'groupe'; erreur = null; redessiner();
+    const faits = [];
+    for (const x of liste) {
+      try {
+        const r = await donnees().valider(corpsValider(d.f.id, x.rangee));
+        // « déjà fait » : une autre personne l'avait validé ; « Annuler » ne défait que ce que ce clic a écrit.
+        if (r?.resultat !== 'deja_fait') faits.push({ ...x.rangee, ordre_vu: r?.ordre ?? null });
+      } catch (e) {
+        console.warn('Facture : bon non validé', e?.code ?? e?.message);
+        erreur = { cle: 'groupe', texte: `${faits.length ? `${phraseEchecPartiel(faits.length, liste.length)} ` : ''}${x.titre} : ${e?.message || MOTS_BL.geste}` };
+        break;
+      }
+    }
+    enCours = null;
+    if (faits.length) toast(phraseValides(faits.length), { duree: DUREE_ANNULER, action: { libelle: MOTS_BL.annuler, surClic: () => annulerTous(d, faits) } });
+    await relire(d);
+  }
+  /** « Annuler » : défait les mêmes liens, un par un (la porte refuse si quelqu'un les a changés depuis). */
+  async function annulerTous(d, faits) {
+    let refus = null;
+    for (const r of faits) { try { await donnees().defaire(corpsPaire(d.f.id, r)); } catch (e) { refus = e?.message || MOTS_BL.geste; break; } }
+    if (refus) toast(refus, { type: 'erreur' });
+    await relire(d);
+  }
+
+  /** « Corriger et lier » : deux gestes. Le numéro d'abord ; puis la base redit ce qu'elle pense du bon : elle le propose (on lie), ou elle a un doute (le bon passe dans « À regarder »). */
+  const corrigerEtLier = (d, x, bl) => geste(d, x.cle, async () => {
+    if (String(bl.numero ?? '') !== x.numero) await donnees().corrigerNumero(corpsCorriger(bl, x.numero));
+    try {
+      const neuves = await donnees().lireBons(d.f.id);
+      const r = neuves.rangees.find((y) => String(y.bon_numero) === x.numero && y.bl_recu_id === bl.bl_recu_id);
+      if (!r) throw new Error('');
+      if (r.sens !== 'lie') await donnees().valider(corpsValider(d.f.id, r));
+    } catch (e) { throw Object.assign(new Error(`${MOTS_BL.numeroCorrige} ${e?.message ?? ''}`.trim()), { code: e?.code }); }
+  });
+
+  async function ouvrirRecherche(d, x) {
+    if (recherche?.cle === x.cle) { recherche = null; redessiner(); return; }
+    const r = { cle: x.cle, etat: 'chargement', liste: [], choisi: null };
+    recherche = r; erreur = null; redessiner();
+    try {
+      r.liste = trierSansFacture(await donnees().lireSansFacture(), [d.f.fiche_fournisseur?.nom, d.f.nom_court_fournisseur, d.f.fournisseur]);
+      r.etat = 'ok';
+    } catch (e) { console.warn('Facture : BL sans facture illisibles', e?.code ?? e?.message); r.etat = 'erreur'; }
+    if (recherche === r) redessiner();
+  }
+  /** « C'est lui » : relit le BL (son numéro d'ordre à renvoyer), puis demande confirmation. */
+  async function choisir(r, blId) {
+    r.choisi = null; erreur = null;
+    try {
+      const bl = await donnees().lireBl(blId);
+      if (!bl) throw new Error('introuvable');
+      r.choisi = bl;
+    } catch (e) { console.warn('Facture : BL illisible', e?.code ?? e?.message); erreur = { cle: r.cle, texte: MOTS_BL.blIllisible }; }
+    if (recherche === r) redessiner();
+  }
+
+  async function ouvrirBl(cle, blId) {
+    if (ouvertureBl) return;
+    const pour = factureLue;
+    ouvertureBl = blId; erreur = null; redessiner();
+    let bl = null;
+    try { bl = await donnees().lireBl(blId); } catch (e) { console.warn('Facture : BL illisible', e?.code ?? e?.message); }
+    if (factureLue !== pour) return;
+    ouvertureBl = null;
+    if (bl) voirBl(bl); else { erreur = { cle, texte: MOTS_BL.blIllisible }; redessiner(); }
+  }
+
+  // ------------------------------------------------------------ le dessin
+  const occupe = () => enCours !== null;
+  const bt = (action, texte, onclick, { principal = false, ic = null, ...reste } = {}) => h('button', { type: 'button', class: `bouton ${principal ? 'bouton-principal' : 'bouton-secondaire'} bouton-petit`, disabled: occupe(), dataset: { action }, onclick, ...reste },
+    ic ? icone(ic, { taille: 14 }) : null, texte);
+  const btVoir = (cle, blId, titre) => bt('voir-bl', MOTS_BL.voir, () => ouvrirBl(cle, blId), { disabled: occupe() || ouvertureBl !== null, 'aria-label': `${MOTS_BL.voir} : ${titre}`, 'aria-pressed': String(blVu()?.bl_recu_id === blId) });
+  const phraseErreur = (cle) => (erreur?.cle === cle ? h('p', { class: 'erreur', role: 'alert', dataset: { role: 'erreur-bl' } }, erreur.texte) : null);
+
+  function blocRecherche(d, x) {
+    const r = recherche;
+    if (r?.cle !== x.cle) return null;
+    const dedans = r.etat === 'chargement' ? h('p', { class: 'aide', role: 'status' }, MOTS_BL.sansFactureChargement)
+      : r.etat === 'erreur' ? h('p', { class: 'erreur', role: 'alert' }, MOTS_BL.sansFactureErreur)
+        : !r.liste.length ? h('p', { class: 'aide', dataset: { etat: 'sans-facture-vide' } }, MOTS_BL.sansFactureVide)
+          : [h('p', {}, MOTS_BL.sansFactureTitre), h('ul', { class: 'bl-sans-facture' }, r.liste.map((bl) => {
+            const nom = bl.numero_bl ? `BL ${bl.numero_bl}` : null;
+            const choisi = r.choisi?.bl_recu_id === bl.bl_recu_id ? r.choisi : null;
+            return h('li', { dataset: { role: 'bl-sans-facture', bl: bl.bl_recu_id } },
+              h('div', { class: 'bl-rang' },
+                h('div', {}, h('b', {}, nom ?? ['BL ', valeurManquante(bl.raison_texte || MOTS_BL.numeroNonLu, 'Numéro du BL')]),
+                  h('small', { class: 'aide bl-detail' }, [bl.fournisseur_bl, dateDuBl(bl.date_bon), dateDuBl(bl.recu_le) ? `reçu le ${dateDuBl(bl.recu_le)}` : null].filter(Boolean).join(' · '))),
+                h('div', { class: 'bl-actions' }, btVoir(x.cle, bl.bl_recu_id, nom ?? 'sans numéro lu'), bt('cest-lui', MOTS_BL.cestLui, () => choisir(r, bl.bl_recu_id)))),
+              choisi ? h('div', { class: 'bl-confirmation', role: 'group', dataset: { role: 'confirmer-correction' } },
+                h('p', {}, choisi.numero ? `Le BL porte le numéro ${choisi.numero}, la facture ${x.numero}. ` : 'Aucun numéro n’a été lu sur ce BL. ',
+                  h('b', {}, `Écrire le numéro ${x.numero} sur ce BL et le lier ?`)),
+                h('small', { class: 'aide' }, MOTS_BL.lectureIa),
+                h('div', { class: 'bl-actions' }, bt('annuler-correction', MOTS_BL.annuler, () => { r.choisi = null; redessiner(); }), bt('corriger-et-lier', enCours === x.cle ? MOTS_BL.enCours : MOTS_BL.corrigerOui, () => corrigerEtLier(d, x, choisi), { principal: true }))) : null);
+          }))];
+    return h('div', { class: 'bl-recherche', dataset: { role: 'recherche-bl' } }, dedans);
+  }
+
+  function actionsDuBon(d, x, groupe) {
+    const r = x.rangee;
+    const peut = !lecture();
+    const voir = r.bl_recu_id ? btVoir(x.cle, r.bl_recu_id, x.titre) : null;
+    const paire = (quoi) => () => geste(d, x.cle, () => donnees()[quoi](corpsPaire(d.f.id, r)));
+    if (groupe === 'attendus') {
+      return [h('span', { class: 'bl-pastille bl-manque', dataset: { role: 'pas-recu' } }, MOTS_BL.pasRecu), iconeInfo(r.raison_texte || '', x.titre), voir,
+        peut && r.geste_vu === 'refuse' && r.bl_recu_id ? bt('reprendre-bl', MOTS_BL.reprendre, paire('reprendre')) : null,
+        peut ? bt('chercher-bl', recherche?.cle === x.cle ? MOTS_BL.fermer : MOTS_BL.chercher, () => ouvrirRecherche(d, x), { 'aria-expanded': String(recherche?.cle === x.cle) }) : null];
+    }
+    if (r.sens === 'lie') return [voir, peut ? bt('defaire-bl', MOTS_BL.defaire, paire('defaire')) : null];
+    if (r.sens === 'propose') {
+      return [voir, peut ? bt('valider-bl', MOTS_BL.valider, () => geste(d, x.cle, () => donnees().valider(corpsValider(d.f.id, r))), { ic: 'check' }) : null, peut ? bt('refuser-bl', MOTS_BL.refuser, paire('refuser')) : null];
+    }
+    return [voir, peut ? bt('forcer-bl', MOTS_BL.forcer, () => { forcer = forcer === x.cle ? null : x.cle; redessiner(); }, { 'aria-expanded': String(forcer === x.cle) }) : null];
+  }
+
+  function avertissement(d, x) {
+    const r = x.rangee;
+    const aVerifier = (x.retour || x.inconnu) && r.sens === 'propose';
+    if (groupeSansAvis(r) && !aVerifier) return null;
+    return h('div', { class: 'bl-avertissement', dataset: { role: 'avertissement-bl' } },
+      [r.alerte ? r.alerte_texte : null, r.raison ? r.raison_texte : null, aVerifier ? (x.retour ? MOTS_BL.retour : MOTS_BL.typeInconnu) : null].filter(Boolean).map((t) => h('p', {}, icone('triangle-alert', { taille: 14 }), ' ', h('b', {}, t))),
+      r.raison === 'fournisseur_different' ? h('small', { class: 'aide' }, `Facture : ${d.f.fiche_fournisseur?.nom || d.f.fournisseur || 'fournisseur non lu'} · BL : ${r.fournisseur_bl || 'fournisseur non lu'}`) : null,
+      r.alerte && r.autre_facture_id ? h('a', { href: lien(adresseFacture(r.autre_facture_id)), dataset: { role: 'autre-facture' } }, `Ouvrir la facture ${r.autre_facture_numero || 'déjà liée'}`) : null,
+      forcer === x.cle && !lecture() ? h('div', { class: 'bl-confirmation', role: 'group', dataset: { role: 'confirmer-forcer' } }, h('p', {}, h('b', {}, MOTS_BL.forcerTitre)),
+        h('div', { class: 'bl-actions' }, bt('annuler-forcer', MOTS_BL.annuler, () => { forcer = null; redessiner(); }),
+          bt('forcer-bl-oui', MOTS_BL.forcerOui, () => geste(d, x.cle, () => donnees().valider(corpsValider(d.f.id, r, true)))))) : null);
+  }
+  const groupeSansAvis = (r) => !r.alerte && (r.sens === 'cite_sans_recu' ? r.raison === 'pas_encore_recu' : !r.raison);
+
+  /** Un bon : une rangée du tableau. Un clic (hors boutons) surligne son numéro sur la facture ; si un BL est montré, la facture revient d'abord. */
+  function rang(d, x, groupe) {
+    const R = repere();
+    const choix = x.bon ? R?.choixBon?.(x.bon) ?? null : null;
+    const montrer = () => { if (blVu()) voirBl(null); R.voir(choix); };
+    const vu = blVu()?.bl_recu_id && blVu().bl_recu_id === x.rangee.bl_recu_id;
+    return h('tr', { class: `bl-bon${vu ? ' bl-vu' : ''}${choix ? ` ligne-reperable${R.actif(choix) ? ' repere-actif' : ''}` : ''}`, dataset: { role: 'bon-de-livraison', bon: x.numero, groupe, ...(choix ? { bonLigneId: choix.ligneId } : {}) },
+      ...(choix ? { tabIndex: 0, 'aria-label': TEXTES_REPERES.voirBon, 'aria-current': R.actif(choix) ? 'true' : null, onclick: (e) => { if (!R.cliquable(e) && !e.target?.closest?.('.bl-confirmation, .bl-recherche')) montrer(); },
+        onkeydown: (e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); montrer(); } } } : {}) },
+    h('td', {}, h('div', { class: 'bl-rang' },
+      h('div', {}, h('b', {}, x.titre), x.rangee.bon_cite === false ? null : [' · ', ouManque(x.montant === null ? '—' : euros(x.montant), MOTS_BL.montantNonLu, 'Montant du bon')],
+        groupe === 'regarder' && x.rangee.sens === 'lie' ? [' ', h('span', { class: 'bl-pastille bl-ok' }, icone('check', { taille: 12 }), MOTS_BL.valide)] : null,
+        h('small', { class: 'aide bl-detail' }, detailDuBon(x))),
+      h('div', { class: 'bl-actions' }, enCours === x.cle ? h('small', { class: 'aide', role: 'status' }, MOTS_BL.enCours) : null, actionsDuBon(d, x, groupe))),
+    avertissement(d, x), blocRecherche(d, x), phraseErreur(x.cle)));
+  }
+
+  function groupe(d, nom, liste) {
+    if (!liste.length) return null;
+    const titre = `${MOTS_BL.groupes[nom]} (${liste.length})`;
+    const replie = nom === 'valides';
+    const tete = h('tr', { class: `bl-groupe bl-groupe-${nom}` }, h('th', { scope: 'colgroup' }, h('div', { class: 'bl-rang' },
+      replie ? h('button', { type: 'button', class: 'bl-replier', 'aria-expanded': String(valides), dataset: { action: 'replier-valides' }, onclick: () => { valides = !valides; redessiner(); } }, icone('check', { taille: 14 }), titre, icone(valides ? 'chevron-down' : 'chevron-right', { taille: 14 }))
+        : h('span', {}, nom === 'regarder' ? icone('triangle-alert', { taille: 14 }) : nom === 'attendus' ? icone('x', { taille: 14 }) : null, ' ', titre),
+      nom === 'valider' && !lecture() ? bt('valider-tous-bl', enCours === 'groupe' ? MOTS_BL.enCours : phraseValiderTous(liste.length), () => validerTous(d, liste), { principal: true, ic: 'check', 'aria-busy': String(enCours === 'groupe'), delaiOccupe: 120000 }) : null)));
+    return h('tbody', { dataset: { role: 'groupe-bl', groupe: nom } }, tete, replie && !valides ? null : liste.map((x) => rang(d, x, nom)));
+  }
+
+  /** Le bloc de l'étape, à la place du tableau « Les lignes ». */
+  function bloc(d) {
+    const zone = h('section', { class: 'carte-section examiner-bloc etape-bons', dataset: { bloc: 'etape-bons' } }, h('h2', {}, MOTS_BL.titre));
+    if (etat === 'chargement') { zone.append(h('p', { class: 'aide', role: 'status' }, MOTS_BL.chargement)); return zone; }
+    const g = groupes(d);
+    const vu = blVu();
+    zone.append(...[
+      phraseErreur('groupe'),
+      h('div', { class: 'zone-tableau' }, h('table', { class: 'tableau tableau-bons' }, GROUPES_BL.map((nom) => groupe(d, nom, g[nom])))),
+      repere()?.phrase?.() ?? null,
+      vu ? h('div', { class: 'bl-lu', dataset: { role: 'lu-sur-le-bl' } }, h('h3', {}, MOTS_BL.lu), h('dl', {},
+        [[MOTS_BL.luNumero, vu.numero], [MOTS_BL.luFournisseur, vu.fournisseur], [MOTS_BL.luDate, dateDuBl(vu.date_bon)]].map(([nom, v]) => h('div', {}, h('dt', {}, nom), h('dd', {}, v || valeurManquante(vu.raison_texte || MOTS_BL.nonLu, nom)))))) : null,
+    ].filter(Boolean));
+    return zone;
+  }
+
+  return {
+    charger, bloc, bouton,
+    etat: () => etat,
+    /** L'étape peut s'ouvrir : lue, et la facture cite au moins un bon. */
+    ouvrable: () => etat === 'ok' && Number(compte?.cites) > 0,
+    phraseReste: (d) => (etat === 'ok' && Number(compte?.cites) > 0 ? phraseResteBons(groupes(d)) : null),
+    arreter: () => { numero += 1; factureLue = null; },
+  };
+}
