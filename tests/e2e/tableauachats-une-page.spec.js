@@ -33,7 +33,8 @@ const laCase = (page, id) => page.locator(`[data-role="tdb-case"][data-case="${i
 const texteDe = (page, id) => laCase(page, id).locator('[data-role="tdb-texte"]');
 const graphiquesPrets = async (page, n) => { await expect(page.locator('[data-role="graphique"][data-pret="1"]')).toHaveCount(n); };
 
-const AUJOURDHUI = jourDe(new Date().toISOString());
+// Le jour de PARIS, comme la page (tableauachats/filtrage.js, aujourdhui) : en UTC, le test se trompait d'un jour entre minuit et 1 h (2 h l'été), heure de Paris.
+const AUJOURDHUI = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 const { mois: MOIS, arreteAu: ARRETE } = dernierMoisComplet(AUJOURDHUI);
 const ANNEE = Number(AUJOURDHUI.slice(0, 4));
 const DEPART = `${ANNEE - 1}-01-01`;
