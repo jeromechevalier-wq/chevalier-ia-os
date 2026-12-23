@@ -5,6 +5,9 @@
 export const SQL_CASES_INSTALLEES = "select to_regprocedure('public.assurer_cases_facture(uuid, text)') is not null as installe";
 export const SQL_ASSURER_CASES = 'select public.assurer_cases_facture($1::uuid, $2) as n';
 export const SQL_RATTRAPER_CASES = 'select public.rattraper_cases_factures($1::integer) as n';
+/** 178 (23/12/2026) : l'étoile « automatique » d'un texte lu : la base pose le choix du lien, sans clic, sur les factures arrivées après ce réglage. */
+export const SQL_CHOIX_AUTO_INSTALLE = "select to_regprocedure('public.valider_choix_auto(integer)') is not null as installe";
+export const SQL_VALIDER_CHOIX_AUTO = 'select public.valider_choix_auto($1::integer) as r';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const POINT = 'r1_cases_facture';
 

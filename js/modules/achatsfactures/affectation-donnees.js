@@ -31,6 +31,21 @@ export const VUE_CHOIX_RETENUS = 'v_choix_ia_retenus';
 export const COLONNES_CHOIX_RETENUS = ['id', 'case_code', 'ecrit', 'choix_id', 'choix_nom', 'choix_ferme', 'mode_ia', 'retenu_le', 'nb_proposes', 'nb_valides', 'nb_autres', 'fournisseur_id', 'fournisseur_nom'];
 export const COLONNES_NOMS_LUS_FOURNISSEURS = [...COLONNES_NOMS_LUS, 'fournisseur_id', 'fournisseur_nom'];
 
+// 178 (23/12/2026) : pour UNE facture, chaque texte lu (agence, chantier en tête, chantier d'un bon), son lien, son étoile et ses validations de suite. Base sans 178, vue fermée ou panne :
+// null, sans erreur ; l'écran garde alors le réglage par fournisseur.
+export const VUE_LIENS_FACTURE = 'v_liens_ia_facture';
+export const COLONNES_LIENS_FACTURE = ['facture_id', 'case_code', 'endroit', 'texte_lu', 'lien_id', 'choix_id', 'mode_ia', 'validations_de_suite', 'retenable'];
+/** Les liens d'une case (`agence` ou `chantier`) de cette facture ; null : pas de vue. Ne lève jamais. */
+export async function lireLiensFacture(client, factureId, caseCode) {
+  try {
+    const r = await client.lire(VUE_LIENS_FACTURE, { colonnes: COLONNES_LIENS_FACTURE, filtres: [['facture_id', 'eq', factureId], ['case_code', 'eq', caseCode]], tri: ['endroit'] });
+    return r.tronque || !Array.isArray(r.lignes) ? null : r.lignes;
+  } catch (err) {
+    if (!vueAbsente(err)) console.warn('Facture : liens des textes lus illisibles', err?.code ?? err?.message);
+    return null;
+  }
+}
+
 const valeur = (x) => (typeof x === 'function' ? x() : x);
 
 /**
@@ -70,16 +85,17 @@ export function creerDonneesAffectation({ client, actions }) {
   async function lireAffectation(factureId) {
     const c = valeur(client);
     try {
-      const [e, l, propositions, propositionFacture] = await Promise.all([
+      const [e, l, propositions, propositionFacture, liens] = await Promise.all([
         c.lire(VUE_ENDROITS, { colonnes: COLONNES_ENDROITS, filtres: [['facture_id', 'eq', factureId]], tri: [...TRI_ENDROITS] }),
         c.lire(VUE_LIGNES, { colonnes: COLONNES_LIGNES_AFFECTEES, filtres: [['facture_id', 'eq', factureId]], tri: [...TRI_LIGNES_AFFECTEES] }),
         lirePropositions(c, factureId),
         lirePropositions(c, factureId, VUE_PROPOSITION_FACTURE, COLONNES_PROPOSITION_FACTURE, TRI_PROPOSITION_FACTURE),
+        lireLiensFacture(c, factureId, 'chantier'),
       ]);
       if (e.tronque || l.tronque) throw new Error(e.message || l.message || 'lecture coupée');
-      return { absente: false, endroits: e.lignes ?? [], lignes: l.lignes ?? [], propositions, propositionFacture };
+      return { absente: false, endroits: e.lignes ?? [], lignes: l.lignes ?? [], propositions, propositionFacture, liens };
     } catch (err) {
-      if (vueAbsente(err)) return { absente: true, endroits: [], lignes: [], propositions: [], propositionFacture: [] };
+      if (vueAbsente(err)) return { absente: true, endroits: [], lignes: [], propositions: [], propositionFacture: [], liens: null };
       throw err;
     }
   }
