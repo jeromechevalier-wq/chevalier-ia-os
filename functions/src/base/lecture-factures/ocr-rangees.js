@@ -3,7 +3,8 @@
 //   1. `rangeesDeMots` : les mots regroupés en rangées de morceaux, au format `pages_positionnees` des PDF à texte ({ t, cadre: { x, y, l, h } }), pour que `repererFacture` s'en serve tel quel ;
 //   2. `cadresParMontant` : pour les lignes qu'il n'a pas repérées, la rangée qui porte le MONTANT HT de la ligne et une preuve qu'elle est bien la sienne (référence, mot de la désignation ou prix unitaire).
 // RÈGLE D'OR (héritée de la 12c) : un faux cadre est pire que pas de cadre. Une ligne n'a de cadre que si UNE seule rangée convient (ou, pour des lignes jumelles, si l'ordre les départage sans doute).
-import { norm, nombresDe } from './bons-livraison.js';
+import { norm } from './bons-livraison.js';
+import { estEcoContribution } from './eco-contribution.js';
 
 const arrondi = (v) => Math.round(v * 10000) / 10000;
 const compact = (s) => norm(s).replace(/ /g, '');
@@ -97,8 +98,8 @@ const RE_NOMBRE = /^[-+]?[\d\s.,%€]+$/;
 /** Les mots qui prouvent une ligne : 4 lettres ou plus, hors mots vides et hors mots que l'IA ajoute en relisant (« bon », « semaine »…). */
 export const motsPreuve = (designation) => [...new Set(norm(designation).split(' ').filter((m) => m.length >= 4 && /\p{L}/u.test(m) && !MOTS_VIDES.has(m)))];
 
-/** Les rangées des pages, dans l'ordre de lecture, sans celles qui sont sous la première rangée des totaux de leur page. */
-function rangeesAvantTotaux(pages) {
+/** Les rangées des pages, dans l'ordre de lecture, sans celles qui sont sous la première rangée des totaux de leur page (`tout` : celles-là aussi). */
+function rangeesAvantTotaux(pages, tout = false) {
   const rs = [];
   pages.forEach((rangs, p) => {
     let sousLesTotaux = false;
@@ -107,7 +108,7 @@ function rangeesAvantTotaux(pages) {
       const texte = morceaux.map((m) => m.t).join(' | ');
       const n = norm(texte);
       // Un en-tête de colonne (« Montant HT ») n'ouvre pas les totaux : il faut un montant sur la rangée.
-      if (!sousLesTotaux && RE_DEBUT_TOTAUX.test(n) && morceaux.some((m) => decimauxDuTexte(m.t).length)) sousLesTotaux = true;
+      if (!tout && !sousLesTotaux && RE_DEBUT_TOTAUX.test(n) && morceaux.some((m) => decimauxDuTexte(m.t).length)) sousLesTotaux = true;
       if (sousLesTotaux) return;
       rs.push({ cle: `${p + 1}:${i}`, page: p + 1, morceaux, n, texte,
         mots: morceaux.filter((m) => !RE_NOMBRE.test(String(m.t))).map((m) => compact(m.t)), entiers: morceaux.map((m) => compact(m.t)),
@@ -144,9 +145,10 @@ function preuveDe(l) {
  *     (l'ajout entre parenthèses de la relecture, « (bon …) », ne compte pas) ; désignations différentes, chaque ligne doit être départagée par un mot qui n'appartient qu'à elle, sur une seule rangée ; sinon aucun cadre ;
  *   - sinon : aucun cadre.
  * `pages` : `pages_positionnees` (rangées de morceaux) ; `dejaPosees` : positions déjà repérées (rien n'est refait pour elles) ; `rangeesPrises` : clés « page:indice » déjà données.
+ * Puis un second passage pour les lignes sans aucune rangée candidate (`secondPassage` ; `ttc` : le total TTC lu de la facture, facultatif).
  * Rend [{ nature: 'ligne', position, page, x, y, largeur, hauteur }].
  */
-export function cadresParMontant({ pages, lignes, dejaPosees = new Set(), rangeesPrises = new Set() }) {
+export function cadresParMontant({ pages, lignes, dejaPosees = new Set(), rangeesPrises = new Set(), ttc = null }) {
   if (!Array.isArray(pages) || !Array.isArray(lignes)) return [];
   const rs = rangeesAvantTotaux(pages);
   const aLire = lignes.filter((l) => l && !l.ajoutee_a_la_main && !dejaPosees.has(Number(l.position)) && Number.isFinite(Number(l.montant_ht)) && Number(l.montant_ht) !== 0);
@@ -185,7 +187,168 @@ export function cadresParMontant({ pages, lignes, dejaPosees = new Set(), rangee
     });
     if (choix.every(Boolean) && new Set(choix.map((r) => r.cle)).size === choix.length) ls.forEach((l, k) => poser(l, choix[k]));
   }
+  const sansRangee = aLire.filter((l) => !cands.get(l).length);
+  for (const [l, r] of secondPassage({ rs, lignes, sansRangee, libres: (r) => !rangeesPrises.has(r.cle) && !voulue.has(r.cle), ttc: ttc === null ? NaN : Math.abs(Number(ttc)) })) poser(l, r);
   return sortie.sort((a, b) => a.position - b.position);
+}
+
+/** Les mots de règlement qu'une vraie ligne peut porter dans son libellé (« Échéance de facturation du … », « Versement d'acompte … »). Jamais « total », « TVA », « report ». */
+const RE_REGLEMENT = /(?:^| )(?:acompte|reglement|echeance|solde|escompte)(?= |$)/g;
+const nettoye = (x) => x.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '');
+const motsBruts = (t) => String(t ?? '').toLowerCase().split(/[\s|]+/).map(nettoye).filter(Boolean);
+/** Une rangée est-elle interdite à CETTE ligne ? Oui pour tout mot de total ou de règlement, sauf un mot de règlement écrit aussi dans la désignation de la ligne. */
+function interdite(r, l) {
+  if (!RE_PAS_UNE_LIGNE.test(r.n)) return false;
+  const des = ` ${designationDuDocument(l.designation)} `;
+  return RE_PAS_UNE_LIGNE.test(r.n.replace(RE_REGLEMENT, (m) => (des.includes(` ${m.trim()} `) ? ' ' : m)).replace(/ +/g, ' ').trim());
+}
+/** Hauteur de page, au plus, entre une désignation seule sur sa rangée et la rangée du montant, écrite une ou deux rangées plus bas. */
+const ECART_LIBELLE_MAX = 0.05;
+/**
+ * SECOND PASSAGE (23/12/2026) : seulement pour les lignes qui n'ont AUCUNE rangée par la règle du montant (`sansRangee`), et seulement sur des rangées que personne ne veut (`libres`). Trois preuves, chacune entière :
+ *   1. un mot de règlement écrit dans la désignation elle-même (« Échéance de facturation du 10/04 ») n'écarte plus la rangée, si elle porte le montant, deux mots de preuve au moins, et tous les codes et dates de la désignation ;
+ *   2. la désignation ENTIÈRE est seule sur sa rangée, sans montant, et le montant est une ou deux rangées plus bas (devis d'avancement) : le cadre est celui de la rangée du montant ;
+ *   3. facture d'UNE seule ligne imprimée en TTC : la rangée porte la désignation entière et finit par le total TTC lu de la facture.
+ * Une seule rangée pour la ligne, une seule ligne pour la rangée ; sinon rien. Rend [[ligne, rangée]].
+ */
+function secondPassage({ rs, lignes, sansRangee, libres, ttc }) {
+  const choix = new Map();
+  const seule = lignes.filter((l) => l && !estEcoContribution(l.designation)).length === 1;
+  for (const l of sansRangee) {
+    if (estEcoContribution(l.designation)) continue;
+    const des = designationDuDocument(l.designation);
+    const ht = Math.abs(Number(l.montant_ht));
+    const permises = rs.filter((r) => libres(r) && !interdite(r, l));
+    const aMontant = permises.filter((r) => r.jetons.some((j) => egal(j.v, ht)));
+    const mots = motsPreuve(designationDuDocument(l.designation));
+    const codes = motsBruts(String(l.designation ?? '').replace(/\([^)]*\)/g, ' ')).filter((x) => x.length >= 4 && /\d/.test(x));
+    let c = aMontant.filter((r) => RE_PAS_UNE_LIGNE.test(r.n) && mots.filter((m) => ` ${r.n} `.includes(` ${m} `)).length >= 2 && codes.every((x) => motsBruts(r.texte).includes(x)));
+    if (!c.length && des.length >= 10) {
+      const libelles = rs.filter((r) => r.n === des);
+      if (libelles.length === 1 && !libelles[0].jetons.length) {
+        const i = rs.indexOf(libelles[0]);
+        const y = (r) => r.morceaux[0].cadre?.y ?? NaN;
+        const dessous = rs.slice(i + 1, i + 3).filter((r) => r.page === rs[i].page && Math.abs(y(r) - y(rs[i])) <= ECART_LIBELLE_MAX);
+        const k = dessous.findIndex((r) => aMontant.includes(r));
+        // Entre les deux, jamais la désignation d'une autre ligne ; et le montant n'est écrit sur aucune autre rangée permise.
+        if (k >= 0 && aMontant.length === 1 && !dessous.slice(0, k + 1).some((r) => lignes.some((x) => x !== l && designationDuDocument(x.designation).length >= 6 && r.n.includes(designationDuDocument(x.designation))))) c = [dessous[k]];
+      }
+    }
+    if (!c.length && seule && des.length >= 10 && Number.isFinite(ttc) && ttc > 0 && !egal(ttc, ht)) c = permises.filter((r) => ` ${r.n} `.includes(` ${des} `) && r.jetons.length && egal(r.jetons.at(-1).v, ttc));
+    if (c.length === 1) choix.set(l, c[0]);
+  }
+  const voulues = [...choix.values()];
+  return [...choix].filter(([, r]) => voulues.filter((x) => x === r).length === 1);
+}
+
+// --- Lignes JUMELLES : le même article, au même montant, plusieurs fois sur la facture (par exemple sur deux bons) ---
+
+/** Les groupes de lignes jumelles : même montant au centime, et même désignation (sans l'ajout entre parenthèses) ou même référence. Jamais une ligne à 0 €, une éco-contribution, ni une ligne ajoutée à la main. */
+export function groupesDeJumelles(lignes) {
+  const L = lignesOrdonnees(lignes);
+  const groupes = [];
+  const pareil = (a, b) => cts(a.montant_ht) === cts(b.montant_ht) && ((compact(designationSansAjout(a)).length >= 4 && compact(designationSansAjout(a)) === compact(designationSansAjout(b)))
+    || (compact(a.reference_fournisseur).length >= 3 && compact(a.reference_fournisseur) === compact(b.reference_fournisseur)));
+  for (const l of L) {
+    const siens = groupes.filter((g) => g.some((x) => pareil(x, l)));
+    if (!siens.length) { groupes.push([l]); continue; }
+    siens[0].push(l);
+    for (const g of siens.slice(1)) { siens[0].push(...g); groupes.splice(groupes.indexOf(g), 1); }
+  }
+  return groupes.filter((g) => g.length > 1).map((g) => g.sort((a, b) => Number(a.position) - Number(b.position)));
+}
+const designationSansAjout = (l) => String(l.designation ?? '').replace(/\([^)]*\)/g, ' ');
+const lignesOrdonnees = (lignes) => (Array.isArray(lignes) ? lignes : []).filter((l) => l && !l.ajoutee_a_la_main && Number.isFinite(Number(l.montant_ht)) && Number(l.montant_ht) !== 0 && !estEcoContribution(l.designation))
+  .sort((a, b) => Number(a.position) - Number(b.position));
+/** Les lignes d'un groupe, réunies par « entre-deux » : la même ligne encadrée juste avant et la même juste après (les jumelles ne bornent rien). `place(position)` : le rang de lecture du cadre, ou null. */
+function entreDeux(groupe, L, place) {
+  const paquets = new Map();
+  for (const l of groupe) {
+    const bornes = L.filter((x) => !groupe.includes(x) && place(Number(x.position)) !== null);
+    const avant = bornes.filter((x) => Number(x.position) < Number(l.position)).at(-1);
+    const apres = bornes.find((x) => Number(x.position) > Number(l.position));
+    const cle = `${avant?.position ?? ''}|${apres?.position ?? ''}`;
+    if (!paquets.has(cle)) paquets.set(cle, { debut: avant ? place(Number(avant.position)) : -Infinity, fin: apres ? place(Number(apres.position)) : Infinity, lignes: [] });
+    paquets.get(cle).lignes.push(l);
+  }
+  return [...paquets.values()];
+}
+/** Deux montants lus qui ne diffèrent que d'UN chiffre (« 80,01 » pour « 80,00 ») : une faute de l'OCR possible. */
+const unChiffrePres = (a, b) => { const x = a.toFixed(2), y = b.toFixed(2); return x.length === y.length && [...x].filter((ch, i) => ch !== y[i]).length === 1; };
+/** Un prix unitaire écrit en entier dans un morceau, avec 2 à 5 décimales (« 1,8900 »). */
+const portePrix = (r, prix) => r.morceaux.some((m) => /^\d+[.,]\d{2,5}$/.test(String(m.t).trim()) && Math.abs(Number(String(m.t).trim().replace(',', '.')) - prix) < 0.00005);
+const memeRangee = (cadre, r) => {
+  const c = cadreDeRangee(r);
+  if (!c || c.page !== cadre.page) return 0;
+  const l = Math.min(c.x + c.largeur, cadre.x + cadre.largeur) - Math.max(c.x, cadre.x), h = Math.min(c.y + c.hauteur, cadre.y + cadre.hauteur) - Math.max(c.y, cadre.y);
+  return l > 0 && h > 0 ? (l * h) / Math.min(c.largeur * c.hauteur, cadre.largeur * cadre.hauteur) : 0;
+};
+
+/**
+ * L'ORDRE DES LIGNES PRIME pour les jumelles (23/12/2026). Cause du faux cadre mesuré : l'OCR avait lu « 80,01 » sur la seconde rangée ; la première restait la seule au bon montant et allait à la ligne
+ * dont la référence était bien lue, la SECONDE ; l'autre prenait ensuite la rangée restante. Ici, une fois tous les cadres choisis, chaque paquet de jumelles est relu entre ses voisines encadrées :
+ *   - autant de rangées semblables que de jumelles dans cet entre-deux : la n-ième ligne a la n-ième rangée (un cadre déjà bon reste tel quel) ;
+ *   - sinon : aucun cadre pour ces jumelles (« un doute = rien ») ;
+ *   - une de ces rangées prouve aussi une autre ligne du même montant restée sans cadre : aucun cadre non plus (la rangée est peut-être la sienne) ;
+ *   - même référence mais désignations différentes (un numéro de contrat d'intérim, deux numéros de bon) : le contrôle peut retirer un cadre, jamais en ajouter ni en déplacer.
+ * Rangée semblable : le montant et une preuve ; ou la référence (ou la désignation entière), le prix unitaire exact et un montant faux d'un seul chiffre. `deja` : jamais retirés ni déplacés ; s'ils
+ * contredisent l'ordre, rien n'est ajouté à côté d'eux. Rend la liste des cadres.
+ */
+export function jumellesDansLOrdre({ pages, lignes, cadres, deja = [] }) {
+  const groupes = groupesDeJumelles(lignes);
+  if (!groupes.length || !Array.isArray(pages)) return cadres;
+  const L = lignesOrdonnees(lignes);
+  const rs = rangeesAvantTotaux(pages, true);
+  const rangDe = (c) => { let m = null, v = 0.5; rs.forEach((r, i) => { const x = memeRangee(c, r); if (x >= v && (m === null || x > v)) { m = i; v = x; } }); return m; };
+  const deLigne = new Map(cadres.filter((c) => c.nature === 'ligne').map((c) => [Number(c.position), { c, rang: rangDe(c) }]));
+  const place = (p) => deLigne.get(p)?.rang ?? null;
+  const intouchables = new Set(deja);
+  const retires = new Set();
+  const ajoutes = [];
+  for (const g of groupes) {
+    const positions = new Set(g.map((l) => Number(l.position)));
+    const prises = new Set([...deLigne].filter(([p]) => !positions.has(p)).map(([, x]) => x.rang));
+    // Une AUTRE ligne, sans cadre (ou au cadre sans rangée), au même montant : si une rangée de l'entre-deux la prouve aussi, cette rangée est peut-être la sienne. Un doute = rien.
+    const rivales = L.filter((x) => !positions.has(Number(x.position)) && place(Number(x.position)) === null && cts(x.montant_ht) === cts(g[0].montant_ht)).map(preuveDe);
+    const ht = Math.abs(Number(g[0].montant_ht));
+    const preuves = g.map(preuveDe);
+    const refs = [...new Set(g.map((l) => compact(l.reference_fournisseur)).filter((x) => x.length >= 3))];
+    const libelles = [...new Set(g.map((l) => designationDuDocument(l.designation)).filter((x) => x.length >= 6))];
+    const memeLibelle = new Set(g.map((l) => compact(designationSansAjout(l)))).size === 1;
+    const prix = [...new Set(g.map((l) => Math.abs(Number(l.prix_unitaire ?? l.pu))).filter((x) => Number.isFinite(x) && x > 0))];
+    const semblable = (r) => g.some((l) => !interdite(r, l)) && (preuves.some((p) => p(r))
+      || ((refs.some((x) => aLaReference(r, x)) || libelles.some((x) => ` ${r.n} `.includes(` ${x} `))) && prix.some((x) => portePrix(r, x)) && r.jetons.some((j) => unChiffrePres(j.v, ht))));
+    const candidates = rs.map((r, i) => i).filter((i) => !prises.has(i) && semblable(rs[i]));
+    for (const { debut, fin, lignes: ls } of entreDeux(g, L, place)) {
+      const ici = candidates.filter((i) => i > debut && i < fin);
+      const siens = ls.map((l) => deLigne.get(Number(l.position)) ?? null);
+      const ailleurs = [...deLigne].some(([p, x]) => intouchables.has(x.c) && positions.has(p) && !ls.some((l) => Number(l.position) === p) && ici.includes(x.rang));   // la rangée d'une jumelle déjà rangée
+      const accord = !ailleurs && ici.length === ls.length && !ici.some((i) => rivales.some((p) => p(rs[i]))) && siens.every((x, k) => !x || !intouchables.has(x.c) || x.rang === ici[k]);
+      ls.forEach((l, k) => {
+        if (siens[k] && (intouchables.has(siens[k].c) || (accord && siens[k].rang === ici[k]))) return;
+        if (siens[k]) retires.add(siens[k].c);
+        const cadre = accord && memeLibelle ? cadreDeRangee(rs[ici[k]]) : null;
+        if (cadre) ajoutes.push({ nature: 'ligne', position: Number(l.position), ...cadre });
+      });
+    }
+  }
+  return retires.size || ajoutes.length ? [...cadres.filter((c) => !retires.has(c)), ...ajoutes] : cadres;
+}
+
+/**
+ * Le même contrôle SANS les rangées, pour des cadres rangés par un ancien essai : les positions des jumelles dont les cadres ne sont pas sûrs. Sûr = toutes les jumelles d'un même entre-deux sont encadrées,
+ * de haut en bas dans l'ordre des lignes, entre leurs voisines encadrées. Un cadre plus haut que large (page tournée) ne se compare pas : pas sûr.
+ */
+export function jumellesDouteuses({ lignes, cadres }) {
+  const deLigne = new Map(cadres.filter((c) => c.nature === 'ligne').map((c) => [Number(c.position), c.hauteur > c.largeur ? NaN : c.page + c.y + c.hauteur / 2]));
+  const L = lignesOrdonnees(lignes);
+  const place = (p) => deLigne.get(p) ?? null;
+  const douteuses = new Set();
+  for (const g of groupesDeJumelles(lignes)) for (const { debut, fin, lignes: ls } of entreDeux(g, L, place)) {
+    const suite = [debut, ...ls.map((l) => place(Number(l.position)) ?? NaN), fin];
+    if (!suite.every((v, i) => i === 0 || v > suite[i - 1])) for (const l of ls) douteuses.add(Number(l.position));
+  }
+  return douteuses;
 }
 
 /** « Semaine 2026.06 », seule (avec « total » ou « sous-total » au plus) : la rangée qui FERME un bloc d'intérim quand elle porte un montant, celle qui l'ouvre sinon. */

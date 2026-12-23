@@ -13,6 +13,7 @@ import { MOTIF_ECO } from './lecture-factures/eco-contribution.js';
 import { STATUTS_REFUS } from './lecture-factures/client-ia.js';
 import { LIGNES_IA_MAX } from './lecture-factures/reperes-ia.js';
 import { pagesParOCR, cadresDuScan, lignesAReperer, lireRangeesParIA, PAGES_RANGEES_MAX, PAGES_OCR_MAX } from './lecture-factures/ocr.js';
+import { jumellesDouteuses } from './lecture-factures/ocr-rangees.js';
 import { genreDuFichier, SQL_REPERES_LOT } from './factures-reperes-lot.js';
 import { SQL_FACTURE_ET_SCAN, SQL_MOTEUR } from './factures-reperes-rattrapage.js';
 import { SQL_LIGNES_POUR_REPERES, SQL_AUTRES_NUMEROS, facturesReperesInstalles, noterReperesFacture, naturesConnues, natureRangeable } from './factures-reperes.js';
@@ -146,19 +147,33 @@ export async function encadrerScan({ acces, config, stockage, factureId, mode, q
       return { ...base, ...plus, ...r, lecture: r.poses.length ? 'rangee' : 'rien_a_faire', lot };
     } catch (e) { if (e instanceof Arret) return { ...base, ...plus, lecture: e.mot }; throw e; }
   };
-  // L'essai a déjà payé (ou lu) cette facture, et rien n'a changé : ses places, sans rien repayer.
-  if (mode === 'pour_de_bon' && essai && essai.empreinte === f.empreinte) return finir(essai.cadres, { ia: essai.ia === true, de_l_essai: true });
+  // L'essai a déjà payé (ou lu) cette facture, et rien n'a changé : ses places, sans rien repayer. Un essai d'avant le 23/12/2026 a pu échanger deux lignes jumelles : ses cadres de jumelles qui ne suivent pas
+  // l'ordre des lignes sont écartés ; puis l'OCR du serveur (gratuit, jamais l'IA) complète ce qui manque, avec les règles d'aujourd'hui.
+  const deLEssai = mode === 'pour_de_bon' && essai && essai.empreinte === f.empreinte;
+  let gardes = [];
+  if (deLEssai) {
+    const doute = jumellesDouteuses({ lignes: f.lignes, cadres: [...essai.cadres, ...f.actifs.map(forme)] });   // pour une même ligne, le cadre déjà rangé fait foi
+    gardes = essai.cadres.filter((c) => c.nature !== 'ligne' || !doute.has(Number(c.position)));
+    if (!sansCadre(f.lignes, [...f.actifs, ...gardes]).length) return finir(gardes, { ia: essai.ia === true, de_l_essai: true });
+  }
+  const finirEssai = (cadres) => finir(cadres, { ia: essai.ia === true, de_l_essai: true });
 
   let fichier;
-  try { fichier = await lireFichierFacture(stockage, config.bucket, f.scan.fichier_path); } catch { return { ...base, lecture: 'fichier_en_panne' }; }
+  try { fichier = await lireFichierFacture(stockage, config.bucket, f.scan.fichier_path); } catch { return deLEssai ? finirEssai(gardes) : { ...base, lecture: 'fichier_en_panne' }; }
   const octets = fichier?.contenu?.length ? new Uint8Array(fichier.contenu) : null;
   const { genre, tri } = await trier(octets);
+  if (genre !== 'pdf_scanne' && deLEssai) return finirEssai(gardes);
   if (genre !== 'pdf_scanne') return { ...base, lecture: genre === 'pdf_texte' || genre === 'facturx' ? 'pas_un_scan' : genre };
   if (mode === 'compter') return { ...base, lecture: 'a_faire', ia_possible: f.lignes.length <= LIGNES_IA_MAX && tri.pages <= PAGES_RANGEES_MAX && tri.pages <= PAGES_OCR_MAX };
 
   const preuves = { bons: f.scan.extraction?.bons ?? [], extraction: f.scan.extraction ?? null, autresNumeros: f.autresNumeros };
   let pages = null;
   if (tri.pages <= PAGES_OCR_MAX) { try { pages = await lireOCR(octets, { echeance: maintenant() + BUDGET_OCR_MAC_MS, maintenant }); } catch { pages = null; } }
+  if (deLEssai) {
+    if (!Array.isArray(pages) || pages.length !== tri.pages) return finirEssai(gardes);
+    const union = [...f.actifs.map(forme), ...aAjouter(gardes, f.actifs, f.lignes, f.connues)];
+    return finirEssai(aAjouter(cadresDuScan({ pages, lignes: f.lignes, ...preuves, deja: union }), f.actifs, f.lignes, f.connues));
+  }
   if (!Array.isArray(pages) || pages.length !== tri.pages) return { ...base, lecture: tri.pages > PAGES_OCR_MAX ? 'trop_de_pages' : 'ocr_en_panne' };   // jamais d'IA sans l'OCR, qui la contrôle
   // Les cadres déjà là comptent : leurs lignes et leurs rangées ne sont jamais reprises.
   const deja = f.actifs.map(forme);

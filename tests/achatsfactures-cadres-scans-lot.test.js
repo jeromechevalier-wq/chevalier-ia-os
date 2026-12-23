@@ -130,6 +130,37 @@ describe('une facture', () => {
     await lot('pour_de_bon', client, { essais });
     assert.equal(client.vus.length, 1, 'les lignes ont changé : les places de l\'essai ne servent pas');
   });
+  test('CS-6 bis un essai incomplet : l\'OCR gratuit complète, aucun appel payant ; OCR en panne : les places de l\'essai sont rangées quand même', async () => {
+    for (const panne of [false, true]) {
+      const e = monde(); const id = e.ajouterFacture();
+      const client = fauxClient();
+      const lire = async () => { if (panne) throw new Error('ocr'); return OCR_COMPLET(); };
+      const premier = await une(e, id, { mode: 'essai', lireOCR: OCR_COMPLET });
+      const { essais } = lireEssaiCadres(JSON.stringify({ quoi: 'cadres des scans', mode: 'essai', lignes: [{ facture_id: id, ...premier }] }));
+      const essai = essais.get(id);
+      // L'essai rangé : seule la ligne 2 a un cadre ; la ligne 1 manque.
+      const incomplet = { ...essai, cadres: essai.cadres.filter((c) => c.nature !== 'ligne' || c.position === 2) };
+      const r = await une(e, id, { client, essai: incomplet, lireOCR: lire });
+      assert.deepEqual([r.lecture, r.de_l_essai, client.vus.length, e.couts.length], ['rangee', true, 0, 0]);
+      assert.deepEqual(places(e, id), panne ? [[2, 0.25]] : [[1, 0.5], [2, 0.25]]);
+    }
+  });
+  test('CS-6 ter un ancien essai aux jumelles échangées : ces cadres sont écartés, l\'OCR gratuit les repose dans l\'ordre des lignes, rien n\'est repayé', async () => {
+    const avant = MONTANTS[1];
+    try {
+      MONTANTS[1] = MONTANTS[0];
+      const e = monde(); const id = e.ajouterFacture();
+      for (const x of e.factures.get(id).lignes) x.designation = 'Vis inox six pans';
+      const r = (y) => [{ t: 'Vis inox six pans', cadre: { x: 0.05, y, l: 0.3, h: 0.015 } }, { t: euros(600), cadre: { x: 0.8, y, l: 0.1, h: 0.015 } }];
+      const lireOCR = async () => [[r(0.25), r(0.5)]];
+      const x = await une(e, id, { mode: 'essai', lireOCR });
+      const essai = { empreinte: x.empreinte, ia: true, cadres: x.cadres.map((c) => (c.nature === 'ligne' ? { ...c, y: c.position === 1 ? 0.5 : 0.25 } : c)) };
+      const client = fauxClient();
+      const bon = await une(e, id, { client, essai, lireOCR });
+      assert.deepEqual([bon.lecture, bon.de_l_essai, client.vus.length, e.couts.length], ['rangee', true, 0, 0]);
+      assert.deepEqual(places(e, id), [[1, 0.25], [2, 0.5]]);
+    } finally { MONTANTS[1] = avant; }
+  });
   test('CS-7 la facture change pendant la lecture : rien n\'est rangé, le coût reste noté ; un coût qui ne se range pas arrête tout avant les cadres', async () => {
     const e = monde(); const id = e.ajouterFacture();
     const client = fauxClient(); const envoi = client.completer;

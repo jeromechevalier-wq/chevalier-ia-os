@@ -5,7 +5,7 @@
 // RÈGLE D'OR (héritée de la 12c) : un faux cadre est pire que pas de cadre. Les deux sources ne font que poser du texte sur la page ; c'est toujours le code qui décide, et une rangée ambiguë ne donne rien.
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
-import { rangeesDeMots, cadresParMontant, cadresParSemaine, cadreDeRangee, decimauxDuTexte } from './ocr-rangees.js';
+import { rangeesDeMots, cadresParMontant, cadresParSemaine, jumellesDansLOrdre, cadreDeRangee, decimauxDuTexte } from './ocr-rangees.js';
 import { norm } from './bons-livraison.js';
 import { repererFacture, NATURES_CHAMPS } from './reperes.js';
 import { contenuAvecPdf, jsonDeReponse } from './client-ia.js';
@@ -20,6 +20,8 @@ export const PAGES_OCR_MAX = 12;
 export const BUDGET_OCR_MS = 45_000;
 /** Côté le plus long de l'image donnée à l'OCR, en pixels : un scan plus grand est réduit (temps et mémoire). Mesuré sur dix vrais scans : 2 400 pixels donnent plus de lignes que 2 000 ou 3 000. */
 export const COTE_MAX_OCR = 2400;
+/** Couches composées au plus sur une page (mémoire) ; au-delà, la plus grande image seule. */
+export const COUCHES_MAX = 4;
 /** Le dossier du fichier de langue française de l'OCR (version « best_int », 0,7 Mo), livré par le paquet `@tesseract.js-data/fra` : jamais téléchargé à l'exécution. */
 export function dossierLangue() {
   return join(dirname(require.resolve('@tesseract.js-data/fra/package.json')), '4.0.0_best_int');
@@ -92,14 +94,60 @@ export function passageImagePage(ctm, vue) {
   return (u, v) => { const [x, y] = appliquer(m, u, 1 - v); return [x / vue.largeur, y / vue.hauteur]; };
 }
 
-/** L'image de scan d'UNE page (la plus grande image dessinée, si elle couvre au moins la moitié de la page), en niveaux de gris, avec son passage vers la page ; sinon null. */
+/**
+ * Un scan en COUCHES (23/12/2026) : le fond d'un côté, le texte de l'autre dans une seconde image à trous (transparente). Chaque couche est posée dans l'ordre du dessin sur un fond blanc, à la place exacte
+ * qu'elle a sur la page : l'OCR lit ce que l'on voit. `couches` : [{ width, height, kind, data, cadre: { x0, y0, x1, y1 } }], le cadre en fractions de l'image PRINCIPALE (0 à 1, origine en haut à gauche).
+ * Le résultat a les proportions de l'image principale et la définition de la couche la plus fine, au plus `coteMax`. Chaque pixel : la moyenne des pixels de départ qu'il couvre. Une couche illisible : null.
+ */
+export function composerCouches(couches, principale, coteMax = COTE_MAX_OCR) {
+  const p = couches[principale];
+  const finesse = Math.max(1, ...couches.map((c) => (c.width / (c.cadre.x1 - c.cadre.x0)) / p.width));
+  const r = Math.min(finesse, coteMax / Math.max(p.width, p.height));
+  const largeur = Math.max(1, Math.round(p.width * r)), hauteur = Math.max(1, Math.round(p.height * r));
+  const sortie = new Uint8Array(largeur * hauteur).fill(255);
+  for (const c of couches) {
+    const gris = enGris(c);
+    if (!gris) return null;
+    const { x0, y0, x1, y1 } = c.cadre;
+    const px = (c.width / (x1 - x0)) / largeur, py = (c.height / (y1 - y0)) / hauteur;   // pixels de la couche par pixel d'arrivée
+    const dx = x0 * largeur, dy = y0 * hauteur;
+    for (let y = Math.max(0, Math.floor(dy)); y < Math.min(hauteur, Math.ceil(y1 * hauteur)); y += 1) {
+      const ya = Math.floor((y - dy) * py), yb = Math.max(ya + 1, Math.floor((y + 1 - dy) * py));
+      for (let x = Math.max(0, Math.floor(dx)); x < Math.min(largeur, Math.ceil(x1 * largeur)); x += 1) {
+        const xa = Math.floor((x - dx) * px), xb = Math.max(xa + 1, Math.floor((x + 1 - dx) * px));
+        let teinte = 0, opacite = 0;
+        for (let yy = Math.max(0, ya); yy < Math.min(c.height, yb); yy += 1) for (let xx = Math.max(0, xa); xx < Math.min(c.width, xb); xx += 1) {
+          const i = yy * c.width + xx, a = c.kind === 3 ? c.data[i * 4 + 3] / 255 : 1;
+          teinte += a * gris[i]; opacite += a;
+        }
+        const n = (yb - ya) * (xb - xa), j = y * largeur + x;
+        sortie[j] = Math.min(255, (teinte + (n - opacite) * sortie[j]) / n);
+      }
+    }
+  }
+  return { largeur, hauteur, gris: sortie };
+}
+
+/** Les données d'une image dessinée (pdfjs), ou null si elle ne vient pas en 10 secondes. */
+async function donneesImage(page, im) {
+  return im.inline ?? await new Promise((ok) => {
+    const objs = String(im.ref).startsWith('g_') ? page.commonObjs : page.objs;
+    const minuterie = setTimeout(() => ok(null), 10_000);
+    try { objs.get(im.ref, (d) => { clearTimeout(minuterie); ok(d); }); } catch { clearTimeout(minuterie); ok(null); }
+  });
+}
+
+/**
+ * L'image de scan d'UNE page, en niveaux de gris, avec son passage vers la page ; null si aucune image ne couvre au moins la moitié de la page. Une seule grande image (presque tous les scans) : elle seule, comme
+ * toujours. Plusieurs grandes images l'une sur l'autre : ce sont des couches, composées (`composerCouches`) si elles sont toutes posées dans le même sens ; sinon, la plus grande seule.
+ */
 async function imageDeLaPage(lib, page) {
   const v = page.getViewport({ scale: 1 });
   const vue = { transform: v.transform, largeur: v.width, hauteur: v.height };
   const { fnArray, argsArray } = await page.getOperatorList();
   const pile = [];
   let ctm = [1, 0, 0, 1, 0, 0];
-  let meilleure = null;
+  const grandes = [];
   for (let i = 0; i < fnArray.length; i += 1) {
     const f = fnArray[i];
     if (f === lib.OPS.save) pile.push(ctm);
@@ -109,15 +157,22 @@ async function imageDeLaPage(lib, page) {
       const passage = passageImagePage(ctm, vue);
       const coins = passage ? [passage(0, 0), passage(1, 1)] : null;
       const aire = coins ? Math.abs((coins[1][0] - coins[0][0]) * (coins[1][1] - coins[0][1])) : 0;
-      if (passage && aire >= 0.5 && (!meilleure || aire > meilleure.aire)) meilleure = { aire, passage, ref: f === lib.OPS.paintImageXObject ? argsArray[i][0] : null, inline: f === lib.OPS.paintInlineImageXObject ? argsArray[i][0] : null };
+      if (passage && aire >= 0.5) grandes.push({ aire, passage, ref: f === lib.OPS.paintImageXObject ? argsArray[i][0] : null, inline: f === lib.OPS.paintInlineImageXObject ? argsArray[i][0] : null });
     }
   }
-  if (!meilleure) return null;
-  const donnees = meilleure.inline ?? await new Promise((ok) => {
-    const objs = String(meilleure.ref).startsWith('g_') ? page.commonObjs : page.objs;
-    const minuterie = setTimeout(() => ok(null), 10_000);
-    try { objs.get(meilleure.ref, (d) => { clearTimeout(minuterie); ok(d); }); } catch { clearTimeout(minuterie); ok(null); }
-  });
+  if (!grandes.length) return null;
+  const meilleure = grandes.reduce((m, x) => (x.aire > m.aire ? x : m));
+  if (grandes.length > 1 && grandes.length <= COUCHES_MAX) {
+    // Le cadre de chaque couche dans l'image principale ; null si elle n'est pas posée dans le même sens (retournée, tournée).
+    const [o, h, b] = [meilleure.passage(0, 0), meilleure.passage(1, 0), meilleure.passage(0, 1)];
+    const axe = (p, q) => { const d = [q[0] - o[0], q[1] - o[1]]; return ((p[0] - o[0]) * d[0] + (p[1] - o[1]) * d[1]) / (d[0] ** 2 + d[1] ** 2); };
+    const cadreDe = (x) => { const a = x.passage(0, 0), d = x.passage(1, 0), z = x.passage(1, 1); const c = { x0: axe(a, h), y0: axe(a, b), x1: axe(z, h), y1: axe(z, b) }; return c.x1 > c.x0 && c.y1 > c.y0 && Math.abs(axe(d, b) - c.y0) < 1e-6 ? c : null; };
+    const couches = [];
+    for (const x of grandes) { const cadre = cadreDe(x), d = cadre ? await donneesImage(page, x) : null; if (d) couches.push({ width: d.width, height: d.height, kind: d.kind, data: d.data, cadre, x }); }
+    const image = couches.length === grandes.length ? composerCouches(couches, couches.findIndex((c) => c.x === meilleure)) : null;
+    if (image) return { ...image, passage: meilleure.passage };
+  }
+  const donnees = await donneesImage(page, meilleure);
   const gris = donnees ? enGris(donnees) : null;
   return gris ? { ...reduire({ largeur: donnees.width, hauteur: donnees.height, gris }), passage: meilleure.passage } : null;
 }
@@ -314,8 +369,10 @@ export function cadresDuScan({ pages: brutes, lignes, extraction = null, bons = 
     return prises;
   };
   // Le montant et sa preuve d'abord ; puis, pour l'intérim, les blocs d'une semaine que l'ordre et le total prouvent (rangées prises relues : celles du premier passage comptent).
-  for (const poser of [cadresParMontant, cadresParSemaine]) for (const c of poser({ pages, lignes, dejaPosees: posees, rangeesPrises: rangeesPrises() })) { sortie.push(c); posees.add(c.position); }
-  return controle === undefined ? sortie : elargirCadresDeLigne({ cadres: sortie, deja, controle });
+  for (const poser of [cadresParMontant, cadresParSemaine]) for (const c of poser({ pages, lignes, dejaPosees: posees, rangeesPrises: rangeesPrises(), ttc: extraction?.montant_ttc ?? null })) { sortie.push(c); posees.add(c.position); }
+  // Le même article deux fois au même montant : l'ordre des lignes prime sur tout le reste ; un doute = aucun cadre.
+  const finaux = jumellesDansLOrdre({ pages, lignes, cadres: sortie, deja });
+  return controle === undefined ? finaux : elargirCadresDeLigne({ cadres: finaux, deja, controle });
 }
 
 // --- La source payante : un modèle de vision par OpenRouter ---
