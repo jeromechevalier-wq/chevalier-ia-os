@@ -731,8 +731,8 @@ const TAUX_DE_TVA = Object.freeze([0, 2.1, 5.5, 10, 20]);
 function memeTaxe(a, b) {
   const x = motsDeTaxe(a); const y = motsDeTaxe(b);
   if (![[a, x], [b, y]].every(([v, m]) => m.includes('TAXE') || m.includes('TAXES') || estEcoContribution(v))) return false;
-  const [court, long] = x.length <= y.length ? [x, y] : [y, x];
-  return court.length > 0 && court.every((m) => long.includes(m)) && long.every((m) => court.includes(m) || !/\d/.test(m));
+  const [court, long] = (x.length <= y.length ? [x, y] : [y, x]).map((m) => new Set(m));
+  return court.size > 0 && [...court].every((m) => long.has(m)) && [...long].every((m) => court.has(m) || !/\d/.test(m));
 }
 
 /**
