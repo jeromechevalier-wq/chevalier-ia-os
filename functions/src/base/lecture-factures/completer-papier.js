@@ -83,6 +83,9 @@ export function horsTotalHt({ ht, tva, ttc }, lignes) {
   const x = c(ttc) - c(ht) - c(tva);
   const vues = lignes.filter((l) => l && l.montant_ht !== null && l.montant_ht !== undefined);
   if (!(x > 0) || vues.reduce((t, l) => t + c(l.montant_ht), 0) !== c(ht) + x) return null;
+  // La TVA imprimée ne porte jamais sur X : si elle colle à un taux courant de (HT + X) et à aucun de HT seul, c'est le total HT qui est mal lu (un sous-total pris pour le total).
+  const colle = (base) => [20, 10, 5.5, 2.1, 8.5].some((r) => Math.abs(c(tva) - (base * r) / 100) <= 2);
+  if (c(tva) > 0 && colle(c(ht) + x) && !colle(c(ht))) return null;
   const mot = (d) => /\b(?:debours|taxes?|redevances?|contributions?|timbres?|consignes?|non soumis(?:es?)?|hors tva|sans tva)\b/.test(String(d ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase());
   const dites = vues.filter((l) => c(l.montant_ht) > 0 && (mot(l.designation) || (l.taux_tva !== null && l.taux_tva !== undefined && Number(l.taux_tva) === 0)));
   const seule = dites.find((l) => c(l.montant_ht) === x);

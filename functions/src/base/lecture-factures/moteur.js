@@ -422,7 +422,8 @@ export function mettreEnForme(lu, { typeAvoir = false, espace = null, parCode = 
   if (htLignes !== null && tva !== null && ttc !== null && lignes.length && !lignesFausses(lignes, ht)) {
     const x = Math.round(ttc * 100) - Math.round(ht * 100) - Math.round(tva * 100);
     const dit = x > 0 ? [...lignesAcote(l.taxes_pied, 1), ...lignesAcote(l.frais_pied, 1)].find((t) => Math.round(t.montant_ht * 100) === x) : null;
-    if (dit) extraction.hors_total_ht = { montant: dit.montant_ht, designation: dit.designation.slice(0, 200) };
+    // Même garde que pour une ligne du tableau (`horsTotalHt`) : la TVA imprimée ne doit pas porter sur ce montant, sinon c'est le total HT qui est mal lu.
+    if (dit && horsTotalHt({ ht, tva, ttc }, [{ montant_ht: ht }, { designation: dit.designation, montant_ht: dit.montant_ht, taux_tva: 0 }])) extraction.hors_total_ht = { montant: dit.montant_ht, designation: dit.designation.slice(0, 200) };
   }
   const numeroClient = texteSur(l.numero_client, 60);
   if (numeroClient) extraction.numero_client = numeroClient;
@@ -646,6 +647,7 @@ export async function lireFacture({ fichier, modele = MODELE_LECTURE_FACTURES, m
 
 async function lireUneFacture({ fichier, modele, modeleSecours, delais, client, espace, noterAppels, signaler, positions, suivi, regles = REGLES_FOURNISSEURS, relireScans = true, releves = false, numeroDejaPorte = null }) {
   const appels = [];
+  const debut = Date.now();
   if (typeof modele !== 'string' || !modele.trim()) throw new Error('Modèle de lecture non choisi : la lecture automatique des factures est refusée.');
   const tri = await analyserFichier({ nom: fichier.nom, octets: fichier.octets, ...(positions ? { positions: true } : {}) });
   if (positions) { suivi.pages = tri.pages_positionnees ?? null; suivi.nbPages = tri.pages; }
@@ -735,7 +737,7 @@ async function lireUneFacture({ fichier, modele, modeleSecours, delais, client, 
   // Identifiants écrits dans le texte (pied de page, n° de TVA) : trouvés par le code, sans appel de plus ; ils passent AVANT le second regard sur l'image (qui ne se lance plus s'il y a déjà un identifiant).
   if (texte) completerParTexte({ forme, texte, espace });
   if (tri.format === FORMATS.PDF_TEXTE && !secours && tri.images !== false) await completerIdentite({ forme, commun, delais, espace, avertissements, signaler, texte });
-  await verifierNumero({ forme, commun, delais, avertissements, signaler, texte: tri.format === FORMATS.PDF_TEXTE ? texte : '', numeroDejaPorte });
+  await verifierNumero({ forme, commun, delais, avertissements, signaler, texte: tri.format === FORMATS.PDF_TEXTE ? texte : '', numeroDejaPorte, debut });
   noterPapier(forme, { avertissements, pages: tri.format === FORMATS.PDF_TEXTE ? tri.rangs : null });
   if (forme.scan.montant_ht !== null && !horsTotal(forme) && lignesFausses(forme.lignes, forme.scan.montant_ht)) avertissements.push('somme_lignes_differente_ht');
   // Un montant mal lu, refait par quantité × prix (toutes les lignes en écart le sont, et la somme fait le total HT) : l'écart ne venait pas d'une remise.
@@ -764,9 +766,9 @@ function noterPapier(forme, { avertissements, pages }) {
  * Le numéro lu est-il le bon ? Suspect s'il est celui du client (lu à part), ou si une autre facture du même fournisseur le porte déjà à une autre date ou pour un autre montant. Alors le modèle de secours
  * regarde le numéro, et lui seul (étape de coût `numero_secours`). Son numéro est gardé s'il n'est ni celui du client, ni déjà porté, et s'il est écrit dans le texte d'un PDF texte ; l'ancien reste dans
  * `numero_ecarte`. Sans meilleur numéro : celui du client est retiré (null, l'écran le demande), un numéro déjà porté reste, signalé. Un échec ne fait jamais rater la lecture.
- * Sans `numeroDejaPorte` (relectures) : aucun appel, le numéro reste et la réserve est notée.
+ * Sans `numeroDejaPorte` (relectures) : aucun appel, le numéro reste et la réserve est notée. De même quand la lecture a déjà duré plus de `delais.numeroAvant` (écran : la requête tient en 120 s).
  */
-async function verifierNumero({ forme, commun, delais, avertissements, signaler, texte, numeroDejaPorte }) {
+async function verifierNumero({ forme, commun, delais, avertissements, signaler, texte, numeroDejaPorte, debut = Date.now() }) {
   const { scan } = forme;
   const ex = scan.extraction;
   if (!scan.numero) return;
@@ -777,6 +779,7 @@ async function verifierNumero({ forme, commun, delais, avertissements, signaler,
     try { return (await numeroDejaPorte({ ...scan, numero })) === true; } catch { signaler('numero_deja_porte_illisible'); return false; }
   };
   if (!egal && !(await porte(scan.numero))) return;
+  if (Number.isFinite(delais?.numeroAvant) && Date.now() - debut > delais.numeroAvant) { avertissements.push('numero_a_verifier'); return; }
   let relu = null; let client = null; let repondu = false;
   if (commun.noterAppels && commun.appels.length) await commun.noterAppels(commun.appels);
   try {

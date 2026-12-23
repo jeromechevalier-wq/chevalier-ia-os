@@ -80,11 +80,12 @@ export const BUDGET_ROUTINE_MS = 120_000;
  * Délais des appels à l'IA pour UNE facture : `principal` puis `secours`, ou `seul` (PDF scanné).
  * Routine (arrière-plan) : mesure du 07/12/2026, le modèle principal dépasse 60 s sur 8 fichiers sur 15, d'où 120 s ; le secours doit pouvoir écrire environ 16 000 jetons (127 lignes), d'où 200 s
  * (300 s quand il est seul). Plus aucun scan n'est démarré après 120 s : 120 + 10 + 20 + 120 + 200 = 470 s, soit 70 s de marge sous les 540 s de la fonction, SANS compter l'annuaire (jusqu'à 21 s, encore appelé pour information) : marge réelle 49 s. Les valeurs au-delà de 60 s ne sont PAS mesurées.
- * Écran (lancement juste après « Valider » d'un courrier) : inchangé, la requête dure 120 s au plus.
+ * Écran (lancement juste après « Valider » d'un courrier) : inchangé, la requête dure 120 s au plus. L'appel court sur le numéro (10 s) n'est plus lancé après 95 s de lecture (`numeroAvant`) :
+ * 95 + 10 + 3 (base) + 4 (annuaire) = 112 s ; le numéro reste alors, avec sa réserve.
  */
 export const DELAIS_IA_ROUTINE = Object.freeze({ controle: 10_000, principal: 120_000, secours: 200_000, seul: 300_000, numero: 30_000 });
 export const ANNUAIRE_ECRAN = Object.freeze({ essais: 1, delaiMs: 4_000 });
-export const DELAIS_IA_ECRAN = Object.freeze({ controle: 5_000, principal: 35_000, secours: 55_000, seul: 90_000, identite: 20_000, numero: 10_000 });
+export const DELAIS_IA_ECRAN = Object.freeze({ controle: 5_000, principal: 35_000, secours: 55_000, seul: 90_000, identite: 20_000, numero: 10_000, numeroAvant: 95_000 });
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const objetSimple = (v) => v !== null && typeof v === 'object' && !Array.isArray(v) && !Buffer.isBuffer(v);
 /** Erreurs de Postgres qui veulent dire « la 058 n'est pas appliquée » : table absente, rôle absent, droit de prendre le rôle absent. */

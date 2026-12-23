@@ -977,6 +977,7 @@ const PHRASE_TTC = 'montants de lignes lus en TTC, convertis en HT : à vérifie
 export const MENTION_TTC = 'lignes imprimées en TTC sur le document, converties en HT';
 export const MENTION_ECHEC_CODE = 'lue par l\'IA : la lecture propre au fournisseur n\'a pas abouti';
 /** Les lignes dont quantité × prix ne fait pas le total, nommées quand la somme est fausse (là où chercher) ; vide s'il n'y en a pas. Même comparaison que « Corriger la facture ». */
+const RE_PRODUITS = / ; quantité × prix ≠ montant : lignes? \d+(?:, \d+)*…?/;
 function phraseProduits(lignes) {
   const n = lignes.filter((l) => Number(l.montant_ht) && produitDifferent(l)).map((l) => l.position).filter((p) => p !== null && p !== undefined);
   return n.length ? ` ; quantité × prix ≠ montant : ligne${n.length > 1 ? 's' : ''} ${n.slice(0, 6).join(', ')}${n.length > 6 ? '…' : ''}` : '';
@@ -1141,7 +1142,8 @@ export function normaliserRaison(texte) {
  *  cause), jamais affiché : le constat rangé est « phrase · détail ». Le détail est toujours gardé entier : c'est la phrase qui est coupée si le tout dépasse CONSTAT_MAX. */
 export function constatDe(c) {
   const detail = auPropre(c?.detailConstat);
-  const phrase = normaliserConstat(c?.phrase);
+  // Les lignes nommées par « quantité × prix ≠ montant » sont une aide à la recherche, pas le constat : un point acquitté avant le 23/12/2026 reste acquitté (la somme et le total sont dans le détail).
+  const phrase = normaliserConstat(typeof c?.phrase === 'string' ? c.phrase.replace(RE_PRODUITS, '') : c?.phrase);
   let constat = phrase;
   if (detail && phrase) {
     const place = CONSTAT_MAX - Array.from(detail).length - 3;

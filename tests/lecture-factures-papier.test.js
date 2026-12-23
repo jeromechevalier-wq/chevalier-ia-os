@@ -6,9 +6,10 @@ import { readFileSync } from 'node:fs';
 import { pdf } from './_pdf-essai.js';
 import { lireFacture, mettreEnForme, defautsLecture, CONSIGNE_LECTURE } from '../functions/src/base/lecture-factures/moteur.js';
 import { chantierEntete, completerParLePapier, horsTotalHt, numeroDansLeTexte, titreNonFacture } from '../functions/src/base/lecture-factures/completer-papier.js';
+import { DELAIS_IA_ECRAN, ANNUAIRE_ECRAN } from '../functions/src/base/lecture-courrier.js';
 import { jsonDeReponse } from '../functions/src/base/lecture-factures/client-ia.js';
 import * as ecran from '../js/modules/achatsfactures/logique.js';
-import { controlerFacture, controleTotaux, controleLignes } from '../js/modules/achatsfactures/controles.js';
+import { controlerFacture, controleTotaux, controleLignes, constatDe } from '../js/modules/achatsfactures/controles.js';
 import { IDENT } from './_donnees-achatsfactures.js';
 
 const L = (designation, total_ht, o = {}) => ({ designation, quantite: null, prix_unitaire_ht: null, total_ht, taux_tva: 20, ...o });
@@ -65,6 +66,12 @@ describe('PA. Ce que le papier montre à côté du tableau', () => {
     const fiche = (lignes) => controleLignes({ type_document: 'facture', lignes_etat: 'somme_ecart', montant_ht: 1000, montant_tva: 200, montant_ttc: 1250, lignes_somme_ht: 1050, extraction: { avertissements: [] } }, lignes);
     assert.equal(fiche(f.lignes).etat, 'ok');
     assert.notEqual(fiche([{ montant_ht: 1000 }, { designation: 'Sable', montant_ht: 50, taux_tva: 20 }]).etat, 'ok');
+    // Relecture du 23/12 : un sous-total lu comme total HT (la TVA imprimée porte sur HT + X) n'est jamais vert, ni par une ligne, ni par une case du bas de page.
+    const sousTotal = { montant_ht: 1000, montant_tva: 210, montant_ttc: 1260 };
+    assert.equal(controleTotaux(sousTotal, false, [{ montant_ht: 1000 }, { designation: 'Eco-contribution', montant_ht: 50, taux_tva: 20 }]).etat, 'anomalie');
+    assert.equal(horsTotalHt({ ht: 1000, tva: 210, ttc: 1260 }, [{ montant_ht: 1000 }, { designation: 'Débours', montant_ht: 50, taux_tva: 0 }]), null);
+    const h = mettreEnForme(json({ total_tva: 210, total_ttc: 1260, taxes_pied: [{ designation: 'Eco-contribution', total_ht: 50 }] }));
+    assert.deepEqual([h.scan.extraction.hors_total_ht, defautsLecture(h).includes('comptes')], [undefined, true]);
   });
 
   test('PA-4b le moteur et l\'écran jugent « hors du total HT » avec le même texte de fonction', () => {
@@ -79,6 +86,8 @@ describe('PA. Ce que le papier montre à côté du tableau', () => {
     const c = controleLignes({ type_document: 'facture', lignes_etat: 'somme_ecart', montant_ht: 990, montant_tva: 198, montant_ttc: 1188, lignes_somme_ht: 800, extraction: { avertissements: [] } },
       [{ position: 1, quantite: 6, prix_unitaire_ht: 130, montant_ht: 580 }, { position: 2, montant_ht: 220 }]);
     assert.match(c.phrase, /quantité × prix ≠ montant : ligne 1/);
+    assert.equal(constatDe(c).constat, constatDe({ ...c, phrase: c.phrase.replace(/ ; quantité.*$/, '') }).constat, 'un point déjà acquitté le reste : les lignes nommées ne sont pas dans le constat');
+    assert.doesNotMatch(constatDe(c).constat, /quantité × prix/);
   });
 
   test('PA-6 numéro = numéro de client : un appel court le relit ; l\'ancien reste noté ; sans réponse sûre, plus de numéro', async () => {
@@ -97,6 +106,10 @@ describe('PA. Ce que le papier montre à côté du tableau', () => {
     const relecture = faux(lu);
     const b = await lire(relecture);
     assert.deepEqual([relecture.vus.length, b.scan.numero, b.avertissements.includes('numero_a_verifier')], [1, '4444', true], 'sans l\'option : aucun appel de plus');
+    const tard = faux(lu);
+    const t = await lire(tard, { numeroDejaPorte: dejaPorte, delais: { numeroAvant: -1 } });
+    assert.deepEqual([tard.vus.length, t.scan.numero, t.avertissements.includes('numero_a_verifier')], [1, '4444', true], 'lecture déjà trop longue (écran) : aucun appel de plus');
+    assert.ok(DELAIS_IA_ECRAN.numeroAvant + DELAIS_IA_ECRAN.numero + 3_000 + ANNUAIRE_ECRAN.delaiMs <= 115_000);
   });
 
   test('PA-7 numéro déjà porté par une autre facture : relu ; gardé et signalé si rien de mieux ; aucun appel quand rien n\'est suspect', async () => {
