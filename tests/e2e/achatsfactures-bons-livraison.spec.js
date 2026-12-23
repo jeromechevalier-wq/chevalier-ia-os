@@ -1,7 +1,7 @@
 // Étape « 2 · Bons de livraison » de la fiche facture, lot 1 (23/12/2026). Un test par critère. Aucun réseau réel : le faux réseau de l'étape « Chantiers », plus les vues et les portes
 // du rapprochement (petite règle du jeu d'essai seulement). Données inventées (dépôt public). Captures : seulement si CAPTURES_BL donne un dossier (jamais dans le dépôt).
 import { test, expect, ecrireDocument, connecter, attendreCalme } from './outils.js';
-import { FICHE, poserFauxReseau, ronds, ouvrirFiche } from './_faux-affectation.js';
+import { factures, FICHE, poserFauxReseau, ronds, ouvrirFiche } from './_faux-affectation.js';
 
 const ID = (n) => `0000000${n}-0000-4000-8000-0000000000b1`;
 /** Le jeu d'essai de « af1 » : 8812 validé, 8813 et 8817 retrouvés, 8820 fournisseur différent, 8824 pas reçu ; un BL sans facture au numéro mal lu (8842). */
@@ -10,10 +10,10 @@ const jeu = () => ({
     nom_fichier: n === 3 ? 'photo.jpg' : 'bl.pdf', type_mime: n === 3 ? 'image/jpeg' : 'application/pdf', fichier_path: `espace-essai/bl-${n}.pdf`, ordre_vu: 1, raison_texte: null })),
   bons: ['8812', '8813', '8817', '8820', '8824'], gestes: { [`8812|${ID(1)}`]: { geste: 'valide', ordre: 10 } }, ordre: 20, refuser: [], alertes: [], panne: false,
 });
-async function ouvrir(page, modifier = (x) => x) {
+async function ouvrir(page, modifier = (x) => x, options = undefined) {
   await page.setViewportSize({ width: 1440, height: 900 });
   await ecrireDocument('base_parametres/connexion', FICHE);
-  await poserFauxReseau(page);
+  await poserFauxReseau(page, options);
   await page.addInitScript((bl) => {
     window.__bl = bl;
     const dessous = window.__accesBase.fetchImpl;
@@ -188,6 +188,16 @@ test('BL-8 le numéro se corrige mais le lien est refusé : l’écran le dit et
   await bon(page, '8824').locator('[data-action="cest-lui"]').click();
   await bon(page, '8824').locator('[data-action="corriger-et-lier"]').click();
   await expect(groupe(page, 'regarder').locator('tr[data-bon="8824"] [data-role="erreur-bl"]')).toContainText('Le numéro du BL est corrigé, mais le lien n’est pas fait.');
+});
+
+test('BL-12 un retour retrouvé est à regarder : le bouton de groupe ne le prend pas, « Valider » reste possible', async ({ page }) => {
+  await ouvrir(page, (x) => x, { factures: factures().map((f) => (f.id === 'af1' ? { ...f, extraction: { ...f.extraction, bons: f.extraction.bons.map((b) => (b.numero === '8813' ? { ...b, type: 'AV' } : b)) } } : f)) });
+  await ouvrirEtapeBons(page);
+  await expect(groupe(page, 'regarder').locator('tr[data-bon="8813"]')).toContainText('Retour de marchandise : vérifie');
+  await expect(bloc(page).locator('[data-action="valider-tous-bl"]')).toHaveText('Valider le bon retrouvé');
+  await photo(page, '7-retour');
+  await bon(page, '8813').locator('[data-action="valider-bl"]').click();
+  await expect(rondBons(page)).toContainText('40 %');
 });
 
 test('BL-9 un bon validé déjà sur une autre facture : à regarder, avec le lien vers l’autre facture ; pas de coche à 100 %', async ({ page }) => {

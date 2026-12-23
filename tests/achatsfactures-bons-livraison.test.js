@@ -24,6 +24,12 @@ describe('Bons de livraison : logique', () => {
     const g = rangerBons([R('A', 'propose'), R('B', 'propose')], bons, lignes);
     assert.deepEqual(g.valider.map((x) => [x.numero, x.montant, x.nbLignes]), [['B', 300.3, 3], ['A', null, 1]]);
   });
+  test('BL-L2b un retour (bon « AV », ou facture d’avoir) proposé est à regarder, jamais dans la validation de groupe ; validé, il se range avec les validés', () => {
+    const bons = [{ numero: 'A', type: 'AV', premiere_ligne: 1, derniere_ligne: 1 }];
+    assert.deepEqual(rangerBons([R('A', 'propose')], bons, [{ montant_ht: -100 }]).regarder.map((x) => [x.titre, x.montant, x.retour]), [['Retour n° A', -100, true]]);
+    assert.equal(rangerBons([R('A', 'propose')], [], [], { avoir: true }).regarder[0].titre, 'Retour A');
+    assert.equal(rangerBons([R('A', 'lie')], bons, []).valides.length, 1);
+  });
   test('BL-L3 le bouton : arrondi en dessous, 100 seulement si tout est reçu, pas de coche s’il reste un bon à regarder, et la raison de la base sans bon', () => {
     const vide = { regarder: [], valider: [], attendus: [], valides: [] };
     assert.equal(etatDuBouton({ cites: 36, recus: '20' }, vide).pct, 55);

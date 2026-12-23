@@ -19,6 +19,7 @@ export const MOTS_BL = Object.freeze({
   cestLui: 'C’est lui', corrigerOui: 'Corriger et lier',
   valide: 'validé', pasRecu: 'pas reçu', enCours: 'Enregistrement…',
   montantNonLu: 'Le montant des lignes de ce bon n’a pas pu être calculé sur cette facture.',
+  retour: 'Retour de marchandise : vérifie que le scan est bien le bon de retour, pas le BL de la livraison.',
   horsFacture: 'Ce bon n’est plus sur la facture.',
   sansFactureTitre: 'BL reçus sans facture, du même fournisseur d’abord :',
   sansFactureChargement: 'Recherche des BL reçus sans facture…',
@@ -28,7 +29,7 @@ export const MOTS_BL = Object.freeze({
   geste: 'Le geste n’a pas pu être enregistré. Réessaie.',
   lectureIa: 'Ce que l’IA avait lu reste gardé.',
   lu: 'Ce qui a été lu sur le BL', luNumero: 'Numéro', luFournisseur: 'Fournisseur', luDate: 'Date', nonLu: 'Pas lu sur ce BL.',
-  retour: '← Retour à la facture', facture: 'Facture', telecharger: 'Télécharger', nAffichePas: 'Ce fichier ne s’affiche pas ici.',
+  revenir: '← Retour à la facture', facture: 'Facture', telecharger: 'Télécharger', nAffichePas: 'Ce fichier ne s’affiche pas ici.',
   blIllisible: 'Ce BL n’a pas pu être ouvert. Réessaie.', numeroCorrige: 'Le numéro du BL est corrigé, mais le lien n’est pas fait.',
 });
 
@@ -38,18 +39,19 @@ const entier = (v) => { const n = Number(v); return v !== null && v !== undefine
 export const dateDuBl = (v) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(v ?? '')); return m ? `${m[3]}/${m[2]}/${m[1]}` : null; };
 
 /** Le groupe d'une rangée de v_bl_rapprochement. Une alerte ou un doute passe AVANT tout : un bon à regarder n'est jamais dans le bouton de groupe. */
-export function groupeDuBon(r) {
+export function groupeDuBon(r, retour = false) {
   if (r.sens === 'lie') return r.alerte || r.raison ? 'regarder' : 'valides';
-  if (r.sens === 'propose') return r.alerte ? 'regarder' : 'valider';
+  if (r.sens === 'propose') return r.alerte || retour ? 'regarder' : 'valider';
   return DOUTES.includes(r.raison) && r.bl_recu_id ? 'regarder' : 'attendus';
 }
 
 /**
  * Les bons de la facture rangés : { regarder, valider, attendus, valides }, chacun dans l'ordre de la facture.
  * `bons` : les bons lus sur la facture (bonsDe) ; `lignes` : les lignes qui collent à la lecture (sans celles ajoutées à la main), dans l'ordre.
+ * `avoir` : la facture est un avoir. Un bon de retour (type « AV », ou bon d'un avoir) proposé est À REGARDER : la base ne sait pas encore si le scan est un BL ou un bon de retour.
  * Chaque bon : { cle, numero, bon, titre, montant (null : non calculable), nbLignes, rangee }. Un numéro présent deux fois sur la facture = UN bon (somme des deux blocs).
  */
-export function rangerBons(rangees, bons, lignes) {
+export function rangerBons(rangees, bons, lignes, { avoir = false } = {}) {
   const parNumero = new Map();
   (bons ?? []).forEach((b, i) => { const n = String(b.numero); parNumero.set(n, [...(parNumero.get(n) ?? []), { b, i }]); });
   const groupes = { regarder: [], valider: [], attendus: [], valides: [] };
@@ -59,11 +61,12 @@ export function rangerBons(rangees, bons, lignes) {
     const dedans = blocs.flatMap(({ b }) => (lignes ?? []).slice(b.premiere_ligne - 1, b.derniere_ligne));
     const montants = dedans.map((l) => (l.montant_ht === null || l.montant_ht === undefined || l.montant_ht === '' ? NaN : Math.round(Number(l.montant_ht) * 100)));
     const bon = blocs[0]?.b ?? null;
-    return { cle: `bon:${numero}`, numero, bon, titre: bon && bon.type && bon.type !== 'BL' ? titreBon(bon) : `BL ${numero}`, rang: blocs[0]?.i ?? Infinity,
+    const retour = avoir || bon?.type === 'AV';
+    return { cle: `bon:${numero}`, numero, bon, titre: bon && bon.type && bon.type !== 'BL' ? titreBon(bon) : `${retour ? 'Retour' : 'BL'} ${numero}`, retour, rang: blocs[0]?.i ?? Infinity,
       montant: montants.length && montants.every(Number.isFinite) ? montants.reduce((t, m) => t + m, 0) / 100 : null, nbLignes: dedans.length, rangee: r };
   });
   liste.sort((a, b) => (a.rang === b.rang ? a.numero.localeCompare(b.numero, 'fr', { numeric: true }) : a.rang - b.rang));
-  for (const x of liste) groupes[groupeDuBon(x.rangee)].push(x);
+  for (const x of liste) groupes[groupeDuBon(x.rangee, x.retour)].push(x);
   return groupes;
 }
 
@@ -93,11 +96,12 @@ export const phraseValides = (n) => pluriel(n, 'bon validé', 'bons validés');
 export const phraseEchecPartiel = (faits, total) => `${phraseValides(faits)} sur ${total}, puis un refus :`;
 
 /** La ligne grise sous un bon. */
-export function detailDuBon({ rangee: r, nbLignes }) {
+export function detailDuBon({ rangee: r, nbLignes, retour = false }) {
+  const recu = retour ? 'scan reçu' : 'BL reçu';
   const date = dateDuBl(r.date_bon);
   const lignes = nbLignes ? pluriel(nbLignes, 'ligne', 'lignes') : null;
   if (r.sens === 'cite_sans_recu' && !DOUTES.includes(r.raison)) return [lignes ? `${lignes} de la facture` : null, r.geste_vu === 'refuse' ? `Refusé : BL ${r.numero_bl ?? 'sans numéro lu'}` : null].filter(Boolean).join(' · ');
-  return [r.bon_cite === false ? MOTS_BL.horsFacture : lignes, date ? `BL reçu, daté du ${date}` : 'BL reçu, date non lue', r.sens === 'propose' ? 'même numéro, même fournisseur' : null].filter(Boolean).join(' · ');
+  return [r.bon_cite === false ? MOTS_BL.horsFacture : lignes, date ? `${recu}, daté du ${date}` : `${recu}, date non lue`, r.sens === 'propose' ? 'même numéro, même fournisseur' : null].filter(Boolean).join(' · ');
 }
 
 /** Le corps d'un geste sur la paire (facture, bon, BL). `ordre_vu` absent : aucun geste avant. */

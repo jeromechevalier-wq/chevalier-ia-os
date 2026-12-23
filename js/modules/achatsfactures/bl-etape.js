@@ -54,7 +54,7 @@ export function creerEtapeBons({ donnees, redessiner, lecture = () => false, rep
     const lignes = Array.isArray(d.toutesLignes) ? d.toutesLignes : [];
     const lues = lignes.filter((l) => !l.ajoutee_a_la_main);
     const lu = lectureQuiColle(d.f.extraction, lignes);
-    return rangerBons(rangees, lu ? bonsDe(lu, lues.length) : [], lues);
+    return rangerBons(rangees, lu ? bonsDe(lu, lues.length) : [], lues, { avoir: d.f.type_document === 'avoir' });
   }
   const bouton = (d) => etatDuBouton(compte, groupes(d));
 
@@ -191,9 +191,10 @@ export function creerEtapeBons({ donnees, redessiner, lecture = () => false, rep
 
   function avertissement(d, x) {
     const r = x.rangee;
-    if (groupeSansAvis(r)) return null;
+    const aVerifier = x.retour && r.sens === 'propose';
+    if (groupeSansAvis(r) && !aVerifier) return null;
     return h('div', { class: 'bl-avertissement', dataset: { role: 'avertissement-bl' } },
-      [r.alerte ? r.alerte_texte : null, r.raison ? r.raison_texte : null].filter(Boolean).map((t) => h('p', {}, icone('triangle-alert', { taille: 14 }), ' ', h('b', {}, t))),
+      [r.alerte ? r.alerte_texte : null, r.raison ? r.raison_texte : null, aVerifier ? MOTS_BL.retour : null].filter(Boolean).map((t) => h('p', {}, icone('triangle-alert', { taille: 14 }), ' ', h('b', {}, t))),
       r.raison === 'fournisseur_different' ? h('small', { class: 'aide' }, `Facture : ${d.f.fiche_fournisseur?.nom || d.f.fournisseur || 'fournisseur non lu'} · BL : ${r.fournisseur_bl || 'fournisseur non lu'}`) : null,
       r.alerte && r.autre_facture_id ? h('a', { href: lien(adresseFacture(r.autre_facture_id)), dataset: { role: 'autre-facture' } }, `Ouvrir la facture ${r.autre_facture_numero || 'déjà liée'}`) : null,
       forcer === x.cle && !lecture() ? h('div', { class: 'bl-confirmation', role: 'group', dataset: { role: 'confirmer-forcer' } }, h('p', {}, h('b', {}, MOTS_BL.forcerTitre)),

@@ -1805,7 +1805,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     };
     return [h('div', { class: 'bl-colonne', dataset: { role: 'colonne-bl' } },
       h('div', { class: 'bl-colonne-tete' },
-        h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', dataset: { action: 'revoir-facture' }, onclick: retourFacture }, MOTS_BL.retour),
+        h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', dataset: { action: 'revoir-facture' }, onclick: retourFacture }, MOTS_BL.revenir),
         h('b', { dataset: { role: 'nom-du-bl' } }, nomBl)),
       zoneBl ? zoneBl.element : h('div', { class: 'pdf-indispo', role: 'status', dataset: { etat: 'bl-pas-affichable' } }, h('p', {}, h('b', {}, MOTS_BL.nAffichePas)),
         blVu.fichier_path ? h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'telecharger-bl' }, onclick: telecharger }, icone('download', { taille: 16 }), MOTS_BL.telecharger) : null)),

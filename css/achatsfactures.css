@@ -469,7 +469,7 @@ button.etape-rond { cursor: pointer; }
 /* Étape « Bons de livraison » (23/12/2026) : bl-etape.js, et le scan du BL à la place de la facture (examiner.js, colonneDocument). */
 .tableau.tableau-bons { table-layout: fixed; width: 100%; }
 .tableau-bons td, .tableau-bons th { white-space: normal; text-align: start; }
-.tableau-bons .bl-groupe > th { background: var(--panneau2); }
+.tableau-bons .bl-groupe > th { padding: var(--esp-2) var(--esp-3); background: var(--panneau2); }
 .bl-groupe-regarder > th { color: var(--attention); }
 .bl-groupe-attendus > th { color: var(--retard); }
 .bl-groupe-valides > th { color: var(--succes); }
