@@ -15,7 +15,7 @@
 //  - n8n_url                 : adresse de base du n8n de la maison (https://hôte, sans chemin) : veille, copie des workflows, contrôle des webhooks ;
 //  - projet_plateforme_lie   : projet Google dont le serveur de Jérôme LIT la base (vue administrateur des automatisations) ; vide = aucune lecture ;
 //  - suggestions_ia_plafond_eur : nombre de 0,10 à 50, le plafond d'argent d'une passe de suggestions de l'IA (base/suggestions-articles.js ; 2 € si absent ou hors bornes).
-//  - reperes_ia_plafond_eur  : nombre de 0,10 à 10 (au centime), le plafond d'argent de l'IA du rattrapage des repères pour l'espace (base/factures-reperes-lot.js ; 1 € si absent ou hors bornes).
+//  - reperes_ia_plafond_eur  : nombre de 0,10 à 10 (au centime), le plafond d'argent PAR MOIS de l'IA des cadres jaunes pour l'espace (base/cadres-scans-reception.js ; depuis le début pour base/factures-reperes-lot.js ; 1 € si absent ou hors bornes).
 //                              Seul champ que le SERVEUR écrit dans cette fiche : par l'action `achats_reperes_lot_plafond`, titulaire seul, avec sa ligne de journal (C5a, 22/12/2026). Relu à neuf par ce service.
 //  - lectures_ia_par_jour    : nombre entier, seulement pour changer la limite des factures lues par l'IA par jour (200, base/lecture-limite.js), par exemple le temps d'un gros import ; absent ou mal formé = 200.
 import { getApps, initializeApp } from 'firebase-admin/app';

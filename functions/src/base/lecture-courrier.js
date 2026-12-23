@@ -21,7 +21,7 @@
 // Sans base, sans les tables ou le rôle de la 058 (migration pas encore appliquée), sans modèle choisi, ou sans scan : la routine finit SANS erreur, une ligne de journal « lecture : rien à lire » (7b.16).
 // Jamais : `courrier_trier` ni `achats_recevoir_piece_courrier` n'appellent la lecture (7b.13) ; aucun secret ni texte de facture dans le journal.
 import { creerAccesBase, ConfigurationAbsente, UTILISATEUR_ROBOT_LECTURE, UTILISATEUR_ROBOT_REGLES, UTILISATEUR_ROUTINE, refusEssaiABlancImpossible } from './porte-base.js';
-import { SQL_CASES_INSTALLEES, SQL_RATTRAPER_CASES } from './cases-arrivee.js';
+import { SQL_CASES_INSTALLEES, SQL_RATTRAPER_CASES, SQL_CHOIX_AUTO_INSTALLE, SQL_VALIDER_CHOIX_AUTO } from './cases-arrivee.js';
 import { creerPasseAgences } from './agence-depot.js';
 import { nomPourNommer } from '../securite/nom-espace.js';
 import { ErreurPorte } from './porte-requetes.js';
@@ -179,6 +179,8 @@ function traduire(e) {
  */
 /** R1 : au plus tant de factures reçoivent leurs cases par passage de la routine (les plus anciennes d'abord). */
 export const RATTRAPAGE_CASES_PAR_PASSAGE = 200;
+/** 178 : au plus 100 factures par passage pour la validation automatique. */
+export const CHOIX_AUTO_PAR_PASSAGE = 100;
 /** 114 (spec 10, E) : au plus tant de factures voient leurs lignes reliées à leurs articles par passage de la routine (les plus anciennes d'abord). */
 export const LIENS_ARTICLES_PAR_PASSAGE = 50;
 export const SQL_LIENS_INSTALLES = "select to_regprocedure('public.relier_lignes_en_attente(integer)') is not null as installe";
@@ -599,6 +601,24 @@ export function creerServiceLecture({
   }
 
   /**
+   * 178 (23/12/2026) : la PASSE DE L'ÉTOILE « AUTOMATIQUE ». La base pose l'agence et les chantiers des textes lus dont une personne a mis l'étoile en automatique, sur les factures arrivées
+   * ensuite, jamais sur une case touchée par une personne ni une facture rejetée (tout est jugé par la base, valider_choix_auto). Voie du robot des règles. Une facture lue est donc remplie au
+   * passage suivant (2 minutes au plus). Ne fait jamais échouer la routine : sans 178, ou en cas d'erreur, rien (le passage suivant réessaie). Journal : des nombres seulement.
+   */
+  async function validerChoixAuto(config, debut) {
+    try {
+      const r = await acces.dansTransaction(config, { voie: 'robot_regles', utilisateur: UTILISATEUR_ROBOT_REGLES }, false, async (cx) => {
+        if (!(await cx.interroger(SQL_CHOIX_AUTO_INSTALLE)).rows[0]?.installe) return null;
+        return (await cx.interroger(SQL_VALIDER_CHOIX_AUTO, [CHOIX_AUTO_PAR_PASSAGE])).rows[0]?.r ?? null;
+      });
+      const cases = Number(r?.cases) || 0;
+      const erreurs = Number(r?.erreurs) || 0;
+      if (cases > 0) journal({ action: 'choix_auto', statut: 'ok', code: 'cases_validees', nombre: cases, dureeMs: maintenant() - debut });
+      if (erreurs > 0) journal({ action: 'choix_auto', statut: 'erreur', code: 'factures_passees', nombre: erreurs });
+    } catch (e) { journal({ action: 'choix_auto', statut: 'erreur', code: `base:${String(e?.code ?? e?.name ?? 'inconnue').replace(/[^A-Za-z0-9_]/g, '_').slice(0, 30)}` }); }
+  }
+
+  /**
    * AD3 (migration 152) : la PASSE DE L'AGENCE TROUVÉE d'après le dépôt imprimé (agence-depot.js). Voie du robot des règles, seule écriture : la porte proposer_agence_facture
    * (une ligne de propositions_ia, case agence) ; jamais l'agence d'une facture, jamais une décision, jamais une agence créée. Bornée (100 factures, 20 s pris sur le budget de la
    * routine) : la lecture des scans part juste après. Ne fait jamais échouer la routine : sans 152, ou en cas d'erreur, rien (le passage suivant réessaie). Le journal (une ligne
@@ -637,6 +657,7 @@ export function creerServiceLecture({
     await rattraperCases(config, debut);
     await proposerAgences(config);
     await relierLignes(config, debut);
+    await validerChoixAuto(config, debut);
     if (!modeleChoisi()) return rien('modele_non_choisi');
     const cleLimite = `${jourDeParis(maintenant())}-${await limiteDuJour()}`;
     if (vusLimite.cle !== cleLimite) vusLimite = { cle: cleLimite, ids: new Set() };
