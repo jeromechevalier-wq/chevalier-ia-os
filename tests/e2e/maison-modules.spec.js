@@ -10,7 +10,7 @@ const DOSSIER = fileURLToPath(new URL('./captures/maison-modules/', import.meta.
 const capturer = (page, info, nom) => page.screenshot({ path: `${DOSSIER}${nom}-${info.project.name}.png`, fullPage: false, animations: 'disabled' });
 const HOTE = new URL(FIRESTORE).host;
 const ACHATS_MAISON = ['achatsfactures', 'tableauachats', 'achatschantiers', 'achatsfournisseurs', 'achatsarticles'];
-const TITRES_ACHATS = ['Factures en cours', 'Rapprochement BL à venir', 'Rapprochement Factures à venir', 'Rapprochement Comptes à venir', 'Prix en hausse', 'Négociations', 'Articles à rapprocher', 'Fournisseurs', 'Chantiers', 'Articles', 'Factures', 'Tableau de bord des achats', 'Historique']; // ordre du bloc « Achats » du menu
+const TITRES_ACHATS = ['En cours', 'Toutes', 'Historique', 'Prix en hausse', 'Négociations', 'Liste', 'À rapprocher', 'Fournisseurs', 'Chantiers', 'Tableau de bord des achats']; // ordre du bloc « Achats » du menu
 const semerModules = (modules) => semerFicheEmulateur({ projet: PROJET, hote: HOTE, document: 'ecran', fiche: { ...ECRAN_PARCOURS, modules } });
 
 const blocs = (page) => page.locator('.menu .menu-groupe').evaluateAll((els) => els.map((e) => e.dataset.bloc));
@@ -87,7 +87,7 @@ test('4 un identifiant inconnu est ignoré (avertissement dans la console), les 
   await ouvrir(page, CHARLES);
   await expect(page).toHaveURL(/#\/achatsfactures\/liste$/);
   await ouvrirMenu(page);
-  await expect(page.locator('.menu .menu-groupe a.menu-entree[data-chemin]')).toHaveText(['Factures en cours', 'Factures', 'Historique']); // menu Achats par métiers : les entrées du module Factures (les deux vues « (à décider) » débranchées le 01/12/2026, Q62 et Q63 ; + Historique, H2)
+  await expect(page.locator('.menu .menu-groupe a.menu-entree[data-chemin]')).toHaveText(['En cours', 'Toutes', 'Historique']); // menu Achats par métiers : les entrées du module Factures (les deux vues « (à décider) » débranchées le 01/12/2026, Q62 et Q63 ; + Historique, H2)
   await attendreCalme(page);
   expect(avertissements.some((t) => t.includes('module inconnu ignoré : « module-inconnu »'))).toBe(true);
   await capturer(page, info, '4-identifiant-inconnu');
