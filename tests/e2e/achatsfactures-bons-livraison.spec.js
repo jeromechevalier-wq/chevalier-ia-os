@@ -1,14 +1,14 @@
 // Étape « 2 · Bons de livraison » de la fiche facture, lot 1 (23/12/2026). Un test par critère. Aucun réseau réel : le faux réseau de l'étape « Chantiers », plus les vues et les portes
 // du rapprochement (petite règle du jeu d'essai seulement). Données inventées (dépôt public). Captures : seulement si CAPTURES_BL donne un dossier (jamais dans le dépôt).
 import { test, expect, ecrireDocument, connecter, attendreCalme } from './outils.js';
-import { factures, FICHE, poserFauxReseau, ronds, ouvrirFiche } from './_faux-affectation.js';
+import { factures, FICHE, poserFauxReseau, ronds, ouvrirFiche, B, CHANTIERS } from './_faux-affectation.js';
 
 const ID = (n) => `0000000${n}-0000-4000-8000-0000000000b1`;
 /** Le jeu d'essai de « af1 » : 8812 validé, 8813 et 8817 retrouvés, 8820 fournisseur différent, 8824 pas reçu ; un BL sans facture au numéro mal lu (8842). */
 const jeu = () => ({
   bls: [[1, '8812'], [2, '8813'], [3, '8817'], [4, '8820', 'Fournisseur B'], [5, '8842']].map(([n, numero, fournisseur = 'Fournisseur A']) => ({ bl_recu_id: ID(n), numero, fournisseur, date_bon: '2026-12-01', recu_le: '2026-12-03T08:00:00Z',
     nom_fichier: n === 3 ? 'photo.jpg' : 'bl.pdf', type_mime: n === 3 ? 'image/jpeg' : 'application/pdf', fichier_path: `espace-essai/bl-${n}.pdf`, ordre_vu: 1, raison_texte: null })),
-  bons: ['8812', '8813', '8817', '8820', '8824'], gestes: { [`8812|${ID(1)}`]: { geste: 'valide', ordre: 10 } }, ordre: 20, refuser: [], alertes: [], panne: false,
+  bons: ['8812', '8813', '8817', '8820', '8824'], gestes: { [`8812|${ID(1)}`]: { geste: 'valide', ordre: 10 } }, ordre: 20, refuser: [], alertes: [], panne: false, ecritures: null /* T57 : null = base sans la migration 180 */,
 });
 async function ouvrir(page, modifier = (x) => x, options = undefined, facture = 'af1') {
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -50,6 +50,10 @@ async function ouvrir(page, modifier = (x) => x, options = undefined, facture = 
           : [{ facture_id: eq(u, 'facture_id'), cites: 0, recus: 0, raison: 'aucun_bl_cite', raison_texte: 'Cette facture ne cite aucun bon de livraison.' }]);
       }
       if (nom === 'v_bl_rapprochement') { const r = rangees(); return rep(eq(u, 'sens') ? r.seuls : eq(u, 'facture_id') === 'af1' ? r.cites : []); }
+      if (nom === 'v_bl_ecritures_main') {
+        const ids = (u.searchParams.get('bl_recu_id') ?? '').replace(/^in\.\(|^eq\.|\)$/g, '').replace(/"/g, '').split(',');
+        return bl.ecritures ? rep(bl.ecritures.filter((e) => ids.includes(e.bl_recu_id))) : rep({ code: 'PGRST205', message: 'vue absente' }, 404);
+      }
       if (nom === 'v_bl_recus') return rep(bl.bls.filter((b) => b.bl_recu_id === eq(u, 'bl_recu_id')));
       if (/_lien_bl$|^corriger_numero_bl$/.test(nom)) {
         window.__appels.push({ chemin: u.pathname, corps });
@@ -233,4 +237,47 @@ test('BL-11 base sans les vues du rapprochement : le bouton n’est pas cliquabl
   await expect(rondBons(page)).toHaveAttribute('data-etat', 'absente');
   await expect(ronds(page).locator('[data-role="reste-bons"]')).toHaveCount(0);
   await expect(ronds(page).locator('button[data-rond="bons"]')).toHaveCount(0);
+});
+
+/** T57 : sur le BL 8812 (lié), un chantier pour tout le bon, un autre devant la ligne 2, un nom inconnu devant une ligne introuvable ; sur le BL 8813 (seulement proposé), un chantier. */
+const C3 = CHANTIERS[2].id;
+const ecritures = (x) => { const e = (n, rang, texte, chantier_propose_id = null, raison = null, ligne_reference = null, ligne_designation = null) => ({ bl_recu_id: ID(n), rang, texte, ligne_reference, ligne_designation, chantier_propose_id, raison });
+  x.ecritures = [e(1, 1, 'Chantier essai B', B), e(1, 2, 'Chantier essai C', C3, null, 'R-2'), e(1, 3, 'Nom inconnu', null, 'inconnu', 'R-99', 'Sac'), e(2, 1, 'Chantier essai B', B)]; return x; };
+
+test('BL-T57a étape « Bons de livraison » : ce qui est écrit au stylo est montré sous le bon et dans « lu sur le BL » ; base sans 180 : rien', async ({ page }) => {
+  await ouvrir(page, ecritures);
+  await ouvrirEtapeBons(page);
+  await expect(bon(page, '8813').locator('[data-role="ecrit-a-la-main"]')).toHaveText('Écrit à la main : « Chantier essai B »');
+  await groupe(page, 'valides').locator('[data-action="replier-valides"]').click();
+  await expect(bon(page, '8812').locator('[data-role="ecrit-a-la-main"]')).toHaveCount(3);
+  await expect(bon(page, '8812')).toContainText('« Chantier essai C » · devant R-2');
+  await photo(page, 't57-bons');
+  await bon(page, '8812').locator('[data-action="voir-bl"]').click();
+  await expect(bloc(page).locator('[data-role="lu-sur-le-bl"] [data-role="ecrit-a-la-main"]')).toHaveCount(3);
+  await photo(page, 't57-lu-sur-le-bl');
+});
+
+test('BL-T57b étape « Chantiers » : l’indice du BL lié sous le bon et sous la ligne ; jamais compté ni posé tout seul ; « Choisir » un par un ; un choix fait n’a plus de bouton', async ({ page }) => {
+  await ouvrir(page, ecritures);
+  await ronds(page).locator('[data-rond="chantiers"]').click();
+  const etape = page.locator('[data-bloc="etape-chantiers"]');
+  const rangBon = etape.locator('tr[data-role="bon"][data-bon="8812"]');
+  const ligne2 = etape.locator('tr.etape-ligne[data-ligne="2"]');
+  await expect(rangBon.locator('[data-role="ecrit-a-la-main"]')).toHaveCount(2);
+  await expect(rangBon.locator('[data-role="ecrit-a-la-main"]').first()).toContainText('Écrit à la main sur le BL : « Chantier essai B » · Proposé : ');
+  await expect(rangBon.locator('[data-role="ecrit-a-la-main"]').nth(1)).toHaveText('Écrit à la main sur le BL : « Nom inconnu » · devant R-99 · Sac (aucun chantier de ce nom)');
+  await expect(ligne2.locator('[data-role="ecrit-a-la-main"]')).toHaveCount(1);
+  await expect(etape.locator('tr[data-role="bon"][data-bon="8813"] [data-role="ecrit-a-la-main"]')).toHaveCount(0); // BL pas encore validé
+  await rangBon.scrollIntoViewIfNeeded();
+  await photo(page, 't57-chantiers');
+  const poses = () => page.evaluate(() => window.__appels.filter((a) => /affecter_facture$/.test(a.chemin)).map((a) => [a.corps.niveau, a.corps.bon_numero ?? null, a.corps.ligne_id ?? null, a.corps.reponse, a.corps.chantier_id]));
+  expect(await poses()).toEqual([]);
+  await ligne2.locator('[data-action="choisir-stylo"]').click();
+  await expect(ligne2.locator('[data-action="choisir-stylo"]')).toHaveCount(0);
+  expect((await poses()).map((p) => [p[0], p[3], p[4]])).toEqual([['ligne', 'chantier', C3]]);
+  await rangBon.locator('[data-action="choisir-stylo"]').click();
+  await expect(rangBon.locator('[data-action="choisir-stylo"]')).toHaveCount(0);
+  expect((await poses()).at(-1).slice(0, 2)).toEqual(['bon', '8812']);
+  await expect(rangBon.locator('[data-role="ecrit-a-la-main"]').first()).toHaveText('Écrit à la main sur le BL : « Chantier essai B »');
+  await photo(page, 't57-chantiers-apres');
 });

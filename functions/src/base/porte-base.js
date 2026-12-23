@@ -240,6 +240,7 @@ export const LECTURES_NAVIGATEUR = Object.freeze([
   // 157 (rapprochement des BL) : chaque BL scanné et sa valeur courante, les bons cités, les deux listes, les comptes par facture. Ouvertes AVANT l'écran (qui arrive avec sa PR) ;
   // pas ouvertes à l'assistant ; jamais n8n. Les tables achats_bl_* ne s'ouvrent pas ; les écritures passent par valider_lien_bl et les quatre autres actions.
   'v_bl_recus', 'v_bons_facture', 'v_bl_rapprochement', 'v_bl_facture',
+  'v_bl_ecritures_main', // 180 (T57) : ce qui est écrit au stylo sur un BL, et le chantier proposé. Base sans 180 : rien n'est montré.
 ]);
 /**
  * Tables que l'ASSISTANT (serveur MCP d'une maison) peut lire : sous-ensemble strict de LECTURES_NAVIGATEUR (verrouillé par un test). Jamais : tickets, favoris, journal.
@@ -397,7 +398,7 @@ export const LECTURES_INTERDITES_N8N = Object.freeze(['factures_rejets', 'v_fact
   // 152 (AD3) : l'agence trouvée par le logiciel et le texte lu sur la facture (preuve) : jamais n8n.
   'factures_agence_trouvee',
   // 157 : le rapprochement des BL (quatre vues, deux tables), jamais n8n.
-  'v_bl_recus', 'v_bons_facture', 'v_bl_rapprochement', 'v_bl_facture', 'achats_bl_liens', 'achats_bl_lectures']);
+  'v_bl_recus', 'v_bons_facture', 'v_bl_rapprochement', 'v_bl_facture', 'achats_bl_liens', 'achats_bl_lectures', 'v_bl_ecritures_main', 'achats_bl_ecritures_main' /* 180 */]);
 export const RPC_PERMISES_N8N = Object.freeze(['consommer_ticket_porte', 'remplacer_lignes_facture', 'catalogue_a_rapprocher', 'references_pour_suggestion', 'suggerer_groupe_rapprochement']);
 export const TABLES_ECRITES_PAR_N8N = Object.freeze(['factures', 'n8n_executions', 'couts_ia', 'courriels_recus', 'openrouter_cles_releves']);
 /** Colonnes de décision d'une facture : jamais écrites par n8n une fois la voie fermée (POST : `statut` permis seulement s'il vaut a_valider, l'ajout l'envoie). */

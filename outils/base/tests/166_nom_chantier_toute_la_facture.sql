@@ -328,6 +328,7 @@ end $$;
 -- 136-revenir joué SANS 166-revenir avant : choisir un chantier ne doit jamais être refusé.
 reset role;
 select pg_temp.entrer('espace-a', 'migration');
+\ir ../scripts/180-revenir.sql
 \ir ../scripts/136-revenir.sql
 set role porte;
 select pg_temp.devant('espace-a', 'alice@exemple.test');
