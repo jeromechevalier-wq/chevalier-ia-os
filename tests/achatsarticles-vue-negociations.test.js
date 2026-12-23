@@ -1,5 +1,6 @@
 // Écran « Articles » : la vue « Négociations » est retirée (N5, 11/12/2026) ; ce qui reste, et qui est testé ici : les colonnes et filtres de négociation de la vue « Articles » (statuts rangés par article,
 // filtre « État de la négociation » et « À relancer », tri, bulles, export, ancienne vue enregistrée qui s'ouvre sur « Articles » filtrée). Données inventées.
+import { ANNEE_COUT, idCout } from '../js/modules/achatscommun/cout-hausses-liste.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { VUES_ARTICLES, VUE_TOUS, VUE_ANCIENNE_NEGOCIATIONS, vueEtStatutsDAvant, statutsParArticle, filtrerNegociation, trierAvecNegociation, bulleSansNouvelles, cellulesExport, etatValide, filtresDeVue,
@@ -15,7 +16,7 @@ const statuts = statutsParArticle(new Map([['f1', { statuts: {
 const ids = (l) => l.map((x) => x.article.id);
 
 test('N5-05 une seule vue fournie, « Articles » ; la vue « Négociations » n’existe plus', () => {
-  assert.deepEqual(VUES_ARTICLES.map((v) => [v.nom, v.colonnes]), [['Articles', ['article', 'fournisseur', 'prix', 'achete', 'poids', 'surcout', 'rapprochement']]]);
+  assert.deepEqual(VUES_ARTICLES.map((v) => [v.nom, v.colonnes]), [['Articles', ['article', 'fournisseur', 'prix', 'achete', 'poids', idCout(ANNEE_COUT), idCout(ANNEE_COUT - 1), 'rapprochement']]]);
   assert.equal(VUES_ARTICLES.some((v) => v.id === VUE_ANCIENNE_NEGOCIATIONS), false);
 });
 
