@@ -11,7 +11,8 @@ const C = (le, par = 'personne@exemple.fr') => ({ comptage: { le, par } });
 
 test('TB-a délai avant contrôles passés : de l’arrivée au premier comptage, seulement si une personne est intervenue ; rejetées, à passer et plus de 90 jours exclues', () => {
   const l = [F('1', C('2026-12-04T08:00:00Z')), F('2', C('2026-12-06T08:00:00Z')), F('3', C('2026-12-01T08:00:00Z', 'robot')), F('4', C('2026-12-01T08:00:00Z', null)), F('5', { statut: 'refusee', comptage: null }),
-    F('6', { statut: 'a_valider', comptage: null }), F('7', { created_at: '2026-01-01T08:00:00Z', ...C('2026-01-03T08:00:00Z') })];
+    F('6', { statut: 'a_valider', comptage: null }), F('7', { created_at: '2026-01-01T08:00:00Z', ...C('2026-01-03T08:00:00Z') }),
+    F('8', C('2026-11-20T08:00:00Z')) /* avant son arrivée : incohérent, écarté */];
   assert.deepEqual(delaiControlesPassesJours(l, MAINTENANT), { jours: 4, nb: 2 });
   assert.deepEqual(delaiControlesPassesJours([], MAINTENANT), { jours: null, nb: 0 });
   assert.deepEqual(delaiControlesPassesJours([F('1')], MAINTENANT), { jours: null, nb: 0, illisible: true });

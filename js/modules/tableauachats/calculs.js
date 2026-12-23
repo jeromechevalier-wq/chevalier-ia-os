@@ -87,7 +87,7 @@ const illisible = (l, cle) => l.length > 0 && l.every((f) => f[cle] === undefine
 export function delaiControlesPassesJours(l, maintenant = Date.now()) {
   if (illisible(l, 'comptage')) return { jours: null, nb: 0, illisible: true };
   return mediane(l.filter((f) => f.statut === 'acceptee' && f.comptage?.le && String(f.comptage.par ?? '').includes('@') && Date.parse(f.comptage.le) >= maintenant - 90 * 86400000)
-    .map((f) => (Date.parse(f.comptage.le) - Date.parse(f.created_at)) / 86400000).sort((a, b) => a - b));
+    .map((f) => (Date.parse(f.comptage.le) - Date.parse(f.created_at)) / 86400000).filter((j) => j >= 0) /* deux dates incohérentes ne font jamais un délai négatif */.sort((a, b) => a - b));
 }
 /** « Passées avec un point acquitté » : les FACTURES dont les contrôles sont passés ce mois-ci avec au moins un point acquitté en vigueur ; null si une des deux lectures manque. */
 export function pointAcquitteCeMois(l, t = aujourdhui()) {

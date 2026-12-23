@@ -1734,14 +1734,14 @@ async function capturerSansValidation(page, nom) { // seulement si CAPTURES_B2 e
 }
 const CASES_CONTROLES = () => {
   const acceptees = jeuTableauAchats(jour).v_td_factures.filter((f) => f.statut === 'acceptee');
-  const ceMois = `${jour(0).slice(0, 7)}-01T08:00:00Z`;
+  const ceMois = `${jour(0)}T23:59:00Z`; // aujourd'hui : après l'arrivée de toutes les factures du jeu
   return { acceptees, tables: {
     // La 1re compte depuis ce mois-ci (par une personne) avec DEUX points acquittés ; la 2e est passée toute seule (pas une personne) ; les autres sont anciennes.
     v_factures_comptage: acceptees.map((f, i) => ({ facture_id: f.facture_id, comptee: true, comptee_le: i < 2 ? ceMois : '2020-01-01T08:00:00Z', comptee_par: i === 1 ? 'robot' : 'personne@exemple.fr' })),
     v_factures_points_acquittes: [{ facture_id: acceptees[0].facture_id }, { facture_id: acceptees[0].facture_id }],
   } };
 };
-const carteTitree = (page, cle, titre) => panneau(page, cle).locator('.ta-carte, section, article').filter({ has: page.getByRole('heading', { name: titre, exact: true }) }).first();
+const carteTitree = (page, cle, titre) => panneau(page, cle).locator(`section[aria-label="${titre}"]`);
 
 test('TB-1 allumé : « Contrôles à passer », « Passées avec un point acquitté » (des factures), « Délai avant contrôles passés » (une personne), « Factures rejetées par mois » ; plus un mot de la validation', async ({ page }) => {
   const { tables } = CASES_CONTROLES();
@@ -1756,7 +1756,7 @@ test('TB-1 allumé : « Contrôles à passer », « Passées avec un point acqui
   const p = panneau(page, 'pilotage');
   for (const titre of ['Délai avant contrôles passés', 'Passées avec un point acquitté', 'Factures rejetées par mois', 'Factures par mois et par état']) await expect(p.getByRole('heading', { name: titre })).toHaveCount(1);
   await expect(carteTitree(page, 'pilotage', 'Passées avec un point acquitté')).toContainText('1facture de ce mois'); // deux points, UNE facture
-  await expect(carteTitree(page, 'pilotage', 'Délai avant contrôles passés')).toContainText('1 facture, sur 90 jours'); // celle passée toute seule n'est pas comptée
+  await expect(carteTitree(page, 'pilotage', 'Délai avant contrôles passés')).toContainText(/\d jours?1 facture, sur 90 jours/); // celle passée toute seule n'est pas comptée
   expect(await p.textContent()).not.toMatch(MOTS);
   await capturerSansValidation(page, 'TB-1-pilotage');
   await aller(page, 'dirigeant');
@@ -1772,6 +1772,7 @@ test('TB-2 allumé, comptage illisible : le délai et les points acquittés dise
   await poserBase(page, { sansValidation: true }); // les deux vues répondent 404 dans ce faux réseau
   await ouvrir(page);
   await aller(page, 'pilotage');
+  await capturerSansValidation(page, 'TB-2-illisible');
   for (const titre of ['Délai avant contrôles passés', 'Passées avec un point acquitté']) await expect(carteTitree(page, 'pilotage', titre).locator('[data-role="chiffre-manquant"]')).toHaveCount(1);
   await expect(panneau(page, 'pilotage')).toContainText('Factures rejetées par mois');
 });
