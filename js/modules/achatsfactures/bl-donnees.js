@@ -1,0 +1,42 @@
+// Rapprochement des bons de livraison, lot 1 (23/12/2026) : les lectures et les gestes de l'étape « Bons de livraison ». LECTURES par les vues de la migration 157, déjà ouvertes au
+// navigateur ; ÉCRITURES par les portes existantes (une personne, contrôlée par la base). Base sans 157 : { absente: true }, sans erreur (le bouton reste « à venir »).
+import { vueAbsente } from '../achatscommun/periode-base.js';
+
+export const VUE_COMPTE_BL = 'v_bl_facture';
+export const VUE_RAPPROCHEMENT = 'v_bl_rapprochement';
+export const VUE_BL_RECUS = 'v_bl_recus';
+export const COLONNES_COMPTE_BL = ['facture_id', 'cites', 'recus', 'raison', 'raison_texte'];
+export const COLONNES_RAPPROCHEMENT = ['sens', 'facture_id', 'bon_numero', 'bl_recu_id', 'bon_cite', 'fournisseur_bl', 'date_bon', 'recu_le', 'ordre_vu', 'geste_vu', 'numero_bl', 'raison', 'raison_texte',
+  'alerte', 'alerte_texte', 'autre_facture_id', 'autre_facture_numero'];
+export const COLONNES_BL_RECU = ['bl_recu_id', 'nom_fichier', 'type_mime', 'fichier_path', 'numero', 'fournisseur', 'date_bon', 'raison_texte', 'ordre_vu'];
+
+const valeur = (x) => (typeof x === 'function' ? x() : x);
+
+/** @param {{ client: object | (() => object), actions: object | (() => object) }} dep */
+export function creerDonneesBl({ client, actions }) {
+  async function lireTout(vue, options) {
+    const r = await valeur(client).lire(vue, options);
+    if (r.tronque) throw new Error(r.message || 'lecture coupée');
+    return r.lignes ?? [];
+  }
+  /** Les bons d'UNE facture : { absente, compte (null : facture rejetée, archivée ou d'essai), rangees }. */
+  async function lireBons(factureId) {
+    const filtres = [['facture_id', 'eq', factureId]];
+    try {
+      const [compte, rangees] = await Promise.all([
+        lireTout(VUE_COMPTE_BL, { colonnes: COLONNES_COMPTE_BL, filtres, tri: ['facture_id'] }),
+        lireTout(VUE_RAPPROCHEMENT, { colonnes: COLONNES_RAPPROCHEMENT, filtres, tri: ['bon_numero'] }),
+      ]);
+      return { absente: false, compte: compte[0] ?? null, rangees };
+    } catch (err) {
+      if (vueAbsente(err)) return { absente: true, compte: null, rangees: [] };
+      throw err;
+    }
+  }
+  /** Les BL reçus qui ne sont sur aucune facture. La base relit tous les bons : lent sur un gros espace, donc lu seulement au clic sur « Chercher… ». */
+  const lireSansFacture = () => lireTout(VUE_RAPPROCHEMENT, { colonnes: COLONNES_RAPPROCHEMENT, filtres: [['sens', 'eq', 'recu_sans_cite']], tri: ['recu_le', 'bl_recu_id'] });
+  /** Un BL reçu (son fichier, ce qui a été lu), ou null. */
+  const lireBl = async (id) => (await lireTout(VUE_BL_RECUS, { colonnes: COLONNES_BL_RECU, filtres: [['bl_recu_id', 'eq', id]], tri: ['bl_recu_id'] }))[0] ?? null;
+  const geste = (nom) => (corps) => valeur(actions).appelerActionMetier(nom, corps);
+  return { lireBons, lireSansFacture, lireBl, valider: geste('valider_lien_bl'), refuser: geste('refuser_lien_bl'), reprendre: geste('reprendre_lien_bl'), defaire: geste('defaire_lien_bl'), corrigerNumero: geste('corriger_numero_bl') };
+}
