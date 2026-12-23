@@ -54,7 +54,7 @@ export async function poserFauxReseau(page, options = {}) {
   await page.addInitScript(({ factures, chantiers, lignes, bons, vuesAbsentes, vuesEnPanne, endroits, reprises, agences, chantiersEnPanne, etatIa, reperes, propositions, propositionFacture, comptage, fiches, reglesIa, agencesPosees, agencesLues, liensIa }) => {
     // Ce qui est posé survit à un rechargement de la page (comme dans la base).
     const garde = JSON.parse(sessionStorage.getItem('af3b-endroits') ?? 'null');
-    const faux = { factures, chantiers, lignes, vuesAbsentes, vuesEnPanne, endroits: garde?.endroits ?? endroits ?? [], ordre: garde?.ordre ?? 100, reprises: reprises ?? {}, chantiersEnPanne };
+    const faux = { factures, chantiers, lignes, vuesAbsentes, vuesEnPanne, endroits: garde?.endroits ?? endroits ?? [], ordre: garde?.ordre ?? 100, agencePar: agencesPosees && typeof agencesPosees === 'object' ? agencesPosees : {}, reprises: reprises ?? {}, chantiersEnPanne };
     window.__faux = faux;
     window.__appels = [];
     const rep = (corps, statut = 200, entetes = {}) => new Response(JSON.stringify(corps), { status: statut, headers: { 'Content-Type': 'application/json', ...entetes } });
@@ -250,7 +250,7 @@ export async function poserFauxReseau(page, options = {}) {
         return rep({ ok: true, ancienne_agence_id: corps.ancienne_agence_id, agence_id: corps.agence_id, fournisseur_change: false });
       }
       // 175 (liste de choix unique) : seulement avec l'option `agencesPosees` ; sinon la vue et la porte sont absentes (base sans 175 : 404, l'agence part avec la facture).
-      // `window.__faux.refusAgence` = { code, message } : la porte refuse ; `faux.agencePar[<facture>]` : qui a posé l'agence.
+      // `window.__faux.refusAgence` = { code, message } : la porte refuse ; `faux.agencePar[<facture>]` : qui a posé l'agence (l'option peut être ce tableau : l'agence déjà posée au départ).
       // 177 : l'agence que la mémoire propose, seulement avec l'option `agencesLues` ({ <facture> : { texte_lu, agence_proposee_id, raison } }) ; sinon la vue est absente.
       if (agencesLues && u.pathname === '/rest/v1/v_agences_lues_factures') { const id = eq(u, 'facture_id'); return liste(agencesLues[id] ? [{ facture_id: id, ...agencesLues[id] }] : []); }
       if (agencesPosees && u.pathname === '/rest/v1/v_agences_posees') {
@@ -264,7 +264,7 @@ export async function poserFauxReseau(page, options = {}) {
         if ((f.etablissement_id ?? null) !== (corps.agence_vue ?? null)) return rep({ code: 'a_change', message: 'Cette facture vient de changer : recharge la page.' }, 409);
         f.etablissement_id = corps.agence_id;
         retenir(f.id, 'agence', 'facture', corps.agence_id);
-        faux.agencePar = { ...faux.agencePar, [f.id]: agencesPosees === true ? 'personne@exemple.test' : agencesPosees };
+        faux.agencePar = { ...faux.agencePar, [f.id]: typeof agencesPosees === 'string' ? agencesPosees : 'personne@exemple.test' };
         return rep({ ok: true, agence_id: corps.agence_id, deja: false });
       }
       if (agencesPosees && u.pathname === '/action/retirer_agence') {

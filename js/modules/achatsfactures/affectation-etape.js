@@ -38,7 +38,7 @@ import { lusParBon, luSurLaFacture } from './affectation-donnees.js';
 import { bonsDe, lectureQuiColle, titreBon } from './lignes-facture.js';
 import { euros, BULLES_FACTURE } from './logique.js';
 import { libelleChantier } from './agences.js';
-import { compteLecteur, compteRegleEtoile } from '../achatscommun/compte-lecteur.js';
+import { compteLecteur } from '../achatscommun/compte-lecteur.js';
 import { TEXTES_REPERES } from './reperes-facture.js';
 import { creerReglageIA, etiquetteEtat } from '../regles/etoile.js';
 import { creerEtoilesLiens } from '../regles/etoile-lien.js';
@@ -85,7 +85,7 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
     // Après chaque lecture ou enregistrement du réglage : l'étape se redessine (tant que le réglage n'est pas lu, rien n'est proposé : pas d'éclair de propositions en « sans IA »).
     surChangement: (mode) => { sansIa = mode === 'sans_ia'; redessiner(); } });
   // 178 : l'étoile de chaque texte lu. Un réglage changé change ce que la base propose : l'étape est relue.
-  const etoiles = creerEtoilesLiens({ regler: (id, mode, modeVu) => donnees().reglerModeLien(id, mode, modeVu), redessiner: () => redessiner(), lecture: () => lecture() || !compteRegleEtoile(),
+  const etoiles = creerEtoilesLiens({ regler: (id, mode, modeVu) => donnees().reglerModeLien(id, mode, modeVu), redessiner: () => redessiner(), lecture: () => lecture(),
     surChangement: () => (factureLue === null ? null : charger({ id: factureLue }, { silencieux: true })) });
   /** Le réglage par fournisseur ne parle que sur une base sans 178. */
   const iaEteinte = () => !etoiles.present() && sansIa;
@@ -648,8 +648,7 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
       tete.append(reglageIA.element);
     }
     /** Ce que la case montre (proposé, sinon choisi ici) et ce qui s'écrit dessous pour l'étoile. */
-    const sousLEtoile = (endroit, etatCase, proposition) => etoiles.sous(endroit, { valeurId: proposition?.mode === 'a_valider' ? proposition.chantier.id : etatCase.style === 'ici' ? etatCase.chantier_id ?? null : null,
-      aValider: proposition?.mode === 'a_valider', bloque: Boolean(bloque), deja: questions });
+    const sousLEtoile = (endroit, etatCase, proposition) => etoiles.sous(endroit, { valeurId: proposition?.mode === 'a_valider' ? proposition.chantier.id : etatCase.style === 'ici' ? etatCase.chantier_id ?? null : null, bloque: Boolean(bloque), deja: questions });
     // A10 : les propositions encore à valider de l'étape (bon, chantier, ordre vu), dans l'ordre des bons.
     const aValider = [];
     let nbBons = 0;

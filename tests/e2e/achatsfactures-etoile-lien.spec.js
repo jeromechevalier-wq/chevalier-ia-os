@@ -38,7 +38,7 @@ async function capturer(page, nom, cible) {
   }
 }
 
-// L'étoile se règle par le seul titulaire (comme au serveur) ; EL-E9 : une maison dont le titulaire est un autre compte.
+// Une étoile par lien, pour tout l'espace : tout compte la règle. EL-E9 : une maison dont le titulaire est un autre compte.
 const semerTitulaire = (titulaire) => semerFicheEmulateur({ projet: PROJET, hote: new URL(FIRESTORE).host, document: 'ecran', fiche: { ...ECRAN_PARCOURS, ...(titulaire ? {} : { comptes_jerome_seul: [CHARLES], modules: ['achatsfactures'] }) } });
 test.beforeEach(() => semerTitulaire(true));
 test.afterAll(() => semerTitulaire(true));
@@ -85,6 +85,31 @@ test('EL-E2 plus de réglage par fournisseur sur la fiche : ni ligne en tête de
   expect(await page.evaluate(() => window.__appels.filter((a) => a.chemin.startsWith('/action/regles_')).length)).toBe(0);
 });
 
+test('EL-E10 validées sans clic : bord plein, « validée automatiquement », étoile pleine, pas de coche ; la personne change le chantier et remet l’agence « À choisir »', async ({ page }) => {
+  const AUTO = 'robot:regles';
+  await ouvrir(page, { factures: factures().map((f) => ({ ...f, fournisseur_siren: SIREN, ...(f.id === 'af1' ? { etablissement_id: 'ag1' } : {}) })), agencesPosees: { af1: AUTO },
+    liensIa: liens({ mode_ia: 'auto' }, { lien_id: 'lien-ag', choix_id: 'ag1', mode_ia: 'auto' }),
+    endroits: ['8812', '8813'].map((n, i) => ({ facture_id: 'af1', question: 'ou', niveau: 'bon', bon_numero: n, ligne_id: null, ordre: i + 1, reponse: 'chantier', chantier_id: A, cree_par: AUTO, cree_le: '2026-12-23T10:00:00Z' })) });
+  await ouvrirEtape(page);
+  for (const ou of [zone(page), rang(page, '8812')]) {
+    await expect(ou).toContainText('validée automatiquement');
+    await expect(etoile(ou)).toHaveAttribute('data-aspect', 'pleine');
+    await expect(ou.locator('[data-action="valider-case"]')).toHaveCount(0);
+  }
+  await expect(caseBon(page, '8812')).toContainText('✨');
+  await expect(etape(page).locator('[data-role="question-auto"]')).toHaveCount(0);
+  await capturer(page, 'EL-E10-chantiers', etape(page));
+  await capturer(page, 'EL-E10-agence', zone(page));
+  await choisir(page, caseBon(page, '8812'), 'chantier B');
+  await expect(rang(page, '8812')).toContainText('validée par toi');
+  await expect(rang(page, '8813')).toContainText('validée automatiquement');
+  await expect(etoile(rang(page, '8812'))).toHaveAttribute('data-aspect', 'pleine'); // l'étoile et le lien ne changent pas seuls
+  await laCase(page).click();
+  await menu(page).locator('[data-role="entree-a_choisir"]').click();
+  await expect(laCase(page)).not.toContainText('Agence Nord');
+  expect(await reglages(page)).toEqual([]);
+});
+
 test('EL-E3 le menu : trois choix et leur phrase ; un choix s’enregistre pour ce texte, donc sur chaque bon qui le porte ; « sans IA » retire la proposition', async ({ page }) => {
   await ouvrir(page);
   await ouvrirEtape(page);
@@ -92,7 +117,7 @@ test('EL-E3 le menu : trois choix et leur phrase ; un choix s’enregistre pour 
   await expect(menu(page)).toContainText('Pour ce texte lu, l’IA…');
   await expect(menu(page).locator('[data-role="choix-etoile"]')).toHaveCount(3);
   await expect(menu(page).locator('[data-role="choix-etoile"] .etape-menu-libelle')).toHaveText([/Valider automatiquement/, /Valider moi-même/, /Ne pas utiliser l’IA/]);
-  await expect(menu(page).locator('[data-mode="auto"]')).toContainText('d’ici là, l’IA remplit et tu valides avec la coche');
+  await expect(menu(page).locator('[data-mode="auto"]')).toContainText('La prochaine fois, la case est remplie et validée sans toi.');
   await expect(menu(page).locator('[data-mode="manuel"]')).toHaveAttribute('aria-selected', 'true');
   await capturer(page, 'EL-E3-menu', rang(page, '8812'));
   await menu(page).locator('[data-mode="sans_ia"]').click();
@@ -103,8 +128,7 @@ test('EL-E3 le menu : trois choix et leur phrase ; un choix s’enregistre pour 
   await regler(page, rang(page, '8812'), 'auto');
   await expect(etoile(rang(page, '8812'))).toHaveAttribute('data-aspect', 'pleine');
   await expect(caseBon(page, '8812')).toContainText('✨');
-  await expect(rang(page, '8812').locator('[data-role="auto-bientot"]')).toBeVisible();
-  await expect(rang(page, '8812').locator('[data-action="valider-case"]')).toBeVisible(); // rien ne se valide seul
+  await expect(rang(page, '8812').locator('[data-action="valider-case"]')).toBeVisible(); // la facture déjà là reste à valider : « la prochaine fois »
   expect(await affectations(page)).toEqual([]);
 });
 
@@ -178,13 +202,14 @@ test('EL-E8 base sans 178 : l’écran d’avant (réglage par fournisseur), san
   await expect(etape(page).locator('.reglage-ia-ligne')).toBeVisible();
 });
 
-test('EL-E9 un compte qui n’est pas le titulaire : il voit chaque étoile, sans bouton ni question ; la coche marche', async ({ page }) => {
+test('EL-E9 un compte qui n’est pas le titulaire règle l’étoile et répond à la question, comme tout compte de l’espace', async ({ page }) => {
   await semerTitulaire(false);
   await ouvrir(page, { liensIa: liens({ validations_de_suite: 3 }) });
   await ouvrirEtape(page);
-  await expect(etoile(rang(page, '8812'))).toHaveAttribute('data-aspect', 'pointilles');
-  await expect(page.locator('[data-role="etoile-lien"] button, [data-role="question-auto"]')).toHaveCount(0);
   await rang(page, '8812').locator('[data-action="valider-case"]').click();
-  await expect(caseBon(page, '8812')).toHaveAttribute('data-style', 'ici');
-  expect(await reglages(page)).toEqual([]);
+  await etape(page).locator('[data-action="auto-oui"]').click();
+  await expect(etoile(rang(page, '8812'))).toHaveAttribute('data-aspect', 'pleine');
+  await regler(page, rang(page, '8812'), 'manuel');
+  await expect(etoile(rang(page, '8813'))).toHaveAttribute('data-aspect', 'pointilles');
+  expect((await reglages(page)).map((r) => [r.id, r.mode])).toEqual([['lien-arthur', 'auto'], ['lien-arthur', 'manuel']]);
 });

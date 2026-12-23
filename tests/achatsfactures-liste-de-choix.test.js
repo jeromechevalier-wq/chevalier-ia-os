@@ -49,7 +49,7 @@ describe('LC-3 et LC-4 un seul gabarit', () => {
     assert.equal((etape.match(/ouvrirListe\(zone/g) ?? []).length, 2, 'chantiers et catégories');
     assert.equal((fiche.match(/ouvrirListe\(zone/g) ?? []).length, 1);
   });
-  test('LC-4 les trois réglages sont dans le gabarit ; l’automatique est montré, grisé par un seul mot tant que le moteur n’existe pas', () => {
+  test('LC-4 les trois réglages sont dans le gabarit ; l’automatique reste grisé dans le réglage PAR FOURNISSEUR (le moteur de 178 marche par lien)', () => {
     assert.deepEqual(MODES_ETOILE.map((m) => m.mode), ['auto', 'manuel', 'sans_ia']);
     assert.equal(AUTO_DISPONIBLE, false);
     assert.ok(!/AUTO_DISPONIBLE|autoDisponible/.test(code('js/modules/achatsfactures/examiner.js') + code('js/modules/achatsfactures/affectation-etape.js')), 'aucun écran ne décide');
@@ -206,18 +206,18 @@ describe('177 la mémoire des propositions, côté porte', () => {
     assert.deepEqual(await servir(sans).executer(ECRAN, { ...POSER, agence_proposee: A1 }), { ok: true, agence_id: A2, deja: false });
     assert.equal(sans.appels[0][0], 'poser_agence_facture');
   });
-  test('MC-11 l’étoile d’un lien : le titulaire seul, à l’écran ; refus en français ; base sans 177 : « pas encore installé »', async () => {
+  test('MC-11 l’étoile d’un lien : tout compte de l’espace, à l’écran seulement ; refus en français ; base sans 177 : « pas encore installé »', async () => {
     const b = base177();
     assert.deepEqual(await servir(b).executer(TITULAIRE, CORPS), { ok: true, lien_id: L });
+    assert.deepEqual(await servir(base177()).executer(ECRAN, CORPS), { ok: true, lien_id: L }, 'pas seulement le titulaire');
     assert.deepEqual(b.appels[0], ['regler_mode_choix_ia', [L, 'sans_ia', 'manuel']]);
     const auto = base177(); // 178 : « automatique » part à la base, qui décide
     assert.deepEqual(await servir(auto).executer(TITULAIRE, { ...CORPS, mode: 'auto' }), { ok: true, lien_id: L });
     assert.deepEqual(auto.appels[0], ['regler_mode_choix_ia', [L, 'auto', 'manuel']]);
-    for (const [qui, code] of [[ECRAN, 'lien_ia_reserve'], [{ voie: 'n8n' }, null], [{ voie: 'assistant', email: 'titulaire@exemple.fr' }, null]]) {
+    for (const qui of [{ voie: 'n8n' }, { voie: 'assistant', email: 'titulaire@exemple.fr' }]) {
       const x = base177();
       const e = await refus(servir(x).executer(qui, CORPS));
       assert.equal(e?.statut, 403, JSON.stringify(qui));
-      if (code) assert.equal(e.code, code);
       assert.equal(x.appels.length, 0);
     }
     for (const [detail, statut] of [['a_change', 409], ['auto_indisponible', 409], ['nom_introuvable', 404]]) {

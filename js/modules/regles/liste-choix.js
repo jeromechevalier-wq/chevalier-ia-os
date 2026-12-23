@@ -49,7 +49,7 @@ export function caseChoix({ etat = null, style = STYLES[etat], texte, role, cle 
     dataset: { role, style, ...(cle === null ? {} : { cle }) }, onclick: () => (listeOuverte(zone) ? fermerListe() : surOuvrir(zone)) },
   [style === 'dessus' ? h('span', { class: 'etape-fleche', 'aria-hidden': 'true' }, '↳ ') : null, nom ? h('span', { class: 'sr-only' }, `${nom} : `) : null,
     h('span', { class: 'etape-case-texte', dataset: roleTexte ? { role: roleTexte } : {} }, NOTRE_ETOILE.includes(etat) ? [`${ETOILE} `, texte] : texte), h('span', { class: 'etape-chevron', 'aria-hidden': 'true' }, ' ▾')]));
-  const laCoche = coche && etat === 'propose' ? cocheValider({ desactive, ...coche }) : null;
+  const laCoche = coche && (etat === 'propose' || coche.toujours) ? cocheValider({ desactive, valeur: coche.valeur, enCours: coche.enCours, onclick: coche.onclick }) : null;
   if (etoile && typeof texte === 'string') zone.querySelector('.etape-case-texte')?.setAttribute('title', texte); // un nom trop long se lit au survol
   if (etoile) return h('span', { class: 'case-ia' }, zone, laCoche, etoile);
   return laCoche ? h('span', { class: 'case-et-coche' }, zone, laCoche) : zone;

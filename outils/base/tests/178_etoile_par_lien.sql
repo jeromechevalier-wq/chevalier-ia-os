@@ -1,4 +1,4 @@
--- 178 : L'ÉTOILE D'UN LIEN ET SA SUITE DE VALIDATIONS (suite de 177). Données INVENTÉES seulement, exemples à 100 €. Critères EL-B1 à EL-B7. Les aides sont celles du test 177.
+-- 178 : L'ÉTOILE D'UN LIEN ET SA SUITE DE VALIDATIONS (suite de 177). Données INVENTÉES seulement, exemples à 100 €. Critères EL-B1 à EL-B9. Les aides sont celles du test 177.
 -- Chaque geste est un ordre séparé quand la date du lien compte (now() est la même dans un bloc). Ces tests ne font PAS partie de la coche GitHub « Tests ».
 \ir aides.inc
 set lock_timeout = '20s';
@@ -221,12 +221,12 @@ select public.regler_mode_choix_ia(pg_temp.lien(pg_temp.id('E3'), 'chantier', 'b
 select pg_temp.egal(pg_temp.li(pg_temp.id('E3'), 'chantier', 'bon:BL-1'), 'X manuel 0 true', 'EL-B3 : la question ne revient pas tout de suite');
 select pg_temp.egal(pg_temp.cpt('Arthur'), 'chantier X 4/1 manuel', 'EL-B3 : les deux compteurs restent');
 
--- ------------------------------------------------------------------ EL-B4 : « auto » : retenu, il propose comme « manuel » et n'écrit rien ; le lien ne change jamais tout seul
+-- ------------------------------------------------------------------ EL-B4 : « auto » : retenu ; tant que la passe n'est pas venue, la case est proposée ; le lien ne change jamais tout seul
 select public.regler_mode_choix_ia(pg_temp.lien(pg_temp.id('E3'), 'chantier', 'bon:BL-1'), 'auto', 'manuel');
 select pg_temp.fa('E4', 'A', array['Arthur']);
 select pg_temp.egal(pg_temp.li(pg_temp.id('E4'), 'chantier', 'bon:BL-1'), 'X auto 0 true', 'EL-B4 : l''étoile pleine est retenue');
 select pg_temp.egal((select v.chantier_propose_id from public.v_chantiers_lus_bons v where v.facture_id = pg_temp.id('E4')), pg_temp.id('X'), 'EL-B4 : proposé');
-select pg_temp.egal((select count(*)::int from public.affectations_achats a where a.facture_id = pg_temp.id('E4')), 0, 'EL-B4 : rien n''est écrit sans une personne');
+select pg_temp.egal((select count(*)::int from public.affectations_achats a where a.facture_id = pg_temp.id('E4')), 0, 'EL-B4 : rien n''est écrit avant la passe');
 select pg_temp.aff(pg_temp.id('E4'), 'bon', 'BL-1', 'chantier', pg_temp.id('Y'));
 select pg_temp.egal(pg_temp.li(pg_temp.id('E4'), 'chantier', 'bon:BL-1'), 'X auto 0 true', 'EL-B4 : un autre choix ne change ni le lien ni son étoile');
 select pg_temp.egal(pg_temp.detail_de(format('select public.regler_mode_choix_ia(%L, %L, %L)', pg_temp.lien(pg_temp.id('E4'), 'chantier', 'bon:BL-1'), 'sans_ia', 'manuel')), 'a_change', 'EL-B4 : réglage vu périmé');
@@ -249,12 +249,119 @@ select public.regler_mode_choix_ia(pg_temp.lien(pg_temp.id('E53'), 'agence', 'fa
 select pg_temp.egal(pg_temp.propa(pg_temp.fd('E6', 'A', '{"code_postal": "04100", "ville": "Valmoran"}')), 'depot -:sans_ia', 'EL-B5 : étoile éteinte : rien de proposé');
 select pg_temp.egal(pg_temp.li(pg_temp.id('E6'), 'agence', 'facture'), 'AGA sans_ia 3 true', 'EL-B5 : la fiche voit l''étoile éteinte');
 
--- ------------------------------------------------------------------ EL-B6 : le réglage par fournisseur ne parle plus ; droits ; autre espace
-select pg_temp.egal(public.case_sans_ia('chantier', pg_temp.id('FA')) or public.case_sans_ia('agence', pg_temp.id('FA')), false, 'EL-B6 : l''étoile est portée par le lien');
+-- ------------------------------------------------------------------ EL-B8 : le MOTEUR
+-- passe() : le passage de la routine, sous la voie et la personne du robot des règles ; rend « cases/factures/erreurs ».
+create or replace function pg_temp.passe() returns text language plpgsql as $$
+declare v_role text := current_user; r jsonb;
+begin
+  set role porte;
+  perform pg_temp.devant('espace-a', 'robot:regles', 'robot:regles');
+  r := public.valider_choix_auto(100);
+  execute format('set role %I', v_role);
+  perform pg_temp.devant('espace-a', 'alice@exemple.test');
+  return (r ->> 'cases') || '/' || (r ->> 'factures') || '/' || (r ->> 'erreurs');
+end $$;
+-- ou(facture, niveau, bon) : « chantier réponse auteur voie » de la réponse courante.
+create or replace function pg_temp.ou(p_f uuid, p_niveau text, p_bon text) returns text language sql as $$
+  select concat_ws(' ', (select split_part(p.nom, '/', 2) from p178 p where p.id = e.chantier_id), e.reponse, e.cree_par, e.par_ou) from public.v_affectation_endroits e
+   where e.facture_id = p_f and e.question = 'ou' and e.niveau = p_niveau and e.bon_numero is not distinct from p_bon
+$$;
+create or replace function pg_temp.agence(p_f uuid) returns text language sql as $$
+  select coalesce((select split_part(p.nom, '/', 2) from p178 p where p.id = i.etablissement_id and p.nom like '%/AG%'), '-') || ' ' || coalesce((select v.pose_par from public.v_agences_posees v where v.facture_id = i.id), '-')
+    from public.factures_identite i where i.id = p_f
+$$;
+create or replace function pg_temp.cle(p_f uuid, p_case text, p_endroit text, p_mode text) returns void language sql as $$
+  select public.regler_mode_choix_ia(v.lien_id, p_mode, v.mode_ia) from public.v_liens_ia_facture v where v.facture_id = p_f and v.case_code = p_case and v.endroit = p_endroit
+$$;
+select pg_temp.egal(pg_temp.passe(), '0/0/0', 'EL-B8 : E4 a déjà le choix d''une personne ; E1 à E3, arrivées avant l''étoile, ne bougent pas');
+select pg_temp.egal(pg_temp.ou(pg_temp.id('E4'), 'bon', 'BL-1'), 'Y chantier alice@exemple.test ecran', 'EL-B8 : le choix d''une personne reste');
+-- Un bon, puis sa trace, et rien d'appris ni de compté.
+select pg_temp.fa('M1', 'A', array['Arthur', 'Inconnu', 'DEPOT']);
+create temp table avant_passe as select (select count(*) from public.choix_ia_verdicts) as v, (select count(*) from public.noms_chantiers_lus) as n;
+grant select on avant_passe to public;
+select pg_temp.egal(pg_temp.passe(), '1/1/0', 'EL-B8 : une seule case remplie');
+select pg_temp.egal(pg_temp.ou(pg_temp.id('M1'), 'bon', 'BL-1'), 'X chantier robot:regles robot:regles', 'EL-B8 : posé sans clic, au nom de l''automatique');
+select pg_temp.egal(pg_temp.ou(pg_temp.id('M1'), 'bon', 'BL-2'), null::text, 'EL-B8 : texte sans lien : rien');
+select pg_temp.egal((select count(*)::int from public.v_affectation_lignes v where v.facture_id = pg_temp.id('M1') and v.chantier_id = pg_temp.id('X') and v.ou_vient_de = 'bon'), 1, 'EL-B8 : la ligne du bon suit');
+select pg_temp.egal((select count(*)::int from public.journal_modifications j where j.table_nom = 'factures' and j.enregistrement_id = pg_temp.id('M1') and j.qui = 'robot:regles' and j.apres ->> 'automatique' = 'true' and j.apres ->> 'texte_lu' = 'Arthur'), 1, 'EL-B8 : au journal');
+select pg_temp.egal((select a.v = (select count(*) from public.choix_ia_verdicts) and a.n = (select count(*) from public.noms_chantiers_lus) from avant_passe a), true, 'EL-B8 : rien d''appris, rien de compté');
+select pg_temp.egal(pg_temp.passe(), '0/0/0', 'EL-B8 : rejouable');
+-- Défaire : la personne remet le bon « Comme au-dessus » ; l'automatique n'y revient jamais.
+select pg_temp.aff(pg_temp.id('M1'), 'bon', 'BL-1', 'comme_au_dessus');
+select pg_temp.egal(pg_temp.passe(), '0/0/0', 'EL-B8 : défait par une personne : jamais reposé');
+select pg_temp.egal(pg_temp.ou(pg_temp.id('M1'), 'bon', 'BL-1'), 'comme_au_dessus alice@exemple.test ecran', 'EL-B8 : le geste de la personne reste');
+-- Une personne a déjà répondu : pour toute la facture (même « À choisir »), pour une ligne du bon, ou par le chantier relié. Facture rejetée, archivée.
+select pg_temp.fa('M2', 'A', array['Arthur']);
+select pg_temp.aff(pg_temp.id('M2'), 'facture', null, 'aucun');
+select pg_temp.fa('M3', 'A', array['Arthur']);
+select pg_temp.aff(pg_temp.id('M3'), 'facture', null, 'aucun');
+select pg_temp.aff(pg_temp.id('M3'), 'facture', null, 'a_choisir');
+select pg_temp.fa('M4', 'A', array['Arthur']);
+select public.affecter_facture(pg_temp.id('M4'), 'ou', 'ligne', null, (select l.id from public.lignes_facture_detail l where l.facture_id = pg_temp.id('M4')), 1, 'stock', null, null, null, null, null, 'alice@exemple.test');
+select pg_temp.fa('M5', 'A', array['Arthur']);
+select public.rejeter_facture(pg_temp.id('M5'), 'erreur', 'Pièce de travers', null, 'a_valider', 'alice@exemple.test');
+select pg_temp.egal(pg_temp.passe(), '0/0/0', 'EL-B8 : choix d''une personne ou pièce rejetée : rien');
+select pg_temp.egal((select count(*)::int from public.affectations_achats a where a.facture_id = pg_temp.id('M5')), 0, 'EL-B8 : rien sur une pièce rejetée');
+-- Toute la facture (nom lu en tête) : la réponse, et le chantier de la facture qui suit (167 si elle est là).
+select pg_temp.ft('M6', 'A', 'Arthur');
+select pg_temp.egal(pg_temp.passe(), '1/1/0', 'EL-B8 : le nom lu en tête');
+select pg_temp.egal(pg_temp.ou(pg_temp.id('M6'), 'facture', null), 'X chantier robot:regles robot:regles', 'EL-B8 : toute la facture');
+-- Étoile rendue « moi-même », puis chantier fermé : plus rien.
+select pg_temp.cle(pg_temp.id('M6'), 'chantier', 'facture', 'manuel');
+select pg_temp.fa('M7', 'A', array['Arthur']);
+select pg_temp.egal(pg_temp.passe(), '0/0/0', 'EL-B8 : étoile « moi-même » : rien');
+select pg_temp.cle(pg_temp.id('M7'), 'chantier', 'bon:BL-1', 'auto');
+select pg_temp.egal(pg_temp.passe(), '0/0/0', 'EL-B8 : M7 est arrivée avant l''étoile : elle reste proposée');
+select pg_temp.fa('M8', 'A', array['Arthur']);
+select pg_temp.hors('chantiers', format('update public.chantiers set statut = ''termine'' where id = %L', pg_temp.id('X')));
+select pg_temp.egal(pg_temp.passe(), '0/0/0', 'EL-B8 : chantier terminé : rien');
+select pg_temp.hors('chantiers', format('update public.chantiers set statut = ''en_cours'' where id = %L', pg_temp.id('X')));
+-- « Sans IA » réglé chez ce fournisseur par l'ancien cadre (088) : il repasse en « manuel » comme tout le monde ; proposé, et l'étoile du lien décide.
+insert into public.reglages_ia (module, case_code, cible_type, cible_cle, mode) values ('achatsfactures', 'chantier', 'fournisseur', pg_temp.id('FA')::text, 'sans_ia');
+select pg_temp.egal(public.case_sans_ia('chantier', pg_temp.id('FA')), false, 'EL-B6 : l''étoile est portée par le lien');
+select pg_temp.egal((select v.chantier_propose_id from public.v_chantiers_lus_bons v where v.facture_id = pg_temp.id('M8')), pg_temp.id('X'), 'EL-B6 : proposé malgré l''ancien réglage');
+select pg_temp.egal(pg_temp.passe(), '1/1/0', 'EL-B8 : le chantier rouvert et l''étoile automatique : rempli');
+-- L'étoile est UNE pour tout l'espace : un autre compte la change, et cela vaut pour tous.
+select pg_temp.devant('espace-a', 'carole@exemple.test');
+select pg_temp.cle(pg_temp.id('M8'), 'chantier', 'bon:BL-1', 'manuel');
+select pg_temp.devant('espace-a', 'alice@exemple.test');
+select pg_temp.fa('M9', 'A', array['Arthur']);
+select pg_temp.egal(pg_temp.li(pg_temp.id('M9'), 'chantier', 'bon:BL-1') || ' ' || pg_temp.passe(), 'X manuel 0 true 0/0/0', 'EL-B8 : le réglage d''un autre compte vaut pour tous');
+
+-- ------------------------------------------------------------------ EL-B9 : le moteur et l'agence ; qui peut l'appeler
+select pg_temp.cle(pg_temp.id('E53'), 'agence', 'facture', 'auto');
+select pg_temp.egal(pg_temp.passe(), '0/0/0', 'EL-B9 : E6 est arrivée avant l''étoile');
+select pg_temp.fd('N1', 'A', '{"code_postal": "04100", "ville": "Valmoran"}');
+select pg_temp.fd('N2', 'A', '{"code_postal": "04100", "ville": "Valmoran"}');
+select pg_temp.fd('N3', 'A', '{"code_postal": "04100", "ville": "Valmoran"}');
+select public.rejeter_facture(pg_temp.id('N3'), 'erreur', 'Pièce de travers', null, 'a_valider', 'alice@exemple.test');
+select pg_temp.egal(pg_temp.passe(), '2/2/0', 'EL-B9 : deux agences posées, pas celle de la pièce rejetée');
+select pg_temp.egal(pg_temp.agence(pg_temp.id('N1')) || ' / ' || pg_temp.agence(pg_temp.id('N3')), 'AGA robot:regles / - -', 'EL-B9 : l''auteur est l''automatique');
+select pg_temp.egal((select public.statut_de_facture(pg_temp.id('N1'))::text), 'a_valider', 'EL-B9 : la facture n''est pas validée pour autant');
+select pg_temp.egal(pg_temp.li(pg_temp.id('N1'), 'agence', 'facture'), 'AGA auto 3 true', 'EL-B9 : la suite ne bouge pas');
+select public.poser_agence_facture(pg_temp.id('N1'), pg_temp.id('AGA'), null, 'alice@exemple.test');
+select pg_temp.egal(pg_temp.passe() || ' ' || pg_temp.agence(pg_temp.id('N1')), '0/0/0 - -', 'EL-B9 : retirée par une personne : jamais reposée');
+select public.poser_agence_facture(pg_temp.id('N2'), pg_temp.id('AGA'), pg_temp.id('AG2'), 'alice@exemple.test');
+select pg_temp.egal(pg_temp.passe() || ' ' || pg_temp.agence(pg_temp.id('N2')), '0/0/0 AG2 alice@exemple.test', 'EL-B9 : remplacée par une personne : son choix reste');
+select pg_temp.egal(pg_temp.li(pg_temp.id('N2'), 'agence', 'facture'), 'AGA auto 0 true', 'EL-B9 : « autre choix » compté ; le lien et l''étoile ne bougent pas');
+-- Seulement le robot des règles, par sa voie ; une écriture directe d'une réponse au nom de l'automatique reste fermée.
+select pg_temp.egal(pg_temp.detail_de('select public.valider_choix_auto(10)'), 'voie_refusee', 'EL-B9 : pas une personne');
+select pg_temp.egal(pg_temp.detail_de(format('select public.valider_choix_auto_facture(%L)', pg_temp.id('N1'))), 'voie_refusee', 'EL-B9 : pas une personne (une facture)');
+select pg_temp.devant('espace-a', 'robot:regles', 'robot:regles');
+select pg_temp.egal(pg_temp.detail_de(format('insert into public.affectations_achats (facture_id, question, niveau, reponse) values (%L, ''ou'', ''facture'', ''stock'')', pg_temp.id('N1'))), 'affectation_hors_fonction', 'EL-B9 : pas d''écriture directe');
+select set_config('app.choix_auto', '1', false);
+select pg_temp.egal(pg_temp.detail_de(format('insert into public.affectations_achats (facture_id, question, niveau, reponse) values (%L, ''ou'', ''facture'', ''stock'')', pg_temp.id('N1'))), 'affectation_hors_fonction', 'EL-B9 : un chantier seulement');
+select pg_temp.egal(pg_temp.detail_de(format('select public.regler_mode_choix_ia(%L, ''manuel'', ''auto'')', pg_temp.lien(pg_temp.id('N1'), 'agence', 'facture'))), 'voie_refusee', 'EL-B9 : le robot ne règle aucune étoile');
+select set_config('app.choix_auto', '', false);
+select pg_temp.devant('espace-a', 'alice@exemple.test');
+select pg_temp.cle(pg_temp.id('N1'), 'agence', 'facture', 'sans_ia');
+
+-- ------------------------------------------------------------------ EL-B6 : droits ; autre espace
 do $$ declare r text; begin
   perform pg_temp.egal(has_table_privilege('porte', 'public.v_liens_ia_facture', 'select') and has_column_privilege('porte', 'public.noms_chantiers_lus', 'suite_depuis', 'update'), true, 'EL-B6 : la porte');
   foreach r in array array['robot_reflets', 'indicateurs', 'robot_courrier', 'robot_lecture'] loop
-    perform pg_temp.egal(has_table_privilege(r, 'public.v_liens_ia_facture', 'select') or has_function_privilege(r, 'public.regler_mode_choix_ia(uuid, text, text)', 'execute'), false, 'EL-B6 : ' || r || ' : rien');
+    perform pg_temp.egal(has_table_privilege(r, 'public.v_liens_ia_facture', 'select') or has_function_privilege(r, 'public.regler_mode_choix_ia(uuid, text, text)', 'execute')
+      or has_function_privilege(r, 'public.valider_choix_auto(integer)', 'execute') or has_function_privilege(r, 'public.valider_choix_auto_facture(uuid)', 'execute'), false, 'EL-B6 : ' || r || ' : rien');
   end loop;
 end $$;
 select pg_temp.devant('espace-b', 'bob@exemple.test');
@@ -272,6 +379,7 @@ set role porte;
 select pg_temp.devant('espace-a', 'alice@exemple.test');
 select pg_temp.egal(has_table_privilege('porte', 'public.v_liens_ia_facture', 'select'), false, 'EL-B7 : la fiche se replie');
 select pg_temp.egal(pg_temp.detail_de(format('select public.regler_mode_choix_ia(%L, %L, %L)', (select a.id from avant178 a where a.mode_ia = 'sans_ia' limit 1), 'auto', 'sans_ia')), 'auto_indisponible', 'EL-B7 : 177 seule refuse « auto »');
+select pg_temp.egal(has_function_privilege('porte', 'public.valider_choix_auto(integer)', 'execute'), false, 'EL-B7 : le moteur est arrêté');
 reset role;
 select pg_temp.entrer('espace-a', 'migration');
 \ir ../migrations/178_etoile_par_lien.sql

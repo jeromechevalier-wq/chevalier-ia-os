@@ -57,7 +57,7 @@ import { creerCorrections } from './corrections.js';
 import { creerGestesDoublon } from './doublon-gestes.js';
 import { creerHistoriqueFacture } from './historique-facture.js';
 import { creerContactLu } from './contact-lu-vue.js';
-import { compteLecteur, compteRegleEtoile } from '../achatscommun/compte-lecteur.js';
+import { compteLecteur } from '../achatscommun/compte-lecteur.js';
 import { lireContactsFournisseur } from '../achatscommun/negociation-fournisseur-donnees.js';
 import { creerGestesNegociation } from '../achatscommun/negociation-fournisseur-gestes.js';
 import { dessinIban, messageRefusIban } from './iban-reconnu.js';
@@ -1103,7 +1103,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   // 178 (23/12/2026) : l'étoile du texte qui désigne l'agence, à droite de la case ; elle remplace le réglage par fournisseur dès que la base la porte. Changée : la fiche est relue
   // (ce que la base propose a pu changer).
   let etoileAgenceDe = null; // la facture dont l'étoile est montrée : une autre facture oublie le choix en attente
-  const etoileAgence = creerEtoilesLiens({ regler: (id, mode, modeVu) => donnees().reglerModeLien(id, mode, modeVu), redessiner: () => { if (vivant && lecture === 'ok' && d) rendre(); }, lecture: () => !compteRegleEtoile(),
+  const etoileAgence = creerEtoilesLiens({ regler: (id, mode, modeVu) => donnees().reglerModeLien(id, mode, modeVu), redessiner: () => { if (vivant && lecture === 'ok' && d) rendre(); }, lecture: () => compteLecteur(),
     surChangement: () => { rapide.jeter(); return vivant && lecture === 'ok' && d ? charger(true) : null; } });
   const agenceEteinte = () => (etoileAgence.present() ? etoileAgence.eteinte('facture') : agenceSansIa);
   /** L'agence vient d'être enregistrée : le lien né de ce choix prend l'étoile choisie avant. */
@@ -1310,7 +1310,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     }
     const etoile = parLien ? etoileAgence.etoile('facture', { bloque: occupe }) : null;
     /** Sous la case : « rien de lu sur la facture », le choix en attente, la question. */
-    const sousLEtoile = (valeurId, aValider = false) => etoileAgence.sous('facture', { valeurId, aValider });
+    const sousLEtoile = (valeurId) => etoileAgence.sous('facture', { valeurId });
     const message = agenceMessage ? h('p', { class: 'erreur', role: 'alert', dataset: { erreur: 'agence' } }, agenceMessage) : null;
     const avis = (texte) => h('p', { class: 'corr-avertissement-compte', role: 'note', dataset: { role: 'agence-nom-different' } }, icone('triangle-alert', { taille: 16 }), ' ', texte);
     const auteur = auteurDeLAgence(f, d.agencePosee);
@@ -1332,9 +1332,11 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     }
     const proposee = agenceProposee() ? montree : null;
     const etat = etatDeChoix({ valeur: proposee ? null : montree, auteur, proposition: proposee });
+    // Agence posée par l'automatique, contrôles passés, « plus de validation » allumé : faire compter la facture reste le geste d'une personne (145) ; la coche le porte.
+    const aCompter = etat === 'auto' && allume() && !pasEncore();
     const laCase = caseChoix({ etat, texte: montree?.libelle ?? T.aChoisir, role: 'case-agence', roleTexte: 'agence-facture', nom: T.agence, desactive: occupe || lecteur, enCours: agenceEnCours,
       surOuvrir: (zone) => ouvrirListeAgences(zone, { choisir: (a) => validerAgence(a), aChoisir: agenceVidable() ? () => remettreAgenceAChoisir() : null, proposee, actuelle: proposee ? null : montree?.id ?? null }),
-      coche: proposee && !lecteur ? { valeur: proposee.libelle, desactive: occupe, enCours: agenceEnCours, onclick: () => validerAgence(proposee) } : null, etoile });
+      coche: (proposee || aCompter) && !lecteur ? { valeur: montree.libelle, toujours: aCompter, desactive: occupe, enCours: agenceEnCours, onclick: () => validerAgence(montree) } : null, etoile });
     const a = montree ? d.agences.find((x) => x.id === montree.id) : null;
     const nomDifferent = allume() && a ? alerteNomFournisseur(f.fournisseur, a.fournisseur?.nom) : null; // avertissement seulement : il ne bloque pas
     const S = TEXTES_SANS_VALIDATION;
@@ -1344,7 +1346,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     // Validée, mais l'auteur ne se lit pas (vue absente ou en panne) : rien n'est dit, plutôt qu'un auteur inventé.
     const sous = etat === 'propose' || (!agenceLocale && etat !== 'a_choisir' && auteur) ? sousCase(etat, { auteur, moi }) : null;
     remplir(zoneCaseAgence, titre, h('div', { class: 'case-agence-ligne' }, laCase, montree ? null : iconeInfo(allume() ? S.sansAgence : BULLE_AGENCE_MANQUANTE, T.agence)), sous,
-      aide ? h('p', { class: 'aide', dataset: { role: aide.role } }, aide.texte) : null, sousLEtoile(montree?.id ?? null, Boolean(proposee)), nomDifferent ? avis(S.nomDifferent) : null, message);
+      aide ? h('p', { class: 'aide', dataset: { role: aide.role } }, aide.texte) : null, sousLEtoile(montree?.id ?? null), nomDifferent ? avis(S.nomDifferent) : null, message);
   }
   /** Une autre agence choisie sur une facture qui compte : la porte `changer_agence` (143), puis la fiche relue et la fenêtre « Agence changée. » (8 s). Refusée : la phrase sous la case. */
   async function changerLAgence(choix) {
