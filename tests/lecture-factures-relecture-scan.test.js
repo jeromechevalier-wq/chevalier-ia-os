@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import { pdf, xmlFacturX } from './_pdf-essai.js';
 import { lireFacture, ErreurIaTransitoire } from '../functions/src/base/lecture-factures/moteur.js';
 import { REGLES_FOURNISSEURS } from '../functions/src/base/lecture-factures/fournisseurs/index.js';
-import { relireParCode, scanRelisible, empreinteLecture, empreinteEssai, garderTauxRanges, deciderRelecture, SQL_CADRES_DES_LIGNES, SQL_CORRECTIONS_EN_VIGUEUR, sommeExacte, avancementEnPourcentage, RAISONS_CODE, RAISONS_SCAN, RAISONS_SANS_APPEL, RAISONS_EN_FRANCAIS, SIGNALEMENTS_CODE } from '../functions/src/base/relecture-facture.js';
+import { relireParCode, scanRelisible, empreinteLecture, empreinteEssai, garderTauxRanges, garderEcoTaxes, ecoTaxesReunies, lignesInterimAGarder, deciderRelecture, SQL_CADRES_DES_LIGNES, SQL_CORRECTIONS_EN_VIGUEUR, sommeExacte, avancementEnPourcentage, RAISONS_CODE, RAISONS_SCAN, RAISONS_SANS_APPEL, RAISONS_EN_FRANCAIS, SIGNALEMENTS_CODE } from '../functions/src/base/relecture-facture.js';
 import {
   relireScansLot, iaPourScan, modeDemande, empreintesEssai, essaiCouvreScans, texteRapportScans, noterCoutScan, ROBOT_SCANS, WORKFLOW_SCAN, SQL_DEPENSE_SCANS, SQL_MOYENNE_SCANS, SQL_COUT_SCAN,
   LOT_SCANS_MAX, PLAFOND_TOTAL_SCANS_EUR, COUT_INCONNU_EUR, LOT_TOUS_MAX, PLAFOND_TOTAL_TOUS_EUR, SQL_SCANS_CANDIDATS, partDe, dejaVuesEssai, aEcrireEssai,
@@ -303,6 +303,110 @@ describe('TT : le taux de TVA déjà rangé d\'une ligne que la relecture rend s
     assert.deepEqual(g([lue('Taxe éco', 10), lue('Taxe éco', 10)], [T, T]), [[20, 20], [1, 2]], 'doubles au même taux');
     assert.deepEqual(g([lue('Taxe éco', 10, { taux_tva: 10 }), lue('Taxe éco', 10)], [T, T]), [[10, null], []], 'une jumelle relue à un autre taux : doute, rien de gardé');
     assert.deepEqual(g([lue('Taxe éco', 10, { taux_tva: 20 }), lue('Taxe éco', 10)], [T, T]), [[20, 20], [2]], 'une jumelle relue au même taux');
+  });
+});
+
+describe('GR : ce qui est déjà rangé et que la relecture ne rend pas (factures inventées)', () => {
+  const TOUS = { tousFournisseurs: true };
+  const AUTRE = '123456782';
+  const sans = (lignes, plus = {}) => FACTURE({ lignes, affiche: AFFICHE({}, { fournisseur: { siren: AUTRE } }), ...plus });
+  const lu = (lignes) => ({ ...LU({ lignes }), siret: `${AUTRE}00011`, siren: AUTRE });
+  const copie = (v) => JSON.parse(JSON.stringify(v));
+
+  // ---- (1) la taxe dont le nom change
+  const T = (plus = {}) => range(3, 'Taxe affectée (taux 0,33 %)', 10, plus);
+  const relue = (designation, plus = {}) => range(3, designation, 10, { taux_tva: null, ...plus });
+  const taux = (lignes, rangees) => garderTauxRanges(lignes, rangees).lignes.map((l) => l.taux_tva);
+  test('GR-1 une taxe dont l\'IA change le nom se reconnaît à son montant : son taux est gardé, son nouveau nom reste', async () => {
+    const { r, w } = await pourDeBon(() => FACTURE({ lignes: [...RANGEES().slice(0, 2), T()] }), [0, 1].map(() => autreLigne(2, { designation: 'Montant taxe affectée', taux_tva: null })));
+    assert.deepEqual([r.resultat, r.ecrit], ['lignes_remplacees', true], JSON.stringify(r));
+    const l = w.ecritures.remplacements[0].lignes[2];
+    assert.deepEqual([l.designation, l.taux_tva, w.ecritures.scans[0].ajout.relecture.taux_tva_gardes], ['Montant taxe affectée', 20, [3]]);
+  });
+  test('GR-1 dans le doute, aucun taux : autre taxe, pas une taxe, chiffre de plus, montant porté deux fois ou nul, quantité changée, taux de la taxe rangé à la place de celui de la TVA', () => {
+    assert.deepEqual(taux([relue('Montant taxe affectée')], [T()]), [20]);
+    for (const [nom, l, r] of [
+      ['autre taxe', [relue('Taxe sur les emballages')], [T()]], ['pas une taxe', [relue('Montant affectée')], [T()]], ['frais', [relue('Frais de dossier')], [range(3, 'Frais fixes', 10)]],
+      ['chiffre de plus', [relue('Taxe affectée 2')], [T()]], ['un centime', [relue('Montant taxe affectée', { montant_ht: 10.01 })], [T()]], ['nul', [relue('Montant taxe affectée', { montant_ht: 0 })], [T({ montant_ht: 0 })]],
+      ['deux après', [relue('Montant taxe affectée'), relue('Vis')], [T()]], ['deux avant', [relue('Montant taxe affectée')], [T(), range(4, 'Vis', 10)]], ['quantité changée', [relue('Montant taxe affectée', { quantite: 2 })], [T({ quantite: 1 })]],
+      ['0,33 % rangé comme TVA', [relue('Montant taxe affectée')], [T({ taux_tva: 0.33 })]],
+    ]) assert.deepEqual(taux(l, r), l.map(() => null), nom);
+  });
+
+  // ---- (2) l'intérim
+  const INT = (n, plus = {}) => range(n, ...[['MARTIN PAUL - Semaine 2026.10 - Hrs normales (02-06/03)', 100, { quantite: 5, unite: 'heure', prix_unitaire_ht: 20 }], ['MARTIN PAUL - Semaine 2026.10 - Grand déplacement repas midi', 20, { quantite: 2, unite: 'repas', prix_unitaire_ht: 10 }],
+    ['MARTIN PAUL - Semaine 2026.11 - Intempérie', 10, { quantite: 1, prix_unitaire_ht: 10 }]][n - 1].map((v) => (v && typeof v === 'object' ? { reference_fournisseur: 'Ctr:77', taux_tva: null, ...v, ...plus } : v)));
+  const rangeesInt = () => [INT(1), INT(2), INT(3)];
+  const docInt = (changer = () => {}) => {
+    const d = { lignes: [range(1, 'Hrs normales (02-06/03)', 100, { quantite: 5, unite: 'h', prix_unitaire_ht: 20, taux_tva: null }), range(2, 'Grand déplacement repas midi', 20, { quantite: 2, prix_unitaire_ht: 10, taux_tva: null }), range(3, 'Intempérie Le 09/03/2026', 10, { quantite: 1, prix_unitaire_ht: 10, taux_tva: null })],
+      scan: { extraction: { bons: [{ type: 'INT', numero: '2026.10 MARTIN PAUL', contrat: '77', premiere_ligne: 1, derniere_ligne: 2 }, { type: 'INT', numero: '2026.11 MARTIN PAUL', contrat: null, premiere_ligne: 3, derniere_ligne: 3 }] } } };
+    changer(d);
+    return d;
+  };
+  test('GR-2 intérim : contrat et unités pas rendus ; les lignes rangées restent telles quelles, la facture reçoit seulement ses blocs, sans perdre un article', async () => {
+    const SIREN_INT = REGLES_FOURNISSEURS.find((x) => x.id === 'interim').sirens[0];
+    const lignes = docInt().lignes.map((l, i) => ({ designation: l.designation, quantite: l.quantite, unite: l.unite, prix_unitaire_ht: l.prix_unitaire_ht, total_ht: l.montant_ht, groupe: i < 2 ? 1 : 2 }));
+    const lue = { ...LU({ lignes }), siret: `${SIREN_INT}00011`, siren: SIREN_INT, blocs: [{ interimaire: 'MARTIN PAUL', semaine: '2026.10', contrat: '77', heures: 5, total_ht: 120 }, { interimaire: 'MARTIN PAUL', semaine: '2026.11', contrat: '77', heures: 0, total_ht: 10 }] };
+    const faire = () => FACTURE({ lignes: rangeesInt(), affiche: AFFICHE({}, { fournisseur: { siren: SIREN_INT } }), liens: [1, 2, 3].map((n) => ({ id: `ligne-${n}`, travaille: true, reporte: false })) });
+    const { essai, r, w, client } = await pourDeBon(faire, [lue, lue], TOUS);
+    assert.deepEqual([essai.r.resultat, r.resultat, r.ecrit, client.vus.length], ['completee', 'completee', true, 0], JSON.stringify(essai.r));
+    assert.equal(w.ecritures.remplacements.length, 0, 'aucune ligne touchée');
+    const { ajout } = w.ecritures.scans[0];
+    assert.deepEqual(ajout.bons.map((b) => [b.type, b.contrat, b.premiere_ligne, b.derniere_ligne]), [['INT', '77', 1, 2], ['INT', '77', 3, 3]]);
+    assert.equal(ajout.relecture.lignes_rangees_gardees, true);
+  });
+  test('GR-2 au moindre doute, le chemin d\'avant : un nombre, un taux, une unité ou une référence différents, un autre libellé, un autre contrat, pas de bloc, rien à perdre', () => {
+    assert.equal(lignesInterimAGarder(docInt(), rangeesInt()), true);
+    for (const [nom, f] of [['quantité', (d) => { d.lignes[1].quantite = 3; }], ['quantité vidée', (d) => { d.lignes[1].quantite = null; }], ['prix', (d) => { d.lignes[0].prix_unitaire_ht = 20.001; }], ['montant', (d) => { d.lignes[2].montant_ht = 11; }],
+      ['remise', (d) => { d.lignes[2].remise_pct = 5; }], ['taux apporté', (d) => { d.lignes[0].taux_tva = 20; }], ['unité différente', (d) => { d.lignes[1].unite = 'jour'; }], ['unité apportée', (d) => { d.lignes[2].unite = 'h'; }], ['référence', (d) => { d.lignes[0].reference_fournisseur = 'X1'; }],
+      ['libellé', (d) => { d.lignes[2].designation = 'Panier'; }], ['libellé vide', (d) => { d.lignes[2].designation = ''; }], ['contrat', (d) => { d.scan.extraction.bons[0].contrat = '78'; }], ['bon de livraison', (d) => { d.scan.extraction.bons[0].type = 'BL'; }],
+      ['sans bloc', (d) => { d.scan.extraction.bons = []; }], ['une ligne de moins', (d) => { d.lignes.pop(); }]]) assert.equal(lignesInterimAGarder(docInt(f), rangeesInt()), false, nom);
+    assert.equal(lignesInterimAGarder(docInt(), rangeesInt().map((l) => ({ ...l, reference_fournisseur: null, unite: l.unite === 'heure' ? 'h' : null }))), false, 'rien à perdre');
+  });
+  test('GR-2 les lignes gardées à l\'essai ne sont plus celles de la base : rien n\'est écrit', () => {
+    const document = { ...docInt(), lignes: rangeesInt(), lignes_rangees_gardees: true };
+    document.scan = { ...AFFICHE(), extraction: { fournisseur: { siren: SIREN } } };
+    const decider = (rangees) => deciderRelecture({ etat: { cles_a_jour: true, statut: 'a_valider' }, affiche: AFFICHE(), rangees, document, repere: {} });
+    assert.equal(decider(rangeesInt()).resultat, 'identique');
+    const d = decider([INT(1, { unite: 'jour' }), INT(2), INT(3)]);
+    assert.deepEqual([d.resultat, d.raisons, d.remplacer, d.ajout], ['gardee', ['differe_de_l_essai'], false, null]);
+  });
+
+  // ---- (3) les éco-taxes réunies
+  const eco = (n, montant) => range(n, 'Eco taxe', montant, { taux_tva: null });
+  const RANGEES_ECO = () => [range(1, 'Vis', 100, { taux_tva: null }), eco(2, 1), range(3, 'Eau', 20, { taux_tva: null }), range(4, 'Colle', 4, { taux_tva: null }), eco(5, 5)];
+  const LUES_ECO = () => [{ designation: 'Vis', quantite: 2, unite: 'U', prix_unitaire_ht: 50, total_ht: 100, taux_tva: 20, bon_livraison: '90001' }, { designation: 'Eau', total_ht: 20, taux_tva: 5.5, bon_livraison: '90002' }, { designation: 'Colle', total_ht: 4, taux_tva: 20, bon_livraison: '90002' },
+    { designation: 'Eco Taxe', total_ht: 6, taux_tva: null }];
+  test('GR-3 le total « Eco Taxe » du bas de page ne prend plus la place du détail : chaque éco-taxe reste derrière son article, les bons suivent', async () => {
+    const { essai, r, w } = await pourDeBon(() => sans(RANGEES_ECO()), [lu(LUES_ECO())], TOUS);
+    assert.deepEqual([essai.r.resultat, r.resultat, r.ecrit], ['lignes_remplacees', 'lignes_remplacees', true], JSON.stringify(essai.r));
+    const l = w.ecritures.remplacements[0].lignes;
+    assert.deepEqual(l.map((x) => [x.designation, x.montant_ht, x.taux_tva]), [['Vis', 100, 20], ['Eco taxe', 1, null], ['Eau', 20, 5.5], ['Colle', 4, 20], ['Eco taxe', 5, null]]);
+    const { ajout } = w.ecritures.scans[0];
+    assert.deepEqual(ajout.bons.map((b) => [b.numero, b.premiere_ligne, b.derniere_ligne]), [['90001', 1, 2], ['90002', 3, 5]]);
+    assert.deepEqual([ajout.lignes_lues, ajout.relecture.eco_taxes_gardees], [[100, 1, 20, 4, 5], [2, 5]]);
+  });
+  test('GR-3 le détail ne se remet pas à coup sûr : « recul », rien d\'écrit (avant, il était perdu)', async () => {
+    const autre = RANGEES_ECO(); [autre[2], autre[3]] = [{ ...autre[3], position: 3 }, { ...autre[2], position: 4 }];   // les articles ne sont plus dans le même ordre
+    const { essai, r, w } = await pourDeBon(() => sans(autre), [lu(LUES_ECO())], TOUS);
+    for (const x of [essai.r, r]) assert.deepEqual([x.resultat, x.raisons, x.ecrit], ['gardee', ['recul'], false], JSON.stringify(x));
+    assert.equal(ecritMetier(w), 0);
+  });
+  test('GR-3 la fonction seule : un centime, deux éco-taxes de suite ou en tête, quantité changée, relevé par position, bon du seul total : null ; le document reçu ne change pas', () => {
+    const doc = (f = () => {}) => { const d = { lignes: [range(1, 'Vis', 100, { quantite: 2 }), range(2, 'Eau', 20), range(3, 'Colle', 4), eco(4, 6)], scan: { extraction: { bons: [{ numero: 'B1', premiere_ligne: 1, derniere_ligne: 4 }] } } }; f(d); return d; };
+    const d = doc(); const avant = copie(d);
+    assert.deepEqual(garderEcoTaxes(d, RANGEES_ECO()).scan.extraction.bons, [{ numero: 'B1', premiere_ligne: 1, derniere_ligne: 5 }]);
+    assert.deepEqual(d, avant);
+    const R = RANGEES_ECO();
+    for (const [nom, x, rangees, reunies] of [['un centime', doc((y) => { y.lignes[3].montant_ht = 6.01; }), R, false], ['aucun total', doc((y) => { y.lignes.pop(); }), R, false], ['autant de lignes', { ...doc(), lignes: R }, R, false],
+      ['deux de suite', doc(), [R[0], R[1], R[4], R[2], R[3]], true], ['en tête', doc(), [R[1], R[0], R[2], R[3], R[4]], true], ['quantité changée', doc(), [{ ...R[0], quantite: 3 }, ...R.slice(1)], true], ['remise perdue', doc(), [{ ...R[0], remise_pct: 5 }, ...R.slice(1)], true],
+      ['un article de moins', doc((y) => { y.lignes.splice(1, 1); }), R, true], ['relevé par position', doc((y) => { y.scan.extraction.prix_catalogue = { 1: 60 }; }), R, true], ['bon du seul total', doc((y) => { y.scan.extraction.bons.push({ numero: 'B2', premiere_ligne: 4, derniere_ligne: 4 }); }), R, true],
+      ['montants lus incomplets', doc((y) => { y.scan.extraction.lignes_lues = [100]; }), R, true]]) assert.deepEqual([garderEcoTaxes(x, rangees), ecoTaxesReunies(x.lignes, rangees)], [null, reunies], nom);
+  });
+  test('GR-4 une facture qu\'une personne a touchée garde le chemin d\'avant : sa ligne reste, aucun détail n\'est remis', async () => {
+    const f = FACTURE({ lignes: RANGEES_ECO(), touchees: { 3: 'correction' } });
+    const { r, w } = await relire(f, [0, 1].map(() => LU({ lignes: LUES_ECO() })));
+    assert.deepEqual([r.resultat, r.ecrit, ecritMetier(w)], ['gardee', false, 0], JSON.stringify(r));
   });
 });
 
