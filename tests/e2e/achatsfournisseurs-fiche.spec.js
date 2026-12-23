@@ -69,6 +69,7 @@ async function poserBase(page, donnees = jeu()) {
           if (window.__mode.ficheEnPanne && select.split(',').includes('statut')) return rep(500, { message: 'panne simulée' });
           return liste(etat.fournisseurs);
         }
+        if (u.pathname === '/rest/v1/etablissements_fournisseur' && window.__mode.codePostalEnPanne && select.includes('code_postal')) return rep(400, { code: '42703', message: 'colonne inconnue' });
         if (u.pathname === '/rest/v1/etablissements_fournisseur') return liste(etat.agences);
         if (u.pathname === '/rest/v1/factures') {
           if (select === 'id,extraction') return liste(etat.factures.filter((f) => f.statut === 'a_valider').map((f) => ({ id: f.id, extraction: f.extraction })));
@@ -182,6 +183,47 @@ test('A53-3 « + Agence » et le crayon d’agence marchent depuis la fiche ouve
 });
 
 // Relecture de la PR 911 : une bulle ne dit jamais une phrase fausse. « Lecture en erreur » n'est pas « vraiment absent ».
+test('CP-3 le code postal d’une agence : montré et modifié au crayon, saisi à l’ajout, contrôlé avant l’envoi ; illisible = « – ⓘ » et rien d’envoyé', async ({ page }, info) => {
+  const donnees = jeu();
+  donnees.agences[0].code_postal = '04000';
+  await poserBase(page, donnees);
+  await ouvrir(page);
+  await nom(page, 'Quincaillerie Fictive').click();
+  const f = fenetre(page), cp = f.locator('[data-champ="code-postal-agence"]'), enregistrer = f.getByRole('button', { name: 'Enregistrer' });
+  await fiche(page).locator('[data-action="modifier-agence"][data-agence="ag-1"]').click();
+  await expect(cp).toHaveValue('04000');
+  await cp.fill('041');
+  await enregistrer.click();
+  await expect(f.locator('[data-erreur="fenetre"]')).toHaveText('Le code postal doit avoir 5 chiffres.');
+  expect(await appelsPorte(page)).toEqual([]);
+  await cp.fill('04 100');
+  await capturer(page, info, 'CP-3-modifier-agence');
+  await enregistrer.click();
+  await expect(fenetre(page)).toHaveCount(0);
+  await fiche(page).locator('[data-action="ajouter-agence"]').click();
+  await expect(cp).toHaveValue('');
+  await capturer(page, info, 'CP-3-nouvelle-agence');
+  await f.locator('[data-champ="nom-agence"]').fill('Agence Sud');
+  await cp.fill('04200');
+  await enregistrer.click();
+  await expect(page.locator('.toast').filter({ hasText: 'Agence ajoutée' })).toBeVisible();
+  expect(await appelsPorte(page)).toEqual([
+    { action: 'modifier_agence', corps: { id: 'ag-1', champs: { code_postal: '04100' } } },
+    { action: 'ajouter_agence', corps: { fournisseur_id: 'f-quinc', nom_agence: 'Agence Sud' } },
+    { action: 'modifier_agence', corps: { id: 'ag-2', champs: { code_postal: '04200' } } },
+  ]);
+  // Base sans la colonne : la fiche marche comme avant, la case devient « – ⓘ ».
+  await page.evaluate(() => { window.__mode.codePostalEnPanne = true; });
+  await fiche(page).locator('[data-action="ajouter-agence"]').click();
+  await f.locator('[data-champ="nom-agence"]').fill('Agence Est');
+  await enregistrer.click();
+  await expect(fiche(page).locator('[data-role="agences"]')).toContainText('Agence Est');
+  await fiche(page).locator('[data-action="modifier-agence"][data-agence="ag-1"]').click();
+  await expect(f.locator('[data-role="code-postal-non-lu"] [data-role="donnee-manquante"]')).toHaveText('–', { useInnerText: true });
+  await expect(cp).toHaveCount(0);
+  await capturer(page, info, 'CP-3-non-lu');
+});
+
 test('B7-fiche lectures en erreur : agences illisibles = « – ⓘ » (« … n’ont pas pu être lues »), jamais « Aucune agence… » ; l’IBAN lu sur les factures reste montré', { annotation: { type: 'erreurs-reseau-attendues', description: 'la base simulée répond par une erreur serveur' } }, async ({ page }, info) => {
   await poserBase(page);
   await ouvrir(page);

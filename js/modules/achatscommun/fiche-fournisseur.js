@@ -56,6 +56,7 @@ export const titreFiche = (nom, sous, marque) => h('div', { class: 'af-fiche-nom
 export const BULLES_FICHE_FOURNISSEUR = Object.freeze({
   siren: 'SIREN inconnu : il n’a pas été lu sur les factures de ce fournisseur.',
   agences: 'Aucune agence enregistrée pour ce fournisseur.',
+  codePostalNonLu: 'Pas disponible pour l’instant : le code postal n’a pas pu être lu.',
   agencesNonLues: 'Pas disponible pour l’instant : les agences n’ont pas pu être lues.',
   sansIban: 'Aucun IBAN lu sur les factures de ce fournisseur.',
   facturesNonLues: 'Pas disponible pour l’instant : les factures n’ont pas pu être lues.',
@@ -416,7 +417,7 @@ export function creerFicheFournisseur({ donnees, rechargerFournisseurs, dessiner
   const peutModifierFiches = () => { try { return donnees().peutModifierFiches?.() === true; } catch { return false; } };
 
   /**
-   * PR A18 : la fenêtre d'une agence. `a` null = « + Agence ». Nom de l'agence et ville ; le SIRET se saisit seulement s'il est vide (sinon il est montré avec son cadenas A17),
+   * PR A18 : la fenêtre d'une agence. `a` null = « + Agence ». Nom de l'agence, code postal (149, facultatif) et ville ; le SIRET se saisit seulement s'il est vide (sinon il est montré avec son cadenas A17),
    * jamais pour un fournisseur sans SIREN (la base le refuse : la fenêtre le dit). La fenêtre reste ouverte si le serveur refuse (son message y est dit).
    */
   let fenetreAgenceOuverte = false;
@@ -429,15 +430,18 @@ export function creerFicheFournisseur({ donnees, rechargerFournisseurs, dessiner
       const champ = (cle, libelle, valeur, placeholder, max) => h('input', { type: 'text', class: 'champ', value: valeur ?? '', placeholder, maxLength: max, 'aria-label': libelle, autocomplete: 'off', spellcheck: false, dataset: { champ: cle } });
       const nom = champ('nom-agence', 'Nom de l’agence', a?.nom_agence, 'Par exemple « Agence Nord »', LIMITES_FICHES.agence);
       const ville = champ('ville-agence', 'Ville', a?.ville, 'Ville de l’agence', LIMITES_FICHES.agence);
+      const codePostal = fo.codesPostauxLus ? champ('code-postal-agence', 'Code postal', a?.code_postal, '5 chiffres, facultatif', 10) : null;
+      const blocCodePostal = codePostal ? h('label', { class: 'bloc-champ' }, h('span', { class: 'etiquette' }, 'Code postal'), codePostal)
+        : h('div', { class: 'bloc-champ', dataset: { role: 'code-postal-non-lu' } }, h('span', { class: 'etiquette' }, 'Code postal'), h('span', {}, valeurManquante(BULLES_FICHE_FOURNISSEUR.codePostalNonLu, 'Code postal')));
       const siret = siretSaisissable ? champ('siret-agence', 'SIRET', '', `${fo.siren}…  (14 chiffres, facultatif)`, 20) : null;
       const blocSiret = siret ? h('label', { class: 'bloc-champ' }, h('span', { class: 'etiquette' }, 'SIRET'), siret)
         : a?.siret ? h('div', { class: 'bloc-champ', dataset: { role: 'siret-fige' } }, h('span', { class: 'etiquette' }, 'SIRET'), h('span', { class: 'af-siret-fige' }, a.siret, bulleCadenas(PHRASE_SIRET, 'SIRET', `siret-${a.id}`)))
           : h('p', { class: 'aide', dataset: { role: 'sans-siren' } }, 'Ce fournisseur n’a pas de SIREN connu : l’agence s’ajoute sans SIRET.');
       const r = await fenetreAction({
         titre: nouvelle ? `Nouvelle agence de ${fo.nom}` : `Modifier l’agence ${libelleAgenceCourt(a)}`, libelle: 'Enregistrer',
-        contenu: () => [h('label', { class: 'bloc-champ' }, h('span', { class: 'etiquette' }, 'Nom de l’agence'), nom), h('label', { class: 'bloc-champ' }, h('span', { class: 'etiquette' }, 'Ville'), ville), blocSiret],
+        contenu: () => [h('label', { class: 'bloc-champ' }, h('span', { class: 'etiquette' }, 'Nom de l’agence'), nom), blocCodePostal, h('label', { class: 'bloc-champ' }, h('span', { class: 'etiquette' }, 'Ville'), ville), blocSiret],
         executer: async () => {
-          const v = { nom_agence: nom.value, ville: ville.value, siret: siret ? siret.value : '' };
+          const v = { nom_agence: nom.value, ville: ville.value, siret: siret ? siret.value : '', ...(codePostal ? { code_postal: codePostal.value } : {}) };
           const probleme = verifierAgence(v, { sirenFournisseur: fo.siren, siretSaisissable: !!siret });
           if (probleme) throw new Error(probleme);
           if (nouvelle) return donnees().ajouterAgence(fo.id, v);
@@ -446,7 +450,8 @@ export function creerFicheFournisseur({ donnees, rechargerFournisseurs, dessiner
       });
       if (!r?.ok || !vivant()) return;
       if (!nouvelle && r.resultat?.change === false) return; // rien n'a changé : rien n'est envoyé
-      toast(nouvelle ? 'Agence ajoutée' : 'Agence enregistrée', { duree: DUREE_MESSAGE });
+      if (r.resultat?.codePostalNonEnregistre) toast('Agence ajoutée, mais son code postal n’a pas été enregistré. Ouvre son crayon pour le remettre.', { type: 'erreur' });
+      else toast(nouvelle ? 'Agence ajoutée' : 'Agence enregistrée', { duree: DUREE_MESSAGE });
       await rechargerFournisseurs();
       if (vivant()) { dessiner(); surEcriture(); }
     } finally { fenetreAgenceOuverte = false; }

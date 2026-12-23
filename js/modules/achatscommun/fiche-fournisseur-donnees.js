@@ -24,6 +24,8 @@ export const VUE_EFFET_VEND = 'v_fournisseurs_effet_vend';
 export const COLONNES_EFFET_VEND = ['fournisseur_id', 'articles_listes', 'articles_ranges', 'articles_retires_par_reglage'];
 /** PR LF-b : « ce que vend le fournisseur » (colonne de 090, écrite par 110), lu À PART comme les e-mails : un échec ne casse jamais la liste (COLONNES_FOURNISSEURS_FICHE reste verrouillée). */
 export const COLONNES_VEND = ['id', 'vend'];
+/** Migration 149 : le code postal des agences, lu À PART comme les e-mails (colonne absente avant 149) : un échec ne casse jamais la liste (COLONNES_AGENCES_FICHE reste verrouillée). */
+export const COLONNES_CODES_POSTAUX = ['id', 'code_postal'];
 /** Mode d'emploi de la base (migration 013) : lu par la porte comme les autres tables (liste LECTURES_NAVIGATEUR). */
 export const TABLE_MODE_OBJETS = 'mode_emploi_objets';
 export const TABLE_MODE_CHAMPS = 'mode_emploi_champs';
@@ -44,19 +46,23 @@ export function creerDonneesFiche({ client, actions, chargerFactures, objetsMode
     const c = valeur(client);
     const fo = await c.lire(TABLE_FOURNISSEURS_FICHE, { colonnes: COLONNES_FOURNISSEURS_FICHE, tri: ['id'] });
     if (fo.tronque) throw new Error(fo.message || 'Liste des fournisseurs incomplète.');
-    const [ag, fa, em, es, nc, ve] = await Promise.allSettled([
+    const [ag, fa, em, es, nc, ve, cp] = await Promise.allSettled([
       c.lire(TABLE_AGENCES_FICHE, { colonnes: COLONNES_AGENCES_FICHE, tri: ['id'] }),
       chargerFactures(),
       lireEmails(c),
       lireEssais(c), // A41 : la case « fournisseur d'essai » (027) ; null = colonne absente ou illisible (aucune case montrée)
       attendreNomsCourts(c), // 062 : le dictionnaire des noms courts (jamais d'exception ; vide après un délai court : vrais noms)
       lireVends(c), // PR LF-b : « Ce fournisseur vend » ; null = colonne illisible (la ligne dit « – ⓘ »)
+      lireCodesPostaux(c), // 149 : null = colonne absente ou illisible
     ]);
     const emails = em.status === 'fulfilled' ? em.value : null; // null : base sans 021, Supabase, ou lecture en échec (la fiche garde l'e-mail de la dernière facture)
+    const codes = cp.status === 'fulfilled' ? cp.value : null;
+    const agences = ag.status === 'fulfilled' && !ag.value.tronque ? ag.value.lignes : [];
     return {
       fournisseurs: emails ? fo.lignes.map((x) => ({ ...x, email: emails.get(x.id) ?? null })) : fo.lignes,
       emailsLus: emails !== null,
-      agences: ag.status === 'fulfilled' && !ag.value.tronque ? ag.value.lignes : [],
+      agences: codes ? agences.map((a) => ({ ...a, code_postal: codes.get(a.id) ?? null })) : agences,
+      codesPostauxLus: codes !== null,
       agencesLues: ag.status === 'fulfilled' && !ag.value.tronque, // faux : lecture en échec ou coupée (la fiche dit « n'ont pas pu être lues », jamais « aucune agence »)
       factures: fa.status === 'fulfilled' && fa.value.complete ? fa.value.liste : null,
       essais: es.status === 'fulfilled' ? es.value : null,
@@ -72,6 +78,15 @@ export function creerDonneesFiche({ client, actions, chargerFactures, objetsMode
       const r = await c.lire(TABLE_FOURNISSEURS_FICHE, { colonnes: COLONNES_VEND, tri: ['id'] });
       if (r.tronque) return null;
       return new Map(r.lignes.map((x) => [x.id, typeof x.vend === 'string' && x.vend ? x.vend : null]));
+    } catch { return null; }
+  }
+
+  /** 149 : le code postal de chaque agence (Map id → code ou null), ou null : base Supabase, colonne inconnue, refus ou lecture coupée. */
+  async function lireCodesPostaux(c) {
+    if (estBaseSupabase(c)) return null;
+    try {
+      const r = await c.lire(TABLE_AGENCES_FICHE, { colonnes: COLONNES_CODES_POSTAUX, tri: ['id'] });
+      return r.tronque ? null : new Map(r.lignes.map((x) => [x.id, x.code_postal || null]));
     } catch { return null; }
   }
 
@@ -146,15 +161,30 @@ export function creerDonneesFiche({ client, actions, chargerFactures, objetsMode
     await valeur(actions).appelerActionMetier('modifier_fournisseur', { id: origine.id, champs: { vend: v } });
     return true;
   }
-  /** `modifier_agence` : seulement ce qui a changé (nom de l'agence, ville ; SIRET seulement s'il était vide). Renvoie false si rien n'a changé. */
+  /** `modifier_agence` : seulement ce qui a changé (nom de l'agence, ville, code postal ; SIRET seulement s'il était vide). Renvoie false si rien n'a changé. */
   async function enregistrerAgence(origine, saisie) {
     const champs = champsAgenceModifies(origine, saisie);
     if (Object.keys(champs).length === 0) return false;
     await valeur(actions).appelerActionMetier('modifier_agence', { id: origine.id, champs });
     return true;
   }
-  /** `ajouter_agence` : une agence de plus pour un fournisseur connu. Réponse `{ ok, agence_id }`. */
-  const ajouterAgence = (fournisseurId, saisie) => valeur(actions).appelerActionMetier('ajouter_agence', corpsAjoutAgence(fournisseurId, saisie));
+  /**
+   * `ajouter_agence` : une agence de plus pour un fournisseur connu. Réponse `{ ok, agence_id }`. Cette porte ne prend pas le code postal : s'il est saisi, il est posé juste après par
+   * `modifier_agence`. Si ce second geste échoue, l'agence existe déjà : pas d'erreur (réessayer créerait un doublon), mais `codePostalNonEnregistre: true`, que la fiche dit.
+   */
+  async function ajouterAgence(fournisseurId, saisie) {
+    const r = await valeur(actions).appelerActionMetier('ajouter_agence', corpsAjoutAgence(fournisseurId, saisie));
+    const { code_postal: cp } = champsAgenceModifies({}, { code_postal: saisie.code_postal });
+    if (!cp) return r;
+    try {
+      if (!r?.agence_id) throw new Error('agence_id absent');
+      await valeur(actions).appelerActionMetier('modifier_agence', { id: r.agence_id, champs: { code_postal: cp } });
+      return r;
+    } catch (e) {
+      console.warn('Fiche fournisseur : code postal de la nouvelle agence', e?.message);
+      return { ...r, codePostalNonEnregistre: true };
+    }
+  }
 
   // « Coût de la hausse » (étapes 5 et 6 de la machine à calculer) : les carnets de la base (vues de la migration 137, déjà dans la liste de la porte), par le client de la base. `lireCout` ne lève
   // jamais d'erreur (une lecture ratée porte sa raison : le bloc le dit avec « Réessayer ») ; le détail de l'ⓘ n'est lu qu'au clic.
