@@ -691,14 +691,16 @@ export function scanRelisible({ etat, affiche, derniere = null, versionRegles, a
   const extraction = affiche?.extraction;
   if (!extraction || typeof extraction !== 'object' || extraction.lecture !== 'ia') return { raison: 'pas_un_scan_lu_par_ia' };
   const raisonsFiche = versJson(derniere?.raisons) ?? [];
-  const ficheDeLaPorte = Boolean(derniere) && (raisonsFiche.some((x) => RAISONS_SCAN.includes(x)) || Boolean(derniere.regle_fournisseur))
+  // Une facture refusée parce que la lecture du pour de bon n'était pas celle de l'essai (« differe_de_l_essai ») n'a rien reçu : elle se reprend par un nouvel essai, à la même version des règles.
+  const aReprendre = raisonsFiche.includes('differe_de_l_essai');
+  const ficheDeLaPorte = Boolean(derniere) && !aReprendre && (raisonsFiche.some((x) => RAISONS_SCAN.includes(x)) || Boolean(derniere.regle_fournisseur))
     && derniere.version_regles === versionRegles && String(derniere.scan_apres ?? '') === String(affiche.id ?? '');
   if (extraction.regle_fournisseur || ficheDeLaPorte) return { raison: 'deja_relue' };
   const regle = regleDuScanLu({ scan: { extraction } });
   if (!tousFournisseurs) return regle ? { regle } : { raison: 'sans_regle' };
   // Sans règle, la fiche ne porte pas de nom de règle : la relecture payante se reconnaît au repère écrit sur l'analyse, ou à une fiche (même version, même scan) qui n'est pas celle de la
   // relecture GRATUITE d'un scan, laquelle finit toujours par une de ces quatre raisons.
-  const ficheGratuite = !derniere || raisonsFiche.some((x) => ['besoin_ia', 'pdf', 'fichier', 'cles'].includes(x));
+  const ficheGratuite = !derniere || aReprendre || raisonsFiche.some((x) => ['besoin_ia', 'pdf', 'fichier', 'cles'].includes(x));
   if (extraction.relecture?.lecture === 'ia_regle' || (!ficheGratuite && derniere.version_regles === versionRegles && String(derniere.scan_apres ?? '') === String(affiche.id ?? ''))) return { raison: 'deja_relue' };
   if (etat.cadres_sur_lignes) return { raison: 'cadres_poses' };
   return { regle: regle ?? null };
@@ -706,11 +708,30 @@ export function scanRelisible({ etat, affiche, derniere = null, versionRegles, a
 
 /**
  * L'EMPREINTE d'une lecture (SHA-256) : le type, le nombre de lignes et, par position, référence, quantité, unité, prix, remise, montant et taux de TVA (jamais la désignation, qui varie
- * d'un tour à l'autre). Le pour de bon n'écrit que la lecture qui a l'empreinte de l'essai : celle que le juge a vue.
+ * d'un tour à l'autre). Elle sert à dire que deux lectures portent les MÊMES VALEURS (« identique »), jamais à permettre une écriture : voir `empreinteEssai`.
  */
 export function empreinteLecture({ scan, lignes = [] }) {
   const parLigne = lignes.map((l) => { const c = ligneComparable(l); return [c.reference, c.quantite, c.unite, c.prix, c.remise, c.montant, c.tva]; });
   return createHash('sha256').update(JSON.stringify([scan?.type_document === 'avoir' ? 'avoir' : 'facture', lignes.length, parLigne])).digest('hex');
+}
+
+/** Ce qu'il faut garder d'une lecture payée pour l'écrire plus tard TELLE QUELLE (données de facture : jamais dans un rapport, un journal ni le dépôt). */
+const documentARanger = (d) => JSON.parse(JSON.stringify({ format: d.format, regle_fournisseur: d.regle_fournisseur ?? null, avertissements: d.avertissements ?? [], scan: d.scan, lignes: d.lignes ?? [] }));
+/**
+ * L'EMPREINTE D'UN ESSAI (SHA-256) : TOUT ce qui serait écrit (en-tête, type, analyse avec ses bons, chaque ligne avec sa désignation), plus le fichier, le scan affiché et la version des règles.
+ * Le pour de bon ne rappelle pas l'IA (d'un appel à l'autre elle rend « 20 » ou vide, « 0 » ou vide) : il écrit la lecture rangée par l'essai, si elle a encore l'empreinte du rapport.
+ */
+export function empreinteEssai({ scan_affiche, fichier, version_regles, document }) {
+  return createHash('sha256').update(canonique({ scan_affiche, fichier, version_regles, document })).digest('hex');
+}
+const empreinteFichier = (contenu) => createHash('sha256').update(contenu).digest('hex');
+/** La lecture rangée par l'essai, prête à écrire. Le PDF, le scan affiché ou les règles ont changé, ou la lecture n'est plus celle du rapport : refus, rien n'est écrit (il faut un nouvel essai). */
+function reprendreLectureEssai({ ia, contenu, affiche, versionRegles, regle }) {
+  const l = ia.lectureEssai;
+  const perimee = l.fichier !== empreinteFichier(contenu) || String(l.scan_affiche) !== String(affiche.id) || l.version_regles !== versionRegles || (l.document?.regle_fournisseur ?? null) !== (regle?.id ?? null);
+  if (perimee) throw new ErreurPorte(409, 'lecture_essai_perimee', 'La facture ou les règles de lecture ont changé depuis l\'essai : refais l\'essai.');
+  if (empreinteEssai(l) !== ia.empreinteAttendue) throw new ErreurPorte(409, 'lecture_essai_differente', 'La lecture rangée n\'est pas celle du rapport de l\'essai : refais l\'essai.');
+  return { document: l.document, appels: 0 };
 }
 
 /** Un oubli du programme qui appelle est une erreur de programmation : rien n'est lu ni payé. */
@@ -719,10 +740,15 @@ function verifierIa(ia, { ecrire, espace }) {
     if (ecrire) throw new TypeError('relireParCode : « compter » n\'écrit jamais');
     return;
   }
-  for (const f of ['jugerRecul', 'noterCout']) if (typeof ia[f] !== 'function') throw new TypeError(`relireParCode : ia.${f} obligatoire`);
+  if (typeof ia.jugerRecul !== 'function') throw new TypeError('relireParCode : ia.jugerRecul obligatoire');
+  if (ecrire) {   // le pour de bon n'appelle jamais l'IA : il écrit la lecture de l'essai
+    if (!EMPREINTE.test(String(ia.empreinteAttendue ?? ''))) throw new TypeError('relireParCode : empreinte de l\'essai obligatoire pour écrire');
+    if (!ia.lectureEssai || typeof ia.lectureEssai !== 'object') throw new TypeError('relireParCode : lecture de l\'essai obligatoire pour écrire');
+    return;
+  }
+  if (typeof ia.noterCout !== 'function') throw new TypeError('relireParCode : ia.noterCout obligatoire');
   if (typeof ia.client?.completer !== 'function' || !ia.modele || !ia.modeleSecours || !ia.robot) throw new TypeError('relireParCode : client, modèles et robot obligatoires');
   if (!espace?.siren) throw new TypeError('relireParCode : identité de l\'espace obligatoire');
-  if (ecrire && !EMPREINTE.test(String(ia.empreinteAttendue ?? ''))) throw new TypeError('relireParCode : empreinte de l\'essai obligatoire pour écrire');
 }
 
 /**
@@ -845,8 +871,9 @@ function photoPrevue(av, d, doc) {
  * `parOu` : ecran | assistant_claude | assistant_chatgpt | lot. `robot` : l'appelant du rôle de lecture ; `routine` : la porte, voie routine.
  * Rend { factureId, resultat, mots, raisons, signalements, ecrit, fiche, bons, lignes: { avant, apres }, liens: { reportes, reliees, articles_crees, sans_article, carnets_refaits, regroupements_suivis },
  *   liens_a_refaire, liens_erreur } ; liens_a_refaire vrai = la marque est sur la fiche d'enquête, liens_erreur = le code de l'échec (SQLSTATE ou « echec »).
- * C3d : `ia` (relecture-scan-lot.js SEULEMENT) = { client, modele, modeleSecours, delais, robot, noterCout, jugerRecul, avecAcceptees, empreinteAttendue } ou { compter: true }. Le bilan porte alors en
- * plus : `sans_appel` (raison : aucun appel, RIEN n'est écrit, ni fiche ni scan), ou `relisible` (compter), ou `appels`, `regle`, `empreinte` et `liens_articles` { avant, reportes } ;
+ * C3d : `ia` (relecture-scan-lot.js SEULEMENT) = { client, modele, modeleSecours, delais, robot, noterCout, jugerRecul, avecAcceptees } (essai), { lectureEssai, empreinteAttendue, jugerRecul… } (pour de bon : aucun
+ * appel, la lecture rangée par l'essai est écrite) ou { compter: true }. Le bilan porte alors en plus : `sans_appel` (raison : aucun appel, RIEN n'est écrit, ni fiche ni scan), ou `relisible`
+ * (compter), ou `appels`, `regle`, `empreinte`, `lecture_essai` (essai : à ranger hors du dépôt, jamais affichée) et `liens_articles` { avant, reportes } ;
  * `cadres_a_perdre` (nombre) quand la facture est gardée (« recul ») parce que ses lignes remplacées portent des cadres jaunes.
  */
 export async function relireParCode({ lireFacture, acces, robot, routine, config, factureId, qui, parOu, stockage, espace, versionRegles = 'inconnue', ecrire = false, lot = null, maintenant = Date.now,
@@ -873,12 +900,19 @@ export async function relireParCode({ lireFacture, acces, robot, routine, config
     if (sansAppel) plusIa = { sans_appel: sansAppel };
     else if (ia.compter === true) plusIa = { relisible: true, regle: possible.regle?.id ?? null };
     else {
-      const paye = await lireScanAvecConsigne({ lireFacture, ia, config, espace, contenu: fichier.contenu, regle: possible.regle, factureId, acces, debut: repere.le });
-      document = paye.document;
+      const lue = ecrire ? reprendreLectureEssai({ ia, contenu: fichier.contenu, affiche: avant.affiche, versionRegles, regle: possible.regle })
+        : await lireScanAvecConsigne({ lireFacture, ia, config, espace, contenu: fichier.contenu, regle: possible.regle, factureId, acces, debut: repere.le });
+      // L'essai juge déjà la lecture telle qu'elle sera rangée puis relue du fichier : même objet aux deux tours.
+      document = lue.document ? documentARanger(lue.document) : undefined;
       raison = 'relecture_non_retenue';
       lu = null;   // un scan n'a pas de texte placé : aucun cadre jaune ne se pose ici (et une ligne qui en porte un n'est jamais remplacée : `cadresQuiSeraientPerdus`)
       repere.lecture = 'ia_regle';
-      plusIa = { appels: paye.appels, regle: possible.regle?.id ?? null, ...(document ? { empreinte: empreinteLecture(document) } : {}) };
+      plusIa = { appels: lue.appels, regle: possible.regle?.id ?? null };
+      if (document) {
+        const lecture = { scan_affiche: String(avant.affiche.id), fichier: empreinteFichier(fichier.contenu), version_regles: versionRegles, document };
+        plusIa.empreinte = empreinteEssai(lecture);
+        if (!ecrire) plusIa.lecture_essai = lecture;   // à ranger par le lot, hors du dépôt
+      }
     }
   }
   // B6c : des lignes touchées et un document lu : la désignation de chaque ligne lue aujourd'hui est normalisée par la base (lecture seule), comme celle des lignes rangées.
@@ -889,10 +923,10 @@ export async function relireParCode({ lireFacture, acces, robot, routine, config
   }
   let decision = deciderRelecture({ etat: { ...avant.etat, ...(melange ? { melange } : {}), raison_lecture: raison }, affiche: avant.affiche, rangees: avant.rangees, document, repere, detail: avant.detail });
   if (plusIa?.empreinte) {
-    // C3d : les gardes de la relecture payante, AVANT toute écriture et en essai aussi. Dans l'ordre : le type, la lecture de l'essai, le recul, le travail d'une personne sur un article, les cadres jaunes.
+    // C3d : les gardes de la relecture payante, AVANT toute écriture et en essai aussi. Dans l'ordre : le type, le recul, le travail d'une personne sur un article, les cadres jaunes.
     const garder = (r, s = []) => { decision = { ...decision, resultat: 'gardee', mots: ['gardee'], raisons: [r], signalements: s, typeChange: false, remplacer: false, ajout: null, ...(melange ? { gardees: [], introuvable: null } : {}) }; };
     // Tous les fournisseurs : une lecture qui a les mêmes valeurs que les lignes rangées (seuls des libellés varient d'un tour à l'autre) n'est pas une correction : rien ne change.
-    if (ia.tousFournisseurs === true && decision.remplacer && empreinteLecture({ scan: avant.affiche, lignes: avant.rangees }) === plusIa.empreinte) {
+    if (ia.tousFournisseurs === true && decision.remplacer && empreinteLecture({ scan: avant.affiche, lignes: avant.rangees }) === empreinteLecture(document)) {
       decision = { ...decision, resultat: 'identique', mots: ['identique'], raisons: [], signalements: [], typeChange: false, remplacer: false, ajout: null };
     }
     const liens = await liensApresRelecture({ acces, config, routine, factureId, decision, document, detail: avant.detail });
@@ -900,8 +934,7 @@ export async function relireParCode({ lireFacture, acces, robot, routine, config
     const rType = raisonType(document, avant.affiche);
     if (rType) garder(rType, rType === 'avoir_sans_preuve' ? ['a_reprendre_a_la_main'] : []);
     else if (decision.ajout) {
-      if (ecrire && plusIa.empreinte !== ia.empreinteAttendue) garder('differe_de_l_essai');
-      else if (ia.jugerRecul({ avant: photo(avant), apres: photoPrevue(avant, decision, document) }).recul) garder('recul');
+      if (ia.jugerRecul({ avant: photo(avant), apres: photoPrevue(avant, decision, document) }).recul) garder('recul');
       else if (liens.travaille) garder('article_travaille', ['a_reprendre_a_la_main']);
       // Tous les fournisseurs : la somme doit être EXACTE (la tolérance d'un centime par ligne ne suffit pas sans consigne de fournisseur) ; et des lignes
       // déjà exactes ne perdent pas le lien d'un article si la relecture n'apporte ni quantité ni prix de plus (sinon le lien se refait tout seul, avec la bonne unité ; un article travaillé par une personne est gardé ci-dessus).

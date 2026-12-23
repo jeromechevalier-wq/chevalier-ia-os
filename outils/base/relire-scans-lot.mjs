@@ -9,8 +9,9 @@
 // Utilisation, dans cet ordre :
 //   node outils/base/relire-scans-lot.mjs --projet <projet Google> --espace <identifiant> --port <port> --ids <fichier, un uuid par ligne, 50 au plus> --qui <e-mail> --rapport <fichier HORS du dépôt>
 //   1. COMPTER (sans option de plus) : gratuit, aucun appel, aucune écriture.
-//   2. --essai : PAYANT ; rien d'écrit sur les factures (seules les lignes de coût).
-//   3. --pour-de-bon --confirmer <nom exact de la base> --apres-essai <rapport de l'essai> : PAYANT ; les seules factures lues par l'essai (la liste peut être plus courte).
+//   2. --essai : PAYANT ; rien d'écrit sur les factures (seules les lignes de coût). Chaque lecture est rangée dans le dossier <rapport>.lectures/ (données de facture : hors du dépôt, lisible par toi seul).
+//   3. --pour-de-bon --confirmer <nom exact de la base> --apres-essai <rapport de l'essai> : GRATUIT ; écrit les lectures rangées par l'essai (la liste peut être plus courte). Les règles de lecture ou
+//      la facture ont changé depuis, ou le dossier des lectures manque : refusée, il faut un nouvel essai.
 // TOUS LES FOURNISSEURS (23/12/2026, accord écrit du propriétaire) : --tous-fournisseurs. Tout scan non rejeté, avec ou sans consigne de fournisseur ; jamais une facture touchée par une personne.
 //   --ids devient facultatif : sans lui, les factures sont choisies dans la base (compter, essai) ou dans l'essai (pour de bon : seulement celles où il y a quelque chose à écrire).
 //   1 000 par lancement ; plafond total de 5 € dans la base. --part 1/4 : un quart des factures (plusieurs lancements côte à côte, un rapport chacun).
@@ -62,6 +63,8 @@ if (!fichierRapport) arret('Donne --rapport <fichier hors du dépôt>.');
 const rapportAbsolu = path.resolve(fichierRapport);
 if (rapportAbsolu === RACINE || rapportAbsolu.startsWith(`${RACINE}${path.sep}`)) arret('Le rapport ne s\'écrit jamais dans le dépôt (public) : choisis un fichier ailleurs.');
 if (fs.existsSync(rapportAbsolu)) arret('Ce fichier de rapport existe déjà : choisis un autre nom (un rapport d\'essai ne s\'écrase pas).');
+const dossierLectures = (rapport) => `${path.resolve(rapport)}.lectures`;
+if (mode === 'essai' && fs.existsSync(dossierLectures(rapportAbsolu))) arret('Le dossier des lectures de ce rapport existe déjà : choisis un autre nom de rapport.');
 const essais = mode === 'pour_de_bon' ? options('--apres-essai').map((f) => fs.readFileSync(f, 'utf8')) : [];
 if (essais.length > 1 && !tous) arret('--apres-essai : un seul rapport (plusieurs seulement avec --tous-fournisseurs).');
 const empreintes = mode === 'pour_de_bon' ? new Map(essais.flatMap((t) => [...empreintesEssai(t)])) : null;
@@ -100,11 +103,19 @@ if (!ids) {
   if (ids.length > lotMax) tropDe(ids.length);
   console.log(`${ids.length} facture(s) candidate(s) choisie(s) dans la base.`);
 }
+// Les lectures de l'essai : une par facture. Un pour de bon après plusieurs essais prend celle de l'essai dont l'empreinte compte (le dernier donné, comme `empreintes`).
+const rangerLecture = (id, lecture) => { const d = dossierLectures(rapportAbsolu); fs.mkdirSync(d, { recursive: true, mode: 0o700 }); fs.writeFileSync(path.join(d, `${id.toLowerCase()}.json`), JSON.stringify(lecture), { mode: 0o600, flag: 'wx' }); };
+const lireLecture = (id) => {
+  const i = essais.findLastIndex((t) => empreintesEssai(t).has(id.toLowerCase()));
+  const f = i < 0 ? null : path.join(dossierLectures(options('--apres-essai')[i]), `${id.toLowerCase()}.json`);
+  if (!f || !fs.existsSync(f)) return null;
+  try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; }
+};
 let commence = false;   // le premier jet refuse d'écraser un fichier ; les suivants complètent le même rapport
 const ecrireRapport = (r) => { fs.writeFileSync(rapportAbsolu, texteRapportScans(r, { versionRegles: version }), { mode: 0o600, flag: commence ? 'w' : 'wx' }); commence = true; };
 
 const rapport = await relireScansLot({
-  ids, mode, empreintes, avecAcceptees, tous, auFil: ecrireRapport,
+  ids, mode, empreintes, avecAcceptees, tous, rangerLecture, lireLecture, auFil: ecrireRapport,
   plafondEur: plafondEur === undefined ? plafondMaxScans(tous) : Number(plafondEur),
   journal: (ligne) => console.log(ligne),
   installee: () => relectureCodeInstallee(acces, config, ROUTINE_PAR_DEFAUT),
@@ -112,9 +123,9 @@ const rapport = await relireScansLot({
   moyenne: () => unNombre(SQL_MOYENNE_SCANS, [], 'moyenne'),
   identiteEspace: async () => { const { fiche, ancien } = await lireIdentiteAchats(donnees); const i = identiteDestinataire(fiche, ancien); return i?.siren ? { siren: i.siren, siret: i.siret ?? null, noms: [...(i.noms ?? []), ...(i.alias ?? [])] } : null; },
   clientPour: async () => { const cle = String((await lireSecret(nomSecretLecture(config.espace))) ?? '').trim(); return cle ? creerClientIA({ cle }) : null; },
-  relire: ({ factureId, client, identite, empreinteAttendue }) => relireParCode({ lireFacture, acces, robot: ROBOT_SCANS, routine: ROUTINE_PAR_DEFAUT, config, factureId, qui, parOu: 'lot', stockage, espace: identite,
+  relire: ({ factureId, client, identite, empreinteAttendue, lectureEssai }) => relireParCode({ lireFacture, acces, robot: ROBOT_SCANS, routine: ROUTINE_PAR_DEFAUT, config, factureId, qui, parOu: 'lot', stockage, espace: identite,
     versionRegles: version, ecrire: mode === 'pour_de_bon', lot,
-    ia: iaPourScan({ mode, client, modele: MODELE_LECTURE_FACTURES, modeleSecours: MODELE_SECOURS_FACTURES, delais: DELAIS_IA_ROUTINE, avecAcceptees, tousFournisseurs: tous, empreinteAttendue }) }),
+    ia: iaPourScan({ mode, client, modele: MODELE_LECTURE_FACTURES, modeleSecours: MODELE_SECOURS_FACTURES, delais: DELAIS_IA_ROUTINE, avecAcceptees, tousFournisseurs: tous, empreinteAttendue, lectureEssai }) }),
 });
 ecrireRapport(rapport);
 console.log(`Rapport écrit : ${rapportAbsolu}`);

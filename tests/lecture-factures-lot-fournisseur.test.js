@@ -226,6 +226,13 @@ describe('C3e : une référence qui était le numéro du bon n\'est pas un recul
     assert.deepEqual(raisons('70001', [bon('70001')], { avant: { unite: '70001' }, apres: { unite: null } }), VIDE, 'la règle ne vaut que pour la référence');
     assert.deepEqual(raisons('70001', [bon('70001')], { avant: { designation: '70001' }, apres: { designation: null } }), VIDE);
   });
+  test('RB-9 la référence vidée était le contrat du bloc (avec ou sans « Ctr: ») : pas de recul ; un autre contrat, un autre bloc, ou un contrat pas relu : recul', () => {
+    const bloc = (contrat, de = 1, a = de) => ({ ...bon('2026.11 PERSONNE INVENTEE', de, a), type: 'INT', contrat });
+    for (const ref of ['Ctr:0001', 'Ctr : 0001', '0001']) assert.deepEqual(raisons(ref, [bloc('0001')]), [], ref);
+    for (const bons of [[bloc('0002')], [bloc('0001', 2, 3)], [bloc(null)], [bloc('')], [bloc('0001', 1, 2), bloc('0001')]]) assert.deepEqual(raisons('Ctr:0001', bons), VIDE, JSON.stringify(bons));
+    assert.deepEqual([raisons('Ctr:12', [bloc('12')]), raisons('Ctr:0001 X', [bloc('0001')])], [VIDE, VIDE]);
+    assert.deepEqual(raisons('Ctr:0001', [bloc('0001')], { avant: { unite: 'h' }, apres: { unite: null } }), VIDE, 'l\'unité perdue reste un recul');
+  });
   test('RB-8 une ligne corrigée par une personne est jugée avant : inchangé', () => {
     assert.deepEqual(raisons('70001', [bon('70001')], { avant: { champs_corriges: ['reference_fournisseur'] } }), ['ligne_touchee_changee']);
   });
