@@ -280,6 +280,7 @@ test('BL-T57b étape « Chantiers » : l’indice du BL lié sous le bon et sous
   expect((await poses()).at(-1).slice(0, 2)).toEqual(['bon', '8812']);
   await expect(rangBon.locator('[data-role="ecrit-a-la-main"]').first()).toHaveText('Écrit à la main sur le BL : « Chantier essai B »');
   await photo(page, 't57-chantiers-apres');
+});
 
 test('BL-15 un compte lecteur voit les quatre groupes et « Voir le BL », mais aucun bouton qui écrit', async ({ page }) => {
   // 8813 retrouvé, 8820 fournisseur différent, 8824 pas reçu, 8812 validé ; 8817 refusé, pour que « Reprendre » existe aussi.
