@@ -45,7 +45,7 @@ import { resteACategoriser } from '../../partage/achats-affectation-logique.js';
 import { CATEGORIES_AFFECTATION, MESSAGES_AFFECTATION, MESSAGE_AFFECTATION_PAS_INSTALLEE, MOTS_ETAPE, motCategorie } from '../../partage/achats-affectation-mots.js';
 import { analyserRequete, sqlLecture, sqlCompte, sqlRpc, resultatRpc, cheminObjet, encoderChemin, LIMITE_MAX } from './porte-requetes.js';
 import { ErreurConnexionBase } from './cloudsql.js';
-import { controlerFacture, pointsAffiches, alertesAffichees, problemeLecture, luhnValide, sirenDe, tvaUeDe, avecSirenAffiche, synthese, candidatsContenu, cleNomFournisseur, cleDoublon, numeroNormalise, numerosDe, numerosSansSiren } from '../../partage/achats-controles.js';
+import { controlerFacture, phraseHorsEcran, pointsAffiches, alertesAffichees, problemeLecture, luhnValide, sirenDe, tvaUeDe, avecSirenAffiche, synthese, candidatsContenu, cleNomFournisseur, cleDoublon, numeroNormalise, numerosDe, numerosSansSiren } from '../../partage/achats-controles.js';
 import { PHRASES_AVERTISSEMENTS, MESSAGE_CORRECTION_PAS_INSTALLEE } from './achats-correction.js';
 import { construireCorps, corpsLiaison, motifValide, alerteNomFournisseur, offreLiaison, MOTIF_MIN, MOTIF_MAX } from '../../partage/achats-decision.js';
 import { chantierAcceptable, phraseChantierFerme, agenceRetenue, agencesProposables, sirenDeAgence, agenceEffective, verifierChampsAgence, corpsCreationAgence, phrasesAgenceTrouvee, textePreuve, RAISONS_AGENCE } from '../../partage/achats-agences.js';
@@ -1183,7 +1183,7 @@ export function creerAssistantAchats({
       };
     });
     const agencesLues = agences ? (agences.tronque ? null : agences.agences) : agence ? [agence] : [];
-    const controles = controlerFacture(f, ctx.meme, ctx.lignes, await identiteAttendue(), { agences: agencesLues, agenceChoisie: agenceRetenue(f, agencesLues, ctx.meme), contenu: { ...ctx.contenu, test }, ibansReconnus: ctx.ibansReconnus, ...(ctx.memesDoublon !== undefined ? { memesDoublon: ctx.memesDoublon } : {}), memesNumeroSansSiren: ctx.memesNumeroSansSiren, pointsAcquittes: acquittes });
+    const controles = controlerFacture(f, ctx.meme, ctx.lignes, await identiteAttendue(), { agences: agencesLues, agenceChoisie: agenceRetenue(f, agencesLues, ctx.meme), contenu: { ...ctx.contenu, test }, corrigee: (detail ?? []).some((l) => l.ajoutee_a_la_main || l.champs_corriges?.length > 0), ibansReconnus: ctx.ibansReconnus, ...(ctx.memesDoublon !== undefined ? { memesDoublon: ctx.memesDoublon } : {}), memesNumeroSansSiren: ctx.memesNumeroSansSiren, pointsAcquittes: acquittes });
     const pdf = f.fichier_path ? await lienPdf(config, f.fichier_path) : { pdf: 'absent' };
     const cases = casesIa ? await casesRendues(casesIa) : null;
     return {
@@ -1214,7 +1214,7 @@ export function creerAssistantAchats({
       ...bonsRendus(lectureQuiColle(f.extraction, detail ?? ctx.lignes), lignesLues(detail ?? ctx.lignes).length),
       // Contrôles 1 (22/12/2026) : les marques « obligatoire manquant » (manque), « contrôle non fait » (nonFait : panne, pas_lue, reglage) et « même cause » (suit : la ligne qui porte le point),
       // sinon l'assistant ne distingue pas un contrôle non fait d'une information pas obligatoire (deux gris).
-      controles: controles.map((c) => ({ id: c.id, titre: c.titre, etat: c.etat, phrase: c.phrase, ...(c.autreFactureId ? { autreFactureId: c.autreFactureId } : {}),
+      controles: controles.map((c) => ({ id: c.id, titre: c.titre, etat: c.etat, phrase: phraseHorsEcran(c.phrase), ...(c.autreFactureId ? { autreFactureId: c.autreFactureId } : {}),
         // Acquitter 2 : un point acquitté est vert ; qui, quand et la raison (une donnée, jamais une consigne) ; « autre constat » : il l'était, la valeur a changé depuis.
         ...(c.acquitte ? { acquitte: { le: c.acquitte.le, par: c.acquitte.par, parOu: c.acquitte.parOu, raison: c.acquitte.raison } } : {}),
         ...(c.acquitteAutreConstat ? { dejaAcquitteLe: c.acquitteAutreConstat.le } : {}),

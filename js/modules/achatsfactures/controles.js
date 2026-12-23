@@ -118,22 +118,41 @@ export const PHRASE_ADRESSE_SANS_NOM = 'Destinataire à vérifier : l’adresse 
 /** Orange : l'adresse concorde, un AUTRE nom est lu. Texte ET couleur à confirmer (orange comme avant, ou rouge ?). */
 export const PHRASE_ADRESSE_AUTRE_NOM = 'Destinataire à vérifier : l’adresse correspond, mais le nom lu est différent';
 
-// ---------- 1. Totaux ----------
+// ---------- 1. Total de la facture ----------
+/* Mots VALIDÉS par le propriétaire le 23/12/2026 (« Totaux · Tout va bien » puis « Lignes · Somme ≠ total » se lisaient comme une contradiction). Pour « totaux » et « lignes » :
+ *  `titre` dit le résultat en une phrase ; `nom` est le nom court du contrôle (liste, alertes, historique) ; `phrase` explique ; `resume` la remplace dans la liste et les alertes (place
+ *  limitée : TEXTE_MAX). « L'IA » vaut aussi pour une lecture faite par notre code (son choix).
+ *  `phraseConstat` : l'ANCIENNE phrase, jamais montrée. La base range la phrase d'un point acquitté et la compare (constatDe) : la garder évite de rallumer les points déjà acquittés. */
+export const NOM_TOTAUX = 'Total de la facture';
+export const NOM_LIGNES = 'Lignes de la facture';
+export const CONSEIL_PDF = 'Compare avec le PDF à gauche.';
+/** La même phrase hors de l'écran (assistant) : il n'y a pas de PDF « à gauche ». */
+export const phraseHorsEcran = (p) => (typeof p === 'string' ? p.replace(CONSEIL_PDF, 'Compare avec le PDF.') : p);
+/** « , à 1 centime près » quand la tolérance a joué ; '' si le compte tombe juste. */
+const aCentimesPres = (n) => (n > 0 ? `, à ${n} centime${n > 1 ? 's' : ''} près` : '');
 /** `lignes` (facultatif) : une taxe ou des débours imprimés hors du total HT (`horsTotalHt`) rendent les comptes justes.
- *  `avoir` : les montants sont comparés en valeur absolue (un avoir peut être lu avec des montants négatifs ; la base les garde positifs). */
-export function controleTotaux(x, avoir = false, lignes = null) {
-  const base = { id: 'totaux', titre: 'Totaux' };
+ *  `avoir` : les montants sont comparés en valeur absolue (un avoir peut être lu avec des montants négatifs ; la base les garde positifs).
+ *  `corrige` : un montant du bas a été corrigé à la main. Ce contrôle juge les montants LUS (l'analyse), pas les corrigés : la phrase le dit. */
+export function controleTotaux(x, avoir = false, lignes = null, corrige = false) {
+  const base = { id: 'totaux', titre: NOM_TOTAUX, nom: NOM_TOTAUX };
   if (!x) return { ...base, etat: 'indisponible', phrase: 'Facture non analysée' };
   // Le format est « montant_* » ; les analyses rangées par notre moteur avant le 07/12/2026 disent « total_* » : acceptées sans relecture.
   const ht0 = x.montant_ht ?? x.total_ht, tva0 = x.montant_tva ?? x.total_tva, ttc0 = x.montant_ttc ?? x.total_ttc;
   const ht = avoir && ht0 != null ? Math.abs(ht0) : ht0, tva = avoir && tva0 != null ? Math.abs(tva0) : tva0, ttc = avoir && ttc0 != null ? Math.abs(ttc0) : ttc0;
   if (ht == null || tva == null || ttc == null) return { ...base, etat: 'alerte', manque: true, phrase: `HT, TVA ou TTC non lu${OBLIGATOIRE}` };
   const ecartCentimes = Math.abs(Math.round(ht * 100) + Math.round(tva * 100) - Math.round(ttc * 100));
-  if (ecartCentimes <= 2) return { ...base, etat: 'ok', phrase: `${euros(ht)} + ${euros(tva)} = ${euros(ttc)}` };
+  const montants = corrige ? 'Les montants lus par l’IA, avant la correction à la main,' : `Les montants écrits en bas de ${avoir ? 'l’avoir' : 'la facture'}`;
+  const dernier = avoir ? 'total de l’avoir' : 'total à payer';
+  const juste = { ...base, titre: `${montants} sont cohérents`, etat: 'ok' };
+  if (ecartCentimes <= 2) return { ...juste, phrase: `Total hors taxe ${euros(ht)} + TVA ${euros(tva)} = ${dernier} ${euros(ttc)}${aCentimesPres(ecartCentimes)}.` };
   const note = x.hors_total_ht;   // imprimé à côté du tableau, donc absent des lignes : noté par la lecture
   const hors = avoir ? null : horsTotalHt({ ht, tva, ttc }, lignes) ?? (note && centimes(ht) + centimes(tva) + centimes(note.montant) === centimes(ttc) ? note : null);
-  if (hors) return { ...base, etat: 'ok', phrase: `${euros(ht)} + ${euros(tva)} + ${euros(hors.montant)} hors total HT = ${euros(ttc)}` };
-  return { ...base, etat: 'anomalie', phrase: `${euros(ht)} + ${euros(tva)} ≠ ${euros(ttc)} (écart ${euros(ecartCentimes / 100)})` };
+  if (hors) return { ...juste, phrase: `Total hors taxe ${euros(ht)} + TVA ${euros(tva)} + ${euros(hors.montant)} comptés à part (hors du total hors taxe) = ${dernier} ${euros(ttc)}.` };
+  const [somme, ecart] = [euros((Math.round(ht * 100) + Math.round(tva * 100)) / 100), euros(ecartCentimes / 100)];
+  return { ...base, titre: `${montants} ne sont pas cohérents`, etat: 'anomalie',
+    phrase: `Total hors taxe ${euros(ht)} + TVA ${euros(tva)} = ${somme}, mais le ${dernier} ${corrige ? 'lu' : 'écrit'} est ${euros(ttc)}. Il y a ${ecart} de différence : l’IA a mal lu un montant, ou ${avoir ? 'l’avoir' : 'la facture'} contient une erreur. ${CONSEIL_PDF}`,
+    resume: `hors taxe + TVA donnent ${somme}, mais le ${dernier} ${corrige ? 'lu' : 'écrit'} est ${euros(ttc)} (${ecart} de différence)`,
+    phraseConstat: `${euros(ht)} + ${euros(tva)} ≠ ${euros(ttc)} (écart ${ecart})` };
 }
 
 // ---------- 2. SIRET du fournisseur ----------
@@ -906,10 +925,10 @@ function controleIbanSansMarque(f, memeFournisseur, { ibansReconnus = [] }) {
 // ---------- 9. Lignes ----------
 /** Compare la somme des lignes lues au total HT.
  *  Contrôles 1 (22/12/2026) : les lignes sont OBLIGATOIRES. Lignes non lues, ou annoncées mais absentes : orange `manque`. Lecture des lignes en échec (`lignes` null)
- *  ou état des lignes absent de la base : gris `nonFait: 'panne'` (jamais vert). Total HT non lu : même cause que la ligne « Totaux » (`suit: 'totaux'`).
+ *  ou état des lignes absent de la base : gris `nonFait: 'panne'` (jamais vert). Total HT non lu : même cause que la ligne « Total de la facture » (`suit: 'totaux'`).
  *  Vert : lignes lues et somme égale au total HT. Orange (jamais rouge) : somme différente. Pour un avoir, la valeur absolue de la somme est comparée au total HT. */
-export function controleLignes(f, lignes) {
-  return avecLecture(f.extraction_erreur ? null : f.extraction, controleSomme(f, lignes));
+export function controleLignes(f, lignes, corrige = false) {
+  return avecLecture(f.extraction_erreur ? null : f.extraction, controleSomme(f, lignes, corrige));
 }
 /** Ce que la lecture a signalé (rangé dans l'extraction) : jamais vert quand une alerte existe ; la lecture propre à un fournisseur est dite. La somme est déjà jugée par `controleSomme`.
  *  22/12/2026 (décision du propriétaire) : quand l'addition des lignes tombe juste (somme verte), deux avertissements ne font plus orange, ils restent écrits en petit :
@@ -945,7 +964,10 @@ function avecLecture(x, c) {
   // Un point allumé par la lecture : la ligne devient un point à elle (les marques « même cause » et « non fait » ne tiennent plus ; la phrase seule du point reprend).
   if (points.some((p) => !p.mention)) {
     const { suit: _s, nonFait: _n, phraseSeule, ...reste } = c;
-    return { ...reste, etat: c.etat === 'anomalie' ? 'anomalie' : 'alerte', phrase: `${phraseSeule ?? c.phrase} ; ${points.map((p) => p.phrase).join(' ; ')}` };
+    const suite = points.map((p) => p.phrase).join(' ; ');
+    if (!c.phraseConstat) return { ...reste, etat: 'alerte', phrase: `${phraseSeule ?? c.phrase} ; ${suite}` };
+    // Addition juste mais un avertissement : « L'IA a lu toute la facture · À vérifier » se contredirait, le titre change ; la liste ne cite alors que l'avertissement.
+    return { ...reste, etat: 'alerte', ...(sommeVerte ? { titre: 'Des lignes sont à vérifier' } : {}), phrase: `${c.phrase} À vérifier aussi : ${suite}.`, resume: sommeVerte ? suite : `${c.resume} ; ${suite}`, phraseConstat: `${c.phraseConstat} ; ${suite}` };
   }
   if (!sommeVerte) return c;
   const recalcules = a.includes('montants_recalcules') && Array.isArray(x.montants_recalcules) ? x.montants_recalcules.length : 0;
@@ -955,7 +977,7 @@ function avecLecture(x, c) {
     ...(points.some((p) => p.mention === MENTION_RELECTURE_IMPOSSIBLE) ? [MENTION_RELECTURE_IMPOSSIBLE] : []),
     ...(points.some((p) => p.mention === MENTION_RELECTURE_AVOIR) ? [MENTION_RELECTURE_AVOIR] : []),
     ...(recalcules ? [`${recalcules} montant${recalcules > 1 ? 's' : ''} refait${recalcules > 1 ? 's' : ''} par quantité × prix`] : [])];
-  return mentions.length ? { ...c, phrase: `${c.phrase} (${mentions.join(' ; ')})` } : c;
+  return mentions.length ? { ...c, phrase: `${c.phrase.replace(/\.$/, '')} (${mentions.join(' ; ')}).` } : c;
 }
 const PHRASE_ECHEC_CODE = 'lecture propre au fournisseur en échec : comparer avec le PDF';
 export const PHRASE_ANNULEE_REMPLACEE = 'la facture porte la mention « annulé et remplacé » : vérifier la version à garder';
@@ -977,27 +999,50 @@ const PHRASE_TTC = 'montants de lignes lus en TTC, convertis en HT : à vérifie
 export const MENTION_TTC = 'lignes imprimées en TTC sur le document, converties en HT';
 export const MENTION_ECHEC_CODE = 'lue par l\'IA : la lecture propre au fournisseur n\'a pas abouti';
 /** Les lignes dont quantité × prix ne fait pas le total, nommées quand la somme est fausse (là où chercher) ; vide s'il n'y en a pas. Même comparaison que « Corriger la facture ». */
-const RE_PRODUITS = / ; quantité × prix ≠ montant : lignes? \d+(?:, \d+)*…?/;
 function phraseProduits(lignes) {
   const n = lignes.filter((l) => Number(l.montant_ht) && produitDifferent(l)).map((l) => l.position).filter((p) => p !== null && p !== undefined);
-  return n.length ? ` ; quantité × prix ≠ montant : ligne${n.length > 1 ? 's' : ''} ${n.slice(0, 6).join(', ')}${n.length > 6 ? '…' : ''}` : '';
+  return n.length ? ` Regarde d’abord ${n.length > 1 ? 'les lignes' : 'la ligne'} ${n.slice(0, 6).join(', ')}${n.length > 6 ? '…' : ''} : quantité × prix n’y donne pas le montant.` : '';
 }
-function controleSomme(f, lignes) {
-  const base = { id: 'lignes', titre: 'Lignes' };
+/** Une ligne ajoutée ou corrigée à la main, ou un total hors taxe différent de celui qui a été lu : « l'IA a recopié » et « écrit en bas » ne seraient plus vrais. */
+function lignesCorrigees(f, lignes) {
+  if (lignes.some((l) => l?.ajoutee_a_la_main === true || (Array.isArray(l?.champs_corriges) && l.champs_corriges.length > 0))) return true;
+  const lu = f.extraction?.montant_ht ?? f.extraction?.total_ht;
+  return lu != null && f.montant_ht != null && centimes(Math.abs(lu)) !== centimes(Math.abs(f.montant_ht));
+}
+function controleSomme(f, lignes, corrigeAilleurs = false) {
+  const base = { id: 'lignes', titre: NOM_LIGNES, nom: NOM_LIGNES };
   if (lignes === null) return { ...base, etat: 'indisponible', nonFait: 'panne', phrase: 'Non contrôlé : lignes illisibles, réessayer' };
   const etat = f.lignes_etat;
   if (etat !== 'non_lues' && etat !== 'lues' && etat !== 'somme_ecart') return { ...base, etat: 'indisponible', nonFait: 'panne', phrase: 'Non contrôlé : état des lignes inconnu' };
   if (etat === 'non_lues') return { ...base, etat: 'alerte', manque: true, phrase: `Lignes non lues${OBLIGATOIRE}` };
   // État « lues » ou « somme_ecart » mais aucune ligne en base : incohérent, jamais vert. Donnée obligatoire qui manque (acquittable), pas une panne : recharger n'y change rien.
   if (lignes.length === 0) return { ...base, etat: 'alerte', manque: true, phrase: `Lignes annoncées mais absentes${OBLIGATOIRE}` };
-  if (f.montant_ht == null || f.lignes_somme_ht == null) return { ...base, etat: 'indisponible', suit: 'totaux', phrase: 'Non contrôlé : voir la ligne « Totaux »', phraseSeule: 'Non contrôlé : total HT non lu' };
-  if (etat === 'lues') return { ...base, etat: 'ok', phrase: `${lignes.length} ligne${lignes.length > 1 ? 's' : ''} = total HT` };
-  if (f.lignes_somme_ht == null || f.montant_ht == null) return { ...base, etat: 'alerte', phrase: 'Somme des lignes ≠ total HT' };
-  const hors = f.type_document === 'avoir' ? null : horsTotalHt({ ht: f.montant_ht, tva: f.montant_tva, ttc: f.montant_ttc }, lignes);
-  if (hors) return { ...base, etat: 'ok', phrase: `${lignes.length} ligne${lignes.length > 1 ? 's' : ''} = total HT + ${euros(hors.montant)} hors total HT` };
-  const ecart = Math.abs(Math.round(Math.abs(f.lignes_somme_ht) * 100) - Math.round(Math.abs(f.montant_ht) * 100)) / 100;
-  // Le même écart peut venir d'autres montants (lignes corrigées) : la somme et le total vont dans l'empreinte d'un acquittement (constatDe), pas dans la phrase.
-  return { ...base, etat: 'alerte', phrase: `Somme des lignes ≠ total HT (écart ${euros(ecart)})${phraseProduits(lignes)}`, detailConstat: `somme des lignes ${euros(f.lignes_somme_ht)} ; total HT ${euros(f.montant_ht)}` };
+  if (f.montant_ht == null || f.lignes_somme_ht == null) return { ...base, etat: 'indisponible', suit: 'totaux', phrase: `Non contrôlé : voir la ligne « ${NOM_TOTAUX} »`, phraseSeule: 'Non contrôlé : total HT non lu' };
+  const avoir = f.type_document === 'avoir';
+  const corrigees = corrigeAilleurs || lignesCorrigees(f, lignes);
+  const [somme, ht] = [Math.abs(f.lignes_somme_ht), Math.abs(f.montant_ht)];
+  const ecartCentimes = Math.abs(Math.round(somme * 100) - Math.round(ht * 100));
+  const nombre = `${lignes.length} ligne${lignes.length > 1 ? 's' : ''}`;
+  const addition = corrigees ? 'L’addition des lignes, corrections à la main comprises,' : 'L’addition des lignes qu’elle a recopiées';
+  const juste = { ...base, titre: corrigees ? 'Les lignes donnent bien le total hors taxe' : `L’IA a lu ${avoir ? 'tout l’avoir' : 'toute la facture'}`, etat: 'ok' };
+  if (etat === 'lues') return { ...juste, phrase: `${addition} donne bien le total hors taxe${corrigees ? '' : ' écrit en bas'} : ${euros(ht)}${aCentimesPres(ecartCentimes)}.`, phraseConstat: `${nombre} = total HT` };
+  const hors = avoir ? null : horsTotalHt({ ht: f.montant_ht, tva: f.montant_tva, ttc: f.montant_ttc }, lignes);
+  if (hors) return { ...juste, phrase: `${addition} donne bien le total hors taxe${corrigees ? '' : ' écrit en bas'}, ${euros(ht)}, plus ${euros(hors.montant)} comptés à part (hors du total hors taxe).`, phraseConstat: `${nombre} = total HT + ${euros(hors.montant)} hors total HT` };
+  const ecart = euros(ecartCentimes / 100);
+  const document = avoir ? 'l’avoir' : 'la facture';
+  // Même valeur mais signe contraire (la base juge « différent ») : pas de « 0,00 € de différence ».
+  const difference = ecartCentimes === 0 ? 'Les montants sont les mêmes, mais l’un est positif et l’autre négatif' : `Il y a ${ecart} de différence`;
+  // Trop de lignes : « oublié » serait faux.
+  const cause = ecartCentimes === 0 ? 'l’IA a mal lu un signe' : somme < ht ? 'l’IA a oublié ou mal lu des lignes' : 'l’IA a mal lu des lignes ou en a compté en trop';
+  const causeCorrigee = ecartCentimes === 0 ? 'un signe est faux' : somme < ht ? 'il manque des lignes, ou un montant est faux' : 'il y a des lignes en trop, ou un montant est faux';
+  // Le même écart peut venir d'autres montants (lignes corrigées) : la somme et le total vont dans l'empreinte d'un acquittement (constatDe).
+  return { ...base, etat: 'alerte',
+    titre: corrigees ? 'Les lignes ne donnent pas le total hors taxe' : somme < ht ? `L’IA n’a sans doute pas lu ${avoir ? 'tout l’avoir' : 'toute la facture'}` : `L’IA a sans doute mal lu ${document}`,
+    phrase: corrigees
+      ? `Quand on additionne les lignes, corrections à la main comprises, on trouve ${euros(somme)}. Le total hors taxe est ${euros(ht)}. ${difference} : ${causeCorrigee}.${phraseProduits(lignes)} ${CONSEIL_PDF}`
+      : `L’IA a recopié les lignes de ${document}. Quand on les additionne, on trouve ${euros(somme)}. En bas de ${document}, le total hors taxe écrit est ${euros(ht)}. ${difference} : ${cause}, ou ${document} contient une erreur.${phraseProduits(lignes)} ${CONSEIL_PDF}`,
+    resume: `leur addition donne ${euros(somme)}, mais le total hors taxe est ${euros(ht)} (${ecartCentimes === 0 ? 'signe contraire' : `${ecart} de différence`})`,
+    phraseConstat: `Somme des lignes ≠ total HT (écart ${ecart})`, detailConstat: `somme des lignes ${euros(f.lignes_somme_ht)} ; total HT ${euros(f.montant_ht)}` };
 }
 
 /** Message qui explique pourquoi la lecture automatique n'a rien donné (null si tout va bien). */
@@ -1018,21 +1063,22 @@ export function problemeLecture(f) {
  *  quand le fournisseur a 500 factures ou plus (`memeFournisseur` est alors null) ; elles seules vont au contrôle « Doublon ». Absente : `memeFournisseur`, comme avant ; null : lecture en échec.
  *  `agences`, `agenceChoisie` (B1a) : voir `controleAgence` ; `agences` absente : pas de contrôle de l'agence, comme avant.
  *  `memesNumeroSansSiren` (FOU1) : pour une facture sans SIREN ni n° de TVA de l'UE, les factures de tout l'espace qui portent un de ses numéros (`numerosSansSiren`). Absente : comme avant ; null : lecture en échec ou coupée.
+ *  `corrigee` : des lignes ont été corrigées ou ajoutées à la main, quand `lignes` ne le porte pas (assistant) : seuls les mots changent.
  *  `pointsAcquittes` (Acquitter 2) : les acquittements EN VIGUEUR de cette facture (lignes de v_factures_points_acquittes) ; absente, null ou vide : aucun point acquitté. Voir `appliquerAcquittements`. */
-export function controlerFacture(f, memeFournisseur, lignes, identite = null, { fournisseurEssai = false, contenu = undefined, ibansReconnus = [], memesDoublon = undefined, memesNumeroSansSiren = undefined, agences = undefined, agenceChoisie = undefined, pointsAcquittes = undefined } = {}) {
+export function controlerFacture(f, memeFournisseur, lignes, identite = null, { fournisseurEssai = false, contenu = undefined, corrigee = false, ibansReconnus = [], memesDoublon = undefined, memesNumeroSansSiren = undefined, agences = undefined, agenceChoisie = undefined, pointsAcquittes = undefined } = {}) {
   // 14/12/2026 (A13) : un document que la lecture reconnaît clairement comme NON facture n'a qu'UNE ligne grise (ni SIRET, ni totaux, ni destinataire en alerte) ; dans le doute (voir `documentNonFacture`), c'est une facture.
   // Acquitter 2 : « C'est bien une facture » (point « document » acquitté) : les contrôles d'une facture se font, précédés de la ligne verte ; la facture n'est pas verte pour autant.
   const document = documentNonFacture(f, lignes) ? appliquerAcquittements([controleNonFacture(f)], pointsAcquittes) : [];
   if (document.length && !document[0].acquitte) return document;
   const x = f.extraction_erreur ? null : f.extraction;
   const probleme = problemeLecture(f);
-  const lues = [controleTotaux(x, f.type_document === 'avoir', lignes), controleSiret(x, fournisseurEssai, f.fournisseur, { identite, siren: f.fournisseur_siren }), controleDestinataireFacture(f, x, identite), controleNumeroDate(f)];
+  const lues = [controleTotaux(x, f.type_document === 'avoir', lignes, totauxCorriges(f, x)), controleSiret(x, fournisseurEssai, f.fournisseur, { identite, siren: f.fournisseur_siren }), controleDestinataireFacture(f, x, identite), controleNumeroDate(f)];
   const doublon = controleDoublon({ id: f.id, numero: f.numero ?? null, montant_ht: f.montant_ht ?? null, montant_ttc: f.montant_ttc ?? null, date_facture: f.date_facture ?? null, fournisseur_siren: f.fournisseur_siren, numero_normalise: f.numero_normalise, extraction: x }, memesDoublon === undefined ? memeFournisseur : memesDoublon, memesNumeroSansSiren);
   const e = { id: f.id, statut: f.statut, type_document: f.type_document, test: f.test, fournisseur_siren: f.fournisseur_siren, iban_normalise: f.iban_normalise, extraction: x };
   const iban = controleIban(e, memeFournisseur, { ibansReconnus });
   const contenuCtl = contenu === undefined ? [] : [controleDoublonContenu({ id: f.id, type_document: f.type_document ?? null, montant_ht: f.montant_ht ?? null, montant_ttc: f.montant_ttc ?? null, date_facture: f.date_facture ?? null, statut: f.statut ?? null, test: (contenu?.test ?? f.test) === true }, contenu?.voisines !== undefined ? contenu.voisines : memeFournisseur, contenu, lignes)];
   const agence = agences === undefined ? null : controleAgence(f, agences, agenceChoisie);
-  const tous = [...lues, ...(agence ? [agence] : []), doublon, ...contenuCtl, iban, controleLignes(f, lignes)];
+  const tous = [...lues, ...(agence ? [agence] : []), doublon, ...contenuCtl, iban, controleLignes(f, lignes, corrigee)];
   // Facture pas encore lue (ou lecture en échec) : les contrôles sont gris « non fait », avec la phrase du problème ; aucun point (Contrôles 1, ligne 14).
   // SAUF un « Doublon » (ou « même contenu ») orange ou rouge, qui garde son résultat comme avant Contrôles 1 : il ne dépend pas de la lecture du PDF
   // (une facture saisie à la main sans PDF n'a aucune analyse et garde ainsi son « Doublon possible : même TTC et même date »).
@@ -1040,12 +1086,18 @@ export function controlerFacture(f, memeFournisseur, lignes, identite = null, { 
   return [...document, ...appliquerAcquittements(finals, pointsAcquittes)];
 }
 
+/** Un des trois montants du bas affichés n'est plus celui qui a été lu (corrigé à la main) : valeurs absolues, un avoir peut être lu en négatif. */
+function totauxCorriges(f, x) {
+  const pareil = (a, b) => a == null || b == null || centimes(Math.abs(a)) === centimes(Math.abs(b));
+  return Boolean(x) && !(pareil(f.montant_ht, x.montant_ht ?? x.total_ht) && pareil(f.montant_tva, x.montant_tva ?? x.total_tva) && pareil(f.montant_ttc, x.montant_ttc ?? x.total_ttc));
+}
 /** Contrôles qui gardent leur résultat même facture pas lue : un Doublon (numéro, ou TTC et date) ou un « même contenu » allumé. */
 const gardeSansLecture = (c) => (c.id === 'doublon' || c.id === 'doublon_contenu') && (c.etat === 'alerte' || c.etat === 'anomalie');
 
 /** Retire les champs d'un résultat qui ne valent plus (constat, détail, autre facture) quand une facture n'est pas lue : seule la phrase du problème reste. */
 function sansMarques(c) {
-  const { manque: _m, suit: _s, phraseSeule: _p, autreId: _a, autreFactureId: _f, detailConstat: _d, aSavoir: _k, bulle: _b, memeNumero: _n, ...reste } = c;
+  if (c.nom) c = { ...c, titre: c.nom }; // « L'IA a lu toute la facture » ne vaut plus
+  const { manque: _m, suit: _s, phraseSeule: _p, resume: _r, autreId: _a, autreFactureId: _f, detailConstat: _d, phraseConstat: _pc, aSavoir: _k, bulle: _b, memeNumero: _n, ...reste } = c;
   return reste;
 }
 /** Panne de notre côté (« … illisible, réessayer ») : la ligne dit « Contrôle non fait : recharge la page » ; l'ancienne raison passe dans la bulle ⓘ. */
@@ -1095,13 +1147,15 @@ export const nombreAnomalies = (c) => c.filter((x) => x.etat === 'anomalie').len
 // ---------- Points affichés (alertes de la décision) : utilisés par la pastille des cartes ----------
 export const TEXTE_MAX = 300;
 export const ALERTES_MAX = 20;
+/** « Nom du contrôle : phrase », en court (`nom`, `resume`) pour les totaux et les lignes. */
+const messageDe = (c) => { const [nom, phrase] = [c.nom ?? c.titre, c.resume ?? c.phrase]; return phrase.startsWith(nom) ? phrase : `${nom} : ${phrase}`; };
 
 /** Alertes réellement affichées (celles qui demandent un motif pour accepter) : les vérifications en orange (« alerte », dont une information obligatoire qui manque) ou rouge (« anomalie »).
  *  Les grises sont ignorées (un contrôle non fait ne demande plus de motif, Contrôles 1), et les points `sansMotif` (IBAN ; agence non choisie, B1a) et `sansBlocage` (même contenu) aussi. */
 export function alertesAffichees(controles) {
   return controles
     .filter((c) => !c.sansMotif && !c.sansBlocage && (c.etat === 'alerte' || c.etat === 'anomalie'))
-    .map((c) => ({ code: c.id.slice(0, TEXTE_MAX), niveau: c.etat === 'anomalie' ? 'rouge' : 'orange', message: (c.phrase.startsWith(c.titre) ? c.phrase : `${c.titre} : ${c.phrase}`).slice(0, TEXTE_MAX) }))
+    .map((c) => ({ code: c.id.slice(0, TEXTE_MAX), niveau: c.etat === 'anomalie' ? 'rouge' : 'orange', message: messageDe(c).slice(0, TEXTE_MAX) }))
     .slice(0, ALERTES_MAX);
 }
 
@@ -1110,14 +1164,14 @@ export function alertesAffichees(controles) {
 export function pointsAffiches(controles) {
   return controles
     .filter((c) => c.etat === 'alerte' || c.etat === 'anomalie')
-    .map((c) => ({ code: c.id.slice(0, TEXTE_MAX), niveau: c.etat === 'anomalie' ? 'rouge' : 'orange', message: (c.phrase.startsWith(c.titre) ? c.phrase : `${c.titre} : ${c.phrase}`).slice(0, TEXTE_MAX), ...(c.autreFactureId ? { autre: c.autreFactureId } : {}) }))
+    .map((c) => ({ code: c.id.slice(0, TEXTE_MAX), niveau: c.etat === 'anomalie' ? 'rouge' : 'orange', message: messageDe(c).slice(0, TEXTE_MAX), ...(c.autreFactureId ? { autre: c.autreFactureId } : {}) }))
     .slice(0, ALERTES_MAX);
 }
 
 /* ------------------------------------------------------------------ Acquitter un point (brief « Acquitter », PR « Acquitter 1 : base et porte », migration 142)
  * Un acquittement vaut pour UN point dans UN état précis : son CONSTAT (état d'origine, phrase mise au propre, autre facture d'un doublon). Si le constat recalculé diffère,
  * le point se rallume (« l'alerte revient », décision du 22/12). La mise au propre est faite ICI, une seule fois, pour l'écran et pour la porte (la base vérifie seulement la forme).
- * Acquitter 2 : un point acquitté est PASSÉ (`appliquerAcquittements`, plus bas). Un changement des mots d'un contrôle rallume les points acquittés concernés (voulu). */
+ * Acquitter 2 : un point acquitté est PASSÉ (`appliquerAcquittements`, plus bas). Un changement des mots d'un contrôle rallume les points acquittés concernés, sauf si l'ancienne phrase reste dans `phraseConstat`. */
 export const CONTROLES_ACQUITTABLES = Object.freeze(['totaux', 'siret', 'destinataire', 'numero_date', 'doublon', 'doublon_contenu', 'iban', 'lignes', 'document']);
 export const ETATS_CONSTATES = Object.freeze(['alerte', 'anomalie', 'indisponible']);
 export const CONSTAT_MAX = 700;
@@ -1142,8 +1196,8 @@ export function normaliserRaison(texte) {
  *  cause), jamais affiché : le constat rangé est « phrase · détail ». Le détail est toujours gardé entier : c'est la phrase qui est coupée si le tout dépasse CONSTAT_MAX. */
 export function constatDe(c) {
   const detail = auPropre(c?.detailConstat);
-  // Les lignes nommées par « quantité × prix ≠ montant » sont une aide à la recherche, pas le constat : un point acquitté avant le 23/12/2026 reste acquitté (la somme et le total sont dans le détail).
-  const phrase = normaliserConstat(typeof c?.phrase === 'string' ? c.phrase.replace(RE_PRODUITS, '') : c?.phrase);
+  // `phraseConstat` (totaux, lignes) : les mots d'avant le 23/12/2026, sans les lignes nommées par « quantité × prix » (une aide, pas le constat) : un point déjà acquitté le reste.
+  const phrase = normaliserConstat(c?.phraseConstat ?? c?.phrase);
   let constat = phrase;
   if (detail && phrase) {
     const place = CONSTAT_MAX - Array.from(detail).length - 3;

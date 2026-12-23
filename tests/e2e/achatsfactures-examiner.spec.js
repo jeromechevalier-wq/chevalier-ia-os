@@ -383,7 +383,7 @@ test('E2 « Nos contrôles anti-arnaque » (9 contrôles depuis « Agence du fou
   await expect(page.getByRole('button', { name: 'Voir le courriel complet' })).toHaveCount(0);
   await bloc(page, 'controles').getByRole('button', { name: 'Nos contrôles anti-arnaque' }).click();
   await expect(page.getByRole('dialog')).toContainText('Orange ou rouge : à regarder. Rien n’est bloqué.'); // Contrôles 1 (22/12/2026) : l'en-tête ne parle plus de motif
-  await expect(page.getByRole('dialog')).toContainText('Obligatoire : numéro et date, totaux, SIREN du fournisseur, destinataire, agence du fournisseur, lignes.');
+  await expect(page.getByRole('dialog')).toContainText('Obligatoire : numéro et date, total de la facture, SIREN du fournisseur, destinataire, agence du fournisseur, lignes.');
   await expect(page.getByRole('dialog').locator('[data-controle]')).toHaveCount(9);
   await expect(page.getByRole('dialog')).not.toContainText('Adresse d’envoi');
   await capturer(page, info, 'E2-nos-controles');

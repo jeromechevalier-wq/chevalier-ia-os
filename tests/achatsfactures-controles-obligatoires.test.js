@@ -33,9 +33,9 @@ const compte = (id, o = {}) => ({ id, statut: 'acceptee', fournisseur: 'Fourniss
 describe('CO-1 à CO-6 : les informations obligatoires', () => {
   test('CO-1 Totaux : un montant manquant → orange, `manque`, « HT, TVA ou TTC non lu : obligatoire » ; pastille orange « À vérifier »', () => {
     const f = saine({ montant_ttc: null }, { montant_ttc: null });
-    assert.deepEqual(ligne(tous(f), 'totaux'), { id: 'totaux', titre: ligne(tous(f), 'totaux').titre, etat: 'alerte', manque: true, phrase: 'HT, TVA ou TTC non lu : obligatoire' });
+    assert.deepEqual(ligne(tous(f), 'totaux'), { id: 'totaux', titre: 'Total de la facture', nom: 'Total de la facture', etat: 'alerte', manque: true, phrase: 'HT, TVA ou TTC non lu : obligatoire' });
     const p = pastille(f);
-    assert.equal(p.niveau, 'danger'); assert.equal(p.rouge, false); assert.match(p.texte, /^À vérifier : Totaux : HT, TVA ou TTC non lu : obligatoire/);
+    assert.equal(p.niveau, 'danger'); assert.equal(p.rouge, false); assert.match(p.texte, /^À vérifier : Total de la facture : HT, TVA ou TTC non lu : obligatoire/);
   });
   test('CO-2 Fournisseur non lu → orange `manque` ; « Ni SIREN ni SIRET sur la facture » reste rouge, phrase inchangée', () => {
     const sansBloc = ligne(tous(saine({ fournisseur_siren: null }, { fournisseur: null })), 'siret');
@@ -94,13 +94,13 @@ describe('CO-7 : même cause, un seul point', () => {
   });
   test('CO-7c total HT non lu → UN point (ligne Totaux), Lignes `suit: totaux`', () => {
     const c = tous(saine({ montant_ht: null }, { montant_ht: null }));
-    assert.deepEqual([ligne(c, 'lignes').suit, ligne(c, 'lignes').phrase], ['totaux', 'Non contrôlé : voir la ligne « Totaux »']);
+    assert.deepEqual([ligne(c, 'lignes').suit, ligne(c, 'lignes').phrase], ['totaux', 'Non contrôlé : voir la ligne « Total de la facture »']);
     assert.deepEqual(pointsAffiches(c).map((p) => p.code), ['totaux']);
   });
   test('CO-7d garde : si la ligne désignée n’est pas un point, la ligne redevient un point à elle, avec sa phrase seule', () => {
     const r = fusionnerMemeCause([
       { id: 'totaux', titre: 'Totaux', etat: 'ok', phrase: 'ok' },
-      { id: 'lignes', titre: 'Lignes', etat: 'indisponible', suit: 'totaux', phrase: 'Non contrôlé : voir la ligne « Totaux »', phraseSeule: 'Non contrôlé : total HT non lu' },
+      { id: 'lignes', titre: 'Lignes', etat: 'indisponible', suit: 'totaux', phrase: 'Non contrôlé : voir la ligne « Total de la facture »', phraseSeule: 'Non contrôlé : total HT non lu' },
     ]);
     assert.equal(r[1].etat, 'alerte'); assert.equal(r[1].manque, true); assert.equal(r[1].suit, undefined); assert.equal(r[1].phrase, 'Non contrôlé : total HT non lu');
   });
@@ -218,7 +218,7 @@ describe('CO-11 à CO-14 : panne, facture pas lue, règle du vert, parité', () 
 describe('CO-16, CO-18, CO-19 : explications, version, alertes déclarées', () => {
   test('CO-16 Fenêtre d’explications : les phrases du §2.5 ; ni « motif » ni « bloquant »', () => {
     assert.deepEqual(EN_TETE.slice(0, 4), ['Vert : tout va bien.', 'Orange ou rouge : à regarder. Rien n’est bloqué.', 'Gris : contrôle non fait, ou information pas obligatoire.',
-      'Obligatoire : numéro et date, totaux, SIREN du fournisseur, destinataire, agence du fournisseur, lignes. Tant qu’il en manque un, la facture n’est pas verte dans la liste.']);
+      'Obligatoire : numéro et date, total de la facture, SIREN du fournisseur, destinataire, agence du fournisseur, lignes. Tant qu’il en manque un, la facture n’est pas verte dans la liste.']);
     assert.ok(ACTIFS.some((a) => a.id === 'numero_date'));
     assert.doesNotMatch(readFileSync(new URL('../js/modules/achatsfactures/explications.js', import.meta.url), 'utf8').replace(/^\s*\/\/.*$/gm, ''), /motif|bloquant/i);
     assert.doesNotMatch(JSON.stringify([EN_TETE, EXPLICATIONS]), /motif|bloquant/i);
