@@ -17,6 +17,12 @@ const RE_ENTETE = /^\d{3,8} \| (\d{9}) \| (.*)$/;
 const RE_BON = /^(\d{2})\/(\d{2}) (BL|AV) No[ |]+(\d+(?:-\d+)?)(.*)$/;
 const RE_FIN_DU_TABLEAU = /^(ESCOMPTE PAIEMENT|NOTRE RIB|SIMPLE, PRATIQUE|FRAIS FIXE)|TOTAL HT =/;
 
+// Les places des champs d'en-tête (`champsDEntete`) : la date « 30 AVRIL | 2026 » qui suit le numéro ; en pied, « TOTAL HT = … », « TVA=… » et le net à payer « … EUR » (fin de rangée).
+const RE_DATE_ENTETE = /^\d{1,2} [A-ZÉÈÛ]+(?: \| | )?\d{4}(?!\d)/;
+const RE_PLACE_HT = /TOTAL HT = (-?\d[\d ]*,\d\d)(?!\d)/g;
+const RE_PLACE_TVA = /TVA=(-?\d[\d ]*,\d\d)(?!\d)/g;
+const RE_PLACE_TTC = /(?:^|\| )(-?\d[\d ]*,\d\d)(?= EUR$)/g;
+
 const nombre = (s) => Number(String(s).replace(/\s/g, '').replace(',', '.'));
 const cellules = (rang) => rang.split('|').map((c) => c.trim());
 const sansBarres = (s) => String(s ?? '').replace(/\s*\|\s*/g, ' ').replace(/\s+/g, ' ').trim();
@@ -69,6 +75,28 @@ function rangeeDeBon(texte) {
   if (!m) return null;
   const b = bon(m, null);
   return { type: b.type, numero: b.numero, jour: m[1], mois: m[2], commande: b.commande, chantier: b.chantier };
+}
+
+/**
+ * Point d'entrée « place des champs d'en-tête » (reperes.js, CAD-F, 23/12/2026) : { date, total_ht, total_tva, total_ttc }, chacun { rangee, debut, fin } (caractères du texte de la rangée), absent si le
+ * champ n'est pas écrit UNE seule fois. Ses intitulés « DATE » et « NET À PAYER » sont dessinés sur le papier à en-tête, pas écrits dans le texte du PDF, et la rangée du total HT porte aussi le frais fixe.
+ * Seules comptent les pages dont la rangée d'en-tête porte le numéro de CETTE facture avec une date complète (la page de relevé n'écrit que le mois). La date : cette rangée, sur la première de ces pages.
+ * Deux taux de TVA : le total de TVA n'est pas imprimé, donc aucune place. Le code commun vérifie que le texte à cette place est bien la valeur lue.
+ */
+function champsDEntete({ rangees, numero }) {
+  const voulu = String(numero ?? '').trim();
+  const pages = new Map();   // page -> la rangée d'en-tête et la place de sa date
+  rangees.forEach((r, rangee) => {
+    const e = RE_ENTETE.exec(r.texte);
+    const d = e && e[1] === voulu ? RE_DATE_ENTETE.exec(e[2]) : null;
+    if (d && !pages.has(r.page)) pages.set(r.page, { rangee, debut: r.texte.length - e[2].length, fin: r.texte.length - e[2].length + d[0].length });
+  });
+  if (!pages.size) return null;
+  const place = (re) => {
+    const trouves = rangees.flatMap((r, rangee) => (pages.has(r.page) ? [...r.texte.matchAll(re)].map((m) => ({ rangee, debut: m.index + m[0].length - m[1].length, fin: m.index + m[0].length })) : []));
+    return trouves.length === 1 ? trouves[0] : null;
+  };
+  return { date: pages.get(Math.min(...pages.keys())), total_ht: place(RE_PLACE_HT), total_tva: place(RE_PLACE_TVA), total_ttc: place(RE_PLACE_TTC) };
 }
 
 /** Le SIRET imprimé en tête, côté client (« No Siret (FR) : ... ») : 14 chiffres, ou un SIREN précédé de cinq zéros sur les anciennes mises en page. */
@@ -178,6 +206,7 @@ export default Object.freeze({
   // En-têtes propres à ses factures et relevés, quand le SIREN n'est pas écrit sur la page (un relevé ne le porte pas).
   entetes: Object.freeze([/SAS MATERIAUX[ |]+SIMC/, /^EDFP\w*\.\w*SIMC\w*\.pdf;/m]),
   lire,
+  champsDEntete,   // place de la date et des totaux (cadres jaunes), voir reperes.js
   rangeeDeBon,   // règles de repères (cadres jaunes des bons et de leur chantier), voir reperes.js
   consigne: [
     'Consigne propre à ce fournisseur (SIMC) :',
@@ -202,6 +231,7 @@ export default Object.freeze({
     { code: 'montant_fixe_pied', nom: 'Montant fixe en pied', quoi: 'Le montant fixe écrit en pied de la dernière page, hors du tableau des lignes, est compris dans le total HT et n\'est pas un article.', depuis: '2026-12-07', ref: 'PR 1031' },
     { code: 'bons', nom: 'Bons de livraison', quoi: 'Chaque bon de livraison ou de retour ouvre un groupe de lignes, avec sa commande et son chantier.', depuis: '2026-12-07', ref: 'PR 1036' },
     { code: 'cadres_bons', nom: 'Cadres jaunes des bons', quoi: 'Le bon et son chantier (ou « dépôt ») sont surlignés sur la rangée « date, BL, numéro » du PDF ; sans preuve sûre, aucun cadre.', depuis: '2026-12-20', ref: 'PR 1279' },
+    { code: 'cadres_entete', nom: 'Cadres jaunes : date et totaux', quoi: 'La date et les totaux sont surlignés sur le PDF, même si leur titre est dessiné sur le papier à en-tête ; avec deux taux, pas de cadre pour la TVA.', depuis: '2026-12-23', ref: 'CAD-F' },
     { code: 'depot', nom: 'Dépôt de la facture', quoi: 'Le dépôt est l\'agence qui facture, imprimée en tête : son code postal et sa ville sont rangés à part ; sans rangée sûre, aucun dépôt.', depuis: '2026-12-22', ref: 'AD1' },
     { code: 'client', nom: 'Client destinataire', quoi: 'Le nom, l\'adresse et le SIRET du client sont lus dans le haut de la facture, jamais pris pour ceux du vendeur.', depuis: '2026-12-07', ref: 'PR 1036' },
     { code: 'deux_prix', nom: 'Deux prix imprimés', quoi: 'Le « Prix un. » imprimé, quand la colonne existe, est gardé tel que sur le PDF à côté du prix net ; aucun calcul ne s\'en sert.', depuis: '2026-12-07', ref: 'PR 1043' },

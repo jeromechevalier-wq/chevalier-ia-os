@@ -164,16 +164,21 @@ comment on column public.choix_ia_verdicts.endroit is 'L''endroit de la facture 
 comment on column public.choix_ia_verdicts.verdict is 'valide : la proposition a été gardée ; autre : la personne a choisi autre chose ; appris : ce choix a créé le lien sans proposition (ne compte pas) ; aucun : remis « À choisir » (ne compte plus).';
 
 -- Le geste d'une personne, par l'écran ou son assistant (les conditions de 166, en un seul endroit pour les déclencheurs de ce fichier). Un robot, n8n, une migration : non.
+-- Aucun droit pour les rôles des robots. L'un d'eux décide encore des factures (ancienne voie) et fait donc partir les déclencheurs des parties 5 et 6 : ils regardent d'abord si le
+-- rôle a le droit d'appeler cette fonction, et ne font rien sinon (jamais une décision bloquée). Ici le rôle est regardé à part, d'abord : rien d'autre n'est appelé pour un robot.
 create or replace function public.geste_d_une_personne() returns boolean
-language sql
+language plpgsql
 set search_path = public, pg_temp as $$
-  select not (current_user::text = any (array['robot_reflets', 'indicateurs', 'robot_lecture', 'robot_courrier'])
-              or (not coalesce((select r.rolsuper from pg_roles r where r.rolname = current_user), false)
-                  and exists (select 1 from pg_roles r where r.rolname = any (array['robot_reflets', 'indicateurs', 'robot_lecture', 'robot_courrier'])
-                                                        and pg_has_role(current_user, r.oid, 'USAGE'))))
-         and coalesce(public.est_personne_valide(public.utilisateur_courant()), false)
-         and coalesce(public.par_ou_courant(), '') in ('ecran', 'assistant', 'assistant:claude', 'assistant:chatgpt')
-$$;
+begin
+  if current_user::text = any (array['robot_reflets', 'indicateurs', 'robot_lecture', 'robot_courrier'])
+     or (not coalesce((select r.rolsuper from pg_roles r where r.rolname = current_user), false)
+         and exists (select 1 from pg_roles r where r.rolname = any (array['robot_reflets', 'indicateurs', 'robot_lecture', 'robot_courrier'])
+                                               and pg_has_role(current_user, r.oid, 'USAGE'))) then
+    return false;
+  end if;
+  return coalesce(public.est_personne_valide(public.utilisateur_courant()), false)
+         and coalesce(public.par_ou_courant(), '') in ('ecran', 'assistant', 'assistant:claude', 'assistant:chatgpt');
+end $$;
 
 -- « Sans IA » pour toute la case chez ce fournisseur (088) : rien n'est proposé, donc rien n'est compté.
 create or replace function public.case_sans_ia(p_case text, p_fournisseur_id uuid) returns boolean
@@ -296,6 +301,7 @@ declare
   v_dit text := coalesce(current_setting('app.agence_proposee', true), '');   -- ce que l'écran proposait : un identifiant, « aucune », ou vide (pas dit)
   v_p record; v_four uuid; v_lien uuid; v_voulue uuid; v_gardee boolean;
 begin
+  if not has_function_privilege('public.geste_d_une_personne()', 'execute') then return null; end if;   -- un rôle de robot : rien à retenir
   if not public.geste_d_une_personne() then return null; end if;
   select * into v_p from public.proposition_agence_lue(new.id);
   if not found then return null; end if;
@@ -378,6 +384,7 @@ create or replace function public.choix_ia_chantier_pose() returns trigger
 language plpgsql
 set search_path = public, pg_temp as $$
 begin
+  if not has_function_privilege('public.geste_d_une_personne()', 'execute') then return null; end if;   -- un rôle de robot : rien à retenir
   if public.geste_d_une_personne() then
     if tg_table_name = 'affectations_achats' then perform public.choix_ia_compter_chantiers(new.facture_id, case when new.niveau = 'bon' then new.bon_numero end);
     else perform public.choix_ia_compter_chantiers(new.id, null); end if;
