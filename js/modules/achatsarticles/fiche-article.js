@@ -28,7 +28,7 @@ import { texteInfoCourbe, contenuContenu, contenuDepense, contenuEcart, contenuF
 import { BOUTON_CONFIRMATION_CONTENU, PHRASES_CONFIRMATION_CONTENU, TEXTE_CONTENU_PERIME, TEXTE_CONTENU_RELECTURE, TITRE_CONFIRMATION_CONTENU, coefficientAEnvoyer, contenuInchange, deuxPrix, libellePrixAu, lienContenuChange, lireContenuSaisi, texteContenu } from './contenu.js';
 import { fenetrePeriode } from '../achatscommun/courbe-prix.js';
 import { ANNEE_COUT, ANNEE_COUT_DEFAUT, coutArticle, coutGroupe, libelleCout } from '../achatscommun/cout-hausses-liste.js';
-import { lireCoutsArticles } from '../achatscommun/cout-hausses-liste-donnees.js';
+import { lireCoutsDesArticles } from '../achatscommun/cout-hausses-liste-donnees.js';
 import { lireDetailCout } from '../achatscommun/cout-hausses-fiche-donnees.js';
 import { bandeauCout, celluleCout } from '../achatscommun/cout-hausses-liste-vue.js';
 import { infoCout } from '../achatscommun/cout-hausses-fiche-vue.js';
@@ -69,7 +69,7 @@ export const adresseModifierGroupe = (refId) => `${ROUTE_LISTE}/groupe/${encodeU
 export { pastilleLettre };
 
 /** Lecture complète d'un article interne : la liste, les lignes d'achat et le coût de la hausse, l'une APRÈS l'autre (jamais toutes en même temps vers la base). Les lignes ou le coût illisibles ne bloquent pas la fiche. */
-export async function chargerFiche(refId, { lire = () => lireDonnees(undefined, { avecPoids: false, garderHorsArticles: true }), lireLignes = lireLignesFiche, lireCouts = (ids) => lireCoutsArticles(null, ids), lireAutomatiques = lireLignesAutomatiques } = {}) {
+export async function chargerFiche(refId, { lire = () => lireDonnees(undefined, { avecPoids: false, garderHorsArticles: true }), lireLignes = lireLignesFiche, lireCouts = lireCoutsDesArticles, lireAutomatiques = lireLignesAutomatiques } = {}) {
   const d = await lire();
   const liste = construireListe(d.articles, d.rapprochements, d.references, statistiquesLignes(d.lignes), null);
   const ids = liste.filter((x) => x.reference?.id === refId && x.rapprochement?.valide_le).map((x) => x.article.id);

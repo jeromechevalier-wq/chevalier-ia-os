@@ -40,9 +40,9 @@ export const CRITERES_TRI_COUT = Object.freeze(Array.from({ length: ANNEES_CARNE
 export const TRIS_RETIRES = Object.freeze(['surcout', 'hausse']);
 export const triRetire = (t) => TRIS_RETIRES.includes(t?.critere) && (t.sens === 'asc' || t.sens === 'desc');
 
-/** Les années des carnets lus, la plus récente d'abord ; les deux années montrées par défaut y sont toujours. */
+/** Les années des carnets lus (ou connues : `lus.annees`), la plus récente d'abord ; les deux années montrées par défaut y sont toujours. */
 export function anneesDesCouts(lus) {
-  const annees = new Set([ANNEE_COUT, ANNEE_COUT - 1]);
+  const annees = new Set([ANNEE_COUT, ANNEE_COUT - 1, ...(lus?.annees ?? [])]);
   for (const l of lus?.lignes ?? []) { const a = Number(String(l.date_depart ?? '').slice(0, 4)); if (Number.isInteger(a) && a > 0 && a <= ANNEE_COUT) annees.add(a); }
   return [...annees].sort((a, b) => b - a);
 }
@@ -81,14 +81,24 @@ const EN_LECTURE = Object.freeze({ etat: 'lecture', euros: null, pourcentage: nu
 const raisonSans = (n, annee) => (n > 0 ? `${n} article${n > 1 ? 's' : ''} sans achat ${depuisCout(annee)} ${n > 1 ? 'ne sont pas comptés' : 'n’est pas compté'}.` : null);
 const reunir = (textes) => textes.filter(Boolean).join(' ') || null;
 /** Les cases avant les carnets : en lecture, ou pas lus ; null quand on peut lire une ligne. */
-const avantLesCarnets = (lus) => { if (lus === undefined) return EN_LECTURE; const r = raisonCoutNonLu(lus); return r ? manque(r) : null; };
+const avantLesCarnets = (lus, annee) => {
+  if (lus === undefined) return EN_LECTURE;
+  const r = raisonCoutNonLu(lus);
+  if (r) return manque(r);
+  if (!lus.lues || lus.lues.includes(annee)) return null;
+  return lus.autres ? manque(raisonCoutNonLu({ lecture: lus.autres })) : EN_LECTURE; // une date pas encore lue ; `autres` (export) : pourquoi elle n'a pas pu l'être
+};
+/** Les dates de `annees` que `lus` n'a pas ; [] quand il les a toutes, ou quand rien n'est lu. */
+export const anneesManquantes = (lus, annees) => (lus?.lecture === 'ok' && lus.lues ? annees.filter((a) => !lus.lues.includes(a)) : []);
+/** `lus` complété d'une lecture d'autres dates (export) ; une lecture ratée laisse ces dates vides avec leur raison. */
+export const avecAutresDates = (lus, r) => (r?.lecture === 'ok' ? { ...lus, lignes: [...lus.lignes, ...r.lignes], lues: [...lus.lues, ...r.lues] } : { ...lus, autres: r?.lecture ?? 'panne' });
 
 /**
  * La case d'un FOURNISSEUR : { etat: 'lecture' | 'manque' | 'montant', euros, pourcentage (null = inconnu), sans (articles sans calcul), raison (le texte du ⓘ, ou null) }.
  * `lus` : undefined (en lecture) ou le résultat de lireCoutsFournisseurs.
  */
 export function coutFournisseur(lus, fournisseurId, annee = ANNEE_COUT_DEFAUT) {
-  const avant = avantLesCarnets(lus);
+  const avant = avantLesCarnets(lus, annee);
   if (avant) return avant;
   const lignes = lignesDe(lus, 'fournisseur_id', fournisseurId);
   const l = deLAnnee(lignes, annee);
@@ -100,7 +110,7 @@ export function coutFournisseur(lus, fournisseurId, annee = ANNEE_COUT_DEFAUT) {
 
 /** La case d'un ARTICLE (même forme). */
 export function coutArticle(lus, articleId, annee = ANNEE_COUT_DEFAUT) {
-  const avant = avantLesCarnets(lus);
+  const avant = avantLesCarnets(lus, annee);
   if (avant) return avant;
   const lignes = lignesDe(lus, 'article_fournisseur_id', articleId);
   const l = deLAnnee(lignes, annee);
@@ -113,7 +123,7 @@ export function coutArticle(lus, articleId, annee = ANNEE_COUT_DEFAUT) {
 
 /** La case d'un ARTICLE INTERNE : la somme de ses articles calculés ; le pourcentage pondéré par la dépense de chacun depuis la date (Q6). */
 export function coutGroupe(lus, articlesIds, annee = ANNEE_COUT_DEFAUT) {
-  const avant = avantLesCarnets(lus);
+  const avant = avantLesCarnets(lus, annee);
   if (avant) return avant;
   const lignes = articlesIds.map((id) => deLAnnee(lignesDe(lus, 'article_fournisseur_id', id), annee));
   const calculees = lignes.filter((l) => nombre(l?.total_euros) !== null);

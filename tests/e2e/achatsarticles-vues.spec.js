@@ -217,7 +217,8 @@ test('V12 quitter une de mes vues remet le tri de la vue fournie', async ({ page
   await expect(page.locator('.tableau-articles th[data-colonne="fournisseur"]')).not.toHaveAttribute('aria-sort', /ascending|descending/);
 });
 
-// « Avoir envisageable » (PR 4) : le montant est lu dans les carnets des négociations (v_carnets_negociations), jamais calculé à l'écran.
+// « Avoir envisageable » (PR 4) : le montant est lu dans la base (v_avoirs_envisageables, rang 1), jamais calculé à l'écran.
+const avoirLu = (decision, article, total, raison = null) => ({ decision_id: decision, article_fournisseur_id: article, fournisseur_id: 'f1', unite_prix: 'u', prix_reference: raison ? null : 10, reference_source: 'enregistree', depuis: jour(-60), raison, total, nb_factures: total ? 2 : null, rang: 1 });
 const caseAvoir = (page, id) => page.locator(`tr[data-article="${id}"] [data-role="avoir-liste-article"]`);
 const bulleAvoir = (page, id) => caseAvoir(page, id).locator('[data-role="donnee-manquante"] [role="tooltip"]');
 /** « Avoir envisageable » est masquée par défaut : on la remet par « Colonnes ». */
@@ -229,12 +230,13 @@ async function montrerAvoir(page) {
 }
 
 test('AVL-1 « Avoir envisageable » dans « Articles » (colonne à afficher) : le montant lu ; « À décider » = « – ⓘ » ; tri par l’en-tête ; export', async ({ page }) => {
-  await ouvrir(page, { tables: { ...AVEC_NEGOCIATIONS(), v_carnets_negociations: [avoirNegociation('d1', 'a1', 'f1', 100), avoirNegociation('d2', 'a4', 'f2', 250)] } });
+  // Les carnets (900 €) ne sont pas sa source : ils servent à « Coût de la hausse récente ».
+  await ouvrir(page, { tables: { ...AVEC_NEGOCIATIONS(), v_avoirs_envisageables: [avoirLu('d1', 'a1', 100), avoirLu('d2', 'a4', 250)], v_carnets_negociations: [avoirNegociation('d1', 'a1', 'f1', 900)] } });
   await expect(page.locator('.tableau-articles th[data-colonne="avoir"]')).toHaveCount(0);
   await montrerAvoir(page);
   await filtrerEtats(page, ['À décider', 'À négocier', 'En négociation']);
-  await expect(caseAvoir(page, 'a1')).toHaveText(/^100,00\s€$/);
-  await expect(caseAvoir(page, 'a4')).toHaveText(/^250,00\s€$/);
+  await expect(caseAvoir(page, 'a1')).toHaveText(/^100\s€$/);
+  await expect(caseAvoir(page, 'a4')).toHaveText(/^250\s€$/);
   await expect(bulleAvoir(page, 'a3')).toHaveText('Rien à calculer : aucune décision de négocier n’a été prise.');
   await capturer(page, 'AVL-1-articles');
   await page.locator('.tableau-articles [data-tri="avoir"]').click();
@@ -271,7 +273,7 @@ test('AVL-2 base sans le calcul : « – ⓘ » sur chaque négociation, la list
   await ouvrir(page);
   await montrerAvoir(page);
   await filtrerEtats(page, ['À décider', 'À négocier', 'En négociation']);
-  await expect(bulleAvoir(page, 'a1')).toHaveText('Le coût des hausses n\'est pas encore installé dans la base de cette maison.');
+  await expect(bulleAvoir(page, 'a1')).toHaveText('Ce calcul n’est pas encore disponible dans cet espace.');
   await expect(page.locator('tr[data-article]')).toHaveCount(4);
 });
 

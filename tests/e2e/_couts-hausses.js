@@ -12,7 +12,7 @@ export const coutArticle = (id, annee, total, pourcentage, x = {}) => ({ article
 export const coutFournisseur = (id, annee, total, pourcentage, x = {}) => ({ fournisseur_id: id, date_depart: depart(annee), total_euros: total, depense_ht: total === null ? null : 1000, pourcentage, nb_articles_calcules: total === null ? 0 : 2, nb_articles_sans_calcul: total === null ? 1 : 0, ...x });
 /** Le texte d'une case sans les espaces spéciaux ni la bulle. */
 export const texteCase = async (loc) => (await loc.innerText()).replace(/\s+/g, ' ').trim();
-/** Une ligne de v_carnets_negociations (« Avoir envisageable »). `total` null : négociation sans carnet. */
+/** Une ligne de v_carnets_negociations (« Coût de la hausse récente »). `total` null : négociation sans carnet. */
 export const avoirNegociation = (decision, article, fournisseur, total) => ({ decision_id: decision, article_fournisseur_id: article, fournisseur_id: fournisseur, carnet_id: total === null ? null : `k-${decision}`, etat: total === null ? 'sans_carnet' : 'calcule',
   date_reference: total === null ? null : depart(AN), date_arret: null, unite_normalisee: 'u', prix_reference: total === null ? null : 100, reference_date: null, total_euros: total, nb_hors_unite: 0 });
 /**

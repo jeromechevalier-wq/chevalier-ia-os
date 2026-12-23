@@ -54,8 +54,8 @@ import { euros } from './formats.js';
 import { libelleAchete } from '../achatscommun/periode.js';
 import { avecUnite, prixAvecUnite } from '../achatscommun/prix-unite.js';
 import { lireDonnees, lirePoids, lirePrixArticles, lireSurcoutsArticles, lireVilles, messageLecture } from './donnees.js';
-import { TEXTE_COUT_EN_LECTURE, TITRE_COUT, anneesDesCouts, completerColonnes, coutArticle, coutGroupe, estCout, infoCoutArticle, triRetire, valeurCout } from '../achatscommun/cout-hausses-liste.js';
-import { lireCoutsArticles } from '../achatscommun/cout-hausses-liste-donnees.js';
+import { TEXTE_COUT_EN_LECTURE, TITRE_COUT, anneeDeCout, anneesDesCouts, anneesManquantes, avecAutresDates, completerColonnes, coutArticle, coutGroupe, estCout, infoCoutArticle, triRetire, valeurCout } from '../achatscommun/cout-hausses-liste.js';
+import { lireAnneesCouts, lireCoutsArticles } from '../achatscommun/cout-hausses-liste-donnees.js';
 import { bandeauCout, celluleCout, sousTitreCout } from '../achatscommun/cout-hausses-liste-vue.js';
 import { lireCalculsSurcout, lireDetailSurcout } from '../achatscommun/calcul-surcout-donnees.js';
 import { TEXTE_CHARGEMENT_ARTICLES } from './logique.js';
@@ -72,9 +72,8 @@ import { estLienValide, TEXTE_BADGE_MOINS_CHER } from './association.js';
 import { ouvrirFiltres } from './filtres.js';
 import { construireArbre, estSuggere, groupesDe, idsDansLeFiltre, moinsChersDe, ouvertDOffice, sansEquivalent, surPrixAffiche, texteFournisseursGroupe } from './arbre.js';
 import { exporterListe } from './export.js';
-import { TEXTES_AVOIR } from '../achatscommun/negociation-fournisseur-avoir.js';
+import { TEXTES_AVOIR, lireAvoirsListe, celluleAvoirListe } from '../achatscommun/negociation-fournisseur-avoir.js';
 import { TEXTES_COUT_RECENT, celluleCoutRecent, lireAnnuelsListe, suiviADecider } from '../achatscommun/negociation-cout-recent.js';
-import { lireAvoirsListe, celluleAvoirListe } from '../achatscommun/negociation-avoir-liste.js';
 import { ecritDansListe, ecritHorsListe, ecritRefusOublie, ecritRepris, ecritSansEquivalent, ecritsEnchaines, ecritSortis, ecritValides, relireJusquaVoir } from './relecture.js';
 
 export const TITRE = 'Articles';
@@ -143,7 +142,7 @@ export function departGarde(etat) {
 /** `poste` : l'onglet de travail donné par la coque (onglets à deux niveaux) : un clic de ligne d'un article groupé ouvre l'ONGLET de l'article ; sans lui, la fenêtre « Groupe » comme avant (repli). Il garde aussi la recherche, les filtres, le tri et le défilement de la liste (`poste.garder`).
  *  `ouvrirGroupe` : identifiant d'un article interne (adresse `achatsarticles/liste/groupe/<id>`, « Modifier » de la fiche) : la fenêtre « Groupe » s'ouvre dès la première lecture, puis l'adresse redevient celle de la liste. */
 /** `filtre` (A21) : dernier segment de l'adresse (`suggestions` = filtre « Suggestions IA à valider » déjà allumé, ouvert depuis « Articles à grouper » du menu). */
-export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoids = lirePoids, lireLesVilles = lireVilles, lireLesPrix = lirePrixArticles, lireLesSurcouts = lireSurcoutsArticles, lireLesCouts = lireCoutsArticles, lireLesCalculs = lireCalculsSurcout, lireLeDetail = lireDetailSurcout, lireLesStatuts = () => lireStatutsFournisseurs(null, new Date(), { consommateur: 'articles' }), lireLesAvoirs = lireAvoirsListe, lireLesAnnuels = lireAnnuelsListe, chargerEcharts, filtre = null, seul = null, poste = null, ouvrirGroupe = null, ongletArticle = true, ongletRapprochement = true, memoire = memoireArticles, requete = '' } = {}) {
+export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoids = lirePoids, lireLesVilles = lireVilles, lireLesPrix = lirePrixArticles, lireLesSurcouts = lireSurcoutsArticles, lireLesCouts = lireCoutsArticles, lireLesAnnees = lireAnneesCouts, lireLesCalculs = lireCalculsSurcout, lireLeDetail = lireDetailSurcout, lireLesStatuts = () => lireStatutsFournisseurs(null, new Date(), { consommateur: 'articles' }), lireLesAvoirs = lireAvoirsListe, lireLesAnnuels = lireAnnuelsListe, chargerEcharts, filtre = null, seul = null, poste = null, ouvrirGroupe = null, ongletArticle = true, ongletRapprochement = true, memoire = memoireArticles, requete = '' } = {}) {
   let vivant = true;
   // PERF1 · P1 : le dernier état lu de la liste (mémoire du module), montré tout de suite au retour dans l'onglet ; la liste est relue en arrière-plan.
   const cleMemoire = () => cleInstantane({ cleBase: cleBaseArticles }, 'articles-liste');
@@ -158,9 +157,12 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
   /** « Poids € » : null (pas encore lu) | 'calcul' | 'ok' | 'absent' (la vue n'existe pas pour cette base) | 'erreur' (panne passagère, « Réessayer »). */
   let poidsEtat = null;
   let poidsLu = { poids: null, tronque: false };
-  // « Coût de la hausse depuis le 01/01/.. » : UNE lecture des carnets annuels, après l'affichage de la liste (puis après chaque écriture qui relit la liste). undefined = en lecture, sinon { lecture, lignes }.
+  // « Coût de la hausse depuis le 01/01/.. » : les carnets annuels des dates AFFICHÉES (colonnes et tri), lus après l'affichage de la liste (puis après chaque écriture qui la relit, et quand une autre date est cochée).
+  // undefined = en lecture, sinon { lecture, lignes, lues (années lues), annees (années que la base connaît) }.
   let couts;
   let numeroCouts = 0;
+  let anneesDemandees = null; // celles de la dernière lecture lancée ; null = aucune
+  const anneesAffichees = () => [...new Set([...prefs.ids(), tri.critere].map(anneeDeCout).filter(Boolean))].sort((a, b) => b - a);
   const COLONNES = [...COLONNES_ARTICLES]; // les dates plus anciennes s'y ajoutent à la lecture
   const ajouterColonnes = () => { completerColonnes(COLONNES, couts); for (const c of COLONNES) if (c.cout) c.classe = 'col-montant'; };
   const coutDeLArticle = (x, annee) => coutArticle(couts, x.article.id, annee);
@@ -175,12 +177,13 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
   async function chargerCouts(silencieux = false) {
     const mien = ++numeroCouts;
     const ep = memoire?.epoque();
+    const annees = anneesDemandees = anneesAffichees();
+    let r = null, connues = couts?.annees ?? [];
     if (!silencieux || couts === undefined) { couts = undefined; maj(); }
-    let r;
-    try { r = await lireLesCouts(); } catch { r = null; }
+    try { r = await lireLesCouts(annees); if (r?.lecture === 'ok' && !connues.length) connues = await lireLesAnnees(); } catch { r = null; }
     if (!vivant || mien !== numeroCouts) return;
-    if (silencieux && couts?.lecture === 'ok' && r?.lecture !== 'ok' && r?.lecture !== 'trop') return; // PERF1 · P1 : une relecture ratée garde les montants affichés
-    const nouveau = r ?? { lecture: 'panne', lignes: [] };
+    if (silencieux && couts?.lecture === 'ok' && !anneesManquantes(couts, annees).length && r?.lecture !== 'ok' && r?.lecture !== 'trop') return; // PERF1 · P1 : une relecture ratée garde les montants affichés
+    const nouveau = { ...(r ?? { lecture: 'panne', lignes: [] }), annees: connues };
     const pareil = silencieux && memesDonnees(nouveau, couts);
     if (!pareil) { couts = nouveau; ajouterColonnes(); }
     garderInstantane(ep);
@@ -235,11 +238,11 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
   }
   const assurerAvoirs = () => lectureAvoirs ?? lancerAvoirs();
   const valeurAvoirArticle = (x) => (avoirs && statuts instanceof Map ? avoirArticle(statuts, avoirs, x).total : null);
-  // « Coût de la hausse récente » : les avoirs ci-dessus et les coûts des hausses « à décider », lus seulement quand la colonne, le tri ou l'export en ont besoin.
+  // « Coût de la hausse récente » : les carnets des négociations ouvertes et les coûts des hausses « à décider », lus seulement quand la colonne, le tri ou l'export en ont besoin.
   const suivi = suiviADecider({ lire: lireLesAnnuels, surLu: () => { if (vivant) maj(); } });
-  const assurerRecents = () => (statuts instanceof Map ? Promise.all([assurerAvoirs(), suivi.assurer(statuts, [...statuts].filter(([, s]) => s.statut === 'a_decider').map(([id]) => id))]) : Promise.resolve());
-  const recentLu = () => avoirs !== undefined && suivi.lus() !== undefined;
-  const valeurRecentArticle = (x) => (recentLu() && statuts instanceof Map ? recentArticle(statuts, avoirs, suivi.lus(), x).total : null);
+  const assurerRecents = () => (statuts instanceof Map ? suivi.assurer(statuts, [...statuts].filter(([, s]) => s.statut === 'a_decider').map(([id]) => id)) : Promise.resolve());
+  const recentLu = () => suivi.lus() !== undefined;
+  const valeurRecentArticle = (x) => (recentLu() && statuts instanceof Map ? recentArticle(statuts, suivi.ouverts(), suivi.lus(), x).total : null);
   async function chargerStatuts() {
     const mien = ++numeroStatuts;
     const ep = memoire?.epoque();
@@ -332,8 +335,19 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
   const compteur = h('span', { class: 'compteur-liste', 'aria-live': 'polite' });
   const boutonExporter = h('button', { type: 'button', class: 'bouton bouton-secondaire', disabled: true, dataset: { action: 'exporter-articles' }, onclick: () => exporter() }, icone('download', { taille: 16 }), 'Exporter');
   async function exporter() {
-    if (statuts instanceof Map && (avoirs === undefined || !suivi.aJour(statuts))) { boutonExporter.disabled = true; await assurerRecents(); if (!vivant) return; boutonExporter.disabled = false; }
-    exporterListe(affiches(), { couts: { annees: anneesDesCouts(couts), coutDe: coutDeLArticle }, negociationDe: (x) => cellulesExport(statuts, x), poidsDe: (x) => MOTS_POIDS[x.poids?.classe] ?? '', avoirDe: (x) => celluleExportAvoir(statuts, avoirs, x), recentDe: (x) => celluleExportRecent(statuts, avoirs, suivi.lus(), x) });
+    if (statuts instanceof Map && (avoirs === undefined || !suivi.aJour(statuts))) { boutonExporter.disabled = true; await Promise.all([assurerAvoirs(), assurerRecents()]); if (!vivant) return; boutonExporter.disabled = false; }
+    // Le fichier porte toutes les dates connues, même les colonnes cachées : celles qui ne sont pas à l'écran se lisent maintenant.
+    let tous = couts;
+    const autres = anneesManquantes(couts, anneesDesCouts(couts));
+    if (autres.length) {
+      boutonExporter.disabled = true;
+      let r = null;
+      try { r = await lireLesCouts(autres); } catch { r = null; }
+      if (!vivant) return;
+      boutonExporter.disabled = false;
+      tous = avecAutresDates(tous, r);
+    }
+    exporterListe(affiches(), { couts: { annees: anneesDesCouts(tous), coutDe: (x, annee) => coutArticle(tous, x.article.id, annee) }, negociationDe: (x) => cellulesExport(statuts, x), poidsDe: (x) => MOTS_POIDS[x.poids?.classe] ?? '', avoirDe: (x) => celluleExportAvoir(statuts, avoirs, x), recentDe: (x) => celluleExportRecent(statuts, suivi.ouverts(), suivi.lus(), x) });
   }
   const boutonSuggestions = h('button', { type: 'button', class: 'bouton bouton-principal', disabled: true, dataset: { action: 'demander-suggestions' }, onclick: () => demander() }, icone('sparkles', { taille: 16 }), 'Demander des suggestions à l’IA');
   // A36 (décision de Jérôme du 29/11/2026) : table reflet des factures des fournisseurs, pas de bouton « + » (on n'y crée rien à la main).
@@ -399,7 +413,7 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
   }
   if (instantane) {
     const v = instantane.valeur;
-    donnees = v.donnees; poidsEtat = v.poidsEtat; poidsLu = v.poidsLu ?? poidsLu; couts = v.couts; ajouterColonnes(); statuts = v.statuts; moi = v.moi ?? '';
+    donnees = v.donnees; poidsEtat = v.poidsEtat; poidsLu = v.poidsLu ?? poidsLu; couts = v.couts; anneesDemandees = couts?.lues ?? null; ajouterColonnes(); statuts = v.statuts; moi = v.moi ?? '';
     luA = instantane.quand; // l'heure de la lecture principale de la visite d'avant
     epoqueLecture = memoire.epoque();
     chargement = false;
@@ -519,6 +533,7 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
     if (nb === 0) vider(zoneTableau);
     else remplir(zoneTableau, tableauArticles(lignes, toute));
     majCoches();
+    if (anneesDemandees && anneesAffichees().some((a) => !anneesDemandees.includes(a))) void chargerCouts(true); // une date de plus est montrée ou triée
     if (tri.critere === 'avoir' || prefs.ids().includes('avoir')) void assurerAvoirs();
     if (tri.critere === 'recent' || prefs.ids().includes('recent')) void assurerRecents();
     majBarreAction();
@@ -726,7 +741,7 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
   }
   function celluleRecent(x) {
     if (statuts === null) return valeurManquante(TEXTE_NEGOCIATIONS_ILLISIBLES, TEXTES_COUT_RECENT.libelle);
-    return celluleCoutRecent(statuts === undefined || !recentLu() ? null : recentArticle(statuts, avoirs, suivi.lus(), x));
+    return celluleCoutRecent(statuts === undefined || !recentLu() ? null : recentArticle(statuts, suivi.ouverts(), suivi.lus(), x));
   }
   function celluleAvoir(x) {
     if (statuts === null) return valeurManquante(TEXTE_NEGOCIATIONS_ILLISIBLES, TEXTES_AVOIR.libelle);

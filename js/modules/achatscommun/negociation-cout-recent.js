@@ -6,7 +6,7 @@ import { h, iconeInfo, valeurManquante } from '../../os/ui.js';
 import { MOTS_COUT_HAUSSES, dateCourte } from './cout-hausses-mots.js';
 import { lireCarnetsAnnuels } from './negociation-carnets-donnees.js';
 import { texteMontant, totauxADecider, totauxEnCours } from './negociation-carnets-ecran.js';
-import { decisionsDesArticles } from './negociation-avoir-liste.js';
+import { decisionsDesArticles, lireCarnetsOuverts } from './negociation-carnets-ouverts.js';
 import { ANNEE_COUT, debutAnnee } from './cout-hausses-liste.js';
 
 export const TEXTES_COUT_RECENT = Object.freeze({
@@ -27,23 +27,23 @@ export async function lireAnnuelsListe(articles, client = null) {
 }
 
 /**
- * Les coûts « à décider » d'une liste, lus à la demande : `assurer(source, ids)` lit une fois par `source` (la Map des statuts affichés) ; les montants déjà lus restent pendant une relecture des mêmes
+ * Les carnets des négociations ouvertes (`ouverts()`) et les coûts « à décider » (`lus()`) d'une liste, lus ensemble à la demande : `assurer(source, ids)` lit une fois par `source` (la Map des statuts affichés) ; les montants déjà lus restent pendant une relecture des mêmes
  * articles. `lus()` : undefined tant que rien n'est lu. `perimer()` : relire au prochain dessin ; `oublier()` : pareil, sans garder les anciens montants (« Réessayer »).
  */
-export function suiviADecider({ lire = lireAnnuelsListe, surLu }) {
-  let annuels, source = null, lecture = null, demandes = new Set();
+export function suiviADecider({ lire = lireAnnuelsListe, lireOuverts = lireCarnetsOuverts, surLu }) {
+  let annuels, ouverts, source = null, lecture = null, demandes = new Set();
   return {
-    lus: () => annuels, aJour: (s) => source === s && annuels !== undefined,
+    lus: () => annuels, ouverts: () => (annuels === undefined ? undefined : ouverts), aJour: (s) => source === s && annuels !== undefined,
     perimer() { source = null; }, oublier() { source = null; annuels = undefined; },
     assurer(s, ids) {
       if (source === s) return lecture;
       source = s;
       if (annuels?.lecture !== 'ok' || ids.some((id) => !demandes.has(String(id)))) annuels = undefined;
       lecture = (async () => {
-        let r;
-        try { r = await lire(ids); } catch { r = { lecture: 'panne', parArticle: new Map() }; }
+        const panne = () => ({ lecture: 'panne', parDecision: new Map(), parArticle: new Map(), lignes: new Map() });
+        const [o, r] = await Promise.all([() => lireOuverts(), () => lire(ids)].map(async (f) => { try { return await f(); } catch { return panne(); } }));
         if (source !== s) return;
-        annuels = r; demandes = new Set(ids.map(String));
+        annuels = r; ouverts = o; demandes = new Set(ids.map(String));
         surLu();
       })();
       return lecture;
