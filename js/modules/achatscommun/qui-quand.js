@@ -19,6 +19,8 @@ export function jourParis(v) {
 }
 /** « JJ/MM » d'un horodatage, à l'heure de Paris. */
 export const jjmm = (v) => { const j = jourParis(v); return j ? `${j.slice(8, 10)}/${j.slice(5, 7)}` : ''; };
+/** « JJ/MM/AA », même règle (ici et non dans cout-hausses-mots.js : ce fichier-là n'est pas chargé au démarrage). */
+export const jjmmaa = (v) => { const j = jourParis(v); return j ? `${jjmm(v)}/${j.slice(2, 4)}` : ''; };
 
 /** Prénom tiré d'une adresse : la partie avant « @ », coupée au premier point, tiret ou chiffre, avec une majuscule (« prenom.nom@… » → « Prenom »). */
 export function prenomDe(email) {

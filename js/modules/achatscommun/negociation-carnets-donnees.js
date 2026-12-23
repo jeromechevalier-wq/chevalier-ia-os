@@ -42,7 +42,7 @@ const echec = (e, quoi) => {
 /**
  * Les carnets des négociations d'un fournisseur : { lecture, complet, parDecision (Map décision → ligne de la vue), lignes (Map carnet → achats), factures (Map facture → { numero, chemin }) }.
  * Les achats ne sont lus que pour les négociations en cours (une négociation terminée est figée et n'est pas montrée ici). Achats ou factures illisibles : tout est « panne », jamais un détail
- * à moitié lu à côté d'un total. `sansAchats` (la carte de la fiche, qui ne montre que l'enjeu) : ni les achats ni les factures ne sont lus.
+ * à moitié lu à côté d'un total. `sansAchats` (la carte de la fiche, qui ne montre que les deux totaux) : ni les achats ni les factures ne sont lus.
  */
 export async function lireCarnetsNegociations(fournisseurId, client, { sansAchats = false } = {}) {
   const vide = (lecture) => ({ lecture, complet: false, parDecision: new Map(), lignes: new Map(), factures: new Map() });
@@ -60,6 +60,14 @@ export async function lireCarnetsNegociations(fournisseurId, client, { sansAchat
     return { lecture: 'ok', complet, parDecision: new Map(carnets.map((c) => [String(c.decision_id), c])), lignes,
       factures: new Map(factures.map((f) => [String(f.id), { numero: f.numero ?? null, chemin: f.fichier_path || null }])) };
   } catch (e) { return vide(echec(e, 'carnets')); }
+}
+
+/** L'avoir demandé des négociations données (les bandeaux d'une facture) : { lecture, lignes } (lignes de v_carnets_negociations). Aucune décision : rien n'est lu. Ne lève jamais. */
+export async function lireAvoirsDecisions(decisions, client) {
+  try {
+    const lignes = await parPaquets(decisions, (ids) => client.lire(VUE_CARNETS_NEGOCIATIONS, { colonnes: [...COLONNES_NEGOCIATIONS_137], filtres: [['decision_id', 'in', ids]], tri: ['decision_id'] }));
+    return { lecture: 'ok', lignes };
+  } catch (e) { return { lecture: echec(e, 'avoirs demandés'), lignes: [] }; }
 }
 
 /** L'enjeu par an des hausses à décider (170) : { lecture, parArticle (Map article → ligne de la vue) }. Une panne ici n'efface pas le coût depuis le 1er janvier. */

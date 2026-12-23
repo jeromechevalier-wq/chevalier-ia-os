@@ -51,7 +51,7 @@ const ouvrir = async (page, donnees = jeuNG(), modes = {}) => {
 };
 const actionsVues = (page) => page.evaluate(() => window.__actions.map((a) => a.action));
 
-test('40-1 (20/12/2026) la fiche du fournisseur : UNE carte « Négociations », « 1 en cours · 11 hausses à décider · 3 140 € / an en jeu », et le lien ; plus de cadre, d’étapes ni de gestes dans la fiche', async ({ page }) => {
+test('40-1 (20/12/2026) la fiche du fournisseur : UNE carte « Négociations », « 1 en cours · 600,00 € de hausses en négociation · 11 hausses à décider · 3 140 € / an en jeu », et le lien ; plus de cadre, d’étapes ni de gestes dans la fiche', async ({ page }) => {
   await page.setViewportSize({ width: 900, height: 1400 });
   await poserFauxCarnets(page, carnetsNG());
   await poserBase(page, jeuNG());
@@ -59,7 +59,7 @@ test('40-1 (20/12/2026) la fiche du fournisseur : UNE carte « Négociations »,
   const carte = page.locator('[data-role="carte-negociations"]');
   await expect(carte).toHaveAttribute('data-etat', 'ok');
   await expect(carte.locator('.nf-carte-fiche-titre')).toHaveText('Négociations');
-  expect(esp(await carte.locator('[data-role="carte-negociations-phrase"]').innerText())).toBe('1 en cours · 11 hausses à décider · 3 140 € / an en jeu'); // 1 320 + 1 820 : la somme des deux chiffres de l'écran Négociations
+  expect(esp(await carte.locator('[data-role="carte-negociations-phrase"]').innerText())).toBe('1 en cours · 600,00 € de hausses en négociation · 11 hausses à décider · 3 140 € / an en jeu'); // 1 320 + 1 820 : la somme des deux chiffres de l'écran Négociations
   await expect(carte.locator('[data-role="ouvrir-negociations"]')).toHaveText('Ouvrir les négociations de ce fournisseur →');
   await expect(page.locator('[data-role="contacts-fiche"]')).toHaveText('Contact Comptoir · 04 00 00 00 02 · comptoir@exemple.test'); // un seul contact : rien après lui (jamais le mot « null »)
   await expect(page.locator('[data-role="fiche"]').locator('[data-role="negociation-fiche"], [data-role="ecran-negociation"], .nf-etapes, [data-action="contacter-groupe"]')).toHaveCount(0);
@@ -76,12 +76,12 @@ test('40-6 (23/12/2026) la carte dit le MÊME enjeu par an que l’écran Négoc
   await ouvrirFicheSeule(page, NOM_A);
   const phrase = page.locator('[data-role="carte-negociations-phrase"]');
   await expect(page.locator('[data-role="carte-negociations"]')).toHaveAttribute('data-etat', 'ok');
-  expect(esp(await phrase.innerText())).toBe('1 en cours · 11 hausses à décider · 1 630 € / an en jeu');
+  expect(esp(await phrase.innerText())).toBe('1 en cours · 600,00 € de hausses en négociation · 11 hausses à décider · 1 630 € / an en jeu');
   await page.locator('[data-role="carte-negociations"] [data-role="ouvrir-negociations"]').click();
-  await expect(cadre(page).locator('[data-role="chiffre-en-cours"]')).toContainText(/≈\s720/);
+  await expect(cadre(page).locator('[data-role="chiffre-en-cours"]')).toContainText(/600,00\s€[\s\S]*≈\s720/); // étape 7 des hausses : le même avoir demandé que la carte
   await expect(cadre(page).locator('[data-role="chiffre-a-decider"]')).toContainText(/≈\s910/);
   await page.evaluate(() => { window.__modeCarnets = { lecture: 'absente' }; history.back(); });
-  await expect(phrase.locator('[data-role="donnee-manquante"]')).toHaveCount(1);
+  await expect(phrase.locator('[data-role="donnee-manquante"]')).toHaveCount(2); // l'avoir demandé et l'enjeu
   expect(esp(await phrase.innerText())).not.toMatch(/\d €/);
 });
 

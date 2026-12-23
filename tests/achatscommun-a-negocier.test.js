@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import {
-  enDepassement, enDiscussion, bandeauxFacture, titreAlarme, phraseAlarme, phraseSuivie, pastilleEtat, phraseDeja, mentionLigne, peutMettreANegocier, peutNoterResultat, peutChanger,
+  estConvenuDepasse, titreConvenu, bulleConvenu, enDepassement, enDiscussion, bandeauxFacture, titreAlarme, phraseAlarme, phraseSuivie, pastilleEtat, phraseDeja, mentionLigne, peutMettreANegocier, peutNoterResultat, peutChanger,
   direPasBloquee, ligneEtatNegociation, petitsBandeaux, TEXTES, RAISONS_ETAT, contexteResultat, controlerResultat, corpsResultat, lireSaisie, libelleSomme, libellePrixConvenu, corpsLigne, alarmesParArticle,
 } from '../js/modules/achatscommun/a-negocier.js';
 import { lireDiscussionsArticles, VUE_DISCUSSIONS, COLONNES_DISCUSSIONS } from '../js/modules/achatscommun/a-negocier-donnees.js';
@@ -210,3 +210,15 @@ test('C1 petits bandeaux : la négociation née de la facture pour un article SA
   assert.equal(peutChanger({ discussion: accepte.discussion }), false);
 });
 function bauxDe() { return bandeauxFacture([dep()], [], 'fa1042'); }
+
+test('EP8-1 prix convenu dépassé : titre et bulle du dessin validé ; un prix accepté et une négociation ouverte gardent leur bandeau', () => {
+  const x = { prix_reference: 100, prix_facture: 140, fixe_le: '2026-09-03', ecart_unitaire: 40, ecart_montant: 400, unite_prix: 'C62' };
+  const b = bande([dep(x)], []);
+  assert.equal(estConvenuDepasse(b), true);
+  assert.equal(sp(titreConvenu(b.alarme)), 'Au-dessus du prix convenu de 100,00 € : 40,00 €');
+  assert.equal(sp(titreConvenu(b.alarme, { avecNom: true })), 'Au-dessus du prix convenu de 100,00 € : 40,00 € · Ciment CEM II 35 kg (réf. CIM35)');
+  assert.equal(sp(bulleConvenu(b.alarme)), 'Prix convenu le 03/09/26 après négociation. Soit 400,00 € de plus sur cette facture (10 unités).');
+  assert.equal(sp(bulleConvenu(bande([dep({ ...x, fixe_le: null, quantite_facturee: null, date_fin: '2026-11-30' })], []).alarme)), 'Prix convenu après négociation. Soit 400,00 € de plus sur cette facture. Accord valable jusqu’au 30/11/26.');
+  assert.equal(estConvenuDepasse(bande([dep({ ...x, genre: 'accepte' })], [])), false);
+  assert.equal(estConvenuDepasse(bande([dep(x)], [disc()])), false);
+});
