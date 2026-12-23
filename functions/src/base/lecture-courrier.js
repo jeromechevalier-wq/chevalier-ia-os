@@ -638,7 +638,7 @@ export function creerServiceLecture({
     await rattraperCases(config, debut);
     await proposerAgences(config);
     await relierLignes(config, debut);
-    // 180 : l'étoile « automatique » du carnet des comptes (rien sans la migration, ni sans étoile automatique).
+    // 181 : l'étoile « automatique » du carnet des comptes (rien sans la migration, ni sans étoile automatique).
     await passerComptesAuto({ acces, config, robot: { voie: 'robot_regles', utilisateur: UTILISATEUR_ROBOT_REGLES }, journal, maintenant });
     if (!modeleChoisi()) return rien('modele_non_choisi');
     const cleLimite = `${jourDeParis(maintenant())}-${await limiteDuJour()}`;

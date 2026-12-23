@@ -1,16 +1,16 @@
--- 180 : L'ÉTAPE « COMPTES » ET LE CARNET À UN SEUL ÉTAGE. Données INVENTÉES seulement, exemples à 100 €. Critères CO-B1 à CO-B12. Aides reprises des tests 177 et 178.
+-- 181 : L'ÉTAPE « COMPTES » ET LE CARNET À UN SEUL ÉTAGE. Données INVENTÉES seulement, exemples à 100 €. Critères CO-B1 à CO-B12. Aides reprises des tests 177 et 178.
 -- Chaque geste est un ordre séparé quand la date compte (now() est la même dans un bloc). Ces tests ne font PAS partie de la coche GitHub « Tests ».
 \ir aides.inc
 set lock_timeout = '20s';
-set statement_timeout = '180s';
+set statement_timeout = '181s';
 reset role;
 select pg_temp.entrer('espace-a', 'alice@exemple.test');
 \ir ../migrations/007_droits_et_registre.sql
 \ir ../migrations/100_affectations_achats.sql
 \ir ../migrations/177_memoire_choix_ia.sql
 \ir ../migrations/178_etoile_par_lien.sql
-\ir ../migrations/180_comptes_achats.sql
-\ir ../migrations/180_comptes_achats.sql
+\ir ../migrations/181_comptes_achats.sql
+\ir ../migrations/181_comptes_achats.sql
 \ir aides.inc
 
 create or replace function pg_temp.devant(p_espace text, p_qui text, p_par_ou text default 'ecran') returns void language plpgsql as $$
@@ -29,11 +29,11 @@ begin
   end;
   return 'ok';
 end $$;
-create temp table p180 (nom text primary key, id uuid);
-grant select, insert, update on p180 to public;
-create or replace function pg_temp.id(p text) returns uuid language sql as $$ select id from p180 where nom = current_setting('app.espace_id') || '/' || p $$;
+create temp table p181 (nom text primary key, id uuid);
+grant select, insert, update on p181 to public;
+create or replace function pg_temp.id(p text) returns uuid language sql as $$ select id from p181 where nom = current_setting('app.espace_id') || '/' || p $$;
 create or replace function pg_temp.garder(p text, v uuid) returns uuid language sql as $$
-  insert into p180 values (current_setting('app.espace_id') || '/' || p, v) on conflict (nom) do update set id = excluded.id returning id
+  insert into p181 values (current_setting('app.espace_id') || '/' || p, v) on conflict (nom) do update set id = excluded.id returning id
 $$;
 create or replace function pg_temp.siret(p_siren text) returns text language plpgsql as $$
 declare i int; v text;
@@ -266,10 +266,10 @@ select pg_temp.egal(bool_or(has_table_privilege(r, 'public.' || t, 'select')), f
 -- ------------------------------------------------------------------ CO-B12 : retour arrière (deux fois), puis réinstallation : rien de perdu
 create temp table reste as select (select count(*) from public.comptes_factures) as a, (select count(*) from public.carnet_comptes) as b;
 select pg_temp.entrer('espace-a', 'migration');
-\ir ../scripts/180-revenir.sql
-\ir ../scripts/180-revenir.sql
+\ir ../scripts/181-revenir.sql
+\ir ../scripts/181-revenir.sql
 select pg_temp.egal(has_table_privilege('porte', 'public.v_comptes_facture', 'select') or has_function_privilege('porte', 'public.valider_comptes_auto(integer)', 'execute'), false, 'CO-B12 : fermé');
 select pg_temp.entrer('espace-a', 'migration');
-\ir ../migrations/180_comptes_achats.sql
+\ir ../migrations/181_comptes_achats.sql
 select pg_temp.entrer('espace-a', 'alice@exemple.test');
 select pg_temp.egal((select r.a = (select count(*) from public.comptes_factures) and r.b = (select count(*) from public.carnet_comptes) from reste r), true, 'CO-B12 : aucune ligne perdue');

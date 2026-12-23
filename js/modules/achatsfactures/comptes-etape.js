@@ -1,6 +1,6 @@
 // L'étape « 5 · Comptes » de la fiche d'une facture (maquette « Comptes » validée le 23/12/2026) : un compte pour toute la facture, un autre sur une ligne seulement si elle diffère. Chaque case est la
 // liste de choix unique (../regles/liste-choix.js) ; chaque ligne porte l'étoile de son article (../regles/etoile-lien.js), la même que « Agence » et « Chantiers ». Toute la facture n'a pas d'étoile :
-// le carnet a un seul étage, l'article. Quel compte est proposé se décide dans la base (180) ; ici on montre et on envoie le geste d'une personne, un par un. Choisir vaut validation.
+// le carnet a un seul étage, l'article. Quel compte est proposé se décide dans la base (181) ; ici on montre et on envoie le geste d'une personne, un par un. Choisir vaut validation.
 // Montée par affectation-etape.js, qui garde la barre des étapes. Lue à part : une panne ici ne touche aucune autre étape.
 import { h } from '../../os/ui.js';
 import { creerEtoilesLiens } from '../regles/etoile-lien.js';
@@ -29,7 +29,7 @@ export function creerEtapeComptes({ donnees, redessiner, lecture = () => false, 
 
   /** `discret` : relecture demandée par une autre étape : la fiche n'est redessinée que si quelque chose a changé (une liste ouverte ne se ferme pas pour rien). */
   async function charger(id, { discret = false } = {}) {
-    if (sansVue || !donnees()) return; // base sans la migration 180 : une seule question par fiche ouverte
+    if (sansVue || !donnees()) return; // base sans la migration 181 : une seule question par fiche ouverte
     const n = ++numero;
     const avant = JSON.stringify([factureId === id ? etat : 'chargement', rangees]);
     if (id !== factureId) { factureId = id; etat = 'chargement'; comptes = []; rangees = []; erreur = ''; etoiles.mettre(null, { nouvelle: true }); }

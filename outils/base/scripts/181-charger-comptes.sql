@@ -1,6 +1,6 @@
--- 180 : CHARGER LES COMPTES D'UN ESPACE (pas une migration). Compte propriétaire des tables, en une transaction, avec l'accord du propriétaire. Rejouable : un compte déjà là est mis à jour.
+-- 181 : CHARGER LES COMPTES D'UN ESPACE (pas une migration). Compte propriétaire des tables, en une transaction, avec l'accord du propriétaire. Rejouable : un compte déjà là est mis à jour.
 -- LE FICHIER DES COMPTES EST UNE DONNÉE DU CLIENT : il reste hors de ce dépôt. Une liste JSON : [{ "numero": "…", "libelle": "…", "utile": true, "categories": ["materiaux"] }, …]
---   psql -X -1 -v ON_ERROR_STOP=1 -v espace="'<identifiant de l'espace>'" -v fichier=<chemin complet du fichier JSON> -f 180-charger-comptes.sql
+--   psql -X -1 -v ON_ERROR_STOP=1 -v espace="'<identifiant de l'espace>'" -v fichier=<chemin complet du fichier JSON> -f 181-charger-comptes.sql
 -- Contrôle : le nombre de comptes, et les catégories qui n'ont pas exactement un compte utile (elles ne préremplissent rien, une personne choisit).
 select set_config('app.espace_id', :espace, false), set_config('app.utilisateur', 'migration', false), set_config('app.par_ou', 'migration', false);
 \set comptes `cat :fichier`

@@ -1,6 +1,6 @@
-// Réglages › Achats (23/12/2026, migration 180) : LE CARNET DES COMPTES (chez ce fournisseur, cet article va dans ce compte ; l'étoile de chaque lien ; « Supprimer »), et LE TABLEAU À TÉLÉCHARGER pour le
+// Réglages › Achats (23/12/2026, migration 181) : LE CARNET DES COMPTES (chez ce fournisseur, cet article va dans ce compte ; l'étoile de chaque lien ; « Supprimer »), et LE TABLEAU À TÉLÉCHARGER pour le
 // comptable. Le carnet se remplit tout seul quand une personne choisit un compte sur une facture : pas d'ajout ici. Même forme que « Textes lus et choix proposés » : tous les comptes le voient ;
-// ceux qui écrivent suppriment un lien et règlent son étoile (elle vaut pour tout l'espace). Base sans 180, ou aucun compte chargé : rien ne s'affiche. Ce fichier ne fait que MONTRER.
+// ceux qui écrivent suppriment un lien et règlent son étoile (elle vaut pour tout l'espace). Base sans 181, ou aucun compte chargé : rien ne s'affiche. Ce fichier ne fait que MONTRER.
 import { h, icone, confirmer, toast, valeurManquante } from '../../os/ui.js';
 import { attendreNomsCourts, nomCourtFournisseur, libelleAvecSurvol } from '../achatscommun/noms-courts.js';
 import { feuilleCommune } from '../achatscommun/feuille-commune.js';
@@ -91,7 +91,7 @@ export function reglagesComptes(page, { lecture = false } = {}, { acces = accesP
     if (!liens.length) { corps.replaceChildren(h('p', { class: 'aide', dataset: { role: 'carnet-vide' } }, TEXTES_CARNET.vide)); return; }
     lirePourEtoile();
     rangs();
-    corps.replaceChildren(champ, h('table', { class: 'noms-lus-table liens-ia-table' }, h('thead', {}, h('tr', {}, TEXTES_CARNET.colonnes.map((c, i) => h('th', { scope: 'col', class: i > 3 ? 'nombre' : null }, c)),
+    corps.replaceChildren(champ, h('table', { class: 'noms-lus-table liens-ia-table carnet-comptes' }, h('thead', {}, h('tr', {}, TEXTES_CARNET.colonnes.map((c, i) => h('th', { scope: 'col', class: i > 3 ? 'nombre' : null }, c)),
       lecture ? null : h('th', { scope: 'col' }, h('span', { class: 'sr-only' }, TEXTES_CARNET.supprimer)))), lignes));
   }
 

@@ -1,6 +1,6 @@
-// 180 (23/12/2026) : LA PASSE DE L'ÉTOILE « AUTOMATIQUE » DU CARNET DES COMPTES. La base pose le compte retenu sur les factures arrivées après le réglage, jamais là où une personne a répondu, jamais
+// 181 (23/12/2026) : LA PASSE DE L'ÉTOILE « AUTOMATIQUE » DU CARNET DES COMPTES. La base pose le compte retenu sur les factures arrivées après le réglage, jamais là où une personne a répondu, jamais
 // sur une facture rejetée ni avant ses contrôles : tout est jugé par la base (valider_comptes_auto). Voie du robot des règles, appelée par la routine de lecture (toutes les 2 minutes).
-// AUCUN appel à une IA, aucun service extérieur. Ne fait jamais échouer la routine : sans la migration 180, ou en cas d'erreur, rien (le passage suivant réessaie). Journal : des nombres seulement.
+// AUCUN appel à une IA, aucun service extérieur. Ne fait jamais échouer la routine : sans la migration 181, ou en cas d'erreur, rien (le passage suivant réessaie). Journal : des nombres seulement.
 export const COMPTES_AUTO_PAR_PASSAGE = 100;
 export const SQL_COMPTES_AUTO_INSTALLE = "select coalesce(has_function_privilege(to_regprocedure('public.valider_comptes_auto(integer)'), 'execute'), false) as installe";
 export const SQL_COMPTES_AUTO = 'select public.valider_comptes_auto($1::integer) as r';

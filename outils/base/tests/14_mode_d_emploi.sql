@@ -371,11 +371,11 @@ end $$;
 -- 177 : ce qu'une personne a fait de la proposition de ce lien (donnée inventée).
 insert into public.choix_ia_verdicts (lien_id, facture_id, endroit, verdict)
 select n.id, i.id, 'facture', 'valide' from (select id from public.noms_chantiers_lus order by cree_le, id limit 1) n, (select id from public.factures_identite order by cree_le, id limit 1) i;
--- 180 : un compte (chargé par le compte propriétaire, seul à le pouvoir), un lien du carnet, ce qu'une personne en a fait, et un compte choisi (données inventées), avec la marque de la porte.
-select current_user as role_180 \gset
+-- 181 : un compte (chargé par le compte propriétaire, seul à le pouvoir), un lien du carnet, ce qu'une personne en a fait, et un compte choisi (données inventées), avec la marque de la porte.
+select current_user as role_181 \gset
 reset role;
 select public.charger_comptes('[{"numero": "601000", "libelle": "Achats de matières", "utile": true, "categories": ["materiaux"]}]'::jsonb);
-set role :"role_180";
+set role :"role_181";
 do $$
 declare v_par text := coalesce(current_setting('app.par_ou', true), ''); v_qui text := coalesce(current_setting('app.utilisateur', true), ''); v_l record; v_c uuid := (select c.id from public.comptes_comptables c limit 1); v_n uuid;
 begin

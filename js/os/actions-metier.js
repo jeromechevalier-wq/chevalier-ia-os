@@ -100,9 +100,9 @@ export const ACTIONS_PAR_LA_PORTE = Object.freeze({
   retirer_nom_chantier_lu: 'retirer_nom_chantier_lu',
   // 177 : l'étoile d'un lien « texte lu → choix » (fiche d'une facture et Réglages ; porte seulement, titulaire seul).
   regler_mode_choix_ia: 'regler_mode_choix_ia',
-  affecter_compte: 'affecter_compte', // 180
-  regler_mode_compte: 'regler_mode_compte', // 180
-  supprimer_lien_compte: 'supprimer_lien_compte', // 180
+  affecter_compte: 'affecter_compte', // 181
+  regler_mode_compte: 'regler_mode_compte', // 181
+  supprimer_lien_compte: 'supprimer_lien_compte', // 181
   // 113 (spec 10, écran PR 10c) : rejeter une facture (4 motifs) et annuler le rejet (porte seulement, voir ACTIONS_PORTE_SEULEMENT ; une base Supabase garde l'ancien refus, donnees-examiner.js).
   rejeter: 'rejeter_facture', annuler_rejet: 'annuler_rejet_facture',
   // 142 (Acquitter 1) : acquitter un point des contrôles d'une facture, et la fenêtre « Annuler » (porte seulement, voir ACTIONS_PORTE_SEULEMENT ; l'écran arrive avec « Acquitter 2 »).

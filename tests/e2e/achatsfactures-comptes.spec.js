@@ -1,4 +1,4 @@
-// L'étape « 5 · Comptes » de la fiche d'une facture (23/12/2026, maquette validée par le propriétaire, migration 180). Un test par point (CO-E1…). Ordinateur seulement. Données et numéros de compte
+// L'étape « 5 · Comptes » de la fiche d'une facture (23/12/2026, maquette validée par le propriétaire, migration 181). Un test par point (CO-E1…). Ordinateur seulement. Données et numéros de compte
 // INVENTÉS (dépôt public). Captures (claires et sombres) seulement si CAPTURES_CO est donné (dossier hors du dépôt).
 import { test, expect, attendreCalme } from './outils.js';
 import { ouvrirFiche, ronds, ouvrirEtape } from './_faux-affectation.js';
@@ -7,12 +7,12 @@ import { COMPTES, MATIERES, PETIT, LOCATIONS, ENERGIE } from './_faux-comptes.js
 const DOSSIER = process.env.CAPTURES_CO;
 // af1 : 13 lignes à 100 €. Proposé pour toute la facture (catégorie), différent sur la 9 (carnet), à choisir sur la 8 (plusieurs comptes).
 const DEPART = { comptes: COMPTES, facture: { categorie: 'materiaux', habituel: MATIERES },
-  lignes: { ...Object.fromEntries(Array.from({ length: 13 }, (_, i) => [i + 1, { categorie: 'materiaux' }])), 8: { categorie: 'locations', raison: 'plusieurs' }, 9: { categorie: 'fournitures', lien: { compte_id: PETIT, validations_de_suite: 1 } } } };
+  lignes: { ...Object.fromEntries(Array.from({ length: 13 }, (_, i) => [i + 1, { categorie: 'materiaux' }])), 8: { categorie: 'locations', raison: 'plusieurs' }, 9: { categorie: 'fournitures', lien: { compte_id: PETIT, validations_de_suite: 2 } } } };
 const ouvrir = (page, plus = {}, options = {}) => ouvrirFiche(page, 'af1', { comptes: { ...DEPART, ...plus }, agencesPosees: true, ...options });
 const rond = (page) => ronds(page).locator('[data-rond="comptes"]');
 const etape = (page) => page.locator('[data-bloc="etape-comptes"]');
 const facture = (page) => etape(page).locator('[data-role="compte-facture"]');
-const ligne = (page, n) => etape(page).locator(`[data-endroit="ligne:af1-l${n}"]`);
+const ligne = (page, n) => etape(page).locator(`[data-role="compte-ligne"][data-endroit="ligne:af1-l${n}"]`);
 const laCase = (carte) => carte.locator('[data-role="case-compte"]');
 const menu = (page) => page.locator('[data-role="menu-case"]');
 const envois = (page, chemin = '/action/affecter_compte') => page.evaluate((c) => window.__appels.filter((a) => a.chemin === c).map((a) => a.corps), chemin);
@@ -101,16 +101,17 @@ test('CO-E4 changer le compte de la facture ne change pas la ligne qui a le sien
   expect((await envois(page))[1].compte_id).toBe(LOCATIONS);
 });
 
-test('CO-E5 l’étoile d’une ligne est celle des autres listes : au deuxième même choix, la question ; « oui » règle le lien', async ({ page }) => {
+test('CO-E5 l’étoile d’une ligne est celle des autres listes : après trois mêmes choix, une question ; « Oui » règle le lien', async ({ page }) => {
   await ouvrir(page);
   await entrer(page);
   await expect(ligne(page, 9).locator('[data-role="etoile-lien"] [data-role="etoile-ia"]')).toHaveCount(1);
   await ligne(page, 9).locator('[data-action="valider-case"]').click();
   await expect(ligne(page, 9)).toHaveAttribute('data-etat', 'valide');
+  await expect(ligne(page, 9).locator('[data-role="question-auto"]')).toContainText('Disque 125');
   await capturer(page, 'CO-E5-question', ligne(page, 8));
-  await ligne(page, 9).locator('[data-role="etoile-ia"]').first().click();
-  await menu(page).locator('[data-role="choix-etoile"][data-mode="sans_ia"]').click();
-  await expect.poll(() => envois(page, '/action/regler_mode_compte')).toEqual([{ id: 'lien-9', mode: 'sans_ia', mode_vu: 'manuel' }]);
+  await ligne(page, 9).locator('[data-action="auto-oui"]').click();
+  await expect.poll(() => envois(page, '/action/regler_mode_compte')).toEqual([{ id: 'lien-9', mode: 'auto', mode_vu: 'manuel' }]);
+  await expect(etape(page).locator('[data-role="question-auto"]')).toHaveCount(0);
 });
 
 test('CO-E6 un refus s’écrit en haut de l’étape et rien n’est marqué choisi', async ({ page }) => {

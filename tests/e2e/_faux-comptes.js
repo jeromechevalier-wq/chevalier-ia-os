@@ -1,4 +1,4 @@
-// Le faux réseau des comptes (migration 180), pour la fiche d'une facture (_faux-affectation.js, option `comptes`) et pour Réglages › Achats. Données et numéros INVENTÉS (dépôt public).
+// Le faux réseau des comptes (migration 181), pour la fiche d'une facture (_faux-affectation.js, option `comptes`) et pour Réglages › Achats. Données et numéros INVENTÉS (dépôt public).
 // La petite règle du jeu d'essai refait celle de la base en miniature : le choix d'une ligne, sinon celui de la facture, sinon le lien du carnet, sinon le compte habituel de la catégorie.
 const C = (i, numero, libelle, utile = true, archive = false) => ({ id: `0000000${i}-0000-4000-8000-0000000000cc`, numero, libelle, utile, archive });
 export const COMPTES = [C(1, '601000', 'Achats de matières'), C(2, '606300', 'Petit équipement'), C(3, '613500', 'Locations'), C(4, '624100', 'Transports sur achats'), C(5, '606100', 'Énergie et eau', false),

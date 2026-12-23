@@ -1,4 +1,4 @@
-// L'étape « Comptes » de la fiche d'une facture (23/12/2026, migration 180) : les mots et les petites règles d'AFFICHAGE. LOGIQUE PURE, sans réseau. Quel compte est proposé, hérité ou à choisir se
+// L'étape « Comptes » de la fiche d'une facture (23/12/2026, migration 181) : les mots et les petites règles d'AFFICHAGE. LOGIQUE PURE, sans réseau. Quel compte est proposé, hérité ou à choisir se
 // décide dans la base (comptes_de_facture) : ici on compte, on nomme, on range la liste. Aucun numéro de compte dans le code : chaque espace a les siens.
 import { correspondSaisie, exact } from '../crm/recherche-texte.js';
 import { construireCsv } from './export-csv.js';

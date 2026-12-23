@@ -132,5 +132,5 @@ export function creerDonneesAffectation({ client, actions }) {
   const retirerNomLu = (id) => valeur(actions).appelerActionMetier('retirer_nom_chantier_lu', { id });
   /** 177 : l'étoile d'un lien (`modeVu` : le réglage affiché). Lève ErreurAction si la porte refuse. */
   const reglerModeLien = (id, mode, modeVu) => valeur(actions).appelerActionMetier('regler_mode_choix_ia', { id, mode, mode_vu: modeVu });
-  return { lireAffectation, affecter, lireNomsLus, retirerNomLu, reglerModeLien, comptes: creerDonneesComptes({ client, actions }) /* 180 */ };
+  return { lireAffectation, affecter, lireNomsLus, retirerNomLu, reglerModeLien, comptes: creerDonneesComptes({ client, actions }) /* 181 */ };
 }

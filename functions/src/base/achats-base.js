@@ -814,7 +814,7 @@ const DEFINITIONS = Object.freeze({
     fonction: 'regler_mode_choix_ia', personne: true, ecranSeulement: true, messageEcran: MESSAGE_LIEN_IA_RESERVE, sansQui: true, rend: 'lien_id', pasInstalle: MESSAGE_LIENS_IA_PAS_INSTALLES,
     cles: Object.freeze({ id: 'uuid', mode: 'court', mode_vu: 'court' }), args: (d) => ({ p_id: d.id, p_mode: d.mode, p_mode_vu: d.mode_vu }),
   }),
-  // 180 (23/12/2026) : l'étape « Comptes » : choisir le compte de toute la facture ou d'une ligne, l'étoile d'un lien du carnet, retirer un lien du carnet. Une personne, à l'écran seulement (pas encore
+  // 181 (23/12/2026) : l'étape « Comptes » : choisir le compte de toute la facture ou d'une ligne, l'étoile d'un lien du carnet, retirer un lien du carnet. Une personne, à l'écran seulement (pas encore
   // l'assistant, jamais n8n) ; la base refait tout. L'étoile est partagée : tout compte qui écrit peut la changer (décision du propriétaire du 23/12/2026).
   affecter_compte: Object.freeze({
     fonction: 'affecter_compte', personne: true, ecranSeulement: true, messageEcran: MESSAGE_COMPTES_PAR_ECRAN, rendAffectation: true, pasInstalle: MESSAGE_COMPTES_PAS_INSTALLES,
@@ -1056,7 +1056,7 @@ export const ACTIONS_ACHATSBASE_A_BLANC = Object.freeze([
   'affecter_facture', // 100 (AF1)
   'retirer_nom_chantier_lu', // 136 (AF5a)
   'regler_mode_choix_ia', // 177
-  'affecter_compte', 'regler_mode_compte', 'supprimer_lien_compte', // 180
+  'affecter_compte', 'regler_mode_compte', 'supprimer_lien_compte', // 181
   'rejeter_facture', 'annuler_rejet_facture', // 113 (spec 10)
   'changer_agence', // 143 (corriger sans rouvrir)
   'poser_agence', 'retirer_agence', // 175 (liste de choix unique)
@@ -1206,7 +1206,7 @@ export const REFUS_LIEN_IA = Object.freeze({
   mode_invalide: [400, 'Ce réglage n’existe pas.'],
   voie_refusee: [403, MESSAGE_LIEN_IA_RESERVE],
 });
-/** 180 : les refus des trois gestes des comptes. */
+/** 181 : les refus des trois gestes des comptes. */
 export const REFUS_COMPTES = Object.freeze({
   a_change: [409, 'Ce choix vient de changer. Recharge la page.'],
   compte_inconnu: [409, 'Ce compte n’est plus dans la liste. Recharge la page et choisis-en un autre.'],
@@ -1222,7 +1222,7 @@ export const REFUS_COMPTES = Object.freeze({
   personne_obligatoire: [403, MESSAGE_COMPTES_PAR_ECRAN],
 });
 const DETAILS_PAR_ACTION = Object.freeze({
-  affecter_compte: REFUS_COMPTES, regler_mode_compte: REFUS_COMPTES, supprimer_lien_compte: REFUS_COMPTES, // 180
+  affecter_compte: REFUS_COMPTES, regler_mode_compte: REFUS_COMPTES, supprimer_lien_compte: REFUS_COMPTES, // 181
   regler_mode_choix_ia: REFUS_LIEN_IA, // 177
   affecter_facture: REFUS_AFFECTATION,
   retirer_nom_chantier_lu: REFUS_NOM_CHANTIER_LU, // 136

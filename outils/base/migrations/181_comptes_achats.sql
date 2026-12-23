@@ -1,4 +1,4 @@
--- 180 : L'ÉTAPE « COMPTES » D'UNE FACTURE D'ACHAT, ET LE CARNET QUI PROPOSE LES COMPTES (maquette « Comptes » et réponses du propriétaire du 23/12/2026).
+-- 181 : L'ÉTAPE « COMPTES » D'UNE FACTURE D'ACHAT, ET LE CARNET QUI PROPOSE LES COMPTES (maquette « Comptes » et réponses du propriétaire du 23/12/2026).
 -- PAS ENCORE INSTALLÉE. À installer APRÈS 036, 100, 145, 177 et 178 (garde en tête) : sauvegarde, répétition à blanc, UNE transaction (psql -X -1 -v ON_ERROR_STOP=1,
 -- set local lock_timeout = '5s'), comptages avant et après (factures_identite, lignes_facture_lues, affectations_achats inchangées). Le code marche sans elle. Rejouable.
 -- Modifie des données existantes : NON (quatre tables neuves). Aucune fonction « security definer ». AUCUN APPEL À UNE IA : le carnet est appris des choix des personnes.
@@ -25,15 +25,15 @@
 -- L'ÉTOILE (une par lien, partagée par tout l'espace) : manuel (départ), sans_ia, auto. AUTOMATIQUE : valider_comptes_auto(), appelée par la routine de lecture sous la voie « robot:regles »,
 --   pose le compte du carnet sur les factures ARRIVÉES APRÈS ce réglage, seulement là où personne n'a jamais répondu. Elle n'apprend rien et ne compte rien.
 --
--- LA RELECTURE NE FAIT RIEN PERDRE : facture_a_lignes_affectees (100) regarde aussi les comptes posés sur une ligne. APRÈS UN REJEU DE 100 : REJOUER 180 DANS LA MÊME TRANSACTION.
--- Retour arrière : scripts/180-revenir.sql (aucune ligne effacée), AVANT ceux de 178 et 177.
+-- LA RELECTURE NE FAIT RIEN PERDRE : facture_a_lignes_affectees (100) regarde aussi les comptes posés sur une ligne. APRÈS UN REJEU DE 100 : REJOUER 181 DANS LA MÊME TRANSACTION.
+-- Retour arrière : scripts/181-revenir.sql (aucune ligne effacée), AVANT ceux de 178 et 177.
 
 do $$ begin perform set_config('app.utilisateur', 'migration', false); perform set_config('app.par_ou', 'migration', false); end $$;
 
 do $$ begin
   if to_regclass('public.affectations_achats') is null or to_regprocedure('public.assignations_ouvertes(uuid)') is null or to_regprocedure('public.geste_d_une_personne()') is null
      or to_regprocedure('public.fournisseur_lu_facture(uuid)') is null or to_regprocedure('public.validations_de_suite(uuid)') is null or to_regclass('public.v_factures_test') is null then
-    raise exception '180 demande les migrations 036, 100, 145, 177 et 178';
+    raise exception '181 demande les migrations 036, 100, 145, 177 et 178';
   end if;
 end $$;
 do $$ begin
@@ -537,7 +537,7 @@ begin
   return jsonb_build_object('cases', v_cases, 'factures', v_factures, 'erreurs', v_erreurs);
 end $$;
 
--- ------------------------------------------------------------------ 8. La relecture ne fait rien perdre (corps de 100 ; un ajout marqué « 180 »)
+-- ------------------------------------------------------------------ 8. La relecture ne fait rien perdre (corps de 100 ; un ajout marqué « 181 »)
 create or replace function public.facture_a_lignes_affectees(p_facture_id uuid) returns boolean
 language sql
 set search_path = public, pg_temp as $$
@@ -550,7 +550,7 @@ set search_path = public, pg_temp as $$
        and exists (select 1 from public.lignes_facture_lues l
                     where l.facture_id = p_facture_id and l.archive_le is null
                       and (case when x.niveau = 'ligne' then l.id = x.ligne_id else l.id = any (x.lignes_du_bon) end)))
-  or exists (   -- 180 : une ligne en cours dont une PERSONNE a choisi le compte (un compte posé par l'automatique se repose tout seul après une relecture)
+  or exists (   -- 181 : une ligne en cours dont une PERSONNE a choisi le compte (un compte posé par l'automatique se repose tout seul après une relecture)
     select 1 from (select distinct on (c.ligne_id) c.ligne_id, c.reponse, c.origine from public.comptes_factures c where c.facture_id = p_facture_id and c.niveau = 'ligne' order by c.ligne_id, c.ordre desc) y
       join public.lignes_facture_lues l on l.id = y.ligne_id and l.archive_le is null
      where y.reponse = 'compte' and y.origine = 'personne')

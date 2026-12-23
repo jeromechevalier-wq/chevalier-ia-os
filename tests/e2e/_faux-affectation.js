@@ -121,7 +121,7 @@ export async function poserFauxReseau(page, options = {}) {
       const u = new URL(url);
       const corps = init.body ? JSON.parse(init.body) : null;
       window.__appels.push({ methode: init.method, chemin: u.pathname, corps });
-      // 180 : les comptes, seulement avec l'option `comptes` (_faux-comptes.js) ; sinon les vues sont absentes (404).
+      // 181 : les comptes, seulement avec l'option `comptes` (_faux-comptes.js) ; sinon les vues sont absentes (404).
       const rc = window.__fauxComptes?.(u, corps, faux.lignes);
       if (rc) return Array.isArray(rc.corps) ? liste(rc.corps) : rep(rc.corps, rc.statut);
       if (u.pathname === '/rest/v1/factures') {

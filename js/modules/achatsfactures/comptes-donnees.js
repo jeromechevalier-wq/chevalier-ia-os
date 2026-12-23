@@ -1,4 +1,4 @@
-// Les comptes des factures (23/12/2026, migration 180) : LECTURE par quatre vues ouvertes au navigateur, ÉCRITURE par trois actions de la porte (une personne, à l'écran). Aucune règle ici.
+// Les comptes des factures (23/12/2026, migration 181) : LECTURE par quatre vues ouvertes au navigateur, ÉCRITURE par trois actions de la porte (une personne, à l'écran). Aucune règle ici.
 // Base sans la migration, ou liste des comptes vide : `absente` / `comptes` vide, sans erreur : l'étape « Comptes » reste grise. AUCUN appel à une IA.
 import { vueAbsente } from '../achatscommun/negociations-donnees.js';
 import { bornesPeriode } from './comptes-logique.js';

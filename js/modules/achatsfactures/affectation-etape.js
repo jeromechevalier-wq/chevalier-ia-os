@@ -92,7 +92,7 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
   /** Le réglage par fournisseur ne parle que sur une base sans 178. */
   const iaEteinte = () => !etoiles.present() && sansIa;
   const reglageAttendu = () => !etoiles.present() && reglageIA.etat() === 'chargement';
-  // 180 : l'étape « Comptes » (comptes-etape.js) : son dessin, ses lectures et ses gestes sont là-bas ; ici, seulement son rond et sa place dans la barre.
+  // 181 : l'étape « Comptes » (comptes-etape.js) : son dessin, ses lectures et ses gestes sont là-bas ; ici, seulement son rond et sa place dans la barre.
   const comptes = creerEtapeComptes({ donnees: () => donnees()?.comptes ?? null, redessiner: () => redessiner(), lecture: () => lecture(), moi: () => moi(), repere: (l) => {
     const choix = choixLigne(l);
     return { classe: classeRepere(choix), attributs: { ...attributsRepere(choix, TEXTES_REPERES.voirLigne) } };
@@ -402,7 +402,7 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
           rond(pct), mot, pct === null ? null : [' ', h('b', {}, complet ? `${pct} % ✓` : `${pct} %`)]),
         pct === null ? h('span', { class: 'etape-rond-manque' }, valeurManquante(raison === 'erreur' ? MOTS_COMPTES.erreur : raison === 'sans_ligne' ? MOTS_ETAPE.bulleSansLigneCategories : MOTS_ETAPE.bulleSansMontant, mot)) : null);
     };
-    // 180 : gris « plus tard » sans la migration (comme avant), gris avec un ⓘ sans liste de comptes ; sinon un rond comme les autres.
+    // 181 : gris « plus tard » sans la migration (comme avant), gris avec un ⓘ sans liste de comptes ; sinon un rond comme les autres.
     const rondComptes = () => {
       if (comptes.etat() === 'ok') return rondEtape('comptes', MOTS_COMPTES.rond, { ...pourcentageComptes(comptes.rangees()), raison: 'sans_montant' });
       if (comptes.etat() === 'erreur') return rondEtape('comptes', MOTS_COMPTES.rond, { pct: null, complet: false, raison: 'erreur' });
