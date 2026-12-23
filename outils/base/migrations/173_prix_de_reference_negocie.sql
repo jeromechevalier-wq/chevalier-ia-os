@@ -18,13 +18,13 @@
 --       (décision Q9), sauf si un prix négocié vaut déjà à cette date.
 --
 -- Ce que fait ce fichier :
---   1. negociations_references.date_prix, colonne NEUVE et vide pour toutes les lignes existantes : « le prix de référence est le prix en vigueur à cette date ». Sans elle, le prix d'une
+--   1. negociations_references.reference_au, colonne NEUVE et vide pour toutes les lignes existantes : « le prix de référence est le prix en vigueur à cette date ». Sans elle, le prix d'une
 --      négociation ne pouvait venir que de l'achat juste avant sa date de référence.
 --   2. v_hausses_prix, vue NEUVE : le prix au 1er janvier de chaque article (la règle, pour tous les articles à la fois). v_hausses_passage et v_hausses_etat (132) la lisent : MÊMES colonnes.
 --      prix_reference_article(article, achats, facture), NEUVE : la même règle pour UN article (rapide). Le test 173 compare les deux.
 --   3. enjeu_hausse_article (170), negociation_repere_propose (165) : le prix de la règle.
 --   4. suggerer_negociation, regler_reference_negociation (163) et refaire_carnets_article (161) : MOT POUR MOT sauf les lignes « 173 ».
--- NE CHANGENT PAS : le coût des hausses depuis le 1er janvier (carnets permanents, 137) ; une négociation déjà réglée (date_prix vide : son prix et son avoir restent) ; une négociation
+-- NE CHANGENT PAS : le coût des hausses depuis le 1er janvier (carnets permanents, 137) ; une négociation déjà réglée (reference_au vide : son prix et son avoir restent) ; une négociation
 -- terminée reste figée (161) ; l'alarme d'une facture au-dessus du prix négocié (v_lignes_prix_reference) ; v_avoirs_envisageables (066).
 --
 -- MODIFIE DES DONNÉES EXISTANTES : NON (une colonne ajoutée, vide). Aucun « security definer ». Le NOMBRE de hausses à décider change : scripts/173-comptage.sql, avant et après.
@@ -54,9 +54,9 @@ do $$ begin
 end $$;
 
 -- ------------------------------------------------------------------ 1. La date dont une négociation prend le prix
-alter table public.negociations_references add column if not exists date_prix date;
-comment on column public.negociations_references.date_prix is 'Le prix de référence est le prix en vigueur à cette date (le 1er janvier de la règle, ou le lendemain d''une hausse acceptée). Vide : le prix tapé ou convenu, sinon le prix qui suit la date de référence.';
-select public.poser_contrainte_liste('negociations_references', 'negociations_references_date_prix_liste', 'date_prix is null or prix_tape is null');
+alter table public.negociations_references add column if not exists reference_au date;
+comment on column public.negociations_references.reference_au is 'Le prix de référence est le prix en vigueur à cette date (le 1er janvier de la règle, ou le lendemain d''une hausse acceptée). Vide : le prix tapé ou convenu, sinon le prix qui suit la date de référence.';
+select public.poser_contrainte_liste('negociations_references', 'negociations_references_reference_au_liste', 'reference_au is null or prix_tape is null');
 
 -- ------------------------------------------------------------------ 2. La règle pour TOUS les articles à la fois
 -- Une ligne par article acheté sur la période. Les colonnes d'avant (nb_dates, premier et dernier prix) gardent la période ; le prix au 1er janvier se cherche dans TOUS les achats.
@@ -568,7 +568,7 @@ begin
     perform set_config('app.archivage_reference', '', true);
   end if;
   perform set_config('app.reference_par_fonction', 'oui', true);
-  insert into public.negociations_references (decision_id, date_reference, prix_tape, origine_tape, date_prix, facture_id, facture_reliee_par, decide_par, decide_par_id, remplace_id)   -- 173
+  insert into public.negociations_references (decision_id, date_reference, prix_tape, origine_tape, reference_au, facture_id, facture_reliee_par, decide_par, decide_par_id, remplace_id)   -- 173
   values (p_decision_id, v_date, v_prix, v_origine, (v_r ->> 'date_prix')::date, v_facture, v_par, btrim(p_qui), p_qui_id, case when v_trouve then v_avant.id end)
   returning id into v_id;
   perform set_config('app.reference_par_fonction', '', true);
@@ -614,11 +614,11 @@ begin
 
     for r in
       select 'annuel'::text as sorte, make_date(y, 1, 1) as date_depart, null::uuid as decision_id, null::date as date_arret,
-             null::numeric as prix_tape, null::text as origine_tape, null::uuid as facture_id, null::date as date_prix   -- 173
+             null::numeric as prix_tape, null::text as origine_tape, null::uuid as facture_id, null::date as reference_au   -- 173
         from generate_series(v_debut, v_annee) y
        where v_debut is not null
       union all
-      select 'negociation', n.date_reference, n.decision_id, public.carnets_date_arret(n.decision_id), n.prix_tape, n.origine_tape, n.facture_id, n.date_prix   -- règle T2 ; 173
+      select 'negociation', n.date_reference, n.decision_id, public.carnets_date_arret(n.decision_id), n.prix_tape, n.origine_tape, n.facture_id, n.reference_au   -- règle T2 ; 173
         from public.negociations_references n
         join public.decisions_hausses d on d.id = n.decision_id and d.espace_id = n.espace_id
        where n.espace_id = v_espace and n.archive_le is null and d.archive_le is null and d.article_fournisseur_id = p_article_fournisseur_id
@@ -634,8 +634,8 @@ begin
       end if;   -- 161
       -- 161 : l'avoir d'une négociation compte toutes les factures non rejetées ; les carnets permanents gardent leurs achats d'avant.
       if r.sorte = 'negociation' and v_negociation is null then v_negociation := public.negociation_achats_article(p_article_fournisseur_id); end if;
-      if r.date_prix is not null then   -- 173 : le prix en vigueur à une date enregistrée (il ne suit pas la date de référence)
-        v_calc := public.carnets_calculer_prix_du(v_negociation, r.date_depart, r.date_arret, r.facture_id, r.date_prix);   -- 173
+      if r.reference_au is not null then   -- 173 : le prix en vigueur à une date enregistrée (il ne suit pas la date de référence)
+        v_calc := public.carnets_calculer_prix_du(v_negociation, r.date_depart, r.date_arret, r.facture_id, r.reference_au);   -- 173
       else   -- 173
         v_calc := public.carnets_calculer(case when r.sorte = 'negociation' then v_negociation else v_achats end, r.sorte, r.date_depart, r.date_arret, r.prix_tape, r.origine_tape, r.facture_id);
       end if;   -- 173

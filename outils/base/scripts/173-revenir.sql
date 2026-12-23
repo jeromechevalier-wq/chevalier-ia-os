@@ -1,7 +1,7 @@
 -- 173 : RETOUR ARRIÈRE (pas une migration ; joué par le test 173). Compte propriétaire des tables, EN UNE TRANSACTION (psql -X -1 -v ON_ERROR_STOP=1, set local lock_timeout = '5s'),
--- avec l'accord du propriétaire. Rejouable. À jouer AVANT ceux de 170, 165, 163, 161 et 132. Aucune ligne écrite : la colonne date_prix et ses valeurs restent (rejouer 173 les relit).
--- Remet mot pour mot les vues de 132 et les fonctions de 161, 163, 165 et 170. ATTENTION : une négociation ouverte réglée PAR 173 (date_prix remplie) prend, à son prochain recalcul, le prix
--- juste avant sa date de référence : son avoir peut changer. Les compter : select count(*) from public.negociations_references where date_prix is not null and archive_le is null;
+-- avec l'accord du propriétaire. Rejouable. À jouer AVANT ceux de 170, 165, 163, 161 et 132. Aucune ligne écrite : la colonne reference_au et ses valeurs restent (rejouer 173 les relit).
+-- Remet mot pour mot les vues de 132 et les fonctions de 161, 163, 165 et 170. ATTENTION : une négociation ouverte réglée PAR 173 (reference_au remplie) prend, à son prochain recalcul, le prix
+-- juste avant sa date de référence : son avoir peut changer. Les compter : select count(*) from public.negociations_references where reference_au is not null and archive_le is null;
 create or replace view public.v_hausses_passage with (security_invoker = true) as
 with l as materialized (
   select distinct on (x.ligne_id) x.ligne_id, x.article_fournisseur_id, x.date_prix, x.quantite,

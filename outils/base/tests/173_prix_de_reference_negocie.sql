@@ -183,7 +183,7 @@ begin
   perform pg_temp.egal(pg_temp.dit(pg_temp.prop('JANVIER')), 'achat|100.00|' || pg_temp.jd(-2, 12, 10) || '|' || pg_temp.jd(-1, 3, 1) || '|' || pg_temp.jd(-1, 9, 1), 'PN-1 : la proposition : 100 €, à compter de la première hausse');
   r := pg_temp.ouvrir('JANVIER');
   perform pg_temp.egal((r ->> 'total_euros')::numeric, 100.00, 'PN-1 : avoir demandé = 10 × 2 + 10 × 4 + 10 × 4');
-  perform pg_temp.egal((select n.date_prix || '|' || (n.prix_tape is null) from public.negociations_references n where n.decision_id = pg_temp.id('D/JANVIER') and n.archive_le is null), pg_temp.jd(-1, 1, 1) || '|true', 'PN-1 : la date du prix est gardée avec le réglage');
+  perform pg_temp.egal((select n.reference_au || '|' || (n.prix_tape is null) from public.negociations_references n where n.decision_id = pg_temp.id('D/JANVIER') and n.archive_le is null), pg_temp.jd(-1, 1, 1) || '|true', 'PN-1 : la date du prix est gardée avec le réglage');
   -- PN-2
   perform pg_temp.egal(pg_temp.av('ZIGZAG'), '100.00|' || pg_temp.jd(-2, 12, 10) || '|true', 'PN-2 : 100 €, pas 96 €');
   r := pg_temp.ouvrir('ZIGZAG');
@@ -354,7 +354,7 @@ select pg_temp.entrer('espace-a', 'achats-marqa@exemple.test');
 set role porte;
 select set_config('app.par_ou', 'ecran', false);
 select pg_temp.egal((select round(p.prix_avant, 2) from public.v_hausses_passage p where p.article_fournisseur_id = pg_temp.id('JANVIER')), 102.00, 'PN-11 : la règle d''avant est revenue (102 €)');
--- Une négociation réglée AVANT 173 (sans date_prix) : son prix et son avoir ne bougent pas quand 173 arrive, même après un recalcul ; les carnets permanents non plus.
+-- Une négociation réglée AVANT 173 (sans reference_au) : son prix et son avoir ne bougent pas quand 173 arrive, même après un recalcul ; les carnets permanents non plus.
 select pg_temp.un('A', 'AVANT', pg_temp.jd(-2, 12, 10), 10, 1000), pg_temp.un('A', 'AVANT', pg_temp.jd(-1, 3, 1), 10, 1020), pg_temp.un('A', 'AVANT', pg_temp.jd(-1, 9, 1), 10, 1040), pg_temp.art('A', 'AVANT'), pg_temp.negocier('AVANT');
 select pg_temp.regler('AVANT', null, pg_temp.jd(-1, 9, 1));
 reset role;
