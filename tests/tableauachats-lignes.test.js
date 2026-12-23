@@ -115,8 +115,8 @@ describe('Lignes et articles : calculs', () => {
   it('12 : option du graphique en barres : une barre par groupe, la plus grosse en haut, deux noms identiques restent deux barres (23/12/2026 : les barres du nouveau tableau de bord, l’ancien onglet « Lignes et articles » est supprimé)', () => {
     const o = optionBarres({ lignes: [{ nom: 'Transport', morceaux: [{ valeur: 300, sorte: 'plein' }], texte: '300 €' }, { nom: 'Transport', morceaux: [{ valeur: 120, sorte: 'plein' }], texte: '120 €' }], couleurs: COULEURS })
     expect(o.series[0].type).toBe('bar'); expect(o.series[0].data.map((d) => d.value)).toEqual([300, 120])
-    expect(o.yAxis.inverse).toBe(true); expect(o.yAxis.data.length).toBe(2)
-    expect(optionBarres({ lignes: [], couleurs: COULEURS }).yAxis.data.length).toBe(0) // cas vide
+    expect(o.yAxis[0].inverse).toBe(true); expect(o.yAxis[0].data.length).toBe(2)
+    expect(optionBarres({ lignes: [], couleurs: COULEURS }).yAxis[0].data.length).toBe(0) // cas vide
   })
   it('14 : la recherche trouve aussi le nom de l’article de référence et celui de la fiche article (vue « Par article »)', () => {
     const fiches = new Map                          ([['a3', { article_fournisseur_id: 'a3', fournisseur: 'Béton Démo', reference_fournisseur: 'C2530', designation: 'Béton prêt à l’emploi C25/30', unite: 'm3', article_reference_id: null, libelle_reference: null, unite_reference: null, coefficient: null, rapproche: false, origine_rapprochement: null }]])

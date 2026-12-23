@@ -6,6 +6,8 @@
 //  - un chiffre qui ne se calcule pas aujourd'hui vaut null (l'écran dit « bientôt » ou la raison) : JAMAIS un nombre inventé, jamais un faux 0.
 // Exemple à 100 € : 3 factures de novembre (100 €, 200 € à contrôler, avoir de 50 €) : achats de novembre = 250 €, dont 200 € à contrôler.
 
+import { nomFournisseurParSiren, nomFournisseurParNom } from '../achatscommun/noms-courts.js';
+
 const nombre = (v) => { const n = typeof v === 'number' ? v : v === null || v === undefined || v === '' ? NaN : Number(v); return Number.isFinite(n) ? n : null; };
 const somme = (l, champ = 'montant_ht') => l.reduce((t, x) => t + (nombre(x[champ]) ?? 0), 0);
 const deux = (n) => String(n).padStart(2, '0');
@@ -50,8 +52,26 @@ export function dernierMoisComplet(aujourdhui) {
   return { mois, arreteAu: `${decalerMois(mois, 1).slice(0, 7)}-${deux(JOUR_ARRETE)}` };
 }
 
-/** Le nom montré d'un fournisseur sur une facture : celui de sa fiche, sinon le nom lu. */
-export const nomFournisseur = (f) => (typeof f?.fournisseur_affiche === 'string' && f.fournisseur_affiche.trim()) || f?.fournisseur || 'Fournisseur inconnu';
+const texte = (v) => (typeof v === 'string' && v.trim()) || '';
+/**
+ * Le nom montré d'un fournisseur sur une facture : le nom court de sa fiche, sinon le nom de sa fiche, sinon le nom lu. C'est la règle de la liste des Factures
+ * (achatsfactures/logique.js, nomFournisseurAffiche) : le dernier clic « par fournisseur » y arrive avec le nom sur lequel son filtre « Fournisseur » compare.
+ */
+export const nomFournisseur = (f) => texte(f?.nom_court_fournisseur) || texte(f?.fournisseur_affiche) || texte(f?.fournisseur) || 'Fournisseur inconnu';
+/**
+ * Pose `nom_court_fournisseur` sur les factures de la vue (qui n'a pas l'identifiant du fournisseur) : par le SIREN de l'agence, sinon par le nom de la fiche quand un seul
+ * fournisseur le porte (règles de achatscommun/noms-courts.js). Sans dictionnaire, ou sans nom court : la facture est rendue telle quelle. Rien n'est modifié sur place.
+ */
+export function poserNomsCourts(factures, dico) {
+  if (!dico || !(dico.fournisseurs?.size > 0)) return factures ?? [];
+  return (factures ?? []).map((f) => {
+    if (!f) return f;
+    const vrai = texte(f.fournisseur_affiche);
+    const parNom = vrai ? nomFournisseurParNom(vrai, dico) : '';
+    const court = nomFournisseurParSiren(f.siret_agence, dico, '') || (parNom && parNom !== vrai ? parNom : '');
+    return court ? { ...f, nom_court_fournisseur: court } : f;
+  });
+}
 const rejetee = (f) => f?.statut === 'refusee';
 const aControler = (f) => f?.statut === 'a_valider';
 /** Les factures qui comptent : toutes, sauf les rejetées. */
@@ -195,16 +215,17 @@ export function calculerRangement(factures, mois, { avancement = null, bons = nu
  *  - `couts` : { lecture: 'ok' | 'absente' | 'panne' | 'trop', lignes } de v_carnets_hausses_fournisseurs ; pas 'ok' : `total` null avec `raison` ;
  *  - `parMois` : même forme, v_carnets_hausses_mois ; sert à « dont cette année » (null si illisible) ;
  *  - `aDecider` : nombre de hausses à décider, ou null ; `negociations` : lignes de v_negociations, ou null (illisible).
- * `noms` : Map identifiant de fournisseur → nom.
+ * `noms` : Map identifiant de fournisseur → nom montré (nom court s'il existe) ; `vraisNoms` : Map identifiant → nom de la fiche, celui sur lequel la liste des prix filtre
+ * (`vraiNom` de chaque ligne : le dernier clic l'envoie, jamais le nom court).
  */
-export function calculerHausses({ couts, parMois, aDecider = null, negociations = null, noms = new Map(), anneeDepart, anneeCourante }) {
+export function calculerHausses({ couts, parMois, aDecider = null, negociations = null, noms = new Map(), vraisNoms = new Map(), anneeDepart, anneeCourante }) {
   const depart = `${anneeDepart}-01-01`;
   const memeDepart = (l) => String(l?.date_depart ?? '').slice(0, 10) === depart;
   const base = { depart, anneeCourante, aDecider: Number.isInteger(aDecider) ? aDecider : null, negociations: negociationsEnCours(negociations) };
   if (couts?.lecture !== 'ok') return { ...base, total: null, raison: couts?.lecture ?? 'panne', cetteAnnee: null, nonCalcules: null, parFournisseur: [] };
   const lignes = couts.lignes.filter(memeDepart);
   if (!lignes.length) return { ...base, total: null, raison: 'sans_carnet', cetteAnnee: null, nonCalcules: null, parFournisseur: [] };
-  const parFourn = lignes.map((l) => ({ id: String(l.fournisseur_id), nom: noms.get(String(l.fournisseur_id)) || 'Fournisseur sans nom', montant: nombre(l.total_euros) ?? 0 }))
+  const parFourn = lignes.map((l) => ({ id: String(l.fournisseur_id), nom: noms.get(String(l.fournisseur_id)) || 'Fournisseur sans nom', vraiNom: vraisNoms.get(String(l.fournisseur_id)) || noms.get(String(l.fournisseur_id)) || '', montant: nombre(l.total_euros) ?? 0 }))
     .filter((x) => x.montant !== 0).sort((a, b) => b.montant - a.montant || a.nom.localeCompare(b.nom, 'fr'));
   const debutAnnee = `${anneeCourante}-01-01`;
   const cetteAnnee = parMois?.lecture === 'ok' ? somme(parMois.lignes.filter((l) => memeDepart(l) && String(l.mois ?? '') >= debutAnnee), 'total_euros') : null;

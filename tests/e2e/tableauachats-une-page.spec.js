@@ -3,6 +3,8 @@
 //  P3 les graphiques sont ceux d'ECharts, aucun rouge ; P4 chaque case se creuse au clic, avec un chemin pour remonter ; P5 le dernier clic ouvre l'écran existant déjà filtré ;
 //  P6 les négociations en cours dans la case des hausses ; P7 un chiffre incalculable est « bientôt » ou « – », jamais inventé ; P8 cas vide ; P9 cas d'erreur ; P10 accès non réglé ;
 //  P11 l'ancien tableau de bord n'existe plus, « Prix et hausses » garde ses adresses, sans onglets.
+// Relecture de la PR 1453 : P12 le dernier clic par fournisseur envoie le nom sur lequel l'écran d'arrivée filtre (nom court pour les Factures, nom de la fiche pour les prix) ;
+//  P13 un an avant à 0 € n'est pas « pas d'historique » ; P14 « Factures rangées » : pourcentages en gros, trois taux alignés, la raison écrite quand « – ».
 // Le réseau est SIMULÉ par le crochet d'émulateurs (window.__accesBase) : aucun appel réseau réel. Données fictives, calculées à partir d'aujourd'hui (exemples à partir de 100 €).
 // Captures dans tests/e2e/captures/tableauachats-une-page/ (non commitées).
 import { fileURLToPath } from 'node:url';
@@ -80,7 +82,7 @@ function jeu() {
 }
 
 /** Pose la connexion et le faux réseau de la base AVANT l'ouverture. `modes` : panne (tout échoue) | vide (aucune ligne) | absentes (vues qui répondent 404) | pannes (vues qui répondent 500). */
-async function poserBase(page, modes = {}) {
+async function poserBase(page, modes = {}, changer = null) {
   await ecrireDocument('base_parametres/connexion', FICHE());
   await page.addInitScript(([donnees, m]) => {
     window.__requetes = [];
@@ -104,7 +106,7 @@ async function poserBase(page, modes = {}) {
         return rep(200, part, { 'Content-Range': part.length ? `${debut}-${debut + part.length - 1}/${lignes.length}` : `*/${lignes.length}` });
       },
     };
-  }, [jeu(), modes]);
+  }, [changer ? changer(jeu()) : jeu(), modes]);
 }
 const ouvrir = async (page, route = ROUTE) => {
   await connecter(page, undefined, { route });
@@ -116,7 +118,7 @@ test('P1 P2 une page : cinq cases, chaque période écrite en toutes lettres, ni
   await poserBase(page);
   await ouvrir(page);
   await expect(page.locator('[data-role="tdb-case"]')).toHaveCount(5);
-  await graphiquesPrets(page, 5);
+  await graphiquesPrets(page, 7);
   // Ni onglets, ni filtre, ni export : une page qui montre et renvoie.
   await expect(page.locator('.ta-onglets, [data-onglet], .ta-fb-item, [data-action="exporter"], select')).toHaveCount(0);
   const periodes = page.locator('[data-role="tdb-page"] > [data-role="tdb-periode"]');
@@ -141,16 +143,16 @@ test('P1 P2 une page : cinq cases, chaque période écrite en toutes lettres, ni
   await expect(texteDe(page, 'budgets')).toContainText('650 € d’achats sans chantier (3 factures)');
   await capturer(page, info, 'P1-page-sombre');
   await page.evaluate(() => { document.documentElement.dataset.theme = 'clair'; });
-  await graphiquesPrets(page, 5);
+  await graphiquesPrets(page, 7);
   await capturer(page, info, 'P1-page-claire');
 });
 
 test('P3 les graphiques sont dessinés par ECharts (la librairie de l’appli) et la page ne montre aucun rouge', async ({ page }, info) => {
   await poserBase(page);
   await ouvrir(page);
-  await graphiquesPrets(page, 5);
-  await expect(page.locator('[data-role="tdb-case"] [data-role="graphique"] canvas')).toHaveCount(5);
-  await expect(page.locator('[data-role="tdb-case"] [data-role="graphique"][_echarts_instance_]')).toHaveCount(5); // la marque qu'ECharts pose sur chaque graphique qu'il dessine
+  await graphiquesPrets(page, 7);
+  await expect(page.locator('[data-role="tdb-case"] [data-role="graphique"] canvas')).toHaveCount(7); // une barre par taux dans « Factures rangées » (3), un graphique dans chacune des quatre autres cases
+  await expect(page.locator('[data-role="tdb-case"] [data-role="graphique"][_echarts_instance_]')).toHaveCount(7); // la marque qu'ECharts pose sur chaque graphique qu'il dessine
   await expect(page.locator('.page-tdb svg:not(.icone), .page-tdb img')).toHaveCount(0); // aucun dessin fait à la main ni par une autre librairie
   // Aucun élément de la page n'a une couleur rouge (texte, fond, bordure) : la couleur des alertes du thème n'est utilisée nulle part.
   const rouges = await page.evaluate(() => {
@@ -174,6 +176,9 @@ test('P6 P7 hausses : le coût net depuis le 1er janvier de l’année d’avant
   await ouvrir(page);
   await expect(laCase(page, 'hausses').locator('[data-role="tdb-chiffre"]')).toHaveText(/^1\s240\s€\s*3\sà\sdécider\s*2\sen\snégociation$/);
   await expect(laCase(page, 'hausses').locator('[data-role="tdb-negociations"]')).toHaveText(/2\sen\snégociation/);
+  // Relecture : la pastille « en négociation » n'est jamais seule à la ligne : elle est sur la même ligne que « à décider ».
+  const hautDe = async (l) => Math.round((await l.boundingBox()).y);
+  expect(await hautDe(laCase(page, 'hausses').locator('[data-role="tdb-negociations"]'))).toBe(await hautDe(laCase(page, 'hausses').locator('.tdb-pastille-accent')));
   await expect(texteDe(page, 'hausses')).toContainText(`Payé en plus depuis le 1er janvier ${ANNEE - 1} (hausses moins baisses) : 1 240 €`);
   await expect(texteDe(page, 'hausses')).toContainText(`Dont 410 € en ${ANNEE}`);
   await expect(texteDe(page, 'hausses')).toContainText('4 articles non calculés');
@@ -183,13 +188,22 @@ test('P6 P7 hausses : le coût net depuis le 1er janvier de l’année d’avant
   await expect(texteDe(page, 'rangees')).toContainText('1 bon à relier (1 facture) : 500 €');
   await expect(texteDe(page, 'rangees')).toContainText('Compte : bientôt');
   await expect(laCase(page, 'rangees').locator('[data-role="tdb-compte-bientot"]')).toHaveText(/Compte\s*bientôt/);
+  // P14 (relecture) : les pourcentages sont le chiffre de la case, en gros (nettement plus gros que le nom) ; les trois taux ont la même forme, donc les mêmes bords.
+  const taux = laCase(page, 'rangees').locator('[data-role="tdb-taux"]');
+  await expect(taux.locator('.tdb-taux-tete b')).toHaveText([/^33\s%$/, /^50\s%$/, 'bientôt']);
+  await expect(taux.locator('.tdb-taux-tete span')).toHaveText(['Chantier', 'Bon de livraison', 'Compte']);
+  const tailles = await taux.first().evaluate((e) => ({ gros: parseFloat(getComputedStyle(e.querySelector('b')).fontSize), nom: parseFloat(getComputedStyle(e.querySelector('span')).fontSize) }));
+  expect(tailles.gros).toBeGreaterThanOrEqual(tailles.nom * 1.6);
+  const bords = await taux.evaluateAll((l) => l.map((e) => { const r = e.querySelector('[data-role="graphique"]').getBoundingClientRect(); return [Math.round(r.left), Math.round(r.right)]; }));
+  expect(new Set(bords.map((b) => b.join('-'))).size).toBe(1); // « Compte » est aligné avec les deux autres
+  await expect(taux.locator('[data-role="tdb-taux-raison"]')).toHaveText(['il arrive avec les comptes']);
   await expect(laCase(page, 'rangees')).not.toContainText(/Compte\s*\d+\s*%/);
 });
 
 test('P4 P5 chaque case se creuse au clic (détail en barres), on remonte par le chemin ; le dernier clic ouvre l’écran existant, déjà filtré', async ({ page }, info) => {
   await poserBase(page);
   await ouvrir(page);
-  await graphiquesPrets(page, 5);
+  await graphiquesPrets(page, 7);
   // À contrôler → par fournisseur → Factures filtrées sur l'état et le fournisseur.
   await laCase(page, 'a-controler').click();
   expect(await hash(page)).toBe('#/tableauachats/tableau/detail/a-controler');
@@ -234,7 +248,9 @@ test('P4 P5 chaque case se creuse au clic (détail en barres), on remonte par le
   await laCase(page, 'rangees').click();
   await expect(detail.locator('a[data-role="tdb-rangee"]').first()).toHaveAttribute('href', `#/achatsfactures/liste?tri=date&sens=desc&date_du=${du}&date_au=${au}&chantiers_faits=a_faire`);
   await expect(detail.locator('[data-role="tdb-compte-bientot"]')).toBeVisible();
-  await graphiquesPrets(page, 2);
+  await expect(detail.locator('[data-role="tdb-taux"] .tdb-taux-tete')).toHaveText([/Rangées sur un chantier\s*33\s%/, /Reliées à leurs bons de livraison\s*50\s%/, /Compte\s*bientôt/]);
+  await expect(detail.locator('p.aide')).toHaveCount(0); // « Ce qui reste à faire » ne répète plus deux phrases écrites au-dessus
+  await graphiquesPrets(page, 4);
   await capturer(page, info, 'P4-detail-rangees');
   // Le dernier clic : l'écran des Factures s'ouvre, avec le filtre dans son adresse.
   await detail.locator('a[data-role="tdb-rangee"]').first().click();
@@ -251,6 +267,10 @@ test('P7 un chiffre qui ne se lit pas n’est jamais inventé : carnets absents,
   await expect(laCase(page, 'hausses').locator('[data-role="tdb-negociations"]')).toHaveCount(0);
   await expect(texteDe(page, 'rangees')).toContainText('Chantier : pas disponible pour l’instant');
   await expect(texteDe(page, 'rangees')).toContainText('Bon de livraison : pas disponible pour l’instant');
+  // Relecture : « – » n'est jamais seul, la raison est écrite à l'écran (pas seulement dans la bulle).
+  await expect(laCase(page, 'rangees').locator('[data-role="tdb-taux"] .tdb-taux-tete b')).toHaveText(['–', '–', 'bientôt']);
+  await expect(laCase(page, 'rangees').locator('[data-role="tdb-taux-raison"]')).toHaveText(['pas disponible pour l’instant', 'pas disponible pour l’instant', 'il arrive avec les comptes']);
+  await expect(laCase(page, 'rangees').locator('[data-role="tdb-taux-raison"]').first()).toBeVisible();
   await expect(laCase(page, 'a-controler').locator('[data-role="tdb-chiffre"]')).toHaveText(/^4\s+sur\s33\sfactures/);
   await expect(laCase(page, 'achats').locator('[data-role="tdb-chiffre"]')).toHaveText(/^3\s100\s€/);
   await capturer(page, info, 'P7-chiffres-indisponibles');
@@ -315,4 +335,36 @@ test('P11 l’ancien tableau de bord n’existe plus : aucune adresse n’ouvre 
   // Le menu ouvre toujours le tableau de bord (rubrique Pilotage).
   await page.locator('.menu a.menu-entree[data-chemin="tableauachats/tableau"]').click();
   await expect(page.locator('[data-role="tdb-case"]')).toHaveCount(5);
+});
+
+test('P12 dernier clic par fournisseur : le nom court est montré et envoyé à la liste des Factures (elle filtre dessus) ; la liste des prix reçoit le nom de la fiche', async ({ page }, info) => {
+  // Le fournisseur Alpha a un nom court ; les factures de la vue portent le nom de sa fiche. Bravo n'en a pas.
+  await poserBase(page, {}, (d) => ({ ...d, fournisseurs: [{ id: 'fa', siren: null, nom: 'Fournisseur Alpha', nom_court: 'Alpha' }], articles_fournisseur: [] }));
+  await ouvrir(page, 'tableauachats/tableau/detail/a-controler');
+  const detail = page.locator('[data-role="tdb-detail"]');
+  const rangees = detail.locator('a[data-role="tdb-rangee"]');
+  await expect(rangees).toHaveText([/^Alpha\s*:\s2\sfactures\s·\s500\s€/, /Fournisseur\sCharlie\s*:\s1\sfacture/, /Fournisseur\sBravo\s*:\s1\sfacture/]);
+  await expect(rangees.nth(0)).toHaveAttribute('href', '#/achatsfactures/liste?tri=date&sens=desc&statut=a_valider&fournisseur=Alpha');
+  await expect(rangees.nth(2)).toHaveAttribute('href', '#/achatsfactures/liste?tri=date&sens=desc&statut=a_valider&fournisseur=Fournisseur+Bravo');
+  await graphiquesPrets(page, 1);
+  await capturer(page, info, 'P12-nom-court-a-controler');
+  // Hausses : « Alpha » à l'écran, mais la liste des prix filtre sur le nom de la fiche : c'est lui qui part dans l'adresse.
+  await page.evaluate(() => { location.hash = '#/tableauachats/tableau/detail/hausses'; });
+  await expect(detail).toHaveAttribute('data-case', 'hausses');
+  await expect(rangees.first()).toHaveText(/^Alpha\s*:\s720\s€/);
+  await expect(rangees.first()).toHaveAttribute('href', '#/tableauachats/prix-en-hausse/tous?tri=depense&sens=desc&fournisseur=Fournisseur+Alpha');
+});
+
+test('P13 un an avant à 0 € n’est pas « pas d’historique » : la case écrit « un an avant : 0 € », comme sa bulle', async ({ page }, info) => {
+  // Des factures plus anciennes existent, mais aucune le même mois un an avant.
+  const compare = decalerMois(MOIS, -12);
+  await poserBase(page, {}, (d) => ({ ...d, v_td_factures: d.v_td_factures.filter((x) => x.mois !== compare) }));
+  await ouvrir(page);
+  await expect(laCase(page, 'achats').locator('[data-role="tdb-chiffre"]')).toHaveText(/^3\s100\s€\s*un\san\savant\s:\s0\s€$/);
+  await expect(laCase(page, 'achats').locator('[data-role="tdb-sans-historique"]')).toHaveCount(0);
+  await expect(laCase(page, 'achats')).not.toContainText('pas encore d’historique');
+  await expect(laCase(page, 'achats')).not.toContainText('%'); // aucun pourcentage inventé
+  await expect(texteDe(page, 'achats')).toContainText(`${nomMois(compare, { majuscule: true })} : 0 €`);
+  await graphiquesPrets(page, 7);
+  await capturer(page, info, 'P13-un-an-avant-zero');
 });

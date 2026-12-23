@@ -482,9 +482,9 @@ export const MODULES_DECLARES = geler([
   },
   {
     id: 'tableauachats',
-    nom: 'Tableau de bord 2',
-    version: '1.0.0',
-    libelleMenu: 'Tableau de bord 2',
+    nom: 'Tableau de bord des achats', // 23/12/2026 : le tableau de bord en une page remplace l'ancien « Tableau de bord 2 » à onglets
+    version: '2.0.0',
+    libelleMenu: 'Tableau de bord des achats',
     iconeMenu: 'chart-column',
     prefixe: 'tableauachats',
     seulJerome: true,
@@ -492,7 +492,7 @@ export const MODULES_DECLARES = geler([
     reglages: { sections: [{ id: 'reglages-export-tableauachats', libelle: 'Sauvegarde du tableau de bord' }], resume: 'Le tableau de bord des achats se lit dans la base de l’espace. La connexion se règle dans Réglages > Connexion à la base.' },
     entreeMenu: 'tableauachats/tableau',
     ecrans: [
-      { route: 'tableauachats/tableau', libelle: 'Tableau de bord 2', icone: 'chart-column' },
+      { route: 'tableauachats/tableau', libelle: 'Tableau de bord des achats', icone: 'chart-column' },
     ],
     collections: [],
     outilsMcp: [],

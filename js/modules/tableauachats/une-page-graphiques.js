@@ -40,25 +40,28 @@ export const hauteurBarres = (n, rangee = HAUTEUR_RANGEE) => Math.max(1, n) * ra
 /**
  * Barres horizontales, une rangée par ligne, la première en haut. `lignes` : [{ nom, morceaux: [{ valeur, sorte }], texte }] ; les morceaux d'une ligne s'empilent ;
  * `texte` s'écrit au bout de la barre. `noms` : les noms sont écrits par le graphique (cases de la page) ; faux : l'écran les écrit lui-même, en liens (détail).
- * `max` : la valeur du bout de l'axe (défaut : la plus grande somme) ; `repere` : { valeur, texte } trace un trait vertical (90 % du budget).
+ * `max` : la valeur du bout de l'axe (défaut : la plus grande somme) ; `repere` : { valeur } trace un trait vertical (90 % du budget) : les textes s'alignent alors à DROITE,
+ * hors de la zone des barres (un second axe), pour que le trait ne soit jamais coupé par une étiquette. `epaisseur` : l'épaisseur des barres (défaut : 58 % de la rangée).
  */
-export function optionBarres({ lignes, couleurs, noms = true, max = null, repere = null, largeurNoms = 150, largeurTexte = 96 }) {
+export function optionBarres({ lignes, couleurs, noms = true, max = null, repere = null, largeurNoms = 150, largeurTexte = 96, epaisseur = '58%' }) {
   const p = couleurs;
   const nb = Math.max(1, ...lignes.map((l) => l.morceaux.length));
   const sommes = lignes.map((l) => l.morceaux.reduce((t, m) => t + Math.max(0, Number(m.valeur) || 0), 0));
   const bout = max ?? Math.max(1, ...sommes);
   const series = Array.from({ length: nb }, (_, i) => ({
-    type: 'bar', stack: 'total', barWidth: '58%', silent: true, animationDuration: 300,
+    type: 'bar', stack: 'total', barWidth: epaisseur, silent: true, animationDuration: 300,
     data: lignes.map((l) => { const m = l.morceaux[i]; return m ? { value: Math.max(0, Number(m.valeur) || 0), itemStyle: { ...styleDe(m.sorte, p), borderRadius: 4 } } : { value: 0 }; }),
-    ...(i === nb - 1 ? { z: repere ? 6 : 2, label: { show: true, position: 'right', color: p.texte, fontSize: 13, fontWeight: 500, ...(repere ? { backgroundColor: p.panneau, padding: [2, 4], borderRadius: 3 } : {}), formatter: (x) => lignes[x.dataIndex]?.texte ?? '' } } : {}),
+    ...(i === nb - 1 && !repere ? { label: { show: true, position: 'right', color: p.texte, fontSize: 13, fontWeight: 500, formatter: (x) => lignes[x.dataIndex]?.texte ?? '' } } : {}),
     ...(i === 0 && repere ? { markLine: { silent: true, symbol: 'none', animation: false, lineStyle: { color: p.texte, width: 2, type: 'solid', opacity: 0.55 }, label: { show: false }, data: [{ xAxis: repere.valeur }] } } : {}),
   }));
   return {
     animationDuration: 300, textStyle: { fontFamily: p.police },
     grid: { left: noms ? largeurNoms : 0, right: largeurTexte, top: 0, bottom: 0, containLabel: false },
     xAxis: { type: 'value', min: 0, max: bout, show: false },
-    yAxis: { type: 'category', inverse: true, data: lignes.map((l) => l.nom), axisLine: { show: false }, axisTick: { show: false },
+    yAxis: [{ type: 'category', inverse: true, data: lignes.map((l) => l.nom), axisLine: { show: false }, axisTick: { show: false },
       axisLabel: { show: noms, color: p.texte, fontSize: 13, width: largeurNoms - 12, overflow: 'truncate', margin: 10 } },
+    ...(repere ? [{ type: 'category', inverse: true, position: 'right', data: lignes.map((l) => l.texte ?? ''), axisLine: { show: false }, axisTick: { show: false },
+      axisLabel: { show: true, interval: 0, color: p.texte, fontSize: 13, fontWeight: 500, width: Math.max(1, largeurTexte - 14), overflow: 'truncate', margin: 10 } }] : [])],
     tooltip: { show: false },
     series,
   };

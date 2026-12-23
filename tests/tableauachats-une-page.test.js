@@ -6,6 +6,8 @@ import { readFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import * as L from '../js/modules/tableauachats/une-page-logique.js';
 import * as G from '../js/modules/tableauachats/une-page-graphiques.js';
+import { construireDictionnaire } from '../js/modules/achatscommun/noms-courts.js';
+import { nomFournisseurAffiche as nomDansLaListeDesFactures } from '../js/modules/achatsfactures/logique.js';
 import { requeteDeValeurs as requeteFactures } from '../js/modules/achatsfactures/adresse-schema.js';
 import { requeteDeValeurs as requeteHausses } from '../js/modules/tableauachats/adresse-schema.js';
 
@@ -64,6 +66,48 @@ test('2 achats : sans facture plus ancienne que le mois comparé, pas de compara
   assert.equal(vide.aucuneFacture, true);
   assert.equal(vide.total, 0);
   assert.equal(L.variationPct(100, 0), null);
+});
+
+test('2 achats : un an avant à 0 € n’est pas « pas d’historique » (relecture de la PR 1453) : l’historique existe, seul le pourcentage manque', () => {
+  // Des factures plus anciennes que novembre 2025 existent, mais aucune en novembre 2025 : un an avant = 0 €.
+  const a = L.calculerAchats([f('2026-11-01', 300), f('2025-06-01', 100)], '2026-12-23');
+  assert.equal(a.historique, true);
+  assert.equal(a.anPasse, 0);
+  assert.equal(a.variation, null); // pas de « + 100 % » inventé
+  // L'écran décide sur `historique` (jamais sur `variation`) : verrou sur le code de la case.
+  const ecran = sansComm(lire('js/modules/tableauachats/une-page.js'));
+  assert.match(ecran, /!a\.historique \? h\('small', \{ dataset: \{ role: 'tdb-sans-historique' \} \}/);
+  assert.match(ecran, /role: 'tdb-un-an-avant'/);
+});
+
+test('7b dernier clic par fournisseur (relecture de la PR 1453) : le nom envoyé à la liste des Factures est celui sur lequel elle filtre (nom court, sinon fiche, sinon nom lu)', () => {
+  const dico = construireDictionnaire({ fournisseurs: [{ id: 'fa', nom: 'Fournisseur Alpha Matériaux', nom_court: 'Alpha', siren: '123456789' }, { id: 'fb', nom: 'Fournisseur Bravo', nom_court: 'Bravo' }] });
+  const vue = [
+    f('2026-11-01', 300, 'a_valider', { fournisseur: 'FOURN. ALPHA MAT', fournisseur_affiche: 'Fournisseur Alpha Matériaux', siret_agence: '12345678900012' }), // par le SIREN de l'agence
+    f('2026-11-01', 200, 'a_valider', { fournisseur: 'Bravo SARL', fournisseur_affiche: 'Fournisseur Bravo', siret_agence: null }),                                // par le nom de la fiche
+    f('2026-11-01', 100, 'a_valider', { fournisseur: 'Fournisseur Charlie', fournisseur_affiche: 'Fournisseur Charlie', siret_agence: null }),                      // pas de nom court
+    f('2026-11-01', 100, 'a_valider', { fournisseur: '', fournisseur_affiche: null }),
+  ];
+  const factures = L.poserNomsCourts(vue, dico);
+  assert.deepEqual(factures.map(L.nomFournisseur), ['Alpha', 'Bravo', 'Fournisseur Charlie', 'Fournisseur inconnu']);
+  assert.equal(vue[0].nom_court_fournisseur, undefined); // rien n'est modifié sur place
+  // Les mêmes factures, telles que la liste des Factures les voit (fiche rattachée, nom court posé) : le MÊME nom, donc son filtre « Fournisseur » les trouve.
+  const liste = [
+    { fournisseur: 'FOURN. ALPHA MAT', fiche_fournisseur: { nom: 'Fournisseur Alpha Matériaux' }, nom_court_fournisseur: 'Alpha' },
+    { fournisseur: 'Bravo SARL', fiche_fournisseur: { nom: 'Fournisseur Bravo' }, nom_court_fournisseur: 'Bravo' },
+    { fournisseur: 'Fournisseur Charlie', fiche_fournisseur: { nom: 'Fournisseur Charlie' } },
+    { fournisseur: '' },
+  ];
+  assert.deepEqual(factures.map(L.nomFournisseur), liste.map(nomDansLaListeDesFactures));
+  assert.deepEqual(L.calculerAControler(factures).parFournisseur.map((x) => x.nom), ['Alpha', 'Bravo', 'Fournisseur Charlie', 'Fournisseur inconnu']);
+  // Sans dictionnaire (lecture ratée ou aucun nom court) : le nom de la fiche, comme avant.
+  assert.equal(L.poserNomsCourts(vue, null), vue);
+  assert.deepEqual(L.poserNomsCourts(vue, construireDictionnaire({})).map(L.nomFournisseur), ['Fournisseur Alpha Matériaux', 'Fournisseur Bravo', 'Fournisseur Charlie', 'Fournisseur inconnu']);
+  // Hausses : la liste des prix filtre sur le nom de la FICHE (tableauachats/prix.js) : le nom court est montré, le vrai nom est envoyé.
+  const x = L.calculerHausses({ couts: { lecture: 'ok', lignes: [{ fournisseur_id: 'fa', date_depart: '2025-01-01', total_euros: 720 }] }, parMois: null,
+    noms: new Map([['fa', 'Alpha']]), vraisNoms: new Map([['fa', 'Fournisseur Alpha Matériaux']]), anneeDepart: 2025, anneeCourante: 2026 });
+  assert.deepEqual(x.parFournisseur.map((l) => [l.nom, l.vraiNom]), [['Alpha', 'Fournisseur Alpha Matériaux']]);
+  assert.match(sansComm(lire('js/modules/tableauachats/une-page.js')), /adressePrixEnHausse\(\{ fournisseur: f\.vraiNom \|\| f\.nom \}\)/);
 });
 
 test('3 à contrôler : N sur toutes les factures reçues non rejetées, montant, plus ancienne attente, par fournisseur', () => {
@@ -179,13 +223,23 @@ test('9 graphiques : des barres ECharts, triées par l’appelant ; un budget à
     { nom: 'Chantier C', morceaux: [{ valeur: 102, sorte: 'vide' }], texte: '?' },
   ], couleurs: p, max: 102, repere: { valeur: 90 } });
   assert.equal(o.series.every((x) => x.type === 'bar'), true);
-  assert.deepEqual(o.yAxis.data, ['Chantier B', 'Chantier A', 'Chantier C']);
-  assert.equal(o.yAxis.inverse, true); // la première ligne en haut
+  assert.deepEqual(o.yAxis[0].data, ['Chantier B', 'Chantier A', 'Chantier C']);
+  assert.equal(o.yAxis[0].inverse, true); // la première ligne en haut
   assert.equal(o.series[0].data[0].itemStyle.color, p.fonce);
   assert.equal(o.series[0].data[1].itemStyle.color, p.jaune);
   assert.ok(o.series[1].data[1].itemStyle.decal);
   assert.equal(o.series[0].markLine.data[0].xAxis, 90);
-  assert.equal(o.series[1].label.formatter({ dataIndex: 2 }), '?');
+  // Relecture de la PR 1453 : avec le trait des 90 %, les textes sont écrits à DROITE, hors de la zone des barres (un second axe), jamais sur les barres : le trait n'est pas coupé.
+  assert.equal(o.series.some((x) => x.label), false);
+  assert.deepEqual(o.yAxis[1].data, ['94 %', '50 %', '?']);
+  assert.equal(o.yAxis[1].position, 'right');
+  assert.equal(o.yAxis[1].inverse, true);
+  assert.ok(o.yAxis[1].axisLabel.width <= o.grid.right);
+  // Sans trait : le chiffre reste écrit au bout de sa barre.
+  const sansTrait = G.optionBarres({ lignes: [{ nom: 'Fournisseur A', morceaux: [{ valeur: 2, sorte: 'plein' }], texte: '2' }], couleurs: p });
+  assert.equal(sansTrait.yAxis.length, 1);
+  assert.equal(sansTrait.series[0].label.formatter({ dataIndex: 0 }), '2');
+  assert.equal(sansTrait.series[0].markLine, undefined);
   assert.equal(o.xAxis.max, 102);
   const serie = Array.from({ length: 12 }, (_, i) => ({ mois: L.decalerMois('2025-12-01', i), total: 100 + i, aControler: i === 11 ? 30 : 0, avant: 90 }));
   const m = G.optionMois({ serie, nomsMois: serie.map((x) => x.mois), couleurs: p });

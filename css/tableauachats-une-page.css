@@ -32,9 +32,16 @@
 .page-tdb .tdb-puce-jaune { background: var(--accent); }
 .page-tdb .tdb-puce-gris { background: var(--texte2); opacity: .55; }
 .page-tdb .tdb-puce-hachure { background: repeating-linear-gradient(45deg, var(--accent) 0 4px, var(--panneau) 4px 7px); border: 1px solid var(--accent-trait); }
-.page-tdb .tdb-bientot { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--esp-5); margin-top: auto; padding-top: var(--esp-6); color: var(--texte2); font-size: var(--fs-menu); }
-.page-tdb .tdb-bientot-barre { height: 14px; border: 1px dashed var(--bordure-forte); border-radius: var(--rayon-petit); }
-.page-tdb .tdb-bientot b { font-weight: var(--poids-moyen); }
+.page-tdb .tdb-pastilles { display: block; margin-top: var(--esp-3); line-height: 1; }
+.page-tdb .tdb-pastilles .tdb-pastille:first-child { margin-left: 0; }
+/* « Factures rangées » : trois taux alignés de la même façon (le nom et le pourcentage en gros sur une ligne, la barre dessous) ; « Compte » : bientôt, en gris */
+.page-tdb .tdb-taux-liste { display: flex; flex-direction: column; gap: var(--esp-7); min-width: 0; }
+.page-tdb .tdb-taux { display: flex; flex-direction: column; gap: var(--esp-2); min-width: 0; }
+.page-tdb .tdb-taux-tete { display: flex; justify-content: space-between; align-items: baseline; gap: var(--esp-5); font-size: var(--fs-texte); }
+.page-tdb .tdb-taux-tete b { font-size: calc(var(--fs-chiffre) * 1.4); font-weight: var(--poids-moyen); line-height: 1.1; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.page-tdb .tdb-taux-absent .tdb-taux-tete { color: var(--texte2); }
+.page-tdb .tdb-taux-raison { color: var(--texte2); font-size: var(--fs-menu); }
+.page-tdb [data-role="tdb-compte-bientot"] .tdb-taux-tete b { font-size: var(--fs-texte); }
 
 /* la bulle d'une case (suit la souris ; au clavier : sous la case) */
 .page-tdb .tdb-bulle { position: fixed; z-index: 900; max-width: 320px; padding: var(--esp-5) var(--esp-7); border-radius: var(--rayon-carte); background: var(--texte); color: var(--fond); font-size: var(--fs-texte); line-height: 1.5; pointer-events: none; box-shadow: var(--ombre); }
@@ -50,7 +57,7 @@
 .page-tdb .tdb-phrase .ct-lien, .page-tdb .tdb-plein .aide .ct-lien { font-size: var(--fs-texte); color: var(--lien); }
 .page-tdb .tdb-sous-titre { margin: var(--esp-5) 0 0; color: var(--texte2); font-size: var(--fs-menu); font-weight: var(--poids-moyen); letter-spacing: .05em; text-transform: uppercase; }
 .page-tdb .tdb-plein .aide { margin: 0; }
-.page-tdb .tdb-plein .tdb-bientot { margin-top: 0; padding-top: 0; max-width: 520px; }
+.page-tdb .tdb-plein .tdb-taux-liste { max-width: 520px; }
 
 /* des rangées (liens) posées sur un seul graphique en barres : le nom à gauche, la barre et son chiffre dans le graphique */
 .page-tdb .tdb-rangees { position: relative; min-width: 0; }

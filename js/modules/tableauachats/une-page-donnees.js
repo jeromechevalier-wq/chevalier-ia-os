@@ -10,6 +10,7 @@ import { lireCouts, VUE_COUTS_FOURNISSEURS, COLONNES_COUTS_FOURNISSEURS } from '
 import { ANNEE_COUT, ANNEE_COUT_DEFAUT, debutAnnee } from '../achatscommun/cout-hausses-liste.js';
 import { lireNegociations } from '../achatscommun/negociations-donnees.js';
 import { attendreNomsCourts, nomFournisseurAffiche } from '../achatscommun/noms-courts.js';
+import { poserNomsCourts } from './une-page-logique.js';
 
 export const VUE_AVANCEMENT = 'v_factures_avancement';
 export const COLONNES_AVANCEMENT = Object.freeze(['facture_id', 'chantiers_reste', 'chantiers_montants', 'chantiers_total_ht', 'chantiers_fait_ht']);
@@ -31,7 +32,7 @@ export function achatsSansChantier(parts) { const x = compterSansChantier(parts)
 
 /**
  * Tout ce que la page montre, en une fois. Lève l'erreur de la couche d'accès si les factures ou les chantiers ne se lisent pas.
- * Rend { factures, chantiers, sansChantier, avancement, bons, couts, coutsMois, aDecider, negociations, noms, anneeDepart, anneeCourante, message }.
+ * Rend { factures, chantiers, sansChantier, avancement, bons, couts, coutsMois, aDecider, negociations, noms, vraisNoms, anneeDepart, anneeCourante, message }.
  */
 export async function lireTableauDeBord() {
   await connexionPrete();
@@ -49,10 +50,11 @@ export async function lireTableauDeBord() {
     attendreNomsCourts(base).catch(() => null),
   ]);
   const noms = new Map((fiches ?? []).map((f) => [String(f.fournisseur_id), nomFournisseurAffiche({ id: String(f.fournisseur_id), nom: f.fournisseur }, dico)]));
+  const vraisNoms = new Map((fiches ?? []).map((f) => [String(f.fournisseur_id), f.fournisseur ?? '']));   // la liste des prix filtre sur le nom de la fiche, pas sur le nom court
   // Sans chantier : comme l'ancien écran, les parts des factures affectées à la main remplacent la facture (une facture sans chantier dans son cadre peut avoir été rangée).
   const { parts } = filtrerFacturesParParts(principal.factures, principal.destinations ?? [], {});
   return {
-    factures: principal.factures, chantiers: principal.chantiers, sansChantier: achatsSansChantier(parts), avancement, bons, couts, coutsMois,
-    aDecider: Number.isInteger(aDecider) ? aDecider : null, negociations, noms, anneeDepart: ANNEE_COUT_DEFAUT, anneeCourante: ANNEE_COUT, message: principal.message || '',
+    factures: poserNomsCourts(principal.factures, dico), chantiers: principal.chantiers, sansChantier: achatsSansChantier(parts), avancement, bons, couts, coutsMois,
+    aDecider: Number.isInteger(aDecider) ? aDecider : null, negociations, noms, vraisNoms, anneeDepart: ANNEE_COUT_DEFAUT, anneeCourante: ANNEE_COUT, message: principal.message || '',
   };
 }
