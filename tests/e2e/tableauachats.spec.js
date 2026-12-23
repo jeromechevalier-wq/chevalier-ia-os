@@ -109,12 +109,18 @@ async function poserBase(page, modes = {}) {
     };
   }, [jeu, modes]);
 }
+// 23/12/2026 : l'ancien tableau de bord à six onglets est supprimé (le tableau de bord est UNE page : tests/e2e/tableauachats-une-page.spec.js). Cette suite garde ce qui reste de
+// l'ancien écran : « Prix et hausses », ouvert par son adresse (tableauachats/tableau/prix), sans barre d'onglets. `aller(page, 'prix')` ne fait donc plus rien.
+// Tests de l'ancien écran REMPLACÉS par la nouvelle suite (P1 à P11) : T1 (Dirigeant) → P1 P2 ; T8 (cas vide) → P8 ; T9 (erreur, pour les chiffres) → P9 ; T12 (accès non réglé) → P10 ;
+// T3 (filtres communs aux onglets), T4 (Liste des factures), T6 (Lignes et articles), T7 (Fournisseurs et agences), AF2.20 et sa suite (Dépenses par mois et par chantier),
+// TB-1 à TB-3 (mots du Pilotage) : ces onglets n'existent plus → P11 (aucune adresse ne les ouvre) et le dernier clic de chaque case (P4 P5).
+const ROUTE_PRIX = `${ROUTE}/prix`;
 const ouvrir = async (page) => {
-  await connecter(page, undefined, { route: ROUTE });
-  await expect(page.getByRole('heading', { name: 'Tableau de bord des achats', level: 1, exact: true })).toBeVisible();
-  await expect(panneau(page, 'dirigeant')).toBeVisible();
+  await connecter(page, undefined, { route: ROUTE_PRIX });
+  await expect(page.getByRole('heading', { name: 'Prix et hausses', level: 1, exact: true })).toBeVisible();
+  await expect(page.locator('.ta-onglets')).toHaveCount(0);
 };
-const aller = async (page, cle) => { await onglet(page, cle).click(); await expect(onglet(page, cle)).toHaveAttribute('aria-pressed', 'true'); };
+const aller = async (page, cle) => { expect(cle).toBe('prix'); await expect(panneau(page, 'prix')).toBeVisible(); };
 const requetes = (page) => page.evaluate(() => window.__requetes);
 const filtre = (page, id) => page.locator(`.ta-fb-item[data-filtre="${id}"]`);
 async function choisirDansFiltre(page, id, valeurs) {
@@ -123,35 +129,11 @@ async function choisirDansFiltre(page, id, valeurs) {
   await page.locator('.ta-fb-menu .ta-fb-valider').click();
 }
 
-test('T1 Dirigeant : les quatre chiffres, le résumé du jour, le graphique des achats par mois et les chantiers en cours, en clair et en sombre', async ({ page }, info) => {
-  await poserBase(page);
-  await ouvrir(page);
-  await expect(page.locator('.ta-onglets .ta-bouton')).toHaveText(['Dirigeant', 'Pilotage', 'Liste des factures', 'Prix et hausses', 'Lignes et articles fournisseurs', 'Fournisseurs et agences']);
-  await expect(onglet(page, 'dirigeant')).toHaveAttribute('aria-pressed', 'true');
-  const chiffres = panneau(page, 'dirigeant').locator('[data-role="chiffre"]');
-  await expect(chiffres).toHaveCount(4);
-  await expect(chiffres.nth(0)).toContainText('À décider');
-  await expect(chiffres.nth(0)).toContainText('2 factures');
-  await expect(chiffres.nth(1)).toContainText('Achats du mois');
-  await expect(chiffres.nth(2)).toContainText('Chantiers à surveiller');
-  await expect(chiffres.nth(3)).toContainText('Les 3 premiers fournisseurs');
-  await expect(panneau(page, 'dirigeant').getByText('Résumé du jour')).toBeVisible();
-  await expect(panneau(page, 'dirigeant').locator('[data-role="tableau"] tbody tr')).toHaveCount(3);
-  await graphiquesPrets(page);
-  expect(await sansDefilementHorizontal(page)).toBe(true);
-  await capturer(page, info, 'T1-dirigeant-sombre');
-  await clair(page);
-  await graphiquesPrets(page); // le thème change : le graphique est redessiné avec les couleurs du thème clair
-  expect(await sansDefilementHorizontal(page)).toBe(true);
-  await capturer(page, info, 'T1-dirigeant-clair');
-  await sombre(page);
-  await graphiquesPrets(page);
-});
 
 test('T2 lecture seule : que des lectures (GET) de vues v_td_* (et, A87, de la table des rapprochements), colonnes nommées (jamais « * »), tri donné, le badge seul comme clé, aucune écriture', async ({ page }) => {
   await poserBase(page);
   await ouvrir(page);
-  for (const cle of ['pilotage', 'liste', 'prix', 'lignes', 'fournisseurs']) { await aller(page, cle); await attendreCalme(page); }
+  await aller(page, 'prix'); await attendreCalme(page); // 23/12/2026 : il ne reste que la liste des prix
   // Favoris (23/12/2026) : `lister_favoris_os` est une LECTURE, par une fonction de la base (donc un POST) ; l'écriture `basculer_favori_os`, elle, ferait échouer ce test.
   const r = (await requetes(page)).filter((x) => x.chemin !== '/rest/v1/rpc/lister_favoris_os');
   expect(r.length).toBeGreaterThan(5);
@@ -170,7 +152,8 @@ test('T2 lecture seule : que des lectures (GET) de vues v_td_* (et, A87, de la t
   // PERF1 · P3 (106) : le menu demande d'abord la vue légère v_negociations_etats ; absente ici (404), il relit v_negociations.
   // C12 (047) : la vue des deux montants (v_hausses_calcul_surcout) est lue avec les autres ; celle des achats du calcul seulement au clic sur « Voir les achats ».
   // AF2 (103) : les parts des factures affectées à la main (v_td_factures_chantiers, filtre affectee = vrai) : une lecture de plus.
-  expect([...vues].sort()).toEqual(['fournisseurs', 'rapprochements_articles', 'v_discussions', 'v_discussions_suivi', 'v_hausses_a_traiter', 'v_hausses_calcul_surcout', 'v_hausses_cartes', 'v_hausses_etat', 'v_hausses_passage', 'v_negociations', 'v_negociations_etats', 'v_negociations_totaux', 'v_reglages_achats', 'v_td_articles_poids', 'v_td_chantiers', 'v_td_factures', 'v_td_factures_chantiers', 'v_td_fournisseurs_agences', 'v_td_fournisseurs_factures', 'v_td_fournisseurs_fiches', 'v_td_prix_evolution', 'v_td_prix_lignes', 'v_td_prix_ponts']);
+  // 23/12/2026 : sans les onglets Dirigeant et Fournisseurs, plus de lecture de fournisseurs, v_negociations_totaux ni v_td_fournisseurs_* par cet écran.
+  expect([...vues].sort()).toEqual(['rapprochements_articles', 'v_discussions', 'v_discussions_suivi', 'v_hausses_a_traiter', 'v_hausses_calcul_surcout', 'v_hausses_cartes', 'v_hausses_etat', 'v_hausses_passage', 'v_negociations', 'v_negociations_etats', 'v_reglages_achats', 'v_td_articles_poids', 'v_td_chantiers', 'v_td_factures', 'v_td_factures_chantiers', 'v_td_prix_evolution', 'v_td_prix_lignes', 'v_td_prix_ponts']);
   for (const x of r) {
     expect(x.methode).toBe('GET');
     expect(x.hote).toBe('base.exemple.test');
@@ -187,59 +170,7 @@ test('T2 lecture seule : que des lectures (GET) de vues v_td_* (et, A87, de la t
   expect(r.filter((x) => x.chemin.endsWith('/v_td_prix_lignes')).length).toBe(1);
 });
 
-test('T3 filtres : Période et Chantier sont communs à Pilotage, Liste, Prix, Lignes et Fournisseurs ; Statut et Fournisseur sont propres à la Liste ; Dirigeant n\'en a pas', async ({ page }, info) => {
-  await poserBase(page);
-  await ouvrir(page);
-  await expect(page.locator('.ta-fb-barre')).toHaveCount(0);
-  await aller(page, 'pilotage');
-  await expect(filtre(page, 'periode')).toContainText('12 mois glissants');
-  await expect(page.locator('.ta-fb-item')).toHaveCount(2);
-  await choisirDansFiltre(page, 'chantier', ['Maison Essai']);
-  await expect(filtre(page, 'chantier')).toContainText('Maison Essai');
-  await capturer(page, info, 'T3-filtres-pilotage');
-  await aller(page, 'liste');
-  await expect(page.locator('.ta-fb-item')).toHaveCount(4); // Période, Chantier, Statut, Fournisseur
-  await expect(filtre(page, 'chantier')).toContainText('Maison Essai');
-  await choisirDansFiltre(page, 'statut', ['Refusée']);
-  await expect(panneau(page, 'liste').locator('tbody tr')).toHaveCount(1);
-  await aller(page, 'prix');
-  await expect(filtre(page, 'chantier')).toContainText('Maison Essai');
-  await expect(page.locator('.ta-fb-item[data-filtre="statut"]')).toHaveCount(0);
-  await aller(page, 'liste');
-  await expect(filtre(page, 'statut')).toContainText('Refusée'); // la mémoire de la Liste est gardée
-  await page.getByRole('button', { name: 'Réinitialiser' }).click();
-  await expect(filtre(page, 'chantier')).not.toContainText('Maison Essai');
-  await expect(page.locator('.ta-fb-item[data-filtre="periode"] .ta-fb-actif')).toHaveCount(1);
-  expect(await sansDefilementHorizontal(page)).toBe(true);
-});
 
-test('T4 Liste des factures : le rappel « à valider » dit les factures cachées par la période, l\'export CSV ne contient que ce qui est affiché (jamais une refusée archivée)', async ({ page }, info) => {
-  await poserBase(page);
-  await ouvrir(page);
-  await aller(page, 'liste');
-  const lignes = panneau(page, 'liste').locator('[data-role="tableau"] tbody tr');
-  await expect(lignes).toHaveCount(16); // 18 factures dans le jeu, dont 1 refusée archivée (cachée) et 1 trop ancienne pour la période
-  await expect(page.locator('[data-role="rappel-a-valider"]')).toContainText('2 à valider');
-  await expect(page.locator('[data-role="rappel-a-valider"]')).toContainText('1 facture à valider hors de la période.');
-  await capturer(page, info, 'T4-liste-rappel');
-  await page.locator('[data-action="n-a-valider"]').click();
-  await expect(lignes).toHaveCount(2);
-  await expect(filtre(page, 'statut')).toContainText('À valider');
-  await expect(page.locator('[data-role="rappel-a-valider"]')).toHaveCount(1);
-  await capturer(page, info, 'T4-liste-a-valider');
-  await expect(page.locator('[data-action="toutes-periodes"]')).toHaveCount(0); // la période est déjà retirée : plus rien de caché
-  await page.getByRole('button', { name: 'Réinitialiser' }).click();
-  await expect(lignes).toHaveCount(16);
-  const [telechargement] = await Promise.all([page.waitForEvent('download'), page.locator('[data-action="exporter"]').click()]);
-  expect(telechargement.suggestedFilename()).toMatch(/^tableau-achats-factures-\d{4}-\d{2}-\d{2}\.csv$/);
-  const texte = (await readFile(await telechargement.path(), 'utf8'));
-  expect(texte.startsWith('﻿Date;Fournisseur;Numéro;Chantier;Statut;Montant HT;Alertes')).toBe(true);
-  expect(texte.trim().split('\r\n')).toHaveLength(17);
-  expect(texte).not.toContain('F-1018'); // la refusée archivée
-  expect(texte).not.toMatch(/iban|@/i);
-  expect(texte).toContain('-300,00'); // l'avoir
-  expect(await sansDefilementHorizontal(page)).toBe(true);
-});
 
 /** A87 : « Poids € » part sur A (comme Articles). Les tests d'avant A87 regardent toutes les lignes : on attend le départ sur A, puis « Voir toutes les lignes ». */
 async function allerPrixTout(page) {
@@ -595,114 +526,17 @@ test('14 Prix et hausses : plus de courbe par agence (un article acheté dans de
   await capturer(page, info, '14-stats-une-courbe-sans-agences');
 });
 
-test('T6 Lignes et articles : six présentations (par article de référence d\'abord), le total de la sélection, la recherche, le graphique et le tableau de chaque présentation', async ({ page }, info) => {
-  await poserBase(page);
-  await ouvrir(page);
-  await aller(page, 'lignes');
-  await expect(page.locator('.ta-lignes-vues .ta-fb-bouton')).toHaveText(['Par article interne', 'Par article fournisseur', 'Par chantier', 'Par fournisseur', 'Par mois', 'Lignes']);
-  await expect(page.locator('[data-vue="reference"]')).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.locator('[data-role="total"]')).toContainText('12 lignes');
-  await graphiquesPrets(page);
-  await capturer(page, info, 'T6-lignes-reference');
-  for (const vue of ['article', 'chantier', 'fournisseur', 'mois']) {
-    await page.locator(`[data-vue="${vue}"]`).click();
-    await expect(page.locator(`[data-vue="${vue}"]`)).toHaveAttribute('aria-pressed', 'true');
-    await graphiquesPrets(page);
-    await expect(panneau(page, 'lignes').locator('[data-role="tableau"]')).toHaveCount(1);
-  }
-  await page.locator('[data-vue="lignes"]').click();
-  await expect(panneau(page, 'lignes').locator('[data-role="lignes-achat"] tbody tr')).toHaveCount(12);
-  await page.locator('[data-role="recherche"]').fill('treillis');
-  await expect(panneau(page, 'lignes').locator('[data-role="lignes-achat"] tbody tr')).toHaveCount(2);
-  await expect(page.locator('[data-role="total"]')).toContainText('2 lignes');
-  expect(await sansDefilementHorizontal(page)).toBe(true);
-  await capturer(page, info, 'T6-lignes-recherche');
-  await page.locator('[data-role="recherche"]').fill('introuvable-xyz');
-  await expect(panneau(page, 'lignes').locator('[data-role="tuile-vide"]')).toContainText('Aucune ligne avec ces filtres');
-  await page.locator('[data-action="tout-afficher"]').click();
-  await expect(panneau(page, 'lignes').locator('[data-role="lignes-achat"] tbody tr')).toHaveCount(12);
-});
 
-test('T7 Fournisseurs et agences : tous les fournisseurs enregistrés (même sans facture), le détail au clic : agences, dépenses par agence et articles', async ({ page }, info) => {
-  await poserBase(page);
-  await ouvrir(page);
-  await aller(page, 'fournisseurs');
-  const lignes = panneau(page, 'fournisseurs').locator('[data-role="fournisseurs"] tbody tr');
-  await expect(lignes).toHaveCount(4);
-  await expect(panneau(page, 'fournisseurs').locator('tr[data-fournisseur="f:f-negoce"]')).toContainText('Négoce Imaginaire');
-  await expect(panneau(page, 'fournisseurs').locator('[data-role="resume"]')).toContainText('4 fournisseurs, dont 3 avec au moins une facture acceptée');
-  // B6 (règle du 02/12/2026) : le fournisseur sans facture acceptée garde sa ligne ; « Dernière facture » montre « – » suivi du ⓘ, la bulle dit pourquoi ; plus aucun « — ».
-  const sansFacture = lignes.filter({ has: page.locator('td[data-libelle="Dernière facture"] [data-role="donnee-manquante"]') });
-  await expect(sansFacture).toHaveCount(1);
-  await expect(sansFacture.locator('td[data-libelle="Dernière facture"] [data-role="donnee-manquante"]')).toHaveText('–', { useInnerText: true });
-  await expect(sansFacture.locator('td[data-libelle="Dernière facture"] [role="tooltip"]')).toHaveText('Pas de dernière facture : aucune facture acceptée sur la sélection.');
-  expect(await panneau(page, 'fournisseurs').locator('[data-role="fournisseurs"] tbody').evaluate((t) => t.innerText.includes('—'))).toBe(false);
-  // Le ⓘ ouvre sa bulle, jamais le détail de la ligne.
-  await sansFacture.locator('td[data-libelle="Dernière facture"] button[data-role="info"]').click();
-  await expect(sansFacture.locator('td[data-libelle="Dernière facture"] [role="tooltip"]')).toBeVisible();
-  await expect(page.locator('[data-role="detail-fournisseur"]')).toHaveCount(0);
-  await capturer(page, info, 'T7-fournisseurs');
-  await page.keyboard.press('Escape');
-  await panneau(page, 'fournisseurs').locator('tr[data-fournisseur="f:f-beton"]').click();
-  const detail = page.locator('[data-role="detail-fournisseur"]');
-  await expect(detail).toBeVisible();
-  await expect(detail.getByText('Béton Exemple SARL : ses agences')).toBeVisible();
-  await graphiquesPrets(page);
-  await expect(detail.locator('[data-role="tableau"]').first().locator('tbody tr')).toHaveCount(2);
-  await expect(detail.locator('[data-role="articles-fournisseur"], [data-role="tableau"]').last()).toContainText('Béton C25/30');
-  expect(await sansDefilementHorizontal(page)).toBe(true);
-  await capturer(page, info, 'T7-fournisseur-detail');
-  await detail.getByRole('button', { name: 'Fermer le détail' }).click();
-  await expect(detail).toHaveCount(0);
-  await page.locator('[data-role="recherche"]').fill('999000111'); // le SIREN fictif d'un fournisseur
-  await expect(lignes).toHaveCount(1);
-});
 
-test('T8 cas vide : chaque écran dit qu\'il n\'y a rien, sans graphique cassé ; « Exporter » sur une liste vide le dit', async ({ page }, info) => {
-  await poserBase(page, { vide: true });
-  await ouvrir(page);
-  await expect(panneau(page, 'dirigeant').locator('[data-role="tuile-vide"]').first()).toHaveText('Pas encore de données.');
-  // B5 (règle du 02/12/2026) : une tuile sans chiffre montre « – » suivi du ⓘ ; la bulle dit pourquoi. La tuile vide d'un bloc (« Pas encore de données. ») ne change pas.
-  const tuile = panneau(page, 'dirigeant').locator('[data-role="chiffre"]').first();
-  await expect(tuile.locator('[data-role="chiffre-manquant"] [data-role="donnee-manquante"]')).toHaveText('–', { useInnerText: true });
-  await expect(tuile.locator('[data-role="chiffre-manquant"] [role="tooltip"]')).toHaveText('Pas de chiffre sur cette période.');
-  expect(await panneau(page, 'dirigeant').evaluate((e) => [...e.querySelectorAll('[data-role="chiffre"]')].some((t) => t.innerText.includes('—')))).toBe(false);
-  await tuile.locator('[data-role="chiffre-manquant"] button[data-role="info"]').hover();
-  await capturer(page, info, 'T8-vide-dirigeant');
-  await aller(page, 'pilotage');
-  await expect(panneau(page, 'pilotage').locator('[data-role="tuile-vide"]').first()).toBeVisible();
-  await aller(page, 'liste');
-  await expect(panneau(page, 'liste').locator('[data-role="tuile-vide"]')).toContainText('Aucun résultat avec ces filtres'); // la période du haut est active
-  await page.locator('[data-action="exporter"]').click();
-  await expect(page.locator('.toast, [role="status"]').filter({ hasText: 'Rien à exporter' }).first()).toBeVisible();
-  await aller(page, 'prix');
-  await expect(panneau(page, 'prix').locator('[data-role="tuile-vide"]')).toContainText('Aucun achat sur cette sélection.');
-  await aller(page, 'lignes');
-  await expect(panneau(page, 'lignes').locator('[data-role="tuile-vide"]')).toContainText('Aucune ligne d’achat sur cette sélection.');
-  await aller(page, 'fournisseurs');
-  await expect(panneau(page, 'fournisseurs').locator('[data-role="tuile-vide"]')).toContainText('Aucun fournisseur enregistré pour l’instant.');
-  expect(await sansDefilementHorizontal(page)).toBe(true);
-  await capturer(page, info, 'T8-vide-fournisseurs');
-});
 
-test('T9 cas d\'erreur : la lecture échoue : message clair et « Réessayer » ; une panne des seuls prix ne touche pas les autres onglets', async ({ page }, info) => {
+test('T9 cas d\'erreur : la lecture des prix échoue : message clair et « Réessayer », qui relit (23/12/2026 : la panne des chiffres du tableau de bord est le test P9 de tableauachats-une-page.spec.js)', async ({ page }, info) => {
   test.info().annotations.push({ type: 'erreurs-reseau-attendues', description: 'la base répond 500 exprès' });
-  await poserBase(page, { panne: true });
-  await connecter(page, undefined, { route: ROUTE });
-  await expect(page.locator('[data-etat="erreur"]')).toContainText('Les chiffres n’ont pas pu être lus. Réessaie dans un instant.');
-  await expect(page.getByRole('heading', { name: 'Tableau de bord des achats', level: 1, exact: true })).toBeVisible();
-  expect(await sansDefilementHorizontal(page)).toBe(true);
-  await capturer(page, info, 'T9-erreur');
-  await page.evaluate(() => { window.__mode = { pannePrix: true }; });
-  await page.locator('[data-etat="erreur"] [data-action="reessayer"]').click();
-  await expect(panneau(page, 'dirigeant')).toBeVisible();
-  await aller(page, 'prix');
+  await poserBase(page, { pannePrix: true });
+  await ouvrir(page);
   await expect(page.locator('[data-etat="erreur"]')).toContainText('Les prix n’ont pas pu être lus. Réessaie dans un instant.');
-  await aller(page, 'liste'); // les factures, elles, se lisent
-  await expect(panneau(page, 'liste').locator('tbody tr').first()).toBeVisible();
+  expect(await sansDefilementHorizontal(page)).toBe(true);
   await capturer(page, info, 'T9-erreur-prix-seuls');
   await page.evaluate(() => { window.__mode = {}; });
-  await aller(page, 'prix');
   await page.locator('[data-etat="erreur"] [data-action="reessayer"]').click();
   await expect(panneau(page, 'prix').locator('[data-action="ouvrir-poids"]')).toContainText('Poids : Fort'); // A87 : le poids se lit après les prix, puis part sur A
   await expect(panneau(page, 'prix').locator('[data-role="articles"] tbody tr')).toHaveCount(2);
@@ -710,7 +544,8 @@ test('T9 cas d\'erreur : la lecture échoue : message clair et « Réessayer » 
 
 test('T10 plafond de pages : quand la lecture atteint son plafond, l\'écran le dit (jamais une liste coupée présentée comme complète)', async ({ page }, info) => {
   await poserBase(page, { plafond: true });
-  await ouvrir(page);
+  await connecter(page, undefined, { route: ROUTE }); // 23/12/2026 : les factures sont lues par le tableau de bord en une page, qui dit le plafond
+  await expect(page.getByRole('heading', { name: 'Tableau de bord des achats', level: 1, exact: true })).toBeVisible();
   await expect(page.locator('[data-role="plafond"]')).toContainText('Lecture limitée à 20 pages de 1000 lignes : la liste est peut-être incomplète.');
   expect(await sansDefilementHorizontal(page)).toBe(true);
   await capturer(page, info, 'T10-plafond');
@@ -731,22 +566,12 @@ test('T11 Réglages > Achats > Sauvegarde : « Exporter mes données » téléch
   expect(texte).not.toContain('F-1018'); // la refusée archivée
 });
 
-test('T12 accès non réglé : le titre et l\'état s\'affichent, aucun onglet, aucune donnée, aucune lecture', async ({ page }, info) => {
-  await connecter(page, undefined, { route: ROUTE });
-  await expect(page.getByRole('heading', { name: 'Tableau de bord des achats', level: 1, exact: true })).toBeVisible();
-  await expect(page.locator('[data-role="achats-etat"]')).toHaveAttribute('data-etat', 'non-regle');
-  await expect(page.locator('.ta-onglets')).toHaveCount(0);
-  expect(await sansDefilementHorizontal(page)).toBe(true);
-  await capturer(page, info, 'T12-non-regle');
-});
 
 test('T13 plein écran : la zone des graphiques prend toute la fenêtre, « Quitter » et Échap la rendent', async ({ page }, info) => {
   await poserBase(page);
   await ouvrir(page);
-  await graphiquesPrets(page);
   await page.locator('[data-action="plein-ecran"]').click();
   await expect(page.locator('.ta-zone.ta-plein')).toBeVisible();
-  await graphiquesPrets(page);
   await capturer(page, info, 'T13-plein-ecran');
   await page.locator('[data-action="quitter-plein"]').click();
   await expect(page.locator('.ta-zone.ta-plein')).toHaveCount(0);
@@ -767,8 +592,8 @@ test('I30-3 Tableau de bord 2 : l’icône ⓘ après le titre porte un texte co
   await expect(icone).toBeVisible();
   const bulle = icone.locator('.bulle-info');
   await expect(bulle).toBeHidden();
-  await expect(bulle).toHaveText('Tes chiffres d’achats et de chantiers, tirés de tes factures. Ici, tu regardes seulement : rien n’est modifié.');
-  expect('Tes chiffres d’achats et de chantiers, tirés de tes factures. Ici, tu regardes seulement : rien n’est modifié.'.split(/\s+/).filter((m) => /[\p{L}\d]/u.test(m)).length).toBeLessThanOrEqual(20);
+  await expect(bulle).toHaveText('Les prix de tes articles et leurs hausses, tirés de tes factures.');
+  expect('Les prix de tes articles et leurs hausses, tirés de tes factures.'.split(/\s+/).filter((m) => /[\p{L}\d]/u.test(m)).length).toBeLessThanOrEqual(20);
   await icone.focus(); // clavier
   await expect(bulle).toBeVisible();
   await page.keyboard.press('Escape');
@@ -1074,12 +899,7 @@ test('C8-10 période de 24 mois : le filtre Période part sur « 24 mois glissan
   await expect(page.locator('.ta-fb-menu')).toContainText('12 mois glissants');
   await capturer(page, info, 'C8-10-filtre-24-mois');
   await page.keyboard.press('Escape');
-  await aller(page, 'pilotage');
-  await expect(filtre(page, 'periode')).toContainText('24 mois glissants'); // décision de Jérôme (30/11/2026) : le même défaut dans tous les onglets
-  await expect(page.locator('[data-action="reinitialiser"], .ta-fb-reinit')).toHaveCount(0); // au défaut : pas de « Réinitialiser »
-  await aller(page, 'liste');
-  await expect(filtre(page, 'periode')).toContainText('24 mois glissants');
-  await capturer(page, info, 'C8-10-liste-24-mois');
+  await expect(page.locator('[data-action="reinitialiser"], .ta-fb-reinit')).toHaveCount(0); // au défaut : pas de « Réinitialiser » (23/12/2026 : les onglets Pilotage et Liste n'existent plus)
 });
 
 test('C8-1 C8-9 la courbe porte sur 24 mois (l\'achat d\'il y a 500 jours y est), son titre le dit ; un rond sur chaque achat, le premier plus gros', async ({ page }, info) => {
@@ -1240,7 +1060,7 @@ test('C8-8 bouton « À négocier » : contour jaune, fond transparent', async (
 test('C8-13 ouvert depuis le menu « Prix en hausse » : « À décider » allumée ET « Poids : Fort » (le filtre posé par le menu n\'est pas un choix de la personne)', async ({ page }, info) => {
   await poserBase(page, { c8: C8() });
   await connecter(page, undefined, { route: `${ROUTE}/hausses` });
-  await expect(onglet(page, 'prix')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.ta-onglets')).toHaveCount(0); // 23/12/2026 : plus de barre d'onglets
   await expect(pastille(page, 'a-traiter')).toHaveAttribute('aria-pressed', 'true');
   await expect(panneau(page, 'prix').locator('[data-action="ouvrir-poids"]')).toContainText('Poids : Fort');
   await expect(panneau(page, 'prix').locator('[data-role="articles"] tbody tr')).toHaveCount(1);
@@ -1663,14 +1483,12 @@ test('Q65-4 « Actualiser » pendant la lecture du calcul, puis l’actualisatio
   await capturerZone(page, info, carteDe(page, BLOC.bleu), 'Q65-4-actualiser-rate');
 });
 
-test('Q65-5 changer d’onglet pendant la lecture du calcul, puis revenir : les deux montants sont là', async ({ page }, info) => {
+test('Q65-5 l’article ouvert pendant la lecture du calcul : quand le calcul arrive, les deux montants sont là (23/12/2026 : plus d’onglet à quitter, les autres onglets sont supprimés)', async ({ page }, info) => {
   await poserBase(page, modesBloc({ lignes: CALCULS_BLOC(), detail: DETAIL_BLOC(), attendre: true }));
   await ouvrir(page);
   await ouvrirBloc(page, { attendreCalcul: false });
   await expect(boiteBleu(page).locator('[data-role="deux-montants-lecture"]')).toBeVisible();
-  await aller(page, 'lignes');
   await page.evaluate(() => window.__libererCalcul());
-  await aller(page, 'prix');
   await expect(carteDe(page, BLOC.bleu)).toBeVisible(); // l’article interne ouvert le reste
   await expect(boiteBleu(page).locator('.cs-puce')).toHaveCount(2);
   expect(await textes(boiteBleu(page).locator('.cs-puce'))).toEqual(['au dernier prix : ≈ 2 000 €', 'au prix moyen sur 9 mois : ≈ 1 200 €']);
@@ -1678,113 +1496,5 @@ test('Q65-5 changer d’onglet pendant la lecture du calcul, puis revenir : les 
   await capturerZone(page, info, carteDe(page, BLOC.bleu), 'Q65-5-retour-onglet');
 });
 
-// AF2 (103) : le cas 4 (facture acceptée de 100 € HT, chantier A sur toute la facture ; ligne 1 de 60 € partagée A 3 / B 3 / Stock 4 ; ligne 2 de 40 € reprend A) : A 58, B 18, Stock 24.
-function tablesAF2() {
-  const fa = { facture_id: 'fa-p4', fournisseur: 'Fournisseur A', fournisseur_affiche: 'Fournisseur A', numero: 'F-P4', chantier_id: 'ch-a', chantier: 'Chantier A', sans_chantier: false, client: 'Client A',
-    type_document: 'facture', statut: 'acceptee', statut_fr: 'Acceptée', montant_ht: 100, date_ref: jour(-5), mois: `${jour(-5).slice(0, 7)}-01`, created_at: `${jour(-5)}T08:00:00Z`,
-    date_decision: `${jour(-5)}T10:00:00Z`, nb_alertes: 0, acceptee_malgre_alerte: false, jours_attente: null, date_future: false, siret_agence: null, archivee_le: null };
-  const part = (ou, id, nom, montant) => ({ facture_id: 'fa-p4', ou, chantier_id: id, chantier: nom, sans_chantier: false, client: id ? 'Client A' : null, statut: 'acceptee', mois: fa.mois, date_ref: fa.date_ref,
-    montant_ht: montant, affectee: true });
-  const ch = (id, nom, accepte) => ({ chantier_id: id, chantier: nom, client: 'Client A', statut: 'en_cours', statut_fr: 'En cours', archive: false, budget_ht: 1000, budget_renseigne: true,
-    accepte_ht: accepte, en_attente_ht: 0, reste_ht: 1000 - accepte, pct_budget_consomme: accepte / 10, niveau: 'ok' });
-  return { v_td_factures: [fa], v_td_factures_chantiers: [part('chantier', 'ch-a', 'Chantier A', 58), part('chantier', 'ch-b', 'Chantier B', 18), part('stock', null, 'Stock', 24)],
-    v_td_chantiers: [ch('ch-a', 'Chantier A', 58), ch('ch-b', 'Chantier B', 18)] };
-}
-const seriesDepensesChantier = (page) => page.evaluate(async () => {
-  const e = await import('/assets/vendor/echarts/echarts.esm.min.js');
-  const carteD = [...document.querySelectorAll('.ta-grille[data-onglet="pilotage"] [data-role="graphique-carte"]')].find((x) => x.textContent.includes('Dépenses par mois et par chantier'));
-  const o = e.getInstanceByDom(carteD.querySelector('[data-role="graphique"]')).getOption();
-  return Object.fromEntries(o.series.map((x) => [x.name, x.data.reduce((t, v) => t + (typeof v === 'object' && v !== null ? v.value : v), 0)]));
-});
-
-test('AF2.20 tableau de bord : « Dépenses par mois et par chantier » montre A 58, B 18, Stock 24 ; filtre « Chantier = B » : 18 € et 1 facture', async ({ page }, info) => {
-  await poserBase(page, { tables: tablesAF2() });
-  await ouvrir(page);
-  await aller(page, 'pilotage');
-  await expect.poll(() => page.locator('.ta-grille[data-onglet="pilotage"] [data-role="graphique"][data-pret="1"]').count()).toBeGreaterThan(0);
-  await expect.poll(() => seriesDepensesChantier(page)).toEqual({ 'Chantier A': 58, Stock: 24, 'Chantier B': 18 });
-  await capturer(page, info, 'AF2-20-depenses-mois-chantier');
-  await choisirDansFiltre(page, 'chantier', ['Chantier B']);
-  await expect.poll(() => seriesDepensesChantier(page)).toEqual({ 'Chantier B': 18 });
-  await aller(page, 'liste');
-  await expect(filtre(page, 'chantier')).toContainText('Chantier B');
-  const lignes = panneau(page, 'liste').locator('tbody tr');
-  await expect(lignes).toHaveCount(1);
-  await expect(lignes.first()).toContainText(/18,00\s€/);
-  const r = (await requetes(page)).filter((x) => x.chemin.endsWith('/v_td_factures_chantiers'));
-  expect(r.length).toBeGreaterThan(0);
-  for (const x of r) { expect(x.requete.affectee).toBe('eq.true'); expect(x.requete.order).toBeTruthy(); }
-});
-
-test('AF2.20 (suite) repli : base sans la nouvelle vue (404) : les chiffres d’avant, sans message d’erreur', async ({ page }) => {
-  const t = tablesAF2();
-  await poserBase(page, { tables: { v_td_factures: t.v_td_factures, v_td_chantiers: t.v_td_chantiers } });
-  await page.addInitScript(() => { const f = window.__accesBase.fetchImpl; window.__accesBase.fetchImpl = async (url, init) => (new URL(url).pathname.endsWith('/v_td_factures_chantiers') ? new Response(JSON.stringify({ code: 'relation_inconnue', message: 'Table ou vue inconnue.' }), { status: 404, headers: { 'Content-Type': 'application/json' } }) : f(url, init)); });
-  await ouvrir(page);
-  await aller(page, 'pilotage');
-  await expect.poll(() => seriesDepensesChantier(page)).toEqual({ 'Chantier A': 100 });
-  await expect(page.getByRole('button', { name: 'Réessayer' })).toHaveCount(0);
-});
-
-// ---- « Plus de validation » (dessin validé le 23/12/2026, 4 cases) : TB-1 allumé, TB-2 lecture en panne, TB-3 éteint = avant
-async function capturerSansValidation(page, nom) { // seulement si CAPTURES_B2 est donné (dossier hors du dépôt)
-  if (!process.env.CAPTURES_B2) return;
-  await clair(page); await page.waitForTimeout(400); await page.screenshot({ path: `${process.env.CAPTURES_B2}/${nom}-clair.png`, fullPage: true, animations: 'disabled' });
-  await sombre(page); await page.waitForTimeout(400); await page.screenshot({ path: `${process.env.CAPTURES_B2}/${nom}-sombre.png`, fullPage: true, animations: 'disabled' });
-  await clair(page);
-}
-const CASES_CONTROLES = () => {
-  const acceptees = jeuTableauAchats(jour).v_td_factures.filter((f) => f.statut === 'acceptee');
-  const ceMois = `${jour(0)}T23:59:00Z`; // aujourd'hui : après l'arrivée de toutes les factures du jeu
-  return { acceptees, tables: {
-    // La 1re compte depuis ce mois-ci (par une personne) avec DEUX points acquittés ; la 2e est passée toute seule (pas une personne) ; les autres sont anciennes.
-    v_factures_comptage: acceptees.map((f, i) => ({ facture_id: f.facture_id, comptee: true, comptee_le: i < 2 ? ceMois : '2020-01-01T08:00:00Z', comptee_par: i === 1 ? 'robot' : 'personne@exemple.fr' })),
-    v_factures_points_acquittes: [{ facture_id: acceptees[0].facture_id }, { facture_id: acceptees[0].facture_id }],
-  } };
-};
-const carteTitree = (page, cle, titre) => panneau(page, cle).locator(`section[aria-label="${titre}"]`);
-
-test('TB-1 allumé : « Contrôles à passer », « Passées avec un point acquitté » (des factures), « Délai avant contrôles passés » (une personne), « Factures rejetées par mois » ; plus un mot de la validation', async ({ page }) => {
-  const { tables } = CASES_CONTROLES();
-  await poserBase(page, { sansValidation: true, tables });
-  await ouvrir(page);
-  await expect(panneau(page, 'dirigeant')).toContainText('Contrôles à passer');
-  await expect(page.locator('[data-action="voir-a-decider"]')).toHaveText(/^Voir les \d+ factures? à contrôler$/);
-  const MOTS = /Accept|À valider|à valider|À décider|à décider|Refusée|refusée|Taux de refus|malgré alerte|Délai de décision/;
-  expect(await panneau(page, 'dirigeant').textContent()).not.toMatch(MOTS);
-  await capturerSansValidation(page, 'TB-1-dirigeant');
-  await aller(page, 'pilotage');
-  const p = panneau(page, 'pilotage');
-  for (const titre of ['Délai avant contrôles passés', 'Passées avec un point acquitté', 'Factures rejetées par mois', 'Factures par mois et par état']) await expect(p.getByRole('heading', { name: titre })).toHaveCount(1);
-  await expect(carteTitree(page, 'pilotage', 'Passées avec un point acquitté')).toContainText('1facture de ce mois'); // deux points, UNE facture
-  await expect(carteTitree(page, 'pilotage', 'Délai avant contrôles passés')).toContainText(/\d jours?1 facture, sur les 90 derniers jours/); // celle passée toute seule n'est pas comptée
-  expect(await p.textContent()).not.toMatch(MOTS);
-  await capturerSansValidation(page, 'TB-1-pilotage');
-  await aller(page, 'dirigeant');
-  await page.locator('[data-action="voir-a-decider"]').click();
-  await expect(filtre(page, 'statut')).toContainText('Contrôles à passer');
-  await expect(filtre(page, 'statut')).toContainText('État');
-  expect(await panneau(page, 'liste').locator('[data-role="tableau"] tbody tr').count()).toBeGreaterThan(0); // le filtre trouve bien les factures sous leur nouveau mot
-  expect(await page.locator('.page-tableauachats').textContent()).not.toMatch(MOTS);
-  await capturerSansValidation(page, 'TB-1-liste');
-});
-
-test('TB-2 allumé, comptage illisible : le délai et les points acquittés disent « – ⓘ », jamais 0 ; le reste du tableau reste là', async ({ page }) => {
-  await poserBase(page, { sansValidation: true }); // les deux vues répondent 404 dans ce faux réseau
-  await ouvrir(page);
-  await aller(page, 'pilotage');
-  await capturerSansValidation(page, 'TB-2-illisible');
-  for (const titre of ['Délai avant contrôles passés', 'Passées avec un point acquitté']) await expect(carteTitree(page, 'pilotage', titre).locator('[data-role="chiffre-manquant"]')).toHaveCount(1);
-  await expect(panneau(page, 'pilotage')).toContainText('Factures rejetées par mois');
-});
-
-test('TB-3 éteint : les mots d’avant, et ni le comptage ni les points acquittés ne sont lus par l’écran', async ({ page }) => {
-  await poserBase(page, { sansValidation: false });
-  await ouvrir(page);
-  await expect(panneau(page, 'dirigeant')).toContainText('À décider');
-  await expect(page.locator('[data-action="voir-a-decider"]')).toContainText('à décider');
-  await aller(page, 'pilotage');
-  for (const titre of ['Délai de décision', 'Acceptées malgré alerte', 'Taux de refus par mois', 'Factures par mois et par statut']) await expect(panneau(page, 'pilotage').getByRole('heading', { name: titre })).toHaveCount(1);
-  await capturerSansValidation(page, 'TB-3-pilotage-eteint');
-  expect((await requetes(page)).filter((x) => /v_factures_comptage|v_factures_points_acquittes/.test(x.chemin))).toEqual([]);
-});
+// 23/12/2026 : les tests AF2.20 (« Dépenses par mois et par chantier » du Pilotage) et TB-1 à TB-3 (mots du Pilotage et du Dirigeant) et leurs jeux de données étaient ici :
+// ces onglets sont supprimés avec l'ancien tableau de bord (voir la note en tête de fichier et tests/e2e/tableauachats-une-page.spec.js).

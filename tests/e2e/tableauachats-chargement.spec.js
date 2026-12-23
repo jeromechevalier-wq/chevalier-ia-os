@@ -67,7 +67,7 @@ const entree = (page, chemin) => page.locator(`.menu .menu-entree[data-chemin="$
 const MENU_PRIX = 'tableauachats/prix-en-hausse'; // l'entrée de menu « Prix en hausse » porte le chiffre (07/12/2026)
 const compteurMenu = (page) => entree(page, MENU_PRIX).locator('[data-role="compteur-menu"]');
 const panneauPrix = (page) => page.locator('.ta-grille[data-onglet="prix"]');
-const onglet = (page, cle) => page.locator(`.ta-onglets [data-onglet="${cle}"]`);
+const casesTableau = (page) => page.locator('[data-role="tdb-case"]'); // 23/12/2026 : le tableau de bord est UNE page (plus d'onglets : « Dirigeant » n'existe plus)
 async function ouvrir(page, route) {
   await connecter(page, undefined, { route, attendreAccueil: false });
   await expect(page.locator('.coquille')).toBeVisible();
@@ -104,7 +104,7 @@ test('P3.5a rechargement sur tableau/hausses : le menu dit le même nombre que l
   await expect(compteurMenu(page)).toHaveText(/^2/);
 });
 
-test('P3.5b rechargement sur tableau (Dirigeant) : le menu compte comme avant (une demande « limit=1 » sur v_hausses_a_traiter)', async ({ page }) => {
+test('P3.5b rechargement sur le tableau de bord (une page, 23/12/2026) : le menu compte comme avant (une demande « limit=1 » sur v_hausses_a_traiter)', async ({ page }) => {
   await poserBase(page);
   await ouvrir(page, 'tableauachats/tableau');
   await expect(compteurMenu(page)).toHaveText(/^2/);
@@ -134,7 +134,7 @@ test('P3.5d écran quitté avant la fin de la première lecture des prix : le co
   expect(await compteurs(page, 'v_hausses_a_traiter')).toBe(0); // le menu attend l'écran
   await expect(compteurMenu(page)).toBeHidden();
   await montrerEntree(page, 'tableauachats/tableau'); await entree(page, 'tableauachats/tableau').click(); // on quitte l'écran avant la fin des prix
-  await expect(onglet(page, 'dirigeant')).toHaveAttribute('aria-pressed', 'true');
+  await expect(casesTableau(page)).toHaveCount(5);
   await expect(compteurMenu(page)).toHaveText(/^2/);
   expect(await compteurs(page, 'v_hausses_a_traiter')).toBe(1);
 });
@@ -152,36 +152,21 @@ test('P3.2 sur tableau/hausses, v_td_factures et v_td_chantiers ne partent qu’
   await expect.poll(() => tout(page, 'v_td_chantiers')).toBe(1);
 });
 
-test('P3.2b un clic sur Dirigeant avant la fin des prix lance tout de suite les factures, une seule fois (jamais oubliées)', async ({ page }) => {
-  await poserBase(page, { retarder: ['v_td_prix_lignes'] });
-  await ouvrir(page, ROUTE_PRIX);
-  await attendreDemande(page, 'v_td_prix_lignes');
-  expect(await tout(page, 'v_td_factures')).toBe(0);
-  await expect(onglet(page, 'dirigeant')).toBeVisible();
-  await onglet(page, 'dirigeant').click();
-  await expect.poll(() => tout(page, 'v_td_factures')).toBe(1);
-  await expect(page.locator('.ta-grille[data-onglet="dirigeant"]')).toBeVisible();
-  await liberer(page, 'v_td_prix_lignes');
-  await onglet(page, 'prix').click();
-  await expect(panneauPrix(page)).toBeVisible();
-  await page.waitForTimeout(500);
-  expect(await tout(page, 'v_td_factures')).toBe(1);
-});
+// P3.2b (« un clic sur Dirigeant avant la fin des prix lance tout de suite les factures ») : l'onglet Dirigeant est supprimé (23/12/2026) ; les factures du tableau de bord sont lues par sa page (P3.2d).
 
 test('P3.2c prix en panne : les factures et chantiers sont lus quand même, une seule fois', async ({ page }) => {
   await poserBase(page, { panne: ['v_td_prix_lignes'] });
   await ouvrir(page, ROUTE_PRIX);
   await expect(page.locator('[data-etat="erreur"]')).toBeVisible();
   await expect.poll(() => tout(page, 'v_td_factures')).toBe(1);
-  await onglet(page, 'dirigeant').click();
-  await expect(page.locator('.ta-grille[data-onglet="dirigeant"]')).toBeVisible();
+  await page.waitForTimeout(500);
   expect(await tout(page, 'v_td_factures')).toBe(1);
 });
 
-test('P3.2d démarrage sur Dirigeant : inchangé (les factures et chantiers sont lus dès l’ouverture)', async ({ page }) => {
+test('P3.2d démarrage sur le tableau de bord (une page, 23/12/2026) : les factures et chantiers sont lus dès l’ouverture, une seule fois, et pas les lignes de prix', async ({ page }) => {
   await poserBase(page);
   await ouvrir(page, 'tableauachats/tableau');
-  await expect(page.locator('.ta-grille[data-onglet="dirigeant"]')).toBeVisible();
+  await expect(casesTableau(page)).toHaveCount(5);
   expect(await tout(page, 'v_td_factures')).toBe(1);
   expect(await tout(page, 'v_td_chantiers')).toBe(1);
   expect(await tout(page, 'v_td_prix_lignes')).toBe(0);
@@ -222,14 +207,8 @@ test('P3.3 la période part en même temps que les prix ; rien ne s’affiche av
   await expect(page.locator('.ta-fb-item[data-filtre="periode"]')).toContainText('24 mois glissants');
 });
 
-test('P3.3b démarrage sur Dirigeant : la période et les factures partent ensemble', async ({ page }) => {
-  await poserBase(page, { retarder: ['v_reglages_achats'] });
-  await ouvrir(page, 'tableauachats/tableau');
-  await attendreDemande(page, 'v_reglages_achats');
-  await attendreDemande(page, 'v_td_factures');
-  await liberer(page, 'v_reglages_achats');
-  await expect(page.locator('.ta-grille[data-onglet="dirigeant"]')).toBeVisible();
-});
+// P3.3b (« démarrage sur Dirigeant : la période et les factures partent ensemble ») : l'onglet Dirigeant est supprimé (23/12/2026) ; le tableau de bord en une page n'a pas de filtre
+// de période (chaque case écrit la sienne) : il ne lit plus le réglage de la période.
 
 // Pour régénérer le texte attendu (à ne faire que si l'écran change volontairement) : ECRIRE_TEXTE_PRIX=tests/e2e/fixtures-chargement-prix.json, puis relancer ce test.
 test('P3.4 le tableau Prix et hausses affiché est identique (même texte, filtres et pastille compris) à celui d’avant la PR', async ({ page }) => {

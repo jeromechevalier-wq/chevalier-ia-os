@@ -160,7 +160,7 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
       }).catch((e) => { console.warn('Fiche article : décision non chargée', e?.message); element.replaceChildren(h('p', { class: 'aide', role: 'alert' }, 'La décision sur le prix n’a pas pu être chargée.')); });
     }
     // SIMPLIF-FICHE : « Voir dans Prix et hausses → » en pied de la décision (il était dans le surcoût du Résumé, supprimé).
-    const pied = prixEtHaussesPossible() ? h('p', { class: 'fa-pied-decision' }, h('a', { class: 'fc-lien', href: lien('tableauachats/tableau'), dataset: { action: 'voir-prix-hausses' } }, 'Voir dans Prix et hausses →')) : null;
+    const pied = prixEtHaussesPossible() ? h('p', { class: 'fa-pied-decision' }, h('a', { class: 'fc-lien', href: lien('tableauachats/prix-en-hausse/tous'), dataset: { action: 'voir-prix-hausses' } }, 'Voir dans Prix et hausses →')) : null;
     bloc.mettre({ corps: [...(mode === 'fiche' && modele.automatiquesNonLus ? [h('p', { class: 'aide', role: 'alert', dataset: { role: 'automatiques-non-lus' } }, 'Les articles rapprochés automatiquement n’ont pas pu être lus. ',
       h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', dataset: { action: 'reessayer-automatiques' }, onclick: () => charger(true) }, 'Réessayer'))] : []), zoneDecision.element, pied].filter(Boolean) });
     return bloc.element;

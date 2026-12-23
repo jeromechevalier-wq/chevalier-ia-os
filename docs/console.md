@@ -59,7 +59,7 @@ Le serveur de la Console lira les autres projets avec des **comptes dédiés en 
 
 ## 7. Tests
 
-Budget **normal** (décision du 16/11/2026) : `npm run test:module console`, puis `test:rapide` et `test:smoke` avant la PR ; la suite complète tourne sur GitHub. Le test téléphone et `look-compact` (s'il y a du CSS) sont obligatoires.
+Budget **normal** (décision du 16/11/2026) : `npm run test:module console`, puis `test:rapide` avant la PR (`test:smoke` : joué par GitHub) ; la suite complète tourne sur GitHub. Le test téléphone et `look-compact` (s'il y a du CSS) sont obligatoires.
 
 ## 8. Ce qui reste à faire par Jérôme
 
