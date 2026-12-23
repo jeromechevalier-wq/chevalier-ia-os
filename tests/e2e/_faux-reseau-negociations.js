@@ -1,5 +1,5 @@
 // Faux réseau de l'écran « Négociations » pour les tests de la page à vues (PR P7) : copie fidèle EXPORTÉE de `poserBase` de tests/e2e/tableauachats-negociations.spec.js (qui n'est pas modifié),
-// plus la lecture des fiches des fournisseurs (table `fournisseurs`, lue par l'onglet du fournisseur) et une panne simulée `fournisseursEnPanne`. Aucun crochet de Factures (`__pileFactures`, `__facturesVues`).
+// plus la lecture des fiches des fournisseurs (table `fournisseurs`, lue par l'onglet du fournisseur) et une panne simulée `fournisseursEnPanne`.
 // Fausses données inventées (dépôt public) : fournisseurs f-aciers, f-beton, f-quinc.
 import { ecrireDocument, jour } from './outils.js';
 import { poserFauxPreferences } from './_faux-preferences.js';

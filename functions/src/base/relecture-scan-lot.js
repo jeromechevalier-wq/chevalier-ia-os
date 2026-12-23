@@ -76,8 +76,8 @@ export async function noterCoutScan({ acces, config, robot, factureId, appel: a,
 }
 
 /** L'objet `ia` de relireParCode pour un mode du lot. */
-export function iaPourScan({ mode, client = null, modele, modeleSecours, delais = null, avecAcceptees = false, tousFournisseurs = false, empreinteAttendue = null, lectureEssai = null }) {
-  const portee = { avecAcceptees, ...(tousFournisseurs ? { tousFournisseurs: true } : {}) };
+export function iaPourScan({ mode, client = null, modele, modeleSecours, delais = null, avecAcceptees = false, tousFournisseurs = false, bonsSeulement = false, empreinteAttendue = null, lectureEssai = null }) {
+  const portee = { avecAcceptees, ...(tousFournisseurs ? { tousFournisseurs: true } : {}), ...(tousFournisseurs && bonsSeulement ? { bonsSeulement: true } : {}) };
   if (mode === 'compter') return { compter: true, ...portee };
   if (mode === 'pour_de_bon') return { ...portee, empreinteAttendue, lectureEssai, jugerRecul };
   return { client, modele, modeleSecours, delais, robot: ROBOT_SCANS, ...portee, noterCout: noterCoutScan, jugerRecul };

@@ -51,7 +51,6 @@ test.beforeEach(async ({ page }) => {
   await page.setViewportSize({ width: 900, height: 700 });
   await ecrireDocument('base_parametres/connexion', FICHE());
   await poserFauxReseau(page, { toutesAValider: true });
-  await page.addInitScript(() => { window.__facturesVues = true; });
   await connecter(page);
 });
 

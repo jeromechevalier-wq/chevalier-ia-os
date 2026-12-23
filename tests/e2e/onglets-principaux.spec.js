@@ -28,7 +28,6 @@ async function demarrer(page, { largeur = 1280, hauteur = 800 } = {}) {
   await page.setViewportSize({ width: largeur, height: hauteur });
   await ecrireDocument('base_parametres/connexion', FICHE());
   await poserFauxReseau(page, { toutesAValider: true });
-  await page.addInitScript(() => { window.__facturesVues = true; });
   await connecter(page);
 }
 /** Clic sur une entrée du menu, puis attente que la coque ait fini d'activer la page. */

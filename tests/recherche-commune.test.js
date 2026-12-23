@@ -10,7 +10,6 @@ import * as CRM from '../js/modules/crm/logique.js';
 import { filtrerEntrees } from '../js/os/historique-gabarit-logique.js';
 import * as Chantiers from '../js/modules/achatschantiers/logique.js';
 import * as Factures from '../js/modules/achatsfactures/logique.js';
-import { correspond as volet } from '../js/modules/achatsfactures/logique-appli.js';
 import { filtrerOptions, decouperSurligne } from '../js/modules/achatsfactures/agences.js';
 import { chantiersOuverts } from '../js/modules/achatsfactures/affectation-logique.js';
 import * as Fournisseurs from '../js/modules/achatsfournisseurs/logique.js';
@@ -101,7 +100,6 @@ const LISTES = [
   ['Chantiers, filtre Client', (n, s) => Chantiers.filtrerChantiers([chantier(n)], { client: s }).length === 1],
   ['Chantiers, filtre Nom', (n, s) => Chantiers.filtrerChantiers([{ ...chantier(null), nom: n }], { nom: s }).length === 1],
   ['Factures', (n, s) => Factures.filtrer([facture(n)], { recherche: s }).length === 1],
-  ['Volet des Factures', (n, s) => volet(n, s)],
   ['Agences et chantiers d’une facture', (n, s) => filtrerOptions([{ id: 'x', libelle: n }], s).options.length === 1],
   ['Affectation : chantiers', (n, s) => chantiersOuverts([chantier(n)], s).length === 1],
   ['Clients proposés', (n, s) => clientsSuggeres([{ client: n }], s).length === 1 || n === s],
@@ -219,6 +217,7 @@ const PERMIS = [
   ['functions/src/base/devis-base.js', 'const motifContient =', MOTIF],
   ['js/os/supabase.js', "ilike: 'ilike'", PORTE],
   ['js/os/supabase.js', "op === 'ilike'", PORTE],
+  ['functions/src/base/relecture-facture.js', 'court.every((m) => long.includes(m))', 'la même ligne de facture lue deux fois (deux libellés comparés), pas une recherche'],
   ['functions/src/base/compteurs-menu.js', "'ilike'", PORTE],
   ['functions/src/base/porte-requetes.js', "'ilike'", PORTE],
   ['functions/src/base/porte-requetes.js', 'includes(MIME_OBJET)', 'le type d’une réponse'],
@@ -237,7 +236,6 @@ const CHAMPS = {
   'js/modules/achatsfactures/ecran.js': 'Factures',
   'js/modules/achatsfactures/examiner.js': 'Agences et chantiers d’une facture',
   'js/modules/achatsfactures/fenetres.js': 'Agences et chantiers d’une facture',
-  'js/modules/achatsfactures/volet.js': 'Volet des Factures',
   'js/modules/achatsfournisseurs/ecran.js': 'Fournisseurs',
   'js/modules/courrier/ecran-liste.js': 'Courrier',
   'js/modules/crm/barre-liste.js': '=le composant, sans comparaison',

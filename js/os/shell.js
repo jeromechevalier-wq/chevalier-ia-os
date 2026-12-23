@@ -21,7 +21,7 @@ import { saisieAssezLongue, limiterGroupes, fusionnerStatuts, texteErreurModule,
 // Routes sans entrée de menu -> entrée allumée à leur place (l'écran principal de leur module).
 /** Écrans d'une « application de module » (règle générale du 27/11/2026, docs/consignes-ui.md) : pas de menu à gauche ni de barre du haut de la coque ; l'écran porte son propre en-tête
  *  (maison › nom de l'appli à gauche, statistiques puis roue dentée à droite). La maison de l'en-tête ramène à l'accueil de l'espace, où le menu revient. */
-export const PAGES_APPLICATION = ['achatsfactures/pile', 'achatsfactures/tableau', 'achatsfactures/reglages'];
+export const PAGES_APPLICATION = []; // aucune aujourd'hui : l'application Factures (pile, tableau, réglages) est retirée depuis le 23/12/2026 ; la règle reste pour une prochaine application
 /** Exception gardée (Décision prise seul, 05/12/2026) : l'accueil « village » d'une maison (ROUTE_VILLAGE de maison-village.js) tient entier dans la fenêtre sans défilement (verrou V21) et n'a jamais eu de barre (V11) :
  *  la barre de 60 px le ferait défiler. À confirmer par Jérôme. */
 const ROUTES_SANS_BARRE = ['accueil'];

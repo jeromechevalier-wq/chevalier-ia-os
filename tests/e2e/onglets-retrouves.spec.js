@@ -17,7 +17,6 @@ async function demarrer(page, enPlus = 0, options = {}) {
   await ecrireDocument('base_parametres/connexion', FICHE());
   await poserFauxReseau(page, { toutesAValider: true, ...options });
   await page.addInitScript((n) => {
-    window.__facturesVues = true;
     window.__ajouterFactures = (combien, prefixe) => { const m = window.__faux.factures.find((f) => f.id === 'a1'); for (let i = 1; i <= combien; i += 1) window.__faux.factures.push({ ...structuredClone(m), id: `${prefixe}${i}`, numero: `${prefixe}-${i}`, statut: 'acceptee' }); };
     window.__ajouterFactures(n, 'plus');
   }, enPlus);

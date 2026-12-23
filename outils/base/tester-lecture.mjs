@@ -1024,19 +1024,20 @@ try {
       const personne = "select set_config('app.espace_id', 'esp-j', false), set_config('app.utilisateur', 'lea@exemple.test', false), set_config('app.par_ou', 'ecran', false);";
       const contexte = "select set_config('app.espace_id', 'esp-j', false), set_config('app.utilisateur', 'n8n', false), set_config('app.par_ou', 'n8n', false);";
       const AUTRE = '123456782';   // aucun fournisseur à consigne
-      const scan = (numero) => {
+      const DEUX = [{ designation: 'PRODUIT INVENTE 1', reference_fournisseur: 'REF-1', montant_ht: 60, taux_tva: 20 }, { designation: 'PRODUIT INVENTE 2', reference_fournisseur: 'REF-2', montant_ht: 40, taux_tva: 20 }];
+      const scan = (numero, rangees = DEUX) => {
         const chemin = `ancien/${randomUUID()}.pdf`;
         fichiers.set(`reserve-essai/factures/${chemin}`, Buffer.from(pdf({ texte: '' })));
         const f = admin(`${contexte} set role robot_reflets; insert into public.factures_scans (source_nom, source_ref, email_message_id, fichier_path, fournisseur, numero, date_facture, montant_ht, montant_tva, montant_ttc, extraction)
           values ('courriel', '${chemin}', '<${numero}@exemple.test>', '${chemin}', 'Fournisseur Autre', '${numero}', '2026-06-30', 100, 20, 120, '{"lecture": "ia", "fournisseur": {"siren": "${AUTRE}"}}') returning facture_id;`);
-        admin(`${contexte} set role robot_reflets; select public.remplacer_lignes_facture('${f}', '[{"designation": "PRODUIT INVENTE 1", "reference_fournisseur": "REF-1", "montant_ht": 60, "taux_tva": 20}, {"designation": "PRODUIT INVENTE 2", "reference_fournisseur": "REF-2", "montant_ht": 40, "taux_tva": 20}]'::jsonb, 'n8n');`);
+        admin(`${contexte} set role robot_reflets; select public.remplacer_lignes_facture('${f}', '${JSON.stringify(rangees)}'::jsonb, 'n8n');`);
         return f;
       };
       const L = (n, q, p) => ({ designation: `PRODUIT INVENTE ${n}`, reference: `REF-${n}`, quantite: q, unite: 'U', prix_unitaire_ht: p, total_ht: q * p, taux_tva: 20 });
       const lu = (numero) => ({ fournisseur: 'Fournisseur Autre', siret: `${AUTRE}00011`, siren: AUTRE, numero, date: '2026-06-30', total_ht: 100, total_tva: 20, total_ttc: 120, destinataire: { nom: 'Client Exemple', siren: '999999999' }, lignes: [L(1, 2, 30), L(2, 4, 10)] });
       let vus = 0;
-      const relire = (f, mode, reponse, essaiDe = null) => rf.relireParCode({ lireFacture, acces, robot: lot.ROBOT_SCANS, routine: { voie: 'routine', utilisateur: 'robot:routine' }, config, factureId: f, qui, parOu: 'lot', stockage, versionRegles: 'abcdef012345',
-        espace: { siren: '999999999', siret: null, noms: ['Client Exemple'] }, ecrire: mode === 'pour_de_bon', ia: lot.iaPourScan({ mode, modele: 'essai/un', modeleSecours: 'essai/deux', empreinteAttendue: essaiDe?.empreinte ?? null, lectureEssai: essaiDe ? JSON.parse(JSON.stringify(essaiDe.lecture_essai)) : null, tousFournisseurs: true,
+      const relire = (f, mode, reponse, essaiDe = null, bonsSeulement = false) => rf.relireParCode({ lireFacture, acces, robot: lot.ROBOT_SCANS, routine: { voie: 'routine', utilisateur: 'robot:routine' }, config, factureId: f, qui, parOu: 'lot', stockage, versionRegles: 'abcdef012345',
+        espace: { siren: '999999999', siret: null, noms: ['Client Exemple'] }, ecrire: mode === 'pour_de_bon', ia: lot.iaPourScan({ mode, modele: 'essai/un', modeleSecours: 'essai/deux', empreinteAttendue: essaiDe?.empreinte ?? null, lectureEssai: essaiDe ? JSON.parse(JSON.stringify(essaiDe.lecture_essai)) : null, tousFournisseurs: true, bonsSeulement,
           client: { async completer({ modele }) { vus += 1; return { texte: JSON.stringify(reponse), cout_dollars: 0.01, jetons_entree: 10, jetons_sortie: 5, id: `gen-tous-${randomUUID()}`, modele }; } } }) });
       const unNombre = (voie, sql, v, c) => acces.dansTransaction(config, voie, true, async (cx) => (await cx.interroger(sql, v)).rows[0][c]);
       const liste = (voie, sql, v) => acces.dansTransaction(config, voie, true, async (cx) => (await cx.interroger(sql, v)).rows.map((x) => x.id));
@@ -1064,6 +1065,30 @@ try {
       assert.equal(await numero(g), null);
       admin(`${personne} set role porte; select public.corriger_champ('${g}', 'numero', '700000199', 'erreur_de_lecture', 'lea@exemple.test')`);
       assert.equal(await numero(g), '700000199');
+      // Facture de situation (lignes 20 à 32 du journal du 23/12) : la ligne rangée garde son prix, « déjà facturé » s'ajoute, et ses cadres sont reposés à l'identique sur la ligne réécrite.
+      const encadrer = (id) => admin(`select set_config('app.espace_id', 'esp-j', false), set_config('app.utilisateur', 'robot:lecture', false), set_config('app.par_ou', 'robot:lecture', false); set role robot_lecture;
+        select public.factures_noter_reperes('${id}', '[{"nature": "ligne", "position": 1, "page": 1, "x": 0.1, "y": 0.4, "largeur": 0.8, "hauteur": 0.02}, {"nature": "facture", "position": 1, "page": 1, "x": 0.123456, "y": 0.05, "largeur": 0.2, "hauteur": 0.02}]'::jsonb, false)`);
+      const cadresDe = (id) => admin(`select string_agg(concat_ws('/', r.nature, l.position, r.page, r.x, r.y, r.largeur, r.hauteur), ' ' order by r.nature) from public.factures_reperes r join public.lignes_facture_lues l on l.id = r.ligne_id where r.facture_id = '${id}' and r.archive_le is null and l.archive_le is null`);
+      const lignesDe2 = (id) => admin(`select set_config('app.espace_id', 'esp-j', false); select string_agg(concat_ws('/', position, designation, quantite::float8, unite, prix_unitaire_ht::float8, montant_ht::float8), ' ; ' order by position) from public.lignes_facture where facture_id = '${id}'`);
+      const s1 = scan('700000104', [{ designation: 'Phase inventée', quantite: 65, unite: '%', prix_unitaire_ht: 1000, montant_ht: 650 }]);
+      encadrer(s1);
+      const cadresAvant = cadresDe(s1);
+      const situation = { ...lu('700000104'), lignes: [{ designation: 'Phase inventée', quantite: 65, unite: '%', prix_unitaire_ht: 10, total_ht: 650 }], deja_facture: [{ designation: 'Cumul précédent', total_ht: 550 }] };
+      const eS = await relire(s1, 'essai', situation);
+      assert.deepEqual([eS.resultat, eS.ecrit], ['lignes_remplacees', false], JSON.stringify(eS));
+      const bS = await relire(s1, 'pour_de_bon', null, eS);
+      assert.deepEqual([bS.ecrit, lignesDe2(s1), cadresDe(s1)], [true, '1/Phase inventée/65/%/1000/650 ; 2/Cumul précédent/-550', cadresAvant], JSON.stringify(bS));
+      // « Bons seulement » (lignes 94 et 95) : les bons se rangent, aucune ligne ni aucun cadre ne change.
+      const s2 = scan('700000105');
+      encadrer(s2);
+      const [lignes2, cadres2] = [lignesDe2(s2), cadresDe(s2)];
+      const avecBon = { ...lu('700000105'), lignes: lu('700000105').lignes.map((l) => ({ ...l, bon_livraison: '900001' })) };
+      assert.equal((await relire(s2, 'essai', avecBon)).sans_appel, 'cadres_poses');
+      const eB = await relire(s2, 'essai', avecBon, null, true);
+      const bB = await relire(s2, 'pour_de_bon', null, eB, true);
+      assert.deepEqual([bB.resultat, bB.ecrit, bB.bons, lignesDe2(s2) === lignes2, cadresDe(s2) === cadres2], ['completee', true, 1, true, true], JSON.stringify(bB));
+      assert.equal(vus, 3);
+      vus = 1;
 
       // Les cadres de la facture décidée : la ligne 1 en a déjà un, la ligne 2 non.
       admin(`select set_config('app.espace_id', 'esp-j', false), set_config('app.utilisateur', 'robot:lecture', false), set_config('app.par_ou', 'robot:lecture', false); set role robot_lecture;

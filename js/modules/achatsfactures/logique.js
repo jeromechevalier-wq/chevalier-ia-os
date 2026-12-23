@@ -269,7 +269,9 @@ export function produitDifferent(l) {
   const net = brut * (1 - remise / 100);
   const tolerance = Math.max(2, Math.abs(q) * 0.5); // en centimes : max(0,02 €, |quantité| × 0,005 €)
   const proche = (v) => Math.abs(Math.round(Math.abs(v) * 100) - Math.round(Math.abs(total) * 100)) <= tolerance;
-  return proche(brut) || (remise && proche(net)) ? null : { q, p, total, remise, net };
+  // Facture de situation : une quantité en « % » est un avancement, « 65 % × 1 000 € » font 650 €.
+  const avancement = /^\s*%/.test(String(l.unite ?? '')) && (proche(brut / 100) || (remise && proche(net / 100)));
+  return proche(brut) || (remise && proche(net)) || avancement ? null : { q, p, total, remise, net };
 }
 
 // ---------------------------------------------------------------- document qui n'est pas une facture (14/12/2026, A13)
@@ -293,7 +295,7 @@ export const bulleNonFacture = (f) => (titreDitNonFacture(f)
 /**
  * « Ce document n'est clairement pas une facture » : la lecture est finie et sans erreur, et elle n'a trouvé NI numéro, NI montant (HT, TVA, TTC), NI fournisseur (nom, SIRET, SIREN, n° de TVA de l'UE) ;
  * aucune ligne n'est lue. Dans le doute, c'est une facture : au moindre indice (un avoir, une ligne, un chiffre corrigé à la main, des lignes illisibles) la réponse est non.
- * `lignes` : les lignes lues quand l'appelant les a (null = lecture des lignes en échec = doute) ; undefined = l'appelant ne les a pas (carte du Kanban), seul `lignes_etat` joue.
+ * `lignes` : les lignes lues quand l'appelant les a (null = lecture des lignes en échec = doute) ; undefined = l'appelant ne les a pas (liste), seul `lignes_etat` joue.
  * Fonction pure, la seule définition : l'écran Examiner, la liste, la carte et l'assistant (`lire_facture_achat`) passent par `controlerFacture` ou par cette fonction.
  */
 export function documentNonFacture(f, lignes) {
@@ -417,7 +419,6 @@ export function texteTete(t) {
 
 // Vue table (A39, règles validées le 29/11/2026) : chaque colonne se filtre selon son type, dans la fenêtre « Filtres », un groupe par colonne, dans l'ordre des colonnes :
 // Fournisseur et Chantier (valeurs), N° (contient), Date (du … au …), Montant TTC (de … à …), Statut (valeurs), Décidée le (du … au …), Contrôles (Tous / Oui / Non).
-// Les mêmes critères servent au Kanban et à la Liste.
 export const CRITERES_VIDES = Object.freeze({
   recherche: '', fournisseurs: [], chantiers: [], du: '', au: '',
   numero: '', montantDe: '', montantA: '', statuts: [], decideeDu: '', decideeAu: '', controles: '',
@@ -570,7 +571,7 @@ export function retirerCritere(c, p) {
   }
 }
 
-// ---------------------------------------------------------------- tri (un seul, partagé entre Kanban et Liste)
+// ---------------------------------------------------------------- tri
 
 /** `sens` : sens pris quand on choisit le critère (Montant et dates : le plus grand / le plus récent d'abord). `menu: false` : critère de colonne seulement. */
 export const CRITERES_TRI = Object.freeze([
@@ -669,18 +670,7 @@ export function pastillesCarte(f, { documentAcquitte = false } = {}) {
   return p;
 }
 
-// ---------------------------------------------------------------- vues
 // 18/12/2026 : l'archivage d'une facture n'existe plus (ni bouton, ni vue « Archives », ni filtre) ; les colonnes archivee_le et archivee_par restent en base, vides, et plus rien ne les lit.
-
-export const VUES = Object.freeze([['kanban', 'Kanban', 'square-kanban'], ['liste', 'Liste', 'list']]);
-/** Relit la vue mémorisée : seuls Kanban et Liste se retiennent ; tout le reste (dont l'ancienne vue « archives ») redonne le Kanban. */
-export const lireVue = (texte) => (texte === 'liste' ? 'liste' : 'kanban');
-
-/** « 13 factures » ; avec un filtre qui en cache : « 2 sur 13 factures ». `total` = factures de la vue, `visibles` = après filtres. */
-export function texteCompteur(total, visibles, filtre) {
-  const t = `${total} facture${total > 1 ? 's' : ''}`;
-  return filtre ? `${visibles} sur ${t}` : t;
-}
 
 export const DUREE_ANNULATION = 8000;
 export const DUREE_MESSAGE = 4000;
@@ -691,30 +681,6 @@ export const MESSAGE_REMIS = 'Remis en place';
 export const MESSAGE_LISTE_INCOMPLETE = 'Liste incomplète : les totaux et la recherche ne portent pas sur toutes les factures.';
 export const MESSAGE_PEUT_ETRE_ANCIENNE = 'La liste n’a pas pu être relue : elle n’est peut-être pas à jour. Recharge la page pour la rafraîchir.';
 export const MESSAGE_ANALYSES_NON_LUES = 'Les contrôles automatiques n’ont pas pu être lus : ouvre chaque facture pour les voir.';
-export const MESSAGE_EXAMINER_BIENTOT = 'Examiner : bientôt disponible';
-
-// ------------------------------------------------------------ pile « Valider à la suite » (pile.js, 26/11/2026)
-/**
- * Ordre de la pile : les factures à valider dans l'ordre lu (la plus ancienne d'abord), sauf celles « passées » pendant la séance, remises à la fin dans l'ordre où elles ont été passées.
- * Une facture passée qui n'est plus à valider disparaît. `ids` et `passees` : listes d'identifiants. Renvoie une nouvelle liste.
- */
-export function ordonnerPile(ids, passees) {
-  const presentes = new Set(ids);
-  const mises = passees.filter((id) => presentes.has(id));
-  const misesSet = new Set(mises);
-  return [...ids.filter((id) => !misesSet.has(id)), ...mises];
-}
-
-/** « Passer » : la facture va à la fin de la pile de la séance (rien n'est écrit dans la base). Renvoie la nouvelle liste des factures passées. */
-export const passerFacture = (passees, id) => [...passees.filter((x) => x !== id), id];
-
-/** Compteur discret de la pile : « 1 restante », « 3 restantes » (la facture affichée comprise) ; « au moins » si la lecture est incomplète. */
-export function texteRestantes(n, complete = true) {
-  return `${complete ? '' : 'Au moins '}${n} restante${n > 1 ? 's' : ''}`;
-}
-
-export const TEXTE_PILE_FINIE = 'Toutes les factures sont traitées';
-export const AIDE_PILE_FINIE = 'Il n’y a plus de facture à valider pour l’instant.';
 
 // ---------------------------------------------------------------- PERF1 · P5 (16/12/2026) : tables et colonnes lues par la page d'une facture
 // À UN seul endroit, dans ce fichier PUR déjà chargé au démarrage (aucun fichier de plus) : lues par l'écran (donnees.js et donnees-examiner.js les réexportent telles
@@ -785,4 +751,3 @@ export const COLONNES_REJET = ['facture_id', 'motif_type', 'motif_refus', 'origi
 // A4 « fiche sans Rouvrir » (22/12/2026) : la vue du comptage (145) : la facture compte-t-elle dans les prix et les budgets, et depuis quand (`comptee_le` : la première décision « accepter »).
 export const VUE_COMPTAGE = 'v_factures_comptage';
 export const COLONNES_COMPTAGE = ['facture_id', 'comptee', 'comptee_le'];
-

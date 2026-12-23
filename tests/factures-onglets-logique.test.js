@@ -9,7 +9,7 @@ import { dirname, join } from 'node:path';
 import { adresseFournisseur, adresseFacture, titreOngletFacture, titreFactureDansOnglet, posteDeLigne } from '../js/modules/achatsfactures/onglets-liens.js';
 import { posteDeRoute, appliquerRoute } from '../js/os/postes-coque.js';
 import { creerMagasinPostes, cleDeChose, nomAffiche } from '../js/os/postes.js';
-import { LISTE_FACTURES_A_VUES, adresseDeVue, vueDeSegments, vueDeAdresse, ANCIENNES_ADRESSES } from '../js/modules/achatsfactures/vues.js';
+import { adresseDeVue, vueDeSegments, vueDeAdresse, ANCIENNES_ADRESSES } from '../js/modules/achatsfactures/vues.js';
 import { etatInitial, etatDepartDuPoste, etatDepuisAdresse, vueDeAdresseInconnue, etatValide } from '../js/modules/achatsfactures/etat-vues.js';
 
 const RACINE = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -79,20 +79,18 @@ describe('P6.1 poste d’une ligne et aller-retour avec la coque', () => {
 });
 
 describe('P6.9 adresses canoniques, alias et vues inconnues', () => {
-  test('P6.9 interrupteur VRAI : a-controler = liste/a-examiner, toutes = liste, les autres liste/<id> ; une seule table (ANCIENNES_ADRESSES)', () => {
-    assert.equal(adresseDeVue('a-controler', true), 'achatsfactures/liste/a-examiner');
-    assert.equal(adresseDeVue('toutes', true), 'achatsfactures/liste');
-    assert.equal(adresseDeVue('acceptees-malgre-alerte', true), 'achatsfactures/liste/acceptees-malgre-alerte');
-    for (const [adresse, id] of Object.entries(ANCIENNES_ADRESSES)) assert.equal(adresseDeVue(id, true), `achatsfactures/${adresse}`);
-  });
-  test('P6.19 interrupteur VRAI (livré) : les adresses canoniques de la liste', () => {
-    assert.equal(LISTE_FACTURES_A_VUES, true);
+  test('P6.9 a-controler = liste/a-examiner, toutes = liste, les autres liste/<id> ; une seule table (ANCIENNES_ADRESSES)', () => {
     assert.equal(adresseDeVue('a-controler'), 'achatsfactures/liste/a-examiner');
     assert.equal(adresseDeVue('toutes'), 'achatsfactures/liste');
-    assert.equal(adresseDeVue('toutes', false), 'achatsfactures/dev/toutes');
+    assert.equal(adresseDeVue('acceptees-malgre-alerte'), 'achatsfactures/liste/acceptees-malgre-alerte');
+    for (const [adresse, id] of Object.entries(ANCIENNES_ADRESSES)) assert.equal(adresseDeVue(id), `achatsfactures/${adresse}`);
+  });
+  test('P6.19 les adresses canoniques de la liste', () => {
+    assert.equal(adresseDeVue('a-controler'), 'achatsfactures/liste/a-examiner');
+    assert.equal(adresseDeVue('toutes'), 'achatsfactures/liste');
   });
   test('P6.9 vueDeSegments (vrai) : adresses canoniques gardées ; alias et dev/… remplacés ; vue inconnue : vue par défaut de la famille et avis', () => {
-    const v = (...segs) => vueDeSegments(segs, true);
+    const v = (...segs) => vueDeSegments(segs);
     assert.deepEqual(v('liste'), { vue: 'toutes', canonique: true, inconnue: false });
     assert.deepEqual(v('liste', 'a-examiner'), { vue: 'a-controler', canonique: true, inconnue: false });
     assert.deepEqual(v('liste', 'archivees'), { vue: 'toutes', canonique: false, inconnue: true }, '18/12/2026 : l’ancienne adresse Archivées est une vue inconnue');
@@ -105,11 +103,7 @@ describe('P6.9 adresses canoniques, alias et vues inconnues', () => {
     assert.deepEqual(v('liste', 'zzz'), { vue: 'toutes', canonique: false, inconnue: true });
     assert.equal(v('liste', 'a-examiner', 'x').canonique, false);
   });
-  test('P6.19 vueDeSegments (faux) : dev et dev/<vue> gardent leur adresse (comme avant) ; seule une vue inconnue la fait remplacer', () => {
-    const v = (...segs) => vueDeSegments(segs, false);
-    assert.deepEqual(v('dev'), { vue: 'a-controler', canonique: true, inconnue: false });
-    assert.deepEqual(v('dev', 'toutes'), { vue: 'toutes', canonique: true, inconnue: false });
-    assert.deepEqual(v('dev', 'zzz'), { vue: 'a-controler', canonique: false, inconnue: true });
+  test('P6.19 etatDepuisAdresse et vueDeAdresseInconnue : une vue inconnue retombe sur la vue par défaut et se dit', () => {
     assert.equal(vueDeAdresseInconnue(['dev', 'zzz']), true);
     assert.equal(vueDeAdresseInconnue(['dev', 'toutes']), false);
     assert.equal(vueDeAdresseInconnue(['dev']), false);
@@ -117,7 +111,7 @@ describe('P6.9 adresses canoniques, alias et vues inconnues', () => {
     assert.equal(etatDepuisAdresse(['dev']).vue, 'a-controler');
   });
   test('P6.9 jamais d’exception sur des segments absurdes ; vueDeAdresse (menu, P3) ne change pas de résultat', () => {
-    for (const segs of [null, undefined, [], [''], ['liste', ''], ['dev', null], ['liste', 12]]) assert.doesNotThrow(() => vueDeSegments(segs, true));
+    for (const segs of [null, undefined, [], [''], ['liste', ''], ['dev', null], ['liste', 12]]) assert.doesNotThrow(() => vueDeSegments(segs));
     assert.equal(vueDeAdresse('achatsfactures/liste'), 'toutes');
     assert.equal(vueDeAdresse('achatsfactures/liste/a-examiner'), 'a-controler');
     assert.equal(vueDeAdresse('achatsfactures/dev/archivees'), null);
@@ -155,19 +149,7 @@ describe('P6.4 Q5 : l’état gardé de l’onglet à l’ouverture', () => {
   });
 });
 
-describe('P6.11 interrupteur, crochet de test et statique', () => {
-  test('P6.11 LISTE_FACTURES_A_VUES vaut true (la page à vues est LA liste) ; index.js ne lit le crochet __facturesVues que derrière MODE_EMULATEURS', () => {
-    assert.equal(LISTE_FACTURES_A_VUES, true);
-    const code = sansComm((lire('js/modules/achatsfactures/index.js') + lire('js/modules/achatsfactures/ecrans.js')));
-    assert.match(code, /\(LISTE_FACTURES_A_VUES && !\(MODE_EMULATEURS && window\.__facturesAncienne === true\)\) \|\| \(MODE_EMULATEURS && window\.__facturesVues === true\)/);
-    assert.equal(code.match(/__facturesVues/g).length, 1);
-    assert.equal(code.match(/__facturesAncienne/g).length, 1, 'le crochet de l’ancienne page : une seule citation, derrière MODE_EMULATEURS');
-  });
-  test('P6.11 le code de l’ancienne page reste dans ecrans.js et son Kanban dans ecran.js, en sommeil (retour arrière : LISTE_FACTURES_A_VUES = false)', () => {
-    const code = sansComm((lire('js/modules/achatsfactures/index.js') + lire('js/modules/achatsfactures/ecrans.js')));
-    assert.match(code, /rendreEcran\(conteneur, \{ filtre: segs\[1\] \?\? null \}\)/);
-    assert.match(lire('js/modules/achatsfactures/ecran.js'), /Kanban/);
-  });
+describe('P6.12 statique', () => {
   test('P6.12 la barre, le menu et les fichiers interdits : registre.js, onglets.js, examiner.js, navigateur.js, router.js ne sont pas touchés (les adresses du menu restent liste et liste/a-examiner)', () => {
     const registre = lire('js/os/registre.js');
     assert.match(registre, /achatsfactures\/liste\/a-examiner/);

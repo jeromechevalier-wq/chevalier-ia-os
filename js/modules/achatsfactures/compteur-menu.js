@@ -14,7 +14,6 @@ export const FILTRE_A_EXAMINER = 'a-examiner';
 export const ROUTE_LISTE = 'achatsfactures/liste';
 
 /** Critères de départ pour le filtre de l'adresse (`a-examiner`) ; tout autre segment n'allume rien. */
-// L'ANCIENNE page (en sommeil, vues.js : LISTE_FACTURES_A_VUES) pose encore « Statut : À valider » pour cette adresse : ce filtre n'est plus celui de la vue « Factures en cours ».
 const STATUTS_ANCIENNE_PAGE = VUE_A_VALIDER.criteres.statuts;
 export const criteresDuFiltre = (filtre, vides) => (filtre === FILTRE_A_EXAMINER ? { ...vides, statuts: [...STATUTS_ANCIENNE_PAGE] } : { ...vides });
 
@@ -94,7 +93,7 @@ export function lireAExaminerPartage(lire, maintenant = Date.now) {
 }
 
 /**
- * Après une décision (accepter, rejeter, rouvrir… depuis Examiner ou la pile) : le nombre jaune « Factures en cours » du menu est relu tout de suite
+ * Après une décision (accepter, rejeter, rouvrir… depuis Examiner) : le nombre jaune « Factures en cours » du menu est relu tout de suite
  * (lecture neuve, la lecture partagée est oubliée) puis annoncé. Une lecture en échec ne change rien (jamais un faux nombre). `annoncer` = annoncerCompteur de la coque.
  */
 export function relireApresDecision(lire, annoncer) {
