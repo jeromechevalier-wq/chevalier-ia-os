@@ -1755,6 +1755,8 @@ try {
     const art = admin("select id from public.articles_fournisseur where espace_id = 'esp-a' and reference = 'REF-NP-1'");
     const s = await appel('POST', '/action/suggerer_negociation', NAV('lea'), { article_fournisseur_id: art, facture_id: f3 });
     assert.deepEqual([s.statut, s.json.cas, s.json.prix_reference, s.json.date_reference, s.json.total_euros, s.json.nb_achats, s.json.facture_id], [200, 'proposition', 100, jour(30), 28, 2, f3], JSON.stringify(s.json));
+    // 163 : ce que la fenêtre affiche : le numéro, la date et le prix de la facture, la quantité sur 12 mois (8) et l'enjeu (8 × 4 €) ; pas de négociation terminée : pas de plancher.
+    assert.deepEqual([s.json.facture_numero, s.json.facture_date, s.json.facture_prix, s.json.quantite_12_mois, s.json.enjeu_an, s.json.date_plancher], ['NP-3', jour(20), 104, 8, 32, null], JSON.stringify(s.json));
     assert.equal(admin(`select count(*) from public.decisions_hausses where article_fournisseur_id = '${art}'`), '0', 'proposer n’écrit rien');
     const corps = { article_fournisseur_id: art, date_prix_dernier: jour(20), prix_dernier: 104, facture_id: f3 };
     const change = await appel('POST', '/action/ouvrir_negociation', NAV('lea'), { ...corps, prix_dernier: 103 });

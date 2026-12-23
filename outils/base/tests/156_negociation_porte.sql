@@ -15,6 +15,7 @@ create temp table def156 as
     from pg_proc p where p.pronamespace = 'public'::regnamespace;
 \ir ../migrations/156_negociation_porte.sql
 \ir ../migrations/161_negocier_facture_non_rejetee.sql   -- 161 redéfinit suggerer_negociation : toujours rejouée après 156
+\ir ../migrations/163_proposition_negociation.sql   -- 163 redéfinit les trois fonctions : toute la suite joue ses textes
 \ir aides.inc
 
 select set_config('app.par_ou', 'ecran', false);
@@ -275,7 +276,7 @@ begin
   for s in select pg_temp.sugg(r) from unnest(array['NP4s', 'NP4b', 'NP4u']) r loop
     perform pg_temp.egal(s ->> 'cas', 'aucune_hausse', 'NP-4 : prix stable, en baisse, ou un seul achat : aucune_hausse');
     perform pg_temp.egal(jsonb_strip_nulls(s), '{"cas": "aucune_hausse"}'::jsonb, 'NP-4 : tout le reste est vide, jamais 0');
-    perform pg_temp.egal((select count(*)::int from jsonb_object_keys(s)), 12, 'NP-4 : et les douze clés sont là');
+    perform pg_temp.egal((select count(*)::int from jsonb_object_keys(s)), 18, 'NP-4 : et les dix-huit clés sont là (douze de 156, six de 163)');
   end loop;
   -- NP-28
   s := pg_temp.sugg('NP4b', pg_temp.fa('NP4b', pg_temp.jd(-1, 6, 12), 200));
@@ -492,6 +493,7 @@ begin
 end $$;
 \ir ../migrations/156_negociation_porte.sql
 \ir ../migrations/161_negocier_facture_non_rejetee.sql
+\ir ../migrations/163_proposition_negociation.sql
 select pg_temp.entrer('espace-a', 'migration');
 do $$
 begin

@@ -187,6 +187,7 @@ describe('156 : proposer, ouvrir et régler une négociation par la porte', () =
       return fonctions.flatMap((nom) => { const i = texte.indexOf(`function public.${nom}(`); assert.ok(i > 0, nom); return [...texte.slice(i, texte.indexOf('end $$;', i)).matchAll(/detail = '(\w+)'/g)].map((m) => m[1]); });
     };
     const details = new Set([...detailsDe(sql[0], ['ouvrir_negociation']), ...detailsDe(sql[1], ['negociation_achats_article', 'suggerer_negociation', 'regler_reference_negociation']),
+      ...detailsDe('163_proposition_negociation.sql', ['suggerer_negociation', 'regler_reference_negociation', 'ouvrir_negociation']),   // 163 redéfinit les trois
       ...detailsDe(sql[2], ['decider_hausse']), ...detailsDe(sql[3], ['mettre_a_negocier_ligne']), 'facture_rejetee', 'carnet_non_refait']);
     details.delete('decision_inconnue');   // la décision est écrite par la base elle-même (« a_negocier ») : ce refus ne peut pas sortir d'ici
     assert.ok(details.size >= 17, [...details].join(','));
@@ -336,5 +337,44 @@ describe('162 : le montant gardé à la copie du message, et l’enjeu par an', 
   test('4B-12 les fonctions de calcul sont dans la liste des colonnes, jamais dans un « lateral »', () => {
     assert.doesNotMatch(code, /\blateral\b/i);
     assert.equal((code.match(/create or replace function public\.carnets_(quantite_12_mois|enjeu_an)\(/g) || []).length, 2);
+  });
+});
+
+describe('163 : la proposition complète, la nouvelle négociation par la même facture, la date plancher', () => {
+  const lire = (fichier) => readFileSync(new URL(`../outils/base/${fichier}`, import.meta.url), 'utf8');
+  const sans = (fichier) => lire(fichier).split('\n').map((l) => l.replace(/--.*$/, '').trimEnd()).filter(Boolean).join('\n');
+  const fonction = (texte, nom) => { const i = texte.indexOf(`create or replace function public.${nom}(`); assert.ok(i >= 0, nom); return texte.slice(i, texte.indexOf('end $$;', i)); };
+  const code = sans('migrations/163_proposition_negociation.sql');
+  const retour = sans('scripts/163-revenir.sql');
+  const NEUVES = { facture_numero: 'FA-1', facture_date: '2026-06-12', facture_prix: 104, quantite_12_mois: 160, enjeu_an: 640, date_plancher: '2026-07-01' };
+  test('ON-17 (porte) les six valeurs de la proposition arrivent à l’écran ; vides, elles restent là, vides', async () => {
+    const r = await agir(monter({ base: rend({ cas: 'proposition', facture_id: FAC, ...NEUVES, secret: 'x' }) }), 'suggerer_negociation');
+    assert.deepEqual(r.json(), { ok: true, facture_id: FAC, cas: 'proposition', ...NEUVES });
+    const vides = Object.fromEntries(Object.keys(NEUVES).map((k) => [k, null]));
+    assert.deepEqual(reponseNegociation({ cas: 'aucune_hausse', ...vides }), { ok: true, cas: 'aucune_hausse', ...vides });
+  });
+  test('ON-17 (porte) une valeur de mauvaise forme n’est pas rendue ; la clé facture_numero reste (vide) : elle dit que la base est à jour', () => {
+    assert.deepEqual(reponseNegociation({ facture_numero: 'x'.repeat(201), facture_date: '12/06/26', facture_prix: '104', quantite_12_mois: Number.NaN, enjeu_an: -1, date_plancher: '' }), { ok: true, facture_numero: null });
+    assert.ok(!Object.hasOwn(reponseNegociation({ cas: 'proposition' }), 'facture_numero'), 'base sans 163 : la clé manque, l’écran garde le geste d’avant');
+  });
+  test('ON-17 aucune table, aucune vue, aucun « security definer », rien n’est supprimé ; droits à la porte seule', () => {
+    assert.doesNotMatch(code, /security\s+definer|\bdelete\b|\btruncate\b|create\s+(table|or replace view|view)|alter\s+table|\bdrop\b/i);
+    assert.deepEqual([...new Set([...code.matchAll(/\bto (\w+);/g)].map((m) => m[1]))], ['porte']);
+    for (const n of ['156', '161', '162']) assert.match(code, new RegExp(`raise exception '163 demande la migration ${n}`), n);
+  });
+  test('ON-17 le retour arrière remet mot pour mot les trois corps d’avant ; ceux de 163 gardent les lignes « 161 »', () => {
+    for (const [nom, fichier] of [['suggerer_negociation', '161_negocier_facture_non_rejetee'], ['regler_reference_negociation', '161_negocier_facture_non_rejetee'], ['ouvrir_negociation', '156_negociation_porte']]) {
+      const avant = sans(`migrations/${fichier}.sql`);
+      assert.equal(fonction(retour, nom), fonction(avant, nom), nom);
+      assert.equal(fonction(code, nom).split('\nas $$')[0].split('\ndeclare')[0], fonction(avant, nom).split('\ndeclare')[0], `${nom} : même signature`);
+    }
+    for (const nom of ['suggerer_negociation', 'regler_reference_negociation']) assert.match(fonction(code, nom), /negociation_achats_article\(/, nom);
+    assert.match(fonction(code, 'regler_reference_negociation'), /app\.negociation_reglage/);
+  });
+  test('ON-19 et ON-20 une seule règle : la nouvelle négociation passe par decider_hausse ; proposer et régler lisent le même plancher et le même repère', () => {
+    assert.match(fonction(code, 'ouvrir_negociation'), /mettre_a_negocier_ligne\([\s\S]+resultats_decisions[\s\S]+decider_hausse\(v_article/);
+    for (const nom of ['suggerer_negociation', 'regler_reference_negociation']) assert.match(fonction(code, nom), /negociation_date_plancher\([\s\S]+negociation_repere_propose\(/, nom);
+    assert.equal((code.match(/carnets_suggestion_negociation\(/g) || []).length, 1, 'la règle T5 est appelée à un seul endroit');
+    assert.match(fonction(code, 'suggerer_negociation'), /carnets_enjeu_an\(/);
   });
 });
