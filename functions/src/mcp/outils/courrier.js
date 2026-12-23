@@ -25,7 +25,7 @@ export const lister_courrier = {
   nom: 'lister_courrier',
   profils: [...PROFILS_LECTURE_COURRIER],
   stricte: true,
-  description: `Liste les PIÈCES reçues par e-mail dans le Courrier de la maison, les plus récentes d'abord : pour chacune, l'objet, l'expéditeur, la proposition d'étiquette (avec le numéro de la règle qui la donne) et, si elle est triée, son étiquette. Filtre etat : a_valider (par défaut : pas encore triées), tries ou tous. ${CONSIGNE} ${LECTURE_SEULE}`,
+  description: `Liste les PIÈCES reçues par e-mail dans le Courrier de la maison, les plus récentes d'abord : pour chacune, l'objet, l'expéditeur, la proposition d'étiquette (avec le numéro de la règle qui la donne) et, si elle est triée, son étiquette. Une pièce pas enregistrée (PDF de plus de 10 Mo par exemple) porte message_non_gardee : dis cette phrase à la personne. Filtre etat : a_valider (par défaut : pas encore triées), tries ou tous. ${CONSIGNE} ${LECTURE_SEULE}`,
   schema: {
     etat: z.enum(['a_valider', 'tries', 'tous']).optional().describe('a_valider (défaut) : pièces pas encore triées ; tries : déjà triées ; tous.'),
     limite: z.number().int().min(1).max(100).optional().describe('Pièces par page (1 à 100, défaut 50).'),
@@ -38,7 +38,7 @@ export const lire_courrier = {
   nom: 'lire_courrier',
   profils: [...PROFILS_LECTURE_COURRIER],
   stricte: true,
-  description: `Lit UNE pièce du Courrier : l'e-mail d'où elle vient (objet, expéditeur, date, corps coupé à 5 000 caractères), sa proposition d'étiquette et la règle qui la donne, son tri (qui, quand, juste ou non). ${CONSIGNE} ${LECTURE_SEULE}`,
+  description: `Lit UNE pièce du Courrier : l'e-mail d'où elle vient (objet, expéditeur, date, corps coupé à 5 000 caractères), sa proposition d'étiquette et la règle qui la donne, son tri (qui, quand, juste ou non), et message_non_gardee si elle n'a pas été enregistrée (à dire à la personne). ${CONSIGNE} ${LECTURE_SEULE}`,
   schema: { piece_id: uuid.describe('Identifiant de la pièce (champ piece_id de lister_courrier).') },
   executer: (contexte) => service(contexte).lireCourrier({ email: contexte.email, piece_id: contexte.args?.piece_id }),
 };

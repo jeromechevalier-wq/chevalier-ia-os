@@ -567,6 +567,12 @@ test('E8 « + Facture » : un fichier qui n\'est pas un PDF est refusé avant l\
   await expect(fenetre.locator('[data-erreur="fichier"]')).toContainText('pas un PDF');
   await expect(fenetre.getByRole('button', { name: 'Envoyer' })).toBeDisabled();
   await capturer(page, info, 'E8-ajout-refuse');
+  // T58 : plus de 10 Mo, dit en gris (une limite n'est jamais en rouge), rien n'est envoyé.
+  await fenetre.locator('[data-champ="fichier-facture"]').setInputFiles({ name: 'gros-scan.pdf', mimeType: 'application/pdf', buffer: Buffer.alloc(14 * 1024 * 1024) });
+  await expect(fenetre.locator('[data-erreur="fichier"]')).toHaveText('Ce PDF fait 14 Mo : c’est trop gros (maximum 10 Mo). Réduis-le ou scanne-le en moins haute qualité.');
+  await expect(fenetre.locator('[data-erreur="fichier"]')).toHaveClass('aide');
+  await expect(fenetre.getByRole('button', { name: 'Envoyer' })).toBeDisabled();
+  await capturer(page, info, 'T58-ajout-trop-gros');
   await fenetre.locator('[data-champ="fichier-facture"]').setInputFiles({ name: 'facture.pdf', mimeType: 'application/pdf', buffer: pdfFictif() });
   await expect(fenetre.getByRole('button', { name: 'Envoyer' })).toBeEnabled();
   await fenetre.getByRole('button', { name: 'Envoyer' }).click();
