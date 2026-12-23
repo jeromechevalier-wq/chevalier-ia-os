@@ -15,6 +15,7 @@ import { adresseNegociationsFournisseur } from '../achatscommun/onglet-fournisse
 import { demanderEvidence, oublierEvidence, poserAvisListe, AVIS_DECISION_INTROUVABLE } from '../achatscommun/negociation-evidence.js';
 import { HAUSSES_A_VUES, adresseDeVue as adresseDeVueHausses, vueDeSegments as vueDeSegmentsHausses, estVueRetiree, AVIS_VUE_RETIREE } from './vues-hausses.js';
 import { etatDepartDuPoste as etatDepartHausses, etatSansPastilleDiscussion, AVIS_DISCUSSION_EN_VUE } from './etat-hausses.js';
+import { noterCompte } from '../achatscommun/compte-lecteur.js';
 import { haussesAVues, etatGardeDeTest } from '../achatscommun/hausses-vues-branche.js';
 import { etatDeRequete, requeteDeEtat } from './adresse-etat.js';
 
@@ -121,6 +122,7 @@ function afficherPrixEnHausse(conteneur, segs, poste) {
 }
 
 export function afficher(conteneur, segs, ctx = {}) {
+  noterCompte(ctx?.compte); // étape 4 des hausses : un compte lecteur voit la date et le prix de référence d'une négociation, cases éteintes
   const poste = ctx?.poste ?? null;
   // Décision de Jérôme du 02/12/2026 : la fiche d'appel imprimable est retirée. Un ancien lien tableauachats/appel/<fournisseur> tombe sur « Prix et hausses » (jamais une page vide).
   if (segs[0] === 'appel') {

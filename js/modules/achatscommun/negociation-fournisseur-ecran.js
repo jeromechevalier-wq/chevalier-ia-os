@@ -1,8 +1,8 @@
 // Code partagé des modules Achats (NG3, 18/12/2026, dessins validés le 17/12 : pages 3 à 5) : la PARTIE PURE du cadre « Négociations chez ce fournisseur » devenu un écran de négociation :
-// les deux chiffres, la barre des 4 étapes, « À faire maintenant », le fil daté d'un article, le tri des hausses à décider (euros perdus sur un an),
+// les deux chiffres, la barre des 3 étapes, « À faire maintenant », le fil daté d'un article, le tri des hausses à décider (enjeu par an),
 // le score « Avant / Il voulait / Tu obtiens » et le libellé du bouton. Aucun DOM, aucun réseau, AUCUN calcul nouveau en base : les montants viennent de `hausse-an.js` (le même calcul que partout),
 // les dates de la base ; ce fichier choisit, trie, partage et met en mots (calculs simples seulement : somme, tri, pourcentage, date + 7 jours). Testé par node
-// (tests/achatscommun-negociation-ecran.test.js). Règles de Jérôme : jamais « refusé » ni « perdu » pour une négociation (« Perdu / an » désigne des euros) ; un prix plus cher est accepté
+// (tests/achatscommun-negociation-ecran.test.js). Règles de Jérôme : jamais « refusé » ni « perdu » pour une négociation ; un prix plus cher est accepté
 // sans blocage ; une donnée manquante est DITE (« – » + ⓘ, raison entière) ; aucun prénom.
 import { formater, nombre } from './formats-prix.js';
 import { jourParis } from './qui-quand.js';
@@ -17,9 +17,7 @@ export const LIGNES_FIL_VISIBLES = 6;
 export const TEXTES_ECRAN = Object.freeze({
   titreEnCours: 'En négociation',
   titreADecider: 'À décider',
-  triADecider: 'triées par euros perdus sur un an',
-  chiffreCours: 'En jeu dans les négociations en cours',
-  chiffreAutres: 'En jeu si tu ouvres les autres',
+  triADecider: 'triées par enjeu par an',
   parAn: ' / an',
   aucunArticle: 'aucun article en négociation',
   aucuneHausse: 'aucune hausse à décider',
@@ -34,15 +32,13 @@ export const TEXTES_ECRAN = Object.freeze({
   rienAFaire: 'Rien à faire maintenant chez ce fournisseur.',
   commencer: 'Commencer ↓',
   noterReponse: 'Noter sa réponse ↓',
-  etapes: Object.freeze(['Décider', 'Contacter', 'Sa réponse', 'Gagné']),
+  etapes: Object.freeze(['Décider', 'Contacter', 'Sa réponse']),
   rienADecider: 'rien à décider',
   rienAContacter: 'rien à contacter',
   rienAttendre: 'rien à attendre',
   attendue: 'attendue',
   motFait: 'fait',
   motAFaire: 'à faire',
-  gagneNonCalculable: 'Économies pas calculables : pas assez de données pour le calculer.',
-  gagneNonLu: 'Pas disponible pour l’instant : les négociations terminées n’ont pas pu être lues.',
   filHausse: 'Hausse vue',
   filMise: 'Mise « À négocier »',
   filHausseMise: 'Hausse vue, mise « À négocier »',
@@ -57,7 +53,7 @@ export const TEXTES_ECRAN = Object.freeze({
   colArticle: 'Article',
   colPrix: 'Prix avant → après',
   colPct: '%',
-  colPerdu: 'Perdu / an',
+  colPerdu: 'Enjeu par an (estimation)',
   hausseForte: 'hausse forte : 5 % ou plus',
   avant: 'Avant',
   voulait: 'Il voulait',
@@ -193,7 +189,7 @@ export function textePourcent(pct) {
   const r = Math.round(pct);
   return { texte: `${r > 0 ? '+' : r < 0 ? '−' : ''}${formater(Math.abs(r), 'pourcent0')}`, fort: ecartFort(pct) };
 }
-/** Tri des hausses à décider par « Perdu / an » (voir `trierParPerdu`, négociation-fournisseur-simple.js). */
+/** Tri des hausses à décider par « Enjeu par an (estimation) » (voir `trierParPerdu`, négociation-fournisseur-simple.js). */
 export const trierADecider = trierParPerdu;
 /**
  * Les hausses à décider, toutes ensemble (22/12/2026, décision de Jérôme : plus de « petites hausses » à part) : triées, les plus grosses en haut, celles sans calcul en bas.
@@ -209,7 +205,7 @@ export function resumerADecider(lignes) {
 /**
  * UNE action, dans l'ordre : relancer, décider, contacter, noter sa réponse, rien. `articles` : les états des articles en cours (`etatArticle`) ; `decider` : le résumé des hausses à décider
  * (`resumerADecider`) ou null quand les statuts ne sont pas lus. Un journal illisible (`aRelancer` null) ne dit jamais « relance ».
- * Rend { cle, etape (1 à 4 : l'étape jaune, ou null), phrase, ligne, ligneManque (bulle d'une donnée manquante), bouton: { libelle, geste } | null }.
+ * Rend { cle, etape (1 à 3 : l'étape jaune, ou null), phrase, ligne, ligneManque (bulle d'une donnée manquante), bouton: { libelle, geste } | null }.
  */
 export function actionDuMoment({ articles = [], decider = null } = {}) {
   const contactes = articles.filter((a) => a.contacte === true);
@@ -256,27 +252,25 @@ export function actionDuMoment({ articles = [], decider = null } = {}) {
   return { cle: 'rien', etape: null, phrase: TEXTES_ECRAN.rienAFaire, ligne: '', bouton: null };
 }
 
-// ------------------------------------------------------------------ La barre des 4 étapes (§5.2)
+// ------------------------------------------------------------------ La barre des 3 étapes (« Gagné » retiré le 22/12/2026 : ces économies restent dans « Négociations terminées »)
 /**
- * Les 4 étapes { numero, titre, ligne, manque (bulle quand la donnée manque), etat ('jaune' | 'vert' | 'gris'), mot ('à faire' | 'fait' | '') }.
- * `decider` : le partage des hausses à décider (ou null : non lu) ; `gagne` : { lu, valeur (nombre ou null), vide (aucune négociation terminée) } ; `action` : `actionDuMoment`.
- * Une seule étape jaune à la fois ; vert = quelque chose est fait (Contacter : au moins un contacté ; Gagné : un montant > 0).
+ * Les 3 étapes { numero, titre, ligne, manque (bulle quand la donnée manque), etat ('jaune' | 'vert' | 'gris'), mot ('à faire' | 'fait' | '') }.
+ * `decider` : le partage des hausses à décider (ou null : non lu) ; `action` : `actionDuMoment`.
+ * Une seule étape jaune à la fois ; vert = quelque chose est fait (Contacter : au moins un contacté).
  */
-export function etapesNegociation({ articles = [], decider = null, gagne = { lu: true, valeur: 0, vide: true }, action } = {}) {
+export function etapesNegociation({ articles = [], decider = null, action } = {}) {
   const contactes = articles.filter((a) => a.contacte === true).length;
   const aContacter = articles.filter((a) => a.contacte === false).length;
   const jaune = (n) => action?.etape === n;
   const ligne1 = decider ? (decider.nb ? pluriel(decider.nb, 'hausse', 'hausses') : TEXTES_ECRAN.rienADecider) : null;
   const ligne2 = contactes && aContacter ? `${pluriel(contactes, 'contacté', 'contactés')} · ${aContacter} à contacter` : contactes ? pluriel(contactes, 'contacté', 'contactés') : aContacter ? `${aContacter} à contacter` : TEXTES_ECRAN.rienAContacter;
-  const gagneVert = gagne?.lu && gagne.valeur !== null && gagne.valeur > 0;
   const mot = (etat) => (etat === 'jaune' ? TEXTES_ECRAN.motAFaire : etat === 'vert' ? TEXTES_ECRAN.motFait : '');
-  const etat = [jaune(1) ? 'jaune' : 'gris', jaune(2) ? 'jaune' : contactes > 0 ? 'vert' : 'gris', jaune(3) ? 'jaune' : 'gris', gagneVert ? 'vert' : 'gris'];
+  const etat = [jaune(1) ? 'jaune' : 'gris', jaune(2) ? 'jaune' : contactes > 0 ? 'vert' : 'gris', jaune(3) ? 'jaune' : 'gris'];
   const t = TEXTES_ECRAN.etapes;
   return [
     { numero: 1, titre: t[0], ligne: ligne1, manque: decider ? null : TEXTES_ECRAN.statutsNonLus },
     { numero: 2, titre: t[1], ligne: ligne2, manque: null },
     { numero: 3, titre: t[2], ligne: contactes ? TEXTES_ECRAN.attendue : TEXTES_ECRAN.rienAttendre, manque: null },
-    { numero: 4, titre: t[3], ligne: gagne?.lu && gagne.valeur !== null ? `${eur0(gagne.valeur)}${TEXTES_ECRAN.parAn}` : null, manque: gagne?.lu ? TEXTES_ECRAN.gagneNonCalculable : TEXTES_ECRAN.gagneNonLu },
   ].map((e, i) => ({ ...e, etat: etat[i], mot: mot(etat[i]) }));
 }
 

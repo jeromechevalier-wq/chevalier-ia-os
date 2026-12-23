@@ -71,7 +71,7 @@ test('NGmsg-1 un seul article coché : désignation, référence, facture avant 
   await capturer(page, 'NGmsg-1-un-article');
 });
 
-test('NGmsg-2 trois articles : un tableau aligné, une ligne de total, UNE demande de retour, UNE demande d’avoir ; le total est celui d’« Avoir possible » ; décocher retire l’article et son avoir du total', async ({ page }) => {
+test('NGmsg-2 trois articles : un tableau aligné, une ligne de total, UNE demande de retour, UNE demande d’avoir ; le total est celui des avoirs écrits sous les cases ; décocher retire l’article et son avoir du total', async ({ page }) => {
   await ouvrir(page);
   const t = await texte(page);
   expect(t).toContain('Nous avons relevé une hausse sur ces articles :');
@@ -84,8 +84,10 @@ test('NGmsg-2 trois articles : un tableau aligné, une ligne de total, UNE deman
   expect(t).toContain('Pouvons-nous revenir, pour ces 3 articles, aux prix de la facture « avant » ?');
   expect(t.match(/Pouvez-vous établir un avoir/g)).toHaveLength(1);
   expect(t).toContain('Pouvez-vous établir un avoir de 578,15 € HT correspondant à l’écart facturé depuis la hausse ?');
-  // le même chiffre que le bloc « Pour toi seulement »
-  expect(esp(await cadre(page).locator('[data-role="pour-toi-avoir"]').innerText())).toContain('578,15 €');
+  // Le même chiffre que sous les cases ; « Pour toi seulement » lit les carnets depuis le 22/12/2026 (même total partout : EN-5), et cette base n'en a pas : « – ⓘ », jamais un autre montant.
+  const sousLesCases = await cadre(page).locator('[data-role="detail-message-article"]').allInnerTexts();
+  expect(Math.round(sousLesCases.reduce((n, x) => n + Number(esp(x).match(/Avoir ([\d ]+,\d\d) €/)[1].replace(/ /g, '').replace(',', '.')), 0) * 100)).toBe(57815);
+  await expect(cadre(page).locator('[data-role="pour-toi-avoir"] [data-role="donnee-manquante"]')).toHaveCount(1);
   await capturer(page, 'NGmsg-2-tableau');
   // décocher : l'article sort du tableau, de la demande et du total ; recocher le remet
   await ligneCase(page, 'c').locator('[data-role="case-article"]').uncheck();
@@ -106,7 +108,7 @@ test('NGmsg-3 donnée manquante : « Réf. – ⓘ » et « Avoir – ⓘ » ave
   await expect(lb.locator('[data-role="donnee-manquante"]').first().locator('[role="tooltip"]')).toHaveText('Référence non lue sur la facture.');
   const lc = ligneCase(page, 'c');
   await expect(lc.locator('[data-role="detail-message-article"]')).toContainText(/Avoir\s*–/);
-  await expect(lc.locator('[data-role="donnee-manquante"]').last().locator('[role="tooltip"]')).toHaveText(/Quantité non lue sur la facture « après »/);
+  await expect(lc.locator('[data-role="detail-message-article"] [data-role="donnee-manquante"]').last().locator('[role="tooltip"]')).toHaveText(/Quantité non lue sur la facture « après »/);
   await expect(ligneCase(page, 'a').locator('[data-role="detail-message-article"]')).toContainText('Réf. EF-2504');
   expect(esp(await ligneCase(page, 'a').locator('[data-role="detail-message-article"]').innerText())).toContain('Avoir 416,80 €');
   // le message
@@ -117,8 +119,8 @@ test('NGmsg-3 donnée manquante : « Réf. – ⓘ » et « Avoir – ⓘ » ave
   expect(t).toContain('Pouvez-vous établir un avoir correspondant à l’écart facturé depuis la hausse ?');
   expect(t).toMatch(/Tuile plate, nature\s+FA-2026-0545/);
   await capturer(page, 'NGmsg-3-donnee-manquante');
-  // le bloc privé garde sa façon de le dire
-  expect(esp(await cadre(page).locator('[data-role="pour-toi-avoir"]').innerText())).toMatch(/Avoir possible : 514,55 €/);
+  // le bloc privé lit les carnets (22/12/2026) : base sans carnets, il le dit
+  await expect(cadre(page).locator('[data-role="pour-toi-avoir"] [data-role="donnee-manquante"] [role="tooltip"]')).toContainText('pas encore installé');
 });
 
 test('NGmsg-4 dix articles : le tableau reste lisible, la zone défile, rien n’est coupé dans le texte ; deux articles : le tableau dès le deuxième', async ({ page }) => {
@@ -133,7 +135,7 @@ test('NGmsg-4 dix articles : le tableau reste lisible, la zone défile, rien n�
   await capturer(page, 'NGmsg-4-dix-articles');
 });
 
-test('NGmsg-5 aucune écriture, une seule lecture des factures pour tous les articles, jamais de bon de livraison ; le bloc « Pour toi seulement » reste inchangé', async ({ page }) => {
+test('NGmsg-5 aucune écriture, une seule lecture des factures pour tous les articles, jamais de bon de livraison ; le bloc « Pour toi seulement » garde sa ligne d’avoir (« Avoir demandé », 22/12/2026)', async ({ page }) => {
   await ouvrir(page);
   const lecturesFactures = await page.evaluate(() => window.__requetes.filter((r) => r.chemin === '/rest/v1/v_td_prix_lignes' && /date_prix/.test(r.requete.select ?? '') && /numero/.test(r.requete.select ?? '')).length);
   expect(lecturesFactures).toBe(1);
@@ -141,7 +143,7 @@ test('NGmsg-5 aucune écriture, une seule lecture des factures pour tous les art
   const ecran = await cadre(page).innerText();
   expect(ecran).not.toMatch(/\bBL\b|bon de livraison/i);
   const interne = esp(await cadre(page).locator('[data-role="pour-toi"]').innerText());
-  expect(interne).toContain('Avoir possible : 578,15 €');
+  expect(interne).toMatch(/Avoir demandé :\s*–/);
   await zone(page).fill('Texte modifié à la main');
   await expect(zone(page)).toHaveValue('Texte modifié à la main');
   expect(await page.evaluate(() => window.__actions.map((a) => a.action))).toEqual([]);
@@ -152,7 +154,7 @@ test('NGmsg-6 facture « avant » introuvable : « – ⓘ Facture non retrouvé
   donnees.prixLignes = donnees.prixLignes.filter((l) => !(l.article_fournisseur_id === 'art-c' && l.date_prix === J_AVANT()));
   await ouvrir(page, donnees);
   await expect(ligneCase(page, 'c')).toContainText('Facture non retrouvée');
-  await expect(ligneCase(page, 'c').locator('[data-role="donnee-manquante"]').last().locator('[role="tooltip"]')).toContainText('Facture non retrouvée');
+  await expect(ligneCase(page, 'c').locator('[data-role="detail-message-article"] [data-role="donnee-manquante"]').last().locator('[role="tooltip"]')).toContainText('Facture non retrouvée');
   const t = await texte(page);
   expect(t).not.toMatch(/^Tuile plate, nature\s+FA-/m);
   expect(t).toMatch(/• Tuile plate, nature \(Réf\. TP-96\) : de 9,01 € à 9,54 € HT l’unité/);

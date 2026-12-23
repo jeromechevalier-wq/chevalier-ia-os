@@ -4,6 +4,7 @@
 // Captures : par défaut tests/e2e/captures/achatsfournisseurs-negociation/ ; la variable CAPTURES_NEGOCIATION_B2 les range ailleurs (elles ne se commitent jamais).
 import { fileURLToPath } from 'node:url';
 import { test, expect, connecter, ecrireDocument, jour, retenirResumeEtDetailsOuverts } from './outils.js';
+import { poserFauxCarnets, carnetsSimples } from './_faux-carnets.js';
 import { IBAN } from '../fixtures/achats/fournisseurs.js';
 
 const DOSSIER = process.env.CAPTURES_NEGOCIATION_B2 ? `${process.env.CAPTURES_NEGOCIATION_B2.replace(/\/?$/, '/')}` : fileURLToPath(new URL('./captures/achatsfournisseurs-negociation/', import.meta.url));
@@ -147,6 +148,9 @@ async function poserBase(page, donnees = jeu(), modes = {}) {
       fetchImpl: async (url, init = {}) => {
         const u = new URL(url);
         const vue = u.pathname.replace('/rest/v1/', '');
+        // Étape 4 des hausses : les carnets (posés par tests/e2e/_faux-carnets.js) ; sans eux, une base qui n'a pas la migration 137.
+        const carnets = window.__lireCarnets?.(vue, u.searchParams);
+        if (carnets) return Array.isArray(carnets.corps) ? liste(carnets.corps) : rep(carnets.statut, carnets.corps);
         window.__requetes.push({ chemin: u.pathname, requete: Object.fromEntries(u.searchParams), methode: init.method });
         if (u.pathname.startsWith('/action/')) { const nom = u.pathname.slice('/action/'.length); const corps = JSON.parse(init.body || '{}'); 
           // Étape 3 : la proposition est une LECTURE (window.__propositions). Sans fausse porte posée (tests/_fausse-proposition.js) : une base pas encore à jour, donc le geste d'avant.
@@ -247,7 +251,13 @@ function jeuN3(x = {}) {
     ...x,
   };
 }
+// Étape 4 des hausses (22/12/2026) : les montants viennent des carnets. Mêmes enjeux qu'avant : (30 − 25) × 100 = 500 €, (12 − 10) × 100 = 200 € ; à décider : 4 × 100 et 1 × 100 (rangés avec leur coût depuis janvier).
+const CARNETS_N3 = () => carnetsSimples({ par: { reference: 25, dernier: 30, avant: 60, apres: 40 }, cim: { reference: 10, dernier: 12, avant: 50, apres: 50 } }, { annuels: { 'art-h1': { total: 200, enjeu: 400 }, 'art-h2': { total: 50, enjeu: 100 } } });
+/** Les deux articles de « Pour toi seulement » : (108 − 102) × 50 = 300 € et (106 − 101) × 80 = 400 €, donc 700 €. */
+const CARNETS_POUR_TOI = () => carnetsSimples({ par: { reference: 102, dernier: 108, avant: 10, apres: 50 }, sab: { reference: 101, dernier: 106, avant: 10, apres: 80 } });
+// `carnets: 'absente'` : une base sans la migration 137 (le message, l'avoir et la facture d'avant). Sans la porte 156 : « Négocier » garde le geste d'avant.
 const ouvrirN3 = async (page, donnees = jeuN3(), modes = {}) => {
+  await poserFauxCarnets(page, CARNETS_N3(), { sans156: true, lecture: modes.carnets });
   await page.setViewportSize({ width: 1280, height: 1100 });
   await poserBase(page, donnees, modes);
   await ouvrirFiche(page, NOM_A);
@@ -266,10 +276,10 @@ const ligneDe = (page, nom) => cadre(page).locator('[data-role="ligne-en-cours"]
 const etatContact = (page, nom) => ligneDe(page, nom).locator('[data-type="aujourdhui"]');
 const autoriserPressePapiers = (page) => page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
 
-test('N3-01 les deux chiffres « En jeu dans les négociations en cours » et « En jeu si tu ouvres les autres » remplacent la phrase « Leurs hausses te coûtent… » ; les trois cases de chiffres n’existent plus', async ({ page }, info) => {
+test('N3-01 les deux cases « En négociation : avoir demandé » et « Hausses à décider depuis le … » (textes du 22/12/2026) remplacent la phrase « Leurs hausses te coûtent… » ; les trois cases de chiffres n’existent plus', async ({ page }, info) => {
   await ouvrirN3(page);
-  await expect(cadre(page).locator('[data-role="chiffre-en-cours"]')).toContainText(/En jeu dans les négociations en cours\s*\d[\d\s]*€\s*\/ an/);
-  await expect(cadre(page).locator('[data-role="chiffre-a-decider"]')).toContainText(/En jeu si tu ouvres les autres\s*\d[\d\s]*€\s*\/ an/);
+  await expect(cadre(page).locator('[data-role="chiffre-en-cours"]')).toContainText(/En négociation : avoir demandé\s*300,00\s€\s*Enjeu par an \(estimation\) : ≈ 700\s€/);
+  await expect(cadre(page).locator('[data-role="chiffre-a-decider"]')).toContainText(/Hausses à décider depuis le \d\d\/\d\d\/\d\d\s*250,00\s€\s*Enjeu par an \(estimation\) : ≈ 500\s€/);
   await expect(cadre(page).locator('[data-role="phrase-hausse"]')).toHaveCount(0);
   await expect(cadre(page).locator('[data-role="chiffres"]')).toHaveCount(0);
   await rogner(page, info, 'N3-01-phrase');
@@ -331,7 +341,7 @@ test('N3-04 la croix retire un contact après confirmation ; « Annuler » du ba
 });
 
 test('N3-05 le texte copié ne contient aucun chiffre de « Pour toi seulement » (surcoût, moins cher, dépense) ; NGmsg : seule la demande d’avoir y est, sans montant quand un article n’a pas de calcul', async ({ page }, info) => {
-  await ouvrirN3(page, jeuN3({ avoirs: AVOIRS() }));
+  await ouvrirN3(page, jeuN3({ avoirs: AVOIRS() }), { carnets: 'absente' });
   await ouvrirContacter(page);
   const message = await cadre(page).locator('[data-role="texte-contact"]').inputValue();
   expect(message).toContain(NOM_PAR);
@@ -537,8 +547,8 @@ test('N3-17 aucun texte du cadre ne contient « refus », « refusé », « perd
   const tiroir = cadre(page).locator('[data-role="negociations-terminees"] > summary');
   if (await tiroir.count()) await tiroir.click();
   await cadre(page).locator('[data-role="negociation-historique"] > summary').click().catch(() => {});
-  // NG3 : « Perdu / an » (colonne, des euros) et « triées par euros perdus sur un an » sont les seuls emplois de « perdu » (dessins validés) ; aucune négociation n'est dite « perdue ».
-  const texte = (await cadre(page).innerText()).replace(/Perdu \/ an/g, '').replace(/triées par euros perdus sur un an/g, '');
+  // 22/12/2026 : la colonne « Perdu / an » est devenue « Enjeu par an (estimation) », il n'y a plus aucun « perdu » à excuser.
+  const texte = await cadre(page).innerText();
   expect(texte).not.toMatch(/refus|perdu|Terminer/i);
   await rogner(page, info, 'N3-17-aucun-mot-interdit');
 });
@@ -615,9 +625,10 @@ test.describe('N3-18 cas vides et erreurs', () => {
     await rogner(page, info, 'N3-18h-illisible');
   });
   test('N3-18i hausse non calculable : la phrase le dit', async ({ page }, info) => {
+    await poserFauxCarnets(page, { achats: {}, annuels: {}, decisions: { 'd-par': { article: 'art-par', sans: true }, 'd-cim': { article: 'art-cim', sans: true } } }); // aucun carnet : rien de calculable
     await ouvrirN3(page, jeuN3({ haussesEtat: [], cartes: [] }));
-    await expect(cadre(page).locator('[data-role="chiffre-en-cours"] [data-role="donnee-manquante"]')).toHaveCount(1); // NG3 : « – ⓘ » avec la raison, à la place de la phrase
-  await expect(cadre(page).locator('[data-role="chiffre-en-cours"] [role="tooltip"]').first()).toContainText('Pas de prix d’avant sur la période');
+    await expect(cadre(page).locator('[data-role="chiffre-en-cours"] [data-role="donnee-manquante"]')).toHaveCount(2); // « – ⓘ » avec la raison, pour chacun des deux montants
+  await expect(cadre(page).locator('[data-role="chiffre-en-cours"] [role="tooltip"]').first()).toContainText('pas de carnet');
     await rogner(page, info, 'N3-18i-hausse-non-calculable');
   });
 });
@@ -665,15 +676,16 @@ async function attendreTiretInfo(zone, bulle, nombre = 1) {
     await expect(manques.nth(i).locator('button[data-role="info"] [role="tooltip"]')).toHaveText(bulle);
   }
 }
-test('B4-1 « Pour toi seulement » : le surcoût aux deux prix, le moins cher ailleurs avec son nom (écrit en toutes lettres), le dernier prix de chaque article dans son ⓘ (plus de prix moyen ni de comparaison dans cette bulle)', async ({ page }, info) => {
+test('B4-1 « Pour toi seulement » : l’avoir demandé (« Surcoût sur un an » retiré le 22/12/2026), le moins cher ailleurs avec son nom (écrit en toutes lettres), le dernier prix de chaque article dans son ⓘ (plus de prix moyen ni de comparaison dans cette bulle)', async ({ page }, info) => {
+  await poserFauxCarnets(page, CARNETS_POUR_TOI());
   await poserBase(page);
   await ouvrirFiche(page, NOM_A);
   await expect(cadre(page).locator('h3')).toHaveText('Négociations chez ce fournisseur');
   await expect(cadre(page).locator('[data-role="ligne-en-cours"]')).toHaveCount(2);
   await ouvrirEncart(page);
   const pour = cadre(page).locator('[data-role="pour-toi"]');
-  await expect(pour.locator('[data-role="pour-toi-surcout"]')).toContainText(/≈\s*700\s*€/);
-  await expect(pour.locator('[data-role="pour-toi-surcout"]')).toContainText(/≈\s*220\s*€/);
+  await expect(pour.locator('[data-role="pour-toi-avoir"]')).toContainText(/Avoir demandé : 700,00\s*€/);
+  await expect(pour.locator('[data-role="pour-toi-surcout"]')).toHaveCount(0);
   const parpaing = pour.locator('[data-role="pour-toi-moins-cher"]').filter({ hasText: 'Parpaing creux 20' });
   await expect(parpaing).toContainText('102,00');
   await expect(parpaing).toContainText(`chez ${NOM_B}`);
@@ -736,7 +748,7 @@ test('B4-5 donnée manquante : calculs absents, prix moyen inconnu : « – ⓘ 
   await detail.locator('summary').click();
   await expect(detail).toContainText(/Dernier prix\s+106,00\s*€/); // la bulle reste, sans prix moyen (22/12/2026) : rien n'y manque plus
   await expect(detail.locator('[data-role="donnee-manquante"]')).toHaveCount(0);
-  await expect(cadre(page).locator('[data-role="pour-toi"]').locator('[data-role="pour-toi-surcout"]')).toContainText('au prix moyen sur 12 mois');
+  await attendreTiretInfo(cadre(page).locator('[data-role="pour-toi"] [data-role="pour-toi-avoir"]'), 'Le coût des hausses n\'est pas encore installé dans la base de cette maison.'); // la ligne reste, avec sa raison
   await rogner(page, info, 'B4-5-donnee-manquante');
 });
 
@@ -754,34 +766,35 @@ test('B4-6 la liste et la fiche s’affichent d’abord : le cadre dit « Lectur
   await rogner(page, info, 'B4-6-lecture-puis-cadre');
 });
 
-test('B5-1 ⓘ du surcoût (dans « Pour toi seulement ») : le calcul au dernier prix ligne par ligne, le total de la base, « mêmes chiffres que dans Prix en hausse »', async ({ page }, info) => {
+test('B5-1 ⓘ de l’avoir demandé (dans « Pour toi seulement ») : le calcul achat par achat, et le même total que la case du haut (remplace le ⓘ du surcoût, retiré le 22/12/2026)', async ({ page }, info) => {
+  await poserFauxCarnets(page, CARNETS_POUR_TOI());
   await poserBase(page);
   await ouvrirFiche(page, NOM_A);
   await ouvrirEncart(page);
-  const bulle = await ouvrirBulle(page, 'voir-calcul-surcout');
-  await expect(bulle.locator('[data-role="surcout-dernier-titre"]')).toContainText(/Surcoût au dernier prix ≈\s*700\s*€\/an/);
-  const lignes = bulle.locator('[data-role="ligne-bulle"]');
-  await expect(lignes).toHaveCount(4);
-  expect(esp(await lignes.nth(0).textContent())).toBe(`Parpaing creux 20 : (108,00 € − 102,00 € chez ${NOM_B}) × 50 palettes × 12 ÷ 12 = 300 €`);
-  expect(esp(await lignes.nth(1).textContent())).toBe(`Sable 0/4 : (106,00 € − 101,00 € chez ${NOM_B}) × 80 tonnes × 12 ÷ 12 = 400 €`);
-  await expect(bulle.locator('[data-role="total-bulle"]').first()).toContainText(/Total : 700\s*€\./);
-  await expect(bulle.locator('[data-role="note-bulle"]').first()).toHaveText('Les mêmes chiffres que dans Prix en hausse.');
+  const bulle = await ouvrirBulle(page, 'voir-calcul-avoir');
+  await expect(bulle.locator('[data-role="avoir-de-l-article"]')).toHaveText([/^Parpaing creux 20 : 300,00\s€$/, /^Sable 0\/4 : 400,00\s€$/]);
+  const lignes = bulle.locator('[data-role="ligne-avoir"]');
+  await expect(lignes).toHaveCount(2);
+  expect(esp(await lignes.nth(0).textContent())).toBe('20/11/26 · FA-PAR-2 : 50 unités × 6,00 € = 300,00 €');
+  expect(esp(await lignes.nth(1).textContent())).toBe('20/11/26 · FA-SAB-2 : 80 unités × 5,00 € = 400,00 €');
+  await expect(cadre(page).locator('[data-role="chiffre-en-cours"]')).toContainText(/700,00\s€/);
   await bulle.scrollIntoViewIfNeeded();
-  await rogner(page, info, 'B5-1-bulle-surcout-dernier');
+  await rogner(page, info, 'B5-1-bulle-avoir');
 });
 
-test('B5-2 ⓘ du surcoût : au prix moyen, le moins cher peut être un autre fournisseur (le sable), dit dans la bulle', async ({ page }, info) => {
+test('B5-2 ⓘ de l’avoir demandé : un achat moins cher que la référence est dit avec son signe moins, et il baisse l’avoir de cet article seulement', async ({ page }, info) => {
+  const c = CARNETS_POUR_TOI();
+  c.achats['art-sab'].push({ facture_id: 'fc-sab-2', numero: 'FA-SAB-3', date: '2026-12-01', prix: 100, quantite: 100 }); // (100 − 101) × 100 = −100 €
+  await poserFauxCarnets(page, c);
   await poserBase(page);
   await ouvrirFiche(page, NOM_A);
   await ouvrirEncart(page);
-  const bulle = await ouvrirBulle(page, 'voir-calcul-surcout');
-  await expect(bulle.locator('[data-role="surcout-moyen-titre"]')).toContainText(/Surcoût au prix moyen sur 12 mois ≈\s*220\s*€\/an/);
-  const lignes = bulle.locator('[data-role="ligne-bulle"]');
-  expect(esp(await lignes.nth(2).textContent())).toBe(`Parpaing creux 20 : (103,00 € − 101,00 € chez ${NOM_B}) × 50 palettes × 12 ÷ 12 = 100 €`);
-  expect(esp(await lignes.nth(3).textContent())).toBe(`Sable 0/4 : (102,00 € − 100,50 € chez ${NOM_C}) × 80 tonnes × 12 ÷ 12 = 120 €`);
-  await expect(bulle.locator('[data-role="note-bulle"]').nth(1)).toContainText('le moins cher peut être un autre fournisseur');
+  const bulle = await ouvrirBulle(page, 'voir-calcul-avoir');
+  await expect(bulle.locator('[data-role="avoir-de-l-article"]')).toHaveText([/^Parpaing creux 20 : 300,00\s€$/, /^Sable 0\/4 : 300,00\s€$/]);
+  expect(esp(await bulle.locator('[data-role="ligne-avoir"]').nth(2).textContent())).toBe('01/12/26 · FA-SAB-3 : 100 unités × −1,00 € = −100,00 €');
+  await expect(cadre(page).locator('[data-role="pour-toi-avoir"]')).toContainText(/Avoir demandé : 600,00\s€/);
   await bulle.scrollIntoViewIfNeeded();
-  await rogner(page, info, 'B5-2-bulle-surcout-moyen');
+  await rogner(page, info, 'B5-2-bulle-achat-moins-cher');
 });
 
 test('B5-3 ⓘ des économies au dernier prix : (dernier prix au moment de la décision − prix convenu) × quantité, avec les dates, total de la base', async ({ page }, info) => {
@@ -797,6 +810,7 @@ test('B5-3 ⓘ des économies au dernier prix : (dernier prix au moment de la d�
 });
 
 test('B5-4 ⓘ des économies au prix moyen ; les ⓘ de calcul sont de vrais <details> (HTML natif, sans JavaScript)', async ({ page }, info) => {
+  await poserFauxCarnets(page, CARNETS_POUR_TOI());
   await poserBase(page);
   await ouvrirFiche(page, NOM_A);
   await ouvrirEncart(page);
@@ -856,16 +870,24 @@ test('N32-historique avec le journal : une ligne par appel (jamais une par artic
   await page.screenshot({ path: `${DOSSIER}N32-fiche-avec-journal.png`, animations: 'disabled' });
 });
 
-test('AV-1 « Avoir possible » (dans « Pour toi seulement ») : le total, le détail ligne par ligne dans le ⓘ, d’où vient le prix d’avant', async ({ page }, info) => {
-  await poserBase(page, jeu({ avoirs: AVOIRS() }));
+test('AV-1 « Avoir demandé » (dans « Pour toi seulement », « Avoir possible » avant le 22/12/2026) : le total, le détail ligne par ligne dans le ⓘ, d’où vient le prix de référence', async ({ page }, info) => {
+  const c = carnetsSimples({ par: { reference: 100, dernier: 108, avant: 5, apres: 10 } });
+  c.achats['art-par'].push({ facture_id: 'fc-par-2', numero: 'FA-1203', date: '2026-12-02', prix: 110, quantite: 20 });
+  c.decisions['d-sab'] = { article: 'art-sab', sans: true };
+  await poserFauxCarnets(page, c);
+  await poserBase(page, jeu({ avoirs: AVOIRS(), journal: [], discussions: [discussion({ decision_id: 'd-par', article_fournisseur_id: 'art-par' }), discussion({ decision_id: 'd-sab', article_fournisseur_id: 'art-sab' })] }));
   await ouvrirFiche(page, NOM_A);
   await ouvrirEncart(page);
   const avoir = cadre(page).locator('[data-role="pour-toi-avoir"]');
-  await expect(avoir).toContainText(/Avoir possible\s*:?[\s\S]*280\s*€/);
+  await expect(avoir).toContainText(/Avoir demandé\s*:?[\s\S]*280,00\s*€ · 1 sans calcul/);
   await avoir.locator('details summary').first().click();
   await expect(avoir.locator('[data-role="ligne-avoir"]')).toHaveCount(2);
-  await expect(avoir.locator('[data-role="ligne-avoir"]').first()).toContainText(/FA-1101 du 05\/11\/\d{4} : prix 108,00\s*€, écart 8,00\s*€.*× 10 palette = 80\s*€/);
-  await expect(avoir.locator('[data-role="origine-prix"]')).toContainText(/Prix d’avant : 100,00\s*€, repris des anciennes factures \(facture FA-1002 du 02\/10/);
+  await expect(avoir.locator('[data-role="ligne-avoir"]').first()).toContainText(/20\/11\/26 · FA-PAR-2 : 10 unités × 8,00\s€ = 80,00\s*€/);
+  await expect(avoir.locator('[data-role="ligne-avoir"]').last()).toContainText(/02\/12\/26 · FA-1203 : 20 unités × 10,00\s€ = 200,00\s*€/);
+  await expect(avoir.locator('[data-role="avoir-de-l-article"]').last()).toContainText('Sable 0/4 : Négociation ouverte avant le nouveau calcul');
+  // d'où vient le prix : la date et le prix de référence sont sous l'article, sa facture dans le message
+  await expect(cadre(page).locator('input[data-champ="prix-reference"][data-decision="d-par"]')).toHaveValue('100,00');
+  expect(esp(await cadre(page).locator('[data-role="texte-contact"]').inputValue())).toContain('Prix de référence : 100,00 € l’unité, facture FA-PAR-1 du 01/09/26');
   await rogner(page, info, 'AV-1-avoir');
 });
 
@@ -874,7 +896,7 @@ test('AV-2 base sans le calcul : « – » avec son ⓘ sans jargon, le cadre ga
   await ouvrirFiche(page, NOM_A);
   await expect(cadre(page).locator('[data-role="ligne-en-cours"]')).toHaveCount(2);
   await ouvrirEncart(page);
-  await attendreTiretInfo(cadre(page).locator('[data-role="pour-toi-avoir"]'), 'Ce calcul n’est pas encore disponible dans cet espace.');
+  await attendreTiretInfo(cadre(page).locator('[data-role="pour-toi-avoir"]'), 'Le coût des hausses n\'est pas encore installé dans la base de cette maison.');
   await rogner(page, info, 'AV-2-sans-calcul');
 });
 
@@ -913,7 +935,7 @@ test('F13 la dépense reste dans « Détails » de la fiche ; les autres fournis
 });
 
 test('F14 facture d’origine : sans elle, aucun lien ; avec elle, « Ouvrir la facture » dans le ⓘ de l’article', async ({ page }, info) => {
-  await ouvrirN3(page);
+  await ouvrirN3(page, jeuN3(), { carnets: 'absente' });
   await ligneDe(page, NOM_CIM).locator('[data-role="voir-detail-article"] summary').click();
   await expect(ligneDe(page, NOM_CIM).locator('[data-role="ouvrir-facture"]')).toHaveCount(0);
   await rogner(page, info, 'F14-sans-facture');
@@ -921,7 +943,7 @@ test('F14 facture d’origine : sans elle, aucun lien ; avec elle, « Ouvrir la 
 test('F14 bis avec une facture d’origine : le numéro et « Ouvrir la facture »', async ({ page }, info) => {
   const d = jeuN3();
   d.discussions[1] = { ...d.discussions[1], facture_origine_id: 'fac-1', facture_origine_numero: 'FA-1042', facture_origine_date: '2026-11-20', prix_facture_origine: 31.5, prix_reference_garde: 24 };
-  await ouvrirN3(page, d);
+  await ouvrirN3(page, d, { carnets: 'absente' });
   const ligne = ligneDe(page, NOM_CIM);
   await ligne.locator('[data-role="voir-detail-article"] summary').click();
   await expect(ligne).toContainText('FA-1042');

@@ -18,6 +18,7 @@ import { lireAvoirsFournisseur } from './negociation-fournisseur-avoir.js';
 import { lireDetailsHausse } from './hausse-an.js';
 import { lireStatutsFournisseurs } from './statuts-fournisseurs.js';
 import { attendreNomsCourts } from './noms-courts.js';
+import { lireCarnetsNegociations, lireCarnetsAnnuels } from './negociation-carnets-donnees.js';
 import { vueAbsente } from './negociations-donnees.js';
 import { VUE_HAUSSES, COLONNES_HAUSSES, enEtatHausse, lireAvant, joindreAvant } from './hausses-etat-lecture.js';
 
@@ -146,9 +147,10 @@ export async function lireLettresFournisseurs(presents, client) {
 
 /**
  * Tout pour le cadre d'UN fournisseur (fiche commune, fiche d'appel) : { lignes (enLigne), totaux (la ligne du fournisseur de v_negociations_totaux, ou null), calculs (Map article → ligne brute de
- * v_hausses_calcul_surcout, ou null si illisible), lettres, lettresFiables, mois (période de l'espace) }. Lève une erreur seulement si les négociations ne peuvent pas être lues.
+ * v_hausses_calcul_surcout, ou null si illisible), lettres, lettresFiables, mois (période de l'espace), carnets et annuels (étape 4 des hausses : negociation-carnets-donnees.js) }.
+ * `carnets: false` (la carte de la fiche, qui ne les montre pas) : ils ne sont pas lus. Lève une erreur seulement si les négociations ne peuvent pas être lues.
  */
-export async function lireNegociationFournisseur(fournisseurId, client) {
+export async function lireNegociationFournisseur(fournisseurId, client, { carnets = true } = {}) {
   const id = String(fournisseurId);
   const c = client ?? (await clientParDefaut());
   const brutes = await lireNegociations({ fournisseurs: [id] }, c);
@@ -156,7 +158,7 @@ export async function lireNegociationFournisseur(fournisseurId, client) {
   const nom = lignes.find((l) => l.fournisseur)?.fournisseur ?? '';
   const articles = lignes.filter((l) => l.etat === 'a_negocier').map((l) => l.article_fournisseur_id).filter(Boolean);
   await periodePrete(c);
-  const [t, k, f, j, d, a, u, n, ct] = await Promise.allSettled([
+  const [t, k, f, j, d, a, u, n, ct, ca] = await Promise.allSettled([
     lireTotauxNegociations(c),
     articles.length ? lireCalculsSurcout(articles, c) : Promise.resolve(new Map()),
     lireLettresFournisseurs([{ fournisseur_id: id, fournisseur: nom }], c),
@@ -166,15 +168,17 @@ export async function lireNegociationFournisseur(fournisseurId, client) {
     lireHausseFournisseur(id, c, brutes), // « Hausse sur un an » ; facultatif
     attendreNomsCourts(c), // le nom court des autres fournisseurs (062) ; facultatif : sans lui, les vrais noms
     lireContactsFournisseur(id, c), // N1 (078) ; facultatif
+    carnets ? lireCarnetsNegociations(id, c) : null, // 137 et 162 ; facultatif, ne lève jamais
   ]);
   const lettres = f.status === 'fulfilled' ? f.value : { lettres: lettresFournisseurs([], null, [{ fournisseur_id: id, fournisseur: nom }]), fiables: false };
   const calculs = k.status === 'fulfilled' ? k.value : null;
   const fournisseurDe = await lireFournisseursDesMoinsChers(calculs, c);
   const hausse = u.status === 'fulfilled' ? u.value : null;
-  const haussesEtat = await lireHaussesADecider((hausse?.ligne?.statuts?.a_decider ?? []).map((x) => x.id), c);
+  const aDecider = (hausse?.ligne?.statuts?.a_decider ?? []).map((x) => x.id);
+  const [haussesEtat, annuels] = await Promise.all([lireHaussesADecider(aDecider, c), carnets ? lireCarnetsAnnuels(aDecider, c) : null]);
   return {
     contacts: ct.status === 'fulfilled' ? ct.value : { lecture: 'panne', lignes: [] }, haussesEtat: haussesEtat?.etats ?? null, articlesADecider: haussesEtat?.articles ?? [],
-    lignes, nom, fournisseurDe,
+    lignes, nom, fournisseurDe, carnets: ca.status === 'fulfilled' ? ca.value : null, annuels,
     hausse: u.status === 'fulfilled' ? u.value : null,
     totaux: t.status === 'fulfilled' ? t.value.parFournisseur.get(id) ?? null : null,
     calculs,

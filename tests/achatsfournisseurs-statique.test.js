@@ -118,9 +118,9 @@ test('B4-1 cadre « À négocier chez ce fournisseur » : une raison de manque d
   assert.doesNotMatch(vue, TIRET_SEUL);
   assert.doesNotMatch(simple, TIRET_SEUL);
 });
-test('B4-2 cas 2 (N3) : la phrase « N articles sans montant » est retirée avec les trois cases de chiffres ; le surcoût qui manque reste dit (« – ⓘ ») dans « Pour toi seulement »', () => {
+test('B4-2 cas 2 (N3) : la phrase « N articles sans montant » est retirée avec les trois cases de chiffres ; l’avoir demandé qui manque reste dit (« – ⓘ ») dans « Pour toi seulement » (il remplace « Surcoût sur un an », retiré le 22/12/2026)', () => {
   assert.doesNotMatch(code('js/modules/achatscommun/negociation-fournisseur-vue.js'), /articles sans montant/);
-  assert.match(code('js/modules/achatscommun/negociation-fournisseur-simple-vue.js'), /sc\.raisonDernier \?\? TEXTES\.sansRaison, 'Surcoût sur un an'/);
+  assert.match(code('js/modules/achatscommun/negociation-fournisseur-simple-vue.js'), /avoir\.texte === null \? valeurManquante\(avoir\.raison, TEXTES_CARNETS_ECRAN\.avoir\)/);
 });
 test('B4-3 cas 8 : dans les bulles de calcul et les phrases du cadre, plus aucun tiret seul : la raison en toutes lettres', async () => {
   const logique = code('js/modules/achatscommun/negociation-fournisseur.js');
