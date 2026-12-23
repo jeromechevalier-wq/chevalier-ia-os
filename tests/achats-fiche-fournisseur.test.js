@@ -58,18 +58,14 @@ describe('A53 déplacé, pas réécrit : l’application Factures garde exacteme
 });
 
 describe('A53 la même fiche sur les deux écrans', () => {
-  test('A53 le volet et l’écran Fournisseurs montrent tous deux LA fiche commune (creerFicheFournisseur) et calculent ses données avec fournisseursDuVolet', () => {
-    const volet = lire('js/modules/achatsfactures/volet.js');
+  test('A53 l’écran Fournisseurs montre LA fiche commune (creerFicheFournisseur) et calcule ses données avec fournisseursDuVolet', () => {
     const ecran = lire('js/modules/achatsfournisseurs/ecran.js');
-    for (const [nom, src] of [['volet', volet], ['écran Fournisseurs', ecran]]) {
+    for (const [nom, src] of [['écran Fournisseurs', ecran]]) {
       assert.match(src, /from '\.\.\/achatscommun\/fiche-fournisseur\.js'/, nom);
       assert.match(src, /creerFicheFournisseur\(\{/, nom);
       assert.match(src, /ficheFournisseur\.elements\(fo\)/, nom);
     }
-    assert.match(lire('js/modules/achatsfactures/appli.js'), /fournisseursDuVolet\(lu\)/);
     assert.match(ecran, /fournisseursDuVolet\(lu\)/);
-    // Le volet ne garde plus sa propre copie de la fiche fournisseur.
-    assert.doesNotMatch(volet, /function fenetreAgence|function changerIban|function valeurIban|function lignesSiret/);
   });
   test('A53 l’écran Fournisseurs : le nom ouvre la fiche, « ← Fournisseurs » ramène à la liste ; « + Fournisseur » est LA fenêtre commune (A49) ; aucun mot « Annuler » ajouté', () => {
     const ecran = lire('js/modules/achatsfournisseurs/ecran.js');
@@ -124,7 +120,7 @@ describe('NG-17 creerFiche sans l’option rend la même structure qu’avant ; 
     assert.match(fournisseur, /haut: \[\],\n\s+bas: \[blocReglagesIa\(fo\), negociation, blocCout\(fo\), blocFactures\(fo\)\]\.filter\(Boolean\),/);
     assert.match(fournisseur, /stylos: true,/);
     assert.match(fournisseur, /forme: 'carte'/);
-    for (const f of ['js/modules/achatschantiers/fiche-chantier.js', 'js/modules/achatsarticles/fiche-article.js', 'js/modules/achatsfactures/volet.js']) assert.doesNotMatch(lire(f), /stylos: true/, f); // la fiche chantier garde sa fenêtre « Modifier le chantier »
+    for (const f of ['js/modules/achatschantiers/fiche-chantier.js', 'js/modules/achatsarticles/fiche-article.js']) assert.doesNotMatch(lire(f), /stylos: true/, f); // la fiche chantier garde sa fenêtre « Modifier le chantier »
     assert.doesNotMatch(fournisseur, /droite: \[/);
   });
   test('NG-1 la feuille de style : la règle des 760 px ne concerne que les deux colonnes d’avant ; la rangée Résumé / Détails passe l’une sous l’autre en fiche étroite ; que des jetons', () => {

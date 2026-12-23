@@ -130,8 +130,8 @@ test('P8.6 la barre commune : « Colonnes » et « Enregistrer comme nouvelle vu
     assert.doesNotMatch(code, /boutonColonnes\(|fenetreColonnes\(|fenetreNouvelleVue\(|preference_personne|preferences_personnes/, `${chemin} passe par preferences-listes-ecran.js`);
     assert.doesNotMatch(code, /class:\s*[`'"](?:[^`'"]*\s)?(?:bouton-colonnes|colonnes-liste|menu-vue-perso)(?=[\s`'"])/, `${chemin} fabrique le bouton « Colonnes » à la main`);
   }
-  // rien ne change tant que l'interrupteur est éteint : les préférences ne sont créées que dans le mode « vues »
-  assert.match(sansComm(lire('js/modules/achatsfactures/ecran.js')), /const prefs = dev \? creerPreferencesListe\(/);
+  // Factures : la liste à vues est la seule page (23/12/2026), ses préférences sont toujours créées ; Hausses : seulement dans le mode « vues »
+  assert.match(sansComm(lire('js/modules/achatsfactures/ecran.js')), /const prefs = creerPreferencesListe\(/);
   assert.match(sansComm(lire('js/modules/tableauachats/onglet-prix.js')), /if \(vues\) \{\s*if \(!vues\.prefs\) \{\s*vues\.prefs = creerPreferencesListe\(/);
 });
 

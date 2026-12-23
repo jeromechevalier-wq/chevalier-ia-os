@@ -2,7 +2,7 @@
 // Le rendu dans le navigateur (ordinateur et téléphone) : tests/e2e/menu-metiers.spec.js.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { blocsDuMenu, GROUPES_MENU, VUES_APPLI_FACTURES_BRANCHEES, interrupteursDeLaMaison, reglagesDesModules, moduleDeRoute } from '../js/os/registre.js';
+import { blocsDuMenu, GROUPES_MENU, interrupteursDeLaMaison, reglagesDesModules, moduleDeRoute } from '../js/os/registre.js';
 import { entreesAllumees, posteDeRoute } from '../js/os/postes-coque.js';
 import { sansTresorerieSiNonAutorise } from '../js/os/comptes-maison.js';
 import { annoncerCompteur, compteurDe, surCompteur, texteCompteur, compteurValide, avecDelai } from '../js/os/badges.js';
@@ -110,8 +110,7 @@ test('5 Pilotage : « Tableau de bord des achats » (plus « Tableau de bord 2 �
   assert.deepEqual(b.sections[2].map((e) => [e.libelle, e.chemin]), [['Fournisseurs', 'achatsfournisseurs/liste'], ['Chantiers', 'achatschantiers/liste'], ['Articles', 'achatsarticles/liste'], ['Factures', 'achatsfactures/liste']]);
   assert.deepEqual(b.sections[3].map((e) => [e.libelle, e.chemin]), [['Tableau de bord des achats', 'tableauachats/tableau'], ['Historique', 'achatsfactures/historique']]);   // H2 (18/12/2026) : « Historique » sous le tableau de bord
   assert.ok(!toutes().some((e) => /Tableau de bord 2/.test(e.libelle)));
-  // « Tableau de bord des factures (à décider) » et « Réglages des factures (à décider) » : débranchées le 01/12/2026 (Q62 et Q63 de Jérôme), plus aucune entrée du menu.
-  assert.equal(VUES_APPLI_FACTURES_BRANCHEES, false);
+  // « Tableau de bord des factures (à décider) » et « Réglages des factures (à décider) » : débranchées le 01/12/2026, retirées le 23/12/2026, plus aucune entrée du menu.
   assert.deepEqual(toutes().filter((e) => /^achatsfactures\/(tableau|reglages)$/.test(e.chemin) || /à décider/.test(e.libelle)), []);
   // Une seule entrée « de référence » par module garde le préfixe (allumée sur tous ses écrans).
   for (const m of ACHATS) assert.equal(toutes().filter((e) => e.prefixe === m).length, 1, m);

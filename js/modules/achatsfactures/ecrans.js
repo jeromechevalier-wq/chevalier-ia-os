@@ -1,19 +1,15 @@
 // Module Achats « Factures » : tout ce qui DESSINE (étape 4B du temps de chargement, 05/12/2026). Chargé à l'ouverture d'un écran du module ou de ses réglages :
-// index.js (léger) le fait venir par js/os/ecrans-differes.js. Liste et Kanban des factures lus dans la base de l'espace, pastilles de contrôle, rejet
+// index.js (léger) le fait venir par js/os/ecrans-differes.js. Liste des factures lue dans la base de l'espace, pastilles de contrôle, rejet
 // (par les actions métier), favoris, export, « + Facture », et la page « Examiner » d'une facture (PDF, contrôles, décision).
-// Routes : achatsfactures/chantier/<id>/<facture> (une facture ouverte dans l'onglet d'un chantier, rang 2 des onglets à deux niveaux), achatsfactures/article/<id>/<facture> (idem pour un article interne, rang 3), achatsfactures/article-seul/<article du fournisseur>/<facture> (idem pour un article jamais rapproché), achatsfactures/liste, achatsfactures/examiner/<id>, achatsfactures/dev[/<vue>] (page à vues) et achatsfactures/fournisseur/<id>[/<facture>] (onglet d'un fournisseur, P6), achatsfactures/fournisseur-sans-fiche/<nom>[/<facture>] (fournisseur lu sur la facture, sans fiche : même gabarit à deux niveaux), et « l'application Factures » (appli.js, 27/11/2026) :
-// achatsfactures/tableau (tableau de bord des factures) et achatsfactures/reglages (réglages des factures).
+// Routes : achatsfactures/chantier/<id>/<facture> (une facture ouverte dans l'onglet d'un chantier, rang 2 des onglets à deux niveaux), achatsfactures/article/<id>/<facture> (idem pour un article interne, rang 3), achatsfactures/article-seul/<article du fournisseur>/<facture> (idem pour un article jamais rapproché), achatsfactures/liste, achatsfactures/examiner/<id>, achatsfactures/dev[/<vue>] (page à vues) et achatsfactures/fournisseur/<id>[/<facture>] (onglet d'un fournisseur, P6), achatsfactures/fournisseur-sans-fiche/<nom>[/<facture>] (fournisseur lu sur la facture, sans fiche : même gabarit à deux niveaux).
+// achatsfactures/pile, tableau et reglages : pages retirées, leurs adresses ouvrent la liste.
 import { oublierComparaison, oublierComparaisons } from './doublon-gestes-logique.js';
 import { noterOrdre, oublierOrdre } from './suite-factures.js';
 import { naviguer, remplacerAdresse, requeteCourante } from '../../os/router.js';
-import { VUES_APPLI_FACTURES_BRANCHEES } from '../../os/registre.js';
-import { MODE_EMULATEURS } from '../../os/firebase.js';
 import { rendreEcran } from './ecran.js';
 import { rendreExaminer } from './examiner.js';
-import { rendreAppli } from './appli.js';
 import { rendreHistoriqueAchats } from './ecran-historique.js';
 import { oublierCriteresHistorique } from './etat-historique.js';
-import { VUES_APPLI, PILE_FACTURES_ACTIVE } from './logique-appli.js';
 import { reglagesExportFactures, fichierFactures } from './export.js';
 import { reglagesAliasClient } from '../achatscommun/alias-client-carte.js';
 import { reglagesNomsChantiersLus } from './noms-chantiers-lus-carte.js';
@@ -28,7 +24,7 @@ import { oublierPageRapide } from './page-rapide.js';
 import { lireNavigationFactures } from './navigateur.js';
 import { etatDepartDuPoste, etatDepartAvecDemande } from './etat-vues.js';
 import { prendreFiltreFacturesDemande } from '../achatscommun/filtre-factures-demande.js';
-import { adresseDeVue, vueParId, vueDeSegments, LISTE_FACTURES_A_VUES } from './vues.js';
+import { adresseDeVue, vueParId, vueDeSegments } from './vues.js';
 import { etatDeRequete, requeteDeEtat } from './adresse-etat.js';
 import { rendreOngletFournisseur } from './onglet-fournisseur.js';
 import { monterFactureSous } from './onglet-facture-sous.js';
@@ -72,17 +68,6 @@ function quitter() {
 /** Arrêt du module (index.js, `arreter`) : l'écran monté. */
 export function arreterEcrans() { quitter(); memoireFactures.vider(); oublierPageRapide(); oublierOrdre(); oublierCriteresHistorique(); oublierMemoirePdf(); oublierComparaisons(); } // PERF1 · P1 et P5 : la mémoire des onglets, la réserve et les chargements de la page d'une facture sont oubliés (déconnexion, changement d'espace)
 
-// Crochet de test (émulateurs seulement, comme window.__accesBase) : `window.__pileFactures = true` rouvre la route de la pile pour que ses tests (code gardé) tournent encore.
-// Il ne remet jamais le bouton « Valider à la suite ». Hors émulateurs, il est ignoré.
-const pileOuverte = () => PILE_FACTURES_ACTIVE || (MODE_EMULATEURS && window.__pileFactures === true);
-// « Tableau de bord des factures » et « Réglages des factures » débranchées le 01/12/2026 (js/os/registre.js, VUES_APPLI_FACTURES_BRANCHEES) : leurs adresses ouvrent la liste.
-// Le même crochet de test (émulateurs seulement) rouvre l'appli gardée en entier (pile et ces deux vues), pour que ses tests tournent encore.
-const vuesAppliOuvertes = () => VUES_APPLI_FACTURES_BRANCHEES || (MODE_EMULATEURS && window.__pileFactures === true);
-
-// Page à vues (P6) : l'interrupteur LISTE_FACTURES_A_VUES (vues.js, allumé) la met à la place de l'ancienne liste. Crochets de test (émulateurs seulement, comme window.__pileFactures) :
-// `window.__facturesVues = true` joue la page à vues comme liste ; `window.__facturesAncienne = true` rejoue l'ANCIENNE page (Kanban, code gardé en sommeil) pour ses tests ; hors émulateurs ils sont ignorés.
-const listeAVues = () => (LISTE_FACTURES_A_VUES && !(MODE_EMULATEURS && window.__facturesAncienne === true)) || (MODE_EMULATEURS && window.__facturesVues === true);
-
 /** Ce que fait l'ouverture d'une ligne de la page à vues : l'onglet du fournisseur (ou de la facture seule) par la coque ; sans coque ou sans onglet possible, la page Examiner comme avant. */
 function ouvrirLigneDe(poste) {
   const ouvrir = (f, { fichesLues = true, ordre = null } = {}) => {
@@ -102,14 +87,15 @@ function ouvrirLigneDe(poste) {
 export const BULLE_FOURNISSEUR_NON_RECONNU = 'Fournisseur non reconnu : la facture s’ouvre seule.';
 const titreFactureSeule = (f) => [titreFactureDansOnglet(f), ' ', 'Fournisseur : ', ouManque(null, BULLE_FOURNISSEUR_NON_RECONNU, 'Fournisseur')];
 
+/** Les pages retirées de l'ancienne application Factures. */
+const ANCIENNES_PAGES = ['pile', 'tableau', 'reglages'];
+
 export function afficher(conteneur, segs, ctx = {}) {
   noterCompte(ctx?.compte); // AF5a : un compte lecteur ne voit pas les boutons d'écriture des propositions
   const poste = ctx?.poste ?? null; // l'onglet de travail que la coque donne à l'écran (P6) ; null = aucun (tests unitaires, autre appelant)
   const examiner = segs[0] === 'examiner' && !!segs[1];
-  const appli = VUES_APPLI.includes(segs[0]) && segs.length === 1;
-  // « Valider à la suite » débranchée le 30/11/2026 (logique-appli.js, PILE_FACTURES_ACTIVE) : l'adresse de la pile (signet, village, lien de l'appli) ouvre la liste des factures.
-  if (segs[0] === 'pile' && !pileOuverte()) { naviguer('achatsfactures/liste', { remplacer: true }); return quitter; }
-  if ((segs[0] === 'tableau' || segs[0] === 'reglages') && !vuesAppliOuvertes()) { naviguer('achatsfactures/liste', { remplacer: true }); return quitter; }
+  // L'ancienne application Factures (« Valider à la suite », tableau de bord et réglages des factures) est retirée depuis le 23/12/2026 : ses adresses (signets, liens) ouvrent la liste.
+  if (ANCIENNES_PAGES.includes(segs[0])) { naviguer('achatsfactures/liste', { remplacer: true }); return quitter; }
   // Onglet d'un fournisseur (P6) : achatsfactures/fournisseur/<id>[/<facture>] ; plus long ou segment vide = adresse inconnue.
   // Fournisseur sans fiche (gabarit à deux niveaux) : achatsfactures/fournisseur-sans-fiche/<nom lu sur la facture, ou _inconnu>[/<facture>].
   const bonneForme = (segs.length === 2 || segs.length === 3) && segs.slice(1).every((x) => x !== '');
@@ -119,7 +105,7 @@ export function afficher(conteneur, segs, ctx = {}) {
   const dansChantier = segs[0] === 'chantier' && segs.length === 3 && segs.slice(1).every((x) => x !== '');
   // `achatsfactures/chantier/<id>` sans facture (adresse tapée, signet) : la fiche du chantier, montée par le module Chantiers.
   if (segs[0] === 'chantier' && segs.length === 2 && segs[1] !== '') { naviguer(adresseChantier(decodeURIComponent(segs[1])), { remplacer: true }); return quitter; }
-  // Page à vues : `dev` et `dev/<vue>` (essais, signets) toujours ; `liste` et `liste/<vue>` seulement quand l'interrupteur la met à la place de l'ancienne liste.
+  // Page à vues : `liste` et `liste/<vue>` ; `dev` et `dev/<vue>` (anciens signets) y mènent aussi.
   // Facture ouverte dans l'onglet d'un ARTICLE (rang 3) : achatsfactures/article/<id>/<facture> ; `achatsfactures/article/<id>` sans facture : la fiche de l'article, montée par le module Articles.
   const dansArticle = segs[0] === 'article' && segs.length === 3 && segs.slice(1).every((x) => x !== '');
   if (segs[0] === 'article' && segs.length === 2 && segs[1] !== '') { naviguer(adresseArticle(segs[1]), { remplacer: true }); return quitter; }
@@ -127,9 +113,8 @@ export function afficher(conteneur, segs, ctx = {}) {
   const dansArticleSeul = segs[0] === 'article-seul' && segs.length === 3 && segs.slice(1).every((x) => x !== '');
   if (segs[0] === 'article-seul' && segs.length === 2 && segs[1] !== '') { naviguer(adresseArticleSeul(decodeURIComponent(segs[1])), { remplacer: true }); return quitter; }
   const historique = segs[0] === 'historique' && segs.length === 1;   // H2 (18/12/2026) : l'écran « Historique » des Achats
-  const aVues = listeAVues();
-  const vuesPage = segs[0] === 'dev' || (segs[0] === 'liste' && aVues);
-  if (segs[0] !== 'liste' && !examiner && !appli && !vuesPage && !fournisseur && !dansChantier && !dansArticle && !dansArticleSeul && !historique) { naviguer('achatsfactures/liste', { remplacer: true }); return quitter; }
+  const vuesPage = segs[0] === 'dev' || segs[0] === 'liste';
+  if (!examiner && !vuesPage && !fournisseur && !dansChantier && !dansArticle && !dansArticleSeul && !historique) { naviguer('achatsfactures/liste', { remplacer: true }); return quitter; }
   quitter();
   ajouterFeuille();
   if (historique) {
@@ -164,11 +149,11 @@ export function afficher(conteneur, segs, ctx = {}) {
     return quitter;
   }
   if (vuesPage) {
-    const v = vueDeSegments(segs, aVues);
+    const v = vueDeSegments(segs);
     // AM3 : la requête de l'adresse est lue AVANT la réécriture d'un alias (sinon elle serait perdue) et reportée dans l'adresse canonique.
     const requete = requeteCourante();
     const lue = etatDeRequete(requete, v.vue);
-    if (!v.canonique || v.inconnue) remplacerAdresse(adresseDeVue(v.vue, aVues), { requete }); // alias ou vue inconnue : l'adresse canonique, sans entrée d'historique
+    if (!v.canonique || v.inconnue) remplacerAdresse(adresseDeVue(v.vue), { requete }); // alias ou vue inconnue : l'adresse canonique, sans entrée d'historique
     if (lue.ignores.length) console.warn('Adresse des factures : réglages ignorés :', lue.ignores.join(', '));
     // L'adresse l'emporte : au moins un réglage reconnu = l'état de départ vient ENTIÈREMENT d'elle (état gardé de l'onglet, tri préféré et demande Q6 oubliés ; la demande est consommée).
     const demande = prendreFiltreFacturesDemande();
@@ -177,7 +162,7 @@ export function afficher(conteneur, segs, ctx = {}) {
     const etatDepart = lue.reconnus ? (garde && requeteDeEtat(garde) === requeteDeEtat(lue.etat) ? garde : lue.etat)
       : etatDepartAvecDemande(garde, v.vue, demande); // Q6 : filtre demandé par un autre écran (fiche chantier) ; Q5 : l'état gardé de l'onglet si c'est la même vue, sinon sans filtres ni recherche (tri gardé)
     montee = rendreEcran(conteneur, { vues: {
-      vueId: v.vue, aVues, avis: v.inconnue ? `Cette vue n’existe pas : la vue « ${vueParId(v.vue).nom} » est affichée.` : null,
+      vueId: v.vue, avis: v.inconnue ? `Cette vue n’existe pas : la vue « ${vueParId(v.vue).nom} » est affichée.` : null,
       etatDepart, etatDansAdresse: true,
       surEtat: poste ? (etat) => poste.garder(etat) : null,
       ouvrirLigne: ouvrirLigneDe(poste),
@@ -185,15 +170,11 @@ export function afficher(conteneur, segs, ctx = {}) {
     conteneur.scrollTop = 0;
     return quitter;
   }
-  if (examiner) {
-    const id = decodeURIComponent(segs[1]);
-    // Une facture ouverte seule dans son onglet (clic sur une ligne sans fournisseur reconnu) : ni flèche de retour ni « N sur M » (ils mèneraient hors de l'onglet) ; la tête dit pourquoi.
-    montee = poste?.type === TYPE_POSTE_FACTURE
-      ? rendreExaminer(conteneur, id, { sansRetour: true, titreTete: titreFactureSeule, memoirePdf: memoirePdfDuPoste(poste) })
-      : rendreExaminer(conteneur, id, { navigateur: () => lireNavigationFactures(id, { donnees: () => creerDonnees({ client: clientBase, actions: actionsBase }) }) });
-  } else {
-    montee = appli ? rendreAppli(conteneur, segs[0]) : rendreEcran(conteneur, { filtre: segs[1] ?? null }); // A21 : liste/a-examiner = filtre allumé
-  }
+  const id = decodeURIComponent(segs[1]);
+  // Une facture ouverte seule dans son onglet (clic sur une ligne sans fournisseur reconnu) : ni flèche de retour ni « N sur M » (ils mèneraient hors de l'onglet) ; la tête dit pourquoi.
+  montee = poste?.type === TYPE_POSTE_FACTURE
+    ? rendreExaminer(conteneur, id, { sansRetour: true, titreTete: titreFactureSeule, memoirePdf: memoirePdfDuPoste(poste) })
+    : rendreExaminer(conteneur, id, { navigateur: () => lireNavigationFactures(id, { donnees: () => creerDonnees({ client: clientBase, actions: actionsBase }) }) });
   conteneur.scrollTop = 0;
   return quitter;
 }

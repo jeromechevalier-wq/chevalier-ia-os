@@ -33,7 +33,6 @@ async function demarrer(page, { pageFacture, route = 'achatsfactures/examiner/a1
   await ecrireDocument('base_parametres/connexion', FICHE());
   await poserFauxReseau(page, { toutesAValider: true, affectation: true, ...(pageFacture === undefined ? {} : { pageFacture }), ...options });
   await page.addInitScript(() => {
-    window.__facturesVues = true;
     window.__mode = null;
     window.__enVol = 0;
     window.__maxEnVol = 0;

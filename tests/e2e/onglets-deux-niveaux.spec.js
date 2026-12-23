@@ -1,6 +1,6 @@
 // Gabarit « onglets à deux niveaux » (dessin validé par Jérôme le 05/12/2026), premier usage : Factures (route d'essai achatsfactures/dev). Un test par point du brief (le nom commence par son numéro 1 à 7),
 // ordinateur seulement, UNE capture par point dans captures/onglets-deux-niveaux/. Chez Jérôme seulement (le module Factures lui est réservé). Faux réseau : _faux-reseau-factures-onglets.js.
-// Tous les tests posent window.__facturesVues = true (crochet des émulateurs : la page à vues joue le rôle de LA liste). Noms inventés ; aucun prénom, aucune vraie donnée.
+// Noms inventés ; aucun prénom, aucune vraie donnée.
 import { fileURLToPath } from 'node:url';
 import { test, expect, connecter, ecrireDocument } from './outils.js';
 import { FICHE, poserFauxReseau } from './_faux-reseau-factures-onglets.js';
@@ -30,7 +30,6 @@ async function demarrer(page, options = {}) {
   await page.setViewportSize({ width: 1280, height: 800 });
   await ecrireDocument('base_parametres/connexion', FICHE());
   await poserFauxReseau(page, { toutesAValider: true, ...options });
-  await page.addInitScript(() => { window.__facturesVues = true; });
   await connecter(page);
 }
 async function versLaListe(page) {

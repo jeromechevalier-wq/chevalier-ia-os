@@ -61,7 +61,7 @@ async function poserChantiers(page) {
 const ECRANS = [
   { nom: 'articles', route: 'achatsarticles/liste', zone: '.page-rapprochements', lignes: 'tr[data-article]', de: 'Fer et Fils', vers: 'Fer et Compagnie',
     preparer: async (page) => { await ecrireDocument('base_parametres/connexion', FICHE_ARTICLES()); await installerFausseBase(page); }, apres: deplierTout },
-  { nom: 'factures', route: 'achatsfactures/liste', lignes: 'article[data-facture]', de: 'FA-2026-0412', vers: 'FA-2026-9412',
+  { nom: 'factures', route: 'achatsfactures/liste', lignes: 'tr[data-facture]', de: 'FA-2026-0412', vers: 'FA-2026-9412',
     preparer: async (page) => { await ecrireDocument('base_parametres/connexion', FICHE_FACTURES()); await poserFactures(page); } },
   { nom: 'prix-en-hausse', route: 'tableauachats/prix-en-hausse', lignes: '.ta-liste-prix tr[data-groupe]', de: 'Rond à béton 10 mm', vers: 'Rond à béton 12 mm', preparer: (page) => poserPrix(page) },
   { nom: 'fournisseurs', route: 'achatsfournisseurs/liste', lignes: 'tr.ligne-liste', de: 'Aciers Exemple', vers: 'Aciers Renommés', preparer: poserFournisseurs },

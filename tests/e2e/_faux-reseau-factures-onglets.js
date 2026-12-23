@@ -1,5 +1,5 @@
-// Faux réseau du module Achats « Factures » pour les tests des onglets (PR P6) : copie fidèle de celui de achatsfactures-appli.spec.js (qui n'est pas modifié), exportée, SANS le crochet de la pile
-// (window.__pileFactures) ; une option en plus : `toutesAValider` (les 8 factures à valider de tests/_donnees-achatsfactures.js). Le crochet `window.__accesBase` ne marche qu'avec les émulateurs.
+// Faux réseau du module Achats « Factures » pour les tests des onglets (PR P6) : copie fidèle de celui de achatsfactures-appli.spec.js (retiré le 23/12/2026), exportée ;
+// une option en plus : `toutesAValider` (les 8 factures à valider de tests/_donnees-achatsfactures.js). Le crochet `window.__accesBase` ne marche qu'avec les émulateurs.
 // Fausses données inventées (dépôt public) : tests/_donnees-achatsfactures.js ; fournisseur de la fiche : « Point Q Matériaux » (a1 et a14 sont reconnues par son SIREN, les autres sont sans fournisseur reconnu).
 import { listeComplete } from '../_donnees-achatsfactures.js';
 import { poserFauxPreferences } from './_faux-preferences.js';
