@@ -472,7 +472,7 @@ export const achatsLireBlCourrier = onSchedule(
   async () => { await serviceLectureBl.routine(); },
 );
 // Cadres jaunes des factures SCANNÉES, à la réception (T56, 23/12/2026) : base/cadres-scans-reception.js. TOUTES LES 2 MINUTES, À PART de la lecture (une facture est reçue et lue même si ceci échoue).
-// L'OCR du serveur d'abord (gratuit), puis UN appel payant au plus par fichier, sous le plafond d'argent de l'espace (`reperes_ia_plafond_eur` de reglages_maison/maison). Même clé que les factures.
+// L'OCR du serveur d'abord (gratuit), puis UN appel payant au plus par fichier, sous le plafond d'argent du mois de l'espace (`reperes_ia_plafond_eur` de reglages_maison/maison). Même clé que les factures.
 // Réservée à la maison qui a une base (RESERVEES_JEROME, .github/A-FAIRE.md) : absente de la plateforme.
 const routineCadresScans = creerRoutineCadresScans({
   lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),

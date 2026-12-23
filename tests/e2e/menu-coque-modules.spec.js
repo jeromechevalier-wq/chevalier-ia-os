@@ -23,7 +23,7 @@ const onglets = (page, nom) => page.getByRole('navigation', { name: nom }).locat
 test('1 le menu a une seule entrée par module (Veille, Automatisations, Maintenance), sans les écrans du module', async ({ page }) => {
   await connecter(page, JEROME);
   await ouvrirMenu(page);
-  await expect(page.locator('.menu .menu-entree')).toHaveText(['Accueil', 'Personnes', 'Organisations', 'Affaires', 'Projets', 'Paiements', 'Devis', 'Relances', 'Statistiques', 'Veille', 'Réseaux sociaux', 'Rendez-vous', 'Automatisations', 'Tableau de bord', 'Maintenance', 'Factures en cours', 'Rapprochement BL à venir', 'Rapprochement Factures à venir', 'Rapprochement Comptes à venir', 'Prix en hausse', 'Négociations', 'Articles à rapprocher', 'Fournisseurs', 'Chantiers', 'Articles', 'Factures', 'Tableau de bord des achats', 'Historique', 'Console']);
+  await expect(page.locator('.menu .menu-entree')).toHaveText(['Accueil', 'Personnes', 'Organisations', 'Affaires', 'Projets', 'Paiements', 'Devis', 'Relances', 'Statistiques', 'Veille', 'Réseaux sociaux', 'Rendez-vous', 'Automatisations', 'Tableau de bord', 'Maintenance', 'En cours', 'Toutes', 'Historique', 'Prix en hausse', 'Négociations', 'Liste', 'À rapprocher', 'Fournisseurs', 'Chantiers', 'Tableau de bord des achats', 'Console']);
   for (const ecran of ['Contenus', 'Sources', 'À valider', 'Général', 'Technique']) await expect(page.locator('.menu').getByRole('link', { name: ecran, exact: true })).toHaveCount(0);   // idem : « Historique » est une entrée du menu Achats (H2)
   await expect(page.locator('.menu .menu-entree[data-chemin="veille/contenus"]')).toHaveText('Veille');
   await expect(page.locator('.menu .menu-entree[data-chemin="automatisations/historique"]')).toHaveText('Automatisations');

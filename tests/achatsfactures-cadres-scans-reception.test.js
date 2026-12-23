@@ -1,4 +1,4 @@
-// T56 : les cadres jaunes d'un scan se posent seuls à la réception (functions/src/base/cadres-scans-reception.js, cadres-scans-marques.js). Critères RS-1 à RS-18.
+// T56 : les cadres jaunes d'un scan se posent seuls à la réception (functions/src/base/cadres-scans-reception.js, cadres-scans-marques.js). Critères RS-1 à RS-21.
 // Rien de réel : fausse base, réserve de fichiers en mémoire, OCR et rangées de l'IA DONNÉS, aucun appel. La vraie requête et les vrais rôles : outils/base/tester-lecture.mjs.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { SQL_LIGNES_POUR_REPERES } from '../functions/src/base/factures-reperes.js';
 import { SQL_DEPENSE_CADRES, encadrerScan } from '../functions/src/base/cadres-scans-lot.js';
-import { creerRoutineCadresScans, SQL_RECUES_SANS_CADRE, SQL_COUT_RECEPTION, CADRES_RECEPTION_DEPUIS, ATTENTE_MS, ATTENTES_REFUS_MS, REFUS_DE_SUITE_MAX, ESSAIS_PANNE_MAX } from '../functions/src/base/cadres-scans-reception.js';
+import { creerRoutineCadresScans, SQL_RECUES_SANS_CADRE, SQL_COUT_RECEPTION, SQL_DEPENSE_DU_MOIS, CADRES_RECEPTION_DEPUIS, ATTENTE_MS, ATTENTES_REFUS_MS, REFUS_DE_SUITE_MAX, ESSAIS_PANNE_MAX } from '../functions/src/base/cadres-scans-reception.js';
 import { creerMarquesAppels, APPEL_EN_COURS_MS } from '../functions/src/base/cadres-scans-marques.js';
 import { ErreurPorte } from '../functions/src/base/porte-requetes.js';
 import { fausseBase, cadre, CONFIG } from './_refaire-cadres-base.js';
@@ -14,6 +14,8 @@ import { fausseBase, cadre, CONFIG } from './_refaire-cadres-base.js';
 const lireDepot = (f) => fs.readFileSync(fileURLToPath(new URL(`../${f}`, import.meta.url)), 'utf8');
 const euros = (n) => n.toFixed(2).replace('.', ',');
 const MONTANTS = [600, 300];
+/** Le mois civil d'un instant, à Paris (« 2026-12 »). */
+const moisParis = (t) => new Intl.DateTimeFormat('fr-CA', { timeZone: 'Europe/Paris', year: 'numeric', month: '2-digit' }).format(new Date(t));
 const mot = (t, x, y) => ({ t, cadre: { x, y, l: 0.1, h: 0.015 } });
 const OCR = async () => [[[mot('REF-1', 0.05, 0.5), mot(euros(600), 0.8, 0.5)], [{ t: euros(300), cadre: { x: 0.8, y: 0.254, l: 0.08, h: 0.012 } }]]];
 const OCR_COMPLET = async () => [[[mot('REF-1', 0.05, 0.5), mot(euros(600), 0.8, 0.5)], [mot('REF-2', 0.05, 0.25), mot(euros(300), 0.8, 0.25)]]];
@@ -22,7 +24,7 @@ const RANGEES = [{ page: 1, box_2d: [500, 50, 515, 900], cellules: ['REF-1', eur
 /** Tout un espace : base, réserve de fichiers, réglage du plafond, IA. `fichier(id)` = le contenu du fichier d'une facture (par défaut, propre à chacune). */
 function monde({ plafond = 1, depense = 0, ocr = OCR, genre = 'pdf_scanne', erreurIA = null, cle = 'cle-inventee' } = {}) {
   const e = fausseBase();
-  const m = { e, plafond, depense, ocr, genre, erreurIA, cle, couts: [], erreurCout: null, appels: 0, ocrs: 0, contenus: new Map(), reserve: new Map(), erreurEcrire: null, erreurLireMarque: null, heure: Date.parse('2026-12-28T10:00:00Z'), journal: [], pendantAppel: null, parametres: [], ordre: [] };
+  const m = { e, plafond, depense, ocr, genre, erreurIA, cle, couts: [], erreurCout: null, appels: 0, ocrs: 0, contenus: new Map(), reserve: new Map(), erreurEcrire: null, erreurLireMarque: null, heure: Date.parse('2026-12-28T10:00:00Z'), journal: [], pendantAppel: null, moisDepense: '2026-12', parametres: [], ordre: [] };
   const ouvrirConnexion = async () => {
     const cx = await e.ouvrirConnexion();
     const base = cx.interroger;
@@ -37,8 +39,13 @@ function monde({ plafond = 1, depense = 0, ocr = OCR, genre = 'pdf_scanne', erre
         assert.deepEqual([cx.role, cx.lectureSeule], ['robot_lecture', false]);
         if (m.erreurCout) throw m.erreurCout;
         if (m.couts.some((c) => c.ref === v[9])) throw Object.assign(new Error('double'), { code: '23505' });
-        m.couts.push({ facture: v[0], cout: v[6], ref: v[9] }); m.ordre.push('cout');
+        m.couts.push({ facture: v[0], cout: v[6], ref: v[9], mois: moisParis(m.heure) }); m.ordre.push('cout');
         return { rows: [] };
+      }
+      if (sql === SQL_DEPENSE_DU_MOIS) {
+        assert.deepEqual([cx.role, cx.lectureSeule], ['porte', true], 'la date d\'un coût ne se lit pas sous le rôle de lecture');
+        const mois = moisParis(v[1]);
+        return { rows: [{ total: (mois === m.moisDepense ? m.depense : 0) + m.couts.filter((c) => c.mois === mois).reduce((t, c) => t + (c.cout ?? v[0]), 0) }] };
       }
       if (sql === SQL_DEPENSE_CADRES) return { rows: [{ total: m.depense + m.couts.reduce((t, c) => t + (c.cout ?? v[0]), 0) }] };
       if (/factures_noter_reperes\(\$1/.test(sql)) m.ordre.push('cadres');
@@ -111,6 +118,30 @@ describe('à la réception', () => {
     const m = monde({ depense: 0.93 }); m.e.ajouterFacture(); m.e.ajouterFacture();
     const r = await m.passage();
     assert.deepEqual([m.appels, r.arret, r.attendent], [1, 'plafond', 1]);
+  });
+  test('RS-19 le plafond est PAR MOIS : la dépense des mois passés ne compte pas', async () => {
+    const m = monde({ depense: 9 }); m.moisDepense = '2026-11'; const id = m.e.ajouterFacture();
+    await m.passage();
+    assert.deepEqual([m.appels, m.places(id)], [1, [0.25, 0.5]]);
+  });
+  test('RS-20 plafond du mois atteint : dit au journal, encore atteint le 31 à 23 h 30 à Paris ; à 0 h 30 le 1er (encore le 31 en heure universelle), la facture reprend seule, sans relever le plafond', async () => {
+    const m = monde({ depense: 1 }); const id = m.e.ajouterFacture();
+    await m.passage();
+    assert.equal(m.journal.at(-1).arret, 'plafond_du_mois');
+    m.heure = Date.parse('2026-12-31T22:30:00Z'); await m.passage();
+    assert.deepEqual([m.appels, m.places(id)], [0, [0.5]]);
+    m.heure = Date.parse('2026-12-31T23:30:00Z'); await m.passage();
+    assert.deepEqual([m.appels, m.places(id)], [1, [0.25, 0.5]]);
+  });
+  test('RS-21 un fichier déjà payé ne l\'est jamais une seconde fois un autre mois : lu, il ressert ; issue inconnue, il n\'est pas rappelé', async () => {
+    for (const erreurIA of [null, new Error('délai')]) {
+      const m = monde({ erreurIA }); const a = m.e.ajouterFacture(); m.contenus.set(a, '%PDF meme');
+      await m.passage();
+      m.erreurIA = null; m.heure = Date.parse('2027-01-15T10:00:00Z');
+      const b = m.e.ajouterFacture(); m.contenus.set(b, '%PDF meme');
+      await m.instance().passage();
+      assert.deepEqual([m.appels, m.couts.length, m.places(b)], [1, 1, erreurIA ? [0.5] : [0.25, 0.5]]);
+    }
   });
   test('RS-5 réglage du plafond illisible, ou clé absente : aucun appel, les cadres de l\'OCR sont posés, la suite reprend seule', async () => {
     for (const [cassé, réparé, mot2] of [[{ plafond: 'panne' }, { plafond: 1 }, 'plafond_illisible'], [{ cle: '' }, { cle: 'cle-inventee' }, 'cle_ia_absente']]) {
