@@ -263,6 +263,7 @@ export async function installerFausseBase(page, { ancienne = true, tables = DONN
           else if (op === 'gt') lignes = lignes.filter((l) => Number(l[cle]) > Number(v));
           else if (op === 'in') { const liste = JSON.parse(`[${v.slice(1, -1)}]`); lignes = lignes.filter((l) => liste.includes(l[cle])); }
         }
+        if (u.searchParams.get('order') === 'date_depart.asc') lignes = [...lignes].sort((a, b) => String(a.date_depart).localeCompare(String(b.date_depart))); // la plus ancienne date des carnets
         const debut = Number(u.searchParams.get('offset') ?? 0); const taille = Number(u.searchParams.get('limit') ?? 1000);
         const page = lignes.slice(debut, debut + taille);
         return rep(200, page, { 'Content-Range': `${page.length ? debut : '*'}-${debut + page.length - 1}/${lignes.length}` });

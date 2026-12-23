@@ -1,11 +1,12 @@
 // Machine à calculer les hausses, étapes 5 et 6 : « Coût de la hausse depuis le 01/01/.. » des listes Fournisseurs et Articles (logique pure). Exemples inventés, années relatives à l'année en cours.
 //  CL1 la case d'un fournisseur ; CL2 celle d'un article (chaque raison) ; CL3 celle d'un article interne (somme, moyenne pondérée) ; CL4 l'écriture ; CL5 les colonnes et les tris ;
-//  CL6 les lectures (absente, panne, trop longue) ; CL7 « Avoir envisageable » (même chiffre que le message) ; CL8 les vues enregistrées avec un ancien tri.
+//  CL6 les lectures (absente, panne, trop longue) ; CL7 la source de « Avoir envisageable » et celle du coût récent ; CL8 les vues enregistrées avec un ancien tri ; CL9 seules les dates affichées sont lues.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as L from '../js/modules/achatscommun/cout-hausses-liste.js';
-import { lireCoutsArticles, lireCoutsFournisseurs } from '../js/modules/achatscommun/cout-hausses-liste-donnees.js';
-import { avoirDeListe, lireAvoirsListe } from '../js/modules/achatscommun/negociation-avoir-liste.js';
+import { lireAnneesCouts, lireCoutsArticles, lireCoutsFournisseurs } from '../js/modules/achatscommun/cout-hausses-liste-donnees.js';
+import { avoirDeListe, lireAvoirsListe } from '../js/modules/achatscommun/negociation-fournisseur-avoir.js';
+import { decisionsDesArticles, lireCarnetsOuverts } from '../js/modules/achatscommun/negociation-carnets-ouverts.js';
 import { totauxEnCours } from '../js/modules/achatscommun/negociation-carnets-ecran.js';
 import { etatValide as valideFournisseurs, VUES_FOURNISSEURS } from '../js/modules/achatsfournisseurs/vues.js';
 import { etatValide as valideArticles } from '../js/modules/achatsarticles/vue-negociations.js';
@@ -69,29 +70,55 @@ test('CL6 lectures : filtre « annuel » pour les articles ; base sans les carne
   const demandes = [];
   const client = (r) => ({ lire: async (vue, o) => { demandes.push([vue, o.filtres]); if (r instanceof Error) throw r; return r; } });
   assert.deepEqual(await lireCoutsFournisseurs(client({ lignes: [four('f', AN, '1', '1')], tronque: false })), ok(four('f', AN, '1', '1')));
-  await lireCoutsArticles(client({ lignes: [], tronque: false }));
-  assert.deepEqual(demandes, [['v_carnets_hausses_fournisseurs', undefined], ['v_carnets_hausses', [['sorte', 'eq', 'annuel']]]]);
-  assert.equal((await lireCoutsArticles(client({ lignes: [art('a', AN, 'calcule')], tronque: true }))).lecture, 'trop');
-  assert.equal((await lireCoutsArticles(client(Object.assign(new Error('x'), { statut: 404 })))).lecture, 'absente');
-  assert.equal((await lireCoutsArticles(client(new Error('réseau')))).lecture, 'panne');
+  await lireCoutsArticles([AN], client({ lignes: [], tronque: false }));
+  assert.deepEqual(demandes, [['v_carnets_hausses_fournisseurs', undefined], ['v_carnets_hausses', [['sorte', 'eq', 'annuel'], ['date_depart', 'eq', debut(AN)]]]]);
+  assert.equal((await lireCoutsArticles([AN], client({ lignes: [art('a', AN, 'calcule')], tronque: true }))).lecture, 'trop');
+  assert.equal((await lireCoutsArticles([AN], client(Object.assign(new Error('x'), { statut: 404 })))).lecture, 'absente');
+  assert.equal((await lireCoutsArticles([AN], client(new Error('réseau')))).lecture, 'panne');
   assert.equal(L.coutFournisseur(undefined, 'f', AN).etat, 'lecture');
   for (const lecture of ['absente', 'panne', 'trop']) { const c = L.coutFournisseur({ lecture, lignes: [] }, 'f', AN); assert.equal(c.etat, 'manque'); assert.ok(c.raison.length > 20, lecture); }
 });
 
-test('CL7 « Avoir envisageable » : la somme des carnets des négociations ouvertes, le même chiffre que l’écran et le message ; un avoir négatif n’enlève rien ; sans carnet : la raison M6', async () => {
-  const neg = (decision_id, article_fournisseur_id, total_euros, etat = 'calcule') => ({ decision_id, article_fournisseur_id, carnet_id: etat === 'sans_carnet' ? null : `c-${decision_id}`, etat, date_reference: debut(AN), unite_normalisee: 'u', reference_date: null, total_euros, nb_hors_unite: 0 });
-  let demande;
-  const lus = await lireAvoirsListe({ lire: async (vue, o) => { demande = [vue, o.filtres]; return { lignes: [neg('d1', 'a', '100'), neg('d2', 'b', '-40'), neg('d3', 'c', null, 'sans_carnet')], tronque: false }; } });
-  assert.deepEqual(demande, ['v_carnets_negociations', [['date_arret', 'is', null]]]);
-  const r = avoirDeListe(['a', 'b', 'c'], lus, 'aucune');
-  assert.deepEqual([r.total, sain(r.texte), r.nbSans], [100, '100,00 €', 1]);
-  assert.equal(r.total, totauxEnCours(lus, ['d1', 'd2', 'd3']).montant.valeur);
-  assert.equal(avoirDeListe(['b'], lus, '').texte, 'Pas d’avoir demandé');
-  assert.deepEqual([avoirDeListe(['c'], lus, '').total, avoirDeListe(['c'], lus, '').pourquoi], [null, 'Négociation ouverte avant le nouveau calcul : pas de carnet.']);
-  assert.equal(avoirDeListe([], lus, 'aucune').pourquoi, 'aucune');
-  assert.match(avoirDeListe(['nouveau'], lus, '').pourquoi, /actualise la page/);
-  const panne = await lireAvoirsListe({ lire: async () => { throw new Error('réseau'); } });
-  assert.equal(avoirDeListe(['a'], panne, '').total, null);
+test('CL7 « Avoir envisageable » garde sa source (v_avoirs_envisageables, rang 1) ; « Coût de la hausse récente » lit les carnets ouverts, le même chiffre que l’écran et le message', async () => {
+  const demandes = [];
+  const base = { v_avoirs_envisageables: [{ decision_id: 'd1', article_fournisseur_id: 'a', total: '130', nb_factures: 2, raison: null, rang: 1 }],
+    v_carnets_negociations: [['d1', 'a', '100'], ['d2', 'b', '-40'], ['d3', 'c', null]].map(([decision_id, article_fournisseur_id, total_euros]) => ({ decision_id, article_fournisseur_id, carnet_id: total_euros === null ? null : `c-${decision_id}`,
+      etat: total_euros === null ? 'sans_carnet' : 'calcule', date_reference: debut(AN), unite_normalisee: 'u', reference_date: null, total_euros, nb_hors_unite: 0 })) };
+  const client = { lire: async (vue, o) => { demandes.push([vue, o.filtres]); return { lignes: base[vue], tronque: false }; } };
+  assert.equal(avoirDeListe(['a'], await lireAvoirsListe(client), 'aucune').total, 130);
+  const lus = await lireCarnetsOuverts(client);
+  assert.deepEqual(demandes, [['v_avoirs_envisageables', [['rang', 'eq', 1]]], ['v_carnets_negociations', [['date_arret', 'is', null]]]]);
+  const r = totauxEnCours(lus, decisionsDesArticles(['a', 'b', 'c'], lus)).montant;
+  assert.deepEqual([r.valeur, sain(r.texte), r.sans], [100, '100,00 €', 1]);
+  assert.deepEqual(decisionsDesArticles(['nouveau'], lus), ['article:nouveau']);
+  assert.equal((await lireCarnetsOuverts({ lire: async () => { throw new Error('réseau'); } })).lecture, 'panne');
+});
+
+test('CL9 articles : seules les dates demandées sont lues, une lecture par date ; au-delà du plafond avec toutes les dates, les dates affichées restent lues ; une date pas encore lue est « en lecture »', async () => {
+  const PLAFOND = 20000, demandes = [];
+  // 8 000 articles × 5 dates = 40 000 carnets : une lecture sans filtre de date serait coupée.
+  const client = { lire: async (vue, o) => {
+    demandes.push(o.filtres);
+    const date = o.filtres.find((f) => f[0] === 'date_depart')?.[2];
+    const annees = [4, 3, 2, 1, 0].map((n) => AN - n).filter((a) => !date || debut(a) === date);
+    const toutes = Array.from({ length: 8000 * annees.length }, (_, i) => art(`a${i % 8000}`, annees[Math.floor(i / 8000)], 'calcule', { total_euros: '100' }));
+    const max = (o.tailleLot ?? 1000) * (o.pagesMax ?? 20);
+    return { lignes: toutes.slice(0, max), tronque: toutes.length > max };
+  } };
+  assert.equal((await client.lire('', { filtres: [] })).lignes.length, PLAFOND);
+  demandes.length = 0;
+  const lus = await lireCoutsArticles([AN, AN - 1], client);
+  assert.deepEqual(demandes, [AN, AN - 1].map((a) => [['sorte', 'eq', 'annuel'], ['date_depart', 'eq', debut(a)]]));
+  assert.deepEqual([lus.lecture, lus.lignes.length, lus.lues], ['ok', 16000, [AN, AN - 1]]);
+  assert.equal(L.coutArticle(lus, 'a7999', AN - 1).euros, 100);
+  assert.equal(L.coutArticle(lus, 'a7999', AN - 3).etat, 'lecture');
+  assert.deepEqual(await lireAnneesCouts(client), [0, 1, 2, 3, 4].map((n) => AN - n));
+  assert.deepEqual(L.anneesDesCouts({ ...lus, annees: await lireAnneesCouts(client) }), [0, 1, 2, 3, 4].map((n) => AN - n));
+  // L'export lit les autres dates : complété, ou la raison si elles ne se lisent pas.
+  assert.deepEqual(L.anneesManquantes(lus, [AN, AN - 3]), [AN - 3]);
+  assert.equal(L.coutArticle(L.avecAutresDates(lus, await lireCoutsArticles([AN - 3], client)), 'a1', AN - 3).euros, 100);
+  const rate = L.avecAutresDates(lus, null);
+  assert.equal(L.coutArticle(rate, 'a1', AN - 3).etat, 'manque'); assert.match(L.coutArticle(rate, 'a1', AN - 3).raison, /pas pu être lu/); assert.equal(L.coutArticle(rate, 'a1', AN).euros, 100);
 });
 
 test('CL8 « Mes vues » : une vue enregistrée avec un ancien tri ou un ancien filtre reste lisible ; un tri inventé la grise toujours', () => {

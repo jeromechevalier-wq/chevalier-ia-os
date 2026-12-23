@@ -39,13 +39,13 @@ test('CRE-5 un article seul suit la même règle ; un avoir négatif n’enlève
 });
 test('CRE-6 le suivi : une lecture par source, les anciens montants restent pour les mêmes articles, « Réessayer » les efface, une panne ne lève rien', async () => {
   const demandes = []; let rate = false;
-  const s = suiviADecider({ lire: async (ids) => { demandes.push(ids); if (rate) throw new Error('x'); return annuels({ a1: 10 }); }, surLu: () => {} });
+  const s = suiviADecider({ lire: async (ids) => { demandes.push(ids); if (rate) throw new Error('x'); return annuels({ a1: 10 }); }, lireOuverts: async () => { if (rate) throw new Error('x'); return lire(carnet('d1', 'a1', 80)); }, surLu: () => {} });
   const a = {}, b = {}, c = {};
   await s.assurer(a, ['a1']); await s.assurer(a, ['a1']);
-  assert.equal(demandes.length, 1); assert.equal(s.aJour(a), true);
+  assert.equal(demandes.length, 1); assert.equal(s.aJour(a), true); assert.equal(s.ouverts().parDecision.size, 1);
   const p = s.assurer(b, ['a1']); assert.equal(s.lus().lecture, 'ok'); await p;
-  const q = s.assurer(c, ['a1', 'a2']); assert.equal(s.lus(), undefined); await q; // un article nouveau : on ne montre pas un total incomplet
-  rate = true; s.oublier(); assert.equal(s.lus(), undefined); await s.assurer(c, ['a1']); assert.equal(s.lus().lecture, 'panne');
+  const q = s.assurer(c, ['a1', 'a2']); assert.deepEqual([s.lus(), s.ouverts()], [undefined, undefined]); await q; // un article nouveau : on ne montre pas un total incomplet
+  rate = true; s.oublier(); assert.equal(s.lus(), undefined); await s.assurer(c, ['a1']); assert.deepEqual([s.lus().lecture, s.ouverts().lecture], ['panne', 'panne']);
 });
 test('CRE-7 la bulle ne promet pas le prix validé (tâche à part) et dit la vraie date de départ', () => {
   for (const t of [TEXTES_COUT_RECENT.info, TEXTES_COUT_RECENT.infoArticle]) { assert.doesNotMatch(t, /valid/); assert.ok(t.includes(`01/01/${String(ANNEE_COUT).slice(2)}`)); }

@@ -73,8 +73,10 @@ async function poserBase(page, mode = 'ok') {
         if (vue === 'v_hausses_a_traiter') return m === 'panne-a-decider' ? panne() : liste(hausses.map(([article_fournisseur_id]) => ({ article_fournisseur_id })));
         if (vue === 'v_hausses_etat') return liste(hausses.map(([article_fournisseur_id]) => ({ article_fournisseur_id, en_hausse: true, a_traiter: true })));
         if (vue === 'articles_fournisseur') return liste(hausses.map(([id, fournisseur_id]) => ({ id, fournisseur_id })));
-        // « Avoir envisageable » (carnets des négociations) : d1 se calcule, d2 n'a pas de carnet, d3 se calcule. Mode « sans-avoir » : base sans la vue.
-        if (vue === 'v_carnets_negociations' && m !== 'sans-avoir') return liste(avoirs);
+        // « Avoir envisageable » (066), rang 1 : d1 se calcule, d2 n'a pas de prix d'avant, d3 se calcule. Mode « sans-avoir » : base sans la vue.
+        if (vue === 'v_avoirs_envisageables' && m !== 'sans-avoir') return liste([['d1', 'a1', 'f-a', 280, null], ['d2', 'a2', 'f-a', null, 'sans_reference'], ['d3', 'a3', 'f-b', 100, null]]
+          .map(([decision_id, article_fournisseur_id, fournisseur_id, total, raison]) => ({ decision_id, article_fournisseur_id, fournisseur_id, total, raison, nb_factures: total ? 2 : null, rang: 1 })));
+        if (vue === 'v_carnets_negociations') return liste(avoirs); // « Coût de la hausse récente »
         if (vue === 'v_journal_negociation') return m === 'sans-journal' ? panne() : liste(journal);
         return rep(404, { code: 'relation_inconnue', message: 'relation inconnue' });
       },
@@ -596,9 +598,9 @@ test('AVL-3 « Avoir envisageable » dans « Négociations » : total du fournis
   await expect.poll(() => entetes(page)).toEqual(TOUTES_COLONNES);
   await entree(page, MENU_NEG).click();
   await montrerAvoir(page);
-  await expect(caseAvoir(page, 'f-a').locator('[data-role="avoir-montant"]')).toHaveText(/^280,00\s€$/);
+  await expect(caseAvoir(page, 'f-a').locator('[data-role="avoir-montant"]')).toHaveText(/^280\s€$/);
   await expect(caseAvoir(page, 'f-a').locator('[data-role="avoir-sans-calcul"]')).toHaveText('1 article sans calcul');
-  await expect(caseAvoir(page, 'f-b')).toHaveText(/^100,00\s€$/);
+  await expect(caseAvoir(page, 'f-b')).toHaveText(/^100\s€$/);
   await expect(bulle(caseAvoir(page, 'f-d'))).toHaveText('Rien à calculer : aucune décision de négocier n’a été prise.');
   await capturer(page, 'AVL-3-fournisseurs');
   await page.locator('table.tableau-fournisseurs [data-tri="avoir"]').click();
@@ -612,11 +614,11 @@ test('AVL-4 base sans le calcul : « – ⓘ », et l’export le dit', async ({
   await poserFauxPreferences(page);
   await ouvrir(page, MENU_NEG);
   await montrerAvoir(page);
-  await expect(bulle(caseAvoir(page, 'f-b'))).toHaveText('Le coût des hausses n\'est pas encore installé dans la base de cette maison.');
+  await expect(bulle(caseAvoir(page, 'f-b'))).toHaveText('Ce calcul n’est pas encore disponible dans cet espace.');
   await capturer(page, 'AVL-4-sans-calcul');
   await page.locator('[data-action="exporter-fournisseurs"]').click();
   const [fichier] = await Promise.all([page.waitForEvent('download'), page.locator('.menu-pop .menu-pop-entree', { hasText: 'Exporter la liste' }).click()]);
-  expect((await readFile(await fichier.path())).toString('utf8')).toContain('Avoir envisageable : Le coût des hausses n\'est pas encore installé dans la base de cette maison.');
+  expect((await readFile(await fichier.path())).toString('utf8')).toContain('Avoir envisageable : Ce calcul n’est pas encore disponible dans cet espace.');
 });
 
 // Bug du 09/12/2026 : « Négociations » (entrée du menu) est une page hors famille, elle n'a AUCUNE barre d'onglets.

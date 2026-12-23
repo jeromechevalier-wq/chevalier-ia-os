@@ -5,9 +5,8 @@
 import { STATUTS_FOURNISSEUR, STATUTS_EN_COURS, LIBELLES_STATUT } from '../achatscommun/statuts-fournisseurs.js';
 import { BULLE_SANS_NOUVELLES_ILLISIBLE } from '../achatscommun/negociations.js';
 import { libelleAchete } from '../achatscommun/periode.js';
-import { TEXTES_AVOIR } from '../achatscommun/negociation-fournisseur-avoir.js';
+import { TEXTES_AVOIR, avoirDeListe } from '../achatscommun/negociation-fournisseur-avoir.js';
 import { TEXTES_COUT_RECENT, coutRecentArticle, exportCoutRecent } from '../achatscommun/negociation-cout-recent.js';
-import { avoirDeListe } from '../achatscommun/negociation-avoir-liste.js';
 import { ANNEE_COUT, COUTS_PAR_DEFAUT, CRITERES_TRI_COUT, anneeDeCout, colonneCout, estCout, triRetire } from '../achatscommun/cout-hausses-liste.js';
 import { CRITERES_TRI_ARTICLES, trierArticles } from './logique.js';
 
@@ -27,7 +26,7 @@ export const COLONNES_ARTICLES = [
   { id: 'negociation', libelle: 'État de la négociation', tri: 'statut' },
   { id: 'nouvelles', libelle: 'Sans nouvelles depuis', tri: 'nouvelles' },
   { id: 'recent', libelle: TEXTES_COUT_RECENT.libelle, tri: 'recent', classe: 'col-montant', surDemande: true }, // ce qui n'est pas réglé (nom validé le 23/12/2026) : à cocher dans « Colonnes »
-  { id: 'avoir', libelle: 'Avoir envisageable', tri: 'avoir', classe: 'col-montant', surDemande: true }, // lu dans les carnets de la base (137) seulement quand la colonne, le tri ou l'export en ont besoin
+  { id: 'avoir', libelle: 'Avoir envisageable', tri: 'avoir', classe: 'col-montant', surDemande: true }, // lu dans la base (v_avoirs_envisageables) seulement quand la colonne, le tri ou l'export en ont besoin
 ];
 export const VUES_ARTICLES = Object.freeze([
   Object.freeze({ id: VUE_TOUS, nom: 'Articles', colonnes: Object.freeze(['article', 'fournisseur', 'prix', 'achete', 'poids', ...COUTS_PAR_DEFAUT, 'rapprochement']) }),
@@ -102,9 +101,9 @@ export function celluleExportAvoir(statuts, avoirs, x) {
 }
 
 /** « Coût de la hausse récente » d'un article : à décider, à négocier ou en négociation seulement. `statuts` doit être la Map lue. */
-export const recentArticle = (statuts, avoirs, annuels, x) => coutRecentArticle(x.article.id, de(statuts, x)?.statut ?? null, avoirs, annuels);
+export const recentArticle = (statuts, ouverts, annuels, x) => coutRecentArticle(x.article.id, de(statuts, x)?.statut ?? null, ouverts, annuels);
 /** Les deux cases de l'export : { valeur, remarque }. */
-export const celluleExportRecent = (statuts, avoirs, annuels, x) => (statuts instanceof Map ? exportCoutRecent(recentArticle(statuts, avoirs, annuels, x)) : { valeur: null, remarque: 'Négociations non lues' });
+export const celluleExportRecent = (statuts, ouverts, annuels, x) => (statuts instanceof Map ? exportCoutRecent(recentArticle(statuts, ouverts, annuels, x)) : { valeur: null, remarque: 'Négociations non lues' });
 
 /** Tri : le coût des hausses (`valeurCout(x, annee)`), « Avoir envisageable », « Sans nouvelles depuis » et « État » ici (sans valeur : toujours en dernier), le reste comme avant. */
 export function trierAvecNegociation(liste, tri, statuts, valeurCout = () => null, valeurAvoir = () => null, valeurRecent = () => null) {

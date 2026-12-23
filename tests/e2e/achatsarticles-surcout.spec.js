@@ -195,10 +195,16 @@ test('SU11 une date plus ancienne calculée dans la base s’ajoute au menu « C
   await ouvrir(page, { tables: t });
   await montantVisible(page, 'a2');
   await expect(entete(page, AN - 2)).toHaveCount(0);
+  // Seules les dates affichées sont lues ; le fichier exporté porte quand même la date cachée.
+  const lues = () => page.evaluate(() => window.__base.etat.lectures.filter((x) => x === 'v_carnets_hausses').length);
+  expect(await lues()).toBe(3);
+  const [fichier] = await Promise.all([page.waitForEvent('download'), page.locator('[data-action="exporter-articles"]').click()]);
+  expect(await readFile(await fichier.path(), 'utf8')).toMatch(/Planche sapin 27x200;[^\r\n]*;250;10;520;21;900;30;/);
   await page.locator('[data-action="colonnes"]').click();
   await page.getByRole('dialog').locator(`input[data-colonne="${colonneCout(AN - 2)}"]`).check();
   await capturer(page, info, '11-menu-colonnes');
   await page.getByRole('dialog').getByRole('button', { name: 'Appliquer' }).click();
   await expect(entete(page, AN - 2)).toBeVisible();
+  await expect(caseCout(page, 'a2', AN - 2).locator('[data-role="cout-montant"]')).toBeVisible(); // lue quand on la coche
   expect(await texteCase(caseCout(page, 'a2', AN - 2))).toBe('900 € · +30 %');
 });

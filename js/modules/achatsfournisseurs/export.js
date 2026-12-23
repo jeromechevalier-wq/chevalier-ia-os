@@ -6,8 +6,8 @@ import { lireFournisseurs, lireFacturesDepense, lireNegociationsFournisseurs, li
 import { fichierNegociationsDetail } from '../achatscommun/negociations-lignes.js';
 import { totauxDepenses, valeurTotal } from './logique.js';
 import { lireCoutsFournisseurs } from '../achatscommun/cout-hausses-liste-donnees.js';
-import { TEXTES_AVOIR } from '../achatscommun/negociation-fournisseur-avoir.js';
-import { lireAvoirsListe, avoirDeListe } from '../achatscommun/negociation-avoir-liste.js';
+import { TEXTES_AVOIR, lireAvoirsListe, avoirDeListe } from '../achatscommun/negociation-fournisseur-avoir.js';
+import { lireCarnetsOuverts } from '../achatscommun/negociation-carnets-ouverts.js';
 import { coutRecent, lireAnnuelsListe } from '../achatscommun/negociation-cout-recent.js';
 
 /** Télécharge un texte comme fichier CSV (aucun envoi : le fichier est fabriqué dans le navigateur). */
@@ -47,7 +47,7 @@ export async function exporterDetailNegociations({ lire = lireDetailNegociations
 
 /** Lit tous les fournisseurs et fabrique le fichier de sauvegarde, sans le télécharger : { nom, contenu, message, nombre }. Lève l'erreur de lecture.
  *  Sert au bouton ci-dessous ET à la sauvegarde complète des achats (.zip) : même contenu, mêmes colonnes, jamais de coordonnées bancaires. */
-export async function fichierFournisseurs({ lire = lireFournisseurs, lireCouts = lireCoutsFournisseurs, lireDepenses = lireFacturesDepense, lireNegociations = () => lireNegociationsFournisseurs(null, { frais: true }), lireAvoirs = lireAvoirsListe, lireAnnuels = lireAnnuelsListe } = {}) {
+export async function fichierFournisseurs({ lire = lireFournisseurs, lireCouts = lireCoutsFournisseurs, lireDepenses = lireFacturesDepense, lireNegociations = () => lireNegociationsFournisseurs(null, { frais: true }), lireAvoirs = lireAvoirsListe, lireOuverts = lireCarnetsOuverts, lireAnnuels = lireAnnuelsListe } = {}) {
   const { file, fournisseurs: fiches, message, nomsCourts = null } = await lire();
   const fournisseurs = fournisseursDepuis(lignesIban(file), fiches, nomsCourts);
   // Le coût des hausses part avec la sauvegarde, lu À PART : un échec ne fait jamais échouer la sauvegarde, « Remarque » le dit.
@@ -64,10 +64,11 @@ export async function fichierFournisseurs({ lire = lireFournisseurs, lireCouts =
     let avoirs;
     try { avoirs = await lireAvoirs(); } catch { avoirs = { lecture: 'panne' }; }
     const lignes = negociations.lignes;
-    // « Coût de la hausse récente » : les hausses à décider lues à part aussi, jamais bloquant.
-    let annuels;
+    // « Coût de la hausse récente » : les carnets ouverts et les hausses à décider, lus à part aussi, jamais bloquants.
+    let annuels, ouverts;
+    try { ouverts = await lireOuverts(); } catch { ouverts = { lecture: 'panne' }; }
     try { annuels = await lireAnnuels([...lignes.values()].flatMap((l) => (l.statuts?.a_decider ?? []).map((a) => a.id))); } catch { annuels = { lecture: 'panne' }; }
-    negociations.recentDe = (x) => coutRecent(lignes.get(String(x.fournisseurId)), avoirs, annuels);
+    negociations.recentDe = (x) => coutRecent(lignes.get(String(x.fournisseurId)), ouverts, annuels);
     negociations.avoirDe = (x) => {
       const s = lignes.get(String(x.fournisseurId))?.statuts;
       return avoirDeListe([...(s?.a_negocier ?? []), ...(s?.en_negociation ?? [])].map((a) => a.id), avoirs, TEXTES_AVOIR.sansNegociationFournisseur);
