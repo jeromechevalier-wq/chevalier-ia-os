@@ -1,4 +1,4 @@
--- 181 : L'ÉTAPE « COMPTES » ET LE CARNET À UN SEUL ÉTAGE. Données INVENTÉES seulement, exemples à 100 €. Critères CO-B1 à CO-B12. Aides reprises des tests 177 et 178.
+-- 181 : L'ÉTAPE « COMPTES » ET LE CARNET À UN SEUL ÉTAGE. Données INVENTÉES seulement, exemples à 100 €. Critères CO-B1 à CO-B14. Aides reprises des tests 177 et 178.
 -- Chaque geste est un ordre séparé quand la date compte (now() est la même dans un bloc). Ces tests ne font PAS partie de la coche GitHub « Tests ».
 \ir aides.inc
 set lock_timeout = '20s';
@@ -7,6 +7,7 @@ reset role;
 select pg_temp.entrer('espace-a', 'alice@exemple.test');
 \ir ../migrations/007_droits_et_registre.sql
 \ir ../migrations/100_affectations_achats.sql
+\ir ../migrations/141_relecture_code_ligne_touchee.sql
 \ir ../migrations/177_memoire_choix_ia.sql
 \ir ../migrations/178_etoile_par_lien.sql
 \ir ../migrations/181_comptes_achats.sql
@@ -255,6 +256,63 @@ select pg_temp.fa('V3', 'A', array['Gravier'], array['G-1']);
 select pg_temp.egal(concat_ws(' / ', pg_temp.co('V1', 1), pg_temp.co('V3')), 'valide 699999 / a_choisir aucun', 'CO-B10');
 select pg_temp.egal(pg_temp.choisir('V3', 1, '601000') || ' ' || pg_temp.carnet('Gravier'), 'ecrit 601000 manuel 0', 'CO-B10 : le lien se remplace');
 
+-- ------------------------------------------------------------------ CO-B13 : L'AUTOMATIQUE NE REVIENT JAMAIS sur ce qu'une personne a répondu pour « Toute la facture »
+select pg_temp.fa('N0', 'A', array['Parpaing', 'Treillis'], array['PA-1', 'TR-1']);
+select pg_temp.choisir('N0', 1, '601000'), pg_temp.choisir('N0', 2, '606300');
+select public.regler_mode_compte(v.id, 'auto', 'manuel') from public.v_carnet_comptes v where v.designation in ('Parpaing', 'Treillis');
+select pg_temp.fa('N1', 'A', array['Parpaing', 'Treillis'], array['PA-1', 'TR-1']);
+select pg_temp.fa('N2', 'A', array['Parpaing', 'Parpaing'], array['PA-1', 'PA-1']);
+select pg_temp.fa('N3', 'A', array['Parpaing', 'Treillis'], array['PA-1', 'TR-1']);
+select pg_temp.choisir('N1', null, '606400'), pg_temp.choisir('N2', null, '606400');
+select pg_temp.egal(pg_temp.passe(), '2/1/0', 'CO-B13 : seule N3, où personne n''a répondu, reçoit ses comptes');
+select pg_temp.egal((select count(*)::int from public.comptes_factures c where c.facture_id in (pg_temp.id('N1'), pg_temp.id('N2')) and c.origine = 'automatique'), 0, 'CO-B13 : rien de posé par-dessus la personne');
+select pg_temp.egal(concat_ws(' / ', pg_temp.co('N1'), pg_temp.co('N2')), 'valide 606400 / valide 606400', 'CO-B13 : son compte reste');
+-- Une personne corrige le compte que l'automatique avait posé sur toute la facture : même protection.
+select public.regler_mode_compte(v.id, 'auto', v.mode_ia) from public.v_carnet_comptes v where v.designation = 'Parpaing' and v.mode_ia <> 'auto';
+select pg_temp.fa('N4', 'A', array['Parpaing', 'Parpaing'], array['PA-1', 'PA-1']);
+select pg_temp.egal(pg_temp.passe(), '1/1/0', 'CO-B13 : posé sur toute la facture');
+select pg_temp.choisir('N4', null, '613500');
+select public.regler_mode_compte(v.id, 'auto', v.mode_ia) from public.v_carnet_comptes v where v.designation = 'Parpaing' and v.mode_ia <> 'auto';
+select pg_temp.egal(pg_temp.passe() || ' ' || pg_temp.co('N4'), '0/0/0 valide 613500', 'CO-B13 : corrigé par une personne : laissé');
+
+-- ------------------------------------------------------------------ CO-B14 : LA RELECTURE PAR LE CODE (141) garde la ligne dont une personne a choisi (ou vidé) le compte
+-- relire(facture) : le scan relu puis relecture_code_remplacer_lignes, sous le rôle de lecture ; chaque ligne relue « 2 à 50 € » (même montant). Rend « archivées position:raison… ».
+create or replace function pg_temp.relire(p_f text) returns text language plpgsql as $$
+declare v_f uuid := pg_temp.id(p_f); s record; v_l jsonb; r jsonb; v_role text := current_user; v_d text;
+begin
+  select * into s from public.scan_affiche_facture(v_f);
+  select jsonb_agg(jsonb_build_object('reference_fournisseur', l.reference_fournisseur, 'designation', l.designation, 'quantite', 2, 'unite', 'sac', 'prix_unitaire_ht', 50, 'montant_ht', 100, 'taux_tva', 20) order by l."position")
+    into v_l from public.lignes_facture_lues l where l.facture_id = v_f and l.archive_le is null;
+  perform pg_temp.devant('espace-a', 'robot:lecture', 'robot:lecture');
+  set role robot_lecture;
+  begin
+    insert into public.factures_scans (source_nom, source_ref, facture_id, fichier_path, fournisseur, numero, date_facture, montant_ht, montant_tva, montant_ttc, type_document, extraction)
+    values ('relecture:facture', v_f || '/' || s.id, v_f, s.fichier_path, s.fournisseur, s.numero, s.date_facture, s.montant_ht, s.montant_tva, s.montant_ttc, s.type_document, s.extraction);
+    r := public.relecture_code_remplacer_lignes(v_f, v_l, 'robot:lecture');
+  exception when others then
+    get stacked diagnostics v_d = pg_exception_detail;
+    v_d := 'refus ' || coalesce(nullif(v_d, ''), sqlstate || ' ' || sqlerrm);
+  end;
+  execute format('set role %I', v_role);
+  perform pg_temp.devant('espace-a', 'alice@exemple.test');
+  return coalesce(v_d, concat_ws(' ', r ->> 'archivees', (select string_agg((g ->> 'position') || ':' || (g ->> 'raison'), ' ' order by g ->> 'position') from jsonb_array_elements(r -> 'gardees') g)));
+end $$;
+reset role;
+grant execute on function pg_temp.relire(text) to public;
+set role porte;
+select pg_temp.fa('R1', 'A', array['Brique', 'Tuyau', 'Colle'], array['BR-1', 'TU-1', 'CO-1']);
+select pg_temp.choisir('R1', 2, '606300');
+create temp table ligne_r1 as select pg_temp.lig('R1', 2) as id;
+select pg_temp.egal(pg_temp.relire('R1'), '2 2:compte', 'CO-B14 : les lignes 1 et 3 sont remplacées, la 2 est gardée');
+select pg_temp.egal((select r.id = pg_temp.lig('R1', 2) from ligne_r1 r)::text || ' ' || pg_temp.co('R1', 2), 'true valide 606300', 'CO-B14 : la même ligne, avec son compte');
+select pg_temp.fa('R2', 'A', array['Brique', 'Tuyau', 'Colle'], array['BR-1', 'TU-1', 'CO-1']);
+select pg_temp.choisir('R2', 1, '606400'), pg_temp.choisir('R2', 3, '606400');
+select pg_temp.choisir('R2', 1, 'vide'), pg_temp.choisir('R2', 3, 'comme');
+select pg_temp.egal(public.facture_a_lignes_affectees(pg_temp.id('R2')), true, 'CO-B14 : une ligne vidée par une personne retient aussi la relecture ordinaire');
+select pg_temp.egal(pg_temp.relire('R2'), '2 1:compte', 'CO-B14 : vidée : gardée ; « comme toute la facture » : ne retient rien');
+-- Un compte posé par l'automatique ne retient pas la ligne : il se reposera tout seul.
+select pg_temp.egal(pg_temp.relire('N3'), '2', 'CO-B14 : posé par l''automatique : les deux lignes sont remplacées');
+
 -- ------------------------------------------------------------------ CO-B11 : l'autre espace ne voit rien ; n8n et les robots n'ont rien
 select pg_temp.devant('espace-b', 'bob@exemple.test');
 select pg_temp.egal((select count(*)::int from public.v_comptes_comptables) + (select count(*)::int from public.v_carnet_comptes) + (select count(*)::int from public.v_comptes_montants m where m.compte_id is not null), 0, 'CO-B11');
@@ -268,6 +326,7 @@ create temp table reste as select (select count(*) from public.comptes_factures)
 select pg_temp.entrer('espace-a', 'migration');
 \ir ../scripts/181-revenir.sql
 \ir ../scripts/181-revenir.sql
+select pg_temp.egal(strpos(pg_get_functiondef('public.ligne_lue_touchee(uuid)'::regprocedure), 'comptes_factures') + strpos(pg_get_functiondef('public.facture_a_lignes_affectees(uuid)'::regprocedure), 'comptes_factures'), 0, 'CO-B12 : les deux gardes de la relecture au texte d''avant');
 select pg_temp.egal(has_table_privilege('porte', 'public.v_comptes_facture', 'select') or has_function_privilege('porte', 'public.valider_comptes_auto(integer)', 'execute'), false, 'CO-B12 : fermé');
 select pg_temp.entrer('espace-a', 'migration');
 \ir ../migrations/181_comptes_achats.sql

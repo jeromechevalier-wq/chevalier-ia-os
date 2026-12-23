@@ -1,5 +1,5 @@
 -- 181 : L'ÉTAPE « COMPTES » D'UNE FACTURE D'ACHAT, ET LE CARNET QUI PROPOSE LES COMPTES (maquette « Comptes » et réponses du propriétaire du 23/12/2026).
--- PAS ENCORE INSTALLÉE. À installer APRÈS 036, 100, 145, 177 et 178 (garde en tête) : sauvegarde, répétition à blanc, UNE transaction (psql -X -1 -v ON_ERROR_STOP=1,
+-- PAS ENCORE INSTALLÉE. À installer APRÈS 036, 100, 141, 145, 177 et 178 (garde en tête) : sauvegarde, répétition à blanc, UNE transaction (psql -X -1 -v ON_ERROR_STOP=1,
 -- set local lock_timeout = '5s'), comptages avant et après (factures_identite, lignes_facture_lues, affectations_achats inchangées). Le code marche sans elle. Rejouable.
 -- Modifie des données existantes : NON (quatre tables neuves). Aucune fonction « security definer ». AUCUN APPEL À UNE IA : le carnet est appris des choix des personnes.
 --
@@ -23,17 +23,20 @@
 --   « sans IA » ne bouge pas.
 --
 -- L'ÉTOILE (une par lien, partagée par tout l'espace) : manuel (départ), sans_ia, auto. AUTOMATIQUE : valider_comptes_auto(), appelée par la routine de lecture sous la voie « robot:regles »,
---   pose le compte du carnet sur les factures ARRIVÉES APRÈS ce réglage, seulement là où personne n'a jamais répondu. Elle n'apprend rien et ne compte rien.
+--   pose le compte du carnet sur les factures ARRIVÉES APRÈS ce réglage, seulement là où personne n'a jamais répondu. Une personne a répondu pour « Toute la facture » (un compte, ou vidé) :
+--   le robot ne touche plus à cette facture, lignes comprises (le compte d'une ligne prime : il annulerait ce choix). Elle n'apprend rien et ne compte rien.
 --
--- LA RELECTURE NE FAIT RIEN PERDRE : facture_a_lignes_affectees (100) regarde aussi les comptes posés sur une ligne. APRÈS UN REJEU DE 100 : REJOUER 181 DANS LA MÊME TRANSACTION.
+-- LA RELECTURE NE FAIT RIEN PERDRE : facture_a_lignes_affectees (100, la relecture ordinaire) et ligne_lue_touchee (141, la relecture par le code) regardent aussi le compte qu'une personne a
+--   choisi, ou vidé, sur une ligne. APRÈS UN REJEU DE 100 OU DE 141 : REJOUER 181 DANS LA MÊME TRANSACTION.
 -- Retour arrière : scripts/181-revenir.sql (aucune ligne effacée), AVANT ceux de 178 et 177.
 
 do $$ begin perform set_config('app.utilisateur', 'migration', false); perform set_config('app.par_ou', 'migration', false); end $$;
 
 do $$ begin
   if to_regclass('public.affectations_achats') is null or to_regprocedure('public.assignations_ouvertes(uuid)') is null or to_regprocedure('public.geste_d_une_personne()') is null
-     or to_regprocedure('public.fournisseur_lu_facture(uuid)') is null or to_regprocedure('public.validations_de_suite(uuid)') is null or to_regclass('public.v_factures_test') is null then
-    raise exception '181 demande les migrations 036, 100, 145, 177 et 178';
+     or to_regprocedure('public.fournisseur_lu_facture(uuid)') is null or to_regprocedure('public.validations_de_suite(uuid)') is null or to_regclass('public.v_factures_test') is null
+     or to_regprocedure('public.ligne_lue_touchee(uuid)') is null then
+    raise exception '181 demande les migrations 036, 100, 141, 145, 177 et 178';
   end if;
 end $$;
 do $$ begin
@@ -479,7 +482,8 @@ begin
 end $$;
 
 -- ------------------------------------------------------------------ 7. L'automatique (voie et personne « robot:regles » seulement ; mêmes limites que le moteur des chantiers et des agences)
--- Factures arrivées après le réglage, ni rejetées ni archivées, contrôles passés (assignations_ouvertes), des 60 derniers jours. Un endroit où quelqu'un a déjà répondu, même vidé, est laissé.
+-- Factures arrivées après le réglage, ni rejetées ni archivées, contrôles passés (assignations_ouvertes), des 60 derniers jours. Un endroit où quelqu'un a déjà répondu, même vidé, est laissé ;
+-- une facture où une PERSONNE a répondu pour « Toute la facture » est laissée en entier (et n'est pas prise dans la limite du passage).
 -- Toute la facture d'un coup si le carnet propose le même compte partout et que toutes ces étoiles sont automatiques ; sinon ligne par ligne. Rend { cases, factures, erreurs }.
 create or replace function public.valider_comptes_auto(p_max integer default 100) returns jsonb
 language plpgsql
@@ -499,7 +503,9 @@ begin
      where exists (select 1 from public.carnet_comptes n where n.fournisseur_id = x.four and n.mode_ia = 'auto' and n.archive_le is null and n.auto_depuis <= x.cree_le)
        and case when public.statut_de_facture(x.id)::text in ('a_valider', 'acceptee') and public.assignations_ouvertes(x.id)
                 then exists (select 1 from public.comptes_de_facture(x.id) c join public.carnet_comptes n on n.id = c.lien_id
-                              where c.reponse is null and not c.confirme and c.mode_ia = 'auto' and n.auto_depuis <= x.cree_le) else false end
+                              where c.reponse is null and not c.confirme and c.mode_ia = 'auto' and n.auto_depuis <= x.cree_le)
+                 and not exists (select 1 from (select c.origine from public.comptes_factures c where c.facture_id = x.id and c.niveau = 'facture' order by c.ordre desc limit 1) d where d.origine = 'personne')
+                else false end
      order by x.cree_le desc, x.id limit greatest(1, least(coalesce(p_max, 100), 500))
   loop
     begin
@@ -516,7 +522,7 @@ begin
         union all
         select c.ligne_id, c.lien_compte_id, c."position" from c
          where c.ligne_id is not null and c.reponse is null and not c.confirme and c.en_auto and c.etat in ('propose', 'herite') and not exists (select 1 from tout)
-           and not exists (select 1 from c f where f.ligne_id is null and f.reponse = 'a_choisir')   -- une personne a vidé le compte de la facture : on n'y revient pas par ses lignes
+           and not exists (select 1 from c f where f.ligne_id is null and f.reponse is not null and f.origine = 'personne')   -- relu sous le verrou : une personne a répondu pour toute la facture
          order by 3 nulls first
       loop
         insert into public.comptes_factures (facture_id, niveau, ligne_id, reponse, compte_id, origine)
@@ -550,13 +556,37 @@ set search_path = public, pg_temp as $$
        and exists (select 1 from public.lignes_facture_lues l
                     where l.facture_id = p_facture_id and l.archive_le is null
                       and (case when x.niveau = 'ligne' then l.id = x.ligne_id else l.id = any (x.lignes_du_bon) end)))
-  or exists (   -- 181 : une ligne en cours dont une PERSONNE a choisi le compte (un compte posé par l'automatique se repose tout seul après une relecture)
+  or exists (   -- 181 : une ligne en cours dont une PERSONNE a choisi ou vidé le compte (« Comme toute la facture » ne retient rien, comme dans 100 ; un compte posé par l'automatique se repose tout seul après une relecture)
     select 1 from (select distinct on (c.ligne_id) c.ligne_id, c.reponse, c.origine from public.comptes_factures c where c.facture_id = p_facture_id and c.niveau = 'ligne' order by c.ligne_id, c.ordre desc) y
       join public.lignes_facture_lues l on l.id = y.ligne_id and l.archive_le is null
-     where y.reponse = 'compte' and y.origine = 'personne')
+     where y.reponse <> 'comme_au_dessus' and y.origine = 'personne')
 $$;
+-- La relecture par le code (corps de 141 ; un ajout marqué « 181 ») : une ligne dont une PERSONNE a choisi ou vidé le compte est gardée telle quelle, avec la raison « compte ».
+create or replace function public.ligne_lue_touchee(p_ligne_id uuid) returns text
+language sql stable
+set search_path = public, pg_temp as $$
+  select case
+    when exists (select 1 from public.lignes_facture_corrigees c where c.ligne_id = p_ligne_id and cardinality(c.champs_corriges) > 0) then 'correction'
+    when exists (select 1 from (select distinct on (a.question, a.ligne_id) a.reponse
+                                  from public.affectations_achats a
+                                 where a.niveau = 'ligne' and a.ligne_id = p_ligne_id
+                                 order by a.question, a.ligne_id, a.ordre desc) x
+                  where x.reponse <> 'comme_au_dessus') then 'reponse_ligne'
+    when exists (select 1 from (select distinct on (a.question, a.bon_numero) a.reponse, a.lignes_du_bon
+                                  from public.affectations_achats a
+                                 where a.niveau = 'bon'
+                                   and a.facture_id = (select l.facture_id from public.lignes_facture_lues l where l.id = p_ligne_id)
+                                 order by a.question, a.bon_numero, a.ordre desc) x
+                  where x.reponse <> 'comme_au_dessus' and p_ligne_id = any (x.lignes_du_bon)) then 'reponse_bon'
+    when exists (select 1 from public.decisions_hausses d where d.ligne_origine_id = p_ligne_id) then 'hausse'
+    when exists (select 1 from (select distinct on (c.ligne_id) c.reponse, c.origine from public.comptes_factures c   -- 181
+                                 where c.niveau = 'ligne' and c.ligne_id = p_ligne_id order by c.ligne_id, c.ordre desc) y
+                  where y.reponse <> 'comme_au_dessus' and y.origine = 'personne') then 'compte'
+  end
+$$;
+comment on function public.ligne_lue_touchee(uuid) is 'Relecture par le code (141, complétée par 181) : la raison pour laquelle une ligne lue porte un geste d''une personne (correction, reponse_ligne, reponse_bon, hausse, compte), ou vide. Lecture seule, droits de l''appelant.';
 
--- ------------------------------------------------------------------ 9. Les droits (à CHAQUE passage). n8n et les robots : aucun, sauf lire comptes_factures (la garde de la relecture, ci-dessus).
+-- ------------------------------------------------------------------ 9. Les droits (à CHAQUE passage). n8n et les robots : aucun, sauf lire comptes_factures (les gardes de la relecture, ci-dessus).
 revoke all on public.comptes_comptables, public.carnet_comptes, public.carnet_comptes_verdicts, public.comptes_factures, public.v_comptes_facture, public.v_comptes_comptables, public.v_carnet_comptes,
   public.v_comptes_montants from public, porte, robot_reflets, indicateurs, robot_courrier, robot_lecture;
 grant select on public.comptes_comptables, public.v_comptes_facture, public.v_comptes_comptables, public.v_carnet_comptes, public.v_comptes_montants to porte;

@@ -335,8 +335,8 @@ export function raisonEntete(scan, affiche) {
 // ------------------------------------------------------------------ B6c (migration 141) : le MÉLANGE. Une ligne touchée par une personne est gardée, les autres sont remplacées.
 /** Les précisions d'une ligne touchée qui ne se retrouve pas à coup sûr (liste fermée, dans l'ordre des six conditions ; les mêmes mots que le hint de la base). */
 export const PRECISIONS_MELANGE = Object.freeze(['nombre_de_lignes', 'montant', 'produit', 'jumelle', 'bon', 'total_apres_melange']);
-/** Les raisons d'une ligne touchée (liste fermée de ligne_lue_touchee, 141). */
-export const RAISONS_LIGNE_TOUCHEE = Object.freeze(['correction', 'reponse_ligne', 'reponse_bon', 'hausse']);
+/** Les raisons d'une ligne touchée (liste fermée de ligne_lue_touchee, 141 ; « compte » : 181). */
+export const RAISONS_LIGNE_TOUCHEE = Object.freeze(['correction', 'reponse_ligne', 'reponse_bon', 'hausse', 'compte']);
 /** Les refus de la base PENDANT l'écriture qui deviennent « gardée » (toute la transaction est annulée) : un geste posé entre l'essai et l'écriture, ou une garde rejouée sans 141. */
 export const REFUS_BASE_GARDEE = Object.freeze(['ligne_touchee_introuvable', 'ligne_touchee', 'lignes_affectees_a_la_main', 'lignes_corrigees_a_la_main']);
 const COLONNES_COMPARABLES = Object.freeze({ reference: 'reference_fournisseur', designation: 'designation', quantite: 'quantite', unite: 'unite', prix: 'prix_unitaire_ht', remise: 'remise_pct',
