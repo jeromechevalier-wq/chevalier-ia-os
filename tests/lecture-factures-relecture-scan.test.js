@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import { pdf, xmlFacturX } from './_pdf-essai.js';
 import { lireFacture, ErreurIaTransitoire } from '../functions/src/base/lecture-factures/moteur.js';
 import { REGLES_FOURNISSEURS } from '../functions/src/base/lecture-factures/fournisseurs/index.js';
-import { relireParCode, scanRelisible, empreinteLecture, empreinteEssai, deciderRelecture, SQL_CADRES_DES_LIGNES, SQL_CORRECTIONS_EN_VIGUEUR, sommeExacte, avancementEnPourcentage, RAISONS_CODE, RAISONS_SCAN, RAISONS_SANS_APPEL, RAISONS_EN_FRANCAIS, SIGNALEMENTS_CODE } from '../functions/src/base/relecture-facture.js';
+import { relireParCode, scanRelisible, empreinteLecture, empreinteEssai, garderTauxRanges, deciderRelecture, SQL_CADRES_DES_LIGNES, SQL_CORRECTIONS_EN_VIGUEUR, sommeExacte, avancementEnPourcentage, RAISONS_CODE, RAISONS_SCAN, RAISONS_SANS_APPEL, RAISONS_EN_FRANCAIS, SIGNALEMENTS_CODE } from '../functions/src/base/relecture-facture.js';
 import {
   relireScansLot, iaPourScan, modeDemande, empreintesEssai, essaiCouvreScans, texteRapportScans, noterCoutScan, ROBOT_SCANS, WORKFLOW_SCAN, SQL_DEPENSE_SCANS, SQL_MOYENNE_SCANS, SQL_COUT_SCAN,
   LOT_SCANS_MAX, PLAFOND_TOTAL_SCANS_EUR, COUT_INCONNU_EUR, LOT_TOUS_MAX, PLAFOND_TOTAL_TOUS_EUR, SQL_SCANS_CANDIDATS, partDe, dejaVuesEssai, aEcrireEssai,
@@ -254,6 +254,53 @@ describe('RS-5, RS-6, RS-10 à RS-12 : ce qui est gardé, ce qui est remplacé',
     for (const x of [essai.r, r]) assert.deepEqual([x.resultat, x.raisons, x.ecrit], ['gardee', ['recul'], false]);
     assert.equal(ecritMetier(w), 0);
     assert.equal(w.ecritures.fiches[0].apres.regle_fournisseur, REGLE.id);
+  });
+});
+
+describe('TT : le taux de TVA déjà rangé d\'une ligne que la relecture rend sans taux', () => {
+  const SANS_TAUX = (plus = {}) => autreLigne(2, { taux_tva: null, ...plus });
+  test('TT-1 un seul défaut, le taux de la ligne de taxe revient vide : la relecture s\'écrit, avec le taux rangé, dit dans l\'analyse ; l\'essai et le pour de bon disent la même chose', async () => {
+    const { essai, r, w, client } = await pourDeBon(() => FACTURE(), [SANS_TAUX(), SANS_TAUX()]);
+    assert.deepEqual([essai.r.resultat, essai.r.raisons, r.resultat, r.ecrit, client.vus.length], ['lignes_remplacees', [], 'lignes_remplacees', true, 0]);
+    const l = w.ecritures.remplacements[0].lignes;
+    assert.deepEqual(l.map((x) => x.taux_tva), [20, 20, 20]);
+    assert.deepEqual([l[0].quantite, l[0].prix_unitaire_ht, l[2].quantite, l[2].montant_ht], [2, 50, null, 10]);
+    assert.deepEqual(w.ecritures.scans[0].ajout.relecture.taux_tva_gardes, [3]);
+    assert.deepEqual(l, surDisque(essai.r).document.lignes);
+    assert.equal(r.empreinte, essai.r.empreinte);
+  });
+  test('TT-2 un taux rendu par la relecture n\'est jamais remplacé, et rien n\'est ajouté à l\'analyse', async () => {
+    const { w } = await pourDeBon(() => FACTURE(), [SANS_TAUX({ taux_tva: 10 }), SANS_TAUX({ taux_tva: 10 })]);
+    assert.equal(w.ecritures.remplacements[0].lignes[2].taux_tva, 10);
+    assert.ok(!('taux_tva_gardes' in w.ecritures.scans[0].ajout.relecture));
+  });
+  test('TT-3 aucun taux rangé : il reste vide, jamais déduit des autres lignes', async () => {
+    const { w } = await pourDeBon(() => FACTURE({ lignes: [...RANGEES().slice(0, 2), range(3, 'Eco-participation', 10, { taux_tva: null })] }), [SANS_TAUX(), SANS_TAUX()]);
+    assert.deepEqual(w.ecritures.remplacements[0].lignes.map((x) => x.taux_tva), [20, 20, null]);
+  });
+  test('TT-4 les autres protections restent : autre désignation, ou quantité et prix vidés en plus du taux : « recul », rien d\'écrit', async () => {
+    const autre = SANS_TAUX({ designation: 'Frais de dossier' });
+    const nus = () => FACTURE({ lignes: [...RANGEES().slice(0, 2), range(3, 'Eco-participation', 10, { quantite: 5, unite: 'M3', prix_unitaire_ht: 2 })] });
+    for (const [faire, lue] of [[() => FACTURE(), autre], [nus, SANS_TAUX()]]) {
+      const { essai, r, w } = await pourDeBon(faire, [lue, lue]);
+      for (const x of [essai.r, r]) assert.deepEqual([x.resultat, x.raisons, x.ecrit], ['gardee', ['recul'], false]);
+      assert.equal(ecritMetier(w), 0);
+    }
+  });
+  test('TT-5 la fonction seule : montant, désignation, valeurs changées, lignes en double, ordre, zéro ; les lignes reçues ne changent pas', () => {
+    const lue = (designation, montant, plus = {}) => range(0, designation, montant, { taux_tva: null, ...plus });
+    const g = (lignes, rangees) => { const copie = JSON.stringify(lignes); const r = garderTauxRanges(lignes, rangees); assert.equal(JSON.stringify(lignes), copie); return [r.lignes.map((l) => l.taux_tva), r.gardes]; };
+    const T = range(1, 'Taxe éco', 10);
+    assert.deepEqual(g([lue('AUTRE', 5), lue('TAXE  ECO', 10)], [T]), [[null, 20], [2]], 'ailleurs, casse, accent et espaces');
+    assert.deepEqual(g([lue('Taxe éco', 10)], [{ ...T, taux_tva: 0 }]), [[0], [1]], 'zéro est un taux');
+    assert.deepEqual(g([lue('Taxe éco', 10)], [{ ...T, taux_tva: '20.00' }]), [[20], [1]], 'nombre rendu en texte par la base');
+    assert.deepEqual(g([lue('Taxe éco', 10, { quantite: 2, prix_unitaire_ht: 5 })], [T]), [[20], [1]], 'une valeur vide peut se remplir');
+    for (const [nom, l, r] of [
+      ['un centime', [lue('Taxe éco', 10.01)], [T]], ['un chiffre du libellé', [lue('Taxe éco 2', 10)], [T]], ['sans montant', [lue('Taxe éco', null)], [{ ...T, montant_ht: null }]], ['sans libellé', [lue('', 10)], [{ ...T, designation: '' }]],
+      ['quantité changée', [lue('Taxe éco', 10, { quantite: 2 })], [{ ...T, quantite: 1 }]], ['référence vidée', [lue('Taxe éco', 10)], [{ ...T, reference_fournisseur: 'R1' }]], ['remise vidée', [lue('Taxe éco', 10)], [{ ...T, remise_pct: 5 }]],
+      ['une ligne de plus', [lue('Taxe éco', 10), lue('Taxe éco', 10)], [T]], ['deux taux', [lue('Taxe éco', 10), lue('Taxe éco', 10)], [T, { ...T, taux_tva: 10 }]], ['un taux vide', [lue('Taxe éco', 10), lue('Taxe éco', 10)], [T, { ...T, taux_tva: null }]], ['rien de rangé', [lue('Taxe éco', 10)], []],
+    ]) assert.deepEqual(g(l, r), [l.map(() => null), []], nom);
+    assert.deepEqual(g([lue('Taxe éco', 10), lue('Taxe éco', 10)], [T, T]), [[20, 20], [1, 2]], 'doubles au même taux');
   });
 });
 
