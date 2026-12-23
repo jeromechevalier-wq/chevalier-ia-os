@@ -11,6 +11,7 @@ import { CONSIGNE_EXTRACTION, contenuAvecPdf, jsonDeReponse } from './client-ia.
 import { regleDuFournisseur, regleFacturXDuFournisseur, sirensAVerifierParIban, reconnaitSiren, REGLES_FOURNISSEURS } from './fournisseurs/index.js';
 import { chercherIdentifiantsVendeur, chercherTvaClient, lireTvaFrancaise, tvaUeValide, tvaCompacte, tvasFrancaisesDuTexte } from './identifiants.js';
 import { bonsDesLignes } from './bons-livraison.js';
+import { CONSIGNE_RELEVE, estReleveDeFactures, releveProuveParLaReponse } from './releve-factures.js';
 import { dollarsEnEuros, TAUX_DOLLAR_EN_EURO, TAUX_DOLLAR_EN_EURO_DATE } from './conversion.js';
 
 /**
@@ -587,17 +588,18 @@ async function ibansSiBesoin(texte, espace) {
  * Un PDF à plusieurs documents (lecture par code) : les suivants sont dans `autres` [{ scan, lignes, avertissements }].
  * `modele` vide : lève une Error claire (la lecture est refusée, voir MODELE_LECTURE_FACTURES).
  * `relireScans: false` : jamais de relecture d'un scan avec la consigne d'une règle (`relireUnScan`), par exemple quand seule l'identité du fournisseur est gardée.
+ * `releves: true` (à l'arrivée d'une facture seulement) : un relevé de factures PROUVÉ, de n'importe quel fournisseur, n'est pas lu comme une facture (releve-factures.js) : ERREUR_RELEVE, rien à saisir.
  */
-export async function lireFacture({ fichier, modele = MODELE_LECTURE_FACTURES, modeleSecours = MODELE_SECOURS_FACTURES, delais = null, client, espace = null, noterAppels = null, signaler = () => {}, positions = false, regles = REGLES_FOURNISSEURS, relireScans = true }) {
+export async function lireFacture({ fichier, modele = MODELE_LECTURE_FACTURES, modeleSecours = MODELE_SECOURS_FACTURES, delais = null, client, espace = null, noterAppels = null, signaler = () => {}, positions = false, regles = REGLES_FOURNISSEURS, relireScans = true, releves = false }) {
   const suivi = { pages: null };
-  const lu = await lireUneFacture({ fichier, modele, modeleSecours, delais, client, espace, noterAppels, signaler, positions: positions === true, suivi, regles, relireScans: relireScans !== false });
+  const lu = await lireUneFacture({ fichier, modele, modeleSecours, delais, client, espace, noterAppels, signaler, positions: positions === true, suivi, regles, relireScans: relireScans !== false, releves: releves === true });
   // PR 12c-1 : sans l'option `positions`, la réponse est EXACTEMENT celle d'avant (aucune clé de plus). Avec elle : `pages_positionnees` (les pages en rangées de morceaux avec leur cadre), la MÊME lecture du PDF que
   // celle du texte ; null si le PDF n'a pas été lu en entier (plus de 80 pages) ou pas lu du tout. Jamais gardée dans la base : elle ne sert qu'à noter les repères.
   if (positions !== true || !lu || typeof lu !== 'object') return lu;
   return { ...lu, pages_positionnees: Array.isArray(suivi.pages) && suivi.pages.length === suivi.nbPages ? suivi.pages : null };
 }
 
-async function lireUneFacture({ fichier, modele, modeleSecours, delais, client, espace, noterAppels, signaler, positions, suivi, regles = REGLES_FOURNISSEURS, relireScans = true }) {
+async function lireUneFacture({ fichier, modele, modeleSecours, delais, client, espace, noterAppels, signaler, positions, suivi, regles = REGLES_FOURNISSEURS, relireScans = true, releves = false }) {
   const appels = [];
   if (typeof modele !== 'string' || !modele.trim()) throw new Error('Modèle de lecture non choisi : la lecture automatique des factures est refusée.');
   const tri = await analyserFichier({ nom: fichier.nom, octets: fichier.octets, ...(positions ? { positions: true } : {}) });
@@ -655,16 +657,22 @@ async function lireUneFacture({ fichier, modele, modeleSecours, delais, client, 
   if (parIban.etat && !regle?.reconnuParIbanEtPhrase) avertissements.push(parIban.etat === 'indisponible' ? 'iban_base_indisponible' : 'iban_non_reconnu');
   const pagesNonLues = tri.rangs && tri.pages > tri.rangs.length;
   if (pagesNonLues) avertissements.push('pages_non_lues');
+  // Un relevé de factures prouvé par son texte : rien à saisir, aucun appel à l'IA.
+  if (releves && tri.format === FORMATS.PDF_TEXTE && !pagesNonLues && estReleveDeFactures(tri.rangs)) {
+    return { ok: false, erreur: ERREUR_RELEVE, format: tri.format, appels, regle_fournisseur: regle?.id ?? null };
+  }
   if (regle?.lire && tri.rangs && !pagesNonLues) {
     const parCode = await lireParCode({ regle, tri, commun, modele, espace, avertissements, delais, signaler });
     if (parCode) return parCode;
     avertissements.push('lecture_par_code_impossible');   // mise en page inconnue : la lecture de tout le monde, avec la consigne du fournisseur
   }
   const juger = (j) => { const f = mettreEnForme(j, { espace }); convertirLignesTtc(f); return defautsLecture(f).length === 0; };
+  const releveScan = releves && tri.format === FORMATS.PDF_SCANNE;
   const debutLecture = Date.now();
-  const { json, secours } = await lireAvecSecours({ ...commun, consigne: consigneAvec(regle), modele: tri.format === FORMATS.PDF_SCANNE ? null : modele, juger, etape: 'lecture' });
+  const { json, secours } = await lireAvecSecours({ ...commun, consigne: releveScan ? `${consigneAvec(regle)}\n${CONSIGNE_RELEVE}` : consigneAvec(regle), modele: tri.format === FORMATS.PDF_SCANNE ? null : modele, juger, etape: 'lecture' });
   if (json === COUPEE) return { ok: false, erreur: ERREUR_REPONSE_COUPEE, format: tri.format, appels, secours };
   if (!json) return { ok: false, erreur: 'Lecture impossible : la réponse de l\'IA est illisible.', format: tri.format, appels, secours };
+  if (releveScan && releveProuveParLaReponse(json)) return { ok: false, erreur: ERREUR_RELEVE, format: tri.format, appels, secours };
   let forme = mettreEnForme(json, { espace });
   if (lectureVide(forme)) return { ok: false, erreur: 'Lecture impossible : rien de lisible sur la facture.', format: tri.format, appels, secours };
   // Un scan n'a pas de texte : aucune règle de fournisseur n'a pu être reconnue avant la lecture. Si la lecture donne le SIREN d'une règle qui demande la relecture de ses scans,
