@@ -1,7 +1,7 @@
 // Cadres jaunes C2b (22/12/2026) : le cadre d'une LIGNE dans un PDF à texte (functions/src/base/lecture-factures/reperes.js). Les scans (cause 10, K2-5, K2-6, K3-5, K9-3) sont dans
 // tests/achatsfactures-reperes-ia.test.js. Données INVENTÉES (« Fournisseur Exemple », références ART-…, montants ronds) : aucune donnée tirée d'un vrai PDF. Ces tests VERROUILLENT les règles ;
 // la qualité des cadres a été mesurée sur les vraies factures, hors dépôt (description de la PR). Chaque test commence par le numéro du critère du brief C2 : K7 (cadre de toute la rangée),
-// K3 (désignation coupée, référence dans une autre case).
+// K3 (désignation coupée, recomposée ou annotée, référence dans une autre case).
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { repererFacture } from '../functions/src/base/lecture-factures/reperes.js';
@@ -83,6 +83,42 @@ describe('K3 le libellé ou la référence ne sont pas écrits tels quels sur la
     assert.ok(avant.some((c) => c.position === 1 && rangeeDe(c) === 1), 'la copie figée pose la ligne 1');
     for (const c of avant) assert.deepEqual(apres.find((x) => x.position === c.position), c, `ligne ${c.position}`);
     assert.ok(!apres.some((c) => c.position === 2 && rangeeDe(c) === 1), 'la ligne K3 ne prend pas la rangée de la ligne 1');
+  });
+  // Un abonnement : le titre de rubrique répète le montant de sa seule ligne ; la lecture a recomposé la désignation (l'énergie vient du titre, la période de la ligne).
+  const TITRE = 'Abonnement énergie (HT) | Période | Prix unitaire HT | 40,00 € | Taux de TVA';
+  const ABONNEMENT = { position: 1, reference_fournisseur: null, designation: 'Abonnement énergie du 01/03/2030 au 31/03/2030', quantite: 1, montant_ht: 40 };
+  const poseesSur = (rangs, ...lignes) => lignesDe(repererFacture({ pages: [page('Fournisseur Exemple', ...rangs)], lignes })).map((c) => [c.position, rangeeDe(c)]);
+  test('K3-6 désignation recomposée : la rangée est retrouvée par sa période et son montant, jamais le titre de rubrique qui répète le montant ; avant : aucun cadre', () => {
+    const rangs = [TITRE, 'Abonnement | du 01/03/2030 au 31/03/2030 | 40,00 €/mois | 40,00 € | 20,00 %', 'Consommation (HT) | Période | Prix unitaire HT | 60,00 € | Taux de TVA', 'Energie Période unique | du 11/02/2030 au 10/03/2030 | 300 kWh | 20,000 c€/kWh | 60,00 € | 20,00 %'];
+    const conso = { position: 2, reference_fournisseur: null, designation: 'Consommation énergie, période du 11/02/2030 au 10/03/2030 (option de base)', quantite: 300, montant_ht: 60 };
+    assert.equal(lignesDe(repererFigee({ pages: [page('Fournisseur Exemple', ...rangs)], lignes: [ABONNEMENT, conso] })).length, 0);
+    assert.deepEqual(poseesSur(rangs, ABONNEMENT, conso), [[1, 2], [2, 4]]);
+  });
+  test('K3-6 inverses : le titre seul, une autre période, un autre montant, une date en plus, aucun mot en commun, ou deux rangées qui conviennent : aucun cadre', () => {
+    const cas = {
+      'le titre seul': [TITRE],
+      'une autre période': [TITRE, 'Abonnement | du 01/02/2030 au 28/02/2030 | 40,00 € | 20,00 %'],
+      'un autre montant': [TITRE, 'Abonnement | du 01/03/2030 au 31/03/2030 | 40,00 €/mois | 80,00 € | 20,00 %'],
+      'une date en plus': ['Abonnement | du 01/03/2030 au 31/03/2030 | payé le 05/04/2030 | 40,00 €'],
+      'aucun mot en commun': ['Location | du 01/03/2030 au 31/03/2030 | 40,00 €'],
+      'un total': ['Total abonnement | du 01/03/2030 au 31/03/2030 | 40,00 €'],
+      'deux rangées': ['Abonnement | du 01/03/2030 au 31/03/2030 | 40,00 €', 'Abonnement secours | du 01/03/2030 au 31/03/2030 | 40,00 €'],
+    };
+    for (const [nom, rangs] of Object.entries(cas)) assert.deepEqual(poseesSur(rangs, ABONNEMENT), [], nom);
+  });
+  test('K3-6 deux lignes lues qui veulent la même rangée : aucune des deux n\'a de cadre', () => {
+    const jumelle = { ...ABONNEMENT, position: 2, designation: 'Abonnement secours du 01/03/2030 au 31/03/2030' };
+    assert.deepEqual(poseesSur(['Abonnement | du 01/03/2030 au 31/03/2030 | 40,00 €'], ABONNEMENT, jumelle), []);
+  });
+  test('K3-7 remarque chiffrée entre parenthèses : le nombre imprimé départage deux rangées de même libellé ; nombre absent de la rangée ou libellé différent : aucun cadre', () => {
+    const rangs = ['Contribution Exemple | du 01/03/2030 au 31/03/2030 | 10,00 | 15,00 % | 1,50 €', 'Contribution Exemple | du 01/03/2030 au 31/03/2030 | 20,00 | 15,00 % | 3,00 €'];
+    const l = (designation, montant_ht) => ({ position: 1, reference_fournisseur: null, designation, quantite: null, montant_ht });
+    assert.deepEqual(poseesSur(rangs, l('Contribution Exemple (assiette 10,00)', 1.5)), [[1, 1]]);
+    assert.deepEqual(poseesSur(rangs, l('Contribution Exemple (taux 15,00 % sur assiette 20,00 €)', 3)), [[1, 2]]);
+    assert.deepEqual(poseesSur(rangs, l('Contribution Exemple (assiette 12,00)', 1.5)), [], 'le nombre dit n\'est pas imprimé');
+    assert.deepEqual(poseesSur(rangs, l('Contribution Exemple (assiette 1,50)', 1.5)), [], 'le montant lui-même ne prouve rien');
+    assert.deepEqual(poseesSur(rangs, l('Contribution Exemple transport (assiette 10,00)', 1.5)), [], 'libellé différent');
+    assert.deepEqual(poseesSur([rangs[0], rangs[0]], l('Contribution Exemple (assiette 10,00)', 1.5)), [], 'deux rangées');
   });
   test('K3-2 référence dans la 3e case (« date | n° de bon | RÉFÉRENCE | libellé ») : retrouvée si UNE seule rangée la porte avec le montant ; avant : aucun cadre', () => {
     const l = { position: 1, reference_fournisseur: '700.1A2', designation: 'BLOC ESSAI 10X10X10', quantite: 100, montant_ht: 100 };

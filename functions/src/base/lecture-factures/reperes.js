@@ -21,6 +21,10 @@
 //   bien sur la rangée suivante, dans la MÊME colonne, sans montant, et qu'UNE seule rangée du PDF convient (`candidatesParDebut`) ;
 // - cause 3 (K3-2) : une référence imprimée en 3e case ou plus loin, derrière une date (« date | n° de bon | RÉFÉRENCE | libellé ») est retrouvée, seulement si elle a 5 caractères ou plus dont un
 //   chiffre, n'est ni une date ni le numéro d'un bon, que le montant est APRÈS elle et qu'UNE seule rangée du PDF la porte avec le montant (`candidatesReferenceAilleurs`).
+// - cause 3 (K3-6, 23/12/2026) : une désignation que la lecture a recomposée (« Abonnement <énergie> du … au … » pour la rangée « Abonnement | du … au … ») est retrouvée par sa PÉRIODE : les deux
+//   mêmes dates, et elles seules, sur la rangée, un mot en commun, le montant, et UNE seule rangée du PDF (`candidatesParPeriode`) ;
+// - cause 3 (K3-7, 23/12/2026) : une remarque chiffrée ajoutée entre parenthèses à la désignation (« … (assiette 10,00) ») est retirée, seulement si ses nombres sont imprimés sur la rangée, que le
+//   reste est une case entière de cette rangée, et qu'UNE seule rangée du PDF convient (`candidatesSansParenthese`).
 // L11 (22/12/2026), cadres des BONS d'une règle de fournisseur qui le DEMANDE (point d'entrée `blocsDesBons` de son fichier ; aucun mot propre à un fournisseur ici) ; une phrase par cadre :
 // - le cadre « bl » est le NUMÉRO du bon : resserré sur la place que la règle donne dans le texte de la rangée du bon, si c'est bien le N° du bon (sinon la rangée, comme avant) ;
 // - le cadre « bon_entier » (nature neuve, migration 153) : le bloc de toutes les lignes du bon, un cadre par page, chacun rattaché à la première ligne du bon sur sa page ;
@@ -283,6 +287,52 @@ function candidatesParDebut(rs, entetes, l) {
     if (trouvees.length > 1) return [];
   }
   return [];
+}
+/** Les dates complètes (jour, mois, année) d'un texte, sans doublon, triées : « 1/2/26 » et « 01.02.2026 » donnent la même. */
+const datesCompletes = (texte) => [...new Set([...String(texte ?? '').matchAll(/(?<![\d./-])(\d{1,2})([./-])(\d{1,2})\2(\d{4}|\d{2})(?![\d./-]*\d)/g)]
+  .map((m) => `${m[4].length === 2 ? `20${m[4]}` : m[4]}-${m[3].padStart(2, '0')}-${m[1].padStart(2, '0')}`))].sort();
+// Un mot qui parle de la période ou du tableau ne prouve pas que c'est la même ligne.
+const MOTS_DE_PERIODE = new Set(['periode', 'mois', 'jour', 'jours', 'unique', 'prix', 'taux', 'tva', 'montant']);
+/**
+ * K3-6 : la ligne porte une période (exactement deux dates complètes dans sa désignation) : les rangées qui portent ces deux dates et AUCUNE autre, le montant HT comme DERNIER décimal et au moins un mot
+ * (3 lettres ou plus, sans chiffre) de la désignation. Le titre de rubrique qui répète le montant n'a pas la période : il n'est jamais pris. Une seule rangée de tout le PDF ; sinon aucune.
+ */
+function candidatesParPeriode(rs, entetes, l) {
+  const ht = nombreOuNull(l.montant_ht);
+  const periode = datesCompletes(l.designation);
+  if (ht === null || ht === 0 || periode.length !== 2) return [];
+  const mots = motsSignificatifs(l.designation).filter((m) => !/\d/.test(m) && !MOTS_DE_PERIODE.has(m));
+  const trouvees = rs.filter((r, i) => {
+    if (entetes[i] || RE_REPORT.test(r.n) || RE_TOTAL.test(r.n)) return false;
+    const d = dernierDecimalSigne(r.texte);
+    if (d === null || !egal(d, ht)) return false;
+    const dates = datesCompletes(r.texte);
+    return dates.length === 2 && dates.every((x, k) => x === periode[k]) && mots.some((m) => ` ${r.n} `.includes(` ${m} `));
+  });
+  return trouvees.length === 1 ? trouvees : [];
+}
+/**
+ * K3-7 : la désignation finit ou contient une parenthèse avec au moins un nombre décimal (une assiette, un taux) : les rangées dont UNE case est exactement la désignation sans ses parenthèses (12 caractères
+ * ou plus), qui portent TOUS les décimaux des parenthèses ailleurs que dans leur dernier montant, et le montant HT comme DERNIER décimal. Une seule rangée de tout le PDF ; sinon aucune.
+ */
+function candidatesSansParenthese(rs, entetes, l) {
+  const ht = nombreOuNull(l.montant_ht);
+  const brute = String(l.designation ?? '');
+  const dites = [...brute.matchAll(/\(([^()]*)\)/g)].flatMap((m) => [...m[1].matchAll(/\d+[.,]\d+/g)].map((x) => Number(x[0].replace(',', '.'))));
+  const des = norm(brute.replace(/\([^()]*\)/g, ' '));
+  if (ht === null || ht === 0 || !dites.length || des.length < 12) return [];
+  const trouvees = rs.filter((r, i) => {
+    if (entetes[i] || RE_REPORT.test(r.n) || RE_TOTAL.test(r.n)) return false;
+    const cases = r.texte.split(' | ');
+    if (!cases.some((c) => norm(c) === des)) return false;
+    const d = dernierDecimalSigne(r.texte);
+    if (d === null || !egal(d, ht)) return false;
+    // Les nombres imprimés, sans la case du montant (la dernière qui le porte).
+    const k = cases.findLastIndex((c) => cellulesDecimales(c).some((x) => egal(x, ht)));
+    const imprimes = cases.filter((_, j) => j !== k).flatMap((c) => [...c.matchAll(/\d+[.,]\d+/g)].map((x) => Number(x[0].replace(',', '.'))));
+    return dites.every((v) => imprimes.some((x) => egal(x, v)));
+  });
+  return trouvees.length === 1 ? trouvees : [];
 }
 const RE_DATE_CELLULE = /^\d{1,2}[ ./-]\d{1,2}(?:[ ./-]\d{2,4})?$/;
 /**
@@ -1388,7 +1438,7 @@ export function repererFacture({ pages, lignes, bons = [], extraction = null, nu
       }, null);
     }
   }
-  // C2b, cause 3 (K3-2 puis K3-1) : APRÈS toutes les autres poses (étape 2, O, bons), pour une ligne qui n'avait AUCUNE candidate, jamais une éco-contribution. La rangée trouvée n'est prise que si
+  // C2b, cause 3 (K3-2, K3-1, puis K3-6 et K3-7) : APRÈS toutes les autres poses (étape 2, O, bons), pour une ligne qui n'avait AUCUNE candidate, jamais une éco-contribution. La rangée trouvée n'est prise que si
   // elle n'est ni déjà donnée, ni candidate d'une autre ligne, ni dans la zone prouvée d'une autre facture, et qu'une seule ligne la veut. Elle n'entre jamais dans `cands` : elle ne peut donc ni
   // retirer une rangée à une autre ligne, ni couper O. Protégé : une erreur ne pose rien.
   essayer(() => {
@@ -1399,6 +1449,8 @@ export function repererFacture({ pages, lignes, bons = [], extraction = null, nu
       if (posees.has(l) || !sansCandidate.has(l)) continue;
       let c = essayer(() => candidatesReferenceAilleurs(rs, entetes, l, bons), []);
       if (!c.length) c = essayer(() => candidatesParDebut(rs, entetes, l), []);
+      if (!c.length) c = essayer(() => candidatesParPeriode(rs, entetes, l), []);
+      if (!c.length) c = essayer(() => candidatesSansParenthese(rs, entetes, l), []);
       if (c.length === 1 && !dejaDonnees.has(c[0]) && !voulues.has(c[0]) && !(zonesAutres.length && chezUneAutre(c[0]))) k3.set(l, c[0]);
     }
     const comptes3 = new Map();
