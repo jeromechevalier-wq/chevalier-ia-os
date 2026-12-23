@@ -757,3 +757,6 @@ export const COLONNES_COMPTAGE = ['facture_id', 'comptee', 'comptee_le'];
 // 175 (liste de choix unique, 23/12/2026) : qui a posé l'agence ACTUELLE de la facture, et quand (« validée par toi » sous la case « Agence »).
 export const VUE_AGENCE_POSEE = 'v_agences_posees';
 export const COLONNES_AGENCE_POSEE = ['facture_id', 'etablissement_id', 'pose_par', 'pose_le'];
+// 177 (23/12/2026) : le texte lu qui désigne l'agence (le dépôt imprimé, sinon le SIRET) et l'agence que la mémoire propose.
+export const VUE_AGENCE_LUE = 'v_agences_lues_factures';
+export const COLONNES_AGENCE_LUE = ['facture_id', 'texte_lu', 'agence_proposee_id', 'raison'];

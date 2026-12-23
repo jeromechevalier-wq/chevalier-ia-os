@@ -136,6 +136,9 @@ export const MESSAGE_NOM_PRIS = 'Ce nom est déjà pris par un autre article de 
 // A64 (30/11/2026) : un seul mot, « test » (la case s'appelle « Fournisseur de test » à l'écran ; le champ technique reste `essai`).
 export const MESSAGE_ESSAI_RESERVE = 'Seul l’administrateur peut marquer un fournisseur de test.';
 // 058 (Courrier PR 7b) : le moteur de lecture des factures (n8n ou notre code) ne se change que par l'écran et par le compte de Jérôme (liste `comptesEssai`, même règle que la case ci-dessus).
+/** 177 : l'étoile d'un lien « texte lu → choix » se règle par le titulaire seul, à l'écran. */
+export const MESSAGE_LIEN_IA_RESERVE = 'Seul l’administrateur peut changer ce réglage.';
+export const MESSAGE_LIENS_IA_PAS_INSTALLES = 'Le réglage de l’IA par texte lu n’est pas encore installé dans la base de cette maison.';
 export const MESSAGE_MOTEUR_LECTURE_RESERVE = 'Seul l’administrateur peut changer le moteur de lecture des factures.';
 export const MESSAGE_MOTEUR_INCONNU = 'Moteur inconnu : n8n ou notre_code.';
 // 138 (A1a) : l'interrupteur des contrôles des factures (« ecran » : l'écran calcule lui-même, défaut ; « statut » : la liste lit le statut rangé). Même règle que le moteur ci-dessus :
@@ -570,8 +573,10 @@ const DEFINITIONS = Object.freeze({
   // 175 : l'agence choisie (ou la proposition validée) d'une facture qui ne compte pas encore s'enregistre tout de suite ; la facture ne compte pas pour autant (la décision
   // garde ses contrôles). Une personne seulement. `agence_vue` = l'agence que l'appelant a lue (absente : aucune) ; différente en base : a_change. Base sans 175 : « pas encore installé ».
   poser_agence: Object.freeze({
+    // 177 : `agence_proposee` (facultatif) = ce que l'écran proposait (un identifiant, ou « aucune »), pour la mémoire et ses compteurs. Base sans 177 : ignoré, l'ancienne fonction.
     fonction: 'poser_agence_facture', personne: true, rendAgencePosee: true, pasInstalle: MESSAGE_POSER_AGENCE_PAS_INSTALLE,
-    cles: Object.freeze({ facture_id: 'uuid', agence_vue: 'uuid?', agence_id: 'uuid' }),
+    avecEnPlus: Object.freeze({ fonction: 'poser_agence_facture_proposee', cle: 'agence_proposee', arg: 'p_proposition' }),
+    cles: Object.freeze({ facture_id: 'uuid', agence_vue: 'uuid?', agence_id: 'uuid', agence_proposee: 'court?' }),
     args: (d) => ({ p_facture_id: d.facture_id, p_agence_vue: d.agence_vue ?? null, p_agence_id: d.agence_id }),
   }),
   // 175 : remettre « À choisir » l'agence d'une facture qui ne compte pas encore. Une action à part : un `agence_id` oublié dans poser_agence ne vide jamais rien. Même fonction de la
@@ -594,7 +599,7 @@ const DEFINITIONS = Object.freeze({
   // SEULEMENT si elle vient d'être créée (la base contrôle les 5 chiffres). Sans 149 (fonction absente du catalogue) ou sans code postal : l'ancien chemin, inchangé.
   creer_agence: Object.freeze({
     fonction: 'creer_agence_et_fournisseur', refusSansCode: 'agence_non_creee',
-    avecCodePostal: Object.freeze({ fonction: 'creer_agence_avec_code_postal', cle: 'code_postal', arg: 'p_code_postal' }),
+    avecEnPlus: Object.freeze({ fonction: 'creer_agence_avec_code_postal', cle: 'code_postal', arg: 'p_code_postal' }),
     rend: Object.freeze({ agence_id: Object.freeze(['agence_id', 'uuid']), fournisseur_id: Object.freeze(['entreprise_id', 'uuid']), existait: Object.freeze(['existait', 'booleen']) }),
     cles: Object.freeze({ siret: 'court?', siren: 'court?', nom_fournisseur: 'court?', nom_agence: 'court?', ville: 'court?', code_postal: 'court?' }),
     args: (d) => ({ p_siret: d.siret ?? null, p_siren: d.siren ?? null, p_nom_fournisseur: d.nom_fournisseur ?? null, p_nom_agence: d.nom_agence ?? null, p_ville: d.ville ?? null }),
@@ -802,6 +807,12 @@ const DEFINITIONS = Object.freeze({
   retirer_nom_chantier_lu: Object.freeze({
     fonction: 'retirer_nom_chantier_lu', personne: true, sansQui: true, rend: 'nom_chantier_lu_id', pasInstalle: MESSAGE_NOMS_CHANTIERS_PAS_INSTALLES,
     cles: Object.freeze({ id: 'uuid' }), args: (d) => ({ p_id: d.id }),
+  }),
+  // 177 (23/12/2026) : l'étoile d'un lien « texte lu → choix » (je valide moi-même, sans IA ; « automatique » refusé par la base tant que le moteur n'existe pas). Écran seulement ET
+  // compte du titulaire seul (contrôlé ICI avant la base). `mode_vu` : le réglage affiché ; différent en base : a_change.
+  regler_mode_choix_ia: Object.freeze({
+    fonction: 'regler_mode_choix_ia', personne: true, ecranSeulement: true, messageEcran: MESSAGE_LIEN_IA_RESERVE, sansQui: true, rend: 'lien_id', pasInstalle: MESSAGE_LIENS_IA_PAS_INSTALLES,
+    cles: Object.freeze({ id: 'uuid', mode: 'court', mode_vu: 'court' }), args: (d) => ({ p_id: d.id, p_mode: d.mode, p_mode_vu: d.mode_vu }),
   }),
   // 100 (AF1, 15/12/2026) : affecter une facture (« Où ? » et « Quoi ? » sur toute la facture, un bon de livraison ou une ligne). Une personne seulement (écran ou assistant),
   // jamais n8n (refusé ICI avant la base ; la base le refait). La base contrôle tout (endroit, chantiers, partage, « a changé ») ; la porte ne vérifie que la forme.
@@ -1029,6 +1040,7 @@ export const ACTIONS_ACHATSBASE_A_BLANC = Object.freeze([
   'ajouter_note_article_reference', 'changer_unite_reference', // 097 (C3-1)
   'affecter_facture', // 100 (AF1)
   'retirer_nom_chantier_lu', // 136 (AF5a)
+  'regler_mode_choix_ia', // 177
   'rejeter_facture', 'annuler_rejet_facture', // 113 (spec 10)
   'changer_agence', // 143 (corriger sans rouvrir)
   'poser_agence', 'retirer_agence', // 175 (liste de choix unique)
@@ -1170,7 +1182,16 @@ export const REFUS_NOM_CHANTIER_LU = Object.freeze({
   voie_refusee: [403, 'Une écriture se supprime à l’écran, par une personne.'],
   personne_obligatoire: [403, 'Une écriture se supprime à l’écran, par une personne.'],
 });
+/** 177 : les refus de regler_mode_choix_ia. */
+export const REFUS_LIEN_IA = Object.freeze({
+  nom_introuvable: [404, 'Ce lien n’existe plus. Recharge la page.'],
+  a_change: [409, 'Ce réglage vient de changer. Recharge la page.'],
+  auto_indisponible: [409, 'La validation automatique n’est pas encore disponible.'],
+  mode_invalide: [400, 'Ce réglage n’existe pas.'],
+  voie_refusee: [403, MESSAGE_LIEN_IA_RESERVE],
+});
 const DETAILS_PAR_ACTION = Object.freeze({
+  regler_mode_choix_ia: REFUS_LIEN_IA, // 177
   affecter_facture: REFUS_AFFECTATION,
   retirer_nom_chantier_lu: REFUS_NOM_CHANTIER_LU, // 136
   completer_siren_fournisseur: REFUS_COMPLETER_SIREN, // 159
@@ -1745,6 +1766,8 @@ export function creerServiceAchatsBase({ lireConfiguration, ouvrirConnexion, est
     if (toucheEssai(action, d) && !(appelant.voie === 'navigateur' && titulairesEssai.includes(qui))) refuser(new ErreurPorte(403, 'essai_reserve', MESSAGE_ESSAI_RESERVE));
     // 058 : le moteur de lecture des factures : voie de l'écran ET compte de Jérôme (liste fermée), sinon refus avant tout. Les autres voies ont déjà été refusées plus haut (écran seulement).
     if (action === 'regler_lecture_factures_moteur' && !(appelant.voie === 'navigateur' && titulairesEssai.includes(qui))) refuser(new ErreurPorte(403, 'moteur_lecture_reserve', MESSAGE_MOTEUR_LECTURE_RESERVE));
+    // 177 : l'étoile d'un lien : pareil (écran ET compte du titulaire).
+    if (action === 'regler_mode_choix_ia' && !(appelant.voie === 'navigateur' && titulairesEssai.includes(qui))) refuser(new ErreurPorte(403, 'lien_ia_reserve', MESSAGE_LIEN_IA_RESERVE));
     // 138 : la source des contrôles des factures : même règle (écran ET compte du titulaire).
     if (action === 'regler_controles_factures_source' && !(appelant.voie === 'navigateur' && titulairesEssai.includes(qui))) refuser(new ErreurPorte(403, 'controles_source_reserve', MESSAGE_CONTROLES_SOURCE_RESERVE));
     // 145 : l'essai chiffré : même règle (écran ET compte du titulaire). Les deux gestes du comptage ont besoin du recalcul des contrôles : pas branché = refus avant la base.
@@ -1817,10 +1840,10 @@ export function creerServiceAchatsBase({ lireConfiguration, ouvrirConnexion, est
           if ((await cx.interroger(def.repere))?.rows?.[0]?.ok !== true) throw new ErreurPorte(404, 'fonction_inconnue', 'Fonction inconnue.');
           reperesVus.add(`${config.instance}/${config.base}/${def.fonction}`);
         }
-        // 149 : une version « avec code postal » de la fonction, choisie seulement si la demande en porte un ET si la base l'a (sinon l'ancienne, sans lui).
-        const cp = def.avecCodePostal && typeof d[def.avecCodePostal.cle] === 'string' && d[def.avecCodePostal.cle].trim() ? d[def.avecCodePostal.cle] : null;
-        const r = cp && cat.fonctions.has(def.avecCodePostal.fonction)
-          ? sqlRpc(def.avecCodePostal.fonction, { ...def.args(d, prepare), [def.avecCodePostal.arg]: cp, ...parQui }, cat)
+        // 149 (code postal) et 177 (agence proposée) : une version de la fonction avec un argument de plus, choisie seulement si la demande le porte ET si la base l'a (sinon l'ancienne, sans lui).
+        const plus = def.avecEnPlus && typeof d[def.avecEnPlus.cle] === 'string' && d[def.avecEnPlus.cle].trim() ? d[def.avecEnPlus.cle] : null;
+        const r = plus && cat.fonctions.has(def.avecEnPlus.fonction)
+          ? sqlRpc(def.avecEnPlus.fonction, { ...def.args(d, prepare), [def.avecEnPlus.arg]: plus, ...parQui }, cat)
           : sqlRpc(def.fonction, { ...def.args(d, prepare), ...parQui }, cat);
         const res = await cx.interroger(r.sql, r.valeurs);
         return def.rend || def.rendCorrection || def.rendAppel || def.rendHausses || def.rendNegociation || def.rendAffectation || def.rendRejet || def.rendChangementAgence || def.rendAgencePosee || def.rendAnnulationRejet || def.rendSaisieMain || def.rendMemeOui || def.rendTrancherEcart || def.rendPointAcquitte || def.rendAnnulationAcquittement || def.rendLienBl ? resultatRpc(r.forme, res?.rows ?? []) : null;

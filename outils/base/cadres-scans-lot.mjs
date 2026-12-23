@@ -16,6 +16,7 @@
 // --plafond-eur : la dépense d'IA TOTALE des cadres dans la base (avant ce lancement compris), 10 au plus. C'est le vrai frein. --appels : appels de CE lancement (1 000 par défaut).
 // --part 1/4 … 4/4 : quatre lancements côte à côte, sans facture commune, un rapport chacun. --sauf : ne repaie pas ce qu'un ancien rapport a déjà fait lire à l'IA.
 // --lignes-seulement : seuls les cadres des lignes du tableau (ni numéro, ni date, ni totaux, ni bon, ni chantier) ; à donner à l'essai et au pour de bon.
+// Un fichier que l'IA a déjà lu (ici ou à la réception, cadres-scans-reception.js) ressert sans être repayé. RATTRAPER une facture dont l'appel a échoué à la réception : cette commande, avec --ids.
 // Défaire un pour de bon : refaire-cadres-lot.mjs --defaire <son rapport>.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -30,6 +31,7 @@ import { creerClientIA } from '../../functions/src/base/lecture-factures/client-
 import { DELAI_RANGEES_SCAN_MS } from '../../functions/src/base/lecture-factures/ocr.js';
 import { MOTIF_ECO } from '../../functions/src/base/lecture-factures/eco-contribution.js';
 import { nomSecretLecture } from '../../functions/src/base/lecture-courrier.js';
+import { creerMarquesAppels } from '../../functions/src/base/cadres-scans-marques.js';
 import { ROBOT_REFAIRE, nouveauLot, PAR_OU_DEMANDE } from '../../functions/src/base/factures-reperes-refaire.js';
 import { partDe } from '../../functions/src/base/relecture-scan-lot.js';
 import { raisonPasPret, encadrerScan, encadrerScansLot, effacerEssaiEcran, lireEssaiCadres, dejaPayees, SQL_A_ENCADRER, SQL_DEPENSE_CADRES, COUT_PRUDENT_EUR, PLAFOND_CADRES_MAX_EUR, APPELS_DEFAUT, ESSAI_NOMBRE, LOT_CADRES_MAX } from '../../functions/src/base/cadres-scans-lot.js';
@@ -108,7 +110,7 @@ console.log(`Cadres des scans (${environnement}), ${mode}${lignesSeulement ? ', 
 const rapport = await encadrerScansLot({ ids, mode, plafondEur, appelsMax, essais, lot, journal: (l) => console.log(l), auFil: ecrireRapport, scansMax: mode === 'essai' && option('--ids') === undefined ? nombre : Infinity,   // un PDF à texte ne compte pas : il ne coûte rien
  
   depense: () => lire(async (cx) => (await cx.interroger(SQL_DEPENSE_CADRES, [COUT_PRUDENT_EUR])).rows[0]?.total),
-  encadrer: ({ factureId, permis, essai }) => encadrerScan({ acces, config, stockage, factureId, mode, qui, lot, client, permis, essai, lignesSeulement, source: `${nomPourNommer(String(config.espace)) ?? config.espace} - achats` }) });
+  encadrer: ({ factureId, permis, essai }) => encadrerScan({ acces, config, stockage, factureId, mode, qui, lot, client, permis, essai, lignesSeulement, marques: creerMarquesAppels({ stockage, bucket: config.bucket }), reprendrePerdus: true, source: `${nomPourNommer(String(config.espace)) ?? config.espace} - achats` }) });
 const t = rapport.totaux;
 console.log(`Vues ${t.factures_vues}, pas vues ${t.non_vues}, appels ${t.appels}, cadres ${t.cadres}, lignes sans cadre ${t.lignes_sans_cadre_avant} -> ${t.lignes_sans_cadre} ; ${Object.entries(t.par_mot).map(([k, v]) => `${k} ${v}`).join(', ')}.`);
 if (rapport.estimation) console.log(`Au plus ${rapport.estimation.appels_au_plus} appel(s), environ ${rapport.estimation.cout_eur_au_plus} € au plus.`);

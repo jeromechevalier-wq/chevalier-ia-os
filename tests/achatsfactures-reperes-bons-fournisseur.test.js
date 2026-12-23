@@ -259,3 +259,63 @@ describe('cadres des lignes : total imprimé quand le montant rangé n\'est pas 
     assert.deepEqual(par(repererFacture({ pages: p, lignes: ligne, extraction: ex([34], { totaux_imprimes: { 1: 39.6 } }) }), 'ligne'), []);
   });
 });
+
+// CAD-F (23/12/2026) : la règle du fournisseur donne la PLACE de la date et des totaux quand leurs titres sont dessinés sur le papier à en-tête ; le code commun vérifie la valeur avant de poser.
+describe('CAD-F date et totaux : place donnée par la règle du fournisseur', () => {
+  const NUMERO = '320300001';
+  const LIGNES = [ligneRef(1, 'REF-1', 990), { position: 2, reference_fournisseur: null, designation: 'FRAIS FIXE', quantite: null, montant_ht: 10 }];
+  const lue = (extra = {}) => extraction([990, 10], { numero: NUMERO, date_facture: '2032-03-31', montant_ht: 1000, montant_tva: 200, montant_ttc: 1200, ...extra });
+  const enTete = (numero = NUMERO, date = ['31 MARS', '2032 .LCR 30 jours']) => rangee(0.1, '10001', numero, ...date, '30/04/32', '1');
+  const pied = ({ numero = NUMERO, tva = [rangee(0.92, '10001', '(1) TVA', '20.00%x', '1 000,00=', '200,00 TVA=200,00')] } = {}) => [
+    rangee(0.9, 'FRAIS FIXE', '10,00 E (1)', 'TOTAL HT = 1 000,00 TOTAL HT EC = 5,00'), ...tva, rangee(0.94, numero, '1 200,00 EUR'), rangee(0.96, '1 200,00')];
+  const facture = (o = {}) => [[enTete(), rangee(0.2, 'REF-1', 'Article', '4', '990,00')], [enTete(), ...pied(o)]];
+  const champs = (pages, plus = {}) => {
+    const diagnostic = {};
+    const liste = repererFacture({ pages, lignes: LIGNES, extraction: lue(), diagnostic, ...plus }).filter((r) => /^(date|total_)/.test(r.nature));
+    return { places: Object.fromEntries(liste.map((r) => [r.nature, [r.page, Math.round(r.y * 100)]])), liste, raisons: diagnostic.entete ?? {} };
+  };
+  const regleAvec = (champsDEntete) => REGLES_FOURNISSEURS.map((r) => (r.id === 'simc' ? { ...r, champsDEntete } : r));
+
+  test('CAD-F1 les quatre cadres sont posés : la date sur la première page, les totaux en pied ; un seul par champ', () => {
+    const { places, liste, raisons } = champs(facture());
+    assert.deepEqual(places, { date: [1, 10], total_ht: [2, 90], total_tva: [2, 92], total_ttc: [2, 94] });
+    assert.equal(liste.length, 4);
+    assert.ok(liste.every((r) => r.position === 1));
+    assert.deepEqual(raisons, {});
+  });
+  test('CAD-F2 sans la place donnée par la règle (ou si elle plante) : comme avant, avec la raison nommée', () => {
+    for (const f of [undefined, () => null, () => { throw new Error('essai'); }]) {
+      const { liste, raisons } = champs(facture(), { regles: regleAvec(f) });
+      assert.deepEqual(liste, []);
+      assert.deepEqual(raisons, { date: 'non_trouve', total_ht: 'non_trouve', total_tva: 'ambigu', total_ttc: 'non_trouve' });
+    }
+    assert.deepEqual(champs(facture(), { extraction: lue({ fournisseur: { siren: '123456782' } }) }).liste, [], 'un autre fournisseur ne prend jamais cette règle');
+  });
+  test('CAD-F3 la place ne porte pas la valeur lue : aucun cadre pour ce champ', () => {
+    assert.deepEqual(champs(facture(), { extraction: lue({ date_facture: '2032-03-30', montant_ht: 1001, montant_tva: 201, montant_ttc: 1201 }) }).liste, []);
+    // Une place trop large, à côté ou hors de la rangée est refusée par le code commun.
+    for (const place of [{ rangee: 3, debut: 0, fin: 40 }, { rangee: 0, debut: 0, fin: 5 }, { rangee: 99, debut: 0, fin: 5 }, { rangee: 3, debut: 9, fin: 2 }, {}]) {
+      assert.deepEqual(champs(facture(), { regles: regleAvec(() => ({ date: place, total_ht: place, total_ttc: place })) }).liste, []);
+    }
+  });
+  test('CAD-F4 facture et avoir dans le même fichier, page de relevé en tête : chacun ses cadres, l\'avoir en négatif', () => {
+    const AVOIR = '320300002';
+    const releve = [rangee(0.1, '10001', NUMERO, 'MARS', '2032', '30/04/32', 'RELEVE', '1'), rangee(0.94, NUMERO, '1 080,00 EUR')];
+    const pageAvoir = [enTete(AVOIR, ['31 MARS', '2032 AVOIR']), rangee(0.2, 'REF-9', 'Retour', '-4', '-100,00'), rangee(0.9, 'TOTAL HT = -100,00 TOTAL HT EC = 0,00'),
+      rangee(0.92, '10001', '(1) TVA', '20.00%x', '-100,00=', '-20,00 TVA=-20,00'), rangee(0.94, AVOIR, '-120,00 EUR')];
+    const pages = [releve, ...facture(), pageAvoir];
+    assert.deepEqual(champs(pages, { autresNumeros: [AVOIR] }).places, { date: [2, 10], total_ht: [3, 90], total_tva: [3, 92], total_ttc: [3, 94] });
+    const avoir = { numero: AVOIR, date_facture: '2032-03-31', montant_ht: -100, montant_tva: -20, montant_ttc: -120, lignes_lues: [-100] };
+    const l = [{ ...ligneRef(1, 'REF-9', -100), quantite: -4 }];
+    for (const autresNumeros of [[NUMERO], []]) assert.deepEqual(champs(pages, { lignes: l, extraction: lue(avoir), autresNumeros }).places, { date: [4, 10], total_ht: [4, 90], total_tva: [4, 92], total_ttc: [4, 94] });
+  });
+  test('CAD-F5 deux taux de TVA : le total de TVA n\'est pas imprimé, aucun cadre ; les autres restent', () => {
+    const tva = [rangee(0.92, '10001', '(1) TVA', '5.50%x', '200,00=', '11,00 TVA=11,00'), rangee(0.93, '10001', '(2) TVA', '20.00%x', '800,00=', '160,00 TVA=160,00')];
+    const { places } = champs(facture({ tva }), { extraction: lue({ montant_tva: 171 }) });
+    assert.deepEqual(Object.keys(places), ['date', 'total_ht', 'total_ttc']);
+  });
+  test('CAD-F6 la date en un seul morceau (« 30 SEPTEMBRE2032 ») est cadrée aussi', () => {
+    const p = facture(); p[0][0] = enTete(NUMERO, ['30 SEPTEMBRE2032 .LCR 30 jours']); p[1][0] = p[0][0];
+    assert.deepEqual(champs(p, { extraction: lue({ date_facture: '2032-09-30' }) }).places.date, [1, 10]);
+  });
+});

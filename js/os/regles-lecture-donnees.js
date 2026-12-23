@@ -1398,6 +1398,13 @@ export default {
           "ref": "PR 1279"
         },
         {
+          "code": "cadres_entete",
+          "nom": "Cadres jaunes : date et totaux",
+          "quoi": "La date et les totaux sont surlignés sur le PDF, même si leur titre est dessiné sur le papier à en-tête ; avec deux taux, pas de cadre pour la TVA.",
+          "depuis": "2026-12-23",
+          "ref": "CAD-F"
+        },
+        {
           "code": "depot",
           "nom": "Dépôt de la facture",
           "quoi": "Le dépôt est l'agence qui facture, imprimée en tête : son code postal et sa ville sont rangés à part ; sans rangée sûre, aucun dépôt.",

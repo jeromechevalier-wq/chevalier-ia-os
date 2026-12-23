@@ -260,3 +260,29 @@ test('LC-E15 facture qui compte, ou base sans 175 qui a déjà l’agence : pas 
   await expect(menu(page).getByRole('option', { name: /Agence Sud/ })).toBeVisible();
   await expect(menu(page).locator('[data-role="entree-a_choisir"]')).toHaveCount(0);
 });
+
+// ------------------------------------------------------------ 177 : la mémoire de l'agence
+const DEPOT = '12 rue du Dépôt 99001 Villessai';
+test('MC-17 l’agence déjà choisie pour ce dépôt passe avant la déduction ; un autre choix dit à la porte ce qui était proposé', async ({ page }) => {
+  await ouvrir(page, { agencesLues: { af1: { texte_lu: DEPOT, agence_proposee_id: 'ag2', raison: null } } });
+  await expect(laCase(page)).toContainText('Agence Sud');
+  await expect(laCase(page)).toHaveAttribute('data-style', 'proposee');
+  await laCase(page).click();
+  await menu(page).getByRole('option', { name: /Agence Ouest/ }).click();
+  await expect(laCase(page)).toContainText('Agence Ouest');
+  expect(await appels(page, 'poser_agence')).toEqual([{ facture_id: 'af1', agence_vue: null, agence_id: 'ag3', agence_proposee: 'ag2' }]);
+});
+test('MC-18 texte inconnu : la déduction d’avant, dite à la porte', async ({ page }) => {
+  await ouvrir(page, { agencesLues: { af1: { texte_lu: DEPOT, agence_proposee_id: null, raison: 'inconnu' } } });
+  await coche(page).click();
+  await expect(etat(page)).toHaveText('validée par toi');
+  expect(await appels(page, 'poser_agence')).toEqual([{ facture_id: 'af1', agence_vue: null, agence_id: 'ag1', agence_proposee: 'ag1' }]);
+});
+test('MC-18b étoile « sans IA » sur ce texte : rien n’est proposé', async ({ page }) => {
+  await ouvrir(page, { agencesLues: { af1: { texte_lu: DEPOT, agence_proposee_id: null, raison: 'sans_ia' } } });
+  await expect(laCase(page)).toContainText('À choisir');
+  await laCase(page).click();
+  await menu(page).getByRole('option', { name: /Agence Nord/ }).click();
+  await expect(etat(page)).toHaveText('validée par toi');
+  expect((await appels(page, 'poser_agence'))[0].agence_proposee).toBe('aucune');
+});

@@ -54,7 +54,8 @@ export function reglages(page, ctx) {
   reglagesExportFactures(zoneSauvegardesAchats(page, { module: 'achatsfactures', table: 'Factures', fabriquer: () => fichierFactures() }, ctx));
   // A10 (S14) : les trois tables du moteur de règles « étoile IA » (réglages, propositions, validations) dans la Sauvegarde complète.
   for (const i of inscriptionsRegles({ module: 'achatsfactures', jour: () => jourDeParis() })) zoneSauvegardesAchats(page, i, ctx);
-  reglagesNomsChantiersLus(page, ctx); // AF5a (136) : « Noms de chantiers lus », au-dessus de « Noms du client sur les factures »
+  // AF5a (136), puis 177 : la table des textes lus, au-dessus de « Noms du client sur les factures ».
+  reglagesNomsChantiersLus(page, ctx);
   reglagesAliasClient(page, ctx);
 }
 
