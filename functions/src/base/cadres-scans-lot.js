@@ -14,8 +14,8 @@ import { STATUTS_REFUS } from './lecture-factures/client-ia.js';
 import { LIGNES_IA_MAX } from './lecture-factures/reperes-ia.js';
 import { pagesParOCR, cadresDuScan, lignesAReperer, lireRangeesParIA, PAGES_RANGEES_MAX, PAGES_OCR_MAX } from './lecture-factures/ocr.js';
 import { genreDuFichier, SQL_REPERES_LOT } from './factures-reperes-lot.js';
-import { SQL_FACTURE_ET_SCAN } from './factures-reperes-rattrapage.js';
-import { SQL_LIGNES_POUR_REPERES, SQL_AUTRES_NUMEROS, noterReperesFacture, naturesConnues, natureRangeable } from './factures-reperes.js';
+import { SQL_FACTURE_ET_SCAN, SQL_MOTEUR } from './factures-reperes-rattrapage.js';
+import { SQL_LIGNES_POUR_REPERES, SQL_AUTRES_NUMEROS, facturesReperesInstalles, noterReperesFacture, naturesConnues, natureRangeable } from './factures-reperes.js';
 import { ROBOT_REFAIRE, NATURES_CADRES, SQL_CADRES_ACTIFS, SQL_ETAT, SQL_VERROU, SQL_JOURNAL, voieEcriture, PAR_OU_DEMANDE, defaireCadresFacture } from './factures-reperes-refaire.js';
 import { lireFichierFacture } from './reserve-factures.js';
 
@@ -48,7 +48,7 @@ const r6 = (v) => Math.round(Number(v) * 1e6) / 1e6;
 const forme = (c) => ({ nature: c.nature, position: Number(c.position), page: Number(c.page), x: r6(c.x), y: r6(c.y), largeur: r6(c.largeur), hauteur: r6(c.hauteur) });
 /** L'empreinte de ce dont dépendent les cadres : le fichier et les lignes lues. L'essai la garde ; une facture changée depuis est relue, jamais encadrée avec d'anciennes places. */
 export const empreinteFacture = (fichier, lignes) => createHash('sha256').update(JSON.stringify([fichier, lignes.map((l) => [Number(l.position), l.reference_fournisseur ?? null, l.designation ?? null,
-  l.quantite ?? null, l.montant_ht ?? null])])).digest('hex').slice(0, 32);
+  l.quantite ?? null, l.prix_unitaire ?? null, l.montant_ht ?? null])])).digest('hex').slice(0, 32);
 /** Les lignes qui doivent avoir un cadre : lues, à montant, hors éco-contributions (jamais de cadre, décision du propriétaire). */
 const attendues = (lignes) => lignesAReperer(lignes).filter((l) => !(typeof l.designation === 'string' && RE_ECO.test(l.designation)));
 const sansCadre = (lignes, cadres) => { const p = new Set(cadres.filter((c) => c.nature === 'ligne').map((c) => Number(c.position))); return attendues(lignes).filter((l) => !p.has(Number(l.position))); };
@@ -63,6 +63,14 @@ export function aAjouter(proposes, actifs, lignes, connues) {
     sortie.push(forme(c));
   }
   return sortie;
+}
+/** La voie routine (la porte) : elle lit le réglage de lecture de l'espace, que le rôle de lecture des factures n'a pas le droit de lire. */
+const ROUTINE = Object.freeze({ voie: 'routine', utilisateur: 'robot:routine' });
+/** Les cadres peuvent-ils être posés dans cet espace ? Rend null, ou la phrase qui dit pourquoi non. Lecture seule. */
+export async function raisonPasPret({ acces, config }) {
+  const moteur = await acces.dansTransaction(config, ROUTINE, true, async (cx) => (await cx.interroger(SQL_MOTEUR)).rows[0]?.moteur);
+  if (moteur !== 'notre_code') return 'La lecture des factures de cet espace n\'est pas faite par notre code.';
+  return (await acces.dansTransaction(config, ROBOT_REFAIRE, true, facturesReperesInstalles)) ? null : 'Les cadres ne sont pas installés dans cet espace.';
 }
 class Arret extends Error { constructor(mot) { super(mot); this.mot = mot; } }
 
@@ -261,7 +269,7 @@ export const SQL_ESSAI_ECRAN = "select p.facture_id::text as facture_id, p.lot::
  * Une facture dont un cadre de l'essai n'est plus en place est laissée telle quelle (« deja_change »). `ecrire` faux : rien n'est écrit, les nombres sont annoncés.
  */
 export async function effacerEssaiEcran({ acces, config, ecrire = false, qui, lot, journal = () => {}, auFil = () => {} }) {
-  const lignes = (await acces.dansTransaction(config, { voie: 'routine', utilisateur: 'robot:routine' }, true, (cx) => cx.interroger(SQL_ESSAI_ECRAN))).rows;
+  const lignes = (await acces.dansTransaction(config, ROUTINE, true, (cx) => cx.interroger(SQL_ESSAI_ECRAN))).rows;
   const r = { quoi: 'essai de l\'écran effacé', essai: !ecrire, lot, arret: 'en_cours', lignes: [], totaux: { factures: lignes.length, effacees: 0, cadres: 0, laissees: 0 } };
   for (const l of lignes) {
     const x = await defaireCadresFacture({ acces, config, factureId: l.facture_id, poses: l.poses, archivesIds: [], ecrire, qui, parOu: PAR_OU_DEMANDE.script, lot, lotDefait: l.lot });

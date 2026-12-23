@@ -111,7 +111,7 @@ export function reperesDeLaLecture({ pages, lignes, extraction, autresNumeros = 
 
 /** Les lignes lues ACTIVES d'une facture, avec la valeur LUE (jamais la valeur corrigée) : pour refaire les repères d'une facture déjà lue. */
 export const SQL_LIGNES_POUR_REPERES = 'select d."position"::int as "position", d.valeur_lue_reference_fournisseur as reference_fournisseur, d.valeur_lue_designation as designation, '
-  + 'd.valeur_lue_quantite::float8 as quantite, d.valeur_lue_montant_ht::float8 as montant_ht, d.valeur_lue_taux_tva::float8 as taux_tva, d.ajoutee_a_la_main from public.lignes_facture_detail d where d.facture_id = $1::uuid order by d."position"';
+  + 'd.valeur_lue_quantite::float8 as quantite, d.valeur_lue_prix_unitaire_ht::float8 as prix_unitaire, d.valeur_lue_montant_ht::float8 as montant_ht, d.valeur_lue_taux_tva::float8 as taux_tva, d.ajoutee_a_la_main from public.lignes_facture_detail d where d.facture_id = $1::uuid order by d."position"';
 
 /** Les numéros des AUTRES factures rangées dans le même fichier (un relevé de plusieurs factures) : ils bornent la zone de la facture dans le PDF (`repererFacture`, paramètre `autresNumeros`). Lecture seule. */
 export const SQL_AUTRES_NUMEROS = 'select f.numero from public.factures f where f.fichier_path = $1 and f.id <> $2::uuid and f.numero is not null';

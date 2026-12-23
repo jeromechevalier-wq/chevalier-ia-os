@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import { pdf, xmlFacturX } from './_pdf-essai.js';
 import { lireFacture, ErreurIaTransitoire } from '../functions/src/base/lecture-factures/moteur.js';
 import { REGLES_FOURNISSEURS } from '../functions/src/base/lecture-factures/fournisseurs/index.js';
-import { relireParCode, scanRelisible, empreinteLecture, empreinteEssai, deciderRelecture, SQL_CADRES_DES_LIGNES, SQL_CORRECTIONS_EN_VIGUEUR, sommeExacte, RAISONS_CODE, RAISONS_SCAN, RAISONS_SANS_APPEL, RAISONS_EN_FRANCAIS, SIGNALEMENTS_CODE } from '../functions/src/base/relecture-facture.js';
+import { relireParCode, scanRelisible, empreinteLecture, empreinteEssai, deciderRelecture, SQL_CADRES_DES_LIGNES, SQL_CORRECTIONS_EN_VIGUEUR, sommeExacte, avancementEnPourcentage, RAISONS_CODE, RAISONS_SCAN, RAISONS_SANS_APPEL, RAISONS_EN_FRANCAIS, SIGNALEMENTS_CODE } from '../functions/src/base/relecture-facture.js';
 import {
   relireScansLot, iaPourScan, modeDemande, empreintesEssai, essaiCouvreScans, texteRapportScans, noterCoutScan, ROBOT_SCANS, WORKFLOW_SCAN, SQL_DEPENSE_SCANS, SQL_MOYENNE_SCANS, SQL_COUT_SCAN,
   LOT_SCANS_MAX, PLAFOND_TOTAL_SCANS_EUR, COUT_INCONNU_EUR, LOT_TOUS_MAX, PLAFOND_TOTAL_TOUS_EUR, SQL_SCANS_CANDIDATS, partDe, dejaVuesEssai, aEcrireEssai,
@@ -441,8 +441,8 @@ describe('RS-13, RS-18, RS-20 : essai, coûts, une seule fois, empreinte', () =>
       for (const autre of ['recul', 'article_travaille', 'relecture_non_retenue']) await sansAppel(FACTURE({ derniere: derniere(autre) }), 'deja_relue', { tousFournisseurs });
     }
   });
-  test('les six raisons neuves ont leur phrase ; les signalements restent dans la liste fermée', () => {
-    assert.deepEqual([...RAISONS_SCAN], ['relecture_non_retenue', 'avoir_garde', 'avoir_sans_preuve', 'recul', 'article_travaille', 'differe_de_l_essai']);
+  test('les sept raisons neuves ont leur phrase ; les signalements restent dans la liste fermée', () => {
+    assert.deepEqual([...RAISONS_SCAN], ['relecture_non_retenue', 'avoir_garde', 'avoir_sans_preuve', 'recul', 'article_travaille', 'differe_de_l_essai', 'avancement_en_pourcentage']);
     for (const r of RAISONS_CODE) assert.ok(RAISONS_EN_FRANCAIS[r], r);
     assert.ok(SIGNALEMENTS_CODE.includes('a_reprendre_a_la_main'));
   });
@@ -620,6 +620,24 @@ describe('TF : les scans de tous les fournisseurs, quel que soit leur état non 
     const l = (...m) => m.map((x) => ({ montant_ht: x }));
     assert.deepEqual([sommeExacte(l(0.1, 0.2), { montant_ht: 0.3 }), sommeExacte(l(0.1, 0.21), { montant_ht: 0.3 }), sommeExacte(l(-10), { montant_ht: 10 }), sommeExacte(l(-10), { montant_ht: 10, type_document: 'avoir' }), sommeExacte([], { montant_ht: 0 }), sommeExacte(l(1), {})],
       [true, false, false, true, false, false]);
+  });
+  test('TF-5b facture de situation à pourcentage d\'avancement : la somme relue est juste, le prix n\'est pas celui du papier ; gardée telle quelle, une seule fois payée', async () => {
+    // Le papier inventé : 65 % × 1 000 € = 650 € ; déjà facturé 520 € ; reste 130 €. La relecture rend 65 × 10 €.
+    const avant = [range(1, 'Phase étude', 650, { quantite: 0.65, unite: '%', prix_unitaire_ht: 1000 })];
+    const relue = (plus = {}) => lu({ lignes: [{ designation: 'Phase étude', quantite: 65, unite: '%', prix_unitaire_ht: 10, total_ht: 650, taux_tva: 20, ...plus }, { designation: 'Cumul précédent', total_ht: -520, taux_tva: 20 }] });
+    const attendu = async (lignes, reponse) => {
+      const { r, w } = await relire(sans({ lignes }), [reponse], TOUS);
+      assert.deepEqual([r.resultat, r.raisons, r.ecrit, ecritMetier(w)], ['gardee', ['avancement_en_pourcentage'], false, 0], JSON.stringify(r));
+      return r;
+    };
+    await attendu(avant, relue());
+    await attendu(avant.map((l) => ({ ...l, unite: null })), relue({ unite: null }));   // « % » perdu des deux côtés : le mot « cumul précédent » le dit
+    // La fiche écrite, la facture n'est plus payée à la même version des règles.
+    await sansAppel(sans({ lignes: avant, derniere: { resultat: 'gardee', raisons: JSON.stringify(['avancement_en_pourcentage']), version_regles: VERSION, scan_apres: SCAN, signalements: '[]', regle_fournisseur: null } }), 'deja_relue', TOUS);
+    const est = (l, regle = null) => avancementEnPourcentage([{ unite: null, designation: '', ...l }], { regle });
+    for (const l of [{ unite: '%' }, { unite: ' % ' }, { unite: 'pourcent' }, { designation: 'Situation n° 4' }, { designation: 'Situation 4' }, { designation: 'Avancement 30 %' }, { designation: 'Déjà facturé' }]) assert.equal(est(l), true, JSON.stringify(l));
+    for (const l of [{ unite: 'U' }, { designation: 'Hrs sup 125%' }, { designation: 'Panneau de situation' }, { designation: 'Remise 5 %' }]) assert.equal(est(l), false, JSON.stringify(l));
+    assert.deepEqual([est({ designation: 'Situation 4' }, 'x'), est({ unite: '%' }, 'x')], [false, true]);   // une règle de fournisseur sait lire ses postes ; l'unité « % » compte toujours
   });
   test('TF-6 les mêmes valeurs, un libellé différent : rien ne change ; des lignes déjà exactes ne perdent pas le lien d\'un article', async () => {
     const lignes = LU().lignes.map((x, i) => range(i + 1, `${x.designation} AVANT`, x.total_ht, { quantite: x.quantite ?? null, unite: x.unite ?? null, prix_unitaire_ht: x.prix_unitaire_ht ?? null }));

@@ -3,7 +3,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
-import { nettoyerMots, rangeesDeMots, cadresParMontant, cadreDeRangee } from '../functions/src/base/lecture-factures/ocr-rangees.js';
+import { nettoyerMots, rangeesDeMots, cadresParMontant, cadresParSemaine, cadreDeRangee } from '../functions/src/base/lecture-factures/ocr-rangees.js';
 import { enGris, reduire, pgm, passageImagePage, imagesDesPages, pagesParOCR, rangeesSurLaPage, cadresDuScan, lignesAReperer, pagesDeReponseRangees, lireRangeesParIA, rangeesConfirmees, elargirCadresDeLigne,
   dossierLangue, MODELE_RANGEES_SCAN, CONSIGNE_RANGEES, SCHEMA_RANGEES, COTE_MAX_OCR } from '../functions/src/base/lecture-factures/ocr.js';
 import { pdf, pdfScanCcitt, pdfScanTableau } from './_pdf-essai.js';
@@ -327,5 +327,71 @@ describe('OCR2 · un cadre de ligne posé par l\'IA va jusqu\'au montant (donné
     assert.deepEqual(sans.map((c) => [c.position, droite(c)]), [[1, 0.477], [2, 0.95]], 'sans `controle` : les boîtes de l\'IA telles quelles');
     assert.deepEqual(nues(avec), nues(sans));
     assert.deepEqual(avec.map(droite), [0.934, 0.95]);
+  });
+});
+
+describe('OCR · intérim : les mêmes montants chaque semaine (essai du 23/12/2026)', () => {
+  /** Une facture INVENTÉE : ALPHA (semaines 06 et 07), BETA (semaine 06). Les montants 48,00 et 150,00 reviennent. */
+  const DETAIL = [['ALPHA', '2026.06', [['Hrs normales', 35, 20, 700], ['INDEMNITE DE PANIER', 4, 12, 48], ['INDEMNITE PETIT DEPLACEMENT', 5, 30, 150]]],
+    ['ALPHA', '2026.07', [['Hrs normales', 35, 20, 700], ['INDEMNITE DE PANIER', 4, 12, 48], ['INDEMNITE PETIT DEPLACEMENT', 5, 30, 150]]],
+    ['BETA', '2026.06', [['Hrs normales', 30, 20, 600], ['INDEMNITE DE PANIER', 4, 12, 48], ['INDEMNITE PETIT DEPLACEMENT', 5, 30, 150]]]];
+  const e = (n) => n.toFixed(2).replace('.', ',').replace(/(\d)(\d{3},)/, '$1 $2');
+  const lignesDe = (detail) => detail.flatMap(([nom, s, ls]) => ls.map(([d, q, pu, m]) => ({ designation: `${d} semaine ${s} - ${nom} Essai`, quantite: q, prix_unitaire: pu, montant_ht: m }))).map((l, i) => ({ position: i + 1, ...l }));
+  /** Le papier, une rangée tous les 2 % : en-tête, détail, total de semaine, et le total de la personne après sa dernière semaine. Les rangées sont rendues avec leur nom, pour en ôter ou en changer. */
+  const papier = (detail, { entetes = true } = {}) => {
+    const r = []; let cumul = 0;
+    detail.forEach(([nom, s, ls], b) => {
+      if (entetes) r.push([`${nom} Essai : MACON`, `Semaine ${s}`]);
+      for (const [d, q, pu, m] of ls) r.push([d, e(q), e(pu), e(m)]);
+      const t = ls.reduce((x, l) => x + l[3], 0); cumul += t;
+      r.push([`Semaine ${s}`, '35,00', e(t)]);
+      if (detail[b + 1]?.[0] !== nom) { r.push([`${nom} Essai : MACON`, '70,00', e(cumul)]); cumul = 0; }
+    });
+    return r;
+  };
+  const page = (rs) => rs.map((c, i) => rangee(0.1 + 0.02 * i, ...c));
+  const places = (rs, lignes = lignesDe(DETAIL), plus = {}) => cadresParSemaine({ pages: [page(rs)], lignes, ...plus }).map((c) => [c.position, Math.round((c.y - 0.1) / 0.02)]);
+  const TOUTES = [[1, 1], [2, 2], [3, 3], [4, 6], [5, 7], [6, 8], [7, 12], [8, 13], [9, 14]];
+  test('IS-1 chaque bloc complet, dans l\'ordre : chaque ligne reçoit SA rangée ; avec ou sans les en-têtes (le modèle de vision ne rend que les rangées à montant) ; `cadresDuScan` s\'en sert', () => {
+    assert.deepEqual(places(papier(DETAIL)), TOUTES);
+    assert.deepEqual(places(papier(DETAIL, { entetes: false })), [[1, 0], [2, 1], [3, 2], [4, 4], [5, 5], [6, 6], [7, 9], [8, 10], [9, 11]]);
+    const c = cadresDuScan({ pages: [page(papier(DETAIL))], lignes: lignesDe(DETAIL) }).filter((x) => x.nature === 'ligne').map((x) => [x.position, Math.round((x.y - 0.1) / 0.02)]).sort((a, b) => a[0] - b[0]);
+    assert.deepEqual(c, TOUTES);
+  });
+  test('IS-2 un bloc coupé par un changement de page garde ses lignes', () => {
+    const rs = papier(DETAIL);
+    const c = cadresParSemaine({ pages: [page(rs.slice(0, 7)), page([['Page', '2'], ...rs.slice(7)])], lignes: lignesDe(DETAIL) });
+    assert.deepEqual(c.map((x) => [x.position, x.page]), [[1, 1], [2, 1], [3, 1], [4, 1], [5, 2], [6, 2], [7, 2], [8, 2], [9, 2]]);
+  });
+  test('IS-3 une rangée pas lue, un montant mal lu ou un total mal lu : rien pour ce bloc, les autres restent justes', () => {
+    const sans = (i) => papier(DETAIL).filter((_, k) => k !== i);
+    assert.deepEqual(places(sans(2)).map((x) => x[0]), [4, 5, 6, 7, 8, 9]);
+    const change = (i, t) => papier(DETAIL).map((r, k) => (k === i ? [...r.slice(0, -1), t] : r));
+    assert.deepEqual(places(change(3, '15,00')).map((x) => x[0]), [4, 5, 6, 7, 8, 9]);
+    // Un total de semaine mal lu : le total de la personne ne se reconnaît plus, il gêne le bloc suivant ; dans le doute, ce bloc n'a rien non plus.
+    assert.deepEqual(places(change(4, '898,06')).map((x) => x[0]), [4, 5, 6]);
+    // Le total d'une semaine n'est pas lu du tout : ses rangées se mêlent au bloc suivant, les deux n'ont rien.
+    for (const p of places(sans(4))) assert.ok(p[0] >= 7, String(p));
+  });
+  test('IS-4 deux personnes, même semaine, mêmes montants : rien ; une seule des deux dans les lignes : rien non plus', () => {
+    const jumeaux = [DETAIL[0], ['BETA', '2026.06', DETAIL[0][2]]];
+    assert.deepEqual(places(papier(jumeaux), lignesDe(jumeaux)), []);
+    assert.deepEqual(places(papier(jumeaux), lignesDe([jumeaux[1]])), []);
+  });
+  test('IS-5 les blocs ne se suivent pas dans le même ordre : aucun cadre, pour toute la facture', () => {
+    assert.deepEqual(places(papier(DETAIL), lignesDe([DETAIL[2], DETAIL[0], DETAIL[1]])), []);
+  });
+  test('IS-6 deux montants égaux dans un bloc, lignes sans leur semaine, ou d\'une autre semaine : rien', () => {
+    const egaux = [['ALPHA', '2026.06', [['Hrs normales', 35, 20, 700], ['PRIME DE PANIER', 4, 10, 40], ['PRIME TRAJET', 5, 8, 40]]]];
+    assert.deepEqual(places(papier(egaux), lignesDe(egaux)), []);
+    assert.deepEqual(places(papier(DETAIL), lignesDe(DETAIL).map((l) => ({ ...l, designation: l.designation.replace(/ semaine \S+/, '') }))), []);
+    assert.deepEqual(places(papier([DETAIL[0]]), lignesDe([DETAIL[1]])), []);
+  });
+  test('IS-7 les cadres déjà posés comptent : d\'accord, seules les places vides sont remplies ; pas d\'accord, rien pour ce bloc', () => {
+    const un = [DETAIL[0]];
+    const avec = (posees, prises) => places(papier(un), lignesDe(un), { dejaPosees: new Set(posees), rangeesPrises: new Set(prises) });
+    assert.deepEqual(avec([1], ['1:1']), [[2, 2], [3, 3]]);
+    assert.deepEqual(avec([1], []), []);
+    assert.deepEqual(avec([], ['1:2']), []);
   });
 });
