@@ -316,18 +316,6 @@ test('P5.20 non-régression : le menu s’allume sur la bonne entrée, la recher
   await expect(page.locator(CADRE)).toBeHidden(); // aucune chose ouverte : rangée masquée
 });
 
-test('P5.21 application de module (mode-appli) : la barre est cachée ; elle revient sur la liste des factures (famille des fournisseurs)', async ({ page }) => {
-  await ouvrirFournisseur(page, 'Alpha Matériaux');
-  await page.evaluate(() => { window.__pileFactures = true; location.hash = '#/achatsfactures/pile'; });
-  await expect(page.locator('.coquille')).toHaveClass(/mode-appli/);
-  await expect(page.locator(CADRE)).toBeHidden();
-  await page.evaluate(() => { location.hash = '#/achatsfactures/liste'; });
-  await expect(page.locator('.coquille')).not.toHaveClass(/mode-appli/);
-  await expect(page.locator(CADRE)).toBeVisible();
-  expect(await noms(page)).toEqual(['Alpha Matéri…fiche à créer']);
-  await capture(page, 'P5.21-mode-appli-puis-liste');
-});
-
 test('P5.17 e2e : ni le Ctrl-clic, ni le clic simple, ni le logo, ni « Réglages » du menu du compte n’ajoutent d’onglet', async ({ page, context }) => {
   await ouvrirFournisseur(page, 'Alpha Matériaux');
   const nouvelle = context.waitForEvent('page', { timeout: 5000 }).catch(() => null);

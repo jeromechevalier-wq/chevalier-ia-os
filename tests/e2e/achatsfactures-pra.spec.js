@@ -42,7 +42,6 @@ const lignesTable = () => listeComplete().map((f) => { const { chantiers, etabli
 
 /** Faux réseau posé AVANT le chargement : lectures filtrées comme le ferait la base, stockage, tickets et webhooks. `options` : { lectureEnPanne, refusValidation, pdfIllisible, listesEnPanne }. */
 async function poserFauxReseau(page, options = {}) {
-  await page.addInitScript(() => { window.__facturesAncienne = true; }); // ce fichier teste l'ANCIENNE page Factures (Kanban, code gardé en sommeil) : la liste livrée est la page à vues
   await page.addInitScript(({ factures, chantiers, agences, fournisseurs, courriel, lignesA1, lectureEnPanne, refusValidation, listesEnPanne, reponseAjout, retardEcriture, refusChangement, marquageTest, ibansFaux, fauxApresClic, ibansFauxEnPanne }) => {
     const faux = { factures: structuredClone(factures), chantiers, agences, fournisseurs, refusValidation, lectureEnPanne, listesEnPanne, retardEcriture, refusChangement, ibansFaux, fauxApresClic, ibansFauxEnPanne };
     // A30 : `retardEcriture` (ms) = le service répond « ok » tout de suite, mais la base ne montre le changement qu'après ce délai (une relecture immédiate voit l'ancienne facture).
@@ -157,15 +156,15 @@ async function ouvrirListe(page, options) {
 }
 async function ouvrirExaminer(page, id, options) {
   await ouvrirListe(page, options);
-  await page.locator(`article[data-facture="${id}"], tr[data-facture="${id}"]`).first().click();
+  await page.evaluate((x) => { location.hash = `#/achatsfactures/examiner/${x}`; }, id); // le clic d'une ligne ouvre l'onglet du fournisseur (factures-onglets.spec.js) ; ici, la fiche seule
   await expect(page).toHaveURL(new RegExp(`achatsfactures/examiner/${id}$`));
   await expect(page.locator('[data-role="examiner"] [data-etat="chargement"]')).toHaveCount(0);
 }
-/** Ouvre une autre facture quand on est déjà connecté (retour à la liste puis clic sur la carte). */
+/** Ouvre une autre facture quand on est déjà connecté (retour à la liste puis adresse de la fiche). */
 async function autreExaminer(page, id) {
   await page.evaluate(() => { location.hash = '#/achatsfactures/liste'; });
   await expect(page.getByRole('heading', { name: 'Factures', level: 1 })).toBeVisible();
-  await page.locator(`article[data-facture="${id}"], tr[data-facture="${id}"]`).first().click();
+  await page.evaluate((x) => { location.hash = `#/achatsfactures/examiner/${x}`; }, id); // le clic d'une ligne ouvre l'onglet du fournisseur (factures-onglets.spec.js) ; ici, la fiche seule
   await expect(page).toHaveURL(new RegExp(`achatsfactures/examiner/${id}$`));
   await expect(page.locator('[data-role="examiner"] [data-etat="chargement"]')).toHaveCount(0);
 }
@@ -187,9 +186,9 @@ async function attendreTiretInfo(zone, bulle, nombre = 1) {
 const TEXTE_ECRAN = (page) => page.locator('[data-role="examiner"]').innerText();
 const blocsDe = (page) => page.locator('[data-role="examiner"] [data-bloc]').evaluateAll((l) => l.map((e) => e.dataset.bloc));
 
-test('A.2 liste Factures : aucune carte n\'affiche de score, les pastilles ne parlent plus d\'adresse d\'envoi ; la facture a12 a 7 contrôles, sans « Adresse d\'envoi »', async ({ page }, info) => {
+test('A.2 liste Factures : aucune ligne n\'affiche de score, les pastilles ne parlent plus d\'adresse d\'envoi ; la facture a12 a 7 contrôles, sans « Adresse d\'envoi »', async ({ page }, info) => {
   await ouvrirListe(page);
-  await expect(page.locator('article[data-facture="a12"], tr[data-facture="a12"]').first()).toBeVisible();
+  await expect(page.locator('tr[data-facture="a12"]').first()).toBeVisible();
   const texte = await page.locator('main').innerText();
   expect(texte).not.toMatch(/Score de confiance|\/ 100/);
   expect(await page.locator('.score-barre').count()).toBe(0);
@@ -235,7 +234,8 @@ test('A.8 même écran quel que soit le canal d\'arrivée : trois provenances (s
   for (const [i, p] of PROVENANCES.entries()) {
     await page.evaluate((prov) => { Object.assign(window.__faux.factures.find((f) => f.id === 'a1'), prov); location.hash = '#/achatsfactures/liste'; }, p);
     await expect(page.getByRole('heading', { name: 'Factures', level: 1 })).toBeVisible();
-    await page.locator('article[data-facture="a1"], tr[data-facture="a1"]').first().click();
+    await expect(page.locator('tr[data-facture="a1"]')).toBeVisible();
+    await page.evaluate(() => { location.hash = '#/achatsfactures/examiner/a1'; });
     await expect(page).toHaveURL(/achatsfactures\/examiner\/a1$/);
     await expect(page.locator('[data-role="examiner"] [data-etat="chargement"]')).toHaveCount(0);
     await expect(bloc(page, 'controles')).toBeVisible();

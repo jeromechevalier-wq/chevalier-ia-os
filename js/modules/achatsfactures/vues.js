@@ -45,7 +45,7 @@ export const VUES_RETIREES = Object.freeze([
 ]);
 /**
  * La règle D'AVANT de « Factures en cours » : les factures « à valider ». Gardée à UN seul endroit pour ce qui la lit encore : le repli du chiffre du menu quand la base
- * n'a pas la vue 135, la pile « Valider à la suite » et l'ancienne page (toutes deux en sommeil). Ce n'est pas une vue proposée ni une adresse.
+ * n'a pas la vue 135, et la lecture des factures à valider (donnees.js). Ce n'est pas une vue proposée ni une adresse.
  */
 export const VUE_A_VALIDER = vue({ id: 'a-valider', nom: 'À valider', libelleMenu: null, typeListe: TYPE_LISTE_FACTURES, origine: 'interne',
   criteres: { statuts: ['a_valider'], malgreAlerte: null }, tri: null, compteur: null, texteVide: '' });
@@ -129,38 +129,31 @@ export function phraseFactures({ vue: v, affichees, lignesVue, tri, filtresAjout
 /** Les anciennes adresses du menu (sans « # ») et la vue que chacune ouvre : ce sont les adresses CANONIQUES de ces deux vues quand la page à vues est LA liste (P6). */
 export const ANCIENNES_ADRESSES = Object.freeze({ 'liste/a-examiner': 'a-controler', liste: 'toutes' });
 
-/**
- * Interrupteur de la page à vues (spec vues-listes-onglets, D5 : « l'ancienne page reste pendant l'essai de la nouvelle »). Faux : `liste` et `liste/<filtre>` ouvrent l'ANCIENNE page
- * (Kanban compris, son code reste en sommeil dans ecran.js) et la page à vues n'est joignable que par `dev/<vue>` ; vrai : la page à vues est LA liste (adresses canoniques `liste…`).
- * Retour arrière en une ligne. Passer à vrai seulement après l'essai de la page par le propriétaire, et aligner alors les tests de l'inventaire de la PR (modèle : PILE_FACTURES_ACTIVE, logique-appli.js).
- */
-export const LISTE_FACTURES_A_VUES = true;
-
 const ADRESSE_CANONIQUE = Object.freeze(Object.fromEntries(Object.entries(ANCIENNES_ADRESSES).map(([adresse, id]) => [id, adresse])));
 /**
- * L'adresse (sans « # ») d'une vue. `aVues` faux : la page facture-dev (`achatsfactures/dev/<id>`, comme avant) ; vrai : l'adresse canonique de la page à vues
+ * L'adresse (sans « # ») canonique d'une vue
  * (`a-controler` = `liste/a-examiner`, `toutes` = `liste`, toute autre vue = `liste/<id>`). Une seule table : ANCIENNES_ADRESSES, lue à l'envers.
  */
-export const adresseDeVue = (id, aVues = LISTE_FACTURES_A_VUES) => (aVues ? `achatsfactures/${ADRESSE_CANONIQUE[id] ?? `liste/${id}`}` : `achatsfactures/dev/${id}`);
+export const adresseDeVue = (id) => `achatsfactures/${ADRESSE_CANONIQUE[id] ?? `liste/${id}`}`;
 
 /**
  * La vue que nomme une adresse de la page à vues (`segs` : segments après « achatsfactures », famille `dev` ou `liste`) : { vue, canonique, inconnue }.
  * `canonique` : l'adresse est déjà celle que `adresseDeVue` donnerait (sinon l'écran la remplace sans entrée d'historique) ; `inconnue` : la vue nommée n'existe pas (la vue par défaut
  * de la famille est alors ouverte et l'écran le dit). `liste/a-controler` et `liste/toutes` (alias) et `dev…` sont servies ; faux (jamais d'exception) pour une autre famille : vue par défaut.
  */
-export function vueDeSegments(segs, aVues = LISTE_FACTURES_A_VUES) {
+export function vueDeSegments(segs) {
   const famille = Array.isArray(segs) ? segs[0] : null;
   const id = Array.isArray(segs) ? segs[1] : undefined;
   const defaut = famille === 'liste' ? 'toutes' : VUE_PAR_DEFAUT;
   if (id === undefined || id === '') {
-    // `dev` seul garde son adresse quand la page à vues n'est pas LA liste (comme avant) ; `liste` seul est l'adresse canonique de « Toutes ».
-    return { vue: defaut, canonique: famille === 'liste' ? true : !aVues, inconnue: false };
+    // `liste` seul est l'adresse canonique de « Toutes ».
+    return { vue: defaut, canonique: famille === 'liste', inconnue: false };
   }
   if (famille === 'liste' && Object.prototype.hasOwnProperty.call(ANCIENNES_ADRESSES, `liste/${id}`)) {
     return { vue: ANCIENNES_ADRESSES[`liste/${id}`], canonique: segs.length === 2, inconnue: false };
   }
   if (!vueParId(id) || typeof id !== 'string') return { vue: defaut, canonique: false, inconnue: true };
-  const adresse = adresseDeVue(id, aVues);
+  const adresse = adresseDeVue(id);
   return { vue: id, canonique: adresse === `achatsfactures/${segs.join('/')}`, inconnue: false };
 }
 

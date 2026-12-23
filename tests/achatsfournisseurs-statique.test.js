@@ -248,24 +248,14 @@ test('B9-1 page d’une facture : chaque champ lu et chaque case des lignes pass
   assert.equal(BULLES_FACTURE.delai, 'Aucune facture validée ce mois : pas de délai à calculer.'); // « ce mois », comme la tuile
   for (const b of Object.values(BULLES_FACTURE)) assert.match(b, /^[A-ZÉ].+\.$/);
 });
-test('B9-2 liste et Kanban des Factures : « N° », « Date », « Montant TTC » sans valeur = « – ⓘ » ; « Décidée le/par » d’une facture pas encore décidée est sans objet : « — » comme avant ; tuile du délai ; plus de fenêtre du courriel (PR A)', () => {
+test('B9-2 liste des Factures : « N° », « Date », « Montant TTC », « Décidée le/par » sans valeur = « – ⓘ » ; plus de fenêtre du courriel (PR A)', () => {
   const ecran = code('js/modules/achatsfactures/ecran.js');
   assert.match(ecran, /ouManque\(dateFr\(f\.date_facture\), bulleNonLue\(f\), 'Date'\)/);
-  assert.match(ecran, /f\.numero \?\? ouManque\('—', bulleNonLue\(f\), 'N°'\)/);
-  assert.match(ecran, /'N° ', f\.numero \?\? ouManque\('—', bulleNonLue\(f\), 'Numéro'\)/); // carte du Kanban
   assert.match(ecran, /ouManque\(eurosFacture\(f\.montant_ttc, f\), bulleNonLue\(f\), 'Montant TTC'\)/);
-  assert.match(ecran, /h\('span', \{ class: 'aide' \}, ` par \$\{f\.decide_par\}`\) : null\] : '—'\)/);
+  assert.match(ecran, /ouManque\(f\.numero, lecturePasFinie\(f\)\?\.bulle \?\? BULLES_CASES\.numero, 'N°'\)/);
+  assert.match(ecran, /ouManque\(null, bulleDecision\(f\), 'Décidée le\/par'\)/);
   assert.doesNotMatch(ecran, /sansDecision/);
-  assert.match(code('js/modules/achatsfactures/appli.js'), /ouManque\(delaiLisible\(c\.delaiMoyenJours\), BULLES_FACTURE\.delai, 'Délai moyen de validation'\)/);
   // PR A (D35-D38) : la fenêtre du courriel n'existe plus ; sa bulle non plus.
   assert.doesNotMatch(code('js/modules/achatsfactures/fenetres.js'), /BULLES_FACTURE\.courriel|fenetreCourriel/);
-});
-test('B9-3 volet de l’application Factures : une ligne de liste (un bouton) écrit sa raison en toutes lettres, jamais un tiret seul ; les fiches portent leur bulle sur les lignes non modifiables', () => {
-  const c = code('js/modules/achatsfactures/volet.js');
-  assert.equal((c.match(/\|\| '—'/g) ?? []).length, 0);
-  assert.equal(c.match(/\|\| TEXTES_SANS_DETAIL\./g).length, 3);
-  assert.match(c, /Object\.values\(TEXTES_SANS_DETAIL\)\.includes\(detail\) \? null : detail/); // l'infobulle de la ligne ne répète pas ce texte
-  for (const cle of ['unite', 'article', 'code', 'statut']) assert.match(c, new RegExp(`manque: BULLES_VOLET\\.${cle}\\b`), cle);
-  assert.doesNotMatch(c, /cle: 'nom'[^}]*manque:|cle: 'client'[^}]*manque:|cle: 'adresse'[^}]*manque:/); // cas 9 : champs à remplir
 });
 function TIRET_SEUL_G() { return /'[—–]'/g; }

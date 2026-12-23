@@ -24,7 +24,7 @@ export const COLONNES_FACTURES = ['id', 'fournisseur', 'numero', 'date_facture',
   'extraction_erreur', 'acceptee_malgre_alerte', 'type_document', 'fournisseur_siren', 'numero_normalise', 'iban_normalise', 'lignes_etat', 'lignes_somme_ht',
   'chantier_id', 'etablissement_id']; // PR A d'Achats (03/12/2026) : plus de lecture de l'e-mail d'origine côté Factures (D36, D37, D38)
 export const COLONNES_ANALYSES = ['id', 'extraction'];
-/** Colonnes de la pile « Valider à la suite » (pile.js) : juste de quoi ordonner les factures à valider. */
+/** Colonnes des factures à valider : juste de quoi ordonner les factures à valider. */
 export const COLONNES_PILE = ['id', 'statut', 'created_at'];
 export const COLONNES_CHANTIERS = ['id', 'nom'];
 export const COLONNES_AGENCES = ['id', 'siret', 'fournisseur_id', 'nom_agence', 'ville', 'actif', 'fusionne_dans']; // B1a : les quatre dernières pour le contrôle « Agence du fournisseur »
@@ -222,7 +222,7 @@ export function creerDonnees({ client, actions }) {
   const retirerIbanReconnu = (reconnaissanceId) => valeur(actions).appelerActionMetier('retirer_iban_reconnu', { id: reconnaissanceId });
 
   /**
-   * Pile « Valider à la suite » : les factures « à valider », de la plus ancienne à la plus récente (date d'arrivée).
+   * Les factures « à valider », de la plus ancienne à la plus récente (date d'arrivée).
    * Renvoie { ids, complete } ; `complete` = false si le plafond de lecture est atteint (le compteur dit alors « au moins »).
    */
   async function listerAValider() {

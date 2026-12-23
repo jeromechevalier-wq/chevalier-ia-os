@@ -14,7 +14,6 @@ async function ouvrir(page, route, options = {}) {
   await page.setViewportSize({ width: 1280, height: 800 });
   await ecrireDocument('base_parametres/connexion', FICHE());
   await poserFauxReseau(page, { toutesAValider: true, retouches: { a1: { fournisseur: LU, fournisseur_siren: SIREN_PP }, a12: { fournisseur: LU, fournisseur_siren: '600000004' } }, ...options });
-  await page.addInitScript(() => { window.__facturesVues = true; });
   await connecter(page, undefined, { route });
 }
 

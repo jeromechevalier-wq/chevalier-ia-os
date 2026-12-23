@@ -1,13 +1,11 @@
-// « L'application Factures » (27/11/2026, maquette v3) : logique pure (js/modules/achatsfactures/logique-appli.js), lectures et actions avec un FAUX client (donnees-appli.js),
-// et verrous écrits : durées des animations (les mêmes dans le code et la feuille de style), écouteurs du clavier retirés à la sortie du plein écran, règle générale dans les consignes.
-// Aucun réseau, aucune donnée réelle. L'écran lui-même est vu dans un navigateur : tests/e2e/achatsfactures-appli.spec.js (un test par critère).
+// Ce qui reste de « l'application Factures » (27/11/2026 ; pile, tableau, réglages et volet retirés le 23/12/2026) : logique pure (logique-appli.js), lectures et actions avec un FAUX client
+// (donnees-appli.js, dont l'onglet d'un fournisseur se sert) et verrous écrits. Aucun réseau, aucune donnée réelle.
 import assert from 'node:assert/strict';
 import { test, describe } from 'node:test';
 import { readFileSync } from 'node:fs';
 import {
-  DUREES, COURBE_ENTREE, VUES_APPLI, initiales, masquerIban, ibanLisible, sirenFacture, jourParis, fournisseursDuVolet, fournisseurDeFacture, etatFournisseurFacture,
-  verifierChantierFiche, verifierChantierCreation, corpsCreationChantier, STATUT_NOUVEAU_CHANTIER, champsChantierModifies, semaineIso, chiffresTableau, libelleMois, delaiLisible, bilanDuJour, texteBilan, correspond,
-  preparerModeEmploi, plusSelonModeEmploi, lignesSelonModeEmploi, saisieSelonModeEmploi, OBJET_DU_VOLET,
+  initiales, masquerIban, jourParis, fournisseursDuVolet, verifierChantierCreation, corpsCreationChantier, STATUT_NOUVEAU_CHANTIER, champsChantierModifies,
+  preparerModeEmploi, lignesSelonModeEmploi, saisieSelonModeEmploi, OBJET_DU_VOLET,
 } from '../js/modules/achatsfactures/logique-appli.js';
 import { creerDonneesAppli } from '../js/modules/achatsfactures/donnees-appli.js';
 // Le TEST (pas l'écran) lit le module Chantiers : il vérifie que la copie de logique-appli.js reste identique à l'original.
@@ -19,7 +17,6 @@ const lire = (f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
 const MAINTENANT = new Date('2026-11-27T10:00:00Z');
 const IBAN_A = 'FR7630006000011234567890189';
 const IBAN_B = 'FR1420041010050500013M02606';
-
 
 describe('5, 6 et 8 fournisseurs du volet et fournisseur d\'une facture', () => {
   const lu = {
@@ -68,103 +65,30 @@ describe('5, 6 et 8 fournisseurs du volet et fournisseur d\'une facture', () => 
     assert.deepEqual(pq.ibans.map((i) => i.iban), [IBAN_A]);
   });
 
-  test('C6 SIREN non lu : repli sur l\'agence reliée (agence → fournisseur), puis sur le nom exact ; sinon « non reconnu », jamais « nouveau » ; un SIREN lu mais inconnu ne se rattrape pas par le nom', () => {
-    const liste = fournisseursDuVolet(lu, MAINTENANT);
-    assert.equal(fournisseurDeFacture({ fournisseur_siren: null, extraction: null, etablissement_id: 'ag1', fournisseur: 'Nom mal lu' }, liste).id, 'fo1');
-    assert.equal(fournisseurDeFacture({ fournisseur_siren: null, extraction: null, fournisseur: ' point q MATERIAUX ' }, liste).id, 'fo1');
-    assert.equal(fournisseurDeFacture({ fournisseur_siren: null, extraction: { fournisseur: { nom: 'Zinc et Fer', siret: null, siren: null } } }, liste).id, 'fo2');
-    assert.equal(fournisseurDeFacture({ fournisseur_siren: null, extraction: null, fournisseur: 'Point Q' }, liste), null); // nom EXACT seulement
-    assert.equal(fournisseurDeFacture({ fournisseur_siren: '999999999', fournisseur: 'Point Q Matériaux' }, liste), null); // même nom, autre SIREN : pas la même entreprise
-    assert.equal(fournisseurDeFacture({ fournisseur_siren: '999999999', etablissement_id: 'ag1' }, liste).id, 'fo1'); // l'agence reliée fait foi
-    const homonymes = [...liste, { ...liste[0], id: 'fo3', siren: '500000039' }];
-    assert.equal(fournisseurDeFacture({ fournisseur_siren: null, fournisseur: liste[0].nom }, homonymes), null); // deux fournisseurs du même nom : on ne devine pas
-    assert.deepEqual(etatFournisseurFacture({ fournisseur_siren: '500000005' }, liste).etat, 'connu');
-    assert.deepEqual(etatFournisseurFacture({ fournisseur_siren: '999999999' }, liste), { etat: 'nouveau', fournisseur: null });
-    assert.deepEqual(etatFournisseurFacture({ fournisseur_siren: null, extraction: null, fournisseur: 'Inconnu au bataillon' }, liste), { etat: 'non-reconnu', fournisseur: null });
-    assert.equal(etatFournisseurFacture({ fournisseur_siren: null, extraction: null, fournisseur: 'Zinc et Fer' }, liste).fournisseur.id, 'fo2');
-  });
-  test('5 et 8 le fournisseur d\'une facture se trouve par son SIREN (colonne, sinon lecture automatique) ; SIREN inconnu, ou ni SIREN ni nom : null', () => {
-    const liste = fournisseursDuVolet(lu, MAINTENANT);
-    assert.equal(fournisseurDeFacture({ fournisseur_siren: '500000005' }, liste).id, 'fo1');
-    assert.equal(fournisseurDeFacture({ fournisseur_siren: null, extraction: { fournisseur: { siret: '50000002100005' } } }, liste).id, 'fo2');
-    assert.equal(fournisseurDeFacture({ fournisseur_siren: '999999999' }, liste), null);
-    assert.equal(fournisseurDeFacture({ fournisseur_siren: null, extraction: null }, liste), null);
-    assert.equal(sirenFacture({ fournisseur_siren: '123456789' }), '123456789');
-  });
   test('I4 (13/12/2026) un IBAN masqué ou tronqué sur une facture n’est pas un IBAN du fournisseur (même règle que le contrôle de la facture)', () => {
     const f = (id, iban) => ({ id, statut: 'a_valider', iban_normalise: iban, date_facture: '2026-11-01' })
     assert.deepEqual(ibansDuFournisseur([f('1', 'FR763000370866'), f('2', 'FR76XXXXXXXXXXXXXXXXXXXXX189')]), [])
     assert.deepEqual(ibansDuFournisseur([f('1', 'FR763000370866'), f('2', IBAN_A)]).map((x) => x.iban), [IBAN_A])
   })
-  test('6 petits outils : initiales, IBAN masqué (jamais entier dans une liste), IBAN lisible, recherche sans accents', () => {
+  test('6 petits outils : initiales, IBAN masqué (jamais entier dans une liste)', () => {
     assert.equal(initiales('Point Q Matériaux'), 'PM');
     assert.equal(initiales('Électricité du Sud'), 'ÉS');
     assert.equal(initiales(''), '?');
     assert.equal(masquerIban(IBAN_A), 'FR76 •••• 0189');
     assert.equal(masquerIban(null), '—');
-    assert.equal(ibanLisible('fr76 3000 6000011234567890189'), 'FR76 3000 6000 0112 3456 7890 189');
-    assert.equal(correspond('Électro Services', 'electro'), true);
-    assert.equal(correspond('Électro Services', 'bois'), false);
   });
 });
 
 describe('6 fiche chantier : seulement ce qui a changé part au serveur', () => {
   const origine = { id: 'c1', nom: 'Villa Orvaline', code: 'CH-1', client: 'Client fictif', adresse: null };
-  test('6 contrôle de forme (nom obligatoire, longueurs) et champs modifiés (un texte vidé = null) ; A40 : le code n\'est ni contrôlé ni envoyé', () => {
-    assert.equal(verifierChantierFiche({ nom: ' ', code: 'CH-1', client: '', adresse: '' }), 'Le nom du chantier est obligatoire.');
-    assert.equal(verifierChantierFiche({ nom: 'A', code: '', client: '', adresse: '' }), null);
-    assert.match(verifierChantierFiche({ nom: 'x'.repeat(201), code: 'C', client: '', adresse: '' }), /trop long/);
-    assert.equal(verifierChantierFiche({ nom: 'Villa', code: 'CH-1', client: '', adresse: '' }), null);
+  test('6 champs modifiés (un texte vidé = null) ; A40 : le code n\'est ni contrôlé ni envoyé', () => {
     assert.deepEqual(champsChantierModifies(origine, { nom: 'Villa Orvaline', code: 'CH-1', client: 'Client fictif', adresse: '' }), {});
     assert.deepEqual(champsChantierModifies(origine, { nom: ' Villa Neuve ', code: 'CH-1', client: '', adresse: '2 rue des essais' }), { nom: 'Villa Neuve', client: null, adresse: '2 rue des essais' });
     assert.deepEqual(champsChantierModifies(origine, { nom: 'Villa Orvaline', code: 'CH-2', client: 'Client fictif', adresse: '' }), {}, 'A40 : un code changé ne part jamais');
   });
 });
 
-describe('2 et 10 tableau de bord des factures et bilan de fin de pile', () => {
-  const f = (o) => ({ fournisseur: 'Point Q Matériaux', statut: 'acceptee', montant_ttc: 120, type_document: 'facture', archivee_le: null, created_at: '2026-11-20T08:00:00Z', date_decision: '2026-11-22T08:00:00Z', ...o });
-  const factures = [
-    f({ id: 1 }), f({ id: 2, fournisseur: 'Zinc et Fer', montant_ttc: 1000, date_decision: '2026-11-27T09:00:00Z', created_at: '2026-11-26T09:00:00Z' }),
-    f({ id: 3, statut: 'refusee', date_decision: '2026-11-27T09:30:00Z' }), f({ id: 4, statut: 'a_valider', date_decision: null }),
-    f({ id: 6, date_decision: '2026-10-30T08:00:00Z', montant_ttc: 999 }), f({ id: 7, type_document: 'avoir', montant_ttc: 20, date_decision: '2026-11-23T08:00:00Z' }),
-  ];
-  test('2 chiffres du mois : à valider, validées, refusées, montant (avoir en négatif), délai moyen, top 3, quatre semaines', () => {
-    const c = chiffresTableau(factures, MAINTENANT);
-    assert.equal(c.mois, '2026-11');
-    assert.equal(libelleMois(c.mois), 'Novembre 2026');
-    assert.equal(c.aValider, 1);
-    assert.equal(c.accepteesMois, 3);
-    assert.equal(c.refuseesMois, 1);
-    assert.equal(c.centimesMois, 12000 + 100000 - 2000);
-    assert.deepEqual(c.top3, [{ nom: 'Zinc et Fer', centimes: 100000 }, { nom: 'Point Q Matériaux', centimes: 10000 }]);
-    assert.deepEqual(c.semaines.map((s) => s.libelle), ['S45', 'S46', 'S47', 'S48']);
-    assert.deepEqual(c.semaines.map((s) => s.centimes), [0, 0, 12000, 100000 - 2000]); // le 22/11 est un dimanche (S47), l'avoir du 23/11 un lundi (S48)
-    assert.ok(Math.abs(c.delaiMoyenJours - (2 + 1 + 3) / 3) < 1e-9);
-  });
-  test('2 cas vide : tout à zéro, délai « — » (jamais un nombre inventé)', () => {
-    const c = chiffresTableau([], MAINTENANT);
-    assert.deepEqual([c.aValider, c.accepteesMois, c.refuseesMois, c.centimesMois, c.delaiMoyenJours, c.top3.length], [0, 0, 0, 0, null, 0]);
-    assert.equal(delaiLisible(null), '—');
-    assert.equal(delaiLisible(1.8), '1,8 jour');
-    assert.equal(delaiLisible(2), '2 jours');
-  });
-  test('2 semaine ISO et jour de Paris', () => {
-    assert.deepEqual(semaineIso('2026-11-27'), { annee: 2026, semaine: 48 });
-    assert.deepEqual(semaineIso('2027-01-01'), { annee: 2026, semaine: 53 });
-    assert.equal(jourParis('2026-11-27T23:30:00Z'), '2026-11-28');
-    assert.equal(jourParis('2026-11-27'), '2026-11-27');
-    assert.equal(jourParis(null), null);
-  });
-  test('10 bilan du jour : décisions du jour seulement, phrase au singulier et au pluriel, rien de traité', () => {
-    const b = bilanDuJour(factures, MAINTENANT);
-    assert.deepEqual(b, { acceptees: 1, refusees: 1, centimes: 100000 });
-    assert.match(texteBilan(b), /^2 factures traitées aujourd’hui · 1 validée \(1[\s ]000,00[\s ]€\) · 1 refusée$/u);
-    assert.equal(texteBilan({ acceptees: 0, refusees: 0, centimes: 0 }), 'Aucune facture traitée aujourd’hui.');
-    assert.match(texteBilan({ acceptees: 2, refusees: 0, centimes: 24000 }, 'pendant cette séance'), /^2 factures traitées pendant cette séance · 2 validées/);
-  });
-});
-
-describe('lectures et actions du volet (faux client : aucune table nouvelle, seulement des actions qui existent)', () => {
+describe('lectures et actions (faux client : aucune table nouvelle, seulement des actions qui existent)', () => {
   function faux({ panne = [] } = {}) {
     const lectures = []; const appels = [];
     const tables = {
@@ -215,61 +139,18 @@ describe('lectures et actions du volet (faux client : aucune table nouvelle, seu
 
 describe('verrous écrits', () => {
   const css = lire('css/achatsfactures-appli.css');
-  const appli = lire('js/modules/achatsfactures/appli.js');
-  test('11 durées des animations : les mêmes dans le code (DUREES) et dans la feuille de style, celles de la maquette', () => {
-    assert.deepEqual({ ...DUREES }, { tampon: 350, sortie: 700, passer: 550, entree: 450, annuler: 3200, pulse: 500, fin: 500 });
-    assert.equal(COURBE_ENTREE, 'cubic-bezier(.2,.8,.2,1)');
-    assert.match(css, /\.af-sort-valide \.af-tampon-v, \.af-sort-refuse \.af-tampon-r \{ animation: af-tampon \.35s ease forwards; \}/);
-    assert.match(css, /@keyframes af-tampon \{ to \{ opacity: 1; transform: rotate\(-12deg\) scale\(1\); \} \}/);
-    assert.match(css, /\.af-tampon \{[^}]*transform: rotate\(-12deg\) scale\(1\.6\)/);
-    assert.match(css, /animation: af-sort-gauche \.7s ease forwards/);
-    assert.match(css, /\.af-sort-passe \.af-carte \{ animation: af-sort-bas \.55s ease forwards; \}/);
-    assert.match(css, /\.af-carte\.af-entre \{ animation: af-entre \.45s cubic-bezier\(\.2,\.8,\.2,1\); \}/);
-    assert.match(css, /\.af-pastille\.af-pulse \{ animation: af-pulse \.5s ease; \}/);
-    assert.match(css, /@keyframes af-pulse \{ 40% \{ transform: scale\(1\.18\); \} \}/);
-    assert.match(css, /\.af-fin \{[^}]*animation: af-entre \.5s ease/);
-  });
-  test('11 animations réduites : la feuille les coupe et le code n\'attend pas', () => {
-    assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{[\s\S]*animation: none !important/);
-    assert.match(lire('js/modules/achatsfactures/pile.js'), /if \(reduireAnimations\(\) \|\| !courant\) \{ puis\(\); return; \}/);
-  });
   test('11 feuille de l\'appli : aucune couleur écrite en dur (seulement les variables des thèmes), aucune taille ni poids de texte en dur', () => {
     assert.doesNotMatch(css, /#[0-9a-fA-F]{3,8}\b/);
     assert.doesNotMatch(css, /rgba?\(/);
     assert.doesNotMatch(css, /font-size: *\d+px|font-weight: *[5-9]00\b|font: *[^;}]*?\b\d+px\b/);
   });
-  test('9 plein écran : chaque écouteur posé à l\'entrée du mode est retiré à la sortie, et l\'arrêt de l\'écran sort du mode', () => {
-    for (const evenement of ['keydown', 'fullscreenchange']) {
-      const poses = [...appli.matchAll(new RegExp(`document\\.addEventListener\\('${evenement}', (\\w+)(, true)?\\)`, 'g'))].map((m) => `${m[1]}${m[2] ?? ''}`);
-      const retires = [...appli.matchAll(new RegExp(`document\\.removeEventListener\\('${evenement}', (\\w+)(, true)?\\)`, 'g'))].map((m) => `${m[1]}${m[2] ?? ''}`);
-      assert.equal(poses.length, 1, evenement);
-      assert.deepEqual(retires, poses, evenement);
-    }
-    assert.match(appli, /arrets\.push\(\(\) => \{ sortirFocus\(\{ sansFocus: true \}\); pile\.arreter\(\); volet\.arreter\(\); \}\);/);
-    assert.doesNotMatch(appli, /window\.addEventListener/);
-  });
-  test('C1 double clic sur « Annuler » : le message fermé ne rejoue pas son action, et la pile garde les annulations en cours ; le bilan de la séance ne descend jamais sous zéro', () => {
-    const pile = lire('js/modules/achatsfactures/pile.js');
+  test('C1 double clic sur « Annuler » : le message fermé ne rejoue pas son action', () => {
     assert.match(lire('js/os/ui.js'), /let joue = false;[^\n]*\n  let ferme = false;/);
     assert.match(lire('js/os/ui.js'), /onclick: \(\) => \{ if \(joue\) return; joue = true; fermer\(\); action\.surClic\(\); \}/);
-    assert.match(pile, /if \(annulations\.includes\(id\) \|\| !traitees\.has\(id\)\) return;\n    annulations\.push\(id\);/);
-    assert.match(pile, /seance\.acceptees = Math\.max\(0, seance\.acceptees - 1\)/);
-    assert.match(pile, /seance\.refusees = Math\.max\(0, seance\.refusees - 1\)/);
   });
-  test('C5 volet : l\'écouteur de la touche Échap et le blocage du défilement posés à l\'ouverture sont retirés à la fermeture et à l\'arrêt de l\'écran', () => {
-    const volet = lire('js/modules/achatsfactures/volet.js');
-    assert.equal([...volet.matchAll(/document\.addEventListener\('keydown', surTouche, true\)/g)].length, 1);
-    assert.match(volet, /const liberer = \(\) => \{ document\.removeEventListener\('keydown', surTouche, true\); document\.documentElement\.classList\.remove\(CLASSE_PAGE_FIGEE\); \};/);
-    assert.match(volet, /remplir\(corps\);\n    liberer\(\);/);
-    assert.match(volet, /arreter: \(\) => \{ vivant = false; ficheFournisseur\.liberer\(\); liberer\(\); \}/);
-    assert.match(css, /html\.af-volet-ouvert \{ overflow: hidden; \}/);
-    assert.match(css, /\.af-haut \{[^}]*padding-top: var\(--af-encoche\)/);
-    assert.match(css, /--af-encoche: env\(safe-area-inset-top, 0px\)/);
-  });
-  test('1 routes de l\'appli et coque : pile, tableau, réglages ; la coque cache son menu sur ces trois écrans seulement', () => {
-    assert.deepEqual([...VUES_APPLI], ['pile', 'tableau', 'reglages']);
+  test('1 coque : la règle « application de module » reste, sans aucun écran aujourd’hui (pile, tableau et réglages des factures retirés le 23/12/2026)', () => {
     const coque = lire('js/os/shell.js');
-    assert.match(coque, /export const PAGES_APPLICATION = \['achatsfactures\/pile', 'achatsfactures\/tableau', 'achatsfactures\/reglages'\];/);
+    assert.match(coque, /export const PAGES_APPLICATION = \[\];/);
     assert.match(coque, /coquille\.classList\.toggle\('mode-appli', modeAppli\);/);
     assert.match(lire('css/os.css'), /\.coquille\.mode-appli \.menu, \.coquille\.mode-appli \.barre-haut, \.coquille\.mode-appli \.voile-menu \{ display: none; \}/);
   });
@@ -305,10 +186,6 @@ describe('Mode d’emploi de la base (PR 2b)', () => {
     const mode = preparerModeEmploi(OBJETS, CHAMPS);
     const l = lignesSelonModeEmploi(mode, 'chantiers', LIGNES);
     assert.deepEqual(l.map((x) => [x.cle, !!x.modifiable, x.cadenas ?? null]), [['nom', false, PHRASE], ['code', false, PHRASE_CODE_CHANTIER], ['client', true, null], ['statut', false, null], ['resume', false, null]]);
-    assert.deepEqual(plusSelonModeEmploi(mode, 'fournisseurs', true), { montrer: false, phrase: 'Phrase fictive : on ne crée pas ici.' });
-    assert.deepEqual(plusSelonModeEmploi(mode, 'chantiers', true), { montrer: true, phrase: null }, 'la base autorise, et l’écran a « + Chantier » (28/11/2026) : il apparaît');
-    assert.deepEqual(plusSelonModeEmploi(mode, 'chantiers', false), { montrer: false, phrase: null }, 'une liste sans « + » à l’écran (Articles) : rien n’apparaît, même si la base autorise');
-    assert.deepEqual(plusSelonModeEmploi(mode, 'articles_fournisseur', true), { montrer: true, phrase: null }, 'pas de ligne pour cette table : comme avant');
     assert.equal(OBJET_DU_VOLET.articles, 'articles_fournisseur');
   });
 
@@ -318,7 +195,6 @@ describe('Mode d’emploi de la base (PR 2b)', () => {
       const sansCode = LIGNES.filter((l) => l.cle !== 'code');
       assert.equal(lignesSelonModeEmploi(mode, 'chantiers', sansCode), sansCode, 'même objet, rien de changé');
       assert.deepEqual(lignesSelonModeEmploi(mode, 'chantiers', LIGNES).map((l) => [l.cle, !!l.modifiable, l.cadenas ?? null]).find((x) => x[0] === 'code'), ['code', false, PHRASE_CODE_CHANTIER]);
-      assert.deepEqual(plusSelonModeEmploi(mode, 'fournisseurs', true), { montrer: true, phrase: null });
     }
   });
 
@@ -357,9 +233,8 @@ describe('Mode d’emploi de la base (PR 2b)', () => {
   });
 });
 
-// Bouton « + Chantier » du volet (28/11/2026) : la logique copiée du module Chantiers, et les verrous écrits du volet. L'écran est vu dans tests/e2e/achatsfactures-appli.spec.js (PC1 à PC5).
-describe('« + Chantier » dans le volet (PC1 à PC5)', () => {
-  const volet = lire('js/modules/achatsfactures/volet.js');
+// Création d'un chantier (28/11/2026) : la logique copiée du module Chantiers.
+describe('création d’un chantier (PC2)', () => {
   const SAISIES = [
     { nom: ' Villa Fictive ', code: '', client: '', adresse: '' },
     { nom: 'Villa', code: ' CH-9 ', client: ' Client ', adresse: ' 1 rue Fictive ' },
@@ -385,37 +260,7 @@ describe('« + Chantier » dans le volet (PC1 à PC5)', () => {
     for (const c of SAISIES.slice(0, 2)) assert.deepEqual(corpsCreationChantier(c), corpsCreationOrigine(complet(c)));
   });
 
-  test('PC1 / V8 le « + » suit la liste active : « + Fournisseur », « + Chantier », « + Article » (A18 : un article de référence, par une fenêtre) ; vrai sans mode d’emploi ; la phrase de la base quand elle dit non', () => {
-    assert.match(volet, /const PLUS = \{ fournisseurs: \['nouveau-fournisseur', 'Fournisseur'\], chantiers: \['nouveau-chantier', 'Chantier'\], articles: \['nouvel-article', 'Article interne'\] \};/);
-    assert.match(volet, /plusSelonModeEmploi\(modeEmploi, OBJET_DU_VOLET\[quoi\], !!PLUS\[quoi\]\)/);
-    assert.match(volet, /const sansPlus = \(quoi\) => \{ if \(!PLUS\[quoi\]\) return null;/);
-    // A49 : « + Fournisseur » ouvre la fenêtre commune derrière la porte ; chez Supabase, le formulaire d'avant.
-    assert.match(volet, /onclick: \(\) => \(onglet === 'articles' \? nouvelArticle\(\) : onglet === 'fournisseurs' && peutModifierFiches\(\) \? nouveauFournisseur\(\) : ouvrirNouveau\(null, onglet\)\)/);
-    assert.doesNotMatch(volet, /appelerActionMetier/, 'aucune écriture directe dans le volet : tout passe par donnees-appli.js');
-    const mode = preparerModeEmploi([{ objet: 'chantiers', creer: false, phrase_sans_creer: 'Phrase fictive.' }], []);
-    assert.deepEqual(plusSelonModeEmploi(mode, 'chantiers', true), { montrer: false, phrase: 'Phrase fictive.' });
-    assert.deepEqual(plusSelonModeEmploi(null, 'chantiers', true), { montrer: true, phrase: null });
-  });
-
-  test('PC3 après la création : la liste est relue, la fiche s’ouvre par `chantier_id`, l’application est prévenue', () => {
-    const bloc = volet.slice(volet.indexOf('function dessinerNouveauChantier'), volet.indexOf('// ------------------------------------------------------------ ouverture, fermeture'));
-    assert.match(bloc, /await donnees\(\)\.creerChantier\(v\)/);
-    assert.match(bloc, /await charger\('chantiers', true\)/);
-    assert.match(bloc, /String\(x\.id\) === String\(id\)/);
-    assert.match(bloc, /surEcriture\(\);/);
-    assert.ok(bloc.indexOf("charger('chantiers', true)") < bloc.indexOf('surEcriture()'));
-    assert.match(volet, /cache\[quoi\] = \{ etat: 'chargement', lignes: avant, perime: false \};\n    if \(vue !== 'nouveau'\) dessiner\(\);/, 'PC6 : la relecture ne refait jamais le formulaire de création');
-    assert.match(bloc, /jeton === jetonNouveau/, 'PC7 : la fin d’un envoi n’agit que sur son formulaire');
-    assert.match(bloc, /lignes\.find\(\(x\) => x\.nom === v\.nom\)/, 'PC3 bis : sans chantier_id, par le nom exact');
-  });
-
-  test('PC5 cas vide : la phrase de la liste des chantiers parle du bouton « + Chantier »', () => {
-    assert.match(volet, /chantiers: 'Aucun chantier pour l’instant\. Ajoute le premier avec le bouton « \+ Chantier »\.'/);
-  });
 });
-
-
-
 
 // ─── PR A18 (migration 021) : fiche fournisseur (nom, e-mail), agences, articles de référence ───
 describe('V6 V7 V8 V10 A18 : logique et lectures des fiches modifiables', async () => {
@@ -452,39 +297,11 @@ describe('V6 V7 V8 V10 A18 : logique et lectures des fiches modifiables', async 
     assert.deepEqual(L.champsAgenceModifies({ ...a, siret: null }, { nom_agence: 'Agence Nord', ville: 'Valmoran', siret: '500 000 005 00016' }), { siret: '50000000500016' });
     assert.deepEqual(L.corpsAjoutAgence('fo1', { nom_agence: ' Agence  Sud ', ville: '', siret: '' }), { fournisseur_id: 'fo1', nom_agence: 'Agence Sud' });
   });
-  test('V8 articles de référence : mêmes textes que l’écran Articles ; nom déjà pris (sans accents ni majuscules) ; sa propre fiche ne compte pas', () => {
-    const refs = [{ id: 'r1', nom: 'Ciment gris 35 kg' }, { id: 'r2', nom: 'Sable' }];
-    assert.equal(L.verifierNouvelleReference({ nom: ' ', unite: 'sac' }, refs), 'Écris un nom pour l’article interne.');
-    assert.equal(L.verifierNouvelleReference({ nom: 'Gravier', unite: ' ' }, refs), 'Indique l’unité de référence (par exemple sac, kg, m2 ou u).');
-    assert.equal(L.verifierNouvelleReference({ nom: 'CIMENT  gris 35 KG', unite: 'sac' }, refs), 'Ce nom est déjà pris par un autre article interne.');
-    assert.equal(L.verifierNouvelleReference({ nom: 'Ciment gris 35 kg' }, refs, 'r1'), null);
-    assert.equal(L.verifierNouvelleReference({ nom: 'Gravier', unite: 't' }, refs), null);
-  });
-  test('C2.11 « + Article » d’une facture : la liste de la base ; rien de choisi ou hors liste → « Choisis l’unité dans la liste. » ; un code de la liste passe ; repli : textes d’avant', () => {
-    const refs = [{ id: 'r1', nom: 'Ciment gris 35 kg' }];
-    const unites = ['u', 'kg', 'sac', 'planche'];
-    assert.equal(L.verifierNouvelleReference({ nom: 'Gravier', unite: '' }, refs, null, unites), 'Choisis l’unité dans la liste.');
-    assert.equal(L.verifierNouvelleReference({ nom: 'Gravier', unite: 'MTR' }, refs, null, unites), 'Choisis l’unité dans la liste.');
-    assert.equal(L.verifierNouvelleReference({ nom: 'Gravier', unite: 'sac' }, refs, null, unites), null);
-    assert.equal(L.verifierNouvelleReference({ nom: 'CIMENT gris 35 kg', unite: 'sac' }, refs, null, unites), 'Ce nom est déjà pris par un autre article interne.');
-    assert.equal(L.verifierNouvelleReference({ nom: 'Gravier', unite: 'x'.repeat(41) }, refs, null, null), 'L’unité est trop longue (40 caractères au maximum).');
-  });
   test('C2.11 lireUnites : la fonction liste_unites de la base, sans argument (lecture seule)', async () => {
     const appels = [];
     const d = creerDonneesAppli({ client: { appeler: async (nom, args) => { appels.push([nom, args]); return ['u', 'planche']; } }, actions: {} });
     assert.deepEqual(await d.lireUnites(), ['u', 'planche']);
     assert.deepEqual(appels, [['liste_unites', {}]]);
-    const v = readFileSync(new URL('../js/modules/achatsfactures/volet.js', import.meta.url), 'utf8');
-    assert.match(v, /menuUniteAchat\(\{ unites, attributs: attributsUnite \}\)/, 'le même menu que l’écran Articles');
-    assert.match(v, /dataset: \{ champ: 'unite-reference' \}/);
-  });
-  test('V8 referenceExistaitDeja (relecture Fable PR 809) : identifiant déjà lu avant l’envoi, ou relu avec une autre unité = existait ; nouveau = non', () => {
-    const avant = [{ id: 'r1', nom: 'Ciment', unite_reference: 'sac' }];
-    assert.equal(L.referenceExistaitDeja('r1', 'sac', avant, null), true);
-    assert.equal(L.referenceExistaitDeja('r9', 't', avant, [...avant, { id: 'r9', nom: 'Gravier', unite_reference: 'kg' }]), true, 'créé ailleurs entre-temps avec une autre unité');
-    assert.equal(L.referenceExistaitDeja('r9', ' T ', avant, [...avant, { id: 'r9', nom: 'Gravier', unite_reference: 't' }]), false);
-    assert.equal(L.referenceExistaitDeja('r9', 't', avant, null), false, 'relecture impossible : on ne devine pas');
-    assert.equal(L.referenceExistaitDeja(null, 't', avant, null), false);
   });
   function fauxClient({ supabase = false, emailAbsent = false } = {}) {
     const lectures = []; const appels = [];
@@ -540,5 +357,4 @@ describe('V6 V7 V8 V10 A18 : logique et lectures des fiches modifiables', async 
     assert.deepEqual(await d.lireReferences(), [{ id: 'r1', nom: 'Ciment', unite_reference: 'sac', actif: true }]);
   });
 });
-
 

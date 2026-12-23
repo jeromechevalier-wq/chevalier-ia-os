@@ -92,15 +92,9 @@ describe('K10 (logique) l’écran figé : cadenas avec ou sans mode d’emploi'
     assert.deepEqual(saisieSelonModeEmploi(null, 'articles_fournisseur', ARTICLE, { reference: 'X', designation: 'Y', autre: 'Z' }), {});
   });
 
-  test('K10 le volet : SIRET de chaque agence par la règle des agences, bulle de la liste Articles, fiche article (Désignation, fournisseur) ; un seul composant de cadenas', () => {
-    const volet = lire('js/modules/achatsfactures/volet.js');
+  test('K10 SIRET de chaque agence par la règle des agences ; un seul composant de cadenas', () => {
     // A53 (29/11/2026) : la fiche fournisseur (et ses lignes SIRET) est déplacée dans achatscommun/fiche-fournisseur.js, la même sur l'écran Fournisseurs.
     assert.match(lire('js/modules/achatscommun/fiche-fournisseur.js'), /lignesSelonModeEmploi\(modeEmploi, 'etablissements_fournisseur'/);
-    assert.match(volet, /creerFicheFournisseur\(\{ donnees, rechargerFournisseurs, dessiner: \(\) => dessiner\(\), surEcriture: \(\) => surEcriture\(\), vivant: \(\) => vivant, lireModeEmploi: \(\) => modeEmploi, racine: \(\) => corps \}\)/);
-    // PR A18 : la bulle est sur le titre de la partie « Articles des fournisseurs » (l'onglet Articles a deux parties).
-    assert.match(volet, /dataset: \{ role: 'partie-articles' \} \}, h\('h3', \{ class: 'af-titre-sec' \}, 'Articles fournisseurs',\s*bulleCadenas\(PHRASE_ARTICLE_FOURNISSEUR, 'Articles', 'articles'\)/);
-    assert.match(volet, /\{ cle: 'fournisseur', champBase: 'fournisseur_id', libelle: 'Fournisseur'/);
-    assert.match(volet, /libelle: 'Désignation', valeur: x\.designation/);
     const fiche = lire('js/modules/achatscommun/fiche.js'); // A53 : fiche.js est déplacée dans achatscommun (la même sur l'écran Fournisseurs)
     assert.match(fiche, /import \{ bulleCadenas \} from '\.\.\/achatscommun\/cadenas\.js';/);
     // PR A18 : une seule bulle d'information reste dans la fiche, celle de « Modifier » grisé (ce n'est pas un cadenas).

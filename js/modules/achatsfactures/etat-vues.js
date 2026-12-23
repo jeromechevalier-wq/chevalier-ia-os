@@ -2,7 +2,7 @@
 // Un objet SIMPLE (textes, nombres, tableaux, null, rien d'autre : jamais une fonction) : le magasin des postes de travail le copie en profondeur et refuse tout état avec une fonction.
 // L'écran sait se dessiner à partir de cet état et le rend quand on le quitte. Logique PURE : aucune des fonctions ne modifie l'état reçu.
 import { CRITERES_VIDES, CRITERES_TRI, TRI_DEFAUT } from './logique.js';
-import { TYPE_LISTE_FACTURES, VUE_PAR_DEFAUT, vueParId, vueDeSegments, LISTE_FACTURES_A_VUES } from './vues.js';
+import { TYPE_LISTE_FACTURES, VUE_PAR_DEFAUT, vueParId, vueDeSegments } from './vues.js';
 
 const CLES_ETAT = ['typeListe', 'vue', 'filtresAjoutes', 'recherche', 'tri', 'page', 'ligneOuverte'];
 
@@ -59,14 +59,13 @@ export function etatValide(etat) {
 
 /**
  * L'état de départ d'une adresse de la page à vues (segments après « achatsfactures » : `dev[/<vue>]` ou `liste[/<vue>]`) : une vue absente ou inconnue ouvre la vue par défaut de la famille.
- * `aVues` : l'interrupteur de la page à vues (vues.js, LISTE_FACTURES_A_VUES) ; il ne change pas la vue, seulement ce que `vueDeSegments` dit de l'adresse.
  */
-export function etatDepuisAdresse(segments, aVues = LISTE_FACTURES_A_VUES) {
-  return etatInitial(vueDeSegments(segments, aVues).vue);
+export function etatDepuisAdresse(segments) {
+  return etatInitial(vueDeSegments(segments).vue);
 }
 
 /** Vrai quand l'adresse nomme une vue qui n'existe pas (l'écran le dit et remplace l'adresse). */
-export const vueDeAdresseInconnue = (segments, aVues = LISTE_FACTURES_A_VUES) => Array.isArray(segments) && segments.length > 1 && vueDeSegments(segments, aVues).inconnue;
+export const vueDeAdresseInconnue = (segments) => Array.isArray(segments) && segments.length > 1 && vueDeSegments(segments).inconnue;
 
 /**
  * Q5 (P6) : l'état avec lequel la liste s'ouvre quand le poste en gardait un. L'adresse décide TOUJOURS de la vue : état valide de la même vue = repris tel quel (filtres ajoutés,

@@ -43,7 +43,6 @@ export function alerteNomFournisseur(nomFacture, nomEnregistre) {
 }
 
 // ------------------------------------------------------------------ relier plus tard une facture acceptée à un chantier
-export const AUCUN_CHANTIER = '__aucun_chantier__';
 export const AIDE_SANS_CHANTIER = 'Tu peux accepter sans chantier et relier la facture plus tard, depuis cet écran.';
 // 05/12/2026 : cadres de la décision (dessin validé le 05/12/2026) : textes des bulles « – ⓘ » (donnée manquante) et phrase d'aide du bouton « Accepter » éteint.
 export const BULLE_AUCUN_CHANTIER = 'Aucun chantier relié : choisis-en un dans la liste, ou crée-le tout en bas de la liste.';
@@ -58,11 +57,6 @@ export const MESSAGE_RELIEE = 'Facture reliée au chantier';
 export function offreLiaison(f) {
   return f.statut !== 'acceptee' || f.chantier_id ? 'aucune' : 'bouton';
 }
-
-/** Valeur du champ « Chantier » : l'option « Aucun chantier » quand rien n'est choisi. */
-export const valeurChampChantier = (chantierId) => chantierId ?? AUCUN_CHANTIER;
-/** Chantier à retenir pour ce que le champ renvoie (« Aucun chantier » = null). */
-export const chantierDepuisChamp = (valeur) => (valeur === AUCUN_CHANTIER ? null : valeur);
 
 /** Corps de l'action `relier_chantier` (sans l'action). Aucune identité. */
 export function corpsLiaison(factureId, chantierId) {
@@ -97,15 +91,8 @@ export function corpsChangementChantier(factureId, ancienId, nouveauId) {
   return { facture_id: factureId, ancien_chantier_id: ancienId, chantier_id: nouveauId };
 }
 
-// ------------------------------------------------------------------ rouvrir une facture décidée
-export const TEXTE_CONFIRMATION = 'La facture repasse « À valider ». L’ancienne décision reste dans le journal.';
+// ------------------------------------------------------------------ rouvrir (ne sert plus qu'à « Annuler le rejet » sur une base Supabase, donnees-examiner.js)
 export const MESSAGE_MOTIF = `Explique pourquoi tu rouvres la facture (de ${MOTIF_MIN} à ${MOTIF_MAX} caractères).`;
-export const MESSAGE_ROUVERTE = 'Facture rouverte : elle est de nouveau « À valider »';
-
-/** Ce que l'écran propose pour une facture : 'aucune' (à valider) ou 'bouton' (spec 10, PR 10d : plus d'état « archivée » ; sur une facture rejetée, le bouton est « Annuler le rejet »). */
-export function offreRouverture(f) {
-  return f.statut === 'a_valider' ? 'aucune' : 'bouton';
-}
 
 /** Motif rogné ; lève un message français s'il n'a pas de 3 à 500 caractères. */
 export function motifRouverture(motif) {

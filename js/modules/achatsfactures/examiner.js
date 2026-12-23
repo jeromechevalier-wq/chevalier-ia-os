@@ -1,6 +1,6 @@
 // Page « Examiner » d'une facture (module Achats « Factures », PR 8b) : le PDF à gauche, les champs, les lignes, « Nos contrôles » et la décision à droite. PR A d'Achats (03/12/2026) : plus de score sur 100, plus d'information d'e-mail : l'écran est le même quel que soit le canal d'arrivée (D35, D37, D38).
 // Sur téléphone : une page à la fois (deux onglets, « Facture » et « Vérifications »), jamais de défilement horizontal.
-// LECTURES : seulement par le client de la base (donnees-examiner.js) ; ÉCRITURES (accepter, rejeter, annuler le rejet, créer une agence, rouvrir, relier, changer de chantier) : seulement par la couche des actions métier ; n8n garde les règles.
+// LECTURES : seulement par le client de la base (donnees-examiner.js) ; ÉCRITURES (accepter, rejeter, annuler le rejet, créer une agence, relier, changer de chantier) : seulement par la couche des actions métier ; n8n garde les règles.
 // Une lecture porte un numéro : la réponse d'une lecture plus récente (ou d'un écran quitté) est ignorée. La page est relue après chaque écriture. Trois cas partout : chargement, cas vide (facture introuvable), cas d'erreur avec « Réessayer ».
 import { garderDefilement } from '../../os/hauteur-retenue.js';
 import { h, icone, iconeInfo, remplir, confirmer, toast, signalerBoutonOccupe, annoncerResultat, lirePreference, ecrirePreference, champIntelligent, valeurManquante } from '../../os/ui.js';
@@ -29,11 +29,11 @@ import { recompterNegociations, recompterHaussesATraiter } from '../achatscommun
 import { dessinerBandeauxPrix } from './bandeau-prix.js';
 import { champOuTiret } from './courriel.js';
 import { ouManque, valeurManque } from '../achatscommun/donnee-manquante.js';
-import { alerteNomFournisseur, offreLiaison, construireCorps, motifValide, MOTIF_MIN, MESSAGE_ROUVERTE, MESSAGE_RELIEE, CODES_LIAISON_PERIMEE,
-  BULLE_AUCUN_CHANTIER, BULLE_AGENCE_MANQUANTE, MENTION_REPRISE, AIDE_ACCEPTER_GRISE, AIDE_SANS_CHANTIER, TEXTE_CONFIRMATION,
+import { alerteNomFournisseur, offreLiaison, construireCorps, motifValide, MOTIF_MIN, MESSAGE_RELIEE, CODES_LIAISON_PERIMEE,
+  BULLE_AUCUN_CHANTIER, BULLE_AGENCE_MANQUANTE, MENTION_REPRISE, AIDE_ACCEPTER_GRISE, AIDE_SANS_CHANTIER,
   offreChangementChantier, MESSAGE_CHANTIER_CHANGE, RAISON_CHANGEMENT_SUPABASE, PHRASE_MEME_CHANTIER, CODES_CHANGEMENT_PERIME } from './decision.js';
 import { filtrerOptions, optionsChantiers, optionsAgences, agenceRetenue, champsAgenceDepuis, decouperSurligne, libelleAgence, repriseProposable, phraseChantierFerme, libelleChantier, LETTRES_FILTRE } from './agences.js';
-import { fenetreControles, fenetreMotif, fenetreAgence, fenetreNouveauChantier, fenetreLiaison, fenetreChangementChantier, fenetreAction, MESSAGE_PAR_DEFAUT } from './fenetres.js';
+import { fenetreControles, fenetreAgence, fenetreNouveauChantier, fenetreLiaison, fenetreChangementChantier, fenetreAction, MESSAGE_PAR_DEFAUT } from './fenetres.js';
 import { partDepuisPosition, bornerPart, lirePartMemorisee, PAS_CLAVIER, PART_MIN, PART_MAX, CLE_STOCKAGE, doitEmpiler } from './separateur.js';
 import { dessinerEtatAcces } from './ecran.js';
 import { navigateurDocuments } from '../achatscommun/navigateur-documents.js';
@@ -93,11 +93,6 @@ export const ecritReliee = (chantier) => ({
   attendu: (f) => f.chantier_id === chantier.id,
   corriger: (f) => ({ ...f, chantier_id: chantier.id, chantiers: chantier.nom ? { nom: chantier.nom } : f.chantiers ?? null }),
 });
-/** Rouvrir : la facture redevient « à valider » (la base remet aussi agence et chantier à vide). */
-export const ECRIT_ROUVERTE = Object.freeze({
-  attendu: (f) => f.statut === 'a_valider',
-  corriger: (f) => ({ ...f, statut: 'a_valider', date_decision: null, decide_par: null, chantier_id: null, chantiers: null, etablissement_id: null, motif_refus: null, acceptee_malgre_alerte: false, motif_acceptation: null }),
-});
 /** Accepter (page seule, hors de la pile). */
 export const ecritAcceptee = ({ etablissementId, chantier, malgreAlerte, motif }) => ({
   attendu: (f) => f.statut === 'acceptee',
@@ -138,7 +133,7 @@ const BULLE_PRIX = 'Cette ligne n’a pas de prix lu : clique ✎ pour le saisir
 
 /**
  * Monte la page dans `conteneur` pour la facture `factureId`. Renvoie la fonction d'arrêt.
- * `options` (vue « Valider à la suite », pile.js) : `actionsTete` = éléments ajoutés à droite de l'en-tête (compteur, « Passer ») ;
+ * `options` (crochets de l'ancienne vue « Valider à la suite », retirée le 23/12/2026 : plus aucun appelant ne donne `actionsTete`, `surDecision`, `surOccupation`, `surPerimee` ni `focusTitre`) : `actionsTete` = éléments ajoutés à droite de l'en-tête (compteur, « Passer ») ;
  * `surDecision()` = appelée après une acceptation ou un refus RÉUSSI, à la place de la relecture de la page (la pile montre alors la facture suivante).
  * Un échec garde la page telle quelle, avec son message, comme sans `options`.
  * `surOccupation(vrai/faux)` = prévenue quand une écriture commence ou finit (la pile désactive alors « Passer » : quitter la page en pleine décision perdrait le résultat).
@@ -268,9 +263,8 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   const donnees = () => creerDonneesExaminer({ client: rapide.client(clientBase()), actions: actionsBase() });
   // M16 : corriger à la main ce qui a été lu (crayons, saisie, avertissements, historique : corrections.js). Après chaque écriture la fiche est relue.
   const corrections = creerCorrections({
-    // `rouvrir` : sur une facture REJETÉE, « Annuler le rejet » (la porte rouvrir_facture vide agence et chantier : jamais pour un rejet).
     d: () => d, occupe: () => occupe, poserOccupe, vivant: () => vivant, redessiner: () => rendre(), relire: () => relireJusquauBout(),
-    relectureTropLongue: () => { relectureLongue = true; }, delaiRelectureMax: () => (MODE_EMULATEURS && Number(window.__delaiRelectureMaxMs)) || undefined, rouvrir: () => { void (d?.f?.statut === 'refusee' ? annulerLeRejet() : rouvrir()); },
+    relectureTropLongue: () => { relectureLongue = true; }, delaiRelectureMax: () => (MODE_EMULATEURS && Number(window.__delaiRelectureMaxMs)) || undefined, annulerLeRejet: () => { void annulerLeRejet(); },
     gestes: () => donnees().gestesDeCorrection(),
     // LF-a : la case « Article » du crayon (porte `suggestions_articles`, étape `choisir_nature`).
     choisirNature: (articleId, nature) => donnees().choisirNatureArticle(articleId, nature),
@@ -1306,7 +1300,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
    * A4 « fiche sans réouverture » (22/12/2026, brief §3.6) : la carte « Décision » d'une facture qui compte est retirée (titre, badge, « le … par … », motif, « Chantier : »,
    * et son bouton de réouverture). Il ne reste que les boutons qui n'ont pas d'autre place : « Rejeter la facture » quand la ligne des étapes ne le porte pas, « Relier à un
    * chantier » et « Changer de chantier » seulement sur une base sans l'étape « Chantiers ». Rien à montrer :
-   * liste vide (aucune carte). Le chemin de réouverture reste dans le code : le crayon de la référence ou de l'unité d'une ligne y mène (jusqu'à B1b).
+   * liste vide (aucune carte). Une facture qui compte ne se rouvre plus (B1b, 23/12/2026) : ses crayons la corrigent directement.
    */
   function blocDejaDecidee(f) {
     // 23/12/2026 (décision du propriétaire) : on relie et on change de chantier avec les listes de l'étape « Chantiers » ; « Relier » et « Changer de chantier » ne restent que sur une base sans ces listes.
@@ -1460,19 +1454,6 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     if (!vivant) return; // relecture Fable (7) : la page a été quittée pendant l'écriture : compteur et vignette quand même, pas de navigation
     if (suivante && ouvrirParLaListe(suivante)) return; // la suivante, par le même chemin qu'un clic sur sa ligne (onglet du fournisseur, facture seule…)
     naviguer(suivante ? adresseFacture(suivante) : adresseDeVue(VUE_APRES_REJET));
-  }
-
-  async function rouvrir() {
-    if (occupe) return;
-    const r = await fenetreMotif({
-      titre: 'Rouvrir la facture', consigne: `${TEXTE_CONFIRMATION} Explique pourquoi tu la rouvres.`, libelle: 'Rouvrir',
-      executer: async (motif) => {
-        try { await donnees().rouvrir(d.f.id, motif); } catch (e) { if (e?.code === 'deja_traitee' || e?.code === 'facture_introuvable') { erreurDecision = messageDe(e); return { perime: true }; } throw e; }
-        return { perime: false };
-      },
-    });
-    if (!vivant || !r?.ok) return;
-    await finEcriture(r, MESSAGE_ROUVERTE, ECRIT_ROUVERTE);
   }
 
   async function relier() {

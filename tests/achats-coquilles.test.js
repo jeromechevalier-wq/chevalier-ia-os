@@ -124,13 +124,6 @@ describe('A3 l\'état de l\'accès : textes fixes, sans secret ni nom', () => {
     assert.equal(texteAcces(undefined), TEXTES_ACCES.illisible);
     assert.ok(Object.isFrozen(TEXTES_ACCES));
   });
-  test('A3 l\'écran commun a un « Réessayer » (cas d\'erreur), un lien vers le réglage (cas non réglé) et un chargement', () => {
-    const e = lire('js/modules/achatscommun/ecran-etat.js');
-    assert.match(e, /dataset: \{ action: 'reessayer' \}/);
-    assert.match(e, /lien\('reglages\/base'\)/);
-    assert.match(e, /dataset: \{ etat: 'chargement' \}/);
-    assert.match(e, /verifierAcces/);
-  });
 });
 
 describe('A4 Réglages > Déploiement : « absent chez les clients »', () => {

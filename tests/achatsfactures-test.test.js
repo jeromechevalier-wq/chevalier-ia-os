@@ -201,7 +201,6 @@ describe('A64-1 et A64-14 verrous statiques', () => {
   test('A64-1 aucun mot « essai » affiché par les modules Achats (un seul mot : « test »)', () => {
     const fautes = [];
     for (const f of fichiersAchats()) {
-      if (/reglage-outils-reperes/.test(f)) continue;   // PR 12d-2 (TEMPORAIRE) : là, « essai » veut dire « essai de rattrapage sur 10 factures » (mot des dessins validés), jamais une facture de test
       for (const c of chaines(lire(f))) {
         if (/\bESSAI\b|d’essai|d'essai|« essai »|\bessais?\b/.test(c) && /\s/.test(c) && !ESSAIS_TENTATIVES.has(c)) fautes.push(`${f} : ${c.slice(0, 80)}`);
       }

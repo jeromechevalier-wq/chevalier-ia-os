@@ -13,7 +13,6 @@ async function ouvrir(page, route) {
   await connecter(page, undefined, { route });
   await expect(page.locator('h1').first()).toBeVisible();
   await expect(page.locator('[data-etat="chargement"]')).toHaveCount(0);
-  if (!route.endsWith('dev')) await page.getByRole('button', { name: 'Liste' }).click(); // la page livrée s'ouvre en Kanban
   await expect(page.locator('tbody tr[data-facture]').first()).toBeVisible();
   // des colonnes larges (nombreuses colonnes, texte long) : le tableau déborde de sa boîte et défile en travers
   await page.addStyleTag({ content: 'table.tableau-factures { min-width: 1900px !important; }' });

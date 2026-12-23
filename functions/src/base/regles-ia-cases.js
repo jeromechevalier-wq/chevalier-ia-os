@@ -30,7 +30,7 @@ export const MESSAGES_CASES = Object.freeze({
   profil_insuffisant: 'Ce profil de l\'assistant ne permet pas de valider une case.',
   a_change: 'Cette facture vient de changer : recharge la page.',
   facture_introuvable: 'Facture introuvable.',
-  facture_deja_decidee: 'Cette facture est déjà décidée : rouvre-la pour changer ses cases.',
+  facture_deja_decidee: 'Cette facture est déjà décidée : ses cases ne changent plus.',
   facture_rejetee: 'Cette facture est rejetée : ses cases ne se changent plus.',
   facture_archivee: 'La facture est encore marquée archivée (ancien archivage) : la mise à jour de la base n\'est pas faite.',
   agence_par_acceptation: 'L\'agence se choisit en acceptant la facture.',

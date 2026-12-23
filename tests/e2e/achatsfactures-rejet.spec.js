@@ -19,7 +19,6 @@ async function demarrer(page, { route = 'achatsfactures/examiner/a1', options = 
   await page.setViewportSize({ width: 1440, height: 900 });
   await ecrireDocument('base_parametres/connexion', FICHE());
   await poserFauxReseau(page, { toutesAValider: true, ...options });
-  await page.addInitScript(() => { window.__facturesVues = true; });
   await connecter(page, undefined, { route });
 }
 const aller = (page, route) => page.evaluate((r) => { location.hash = `#/${r}`; }, route);

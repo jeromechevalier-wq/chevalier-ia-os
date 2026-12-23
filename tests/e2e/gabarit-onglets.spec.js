@@ -28,7 +28,6 @@ async function demarrer(page, { hauteur = 460, ...options } = {}) {
   await ecrireDocument('base_parametres/connexion', FICHE());
   await poserFauxReseau(page, { toutesAValider: true });
   await page.addInitScript(() => {
-    window.__facturesVues = true;
     const f = window.__accesBase.fetchImpl;
     window.__accesBase.fetchImpl = async (url, init) => { if (window.__retard) await new Promise((r) => setTimeout(r, window.__retard)); return f(url, init); };
   });
@@ -362,19 +361,6 @@ test('11 (suite) éditeur de devis défilé avec des onglets : la barre d’acti
   expect((await boite(page, '.barre-devis')).haut).toBe(barres.bas);
   await expect(page.locator('.barre-devis.epinglee .titre-compact')).toBeVisible();
   await capture(page, '11-editeur-devis', 700);
-});
-
-test('11 (suite) application des factures (débranchée, crochet de test) : ni onglets ni bande vide', async ({ page }) => {
-  await page.addInitScript(() => { window.__pileFactures = true; });
-  await demarrer(page, { hauteur: 700 });
-  await aller(page, '#/recherche/resultats/point'); // un onglet ouvert : il reste affiché sur les pages hors famille
-  await expect(onglets(page)).toHaveCount(1);
-  await aller(page, '#/achatsfactures/pile');
-  await expect(page.locator('[data-role="appli-factures"]')).toBeVisible();
-  await attendreCalme(page);
-  expect((await boite(page, CADRE)).h).toBe(0);
-  expect((await boite(page, '[data-role="appli-entete"]')).haut).toBe(0);
-  await capture(page, '11-appli-factures', 700);
 });
 
 test('8 (suite) un onglet fermé sans être affiché, puis rouvert : en haut', async ({ page }) => {
