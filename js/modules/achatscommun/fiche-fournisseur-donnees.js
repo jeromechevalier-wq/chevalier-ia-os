@@ -5,7 +5,7 @@
 import { estBaseSupabase } from './base-supabase.js';
 import { lireEssais } from './essai.js';
 import { attendreNomsCourts, invaliderNomsCourts } from './noms-courts.js';
-import { lireSurcoutUnFournisseur, lireSurcoutMois, lireDetailFournisseur } from './surcout-fournisseurs-donnees.js';
+import { lireCoutFournisseur, lireDetailCout } from './cout-hausses-fiche-donnees.js';
 import { lireNegociationFournisseur } from './negociation-fournisseur-donnees.js';
 import { creerGestesNegociation } from './negociation-fournisseur-gestes.js';
 import { lireFacturesDuFournisseur } from './factures-fournisseur.js';
@@ -156,11 +156,10 @@ export function creerDonneesFiche({ client, actions, chargerFactures, objetsMode
   /** `ajouter_agence` : une agence de plus pour un fournisseur connu. Réponse `{ ok, agence_id }`. */
   const ajouterAgence = (fournisseurId, saisie) => valeur(actions).appelerActionMetier('ajouter_agence', corpsAjoutAgence(fournisseurId, saisie));
 
-  // Idée 33 (PR B) : le bloc « Payé en trop, mois par mois » de la fiche. Lectures seules, par le client de la base (vues de la migration 049, déjà dans la liste de la porte) ;
-  // une lecture en échec rend null (le bloc dit « pas disponible pour l'instant » avec « Réessayer »), jamais une erreur qui casserait la fiche. Le détail de l'ⓘ n'est lu qu'au clic.
-  const lireSurcoutFournisseur = (id) => lireSurcoutUnFournisseur(id, valeur(client));
-  const lireSurcoutMoisFournisseur = (id) => lireSurcoutMois(id, valeur(client));
-  const lireDetailSurcout = (id) => lireDetailFournisseur(id, valeur(client));
+  // « Coût de la hausse » (étapes 5 et 6 de la machine à calculer) : les carnets de la base (vues de la migration 137, déjà dans la liste de la porte), par le client de la base. `lireCout` ne lève
+  // jamais d'erreur (une lecture ratée porte sa raison : le bloc le dit avec « Réessayer ») ; le détail de l'ⓘ n'est lu qu'au clic.
+  const lireCout = (id) => lireCoutFournisseur(id, valeur(client));
+  const lireDetailDuCout = (id, annee) => lireDetailCout({ fournisseurId: id, annee }, valeur(client));
 
   // Négociation des hausses (PR B2) : le cadre « À négocier chez ce fournisseur ». Lectures seules (vues de la migration 048 et 047, déjà dans la liste de la porte) ; une lecture qui échoue LÈVE
   // une erreur : le cadre dit « Les négociations n'ont pas pu être lues » avec « Réessayer ».
@@ -170,7 +169,7 @@ export function creerDonneesFiche({ client, actions, chargerFactures, objetsMode
   /** Les factures du bloc « Factures de ce fournisseur » (factures-fournisseur.js). */
   const lireFacturesFournisseur = (id) => lireFacturesDuFournisseur(valeur(client), id);
 
-  return { lireFournisseurs, lireFacturesFournisseur, lireModeEmploi, lireSurcoutFournisseur, lireSurcoutMois: lireSurcoutMoisFournisseur, lireDetailSurcout, lireNegociation, gestesNegociation, peutModifierFiches, enregistrerFournisseur, enregistrerEssai, lireEffetVend, enregistrerVend, enregistrerAgence, ajouterAgence };
+  return { lireFournisseurs, lireFacturesFournisseur, lireModeEmploi, lireCout, lireDetailCout: lireDetailDuCout, lireNegociation, gestesNegociation, peutModifierFiches, enregistrerFournisseur, enregistrerEssai, lireEffetVend, enregistrerVend, enregistrerAgence, ajouterAgence };
 }
 
 // ———————————— Écran Fournisseurs (A53) : la lecture que la fiche attend, pour un écran qui n'a pas celles de l'application Factures.

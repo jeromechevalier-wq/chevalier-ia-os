@@ -435,6 +435,8 @@ a.ct-lien { display: inline; }
 .reglage-ia-modifier { padding: 0; border: 0; background: none; color: var(--accent-trait); text-decoration: underline; font: inherit; cursor: pointer; }
 /* « Coût de la hausse depuis le 01/01/.. » (listes Fournisseurs et Articles, cartes du Kanban) : le montant et le pourcentage ne se coupent pas en deux ; une baisse est verte ET dite par son signe et le mot « (baisse) ». */
 .cout-partie { white-space: nowrap; }
-.cout-baisse { color: var(--succes); }
+.cout-baisse, .cs-table .cout-baisse { color: var(--succes); }
+.cout-dates { align-items: center; }
+.cout-note { display: block; font-size: var(--fs-petit); }
 .tableau th .entete-sous { display: block; font-size: var(--fs-petit); font-weight: normal; text-transform: none; letter-spacing: normal; }
 .zone-bandeau-cout { margin: var(--esp-3) 0; }

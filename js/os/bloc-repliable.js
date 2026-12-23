@@ -45,7 +45,7 @@ export function retenirEtat(ecran, cle, ouvert, stockage = null) {
  * Crée un bloc repliable : { element, mettre({ titre, info, resume, corps }), ouvrir({ retenir }), replier({ retenir }), estOuvert() } (`retenir: false` : replié pour cet affichage seulement, la mémoire ne change pas).
  * `ecran` : le type d'écran qui retient l'état ; `cle` : le bloc dans cet écran ; `titre` : son titre ; `ouvertParDefaut` : l'état tant que rien n'est retenu ;
  * `role` : le data-role de la section ; `classe` : classes en plus (le cadre de l'écran) ; `etiquette` : le nom lu à voix haute (par défaut le titre) ; `stockage` : pour les tests.
- * `mettre` redessine sur place les morceaux donnés : `info` (le ⓘ du titre, ou null), `resume` (un nœud ou un texte, ou null), `corps` (un nœud ou une liste de nœuds).
+ * `mettre` redessine sur place les morceaux donnés : `titre` (un titre qui suit un choix fait dans le bloc), `info` (le ⓘ du titre, ou null), `resume` (un nœud ou un texte, ou null), `corps` (un nœud ou une liste de nœuds).
  */
 export function creerBlocRepliable({ ecran, cle, titre, ouvertParDefaut = false, role = 'bloc-repliable', classe = '', etiquette = null, stockage = null } = {}) {
   compteur += 1;
@@ -87,7 +87,8 @@ export function creerBlocRepliable({ ecran, cle, titre, ouvertParDefaut = false,
     zone.replaceChildren(...liste.map((x) => (typeof x === 'string' ? document.createTextNode(x) : x)));
   };
   /** Redessine sur place ce qui est donné (un morceau absent de l'appel reste tel quel ; `null` vide le morceau). */
-  function mettre({ info, resume, corps } = {}) {
+  function mettre({ titre: nouveauTitre, info, resume, corps } = {}) {
+    if (nouveauTitre !== undefined) { texteTitre.textContent = nouveauTitre; if (etiquette === null) element.setAttribute('aria-label', nouveauTitre); }
     poser(emplacementInfo, info);
     // Le résumé commence par « · » (le séparateur du dessin) ; vide, il n'est pas écrit du tout.
     if (resume !== undefined) {

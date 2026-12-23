@@ -81,15 +81,15 @@ export const iconeInfoComparaison = (unite, ouvrable = false, options = {}) => i
 /**
  * Les en-têtes de colonnes : ceux de la fiche ; `avant` / `apres` : les colonnes de saisie de la fenêtre (en-têtes déjà construits).
  * C3-2b : `deux` (l'en-tête « Prix au … », ou null) : « Prix payé » puis, après le Contenu, le prix ramené ; `contenu` : la colonne « Contenu » d'affichage (fiche seulement ;
- * la fenêtre a sa colonne de saisie dans `apres`). Rend { thead, prix, paye } pour que la fenêtre change l'en-tête du prix sans refaire le tableau.
+ * la fenêtre a sa colonne de saisie dans `apres`). `derniere` : le titre de la dernière colonne (la fiche : « Coût de la hausse depuis le 01/01/.. »). Rend { thead, prix, paye } pour que la fenêtre change l'en-tête du prix sans refaire le tableau.
  */
-export function enTeteComparaison({ avant = [], apres = [], deux = null, contenu = false, avecPaye = false } = {}) {
+export function enTeteComparaison({ avant = [], apres = [], deux = null, contenu = false, avecPaye = false, derniere = 'Surcoût sur un an' } = {}) {
   const paye = (deux || avecPaye) ? h('th', { scope: 'col', class: 'montant', hidden: !deux, dataset: { colonne: 'prix-paye' } }, 'Prix payé') : null;
   const prix = h('th', { scope: 'col', class: 'montant', dataset: { colonne: 'prix' } }, deux ?? 'Dernier prix');
   const colContenu = contenu ? h('th', { scope: 'col', class: 'montant', dataset: { colonne: 'contenu' } }, 'Contenu') : null;
   const thead = h('thead', {}, h('tr', {}, ...avant, h('th', { scope: 'col' }, 'Fournisseur'), h('th', { scope: 'col' }, 'Désignation'),
     ...(deux ? [paye, colContenu, prix] : [paye, prix, colContenu]).filter(Boolean), h('th', { scope: 'col', class: 'montant' }, 'Écart'),
-    h('th', { scope: 'col', class: 'montant' }, `Dépensé ${periodeAchats()} mois`), h('th', { scope: 'col', class: 'montant' }, 'Surcoût sur un an'), ...apres));
+    h('th', { scope: 'col', class: 'montant' }, `Dépensé ${periodeAchats()} mois`), h('th', { scope: 'col', class: 'montant' }, derniere), ...apres));
   return Object.assign(thead, { prixTh: prix, payeTh: paye });
 }
 export { libellePrixAu };

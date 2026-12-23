@@ -101,7 +101,7 @@ test('P1 clic sur une ligne ouvre l’onglet du fournisseur avec sa fiche', asyn
   await expect(fiche).toContainText('Résumé');
   await expect(fiche).toContainText('Détails');
   await expect(fiche.locator('[data-role="carte-negociations"] [data-role="ouvrir-negociations"]')).toHaveText('Ouvrir les négociations de ce fournisseur →'); // 20/12/2026 : la carte « Négociations »
-  await expect(fiche).toContainText('Payé en trop');
+  await expect(fiche).toContainText('Coût de la hausse');
   await expect(page.locator('.page-fournisseurs')).toHaveCount(0); // la liste n'est plus montée derrière
   await capturerHaut(page, 'P1-onglet-fournisseur-ouvert-ordinateur');
 });
