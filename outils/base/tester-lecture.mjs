@@ -1043,6 +1043,12 @@ try {
       admin(`${personne} set role porte; select public.corriger_champ('${g}', 'montant_tva', '19', 'erreur_de_lecture', 'lea@exemple.test')`);
       assert.deepEqual([(await relire(g, 'essai', null)).sans_appel, vus], ['touchee_par_une_personne', 1]);
 
+      // Le numéro corrigé (cadres du numéro) : la vraie requête sous le vrai rôle de lecture ; jamais corrigé, ou un autre champ corrigé = null.
+      const numero = (id) => acces.dansTransaction(config, refaire.ROBOT_REFAIRE, true, (cx) => refaire.numeroCorrige(cx, id));
+      assert.equal(await numero(g), null);
+      admin(`${personne} set role porte; select public.corriger_champ('${g}', 'numero', '700000199', 'erreur_de_lecture', 'lea@exemple.test')`);
+      assert.equal(await numero(g), '700000199');
+
       // Les cadres de la facture décidée : la ligne 1 en a déjà un, la ligne 2 non.
       admin(`select set_config('app.espace_id', 'esp-j', false), set_config('app.utilisateur', 'robot:lecture', false), set_config('app.par_ou', 'robot:lecture', false); set role robot_lecture;
         select public.factures_noter_reperes('${f}', '[{"nature": "ligne", "position": 1, "page": 1, "x": 0.1, "y": 0.7, "largeur": 0.8, "hauteur": 0.02}]'::jsonb, false)`);

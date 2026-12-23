@@ -170,11 +170,13 @@ test('FS-22 agence seulement proposée : le dernier point acquitté n’écrit R
   expect(await or(page)).toBe(0);
   // Ouvrir la liste puis « Annuler » n'est pas un choix : toujours rien.
   await caseAgence(page).locator('[data-action="corriger"]').click();
+  await page.keyboard.press('Escape'); // la liste ouverte couvre les boutons : on la ferme d'abord
   await caseAgence(page).locator('[data-action="annuler-agence"]').click();
   await page.waitForTimeout(300);
   expect(await choix(page)).toEqual([]);
   // Le geste sur elle : crayon, « Enregistrer » (la proposition est déjà dans la case).
   await caseAgence(page).locator('[data-action="corriger"]').click();
+  await page.keyboard.press('Escape');
   await caseAgence(page).locator('[data-action="enregistrer-agence"]').click();
   await expect(phrase(page)).toContainText('depuis le');
   expect(await choix(page)).toEqual([{ facture_id: 'af1', agence_id: 'ag1' }]);
