@@ -1027,21 +1027,22 @@ function raisonType(document, affiche) {
 // Les lignes d'une facture qui ont un article, avec le sort de leur lien si les lignes $2 (hors lignes gardées $3) les remplaçaient. LE MÊME calcul que relecture_code_remplacer_lignes (141) :
 // le lien est reporté « par la clé » (référence en majuscules, désignation et unité normalisées PAR LA BASE) si toutes les anciennes lignes de la clé ont le même article.
 // `travaille` : l'article porte le travail d'une personne (regroupement en cours, nature choisie, décision de hausse en cours). Lecture seule, sous la porte.
-// `retrouve` (23/12/2026) : le lien n'est pas reporté par la clé (le libellé a changé), mais `relier_lignes_relues` rendra ce MÊME article aux nouvelles lignes : même fournisseur que la facture, et même
-// référence, par la règle de la base elle-même (`reference_utile`, comme `article_pour_ligne`) ; et l'article n'a pas moins de lignes qu'avant. Un article sans référence n'est jamais dit retrouvé.
+// `retrouve` (23/12/2026) : le lien n'est pas reporté par la clé (le libellé a changé), mais `relier_lignes_relues` rendra ce MÊME article aux nouvelles lignes. Mêmes conditions que la base : facture à
+// traiter = son SIREN désigne UN SEUL fournisseur, celui de l'article ; sinon = le fournisseur rangé sur la facture ; une ligne au libellé vide ne compte pas (la base la saute) ; et même référence, par la règle de la base elle-même (`reference_utile`, comme `article_pour_ligne`) ; et l'article n'a pas moins de lignes qu'avant. Un article sans référence n'est jamais dit retrouvé.
 export const SQL_LIENS_RELUS = 'with anciennes as (select l.id, a.article_fournisseur_id as article, '
   + 'jsonb_build_array(upper(btrim(coalesce(l.reference_fournisseur, \'\'))), l.designation_normalisee, l.unite_normalisee)::text as cle from public.lignes_facture_lues l '
   + 'left join public.lignes_facture_articles a on a.ligne_id = l.id and a.archive_le is null where l.facture_id = $1 and l.archive_le is null), '
   + 'reportables as (select o.cle from anciennes o group by o.cle having count(o.article) = count(*) and count(distinct o.article) = 1), '
   + 'neuves as (select jsonb_build_array(upper(btrim(coalesce(e.val ->> \'reference_fournisseur\', \'\'))), public.normaliser_texte(e.val ->> \'designation\'), '
-  + 'public.normaliser_unite(nullif(btrim(e.val ->> \'unite\'), \'\')))::text as cle, e.val ->> \'reference_fournisseur\' as ref, public.normaliser_texte(e.val ->> \'designation\') as d from jsonb_array_elements($2::jsonb) as e(val)) '
+  + 'public.normaliser_unite(nullif(btrim(e.val ->> \'unite\'), \'\')))::text as cle, e.val ->> \'reference_fournisseur\' as ref, public.normaliser_texte(e.val ->> \'designation\') as d, e.val ->> \'designation\' as libelle from jsonb_array_elements($2::jsonb) as e(val)) '
   + 'select o.id::text as id, (o.id = any($3::uuid[])) as gardee, (o.cle in (select r.cle from reportables r) and o.cle in (select n.cle from neuves n)) as reporte, '
   + '(exists (select 1 from public.rapprochements_articles_tous g where g.article_fournisseur_id = o.article and g.archive_le is null) '
   + 'or exists (select 1 from public.articles_fournisseur f where f.id = o.article and f.nature_choisie is not null) '
   + 'or exists (select 1 from public.decisions_hausses h where h.article_fournisseur_id = o.article and h.archive_le is null)) as travaille, '
   + 'exists (select 1 from public.articles_fournisseur f join public.factures_identite i on i.id = $1 where f.id = o.article and f.reference_normalisee is not null '
-  + 'and (f.fournisseur_id = i.fournisseur_id or (i.fournisseur_id is null and exists (select 1 from public.fournisseurs s where s.id = f.fournisseur_id and s.siren = i.fournisseur_siren))) '
-  + 'and (select count(*) from neuves n where public.reference_utile(f.fournisseur_id, n.ref, n.d) = f.reference_normalisee) '
+  + 'and case when public.statut_de_facture($1) = \'a_valider\' then (select array_agg(s.id) from public.fournisseurs s where s.siren = i.fournisseur_siren) = array[f.fournisseur_id] '
+  + 'else f.fournisseur_id = i.fournisseur_id end '
+  + 'and (select count(*) from neuves n where not public.designation_est_vide(n.libelle) and public.reference_utile(f.fournisseur_id, n.ref, n.d) = f.reference_normalisee) '
   + '>= (select count(*) from anciennes x where x.article = o.article and not (x.id = any($3::uuid[])))) as retrouve '
   + 'from anciennes o where o.article is not null';
 /** Les liens d'article avant, et ceux qui resteraient (reportés par la clé, ou ligne gardée) ; `travaille` : au moins un article travaillé par une personne perdrait sa ligne (ni reportée, ni retrouvée par sa référence). */
