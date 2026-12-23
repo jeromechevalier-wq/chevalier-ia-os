@@ -1,4 +1,4 @@
-// T56 : les cadres jaunes d'un scan se posent seuls à la réception (functions/src/base/cadres-scans-reception.js, cadres-scans-marques.js). Critères RS-1 à RS-14.
+// T56 : les cadres jaunes d'un scan se posent seuls à la réception (functions/src/base/cadres-scans-reception.js, cadres-scans-marques.js). Critères RS-1 à RS-18.
 // Rien de réel : fausse base, réserve de fichiers en mémoire, OCR et rangées de l'IA DONNÉS, aucun appel. La vraie requête et les vrais rôles : outils/base/tester-lecture.mjs.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { SQL_LIGNES_POUR_REPERES } from '../functions/src/base/factures-reperes.js';
 import { SQL_DEPENSE_CADRES, encadrerScan } from '../functions/src/base/cadres-scans-lot.js';
-import { creerRoutineCadresScans, SQL_RECUES_SANS_CADRE, SQL_COUT_RECEPTION, CADRES_RECEPTION_DEPUIS, ATTENTE_MS, ESSAIS_PANNE_MAX } from '../functions/src/base/cadres-scans-reception.js';
+import { creerRoutineCadresScans, SQL_RECUES_SANS_CADRE, SQL_COUT_RECEPTION, CADRES_RECEPTION_DEPUIS, ATTENTE_MS, ATTENTES_REFUS_MS, REFUS_DE_SUITE_MAX, ESSAIS_PANNE_MAX } from '../functions/src/base/cadres-scans-reception.js';
 import { creerMarquesAppels, APPEL_EN_COURS_MS } from '../functions/src/base/cadres-scans-marques.js';
 import { ErreurPorte } from '../functions/src/base/porte-requetes.js';
 import { fausseBase, cadre, CONFIG } from './_refaire-cadres-base.js';
@@ -60,10 +60,12 @@ function monde({ plafond = 1, depense = 0, ocr = OCR, genre = 'pdf_scanne', erre
     },
   };
   m.stockage = stockage; m.ouvrirConnexion = ouvrirConnexion;
-  const creerClient = () => ({ async completer() {
+  const creerClient = () => ({ async completer(d) {
     m.appels += 1; m.ordre.push('appel');
     if (m.pendantAppel) await m.pendantAppel();
     if (m.erreurIA) throw m.erreurIA;
+    const refus = m.refus?.(Buffer.from(/base64,([A-Za-z0-9+/=]+)/.exec(JSON.stringify(d.messages))[1], 'base64').toString());
+    if (refus) throw refus;
     return { texte: JSON.stringify({ rangees: RANGEES }), modele: 'essai/vision', jetons_entree: 1, jetons_sortie: 1, id: `gen-${m.appels}`, cout_dollars: 0.02 };
   } });
   /** Une instance de la fonction (la mémoire repart à zéro à chaque nouvelle instance). */
@@ -155,15 +157,55 @@ describe('jamais deux appels payants pour la même pièce', () => {
     m.heure += ATTENTE_MS + APPEL_EN_COURS_MS;
     await m.instance().passage();
     assert.deepEqual([m.appels, m.places(id)], [1, [0.5]]);
+    assert.deepEqual(m.couts.map((c) => c.cout), [null], 'l\'appel coupé, peut-être payé, est compté une fois au prix prudent');
+    m.heure += ATTENTE_MS; await m.instance().passage();
+    assert.deepEqual([m.appels, m.couts.length], [1, 1]);
   });
-  test('RS-9 refus net (crédit épuisé, trop de demandes) : rien n\'est compté, plus aucun appel dans ce passage, les suivantes ont leur OCR, et tout reprend seul une heure après', async () => {
+  test('RS-15 un 400 qui dure sur UNE facture (la plus ancienne) : les autres sont servies dans le même passage et les suivants, elle est reprise un nombre limité de fois, puis abandonnée et nommée', async () => {
+    const m = monde(); const a = m.e.ajouterFacture(); const b = m.e.ajouterFacture();
+    m.refus = (contenu) => (contenu.includes('REFUSE') ? statut(400) : null); m.contenus.set(a, '%PDF REFUSE');
+    await m.passage();
+    assert.deepEqual([m.places(a), m.places(b), m.appels], [[0.5], [0.25, 0.5], 2]);
+    const c = m.e.ajouterFacture(); m.heure += ATTENTE_MS;
+    await m.passage();
+    assert.deepEqual([m.places(c), m.appels], [[0.25, 0.5], 4]);
+    for (let i = 0; i < 24 * 10; i += 1) { m.heure += ATTENTE_MS; await (i % 7 ? m.routine : m.instance()).passage(); }
+    assert.deepEqual([m.appels, m.couts.length], [ATTENTES_REFUS_MS.length + 1 + 2, 2], 'reprises comptées, rien de payé pour elle');
+    assert.ok(m.journal.some((j) => j.code === 'refus_propre' && j.factureId === a));
+  });
+  test('RS-16 un refus d\'apparence générale (403) qui ne touche qu\'une facture : elle passe après les autres, ne les bloque pas, et finit abandonnée', async () => {
+    const m = monde(); const a = m.e.ajouterFacture(); const b = m.e.ajouterFacture();
+    m.refus = (contenu) => (contenu.includes('REFUSE') ? statut(403) : null); m.contenus.set(a, '%PDF REFUSE');
+    await m.passage();
+    assert.deepEqual(m.places(b), [0.5], 'général en apparence : plus d\'appel dans ce passage');
+    m.heure += 2 * 60_000; await m.passage();
+    assert.deepEqual(m.places(b), [0.25, 0.5], 'servie deux minutes après, pas une heure');
+    for (let i = 0; i < 10; i += 1) { const x = m.e.ajouterFacture(); m.heure += 24 * ATTENTE_MS; await m.passage(); assert.deepEqual(m.places(x), [0.25, 0.5]); }
+    assert.equal(m.appels - m.couts.length, 1 + ATTENTES_REFUS_MS.length + 1);
+  });
+  test('RS-17 l\'IA refuse tout (400 : réglage cassé) : peu d\'appels par passage, et tout reprend une fois réparé', async () => {
+    const m = monde({ erreurIA: statut(400) }); const ids = Array.from({ length: 8 }, () => m.e.ajouterFacture());
+    await m.passage();
+    assert.equal(m.appels, REFUS_DE_SUITE_MAX);
+    m.erreurIA = null; m.heure += ATTENTE_MS;
+    await m.passage();
+    for (const id of ids) assert.deepEqual(m.places(id), [0.25, 0.5]);
+  });
+  test('RS-18 coût payé mais pas rangé, puis redémarrage : le coût gardé dans la marque est rangé, une seule fois', async () => {
+    const m = monde(); m.erreurCout = Object.assign(new Error('panne'), { code: 'ECONNRESET' }); const id = m.e.ajouterFacture();
+    await m.passage();
+    m.erreurCout = null; m.heure += ATTENTE_MS;
+    await m.instance().passage();
+    assert.deepEqual([m.appels, m.couts.length, m.couts[0]?.ref, m.places(id)], [1, 1, 'gen-1', [0.25, 0.5]]);
+  });
+  test('RS-9 refus net (crédit épuisé, trop de demandes) : rien n\'est compté, plus aucun appel dans ce passage, les suivantes ont leur OCR, celles qui n\'ont pas été appelées reprennent au passage suivant, la refusée une heure après', async () => {
     for (const s of [402, 429]) {
       const m = monde({ erreurIA: statut(s) }); const a = m.e.ajouterFacture(); const b = m.e.ajouterFacture();
       const r = await m.passage();
       assert.deepEqual([m.appels, m.couts.length, r.arret, m.places(a), m.places(b)], [1, 0, 'ia_refusee', [0.5], [0.5]]);
       m.erreurIA = null;
       await m.passage();
-      assert.equal(m.appels, 1);
+      assert.deepEqual([m.appels, m.places(a), m.places(b)], [2, [0.5], [0.25, 0.5]], 'jamais appelée : elle n\'attend pas une heure ; la refusée, si');
       m.heure += ATTENTE_MS;
       await m.passage();
       assert.deepEqual([m.appels, m.places(a), m.places(b)], [3, [0.25, 0.5], [0.25, 0.5]]);

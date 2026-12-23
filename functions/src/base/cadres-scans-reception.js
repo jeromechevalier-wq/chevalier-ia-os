@@ -4,10 +4,10 @@
 // ARGENT : le plafond existant de l'espace (reperes-plafond-ia.js : `reperes_ia_plafond_eur`, 1 € par défaut) borne TOUTE la dépense d'IA des cadres dans la base (workflow `reperes-factures`, commande du
 // Mac et ancien écran compris), relue avant chaque appel. Plafond atteint : les cadres de l'OCR sont rangés, la facture ATTEND, et reprend seule dès que le plafond le permet.
 // JAMAIS DEUX APPELS pour la même pièce : cadres-scans-marques.js. Un appel à l'issue inconnue (délai, coupure) n'est jamais refait ici ; une personne le rattrape par `cadres-scans-lot.mjs --ids`.
-// Un refus net de l'IA (clé, crédit, trop de demandes) n'a rien coûté : la facture attend une heure et reprend seule.
+// Un refus net de l'IA n'a rien coûté. GÉNÉRAL (clé, crédit, trop de demandes) : plus d'appel dans ce passage, la facture attend une heure et reprend seule. PROPRE À LA FACTURE (400, ou l'IA a servi
+// une autre facture entre-temps) : les autres continuent ; elle est reprise après 1 h, 6 h, 24 h et 24 h, puis abandonnée et nommée au journal. Une facture déjà refusée passe toujours après les autres.
 // L'EXISTANT n'est jamais payé d'office : seulement les factures lues depuis CADRES_RECEPTION_DEPUIS, et depuis moins de 60 jours. Les autres : la commande du Mac.
 // Ce qui est fini ou attend est noté par facture dans la réserve de fichiers (et en mémoire) : une facture n'est pas rouverte toutes les 2 minutes. Rien de propre à un espace.
-import { randomUUID } from 'node:crypto';
 import { creerAccesBase, ConfigurationAbsente } from './porte-base.js';
 import { ErreurConnexionBase } from './cloudsql.js';
 import { creerClientIA } from './lecture-factures/client-ia.js';
@@ -19,7 +19,7 @@ import { ROBOT_REFAIRE, nouveauLot } from './factures-reperes-refaire.js';
 import { SQL_REPERES_LOT, genreDuFichier } from './factures-reperes-lot.js';
 import { lirePlafondCentimes } from './reperes-plafond-ia.js';
 import { encadrerScan, raisonPasPret, noterCoutCadres, SQL_DEPENSE_CADRES, COUT_PRUDENT_EUR, PAR_OU_RECEPTION } from './cadres-scans-lot.js';
-import { creerMarquesAppels, lireMarque, ecrireMarque, DOSSIER_MARQUES } from './cadres-scans-marques.js';
+import { creerMarquesAppels, lireMarque, ecrireMarque, DOSSIER_MARQUES, APPEL_EN_COURS_MS } from './cadres-scans-marques.js';
 
 /** Les factures lues avant cette date ne sont jamais reprises d'office. */
 export const CADRES_RECEPTION_DEPUIS = '2026-12-24T00:00:00+01:00';
@@ -30,6 +30,10 @@ export const BUDGET_OCR_RECEPTION_MS = 90_000;
 /** Attente avant de reprendre après un refus de l'IA, une clé absente ou une panne ; au plus tant de reprises pour une panne propre à la facture. */
 export const ATTENTE_MS = 60 * 60_000;
 export const ESSAIS_PANNE_MAX = 5;
+/** Attentes après les refus propres à une facture ; au refus suivant, elle est abandonnée. Longues : un 400 peut aussi venir d'un réglage, à réparer entre-temps. */
+export const ATTENTES_REFUS_MS = Object.freeze([1, 6, 24, 24].map((h) => h * 3_600_000));
+/** Tant de fichiers différents refusés de suite dans un passage, sans aucun servi : c'est sans doute général, on arrête d'appeler. */
+export const REFUS_DE_SUITE_MAX = 3;
 /** Les arrêts levés dès que le plafond laisse de la place. */
 const ARRETS_PLAFOND = Object.freeze(['plafond', 'plafond_illisible', 'depense_illisible']);
 /** Les pannes sans appel payé, qui peuvent passer toutes seules. */
@@ -56,12 +60,12 @@ export function creerRoutineCadresScans({ lireConfiguration, ouvrirConnexion, st
   lireOCR = pagesParOCR, trier = genreDuFichier, maintenant = Date.now, journal = () => {}, depuis = CADRES_RECEPTION_DEPUIS, budgetMs = BUDGET_PASSAGE_MS }) {
   const acces = creerAccesBase({ ouvrirConnexion, maintenant });
   const etats = new Map();   // facture → { etat: 'fini' | 'attend', motif, apres (ms), n } : la copie en mémoire de la marque de la réserve
+  let reussiteLe = 0;        // le dernier appel que l'IA a servi (toutes factures)
   const coutsDus = [];       // des coûts payés que la base n'a pas pris : rangés avant tout nouvel appel
   const nomMarque = (id) => `${DOSSIER_MARQUES}/factures/${id}`;
 
   async function noterCout(c) {
-    const appel = { ...c.appel, id: c.appel?.id ?? `reperes/${randomUUID()}` };   // l'identifiant est fixé ici : rejoué, le même coût n'est jamais compté deux fois
-    const du = { ...c, appel, sql: SQL_COUT_RECEPTION };
+    const du = { ...c, sql: SQL_COUT_RECEPTION };   // l'identifiant est fixé par encadrerScan : rejoué, le même coût n'est jamais compté deux fois
     coutsDus.push(du);
     await noterCoutCadres(du);
     coutsDus.splice(coutsDus.indexOf(du), 1);
@@ -101,7 +105,7 @@ export function creerRoutineCadresScans({ lireConfiguration, ouvrirConnexion, st
     }
 
     let client;   // la clé n'est lue qu'au premier appel utile
-    let refusIA = null;
+    let refusIA = null; let refusDeSuite = 0;
     const permis = async () => {
       if (refusIA) return refusIA;
       for (const c of [...coutsDus]) { try { await noterCoutCadres(c); coutsDus.splice(coutsDus.indexOf(c), 1); } catch { return 'depense_illisible'; } }
@@ -118,14 +122,20 @@ export function creerRoutineCadresScans({ lireConfiguration, ouvrirConnexion, st
       try { await ecrireMarque(stockage, config.bucket, nomMarque(id), e); } catch { dire('erreur', 'marque_non_ecrite', { factureId: id }); }
     };
 
-    for (const id of ids) {
+    const enAttente = [];   // déjà refusées par l'IA : regardées après toutes les autres, pour ne jamais leur barrer la route
+    const file = [...ids];
+    for (let i = 0; i < file.length || enAttente.length; i += 1) {
       if (maintenant() - debut > budgetMs) break;
+      const seconde = i >= file.length;
+      const id = seconde ? enAttente.shift() : file[i];
       let avant = etats.get(id) ?? null;
       if (!avant) {
         try { avant = await lireMarque(stockage, config.bucket, nomMarque(id)); } catch { avant = null; }   // illisible : revue ; l'appel payant, lui, a sa propre marque
         if (avant) etats.set(id, avant);
         if (avant && attend(avant, place)) continue;
       }
+      if (!seconde && avant?.refuseLe) { enAttente.push(id); continue; }
+      if (refusIA && avant) continue;   // ses cadres gratuits sont déjà posés, et l'IA ne répond plus dans ce passage : au prochain
       bilan.vues += 1;
       let r;
       try {
@@ -135,6 +145,7 @@ export function creerRoutineCadresScans({ lireConfiguration, ouvrirConnexion, st
         r = { lecture: 'erreur', code: String(e?.code ?? e?.name ?? 'inconnue').replace(/[^A-Za-z0-9_]/g, '_').slice(0, 30) };
       }
       bilan.appels += r.appels ?? 0;
+      if (r.appels && r.ia) { reussiteLe = maintenant(); refusDeSuite = 0; }
       if (r.poses?.length) { bilan.posees += 1; bilan.cadres += r.poses.length; }
       const n = Number(avant?.n) || 0;
       if (PANNES.includes(r.lecture)) {
@@ -142,9 +153,16 @@ export function creerRoutineCadresScans({ lireConfiguration, ouvrirConnexion, st
         await retenir(id, n + 1 >= ESSAIS_PANNE_MAX ? { etat: 'fini', motif: r.lecture, n: n + 1 } : { etat: 'attend', motif: r.lecture, apres: maintenant() + ATTENTE_MS, n: n + 1 });
         if (r.lecture === 'erreur') { bilan.arret = 'erreur'; break; }   // la base ou un coût qui ne se range pas : on n'insiste pas dans ce passage
       } else if (r.arret && r.arret !== 'appel_perdu') {
-        if (r.arret === 'ia_refusee') refusIA = 'ia_refusee';   // plus aucun appel dans ce passage ; les suivantes ont quand même leur OCR
-        bilan.attendent += 1; bilan.arret = r.arret;
-        await retenir(id, { etat: 'attend', motif: r.arret, apres: maintenant() + ATTENTE_MS, n });
+        const refusee = r.arret === 'ia_refusee' && r.appels > 0;   // réellement appelée, et refusée ; les autres n'ont fait que passer après un refus
+        const propre = refusee && (r.statut_ia === 400 || reussiteLe > (avant?.refuseLe ?? debut - 1));
+        refusDeSuite += refusee ? 1 : 0;
+        if (refusee && (!propre || refusDeSuite >= REFUS_DE_SUITE_MAX)) refusIA = 'ia_refusee';   // plus aucun appel dans ce passage ; les nouvelles ont quand même leur OCR
+        const refus = (Number(avant?.refus) || 0) + (propre ? 1 : 0);
+        if (propre) dire('erreur', 'refus_propre', { factureId: id, motif: String(r.statut_ia) });
+        if (refus > ATTENTES_REFUS_MS.length) { await retenir(id, { etat: 'fini', motif: 'ia_refusee', n, refus }); continue; }
+        bilan.attendent += 1; if (!propre) bilan.arret = r.arret;
+        const attente = propre ? ATTENTES_REFUS_MS[refus - 1] : r.arret === 'ia_refusee' && !refusee ? 0 : r.arret === 'appel_en_cours' ? APPEL_EN_COURS_MS : ATTENTE_MS;
+        await retenir(id, { etat: 'attend', motif: r.arret, apres: maintenant() + attente, n, ...(refus ? { refus } : {}), ...(refusee ? { refuseLe: maintenant() } : avant?.refuseLe ? { refuseLe: avant.refuseLe } : {}) });
       } else {
         const motif = r.erreur_ia ? 'ia_en_panne' : r.arret ?? r.lecture;
         if (r.erreur_ia || r.arret) dire('erreur', motif, { factureId: id });   // à rattraper par une personne : la facture est nommée

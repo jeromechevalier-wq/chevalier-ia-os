@@ -210,22 +210,33 @@ export async function encadrerScan({ acces, config, stockage, factureId, mode, q
   let marque = null;
   if (marques) { try { marque = await marques.lire(octets); } catch { return sansAppel('marque_illisible'); } }
   let lu;
-  if (marque?.etat === 'lu') lu = { pages: marque.pages, tronquee: false };
-  else {
+  const cout = (appel) => noterCout({ acces, config, factureId, nbLignes: f.lignes.length, appel, source });
+  if (marque?.etat === 'lu') {
+    lu = { pages: marque.pages, tronquee: false };
+    if (marque.appel) await cout(marque.appel);   // si la base ne l'avait pas pris ; déjà rangé : rien de plus (même identifiant)
+  } else {
+    // Un appel coupé en plein vol a pu être payé : compté une fois au prix prudent, puis noté « perdu ».
+    if (marque?.etat === 'commence' && marqueAppelPermise(marque, { maintenant }) === 'appel_perdu') {
+      await cout({ id: marques.idAppel(octets, marque) });
+      try { await marques.noter(octets, 'perdu'); } catch { /* reste « commencé » : recompté sous le même identifiant, donc une seule fois */ }
+    }
     const nonPermis = marqueAppelPermise(marque, { reprendrePerdus, maintenant }) ?? await permis();
     if (nonPermis) return sansAppel(nonPermis);
     // La marque est posée AVANT l'appel : une fonction coupée en plein appel ne le refait jamais seule.
-    if (marques) { try { if (!(await marques.commencer(octets, marque))) return sansAppel('appel_en_cours'); } catch { return sansAppel('marque_illisible'); } }
-    const marquer = async (etat, pages) => { if (marques) { try { await marques.noter(octets, etat, pages); } catch { /* la marque « commencé » reste : jamais repayé tout seul */ } } };
+    let posee = null;
+    if (marques) { try { posee = await marques.commencer(octets, marque); } catch { return sansAppel('marque_illisible'); } if (!posee) return sansAppel('appel_en_cours'); }
+    const id = posee ? marques.idAppel(octets, posee) : `reperes/${randomUUID()}`;
+    const marquer = async (etat, plus) => { if (marques) { try { await marques.noter(octets, etat, plus); } catch { /* la marque « commencé » reste : jamais repayé tout seul */ } } };
     try { lu = await lireRangeesParIA({ client, octets, nbPages: tri.pages }); } catch (e) {
       const refuse = STATUTS_REFUS.includes(e?.statut) || e?.statut === 429;
-      await marquer(refuse ? 'libre' : 'perdu');
       // Un délai dépassé a pu être facturé : rangé au coût inconnu (compté au prix prudent). Un refus net (clé, crédit, limite) ne coûte rien.
-      if (!refuse) await noterCout({ acces, config, factureId, nbLignes: f.lignes.length, source });
-      return { ...(await finir(neufs(parOCR), { panne: 'ia_en_panne' })), appels: 1, erreur_ia: true, ...(refuse ? { arret: 'ia_refusee' } : {}) };
+      if (!refuse) await cout({ id });
+      await marquer(refuse ? 'libre' : 'perdu');
+      return { ...(await finir(neufs(parOCR), { panne: 'ia_en_panne' })), appels: 1, erreur_ia: true, ...(refuse ? { arret: 'ia_refusee', statut_ia: e.statut } : {}) };
     }
-    await marquer('lu', lu.tronquee ? [] : lu.pages);
-    await noterCout({ acces, config, factureId, nbLignes: f.lignes.length, appel: lu.appel, source });   // AVANT toute écriture en base ; en panne : le lot s'arrête
+    const appel = { ...lu.appel, id: lu.appel?.id ?? id };
+    await marquer('lu', { pages: lu.tronquee ? [] : lu.pages, appel });
+    await cout(appel);   // AVANT toute écriture en base ; en panne : le lot s'arrête
   }
   let cadres = parOCR;
   if (!lu.tronquee) { try { cadres = cadresDuScan({ pages: lu.pages, lignes: f.lignes, ...preuves, deja: parOCR, controle: pages }); } catch { cadres = parOCR; } }

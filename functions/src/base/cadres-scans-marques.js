@@ -1,6 +1,6 @@
 // T56 (23/12/2026) : « jamais deux appels payants pour la même pièce ». La trace de l'appel d'IA qui pose les cadres d'un scan, rangée dans la réserve de fichiers privée de l'espace (comme les autres
 // marques de la lecture, lecture-courrier.js), sous l'empreinte du CONTENU : la même pièce reçue deux fois, ou un fichier de plusieurs factures, n'est payée qu'une fois. Aucune migration.
-// États : `commence` (posé AVANT l'appel), `lu` (les rangées rendues, gardées pour resservir), `libre` (refus net : clé, crédit, trop de demandes ; rien n'a été payé), `perdu` (issue inconnue : peut-être payé).
+// États : `commence` (posé AVANT l'appel), `lu` (les rangées rendues et le coût, gardés pour resservir), `libre` (refus net : clé, crédit, trop de demandes ; rien n'a été payé), `perdu` (issue inconnue : peut-être payé).
 // Commune à la routine de la réception (cadres-scans-reception.js) et à la commande du Mac (outils/base/cadres-scans-lot.mjs).
 import { createHash } from 'node:crypto';
 
@@ -24,20 +24,24 @@ export function marqueAppelPermise(marque, { reprendrePerdus = false, maintenant
 }
 
 export function creerMarquesAppels({ stockage, bucket, maintenant = Date.now }) {
-  const nom = (octets) => `${DOSSIER_MARQUES}/appels/${createHash('sha256').update(octets).digest('hex')}`;
+  const empreinte = (octets) => createHash('sha256').update(octets).digest('hex');
+  const nom = (octets) => `${DOSSIER_MARQUES}/appels/${empreinte(octets)}`;
   return {
+    /** L'identifiant du coût d'un appel dont l'IA n'a pas rendu le sien : tiré du fichier et de l'heure de départ. Rangé deux fois, il ne compte qu'une fois. */
+    idAppel: (octets, marque) => `reperes/${empreinte(octets).slice(0, 32)}/${Number(marque.le)}`,
     async lire(octets) {
       const m = await lireMarque(stockage, bucket, nom(octets));
       if (m && (!ETATS.includes(m.etat) || (m.etat === 'lu' && !Array.isArray(m.pages)))) throw new Error('marque abîmée');
       return m;
     },
-    /** Pose « commencé ». Première fois : la réserve refuse un second exemplaire (deux lancements au même instant : un seul appelle). Rend false si un autre l'a prise. */
+    /** Pose « commencé ». Première fois : la réserve refuse un second exemplaire (deux lancements au même instant : un seul appelle). Rend la marque posée, ou null si un autre l'a prise. */
     async commencer(octets, precedente = null) {
-      try { await ecrireMarque(stockage, bucket, nom(octets), { etat: 'commence', le: maintenant() }, Boolean(precedente)); return true; } catch (e) {
-        if (e?.statut === 409) return false;
+      const marque = { etat: 'commence', le: maintenant() };
+      try { await ecrireMarque(stockage, bucket, nom(octets), marque, Boolean(precedente)); return marque; } catch (e) {
+        if (e?.statut === 409) return null;
         throw e;
       }
     },
-    noter: (octets, etat, pages) => ecrireMarque(stockage, bucket, nom(octets), { etat, le: maintenant(), ...(etat === 'lu' ? { pages } : {}) }),
+    noter: (octets, etat, { pages, appel } = {}) => ecrireMarque(stockage, bucket, nom(octets), { etat, le: maintenant(), ...(etat === 'lu' ? { pages, appel } : {}) }),
   };
 }
