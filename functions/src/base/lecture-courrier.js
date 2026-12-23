@@ -489,7 +489,7 @@ export function creerServiceLecture({
       if (!f?.contenu?.length) return null;
       let ia = false;
       const client = { completer: async () => { ia = true; throw new Error('sans IA'); } };
-      const lu = await lireFacture({ fichier: { nom: 'facture.pdf', octets: new Uint8Array(f.contenu) }, modele, modeleSecours, client, espace: espace ?? await espaceDeLecture(config), positions: true });
+      const lu = await lireFacture({ fichier: { nom: 'facture.pdf', octets: new Uint8Array(f.contenu) }, modele, modeleSecours, client, espace: espace ?? await espaceDeLecture(config), positions: true, releves: true });
       return { lu, ia };
     } catch { return null; }
   }
@@ -540,7 +540,7 @@ export function creerServiceLecture({
       if (!lu) {
         const f = await stockage.lire(config.bucket, `factures/${scan.fichier_path}`);
         if (!f || !f.contenu || f.contenu.length === 0) throw new ErreurIaTransitoire('fichier introuvable', []);
-        lu = await lireFacture({ fichier: { nom: 'facture.pdf', octets: new Uint8Array(f.contenu) }, modele, modeleSecours, delais, client, espace: await espace(), noterAppels, positions: true,
+        lu = await lireFacture({ fichier: { nom: 'facture.pdf', octets: new Uint8Array(f.contenu) }, modele, modeleSecours, delais, client, espace: await espace(), noterAppels, positions: true, releves: true,
           signaler: (code) => journal({ action: 'lecture_planifiee', statut: 'erreur', code }) });
       }
     } catch (e) {
