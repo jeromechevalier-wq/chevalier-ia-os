@@ -491,6 +491,8 @@ export function deciderRelecture({ etat, affiche, rangees, document, repere, det
   // C3d : « lignes_remplacees » veut dire « lignes et bons lus PAR LE CODE » pour les cadres des bons (reperes.js) et l'écran : la relecture par l'IA a son propre mot, elle ne se fait jamais passer pour du code.
   const motRemplacees = repere.lecture === 'ia_regle' ? 'lignes_remplacees_par_ia' : 'lignes_remplacees';
   const repereComplet = { ...repere, lecture: repere.lecture ?? 'code', ...repereType, ...(remplacer ? { [motRemplacees]: { avant: rangees.length, apres: lignes.length } } : {}),
+    // Positions dont le taux de TVA vient de la lecture d'avant (garderTauxRanges) : l'analyse le dit, il n'est pas présenté comme relu.
+    ...(remplacer && document.taux_tva_gardes?.length ? { taux_tva_gardes: document.taux_tva_gardes } : {}),
     ...(gardees.length ? { lignes_gardees: gardees.map((g) => ({ position: g.position, raison: g.raison })) } : {}) };
   // Seules des positions touchées diffèrent ET les montants ne collent plus : les relevés rangés par position ne se posent pas (ils se poseraient sur la mauvaise ligne).
   const sansReleves = seulesTouchees && !positionsCollent(lignes, rangees);
@@ -715,8 +717,40 @@ export function empreinteLecture({ scan, lignes = [] }) {
   return createHash('sha256').update(JSON.stringify([scan?.type_document === 'avoir' ? 'avoir' : 'facture', lignes.length, parLigne])).digest('hex');
 }
 
+/** Une désignation comparée sans tenir compte des accents, de la casse ni des espaces ; tout le reste (un mot, un chiffre, un signe) doit être le même. */
+const memeLibelle = (v) => texte(v).normalize('NFD').replace(/\p{M}/gu, '').toUpperCase().replace(/\s+/g, ' ');
+/**
+ * LE TAUX DE TVA DÉJÀ RANGÉ (23/12/2026) : l'IA rend le taux d'une ligne de taxe ou de frais une fois sur deux (« 20 » ou vide), et toute la relecture était refusée (« recul ») pour ce seul vide.
+ * Quand la relecture ne rend PAS le taux d'une ligne, celui de la même ligne rangée est gardé. Jamais inventé : il vient toujours d'une ligne rangée de même montant (au centime) et de même
+ * désignation, dont aucune autre valeur rangée ne change ni ne se vide (une valeur vide peut se remplir). Des lignes en double : même nombre avant et après, et un seul taux entre elles.
+ * Dans le doute, rien n'est gardé et le jugement « recul » refuse comme avant. Un taux RENDU par la relecture n'est jamais remplacé. Rend { lignes (neuves), gardes: [positions] }.
+ */
+export function garderTauxRanges(lignes = [], rangees = []) {
+  const cle = (l) => (centimes(l.montant_ht) === null || !memeLibelle(l.designation) ? null : canonique([centimes(l.montant_ht), memeLibelle(l.designation)]));
+  const parCle = (liste) => liste.reduce((m, l) => { const k = cle(l); if (k !== null) m.set(k, [...(m.get(k) ?? []), l]); return m; }, new Map());
+  const avant = parCle(rangees); const apres = parCle(lignes);
+  const reste = (ancienne, neuve) => {
+    const a = ligneComparable(ancienne); const b = ligneComparable(neuve);
+    return ['reference', 'quantite', 'unite', 'prix', 'remise'].every((k) => a[k] === null || a[k] === '' || (k === 'remise' && a[k] === 0) || a[k] === b[k]);
+  };
+  const gardes = [];
+  const sortie = lignes.map((l, i) => {
+    const k = cle(l);
+    const memes = k === null ? [] : avant.get(k) ?? [];
+    if (nombre(l.taux_tva) !== null || !memes.length || memes.length !== apres.get(k).length) return l;
+    const taux = nombre(memes[0].taux_tva);
+    if (taux === null || !memes.every((r) => nombre(r.taux_tva) === taux && reste(r, l))) return l;
+    // Relecture Fable du 23/12 : une jumelle que la relecture rend avec un AUTRE taux que le taux rangé : c'est un doute, rien n'est gardé.
+    if (!apres.get(k).every((n) => nombre(n.taux_tva) === null || nombre(n.taux_tva) === taux)) return l;
+    gardes.push(i + 1);
+    return { ...l, taux_tva: taux };
+  });
+  return { lignes: sortie, gardes };
+}
+
 /** Ce qu'il faut garder d'une lecture payée pour l'écrire plus tard TELLE QUELLE (données de facture : jamais dans un rapport, un journal ni le dépôt). */
-const documentARanger = (d) => JSON.parse(JSON.stringify({ format: d.format, regle_fournisseur: d.regle_fournisseur ?? null, avertissements: d.avertissements ?? [], scan: d.scan, lignes: d.lignes ?? [] }));
+const documentARanger = (d) => JSON.parse(JSON.stringify({ format: d.format, regle_fournisseur: d.regle_fournisseur ?? null, avertissements: d.avertissements ?? [], scan: d.scan, lignes: d.lignes ?? [],
+  ...(d.taux_tva_gardes?.length ? { taux_tva_gardes: d.taux_tva_gardes } : {}) }));
 /**
  * L'EMPREINTE D'UN ESSAI (SHA-256) : TOUT ce qui serait écrit (en-tête, type, analyse avec ses bons, chaque ligne avec sa désignation), plus le fichier, le scan affiché et la version des règles.
  * Le pour de bon ne rappelle pas l'IA (d'un appel à l'autre elle rend « 20 » ou vide, « 0 » ou vide) : il écrit la lecture rangée par l'essai, si elle a encore l'empreinte du rapport.
@@ -914,6 +948,11 @@ export async function relireParCode({ lireFacture, acces, robot, routine, config
         : await lireScanAvecConsigne({ lireFacture, ia, config, espace, contenu: fichier.contenu, regle: possible.regle, factureId, acces, debut: repere.le });
       // L'essai juge déjà la lecture telle qu'elle sera rangée puis relue du fichier : même objet aux deux tours.
       document = lue.document ? documentARanger(lue.document) : undefined;
+      // Le taux de TVA rangé d'une ligne que la relecture rend sans taux : gardé À L'ESSAI, donc couvert par son empreinte ; le pour de bon écrit cette lecture telle quelle, sans rien recalculer.
+      if (document && !ecrire) {
+        const t = garderTauxRanges(document.lignes, avant.rangees);
+        if (t.gardes.length) document = { ...document, lignes: t.lignes, taux_tva_gardes: t.gardes };
+      }
       raison = 'relecture_non_retenue';
       lu = null;   // un scan n'a pas de texte placé : aucun cadre jaune ne se pose ici (et une ligne qui en porte un n'est jamais remplacée : `cadresQuiSeraientPerdus`)
       repere.lecture = 'ia_regle';
