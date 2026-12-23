@@ -48,6 +48,7 @@ import { creerServiceControlesFactures } from './base/controles-factures.js';
 import { creerServiceHistoriqueAchats } from './base/historique-achats.js';
 import { creerServiceInterrupteurComptage } from './base/interrupteur-comptage.js';
 import { creerServiceRattrapageReperesFactures } from './base/factures-reperes-rattrapage.js';
+import { creerRoutineCadresScans } from './base/cadres-scans-reception.js';
 import { creerServiceRepereLot } from './base/factures-reperes-lot.js';
 import { creerServiceRefaireCadres } from './base/factures-reperes-refaire.js';
 import { creerServiceCourrierActions } from './base/courrier-actions.js';
@@ -469,6 +470,21 @@ const serviceLectureBl = creerServiceLectureBl({
 export const achatsLireBlCourrier = onSchedule(
   { region: 'europe-west9', schedule: '*/2 * * * *', timeZone: 'Europe/Paris', timeoutSeconds: 540, memory: '1GiB', maxInstances: 1, concurrency: 1, serviceAccount: compteDeService('porte-serveur') },
   async () => { await serviceLectureBl.routine(); },
+);
+// Cadres jaunes des factures SCANNÉES, à la réception (T56, 23/12/2026) : base/cadres-scans-reception.js. TOUTES LES 2 MINUTES, À PART de la lecture (une facture est reçue et lue même si ceci échoue).
+// L'OCR du serveur d'abord (gratuit), puis UN appel payant au plus par fichier, sous le plafond d'argent de l'espace (`reperes_ia_plafond_eur` de reglages_maison/maison). Même clé que les factures.
+// Réservée à la maison qui a une base (RESERVEES_JEROME, .github/A-FAIRE.md) : absente chez les clients de la plateforme.
+const routineCadresScans = creerRoutineCadresScans({
+  lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
+  ouvrirConnexion: ouvreurPorte,
+  stockage: creerStockageGcs(),
+  lireSecret: lecteurSecretsPorte,
+  donnees,   // le plafond, relu à neuf avant chaque appel
+  journal: (e) => process.stdout.write(`${ligneDeJournalLecture(e)}\n`),
+});
+export const achatsCadresScansReception = onSchedule(
+  { region: 'europe-west9', schedule: '*/2 * * * *', timeZone: 'Europe/Paris', timeoutSeconds: 540, memory: '2GiB', maxInstances: 1, concurrency: 1, serviceAccount: compteDeService('porte-serveur') },
+  async () => { await routineCadresScans.passage(); },
 );
 // Relecture à fond (RF-2, migration 089) : TOUTES LES 2 MINUTES, mais ÉTEINTE tant que la variable `RELECTURE_FOND_VERSION` n'est pas posée (une ligne de journal). Allumée, elle relit les factures « À valider » par lots de 10 en
 // parallèle (plafond d'argent, marques, rapport : base/relecture-fond-pilotage.js). Réservée à la maison qui a une base (RESERVEES_JEROME, .github/A-FAIRE.md) ; installation de la migration 089 et allumage : jamais par le codeur.

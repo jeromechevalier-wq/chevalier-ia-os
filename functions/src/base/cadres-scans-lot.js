@@ -14,6 +14,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { MOTIF_ECO } from './lecture-factures/eco-contribution.js';
 import { STATUTS_REFUS } from './lecture-factures/client-ia.js';
 import { LIGNES_IA_MAX } from './lecture-factures/reperes-ia.js';
+import { marqueAppelPermise } from './cadres-scans-marques.js';
 import { pagesParOCR, cadresDuScan, confirmerEnTete, NATURES_SERREES, lignesAReperer, lireRangeesParIA, PAGES_RANGEES_MAX, PAGES_OCR_MAX } from './lecture-factures/ocr.js';
 import { jumellesDouteuses, rangeeDuCalcul } from './lecture-factures/ocr-rangees.js';
 import { genreDuFichier, SQL_REPERES_LOT } from './factures-reperes-lot.js';
@@ -96,8 +97,8 @@ async function lireFacture({ acces, config, factureId }) {
 }
 
 /** Range les cadres d'une facture : sous son verrou, si ni le fichier ni les lignes n'ont changé, dans les seules places encore vides ; une ligne de journal. */
-async function ranger({ acces, config, factureId, cadres, empreinte, corrige, lignesSeulement, qui, lot, ia }) {
-  const voie = voieEcriture(qui);
+async function ranger({ acces, config, factureId, cadres, empreinte, corrige, lignesSeulement, qui, lot, ia, parOu }) {
+  const voie = parOu === PAR_OU_RECEPTION ? ROBOT_REFAIRE : voieEcriture(qui);   // à la réception, personne n'a lancé : le robot de la lecture
   return acces.dansTransaction(config, voie, false, async (cx) => {
     await cx.interroger(SQL_VERROU, [factureId]);
     const scan = (await cx.interroger(SQL_FACTURE_ET_SCAN, [factureId])).rows[0];
@@ -118,15 +119,17 @@ async function ranger({ acces, config, factureId, cadres, empreinte, corrige, li
     const archives = avant.map((c) => c.id).filter((id) => !la.has(id)).sort();
     const manque = sansCadre(lignes, apres.filter((c) => c.ligne_active !== false)).length;
     await cx.interroger(SQL_JOURNAL, [factureId, voie.utilisateur, JSON.stringify({ actifs_ids: [...etait].sort() }),
-      JSON.stringify({ quoi: 'cadres refaits', methode: 'scan', ia: ia === true, lance_par: voie.utilisateur, demandee_par_ou: PAR_OU_DEMANDE.script, niveau: 'ajouter', ...(lignesSeulement ? { lignes_seulement: true } : {}), lot, poses, archives_ids: archives, lignes_sans_cadre: manque })]);
+      JSON.stringify({ quoi: 'cadres refaits', methode: 'scan', ia: ia === true, lance_par: voie.utilisateur, demandee_par_ou: parOu, niveau: 'ajouter', ...(lignesSeulement ? { lignes_seulement: true } : {}), lot, poses, archives_ids: archives, lignes_sans_cadre: manque })]);
     return { poses, archives_ids: archives, sans_cadre: manque };
   });
 }
 
+/** « Par où » quand personne n'a demandé : la routine de la réception (cadres-scans-reception.js). */
+export const PAR_OU_RECEPTION = 'reception';
 /** La ligne de coût d'un appel (rôle de lecture). Déjà rangée (23505) : rien de plus. Toute autre panne remonte : le lot s'arrête. */
-export async function noterCoutCadres({ acces, config, factureId, nbLignes, appel = {}, source }) {
+export async function noterCoutCadres({ acces, config, factureId, nbLignes, appel = {}, source, sql = SQL_REPERES_LOT.cout_ia }) {
   try {
-    await acces.dansTransaction(config, ROBOT_REFAIRE, false, (cx) => cx.interroger(SQL_REPERES_LOT.cout_ia, [factureId, nbLignes, appel.modele ?? null, appel.jetons_entree ?? null, appel.jetons_sortie ?? null, source,
+    await acces.dansTransaction(config, ROBOT_REFAIRE, false, (cx) => cx.interroger(sql, [factureId, nbLignes, appel.modele ?? null, appel.jetons_entree ?? null, appel.jetons_sortie ?? null, source,
       appel.cout_eur ?? null, appel.taux_usd_eur ?? null, appel.date_taux ?? null, appel.id ?? `reperes/${randomUUID()}`]));
   } catch (e) { if (e?.code !== '23505') throw e; }
 }
@@ -136,8 +139,11 @@ export async function noterCoutCadres({ acces, config, factureId, nbLignes, appe
  * `rien_trouve`, `facture_changee`, `ia_en_panne`, `ocr_en_panne`, `pas_un_scan`, `image`, `illisible`, `sans_pdf`, `sans_lignes`, `rejetee`, `introuvable`.
  * `lignesSeulement` : seuls les cadres de nature « ligne » (l'essai et le pour de bon). `numero_corrige` : le numéro de la facture a été corrigé, c'est lui qui est cherché.
  * `permis()` : appelé juste avant l'appel payant (plafond, nombre d'appels) ; rend un mot d'arrêt ou null. `essai` : la ligne de cette facture dans le rapport de l'essai.
+ * T56 (23/12/2026) : `marques` (cadres-scans-marques.js) garde, par CONTENU de fichier, la trace de l'appel payant et les rangées rendues : un fichier déjà payé ressert sans rien repayer ; un appel dont
+ * l'issue est inconnue ne se refait que si `reprendrePerdus` (ordre d'une personne). `garderOCR` : quand l'appel n'a pas lieu, les cadres gratuits de l'OCR sont rangés quand même (l'arrêt est rendu à côté).
  */
-export async function encadrerScan({ acces, config, stockage, factureId, mode, qui, lot, client, permis, source, essai: essaiRecu = null, lignesSeulement = false, lireOCR = pagesParOCR, trier = genreDuFichier, maintenant = Date.now }) {
+export async function encadrerScan({ acces, config, stockage, factureId, mode, qui, lot, client, permis, source, essai: essaiRecu = null, lignesSeulement = false, lireOCR = pagesParOCR, trier = genreDuFichier, maintenant = Date.now,
+  marques = null, reprendrePerdus = false, garderOCR = false, parOu = PAR_OU_DEMANDE.script, noterCout = noterCoutCadres, budgetOcrMs = BUDGET_OCR_MAC_MS }) {
   if (!MODES_CADRES.includes(mode)) throw new TypeError('encadrerScan : mode inconnu');
   const voulus = (liste) => (lignesSeulement ? liste.filter((c) => c.nature === 'ligne') : liste);
   const essai = essaiRecu && { ...essaiRecu, cadres: voulus(essaiRecu.cadres) };
@@ -151,7 +157,7 @@ export async function encadrerScan({ acces, config, stockage, factureId, mode, q
     if (mode === 'essai') return { ...base, ...plus, lecture: cadres.length ? 'essai' : (plus.panne ?? 'rien_trouve'), sans_cadre: sansCadre(f.lignes, [...f.actifs, ...cadres]).length, cadres, empreinte: f.empreinte };
     if (!cadres.length) return { ...base, ...plus, lecture: plus.panne ?? 'rien_trouve' };
     try {
-      const r = await ranger({ acces, config, factureId, cadres, empreinte: f.empreinte, corrige: f.corrige, lignesSeulement, qui, lot, ia: plus.ia });
+      const r = await ranger({ acces, config, factureId, cadres, empreinte: f.empreinte, corrige: f.corrige, lignesSeulement, qui, lot, ia: plus.ia, parOu });
       return { ...base, ...plus, ...r, lecture: r.poses.length ? 'rangee' : 'rien_a_faire', lot };
     } catch (e) { if (e instanceof Arret) return { ...base, ...plus, lecture: e.mot }; throw e; }
   };
@@ -183,7 +189,7 @@ export async function encadrerScan({ acces, config, stockage, factureId, mode, q
 
   const preuves = { bons: f.scan.extraction?.bons ?? [], extraction: avecNumeroCorrige(f.scan.extraction ?? null, f.corrige), autresNumeros: f.autresNumeros };
   let pages = null;
-  if (tri.pages <= PAGES_OCR_MAX) { try { pages = await lireOCR(octets, { echeance: maintenant() + BUDGET_OCR_MAC_MS, maintenant }); } catch { pages = null; } }
+  if (tri.pages <= PAGES_OCR_MAX) { try { pages = await lireOCR(octets, { echeance: maintenant() + budgetOcrMs, maintenant }); } catch { pages = null; } }
   if (deLEssai) {
     if (!Array.isArray(pages) || pages.length !== tri.pages) return finirEssai(gardes);
     gardes = [...gardes, ...aConfirmer.map((c) => confirmerEnTete(c, { pagesOCR: pages, extraction: preuves.extraction })).filter(Boolean)];
@@ -199,20 +205,31 @@ export async function encadrerScan({ acces, config, stockage, factureId, mode, q
   const neufs = (liste) => aAjouter(liste, f.actifs, f.lignes, f.connues);
   if (!sansCadre(f.lignes, parOCR).length) return finir(neufs(parOCR), {});
   if (f.lignes.length > LIGNES_IA_MAX || tri.pages > PAGES_RANGEES_MAX) return finir(neufs(parOCR), { sans_ia: 'trop_long' });
-  const refus = await permis();
-  if (refus) return { ...base, lecture: 'non_traitee', arret: refus };
-
+  const sansAppel = async (mot) => (garderOCR ? { ...(await finir(neufs(parOCR), {})), arret: mot } : { ...base, lecture: 'non_traitee', arret: mot });
+  // Ce fichier a-t-il déjà été payé ? Une marque illisible = aucun appel (on ne sait pas).
+  let marque = null;
+  if (marques) { try { marque = await marques.lire(octets); } catch { return sansAppel('marque_illisible'); } }
   let lu;
-  try { lu = await lireRangeesParIA({ client, octets, nbPages: tri.pages }); } catch (e) {
-    const refuse = STATUTS_REFUS.includes(e?.statut) || e?.statut === 429;
-    // Un délai dépassé a pu être facturé : rangé au coût inconnu (compté au prix prudent). Un refus net (clé, crédit, limite) ne coûte rien.
-    if (!refuse) await noterCoutCadres({ acces, config, factureId, nbLignes: f.lignes.length, source });
-    return { ...(await finir(neufs(parOCR), { panne: 'ia_en_panne' })), appels: 1, erreur_ia: true, ...(refuse ? { arret: 'ia_refusee' } : {}) };
+  if (marque?.etat === 'lu') lu = { pages: marque.pages, tronquee: false };
+  else {
+    const nonPermis = marqueAppelPermise(marque, { reprendrePerdus, maintenant }) ?? await permis();
+    if (nonPermis) return sansAppel(nonPermis);
+    // La marque est posée AVANT l'appel : une fonction coupée en plein appel ne le refait jamais seule.
+    if (marques) { try { if (!(await marques.commencer(octets, marque))) return sansAppel('appel_en_cours'); } catch { return sansAppel('marque_illisible'); } }
+    const marquer = async (etat, pages) => { if (marques) { try { await marques.noter(octets, etat, pages); } catch { /* la marque « commencé » reste : jamais repayé tout seul */ } } };
+    try { lu = await lireRangeesParIA({ client, octets, nbPages: tri.pages }); } catch (e) {
+      const refuse = STATUTS_REFUS.includes(e?.statut) || e?.statut === 429;
+      await marquer(refuse ? 'libre' : 'perdu');
+      // Un délai dépassé a pu être facturé : rangé au coût inconnu (compté au prix prudent). Un refus net (clé, crédit, limite) ne coûte rien.
+      if (!refuse) await noterCout({ acces, config, factureId, nbLignes: f.lignes.length, source });
+      return { ...(await finir(neufs(parOCR), { panne: 'ia_en_panne' })), appels: 1, erreur_ia: true, ...(refuse ? { arret: 'ia_refusee' } : {}) };
+    }
+    await marquer('lu', lu.tronquee ? [] : lu.pages);
+    await noterCout({ acces, config, factureId, nbLignes: f.lignes.length, appel: lu.appel, source });   // AVANT toute écriture en base ; en panne : le lot s'arrête
   }
-  await noterCoutCadres({ acces, config, factureId, nbLignes: f.lignes.length, appel: lu.appel, source });   // AVANT toute autre écriture ; en panne : le lot s'arrête
   let cadres = parOCR;
   if (!lu.tronquee) { try { cadres = cadresDuScan({ pages: lu.pages, lignes: f.lignes, ...preuves, deja: parOCR, controle: pages }); } catch { cadres = parOCR; } }
-  return finir(neufs(cadres), { ia: true, appels: 1, cout_eur: lu.appel?.cout_eur ?? null });
+  return finir(neufs(cadres), { ia: true, appels: lu.appel ? 1 : 0, ...(lu.appel ? { cout_eur: lu.appel.cout_eur ?? null } : { deja_paye: true }) });
 }
 
 /**
@@ -242,7 +259,8 @@ export async function encadrerScansLot({ ids, mode, encadrer, depense, plafondEu
     try { l = await encadrer({ factureId, permis, essai: essais.get(factureId) ?? null }); } catch (e) {
       l = { lecture: 'erreur', code: String(e?.code ?? e?.name ?? 'inconnue').replace(/[^A-Za-z0-9_]/g, '_').slice(0, 40), arret: 'erreur_inattendue' };
     }
-    const { arret = null, ...ligne } = l;
+    const { arret: motArret = null, ...ligne } = l;
+    const arret = motArret === 'appel_en_cours' ? null : motArret;   // un autre lancement lit ce même fichier : cette facture attend, le lot continue
     r.lignes.push({ facture_id: factureId, ...ligne });
     t.factures_vues += 1;
     t.appels += ligne.appels ?? 0;
