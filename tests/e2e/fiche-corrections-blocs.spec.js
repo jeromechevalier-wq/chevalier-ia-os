@@ -1,10 +1,11 @@
 // Corrections graphiques de la fiche fournisseur (points 1 à 6, dessins validés par Jérôme le 05/12/2026 ; le point 7, nom de l'onglet, est ABANDONNÉ) et blocs repliables (gabarit commun, dessins 1a à 3).
 // Un test par point (le nom commence par son numéro : 1 à 6 = corrections, B1 à B5 = blocs repliables), UNE capture par point dans captures/fiche-corrections-blocs/ (jamais commitée).
 // Ordinateur seulement (pas de version téléphone, décision du 01/12/2026). Faux réseau : _faux-reseau-factures-onglets.js (noms et montants inventés, aucun prénom).
-// Ces tests partent d'une mémoire locale VIDE (comme une personne qui n'a rien retenu) : « À négocier » démarre OUVERT et « Payé en trop » REPLIÉ (réponse 6 de Jérôme, 05/12/2026, fiche harmonisée sur l'organisation). Les autres parcours les trouvent ouverts (tests/e2e/outils.js).
+// Ces tests partent d'une mémoire locale VIDE (comme une personne qui n'a rien retenu) : « À négocier » démarre OUVERT et « Coût de la hausse » REPLIÉ (réponse 6 de Jérôme, 05/12/2026, fiche harmonisée sur l'organisation). Les autres parcours les trouvent ouverts (tests/e2e/outils.js).
 // Fiche harmonisée (05/12/2026) : les deux blocs sont dans la colonne de droite ; le premier est à la hauteur du Résumé (pas de marge au-dessus) ; le message « pas disponible » est neutre (ⓘ, pas de triangle).
 import { fileURLToPath } from 'node:url';
 import { test, expect, connecter, ecrireDocument } from './outils.js';
+import { AN, AVANT, coutsFiche, libelleCout } from './_couts-hausses.js';
 import { FICHE, poserFauxReseau } from './_faux-reseau-factures-onglets.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/fiche-corrections-blocs/', import.meta.url));
@@ -19,15 +20,11 @@ const NEGOCIATION = {
   totaux: [{ fournisseur_id: 'fo1', fournisseur: 'Point Q Matériaux', total: false, nb_a_negocier: 3, surcout_a_negocier_an: 900, surcout_a_negocier_an_moyen: 300, nb_negociees: 0, nb_fournisseurs_negocies: 0, economies_an: null, economies_an_moyen: null, nb_sans_economies: 0 }],
   calculs: [], factures: [],
 };
-const SURCOUT = {
-  fournisseurs: [{ fournisseur_id: 'fo1', fournisseur: 'Point Q Matériaux', nb_articles: 2, nb_articles_groupe: 2, nb_articles_compares: 2, nb_plus_chers: 1, nb_plus_chers_moyen: 1, surcout_periode: 240, surcout_an: 240, surcout_periode_moyen: 120, surcout_an_moyen: 120, periode_mois: 12, mois_couverts: 3 }],
-  mois: [['2026-09', 60], ['2026-10', 100], ['2026-11', 80]].map(([m, v]) => ({ fournisseur_id: 'fo1', fournisseur: 'Point Q Matériaux', article_fournisseur_id: 'ar1', article_reference_id: 'r1', mois: m, nb_achats: 1, quantite: 10, unite: 'sac', ecart_unitaire: v / 10, ecart_unitaire_moyen: v / 20, surcout_mois: v, surcout_mois_moyen: v / 2, periode_mois: 12, mois_couverts: 3 })),
-};
 
 async function demarrer(page, options = {}, { route = 'achatsfactures/fournisseur/fo1', attendre = '[data-role="fiche"]' } = {}) {
   await page.setViewportSize({ width: 1280, height: 800 });
   await ecrireDocument('base_parametres/connexion', FICHE());
-  await poserFauxReseau(page, { toutesAValider: true, negociation: NEGOCIATION, surcout: SURCOUT, ...options });
+  await poserFauxReseau(page, { toutesAValider: true, negociation: NEGOCIATION, couts: coutsFiche(), ...options });
   // Mémoire locale vidée UNE fois par onglet (après celle de outils.js) : un rechargement garde ce que la personne a retenu.
   await page.addInitScript((cle) => {
     try { if (!sessionStorage.getItem('purge-blocs')) { sessionStorage.setItem('purge-blocs', '1'); localStorage.removeItem(cle); } } catch { /* sans mémoire locale */ }
@@ -38,9 +35,9 @@ async function demarrer(page, options = {}, { route = 'achatsfactures/fournisseu
 }
 const bloc = (page, role) => page.locator(`section[data-role="${role}"]`);
 // 20/12/2026 (décision de Jérôme) : la fiche ne porte plus le bloc repliable « À négocier » mais la CARTE « Négociations » (une ligne et un lien ; le cadre complet vit dans l'écran Négociations du fournisseur).
-// Les points 1 à 3 comparent donc la carte à « Payé en trop » (même cadre, même titre, même espace) ; l'ouverture et la mémoire des blocs (B1 à B5) se vérifient sur « Payé en trop ».
+// Les points 1 à 3 comparent donc la carte à « Coût de la hausse » (même cadre, même titre, même espace) ; l'ouverture et la mémoire des blocs (B1 à B5) se vérifient sur « Coût de la hausse ».
 const NEG = 'carte-negociations';
-const SUR = 'surcout-fiche';
+const SUR = 'cout-fiche';
 const attendreBlocs = async (page) => {
   await expect(bloc(page, NEG)).toHaveAttribute('data-etat', /ok|vide|echec/);
   await expect(bloc(page, SUR)).toHaveAttribute('data-etat', /ok|echec/);
@@ -54,10 +51,10 @@ const ouvrirTous = async (page) => {
 };
 /** Fait défiler pour montrer le bas du dernier bloc (la capture montre ce que la personne voit en descendant). */
 const enBas = (page) => bloc(page, SUR).evaluate((e) => e.scrollIntoView({ block: 'end' }));
-/** Montre la jointure des deux blocs (bas de « À négocier », haut de « Payé en trop »). */
+/** Montre la jointure des deux blocs (bas de « À négocier », haut de « Coût de la hausse »). */
 const alaJointure = (page) => bloc(page, SUR).evaluate((e) => { const c = document.querySelector('#contenu'); const r = e.getBoundingClientRect(); const cr = c.getBoundingClientRect(); c.scrollTop += r.top - cr.top - 260; window.scrollBy(0, r.top - 260 > 0 ? 0 : 0); });
 
-test('1 la carte « Négociations » et le bloc « Payé en trop » ont le même cadre arrondi (même trait, même coin, même fond)', async ({ page }) => {
+test('1 la carte « Négociations » et le bloc « Coût de la hausse » ont le même cadre arrondi (même trait, même coin, même fond)', async ({ page }) => {
   await demarrer(page);
   await attendreBlocs(page);
   await ouvrirTous(page);
@@ -73,8 +70,8 @@ test('1 la carte « Négociations » et le bloc « Payé en trop » ont le même
   await capture(page, '1-meme-cadre');
 });
 
-test('2 le titre de la carte « Négociations » et celui de « Payé en trop » ont la même taille et le même poids ; « Payé en trop » garde son ⓘ (même quand le calcul n’est pas disponible)', async ({ page }) => {
-  await demarrer(page, { surcout: null }); // « Payé en trop » en échec : son ⓘ reste là
+test('2 le titre de la carte « Négociations » et celui de « Coût de la hausse » ont la même taille et le même poids ; « Coût de la hausse » garde son ⓘ (même quand le calcul n’est pas disponible)', async ({ page }) => {
+  await demarrer(page, { couts: 'panne' }); // « Coût de la hausse » en échec : son ⓘ reste là
   await attendreBlocs(page);
   await ouvrirTous(page);
   const titre = (role) => bloc(page, role).locator('.bloc-repliable-titre, .nf-carte-fiche-titre').evaluate((e) => { const c = getComputedStyle(e); return { taille: c.fontSize, poids: c.fontWeight }; });
@@ -88,7 +85,7 @@ test('2 le titre de la carte « Négociations » et celui de « Payé en trop »
   await capture(page, '2-titres-et-info');
 });
 
-test('3 (40-2) le même espace (30 px) entre deux blocs de la colonne unique : la rangée Résumé / Détails EN HAUT, « Réglages de l’IA », la carte « Négociations », puis « Payé en trop »', async ({ page }) => {
+test('3 (40-2) le même espace (30 px) entre deux blocs de la colonne unique : la rangée Résumé / Détails EN HAUT, « Réglages de l’IA », la carte « Négociations », puis « Coût de la hausse »', async ({ page }) => {
   await demarrer(page);
   await attendreBlocs(page);
   const haut = (loc) => loc.evaluate((e) => e.getBoundingClientRect().top);
@@ -102,8 +99,8 @@ test('3 (40-2) le même espace (30 px) entre deux blocs de la colonne unique : l
   await expect(reglages).toBeVisible();
   expect(Math.round((await haut(reglages)) - (await bas(rangee)))).toBe(30); // Résumé et Détails → « Réglages de l'IA »
   expect(Math.round((await haut(neg)) - (await bas(reglages)))).toBe(30); // « Réglages de l'IA » → la carte « Négociations »
-  expect(Math.round((await haut(sur)) - (await bas(neg)))).toBe(30); // la carte → « Payé en trop »
-  await ouvrirTous(page); // l'espace ne change pas quand on ouvre « Payé en trop »
+  expect(Math.round((await haut(sur)) - (await bas(neg)))).toBe(30); // la carte → « Coût de la hausse »
+  await ouvrirTous(page); // l'espace ne change pas quand on ouvre « Coût de la hausse »
   expect(Math.round((await haut(reglages)) - (await bas(rangee)))).toBe(30);
   expect(Math.round((await haut(neg)) - (await bas(reglages)))).toBe(30);
   expect(Math.round((await haut(sur)) - (await bas(neg)))).toBe(30);
@@ -113,18 +110,18 @@ test('3 (40-2) le même espace (30 px) entre deux blocs de la colonne unique : l
 });
 
 test('4 cas d’erreur : une vraie erreur de lecture dit « Le calcul n’a pas pu être lu. » (rouge, role alert, ⚠) et « Réessayer » ; les deux sont DANS le cadre du bloc', async ({ page }) => {
-  await demarrer(page, { surcout: null });
+  await demarrer(page, { couts: 'panne' });
   await attendreBlocs(page);
   const b = bloc(page, SUR);
   await expect(b).toHaveAttribute('data-etat', 'echec');
   await b.locator('[data-action="basculer-bloc"]').click();
-  const erreur = b.locator('[data-role="surcout-erreur"]');
+  const erreur = b.locator('[data-role="cout-erreur"]');
   await expect(erreur).toBeVisible();
   await expect(erreur).toContainText('Le calcul n’a pas pu être lu.'); // décision de Jérôme du 05/12/2026 : une vraie erreur de lecture n'est jamais dite « pas disponible »
   await expect(erreur).not.toContainText('pas disponible');
   await expect(erreur).toContainText('⚠'); // la couleur n'est jamais seule à porter le sens
   await expect(erreur).toHaveAttribute('role', 'alert');
-  const reessayer = b.locator('[data-action="reessayer-surcout"]');
+  const reessayer = b.locator('[data-action="reessayer-cout-fiche"]');
   await expect(reessayer).toBeVisible();
   const cadre = await b.boundingBox();
   for (const loc of [erreur, reessayer]) {
@@ -179,7 +176,7 @@ test('6 (42, 20/12/2026) plus de bouton dans l’en-tête de la fiche ; en saisi
   await capture(page, '6-boutons', { clip: { x: 0, y: 0, width: 1280, height: 560 } });
 });
 
-test('B1 départ : la fiche est ouverte, la carte « Négociations » dit son résumé (« 3 en cours », 20/12/2026) et « Payé en trop » est replié avec son résumé (« · 240 € ») (réponse 6)', async ({ page }) => {
+test('B1 départ : la fiche est ouverte, la carte « Négociations » dit son résumé (« 3 en cours », 20/12/2026) et « Coût de la hausse » est replié avec son résumé (« · 240 € ») (réponse 6)', async ({ page }) => {
   await demarrer(page);
   await attendreBlocs(page);
   await expect(bloc(page, NEG).locator('[data-action="basculer-bloc"]')).toHaveCount(0); // la carte n'est pas un bloc repliable : toujours lisible
@@ -190,7 +187,7 @@ test('B1 départ : la fiche est ouverte, la carte « Négociations » dit son r�
   await expect(bloc(page, NEG).locator('[data-role="carte-negociations-phrase"]')).toContainText('3 en cours');
   await expect(bloc(page, SUR).locator('[data-role="bloc-resume"]')).toHaveText(/·\s*240\s*€/);
   await expect(page.locator('[data-role="fiche"]')).toBeVisible(); // la fiche reste ouverte, sans flèche
-  // Replié, « Payé en trop » n'est plus que sa ligne de titre : la page est courte.
+  // Replié, « Coût de la hausse » n'est plus que sa ligne de titre : la page est courte.
   expect((await bloc(page, SUR).boundingBox()).height).toBeLessThan(80);
   await enBas(page);
   await capture(page, 'B1-depart');
@@ -202,7 +199,7 @@ test('B2 un clic sur le titre ouvre ou replie le bloc (flèche, aria-expanded) ;
   const b = bloc(page, SUR);
   await b.locator('[data-action="basculer-bloc"]').click();
   await expect(b).toHaveAttribute('data-ouvert', '1');
-  await expect(b.locator('[data-role="totaux-fournisseur"]')).toBeVisible();
+  await expect(b.locator('[data-action="date-cout"]')).toHaveCount(2);
   await expect(b.locator('[data-action="basculer-bloc"]')).toHaveAttribute('aria-expanded', 'true');
   await b.locator('[data-role="bloc-resume"]').click();
   await expect(b).toHaveAttribute('data-ouvert', '0');
@@ -235,7 +232,7 @@ test('B3 l’appli retient ouvert / fermé par type d’écran : après un recha
   await expect(page.locator('[data-role="fiche"]')).toBeVisible();
   await attendreBlocs(page);
   await expect(bloc(page, SUR)).toHaveAttribute('data-ouvert', '1');
-  // Replié à la main, « Payé en trop » le reste après un rechargement (20/12/2026 : la carte « Négociations » n'est plus un bloc repliable).
+  // Replié à la main, « Coût de la hausse » le reste après un rechargement (20/12/2026 : la carte « Négociations » n'est plus un bloc repliable).
   await bloc(page, SUR).locator('[data-action="basculer-bloc"]').click();
   await expect(bloc(page, SUR)).toHaveAttribute('data-ouvert', '0');
   await page.reload();
@@ -251,13 +248,13 @@ test('B3 l’appli retient ouvert / fermé par type d’écran : après un recha
 });
 
 test('B4 donnée manquante : le résumé du bloc replié dit « – ⓘ » et la bulle dit pourquoi ; la ligne ne disparaît jamais', async ({ page }) => {
-  await demarrer(page, { surcout: null });
+  await demarrer(page, { couts: 'panne' });
   await attendreBlocs(page);
   const b = bloc(page, SUR);
   const manque = b.locator('[data-role="bloc-resume"] [data-role="donnee-manquante"]');
   await expect(manque).toHaveCount(1);
   await expect(manque).toHaveText('–', { useInnerText: true });
-  await expect(manque.locator('[role="tooltip"]')).toHaveText('Le calcul n’a pas pu être lu.');
+  await expect(manque.locator('[role="tooltip"]')).toHaveText('Le coût des hausses n\'a pas pu être lu. Réessaie.');
   await manque.locator('button[data-role="info"]').click();
   await expect(manque.locator('[role="tooltip"]')).toBeVisible();
   await expect(b).toHaveAttribute('data-ouvert', '0'); // le clic sur le ⓘ ne déplie pas
@@ -272,8 +269,12 @@ test('B5 rien n’est perdu en repliant : le chiffre clé reste lisible bloc fer
   await expect(b.locator('[data-role="bloc-resume"]')).toContainText('240 €');
   await b.locator('[data-action="basculer-bloc"]').click();
   await expect(b.locator('[data-role="graphique"][data-pret="1"]')).toBeVisible();
-  await expect(b.locator('[data-role="total-periode-valeur"]').first()).toContainText('240 €');
-  await expect(b.locator('[data-role="total-an-valeur"]').first()).toContainText('≈ 240 €');
+  // Une pastille par date de départ : l'an dernier au départ, l'année en cours à un clic ; le titre et le montant suivent, rien n'est relu.
+  await expect(b.locator('.bloc-repliable-titre')).toHaveText(libelleCout(AVANT));
+  await b.locator(`[data-action="date-cout"][data-annee="${AN}"]`).click();
+  await expect(b.locator('.bloc-repliable-titre')).toHaveText(libelleCout(AN));
+  await expect(b.locator('[data-role="bloc-resume"]')).toContainText('−20 €');
+  await expect(b.locator('[data-role="bloc-resume"]')).toContainText('(baisse)');
   await expect(bloc(page, NEG).locator('[data-role="carte-negociations-phrase"]')).toContainText('3 en cours');
   // 20/12/2026 : le détail des négociations (une ligne par article) est dans l'écran Négociations de ce fournisseur, à un clic.
   await expect(bloc(page, NEG).locator('[data-role="ouvrir-negociations"]')).toHaveAttribute('href', /#\/achatsfournisseurs\/liste\/negociations\/.+/);

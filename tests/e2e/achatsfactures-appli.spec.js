@@ -10,6 +10,7 @@
 // Captures dans tests/e2e/captures/achatsfactures-appli/ (non commitées), nommées avec le projet : ordinateur ou telephone.
 import { fileURLToPath } from 'node:url';
 import { test, expect, connecter, ecrireDocument, estTelephone, PROJET, FIRESTORE, ECRAN_PARCOURS, villageParDefaut, retenirResumeEtDetailsOuverts, cliquerStylo } from './outils.js';
+import { AVANT, coutsFiche, libelleCout } from './_couts-hausses.js';
 import { semerFicheEmulateur } from '../_fiche-emulateur.js';
 import { listeComplete } from '../_donnees-achatsfactures.js';
 import { rejeter } from './_rejet.js';
@@ -70,9 +71,9 @@ const lignesTable = ({ sansAValider = false, retouches = {} } = {}) => listeComp
 async function poserFauxReseau(page, options = {}) {
   await page.addInitScript(() => { window.__facturesAncienne = true; }); // ce fichier teste l'ANCIENNE page Factures (Kanban, code gardé en sommeil) : la liste livrée est la page à vues
   await page.addInitScript(() => { window.__pileFactures = true; }); // pile débranchée le 30/11/2026 : crochet de test (émulateurs seulement), l'appli gardée reste testée
-  await page.addInitScript(({ factures, chantiers, agences, fournisseurs, articles, ibans, ibansFaux, lignesA1, decideesCeMois, fournisseursEnPanne, modeEmploi, references, emailAbsent, ibansSaisis, etatsSaisis, surcout, unites, uniteBase }) => {
+  await page.addInitScript(({ factures, chantiers, agences, fournisseurs, articles, ibans, ibansFaux, lignesA1, decideesCeMois, fournisseursEnPanne, modeEmploi, references, emailAbsent, ibansSaisis, etatsSaisis, couts, unites, uniteBase }) => {
     const maintenant = () => new Date().toISOString();
-    const faux = { factures: structuredClone(factures), chantiers: structuredClone(chantiers), agences: structuredClone(agences), fournisseurs: structuredClone(fournisseurs), articles, ibans: structuredClone(ibans), ibansFaux: ibansFaux ? structuredClone(ibansFaux) : null, references: structuredClone(references), fournisseursEnPanne, chantiersEnPanne: false, attentes: [], ibansSaisis: structuredClone(ibansSaisis ?? []), etatsSaisis: etatsSaisis ? structuredClone(etatsSaisis) : null, surcout: surcout ? structuredClone(surcout) : null };
+    const faux = { factures: structuredClone(factures), chantiers: structuredClone(chantiers), agences: structuredClone(agences), fournisseurs: structuredClone(fournisseurs), articles, ibans: structuredClone(ibans), ibansFaux: ibansFaux ? structuredClone(ibansFaux) : null, references: structuredClone(references), fournisseursEnPanne, chantiersEnPanne: false, attentes: [], ibansSaisis: structuredClone(ibansSaisis ?? []), etatsSaisis: etatsSaisis ? structuredClone(etatsSaisis) : null, couts: couts ? structuredClone(couts) : null };
     if (decideesCeMois) for (const f of faux.factures) {
       if (f.id === 'h1') Object.assign(f, { date_decision: maintenant(), created_at: new Date(Date.now() - 24 * 3600 * 1000).toISOString() });
       if (f.id === 'h2') Object.assign(f, { date_decision: maintenant(), archivee_le: null });
@@ -213,13 +214,17 @@ async function poserFauxReseau(page, options = {}) {
       }
       // IBAN faux : sans `ibansFaux`, la table n'existe pas (019 pas installée) : la porte répond 404 avec le code relation_inconnue (seul cas, avec 403 lecture_refusee, lu comme « liste vide »).
       if (u.pathname === '/rest/v1/ibans_faux') return faux.ibansFaux ? liste(faux.ibansFaux) : rep({ code: 'relation_inconnue', message: 'Table ou vue inconnue.' }, 404);
-      // Idée 33 (PR B) : les vues du surcoût par fournisseur (049), seulement si le test en pose ; sinon la vue manque (404) et le bloc dit « pas disponible pour l'instant ».
-      if (faux.surcout && u.pathname === '/rest/v1/v_hausses_surcout_fournisseurs') return liste(faux.surcout.fournisseurs.filter((x) => !u.searchParams.get('fournisseur_id') || `eq.${x.fournisseur_id}` === u.searchParams.get('fournisseur_id')));
-      if (faux.surcout && u.pathname === '/rest/v1/v_hausses_surcout_mois') return liste(faux.surcout.mois.filter((x) => `eq.${x.fournisseur_id}` === u.searchParams.get('fournisseur_id')));
+      // « Coût de la hausse » (carnets, 137) : les vues seulement si le test en pose (`couts`, voir coutsFiche) ; sinon elles manquent (404) et le bloc le dit ; 'panne' : elles répondent une erreur.
+      const vueCout = { v_carnets_hausses_fournisseurs: 'fournisseurs', v_carnets_hausses_mois: 'mois', v_carnets_hausses: 'carnets', carnets_hausses_lignes: 'lignes' }[u.pathname.replace('/rest/v1/', '')];
+      if (faux.couts && vueCout) {
+        if (faux.couts === 'panne') return rep({ message: 'panne' }, 500);
+        const egal = (x, c) => !u.searchParams.get(c) || `eq.${x[c]}` === u.searchParams.get(c);
+        return liste((faux.couts[vueCout] ?? []).filter((x) => ['fournisseur_id', 'date_depart', 'sorte'].every((c) => egal(x, c)) && (!u.searchParams.get('carnet_id') || u.searchParams.get('carnet_id').includes(x.carnet_id))));
+      }
       return rep({ message: 'inconnu' }, 404);
     };
     window.__accesBase = { fetchImpl, jeton: 'jeton-fictif', claims: { role: 'authenticated', espace_base: 'espace-essai' } };
-  }, { factures: lignesTable(options), chantiers: CHANTIERS, agences: AGENCES, fournisseurs: FOURNISSEURS, articles: ARTICLES, ibans: IBANS, ibansFaux: null, lignesA1: LIGNES_A1, decideesCeMois: false, fournisseursEnPanne: false, modeEmploi: null, references: REFERENCES, emailAbsent: false, ibansSaisis: [], etatsSaisis: null, surcout: null, unites: LISTE_UNITES, uniteBase: LISTE_UNITES, ...options });
+  }, { factures: lignesTable(options), chantiers: CHANTIERS, agences: AGENCES, fournisseurs: FOURNISSEURS, articles: ARTICLES, ibans: IBANS, ibansFaux: null, lignesA1: LIGNES_A1, decideesCeMois: false, fournisseursEnPanne: false, modeEmploi: null, references: REFERENCES, emailAbsent: false, ibansSaisis: [], etatsSaisis: null, couts: null, unites: LISTE_UNITES, uniteBase: LISTE_UNITES, ...options });
   await page.route('**/storage/v1/object/sign/**', (route) => route.fulfill({ status: 200, contentType: 'application/pdf', headers: { 'access-control-allow-origin': '*' }, body: pdfFictif() }));
 }
 const appelsVers = (page, chemin) => page.evaluate((c) => window.__appels.filter((a) => a.chemin === c).map((a) => a.corps), chemin);
@@ -1718,7 +1723,7 @@ test('V10 base Supabase (maison de Jérôme) : « Modifier » grisé avec sa bul
 
 test('V10 base sans la migration 021 (colonne e-mail absente) : la liste et la fiche se lisent sans erreur ; « Modifier » grisé avec sa bulle', async ({ page }, info) => {
   // Les deux blocs de droite se lisent (sans données) : une lecture qui échoue vraiment s'affiche désormais en erreur (rouge, role alert), ce que ce test ne cherche pas.
-  await ouvrirAppli(page, { emailAbsent: true, negociation: { negociations: [], totaux: [], calculs: [], factures: [] }, surcout: { fournisseurs: [], mois: [] } });
+  await ouvrirAppli(page, { emailAbsent: true, negociation: { negociations: [], totaux: [], calculs: [], factures: [] }, couts: { fournisseurs: [], mois: [] } });
   await attendreFacture(page, 'FA-2026-0412');
   await ouvrirFicheFournisseur(page);
   await expect(fiche(page).locator('[data-ligne="nb"] dd')).toHaveText('3');
@@ -1997,22 +2002,19 @@ function optionsA78({ verifieAilleurs = false } = {}) {
 
 
 
-// Idée 33 (PR B) : le volet de Factures montre LE MÊME bloc « Payé en trop, mois par mois » que l'écran Fournisseurs (fiche commune), lu à part.
-test('S33-B5b le volet montre le même bloc « Payé en trop, mois par mois » (graphique, totaux sur un an, ⓘ qui ne lit rien avant le clic)', async ({ page }, info) => {
-  const ligne = { fournisseur_id: 'fo1', fournisseur: 'Point Q Matériaux', nb_articles: 2, nb_articles_groupe: 2, nb_articles_compares: 2, nb_plus_chers: 1, nb_plus_chers_moyen: 1,
-    surcout_periode: 600, surcout_an: 800, surcout_periode_moyen: 300, surcout_an_moyen: 400, periode_mois: 12, mois_couverts: 9 };
-  const mois = (m, q) => ({ fournisseur_id: 'fo1', fournisseur: 'Point Q Matériaux', article_fournisseur_id: 'ar1', article_reference_id: 'r1', mois: m, nb_achats: 1, quantite: q, unite: 'sac', ecart_unitaire: 2, ecart_unitaire_moyen: 1, surcout_mois: q * 2, surcout_mois_moyen: q, periode_mois: 12, mois_couverts: 9 });
-  await ouvrirAppli(page, { surcout: { fournisseurs: [ligne], mois: [mois('2026-08', 100), mois('2026-10', 200)] } });
+// Le volet de Factures montre LE MÊME bloc « Coût de la hausse » que l'écran Fournisseurs (fiche commune), lu à part.
+test('S33-B5b le volet montre le même bloc « Coût de la hausse depuis le 01/01/.. » (montant, graphique, ⓘ qui ne lit rien avant le clic)', async ({ page }, info) => {
+  await ouvrirAppli(page, { couts: coutsFiche() });
   await ouvrirFicheFournisseur(page);
-  const bloc = volet(page).locator('[data-role="surcout-fiche"]');
+  const bloc = volet(page).locator('[data-role="cout-fiche"]');
   await expect(bloc).toBeVisible();
-  await expect(bloc).toContainText('Payé en trop, mois par mois');
-  await expect(bloc.locator('[data-role="totaux-fournisseur"]')).toBeVisible();
-  await expect(bloc.locator('[data-role="total-an-valeur"]').first()).toContainText('≈ 800 €'); // le chiffre de la colonne de l'écran Fournisseurs (même ligne de la vue)
+  await expect(bloc.locator('.bloc-repliable-titre')).toHaveText(libelleCout(AVANT));
+  await expect(bloc.locator('[data-role="bloc-resume"]')).toContainText('240 €');
   await expect(bloc.locator('[data-role="graphique"][data-pret="1"]')).toBeVisible();
-  const lecturesDetail = () => page.evaluate(() => window.__appels.filter((a) => a.chemin === '/rest/v1/v_hausses_calcul_surcout').length);
+  const lecturesDetail = () => page.evaluate(() => window.__appels.filter((a) => a.chemin === '/rest/v1/carnets_hausses_lignes').length);
   expect(await lecturesDetail()).toBe(0); // l'ⓘ ne lit rien avant le clic
-  await capturer(page, info, 'S33-B5b-volet-bloc-surcout');
+  await bloc.scrollIntoViewIfNeeded();
+  await capturer(page, info, 'S33-B5b-volet-bloc-cout');
 });
 
 test('LF-b « Ce fournisseur vend » marche depuis le volet de Factures : « Autre chose » puis « Confirmer » envoie modifier_fournisseur { vend }', async ({ page }) => {

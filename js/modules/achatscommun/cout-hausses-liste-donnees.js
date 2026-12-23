@@ -7,7 +7,7 @@ export const VUE_COUTS_ARTICLES = 'v_carnets_hausses';
 export const COLONNES_COUTS_FOURNISSEURS = Object.freeze(['fournisseur_id', 'date_depart', 'total_euros', 'pourcentage', 'nb_articles_sans_calcul']);
 export const COLONNES_COUTS_ARTICLES = Object.freeze(['article_fournisseur_id', 'date_depart', 'etat', 'unite_normalisee', 'reference_date', 'total_euros', 'depense_ht', 'pourcentage', 'nb_hors_unite']);
 
-async function lireCouts(vue, demande, client) {
+export async function lireCouts(vue, demande, client) {
   try {
     let c = client;
     if (!c) { const a = await import('../../os/acces-base.js'); await a.connexionPrete(); c = a.clientBase(); }
@@ -20,4 +20,5 @@ async function lireCouts(vue, demande, client) {
   }
 }
 export const lireCoutsFournisseurs = (client = null) => lireCouts(VUE_COUTS_FOURNISSEURS, { colonnes: [...COLONNES_COUTS_FOURNISSEURS], tri: ['fournisseur_id', 'date_depart'] }, client);
-export const lireCoutsArticles = (client = null) => lireCouts(VUE_COUTS_ARTICLES, { colonnes: [...COLONNES_COUTS_ARTICLES], filtres: [['sorte', 'eq', 'annuel']], tri: ['article_fournisseur_id', 'date_depart'] }, client);
+/** `ids` : ces articles seulement (la fiche d’un article interne) ; sans `ids`, toute la liste. */
+export const lireCoutsArticles = (client = null, ids = null) => lireCouts(VUE_COUTS_ARTICLES, { colonnes: [...COLONNES_COUTS_ARTICLES], filtres: [['sorte', 'eq', 'annuel'], ...(ids ? [['article_fournisseur_id', 'in', ids.map(String)]] : [])], tri: ['article_fournisseur_id', 'date_depart'] }, client);
