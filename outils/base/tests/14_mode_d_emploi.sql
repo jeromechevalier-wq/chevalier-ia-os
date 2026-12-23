@@ -368,6 +368,9 @@ begin
   values ('chantier essai lot 1', (select c.id from public.chantiers c order by c.cree_le, c.id limit 1), (select f.id from public.fournisseurs f order by f.cree_le, f.id limit 1));
   perform set_config('app.noms_chantiers_lus_porte', '', true);
 end $$;
+-- 177 : ce qu'une personne a fait de la proposition de ce lien (donnée inventée).
+insert into public.choix_ia_verdicts (lien_id, facture_id, endroit, verdict)
+select n.id, i.id, 'facture', 'valide' from (select id from public.noms_chantiers_lus order by cree_le, id limit 1) n, (select id from public.factures_identite order by cree_le, id limit 1) i;
 -- 142 : un point acquitté (donnée inventée), écrit sous le rôle de la porte avec la marque que pose la fonction ; l'écran et une personne le temps du bloc (la garde les exige).
 do $$
 declare v_par text := coalesce(current_setting('app.par_ou', true), ''); v_qui text := coalesce(current_setting('app.utilisateur', true), '');
