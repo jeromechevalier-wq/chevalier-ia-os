@@ -487,14 +487,16 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
       // 178 : l'étoile du texte qui désigne l'agence ; ne lève jamais (vue absente : le réglage par fournisseur d'avant).
       f.statut !== 'refusee' && typeof dn.lireLiensAgence === 'function' ? dn.lireLiensAgence(f.id) : Promise.resolve(null)]);
     void etape.charger(f, { silencieux });
-    // La file ne laisse partir que 3 lectures à la fois, dans l'ordre des demandes : ce que la page n'attend pas pour s'afficher (historique, contrôle du prix, bons de livraison) passe APRÈS
-    // tout ce qu'elle attend ; tout de suite si les réponses sont déjà en réserve (appel unique, retour immédiat : aucun réseau), ou si l'appelant attend le contrôle du prix.
-    let controle = null;
+    // La file ne laisse partir que 3 lectures à la fois, dans l'ordre des demandes : le contrôle du prix se range donc derrière les lectures ci-dessus, mais SANS attendre leurs réponses (R4 :
+    // une seule lecture lente ne doit pas retarder l'alerte de prix). Historique et bons de livraison passent APRÈS tout ce que la page attend ; tout de suite si les réponses sont déjà en
+    // réserve (appel unique, retour immédiat : aucun réseau), ou si l'appelant attend le contrôle du prix.
+    const controle = lirePrixSur(dn, f);
+    if (!attendrePrix) void controle.then((prixLu) => appliquerPrix(prixLu, c));
+    let suiteLancee = false;
     const lancerLaSuite = () => {
-      if (controle) return;
+      if (suiteLancee) return;
+      suiteLancee = true;
       void historique.charger(f.id, { silencieux });
-      controle = lirePrixSur(dn, f);
-      if (!attendrePrix) void controle.then((prixLu) => appliquerPrix(prixLu, c));
       void etapeBons.charger(f);
     };
     if (attendrePrix || rapide.servie()) lancerLaSuite();
