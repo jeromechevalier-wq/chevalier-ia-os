@@ -300,7 +300,7 @@ test('R13 un client « Veille seul » : le socle commun tourne, invisible (deux 
   await expect(page.locator('.coquille')).toBeVisible();
   await expect(page).toHaveURL(/#\/espace\/veilleseule\/veille\/contenus$/);
   await ouvrirMenu(page);
-  await expect(menu(page).getByRole('link', { name: 'Veille', exact: true })).toHaveCount(1);
+  await expect(page.locator('.menu-nav').getByRole('link', { name: 'Veille', exact: true })).toHaveCount(1);
   for (const lib of ['Accueil', 'Personnes', 'Organisations', 'Affaires', 'Projets', 'Devis']) await expect(menu(page).getByRole('link', { name: lib, exact: true })).toHaveCount(0);
   if (estTelephone(page)) await page.keyboard.press('Escape');
   await expect.poll(async () => (await etatSocle(page)).pret.personnes).toBe(true); // cas vide : prêt avec des listes vides
@@ -347,7 +347,7 @@ test.describe('R14 Devis seul (sans Affaires ni Projets) : le socle commun porte
     await ouvrir(page, 'devisseul');
     await expect(page.locator('.coquille')).toBeVisible();
     await ouvrirMenu(page);
-    await expect(menu(page).getByRole('link', { name: 'Devis', exact: true })).toHaveCount(1);
+    await expect(page.locator('.menu-nav').getByRole('link', { name: 'Devis', exact: true })).toHaveCount(1);
     for (const lib of ['Accueil', 'Personnes', 'Organisations', 'Affaires', 'Projets']) await expect(menu(page).getByRole('link', { name: lib, exact: true })).toHaveCount(0);
     if (estTelephone(page)) await page.keyboard.press('Escape');
   });

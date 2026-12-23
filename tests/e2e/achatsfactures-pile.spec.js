@@ -190,9 +190,9 @@ const VUES_DEBRANCHEES = [
   { chemin: 'achatsfactures/tableau', libelle: 'Tableau de bord des factures (à décider)' },
   { chemin: 'achatsfactures/reglages', libelle: 'Réglages des factures (à décider)' },
 ];
-/** Menu visible et élargi (« Élargir le menu » sur ordinateur). */
+/** Menu visible et élargi (« Afficher le menu » sur ordinateur). */
 async function menuElargi(page) {
-  if (await page.locator('.coquille[data-menu="replie"]').count()) await page.getByRole('button', { name: 'Élargir le menu' }).click();
+  if (await page.locator('.coquille[data-menu="replie"]').count()) await page.getByRole('button', { name: 'Afficher le menu' }).click();
 }
 
 test('1 (vues débranchées le 01/12/2026) les deux entrées « (à décider) » ont disparu du menu : la famille Factures = En cours, Toutes, Historique', async ({ page }, info) => {

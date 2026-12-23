@@ -266,6 +266,8 @@ export const PRECHARGEMENT = {
     'js/modules/achatsfactures/affectation-mots.js',
     'js/modules/achatsfactures/affectation-partage.js',
     'js/modules/achatsfactures/agences.js',
+    'js/modules/achatsfactures/ajout-facture.js',
+    'js/modules/achatsfactures/ajout-messages.js',
     'js/modules/achatsfactures/bandeau-prix.js',
     'js/modules/achatsfactures/bl-donnees.js',
     'js/modules/achatsfactures/bl-etape.js',

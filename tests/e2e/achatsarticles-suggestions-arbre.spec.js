@@ -52,6 +52,7 @@ test.beforeEach(({}, info) => { test.skip(info.project.name === 'telephone', 'or
 
 test('S1 le filtre « Suggestions IA à valider » montre les articles internes proposés en lignes parents, repliées, dépliables (pas une ligne à plat par article)', async ({ page }) => {
   await ouvrir(page, { route: 'achatsarticles/liste/suggestions' });
+  await page.getByRole('button', { name: 'Masquer le menu' }).click(); // menu masqué, comme avant (il est montré au premier lancement depuis le 23/12/2026)
   expect((await ordre(page)).sort()).toEqual(['g:r1', 'g:r2', 'g:r5']); // 3 parents, pas 6 lignes à plat
   await expect(page.locator('[data-filtre="suggere"] .filtre-rapide-nombre')).toHaveText('6'); // le compteur compte toujours les articles fournisseurs
   await expect(triangle(page, 'r5')).toHaveAttribute('aria-expanded', 'false');

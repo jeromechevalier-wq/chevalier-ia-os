@@ -15,7 +15,7 @@ for (const largeur of [900, 1000]) {
       await ecrireDocument('base_parametres/connexion', FICHE());
       await installerFausseBase(page, { tables });
       await connecter(page, undefined, { route: 'achatsarticles/liste' });
-      if (menu === 'elargi') await page.getByRole('button', { name: 'Élargir le menu' }).click();
+      if (menu === 'replie') await page.getByRole('button', { name: 'Masquer le menu' }).click(); // le menu est montré au premier lancement (23/12/2026)
       const ligne = page.locator('tr[data-article="a3"]');
       await expect(ligne).toBeVisible();
       const nom = ligne.locator('.cellule-nom');

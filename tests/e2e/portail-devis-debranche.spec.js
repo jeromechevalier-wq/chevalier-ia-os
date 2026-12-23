@@ -11,7 +11,7 @@
 import { readFile } from 'node:fs/promises';
 import { mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { test, expect, connecter, ecrireDocument, estTelephone, ouvrirMenuUtilisateur, attendreCalme, JEROME, PROJET, FIRESTORE, URL_APP, connecterCompte } from './outils.js';
+import { test, expect, connecter, ecrireDocument, estTelephone, ouvrirMenuUtilisateur, attendreCalme, JEROME, PROJET, FIRESTORE, URL_APP, connecterCompte, montrerEntree } from './outils.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/portail-debranche/', import.meta.url));
 const capturer = async (page, info, nom) => { mkdirSync(DOSSIER, { recursive: true }); await page.screenshot({ path: `${DOSSIER}${nom}-${info.project.name}.png`, fullPage: false, animations: 'disabled' }); };
@@ -23,7 +23,7 @@ async function chargerRegles(fichier) {
 }
 const ouvrirMenu = async (page) => { if (estTelephone(page) && !(await page.locator('.coquille.menu-ouvert').count())) await page.getByRole('button', { name: 'Ouvrir le menu' }).click(); };
 /** Ordinateur : menu élargi (Relances et Statistiques sont cachées menu replié, l'icône « Devis » y suffit). Téléphone : le tiroir. */
-const elargir = async (page) => { if (estTelephone(page)) return ouvrirMenu(page); const b = page.getByRole('button', { name: 'Élargir le menu' }); if (await b.count()) await b.click(); };
+const elargir = async (page) => { if (estTelephone(page)) return ouvrirMenu(page); const b = page.getByRole('button', { name: 'Afficher le menu' }); if (await b.count()) await b.click(); };
 const fermerMenu = async (page) => { if (estTelephone(page) && (await page.locator('.coquille.menu-ouvert').count())) await page.keyboard.press('Escape'); };
 const blocDevis = (page) => page.locator('.menu .menu-groupe[data-bloc="devis"] .menu-entree');
 const sansDebordement = (page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
@@ -74,13 +74,13 @@ test('3 le menu habituel de Devis (élargi, et tiroir du téléphone) : « Devis
   await expect(page.locator('.menu .menu-entree[data-chemin="devis/relances"] svg :is(path, circle, line, polyline, rect)').first()).toBeAttached();
   await expect(page.locator('.menu .menu-entree[data-chemin="devis/statistiques"] svg :is(path, circle, line, polyline, rect)').first()).toBeAttached();
   await capturer(page, info, '3-menu-devis-relances-statistiques');
-  await page.locator('.menu .menu-entree[data-chemin="devis/relances"]').click();
+  await montrerEntree(page, 'devis/relances'); await page.locator('.menu .menu-entree[data-chemin="devis/relances"]').click();
   await expect(page).toHaveURL(/#\/devis\/relances$/);
   await expect(page.getByRole('heading', { name: 'Relances', level: 1 })).toBeVisible();
   await ouvrirMenu(page);
   await expect(page.locator('.menu [aria-current="page"]')).toHaveCount(1);
   await expect(page.locator('.menu [aria-current="page"]')).toHaveAttribute('data-chemin', 'devis/relances');
-  await page.locator('.menu .menu-entree[data-chemin="devis/statistiques"]').click();
+  await montrerEntree(page, 'devis/statistiques'); await page.locator('.menu .menu-entree[data-chemin="devis/statistiques"]').click();
   await expect(page).toHaveURL(/#\/devis\/statistiques$/);
   await expect(page.getByRole('heading', { name: 'Statistiques', level: 1 })).toBeVisible();
   await ouvrirMenu(page);

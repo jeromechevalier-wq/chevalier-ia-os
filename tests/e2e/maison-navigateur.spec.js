@@ -34,7 +34,7 @@ test('MN1 Jérôme connecté : son nom vient de reglages_maison/ecran, la Consol
 test('MN2 le compte du bot : connecté sous le nom « Charles », sans la Console', async ({ page }, info) => {
   await connecter(page, CHARLES);
   await expect(page.locator('.menu-compte .compte-nom')).toHaveText('Charles');
-  await expect(page.locator('.menu').getByRole('link', { name: 'Console', exact: true })).toHaveCount(0);
+  await expect(page.locator('.menu-nav').getByRole('link', { name: 'Console', exact: true, includeHidden: true })).toHaveCount(0);
   await capturer(page, info, 'MN2-charles-sans-console');
 });
 

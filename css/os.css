@@ -225,22 +225,51 @@ body.page-connexion {
 @keyframes flotter { 0%, 100% { transform: translateY(0) rotate(-2deg); } 50% { transform: translateY(-10px) rotate(2deg); } }
 @media (max-width: 540px) { .scene { width: 180px; height: 180px; } .charles-flottant img { width: 140px; } .orbite.o2 { inset: -24px; } }
 
-/* ---------------------------------------------------------------- coquille et menu latéral (façon console Firebase) */
+/* ---------------------------------------------------------------- coquille et menu latéral (disposition « façon Gmail », 23/12/2026) */
 
 .coquille { min-height: 100vh; min-height: 100dvh; }
 .baguette { display: inline-block; position: relative; flex: none; }
 .baguette img { position: absolute; inset: 0; width: 100%; height: 100%; }
 :root[data-theme='clair'] .baguette-sombre, :root:not([data-theme='clair']) .baguette-claire { display: none; }
 
+/* Deux parties côte à côte : la colonne fixe des modules (.menu-colonne, largeur --menu-replie) et le menu du module affiché (.menu-panneau), que ☰ masque (data-menu='replie'). */
 .menu {
   position: fixed; inset: 0 auto 0 0; z-index: 30;
   width: var(--menu-replie);
-  display: flex; flex-direction: column;
+  display: flex;
   background: var(--panneau); border-right: 1px solid var(--bordure);
   transition: width var(--transition), transform var(--transition);
-  overflow: hidden;
 }
-.coquille[data-menu='elargi'] .menu { width: min(var(--menu-largeur, var(--menu-elargi)), 50vw); } /* largeur choisie avec la poignée ; jamais plus de la moitié de la fenêtre */
+.coquille[data-menu='elargi'] .menu { width: min(var(--menu-largeur, var(--menu-elargi)), 50vw); } /* largeur choisie avec la poignée, colonne comprise ; jamais plus de la moitié de la fenêtre */
+.menu-colonne { flex: none; width: calc(var(--menu-replie) - 1px); min-height: 0; display: flex; flex-direction: column; align-items: center; background: var(--panneau2); }
+.menu-panneau { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; border-left: 1px solid var(--bordure); background: var(--panneau); }
+.menu-modules { flex: 1; min-height: 0; width: 100%; overflow-y: auto; overflow-x: hidden; scrollbar-width: none; overscroll-behavior: contain; display: flex; flex-direction: column; padding: var(--esp-1) 0; } /* défile seulement si la fenêtre est plus basse que la liste */
+.menu-module { flex: none; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: var(--esp-2) 2px; color: var(--texte2); text-decoration: none; text-align: center; }
+.menu-module-icone { position: relative; display: grid; place-items: center; width: 48px; height: 28px; border-radius: 999px; transition: background var(--transition); }
+.menu-module:hover .menu-module-icone, .menu-module.montre .menu-module-icone { background: var(--survol); }
+.menu-module:hover, .menu-module.montre, .menu-module.actif { color: var(--texte); }
+.menu-module.actif .menu-module-icone { background: var(--accent-a55); }
+.menu-module.actif .menu-module-nom { font-weight: var(--poids-moyen); }
+.menu-module:focus-visible { outline-offset: -2px; border-radius: var(--rayon); }
+.menu-module-nom { max-width: 100%; font-size: var(--fs-micro); line-height: 1.2; hyphens: auto; overflow-wrap: anywhere; }
+.menu-module-nombre { position: absolute; top: -5px; left: 28px; display: grid; place-items: center; min-width: 17px; height: 17px; padding: 0 var(--esp-1); border-radius: 999px; background: var(--accent); color: var(--sur-accent); font-size: var(--fs-micro); font-weight: var(--poids-moyen); line-height: 1; font-variant-numeric: tabular-nums; box-shadow: 0 0 0 2px var(--panneau2); }
+.menu-module-nombre[hidden] { display: none; }
+.menu-colonne-marque { flex: none; display: none; padding: var(--esp-2); border-radius: var(--rayon-petit); }
+.menu-groupe:not(.montre) { display: none; } /* un seul module à la fois */
+@media (min-width: 768px) {
+  /* Le menu du module est étroit (la colonne prend sa part) : retraits et espaces serrés, un mot long va à la ligne au lieu d'être coupé. */
+  .menu-panneau .menu-nav { padding: var(--esp-4) var(--esp-2) var(--esp-4) var(--esp-3); }
+  .menu-panneau .menu-groupe.menu-groupe { border-top: 0; margin-top: 0; padding-top: 0; }
+  .menu-panneau .menu-entree { gap: var(--esp-3); padding-left: var(--esp-4); padding-right: var(--esp-3); font-size: var(--fs-menu); }
+  .menu-panneau .menu-entree.actif::before { left: calc(-1 * var(--esp-3)); }
+  .menu-panneau .menu-entree .menu-texte { overflow-wrap: anywhere; }
+  .menu-panneau .menu-section-famille.menu-section-titree > .menu-entree { padding-left: var(--esp-6); }
+  .menu-panneau .menu-titre-rubrique { padding-left: var(--esp-4); padding-right: var(--esp-3); }
+  .coquille[data-menu='replie'] .menu-panneau { display: none; }
+  .coquille[data-menu='replie'] .menu-colonne-marque:not([hidden]) { display: block; }
+  /* Menu masqué : survoler un module montre son menu par-dessus la page. */
+  .coquille[data-menu='replie'].menu-survol .menu-panneau { display: flex; position: absolute; top: 0; bottom: 0; left: 100%; width: max(170px, calc(min(var(--menu-largeur, var(--menu-elargi)), 50vw) - var(--menu-replie))); border-right: 1px solid var(--bordure); box-shadow: var(--ombre); }
+}
 .zone {
   margin-left: var(--menu-replie);
   min-height: 100vh; min-height: 100dvh;
@@ -260,15 +289,20 @@ body.page-connexion {
 .coquille.menu-glisse, .coquille.menu-glisse * { cursor: col-resize !important; user-select: none !important; -webkit-user-select: none !important; }
 .contenu { flex: 1; min-width: 0; outline: none; }
 
-.menu-marque { display: flex; align-items: center; justify-content: space-between; gap: var(--esp-4); height: 64px; padding: 0 var(--esp-5) 0 16px; white-space: nowrap; font: 700 16px/1 var(--police-titre); letter-spacing: -.02em; border-bottom: 1px solid var(--bordure); flex: none; }
+.menu-marque { display: flex; flex-direction: column; justify-content: center; gap: var(--esp-1); height: 60px; padding: 0 var(--esp-5) 0 16px; flex: none; } /* même hauteur que la barre de recherche */
+.menu-titre-module { font: var(--poids-moyen) var(--fs-section)/1.2 var(--police-titre); letter-spacing: -.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.menu-marque-nom { display: flex; align-items: center; gap: var(--esp-2); min-width: 0; overflow: hidden; font-size: var(--fs-micro); line-height: 1.4; white-space: nowrap; }
+a.menu-marque-nom { color: var(--texte2); text-decoration: none; cursor: pointer; border-radius: var(--rayon-petit); }
+a.menu-marque-nom:hover { color: var(--texte); }
+a.menu-marque-nom:focus-visible { outline-offset: -2px; } /* contour commun (:focus-visible), dessiné à l'intérieur pour ne pas être coupé */
 .menu-marque b { color: var(--jaune); font-weight: 700; }
 :root[data-theme='clair'] .menu-marque b { color: var(--lien); }
-.menu-marque-nom { display: flex; align-items: center; gap: var(--esp-4); min-width: 0; overflow: hidden; }
-/* Le nom de l'espace est un lien vers l'accueil (28/11/2026) : même aspect qu'avant, main au survol, contour au clavier. */
-a.menu-marque-nom { color: inherit; text-decoration: none; cursor: pointer; border-radius: var(--rayon-petit); }
-a.menu-marque-nom:focus-visible { outline-offset: -2px; } /* contour commun (:focus-visible), dessiné à l'intérieur pour ne pas être coupé */
-.menu-repli { -webkit-tap-highlight-color: transparent; position: relative; flex: none; width: 36px; height: 36px; border-radius: var(--rayon); color: var(--texte2); }
-.menu-repli:hover { background: var(--survol); color: var(--texte); }
+.menu-repli { -webkit-tap-highlight-color: transparent; position: relative; flex: none; width: 40px; height: 40px; margin: 10px 0; border-radius: 50%; color: var(--texte); }
+.menu-repli:hover { background: var(--survol); }
+/* « + Nouveau » : un seul bouton, en haut du menu du module (remplace le rond « + » de droite). */
+.bouton-plus { flex: none; display: flex; align-items: center; justify-content: center; gap: var(--esp-3); min-height: 38px; margin: var(--esp-2) var(--esp-5) 0; border: 0; border-radius: var(--rayon); background: var(--accent); color: var(--sur-accent); font: inherit; font-weight: var(--poids-moyen); cursor: pointer; transition: background var(--transition); }
+.bouton-plus:hover { background: var(--accent-survol); }
+.bouton-plus[hidden] { display: none; }
 .menu-nav { flex: 1; overflow-y: auto; overflow-x: hidden; padding: var(--esp-5) var(--esp-4); display: flex; flex-direction: column; }
 /* Pas de titres de groupes (18/10/2026) : des blocs d'entrées séparés par une fine ligne. Une ligne n'apparaît qu'entre deux blocs qui ont des entrées
    (un bloc vide n'est pas fabriqué, voir shell.js). */
@@ -287,50 +321,30 @@ a.menu-marque-nom:focus-visible { outline-offset: -2px; } /* contour commun (:fo
 .menu-entree.actif .icone { color: var(--accent-trait); }
 .menu-entree.actif::before { content: ''; position: absolute; left: -10px; top: 9px; bottom: 9px; width: 3px; border-radius: 0 3px 3px 0; background: var(--accent-trait); }
 :root[data-theme='clair'] .menu-entree.actif .icone { color: var(--lien); }
-/* Pastille « à valider » (22/10/2026) : ronde, rouge (--retard), jamais jaune (réservé à l'action principale). À droite de la ligne dans le menu déplié, sur l'icône dans le menu replié. */
-.menu-badge { margin-left: auto; flex: none; display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 var(--esp-2); border-radius: 999px; background: var(--retard); color: var(--sur-retard); font-size: var(--fs-petit); font-weight: var(--poids-moyen); line-height: 1; font-variant-numeric: tabular-nums; }
+/* Pastille « à valider » : ronde et jaune comme les compteurs, jamais rouge (décision du 23/12/2026). */
+.menu-badge { margin-left: auto; flex: none; display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 var(--esp-2); border-radius: 999px; background: var(--accent); color: var(--sur-accent); font-size: var(--fs-petit); font-weight: var(--poids-moyen); line-height: 1; font-variant-numeric: tabular-nums; }
 .menu-badge[hidden] { display: none; }
-.coquille[data-menu='replie'] .menu-badge { position: absolute; top: 3px; left: calc(var(--esp-5) + 10px); margin: 0; min-width: 16px; height: 16px; padding: 0 3px; font-size: var(--fs-micro); box-shadow: 0 0 0 2px var(--panneau); }
-@media (max-width: 767px) { .coquille[data-menu='replie'] .menu-badge { position: static; margin-left: auto; min-width: 20px; height: 20px; padding: 0 var(--esp-2); font-size: var(--fs-petit); box-shadow: none; } }
 .onglet-badge { font-variant-numeric: tabular-nums; }
 /* Menu « Achats » rangé par métiers (A21, dessin validé le 30/11/2026) : titres de rubrique en petites capitales grises, sans ligne entre les rubriques ;
-   compteur à droite de la ligne : jaune (couleur d'accent : décision du dessin, exception à la pastille rouge « à valider »), gris, ou coche verte à 0.
+   compteur à droite de la ligne : jaune (couleur d'accent), gris, ou coche verte à 0.
    Téléphone : un titre long passe sur deux lignes. */
 .menu-section-titree + .menu-section-titree { border-top: 0; margin-top: var(--esp-2); padding-top: 0; }
 .menu-titre-rubrique { padding: var(--esp-4) var(--esp-5) var(--esp-1); font-size: var(--fs-micro); font-weight: var(--poids-moyen); letter-spacing: .1em; text-transform: uppercase; color: var(--texte2); white-space: normal; }
-/* Menu « Achats » déplié par familles (proposition C validée le 23/12/2026) : le nom de la famille en texte normal, ses vues décalées dessous, toujours visibles ; aucune ligne dans le bloc.
-   Menu replié (ordinateur) : les noms sont cachés et les icônes reprennent leur place. */
+/* Menu « Achats » déplié par familles (proposition C validée le 23/12/2026) : le nom de la famille en texte normal, ses vues décalées dessous, toujours visibles ; aucune ligne dans le bloc. */
 .menu-section + .menu-section-famille { border-top: 0; margin-top: var(--esp-2); padding-top: 0; }
 .menu-section-famille > .menu-titre-rubrique { padding: var(--esp-3) var(--esp-5) var(--esp-1); font-size: var(--fs-texte); letter-spacing: normal; text-transform: none; color: var(--texte); }
 .menu-section-famille.menu-section-titree > .menu-entree { padding-left: calc(var(--esp-5) + var(--esp-9)); }
-.coquille:not([data-menu='replie']) .menu-section-famille:not(.menu-section-titree) { margin-top: var(--esp-4); }
-.coquille:not([data-menu='replie']) .menu-section-famille:not(.menu-section-titree) > .menu-entree { color: var(--texte); } /* même rang que les noms de familles */
-@media (min-width: 768px) {
-  .coquille[data-menu='replie'] .menu-section-famille.menu-section-titree > .menu-entree { padding-left: var(--esp-5); }
-  .coquille[data-menu='replie'] .menu-section-famille + .menu-section-famille.menu-section-famille { margin-top: 2px; padding-top: 2px; border-top: 1px solid var(--bordure); } /* les noms sont cachés : un trait fin sépare les familles */
-}
+.menu-section-famille:not(.menu-section-titree) { margin-top: var(--esp-4); }
+.menu-section-famille:not(.menu-section-titree) > .menu-entree { color: var(--texte); } /* même rang que les noms de familles */
 .menu-compteur { margin-left: auto; flex: none; display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 var(--esp-3); border-radius: 999px; background: var(--survol); color: var(--texte2); font-size: var(--fs-petit); font-weight: var(--poids-moyen); line-height: 1; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .menu-compteur[hidden] { display: none; }
 .menu-compteur-jaune { background: var(--accent); color: var(--sur-accent); }
 .menu-compteur.menu-compteur-ok { background: none; color: var(--succes); font-size: var(--fs-texte); padding: 0 var(--esp-2); }
 /* Titres longs du dessin : dans le menu élargi (et sur téléphone), une entrée titrée passe sur deux lignes au lieu d'être coupée par « … ». */
-.coquille:not([data-menu='replie']) :is(.menu-section-titree, .menu-section-famille) .menu-entree { height: auto; min-height: var(--h-menu-ligne); white-space: normal; padding-top: var(--esp-2); padding-bottom: var(--esp-2); }
-.coquille:not([data-menu='replie']) :is(.menu-section-titree, .menu-section-famille) .menu-texte { white-space: normal; text-overflow: clip; }
-.coquille[data-menu='replie'] .menu-titre-rubrique { display: none; }
-.coquille[data-menu='replie'] .menu-compteur { position: absolute; top: 3px; left: calc(var(--esp-5) + 10px); margin: 0; min-width: 16px; height: 16px; padding: 0 3px; font-size: var(--fs-micro); box-shadow: 0 0 0 2px var(--panneau); }
-.coquille[data-menu='replie'] .menu-compteur-ok { background: var(--panneau); }
-.coquille[data-menu='replie'] .menu-compteur-mot { display: none; } /* replié : le nombre seul sur l'icône (« IA » et « nouvelles » restent dans le menu élargi) */
-@media (max-width: 767px) {
-  .coquille[data-menu='replie'] .menu-compteur-mot { display: inline; }
-  .coquille[data-menu='replie'] .menu-compteur { position: static; margin-left: auto; min-width: 20px; height: 20px; padding: 0 var(--esp-3); font-size: var(--fs-petit); box-shadow: none; }
-  .coquille .menu .menu-titre-rubrique { display: block !important; }
-  .coquille[data-menu='replie'] .menu-section-titree + .menu-section-titree { border-top: 0; padding-top: 0; }
-  :is(.menu-section-titree, .menu-section-famille) .menu-entree { height: auto; min-height: var(--h-menu-ligne); white-space: normal; padding-top: var(--esp-2); padding-bottom: var(--esp-2); }
-  :is(.menu-section-titree, .menu-section-famille) .menu-texte { white-space: normal; text-overflow: clip; }
-}
+:is(.menu-section-titree, .menu-section-famille) .menu-entree { height: auto; min-height: var(--h-menu-ligne); white-space: normal; padding-top: var(--esp-2); padding-bottom: var(--esp-2); }
+:is(.menu-section-titree, .menu-section-famille) .menu-texte { white-space: normal; text-overflow: clip; }
 .menu-texte { overflow: hidden; text-overflow: ellipsis; transition: opacity var(--transition); }
-.coquille[data-menu='replie'] .menu .menu-texte { opacity: 0; pointer-events: none; }
-.menu-bas { padding: var(--esp-4); border-top: 1px solid var(--bordure); display: flex; flex-direction: column; gap: 2px; flex: none; }
+.menu-bas { width: 100%; padding: var(--esp-3) var(--esp-4); display: flex; flex-direction: column; gap: 2px; flex: none; }
 /* Mode test (PR 1a-2a/2b) : entrée du menu Jérôme, bandeau orange non collant en haut de la zone, liseré intérieur. Couleurs du thème seulement (--attention existe en clair et en sombre). */
 .menu-pop-mode-test[aria-checked='true'] { color: var(--attention); }
 .menu-pop-mode-test-texte { flex: 1; }
@@ -358,57 +372,29 @@ html.avec-bandeau-serveur-test .menu { top: var(--h-bandeau-serveur-test); }
 html.avec-bandeau-serveur-test { --h-bandeaux: var(--h-bandeau-serveur-test); --h-collant-page: var(--h-bandeau-serveur-test); } /* en-têtes de tableau : remis à 0 dans .zone-tableau (css/crm.css) */
 html.avec-bandeau-serveur-test :is(.af-haut, .af-focus-haut, .barre-haut) { top: var(--h-bandeau-serveur-test); }
 html.avec-bandeau-serveur-test :is(.coquille, .zone) { min-height: calc(100dvh - var(--h-bandeau-serveur-test)); }
-.menu-compte { position: relative; display: flex; align-items: center; gap: var(--esp-4); width: 100%; padding: var(--esp-2); min-height: var(--h-menu-compte); white-space: nowrap; border: 0; border-radius: var(--rayon); background: transparent; color: var(--texte); cursor: pointer; text-align: left; font: inherit; }
+.menu-compte { position: relative; display: flex; align-items: center; justify-content: center; gap: var(--esp-4); width: 100%; padding: var(--esp-2); min-height: var(--h-menu-compte); white-space: nowrap; border: 0; border-radius: var(--rayon); background: transparent; color: var(--texte); cursor: pointer; text-align: left; font: inherit; }
 .menu-compte { -webkit-tap-highlight-color: transparent; }
 .menu-compte:hover, .menu-compte[aria-expanded='true'] { background: var(--survol); }
 .compte-nom { font-weight: var(--poids-moyen); font-size: var(--fs-texte); min-width: 0; flex: 1; }
+@media (min-width: 768px) { .menu-compte .compte-nom { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); } .menu-compte .compte-chevron { display: none; } } /* colonne : le rond seul, le nom reste lu par les lecteurs d'écran */
 .compte-chevron { display: inline-flex; color: var(--texte2); transition: transform var(--transition); }
 .menu-compte[aria-expanded='true'] .compte-chevron { transform: rotate(180deg); }
 .avatar { width: 32px; height: 32px; border-radius: 50%; object-fit: cover; flex: none; border: 1px solid var(--bordure-forte); background: var(--survol); }
 .avatar-initiale { display: inline-flex; align-items: center; justify-content: center; background: var(--accent); color: var(--sur-accent); font: 700 var(--fs-texte)/1 var(--police-titre); }
-.menu-logo-client { width: 26px; height: 26px; object-fit: contain; flex: none; }
+.menu-logo-client { object-fit: contain; flex: none; }
 .page-introuvable { max-width: 560px; margin: 12vh auto; padding: 0 var(--esp-7); text-align: center; }
 .actions-introuvable { display: flex; gap: var(--esp-3); justify-content: center; flex-wrap: wrap; margin-top: var(--esp-6); }
 
-/* Info bulles (menu replié uniquement) */
-.coquille[data-menu='replie'] .menu [data-infobulle]:hover::after,
-.coquille[data-menu='replie'] .menu [data-infobulle]:focus-visible::after {
+/* Info bulles de la colonne des modules (☰ et compte) */
+.menu-colonne [data-infobulle]:hover::after,
+.menu-colonne [data-infobulle]:focus-visible::after {
   content: attr(data-infobulle);
-  position: fixed; left: var(--ib-x, 76px); top: var(--ib-y, 50%); /* fixe : le menu replié peut défiler, une info-bulle absolue serait coupée (position posée par js/os/shell.js) */
+  position: fixed; left: var(--ib-x, 76px); top: var(--ib-y, 50%); /* fixe : jamais coupée par la colonne (position posée par js/os/shell.js) */
   transform: translateY(-50%);
   padding: var(--esp-2) var(--esp-4); border-radius: var(--rayon-petit);
   background: var(--ink2); color: #fff; font-size: var(--fs-petit); font-weight: var(--poids-moyen); white-space: nowrap;
   box-shadow: var(--ombre); pointer-events: none; z-index: 60;
 }
-.coquille[data-menu='replie'] .menu { overflow: visible; }
-.coquille[data-menu='replie'] .menu-nav { overflow-x: hidden; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--bordure) transparent; overscroll-behavior: contain; } /* défile seulement si la fenêtre est plus basse que le menu */
-/* Menu replié : il ne défile pas (les info-bulles dépassent), donc il doit tenir dans la hauteur de l'écran (900 px d'un portable) même avec
-   six groupes (CRM, Projets, Veille, Automatisations, Tableau de bord, Réglages) : titres de groupe, boutons et espaces resserrés. Replié seulement ; élargi, rien ne change. */
-.coquille[data-menu='replie'] .menu-nav { padding-top: var(--esp-3); padding-bottom: var(--esp-3); }
-.coquille[data-menu='replie'] .menu-entree { height: var(--h-menu-ligne); }
-.coquille[data-menu='replie'] .menu-groupe + .menu-groupe, .coquille[data-menu='replie'] .menu-section + .menu-section { margin-top: var(--esp-2); padding-top: var(--esp-2); }
-/* Menu replié = les mêmes entrées que le menu élargi (décision de Jérôme du 02/12/2026). Les rubriques
-   titrées se suivent sans ligne (leurs titres sont cachés), sauf les familles des Achats (un trait fin). Pour que tout tienne, les lignes et espaces se resserrent selon la hauteur de la fenêtre (ci-dessous) ;
-   en dernier recours, sur une fenêtre plus basse que le menu, la liste défile (barre discrète) : le bouton du compte reste toujours en bas. */
-@media (min-width: 768px) {
-  .coquille[data-menu='replie'] .menu-section-titree + .menu-section-titree { border-top: 0; margin-top: 0; padding-top: 0; }
-}
-@media (min-width: 768px) and (max-height: 1100px) {
-  .coquille[data-menu='replie'] .menu-entree { height: var(--h-menu-ligne-serre); }
-  .coquille[data-menu='replie'] .menu-groupe + .menu-groupe, .coquille[data-menu='replie'] .menu-section + .menu-section:not(.menu-section-titree + .menu-section-titree) { margin-top: var(--esp-1); padding-top: var(--esp-1); }
-}
-/* Fenêtre de moins de 960 px de haut : le menu replié se resserre encore (plus d'espace entre les icônes, séparations de 2 px) ; s'il est encore trop haut, la liste défile. */
-@media (min-width: 768px) and (max-height: 960px) {
-  .coquille[data-menu='replie'] .menu-section { gap: 0; }
-  .coquille[data-menu='replie'] .menu-groupe + .menu-groupe, .coquille[data-menu='replie'] .menu-section + .menu-section:not(.menu-section-titree + .menu-section-titree) { margin-top: 2px; padding-top: 2px; }
-  .coquille[data-menu='replie'] .menu-nav { padding-top: var(--esp-2); padding-bottom: var(--esp-2); }
-}
-/* Menu replié : la marque (logo) et le bouton « Élargir le menu » sont l'un sous l'autre, le bouton reste visible et cliquable dans la bande de 64 px. */
-.coquille[data-menu='replie'] .menu-marque { flex-direction: column; justify-content: center; height: 64px; padding: 0; gap: 2px; }
-.coquille[data-menu='replie'] .menu-repli { width: 28px; height: 28px; }
-.coquille[data-menu='replie'] .menu-marque-nom .menu-texte { display: none; }
-.coquille[data-menu='replie'] .menu-marque-nom[data-sans-logo] { display: none; } /* espace sans logo, menu replié : pas de lien vide (invisible mais atteignable au clavier) */
-.coquille[data-menu='replie'] .compte-nom, .coquille[data-menu='replie'] .compte-chevron { display: none; }
 
 .barre-haut, .voile-menu { display: none; }
 /* Application de module (27/11/2026, js/os/shell.js : PAGES_APPLICATION) : ni menu à gauche ni barre du haut ; l'écran occupe toute la largeur avec son propre en-tête. */
@@ -433,12 +419,14 @@ html.avec-bandeau-serveur-test :is(.coquille, .zone) { min-height: calc(100dvh -
     width: min(var(--menu-elargi), 82vw); transform: translateX(-105%); box-shadow: var(--ombre); overflow: hidden; z-index: 40;
   }
   .coquille.menu-ouvert .menu { transform: none; }
-  .coquille .menu .menu-texte { opacity: 1 !important; pointer-events: auto !important; }
-  .coquille .menu .compte-nom, .coquille .menu .compte-chevron { display: inline-flex !important; }
-  .coquille .menu .menu-marque-nom { display: flex !important; } /* tiroir du téléphone : le nom est toujours montré, avec ou sans logo */
-  .coquille .menu .menu-marque-nom .menu-texte { display: inline !important; }
-  .coquille .menu [data-infobulle]:hover::after { display: none; }
-  .menu-repli, .menu-poignee { display: none; }
+  /* Tiroir : tous les modules à la suite (comme avant), sans la colonne ; le compte en bas. */
+  .menu { flex-direction: column; }
+  .menu-colonne { display: contents; }
+  .menu-bas { order: 1; border-top: 1px solid var(--bordure); }
+  .menu-compte { justify-content: flex-start; }
+  .menu-groupe:not(.montre) { display: flex; }
+  .menu [data-infobulle]:hover::after { display: none; }
+  .menu-repli, .menu-modules, .menu-titre-module, .menu .bouton-plus, .menu-poignee { display: none; }
   .coquille[data-menu='elargi'] .menu-nav { margin-right: 0; }
   .voile-menu { position: fixed; inset: 0; z-index: 35; background: var(--voile); }
   .coquille.menu-ouvert .voile-menu { display: block; }
@@ -788,19 +776,13 @@ html.avec-bandeau-serveur-test :is(.coquille, .zone) { min-height: calc(100dvh -
   border-bottom: 1px solid var(--bordure);
 }
 .recherche-globale { flex: 0 1 460px; }
-.bouton-plus {
-  display: inline-grid; place-items: center; width: 40px; height: 40px; border: 0; border-radius: 50%; cursor: pointer;
-  background: var(--accent); color: var(--sur-accent); transition: transform var(--transition), background var(--transition);
-}
-.bouton-plus:hover { background: var(--accent-survol); transform: scale(1.06); }
 .bouton-plus-mobile, .bouton-recherche-mobile { display: none; }
 @media (max-width: 767px) {
   .barre-outils { display: none; padding: var(--esp-3) var(--esp-5); height: auto; }
   .coquille.recherche-ouverte .barre-outils { display: flex; }
-  .barre-outils .bouton-plus { display: none; }
   .recherche-globale { flex: 1; }
   .bouton-plus-mobile, .bouton-recherche-mobile { display: inline-grid; }
-  .bouton-plus-mobile { width: 36px; height: 36px; }
+  .bouton-plus-mobile { place-items: center; width: 36px; height: 36px; border: 0; border-radius: 50%; background: var(--accent); color: var(--sur-accent); cursor: pointer; }
 }
 /* Éditeur de devis (`outils-defilent`, classe posée par activer() dans shell.js) : les hauteurs « plein écran » ne retirent pas la barre de recherche. */
 /* Hors Accueil, Personnes, Organisations, Affaires et Projets : ni recherche ni « + » en haut (classe posée par activer() dans shell.js ; après les règles ci-dessus pour l'emporter). */
@@ -1341,12 +1323,11 @@ body.page-espace { background: #241b2e; color: #fff; }
 }
 
 /* ---------------------------------------------------------------- recherche globale (H5, décisions du 05/12/2026) : barre centrée, liste déroulante, page « Résultats » */
-/* Ordinateur : le champ est centré (560 px au plus), le « + » reste à droite (dessin validé page 6). Le téléphone garde ses règles d'avant (barre repliée, bouton loupe). */
+/* Ordinateur : le champ est centré (560 px au plus), le « + » est devenu « + Nouveau », en haut du menu (23/12/2026). Le téléphone garde ses règles d'avant (barre repliée, bouton loupe). */
 @media (min-width: 768px) {
   .barre-outils { display: grid; grid-template-columns: 1fr minmax(0, 560px) 1fr; }
   .barre-outils::before { content: ''; }
   .barre-outils .recherche-globale { flex: none; width: 100%; }
-  .barre-outils .bouton-plus { justify-self: end; }
   .recherche-globale .suggestions { max-height: min(520px, 70vh); }
 }
 .suggestion-icone { display: inline-grid; place-items: center; flex: none; color: var(--texte2); }

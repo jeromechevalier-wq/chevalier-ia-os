@@ -262,6 +262,7 @@ test('22. demande venue d’une fiche chantier (Q6) : adresse nue = la demande s
 
 test('23. recherche : « q » s’écrit après la dernière frappe, à la sortie du champ et à Entrée ; un clic sur une facture juste après la frappe garde le q et s’ouvre dans le BON onglet ; un clic sur un onglet juste après la frappe n’est pas perdu', async ({ page }) => {
   await ouvrir(page);
+  await page.getByRole('button', { name: 'Masquer le menu' }).click(); // menu masqué, comme avant (il est montré au premier lancement depuis le 23/12/2026)
   await champ(page).pressSequentially('poi', { delay: 60 });
   expect(await hash(page)).toBe('#/achatsfactures/liste'); // pas encore : 0,4 s après la dernière frappe
   await expect.poll(() => hash(page)).toBe('#/achatsfactures/liste?tri=date&sens=desc&q=poi');

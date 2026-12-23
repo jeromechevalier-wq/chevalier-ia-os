@@ -6,7 +6,7 @@
 import { readFile } from 'node:fs/promises';
 import { mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { test, expect, poserDebutEtDuree, ouvrirSectionReglages, ecrireDocument, lireDocument, estTelephone, choisirDansMenuUtilisateur, attendreCalme, PROJET, FIRESTORE, URL_APP, connecterCompte } from './outils.js';
+import { test, expect, poserDebutEtDuree, ouvrirSectionReglages, ecrireDocument, lireDocument, estTelephone, choisirDansMenuUtilisateur, attendreCalme, PROJET, FIRESTORE, URL_APP, connecterCompte, montrerEntree } from './outils.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/recette-portail/', import.meta.url));
 const capturer = async (page, info, nom, { pleine = true } = {}) => { mkdirSync(DOSSIER, { recursive: true }); await page.screenshot({ path: `${DOSSIER}${nom}-${info.project.name}.png`, fullPage: pleine, animations: 'disabled' }); };
@@ -21,7 +21,7 @@ async function chargerRegles(fichier) {
   if (!r.ok) throw new Error(`Règles non chargées (${fichier}) : ${await r.text()}`);
 }
 const ouvrirMenu = async (page) => { if (estTelephone(page) && !(await page.locator('.coquille.menu-ouvert').count())) await page.getByRole('button', { name: 'Ouvrir le menu' }).click(); };
-const cliquerMenu = async (page, chemin) => { await ouvrirMenu(page); await page.locator(`.menu .menu-entree[data-chemin="${chemin}"]`).click(); };
+const cliquerMenu = async (page, chemin) => { await ouvrirMenu(page); await montrerEntree(page, chemin); await page.locator(`.menu .menu-entree[data-chemin="${chemin}"]`).click(); };
 const sansDebordement = (page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
 const sansIntrouvable = (page) => expect(page.getByRole('heading', { name: 'Page introuvable' })).toHaveCount(0);
 

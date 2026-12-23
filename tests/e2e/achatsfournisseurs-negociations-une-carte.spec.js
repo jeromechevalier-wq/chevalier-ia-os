@@ -3,7 +3,7 @@
 // Coût de la hausse récente (lu dans les carnets) : fournisseur un 200 € (100 € d'avoir demandé + 100 € à décider), deux 80 €, trois 100 €, quatre 60 €, cinq « – » (tout est fermé) ; coût depuis le 1er janvier de cette année : trois 900 €, un 150 €.
 import { fileURLToPath } from 'node:url';
 import { readFile } from 'node:fs/promises';
-import { test, expect, connecter, ecrireDocument, jour } from './outils.js';
+import { test, expect, connecter, ecrireDocument, jour, montrerEntree } from './outils.js';
 import { IBAN } from '../fixtures/achats/fournisseurs.js';
 import { poserFauxPreferences } from './_faux-preferences.js';
 import { AN, AVANT, avoirNegociation, colonneCout, coutArticle, coutFournisseur } from './_couts-hausses.js';
@@ -98,7 +98,7 @@ const bouton = (page, v) => page.locator(`.page-fournisseurs .bascule-vue[data-v
 async function ouvrir(page, route = MENU_NEG) {
   await connecter(page, undefined, { route });
   await expect(page.locator('.page-fournisseurs')).toBeVisible();
-  if (await page.locator('.coquille[data-menu="replie"]').count()) await page.getByRole('button', { name: 'Élargir le menu' }).click();
+  if (await page.locator('.coquille[data-menu="replie"]').count()) await page.getByRole('button', { name: 'Afficher le menu' }).click();
 }
 async function ouvrirKanban(page, mode, options) {
   await poserBase(page, mode, options);
@@ -119,7 +119,7 @@ test('N4-01 : le menu « Négociations » ouvre le Kanban (« Kanban » allumé)
   await poserBase(page);
   await poserFauxPreferences(page);
   await ouvrir(page, MENU_FOURN);
-  await entree(page, MENU_NEG).click();
+  await montrerEntree(page, MENU_NEG); await entree(page, MENU_NEG).click();
   await expect(page).toHaveURL(/#\/achatsfournisseurs\/liste\/negociations$/);
   await expect(bouton(page, 'kanban')).toHaveAttribute('aria-pressed', 'true');
   await expect(bouton(page, 'liste')).toHaveAttribute('aria-pressed', 'false');

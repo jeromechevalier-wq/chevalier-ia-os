@@ -5,7 +5,7 @@
 // captures/onglet-principal-seul/ (jamais commitées). Faux réseau : celui de Factures. Noms inventés ; aucun prénom, aucune vraie donnée.
 import { fileURLToPath } from 'node:url';
 import { mkdirSync } from 'node:fs';
-import { test, expect, connecter, ecrireDocument } from './outils.js';
+import { test, expect, connecter, ecrireDocument, montrerEntree } from './outils.js';
 import { FICHE, poserFauxReseau } from './_faux-reseau-factures-onglets.js';
 
 const DOSSIER = process.env.CAPTURES_ONGLET_PRINCIPAL ? `${process.env.CAPTURES_ONGLET_PRINCIPAL.replace(/\/$/, '')}/` : fileURLToPath(new URL('./captures/onglet-principal-seul/', import.meta.url));
@@ -34,6 +34,7 @@ const attendreFacture = (page) => expect(page.locator('[data-action="accepter"]'
 async function clicMenu(page, chemin) {
   const lien = entree(page, chemin);
   const href = await lien.getAttribute('href');
+  await montrerEntree(page, chemin);
   await lien.click();
   await expect.poll(() => page.evaluate(() => location.hash)).toBe(href);
   await expect(lien).toHaveAttribute('aria-current', 'page');

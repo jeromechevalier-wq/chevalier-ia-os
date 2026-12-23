@@ -3,7 +3,7 @@
 // dans captures/onglets-familles/ (1, 1bis, 2, 3, 4, 5, 6, 7, 8-clair, 8-sombre : les captures du dessin). Faux réseau : celui de Factures (_faux-reseau-factures-onglets.js) + les chantiers
 // (même forme que chantiers-onglets.spec.js). Noms inventés ; aucun prénom, aucune vraie donnée.
 import { fileURLToPath } from 'node:url';
-import { test, expect, connecter, ecrireDocument, basculerThemeParMenu, choisirDansMenuUtilisateur } from './outils.js';
+import { test, expect, connecter, ecrireDocument, basculerThemeParMenu, choisirDansMenuUtilisateur, montrerEntree } from './outils.js';
 import { FICHE, poserFauxReseau } from './_faux-reseau-factures-onglets.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/onglets-familles/', import.meta.url));
@@ -63,6 +63,7 @@ async function demarrer(page) {
 async function clicMenu(page, chemin) {
   const lien = entree(page, chemin);
   const href = await lien.getAttribute('href');
+  await montrerEntree(page, chemin);
   await lien.click();
   await expect.poll(() => hash(page)).toBe(href);
   await expect(lien).toHaveAttribute('aria-current', 'page');

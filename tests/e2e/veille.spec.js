@@ -43,9 +43,9 @@ test('Veille : contenus, filtres, liens sûrs, coût visible chez Jérôme, sour
   await page.screenshot({ path: `test-results/veille-contenus-${info.project.name}.png`, fullPage: true }); // avant d'ouvrir le menu (sur téléphone il masque l'écran)
   // Menu : UNE entrée « Veille » (allumée) ; Contenus et Sources sont des onglets de la page.
   if (estTelephone(page)) await page.getByRole('button', { name: 'Ouvrir le menu' }).click();
-  await expect(page.locator('.menu').getByRole('link', { name: 'Veille', exact: true })).toHaveAttribute('aria-current', 'page');
-  await expect(page.locator('.menu').getByRole('link', { name: 'Contenus', exact: true })).toHaveCount(0);
-  await expect(page.locator('.menu').getByRole('link', { name: 'Sources', exact: true })).toHaveCount(0);
+  await expect(page.locator('.menu-nav').getByRole('link', { name: 'Veille', exact: true })).toHaveAttribute('aria-current', 'page');
+  await expect(page.locator('.menu-nav').getByRole('link', { name: 'Contenus', exact: true, includeHidden: true })).toHaveCount(0);
+  await expect(page.locator('.menu-nav').getByRole('link', { name: 'Sources', exact: true, includeHidden: true })).toHaveCount(0);
   if (estTelephone(page)) await page.keyboard.press('Escape');
   // Compteurs (un contenu dans chaque état) et ordre : le plus récent d'abord.
   await expect(page.locator('.veille-resume')).toContainText('1 nouveau');

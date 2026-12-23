@@ -1,7 +1,7 @@
 // Écran « Factures » du module Achats (25/11/2026 ; page à vues) : le titre est le bouton « Vue ▾ », la phrase dit ce qu'on voit, « Exporter », barre commune (recherche, Filtres, Colonnes, tri),
 // puis le tableau. Chaque ligne porte la pastille des contrôles automatiques et un menu « … » (Examiner). L'ancienne page (Kanban « À valider / Acceptées / Refusées ») est retirée depuis le 23/12/2026.
 // « Examiner » (la page d'une facture, le lecteur de PDF : examiner.js, PR 8b) s'ouvre par un clic sur la ligne, ou par le menu « … ».
-// Pas de glisser-déposer : le statut d'une facture se décide sur la page Examiner. « + Facture » (bouton jaune de la barre) envoie un PDF par les actions métier (fenetres.js).
+// Pas de glisser-déposer : le statut d'une facture se décide sur la page Examiner. « + Facture » (bouton jaune de la barre) envoie un PDF par les actions métier (ajout-facture.js).
 // LECTURES : seulement par le client de la base ; ÉCRITURES (marquer comme test, rejeter…) : seulement par les actions métier (n8n garde les règles) ; la liste est relue après chaque écriture.
 // Les trois cas de l'écran : chargement, cas vide (aucune facture), cas d'erreur (lecture impossible, accès à renouveler, connexion non réglée), tous avec leur bouton.
 // Vue table (A39, règles validées le 29/11/2026) : une fiche = une table ; chaque colonne se filtre selon son type dans la fenêtre « Filtres » (un groupe par colonne,
@@ -30,8 +30,7 @@ import { creerPreferencesListe } from '../achatscommun/preferences-listes-ecran.
 import { estIdDeVuePerso } from '../achatscommun/preferences-listes.js';
 import { MOTS_ETAPE } from './affectation-mots.js';
 import { estRejetee, dateDecision, textePourcent, CHOIX_FILTRE_AVANCEMENT, CHOIX_FILTRE_CONTROLES, CRITERES_TRI, CRITERES_VIDES, LIBELLE_STATUT, MOT_REJETEE, COLONNES_AVANCEMENT_FILTRE, SANS_FOURNISSEUR, STATUTS, colonneFiltree, dateFr, dateHeureFr, dateJourFichier, eurosFacture, filtrer, lireTri, nomChantier, nomFournisseurAffiche, titreNomFournisseur, nomFiltreFournisseur, nombreFiltres, retirerCritere, texteTri, OPTIONS_FILTRE_TESTS, proposerFiltreTests, trier, triApresClicColonne, valeursDeFiltre, DUREE_MESSAGE, MESSAGE_ANALYSES_NON_LUES, MESSAGE_PEUT_ETRE_ANCIENNE, MESSAGE_LISTE_INCOMPLETE, MESSAGE_ERREUR_PAR_DEFAUT, BULLES_FACTURE, lecturePasFinie, texteBandeauLimite } from './logique.js';
-import { fenetreAjout } from './fenetres.js';
-import { MESSAGE_DEJA_CONNUE } from './upload.js';
+import { ouvrirAjoutFacture, surFactureAjoutee } from './ajout-facture.js';
 import { listeACases, enListeDeroulante } from '../../os/liste-a-cases.js';
 import { groupeContient, groupeIntervalle, groupeOuiNon, amenerGroupe, entonnoirColonne } from '../../os/filtres-colonnes.js';
 import { noterFavori } from '../achatscommun/favoris-partages.js';
@@ -43,7 +42,6 @@ import { indexerIbansReconnus, indexerPointsAcquittes, reconnusValables, texteAc
 import { etiquetteTest } from '../achatscommun/essai.js';
 import { ETATS_FACTURE, MOTS_LISTE_SANS_VALIDATION, TEXTES_SANS_VALIDATION, bulleRejetee, lireInterrupteur } from '../achatscommun/sans-validation.js';
 import { pastilleSansValidation, phraseControlesDAbordListe } from './liste-sans-validation.js';
-import { modeTestAllume } from '../../os/mode-test.js';
 import { chargerIdentiteEspace } from '../achatscommun/identite-espace.js';
 import { boutonEtoile, selecteurTri, boutonFiltres, etatErreur, chargement, telechargerTexte, pastilleControles, etiquetteAvoir } from './composants.js';
 
@@ -59,11 +57,6 @@ const MESSAGE_LECTURE = 'Impossible de charger les factures. Vérifie ta connexi
 export const PHRASE_TEST_PAR_FOURNISSEUR = 'Facture d’un fournisseur de test : ce fournisseur se règle dans Réglages › Mes tests (administrateur seulement).'; // 20/12/2026 : la case a quitté la fiche du fournisseur
 export const TEXTE_CONFIRMER_TEST = 'Cette facture ne comptera plus dans les chiffres : tableau de bord, prix des articles, budget du chantier.';
 export const TEXTE_CONFIRMER_PLUS_TEST = 'Cette facture comptera de nouveau dans les chiffres : tableau de bord, prix des articles, budget du chantier.';
-export const MESSAGE_AJOUT_A_LIRE = 'Facture ajoutée : elle est dans « À valider », sa lecture arrive dans quelques minutes';
-export const MESSAGE_AJOUT_TEST = 'Facture de test ajoutée : elle est dans « À valider »';
-export const MESSAGE_AJOUT_TEST_IMPOSSIBLE = 'Facture ajoutée, mais pas marquée test : cette base ne sait pas encore le faire.';
-export const MESSAGE_LECTURE_A_COMPLETER = 'La lecture automatique est à compléter.';
-export const MESSAGE_AJOUT_TEST_A_COMPLETER = 'Facture de test ajoutée : la lecture automatique est à compléter';
 const ICONES_ETAT = { 'non-regle': 'link', reconnexion: 'triangle-alert', illisible: 'triangle-alert' };
 const CLASSE_STATUT = { a_valider: 'badge-attention', acceptee: 'badge-succes', refusee: 'badge-retard' };
 const BULLE_POURQUOI_AUCUNE = 'Aucune alerte.';
@@ -266,7 +259,7 @@ export function rendreEcran(conteneur, { vues = {}, memoire = memoireFactures } 
   const filtres = boutonFiltres({ auClic: ouvrirFiltres });
   const choixTri = selecteurTri({ options: criteresTri, valeur: tri.critere, sens: tri.sens, surChangement: (t) => changerTri({ critere: t.critere, sens: t.sens }) });
   const boutonExport = h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'exporter-factures' }, onclick: () => exporter() }, icone('download', { taille: 16 }), 'Exporter');
-  const boutonAjout = h('button', { type: 'button', class: 'bouton bouton-principal', dataset: { action: 'ajouter-facture' }, onclick: () => ajouterFacture() }, icone('plus', { taille: 16 }), 'Facture');
+  const boutonAjout = h('button', { type: 'button', class: 'bouton bouton-principal', dataset: { action: 'ajouter-facture' }, onclick: () => (occupe ? null : ouvrirAjoutFacture()) }, icone('plus', { taille: 16 }), 'Facture');
   const barre = barreListe({
     recherche: { placeholder: 'Rechercher une facture', libelleAria: 'Rechercher une facture', valeur: criteres.recherche, surSaisie: (v) => { criteres = { ...criteres, recherche: v }; rendre(); } },
     elements: { filtres: filtres.element, colonnes: prefs.bouton, vues: null, pastilles: null }, tri: choixTri.element,
@@ -596,27 +589,6 @@ export function rendreEcran(conteneur, { vues = {}, memoire = memoireFactures } 
     if (vivant) { toast(voulu ? 'Facture marquée « test »' : 'Ce n’est plus une facture de test', { duree: DUREE_MESSAGE }); refocaliser(f.id, 'menu-facture'); }
   }
 
-  /** « + Facture » : fenêtre d'envoi d'un PDF ; la facture arrive « À valider » après lecture. Le message du serveur reste dans la fenêtre si l'envoi échoue. */
-  async function ajouterFacture() {
-    if (occupe) return;
-    const r = await fenetreAjout({ actions: actionsBase(), lireFiche: (id) => donnees().lireFicheAjoutee(id), allume });
-    if (!vivant || !r?.ok) return;
-    // A64 : mode test allumé + facture NOUVELLE (jamais une facture déjà connue) : elle est marquée « test » avant la relecture de la liste.
-    let test = null; // null : pas en mode test ; true : marquée ; false : pas marquée (base qui ne sait pas le faire, refus)
-    if (!r.resultat.dejaConnue && modeTestAllume() && r.resultat.factureId) {
-      try { await donnees().marquerTest(r.resultat.factureId, true); test = true; } catch (e) { console.warn('Facture de test : marquage impossible', e?.code ?? e?.message); test = false; }
-    }
-    // Nouveau scan d'une facture « à valider » déjà connue : succès distinct (lecture mise à jour) ; la liste est rechargée dans les deux cas.
-    // La lecture automatique ratée reste dite, même pour une facture de test.
-    const message = r.resultat.dejaConnue ? MESSAGE_DEJA_CONNUE
-      : r.resultat.lectureEnAttente && test === null ? (allume ? TEXTES_SANS_VALIDATION.ajouteeALire : MESSAGE_AJOUT_A_LIRE)
-      : test === true ? (r.resultat.lectureReussie ? (allume ? TEXTES_SANS_VALIDATION.ajouteeTest : MESSAGE_AJOUT_TEST) : MESSAGE_AJOUT_TEST_A_COMPLETER)
-        : test === false ? (r.resultat.lectureReussie ? MESSAGE_AJOUT_TEST_IMPOSSIBLE : `${MESSAGE_AJOUT_TEST_IMPOSSIBLE} ${MESSAGE_LECTURE_A_COMPLETER}`)
-          : r.resultat.lectureReussie ? (allume ? TEXTES_SANS_VALIDATION.ajoutee : 'Facture ajoutée : elle est dans « À valider »') : 'Facture ajoutée : la lecture automatique est à compléter';
-    toast(message, { duree: DUREE_MESSAGE });
-    await charger(true);
-  }
-
   function exporter() {
     if (dernier.affiches.length === 0) return;
     telechargerTexte(nomFichierExport(dateJourFichier()), facturesCsv(dernier.affiches, { allume }));
@@ -641,5 +613,6 @@ export function rendreEcran(conteneur, { vues = {}, memoire = memoireFactures } 
   void verifier(false, !!instantane?.valeur);
   // Spec 10 (C7) : « Annuler » d'un rejet a remis une facture en place : la liste affichée se relit sans rond (la ligne revient).
   const sansRemise = surFactureRemise(() => { if (vivant && etatAcces === 'connecte') void charger(true, true); });
-  return () => { vivant = false; if (minuterieAdresse !== null) { clearTimeout(minuterieAdresse); minuterieAdresse = null; } sansRemise(); arreterFavoris(); prefs.arreter(); };
+  const sansAjout = surFactureAjoutee(() => { if (vivant && etatAcces === 'connecte') void charger(true); }); // « + Facture » d'ici, ou « + Nouveau » du menu
+  return () => { vivant = false; sansAjout(); if (minuterieAdresse !== null) { clearTimeout(minuterieAdresse); minuterieAdresse = null; } sansRemise(); arreterFavoris(); prefs.arreter(); };
 }

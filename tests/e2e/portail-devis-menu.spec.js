@@ -3,7 +3,7 @@
 // Le nom d'un test commence par le numéro du critère (E1 à E6). Exemples chiffrés : 100 €.
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { test, expect, connecter, ecrireDocument, lireDocument, estTelephone, attendreCalme, JEROME, PROJET, FIRESTORE, URL_APP, connecterCompte } from './outils.js';
+import { test, expect, connecter, ecrireDocument, lireDocument, estTelephone, attendreCalme, JEROME, PROJET, FIRESTORE, URL_APP, connecterCompte, montrerEntree } from './outils.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/portail-menu/', import.meta.url));
 const capturer = (page, info, nom) => page.screenshot({ path: `${DOSSIER}${nom}-${info.project.name}.png`, fullPage: true, animations: 'disabled' });
@@ -37,7 +37,7 @@ async function jeu(base = '') {
 }
 const ouvrirMenu = async (page) => { if (estTelephone(page) && !(await page.locator('.coquille.menu-ouvert').count())) await page.getByRole('button', { name: 'Ouvrir le menu' }).click(); };
 const entreesMenu = (page) => page.locator('.menu .menu-entree').allInnerTexts().then((t) => t.map((x) => x.trim()));
-const cliquerMenu = async (page, chemin) => { await ouvrirMenu(page); await page.locator(`.menu .menu-entree[data-chemin="${chemin}"]`).click(); };
+const cliquerMenu = async (page, chemin) => { await ouvrirMenu(page); await montrerEntree(page, chemin); await page.locator(`.menu .menu-entree[data-chemin="${chemin}"]`).click(); };
 
 test.describe('chez Jérôme', () => {
   test('E1 le menu du portail montre cinq entrées visibles + « Espace complet » ; chacune ouvre son écran DANS le portail', async ({ page }, info) => {

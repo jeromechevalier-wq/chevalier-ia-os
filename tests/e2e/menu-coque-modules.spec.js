@@ -3,7 +3,7 @@
 // Les tests 3, 5 et 6 se connectent comme l'assistant (non administrateur) : l'écran Automatisations n'appelle pas la fonction serveur des clients.
 // Cas vide : un module sans donnée garde ses onglets (ici Veille et À valider, vides). Cas d'erreur : une adresse hors du module n'allume aucune entrée à tort (test 5).
 import { mkdir } from 'node:fs/promises';
-import { test, expect, connecter, estTelephone, JEROME, CHARLES } from './outils.js';
+import { test, expect, connecter, estTelephone, JEROME, CHARLES, montrerEntree } from './outils.js';
 
 test.describe.configure({ mode: 'parallel' });
 
@@ -15,7 +15,7 @@ async function capture(page, nom) {
 const aller = (page, hash) => page.evaluate((h) => { location.hash = h; }, hash);
 const ouvrirMenu = async (page) => {
   if (estTelephone(page)) { if (!(await page.locator('.coquille.menu-ouvert').count())) await page.getByRole('button', { name: 'Ouvrir le menu' }).click(); return; }
-  const elargir = page.getByRole('button', { name: 'Élargir le menu' });
+  const elargir = page.getByRole('button', { name: 'Afficher le menu' });
   if (await elargir.count()) await elargir.click();
 };
 const onglets = (page, nom) => page.getByRole('navigation', { name: nom }).locator('.onglet');
@@ -24,7 +24,7 @@ test('1 le menu a une seule entrée par module (Veille, Automatisations, Mainten
   await connecter(page, JEROME);
   await ouvrirMenu(page);
   await expect(page.locator('.menu .menu-entree')).toHaveText(['Accueil', 'Personnes', 'Organisations', 'Affaires', 'Projets', 'Paiements', 'Devis', 'Relances', 'Statistiques', 'Veille', 'Réseaux sociaux', 'Rendez-vous', 'Automatisations', 'Tableau de bord', 'Maintenance', 'En cours', 'Toutes', 'Historique', 'Prix en hausse', 'Négociations', 'Liste', 'À rapprocher', 'Fournisseurs', 'Chantiers', 'Tableau de bord des achats', 'Console']);
-  for (const ecran of ['Contenus', 'Sources', 'À valider', 'Général', 'Technique']) await expect(page.locator('.menu').getByRole('link', { name: ecran, exact: true })).toHaveCount(0);   // idem : « Historique » est une entrée du menu Achats (H2)
+  for (const ecran of ['Contenus', 'Sources', 'À valider', 'Général', 'Technique']) await expect(page.locator('.menu-nav').getByRole('link', { name: ecran, exact: true, includeHidden: true })).toHaveCount(0);   // idem : « Historique » est une entrée du menu Achats (H2)
   await expect(page.locator('.menu .menu-entree[data-chemin="veille/contenus"]')).toHaveText('Veille');
   await expect(page.locator('.menu .menu-entree[data-chemin="automatisations/historique"]')).toHaveText('Automatisations');
   await expect(page.locator('.menu .menu-entree[data-chemin="tableaudebord/general"]')).toHaveText('Maintenance');
@@ -138,7 +138,7 @@ test('7 téléphone : Échap referme le tiroir du menu (il ne recouvre plus la p
   await page.screenshot({ path: 'e2e/captures/menu-telephone/7-page-apres-navigation-telephone.png', animations: 'disabled' });
   // toucher une entrée du menu referme le tiroir
   await page.getByRole('button', { name: 'Ouvrir le menu' }).click();
-  await page.locator('.menu .menu-entree[data-chemin="veille/contenus"]').click();
+  await montrerEntree(page, 'veille/contenus'); await page.locator('.menu .menu-entree[data-chemin="veille/contenus"]').click();
   await expect(page).toHaveURL(/#\/veille\/contenus$/);
   await expect(page.locator('.coquille.menu-ouvert')).toHaveCount(0);
 });

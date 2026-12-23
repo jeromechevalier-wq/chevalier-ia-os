@@ -8,7 +8,7 @@
 //  C8 lien profond : la page rechargée sur l'adresse d'un écran l'ouvre.
 //  R  la page Réglages d'un module attend son fichier d'écrans puis range les sections dans l'ordre du registre (le même qu'au second passage, sans attente).
 //  P  le « + » de la barre du haut fait venir les écrans du module avant d'agir.
-import { test, expect, connecter, creerPersonne, creerAffaire, ecrireDocument, lireDocument, attendreCalme, JEROME } from './outils.js';
+import { test, expect, connecter, creerPersonne, creerAffaire, ecrireDocument, lireDocument, attendreCalme, JEROME, montrerEntree } from './outils.js';
 
 
 const MODULES = ['crm', 'projets', 'devis', 'veille', 'reseauxsociaux', 'rdv', 'automatisations', 'pilotage', 'tableaudebord', 'mcp', 'console', 'achatsfournisseurs', 'achatschantiers', 'achatsarticles', 'achatsfactures', 'tableauachats'];
@@ -69,7 +69,8 @@ test('C6 un fichier d’écrans qui ne se charge pas : message et « Réessayer 
   await expect(attente(page)).toHaveCount(0); // plus de rond qui tourne sans fin
   await expect(page.locator('.coquille')).toBeVisible(); // jamais de page blanche : le menu est là
   // Le menu et les autres écrans restent utilisables.
-  await page.locator('.menu').getByRole('link', { name: 'Personnes', exact: true }).click();
+  await montrerEntree(page, 'crm/personnes');
+  await page.locator('.menu-nav').getByRole('link', { name: 'Personnes', exact: true }).click();
   await expect(page.locator('.tableau-personnes')).toContainText('Camille Exemple');
   await expect(echec(page)).toHaveCount(0);
   // Le fichier revient : « Réessayer » (qui recharge la page, à la même adresse) ouvre l'écran.
@@ -191,7 +192,8 @@ test('M un écran qui plante pendant son montage différé : le message d’éch
   await expect(echec(page).locator('p')).toHaveText('Cet écran n’a pas pu se charger.');
   await expect(echec(page).getByRole('button', { name: 'Réessayer' })).toBeVisible();
   await expect(attente(page)).toHaveCount(0);
-  await page.locator('.menu').getByRole('link', { name: 'Personnes', exact: true }).click();
+  await montrerEntree(page, 'crm/personnes');
+  await page.locator('.menu-nav').getByRole('link', { name: 'Personnes', exact: true }).click();
   await expect(page.locator('.tableau-personnes')).toContainText('Camille Exemple');
 });
 

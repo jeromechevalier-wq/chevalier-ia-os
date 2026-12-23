@@ -1,7 +1,7 @@
 // A14 (07/12/2026) : la fiche de l'article du fournisseur (« Résumé et détails », courbe, factures) et l'article jamais rapproché ouvert en onglet. Un test par critère (le nom commence par son numéro),
 // ordinateur seulement. Faux réseau : celui des Articles (_faux-base-articles.js). Données inventées. Captures dans captures/articles-fiche-fournisseur/ (non commitées).
 import { fileURLToPath } from 'node:url';
-import { test, expect, connecter, ecrireDocument } from './outils.js';
+import { test, expect, connecter, ecrireDocument, montrerEntree } from './outils.js';
 import { https, FICHE, DONNEES, installerFausseBase } from './_faux-base-articles.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/articles-fiche-fournisseur/', import.meta.url));
@@ -153,7 +153,7 @@ test('9 un article jamais rapproché ouvre un onglet, sans fenêtre ; la liste g
   expect(await hash(page)).toBe('#/achatsarticles/seul/a7');
   await expect(page.locator('.dialogue-association')).toHaveCount(0);
   await expect(page.locator(`${BARRE} [role="tab"]`)).toHaveCount(1);
-  await page.locator('.menu a.menu-entree[data-chemin="achatsarticles/liste"]').click();
+  await montrerEntree(page, 'achatsarticles/liste'); await page.locator('.menu a.menu-entree[data-chemin="achatsarticles/liste"]').click();
   await expect(recherche).toHaveValue('pointe');
   await page.reload();
   await page.evaluate(() => { location.hash = '#/achatsarticles/seul/a7'; });
@@ -195,7 +195,7 @@ test('12 refus : la ligne et « Autoriser l’IA à le reproposer » ; un seul a
   await l.locator('[data-action="oublier-refus"]').click();
   await expect(l).toHaveCount(0);
   expect(await page.evaluate(() => window.__appels.filter((a) => a.action === 'oublier_refus_suggestion').length)).toBe(1);
-  await page.locator('.menu a.menu-entree[data-chemin="achatsarticles/liste"]').click();
+  await montrerEntree(page, 'achatsarticles/liste'); await page.locator('.menu a.menu-entree[data-chemin="achatsarticles/liste"]').click();
   await expect(ligne(page, 'a7')).toBeVisible();
   await expect(ligne(page, 'a7').locator('.pastille-refus')).toHaveCount(0);
 });
@@ -228,7 +228,7 @@ test('13 une facture s’ouvre en sous-onglet du même onglet ; la case cochée 
   await expect(page.locator(`${BARRE} [role="tab"]`)).toHaveCount(1);
   await expect(page.locator(`${SOUS} [role="tab"]:visible`)).toHaveCount(2);
   await capture(page, '13-facture-sous-onglet', 500);
-  await page.locator('.menu a.menu-entree[data-chemin="achatsarticles/liste"]').click();
+  await montrerEntree(page, 'achatsarticles/liste'); await page.locator('.menu a.menu-entree[data-chemin="achatsarticles/liste"]').click();
   await ligne(page, 'a7').locator('input[type="checkbox"]').check();
   await page.locator('[data-action="sans-equivalent"]').click();
   await page.locator(`${BARRE} [role="tab"]`).first().click();
@@ -256,7 +256,7 @@ test('9 (suite) depuis la liste (négociation en cours sur l’article), un arti
   await attendre(page, SEUL);
   expect(await hash(page)).toBe('#/achatsarticles/seul/a7');
   await expect(page.locator('.dialogue-association')).toHaveCount(0);
-  await page.locator('.menu a.menu-entree[data-chemin="achatsarticles/liste"]').click();
+  await montrerEntree(page, 'achatsarticles/liste'); await page.locator('.menu a.menu-entree[data-chemin="achatsarticles/liste"]').click();
   await expect(page.getByRole('heading', { name: 'Articles', level: 1 })).toBeVisible();
 });
 
