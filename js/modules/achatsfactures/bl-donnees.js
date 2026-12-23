@@ -12,10 +12,14 @@ export const COLONNES_BL_RECU = ['bl_recu_id', 'nom_fichier', 'type_mime', 'fich
 
 const valeur = (x) => (typeof x === 'function' ? x() : x);
 
-/** @param {{ client: object | (() => object), actions: object | (() => object) }} dep */
-export function creerDonneesBl({ client, actions }) {
-  async function lireTout(vue, options) {
-    const r = await valeur(client).lire(vue, options);
+/**
+ * `clientPage` : le client de la page de la facture (page-rapide.js : appel unique, retour immédiat), pour les bons de CETTE facture seulement ; absent : `client`. Les lectures faites au clic
+ * (« Chercher… », « Voir le BL ») passent toujours par `client` : jamais une réponse gardée.
+ * @param {{ client: object | (() => object), clientPage?: object | (() => object), actions: object | (() => object) }} dep
+ */
+export function creerDonneesBl({ client, clientPage = client, actions }) {
+  async function lireTout(vue, options, source = client) {
+    const r = await valeur(source).lire(vue, options);
     if (r.tronque) throw new Error(r.message || 'lecture coupée');
     return r.lignes ?? [];
   }
@@ -24,8 +28,8 @@ export function creerDonneesBl({ client, actions }) {
     const filtres = [['facture_id', 'eq', factureId]];
     try {
       const [compte, rangees] = await Promise.all([
-        lireTout(VUE_COMPTE_BL, { colonnes: COLONNES_COMPTE_BL, filtres, tri: ['facture_id'] }),
-        lireTout(VUE_RAPPROCHEMENT, { colonnes: COLONNES_RAPPROCHEMENT, filtres, tri: ['bon_numero'] }),
+        lireTout(VUE_COMPTE_BL, { colonnes: COLONNES_COMPTE_BL, filtres, tri: ['facture_id'] }, clientPage),
+        lireTout(VUE_RAPPROCHEMENT, { colonnes: COLONNES_RAPPROCHEMENT, filtres, tri: ['bon_numero'] }, clientPage),
       ]);
       return { absente: false, compte: compte[0] ?? null, rangees };
     } catch (err) {
