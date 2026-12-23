@@ -18,7 +18,8 @@ import { LIMITE_HISTORIQUE } from './pastilles.js';
 import { factureAffichee, VUE_ETAT, COLONNES_ETAT, VUE_LIGNES_DETAIL, COLONNES_LIGNES_DETAIL, VUE_HISTORIQUE, COLONNES_HISTORIQUE, VUE_VIGUEUR, COLONNES_VIGUEUR, VUE_DOUBLONS, COLONNES_DOUBLONS,
   TRI_HISTORIQUE_FACTURE as TRI_CORRECTIONS } from './corrections-donnees.js';
 import { VUE_HISTORIQUE_FACTURE, VUE_HISTORIQUE_TOTAL, COLONNES_HISTORIQUE_FACTURE, COLONNES_HISTORIQUE_TOTAL, TRI_HISTORIQUE_FACTURE } from './historique-facture-logique.js';
-import { VUE_ENDROITS, VUE_LIGNES as VUE_LIGNES_AFFECTEES, COLONNES_ENDROITS, COLONNES_LIGNES_AFFECTEES, TRI_ENDROITS, TRI_LIGNES_AFFECTEES, VUE_PROPOSITIONS, COLONNES_PROPOSITIONS, TRI_PROPOSITIONS } from './affectation-donnees.js';
+import { VUE_ENDROITS, VUE_LIGNES as VUE_LIGNES_AFFECTEES, COLONNES_ENDROITS, COLONNES_LIGNES_AFFECTEES, TRI_ENDROITS, TRI_LIGNES_AFFECTEES, VUE_PROPOSITIONS, COLONNES_PROPOSITIONS, TRI_PROPOSITIONS,
+  VUE_PROPOSITION_FACTURE, COLONNES_PROPOSITION_FACTURE, TRI_PROPOSITION_FACTURE } from './affectation-donnees.js';
 import { LECTURES_NOMS_COURTS, FILTRES_NOMS_COURTS } from '../achatscommun/noms-courts.js';
 import { enDepassement } from '../achatscommun/contestations.js';
 import { VUE_LIGNES_PRIX_REFERENCE, COLONNES_LIGNES_PRIX_REFERENCE, VUE_CONTESTATIONS as VUE_SUIVIS_CORRECTION } from '../achatscommun/contestations-donnees.js';
@@ -143,6 +144,7 @@ export function etapeSuivante(factureId, resultats) {
   ajouter('affectation_endroits', VUE_ENDROITS, { colonnes: COLONNES_ENDROITS, filtres: [['facture_id', 'eq', fid]], tri: TRI_ENDROITS });
   ajouter('affectation_lignes', VUE_LIGNES_AFFECTEES, { colonnes: COLONNES_LIGNES_AFFECTEES, filtres: parFacture, tri: TRI_LIGNES_AFFECTEES });
   ajouter('affectation_propositions', VUE_PROPOSITIONS, { colonnes: COLONNES_PROPOSITIONS, filtres: parFacture, tri: TRI_PROPOSITIONS }); // AF5a (136) : le chantier lu sur chaque bon
+  ajouter('affectation_proposition_facture', VUE_PROPOSITION_FACTURE, { colonnes: COLONNES_PROPOSITION_FACTURE, filtres: parFacture, tri: TRI_PROPOSITION_FACTURE }); // 166 : le chantier lu en tête d'une facture sans bon
   ajouter('depassements', VUE_LIGNES_PRIX_REFERENCE, { colonnes: COLONNES_LIGNES_PRIX_REFERENCE, filtres: parFacture, tri: ['position', 'ligne_id'] });
   const parOrigine = [['facture_origine_id', 'eq', String(fid)]];
   ajouter('discussions_facture', VUE_DISCUSSIONS, { colonnes: COLONNES_DISCUSSIONS, filtres: parOrigine, tri: ['decision_id'] });

@@ -473,6 +473,26 @@ describe('AF5a le chantier lu sur le bon, proposé', async () => {
     }
   });
 
+  test('TF-12 (166) le chantier lu en tête d’une facture sans bon : lu avec l’affectation ; vue absente ou panne : rien, SANS erreur ; les textes', async () => {
+    const { luSurLaFacture, VUE_PROPOSITION_FACTURE } = await import('../js/modules/achatsfactures/affectation-donnees.js');
+    const { MOTS_LU_FACTURE } = await import('../js/modules/achatsfactures/affectation-mots.js');
+    assert.deepEqual(luSurLaFacture([{ chantier_lu: ' Villa ', chantier_propose_id: A, raison: null }]), { texte: 'Villa', raison: null, chantierId: A });
+    assert.deepEqual(luSurLaFacture([{ chantier_lu: 'Villa', chantier_propose_id: null, raison: 'ambigu' }]), { texte: 'Villa', raison: 'ambigu', chantierId: null });
+    for (const vide of [null, [], [{ chantier_lu: ' ' }], [{ chantier_lu: null, chantier_propose_id: A }]]) assert.equal(luSurLaFacture(vide), null);
+    assert.deepEqual([null, 'inconnu', 'ambigu', 'ferme', 'depot', 'autre'].map((r) => MOTS_LU_FACTURE.lu('V', r).replace('Lu sur la facture : « V »', '')),
+      ['', ' (aucun chantier de ce nom)', ' (plusieurs chantiers de ce nom)', ' (chantier fermé)', ' (pas un chantier)', '']);
+    const rangee = { chantier_lu: 'Villa', chantier_propose_id: A };
+    const client = (e = null) => ({ lire: async (t) => { if (t === VUE_PROPOSITION_FACTURE && e) throw e; return { lignes: t === VUE_PROPOSITION_FACTURE ? [rangee] : [], tronque: false }; } });
+    assert.deepEqual((await creerDonneesAffectation({ client: client(), actions: {} }).lireAffectation('f1')).propositionFacture, [rangee]);
+    const avertir = console.warn; console.warn = () => {};
+    try {
+      for (const e of [Object.assign(new Error('inconnue'), { statut: 404, codeServeur: 'relation_inconnue' }), new Error('panne')]) {
+        const r = await creerDonneesAffectation({ client: client(e), actions: {} }).lireAffectation('f1');
+        assert.deepEqual([r.absente, r.propositionFacture], [false, []]);
+      }
+    } finally { console.warn = avertir; }
+  });
+
   test('NF-12 la table des Réglages : la vue par fournisseur ; absente ou fermée : l’ancienne ; les deux absentes : pas de section ; une panne reste une panne, jamais un repli', async () => {
     const essai = async (reponses) => {
       const appels = [];

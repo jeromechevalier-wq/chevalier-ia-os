@@ -9,6 +9,9 @@ do $$
 begin
   if to_regclass('public.affectations_achats') is not null then
     drop trigger if exists zz_noms_chantiers_lus_retenir on public.affectations_achats;
+    -- 166 (« Toute la facture ») : ses déclencheurs aussi, sinon choisir un chantier serait REFUSÉ si scripts/166-revenir.sql n'a pas été joué avant (`porte` n'écrit plus la table).
+    drop trigger if exists zz_noms_chantiers_lus_retenir_facture on public.affectations_achats;
+    drop trigger if exists zz_noms_chantiers_lus_retenir_facture on public.factures_identite;
   end if;
   if to_regclass('public.v_chantiers_lus_bons') is not null then revoke all on public.v_chantiers_lus_bons from porte, robot_reflets, indicateurs; end if;
   if to_regclass('public.v_noms_chantiers_lus') is not null then revoke all on public.v_noms_chantiers_lus from porte, robot_reflets, indicateurs; end if;
