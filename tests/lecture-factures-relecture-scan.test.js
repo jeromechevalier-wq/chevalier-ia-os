@@ -204,11 +204,21 @@ describe('RS-5, RS-6, RS-10 à RS-12 : ce qui est gardé, ce qui est remplacé',
     assert.deepEqual(w.ecritures.remplacements[0].lignes.map((l) => [l.quantite, l.prix_unitaire_ht, l.montant_ht]), [[2, 50, 100], [5, 4, 20], [null, null, 10]]);
     const { ajout } = w.ecritures.scans[0];
     assert.deepEqual([ajout.regle_fournisseur, ajout.relecture.lecture, ajout.relecture.scan, Object.hasOwn(ajout, 'lecture')], [REGLE.id, 'ia_regle', SCAN, false]);
+    assert.deepEqual([ajout.relecture.lignes_remplacees_par_ia, ajout.relecture.lignes_remplacees, ajout.relecture.bons_par_code], [{ avant: 3, apres: 3 }, undefined, undefined], 'jamais dit « lu par le code »');
     const { avant, apres, qui } = w.ecritures.fiches[0];
     assert.deepEqual([qui, apres.lance_par, apres.demandee_par_ou, apres.version_regles, apres.regle_fournisseur, apres.relecture_par, apres.resultat], [JEROME, JEROME, 'lot', VERSION, REGLE.id, 'ia_regle', 'lignes_remplacees']);
     assert.deepEqual([avant.lignes.length, avant.scan_id, apres.lignes.length, apres.scan_id, apres.lecture_du_jour.lignes.length], [3, SCAN, 3, SCAN_NEUF, 3]);
     assert.equal(w.ecritures.relier.length, 1);
     assert.equal(w.ecritures.reperes.length, 0, 'les cadres jaunes ne sont pas posés ici');
+  });
+  test('RS-6 des bons complétés par la relecture de l\'IA ne sont jamais dits « lus par le code » (les cadres des bons s\'y fient)', () => {
+    const ligne = range(1, 'X', 130, { quantite: 1, prix_unitaire_ht: 130 });
+    const trace = (lecture, ancienne = {}, bons = [{ numero: 'B1', lignes: [1] }]) => deciderRelecture({ etat: { statut: 'a_valider', cles_a_jour: true }, affiche: { id: SCAN, ...AFFICHE({}, ancienne) }, rangees: [ligne],
+      repere: { le: 'L', scan: SCAN, ...(lecture ? { lecture } : {}) }, document: { scan: { ...AFFICHE(), extraction: { fournisseur: { siren: SIREN }, bons, regle_fournisseur: REGLE.id } }, lignes: [ligne] } }).ajout?.relecture;
+    assert.equal(trace('ia_regle').lecture, 'ia_regle');
+    assert.equal(trace('ia_regle').bons_par_code, undefined);
+    assert.equal(trace('ia_regle', { relecture: { bons_par_code: true } }).bons_par_code, undefined);
+    assert.equal(trace(null).bons_par_code, true, 'par le code : comme avant');
   });
   test('RS-10 en-tête relu différent du scan AFFICHÉ (un centime, un chiffre du numéro, la date, la TVA absente) : gardée, rien d\'écrit, coût noté', async () => {
     for (const [plus, raison] of [[{ montant_ttc: 156.01 }, 'totaux_differents'], [{ montant_ht: 129.99 }, 'totaux_differents'], [{ montant_tva: null }, 'totaux_differents'], [{ date_facture: '2026-06-29' }, 'totaux_differents'], [{ numero: '9000000007' }, 'numero_different']]) {

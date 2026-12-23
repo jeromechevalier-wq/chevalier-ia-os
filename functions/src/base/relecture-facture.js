@@ -273,7 +273,9 @@ export const QUOI_FICHE = 'relue par le code';
 function traceDeRelecture(ancienne, nouvelle, repere) {
   const r = ancienne?.relecture;
   const remplacees = Boolean(r?.lignes_remplacees);
-  const bons = (Array.isArray(nouvelle?.bons) && nouvelle.bons.length > 0) || remplacees || r?.bons_par_code === true;
+  const bonsPoses = Array.isArray(nouvelle?.bons) && nouvelle.bons.length > 0;
+  // C3d : des bons posés par la relecture de l'IA (`ia_regle`) ne sont jamais dits « du code » (les cadres des bons s'y fient, reperes.js).
+  const bons = bonsPoses ? repere?.lecture !== 'ia_regle' : remplacees || r?.bons_par_code === true;
   return { ...repere, ...(bons ? { bons_par_code: true } : {}), ...(remplacees || r?.lignes_par_code === true ? { lignes_par_code: true } : {}) };
 }
 
@@ -486,7 +488,9 @@ export function deciderRelecture({ etat, affiche, rangees, document, repere, det
   // Une personne regarde : la lecture du jour ne dit plus la même chose qu'une ligne gardée (mélange écrit), ou seules des positions touchées ont changé (rien n'est remplacé).
   if ((gardees.length && lignesGardees.some((g) => g.differe.length)) || seulesTouchees) signalements.push('a_reprendre_a_la_main');
   const repereType = typeChange ? { type_change: true, type_avant: typeAffiche, type_apres: typeLu } : {};
-  const repereComplet = { ...repere, lecture: repere.lecture ?? 'code', ...repereType, ...(remplacer ? { lignes_remplacees: { avant: rangees.length, apres: lignes.length } } : {}),
+  // C3d : « lignes_remplacees » veut dire « lignes et bons lus PAR LE CODE » pour les cadres des bons (reperes.js) et l'écran : la relecture par l'IA a son propre mot, elle ne se fait jamais passer pour du code.
+  const motRemplacees = repere.lecture === 'ia_regle' ? 'lignes_remplacees_par_ia' : 'lignes_remplacees';
+  const repereComplet = { ...repere, lecture: repere.lecture ?? 'code', ...repereType, ...(remplacer ? { [motRemplacees]: { avant: rangees.length, apres: lignes.length } } : {}),
     ...(gardees.length ? { lignes_gardees: gardees.map((g) => ({ position: g.position, raison: g.raison })) } : {}) };
   // Seules des positions touchées diffèrent ET les montants ne collent plus : les relevés rangés par position ne se posent pas (ils se poseraient sur la mauvaise ligne).
   const sansReleves = seulesTouchees && !positionsCollent(lignes, rangees);
