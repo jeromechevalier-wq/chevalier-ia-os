@@ -28,7 +28,8 @@ test('chaque réglage seul fait l’aller-retour exact, dans la vue « Tous » p
       etat(neg, { fournisseurs: ['Fournisseur de test A', 'Autre & Cie'] }),
       etat(neg, { iban: 'FR76 3000' }),
       etat(neg, { facturesDe: '3', facturesA: '12' }),
-      etat(neg, { surcoutDe: '100,5', surcoutA: '2000' }),
+      etat(neg, { coutDe: '100,5', coutA: '2000' }),
+      etat(neg, { recentDe: '100', recentA: '2000' }),
       etat(neg, { periodeDe: '2026-01-01', periodeA: '2026-06-30' }),
       etat(neg, { periodeToutes: true }),
       etat(neg, { recherche: 'ciment' }),
@@ -41,7 +42,7 @@ test('chaque réglage seul fait l’aller-retour exact, dans la vue « Tous » p
       assert.equal(lu.reconnus, true, r);
       assert.equal(lu.ignores.length, 0, r);
       assert.equal(requeteDeEtat(lu.etat, neg), r, `stable : ${r}`);
-      const attendu = { ...e.criteres, statuts: STATUTS_FOURNISSEUR.filter((s) => e.criteres.statuts.includes(s)), facturesDe: lu.etat.criteres.facturesDe, facturesA: lu.etat.criteres.facturesA, surcoutDe: lu.etat.criteres.surcoutDe, surcoutA: lu.etat.criteres.surcoutA };
+      const attendu = { ...e.criteres, statuts: STATUTS_FOURNISSEUR.filter((s) => e.criteres.statuts.includes(s)), facturesDe: lu.etat.criteres.facturesDe, facturesA: lu.etat.criteres.facturesA, coutDe: lu.etat.criteres.coutDe, coutA: lu.etat.criteres.coutA };
       assert.deepEqual(lu.etat.criteres, attendu, r);
       assert.deepEqual(lu.etat.tri, e.tri, r);
     }
@@ -51,9 +52,9 @@ test('chaque réglage seul fait l’aller-retour exact, dans la vue « Tous » p
 test('un état non standard écrit toujours tri et sens ; les montants se lisent comme les filtres de l’écran (virgule, espaces)', () => {
   assert.equal(requeteDeEtat(etat(false, { iban: 'FR76' }), false), 'tri=defaut&sens=asc&iban=FR76');
   assert.equal(requeteDeEtat(etat(true, { recherche: 'ciment' }), true), 'tri=priorite&sens=desc&q=ciment');
-  const r = requeteDeEtat(etat(false, { surcoutDe: '1 000,50', facturesDe: '2' }), false);
-  assert.equal(r, 'tri=defaut&sens=asc&factures_min=2&surcout_min=1000.5');
-  assert.equal(etatDeRequete(r, false).etat.criteres.surcoutDe, '1000.5');
+  const r = requeteDeEtat(etat(false, { coutDe: '1 000,50', facturesDe: '2' }), false);
+  assert.equal(r, 'tri=defaut&sens=asc&factures_min=2&cout_min=1000.5');
+  assert.equal(etatDeRequete(r, false).etat.criteres.coutDe, '1000.5');
 });
 
 test('la vue vient du chemin, jamais de la requête ; « affichage » (Kanban ou Liste) n’existe que dans « Négociations »', () => {
@@ -69,12 +70,12 @@ test('la vue vient du chemin, jamais de la requête ; « affichage » (Kanban ou
 });
 
 test('valeurs inconnues ignorées sans erreur, valeurs valables gardées ; état toujours exploitable', () => {
-  const r = etatDeRequete('tri=zzz&sens=haut&date_du=2026-02-30&surcout_min=abc&factures_max=7&statut=inconnu&statut=termine&periode=jamais&affichage=carte&inconnu=1', true);
+  const r = etatDeRequete('tri=zzz&sens=haut&date_du=2026-02-30&cout_min=abc&factures_max=7&statut=inconnu&statut=termine&periode=jamais&affichage=carte&inconnu=1', true);
   assert.deepEqual(r.etat.tri, TRI_NEG);
   assert.equal(r.etat.criteres.facturesA, '7');
   assert.deepEqual(r.etat.criteres.statuts, ['termine']);
   assert.equal(r.etat.criteres.periodeDe, '');
-  assert.equal(r.etat.criteres.surcoutDe, '');
+  assert.equal(r.etat.criteres.coutDe, '');
   assert.equal(r.etat.criteres.periodeToutes, false);
   assert.equal(r.etat.vueNeg, 'kanban');
   assert.ok(r.ignores.length >= 5);
@@ -103,11 +104,11 @@ test('les dates choisies éteignent « Toutes les factures » (comme la fenêtre
 });
 
 test('un état écrit puis relu donne la même adresse, avec ou sans le « ? » ; les noms de paramètres sont ceux de la spec (jamais renommés)', () => {
-  const e = etat(true, { recherche: 'a & b', fournisseurs: ['X'] }, { vueNeg: 'liste', tri: { critere: 'hausse', sens: 'asc' } });
+  const e = etat(true, { recherche: 'a & b', fournisseurs: ['X'] }, { vueNeg: 'liste', tri: { critere: 'avoir', sens: 'asc' } });
   const r = requeteDeEtat(e, true);
   assert.equal(requeteDeEtat(etatDeRequete(`?${r}`, true).etat, true), r);
-  assert.deepEqual(schemaFournisseurs('tous').map((c) => c.param), ['tri', 'sens', 'statut', 'fournisseur', 'iban', 'factures_min', 'factures_max', 'surcout_min', 'surcout_max', 'date_du', 'date_au', 'periode', 'q']);
-  assert.deepEqual(schemaFournisseurs('negociations').map((c) => c.param), ['tri', 'sens', 'statut', 'fournisseur', 'iban', 'factures_min', 'factures_max', 'surcout_min', 'surcout_max', 'date_du', 'date_au', 'periode', 'affichage', 'q']);
+  assert.deepEqual(schemaFournisseurs('tous').map((c) => c.param), ['tri', 'sens', 'statut', 'fournisseur', 'iban', 'factures_min', 'factures_max', 'cout_min', 'cout_max', 'recent_min', 'recent_max', 'date_du', 'date_au', 'periode', 'q']);
+  assert.deepEqual(schemaFournisseurs('negociations').map((c) => c.param), ['tri', 'sens', 'statut', 'fournisseur', 'iban', 'factures_min', 'factures_max', 'cout_min', 'cout_max', 'recent_min', 'recent_max', 'date_du', 'date_au', 'periode', 'affichage', 'q']);
 });
 
 test('limite connue : dans « Négociations », aucun statut coché (état rare) n\'a pas d\'écriture propre : l\'adresse nue rend les statuts de la vue', () => {
@@ -119,5 +120,15 @@ test('NC1 : aucun prénom ni donnée réelle dans les fichiers de l’adresse', 
   for (const f of ['adresse-schema.js', 'adresse-etat.js']) {
     const t = readFileSync(new URL(`../js/modules/achatsfournisseurs/${f}`, import.meta.url), 'utf8');
     assert.doesNotMatch(t, /@[a-z0-9-]+\.(fr|com)/i, f); // aucune adresse e-mail ni donnée réelle
+  }
+});
+
+test('étape 5 : les anciens réglages (« surcout_min », « surcout_max », tri « surcout » ou « hausse ») sont ignorés sans erreur ; les autres réglages du lien restent', () => {
+  for (const ancien of ['surcout', 'hausse']) {
+    const r = etatDeRequete(`tri=${ancien}&sens=desc&surcout_min=100&surcout_max=500&factures_min=2`, false);
+    assert.equal(r.etat.criteres.facturesDe, '2');
+    assert.deepEqual([r.etat.criteres.coutDe, r.etat.criteres.coutA], ['', '']);
+    assert.notEqual(r.etat.tri.critere, ancien);
+    assert.ok(r.ignores.length >= 3, r.ignores.join(', '));
   }
 });

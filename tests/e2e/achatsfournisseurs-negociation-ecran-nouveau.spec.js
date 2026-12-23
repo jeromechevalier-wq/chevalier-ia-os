@@ -108,13 +108,13 @@ test('40-5 (20/12/2026) le lien de la carte ouvre l’écran Négociations de CE
   await expect(ecran).toBeHidden();
 });
 
-test('NG-3 les deux cases (textes du 22/12/2026) : « En négociation : avoir demandé » et « Hausses à décider depuis le 01/01 », chacune avec son enjeu par an et sa ligne grise', async ({ page }) => {
+test('NG-3 les deux cases (textes du 22/12/2026) : « En négociation : avoir demandé » et « À décider : coût de la hausse récente », chacune avec son enjeu par an et sa ligne grise', async ({ page }) => {
   await ouvrir(page);
   const c = cadre(page);
   await expect(c.locator('[data-role="chiffre-en-cours"]')).toContainText('En négociation : avoir demandé');
   expect(esp(await c.locator('[data-role="chiffre-en-cours"]').innerText())).toMatch(/600,00 €\s*Enjeu par an \(estimation\) : ≈ 1 320 €/);
   await expect(c.locator('[data-role="chiffre-en-cours"]')).toContainText('1 article · contacté il y a 5 jours');
-  await expect(c.locator('[data-role="chiffre-a-decider"]')).toContainText('Hausses à décider depuis le 01/01/');
+  await expect(c.locator('[data-role="chiffre-a-decider"]')).toContainText('À décider : coût de la hausse récente');
   expect(esp(await c.locator('[data-role="chiffre-a-decider"]').innerText())).toMatch(/910,00 €\s*Enjeu par an \(estimation\) : ≈ 1 820 €/);
   await expect(c.locator('[data-role="chiffre-a-decider"]')).toContainText('11 hausses à décider');
   await expect(c.locator('[data-role="phrase-hausse"]')).toHaveCount(0);

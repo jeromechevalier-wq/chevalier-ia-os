@@ -75,9 +75,9 @@ export const poserFauxCarnets = (page, carnets, mode = {}) => page.addInitScript
     if (mode().sans170 && vue === 'v_enjeux_hausses') return { statut: 404, corps: { code: 'relation_inconnue', message: 'Table ou vue inconnue.' } };
     if (mode().sans162 && /enjeu_an/.test(p.get('select'))) return { statut: 400, corps: { code: '42703', message: 'colonne inconnue' } };
     const ok = (lignes) => ({ statut: 200, corps: lignes });
-    if (vue === 'v_carnets_negociations') return ok(ids(p, 'fournisseur_id')[0] === (etat().fournisseur ?? 'f-a') ? Object.keys(etat().decisions).map((id) => sans162(carnetDe(id).carnet)) : []);
+    if (vue === 'v_carnets_negociations') return ok([null, etat().fournisseur ?? 'f-a'].includes(ids(p, 'fournisseur_id')?.[0] ?? null) ? Object.keys(etat().decisions).map((id) => sans162(carnetDe(id).carnet)) : []);
     if (vue === 'carnets_hausses_lignes') return ok(Object.keys(etat().decisions).filter((id) => ids(p, 'carnet_id').includes(`k-${id}`)).flatMap((id) => carnetDe(id).lignes));
-    if (vue === 'v_carnets_hausses') return ok(ids(p, 'article_fournisseur_id').filter((a) => etat().annuels?.[a]).map((a) => ({ article_fournisseur_id: a, etat: 'ouvert', date_depart: ids(p, 'date_depart')[0], unite_normalisee: 'u', prix_reference: 100, reference_date: null,
+    if (vue === 'v_carnets_hausses') return ok((ids(p, 'article_fournisseur_id') ?? []).filter((a) => etat().annuels?.[a]).map((a) => ({ article_fournisseur_id: a, etat: 'ouvert', date_depart: ids(p, 'date_depart')[0], unite_normalisee: 'u', prix_reference: 100, reference_date: null,
       total_euros: etat().annuels[a].total, pourcentage: null, nb_hors_unite: 0, quantite_12_mois: null, enjeu_an: 0 }))); // l'ancien enjeu (depuis le 1er janvier) : 0, il ne doit plus être lu
     if (vue === 'v_enjeux_hausses') return ok(ids(p, 'article_fournisseur_id').filter((a) => etat().annuels?.[a]).map((a) => { const { enjeu, quantite: q = 10, avant = 100, unite = 'u' } = etat().annuels[a]; return { article_fournisseur_id: a, etat: 'hausse', unite_normalisee: unite,
       origine_avant: 'achat', prix_avant: avant, date_avant: '2025-11-03', facture_avant_numero: 'FA-2025-0412', nb_factures_avant: 1, prix_actuel: avant + enjeu / q, date_actuel: '2026-11-23', quantite_12_mois: q, enjeu_an: enjeu }; }));

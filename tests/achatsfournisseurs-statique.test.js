@@ -62,7 +62,7 @@ test('F10 le module exporte « reglages » et déclare sa section de sauvegarde 
 
 test('F10 le fichier d\'export ne contient aucune colonne d\'IBAN', () => {
   const src = lire(`${DOSSIER}/csv.js`);
-  const bloc = src.slice(src.indexOf('ENTETES_FOURNISSEURS = '), src.indexOf(']);', src.indexOf('ENTETES_FOURNISSEURS = ')));
+  const bloc = src.slice(src.indexOf('entetesFournisseurs = '), src.indexOf('];', src.indexOf('entetesFournisseurs = ')));
   assert.ok(bloc.includes('Fournisseur'));
   assert.doesNotMatch(bloc, /IBAN/i);
 });
