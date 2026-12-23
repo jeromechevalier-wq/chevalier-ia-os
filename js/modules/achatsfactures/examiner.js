@@ -1086,18 +1086,21 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     return pasEncore()?.phrase ?? TEXTES_SANS_VALIDATION.agenceAEnregistrer;
   }
   let comptageAVerifier = false; // un geste de la personne vient de changer les contrôles : on regarde si la facture peut compter (jamais à la simple ouverture de la page)
+  let agenceConfirmee = null; // l'agence que la personne a ENREGISTRÉE elle-même (identifiant) ; seule elle peut partir après le dernier point, jamais une agence proposée ou un choix annulé
+  /** L'agence retenue vient d'un geste de la personne sur elle, ou la base l'a déjà (elle n'est alors pas « écrite » : elle y est). */
+  const agenceVoulue = () => !!choixAgence && (choixAgence.id === agenceConfirmee || choixAgence.id === d.f.etablissement_id);
   let agenceMessage = ''; // sous la case « Agence » : le refus de la porte, ou l'avertissement du nom différent
   function demanderComptage() {
     if (!allume() || d.f.statut !== 'a_valider') return;
     comptageAVerifier = true;
     if (!occupe) queueMicrotask(() => { void compterSiPret(); });
   }
-  /** Le dernier point vient de passer et une agence est retenue : la facture compte, sans autre geste (FS-22). La porte recalcule tout ; ici on évite seulement un appel inutile. */
+  /** Le dernier point vient de passer et la personne a déjà enregistré l'agence : la facture compte, sans autre geste (FS-22). Agence seulement PROPOSÉE : rien n'est écrit, la fiche demande de la vérifier. La porte recalcule tout ; ici on évite seulement un appel inutile. */
   async function compterSiPret() {
     if (!comptageAVerifier || occupe || acquitEnCours || !vivant || lecture !== 'ok' || !d) return;
     comptageAVerifier = false;
-    if (!allume() || d.f.statut !== 'a_valider' || !choixAgence || agenceEdition || compteLecteur() || !passeLesControles(controlesDe(), d.f)) return;
-    await choisirAgence({ parPersonne: agenceTouchee });
+    if (!allume() || d.f.statut !== 'a_valider' || !agenceVoulue() || agenceEdition || compteLecteur() || !passeLesControles(controlesDe(), d.f)) return;
+    await choisirAgence({ parPersonne: choixAgence.id === agenceConfirmee });
   }
   /** La porte `choisir_agence_facture` avec `choixAgence`. `parPersonne` : la personne a choisi ou confirmé CETTE agence (les pièces du village, jamais pour une agence seulement proposée). */
   async function choisirAgence({ parPersonne }) {
@@ -1123,7 +1126,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     }
     if (parPersonne && r.deja !== true) annoncerFactureValidee(f.id);
     if (!vivant) { relireCompteurMenu(); return; }
-    choixAgence = null; agenceDevinee = false; agenceReprise = false; choixChantier = null;
+    choixAgence = null; agenceConfirmee = null; agenceDevinee = false; agenceReprise = false; choixChantier = null;
     agenceMessage = r.avertissements?.[0]?.message ? TEXTES_SANS_VALIDATION.nomDifferent : '';
     d = { ...d, comptage: { etat: 'ok', comptee: true, comptee_le: r.deja ? d.comptage?.comptee_le ?? null : new Date().toISOString() } };
     await apresEcriture(TEXTES_SANS_VALIDATION.comptee, { attendu: (x) => x.statut === 'acceptee', corriger: (x) => ({ ...x, statut: 'acceptee', etablissement_id: id, acceptee_malgre_alerte: false, motif_refus: null }) });
@@ -1139,7 +1142,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
       const champ = champAgenceListe(agenceEdition.choix, (el) => { if (!agenceEdition) return; agenceEdition.choix = el ? { id: el.id, libelle: el.libelle } : null; enregistrer.disabled = occupe || !agenceEdition.choix; });
       const enregistrer = h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', disabled: occupe || !agenceEdition.choix, dataset: { action: 'enregistrer-agence' }, onclick: () => {
         if (occupe || !agenceEdition?.choix) return;
-        choixAgence = agenceEdition.choix; agenceEdition = null; agenceDevinee = false; agenceReprise = false; agenceTouchee = true;
+        choixAgence = agenceEdition.choix; agenceEdition = null; agenceDevinee = false; agenceReprise = false; agenceTouchee = true; agenceConfirmee = choixAgence.id;
         majControles(); // l'agence est un contrôle : la carte et le nombre du bouton suivent tout de suite
         void choisirAgence({ parPersonne: true });
       } }, T.enregistrer);
@@ -1153,7 +1156,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     const crayon = peut ? boutonCrayon(T.agence, () => { agenceEdition = { choix: choixAgence, erreur: '' }; agenceMessage = ''; majCaseAgence(); queueMicrotask(() => zoneCaseAgence?.querySelector('input')?.focus()); }, { champCorrige: 'agence' }, { occupe }) : null;
     const a = choixAgence ? d.agences?.find((x) => x.id === choixAgence.id) : null;
     const nom = a ? alerteNomFournisseur(d.f.fournisseur, a.fournisseur?.nom) : null; // avertissement seulement : il ne bloque pas
-    const enAttente = agenceTouchee && !!pasEncore();
+    const enAttente = agenceVoulue() && !!pasEncore();
     const aide = !choixAgence || occupe || !peut ? null : enAttente ? S.agenceEnAttente : S.agenceProposee;
     remplir(zoneCaseAgence, etiquette,
       h('span', { class: 'corr-valeur' }, h('span', { class: 'valeur-lue', dataset: { role: 'agence-facture' } }, choixAgence?.libelle ?? valeurManquante(d.agences ? S.sansAgence : T.bulleAgenceIllisible, T.agence)), crayon),
