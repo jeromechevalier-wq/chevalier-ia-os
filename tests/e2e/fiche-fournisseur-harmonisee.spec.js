@@ -155,7 +155,9 @@ test('42-5 (20/12/2026) nom vidé, porte qui refuse, panne de réseau : la saisi
 test('42-3 (H2c, 20/12/2026) plus de gros bouton « Modifier » dans la fiche ; Résumé replié au départ : l’ouvrir montre les stylos', async ({ page }) => {
   await demarrer(page, {}, { ouvrirBlocs: false });
   await expect(fiche(page).locator('[data-action="modifier-fiche"]')).toHaveCount(0);
-  await expect(tete(page).locator('button')).toHaveCount(0); // ni « Modifier » ni menu « … »
+  // Ni « Modifier » ni menu « … » : le seul bouton de l'en-tête est l'étoile « favori » (23/12/2026).
+  await expect(tete(page).locator('button')).toHaveCount(1);
+  await expect(tete(page).locator('button[data-action="basculer-favori"]')).toHaveCount(1);
   await expect(resume(page)).toHaveAttribute('data-ouvert', '0'); // NG2 : replié au départ
   await expect(resume(page).locator('[data-action="modifier-champ"]').first()).toBeHidden();
   await resume(page).locator('[data-action="basculer-bloc"]').click();
