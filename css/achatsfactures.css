@@ -71,8 +71,6 @@
 /* La colonne de la facture ne dépasse pas la largeur de sa feuille A4 (hauteur disponible / 1,41) : le reste va au tableau des lignes (07/12/2026). */
 .examiner { --pdf-utile: max(360px, (100vh - 115px - var(--h-barres-postes) - var(--h-barre-outils)) / 1.4142 + 24px); display: grid; grid-template-columns: minmax(0, min(var(--part-facture, 60%), var(--pdf-utile))) 12px minmax(545px, 1fr); align-items: start; min-width: 0; }
 .examiner-pdf { min-width: 0; position: sticky; top: calc(var(--h-bandeaux, 0px) + var(--h-barres-postes) + var(--esp-4)); height: calc(100vh - 115px - var(--h-barres-postes) - var(--h-barre-outils)); min-height: 360px; border: 1px solid var(--bordure); border-radius: var(--rayon); background: var(--panneau2); overflow: hidden; }
-/* La feuille du PDF passe d'un dessin à l'autre : sans ceci, le navigateur se recale sur elle et la page recule après un clic (23/12/2026). */
-.examiner-pdf { overflow-anchor: none; }
 .examiner-separateur { align-self: stretch; cursor: col-resize; position: relative; touch-action: none; }
 .examiner-separateur::after { content: ''; position: absolute; top: 0; bottom: 0; left: 5px; width: 2px; border-radius: 2px; background: var(--bordure-forte); }
 .examiner-separateur:hover::after, .examiner-separateur:focus-visible::after { background: var(--accent-trait); }
