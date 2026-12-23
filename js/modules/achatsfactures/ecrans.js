@@ -16,7 +16,6 @@ import { oublierCriteresHistorique } from './etat-historique.js';
 import { VUES_APPLI, PILE_FACTURES_ACTIVE } from './logique-appli.js';
 import { reglagesExportFactures, fichierFactures } from './export.js';
 import { reglagesLectureFactures } from '../achatscommun/reglage-lecture.js';
-import { reglagesOutilsReperes } from '../achatscommun/reglage-outils-reperes.js'; // TEMPORAIRE (PR 12d-2) : à retirer avec la section
 import { reglagesAliasClient } from '../achatscommun/alias-client-carte.js';
 import { reglagesNomsChantiersLus } from './noms-chantiers-lus-carte.js';
 import { noterCompte } from '../achatscommun/compte-lecteur.js';
@@ -63,7 +62,6 @@ export function reglages(page, ctx) {
   reglagesNomsChantiersLus(page, ctx); // AF5a (136) : « Noms de chantiers lus », au-dessus de « Noms du client sur les factures »
   reglagesAliasClient(page, ctx);
   reglagesLectureFactures(page, ctx);
-  reglagesOutilsReperes(page, ctx); // TEMPORAIRE (PR 12d-2) : « Outils », titulaire seul, disparaît d'elle-même
 }
 
 let montee = null;

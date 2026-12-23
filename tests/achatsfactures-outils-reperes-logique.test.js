@@ -115,7 +115,8 @@ test('12d.27 / 12d.29 trace, branchement et appel des actions', () => {
   for (const nom of ['etat', 'preparer', 'traiter', 'annuler_essai']) assert.match(ecran, new RegExp(`appeler\\('${nom}'`));
   assert.match(sansComm(lire('js/os/supabase.js')), /nom === 'achats_reperes_lot_etat'/);
   const ecrans = lire('js/modules/achatsfactures/ecrans.js');
-  assert.match(ecrans, /reglagesLectureFactures\(page, ctx\);\n\s*reglagesOutilsReperes\(page, ctx\);/);   // juste sous « Lecture des factures »
+  assert.doesNotMatch(ecrans, /reglage-outils-reperes|reglagesOutilsReperes/);   // 23/12/2026, décision du propriétaire : la carte n'est plus dans la page (la commande outils/base/cadres-scans-lot.mjs la remplace)
+  assert.match(ecrans, /reglagesLectureFactures\(page, ctx\);/);
   assert.match(ecran, /estCompteTitulaire\(compte\?\.email\)/);
   assert.match(ecran, /hidden: true/);                                      // créée masquée
   assert.match(ecran, /sec\.remove\(\)/);                                   // retirée de la page, jamais « – ⓘ »
