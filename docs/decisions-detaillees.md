@@ -84,7 +84,7 @@ Chaque PR relance les tests (environ 6 minutes) et chaque fusion sur `main` red�
 ## Tests (décision du 18/10/2026)
 
 - Pendant le travail : seulement les tests du module touché (`npm run test:module <nom>`).
-- Avant d'ouvrir la PR : `npm run test:rapide` puis `npm run test:smoke`.
+- Avant d'ouvrir la PR : `npm run test:rapide` (`test:smoke` : joué par GitHub).
 - La suite complète tourne sur GitHub, sur chaque PR et chaque nuit sur `main`. Ne jamais la lancer dans la session, ne jamais l'attendre.
 - On fusionne quand la coche GitHub « Tests » est verte. Rien d'autre.
 - Tout ce qui dépasse 2 minutes se lance en arrière-plan et on continue.
@@ -102,7 +102,7 @@ Jérôme ne veut pas être le goulot d'étranglement : GitHub permet de revenir 
 
 1. **Aucune question avant le matin.** Une hésitation devient une ligne « Décision prise seul : … » dans la PR ; ou le sujet est sauté, avec sa raison dans le rapport.
 2. **Un sujet = une branche depuis `main` (jamais chaînée) = une PR.** `git fetch` puis `git merge origin/main` avant d'ouvrir la PR. Un sous-agent par sujet, avec un brief autonome. Commit et push dès que c'est vert localement.
-3. **Avant la PR** : `npm run test:module <nom>`, puis `npm run test:rapide` et `npm run test:smoke` (`TESTS_DECALAGE` différent pour chaque sous-agent qui teste en même temps). Jamais la suite complète en session, jamais d'attente de la coche : on passe au sujet suivant.
+3. **Avant la PR** : `npm run test:module <nom>`, puis `npm run test:rapide` (`test:smoke` : joué par GitHub ; `TESTS_DECALAGE` différent pour chaque sous-agent qui teste en même temps). Jamais la suite complète en session, jamais d'attente de la coche : on passe au sujet suivant.
 4. **Version, `js/os/version.js`, le test de version de `tests/statique.test.js` et `wiki/`** : une seule PR par nuit les touche, la dernière. Les autres n'y touchent pas. Un `wiki/` en retard ne bloque jamais une PR (décision du 27/11/2026) : la dernière PR de la nuit le régénère quand elle peut.
 5. **Fusion** : dès que la PR est prête, armer l'auto-merge (`enable_pr_auto_merge`) : GitHub fusionne tout seul quand la coche « Tests » est verte. Claude fusionne ainsi toutes les PR vertes, écrans compris, **sauf** celles de la liste d'arrêt ci-dessous.
 6. **Relecture Fable** (sauf petites retouches d'interface, voir plus haut) avant d'armer l'auto-merge, sans demander à Jérôme, tant qu'il reste du budget Fable. S'il n'en reste pas, ou si Fable est refusé : écrire « non relue par Fable » dans le titre de la PR et le dire dans le rapport.
