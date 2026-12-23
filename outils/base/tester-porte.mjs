@@ -1755,6 +1755,8 @@ try {
     const art = admin("select id from public.articles_fournisseur where espace_id = 'esp-a' and reference = 'REF-NP-1'");
     const s = await appel('POST', '/action/suggerer_negociation', NAV('lea'), { article_fournisseur_id: art, facture_id: f3 });
     assert.deepEqual([s.statut, s.json.cas, s.json.prix_reference, s.json.date_reference, s.json.total_euros, s.json.nb_achats, s.json.facture_id], [200, 'proposition', 100, jour(30), 28, 2, f3], JSON.stringify(s.json));
+    // 163 : ce que la fenêtre affiche : le numéro, la date et le prix de la facture, la quantité sur 12 mois (8) et l'enjeu (8 × 4 €) ; pas de négociation terminée : pas de plancher.
+    assert.deepEqual([s.json.facture_numero, s.json.facture_date, s.json.facture_prix, s.json.quantite_12_mois, s.json.enjeu_an, s.json.date_plancher], ['NP-3', jour(20), 104, 8, 32, null], JSON.stringify(s.json));
     assert.equal(admin(`select count(*) from public.decisions_hausses where article_fournisseur_id = '${art}'`), '0', 'proposer n’écrit rien');
     const corps = { article_fournisseur_id: art, date_prix_dernier: jour(20), prix_dernier: 104, facture_id: f3 };
     const change = await appel('POST', '/action/ouvrir_negociation', NAV('lea'), { ...corps, prix_dernier: 103 });
@@ -1781,13 +1783,22 @@ try {
     assert.deepEqual([refus.statut, refus.json.code], [409, 'facture_rejetee'], JSON.stringify(refus.json));
     const remis = await appel('POST', '/action/regler_reference_negociation', NAV('lea'), { decision_id: o.json.decision_id, facture_id: f3 });
     assert.deepEqual([remis.statut, remis.json.total_euros], [200, 28], JSON.stringify(remis.json));
+    // 162 : « message copié » garde l'avoir du moment, l'écran le lit dans la vue ; « Annuler » l'enlève. L'enjeu par an est un nombre.
+    const lireNego = async () => (await appel('GET', `/rest/v1/v_carnets_negociations?select=total_euros,copie_le,copie_total_euros,quantite_12_mois,enjeu_an&decision_id=eq.${o.json.decision_id}`, NAV('lea'))).json[0];
+    const copie = await appel('POST', '/action/noter_contacts_groupes', NAV('lea'), { decision_ids: [o.json.decision_id] });
+    assert.equal(copie.statut, 200, JSON.stringify(copie.json));
+    const nego = await lireNego();
+    assert.deepEqual([nego.copie_total_euros, typeof nego.copie_le, typeof nego.enjeu_an], [nego.total_euros, 'string', 'number'], JSON.stringify(nego));
+    const defait = await appel('POST', '/action/annuler_contacts_groupes', NAV('lea'), { decision_ids: [o.json.decision_id], appel_id: copie.json.appel_id });
+    assert.equal(defait.statut, 200, JSON.stringify(defait.json));
+    assert.deepEqual([(await lireNego()).copie_le, (await lireNego()).copie_total_euros], [null, null]);
     for (const nom of ['v_carnets_hausses', 'v_carnets_hausses_fournisseurs', 'v_carnets_hausses_mois', 'v_carnets_negociations', 'carnets_hausses_lignes']) {
       const r = await appel('GET', `/rest/v1/${nom}?select=*`, NAV('lea'));
       assert.equal(r.statut, 200, `${nom} : ${JSON.stringify(r.json).slice(0, 200)}`);
       assert.ok(r.json.length > 0, `${nom} : des lignes`);
       assert.equal((await appel('GET', `/rest/v1/${nom}?select=*`, N)).statut, 403, `${nom} : n8n`);
     }
-    for (const nom of ['v_carnets_hausses_ecarts', 'carnets_hausses', 'negociations_references']) assert.equal((await appel('GET', `/rest/v1/${nom}?select=*`, NAV('lea'))).statut, 403, nom);
+    for (const nom of ['v_carnets_hausses_ecarts', 'carnets_hausses', 'negociations_references', 'negociations_copies']) assert.equal((await appel('GET', `/rest/v1/${nom}?select=*`, NAV('lea'))).statut, 403, nom);
     for (const action of ['suggerer_negociation', 'ouvrir_negociation', 'regler_reference_negociation']) {
       const c = action === 'regler_reference_negociation' ? { decision_id: o.json.decision_id, facture_id: f3 } : (action === 'ouvrir_negociation' ? corps : { article_fournisseur_id: art });
       assert.equal((await appel('POST', `/action/${action}`, N, c)).statut, 403, action);

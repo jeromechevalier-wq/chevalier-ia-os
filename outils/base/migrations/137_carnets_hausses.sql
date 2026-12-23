@@ -1116,6 +1116,11 @@ create trigger zz_carnets_decision_hausse_modification after update on public.de
 
 -- ------------------------------------------------------------------ 7. Les vues de lecture (security_invoker ; sommes et regroupements, sauf la vue de contrôle)
 -- 7.1 Une ligne par carnet en vigueur, avec le fournisseur et le nom de l'article.
+-- RÈGLE DE REJEU (162) : 162 AJOUTE des colonnes à la fin de cette vue et de v_carnets_negociations ; rejouer 137 après elle ne les retire pas (« create or replace
+-- view » le refuserait) : chacune n'est créée ici que si elle n'a pas encore la colonne enjeu_an de 162.
+do $vue$ begin
+  if not exists (select 1 from pg_attribute a where a.attrelid = to_regclass('public.v_carnets_hausses') and a.attname = 'enjeu_an' and not a.attisdropped) then
+    execute $v$
 create or replace view public.v_carnets_hausses with (security_invoker = true) as
 select c.id as carnet_id, c.article_fournisseur_id, a.fournisseur_id, a.designation, a.reference, c.sorte, c.date_depart, c.decision_id, c.date_arret,
        c.unite_normalisee, c.prix_reference, c.origine_reference, c.reference_ligne_id, c.reference_facture_id, c.reference_date, c.etat, c.total_euros, c.total_quantite, c.depense_ht,
@@ -1123,6 +1128,9 @@ select c.id as carnet_id, c.article_fournisseur_id, a.fournisseur_id, a.designat
   from public.carnets_hausses c
   join public.articles_fournisseur a on a.id = c.article_fournisseur_id
  where c.archive_le is null;
+    $v$;
+  end if;
+end $vue$;
 comment on view public.v_carnets_hausses is 'Les carnets du coût des hausses en vigueur, un par article de fournisseur et par date de départ (ou par négociation), avec le fournisseur et le nom de l''article.';
 
 -- 7.2 Par fournisseur et par date de départ (carnets permanents). Total = carnets calculés (états calcule et premier_achat) ; pourcentage = moyenne des pourcentages
@@ -1153,6 +1161,9 @@ select a.fournisseur_id, c.date_depart, (date_trunc('month', l.date_achat::times
 comment on view public.v_carnets_hausses_mois is 'Le coût des hausses mois par mois, par fournisseur et par date de départ (lignes comptées des carnets permanents calculés).';
 
 -- 7.4 Par négociation en vigueur : les chiffres de son carnet ; sans carnet (négociation ouverte avant la machine) : etat = sans_carnet, le reste vide.
+do $vue$ begin
+  if not exists (select 1 from pg_attribute a where a.attrelid = to_regclass('public.v_carnets_negociations') and a.attname = 'enjeu_an' and not a.attisdropped) then
+    execute $v$
 create or replace view public.v_carnets_negociations with (security_invoker = true) as
 select d.id as decision_id, d.article_fournisseur_id, a.fournisseur_id, c.id as carnet_id, coalesce(c.etat, 'sans_carnet') as etat,
        c.date_depart as date_reference, c.date_arret, c.unite_normalisee, c.prix_reference, c.origine_reference, c.reference_facture_id, c.reference_date,
@@ -1163,6 +1174,9 @@ select d.id as decision_id, d.article_fournisseur_id, a.fournisseur_id, c.id as 
   left join public.carnets_hausses c on c.decision_id = d.id and c.sorte = 'negociation' and c.archive_le is null
   left join public.negociations_references n on n.decision_id = d.id and n.archive_le is null and c.id is not null
  where d.decision = 'a_negocier' and d.archive_le is null;
+    $v$;
+  end if;
+end $vue$;
 comment on view public.v_carnets_negociations is 'Une ligne par négociation en vigueur : les chiffres de son carnet (avoir demandé = total_euros). Sans carnet : etat = sans_carnet et le reste vide.';
 
 -- 7.5 LA VUE DE CONTRÔLE (calcul compliqué annoncé C2 : elle relit TOUS les achats de l'espace ; jamais lue par un écran). VIDE = tout est juste.

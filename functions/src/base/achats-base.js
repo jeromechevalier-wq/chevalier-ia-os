@@ -1487,6 +1487,9 @@ const FORMES_NEGOCIATION = Object.freeze({
   date_reference: dateExiste, reference_date: dateExiste, prix_reference: nombreFini, total_euros: nombreFini, nb_achats: entierPositif, nb_hors_unite: entierPositif,
   origine_reference: parmi('achat', 'premier_achat', 'tape', 'prix_convenu', 'aucun'), etat: (v) => typeof v === 'string' && /^[a-z_]{1,40}$/.test(v),
   unite: (v) => typeof v === 'string' && v.length >= 1 && v.length <= 60, deja_ouverte: (v) => typeof v === 'boolean',
+  // 163 : ce que la fenêtre « Ouvrir la négociation » affiche. La clé facture_numero dit à l'écran que la base est à jour : elle n'est jamais retirée (numéro illisible : vide).
+  facture_numero: (v) => typeof v === 'string' && v.length >= 1 && v.length <= 200, facture_date: dateExiste, facture_prix: nombreFini,
+  quantite_12_mois: nombreFini, enjeu_an: (v) => nombreFini(v) && v >= 0, date_plancher: dateExiste,
 });
 export function reponseNegociation(rendu) {
   const r = { ok: true };
@@ -1497,6 +1500,7 @@ export function reponseNegociation(rendu) {
     if (v === null) r[cle] = null;
     else if (forme === 'uuid') { if (typeof v === 'string' && UUID.test(v)) r[cle] = v.toLowerCase(); }
     else if (forme(v)) r[cle] = v;
+    else if (cle === 'facture_numero') r[cle] = null;
   }
   return r;
 }
