@@ -151,7 +151,7 @@ export function messageAjoutDoublon(e, fermer) {
  * Ajouter une facture reçue par courrier : un PDF de 10 Mo au plus. Le contrôle du fichier se fait avant l'envoi ; `actions` est la couche des actions métier (ajouterFacture) ;
  * `lireFiche(id)` (facultatif) relit la fiche rendue pour reconnaître une facture déjà ajoutée ; le résultat est { factureId, lectureReussie, lignesEcrites }.
  */
-export function fenetreAjout({ actions, lireFiche = null }) {
+export function fenetreAjout({ actions, lireFiche = null, allume = false }) {
   let fichier = null;
   const probleme = h('p', { class: 'erreur', role: 'alert', hidden: true, dataset: { erreur: 'fichier' } });
   const nom = h('p', { class: 'aide', dataset: { role: 'fichier-choisi' } }, 'Aucun fichier choisi.');
@@ -171,7 +171,7 @@ export function fenetreAjout({ actions, lireFiche = null }) {
     } });
   return fenetreAction({
     titre: 'Ajouter une facture', libelle: 'Envoyer',
-    contenu: (majBouton) => { majBoutonRef = majBouton; return [h('p', {}, `Choisis le PDF de la facture (${tailleLisibleMo(TAILLE_MAX_OCTETS)} au plus). Elle arrivera dans « À valider » après lecture.`), entree, nom, probleme]; },
+    contenu: (majBouton) => { majBoutonRef = majBouton; return [h('p', {}, `Choisis le PDF de la facture (${tailleLisibleMo(TAILLE_MAX_OCTETS)} au plus). Elle arrivera dans ${allume ? 'la liste des factures' : '« À valider »'} après lecture.`), entree, nom, probleme]; },
     pret: () => !!fichier,
     executer: () => envoyerFacture(fichier, { actions, lireFiche }),
     messageErreur: messageAjoutDoublon,

@@ -270,9 +270,9 @@ describe('MCP1-D : état final après écriture (I6)', () => {
     const e2 = service();
     const r2 = await ACHATS.rejeter_facture_achat.executer(ctx(e2.s, { factureId: F1, motifType: 'doublon' })).catch((x) => x);
     assert.ok(!r2 || !('etatFinal' in r2));
-    // le service : seules ces quatre méthodes relisent l'état final
+    // le service : seules ces cinq méthodes relisent l'état final
     const src = lire('functions/src/base/assistant-achats.js');
-    assert.equal((src.match(/await relireEtatFinal\(/g) ?? []).length, 4, 'valider, relier, corriger, affecter');
+    assert.equal((src.match(/await relireEtatFinal\(/g) ?? []).length, 5, 'valider, choisir l’agence (145, PR B2), relier, corriger, affecter');
   });
 
   test('D6 droits d’avant : un compte sans droit est refusé AVANT toute lecture ; un compte autorisé en lecture seule n’a pas ces outils ; profils inchangés', async () => {

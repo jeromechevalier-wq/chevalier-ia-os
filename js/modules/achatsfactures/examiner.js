@@ -70,7 +70,9 @@ import { creerPageRapide } from './page-rapide.js';
 // Spec 10, PR 10d : l'étiquette d'état (etatAffiche), la fiche d'une facture rejetée (bandeau, cases grisées) et « Annuler le rejet ».
 // A4 « fiche sans Rouvrir » (22/12/2026, brief FICHE-SANS-ROUVRIR, PR B1a) : étape « 1 · Contrôles », phrase « compte depuis le … », case « Agence » de « La facture », plus de carte « Décision ».
 import { resumeControles, phraseComptage, etiquetteDuTitre, valeurCaseAgence, crayonAgencePossible, TEXTES_FICHE_COMPTE, DUREE_AGENCE_CHANGEE } from './fiche-sans-rouvrir-logique.js';
-import { niveauPastille } from './pastilles.js';
+import { niveauPastille, passeLesControles, pourquoiPasEncore } from './pastilles.js';
+// « Plus de validation » (PR B2, 23/12/2026) : tout ce qui suit l'interrupteur de l'espace (`allume()`) ; éteint, la fiche est celle d'avant.
+import { lireInterrupteur, oublierInterrupteur, TEXTES_SANS_VALIDATION } from '../achatscommun/sans-validation.js';
 import { MOTS_ETAPE } from './affectation-mots.js';
 import { boutonCrayon } from '../achatscommun/crayon.js';
 import { dessinPoint, TEXTES_ACQUITTER } from './points-acquittes.js';
@@ -254,6 +256,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     if (!v) accepteEnCours = false;
     if (occupe === v) return;
     occupe = v;
+    if (!v && comptageAVerifier) queueMicrotask(() => { void compterSiPret(); });
     try { surOccupation?.(v); } catch (e) { console.warn('Pile : occupation non transmise', e?.message); }
   }
   /** La facture n'est plus à valider ici : message en toast, puis la pile relit sa liste (option `surPerimee`). */
@@ -269,7 +272,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   // M16 : corriger à la main ce qui a été lu (crayons, saisie, avertissements, historique : corrections.js). Après chaque écriture la fiche est relue.
   const corrections = creerCorrections({
     // `rouvrir` : sur une facture REJETÉE, « Annuler le rejet » (la porte rouvrir_facture vide agence et chantier : jamais pour un rejet).
-    d: () => d, occupe: () => occupe, poserOccupe, vivant: () => vivant, redessiner: () => rendre(), relire: () => relireJusquauBout(),
+    d: () => d, occupe: () => occupe, poserOccupe, vivant: () => vivant, redessiner: () => rendre(), relire: () => relireJusquauBout().then((r) => { demanderComptage(); return r; }), sansValidation: () => allume(),
     relectureTropLongue: () => { relectureLongue = true; }, delaiRelectureMax: () => (MODE_EMULATEURS && Number(window.__delaiRelectureMaxMs)) || undefined, rouvrir: () => { void (d?.f?.statut === 'refusee' ? annulerLeRejet() : rouvrir()); },
     gestes: () => donnees().gestesDeCorrection(),
     // LF-a : la case « Article » du crayon (porte `suggestions_articles`, étape `choisir_nature`).
@@ -281,7 +284,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   });
   // A21 (dessin v3 du 22/12/2026) : « Comparer les deux factures », « Garder celle-ci », « Rejeter celle-ci ». Les portes existantes seulement.
   const gestesDoublon = creerGestesDoublon({
-    d: () => d, occupe: () => occupe, poserOccupe, vivant: () => vivant, redessiner: () => { if (vivant) rendre(); }, relire: () => relireJusquauBout(), donnees: () => donnees(),
+    d: () => d, occupe: () => occupe, poserOccupe, vivant: () => vivant, redessiner: () => { if (vivant) rendre(); }, relire: () => relireJusquauBout().then((r) => { demanderComptage(); return r; }), donnees: () => donnees(),
     ecrireRejet: (corps) => ecrireRejet(corps), suiteDuRejet: (f, code, phrase) => suiteDuRejet(f, code, phrase),
     apresGarder: (f, autre) => { relireCompteurMenu(); vignetteRejet(autre.id, nomFactureRejetee(nomFournisseurAffiche(f), autre.numero), { avaitChoix: !!(autre.etablissement_id || autre.chantier_id) }); },
     lecteur: () => compteLecteur(), sousOuvert: typeof options.sousOuvert === 'function' ? options.sousOuvert : undefined,
@@ -295,7 +298,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     creerChantier: () => creerUnChantier(), reprise: () => (chantierRepris && choixChantier && d?.f?.statut === 'a_valider' ? choixChantier : null),
     actionFiche: () => boutonDesEtapes(), repere: () => repereEtape, controles: () => resumeDesControles(),
     moi: () => moi, // A10 : « validée par toi »
-    relireFacture: () => relireChantierDeLaFacture(),
+    relireFacture: () => relireChantierDeLaFacture(), fermeture: () => fermetureDesEtapes(),
     memoire: memoirePdf?.etape ?? null, // 23/12/2026 : l'étape ouverte, gardée dans l'onglet
   });
   // Relecture Opus du 17/12 (constat 2) : un geste de l'étape « Chantiers » change l'état calculé (104 : case « chantier ») ; l'étiquette d'état est relue avant de redessiner,
@@ -382,6 +385,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     await rapide.avantLecture();
     if (!vivant || n !== numeroLecture) return;
     const dn = donnees();
+    const interrupteurLu = lireInterrupteur(clientBase()); // PR B2 : ne lève jamais ; gardé 5 minutes
     let f;
     let etatCorrection = null;
     try {
@@ -462,8 +466,9 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     // Contrôles 0 : fournisseur de 500 factures ou plus (voisines null, lecture réussie) : le « Doublon » lit seulement les factures de même numéro (ou même TTC et même date) ;
     // lecture en échec ou encore coupée : null (contrôle non fait, comme avant). Absente de l'accès : undefined (comme avant).
     const memesDoublon = me.status === 'fulfilled' && me.value === null && typeof dn.listerMemeCleDoublon === 'function' ? await dn.listerMemeCleDoublon(f).catch((e) => { console.warn('Facture : lecture ciblée du doublon impossible', e?.code ?? e?.message); return null; }) : undefined;
+    const interrupteur = await interrupteurLu;
     if (!vivant || n !== numeroLecture) return;
-    d = { f, etatIa: val(ei), rejet: val(rj), comptage: val(cpt), contenu, correction, toutesLignes, natures: val(nl)?.parLigne instanceof Map ? val(nl) : { etat: 'absente', parLigne: new Map() }, lignes: correction?.lignes ? correction.lignes.filter((l) => !l.ligne_vide) : val(li), meme: voisinesLues, ...(memesDoublon !== undefined ? { memesDoublon } : {}), memesNumeroSansSiren: val(mn), pointsAcquittes: pointsAvant() ?? val(pa) ?? { liste: [], lisible: false }, essais: val(es), tests: val(te), chantiers: val(ch), agences: val(ag), memeEnEchec: me.status === 'rejected', identite: val(qui), nomsCourts: val(nc), ibansReconnus: Array.isArray(val(ir)?.liste) ? val(ir).liste : [], reconnaissanceLisible: val(ir)?.lisible === true, reperes: Array.isArray(val(rpr)) ? indexerReperes(val(rpr), toutesLignes) : null };   // CAD : null = la lecture des cadres a échoué (jamais confondu avec « aucun cadre »)
+    d = { f, sansValidation: interrupteur.allume, etatIa: val(ei), rejet: val(rj), comptage: interrupteur.panne ? { etat: 'panne' } : val(cpt), contenu, correction, toutesLignes, natures: val(nl)?.parLigne instanceof Map ? val(nl) : { etat: 'absente', parLigne: new Map() }, lignes: correction?.lignes ? correction.lignes.filter((l) => !l.ligne_vide) : val(li), meme: voisinesLues, ...(memesDoublon !== undefined ? { memesDoublon } : {}), memesNumeroSansSiren: val(mn), pointsAcquittes: pointsAvant() ?? val(pa) ?? { liste: [], lisible: false }, essais: val(es), tests: val(te), chantiers: val(ch), agences: val(ag), memeEnEchec: me.status === 'rejected', identite: val(qui), nomsCourts: val(nc), ibansReconnus: Array.isArray(val(ir)?.liste) ? val(ir).liste : [], reconnaissanceLisible: val(ir)?.lisible === true, reperes: Array.isArray(val(rpr)) ? indexerReperes(val(rpr), toutesLignes) : null };   // CAD : null = la lecture des cadres a échoué (jamais confondu avec « aucun cadre »)
     // Le repère choisi ne vaut que pour une ligne encore affichée (lignes remplacées depuis : plus de cadre, jamais celui d'une autre ligne).
     // CAD : une case de l'en-tête (« champ ») n'est attachée à aucune ligne : ce choix survit à la relecture.
     if (repereChoisi && repereChoisi.type !== 'champ' && !(toutesLignes ?? []).some((l) => l.id && String(l.id) === repereChoisi.ligneId)) repereChoisi = null;
@@ -853,7 +858,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
       rendre(); return;
     }
     ibanEnCours = false;
-    if (vivant) await charger(true);
+    if (vivant) { await charger(true); demanderComptage(); }
   }
   const reconnaitreIban = () => geste(() => donnees().reconnaitreIban(d.f.id));
   const retirerIbanReconnu = () => {
@@ -896,7 +901,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
       }
     }
     nomEnCours = false;
-    if (vivant) rendre();
+    if (vivant) { rendre(); demanderComptage(); }
   }
 
   /** Avertissement « Accepter ce nom » déplié : le focus clavier va sur « Annuler » (la touche Entrée annule ; retouche du 22/12/2026, aucun bouton mis en avant). */
@@ -914,7 +919,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   /** Le constat d'un point, acquitté ou non : celui de son état d'origine. */
   const constatDuPoint = (c) => constatDe(c.acquitte ? { ...c, etat: c.etatConstate } : c);
   /** Ce qui dépend des contrôles, redessiné sur place : la carte, le nombre de « 1 · Contrôles », « Ta décision ». La page n'est ni rechargée ni remontée. */
-  function suivreAcquittements() { majControles(); majDecision(); }
+  function suivreAcquittements() { majControles(); majDecision(); demanderComptage(); }
   const poserFocus = (selecteur) => queueMicrotask(() => { if (vivant) racine.querySelector(`#nos-controles ${selecteur}`)?.focus({ preventScroll: true }); });
 
   /** Écrit (`ecrire`), relit les acquittements de la facture, redessine sur place. Rend vrai si c'est écrit. `local` : la ligne à garder si la relecture échoue (le geste, lui, est fait). */
@@ -1031,7 +1036,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
 
   /** A4 (dessin page 02) : « Cette facture compte dans les prix et les budgets depuis le JJ/MM/AAAA. » ; ne compte pas : la phrase courte ; vue illisible ou absente : « Depuis le – ⓘ ». */
   function ligneComptage() {
-    const p = phraseComptage(d.f, d.comptage, dateFr);
+    const p = phraseComptage(d.f, d.comptage, dateFr, { allume: allume(), points: allume() ? pasEncore()?.points ?? 0 : 0 });
     if (!p) return null;
     return h('p', { class: 'phrase-comptage', dataset: { role: 'phrase-comptage', etat: p.texte ? 'lue' : 'manque' } }, p.texte ?? [`${p.prefixe} `, valeurManquante(p.bulle, p.prefixe)]);
   }
@@ -1071,11 +1076,108 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
       agenceDevinee && choixAgence ? h('p', { class: 'aide', dataset: { role: 'agence-suggeree' } }, 'Agence proposée d’après la facture : vérifie qu’elle est bonne.') : null,
       agenceReprise && choixAgence ? h('p', { class: 'aide', dataset: { role: 'agence-reprise' } }, MENTION_REPRISE) : null];
   }
+  // ------------------------------------------------------------ « plus de validation » (PR B2), interrupteur de l'espace allumé seulement
+  const allume = () => d?.sansValidation === true;
+  /** Pourquoi la facture ne se range pas encore ({ code, phrase, points }), ou null : la fonction partagée avec la liste, le serveur et l'assistant. */
+  function pasEncore() { try { return pourquoiPasEncore(d.f, controlesDe()); } catch (e) { console.warn('Facture : contrôles illisibles', e?.message); return { code: 'controle_non_fait', phrase: MOTS_ETAPE.controlesNonFaits, points: 0 }; } }
+  /** La phrase des étapes 2 à 4 fermées ; null : ouvertes (interrupteur éteint, facture qui compte, facture rejetée : la règle `assignations_ouvertes` de la base). */
+  function fermetureDesEtapes() {
+    if (!allume() || d.f.statut !== 'a_valider') return null;
+    return pasEncore()?.phrase ?? TEXTES_SANS_VALIDATION.agenceAEnregistrer;
+  }
+  let comptageAVerifier = false; // un geste de la personne vient de changer les contrôles : on regarde si la facture peut compter (jamais à la simple ouverture de la page)
+  let agenceConfirmee = null; // l'agence que la personne a ENREGISTRÉE elle-même (identifiant) ; seule elle peut partir après le dernier point, jamais une agence proposée ou un choix annulé
+  /** L'agence retenue vient d'un geste de la personne sur elle, ou la base l'a déjà (elle n'est alors pas « écrite » : elle y est). */
+  const agenceVoulue = () => !!choixAgence && (choixAgence.id === agenceConfirmee || choixAgence.id === d.f.etablissement_id);
+  let agenceMessage = ''; // sous la case « Agence » : le refus de la porte, ou l'avertissement du nom différent
+  function demanderComptage() {
+    if (!allume() || d.f.statut !== 'a_valider') return;
+    comptageAVerifier = true;
+    if (!occupe) queueMicrotask(() => { void compterSiPret(); });
+  }
+  /** Le dernier point vient de passer et la personne a déjà enregistré l'agence : la facture compte, sans autre geste (FS-22). Agence seulement PROPOSÉE : rien n'est écrit, la fiche demande de la vérifier. La porte recalcule tout ; ici on évite seulement un appel inutile. */
+  async function compterSiPret() {
+    if (!comptageAVerifier || occupe || acquitEnCours || !vivant || lecture !== 'ok' || !d) return;
+    comptageAVerifier = false;
+    if (!allume() || d.f.statut !== 'a_valider' || !agenceVoulue() || agenceEdition || compteLecteur() || !passeLesControles(controlesDe(), d.f)) return;
+    await choisirAgence({ parPersonne: choixAgence.id === agenceConfirmee });
+  }
+  /** La porte `choisir_agence_facture` avec `choixAgence`. `parPersonne` : la personne a choisi ou confirmé CETTE agence (les pièces du village, jamais pour une agence seulement proposée). */
+  async function choisirAgence({ parPersonne }) {
+    const f = d.f;
+    const id = choixAgence.id;
+    poserOccupe(true); agenceMessage = ''; majDecision();
+    let r;
+    try { r = await donnees().choisirAgence(f.id, id); } catch (e) {
+      poserOccupe(false);
+      if (!vivant || d?.f?.id !== f.id) return;
+      agenceMessage = messageDe(e);
+      if (CODES_A_RECHARGER.has(e?.code)) await charger(true); else majDecision();
+      return;
+    }
+    if (r?.comptee !== true) {
+      if (r?.raison === 'pas_allume') oublierInterrupteur();
+      poserOccupe(false);
+      if (!vivant || d?.f?.id !== f.id) return;
+      agenceMessage = r?.message ?? MESSAGE_PAR_DEFAUT;
+      // Refus « controles » : la base n'a PAS gardé l'agence ; elle reste choisie ici et repart au dernier point passé. Tout autre refus : la page n'est plus à jour.
+      if (r?.raison === 'controles') { majDecision(); majControles(); } else await charger(true);
+      return;
+    }
+    if (parPersonne && r.deja !== true) annoncerFactureValidee(f.id);
+    if (!vivant) { relireCompteurMenu(); return; }
+    choixAgence = null; agenceConfirmee = null; agenceDevinee = false; agenceReprise = false; choixChantier = null;
+    agenceMessage = r.avertissements?.[0]?.message ? TEXTES_SANS_VALIDATION.nomDifferent : '';
+    d = { ...d, comptage: { etat: 'ok', comptee: true, comptee_le: r.deja ? d.comptage?.comptee_le ?? null : new Date().toISOString() } };
+    await apresEcriture(TEXTES_SANS_VALIDATION.comptee, { attendu: (x) => x.statut === 'acceptee', corriger: (x) => ({ ...x, statut: 'acceptee', etablissement_id: id, acceptee_malgre_alerte: false, motif_refus: null }) });
+  }
+  /** La case « Agence » d'une facture qui ne compte pas encore : l'agence retenue et son crayon ; ouverte : la liste, « Enregistrer », « Annuler » (dessin page 07). */
+  function caseAgenceSansValidation() {
+    const T = TEXTES_FICHE_COMPTE;
+    const S = TEXTES_SANS_VALIDATION;
+    const etiquette = h('span', { class: 'etiquette' }, T.agence);
+    const peut = Array.isArray(d.agences) && !compteLecteur();
+    const message = agenceMessage ? h('p', { class: 'erreur', role: 'alert', dataset: { erreur: 'agence' } }, agenceMessage) : null;
+    if (agenceEdition && peut) {
+      const champ = champAgenceListe(agenceEdition.choix, (el) => { if (!agenceEdition) return; agenceEdition.choix = el ? { id: el.id, libelle: el.libelle } : null; enregistrer.disabled = occupe || !agenceEdition.choix; });
+      const enregistrer = h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', disabled: occupe || !agenceEdition.choix, dataset: { action: 'enregistrer-agence' }, onclick: () => {
+        if (occupe || !agenceEdition?.choix) return;
+        choixAgence = agenceEdition.choix; agenceEdition = null; agenceDevinee = false; agenceReprise = false; agenceTouchee = true; agenceConfirmee = choixAgence.id;
+        majControles(); // l'agence est un contrôle : la carte et le nombre du bouton suivent tout de suite
+        void choisirAgence({ parPersonne: true });
+      } }, T.enregistrer);
+      remplir(zoneCaseAgence, etiquette, h('div', { class: 'bloc-champ' }, champ.element),
+        h('div', { class: 'corr-boutons' }, enregistrer, h('button', { type: 'button', class: 'bouton bouton-discret bouton-petit', disabled: occupe, dataset: { action: 'annuler-agence' }, onclick: () => { agenceEdition = null; majCaseAgence(); } }, T.annuler)));
+      zoneCaseAgence.classList.add('en-saisie');
+      return;
+    }
+    agenceEdition = null;
+    zoneCaseAgence.classList.remove('en-saisie');
+    const crayon = peut ? boutonCrayon(T.agence, () => { agenceEdition = { choix: choixAgence, erreur: '' }; agenceMessage = ''; majCaseAgence(); queueMicrotask(() => zoneCaseAgence?.querySelector('input')?.focus()); }, { champCorrige: 'agence' }, { occupe }) : null;
+    const a = choixAgence ? d.agences?.find((x) => x.id === choixAgence.id) : null;
+    const nom = a ? alerteNomFournisseur(d.f.fournisseur, a.fournisseur?.nom) : null; // avertissement seulement : il ne bloque pas
+    const enAttente = agenceVoulue() && !!pasEncore();
+    const aide = !choixAgence || occupe || !peut ? null : enAttente ? S.agenceEnAttente : S.agenceProposee;
+    remplir(zoneCaseAgence, etiquette,
+      h('span', { class: 'corr-valeur' }, h('span', { class: 'valeur-lue', dataset: { role: 'agence-facture' } }, choixAgence?.libelle ?? valeurManquante(d.agences ? S.sansAgence : T.bulleAgenceIllisible, T.agence)), crayon),
+      aide ? h('p', { class: 'aide', dataset: { role: enAttente ? 'agence-en-attente' : 'agence-suggeree' } }, aide) : null,
+      nom ? h('p', { class: 'corr-avertissement-compte', role: 'note', dataset: { role: 'agence-nom-different' } }, icone('triangle-alert', { taille: 16 }), ' ', S.nomDifferent) : null,
+      message);
+  }
+  /** Ce qui reste sous « Nos contrôles » d'une facture qui ne compte pas : plus de « Ta décision » ; « Rejeter la facture » seulement si la barre des étapes ne le porte pas. */
+  function blocSansValidation() {
+    const rejeter = etape.porteAction() || compteLecteur() ? null : boutonRejeter();
+    const listes = d.agences ? null : h('p', { class: 'erreur', role: 'alert', dataset: { etat: 'listes-illisibles' } }, TEXTES_SANS_VALIDATION.listesIllisibles, ' ',
+      h('button', { type: 'button', class: 'bouton bouton-secondaire', disabled: occupe, dataset: { action: 'reessayer-listes' }, onclick: () => (occupe ? null : charger(true)) }, icone('refresh-cw', { taille: 16 }), 'Réessayer'));
+    return [listes, erreurDecision ? h('p', { class: 'erreur', role: 'alert', dataset: { erreur: 'decision' } }, `⚠ ${erreurDecision}`) : null, rejeter ? h('div', { class: 'actions-decision' }, rejeter) : null].filter(Boolean);
+  }
+
   function majCaseAgence() {
     if (!zoneCaseAgence || !d) return;
     const f = d.f;
     const T = TEXTES_FICHE_COMPTE;
     const etiquette = h('span', { class: 'etiquette' }, T.agence);
+    if (allume() && f.statut === 'a_valider') { caseAgenceSansValidation(); return; }
     // À traiter : le champ d'avant, avec son badge « obligatoire » d'avant (le cadre « Agence du fournisseur » de « Ta décision » est devenu cette case).
     if (f.statut === 'a_valider') {
       agenceEdition = null;
@@ -1104,7 +1206,8 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
       ? boutonCrayon(T.agence, () => { agenceEdition = { choix: null, erreur: '' }; majCaseAgence(); queueMicrotask(() => zoneCaseAgence?.querySelector('input')?.focus()); }, { champCorrige: 'agence' }, { occupe }) : null;
     // Rejetée : la case grisée « non modifiable », comme sur la fiche rejetée d'avant (spec 10, C10 : mêmes mots, mêmes bulles), déplacée de la carte du rejet vers « La facture ».
     remplir(zoneCaseAgence, rejetee ? h('span', { class: 'etiquette' }, T.agence, ' ', h('span', { class: 'badge-cadre', dataset: { role: 'non-modifiable' } }, TEXTES_FICHE_REJETEE.nonModifiable)) : etiquette,
-      h('span', { class: 'corr-valeur' }, h('span', { class: rejetee ? 'valeur-grisee' : 'valeur-lue', dataset: { role: rejetee ? 'valeur-gardee' : 'agence-facture' } }, v.texte ?? valeurManquante(v.manque, T.agence)), crayon));
+      h('span', { class: 'corr-valeur' }, h('span', { class: rejetee ? 'valeur-grisee' : 'valeur-lue', dataset: { role: rejetee ? 'valeur-gardee' : 'agence-facture' } }, v.texte ?? valeurManquante(v.manque, T.agence)), crayon),
+      allume() && agenceMessage && f.statut === 'acceptee' ? h('p', { class: 'corr-avertissement-compte', role: 'note', dataset: { role: 'agence-nom-different' } }, icone('triangle-alert', { taille: 16 }), ' ', agenceMessage) : null);
   }
   /** « Enregistrer » de la case « Agence » d'une facture qui compte : la porte `changer_agence` (143), puis la fiche relue et la fenêtre « Agence changée. » (8 s). */
   async function enregistrerAgence() {
@@ -1222,6 +1325,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     if (f.statut === 'refusee') { zoneDecision.className = 'cadres-decision'; remplir(zoneDecision, ...blocRejetee(f)); return; } // spec 10 (C9, C10) : bandeau rouge puis cases grisées
     // A4 « fiche sans Rouvrir » : plus de carte « Décision » ; il ne reste que les boutons d'avant (« Rejeter », « Relier », « Changer de chantier »), sous « La facture ».
     if (f.statut !== 'a_valider') { const b = blocDejaDecidee(f); zoneDecision.className = b.length ? 'actions-apres-decision' : ''; remplir(zoneDecision, ...b); return; }
+    if (allume()) { majCaseAgence(); const b = blocSansValidation(); zoneDecision.className = b.length ? 'actions-apres-decision' : ''; remplir(zoneDecision, ...b); return; } // PR B2 : aucun geste de validation, rien à la place
     zoneDecision.className = 'cadres-decision';
     majCaseAgence(); // A4 : le champ de l'agence (case « Agence » de « La facture ») suit « Ta décision », comme l'ancien cadre
     const controles = controlesDe();
@@ -1370,6 +1474,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     if (e?.code === 'deja_traitee' || CODES_A_RECHARGER.has(e?.code) || CODES_LIAISON_PERIMEE.has(e?.code)) await charger(true); else majDecision();
   }
 
+  const annoncerFactureValidee = (id) => annoncer('facture-validee', { id });
   async function accepter(controles) {
     if (occupe || !choixAgence) return;
     const alertes = alertesDeDecision(controles);
@@ -1377,7 +1482,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     try { corps = construireCorps(d.f.id, 'accepter', motifAccept, alertes, { etablissement_id: choixAgence.id, chantier_id: etape.ancienCadre() ? choixChantier?.id ?? null : null }); } catch (e) { erreurDecision = messageDe(e); majDecision(); return; }
     accepteEnCours = true; poserOccupe(true); erreurDecision = ''; majDecision();
     try { await actionsBase().validerFacture(corps); } catch (e) { await refusServeur(e); return; }
-    annoncer('facture-validee', { id: d.f.id }); // or du village (27/11/2026) : APRÈS la réussite, jamais attendu ; le serveur revérifie dans la base
+    annoncerFactureValidee(d.f.id); // or du village (27/11/2026) : APRÈS la réussite, jamais attendu ; le serveur revérifie dans la base
     const chantier = choixChantier && etape.ancienCadre() ? { id: choixChantier.id, nom: d.chantiers?.find((c) => c.id === choixChantier.id)?.nom ?? null }
       : !etape.ancienCadre() && d.f.chantier_id ? { id: d.f.chantier_id, nom: d.f.chantiers?.nom ?? null } : null; // 167 : le chantier choisi à l'étape reste sur la facture
     const ecrit = ecritAcceptee({ etablissementId: choixAgence.id, chantier, malgreAlerte: alertes.length > 0, motif: alertes.length ? motifAccept.trim() : null });
@@ -1557,6 +1662,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     if (!vivant) { annoncerFactureRemise(f.id); relireCompteurMenu(); return; } // page quittée pendant l'écriture : la liste ou la fiche à l'écran se relit, le compteur aussi
     poserOccupe(true); annoncerFactureRemise(f.id); // la liste des factures, si elle est à l'écran, se relit ; cette page-ci se relit juste en dessous (une seule fois)
     await apresEcriture(null, ecritRejetAnnule(reponse));
+    demanderComptage(); // FS-25
     if (vivant) toast(texteFinAnnulation(reponse, d ? motEtatDeFiche(d.f, d.etatIa) : null), { duree: DUREE_MESSAGE });
   }
 

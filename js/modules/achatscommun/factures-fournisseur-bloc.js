@@ -3,6 +3,7 @@
 import { h, icone, valeurManquante } from '../../os/ui.js';
 import { creerBlocRepliable } from '../../os/bloc-repliable.js';
 import { LIBELLE_STATUT_FACTURE, BULLE_NON_LU, montantAffiche } from './factures-fournisseur.js';
+import { motEtatFacture } from './mots-sans-validation.js';
 import { dateFr } from './dates.js';
 import { etiquetteTest } from './essai.js';
 import { ongletsPossibles } from './onglets-possibles.js';
@@ -27,7 +28,7 @@ export function creerBlocFactures({ ecran, lire, ouvrir, vivant = () => true }) 
     bloc.element.setAttribute('aria-label', titre);
   };
 
-  function ligne(f) {
+  function ligne(f, allume) {
     const ouvrable = ongletsPossibles();
     const bulle = f.extraction_erreur === 'lecture non branchée' ? 'Cette facture n’est pas encore lue : ouvre-la pour voir où en est la lecture.' : BULLE_NON_LU;
     const montant = montantAffiche(f);
@@ -36,10 +37,10 @@ export function creerBlocFactures({ ecran, lire, ouvrir, vivant = () => true }) 
       h('td', { class: 'ff-date', dataset: { role: 'date' } }, f.date_facture ? dateFr(f.date_facture) : valeurManquante(bulle, 'Date')),
       h('td', { class: 'ff-numero', dataset: { role: 'numero' } }, f.numero || valeurManquante(bulle, 'Numéro'), f.type_document === 'avoir' ? h('span', { class: 'aide' }, ' Avoir') : null, f.test === true ? etiquetteTest() : null),
       h('td', { class: 'montant', dataset: { role: 'montant' } }, montant ?? valeurManquante(bulle, 'Total TTC')),
-      h('td', { dataset: { role: 'etat' } }, h('span', { class: `badge ${CLASSE_STATUT[f.statut] ?? ''}` }, `${LIBELLE_STATUT_FACTURE[f.statut] ?? f.statut}${f.statut === 'acceptee' && f.acceptee_malgre_alerte ? ' malgré alerte' : ''}`)));
+      h('td', { dataset: { role: 'etat' } }, h('span', { class: `badge ${CLASSE_STATUT[f.statut] ?? ''}` }, allume ? motEtatFacture(f.statut) : `${LIBELLE_STATUT_FACTURE[f.statut] ?? f.statut}${f.statut === 'acceptee' && f.acceptee_malgre_alerte ? ' malgré alerte' : ''}`)));
   }
 
-  function dessiner({ liste, complete }) {
+  function dessiner({ liste, complete, allume = false }) {
     const actives = [...liste].sort((a, b) => jour(b).localeCompare(jour(a)));
     nommer(complete ? actives.length : null);
     const montrees = toutes ? actives : actives.slice(0, FACTURES_VISIBLES);
@@ -49,9 +50,9 @@ export function creerBlocFactures({ ecran, lire, ouvrir, vivant = () => true }) 
       actives.length === 0 ? h('p', { class: 'aide', dataset: { role: 'aucune-facture' } }, TEXTE_AUCUNE_FACTURE_FOURNISSEUR)
         : h('div', { class: 'zone-tableau', dataset: toutes ? { repliOuvert: 'voir-toutes-factures' } : {} }, h('table', { class: 'tableau ff-factures-table' }, // « Voir toutes » est refait au retour sur l'onglet
           h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, 'Date'), h('th', { scope: 'col' }, 'Numéro'), h('th', { scope: 'col', class: 'montant' }, 'Total TTC'), h('th', { scope: 'col' }, 'État'))),
-          h('tbody', {}, montrees.map(ligne)))),
+          h('tbody', {}, montrees.map((f) => ligne(f, allume))))),
       montrees.length < actives.length ? h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', dataset: { action: 'voir-toutes-factures' },
-        onclick: () => { toutes = true; dessiner({ liste, complete }); } }, `Voir toutes (${actives.length})`) : null,
+        onclick: () => { toutes = true; dessiner({ liste, complete, allume }); } }, `Voir toutes (${actives.length})`) : null,
     ] });
   }
 

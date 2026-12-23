@@ -107,11 +107,15 @@ const MESURABLES = ['bl', 'chantiers', 'categories'];
  */
 export function estEnCours(f) {
   if (!f || estRejetee(f)) return false;
+  if (f.controlesDAbord === true) return true; // « plus de validation » allumé : une facture qui ne compte pas encore a toujours du travail devant elle, même déjà rangée à 100 %
   const a = f.avancement;
   if (!a) return f.statut === 'a_valider';
   const mesures = MESURABLES.map((c) => a[c]?.pct).filter((p) => p !== null && p !== undefined);
   return mesures.length === 0 || mesures.some((p) => p < 100);
 }
+
+/** Une facture qui ne compte pas encore, mais déjà rangée à 100 % : la seule que l'interrupteur « plus de validation » fait revenir dans « Factures en cours » (compteur-menu.js). */
+export const rangeeSansCompter = (f) => f?.statut === 'a_valider' && !estEnCours(f);
 
 /** Le nombre d'une colonne pour le tri et l'export : le pourcentage, ou null (« – », facture rejetée). */
 export const nombreAvancement = (f, colonne) => (estRejetee(f) ? null : f?.avancement?.[colonne]?.pct ?? null);
@@ -340,6 +344,18 @@ export const STATUTS = Object.freeze([
   { id: 'refusee', titre: 'Refusées', couleur: 'var(--retard)' },
 ]);
 export const LIBELLE_STATUT = Object.freeze({ a_valider: 'À valider', acceptee: 'Acceptée', refusee: 'Refusée' });
+
+/**
+ * « Plus de validation » (PR B3, 23/12/2026), interrupteur ALLUMÉ seulement : pose sur chaque facture `comptage` ({ le } : depuis quand elle compte ; `illisible` si la vue ne se lit pas)
+ * et `controlesDAbord` (elle ne compte pas encore). Éteint : cette fonction n'est jamais appelée, aucune facture ne porte ces clés, et tout ce qui les lit garde la règle d'avant.
+ * `rangees` : les rangées de `v_factures_comptage`, ou null (illisible).
+ */
+export function poserComptage(factures, rangees) {
+  const le = Array.isArray(rangees) ? new Map(rangees.map((r) => [String(r.facture_id), r.comptee === true ? r.comptee_le ?? null : null])) : null;
+  return factures.map((f) => ({ ...f, comptage: { le: f.statut === 'acceptee' ? le?.get(String(f.id)) ?? null : null, illisible: le === null }, controlesDAbord: f.statut === 'a_valider' }));
+}
+/** La date de la colonne et du filtre « Décidée le » ; allumé : « Contrôles passés le » (une facture rejetée ou qui ne compte pas encore n'en a pas). */
+export const dateDecision = (f) => (f.comptage ? f.comptage.le : f.date_decision);
 /** Le mot affiché pour une facture rejetée (liste des factures, 20/12/2026) ; le statut en base reste `refusee`. */
 export const MOT_REJETEE = 'Rejetée';
 
@@ -473,7 +489,7 @@ export function filtrer(factures, c, contexte = {}) {
     }
     if (c.statuts?.length && !c.statuts.includes(f.statut)) return false;
     if (plein(c.decideeDu) || plein(c.decideeAu)) {
-      const j = jourParis(f.date_decision);
+      const j = jourParis(dateDecision(f));
       if (!j || (plein(c.decideeDu) && j < c.decideeDu) || (plein(c.decideeAu) && j > c.decideeAu)) return false;
     }
     if (c.controles === 'oui' || c.controles === 'non') {
@@ -517,8 +533,11 @@ export function valeursDeFiltre(factures) {
 
 const eurosSaisis = (texte) => eurosDeCentimes(centimesSaisis(texte));
 
+/** Les mots des pastilles, interrupteur éteint. Allumé, la liste donne ceux de achatscommun/mots-sans-validation.js (ce fichier-ci reste sans import de ce côté : il est copié à plat côté serveur). */
+const MOTS_FILTRES = Object.freeze({ etat: 'Statut', motEtat: (v) => LIBELLE_STATUT[v] ?? v, decidee: 'Décidée', malgreAlerte: 'Acceptée malgré une alerte', sansMalgreAlerte: 'Sans acceptation malgré une alerte' });
+
 /** Pastilles des filtres actifs, sous la barre (la recherche n'en a pas : elle est visible dans son champ). Dans l'ordre des colonnes. */
-export function pastillesFiltres(c, formaterDate) {
+export function pastillesFiltres(c, formaterDate, mots = MOTS_FILTRES) {
   return [
     ...(c.fournisseurs ?? []).map((v) => ({ cle: 'fournisseur', valeur: v, libelle: `Fournisseur : ${v}` })),
     ...(plein(c.numero) ? [{ cle: 'numero', valeur: c.numero, libelle: `N° contient « ${c.numero.trim()} »` }] : []),
@@ -527,15 +546,15 @@ export function pastillesFiltres(c, formaterDate) {
     ...(c.chantiers ?? []).map((v) => ({ cle: 'chantier', valeur: v, libelle: `Chantier : ${v}` })),
     ...(centimesSaisis(c.montantDe) !== null ? [{ cle: 'montantDe', valeur: c.montantDe, libelle: `Montant à partir de ${eurosSaisis(c.montantDe)}` }] : []),
     ...(centimesSaisis(c.montantA) !== null ? [{ cle: 'montantA', valeur: c.montantA, libelle: `Montant jusqu’à ${eurosSaisis(c.montantA)}` }] : []),
-    ...(c.statuts ?? []).map((v) => ({ cle: 'statut', valeur: v, libelle: `Statut : ${LIBELLE_STATUT[v] ?? v}` })),
-    ...(plein(c.decideeDu) ? [{ cle: 'decideeDu', valeur: c.decideeDu, libelle: `Décidée depuis le ${formaterDate(c.decideeDu)}` }] : []),
-    ...(plein(c.decideeAu) ? [{ cle: 'decideeAu', valeur: c.decideeAu, libelle: `Décidée jusqu’au ${formaterDate(c.decideeAu)}` }] : []),
+    ...(c.statuts ?? []).map((v) => ({ cle: 'statut', valeur: v, libelle: `${mots.etat} : ${mots.motEtat(v)}` })),
+    ...(plein(c.decideeDu) ? [{ cle: 'decideeDu', valeur: c.decideeDu, libelle: `${mots.decidee} depuis le ${formaterDate(c.decideeDu)}` }] : []),
+    ...(plein(c.decideeAu) ? [{ cle: 'decideeAu', valeur: c.decideeAu, libelle: `${mots.decidee} jusqu’au ${formaterDate(c.decideeAu)}` }] : []),
     ...(c.controles === 'oui' ? [{ cle: 'controles', valeur: 'oui', libelle: 'Contrôles : un point à vérifier' }] : []),
     ...(c.controles === 'non' ? [{ cle: 'controles', valeur: 'non', libelle: 'Contrôles : aucun point signalé' }] : []),
     ...(c.controles === 'acquitte' ? [{ cle: 'controles', valeur: 'acquitte', libelle: 'Contrôles : avec un point acquitté' }] : []),
     ...COLONNES_AVANCEMENT_FILTRE.filter((x) => MOTS_FILTRE_AVANCEMENT[c[x.cle]]).map((x) => ({ cle: x.cle, valeur: c[x.cle], libelle: `${x.libelle} : ${MOTS_FILTRE_AVANCEMENT[c[x.cle]]}` })),
-    ...(c.malgreAlerte === 'oui' ? [{ cle: 'malgreAlerte', valeur: 'oui', libelle: 'Acceptée malgré une alerte' }] : []),
-    ...(c.malgreAlerte === 'non' ? [{ cle: 'malgreAlerte', valeur: 'non', libelle: 'Sans acceptation malgré une alerte' }] : []),
+    ...(c.malgreAlerte === 'oui' ? [{ cle: 'malgreAlerte', valeur: 'oui', libelle: mots.malgreAlerte }] : []),
+    ...(c.malgreAlerte === 'non' ? [{ cle: 'malgreAlerte', valeur: 'non', libelle: mots.sansMalgreAlerte }] : []),
     ...(filtreTestsPose(c) ? [{ cle: 'tests', valeur: c.tests, libelle: `Tests : ${libelleFiltreTests(c.tests)}` }] : []),
   ];
 }
@@ -579,7 +598,7 @@ function cleDeTri(f, critere, contexte) {
     case 'numero': return f.numero?.trim() ? normaliser(f.numero) : null;
     case 'chantier': return f.chantiers?.nom?.trim() ? normaliser(f.chantiers.nom) : null;
     case 'date': return f.date_facture;
-    case 'decision': return f.date_decision;
+    case 'decision': return dateDecision(f);
     case 'montant': return f.montant_ttc === null || f.montant_ttc === undefined ? null : centimesSignes(f);
     case 'statut': return ORDRE_STATUT[f.statut];
     case 'avbl': return nombreAvancement(f, 'bl');
