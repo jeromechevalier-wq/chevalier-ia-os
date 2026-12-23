@@ -10,10 +10,11 @@ import { fileURLToPath } from 'node:url';
 import { creerAccesBase } from '../functions/src/base/porte-base.js';
 import { COMPTES_BASE } from '../functions/src/base/acces-appel.js';
 import { SQL_REPERES_LOT, METHODE_ACTUELLE_DEPUIS } from '../functions/src/base/factures-reperes-lot.js';
+import { SQL_MOTEUR } from '../functions/src/base/factures-reperes-rattrapage.js';
 import { SQL_LIGNES_POUR_REPERES } from '../functions/src/base/factures-reperes.js';
 import { defaireCadresFacture, nouveauLot } from '../functions/src/base/factures-reperes-refaire.js';
 import { lireRapportLot } from '../functions/src/base/factures-reperes-refaire-lot.js';
-import { encadrerScan, encadrerScansLot, effacerEssaiEcran, SQL_ESSAI_ECRAN, lireEssaiCadres, dejaPayees, aAjouter, SQL_A_ENCADRER, SQL_DEPENSE_CADRES, COUT_PRUDENT_EUR, PLAFOND_CADRES_MAX_EUR, LOT_CADRES_MAX } from '../functions/src/base/cadres-scans-lot.js';
+import { raisonPasPret, empreinteFacture, encadrerScan, encadrerScansLot, effacerEssaiEcran, SQL_ESSAI_ECRAN, lireEssaiCadres, dejaPayees, aAjouter, SQL_A_ENCADRER, SQL_DEPENSE_CADRES, COUT_PRUDENT_EUR, PLAFOND_CADRES_MAX_EUR, LOT_CADRES_MAX } from '../functions/src/base/cadres-scans-lot.js';
 import { fausseBase, cadre, uuid, CONFIG, stockageFaux } from './_refaire-cadres-base.js';
 
 const racine = fileURLToPath(new URL('..', import.meta.url));
@@ -205,6 +206,25 @@ describe('le lot', () => {
     assert.deepEqual([(await lancer(false)).totaux, places(e, a), e.journal.length], [{ factures: 2, effacees: 1, cadres: 1, laissees: 1 }, [[1, 0.5], [2, 0.9]], 0]);
     const r = await lancer(true);
     assert.deepEqual([r.lignes.map((l) => l.lecture), places(e, a), e.journal[0].qui], [['defaite', 'deja_change'], [[1, 0.5]], QUI]);
+  });
+  test('CS-14 l\'espace est-il prêt : le réglage de lecture se lit par la voie routine, jamais sous le rôle de lecture (qui n\'y a pas droit) ; le lanceur passe par là', async () => {
+    const e = monde(); const ouvrir = e.ouvrirConnexion; const roles = [];
+    const acces = creerAccesBase({ ouvrirConnexion: async () => { const cx = await ouvrir(); const base = cx.interroger;
+      cx.interroger = async (sql, v) => { if (sql === SQL_MOTEUR) { roles.push([cx.role, cx.lectureSeule]); if (cx.role === 'robot_lecture') throw Object.assign(new Error('permission denied'), { code: '42501' }); } return base(sql, v); }; return cx; } });
+    const pret = () => raisonPasPret({ acces, config: CONFIG });
+    e.moteur = 'notre_code'; e.installee = true;
+    assert.equal(await pret(), null);
+    assert.deepEqual(roles, [['porte', true]]);
+    e.installee = false; assert.match(await pret(), /cadres ne sont pas installés/);
+    e.moteur = 'n8n'; assert.match(await pret(), /pas faite par notre code/);
+    const lanceur = fs.readFileSync(path.join(racine, 'outils/base/cadres-scans-lot.mjs'), 'utf8');
+    assert.match(lanceur, /await raisonPasPret\(\{ acces, config \}\)/);
+    assert.doesNotMatch(lanceur, /SQL_MOTEUR/);
+  });
+  test('CS-15 le prix unitaire LU arrive jusqu\'au choix des rangées, et compte dans l\'empreinte de l\'essai', () => {
+    assert.match(SQL_LIGNES_POUR_REPERES, /d\.valeur_lue_prix_unitaire_ht::float8 as prix_unitaire,/);
+    const l = { position: 1, designation: 'A', quantite: 2, montant_ht: 20 };
+    assert.notEqual(empreinteFacture('f', [{ ...l, prix_unitaire: 10 }]), empreinteFacture('f', [{ ...l, prix_unitaire: 9 }]));
   });
   test('le lanceur : refus avant toute connexion ; rien de propre à un espace ; absent chez les clients', () => {
     const f = 'outils/base/cadres-scans-lot.mjs';

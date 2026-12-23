@@ -230,24 +230,76 @@ test('AF3b.9 AF3b.10 le rond « Chantiers » en pourcentage du montant (99 % au 
   await expect(ronds(page).locator('[data-role="reste"]')).toHaveCount(0);
 });
 
-// A4 « fiche sans Rouvrir » (brief §3.6, FS-10) : avec l'étape « Chantiers », le cadre « Chantier » du haut est retiré (la destination se lit à l'étape). Ce test garde
-// la seconde moitié d'AF3b.11 : « Changer de chantier » reste tant que le chantier vient du cadre d'avant, et disparaît une fois posé à l'étape.
-test('AF3b.11 FS-10 plus de cadre « Chantier » avec l’étape ; « Relier » et « Changer de chantier » seulement tant que la facture vient du cadre', async ({ page }) => {
+// A4 « fiche sans Rouvrir » (brief §3.6, FS-10) : avec l'étape « Chantiers », le cadre « Chantier » du haut est retiré (la destination se lit à l'étape). 23/12/2026 : « Changer de chantier »
+// est retiré aussi quand le chantier vient du cadre d'avant : on le change dans la liste.
+test('AF3b.11 FS-10 plus de cadre « Chantier » avec l’étape ; ni « Relier » ni « Changer de chantier », même quand le chantier vient du cadre', async ({ page }) => {
   await ouvrirFiche(page, 'af1');
   await expect(page.locator('[data-cadre="chantier"]')).toHaveCount(0);
   await expect(page.locator('[data-role="chantier-destination"]')).toHaveCount(0);
   await capturer(page, 'AF3b-11-sans-cadre-chantier', page.locator('[data-role="etape-ronds"]'));
-  // Facture qui compte, chantier venu du cadre : « Changer de chantier » reste (sous « La facture ») ; posé à l'étape, il disparaît.
+  // Facture qui compte, chantier venu du cadre : il se lit et se change dans la liste, sans bouton.
   await page.evaluate(() => { location.hash = '#/achatsfactures/examiner/af5'; });
-  await expect(page.locator('[data-action="changer-chantier"]')).toBeVisible();
-  const ordre = await page.locator('[data-role="panneau-verifications"] > [data-bloc]').evaluateAll((l) => l.map((e) => e.dataset.bloc));
-  expect(ordre.indexOf('champs')).toBeLessThan(ordre.indexOf('decision'));
   await ouvrirEtape(page);
+  await expect(caseFacture(page)).toContainText('chantier A');
+  await expect(page.locator('[data-action="changer-chantier"]')).toHaveCount(0);
   await choisir(page, caseFacture(page), 'chantier B');
   expect((await affectations(page)).at(-1)).toMatchObject({ facture_id: 'af5', niveau: 'facture', chantier_id: B, chantier_id_vu: A });
   await expect(page.locator('[data-action="changer-chantier"]')).toHaveCount(0);
   await expect(page.locator('[data-action="relier"]')).toHaveCount(0);
   await expect(page.locator('[data-role="chantier-decide"]')).toHaveCount(0);
+});
+
+// 23/12/2026 (décision du propriétaire) : plus de « Relier à un chantier » ni de « Changer de chantier » là où les listes existent. La liste « Toute la facture » passe par la seule
+// porte affecter_facture, et la base fait suivre le chantier de la facture (migration 167) : liste des factures, export et assistant restent alimentés.
+const SANS_CHANTIER = (id) => ({ factures: factures().map((f) => (f.id === id ? { ...f, statut: 'acceptee', chantier_id: null, date_decision: '2026-12-10T09:00:00Z', decide_par: 'personne@exemple.test' } : f)) });
+const chantierEnBase = (page, id) => page.evaluate((x) => window.__faux.factures.find((f) => f.id === x).chantier_id, id);
+const boutonsRetires = async (page) => { for (const a of ['relier', 'changer-chantier']) await expect(page.locator(`[data-action="${a}"]`)).toHaveCount(0); };
+for (const [id, cas] of [['af1', 'avec des bons'], ['af3', 'sans aucune ligne']]) {
+  test(`RL.1 facture ${cas} : ni « Relier » ni « Changer de chantier » ; chaque choix de « Toute la facture » passe, l’un après l’autre, sans « a changé »`, async ({ page }) => {
+    await ouvrirFiche(page, id, SANS_CHANTIER(id));
+    await expect(ronds(page).locator('[data-role="reste"]')).toBeVisible();
+    await boutonsRetires(page);
+    await ouvrirEtape(page);
+    await capturer(page, `RL-1-${id}-avant`);
+    for (const [mot, attendu] of [['chantier A', A], ['chantier B', B], ['Stock', null], ['chantier A', A], ['Aucun chantier', null], ['chantier B', B]]) {
+      await choisir(page, caseFacture(page), mot);
+      await expect(etape(page).locator('[data-role="erreur-affectation"]')).toHaveCount(0);
+      await expect(caseFacture(page)).toContainText(mot);
+      expect(await chantierEnBase(page, id)).toBe(attendu);
+      await boutonsRetires(page);
+    }
+    expect((await affectations(page)).map((c) => c.chantier_id_vu ?? null), 'le chantier vu est relu après chaque choix').toEqual([null, A, B, null, A, null]);
+    expect(await page.evaluate(() => window.__appels.filter((a) => /relier_chantier|changer_chantier/.test(a.chemin)).length)).toBe(0);
+    await expect(ronds(page).locator('[data-rond="chantiers"]')).toContainText('100 %');
+    await capturer(page, `RL-1-${id}-apres`);
+  });
+}
+
+test('RL.2 un choix sur un bon ne touche pas au chantier de la facture', async ({ page }) => {
+  await ouvrirFiche(page, 'af1', SANS_CHANTIER('af1'));
+  await ouvrirEtape(page);
+  await choisir(page, caseFacture(page), 'chantier B');
+  await choisir(page, caseBon(page, '8812'), 'chantier A');
+  await expect(caseBon(page, '8812')).toContainText('chantier A');
+  expect(await chantierEnBase(page, 'af1')).toBe(B);
+});
+
+test('RL.3 la facture a changé ailleurs : la phrase est dite, puis le même choix passe sans recharger la page', async ({ page }) => {
+  await ouvrirFiche(page, 'af1', SANS_CHANTIER('af1'));
+  await ouvrirEtape(page);
+  await page.evaluate((x) => { window.__faux.factures.find((f) => f.id === 'af1').chantier_id = x; }, A);
+  await choisir(page, caseFacture(page), 'chantier B');
+  await expect(etape(page).locator('[data-role="erreur-affectation"]')).toHaveText('Cette facture vient de changer : recharge la page.');
+  await choisir(page, caseFacture(page), 'chantier B');
+  await expect(etape(page).locator('[data-role="erreur-affectation"]')).toHaveCount(0);
+  expect(await chantierEnBase(page, 'af1')).toBe(B);
+});
+
+test('RL.4 base sans les listes (sans la migration 100) : « Relier » et « Changer de chantier » restent', async ({ page }) => {
+  await ouvrirFiche(page, 'af1', { ...SANS_CHANTIER('af1'), vuesAbsentes: true });
+  await expect(page.locator('[data-action="relier"]')).toBeVisible();
+  await page.evaluate(() => { location.hash = '#/achatsfactures/examiner/af5'; });
+  await expect(page.locator('[data-action="changer-chantier"]')).toBeVisible();
 });
 
 test('AF3b.12 cas vide : sans bon lisible, un seul groupe « Lignes de la facture » ; sans ligne, la phrase et « Toute la facture » seule', async ({ page }) => {

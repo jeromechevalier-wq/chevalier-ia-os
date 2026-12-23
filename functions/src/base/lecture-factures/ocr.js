@@ -5,7 +5,7 @@
 // RÈGLE D'OR (héritée de la 12c) : un faux cadre est pire que pas de cadre. Les deux sources ne font que poser du texte sur la page ; c'est toujours le code qui décide, et une rangée ambiguë ne donne rien.
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
-import { rangeesDeMots, cadresParMontant, cadreDeRangee, decimauxDuTexte } from './ocr-rangees.js';
+import { rangeesDeMots, cadresParMontant, cadresParSemaine, cadreDeRangee, decimauxDuTexte } from './ocr-rangees.js';
 import { norm } from './bons-livraison.js';
 import { repererFacture, NATURES_CHAMPS } from './reperes.js';
 import { contenuAvecPdf, jsonDeReponse } from './client-ia.js';
@@ -287,7 +287,7 @@ export function elargirCadresDeLigne({ cadres, deja = [], controle }) {
 
 /**
  * Les cadres d'un scan à partir de rangées posées (par l'OCR ou par l'IA) : d'abord la règle commune (`repererFacture`, la même que pour un PDF à texte), puis, pour les lignes qui restent,
- * le repérage par le montant (`cadresParMontant`). `deja` : des cadres déjà posés par une source précédente (gardés tels quels ; leurs positions et leurs rangées ne sont jamais reprises).
+ * le repérage par le montant (`cadresParMontant`), puis par bloc d'une semaine (`cadresParSemaine`, intérim). `deja` : des cadres déjà posés par une source précédente (gardés tels quels ; leurs positions et leurs rangées ne sont jamais reprises).
  * `controle` : pour des rangées posées par le modèle de vision, les pages lues par l'OCR du serveur ; seules les rangées confirmées par l'OCR servent (`rangeesConfirmees`).
  * Avec `controle`, les cadres de ligne venus du modèle sont élargis à la toute fin, une fois tous les cadres choisis (`elargirCadresDeLigne`).
  * Rend la liste complète (cadres déjà posés compris), au format de `noterReperesFacture`.
@@ -306,11 +306,15 @@ export function cadresDuScan({ pages: brutes, lignes, extraction = null, bons = 
     sortie.push(c);
     if (c.nature === 'ligne') posees.add(Number(c.position));
   }
-  const prises = new Set();
   // CAD : le cadre de la date ou d'un total ne « prend » pas sa rangée : les cadres des lignes d'un scan restent exactement ceux d'avant.
-  const horsChamps = sortie.filter((c) => !NATURES_CHAMPS.includes(c.nature));
-  pages.forEach((rangs, p) => (rangs ?? []).forEach((r, i) => { const c = Array.isArray(r) && r.length ? cadreDeRangee({ page: p + 1, morceaux: r }) : null; if (c && couverte(c, horsChamps)) prises.add(`${p + 1}:${i}`); }));
-  for (const c of cadresParMontant({ pages, lignes, dejaPosees: posees, rangeesPrises: prises })) { sortie.push(c); posees.add(c.position); }
+  const rangeesPrises = () => {
+    const prises = new Set();
+    const horsChamps = sortie.filter((c) => !NATURES_CHAMPS.includes(c.nature));
+    pages.forEach((rangs, p) => (rangs ?? []).forEach((r, i) => { const c = Array.isArray(r) && r.length ? cadreDeRangee({ page: p + 1, morceaux: r }) : null; if (c && couverte(c, horsChamps)) prises.add(`${p + 1}:${i}`); }));
+    return prises;
+  };
+  // Le montant et sa preuve d'abord ; puis, pour l'intérim, les blocs d'une semaine que l'ordre et le total prouvent (rangées prises relues : celles du premier passage comptent).
+  for (const poser of [cadresParMontant, cadresParSemaine]) for (const c of poser({ pages, lignes, dejaPosees: posees, rangeesPrises: rangeesPrises() })) { sortie.push(c); posees.add(c.position); }
   return controle === undefined ? sortie : elargirCadresDeLigne({ cadres: sortie, deja, controle });
 }
 
