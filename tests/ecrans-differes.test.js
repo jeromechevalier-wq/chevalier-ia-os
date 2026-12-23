@@ -7,6 +7,7 @@ class Node {
   constructor() { this.enfants = []; this.parent = null; }
   get firstChild() { return this.enfants[0] ?? null; }
   append(...ns) { for (const n of ns) { n.parent?.enfants.splice(n.parent.enfants.indexOf(n), 1); n.parent = this; this.enfants.push(n); } }
+  replaceChildren(...ns) { for (const e of [...this.enfants]) e.remove(); this.append(...ns); }
   remove() { if (this.parent) { this.parent.enfants.splice(this.parent.enfants.indexOf(this), 1); this.parent = null; } }
 }
 class Texte extends Node { constructor(t) { super(); this.texte = t; } }

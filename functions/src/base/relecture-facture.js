@@ -259,9 +259,9 @@ export const RELEVES_PAR_POSITION = Object.freeze(RELEVES_140.filter((c) => c !=
 export const RESULTATS_CODE = Object.freeze(['identique', 'completee', 'lignes_remplacees', 'type_change', 'gardee']);
 export const RAISONS_CODE = Object.freeze(['geste_sur_ligne', 'saisie_a_la_main', 'rejetee', 'positions_differentes', 'lecture_pas_juste', 'totaux_differents', 'numero_different',
   'besoin_ia', 'cles', 'fichier', 'pdf', 'tresorerie_engagee', 'type_corrige', 'ligne_touchee_introuvable',
-  'relecture_non_retenue', 'avoir_garde', 'avoir_sans_preuve', 'recul', 'article_travaille', 'differe_de_l_essai']);
-/** C3d : les six raisons que seule la relecture d'un scan avec sa consigne peut rendre (les six dernières de RAISONS_CODE). */
-export const RAISONS_SCAN = Object.freeze(RAISONS_CODE.slice(-6));
+  'relecture_non_retenue', 'avoir_garde', 'avoir_sans_preuve', 'recul', 'article_travaille', 'differe_de_l_essai', 'avancement_en_pourcentage']);
+/** C3d : les sept raisons que seule la relecture d'un scan avec sa consigne peut rendre (les sept dernières de RAISONS_CODE). */
+export const RAISONS_SCAN = Object.freeze(RAISONS_CODE.slice(-7));
 export const SIGNALEMENTS_CODE = Object.freeze(['tresorerie_engagee', 'a_reprendre_a_la_main', 'liens_a_refaire']);
 export const QUOI_FICHE = 'relue par le code';
 
@@ -845,6 +845,16 @@ export function sommeExacte(lignes, affiche) {
   const somme = lignes.reduce((t, l) => t + (centimes(l.montant_ht) ?? 0), 0);
   return affiche.type_document === 'avoir' ? Math.abs(somme) === Math.abs(ht) : somme === ht;
 }
+const RE_POURCENT = /^\s*(?:%|pct\b|pour ?cent)/i;
+const RE_AVANCEMENT = /\bavancement\b|\bsituation (?:de travaux |n o? ?)?\d|\bsituations? precedentes?\b|\bcumul (?:precedent|anterieur)\b|\bdeja facture/;
+/**
+ * Une facture de SITUATION à pourcentage d'avancement (essai du 23/12/2026) : le papier imprime « 65 % × 1 000 € », et la relecture rend « 65 × 10 € » : la somme est juste, le prix n'est pas celui
+ * du papier, et aucun calcul ne le voit. Reconnue sur les lignes rangées ou relues : une unité « % », ou (sans règle de fournisseur, dont la consigne dit comment lire ses postes) un mot de situation.
+ */
+export function avancementEnPourcentage(lignes, { regle = null } = {}) {
+  const nu = (v) => String(v ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ');
+  return lignes.some((l) => RE_POURCENT.test(String(l.unite ?? '')) || (!regle && RE_AVANCEMENT.test(nu(l.designation))));
+}
 /** Combien de quantités et de prix unitaires ces lignes portent. */
 const valeursLues = (lignes) => lignes.reduce((t, l) => t + ['quantite', 'prix_unitaire_ht'].filter((k) => l[k] !== null && l[k] !== undefined).length, 0);
 /** Combien de cadres jaunes cette relecture ferait perdre (0 : aucune ligne remplacée, table des cadres absente, ou aucun cadre sur les lignes remplacées). */
@@ -933,6 +943,7 @@ export async function relireParCode({ lireFacture, acces, robot, routine, config
     plusIa.liens_articles = { avant: liens.avant, reportes: liens.reportes };
     const rType = raisonType(document, avant.affiche);
     if (rType) garder(rType, rType === 'avoir_sans_preuve' ? ['a_reprendre_a_la_main'] : []);
+    else if (decision.ajout && avancementEnPourcentage([...avant.rangees, ...(document.lignes ?? [])], { regle: plusIa.regle })) garder('avancement_en_pourcentage');
     else if (decision.ajout) {
       if (ia.jugerRecul({ avant: photo(avant), apres: photoPrevue(avant, decision, document) }).recul) garder('recul');
       else if (liens.travaille) garder('article_travaille', ['a_reprendre_a_la_main']);
@@ -1133,4 +1144,5 @@ export const RAISONS_EN_FRANCAIS = Object.freeze({
   relecture_non_retenue: 'la relecture du scan avec la consigne du fournisseur n\'a pas été retenue', avoir_garde: 'un avoir relu en facture reste un avoir',
   avoir_sans_preuve: 'lue en avoir sans la preuve imprimée', recul: 'la relecture serait moins bonne que ce qui est rangé',
   article_travaille: 'un article travaillé par une personne perdrait sa ligne', differe_de_l_essai: 'la relecture diffère de celle de l\'essai',
+  avancement_en_pourcentage: 'facture de situation à pourcentage d\'avancement : le prix relu peut ne pas être celui du papier',
 });

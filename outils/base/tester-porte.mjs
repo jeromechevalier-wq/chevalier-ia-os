@@ -2427,10 +2427,10 @@ try {
     await assert.rejects(cases.validerCases(ecran, { facture_id: f, cases: [{ case_code: 'chantier', valeur: 'aucun', ...vue }] }), (e) => e.statut === 409 && e.code === 'a_change' && e.message === 'Cette facture vient de changer : recharge la page.');
     await assert.rejects(cases.validerCases(ecran, { facture_id: f, cases: [{ case_code: 'agence', valeur: a1.ag, ...vue }] }), (e) => e.code === 'agence_par_acceptation');
     assert.equal(adminCourrier(`select count(*) from public.affectations_achats where facture_id = '${f}'`), avant, 'rien n\'est écrit');
-    // L'acceptation par la porte existante (accepter_facture → decider_facture), sans chantier : la facture garde sa réponse « Où » ; rien n'est recopié dans l'identité.
+    // L'acceptation par la porte existante (accepter_facture → decider_facture), sans chantier : la facture garde sa réponse « Où », et le chantier de la facture la suit (migration 167, décision du 23/12/2026).
     const r = await appel('POST', '/action/accepter_facture', NAV('personne1'), { facture_id: f, etablissement_id: a1.ag });
     assert.equal(r.statut, 200, JSON.stringify(r.json));
-    assert.equal(adminCourrier(`select coalesce(chantier_id::text, 'vide') from public.factures_identite where id = '${f}'`), 'vide');
+    assert.equal(adminCourrier(`select coalesce(chantier_id::text, 'vide') from public.factures_identite where id = '${f}'`), idA, 'le chantier choisi est aussi celui de la facture');
     assert.equal(ei.etatAffiche(await lireEtat()), 'Traitée');
     // Une facture acceptée par n8n APRÈS l'installation, sans cases : le rattrapage pose les siennes ; agence choisie, chantier « à relier » = En cours.
     const g = uuid(adminCourrier("select set_config('app.espace_id', 'esp-a', false), set_config('app.utilisateur', 'n8n', false); set role robot_reflets; insert into public.factures (fournisseur, numero, montant_ht, montant_tva, montant_ttc) values ('Fournisseur R1', 'R1-PORTE-2', 100, 20, 120) returning id"));
