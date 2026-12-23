@@ -229,6 +229,7 @@ export const PRECHARGEMENT = {
     'js/modules/achatscommun/qui-quand.js',
     'js/modules/achatscommun/reference-negociation.js',
     'js/modules/achatscommun/reglage-reference.js',
+    'js/modules/achatscommun/sans-validation.js',
     'js/modules/achatscommun/sauvegarde-logique.js',
     'js/modules/achatscommun/sauvegarde.js',
     'js/modules/achatscommun/statuts-fournisseurs.js',

@@ -85,6 +85,7 @@ export function motsHistorique(e) {
   let manque = null;
   const sansMotif = () => ({ intro: ' : ', bulle: B.motif, nom: 'Motif' });
   switch (e.action) {
+    case 'compter': phrase = 'Contrôles passés : la facture compte'; break; // 145 : chaque comptage ; les anciennes lignes ne changent pas
     case 'accepter': phrase = e.malgre_alerte ? avec('Agence choisie malgré une alerte', e.motif) : 'Agence choisie'; break;
     case 'refuser':
       phrase = avec('Facture rejetée', e.motif);
@@ -143,7 +144,7 @@ export const texteRechercheHistorique = (e) => [e.fournisseur, e.numero, motsHis
 
 // ————— Filtres (cases de la fenêtre « Filtres ») —————
 export const TYPES_CHANGEMENT = Object.freeze([
-  { valeur: 'decisions', libelle: 'Décisions', actions: ['accepter', 'refuser', 'rouverte', 'rejet_annule'] },
+  { valeur: 'decisions', libelle: 'Décisions', actions: ['accepter', 'compter', 'refuser', 'rouverte', 'rejet_annule'] },
   { valeur: 'corrections', libelle: 'Corrections', actions: ['correction', 'retour_lue', 'ajout_ligne', 'changer_agence'] }, // changer_agence : 143
   { valeur: 'affectations', libelle: 'Chantiers et catégories', actions: ['affecter'] },
   { valeur: 'acquittements', libelle: 'Points acquittés', actions: ['acquitter_point', 'annuler_acquittement'] }, // Acquitter 2
