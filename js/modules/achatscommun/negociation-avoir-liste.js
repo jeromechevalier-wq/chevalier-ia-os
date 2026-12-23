@@ -33,13 +33,16 @@ export async function lireAvoirsListe(client = null) {
   }
 }
 
+/** Les décisions ouvertes de ces articles ; un article que la lecture ne connaît pas garde sa place (« article:… », sans montant). */
+export const decisionsDesArticles = (ids, avoirs) => ids.flatMap((id) => avoirs?.parArticle?.get(String(id)) ?? [`article:${id}`]);
+
 /**
  * La case d'une ligne de liste : { total (null sans rien de calculable), texte, nbSans, pourquoi }. `ids` : les articles de la ligne dont la négociation est « À négocier » ou
  * « En négociation » ; sans aucun, `sansOuverte` dit pourquoi. Comme dans le message, un article sans avoir à demander n'enlève rien aux autres.
  */
 export function avoirDeListe(ids, avoirs, sansOuverte) {
   if (!ids.length) return { total: null, texte: null, nbSans: 0, pourquoi: sansOuverte };
-  const decisions = ids.flatMap((id) => avoirs?.parArticle?.get(String(id)) ?? [`article:${id}`]);
+  const decisions = decisionsDesArticles(ids, avoirs);
   const m = totauxEnCours(avoirs, decisions).montant;
   // Une négociation que la lecture ne connaît pas (décision prise depuis) : « actualise la page », pas « ouverte avant le nouveau calcul ».
   const inconnu = avoirs?.lecture === 'ok' && decisions.every((d) => !avoirs.parDecision.has(d));

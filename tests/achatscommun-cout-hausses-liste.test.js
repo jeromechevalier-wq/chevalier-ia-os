@@ -62,7 +62,7 @@ test('CL5 colonnes : deux dates par défaut, les plus anciennes « sur demande �
   assert.deepEqual(colonnesVisibles(colonnes, { colonnes: ['nom', 'surcout', 'hausse', 'ou'], connues: ['nom', 'surcout', 'hausse', 'ou'] }), ['nom', `cout${AN}`, `cout${AN - 1}`, 'ou']);
   assert.equal(L.colonneCout(AN).libelle, `Coût de la hausse depuis le 01/01/${an2(AN)}`);
   assert.deepEqual(L.CRITERES_TRI_COUT.filter((c) => c.menu !== false).map((c) => c.id), [...L.COUTS_PAR_DEFAUT]);
-  assert.deepEqual(VUES_FOURNISSEURS.find((v) => v.id === 'negociations').colonnes, ['fournisseur', L.idCout(L.ANNEE_COUT_DEFAUT), 'ou']);
+  assert.deepEqual(VUES_FOURNISSEURS.find((v) => v.id === 'negociations').colonnes, ['fournisseur', 'recent', 'ou']);
 });
 
 test('CL6 lectures : filtre « annuel » pour les articles ; base sans les carnets, panne et liste trop longue sont trois états distincts, sans montant ; jamais d’exception', async () => {

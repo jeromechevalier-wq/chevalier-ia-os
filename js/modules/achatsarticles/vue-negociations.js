@@ -6,6 +6,7 @@ import { STATUTS_FOURNISSEUR, STATUTS_EN_COURS, LIBELLES_STATUT } from '../achat
 import { BULLE_SANS_NOUVELLES_ILLISIBLE } from '../achatscommun/negociations.js';
 import { libelleAchete } from '../achatscommun/periode.js';
 import { TEXTES_AVOIR } from '../achatscommun/negociation-fournisseur-avoir.js';
+import { TEXTES_COUT_RECENT, coutRecentArticle, exportCoutRecent } from '../achatscommun/negociation-cout-recent.js';
 import { avoirDeListe } from '../achatscommun/negociation-avoir-liste.js';
 import { ANNEE_COUT, COUTS_PAR_DEFAUT, CRITERES_TRI_COUT, anneeDeCout, colonneCout, estCout, triRetire } from '../achatscommun/cout-hausses-liste.js';
 import { CRITERES_TRI_ARTICLES, trierArticles } from './logique.js';
@@ -25,6 +26,7 @@ export const COLONNES_ARTICLES = [
   { id: 'rapprochement', libelle: 'Rapprochement', tri: 'etat' },
   { id: 'negociation', libelle: 'État de la négociation', tri: 'statut' },
   { id: 'nouvelles', libelle: 'Sans nouvelles depuis', tri: 'nouvelles' },
+  { id: 'recent', libelle: TEXTES_COUT_RECENT.libelle, tri: 'recent', classe: 'col-montant', surDemande: true }, // ce qui n'est pas réglé (nom validé le 23/12/2026) : à cocher dans « Colonnes »
   { id: 'avoir', libelle: 'Avoir envisageable', tri: 'avoir', classe: 'col-montant', surDemande: true }, // lu dans les carnets de la base (137) seulement quand la colonne, le tri ou l'export en ont besoin
 ];
 export const VUES_ARTICLES = Object.freeze([
@@ -44,6 +46,7 @@ export const CLASSES_STATUT = Object.freeze({ a_decider: 'ta-etat-neutre', a_neg
 export const CRITERES_TRI_NEGOCIATION = Object.freeze([
   Object.freeze({ id: 'nouvelles', libelle: 'Sans nouvelles depuis', sens: 'desc' }),
   Object.freeze({ id: 'statut', libelle: 'État de la négociation', sens: 'asc', menu: false }),
+  Object.freeze({ id: 'recent', libelle: TEXTES_COUT_RECENT.libelle, sens: 'desc', menu: false }),
   Object.freeze({ id: 'avoir', libelle: 'Avoir envisageable', sens: 'desc', menu: false }),
 ]);
 export const criteresDeTri = () => [...CRITERES_TRI_ARTICLES, ...CRITERES_TRI_COUT, ...CRITERES_TRI_NEGOCIATION];
@@ -98,11 +101,17 @@ export function celluleExportAvoir(statuts, avoirs, x) {
   return { valeur: a.total, remarque: a.total === null ? a.pourquoi : '' };
 }
 
+/** « Coût de la hausse récente » d'un article : à décider, à négocier ou en négociation seulement. `statuts` doit être la Map lue. */
+export const recentArticle = (statuts, avoirs, annuels, x) => coutRecentArticle(x.article.id, de(statuts, x)?.statut ?? null, avoirs, annuels);
+/** Les deux cases de l'export : { valeur, remarque }. */
+export const celluleExportRecent = (statuts, avoirs, annuels, x) => (statuts instanceof Map ? exportCoutRecent(recentArticle(statuts, avoirs, annuels, x)) : { valeur: null, remarque: 'Négociations non lues' });
+
 /** Tri : le coût des hausses (`valeurCout(x, annee)`), « Avoir envisageable », « Sans nouvelles depuis » et « État » ici (sans valeur : toujours en dernier), le reste comme avant. */
-export function trierAvecNegociation(liste, tri, statuts, valeurCout = () => null, valeurAvoir = () => null) {
-  if (tri.critere !== 'nouvelles' && tri.critere !== 'statut' && tri.critere !== 'avoir' && !estCout(tri.critere)) return trierArticles(liste, tri);
+export function trierAvecNegociation(liste, tri, statuts, valeurCout = () => null, valeurAvoir = () => null, valeurRecent = () => null) {
+  if (tri.critere !== 'recent' && tri.critere !== 'nouvelles' && tri.critere !== 'statut' && tri.critere !== 'avoir' && !estCout(tri.critere)) return trierArticles(liste, tri);
   const s = tri.sens === 'asc' ? 1 : -1;
   const valeur = (x) => {
+    if (tri.critere === 'recent') return valeurRecent(x) ?? null;
     if (tri.critere === 'avoir') return valeurAvoir(x) ?? null;
     if (estCout(tri.critere)) return valeurCout(x, anneeDeCout(tri.critere)) ?? null;
     const l = de(statuts, x);

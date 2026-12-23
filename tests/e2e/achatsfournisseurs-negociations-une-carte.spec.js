@@ -1,12 +1,12 @@
 // N4 (11/12/2026) : le menu « Négociations » : Kanban par défaut à UNE carte par fournisseur, Liste à côté. Un test par critère du brief (N4-01 à N4-13), une capture par critère
 // (rangées HORS du dépôt : N4_CAPTURES, sinon le dossier du test). Réseau SIMULÉ (window.__accesBase), aucun appel réel. Fournisseurs, articles et montants inventés.
-// Coût de la hausse (lu dans les carnets) depuis le 1er janvier de l'année précédente : fournisseur un 200 €, trois 100 €, cinq 50 € ; depuis cette année : trois 900 €, un 150 €.
+// Coût de la hausse récente (lu dans les carnets) : fournisseur un 200 € (100 € d'avoir demandé + 100 € à décider), deux 80 €, trois 100 €, quatre 60 €, cinq « – » (tout est fermé) ; coût depuis le 1er janvier de cette année : trois 900 €, un 150 €.
 import { fileURLToPath } from 'node:url';
 import { readFile } from 'node:fs/promises';
 import { test, expect, connecter, ecrireDocument, jour } from './outils.js';
 import { IBAN } from '../fixtures/achats/fournisseurs.js';
 import { poserFauxPreferences } from './_faux-preferences.js';
-import { AN, AVANT, colonneCout, coutFournisseur, libelleCout } from './_couts-hausses.js';
+import { AN, AVANT, avoirNegociation, colonneCout, coutArticle, coutFournisseur } from './_couts-hausses.js';
 
 const DOSSIER = process.env.N4_CAPTURES ? `${process.env.N4_CAPTURES.replace(/\/?$/, '/')}` : fileURLToPath(new URL('./captures/negociations-une-carte/', import.meta.url));
 const capturer = (page, nom) => page.screenshot({ path: `${DOSSIER}${nom}.png`, fullPage: false, animations: 'disabled' });
@@ -37,7 +37,9 @@ async function poserBase(page, mode = 'ok', { silence = 7 } = {}) {
   const journal = [{ id: 'j1', decision_id: 'd1', type: 'contact', ecrit_le: `${jour(-2)}T09:00:00Z` }, ...(mode === 'deux-ferme' ? [] : [{ id: 'j2', decision_id: 'd3', type: 'contact', ecrit_le: `${jour(-silence)}T09:00:00Z` }])];
   const aDecider = [['a2', 'f-un', 'A'], ['q1', 'f-quatre', 'A']];
   const COUTS = [['f-un', 200, 150], ['f-deux', 80, 40], ['f-trois', 100, 900], ['f-quatre', 60, 30], ['f-cinq', 50, 20]].flatMap(([f, avant, an]) => [coutFournisseur(f, AVANT, avant, 10), coutFournisseur(f, AN, an, 5)]);
-  await page.addInitScript(([fournisseurs, lignes, jrn, candidats, m, iban, couts]) => {
+  const AVOIRS = [avoirNegociation('d1', 'a1', 'f-un', 100), avoirNegociation('d3', 'b2', 'f-deux', 80), avoirNegociation('d4', 'c1', 'f-trois', mode === 'une-date' ? null : 100)];
+  const ANNUELS = [coutArticle('a2', AN, 100, 10), coutArticle('q1', AN, 60, 6)];
+  await page.addInitScript(([fournisseurs, lignes, jrn, candidats, m, iban, couts, avoirs, annuels]) => {
     const vide = m === 'vide';
     const rep = (statut, data, entetes = {}) => new Response(JSON.stringify(data), { status: statut, headers: { 'Content-Type': 'application/json', ...entetes } });
     const factsDe = (file) => (file ?? []).flatMap((l) => Array.from({ length: l.nb_factures || 1 }, (_, i) => ({ id: `${l.fournisseur_id}-${i}-${l.iban}`, fournisseur_siren: l.siren, iban_normalise: l.iban, statut: l.vu_seulement_sur_refusee ? 'refusee' : 'a_valider', date_facture: (l.derniere_facture_le || '').slice(0, 10), created_at: l.derniere_facture_le }))); // 12/12/2026 : les IBAN de la liste viennent des factures
@@ -58,6 +60,8 @@ async function poserBase(page, mode = 'ok', { silence = 7 } = {}) {
         if (vue === 'factures') return liste(factsDe(fournisseurs.map(([fournisseur_id, nom, siren]) => ({ fournisseur_id, nom, siren, iban, nb_factures: 2, derniere_facture_le: '2026-11-20T09:00:00Z', a_une_facture_acceptee: true, vu_seulement_sur_refusee: false, facture_a_confirmer: null, revoque_le: null, motif_revocation: null, confirme_pour_autre_siren: false, vu_chez_autre_siren: false }))));
         if (vue === 'fournisseurs') return liste(fournisseurs.map(([id, nom, siren]) => ({ id, siren, nom, statut: 'actif' })));
         if (['ibans_confirmes', 'etablissements_fournisseur', 'factures', 'v_td_fournisseurs_factures'].includes(vue)) return liste([]);
+        if (vue === 'v_carnets_negociations') return liste(avoirs);
+        if (vue === 'v_carnets_hausses') return liste(parmi(u, 'article_fournisseur_id', annuels));
         if (vue === 'v_carnets_hausses_fournisseurs') return liste(couts.map((l) => (m === 'une-date' && l.fournisseur_id === 'f-trois' ? { ...l, total_euros: null, pourcentage: null, nb_articles_sans_calcul: 1 } : l)));
         if (vue === 'v_negociations') return m === 'panne' ? rep(500, { message: 'panne' }) : liste(negs);
         if (vue === 'v_discussions') return liste(negs.map((l) => ({ decision_id: l.decision_id, article_fournisseur_id: l.article_fournisseur_id, etat: l.discussion, decision_archivee_le: null, contacte_le: null })));
@@ -81,7 +85,7 @@ async function poserBase(page, mode = 'ok', { silence = 7 } = {}) {
         return rep(404, { code: 'relation_inconnue', message: 'relation inconnue' });
       },
     };
-  }, [FOURNISSEURS, negos, journal, aDecider, mode, IBAN, COUTS]);
+  }, [FOURNISSEURS, negos, journal, aDecider, mode, IBAN, COUTS, AVOIRS, ANNUELS]);
 }
 
 const entree = (page, chemin) => page.locator(`.menu .menu-entree[data-chemin="${chemin}"]`);
@@ -131,7 +135,7 @@ test('N4-02 : un fournisseur avec 1 article en négociation et 1 à décider n�
   await expect(c.locator('[data-role="nombre"]')).toHaveText('1 article');
   await expect(c.locator('.carte-pastille')).toHaveText(['1 à décider']);
   await expect(c.locator('[data-role="contact"]')).toHaveText(`contacté le ${jjmm(-2)}`);
-  await expect(c.locator('[data-role="montant"]')).toHaveText(new RegExp(`^${libelleCout(AVANT)} : 200\\s€ ·\\s\\+10\\s%`)); // la même case que la liste
+  await expect(c.locator('[data-role="montant"]')).toHaveText(/^Coût de la hausse récente : 200,00\s€/); // la même case que la liste
   await capturer(page, 'N4-02-une-carte-et-pastille');
 });
 
@@ -201,19 +205,19 @@ test('N4-07 : le compteur du menu = le nombre de cartes hors « Terminé » (sta
   await capturer(page, 'N4-07-compteur-menu');
 });
 
-test('N4-08 : « Liste » montre Fournisseur, Coût de la hausse, Où on en est ; le tri par défaut met « à relancer » d’abord', async ({ page }) => {
+test('N4-08 : « Liste » montre Fournisseur, Coût de la hausse récente, Où on en est ; le tri par défaut met « à relancer » d’abord', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await ouvrirListe(page);
-  await expect(page.locator('table.tableau-fournisseurs thead th')).toHaveText([/^Fournisseur/, /^Coût de la hausse/, /^Où on en est/])
-  await expect(page.locator('table.tableau-fournisseurs thead th[data-colonne]').evaluateAll((l) => l.map((x) => x.dataset.colonne))).resolves.toEqual(['fournisseur', colonneCout(AVANT), 'ou']);
+  await expect(page.locator('table.tableau-fournisseurs thead th')).toHaveText([/^Fournisseur/, /^Coût de la hausse récente/, /^Où on en est/])
+  await expect(page.locator('table.tableau-fournisseurs thead th[data-colonne]').evaluateAll((l) => l.map((x) => x.dataset.colonne))).resolves.toEqual(['fournisseur', 'recent', 'ou']);
   await expect(page.locator('tr.ligne-liste').evaluateAll((l) => l.map((x) => x.dataset.cle))).resolves.toEqual(['f-deux', 'f-un', 'f-quatre', 'f-trois', 'f-cinq']);
   await expect(ligneListe(page, 'f-deux').locator('[data-role="ou-relancer"]')).toHaveText('⚠ à relancer (7 j)');
   await expect(ligneListe(page, 'f-deux').locator('[data-role="ou-statuts"] .pastille-ou')).toHaveText(['1 en négociation']);
   await expect(ligneListe(page, 'f-un').locator('[data-role="ou-statuts"] .pastille-ou')).toHaveText(['1 à décider', '1 en négociation']);
   await expect(ligneListe(page, 'f-trois').locator('[data-role="ou-statuts"] .pastille-ou')).toHaveText(['1 à négocier']);
   await expect(ligneListe(page, 'f-cinq').locator('[data-role="ou-ferme"]')).toHaveText(`fermé le ${jjmm(-5)}`);
-  await expect(ligneListe(page, 'f-un').locator('td.col-cout [data-role="cout-montant"]')).toHaveText(/^200\s€ ·/); // la même somme que sa carte
-  await expect(ligneListe(page, 'f-cinq').locator('td.col-cout [data-role="cout-montant"]')).toHaveText(/^50\s€ ·/); // « Terminé » : pas de montant sur la carte (dessin validé), il reste dans la liste
+  await expect(ligneListe(page, 'f-un').locator('td.col-cout [data-role="recent-montant"]')).toHaveText(/^200,00\s€$/); // la même somme que sa carte
+  await expect(ligneListe(page, 'f-cinq').locator('td.col-cout [role="tooltip"]')).toHaveText('Aucune hausse à décider ni en négociation : rien à compter.'); // « Terminé » : plus rien à régler
   await expect(page.locator('.page-fournisseurs [data-role="phrase-suite"]')).toContainText('trié par À relancer d’abord');
   await capturer(page, 'N4-08-liste');
 });
@@ -260,9 +264,9 @@ test('N4-11 : « Exporter le détail par article » : une ligne par article, ave
   await capturer(page, 'N4-11-menu-export');
   const [fichierListe] = await Promise.all([page.waitForEvent('download'), page.locator('.menu-pop .menu-pop-entree', { hasText: 'Exporter la liste' }).click()]);
   const liste = (await readFile(await fichierListe.path(), 'utf8')).split('\r\n').filter(Boolean);
-  expect(liste[0].endsWith(';À relancer (jours)')).toBe(true);
-  expect(liste.find((x) => x.startsWith('Fournisseur deux;')).split(';').at(-1)).toBe('7');
-  expect(liste.find((x) => x.startsWith('Fournisseur un;')).split(';').at(-1)).toBe('');
+  expect(liste[0].endsWith(';À relancer (jours);Coût de la hausse récente (€)')).toBe(true);
+  expect(liste.find((x) => x.startsWith('Fournisseur deux;')).split(';').slice(-2)).toEqual(['7', '80,00']);
+  expect(liste.find((x) => x.startsWith('Fournisseur un;')).split(';').slice(-2)).toEqual(['', '200,00']);
   await page.locator('[data-action="exporter-fournisseurs"]').click();
   const [fichier] = await Promise.all([page.waitForEvent('download'), page.locator('.menu-pop .menu-pop-entree', { hasText: 'Exporter le détail par article' }).click()]);
   expect(fichier.suggestedFilename()).toMatch(/^fournisseurs-negociations-detail-\d{4}-\d{2}-\d{2}\.csv$/);
@@ -325,9 +329,9 @@ test('N4-13 coût non calculable : « – ⓘ » sur la carte, « – ⓘ » dan
   await page.setViewportSize({ width: 1280, height: 900 });
   await ouvrirKanban(page, 'une-date');
   const montant = carte(page, 'a_negocier', 'f-trois').locator('[data-role="montant"]');
-  await expect(montant).toContainText(libelleCout(AVANT));
+  await expect(montant).toContainText('Coût de la hausse récente');
   await expect(montant.locator('[data-role="donnee-manquante"]')).toHaveText('–', { useInnerText: true });
-  await expect(montant.locator('[role="tooltip"]')).toContainText('Aucun article avec un coût calculé depuis le');
+  await expect(montant.locator('[role="tooltip"]')).toContainText('Négociation ouverte avant le nouveau calcul : pas de carnet.');
   await capturer(page, 'N4-13-cout-non-calculable');
   await bouton(page, 'liste').click();
   await expect(ligneListe(page, 'f-trois').locator('td.col-cout [data-role="donnee-manquante"]')).toBeVisible();

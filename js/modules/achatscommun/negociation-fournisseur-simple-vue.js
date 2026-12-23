@@ -704,7 +704,7 @@ export function creerCorpsSimple(ctx) {
     // 1. les deux cases ; 2. les trois étapes ; 3. « À faire maintenant »
     enfants.push(h('div', { class: 'nf-chiffres', dataset: { role: 'deux-chiffres' } },
       caseChiffre({ cle: 'cours', titre: TEXTES_CARNETS_ECRAN.titreCours, t: totalCours, ligne: ligneChiffreCours(etats), phrase: TEXTES_CARNETS_ECRAN.bulleAvoir, phraseEnjeu: TEXTES_CARNETS_ECRAN.bulleEnjeuCours, role: 'chiffre-en-cours' }),
-      caseChiffre({ cle: 'autres', titre: TEXTES_CARNETS_ECRAN.titreADecider(r.annuels?.depuis), t: totalADecider, ligne: r.hausse ? ligneChiffreAutres(aDecider) : null, phrase: TEXTES_CARNETS_ECRAN.bulleCout, phraseEnjeu: TEXTES_CARNETS_ECRAN.bulleEnjeuDecider,
+      caseChiffre({ cle: 'autres', titre: TEXTES_CARNETS_ECRAN.titreADecider, t: totalADecider, ligne: r.hausse ? ligneChiffreAutres(aDecider) : null, phrase: TEXTES_CARNETS_ECRAN.bulleCout, phraseEnjeu: TEXTES_CARNETS_ECRAN.bulleEnjeuDecider,
         role: 'chiffre-a-decider', manque: r.hausse ? null : TEXTES_ECRAN.statutsNonLus })));
     if (r.carnets?.lecture === 'panne' || r.annuels?.lecture === 'panne' || r.annuels?.enjeux?.lecture === 'panne') enfants.push(h('p', { class: 'cs-erreur', role: 'alert', dataset: { role: 'carnets-panne' } }, MOTS_COUT_HAUSSES.lecture_impossible, ' ',
       bouton('bouton-secondaire', 'reessayer-carnets', TEXTES_FACTURES_CITEES.reessayer, async () => { if (!(await recharger({ silencieux: true })) && vivant()) toast(MOTS_COUT_HAUSSES.lecture_impossible, { type: 'erreur' }); })));

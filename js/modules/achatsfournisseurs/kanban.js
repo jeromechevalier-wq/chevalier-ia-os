@@ -1,5 +1,5 @@
 // Kanban des négociations par fournisseur (07/12/2026, dessin validé ; N4 le 11/12/2026 : UNE carte par fournisseur) : les règles des cartes. Logique PURE (testée par node) : aucun écran, aucun réseau.
-// Le coût des hausses d'une carte (étape 5 de la machine à calculer les hausses) est celui de la liste : kanban-ecran.js le reçoit tout fait.
+// Le coût de la hausse récente d'une carte est celui de la liste « Négociations » : kanban-ecran.js le reçoit tout fait.
 import { plusAncienneInactivite } from '../achatscommun/negociations.js';
 import { negociationDArticle } from '../achatscommun/hausse-an.js';
 

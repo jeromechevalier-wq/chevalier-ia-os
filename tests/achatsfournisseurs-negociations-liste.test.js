@@ -85,10 +85,10 @@ describe('N10 export', () => {
   const ENTETES = entetesFournisseurs();
   const lignesCsv = (neg) => fournisseursCsv(liste, null, null, neg).split('\r\n').filter(Boolean);
   test('N10 « Articles en négociation » à sa place, « Articles à décider » et « Articles terminés » à la fin ; vide sans article', () => {
-    assert.deepEqual([ENTETES.at(-6), ...ENTETES.slice(-4, -1)], ['Articles en négociation', 'Articles à décider', 'Articles terminés', 'Avoir envisageable (€)']);
-    assert.equal(ENTETES.at(-1), 'À relancer (jours)'); // N4 : la colonne ajoutée À LA FIN
+    assert.deepEqual([ENTETES.at(-7), ...ENTETES.slice(-5, -2)], ['Articles en négociation', 'Articles à décider', 'Articles terminés', 'Avoir envisageable (€)']);
+    assert.deepEqual(ENTETES.slice(-2), ['À relancer (jours)', 'Coût de la hausse récente (€)']); // N4 puis 23/12/2026 : les colonnes ajoutées À LA FIN
     const l = lignesCsv({ lues: true, valeurDe: valeur, comptesDe: (x) => comptesCsv(ligneDe(x)) });
-    assert.deepEqual(l.slice(1).map((x) => { const c = x.split(';'); return [c.at(-6), c.at(-4), c.at(-3)]; }), [['1', '', ''], ['2', '1', ''], ['', '', '1']]);
+    assert.deepEqual(l.slice(1).map((x) => { const c = x.split(';'); return [c.at(-7), c.at(-5), c.at(-4)]; }), [['1', '', ''], ['2', '1', ''], ['', '', '1']]);
   });
   test('N10 nombre non lu : colonnes vides et « Remarque » le dit', () => {
     const l = lignesCsv({ lues: false });

@@ -304,9 +304,9 @@ test('S33-7 « Exporter » est grisé pendant la lecture du coût des hausses (u
   await boutonExport(page).click();
   const contenu = await readFile(await (await attente).path(), 'utf8');
   expect(contenu).toContain(`${[AN, AVANT].flatMap((a) => [`${libelleCout(a)} (€)`, `${libelleCout(a)} (%)`]).join(';')};Remarque`);
-  expect(contenu).toMatch(/Aciers Exemple;[^\r\n]*;220,00;10,00;520,50;21,00;"?Total dépensé : factures des 12 derniers mois[^\r\n]*;;;;;;\r\n/);
+  expect(contenu).toMatch(/Aciers Exemple;[^\r\n]*;220,00;10,00;520,50;21,00;"?Total dépensé : factures des 12 derniers mois[^\r\n]*;;;;;;;\r\n/);
   expect(contenu).toMatch(/Béton Démo;[^\r\n]*;-12,00;-2,00;120,00;6,00;/);
-  expect(contenu).toMatch(/Chaux Seule;[^\r\n]*;;;;;"Total dépensé : factures des 12 derniers mois[^\r\n]*Aucun article avec un coût calculé[^\r\n]*";;;;;;;\r\n/);
+  expect(contenu).toMatch(/Chaux Seule;[^\r\n]*;;;;;"Total dépensé : factures des 12 derniers mois[^\r\n]*Aucun article avec un coût calculé[^\r\n]*";;;;;;;;\r\n/);
   expect(contenu).not.toMatch(/FR\d\d|DE\d\d|NL\d\d|BE\d\d|Surcoût|Hausse sur un an/);
 });
 

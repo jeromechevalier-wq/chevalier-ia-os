@@ -291,7 +291,7 @@ test('EN-17 en haut : 500,00 € et ≈ 1 260 € ; sur la ligne : 200,00 € et
   expect(g).toContain('Enjeu par an (estimation) : ≈ 1 260 €');
   expect(g).toContain('2 articles');
   const d = await lire(role(page, 'chiffre-a-decider'));
-  expect(d).toContain(`Hausses à décider depuis le 01/01/${jour(0).slice(2, 4)} 0 €`);
+  expect(d).toContain('À décider : coût de la hausse récente 0 €');
   expect(d).toContain('Enjeu par an (estimation) : 0 €');
   expect(d).toContain('aucune hausse à décider');
   const ligne = cadre(page).locator('[data-role="ligne-en-cours"][data-decision="d-enduit"]');

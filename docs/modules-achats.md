@@ -490,7 +490,7 @@ Exemple : un article acheté 100 €, puis 104 € le 12/06, puis 104 € le 18/
 
 L'écran « Négociations » d'un fournisseur montre les montants rangés par la base. Il n'en calcule aucun (`negociation-carnets-donnees.js` lit, `negociation-carnets-ecran.js` met en mots).
 
-1. **En haut, deux cases de deux montants** : « En négociation : avoir demandé » et « Hausses à décider depuis le 1er janvier », chacune avec son « Enjeu par an (estimation) ». Un article sans calcul est compté à part (« 1 sans calcul »), un avoir négatif n'est jamais retiré du total.
+1. **En haut, deux cases de deux montants** : « En négociation : avoir demandé » et « À décider : coût de la hausse récente » (depuis le 1er janvier), chacune avec son « Enjeu par an (estimation) ». Un article sans calcul est compté à part (« 1 sans calcul »), un avoir négatif n'est jamais retiré du total.
 2. **Trois étapes** : Décider, Contacter, Sa réponse. « Gagné » est retiré ; les économies restent dans « Négociations terminées ».
 3. **Sous chaque article du message : la date et le prix de référence** (`reglage-reference.js`).
    - Une nouvelle date propose la facture : rien n'est écrit avant « Confirmer », « Annuler » remet l'ancienne.

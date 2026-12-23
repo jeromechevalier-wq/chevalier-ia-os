@@ -92,9 +92,9 @@ const phrase = (page) => page.locator('.page-fournisseurs [data-role="phrase-lis
 const entetes = (page) => page.locator('table.tableau-fournisseurs thead th[data-colonne]').evaluateAll((l) => l.map((x) => x.dataset.colonne));
 const TOUTES_COLONNES = ['fournisseur', 'iban', 'factures', 'total', colonneCout(AN), colonneCout(AVANT), 'negociation', 'nouvelles'];
 const VUE_NEG = 'au moins un article à décider, à négocier ou en négociation';
-// N4 (11/12/2026) : « Terminé » est coché au départ ; colonnes au départ : Fournisseur, Coût de la hausse depuis le 1er janvier de l'année précédente, Où on en est.
+// N4 (11/12/2026) : « Terminé » est coché au départ ; colonnes au départ : Fournisseur, Coût de la hausse récente, Où on en est.
 const VUE_NEG4 = 'au moins un article à décider, à négocier, en négociation ou terminé';
-const COLONNES_NEG = ['fournisseur', colonneCout(AVANT), 'ou'];
+const COLONNES_NEG = ['fournisseur', 'recent', 'ou'];
 async function choisirVue(page, nom) {
   await page.locator('.page-fournisseurs [data-action="ouvrir-vues"]').click();
   await page.locator('#menu-vues').getByRole('menuitem', { name: new RegExp(`^${nom}`) }).click();
@@ -355,8 +355,8 @@ test('N10-export A15-8 : « Articles en négociation » garde ses nombres ; « A
   await page.locator('.menu-pop .menu-pop-entree', { hasText: 'Exporter la liste' }).click();
   const contenu = await readFile(await (await attente).path(), 'utf8');
   const rangs = contenu.trim().split('\r\n');
-  expect(rangs[0].endsWith(';Articles en négociation;Sans nouvelles depuis (jours);Articles à décider;Articles terminés;Avoir envisageable (€);À relancer (jours)')).toBe(true);
-  const lignesCsv = rangs.slice(1).map((r) => r.split(';').slice(-6, -2).join('|'));
+  expect(rangs[0].endsWith(';Articles en négociation;Sans nouvelles depuis (jours);Articles à décider;Articles terminés;Avoir envisageable (€);À relancer (jours);Coût de la hausse récente (€)')).toBe(true);
+  const lignesCsv = rangs.slice(1).map((r) => r.split(';').slice(-7, -3).join('|'));
   expect(lignesCsv).toEqual(['2|37|1|', '1|20||', '||1|', '|||1']); // dans l'ordre du tri « à relancer d'abord » : A, B, D, puis C (« Terminé » est dans la liste au départ)
 });
 

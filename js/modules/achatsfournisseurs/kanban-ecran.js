@@ -1,20 +1,18 @@
 // Le dessin du Kanban des négociations : quatre colonnes toujours, UNE carte par fournisseur (N4, 11/12/2026), dans la colonne de son étape la plus avancée encore ouverte. Aucun glisser-déposer ; clic ou Entrée = le fournisseur.
-import { h, iconeInfo, valeurManquante } from '../../os/ui.js';
+import { h, valeurManquante } from '../../os/ui.js';
 import { STATUTS_FOURNISSEUR, LIBELLES_STATUT } from '../achatscommun/statuts-fournisseurs.js';
 import { BULLE_SANS_NOUVELLES_ILLISIBLE } from '../achatscommun/negociations.js';
 import { TEXTES_SUIVI } from '../achatscommun/negociation-fournisseur-suivi.js';
 import { libelleAvecSurvol } from '../achatscommun/noms-courts.js';
-import { ANNEE_COUT_DEFAUT, infoCoutFournisseur, libelleCout } from '../achatscommun/cout-hausses-liste.js';
-import { celluleCout } from '../achatscommun/cout-hausses-liste-vue.js';
+import { TEXTES_COUT_RECENT, celluleCoutRecent } from '../achatscommun/negociation-cout-recent.js';
 import { etiquetteTest } from '../achatscommun/essai.js';
 import { carteKanban, texteArticles, TEXTE_COLONNE_VIDE, TEXTE_COLONNE_CACHEE } from './kanban.js';
 import { BULLES_FERMETURE } from './logique.js';
 
 const jourMois = (v) => new Intl.DateTimeFormat('fr-FR', { day: '2-digit', month: '2-digit', timeZone: 'Europe/Paris' }).format(new Date(v));
 
-/** « Coût de la hausse depuis le 01/01/.. : 220 € · +10 % » (décision 9) : la case de la liste, avec son nom devant ; « … » pendant la lecture, « – ⓘ » avec la raison sans montant. */
-const ligneCout = (cout) => h('span', { class: 'carte-sous', dataset: { role: 'montant' } }, `${libelleCout(ANNEE_COUT_DEFAUT)} : `, celluleCout(cout, ANNEE_COUT_DEFAUT),
-  cout.etat === 'montant' && !cout.raison ? [' ', iconeInfo(infoCoutFournisseur(ANNEE_COUT_DEFAUT), libelleCout(ANNEE_COUT_DEFAUT))] : null); // une seule bulle : ce qu'est le montant, ou ce qui lui manque
+/** « Coût de la hausse récente : 300,00 € » (nom validé le 23/12/2026) : le montant de la liste « Négociations », avec son nom devant et son ⓘ ; « … » pendant la lecture, « – ⓘ » avec la raison sans montant. */
+const ligneCout = (cout) => h('span', { class: 'carte-sous', dataset: { role: 'montant' } }, `${TEXTES_COUT_RECENT.libelle} : `, celluleCoutRecent(cout, { avecInfo: true }));
 
 const TEXTES_PASTILLE = Object.freeze({ a_decider: (n) => `${n} à décider`, a_negocier: (n) => `${n} à négocier`, en_negociation: (n) => `${n} en négociation` });
 
@@ -42,7 +40,7 @@ function carte({ f, ligne, cout, details, enLecture, essai, surOuverture }) {
 }
 
 /**
- * `fournisseurs` : ceux affichés, DANS L'ORDRE du tri ; `ligne(f)` : sa ligne de statuts ; `coches` : les statuts cochés ; `coutDe(f)` : la case « Coût de la hausse » du fournisseur ;
+ * `fournisseurs` : ceux affichés, DANS L'ORDRE du tri ; `ligne(f)` : sa ligne de statuts ; `coches` : les statuts cochés ; `coutDe(f)` : la case « Coût de la hausse récente » du fournisseur (null : en lecture) ;
  * `details` (dates de contact) : undefined (en lecture), null (échec) ou le résultat lu.
  */
 export function dessinerKanban({ fournisseurs, ligne, coches, coutDe, details, essai, surOuverture }) {

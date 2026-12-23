@@ -241,8 +241,29 @@ test('AVL-1 « Avoir envisageable » dans « Articles » (colonne à afficher) :
   await expect(page.locator('.tableau-articles th[data-colonne="avoir"]')).toHaveAttribute('aria-sort', 'descending');
   const [fichier] = await Promise.all([page.waitForEvent('download'), page.locator('[data-action="exporter-articles"]').click()]);
   const texte = (await readFile(await fichier.path())).toString('utf8');
-  expect(texte.split('\r\n')[0].endsWith(';Avoir envisageable (€);Remarque avoir')).toBe(true);
+  expect(texte.split('\r\n')[0].includes(';Avoir envisageable (€);Remarque avoir;')).toBe(true);
   expect(texte).toContain(';250;');
+});
+
+test('CR-1 « Coût de la hausse récente » dans « Articles » (colonne à afficher) : à décider et en négociation, rien ailleurs ; tri ; export', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 900 });
+  await ouvrir(page, { tables: { ...AVEC_NEGOCIATIONS(), v_carnets_negociations: [avoirNegociation('d1', 'a1', 'f1', 100), avoirNegociation('d2', 'a4', 'f2', 250)], v_carnets_hausses: [coutArticle('a3', AN, 120, 12)] } });
+  await expect(page.locator('.tableau-articles th[data-colonne="recent"]')).toHaveCount(0);
+  await page.locator('[data-action="colonnes"]').click();
+  await page.locator('.dialogue-colonnes input[data-colonne="recent"]').check();
+  await page.locator('.dialogue-colonnes').getByRole('button', { name: 'Appliquer' }).click();
+  await filtrerEtats(page, ['À décider', 'À négocier', 'En négociation']);
+  const laCase = (id) => page.locator(`tr[data-article="${id}"] [data-role="recent-liste-article"]`);
+  await expect(laCase('a1')).toHaveText(/^100,00\s€$/);
+  await expect(laCase('a4')).toHaveText(/^250,00\s€$/);
+  await expect(laCase('a3')).toHaveText(/^120,00\s€$/);
+  await capturer(page, 'CR-1-articles');
+  await page.locator('.tableau-articles [data-tri="recent"]').click();
+  await expect(page.locator('tr[data-article]').first()).toHaveAttribute('data-article', 'a4');
+  const [fichier] = await Promise.all([page.waitForEvent('download'), page.locator('[data-action="exporter-articles"]').click()]);
+  const texte = (await readFile(await fichier.path())).toString('utf8');
+  expect(texte.split('\r\n')[0].endsWith(';Coût de la hausse récente (€);Remarque coût de la hausse récente')).toBe(true);
+  expect(texte).toMatch(/;120;\r\n/);
 });
 
 test('AVL-2 base sans le calcul : « – ⓘ » sur chaque négociation, la liste reste entière', async ({ page }) => {

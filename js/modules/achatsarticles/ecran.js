@@ -38,7 +38,7 @@ import { pastilleEtat } from '../achatscommun/pastille-etat.js';
 import {
   TYPE_LISTE, VUE_TOUS, VUES_ARTICLES, vueArticles, COLONNES_ARTICLES, TEXTE_NEGOCIATIONS_ILLISIBLES, TEXTE_NEGOCIATIONS_EN_LECTURE, vueEtStatutsDAvant,
   BULLE_SANS_STATUT, CLASSES_STATUT, criteresDeTri, triConnu, triApresClic, statutsParArticle, filtrerNegociation, pastillesNegociation,
-  retirerPastilleNegociation, trierAvecNegociation, TEXTE_FILTRE_ETAT_NON_APPLIQUE, bulleSansNouvelles, cellulesExport, avoirArticle, celluleExportAvoir, filtresDeVue, etatValide,
+  retirerPastilleNegociation, trierAvecNegociation, TEXTE_FILTRE_ETAT_NON_APPLIQUE, bulleSansNouvelles, cellulesExport, avoirArticle, celluleExportAvoir, recentArticle, celluleExportRecent, filtresDeVue, etatValide,
 } from './vue-negociations.js';
 import { texteAcces, TEXTE_CHARGEMENT } from '../achatscommun/etat.js';
 import {
@@ -73,6 +73,7 @@ import { ouvrirFiltres } from './filtres.js';
 import { construireArbre, estSuggere, groupesDe, idsDansLeFiltre, moinsChersDe, ouvertDOffice, sansEquivalent, surPrixAffiche, texteFournisseursGroupe } from './arbre.js';
 import { exporterListe } from './export.js';
 import { TEXTES_AVOIR } from '../achatscommun/negociation-fournisseur-avoir.js';
+import { TEXTES_COUT_RECENT, celluleCoutRecent, lireAnnuelsListe, suiviADecider } from '../achatscommun/negociation-cout-recent.js';
 import { lireAvoirsListe, celluleAvoirListe } from '../achatscommun/negociation-avoir-liste.js';
 import { ecritDansListe, ecritHorsListe, ecritRefusOublie, ecritRepris, ecritSansEquivalent, ecritsEnchaines, ecritSortis, ecritValides, relireJusquaVoir } from './relecture.js';
 
@@ -142,7 +143,7 @@ export function departGarde(etat) {
 /** `poste` : l'onglet de travail donné par la coque (onglets à deux niveaux) : un clic de ligne d'un article groupé ouvre l'ONGLET de l'article ; sans lui, la fenêtre « Groupe » comme avant (repli). Il garde aussi la recherche, les filtres, le tri et le défilement de la liste (`poste.garder`).
  *  `ouvrirGroupe` : identifiant d'un article interne (adresse `achatsarticles/liste/groupe/<id>`, « Modifier » de la fiche) : la fenêtre « Groupe » s'ouvre dès la première lecture, puis l'adresse redevient celle de la liste. */
 /** `filtre` (A21) : dernier segment de l'adresse (`suggestions` = filtre « Suggestions IA à valider » déjà allumé, ouvert depuis « Articles à grouper » du menu). */
-export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoids = lirePoids, lireLesVilles = lireVilles, lireLesPrix = lirePrixArticles, lireLesSurcouts = lireSurcoutsArticles, lireLesCouts = lireCoutsArticles, lireLesCalculs = lireCalculsSurcout, lireLeDetail = lireDetailSurcout, lireLesStatuts = () => lireStatutsFournisseurs(null, new Date(), { consommateur: 'articles' }), lireLesAvoirs = lireAvoirsListe, chargerEcharts, filtre = null, seul = null, poste = null, ouvrirGroupe = null, ongletArticle = true, ongletRapprochement = true, memoire = memoireArticles, requete = '' } = {}) {
+export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoids = lirePoids, lireLesVilles = lireVilles, lireLesPrix = lirePrixArticles, lireLesSurcouts = lireSurcoutsArticles, lireLesCouts = lireCoutsArticles, lireLesCalculs = lireCalculsSurcout, lireLeDetail = lireDetailSurcout, lireLesStatuts = () => lireStatutsFournisseurs(null, new Date(), { consommateur: 'articles' }), lireLesAvoirs = lireAvoirsListe, lireLesAnnuels = lireAnnuelsListe, chargerEcharts, filtre = null, seul = null, poste = null, ouvrirGroupe = null, ongletArticle = true, ongletRapprochement = true, memoire = memoireArticles, requete = '' } = {}) {
   let vivant = true;
   // PERF1 · P1 : le dernier état lu de la liste (mémoire du module), montré tout de suite au retour dans l'onglet ; la liste est relue en arrière-plan.
   const cleMemoire = () => cleInstantane({ cleBase: cleBaseArticles }, 'articles-liste');
@@ -234,10 +235,16 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
   }
   const assurerAvoirs = () => lectureAvoirs ?? lancerAvoirs();
   const valeurAvoirArticle = (x) => (avoirs && statuts instanceof Map ? avoirArticle(statuts, avoirs, x).total : null);
+  // « Coût de la hausse récente » : les avoirs ci-dessus et les coûts des hausses « à décider », lus seulement quand la colonne, le tri ou l'export en ont besoin.
+  const suivi = suiviADecider({ lire: lireLesAnnuels, surLu: () => { if (vivant) maj(); } });
+  const assurerRecents = () => (statuts instanceof Map ? Promise.all([assurerAvoirs(), suivi.assurer(statuts, [...statuts].filter(([, s]) => s.statut === 'a_decider').map(([id]) => id))]) : Promise.resolve());
+  const recentLu = () => avoirs !== undefined && suivi.lus() !== undefined;
+  const valeurRecentArticle = (x) => (recentLu() && statuts instanceof Map ? recentArticle(statuts, avoirs, suivi.lus(), x).total : null);
   async function chargerStatuts() {
     const mien = ++numeroStatuts;
     const ep = memoire?.epoque();
     if (lectureAvoirs) void lancerAvoirs();
+    suivi.perimer();
     if (statuts === null) { statuts = undefined; maj(); }
     let r = null;
     try { r = await lireLesStatuts(); } catch (e) { console.warn('Articles : négociations indisponibles', e?.code ?? e?.message); }
@@ -325,8 +332,8 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
   const compteur = h('span', { class: 'compteur-liste', 'aria-live': 'polite' });
   const boutonExporter = h('button', { type: 'button', class: 'bouton bouton-secondaire', disabled: true, dataset: { action: 'exporter-articles' }, onclick: () => exporter() }, icone('download', { taille: 16 }), 'Exporter');
   async function exporter() {
-    if (statuts instanceof Map && avoirs === undefined) { boutonExporter.disabled = true; await assurerAvoirs(); if (!vivant) return; boutonExporter.disabled = false; }
-    exporterListe(affiches(), { couts: { annees: anneesDesCouts(couts), coutDe: coutDeLArticle }, negociationDe: (x) => cellulesExport(statuts, x), poidsDe: (x) => MOTS_POIDS[x.poids?.classe] ?? '', avoirDe: (x) => celluleExportAvoir(statuts, avoirs, x) });
+    if (statuts instanceof Map && (avoirs === undefined || !suivi.aJour(statuts))) { boutonExporter.disabled = true; await assurerRecents(); if (!vivant) return; boutonExporter.disabled = false; }
+    exporterListe(affiches(), { couts: { annees: anneesDesCouts(couts), coutDe: coutDeLArticle }, negociationDe: (x) => cellulesExport(statuts, x), poidsDe: (x) => MOTS_POIDS[x.poids?.classe] ?? '', avoirDe: (x) => celluleExportAvoir(statuts, avoirs, x), recentDe: (x) => celluleExportRecent(statuts, avoirs, suivi.lus(), x) });
   }
   const boutonSuggestions = h('button', { type: 'button', class: 'bouton bouton-principal', disabled: true, dataset: { action: 'demander-suggestions' }, onclick: () => demander() }, icone('sparkles', { taille: 16 }), 'Demander des suggestions à l’IA');
   // A36 (décision de Jérôme du 29/11/2026) : table reflet des factures des fournisseurs, pas de bouton « + » (on n'y crée rien à la main).
@@ -406,11 +413,11 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
     const toute = liste();
     if (seul !== null) return toute.filter((x) => String(x.article.id) === String(seul));
     const ids = idsDansLeFiltre(arbre(toute));
-    return trierAvecNegociation(toute.filter((x) => ids.has(x.article.id)), tri, statuts, valeurCoutArticle, valeurAvoirArticle);
+    return trierAvecNegociation(toute.filter((x) => ids.has(x.article.id)), tri, statuts, valeurCoutArticle, valeurAvoirArticle, valeurRecentArticle);
   }
   /** Les lignes de premier niveau du tableau à déplier. « Rapprochés » : les lignes retenues sont celles de lignesAssociations (mêmes règles de filtre qu'avant). */
   function arbre(toute) {
-    const outils = { liste: toute, tri, statuts, valeurCoutArticle, valeurCoutGroupe, valeurAvoirArticle };
+    const outils = { liste: toute, tri, statuts, valeurCoutArticle, valeurCoutGroupe, valeurAvoirArticle, valeurRecentArticle };
     if (seul !== null) return construireArbre({ ...outils, entier: false, passants: toute.filter((x) => String(x.article.id) === String(seul)) });
     const parAssociation = vueAssociationsActive(criteres);
     // En « Rapprochés », « Article » et « Acheté » portent sur l'article interne (lignesAssociations) : pas une seconde fois article par article. « Prix » porte sur le prix affiché de chaque ligne.
@@ -502,7 +509,7 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
     const nb = lignes.length;
     // Un filtre d'état posé sans les statuts (en lecture ou illisibles) : la liste reste entière, le bandeau le dit.
     const filtreEnAttente = pastillesNegociation(criteres).length > 0 && !(statuts instanceof Map);
-    zoneStatuts.hidden = !(filtreEnAttente || (statuts === null && (prefs.ids().some((id) => id === 'negociation' || id === 'nouvelles' || id === 'avoir'))));
+    zoneStatuts.hidden = !(filtreEnAttente || (statuts === null && (prefs.ids().some((id) => id === 'negociation' || id === 'nouvelles' || id === 'avoir' || id === 'recent'))));
     if (!zoneStatuts.hidden) remplir(zoneStatuts, h('span', { class: 'aide' }, [statuts === null ? TEXTE_NEGOCIATIONS_ILLISIBLES : TEXTE_NEGOCIATIONS_EN_LECTURE, filtreEnAttente ? TEXTE_FILTRE_ETAT_NON_APPLIQUE : ''].filter(Boolean).join(' ')),
       statuts !== null ? null : h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'reessayer-negociations' }, onclick: () => chargerStatuts() }, icone('refresh-cw', { taille: 16 }), 'Réessayer'));
     const toutVoir = h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'tout-afficher' }, title: 'Retire les filtres et montre toutes les lignes', onclick: () => { utilisateurAChange = true; criteres = CRITERES_ARTICLES_VIDES; maj(); } }, 'Voir toutes les lignes');
@@ -513,6 +520,7 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
     else remplir(zoneTableau, tableauArticles(lignes, toute));
     majCoches();
     if (tri.critere === 'avoir' || prefs.ids().includes('avoir')) void assurerAvoirs();
+    if (tri.critere === 'recent' || prefs.ids().includes('recent')) void assurerRecents();
     majBarreAction();
     garderEtat();
     if (!defilementRepris) { defilementRepris = true; const d = gardeDepart?.defilement; if (Number.isFinite(d) && d > 0) conteneur.scrollTop = d; } // position de défilement reprise une seule fois
@@ -527,7 +535,7 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
       h('div', { class: 'entete-colonne' },
         h('button', { type: 'button', class: 'tri', dataset: { tri: c.tri }, onclick: () => { utilisateurAChange = true; tri = triApresClic(tri, c.tri); maj(); } },
           c.cout ? TITRE_COUT : c.libelle, tri.critere === c.tri ? icone(tri.sens === 'asc' ? 'arrow-up' : 'arrow-down', { taille: 12 }) : null),
-        c.id === 'avoir' ? iconeInfo(TEXTES_AVOIR.colonne, c.libelle) : c.cout ? [iconeInfo(infoCoutArticle(c.cout), c.libelle), h('span', { class: 'sr-only', role: 'status', dataset: { role: 'cout-statut' } }, couts === undefined ? TEXTE_COUT_EN_LECTURE : '')]
+        c.id === 'avoir' ? iconeInfo(TEXTES_AVOIR.colonne, c.libelle) : c.id === 'recent' ? iconeInfo(TEXTES_COUT_RECENT.infoArticle, c.libelle) : c.cout ? [iconeInfo(infoCoutArticle(c.cout), c.libelle), h('span', { class: 'sr-only', role: 'status', dataset: { role: 'cout-statut' } }, couts === undefined ? TEXTE_COUT_EN_LECTURE : '')]
           : [c.id === 'poids' ? iconeInfo(TEXTE_POIDS_CLASSES, c.libelle, { roleTexte: 'info-poids' }) : null, entonnoirColonne({ colonne: c.id, libelle: c.libelle, filtree: c.id === 'negociation' ? (criteres.statuts?.length ?? 0) > 0 : c.id === 'nouvelles' ? criteres.aRelancer === true : colonneFiltreeArticle(criteres, c.id, parAssociation), auClic: (colonne) => { void ouvrirLesFiltres(colonne); } })]),
       c.cout ? sousTitreCout(c.cout) : null));
   }
@@ -579,6 +587,7 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
         enfant ? (estSuggere(x) ? celluleSuggestion(x) : null) : pastillesDeLigne(pastillesLigne(x, tailles, taillesSuggestions, refus), { etat: x.etat, nom: x.designationAffichee, ouvrirFiche: () => ouvrir(x) })),
       negociation: (x) => h('td', { dataset: { libelle: 'État de la négociation', role: 'etat-negociation' } }, celluleEtat(x)),
       nouvelles: (x) => h('td', { dataset: { libelle: 'Sans nouvelles depuis', role: 'sans-nouvelles' } }, celluleNouvelles(x)),
+      recent: (x) => h('td', { class: 'montant', dataset: { libelle: TEXTES_COUT_RECENT.libelle, role: 'recent-liste-article' } }, celluleRecent(x)),
       avoir: (x) => h('td', { class: 'montant', dataset: { libelle: TEXTES_AVOIR.libelle, role: 'avoir-liste-article' } }, celluleAvoir(x)),
     };
 
@@ -617,6 +626,7 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
           pastillesDeLigne(pastillesReference({ nom: g.nom, nbValides: g.nbValides, nbSuggeres: g.nbSuggeres, avecNom: false }).filter((p) => g.nbValides > 0 || p.sorte === 'suggestions'), { nom: `l’article interne ${nomGroupe}`, ouvrirFiche: ouvrirGroupeLigne })),
         negociation: () => h('td', { dataset: { libelle: 'État de la négociation', role: 'etat-negociation' } }, valeurManquante(BULLE_ETAT_GROUPE, 'État de la négociation')),
         nouvelles: () => h('td', { dataset: { libelle: 'Sans nouvelles depuis', role: 'sans-nouvelles' } }, valeurManquante(BULLE_ETAT_GROUPE, 'Sans nouvelles depuis')),
+        recent: () => h('td', { class: 'montant', dataset: { libelle: TEXTES_COUT_RECENT.libelle, role: 'recent-liste-association' } }, valeurManquante(BULLE_AVOIR_GROUPE, TEXTES_COUT_RECENT.libelle)),
         avoir: () => h('td', { class: 'montant', dataset: { libelle: TEXTES_AVOIR.libelle, role: 'avoir-liste-association' } }, valeurManquante(BULLE_AVOIR_GROUPE, TEXTES_AVOIR.libelle)),
       };
       return h('tr', { class: 'ligne-liste ligne-statique ligne-association', dataset: { association: g.referenceId }, tabIndex: 0, 'aria-label': `Ouvrir l’article interne : ${nomGroupe}`,
@@ -713,6 +723,10 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
     const l = statuts?.get(String(x.article.id));
     if (!l) return valeurManquante(statuts === null ? TEXTE_NEGOCIATIONS_ILLISIBLES : BULLE_SANS_STATUT, 'État');
     return pastilleEtat({ cle: l.statut, libelle: LIBELLES_STATUT[l.statut], classe: CLASSES_STATUT[l.statut], plus: 0 }, { role: 'statut-article' });
+  }
+  function celluleRecent(x) {
+    if (statuts === null) return valeurManquante(TEXTE_NEGOCIATIONS_ILLISIBLES, TEXTES_COUT_RECENT.libelle);
+    return celluleCoutRecent(statuts === undefined || !recentLu() ? null : recentArticle(statuts, avoirs, suivi.lus(), x));
   }
   function celluleAvoir(x) {
     if (statuts === null) return valeurManquante(TEXTE_NEGOCIATIONS_ILLISIBLES, TEXTES_AVOIR.libelle);

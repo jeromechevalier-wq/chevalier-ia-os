@@ -69,6 +69,7 @@ import { estEssai, etiquetteTest } from '../achatscommun/essai.js';
 import { posteDeFournisseur } from '../achatscommun/onglet-fournisseur-liens.js';
 import { DUREE_MESSAGE } from '../achatscommun/dates.js';
 import { exporterLignes, exporterDetailNegociations } from './export.js';
+import { TEXTES_COUT_RECENT, celluleCoutRecent, coutRecent, lireAnnuelsListe, suiviADecider } from '../achatscommun/negociation-cout-recent.js';
 import { TEXTE_RIEN_A_EXPORTER, comptesCsv, coutsPourCsv } from './csv.js';
 import { ongletsPossibles } from '../achatscommun/onglets-possibles.js';
 import { prendreAvisListe } from '../achatscommun/negociation-evidence.js';
@@ -154,6 +155,7 @@ const COLONNES_DEPART = [
   { id: 'factures', libelle: 'Factures', tri: 'factures' },
   { id: 'total', libelle: 'Total dépensé', tri: 'total' }, // total dépensé : factures acceptées, avoirs retirés, sur la période choisie dans « Filtres », lu après l'affichage de la liste
   colonneCout(ANNEE_COUT), colonneCout(ANNEE_COUT - 1), // « Coût de la hausse depuis le 01/01/.. » : une colonne par date de départ, lues dans les carnets de la base après l'affichage de la liste
+  { id: 'recent', libelle: TEXTES_COUT_RECENT.libelle, tri: 'recent', surDemande: true }, // ce qui n'est pas réglé : la colonne de départ de la vue « Négociations » (nom validé le 23/12/2026)
   { id: 'negociation', libelle: 'Négociations', tri: 'negociation' }, // une ligne par statut présent, lue après l'affichage de la liste
   { id: 'nouvelles', libelle: 'Sans nouvelles depuis', tri: 'nouvelles', sansFiltre: true }, // 07/12/2026 : le silence le plus long parmi les négociations ouvertes (dessin validé : ni entonnoir ni ⓘ)
   { id: 'avoir', libelle: TEXTES_AVOIR.libelle, tri: 'avoir', sansFiltre: true, surDemande: true }, // lu dans les carnets de la base (137) seulement quand la colonne, le tri ou l'export en ont besoin
@@ -203,10 +205,12 @@ async function fenetreFiltres(criteres, { groupe = null, fournisseurs = [] } = {
   // Coût des hausses depuis la date de départ par défaut : un montant en euros, « de … à … € ».
   const cout = groupeIntervalle({ type: 'montant', cle: idCout(ANNEE_COUT_DEFAUT), libelle: libelleCout(ANNEE_COUT_DEFAUT), de: brouillon.coutDe, a: brouillon.coutA, cles: { de: 'coutDe', a: 'coutA' },
     surChange: ({ de, a }) => { brouillon = { ...brouillon, coutDe: de, coutA: a }; } });
+  const recent = groupeIntervalle({ type: 'montant', cle: 'recent', libelle: TEXTES_COUT_RECENT.libelle, de: brouillon.recentDe, a: brouillon.recentA, cles: { de: 'recentDe', a: 'recentA' },
+    surChange: ({ de, a }) => { brouillon = { ...brouillon, recentDe: de, recentA: a }; } });
   const corps = h('div', { class: 'pile filtres-corps' },
     h('fieldset', { class: 'bloc-champ groupe-cases', dataset: { groupe: 'fournisseur', type: 'valeurs' } }, h('legend', { class: 'etiquette' }, 'Fournisseur'), corpsFournisseurs),
     groupeContient({ cle: 'iban', libelle: 'IBAN', valeur: brouillon.iban, surChange: (v) => { brouillon = { ...brouillon, iban: v }; } }),
-    factures, total, cout,
+    factures, total, cout, recent,
     // Négociations : les quatre statuts. L'entrée de menu « Négociations » (adresse `achatsfournisseurs/liste/negociations`) arrive avec les trois « en cours » cochés.
     h('fieldset', { class: 'bloc-champ groupe-cases', dataset: { groupe: 'negociation', type: 'valeurs' } }, h('legend', { class: 'etiquette' }, 'Négociations'),
       enListeDeroulante(STATUTS_FOURNISSEUR.length)
@@ -244,7 +248,7 @@ function criteresDepart(etat) {
  * Monte l'écran dans `conteneur`. Renvoie la fonction d'arrêt (la réponse tardive d'un écran quitté est ignorée).
  * `lire`, `lireCouts` (le coût des hausses de tous les fournisseurs, lireCoutsFournisseurs), `depenses` (promesse des factures acceptées pour le total dépensé, ou null), `verifier`, `fiche` (promesse des données de la fiche, A53) se remplacent dans les tests.
  */
-export function rendreEcran(conteneur, { lire = lireFournisseurs, gestesCreation = gestesFournisseur, verifier = verifierAcces, lireCouts = lireCoutsFournisseurs, negociationsLues = lireNegociationsFournisseurs, negociation = null, depenses = lireFacturesDepense, poidsADecider = lirePoidsADecider, detailsKanban = lireDetailsKanban, lireDetail = lireDetailNegociations, fiche = donneesFiche, ficheInitiale = null, aller: allerInjecte = null, poste = null, lireLesAvoirs = lireAvoirsListe, memoire = memoireFournisseurs, etatAdresse = null, etatDansAdresse = false } = {}) {
+export function rendreEcran(conteneur, { lire = lireFournisseurs, gestesCreation = gestesFournisseur, verifier = verifierAcces, lireCouts = lireCoutsFournisseurs, negociationsLues = lireNegociationsFournisseurs, negociation = null, depenses = lireFacturesDepense, poidsADecider = lirePoidsADecider, detailsKanban = lireDetailsKanban, lireDetail = lireDetailNegociations, fiche = donneesFiche, ficheInitiale = null, aller: allerInjecte = null, poste = null, lireLesAvoirs = lireAvoirsListe, lireLesAnnuels = lireAnnuelsListe, memoire = memoireFournisseurs, etatAdresse = null, etatDansAdresse = false } = {}) {
   // PERF1 · P1 : le dernier état lu de la liste (mémoire du module), montré tout de suite au retour dans l'onglet ; la liste est relue en arrière-plan.
   const cleMemoire = () => cleInstantane(clientBase(), 'fournisseurs-liste');
   const instantane = memoire?.retrouver(cleMemoire()) ?? null;
@@ -371,14 +375,27 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestesCreation
     return avoirDeListe(ids, avoirs, l?.statuts.a_decider.length ? TEXTES_AVOIR.aDecider : TEXTES_AVOIR.sansNegociationFournisseur);
   }
   const valeurAvoirDe = (f) => (avoirs ? avoirDe(f).total : null);
-  // N4 : le tri « à relancer d'abord » (à relancer, puis une hausse à décider, puis le coût des hausses) ; pas encore lu : 0 (le tri se refait à sa lecture).
-  const valeurPrioriteDe = (f) => (affichees() instanceof Map ? prioriteFournisseur(ligneNegociation(f), valeurCoutDe(f)) : null);
+  // « Coût de la hausse récente » : les avoirs ci-dessus et les coûts des hausses « à décider », relus quand les négociations affichées changent.
+  const suivi = suiviADecider({ lire: lireLesAnnuels, surLu: () => { if (vivant) dessinerZone(); } });
+  function assurerRecents() {
+    const m = affichees();
+    if (!(m instanceof Map)) return Promise.resolve();
+    return Promise.all([assurerAvoirs(), suivi.assurer(m, [...m.values()].flatMap((l) => (l.statuts?.a_decider ?? []).map((a) => a.id)))]);
+  }
+  /** La case d'un fournisseur ; null = en lecture. */
+  const recentDe = (f) => (avoirs === undefined || suivi.lus() === undefined ? null : coutRecent(ligneNegociation(f), avoirs, suivi.lus()));
+  const valeurRecentDe = (f) => (affichees() instanceof Map ? recentDe(f)?.total ?? null : null);
+  const recentUtile = () => enKanban() || ['recent', 'priorite'].includes(tri.critere) || colonneFiltreeFournisseur(criteres, 'recent') || colonnesAffichees().some((c) => c.id === 'recent');
+  const recentsEnPanne = () => [avoirs, suivi.lus()].some((x) => x?.lecture === 'panne');
+  const relireRecents = () => { avoirs = undefined; suivi.oublier(); void lancerAvoirs(); dessinerZone(); };
+  // N4 : le tri « à relancer d'abord » (à relancer, puis une hausse à décider, puis le coût de la hausse récente) ; pas encore lu : 0 (le tri se refait à sa lecture).
+  const valeurPrioriteDe = (f) => (affichees() instanceof Map ? prioriteFournisseur(ligneNegociation(f), valeurRecentDe(f)) : null);
   const articlesDe = (f) => (affichees() instanceof Map ? articlesCherchables(ligneNegociation(f)) : []);
   const lectureNegociations = () => (affichees() === undefined ? 'attente' : affichees() instanceof Map ? 'lues' : 'echec');
   // Kanban : UNE carte par fournisseur, dans la colonne de son étape la plus avancée ; si cette colonne est décochée dans « Statut », la carte n'est pas montrée.
   const dansUneColonneCochee = (f) => { const c = ligneNegociation(f)?.colonne; return Boolean(c) && (!criteres.statuts.length || criteres.statuts.includes(c)); };
   const trier = () => {
-    const lignes = trierFournisseurs(filtrerFournisseurs(toutes, criteres, (f) => valeurCoutDe(f), ligneNegociation, lectureNegociations(), articlesDe), tri, valeurCoutDe, valeurTotalDe, valeurNegociationDe, valeurNouvellesDe, valeurAvoirDe, valeurPrioriteDe);
+    const lignes = trierFournisseurs(filtrerFournisseurs(toutes, criteres, (f) => valeurCoutDe(f), ligneNegociation, lectureNegociations(), articlesDe, valeurRecentDe), tri, valeurCoutDe, valeurTotalDe, valeurNegociationDe, valeurNouvellesDe, valeurAvoirDe, valeurPrioriteDe, valeurRecentDe);
     return enKanban() && affichees() instanceof Map ? lignes.filter(dansUneColonneCochee) : lignes;
   };
   const coutDe = (f, annee = ANNEE_COUT_DEFAUT) => coutFournisseur(couts, f.fournisseurId, annee);
@@ -751,6 +768,10 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestesCreation
   }
 
   /** « Avoir envisageable » : « … » pendant les lectures, le montant, sinon « – ⓘ » avec sa raison. */
+  function celluleRecent(f) {
+    if (affichees() === null) return valeurManquante(BULLES_NEGOCIATION.echec, TEXTES_COUT_RECENT.libelle);
+    return celluleCoutRecent(affichees() === undefined ? null : recentDe(f));
+  }
   function celluleAvoir(f) {
     if (affichees() === null) return valeurManquante(BULLES_NEGOCIATION.echec, TEXTES_AVOIR.libelle);
     if (affichees() === undefined || avoirs === undefined) return h('span', { class: 'sf-lecture', role: 'status', title: TEXTE_NEGOCIATIONS_EN_LECTURE, dataset: { role: 'avoir-lecture' } }, '…');
@@ -780,6 +801,7 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestesCreation
       negociation: () => h('td', { class: 'col-negociation', dataset: { libelle: 'Négociations', role: 'negociation-fournisseur' } }, celluleNegociation(f)),
       nouvelles: () => h('td', { class: `col-nouvelles${ligneNegociation(f)?.inactivite?.aRelancer ? ' col-nouvelles-relancer' : ''}`, dataset: { libelle: 'Sans nouvelles depuis', role: 'nouvelles-fournisseur' } }, celluleNouvelles(f)),
       ou: () => h('td', { class: 'col-ou', dataset: { libelle: LIBELLE_OU, role: 'ou-fournisseur' } }, celluleOu(f)),
+      recent: () => h('td', { class: 'col-cout', dataset: { libelle: TEXTES_COUT_RECENT.libelle, role: 'recent-fournisseur' } }, celluleRecent(f)),
       avoir: () => h('td', { class: 'col-avoir', dataset: { libelle: TEXTES_AVOIR.libelle, role: 'avoir-liste-fournisseur' } }, celluleAvoir(f)),
     };
     const celluleColonneCout = (c) => h('td', { class: 'col-cout', dataset: { libelle: c.libelle, role: 'cout-fournisseur', annee: c.cout } }, celluleCout(coutDe(f, c.cout), c.cout));
@@ -845,18 +867,20 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestesCreation
       return;
     }
     // M5 : la lecture du coût des hausses en échec propose « Réessayer » (cette seule lecture ; la liste ou les cartes restent affichées).
-    const bandeauDuCout = () => (enKanban() || estCout(tri.critere) || colonneFiltreeFournisseur(criteres, idCout(ANNEE_COUT_DEFAUT)) || colonnesAffichees().some((c) => c.cout) ? bandeauCout(couts, () => { lancerCouts(); dessinerZone(); }) : null);
+    const bandeauDuCout = () => (recentUtile() && recentsEnPanne() ? bandeauCout({ lecture: 'panne' }, relireRecents) : estCout(tri.critere) || colonneFiltreeFournisseur(criteres, idCout(ANNEE_COUT_DEFAUT)) || colonnesAffichees().some((c) => c.cout) ? bandeauCout(couts, () => { lancerCouts(); dessinerZone(); }) : null);
+    if (recentUtile()) void assurerRecents();
     if (visibles.length === 0) {
       remplir(zone, bandeauDuCout(), h('div', { class: 'etat-vide carte-section', role: 'status', dataset: { etat: 'sans-resultat' } }, h('p', { dataset: { role: 'texte-sans-resultat' } },
           criteres.statuts.length && affichees() === undefined ? TEXTE_NEGOCIATIONS_PAS_ENCORE_LUES
-            : colonneFiltreeFournisseur(criteres, idCout(ANNEE_COUT_DEFAUT)) && couts?.lecture !== 'ok' ? (couts === undefined ? TEXTE_COUT_PAS_ENCORE_LU : raisonCoutNonLu(couts)) : TEXTE_SANS_RESULTAT),
+            : colonneFiltreeFournisseur(criteres, idCout(ANNEE_COUT_DEFAUT)) && couts?.lecture !== 'ok' ? (couts === undefined ? TEXTE_COUT_PAS_ENCORE_LU : raisonCoutNonLu(couts))
+              : colonneFiltreeFournisseur(criteres, 'recent') && (avoirs === undefined || suivi.lus() === undefined) ? TEXTES_COUT_RECENT.pasEncoreLu : TEXTE_SANS_RESULTAT),
         criteresFournisseursActifs(criteresAjoutes(criteres, vueFournie())) || statutsReduits() ? h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'tout-effacer' }, onclick: () => { criteres = criteresDeLaVue(); if (champRecherche) champRecherche.value = ''; dessinerZone(); } }, 'Tout effacer') : null));
       return;
     }
     if (enKanban()) {
       lancerDetails();
       const focus = document.activeElement?.classList?.contains('carte-negociation') ? reperer(document.activeElement) : null; // le focus reste sur la carte de la MÊME colonne
-      remplir(zone, bandeauDuCout(), dessinerKanban({ fournisseurs: visibles, ligne: ligneNegociation, coches: criteres.statuts, coutDe: (f) => coutDe(f), details, essai: (f) => estEssai(essais, { siren: f.siren }), surOuverture: (f, colonne) => { derniereCarte = { fournisseur: String(f.fournisseurId), colonne }; if (f.fournisseurId) aller(f.fournisseurId); } }));
+      remplir(zone, bandeauDuCout(), dessinerKanban({ fournisseurs: visibles, ligne: ligneNegociation, coches: criteres.statuts, coutDe: recentDe, details, essai: (f) => estEssai(essais, { siren: f.siren }), surOuverture: (f, colonne) => { derniereCarte = { fournisseur: String(f.fournisseurId), colonne }; if (f.fournisseurId) aller(f.fournisseurId); } }));
       if (focus) carteDe(focus)?.focus();
       return;
     }
@@ -884,9 +908,9 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestesCreation
       // L'export attend la lecture du coût des hausses si elle est en cours ; en échec, les colonnes sont vides et « Remarque » le dit.
       if (couts === undefined || facturesDepense === undefined || affichees() === undefined) return; // gardé aussi ici : un clic ne part jamais pendant la lecture (le bouton est grisé)
       if (!vivant) return;
-      if (avoirs === undefined) { boutonExport.disabled = true; await assurerAvoirs(); if (!vivant) return; boutonExport.disabled = false; } // le fichier porte aussi « Avoir envisageable »
+      if (affichees() instanceof Map && (avoirs === undefined || !suivi.aJour(affichees()))) { boutonExport.disabled = true; await assurerRecents(); if (!vivant) return; boutonExport.disabled = false; } // le fichier porte aussi « Avoir envisageable » et « Coût de la hausse récente »
       const visibles = trier();
-      if (exporterLignes(visibles, coutsPourCsv(couts), { lus: totaux() instanceof Map, valeurDe: valeurTotalDe, periode: textePeriodeTotal(criteres), sansDateDe: (x) => celluleTotal(totaux(), x.fournisseurId).sansDate ?? 0, apresDe: (x) => celluleTotal(totaux(), x.fournisseurId).apres ?? 0 }, { lues: affichees() instanceof Map, valeurDe: (x) => ligneNegociation(x)?.nombre ?? 0, inactiviteDe: (x) => ligneNegociation(x)?.inactivite ?? null, comptesDe: (x) => comptesCsv(ligneNegociation(x)), avoirDe })) toast('Liste téléchargée');
+      if (exporterLignes(visibles, coutsPourCsv(couts), { lus: totaux() instanceof Map, valeurDe: valeurTotalDe, periode: textePeriodeTotal(criteres), sansDateDe: (x) => celluleTotal(totaux(), x.fournisseurId).sansDate ?? 0, apresDe: (x) => celluleTotal(totaux(), x.fournisseurId).apres ?? 0 }, { lues: affichees() instanceof Map, valeurDe: (x) => ligneNegociation(x)?.nombre ?? 0, inactiviteDe: (x) => ligneNegociation(x)?.inactivite ?? null, comptesDe: (x) => comptesCsv(ligneNegociation(x)), avoirDe, recentDe })) toast('Liste téléchargée');
     };
     // N4 (D2) : dans « Négociations », « Exporter » propose deux fichiers : la liste, ou le détail par article (toutes les colonnes de l'ancien écran + « Sans nouvelles depuis (jours) »).
     const exporterDetail = async () => {
@@ -938,13 +962,13 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestesCreation
     dessinerZone();
   }
   /** Chaque en-tête : le bouton de tri (clic = trier, re-clic = sens inverse) et, à côté, l'entonnoir qui ouvre « Filtres » sur le groupe de la colonne. */
-  const entetes = () => colonnesAffichees().map((c) => h('th', { scope: 'col', class: c.cout ? 'col-cout' : c.id === 'total' ? 'col-total' : c.id === 'negociation' ? 'col-negociation' : c.id === 'nouvelles' ? 'col-nouvelles' : c.id === 'avoir' ? 'col-avoir' : c.id === 'ou' ? 'col-ou' : '', dataset: { colonne: c.id }, 'aria-sort': tri.critere === c.tri ? (tri.sens === 'asc' ? 'ascending' : 'descending') : 'none' },
+  const entetes = () => colonnesAffichees().map((c) => h('th', { scope: 'col', class: c.cout || c.id === 'recent' ? 'col-cout' : c.id === 'total' ? 'col-total' : c.id === 'negociation' ? 'col-negociation' : c.id === 'nouvelles' ? 'col-nouvelles' : c.id === 'avoir' ? 'col-avoir' : c.id === 'ou' ? 'col-ou' : '', dataset: { colonne: c.id }, 'aria-sort': tri.critere === c.tri ? (tri.sens === 'asc' ? 'ascending' : 'descending') : 'none' },
     h('div', { class: 'entete-colonne' },
       h('button', { type: 'button', class: 'tri', dataset: { tri: c.tri }, onclick: () => changerTri(triApresClicColonneFournisseur(tri, c.tri)) },
         c.cout ? TITRE_COUT : c.libelle, tri.critere === c.tri ? icone(tri.sens === 'asc' ? 'arrow-up' : 'arrow-down', { taille: 12 }) : null),
       c.sansFiltre ? null : entonnoirColonne({ colonne: c.id, libelle: c.libelle, filtree: colonneFiltreeFournisseur(criteresAjoutes(criteres, vueFournie()), c.id) || (c.id === 'negociation' && statutsReduits()), auClic: (colonne) => { void ouvrirFiltres(colonne); } }),
       // Idée 33 : l'ⓘ de la colonne dit en une phrase ce que veut dire le chiffre ; le sous-titre gris dit la date de départ.
-      c.cout ? iconeInfo(infoCoutFournisseur(c.cout), c.libelle) : c.id === 'total' ? iconeInfo(TEXTE_INFO_TOTAL, c.libelle) : c.id === 'negociation' ? iconeInfo(TEXTE_INFO_NEGOCIATION, c.libelle) : c.id === 'avoir' ? iconeInfo(TEXTES_AVOIR.colonne, c.libelle) : null),
+      c.cout ? iconeInfo(infoCoutFournisseur(c.cout), c.libelle) : c.id === 'total' ? iconeInfo(TEXTE_INFO_TOTAL, c.libelle) : c.id === 'negociation' ? iconeInfo(TEXTE_INFO_NEGOCIATION, c.libelle) : c.id === 'avoir' ? iconeInfo(TEXTES_AVOIR.colonne, c.libelle) : c.id === 'recent' ? iconeInfo(TEXTES_COUT_RECENT.info, c.libelle) : null),
     c.cout ? sousTitreCout(c.cout)
       : c.id === 'total' ? h('span', { class: 'aide entete-sous', dataset: { role: 'total-sous-titre' } }, textePeriodeTotal(criteres)) : null));
 

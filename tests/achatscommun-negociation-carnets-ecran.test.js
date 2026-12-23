@@ -124,7 +124,7 @@ test('EN-17 « À décider » : coût depuis janvier et enjeu, article sans carn
   assert.equal(ns(t.montant.texte), '200,50 €');
   assert.equal(ns(t.enjeu.texte), '≈ 1 000 €');
   assert.equal(t.montant.sans, 1);
-  assert.equal(ns(E.TEXTES_CARNETS_ECRAN.titreADecider('2026-01-01')), 'Hausses à décider depuis le 01/01/26');
+  assert.equal(ns(E.TEXTES_CARNETS_ECRAN.titreADecider), 'À décider : coût de la hausse récente');
 });
 
 // ---------------------------------------------------------------- la lecture

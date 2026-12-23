@@ -39,12 +39,13 @@ export const ENTETE_REMARQUE_COUT = 'Remarque coût de la hausse';
 export const ENTETES_NEGOCIATION = ['État', 'Sans nouvelles depuis (jours)'];
 /** `negociationDe` (facultatif, bouton de l'écran) : x → { etat, jours } ; ajoute les deux colonnes de négociation. */
 export const ENTETES_AVOIR = ['Avoir envisageable (€)', 'Remarque avoir'];
-/** `avoirDe` (facultatif, bouton de l'écran) : x → { valeur, remarque } ; deux colonnes à la fin. `poidsDe` : x → « Fort » | « Moyen » | « Faible » | '' (avant le coût des hausses). */
-export const articlesCsv = (liste, couts = null, negociationDe = null, avoirDe = null, poidsDe = null) => construireCsv(
-  [...ENTETES, ...(negociationDe ? ENTETES_NEGOCIATION : []), ...(poidsDe ? ['Poids'] : []), ...(couts ? [...entetesCout(couts.annees), ENTETE_REMARQUE_COUT] : []), ...(avoirDe ? ENTETES_AVOIR : [])],
+export const ENTETES_RECENT = ['Coût de la hausse récente (€)', 'Remarque coût de la hausse récente'];
+/** `recentDe` : pareil pour « Coût de la hausse récente », tout à la fin. `avoirDe` (facultatif, bouton de l'écran) : x → { valeur, remarque } ; deux colonnes à la fin. `poidsDe` : x → « Fort » | « Moyen » | « Faible » | '' (avant le coût des hausses). */
+export const articlesCsv = (liste, couts = null, negociationDe = null, avoirDe = null, poidsDe = null, recentDe = null) => construireCsv(
+  [...ENTETES, ...(negociationDe ? ENTETES_NEGOCIATION : []), ...(poidsDe ? ['Poids'] : []), ...(couts ? [...entetesCout(couts.annees), ENTETE_REMARQUE_COUT] : []), ...(avoirDe ? ENTETES_AVOIR : []), ...(recentDe ? ENTETES_RECENT : [])],
   liste.map((x) => {
-    const c = couts ? exportCout((annee) => couts.coutDe(x, annee), couts.annees) : null, n = negociationDe?.(x), v = avoirDe?.(x);
-    return [...ligneCsv(x), ...(n ? [n.etat, n.jours] : []), ...(poidsDe ? [poidsDe(x)] : []), ...(c ? [...c.valeurs, c.remarque] : []), ...(v ? [v.valeur, v.remarque] : [])];
+    const c = couts ? exportCout((annee) => couts.coutDe(x, annee), couts.annees) : null, n = negociationDe?.(x), v = avoirDe?.(x), r = recentDe?.(x);
+    return [...ligneCsv(x), ...(n ? [n.etat, n.jours] : []), ...(poidsDe ? [poidsDe(x)] : []), ...(c ? [...c.valeurs, c.remarque] : []), ...(v ? [v.valeur, v.remarque] : []), ...(r ? [r.valeur, r.remarque] : [])];
   }));
 
 /** Nom du fichier : articles-AAAA-MM-JJ.csv (date de Paris). */
@@ -66,9 +67,9 @@ export const listeDepuisDonnees = (d) => construireListe(d.articles, d.rapproche
 
 
 /** Exporte `liste` (déjà construite). Renvoie true si le fichier est parti. */
-export function exporterListe(liste, { telecharger = telechargerCsv, maintenant = new Date(), prevenir = toast, couts = null, negociationDe = null, avoirDe = null, poidsDe = null } = {}) {
+export function exporterListe(liste, { telecharger = telechargerCsv, maintenant = new Date(), prevenir = toast, couts = null, negociationDe = null, avoirDe = null, poidsDe = null, recentDe = null } = {}) {
   try {
-    telecharger(nomFichier(maintenant), articlesCsv(liste, couts, negociationDe, avoirDe, poidsDe));
+    telecharger(nomFichier(maintenant), articlesCsv(liste, couts, negociationDe, avoirDe, poidsDe, recentDe));
     prevenir(`${liste.length} article${liste.length > 1 ? 's' : ''} exporté${liste.length > 1 ? 's' : ''}`);
     return true;
   } catch (e) {

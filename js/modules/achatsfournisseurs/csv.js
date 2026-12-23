@@ -3,6 +3,7 @@
 // PR A15-2 : l'écran montre une ligne par fournisseur ; le fichier a désormais aussi UNE LIGNE PAR FOURNISSEUR (12/12/2026) ; la colonne « État » (IBAN) est gardée mais vide.
 import { dateFr, TEXTE_12_MOIS, TEXTE_TOUTES_FACTURES } from './logique.js';
 import { anneesDesCouts, coutFournisseur, entetesCout, exportCout } from '../achatscommun/cout-hausses-liste.js';
+import { TEXTES_COUT_RECENT, exportCoutRecent } from '../achatscommun/negociation-cout-recent.js';
 import { texteSansCalcul } from '../achatscommun/negociation-fournisseur-avoir.js';
 
 export const BOM = '\uFEFF';
@@ -35,7 +36,7 @@ const date = (v) => (v ? dateFr(v) : '');
  * Les en-têtes. À la place des colonnes de surcoût d'avant : « Coût de la hausse depuis le 01/01/.. (€) » et « (%) » pour chaque date de départ (`annees`). Les colonnes ajoutées depuis restent À LA FIN :
  * 062 « Nom court » ; 06/12/2026 « Articles en négociation » ; N4 (11/12/2026) « À relancer (jours) » : le nombre de jours quand le fournisseur est à relancer (7 jours et plus), sinon vide.
  */
-export const entetesFournisseurs = (annees = anneesDesCouts()) => ['Fournisseur', 'SIREN', 'État', 'Nombre de factures', 'Dernière facture', 'Total dépensé HT (€)', ...entetesCout(annees), 'Remarque', 'Nom court', 'Articles en négociation', 'Sans nouvelles depuis (jours)', 'Articles à décider', 'Articles terminés', 'Avoir envisageable (€)', 'À relancer (jours)'];
+export const entetesFournisseurs = (annees = anneesDesCouts()) => ['Fournisseur', 'SIREN', 'État', 'Nombre de factures', 'Dernière facture', 'Total dépensé HT (€)', ...entetesCout(annees), 'Remarque', 'Nom court', 'Articles en négociation', 'Sans nouvelles depuis (jours)', 'Articles à décider', 'Articles terminés', 'Avoir envisageable (€)', 'À relancer (jours)', `${TEXTES_COUT_RECENT.libelle} (€)`];
 
 /** Le coût des hausses à écrire dans le fichier : { annees, coutDe(f, annee) }. `lus` : le résultat de lireCoutsFournisseurs. */
 export const coutsPourCsv = (lus) => ({ annees: anneesDesCouts(lus), coutDe: (f, annee) => coutFournisseur(lus, f.fournisseurId, annee) });
@@ -63,6 +64,8 @@ export function fournisseursCsv(fournisseurs, couts = null, totaux = null, negoc
     const avoir = nbNegociation > 0 ? negociations.avoirDe?.(f) ?? null : null;
     const montantAvoir = avoir?.total ?? null;
     const remarqueAvoir = !avoir ? '' : avoir.total === null ? `Avoir envisageable : ${avoir.pourquoi}` : avoir.nbSans ? `Avoir envisageable : ${texteSansCalcul(avoir.nbSans)}` : '';
+    // « Coût de la hausse récente » : le montant de la vue « Négociations » (hausses à décider et en négociation).
+    const recent = exportCoutRecent(negociations?.lues === true ? negociations.recentDe?.(f) : null);
     // Total dépensé : le montant EXACT (deux décimales) ; non lu ou non calculable : colonne VIDE, et « Remarque » dit pourquoi (même règle que le coût des hausses).
     // Le total n'est écrit que sur la PREMIÈRE ligne d'IBAN du fournisseur (une somme de la colonne dans Excel ne compte pas deux fois) ; les autres lignes le disent dans « Remarque ».
     const tot = totaux?.lus === true ? totaux.valeurDe(f) : null;
@@ -72,9 +75,9 @@ export function fournisseursCsv(fournisseurs, couts = null, totaux = null, negoc
     const nApres = totaux?.lus === true && typeof totaux.apresDe === 'function' ? totaux.apresDe(f) : 0;
     const sansDate = [nApres > 0 ? `${nApres} facture${nApres > 1 ? 's' : ''} datée${nApres > 1 ? 's' : ''} après aujourd’hui non comptée${nApres > 1 ? 's' : ''}` : '', nSansDate > 0 ? `${nSansDate} facture${nSansDate > 1 ? 's' : ''} sans date lisible non comptée${nSansDate > 1 ? 's' : ''}` : ''].filter(Boolean).join(' ; ');
     const fin = (premiere) => [premiere ? tot : null, ...cout.valeurs,
-      [premiere ? (tot === null ? 'Total dépensé : pas disponible pour l’instant' : [periode, sansDate].filter(Boolean).join(' ; ')) : 'Total dépensé : voir la première ligne de ce fournisseur', cout.remarque, remarqueNegociation, remarqueNouvelles, premiere ? remarqueAvoir : ''].filter(Boolean).join(' ; ')];
+      [premiere ? (tot === null ? 'Total dépensé : pas disponible pour l’instant' : [periode, sansDate].filter(Boolean).join(' ; ')) : 'Total dépensé : voir la première ligne de ce fournisseur', cout.remarque, remarqueNegociation, remarqueNouvelles, premiere ? remarqueAvoir : '', premiere ? recent.remarque : ''].filter(Boolean).join(' ; ')];
     // 12/12/2026 : UNE ligne par fournisseur (le fichier n'a pas l'IBAN : une ligne par IBAN ne se distinguait pas) ; la colonne « État » est gardée, vide, pour ne pas décaler les suivantes.
-    return [[f.nom, f.siren, '', f.nbFactures === null || f.nbFactures === undefined ? null : String(f.nbFactures), date(f.derniere), ...fin(true), f.nomCourt ?? '', texteNegociation, texteNouvelles, texteADecider, texteTermines, montantAvoir, joursARelancer]];
+    return [[f.nom, f.siren, '', f.nbFactures === null || f.nbFactures === undefined ? null : String(f.nbFactures), date(f.derniere), ...fin(true), f.nomCourt ?? '', texteNegociation, texteNouvelles, texteADecider, texteTermines, montantAvoir, joursARelancer, recent.valeur]];
   });
   return construireCsv(entetesFournisseurs(annees), lignes);
 }

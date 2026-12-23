@@ -115,14 +115,14 @@ describe('I18. export des fournisseurs : une ligne par fournisseur, sans l’IBA
   const rangs = csv.replace(BOM, '').split('\r\n').filter(Boolean);
   test('I18a. en-têtes (N3-B : « Remarque » en dernière colonne) ; UNE ligne par fournisseur (12/12/2026)', () => {
     assert.equal(rangs[0], entetesFournisseurs().join(';'));
-    assert.deepEqual([...entetesFournisseurs()], ['Fournisseur', 'SIREN', 'État', 'Nombre de factures', 'Dernière facture', 'Total dépensé HT (€)', ...entetesCout([ANNEE_COUT, ANNEE_COUT - 1]), 'Remarque', 'Nom court', 'Articles en négociation', 'Sans nouvelles depuis (jours)', 'Articles à décider', 'Articles terminés', 'Avoir envisageable (€)', 'À relancer (jours)']); // 062 : « Nom court », puis les négociations, ajoutés À LA FIN
+    assert.deepEqual([...entetesFournisseurs()], ['Fournisseur', 'SIREN', 'État', 'Nombre de factures', 'Dernière facture', 'Total dépensé HT (€)', ...entetesCout([ANNEE_COUT, ANNEE_COUT - 1]), 'Remarque', 'Nom court', 'Articles en négociation', 'Sans nouvelles depuis (jours)', 'Articles à décider', 'Articles terminés', 'Avoir envisageable (€)', 'À relancer (jours)', 'Coût de la hausse récente (€)']); // 062 : « Nom court », puis les négociations, ajoutés À LA FIN
     assert.equal(rangs.length, 1 + 3); // un fournisseur = une ligne
   });
   test('I18b. colonne « État » gardée mais vide ; nombre de factures vide pour un fournisseur sans IBAN lu', () => {
     assert.ok(csv.includes(';4;19/11/2026')); assert.ok(csv.includes(';2;18/11/2026'));
     assert.doesNotMatch(csv, /IBAN vérifié|IBAN suspect|IBAN à vérifier/);
     // N3-B (cas 3 du 02/12/2026) : sans lecture du coût des hausses, les colonnes de chiffres restent vides et « Remarque » dit pourquoi, une seule fois.
-    assert.match(csv, /Chaux;552100554;;;;;;;;;"Total dépensé : pas disponible pour l’instant ; Le coût des hausses n'a pas pu être lu\. Réessaie\.";;;;;;;\r\n/);
+    assert.match(csv, /Chaux;552100554;;;;;;;;;"Total dépensé : pas disponible pour l’instant ; Le coût des hausses n'a pas pu être lu\. Réessaie\.";;;;;;;;\r\n/);
   });
   test('I18c. échappement des « ; », guillemets, retours à la ligne et formules ; aucun IBAN dans le fichier', () => {
     assert.ok(csv.includes('"A;B ""chez"" lui\nligne"')); assert.ok(csv.includes("'=CMD()"));
@@ -196,7 +196,7 @@ describe('A35. les fournisseurs sans IBAN sont aussi dans la liste', () => {
     assert.deepEqual(trierFournisseurs(r, { critere: 'factures', sens: 'desc' }).map((f) => f.cle), ['fo', 'fo-sans']); // nombre inconnu : en dernier
     const lignesCsv = fournisseursCsv(r).split('\r\n').filter(Boolean);
     assert.equal(lignesCsv.length, 3);
-    assert.equal(lignesCsv[2], 'Bois Sans Iban;900000009;;;;;;;;;"Total dépensé : pas disponible pour l’instant ; Le coût des hausses n\'a pas pu être lu. Réessaie.";;;;;;;'); // trois dernières colonnes vides : nom court, négociations
+    assert.equal(lignesCsv[2], 'Bois Sans Iban;900000009;;;;;;;;;"Total dépensé : pas disponible pour l’instant ; Le coût des hausses n\'a pas pu être lu. Réessaie.";;;;;;;;'); // trois dernières colonnes vides : nom court, négociations
   });
 });
 

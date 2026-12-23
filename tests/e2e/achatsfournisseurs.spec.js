@@ -223,7 +223,7 @@ test('I18 « Exporter » télécharge la liste affichée en CSV : une ligne par 
   const contenu = await readFile(await telechargement.path(), 'utf8');
   // Idée 33 puis N3-B (cas 3 du 02/12/2026) : la vue du faux réseau est inconnue (404, F4) : les deux colonnes de surcoût restent VIDES (jamais de texte dans une
   // colonne de chiffres) et la dernière colonne, « Remarque », dit pourquoi en toutes lettres.
-  expect(contenu.startsWith('﻿Fournisseur;SIREN;État;Nombre de factures;Dernière facture;Total dépensé HT (€);'+[AN, AVANT].flatMap((a) => [`${libelleCout(a)} (€)`, `${libelleCout(a)} (%)`]).join(';')+';Remarque;Nom court;Articles en négociation;Sans nouvelles depuis (jours);Articles à décider;Articles terminés;Avoir envisageable (€);À relancer (jours)\r\n')).toBe(true); // 062 : « Nom court », puis les négociations, en dernier ; colonne « État » gardée vide (12/12/2026)
+  expect(contenu.startsWith('﻿Fournisseur;SIREN;État;Nombre de factures;Dernière facture;Total dépensé HT (€);'+[AN, AVANT].flatMap((a) => [`${libelleCout(a)} (€)`, `${libelleCout(a)} (%)`]).join(';')+';Remarque;Nom court;Articles en négociation;Sans nouvelles depuis (jours);Articles à décider;Articles terminés;Avoir envisageable (€);À relancer (jours);Coût de la hausse récente (€)\r\n')).toBe(true); // 062 : « Nom court », puis les négociations, en dernier ; colonne « État » gardée vide (12/12/2026)
   expect(contenu).not.toMatch(/IBAN vérifié|IBAN suspect|IBAN à vérifier/); // 12/12/2026 : la colonne « État » est gardée, vide
   expect(contenu).toContain('Quincaillerie Fictive;900000004;;2;22/11/2026;;;;;;"Total dépensé : pas disponible pour l’instant ; Le coût des hausses n\'est pas encore installé dans la base de cette maison. ; Articles en négociation, à décider et terminés : pas disponible pour l’instant"'); // ce jeu n'a pas la vue des négociations : le fichier le dit
   expect(contenu).not.toMatch(/FR\d\d|DE\d\d|NL\d\d|BE\d\d/);
@@ -434,7 +434,7 @@ test('A39-2-2 « Filtres » : un groupe par colonne, dans l\'ordre, chacun du bo
   await ouvrir(page);
   await page.locator('[data-action="filtres"]').click();
   const groupes = await fenetreA39(page).locator('[data-groupe]').evaluateAll((els) => els.map((e) => `${e.dataset.groupe}:${e.dataset.type}`));
-  expect(groupes).toEqual(['fournisseur:valeurs', 'iban:contient', 'factures:montant', 'total:date', `${colonneCout(AVANT)}:montant`, 'negociation:valeurs']);
+  expect(groupes).toEqual(['fournisseur:valeurs', 'iban:contient', 'factures:montant', 'total:date', `${colonneCout(AVANT)}:montant`, 'recent:montant', 'negociation:valeurs']);
   await expect(fenetreA39(page).locator('[data-groupe="fournisseur"] .liste-a-cases')).toHaveCount(1); // 4 fournisseurs (plus de 3) : liste déroulante à cases
   await expect(fenetreA39(page).locator('[data-groupe="fournisseur"] input[type="checkbox"]')).toHaveCount(4);
   await expect(fenetreA39(page).locator('[data-groupe="factures"] .filtre-unite')).toHaveCount(0); // un nombre de factures, pas des euros

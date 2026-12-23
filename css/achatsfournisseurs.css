@@ -111,6 +111,7 @@
 /* Kanban des négociations (dessin du 07/12/2026) : gabarit commun (.kanban, crm.css), colonnes sans couleur propre, cartes qui s'ouvrent (aucun glisser-déposer). */
 .kanban-negociations .colonne { --couleur: var(--bordure); }
 .kanban-negociations .carte-negociation { cursor: pointer; }
+.kanban-negociations .carte-sous[data-role='montant'] { display: block; } /* « Coût de la hausse récente : 300,00 € ⓘ » se lit comme une phrase, le montant ne part pas dans une deuxième colonne */
 .kanban-negociations .carte-negociation:focus-visible { outline: 2px solid var(--accent-trait); outline-offset: 2px; }
 .kanban-negociations .carte-nom { font-weight: var(--poids-gras, 700); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .kanban-negociations .carte-relancer, .tableau-fournisseurs .pastille-relancer { display: inline-block; align-self: flex-start; color: var(--retard); font-weight: var(--poids-moyen); font-size: var(--fs-menu); border: 1px solid var(--retard); border-radius: 999px; padding: 0 var(--esp-3); background: color-mix(in srgb, var(--retard) 10%, transparent); white-space: nowrap; }
