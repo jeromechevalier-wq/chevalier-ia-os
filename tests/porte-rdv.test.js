@@ -61,6 +61,32 @@ function monde({ test: estTest = false, reglages = REGLAGES } = {}) {
   return { base, temps, action, semer };
 }
 
+describe('B2 un seul lien par tour de propositions, par le vrai chemin d’envoi', () => {
+  const LIEN = 'https://exemple.test/#/rdv/liste/r1';
+  const essai = async (statuts) => {
+    const m = monde(); m.semer('r1', { envoiDemandeLe: null });
+    const repond = (pid, creneauxOk) => { const d = m.base.docs.get(`rdv_participants/r1-${pid}`); d.d = { ...d.d, etatReponse: 'comprise', creneauxOk, reponseLe: iso(m.temps.t) }; };
+    const tirer = async () => (await lancerAction(ACTIONS_RDV['rdv.aEnvoyer'], {}, { base: '', donnees: m.base, auteur: 'porte:essai', maintenant: () => m.temps.t, services: {}, lienRdv: () => LIEN })).messages;
+    repond('p1', [1]); repond('p2', [1]);
+    for (const statut of statuts) {
+      const [x] = await tirer();
+      assert.ok(x.texte.endsWith(LIEN));
+      await m.action('rdv.confirmerEnvoi', { messageId: x.messageId, statut });
+      m.temps.t += 11 * 60000;
+    }
+    repond('p2', [2]);
+    const suite = await tirer();
+    assert.equal(suite.length, 1);
+    assert.match(suite[0].texte, /aucun créneau commun/);
+    return suite[0].texte;
+  };
+  test('B2 « commun » partie avec le lien, puis une réponse change : « aucun » part sans lien ni accolade', async () => assert.doesNotMatch(await essai(['ok']), /https|\{/));
+  test('B2 « commun » jamais partie (un échec, ou abandonnée après trois) : « aucun » garde le lien', async () => {
+    assert.ok((await essai(['echec'])).endsWith(LIEN));
+    assert.ok((await essai(['echec', 'echec', 'echec'])).endsWith(LIEN));
+  });
+});
+
 describe('rdv.aEnvoyer : SMS dus et réservation', () => {
   test('le premier SMS est dû pour chaque participant, avec le texte exact et le numéro cible', async () => {
     const m = monde(); m.semer();

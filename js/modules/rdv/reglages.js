@@ -416,7 +416,7 @@ export function reglages(page) {
       h('p', { class: 'aide', dataset: { role: 'explication-accents' } }, EXPLICATION_ACCENTS),
       h('p', { class: 'aide' }, `Variables : ${R.VARIABLES_SMS.map((v) => `{${v}}`).join(', ')}. Les exemples ci-dessus utilisent des données fictives. La dernière ligne (nom de l’entreprise et « Répondez STOP ») est ajoutée toute seule à chaque SMS envoyé à un participant.`),
       h('h3', {}, 'Alertes que tu reçois'),
-      h('p', { class: 'aide' }, 'Ces SMS vont à tes numéros d’alerte, jamais aux participants : ils ne portent pas la ligne « Répondez STOP ». Chaque alerte accepte seulement ses propres variables (indiquées dans « Modifier »). {lien} est l’adresse du rendez-vous dans l’appli (pour « solde ClickSend bas » : la page de recharge de ClickSend) : supprime-la du texte si tu n’en veux pas.'),
+      h('p', { class: 'aide' }, 'Ces SMS vont à tes numéros d’alerte, jamais aux participants : ils ne portent pas la ligne « Répondez STOP ». Chaque alerte accepte seulement ses propres variables (indiquées dans « Modifier »). {lien} est l’adresse du rendez-vous dans l’appli (pour « solde ClickSend bas » : la page de recharge de ClickSend) : supprime-la du texte si tu n’en veux pas, ou ajoute-la à une autre alerte (le SMS est plus long, donc parfois plus cher). « Un créneau convient à tous » et « aucun créneau commun » n’envoient l’adresse qu’une fois par série de propositions.'),
       h('div', { class: 'pile' }, R.apercuAlertes(p, { client: D.clientCourant(), lienRecharge: LIEN_RECHARGE_CLICKSEND }).map(ligneModele))];
   }));
 
