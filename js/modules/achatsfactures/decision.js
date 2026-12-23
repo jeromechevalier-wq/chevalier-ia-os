@@ -39,7 +39,7 @@ export function alerteNomFournisseur(nomFacture, nomEnregistre) {
 export const BULLE_AGENCE_MANQUANTE = 'Agence non reconnue sur la facture : choisis-la dans la liste, ou crée-la tout en bas de la liste. Obligatoire pour que la facture compte.';
 export const MENTION_REPRISE = 'Repris de la décision précédente : vérifie que c’est bon';
 /** 23/12/2026 (décision du propriétaire) : « Accepter » n'existe plus, sans bouton de remplacement. Une facture compte quand ses contrôles sont passés et son agence validée ;
- *  un espace dont l'interrupteur `sans_validation_actif()` est éteint ne peut donc pas en compter : la fiche le dit. (Une base neuve naît allumée : migration 180.) */
+ *  un espace dont l'interrupteur `sans_validation_actif()` est éteint ne peut donc pas en compter : la fiche le dit. (Une base neuve naît allumée : migration 182.) */
 export const PHRASE_PAS_ALLUME = 'Cette facture ne peut pas encore compter : les « contrôles passés » ne sont pas allumés dans cet espace.';
 export const MESSAGE_RELIEE = 'Facture reliée au chantier';
 

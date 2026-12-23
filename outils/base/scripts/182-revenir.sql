@@ -1,4 +1,4 @@
--- 180-revenir : RETOUR ARRIÈRE de la migration 180. Pas une migration ; joué par le test 180. Compte propriétaire, en une transaction. Rejouable.
+-- 182-revenir : RETOUR ARRIÈRE de la migration 182. Pas une migration ; joué par le test 182. Compte propriétaire, en une transaction. Rejouable.
 -- Il remet l'interrupteur ÉTEINT, comme 145 le crée. Il ne touche aucune facture : une facture comptée le reste.
 -- ATTENTION : l'écran n'a plus de bouton « Accepter ». Éteint, plus aucune facture ne peut compter dans cette base. À jouer SEULEMENT avec l'ancien code en ligne.
 do $$ begin perform set_config('app.utilisateur', 'migration', false); end $$;

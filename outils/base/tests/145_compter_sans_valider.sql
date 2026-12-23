@@ -3,7 +3,7 @@
 -- Ces tests ne font PAS partie de la coche GitHub « Tests » : « node outils/base/tester.js » puis « --comme-cloudsql ».
 \ir aides.inc
 set lock_timeout = '20s';
--- Une base neuve naît allumée depuis 180 : on repart de l'état que 145 seule laisse (C14 prouve plus bas que 145 le crée éteint).
+-- Une base neuve naît allumée depuis 182 : on repart de l'état que 145 seule laisse (C14 prouve plus bas que 145 le crée éteint).
 reset role;
 \ir interrupteur-eteint.inc
 set statement_timeout = '180s';

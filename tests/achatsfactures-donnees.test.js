@@ -276,6 +276,7 @@ function tablesPlan() {
     factures_etat_ia: [{ facture_id: 'fa', statut: 'a_valider', cases_attendues: 2, cases_decidees: 1, marquee_traitee: false }, { facture_id: 'fd', statut: 'refusee', cases_attendues: 2, cases_decidees: 0, marquee_traitee: false }],
     v_factures_comptage: [{ facture_id: 'fb', comptee: true, comptee_le: '2026-12-01T09:00:00Z' }], // A4 : données inventées
     v_agences_posees: [{ facture_id: 'fb', etablissement_id: 'e1', pose_par: 'essai@exemple.fr', pose_le: '2026-12-01T09:00:00Z' }], // 175
+    v_agences_lues_factures: [{ facture_id: 'fa', texte_lu: 'depot essai', agence_proposee_id: 'e1', raison: null }], // 177
     factures_rejets: [{ facture_id: 'fd', motif_type: 'doublon', motif_refus: 'Doublon', original_id: 'fa', original_numero: 'F-1', rejetee_le: '2026-12-15T10:00:00Z', rejetee_par: 'essai@exemple.fr' }],
     v_factures_corrections_etat: [{ facture_id: 'fb', siren_saisi_a_la_main: null }],
     chantiers: [{ id: 'c1', nom: 'Chantier essai' }],
@@ -372,6 +373,7 @@ async function lecturesDeLaPage(client, factureId) {
     dn.lireIbansReconnusAvecEtat(siren ? { siren } : tvaPlan(f.extraction) ? { tvaUe: tvaPlan(f.extraction) } : null),
     dn.lireEtatIa(f.id), f.statut === 'refusee' ? dn.lireRejet(f.id) : Promise.resolve(null), dn.lireReperes(f.id),
     f.statut !== 'refusee' ? dn.lireComptage(f.id) : Promise.resolve(null), dn.lirePointsAcquittes(f.id),
+    f.statut === 'a_valider' ? dn.lireAgenceLue(f.id) : Promise.resolve(null), // 177
     f.statut !== 'refusee' ? dn.lireAgencePosee(f.id) : Promise.resolve(null)]); // 175 ; // A4 (22/12/2026) : « compte depuis le … » (vue 145), sauf une facture rejetée ; spec 10, PR 10d : l'état calculé, et le rejet d'une facture rejetée ; PR 12c-2 : les repères
   let voisinesLues = me.status === 'fulfilled' ? me.value : null;
   if (Array.isArray(voisinesLues) && voisinesLues.some((a) => a.statut === 'acceptee')) {

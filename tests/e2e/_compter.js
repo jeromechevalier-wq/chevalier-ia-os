@@ -1,5 +1,5 @@
 // « Accepter » n'existe plus (décision du propriétaire, 23/12/2026) : une facture compte quand ses contrôles sont passés et que son agence est enregistrée, sur un espace où les « contrôles passés »
-// sont allumés (tout espace neuf : migration 180). À poser APRÈS le faux réseau d'un parcours : il ajoute la lecture de l'interrupteur (allumé) et la porte `choisir_agence_facture`, sur `window.__faux`
+// sont allumés (tout espace neuf : migration 182). À poser APRÈS le faux réseau d'un parcours : il ajoute la lecture de l'interrupteur (allumé) et la porte `choisir_agence_facture`, sur `window.__faux`
 // (`refusValidation` : le serveur refuse ; `retardEcriture` : la base montre le changement plus tard ; `latenceAction` : réponse lente ; `resteAVerifier` : la base trouve encore un point).
 import { expect } from './outils.js';
 

@@ -48,9 +48,9 @@ try {
     r = psql('plan', ['-f', path.join(dossier, f)]);
     if (r.status) throw new Error(`${f} : ${r.stderr}`);
   }
-  // Depuis 180, une base neuve naît avec « contrôles passés » ALLUMÉ (vérifié ici). Les essais ci-dessous prouvent les gestes d'une base EXISTANTE éteinte (ranger, rouvrir) : on l'éteint.
+  // Depuis 182, une base neuve naît avec « contrôles passés » ALLUMÉ (vérifié ici). Les essais ci-dessous prouvent les gestes d'une base EXISTANTE éteinte (ranger, rouvrir) : on l'éteint.
   r = psql('plan', ['-t', '-A', '-c', 'select public.sans_validation_actif()']);
-  if (r.status || r.stdout.trim() !== 't') throw new Error(`180 : la base neuve doit naître allumée (${r.stdout.trim()} ${r.stderr})`);
+  if (r.status || r.stdout.trim() !== 't') throw new Error(`182 : la base neuve doit naître allumée (${r.stdout.trim()} ${r.stderr})`);
   r = psql('plan', ['-f', path.join(RACINE_DEPOT, 'outils/base/tests/interrupteur-eteint.inc')]);
   if (r.status) throw new Error(r.stderr);
   // Comme le plan C de Cloud SQL : un compte de connexion sans droit propre, membre des rôles porte et robot_reflets ; et robot_courrier (054, Courrier PR 1 :

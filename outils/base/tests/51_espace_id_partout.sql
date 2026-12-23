@@ -506,7 +506,7 @@ select pg_temp.entrer(null, null);
 \ir ../migrations/175_agence_enregistree_tout_de_suite.sql
 \ir ../migrations/176_regroupement_unite_retiree.sql
 \ir ../migrations/177_memoire_choix_ia.sql
-\ir ../migrations/180_controles_passes_base_neuve.sql
+\ir ../migrations/182_controles_passes_base_neuve.sql
 \ir aides.inc
 select pg_temp.e1('après le retour arrière puis l''installation');
 do $$
