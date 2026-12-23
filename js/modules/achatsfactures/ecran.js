@@ -631,7 +631,7 @@ export function rendreEcran(conteneur, { vues = {}, memoire = memoireFactures } 
   if (instantane?.valeur) {
     const v = instantane.valeur;
     toutes = v.toutes ?? []; complete = v.complete !== false; analysesLues = v.analysesLues !== false; messageLecture = v.messageLecture ?? ''; testsLus = v.testsLus === true;
-    limiteLecture = v.limiteLecture ?? null; fichesLues = v.fichesLues === true; essais = v.essais ?? null; pastilles = v.pastilles ?? {}; favorisDispo = v.favorisDispo === true; favorisLus = v.favorisLus ?? null; allume = dev && v.allume === true;
+    limiteLecture = v.limiteLecture ?? null; fichesLues = v.fichesLues === true; essais = v.essais ?? null; pastilles = v.pastilles ?? {}; favorisDispo = v.favorisDispo === true; favorisLus = v.favorisLus ?? null; allume = v.allume === true;
     if (favorisDispo && favorisLus) favoris.charger(favorisLus);
     if (!testsLus && criteres.tests) criteres = { ...criteres, tests: '' };
     etatAcces = 'connecte'; lecture = 'ok'; luA = instantane.quand; epoqueLecture = memoire.epoque();
