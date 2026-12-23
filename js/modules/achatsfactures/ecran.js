@@ -30,7 +30,7 @@ import { creerPreferencesListe } from '../achatscommun/preferences-listes-ecran.
 import { estIdDeVuePerso } from '../achatscommun/preferences-listes.js';
 import { PILE_FACTURES_ACTIVE } from './logique-appli.js';
 import { MOTS_ETAPE } from './affectation-mots.js';
-import { estRejetee, textePourcent, CHOIX_FILTRE_AVANCEMENT, CHOIX_FILTRE_CONTROLES, CRITERES_TRI, CRITERES_VIDES, LIBELLE_STATUT, MOT_REJETEE, COLONNES_AVANCEMENT_FILTRE, SANS_CHANTIER, SANS_FOURNISSEUR, STATUTS, VUES, colonneFiltree, criteresActifs, dateFr, dateHeureFr, dateJourFichier, eurosFacture, filtrer, lireTri, lireVue, nomChantier, nomFournisseurAffiche, nomAConfirmer, titreNomFournisseur, nomFiltreFournisseur, nombreFiltres, pastillesCarte, pastillesFiltres, regrouper, retirerCritere, texteCompteur, texteTete, texteTri, totauxAvecTests, texteTeteTests, OPTIONS_FILTRE_TESTS, proposerFiltreTests, trier, triApresClicColonne, valeursDeFiltre, DUREE_ANNULATION, DUREE_MESSAGE, MESSAGE_ANALYSES_NON_LUES, MESSAGE_PEUT_ETRE_ANCIENNE, MESSAGE_LISTE_INCOMPLETE, MESSAGE_REMIS, MESSAGE_ERREUR_PAR_DEFAUT, BULLES_FACTURE, lecturePasFinie, texteBandeauLimite } from './logique.js';
+import { estRejetee, dateDecision, textePourcent, CHOIX_FILTRE_AVANCEMENT, CHOIX_FILTRE_CONTROLES, CRITERES_TRI, CRITERES_VIDES, LIBELLE_STATUT, MOT_REJETEE, COLONNES_AVANCEMENT_FILTRE, SANS_CHANTIER, SANS_FOURNISSEUR, STATUTS, VUES, colonneFiltree, criteresActifs, dateFr, dateHeureFr, dateJourFichier, eurosFacture, filtrer, lireTri, lireVue, nomChantier, nomFournisseurAffiche, nomAConfirmer, titreNomFournisseur, nomFiltreFournisseur, nombreFiltres, pastillesCarte, pastillesFiltres, regrouper, retirerCritere, texteCompteur, texteTete, texteTri, totauxAvecTests, texteTeteTests, OPTIONS_FILTRE_TESTS, proposerFiltreTests, trier, triApresClicColonne, valeursDeFiltre, DUREE_ANNULATION, DUREE_MESSAGE, MESSAGE_ANALYSES_NON_LUES, MESSAGE_PEUT_ETRE_ANCIENNE, MESSAGE_LISTE_INCOMPLETE, MESSAGE_REMIS, MESSAGE_ERREUR_PAR_DEFAUT, BULLES_FACTURE, lecturePasFinie, texteBandeauLimite } from './logique.js';
 import { fenetreAjout } from './fenetres.js';
 import { MESSAGE_DEJA_CONNUE } from './upload.js';
 import { listeACases, enListeDeroulante } from '../../os/liste-a-cases.js';
@@ -41,6 +41,8 @@ import { calculerPastilles, lignesContenuDeLaListe, PASTILLE_INCONNUE } from './
 import { agenceRetenue } from './agences.js';
 import { indexerIbansReconnus, indexerPointsAcquittes, reconnusValables, texteAcquittes } from './controles.js';
 import { etiquetteTest } from '../achatscommun/essai.js';
+import { ETATS_FACTURE, TEXTES_SANS_VALIDATION, bulleRejetee, lireInterrupteur } from '../achatscommun/sans-validation.js';
+import { pastilleSansValidation, phraseControlesDAbordListe } from './liste-sans-validation.js';
 import { modeTestAllume } from '../../os/mode-test.js';
 import { chargerIdentiteEspace } from '../achatscommun/identite-espace.js';
 import { boutonEtoile, selecteurTri, boutonFiltres, etatVide, etatErreur, chargement, telechargerTexte, pastilleControles, etiquetteAvoir } from './composants.js';
@@ -109,7 +111,8 @@ export function dessinerEtatAcces(zone, etat, relancer) {
  * `groupe` : colonne sur laquelle ouvrir la fenêtre (clic sur l'entonnoir de son en-tête). La recherche garde son propre champ.
  * Renvoie les nouveaux critères, ou null si on ferme sans choisir. Les étoiles se mettent à jour pendant que la fenêtre est ouverte (le magasin des favoris prévient).
  */
-async function fenetreFiltres(criteres, valeurs, listes, magasin, groupe = null, proposerTests = false, avecAvancement = false) {
+async function fenetreFiltres(criteres, valeurs, listes, magasin, groupe = null, proposerTests = false, avecAvancement = false, allume = false) {
+  const mots = allume ? { etat: TEXTES_SANS_VALIDATION.etat, noms: ETATS_FACTURE, le: TEXTES_SANS_VALIDATION.passesLe, malgre: TEXTES_SANS_VALIDATION.malgreAlerte } : { etat: 'Statut', noms: LIBELLE_STATUT, le: 'Décidée le', malgre: 'Acceptée malgré une alerte' };
   let brouillon = { ...CRITERES_VIDES, ...criteres, fournisseurs: [...criteres.fournisseurs], chantiers: [...criteres.chantiers], statuts: [...(criteres.statuts ?? [])] };
   const erreurFavori = h('p', { class: 'erreur favori-erreur', role: 'alert', hidden: true });
   // Règle du 29/11/2026 (A38) : aucune boîte qui défile dans la fenêtre. 3 valeurs ou moins : cases en ligne ; plus de 3 : liste déroulante à cases avec « Rechercher » (js/os/liste-a-cases.js).
@@ -148,11 +151,11 @@ async function fenetreFiltres(criteres, valeurs, listes, magasin, groupe = null,
   const fournisseurs = groupeFavoris('fournisseur', 'fournisseurs', 'Fournisseur', valeurs.fournisseurs, listes.fournisseur, GENRE_ENTREPRISE);
   const chantiers = groupeFavoris('chantier', 'chantiers', 'Chantier', valeurs.chantiers, listes.chantier, GENRE_CHANTIER);
   // Statut : trois valeurs (3 au plus) : cases en ligne.
-  const statuts = h('fieldset', { class: 'bloc-champ groupe-cases', dataset: { filtre: 'statuts', groupe: 'statut', type: 'valeurs' } }, h('legend', { class: 'etiquette' }, 'Statut'),
+  const statuts = h('fieldset', { class: 'bloc-champ groupe-cases', dataset: { filtre: 'statuts', groupe: 'statut', type: 'valeurs' } }, h('legend', { class: 'etiquette' }, mots.etat),
     h('div', { class: 'cases' }, STATUTS.map((st) => h('label', { class: 'case' },
       h('input', { type: 'checkbox', checked: brouillon.statuts.includes(st.id), dataset: { cle: 'statuts', valeur: st.id },
         onchange: (e) => { brouillon = { ...brouillon, statuts: e.target.checked ? [...brouillon.statuts, st.id] : brouillon.statuts.filter((x) => x !== st.id) }; } }),
-      LIBELLE_STATUT[st.id]))));
+      mots.noms[st.id]))));
   const champ = (cle) => (v) => { brouillon = { ...brouillon, [cle]: v }; };
   const corps = h('div', { class: 'pile filtres-corps' },
     fournisseurs.element,
@@ -162,13 +165,13 @@ async function fenetreFiltres(criteres, valeurs, listes, magasin, groupe = null,
     erreurFavori,
     groupeIntervalle({ type: 'montant', cle: 'montant', libelle: 'Montant TTC', de: brouillon.montantDe, a: brouillon.montantA, cles: { de: 'montantDe', a: 'montantA' }, surChange: ({ de, a }) => { brouillon = { ...brouillon, montantDe: de, montantA: a }; } }),
     statuts,
-    groupeIntervalle({ type: 'date', cle: 'decision', libelle: 'Décidée le', de: brouillon.decideeDu, a: brouillon.decideeAu, cles: { de: 'decideeDu', a: 'decideeAu' }, surChange: ({ de, a }) => { brouillon = { ...brouillon, decideeDu: de, decideeAu: a }; } }),
+    groupeIntervalle({ type: 'date', cle: 'decision', libelle: mots.le, de: brouillon.decideeDu, a: brouillon.decideeAu, cles: { de: 'decideeDu', a: 'decideeAu' }, surChange: ({ de, a }) => { brouillon = { ...brouillon, decideeDu: de, decideeAu: a }; } }),
     // Liste des factures (20/12/2026) : les trois colonnes d'avancement, puis « acceptée malgré une alerte » (l'ancienne vue fournie est devenue un filtre).
     // Seulement sur la page à vues (`avecAvancement`) : l'ancienne page, en sommeil, garde un groupe par colonne.
     ...(avecAvancement ? COLONNES_AVANCEMENT_FILTRE : []).map((c) => h('label', { class: 'bloc-champ', dataset: { groupe: c.id, filtre: c.cle } }, h('span', { class: 'etiquette' }, `${c.libelle} (avancement)`),
       h('select', { class: 'champ', dataset: { cle: c.cle }, onchange: (e) => { brouillon = { ...brouillon, [c.cle]: e.target.value }; } },
         CHOIX_FILTRE_AVANCEMENT.map(([v, texte]) => h('option', { value: v, selected: (brouillon[c.cle] || '') === v }, texte))))),
-    avecAvancement ? groupeOuiNon({ cle: 'malgreAlerte', libelle: 'Acceptée malgré une alerte', valeur: brouillon.malgreAlerte, surChange: champ('malgreAlerte') }) : null,
+    avecAvancement ? groupeOuiNon({ cle: 'malgreAlerte', libelle: mots.malgre, valeur: brouillon.malgreAlerte, surChange: champ('malgreAlerte') }) : null,
     groupeOuiNon({ cle: 'controles', libelle: 'Contrôles', choix: CHOIX_FILTRE_CONTROLES, valeur: brouillon.controles, surChange: champ('controles') }), // Acquitter 2 (dessin page 15)
     // A64 : dernier groupe, « Tests » (mêmes mots que les fiches du mode test) ; absent quand la base ne connaît pas les factures de test.
     proposerTests ? h('label', { class: 'bloc-champ', dataset: { groupe: 'tests', filtre: 'tests' } }, h('span', { class: 'etiquette' }, 'Tests'),
@@ -210,6 +213,7 @@ export function rendreEcran(conteneur, { filtre = null, vues = null, memoire = m
   let complete = true;
   let analysesLues = true;
   let pastilles = {}; // identifiant de facture -> pastille de contrôles
+  let allume = false; // « plus de validation » (PR B3) : l'interrupteur de l'espace est allumé ; faux = la liste d'avant, mot pour mot
   let essais = null; // A41 : fournisseurs de test ({ ids, sirens }) ou null (contrôle SIRET)
   let fichesLues = false; // P6 : les fiches fournisseurs ont été lues en entier (sinon un clic de ligne ne sait pas dans quel onglet ranger la facture)
   let testsLus = false; // A64 : la vue des factures de test (036) a été lue : menu « Marquer comme test » et filtre « Tests »
@@ -258,7 +262,11 @@ export function rendreEcran(conteneur, { filtre = null, vues = null, memoire = m
   }
   const favoris = creerMagasinFavoris((genre, cle) => donnees().basculerFavori(genre, cle));
   // PR P8 (page à vues seulement) : les colonnes choisies et les vues enregistrées de la personne (lecture facultative, la liste ne l'attend pas).
-  const prefs = dev ? creerPreferencesListe({ typeListe: 'facture', colonnes: COLONNES_VUES, etatValide, nomsFournis: VUES_FACTURES.map((v) => v.nom), lireEtat: () => etatCourant(), raisonIllisible: BULLE_VUE_ILLISIBLE, colonneTriee: () => tri.critere, vueFournie: () => vueParId(vueId), depart: instantane?.valeur?.prefs ?? null }) : null;
+  // Le titre de « Décidée le/par » se lit au moment de dessiner : « Contrôles passés le » quand l'interrupteur est allumé (même identifiant : colonnes choisies et vues enregistrées restent valables).
+  const motSelonInterrupteur = (x, mot) => ({ ...x, get libelle() { return allume ? mot : x.libelle; } });
+  const colonnesVues = COLONNES_VUES.map((c) => (c.id === 'decision' ? motSelonInterrupteur(c, TEXTES_SANS_VALIDATION.passesLe) : c));
+  const criteresTri = CRITERES_TRI.map((c) => (c.id === 'decision' ? motSelonInterrupteur(c, TEXTES_SANS_VALIDATION.passesLe) : c.id === 'statut' ? motSelonInterrupteur(c, TEXTES_SANS_VALIDATION.etat) : c));
+  const prefs = dev ? creerPreferencesListe({ typeListe: 'facture', colonnes: colonnesVues, etatValide, nomsFournis: VUES_FACTURES.map((v) => v.nom), lireEtat: () => etatCourant(), raisonIllisible: BULLE_VUE_ILLISIBLE, colonneTriee: () => tri.critere, vueFournie: () => vueParId(vueId), depart: instantane?.valeur?.prefs ?? null }) : null;
 
   const compteur = dev ? h('div', { class: 'zone-phrase', 'aria-live': 'polite' }) : h('span', { class: 'compteur-liste', 'aria-live': 'polite' });
   const zoneTitre = dev ? h('div', { class: 'zone-titre-vue' }) : null;
@@ -270,7 +278,7 @@ export function rendreEcran(conteneur, { filtre = null, vues = null, memoire = m
   const bascule = h('div', { class: 'zone-bascule' });
   const zonePastilles = h('div', { class: 'pastilles-actives' });
   const filtres = boutonFiltres({ auClic: ouvrirFiltres });
-  const choixTri = selecteurTri({ options: CRITERES_TRI, valeur: tri.critere, sens: tri.sens, surChangement: (t) => changerTri({ critere: t.critere, sens: t.sens }) });
+  const choixTri = selecteurTri({ options: criteresTri, valeur: tri.critere, sens: tri.sens, surChangement: (t) => changerTri({ critere: t.critere, sens: t.sens }) });
   const boutonExport = h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'exporter-factures' }, onclick: () => exporter() }, icone('download', { taille: 16 }), 'Exporter');
   // « Valider à la suite » débranché le 30/11/2026 (un seul type d'affichage) : pour rebrancher, PILE_FACTURES_ACTIVE = true dans logique-appli.js.
   const boutonPile = !PILE_FACTURES_ACTIVE ? null : h('a', { class: 'bouton bouton-secondaire', href: lien('achatsfactures/pile'), dataset: { action: 'valider-a-la-suite' } }, icone('check-check', { taille: 16 }), 'Valider à la suite');
@@ -308,7 +316,7 @@ export function rendreEcran(conteneur, { filtre = null, vues = null, memoire = m
   let epoqueLecture; // l'époque des écritures au départ de la lecture (relecture Fable : une lecture partie avant une écriture n'est jamais rangée)
   function garderInstantane() {
     if (lecture !== 'ok' || etatAcces !== 'connecte') return;
-    memoire?.garder(cleMemoire(), { toutes, complete, analysesLues, messageLecture, testsLus, limiteLecture, fichesLues, essais, pastilles, favorisDispo, favorisLus,
+    memoire?.garder(cleMemoire(), { toutes, complete, analysesLues, messageLecture, testsLus, limiteLecture, fichesLues, essais, pastilles, favorisDispo, favorisLus, allume,
       prefs: prefs?.instantane() ?? instantane?.valeur?.prefs ?? null }, { epoque: epoqueLecture, lueA: luA });
   }
 
@@ -319,7 +327,7 @@ export function rendreEcran(conteneur, { filtre = null, vues = null, memoire = m
     const d = donnees();
     const ep = memoire?.epoque();
     let lue;
-    try { lue = await d.chargerFactures(); } catch (e) {
+    try { lue = await d.chargerFactures({ interrupteur: lireInterrupteur(clientBase()) }); } catch (e) {
       if (!vivant || numero !== numeroLecture) return;
       if (e?.code === 'reconnexion') { etatAcces = 'reconnexion'; memoire?.oublier(cleMemoire()); relectureRatee = false; rendre(); return; }
       console.warn('Factures : lecture impossible', e?.code ?? e?.message);
@@ -336,9 +344,10 @@ export function rendreEcran(conteneur, { filtre = null, vues = null, memoire = m
       typeof d.chargerIbansReconnus === 'function' ? d.chargerIbansReconnus() : Promise.resolve([]),
       typeof d.chargerPointsAcquittes === 'function' ? d.chargerPointsAcquittes() : Promise.resolve(null)]); // Acquitter 2 : lecture en échec, les points restent allumés
     if (!vivant || numero !== numeroLecture) return;
-    const avant = arrierePlan ? [toutes, complete, analysesLues, testsLus, limiteLecture, fichesLues, essais, pastilles, favorisDispo, favorisLus] : null;
+    const avant = arrierePlan ? [toutes, complete, analysesLues, testsLus, limiteLecture, fichesLues, essais, pastilles, favorisDispo, favorisLus, allume] : null;
     toutes = lue.liste; complete = lue.complete; analysesLues = lue.analysesLues; messageLecture = lue.complete ? '' : lue.message;
     testsLus = lue.testsLus === true;
+    allume = dev && lue.allume === true;
     limiteLecture = lue.limiteLecture ?? null;
     fichesLues = lue.fichesLues === true;
     if (!testsLus && criteres.tests) criteres = { ...criteres, tests: '' }; // filtre impossible sans la vue : jamais de liste vidée par un filtre invisible
@@ -348,6 +357,7 @@ export function rendreEcran(conteneur, { filtre = null, vues = null, memoire = m
     // A2-2 : les IBAN reconnus (lus UNE fois pour l'espace, jugés avec les statuts de la liste déjà chargée) ; lecture en échec ou vue absente : aucun, comme avant.
     const reconnus = indexerIbansReconnus(reconnusValables(ir.status === 'fulfilled' ? ir.value : [], originesDeLaListe(toutes)));
     pastilles = calculerPastilles(toutes, nb.status === 'fulfilled' ? nb.value : null, complete, analysesLues, qui.status === 'fulfilled' ? qui.value : null, essais, ct.status === 'fulfilled' ? ct.value : null, reconnus, lue.agences ?? null, agenceRetenue, indexerPointsAcquittes(pa.status === 'fulfilled' ? pa.value : null));
+    if (allume) pastilles = Object.fromEntries(toutes.map((f) => [f.id, pastilleSansValidation(f, pastilles[f.id])]).filter(([, p]) => p));
     favorisDispo = fa.status === 'fulfilled';
     favorisLus = favorisDispo ? fa.value : null;
     if (favorisDispo) favoris.charger(fa.value);
@@ -357,7 +367,7 @@ export function rendreEcran(conteneur, { filtre = null, vues = null, memoire = m
     const aExaminer = nombreAExaminer(toutes, complete);
     if (aExaminer !== null) annoncerCompteur(CLE_COMPTEUR_FACTURES, aExaminer); // le compteur du menu suit la liste lue (A21), sans nouvelle lecture
     // PERF1 · P1 : une relecture d'arrière-plan qui rend les mêmes données ne redessine rien (aucun clignotement).
-    if (!etaitRatee && avant !== null && memesDonnees(avant, [toutes, complete, analysesLues, testsLus, limiteLecture, fichesLues, essais, pastilles, favorisDispo, favorisLus])) return;
+    if (!etaitRatee && avant !== null && memesDonnees(avant, [toutes, complete, analysesLues, testsLus, limiteLecture, fichesLues, essais, pastilles, favorisDispo, favorisLus, allume])) return;
     rendre();
   }
 
@@ -450,7 +460,7 @@ export function rendreEcran(conteneur, { filtre = null, vues = null, memoire = m
     // Document qui n'est pas une facture : UNE ligne grise (jamais une alerte), avec son ⓘ ; la ligne reste dans la liste.
     if (p.nonFacture && f.statut === 'a_valider') return h('td', { class: 'col-pourquoi', dataset: { libelle: 'Détail des contrôles', role: 'pourquoi' } }, h('span', { class: 'aide', dataset: { role: 'non-facture' } }, p.texte, ' ', iconeInfo(p.remarque, 'Document')));
     // Contrôles 1 : une pastille grise « non fait » (facture pas lue, panne, réglage vide) dit SON texte dans la bulle du « – ⓘ ».
-    const bulle = f.statut !== 'a_valider' ? BULLE_POURQUOI_DECIDEE : p.nonFait ? p.texte : p.remarque ? p.remarque : (p.niveau === 'ok' ? BULLE_POURQUOI_AUCUNE : BULLE_POURQUOI_NON_FAITS);
+    const bulle = f.statut !== 'a_valider' ? (allume ? (estRejetee(f) ? 'Facture rejetée : plus de contrôle.' : TEXTES_SANS_VALIDATION.controlesPasses) : BULLE_POURQUOI_DECIDEE) : p.nonFait ? p.texte : p.remarque ? p.remarque : (p.niveau === 'ok' ? BULLE_POURQUOI_AUCUNE : BULLE_POURQUOI_NON_FAITS);
     return h('td', { class: 'col-pourquoi', dataset: { libelle: 'Détail des contrôles', role: 'pourquoi' } }, valeurManquante(bulle, 'Détail des contrôles'));
   }
 
@@ -461,11 +471,17 @@ export function rendreEcran(conteneur, { filtre = null, vues = null, memoire = m
   function caseAvancement(f, c) {
     const attributs = { class: 'col-avancement', dataset: { libelle: c.libelle, role: `avancement-${c.colonne}` } };
     if (estRejetee(f)) return h('td', attributs, h('span', { class: 'aide', 'aria-label': 'Facture rejetée' }, '–'));
+    // « Plus de validation » (dessin page 08) : une facture qui ne compte pas encore ne se range pas : « – ⓘ » qui dit pourquoi.
+    if (allume && f.controlesDAbord && c.colonne !== 'bl') return h('td', { ...attributs, dataset: { ...attributs.dataset, ferme: 'oui' } }, valeurManquante(phraseControlesDAbordListe(pastilles[f.id]), c.libelle));
     const a = f.avancement?.[c.colonne] ?? (c.colonne === 'bl' ? { pct: null, raison: 'bons' } : null);
     if (!a) return h('td', attributs, valeurManquante(BULLE_AVANCEMENT_ABSENT, c.libelle));
     if (a.pct === null) return h('td', attributs, valeurManquante(BULLES_AVANCEMENT[a.raison] ?? BULLE_AVANCEMENT_NON_LU, c.libelle));
     return h('td', { ...attributs, dataset: { ...attributs.dataset, pct: String(a.pct) } }, h('span', { class: `badge pastille-avancement${a.complet ? ' badge-succes' : ''}` }, textePourcent(a)));
   }
+
+  /** « Contrôles passés le » (interrupteur allumé) : depuis quand la facture compte ; une ancienne facture montre la date de sa validation. Sinon « – » et sa bulle. */
+  const caseControlesPasses = (f) => h('td', { dataset: { libelle: TEXTES_SANS_VALIDATION.passesLe, role: 'decision' } }, dateDecision(f) ? dateHeureFr(dateDecision(f))
+    : estRejetee(f) ? h('span', { class: 'aide', 'aria-label': 'Facture rejetée' }, '–') : ouManque(null, bulleDecision(f), TEXTES_SANS_VALIDATION.passesLe));
 
   /** Ligne du tableau de la page facture-dev : une case sans information montre « – » et son ⓘ (M1 à M5) ; la ligne reste visible. */
   function ligneVues(f) {
@@ -475,14 +491,14 @@ export function rendreEcran(conteneur, { filtre = null, vues = null, memoire = m
     // PR P8 : une case par colonne (clé = identifiant de COLONNES) ; la ligne montre les colonnes choisies, dans l'ordre choisi.
     const cases = {
       fournisseur: h('td', { title: titreNomFournisseur(f) }, nom !== SANS_FOURNISSEUR ? ouManque(nom, BULLES_CASES.fournisseur, 'Fournisseur') : (badgeLecture(f) ?? ouManque(null, BULLES_CASES.fournisseur, 'Fournisseur')), essaiDe(f),
-        rejetee ? [' ', h('span', { class: 'badge badge-retard', dataset: { role: 'rejetee' } }, MOT_REJETEE)] : null),
+        rejetee ? [' ', allume && bulleRejetee(f, dateFr) ? h('span', { class: 'badge badge-retard', title: bulleRejetee(f, dateFr), dataset: { role: 'rejetee' } }, MOT_REJETEE, ' ', iconeInfo(bulleRejetee(f, dateFr), MOT_REJETEE)) : h('span', { class: 'badge badge-retard', dataset: { role: 'rejetee' } }, MOT_REJETEE)] : null),
       ...Object.fromEntries(COLONNES_AVANCEMENT_FILTRE.map((c) => [c.id, caseAvancement(f, c)])),
       numero: h('td', { dataset: { libelle: 'N°', role: 'numero' } }, ouManque(f.numero, lecturePasFinie(f)?.bulle ?? BULLES_CASES.numero, 'N°'), etiquetteAvoir(f)),
       date: h('td', { dataset: { libelle: 'Date', role: 'date' } }, ouManque(dateFr(f.date_facture), bulleNonLue(f), 'Date')),
       chantier: h('td', { dataset: { libelle: 'Chantier', role: 'chantier' } }, ouManque(f.chantiers?.nom, bulleChantier(f), 'Chantier')),
       montant: h('td', { class: 'montant', dataset: { libelle: 'Montant TTC', role: 'montant' } }, ouManque(eurosFacture(f.montant_ttc, f), bulleNonLue(f), 'Montant TTC')),
       statut: h('td', { dataset: { libelle: 'Statut' } }, h('span', { class: `badge ${CLASSE_STATUT[f.statut] ?? ''}` }, `${LIBELLE_STATUT[f.statut] ?? f.statut}${f.statut === 'acceptee' && f.acceptee_malgre_alerte ? ' malgré alerte' : ''}`)),
-      decision: h('td', { dataset: { libelle: 'Décidée le/par', role: 'decision' } }, f.date_decision ? [dateHeureFr(f.date_decision), f.decide_par ? h('span', { class: 'aide' }, ` par ${f.decide_par}`) : null] : ouManque(null, bulleDecision(f), 'Décidée le/par')),
+      decision: allume ? caseControlesPasses(f) : h('td', { dataset: { libelle: 'Décidée le/par', role: 'decision' } }, f.date_decision ? [dateHeureFr(f.date_decision), f.decide_par ? h('span', { class: 'aide' }, ` par ${f.decide_par}`) : null] : ouManque(null, bulleDecision(f), 'Décidée le/par')),
       controles: h('td', { class: 'col-pastille', dataset: { libelle: 'Contrôles', role: 'controles' } }, p.texte === PASTILLE_INCONNUE.texte
         ? h('span', { class: 'controles-inconnus' }, pastilleDe(f), h('span', { class: 'aide' }, MOT_CONTROLES_INCONNUS), iconeInfo(BULLES_CASES.controles, 'Contrôles'))
         : pastilleDe(f)),
@@ -494,7 +510,7 @@ export function rendreEcran(conteneur, { filtre = null, vues = null, memoire = m
   }
 
   /** Les colonnes du tableau : toutes dans l'ancienne page ; dans la page à vues, celles que la personne a choisies, dans son ordre (PR P8). */
-  const colonnesAffichees = () => (prefs ? prefs.ids().map((id) => COLONNES_VUES.find((c) => c.id === id)).filter(Boolean) : COLONNES.filter((c) => !c.surDemande));
+  const colonnesAffichees = () => (prefs ? prefs.ids().map((id) => colonnesVues.find((c) => c.id === id)).filter(Boolean) : COLONNES.filter((c) => !c.surDemande));
 
   function rendreTableau(liste) {
     // Chaque en-tête : le bouton de tri (clic = trier, re-clic = sens inverse) et, à côté, l'entonnoir qui ouvre « Filtres » sur le groupe de la colonne.
@@ -569,7 +585,7 @@ export function rendreEcran(conteneur, { filtre = null, vues = null, memoire = m
     majChampRecherche(); rendre();
   }
   const phraseDe = (affichees, dansLaVue) => phraseListe(
-    phraseFactures({ vue: vueParId(vueId), affichees, lignesVue: dansLaVue.length, tri, filtresAjoutes: criteres, recherche: criteres.recherche, complete, baseVide: toutes.length === 0 }),
+    phraseFactures({ vue: vueParId(vueId), affichees, lignesVue: dansLaVue.length, tri, filtresAjoutes: criteres, recherche: criteres.recherche, complete, baseVide: toutes.length === 0, allume }),
     { surRetirer: (fl) => { criteres = retirerCritere(criteres, fl); rendre(); }, surBouton: effacerPhrase, motsBouton: MOTS_EFFACER });
   const dansLaVueCourante = () => (dev ? appliquerVue(toutes, vueParId(vueId)) : toutes);
 
@@ -656,7 +672,7 @@ export function rendreEcran(conteneur, { filtre = null, vues = null, memoire = m
       fournisseur: clesParNom(dansLaVue.map((f) => ({ nom: nomFiltreFournisseur(f), cle: cleEntreprise(f.etablissements_fournisseur?.siret, f.fournisseur_siren) }))),
     };
     const listes = { chantier: favorisDeListe(GENRE_CHANTIER, cles.chantier, favoris), fournisseur: favorisDeListe(GENRE_ENTREPRISE, cles.fournisseur, favoris) };
-    const r = await fenetreFiltres(criteres, valeursDeFiltre(dansLaVue), listes, favoris, typeof groupe === 'string' ? groupe : null, proposerFiltreTests(testsLus, toutes, criteres), dev);
+    const r = await fenetreFiltres(criteres, valeursDeFiltre(dansLaVue), listes, favoris, typeof groupe === 'string' ? groupe : null, proposerFiltreTests(testsLus, toutes, criteres), dev, allume);
     if (r && vivant) { criteres = r; rendre(); }
   }
 
@@ -690,7 +706,7 @@ export function rendreEcran(conteneur, { filtre = null, vues = null, memoire = m
   /** « + Facture » : fenêtre d'envoi d'un PDF ; la facture arrive « À valider » après lecture. Le message du serveur reste dans la fenêtre si l'envoi échoue. */
   async function ajouterFacture() {
     if (occupe) return;
-    const r = await fenetreAjout({ actions: actionsBase(), lireFiche: (id) => donnees().lireFicheAjoutee(id) });
+    const r = await fenetreAjout({ actions: actionsBase(), lireFiche: (id) => donnees().lireFicheAjoutee(id), allume });
     if (!vivant || !r?.ok) return;
     // A64 : mode test allumé + facture NOUVELLE (jamais une facture déjà connue) : elle est marquée « test » avant la relecture de la liste.
     let test = null; // null : pas en mode test ; true : marquée ; false : pas marquée (base qui ne sait pas le faire, refus)
@@ -700,17 +716,17 @@ export function rendreEcran(conteneur, { filtre = null, vues = null, memoire = m
     // Nouveau scan d'une facture « à valider » déjà connue : succès distinct (lecture mise à jour) ; la liste est rechargée dans les deux cas.
     // La lecture automatique ratée reste dite, même pour une facture de test.
     const message = r.resultat.dejaConnue ? MESSAGE_DEJA_CONNUE
-      : r.resultat.lectureEnAttente && test === null ? MESSAGE_AJOUT_A_LIRE
-      : test === true ? (r.resultat.lectureReussie ? MESSAGE_AJOUT_TEST : MESSAGE_AJOUT_TEST_A_COMPLETER)
+      : r.resultat.lectureEnAttente && test === null ? (allume ? TEXTES_SANS_VALIDATION.ajouteeALire : MESSAGE_AJOUT_A_LIRE)
+      : test === true ? (r.resultat.lectureReussie ? (allume ? TEXTES_SANS_VALIDATION.ajouteeTest : MESSAGE_AJOUT_TEST) : MESSAGE_AJOUT_TEST_A_COMPLETER)
         : test === false ? (r.resultat.lectureReussie ? MESSAGE_AJOUT_TEST_IMPOSSIBLE : `${MESSAGE_AJOUT_TEST_IMPOSSIBLE} ${MESSAGE_LECTURE_A_COMPLETER}`)
-          : r.resultat.lectureReussie ? 'Facture ajoutée : elle est dans « À valider »' : 'Facture ajoutée : la lecture automatique est à compléter';
+          : r.resultat.lectureReussie ? (allume ? TEXTES_SANS_VALIDATION.ajoutee : 'Facture ajoutée : elle est dans « À valider »') : 'Facture ajoutée : la lecture automatique est à compléter';
     toast(message, { duree: DUREE_MESSAGE });
     await charger(true);
   }
 
   function exporter() {
     if (dernier.affiches.length === 0) return;
-    telechargerTexte(nomFichierExport(dateJourFichier()), facturesCsv(dernier.affiches));
+    telechargerTexte(nomFichierExport(dateJourFichier()), facturesCsv(dernier.affiches, { allume }));
     toast('Export téléchargé', { duree: DUREE_MESSAGE });
   }
 
@@ -723,7 +739,7 @@ export function rendreEcran(conteneur, { filtre = null, vues = null, memoire = m
   if (instantane?.valeur) {
     const v = instantane.valeur;
     toutes = v.toutes ?? []; complete = v.complete !== false; analysesLues = v.analysesLues !== false; messageLecture = v.messageLecture ?? ''; testsLus = v.testsLus === true;
-    limiteLecture = v.limiteLecture ?? null; fichesLues = v.fichesLues === true; essais = v.essais ?? null; pastilles = v.pastilles ?? {}; favorisDispo = v.favorisDispo === true; favorisLus = v.favorisLus ?? null;
+    limiteLecture = v.limiteLecture ?? null; fichesLues = v.fichesLues === true; essais = v.essais ?? null; pastilles = v.pastilles ?? {}; favorisDispo = v.favorisDispo === true; favorisLus = v.favorisLus ?? null; allume = dev && v.allume === true;
     if (favorisDispo && favorisLus) favoris.charger(favorisLus);
     if (!testsLus && criteres.tests) criteres = { ...criteres, tests: '' };
     etatAcces = 'connecte'; lecture = 'ok'; luA = instantane.quand; epoqueLecture = memoire.epoque();

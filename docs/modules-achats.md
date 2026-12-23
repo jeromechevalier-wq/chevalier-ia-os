@@ -885,3 +885,9 @@ Allumé :
 - **À savoir avant d'allumer** : une facture dont l'agence est seulement PROPOSÉE attend qu'une personne l'enregistre ; la routine qui le ferait seule n'est pas codée.
 
 Tests : `tests/achats-sans-validation-serveur.test.js`, `tests/e2e/achatsfactures-sans-validation.spec.js`.
+
+## Liste des factures sans validation (PR B3, 23/12/2026) : derrière le même interrupteur, éteint
+
+Allumé seulement (`allume`, rendu par `chargerFactures`) : filtre « État » (« Contrôles à passer », « Contrôles passés », « Rejetée ») à la place de « Statut » ; colonne à la demande et filtre « Contrôles passés le » (la PREMIÈRE fois où la facture compte, `v_factures_comptage` ; ancienne facture : la date de sa validation) à la place de « Décidée le/par » ; coche verte dans « Contrôles » pour une facture qui compte ; « – ⓘ » avec la phrase de la fiche dans « Chantiers » et « Catégories » sinon ; bulle « Rejetée le … par … ». Mêmes identifiants de filtres et de colonnes : adresses, vues enregistrées et colonnes choisies restent valables. « Factures en cours » garde une facture qui ne compte pas encore, même rangée à 100 % (le chiffre du menu fait pareil : `compteur-menu.js`, `assignations_ouvertes`). La fiche d'un fournisseur dit les mêmes mots. Les mots : `js/modules/achatscommun/mots-sans-validation.js`.
+
+Tests : `tests/achatsfactures-liste-sans-validation.test.js`, `tests/e2e/achatsfactures-liste-sans-validation.spec.js`.
