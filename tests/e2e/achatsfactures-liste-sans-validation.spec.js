@@ -10,12 +10,12 @@ const fait = (id, pct) => ({ facture_id: id, rangees: 1, chantiers_reste: pct ==
 const AVANCEMENT = [fait('a1', 0), fait('a2', 0), fait('a3', 0), fait('a4', 100), fait('a5', 0), fait('a12', 0), fait('a13', 0), fait('a14', 0), fait('h1', 100), fait('h8', 40), fait('h9', 100)];
 const EN_ATTENTE = ['a1', 'a12', 'a13', 'a14', 'a2', 'a3', 'a4', 'a5'];
 
-async function ouvrir(page, { interrupteur = true, comptage = 'ok', route = 'achatsfactures/liste', dejaConnecte = false } = {}) {
+async function ouvrir(page, { interrupteur = true, comptage = 'ok', route = 'achatsfactures/liste', dejaConnecte = false, ancienne = false } = {}) {
   await page.setViewportSize({ width: 1240, height: 900 });
   await ecrireDocument('base_parametres/connexion', FICHE());
   await poserFauxReseau(page, { toutesAValider: true, affectation: true });
   await page.addInitScript((o) => {
-    window.__facturesVues = true; window.__faux.avancement = o.avancement; window.__lectures = [];
+    window.__facturesVues = !o.ancienne; window.__facturesAncienne = o.ancienne; window.__faux.avancement = o.avancement; window.__lectures = [];
     window.__accesBase.interrupteurComptage = true; // ce faux réseau connaît l'action de lecture `comptage_interrupteur` (js/os/acces-base.js)
     const base = window.__accesBase.fetchImpl;
     const rep = (corps, statut = 200) => new Response(JSON.stringify(corps), { status: statut, headers: { 'Content-Type': 'application/json', 'Content-Range': `0-${Math.max(0, (corps.length ?? 1) - 1)}/${corps.length ?? 1}` } });
@@ -30,7 +30,7 @@ async function ouvrir(page, { interrupteur = true, comptage = 'ok', route = 'ach
       }
       return base(url, init);
     };
-  }, { interrupteur, comptage, avancement: AVANCEMENT });
+  }, { interrupteur, comptage, ancienne, avancement: AVANCEMENT });
   if (dejaConnecte) await page.goto(`${URL_APP}#/${route}`); // un 2e onglet du même navigateur : la personne est déjà connectée
   else await connecter(page, undefined, { route });
   await expect(page.locator('tbody tr[data-facture]').first()).toBeVisible();
@@ -138,4 +138,14 @@ test('FS-24 éteint : la liste et la fenêtre « Filtres » sont EXACTEMENT cell
   expect(avant.filtres).toContain('Décidée le');
   expect((await autre.evaluate(() => window.__lectures)).filter((l) => l.includes('comptee_le'))).toEqual([]);
   await autre.close();
+});
+
+test('FS-26 allumé, ANCIENNE page de la liste (code en sommeil, crochet de test) : tous les mots d’avant, aucun mot neuf au milieu, et le comptage n’est pas lu', async ({ page }) => {
+  await ouvrir(page, { ancienne: true });
+  await page.waitForTimeout(1000);
+  const textes = await page.locator('main').evaluate((el) => [el.textContent, ...[...el.querySelectorAll('[aria-label], [title]')].map((x) => `${x.getAttribute('aria-label') ?? ''} ${x.getAttribute('title') ?? ''}`)].join(' '));
+  expect(textes).not.toMatch(/Contrôles à passer|Contrôles passés|une fois les contrôles passés|D’abord les contrôles/);
+  await expect(page.locator('[data-ferme]')).toHaveCount(0);
+  expect((await page.evaluate(() => window.__lectures)).filter((l) => l.includes('comptee_le'))).toEqual([]);
+  await capturer(page, 'FS-26-ancienne-liste-allumee');
 });

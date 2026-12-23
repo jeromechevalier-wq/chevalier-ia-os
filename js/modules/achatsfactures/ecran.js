@@ -41,7 +41,7 @@ import { calculerPastilles, lignesContenuDeLaListe, PASTILLE_INCONNUE } from './
 import { agenceRetenue } from './agences.js';
 import { indexerIbansReconnus, indexerPointsAcquittes, reconnusValables, texteAcquittes } from './controles.js';
 import { etiquetteTest } from '../achatscommun/essai.js';
-import { ETATS_FACTURE, TEXTES_SANS_VALIDATION, bulleRejetee, lireInterrupteur } from '../achatscommun/sans-validation.js';
+import { ETATS_FACTURE, MOTS_LISTE_SANS_VALIDATION, TEXTES_SANS_VALIDATION, bulleRejetee, lireInterrupteur } from '../achatscommun/sans-validation.js';
 import { pastilleSansValidation, phraseControlesDAbordListe } from './liste-sans-validation.js';
 import { modeTestAllume } from '../../os/mode-test.js';
 import { chargerIdentiteEspace } from '../achatscommun/identite-espace.js';
@@ -327,7 +327,7 @@ export function rendreEcran(conteneur, { filtre = null, vues = null, memoire = m
     const d = donnees();
     const ep = memoire?.epoque();
     let lue;
-    try { lue = await d.chargerFactures({ interrupteur: lireInterrupteur(clientBase()) }); } catch (e) {
+    try { lue = await d.chargerFactures({ interrupteur: dev ? lireInterrupteur(clientBase()) : null }); /* l'ancienne page (en sommeil) ne lit pas l'interrupteur : elle garde TOUS les mots d'avant, jamais un mélange */ } catch (e) {
       if (!vivant || numero !== numeroLecture) return;
       if (e?.code === 'reconnexion') { etatAcces = 'reconnexion'; memoire?.oublier(cleMemoire()); relectureRatee = false; rendre(); return; }
       console.warn('Factures : lecture impossible', e?.code ?? e?.message);
@@ -481,7 +481,7 @@ export function rendreEcran(conteneur, { filtre = null, vues = null, memoire = m
 
   /** « Contrôles passés le » (interrupteur allumé) : depuis quand la facture compte ; une ancienne facture montre la date de sa validation. Sinon « – » et sa bulle. */
   const caseControlesPasses = (f) => h('td', { dataset: { libelle: TEXTES_SANS_VALIDATION.passesLe, role: 'decision' } }, dateDecision(f) ? dateHeureFr(dateDecision(f))
-    : estRejetee(f) ? h('span', { class: 'aide', 'aria-label': 'Facture rejetée' }, '–') : ouManque(null, bulleDecision(f), TEXTES_SANS_VALIDATION.passesLe));
+    : estRejetee(f) ? h('span', { class: 'aide', 'aria-label': 'Facture rejetée' }, '–') : ouManque(null, bulleDecision(f, MOTS_LISTE_SANS_VALIDATION), TEXTES_SANS_VALIDATION.passesLe));
 
   /** Ligne du tableau de la page facture-dev : une case sans information montre « – » et son ⓘ (M1 à M5) ; la ligne reste visible. */
   function ligneVues(f) {
@@ -495,7 +495,7 @@ export function rendreEcran(conteneur, { filtre = null, vues = null, memoire = m
       ...Object.fromEntries(COLONNES_AVANCEMENT_FILTRE.map((c) => [c.id, caseAvancement(f, c)])),
       numero: h('td', { dataset: { libelle: 'N°', role: 'numero' } }, ouManque(f.numero, lecturePasFinie(f)?.bulle ?? BULLES_CASES.numero, 'N°'), etiquetteAvoir(f)),
       date: h('td', { dataset: { libelle: 'Date', role: 'date' } }, ouManque(dateFr(f.date_facture), bulleNonLue(f), 'Date')),
-      chantier: h('td', { dataset: { libelle: 'Chantier', role: 'chantier' } }, ouManque(f.chantiers?.nom, bulleChantier(f), 'Chantier')),
+      chantier: h('td', { dataset: { libelle: 'Chantier', role: 'chantier' } }, ouManque(f.chantiers?.nom, bulleChantier(f, allume ? MOTS_LISTE_SANS_VALIDATION : null), 'Chantier')),
       montant: h('td', { class: 'montant', dataset: { libelle: 'Montant TTC', role: 'montant' } }, ouManque(eurosFacture(f.montant_ttc, f), bulleNonLue(f), 'Montant TTC')),
       statut: h('td', { dataset: { libelle: 'Statut' } }, h('span', { class: `badge ${CLASSE_STATUT[f.statut] ?? ''}` }, `${LIBELLE_STATUT[f.statut] ?? f.statut}${f.statut === 'acceptee' && f.acceptee_malgre_alerte ? ' malgré alerte' : ''}`)),
       decision: allume ? caseControlesPasses(f) : h('td', { dataset: { libelle: 'Décidée le/par', role: 'decision' } }, f.date_decision ? [dateHeureFr(f.date_decision), f.decide_par ? h('span', { class: 'aide' }, ` par ${f.decide_par}`) : null] : ouManque(null, bulleDecision(f), 'Décidée le/par')),
@@ -585,7 +585,7 @@ export function rendreEcran(conteneur, { filtre = null, vues = null, memoire = m
     majChampRecherche(); rendre();
   }
   const phraseDe = (affichees, dansLaVue) => phraseListe(
-    phraseFactures({ vue: vueParId(vueId), affichees, lignesVue: dansLaVue.length, tri, filtresAjoutes: criteres, recherche: criteres.recherche, complete, baseVide: toutes.length === 0, allume }),
+    phraseFactures({ vue: vueParId(vueId), affichees, lignesVue: dansLaVue.length, tri, filtresAjoutes: criteres, recherche: criteres.recherche, complete, baseVide: toutes.length === 0, mots: allume ? MOTS_LISTE_SANS_VALIDATION : null }),
     { surRetirer: (fl) => { criteres = retirerCritere(criteres, fl); rendre(); }, surBouton: effacerPhrase, motsBouton: MOTS_EFFACER });
   const dansLaVueCourante = () => (dev ? appliquerVue(toutes, vueParId(vueId)) : toutes);
 
