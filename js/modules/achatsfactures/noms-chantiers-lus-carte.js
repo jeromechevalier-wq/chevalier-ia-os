@@ -7,11 +7,10 @@
 // ligne ; « automatique » permis depuis 178, avec sa phrase honnête tant que le moteur n'existe pas) et deux compteurs : proposition validée, autre choix. Une ligne contredite au moins 3 fois est orange ET le dit. Rien ne change tout seul.
 // Base sans 177 : la table d'avant, inchangée. Montrée à tous les comptes, avec « Supprimer » ; changer l'étoile est réservé au titulaire (le serveur refuse les autres) : pour eux elle est dessinée sans bouton.
 // Ce fichier ne fait que MONTRER : le serveur est la barrière.
-import { estCompteTitulaire } from '../../os/comptes-maison.js';
 import { h, icone, confirmer, valeurManquante } from '../../os/ui.js';
 import { attendreNomsCourts, nomCourtFournisseur, libelleAvecSurvol } from '../achatscommun/noms-courts.js';
 import { feuilleCommune } from '../achatscommun/feuille-commune.js';
-import { etoileIA, AUTO_DISPONIBLE } from '../regles/etoile.js';
+import { etoileIA } from '../regles/etoile.js';
 import { MODES_ETOILE, TEXTES_ETOILE, TEXTES_LIEN_IA, modeDecrit } from '../regles/textes.js';
 import { creerDonneesAffectation } from './affectation-donnees.js';
 
@@ -114,7 +113,7 @@ export function reglagesNomsChantiersLus(page, { lecture = false, compte = null 
     dataset: { action: 'supprimer-nom-lu' }, onclick: () => supprimer(n) }, TEXTES_NOMS_LUS.supprimer);
 
   // ------------------------------------------------------------ 177 : la table des liens
-  const reglable = !lecture && estCompteTitulaire(compte?.email); // changer l'étoile : le titulaire seul, comme au serveur
+  const reglable = !lecture; // une étoile par lien, pour tout l'espace : tout compte qui écrit la change
   const pourQui = (n) => TEXTES_LIENS.pour[n.case_code] ?? '';
   const etoileDe = (id) => corps.querySelector(`[data-role="nom-lu"][data-id="${id}"] [data-action="regler-ia"]`);
   const nombre = (v) => String(Number(v) || 0);
@@ -126,7 +125,7 @@ export function reglagesNomsChantiersLus(page, { lecture = false, compte = null 
   }
   function basculer(n) { ouvert = ouvert === n.id ? null : n.id; dessiner(courants); etoileDe(n.id)?.focus(); }
 
-  /** Le cadre d'une étoile : les trois réglages, puis « Enregistrer ». « Automatique » se voit, grisé, avec sa raison. */
+  /** Le cadre d'une étoile : les trois réglages, puis « Enregistrer ». */
   function cadreReglage(n) {
     let choix = n.mode_ia;
     const message = h('p', { class: 'erreur', role: 'alert', hidden: true, dataset: { role: 'message-reglage-ia' } });
@@ -148,13 +147,11 @@ export function reglagesNomsChantiersLus(page, { lecture = false, compte = null 
       h('p', {}, h('strong', {}, titre)),
       h('div', { class: 'reglage-ia-choix', role: 'radiogroup', 'aria-label': titre }, MODES_ETOILE.map((m) => {
         const id = `lien-ia-${n.id}-${m.mode}`;
-        // 178 : « automatique » se choisit ; tant que rien ne valide seul, la phrase dit que le choix est retenu et que la coche reste à faire.
-        const attente = m.mode === 'auto' && !AUTO_DISPONIBLE;
         return h('div', { class: 'reglage-ia-option', dataset: { role: 'choix-reglage', mode: m.mode } },
           h('div', { class: 'reglage-ia-option-ligne' },
             h('input', { type: 'radio', id, name: `lien-ia-${n.id}`, value: m.mode, checked: m.mode === n.mode_ia, onchange: () => { choix = m.mode; } }),
             h('label', { for: id }, etoileIA(m.mode), ' ', m.libelle, m.mode === n.mode_ia ? [' ', h('small', { class: 'aide' }, TEXTES_ETOILE.choixActuel)] : null)),
-          h('small', { class: 'aide reglage-ia-explication' }, attente ? TEXTES_LIEN_IA.autoAttente : m.explication ? `${m.explication}.` : TEXTES_LIENS.sansIa));
+          h('small', { class: 'aide reglage-ia-explication' }, m.mode === 'auto' ? TEXTES_LIEN_IA.choix.auto : m.explication ? `${m.explication}.` : TEXTES_LIENS.sansIa));
       })), bouton, message);
   }
 

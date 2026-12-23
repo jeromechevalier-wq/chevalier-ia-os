@@ -4,10 +4,10 @@
 //  - Un texte sans lien : le choix du menu attend, ici, le prochain choix de la case (« Ton prochain choix sera retenu en automatique. ») ; RIEN n'est enregistré sans choix.
 //  - Après 3 validations de suite : « Toujours automatiquement pour « … » ? Oui · Non ». Un lien ne change JAMAIS tout seul ; « Non » remet la suite à zéro (la base, migration 178).
 //  - Rien de lu, ou un texte qui ne peut pas être retenu : étoile grise, sans menu.
-// La validation automatique n'existe pas encore (AUTO_DISPONIBLE faux) : « automatique » est retenu, et l'écran dit que la coche reste à faire.
+// Une étoile par lien, pour tout l'espace. « Automatique » : le serveur remplit la case des factures arrivées ensuite (valider_choix_auto, 178) ; ici on ne fait que montrer et régler.
 // Un contrôleur par écran et par case. Il ne lit rien : l'écran lui donne les liens (vue v_liens_ia_facture) ; null = base sans 178, l'écran garde le réglage par fournisseur.
 import { h } from '../../os/ui.js';
-import { etoileIA, AUTO_DISPONIBLE } from './etoile.js';
+import { etoileIA } from './etoile.js';
 import { ouvrirListe, fermerListe, listeOuverte } from './liste-choix.js';
 import { MODES_ETOILE, TEXTES_LIEN_IA as T, TEXTES_ETOILE } from './textes.js';
 
@@ -21,7 +21,7 @@ const egal = (a, b) => a !== null && a !== undefined && b !== null && b !== unde
 export const doitDemander = (lien, valeurId) => Boolean(lien?.lien_id) && lien.mode_ia === 'manuel' && Number(lien.validations_de_suite) >= SUITE_POUR_DEMANDER && egal(lien.choix_id, valeurId);
 
 /**
- * `regler(lienId, mode, modeVu)` : la porte (lève si elle refuse) ; `surChangement()` : l'écran relit ses propositions et se redessine ; `redessiner()` ; `lecture()` : ce compte ne règle pas l'étoile (lecteur, ou pas le titulaire : le serveur refuse) : un simple signe, sans menu ni question.
+ * `regler(lienId, mode, modeVu)` : la porte (lève si elle refuse) ; `surChangement()` : l'écran relit ses propositions et se redessine ; `redessiner()` ; `lecture()` : ce compte ne règle pas l'étoile (lecteur) : un simple signe, sans menu ni question.
  */
 export function creerEtoilesLiens({ regler, surChangement = () => {}, redessiner = () => {}, lecture = () => false }) {
   let liens = null;
@@ -72,7 +72,7 @@ export function creerEtoilesLiens({ regler, surChangement = () => {}, redessiner
     const actuel = modeDe(l);
     ouvrirListe(zone, { libelle: T.menuTitre, classe: 'menu-etoile', tete: h('div', { class: 'menu-etoile-titre' }, T.menuTitre), entrees: () => MODES_ETOILE.map((m) => ({
       texte: h('b', {}, m.long), signe: etoileIA(m.mode), role: 'choix-etoile', mode: m.mode, coche: m.mode === actuel,
-      sousTitre: m.mode === 'auto' && !AUTO_DISPONIBLE ? T.autoAttente : T.choix[m.mode], choisir: () => choisir(l, m.mode) })) });
+      sousTitre: T.choix[m.mode], choisir: () => choisir(l, m.mode) })) });
   }
 
   return {
@@ -98,10 +98,10 @@ export function creerEtoilesLiens({ regler, surChangement = () => {}, redessiner
       return zone;
     },
     /**
-     * Ce qui s'écrit sous la case : « rien de lu sur la facture », le choix en attente, « Automatique bientôt… » sur une proposition, un refus, et la question. `valeurId` : ce que la case
-     * montre ; `aValider` : c'est une proposition ; `deja` : un Set partagé par les cases d'un même dessin (la question d'un lien n'est posée qu'une fois). Rend une liste de nœuds.
+     * Ce qui s'écrit sous la case : « rien de lu sur la facture », le choix en attente, un refus, et la question. `valeurId` : ce que la case
+     * montre ; `deja` : un Set partagé par les cases d'un même dessin (la question d'un lien n'est posée qu'une fois). Rend une liste de nœuds.
      */
-    sous(endroit, { valeurId = null, aValider = false, bloque = false, deja = new Set() } = {}) {
+    sous(endroit, { valeurId = null, bloque = false, deja = new Set() } = {}) {
       if (liens === null) return [];
       const l = a(endroit);
       const petit = (role, texte) => h('small', { class: 'aide sous-case-ia', dataset: { role } }, texte);
@@ -112,7 +112,6 @@ export function creerEtoilesLiens({ regler, surChangement = () => {}, redessiner
       if (demander) deja.add(l.lien_id);
       const reponse = (role, texte, mode) => h('button', { type: 'button', class: 'etape-lien', disabled: enCours, dataset: { action: role }, onclick: () => repondre(l, mode) }, texte);
       return [attente ? petit('etoile-en-attente', T.attente[attente]) : null,
-        aValider && l.mode_ia === 'auto' && !AUTO_DISPONIBLE ? petit('auto-bientot', T.autoBientot) : null,
         demander ? h('p', { class: 'question-auto', dataset: { role: 'question-auto' } }, T.question(l.texte_lu), ' ', reponse('auto-oui', T.oui, 'auto'), ' · ', reponse('auto-non', T.non, 'manuel')) : null,
         message ? h('p', { class: 'erreur', role: 'alert', dataset: { role: 'erreur-etoile' } }, message) : null].filter(Boolean);
     },

@@ -1148,6 +1148,36 @@ try {
     } finally { espace = 'esp-a'; }
   });
 
+  // ————— T56 (23/12/2026) : les cadres d'un scan posés à la réception (cadres-scans-reception.js) : la vraie lecture, puis la vraie requête de choix, les vrais rôles, le vrai coût. IA, OCR et réserve inventés.
+  await verifier('T56 un scan reçu et lu : la routine des cadres le choisit, pose ses cadres, range UN coût « planifie » ; plafond atteint : rien de payé, la facture reste lue ; une facture d\'avant la date de départ n\'est pas choisie', async () => {
+    remettre(); espace = 'esp-n';
+    try {
+      const module = async (f) => import(pathToFileURL(path.join(RACINE_DEPOT, 'functions/src/base', f)));
+      const rs = await module('cadres-scans-reception.js'); const cs = await module('cadres-scans-lot.js'); const { ErreurPorte } = await module('porte-requetes.js');
+      const reserve = { lire: stockage.lire, async ecrire(b, nom, contenu, { remplacer }) { if (!remplacer && fichiers.has(`${b}/${nom}`)) throw new ErreurPorte(409, 'deja_la', 'déjà là'); fichiers.set(`${b}/${nom}`, contenu); } };
+      admin(`select set_config('app.espace_id', 'esp-n', false), set_config('app.utilisateur', 'alice@exemple.test', false), set_config('app.par_ou', 'ecran', false); select public.regler_lecture_factures_moteur('notre_code', 'alice@exemple.test')`);
+      const depuis = admin('select clock_timestamp()');
+      const a = nouveauScan();
+      await service.routine();
+      assert.equal(lignesDe(a.fiche), 2, 'reçue et lue');
+      const mot = (t, x, y) => ({ t, cadre: { x, y, l: 0.1, h: 0.015 } });
+      const vus = { appels: 0, codes: [] };
+      const fabrique = (plafond, plus = {}) => rs.creerRoutineCadresScans({ lireConfiguration: configuration, ouvrirConnexion: ouvrir, stockage: reserve, lireSecret: async () => 'cle-fausse-de-test', donnees: { document: async () => ({ reperes_ia_plafond_eur: plafond }) }, depuis, journal: (e) => vus.codes.push(`${e.code}/${e.motif ?? ''}`),
+        creerClient: () => ({ async completer() { vus.appels += 1; return { texte: JSON.stringify({ rangees: [{ page: 1, box_2d: [250, 100, 270, 900], cellules: ['Tube cuivre 16 mm (inventé)', 'TC16', '10', '6,00', '60,00'] }, { page: 1, box_2d: [300, 100, 320, 900], cellules: ['Raccord laiton (inventé)', '4', '10,00', '40,00'] }] }), cout_dollars: 0.02, jetons_entree: 1, jetons_sortie: 1, id: `gen-reception-${randomUUID()}`, modele: 'essai/vision' }; } }),
+        lireOCR: async () => [[[mot('60,00', 0.8, 0.254)], [mot('40,00', 0.8, 0.304)]]], trier: async () => ({ genre: 'pdf_scanne', tri: { pages: 1 } }), ...plus });
+      const cadres = () => nb(`select count(*) from public.factures_reperes where facture_id = '${a.fiche}' and nature = 'ligne' and archive_le is null`);
+      const payes = () => admin(`select count(*) || '/' || coalesce(min(declencheur), '') from public.couts_ia where piece_jointe = '${a.fiche}' and workflow = 'reperes-factures'`);
+      assert.equal((await fabrique(1, { depuis: '2999-01-01T00:00:00Z' }).passage()).motif, 'aucun_scan', 'lue avant la date de départ : pas choisie');
+      await cs.noterCoutCadres({ acces: pb.creerAccesBase({ ouvrirConnexion: ouvrir }), config: await configuration(), factureId: randomUUID(), nbLignes: 1, source: 'essai - achats' });   // une dépense passée, au coût inconnu (0,06 €)
+      const plein = await fabrique(0.1).passage();
+      assert.deepEqual([plein.arret, vus.appels, payes(), lignesDe(a.fiche)], ['plafond', 0, '0/', 2], JSON.stringify([plein, vus]));
+      const bon = await fabrique(10).passage();
+      assert.deepEqual([bon.vues, bon.posees, vus.appels, cadres(), payes()], [1, 1, 1, 2, '1/planifie'], JSON.stringify([bon, vus]));
+      assert.equal((await fabrique(10).passage()).motif, 'aucun_scan', 'plus rien à faire');
+      assert.equal(admin(`select qui from public.journal_modifications where enregistrement_id = '${a.fiche}' and apres ->> 'demandee_par_ou' = 'reception' limit 1`), 'robot:lecture');
+    } finally { espace = 'esp-a'; }
+  });
+
   await verifier('A.5 base sans le repère : la lecture écrit ses coûts SANS lien, comme avant ; 105 rejouée : la lecture suivante est liée', async () => {
     remettre(); espace = 'esp-n';
     try {

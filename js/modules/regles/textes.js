@@ -105,7 +105,7 @@ export const TEXTES_LISTE = Object.freeze({
 
 /**
  * L'étoile d'un lien « texte lu → choix » (etoile-lien.js, 23/12/2026, maquette validée) : le menu des trois choix et leur phrase, la question après 3 validations de suite, et ce qui s'écrit
- * sous la case. `autoAttente` et `autoBientot` : tant que la validation automatique n'existe pas (AUTO_DISPONIBLE faux), l'écran dit que le vœu est retenu et que la coche reste à faire.
+ * sous la case.
  */
 export const TEXTES_LIEN_IA = Object.freeze({
   menuTitre: 'Pour ce texte lu, l’IA…',
@@ -114,8 +114,6 @@ export const TEXTES_LIEN_IA = Object.freeze({
     manuel: 'L’IA remplit, tu valides avec la coche.',
     sans_ia: 'La case reste vide, tu choisis toi-même.',
   }),
-  autoAttente: 'Ton choix est retenu. La validation sans toi arrive bientôt : d’ici là, l’IA remplit et tu valides avec la coche.',
-  autoBientot: 'Automatique bientôt : d’ici là, valide avec la coche.',
   attente: Object.freeze({ auto: 'Ton prochain choix sera retenu en automatique.', sans_ia: 'Ton prochain choix sera retenu, sans IA pour ce texte.' }),
   question: (texte) => `Toujours automatiquement pour « ${texte} » ?`,
   oui: 'Oui',

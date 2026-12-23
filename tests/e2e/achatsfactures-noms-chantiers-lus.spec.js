@@ -253,13 +253,13 @@ test('MC-13 la table des liens : chantiers et agences, les deux compteurs, l’�
   expect(await section(page).evaluate((s) => [...s.querySelectorAll('table, button')].some((e) => e.getBoundingClientRect().right > s.getBoundingClientRect().right + 1))).toBe(false);
 });
 
-test('MC-14 l’étoile d’un lien : trois réglages, « automatique » permis (178) et sa phrase honnête ; « sans IA » enregistré pour ce lien seul ; Échap ferme ; un refus est dit', async ({ page }) => {
+test('MC-14 l’étoile d’un lien : trois réglages, « automatique » et sa phrase ; « sans IA » enregistré pour ce lien seul ; Échap ferme ; un refus est dit', async ({ page }) => {
   await ouvrir(page, { liens: LIENS });
   await etoile(page, 1).click();
   const cadre = section(page).locator('[data-role="cadre-reglage"]');
   await expect(cadre).toContainText('Quand « Arthur » est lu :');
   await expect(cadre.locator('input[value="auto"]')).toBeEnabled();
-  await expect(cadre.locator('[data-role="choix-reglage"][data-mode="auto"]')).toContainText('d’ici là, l’IA remplit et tu valides avec la coche');
+  await expect(cadre.locator('[data-role="choix-reglage"][data-mode="auto"]')).toContainText('la case est remplie et validée sans toi');
   await expect(cadre.locator('input[value="manuel"]')).toBeChecked();
   await capturer(page, 'MC-14-etoile-ouverte');
   await cadre.locator('input[value="manuel"]').press('Escape');
@@ -291,11 +291,15 @@ test('MC-15 « Supprimer » un lien d’agence : la même action, le seul identi
   expect(await retraits(page)).toEqual([{ id: LIENS[0].id }]);
 });
 
-test('MC-16 un compte qui n’est pas le titulaire : il voit la table et peut supprimer un lien ; l’étoile se voit, sans bouton', async ({ page }) => {
+test('MC-16 un compte qui n’est pas le titulaire : il voit la table règle l’étoile et peut supprimer un lien', async ({ page }) => {
   await ouvrir(page, { liens: LIENS, titulaire: false });
   await expect(rangs(page)).toHaveCount(4);
   await expect(rangs(page).nth(0).locator('[data-role="etoile-ia"]')).toHaveAttribute('data-aspect', 'pointilles');
-  await expect(section(page).locator('[data-action="regler-ia"]')).toHaveCount(0);
+  await etoile(page, 1).click();
+  await section(page).locator('input[value="auto"]').check();
+  await section(page).locator('[data-action="enregistrer-reglage-ia"]').click();
+  await expect(etoile(page, 1)).toHaveAttribute('data-aspect', 'pleine');
+  expect(await reglages(page)).toEqual([{ id: LIENS[1].id, mode: 'auto', mode_vu: 'manuel' }]);
   await capturer(page, 'MC-16-non-titulaire');
   await section(page).getByRole('button', { name: 'Supprimer : Arthur, Chantier, Fournisseur A' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Supprimer', exact: true }).click();
