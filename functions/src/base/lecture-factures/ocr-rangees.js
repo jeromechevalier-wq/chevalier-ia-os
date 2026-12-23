@@ -97,21 +97,8 @@ const RE_NOMBRE = /^[-+]?[\d\s.,%€]+$/;
 /** Les mots qui prouvent une ligne : 4 lettres ou plus, hors mots vides et hors mots que l'IA ajoute en relisant (« bon », « semaine »…). */
 export const motsPreuve = (designation) => [...new Set(norm(designation).split(' ').filter((m) => m.length >= 4 && /\p{L}/u.test(m) && !MOTS_VIDES.has(m)))];
 
-/**
- * Pour chaque ligne lue (jamais ajoutée à la main) avec un montant HT non nul : les rangées dont un morceau porte le montant HT au centime ET qui portent une preuve :
- *   - sa référence : un morceau qui EST la référence, ou une référence de 5 caractères au moins avec une lettre, cherchée hors des morceaux-nombres (jamais dans les chiffres d'un montant) ;
- *   - ou un mot de sa désignation (4 lettres ou plus, hors mots vides) ;
- *   - ou son prix unitaire (différent du montant), lu dans un AUTRE morceau que celui du montant.
- * Jamais une rangée de totaux, de TVA, de report ou de règlement, ni une rangée sous la première rangée des totaux de sa page. Décision :
- *   - une seule rangée candidate, voulue par cette seule ligne : cadre ;
- *   - lignes JUMELLES (mêmes rangées candidates), autant que leurs rangées : même désignation, la n-ième ligne (ordre des positions) prend la n-ième rangée (ordre de lecture) ;
- *     (l'ajout entre parenthèses de la relecture, « (bon …) », ne compte pas) ; désignations différentes, chaque ligne doit être départagée par un mot qui n'appartient qu'à elle, sur une seule rangée ; sinon aucun cadre ;
- *   - sinon : aucun cadre.
- * `pages` : `pages_positionnees` (rangées de morceaux) ; `dejaPosees` : positions déjà repérées (rien n'est refait pour elles) ; `rangeesPrises` : clés « page:indice » déjà données.
- * Rend [{ nature: 'ligne', position, page, x, y, largeur, hauteur }].
- */
-export function cadresParMontant({ pages, lignes, dejaPosees = new Set(), rangeesPrises = new Set() }) {
-  if (!Array.isArray(pages) || !Array.isArray(lignes)) return [];
+/** Les rangées des pages, dans l'ordre de lecture, sans celles qui sont sous la première rangée des totaux de leur page. */
+function rangeesAvantTotaux(pages) {
   const rs = [];
   pages.forEach((rangs, p) => {
     let sousLesTotaux = false;
@@ -127,24 +114,43 @@ export function cadresParMontant({ pages, lignes, dejaPosees = new Set(), rangee
         jetons: morceaux.flatMap((m, k) => jetonsDecimaux(m.t).map((j) => ({ ...j, k }))) });
     });
   });
-  const aLire = lignes.filter((l) => l && !l.ajoutee_a_la_main && !dejaPosees.has(Number(l.position)) && Number.isFinite(Number(l.montant_ht)) && Number(l.montant_ht) !== 0);
-  const aLaReference = (r, ref) => ref.length >= 3 && (r.entiers.includes(ref) || (ref.length >= 5 && /\p{L}/u.test(ref) && r.mots.some((m) => m.includes(ref))));
-  const candidatesDe = (l) => {
-    const ht = Math.abs(Number(l.montant_ht));
-    const ref = compact(l.reference_fournisseur);
-    const pu = Math.abs(Number(l.prix_unitaire ?? l.pu));
-    const mots = motsPreuve(l.designation);
-    return rs.filter((r) => {
-      if (rangeesPrises.has(r.cle) || RE_PAS_UNE_LIGNE.test(r.n)) return false;
-      const ouMontant = r.jetons.filter((j) => egal(j.v, ht));
-      if (!ouMontant.length) return false;
-      if (aLaReference(r, ref)) return true;
-      if (mots.some((m) => ` ${r.n} `.includes(` ${m} `))) return true;
-      // Le prix unitaire : un AUTRE décimal que celui du montant (jamais le même nombre, ni le nombre entier qui le contient).
-      const chevauche = (a, b) => a.k === b.k && (a.w === -1 || b.w === -1 || a.w === b.w);
-      return Number.isFinite(pu) && pu > 0 && !egal(pu, ht) && r.jetons.some((j) => egal(j.v, pu) && !ouMontant.some((o) => chevauche(o, j)));
-    });
+  return rs;
+}
+const aLaReference = (r, ref) => ref.length >= 3 && (r.entiers.includes(ref) || (ref.length >= 5 && /\p{L}/u.test(ref) && r.mots.some((m) => m.includes(ref))));
+/** Une rangée porte-t-elle le montant HT de la ligne ET une preuve qu'elle est la sienne (référence, mot de la désignation ou prix unitaire) ? Rend la question posée à une rangée. */
+function preuveDe(l) {
+  const ht = Math.abs(Number(l.montant_ht));
+  const ref = compact(l.reference_fournisseur);
+  const pu = Math.abs(Number(l.prix_unitaire ?? l.pu));
+  const mots = motsPreuve(l.designation);
+  // Le prix unitaire : un AUTRE décimal que celui du montant (jamais le même nombre, ni le nombre entier qui le contient).
+  const chevauche = (a, b) => a.k === b.k && (a.w === -1 || b.w === -1 || a.w === b.w);
+  return (r) => {
+    const ouMontant = r.jetons.filter((j) => egal(j.v, ht));
+    if (!ouMontant.length) return false;
+    if (aLaReference(r, ref) || mots.some((m) => ` ${r.n} `.includes(` ${m} `))) return true;
+    return Number.isFinite(pu) && pu > 0 && !egal(pu, ht) && r.jetons.some((j) => egal(j.v, pu) && !ouMontant.some((o) => chevauche(o, j)));
   };
+}
+
+/**
+ * Pour chaque ligne lue (jamais ajoutée à la main) avec un montant HT non nul : les rangées dont un morceau porte le montant HT au centime ET qui portent une preuve :
+ *   - sa référence : un morceau qui EST la référence, ou une référence de 5 caractères au moins avec une lettre, cherchée hors des morceaux-nombres (jamais dans les chiffres d'un montant) ;
+ *   - ou un mot de sa désignation (4 lettres ou plus, hors mots vides) ;
+ *   - ou son prix unitaire (différent du montant), lu dans un AUTRE morceau que celui du montant.
+ * Jamais une rangée de totaux, de TVA, de report ou de règlement, ni une rangée sous la première rangée des totaux de sa page. Décision :
+ *   - une seule rangée candidate, voulue par cette seule ligne : cadre ;
+ *   - lignes JUMELLES (mêmes rangées candidates), autant que leurs rangées : même désignation, la n-ième ligne (ordre des positions) prend la n-ième rangée (ordre de lecture) ;
+ *     (l'ajout entre parenthèses de la relecture, « (bon …) », ne compte pas) ; désignations différentes, chaque ligne doit être départagée par un mot qui n'appartient qu'à elle, sur une seule rangée ; sinon aucun cadre ;
+ *   - sinon : aucun cadre.
+ * `pages` : `pages_positionnees` (rangées de morceaux) ; `dejaPosees` : positions déjà repérées (rien n'est refait pour elles) ; `rangeesPrises` : clés « page:indice » déjà données.
+ * Rend [{ nature: 'ligne', position, page, x, y, largeur, hauteur }].
+ */
+export function cadresParMontant({ pages, lignes, dejaPosees = new Set(), rangeesPrises = new Set() }) {
+  if (!Array.isArray(pages) || !Array.isArray(lignes)) return [];
+  const rs = rangeesAvantTotaux(pages);
+  const aLire = lignes.filter((l) => l && !l.ajoutee_a_la_main && !dejaPosees.has(Number(l.position)) && Number.isFinite(Number(l.montant_ht)) && Number(l.montant_ht) !== 0);
+  const candidatesDe = (l) => { const prouve = preuveDe(l); return rs.filter((r) => !rangeesPrises.has(r.cle) && !RE_PAS_UNE_LIGNE.test(r.n) && prouve(r)); };
   const cands = new Map(aLire.map((l) => [l, candidatesDe(l)]));
   // Groupes de lignes qui veulent exactement le même ensemble de rangées.
   const groupes = new Map();
@@ -178,6 +184,75 @@ export function cadresParMontant({ pages, lignes, dejaPosees = new Set(), rangee
       return rangs.length === 1 ? rangs[0] : null;
     });
     if (choix.every(Boolean) && new Set(choix.map((r) => r.cle)).size === choix.length) ls.forEach((l, k) => poser(l, choix[k]));
+  }
+  return sortie.sort((a, b) => a.position - b.position);
+}
+
+/** « Semaine 2026.06 », seule (avec « total » ou « sous-total » au plus) : la rangée qui FERME un bloc d'intérim quand elle porte un montant, celle qui l'ouvre sinon. */
+const RE_SEMAINE_SEULE = /^(?:(?:sous )?total )?semaine (20\d{2}) (\d{2})$/;
+const cts = (v) => Math.round(Math.abs(Number(v)) * 100);
+/** Le montant d'une rangée du tableau, en centimes : le dernier décimal de son dernier morceau, qui ne porte que des nombres ; sinon null. */
+function montantDeFin(r) {
+  const k = r.morceaux.length - 1;
+  if (!RE_NOMBRE.test(String(r.morceaux[k].t))) return null;
+  const js = r.jetons.filter((j) => j.k === k);
+  const j = js.find((x) => x.w === -1) ?? js.at(-1);
+  return j ? cts(j.v) : null;
+}
+/**
+ * Les blocs « une semaine » du papier : les rangées à montant entre deux fermetures, puis la rangée « Semaine AAAA.SS | … | total ». `complet` : leur somme fait ce total AU CENTIME, donc aucune
+ * rangée du bloc ne manque et aucune n'est en trop. Le total d'une personne (la somme de ses semaines), imprimé juste après une fermeture, n'est pas une ligne.
+ */
+function blocsSemaine(rs) {
+  const blocs = [];
+  let rangees = []; let cumul = 0; let ferme = false;
+  for (const r of rs) {
+    const v = montantDeFin(r);
+    if (!v) continue;
+    if (RE_SEMAINE_SEULE.test(r.n)) continue;   // l'en-tête du bloc, sans montant (« 2026.06 » n'en est pas un)
+    const s = RE_SEMAINE_SEULE.exec(norm(r.morceaux.filter((m) => !RE_NOMBRE.test(String(m.t))).map((m) => m.t).join(' ')));
+    if (s) {
+      blocs.push({ semaine: `${s[1]} ${s[2]}`, total: v, rangees, complet: rangees.length > 0 && rangees.reduce((t, x) => t + x.v, 0) === v });
+      rangees = []; cumul += v; ferme = true;
+      continue;
+    }
+    if (ferme && v === cumul) { cumul = 0; ferme = false; continue; }
+    ferme = false;
+    if (!RE_PAS_UNE_LIGNE.test(r.n)) rangees.push({ r, v });
+  }
+  return blocs;
+}
+/**
+ * INTÉRIM : les mêmes montants reviennent chaque semaine, le montant seul ne dit pas de quelle semaine est la rangée. L'ordre du BLOC le prouve, et lui seul. Des cadres pour tout un bloc, ou rien :
+ *   - le bloc du papier est complet (somme = total imprimé, au centime), et aucun autre total de la même semaine n'a ce montant ;
+ *   - UNE seule suite de lignes voisines a exactement ses montants, dans le même ordre, et chacune de ces lignes dit la même semaine (« semaine 2026.06 » dans sa désignation) ;
+ *   - les blocs retenus se suivent dans le même ordre sur le papier et dans les lignes (sinon aucun cadre, pour toute la facture) ;
+ *   - deux montants égaux dans un même bloc : rien (l'ordre de lecture de deux lignes voisines n'est pas une preuve) ;
+ *   - chaque ligne garde sa propre preuve (`preuveDe`), et les cadres déjà posés sont d'accord : une ligne du bloc déjà encadrée l'est sur une rangée prise, une ligne sans cadre a sa rangée libre.
+ */
+export function cadresParSemaine({ pages, lignes, dejaPosees = new Set(), rangeesPrises = new Set() }) {
+  if (!Array.isArray(pages) || !Array.isArray(lignes)) return [];
+  const L = lignes.filter((l) => l && !l.ajoutee_a_la_main && Number.isFinite(Number(l.montant_ht)) && Number(l.montant_ht) !== 0).sort((a, b) => Number(a.position) - Number(b.position))
+    .map((l) => ({ l, v: cts(l.montant_ht), semaines: [...new Set([...norm(l.designation).matchAll(/(?<=^| )semaine (20\d{2} \d{2})(?= |$)/g)].map((m) => m[1]))] }));
+  if (!L.some((x) => x.semaines.length)) return [];
+  const blocs = blocsSemaine(rangeesAvantTotaux(pages));
+  const choix = [];
+  for (const b of blocs) {
+    const n = b.rangees.length;
+    if (!b.complet || new Set(b.rangees.map((x) => x.v)).size !== n || blocs.filter((x) => x.semaine === b.semaine && x.total === b.total).length !== 1) continue;
+    const suites = [];
+    for (let i = 0; i + n <= L.length; i += 1) if (b.rangees.every((x, k) => L[i + k].v === x.v && L[i + k].semaines.length === 1 && L[i + k].semaines[0] === b.semaine)) suites.push(i);
+    if (suites.length === 1) choix.push(b.rangees.map((x, k) => ({ l: L[suites[0] + k].l, r: x.r })));
+  }
+  // Les blocs se suivent dans le même ordre sur le papier et dans les lignes. Sinon une suite a été donnée au bloc d'une autre personne : on ne sait plus laquelle, rien.
+  if (choix.some((c, i) => i > 0 && Number(c[0].l.position) <= Number(choix[i - 1].at(-1).l.position))) return [];
+  const voulues = new Map();
+  for (const c of choix) for (const { l } of c) voulues.set(l, (voulues.get(l) ?? 0) + 1);
+  const sortie = [];
+  for (const c of choix) {
+    if (!c.every(({ l, r }) => voulues.get(l) === 1 && dejaPosees.has(Number(l.position)) === rangeesPrises.has(r.cle) && preuveDe(l)(r))) continue;
+    const cadres = c.filter(({ l }) => !dejaPosees.has(Number(l.position))).map(({ l, r }) => ({ l, cadre: cadreDeRangee(r) }));
+    if (cadres.every((x) => x.cadre)) for (const { l, cadre } of cadres) sortie.push({ nature: 'ligne', position: Number(l.position), ...cadre });
   }
   return sortie.sort((a, b) => a.position - b.position);
 }

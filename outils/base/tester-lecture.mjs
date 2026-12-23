@@ -1047,6 +1047,10 @@ try {
       admin(`select set_config('app.espace_id', 'esp-j', false), set_config('app.utilisateur', 'robot:lecture', false), set_config('app.par_ou', 'robot:lecture', false); set role robot_lecture;
         select public.factures_noter_reperes('${f}', '[{"nature": "ligne", "position": 1, "page": 1, "x": 0.1, "y": 0.7, "largeur": 0.8, "hauteur": 0.02}]'::jsonb, false)`);
       assert.deepEqual([(await relire(scan('700000103'), 'compter', null)).relisible, vus], [true, 1]);
+      // Le réglage de lecture : le rôle de lecture n'y a pas droit (essai du 23/12/2026), la voie routine le lit.
+      await assert.rejects(liste(refaire.ROBOT_REFAIRE, 'select public.moteur_lecture_factures() as id', []), /permission denied/);
+      const phrase = await cs.raisonPasPret({ acces, config });
+      assert.ok(phrase === null || /pas faite par notre code/.test(phrase), String(phrase));
       const aFaire = () => liste(refaire.ROBOT_REFAIRE, cs.SQL_A_ENCADRER, [MOTIF_ECO]);
       assert.ok((await aFaire()).includes(f), 'encadrée en partie : à faire');
       const mot = (t, x, y) => ({ t, cadre: { x, y, l: 0.1, h: 0.015 } });

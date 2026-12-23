@@ -29,11 +29,9 @@ import { creerClientIA } from '../../functions/src/base/lecture-factures/client-
 import { DELAI_RANGEES_SCAN_MS } from '../../functions/src/base/lecture-factures/ocr.js';
 import { MOTIF_ECO } from '../../functions/src/base/lecture-factures/eco-contribution.js';
 import { nomSecretLecture } from '../../functions/src/base/lecture-courrier.js';
-import { SQL_MOTEUR } from '../../functions/src/base/factures-reperes-rattrapage.js';
-import { facturesReperesInstalles } from '../../functions/src/base/factures-reperes.js';
 import { ROBOT_REFAIRE, nouveauLot, PAR_OU_DEMANDE } from '../../functions/src/base/factures-reperes-refaire.js';
 import { partDe } from '../../functions/src/base/relecture-scan-lot.js';
-import { encadrerScan, encadrerScansLot, effacerEssaiEcran, lireEssaiCadres, dejaPayees, SQL_A_ENCADRER, SQL_DEPENSE_CADRES, COUT_PRUDENT_EUR, PLAFOND_CADRES_MAX_EUR, APPELS_DEFAUT, ESSAI_NOMBRE, LOT_CADRES_MAX } from '../../functions/src/base/cadres-scans-lot.js';
+import { raisonPasPret, encadrerScan, encadrerScansLot, effacerEssaiEcran, lireEssaiCadres, dejaPayees, SQL_A_ENCADRER, SQL_DEPENSE_CADRES, COUT_PRUDENT_EUR, PLAFOND_CADRES_MAX_EUR, APPELS_DEFAUT, ESSAI_NOMBRE, LOT_CADRES_MAX } from '../../functions/src/base/cadres-scans-lot.js';
 
 const RACINE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const args = process.argv.slice(2);
@@ -84,9 +82,8 @@ const acces = creerAccesBase({ ouvrirConnexion: creerOuvreurCloudSql({ connecteu
 const stockage = creerStockageGcs();
 const lire = (travail) => acces.dansTransaction(config, ROBOT_REFAIRE, true, travail);
 
-const pret = await lire(async (cx) => ((await cx.interroger(SQL_MOTEUR)).rows[0]?.moteur !== 'notre_code' ? 'La lecture des factures de cet espace n\'est pas faite par notre code.'
-  : (await facturesReperesInstalles(cx)) ? null : 'Les cadres ne sont pas installés dans cet espace.'));
-if (pret) arret(`${pret} Rien n'a été lancé.`);
+const pasPret = await raisonPasPret({ acces, config });
+if (pasPret) arret(`${pasPret} Rien n'a été lancé.`);
 const lot = mode === 'pour_de_bon' ? nouveauLot(PAR_OU_DEMANDE.script) : null;
 let commence = false;
 const ecrireRapport = (r) => { fs.writeFileSync(rapportAbsolu, `${JSON.stringify(r, null, 1)}\n`, { mode: 0o600, flag: commence ? 'w' : 'wx' }); commence = true; };
