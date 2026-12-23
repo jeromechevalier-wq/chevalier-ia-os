@@ -84,9 +84,10 @@ test('DG3 étape « Catégories » : un choix ne déplace ni les colonnes ni les
   await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
   await expect(cible).toHaveAttribute('data-style', 'ici');
   await attendreCalme(page, 300, 4000);
-  if (process.env.CAPTURES_DG) await bloc.screenshot({ path: `${process.env.CAPTURES_DG}/categories-apres.png` });
   expect(await colonnes(page, 'etape-categories')).toEqual(avant);
   memePlace({ avant: y, apres: await haut(page) });
+  // Après la mesure : une capture d'élément fait défiler la page.
+  if (process.env.CAPTURES_DG) await bloc.screenshot({ path: `${process.env.CAPTURES_DG}/categories-apres.png` });
 });
 
 test('DG4 aide commune `remplir` : redessin en place, « Chargement » puis contenu, panneau qui défile ; un onglet ou un écran quitté ne garde rien', async ({ page }) => {
