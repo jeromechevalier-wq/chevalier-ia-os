@@ -103,6 +103,31 @@ export const TEXTES_LISTE = Object.freeze({
   validerValeur: (valeur) => `Valider : ${valeur}`,
 });
 
+/**
+ * L'étoile d'un lien « texte lu → choix » (etoile-lien.js, 23/12/2026, maquette validée) : le menu des trois choix et leur phrase, la question après 3 validations de suite, et ce qui s'écrit
+ * sous la case. `autoAttente` et `autoBientot` : tant que la validation automatique n'existe pas (AUTO_DISPONIBLE faux), l'écran dit que le vœu est retenu et que la coche reste à faire.
+ */
+export const TEXTES_LIEN_IA = Object.freeze({
+  menuTitre: 'Pour ce texte lu, l’IA…',
+  choix: Object.freeze({
+    auto: 'La prochaine fois, la case est remplie et validée sans toi.',
+    manuel: 'L’IA remplit, tu valides avec la coche.',
+    sans_ia: 'La case reste vide, tu choisis toi-même.',
+  }),
+  autoAttente: 'Ton choix est retenu. La validation sans toi arrive bientôt : d’ici là, l’IA remplit et tu valides avec la coche.',
+  autoBientot: 'Automatique bientôt : d’ici là, valide avec la coche.',
+  attente: Object.freeze({ auto: 'Ton prochain choix sera retenu en automatique.', sans_ia: 'Ton prochain choix sera retenu, sans IA pour ce texte.' }),
+  question: (texte) => `Toujours automatiquement pour « ${texte} » ?`,
+  oui: 'Oui',
+  non: 'Non',
+  lu: (texte) => `lu : « ${texte} »`,
+  rienLu: 'rien de lu sur la facture',
+  nonRetenable: 'Rien ne peut être retenu pour ce texte : le fournisseur n’est pas encore reconnu, ou le texte ne désigne pas un chantier.',
+  autreNom: (texte) => `« ${texte} » est le nom exact d’un autre chantier : ton choix vaut pour cette facture seulement.`,
+  nonRetenu: 'Ton choix est enregistré, mais il n’a pas pu être retenu pour la prochaine fois.',
+  aria: (texte, mode) => `« ${texte} ». Réglage de l’IA : ${modeDecrit(mode).court}. Modifier le réglage`,
+});
+
 /** 23/12/2026 : en plus de la coche de chaque case, un bouton en bas valide toutes les propositions d'un coup. Même libellé avec 1 proposition (décision prise seul). */
 export const TEXTES_VALIDER = Object.freeze({
   bouton: (n) => `✓ Valider les propositions (${n})`,

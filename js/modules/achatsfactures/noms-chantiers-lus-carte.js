@@ -4,15 +4,15 @@
 // porte `retirer_nom_chantier_lu`) : elle n'est plus proposée, les factures déjà rangées ne changent pas, elle pourra être réapprise.
 // Lecture par la vue v_noms_chantiers_lus_fournisseurs ; base sans 158 : v_noms_chantiers_lus, la même table sans la colonne « Fournisseur ». Base sans 136 (ou base Supabase) : pas de section, sans erreur. Compte lecteur : la table, sans « Supprimer ».
 // 177 (23/12/2026) : la même table montre TOUS les liens « texte lu → choix » (chantiers et agences, vue v_choix_ia_retenus), l'étoile de chaque lien à droite du choix (cadre de réglage sous la
-// ligne ; « automatique » grisé tant que le moteur n'existe pas) et deux compteurs : proposition validée, autre choix. Une ligne contredite au moins 3 fois est orange ET le dit. Rien ne change tout seul.
+// ligne ; « automatique » permis depuis 178, avec sa phrase honnête tant que le moteur n'existe pas) et deux compteurs : proposition validée, autre choix. Une ligne contredite au moins 3 fois est orange ET le dit. Rien ne change tout seul.
 // Base sans 177 : la table d'avant, inchangée. Montrée à tous les comptes, avec « Supprimer » ; changer l'étoile est réservé au titulaire (le serveur refuse les autres) : pour eux elle est dessinée sans bouton.
 // Ce fichier ne fait que MONTRER : le serveur est la barrière.
 import { estCompteTitulaire } from '../../os/comptes-maison.js';
-import { h, icone, confirmer, valeurManquante, iconeInfo } from '../../os/ui.js';
+import { h, icone, confirmer, valeurManquante } from '../../os/ui.js';
 import { attendreNomsCourts, nomCourtFournisseur, libelleAvecSurvol } from '../achatscommun/noms-courts.js';
 import { feuilleCommune } from '../achatscommun/feuille-commune.js';
 import { etoileIA, AUTO_DISPONIBLE } from '../regles/etoile.js';
-import { MODES_ETOILE, TEXTES_ETOILE, modeDecrit } from '../regles/textes.js';
+import { MODES_ETOILE, TEXTES_ETOILE, TEXTES_LIEN_IA, modeDecrit } from '../regles/textes.js';
 import { creerDonneesAffectation } from './affectation-donnees.js';
 
 export const ID_SECTION_NOMS_LUS = 'reglages-noms-chantiers-lus';
@@ -148,13 +148,13 @@ export function reglagesNomsChantiersLus(page, { lecture = false, compte = null 
       h('p', {}, h('strong', {}, titre)),
       h('div', { class: 'reglage-ia-choix', role: 'radiogroup', 'aria-label': titre }, MODES_ETOILE.map((m) => {
         const id = `lien-ia-${n.id}-${m.mode}`;
-        const grise = m.mode === 'auto' && !AUTO_DISPONIBLE;
+        // 178 : « automatique » se choisit ; tant que rien ne valide seul, la phrase dit que le choix est retenu et que la coche reste à faire.
+        const attente = m.mode === 'auto' && !AUTO_DISPONIBLE;
         return h('div', { class: 'reglage-ia-option', dataset: { role: 'choix-reglage', mode: m.mode } },
           h('div', { class: 'reglage-ia-option-ligne' },
-            h('input', { type: 'radio', id, name: `lien-ia-${n.id}`, value: m.mode, checked: m.mode === n.mode_ia, disabled: grise, onchange: () => { choix = m.mode; } }),
-            h('label', { for: id }, etoileIA(m.mode), ' ', m.libelle, m.mode === n.mode_ia ? [' ', h('small', { class: 'aide' }, TEXTES_ETOILE.choixActuel)] : null),
-            grise ? iconeInfo(TEXTES_ETOILE.autoPasEncore, m.libelle) : null),
-          h('small', { class: 'aide reglage-ia-explication' }, m.explication ? `${m.explication}.` : TEXTES_LIENS.sansIa));
+            h('input', { type: 'radio', id, name: `lien-ia-${n.id}`, value: m.mode, checked: m.mode === n.mode_ia, onchange: () => { choix = m.mode; } }),
+            h('label', { for: id }, etoileIA(m.mode), ' ', m.libelle, m.mode === n.mode_ia ? [' ', h('small', { class: 'aide' }, TEXTES_ETOILE.choixActuel)] : null)),
+          h('small', { class: 'aide reglage-ia-explication' }, attente ? TEXTES_LIEN_IA.autoAttente : m.explication ? `${m.explication}.` : TEXTES_LIENS.sansIa));
       })), bouton, message);
   }
 

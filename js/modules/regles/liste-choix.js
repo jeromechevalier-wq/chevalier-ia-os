@@ -3,6 +3,7 @@
 //  - `etatDeChoix(…)` : l'état d'une case parmi quatre. « a_choisir » (rien n'est proposé), « propose » (✨ en pointillés, rien n'est enregistré), « valide » (bord gris fin, une personne),
 //    « auto » (✨, bord plein : l'IA l'a validée seule). Le choix enregistré passe toujours avant la proposition ; en « sans IA », la proposition n'est pas montrée ;
 //  - `caseChoix(…)` : la case (un bouton) et, à côté d'une proposition, la coche verte ; `sousCase(…)` : le petit texte gris dessous (« à valider », « validée par toi »…) ;
+//    `etoile` donnée (./etoile-lien.js) : la rangée « case, coche, étoile » ; sans coche, la case s'allonge jusqu'à l'étoile (maquette validée le 23/12/2026) ;
 //  - `ouvrirListe(…)` : la liste ouverte sous la case, la recherche en haut (pas de loupe), une seule liste ouverte à la fois dans la page.
 // L'étoile et les trois réglages (automatique, moi-même, sans IA) : ./etoile.js (`creerReglageIA`, variante `case` pour le titre d'une case). Aucun texte ici : ./textes.js ou l'écran.
 // Les classes `etape-case*` et `etape-menu*` gardent leur nom d'origine (étape « Chantiers », AF3b) ; leurs règles sont dans css/achatscommun.css.
@@ -42,13 +43,16 @@ export const cocheValider = ({ valeur, desactive = false, enCours = false, oncli
  * `surOuvrir(zone)` : ouvre la liste (`ouvrirListe`) ; `coche` : { valeur, onclick } sur une proposition que la personne peut valider. Rend la zone de la case (la liste s'y pose), ou la
  * zone et sa coche dans une rangée.
  */
-export function caseChoix({ etat = null, style = STYLES[etat], texte, role, cle = null, roleTexte = null, desactive = false, enCours = false, nom = null, surOuvrir, coche = null }) {
+export function caseChoix({ etat = null, style = STYLES[etat], texte, role, cle = null, roleTexte = null, desactive = false, enCours = false, nom = null, surOuvrir, coche = null, etoile = null }) {
   const zone = h('span', { class: 'etape-case-zone' });
   zone.append(h('button', { type: 'button', class: `etape-case etape-case-${style}${enCours ? ' en-cours' : ''}`, disabled: desactive, 'aria-haspopup': 'dialog',
     dataset: { role, style, ...(cle === null ? {} : { cle }) }, onclick: () => (listeOuverte(zone) ? fermerListe() : surOuvrir(zone)) },
   [style === 'dessus' ? h('span', { class: 'etape-fleche', 'aria-hidden': 'true' }, '↳ ') : null, nom ? h('span', { class: 'sr-only' }, `${nom} : `) : null,
     h('span', { class: 'etape-case-texte', dataset: roleTexte ? { role: roleTexte } : {} }, NOTRE_ETOILE.includes(etat) ? [`${ETOILE} `, texte] : texte), h('span', { class: 'etape-chevron', 'aria-hidden': 'true' }, ' ▾')]));
-  return coche && etat === 'propose' ? h('span', { class: 'case-et-coche' }, zone, cocheValider({ desactive, ...coche })) : zone;
+  const laCoche = coche && etat === 'propose' ? cocheValider({ desactive, ...coche }) : null;
+  if (etoile && typeof texte === 'string') zone.querySelector('.etape-case-texte')?.setAttribute('title', texte); // un nom trop long se lit au survol
+  if (etoile) return h('span', { class: 'case-ia' }, zone, laCoche, etoile);
+  return laCoche ? h('span', { class: 'case-et-coche' }, zone, laCoche) : zone;
 }
 
 // ------------------------------------------------------------ la liste ouverte
@@ -57,13 +61,14 @@ export function fermerListe() { const o = ouverte; ouverte = null; o?.fermer(); 
 /** La liste de cette zone (ou d'une zone contenue dans `element`) est ouverte. */
 export const listeOuverte = (element) => Boolean(ouverte && element?.contains(ouverte.zone));
 
-/** Une entrée de la liste (ou `{ separation: true }`). `choisir()` part après la fermeture de la liste. */
+/** Une entrée de la liste (ou `{ separation: true }`). `signe` : un nœud devant le texte (l'étoile de chaque réglage), à la place du rond d'une entrée cochée. `choisir()` part après la fermeture de la liste. */
 function entree(e) {
   if (e.separation) return h('hr', { class: 'etape-menu-separation', dataset: e.role ? { role: e.role } : {} });
   if (e.creer) return h('button', { type: 'button', class: 'etape-menu-entree etape-menu-creer', dataset: { role: e.role }, onclick: () => { fermerListe(); return e.choisir(); } }, `+ ${e.texte}`);
-  return h('button', { type: 'button', role: 'option', class: `etape-menu-entree${e.ferme ? ' etape-menu-ferme' : ''}`, disabled: Boolean(e.ferme), 'aria-disabled': e.ferme ? 'true' : null,
-    'aria-selected': typeof e.coche === 'boolean' ? String(e.coche) : null, dataset: { role: e.role }, onclick: e.ferme ? null : () => { fermerListe(); return e.choisir(); } },
-  h('span', { class: 'etape-menu-libelle' }, typeof e.coche === 'boolean' ? h('span', { class: `etape-radio${e.coche ? ' coche' : ''}`, 'aria-hidden': 'true' }) : null, e.texte,
+  return h('button', { type: 'button', role: 'option', class: `etape-menu-entree${e.ferme ? ' etape-menu-ferme' : ''}${e.signe ? ' etape-menu-avec-signe' : ''}`, disabled: Boolean(e.ferme), 'aria-disabled': e.ferme ? 'true' : null,
+    'aria-selected': typeof e.coche === 'boolean' ? String(e.coche) : null, dataset: { role: e.role, ...(e.mode ? { mode: e.mode } : {}) }, onclick: e.ferme ? null : () => { fermerListe(); return e.choisir(); } },
+  e.signe ?? null,
+  h('span', { class: 'etape-menu-libelle' }, typeof e.coche === 'boolean' && !e.signe ? h('span', { class: `etape-radio${e.coche ? ' coche' : ''}`, 'aria-hidden': 'true' }) : null, e.texte,
     e.marque ? [' ', h('small', { class: 'etape-menu-marque', dataset: { role: e.roleMarque ?? 'marque-proposee' } }, e.marque)] : null),
   e.sousTitre ? h('small', { class: 'etape-menu-sous-titre' }, e.sousTitre) : null);
 }
@@ -83,10 +88,10 @@ export function placerAChoisir(liste, choisir) {
 
 /**
  * Ouvre la liste sous la case. `libelle` : son nom lu à voix haute ; `recherche` : { texte, role } (null : pas de recherche, liste courte) ; `entrees(saisie)` : la liste pour cette saisie
- * (les vides sont retirés) ; `aChoisir()` : vide la case, par l'entrée « À choisir » (null : la case ne peut pas être vidée, pas d'entrée) ; `aucun` : la phrase quand la recherche ne trouve rien ; `pied` : un nœud sous la liste, qui reste pendant la recherche. Fermeture : Échap (le focus revient sur la
+ * (les vides sont retirés) ; `aChoisir()` : vide la case, par l'entrée « À choisir » (null : la case ne peut pas être vidée, pas d'entrée) ; `aucun` : la phrase quand la recherche ne trouve rien ; `tete` : un nœud au-dessus de la liste ; `pied` : un nœud sous la liste, qui reste pendant la recherche. Fermeture : Échap (le focus revient sur la
  * case), un clic ailleurs, un choix. Flèches bas et haut : d'une entrée à l'autre. Rend { relister } (la liste a changé : favoris arrivés après l'ouverture).
  */
-export function ouvrirListe(zone, { libelle, recherche = null, entrees, aChoisir = null, aucun = '', pied = null, classe = '' }) {
+export function ouvrirListe(zone, { libelle, recherche = null, entrees, aChoisir = null, aucun = '', tete = null, pied = null, classe = '' }) {
   fermerListe();
   const champ = recherche ? h('input', { type: 'search', class: 'champ etape-menu-chercher', placeholder: recherche.texte, 'aria-label': recherche.texte, dataset: { role: recherche.role } }) : null;
   const liste = h('div', { class: 'etape-menu-liste', role: 'listbox', 'aria-label': libelle });
@@ -100,7 +105,7 @@ export function ouvrirListe(zone, { libelle, recherche = null, entrees, aChoisir
   };
   champ?.addEventListener('input', relister);
   relister();
-  const menu = h('div', { class: `etape-menu${classe ? ` ${classe}` : ''}`, role: 'dialog', 'aria-label': libelle, dataset: { role: 'menu-case' } }, ...[champ, liste, pied].filter(Boolean));
+  const menu = h('div', { class: `etape-menu${classe ? ` ${classe}` : ''}`, role: 'dialog', 'aria-label': libelle, dataset: { role: 'menu-case' } }, ...[tete, champ, liste, pied].filter(Boolean));
 
   const dehors = (e) => { if (!menu.isConnected || (!menu.contains(e.target) && !zone.contains(e.target))) fermerListe(); };
   const touche = (e) => {
@@ -115,12 +120,13 @@ export function ouvrirListe(zone, { libelle, recherche = null, entrees, aChoisir
     (suivant < 0 ? champ : boutons[suivant]).focus();
   };
   zone.append(menu);
-  zone.querySelector('.etape-case')?.setAttribute('aria-expanded', 'true');
+  const bouton = zone.querySelector('.etape-case, .etoile-ia-bouton');
+  bouton?.setAttribute('aria-expanded', 'true');
   document.addEventListener('pointerdown', dehors, true);
   document.addEventListener('keydown', touche, true);
   ouverte = { zone, fermer: () => {
     menu.remove();
-    zone.querySelector('.etape-case')?.removeAttribute('aria-expanded');
+    bouton?.removeAttribute('aria-expanded');
     document.removeEventListener('pointerdown', dehors, true);
     document.removeEventListener('keydown', touche, true);
   } };

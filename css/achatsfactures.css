@@ -379,6 +379,12 @@ button.etape-rond { cursor: pointer; }
 .tableau.tableau-etape .etape-case-texte { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .tableau.tableau-etape .etape-ou-bon, .tableau.tableau-etape .etape-ligne-case .etape-ou .etape-ou-ligne { display: flex; }
 .tableau.tableau-etape .etape-detail { flex: none; width: 66px; padding-inline: 0; margin-inline-start: auto; justify-content: center; }
+.tableau.tableau-etoiles .etape-ou-facture { display: flex; }
+/* La coche et l'étoile prennent de la place : la colonne « Où » est plus large, le chantier proposé se lit avant d'être validé. */
+.tableau.tableau-etoiles .etape-col-ou { width: 53%; }
+.tableau.tableau-etoiles .etape-col-qte { width: 64px; }
+/* Une étoile par case : la place du bouton « … » est gardée sur chaque rangée, toutes les étoiles sont l'une sous l'autre. */
+.tableau.tableau-etoiles .etape-ou-facture, .tableau.tableau-etoiles .etape-ligne-case .etape-ou .etape-ou-ligne { margin-inline-start: 0; padding-inline-end: calc(66px + var(--esp-2)); }
 .tableau-etape .etape-aide, .tableau-etape .etape-proposition { overflow-wrap: anywhere; }
 /* AF3b, relecture : le menu d'une case déborde du tableau (comme la liste « Famille » des devis) ; titres de colonnes comme le dessin ; le « – ⓘ » à côté du rond. */
 .zone-tableau:has(.etape-menu) { overflow: visible; }

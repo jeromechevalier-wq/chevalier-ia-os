@@ -210,6 +210,9 @@ describe('177 la mémoire des propositions, côté porte', () => {
     const b = base177();
     assert.deepEqual(await servir(b).executer(TITULAIRE, CORPS), { ok: true, lien_id: L });
     assert.deepEqual(b.appels[0], ['regler_mode_choix_ia', [L, 'sans_ia', 'manuel']]);
+    const auto = base177(); // 178 : « automatique » part à la base, qui décide
+    assert.deepEqual(await servir(auto).executer(TITULAIRE, { ...CORPS, mode: 'auto' }), { ok: true, lien_id: L });
+    assert.deepEqual(auto.appels[0], ['regler_mode_choix_ia', [L, 'auto', 'manuel']]);
     for (const [qui, code] of [[ECRAN, 'lien_ia_reserve'], [{ voie: 'n8n' }, null], [{ voie: 'assistant', email: 'titulaire@exemple.fr' }, null]]) {
       const x = base177();
       const e = await refus(servir(x).executer(qui, CORPS));
@@ -225,7 +228,7 @@ describe('177 la mémoire des propositions, côté porte', () => {
     assert.match((await refus(servir(base177({ fonctions: [FONCTION] })).executer(TITULAIRE, CORPS))).message, /pas encore install/);
   });
   test('MC-12 jamais n8n ni l’assistant ; vues lues à l’écran', () => {
-    for (const v of ['v_choix_ia_retenus', 'v_agences_lues_factures']) assert.ok(LECTURES_NAVIGATEUR.includes(v) && LECTURES_INTERDITES_N8N.includes(v) && !LECTURES_ASSISTANT.includes(v), v);
+    for (const v of ['v_choix_ia_retenus', 'v_agences_lues_factures', 'v_liens_ia_facture']) assert.ok(LECTURES_NAVIGATEUR.includes(v) && LECTURES_INTERDITES_N8N.includes(v) && !LECTURES_ASSISTANT.includes(v), v);
     assert.ok(LECTURES_INTERDITES_N8N.includes('choix_ia_verdicts') && !LECTURES_NAVIGATEUR.includes('choix_ia_verdicts'));
     for (const f of ['regler_mode_choix_ia', 'poser_agence_facture_proposee']) assert.ok(RPC_INTERDITES_N8N.includes(f) && !RPC_PERMISES_N8N.includes(f), f);
   });

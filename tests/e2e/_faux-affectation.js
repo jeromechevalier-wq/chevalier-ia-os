@@ -51,7 +51,7 @@ export const AGENCE = (siret) => ({ id: 'ag1', fournisseur_id: null, siret, nom_
 
 /** Faux réseau posé AVANT le chargement. `options` : { vuesAbsentes, vuesEnPanne, endroits, reprises, agences, etatIa }. Pendant le test : `window.__faux.chantiersEnPanne`. */
 export async function poserFauxReseau(page, options = {}) {
-  await page.addInitScript(({ factures, chantiers, lignes, bons, vuesAbsentes, vuesEnPanne, endroits, reprises, agences, chantiersEnPanne, etatIa, reperes, propositions, propositionFacture, comptage, fiches, reglesIa, agencesPosees, agencesLues }) => {
+  await page.addInitScript(({ factures, chantiers, lignes, bons, vuesAbsentes, vuesEnPanne, endroits, reprises, agences, chantiersEnPanne, etatIa, reperes, propositions, propositionFacture, comptage, fiches, reglesIa, agencesPosees, agencesLues, liensIa }) => {
     // Ce qui est posé survit à un rechargement de la page (comme dans la base).
     const garde = JSON.parse(sessionStorage.getItem('af3b-endroits') ?? 'null');
     const faux = { factures, chantiers, lignes, vuesAbsentes, vuesEnPanne, endroits: garde?.endroits ?? endroits ?? [], ordre: garde?.ordre ?? 100, reprises: reprises ?? {}, chantiersEnPanne };
@@ -105,6 +105,15 @@ export async function poserFauxReseau(page, options = {}) {
       if (!ls.length) rangs.push({ facture_id: f.id, rangee: 'toute_la_facture', ligne_id: null, position: null, montant_ht: f.montant_ht, quantite: null, ou: vf.ou, chantier_id: vf.chantier_id, part_quantite: null, part_montant_ht: f.montant_ht, ou_vient_de: vf.vient, ou_ordre: null, partage_a_revoir: false,
         categorie: poses(f.id, 'quoi').find((e) => e.niveau === 'facture' && e.reponse === 'categorie')?.categorie ?? null, categorie_vient_de: poses(f.id, 'quoi').some((e) => e.niveau === 'facture' && e.reponse === 'categorie') ? 'facture' : 'rien', categorie_utile: vf.ou !== 'aucun' });
       return rangs;
+    };
+    // 177 et 178 : un choix sur un texte sans lien crée le lien (le même pour chaque bon qui porte ce texte) ; garder le choix du lien = une validation de plus ; un autre choix = la suite repart.
+    const retenir = (fid, cas, endroit, choix) => {
+      const l = liensIa?.[fid]?.find((x) => x.case_code === cas && x.endroit === endroit);
+      if (!l || l.retenable === false) return;
+      const memes = liensIa[fid].filter((x) => x.case_code === cas && x.texte_lu.toLowerCase() === l.texte_lu.toLowerCase());
+      if (!l.lien_id) { for (const x of memes) Object.assign(x, { lien_id: `lien-${cas}-${endroit}`, choix_id: choix, mode_ia: 'manuel', validations_de_suite: 0 }); return; }
+      const n = l.choix_id === choix ? (l.validations_de_suite ?? 0) + 1 : 0;
+      for (const x of memes) x.validations_de_suite = n;
     };
     const fetchImpl = async (url, init = {}) => {
       const u = new URL(url);
@@ -166,6 +175,15 @@ export async function poserFauxReseau(page, options = {}) {
         const x = propositionFacture[eq(u, 'facture_id')];
         return liste(x ? [{ facture_id: eq(u, 'facture_id'), source: null, raison: null, ...x }] : []);
       }
+      // 178 : les liens des textes lus et leur étoile, seulement avec l'option `liensIa` ({ <facture> : [rangées de v_liens_ia_facture] }) ; sinon la vue est absente (base sans 178 : 404).
+      if (liensIa && u.pathname === '/rest/v1/v_liens_ia_facture') { const id = eq(u, 'facture_id'); return liste((liensIa[id] ?? []).filter((l) => l.case_code === eq(u, 'case_code')).map((l) => ({ facture_id: id, lien_id: null, choix_id: null, mode_ia: null, validations_de_suite: 0, retenable: true, ...l }))); }
+      if (liensIa && u.pathname === '/action/regler_mode_choix_ia') {
+        if (faux.refusEtoile) return rep(faux.refusEtoile, 409);
+        const ls = Object.values(liensIa).flat().filter((l) => l.lien_id === corps.id);
+        if (!ls.length || ls[0].mode_ia !== corps.mode_vu) return rep({ code: 'a_change', message: 'Ce réglage vient de changer : recharge la page.' }, 409);
+        for (const l of ls) { l.mode_ia = corps.mode; if (corps.mode === 'manuel') l.validations_de_suite = 0; }
+        return rep({ ok: true, lien_id: corps.id });
+      }
       if (u.pathname === '/action/affecter_facture' && init.method === 'POST') {
         // A10 : `window.__faux.refuserBons` = numéros de bons dont le geste est refusé (« a changé »), pour l'échec partiel du bouton « Valider les propositions ».
         if ((faux.refuserBons ?? []).includes(corps.bon_numero)) return rep({ code: 'a_change', message: 'Cette facture vient de changer : recharge la page.' }, 409);
@@ -198,6 +216,7 @@ export async function poserFauxReseau(page, options = {}) {
             ecrit = 'comme_au_dessus';
           }
         }
+        if (ecrit === 'chantier') retenir(f.id, 'chantier', corps.niveau === 'bon' ? `bon:${corps.bon_numero}` : corps.niveau, corps.chantier_id);
         faux.ordre += 1;
         const e = { facture_id: f.id, question: 'ou', niveau: corps.niveau, bon_numero: corps.bon_numero ?? null, ligne_id: corps.ligne_id ?? null, ligne_position: corps.ligne_position ?? null, ordre: faux.ordre,
           reponse: ecrit, chantier_id: ecrit === 'chantier' ? corps.chantier_id ?? null : null, parts: ecrit === 'partage' ? corps.parts : null, origine: 'personne', cree_par: 'personne@exemple.test' };
@@ -244,6 +263,7 @@ export async function poserFauxReseau(page, options = {}) {
         const f = faux.factures.find((x) => x.id === corps.facture_id);
         if ((f.etablissement_id ?? null) !== (corps.agence_vue ?? null)) return rep({ code: 'a_change', message: 'Cette facture vient de changer : recharge la page.' }, 409);
         f.etablissement_id = corps.agence_id;
+        retenir(f.id, 'agence', 'facture', corps.agence_id);
         faux.agencePar = { ...faux.agencePar, [f.id]: agencesPosees === true ? 'personne@exemple.test' : agencesPosees };
         return rep({ ok: true, agence_id: corps.agence_id, deja: false });
       }
@@ -260,7 +280,7 @@ export async function poserFauxReseau(page, options = {}) {
       return rep({ message: 'inconnu' }, 404);
     };
     window.__accesBase = { fetchImpl, jeton: 'jeton-fictif', claims: { role: 'authenticated', espace_base: 'espace-essai', ...(agencesPosees ? { email: 'personne@exemple.test' } : {}) } };
-  }, { factures: factures(), chantiers: CHANTIERS, lignes: LIGNES, bons: BONS, vuesAbsentes: false, vuesEnPanne: false, agences: null, chantiersEnPanne: false, etatIa: false, reperes: null, propositions: null, propositionFacture: null, comptage: null, fiches: null, reglesIa: null, agencesPosees: false, agencesLues: null, ...options });
+  }, { factures: factures(), chantiers: CHANTIERS, lignes: LIGNES, bons: BONS, vuesAbsentes: false, vuesEnPanne: false, agences: null, chantiersEnPanne: false, etatIa: false, reperes: null, propositions: null, propositionFacture: null, comptage: null, fiches: null, reglesIa: null, agencesPosees: false, agencesLues: null, liensIa: null, ...options });
   await page.route('**/storage/v1/object/sign/**', (route) => route.fulfill({ status: 200, contentType: 'application/pdf', headers: { 'access-control-allow-origin': '*' }, body: pdfFictif() }));
 }
 

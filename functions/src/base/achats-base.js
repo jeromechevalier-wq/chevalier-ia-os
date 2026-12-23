@@ -806,7 +806,7 @@ const DEFINITIONS = Object.freeze({
     fonction: 'retirer_nom_chantier_lu', personne: true, sansQui: true, rend: 'nom_chantier_lu_id', pasInstalle: MESSAGE_NOMS_CHANTIERS_PAS_INSTALLES,
     cles: Object.freeze({ id: 'uuid' }), args: (d) => ({ p_id: d.id }),
   }),
-  // 177 (23/12/2026) : l'étoile d'un lien « texte lu → choix » (je valide moi-même, sans IA ; « automatique » refusé par la base tant que le moteur n'existe pas). Écran seulement ET
+  // 177 (23/12/2026) : l'étoile d'un lien « texte lu → choix » (automatique, je valide moi-même, sans IA ; « automatique » refusé par une base sans 178). Écran seulement ET
   // compte du titulaire seul (contrôlé ICI avant la base). `mode_vu` : le réglage affiché ; différent en base : a_change.
   regler_mode_choix_ia: Object.freeze({
     fonction: 'regler_mode_choix_ia', personne: true, ecranSeulement: true, messageEcran: MESSAGE_LIEN_IA_RESERVE, sansQui: true, rend: 'lien_id', pasInstalle: MESSAGE_LIENS_IA_PAS_INSTALLES,

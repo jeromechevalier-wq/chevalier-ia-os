@@ -253,12 +253,13 @@ test('MC-13 la table des liens : chantiers et agences, les deux compteurs, l’�
   expect(await section(page).evaluate((s) => [...s.querySelectorAll('table, button')].some((e) => e.getBoundingClientRect().right > s.getBoundingClientRect().right + 1))).toBe(false);
 });
 
-test('MC-14 l’étoile d’un lien : trois réglages, « automatique » grisé ; « sans IA » enregistré pour ce lien seul ; Échap ferme ; un refus est dit', async ({ page }) => {
+test('MC-14 l’étoile d’un lien : trois réglages, « automatique » permis (178) et sa phrase honnête ; « sans IA » enregistré pour ce lien seul ; Échap ferme ; un refus est dit', async ({ page }) => {
   await ouvrir(page, { liens: LIENS });
   await etoile(page, 1).click();
   const cadre = section(page).locator('[data-role="cadre-reglage"]');
   await expect(cadre).toContainText('Quand « Arthur » est lu :');
-  await expect(cadre.locator('input[value="auto"]')).toBeDisabled();
+  await expect(cadre.locator('input[value="auto"]')).toBeEnabled();
+  await expect(cadre.locator('[data-role="choix-reglage"][data-mode="auto"]')).toContainText('d’ici là, l’IA remplit et tu valides avec la coche');
   await expect(cadre.locator('input[value="manuel"]')).toBeChecked();
   await capturer(page, 'MC-14-etoile-ouverte');
   await cadre.locator('input[value="manuel"]').press('Escape');
