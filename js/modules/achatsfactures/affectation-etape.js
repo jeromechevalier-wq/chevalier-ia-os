@@ -23,12 +23,12 @@
 import { h, valeurManquante, iconeInfo, icone } from '../../os/ui.js';
 import { ouManque } from '../achatscommun/donnee-manquante.js';
 import { MOTS_OU, MOTS_ETAPE, MESSAGES_AFFECTATION, CATEGORIES_AFFECTATION, motCategorie, phraseReste, phraseReleves, phraseAVerifier, phraseChoixPlusBas, phraseChoixARevoir, phraseLignesDifferentes, phraseParts, phraseModifierPartage,
-  phraseBandeauPartage, MOTS_PROPOSITION } from './affectation-mots.js';
+  phraseBandeauPartage, MOTS_PROPOSITION, MOTS_LU_FACTURE } from './affectation-mots.js';
 import { endroitsOu, endroitsQuoi, pourcentageCategories, resteACategoriser, etatCaseQuoiFacture, etatCaseQuoiBon, etatCaseQuoiLigne, etatSousRonds, valeurFacture, etatCaseFacture, etatCaseBon, groupesEtape, partsDeLigne, pourcentageChantiers, resteAChoisir, choixPlusBas, choixOrphelins,
   libelleDestination, destinationsFacture, chantiersOuverts, entreesFixes, corpsAffectation, blocageAffectation, lignesDifferentes, cleGroupe, groupeOuvert, etatCaseLigne,
   cibleReste, codeDestination, partsPourLaPorte, propositionsParBon, etatProposition, chantiersDuMenu } from './affectation-logique.js';
 import { fenetrePartage } from './affectation-partage.js';
-import { lusParBon } from './affectation-donnees.js';
+import { lusParBon, luSurLaFacture } from './affectation-donnees.js';
 import { bonsDe, lectureQuiColle, titreBon } from './lignes-facture.js';
 import { euros, BULLES_FACTURE } from './logique.js';
 import { libelleChantier } from './agences.js';
@@ -64,6 +64,7 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
   let lignes = [];
   let propositions = new Map(); // AF5a : numéro de bon → chantier proposé (lu sur le bon)
   let lus = new Map(); // A10 : numéro de bon → { texte, raison } : ce qui a été lu sur le bon (montré en petit gris, jamais comparé ici)
+  let luFacture = null; // 166 : { texte, raison, chantierId } : le chantier lu en tête d'une facture sans bon, proposé sur « Toute la facture »
   let sansIa = false; // A10 : réglage « sans IA » du fournisseur : aucune proposition n'est montrée
   // A10 : le refus du bouton des propositions (en bas de l'étape).
   let erreurValidation = '';
@@ -87,13 +88,13 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
   /** Lit l'affectation de la facture `f` (le reste de la fiche ne l'attend jamais). `silencieux` : garde l'affichage pendant la relecture. */
   async function charger(f, { silencieux = false } = {}) {
     const n = ++numero;
-    if (factureLue !== f.id) { etat = 'chargement'; endroits = []; lignes = []; propositions = new Map(); lus = new Map(); etapeOuverte = null; controlesProposesPour = null; surligne = new Set(); erreurGeste = ''; erreurValidation = ''; detail = new Map(); cacherBandeau(); }
+    if (factureLue !== f.id) { etat = 'chargement'; endroits = []; lignes = []; propositions = new Map(); lus = new Map(); luFacture = null; etapeOuverte = null; controlesProposesPour = null; surligne = new Set(); erreurGeste = ''; erreurValidation = ''; detail = new Map(); cacherBandeau(); }
     else if (!silencieux && etat !== 'ok') etat = 'chargement';
     factureLue = f.id;
     try {
       const r = await donnees().lireAffectation(f.id);
       if (n !== numero) return;
-      if (r.absente) { etat = 'absente'; endroits = []; lignes = []; propositions = new Map(); lus = new Map(); etapeOuverte = null; /* relecture Fable PR 1340 : sans barre, aucune étape ouverte (la carte reste à sa place d'avant) */ } else { etat = 'ok'; endroits = r.endroits; lignes = r.lignes; propositions = propositionsParBon(r.propositions); lus = lusParBon(r.propositions); }
+      if (r.absente) { etat = 'absente'; endroits = []; lignes = []; propositions = new Map(); lus = new Map(); luFacture = null; etapeOuverte = null; /* relecture Fable PR 1340 : sans barre, aucune étape ouverte (la carte reste à sa place d'avant) */ } else { etat = 'ok'; endroits = r.endroits; lignes = r.lignes; propositions = propositionsParBon(r.propositions); lus = lusParBon(r.propositions); luFacture = luSurLaFacture(r.propositionFacture); }
     } catch (e) {
       if (n !== numero) return;
       console.warn('Facture : affectation illisible', e?.code ?? e?.message);
@@ -190,6 +191,19 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
     return h('span', { class: 'etape-sous-case' }, auteur.includes('@') ? etiquetteEtat('personne', { qui: parQui(auteur, moi()) }) : etiquetteEtat('ancien'));
   }
 
+  /** 166 : sous la case « Toute la facture » d'une facture sans bon : le nom lu en tête (toujours montré), « à valider » s'il donne un chantier, ou « ✨ Proposé : … · Reprendre » sous un autre choix. */
+  function mentionFacture(d, proposition, peutPoser) {
+    if (!luFacture || sansIa || reglageIA.etat() === 'chargement') return null;
+    if (proposition?.mode === 'a_valider') {
+      return h('span', { class: 'etape-sous-case' }, etiquetteEtat('a_valider'),
+        h('small', { class: 'aide etape-proposition', dataset: { role: 'proposition-lue' } }, MOTS_LU_FACTURE.propose(luFacture.texte)));
+    }
+    return [h('small', { class: 'aide etape-proposition', dataset: { role: 'lu-sur-la-facture' } }, MOTS_LU_FACTURE.lu(luFacture.texte, luFacture.raison)),
+      proposition ? h('small', { class: 'aide etape-proposition', dataset: { role: 'proposition-rappel' } }, `${MOTS_PROPOSITION.etoile} ${MOTS_PROPOSITION.propose} : ${libelleChantier(proposition.chantier)}`,
+        peutPoser ? [' · ', h('button', { type: 'button', class: 'etape-lien', disabled: enCours !== null, dataset: { action: 'reprendre-proposition' },
+          onclick: () => poser(d, { niveau: 'facture', reponse: 'chantier', chantierId: proposition.chantier.id }) }, MOTS_ETAPE.reprendre)] : null) : null];
+  }
+
   /** A10 (variante B) : le SEUL bouton « Valider » de l'étape, en bas ; seulement s'il y a au moins une proposition à valider et que la personne peut écrire. */
   function boutonValider(d, liste, peut) {
     if (!liste.length || !peut) return erreurValidation ? h('p', { class: 'erreur', role: 'alert', dataset: { role: 'erreur-validation' } }, erreurValidation) : null;
@@ -207,6 +221,8 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
    */
   async function validerPropositions(d, liste) {
     if (enCours !== null || blocageAffectation(d.f) || lecture()) return;
+    // 166 : la proposition de « Toute la facture » (facture sans bon : elle est alors seule) est le même geste que la choisir dans la liste.
+    if (liste[0]?.niveau === 'facture') { await poser(d, { niveau: 'facture', reponse: 'chantier', chantierId: liste[0].chantierId }); return; }
     cacherBandeau();
     enCours = 'propositions'; erreurGeste = ''; erreurValidation = ''; surligne = new Set(); redessiner();
     let faites = 0;
@@ -392,7 +408,7 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
       // AF5a : la proposition « lu sur le bon » en premier ; les chantiers fermés à la fin, barrés, jamais choisissables.
       const tri = chantiersDuMenu(d.chantiers, saisie, propose);
       const sousTitre = (c) => [c.client, c.adresse?.trim()].filter(Boolean).join(' · ') || null;
-      const enTete = tri.propose ? [entree([libelleChantier(tri.propose), ' ', h('small', { class: 'etape-menu-marque', dataset: { role: 'marque-lu-sur-le-bon' } }, MOTS_PROPOSITION.marqueListe)],
+      const enTete = tri.propose ? [entree([libelleChantier(tri.propose), ' ', h('small', { class: 'etape-menu-marque', dataset: { role: niveau === 'facture' ? 'marque-lu-sur-la-facture' : 'marque-lu-sur-le-bon' } }, niveau === 'facture' ? MOTS_LU_FACTURE.marqueListe : MOTS_PROPOSITION.marqueListe)],
         { reponse: 'chantier', chantierId: tri.propose.id }, 'entree-proposee', sousTitre(tri.propose))] : [];
       const fermes = tri.fermes.map((c) => h('button', { type: 'button', role: 'option', class: 'etape-menu-entree etape-menu-ferme', disabled: true, 'aria-disabled': 'true', dataset: { role: 'entree-fermee' } },
         h('span', { class: 'etape-menu-libelle' }, h('s', {}, libelleChantier(c)), ' ', h('small', {}, MOTS_PROPOSITION.ferme))));
@@ -641,12 +657,16 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
     let nbBons = 0;
     // Toute la facture.
     const plusBas = choixPlusBas(endroits);
-    const caseFacture = caseOu(d, { cle: 'facture', niveau: 'facture', etatCase: etatCaseFacture(vF), bloque });
+    // 166 : facture sans bon, chantier lu en tête : la même proposition que sur un bon (mêmes conditions : réglage lu, pas « sans IA »).
+    const proposeFacture = sansIa || reglageIA.etat() === 'chargement' ? null : luFacture?.chantierId ?? null;
+    const propositionFacture = etatProposition(proposeFacture, etatCaseFacture(vF), d.chantiers);
+    if (propositionFacture?.mode === 'a_valider') aValider.push({ niveau: 'facture', chantierId: propositionFacture.chantier.id, chantier: propositionFacture.chantier });
+    const caseFacture = caseOu(d, { cle: 'facture', niveau: 'facture', etatCase: etatCaseFacture(vF), bloque, proposition: propositionFacture, propose: proposeFacture });
     const rangFacture = h('tr', { class: `etape-rang-facture${surligne.has('facture') ? ' etape-surligne' : ''}`, dataset: { etapeCle: 'facture', role: 'toute-la-facture' } },
       h('th', { scope: 'row', colspan: '3' }, h('span', { class: 'etape-titre-facture' }, MOTS_ETAPE.toute),
         plusBas.length ? [' ', h('button', { type: 'button', class: 'etape-plus-bas', dataset: { action: 'choix-plus-bas', role: 'choix-plus-bas' }, onclick: () => montrer(plusBas) }, phraseChoixPlusBas(plusBas.length))] : null,
         h('small', { class: 'aide etape-aide' }, MOTS_ETAPE.aideToute)),
-      h('td', { class: 'etape-ou' }, caseFacture, mentionReprise(d, 'reprise-chantier')));
+      h('td', { class: 'etape-ou' }, caseFacture, mentionFacture(d, propositionFacture, !bloque && !lecture()), mentionReprise(d, 'reprise-chantier')));
     const corps = [rangFacture];
     if (Array.isArray(toutes) && toutes.length) {
       for (const g of groupesDe(d)) {

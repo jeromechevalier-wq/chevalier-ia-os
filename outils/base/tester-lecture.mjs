@@ -977,6 +977,84 @@ try {
     } finally { espace = 'esp-a'; }
   });
 
+  // ————— 23/12/2026 : les scans de TOUS les fournisseurs, facture décidée comprise, puis leurs cadres (cadres-scans-lot.js). IA, OCR, PDF et lectures inventés ; vraies requêtes, vrais rôles.
+  await verifier('tous les scans devant la vraie base : facture décidée relue sans consigne de fournisseur, en-tête corrigé jamais envoyé à l\'IA, puis cadres (essai, pour de bon, défaire), coûts comptés', async () => {
+    remettre(); espace = 'esp-j';
+    try {
+      const module = async (f) => import(pathToFileURL(path.join(RACINE_DEPOT, 'functions/src/base', f)));
+      const rf = await module('relecture-facture.js'); const lot = await module('relecture-scan-lot.js'); const cs = await module('cadres-scans-lot.js'); const refaire = await module('factures-reperes-refaire.js');
+      const { lireFacture } = await module('lecture-factures/moteur.js'); const { MOTIF_ECO } = await module('lecture-factures/eco-contribution.js'); const { SQL_REPERES_LOT } = await module('factures-reperes-lot.js');
+      const acces = pb.creerAccesBase({ ouvrirConnexion: ouvrir }); const config = await configuration(); const qui = 'lea@exemple.test';
+      const personne = "select set_config('app.espace_id', 'esp-j', false), set_config('app.utilisateur', 'lea@exemple.test', false), set_config('app.par_ou', 'ecran', false);";
+      const contexte = "select set_config('app.espace_id', 'esp-j', false), set_config('app.utilisateur', 'n8n', false), set_config('app.par_ou', 'n8n', false);";
+      const AUTRE = '123456782';   // aucun fournisseur à consigne
+      const scan = (numero) => {
+        const chemin = `ancien/${randomUUID()}.pdf`;
+        fichiers.set(`reserve-essai/factures/${chemin}`, Buffer.from(pdf({ texte: '' })));
+        const f = admin(`${contexte} set role robot_reflets; insert into public.factures_scans (source_nom, source_ref, email_message_id, fichier_path, fournisseur, numero, date_facture, montant_ht, montant_tva, montant_ttc, extraction)
+          values ('courriel', '${chemin}', '<${numero}@exemple.test>', '${chemin}', 'Fournisseur Autre', '${numero}', '2026-06-30', 100, 20, 120, '{"lecture": "ia", "fournisseur": {"siren": "${AUTRE}"}}') returning facture_id;`);
+        admin(`${contexte} set role robot_reflets; select public.remplacer_lignes_facture('${f}', '[{"designation": "PRODUIT INVENTE 1", "reference_fournisseur": "REF-1", "montant_ht": 60, "taux_tva": 20}, {"designation": "PRODUIT INVENTE 2", "reference_fournisseur": "REF-2", "montant_ht": 40, "taux_tva": 20}]'::jsonb, 'n8n');`);
+        return f;
+      };
+      const L = (n, q, p) => ({ designation: `PRODUIT INVENTE ${n}`, reference: `REF-${n}`, quantite: q, unite: 'U', prix_unitaire_ht: p, total_ht: q * p, taux_tva: 20 });
+      const lu = (numero) => ({ fournisseur: 'Fournisseur Autre', siret: `${AUTRE}00011`, siren: AUTRE, numero, date: '2026-06-30', total_ht: 100, total_tva: 20, total_ttc: 120, destinataire: { nom: 'Client Exemple', siren: '999999999' }, lignes: [L(1, 2, 30), L(2, 4, 10)] });
+      let vus = 0;
+      const relire = (f, mode, reponse, empreinte = null) => rf.relireParCode({ lireFacture, acces, robot: lot.ROBOT_SCANS, routine: { voie: 'routine', utilisateur: 'robot:routine' }, config, factureId: f, qui, parOu: 'lot', stockage, versionRegles: 'abcdef012345',
+        espace: { siren: '999999999', siret: null, noms: ['Client Exemple'] }, ecrire: mode === 'pour_de_bon', ia: lot.iaPourScan({ mode, modele: 'essai/un', modeleSecours: 'essai/deux', empreinteAttendue: empreinte, tousFournisseurs: true,
+          client: { async completer({ modele }) { vus += 1; return { texte: JSON.stringify(reponse), cout_dollars: 0.01, jetons_entree: 10, jetons_sortie: 5, id: `gen-tous-${randomUUID()}`, modele }; } } }) });
+      const unNombre = (voie, sql, v, c) => acces.dansTransaction(config, voie, true, async (cx) => (await cx.interroger(sql, v)).rows[0][c]);
+      const liste = (voie, sql, v) => acces.dansTransaction(config, voie, true, async (cx) => (await cx.interroger(sql, v)).rows.map((x) => x.id));
+
+      // Une facture DÉCIDÉE (agence choisie).
+      const f = scan('700000101');
+      admin(`${personne} do $$ declare a record; begin select * into a from public.creer_agence_et_fournisseur('${AUTRE}00011', null, 'Fournisseur Autre', 'Agence Autre', 'Ville Autre', 'lea@exemple.test') x;
+        perform public.decider_facture('${f}', 'accepter', a.agence_id, null, null, null, 'lea@exemple.test'); end $$; select 1`);
+      const statut = () => admin(`select set_config('app.espace_id', 'esp-j', false); select public.statut_de_facture('${f}')`);
+      assert.equal(statut(), 'acceptee');
+      assert.ok((await liste(lot.ROBOT_SCANS, lot.SQL_SCANS_CANDIDATS, [])).includes(f), 'choisie par la sélection');
+      const essai = await relire(f, 'essai', lu('700000101'));
+      assert.deepEqual([essai.resultat, essai.ecrit, vus], ['lignes_remplacees', false, 1], JSON.stringify(essai));
+      const bon = await relire(f, 'pour_de_bon', lu('700000101'), essai.empreinte);
+      assert.deepEqual([bon.resultat, bon.ecrit, statut()], ['lignes_remplacees', true, 'acceptee'], JSON.stringify(bon));
+      assert.equal(admin(`select set_config('app.espace_id', 'esp-j', false); select string_agg(concat_ws('/', position, quantite::float8, prix_unitaire_ht::float8, montant_ht::float8), ' ' order by position) from public.lignes_facture where facture_id = '${f}'`), '1/2/30/60 2/4/10/40');
+      assert.deepEqual([(await relire(f, 'pour_de_bon', null, essai.empreinte)).sans_appel, vus], ['deja_relue', 2]);
+      // Un en-tête corrigé par une personne : aucun appel.
+      const g = scan('700000102');
+      admin(`${personne} set role porte; select public.corriger_champ('${g}', 'montant_tva', '19', 'erreur_de_lecture', 'lea@exemple.test')`);
+      assert.deepEqual([(await relire(g, 'essai', null)).sans_appel, vus], ['touchee_par_une_personne', 2]);
+
+      // Les cadres de la facture décidée : la ligne 1 en a déjà un, la ligne 2 non.
+      admin(`select set_config('app.espace_id', 'esp-j', false), set_config('app.utilisateur', 'robot:lecture', false), set_config('app.par_ou', 'robot:lecture', false); set role robot_lecture;
+        select public.factures_noter_reperes('${f}', '[{"nature": "ligne", "position": 1, "page": 1, "x": 0.1, "y": 0.7, "largeur": 0.8, "hauteur": 0.02}]'::jsonb, false)`);
+      assert.deepEqual([(await relire(scan('700000103'), 'compter', null)).relisible, vus], [true, 2]);
+      const aFaire = () => liste(refaire.ROBOT_REFAIRE, cs.SQL_A_ENCADRER, [MOTIF_ECO]);
+      assert.ok((await aFaire()).includes(f), 'encadrée en partie : à faire');
+      const mot = (t, x, y) => ({ t, cadre: { x, y, l: 0.1, h: 0.015 } });
+      const ocr = async () => [[[mot('60,00', 0.8, 0.7)], [mot('40,00', 0.8, 0.254)]]];
+      const client = { n: 0, async completer() { this.n += 1; return { texte: JSON.stringify({ rangees: [{ page: 1, box_2d: [250, 100, 270, 900], cellules: ['REF-2', '40,00'] }] }), cout_dollars: 0.02, jetons_entree: 1, jetons_sortie: 1, id: `gen-cadres-${randomUUID()}`, modele: 'essai/vision' }; } };
+      const depense = () => unNombre(refaire.ROBOT_REFAIRE, cs.SQL_DEPENSE_CADRES, [cs.COUT_PRUDENT_EUR], 'total');
+      const avant = Number(await depense());
+      const lancer = (mode, essais = new Map(), plus = {}) => { const id = mode === 'pour_de_bon' ? refaire.nouveauLot('script') : null; return cs.encadrerScansLot({ ids: [f], mode, plafondEur: 10, essais, lot: id, depense, encadrer: ({ factureId, permis, essai: e }) => cs.encadrerScan({ acces, config, stockage, factureId, mode, qui, lot: id, client, permis, essai: e,
+        source: 'essai - achats', lireOCR: ocr, trier: async () => ({ genre: 'pdf_scanne', tri: { pages: 1 } }), ...plus }) }); };
+      const actifs = () => admin(`select string_agg(r.nature || l.position || ':' || r.y::float8, ' ' order by l.position) from public.factures_reperes r join public.lignes_facture_lues l on l.id = r.ligne_id where r.facture_id = '${f}' and r.archive_le is null`);
+      const e1 = await lancer('essai');
+      assert.deepEqual([e1.arret, e1.lignes[0].lecture, e1.lignes[0].sans_cadre, client.n, actifs()], ['fin', 'essai', 0, 1, 'ligne1:0.7'], JSON.stringify(e1));
+      assert.ok(Number(await depense()) > avant, 'le coût de l\'essai est compté');
+      const b1 = await lancer('pour_de_bon', cs.lireEssaiCadres(JSON.stringify(e1)).essais);
+      assert.deepEqual([b1.lignes[0].lecture, client.n, b1.lignes[0].archives_ids, actifs()], ['rangee', 1, [], 'ligne1:0.7 ligne2:0.25'], JSON.stringify(b1));
+      assert.ok(!(await aFaire()).includes(f), 'toutes les lignes ont leur cadre : plus à faire');
+      const defaite = await refaire.defaireCadresFacture({ acces, config, factureId: f, poses: b1.lignes[0].poses, archivesIds: [], ecrire: true, qui, parOu: 'script', lot: refaire.nouveauLot('script'), lotDefait: b1.lot });
+      assert.deepEqual([defaite.lecture, actifs()], ['defaite', 'ligne1:0.7']);
+      // Effacer un ancien essai de l'écran : la vraie requête, sous la vraie voie, puis les cadres (aucun essai dans cet espace : rien à faire, sans erreur).
+      assert.equal((await cs.effacerEssaiEcran({ acces, config, ecrire: true, qui, lot: refaire.nouveauLot('script') })).arret, 'vide');
+      // Coût inconnu : compté au prix prudent. L'estimation de l'écran : une requête que la base accepte.
+      const d0 = Number(await depense());
+      await cs.noterCoutCadres({ acces, config, factureId: f, nbLignes: 2, source: 'essai - achats' });
+      assert.equal(Math.round((Number(await depense()) - d0) * 1e6) / 1e6, cs.COUT_PRUDENT_EUR);
+      assert.equal(typeof (await unNombre({ voie: 'navigateur', utilisateur: qui }, SQL_REPERES_LOT.cout_connu, [], 'total')), 'number');
+    } finally { espace = 'esp-a'; }
+  });
+
   await verifier('A.5 base sans le repère : la lecture écrit ses coûts SANS lien, comme avant ; 105 rejouée : la lecture suivante est liée', async () => {
     remettre(); espace = 'esp-n';
     try {

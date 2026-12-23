@@ -87,6 +87,8 @@ export function messageNonRetrouves(manquantes, lignes, genres) {
   const surtout = (genres ?? []).filter((g) => g && Number(g.manquantes) > 0).sort((a, b) => Number(b.manquantes) - Number(a.manquantes) || String(a.genre).localeCompare(String(b.genre))).slice(0, 2).map((g) => NOMS_GENRES[g.genre] ?? g.genre);
   return `Arrêté : ${tauxEnClair(manquantes, lignes)} des lignes sans repère${surtout.length ? ` (surtout : ${surtout.join(', ')})` : ''}, plus que les ${Math.round(NON_RETROUVES_MAX * 100)} % permis. Je ne reprends rien tout seul. Rien n'est perdu, rien n'est effacé.`;
 }
+/** Depuis quand un appel payant pose des RANGÉES (ocr.js) : avant, une autre consigne, d'un autre prix (23/12/2026). */
+export const METHODE_ACTUELLE_DEPUIS = '2026-12-22T15:44:56+01:00';
 const FINALES = Object.freeze(['trouves', 'aucun_cadre', 'ia_sans_cadre', 'sans_pdf', 'illisible', 'image_non_lue', 'abandon']);
 const LISTE_FINALES_SQL = FINALES.map((f) => `'${f}'`).join(', ');
 
@@ -116,7 +118,8 @@ const SQL = Object.freeze({
   sans_cadre: "select count(*)::int as n from public.factures_reperes_passages where issue in ('aucun_cadre', 'ia_sans_cadre')",
   images_suite: "select count(*)::int as n from public.factures_reperes_passages where lot = $1::uuid and issue <> 'annule' and genre in ('image', 'pdf_scanne')",
   utilises_aujourdhui: "select count(*)::int as n from public.factures_reperes_passages where appel_le >= date_trunc('day', now() at time zone 'Europe/Paris') at time zone 'Europe/Paris'",
-  cout_connu: 'select coalesce(sum(cout_eur), 0)::float8 as total, avg(cout_eur)::float8 as moyenne from public.factures_reperes_passages where cout_eur is not null',
+  // Le total compte tout ; la moyenne (l'estimation) seulement les appels de la méthode d'aujourd'hui : l'ancienne méthode coûtait un autre prix.
+  cout_connu: `select coalesce(sum(cout_eur), 0)::float8 as total, (avg(cout_eur) filter (where appel_le >= '${METHODE_ACTUELLE_DEPUIS}'::timestamptz))::float8 as moyenne from public.factures_reperes_passages where cout_eur is not null`,
   // C5a (relecture) : sous le verrou du jour, le plafond d'argent de l'espace se recontrôle avant chaque appel : coût connu, coût max d'un passage, appels en cours (tous lots).
   cout_reservation: "select coalesce(sum(cout_eur) filter (where cout_eur is not null), 0)::float8 as total, max(cout_eur)::float8 as maximum, "
     + "(count(*) filter (where issue = 'en_cours' and appel_le >= now() - interval '4 minutes'))::int as en_cours from public.factures_reperes_passages",
