@@ -1,11 +1,11 @@
--- 182 : UN TEXTE QUI DÉSIGNE UNE PERSONNE N'EST NI RETENU NI PROPOSÉ COMME CHANTIER. Données INVENTÉES seulement, exemples à 100 €. Critères PP-1 à PP-7.
--- Le fichier montre d'abord le défaut (182 retirée par son retour arrière), puis le même cas avec 182.
+-- 183 : UN TEXTE QUI DÉSIGNE UNE PERSONNE N'EST NI RETENU NI PROPOSÉ COMME CHANTIER. Données INVENTÉES seulement, exemples à 100 €. Critères PP-1 à PP-7.
+-- Le fichier montre d'abord le défaut (183 retirée par son retour arrière), puis le même cas avec 183.
 \ir aides.inc
 set lock_timeout = '20s';
 set statement_timeout = '180s';
 reset role;
 select pg_temp.entrer('espace-a', 'migration');
-\ir ../scripts/182-revenir.sql
+\ir ../scripts/183-revenir.sql
 \ir aides.inc
 
 create or replace function pg_temp.devant(p_espace text, p_qui text, p_par_ou text default 'ecran') returns void language plpgsql as $$
@@ -13,11 +13,11 @@ begin
   perform pg_temp.entrer(p_espace, p_qui);
   perform set_config('app.par_ou', coalesce(p_par_ou, ''), false);
 end $$;
-create temp table p182 (nom text primary key, id uuid);
-grant select, insert, update on p182 to public;
-create or replace function pg_temp.id(p text) returns uuid language sql as $$ select id from p182 where nom = current_setting('app.espace_id') || '/' || p $$;
+create temp table p183 (nom text primary key, id uuid);
+grant select, insert, update on p183 to public;
+create or replace function pg_temp.id(p text) returns uuid language sql as $$ select id from p183 where nom = current_setting('app.espace_id') || '/' || p $$;
 create or replace function pg_temp.garder(p text, v uuid) returns uuid language sql as $$
-  insert into p182 values (current_setting('app.espace_id') || '/' || p, v) on conflict (nom) do update set id = excluded.id returning id
+  insert into p183 values (current_setting('app.espace_id') || '/' || p, v) on conflict (nom) do update set id = excluded.id returning id
 $$;
 create or replace function pg_temp.siret(p_siren text) returns text language plpgsql as $$
 declare i int; v text;
@@ -64,7 +64,7 @@ create or replace function pg_temp.aff(p_f uuid, p_niveau text, p_bon text, p_re
 $$;
 -- prop(facture, bon) : « source:chantier » (le chantier par son nom de test) ou « -:raison ».
 create or replace function pg_temp.prop(p_f uuid, p_bon text) returns text language sql as $$
-  select coalesce(v.source, '-') || ':' || coalesce((select split_part(p.nom, '/', 2) from p182 p where p.id = v.chantier_propose_id), v.raison)
+  select coalesce(v.source, '-') || ':' || coalesce((select split_part(p.nom, '/', 2) from p183 p where p.id = v.chantier_propose_id), v.raison)
     from public.v_chantiers_lus_bons v where v.facture_id = p_f and v.bon_numero = p_bon
 $$;
 create or replace function pg_temp.n() returns integer language sql as $$ select count(*)::integer from public.noms_chantiers_lus $$;
@@ -86,12 +86,12 @@ begin
 end $$;
 -- propf(facture) : la proposition sur « Toute la facture », comme prop pour un bon ; vide : la facture n'est pas dans la vue.
 create or replace function pg_temp.propf(p_f uuid) returns text language sql as $$
-  select coalesce(v.source, '-') || ':' || coalesce((select split_part(p.nom, '/', 2) from p182 p where p.id = v.chantier_propose_id), v.raison)
+  select coalesce(v.source, '-') || ':' || coalesce((select split_part(p.nom, '/', 2) from p183 p where p.id = v.chantier_propose_id), v.raison)
     from public.v_chantiers_lus_factures v where v.facture_id = p_f
 $$;
 -- ret(texte) : les écritures en vigueur de ce nom, « fournisseur>chantier ».
 create or replace function pg_temp.ret(p_texte text) returns text language sql as $$
-  select string_agg((select split_part(p.nom, '/', 2) from p182 p where p.id = n.fournisseur_id) || '>' || (select split_part(p.nom, '/', 2) from p182 p where p.id = n.chantier_id), ' ' order by n.cree_le, n.id)
+  select string_agg((select split_part(p.nom, '/', 2) from p183 p where p.id = n.fournisseur_id) || '>' || (select split_part(p.nom, '/', 2) from p183 p where p.id = n.chantier_id), ' ' order by n.cree_le, n.id)
     from public.noms_chantiers_lus n where n.cle = public.norme_nom_chantier(p_texte) and n.archive_le is null
 $$;
 do $$ declare f record; begin
@@ -105,25 +105,25 @@ set role porte;
 select pg_temp.devant('espace-a', 'alice@exemple.test');
 select pg_temp.garder('FA', (select y.entreprise_id from public.creer_agence_et_fournisseur(pg_temp.siret(pg_temp.s('A')), null, 'Fournisseur A', 'Agence A', 'Ville', 'alice@exemple.test') y));
 select pg_temp.garder('X', public.creer_chantier('Villa des Pins', null, 'Client', 'Adresse', 1000, 'en_cours', null, null, 'alice@exemple.test'));
-select pg_temp.garder('Y', public.creer_chantier('Essai182 Y', null, 'Client', 'Adresse', 1000, 'en_cours', null, null, 'alice@exemple.test'));
+select pg_temp.garder('Y', public.creer_chantier('Essai183 Y', null, 'Client', 'Adresse', 1000, 'en_cours', null, null, 'alice@exemple.test'));
 
--- ------------------------------------------------------------------ PP-1 : LE DÉFAUT, sans 182 : la personne est retenue comme un chantier, puis proposée
+-- ------------------------------------------------------------------ PP-1 : LE DÉFAUT, sans 183 : la personne est retenue comme un chantier, puis proposée
 select pg_temp.aff(pg_temp.fa('P1', 'A', array['PRIS PAR ARTHUR']), 'bon', 'BL-1', 'chantier', pg_temp.id('X'));
-select pg_temp.egal(pg_temp.ret('PRIS PAR ARTHUR'), 'FA>X', 'PP-1 : sans 182, retenu');
-select pg_temp.egal(pg_temp.prop(pg_temp.fa('P2', 'A', array['pris par Arthur']), 'BL-1'), 'ecriture:X', 'PP-1 : sans 182, proposé au bon suivant');
-create temp table avant182 as select to_jsonb(n) as l from public.noms_chantiers_lus n;
-grant select on avant182 to public;
+select pg_temp.egal(pg_temp.ret('PRIS PAR ARTHUR'), 'FA>X', 'PP-1 : sans 183, retenu');
+select pg_temp.egal(pg_temp.prop(pg_temp.fa('P2', 'A', array['pris par Arthur']), 'BL-1'), 'ecriture:X', 'PP-1 : sans 183, proposé au bon suivant');
+create temp table avant183 as select to_jsonb(n) as l from public.noms_chantiers_lus n;
+grant select on avant183 to public;
 
 reset role;
 select pg_temp.entrer('espace-a', 'migration');
-\ir ../migrations/182_nom_chantier_pas_une_personne.sql
-\ir ../migrations/182_nom_chantier_pas_une_personne.sql
+\ir ../migrations/183_nom_chantier_pas_une_personne.sql
+\ir ../migrations/183_nom_chantier_pas_une_personne.sql
 set role porte;
 select pg_temp.devant('espace-a', 'alice@exemple.test');
 
 -- ------------------------------------------------------------------ PP-2 : ce qui était appris reste, mais ne propose plus rien
 select pg_temp.egal(pg_temp.prop(pg_temp.id('P2'), 'BL-1'), '-:depot', 'PP-2 : plus proposé (« pas un chantier » à l''écran)');
-select pg_temp.egal((select count(*)::int from avant182 a join public.noms_chantiers_lus n on to_jsonb(n) = a.l), 1, 'PP-2 : la ligne apprise n''est ni effacée, ni archivée, ni changée');
+select pg_temp.egal((select count(*)::int from avant183 a join public.noms_chantiers_lus n on to_jsonb(n) = a.l), 1, 'PP-2 : la ligne apprise n''est ni effacée, ni archivée, ni changée');
 
 -- ------------------------------------------------------------------ PP-3 : les textes reconnus, et ceux qui restent des noms de chantiers
 do $$
@@ -166,10 +166,10 @@ begin
 end $$;
 reset role;
 select pg_temp.entrer('espace-a', 'migration');
-\ir ../scripts/182-revenir.sql
-\ir ../scripts/182-revenir.sql
+\ir ../scripts/183-revenir.sql
+\ir ../scripts/183-revenir.sql
 set role porte;
 select pg_temp.devant('espace-a', 'alice@exemple.test');
-select pg_temp.egal(pg_temp.prop(pg_temp.id('P2'), 'BL-1'), 'ecriture:X', 'PP-7 : retour arrière : comme avant 182');
+select pg_temp.egal(pg_temp.prop(pg_temp.id('P2'), 'BL-1'), 'ecriture:X', 'PP-7 : retour arrière : comme avant 183');
 reset role;
 select pg_temp.entrer('espace-a', 'alice@exemple.test');

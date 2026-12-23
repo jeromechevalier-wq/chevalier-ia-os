@@ -1,4 +1,4 @@
--- 182 : UN TEXTE QUI DÉSIGNE UNE PERSONNE N'EST PAS UN NOM DE CHANTIER (23/12/2026 ; suite de 136, 158, 166 et 177).
+-- 183 : UN TEXTE QUI DÉSIGNE UNE PERSONNE N'EST PAS UN NOM DE CHANTIER (23/12/2026 ; suite de 136, 158, 166 et 177).
 -- PAS ENCORE INSTALLÉE. À installer APRÈS 136 (garde en tête) ; marche avec ou sans 158, 166 et 177, avant ou après 178 et 180. Sauvegarde, répétition à blanc, UNE transaction
 -- (psql -X -1 -v ON_ERROR_STOP=1, set local lock_timeout = '5s'), comptage avant et après (nombre de lignes de noms_chantiers_lus inchangé). Rejouable.
 -- Modifie des données existantes : NON. Aucune table, colonne ni ligne touchée. Aucune fonction « security definer ».
@@ -12,10 +12,10 @@
 --   - Un texte qui porte aussi un chantier (« PRIS PAR LUC CHANTIER VILLA DES PINS ») est écarté en entier : rien n'est découpé ni deviné. Le choix d'une personne marche comme avant.
 -- LIMITE : un nom de personne SEUL (« LUC ») ne se distingue pas d'un nom de chantier : il est encore retenu.
 --
--- EN-TÊTE DE MISE EN SERVICE : (1) APRÈS TOUT REJEU DE 136 (donc aussi de 007) : REJOUER 182. (2) Retour arrière : scripts/182-revenir.sql, AVANT celui de 136.
+-- EN-TÊTE DE MISE EN SERVICE : (1) APRÈS TOUT REJEU DE 136 (donc aussi de 007) : REJOUER 183. (2) Retour arrière : scripts/183-revenir.sql, AVANT celui de 136.
 
 do $$ begin
-  if to_regprocedure('public.nom_chantier_est_depot(text)') is null then raise exception '182 demande la migration 136'; end if;
+  if to_regprocedure('public.nom_chantier_est_depot(text)') is null then raise exception '183 demande la migration 136'; end if;
 end $$;
 
 -- La clé (norme_nom_chantier : sans casse, accents ni ponctuation) contient « pris par », « ramené par » ou « commande de », où que ce soit, en mots entiers. « pris pa » et « pris apr » : fautes de frappe.
