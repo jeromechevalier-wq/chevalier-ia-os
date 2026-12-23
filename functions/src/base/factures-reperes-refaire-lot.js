@@ -178,9 +178,9 @@ export function ligneTerminal(id, r) {
  * Le rapport d'un lancement (fichier HORS du dépôt) : JSON, une ligne par facture (identifiants, mots, nombres), puis les TOTAUX en dernier.
  * Il sert aussi d'« essai » pour un lancement qui déplace ou retire (lireRapportEssai).
  */
-export function texteRapport({ quoi = 'cadres refaits', essai, niveau, portee, lignes, totaux, arret, reprendre_a = null, lot = null, lot_defait = null, code = null },
+export function texteRapport({ quoi = 'cadres refaits', essai, niveau, lignes_seulement = false, portee, lignes, totaux, arret, reprendre_a = null, lot = null, lot_defait = null, code = null },
   { le = new Date().toISOString() } = {}) {
-  const sortie = { quoi, essai: essai === true, niveau, portee: portee?.genre ?? null, lot, ...(lot_defait ? { lot_defait } : {}), le, arret, ...(reprendre_a ? { reprendre_a } : {}), ...(code ? { code } : {}), lignes, totaux };
+  const sortie = { quoi, essai: essai === true, niveau, ...(lignes_seulement ? { lignes_seulement: true } : {}), portee: portee?.genre ?? null, lot, ...(lot_defait ? { lot_defait } : {}), le, arret, ...(reprendre_a ? { reprendre_a } : {}), ...(code ? { code } : {}), lignes, totaux };
   return `${JSON.stringify(sortie, null, 1)}\n`;
 }
 
