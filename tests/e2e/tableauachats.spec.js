@@ -1756,7 +1756,7 @@ test('TB-1 allumé : « Contrôles à passer », « Passées avec un point acqui
   const p = panneau(page, 'pilotage');
   for (const titre of ['Délai avant contrôles passés', 'Passées avec un point acquitté', 'Factures rejetées par mois', 'Factures par mois et par état']) await expect(p.getByRole('heading', { name: titre })).toHaveCount(1);
   await expect(carteTitree(page, 'pilotage', 'Passées avec un point acquitté')).toContainText('1facture de ce mois'); // deux points, UNE facture
-  await expect(carteTitree(page, 'pilotage', 'Délai avant contrôles passés')).toContainText(/\d jours?1 facture, sur 90 jours/); // celle passée toute seule n'est pas comptée
+  await expect(carteTitree(page, 'pilotage', 'Délai avant contrôles passés')).toContainText(/\d jours?1 facture, sur les 90 derniers jours/); // celle passée toute seule n'est pas comptée
   expect(await p.textContent()).not.toMatch(MOTS);
   await capturerSansValidation(page, 'TB-1-pilotage');
   await aller(page, 'dirigeant');

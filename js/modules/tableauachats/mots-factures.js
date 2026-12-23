@@ -38,7 +38,7 @@ export const MOTS_SANS_VALIDATION = Object.freeze({
   achatsParMois: 'Achats par mois', aideAchatsParMois: 'Douze mois glissants, factures dont les contrôles sont passés, hors taxes (les avoirs comptent en négatif).',
   colonneAccepte: 'Contrôles passés',
   delai: 'Délai avant contrôles passés', aideDelai: 'Délai médian entre l’arrivée d’une facture et « Contrôles passés », sur les 90 derniers jours. Seulement les factures où une personne est intervenue.',
-  sousDelai: (n) => `${n} ${s(n, 'facture', 'factures')}, sur 90 jours`, aucunDelai: 'Aucune facture passée par une personne sur les 90 derniers jours.',
+  sousDelai: (n) => `${n} ${s(n, 'facture', 'factures')}, sur les 90 derniers jours`, aucunDelai: 'Aucune facture passée par une personne sur les 90 derniers jours.',
   aideSansChantier: 'Montant des factures non rejetées qui n’ont aucun chantier : elles ne comptent dans aucun budget. Toutes les périodes : la Période ne s’applique pas ici (le filtre Chantier, lui, oui).',
   alerte: 'Passées avec un point acquitté', aideAlerte: 'Factures dont les contrôles sont passés ce mois-ci avec au moins un point acquitté (« j’ai vu, c’est bon »). On compte les factures, pas les points.',
   sousAlerte: (n) => s(n, 'facture de ce mois', 'factures de ce mois'),
