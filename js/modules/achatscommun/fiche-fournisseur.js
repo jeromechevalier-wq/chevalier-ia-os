@@ -27,9 +27,6 @@ import { creerCadreNegociation, libelleDepense, BULLE_AUCUN_CONTACT } from './ne
 import { periodeAchats } from './periode.js';
 import { creerBlocFactures } from './factures-fournisseur-bloc.js';
 import { creerBlocRepliable } from '../../os/bloc-repliable.js';
-import { creerReglageIA } from '../regles/etoile.js';
-import { creerDonneesRegles } from '../regles/donnees.js';
-import { TEXTES_ETOILE } from '../regles/textes.js';
 import { compteLecteur } from './compte-lecteur.js';
 import { adresseFournisseur } from './onglet-fournisseur-liens.js';
 import { naviguer } from '../../os/router.js';
@@ -79,25 +76,8 @@ export const bulleLigneFiche = (fo, cle) => {
 export const ECRAN_FICHE = 'fiche-fournisseur';
 
 /** Renvoie { elements(fo) } : les éléments de la fiche du fournisseur `fo`, à poser dans `racine()`. */
-export function creerFicheFournisseur({ donnees, rechargerFournisseurs, dessiner, surEcriture = () => {}, vivant = () => true, lireModeEmploi = () => null, racine, ouvrirFacture = (fo, f) => naviguer(adresseFournisseur(fo.id, f.id)),
-  donneesRegles = null }) {
-  // A10 (22/12/2026, dessin 09 du moteur de règles) : l'encart « Réglages de l'IA », juste sous « Détails » : une ligne par case réglable (ce lot : « Chantier » seulement ;
-  // ni agence ni BL tant que l'IA n'y propose rien), l'étoile, le réglage en mots et « Modifier » (le même cadre que l'étape « Chantiers » de la fiche d'une facture).
-  // Un compte lecteur : 🔒 à la place de « Modifier ». `donneesRegles` : les portes du moteur, remplaçables dans les tests.
-  const regles = donneesRegles ?? creerDonneesRegles();
-  let reglages = null; // { id, bloc, reglage } : un seul fournisseur montré à la fois
-  function blocReglagesIa(fo) {
-    const id = String(fo.id ?? '');
-    if (!reglages || reglages.id !== id) {
-      const bloc = creerBlocRepliable({ ecran: ECRAN_FICHE, cle: 'reglages-ia', titre: TEXTES_ETOILE.encartTitre, ouvertParDefaut: true, role: 'reglages-ia-fournisseur', classe: 'ff-bloc ff-reglages-ia' });
-      const reglage = creerReglageIA({ donnees: () => regles, caseCode: 'chantier', variante: 'encart', lectureSeule: () => compteLecteur() });
-      bloc.mettre({ corps: reglage.element });
-      reglages = { id, bloc, reglage };
-    }
-    reglages.reglage.pour(id || null, fo.nomCourt || fo.nom || '');
-    reglages.reglage.redessiner();
-    return reglages.bloc.element;
-  }
+export function creerFicheFournisseur({ donnees, rechargerFournisseurs, dessiner, surEcriture = () => {}, vivant = () => true, lireModeEmploi = () => null, racine, ouvrirFacture = (fo, f) => naviguer(adresseFournisseur(fo.id, f.id)) }) {
+  // 23/12/2026 (décision du propriétaire) : l'encart « Réglages de l'IA » n'est plus ici : l'étoile est portée par chaque texte lu, là où l'on choisit (js/modules/regles/etoile-lien.js).
   /**
    * A17 : une ligne « SIRET » par agence (avec le nom de l'agence quand il y en a plusieurs) ; un SIRET rempli porte le cadenas et sa bulle (règle figée : il se remplit une
    * fois). Ces lignes viennent de la table des agences : elles passent par la règle de CETTE table, pas par celle des entreprises.
@@ -202,7 +182,7 @@ export function creerFicheFournisseur({ donnees, rechargerFournisseurs, dessiner
         bandeau: null,
         gauche: [],
         haut: [],
-        bas: [blocReglagesIa(fo), negociation, blocCout(fo), blocFactures(fo)].filter(Boolean),
+        bas: [negociation, blocCout(fo), blocFactures(fo)].filter(Boolean),
       },
       stylos: true, // règle commune du 20/12/2026 : un petit stylo par champ modifiable, plus de gros bouton « Modifier »
       surEnregistrer: peut ? async (brute) => {

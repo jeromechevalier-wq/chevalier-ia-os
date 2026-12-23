@@ -1,8 +1,9 @@
 // T56 (23/12/2026, décision du propriétaire) : les CADRES JAUNES D'UN SCAN SE POSENT SEULS À LA RÉCEPTION, sans clic, comme pour un PDF à texte. Une routine (index.js, toutes les 2 minutes), À PART de la
 // lecture des factures : la facture est déjà reçue et lue quand elle passe ici ; rien de ce qui suit ne peut la perdre, la retarder ni la modifier (elle ne reçoit que des cadres).
 // UNE facture = `encadrerScan` (cadres-scans-lot.js, le même code que la commande du Mac) : l'OCR du serveur, gratuit, puis UN appel au modèle de vision s'il manque des lignes ; le code choisit ; ajouts seulement.
-// ARGENT : le plafond existant de l'espace (reperes-plafond-ia.js : `reperes_ia_plafond_eur`, 1 € par défaut) borne TOUTE la dépense d'IA des cadres dans la base (workflow `reperes-factures`, commande du
-// Mac et ancien écran compris), relue avant chaque appel. Plafond atteint : les cadres de l'OCR sont rangés, la facture ATTEND, et reprend seule dès que le plafond le permet.
+// ARGENT : le plafond de l'espace (reperes-plafond-ia.js : `reperes_ia_plafond_eur`, 1 € par défaut) est PAR MOIS (mois civil, heure de Paris ; décision du propriétaire, 23/12/2026). Il borne toute la dépense
+// d'IA des cadres du mois (workflow `reperes-factures`, commande du Mac comprise), relue avant chaque appel. Plafond atteint : les cadres de l'OCR sont rangés, la facture ATTEND, et reprend seule le mois
+// suivant, ou dès que le plafond est relevé. Un fichier déjà payé ne l'est jamais une seconde fois, même un autre mois.
 // JAMAIS DEUX APPELS pour la même pièce : cadres-scans-marques.js. Un appel à l'issue inconnue (délai, coupure) n'est jamais refait ici ; une personne le rattrape par `cadres-scans-lot.mjs --ids`.
 // Un refus net de l'IA n'a rien coûté. GÉNÉRAL (clé, crédit, trop de demandes) : plus d'appel dans ce passage, la facture attend une heure et reprend seule. PROPRE À LA FACTURE (400, ou l'IA a servi
 // une autre facture entre-temps) : les autres continuent ; elle est reprise après 1 h, 6 h, 24 h et 24 h, puis abandonnée et nommée au journal. Une facture déjà refusée passe toujours après les autres.
@@ -18,7 +19,7 @@ import { nomPourNommer } from '../securite/nom-espace.js';
 import { ROBOT_REFAIRE, nouveauLot } from './factures-reperes-refaire.js';
 import { SQL_REPERES_LOT, genreDuFichier } from './factures-reperes-lot.js';
 import { lirePlafondCentimes } from './reperes-plafond-ia.js';
-import { encadrerScan, raisonPasPret, noterCoutCadres, SQL_DEPENSE_CADRES, COUT_PRUDENT_EUR, PAR_OU_RECEPTION } from './cadres-scans-lot.js';
+import { encadrerScan, raisonPasPret, noterCoutCadres, ROUTINE, COUT_PRUDENT_EUR, PAR_OU_RECEPTION } from './cadres-scans-lot.js';
 import { creerMarquesAppels, lireMarque, ecrireMarque, DOSSIER_MARQUES, APPEL_EN_COURS_MS } from './cadres-scans-marques.js';
 
 /** Les factures lues avant cette date ne sont jamais reprises d'office. */
@@ -49,6 +50,12 @@ export const SQL_RECUES_SANS_CADRE = 'select f.id::text as id from public.factur
   + 'and f.fichier_path is not null and f.statut::text <> \'refusee\' and f.archivee_le is null and f.id <> all($3::uuid[]) and exists (select 1 from public.lignes_facture_detail d '
   + 'where d.facture_id = f.id and not d.ajoutee_a_la_main and d.valeur_lue_montant_ht <> 0 and (d.valeur_lue_designation is null or d.valeur_lue_designation !~* $1::text) '
   + 'and not exists (select 1 from public.factures_reperes r where r.ligne_id = d.id and r.nature = \'ligne\' and r.archive_le is null)) order by l.lue_le, f.id limit $4::int';
+/**
+ * La dépense du MOIS EN COURS de l'espace ($1 = le prix d'un appel au coût inconnu, $2 = l'instant) : mois civil, heure de Paris. La date se lit par la voie de la routine (le rôle de lecture n'a droit
+ * qu'à `workflow` et `cout_eur`, 089) : aucun droit ajouté en base.
+ */
+export const SQL_DEPENSE_DU_MOIS = 'select coalesce(sum(coalesce(cout_eur, $1::numeric)), 0)::float8 as total from public.couts_ia where workflow = \'reperes-factures\' '
+  + 'and cree_le >= date_trunc(\'month\', $2::timestamptz at time zone \'Europe/Paris\') at time zone \'Europe/Paris\'';
 /** La ligne de coût de la commande du Mac, déclenchée ici par la routine. */
 export const SQL_COUT_RECEPTION = SQL_REPERES_LOT.cout_ia.replace("'manuel'", "'planifie'");
 
@@ -80,12 +87,12 @@ export function creerRoutineCadresScans({ lireConfiguration, ouvrirConnexion, st
     try { config = await lireConfiguration(); } catch (e) { return rien(e instanceof ConfigurationAbsente ? 'pas_branchee' : 'configuration_illisible'); }
     const lire = (travail) => acces.dansTransaction(config, ROBOT_REFAIRE, true, travail);
 
-    /** Le plafond laisse-t-il la place d'un appel ? null, ou le mot de l'arrêt. Relu à neuf (réglage et dépense) à chaque fois. */
+    /** Le plafond DU MOIS laisse-t-il la place d'un appel ? null, ou le mot de l'arrêt. Relu à neuf (réglage et dépense) à chaque fois. */
     const plafond = async () => {
       const centimes = await lirePlafondCentimes(donnees);
       if (centimes === null) return 'plafond_illisible';
       let d;
-      try { d = (await lire(async (cx) => (await cx.interroger(SQL_DEPENSE_CADRES, [COUT_PRUDENT_EUR])).rows[0]?.total)); } catch { return 'depense_illisible'; }
+      try { d = (await acces.dansTransaction(config, ROUTINE, true, async (cx) => (await cx.interroger(SQL_DEPENSE_DU_MOIS, [COUT_PRUDENT_EUR, new Date(maintenant()).toISOString()])).rows[0]?.total)); } catch { return 'depense_illisible'; }
       if (typeof d !== 'number' || !Number.isFinite(d) || d < 0) return 'depense_illisible';
       return (d + COUT_PRUDENT_EUR) * 100 > centimes + 1e-9 ? 'plafond' : null;
     };
@@ -169,7 +176,7 @@ export function creerRoutineCadresScans({ lireConfiguration, ouvrirConnexion, st
         if (r.sans_cadre !== 0) await retenir(id, { etat: 'fini', motif, n });   // toutes ses lignes encadrées : la requête ne la rendra plus
       }
     }
-    dire(bilan.arret ? 'alerte' : 'ok', 'passage', { lus: bilan.vues, ecrites: bilan.cadres, appels: bilan.appels, restants: bilan.attendent, arret: bilan.arret });
+    dire(bilan.arret ? 'alerte' : 'ok', 'passage', { lus: bilan.vues, ecrites: bilan.cadres, appels: bilan.appels, restants: bilan.attendent, arret: bilan.arret === 'plafond' ? 'plafond_du_mois' : bilan.arret });
     return bilan;
   }
   return { passage };
