@@ -217,6 +217,7 @@ const PERMIS = [
   ['functions/src/base/devis-base.js', 'const motifContient =', MOTIF],
   ['js/os/supabase.js', "ilike: 'ilike'", PORTE],
   ['js/os/supabase.js', "op === 'ilike'", PORTE],
+  ['functions/src/base/relecture-facture.js', 'court.every((m) => long.includes(m))', 'la même ligne de facture lue deux fois (deux libellés comparés), pas une recherche'],
   ['functions/src/base/compteurs-menu.js', "'ilike'", PORTE],
   ['functions/src/base/porte-requetes.js', "'ilike'", PORTE],
   ['functions/src/base/porte-requetes.js', 'includes(MIME_OBJET)', 'le type d’une réponse'],
