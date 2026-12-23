@@ -193,6 +193,8 @@ async function ouvrirExaminer(page, id, options) {
   await expect(page.locator('[data-role="examiner"] [data-etat="chargement"]')).toHaveCount(0);
 }
 const bloc = (page, nom) => page.locator(`[data-bloc="${nom}"]`);
+/** Photo de « Nos contrôles ». La page est redessinée une fois quand les flèches « précédente / suivante » arrivent (voulu) : si le bloc est remplacé pendant la photo, elle est reprise sur le nouveau. */
+const photoControles = (page, options) => expect(async () => { await bloc(page, 'controles').screenshot({ ...options, timeout: 5000 }); }).toPass({ timeout: 20000 });
 const surTelephone = (page) => estTelephone(page);
 async function versVerifications(page) { if (surTelephone(page)) await page.locator('[data-onglet="verifications"]').click(); }
 
@@ -480,7 +482,7 @@ test('C2-1 IBAN différent de celui des factures acceptées : UNE ligne orange, 
   await expect(decision.locator('[data-champ="motif-acceptation"]')).toHaveCount(0);
   await expect(decision.locator('[data-action="accepter"]')).toBeEnabled();
   await bloc(page, 'controles').scrollIntoViewIfNeeded();
-  await bloc(page, 'controles').screenshot({ path: `${DOSSIER}C2-1-iban-different-${info.project.name}.png` });
+  await photoControles(page, { path: `${DOSSIER}C2-1-iban-different-${info.project.name}.png` });
   await decision.locator('[data-action="accepter"]').click();
   await expect(page.locator('[data-bloc="decision"] [data-action="accepter"]')).toHaveCount(0) /* A4 : plus d'étiquette « Traitée » */;
   const corps = (await decisionsPorte(page))[0];
@@ -501,7 +503,7 @@ test('C2-3 clé de contrôle incorrecte (clé fausse, souvent mal lu) : UNE lign
   await expect(decision.locator('[data-action="accepter"]')).toHaveText(/^\s*Accepter\s*$/);
   await expect(decision.locator('[data-champ="motif-acceptation"]')).toHaveCount(0);
   await bloc(page, 'controles').scrollIntoViewIfNeeded();
-  await bloc(page, 'controles').screenshot({ path: `${DOSSIER}C2-3-iban-invalide-${info.project.name}.png` });
+  await photoControles(page, { path: `${DOSSIER}C2-3-iban-invalide-${info.project.name}.png` });
   await decision.locator('[data-action="accepter"]').click();
   await expect(page.locator('[data-bloc="decision"] [data-action="accepter"]')).toHaveCount(0) /* A4 : plus d'étiquette « Traitée » */;
   const corps = (await decisionsPorte(page))[0];
@@ -521,7 +523,7 @@ test('C2-2 premier IBAN d’un fournisseur (aucune facture acceptée avec IBAN) 
   await expect(motifs).toContainText('Lignes non lues : obligatoire');
   await expect(motifs).not.toContainText('IBAN');
   await bloc(page, 'controles').scrollIntoViewIfNeeded();
-  await bloc(page, 'controles').screenshot({ path: `${DOSSIER}C2-2-premier-iban-${info.project.name}.png` });
+  await photoControles(page, { path: `${DOSSIER}C2-2-premier-iban-${info.project.name}.png` });
 });
 
 test('A1-11 E6 FS-7 facture décidée (par la porte) : relier à un chantier ; plus de « Rouvrir la facture »', async ({ page }, info) => {
@@ -720,7 +722,7 @@ test('C2-4 IBAN masqué sur le document (lu tronqué) : ligne grise « non lisib
   await info_.click();
   await expect(controle.locator('.bulle-info')).toContainText('rien à comparer');
   await bloc(page, 'controles').scrollIntoViewIfNeeded();
-  await bloc(page, 'controles').screenshot({ path: `${DOSSIER}C2-4-iban-masque-${info.project.name}.png` });
+  await photoControles(page, { path: `${DOSSIER}C2-4-iban-masque-${info.project.name}.png` });
   await expect(bloc(page, 'decision').locator('[data-action="accepter"]')).toHaveText(/^\s*Accepter\s*$/);
 });
 
@@ -1644,7 +1646,7 @@ test('S1 12/12/2026 : annuaire officiel indisponible ou muet : le SIRET du fourn
   await expect(siret).toHaveAttribute('data-etat', 'ok');
   await expect(siret).toContainText(`SIRET lu : ${SIRET_PP}`);
   await expect(bloc(page, 'controles')).not.toContainText('annuaire indisponible');
-  await bloc(page, 'controles').screenshot({ path: `${DOSSIER}S1-siret-sans-annuaire-${info.project.name}.png` });
+  await photoControles(page, { path: `${DOSSIER}S1-siret-sans-annuaire-${info.project.name}.png` });
 });
 
 test('3 une erreur au dessin affiche un message avec « Réessayer », puis la facture revient', async ({ page }) => {
@@ -1676,7 +1678,7 @@ test('J5-1 « Nos contrôles » : « Destinataire » lit Réglages > Mon espace 
   await page.reload();
   await versVerifications(page);
   await expect(destinataire()).toContainText('SIREN conforme : 987654324');
-  await bloc(page, 'controles').screenshot({ path: `${DOSSIER}J5-1-nos-controles-${info.project.name}.png` });
+  await photoControles(page, { path: `${DOSSIER}J5-1-nos-controles-${info.project.name}.png` });
   await bloc(page, 'controles').getByRole('button', { name: 'Nos contrôles anti-arnaque' }).click();
   await expect(page.getByRole('dialog').locator('[data-controle]')).toHaveCount(9); // Contrôles 1 : + « Numéro et date »
   await expect(page.getByRole('dialog')).not.toContainText(/Bientôt|Un exemple|garantie/);
@@ -1698,7 +1700,7 @@ for (const [cas, nom, etat, phrase] of [
     const destinataire = bloc(page, 'controles').locator('li[data-controle="destinataire"]');
     await expect(destinataire).toHaveAttribute('data-etat', etat);
     await expect(destinataire).toContainText(phrase);
-    await bloc(page, 'controles').screenshot({ path: `${DOSSIER}${cas.slice(0, 6)}-destinataire-${info.project.name}.png` });
+    await photoControles(page, { path: `${DOSSIER}${cas.slice(0, 6)}-destinataire-${info.project.name}.png` });
   });
 }
 
@@ -1752,7 +1754,7 @@ test('DEST-3 D2 nom de l\'entreprise seul, sans numéro ni adresse : vert « Nom
   await expect(ligne).toHaveAttribute('data-etat', 'ok');
   await expect(ligne.locator('.controle-phrase')).toHaveText('Nom concordant');
   await expect(ligne.locator('[data-action="accepter-nom"]')).toHaveCount(0);
-  await bloc(page, 'controles').screenshot({ path: `${DOSSIER}DEST-3-nom-seul-vert-${info.project.name}.png` });
+  await photoControles(page, { path: `${DOSSIER}DEST-3-nom-seul-vert-${info.project.name}.png` });
 });
 
 test('DEST-4 D1 nom et adresse de la fiche : vert « Nom et adresse concordants »', async ({ page }, info) => {
@@ -1760,7 +1762,7 @@ test('DEST-4 D1 nom et adresse de la fiche : vert « Nom et adresse concordants 
   const ligne = await examinerDestinataire(page, { nom: 'SCOP Entreprise Test', adresse: '2 rue des Essais 00000 Villetest' });
   await expect(ligne).toHaveAttribute('data-etat', 'ok');
   await expect(ligne.locator('.controle-phrase')).toHaveText('Nom et adresse concordants');
-  await bloc(page, 'controles').screenshot({ path: `${DOSSIER}DEST-4-nom-et-adresse-vert-${info.project.name}.png` });
+  await photoControles(page, { path: `${DOSSIER}DEST-4-nom-et-adresse-vert-${info.project.name}.png` });
 });
 
 test('DEST-5 D5 adresse de la fiche sans nom lu : orange, texte validé, aucun bouton (rien à ajouter)', async ({ page }, info) => {
@@ -1769,7 +1771,7 @@ test('DEST-5 D5 adresse de la fiche sans nom lu : orange, texte validé, aucun b
   await expect(ligne).toHaveAttribute('data-etat', 'alerte');
   await expect(ligne.locator('.controle-phrase')).toHaveText('Destinataire à vérifier : l’adresse correspond, mais pas de nom lu');
   await expect(ligne.locator('[data-action="accepter-nom"]')).toHaveCount(0);
-  await bloc(page, 'controles').screenshot({ path: `${DOSSIER}DEST-5-adresse-sans-nom-${info.project.name}.png` });
+  await photoControles(page, { path: `${DOSSIER}DEST-5-adresse-sans-nom-${info.project.name}.png` });
 });
 
 // A1 « Accepter ce nom » (22/12/2026, décision du propriétaire de 3 h 01, dessin page 3 validé). Un test par critère du brief (16, 17, 19, 20, 21, 22). Noms inventés.
@@ -1788,14 +1790,14 @@ test('16 [A1] DEST-6 adresse de la fiche avec un autre nom : le nom lu et « Acc
   // A2-1 (rappel obligatoire d'« Acquitter 2 ») : la bulle du titre explique les deux gestes ; base sans 142 : pas de bouton « Acquitter » sur la ligne (AE-17).
   await expect(ligne.locator('b + [data-role="info"]')).toHaveAttribute('aria-label', /Acquitter : c’est bon pour cette facture seulement\. Accepter : c’est bon pour cette facture et pour toutes les suivantes\./);
   await expect(ligne.locator('[data-action="acquitter"]')).toHaveCount(0);
-  await bloc(page, 'controles').screenshot({ path: `${DOSSIER}A1-16a-orange-avec-bouton-${info.project.name}.png` });
+  await photoControles(page, { path: `${DOSSIER}A1-16a-orange-avec-bouton-${info.project.name}.png` });
   expect(await appelsAccepter(page)).toEqual([]);
   await bouton.click();
   await expect(ligne).toHaveAttribute('data-etat', 'ok');
   await expect(ligne.locator('.controle-phrase')).toHaveText('Adressée à l’entreprise (nom accepté)');
   await expect(ligne.locator('[data-action="accepter-nom"]')).toHaveCount(0);
   expect(await appelsAccepter(page)).toEqual([{ type: 'nom', facture_id: 'a1' }]);
-  await bloc(page, 'controles').screenshot({ path: `${DOSSIER}A1-16b-apres-clic-vert-${info.project.name}.png` });
+  await photoControles(page, { path: `${DOSSIER}A1-16b-apres-clic-vert-${info.project.name}.png` });
 });
 
 test('17 [A1] dessin page 3 (validé) : nom risqué (adresse approchée) : le 1er clic déplie la phrase EXACTE dans la ligne, « Accepter quand même » / « Annuler » ; Annuler remet le bouton ; Accepter quand même enregistre avec l’avertissement', async ({ page }, info) => {
@@ -1805,7 +1807,7 @@ test('17 [A1] dessin page 3 (validé) : nom risqué (adresse approchée) : le 1e
   await expect(ligne).toHaveAttribute('data-etat', 'alerte');
   const bouton = ligne.locator('[data-action="accepter-nom"]');
   await expect(bouton).toHaveText('Accepter ce nom');
-  await bloc(page, 'controles').screenshot({ path: `${DOSSIER}A1-17a-nom-risque-bouton-${info.project.name}.png` });
+  await photoControles(page, { path: `${DOSSIER}A1-17a-nom-risque-bouton-${info.project.name}.png` });
   await bouton.click();
   const cadre = ligne.locator('[data-role="avertissement-nom"]');
   await expect(cadre.locator('[data-role="avertissement-nom-phrase"]')).toHaveText(PHRASE_PAGE_3);
@@ -1818,11 +1820,11 @@ test('17 [A1] dessin page 3 (validé) : nom risqué (adresse approchée) : le 1e
   await expect(cadre.locator('[data-action="annuler-accepter-nom"]')).toBeFocused();
   const allure = (action) => cadre.locator(`[data-action="${action}"]`).evaluate((b) => { const s = getComputedStyle(b); return [s.borderTopColor, s.backgroundColor, s.color, s.outlineStyle]; });
   expect(await allure('accepter-nom-quand-meme')).toEqual(await allure('annuler-accepter-nom'));
-  await bloc(page, 'controles').screenshot({ path: `${DOSSIER}A1-17b-avertissement-deplie-${info.project.name}.png` });
+  await photoControles(page, { path: `${DOSSIER}A1-17b-avertissement-deplie-${info.project.name}.png` });
   // Relecture Fable C6 : le même état en thème clair ET en thème sombre.
   for (const theme of ['clair', 'sombre']) {
     await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
-    await bloc(page, 'controles').screenshot({ path: `${DOSSIER}A1-17b-avertissement-deplie-${theme}-${info.project.name}.png`, animations: 'disabled' });
+    await photoControles(page, { path: `${DOSSIER}A1-17b-avertissement-deplie-${theme}-${info.project.name}.png`, animations: 'disabled' });
   }
   await cadre.locator('[data-action="annuler-accepter-nom"]').click();
   await expect(cadre).toHaveCount(0);
@@ -1839,7 +1841,7 @@ test('17 [A1] dessin page 3 (validé) : nom risqué (adresse approchée) : le 1e
   await expect(ligne).toHaveAttribute('data-etat', 'ok');
   await expect(ligne.locator('.controle-phrase')).toHaveText('Adressée à l’entreprise (nom accepté)');
   expect(await appelsAccepter(page)).toEqual([{ type: 'nom', facture_id: 'a1', avertissement: 'adresse' }]);
-  await bloc(page, 'controles').screenshot({ path: `${DOSSIER}A1-17c-apres-accepter-quand-meme-${info.project.name}.png` });
+  await photoControles(page, { path: `${DOSSIER}A1-17c-apres-accepter-quand-meme-${info.project.name}.png` });
 });
 
 test('17 [A1] DEST-8 lecture marquée (peut-être inversée) : bouton AVEC l’avertissement « marque » (décision de 3 h 01 : plus de « – ⓘ » qui renvoie aux Réglages)', async ({ page }, info) => {
@@ -1848,7 +1850,7 @@ test('17 [A1] DEST-8 lecture marquée (peut-être inversée) : bouton AVEC l’a
   await ligne.locator('[data-action="accepter-nom"]').click();
   await expect(ligne.locator('[data-role="avertissement-nom-phrase"]')).toHaveText('La lecture a peut-être échangé le fournisseur et le destinataire. Vérifie sur le PDF. Ce nom sera accepté sur toutes les factures.');
   await expect(ligne.locator('[data-role="sans-bouton-nom"]')).toHaveCount(0);
-  await bloc(page, 'controles').screenshot({ path: `${DOSSIER}A1-17d-avertissement-marque-${info.project.name}.png` });
+  await photoControles(page, { path: `${DOSSIER}A1-17d-avertissement-marque-${info.project.name}.png` });
 });
 
 for (const [risque, destinataire, phrase] of [
@@ -1862,7 +1864,7 @@ for (const [risque, destinataire, phrase] of [
     const cadre = ligne.locator('[data-role="avertissement-nom"]');
     await expect(cadre).toHaveAttribute('data-risque', risque);
     await expect(cadre.locator('[data-role="avertissement-nom-phrase"]')).toHaveText(phrase);
-    await bloc(page, 'controles').screenshot({ path: `${DOSSIER}A1-17d-avertissement-${risque}-${info.project.name}.png` });
+    await photoControles(page, { path: `${DOSSIER}A1-17d-avertissement-${risque}-${info.project.name}.png` });
   });
 }
 
@@ -1874,7 +1876,7 @@ test('19 [A1] nom du fournisseur de la facture, puis lecture inversée calculée
   await expect(ligne.locator('[data-role="sans-bouton-nom"] [data-role="info"]')).toHaveAttribute('aria-label', /ce nom est aussi celui du fournisseur de la facture/);
   await expect(ligne.locator('[data-action="accepter-nom"]')).toHaveCount(0);
   await ligne.locator('[data-role="sans-bouton-nom"] [data-role="info"]').click();
-  await bloc(page, 'controles').screenshot({ path: `${DOSSIER}A1-19a-vendeur-sans-bouton-${info.project.name}.png` });
+  await photoControles(page, { path: `${DOSSIER}A1-19a-vendeur-sans-bouton-${info.project.name}.png` });
 });
 
 test('19 [A1] lecture inversée calculée (le fournisseur lu est l’entreprise) : rouge « corrige le fournisseur », « – ⓘ » avec la bulle « inverse », aucun bouton', async ({ page }, info) => {
@@ -1887,7 +1889,7 @@ test('19 [A1] lecture inversée calculée (le fournisseur lu est l’entreprise)
   await expect(ligne.locator('[data-role="sans-bouton-nom"] [data-role="info"]')).toHaveAttribute('aria-label', /la lecture a sans doute échangé le fournisseur et le destinataire\. Corrige le fournisseur de la facture\./);
   await expect(ligne.locator('[data-action="accepter-nom"]')).toHaveCount(0);
   await ligne.locator('[data-role="sans-bouton-nom"] [data-role="info"]').click();
-  await bloc(page, 'controles').screenshot({ path: `${DOSSIER}A1-19b-inverse-sans-bouton-${info.project.name}.png` });
+  await photoControles(page, { path: `${DOSSIER}A1-19b-inverse-sans-bouton-${info.project.name}.png` });
 });
 test('19 bis [A1] relecture Fable B1 : lecture inversée sur une ligne ORANGE (le vendeur lu est à l’adresse de Mon espace) : phrase orange inchangée, « – ⓘ » avec la bulle « inverse », aucun bouton', async ({ page }) => {
   await porteAlias(page, { accepte: NOM_LU });
@@ -1907,7 +1909,7 @@ test('20 [A1] DEST-7 compte non titulaire (peut_modifier faux) : le nom lu, « �
   await expect(ligne.locator('[data-role="sans-bouton-nom"] [data-role="info"]')).toHaveAttribute('aria-label', /Seul le titulaire de l’espace peut accepter un nom\./);
   await expect(ligne.locator('[data-action="accepter-nom"]')).toHaveCount(0);
   await ligne.locator('[data-role="sans-bouton-nom"] [data-role="info"]').click();
-  await bloc(page, 'controles').screenshot({ path: `${DOSSIER}A1-20a-compte-lecteur-${info.project.name}.png` });
+  await photoControles(page, { path: `${DOSSIER}A1-20a-compte-lecteur-${info.project.name}.png` });
 });
 
 test('20 [A1] porte des droits qui ne répond pas : « – ⓘ Pas disponible pour l’instant : recharge la page dans un instant. », aucun bouton', async ({ page }) => {
