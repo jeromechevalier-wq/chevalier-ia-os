@@ -132,11 +132,14 @@ export const TEXTES_CARTE_FICHE = Object.freeze({
   lecture: 'Lecture des négociations…',
   libelleADecider: 'Hausses à décider',
   libelleEnJeu: 'Montant en jeu',
+  enNegociation: ' de hausses en négociation',
+  libelleEnNegociation: 'Hausses en négociation',
 });
 /**
- * Le résumé de la carte : « 3 en cours · 3 hausses à décider · 3 494 € / an en jeu ». Logique pure.
+ * Le résumé de la carte : « 3 en cours · 500,00 € de hausses en négociation · 3 hausses à décider · 3 494 € / an en jeu ». Logique pure.
  *  nbEnCours : le nombre de négociations en cours (lignes « en négociation » du cadre) ; chiffres : `chiffresCarte` (negociation-carnets-ecran.js : l'enjeu par an des deux cases de l'écran Négociations, un seul calcul).
- * Rend { rien, parties: [texte], aDeciderManque (raison ou null), enJeu: { texte, manque, bulle } ou null }. « Rien » = ni négociation ni hausse à décider, ET on le sait (statuts lus).
+ * `enNegociation` (étape 7 des hausses, spec § 3.2) : { texte, manque, bulle } ou null, la somme des avoirs demandés des négociations ouvertes ; sans avoir à demander : « Pas d’avoir demandé ».
+ * Rend { rien, parties: [texte], enNegociation, aDeciderManque (raison ou null), enJeu: { texte, manque, bulle } ou null }. « Rien » = ni négociation ni hausse à décider, ET on le sait (statuts lus).
  * Une partie à zéro n'est pas écrite ; un compte ou un montant illisible reste écrit, « – ⓘ » avec sa raison.
  */
 export function resumeCarteFiche({ nbEnCours: nbRecu = 0, chiffres = null } = {}) {
@@ -144,17 +147,20 @@ export function resumeCarteFiche({ nbEnCours: nbRecu = 0, chiffres = null } = {}
   // UNE seule source pour le compte et le montant « en cours » : `chiffres.enCours.nb` (le nombre reçu à part ne sert que si les chiffres n'en donnent pas). « Aucune » seulement quand ce nombre vaut 0.
   const nbEnCours = Number.isFinite(chiffres?.enCours?.nb) ? chiffres.enCours.nb : nbRecu;
   const nbADecider = lu ? (chiffres.aDecider?.nb ?? 0) : null;
-  if (lu && !nbEnCours && !nbADecider) return { rien: true, parties: [], aDeciderManque: null, enJeu: null };
+  if (lu && !nbEnCours && !nbADecider) return { rien: true, parties: [], enNegociation: null, aDeciderManque: null, enJeu: null };
+  const avoir = nbEnCours ? chiffres?.avoir ?? null : null;
+  const enNegociation = !avoir ? null : avoir.valeur === null ? { texte: null, manque: avoir.raison, bulle: null }
+    : { texte: avoir.valeur > 0 ? `${avoir.texte}${TEXTES_CARTE_FICHE.enNegociation}` : avoir.texte, manque: null, bulle: avoir.sans ? `${pluriel(avoir.sans, 'article', 'articles')} sans calcul : ${avoir.raisons.join(' ')}` : null };
   const parties = [nbEnCours ? `${nbEnCours} en cours` : null, nbADecider ? `${pluriel(nbADecider, 'hausse', 'hausses')} à décider` : null].filter(Boolean);
   // Statuts illisibles : on dit ce qu'on sait des négociations (« N en cours » ou « Aucune négociation en cours ») et « Hausses à décider : – ⓘ » (on ne dit jamais « aucune hausse » sans le savoir).
-  if (!lu) return { rien: false, parties: [nbEnCours ? parties[0] : TEXTES_CARTE_FICHE.aucune], aDeciderManque: TEXTES_ECRAN.statutsNonLus, enJeu: null };
+  if (!lu) return { rien: false, parties: [nbEnCours ? parties[0] : TEXTES_CARTE_FICHE.aucune], enNegociation, aDeciderManque: TEXTES_ECRAN.statutsNonLus, enJeu: null };
   const sommes = [chiffres.enCours, chiffres.aDecider].filter((x) => x && x.nb > 0);
   const calculees = sommes.filter((x) => x.total !== null);
   const raisons = [...new Set(sommes.flatMap((x) => x.raisons ?? []))];
   const sansCalcul = sommes.reduce((n, x) => n + (x.total === null ? x.nb : (x.sansCalcul ?? 0)), 0);
-  if (!calculees.length) return { rien: false, parties, aDeciderManque: null, enJeu: { texte: null, manque: `${raisons.join(' ; ') || 'pas assez de données pour le calculer'}.`, bulle: null } };
+  if (!calculees.length) return { rien: false, parties, enNegociation, aDeciderManque: null, enJeu: { texte: null, manque: `${raisons.join(' ; ') || 'pas assez de données pour le calculer'}.`, bulle: null } };
   const total = calculees.reduce((n, x) => n + x.total, 0);
-  return { rien: false, parties, aDeciderManque: null, enJeu: { texte: `${eur0(total)}${TEXTES_ECRAN.parAn}${TEXTES_CARTE_FICHE.enJeu}`, manque: null,
+  return { rien: false, parties, enNegociation, aDeciderManque: null, enJeu: { texte: `${eur0(total)}${TEXTES_ECRAN.parAn}${TEXTES_CARTE_FICHE.enJeu}`, manque: null,
     bulle: sansCalcul ? `${pluriel(sansCalcul, 'article', 'articles')} sans calcul : ${raisons.join(' ; ')}.` : null } };
 }
 

@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { resumeCarteFiche } from '../js/modules/achatscommun/negociation-fournisseur-ecran.js';
 import * as E from '../js/modules/achatscommun/negociation-carnets-ecran.js';
-import { lireCarnetsNegociations, lireCarnetsAnnuels } from '../js/modules/achatscommun/negociation-carnets-donnees.js';
+import { lireAvoirsDecisions, lireCarnetsNegociations, lireCarnetsAnnuels } from '../js/modules/achatscommun/negociation-carnets-donnees.js';
 
 const ns = (t) => String(t ?? '').replace(/[\u202f\u00a0]/g, ' ');
 const carnet = (id, x = {}) => ({ decision_id: id, carnet_id: `k-${id}`, etat: 'ouvert', date_reference: '2026-06-12', unite_normalisee: 'u', prix_reference: '100', origine_reference: 'dernier_prix', reference_facture_id: 'f0', reference_date: '2026-05-05', total_euros: '200', pourcentage: '4',
@@ -192,4 +192,35 @@ test('40-6 la carte ne lit ni les achats ni les factures des carnets : une seule
   assert.deepEqual(vues, ['v_carnets_negociations']);
   assert.equal(r.lecture, 'ok');
   assert.equal(E.totauxEnCours(r, ['a', 'b']).enjeu.valeur, 1260);
+});
+
+// ------------------------------------------------------------------ Étape 7 des hausses (spec § 3.2) : « … € de hausses en négociation »
+test('EP7-1 la carte dit la somme des avoirs demandés des négociations en cours, la même que la case de gauche de l’écran Négociations', () => {
+  const enCours = E.totauxEnCours(lus(DEUX()), ['a', 'b']);
+  const r = resumeCarteFiche({ chiffres: E.chiffresCarte({ lu: true, enCours, aDecider: E.totauxADecider(null, []) }) });
+  assert.equal(r.enNegociation.texte, `${enCours.montant.texte} de hausses en négociation`);
+  assert.equal(ns(r.enNegociation.texte), '500,00 € de hausses en négociation');
+  assert.equal(r.enNegociation.bulle, null);
+});
+test('EP7-2 montant inconnu : la raison, jamais 0 ; en partie inconnu : le montant et sa bulle ; rien en cours : rien ; avoir nul : « Pas d’avoir demandé »', () => {
+  const carte = (carnets, ids) => resumeCarteFiche({ chiffres: E.chiffresCarte({ lu: true, enCours: E.totauxEnCours(carnets, ids), aDecider: { nb: 1, montant: {}, enjeu: { valeur: 5, sans: 0, raisons: [] } } }) }).enNegociation;
+  const absente = carte({ lecture: 'absente' }, ['a']);
+  assert.deepEqual([absente.texte, absente.bulle], [null, null]);
+  assert.match(absente.manque, /pas encore installé/);
+  const partiel = carte(lus(DEUX()), ['a', 'b', 'inconnue']);
+  assert.equal(ns(partiel.texte), '500,00 € de hausses en négociation');
+  assert.match(partiel.bulle, /^1 article sans calcul : .*pas de carnet/);
+  assert.equal(carte(lus(DEUX()), []), null);
+  assert.equal(carte(lus(DEUX().map((c) => ({ ...c, total_euros: '-60' }))), ['a', 'b']).texte, 'Pas d’avoir demandé');
+});
+test('EP8-8 les avoirs des bandeaux d’une facture : une lecture par paquet de décisions, rien sans décision, jamais d’erreur levée', async () => {
+  const appels = [];
+  const c = { lire: async (vue, o) => { appels.push([vue, o.filtres]); return { lignes: DEUX() }; } };
+  const r = await lireAvoirsDecisions(['a', 'b'], c);
+  assert.deepEqual([r.lecture, r.lignes.length], ['ok', 2]);
+  assert.deepEqual(appels, [['v_carnets_negociations', [['decision_id', 'in', ['a', 'b']]]]]);
+  await lireAvoirsDecisions([], c);
+  assert.equal(appels.length, 1);
+  assert.equal((await lireAvoirsDecisions(['a'], { lire: async () => { throw erreur(404, 'relation_inconnue'); } })).lecture, 'absente');
+  assert.deepEqual(await lireAvoirsDecisions(['a'], { lire: async () => ({ lignes: [], tronque: true }) }), { lecture: 'panne', lignes: [] });
 });

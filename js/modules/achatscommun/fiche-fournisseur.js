@@ -369,7 +369,7 @@ export function creerFicheFournisseur({ donnees, rechargerFournisseurs, dessiner
     return b.bloc.element;
   }
   /**
-   * Négociation des hausses, 20/12/2026 : la fiche n'en montre plus qu'UNE CARTE (« 3 en cours · 3 hausses à décider · 3 494 € / an en jeu », ou « Aucune négociation en cours ») avec le lien
+   * Négociation des hausses, 20/12/2026 : la fiche n'en montre plus qu'UNE CARTE (« 3 en cours · 500,00 € de hausses en négociation · 3 hausses à décider · 3 494 € / an en jeu », ou « Aucune négociation en cours ») avec le lien
    * « Ouvrir les négociations de ce fournisseur → » ; le cadre complet (étapes, « À faire maintenant », « Contacter le fournisseur », historiques) vit dans l'écran Négociations de ce fournisseur.
    * Dans LA fiche commune (A53) : la même sur l'écran Fournisseurs et dans Factures. La lecture (la même que celle de l'écran Négociations) part une fois par fournisseur ouvert ; elle remplit aussi
    * les lignes « Contacts » et « Dépensé sur N mois » de la fiche. Un redessin de la fiche ne relit rien. Sans la lecture dans `donnees()` (fiche de test), pas de carte.
