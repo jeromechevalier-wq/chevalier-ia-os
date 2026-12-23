@@ -155,21 +155,22 @@ export function reinitialiser(m, onglet, t = aujourdhui()) {
   return appliquerChangement(m, onglet, v);
 }
 const sansCle = (f, ...ids) => { const n = { ...f }; for (const id of ids) delete n[id]; return n; };
-const statutAValider = () => ({ type: 'liste', choix: [STATUT_A_VALIDER] });
+// `mot` : le mot d'état affiché (« À valider » ; « Contrôles à passer » quand « plus de validation » est allumé, mots-factures.js) : c'est aussi la valeur du filtre.
+const statutAValider = (mot = STATUT_A_VALIDER) => ({ type: 'liste', choix: [mot] });
 
 /** Lien « Voir les N factures à décider » du Dirigeant : la Liste passe à Statut = À valider, sans limite de période. Les autres onglets ne changent pas. */
-export const actionVoirADecider = (m) => ({ ...m, liste: { statut: statutAValider() } });
+export const actionVoirADecider = (m, mot) => ({ ...m, liste: { statut: statutAValider(mot) } });
 /** Bouton « N à valider » de la Liste : Statut = À valider ; la Période est retirée seulement si elle cache des factures à valider. */
-export const actionNAValider = (m, cachees) => ({ ...m, liste: { ...(cachees > 0 ? sansCle(m.liste, 'periode') : m.liste), statut: statutAValider() } });
+export const actionNAValider = (m, cachees, mot) => ({ ...m, liste: { ...(cachees > 0 ? sansCle(m.liste, 'periode') : m.liste), statut: statutAValider(mot) } });
 /** « Afficher toutes les périodes » : la Période est retirée de la Liste seulement. */
 export const actionToutesPeriodes = (m) => ({ ...m, liste: sansCle(m.liste, 'periode') });
 
 /** Rappel de la Liste : toutes les factures à valider (hors période) et combien le filtre Période en cache (jamais en silence). */
-export function rappelAValider(lignes, f, destinations = []) {
+export function rappelAValider(lignes, f, destinations = [], libelleEtat = STATUT_A_VALIDER) {
   const sansPeriode = filtrerFacturesParParts(lignes, destinations, { ...f, periode: undefined, statut: undefined }).factures.filter((l) => l.statut === 'a_valider');
   const visibles = filtrerFactures(sansPeriode, { periode: f.periode });
   const st = choixDe(f, 'statut');
-  const statutLesGarde = !st || st.includes(STATUT_A_VALIDER);
+  const statutLesGarde = !st || st.includes(libelleEtat);
   return { total: sansPeriode.length, cachees: statutLesGarde ? sansPeriode.length - visibles.length : 0 };
 }
 /** Phrase d'avertissement : toujours vraie (une facture à valider peut être plus ancienne OU datée dans le futur). */

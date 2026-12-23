@@ -3,7 +3,9 @@
 // base sans la vue 135 : factures « à valider », comme avant. La MÊME lecture que la bulle de l'accueil village (donnees.js, compterFacturesAValider) ; lecture incomplète = null (rien n'est montré).
 // L'adresse achatsfactures/liste/a-examiner ouvre la liste avec le filtre « Statut : À valider » déjà posé (retirable par sa pastille).
 import { vueParId, vueDuCompteur, appliquerVue, filtresBaseDeLaVue, VUE_A_VALIDER } from './vues.js';
-import { lireAvancement, poserAvancement } from './logique.js';
+import { avancementAbsent, lireAvancement, poserAvancement, rangeeSansCompter, VUE_COMPTAGE } from './logique.js';
+
+const PAQUET_COMPTAGE = 100; // identifiants par lecture (longueur d'adresse)
 
 // « Facture à contrôler » est défini UNE fois, dans la vue `a-controler` (vues.js, P3) : ici on la lit seulement.
 export const CLE_COMPTEUR_FACTURES = 'achats.factures-a-examiner';
@@ -52,7 +54,29 @@ export async function compterAExaminer(client) {
   }
   // Jamais `filtres: null` : on lit sans filtre et la vue est appliquée ici.
   const lue = await client.lire('factures', { colonnes: ['id', 'statut'], filtres: [], tri: ['id'] });
-  return lue.tronque || !vue ? null : appliquerVue(poserAvancement(lue.lignes, avancement), vue).length;
+  if (lue.tronque || !vue) return null;
+  const posees = poserAvancement(lue.lignes, avancement);
+  return appliquerVue(await marquerControlesDAbord(client, posees), vue).length;
+}
+
+/**
+ * « Plus de validation » (PR B3) : une facture pas encore acceptée déjà rangée à 100 % reste « en cours » tant qu'elle ne compte pas, mais SEULEMENT si l'interrupteur de l'espace est allumé.
+ * La vue 145 le dit sans autre lecture : `assignations_ouvertes` n'est fausse que dans ce cas (éteint : toujours vraie). Lue seulement s'il existe une telle facture (rare) ;
+ * vue absente ou fermée : la règle d'avant ; panne : erreur levée (aucun chiffre au menu), comme pour l'avancement.
+ */
+async function marquerControlesDAbord(client, factures) {
+  const rangees100 = factures.filter(rangeeSansCompter).map((f) => f.id);
+  if (rangees100.length === 0) return factures;
+  const fermees = new Set();
+  for (let i = 0; i < rangees100.length; i += PAQUET_COMPTAGE) {
+    let r;
+    try { r = await client.lire(VUE_COMPTAGE, { colonnes: ['facture_id', 'assignations_ouvertes'], filtres: [['facture_id', 'in', rangees100.slice(i, i + PAQUET_COMPTAGE)]], tri: ['facture_id'] }); } catch (e) {
+      if (avancementAbsent(e)) return factures;
+      throw e;
+    }
+    for (const l of r.lignes) if (l.assignations_ouvertes === false) fermees.add(String(l.facture_id));
+  }
+  return fermees.size === 0 ? factures : factures.map((f) => (fermees.has(String(f.id)) ? { ...f, controlesDAbord: true } : f));
 }
 
 /** Une lecture réussie du nombre reste partagée pendant 5 s : le menu et la bulle de l'accueil village, ouverts ensemble, ne lisent la base qu'une fois. */

@@ -199,11 +199,13 @@ describe('A5 verrous du code', () => {
     assert.match(code, /getIdTokenResult\(Boolean\(forcer\)\)/);
     assert.match(code, /export async function testerAvec\(connexion\)[\s\S]*lireConnexion: \(\) => connexion/);
     assert.match(code, /chargerConnexion\(\)/);
-    assert.deepEqual([...code.matchAll(/^export (?:async )?(?:function|const) (\w+)/gm)].map((m) => m[1]).sort(), ['actionsBase', 'clientBase', 'compteursServeurPermis', 'connexionPrete', 'obtenirBadge', 'pageFacturePermis', 'testerAvec', 'verifierAcces']);
+    assert.deepEqual([...code.matchAll(/^export (?:async )?(?:function|const) (\w+)/gm)].map((m) => m[1]).sort(), ['actionsBase', 'clientBase', 'compteursServeurPermis', 'connexionPrete', 'interrupteurComptagePermis', 'obtenirBadge', 'pageFacturePermis', 'testerAvec', 'verifierAcces']);
     // PERF1 · P2 : l'appel unique des compteurs du menu, toujours permis hors émulateurs (le crochet ne fait que l'ouvrir aux faux réseaux qui le connaissent).
     assert.match(code, /export const compteursServeurPermis = \(\) => !MODE_EMULATEURS \|\| crochet\(\)\?\.compteursMenu === true;/);
     // PERF1 · P5 : l'appel unique de la page d'une facture, même règle (le crochet ne fait que l'ouvrir aux faux réseaux qui la connaissent).
     assert.match(code, /export const pageFacturePermis = \(\) => !MODE_EMULATEURS \|\| crochet\(\)\?\.pageFacture === true;/);
+    // « Plus de validation » (PR B2) : la lecture de l'interrupteur, même règle : toujours permise hors émulateurs.
+    assert.match(code, /export const interrupteurComptagePermis = \(\) => !MODE_EMULATEURS \|\| crochet\(\)\?\.interrupteurComptage === true;/);
   });
   test('A5 le badge simulé du crochet porte exactement ce que la couche exige : le crochet ne sert que sous MODE_EMULATEURS (hors émulateurs, ignoré)', () => {
     const code = sansComm(lire('js/os/acces-base.js'));

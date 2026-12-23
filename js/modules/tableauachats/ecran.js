@@ -14,9 +14,10 @@ import { enteteListe } from '../crm/barre-liste.js';
 import { texteAcces, TEXTE_CHARGEMENT } from '../achatscommun/etat.js';
 import { cleBaseTableau, lireDonnees, lirePrix, lirePoids, lireCalculsPrix, lireFournisseurs, compterHaussesATraiter, lireNegociationsPourCartes } from './donnees.js';
 import { lireCouleurs, filtresBarre, alerte } from './composants.js';
-import { FILTRES_PAR_ONGLET, STATUT_A_VALIDER, actionNAValider, actionToutesPeriodes, actionVoirADecider, appliquerChangement, ecarteDuDefaut, filtrerChantiers, filtrerFacturesParParts, memoireParDefaut, nomFournisseur, rappelAValider, reinitialiser, texteHorsPeriode, valeursDistinctes } from './filtrage.js';
+import { FILTRES_PAR_ONGLET, actionNAValider, actionToutesPeriodes, actionVoirADecider, appliquerChangement, ecarteDuDefaut, filtrerChantiers, filtrerFacturesParParts, memoireParDefaut, nomFournisseur, rappelAValider, reinitialiser, valeursDistinctes } from './filtrage.js';
 import { exporterFichier } from './export.js';
 import { TEXTE_RIEN_A_EXPORTER } from './csv.js';
+import { motsFactures } from './mots-factures.js';
 import { rendreDirigeant, rendrePilotage, rendreListe } from './onglets-factures.js';
 import { rendrePrix } from './onglet-prix.js';
 import { chargerMoi } from './hausses.js';
@@ -32,7 +33,6 @@ export const ONGLETS = [
   { cle: 'prix', libelle: 'Prix et hausses' }, { cle: 'lignes', libelle: 'Lignes et articles fournisseurs' }, { cle: 'fournisseurs', libelle: 'Fournisseurs et agences' },
 ];
 const ONGLETS_FACTURES = ['dirigeant', 'pilotage', 'liste']; // les onglets qui affichent les factures et les chantiers
-const STATUTS = [STATUT_A_VALIDER, 'Acceptée', 'Refusée'];
 export const TEXTE_ERREUR = { factures: 'Les chiffres n’ont pas pu être lus. Réessaie dans un instant.', prix: 'Les prix n’ont pas pu être lus. Réessaie dans un instant.', lignes: 'Les lignes d’achat n’ont pas pu être lues. Réessaie dans un instant.', fournisseurs: 'Les fournisseurs n’ont pas pu être lus. Réessaie dans un instant.' };
 
 /** Carte d'état d'accès : mêmes attributs que l'écran d'état commun des Achats (data-role « achats-etat »). */
@@ -388,12 +388,14 @@ export function rendreEcran(conteneur, { liste = null, lire = lireDonnees, lireL
   }
 
   // ---- filtres du haut (par onglet)
+  /** Les mots des factures : ceux d'avant, ou ceux de « plus de validation » quand l'interrupteur de l'espace est allumé (lu avec les factures). */
+  const mots = () => motsFactures(donnees?.allume);
   function defsFiltres() {
     const chantiers = [...(donnees?.chantiers ?? []).map((x) => x.chantier), ...(onglet === 'prix' || onglet === 'lignes' ? (prix.donnees?.lignes ?? []).map((x) => x.chantier) : []), ...(onglet === 'fournisseurs' ? (fourn.donnees?.factures ?? []).map((x) => x.chantier) : []), 'Sans chantier'];
     return [
       { id: 'periode', libelle: 'Période', type: 'periode' },
       { id: 'chantier', libelle: 'Chantier', type: 'liste', options: valeursDistinctes(chantiers) },
-      { id: 'statut', libelle: 'Statut', type: 'liste', options: valeursDistinctes(STATUTS) },
+      { id: 'statut', libelle: mots().filtreStatut, type: 'liste', options: valeursDistinctes(Object.values(mots().statuts)) },
       { id: 'fournisseur', libelle: 'Fournisseur', type: 'liste', options: valeursDistinctes((donnees?.factures ?? []).map(nomFournisseur)) },
     ].filter((d) => FILTRES_PAR_ONGLET[onglet].includes(d.id));
   }
@@ -416,19 +418,19 @@ export function rendreEcran(conteneur, { liste = null, lire = lireDonnees, lireL
     const chantiers = filtrerChantiers(donnees.chantiers, filtres);
     const filtre = Object.values(filtres).some(Boolean);
     const aDecider = donnees.factures.filter((x) => x.statut === 'a_valider').length;
-    const voirADecider = () => { memoire = actionVoirADecider(memoire); choisir('liste'); };
-    if (onglet === 'dirigeant') return rendreDirigeant(ctx, { factures, chantiers, aDecider, voirADecider });
-    if (onglet === 'pilotage') return rendrePilotage(ctx, { factures, facturesToutePeriode, parts, partsToutePeriode: toutePeriode.parts, chantiers, filtre });
-    const rappel = rappelAValider(donnees.factures, memoire.liste, destinations);
+    const voirADecider = () => { memoire = actionVoirADecider(memoire, mots().statuts.a_valider); choisir('liste'); };
+    if (onglet === 'dirigeant') return rendreDirigeant(ctx, { factures, chantiers, aDecider, voirADecider, mots: mots() });
+    if (onglet === 'pilotage') return rendrePilotage(ctx, { factures, facturesToutePeriode, parts, partsToutePeriode: toutePeriode.parts, chantiers, filtre, mots: mots(), allume: donnees.allume === true });
+    const rappel = rappelAValider(donnees.factures, memoire.liste, destinations, mots().statuts.a_valider);
     const choisis = filtres.statut && filtres.statut.type === 'liste' ? filtres.statut.choix : [];
-    const rappelActif = choisis.length === 1 && choisis[0] === STATUT_A_VALIDER;
+    const rappelActif = choisis.length === 1 && choisis[0] === mots().statuts.a_valider;
     const sur = (m) => { memoire = m; majFiltres(); majContenu(); };
     return h('div', {},
       rappel.total > 0 ? h('p', { class: 'ta-rappel', role: 'status', dataset: { role: 'rappel-a-valider' } },
-        rappelActif ? null : h('button', { type: 'button', class: 'ta-fb-bouton', dataset: { action: 'n-a-valider' }, onclick: () => sur(actionNAValider(memoire, rappel.cachees)) }, `${rappel.total} à valider`),
-        rappel.cachees > 0 ? h('span', { class: 'ta-alerte' }, texteHorsPeriode(rappel.cachees)) : null,
+        rappelActif ? null : h('button', { type: 'button', class: 'ta-fb-bouton', dataset: { action: 'n-a-valider' }, onclick: () => sur(actionNAValider(memoire, rappel.cachees, mots().statuts.a_valider)) }, mots().rappel(rappel.total)),
+        rappel.cachees > 0 ? h('span', { class: 'ta-alerte' }, mots().horsPeriode(rappel.cachees)) : null,
         rappel.cachees > 0 ? h('button', { type: 'button', class: 'ta-lien', dataset: { action: 'toutes-periodes' }, onclick: () => sur(actionToutesPeriodes(memoire)) }, 'Afficher toutes les périodes') : null) : null,
-      rendreListe(ctx, { factures, filtre }));
+      rendreListe(ctx, { factures, filtre, mots: mots() }));
   }
   function contenu() {
     const filtres = memoire[onglet];

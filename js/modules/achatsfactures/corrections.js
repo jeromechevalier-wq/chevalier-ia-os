@@ -2,6 +2,7 @@
 // enregistre, Échap annule), la valeur lue proposée quand on efface, « + Ajouter une ligne », les avertissements (jamais bloquants) et l'historique replié en bas.
 // Aucune marque « corrigé » sur une ligne ni sur un champ ; aucun bouton « retirer » (on efface la désignation et on met les montants à 0).
 // La logique est dans corrections-logique.js ; les lectures et les gestes (par la porte) dans corrections-donnees.js. Après chaque écriture, la fiche est relue.
+import { TEXTES_SANS_VALIDATION } from '../achatscommun/sans-validation.js';
 import { h, icone, iconeInfo, valeurManquante, confirmer, toast } from '../../os/ui.js';
 import { lien } from '../../os/router.js';
 import { DUREE_MESSAGE } from './logique.js';
@@ -46,7 +47,9 @@ export function creerCorrections(page) {
   // Facture REJETÉE : le bouton est « Annuler le rejet » (la page ouvre la fenêtre de l'annulation), jamais « Rouvrir » (l'ancienne porte vide l'agence et le chantier).
   const rejetee = () => facture()?.statut === 'refusee';
   const phraseA = (...libelles) => (rejetee() ? phraseAnnulerRejet(...libelles) : phraseRouvrir(...libelles));
-  const blocRouvrir = (phrase) => h('div', { class: 'corr-rouvrir', role: 'note', dataset: { role: 'a-rouvrir' } }, h('span', {}, phrase),
+  // PR B2 : interrupteur « sans validation » allumé : la réouverture n'existe plus (la porte la refuse) ; la case le dit, sans bouton (correction de la référence et de l'unité : PR B1b).
+  const sansRouvrir = () => !rejetee() && page.sansValidation?.() === true;
+  const blocRouvrir = (phrase, phraseSans = null) => sansRouvrir() ? h('div', { class: 'corr-rouvrir', role: 'note', dataset: { role: 'pas-modifiable' } }, h('span', {}, phraseSans ?? phrase)) : h('div', { class: 'corr-rouvrir', role: 'note', dataset: { role: 'a-rouvrir' } }, h('span', {}, phrase),
     h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', disabled: page.occupe(), dataset: { action: 'rouvrir-pour-corriger' }, onclick: () => { edition = null; page.rouvrir(); } }, rejetee() ? 'Annuler le rejet' : 'Rouvrir'));
 
   const fermer = () => { edition = null; page.redessiner(); };
@@ -246,7 +249,7 @@ export function creerCorrections(page) {
     // La valeur lue sur la facture reste visible à côté d'un champ d'en-tête corrigé (jamais sur les lignes).
     const lue = c && !raison ? h('small', { class: 'aide', dataset: { role: 'valeur-lue-sur-la-facture' } }, 'Lu sur la facture : ', afficherValeur(champ, c.valeur_lue) ?? valeurManquante(c.par_ou ? BULLE_NON_LU : BULLE_NON_CONSERVE, 'Lu sur la facture')) : null;
     return boite(h('span', { class: 'corr-valeur' }, h('span', { class: 'valeur-lue' }, valeur), bouton), lue,
-      edition?.genre === 'rouvrir' && edition.champ === champ ? blocRouvrir(phraseA(libelle)) : null);
+      edition?.genre === 'rouvrir' && edition.champ === champ ? blocRouvrir(phraseA(libelle), TEXTES_SANS_VALIDATION.pasDeCorrection(libelle)) : null);
   }
 
   // ---------------------------------------------------------------- lignes
@@ -394,7 +397,7 @@ export function creerCorrections(page) {
     const contenu = h('div', { class: 'corr-ligne', dataset: { role: 'saisie-ligne' } },
       l.ajoutee_a_la_main ? h('p', { class: 'aide', dataset: { role: 'saisie-ajoutee' } }, BULLE_AJOUTEE) : null,
       h('div', { class: 'corr-grille' }, cases), rangeeEtiquette(l, moi),
-      aRouvrir.length ? blocRouvrir(phraseA(...aRouvrir)) : null, boutonsSaisie(enregistrerLigne), avertissementCompte());
+      aRouvrir.length ? blocRouvrir(phraseA(...aRouvrir), TEXTES_SANS_VALIDATION.pasDeCorrection(aRouvrir.join(', '))) : null, boutonsSaisie(enregistrerLigne), avertissementCompte());
     contenu.addEventListener('keydown', (e) => touches(e, enregistrerLigne));
     return h('tr', { class: 'rang-saisie', dataset: { ligne: String(l.position) } }, h('td', { colspan: String(nbColonnes) }, contenu));
   }
@@ -466,7 +469,7 @@ export function creerCorrections(page) {
           onclick: () => { const l = lot; return geste(() => page.gestes().revenirLot(facture().id, l.lotId), (m) => { erreurLignes = m; }, { message: `Modification annulée sur les ${l.nombre} lignes` }); } }, `Annuler pour ces ${lot.nombre} lignes`)) : null,
       erreurLignes ? h('p', { class: 'erreur', role: 'alert', dataset: { erreur: 'lignes' } }, erreurLignes) : null,
       avecAjout ? h('div', { class: 'corr-ajout' }, ajouter, raison ? iconeInfo(raison, 'Ajouter une ligne') : null) : null,
-      edition?.genre === 'rouvrir' && edition.champ === 'ajout' ? blocRouvrir(rejetee() ? PHRASE_ANNULER_REJET_AJOUT : PHRASE_ROUVRIR_AJOUT) : null);
+      edition?.genre === 'rouvrir' && edition.champ === 'ajout' ? blocRouvrir(rejetee() ? PHRASE_ANNULER_REJET_AJOUT : PHRASE_ROUVRIR_AJOUT, TEXTES_SANS_VALIDATION.ajoutLigne) : null);
   }
 
   // ---------------------------------------------------------------- avertissements

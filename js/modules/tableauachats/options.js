@@ -44,11 +44,11 @@ export function empile(lignes, c, o) {
     series: cles.map((k, i) => ({ type: 'bar', stack: 'total', name: k, data: mois.map((m) => val(m, k)), itemStyle: { color: o.couleurs?.[k] ?? c.palette[i % c.palette.length] }, tooltip: { valueFormatter: o.format } })) }
 }
 
-export function ligneTaux(lignes, c) {
+export function ligneTaux(lignes, c, nom = 'Taux de refus') {
   return { ...base(c), grid: { left: 8, right: 16, top: 24, bottom: 8, containLabel: true },
     xAxis: { type: 'category', data: lignes.map((l) => moisCourt(l.mois)), axisLabel: { color: c.texte2 }, axisLine: { lineStyle: { color: c.bordure } } },
     yAxis: { ...axeValeur(c, (v) => `${v} %`), min: 0 },
-    series: [{ type: 'line', name: 'Taux de refus', data: lignes.map((l) => l.taux_refus_pct), connectNulls: false, symbolSize: 7, lineStyle: { color: c.mauvais }, itemStyle: { color: c.mauvais }, areaStyle: { color: c.mauvais, opacity: 0.12 }, tooltip: { valueFormatter: (v) => (v === null || v === undefined ? 'Aucune décision' : `${v} %`) } }] }
+    series: [{ type: 'line', name: nom, data: lignes.map((l) => l.taux_refus_pct), connectNulls: false, symbolSize: 7, lineStyle: { color: c.mauvais }, itemStyle: { color: c.mauvais }, areaStyle: { color: c.mauvais, opacity: 0.12 }, tooltip: { valueFormatter: (v) => (v === null || v === undefined ? 'Aucune décision' : `${v} %`) } }] }
 }
 
 export function barresSimples(lignes, c, nomSerie, format) {

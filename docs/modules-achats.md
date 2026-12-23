@@ -873,3 +873,22 @@ Pour tous les fournisseurs, sans appel de plus sauf pour un numéro suspect. Cod
 - **Chantier en tête** : un seul nom, derrière un libellé qui le dit, rangé dans `adresse_travaux` ; rien s'il y a un doute ou plusieurs noms. C'est un indice, jamais un chantier choisi.
 
 Tests : `tests/lecture-factures-papier.test.js` (PA-1 à PA-11), et `outils/base/tester-lecture.mjs` pour la requête du numéro.
+
+## « Plus de validation » (PR B2, 23/12/2026) : TOUT est derrière l'interrupteur de l'espace, ÉTEINT
+
+`sans_validation_actif()` (migration 145) décide. L'écran le lit par l'action de LECTURE `comptage_interrupteur` (`functions/src/base/interrupteur-comptage.js`, écran seulement) et `js/modules/achatscommun/sans-validation.js` (5 minutes de mémoire ; porte plus ancienne ou base sans 145 : éteint ; panne : éteint, et « – ⓘ » à la place de la phrase du comptage). Rien, à l'écran, ne l'allume. Éteint : la fiche est celle d'avant, mot pour mot (e2e FS-23).
+
+Allumé :
+- **Fiche** : plus de carte « Ta décision » ni de bouton « Accepter » ; la facture compte dès que ses contrôles sont passés et que son agence est enregistrée (action `choisir_agence_facture`). Les étapes 2 à 4 se lisent mais ne se remplissent pas avant : « – ⓘ » et la phrase de `PHRASES_PAS_ENCORE`. L'agence que la personne a ENREGISTRÉE avant le dernier point reste à l'écran, puis part après le dernier acquittement ; une agence seulement proposée n'est jamais écrite sans geste sur elle.
+- **Mots** : « Contrôles à passer », « Contrôles passés », « Rejetée ».
+- **Or du village** : 10 pièces quand une PERSONNE choisit l'agence d'une facture dont les contrôles sont passés, jamais quand c'est automatique (`village-achats.js` vérifie la décision et la personne).
+- **Assistant** : `choisir_agence_facture_achat` (nouvel outil) ; relier et affecter sont refusés avant les contrôles, avec la même phrase ; `lire_facture_achat` et `lister_factures_achat` disent `comptee`, `compteeLe`, `assignationsOuvertes`. `valider_facture_achat` reste tant que l'interrupteur est éteint ; allumé, la porte le refuse. Éteint, le nouvel outil refuse (`pas_allume`) et n'écrit rien.
+- **À savoir avant d'allumer** : une facture dont l'agence est seulement PROPOSÉE attend qu'une personne l'enregistre ; la routine qui le ferait seule n'est pas codée.
+
+Tests : `tests/achats-sans-validation-serveur.test.js`, `tests/e2e/achatsfactures-sans-validation.spec.js`.
+
+## Liste des factures sans validation (PR B3, 23/12/2026) : derrière le même interrupteur, éteint
+
+Allumé seulement (`allume`, rendu par `chargerFactures`) : filtre « État » (« Contrôles à passer », « Contrôles passés », « Rejetée ») à la place de « Statut » ; colonne à la demande et filtre « Contrôles passés le » (la PREMIÈRE fois où la facture compte, `v_factures_comptage` ; ancienne facture : la date de sa validation) à la place de « Décidée le/par » ; coche verte dans « Contrôles » pour une facture qui compte ; « – ⓘ » avec la phrase de la fiche dans « Chantiers » et « Catégories » sinon ; bulle « Rejetée le … par … ». Mêmes identifiants de filtres et de colonnes : adresses, vues enregistrées et colonnes choisies restent valables. « Factures en cours » garde une facture qui ne compte pas encore, même rangée à 100 % (le chiffre du menu fait pareil : `compteur-menu.js`, `assignations_ouvertes`). La fiche d'un fournisseur dit les mêmes mots. Les mots : `js/modules/achatscommun/mots-sans-validation.js`.
+
+Tests : `tests/achatsfactures-liste-sans-validation.test.js`, `tests/e2e/achatsfactures-liste-sans-validation.spec.js`.
