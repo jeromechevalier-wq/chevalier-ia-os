@@ -3,8 +3,7 @@
 // (tests/achatscommun-a-negocier.test.js). Aucune règle métier n'est recalculée ici : l'état d'une négociation vient de la vue v_discussions, le dépassement de la vue
 // v_lignes_prix_reference ; ce fichier range et met en mots. La fenêtre « Résultat » est COMMUNE (elle sert aussi à la table des négociations, PR 3).
 import { formater, nombre } from './formats-prix.js';
-import { jjmm, parQui, jourParis } from './qui-quand.js';
-import { dateCourte } from './cout-hausses-mots.js';
+import { jjmm, jjmmaa, parQui, jourParis } from './qui-quand.js';
 import { alarmesParArticle, nomArticle, articleAvecReference, numeroFacture, quantiteUnite, articleUnite, depassementsParLigne, enDepassement } from './contestations.js';
 import { ETATS_DISCUSSION, LIBELLES_ETAT_DISCUSSION, NEGOCIATION_TERMINEE } from './negociations.js';
 import { arrondiSurcout } from './ecarts.js';
@@ -148,8 +147,8 @@ export const titreConvenu = (a, { avecNom = false } = {}) => `${TEXTES.titreConv
 /** La bulle : « Prix convenu le 03/09/26 après négociation. Soit 400,00 € de plus sur cette facture (10 unités). » ; la date de fin d'un accord, quand il y en a une, est dite à la suite. */
 export function bulleConvenu(a) {
   const quantite = a.quantite > 0 ? ` (${quantiteUnite(a.quantite, libelleUniteAchat(a.unite_prix) || 'unité')})` : '';
-  return [`Prix convenu${a.fixe_le ? ` le ${dateCourte(a.fixe_le)}` : ''} après négociation.`, `Soit ${prix(a.ecart_montant)} de plus sur cette facture${quantite}.`,
-    a.date_fin ? `Accord valable jusqu’au ${dateCourte(a.date_fin)}.` : null].filter(Boolean).join(' ');
+  return [`Prix convenu${a.fixe_le ? ` le ${jjmmaa(a.fixe_le)}` : ''} après négociation.`, `Soit ${prix(a.ecart_montant)} de plus sur cette facture${quantite}.`,
+    a.date_fin ? `Accord valable jusqu’au ${jjmmaa(a.date_fin)}.` : null].filter(Boolean).join(' ');
 }
 
 // ------------------------------------------------------------------ Les phrases du bandeau

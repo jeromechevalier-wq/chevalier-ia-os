@@ -35,6 +35,7 @@ function cadreLettre(x, lettre) {
  */
 export function dessinerBandeauxPrix({ prix, enCours = false, factureId = '', fournisseurFacture = '', statut, lettres = new Map(), moi = '', occupe = false, erreur = '', erreurArticle = null, lignesVisibles = new Set(), gestes }) {
   const sous = new Map();
+  const articleEnErreur = erreurArticle === null || erreurArticle === undefined ? null : String(erreurArticle); // en texte, comme `dataset.article` : sinon la phrase se lirait deux fois
   if (!prix && enCours) {
     feuilleCommune();
     return { sous, haut: h('div', { class: 'ct-bandeaux ct-controle-en-cours', role: 'status', dataset: { role: 'controle-prix-en-cours' } },
@@ -87,7 +88,7 @@ export function dessinerBandeauxPrix({ prix, enCours = false, factureId = '', fo
           lignePastille(),
           ligneEtat(),
           h('div', { class: 'ct-bandeau-actions' }, h('button', { type: 'button', class: 'bouton bouton-principal bouton-petit', disabled: occupe, dataset: { action: 'a-negocier', article: b.cle }, onclick: () => gestes.aNegocier(a) }, icone('flag', { taille: 16 }), TEXTES.aNegocier), accepter),
-          sousLaLigne && erreur && erreurArticle === b.cle ? phraseErreur() : null));
+          sousLaLigne && erreur && articleEnErreur === String(b.cle) ? phraseErreur() : null));
       if (!sousLaLigne) return bloc;
       sous.set(ligneId, bloc);
       return null;
@@ -133,7 +134,7 @@ export function dessinerBandeauxPrix({ prix, enCours = false, factureId = '', fo
         ligneAvoir(d),
         ligneNote(d)));
   });
-  const erreurEnHaut = erreur && !(erreurArticle && [...sous.values()].some((x) => x.dataset.article === erreurArticle)) ? phraseErreur() : null;
+  const erreurEnHaut = erreur && ![...sous.values()].some((x) => x.dataset.article === articleEnErreur) ? phraseErreur() : null;
   if (!blocs.some(Boolean) && !petits.length && !petitsPanne && !prix.panne && !erreurEnHaut) return { sous, haut: null };
   return { sous, haut: h('div', { class: 'ct-bandeaux', dataset: { role: 'bandeaux-prix' } },
     prix.panne ? h('p', { class: 'aide ct-controle-impossible', role: 'status', dataset: { role: 'controle-prix-impossible' } }, icone('info', { taille: 14 }), ' ', TEXTES.controleImpossible) : null,

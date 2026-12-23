@@ -1028,6 +1028,12 @@ test('EP8-4 cas d’erreur : le geste refusé se dit DANS le bandeau, sous la li
   await expect(page.locator('[data-erreur="prix"]')).toHaveCount(1);
   await capturer(page, info, 'EP8-4-refus-dans-le-bandeau');
 });
+test('EP8-4b identifiant d’article en nombre : la phrase du refus se lit UNE fois, dans le bandeau', async ({ page }) => {
+  await ouvrir(page, { depassements: [depassement({ article_fournisseur_id: 42 })], refus: { statut: 409, code: 'prix_change', message: 'Le prix de la facture a changé depuis l’affichage : recharge la page.' } });
+  await bandeaux(page).locator('[data-action="a-negocier"]').click();
+  await expect(bandeaux(page).locator('[data-erreur="prix"]')).toHaveCount(1);
+  await expect(page.locator('[data-erreur="prix"]')).toHaveCount(1);
+});
 test('EP8-5 l’étape « Chantiers » remplace le tableau : le bandeau passe en haut avec le nom de l’article (jamais caché), et revient sous la ligne quand le tableau revient', async ({ page }, info) => {
   await page.addInitScript((dep) => {
     // Posé avant le faux réseau : la vue du prix répond dès que celui-ci est en place.
