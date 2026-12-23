@@ -15,7 +15,7 @@ export const reglages = E.reglages;
 export const preparerReglages = E.preparerReglages; // la page Réglages l'attend avant de ranger les sections (js/os/reglages.js)
 
 export const actionsRapides = []; // rien dans la liste commune à l'espace : les créations d'Achats sont celles du module, ci-dessous
-/** « + Nouveau » du menu Achats (23/12/2026). Aucun geste du serveur ne reçoit encore un bon de livraison seul (ils arrivent par Courrier) : l'entrée est grisée, jamais cachée. */
+/** « + Nouveau » du menu Achats (23/12/2026). Aucun geste du serveur ne reçoit encore un bon de livraison seul (ils arrivent par la boîte de l'entreprise) : l'entrée est grisée, jamais cachée. */
 export const creationsDuModule = [
   { id: 'facture', libelle: 'Facture', icone: 'file-text', action: E.action((m) => m.ouvrirAjoutFacture()) },
   { id: 'bon-de-livraison', libelle: 'Bon de livraison (bientôt disponible)', icone: 'inbox', desactive: true },

@@ -2,7 +2,7 @@
 // Aucun réseau réel : un faux réseau (window.__accesBase) imite les vues de 074 / 075 et les gestes de la porte. Données inventées, dépôt public. Ordinateur seulement.
 // Captures de recette (900 px, sans le menu) écrites seulement si CAPTURES_M16 est donné, hors du dépôt.
 import { readFile } from 'node:fs/promises';
-import { test, expect, connecter, ecrireDocument, attendreCalme, ouvrirSectionReglages } from './outils.js';
+import { test, expect, connecter, ecrireDocument, attendreCalme, ouvrirSectionReglages, masquerMenu } from './outils.js';
 import { listeComplete } from '../_donnees-achatsfactures.js';
 
 const https = (hote, chemin = '') => `${['https', ''].join(':')}//${hote}${chemin}`;
@@ -1034,6 +1034,7 @@ test('LF-2 les cases de prix de ce tableau n’écrivent plus « / unité » : �
 
 test('LF-3 une désignation longue n’est jamais coupée (pas de « … », 3 lignes s’il le faut) ; l’étiquette « Article » la suit juste après le texte, sur sa dernière ligne', async ({ page }) => {
   await ouvrirLf(page);
+  await masquerMenu(page);
   const texte = rang(page, 1).locator('[data-role="designation"]');
   await expect(texte).toContainText(DESIGNATION_LONGUE);
   const mesure = await texte.evaluate((e) => {

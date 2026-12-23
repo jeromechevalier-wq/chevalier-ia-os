@@ -3,7 +3,7 @@
 // par son numéro B1 à B9), ordinateur seulement, UNE capture par critère dans captures/articles-onglets/. Faux réseau : celui de Factures (_faux-reseau-factures-onglets.js) + les tables des articles servies ici.
 // Noms inventés ; aucun prénom, aucune vraie donnée. Exemple chiffré à 100 € : le moins cher à 100 €, les autres à 105 € (écart 5 %, rouge) et 110 € (10 %).
 import { fileURLToPath } from 'node:url';
-import { test, expect, connecter, ecrireDocument, montrerEntree } from './outils.js';
+import { test, expect, connecter, ecrireDocument, montrerEntree, masquerMenu } from './outils.js';
 import { AN, AVANT, coutArticle, libelleCout, texteCase } from './_couts-hausses.js';
 import { FICHE, poserFauxReseau } from './_faux-reseau-factures-onglets.js';
 import { premiereLigneVisible, premiereLigneSousLesOnglets } from './_premiere-ligne.js';
@@ -508,7 +508,7 @@ test('N33 fiche de l’article : les Repères et le tableau de comparaison disen
 
 test('9 (A13) après défilement, liste des articles et fiche de l’article interne : la première ligne reste entièrement visible sous les onglets collés', async ({ page }) => {
   await demarrer(page);
-  await page.getByRole('button', { name: 'Masquer le menu' }).click(); // menu masqué, comme avant (il est montré au premier lancement depuis le 23/12/2026)
+  await masquerMenu(page); // menu masqué, comme avant (il est montré au premier lancement depuis le 23/12/2026)
   await page.setViewportSize({ width: 1280, height: 360 });
   await ouvrirFiche(page);
   await premiereLigneSousLesOnglets(page, page.locator(`${FICHE_AR} [data-role="tableau-comparaison"]`), 'fiche article interne');

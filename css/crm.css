@@ -402,6 +402,7 @@ th[aria-sort='ascending'] .tri, th[aria-sort='descending'] .tri { color: var(--t
 /* Barre d'onglets d'une fiche (Activité, Notes, Documents + onglets d'autres modules) : sur une ligne qui défile dans elle-même, jamais la page. Sous .compositeur pour ne pas toucher la barre de la coque (os.css). */
 .compositeur .onglets { flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; border-bottom: 0; box-shadow: inset 0 -1px 0 var(--bordure); }
 .compositeur .onglet { flex: 0 0 auto; min-height: var(--h-ctrl); white-space: nowrap; margin-bottom: 0; }
+@media (min-width: 768px) { .coquille[data-menu='elargi'] .compositeur .onglet { padding-inline: var(--esp-4); } } /* menu affiché : les cinq onglets et leurs nombres tiennent encore sur la ligne à 1440 px */
 .compositeur-corps { display: flex; flex-direction: column; gap: var(--esp-4); padding: var(--esp-6); }
 .compositeur-actions { display: flex; justify-content: flex-end; }
 .types-activite, .pastilles-filtre { display: flex; gap: var(--esp-2); flex-wrap: wrap; }

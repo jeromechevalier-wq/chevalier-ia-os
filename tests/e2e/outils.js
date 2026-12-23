@@ -317,6 +317,14 @@ export async function allerA(page, libelle) {
   await entree.click();
 }
 
+/** Masque le menu du module (il est montré au premier lancement depuis le 23/12/2026) : pour une mesure faite à la largeur de page d'avant, quand le menu était replié d'office. */
+export async function masquerMenu(page) {
+  if (estTelephone(page) || await page.locator('.coquille[data-menu="replie"]').count()) return;
+  await page.getByRole('button', { name: 'Masquer le menu' }).click();
+  await expect(page.locator('.coquille')).toHaveAttribute('data-menu', 'replie');
+  await expect.poll(() => page.evaluate(() => { const m = document.querySelector('.menu').getBoundingClientRect().right; return m < 100 && Math.abs(document.querySelector('.zone').getBoundingClientRect().left - m) < 1; })).toBe(true); // le glissement est fini
+}
+
 /** Montre l'entrée d'une adresse (« crm/personnes ») : le menu de son module, s'il n'est pas déjà affiché. */
 export async function montrerEntree(page, chemin) {
   await montrerModule(page, await page.locator(`.menu .menu-entree[data-chemin="${chemin}"]`).locator('xpath=ancestor::*[@data-bloc]').getAttribute('data-bloc'));

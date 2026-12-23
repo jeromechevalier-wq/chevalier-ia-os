@@ -1,9 +1,10 @@
 // Compositeur d'activité : les raccourcis, la date (qui ouvre le calendrier) et l'heure sont sur une seule ligne.
-import { test, expect, attendreCalme, connecter, creerAffaire } from './outils.js';
+import { test, expect, attendreCalme, connecter, creerAffaire, masquerMenu } from './outils.js';
 
 test('L1 le formulaire est replié au départ et se déplie au clic ; Demain, +3 jours, +1 semaine, +2 semaines, la date et l\'heure sont sur la même ligne du compositeur d\'activité', async ({ page }, info) => {
   await creerAffaire('a1', { titre: 'Audit des Lilas' });
   await connecter(page);
+  await masquerMenu(page);
   await page.evaluate(() => { location.hash = '#/crm/affaires/a1'; });
   await attendreCalme(page);
   const ligne = page.locator('.compositeur-corps:visible .ligne-date');

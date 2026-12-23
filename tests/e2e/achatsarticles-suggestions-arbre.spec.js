@@ -2,7 +2,7 @@
 // fournisseurs dessous (texte atténué, « À valider », Accepter / Refuser) ; une suggestion d'un article interne déjà validé est rangée DANS son groupe (dessin du 06/12/2026).
 // Un test par point (le nom commence par son numéro), une capture par point. Base simulée, articles et montants inventés ; ordinateur seulement.
 import { fileURLToPath } from 'node:url';
-import { test, expect, connecter, ecrireDocument } from './outils.js';
+import { test, expect, connecter, ecrireDocument, masquerMenu } from './outils.js';
 import { FICHE, DONNEES, T0, installerFausseBase } from './_faux-base-articles.js';
 import { poserFauxPreferences } from './_faux-preferences.js';
 import { AN, coutArticle } from './_couts-hausses.js';
@@ -52,7 +52,7 @@ test.beforeEach(({}, info) => { test.skip(info.project.name === 'telephone', 'or
 
 test('S1 le filtre « Suggestions IA à valider » montre les articles internes proposés en lignes parents, repliées, dépliables (pas une ligne à plat par article)', async ({ page }) => {
   await ouvrir(page, { route: 'achatsarticles/liste/suggestions' });
-  await page.getByRole('button', { name: 'Masquer le menu' }).click(); // menu masqué, comme avant (il est montré au premier lancement depuis le 23/12/2026)
+  await masquerMenu(page); // menu masqué, comme avant (il est montré au premier lancement depuis le 23/12/2026)
   expect((await ordre(page)).sort()).toEqual(['g:r1', 'g:r2', 'g:r5']); // 3 parents, pas 6 lignes à plat
   await expect(page.locator('[data-filtre="suggere"] .filtre-rapide-nombre')).toHaveText('6'); // le compteur compte toujours les articles fournisseurs
   await expect(triangle(page, 'r5')).toHaveAttribute('aria-expanded', 'false');

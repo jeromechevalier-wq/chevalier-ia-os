@@ -1,7 +1,7 @@
 // Réglages plus compacts (nuit du 23/10/2026) : sections « Indicateurs » et « Phases des projets » (et « Étapes des affaires », même composant).
 // Un test par critère du brief (nom commençant par le numéro), une capture par critère dans tests/e2e/captures/compact-reglages/. Ordinateur (1280 px) ET téléphone.
 // Données fictives. Les hauteurs « avant » sont celles mesurées par boundingBox() sur la version précédente, avec les mêmes données (espace neuf).
-import { test, expect, connecter, allerAuxReglagesCrm, estTelephone } from './outils.js';
+import { test, expect, connecter, allerAuxReglagesCrm, estTelephone, masquerMenu } from './outils.js';
 
 const CAPTURES = 'e2e/captures/compact-reglages';
 const capture = (page, cible, nom) => cible.screenshot({ path: `${CAPTURES}/${nom}${estTelephone(page) ? '-telephone' : ''}.png`, animations: 'disabled' });
@@ -19,6 +19,7 @@ test.beforeEach(async ({ context }) => {
 async function ouvrir(page) {
   if (!estTelephone(page)) await page.setViewportSize({ width: 1280, height: 900 });
   await connecter(page);
+  await masquerMenu(page);
   await allerAuxReglagesCrm(page);
 }
 

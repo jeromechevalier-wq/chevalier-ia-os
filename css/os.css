@@ -244,26 +244,29 @@ body.page-connexion {
 .menu-colonne { flex: none; width: calc(var(--menu-replie) - 1px); min-height: 0; display: flex; flex-direction: column; align-items: center; background: var(--panneau2); }
 .menu-panneau { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; border-left: 1px solid var(--bordure); background: var(--panneau); }
 .menu-modules { flex: 1; min-height: 0; width: 100%; overflow-y: auto; overflow-x: hidden; scrollbar-width: none; overscroll-behavior: contain; display: flex; flex-direction: column; padding: var(--esp-1) 0; } /* défile seulement si la fenêtre est plus basse que la liste */
-.menu-module { flex: none; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: var(--esp-2) 2px; color: var(--texte2); text-decoration: none; text-align: center; }
+.menu-module { flex: none; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: var(--esp-2) 0; color: var(--texte2); text-decoration: none; text-align: center; }
 .menu-module-icone { position: relative; display: grid; place-items: center; width: 48px; height: 28px; border-radius: 999px; transition: background var(--transition); }
 .menu-module:hover .menu-module-icone, .menu-module.montre .menu-module-icone { background: var(--survol); }
 .menu-module:hover, .menu-module.montre, .menu-module.actif { color: var(--texte); }
 .menu-module.actif .menu-module-icone { background: var(--accent-a55); }
 .menu-module.actif .menu-module-nom { font-weight: var(--poids-moyen); }
 .menu-module:focus-visible { outline-offset: -2px; border-radius: var(--rayon); }
-.menu-module-nom { max-width: 100%; font-size: var(--fs-micro); line-height: 1.2; hyphens: auto; overflow-wrap: anywhere; }
+.menu-module-nom { max-width: 100%; font-size: var(--fs-micro); line-height: 1.2; letter-spacing: -.03em; hyphens: auto; overflow-wrap: anywhere; }
 .menu-module-nombre { position: absolute; top: -5px; left: 28px; display: grid; place-items: center; min-width: 17px; height: 17px; padding: 0 var(--esp-1); border-radius: 999px; background: var(--accent); color: var(--sur-accent); font-size: var(--fs-micro); font-weight: var(--poids-moyen); line-height: 1; font-variant-numeric: tabular-nums; box-shadow: 0 0 0 2px var(--panneau2); }
 .menu-module-nombre[hidden] { display: none; }
 .menu-colonne-marque { flex: none; display: none; padding: var(--esp-2); border-radius: var(--rayon-petit); }
 .menu-groupe:not(.montre) { display: none; } /* un seul module à la fois */
 @media (min-width: 768px) {
   /* Le menu du module est étroit (la colonne prend sa part) : retraits et espaces serrés, un mot long va à la ligne au lieu d'être coupé. */
-  .menu-panneau .menu-nav { padding: var(--esp-4) var(--esp-2) var(--esp-4) var(--esp-3); }
+  .menu-panneau .menu-nav { padding: var(--esp-4) var(--esp-1) var(--esp-4) var(--esp-3); }
   .menu-panneau .menu-groupe.menu-groupe { border-top: 0; margin-top: 0; padding-top: 0; }
   .menu-panneau .menu-entree { gap: var(--esp-3); padding-left: var(--esp-4); padding-right: var(--esp-3); font-size: var(--fs-menu); }
   .menu-panneau .menu-entree.actif::before { left: calc(-1 * var(--esp-3)); }
   .menu-panneau .menu-entree .menu-texte { overflow-wrap: anywhere; }
-  .menu-panneau .menu-section-famille.menu-section-titree > .menu-entree { padding-left: var(--esp-6); }
+  .menu-panneau .menu-entree:has(> .menu-badge:not([hidden]), > .menu-compteur) { gap: var(--esp-2); padding-right: var(--esp-1); letter-spacing: -.02em; } /* un mot (« rapprocher ») tient entier à côté de son nombre */
+  .menu-panneau .menu-compteur-gris:not(.menu-compteur-ok) { padding: 0 var(--esp-1); }
+  .menu-panneau .menu-compteur.menu-compteur-ok { min-width: 0; padding: 0 var(--esp-1); }
+  .menu-panneau .menu-section-famille.menu-section-titree > .menu-entree { padding-left: var(--esp-5); }
   .menu-panneau .menu-titre-rubrique { padding-left: var(--esp-4); padding-right: var(--esp-3); }
   .coquille[data-menu='replie'] .menu-panneau { display: none; }
   .coquille[data-menu='replie'] .menu-colonne-marque:not([hidden]) { display: block; }
@@ -436,6 +439,7 @@ html.avec-bandeau-serveur-test :is(.coquille, .zone) { min-height: calc(100dvh -
 /* ---------------------------------------------------------------- pages */
 
 .page { max-width: 1320px; margin: 0 auto; padding: 24px 27px 54px; display: flex; flex-direction: column; gap: 19px; }
+@media (min-width: 768px) { :where(.coquille[data-menu='replie']) .page { padding-inline: 21px; } } /* menu masqué : la colonne des modules prend 12 px de plus que l'ancien menu replié, la page garde sa largeur utile */
 .page-tete { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--esp-7); flex-wrap: wrap; }
 .page-tete .etiquette { margin-bottom: var(--esp-2); }
 .carte-section {

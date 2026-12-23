@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs';
 // Captures dans tests/e2e/captures/achatsarticles/ (non commitées), une par point de recette, nommée avec le projet : ordinateur ou telephone.
 import { fileURLToPath } from 'node:url';
 import { readFile } from 'node:fs/promises';
-import { test, expect, connecter, ecrireDocument, ouvrirSectionReglages, estTelephone, jour, cocherFiltre } from './outils.js';
+import { test, expect, connecter, ecrireDocument, ouvrirSectionReglages, estTelephone, jour, cocherFiltre, masquerMenu } from './outils.js';
 import { lettresCommunes } from '../fixtures/achats/lettres-communes.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/achatsarticles/', import.meta.url));
@@ -1447,6 +1447,7 @@ test('A75-5.1 ordinateur : la pastille est centrée sur sa ligne (désignation s
 
 test('A75-5.2 deux pastilles sur la même ligne, centres alignés (liste complète et « Rapprochés ») ; téléphone : pas de défilement de côté', async ({ page }, info) => {
   await ouvrirEcran(page, { tables: DONNEES_A75() });
+  await masquerMenu(page);
   const verifier = async (l) => {
     const p1 = await boite(l.locator('.pastille-rapprochement'));
     const p2 = await boite(l.locator('.pastille-suggestions'));

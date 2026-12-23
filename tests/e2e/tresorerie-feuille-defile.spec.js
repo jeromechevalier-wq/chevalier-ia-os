@@ -4,7 +4,7 @@
 // 16/12/2026 (look « façon Excel ») : les colonnes du tableau des mois sont resserrées et TIENNENT à 1280 px (aucun défilement en travers sur un portable) ; les essais du défilement en travers du
 // tableau des mois se font donc dans une fenêtre plus étroite (LARGEUR_ETROITE). La colonne grise des numéros de ligne est figée à l'extrême gauche, la colonne des noms juste après elle.
 import { fileURLToPath } from 'node:url';
-import { test, expect, connecter, JEROME, PROJET, FIRESTORE, ECRAN_PARCOURS, attendreCalme } from './outils.js';
+import { test, expect, connecter, JEROME, PROJET, FIRESTORE, ECRAN_PARCOURS, attendreCalme, masquerMenu } from './outils.js';
 import { semerFicheEmulateur } from '../_fiche-emulateur.js';
 import { poserFauxTresorerie, ligne } from './_tresorerie-faux.js';
 
@@ -218,6 +218,7 @@ for (const [route, nom, largeur, titre] of [['tresorerie/societes', 'societes', 
 
 test('B8 fenêtre étroite : la PAGE n\'a pas de barre de défilement horizontale (c\'est le cadre qui défile)', async ({ page }) => {
   await ouvrir(page, { largeur: LARGEUR_ETROITE });
+  await masquerMenu(page);
   await montrerDecembre(page);
   expect((await releve(page)).defileEnTravers).toBe(true);
   expect(await pasDeDefilementDePage(page)).toBe(true);

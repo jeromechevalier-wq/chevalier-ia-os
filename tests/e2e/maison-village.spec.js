@@ -6,7 +6,7 @@
 // Le compteur de la bulle lit la base de l'espace par le faux réseau du crochet de test `window.__accesBase` (émulateurs seulement, voir js/os/acces-base.js).
 // Comptes des parcours (outils.js) : JEROME est le titulaire ; CHARLES est un autre compte autorisé de la maison. Logique sans navigateur : tests/maison-village.test.js.
 import { fileURLToPath } from 'node:url';
-import { test, expect, connecter, ecrireDocument, estTelephone, CHARLES, PROJET, FIRESTORE, ECRAN_PARCOURS, villageParDefaut } from './outils.js';
+import { test, expect, connecter, ecrireDocument, estTelephone, CHARLES, PROJET, FIRESTORE, ECRAN_PARCOURS, villageParDefaut, masquerMenu } from './outils.js';
 import { semerFicheEmulateur } from '../_fiche-emulateur.js';
 
 // Depuis le 28/11/2026 l'accueil par défaut est le menu classique : ces parcours du village remettent le village par défaut (crochet de test, docs/accueil-village.md).
@@ -81,6 +81,7 @@ test.describe('accueil village d’une maison', () => {
   test('V11 un seul besoin : l’adresse vide ouvre le village (#/accueil), le damier 8 x 8 est là et la maison est à la place du haut (case 1-1), avec son nom', async ({ page }, info) => {
     await semer({ besoins: [FACTURES] });
     await ouvrir(page);
+    await masquerMenu(page);
     await expect(page).toHaveURL(/#\/accueil$/);
     await expect(batiments(page)).toHaveCount(1);
     const b = batiments(page).first();
@@ -411,6 +412,7 @@ test.describe('accueil village d’une maison', () => {
   test('D12 damier de départ 12 x 12 avec 4 maisons : ordinateur, tout le terrain visible sans défiler, noms de 20 à 28 px ; téléphone, le dessin glisse et s’ouvre centré ; les îlots ne couvrent ni maison ni nom', async ({ page }, info) => {
     await semer({ besoins: QUATRE });
     await ouvrir(page);
+    await masquerMenu(page);
     await expect(batiments(page)).toHaveCount(4);
     await expect(page.locator('[data-role="village"] [data-role="damier"]')).toHaveAttribute('data-colonnes', '12');
     const h = await page.evaluate(() => window.innerHeight);

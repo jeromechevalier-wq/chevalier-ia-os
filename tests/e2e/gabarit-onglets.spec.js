@@ -1,7 +1,7 @@
 // Gabarit A13 (recherche au-dessus des onglets, onglets collés, hauteur retenue). Un test par critère (le nom commence par son numéro), ordinateur seulement, captures dans
 // captures/gabarit-onglets/. Le critère 9 (première ligne visible) a aussi ses tests dans articles-onglets et chantiers-onglets. Faux réseau : celui de Factures. Noms inventés.
 import { fileURLToPath } from 'node:url';
-import { test, expect, connecter, ecrireDocument, creerAffaire, creerPersonne, creerOrganisation, attendreCalme, JEROME, montrerEntree } from './outils.js';
+import { test, expect, connecter, ecrireDocument, creerAffaire, creerPersonne, creerOrganisation, attendreCalme, JEROME, montrerEntree, masquerMenu } from './outils.js';
 import { FICHE, poserFauxReseau } from './_faux-reseau-factures-onglets.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/gabarit-onglets/', import.meta.url));
@@ -350,7 +350,7 @@ test('11 (suite) éditeur de devis défilé avec des onglets : la barre d’acti
     sections: [{ id: 's1', titre: 'Cuisine', lignes: Array.from({ length: 16 }, (_, i) => ({ id: `k${i}`, libelle: `Ligne ${i + 1}`, quantite: 1, unite: 'u', prixAchat: 100, marge: 0 })) }],
     notesBasDePage: '', creePar: JEROME, proprietaire: JEROME, creeLe: maintenant, modifieLe: maintenant });
   await demarrer(page, { hauteur: 700 });
-  await page.getByRole('button', { name: 'Masquer le menu' }).click(); // menu masqué, comme avant : la barre du devis tient sur une ligne
+  await masquerMenu(page); // menu masqué, comme avant : la barre du devis tient sur une ligne
   await aller(page, '#/recherche/resultats/point');
   await expect(onglets(page)).toHaveCount(1);
   await aller(page, '#/devis/editeur/long');

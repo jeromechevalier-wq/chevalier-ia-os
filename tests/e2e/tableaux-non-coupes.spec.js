@@ -1,7 +1,7 @@
 // Aucun tableau coupé à droite (07/12/2026). Un test par point ; ordinateur seulement ; fenêtres de 1000x700 et 1280x800 ; valeurs longues inventées (dépôt public).
 //  1 fiche d'une facture (onglet d'un fournisseur) : les 7 colonnes des lignes se lisent sans défiler ; 2 listes ; 3 secours : un tableau impossible à loger défile avec une barre visible.
 import { fileURLToPath } from 'node:url';
-import { test, expect, connecter, ecrireDocument, attendreCalme, creerPersonne, creerOrganisation, creerAffaire, creerProjet } from './outils.js';
+import { test, expect, connecter, ecrireDocument, attendreCalme, creerPersonne, creerOrganisation, creerAffaire, creerProjet, masquerMenu } from './outils.js';
 import { FICHE, poserFauxReseau } from './_faux-reseau-factures-onglets.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/tableaux-non-coupes/', import.meta.url));
@@ -60,7 +60,7 @@ for (const taille of TAILLES) {
     await creerAffaire('a1', { titre: LONG, montant: 12345678, organisationId: 'o1', personneId: 'p1' });
     await creerProjet('pr1', { titre: LONG, organisationId: 'o1', personneId: 'p1' });
     await connecter(page);
-    await page.getByRole('button', { name: 'Masquer le menu' }).click(); // la mesure se fait menu masqué, comme avant (il est montré au premier lancement depuis le 23/12/2026)
+    await masquerMenu(page); // la mesure se fait menu masqué, comme avant (il est montré au premier lancement depuis le 23/12/2026)
     for (const [route, nom] of [['crm/affaires', 'affaires'], ['projets/projets', 'projets'], ['crm/personnes', 'personnes'], ['crm/organisations', 'organisations'], ['achatsfactures/liste', 'factures']]) {
       await page.evaluate((r) => { location.hash = `#/${r}`; }, route);
       await attendreCalme(page);

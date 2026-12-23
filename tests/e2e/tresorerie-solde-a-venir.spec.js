@@ -53,6 +53,7 @@ async function menuElargi(page, elargi = true) {
   if (elargi && replie) await page.getByRole('button', { name: 'Afficher le menu' }).click();
   if (!elargi && !replie) await page.locator('[data-role="bascule-menu"]').first().click();
   await expect(page.locator('.coquille')).toHaveAttribute('data-menu', elargi ? 'elargi' : 'replie');
+  await expect.poll(() => page.evaluate(() => Math.abs(document.querySelector(".zone").getBoundingClientRect().left - document.querySelector(".menu").getBoundingClientRect().right))).toBeLessThan(1); // le glissement est fini
 }
 
 // ————— A1 menu déplié —————
