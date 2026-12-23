@@ -1,6 +1,6 @@
 -- 173 : LE PRIX DE RÉFÉRENCE = LE PRIX NÉGOCIÉ, SINON LE PRIX AU 1er JANVIER DE L'ANNÉE PRÉCÉDENTE. Données INVENTÉES seulement (espaces espace-a et espace-b, adresses @exemple.test).
 -- Chaque message d'erreur commence par le numéro du critère (PN-n). « node outils/base/tester.js --seul 173 », et avec --comme-cloudsql.
--- PN-1 le prix au 1er janvier, de la liste jusqu'à l'avoir ; PN-2 un prix plus bas entre-temps ne compte pas ; PN-3 article nouveau ; PN-4 une vieille hausse reste, même après 24 mois ;
+-- PN-1 le prix au 1er janvier, de la liste jusqu'à l'avoir ; PN-2 un prix plus bas entre-temps ne compte pas ; PN-3 article nouveau ; PN-4 un seul 1er janvier : une vieille hausse jamais réglée est oubliée ;
 -- PN-5 sous le prix du 1er janvier : pas une hausse ; PN-6 hausse acceptée ; PN-7 prix convenu ; PN-8 la main de la personne ; PN-9 la vue et la fonction disent pareil, et comme les carnets ;
 -- PN-10 ce qui ne change pas (coûts, négociations d'avant) ; PN-11 droits, autre espace, rejeu, retour arrière ;
 -- PN-12 négociation refusée ; PN-13 facture pas encore acceptée, bruit d'arrondi.
@@ -170,6 +170,7 @@ select pg_temp.un('A', 'VIEILLE', pg_temp.jd(-4, 5, 1), 10, 1000), pg_temp.un('A
        pg_temp.un('A', 'VIEILLE', pg_temp.j() - 1, 10, 1040), pg_temp.art('A', 'VIEILLE');
 select pg_temp.un('A', 'ENTAMEE', pg_temp.jd(-3, 5, 1), 10, 1000), pg_temp.un('A', 'ENTAMEE', pg_temp.jd(-2, 5, 1), 10, 1040), pg_temp.un('A', 'ENTAMEE', pg_temp.j() - 1, 10, 1030), pg_temp.art('A', 'ENTAMEE');
 select pg_temp.un('A', 'ARRETEE', pg_temp.jd(-5, 5, 1), 10, 1000), pg_temp.un('A', 'ARRETEE', pg_temp.jd(-4, 5, 1), 10, 1040), pg_temp.art('A', 'ARRETEE');
+select pg_temp.un('A', 'RESTE', pg_temp.jd(-2, 12, 10), 10, 1000), pg_temp.un('A', 'RESTE', pg_temp.jd(-1, 1, 2), 10, 1040), pg_temp.un('A', 'RESTE', pg_temp.j() - 1, 10, 1040), pg_temp.art('A', 'RESTE');
 select pg_temp.un('A', 'DESSOUS', pg_temp.jd(-2, 12, 10), 10, 1000), pg_temp.un('A', 'DESSOUS', pg_temp.jd(-1, 3, 1), 10, 900), pg_temp.un('A', 'DESSOUS', pg_temp.jd(-1, 8, 1), 10, 950), pg_temp.art('A', 'DESSOUS');
 select pg_temp.un('A', 'UNITE', pg_temp.jd(-2, 12, 10), 10, 1000), pg_temp.un('A', 'UNITE', pg_temp.jd(-1, 3, 1), 10, 50, 'sac'), pg_temp.un('A', 'UNITE', pg_temp.jd(-1, 8, 1), 10, 60, 'sac'), pg_temp.art('A', 'UNITE');
 
@@ -195,10 +196,12 @@ begin
   -- PN-3
   perform pg_temp.egal(pg_temp.av('NEUF') || '|' || pg_temp.dit(pg_temp.prop('NEUF')), '100.00|' || pg_temp.jd(-1, 4, 1) || '|true|achat|100.00|' || pg_temp.jd(-1, 4, 1) || '|' || pg_temp.jd(-1, 6, 1) || '|' || pg_temp.jd(-1, 6, 1), 'PN-3 : article nouveau : son premier prix');
   -- PN-4
-  perform pg_temp.egal(pg_temp.av('VIEILLE'), '100.00|' || pg_temp.jd(-4, 5, 1) || '|true', 'PN-4 : hausse d''il y a plus de 24 mois, jamais réglée : toujours à décider');
-  perform pg_temp.egal(pg_temp.dit(pg_temp.prop('VIEILLE')), 'achat|100.00|' || pg_temp.jd(-4, 5, 1) || '|' || pg_temp.jd(-3, 5, 1) || '|' || pg_temp.jd(-3, 5, 1), 'PN-4 : et elle se négocie');
-  perform pg_temp.egal((pg_temp.ouvrir('VIEILLE') ->> 'total_euros')::numeric, 120.00, 'PN-4 : 3 achats × 10 × 4 €');
-  perform pg_temp.egal(pg_temp.av('ENTAMEE'), '100.00|' || pg_temp.jd(-3, 5, 1) || '|true', 'PN-4 : redescendue en partie (104 puis 103), toujours au-dessus de 100 € : à décider');
+  perform pg_temp.egal((select concat_ws('|', h.en_hausse::text, h.a_traiter::text, coalesce(p.prix_avant::text, 'vide')) from public.v_hausses_etat h join public.v_hausses_passage p using (article_fournisseur_id)
+                         where h.article_fournisseur_id = pg_temp.id('VIEILLE')), 'false|false|vide', 'PN-4 : déjà 104 € au 1er janvier de l''année précédente : hausse oubliée, même si l''article est encore acheté');
+  perform pg_temp.egal(pg_temp.prop('VIEILLE') ->> 'cas', 'aucune_hausse', 'PN-4 : rien à négocier');
+  perform pg_temp.egal(coalesce((pg_temp.en('VIEILLE')).enjeu_an, 0), 0::numeric, 'PN-4 : aucun enjeu');
+  perform pg_temp.egal((select h.en_hausse || '|' || h.a_traiter from public.v_hausses_etat h where h.article_fournisseur_id = pg_temp.id('ENTAMEE')), 'false|false', 'PN-4 : 100, 104 puis 103 € : comparé à 104 €, jamais à 100 €');
+  perform pg_temp.egal(pg_temp.av('RESTE'), '100.00|' || pg_temp.jd(-2, 12, 10) || '|true', 'PN-4 : montée juste après ce 1er janvier : toujours à décider');
   perform pg_temp.egal((select count(*) from public.v_hausses_etat v where v.article_fournisseur_id = pg_temp.id('ARRETEE'))::int, 0, 'PN-4 : article plus acheté : plus affiché');
   -- PN-5
   perform pg_temp.egal(pg_temp.av('DESSOUS') || '|' || (pg_temp.prop('DESSOUS') ->> 'cas'), '100.00|' || pg_temp.jd(-2, 12, 10) || '|false|aucune_hausse', 'PN-5 : 95 € sous les 100 € du 1er janvier : pas une hausse');
@@ -313,7 +316,7 @@ do $$ declare t0 timestamptz := clock_timestamp(); v_n int; begin
 end $$;
 -- Toute négociation proposée s'ouvre telle qu'affichée (facture et date renvoyées, sans le prix).
 do $$ declare r record; v_n int := 0; begin
-  for r in select e.article_fournisseur_id as a from public.v_hausses_etat e where e.a_traiter order by 1 limit 12 loop
+  for r in select e.article_fournisseur_id as a from public.v_hausses_etat e where e.a_traiter order by 1 loop
     continue when pg_temp.id('banc/' || r.a) is not null or public.suggerer_negociation(r.a) ->> 'cas' <> 'proposition';
     perform pg_temp.garder('banc/' || r.a, r.a);
     perform pg_temp.ouvrir('banc/' || r.a);

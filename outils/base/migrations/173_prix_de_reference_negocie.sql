@@ -4,18 +4,17 @@
 -- LA RÈGLE : le prix de référence d'un article est le prix NÉGOCIÉ avec ce fournisseur (prix convenu, ou hausse acceptée), à partir de sa date ; sinon le prix au 1er janvier de l'année
 -- PRÉCÉDENTE. Elle vaut pour les hausses « À décider » et pour la négociation (où date et prix restent modifiables à la main). Elle remplace « le dernier prix différent » (132) et
 -- « le dernier prix plus bas » (règle T5 de 137, qui garde seulement le choix de la date).
--- Et : une hausse pas réglée reste affichée tant que l'article est acheté, même après 24 mois.
+-- UN SEUL 1er janvier, jamais un plus ancien (« Garde ma règle », 23/12/2026) : quand il avance, une hausse jamais réglée et déjà dans ce prix est OUBLIÉE.
 --   Exemple : 100 € au 01/01 de l'an dernier, puis 102 €, puis 104 €. Avant : référence 102 €. Maintenant : 100 €.
 --
--- CE QUE LA DÉCISION NE DIT PAS, choisi ici (à relire par le propriétaire) :
+-- LES PRÉCISIONS (d et e : confirmées par le propriétaire) :
 --   (a) « Le prix au 1er janvier » est celui des carnets permanents (137) : le prix du dernier jour d'achat strictement avant cette date, facture la plus récente du jour ; article acheté pour
 --       la première fois après cette date : son premier prix.
---   (b) Le 1er janvier avance chaque année : une vieille hausse pas réglée serait alors déjà dans le prix de référence, et disparaîtrait. Donc : si le prix d'aujourd'hui ne dépasse pas celui
---       de ce 1er janvier, on remonte au 1er janvier plus ancien le plus proche dont le prix était plus bas (jusqu'au premier achat). Un prix négocié arrête tout : on ne remonte pas avant lui.
---   (c) « Tant que l'article est acheté » = au moins un achat sur la période de l'espace (12 ou 24 mois), comme avant.
---   (d) Un prix négocié ne compte que si l'article a gardé le même rapprochement et la même unité (sinon les prix ne se comparent pas).
---   (e) La personne choisit elle-même une facture qui n'est pas plus chère que ces 1ers janvier : la suggestion d'avant (T5) reste. Elle change la date à la main : le prix suit la date
---       (décision Q9), sauf si un prix négocié vaut déjà à cette date.
+--   (b) Un article ne se lit que s'il est encore acheté : au moins un achat sur la période de l'espace (12 ou 24 mois), comme avant.
+--   (c) Un prix négocié ne compte que si l'article a gardé le même rapprochement et la même unité (sinon les prix ne se comparent pas).
+--   (d) La personne choisit elle-même une facture qui n'est pas plus chère que le prix au 1er janvier : son choix l'emporte (CONFIRMÉ, 23/12/2026), avec la suggestion d'avant (T5). Elle change la date à la main : le prix suit la date
+--       (CONFIRMÉ, 23/12/2026), sauf si un prix négocié vaut déjà à cette date.
+--   (e) LIMITE CONNUE, ACCEPTÉE (23/12/2026) : seul le DERNIER prix négocié est connu (v_prix_reference, 052) ; une facture d'avant lui se compare au prix au 1er janvier.
 --
 -- Ce que fait ce fichier :
 --   1. negociations_references.reference_au, colonne NEUVE et vide pour toutes les lignes existantes : « le prix de référence est le prix en vigueur à cette date ». Sans elle, le prix d'une
@@ -60,12 +59,12 @@ select public.poser_contrainte_liste('negociations_references', 'negociations_re
 
 -- ------------------------------------------------------------------ 2. La règle pour TOUS les articles à la fois
 -- Une ligne par article acheté sur la période. Les colonnes d'avant (nb_dates, premier et dernier prix) gardent la période ; le prix au 1er janvier se cherche dans TOUS les achats.
--- hausse_janvier : le prix d'aujourd'hui dépasse un prix au 1er janvier (celui de l'année précédente, sinon un plus ancien : point b). prix_janvier : ce prix-là ; sinon celui de l'année précédente.
+-- prix_janvier : le prix au 1er janvier de l'année précédente ; aucun achat avant cette date : le premier prix. hausse_janvier : le prix d'aujourd'hui le dépasse.
 -- prix_different, date_different, date_passage : le dernier prix différent d'aujourd'hui, et le premier jour au prix d'aujourd'hui (132).
 create or replace view public.v_hausses_prix with (security_invoker = true) as
 with bornes_dates as materialized (
   select ((now() at time zone 'Europe/Paris')::date - make_interval(months => (select public.periode_mois())))::date as debut,
-         extract(year from (now() at time zone 'Europe/Paris'))::integer - 1 as annee
+         make_date(extract(year from (now() at time zone 'Europe/Paris'))::integer - 1, 1, 1) as janvier
 ), l0 as materialized (
   select distinct on (x.ligne_id) x.ligne_id, x.facture_id, x.article_fournisseur_id, x.date_prix, x.quantite, x.unite_normalisee,
          case when x.prix_unite_reference > 0 then x.prix_unite_reference else x.prix_net end as prix,
@@ -95,37 +94,32 @@ with bornes_dates as materialized (
          (array_agg(f.quantite_unite order by f.cree_le desc, f.facture_id desc) filter (where f.prix_unite is not null))[1] as quantite
     from par_facture f group by f.article_fournisseur_id, f.date_prix, f.reference_derniere, f.coefficient_dernier
 ), jours as (
-  select j.*, first_value(j.prix_jour) over a as prix_dernier, first_value(j.quantite_jour) over a as quantite_dernier,
-         lead(j.date_prix) over u as date_suivant, row_number() over u as rang
-    from par_jour j
+  select j.*, b.debut, first_value(j.prix_jour) over a as prix_dernier, first_value(j.quantite_jour) over a as quantite_dernier, lead(j.date_prix) over u as date_suivant,
+         -- Le dernier jour d'achat avant le 1er janvier ; aucun : le premier jour d'achat.
+         coalesce(max(j.date_prix) filter (where j.date_prix < b.janvier) over t, min(j.date_prix) over t) as date_janvier
+    from par_jour j cross join bornes_dates b
   window a as (partition by j.article_fournisseur_id order by j.date_prix desc),
-         u as (partition by j.article_fournisseur_id, (j.prix is null) order by j.date_prix)
-), compares as (
-  select j.*, b.debut,
-         j.prix is not null and round(abs(j.prix - j.prix_dernier) * least(j.quantite, j.quantite_dernier), 6) >= 0.01 as differe,   -- la tolérance d'un centime de 132
-         -- Un prix en vigueur à un 1er janvier (au plus celui de l'année précédente), ou le premier achat.
-         j.prix is not null and (j.rang = 1 or (extract(year from j.date_prix) < b.annee
-                                                and (j.date_suivant is null or extract(year from j.date_suivant) > extract(year from j.date_prix)))) as a_janvier
-    from jours j cross join bornes_dates b
+         u as (partition by j.article_fournisseur_id, (j.prix is null) order by j.date_prix),
+         t as (partition by j.article_fournisseur_id, (j.prix is null))
 ), notes as (
-  select c.*, c.differe and c.prix > 0 and round(c.prix_dernier, 6) > round(c.prix, 6) as plus_bas from compares c
+  select j.*, j.prix is not null and j.date_prix = j.date_janvier as a_janvier,
+         j.prix is not null and round(abs(j.prix - j.prix_dernier) * least(j.quantite, j.quantite_dernier), 6) >= 0.01 as differe   -- la tolérance d'un centime de 132
+    from jours j
 )
--- Au 1er janvier : d'abord un prix plus bas qu'aujourd'hui, le plus récent ; sinon le plus récent.
 select n.article_fournisseur_id, (count(*) filter (where n.date_prix >= n.debut))::integer as nb_dates,
        min(n.date_prix) filter (where n.date_prix >= n.debut) as date_premier, max(n.date_prix) as date_dernier,
        (array_agg(n.prix_jour order by n.date_prix) filter (where n.date_prix >= n.debut))[1] as prix_premier, (array_agg(n.prix_jour order by n.date_prix desc))[1] as prix_dernier,
        n.reference_derniere as article_reference_id, n.coefficient_dernier as coefficient,
-       (array_agg(n.prix order by n.plus_bas desc, n.date_prix desc) filter (where n.a_janvier))[1] as prix_janvier,
-       (array_agg(n.date_prix order by n.plus_bas desc, n.date_prix desc) filter (where n.a_janvier))[1] as date_prix_janvier,
-       coalesce((array_agg(n.differe order by n.plus_bas desc, n.date_prix desc) filter (where n.a_janvier))[1], false) as janvier_different,
-       coalesce(bool_or(n.plus_bas) filter (where n.a_janvier), false) as hausse_janvier,
+       max(n.prix) filter (where n.a_janvier) as prix_janvier, max(n.date_prix) filter (where n.a_janvier) as date_prix_janvier,
+       coalesce(bool_or(n.differe) filter (where n.a_janvier), false) as janvier_different,
+       coalesce(bool_or(n.differe and n.prix > 0 and round(n.prix_dernier, 6) > round(n.prix, 6)) filter (where n.a_janvier), false) as hausse_janvier,
        (array_agg(n.prix order by n.date_prix desc) filter (where n.differe))[1] as prix_different,
        max(n.date_prix) filter (where n.differe) as date_different,
        (array_agg(n.date_suivant order by n.date_prix desc) filter (where n.differe))[1] as date_passage
   from notes n
  group by n.article_fournisseur_id, n.reference_derniere, n.coefficient_dernier
 having count(*) filter (where n.date_prix >= n.debut) > 0;
-comment on view public.v_hausses_prix is 'Pour chaque article acheté sur la période : son dernier prix et son prix au 1er janvier de l''année précédente (ou d''avant, si la hausse est plus vieille). Le prix négocié, lui, est dans v_prix_reference.';
+comment on view public.v_hausses_prix is 'Pour chaque article acheté sur la période : son dernier prix et son prix au 1er janvier de l''année précédente. Le prix négocié, lui, est dans v_prix_reference.';
 
 -- 2.1 v_hausses_passage (132) : MÊMES colonnes. prix_avant et date_avant = le prix de référence de la règle et sa date :
 --   prix négocié dépassé par un achat daté APRÈS lui ; sinon le prix au 1er janvier ; sans hausse : le dernier prix différent s'il était plus haut (une baisse se lit comme avant).
@@ -191,7 +185,7 @@ language plpgsql stable
 set search_path = public, pg_temp
 set plan_cache_mode = force_generic_plan as $$
 declare
-  v_annee integer := extract(year from (now() at time zone 'Europe/Paris'))::integer - 1;
+  v_janvier date := make_date(extract(year from (now() at time zone 'Europe/Paris'))::integer - 1, 1, 1);
   v_unite text; v_date date; v_arrivee timestamptz; v_facture uuid; v_prix numeric; v_quantite numeric; v_reference uuid; v_coefficient numeric; v_k numeric;
   n record; j record; v_origine text; v_ref numeric; v_ref_date date; v_ref_facture uuid; v_date_prix date; v_depuis date; v_hausse boolean := false; v_date_hausse date; v_passage date;
 begin
@@ -236,22 +230,14 @@ begin
       if v_ref_facture is not null then v_date_prix := n.date_reference + 1; end if;
     end if;
   else
-    -- 3.2 Le prix au 1er janvier : la même recherche que v_hausses_prix.
-    select t.* into j from (
-      select d.*, (d.prix > 0 and round(v_prix * v_k, 6) > round(d.prix * v_k, 6) and round(abs(d.prix - v_prix) * v_k * least(d.quantite, v_quantite), 6) >= 0.01) as plus_bas,
-             least(v_annee, case when d.suivant is null then extract(year from v_date)::integer else extract(year from d.suivant)::integer end) as annee_prix
-        from (select x.*, lead(x.date_achat) over (order by x.date_achat) as suivant, row_number() over (order by x.date_achat) as rang
-                from (select distinct on (f.date_achat) f.date_achat, f.facture_id, f.prix, f.quantite
-                        from (select a.date_achat, a.arrivee, a.facture_id, sum(a.montant_ht) / nullif(sum(a.quantite), 0) as prix, sum(a.quantite) as quantite
-                                from jsonb_to_recordset(p_achats) a(facture_id uuid, date_achat date, arrivee timestamptz, quantite numeric, montant_ht numeric, unite text)
-                               where a.unite is not distinct from v_unite and (a.date_achat, a.arrivee, a.facture_id) <= (v_date, v_arrivee, v_facture)
-                               group by a.date_achat, a.arrivee, a.facture_id) f
-                       order by f.date_achat, f.arrivee desc, f.facture_id desc) x) d
-       where d.rang = 1 or (extract(year from d.date_achat) < v_annee and (d.suivant is null or extract(year from d.suivant) > extract(year from d.date_achat)))
-    ) t order by t.plus_bas desc, t.date_achat desc limit 1;
-    v_origine := 'janvier'; v_ref := j.prix; v_ref_date := j.date_achat; v_ref_facture := j.facture_id; v_hausse := coalesce(j.plus_bas, false);
-    -- Le 1er janvier où ce prix était en vigueur ; un premier achat fait dans l'année : le 1er janvier de cette année-là (aucun achat avant : le premier prix, comme les carnets).
-    v_date_prix := make_date(case when j.annee_prix > extract(year from j.date_achat) then j.annee_prix else least(v_annee, extract(year from j.date_achat)::integer) end, 1, 1);
+    -- 3.2 Le prix au 1er janvier de l'année précédente : le dernier jour d'achat strictement avant ; aucun : le premier. Plusieurs factures ce jour-là : la plus récente (comme v_hausses_prix).
+    select a.date_achat, a.facture_id, sum(a.montant_ht) / nullif(sum(a.quantite), 0) as prix, sum(a.quantite) as quantite into j
+      from jsonb_to_recordset(p_achats) a(facture_id uuid, date_achat date, arrivee timestamptz, quantite numeric, montant_ht numeric, unite text)
+     where a.unite is not distinct from v_unite and (a.date_achat, a.arrivee, a.facture_id) <= (v_date, v_arrivee, v_facture)
+     group by a.date_achat, a.arrivee, a.facture_id
+     order by (a.date_achat < v_janvier) desc, case when a.date_achat < v_janvier then a.date_achat end desc, a.date_achat, a.arrivee desc, a.facture_id desc limit 1;
+    v_origine := 'janvier'; v_ref := j.prix; v_ref_date := j.date_achat; v_ref_facture := j.facture_id; v_date_prix := v_janvier;
+    v_hausse := coalesce(j.prix > 0 and round(v_prix * v_k, 6) > round(j.prix * v_k, 6) and round((v_prix - j.prix) * v_k * least(j.quantite, v_quantite), 6) >= 0.01, false);
     v_depuis := j.date_achat;
   end if;
 
@@ -273,7 +259,7 @@ begin
   return jsonb_build_object('unite', v_unite, 'date_actuel', v_date, 'prix_actuel', v_prix, 'origine', v_origine, 'prix', v_ref, 'date_reference', v_ref_date, 'facture_id', v_ref_facture,
                             'date_prix', v_date_prix, 'en_hausse', v_hausse, 'date_hausse', coalesce(v_date_hausse, case when v_hausse then v_date end), 'date_passage', v_passage);
 end $$;
-comment on function public.prix_reference_article(uuid, jsonb, uuid) is 'Lecture seule : le prix de référence d''un article = le prix négocié à partir de sa date, sinon le prix au 1er janvier de l''année précédente (ou d''avant, si la hausse est plus vieille). Même règle que v_hausses_etat, pour un seul article.';
+comment on function public.prix_reference_article(uuid, jsonb, uuid) is 'Lecture seule : le prix de référence d''un article = le prix négocié à partir de sa date, sinon le prix au 1er janvier de l''année précédente. Même recherche du prix au 1er janvier que v_hausses_prix, pour un seul article. Prix négocié respecté : en_hausse est faux ici, alors que v_hausses_etat peut le garder vrai (la pastille « Hausse acceptée » en dépend) ; « à traiter » est faux.';
 
 -- 3.3 L'enjeu par an (170) : MÊMES colonnes, même formule ; seul le prix d'avant change. origine_avant garde ses deux valeurs : « prix_obtenu » (aucune facture) ou « achat » (une facture à citer).
 create or replace function public.enjeu_hausse_article(p_article_fournisseur_id uuid)
@@ -350,13 +336,16 @@ begin
     if not found then return null; end if;
     v_date := (r ->> 'date_hausse')::date;
   else
+    -- La facture de la proposition par défaut : la même réponse, qu'elle soit donnée ou non (la fenêtre renvoie la facture affichée : ouvrir = ce qui est affiché).
+    r := public.negociation_repere_propose(p_article_fournisseur_id, p_achats, null, p_plancher);
+    if (r ->> 'facture_id')::uuid = v_facture then return r; end if;
     select a.date_achat into v_date_facture from jsonb_to_recordset(p_achats) a(facture_id uuid, date_achat date) where a.facture_id = v_facture limit 1;
     if not found then return null; end if;
     r := public.prix_reference_article(p_article_fournisseur_id, p_achats, v_facture);
     if (r ->> 'en_hausse')::boolean then
       v_date := (r ->> 'date_hausse')::date;
     elsif r ->> 'origine' = 'janvier' then
-      r := null;   -- pas plus chère qu'aux 1ers janvier : la suggestion d'avant (règle T5), le prix suit la date
+      r := null;   -- pas plus chère qu'au 1er janvier, le choix de la personne l'emporte : la suggestion d'avant (règle T5), le prix suit la date
       v_date := coalesce((public.carnets_suggestion_negociation(p_achats, v_facture) ->> 'date_reference')::date, v_date_facture);
     else
       v_date := v_date_facture;   -- au prix négocié ou en dessous : le prix négocié reste la référence
@@ -386,10 +375,7 @@ declare v_p jsonb := p_repere; r jsonb;
 begin
   if v_p is null then
     v_p := public.negociation_repere_propose(p_article_fournisseur_id, p_achats, p_facture_id, p_plancher);
-    if p_date is not null and (v_p ->> 'date_reference')::date is distinct from p_date then
-      v_p := public.negociation_repere_propose(p_article_fournisseur_id, p_achats, null, p_plancher);
-      if (v_p ->> 'facture_id')::uuid is distinct from p_facture_id or (v_p ->> 'date_reference')::date is distinct from p_date then v_p := null; end if;
-    end if;
+    if p_date is not null and (v_p ->> 'date_reference')::date is distinct from p_date then v_p := null; end if;
   end if;
   if v_p is null then
     -- Une autre date, choisie à la main : le prix négocié s'il vaut déjà à cette date ; sinon rien.
