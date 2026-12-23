@@ -18,6 +18,10 @@ export const TRI_LIGNES_AFFECTEES = ['rangee', 'position', 'ligne_id'];
 export const VUE_PROPOSITIONS = 'v_chantiers_lus_bons';
 export const COLONNES_PROPOSITIONS = ['facture_id', 'bon_numero', 'chantier_lu', 'chantier_propose_id', 'source', 'raison'];
 export const TRI_PROPOSITIONS = ['bon_numero'];
+// 166 (23/12/2026) : le nom de chantier lu en tête d'une facture SANS bon, et le chantier proposé sur « Toute la facture ». Base sans 166 : rien, sans erreur.
+export const VUE_PROPOSITION_FACTURE = 'v_chantiers_lus_factures';
+export const COLONNES_PROPOSITION_FACTURE = ['facture_id', 'chantier_lu', 'chantier_propose_id', 'source', 'raison'];
+export const TRI_PROPOSITION_FACTURE = ['facture_id'];
 export const VUE_NOMS_LUS = 'v_noms_chantiers_lus';
 export const COLONNES_NOMS_LUS = ['id', 'ecrit', 'chantier_id', 'chantier_nom', 'chantier_ferme', 'retenu_le', 'nb_proposes'];
 // L10 (22/12/2026, migration 158) : la même table, fournisseur par fournisseur. Base sans 158 : l'ancienne vue, sans fournisseur.
@@ -40,12 +44,20 @@ export function lusParBon(rangees) {
   return m;
 }
 
+/** 166 : ce qui a été lu en tête de la facture : { texte, raison, chantierId } ou null. Rien n'est comparé ici : c'est la base (v_chantiers_lus_factures) qui décide quoi proposer. */
+export function luSurLaFacture(rangees) {
+  const r = (rangees ?? [])[0];
+  const texte = typeof r?.chantier_lu === 'string' ? r.chantier_lu.trim() : '';
+  if (!texte) return null;
+  return { texte, raison: r.chantier_propose_id ? null : (r.raison ?? null), chantierId: r.chantier_propose_id ? String(r.chantier_propose_id) : null };
+}
+
 /** @param {{ client: object | (() => object), actions: object | (() => object) }} dep */
 export function creerDonneesAffectation({ client, actions }) {
   /** Ce qui est posé et ce que chaque ligne reçoit, pour UNE facture (les deux questions : « Où » et « Quoi »). { absente: true } si la base n'a pas ces vues. */
-  async function lirePropositions(c, factureId) {
+  async function lirePropositions(c, factureId, vue = VUE_PROPOSITIONS, colonnes = COLONNES_PROPOSITIONS, tri = TRI_PROPOSITIONS) {
     try {
-      const r = await c.lire(VUE_PROPOSITIONS, { colonnes: COLONNES_PROPOSITIONS, filtres: [['facture_id', 'eq', factureId]], tri: [...TRI_PROPOSITIONS] });
+      const r = await c.lire(vue, { colonnes, filtres: [['facture_id', 'eq', factureId]], tri: [...tri] });
       return r.tronque ? [] : r.lignes ?? [];
     } catch (err) {
       if (!vueAbsente(err)) console.warn('Facture : propositions de chantier illisibles', err?.code ?? err?.message);
@@ -55,15 +67,16 @@ export function creerDonneesAffectation({ client, actions }) {
   async function lireAffectation(factureId) {
     const c = valeur(client);
     try {
-      const [e, l, propositions] = await Promise.all([
+      const [e, l, propositions, propositionFacture] = await Promise.all([
         c.lire(VUE_ENDROITS, { colonnes: COLONNES_ENDROITS, filtres: [['facture_id', 'eq', factureId]], tri: [...TRI_ENDROITS] }),
         c.lire(VUE_LIGNES, { colonnes: COLONNES_LIGNES_AFFECTEES, filtres: [['facture_id', 'eq', factureId]], tri: [...TRI_LIGNES_AFFECTEES] }),
         lirePropositions(c, factureId),
+        lirePropositions(c, factureId, VUE_PROPOSITION_FACTURE, COLONNES_PROPOSITION_FACTURE, TRI_PROPOSITION_FACTURE),
       ]);
       if (e.tronque || l.tronque) throw new Error(e.message || l.message || 'lecture coupée');
-      return { absente: false, endroits: e.lignes ?? [], lignes: l.lignes ?? [], propositions };
+      return { absente: false, endroits: e.lignes ?? [], lignes: l.lignes ?? [], propositions, propositionFacture };
     } catch (err) {
-      if (vueAbsente(err)) return { absente: true, endroits: [], lignes: [], propositions: [] };
+      if (vueAbsente(err)) return { absente: true, endroits: [], lignes: [], propositions: [], propositionFacture: [] };
       throw err;
     }
   }

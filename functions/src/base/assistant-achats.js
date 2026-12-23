@@ -93,6 +93,8 @@ export const AVERTISSEMENT_FACTURE = `${AVERTISSEMENT} L'IBAN lu sur une facture
 export const VUE_AFFECTATION_ENDROITS = 'v_affectation_endroits';
 /** AF5a (136) : le chantier lu sur chaque bon et le chantier que la base propose (même vue que l'écran). Base sans 136 : rien n'est ajouté à la réponse. */
 export const VUE_CHANTIERS_LUS_BONS = 'v_chantiers_lus_bons';
+/** 166 : le chantier lu en tête d'une facture sans bon, et le chantier proposé pour toute la facture. Base sans 166 : rien n'est ajouté à la réponse. */
+export const VUE_CHANTIERS_LUS_FACTURES = 'v_chantiers_lus_factures';
 export const VUE_AFFECTATION_LIGNES = 'v_affectation_lignes';
 export const COLONNES_AFFECTATION_ENDROITS = Object.freeze(['facture_id', 'question', 'niveau', 'bon_numero', 'ligne_id', 'ligne_position', 'ordre', 'reponse', 'chantier_id', 'categorie', 'parts', 'origine',
   'endroit_existe', 'cree_par', 'cree_le', 'par_ou']);
@@ -1614,9 +1616,13 @@ export function creerAssistantAchats({
       const lus = aVue(lire, VUE_CHANTIERS_LUS_BONS, 'facture_id')
         ? (await lire(VUE_CHANTIERS_LUS_BONS, { colonnes: ['bon_numero', 'chantier_lu', 'chantier_propose_id'], filtres: filtre, tri: ['bon_numero'], limite: LIMITE_REFERENTIEL })).lignes
         : [];
+      const luFacture = aVue(lire, VUE_CHANTIERS_LUS_FACTURES, 'facture_id')
+        ? (await lire(VUE_CHANTIERS_LUS_FACTURES, { colonnes: ['chantier_lu', 'chantier_propose_id'], filtres: filtre, tri: ['facture_id'], limite: 1 })).lignes[0] ?? null
+        : null;
       const ids = new Set();
       const note = (v) => { if (UUID.test(String(v ?? ''))) ids.add(String(v).toLowerCase()); };
       note(f.chantier_id);
+      note(luFacture?.chantier_propose_id);
       for (const x of lus) note(x.chantier_propose_id);
       for (const x of endroits.lignes) { note(x.chantier_id); for (const p of Array.isArray(x.parts) ? x.parts : []) note(p?.chantier_id); }
       for (const x of lignes.lignes) note(x.chantier_id);
@@ -1624,10 +1630,10 @@ export function creerAssistantAchats({
       const chantiers = ids.size
         ? (await lire('chantiers', { colonnes: ['id', 'nom'], filtres: [['id', `in.(${[...ids].join(',')})`]], tri: ['id'], limite: LIMITE_REFERENTIEL })).lignes
         : [];
-      return { f, endroits, lignes, detail, chantiers, lus };
+      return { f, endroits, lignes, detail, chantiers, lus, luFacture };
     });
     if (l === null) return { etat: 'absent', message: MESSAGE_AFFECTATION_PAS_INSTALLEE };
-    const { f, endroits, lignes, detail, chantiers, lus } = l;
+    const { f, endroits, lignes, detail, chantiers, lus, luFacture } = l;
     const noms = new Map(chantiers.map((c) => [String(c.id).toLowerCase(), c.nom ?? null]));
     const chantierDe = (id) => {
       if (!id) return null;
@@ -1712,6 +1718,7 @@ export function creerAssistantAchats({
     return {
       facture: { id: f.id, statut: f.statut, modifiable, ...(modifiable ? {} : { pourquoi: MESSAGES_AFFECTATION.facture_refusee }) },
       chantierCadre: cadre,
+      ...(luFacture?.chantier_lu ? { chantierLu: luFacture.chantier_lu } : {}), ...(luFacture?.chantier_propose_id ? { chantierPropose: chantierDe(luFacture.chantier_propose_id) } : {}),
       categories: CATEGORIES_AFFECTATION.map((c) => ({ code: c.code, mot: c.mot })),
       ...(bons.length ? { bons } : {}),
       endroits: endroitsRendus,

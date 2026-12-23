@@ -64,7 +64,8 @@ const refusBase = (detail) => Object.assign(new Error(`refus (${detail})`), { co
 function base({ donnees = jeu(), rpc = null, sans100 = false, panneVue = null, avec136 = false } = {}) {
   const appels = [];
   const b = fausseBase({
-    donnees, colonnesEnPlus: sans100 ? {} : { ...COLONNES_VUES, ...(avec136 ? { v_chantiers_lus_bons: ['espace_id', 'facture_id', 'bon_numero', 'chantier_lu', 'chantier_propose_id', 'source', 'raison'] } : {}) }, fonctions: [...FONCTIONS, ...(sans100 ? [] : [FONC_AFFECTER])],
+    donnees, colonnesEnPlus: sans100 ? {} : { ...COLONNES_VUES, ...(avec136 ? { v_chantiers_lus_bons: ['espace_id', 'facture_id', 'bon_numero', 'chantier_lu', 'chantier_propose_id', 'source', 'raison'],
+      v_chantiers_lus_factures: ['espace_id', 'facture_id', 'chantier_lu', 'chantier_propose_id', 'source', 'raison'] } : {}) }, fonctions: [...FONCTIONS, ...(sans100 ? [] : [FONC_AFFECTER])],
     panne: (sql, valeurs) => {
       if (sql.includes('affectation_achats()')) return { rows: [{ ok: !sans100 }] };
       if (panneVue && /from public\."v_affectation_/.test(sql)) panneVue(sql);
@@ -135,6 +136,21 @@ describe('AF6 lire_affectation_facture_achat', () => {
     const sans = await lire_affectation_facture_achat.executer(ctx(service({ base: base({ donnees: factureAvecBons() }) }).s, { factureId: fid(f) }));
     assert.deepEqual(sans.bons, [{ numero: 'BL-1', premiereLigne: 1, derniereLigne: 2 }, { numero: 'BL-2', premiereLigne: 3, derniereLigne: 3 }]);
     assert.match(lire_affectation_facture_achat.description, /chantierPropose.*PROPOSITION, rien n'est enregistré/);
+  });
+
+  test('TF-10 (166) facture sans bon : le chantier lu en tête et le chantier proposé sont rendus sur la facture ; sans proposition, seulement le texte ; base sans 166 : rien de plus', async () => {
+    const f = 1;
+    const rendre = async (rangee, avec136 = true) => {
+      const d = factureAvecBons();
+      if (rangee) d.v_chantiers_lus_factures = [{ espace_id: 'espace-essai', facture_id: fid(f), ...rangee }];
+      return lire_affectation_facture_achat.executer(ctx(service({ base: base({ donnees: d, avec136 }) }).s, { factureId: fid(f) }));
+    };
+    const r = await rendre({ chantier_lu: 'Les Oliviers', chantier_propose_id: CH_B, source: 'ecriture', raison: null });
+    assert.deepEqual([r.chantierLu, r.chantierPropose, r.endroits], ['Les Oliviers', { id: CH_B, nom: 'Chantier B' }, []]);
+    const inconnu = await rendre({ chantier_lu: 'Les Oliviers', chantier_propose_id: null, source: null, raison: 'inconnu' });
+    assert.deepEqual([inconnu.chantierLu, 'chantierPropose' in inconnu], ['Les Oliviers', false]);
+    for (const sans of [await rendre(null), await rendre(null, false)]) assert.ok(!('chantierLu' in sans) && !('chantierPropose' in sans));
+    assert.match(lire_affectation_facture_achat.description, /Une facture sans bon peut porter elle-même chantierLu et chantierPropose/);
   });
 
   test('AF6.2 cas complet : endroits avec ordre, origine, qui, quand, par où ; ligne partagée 3 + 3 + 4 (100 € / 3 : la dernière part prend le reste) ; vientDe ; catégorie d’un bon', async () => {

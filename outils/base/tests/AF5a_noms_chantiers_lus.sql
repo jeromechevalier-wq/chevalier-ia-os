@@ -11,6 +11,8 @@ select pg_temp.entrer('espace-a', 'alice@exemple.test');
 \ir ../migrations/007_droits_et_registre.sql
 \ir ../migrations/136_noms_chantiers_lus.sql
 \ir ../migrations/158_noms_chantiers_par_fournisseur.sql
+-- 166 (« Toute la facture » retient aussi) est retirée ici : ce fichier prouve 136 et 158 seules (C4b compris) ; 166 a son propre test, 166_nom_chantier_toute_la_facture.sql.
+\ir ../scripts/166-revenir.sql
 \ir aides.inc
 
 create or replace function pg_temp.devant(p_espace text, p_qui text, p_par_ou text default 'ecran') returns void language plpgsql as $$

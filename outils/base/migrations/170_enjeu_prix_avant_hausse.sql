@@ -17,7 +17,7 @@
 -- « depuis le 1er janvier » (137). v_carnets_hausses.enjeu_an d'un carnet de l'année reste dans la vue (on ne retire pas une colonne) mais plus aucun écran ne la lit.
 --
 -- MODIFIE DES DONNÉES EXISTANTES : NON. Aucune table, aucune colonne, aucun « security definer ».
--- MIGRATIONS DEMANDÉES (refus clair sinon) : 132, 137 et 162. Indépendante de 166 et 167. Rejouable ; après un rejeu de 007 (droits) : rejouer 170.
+-- MIGRATIONS DEMANDÉES (refus clair sinon) : 132, 137 et 162. Indépendante de 166, 167 et 169. Rejouable ; après un rejeu de 007 (droits) : rejouer 170.
 -- Retour arrière : scripts/170-revenir.sql.
 
 do $$ begin perform set_config('app.utilisateur', 'migration', false); end $$;
