@@ -152,7 +152,7 @@ export async function encadrerScan({ acces, config, stockage, factureId, mode, q
   const deLEssai = mode === 'pour_de_bon' && essai && essai.empreinte === f.empreinte;
   let gardes = [];
   if (deLEssai) {
-    const doute = jumellesDouteuses({ lignes: f.lignes, cadres: [...f.actifs.map(forme), ...essai.cadres] });
+    const doute = jumellesDouteuses({ lignes: f.lignes, cadres: [...essai.cadres, ...f.actifs.map(forme)] });   // pour une même ligne, le cadre déjà rangé fait foi
     gardes = essai.cadres.filter((c) => c.nature !== 'ligne' || !doute.has(Number(c.position)));
     if (!sansCadre(f.lignes, [...f.actifs, ...gardes]).length) return finir(gardes, { ia: essai.ia === true, de_l_essai: true });
   }

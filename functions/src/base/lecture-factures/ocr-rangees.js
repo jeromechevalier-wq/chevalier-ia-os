@@ -289,6 +289,7 @@ const memeRangee = (cadre, r) => {
  * dont la référence était bien lue, la SECONDE ; l'autre prenait ensuite la rangée restante. Ici, une fois tous les cadres choisis, chaque paquet de jumelles est relu entre ses voisines encadrées :
  *   - autant de rangées semblables que de jumelles dans cet entre-deux : la n-ième ligne a la n-ième rangée (un cadre déjà bon reste tel quel) ;
  *   - sinon : aucun cadre pour ces jumelles (« un doute = rien ») ;
+ *   - une de ces rangées prouve aussi une autre ligne du même montant restée sans cadre : aucun cadre non plus (la rangée est peut-être la sienne) ;
  *   - même référence mais désignations différentes (un numéro de contrat d'intérim, deux numéros de bon) : le contrôle peut retirer un cadre, jamais en ajouter ni en déplacer.
  * Rangée semblable : le montant et une preuve ; ou la référence (ou la désignation entière), le prix unitaire exact et un montant faux d'un seul chiffre. `deja` : jamais retirés ni déplacés ; s'ils
  * contredisent l'ordre, rien n'est ajouté à côté d'eux. Rend la liste des cadres.
@@ -307,6 +308,8 @@ export function jumellesDansLOrdre({ pages, lignes, cadres, deja = [] }) {
   for (const g of groupes) {
     const positions = new Set(g.map((l) => Number(l.position)));
     const prises = new Set([...deLigne].filter(([p]) => !positions.has(p)).map(([, x]) => x.rang));
+    // Une AUTRE ligne, sans cadre (ou au cadre sans rangée), au même montant : si une rangée de l'entre-deux la prouve aussi, cette rangée est peut-être la sienne. Un doute = rien.
+    const rivales = L.filter((x) => !positions.has(Number(x.position)) && place(Number(x.position)) === null && cts(x.montant_ht) === cts(g[0].montant_ht)).map(preuveDe);
     const ht = Math.abs(Number(g[0].montant_ht));
     const preuves = g.map(preuveDe);
     const refs = [...new Set(g.map((l) => compact(l.reference_fournisseur)).filter((x) => x.length >= 3))];
@@ -320,7 +323,7 @@ export function jumellesDansLOrdre({ pages, lignes, cadres, deja = [] }) {
       const ici = candidates.filter((i) => i > debut && i < fin);
       const siens = ls.map((l) => deLigne.get(Number(l.position)) ?? null);
       const ailleurs = [...deLigne].some(([p, x]) => intouchables.has(x.c) && positions.has(p) && !ls.some((l) => Number(l.position) === p) && ici.includes(x.rang));   // la rangée d'une jumelle déjà rangée
-      const accord = !ailleurs && ici.length === ls.length && siens.every((x, k) => !x || !intouchables.has(x.c) || x.rang === ici[k]);
+      const accord = !ailleurs && ici.length === ls.length && !ici.some((i) => rivales.some((p) => p(rs[i]))) && siens.every((x, k) => !x || !intouchables.has(x.c) || x.rang === ici[k]);
       ls.forEach((l, k) => {
         if (siens[k] && (intouchables.has(siens[k].c) || (accord && siens[k].rang === ici[k]))) return;
         if (siens[k]) retires.add(siens[k].c);

@@ -417,6 +417,13 @@ describe('OCR · lignes jumelles, scans en couches et lignes sans rangée (CSJ, 
     assert.equal(c.find((x) => x.position === 3 && x.nature === 'ligne'), range);
     assert.equal(ys(c)[1], undefined);
   });
+  test('CSJ-3 bis une autre ligne au même montant, sans cadre, que la rangée prouve aussi : aucune jumelle n\'est posée sur sa rangée (relecture de la PR)', () => {
+    const lignes = [l(1, 'PEINTB', 'Peinture blanche satin', 80, 8), l(2, 'PEINTB', 'Peinture blanche satin', 80, 8), l(3, 'PEINTG', 'Peinture grise satin', 80, 8)];
+    const p = (second, ...troisieme) => ys(cadresDuScan({ pages: [[rangee(0.2, 'PEINTB', 'Peinture blanche satin', '8,00', '80,00'), rangee(0.24, 'PEINTB', 'Peinture blanche satin', '8,00', second), rangee(0.28, ...troisieme, '8,00', '80,00')]], lignes }));
+    // La seconde jumelle est illisible et la rangée de la ligne 3 est abîmée : avant, la ligne 2 prenait la rangée de la ligne 3.
+    assert.deepEqual(p('8x,??', 'PE1NTG', 'Peinture gr1se satin'), {});
+    assert.deepEqual(p('80,00', 'PEINTG', 'Peinture grise satin'), { 1: 0.2, 2: 0.24, 3: 0.28 }, 'tout est lisible : rien ne change');
+  });
   test('CSJ-4 même référence, désignations différentes (contrat d\'intérim) : l\'ordre seul n\'ajoute aucun cadre', () => {
     const lignes = [l(1, 'CTR77', 'Repas du midi', 140, 20), l(2, 'CTR77', 'Repas du soir', 140, 20)];
     assert.deepEqual(cadresDuScan({ pages: [[rangee(0.2, 'CTR77', '20,00', '140,00'), rangee(0.24, 'CTR77', '20,00', '140,00')]], lignes }), []);
