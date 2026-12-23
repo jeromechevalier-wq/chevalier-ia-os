@@ -112,6 +112,7 @@ export function rendreReplis(notes, racine, { delai = DELAI_MAX } = {}) {
   observateur.observe(racine, { childList: true, subtree: true, attributes: true, attributeFilter: ['disabled'] });
   essayer();
   return { arreter };
+}
 
 // Cliquer un bouton ne remonte jamais la page ni un panneau (règle de Jérôme, 23/12/2026). Pendant un redessin, la page est un instant à moitié vide ;
 // si le navigateur la mesure à ce moment (il le fait quand le bouton cliqué, qui a le focus, est retiré), il la croit plus courte et ramène le défilement vers le haut.
