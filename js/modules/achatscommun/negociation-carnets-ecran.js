@@ -4,7 +4,8 @@
 // Exemple à 100 € : 50 unités achetées à 104 € : avoir demandé 200 € ; 165 unités sur 12 mois : enjeu 660 € par an.
 import { formater, nombre } from './formats-prix.js';
 import { MOTS_COUT_HAUSSES, dateCourte, raisonCarnet } from './cout-hausses-mots.js';
-import { TEXTES_CHAMPS, bulleEnjeu } from './champs-reference.js';
+import { TEXTES_CHAMPS } from './champs-reference.js';
+import { FORMULE_ENJEU, PHRASE_ESTIMATION, RAISONS_ENJEU, expliquerEnjeu, expliquerLigneEnjeu, precisionReference } from './enjeu-mots.js';
 import { TEXTES_MESSAGE_CARNETS } from './negociation-message-carnets.js';
 import { jourParis } from './qui-quand.js';
 import { libelleUniteAchat } from './unite-achat.js';
@@ -14,8 +15,10 @@ export const TEXTES_CARNETS_ECRAN = Object.freeze({
   titreCours: 'En négociation : avoir demandé',
   titreADecider: (depuis) => `Hausses à décider depuis le ${dateCourte(depuis)}`,
   bulleAvoir: 'Ce que tu as payé en plus depuis la date de référence de chaque article : (prix payé − prix de référence) × quantité. Un article sans avoir à demander n’enlève rien aux autres.',
-  bulleCout: 'Ce que ces hausses ont coûté depuis le début de l’année : (prix payé − dernier prix payé avant) × quantité.',
-  enjeuPasInstalle: 'L’enjeu par an n’est pas encore installé dans la base de cette maison.',
+  bulleCout: 'Ce que ces hausses ont coûté depuis le début de l’année : (prix payé − prix en vigueur au 1er janvier) × quantité.',
+  enjeuPasInstalle: RAISONS_ENJEU.pas_installe,
+  bulleEnjeuCours: `Pour chaque article : (prix d’aujourd’hui − son prix de référence) × la quantité achetée en 12 mois. Puis on additionne. Le ⓘ de chaque article montre ses chiffres. ${PHRASE_ESTIMATION}`,
+  bulleEnjeuDecider: `Pour chaque article : ${FORMULE_ENJEU}. Puis on additionne. Clique sur le calcul d’une ligne pour voir ses chiffres. ${PHRASE_ESTIMATION}`,
   montantInconnu: 'montant inconnu, l’article est cité sans montant.',
   detailIncomplet: 'détail incomplet, les achats cités ne font pas le total de l’avoir.',
   ancienCalcul: 'négociation ouverte avant le nouveau calcul : le message garde l’ancien. Écris sa date de référence pour passer au nouveau.',
@@ -50,19 +53,34 @@ export function avoirDe(carnets, decisionId) {
   if (total === null) return inconnu(raison || TEXTES_CHAMPS.avoirInconnu);
   return connu(total, total > 0 ? texteMontant(total) : TEXTES_MESSAGE_CARNETS.pasDAvoir, raison);
 }
-function enjeuDUneLigne(lus, c, sansLigne) {
+/** « Enjeu par an (estimation) » d'une négociation : il part du prix de référence de la négociation. La bulle (`aCote`) garde une phrase par ligne. */
+export function enjeuDe(lus, decisionId) {
   const pourquoi = raisonLecture(lus);
   if (pourquoi) return inconnu(pourquoi);
-  if (!c) return inconnu(sansLigne);
+  const c = lus.parDecision.get(String(decisionId));
+  if (!c) return inconnu(MOTS_COUT_HAUSSES.sans_carnet);
   const v = nombre(c.enjeu_an);
-  if (v !== null) return connu(v, texteEnjeu(v), bulleEnjeu({ enjeu: v, quantite: c.quantite_12_mois, unite: c.unite_normalisee }));
+  if (v !== null) {
+    const x = expliquerEnjeu({ prixAvant: c.prix_reference, prixActuel: c.dernier_prix, quantite: c.quantite_12_mois, enjeu: v, unite: c.unite_normalisee, nomAvant: 'Prix de référence',
+      precisionAvant: precisionReference({ origine: c.origine_reference, date: c.reference_date, numero: lus.factures?.get(String(c.reference_facture_id))?.numero }) });
+    return connu(v, texteEnjeu(v), x ? x.lignes.join('\n') : TEXTES_CARNETS_ECRAN.bulleEnjeuCours);
+  }
   if (c.etat === 'sans_carnet' || c.etat === 'sans_prix') return inconnu(raisonCarnet(c));
   return inconnu(lus.complet ? TEXTES_CHAMPS.enjeuInconnu : TEXTES_CARNETS_ECRAN.enjeuPasInstalle);
 }
-/** « Enjeu par an (estimation) » d'une négociation. */
-export const enjeuDe = (carnets, decisionId) => enjeuDUneLigne(carnets, carnets?.parDecision?.get(String(decisionId)), MOTS_COUT_HAUSSES.sans_carnet);
-/** « Enjeu par an (estimation) » d'un article à décider (son carnet de l'année). */
-export const enjeuADecider = (annuels, articleId) => enjeuDUneLigne(annuels, annuels?.parArticle?.get(String(articleId)), MOTS_COUT_HAUSSES.article_sans_carnet);
+/**
+ * « Enjeu par an (estimation) » d'une hausse à décider : il part du prix d'AVANT LA HAUSSE (v_enjeux_hausses, 170), jamais du prix au 1er janvier : une vieille hausse garde son enjeu tant qu'elle
+ * n'est pas réglée. `court` : le calcul en quelques mots, écrit sous le montant ; `aCote` : l'explication complète, une phrase par ligne.
+ */
+export function enjeuADecider(annuels, articleId) {
+  const lus = annuels?.enjeux;
+  if (lus?.lecture !== 'ok') return inconnu(lus?.lecture === 'absente' ? RAISONS_ENJEU.pas_installe : RAISONS_ENJEU.illisible);
+  const l = lus.parArticle.get(String(articleId));
+  const v = nombre(l?.enjeu_an);
+  if (v === null) return inconnu(RAISONS_ENJEU[l?.etat] ?? RAISONS_ENJEU.sans_achat);
+  const x = expliquerLigneEnjeu(l);
+  return { ...connu(v, texteEnjeu(v), x ? x.lignes.join('\n') : TEXTES_CARNETS_ECRAN.bulleEnjeuDecider), court: x?.court ?? null };
+}
 
 /** Le total de plusieurs montants : { valeur, texte, raison, sans (nombre sans montant), raisons }. Aucun article : 0 ; aucun montant connu : la raison. */
 function reunir(montants, { ajouter = (v) => v, ecrire }) {

@@ -296,7 +296,7 @@ test('EN-17 en haut : 500,00 € et ≈ 1 260 € ; sur la ligne : 200,00 € et
   expect(d).toContain('aucune hausse à décider');
   const ligne = cadre(page).locator('[data-role="ligne-en-cours"][data-decision="d-enduit"]');
   expect(await lire(ligne.locator('[data-role="enjeu-article"]'))).toContain('Enjeu par an (estimation) : ≈ 660 €');
-  await expect(ligne.locator('[data-role="enjeu-article"] .bulle-info')).toContainText('× 165 unités achetées sur 12 mois. Pour toi seulement.');
+  await expect(ligne.locator('[data-role="enjeu-article"] .bulle-info')).toContainText(/Prix de référence : 100,00\s€ \/ unité \(facture FA-2026-0488 du 05\/05\/26\)[^]*4,00\s€ × 165 = 660,00\s€ de plus par an/);
   await expect(role(page, 'etape')).toHaveCount(3);
   await expect(role(page, 'etapes')).not.toContainText('Gagné');
   await deuxThemes(page, 'EN-17-haut');
@@ -307,11 +307,11 @@ test('EN-17 en haut : 500,00 € et ≈ 1 260 € ; sur la ligne : 200,00 € et
 });
 
 test('EN-17b « À décider » : la case de droite additionne les carnets de l’année, la colonne « Enjeu par an (estimation) » vient de la base et range le tableau', async ({ page }) => {
-  const h = [['h1', 'Brique rouge', 100, 110], ['h2', 'Mortier colle', 100, 105], ['h3', 'Vis inox', 100, 102]];
-  const donnees = jeuCarnets(['enduit'], { aDecider: h.map((x) => x[0]), nomsHausses: Object.fromEntries(h), articlesFournisseur: h.map(([id, designation]) => ({ id, fournisseur_id: 'f-a', designation, unite: 'u' })) });
+  const h = [['h1', 'Brique rouge', 100, 102, 'palette'], ['h2', 'Mortier colle', 100, 102, 'sac'], ['h3', 'Vis inox', 100, 102, 'u']];
+  const donnees = jeuCarnets(['enduit'], { aDecider: h.map((x) => x[0]), nomsHausses: Object.fromEntries(h), articlesFournisseur: h.map(([id, designation, , , unite]) => ({ id, fournisseur_id: 'f-a', designation, unite })) });
   donnees.haussesEtat.push(...h.map(([id, , a, b]) => etatHausse(id, { prix_premier: a, prix_dernier: b })));
   donnees.cartes.push(...h.map(([id]) => ({ article_fournisseur_id: id, quantite_periode: 10 })));
-  await ouvrir(page, { donnees, c: carnets({}, { annuels: { h1: { total: 120, enjeu: 300 }, h2: { total: 80.5, enjeu: 700 } } }), message: false });
+  await ouvrir(page, { donnees, c: carnets({}, { annuels: { h1: { total: 120, enjeu: 300, quantite: 150, unite: 'palette' }, h2: { total: 80.5, enjeu: 700, quantite: 350, unite: 'sac' } } }), message: false });
   const d = await lire(role(page, 'chiffre-a-decider'));
   expect(d).toContain('200,50 € · 1 sans calcul');
   expect(d).toContain('≈ 1 000 €');
@@ -319,8 +319,18 @@ test('EN-17b « À décider » : la case de droite additionne les carnets de l�
   await expect(cadre(page).locator('[data-role="tableau-a-decider"] th.nf-col-perdu')).toHaveText('Enjeu par an (estimation)');
   const lignes = role(page, 'ligne-nouvelle-hausse');
   expect(await lignes.locator('.nf-nom').allInnerTexts()).toEqual(['Mortier colle', 'Brique rouge', 'Vis inox']);
-  await expect(manque(lignes.nth(2).locator('.nf-col-perdu'))).toContainText('n\'est pas encore calculé pour cet article');
+  await expect(manque(lignes.nth(2).locator('.nf-col-perdu'))).toContainText('il n’y a rien à comparer');
+  // 170 : le calcul est écrit sous le montant, et un clic le raconte avec la facture d'avant (sur place, sans ⓘ de plus).
+  expect(await lire(lignes.nth(1).locator('[data-role="calcul-enjeu"] summary'))).toBe('2,00 € de plus × 150 palettes');
+  const bulle = lignes.nth(1).locator('[data-role="calcul-enjeu"]');
+  await expect(bulle.locator('p').first()).toBeHidden();
+  await expect(bulle).toContainText(/Avant la hausse : 100,00\s€ \/ palette \(facture FA-2025-0412 du 03\/11\/25\)\.[^]*Aujourd’hui : 102,00\s€ \/ palette[^]*2,00\s€ × 150 = 300,00\s€ de plus par an/);
+  await expect(role(page, 'tableau-a-decider')).not.toContainText(/dernier prix|prix moyen|1er janvier/i);
   await capturer(page, 'EN-17b-a-decider');
+  await bulle.locator('summary').click();
+  await expect(bulle.locator('p')).toHaveCount(5);
+  await expect(bulle.locator('p').last()).toBeVisible();
+  await deuxThemes(page, '170-explication');
 });
 
 test('EN-18 l’enjeu n’est jamais dans le message copié ; « Copier pour moi » : ni prix moyen ni surcoût ; quantité inconnue : « – ⓘ »', async ({ page }) => {

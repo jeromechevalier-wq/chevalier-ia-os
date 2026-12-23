@@ -44,7 +44,7 @@ test('ON-2 et ON-6 une hausse repérée : tout est déjà rempli, un clic envoie
   expect(await texte(page, 'aide-prix')).toBe('Prix de l’achat du 05/05/26.');
   expect(await texte(page, 'avoir-demande')).toBe('Avoir demandé : 300,00 € HT');
   expect(await texte(page, 'enjeu-an')).toContain('Enjeu par an (estimation) : ≈ 640 €');
-  expect(esp(await role(page, 'enjeu-an').locator('.bulle-info').textContent())).toBe('4,00 € de hausse × 160 unités achetées sur 12 mois. Pour toi seulement.');
+  expect(esp(await role(page, 'enjeu-an').locator('.bulle-info').textContent())).toMatch(/^Prix de référence : 100,00 € \/ unité \(achat du 05\/05\/26\)\. Aujourd’hui : 104,00 € \/ unité\. C’est 4,00 € de plus par unité\. Tu achètes 160 unités en 12 mois : 4,00 € × 160 = 640,00 € de plus par an\./);
   await expect(role(page, 'facture-proposee')).toBeHidden();
   await capturer(page, 'ON-2-hausse-reperee');
   expect(await actions(page)).toEqual([]);
@@ -206,7 +206,7 @@ test('ON-14 double clic : un seul appel ; Entrée dans une case, Échap, la croi
 test('ON-15 la fenêtre parle dans l’unité de la facture (kg), pas dans celle de l’article interne', async ({ page }) => {
   await ouvrirEcran(page, { unite: 'KG' });
   expect(await texte(page, 'reference-annonce')).toContain('100,00 € → 104,00 € / kg.');
-  expect(esp(await role(page, 'enjeu-an').locator('.bulle-info').textContent())).toBe('4,00 € de hausse × 160 kg sur 12 mois. Pour toi seulement.');
+  expect(esp(await role(page, 'enjeu-an').locator('.bulle-info').textContent())).toContain('C’est 4,00 € de plus par kg. Tu achètes 160 kg en 12 mois : 4,00 € × 160 = 640,00 €');
 });
 
 test('ON-16 une facture qui vient d’arriver : 40,00 € et 680 € tout de suite ; aucun texte ne parle d’accepter ou de valider', async ({ page }) => {

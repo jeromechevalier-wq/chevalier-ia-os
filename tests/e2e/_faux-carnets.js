@@ -1,5 +1,5 @@
 // Faux carnets du coût des hausses (étape 4) pour les tests de l'écran de négociation : une petite base en mémoire (achats, réglages, copies) qui répond aux lectures de v_carnets_negociations,
-// carnets_hausses_lignes, v_carnets_hausses et factures, et aux portes suggerer_negociation et regler_reference_negociation. Elle suit le contrat des migrations 137, 156, 161, 162 et 163.
+// carnets_hausses_lignes, v_carnets_hausses, v_enjeux_hausses (170) et factures, et aux portes suggerer_negociation et regler_reference_negociation. Elle suit le contrat des migrations 137, 156, 161, 162 et 163.
 // Les réponses sont recalculées à CHAQUE lecture : un test peut changer `window.__carnets` (une facture corrigée) puis recharger. Données inventées (exemple des dessins MH4 : 200 € + 300 € = 500 €).
 import { fausseProposition } from '../_fausse-proposition.js';
 
@@ -31,7 +31,7 @@ export const carnetsSimples = (articles, plus = {}) => {
 };
 
 /**
- * À appeler AVANT l'ouverture. `carnets` : { achats: { article: [...] }, decisions: { décision: { article, date, facture_id, prix (tapé) } ou { article, sans: true } }, annuels: { article: { total, enjeu } }, chemins }.
+ * À appeler AVANT l'ouverture. `carnets` : { achats: { article: [...] }, decisions: { décision: { article, date, facture_id, prix (tapé) } ou { article, sans: true } }, annuels: { article: { total, enjeu, quantite, avant } }, chemins }. `sans170` : la base n'a pas v_enjeux_hausses.
  * `mode` (lu à chaque appel dans `window.__modeCarnets`) : lecture 'panne' | 'absente' ; sans162 ; sans156 ; refus { suggerer, regler } ({ code, message }) ; attente (une promesse à lâcher par le test).
  */
 export const poserFauxCarnets = (page, carnets, mode = {}) => page.addInitScript(([texte, c, m]) => {
@@ -63,7 +63,7 @@ export const poserFauxCarnets = (page, carnets, mode = {}) => page.addInitScript
       nb_hors_unite: lignes.length - comptes.length, facture_id: d.facture_id, facture_reliee_par: 'personne', quantite_12_mois: q, enjeu_an: q === null || reference === null ? null : Math.max(dernier - reference, 0) * q } };
   }
   const ids = (p, champ) => { const f = p.get(champ); return !f ? null : f.startsWith('in.') ? JSON.parse(`[${f.slice(4, -1)}]`).map(String) : [f.replace(/^eq\./, '')]; };
-  const VUES = ['v_carnets_negociations', 'carnets_hausses_lignes', 'v_carnets_hausses'];
+  const VUES = ['v_carnets_negociations', 'carnets_hausses_lignes', 'v_carnets_hausses', 'v_enjeux_hausses'];
   /** Une base sans la migration 162 ne rend pas ses colonnes. */
   const sans162 = (l) => { if (!mode().sans162) return l; const { copie_le: _a, copie_total_euros: _b, quantite_12_mois: _c, enjeu_an: _d, ...reste } = l; return reste; };
   /** Rend { statut, corps } d'une lecture des carnets, ou null (cette lecture n'est pas pour eux). */
@@ -72,12 +72,15 @@ export const poserFauxCarnets = (page, carnets, mode = {}) => page.addInitScript
     if (!VUES.includes(vue) && !facturesDesCarnets) return null;
     if (mode().lecture === 'panne' || mode().panneDe === vue) return { statut: 500, corps: { message: 'panne simulée' } };
     if (mode().lecture === 'absente') return { statut: 404, corps: { code: 'relation_inconnue', message: 'Table ou vue inconnue.' } };
+    if (mode().sans170 && vue === 'v_enjeux_hausses') return { statut: 404, corps: { code: 'relation_inconnue', message: 'Table ou vue inconnue.' } };
     if (mode().sans162 && /enjeu_an/.test(p.get('select'))) return { statut: 400, corps: { code: '42703', message: 'colonne inconnue' } };
     const ok = (lignes) => ({ statut: 200, corps: lignes });
     if (vue === 'v_carnets_negociations') return ok(ids(p, 'fournisseur_id')[0] === (etat().fournisseur ?? 'f-a') ? Object.keys(etat().decisions).map((id) => sans162(carnetDe(id).carnet)) : []);
     if (vue === 'carnets_hausses_lignes') return ok(Object.keys(etat().decisions).filter((id) => ids(p, 'carnet_id').includes(`k-${id}`)).flatMap((id) => carnetDe(id).lignes));
     if (vue === 'v_carnets_hausses') return ok(ids(p, 'article_fournisseur_id').filter((a) => etat().annuels?.[a]).map((a) => ({ article_fournisseur_id: a, etat: 'ouvert', date_depart: ids(p, 'date_depart')[0], unite_normalisee: 'u', prix_reference: 100, reference_date: null,
-      total_euros: etat().annuels[a].total, pourcentage: null, nb_hors_unite: 0, quantite_12_mois: etat().annuels[a].quantite ?? null, enjeu_an: etat().annuels[a].enjeu })));
+      total_euros: etat().annuels[a].total, pourcentage: null, nb_hors_unite: 0, quantite_12_mois: null, enjeu_an: 0 }))); // l'ancien enjeu (depuis le 1er janvier) : 0, il ne doit plus être lu
+    if (vue === 'v_enjeux_hausses') return ok(ids(p, 'article_fournisseur_id').filter((a) => etat().annuels?.[a]).map((a) => { const { enjeu, quantite: q = 10, avant = 100, unite = 'u' } = etat().annuels[a]; return { article_fournisseur_id: a, etat: 'hausse', unite_normalisee: unite,
+      origine_avant: 'achat', prix_avant: avant, date_avant: '2025-11-03', facture_avant_numero: 'FA-2025-0412', nb_factures_avant: 1, prix_actuel: avant + enjeu / q, date_actuel: '2026-11-23', quantite_12_mois: q, enjeu_an: enjeu }; }));
     const factures = new Map(Object.values(etat().achats).flat().map((a) => [a.facture_id, a.numero]));
     return ok(ids(p, 'id').filter((id) => factures.has(id)).map((id) => ({ id, numero: factures.get(id), fichier_path: etat().chemins?.[id] ?? null })));
   };

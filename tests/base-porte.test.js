@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
   creerGestionnaireBasePorte, validerConfiguration, creerLecteurConfiguration, creerLecteurCleN8n, ConfigurationAbsente, jetonLien, jetonLienValide,
-  egalTempsConstant, ligneDeJournalPorte, RPC_NAVIGATEUR, NOM_SECRET_PORTE, NOM_SECRET_N8N, LECTURES_NAVIGATEUR, DELAI_TRANSACTION_INACTIVE_MS, PAR_OU, creerAccesBase,
+  egalTempsConstant, ligneDeJournalPorte, RPC_NAVIGATEUR, NOM_SECRET_PORTE, NOM_SECRET_N8N, LECTURES_NAVIGATEUR, LECTURES_INTERDITES_N8N, DELAI_TRANSACTION_INACTIVE_MS, PAR_OU, creerAccesBase,
   MARQUE_N8N_FERMEE, RPC_PERMISES_N8N, TABLES_ECRITES_PAR_N8N, COLONNES_FACTURE_FERMEES_N8N, RPC_INTERDITES_N8N, LECTURES_ASSISTANT, RPC_ASSISTANT,
   ROLES, UTILISATEUR_ROBOT_COURRIER, DOSSIERS, DOSSIERS_SANS_DEPOT_HTTP, TYPES_FICHIER, TYPES_PAR_DOSSIER, typeRangeable, rangerFichierCourrier,
 } from '../functions/src/base/porte-base.js';
@@ -380,6 +380,10 @@ describe('3 ce que chaque voie peut faire', () => {
       'v_carnets_hausses', 'v_carnets_hausses_fournisseurs', 'v_carnets_hausses_mois', 'v_carnets_negociations', 'carnets_hausses_lignes',
       'v_bl_recus', 'v_bons_facture', 'v_bl_rapprochement', 'v_bl_facture' /* 157 (rapprochement des BL) : ouvertes avant l'écran, PR D1 */];
     for (const nom of LECTURES_NAVIGATEUR.filter((n) => !SANS_ECRAN_PAR_DECISION.includes(n) && !ATTENDENT_L_ECRAN.includes(n))) assert.match(texte, new RegExp(`['"]${nom}['"]|\\b${nom}:`), nom);
+  });
+  test('170 l’enjeu par an d’une hausse : lu par l’écran et par l’assistant, jamais par n8n', () => {
+    assert.ok(LECTURES_NAVIGATEUR.includes('v_enjeux_hausses') && LECTURES_ASSISTANT.includes('v_enjeux_hausses'));
+    assert.ok(LECTURES_INTERDITES_N8N.includes('v_enjeux_hausses'));
   });
   test('NA-18 137 (PR 2b) : l’assistant lit les quatre vues du coût des hausses, jamais les achats d’un carnet ni les tables ; sous-ensemble de l’écran', () => {
     for (const vue of ['v_carnets_hausses', 'v_carnets_hausses_fournisseurs', 'v_carnets_hausses_mois', 'v_carnets_negociations']) {

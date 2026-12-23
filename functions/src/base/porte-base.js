@@ -234,7 +234,7 @@ export const LECTURES_NAVIGATEUR = Object.freeze([
   // 137 (machine à calculer les hausses, PR 2a) : le coût des hausses par article, par fournisseur et par mois, les négociations avec leur date et leur prix de référence, et les achats
   // d'un carnet (le détail d'un chiffre). Ouvertes AVANT l'écran (PR 3). Lecture seule ; pas ouvertes à l'assistant ; jamais n8n (elles RESTENT dans LECTURES_INTERDITES_N8N). Jamais ouvertes ici :
   // la table des carnets, les réglages des négociations et la vue de contrôle (le passage du jour la lit, carnets-passage.js).
-  'v_carnets_hausses', 'v_carnets_hausses_fournisseurs', 'v_carnets_hausses_mois', 'v_carnets_negociations', 'carnets_hausses_lignes',
+  'v_carnets_hausses', 'v_carnets_hausses_fournisseurs', 'v_carnets_hausses_mois', 'v_carnets_negociations', 'carnets_hausses_lignes', 'v_enjeux_hausses' /* 170 */,
   // 157 (rapprochement des BL) : chaque BL scanné et sa valeur courante, les bons cités, les deux listes, les comptes par facture. Ouvertes AVANT l'écran (qui arrive avec sa PR) ;
   // pas ouvertes à l'assistant ; jamais n8n. Les tables achats_bl_* ne s'ouvrent pas ; les écritures passent par valider_lien_bl et les quatre autres actions.
   'v_bl_recus', 'v_bons_facture', 'v_bl_rapprochement', 'v_bl_facture',
@@ -303,7 +303,7 @@ export const LECTURES_ASSISTANT = Object.freeze(['factures', 'chantiers', 'etabl
   'v_chantiers_lus_factures', // 166 : et le chantier lu en tête d'une facture sans bon
   // 137 (machine à calculer les hausses, PR 2b) : le coût des hausses par article, par fournisseur, par mois et par négociation. PAS carnets_hausses_lignes, les achats un par un (décision Q4 de C12,
   // pas d'outil), ni carnets_hausses, negociations_references, v_carnets_hausses_ecarts.
-  'v_carnets_hausses', 'v_carnets_hausses_fournisseurs', 'v_carnets_hausses_mois', 'v_carnets_negociations']);
+  'v_carnets_hausses', 'v_carnets_hausses_fournisseurs', 'v_carnets_hausses_mois', 'v_carnets_negociations', 'v_enjeux_hausses' /* 170 : l'enjeu par an d'une hausse, expliqué */]);
 // AF1 (15/12/2026, migration 100), AF3b (16/12/2026) puis AF6 (18/12/2026) : v_affectation_lignes et v_affectation_endroits sont ouvertes à l'ÉCRAN (étape « Chantiers », LECTURES_NAVIGATEUR)
 // ET à l'assistant (sous-ensemble de l'écran, règle verrouillée par base-porte.test.js). La table affectations_achats n'est jamais ouverte (verrouillé par tests/achats-affectation-porte.test.js).
 /**
@@ -380,7 +380,7 @@ export const LECTURES_INTERDITES_N8N = Object.freeze(['factures_rejets', 'v_fact
   'v_noms_chantiers_lus_fournisseurs', // 158 (L10) : les écritures retenues, fournisseur par fournisseur
   // 137 (machine à calculer les hausses) : les trois tables et les cinq vues des carnets : jamais n8n. Cinq d'entre elles se lisent à l'écran depuis la PR 2a (LECTURES_NAVIGATEUR) ;
   // carnets_hausses, negociations_references et v_carnets_hausses_ecarts ne se lisent par aucune voie de la porte. L'assistant : quatre vues (PR 2b, LECTURES_ASSISTANT).
-  'carnets_hausses', 'carnets_hausses_lignes', 'negociations_references', 'v_carnets_hausses', 'v_carnets_hausses_fournisseurs', 'v_carnets_hausses_mois', 'v_carnets_negociations', 'v_carnets_hausses_ecarts',
+  'carnets_hausses', 'carnets_hausses_lignes', 'negociations_references', 'v_enjeux_hausses', 'v_carnets_hausses', 'v_carnets_hausses_fournisseurs', 'v_carnets_hausses_mois', 'v_carnets_negociations', 'v_carnets_hausses_ecarts',
   // 162 : le montant gardé à chaque copie du message : la table ne se lit par aucune voie de la porte (l'écran lit la dernière copie dans v_carnets_negociations).
   'negociations_copies',
   // 142 (Acquitter 1) : les points acquittés (table et vues), jamais n8n. La vue « en vigueur » est ouverte à l'écran (LECTURES_NAVIGATEUR, « Acquitter 2 ») ;
