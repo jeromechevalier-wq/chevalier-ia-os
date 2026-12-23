@@ -502,6 +502,7 @@ select pg_temp.entrer(null, null);
 \ir ../migrations/169_plancher_sans_carnet.sql
 \ir ../migrations/170_enjeu_prix_avant_hausse.sql
 \ir ../migrations/173_prix_de_reference_negocie.sql
+\ir ../migrations/174_favoris_articles.sql
 \ir aides.inc
 select pg_temp.e1('après le retour arrière puis l''installation');
 do $$

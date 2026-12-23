@@ -7,6 +7,8 @@ import { annoncerCompteur } from '../../os/badges.js';
 import { CLE_COMPTEUR_HAUSSES, ROUTE_TABLEAU } from './compteur-hausses.js';
 import { lirePeriodeAchats, recompterNegociations } from '../achatscommun/periode-base.js';
 import { verifierAcces } from '../../os/acces-base.js';
+import { GENRE_CHANTIER } from '../achatscommun/favoris.js';
+import { chargerFavoris, estFournisseurFavori, nomsFavoris } from '../achatscommun/favoris-partages.js';
 import { memoireTableau } from './memoire.js';
 import { TEXTE_CHARGEMENT_PRIX } from '../achatscommun/courbe-groupe.js'; // PERF1 · P1 : le même texte que la courbe des fiches
 import { cleInstantane, memesDonnees, texteRelectureImpossible } from '../achatscommun/instantanes.js';
@@ -394,9 +396,9 @@ export function rendreEcran(conteneur, { liste = null, lire = lireDonnees, lireL
     const chantiers = [...(donnees?.chantiers ?? []).map((x) => x.chantier), ...(onglet === 'prix' || onglet === 'lignes' ? (prix.donnees?.lignes ?? []).map((x) => x.chantier) : []), ...(onglet === 'fournisseurs' ? (fourn.donnees?.factures ?? []).map((x) => x.chantier) : []), 'Sans chantier'];
     return [
       { id: 'periode', libelle: 'Période', type: 'periode' },
-      { id: 'chantier', libelle: 'Chantier', type: 'liste', options: valeursDistinctes(chantiers) },
+      { id: 'chantier', libelle: 'Chantier', type: 'liste', options: valeursDistinctes(chantiers), estFavori: nomsFavoris(GENRE_CHANTIER, (donnees?.chantiers ?? []).map((x) => ({ nom: x.chantier, cle: x.chantier_id }))) },
       { id: 'statut', libelle: mots().filtreStatut, type: 'liste', options: valeursDistinctes(Object.values(mots().statuts)) },
-      { id: 'fournisseur', libelle: 'Fournisseur', type: 'liste', options: valeursDistinctes((donnees?.factures ?? []).map(nomFournisseur)) },
+      { id: 'fournisseur', libelle: 'Fournisseur', type: 'liste', options: valeursDistinctes((donnees?.factures ?? []).map(nomFournisseur)), estFavori: estFournisseurFavori },
     ].filter((d) => FILTRES_PAR_ONGLET[onglet].includes(d.id));
   }
   function majFiltres() {
@@ -470,6 +472,7 @@ export function rendreEcran(conteneur, { liste = null, lire = lireDonnees, lireL
   const surSysteme = () => { if (donnees || prix.donnees || fourn.donnees) majContenu(); };
   systemeSombre?.addEventListener?.('change', surSysteme);
 
+  void chargerFavoris();
   if (instantane?.valeur?.prix) void demarrerDepuisInstantane(instantane.valeur); else demarrer();
   return () => {
     vivant = false;

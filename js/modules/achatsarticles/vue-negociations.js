@@ -140,7 +140,7 @@ export function cellulesExport(statuts, x) {
 }
 
 const CLES_LISTES = ['etats', 'fournisseurs', 'tailles', 'poids', 'statuts'];
-const CLES_TEXTES = ['article', 'prixDe', 'prixA', 'acheteDe', 'acheteA'];
+const CLES_TEXTES = ['favoris', 'article', 'prixDe', 'prixA', 'acheteDe', 'acheteA'];
 /** Les filtres rangés dans une vue enregistrée. */
 export const filtresDeVue = (c) => ({
   ...Object.fromEntries(CLES_LISTES.map((k) => [k, [...(c[k] ?? [])]])), ...Object.fromEntries(CLES_TEXTES.map((k) => [k, c[k] ?? ''])), aRelancer: c.aRelancer === true,

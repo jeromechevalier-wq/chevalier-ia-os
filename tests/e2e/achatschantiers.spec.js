@@ -508,7 +508,7 @@ test('A39-2-2 « Filtres » : un groupe par colonne, dans l\'ordre, chacun du bo
   await enListe(page);
   await page.locator('[data-action="filtres"]').click();
   const groupes = await fenetre(page).locator('[data-groupe]').evaluateAll((els) => els.map((e) => `${e.dataset.groupe}:${e.dataset.type}`));
-  expect(groupes).toEqual(['code:contient', 'nom:contient', 'client:contient', 'statut:valeurs', 'budget:montant', 'part:montant', 'debut:date', 'fin:date']);
+  expect(groupes).toEqual(['favoris:valeurs', 'code:contient', 'nom:contient', 'client:contient', 'statut:valeurs', 'budget:montant', 'part:montant', 'debut:date', 'fin:date']);
   await expect(fenetre(page).locator('[data-groupe="statut"] .liste-a-cases')).toHaveCount(1); // 4 valeurs (plus de 3) : liste déroulante à cases
   await expect(fenetre(page).locator('[data-groupe="statut"] input[type="checkbox"]')).toHaveCount(4);
   await expect(fenetre(page).locator('[data-groupe="part"] .filtre-unite').first()).toHaveText('%');

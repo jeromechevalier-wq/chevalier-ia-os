@@ -4,6 +4,7 @@
 import { h, remplir } from '../../os/ui.js';
 import { carte, graphique, tableau, pagination, PAR_PAGE, pluriel, alerte, filtresBarre, enteteTriable } from './composants.js';
 import { nbFiltresActifs, valeursDistinctes } from './filtrage.js';
+import { estFournisseurFavori } from '../achatscommun/favoris-partages.js';
 import { formater } from './formats.js';
 import { triSuivant } from './tri.js';
 import * as O from './options.js';
@@ -87,7 +88,7 @@ export function rendreLignes(ctx, donnees, filtres) {
     remplir(zoneVues, ...VUES.map((v) => h('button', { type: 'button', class: 'ta-fb-bouton', 'aria-pressed': String(etat.vue === v.cle), dataset: { vue: v.cle }, onclick: () => { etat.vue = v.cle; dessiner(); } }, v.libelle)));
     if (refaireOutils) {
       const defs = [
-        { id: 'fournisseur', libelle: 'Fournisseur', type: 'liste', options: valeursDistinctes(base.map((l) => l.fournisseur)) },
+        { id: 'fournisseur', libelle: 'Fournisseur', type: 'liste', options: valeursDistinctes(base.map((l) => l.fournisseur)), estFavori: estFournisseurFavori },
         { id: 'agence', libelle: 'Agence', type: 'liste', options: valeursDistinctes(base.map((l) => l.agence)) },
         { id: 'rapprochement', libelle: 'Rapprochement', type: 'liste', options: [...RAPPROCHEMENTS] },
       ];

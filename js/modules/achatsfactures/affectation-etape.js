@@ -28,6 +28,8 @@ import { endroitsOu, endroitsQuoi, pourcentageCategories, resteACategoriser, eta
   libelleDestination, destinationsFacture, chantiersOuverts, entreesFixes, corpsAffectation, blocageAffectation, lignesDifferentes, cleGroupe, groupeOuvert, etatCaseLigne,
   cibleReste, codeDestination, partsPourLaPorte, propositionsParBon, etatProposition, chantiersDuMenu } from './affectation-logique.js';
 import { fenetrePartage } from './affectation-partage.js';
+import { GENRE_CHANTIER, favorisEnTete } from '../achatscommun/favoris.js';
+import { chargerFavoris, estFavori, favorisConnus, marqueFavori } from '../achatscommun/favoris-partages.js';
 import { lusParBon, luSurLaFacture } from './affectation-donnees.js';
 import { bonsDe, lectureQuiColle, titreBon } from './lignes-facture.js';
 import { euros, BULLES_FACTURE } from './logique.js';
@@ -429,7 +431,10 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
         { reponse: 'chantier', chantierId: tri.propose.id }, 'entree-proposee', sousTitre(tri.propose))] : [];
       const fermes = tri.fermes.map((c) => h('button', { type: 'button', role: 'option', class: 'etape-menu-entree etape-menu-ferme', disabled: true, 'aria-disabled': 'true', dataset: { role: 'entree-fermee' } },
         h('span', { class: 'etape-menu-libelle' }, h('s', {}, libelleChantier(c)), ' ', h('small', {}, MOTS_PROPOSITION.ferme))));
-      const chantiers = [...tri.ouverts.map((c) => entree(libelleChantier(c), { reponse: 'chantier', chantierId: c.id }, 'entree-chantier', sousTitre(c))), ...fermes];
+      // Favoris de la personne EN HAUT, puis un trait fin, puis les autres (23/12/2026).
+      const ouverts = favorisEnTete(tri.ouverts, (c) => estFavori(GENRE_CHANTIER, c.id));
+      const chantiers = [...ouverts.flatMap((c) => [entree(c.favori ? [marqueFavori(), libelleChantier(c)] : libelleChantier(c), { reponse: 'chantier', chantierId: c.id }, 'entree-chantier', sousTitre(c)),
+        c.finFavoris ? h('hr', { class: 'etape-menu-separation', dataset: { role: 'fin-favoris' } }) : null]), ...fermes].filter(Boolean);
       const creer = niveau === 'facture' && creerChantier ? h('button', { type: 'button', class: 'etape-menu-entree etape-menu-creer', dataset: { role: 'creer-chantier' },
         onclick: async () => { fermerMenu(); const c = await creerChantier(); if (c?.id) await poser(d, { niveau, reponse: 'chantier', chantierId: c.id }); } }, `+ ${MOTS_ETAPE.creer}`) : null;
       // `replaceChildren` écrirait « null » en texte : les absents sont retirés avant.
@@ -438,6 +443,7 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
     };
     recherche.addEventListener('input', remplirListe);
     remplirListe();
+    if (!favorisConnus()) void chargerFavoris().then((lus) => { if (lus && liste.isConnected) remplirListe(); }); // pas encore lus : la liste se range dès qu'ils arrivent
     // AF3b-2 : le partage, sous la liste (il reste là pendant une recherche). Sans quantité : grisé, et le ⓘ à CÔTÉ (jamais un bouton dans un bouton).
     let partage = null;
     if (niveau === 'ligne' && ligne) {
@@ -605,7 +611,7 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
     const quantite = Number(l.quantite);
     if (!(quantite > 0) || blocageAffectation(d.f)) return;
     const endroit = poses().lignes.get(String(l.id));
-    const ouverts = chantiersOuverts(d.chantiers).map((c) => ({ id: c.id, libelle: libelleChantier(c) }));
+    const ouverts = favorisEnTete(chantiersOuverts(d.chantiers), (c) => estFavori(GENRE_CHANTIER, c.id)).map((c) => ({ id: c.id, libelle: `${c.favori ? '★ ' : ''}${libelleChantier(c)}` }));
     await fenetrePartage({
       designation: l.designation || MOTS_ETAPE.ligneSansNom, quantite, unite: l.unite,
       partsPosees: endroit?.reponse === 'partage' ? endroit.parts : null,

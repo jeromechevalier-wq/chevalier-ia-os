@@ -23,6 +23,7 @@ export const SCHEMA_ARTICLES = Object.freeze([
   { cle: 'sens', param: 'sens', type: 'choix', choix: ['asc', 'desc'], defaut: TRI_ADRESSE_DEFAUT.sens, ecrireSiNonStandard: true, defautSelon: (v) => SENS_NATUREL[v.tri] },
   { cle: 'etats', param: 'etat', type: 'liste', autorises: ETATS.map((e) => e.id), defaut: [] },
   { cle: 'fournisseurs', param: 'fournisseur', type: 'liste', defaut: [] },
+  { cle: 'favoris', param: 'favoris', type: 'choix', choix: ['oui'], defaut: '' },
   { cle: 'poids', param: 'poids', type: 'liste', autorises: ['A', 'B', 'C'], defaut: [] },
   { cle: 'article', param: 'article', type: 'texte', max: 120, defaut: '' },
   { cle: 'prixDe', param: 'prix_min', type: 'montant', centimes, defaut: '' },

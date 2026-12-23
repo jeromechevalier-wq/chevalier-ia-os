@@ -1,6 +1,7 @@
 // Logique PURE du module Achats « Chantiers » (24/11/2026, PR 6) : formulaire, corps des demandes, vues, filtres, tri, regroupement par statut, compteurs, menu « … »,
 // chiffres du budget, textes d'archivage. Aucun import, aucun réseau, aucun écran : tout est testé dans tests/achatschantiers-logique.test.js.
 // Recopiée de la logique de l'appli d'origine (chantiers, liste-chantiers, archivage) : les règles et les messages ne changent pas.
+import { pastilleMesFavoris } from '../achatscommun/favoris.js';
 import { correspondSaisie, exact } from '../crm/recherche-texte.js';
 
 // ---------------------------------------------------------------- formats
@@ -239,7 +240,7 @@ export const COULEUR_STATUT_CHANTIER = {
 // dans l'ordre des colonnes : Code (contient), Chantier (contient, puis Client : contient, le filtre d'avant gardé), Statut (valeurs), Budget HT (de … à …),
 // Part du budget (de … à …, en %), Début et Fin prévue (du … au …). Les mêmes critères servent au Kanban, à la Liste et aux Archives.
 export const CRITERES_CHANTIERS_VIDES = {
-  recherche: '', statuts: [], client: '',
+  recherche: '', statuts: [], client: '', favoris: '',
   code: '', nom: '', budgetDe: '', budgetA: '', partDe: '', partA: '', debutDu: '', debutAu: '', finDu: '', finAu: '',
 };
 
@@ -257,7 +258,7 @@ const BORNES_DATE = ['debutDu', 'debutAu', 'finDu', 'finAu'];
 
 /** Nombre de filtres actifs de la fenêtre « Filtres » (la recherche a son propre champ). Un critère absent (ancienne forme) compte pour rien. */
 export const nombreFiltresChantiers = (c) => (c.statuts?.length ?? 0) + [c.client, c.code, c.nom].filter((v) => normaliser(v) !== '').length
-  + BORNES_NOMBRE.filter((k) => nombreSaisi(c[k]) !== null).length + BORNES_DATE.filter((k) => plein(c[k])).length;
+  + (c.favoris === 'oui' ? 1 : 0) + BORNES_NOMBRE.filter((k) => nombreSaisi(c[k]) !== null).length + BORNES_DATE.filter((k) => plein(c[k])).length;
 export const criteresChantiersActifs = (c) => nombreFiltresChantiers(c) > 0 || normaliser(c.recherche) !== '';
 
 /** Vrai quand `v` (nombre, ou date AAAA-MM-JJ en texte) est dans les bornes saisies (comprises) ; une valeur absente ne passe pas une borne posée. */
@@ -307,7 +308,7 @@ const nombreFr = (n) => n.toLocaleString('fr-FR', { maximumFractionDigits: 2 });
 
 /** Pastilles des filtres actifs, sous la barre, dans l'ordre des colonnes. */
 export function pastillesChantiers(c) {
-  const p = [];
+  const p = pastilleMesFavoris(c);
   if (plein(c.code)) p.push({ cle: 'code', valeur: c.code, libelle: `Code contient « ${c.code.trim()} »` });
   if (plein(c.nom)) p.push({ cle: 'nom', valeur: c.nom, libelle: `Chantier contient « ${c.nom.trim()} »` });
   if (plein(c.client)) p.push({ cle: 'client', valeur: c.client, libelle: `Client : ${c.client.trim()}` });

@@ -5,6 +5,7 @@
 //   prix par unité de référence = prix par unité du fournisseur × coefficient
 //   donc coefficient = nombre d'unités DU FOURNISSEUR contenues dans UNE unité de référence.
 //   Exemple : référence « sac de 25 kg », fournisseur « sac de 35 kg » : coefficient = 25/35 ≈ 0,714 (et NON 1,4). À 100 € le sac de 35 kg : 71,43 €.
+import { pastilleMesFavoris } from '../achatscommun/favoris.js'
 import { correspondSaisie, exact } from '../crm/recherche-texte.js'
 import { normaliser, dateFr, euros, nombreFr } from './formats.js'
 import { libelleAchete } from '../achatscommun/periode.js'
@@ -318,7 +319,7 @@ export function texteAchete(x) {
 // « article », « prix » et « achete » servent aux deux tableaux (le filtre suit quand on change d'onglet) ; « tailles » (Groupe / Sans équivalent) ne sert qu'au tableau « Rapprochés ».
 // A75 : « poids » = classes cochées dans la liste « Poids € » de la barre (rien de coché = tous les articles) ; pas de pastille de filtre (la liste montre déjà son état).
 // A57 (main) : seuls les états connus comptent (un ancien « Refusés » d'un filtre gardé est ignoré : etatsConnus).
-export const CRITERES_ARTICLES_VIDES = { recherche: '', etats: [], fournisseurs: [], article: '', prixDe: '', prixA: '', acheteDe: '', acheteA: '', tailles: [], poids: [] }
+export const CRITERES_ARTICLES_VIDES = { recherche: '', etats: [], fournisseurs: [], article: '', prixDe: '', prixA: '', acheteDe: '', acheteA: '', tailles: [], poids: [], favoris: '' }
 const plein = (v) => typeof v === 'string' && v.trim() !== ''
 /** Montant saisi dans un filtre « de … à … » (« 100 », « 100,50 », « 1 000 ») ou null s'il ne se lit pas. */
 export function montantSaisi(texte) {
@@ -330,7 +331,7 @@ export function montantSaisi(texte) {
 export const TAILLES_ASSOCIATION = [{ id: 'groupe', libelle: 'Article interne' }, { id: 'seul', libelle: 'Sans équivalent' }]
 /** Nombre de filtres actifs de la fenêtre « Filtres » (la recherche a son propre champ). Un critère absent (ancienne forme) compte pour rien. A75 : les classes « Poids € » ne comptent pas (leur liste est dans la barre). */
 export const nombreFiltresArticles = (c) => etatsConnus(c.etats).length + (c.fournisseurs?.length ?? 0) + (plein(c.article) ? 1 : 0)
-  + [c.prixDe, c.prixA, c.acheteDe, c.acheteA].filter((v) => montantSaisi(v) !== null).length + (c.tailles?.length ?? 0)
+  + [c.prixDe, c.prixA, c.acheteDe, c.acheteA].filter((v) => montantSaisi(v) !== null).length + (c.tailles?.length ?? 0) + (c.favoris === 'oui' ? 1 : 0)
 /** Vrai quand `valeur` est dans les bornes saisies (comprises) ; une valeur absente ne passe pas une borne posée. */
 function dansBornes(valeur, deSaisi, aSaisi) {
   const de = montantSaisi(deSaisi), a = montantSaisi(aSaisi)
@@ -385,6 +386,7 @@ export const fournisseursDe = (liste) =>
 export function pastillesArticles(c, parAssociation = false) {
   const prix = (v) => eurosPrix(montantSaisi(v))
   return [
+    ...pastilleMesFavoris(c),
     ...etatsConnus(c.etats).map((e) => ({ cle: 'etats', valeur: e, libelle: libelleEtatFiltre(e) })),
     ...(c.fournisseurs ?? []).map((f) => ({ cle: 'fournisseurs', valeur: f, libelle: f })),
     ...(plein(c.article) ? [{ cle: 'article', valeur: c.article, libelle: `${parAssociation ? 'Article interne' : 'Article fournisseur'} contient « ${c.article.trim()} »` }] : []),
@@ -399,7 +401,7 @@ export function retirerPastille(c, p) {
   switch (p.cle) {
     case 'etats': return { ...c, etats: c.etats.filter((e) => e !== p.valeur) }
     case 'tailles': return { ...c, tailles: (c.tailles ?? []).filter((t) => t !== p.valeur) }
-    case 'article': case 'prixDe': case 'prixA': case 'acheteDe': case 'acheteA': return { ...c, [p.cle]: '' }
+    case 'favoris': case 'article': case 'prixDe': case 'prixA': case 'acheteDe': case 'acheteA': return { ...c, [p.cle]: '' }
     default: return { ...c, fournisseurs: c.fournisseurs.filter((f) => f !== p.valeur) }
   }
 }

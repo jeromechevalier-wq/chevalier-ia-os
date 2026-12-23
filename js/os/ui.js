@@ -568,6 +568,7 @@ export function ouvrirMenu(ancre, items, { placement = 'bas', id = null } = {}) 
  *  - messageVide(saisie) : élément ou texte affiché dans la liste quand rien ne correspond à ce qu'on a tapé (non sélectionnable ; il peut contenir un lien)
  *  - libelleCreer / creerToujours / cases (facultatifs, sans effet si absents ; 05/12/2026, cadres de la décision d'une facture) : `libelleCreer` = texte fixe de la ligne « Créer » (défaut : « Créer « texte » ») ;
  *    `creerToujours` = la ligne « Créer » (avec surCreation) est toujours la dernière ligne de la liste, même sans texte tapé et même sans résultat ; `cases` = une case à cocher visuelle à gauche de chaque ligne, cochée sur le choix courant
+ *  - un résultat avec `favori: true` porte une petite étoile jaune ; `finFavoris: true` met un trait fin dessous (achatscommun/favoris.js : favorisEnTete)
  * Clavier : flèches, Entrée sur la ligne active, Échap ; la souris et le toucher choisissent directement.
  */
 export function champIntelligent({
@@ -631,6 +632,7 @@ export function champIntelligent({
       el.couleur ? h('span', { class: 'puce-couleur', style: { background: el.couleur } }) : null,
       el.icone ? h('span', { class: 'suggestion-icone' }, icone(el.icone, { taille: 16 })) : null,
       h('span', { class: 'suggestion-texte' }, h('span', { class: 'suggestion-libelle' }, lib), el.sousTitre ? h('span', { class: 'suggestion-sous' }, el.sousTitre) : null),
+      el.favori ? h('span', { class: 'marque-favori est-favori', title: 'En favori', dataset: { role: 'marque-favori' } }, icone('star', { taille: 14 }), h('span', { class: 'sr-only' }, 'en favori')) : null,
       el.touches ? h('span', { class: 'suggestion-touches', 'aria-hidden': 'true' }, ...['↑', '↓', 'Échap'].map((t) => h('kbd', {}, t))) : null,
     ];
     let href = null;
@@ -683,6 +685,7 @@ export function champIntelligent({
         const { ligne: li, option } = ligne(el, k);
         options.push(option);
         liste.append(li);
+        if (el.finFavoris) liste.append(h('li', { class: 'favori-sep', role: 'presentation' })); // trait fin entre les favoris et les autres
       }
     }
     const sansResultat = !options.length;
