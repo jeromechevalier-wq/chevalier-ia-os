@@ -16,7 +16,9 @@
 //   --ids devient facultatif : sans lui, les factures sont choisies dans la base (compter, essai) ou dans l'essai (pour de bon : seulement celles où il y a quelque chose à écrire).
 //   1 000 par lancement ; plafond total de 5 € dans la base. --part 1/4 : un quart des factures (plusieurs lancements côte à côte, un rapport chacun).
 //   --sauf <rapport d'essai> (répétable) : ne repaie pas les factures déjà lues par cet essai. --apres-essai est répétable (un essai fait en plusieurs parts).
-//   À lancer AVANT les cadres (outils/base/cadres-scans-lot.mjs) : une facture dont les lignes portent un cadre n'est pas relue.
+//   À lancer AVANT les cadres (outils/base/cadres-scans-lot.mjs) : une facture dont les lignes portent un cadre n'est pas relue (sauf une facture de situation à qui il manque « déjà facturé » :
+//   ses lignes et ses cadres restent, la ligne à retirer s'ajoute).
+//   --bons-seulement (avec --tous-fournisseurs et --ids, à l'essai ET au pour de bon) : ne range que les BONS de livraison ; aucune ligne ni aucun cadre ne change, même sur une facture qui a des cadres.
 // --plafond-eur <montant> : peut seulement BAISSER le plafond total de 2 € (essais et lancements précédents compris). --avec-acceptees : jamais sans un accord écrit du propriétaire.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -47,7 +49,7 @@ const arret = (message) => { console.error(message); process.exit(2); };
 const projet = option('--projet'); const espaceArg = option('--espace'); const port = Number(option('--port'));
 const fichierIds = option('--ids'); const qui = String(option('--qui') ?? '').trim().toLowerCase(); const fichierRapport = option('--rapport');
 const confirmer = option('--confirmer'); const apresEssai = option('--apres-essai'); const plafondEur = option('--plafond-eur'); const avecAcceptees = args.includes('--avec-acceptees');
-const tous = args.includes('--tous-fournisseurs'); const part = option('--part'); const sauf = options('--sauf');
+const tous = args.includes('--tous-fournisseurs'); const part = option('--part'); const sauf = options('--sauf'); const bonsSeulement = args.includes('--bons-seulement');
 const { mode, erreur } = modeDemande({ tous, essai: args.includes('--essai'), pourDeBon: args.includes('--pour-de-bon'), confirmer, apresEssai, plafondEur });
 if (erreur) arret(erreur);
 if (!projet || !/^[a-z][a-z0-9-]{4,29}$/.test(projet)) arret('Donne --projet <projet Google de l\'espace>.');
@@ -55,6 +57,7 @@ if (!espaceArg) arret('Donne --espace <identifiant de l\'espace>.');
 if (!Number.isInteger(port) || port < 1024 || port > 65535) arret('Donne --port <port du cloud-sql-proxy local>.');
 if (!tous && (part !== undefined || sauf.length)) arret('--part et --sauf ne servent qu\'avec --tous-fournisseurs.');
 if (tous && avecAcceptees) arret('--avec-acceptees ne sert pas avec --tous-fournisseurs : toutes les factures non rejetées en font partie.');
+if (bonsSeulement && (!tous || !fichierIds)) arret('--bons-seulement demande --tous-fournisseurs et --ids <fichier>.');
 if (partDe([], part) === null) arret('--part : par exemple 1/4 (de 1/1 à 9/9).');
 if (sauf.length && mode === 'pour_de_bon') arret('--sauf ne sert qu\'à compter ou à essayer.');
 if (!fichierIds && !tous) arret('Donne --ids <fichier, un identifiant de facture par ligne>.');
@@ -125,7 +128,7 @@ const rapport = await relireScansLot({
   clientPour: async () => { const cle = String((await lireSecret(nomSecretLecture(config.espace))) ?? '').trim(); return cle ? creerClientIA({ cle }) : null; },
   relire: ({ factureId, client, identite, empreinteAttendue, lectureEssai }) => relireParCode({ lireFacture, acces, robot: ROBOT_SCANS, routine: ROUTINE_PAR_DEFAUT, config, factureId, qui, parOu: 'lot', stockage, espace: identite,
     versionRegles: version, ecrire: mode === 'pour_de_bon', lot,
-    ia: iaPourScan({ mode, client, modele: MODELE_LECTURE_FACTURES, modeleSecours: MODELE_SECOURS_FACTURES, delais: DELAIS_IA_ROUTINE, avecAcceptees, tousFournisseurs: tous, empreinteAttendue, lectureEssai }) }),
+    ia: iaPourScan({ mode, client, modele: MODELE_LECTURE_FACTURES, modeleSecours: MODELE_SECOURS_FACTURES, delais: DELAIS_IA_ROUTINE, avecAcceptees, tousFournisseurs: tous, bonsSeulement, empreinteAttendue, lectureEssai }) }),
 });
 ecrireRapport(rapport);
 console.log(`Rapport écrit : ${rapportAbsolu}`);

@@ -1,17 +1,10 @@
-// Module Achats « Factures » : vue « Valider à la suite » (route achatsfactures/pile, 26/11/2026). Un test par critère (le nom commence par son numéro).
-// DÉBRANCHÉE le 30/11/2026 à la demande de Jérôme (un seul type d'affichage) : le code est gardé ; ses tests P1 à P10 la joignent par le crochet de test window.__pileFactures
-// (émulateurs seulement, ouvrirPile). P6 et les tests D vérifient le débranchement : plus de bouton dans la liste, l'adresse de la pile ouvre la liste.
-// Aucun réseau réel : même faux réseau que la page Examiner (crochet de test `window.__accesBase`, émulateurs seulement) et un PDF fictif fabriqué ici. Fausses données : tests/_donnees-achatsfactures.js.
-//  P1 une facture à la fois, la plus ancienne d'abord, avec la page Examiner complète ; « Passer » la remet en fin de pile sans rien écrire ;
-//  P2 après une acceptation réussie, la suivante s'affiche toute seule (même adresse, compteur à jour) ; P3 refus du serveur : on reste sur la même facture avec le message ;
-//  P4 plus rien à valider : « Toutes les factures sont traitées » et le bouton vers la liste ; P5 cas vide à l'ouverture ; P6 accès depuis la liste, menu inchangé ; P7 téléphone.
-//  Corrections de la relecture (27/11/2026) : P8 « Passer » désactivé pendant une décision ; P9 facture déjà traitée ailleurs ou archivée : toast puis liste relue ;
-//  P10 focus clavier sur le titre de la facture suivante, puis sur « Voir la liste des factures ».
+// Module Achats « Factures » : « Valider à la suite », le tableau de bord et les réglages des factures (débranchés le 30/11 et le 01/12/2026, retirés le 23/12/2026).
+// Ces tests vérifient ce que voit la personne : plus de bouton ni d'entrée de menu, les anciennes adresses ouvrent la liste, une facture se décide une à une.
+// Aucun réseau réel : même faux réseau que la page Examiner (`window.__accesBase`, émulateurs seulement) et un PDF fictif fabriqué ici. Fausses données : tests/_donnees-achatsfactures.js.
 // Captures dans tests/e2e/captures/achatsfactures-pile/ (non commitées), nommées avec le projet : ordinateur ou telephone.
 import { fileURLToPath } from 'node:url';
 import { test, expect, connecter, ecrireDocument, estTelephone } from './outils.js';
 import { listeComplete } from '../_donnees-achatsfactures.js';
-import { rejeter } from './_rejet.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/achatsfactures-pile/', import.meta.url));
 async function capturer(page, info, nom) {
@@ -55,7 +48,6 @@ const lignesTable = ({ sansAValider = false, fantome = null } = {}) => listeComp
  *   fantome (id d'une facture déjà décidée que la liste donne encore « à valider » tant qu'elle n'est pas archivée) }. `window.__faux.retarder = true` : la décision attend `window.__faux.liberer()`.
  */
 async function poserFauxReseau(page, options = {}) {
-  await page.addInitScript(() => { window.__facturesAncienne = true; }); // ce fichier teste l'ANCIENNE page Factures (Kanban, code gardé en sommeil) : la liste livrée est la page à vues
   await page.addInitScript(({ factures, chantiers, agences, fournisseurs, lignesA1, refusValidation, lectureEnPanne, dejaTraitee, fantome }) => {
     const faux = { factures: structuredClone(factures), chantiers, agences, fournisseurs, refusValidation, lectureEnPanne, dejaTraitee, fantome, retarder: false, liberer: null };
     window.__faux = faux;
@@ -129,138 +121,10 @@ async function poserFauxReseau(page, options = {}) {
   }, { factures: lignesTable(options), chantiers: CHANTIERS, agences: AGENCES, fournisseurs: FOURNISSEURS, lignesA1: LIGNES_A1, refusValidation: '', lectureEnPanne: false, dejaTraitee: false, fantome: null, ...options });
   await page.route('**/storage/v1/object/sign/**', (route) => route.fulfill({ status: 200, contentType: 'application/pdf', headers: { 'access-control-allow-origin': '*' }, body: pdfFictif() }));
 }
-const appelsVers = (page, chemin) => page.evaluate((c) => window.__appels.filter((a) => a.chemin === c).map((a) => a.corps), chemin);
-/** PR A1 : les gestes partis par la porte (POST /action/<nom>), remis sous la forme de l'ancien webhook (`decision` ou `action` ajouté) pour comparer aux corps d'avant. */
-const decisionsPorte = (page) => page.evaluate(() => window.__appels.filter((a) => /^\/action\/(accepter|refuser|rejeter)_facture$/.test(a.chemin)).map((a) => ({ ...a.corps, decision: a.chemin.includes('accepter') ? 'accepter' : 'refuser' })));
-const gestesPorte = (page) => page.evaluate(() => window.__appels.filter((a) => /^\/action\/(rouvrir_facture|relier_chantier|creer_agence|creer_chantier|modifier_chantier|valider_rapprochement|refuser_suggestion|reprendre_suggestion|dissocier_rapprochement)$/.test(a.chemin))
-  .map((a) => ({ ...a.corps, action: a.chemin === '/action/rouvrir_facture' ? 'rouvrir' : a.chemin.slice('/action/'.length) })));
 
-async function ouvrirPile(page, options) {
-  await ecrireDocument('base_parametres/connexion', FICHE());
-  await poserFauxReseau(page, options);
-  await page.addInitScript(() => { window.__pileFactures = true; }); // pile débranchée le 30/11/2026 : crochet de test (émulateurs seulement), le code gardé reste testé
-  await connecter(page, undefined, { route: 'achatsfactures/pile' });
-  await expect(page.locator('[data-etat="chargement"]')).toHaveCount(0);
-}
-const bloc = (page, nom) => page.locator(`[data-bloc="${nom}"]`);
-const numero = (page) => page.locator('.page-examiner .compteur-liste');
-const restantes = (page) => page.locator('[data-role="pile-restantes"]');
 async function versVerifications(page) { if (estTelephone(page)) await page.locator('[data-onglet="verifications"]').click(); }
+const bloc = (page, nom) => page.locator(`[data-bloc="${nom}"]`);
 /** Attend que la facture `num` soit affichée et lue (plus de chargement). */
-async function attendreFacture(page, num) {
-  await expect(numero(page)).toContainText(num);
-  await expect(page.locator('[data-role="pile"] [data-etat="chargement"]')).toHaveCount(0);
-}
-async function refuser(page, motif = 'Facture refusée pour essai') { // spec 10 (PR 10c) : le refus passe par « ✕ Rejeter » et sa fenêtre
-  await versVerifications(page);
-  await rejeter(page, { zone: bloc(page, 'decision'), motif: 'erreur', phrase: motif });
-  await expect(page.getByRole('dialog')).toHaveCount(0);
-}
-
-test('P1 une facture à la fois, la plus ancienne d\'abord, avec PDF, montants et décision ; « Passer » la met en fin de pile sans rien écrire', async ({ page }, info) => {
-  await ouvrirPile(page);
-  await expect(page).toHaveURL(/achatsfactures\/pile$/);
-  await attendreFacture(page, 'FA-2026-0412'); // a1, arrivée la première
-  await expect(page.getByRole('heading', { name: 'Point Q Matériaux', level: 1 })).toBeVisible();
-  await expect(page.locator('[data-bloc="decision"] [data-action="accepter"]')).toHaveCount(1) /* A4 : plus d'étiquette « À traiter » */;
-  await expect(restantes(page)).toHaveText('3 restantes');
-  await expect(page.locator('canvas.pdf-page').first()).toBeVisible({ timeout: 15000 });
-  await capturer(page, info, 'P1-pile-premiere');
-  await versVerifications(page);
-  await expect(bloc(page, 'champs').locator('[data-champ="ttc"]')).toContainText(/1\s?541,40/);
-  await expect(bloc(page, 'decision').locator('[data-action="accepter"]')).toBeEnabled();
-  await expect(bloc(page, 'decision').locator('[data-action="rejeter"]')).toBeEnabled();
-  await expect(bloc(page, 'controles')).toBeVisible();
-  await page.locator('[data-action="passer"]').click();
-  await attendreFacture(page, 'FA-2026-0300'); // a14
-  await expect(restantes(page)).toHaveText('3 restantes');
-  await page.locator('[data-action="passer"]').click();
-  await attendreFacture(page, 'FQ-100'); // a12
-  await page.locator('[data-action="passer"]').click();
-  await attendreFacture(page, 'FA-2026-0412'); // retour à a1 : la pile tourne
-  await capturer(page, info, 'P1-apres-passer');
-  expect(await decisionsPorte(page)).toHaveLength(0);
-  expect(await gestesPorte(page)).toHaveLength(0);
-});
-
-test('A1-11 P2 après « Accepter » (par la porte), la facture suivante s\'affiche toute seule dans le même écran, compteur à jour', async ({ page }, info) => {
-  await ouvrirPile(page);
-  await attendreFacture(page, 'FA-2026-0412');
-  await versVerifications(page);
-  await bloc(page, 'decision').locator('[data-action="accepter"]').click();
-  await attendreFacture(page, 'FA-2026-0300'); // a14, sans aucun clic
-  await expect(page).toHaveURL(/achatsfactures\/pile$/);
-  await expect(restantes(page)).toHaveText('2 restantes');
-  await expect(page.locator('[data-bloc="decision"] [data-action="accepter"]')).toHaveCount(1) /* A4 : plus d'étiquette « À traiter » */;
-  await expect(page.locator('.toast')).toContainText('Facture acceptée');
-  expect(await decisionsPorte(page)).toEqual([{ facture_id: 'a1', decision: 'accepter', chantier_id: null, etablissement_id: 'ag1' }]);
-  expect([...await appelsVers(page, '/validation'), ...await appelsVers(page, '/actions')], 'A1-11 : zéro webhook').toEqual([]);
-  await capturer(page, info, 'P2-suivante-automatique');
-});
-
-test('A21-3 après une décision dans la pile, le nombre « Factures en cours » du menu suit (3 puis 2 puis 1)', async ({ page }) => {
-  await ouvrirPile(page);
-  await attendreFacture(page, 'FA-2026-0412');
-  const entreeMenu = page.locator('.menu .menu-entree[data-chemin="achatsfactures/liste/a-examiner"]');
-  await expect(entreeMenu).toHaveAttribute('data-compteur', '3');
-  await versVerifications(page);
-  await bloc(page, 'decision').locator('[data-action="accepter"]').click();
-  await attendreFacture(page, 'FA-2026-0300');
-  await expect(entreeMenu).toHaveAttribute('data-compteur', '2');
-  await refuser(page);
-  await expect(entreeMenu).toHaveAttribute('data-compteur', '1');
-});
-
-test('A1-13 P3 si le serveur refuse la décision, on reste sur la même facture avec le message, sans avancer', async ({ page }, info) => {
-  await ouvrirPile(page, { refusValidation: 'Cette facture a déjà été traitée par une autre personne.' });
-  await attendreFacture(page, 'FA-2026-0412');
-  await versVerifications(page);
-  await bloc(page, 'decision').locator('[data-action="accepter"]').click();
-  await expect(bloc(page, 'decision').locator('[data-erreur="decision"]')).toContainText('déjà été traitée par une autre personne');
-  await expect(numero(page)).toContainText('FA-2026-0412');
-  await expect(restantes(page)).toHaveText('3 restantes');
-  await expect(page.locator('[data-bloc="decision"] [data-action="accepter"]')).toHaveCount(1) /* A4 : plus d'étiquette « À traiter » */;
-  // Le refus aussi : la fenêtre garde le message, la facture ne change pas.
-  const fenetre = await rejeter(page, { zone: bloc(page, 'decision'), motif: 'erreur', phrase: 'Essai de refus' });
-  await expect(fenetre.locator('[data-erreur="fenetre"]')).toContainText('déjà été traitée par une autre personne');
-  await capturer(page, info, 'P3-erreur-reste');
-  await fenetre.getByRole('button', { name: 'Annuler' }).click();
-  await expect(numero(page)).toContainText('FA-2026-0412');
-  await expect(restantes(page)).toHaveText('3 restantes');
-});
-
-test('P4 quand il n\'en reste plus : « Toutes les factures sont traitées » et un bouton vers la liste', async ({ page }, info) => {
-  await ouvrirPile(page);
-  await attendreFacture(page, 'FA-2026-0412');
-  await versVerifications(page);
-  await bloc(page, 'decision').locator('[data-action="accepter"]').click();
-  await attendreFacture(page, 'FA-2026-0300');
-  await refuser(page, 'Doublon d’une facture déjà reçue.');
-  await attendreFacture(page, 'FQ-100');
-  await expect(restantes(page)).toHaveText('1 restante');
-  await refuser(page);
-  const fin = page.locator('[data-role="pile-finie"]');
-  await expect(fin).toContainText('Toutes les factures sont traitées');
-  await expect(page).toHaveURL(/achatsfactures\/pile$/);
-  expect((await decisionsPorte(page)).map((c) => [c.facture_id, c.decision])).toEqual([['a1', 'accepter'], ['a14', 'refuser'], ['a12', 'refuser']]);
-  await capturer(page, info, 'P4-toutes-traitees');
-  await fin.locator('[data-action="vers-liste"]').click();
-  await expect(page).toHaveURL(/achatsfactures\/liste$/);
-  await expect(page.getByRole('heading', { name: 'Factures', level: 1 })).toBeVisible();
-});
-
-test('P5 cas vide : aucune facture à valider à l\'ouverture, même message de fin ; cas d\'erreur : lecture en panne puis « Réessayer »', async ({ page }, info) => {
-  await ouvrirPile(page, { sansAValider: true, lectureEnPanne: true });
-  await expect(page.locator('[data-role="pile"] [data-etat="erreur"]')).toContainText('Impossible de lire les factures à valider');
-  await capturer(page, info, 'P5-cas-erreur');
-  await page.evaluate(() => { window.__faux.lectureEnPanne = false; });
-  await page.locator('[data-role="pile"] [data-action="reessayer"]').click();
-  await expect(page.locator('[data-role="pile-finie"]')).toContainText('Toutes les factures sont traitées');
-  await expect(page.locator('[data-role="pile-finie"] [data-action="vers-liste"]')).toBeVisible();
-  await expect(page.locator('[data-action="passer"]')).toHaveCount(0);
-  await capturer(page, info, 'P5-cas-vide');
-});
-
 const erreursPage = (page) => { const e = []; page.on('pageerror', (x) => e.push(String(x))); return e; };
 async function ouvrirListe(page, route = 'achatsfactures/liste') {
   await ecrireDocument('base_parametres/connexion', FICHE());
@@ -270,6 +134,8 @@ async function ouvrirListe(page, route = 'achatsfactures/liste') {
   await expect(page.locator('[data-etat="chargement"]')).toHaveCount(0);
 }
 
+// Spec 10, PR 10d (C12) : la fiche n'a plus « Archiver » (les factures ne s'archivent plus) ; une facture décidée entre-temps se passe avec « Passer ».
+// ------------------------------------------------------------ pile débranchée (30/11/2026) : sans le crochet de test, comme chez Jérôme
 test('P6 (pile débranchée) la liste des factures n\'a plus « Valider à la suite » ; « Exporter » et « + Facture » restent ; aucun lien vers la pile', async ({ page }, info) => {
   await ouvrirListe(page);
   await expect(page.locator('[data-action="valider-a-la-suite"]')).toHaveCount(0);
@@ -280,95 +146,6 @@ test('P6 (pile débranchée) la liste des factures n\'a plus « Valider à la su
   await capturer(page, info, 'P6-liste-sans-bouton');
 });
 
-test('P7 au téléphone : une facture à la fois, onglets Facture / Vérifications, enchaînement sans défilement horizontal', async ({ page }, info) => {
-  test.skip(!estTelephone(page), 'critère propre au téléphone (lancer avec --project=telephone)');
-  await ouvrirPile(page);
-  await attendreFacture(page, 'FA-2026-0412');
-  await expect(page.locator('[data-onglet="facture"][role="tab"]')).toBeVisible();
-  await expect(restantes(page)).toBeVisible();
-  await expect(page.locator('[data-action="passer"]')).toBeVisible();
-  expect(await sansDefilementHorizontal(page)).toBe(true);
-  await capturer(page, info, 'P7-telephone-facture');
-  await versVerifications(page);
-  await bloc(page, 'decision').locator('[data-action="accepter"]').click();
-  await attendreFacture(page, 'FA-2026-0300');
-  await expect(restantes(page)).toHaveText('2 restantes');
-  expect(await sansDefilementHorizontal(page)).toBe(true);
-  await capturer(page, info, 'P7-telephone-suivante');
-});
-
-test('P8 « Passer » est désactivé pendant qu\'une acceptation s\'écrit, puis le message arrive et la suivante s\'affiche', async ({ page }, info) => {
-  await ouvrirPile(page);
-  await attendreFacture(page, 'FA-2026-0412');
-  await page.evaluate(() => { window.__faux.retarder = true; });
-  await expect(page.locator('[data-action="passer"]')).toBeEnabled();
-  await versVerifications(page);
-  await bloc(page, 'decision').locator('[data-action="accepter"]').click();
-  await expect.poll(() => page.evaluate(() => typeof window.__faux.liberer === 'function')).toBe(true);
-  await expect(page.locator('[data-action="passer"]')).toBeDisabled();
-  await expect(bloc(page, 'decision').locator('[data-action="accepter"]')).toBeDisabled();
-  await capturer(page, info, 'P8-passer-desactive');
-  await page.evaluate(() => { window.__faux.retarder = false; window.__faux.liberer(); });
-  await expect(page.locator('.toast')).toContainText('Facture acceptée');
-  await attendreFacture(page, 'FA-2026-0300');
-  await expect(restantes(page)).toHaveText('2 restantes');
-  await expect(page.locator('[data-action="passer"]')).toBeEnabled();
-  expect((await decisionsPorte(page)).map((c) => c.facture_id)).toEqual(['a1']);
-});
-
-test('A1-13 P9 facture déjà traitée par quelqu\'un d\'autre (acceptation ou refus) : message en toast, la pile relit la liste et le compteur reste juste', async ({ page }, info) => {
-  await ouvrirPile(page, { dejaTraitee: true });
-  await attendreFacture(page, 'FA-2026-0412');
-  await versVerifications(page);
-  await bloc(page, 'decision').locator('[data-action="accepter"]').click();
-  await expect(page.locator('.toast-erreur')).toContainText('déjà été traitée');
-  await attendreFacture(page, 'FA-2026-0300'); // a1 n'est plus à valider : la suivante, sans clic
-  await expect(restantes(page)).toHaveText('2 restantes');
-  await capturer(page, info, 'P9-deja-traitee-acceptation');
-  await versVerifications(page);
-  await rejeter(page, { zone: bloc(page, 'decision'), motif: 'erreur', phrase: 'Essai de refus' });
-  await expect(page.getByRole('dialog')).toHaveCount(0);
-  await attendreFacture(page, 'FQ-100');
-  await expect(restantes(page)).toHaveText('1 restante');
-  await capturer(page, info, 'P9-deja-traitee-refus');
-});
-
-// Spec 10, PR 10d (C12) : la fiche n'a plus « Archiver » (les factures ne s'archivent plus) ; une facture décidée entre-temps se passe avec « Passer ».
-test('P9 facture décidée entre-temps : plus de bouton « Archiver » dans la pile (spec 10), « Passer » montre la suivante, aucun archivage n’est appelé', async ({ page }, info) => {
-  await ouvrirPile(page, { fantome: 'h1' });
-  // h1 (déjà décidée) est donnée « à valider » par la liste : elle passe en tête (date d'arrivée la plus ancienne)
-  await attendreFacture(page, 'BD-55102');
-  await expect(page.locator('[data-bloc="decision"] [data-action="accepter"]')).toHaveCount(0) /* A4 : plus d'étiquette d'état */;
-  await expect(restantes(page)).toHaveText('4 restantes');
-  await versVerifications(page);
-  await expect(bloc(page, 'decision').locator('[data-action="archiver"], [data-action="desarchiver"]')).toHaveCount(0);
-  await expect(bloc(page, 'decision').getByText(/Archiver|Désarchiver|archives/)).toHaveCount(0);
-  await capturer(page, info, 'P9-decidee-sans-archiver');
-  await page.locator('[data-action="passer"]').click();
-  await attendreFacture(page, 'FA-2026-0412');
-  expect(await appelsVers(page, '/action/archiver_facture')).toEqual([]);
-  expect(await gestesPorte(page)).toHaveLength(0);
-});
-
-test('P10 focus clavier : sur le titre de la facture suivante après chaque décision, puis sur « Voir la liste des factures »', async ({ page }, info) => {
-  await ouvrirPile(page);
-  await attendreFacture(page, 'FA-2026-0412');
-  await versVerifications(page);
-  await bloc(page, 'decision').locator('[data-action="accepter"]').click();
-  await attendreFacture(page, 'FA-2026-0300');
-  await expect(page.locator('[data-role="titre-facture"]')).toBeFocused();
-  await expect(page.locator('[data-role="titre-facture"]')).toHaveAttribute('tabindex', '-1');
-  await capturer(page, info, 'P10-focus-titre');
-  await refuser(page);
-  await attendreFacture(page, 'FQ-100');
-  await expect(page.locator('[data-role="titre-facture"]')).toBeFocused();
-  await refuser(page);
-  await expect(page.locator('[data-role="pile-finie"]')).toBeVisible();
-  await expect(page.locator('[data-role="pile-finie"] [data-action="vers-liste"]')).toBeFocused();
-  await capturer(page, info, 'P10-focus-fin');
-});
-
-// ------------------------------------------------------------ pile débranchée (30/11/2026) : sans le crochet de test, comme chez Jérôme
 test('D1 (pile débranchée le 30/11/2026) l\'adresse achatsfactures/pile ouvre la liste des factures : pas de pile, aucune erreur', async ({ page }, info) => {
   const erreurs = erreursPage(page);
   await ouvrirListe(page, 'achatsfactures/pile');
@@ -409,7 +186,6 @@ test('D4 (pile débranchée) au téléphone : la liste sans « Valider à la sui
 
 // ------------------------------------------------------------ Vues de l'appli débranchées le 01/12/2026 (Q62 et Q63 de Jérôme) : « Tableau de bord des factures (à décider) » et
 // « Réglages des factures (à décider) », mises au menu le 01/12/2026 (Q1 de la PR 885), quittent le menu ; leurs adresses ouvrent la liste (VUES_APPLI_FACTURES_BRANCHEES, js/os/registre.js).
-// Leur code gardé reste testé par tests/e2e/achatsfactures-appli.spec.js (crochet window.__pileFactures, émulateurs seulement).
 const VUES_DEBRANCHEES = [
   { chemin: 'achatsfactures/tableau', libelle: 'Tableau de bord des factures (à décider)' },
   { chemin: 'achatsfactures/reglages', libelle: 'Réglages des factures (à décider)' },
@@ -464,18 +240,20 @@ test('3 (vues débranchées) une ancienne adresse directe d\'une des deux vues n
   expect(erreurs).toEqual([]);
 });
 
-test('RP10 « Annuler » après une acceptation : la facture revient avec son agence et son chantier repris', async ({ page }) => {
-  test.skip(estTelephone(page), 'ordinateur seulement');
-  await ouvrirPile(page);
-  await attendreFacture(page, 'FA-2026-0412');
-  await page.getByRole('combobox', { name: 'Chantier' }).click();
-  await page.getByRole('option', { name: /Villa Orvaline/ }).click();
-  await bloc(page, 'decision').locator('[data-action="accepter"]').click();
-  await attendreFacture(page, 'FA-2026-0300');
-  await page.locator('.toast').getByRole('button', { name: 'Annuler' }).click();
-  await attendreFacture(page, 'FA-2026-0412');
-  await expect(page.getByRole('combobox', { name: 'Chantier' })).toHaveValue(/Villa Orvaline/);
-  await expect(page.getByRole('combobox', { name: 'Agence du fournisseur' })).toHaveValue(/Agence Nord/);
-  await expect(bloc(page, 'decision').locator('[data-role="chantier-repris"]')).toBeVisible();
-  await expect(page.locator('[data-bloc="champs"] [data-role="agence-reprise"]')).toBeVisible(); // A4 : l'agence est dans la case « Agence » de « La facture »
+// Le message « Annuler » (toast de js/os/ui.js) sert à tous les écrans : son test vient de l'ancien achatsfactures-appli.spec.js.
+test('C1 bis message avec « Annuler » : un clic pendant le fondu de sortie (250 ms) compte encore, et l\'action ne part qu\'une fois', async ({ page }) => {
+  await ouvrirListe(page);
+  const r = await page.evaluate(async () => {
+    const { toast } = await import(new URL('js/os/ui.js', document.baseURI).href);
+    let n = 0;
+    toast('Message d’essai', { duree: 30, action: { libelle: 'Annuler', surClic: () => { n += 1; } } });
+    const message = [...document.querySelectorAll('.toast')].find((t) => t.textContent.includes('Message d’essai'));
+    const debut = Date.now();
+    while (!message.classList.contains('sortie') && Date.now() - debut < 2000) await new Promise((ok) => setTimeout(ok, 5));
+    const enSortie = message.classList.contains('sortie') && message.isConnected; // le message s'efface, il est encore à l'écran
+    const bouton = message.querySelector('[data-action="toast-action"]');
+    bouton.click(); bouton.click(); bouton.click();
+    return { enSortie, n };
+  });
+  expect(r).toEqual({ enSortie: true, n: 1 });
 });

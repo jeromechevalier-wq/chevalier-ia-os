@@ -1,36 +1,8 @@
-// Module Achats « Factures » : vue « Valider à la suite » (pile.js, 26/11/2026). Logique pure de la pile (ordre, « Passer », compteur) et lecture des factures à valider avec un FAUX client (aucun réseau).
+// Module Achats « Factures » : la lecture des factures à valider (« ‹ N sur M › » de la fiche) avec un FAUX client (aucun réseau), et le retrait de la pile « Valider à la suite ».
 import { test, describe } from 'node:test';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { expect } from './_expect-achatsfactures.js';
-import { ordonnerPile, passerFacture, texteRestantes, TEXTE_PILE_FINIE } from '../js/modules/achatsfactures/logique.js';
 import { creerDonnees, COLONNES_PILE, TABLE_FACTURES } from '../js/modules/achatsfactures/donnees.js';
-
-describe('ordre de la pile', () => {
-  test('P1 la plus ancienne d’abord ; une facture passée va à la fin, dans l’ordre où elle a été passée', () => {
-    expect(ordonnerPile(['a', 'b', 'c'], [])).toEqual(['a', 'b', 'c']);
-    expect(ordonnerPile(['a', 'b', 'c'], ['a'])).toEqual(['b', 'c', 'a']);
-    expect(ordonnerPile(['a', 'b', 'c'], ['b', 'a'])).toEqual(['c', 'b', 'a']);
-    expect(ordonnerPile(['a', 'c'], ['b', 'a'])).toEqual(['c', 'a']); // « b » n'est plus à valider : elle disparaît
-    expect(ordonnerPile([], ['a'])).toEqual([]);
-  });
-
-  test('P1 « Passer » remet la facture en fin de pile, sans doublon', () => {
-    expect(passerFacture([], 'a')).toEqual(['a']);
-    expect(passerFacture(['a', 'b'], 'a')).toEqual(['b', 'a']);
-    let passees = [];
-    const ids = ['a', 'b'];
-    passees = passerFacture(passees, ordonnerPile(ids, passees)[0]); // passe « a »
-    passees = passerFacture(passees, ordonnerPile(ids, passees)[0]); // passe « b »
-    expect(ordonnerPile(ids, passees)).toEqual(['a', 'b']); // la pile tourne en rond, rien n'est perdu
-  });
-
-  test('P2 compteur discret : singulier, pluriel, « au moins » si la lecture est incomplète', () => {
-    expect(texteRestantes(1)).toBe('1 restante');
-    expect(texteRestantes(3)).toBe('3 restantes');
-    expect(texteRestantes(500, false)).toBe('Au moins 500 restantes');
-    expect(TEXTE_PILE_FINIE).toBe('Toutes les factures sont traitées');
-  });
-});
 
 describe('lecture des factures à valider', () => {
   test('P1 une seule lecture, colonnes nommées, filtre « à valider », tri par date d’arrivée croissante', async () => {
@@ -45,26 +17,31 @@ describe('lecture des factures à valider', () => {
     expect(appels[0].tri).toEqual([{ col: 'created_at', asc: true }, 'id']);
   });
 
-  test('P3 la pile ne décide rien elle-même : pas d’appel aux actions métier ni de fetch dans pile.js ; sa seule écriture est « Annuler » (27/11/2026 : action `rouvrir`, par donnees-examiner.js)', () => {
-    const code = readFileSync(new URL('../js/modules/achatsfactures/pile.js', import.meta.url), 'utf8');
-    expect(/appelerActionMetier|fetch\(|validerFacture|\.decider\(/.test(code)).toBe(false);
-    expect([...code.matchAll(/\.(rouvrir|archiver|desarchiver|relier|creerAgence)\(/g)].map((m) => m[1])).toEqual(['rouvrir']);
+});
+
+// « Valider à la suite », le tableau de bord, les réglages des factures et l'ancienne page (Kanban) : retirés le 23/12/2026 (revue du code périmé, M3 et M4).
+describe('D pile et ancienne page retirées (23/12/2026)', () => {
+  const lire = (f) => readFileSync(new URL(`../js/${f}`, import.meta.url), 'utf8');
+  test('D1 les fichiers ne sont plus dans l’appli ; leurs adresses ouvrent la liste ; plus aucun interrupteur ni crochet', () => {
+    for (const f of ['pile', 'appli', 'volet']) {
+      expect(existsSync(new URL(`../js/modules/achatsfactures/${f}.js`, import.meta.url))).toBe(false);
+      expect(existsSync(new URL(`../outils/a-retirer/js/modules/achatsfactures/${f}.js.to-be-removed`, import.meta.url))).toBe(true); // gardé, jamais effacé
+    }
+    const ecrans = lire('modules/achatsfactures/ecrans.js');
+    expect(ecrans.includes("const ANCIENNES_PAGES = ['pile', 'tableau', 'reglages'];")).toBe(true);
+    expect(/ANCIENNES_PAGES\.includes\(segs\[0\]\)\) \{ naviguer\('achatsfactures\/liste', \{ remplacer: true \}\)/.test(ecrans)).toBe(true);
+    const tout = [ecrans, lire('modules/achatsfactures/ecran.js'), lire('modules/achatsfactures/vues.js'), lire('os/registre.js')].join('\n');
+    expect(/__pileFactures|__facturesAncienne|PILE_FACTURES_ACTIVE|VUES_APPLI_FACTURES_BRANCHEES|LISTE_FACTURES_A_VUES|rendreKanban|valider-a-la-suite/.test(tout)).toBe(false);
   });
 });
 
-// « Valider à la suite » DÉBRANCHÉE le 30/11/2026 (un seul type d'affichage, décision de Jérôme) : le code de la pile reste (et ses tests de logique ci-dessus tournent toujours).
-describe('D pile débranchée (30/11/2026)', () => {
-  test('D1 un seul interrupteur, éteint ; le bouton de la liste et la route le lisent ; la pile est gardée avec son commentaire « Débranché »', async () => {
-    const { PILE_FACTURES_ACTIVE } = await import('../js/modules/achatsfactures/logique-appli.js');
-    expect(PILE_FACTURES_ACTIVE).toBe(false);
-    const lire = (f) => readFileSync(new URL(`../js/modules/achatsfactures/${f}`, import.meta.url), 'utf8');
-    expect(/PILE_FACTURES_ACTIVE \? null|!PILE_FACTURES_ACTIVE \? null/.test(lire('ecran.js'))).toBe(true);
-    expect(/segs\[0\] === 'pile' && !pileOuverte\(\)\) \{ naviguer\('achatsfactures\/liste'/.test((lire('index.js') + lire('ecrans.js')))).toBe(true);
-    expect(/PILE_FACTURES_ACTIVE \|\| \(MODE_EMULATEURS && window\.__pileFactures === true\)/.test((lire('index.js') + lire('ecrans.js')))).toBe(true); // crochet de test : émulateurs seulement
-    expect(/__pileFactures/.test(lire('ecran.js'))).toBe(false); // le crochet ne remet jamais le bouton
-    // « Tableau de bord des factures » et « Réglages des factures » débranchées le 01/12/2026 (Q62, Q63) : même crochet de test, émulateurs seulement ; leurs adresses ouvrent la liste.
-    expect(/VUES_APPLI_FACTURES_BRANCHEES \|\| \(MODE_EMULATEURS && window\.__pileFactures === true\)/.test((lire('index.js') + lire('ecrans.js')))).toBe(true);
-    expect(/\(segs\[0\] === 'tableau' \|\| segs\[0\] === 'reglages'\) && !vuesAppliOuvertes\(\)\) \{ naviguer\('achatsfactures\/liste'/.test((lire('index.js') + lire('ecrans.js')))).toBe(true);
-    expect(/DÉBRANCHÉ le 30\/11\/2026/.test(lire('pile.js'))).toBe(true);
+// Repris de achatsfactures-outils-reperes-logique.test.js (parti avec les deux cartes de Réglages, 23/12/2026) : ce qui reste vrai dans l'appli.
+describe('Réglages des Achats sans les cartes « Lecture des factures » et « Outils »', () => {
+  const lire = (f) => readFileSync(new URL(`../js/${f}`, import.meta.url), 'utf8');
+  test('12d.27 les deux cartes ne sont plus branchées, la carte des noms de l’entreprise reste, la lecture d’état du serveur reste permise', () => {
+    const ecrans = lire('modules/achatsfactures/ecrans.js');
+    expect(/reglage-outils-reperes|reglagesOutilsReperes|reglage-lecture|reglagesLectureFactures/.test(ecrans)).toBe(false);
+    expect(/reglagesAliasClient\(page, ctx\);/.test(ecrans)).toBe(true);
+    expect(/nom === 'achats_reperes_lot_etat'/.test(lire('os/supabase.js'))).toBe(true);
   });
 });

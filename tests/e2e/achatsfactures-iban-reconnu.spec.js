@@ -48,7 +48,6 @@ const lignesTable = () => listeComplete().map((f) => { const { chantiers, etabli
 
 /** Faux réseau posé AVANT le chargement : lectures filtrées comme le ferait la base, stockage, tickets et webhooks. `options` : { lectureEnPanne, refusValidation, pdfIllisible, listesEnPanne }. */
 async function poserFauxReseau(page, options = {}) {
-  await page.addInitScript(() => { window.__facturesAncienne = true; }); // ce fichier teste l'ANCIENNE page Factures (Kanban, code gardé en sommeil) : la liste livrée est la page à vues
   await page.addInitScript(({ factures, chantiers, agences, fournisseurs, courriel, lignesA1, lectureEnPanne, refusValidation, listesEnPanne, reponseAjout, porteAjout, retardEcriture, refusChangement, marquageTest, ibansFaux, fauxApresClic, ibansFauxEnPanne, reprises, repriseEnPanne, remplacements, ajouts, ibansReconnus, refusReconnaissance, retardReconnaissance }) => {
     const faux = { ibansReconnus: ibansReconnus ? structuredClone(ibansReconnus) : null, refusReconnaissance, retardReconnaissance, reprises, repriseEnPanne, factures: structuredClone([...factures, ...(ajouts ?? [])]), chantiers: structuredClone(chantiers), agences: structuredClone(agences), fournisseurs, refusValidation, lectureEnPanne, listesEnPanne, retardEcriture, refusChangement, ibansFaux, fauxApresClic, ibansFauxEnPanne };
     // `remplacements` : champs changés dans des factures du jeu de départ ({ id: { champ: valeur } }).
@@ -199,7 +198,7 @@ async function ouvrirListe(page, options) {
 }
 async function ouvrirExaminer(page, id, options) {
   await ouvrirListe(page, options);
-  await page.locator(`article[data-facture="${id}"], tr[data-facture="${id}"]`).first().click();
+  await page.evaluate((x) => { location.hash = `#/achatsfactures/examiner/${x}`; }, id); // le clic d'une ligne ouvre l'onglet du fournisseur (factures-onglets.spec.js) ; ici, la fiche seule
   await expect(page).toHaveURL(new RegExp(`achatsfactures/examiner/${id}$`));
   await expect(page.locator('[data-role="examiner"] [data-etat="chargement"]')).toHaveCount(0);
 }
@@ -302,7 +301,7 @@ test('A23.3 une AUTRE facture du même fournisseur au même IBAN est verte à l�
   // La liste : relue au retour, la facture reconnue y est présente avec sa pastille (l'IBAN reconnu ne compte plus comme avertissement).
   await page.evaluate(() => { location.hash = '#/achatsfactures/liste'; });
   await expect(page.locator('[data-etat="chargement"]')).toHaveCount(0);
-  const carte = page.locator('article[data-facture="a1b"], tr[data-facture="a1b"]').first();
+  const carte = page.locator('tr[data-facture="a1b"]');
   await expect(carte).toBeVisible();
   await expect(carte).not.toContainText(/IBAN différent/);
   await carte.scrollIntoViewIfNeeded();

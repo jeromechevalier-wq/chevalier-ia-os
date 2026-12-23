@@ -51,7 +51,6 @@ const lignesTable = () => listeComplete().map((f) => { const { chantiers, etabli
 
 /** Faux réseau posé AVANT le chargement : lectures filtrées comme le ferait la base, stockage, tickets et webhooks. `options` : { lectureEnPanne, refusValidation, pdfIllisible, listesEnPanne }. */
 async function poserFauxReseau(page, options = {}) {
-  await page.addInitScript(() => { window.__facturesAncienne = true; }); // ce fichier teste l'ANCIENNE page Factures (Kanban, code gardé en sommeil) : la liste livrée est la page à vues
   await page.addInitScript(({ factures, chantiers, agences, fournisseurs, courriel, lignesA1, lectureEnPanne, refusValidation, listesEnPanne, reponseAjout, porteAjout, retardEcriture, refusChangement, marquageTest, ibansFaux, fauxApresClic, ibansFauxEnPanne, reprises, repriseEnPanne, remplacements }) => {
     const faux = { reprises, repriseEnPanne, factures: structuredClone(factures), chantiers: structuredClone(chantiers), agences: structuredClone(agences), fournisseurs, refusValidation, lectureEnPanne, listesEnPanne, retardEcriture, refusChangement, ibansFaux, fauxApresClic, ibansFauxEnPanne };
     // `remplacements` : champs changés dans des factures du jeu de départ ({ id: { champ: valeur } }).
@@ -188,7 +187,7 @@ async function ouvrirListe(page, options) {
 }
 async function ouvrirExaminer(page, id, options) {
   await ouvrirListe(page, options);
-  await page.locator(`article[data-facture="${id}"], tr[data-facture="${id}"]`).first().click();
+  await page.evaluate((x) => { location.hash = `#/achatsfactures/examiner/${x}`; }, id); // le clic d'une ligne ouvre l'onglet du fournisseur (factures-onglets.spec.js) ; ici, la fiche seule
   await expect(page).toHaveURL(new RegExp(`achatsfactures/examiner/${id}$`));
   await expect(page.locator('[data-role="examiner"] [data-etat="chargement"]')).toHaveCount(0);
 }
@@ -560,7 +559,7 @@ test('E7 cas vides et cas d\'erreur : facture introuvable, lecture en panne puis
 test('E7a lecture en panne : message clair, puis « Réessayer » une fois la panne finie', async ({ page }, info) => {
   await ouvrirListe(page);
   await page.evaluate(() => { window.__faux.lectureEnPanne = true; });
-  await page.locator('article[data-facture="a1"], tr[data-facture="a1"]').first().click();
+  await page.locator('tr[data-facture="a1"], tr[data-facture="a1"]').first().click();
   await expect(page.locator('[data-role="examiner"] [data-etat="erreur"]')).toContainText('Impossible de charger cette facture');
   await capturer(page, info, 'E7-erreur');
   await page.evaluate(() => { window.__faux.lectureEnPanne = false; });
@@ -582,7 +581,7 @@ test('E7b PDF illisible : message clair et « Réessayer » (le reste de la page
 test('E7c chantiers et agences illisibles : refuser reste possible, accepter non, « Réessayer » relit', async ({ page }) => {
   await ouvrirListe(page);
   await page.evaluate(() => { window.__faux.listesEnPanne = true; });
-  await page.locator('article[data-facture="a1"], tr[data-facture="a1"]').first().click();
+  await page.locator('tr[data-facture="a1"], tr[data-facture="a1"]').first().click();
   await expect(page.locator('[data-role="examiner"] [data-etat="chargement"]')).toHaveCount(0);
   await versVerifications(page);
   const decision = bloc(page, 'decision');
@@ -1054,7 +1053,7 @@ test('AJ1 « + Facture » avec notre moteur : rien ne part à n8n, le message di
 });
 
 test('AJ2 une facture pas encore lue porte « Lecture en cours »', async ({ page }, info) => {
-  await ouvrirListe(page, { remplacements: { a2: { extraction_erreur: 'lecture non branchée', extraction: null, fournisseur: null, created_at: new Date().toISOString() } } });
+  await ouvrirListe(page, { remplacements: { a2: { extraction_erreur: 'lecture non branchée', extraction: null, fournisseur: null, fournisseur_siren: null, created_at: new Date().toISOString() } } });
   await expect(page.locator('[data-role="lecture-differee"]').filter({ hasText: 'Lecture en cours' }).first()).toBeVisible();
   await capturer(page, info, 'AJ2-lecture-en-cours');
 });
@@ -1415,7 +1414,7 @@ test('5.12 listes illisibles : les champs sont éteints, pas de « – ⓘ » tr
   test.skip(estTelephone(page), 'ordinateur seulement');
   await ouvrirListe(page);
   await page.evaluate(() => { window.__faux.listesEnPanne = true; });
-  await page.locator('article[data-facture="a1"], tr[data-facture="a1"]').first().click();
+  await page.locator('tr[data-facture="a1"], tr[data-facture="a1"]').first().click();
   await expect(page.locator('[data-role="examiner"] [data-etat="chargement"]')).toHaveCount(0);
   await expect(bloc(page, 'decision').locator('[data-etat="listes-illisibles"]')).toBeVisible();
   await expect(cadre(page, 'chantier').getByRole('combobox')).toBeDisabled();
@@ -1604,7 +1603,7 @@ test('RP11 listes illisibles à l’ouverture : la reprise est posée après « 
   test.skip(estTelephone(page), 'ordinateur seulement');
   await ouvrirListe(page, { reprises: { a1: { facture_id: 'a1', chantier_id: 'c1', etablissement_id: 'ag1' } } });
   await page.evaluate(() => { window.__faux.listesEnPanne = true; }); // les listes tombent à l'ouverture de la facture (la liste, elle, est déjà là)
-  await page.locator('article[data-facture="a1"], tr[data-facture="a1"]').first().click();
+  await page.locator('tr[data-facture="a1"], tr[data-facture="a1"]').first().click();
   await expect(bloc(page, 'decision').locator('[data-etat="listes-illisibles"]')).toBeVisible();
   await page.evaluate(() => { window.__faux.listesEnPanne = false; });
   await bloc(page, 'decision').getByRole('button', { name: 'Réessayer' }).click();
@@ -1948,8 +1947,8 @@ test('22 [A1] effet immédiat (relecture Fable C3) : accepté sur une fiche, une
   // Retour à la LISTE (sans recharger), puis l'autre fiche : verte, « (nom accepté) ».
   await page.goBack();
   await expect(page.getByRole('heading', { name: 'Factures', level: 1 })).toBeVisible();
-  await page.locator('article[data-facture="a2"], tr[data-facture="a2"]').first().click();
-  await expect(page).toHaveURL(/achatsfactures\/examiner\/a2$/);
+  await page.locator('tr[data-facture="a2"]').first().click();
+  await expect(page).toHaveURL(/achatsfactures\/fournisseur\/fo2\/a2$/);
   await versVerifications(page);
   await expect(destinataire()).toHaveAttribute('data-etat', 'ok');
   await expect(destinataire().locator('.controle-phrase')).toHaveText('Adressée à l’entreprise (nom accepté)');
@@ -1967,7 +1966,7 @@ test('22 [A1] effet immédiat (relecture Fable C3) : accepté sur une fiche, une
   // Retour à la liste puis a2 : l'alerte revient, sans recharger.
   await page.evaluate(() => document.getElementById('zone-carte-alias')?.remove());
   await page.goBack();
-  await page.locator('article[data-facture="a2"], tr[data-facture="a2"]').first().click();
+  await page.locator('tr[data-facture="a2"]').first().click();
   await versVerifications(page);
   await expect(destinataire()).toHaveAttribute('data-etat', 'anomalie');
   expect((await page.evaluate(() => window.__aliasAppels.map((a) => a.chemin))).filter((c) => c !== '/action/alias_client_lire')).toEqual(['/action/alias_client_accepter', '/action/alias_client_retirer']);
@@ -2078,7 +2077,7 @@ test('PA3 le zoom − / % / + et « Ouvrir le PDF dans un nouvel onglet » reste
   await expect(page.locator('[data-action="zoom-100"]')).toHaveText('75 %');
 });
 
-// ---- A13 (14/12/2026) : un document qui n'est clairement pas une facture n'a qu'UNE ligne grise dans « Nos contrôles » (avec son ⓘ), reste traitable ; la carte du Kanban le dit aussi.
+// ---- A13 (14/12/2026) : un document qui n'est clairement pas une facture n'a qu'UNE ligne grise dans « Nos contrôles » (avec son ⓘ), reste traitable ; la ligne de la liste le dit aussi.
 const avecDocumentNonFacture = () => {
   const lignes = lignesTable();
   const modele = lignes.find((l) => l.id === 'h1') ?? lignes[0];
@@ -2087,13 +2086,14 @@ const avecDocumentNonFacture = () => {
     extraction: { source: 'texte_openrouter', fournisseur: { nom: null, siret: null, siren: null, adresse: null }, destinataire: { nom: null }, numero: null, date_facture: null, montant_ht: null, montant_tva: null, montant_ttc: null, iban: null } });
   return lignes;
 };
-test('N-e2e-2 A13 l\'écran Examiner d\'un document qui n\'est pas une facture : « Nos contrôles » n\'a qu\'une ligne grise avec son ⓘ (ni SIRET, ni Totaux, ni Destinataire en alerte) ; la carte du Kanban dit « Pas une facture ? »', async ({ page }, info) => {
+test('N-e2e-2 A13 l\'écran Examiner d\'un document qui n\'est pas une facture : « Nos contrôles » n\'a qu\'une ligne grise avec son ⓘ (ni SIRET, ni Totaux, ni Destinataire en alerte) ; la pastille de la liste le dit aussi (la colonne « Détail des contrôles » : N-e2e-1)', async ({ page }, info) => {
   await ouvrirListe(page, { factures: avecDocumentNonFacture() });
-  const carteNf = page.locator('article[data-facture="nf1"]');
-  await expect(carteNf).toContainText('Pas une facture ?');
-  await expect(carteNf).not.toContainText('Informations manquantes');
-  await capturer(page, info, 'A13-carte-pas-une-facture');
-  await carteNf.click({ position: { x: 150, y: 20 } }); // sur le titre (le centre de la carte tombe sur un ⓘ de donnée manquante)
+  const ligneNf = page.locator('tr[data-facture="nf1"]');
+  await expect(ligneNf.locator('.pastille-controles')).toHaveAttribute('data-niveau', 'neutre');
+  await expect(ligneNf.locator('.pastille-controles')).toHaveAttribute('title', /ne semble pas être une facture/);
+  await expect(ligneNf).not.toContainText('Informations manquantes');
+  await capturer(page, info, 'A13-ligne-pas-une-facture');
+  await ligneNf.click({ position: { x: 5, y: 5 } }); // au bord (le centre peut tomber sur un ⓘ de donnée manquante)
   await expect(page).toHaveURL(/\/nf1$/);
   await expect(page.locator('[data-role="examiner"] [data-etat="chargement"]')).toHaveCount(0);
   await versVerifications(page);
@@ -2109,7 +2109,7 @@ test('N-e2e-2 A13 l\'écran Examiner d\'un document qui n\'est pas une facture :
 });
 test('N-e2e-3 A13 le document reste traitable : aucune alerte à justifier, « Rejeter » est là', async ({ page }, info) => {
   await ouvrirListe(page, { factures: avecDocumentNonFacture() });
-  await page.locator('article[data-facture="nf1"]').click({ position: { x: 150, y: 20 } });
+  await page.locator('tr[data-facture="nf1"]').click({ position: { x: 5, y: 5 } });
   await expect(page).toHaveURL(/\/nf1$/);
   await expect(page.locator('[data-role="examiner"] [data-etat="chargement"]')).toHaveCount(0);
   await expect(bloc(page, 'decision').getByRole('button', { name: 'Rejeter' })).toBeVisible();

@@ -43,7 +43,6 @@ async function demarrer(page) {
   await ecrireDocument('base_parametres/connexion', FICHE());
   await poserFauxReseau(page, { toutesAValider: true });
   await page.addInitScript(({ chantiers, chiffres }) => {
-    window.__facturesVues = true; // la page à vues des factures joue le rôle de LA liste (crochet des émulateurs)
     window.__chantiersFaux = structuredClone(chantiers);
     window.__favorisFaux = [];
     const f = window.__accesBase.fetchImpl;
