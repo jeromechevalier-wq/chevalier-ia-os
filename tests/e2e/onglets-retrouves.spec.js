@@ -108,8 +108,15 @@ test('OR4 les tiroirs et les replis (aide de la coque) : l’état noté est rem
     window.dispatchEvent(new Event('pointerdown'));
     dessiner(html); await souffle();
     const apresGeste = lire();
+    // Écran quitté avant l'arrivée du contenu : ce qui n'a pas été retrouvé reste connu (la coque le garde) ; une fois retrouvé, il ne reste rien.
+    zone.replaceChildren();
+    const attente = rendreReplis(notes, zone);
+    const restantsAvant = attente.restants().etats.size;
+    dessiner(html); await souffle();
+    const restantsApres = attente.restants().etats.size;
+    attente.arreter();
     zone.remove();
-    return { rendu, clicsRendus, ensuite, apresGeste };
+    return { rendu, clicsRendus, ensuite, apresGeste, restantsAvant, restantsApres };
   });
-  expect(r).toEqual({ rendu: [true, false, 'true'], clicsRendus: 1, ensuite: [false, false, 'false'], apresGeste: [false, false, 'false'] });
+  expect(r).toEqual({ rendu: [true, false, 'true'], clicsRendus: 1, ensuite: [false, false, 'false'], apresGeste: [false, false, 'false'], restantsAvant: 2, restantsApres: 0 });
 });

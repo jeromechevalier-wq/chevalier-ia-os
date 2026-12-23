@@ -81,7 +81,7 @@ export function noterReplis(racine) {
   };
 }
 
-/** Remet les replis notés dès que le contenu arrive dans `racine`, chacun une seule fois. Abandon au premier geste de la personne ou au bout de 20 s. Renvoie { arreter() }. */
+/** Remet les replis notés dès que le contenu arrive dans `racine`, chacun une seule fois. Abandon au premier geste de la personne ou au bout de 20 s. Renvoie { arreter(), restants() }. */
 export function rendreReplis(notes, racine, { delai = DELAI_MAX } = {}) {
   const etats = new Map(notes?.etats ?? []);
   const actions = new Set(notes?.actions ?? []);
@@ -95,29 +95,34 @@ export function rendreReplis(notes, racine, { delai = DELAI_MAX } = {}) {
       const bouton = racine.querySelector(`[data-action="${CSS.escape(action)}"]`);
       if (bouton && !bouton.disabled) { actions.delete(action); rejouer(bouton); }
     }
+    let vus = etats.size ? replisDe(racine) : null; // une seule lecture de l'écran, refaite seulement après un geste rejoué (qui a pu le redessiner) : une longue liste ne fige pas la page
     for (const cle of [...etats.keys()]) {
-      const r = replisDe(racine).get(cle); // relu à chaque fois : le geste d'avant a pu redessiner l'écran
+      const r = vus.get(cle);
       if (!r || r.element.disabled) continue;
       const voulu = etats.get(cle);
       etats.delete(cle);
       if (r.ouvert === voulu) continue;
-      if (r.element.tagName === 'DETAILS') r.element.open = voulu; else rejouer(r.element);
+      if (r.element.tagName === 'DETAILS') r.element.open = voulu; else { rejouer(r.element); vus = replisDe(racine); }
     }
     if (!etats.size && !actions.size) arreter();
   };
-  if (!etats.size && !actions.size) return { arreter };
+  // Ce qui n'a pas encore été retrouvé à l'écran (contenu pas arrivé) : la coque le garde si l'on repart avant, au lieu de noter un écran encore vide.
+  const restants = () => ({ etats: new Map(etats), actions: new Set(actions) });
+  if (!etats.size && !actions.size) return { arreter, restants };
   for (const type of GESTES_REPLIS) window.addEventListener(type, surGeste, { capture: true, passive: true });
   minuteur = setTimeout(arreter, delai);
   observateur = new MutationObserver(essayer);
   observateur.observe(racine, { childList: true, subtree: true, attributes: true, attributeFilter: ['disabled'] });
   essayer();
-  return { arreter };
+  return { arreter, restants };
 }
 
 // Cliquer un bouton ne remonte jamais la page ni un panneau (règle de Jérôme, 23/12/2026). Pendant un redessin, la page est un instant à moitié vide ;
 // si le navigateur la mesure à ce moment (il le fait quand le bouton cliqué, qui a le focus, est retiré), il la croit plus courte et ramène le défilement vers le haut.
 const EN_CHARGEMENT = '[data-etat="chargement"], [class*="chargement"]';
 let attente = null;
+// On change d'écran : la hauteur attendue pour l'ancien n'est jamais rendue au nouveau (même s'ils partagent le même conteneur).
+if (typeof window !== 'undefined') window.addEventListener('hashchange', () => { attente?.arreter(); attente = null; });
 
 // Un morceau réutilisé d'un dessin à l'autre (PDF, bloc déjà chargé) sert d'ancre au navigateur, qui décale ensuite la page « pour le suivre » : coupé le temps de deux images.
 let ancresFigees = 0;

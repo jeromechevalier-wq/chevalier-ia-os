@@ -653,8 +653,11 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
   const surDepart = () => {
     if (estUnRemplacement()) { restauration?.arreter(); return; }
     replisEnCours?.arreter();
+    const pasRetrouves = replisEnCours?.restants() ?? null; // onglet quitté avant l'arrivée de son contenu : ce qui n'a pas pu être rouvert reste noté
+    replisEnCours = null;
     if (!restauration?.enCours()) { // retour interrompu avant la fin : ce qui est retenu reste
       const replis = noterReplis(contenu);
+      if (pasRetrouves) { for (const [cle, ouvert] of pasRetrouves.etats) if (!replis.etats.has(cle)) replis.etats.set(cle, ouvert); for (const action of pasRetrouves.actions) replis.actions.add(action); }
       if (lieu) magasinPostes.noterHauteur(lieu.cle, lieu.adresse, window.scrollY, replis);
       else if (pageAffichee) pagesQuittees.set(pageAffichee, { y: window.scrollY, replis });
     }
