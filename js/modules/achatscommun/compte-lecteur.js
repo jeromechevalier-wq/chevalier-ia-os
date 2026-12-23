@@ -3,6 +3,7 @@
 // le lisent. Ce fichier ne fait que MONTRER ou cacher. ATTENTION (relecture Fable de la PR 1285, 21/12/2026) : le serveur NE distingue PAS éditeur et lecteur d'un espace
 // (ces rôles ne vivent que dans le navigateur, comme pour erreurs-connues.js et ecarts-lecture.js) : la porte refuse n8n et les robots, pas un lecteur. Limite d'avant
 // (affecter_facture fait de même), notée dans .github/A-FAIRE.md.
+
 let lecteur = false;
 
 /** À l'affichage d'un écran des Achats : note le rôle du compte (`compte` absent ou sans rôle : pas lecteur). */

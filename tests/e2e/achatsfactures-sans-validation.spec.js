@@ -301,3 +301,12 @@ test('Interrupteur illisible (panne) : la fiche d’avant, et « – ⓘ » à l
   await expect(phrase(page).locator('[data-role="donnee-manquante"]')).toHaveCount(1);
   await expect(page.locator('[data-ferme]')).toHaveCount(0);
 });
+
+test('EL-E11 allumé, contrôles passés, agence posée par l’automatique : la facture ne compte pas seule ; la coche de la case la fait compter', async ({ page }) => {
+  await ouvrir(page, 'af1', { factures: factures().map((f) => (f.id === 'af1' ? { ...f, etablissement_id: 'ag1' } : f)), agences: [AGENCE(SIRET)], agencesPosees: { af1: 'robot:regles' } });
+  await expect(caseAgence(page)).toContainText('validée automatiquement');
+  expect(await choix(page)).toEqual([]);
+  await caseAgence(page).locator('[data-action="valider-case"]').click();
+  await expect.poll(() => choix(page)).toHaveLength(1);
+  await expect(caseAgence(page).locator('[data-action="valider-case"]')).toHaveCount(0);
+});

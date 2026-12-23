@@ -98,7 +98,7 @@ export const ACTIONS_PAR_LA_PORTE = Object.freeze({
   affecter_facture: 'affecter_facture',
   // 136 (AF5a) : supprimer une écriture de chantier retenue (Réglages › Achats › « Noms de chantiers lus » ; porte seulement).
   retirer_nom_chantier_lu: 'retirer_nom_chantier_lu',
-  // 177 : l'étoile d'un lien « texte lu → choix » (même table ; porte seulement, titulaire seul).
+  // 177 : l'étoile d'un lien « texte lu → choix » (fiche d'une facture et Réglages ; porte seulement, titulaire seul).
   regler_mode_choix_ia: 'regler_mode_choix_ia',
   // 113 (spec 10, écran PR 10c) : rejeter une facture (4 motifs) et annuler le rejet (porte seulement, voir ACTIONS_PORTE_SEULEMENT ; une base Supabase garde l'ancien refus, donnees-examiner.js).
   rejeter: 'rejeter_facture', annuler_rejet: 'annuler_rejet_facture',

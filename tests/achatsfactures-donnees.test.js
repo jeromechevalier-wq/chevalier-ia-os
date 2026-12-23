@@ -302,6 +302,7 @@ function tablesPlan() {
     v_historique_facture_total: [{ facture_id: 'fa' }],
     v_affectation_endroits: [{ facture_id: 'fa', question: 'ou', niveau: 'facture', ligne_id: null }],
     v_chantiers_lus_bons: [{ facture_id: 'fa', bon_numero: '8812', chantier_lu: 'chantier A', chantier_propose_id: 'c1', source: 'nom', raison: null }], // AF5a (136)
+    v_liens_ia_facture: [{ facture_id: 'fa', case_code: 'agence', endroit: 'facture', texte_lu: '04100 Valmoran', retenable: true }], // 178
     v_chantiers_lus_factures: [{ facture_id: 'fa', chantier_lu: 'chantier A', chantier_propose_id: 'c1', source: 'nom', raison: null }], // 166
     v_affectation_lignes: [{ facture_id: 'fa', ligne_id: 'l1', rangee: 1, position: 1 }],
     v_lignes_prix_reference: [{ ligne_id: 'l1', facture_id: 'fa', position: 1, article_fournisseur_id: 'a1', fournisseur_id: 'F1', fournisseur: 'Fournisseur Essai', prix_reference: 90, prix_facture: 100, ecart_unitaire: 10, ecart_montant: 10, ecart_pct: 11 }],
@@ -377,7 +378,8 @@ async function lecturesDeLaPage(client, factureId) {
     dn.lireEtatIa(f.id), f.statut === 'refusee' ? dn.lireRejet(f.id) : Promise.resolve(null), dn.lireReperes(f.id),
     f.statut !== 'refusee' ? dn.lireComptage(f.id) : Promise.resolve(null), dn.lirePointsAcquittes(f.id),
     f.statut === 'a_valider' ? dn.lireAgenceLue(f.id) : Promise.resolve(null), // 177
-    f.statut !== 'refusee' ? dn.lireAgencePosee(f.id) : Promise.resolve(null)]); // 175 ; // A4 (22/12/2026) : « compte depuis le … » (vue 145), sauf une facture rejetée ; spec 10, PR 10d : l'état calculé, et le rejet d'une facture rejetée ; PR 12c-2 : les repères
+    f.statut !== 'refusee' ? dn.lireAgencePosee(f.id) : Promise.resolve(null),
+    f.statut !== 'refusee' ? dn.lireLiensAgence(f.id) : Promise.resolve(null)]); // 178 : l'étoile de l'agence ; 175 ; A4 (22/12/2026) : « compte depuis le … » (vue 145), sauf une facture rejetée ; spec 10, PR 10d : l'état calculé, et le rejet d'une facture rejetée ; PR 12c-2 : les repères
   let voisinesLues = me.status === 'fulfilled' ? me.value : null;
   if (Array.isArray(voisinesLues) && voisinesLues.some((a) => a.statut === 'acceptee')) {
     const testsTous = await dn.lireTestFacture(null).catch(() => null);

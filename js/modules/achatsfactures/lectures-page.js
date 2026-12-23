@@ -19,7 +19,7 @@ import { factureAffichee, VUE_ETAT, COLONNES_ETAT, VUE_LIGNES_DETAIL, COLONNES_L
   TRI_HISTORIQUE_FACTURE as TRI_CORRECTIONS } from './corrections-donnees.js';
 import { VUE_HISTORIQUE_FACTURE, VUE_HISTORIQUE_TOTAL, COLONNES_HISTORIQUE_FACTURE, COLONNES_HISTORIQUE_TOTAL, TRI_HISTORIQUE_FACTURE } from './historique-facture-logique.js';
 import { VUE_ENDROITS, VUE_LIGNES as VUE_LIGNES_AFFECTEES, COLONNES_ENDROITS, COLONNES_LIGNES_AFFECTEES, TRI_ENDROITS, TRI_LIGNES_AFFECTEES, VUE_PROPOSITIONS, COLONNES_PROPOSITIONS, TRI_PROPOSITIONS,
-  VUE_PROPOSITION_FACTURE, COLONNES_PROPOSITION_FACTURE, TRI_PROPOSITION_FACTURE } from './affectation-donnees.js';
+  VUE_PROPOSITION_FACTURE, COLONNES_PROPOSITION_FACTURE, TRI_PROPOSITION_FACTURE, VUE_LIENS_FACTURE, COLONNES_LIENS_FACTURE } from './affectation-donnees.js';
 import { VUE_COMPTE_BL, COLONNES_COMPTE_BL, VUE_RAPPROCHEMENT, COLONNES_RAPPROCHEMENT } from './bl-donnees.js';
 import { LECTURES_NOMS_COURTS, FILTRES_NOMS_COURTS } from '../achatscommun/noms-courts.js';
 import { enDepassement } from '../achatscommun/contestations.js';
@@ -149,6 +149,10 @@ export function etapeSuivante(factureId, resultats) {
   // 157 : l'étape « Bons de livraison » (lireBons), lue à chaque ouverture de la fiche.
   ajouter('bl_compte', VUE_COMPTE_BL, { colonnes: COLONNES_COMPTE_BL, filtres: parFacture, tri: ['facture_id'] });
   ajouter('bl_rapprochement', VUE_RAPPROCHEMENT, { colonnes: COLONNES_RAPPROCHEMENT, filtres: parFacture, tri: ['bon_numero'] });
+  // 178 : l'étoile de chaque texte lu (chantiers ; agence sauf facture rejetée) : mêmes lectures que lireLiensFacture.
+  const liensDe = (caseCode) => ({ colonnes: COLONNES_LIENS_FACTURE, filtres: [['facture_id', 'eq', fid], ['case_code', 'eq', caseCode]], tri: ['endroit'] });
+  ajouter('liens_ia_chantier', VUE_LIENS_FACTURE, liensDe('chantier'));
+  if (f.statut !== 'refusee') ajouter('liens_ia_agence', VUE_LIENS_FACTURE, liensDe('agence'));
   ajouter('depassements', VUE_LIGNES_PRIX_REFERENCE, { colonnes: COLONNES_LIGNES_PRIX_REFERENCE, filtres: parFacture, tri: ['position', 'ligne_id'] });
   const parOrigine = [['facture_origine_id', 'eq', String(fid)]];
   ajouter('discussions_facture', VUE_DISCUSSIONS, { colonnes: COLONNES_DISCUSSIONS, filtres: parOrigine, tri: ['decision_id'] });
