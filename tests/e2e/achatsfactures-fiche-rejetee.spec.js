@@ -21,7 +21,6 @@ async function demarrer(page, id, preparer = null, arg = null, optionsReseau = {
   await page.setViewportSize({ width: 1440, height: 900 });
   await ecrireDocument('base_parametres/connexion', FICHE());
   await poserFauxReseau(page, { toutesAValider: true, ...optionsReseau });
-  await page.addInitScript(() => { window.__facturesVues = true; });
   await connecter(page, undefined, { route: 'achatsfactures/liste' });
   await expect.poll(() => page.evaluate(() => !!window.__faux)).toBe(true);
   if (preparer) await page.evaluate(preparer, arg);

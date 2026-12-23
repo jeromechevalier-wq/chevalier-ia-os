@@ -1,7 +1,6 @@
 // PR P6 (vues, listes et onglets) : « Factures dans un onglet » : la page à vues, le clic sur une ligne qui ouvre l'onglet du fournisseur (fiche en haut, facture dessous), l'état gardé et les données
 // relues au retour. Un test par critère (le nom commence par son numéro P6.1 à P6.19), ordinateur seulement, UNE capture par critère dans captures/factures-onglets/.
 // Chez Jérôme seulement : le module Factures lui est réservé (aucun écran client ne lit `poste`). Faux réseau : _faux-reseau-factures-onglets.js (copie de celui de achatsfactures-appli.spec.js).
-// Tous les tests posent window.__facturesVues = true (crochet des émulateurs : la page à vues joue le rôle de LA liste), sauf P6.11 (première moitié) et P6.19 (l'interrupteur livré : allumé, sans crochet).
 // Les noms sont inventés (« Point Q Matériaux ») ; aucun prénom, aucune vraie donnée.
 import { fileURLToPath } from 'node:url';
 import { test, expect, connecter, ecrireDocument, cocherFiltre } from './outils.js';
@@ -37,14 +36,13 @@ async function clicMenu(page, chemin, { etatGarde = '' } = {}) { // etatGarde : 
 }
 
 /**
- * Prépare le faux réseau et connecte Jérôme sur l'Accueil. `options` : options du faux réseau ; `crochet` : false = sans window.__facturesVues (l'interrupteur livré) ;
+ * Prépare le faux réseau et connecte Jérôme sur l'Accueil. `options` : options du faux réseau ; 
  * `avant` : une fonction ajoutée en script d'initialisation APRÈS le faux réseau (elle peut changer window.__faux).
  */
-async function demarrer(page, { options = {}, crochet = true, avant = null, route } = {}) {
+async function demarrer(page, { options = {}, avant = null, route } = {}) {
   await page.setViewportSize({ width: 1280, height: 800 });
   await ecrireDocument('base_parametres/connexion', FICHE());
   await poserFauxReseau(page, { toutesAValider: true, ...options });
-  if (crochet) await page.addInitScript(() => { window.__facturesVues = true; });
   if (avant) await page.addInitScript(avant);
   await connecter(page, undefined, route ? { route } : undefined);
 }
@@ -374,33 +372,14 @@ test('P6.10 menu et état : « Factures » n’ouvre aucun onglet (le menu = une
   await capture(page, 'P6.10-autre-entree-du-menu');
 });
 
-test('P6.11 interrupteur livré (allumé) : SANS crochet, `achatsfactures/liste` est la page à vues (ni .kanban, ni .bascule-vues) ; (le retour arrière est testé juste après)', async ({ page }) => {
-  await demarrer(page, { crochet: false });
+test('P6.11 `achatsfactures/liste` est la page à vues (ni .kanban, ni .bascule-vues)', async ({ page }) => {
+  await demarrer(page, {});
   await page.goto('/?emulateurs=1#/achatsfactures/liste');
   await expect(page.locator('table.tableau-factures')).toBeVisible();
   await expect(page.locator('.kanban')).toHaveCount(0);
   await expect(page.locator('.bascule-vues')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Kanban', exact: true })).toHaveCount(0);
   await capture(page, 'P6.11-liste-livree');
-});
-
-test('P6.11 (retour arrière) avec le crochet `__facturesAncienne` : `achatsfactures/liste` redevient l’ANCIENNE page (Kanban gardé en sommeil)', async ({ page }) => {
-  await demarrer(page, { crochet: false, avant: () => { window.__facturesAncienne = true; } });
-  await page.goto('/?emulateurs=1#/achatsfactures/liste');
-  await expect(page.locator('.kanban')).toBeVisible();
-  await expect(page.locator('.bascule-vues')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Kanban', exact: true })).toBeVisible();
-  await capture(page, 'P6.11-ancienne-page-retour-arriere');
-});
-
-test('P6.11 (suite) avec le crochet : la page à vues sans aucun bouton Kanban (D5)', async ({ page }) => {
-  await demarrer(page);
-  await versLaListe(page, 'achatsfactures/liste');
-  await expect(page.locator('.kanban')).toHaveCount(0);
-  await expect(page.locator('.bascule-vues')).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Kanban', exact: true })).toHaveCount(0);
-  await expect(page.locator('table.tableau-factures')).toBeVisible();
-  await capture(page, 'P6.11-page-a-vues');
 });
 
 test('P6.14 texte brut : un fournisseur dont le nom ressemble à du HTML s’affiche en texte dans la barre, la fiche et la liste ; aucune image, aucune alerte', async ({ page }) => {
@@ -472,8 +451,8 @@ test('P6.17 non-régression de la barre : le menu n’ouvre aucun onglet (le men
   expect(await noms(page)).toEqual([]);
 });
 
-test('P6.19 interrupteur livré (allumé), SANS crochet : `liste` = la page à vues ; `dev/toutes` est un alias remplacé par `liste` ; filtre puis clic = onglet du fournisseur ; retour = filtre gardé ; « Vue ▾ » met liste/<id>', async ({ page }) => {
-  await demarrer(page, { crochet: false });
+test('P6.19 `liste` = la page à vues ; `dev/toutes` est un alias remplacé par `liste` ; filtre puis clic = onglet du fournisseur ; retour = filtre gardé ; « Vue ▾ » met liste/<id>', async ({ page }) => {
+  await demarrer(page, {});
   await page.goto('/?emulateurs=1#/achatsfactures/dev/toutes');
   await expect(titre(page)).toContainText(/factures/i);
   await expect.poll(() => hash(page)).toBe('#/achatsfactures/liste');

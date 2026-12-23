@@ -51,18 +51,17 @@ test('P2.8 la page s’ouvre : « Factures en cours ▾ » comme titre et la phr
   await page.goto('/?emulateurs=1#/achatsfactures/dev/zzz');
   await expect(titre(page)).toContainText(A_CONTROLER);
   await expect(page.locator('[data-role="vue-avis"]')).toHaveText('Cette vue n’existe pas : la vue « Factures en cours » est affichée.');
-  await expect(page).toHaveURL(/#\/achatsfactures\/dev\/a-controler$/);
-  // l'ancienne page : Kanban, boutons de vue, « Fournisseur inconnu »
+  await expect(page).toHaveURL(/#\/achatsfactures\/liste\/a-examiner$/);
+  // 23/12/2026 : l'ancienne page (Kanban) est retirée ; `liste` et `liste/a-examiner` sont les deux vues.
   await page.goto('/?emulateurs=1#/achatsfactures/liste');
-  await expect(page.getByRole('heading', { name: 'Factures', level: 1 })).toBeVisible();
-  await expect(page.locator('.kanban')).toBeVisible();
-  await expect(page.locator('article[data-facture="a3"]')).toContainText('Fournisseur inconnu');
+  await expect(titre(page)).toContainText('Toutes les factures');
+  await expect(page.locator('.kanban')).toHaveCount(0);
   await page.goto('/?emulateurs=1#/achatsfactures/liste/a-examiner');
-  await expect(page.locator('.pastille-filtre')).toContainText('Statut : À valider');
+  await expect(titre(page)).toContainText(A_CONTROLER);
   await expect(page.locator('[data-action="menu-facture"]').first()).toBeVisible();
 });
 
-test('P2.9 dans facture-dev : plus de Kanban | Liste, plus de pastilles de filtres, plus de Kanban ; l’ancienne page les garde', async ({ page }) => {
+test('P2.9 la liste à vues : plus de Kanban | Liste, plus de pastilles de filtres, plus de Kanban, à chaque adresse', async ({ page }) => {
   await ouvrir(page);
   for (const nom of ['Kanban', 'Liste']) await expect(page.getByRole('button', { name: nom, exact: true })).toHaveCount(0);
   await expect(page.locator('.bascule-vues')).toHaveCount(0);
@@ -72,8 +71,9 @@ test('P2.9 dans facture-dev : plus de Kanban | Liste, plus de pastilles de filtr
   await expect(page.locator('table.tableau-factures')).toBeVisible();
   await capturer(page, 'P2.9-sans-kanban');
   await page.goto('/?emulateurs=1#/achatsfactures/liste');
-  await expect(page.locator('.bascule-vues')).toBeVisible();
-  for (const nom of ['Kanban', 'Liste']) await expect(page.getByRole('button', { name: nom, exact: true })).toBeVisible();
+  await expect(page.locator('table.tableau-factures')).toBeVisible();
+  await expect(page.locator('.bascule-vues')).toHaveCount(0);
+  for (const nom of ['Kanban', 'Liste']) await expect(page.getByRole('button', { name: nom, exact: true })).toHaveCount(0);
 });
 
 test('P2.10 le bouton « Vue ▾ » : 4 vues, coche, « + Enregistrer comme nouvelle vue… » au pied (depuis la PR P8), aucun groupe vide ; choisir remplace l’adresse sans entrée d’historique et retire filtre et recherche ; Échap ; clavier', async ({ page }) => {
@@ -102,7 +102,7 @@ test('P2.10 le bouton « Vue ▾ » : 4 vues, coche, « + Enregistrer comme nouv
   await page.keyboard.press('ArrowUp');
   await page.keyboard.press('Enter');
   await expect(titre(page)).toContainText('Toutes les factures');
-  await expect(page).toHaveURL(/#\/achatsfactures\/dev\/toutes$/);
+  await expect(page).toHaveURL(/#\/achatsfactures\/liste$/);
   expect(await page.evaluate(() => history.length)).toBe(historique);
   await expect(champ(page)).toHaveValue(''); // Q5 : la recherche est retirée
   await expect(page.locator('.phrase-retrait')).toHaveCount(0); // et le filtre ajouté

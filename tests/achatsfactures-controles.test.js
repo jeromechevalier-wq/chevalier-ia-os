@@ -537,7 +537,7 @@ describe('I8 lexique IBAN : aucun ancien mot dans les textes', () => {
   const PERIMETRE = DOSSIERS.flatMap((d) => readdirSync(new URL(`../${d}`, import.meta.url)).filter((f) => f.endsWith('.js')).sort().map((f) => `${d}/${f}`))
     .concat(['functions/src/base/assistant-achats.js', 'functions/src/mcp/outils/achats.js'])
   test('I8 le périmètre couvre les écrans Achats et le code commun', () => {
-    for (const f of ['js/modules/achatsfournisseurs/ecran.js', 'js/modules/achatsfactures/volet.js', 'js/modules/achatscommun/fiche-fournisseur.js']) expect(PERIMETRE).toContain(f)
+    for (const f of ['js/modules/achatsfournisseurs/ecran.js', 'js/modules/achatsfactures/examiner.js', 'js/modules/achatscommun/fiche-fournisseur.js']) expect(PERIMETRE).toContain(f)
   })
   for (const chemin of PERIMETRE) {
     test(`I8 ${chemin}`, () => {

@@ -1,5 +1,5 @@
 // Module Achats « Factures » (25/11/2026, PR 8a et 8b) : montage LÉGER (étape 4B du temps de chargement, 05/12/2026). Réservé à un seul compte (`seulJerome`, js/os/registre.js).
-// Ce fichier ne garde que le compte retenu pour l'essai et le compteur du menu (« Factures à examiner »). Tout ce qui dessine (liste, Kanban, page « Examiner », onglet d'un
+// Ce fichier ne garde que le compte retenu pour l'essai et le compteur du menu (« Factures à examiner »). Tout ce qui dessine (liste, page « Examiner », onglet d'un
 // fournisseur, « l'application Factures », réglages) est dans ecrans.js, chargé quand on l'ouvre (js/os/ecrans-differes.js). Les routes sont décrites en tête d'ecrans.js.
 // Les données vivent dans la base de l'espace (pas dans Firebase) : `demarrer` n'écoute rien.
 import { rechercherAchats } from '../achatscommun/recherche-achats.js';

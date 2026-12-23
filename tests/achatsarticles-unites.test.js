@@ -73,12 +73,10 @@ describe('C2.8 le menu : la liste de la base, les mots de la table unique, le co
     assert.deepEqual(r.groupes.map((g) => g.titre), ['Poids', 'Temps']);
     assert.deepEqual(groupesMenuUnite({ unites: [] }).groupes, []);
   });
-  test('U8 U9 les trois écrans passent par menuUniteAchat (aucune liste ni datalist propre) ; les mots courts ne changent pas', () => {
-    const volet = lire('js/modules/achatsfactures/volet.js');
+  test('U8 U9 les écrans des articles passent par menuUniteAchat (aucune liste ni datalist propre) ; les mots courts ne changent pas', () => {
     const fiche = lire('js/modules/achatsarticles/fiche-article.js');
-    assert.match(volet, /menuUniteAchat\(\{ unites, attributs: attributsUnite \}\)/);
     assert.match(fiche, /menuUniteAchat\(\{ valeur:/);
-    for (const f of ['js/modules/achatsfactures/volet.js', 'js/modules/achatsarticles/fiche-article.js', 'js/modules/achatsarticles/ecran-association.js']) {
+    for (const f of ['js/modules/achatsarticles/fiche-article.js', 'js/modules/achatsarticles/ecran-association.js']) {
       assert.doesNotMatch(lire(f), /datalist|<option|h\('option'|optionsMenuUnite|groupesMenuUnite/, f);
     }
     assert.match(lire('js/modules/achatscommun/menu-unite.js'), /h\('optgroup'/);
