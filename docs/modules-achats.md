@@ -475,10 +475,31 @@ Exemple : un article acheté 100 €, puis 104 € le 12/06, puis 104 € le 18/
 - **Le montant gardé à la copie** (migration 162, pas encore installée) : à chaque « Copier », la base garde l'avoir demandé du moment, pour pouvoir dire plus tard « il a changé depuis ». « Annuler » enlève cette copie. Rien à l'écran pour l'instant.
 - **L'enjeu par an** (migration 162) : (dernier prix payé − prix de référence) × quantité achetée sur 12 mois. Exemple : 100 €, puis 104 €, 165 unités : 660 €. Jamais négatif ; inconnu : vide, jamais 0. Vide aussi pour une négociation terminée et pour une année passée.
 - **Deux gestes au même moment sur le même article** : si la base en arrête un, le serveur le rejoue une fois.
-- **Lectures ouvertes à l'écran** : le coût des hausses par article, par fournisseur et par mois, les négociations, et les achats d'un carnet. L'assistant ne les lit pas encore ; n8n jamais.
+- **Lectures ouvertes à l'écran** : le coût des hausses par article, par fournisseur et par mois, les négociations, et les achats d'un carnet. L'assistant lit les quatre premières depuis la PR 2b (section suivante), jamais les achats d'un carnet ; n8n jamais.
 - **Le passage du jour** (`achatsCarnetsPassage`, chaque nuit à 0 h 40, heure de Paris) : le serveur refait les carnets en retard par lots de 50, puis lit la vue de contrôle. Il écrit une ligne de journal : en ERREUR s'il reste un écart ou s'il a manqué de temps, sinon en information. Sans base, sans la 137 ou sans le module Achats, il ne fait rien. Personne n'est encore prévenu par e-mail (`.github/A-FAIRE.md`, avec l'ordre d'installation).
-- **Pas encore fait** : la fenêtre à l'écran (PR 3), les outils de l'assistant (PR 2b). Absent chez les clients de la plateforme (pas de base SQL).
+- **Pas encore fait** : la fenêtre à l'écran (PR 3). Absent chez les clients de la plateforme (pas de base SQL).
 - Code : `functions/src/base/achats-base.js`, `functions/src/base/carnets-passage.js`, `outils/base/migrations/156_negociation_porte.sql`.
+
+## L'assistant dit le coût des hausses et règle la référence d'une négociation (machine à calculer les hausses, PR 2b, 22/12/2026, rien de visible à l'écran)
+
+Exemple : prix de référence 100 €, 10 unités achetées à 104 € : le coût des hausses est de 40 €. Un achat moins cher est déduit, rien n'est ramené à un an. C'est un AUTRE calcul que le « surcoût sur un an », qui reste à l'écran et dans les réponses.
+
+| Outil | Ce qu'il fait maintenant |
+|---|---|
+| `lister_hausses_achat` | en plus, par article : `coutHausses`, une entrée par 1er janvier (euros, pourcentage, état, raison) |
+| `lire_article_interne_achat` | en plus, par membre : `coutHausses` (même forme) |
+| `cout_hausses_fournisseurs_achat` (nouveau, lecture) | le coût par fournisseur et par date de départ, du plus gros au plus petit ; pour un seul fournisseur, ses mois |
+| `lister_negociations_achat` | en plus, par négociation : `carnet` (avoir demandé, date et prix de référence, facture reliée, date d'arrêt, raison) |
+| `decider_hausse_achat` | « à négocier » en deux temps : le premier appel propose la facture, la date, le prix et le coût sans rien écrire ; le second ouvre avec ce que la personne a choisi. « Acceptée » ne change pas |
+| `regler_reference_negociation_achat` (nouveau, écriture) | change la facture, la date ou le prix de référence d'une négociation ouverte (l'ancien réglage est gardé) |
+
+- **Mêmes portes que l'écran** (`suggerer_negociation`, `ouvrir_negociation`, `regler_reference_negociation`). Une proposition ne consomme pas le plafond d'écritures du jeton.
+- **Un chiffre inconnu est vide avec sa raison**, jamais 0. Les phrases sont dans un seul fichier, `js/modules/achatscommun/cout-hausses-mots.js`, que les écrans liront aussi (copié pour le serveur par `scripts/preparer-fonctions.js`).
+- **Rien n'est calculé ici** : les montants et les pourcentages sont ceux de la base. L'assistant ne lit pas les achats d'un carnet un par un.
+- **Cas vide et cas d'erreur** : base sans la 137 : réponses d'avant, avec « pas encore installé » ; base sans la 156 : « à négocier » ouvre tout de suite, comme avant ; lecture des carnets en panne : le reste de la réponse est rendu ; refus de la base : la phrase de la porte.
+- `mettre_a_negocier_facture_achat` ne change pas : une négociation ouverte par lui n'a pas de carnet tant que sa référence n'est pas réglée.
+- Absent chez les clients de la plateforme (pas de base SQL) : les outils y répondent « Les achats ne sont pas branchés sur ce serveur. »
+- Code : `functions/src/base/cout-hausses-assistant.js`, `functions/src/base/assistant-achats.js`, `functions/src/mcp/outils/achats.js`. Tests : `tests/mcp-achats-cout-hausses.test.js`.
 
 ## Ce qui n'est PAS fait
 

@@ -179,6 +179,13 @@ describe('cadres des bons : règle propre au fournisseur Denier (brief B4)', () 
   const ligneD = (position, ref, designation, quantite, montant) => ({ position, reference_fournisseur: ref, designation, quantite, montant_ht: montant });
   const bonD = (numero, date, premiere, derniere = premiere, chantier = null) => ({ type: 'BL', numero, date, commande: null, chantier, premiere_ligne: premiere, derniere_ligne: derniere });
 
+  test('D14.2 bis lue par l\'IA puis relue par le code (`lecture` reste « ia ») : le bon au « ° » cassé a son cadre dès que la trace dit que les bons viennent du code ; sinon aucun', () => {
+    const p = [[bl(0.1, '0BD00001', '08/01/2032', '∞'), rangee(0.16, 'ART1', 'Produit inventé', '2,000', '50,000', '12,000', '44,000', '88,00')]];
+    const cadres = (relecture) => par(repererFacture({ pages: p, lignes: [ligneD(1, 'ART1', 'Produit inventé', 2, 88)], bons: [bonD('0BD00001', '2032-01-08', 1)], extraction: exD([88], { lecture: 'ia', ...(relecture ? { relecture } : {}) }) }), 'bl').length;
+    assert.equal(cadres({ lecture: 'code', lignes_remplacees: { avant: 1, apres: 1 } }), 1);
+    assert.equal(cadres({ lecture: 'code', bons_par_code: true }), 1);
+    assert.deepEqual([cadres(null), cadres({ lecture: 'code' })], [0, 0]);
+  });
   test('D14.2 « ° » intact : le cadre du bon est sur la rangée « B.L … » ; celui du chantier sur la rangée « CHANTIER … » quand son texte est prouvé', () => {
     const p = [[bl(0.1, '0BD00001', '08/01/2032'), rangee(0.13, 'CHANTIER', 'EXEMPLE'), rangee(0.16, 'ART1', 'Produit inventé', '2,000', '50,000', '12,000', '44,000', '88,00')]];
     const liste = repererFacture({ pages: p, lignes: [ligneD(1, 'ART1', 'Produit inventé', 2, 88)], bons: [bonD('0BD00001', '2032-01-08', 1, 1, 'EXEMPLE')], extraction: exD([88]) });
