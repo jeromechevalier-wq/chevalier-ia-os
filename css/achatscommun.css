@@ -240,6 +240,18 @@ a.ct-lien { display: inline; }
 .dialogue-resultat .ct-erreur-champ { font-size: var(--fs-petit); }
 .ct-lien { background: none; border: 0; padding: 0; color: var(--texte2); text-decoration: underline; cursor: pointer; font: inherit; font-size: var(--fs-petit); }
 .ct-lien:disabled { cursor: default; opacity: .6; }
+/* Étape 3 des hausses : les cases « Date de référence » et « Prix de référence », dans la fenêtre « Ouvrir la négociation » (dessins MH3 du 22/12/2026). */
+.dialogue-ouvrir-negociation p, .neg-ref p { margin: 0; }
+.neg-ref { display: flex; flex-direction: column; gap: var(--esp-3); }
+.neg-ref [hidden] { display: none; }
+.neg-ref-cases { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--esp-3) var(--esp-5); }
+.neg-ref-champ { display: flex; flex-direction: column; gap: var(--esp-1); min-width: 0; }
+.neg-ref-saisie { display: flex; align-items: center; gap: var(--esp-2); }
+.neg-ref-saisie > .neg-ref-case { flex: none; width: 130px; }
+.neg-ref-tape, .neg-ref-aide { color: var(--texte2); font-size: var(--fs-petit); }
+.neg-ref-aide { min-height: 1.4em; }
+.neg-ref-aide-erreur { color: var(--retard); }
+.neg-ref-montants { display: flex; flex-direction: column; gap: var(--esp-1); min-height: 3.6em; padding-top: var(--esp-3); border-top: 1px solid var(--bordure); }
 /* « Les lignes » : le prix unitaire au-dessus du prix de référence, en rouge, avec dessous « réf. 95,00 € ». */
 .ct-prix-depasse .ct-prix-rouge { display: block; color: var(--retard); font-weight: var(--poids-moyen); }
 .ct-prix-depasse .ct-prix-mention { display: block; color: var(--retard); font-size: var(--fs-petit); white-space: nowrap; }
@@ -314,8 +326,9 @@ a.ct-lien { display: inline; }
 .nf-chiffre-case p { margin: 0; }
 .nf-chiffre-titre { font-size: var(--fs-petit); color: var(--texte2); }
 .nf-chiffre-gros strong { font-size: var(--fs-section); font-weight: var(--poids-moyen); font-variant-numeric: tabular-nums; }
-.nf-chiffre-an { color: var(--texte2); }
-.nf-etapes { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--esp-3); }
+.nf-sans-calcul { color: var(--texte2); font-size: var(--fs-petit); }
+.nf-chiffre-enjeu strong { font-weight: var(--poids-moyen); font-variant-numeric: tabular-nums; }
+.nf-etapes { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--esp-3); }
 .nf-etape { display: flex; flex-direction: column; gap: var(--esp-1); padding: var(--esp-3) var(--esp-4); border: 1px solid var(--bordure); border-radius: var(--rayon); min-width: 0; }
 .nf-etape-rond { display: inline-flex; align-items: center; justify-content: center; inline-size: 1.5rem; block-size: 1.5rem; border-radius: 999px; border: 1px solid var(--bordure-forte); font-size: var(--fs-petit); }
 .nf-etape-titre { font-weight: var(--poids-moyen); }
@@ -333,10 +346,16 @@ a.ct-lien { display: inline; }
 .nf-section-titre { margin: 0; font-weight: var(--poids-moyen); font-size: var(--fs-menu); }
 .nf-carte { display: flex; flex-direction: column; align-items: stretch; gap: var(--esp-3); padding: var(--esp-4) var(--esp-5); border: 1px solid var(--bordure); border-radius: var(--rayon); }
 .nf-carte-titre { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: var(--esp-2) var(--esp-4); }
-.nf-carte-gauche, .nf-carte-droite { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--esp-2) var(--esp-3); min-width: 0; }
+.nf-carte-gauche, .nf-carte-montants { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--esp-2) var(--esp-3); min-width: 0; }
 .nf-carte-gauche .nf-nom { display: inline; }
 .nf-pct-fort { color: var(--retard); font-weight: var(--poids-moyen); }
-.nf-perdu-an { font-weight: var(--poids-moyen); font-variant-numeric: tabular-nums; }
+.nf-carte-montants { gap: var(--esp-2) var(--esp-5); }
+.nf-carte-montants strong { font-weight: var(--poids-moyen); font-variant-numeric: tabular-nums; }
+/* Étape 4 des hausses (22/12/2026, dessins MH4) : la date et le prix de référence sous chaque article du message, sur une ligne ; dessous, l'erreur ou la proposition à confirmer. */
+.neg-reglage { padding: var(--esp-2) 0 var(--esp-3) var(--esp-7); }
+.neg-reglage .neg-ref-saisie { flex-wrap: wrap; }
+.neg-reglage-suite { display: flex; flex-direction: column; gap: var(--esp-3); }
+.nf-a-verifier p { margin: 0; }
 .nf-fil { display: flex; flex-direction: column; gap: var(--esp-1); }
 .nf-fil-liste { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--esp-1); }
 .nf-fil-ligne { display: grid; grid-template-columns: 0.75rem 3.5rem 1fr; align-items: baseline; gap: var(--esp-2); }
@@ -365,7 +384,7 @@ a.ct-lien { display: inline; }
 .nf-tiroirs > details { flex: 1 1 14rem; }
 .nf-tiroirs > details[open] { flex-basis: 100%; }
 @container nfecran (max-width: 640px) {
-  .nf-chiffres, .nf-etapes, .nf-score-cases, .nf-note-appel { grid-template-columns: 1fr 1fr; }
+  .nf-chiffres, .nf-score-cases, .nf-note-appel { grid-template-columns: 1fr 1fr; }
   .nf-col-prix { display: block; }
 }
 

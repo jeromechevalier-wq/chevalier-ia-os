@@ -58,6 +58,7 @@ export function dessinerBandeauxPrix({ prix, enCours = false, factureId = '', fo
     const base = { class: `ct-bandeau ct-bandeau-${b.genre}`, dataset: { role: 'bandeau-prix', genre: b.genre, article: b.cle, ...(b.variante ? { variante: b.variante } : {}), ...(d ? { etat: d.etat } : {}) } };
     const l = lettreDe(a);
     const accepter = bouton(negociationEnCoursOuverte(d) ? TEXTES.boutonCloreAuPrix : TEXTES.accepterPrix, 'accepter-prix', null, () => gestes.accepter(a), b.cle);
+    const aNegocier = peutMettreANegocier(b) ? bouton(TEXTES.aNegocier, 'a-negocier', 'flag', () => gestes.aNegocier(a), b.cle) : null;
     if (b.genre === 'rouge') {
       return h('section', { ...base, role: 'alert' },
         h('span', { class: 'ct-bandeau-icone', 'aria-hidden': 'true' }, icone('triangle-alert', { taille: 18 })),
@@ -69,7 +70,7 @@ export function dessinerBandeauxPrix({ prix, enCours = false, factureId = '', fo
           etatLigne.type === 'rien' ? null : h('p', { class: 'ct-bandeau-aide', dataset: { role: 'etat-negociation' } }, `${TEXTES.etatLabel} : `,
             etatLigne.type === 'chargement' ? '…' : valeurManquante(etatLigne.texte, TEXTES.etatLabel)),
           cadreLettre(a, l),
-          h('div', { class: 'ct-bandeau-actions' }, accepter, peutMettreANegocier(b) ? bouton(TEXTES.aNegocier, 'a-negocier', 'flag', () => gestes.aNegocier(a), b.cle) : null)));
+          h('div', { class: 'ct-bandeau-actions' }, accepter, aNegocier)));
     }
     // Orange : la négociation est ouverte (ici ou ailleurs) ou terminée sans nouveau prix.
     const phrase = b.variante === 'ailleurs' ? phraseDeja(d) : b.variante === 'refus' ? TEXTES.refuseeAide : d.etat === 'en_discussion' ? TEXTES.contacte : TEXTES.misDeCote;
@@ -82,7 +83,7 @@ export function dessinerBandeauxPrix({ prix, enCours = false, factureId = '', fo
         h('p', { class: 'ct-bandeau-aide', dataset: { role: 'bandeau-aide' } }, phrase),
         direPasBloquee(statut) ? h('p', { class: 'ct-bandeau-aide', dataset: { role: 'pas-bloquee' } }, TEXTES.pasBloquee) : null,
         cadreLettre(a, l),
-        h('div', { class: 'ct-bandeau-actions' }, peutNoterResultat(b) ? bouton(TEXTES.noterResultat, 'noter-resultat', 'handshake', () => gestes.noterResultat(b), b.cle) : null, accepter)));
+        h('div', { class: 'ct-bandeau-actions' }, peutNoterResultat(b) ? bouton(TEXTES.noterResultat, 'noter-resultat', 'handshake', () => gestes.noterResultat(b), b.cle) : null, accepter, aNegocier)));
   });
   // Petit bandeau : l'article ne sonne plus, mais la négociation née de cette facture reste visible (pastille, « changer » tant que la ligne n'est pas terminée, lien).
   const blocsPetits = petits.map((p) => {

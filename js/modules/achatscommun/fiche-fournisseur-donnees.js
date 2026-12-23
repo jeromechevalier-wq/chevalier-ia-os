@@ -164,7 +164,7 @@ export function creerDonneesFiche({ client, actions, chargerFactures, objetsMode
 
   // Négociation des hausses (PR B2) : le cadre « À négocier chez ce fournisseur ». Lectures seules (vues de la migration 048 et 047, déjà dans la liste de la porte) ; une lecture qui échoue LÈVE
   // une erreur : le cadre dit « Les négociations n'ont pas pu être lues » avec « Réessayer ».
-  const lireNegociation = (id) => lireNegociationFournisseur(id, valeur(client));
+  const lireNegociation = (id, options) => lireNegociationFournisseur(id, valeur(client), options);
   const gestesNegociation = creerGestesNegociation({ client, actions }); // contact, suivi et résultat du cadre (PR 2a)
 
   /** Les factures du bloc « Factures de ce fournisseur » (factures-fournisseur.js). */

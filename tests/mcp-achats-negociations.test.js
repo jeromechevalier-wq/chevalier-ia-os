@@ -372,7 +372,7 @@ describe('079 (N2) : noter un appel et annuler un contact par l’assistant ; pl
     assert.doesNotMatch(toutes, /Le fournisseur refuse|ou refuse \(|accord ou refus|ou un refus du fournisseur/);
     assert.equal('resultat' in noter_resultat_negociation_achat.schema, false);
     assert.match(noter_resultat_negociation_achat.description, /Il n'y a pas de refus à noter/);
-    assert.match(decider_hausse_achat.description, /une négociation déjà terminée, la nouvelle ligne/);
+    assert.match(decider_hausse_achat.description, /une négociation déjà terminée, une NOUVELLE est créée/);
     assert.doesNotMatch(mettre_a_negocier_facture_achat.description, /un refus noté/);
     assert.match(lister_negociations_achat.description, /anciennes négociations terminées sans nouveau prix/);
     assert.doesNotMatch(toutes, /30 jours/);

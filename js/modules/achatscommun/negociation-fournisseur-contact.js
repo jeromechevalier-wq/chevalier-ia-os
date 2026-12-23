@@ -1,7 +1,7 @@
 // Code partagé des modules Achats (Négociations, PR 2b, 07/12/2026) : la PARTIE PURE de « Contacter le fournisseur » groupé et de « Préparer l'appel » (fiche du fournisseur).
 // Aucun DOM, aucun réseau, aucun calcul : le texte d'un article vient de `texteContact` (le même modèle que la fenêtre d'un seul article), les chiffres de l'appel de `modeleFournisseur`.
 import { texteContact, TEXTES_CONTACT } from './a-negocier.js';
-import { libelleMoyenTexte, phraseNegociees, TEXTES } from './negociation-fournisseur.js';
+import { phraseNegociees, TEXTES } from './negociation-fournisseur.js';
 import { texteMessage } from './negociation-message.js';
 
 export const TEXTES_ENCART = Object.freeze({
@@ -58,18 +58,21 @@ export function bilanEnvois(total, refus, { note = false } = {}) {
   return `${debut}, ${refus.length} non enregistré${refus.length > 1 ? 's' : ''} : ${refus.map((r) => `${r.nom} : ${r.raison}`).join(' ; ')}`;
 }
 
-const montant = (m) => m.montant ?? m.raison ?? TEXTES.sansRaison;
+const montant = (m) => m?.texte ?? m?.raison ?? TEXTES.sansRaison;
 
-/** La fiche d'appel en texte simple (pour « Copier ») : les mêmes chiffres que l'encart ; une donnée manquante est dite en toutes lettres. */
-export function texteAppel(modele, { nom = '' } = {}) {
+/**
+ * La fiche d'appel en texte simple (« Copier pour moi ») ; une donnée manquante est dite en toutes lettres. `montantsDe(décision)` : { avoir, enjeu }, chacun { texte } ou { raison }, lus dans les
+ * carnets (negociation-carnets-ecran.js). Étape 4 des hausses (22/12/2026) : plus de prix moyen, de quantité sur un an ni de surcoût sur un an.
+ */
+export function texteAppel(modele, { nom = '', montantsDe = () => ({}) } = {}) {
   const lignes = [TEXTES_ENCART.ficheInterne, `${TEXTES_ENCART.appel}${nom ? ` · ${nom}` : ''}`];
   for (const r of modele.aNegocier) {
+    const m = montantsDe(r.id) ?? {};
     lignes.push('', r.nom,
       `Dernier prix : ${r.dernier.prix ? `${r.dernier.prix} ${r.dernier.quand}`.trim() : TEXTES.prixInconnu}`,
-      `Prix moyen : ${r.moyen.prix ?? TEXTES.prixInconnu}`,
-      `Moins cher ailleurs : ${r.moinsCher.dernier.texte}`,
-      `Quantité sur un an : ${r.quantiteAn ?? TEXTES.sansRaison}`,
-      `Surcoût sur un an : au dernier prix ${montant(r.surcout.dernier)} · ${libelleMoyenTexte(modele.mois)} ${montant(r.surcout.moyen)}`);
+      `Avoir demandé : ${montant(m.avoir)}`,
+      `Enjeu par an (estimation) : ${montant(m.enjeu)}`,
+      `Moins cher ailleurs : ${r.moinsCher.dernier.texte}`);
   }
   const deja = phraseNegociees(modele);
   if (deja) lignes.push('', `Déjà négocié chez ce fournisseur : ${deja}`);

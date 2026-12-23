@@ -18,6 +18,7 @@ import { piedCarte } from './carte-article.js';
 import { negociationDe, libelleMoyenCourt, moisDeLaListe } from './negociations-logique.js';
 import { etatsDesArticles, TITRE_COLONNE_ETAT, INFO_COLONNE_ETAT } from './etat-articles.js';
 import { aTraiter, chiffresDeLaBase, filtresBloquent, phraseSurcout } from './hausses-logique.js';
+import { articleAvecReference } from '../achatscommun/a-negocier.js';
 import { fenetrePeriode } from '../achatscommun/courbe-prix.js';
 import { TEXTE_DECOCHER_CACHE, chiffresArticle, ligneReference, teteArticle, zoneCourbe } from '../achatscommun/courbe-groupe.js';
 import { periodeAchats } from '../achatscommun/periode.js';
@@ -226,7 +227,7 @@ function detail(ctx, g, donnees, lignes, masques, { surFermer, surMasquer, filtr
       chiffresArticle(chiffres[i], { details: true }), signauxDe[i], surcout(a));
     // 043 (idée 13) : la décision sur la hausse, sous les pastilles (dessin validé), puis les liens du bas.
     const dernierAchat = achatsDe(pourCartes, a.article_fournisseur_id)[0] ?? null;
-    const zone = zoneDecision({ articleId: a.article_fournisseur_id, carte: chiffres[i], hausses: donnees.hausses, filtres, surDecision, surPerime, surResultat, donnees, dernierAchat, fournisseurId: a.fournisseur_id,
+    const zone = zoneDecision({ articleId: a.article_fournisseur_id, carte: chiffres[i], hausses: donnees.hausses, filtres, surDecision, surPerime, surResultat, donnees, dernierAchat, fournisseurId: a.fournisseur_id, nom: articleAvecReference(a), fournisseur: a.fournisseur,
       negociation: (id, decisionId) => negociationDe(donnees.negociations ?? [], id, decisionId), libelleMoyen: () => libelleMoyenCourt(moisDeLaListe(donnees.negociations ?? [])) });
     // Vue des hausses absente : pas de zone de décision, les deux liens restent.
     if (zone) carteLi.append(zone, zone._pied); else carteLi.append(piedCarte({ ouverte: false, neg: null, dernierAchat, fournisseurId: a.fournisseur_id }));

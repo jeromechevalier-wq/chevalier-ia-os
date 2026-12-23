@@ -65,17 +65,17 @@ test('NG-6 « À faire maintenant » : relancer > décider > contacter > noter s
   assert.equal(actionDuMoment({ articles: [], decider: null }).cle, 'inconnu', 'statuts non lus : on ne dit pas « rien à faire »');
 });
 
-test('NG-7 la barre des 4 étapes : une seule jaune, des mots pour le lecteur d’écran', () => {
+test('NG-7 la barre des 3 étapes (EN-17 : « Gagné » retiré le 22/12/2026) : une seule jaune, des mots pour le lecteur d’écran', () => {
   const decider = resumerADecider([P('Gros', 600)]);
   const action = actionDuMoment({ articles: [], decider });
-  const e = etapesNegociation({ articles: [], decider, gagne: { lu: true, valeur: 0, vide: true }, action });
-  assert.equal(e.length, 4);
-  assert.deepEqual(e.map((x) => x.etat), ['jaune', 'gris', 'gris', 'gris']);
+  const e = etapesNegociation({ articles: [], decider, action });
+  assert.deepEqual(e.map((x) => x.titre), ['Décider', 'Contacter', 'Sa réponse']);
+  assert.deepEqual(e.map((x) => x.etat), ['jaune', 'gris', 'gris']);
   assert.equal(e[0].mot, 'à faire');
   assert.equal(e[0].ligne, '1 hausse');
-  assert.equal(ns(e[3].ligne), '0 € / an');
-  const sans = etapesNegociation({ articles: [], decider: null, gagne: { lu: false, valeur: null }, action: { etape: null } });
-  assert.ok(sans[0].manque && sans[3].manque, 'une donnée non lue dit pourquoi');
+  assert.doesNotMatch(JSON.stringify(e), /Gagné/);
+  const sans = etapesNegociation({ articles: [], decider: null, action: { etape: null } });
+  assert.ok(sans[0].manque, 'une donnée non lue dit pourquoi');
 });
 
 test('NG-8 le fil : une ligne par événement, même jour et même type fusionnés, relance à +7 jours, ligne du jour', () => {
@@ -149,10 +149,10 @@ test('NG-16b horloge fixée juste après minuit à Paris (22/12 à 00 h 14, enco
   assert.equal(an.jours, 3); assert.equal(an.relanceLe, '2027-01-05');
 });
 
-test('NG-17 mots interdits : « refusé », « Terminer », « CRM » absents des textes de l’écran ; « perdu » seulement dans « Perdu / an » et « triées par euros perdus »', () => {
-  const tout = JSON.stringify(Object.entries(TEXTES_ECRAN).filter(([, v]) => typeof v === 'string').map(([k, v]) => (k === 'colPerdu' || k === 'triADecider' ? '' : v)));
+test('NG-17 mots interdits : « refusé », « Terminer », « CRM » absents des textes de l’écran ; plus aucun « perdu » depuis la colonne « Enjeu par an (estimation) » (22/12/2026)', () => {
+  const tout = JSON.stringify(Object.entries(TEXTES_ECRAN).filter(([, v]) => typeof v === 'string').map(([, v]) => v));
   assert.doesNotMatch(tout, /refus[eé]|Terminer|CRM|perdu/i);
-  assert.equal(TEXTES_ECRAN.colPerdu, 'Perdu / an');
+  assert.equal(TEXTES_ECRAN.colPerdu, 'Enjeu par an (estimation)');
   assert.doesNotMatch(readFileSync(new URL('../js/modules/achatscommun/negociation-fournisseur-ecran.js', import.meta.url), 'utf8').replace(/\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, ''), /\bprénom\b/i);
 });
 

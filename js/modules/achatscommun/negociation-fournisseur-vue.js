@@ -212,11 +212,11 @@ export function creerCarteNegociations({ fournisseurId }) {
 export const libelleDepense = (mois) => `Dépensé sur ${mois} mois`;
 
 /**
- * Le cadre AVEC sa lecture : { element, liberer, recharger }. `lire(fournisseurId)` rend ce que lit negociation-fournisseur-donnees.js (lève une erreur si les négociations sont illisibles).
+ * Le cadre AVEC sa lecture : { element, liberer, recharger }. `lire(fournisseurId, { carnets })` rend ce que lit negociation-fournisseur-donnees.js (lève une erreur si les négociations sont illisibles).
  * La lecture part à la création ; le cadre dit « Lecture… » puis se redessine sur place ; une réponse tardive d'un écran quitté (`vivant()` faux) ou d'une lecture dépassée est ignorée.
  * `gestes` (facultatif, negociation-fournisseur-gestes.js) : contact, suivi et résultat article par article ; sans lui le cadre est en lecture seule. `surGeste()` : l'hôte relit ses propres chiffres.
  */
-export function creerCadreNegociation({ fournisseurId, lire, vivant = () => true, ecran = null, ouvertParDefaut = false, gestes = null, surGeste = null, forme = 'ecran' }) {
+export function creerCadreNegociation({ fournisseurId, nomFournisseur = '', lire, vivant = () => true, ecran = null, ouvertParDefaut = false, gestes = null, surGeste = null, forme = 'ecran' }) {
   // `forme: 'carte'` (fiche du fournisseur, 20/12/2026) : la même lecture, résumée en une carte avec le lien vers l'écran Négociations de ce fournisseur ; aucun geste.
   const bloc = forme === 'carte' ? creerCarteNegociations({ fournisseurId }) : creerBlocNegociation({ ecran, ouvertParDefaut });
   let numero = 0;
@@ -248,7 +248,7 @@ export function creerCadreNegociation({ fournisseurId, lire, vivant = () => true
     if (libelle && r?.mois) libelle.textContent = libelleDepense(r.mois);
   }
   // Le corps du cadre (contacts, message, en cours, nouvelles hausses, note d'appel, terminées, historique) : son état (brouillon de la note et des prix) vit ici, par fournisseur.
-  const corps = creerCorpsSimple({ fournisseurId, gestes, vivant, repeindre: () => { if (dernier && vivant()) dessinerLecture(); }, recharger: (o) => recharger(o), surGeste: (o = {}) => { void recompterNegociations(); if (o.recompter) void recompterHaussesATraiter(); surGeste?.(); },
+  const corps = creerCorpsSimple({ fournisseurId, nomFournisseur, gestes, vivant, repeindre: () => { if (dernier && vivant()) dessinerLecture(); }, recharger: (o) => recharger(o), surGeste: (o = {}) => { void recompterNegociations(); if (o.recompter) void recompterHaussesATraiter(); surGeste?.(); },
     changer: (t) => changer(t), terminees, historiqueEtat, aides: { blocTerminees, tiroir, celluleRaison, contenuBulle, estInformation } });
 
   function dessinerLecture() {
@@ -272,7 +272,7 @@ export function creerCadreNegociation({ fournisseurId, lire, vivant = () => true
     const mien = ++numero;
     if (!silencieux) bloc.dessiner({ etat: 'lecture', fournisseurId });
     let r = null;
-    try { r = await lire(fournisseurId); } catch (e) { console.warn('Négociations du fournisseur : lecture impossible', e?.code ?? e?.message); r = null; }
+    try { r = await lire(fournisseurId, { carnets: forme !== 'carte' }); } catch (e) { console.warn('Négociations du fournisseur : lecture impossible', e?.code ?? e?.message); r = null; }
     if (!vivant() || mien !== numero) return true;
     if (!r) { if (!silencieux) { remplirDepense(null); remplirContacts(null); bloc.dessiner({ etat: 'echec', fournisseurId, surReessayer: () => recharger() }); } return false; }
     dernier = r;

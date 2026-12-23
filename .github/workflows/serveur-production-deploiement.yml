@@ -7,7 +7,7 @@
 # La publication écrit donc SERVEUR_TEST_ACTIF=oui : la porte de test est republiée (au commit publié) au lieu d'être effacée. Après une mise en production,
 # relancer scripts/serveur-test/publier.js pour la remettre au dernier commit. Un commit d'avant la porte de test l'efface quand même : relancer le test aussi.
 # Retour arrière : voir .github/A-FAIRE.md (« Serveur de test d'un espace client »).
-# Garde-fous : (1) il faut taper la phrase de confirmation ; (2) le commit à publier doit être sur main ET ce commit doit porter la marque « serveur-test/publie » (posée par publier.js après une publication réussie en test) ; (3) la clé de déploiement ne doit PAS être celle du test ; (4) il n'utilise jamais firebase.serveur-test.json.
+# Garde-fous : (1) il faut taper la phrase de confirmation ; (2) le commit à publier doit être sur main ET ce commit doit porter la marque « serveur-test/publie » (posée par publier.js après une publication réussie en test) ; (2 bis) le passage ENTIER des tests de la base doit être vert pour ce commit (scripts/base-complete-verte.mjs) ; (3) la clé de déploiement ne doit PAS être celle du test ; (4) il n'utilise jamais firebase.serveur-test.json.
 # Dépôt public : aucun nom de projet ici ni dans les journaux. Secrets GitHub (masqués) : SERVEUR_PROJET_FIREBASE, SERVEUR_PROD_COMPTE_DE_SERVICE.
 # ATTENTION photos de connexion : elles vivent sur le Mac de Jérôme, hors du dépôt (docs/etude-une-maison-par-client.md). Un déploiement de l'hébergement
 # depuis GitHub publie donc la page de connexion SANS photos et retire celles qui y sont. Il faut répondre « oui » à la question dédiée pour l'accepter.
@@ -41,6 +41,7 @@ on:
 permissions:
   contents: read
   statuses: read
+  actions: read
 concurrency:
   group: serveur-deploiement
   cancel-in-progress: false
@@ -86,6 +87,14 @@ jobs:
             exit 1
           fi
           echo "Commit vérifié : sur main, publié sur le serveur de test."
+      # Une PR ne joue qu'une sélection des tests de la base (22/12/2026) : le passage ENTIER doit être vert avant toute mise en ligne chez un client.
+      # Le programme est lu sur main : le commit publié peut être plus ancien que lui.
+      - name: Le passage entier des tests de la base est vert pour ce commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git show origin/main:scripts/base-complete-verte.mjs > "$RUNNER_TEMP/base-complete-verte.mjs"
+          node "$RUNNER_TEMP/base-complete-verte.mjs" "$COMMIT"
       - name: Installer les dépendances des fonctions (versions figées par package-lock.json)
         run: npm ci --prefix functions
       - name: Publier en production (le fichier firebase.json, jamais celui du test)

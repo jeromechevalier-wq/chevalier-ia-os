@@ -88,6 +88,7 @@ export async function poserBase(page, modes = {}) {
         if (pref) return pref;
         window.__requetes.push({ hote: u.hostname, chemin: u.pathname, requete: Object.fromEntries(u.searchParams), methode: init.method, autorisation: (init.headers || {}).Authorization });
         if (u.pathname.startsWith('/action/')) {
+          if (u.pathname.endsWith('/suggerer_negociation')) { const c = JSON.parse(init.body || '{}'); (window.__propositions ??= []).push(c); const p = await window.__fausseProposition?.(c); return p ? rep(p.statut, p.corps) : rep(404, { code: 'pas_installe', message: 'pas installé' }); } // étape 3 : une lecture ; sans fausse porte, une base pas encore à jour
           const corps = JSON.parse(init.body || '{}');
           window.__actions.push({ action: u.pathname.slice('/action/'.length), corps, autorisation: (init.headers || {}).Authorization });
           if (window.__mode.refusHausse) return rep(409, window.__mode.refusHausse);
@@ -102,7 +103,7 @@ export async function poserBase(page, modes = {}) {
           const art = corps.article_fournisseur_id ?? corps.articleId ?? corps.article_id;
           if (art && window.__mode.c8?.aTraiter) window.__mode.c8 = { ...window.__mode.c8, aTraiter: window.__mode.c8.aTraiter.filter((x) => x.article_fournisseur_id !== art) };
           // `creerNegociation` : comme la base, « À négocier » fait naître la négociation de cette décision.
-          if (window.__mode.creerNegociation && corps.decision === 'a_negocier') {
+          if (window.__mode.creerNegociation && (corps.decision === 'a_negocier' || u.pathname.endsWith('/ouvrir_negociation'))) {
             const id = `dec-${window.__actions.length}`, k = window.__mode.creerNegociation;
             window.__mode.negociations = [...window.__mode.negociations, { ...k.negociation, decision_id: id }];
             window.__mode.discussions = [...window.__mode.discussions, { ...k.discussion, decision_id: id }];

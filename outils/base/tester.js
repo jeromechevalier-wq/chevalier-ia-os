@@ -14,6 +14,7 @@
 //                 « PARTIEL : N fichiers sur M », jamais « Tout est vert » : avant une PR, le passage ENTIER reste obligatoire)
 //               node outils/base/tester.js --tout-jouer       (pour GitHub : un fichier de tests rouge n'arrête plus le passage ; tous les fichiers
 //                 sont joués, puis un BILAN liste les rouges et le programme sort en erreur. Une migration rouge arrête toujours tout.)
+//               node outils/base/tester.js --liste "a.sql b.sql" et / ou --partie 2/5   (pour GitHub : une sélection, une part ; voir choisir-tests.js)
 // Vitesse : BASE_ESSAIS_VITESSE=3 (1 par défaut) rejoue jusqu'à 3 fois, sur une copie neuve, un fichier dont l'échec est un chronomètre dépassé
 //   (machine chargée ou partagée). Aucun test n'est sauté ni allégé : un fichier encore trop lent au dernier essai reste rouge (« LENT » au bilan).
 // Binaires : ~/Applications/Postgres.app/Contents/Versions/17/bin (PostgreSQL 17), ou le dossier donné par PG_BIN.
@@ -37,7 +38,15 @@ if (i_seul >= 0 && (!SEUL || SEUL.startsWith('--'))) {
   console.error('--seul demande un motif (exemple : --seul 137)');
   process.exit(1);
 }
-const TOUJOURS_INCLUS = ['01_', '02_', '11_', '13_', '14_', '51_', '56_', '60_', 'AF3a_', '113_', '128_', '74_', '75_', '73_', '53_', '62_', '65_', 'E_liens'];
+const { duSocle, repartir } = require('./choisir-tests.js');   // le socle et la répartition : un seul endroit
+// --liste "a.sql b.sql" : seulement ces fichiers (choisis par choisir-tests.js sur une PR). --partie 2/5 : la 2e part sur 5 (de la liste, ou de tous).
+const valeur = (nom) => { const i = process.argv.indexOf(nom); return i >= 0 ? (process.argv[i + 1] || '') : null; };
+const LISTE = valeur('--liste') === null ? null : valeur('--liste').split(/\s+/).filter(Boolean);
+const PARTIE = valeur('--partie') === null ? null : /^([1-9]\d?)\/([1-9]\d?)$/.exec(valeur('--partie'));
+if ((LISTE && LISTE.length === 0) || (process.argv.includes('--partie') && (!PARTIE || Number(PARTIE[1]) > Number(PARTIE[2]))) || (SEUL && (LISTE || PARTIE))) {
+  console.error('--liste demande des noms de fichiers, --partie un numéro comme 2/5 ; ni l\'un ni l\'autre avec --seul.');
+  process.exit(1);
+}
 const TOUT_JOUER = process.argv.includes('--tout-jouer');
 const ESSAIS_VITESSE = Math.max(1, Math.min(5, Number.parseInt(process.env.BASE_ESSAIS_VITESSE || '1', 10) || 1));
 // Les messages des contrôles au chronomètre des fichiers de tests (41, 45, 48, 49, 50, 52, 53, 54, 106, 132, 137) et le délai de requête dépassé.
@@ -185,9 +194,20 @@ async function principal() {
 
     const migrations = fichiersSql(path.join(ICI, 'migrations'));
     const tousLesTests = fichiersSql(path.join(ICI, 'tests'));
-    const tests = SEUL
-      ? tousLesTests.filter((f) => { const n = path.basename(f); return n.includes(SEUL) || TOUJOURS_INCLUS.some((p) => n.startsWith(p)); })
+    let tests = SEUL
+      ? tousLesTests.filter((f) => { const n = path.basename(f); return n.includes(SEUL) || duSocle(n); })
       : tousLesTests;
+    if (LISTE) {
+      const inconnu = LISTE.find((n) => !tousLesTests.some((f) => path.basename(f) === n));
+      if (inconnu) throw new Error(`--liste : fichier de tests inconnu : ${inconnu}`);
+      tests = tousLesTests.filter((f) => LISTE.includes(path.basename(f)));
+    }
+    if (PARTIE) {
+      const part = repartir(tests.map((f) => path.basename(f)), Number(PARTIE[2]))[Number(PARTIE[1]) - 1];
+      tests = tests.filter((f) => part.includes(path.basename(f)));
+      if (tests.length === 0) throw new Error(`--partie ${PARTIE[0]} : aucun fichier dans cette part`);
+    }
+    const PARTIEL = SEUL || LISTE || PARTIE;
     if (SEUL && !tousLesTests.some((f) => path.basename(f).includes(SEUL))) throw new Error(`--seul ${SEUL} : aucun fichier de tests ne porte ce motif`);
     if (migrations.length === 0) throw new Error('Aucune migration trouvée');
 
@@ -231,7 +251,8 @@ async function principal() {
     await testerChacun('plan', tests, 'test');
     let total = tests.length;
 
-    if (AVEC_A_ACTIVER) {
+    // En plusieurs parts, les fichiers « à activer » sont joués par la première.
+    if (AVEC_A_ACTIVER && (!PARTIE || PARTIE[1] === '1')) {
       r = commande('postgres', 'create database plan_a_activer');
       if (r.status !== 0) throw new Error(r.stderr);
       await jouer('plan_a_activer', migrations, 'migration');
@@ -243,13 +264,17 @@ async function principal() {
       console.log('  (fichiers de a-activer/ non testés : relancer avec --avec-a-activer)');
     }
     if (echecs.length > 0) {
-      ecrireBilan(`sur ${total}${SEUL ? ' (passage PARTIEL)' : ''}${COMME_CLOUDSQL ? ' (comme Cloud SQL)' : ''}, ${migrations.length} migrations jouées deux fois.`);
+      ecrireBilan(`sur ${total}${PARTIEL ? ' (passage PARTIEL)' : ''}${COMME_CLOUDSQL ? ' (comme Cloud SQL)' : ''}, ${migrations.length} migrations jouées deux fois.`);
       code = 1;
       process.exitCode = 1;   // le « return » saute le process.exit(code) du bas : le code de sortie est posé ici
       return;
     }
     if (SEUL) {
       console.log(`\nPARTIEL : ${tests.length} fichiers sur ${tousLesTests.length} (motif « ${SEUL} » et fichiers transversaux), ${migrations.length} migrations jouées deux fois${COMME_CLOUDSQL ? ' (comme Cloud SQL)' : ''}. Le passage ENTIER reste obligatoire avant une PR.`);
+      return;
+    }
+    if (PARTIEL) {
+      console.log(`\nVert, PARTIEL : ${total} fichiers${PARTIE ? `, part ${PARTIE[0]}` : ''}${LISTE ? ` d'une sélection de ${LISTE.length}` : ''} (sur ${tousLesTests.length} en tout), ${migrations.length} migrations jouées deux fois${COMME_CLOUDSQL ? ' (comme Cloud SQL)' : ''}.`);
       return;
     }
     console.log(`\nTout est vert : ${migrations.length} migrations, ${total} fichiers de tests${COMME_CLOUDSQL ? ' (comme Cloud SQL, sans superutilisateur)' : ''}.`);
