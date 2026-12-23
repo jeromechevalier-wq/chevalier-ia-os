@@ -289,7 +289,8 @@ const memeRangee = (cadre, r) => {
  * dont la référence était bien lue, la SECONDE ; l'autre prenait ensuite la rangée restante. Ici, une fois tous les cadres choisis, chaque paquet de jumelles est relu entre ses voisines encadrées :
  *   - autant de rangées semblables que de jumelles dans cet entre-deux : la n-ième ligne a la n-ième rangée (un cadre déjà bon reste tel quel) ;
  *   - sinon : aucun cadre pour ces jumelles (« un doute = rien ») ;
- *   - une de ces rangées prouve aussi une autre ligne du même montant restée sans cadre : aucun cadre non plus (la rangée est peut-être la sienne) ;
+ *   - une de ces rangées prouve aussi une autre ligne restée sans cadre, quel que soit son montant : aucun cadre non plus (la rangée est peut-être la sienne) ;
+ *   - une rangée sous les totaux de sa page (récapitulatif) ne compte jamais ;
  *   - même référence mais désignations différentes (un numéro de contrat d'intérim, deux numéros de bon) : le contrôle peut retirer un cadre, jamais en ajouter ni en déplacer.
  * Rangée semblable : le montant et une preuve ; ou la référence (ou la désignation entière), le prix unitaire exact et un montant faux d'un seul chiffre. `deja` : jamais retirés ni déplacés ; s'ils
  * contredisent l'ordre, rien n'est ajouté à côté d'eux. Rend la liste des cadres.
@@ -298,7 +299,9 @@ export function jumellesDansLOrdre({ pages, lignes, cadres, deja = [] }) {
   const groupes = groupesDeJumelles(lignes);
   if (!groupes.length || !Array.isArray(pages)) return cadres;
   const L = lignesOrdonnees(lignes);
+  // Toutes les rangées servent à situer les cadres ; seules celles au-dessus des totaux de leur page peuvent être la rangée d'une jumelle (jamais un récapitulatif imprimé dessous).
   const rs = rangeesAvantTotaux(pages, true);
+  const avantTotaux = new Set(rangeesAvantTotaux(pages).map((r) => r.cle));
   const rangDe = (c) => { let m = null, v = 0.5; rs.forEach((r, i) => { const x = memeRangee(c, r); if (x >= v && (m === null || x > v)) { m = i; v = x; } }); return m; };
   const deLigne = new Map(cadres.filter((c) => c.nature === 'ligne').map((c) => [Number(c.position), { c, rang: rangDe(c) }]));
   const place = (p) => deLigne.get(p)?.rang ?? null;
@@ -308,17 +311,24 @@ export function jumellesDansLOrdre({ pages, lignes, cadres, deja = [] }) {
   for (const g of groupes) {
     const positions = new Set(g.map((l) => Number(l.position)));
     const prises = new Set([...deLigne].filter(([p]) => !positions.has(p)).map(([, x]) => x.rang));
-    // Une AUTRE ligne, sans cadre (ou au cadre sans rangée), au même montant : si une rangée de l'entre-deux la prouve aussi, cette rangée est peut-être la sienne. Un doute = rien.
-    const rivales = L.filter((x) => !positions.has(Number(x.position)) && place(Number(x.position)) === null && cts(x.montant_ht) === cts(g[0].montant_ht)).map(preuveDe);
     const ht = Math.abs(Number(g[0].montant_ht));
     const preuves = g.map(preuveDe);
     const refs = [...new Set(g.map((l) => compact(l.reference_fournisseur)).filter((x) => x.length >= 3))];
     const libelles = [...new Set(g.map((l) => designationDuDocument(l.designation)).filter((x) => x.length >= 6))];
     const memeLibelle = new Set(g.map((l) => compact(designationSansAjout(l)))).size === 1;
     const prix = [...new Set(g.map((l) => Math.abs(Number(l.prix_unitaire ?? l.pu))).filter((x) => Number.isFinite(x) && x > 0))];
+    // Une AUTRE ligne, sans cadre (ou au cadre sans rangée), quel que soit son montant : si une rangée de l'entre-deux la prouve aussi, cette rangée est peut-être la sienne. Un doute = rien.
+    // Seule exception : son montant n'est que le prix unitaire des jumelles ET son propre prix unitaire (le même article acheté une fois), la rangée finit par le montant des jumelles
+    // et ne porte ce nombre qu'UNE fois. La rangée de l'autre ligne le porte deux fois (prix et montant) : elle reste la sienne, même si sa dernière colonne (un taux) vaut le montant des jumelles.
+    const rivales = L.filter((x) => !positions.has(Number(x.position)) && place(Number(x.position)) === null).map((x) => {
+      const prouve = preuveDe(x);
+      const sien = Math.abs(Number(x.montant_ht));
+      const achatUnique = cts(sien) !== cts(ht) && prix.some((v) => cts(v) === cts(sien)) && cts(x.prix_unitaire ?? x.pu) === cts(sien);
+      return (r) => prouve(r) && !(achatUnique && montantDeFin(r) === cts(ht) && r.jetons.filter((j) => j.w !== -1 && egal(j.v, sien)).length === 1);
+    });
     const semblable = (r) => g.some((l) => !interdite(r, l)) && (preuves.some((p) => p(r))
       || ((refs.some((x) => aLaReference(r, x)) || libelles.some((x) => ` ${r.n} `.includes(` ${x} `))) && prix.some((x) => portePrix(r, x)) && r.jetons.some((j) => unChiffrePres(j.v, ht))));
-    const candidates = rs.map((r, i) => i).filter((i) => !prises.has(i) && semblable(rs[i]));
+    const candidates = rs.map((r, i) => i).filter((i) => !prises.has(i) && avantTotaux.has(rs[i].cle) && semblable(rs[i]));
     for (const { debut, fin, lignes: ls } of entreDeux(g, L, place)) {
       const ici = candidates.filter((i) => i > debut && i < fin);
       const siens = ls.map((l) => deLigne.get(Number(l.position)) ?? null);
