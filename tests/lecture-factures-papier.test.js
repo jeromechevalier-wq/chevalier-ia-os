@@ -91,7 +91,7 @@ describe('PA. Ce que le papier montre à côté du tableau', () => {
     assert.deepEqual(montants(mettreEnForme(json({ total_ht: 990, lignes }))), [580, 220]);
     const c = controleLignes({ type_document: 'facture', lignes_etat: 'somme_ecart', montant_ht: 990, montant_tva: 198, montant_ttc: 1188, lignes_somme_ht: 800, extraction: { avertissements: [] } },
       [{ position: 1, quantite: 6, prix_unitaire_ht: 130, montant_ht: 580 }, { position: 2, montant_ht: 220 }]);
-    assert.match(c.phrase, /quantité × prix ≠ montant : ligne 1/);
+    assert.match(c.phrase, /Regarde d’abord la ligne 1 : quantité × prix n’y donne pas le montant\./);
     assert.equal(constatDe(c).constat, constatDe({ ...c, phrase: c.phrase.replace(/ ; quantité.*$/, '') }).constat, 'un point déjà acquitté le reste : les lignes nommées ne sont pas dans le constat');
     assert.doesNotMatch(constatDe(c).constat, /quantité × prix/);
   });

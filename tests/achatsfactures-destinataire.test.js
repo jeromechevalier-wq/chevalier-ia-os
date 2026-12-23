@@ -15,7 +15,7 @@ const etat = (d, identite) => controleDestinataire(fact(d), identite).etat
 
 describe('1 : la fenêtre « Nos contrôles anti-arnaque » dit ce que fait le code', () => {
   test('1 : tolérance des totaux, en-tête réécrit par Contrôles 1 (rien n’est bloqué, mot « obligatoire »), aucun « Bientôt » ni « garantie »', () => {
-    expect(EXPLICATIONS.totaux.quoi).toBe('HT + TVA = TTC (tolérance 0,02 €).')
+    expect(EXPLICATIONS.totaux.quoi).toBe('Total hors taxe + TVA = total à payer (tolérance 0,02 €).')
     expect(controleTotaux({ montant_ht: 100, montant_tva: 20, montant_ttc: 120.02 }).etat).toBe('ok')
     expect(controleTotaux({ montant_ht: 100, montant_tva: 20, montant_ttc: 120.03 }).etat).toBe('anomalie')
     expect(EN_TETE[1]).toBe('Orange ou rouge : à regarder. Rien n’est bloqué.')
@@ -25,9 +25,9 @@ describe('1 : la fenêtre « Nos contrôles anti-arnaque » dit ce que fait le c
 
 describe('2 : phrases courtes, sans point final', () => {
   test('2 : totaux et lignes', () => {
-    expect(controleTotaux({ montant_ht: 100, montant_tva: 20, montant_ttc: 120 }).phrase).toMatch(/^100,00\s€ \+ 20,00\s€ = 120,00\s€$/)
-    expect(controleTotaux({ montant_ht: 100, montant_tva: 20, montant_ttc: 130 }).phrase).toMatch(/^100,00\s€ \+ 20,00\s€ ≠ 130,00\s€ \(écart 10,00\s€\)$/)
-    expect(controleLignes({ lignes_etat: 'lues', montant_ht: 100, lignes_somme_ht: 100 }, [{}, {}]).phrase).toBe('2 lignes = total HT')
+    expect(controleTotaux({ montant_ht: 100, montant_tva: 20, montant_ttc: 120 }).phrase).toMatch(/^Total hors taxe 100,00\s€ \+ TVA 20,00\s€ = total à payer 120,00\s€\.$/)
+    expect(controleTotaux({ montant_ht: 100, montant_tva: 20, montant_ttc: 130 }).phrase).toMatch(/= 120,00\s€, mais le total à payer écrit est 130,00\s€\. Il y a 10,00\s€ de différence/)
+    expect(controleLignes({ lignes_etat: 'lues', montant_ht: 100, lignes_somme_ht: 100 }, [{}, {}]).phrase).toMatch(/^L’addition des lignes qu’elle a recopiées donne bien le total hors taxe écrit en bas : 100,00\s€\.$/)
   })
 })
 

@@ -170,9 +170,9 @@ describe('Doublons : normalisation', () => {
 })
 
 describe('titres neutres', () => {
-  test('le titre ne dit jamais le résultat ; la phrase le dit', () => {
-    const t = controler({ extraction: extr(), extraction_erreur: null, lignes_etat: 'non_lues' }, [], [], [], []).map((c) => c.titre)
-    expect(t).toEqual(['Totaux', 'SIRET du fournisseur', 'Destinataire', 'Numéro et date', 'Doublon', 'IBAN', 'Lignes'])
+  test('le nom court ne dit jamais le résultat (23/12/2026 : pour les totaux et les lignes, le titre affiché, lui, le dit)', () => {
+    const t = controler({ extraction: extr(), extraction_erreur: null, lignes_etat: 'non_lues' }, [], [], [], []).map((c) => c.nom ?? c.titre)
+    expect(t).toEqual(['Total de la facture', 'SIRET du fournisseur', 'Destinataire', 'Numéro et date', 'Doublon', 'IBAN', 'Lignes de la facture'])
   })
 })
 
@@ -442,7 +442,11 @@ describe('Doublon : jamais vert quand la vérification est impossible', () => {
 
 describe('Contrôle « Lignes » (6e et dernier contrôle actif)', () => {
   const lignes = [{ position: 1 }, { position: 2 }]
-  test('titre neutre « Lignes »', () => expect(controleLignes({ lignes_etat: 'lues' }, lignes).titre).toBe('Lignes'))
+  test('titre : le résultat quand les lignes sont lues, le nom du contrôle sinon', () => {
+    expect(controleLignes({ lignes_etat: 'lues' }, lignes).titre).toBe('Lignes de la facture')
+    expect(controleLignes({ lignes_etat: 'non_lues' }, []).titre).toBe('Lignes de la facture')
+    expect(controleLignes({ lignes_etat: 'lues' }, null).titre).toBe('Lignes de la facture')
+  })
   test('lignes non lues : orange « obligatoire » (Contrôles 1)', () => {
     const c = controleLignes({ lignes_etat: 'non_lues' }, [])
     expect(c).toMatchObject({ etat: 'alerte', manque: true, phrase: 'Lignes non lues : obligatoire' })
@@ -451,16 +455,16 @@ describe('Contrôle « Lignes » (6e et dernier contrôle actif)', () => {
   test('somme différente : orange, jamais rouge, avec l’écart', () => {
     const c = controleLignes({ lignes_etat: 'somme_ecart', lignes_somme_ht: 410, montant_ht: 420 }, lignes)
     expect(c.etat).toBe('alerte')
-    expect(c.phrase).toMatch(/^Somme des lignes ≠ total HT \(écart 10,00\s€\)$/)
+    expect(c.phrase).toMatch(/on trouve 410,00\s€\. .* est 420,00\s€\. Il y a 10,00\s€ de différence/)
   })
   test('avoir : la valeur absolue de la somme est comparée au total HT', () => {
     const c = controleLignes({ type_document: 'avoir', lignes_etat: 'somme_ecart', lignes_somme_ht: -95, montant_ht: 100 }, lignes)
-    expect(c.phrase).toMatch(/écart 5,00\s€/)
+    expect(c.phrase).toMatch(/on trouve 95,00\s€\. En bas de l’avoir, .* est 100,00\s€\. Il y a 5,00\s€ de différence/)
   })
-  test('lignes lues mais total HT ou somme illisible : même cause que la ligne « Totaux » (suit), jamais vert', () => {
+  test('lignes lues mais total HT ou somme illisible : même cause que la ligne « Total de la facture » (suit), jamais vert', () => {
     expect(controleLignes({ lignes_etat: 'lues', lignes_somme_ht: 100, montant_ht: null }, lignes)).toMatchObject({ etat: 'indisponible', suit: 'totaux' })
     expect(controleLignes({ lignes_etat: 'lues', lignes_somme_ht: null, montant_ht: 100 }, lignes)).toMatchObject({ etat: 'indisponible', suit: 'totaux' })
-    expect(controleLignes({ lignes_etat: 'somme_ecart', montant_ht: null }, lignes).phrase).toBe('Non contrôlé : voir la ligne « Totaux »')
+    expect(controleLignes({ lignes_etat: 'somme_ecart', montant_ht: null }, lignes).phrase).toBe('Non contrôlé : voir la ligne « Total de la facture »')
   })
   test('état « lues » ou « somme_ecart » avec zéro ligne : orange « obligatoire » (donnée qui manque, acquittable ; pas une panne)', () => {
     expect(controleLignes({ lignes_etat: 'lues', lignes_somme_ht: 1, montant_ht: 1 }, [])).toMatchObject({ etat: 'alerte', manque: true, phrase: 'Lignes annoncées mais absentes : obligatoire' })

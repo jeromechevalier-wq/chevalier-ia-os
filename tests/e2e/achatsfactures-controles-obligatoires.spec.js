@@ -43,13 +43,13 @@ async function deuxCaptures(page, zone, nom) {
   }
 }
 
-test('CO-e2e-1 TTC non lu : point ORANGE « À vérifier · Totaux : HT, TVA ou TTC non lu : obligatoire » (CO-1)', async ({ page }) => {
+test('CO-e2e-1 TTC non lu : point ORANGE « À vérifier · Total de la facture : HT, TVA ou TTC non lu : obligatoire » (CO-1)', async ({ page }) => {
   await ouvrir(page);
   const ligne = page.locator('tr[data-facture="ttc1"]');
   await expect(ligne).toBeVisible();
   const detail = ligne.locator('td[data-role="pourquoi"] .pourquoi-ligne').first();
   await expect(detail).toHaveAttribute('data-niveau', 'orange');
-  await expect(detail).toContainText('À vérifier · Totaux : HT, TVA ou TTC non lu : obligatoire');
+  await expect(detail).toContainText('À vérifier · Total de la facture : HT, TVA ou TTC non lu : obligatoire');
   await deuxCaptures(page, ligne, 'CO1-ttc-non-lu-orange');
 });
 

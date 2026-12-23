@@ -734,7 +734,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
       utiles.tva ? h('td', { dataset: { libelle: 'TVA' } }, l.taux_tva === null || l.taux_tva === undefined ? muette(l) ? '—' : ouManque('—', BULLES_FACTURE.nonLu, 'TVA') : `${nombre(l.taux_tva)} %`) : null,
       corrections.celluleCrayon(l));
     const corps = lignes === null
-      ? h('p', { class: 'erreur', role: 'alert', dataset: { etat: 'lignes-illisibles' } }, 'Les lignes n’ont pas pu être lues. Le contrôle « Lignes » n’est pas fait : regarde le PDF.')
+      ? h('p', { class: 'erreur', role: 'alert', dataset: { etat: 'lignes-illisibles' } }, 'Les lignes n’ont pas pu être lues. Le contrôle des lignes n’est pas fait : regarde le PDF.')
       : lignes.length === 0
         ? h('p', { class: 'aide', dataset: { etat: 'lignes-vides' } }, 'Aucune ligne lue sur cette facture.')
         : h('div', { class: 'zone-tableau' }, h('table', { class: 'tableau tableau-lignes' },

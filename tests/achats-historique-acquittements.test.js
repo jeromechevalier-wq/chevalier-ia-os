@@ -44,8 +44,8 @@ describe('Acquitter 2 : les acquittements dans l’Historique', () => {
   test('AH-1 chaque geste : qui, quand, par où, le contrôle, l’état, le constat, la raison', async () => {
     const [e] = (await fausseBase({ page: [POINT] }).s.executer(NAV, DEMANDE)).entrees;
     assert.deepEqual([e.qui, e.quand, e.par_ou, e.controle, e.etat_constate, e.constat, e.raison_acquittement], ['gestion@exemple.test', '2026-12-22 10:30', 'ecran', 'lignes', 'alerte', POINT.constat, 'Remise en pied de page']);
-    assert.equal(motsHistorique(e).phrase, 'Point acquitté · Lignes · À vérifier : « Somme des lignes ≠ total HT (écart 2,00 €) » · raison : « Remise en pied de page »');
-    assert.equal(motsHistorique({ ...e, raison_acquittement: null, etat_constate: 'anomalie' }).phrase, 'Point acquitté · Lignes · Anomalie : « Somme des lignes ≠ total HT (écart 2,00 €) »');
+    assert.equal(motsHistorique(e).phrase, 'Point acquitté · Lignes de la facture · À vérifier : « L’addition des lignes ne donne pas le total hors taxe (2,00 € de différence) » · raison : « Remise en pied de page »');
+    assert.equal(motsHistorique({ ...e, raison_acquittement: null, etat_constate: 'anomalie' }).phrase, 'Point acquitté · Lignes de la facture · Anomalie : « L’addition des lignes ne donne pas le total hors taxe (2,00 € de différence) »');
     assert.equal(motsHistorique({ ...e, controle: 'document', etat_constate: 'indisponible', constat: 'x' }).phrase, 'Document : déclaré « c’est bien une facture »');
     for (const c of CONTROLES_ACQUITTABLES) assert.ok(TITRES_CONTROLES[c], c);
     assert.deepEqual(typesDe(e), ['acquittements']);
@@ -55,7 +55,7 @@ describe('Acquitter 2 : les acquittements dans l’Historique', () => {
   });
   test('AH-2 une annulation y figure avec le constat rallumé', async () => {
     const [e] = (await fausseBase({ page: [{ ...POINT, action: 'annuler_acquittement', raison_acquittement: null }] }).s.executer(NAV, DEMANDE)).entrees;
-    assert.equal(motsHistorique(e).phrase, 'Acquittement annulé · Lignes · À vérifier : « Somme des lignes ≠ total HT (écart 2,00 €) »');
+    assert.equal(motsHistorique(e).phrase, 'Acquittement annulé · Lignes de la facture · À vérifier : « L’addition des lignes ne donne pas le total hors taxe (2,00 € de différence) »');
   });
   test('AH-3 le SQL : la cinquième branche a les mêmes bornes, le même tri et le même curseur que les autres ; ordre des colonnes identique partout', () => {
     const branches = SQL_HISTORIQUE_ACHATS_142.split(' union all ');

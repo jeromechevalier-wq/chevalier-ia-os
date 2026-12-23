@@ -63,14 +63,20 @@ function phraseAffectation(e) {
   return `Modifiée${fin}`;
 }
 /** Les mots des points des contrôles : le titre de chaque contrôle (mêmes mots que « Nos contrôles », un test les compare) et son état d'origine. */
-export const TITRES_CONTROLES = Object.freeze({ totaux: 'Totaux', siret: 'SIRET du fournisseur', destinataire: 'Destinataire', numero_date: 'Numéro et date', doublon: 'Doublon', doublon_contenu: 'Doublon probable (même contenu)', iban: 'IBAN', lignes: 'Lignes', document: 'Document' });
+export const TITRES_CONTROLES = Object.freeze({ totaux: 'Total de la facture', siret: 'SIRET du fournisseur', destinataire: 'Destinataire', numero_date: 'Numéro et date', doublon: 'Doublon', doublon_contenu: 'Doublon probable (même contenu)', iban: 'IBAN', lignes: 'Lignes de la facture', document: 'Document' });
 const ETATS_POINT = Object.freeze({ alerte: 'À vérifier', anomalie: 'Anomalie' });
+/** Le constat rangé garde les mots d'avant le 23/12/2026 (il sert à reconnaître un point acquitté) ; à l'écran, plus de « ≠ » ni d'« écart » : la même chose en toutes lettres. */
+export const constatLisible = (t) => t
+  .replace(/^Somme des lignes ≠ total HT/, 'L’addition des lignes ne donne pas le total hors taxe')
+  .replace(/^\d+ lignes? = total HT/, 'L’addition des lignes donne le total hors taxe')
+  .replace(/^(.+? \+ .+?) ≠ /, '$1 ne donnent pas ')
+  .replace(/\(écart ([^)]+)\)/, '($1 de différence)');
 function phraseAcquittement(e) {
   const titre = TITRES_CONTROLES[e.controle] ?? 'Point';
   const annule = e.action === 'annuler_acquittement';
   if (e.controle === 'document') return annule ? 'Acquittement annulé · Document' : 'Document : déclaré « c’est bien une facture »';
   const etat = ETATS_POINT[e.etat_constate];
-  const constat = e.constat ? ` · ${etat ? `${etat} : ` : ''}« ${e.constat} »` : '';
+  const constat = e.constat ? ` · ${etat ? `${etat} : ` : ''}« ${constatLisible(e.constat)} »` : '';
   return `${annule ? 'Acquittement annulé' : 'Point acquitté'} · ${titre}${constat}${!annule && e.raison_acquittement ? ` · raison : « ${e.raison_acquittement} »` : ''}`;
 }
 /** La bulle quand la valeur lue manque (mêmes mots que l'écran « Corrections ») ; ligne ajoutée à la main : rien n'a été lu. */

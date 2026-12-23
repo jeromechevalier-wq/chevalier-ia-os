@@ -249,7 +249,7 @@ describe('AB-2 « l\'alerte revient » : l\'empreinte suit la valeur en cause, c
   const fac = (o = {}) => ({ id: 'f1', statut: 'a_valider', fournisseur_siren: S, iban_normalise: IBAN, date_facture: '2026-10-15', extraction: null, ...o });
   const acc = (o = {}) => ({ id: 'a1', statut: 'acceptee', fournisseur_siren: S, iban_normalise: IBAN2, date_facture: '2026-09-01', numero_normalise: 'A1', ...o });
 
-  test('IBAN « différent » (phrase fixe) : un autre IBAN lu, ou un autre IBAN habituel, rallume le point ; la phrase affichée ne change pas', () => {
+  test('IBAN « différent » (phrase fixe) : un autre IBAN lu, ou un autre IBAN habituel, rallume le point, et la phrase affichée dit les nouveaux montants', () => {
     const a = controleIban(fac(), [acc()]);
     assert.equal(a.etat, 'alerte');
     verifier('iban différent', a, controleIban(fac(), [acc()]), controleIban(fac({ iban_normalise: IBAN3 }), [acc()]));
@@ -274,7 +274,7 @@ describe('AB-2 « l\'alerte revient » : l\'empreinte suit la valeur en cause, c
   test('Destinataire « adresse sans nom » (phrase fixe) : une autre adresse lue (de la fiche) rallume le point', () => {
     verifier('destinataire adresse sans nom', dest({ adresse: BONNE }), dest({ adresse: BONNE }), dest({ adresse: '2 rue des Essais 00000 Autreville' }));
   });
-  test('Destinataire « adresse, autre nom » (phrase fixe) : un autre nom lu rallume le point ; la phrase affichée ne change pas', () => {
+  test('Destinataire « adresse, autre nom » (phrase fixe) : un autre nom lu rallume le point, et la phrase affichée dit les nouveaux montants', () => {
     const a = dest({ nom: 'Société Exemple', adresse: BONNE });
     const b = dest({ nom: 'Société Autre', adresse: BONNE });
     verifier('destinataire autre nom', a, dest({ nom: 'Société Exemple', adresse: BONNE }), b);
@@ -302,13 +302,13 @@ describe('AB-2 « l\'alerte revient » : l\'empreinte suit la valeur en cause, c
   test('Totaux : les montants sont dans la phrase', () => {
     verifier('totaux', controleTotaux({ total_ht: 100, total_tva: 20, total_ttc: 130 }), controleTotaux({ total_ht: 100, total_tva: 20, total_ttc: 130 }), controleTotaux({ total_ht: 100, total_tva: 20, total_ttc: 140 }));
   });
-  test('Lignes : même écart mais d\'autres montants (lignes corrigées) rallume le point ; la phrase affichée ne change pas', () => {
+  test('Lignes : même écart mais d\'autres montants (lignes corrigées) rallume le point, et la phrase affichée dit les nouveaux montants', () => {
     const f = (somme, ht) => ({ lignes_etat: 'somme_ecart', lignes_somme_ht: somme, montant_ht: ht });
     const lignes = [{ montant_ht: 1 }];
     const a = controleLignes(f(98, 100), lignes);
     const b = controleLignes(f(198, 200), lignes);
     verifier('lignes', a, controleLignes(f(98, 100), lignes), b);
-    assert.equal(a.phrase, b.phrase);
+    assert.notEqual(a.phrase, b.phrase);
   });
   test('Doublon : l\'autre facture fait partie du constat', () => {
     const f = { id: 'f1', numero: 'F-1', fournisseur_siren: S, extraction: { numero: 'F-1' } };
