@@ -309,6 +309,7 @@ select pg_temp.entrer(null, '');
 \ir ../migrations/155_rejetee_hors_prix_reference.sql
 \ir ../migrations/156_negociation_porte.sql
 \ir ../migrations/157_bl_liens.sql
+\ir ../migrations/158_noms_chantiers_par_fournisseur.sql
 \ir ../migrations/159_completer_siren_fournisseur.sql
 \ir ../migrations/160_copie_rejetee_ne_compte_plus.sql
 \ir aides.inc

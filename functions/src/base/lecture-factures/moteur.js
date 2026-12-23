@@ -628,6 +628,11 @@ async function lireUneFacture({ fichier, modele, modeleSecours, delais, client, 
       depotIa = r.json?.depot;
       secours = r.secours;
     }
+    // L'unité imprimée sur le PDF, quand la règle du fournisseur sait la lire (son XML porte un code passe-partout) : seule `unite` change ; sans preuve, celle du XML reste.
+    if (typeof regleBons?.lireUnitesFacturX === 'function') {
+      const unites = regleBons.lireUnitesFacturX({ lignes: lignesXml, rangs: tri.rangs ?? [], avoir: entete.type_code === '381' });
+      lignes = lignesXml.map((l, i) => (unites[i] ? { ...l, unite: unites[i] } : l));
+    }
     const depotXml = depotDuFacturX({ entete, rangs: tri.rangs ?? [], depotIa });
     const forme = former(lignes, fraisPied, depotXml.depot);
     if (depotXml.avertissement && !depotXml.depot) avertissements.push(depotXml.avertissement);
@@ -741,16 +746,25 @@ function avoirProuve(regle, json) {
 }
 
 /**
- * Les lignes d'un avoir PROUVÉ, rendues en négatif par l'IA : la base range des montants positifs, le signe vient du type. Aucun montant négatif : la réponse telle quelle. Des négatifs sans aucun
- * positif (les zéros et les absents ne comptent pas) : une COPIE aux lignes en valeur absolue (montant, quantité, prix). Des signes mêlés : null (on ne devine pas). Les totaux ne sont jamais touchés.
+ * Les lignes et les frais de pied d'un avoir PROUVÉ, rendus en négatif par l'IA : la base range des montants positifs, le signe vient du type. Aucun montant négatif : la réponse telle quelle. Des
+ * négatifs sans aucun positif (les zéros et les absents ne comptent pas) : une COPIE en valeur absolue (montant, quantité, prix). Des signes mêlés : null (on ne devine pas). Les totaux ne sont
+ * jamais touchés. Les lignes et les frais de pied sont jugés chacun de leur côté (l'IA peut n'écrire le signe que sur les uns) : c'est l'addition, contrôlée ensuite au centime, qui accepte ou refuse.
+ * Dans les frais, ce que le moteur ne range jamais (total, TVA, acompte : PAS_UN_FRAIS) ne compte pas pour les signes.
  */
 function lignesAvoirPositives(json) {
-  const lignes = Array.isArray(json.lignes) ? json.lignes : [];
-  const montants = lignes.map((x) => nombreSur(x?.total_ht ?? x?.montant_ht)).filter((n) => n !== null);
-  if (!montants.some((n) => n < 0)) return json;
-  if (montants.some((n) => n > 0)) return null;
+  const listeDe = (cle) => (Array.isArray(json[cle]) ? json[cle] : []);
+  const comptees = { lignes: listeDe('lignes'), frais_pied: listeDe('frais_pied').filter((x) => !PAS_UN_FRAIS.test(normaliserTexte(x?.designation))) };
+  const aRetourner = [];
+  for (const [cle, liste] of Object.entries(comptees)) {
+    const montants = liste.map((x) => nombreSur(x?.total_ht ?? x?.montant_ht)).filter((n) => n !== null);
+    if (!montants.some((n) => n < 0)) continue;
+    if (montants.some((n) => n > 0)) return null;
+    aRetourner.push(cle);
+  }
+  if (!aRetourner.length) return json;
   const CHAMPS = ['total_ht', 'montant_ht', 'quantite', 'prix_unitaire_ht', 'prix_brut_ht', 'prix_catalogue_ht'];
-  return { ...json, lignes: lignes.map((x) => (x && typeof x === 'object' ? { ...x, ...Object.fromEntries(CHAMPS.filter((c) => nombreSur(x[c]) < 0).map((c) => [c, Math.abs(nombreSur(x[c]))])) } : x)) };
+  const positive = (x) => (x && typeof x === 'object' ? { ...x, ...Object.fromEntries(CHAMPS.filter((c) => nombreSur(x[c]) < 0).map((c) => [c, Math.abs(nombreSur(x[c]))])) } : x);
+  return { ...json, ...Object.fromEntries(aRetourner.map((cle) => [cle, listeDe(cle).map(positive)])) };
 }
 
 /**

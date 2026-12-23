@@ -241,11 +241,11 @@ describe('156 : proposer, ouvrir et régler une négociation par la porte', () =
     const p = monter({ base: fausseBase((s) => (/ as valeur$/.test(s) ? { rows: [{ valeur: OUVERT }] } : { rows: [] }), [REGLER]) });
     assert.equal((await agir(p, 'regler_reference_negociation')).statut, 200);
   });
-  test('NP-22 lectures : cinq ouvertes à l’écran, trois fermées, l’assistant inchangé, n8n 403', async () => {
+  test('NP-22 lectures : cinq ouvertes à l’écran, trois fermées, quatre vues pour l’assistant (PR 2b), n8n 403', async () => {
     for (const nom of [...OUVERTES, ...FERMEES]) {
       const ouverte = OUVERTES.includes(nom);
       assert.equal(LECTURES_NAVIGATEUR.includes(nom), ouverte, nom);
-      assert.ok(!LECTURES_ASSISTANT.includes(nom), `assistant : ${nom}`);
+      assert.equal(LECTURES_ASSISTANT.includes(nom), ouverte && nom !== 'carnets_hausses_lignes', `assistant : ${nom}`); // jamais les achats un par un
       assert.ok(LECTURES_INTERDITES_N8N.includes(nom), `n8n : ${nom}`);
       const nav = monter();
       const r = await appeler(nav, 'GET', `/rest/v1/${nom}?select=id`, { entetes: NAV });

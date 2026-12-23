@@ -13,6 +13,7 @@ import { normaliser } from '../../partage/achats-logique.js';
 import { PARAMETRES_ARTICLES, TRIS_ECRAN_NON_TENUS, TRIS_ARTICLES_OUTIL, garderChampsArticle, CHAMPS_AVEC_PRIX, SENS_NATUREL_ARTICLES, ADRESSE_ECRAN_ARTICLES, ETAT_ADRESSE_ARTICLES } from '../mcp/outils/liste-articles.js';
 import { decouperPage, resumer, ErreurParametre } from '../mcp/outils/parametres-liste.js';
 import { COLONNES_CALCUL_SURCOUT, RAISONS_SURCOUT, raisonsHorsCalcul, lireCalcul, raisonsSurcout } from '../../partage/achats-calcul-surcout.js';
+import { VUE_CARNETS, LECTURE_CARNETS_ANNUELS, coutHaussesParArticle } from './cout-hausses-assistant.js';
 
 /** La fonction de la base qui rend la liste fermée des unités d'un article interne (009, 095) : nommée par la liste blanche, jamais par un argument. */
 const FONCTION_UNITES = RPC_ASSISTANT.find((n) => n === 'liste_unites');
@@ -548,6 +549,13 @@ export function creerLecturesArticles({ controler, transaction, lireTests, journ
           raisonSurcoutAn: raisons.dernier?.texte ?? (surcoutAn === null && cartes.etat !== 'ok' ? raisonVue(cartes.etat) : null), raisonSurcoutAnMoyen: raisons.moyen?.texte ?? null,
         };
       };
+      // 137 : le coût des hausses par membre (même forme que lister_hausses_achat), dans SON point de sauvegarde : une panne ne casse pas la réponse.
+      let carnets = { etat: 'absent' };
+      if (aVue(lire, VUE_CARNETS, 'carnet_id')) {
+        const r = await lectureProtegee(cx, 'c5_carnets', 'lire_article_interne', 'cout_hausses_indisponible', () => lireParIds(lire, VUE_CARNETS, 'article_fournisseur_id', ids, LECTURE_CARNETS_ANNUELS));
+        carnets = r.ok ? { etat: 'ok', lignes: r.v.lignes } : { etat: 'panne' };
+      }
+      const coutHausses = coutHaussesParArticle(carnets);
       const lignes = membresLiens.map((l) => {
         const a = articles.get(l.article_fournisseur_id) ?? {};
         const coef = nombre(l.coefficient);
@@ -569,6 +577,7 @@ export function creerLecturesArticles({ controler, transaction, lireTests, journ
           ...(cmp.ecartPct === null ? { raisonEcartPct: cmp.aVerifier ? RAISONS_ARTICLES.prix_a_verifier : (x.ramene === null ? raisonPrix : raisonComparaison) } : {}),
           suggestion: suggestionDe(lectureRaisons?.raisons ?? null, x.l),
           ...chiffresSurcout(x.l.article_fournisseur_id, x.etat),
+          ...coutHausses(x.l.article_fournisseur_id),
         };
       });
       const nbValides = membres.filter((m) => m.etat === 'valide').length;

@@ -1,7 +1,7 @@
 // Machine à calculer les hausses, PR 1 (21/12/2026) : les carnets du coût des hausses (migration 137). La base fait foi
 // (outils/base/tests/137_carnets_hausses.sql, outils/base/tester-carnets.mjs), mais ces tests SQL ne tournent pas sur GitHub ; ici, ce qui tient lieu de filet :
 // CH-33 le texte de la migration (aucun « security definer », aucun DELETE, preparer_espaces() à la fin, pas de reprise dans la migration, le registre, les rejeux) ;
-// CH-34 la porte (n8n et l'assistant : les trois tables et les cinq vues refusées, sans aucun SQL ; l'écran : cinq lectures ouvertes depuis la PR 2a, trois toujours refusées) ;
+// CH-34 la porte (n8n : les trois tables et les cinq vues refusées, sans aucun SQL ; l'assistant : quatre vues depuis la PR 2b ; l'écran : cinq lectures ouvertes depuis la PR 2a, trois toujours refusées) ;
 // CH-51 un déclencheur pour chaque couple (table, événement) du cahier des charges, aucun sur factures_scans, et le retour arrière les retire tous.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
@@ -18,6 +18,8 @@ const VUES = ['v_carnets_hausses', 'v_carnets_hausses_fournisseurs', 'v_carnets_
 const NOUVELLES = [...TABLES, ...VUES];
 // PR 2a (22/12/2026) : ouvertes à l'écran ; les trois autres (la table des carnets, les réglages, la vue de contrôle) ne se lisent par aucune voie de la porte.
 const OUVERTES_A_L_ECRAN = ['v_carnets_hausses', 'v_carnets_hausses_fournisseurs', 'v_carnets_hausses_mois', 'v_carnets_negociations', 'carnets_hausses_lignes'];
+// PR 2b (22/12/2026) : l'assistant lit quatre vues, jamais les achats un par un (carnets_hausses_lignes) ni les trois autres.
+const OUVERTES_A_L_ASSISTANT = ['v_carnets_hausses', 'v_carnets_hausses_fournisseurs', 'v_carnets_hausses_mois', 'v_carnets_negociations'];
 const FERMEES_A_L_ECRAN = ['carnets_hausses', 'negociations_references', 'v_carnets_hausses_ecarts'];
 const sansCommentaires = (sql) => sql.split('\n').map((l) => l.replace(/--.*$/, '')).join('\n');
 const CODE = sansCommentaires(MIGRATION);
@@ -72,11 +74,11 @@ const NAV = { Authorization: 'Bearer bon', Origin: ORIGINE };
 const N8N = { 'X-Porte-Cle': CLE_N8N };
 
 describe('CH-34 la porte et les carnets', () => {
-  test('CH-34 listes : l\'écran en a cinq (PR 2a), jamais les trois autres ; l\'assistant aucune ; n8n les a toutes dans sa liste de refus', () => {
+  test('CH-34 listes : l\'écran en a cinq (PR 2a), jamais les trois autres ; l\'assistant les quatre vues, jamais carnets_hausses_lignes ni les trois autres ; n8n les a toutes dans sa liste de refus', () => {
     assert.deepEqual([...OUVERTES_A_L_ECRAN, ...FERMEES_A_L_ECRAN].sort(), [...NOUVELLES].sort(), 'chacune est rangée d\'un côté ou de l\'autre');
     for (const nom of NOUVELLES) {
       assert.equal(LECTURES_NAVIGATEUR.includes(nom), OUVERTES_A_L_ECRAN.includes(nom), `navigateur : ${nom}`);
-      assert.ok(!LECTURES_ASSISTANT.includes(nom), `assistant : ${nom}`);
+      assert.equal(LECTURES_ASSISTANT.includes(nom), OUVERTES_A_L_ASSISTANT.includes(nom), `assistant : ${nom}`);
       assert.ok(LECTURES_INTERDITES_N8N.includes(nom), `n8n : ${nom}`);
     }
     assert.ok(Object.isFrozen(LECTURES_INTERDITES_N8N));

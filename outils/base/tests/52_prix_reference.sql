@@ -389,13 +389,13 @@ reset role;
 -- S8 bis : la garde force saisi_le et decide_le à « maintenant », et noter_resultat_decision refuse une date de fin passée : pour fabriquer un résultat noté
 -- « il y a N jours » (et une date de fin passée), l'administrateur du test coupe la garde le temps d'une écriture. Jamais dans une migration.
 alter table public.resultats_decisions disable trigger ab_resultats_decisions_garde;
-update public.resultats_decisions r set saisi_le = now() - make_interval(days => x.jours), date_fin = case when x.fin is not null then (select j from jour) - x.fin end
+update public.resultats_decisions r set saisi_le = ((now() at time zone 'Europe/Paris') - make_interval(days => x.jours)) at time zone 'Europe/Paris', date_fin = case when x.fin is not null then (select j from jour) - x.fin end
   from (values ('espace-a/REF-CIM', 5, null::int), ('espace-a/REF-GVL', 60, 9), ('espace-a/REF-TRE', 12, null), ('espace-a/REF-CEN', 30, null),
                ('espace-a/REF-RAP', 30, null), ('espace-a/REF-SAC', 20, null)) x(nom, jours, fin)
  where r.archive_le is null and r.decision_id = (select d.id from public.decisions_hausses d where d.article_fournisseur_id = (select id from p52 where nom = x.nom) and d.archive_le is null);
 alter table public.resultats_decisions enable trigger ab_resultats_decisions_garde;
 alter table public.decisions_hausses disable trigger ab_decisions_hausses_garde;
-update public.decisions_hausses set decide_le = now() - interval '10 days'
+update public.decisions_hausses set decide_le = ((now() at time zone 'Europe/Paris') - interval '10 days') at time zone 'Europe/Paris'
  where article_fournisseur_id = (select id from p52 where nom = 'espace-a/REF-END') and archive_le is null;
 alter table public.decisions_hausses enable trigger ab_decisions_hausses_garde;
 set role porte;
@@ -1048,10 +1048,10 @@ begin
 end $$;
 reset role;
 alter table public.resultats_decisions disable trigger ab_resultats_decisions_garde;
-update public.resultats_decisions set saisi_le = now() - interval '300 days' where espace_id = 'espace-v' and archive_le is null;
+update public.resultats_decisions set saisi_le = ((now() at time zone 'Europe/Paris') - interval '300 days') at time zone 'Europe/Paris' where espace_id = 'espace-v' and archive_le is null;
 alter table public.resultats_decisions enable trigger ab_resultats_decisions_garde;
 alter table public.decisions_hausses disable trigger ab_decisions_hausses_garde;
-update public.decisions_hausses set decide_le = now() - interval '300 days' where espace_id = 'espace-v' and archive_le is null and decision = 'acceptee';
+update public.decisions_hausses set decide_le = ((now() at time zone 'Europe/Paris') - interval '300 days') at time zone 'Europe/Paris' where espace_id = 'espace-v' and archive_le is null and decision = 'acceptee';
 alter table public.decisions_hausses enable trigger ab_decisions_hausses_garde;
 analyze;
 set role porte;
@@ -1127,7 +1127,7 @@ end $$;
 reset role;
 -- Le temps simulé (S8 bis) : les deux prix ont été négociés il y a 10 jours.
 alter table public.resultats_decisions disable trigger ab_resultats_decisions_garde;
-update public.resultats_decisions r set saisi_le = now() - interval '10 days'
+update public.resultats_decisions r set saisi_le = ((now() at time zone 'Europe/Paris') - interval '10 days') at time zone 'Europe/Paris'
  where r.archive_le is null and r.decision_id in (select d.id from public.decisions_hausses d
         where d.archive_le is null and d.article_fournisseur_id in (select id from p52 where nom in ('espace-a/REF-ACC', 'espace-a/REF-MUL')));
 alter table public.resultats_decisions enable trigger ab_resultats_decisions_garde;
@@ -1214,7 +1214,7 @@ begin
 end $$;
 reset role;
 alter table public.resultats_decisions disable trigger ab_resultats_decisions_garde;
-update public.resultats_decisions r set saisi_le = now() - interval '10 days'
+update public.resultats_decisions r set saisi_le = ((now() at time zone 'Europe/Paris') - interval '10 days') at time zone 'Europe/Paris'
  where r.archive_le is null and r.decision_id in (select d.id from public.decisions_hausses d
         where d.archive_le is null and d.article_fournisseur_id in (select id from p52 where nom in ('espace-a/REF-C1N', 'espace-a/REF-C2A', 'espace-a/REF-C2B', 'espace-a/REF-C2R')));
 alter table public.resultats_decisions enable trigger ab_resultats_decisions_garde;
