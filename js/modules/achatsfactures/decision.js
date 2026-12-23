@@ -53,6 +53,7 @@ export const AIDE_ACCEPTER_GRISE = '« Accepter » est grisé tant que l’agenc
 export const MESSAGE_RELIEE = 'Facture reliée au chantier';
 
 /** Ce que l'écran propose pour une facture décidée : 'aucune' ou 'bouton' (« Relier à un chantier »). Seule une facture ACCEPTÉE et SANS chantier se relie.
+ *  23/12/2026 : le bouton n'est dessiné que sur une base sans les listes de l'étape « Chantiers » ; ailleurs, la liste « Toute la facture » fait cette écriture (affectation-etape.js).
  *  Spec 10 (PR 10d, C12) : les factures ne s'archivent plus ; l'offre n'a plus que deux valeurs. */
 export function offreLiaison(f) {
   return f.statut !== 'acceptee' || f.chantier_id ? 'aucune' : 'bouton';

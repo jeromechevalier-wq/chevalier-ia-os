@@ -146,6 +146,15 @@ export async function poserFauxReseau(page, options = {}) {
         Object.assign(f, { statut: 'acceptee', chantier_id: corps.chantier_id ?? null, etablissement_id: corps.etablissement_id, date_decision: '2026-12-16T10:00:00Z', decide_par: 'personne@exemple.test' });
         return rep({ ok: true });
       }
+      // Relier toute la facture (005) : refusée si elle a déjà un chantier ; le miroir de la 100 : une réponse « Où » de toute la facture déjà posée cède la place au chantier de la facture.
+      if (u.pathname === '/action/relier_chantier' && init.method === 'POST') {
+        const f = faux.factures.find((x) => x.id === corps.facture_id);
+        if (faux.refuserRelier || f.chantier_id) return rep({ code: 'facture_deja_reliee', message: 'Cette facture est déjà reliée à un chantier.' }, 409);
+        f.chantier_id = corps.chantier_id;
+        const posee = poses(f.id).find((e) => e.niveau === 'facture' && e.origine === 'personne');
+        if (posee) { faux.ordre += 1; Object.assign(posee, { reponse: 'chantier', chantier_id: corps.chantier_id, origine: 'cadre_chantier', ordre: faux.ordre }); }
+        return rep({ ok: true });
+      }
       if (u.pathname === '/rest/v1/v_reprise_reouverture') { const r = faux.reprises[eq(u, 'facture_id')]; return liste(r ? [r] : []); }
       if (u.pathname === '/rest/v1/rpc/lister_favoris_os') return rep([]);
       if (u.pathname === '/rest/v1/v_affectation_endroits' || u.pathname === '/rest/v1/v_affectation_lignes') {

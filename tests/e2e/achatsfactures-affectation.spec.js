@@ -250,6 +250,52 @@ test('AF3b.11 FS-10 plus de cadre « Chantier » avec l’étape ; « Relier » 
   await expect(page.locator('[data-role="chantier-decide"]')).toHaveCount(0);
 });
 
+// 23/12/2026 (décision de Jérôme) : plus de bouton « Relier à un chantier » là où les listes existent ; la liste « Toute la facture » fait la même écriture (`relier_chantier`),
+// pour que tout ce qui lit le chantier de la facture (liste, export, écran Chantiers, assistant) reste alimenté.
+const SANS_CHANTIER = (id) => ({ factures: factures().map((f) => (f.id === id ? { ...f, statut: 'acceptee', chantier_id: null, date_decision: '2026-12-10T09:00:00Z', decide_par: 'personne@exemple.test' } : f)) });
+const liaisons = (page) => page.evaluate(() => window.__appels.filter((a) => a.chemin === '/action/relier_chantier').map((a) => a.corps));
+for (const [id, cas] of [['af1', 'avec des bons'], ['af3', 'sans aucune ligne']]) {
+  test(`RL.1 facture ${cas} : pas de bouton « Relier » ; « Toute la facture » écrit le chantier de la facture`, async ({ page }) => {
+    await ouvrirFiche(page, id, SANS_CHANTIER(id));
+    await expect(ronds(page).locator('[data-role="reste"]')).toBeVisible();
+    await expect(page.locator('[data-action="relier"]')).toHaveCount(0);
+    await ouvrirEtape(page);
+    await capturer(page, `RL-1-${id}-avant`);
+    await choisir(page, caseFacture(page), 'chantier B');
+    await expect(caseFacture(page)).toContainText('chantier B');
+    expect(await liaisons(page)).toEqual([{ facture_id: id, chantier_id: B }]);
+    expect(await affectations(page)).toEqual([]);
+    expect(await page.evaluate((x) => window.__faux.factures.find((f) => f.id === x).chantier_id, id)).toBe(B);
+    await expect(ronds(page).locator('[data-rond="chantiers"]')).toContainText('100 %');
+    await expect(etape(page)).toBeVisible();
+    await expect(page.locator('[data-action="relier"]')).toHaveCount(0);
+    await capturer(page, `RL-1-${id}-apres`);
+  });
+}
+
+test('RL.2 « Stock » puis un chantier sur toute la facture : Stock par l’affectation, le chantier par la facture ; un bon reste une affectation', async ({ page }) => {
+  await ouvrirFiche(page, 'af1', SANS_CHANTIER('af1'));
+  await ouvrirEtape(page);
+  await choisir(page, caseFacture(page), 'Stock');
+  await choisir(page, caseBon(page, '8812'), 'chantier A');
+  expect((await affectations(page)).map((c) => [c.niveau, c.reponse])).toEqual([['facture', 'stock'], ['bon', 'chantier']]);
+  expect(await liaisons(page)).toEqual([]);
+  await choisir(page, caseFacture(page), 'chantier B');
+  await expect(caseFacture(page)).toContainText('chantier B');
+  await expect(caseBon(page, '8812')).toContainText('chantier A');
+  expect(await liaisons(page)).toEqual([{ facture_id: 'af1', chantier_id: B }]);
+});
+
+test('RL.3 refus de la porte : la phrase est dite au-dessus du tableau, la case reste « À choisir » et se rouvre', async ({ page }) => {
+  await ouvrirFiche(page, 'af1', SANS_CHANTIER('af1'));
+  await page.evaluate(() => { window.__faux.refuserRelier = true; });
+  await ouvrirEtape(page);
+  await choisir(page, caseFacture(page), 'chantier B');
+  await expect(etape(page).locator('[data-role="erreur-affectation"]')).toHaveText('Cette facture est déjà reliée à un chantier.');
+  await expect(caseFacture(page)).toContainText('À choisir');
+  await expect(caseFacture(page)).toBeEnabled();
+});
+
 test('AF3b.12 cas vide : sans bon lisible, un seul groupe « Lignes de la facture » ; sans ligne, la phrase et « Toute la facture » seule', async ({ page }) => {
   await ouvrirFiche(page, 'af2');
   await ouvrirEtape(page);

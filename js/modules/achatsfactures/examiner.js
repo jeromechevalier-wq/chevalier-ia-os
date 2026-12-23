@@ -293,6 +293,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     creerChantier: () => creerUnChantier(), reprise: () => (chantierRepris && choixChantier && d?.f?.statut === 'a_valider' ? choixChantier : null),
     actionFiche: () => boutonDesEtapes(), repere: () => repereEtape, controles: () => resumeDesControles(),
     moi: () => moi, // A10 : « validée par toi »
+    relierFacture: (chantierId) => relierDepuisLaListe(chantierId),
   });
   // Relecture Opus du 17/12 (constat 2) : un geste de l'étape « Chantiers » change l'état calculé (104 : case « chantier ») ; l'étiquette d'état est relue avant de redessiner,
   // sinon elle resterait périmée jusqu'à la relecture suivante. Lecture en échec : `lireEtatIa` rend null (mot de repli), jamais d'erreur.
@@ -1300,13 +1301,14 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
 
   /**
    * A4 « fiche sans réouverture » (22/12/2026, brief §3.6) : la carte « Décision » d'une facture qui compte est retirée (titre, badge, « le … par … », motif, « Chantier : »,
-   * et son bouton de réouverture). Il ne reste que les boutons qui n'ont pas d'autre place : « Rejeter la facture » quand la ligne des étapes ne le porte pas, et « Relier à un
-   * chantier » / « Changer de chantier » tant que le chantier de toute la facture vient de l'ancien cadre (`poseeALEtape` faux : Décision prise seul, voir la PR). Rien à montrer :
+   * et son bouton de réouverture). Il ne reste que les boutons qui n'ont pas d'autre place : « Rejeter la facture » quand la ligne des étapes ne le porte pas, « Relier à un
+   * chantier » sur une base sans l'étape « Chantiers », et « Changer de chantier » tant que le chantier de toute la facture vient de l'ancien cadre (`poseeALEtape` faux : Décision prise seul, voir la PR). Rien à montrer :
    * liste vide (aucune carte). Le chemin de réouverture reste dans le code : le crayon de la référence ou de l'unité d'une ligne y mène (jusqu'à B1b).
    */
   function blocDejaDecidee(f) {
-    // AF3b.11 : « Relier » et « Changer de chantier » restent tant que la destination de toute la facture vient du cadre ; posée à l'étape, on la change à l'étape.
-    const lia = etape.poseeALEtape(d) ? 'aucune' : offreLiaison(f);
+    // AF3b.11 : « Changer de chantier » reste tant que la destination de toute la facture vient du cadre ; posée à l'étape, on la change à l'étape.
+    // 23/12/2026 (décision de Jérôme) : on relie avec les listes de l'étape « Chantiers » ; le bouton « Relier à un chantier » ne reste que sur une base qui n'a pas ces listes.
+    const lia = etape.ancienCadre() ? offreLiaison(f) : 'aucune';
     const chg = etape.poseeALEtape(d) ? 'aucune' : offreChangementChantier(f, { supabase: donnees().estSupabase() });
     const rejeter = f.statut === 'acceptee' && !donnees().estSupabase() && !etape.porteAction() && !compteLecteur();
     const relierOk = lia === 'bouton' && !compteLecteur();
@@ -1482,6 +1484,21 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     if (!vivant || !r?.ok) return;
     const id = r.resultat?.chantierId;
     await finEcriture(r, MESSAGE_RELIEE, id ? ecritReliee({ id, nom: d?.chantiers?.find((c) => c.id === id)?.nom ?? null }) : null);
+  }
+
+  /**
+   * 23/12/2026 : le chantier choisi dans la liste « Toute la facture » d'une facture qui compte et n'a pas encore de chantier : la MÊME écriture que l'ancien bouton (`relier_chantier`),
+   * pour que la liste des factures, l'export, l'écran Chantiers et l'assistant, qui lisent le chantier de la facture, le reçoivent. Un refus est levé : l'étape le dit au-dessus du tableau.
+   */
+  async function relierDepuisLaListe(chantierId) {
+    poserOccupe(true);
+    try { await donnees().relier(d.f.id, chantierId); } catch (e) {
+      poserOccupe(false);
+      if (vivant && (CODES_LIAISON_PERIMEE.has(e?.code) || CODES_A_RECHARGER.has(e?.code))) void charger(true);
+      throw e;
+    }
+    if (!vivant) { poserOccupe(false); return; }
+    await apresEcriture(null, ecritReliee({ id: chantierId, nom: d?.chantiers?.find((c) => c.id === chantierId)?.nom ?? null }));
   }
 
   /** A32 : le nom affiché d'un chantier (liste des chantiers, sinon le nom lu sur la facture). */

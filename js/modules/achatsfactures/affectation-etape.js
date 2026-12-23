@@ -33,6 +33,7 @@ import { bonsDe, lectureQuiColle, titreBon } from './lignes-facture.js';
 import { euros, BULLES_FACTURE } from './logique.js';
 import { libelleChantier } from './agences.js';
 import { compteLecteur } from '../achatscommun/compte-lecteur.js';
+import { offreLiaison } from './decision.js';
 import { TEXTES_REPERES } from './reperes-facture.js';
 import { creerReglageIA, etiquetteEtat } from '../regles/etoile.js';
 import { creerDonneesRegles } from '../regles/donnees.js';
@@ -46,10 +47,11 @@ const MESSAGE_GESTE = 'Le choix n’a pas pu être enregistré. Réessaie.';
  * L'étape « Chantiers ». `donnees()` : creerDonneesAffectation ; `redessiner()` : redessine la fiche ; `creerChantier()` : la fenêtre « Nouveau chantier » de la fiche,
  * qui rend { id, libelle } ou null ; `reprise()` : le chantier d'avant la réouverture ({ id, libelle }) ou null ; `lecture()` : vrai pour un compte lecteur (AF5a : ni
  * « Valider » ni « Reprendre » sur une proposition).
+ * `relierFacture(chantierId)` (23/12/2026) : l'écriture du chantier de la facture elle-même (voir `poser`) ; null : toujours `affecter_facture`.
  * `repere()` (A9, 22/12/2026, décision « un clic sur une ligne surligne CETTE ligne », à toutes les étapes) : les rappels de la fiche (examiner.js) pour surligner sur le PDF la ligne ou le bon
  * cliqué ({ choixLigne, choixBon, voir, actif, touches, cliquable, phrase }) ; null : rien n'est cliquable (comme avant). L'étape ne lit rien de plus : les cadres sont déjà lus par la fiche.
  */
-export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null, reprise = () => null, lecture = compteLecteur, actionFiche = () => null, repere = () => null, controles = () => null, moi = () => '', donneesRegles = null }) {
+export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null, reprise = () => null, lecture = compteLecteur, actionFiche = () => null, repere = () => null, controles = () => null, moi = () => '', donneesRegles = null, relierFacture = null }) {
   // A10 : `moi()` : l'adresse de la personne connectée (« validée par toi ») ; `donneesRegles` : les portes du moteur (creerDonneesRegles), remplaçables dans les tests.
   // A4 « fiche sans Rouvrir » (22/12/2026, dessins pages 02 à 04 validés) : `controles()` rend le résumé des contrôles de la fiche pour le bouton « 1 · Contrôles »
   // ({ etat: 'points', n } | { etat: 'ok' } | { etat: 'nonFait', bulle }) ou null (bouton absent). L'étape « Contrôles » ne remplace PAS le tableau « Les lignes » :
@@ -225,7 +227,7 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
 
   /** L'ancien cadre « Chantier » (champ, phrase d'aide) reste celui d'avant seulement sur une base sans la migration 100. */
   const ancienCadre = () => etat === 'absente';
-  /** La destination de toute la facture a été posée à l'étape (alors « Relier » et « Changer de chantier » ne s'affichent plus : un seul endroit pour choisir). */
+  /** La destination de toute la facture a été posée à l'étape (alors « Changer de chantier » ne s'affiche plus : un seul endroit pour choisir). */
   const poseeALEtape = (d) => etat === 'ok' && valeurDeFacture(d).vient === 'facture';
 
   /** Le texte de la destination de toute la facture (cadre « Chantier » du haut, « Chantier : … » d'une facture décidée). */
@@ -514,7 +516,9 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
     const corps = corpsAffectation({ factureId: d.f.id, niveau, bonNumero: numeroBon, ligneId, lignePosition, reponse, chantierId, parts, ordreVu: endroit?.ordre ?? null, chantierIdVu: d.f.chantier_id ?? null });
     enCours = cle; erreurGeste = ''; erreurValidation = ''; surligne = new Set(); redessiner();
     let refus = null;
-    try { await donnees().affecter(corps); } catch (e) {
+    // Premier chantier de toute une facture qui compte : écrit sur la facture (ce que faisait le bouton « Relier à un chantier »), la vue des affectations le lit en direct.
+    const surLaFacture = relierFacture && niveau === 'facture' && reponse === 'chantier' && offreLiaison(d.f) === 'bouton';
+    try { await (surLaFacture ? relierFacture(chantierId) : donnees().affecter(corps)); } catch (e) {
       refus = e?.message || MESSAGE_GESTE;
       console.warn('Facture : affectation non enregistrée', e?.code ?? e?.message);
     }
