@@ -49,12 +49,14 @@ describe('A21 : les deux gestes (corps des portes existantes)', () => {
     assert.deepEqual(corpsRejeterCelleCi(CELLE_CI, 'f-80'), { facture_id: 'f-100', motif_type: 'doublon', phrase: null, original_id: 'f-80', ancien_statut_vu: 'a_valider' });
   });
 
-  test('C7 aucun bouton « Les deux comptent : acquitter » (décision du 22/12/2026, jusqu’à « Acquitter 2 ») : ni mot, ni état, ni appel aux portes d’acquittement', () => {
+  test('C7 A2-6 aucun bouton « Les deux comptent : acquitter » dans l’alerte (décision du 22/12/2026, gardée par « Acquitter 2 ») : ni mot, ni état, ni appel aux portes d’acquittement depuis ces gestes', () => {
     assert.doesNotMatch(Object.values(TEXTES_DOUBLON).join(' '), /acquitt|les deux comptent/i);
     assert.deepEqual(Object.keys(boutonsGrises()), ['comparer', 'garder', 'rejeter']);
-    for (const f of ['doublon-gestes.js', 'donnees-examiner.js', 'corrections.js']) {
-      assert.doesNotMatch(lire(`js/modules/achatsfactures/${f}`), /doublon-les-deux|'les-deux'|acquitter_point|annuler_acquittement|acquitterPoint|doublonAcquitte/, f);
+    for (const f of ['doublon-gestes.js', 'corrections.js']) {
+      assert.doesNotMatch(lire(`js/modules/achatsfactures/${f}`), /doublon-les-deux|'les-deux'|acquitter_point|annuler_acquittement|acquitterPoint|annulerAcquittement|doublonAcquitte/, f);
     }
+    // Acquitter 2 : les deux gestes des points de « Nos contrôles » vivent dans donnees-examiner.js (comme reconnaitreIban) ; le bouton de l'alerte n'y revient pas pour autant.
+    for (const f of ['donnees-examiner.js', 'examiner.js', 'points-acquittes.js']) assert.doesNotMatch(lire(`js/modules/achatsfactures/${f}`), /doublon-les-deux|'les-deux'|doublonAcquitte/, f);
   });
 });
 

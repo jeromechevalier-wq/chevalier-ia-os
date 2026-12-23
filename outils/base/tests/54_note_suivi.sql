@@ -21,6 +21,8 @@ grant select, insert, update on p54 to public;
 
 -- 060 (« À négocier » sur tout article, 06/12/2026) a refait decider_hausse : 060-revenir d'abord (ce test rejoue 052 puis 053, qui remettent le texte de 052).
 -- 131 (« en hausse » sans seuil, 19/12/2026) a refait v_hausses_etat et ajouté v_hausses_avant : 131-revenir tout d'abord (ce test prouve la règle d'avant, avec le seuil de 0,05 %).
+-- 155 (une facture rejetée ne sonne plus, 22/12/2026) a refait v_lignes_prix_reference et les trois gestes : 155-revenir EN PREMIER (ce test compare les textes de 052 après un rejeu).
+\ir ../scripts/155-revenir.sql
 \ir ../scripts/131-revenir.sql
 -- 065 (règle d'état des négociations) a refait v_hausses_etat : 065-revenir d'abord.
 -- 079 (note d'appel) a refait la garde des décisions (decisions_hausses_garde, comparée en X1) et repose sur 063 : 079-revenir avant tout.

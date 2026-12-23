@@ -30,7 +30,7 @@ export const limiteEffective = (limite) => limite ?? LIMITE_DEFAUT;
 /** Curseur de la Trésorerie : le numéro d'ordre de la dernière entrée reçue. */
 export const FORME_CURSEUR_ORDRE = /^\d{1,18}$/;
 /** Curseur des Achats : `<microsecondes>|<journal>|<rang>`, fabriqué en SQL (jamais en JavaScript : précision à la microseconde). */
-export const FORME_CURSEUR_ACHATS = /^\d{1,20}\|(decision|correction|affectation|agence)\|\d{1,18}$/;   // agence : 143 (changements d'agence)
+export const FORME_CURSEUR_ACHATS = /^\d{1,20}\|(decision|correction|affectation|agence|acquittement)\|\d{1,18}$/;   // agence : 143 (changements d'agence)
 /** `avant` absent (undefined ou null) ou une chaîne de la forme donnée. */
 export const curseurValide = (avant, forme) => avant === undefined || avant === null || (typeof avant === 'string' && forme.test(avant));
 

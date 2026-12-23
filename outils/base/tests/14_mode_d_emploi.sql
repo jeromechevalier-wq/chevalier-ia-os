@@ -381,6 +381,20 @@ begin
   perform set_config('app.par_ou', v_par, false);
   perform set_config('app.utilisateur', v_qui, false);
 end $$;
+-- 157 : un BL lié à une facture (donnée inventée), écrit sous le rôle de la porte avec la marque que posent ses fonctions ; l'écran et une personne le temps du bloc.
+do $$
+declare v_par text := coalesce(current_setting('app.par_ou', true), ''); v_qui text := coalesce(current_setting('app.utilisateur', true), '');
+begin
+  perform set_config('app.par_ou', 'ecran', false);
+  perform set_config('app.utilisateur', 'alice@exemple.test', false);
+  perform set_config('app.bl_par_fonction', 'oui', true);
+  insert into public.achats_bl_liens (facture_id, bon_numero, bl_recu_id, geste, cle_facture_vue, cle_bl_vue, autre_facture_vue)
+    select f.id, 'BL 1', (select b.id from public.achats_bl_recus b order by b.cree_le, b.id limit 1), 'valide', '1', '1', f.id
+      from (select i.id from public.factures_identite i order by i.cree_le, i.id limit 1) f;
+  perform set_config('app.bl_par_fonction', '', true);
+  perform set_config('app.par_ou', v_par, false);
+  perform set_config('app.utilisateur', v_qui, false);
+end $$;
 -- La trésorerie (082) : une ligne dans chaque table, écrites PAR LES FONCTIONS du module (seule façon d'y écrire), sous le rôle de la porte, voie « écran » le temps du bloc
 -- (la règle de sécurité par ligne ne montre rien aux autres voies). Données inventées.
 do $$

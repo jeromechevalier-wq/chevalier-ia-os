@@ -81,9 +81,9 @@ export function groupeIntervalle({ type, cle, libelle, de = '', a = '', surChang
 }
 
 /** Groupe « Tous / Oui / Non » : `valeur` vaut '' (tous), 'oui' ou 'non'. `surChange(valeur)` au choix. */
-export function groupeOuiNon({ cle, libelle, valeur = '', surChange = () => {}, cleChamp = cle }) {
+export function groupeOuiNon({ cle, libelle, valeur = '', surChange = () => {}, cleChamp = cle, choix: choixDonnes = null }) {
   const nom = `ouinon-${++numero}`;
-  const choix = [['', 'Tous'], ['oui', 'Oui'], ['non', 'Non']];
+  const choix = choixDonnes ?? [['', 'Tous'], ['oui', 'Oui'], ['non', 'Non']]; // `choix` : d'autres mots, ou une valeur de plus ([valeur, texte], '' = tout)
   return cadre(cle, 'ouinon', libelle, h('div', { class: 'cases filtre-ouinon', role: 'radiogroup', 'aria-label': libelle },
     choix.map(([v, texte]) => h('label', { class: 'case' },
       h('input', { type: 'radio', name: nom, value: v, checked: (valeur || '') === v, dataset: { cle: cleChamp, valeur: v || 'tous' }, onchange: (e) => { if (e.target.checked) surChange(v); } }),

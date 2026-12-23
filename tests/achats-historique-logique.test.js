@@ -155,7 +155,7 @@ describe('H5 aucun texte de l\'historique des Achats ne promet un « Défaire »
 describe('H2-13 filtres', () => {
   test('H2-13 « Type de changement » : décisions, corrections, chantiers et catégories, automatique (canal Automatique ou Installation, quelle que soit l\'action)', () => {
     const [types] = FILTRES_HISTORIQUE_ACHATS;
-    assert.deepEqual(types.options().map((o) => o.libelle), ['Décisions', 'Corrections', 'Chantiers et catégories', 'Automatique']);
+    assert.deepEqual(types.options().map((o) => o.libelle), ['Décisions', 'Corrections', 'Chantiers et catégories', 'Points acquittés', 'Automatique']);
     assert.deepEqual(typesDe(e({ action: 'rouverte' })), ['decisions']);
     assert.deepEqual(typesDe(e({ action: 'retour_lue' })), ['corrections']);
     assert.deepEqual(typesDe(e({ action: 'affecter' })), ['affectations']);

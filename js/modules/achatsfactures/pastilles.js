@@ -1,7 +1,7 @@
 // Pastille de contrôle des cartes de factures (module Achats « Factures », 25/11/2026, PR 8a) : calcul PUR, sans appel réseau.
 // Une seule vérité : on appelle exactement `controlerFacture` (celle de l'écran Examiner) ; aucune règle n'est recopiée ici.
 // Les factures « liées » (doublon, IBAN du fournisseur) sont retrouvées dans la liste COMPLÈTE déjà chargée, avec les mêmes règles que l'écran Examiner.
-import { pointsAffiches, controlerFacture, factureDeFournisseurEssai, problemeLecture, sirenDe, PHRASE_PANNE, PHRASE_PAS_ENCORE_LUE, tvaUeDe, candidatsContenu, cleNomFournisseur, ibansReconnusDe, cleDoublon, numerosDe, ttcDateDeVoisine, numerosSansSiren } from './controles.js';
+import { pointsAffiches, controlerFacture, factureDeFournisseurEssai, problemeLecture, sirenDe, PHRASE_PANNE, PHRASE_PAS_ENCORE_LUE, tvaUeDe, candidatsContenu, cleNomFournisseur, ibansReconnusDe, cleDoublon, numerosDe, ttcDateDeVoisine, numerosSansSiren, nombreAcquittes, suiteAcquittes } from './controles.js';
 import { TEXTES_NON_FACTURE, lecturePasFinie } from './logique.js';
 
 /** Nombre maximal de factures lues pour le même fournisseur : au-delà, l'historique est incomplet (contrôles « indisponibles », jamais verts). */
@@ -22,7 +22,10 @@ export function niveauPastille(controles, facture) {
   const p = niveauSeul(controles, facture);
   // « Même contenu » gris (lignes non lues, rien de comparable, trop de factures) : jamais un point, mais la liste le dit (« – » et son ⓘ), pas un faux « Aucune alerte ».
   const gris = facture.statut === 'a_valider' ? controles.find((c) => c.id === 'doublon_contenu' && c.etat === 'indisponible' && c.aSavoir) : null;
-  return gris && p.niveau !== 'danger' ? { ...p, remarque: gris.phrase } : p;
+  const avec = gris && p.niveau !== 'danger' ? { ...p, remarque: gris.phrase } : p;
+  // Acquitter 2 : le nombre de points acquittés (détail et filtre de la liste) ; champ absent quand il n'y en a pas. `documentAcquitte` : « C'est bien une facture ».
+  const n = facture.statut === 'a_valider' ? nombreAcquittes(controles) : 0;
+  return n === 0 ? avec : { ...avec, acquittes: n, ...(controles.some((c) => c.id === 'document' && c.acquitte) ? { documentAcquitte: true } : {}) };
 }
 function niveauSeul(controles, facture) {
   if (facture.statut !== 'a_valider') return { niveau: 'neutre', rouge: false, texte: 'Facture déjà décidée : rien à contrôler' };
@@ -39,7 +42,7 @@ function niveauSeul(controles, facture) {
   const nonFait = ORDRE_NON_FAIT.map((code) => controles.find((c) => c.etat === 'indisponible' && c.nonFait === code)).find(Boolean);
   if (nonFait) return { niveau: 'neutre', rouge: false, texte: texteNonFait(nonFait, facture), nonFait: nonFait.nonFait };
   if (problemeLecture(facture)) return { niveau: 'neutre', rouge: false, texte: textePasLue(facture), nonFait: 'pas_lue' }; // garde : jamais vert pour une facture pas lue
-  return { niveau: 'ok', rouge: false, texte: 'Contrôles automatiques : tout va bien' };
+  return { niveau: 'ok', rouge: false, texte: `Contrôles automatiques : tout va bien${suiteAcquittes(nombreAcquittes(controles))}` };
 }
 /** Un seul texte par pastille grise : la facture pas lue d'abord, puis la panne, puis le réglage vide. */
 const ORDRE_NON_FAIT = Object.freeze(['pas_lue', 'panne', 'reglage']);
@@ -162,8 +165,9 @@ const lignesFactices = (n) => Array.from({ length: n }, (_, i) => ({ position: i
  *  `ibansReconnus` (A2-2) : l'index des IBAN reconnus (Map clé du fournisseur → reconnaissances, `indexerIbansReconnus`), ou null : même contrôle qu'avant. Une reconnaissance ne change aucune pastille (le vert n'ajoute rien).
  *  `agences` (B1a) : toutes les agences avec leur entreprise (lues UNE fois avec la liste), ou null (illisibles : contrôle « Agence » gris) ; absent : pas de contrôle de l'agence.
  *  `retenue` : `agenceRetenue` d'agences.js, OBLIGATOIRE avec `agences`, donnée par l'appelant : ce fichier est chargé au démarrage de l'appli, agences.js ne l'est pas (plafond 4B.4).
+ *  `pointsAcquittes` (Acquitter 2) : Map(identifiant → acquittements en vigueur, `indexerPointsAcquittes`), ou null (vue absente ou illisible : les points restent allumés).
  */
-export function calculerPastilles(toutes, nombreLignes, complete, analysesLues, identite = null, essais = null, lignesContenu = undefined, ibansReconnus = null, agences = undefined, retenue = undefined) {
+export function calculerPastilles(toutes, nombreLignes, complete, analysesLues, identite = null, essais = null, lignesContenu = undefined, ibansReconnus = null, agences = undefined, retenue = undefined, pointsAcquittes = null) {
   const resultat = {};
   const incomplete = !complete || toutes.length >= MAXIMUM_FACTURES;
   const index = indexerFournisseurs(toutes);
@@ -178,7 +182,7 @@ export function calculerPastilles(toutes, nombreLignes, complete, analysesLues, 
       let raison = 'illisible';
       if (siren || cleNomFournisseur(f.fournisseur)) { const g = voisinesDe(f, index); if (!incomplete && g.length >= LIMITE_HISTORIQUE) raison = 'trop'; voisines = incomplete || g.length >= LIMITE_HISTORIQUE ? null : g; }
       if (siren || tvaUeDe(f.extraction)) memes = voisines;
-      const options = { fournisseurEssai: factureDeFournisseurEssai(f, essais), ibansReconnus: ibansReconnusDe(ibansReconnus, f) };
+      const options = { fournisseurEssai: factureDeFournisseurEssai(f, essais), ibansReconnus: ibansReconnusDe(ibansReconnus, f), pointsAcquittes: pointsAcquittes?.get(f.id) };
       if (agences !== undefined) { options.agences = agences; options.agenceChoisie = retenue(f, agences, memes); }
       // Contrôles 0 : fournisseur de 500 factures ou plus, liste complète : « Doublon » ne compare que les factures de même numéro (ou même TTC et même date), tirées de l'index.
       // « IBAN » et « Doublon probable » gardent la limite (null : gris, sans effet sur le vert). Liste incomplète : `memes` reste null pour tous (vraie limite).

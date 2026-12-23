@@ -197,6 +197,9 @@ export const LECTURES_NAVIGATEUR = Object.freeze([
   // A2-2 (15/12/2026, migration 093) : les IBAN reconnus encore valables (une ligne par fournisseur et IBAN), lus par les contrôles de l'écran. SEULE la vue est lue : la table ibans_reconnus
   // n'entre dans AUCUNE liste (ni lecture, ni écriture générique) ; les écritures passent par les deux portes reconnaitre_iban et retirer_iban_reconnu.
   'v_ibans_reconnus',
+  // Acquitter 2 (22/12/2026, migration 142) : les points acquittés EN VIGUEUR, lus par la fiche et la liste des factures. SEULE cette vue : la table ne se lit jamais en direct,
+  // le journal passe par l'écran Historique (son service) ; jamais n8n (LECTURES_INTERDITES_N8N), pas encore l'assistant en lecture directe.
+  'v_factures_points_acquittes',
   // R1 (15/12/2026, migration 104) : l'état calculé d'une facture (cases attendues et décidées, marque « Traitée ») et ses cases (proposition, dernière valeur, qui et comment), pour
   // l'écran de R2 et de la PR D de Factures. Les tables propositions_ia, validations_ia et marques_traitee_ia ne sont JAMAIS lues en direct ; les écritures passent par les portes.
   'factures_etat_ia', 'factures_cases_ia',
@@ -230,6 +233,9 @@ export const LECTURES_NAVIGATEUR = Object.freeze([
   // d'un carnet (le détail d'un chiffre). Ouvertes AVANT l'écran (PR 3). Lecture seule ; pas ouvertes à l'assistant ; jamais n8n (elles RESTENT dans LECTURES_INTERDITES_N8N). Jamais ouvertes ici :
   // la table des carnets, les réglages des négociations et la vue de contrôle (le passage du jour la lit, carnets-passage.js).
   'v_carnets_hausses', 'v_carnets_hausses_fournisseurs', 'v_carnets_hausses_mois', 'v_carnets_negociations', 'carnets_hausses_lignes',
+  // 157 (rapprochement des BL) : chaque BL scanné et sa valeur courante, les bons cités, les deux listes, les comptes par facture. Ouvertes AVANT l'écran (qui arrive avec sa PR) ;
+  // pas ouvertes à l'assistant ; jamais n8n. Les tables achats_bl_* ne s'ouvrent pas ; les écritures passent par valider_lien_bl et les quatre autres actions.
+  'v_bl_recus', 'v_bons_facture', 'v_bl_rapprochement', 'v_bl_facture',
 ]);
 /**
  * Tables que l'ASSISTANT (serveur MCP d'une maison) peut lire : sous-ensemble strict de LECTURES_NAVIGATEUR (verrouillé par un test). Jamais : tickets, favoris, journal.
@@ -340,6 +346,7 @@ export const RPC_INTERDITES_N8N = Object.freeze(['poser_socle', 'poser_reflet', 
   'factures_saisir_main', 'factures_refuser_meme', 'saisir_facture_main', 'refuser_meme_facture', // 121 (A1a) : saisir une facture à la main, refuser un rapprochement : gestes d'une personne
   'factures_confirmer_meme', 'factures_trancher_ecart_saisie', 'confirmer_meme_facture', 'trancher_ecart_saisie_facture', // 128 (A1b) : « Oui, c'est la même facture » et l'écart saisie / PDF : gestes d'une personne
   'factures_acquitter_point', 'factures_annuler_acquittement', 'acquitter_point_facture', 'annuler_acquittement_point', // 142 (Acquitter 1) : acquitter un point, l'annuler : gestes d'une personne ; fermés aussi à n8n par la base (revoke, voie, garde)
+  'valider_lien_bl', 'refuser_lien_bl', 'reprendre_lien_bl', 'defaire_lien_bl', 'corriger_numero_bl', // 157 (rapprochement des BL) : gestes d'une personne ; fermés aussi à n8n par la base (revoke, voie, garde)
   // 145 (« plus de validation ») : faire compter une facture (choisir son agence), l'essai chiffré, la règle d'ordre et l'interrupteur : jamais n8n ; fermés aussi par la base (revoke, voie, personne)
   'factures_compter', 'choisir_agence_facture', 'compter_essai', 'assignations_ouvertes', 'sans_validation_actif',
   'rejeter_facture', 'annuler_rejet_facture', // 113 (spec 10) : rejeter une facture, annuler le rejet : gestes d'une personne ; fermés aussi à n8n par la base (revoke)
@@ -371,13 +378,15 @@ export const LECTURES_INTERDITES_N8N = Object.freeze(['factures_rejets', 'v_fact
   'carnets_hausses', 'carnets_hausses_lignes', 'negociations_references', 'v_carnets_hausses', 'v_carnets_hausses_fournisseurs', 'v_carnets_hausses_mois', 'v_carnets_negociations', 'v_carnets_hausses_ecarts',
   // 162 : le montant gardé à chaque copie du message : la table ne se lit par aucune voie de la porte (l'écran lit la dernière copie dans v_carnets_negociations).
   'negociations_copies',
-  // 142 (Acquitter 1) : les points acquittés (table et vues), jamais n8n. Les deux vues s'ouvrent à l'écran (LECTURES_NAVIGATEUR) avec la PR qui les lit (« Acquitter 2 »),
-  // puis à l'assistant (« Acquitter 3 ») : une table de la liste blanche doit être lue par un écran (test 3.1c de base-porte.test.js).
+  // 142 (Acquitter 1) : les points acquittés (table et vues), jamais n8n. La vue « en vigueur » est ouverte à l'écran (LECTURES_NAVIGATEUR, « Acquitter 2 ») ;
+  // le journal, seulement quand un écran le lira en direct ; à l'assistant avec « Acquitter 3 » : une table de la liste blanche doit être lue par un écran (test 3.1c de base-porte.test.js).
   'v_factures_points_acquittes', 'v_factures_points_acquittes_journal', 'factures_points_acquittes',
   // 145 : la vue du comptage, jamais n8n. Ouverte à l'écran (LECTURES_NAVIGATEUR) par l'écran A4 « fiche sans Rouvrir » (22/12/2026) ; plus tard à l'assistant.
   'v_factures_comptage',
   // 152 (AD3) : l'agence trouvée par le logiciel et le texte lu sur la facture (preuve) : jamais n8n.
-  'factures_agence_trouvee']);
+  'factures_agence_trouvee',
+  // 157 : le rapprochement des BL (quatre vues, deux tables), jamais n8n.
+  'v_bl_recus', 'v_bons_facture', 'v_bl_rapprochement', 'v_bl_facture', 'achats_bl_liens', 'achats_bl_lectures']);
 export const RPC_PERMISES_N8N = Object.freeze(['consommer_ticket_porte', 'remplacer_lignes_facture', 'catalogue_a_rapprocher', 'references_pour_suggestion', 'suggerer_groupe_rapprochement']);
 export const TABLES_ECRITES_PAR_N8N = Object.freeze(['factures', 'n8n_executions', 'couts_ia', 'courriels_recus', 'openrouter_cles_releves']);
 /** Colonnes de décision d'une facture : jamais écrites par n8n une fois la voie fermée (POST : `statut` permis seulement s'il vaut a_valider, l'ajout l'envoie). */

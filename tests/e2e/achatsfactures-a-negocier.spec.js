@@ -219,7 +219,7 @@ const texteDe = async (loc) => sp(await loc.innerText());
 const sansDefilementHorizontal = (page) => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1);
 const BOUTONS_ROUGE = ['✓ Accepter la hausse du prix', 'À négocier'];
 
-test('F1 bandeau rouge : sous le titre, sur toute la largeur ; titre, phrase avec les chiffres, lettre, DEUX boutons « Accepter la hausse du prix » et « À négocier » (prix de référence venu d’un accord, d’un prix accepté, facture acceptée ou refusée)', async ({ page }, info) => {
+test('F1 bandeau rouge : sous le titre, sur toute la largeur ; titre, phrase avec les chiffres, lettre, DEUX boutons « Accepter la hausse du prix » et « À négocier » (prix de référence venu d’un accord, d’un prix accepté, facture acceptée)', async ({ page }, info) => {
   await ouvrir(page);
   const b = bandeaux(page);
   await expect(b).toHaveCount(1);
@@ -241,13 +241,14 @@ test('F1 bandeau rouge : sous le titre, sur toute la largeur ; titre, phrase ave
   expect(visible).not.toMatch(/contest|prix négocié|prix accepté/i);
   await capturer(page, info, 'F1-bandeau-rouge-deux-boutons');
 });
-test('F1 mêmes deux boutons quel que soit le genre du prix de référence, et sur une facture acceptée ou REFUSÉE ; phrase avec une autre personne et une date de fin', async ({ page }, info) => {
-  await ouvrir(page, { depassements: [depassement({ genre: 'accepte', fixe_par: 'compta@exemple.test', date_fin: '2026-11-30' })], facture: facture({ statut: 'refusee', motif_refus: 'Autre raison' }) });
+test('F1 mêmes deux boutons quel que soit le genre du prix de référence, et sur une facture ACCEPTÉE ; phrase avec une autre personne et une date de fin', async ({ page }, info) => {
+  await ouvrir(page, { depassements: [depassement({ genre: 'accepte', fixe_par: 'compta@exemple.test', date_fin: '2026-11-30', statut_facture: 'acceptee' })],
+    facture: facture({ statut: 'acceptee', etablissement_id: 'ag-a', date_decision: '2026-12-05T10:00:00Z', decide_par: MOI }) });
   const b = bandeaux(page);
   await expect(b.locator('button')).toHaveText(BOUTONS_ROUGE);
   expect(await texteDe(b.locator('[data-role="bandeau-phrase"]'))).toContain('(fixé par Compta le 02/12, valable jusqu’au 30/11/2026)');
   await expect(b.locator('[data-role="pas-bloquee"]')).toHaveCount(0);
-  await capturer(page, info, 'F1-facture-refusee-memes-boutons');
+  await capturer(page, info, 'F1-facture-acceptee-memes-boutons');
 });
 test('F1 cas vide, vue absente et panne : aucune ligne au-dessus → aucun bandeau ; base sans 051 → rien, sans erreur ; lecture en panne → une ligne le dit', async ({ page }, info) => {
   await ouvrir(page, { depassements: [] });
@@ -719,6 +720,49 @@ test('R5 même cas, et le contrôle échoue : « Le contrôle du prix de référ
   await page.evaluate(() => window.__lacherPrix());
   await expect(page.locator('[data-role="controle-prix-impossible"]')).toHaveText(/Le contrôle du prix de référence n’a pas pu être fait : recharge la page\./);
   await expect(page.locator('[data-role="controle-prix-en-cours"]')).toHaveCount(0);
+});
+
+// ------------------------------------------------------------------ R2 : une facture REJETÉE ne donne plus d'alerte de prix (migration 155, 22/12/2026)
+// La règle vit dans la base (la vue ne rend plus les lignes d'une facture rejetée : test SQL 155). Ici, le faux réseau rend donc une liste vide ; ces tests prouvent l'AFFICHAGE.
+const REJETEE = { statut: 'refusee', motif_refus: 'Erreur : prix faux', date_decision: '2026-12-05T10:00:00Z', decide_par: MOI };
+test('R2-10 facture rejetée : aucun bandeau de prix, aucun prix rouge, ni « À négocier » ni « Accepter la hausse du prix » ; la ligne, ses 100,00 € et « Rejetée » restent', async ({ page }, info) => {
+  await ouvrir(page, { depassements: [], facture: facture(REJETEE) });
+  await expect(page.locator('[data-role="examiner"]')).toContainText('Rejetée');
+  await expect(page.locator('[data-role="controle-prix-en-cours"]')).toHaveCount(0);
+  await expect(page.locator('[data-role="bandeaux-prix"]')).toHaveCount(0);
+  await expect(page.locator('[data-action="a-negocier"], [data-action="accepter-prix"]')).toHaveCount(0);
+  const lignes = page.locator('[data-bloc="lignes"]');
+  await expect(lignes.locator('tbody tr')).toHaveCount(2);
+  await expect(lignes.locator('tbody tr').first()).toContainText('100,00');
+  await expect(lignes).not.toContainText('réf. 95,00');
+  await capturer(page, info, 'R2-10-rejetee-sans-alerte');
+});
+test('R2-10 cas d’erreur : le contrôle du prix en panne se dit encore, même sur une facture rejetée', async ({ page }) => {
+  await ouvrir(page, { panne: true, facture: facture(REJETEE) });
+  await expect(page.locator('[data-role="controle-prix-impossible"]')).toHaveText(/Le contrôle du prix de référence n’a pas pu être fait : recharge la page\./);
+  await expect(bandeaux(page)).toHaveCount(0);
+});
+test('R2-11 facture rejetée, négociation née d’elle AVANT le rejet : le petit bandeau reste, avec sa pastille et le lien du fournisseur', async ({ page }, info) => {
+  await ouvrir(page, { depassements: [], discussions: [discussion()], facture: facture(REJETEE) });
+  const p = page.locator('[data-role="bandeau-negociation"]');
+  await expect(p).toHaveCount(1);
+  await expect(p.locator('[data-role="pastille-negociation"]')).toHaveText('À négocier · par toi le 04/12');
+  await expect(p.locator('[data-action="negociations-fournisseur"]')).toBeVisible();
+  await expect(bandeaux(page)).toHaveCount(0);
+  await expect(page.locator('[data-action="a-negocier"], [data-action="accepter-prix"]')).toHaveCount(0);
+  await capturer(page, info, 'R2-11-rejetee-negociation-ouverte');
+});
+test('R2-12 la facture est rejetée ailleurs pendant que la fiche est ouverte : clic sur « À négocier » → la phrase du refus s’affiche et la page se relit (plus d’alerte, « Rejetée »)', async ({ page }, info) => {
+  const phrase = 'Cette facture est rejetée : annule le rejet avant de négocier ou de contester un prix.';
+  await ouvrir(page, { refus: { statut: 409, code: 'facture_rejetee', message: phrase } });
+  await expect(bandeaux(page)).toHaveAttribute('data-genre', 'rouge');
+  await page.evaluate((r) => { Object.assign(window.__mode.facture, r); window.__mode.depassements = []; }, REJETEE);
+  await bandeaux(page).locator('[data-action="a-negocier"]').click();
+  await expect(page.locator('[data-erreur="prix"]')).toHaveText(phrase);
+  await expect(bandeaux(page)).toHaveCount(0);
+  await expect(page.locator('[data-role="examiner"]')).toContainText('Rejetée');
+  await expect(page.locator('[data-action="a-negocier"]')).toHaveCount(0);
+  await capturer(page, info, 'R2-12-refus-puis-page-relue');
 });
 
 // ------------------------------------------------------------------ D2, D5

@@ -18,7 +18,7 @@ import { creerZonePdf } from './pdf-lecteur.js';
 import { colonnesUtiles, bonsDe, intertitres, aDesBonsLisibles, BULLE_BL_NON_RELEVE, prixImprime, fraisImprime, aDeuxPrix, lectureQuiColle } from './lignes-facture.js';
 import { TEXTES_REPERES, indexerReperes, rangeeReperable, etatReperes, rangeesCliquables, cadresDeLignesPermis, cadresDeChamp, sansCadreDeLigne, estEcoContribution, CHAMPS_REPERABLES, cadresDeLigne, cadresDeBon, cadresAPoser, cadresDeLigneEtDeSonBon, premiereLigneDuBon, ligneDuBon, autresLignesDuBon, statutReperes, bulleReperes, etiquetteLigne, etiquetteBon, phraseReperes } from './reperes-facture.js';
 import { chargement as chargementListe, etatErreur, etatVide } from './composants.js';
-import { controlerFacture, alertesAffichees, problemeLecture, synthese, normaliserIban, sirenDe, tvaUeDe, numeroFournisseurAffiche, controlesApresDecision, factureDeFournisseurEssai } from './controles.js';
+import { controlerFacture, alertesAffichees, problemeLecture, synthese, normaliserIban, sirenDe, tvaUeDe, numeroFournisseurAffiche, controlesApresDecision, factureDeFournisseurEssai, acquittable, constatDe, normaliserRaison } from './controles.js';
 import { etiquetteTest } from '../achatscommun/essai.js';
 import { chargerIdentiteEspace } from '../achatscommun/identite-espace.js';
 import { enDepassement, enDiscussion, petitsBandeaux, bandeauxFacture, depassementsParLigne, mentionLigne, confirmationAccepter, messagePrixAccepte, corpsLigne, TITRE_ACCEPTER_PRIX, MESSAGE_A_NEGOCIER, MESSAGE_DEJA_A_NEGOCIER, TEXTES as TEXTES_NEGOCIER, discussionEnCours, negociationEnCoursOuverte, discussionTerminee, sansNouvelleNegociation, prixConvenuDuBandeau, articleAvecReference, PHRASE_CLOTURE, TITRE_CLORE } from '../achatscommun/a-negocier.js';
@@ -72,6 +72,7 @@ import { resumeControles, phraseComptage, etiquetteDuTitre, valeurCaseAgence, cr
 import { niveauPastille } from './pastilles.js';
 import { MOTS_ETAPE } from './affectation-mots.js';
 import { boutonCrayon } from '../achatscommun/crayon.js';
+import { dessinPoint, TEXTES_ACQUITTER } from './points-acquittes.js';
 import { PHRASE_ACCEPTEE } from './corrections-logique.js';
 import { etatDeFiche, motEtatDeFiche, bandeauRejet, titreBandeauRejet, texteOriginal, valeurCaseRejetee, phraseAnnulationValide, messageErreurAnnulation, texteFinAnnulation, ecritRejetAnnule, TEXTES_FICHE_REJETEE } from './fiche-rejetee-logique.js';
 
@@ -410,7 +411,9 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     const controle = lirePrixSur(dn, f);
     if (!attendrePrix) void controle.then((prixLu) => appliquerPrix(prixLu, c));
     const siren = f.fournisseur_siren ?? sirenDe(f.extraction);
-    const [li, me, ch, ag, es, te, rp, qui, nc, co, nl, ir, ei, rj, rpr, cpt, mn] = await Promise.allSettled([
+    const gestesAvant = gestesAcquittement;
+    const pointsAvant = () => (d?.f?.id === f.id && gestesAvant !== gestesAcquittement ? d.pointsAcquittes : null);
+    const [li, me, ch, ag, es, te, rp, qui, nc, co, nl, ir, ei, rj, rpr, cpt, mn, pa] = await Promise.allSettled([
       dn.listerLignes(f.id),
       siren ? dn.listerMemeFournisseur(siren, f.id) : tvaUeDe(f.extraction) && typeof dn.listerMemeTvaUe === 'function' ? dn.listerMemeTvaUe(tvaUeDe(f.extraction), f.fournisseur, f.id) : Promise.resolve([]),
       dn.listerChantiers(), dn.listerAgences(),
@@ -432,7 +435,9 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
       // A4 : « Cette facture compte … depuis le … » (vue 145) ; ne lève jamais (absente ou panne : « Depuis le – ⓘ »). Une facture rejetée n'en a pas besoin.
       f.statut !== 'refusee' && typeof dn.lireComptage === 'function' ? dn.lireComptage(f.id) : Promise.resolve(null),
       // FOU1 : facture sans SIREN : les factures de l'espace au même numéro (« Doublon ») ; undefined : rien à chercher ; en échec : null (contrôle non fait).
-      typeof dn.listerMemeNumero === 'function' ? dn.listerMemeNumero(f).catch((e) => { console.warn('Facture : lecture des factures de même numéro impossible', e?.code ?? e?.message); return null; }) : Promise.resolve(undefined)]);
+      typeof dn.listerMemeNumero === 'function' ? dn.listerMemeNumero(f).catch((e) => { console.warn('Facture : lecture des factures de même numéro impossible', e?.code ?? e?.message); return null; }) : Promise.resolve(undefined),
+      // Acquitter 2 : les points acquittés en vigueur ; ne lève jamais (vue absente ou panne : `lisible` faux, les points restent allumés, aucun bouton).
+      typeof dn.lirePointsAcquittes === 'function' ? dn.lirePointsAcquittes(f.id) : Promise.resolve(null)]);
     if (!vivant || n !== numeroLecture) return;
     if (attendrePrix) {
       const prixLu = await controle;
@@ -454,14 +459,14 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     // lecture en échec ou encore coupée : null (contrôle non fait, comme avant). Absente de l'accès : undefined (comme avant).
     const memesDoublon = me.status === 'fulfilled' && me.value === null && typeof dn.listerMemeCleDoublon === 'function' ? await dn.listerMemeCleDoublon(f).catch((e) => { console.warn('Facture : lecture ciblée du doublon impossible', e?.code ?? e?.message); return null; }) : undefined;
     if (!vivant || n !== numeroLecture) return;
-    d = { f, etatIa: val(ei), rejet: val(rj), comptage: val(cpt), contenu, correction, toutesLignes, natures: val(nl)?.parLigne instanceof Map ? val(nl) : { etat: 'absente', parLigne: new Map() }, lignes: correction?.lignes ? correction.lignes.filter((l) => !l.ligne_vide) : val(li), meme: voisinesLues, ...(memesDoublon !== undefined ? { memesDoublon } : {}), memesNumeroSansSiren: val(mn), essais: val(es), tests: val(te), chantiers: val(ch), agences: val(ag), memeEnEchec: me.status === 'rejected', identite: val(qui), nomsCourts: val(nc), ibansReconnus: Array.isArray(val(ir)?.liste) ? val(ir).liste : [], reconnaissanceLisible: val(ir)?.lisible === true, reperes: Array.isArray(val(rpr)) ? indexerReperes(val(rpr), toutesLignes) : null };   // CAD : null = la lecture des cadres a échoué (jamais confondu avec « aucun cadre »)
+    d = { f, etatIa: val(ei), rejet: val(rj), comptage: val(cpt), contenu, correction, toutesLignes, natures: val(nl)?.parLigne instanceof Map ? val(nl) : { etat: 'absente', parLigne: new Map() }, lignes: correction?.lignes ? correction.lignes.filter((l) => !l.ligne_vide) : val(li), meme: voisinesLues, ...(memesDoublon !== undefined ? { memesDoublon } : {}), memesNumeroSansSiren: val(mn), pointsAcquittes: pointsAvant() ?? val(pa) ?? { liste: [], lisible: false }, essais: val(es), tests: val(te), chantiers: val(ch), agences: val(ag), memeEnEchec: me.status === 'rejected', identite: val(qui), nomsCourts: val(nc), ibansReconnus: Array.isArray(val(ir)?.liste) ? val(ir).liste : [], reconnaissanceLisible: val(ir)?.lisible === true, reperes: Array.isArray(val(rpr)) ? indexerReperes(val(rpr), toutesLignes) : null };   // CAD : null = la lecture des cadres a échoué (jamais confondu avec « aucun cadre »)
     // Le repère choisi ne vaut que pour une ligne encore affichée (lignes remplacées depuis : plus de cadre, jamais celui d'une autre ligne).
     // CAD : une case de l'en-tête (« champ ») n'est attachée à aucune ligne : ce choix survit à la relecture.
     if (repereChoisi && repereChoisi.type !== 'champ' && !(toutesLignes ?? []).some((l) => l.id && String(l.id) === repereChoisi.ligneId)) repereChoisi = null;
     d.f = nommer(d.f);
     ibanErreur = ''; // la ligne a été relue : l'ancien message ne vaut plus
     // A2-3 : « par toi » (l'adresse de la personne connectée) ; une lecture qui échoue laisse `moi` vide (le texte dit alors « par <début de l'adresse> »).
-    if (!moi && d.ibansReconnus.length) { try { moi = String((await obtenirBadge()).claims?.email ?? ''); } catch { moi = ''; } if (!vivant || n !== numeroLecture) return; }
+    if (!moi && (d.ibansReconnus.length || d.pointsAcquittes.liste.length)) { try { moi = String((await obtenirBadge()).claims?.email ?? ''); } catch { moi = ''; } if (!vivant || n !== numeroLecture) return; }
     lecture = 'ok'; peutEtreAncienne = false; relectureLongue = false;
     // Suggestion d'agence : seulement si la personne n'a encore rien choisi (et que son choix existe encore sinon).
     if (choixAgence && d.agences && !d.agences.some((a) => a.id === choixAgence.id)) { choixAgence = null; agenceReprise = false; }
@@ -569,7 +574,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   const estFactureTest = (f) => (d?.tests ? d.tests.has(f.id) : essaiDe(f));
   // B1a : l'agence du contrôle : à traiter, celle de la case « Agence » (choisie par la personne ou proposée ; vidée : aucune) ; décidée, celle de la base.
   const agenceDuControle = () => (d.f.statut === 'a_valider' ? choixAgence?.id : d.f.etablissement_id) ?? null;
-  const controlesDe = () => controlerFacture(d.f, d.meme, d.lignes, d.identite ?? null, { fournisseurEssai: essaiDe(d.f), ibansReconnus: d.ibansReconnus ?? [], agences: d.agences ?? null, agenceChoisie: agenceDuControle(), ...(d.memesDoublon !== undefined ? { memesDoublon: d.memesDoublon } : {}), memesNumeroSansSiren: d.memesNumeroSansSiren, ...(d.contenu ? { contenu: { ...d.contenu, lignes: d.lignes, test: estFactureTest(d.f) } } : {}) });
+  const controlesDe = () => controlerFacture(d.f, d.meme, d.lignes, d.identite ?? null, { fournisseurEssai: essaiDe(d.f), ibansReconnus: d.ibansReconnus ?? [], agences: d.agences ?? null, agenceChoisie: agenceDuControle(), ...(d.memesDoublon !== undefined ? { memesDoublon: d.memesDoublon } : {}), memesNumeroSansSiren: d.memesNumeroSansSiren, pointsAcquittes: d.pointsAcquittes?.liste, ...(d.contenu ? { contenu: { ...d.contenu, lignes: d.lignes, test: estFactureTest(d.f) } } : {}) });
   // Règle du 02/12/2026 (« – » suivi d'un ⓘ) : un champ que la lecture n'a pas trouvé montre « – ⓘ » ; `bulle` dit pourquoi (par défaut : « Non lu sur la facture. »).
   const ligneChamp = (libelle, valeur, cle, bulle = lecturePasFinie(d?.f)?.bulle ?? BULLES_FACTURE.nonLu) => h('div', { class: 'champ-lu', dataset: { champ: cle } }, h('span', { class: 'etiquette' }, libelle), h('span', { class: 'valeur-lue' }, ouManque(valeur, bulle, libelle)));
 
@@ -895,24 +900,117 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     queueMicrotask(() => { if (vivant) conteneur.querySelector('[data-action="annuler-accepter-nom"]')?.focus({ preventScroll: true }); });
   }
 
+  // ------------------------------------------------------------ Acquitter un point (Acquitter 2, dessins pages 03 à 13)
+  let acquitEnCours = false; // une écriture à la fois : un double clic n'écrit qu'une fois
+  let gestesAcquittement = 0; // une relecture partie avant un geste ne remet pas l'ancien état
+  let acquitErreur = null; // { controle, texte }
+  let raisonOuverte = null; // { controle, texte, erreur } : le champ « Raison (facultative) » ouvert, avec ce qui est déjà tapé
+  const peutAcquitter = () => d.pointsAcquittes?.lisible === true && d.f.statut !== 'refusee' && !compteLecteur();
+  const lePoint = (id) => controlesDe().find((c) => c.id === id) ?? null;
+  /** Le constat d'un point, acquitté ou non : celui de son état d'origine. */
+  const constatDuPoint = (c) => constatDe(c.acquitte ? { ...c, etat: c.etatConstate } : c);
+  /** Ce qui dépend des contrôles, redessiné sur place : la carte, le nombre de « 1 · Contrôles », « Ta décision ». La page n'est ni rechargée ni remontée. */
+  function suivreAcquittements() { majControles(); majDecision(); }
+  const poserFocus = (selecteur) => queueMicrotask(() => { if (vivant) racine.querySelector(`#nos-controles ${selecteur}`)?.focus({ preventScroll: true }); });
+
+  /** Écrit (`ecrire`), relit les acquittements de la facture, redessine sur place. Rend vrai si c'est écrit. `local` : la ligne à garder si la relecture échoue (le geste, lui, est fait). */
+  async function gesteAcquittement(factureId, ecrire, local) {
+    if (acquitEnCours) return false;
+    acquitEnCours = true; acquitErreur = null;
+    const ici = () => vivant && d?.f?.id === factureId;
+    if (ici()) majControles();
+    try {
+      await ecrire();
+      gestesAcquittement += 1;
+      const lus = typeof donnees().lirePointsAcquittes === 'function' ? await donnees().lirePointsAcquittes(factureId).catch(() => null) : null;
+      if (!moi) { try { moi = String((await obtenirBadge()).claims?.email ?? ''); } catch { /* « par <compte> » */ } }
+      if (ici()) d.pointsAcquittes = lus?.lisible ? lus : { liste: local(d.pointsAcquittes?.liste ?? []), lisible: true };
+      return true;
+    } catch (e) {
+      console.warn('Examiner : acquittement impossible', e?.codeServeur ?? e?.code ?? e?.message);
+      return false;
+    } finally {
+      acquitEnCours = false;
+      if (ici()) suivreAcquittements();
+    }
+  }
+  const ligneLocale = (corps) => (liste) => [...liste.filter((x) => x.controle !== corps.controle), { ...corps, id: null, cree_le: new Date().toISOString(), cree_par: moi, par_ou: 'ecran' }];
+  const erreurDuPoint = (id) => { acquitErreur = { controle: id, texte: TEXTES_ACQUITTER.erreur }; if (vivant && d) majControles(); };
+
+  async function acquitter(id) {
+    const c = lePoint(id);
+    if (acquitEnCours || occupe || !c || !acquittable(c)) return;
+    const f = d.f;
+    const corps = { facture_id: f.id, controle: id, ...constatDuPoint(c), raison: null };
+    if (!(await gesteAcquittement(f.id, () => donnees().acquitterPoint(corps), ligneLocale(corps)))) { erreurDuPoint(id); return; }
+    toast(TEXTES_ACQUITTER.toast, { duree: DUREE_ANNULATION, action: { libelle: 'Annuler', surClic: () => annulerAcquittement(f.id, id) } });
+    if (!vivant || d?.f?.id !== f.id) return;
+    if (id !== 'document') { raisonOuverte = { controle: id, texte: '', erreur: '' }; majControles(); poserFocus('[data-champ="raison-acquittement"]'); }
+  }
+  /** « Annuler » de la vignette (8 s) et « Annuler l'acquittement » de la ligne : le même geste, écrit dans l'historique ; le point se rallume tel qu'il est. */
+  async function annulerAcquittement(factureId, id) {
+    if (acquitEnCours) return;
+    if (raisonOuverte?.controle === id) raisonOuverte = null;
+    const fait = await gesteAcquittement(factureId, () => donnees().annulerAcquittement(factureId, id), (liste) => liste.filter((x) => x.controle !== id));
+    const ici = vivant && d?.f?.id === factureId;
+    if (fait) { if (ici) poserFocus(`[data-controle="${id}"] [data-action="acquitter"]`); return; }
+    if (ici) erreurDuPoint(id); else toast(TEXTES_ACQUITTER.erreur, { type: 'erreur' });
+  }
+  /** La raison : un nouveau geste « acquitter » du même constat (les gestes d'avant restent dans l'historique). Champ vide : rien d'écrit. */
+  async function enregistrerRaison() {
+    const id = raisonOuverte?.controle;
+    const c = id ? lePoint(id) : null;
+    if (acquitEnCours || !c?.acquitte) return;
+    const raison = normaliserRaison(raisonOuverte.texte);
+    if (!raison) { raisonOuverte = null; majControles(); return; }
+    const corps = { facture_id: d.f.id, controle: id, ...constatDuPoint(c), raison };
+    if (await gesteAcquittement(d.f.id, () => donnees().acquitterPoint(corps), ligneLocale(corps))) raisonOuverte = null;
+    else if (raisonOuverte) raisonOuverte.erreur = TEXTES_ACQUITTER.erreur;
+    if (vivant && d) majControles();
+  }
+  /** Le doublon de même numéro : « Corriger le numéro » = le crayon de la case « N° » de « La facture ». */
+  function corrigerNumeroDuPoint() {
+    const crayon = racine.querySelector('[data-champ-corrige="numero"][data-action="corriger"]');
+    if (!crayon) return;
+    crayon.scrollIntoView({ block: 'center' });
+    crayon.click();
+  }
+  function pointDe(c, brut) {
+    const id = c.id;
+    return dessinPoint(c, {
+      peut: peutAcquitter(), moi, enCours: acquitEnCours || occupe, erreur: acquitErreur?.controle === id ? acquitErreur.texte : '', raison: raisonOuverte?.controle === id ? raisonOuverte : null,
+      acquittable: acquittable(brut), crayonNumero: !corrections.raisonEntete(), rejetable: d.f.statut === 'a_valider' || (d.f.statut === 'acceptee' && !donnees().estSupabase()),
+    }, {
+      acquitter: () => acquitter(id), annuler: () => annulerAcquittement(d.f.id, id), enregistrerRaison, corrigerNumero: corrigerNumeroDuPoint, rejeter: () => rejeter('doublon'),
+      ouvrirRaison: () => { raisonOuverte = { controle: id, texte: '', erreur: '' }; majControles(); poserFocus('[data-champ="raison-acquittement"]'); },
+      surTexte: (v) => { if (raisonOuverte) raisonOuverte.texte = v; },
+      fermerRaison: () => { raisonOuverte = null; majControles(); poserFocus(`[data-controle="${id}"] [data-action="ajouter-raison"]`); },
+    });
+  }
+
   function blocControles(tous) {
     // Facture déjà acceptée ou refusée : les mêmes contrôles, sans les conseils « avant d’accepter » (correction du 28/11/2026).
     const decidee = d.f.statut !== 'a_valider';
     const controles = decidee ? controlesApresDecision(tous) : tous;
-    const ligne = (c) => {
+    const ligne = (c, i) => {
+      const point = pointDe(c, tous[i]);
+      const autre = c.autreFactureId ?? (c.id === 'doublon' && !c.acquitte ? c.autreId : null); // dessins pages 11 et 11b : le lien aussi sur la ligne « Doublon »
       // A2-3 : seule la ligne « IBAN » ajoute son détail et son geste (dessin validé du 15/12/2026) ; décidée ou non, la facture montre le même détail.
-      const iban = dessinIban(c, { lisible: d.reconnaissanceLisible === true, moi, enCours: ibanEnCours, erreur: ibanErreur }, { reconnaitre: reconnaitreIban, retirer: retirerIbanReconnu });
-      const nomLu = montreNomLu(c);
+      const iban = dessinIban(c, { lisible: d.reconnaissanceLisible === true, moi, enCours: ibanEnCours, erreur: ibanErreur }, { reconnaitre: reconnaitreIban, retirer: retirerIbanReconnu, acote: point.gestes });
+      const nomLu = montreNomLu(c) && !c.acquitte; // un nom acquitté pour cette facture : plus de « Accepter ce nom » sur la ligne verte
       if (nomLu && c.nomAAccepter) demanderPeutNom();
-      const ajoutNom = dessinAjoutNom(c, { peut: peutNom, enCours: nomEnCours, erreur: nomErreur, ouvert: nomOuvert },
+      const ajoutNom = !nomLu ? null : dessinAjoutNom(c, { peut: peutNom, enCours: nomEnCours, erreur: nomErreur, ouvert: nomOuvert },
         { accepter: accepterNomEntreprise, ouvrir: () => { nomOuvert = true; nomErreur = ''; rendre(); poserFocusAnnulerNom(); }, annuler: () => { nomOuvert = false; nomErreur = ''; rendre(); } });
       return h('li', { class: `controle controle-${c.etat}`, dataset: { controle: c.id, etat: c.etat } },
         h('span', { class: 'controle-icone', 'aria-hidden': 'true' }, icone(ICONE_ETAT[c.etat] ?? 'info', { taille: 18 })),
-        h('span', { class: 'controle-texte' }, h('b', {}, c.titre), nomLu ? [' ', iconeInfo(BULLE_TITRE_DESTINATAIRE, c.titre)] : null, h('span', { class: 'controle-etat' }, ` · ${TEXTE_ETAT[c.etat] ?? c.etat}`), h('span', { class: 'controle-phrase' }, iban.phrase ?? c.phrase, c.bulle ? [' ', iconeInfo(c.bulle, c.titre)] : null,
-          c.autreFactureId ? [' ', h('a', { href: lien(`achatsfactures/examiner/${c.autreFactureId}`), dataset: { role: 'autre-facture' } }, 'Ouvrir l’autre facture')] : null), iban.detail, ajoutNom));
+        h('span', { class: 'controle-texte' }, h('b', {}, c.titre), nomLu ? [' ', iconeInfo(BULLE_TITRE_DESTINATAIRE, c.titre)] : point.bulleTitre ? [' ', iconeInfo(point.bulleTitre, c.titre)] : null, h('span', { class: 'controle-etat' }, ` · ${point.mot ?? TEXTE_ETAT[c.etat] ?? c.etat}`), h('span', { class: 'controle-phrase' }, iban.phrase ?? c.phrase, c.bulle ? [' ', iconeInfo(c.bulle, c.titre)] : null,
+          autre ? [' ', h('a', { href: lien(`achatsfactures/examiner/${autre}`), dataset: { role: 'autre-facture' } }, 'Ouvrir l’autre facture')] : null), point.detail, iban.detail, ajoutNom), iban.acote ? null : point.gestes); // IBAN (dessin page 10) : « Acquitter » à côté de « Je reconnais ce nouvel IBAN »
     };
+    // Acquitter 2 (dessin page 07) : seulement quand on SAIT que le point est nouveau : la facture compte et un point déjà acquitté s'est rallumé.
+    const apresCoup = d.f.statut === 'acceptee' && tous.some((c) => c.acquitteAutreConstat);
     return h('section', { class: 'carte-section examiner-bloc', dataset: { bloc: 'controles' }, id: 'nos-controles' },
       h('h2', {}, 'Nos contrôles'), h('p', { class: 'aide', dataset: { role: 'synthese' } }, synthese(controles, decidee)), ligneComptage(),
+      apresCoup ? h('p', { class: 'controle-apres-coup', dataset: { role: 'point-apres-coup' } }, TEXTES_ACQUITTER.apresCoup) : null,
       h('ul', { class: 'liste-controles' }, controles.map(ligne), corrections.controlesEnPlus()),
       d.memeEnEchec ? h('p', { class: 'erreur', role: 'alert' }, 'Historique du fournisseur illisible : contrôles liés non faits') : null,
       h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'nos-controles' }, onclick: () => fenetreControles() }, icone('info', { taille: 16 }), 'Nos contrôles anti-arnaque'));
@@ -1306,14 +1404,16 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
    * ou la liste « À traiter ou en cours » s'il n'en reste pas ou si on n'est pas venu d'une liste ; enfin la vignette « Annuler » de 8 s. Dans la pile : `surDecision`, comme avant.
    * C6 : motif « Doublon » et contrôle « Doublon » qui a trouvé une facture : elle part comme original ; si la base la refuse (`original_invalide`), le rejet repart sans elle.
    */
-  async function rejeter() {
+  /** `motif` : déjà coché à l'ouverture (Acquitter 2 : « doublon », depuis la ligne du doublon). */
+  async function rejeter(motif = null) {
     if (occupe || !d) return;
     const f = d.f;
     const controles = controlesDe();
-    const trouve = (id) => controles.find((c) => c.id === id && (c.etat === 'anomalie' || c.etat === 'alerte')) ?? null;
+    // Acquitter 2 : un doublon acquitté (vert) reste proposé comme motif : on lit son état d'origine.
+    const trouve = (id) => controles.find((c) => c.id === id && ['anomalie', 'alerte'].includes(c.etatConstate ?? c.etat)) ?? null;
     const doublonNumero = trouve('doublon');
     const r = await fenetreRejet({
-      f, doublonVu: !!(doublonNumero || trouve('doublon_contenu')), lireNumeroOriginalDe: () => donnees().lireNumeroOriginalDe(f.id),
+      f, motif, doublonVu: !!(doublonNumero || trouve('doublon_contenu')), lireNumeroOriginalDe: () => donnees().lireNumeroOriginalDe(f.id),
       executer: async ({ code, phrase }) => {
         poserOccupe(true); // la pile désactive « Passer » pendant l'écriture
         try {
@@ -1444,7 +1544,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   // ------------------------------------------------------------ « À négocier » : mettre à négocier, accepter le nouveau prix, noter le résultat
   const PHRASE_DETAILS_ILLISIBLES = 'L’accord valable jusqu’au et la note déjà enregistrés n’ont pas pu être lus : ferme cette fenêtre et recharge la page, sinon ils seraient effacés.';
   /** Les refus de la porte qui disent que la page n'est plus à jour : elle est relue. */
-  const CODES_PRIX_PERIMES = new Set(['pas_de_depassement', 'prix_change', 'pas_en_hausse', 'aucun_achat', 'ligne_introuvable', 'decision_introuvable', 'decision_changee', 'pas_a_negocier', 'resultat_deja_note']);
+  const CODES_PRIX_PERIMES = new Set(['pas_de_depassement', 'facture_rejetee', 'prix_change', 'pas_en_hausse', 'aucun_achat', 'ligne_introuvable', 'decision_introuvable', 'decision_changee', 'pas_a_negocier', 'resultat_deja_note']);
   /** Après un geste réussi : le message, le nombre jaune « Négociations » (et « Hausses de prix » quand le prix de référence a changé), puis la page relue. */
   async function apresGestePrix(message, { hausses = false } = {}) {
     erreurPrix = '';

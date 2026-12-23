@@ -196,6 +196,26 @@ describe('051 + 052 : le prix de référence et « À négocier » depuis une fa
     assert.equal(intrus.ouvertures.n, 0, 'la base n’est jamais ouverte pour un compte non autorisé');
   });
 
+  test('R2-13 facture rejetée (155) : depassementsPrix est vide ; mettre à négocier et accepter rendent la phrase de la porte (l’assistant n’a aucun contrôle à lui)', async () => {
+    // La vue ne rend plus les lignes d'une facture rejetée (preuve : outils/base/tests/155_rejetee_hors_prix_reference.sql) : la fausse base rend donc une liste vide.
+    const base = base051();
+    const { s } = service({ base });
+    assert.deepEqual((await lire_facture_achat.executer(contexte(s, { factureId: F1 }))).depassementsPrix, []);
+    for (const [outil, fonction, phrase] of [
+      [mettre_a_negocier_facture_achat, 'mettre_a_negocier_ligne', 'Cette facture est rejetée : annule le rejet avant de négocier ou de contester un prix.'],
+      [accepter_prix_facture_achat, 'accepter_prix_ligne', 'Cette facture est rejetée : annule le rejet avant d’accepter un nouveau prix.'],
+    ]) {
+      const refuse = base051();
+      const vrai = refuse.ouvrir;
+      refuse.ouvrir = async (...a) => {
+        const cx = await vrai(...a);
+        const lire = cx.interroger;
+        return { ...cx, interroger: async (sql, v) => { if (sql.includes(`"${fonction}"`)) throw Object.assign(new Error('refus de la base'), { code: 'P0001', detail: 'facture_rejetee' }); return lire(sql, v); } };
+      };
+      await assert.rejects(() => outil.executer(contexte(service({ base: refuse }).s, { ligneId: L1, prixFacture: 100 })), (e) => e.message === phrase, fonction);
+    }
+  });
+
   test('S11 les trois outils de contestation n’existent plus : ni exportés, ni dans le catalogue, ni dans le service ; v_contestations n’est plus lue par l’assistant', () => {
     for (const nom of ['lister_contestations_achat', 'contester_prix_achat', 'noter_resultat_contestation_achat']) {
       assert.equal(outils[nom], undefined, `${nom} n’est plus exporté`);
