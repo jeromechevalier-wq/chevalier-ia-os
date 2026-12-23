@@ -345,6 +345,51 @@ export function jumellesDansLOrdre({ pages, lignes, cadres, deja = [] }) {
   return retires.size || ajoutes.length ? [...cadres.filter((c) => !retires.has(c)), ...ajoutes] : cadres;
 }
 
+/** Un nombre écrit seul dans un mot (« 33,50 », « 5 »), en valeur absolue ; sinon null. */
+const nombreSeul = (x) => (/^-?\d+(?:[.,]\d{1,5})?-?$/.test(x) ? Math.abs(Number(x.replace(/-/g, '').replace(',', '.'))) : null);
+/** La quantité et le prix unitaire de la ligne sont-ils écrits sur la rangée, dans deux mots différents ? */
+function porteLeCalcul(r, q, pu) {
+  const nombres = r.texte.split(/[\s|]+/).map(nombreSeul).filter((v) => v !== null);
+  const i = nombres.findIndex((v) => Math.abs(v - q) < 0.0005);
+  return i >= 0 && nombres.some((v, k) => k !== i && Math.abs(v - pu) < 0.00005);
+}
+/**
+ * LE SOUS-TOTAL PRIS POUR LA LIGNE (23/12/2026). Cause du faux cadre mesuré : l'OCR n'avait pas lu le montant sur la vraie rangée (« quantité | prix | ») ; le sous-total de la personne, dessous,
+ * restait la seule rangée au bon montant, avec un mot de la désignation. Ici, pour une ligne dont quantité × prix unitaire fait le montant au centime : si la rangée encadrée porte le montant sans le
+ * prix unitaire, et si une AUTRE rangée, que personne n'a, porte la quantité, le prix unitaire et une preuve de la ligne (référence ou mot de la désignation), c'est elle la rangée de la ligne ;
+ * s'il y en a plusieurs : aucun cadre. Deux lignes au même calcul : rien ne bouge ici. Jamais une rangée de totaux, ni sous les totaux. `deja` : jamais touchés. Rend la liste des cadres (la même si rien ne change).
+ */
+export function rangeeDuCalcul({ pages, lignes, cadres, deja = [] }) {
+  if (!Array.isArray(pages)) return cadres;
+  const intouchables = new Set(deja);
+  const rs = rangeesAvantTotaux(pages);
+  const deLigne = cadres.filter((c) => c.nature === 'ligne');
+  const surLaRangee = (r) => deLigne.filter((c) => memeRangee(c, r) >= 0.5);
+  const remplaces = new Map();
+  const L = lignesOrdonnees(lignes);
+  const memeCalcul = (a, b) => egal(Math.abs(Number(a.quantite)), Math.abs(Number(b.quantite))) && egal(Math.abs(Number(a.prix_unitaire ?? a.pu)), Math.abs(Number(b.prix_unitaire ?? b.pu)));
+  for (const l of L) {
+    if (L.some((x) => x !== l && memeCalcul(x, l))) continue;   // le même calcul deux fois sur la facture : la rangée libre peut être celle de l'autre ligne (`jumellesDansLOrdre` décide)
+    const cadre = deLigne.find((c) => Number(c.position) === Number(l.position));
+    if (!cadre || intouchables.has(cadre)) continue;
+    const [q, pu, ht] = [l.quantite, l.prix_unitaire ?? l.pu, l.montant_ht].map((v) => Math.abs(Number(v)));
+    if (!(q > 0 && pu > 0) || cts(q * pu) !== cts(ht) || egal(pu, ht) || egal(q, ht)) continue;
+    const sienne = rs.filter((r) => memeRangee(cadre, r) >= 0.5);
+    if (sienne.length !== 1 || !sienne[0].jetons.some((j) => egal(j.v, ht)) || sienne[0].jetons.some((j) => egal(j.v, pu)) || portePrix(sienne[0], pu)) continue;
+    const mots = motsPreuve(designationDuDocument(l.designation)); const ref = compact(l.reference_fournisseur);
+    const autres = rs.filter((r) => r !== sienne[0] && !RE_PAS_UNE_LIGNE.test(r.n) && porteLeCalcul(r, q, pu) && (aLaReference(r, ref) || mots.some((m) => ` ${r.n} `.includes(` ${m} `))) && !surLaRangee(r).length);
+    if (autres.length) remplaces.set(cadre, autres.length === 1 ? autres[0] : null);
+  }
+  if (!remplaces.size) return cadres;
+  const voulues = [...remplaces.values()].filter(Boolean);
+  return cadres.map((c) => {
+    if (!remplaces.has(c)) return c;
+    const r = remplaces.get(c);
+    const neuf = r && voulues.filter((x) => x === r).length === 1 ? cadreDeRangee(r) : null;   // deux lignes pour la même rangée : aucune des deux
+    return neuf ? { nature: 'ligne', position: c.position, ...neuf } : null;
+  }).filter(Boolean);
+}
+
 /**
  * Le même contrôle SANS les rangées, pour des cadres rangés par un ancien essai : les positions des jumelles dont les cadres ne sont pas sûrs. Sûr = toutes les jumelles d'un même entre-deux sont encadrées,
  * de haut en bas dans l'ordre des lignes, entre leurs voisines encadrées. Un cadre plus haut que large (page tournée) ne se compare pas : pas sûr.

@@ -55,6 +55,7 @@ export const SQL_COUT_SCAN = 'insert into public.couts_ia (courriel_id, cle_fich
 export const TITRE_ESSAI_SCANS = '# Relecture des scans : ESSAI (rien n\'a été écrit sur les factures)';
 const TITRES = Object.freeze({ compter: '# Relecture des scans : COMPTER (aucun appel, aucune écriture)', essai: TITRE_ESSAI_SCANS, pour_de_bon: '# Relecture des scans : POUR DE BON' });
 export const PHRASE_ESSAI_SCANS = 'Le pour de bon écrit les lectures de cet essai, rangées à côté du rapport : il ne rappelle pas l\'IA. Garde le rapport et son dossier « .lectures » ensemble.';
+export const PHRASE_REEMPLOI = 'Réemploi : des lectures déjà payées par un essai d\'avant, repassées par les règles d\'aujourd\'hui. Aucun appel à l\'IA.';
 export const PHRASE_VIDE_SCANS = 'Aucune facture à relire : 0 facture.';
 export const PHRASE_SANS_ESSAI_SCANS = 'Une facture demandée n\'a pas de lecture gardée (une empreinte) dans le rapport de l\'essai : rien n\'a été lu.';
 export const PHRASE_PAS_INSTALLEE = 'La migration 140 n\'est pas installée dans cette base : rien n\'a été lu.';
@@ -76,9 +77,10 @@ export async function noterCoutScan({ acces, config, robot, factureId, appel: a,
 }
 
 /** L'objet `ia` de relireParCode pour un mode du lot. */
-export function iaPourScan({ mode, client = null, modele, modeleSecours, delais = null, avecAcceptees = false, tousFournisseurs = false, bonsSeulement = false, empreinteAttendue = null, lectureEssai = null }) {
+export function iaPourScan({ mode, client = null, modele, modeleSecours, delais = null, avecAcceptees = false, tousFournisseurs = false, bonsSeulement = false, reemploi = false, empreinteAttendue = null, lectureEssai = null }) {
   const portee = { avecAcceptees, ...(tousFournisseurs ? { tousFournisseurs: true } : {}), ...(tousFournisseurs && bonsSeulement ? { bonsSeulement: true } : {}) };
   if (mode === 'compter') return { compter: true, ...portee };
+  if (mode === 'essai' && reemploi) return { ...portee, reemploi: true, empreinteAttendue, lectureEssai, jugerRecul };   // aucun client : aucun appel possible
   if (mode === 'pour_de_bon') return { ...portee, empreinteAttendue, lectureEssai, jugerRecul };
   return { client, modele, modeleSecours, delais, robot: ROBOT_SCANS, ...portee, noterCout: noterCoutScan, jugerRecul };
 }
@@ -115,9 +117,10 @@ const lignesDuRapport = (texte) => String(texte).split(/\r?\n/).map((l) => l.spl
 export const essaiCouvreScans = (empreintes, ids) => empreintes instanceof Map && ids.every((id) => EMPREINTE.test(empreintes.get(String(id).toLowerCase()) ?? ''));
 
 /** Les arguments du lanceur qui engagent de l'argent ou une écriture. Rend { mode } ou { erreur } (rien n'est ouvert). */
-export function modeDemande({ essai = false, pourDeBon = false, confirmer, apresEssai, plafondEur, tous = false } = {}) {
+export function modeDemande({ essai = false, pourDeBon = false, confirmer, apresEssai, plafondEur, tous = false, reprendre } = {}) {
   const plafondMax = plafondMaxScans(tous);
   if (essai && pourDeBon) return { erreur: '--essai et --pour-de-bon ne vont pas ensemble.' };
+  if (reprendre !== undefined && (!essai || !tous || !reprendre)) return { erreur: '--reprendre <rapport d\'un essai payé> ne va qu\'avec --essai et --tous-fournisseurs.' };
   if (pourDeBon && (!confirmer || !apresEssai)) return { erreur: '--pour-de-bon exige --confirmer <nom exact de la base> et --apres-essai <rapport de l\'essai>.' };
   if (!pourDeBon && (confirmer !== undefined || apresEssai !== undefined)) return { erreur: '--confirmer et --apres-essai ne servent qu\'avec --pour-de-bon.' };
   if (plafondEur !== undefined && !(Number(plafondEur) > 0 && Number(plafondEur) <= plafondMax)) return { erreur: `--plafond-eur : un montant entre 0 et ${plafondMax} € (il peut seulement baisser le plafond total).` };
@@ -129,20 +132,23 @@ export function modeDemande({ essai = false, pourDeBon = false, confirmer, apres
  *  - relire({ factureId, mode, client, identite, empreinteAttendue, lectureEssai }) : relit UNE facture (relireParCode avec `iaPourScan`) ; rend son bilan, ou lève ;
  *  - rangerLecture(id, lecture) (essai) et lireLecture(id) (pour de bon, null si absente) : les lectures de l'essai, hors du dépôt ;
  *  - installee() : la migration 140 est-elle là ; depense() et moyenne() : SQL_DEPENSE_SCANS et SQL_MOYENNE_SCANS ; identiteEspace() : { siren, siret, noms } ou null ; clientPour() : le client d'IA ;
- *  - empreintes : Map de l'essai (pour de bon) ; journal(ligne) : une ligne pour le terminal (identifiants, mots, nombres).
+ *  - reemploi (essai seulement) : GRATUIT, les lectures déjà payées d'un essai d'avant (`empreintes`, `lireLecture`) repassent par les gardes d'aujourd'hui ; aucun client, aucun appel, le plafond ne sert pas ;
+ *  - empreintes : Map de l'essai (pour de bon, ou réemploi) ; journal(ligne) : une ligne pour le terminal (identifiants, mots, nombres).
  * Rend { mode, avec_acceptees, arret, phrase, lignes, totaux, depense_eur (ce lancement), total_eur (tout le workflow), plafond_eur, estimation }.
  */
 export async function relireScansLot({ ids, mode = 'compter', relire, installee, depense, moyenne = async () => null, identiteEspace, clientPour, tous = false, plafondEur = plafondMaxScans(tous), empreintes = null,
-  avecAcceptees = false, rangerLecture = null, lireLecture = null, auFil = () => {}, journal = () => {}, estErreurAppel = (e) => e instanceof ErreurIaTransitoire }) {
+  avecAcceptees = false, reemploi = false, rangerLecture = null, lireLecture = null, auFil = () => {}, journal = () => {}, estErreurAppel = (e) => e instanceof ErreurIaTransitoire }) {
   if (!MODES_SCANS.includes(mode)) throw new TypeError('relireScansLot : mode inconnu');
   const lotMax = tous === true ? LOT_TOUS_MAX : LOT_SCANS_MAX;
   const structurellesMax = tous === true ? STRUCTURELLES_TOUS_MAX : STRUCTURELLES_MAX;
   if (!Array.isArray(ids) || ids.length > lotMax || !ids.every((x) => typeof x === 'string' && UUID.test(x)) || new Set(ids).size !== ids.length) throw new TypeError(`relireScansLot : ids invalides (${lotMax} au plus)`);
   if (!(Number(plafondEur) > 0) || Number(plafondEur) > plafondMaxScans(tous)) throw new TypeError(`relireScansLot : plafond invalide (entre 0 et ${plafondMaxScans(tous)} €)`);
-  if ((mode === 'essai' && typeof rangerLecture !== 'function') || (mode === 'pour_de_bon' && typeof lireLecture !== 'function')) throw new TypeError('relireScansLot : où ranger ou lire les lectures de l\'essai ?');
+  if ((mode === 'essai' && typeof rangerLecture !== 'function') || ((mode === 'pour_de_bon' || reemploi) && typeof lireLecture !== 'function')) throw new TypeError('relireScansLot : où ranger ou lire les lectures de l\'essai ?');
+  if (reemploi && (mode !== 'essai' || tous !== true)) throw new TypeError('relireScansLot : le réemploi est un essai, tous fournisseurs');
+  const reprend = mode === 'pour_de_bon' || reemploi;
   const t = { lues: 0, ecrites: 0, a_ecrire: 0, gardees: 0, identiques: 0, sans_appel: 0, relisibles: 0, refusees: 0, non_lues: 0, erreurs: 0, appels: 0 };
   let appelsPrevus = 0;
-  const rapport = { mode, avec_acceptees: avecAcceptees === true, ...(tous === true ? { tous: true } : {}), arret: 'fin', phrase: null, lignes: [], totaux: t, depense_eur: 0, total_eur: null, plafond_eur: Number(plafondEur), estimation: null };
+  const rapport = { mode, avec_acceptees: avecAcceptees === true, ...(tous === true ? { tous: true } : {}), ...(reemploi ? { reemploi: true } : {}), arret: 'fin', phrase: null, lignes: [], totaux: t, depense_eur: 0, total_eur: null, plafond_eur: Number(plafondEur), estimation: null };
   const fin = (arret, phrase = null, restantes = []) => {
     rapport.arret = arret;
     rapport.phrase = phrase;
@@ -153,12 +159,12 @@ export async function relireScansLot({ ids, mode = 'compter', relire, installee,
     return rapport;
   };
   if (!ids.length) return fin('vide', PHRASE_VIDE_SCANS);
-  if (mode === 'pour_de_bon' && !essaiCouvreScans(empreintes, ids)) return fin('sans_essai', PHRASE_SANS_ESSAI_SCANS, ids);
+  if (reprend && !essaiCouvreScans(empreintes, ids)) return fin('sans_essai', PHRASE_SANS_ESSAI_SCANS, ids);
   if ((await installee()) !== true) return fin('pas_installee', PHRASE_PAS_INSTALLEE, ids);
   const identite = await Promise.resolve().then(identiteEspace).catch(() => null);
   if (!identite?.siren) return fin('identite_espace_illisible', PHRASE_IDENTITE_ILLISIBLE, ids);
   let client = null;
-  if (mode === 'essai') {
+  if (mode === 'essai' && !reemploi) {
     client = await Promise.resolve().then(clientPour).catch(() => null);
     if (!client) return fin('cle_absente', PHRASE_CLE_ABSENTE, ids);
   }
@@ -174,13 +180,13 @@ export async function relireScansLot({ ids, mode = 'compter', relire, installee,
     if (mode !== 'compter') {
       try { avant = await lireTotal(); } catch { return fin('depense_illisible', 'La dépense déjà faite est illisible dans la base : le lot s\'arrête.', ids.slice(n)); }
       rapport.depense_eur = arrondi(avant - depart);
-      if (mode === 'essai' && avant > Number(plafondEur) - MARGE_FACTURE_EUR) return fin('plafond', `Plafond total de ${plafondEur} € atteint (essais et lancements précédents compris) : ${ids.length - n} facture(s) non lue(s).`, ids.slice(n));
+      if (mode === 'essai' && !reemploi && avant > Number(plafondEur) - MARGE_FACTURE_EUR) return fin('plafond', `Plafond total de ${plafondEur} € atteint (essais et lancements précédents compris) : ${ids.length - n} facture(s) non lue(s).`, ids.slice(n));
     }
     const ligne = { id: factureId, resultat: null, raisons: [], cout_eur: null };
     let arret = null;
     try {
-      const lectureEssai = mode === 'pour_de_bon' ? await lireLecture(factureId) : null;
-      if (mode === 'pour_de_bon' && !lectureEssai) throw new ErreurPorte(409, 'lecture_essai_absente', 'La lecture de l\'essai n\'est pas rangée : refais l\'essai.');
+      const lectureEssai = reprend ? await lireLecture(factureId) : null;
+      if (reprend && !lectureEssai) throw new ErreurPorte(409, 'lecture_essai_absente', 'La lecture de l\'essai n\'est pas rangée : refais l\'essai.');
       const r = await relire({ factureId, mode, client, identite, empreinteAttendue: empreintes?.get(factureId.toLowerCase()) ?? null, lectureEssai });
       if (r.lecture_essai) await rangerLecture(factureId, r.lecture_essai);   // avant la ligne du rapport : une empreinte écrite a toujours sa lecture
       if (r.sans_appel) {
@@ -253,6 +259,7 @@ function phraseTotaux(r) {
 export function texteRapportScans(r, { le = new Date().toISOString(), versionRegles = 'inconnue' } = {}) {
   const l = [`${TITRES[r.mode]} — ${le}`, ''];
   if (r.mode === 'essai') l.push(PHRASE_ESSAI_SCANS, '');
+  if (r.reemploi) l.push(PHRASE_REEMPLOI, '');
   l.push(`Version des règles : ${versionRegles}. ${r.tous ? 'Portée : tous les fournisseurs, toutes les factures non rejetées' : `Factures acceptées : ${r.avec_acceptees ? 'OUI (--avec-acceptees donné)' : 'non'}`}.`, `Arrêt : ${r.arret}${r.phrase ? ` — ${r.phrase}` : ''}`, '',
     '| facture | résultat | raisons | lignes avant | lignes après | lignes avec article avant | liens gardés | appels | empreinte | coût (€) | cadres jaunes qui seraient perdus |', '|---|---|---|---|---|---|---|---|---|---|---|');
   for (const x of r.lignes) l.push(`| ${[x.id, x.resultat, x.raisons.join(', '), x.lignes?.avant, x.lignes?.apres, x.liens?.avant, x.liens?.reportes, x.appels, x.empreinte, x.cout_eur, x.cadres_a_perdre].map((v) => v ?? '').join(' | ')} |`);

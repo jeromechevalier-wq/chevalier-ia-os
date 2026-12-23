@@ -692,14 +692,17 @@ const EMPREINTE = /^[0-9a-f]{64}$/;
  * ({ regle: null }), quel que soit l'état de la facture. En échange, une facture qu'une personne a touchée (`etat.entete_corrigee`, type corrigé, geste, ligne touchée) n'est jamais relue, et une
  * facture dont les lignes portent déjà un cadre jaune (`etat.cadres_sur_lignes`) non plus : elle serait gardée après avoir été payée. Deux exceptions, où aucune ligne rangée ne change :
  * une facture de situation à qui il manque « déjà facturé » (`etat.situation_incomplete`, voir `garderSituation` : ses cadres sont reposés à l'identique), et `bonsSeulement` (voir `garderLignesPourBons`).
+ * `reemploi` : une lecture déjà payée resert (`reprendreLecturePayee`) : les cadres n'arrêtent plus (leurs lignes gardent leur place, sinon la facture est gardée plus loin), ni un numéro ou un type
+ * corrigé par une personne (`autre_champ_corrige` faux : rien d'autre n'est corrigé dans l'en-tête ; absent ou illisible = touchée). Un geste sur une ligne arrête toujours.
  */
-export function scanRelisible({ etat, affiche, derniere = null, versionRegles, avecAcceptees = false, tousFournisseurs = false, bonsSeulement = false }) {
+export function scanRelisible({ etat, affiche, derniere = null, versionRegles, avecAcceptees = false, tousFournisseurs = false, bonsSeulement = false, reemploi = false }) {
   if (etat.archivee) return { raison: 'archivee' };
   if (etat.saisie_a_la_main) return { raison: 'saisie_a_la_main' };
   if (!etat.cles_a_jour) return { raison: 'cles' };
   if (etat.statut === 'refusee') return { raison: 'rejetee' };
   if (!tousFournisseurs && etat.statut !== 'a_valider' && !(avecAcceptees === true && etat.statut === 'acceptee')) return { raison: 'pas_a_valider' };
-  if (tousFournisseurs && (etat.entete_corrigee || etat.type_corrige || etat.geste || etat.melange?.touchees?.length)) return { raison: 'touchee_par_une_personne' };
+  const enteteTouche = reemploi && !bonsSeulement ? etat.autre_champ_corrige !== false : etat.entete_corrigee || etat.type_corrige;
+  if (tousFournisseurs && (enteteTouche || etat.geste || etat.melange?.touchees?.length)) return { raison: 'touchee_par_une_personne' };
   const extraction = affiche?.extraction;
   if (!extraction || typeof extraction !== 'object' || extraction.lecture !== 'ia') return { raison: 'pas_un_scan_lu_par_ia' };
   const raisonsFiche = versJson(derniere?.raisons) ?? [];
@@ -715,7 +718,7 @@ export function scanRelisible({ etat, affiche, derniere = null, versionRegles, a
   const ficheGratuite = !derniere || aReprendre || raisonsFiche.some((x) => ['besoin_ia', 'pdf', 'fichier', 'cles'].includes(x));
   if (extraction.relecture?.lecture === 'ia_regle' || (!ficheGratuite && derniere.version_regles === versionRegles && String(derniere.scan_apres ?? '') === String(affiche.id ?? ''))) return { raison: 'deja_relue' };
   if (bonsSeulement && Array.isArray(extraction.bons) && extraction.bons.length) return { raison: 'bons_deja_lus' };
-  if (etat.cadres_sur_lignes && !bonsSeulement && !etat.situation_incomplete) return { raison: 'cadres_poses' };
+  if (etat.cadres_sur_lignes && !bonsSeulement && !etat.situation_incomplete && !reemploi) return { raison: 'cadres_poses' };
   return { regle: regle ?? null };
 }
 
@@ -896,6 +899,59 @@ export function garderSituation(document, rangees = [], affiche = null) {
   return { ...document, lignes: sortie, scan: { ...document.scan, extraction: { ...extraction, ...(extraction.lignes_lues ? { lignes_lues: sortie.map((l) => nombre(l.montant_ht)) } : {}) } }, situation_gardee: rangees.length };
 }
 
+/** Chaque bon a un numéro et des positions justes (entre 1 et `n`), dans l'ordre, sans se recouvrir. */
+function bonsBienPlaces(bons, n) {
+  let fin = 0;
+  for (const b of bons) {
+    if (typeof b?.numero !== 'string' || !b.numero.trim() || !Number.isInteger(b.premiere_ligne) || !Number.isInteger(b.derniere_ligne)) return false;
+    if (b.premiere_ligne <= fin || b.derniere_ligne < b.premiere_ligne || b.derniere_ligne > n) return false;
+    fin = b.derniere_ligne;
+  }
+  return true;
+}
+/**
+ * LIGNES COMPLÉTÉES (23/12/2026, seulement au RÉEMPLOI d'une lecture déjà payée) : les lignes rangées restent, et la lecture ne corrige que trois choses, chacune prouvée par un calcul au centime :
+ *   1. une quantité ou un prix encore VIDE est rempli (avec l'unité si elle est vide), si quantité × prix fait le montant ;
+ *   2. un prix rangé qui ne fait pas le montant (le prix avant remise) devient le prix lu, si la quantité est la même et si quantité × prix lu fait le montant ;
+ *   3. UNE éco-taxe rangée en trop (imprimée « dont écotaxe » : elle est déjà dans le prix) s'en va, si elle fait exactement ce que la somme dépasse du total HT et si la lecture ne l'a pas comme ligne.
+ * Tout le reste doit être pareil : même nombre de lignes, dans le même ordre, même montant, même article ; la somme fait le total HT AU CENTIME. Une ligne avec une remise n'est jamais changée.
+ * Des bons ou un relevé par position déjà rangés : null (ils seraient perdus). Au moindre doute, ou s'il n'y a rien à corriger : null.
+ * Rend { ...document, lignes_completees: [positions changées, après retrait], taxe_retiree?: position d'avant }.
+ */
+export function garderLignesCompletees(document, rangees = [], affiche = null) {
+  const lignes = document?.lignes ?? []; const extraction = document?.scan?.extraction ?? {};
+  const releve = (c) => { const v = affiche?.extraction?.[c]; return Array.isArray(v) ? v.length > 0 : v !== undefined && v !== null; };
+  if (!lignes.length || RELEVES_PAR_POSITION.some((c) => c !== 'lignes_lues' && releve(c))) return null;
+  let gardees = [...rangees]; let taxe = null;
+  if (lignes.length === rangees.length - 1) {
+    const enTrop = totalCentimes(rangees) - (centimes(affiche?.montant_ht) ?? NaN);
+    const taxes = ecosDe(rangees).filter((r) => centimes(r.montant_ht) === enTrop);
+    if (!(enTrop > 0) || taxes.length !== 1 || ecosDe(lignes).length !== ecosDe(rangees).length - 1) return null;
+    taxe = rangees.indexOf(taxes[0]) + 1;
+    gardees = rangees.filter((r) => r !== taxes[0]);
+  }
+  if (lignes.length !== gardees.length || !sommeExacte(gardees, affiche)) return null;
+  const fait = (q, prix, m, ecart = 0) => q !== null && prix !== null && Math.abs(centimes(q * prix) - centimes(m)) <= ecart;
+  const changees = [];
+  const sortie = gardees.map((r, i) => {
+    const l = lignes[i]; const c = commeLue(r);
+    const a = ligneComparable(r); const b = ligneComparable(l);
+    if (a.montant === null || a.montant !== b.montant || !(a.reference && b.reference ? a.reference === b.reference : memeArticle(r.designation, l.designation))) return null;
+    if (a.remise || b.remise || fait(c.quantite, c.prix_unitaire_ht, c.montant_ht, 1)) return c;   // déjà juste (un arrondi d'un centime compris)
+    const [q, prix] = [nombre(l.quantite), nombre(l.prix_unitaire_ht)];
+    const complete = c.quantite !== null && c.prix_unitaire_ht !== null;
+    if (!fait(q, prix, c.montant_ht)) return complete ? null : c;   // un prix rangé faux que la lecture n'explique pas : doute
+    if ((c.quantite !== null && c.quantite !== q) || (!complete && c.prix_unitaire_ht !== null && a.prix !== b.prix)) return null;
+    if (c.unite !== null && b.unite !== '' && uniteNue(c.unite) !== uniteNue(l.unite)) return null;
+    changees.push(i + 1);
+    return { ...c, quantite: q, prix_unitaire_ht: prix, unite: c.unite ?? (complete ? null : texte(l.unite) || null) };
+  });
+  if (sortie.includes(null) || (!changees.length && taxe === null)) return null;
+  const autres = Object.fromEntries(Object.entries(extraction).filter(([c]) => !RELEVES_140.includes(c)));
+  const bons = Array.isArray(extraction.bons) && extraction.bons.length && bonsBienPlaces(extraction.bons, sortie.length) ? { bons: extraction.bons } : {};
+  return { ...document, lignes: sortie, scan: { ...document.scan, extraction: { ...autres, ...bons, lignes_lues: sortie.map((l) => nombre(l.montant_ht)) } }, lignes_completees: changees, ...(taxe === null ? {} : { taxe_retiree: taxe }) };
+}
+
 /**
  * « BONS SEULEMENT » (23/12/2026) : la relecture ne sert qu'à lire les BONS ; les lignes rangées (leur détail d'éco-taxes, leurs articles, leurs cadres jaunes) restent TOUTES telles quelles.
  * Les bons se rangent par position de ligne : il faut donc le même nombre de lignes (le détail des éco-taxes remis à sa place d'abord, `garderEcoTaxes`), et à chaque position le même montant, le même
@@ -912,12 +968,7 @@ export function garderLignesPourBons(document, rangees = []) {
       && ['quantite', 'prix'].every((k) => a[k] === null || b[k] === null || a[k] === b[k]) && (!a.remise || !b.remise || a.remise === b.remise);
   };
   if (!rangees.every((r, i) => pareil(r, lignes[i]))) return null;
-  let fin = 0;
-  for (const b of bons) {
-    if (typeof b?.numero !== 'string' || !b.numero.trim() || !Number.isInteger(b.premiere_ligne) || !Number.isInteger(b.derniere_ligne)) return null;
-    if (b.premiere_ligne <= fin || b.derniere_ligne < b.premiere_ligne || b.derniere_ligne > lignes.length) return null;
-    fin = b.derniere_ligne;
-  }
+  if (!bonsBienPlaces(bons, lignes.length)) return null;
   const autres = Object.fromEntries(Object.entries(extraction).filter(([c]) => !RELEVES_140.includes(c)));
   const { eco_taxes_gardees: _, ...reste } = d;
   return { ...reste, lignes: rangees.map(commeLue), lignes_rangees_gardees: true, scan: { ...d.scan, extraction: { ...autres, bons, lignes_lues: rangees.map((r) => nombre(r.montant_ht)) } } };
@@ -937,7 +988,10 @@ export function garderValeursRangees(document, rangees = [], { touchee = false, 
 }
 /** Ce qui vient de la lecture d'avant dans un document relu (rangé avec l'essai, dit dans l'analyse) : jamais présenté comme relu. */
 const marquesGardees = (d) => ({ ...(d.taux_tva_gardes?.length ? { taux_tva_gardes: d.taux_tva_gardes } : {}), ...(d.eco_taxes_gardees?.length ? { eco_taxes_gardees: d.eco_taxes_gardees } : {}),
-  ...(d.lignes_rangees_gardees ? { lignes_rangees_gardees: true } : {}), ...(d.situation_gardee ? { situation_gardee: d.situation_gardee } : {}) });
+  ...(d.lignes_rangees_gardees ? { lignes_rangees_gardees: true } : {}), ...(d.situation_gardee ? { situation_gardee: d.situation_gardee } : {}),
+  ...(d.lignes_completees ? { lignes_completees: d.lignes_completees } : {}), ...(d.taxe_retiree ? { taxe_retiree: d.taxe_retiree } : {}), ...(d.reemploi ? { reemploi: d.reemploi } : {}) });
+/** Chaque ligne rangée garde sa position (rien ne s'en va, rien ne s'intercale) : ses cadres jaunes se reposent à l'identique. */
+const memesPlaces = (d) => Boolean(d?.situation_gardee) || (Array.isArray(d?.lignes_completees) && !d.taxe_retiree);
 
 /** Ce qu'il faut garder d'une lecture payée pour l'écrire plus tard TELLE QUELLE (données de facture : jamais dans un rapport, un journal ni le dépôt). */
 const documentARanger = (d) => JSON.parse(JSON.stringify({ format: d.format, regle_fournisseur: d.regle_fournisseur ?? null, avertissements: d.avertissements ?? [], scan: d.scan, lignes: d.lignes ?? [],
@@ -959,6 +1013,32 @@ function reprendreLectureEssai({ ia, contenu, affiche, versionRegles, regle }) {
   return { document: l.document, appels: 0 };
 }
 
+/** Ce dont dépend un réemploi : les lignes rangées et les corrections d'en-tête d'une personne. Changé entre l'essai et l'écriture : rien n'est écrit. */
+const empreinteAvant = (rangees, corrections) => createHash('sha256').update(canonique([rangees.map(commeLue), corrections])).digest('hex');
+/**
+ * LE RÉEMPLOI (23/12/2026) : un ESSAI GRATUIT à partir d'une lecture DÉJÀ PAYÉE par un essai d'avant. Le code a appris depuis (« déjà facturé », « bons seulement », lignes complétées) : la lecture
+ * est repassée par les gardes d'aujourd'hui, sans appel à l'IA, et un nouvel essai est rangé ; le pour de bon l'écrit comme un autre. La lecture doit être celle du rapport d'avant (son empreinte, avec
+ * SA version des règles), sur le même PDF, le même scan affiché et la même règle de fournisseur, et n'avoir rien reçu d'une ancienne garde. Seule la version des règles a le droit d'avoir changé :
+ * c'est pourquoi une lecture reprise ne remplace JAMAIS une ligne par elle-même. Il faut une des trois gardes qui gardent les lignes rangées ; sinon, rien.
+ */
+function reprendreLecturePayee({ ia, contenu, avant, regle, corrections }) {
+  const l = ia.lectureEssai;
+  const perimee = l.fichier !== empreinteFichier(contenu) || String(l.scan_affiche) !== String(avant.affiche.id) || (l.document?.regle_fournisseur ?? null) !== (regle?.id ?? null);
+  if (perimee) throw new ErreurPorte(409, 'lecture_essai_perimee', 'La facture a changé depuis l\'essai : cette lecture ne peut pas resservir.');
+  if (empreinteEssai(l) !== ia.empreinteAttendue) throw new ErreurPorte(409, 'lecture_essai_differente', 'La lecture rangée n\'est pas celle du rapport de l\'essai.');
+  let d = l.document;
+  if (Object.keys(marquesGardees(d)).length) return undefined;
+  const parPersonne = Object.keys(corrections).length > 0;
+  if (ia.bonsSeulement === true) d = garderLignesPourBons(d, avant.rangees);
+  else {
+    // Ce qu'une personne a corrigé fait foi : le numéro lu ne compte plus ; le type lu doit être le sien. Le scan rangé, lui, ne change pas : ni son numéro, ni son type.
+    if (corrections.type_document !== undefined && (d.scan.type_document === 'avoir' ? 'avoir' : 'facture') !== corrections.type_document) return undefined;
+    const scan = { ...d.scan, ...(corrections.numero === undefined ? {} : { numero: avant.affiche.numero }), ...(corrections.type_document === undefined ? {} : { type_document: avant.affiche.type_document }) };
+    d = (parPersonne ? null : garderSituation(d, avant.rangees, avant.affiche)) ?? garderLignesCompletees({ ...d, scan }, avant.rangees, avant.affiche);
+  }
+  return d ? { ...d, reemploi: { version_lecture: l.version_regles, avant: empreinteAvant(avant.rangees, corrections) } } : undefined;
+}
+
 /** Un oubli du programme qui appelle est une erreur de programmation : rien n'est lu ni payé. */
 function verifierIa(ia, { ecrire, espace }) {
   if (ia.compter === true) {
@@ -969,6 +1049,10 @@ function verifierIa(ia, { ecrire, espace }) {
   if (ecrire) {   // le pour de bon n'appelle jamais l'IA : il écrit la lecture de l'essai
     if (!EMPREINTE.test(String(ia.empreinteAttendue ?? ''))) throw new TypeError('relireParCode : empreinte de l\'essai obligatoire pour écrire');
     if (!ia.lectureEssai || typeof ia.lectureEssai !== 'object') throw new TypeError('relireParCode : lecture de l\'essai obligatoire pour écrire');
+    return;
+  }
+  if (ia.reemploi === true) {   // un essai gratuit : aucun client, aucun appel possible
+    if (ia.tousFournisseurs !== true || !EMPREINTE.test(String(ia.empreinteAttendue ?? '')) || !ia.lectureEssai || typeof ia.lectureEssai !== 'object') throw new TypeError('relireParCode : réemploi : portée, empreinte et lecture payée obligatoires');
     return;
   }
   if (typeof ia.noterCout !== 'function') throw new TypeError('relireParCode : ia.noterCout obligatoire');
@@ -1071,6 +1155,8 @@ async function compterCadresDesLignes(cx, factureId, gardees) {
 /** Les cadres jaunes actifs d'une facture avec la position de leur ligne : pour les reposer à l'identique quand les lignes rangées sont réécrites telles quelles (`situation_gardee`). */
 export const SQL_CADRES_A_REPOSER = 'select l."position"::int as "position", r.nature, r.page::int as page, r.x::float8 as x, r.y::float8 as y, r.largeur::float8 as largeur, r.hauteur::float8 as hauteur '
   + 'from public.factures_reperes r join public.lignes_facture_lues l on l.id = r.ligne_id where r.facture_id = $1 and r.archive_le is null and l.archive_le is null order by l."position", r.nature';
+/** Les corrections d'en-tête en vigueur : [{ champ, valeur }] (réemploi : le numéro et le type d'une personne font foi). */
+export const SQL_CORRECTIONS_ENTETE = 'select e.champ, e.valeur from public.corrections_entete_en_vigueur($1::uuid) e order by e.champ';
 /** Une correction d'une personne est-elle en vigueur sur la facture, en-tête compris (074) ? */
 export const SQL_CORRECTIONS_EN_VIGUEUR = 'select public.facture_a_corrections_en_vigueur($1::uuid) as corrigee';
 /** Les lignes font-elles le total HT AU CENTIME, sans tolérance ? (un avoir est rangé sans signe) */
@@ -1133,26 +1219,32 @@ export async function relireParCode({ lireFacture, acces, robot, routine, config
   const repere = { le: new Date(maintenant()).toISOString(), scan: avant.affiche.id };
   // C3d : le scan relu avec sa consigne. Tous les contrôles gratuits d'abord ; un « non » laisse la décision d'aujourd'hui, sans aucun appel.
   let plusIa = null;
+  let corrections = {};   // au réemploi seulement : ce qu'une personne a corrigé dans l'en-tête
   if (ia) {
     const tousFournisseurs = ia.tousFournisseurs === true;
+    // Un essai qui reprend une lecture payée, ou le pour de bon d'un tel essai (sa marque est couverte par l'empreinte, contrôlée plus bas).
+    const reemploi = tousFournisseurs && (ia.reemploi === true || (ecrire && Boolean(ia.lectureEssai?.document?.reemploi)));
+    if (reemploi) corrections = Object.fromEntries((await acces.dansTransaction(config, routine, true, async (cx) => (await cx.interroger(SQL_CORRECTIONS_ENTETE, [factureId])).rows)).map((c) => [c.champ, c.valeur]));
     const plusEtat = tousFournisseurs ? await acces.dansTransaction(config, routine, true, async (cx) => ({
       entete_corrigee: (await cx.interroger(SQL_CORRECTIONS_EN_VIGUEUR, [factureId])).rows[0]?.corrigee !== false,   // illisible = touchée : dans le doute, rien n'est relu
       cadres_sur_lignes: await compterCadresDesLignes(cx, factureId, []) > 0,
       situation_incomplete: situationIncomplete(avant.rangees, avant.affiche),
+      ...(reemploi ? { autre_champ_corrige: Object.keys(corrections).some((c) => !['numero', 'type_document'].includes(c)) } : {}),
     })) : {};
-    const possible = scanRelisible({ etat: { ...avant.etat, ...plusEtat }, affiche: avant.affiche, derniere: avant.derniere, versionRegles, avecAcceptees: ia.avecAcceptees, tousFournisseurs, bonsSeulement: ia.bonsSeulement === true });
+    const possible = scanRelisible({ etat: { ...avant.etat, ...plusEtat }, affiche: avant.affiche, derniere: avant.derniere, versionRegles, avecAcceptees: ia.avecAcceptees, tousFournisseurs, bonsSeulement: ia.bonsSeulement === true, reemploi });
     let sansAppel = possible.raison ?? (raison === 'fichier' ? 'fichier' : document ? 'pas_un_scan' : null);
     if (!sansAppel && (await analyserFichier({ nom: 'facture.pdf', octets: new Uint8Array(fichier.contenu) })).format !== FORMATS.PDF_SCANNE) sansAppel = 'pas_un_scan';
     if (sansAppel) plusIa = { sans_appel: sansAppel };
     else if (ia.compter === true) plusIa = { relisible: true, regle: possible.regle?.id ?? null };
     else {
-      const lue = ecrire ? reprendreLectureEssai({ ia, contenu: fichier.contenu, affiche: avant.affiche, versionRegles, regle: possible.regle })
+      const lue = ia.reemploi === true ? { document: reprendreLecturePayee({ ia, contenu: fichier.contenu, avant, regle: possible.regle, corrections }), appels: 0 }
+        : ecrire ? reprendreLectureEssai({ ia, contenu: fichier.contenu, affiche: avant.affiche, versionRegles, regle: possible.regle })
         : await lireScanAvecConsigne({ lireFacture, ia, config, espace, contenu: fichier.contenu, regle: possible.regle, factureId, acces, debut: repere.le });
       // L'essai juge déjà la lecture telle qu'elle sera rangée puis relue du fichier : même objet aux deux tours.
       document = lue.document ? documentARanger(lue.document) : undefined;
       // Les valeurs rangées que la relecture ne rend pas : gardées À L'ESSAI, donc couvertes par son empreinte ; le pour de bon écrit cette lecture telle quelle, sans rien recalculer.
       raison = 'relecture_non_retenue';
-      if (document && !ecrire && ia.bonsSeulement === true) {
+      if (ia.reemploi === true) { if (!document) raison = 'positions_differentes'; } else if (document && !ecrire && ia.bonsSeulement === true) {
         document = garderLignesPourBons(document, avant.rangees) ?? undefined;
         if (!document) raison = 'positions_differentes';
       } else if (document && !ecrire) document = garderValeursRangees(document, avant.rangees, { touchee: avant.etat.geste || Boolean(avant.etat.melange?.touchees.length), affiche: avant.affiche });
@@ -1183,7 +1275,9 @@ export async function relireParCode({ lireFacture, acces, robot, routine, config
     const liens = await liensApresRelecture({ acces, config, routine, factureId, decision, document, detail: avant.detail });
     plusIa.liens_articles = { avant: liens.avant, reportes: liens.reportes };
     const rType = raisonType(document, avant.affiche);
-    if (rType) garder(rType, rType === 'avoir_sans_preuve' ? ['a_reprendre_a_la_main'] : []);
+    const aBouge = Boolean(document.reemploi) && document.reemploi.avant !== empreinteAvant(avant.rangees, corrections);
+    if (aBouge) garder('differe_de_l_essai');
+    else if (rType) garder(rType, rType === 'avoir_sans_preuve' ? ['a_reprendre_a_la_main'] : []);
     else if (ia.bonsSeulement === true && (decision.remplacer || decision.typeChange)) garder('differe_de_l_essai');   // « bons seulement » n'écrit jamais une ligne
     else if (decision.ajout && !document.situation_gardee && avancementEnPourcentage([...avant.rangees, ...(document.lignes ?? [])], { regle: plusIa.regle })) garder('avancement_en_pourcentage');
     else if (decision.ajout) {
@@ -1198,8 +1292,8 @@ export async function relireParCode({ lireFacture, acces, robot, routine, config
       else {
         // Relecture Fable du 23/12 : remplacer une ligne qui porte un cadre jaune ferait perdre ce cadre, sans rien pour le reposer sur un scan : c'est un recul, la facture est gardée.
         const perdus = await cadresQuiSeraientPerdus({ acces, config, routine, factureId, decision });
-        // Une facture de situation aux lignes gardées : ses cadres sont reposés à l'identique dans la transaction de l'écriture, rien n'est perdu.
-        if (perdus > 0 && !document.situation_gardee) { plusIa.cadres_a_perdre = perdus; garder('recul'); }
+        // Une facture de situation aux lignes gardées, ou des lignes seulement complétées : ses cadres sont reposés à l'identique dans la transaction de l'écriture, rien n'est perdu.
+        if (perdus > 0 && !memesPlaces(document)) { plusIa.cadres_a_perdre = perdus; garder('recul'); }
       }
     }
   }
@@ -1278,7 +1372,7 @@ export async function relireParCode({ lireFacture, acces, robot, routine, config
           }
           sortie.bons = Number(ecrit.bons);
           if (d.remplacer) {
-            const aReposer = doc.situation_gardee && (await cx.interroger(SQL_REPERES_INSTALLES)).rows[0]?.t === true ? (await cx.interroger(SQL_CADRES_A_REPOSER, [factureId])).rows : [];
+            const aReposer = memesPlaces(doc) && (await cx.interroger(SQL_REPERES_INSTALLES)).rows[0]?.t === true ? (await cx.interroger(SQL_CADRES_A_REPOSER, [factureId])).rows : [];
             let r;
             try { r = versJson((await cx.interroger(SQL_REMPLACER_140, [factureId, JSON.stringify(doc.lignes), voie.utilisateur])).rows[0]?.r); } catch (e) {
               // B6c : la base est le juge. Une ligne touchée qui ne se retrouve pas, ou qu'une garde refuse d'archiver : TOUTE la transaction est annulée (scan compris).

@@ -15,7 +15,7 @@ import { MOTIF_ECO } from './lecture-factures/eco-contribution.js';
 import { STATUTS_REFUS } from './lecture-factures/client-ia.js';
 import { LIGNES_IA_MAX } from './lecture-factures/reperes-ia.js';
 import { pagesParOCR, cadresDuScan, confirmerEnTete, NATURES_SERREES, lignesAReperer, lireRangeesParIA, PAGES_RANGEES_MAX, PAGES_OCR_MAX } from './lecture-factures/ocr.js';
-import { jumellesDouteuses } from './lecture-factures/ocr-rangees.js';
+import { jumellesDouteuses, rangeeDuCalcul } from './lecture-factures/ocr-rangees.js';
 import { genreDuFichier, SQL_REPERES_LOT } from './factures-reperes-lot.js';
 import { SQL_FACTURE_ET_SCAN, SQL_MOTEUR } from './factures-reperes-rattrapage.js';
 import { SQL_LIGNES_POUR_REPERES, SQL_AUTRES_NUMEROS, facturesReperesInstalles, noterReperesFacture, naturesConnues, natureRangeable } from './factures-reperes.js';
@@ -187,6 +187,8 @@ export async function encadrerScan({ acces, config, stockage, factureId, mode, q
   if (deLEssai) {
     if (!Array.isArray(pages) || pages.length !== tri.pages) return finirEssai(gardes);
     gardes = [...gardes, ...aConfirmer.map((c) => confirmerEnTete(c, { pagesOCR: pages, extraction: preuves.extraction })).filter(Boolean)];
+    // Un essai d'avant ce contrôle a pu poser une ligne sur un sous-total : ses cadres repassent, jamais ceux déjà rangés.
+    gardes = rangeeDuCalcul({ pages, lignes: f.lignes, cadres: gardes });
     const union = [...f.actifs.map(forme), ...aAjouter(gardes, f.actifs, f.lignes, f.connues)];
     return finirEssai(aAjouter(cadresDuScan({ pages, lignes: f.lignes, ...preuves, deja: union }), f.actifs, f.lignes, f.connues));
   }

@@ -3,7 +3,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
-import { nettoyerMots, rangeesDeMots, cadresParMontant, cadresParSemaine, jumellesDansLOrdre, jumellesDouteuses, cadreDeRangee } from '../functions/src/base/lecture-factures/ocr-rangees.js';
+import { nettoyerMots, rangeesDeMots, cadresParMontant, cadresParSemaine, jumellesDansLOrdre, jumellesDouteuses, rangeeDuCalcul, cadreDeRangee } from '../functions/src/base/lecture-factures/ocr-rangees.js';
 import { enGris, reduire, pgm, passageImagePage, imagesDesPages, pagesParOCR, rangeesSurLaPage, cadresDuScan, lignesAReperer, pagesDeReponseRangees, lireRangeesParIA, rangeesConfirmees, elargirCadresDeLigne, confirmerEnTete,
   dossierLangue, MODELE_RANGEES_SCAN, CONSIGNE_RANGEES, SCHEMA_RANGEES, COTE_MAX_OCR, composerCouches } from '../functions/src/base/lecture-factures/ocr.js';
 import { pdf, pdfScanCcitt, pdfScanTableau } from './_pdf-essai.js';
@@ -494,6 +494,28 @@ describe('OCR · lignes jumelles, scans en couches et lignes sans rangée (CSJ, 
     const simple = montants(await pagesParOCR(pdfScanTableau()));
     assert.ok(simple.length > 0);
     assert.deepEqual(montants(await pagesParOCR(pdfScanTableau({ couches: true }))), simple);
+  });
+});
+
+describe('OCR · le sous-total pris pour la ligne (SST, 23/12/2026, données inventées)', () => {
+  const l = (position, designation, quantite, prix_unitaire, montant_ht) => ({ position, reference_fournisseur: null, designation, quantite, prix_unitaire, montant_ht, ajoutee_a_la_main: false });
+  const LIGNES_S = [l(1, 'Martin Paul Heures normales', 10, 30, 300), l(2, 'Durand Jean Heures normales', 12, 36, 432)];
+  // L'OCR a perdu « 432,00 » sur la rangée des heures ; le sous-total de la personne, dessous, porte son nom, la quantité et le montant.
+  const page = (...plus) => [[rangee(0.2, 'Martin Paul', 'Heures normales', '10,00', '30,00', '300,00'), rangee(0.3, 'Chantier', 'Heures normales', '12,00', '36,00'), ...plus, rangee(0.4, 'Durand', 'Jean', '12,00', '432,00')]];
+  const ys = (cs) => Object.fromEntries(cs.filter((c) => c.nature === 'ligne').map((c) => [c.position, c.y]));
+  test('SST-1 la rangée qui porte la quantité et le prix unitaire prend la place du sous-total ; un cadre déjà rangé ne bouge pas', () => {
+    assert.deepEqual(ys(cadresDuScan({ pages: page(), lignes: LIGNES_S })), { 1: 0.2, 2: 0.3 });
+    const deja = [{ nature: 'ligne', position: 2, page: 1, x: 0.05, y: 0.4, largeur: 0.8, hauteur: 0.015 }];
+    assert.equal(ys(cadresDuScan({ pages: page(), lignes: LIGNES_S, deja }))[2], 0.4);
+  });
+  test('SST-2 deux rangées possibles : aucun cadre ; sans mot de la ligne, sous les totaux, au même calcul qu\'une autre ligne, ou prix lu sur la rangée : rien ne change', () => {
+    assert.deepEqual(ys(cadresDuScan({ pages: page(rangee(0.35, 'Autre', 'Heures normales', '12,00', '36,00')), lignes: LIGNES_S })), { 1: 0.2 });
+    const cadres = [{ nature: 'ligne', position: 2, page: 1, x: 0.05, y: 0.4, largeur: 0.8, hauteur: 0.015 }];
+    const pareil = (pages, lignes = LIGNES_S) => assert.equal(rangeeDuCalcul({ pages, lignes, cadres }), cadres);
+    pareil([[rangee(0.3, 'Chantier', 'Primes', '12,00', '36,00'), rangee(0.4, 'Durand', 'Jean', '12,00', '432,00')]]);
+    pareil([[rangee(0.4, 'Durand', 'Jean', '12,00', '432,00'), rangee(0.5, 'Total HT', '720,00'), rangee(0.6, 'Heures normales', '12,00', '36,00')]]);
+    pareil(page(), [...LIGNES_S, l(3, 'Petit Luc Heures normales', 12, 36, 432)]);
+    pareil([[rangee(0.3, 'Chantier', 'Heures normales', '12,00', '36,00'), rangee(0.4, 'Durand', 'Jean', '12,00', '36,00', '432,00')]]);
   });
 });
 
