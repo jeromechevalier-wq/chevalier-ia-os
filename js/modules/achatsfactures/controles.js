@@ -21,7 +21,8 @@ const euros = (n) => n.toLocaleString('fr-FR', { style: 'currency', currency: 'E
 // 6 : B1a, l'agence du fournisseur est obligatoire (contrôle « agence »).
 // 7 : AG1a, un SIRET lu à la clé fausse ne bloque plus le choix de l'agence (agences.js).
 // 8 : Acquitter 2, un point acquitté est passé (`appliquerAcquittements`) ; l'autre facture d'un doublon est choisie de façon stable.
-export const VERSION_REGLE = 8;
+// 9 : DBL1, une facture rejetée n'est plus comparée par « Doublon probable ».
+export const VERSION_REGLE = 9;
 // « libellé valeur » pour l'empreinte d'un acquittement (detailConstat, voir constatDe) ; valeur vide : rien.
 const detailDe = (libelle, valeur) => { const v = String(valeur ?? '').replace(/\s+/g, ' ').trim(); return v ? `${libelle} ${v}` : ''; };
 
@@ -562,7 +563,7 @@ export function controleAgence(f, agences, agenceChoisie = undefined) {
 
 // ---------- 4 bis. Doublon probable : même contenu (13/12/2026) ----------
 // Deux factures du MÊME fournisseur, de numéros et de dates différents, qui portent le même total et les mêmes lignes de produits : c'est la même commande comptée deux fois.
-// Le contrôle « Doublon » ci-dessus ne voit que le numéro ; celui-ci compare le CONTENU, avec les factures de tous les statuts (« à valider » comprises).
+// Le contrôle « Doublon » ci-dessus ne voit que le numéro ; celui-ci compare le CONTENU, avec les factures non rejetées (« à valider » comprises) : une copie rejetée ne compte plus, quel que soit le motif (DBL1, 22/12/2026).
 // L'outil avertit, il ne bloque pas : `sansBlocage` = compté comme un point à vérifier (pastille, synthèse) mais jamais dans `alertesAffichees` (aucun motif exigé pour accepter).
 // Calcul fait ici, en code (aucun calcul de base) : le seul coût est de lire les lignes des voisines de MÊME TOTAL (`candidatsContenu`), jamais celles de tout l'historique.
 export const TITRE_DOUBLON_CONTENU = 'Doublon probable (même contenu)';
@@ -639,14 +640,14 @@ export function compterLignesIdentiques(lignesA, lignesB) {
 const estAvoirDoc = (x) => x?.type_document === 'avoir';
 
 /**
- * Voisines de même fournisseur qui peuvent ressembler à `f` : même total HT ou même total TTC (non nul), l'une et l'autre des factures (pas des avoirs), aucune de test.
+ * Voisines de même fournisseur qui peuvent ressembler à `f` : même total HT ou même total TTC (non nul), l'une et l'autre des factures (pas des avoirs), aucune de test, voisine non rejetée.
  * Premier tri, sans les lignes : c'est lui qui dit quelles lignes aller lire (jamais celles de tout l'historique).
  */
 export function candidatsContenu(f, voisines) {
   if (!Array.isArray(voisines) || estAvoirDoc(f) || f.test === true) return [];
   const ht = centimes(f.montant_ht);
   const ttc = centimes(f.montant_ttc);
-  return voisines.filter((a) => a.id !== f.id && !estAvoirDoc(a) && a.test !== true
+  return voisines.filter((a) => a.id !== f.id && a.statut !== 'refusee' && !estAvoirDoc(a) && a.test !== true
     && ((ht !== null && ht !== 0 && centimes(a.montant_ht) === ht) || (ttc !== null && ttc !== 0 && centimes(a.montant_ttc) === ttc)));
 }
 
@@ -679,7 +680,7 @@ export function controleDoublonContenu(f, voisines, contenu, lignesDeF = []) {
     if (r.identiques >= MIN_LIGNES_IDENTIQUES && r.identiques / r.sur >= SEUIL_LIGNES_IDENTIQUES) {
       const memeHt = ht !== null && ht !== 0 && centimes(a.montant_ht) === ht;
       const ecart = jourDe(f.date_facture) !== null && jourDe(a.date_facture) !== null ? Math.abs(jourDe(f.date_facture) - jourDe(a.date_facture)) : null;
-      const rouge = r.identiques / r.sur >= SEUIL_LIGNES_ROUGE && r.faibles === 0 && memeHt && a.statut !== 'refusee' && ecart !== null && ecart <= JOURS_ROUGE_MAX;
+      const rouge = r.identiques / r.sur >= SEUIL_LIGNES_ROUGE && r.faibles === 0 && memeHt && ecart !== null && ecart <= JOURS_ROUGE_MAX;
       trouvees.push({ a, ...r, part: r.identiques / r.sur, memeHt, rouge });
     }
   }
@@ -692,7 +693,7 @@ export function controleDoublonContenu(f, voisines, contenu, lignesDeF = []) {
   }
   trouvees.sort((x, y) => Number(y.rouge) - Number(x.rouge) || y.part - x.part || Number(y.memeHt) - Number(x.memeHt) || ordreAutreFacture(x.a, y.a));
   const m = trouvees[0];
-  const statut = m.a.statut === 'acceptee' ? ', qui compte déjà' : m.a.statut === 'refusee' ? ', rejetée' : '';
+  const statut = m.a.statut === 'acceptee' ? ', qui compte déjà' : '';
   const s = (n) => (n > 1 ? 's' : '');
   const reste = trouvees.length > 1 ? ` (et ${trouvees.length - 1} autre${s(trouvees.length - 1)})` : '';
   const memeTotal = m.memeHt ? 'même total' : 'même total TTC';
