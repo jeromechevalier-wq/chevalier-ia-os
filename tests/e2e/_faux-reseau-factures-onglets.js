@@ -50,9 +50,9 @@ const lignesTable = ({ sansAValider = false, retouches = {}, toutesAValider = fa
  */
 export async function poserFauxReseau(page, options = {}) {
   await poserFauxPreferences(page); // PR P8 : la fausse porte des préférences (aucune préférence enregistrée)
-  await page.addInitScript(({ factures, chantiers, agences, fournisseurs, articles, ibans, ibansFaux, lignesA1, decideesCeMois, fournisseursEnPanne, modeEmploi, references, emailAbsent, ibansSaisis, etatsSaisis, surcout, negociation, affectation, pageFacture }) => {
+  await page.addInitScript(({ factures, chantiers, agences, fournisseurs, articles, ibans, ibansFaux, lignesA1, decideesCeMois, fournisseursEnPanne, modeEmploi, references, emailAbsent, ibansSaisis, etatsSaisis, couts, negociation, affectation, pageFacture }) => {
     const maintenant = () => new Date().toISOString();
-    const faux = { factures: structuredClone(factures), chantiers: structuredClone(chantiers), agences: structuredClone(agences), fournisseurs: structuredClone(fournisseurs), articles, ibans: structuredClone(ibans), ibansFaux: ibansFaux ? structuredClone(ibansFaux) : null, references: structuredClone(references), fournisseursEnPanne, chantiersEnPanne: false, attentes: [], ibansSaisis: structuredClone(ibansSaisis ?? []), etatsSaisis: etatsSaisis ? structuredClone(etatsSaisis) : null, surcout: surcout ? structuredClone(surcout) : null, negociation: negociation ? structuredClone(negociation) : null, pageFacture };
+    const faux = { factures: structuredClone(factures), chantiers: structuredClone(chantiers), agences: structuredClone(agences), fournisseurs: structuredClone(fournisseurs), articles, ibans: structuredClone(ibans), ibansFaux: ibansFaux ? structuredClone(ibansFaux) : null, references: structuredClone(references), fournisseursEnPanne, chantiersEnPanne: false, attentes: [], ibansSaisis: structuredClone(ibansSaisis ?? []), etatsSaisis: etatsSaisis ? structuredClone(etatsSaisis) : null, couts: couts ? structuredClone(couts) : null, negociation: negociation ? structuredClone(negociation) : null, pageFacture };
     if (decideesCeMois) for (const f of faux.factures) {
       if (f.id === 'h1') Object.assign(f, { date_decision: maintenant(), created_at: new Date(Date.now() - 24 * 3600 * 1000).toISOString() });
       if (f.id === 'h2') Object.assign(f, { date_decision: maintenant(), archivee_le: null });
@@ -249,8 +249,13 @@ export async function poserFauxReseau(page, options = {}) {
       // IBAN faux : sans `ibansFaux`, la table n'existe pas (019 pas installée) : la porte répond 404 avec le code relation_inconnue (seul cas, avec 403 lecture_refusee, lu comme « liste vide »).
       if (u.pathname === '/rest/v1/ibans_faux') return faux.ibansFaux ? liste(faux.ibansFaux) : rep({ code: 'relation_inconnue', message: 'Table ou vue inconnue.' }, 404);
       // Idée 33 (PR B) : les vues du surcoût par fournisseur (049), seulement si le test en pose ; sinon la vue manque (404) et le bloc dit « pas disponible pour l'instant ».
-      if (faux.surcout && u.pathname === '/rest/v1/v_hausses_surcout_fournisseurs') return liste(faux.surcout.fournisseurs.filter((x) => !u.searchParams.get('fournisseur_id') || `eq.${x.fournisseur_id}` === u.searchParams.get('fournisseur_id')));
-      if (faux.surcout && u.pathname === '/rest/v1/v_hausses_surcout_mois') return liste(faux.surcout.mois.filter((x) => `eq.${x.fournisseur_id}` === u.searchParams.get('fournisseur_id')));
+      // « Coût de la hausse » (carnets, 137) : les vues seulement si le test en pose (`couts`, voir coutsFiche) ; sinon elles manquent (404) et le bloc le dit ; 'panne' : elles répondent une erreur.
+      const vueCout = { v_carnets_hausses_fournisseurs: 'fournisseurs', v_carnets_hausses_mois: 'mois', v_carnets_hausses: 'carnets', carnets_hausses_lignes: 'lignes' }[u.pathname.replace('/rest/v1/', '')];
+      if (faux.couts && vueCout) {
+        if (faux.couts === 'panne') return rep({ message: 'panne' }, 500);
+        const egal = (x, c) => !u.searchParams.get(c) || `eq.${x[c]}` === u.searchParams.get(c);
+        return liste((faux.couts[vueCout] ?? []).filter((x) => ['fournisseur_id', 'date_depart', 'sorte'].every((c) => egal(x, c)) && (!u.searchParams.get('carnet_id') || u.searchParams.get('carnet_id').includes(x.carnet_id))));
+      }
       // Négociation (PR « fiche : corrections et blocs repliables ») : les vues du cadre « À négocier chez ce fournisseur », seulement si le test en pose `negociation` ({ negociations, totaux, calculs, factures }).
       if (faux.negociation) {
         const dans = (lignes, champ) => { const v = u.searchParams.get(champ); if (!v) return lignes; if (v.startsWith('eq.')) return lignes.filter((x) => String(x[champ]) === v.slice(3)); if (v.startsWith('in.')) { const ids = JSON.parse(`[${v.slice(4, -1)}]`).map(String); return lignes.filter((x) => ids.includes(String(x[champ]))); } return lignes; };
@@ -281,6 +286,6 @@ export async function poserFauxReseau(page, options = {}) {
       return rep({ message: 'inconnu' }, 404);
     };
     window.__accesBase = { fetchImpl, jeton: 'jeton-fictif', claims: { role: 'authenticated', espace_base: 'espace-essai' }, ...(pageFacture === undefined ? {} : { pageFacture: true }) };
-  }, { factures: lignesTable(options), chantiers: CHANTIERS, agences: AGENCES, fournisseurs: FOURNISSEURS, articles: ARTICLES, ibans: IBANS, ibansFaux: null, lignesA1: LIGNES_A1, decideesCeMois: false, fournisseursEnPanne: false, modeEmploi: null, references: REFERENCES, emailAbsent: false, ibansSaisis: [], etatsSaisis: null, surcout: null, negociation: null, affectation: false, pageFacture: undefined, ...options });
+  }, { factures: lignesTable(options), chantiers: CHANTIERS, agences: AGENCES, fournisseurs: FOURNISSEURS, articles: ARTICLES, ibans: IBANS, ibansFaux: null, lignesA1: LIGNES_A1, decideesCeMois: false, fournisseursEnPanne: false, modeEmploi: null, references: REFERENCES, emailAbsent: false, ibansSaisis: [], etatsSaisis: null, couts: null, negociation: null, affectation: false, pageFacture: undefined, ...options });
   await page.route('**/storage/v1/object/sign/**', (route) => route.fulfill({ status: 200, contentType: 'application/pdf', headers: { 'access-control-allow-origin': '*' }, body: pdfFictif() }));
 }

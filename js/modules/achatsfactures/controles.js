@@ -24,7 +24,8 @@ const euros = (n) => n.toLocaleString('fr-FR', { style: 'currency', currency: 'E
 // 9 : DBL1, une facture rejetée n'est plus comparée par « Doublon probable ».
 // 10 : AG-C, aucune agence proposée si le dépôt lu est dans une autre ville (agences.js).
 // 11 : taxe ou débours hors du total HT acceptés, titre « pas une facture », ligne en cause nommée, montants recalculés (23/12/2026).
-export const VERSION_REGLE = 11;
+// 12 : mots du total de la facture et des lignes lues (23/12/2026) ; aucun état ne change, les textes rangés se recalculent.
+export const VERSION_REGLE = 12;
 // « libellé valeur » pour l'empreinte d'un acquittement (detailConstat, voir constatDe) ; valeur vide : rien.
 const detailDe = (libelle, valeur) => { const v = String(valeur ?? '').replace(/\s+/g, ' ').trim(); return v ? `${libelle} ${v}` : ''; };
 

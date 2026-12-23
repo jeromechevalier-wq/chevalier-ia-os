@@ -1,13 +1,13 @@
 // Fiche d'un article interne et article lu : les deux sous-onglets montés par le module Articles dans l'onglet d'un article (gabarit « onglets à deux niveaux », rang 3 sur 4, dessins validés le 05/12/2026).
 //  - la FICHE (sous-onglet fixe « Fiche de l'article », route achatsarticles/article/<id>) : UN SEUL tableau de comparaison des fournisseurs (trié A, B, C ; « Le moins cher » en étiquette, écart rouge dès 5 %),
-//    puis, côte à côte, « Décision sur le prix » (à gauche) et la courbe des prix EN EUROS à l'unité (à droite), « Détail des achats », « Repères » (prix moyen, acheté, surcoût sur un an) et « Notes » tout en bas
+//    puis, côte à côte, « Décision sur le prix » (à gauche) et la courbe des prix EN EUROS à l'unité (à droite), « Détail des achats », « Repères » (prix moyen, acheté, coût de la hausse) et « Notes » tout en bas
 //    (SIMPLIF-FICHE lot 1, 19/12/2026 : plus de « Résumé et détails », de phrase de conclusion ni de ligne « Premier → dernier prix ») ; un clic sur une ligne du tableau ouvre l'article lu en sous-onglet ; « Gérer les articles du groupe » (C3-2a, à la
 //    place de « Modifier ») ouvre la MÊME fenêtre « Groupe » qu'avant ; C3-2a (15/12/2026) : crayons ✎ du nom et de l'unité de référence, bloc « Notes » (notes-article.js) ;
 //  - l'ARTICLE LU (route achatsarticles/lu/<article interne>/<article du fournisseur>) : ce que le fournisseur a écrit sur ses factures (désignation, référence, unité, cadenas), son prix, et les factures où il
 //    apparaît (quantité, chantier) ; un clic sur une facture l'ouvre en sous-onglet (monté par le module Factures).
 //  - l'ARTICLE SEUL (route achatsarticles/seul/<article du fournisseur>, 07/12/2026) : un article jamais rapproché, dans son onglet, avec la présentation de l'article lu ; aucun bouton de rapprochement (il se
 //    fait depuis le tableau de la liste).
-// LECTURES : seulement par donnees.js (la liste des articles, les lignes d'achat de v_td_prix_lignes, le surcoût de v_hausses_cartes ; C3-2a : les notes et l'impact d'un changement d'unité).
+// LECTURES : seulement par donnees.js (la liste des articles, les lignes d'achat de v_td_prix_lignes, le coût de la hausse de v_carnets_hausses ; C3-2a : les notes et l'impact d'un changement d'unité).
 // Écritures : le nom court et, sur l'article seul, l'oubli d'un refus ; C3-2a : le nom de l'article interne, son unité de référence (après confirmation) et une note ;
 // C3-2b : le CONTENU de chaque article (crayon de la colonne « Contenu », après confirmation) : valider_rapprochement avec le coefficient 1 ÷ contenu (contenu.js).
 // Les calculs sont dans fiche-article-logique.js. Les cas de chaque écran : chargement, accès à la base à renouveler, lecture impossible (« Réessayer »), article introuvable, et la fiche. Une donnée manquante : « – » et le ⓘ.
@@ -24,19 +24,20 @@ import { bulleCadenas } from '../achatscommun/cadenas.js';
 import { texteAcces, TEXTE_CHARGEMENT } from '../achatscommun/etat.js';
 import { zoneCourbe } from '../achatscommun/courbe-groupe.js';
 import { prixAvecUnite } from '../achatscommun/prix-unite.js';
-import { texteInfoCourbe, contenuContenu, contenuDepense, contenuEcart, contenuEnTrop, contenuFournisseur, contenuPrix, contenuPrixPaye, enTeteComparaison, euros0, eurosPrix, iconeInfoComparaison, ordreComparaison, pastilleLettre, tableauComparaison } from './tableau-groupe.js';
+import { texteInfoCourbe, contenuContenu, contenuDepense, contenuEcart, contenuFournisseur, contenuPrix, contenuPrixPaye, enTeteComparaison, euros0, eurosPrix, iconeInfoComparaison, ordreComparaison, pastilleLettre, tableauComparaison } from './tableau-groupe.js';
 import { BOUTON_CONFIRMATION_CONTENU, PHRASES_CONFIRMATION_CONTENU, TEXTE_CONTENU_PERIME, TEXTE_CONTENU_RELECTURE, TITRE_CONFIRMATION_CONTENU, coefficientAEnvoyer, contenuInchange, deuxPrix, libellePrixAu, lienContenuChange, lireContenuSaisi, texteContenu } from './contenu.js';
 import { fenetrePeriode } from '../achatscommun/courbe-prix.js';
-import { lireCalculsSurcout, lireDetailSurcout } from '../achatscommun/calcul-surcout-donnees.js';
-import { lignesDeuxMontants, boutonVoirCalcul, detailAchats, TITRE_DEUX_MONTANTS_GROUPE } from '../achatscommun/calcul-surcout-vue.js';
-import { moisLibelle, phraseCalcul, lireCalcul } from '../achatscommun/calcul-surcout.js';
-import { calculsDuGroupe, villesParArticle } from './association.js';
-import { resumeGroupe } from './surcout-groupe.js';
+import { ANNEE_COUT, ANNEE_COUT_DEFAUT, coutArticle, coutGroupe, libelleCout } from '../achatscommun/cout-hausses-liste.js';
+import { lireCoutsDesArticles } from '../achatscommun/cout-hausses-liste-donnees.js';
+import { lireDetailCout } from '../achatscommun/cout-hausses-fiche-donnees.js';
+import { bandeauCout, celluleCout } from '../achatscommun/cout-hausses-liste-vue.js';
+import { infoCout } from '../achatscommun/cout-hausses-fiche-vue.js';
+import { villesParArticle } from './association.js';
 import { libelleAchete, periodeAchats } from '../achatscommun/periode.js';
 import { chargeurDecisionFiche } from '../achatscommun/periode-base.js';
 import { posteDeArticle, posteDeArticleSeul, titreSousLu } from '../achatscommun/onglet-article-liens.js';
 import { ongletsPossibles, prixEtHaussesPossible } from '../achatscommun/onglets-possibles.js';
-import { lireDonnees, lireLignesFiche, lireLignesAutomatiques, lireSurcoutsArticles, dictionnaireNomsCourts, lireImpactUnite } from './donnees.js';
+import { lireDonnees, lireLignesFiche, lireLignesAutomatiques, dictionnaireNomsCourts, lireImpactUnite } from './donnees.js';
 import { lireEtatsArticles } from '../achatscommun/etat-articles-donnees.js';
 import { etatLigne } from '../achatscommun/etat-articles.js';
 import { pastilleEtat } from '../achatscommun/pastille-etat.js';
@@ -67,22 +68,18 @@ export const adresseModifierGroupe = (refId) => `${ROUTE_LISTE}/groupe/${encodeU
 // Le tableau de comparaison est celui de la fenêtre « Groupe » (tableau-groupe.js : une seule implémentation) ; `pastilleLettre` reste exportée d'ici pour les écrans qui l'importaient.
 export { pastilleLettre };
 
-/** Lecture complète d'un article interne : la liste, les lignes d'achat et le surcoût, l'une APRÈS l'autre (jamais toutes en même temps vers la base). Les lignes ou le surcoût illisibles ne bloquent pas la fiche. */
-export async function chargerFiche(refId, { lire = () => lireDonnees(undefined, { avecPoids: false, garderHorsArticles: true }), lireLignes = lireLignesFiche, lireSurcouts = lireSurcoutsArticles, lireCalculs = lireCalculsSurcout, lireAutomatiques = lireLignesAutomatiques } = {}) {
+/** Lecture complète d'un article interne : la liste, les lignes d'achat et le coût de la hausse, l'une APRÈS l'autre (jamais toutes en même temps vers la base). Les lignes ou le coût illisibles ne bloquent pas la fiche. */
+export async function chargerFiche(refId, { lire = () => lireDonnees(undefined, { avecPoids: false, garderHorsArticles: true }), lireLignes = lireLignesFiche, lireCouts = lireCoutsDesArticles, lireAutomatiques = lireLignesAutomatiques } = {}) {
   const d = await lire();
   const liste = construireListe(d.articles, d.rapprochements, d.references, statistiquesLignes(d.lignes), null);
   const ids = liste.filter((x) => x.reference?.id === refId && x.rapprochement?.valide_le).map((x) => x.article.id);
   let lignes = null;
-  let surcouts = null;
   try { lignes = await lireLignes(ids); } catch (e) { console.warn('Fiche article : achats illisibles', e?.code ?? e?.message); }
-  try { surcouts = ids.length > 1 ? await lireSurcouts(ids) : new Map(); } catch (e) { console.warn('Fiche article : surcoût illisible', e?.code ?? e?.message); }
-  // Les deux montants (dernier prix, prix moyen) : la vue de calcul (047), lue APRÈS le surcoût ; absente ou en échec, la fiche garde la ligne d'un seul montant (rien ne se perd).
-  let calculs = null;
-  if (surcouts instanceof Map && surcouts.size > 0) { try { calculs = await lireCalculs(ids); } catch (e) { console.warn('Fiche article : calcul du surcoût en deux montants indisponible', e?.code ?? e?.message); } }
+  const couts = ids.length ? await lireCouts(ids) : { lecture: 'ok', lignes: [] }; // ne lève jamais : une lecture ratée porte sa raison
   // Les articles reliés automatiquement (comptés par « Prix en hausse ») : null = illisibles, la fiche le dit.
   let automatiques = null;
   try { automatiques = (await lireAutomatiques(refId)).filter((l) => !ids.includes(l.article_fournisseur_id)); } catch (e) { console.warn('Fiche article : rapprochements automatiques illisibles', e?.code ?? e?.message); }
-  return { liste, lignes, surcouts, calculs, automatiques };
+  return { liste, lignes, couts, automatiques };
 }
 
 /** C3-2b (relecture Fable) : relit le lien d'UN article (même lecture que la liste et la fenêtre « Groupe ») juste avant d'écrire son contenu ; null s'il n'est plus là. */
@@ -122,7 +119,7 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
   let luA = null;
   let etat = 'chargement'; // chargement | acces | erreur | introuvable | ok
   let etatAcces = 'chargement';
-  let lu = null; // { liste, lignes, surcouts }
+  let lu = null; // { liste, lignes, couts }
   let modele = null;
   let numeroLecture = 0;
   let etats = null; // { hausses, negociations } : l'état (Prix et hausses) des articles de la fiche, lu APRÈS le premier dessin (jamais avant : la fiche ne l'attend pas) ; null tant qu'il n'est pas lu
@@ -247,7 +244,7 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
       dessiner();
       return;
     }
-    modele = modeleFiche({ liste: lu.liste, refId: id, lignes: lu.lignes ?? [], surcouts: lu.surcouts, fenetre: fenetrePeriode(), periodeMois: periodeAchats(), automatiques: lu.automatiques });
+    modele = modeleFiche({ liste: lu.liste, refId: id, lignes: lu.lignes ?? [], fenetre: fenetrePeriode(), periodeMois: periodeAchats(), automatiques: lu.automatiques });
     etat = modele ? 'ok' : 'introuvable';
     garderInstantane();
     // C3-2a : une saisie est ouverte (nom, unité, note) : la fiche sera redessinée à sa fermeture, jamais sous les doigts de la personne.
@@ -562,7 +559,7 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
   // ------------------------------------------------------------ la fiche
   /** L'unité des prix de la fiche : celle de l'article interne ; un article seul n'a que la sienne. */
   const uniteDuPrix = () => modele.unite ?? modele.membres[0]?.unite ?? '';
-  /** UN SEUL tableau de comparaison des fournisseurs (D8), celui de la fenêtre « Groupe » (tableau-groupe.js) : lettre et nom, désignation, dernier prix, écart, dépensé sur la période, en trop par an. Un clic sur une ligne ouvre l'article lu. */
+  /** UN SEUL tableau de comparaison des fournisseurs (D8), celui de la fenêtre « Groupe » (tableau-groupe.js) : lettre et nom, désignation, dernier prix, écart, dépensé sur la période, coût de la hausse. Un clic sur une ligne ouvre l'article lu. */
   function blocComparaison() {
     const bloc = creerBlocRepliable({ ecran: ECRAN_FICHE_ARTICLE, cle: 'comparaison', titre: 'Comparaison des fournisseurs', ouvertParDefaut: true, role: 'bloc-comparaison', classe: 'ff-bloc' });
     const ouvrable = Boolean(poste?.ouvrirOnglet);
@@ -591,11 +588,11 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
           : [h('td', { class: 'montant' }, contenuPrix(r, BULLES.prix, uniteDuPrix())), celluleContenu(r)]),
         h('td', { class: 'montant' }, contenuEcart(r, BULLES.ecart)),
         h('td', { class: 'montant' }, contenuDepense(r, BULLES.depense)),
-        h('td', { class: 'montant' }, contenuEnTrop(r, { lecture: BULLES.surcoutNonLu, manque: BULLES.surcout })));
+        h('td', { class: 'montant' }, celluleCout(coutArticle(lu.couts, r.id), ANNEE_COUT_DEFAUT)));
       });
       bloc.element.dataset.etats = !prixEtHaussesPossible() ? 'absent' : etats ? 'lus' : 'attente'; // les tests attendent « lus » avant de contrôler l'absence de pastille
       return { info, corps: [
-        tableauComparaison({ entete: enTeteComparaison({ deux, contenu: true }), corps: h('tbody', {}, lignes) }),
+        tableauComparaison({ entete: enTeteComparaison({ deux, contenu: true, derniere: libelleCout(ANNEE_COUT_DEFAUT) }), corps: h('tbody', {}, lignes) }),
         h('p', { class: 'aide' }, ouvrable ? 'Un clic sur une ligne ouvre l’article lu du fournisseur.' : '')] };
     };
     bloc.mettre(contenuCmp());
@@ -603,38 +600,20 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
     return bloc.element;
   }
 
-  /**
-   * La case « Surcoût sur un an » des Repères : le chiffre du calcul commun (fiche-article-logique.js) ; quand la vue de calcul (047) a répondu, les DEUX montants comme la fenêtre
-   * « Groupe » (au dernier prix, au prix moyen, le ⓘ avec la phrase grise), la ligne « Calcul : … » et « Voir le calcul → ». Sinon la ligne d'un seul montant, comme avant.
-   */
-  function valeurSurcout() {
-    const s = modele.resume.surcout;
-    const unSeul = s.valeur > 0 ? `${s.partiel ? 'au moins ' : ''}≈ ${euros0(s.valeur)} au dernier prix` : euros0(0);
+  /** Le coût de la hausse des articles de la fiche depuis le 1er janvier d'une année (Repères) : le montant, puis l'ⓘ du calcul, le même que sur la fiche du fournisseur (achatscommun/cout-hausses-fiche-vue.js). */
+  function valeurCoutHausse(annee) {
     const ids = modele.membres.map((m) => m.id);
-    const { lignes: liste, horsDernier, horsMoyen } = calculsDuGroupe(lu.calculs instanceof Map ? lu.calculs : null, ids);
-    if (!(lu.calculs instanceof Map) || liste.length === 0 || modele.bilan?.raison !== null) return h('span', { dataset: { role: 'surcout-valeur' } }, unSeul);
-    const r = resumeGroupe(liste, horsDernier, horsMoyen, modele.lettres, new Set(ids));
-    const premier = liste.find((x) => { const k = lireCalcul(x); return k && k.surcoutAn !== null && k.surcoutAnMoyen !== null; }) ?? liste[0];
-    const info = boutonVoirCalcul({ contenu: [h('p', { class: 'cs-phrase', dataset: { role: 'phrase-grise' } }, phraseCalcul(premier))] });
-    const detail = r.g.dernier?.detail ?? null;
-    const nomGroupe = modele.nom;
-    return h('div', { class: 'fa-surcout', dataset: { role: 'surcout-valeur', deux: '1' } },
-      lignesDeuxMontants({ titre: s.partiel ? 'Au moins, sur un an au même volume :' : TITRE_DEUX_MONTANTS_GROUPE.replace('de l’article interne ', ''), montants: r.montants, mois: r.g.mois, raisons: r.raisons, suites: r.suites, info }),
-      detail ? h('p', { class: 'aide', dataset: { role: 'calcul-ligne' } }, `Calcul : ${detail}`) : null,
-      detailAchats({ resume: 'Voir le calcul →', titre: `Détail du calcul · ${nomGroupe}`, calculs: liste, lettres: modele.lettres, groupe: true, libelle: nomGroupe, jour: fenetrePeriode().au,
-        articles: new Map(modele.membres.map((m) => [m.id, m.designation])),
-        charger: () => lireDetailSurcout(ids).then((ls) => ls.map((l) => {
-          const id = String(l.article_fournisseur_id);
-          const sansA = horsDernier.has(id), sansB = horsMoyen.has(id);
-          return sansA || sansB ? { ...l, ...(sansA ? { ecart_unitaire: null, surcout_ligne: null } : {}), ...(sansB ? { ecart_unitaire_moyen: null, surcout_ligne_moyen: null } : {}) } : l;
-        })) }));
+    const c = coutGroupe(lu.couts, ids, annee);
+    if (c.etat !== 'montant' || c.pourcentage === null) return celluleCout(c, annee);
+    // Un seul ⓘ par ligne : ce que le total ne compte pas est dit dans la bulle du calcul.
+    return h('div', { class: 'fa-cout' }, celluleCout({ ...c, raison: null }, annee), ' ', infoCout({ annee, nom: modele.nom, remarque: c.raison, lireDetail: (a) => lireDetailCout({ articlesIds: ids, annee: a }) }));
   }
 
   /** Une ligne « libellé : valeur » des Repères (le balisage d'une ligne de fiche : `data-ligne`). */
   const ligneRepere = (cle, libelle, valeur) => h('div', { class: 'af-fiche-ligne fa-repere', dataset: { ligne: cle } }, h('dt', {}, libelle), h('dd', {}, h('span', { class: 'af-valeur' }, valeur)));
   /**
-   * « Repères » (SIMPLIF-FICHE lot 1, à la place de « Résumé et détails ») : ce qui était utile et ne se voyait nulle part ailleurs. Fiche d'un article interne : prix moyen, acheté (€ et quantité), surcoût sur un an
-   * (avec son ⓘ « Calcul : … » et « Voir le calcul → »). Une donnée manquante : « – » et le ⓘ, la ligne reste.
+   * « Repères » (SIMPLIF-FICHE lot 1, à la place de « Résumé et détails ») : ce qui était utile et ne se voyait nulle part ailleurs. Fiche d'un article interne : prix moyen, acheté (€ et quantité), coût de la hausse
+   * depuis le 1er janvier de l'an dernier puis de cette année (chacun avec l'ⓘ de son calcul). Une donnée manquante : « – » et le ⓘ, la ligne reste.
    */
   function blocReperes() {
     const r = modele.resume;
@@ -642,10 +621,10 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
     const manque = (bulle, libelle) => valeurManquante(bulle, libelle);
     const bloc = creerBlocRepliable({ ecran: ECRAN_FICHE_ARTICLE, cle: 'reperes', titre: 'Repères', ouvertParDefaut: true, role: 'bloc-reperes', classe: 'ff-bloc' });
     const moyen = `Prix moyen ${periodeAchats()} mois`;
-    bloc.mettre({ corps: h('dl', { class: 'af-fiche-dl fa-reperes', dataset: { role: 'reperes' } },
-      ligneRepere('prix-moyen', moyen, r.prixMoyen === null ? manque(lecture ? BULLES.surcoutNonLu : BULLES.moyen, moyen) : prixAvecUnite(r.prixMoyen, uniteDuPrix(), { libelle: 'Prix moyen' })),
-      ligneRepere('achete', libelleAchete(), r.achete ? h('span', {}, euros0(r.achete.montant), ' · ', h('span', { dataset: { role: 'quantite' } }, `${nombreFr(r.achete.quantite, 2)}${modele.unite ? ` ${modele.unite}` : ''}`)) : manque(lecture ? BULLES.surcoutNonLu : BULLES.depense, libelleAchete())),
-      ligneRepere('surcout', 'Surcoût sur un an', !r.surcout || r.surcout.valeur === null ? manque(lu.surcouts === null ? BULLES.surcoutNonLu : BULLES.surcout, 'Surcoût sur un an') : valeurSurcout())) });
+    bloc.mettre({ corps: [h('dl', { class: 'af-fiche-dl fa-reperes', dataset: { role: 'reperes' } },
+      ligneRepere('prix-moyen', moyen, r.prixMoyen === null ? manque(lecture ? BULLES.achatsNonLus : BULLES.moyen, moyen) : prixAvecUnite(r.prixMoyen, uniteDuPrix(), { libelle: 'Prix moyen' })),
+      ligneRepere('achete', libelleAchete(), r.achete ? h('span', {}, euros0(r.achete.montant), ' · ', h('span', { dataset: { role: 'quantite' } }, `${nombreFr(r.achete.quantite, 2)}${modele.unite ? ` ${modele.unite}` : ''}`)) : manque(lecture ? BULLES.achatsNonLus : BULLES.depense, libelleAchete())),
+      ...[ANNEE_COUT_DEFAUT, ANNEE_COUT].map((annee) => ligneRepere(`cout${annee}`, libelleCout(annee), valeurCoutHausse(annee)))), bandeauCout(lu.couts, () => { void charger(true); })] });
     return bloc.element;
   }
 

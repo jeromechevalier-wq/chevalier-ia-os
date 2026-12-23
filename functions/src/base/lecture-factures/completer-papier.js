@@ -41,6 +41,7 @@ function parties(liste) {
 export function montantParProduit(l) {
   if ([l.quantite, l.prix_unitaire_ht, l.montant_ht].some((v) => v === null || v === undefined) || !l.montant_ht) return null;
   const produit = Math.round(Math.abs(l.quantite * l.prix_unitaire_ht) * 100);
+  if (/^\s*%/.test(String(l.unite ?? '')) && Math.abs(Math.round(produit / 100) - Math.abs(cents(l.montant_ht))) <= 2) return null;   // facture de situation : « 65 % × 1 000 € »
   if (!produit || Math.abs(produit - Math.abs(cents(l.montant_ht))) <= Math.max(2, Math.abs(l.quantite) * 0.5)) return null;
   return (Math.sign(l.montant_ht) * produit) / 100;
 }

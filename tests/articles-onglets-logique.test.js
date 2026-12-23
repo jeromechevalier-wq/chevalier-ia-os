@@ -249,16 +249,16 @@ describe('verrous de code (suite)', () => {
     assert.match(ecrans, /const poste = ctx\?\.poste \?\? null/);
     assert.match(ecrans, /ongletArticle/);
   });
-  test('Fable 7 : la fiche montre les deux montants, le calcul, « Voir le calcul » et « Voir dans Prix et hausses » (même calcul que la fenêtre « Groupe »)', () => {
+  test('Fable 7 : la fiche montre le coût de la hausse par date, l’ⓘ de son calcul (le même que la fiche du fournisseur) et « Voir dans Prix et hausses » ; la fenêtre « Groupe » garde son calcul', () => {
     const f = sansComm(lire('js/modules/achatsarticles/fiche-article.js'));
-    for (const m of [/lignesDeuxMontants/, /detailAchats/, /Calcul : /, /Voir dans Prix et hausses/, /resumeGroupe/, /calculsDuGroupe/]) assert.match(f, m);
+    for (const m of [/coutGroupe\(/, /infoCout\(/, /lireDetailCout\(/, /\[ANNEE_COUT_DEFAUT, ANNEE_COUT\]/, /Voir dans Prix et hausses/]) assert.match(f, m);
     assert.match(sansComm(lire('js/modules/achatsarticles/ecran-association.js')), /surcout-groupe\.js/);
   });
 
   test('SIMPLIF-FICHE lot 1 : ni « Résumé et détails », ni phrase de conclusion, ni « Premier → dernier prix » ; Repères, Notes tout en bas, tri A, B, C', () => {
     const f = sansComm(lire('js/modules/achatsarticles/fiche-article.js'));
     for (const m of [/Résumé et détails/, /fa-conclusion/, /conclusion\(\)/, /lignePremierDernier/, /Premier → dernier/, /bloc-resume-lu/]) assert.doesNotMatch(f, m);
-    for (const m of [/bloc-reperes/, /'Repères'/, /Voir le calcul →/]) assert.match(f, m);
+    for (const m of [/bloc-reperes/, /'Repères'/, /valeurCoutHausse\(annee\)/]) assert.match(f, m);
     // Notes tout en bas : la fiche les pose après le détail des achats et les Repères.
     assert.match(f, /fiche\.element\.append\(blocAchats\(\), blocReperes\(\), notesBloc\.element\)/);
     // Les deux autres endroits de la ligne « Premier → dernier prix » (fenêtre « Groupe », tableau commun) : supprimée aussi.

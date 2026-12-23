@@ -207,7 +207,7 @@ test('F-7 rien d’autre ne bouge : les autres lignes, les stylos, les blocs ; a
   const libelles = await fiche(page).locator('.af-fiche-ligne dt').allTextContents();
   for (const l of ['Nom', 'Nom court', 'SIREN', 'SIRET', 'Agence(s)', 'Contacts', 'IBAN', 'Nombre de factures', 'Dernière facture']) expect(libelles).toContain(l);
   await expect(fiche(page).locator('[data-action="modifier-champ"]')).toHaveCount(2); // 20/12/2026 : les stylos de « Nom » et « Nom court » remplacent « Modifier »
-  for (const role of ['carte-negociations', 'surcout-fiche', 'factures-fournisseur']) await expect(page.locator(`section[data-role="${role}"]`)).toHaveCount(1);
+  for (const role of ['carte-negociations', 'cout-fiche', 'factures-fournisseur']) await expect(page.locator(`section[data-role="${role}"]`)).toHaveCount(1);
   expect(await fiche(page).innerText()).not.toMatch(/\b(frais|charges?)\b/i);
   await bouton(page, 'services').click();
   expect(await fenetre(page).innerText()).not.toMatch(/\b(frais|charges?)\b/i);

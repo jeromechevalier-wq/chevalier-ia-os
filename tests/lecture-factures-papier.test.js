@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { pdf } from './_pdf-essai.js';
 import { lireFacture, mettreEnForme, defautsLecture, CONSIGNE_LECTURE } from '../functions/src/base/lecture-factures/moteur.js';
-import { chantierEntete, completerParLePapier, horsTotalHt, numeroDansLeTexte, titreNonFacture } from '../functions/src/base/lecture-factures/completer-papier.js';
+import { chantierEntete, completerParLePapier, montantParProduit, horsTotalHt, numeroDansLeTexte, titreNonFacture } from '../functions/src/base/lecture-factures/completer-papier.js';
 import { DELAIS_IA_ECRAN, ANNUAIRE_ECRAN } from '../functions/src/base/lecture-courrier.js';
 import { jsonDeReponse } from '../functions/src/base/lecture-factures/client-ia.js';
 import * as ecran from '../js/modules/achatsfactures/logique.js';
@@ -48,6 +48,12 @@ describe('PA. Ce que le papier montre à côté du tableau', () => {
     assert.deepEqual(montants(mettreEnForme(json({ lignes: [L('Article', 1200), { ...L('Ecotaxe', 2), deja_comprise: true }] }))), [1200], 'facture imprimée en TTC');
     assert.deepEqual(montants(mettreEnForme(json({ lignes: [L('Article', 998), dont] }))), [998, 2], 'la taxe s\'ajoute vraiment');
     assert.deepEqual(montants(mettreEnForme(json({ lignes: [L('Article', 1000), L('Ecotaxe', 2)] }))), [1000, 2], 'rien ne dit « dont »');
+  });
+
+  test('PA-3b facture de situation : « 65 % × 1 000 € » fait 650 €, au moteur et à l\'écran ; sans « % », ou avec un autre montant, le contrôle parle toujours', () => {
+    const l = (o = {}) => ({ quantite: 65, unite: '%', prix_unitaire_ht: 1000, montant_ht: 650, ...o });
+    for (const juste of [l(), l({ quantite: 0.65 })]) assert.deepEqual([montantParProduit(juste), ecran.produitDifferent(juste)], [null, null]);
+    for (const faux of [l({ unite: 'U' }), l({ montant_ht: 700 })]) assert.ok(montantParProduit(faux) !== null && ecran.produitDifferent(faux) !== null, JSON.stringify(faux));
   });
 
   test('PA-4 taxe ou débours hors du total HT : comptes justes, au moteur et à l\'écran ; un total HT mal lu reste une anomalie', () => {
