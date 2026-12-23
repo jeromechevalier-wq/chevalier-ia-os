@@ -36,7 +36,7 @@ describe('S13 textes et mots interdits', () => {
   test('S13 aucun prénom dans les textes ni dans les fichiers du composant', () => {
     const prenoms = /\b(Jérôme|Jerome|Gilles|Jana|Ingrid|Sandrine|Charles)\b/;
     for (const t of tousLesTextes()) assert.ok(!prenoms.test(t), t);
-    for (const f of ['js/modules/regles/etoile.js', 'js/modules/regles/textes.js', 'js/modules/regles/donnees.js', 'js/modules/regles/export.js']) assert.ok(!prenoms.test(lire(f)), f);
+    for (const f of ['js/modules/regles/etoile.js', 'js/modules/regles/textes.js', 'js/modules/regles/donnees.js', 'js/modules/regles/export.js', 'js/modules/regles/liste-choix.js']) assert.ok(!prenoms.test(lire(f)), f);
   });
   test('S13 le composant n\'écrit aucun texte en dur : tout vient de textes.js', () => {
     const c = code('js/modules/regles/etoile.js');
@@ -101,12 +101,15 @@ describe('S13 textes et mots interdits', () => {
   });
 });
 
+// 23/12/2026 (décision du propriétaire, liste de choix unique) : le bouton du bas reste le seul qui valide TOUT ; chaque proposition a en plus sa coche verte, écrite une fois dans le gabarit.
 describe('S17 un seul bouton Valider (statique)', () => {
   test('S17 un seul bouton Valider (statique) : l\'étape Chantiers n\'a qu\'un bouton « Valider les propositions », plus aucun « ✓ Valider » par bon', () => {
     const etape = code('js/modules/achatsfactures/affectation-etape.js');
     assert.equal((etape.match(/action: 'valider-propositions'/g) ?? []).length, 1);
     assert.ok(!/'valider-proposition'/.test(etape), 'plus de bouton par bon');
     assert.ok(!/MOTS_PROPOSITION\.valider/.test(etape));
+    assert.equal((code('js/modules/regles/liste-choix.js').match(/action: 'valider-case'/g) ?? []).length, 1, 'la coche verte : le gabarit seulement');
+    assert.ok(!/coche-valider/.test(etape));
     assert.ok(!lire('js/modules/achatsfactures/affectation-mots.js').includes("'✓ Valider'"));
     // Les autres étapes (Catégories) et la fiche fournisseur : aucun bouton « Valider ».
     assert.equal((etape.match(/TEXTES_VALIDER\.bouton/g) ?? []).length, 1);

@@ -113,7 +113,7 @@ async function accepterFacture(page, id = 'a1') {
   if (estTelephone(page)) await page.locator('[data-onglet="verifications"]').click();
   const decision = page.locator('[data-bloc="decision"]');
   // A4 « fiche sans Rouvrir » (PR 1340) : l'agence est la case « Agence » de « La facture » ; une fois acceptée, plus d'étiquette « Traitée » : la case passe en lecture (crayon).
-  await expect(page.locator('[data-bloc="champs"]').getByRole('combobox', { name: 'Agence du fournisseur' })).toHaveValue(/Point Q Matériaux/);
+  await expect(page.locator('[data-bloc="champs"]').locator('[data-role="case-agence"]')).toContainText(/Point Q Matériaux/);
   await decision.locator('[data-action="accepter"]').click();
   await expect(page.locator('[data-bloc="champs"] [data-role="agence-facture"]')).toContainText('Point Q Matériaux');
   await expect(page.locator('[data-action="accepter"]')).toHaveCount(0);
@@ -302,7 +302,7 @@ test.describe('accueil village : pièces d’or', () => {
     await expect(page.locator('[data-role="examiner"] [data-etat="chargement"]')).toHaveCount(0);
     if (estTelephone(page)) await page.locator('[data-onglet="verifications"]').click();
     const decision = page.locator('[data-bloc="decision"]');
-    await expect(page.locator('[data-bloc="champs"]').getByRole('combobox', { name: 'Agence du fournisseur' })).toHaveValue(/Point Q Matériaux/); // A4 : case « Agence » de « La facture »
+    await expect(page.locator('[data-bloc="champs"]').locator('[data-role="case-agence"]')).toContainText(/Point Q Matériaux/); // A4 : case « Agence » de « La facture »
     const debut = Date.now();
     await decision.locator('[data-action="accepter"]').click();
     await expect(page.locator('[data-bloc="champs"] [data-role="agence-facture"]')).toContainText('Point Q Matériaux', { timeout: 1000 }); // A4 : plus d'étiquette « Traitée »

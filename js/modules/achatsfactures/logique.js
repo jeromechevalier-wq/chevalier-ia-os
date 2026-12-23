@@ -751,3 +751,6 @@ export const COLONNES_REJET = ['facture_id', 'motif_type', 'motif_refus', 'origi
 // A4 « fiche sans Rouvrir » (22/12/2026) : la vue du comptage (145) : la facture compte-t-elle dans les prix et les budgets, et depuis quand (`comptee_le` : la première décision « accepter »).
 export const VUE_COMPTAGE = 'v_factures_comptage';
 export const COLONNES_COMPTAGE = ['facture_id', 'comptee', 'comptee_le'];
+// 175 (liste de choix unique, 23/12/2026) : qui a posé l'agence ACTUELLE de la facture, et quand (« validée par toi » sous la case « Agence »).
+export const VUE_AGENCE_POSEE = 'v_agences_posees';
+export const COLONNES_AGENCE_POSEE = ['facture_id', 'etablissement_id', 'pose_par', 'pose_le'];

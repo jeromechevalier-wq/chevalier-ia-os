@@ -1252,17 +1252,17 @@ test('FS-4 FS-7 FS-10 facture qui compte : ni étiquette d’état dans le titre
   await expect(page.locator('[data-role="statut"]')).toHaveText('Rejetée');
 });
 
-test('FS-5 la case « Agence » d’une facture qui compte : le libellé, le crayon, l’avertissement, « Enregistrer » par la porte changer_agence, « Agence changée. »', async ({ page }) => {
+test('FS-5 la case « Agence » d’une facture qui compte (liste de choix unique, 23/12/2026) : bord gris fin, l’avertissement dans la liste, choisir l’enregistre tout de suite par la porte changer_agence, « Agence changée. »', async ({ page }) => {
   await ouvrirFiche(page, 'af5', { agences: AGENCES_AB(), factures: avecAgence() });
+  const laCase = caseAgence(page).locator('[data-role="case-agence"]');
   await expect(caseAgence(page)).toContainText('Agence');
+  await expect(laCase).toHaveAttribute('data-style', 'ici');
   await expect(caseAgence(page).locator('[data-role="agence-facture"]')).toContainText('Agence Nord');
-  await caseAgence(page).locator('[data-action="corriger"]').click();
+  await laCase.click();
   await expect(caseAgence(page).locator('[data-role="avertissement-compte"]')).toHaveText(/Cette facture compte déjà : les hausses et le suivi du chantier seront recalculés\./);
-  await expect(caseAgence(page).locator('[data-action="enregistrer-agence"]')).toBeDisabled();
-  await caseAgence(page).getByRole('combobox').click();
-  await page.getByRole('option', { name: /Agence Sud/ }).click();
+  await expect(page.getByRole('option', { name: /Agence Nord/ }).locator('[data-role="choix-actuel"]')).toHaveText('(choix actuel)');
   await capturer(page, 'FS-5-agence-en-saisie', caseAgence(page), 'center');
-  await caseAgence(page).locator('[data-action="enregistrer-agence"]').click();
+  await page.getByRole('option', { name: /Agence Sud/ }).click();
   await expect(page.locator('.toast').filter({ hasText: 'Agence changée.' })).toBeVisible();
   await expect(caseAgence(page).locator('[data-role="agence-facture"]')).toContainText('Agence Sud');
   const corps = await page.evaluate(() => window.__appels.filter((a) => a.chemin === '/action/changer_agence').map((a) => a.corps));
@@ -1270,31 +1270,30 @@ test('FS-5 la case « Agence » d’une facture qui compte : le libellé, le cra
   await capturer(page, 'FS-5-agence-changee', caseAgence(page), 'center');
 });
 
-test('FS-5b refus de la porte : la phrase sous la case, rien d’écrit ; « Annuler » referme la case ; un lecteur n’a pas de crayon', async ({ page }) => {
+test('FS-5b refus de la porte : la phrase sous la case, l’agence d’avant reste ; un compte qui ne change rien n’a pas de liste', async ({ page }) => {
   await ouvrirFiche(page, 'af5', { agences: AGENCES_AB(), factures: avecAgence() });
-  await caseAgence(page).locator('[data-action="corriger"]').click();
-  await caseAgence(page).getByRole('combobox').click();
+  await caseAgence(page).locator('[data-role="case-agence"]').click();
   await page.getByRole('option', { name: /Agence Ouest/ }).click();
-  await caseAgence(page).locator('[data-action="enregistrer-agence"]').click();
   await expect(caseAgence(page).locator('[data-erreur="agence"]')).toHaveText('Cette agence est celle d’un autre fournisseur.');
   await capturer(page, 'FS-5b-refus-porte', caseAgence(page), 'center');
-  await caseAgence(page).locator('[data-action="annuler-agence"]').click();
   await expect(caseAgence(page).locator('[data-role="agence-facture"]')).toContainText('Agence Nord');
-  await expect(caseAgence(page).locator('[data-action="corriger"]')).toHaveCount(1);
+  await expect(caseAgence(page).locator('[data-role="case-agence"]')).toHaveCount(1);
   await page.evaluate(async () => { (await import('/js/modules/achatscommun/compte-lecteur.js')).noterCompte({ role: 'lecteur' }); });
   await boutonControles(page).click(); // un redessin de la fiche prend le rôle en compte
-  await expect(caseAgence(page).locator('[data-action="corriger"]')).toHaveCount(0);
+  await expect(caseAgence(page).locator('[data-role="case-agence"]')).toHaveCount(0);
+  await expect(caseAgence(page).locator('[data-role="agence-facture"]')).toContainText('Agence Nord');
 });
 
-test('FS-5c sans agence : « – ⓘ » « Aucune agence choisie pour ce fournisseur. » ; facture à traiter : le champ d’avant dans la case, rien d’écrit avant « Accepter »', async ({ page }) => {
+test('FS-5c sans agence : « – ⓘ » « Aucune agence choisie pour ce fournisseur. » ; facture à traiter : la case à choisir, rien d’écrit à l’ouverture', async ({ page }) => {
   await ouvrirFiche(page, 'af5', { agences: AGENCES_AB() });
-  await expect(caseAgence(page).locator('[data-role="donnee-manquante"]')).toHaveCount(1);
-  await caseAgence(page).locator('[data-role="donnee-manquante"] button').click();
+  const valeur = caseAgence(page).locator('.case-agence-ligne'); // liste de choix unique : le titre porte aussi l'étoile et son ⓘ (fournisseur pas reconnu)
+  await expect(valeur.locator('[data-role="donnee-manquante"]')).toHaveCount(1);
+  await valeur.locator('[data-role="donnee-manquante"] button').click();
   await expect(page.getByText('Aucune agence choisie pour ce fournisseur.')).toBeVisible();
   await capturer(page, 'FS-5c-sans-agence', caseAgence(page), 'center');
   await page.goto(page.url().replace('af5', 'af1'));
   await expect(page.locator('[data-role="examiner"] [data-etat="chargement"]')).toHaveCount(0);
-  await expect(caseAgence(page).getByRole('combobox', { name: 'Agence du fournisseur' })).toBeVisible();
+  await expect(caseAgence(page).locator('[data-role="case-agence"]')).toBeVisible();
   await expect(page.locator('[data-cadre="agence"]')).toHaveCount(0);
   expect(await page.evaluate(() => window.__appels.filter((a) => a.chemin === '/action/changer_agence').length)).toBe(0);
 });

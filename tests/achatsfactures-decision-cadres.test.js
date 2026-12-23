@@ -20,7 +20,7 @@ describe('cadres de la décision', () => {
   test('M1, M2, M3 : textes exacts du dessin validé', () => {
     expect(BULLE_AUCUN_CHANTIER).toBe('Aucun chantier relié : choisis-en un dans la liste, ou crée-le tout en bas de la liste.')
     expect(BULLE_AGENCE_MANQUANTE).toBe('Agence non reconnue sur la facture : choisis-la dans la liste, ou crée-la tout en bas de la liste. Obligatoire pour que la facture compte.')
-    expect(AIDE_ACCEPTER_GRISE).toBe('« Enregistrer l’agence » est grisé tant que l’agence n’est pas choisie.')
+    expect(AIDE_ACCEPTER_GRISE).toBe('« Compter la facture » est grisé tant que l’agence n’est pas choisie.')
   })
   test('la phrase d’aide du chantier ; l’ancien libellé « Aucun chantier pour l’instant » (constante morte) n’existe plus', () => {
     expect(AIDE_SANS_CHANTIER).toBe('Le chantier est facultatif : tu peux relier la facture plus tard, depuis cet écran.')
@@ -33,8 +33,9 @@ describe('cadres de la décision', () => {
     const i = ['cadre(\'decision\'', 'cadre(\'chantier\''].map((m) => cadres.indexOf(m))
     expect(i.every((n) => n > 0) && i[0] < i[1]).toBe(true)
     expect(cadres.includes('cadre(\'agence\'')).toBe(false)
-    const caseAgence = examiner.slice(examiner.indexOf('function champAgenceATraiter'), examiner.indexOf('function majCaseAgence'))
-    expect(caseAgence.includes('BULLE_AGENCE_MANQUANTE') && caseAgence.includes('agence-suggeree')).toBe(true)
+    // 23/12/2026 : la case « Agence » est celle du gabarit commun (liste de choix unique) ; « ✨ » et « à valider » remplacent la phrase « Agence proposée… ».
+    const caseAgence = examiner.slice(examiner.indexOf('function majCaseAgence'), examiner.indexOf('async function changerLAgence'))
+    expect(caseAgence.includes('BULLE_AGENCE_MANQUANTE') && caseAgence.includes('caseChoix(') && caseAgence.includes('sousCase(')).toBe(true)
     expect(examiner.includes('valeurManquante(raison, nom)')).toBe(true)
     expect(cadres.includes('BULLE_AUCUN_CHANTIER') && cadres.includes('AIDE_ACCEPTER_GRISE')).toBe(true)
   })
@@ -49,7 +50,7 @@ describe('cadres de la décision', () => {
     const feuille = css.slice(css.indexOf('Décision d\'une facture'), css.indexOf('dialogue-formulaire textarea.champ'))
     expect(/orange|--attention|avertiss/i.test(feuille)).toBe(false)
   })
-  test('Refuser n’est plus rouge dans ce cadre (bouton-secondaire), « Enregistrer l’agence » reste le seul bouton jaune', () => {
+  test('Refuser n’est plus rouge dans ce cadre (bouton-secondaire), « Compter la facture » reste le seul bouton jaune', () => {
     expect(/bouton-danger/.test(cadres)).toBe(false)
     expect((cadres.match(/bouton-principal/g) ?? []).length).toBe(1)
   })
@@ -57,10 +58,10 @@ describe('cadres de la décision', () => {
     expect(/[«'’ ]Accepter|accepter quand même|acceptes-tu|Facture acceptée/.test(examiner.slice(examiner.indexOf('function majDecision'), examiner.indexOf('const boutonRejeter')).replace(/\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, ''))).toBe(false)
     expect(cadres.indexOf('if (allume())') > 0 && cadres.indexOf('if (allume())') < cadres.indexOf("action: 'accepter'")).toBe(true)
   })
-  test('aucun bouton « Créer » à côté des champs : la création passe par la ligne fixe de la liste (libelleCreer + creerToujours)', () => {
-    expect(/libelleCreer: 'Créer un chantier'/.test(examiner) && /libelleCreer: 'Créer une agence'/.test(examiner)).toBe(true)
-    expect((examiner.match(/creerToujours: true/g) ?? []).length).toBe(2)
-    expect(/nomFournisseur\(d\.f\)\s*\}\s*;?\s*\n\s*\}/.test(examiner.slice(examiner.indexOf('function fournirAgences'), examiner.indexOf('async function creerUneAgence')))).toBe(false)
+  test('aucun bouton « Créer » à côté des champs : la création passe par la ligne fixe de la liste (chantier : libelleCreer + creerToujours ; agence : gabarit)', () => {
+    expect(/libelleCreer: 'Créer un chantier'/.test(examiner)).toBe(true)
+    expect((examiner.match(/creerToujours: true/g) ?? []).length).toBe(1)
+    expect(/creer: true, texte: T\.creerAgence/.test(examiner)).toBe(true) // liste de choix unique (23/12/2026) : « + Créer une agence » est la dernière entrée de la liste
   })
   test('la création d’un chantier réutilise l’action existante creer_chantier : aucune nouvelle porte, un seul corps (copie du module Chantiers)', () => {
     const donnees = lire('../js/modules/achatsfactures/donnees-examiner.js')

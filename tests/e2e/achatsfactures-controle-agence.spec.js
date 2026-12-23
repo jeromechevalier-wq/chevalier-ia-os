@@ -29,13 +29,13 @@ test('AG-1 AG-2 sans agence : point orange avec sa phrase et sa bulle, « 1 à v
   await expect(ligneAgence(page)).toHaveAttribute('data-etat', 'alerte');
   await expect(ligneAgence(page).locator('.controle-phrase')).toContainText(PHRASE);
   await expect(ligneAgence(page).locator('.bulle-info')).toHaveText(BULLE);
-  // « Ta décision » : ni « Enregistrer l'agence malgré les alertes », ni motif (il ne débloquerait rien) ; « Enregistrer l'agence » est grisé et la phrase dit de choisir l'agence.
+  // « Ta décision » : ni « Compter la facture malgré les alertes », ni motif (il ne débloquerait rien) ; « Compter la facture » est grisé et la phrase dit de choisir l'agence.
   const decision = page.locator('[data-bloc="decision"]');
-  await expect(decision.locator('[data-action="accepter"]')).toHaveText(/^\s*Enregistrer l’agence\s*$/);
+  await expect(decision.locator('[data-action="accepter"]')).toHaveText(/^\s*Compter la facture\s*$/);
   await expect(decision.locator('[data-action="accepter"]')).toBeDisabled();
   await expect(decision.locator('[data-role="aide-accepter"]')).toBeVisible();
   await expect(decision.locator('[data-role="alertes-decision"], [data-champ="motif-acceptation"]')).toHaveCount(0);
-  const champ = page.locator('[data-bloc="champs"]').getByRole('combobox', { name: 'Agence du fournisseur' });
+  const champ = page.locator('[data-bloc="champs"]').locator('[data-role="case-agence"]');
   await champ.click();
   await page.getByRole('option', { name: /Agence 1/ }).first().click();
   await expect(ligneAgence(page)).toHaveAttribute('data-etat', 'ok');
@@ -61,7 +61,7 @@ test('AG1a AG-10 SIRET lu à la clé fausse, une seule agence (au SIRET différe
   const juste = f.extraction.fournisseur.siret;
   const faux = juste.slice(0, 13) + String((+juste[13] + 1) % 10);
   await ouvrir(page, 'af3', { agences: [{ ...AGENCES[0], siret: juste }], factures: [{ ...f, extraction: { ...f.extraction, fournisseur: { ...f.extraction.fournisseur, siret: faux, siren: null } } }] });
-  await expect(page.locator('[data-bloc="champs"]').getByRole('combobox', { name: 'Agence du fournisseur' })).toHaveValue(/Agence 1/);
+  await expect(page.locator('[data-bloc="champs"]').locator('[data-role="case-agence"]')).toContainText(/Agence 1/);
   await ouvrirCarte(page);
   await expect(ligneAgence(page)).toHaveAttribute('data-etat', 'ok');
   const siret = page.locator('[data-bloc="controles"] li.controle', { hasText: 'SIRET du fournisseur' });
