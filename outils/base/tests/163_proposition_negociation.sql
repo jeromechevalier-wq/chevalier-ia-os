@@ -455,6 +455,7 @@ create temp table retour163 as select pg_temp.fonctions() as f;
 \ir ../migrations/156_negociation_porte.sql
 \ir ../migrations/161_negocier_facture_non_rejetee.sql
 \ir ../migrations/162_copie_message_enjeu_an.sql
+\ir ../migrations/164_copie_comptee_hors_avoir.sql
 select pg_temp.entrer('espace-a', 'migration');
 select pg_temp.egal(pg_temp.fonctions(), (select f from retour163), 'ON-17 : le retour arrière remet les textes et les droits de 156 et de 161');
 -- Une base sans 162 : refus en tête, rien n'est installé (l'erreur affichée ici est attendue).

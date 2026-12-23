@@ -353,6 +353,7 @@ create temp table avant162 as select pg_temp.forme() as f, pg_temp.rangees() as 
 \ir ../migrations/156_negociation_porte.sql
 \ir ../migrations/161_negocier_facture_non_rejetee.sql
 \ir ../migrations/163_proposition_negociation.sql
+\ir ../migrations/164_copie_comptee_hors_avoir.sql
 select pg_temp.entrer('espace-a', 'migration');
 select pg_temp.egal(pg_temp.forme(), (select f from avant162), '4B-8 : 162 rejouée, puis 137 et sa suite : rien ne change, les colonnes restent');
 select pg_temp.egal(pg_temp.rangees(), (select r from avant162), '4B-8 : aucune ligne touchée');
@@ -375,6 +376,7 @@ end $$;
 \ir ../migrations/146_carnets_reprise_par_espace.sql
 \ir ../migrations/156_negociation_porte.sql
 \ir ../migrations/161_negocier_facture_non_rejetee.sql
+\ir ../migrations/164_copie_comptee_hors_avoir.sql
 select pg_temp.entrer('espace-a', 'migration');
 select pg_temp.egal(pg_temp.forme(), (select f from retour162), '4B-8 : le retour arrière remet les textes et les droits de 079 et de 137');
 -- Une base sans 161, puis sans 137 : refus en tête, rien n'est installé (les erreurs affichées ici sont attendues).
@@ -400,6 +402,7 @@ select pg_temp.egal(pg_temp.forme(), (select f from sans137), '4B-8 : base sans 
 \ir ../migrations/161_negocier_facture_non_rejetee.sql
 \ir ../migrations/162_copie_message_enjeu_an.sql
 \ir ../migrations/163_proposition_negociation.sql
+\ir ../migrations/164_copie_comptee_hors_avoir.sql
 select pg_temp.entrer('espace-a', 'migration');
 select pg_temp.egal(pg_temp.forme(), (select f from avant162), '4B-8 : réinstallée, comme avant');
 select pg_temp.egal(pg_temp.rangees(), (select r from avant162), '4B-8 : les copies sont toujours là');

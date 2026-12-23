@@ -236,6 +236,7 @@ reset role;
 -- ------------------------------------------------------------------ 7 : rejeu, retour arrière, rejeu
 \ir ../migrations/060_negocier_tout_article.sql
 \ir ../migrations/161_negocier_facture_non_rejetee.sql
+\ir ../migrations/164_copie_comptee_hors_avoir.sql
 do $$ begin
   perform pg_temp.egal(pg_temp.fonction_dec(), (select f from def_depart), '1.7 : 060 rejouée : la fonction et ses droits sont identiques');
 end $$;
@@ -254,6 +255,7 @@ begin
 end $$;
 \ir ../migrations/060_negocier_tout_article.sql
 \ir ../migrations/161_negocier_facture_non_rejetee.sql
+\ir ../migrations/164_copie_comptee_hors_avoir.sql
 do $$ begin
   perform pg_temp.egal(pg_temp.fonction_dec(), (select f from def_depart), '1.7 : 060 rejouée après le retour : tout revient');
 end $$;
