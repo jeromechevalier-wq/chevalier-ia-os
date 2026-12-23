@@ -2,6 +2,7 @@
 // Sur téléphone : une page à la fois (deux onglets, « Facture » et « Vérifications »), jamais de défilement horizontal.
 // LECTURES : seulement par le client de la base (donnees-examiner.js) ; ÉCRITURES (accepter, rejeter, annuler le rejet, créer une agence, rouvrir, relier, changer de chantier) : seulement par la couche des actions métier ; n8n garde les règles.
 // Une lecture porte un numéro : la réponse d'une lecture plus récente (ou d'un écran quitté) est ignorée. La page est relue après chaque écriture. Trois cas partout : chargement, cas vide (facture introuvable), cas d'erreur avec « Réessayer ».
+import { garderDefilement } from '../../os/hauteur-retenue.js';
 import { h, icone, iconeInfo, remplir, confirmer, toast, signalerBoutonOccupe, annoncerResultat, lirePreference, ecrirePreference, champIntelligent, valeurManquante } from '../../os/ui.js';
 import { lien, naviguer } from '../../os/router.js';
 import { clientBase, actionsBase, verifierAcces, obtenirBadge } from '../../os/acces-base.js';
@@ -1705,7 +1706,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
 
   function rendre() {
     if (!vivant) return;
-    try { dessiner(); } catch (err) { enPanne(err); return; }
+    try { garderDefilement(racine, dessiner); } catch (err) { enPanne(err); return; }
     reglerSuivi();
     surRendu?.({ etat: etatAcces === 'chargement' || (etatAcces === 'connecte' && lecture === 'chargement') ? 'chargement' : etatAcces !== 'connecte' ? 'acces' : lecture === 'ok' && d ? 'ok' : lecture === 'erreur' ? 'erreur' : 'introuvable', f: lecture === 'ok' && d ? d.f : null });
   }

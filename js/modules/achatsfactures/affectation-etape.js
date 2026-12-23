@@ -42,6 +42,9 @@ import { parQui } from '../achatscommun/qui-quand.js';
 const nombre = (n) => (n === null || n === undefined || n === '' || !Number.isFinite(Number(n)) ? '—' : Number(n).toLocaleString('fr-FR', { maximumFractionDigits: 3 }));
 const MESSAGE_GESTE = 'Le choix n’a pas pu être enregistré. Réessaie.';
 
+/** Les largeurs des colonnes, fixes (css : .tableau-etape col) : rien ne glisse quand le texte d'une case ou d'une aide change (23/12/2026). Étapes « Chantiers » et « Catégories ». */
+const COLONNES = () => h('colgroup', {}, ['ligne', 'qte', 'total', 'ou'].map((c) => h('col', { class: `etape-col-${c}` })));
+
 /**
  * L'étape « Chantiers ». `donnees()` : creerDonneesAffectation ; `redessiner()` : redessine la fiche ; `creerChantier()` : la fenêtre « Nouveau chantier » de la fiche,
  * qui rend { id, libelle } ou null ; `reprise()` : le chantier d'avant la réouverture ({ id, libelle }) ou null ; `lecture()` : vrai pour un compte lecteur (AF5a : ni
@@ -170,21 +173,23 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
         onclick: () => poser(d, { niveau: 'bon', numeroBon: numero, reponse: 'chantier', chantierId: proposition.chantier.id }) }, MOTS_ETAPE.reprendre)] : null);
   }
   /**
-   * A10 : sous la case d'un bon SANS proposition « à valider » : « validée par <qui> » quand une personne a posé ce bon alors qu'un chantier y était proposé (le geste de validation,
-   * ou un autre choix) ; sinon, une case « À choisir » dont le texte lu ne donne aucun chantier : « Lu sur le bon : « … » (aucun chantier de ce nom) ». Rien d'autre.
+   * Ce qui a été lu sur le bon, sous sa case : affiché dans TOUS les états (« À choisir », et après n'importe quel choix, « Aucun chantier » compris ; décision du 23/12/2026).
+   * La parenthèse (« aucun chantier de ce nom »…) vient de la raison relue dans la base après chaque geste : sans raison (le nom correspond à un chantier), le texte seul.
+   * « À valider » le dit déjà dans « Proposé, lu sur le bon : « … » » ; réglage « sans IA » : rien.
    */
+  function luSurLeBon(numero, proposition) {
+    const lu = lus.get(numero);
+    if (sansIa || !lu?.texte || proposition?.mode === 'a_valider' || (!lu.raison && reglageIA.etat() === 'chargement')) return null;
+    return h('small', { class: 'aide etape-proposition', dataset: { role: 'lu-sans-proposition' } }, (LU_PAR_RAISON[lu.raison] ?? TEXTES_BON.lu)(lu.texte));
+  }
+  /** A10 : « validée par <qui> » quand une personne a posé ce bon alors qu'un chantier y était proposé (le geste de validation, ou un autre choix). Rien d'autre. */
   function sousLeBon(numero, etatBon, propose) {
     const endroit = poses().bons.get(numero);
-    if (propose && endroit && etatBon.style === 'ici' && etatBon.reponse !== 'a_choisir') {
-      // (« validée automatiquement » viendra avec R3 : la base n'écrit aujourd'hui que « personne » ou « cadre_chantier ».)
-      // Comme etiquetteCase (etat-ia.js) : un auteur sans adresse = « validée par l'ancien circuit », jamais « n'est plus dans l'espace ».
-      const auteur = typeof endroit.cree_par === 'string' ? endroit.cree_par.trim() : '';
-      return h('span', { class: 'etape-sous-case' }, auteur.includes('@') ? etiquetteEtat('personne', { qui: parQui(auteur, moi()) }) : etiquetteEtat('ancien'));
-    }
-    const lu = lus.get(numero);
-    if (sansIa || propose || !lu || etatBon.reponse !== 'a_choisir') return null;
-    const phrase = LU_PAR_RAISON[lu.raison]?.(lu.texte) ?? null;
-    return phrase ? h('small', { class: 'aide etape-proposition', dataset: { role: 'lu-sans-proposition' } }, phrase) : null;
+    if (!propose || !endroit || etatBon.style !== 'ici' || etatBon.reponse === 'a_choisir') return null;
+    // (« validée automatiquement » viendra avec R3 : la base n'écrit aujourd'hui que « personne » ou « cadre_chantier ».)
+    // Comme etiquetteCase (etat-ia.js) : un auteur sans adresse = « validée par l'ancien circuit », jamais « n'est plus dans l'espace ».
+    const auteur = typeof endroit.cree_par === 'string' ? endroit.cree_par.trim() : '';
+    return h('span', { class: 'etape-sous-case' }, auteur.includes('@') ? etiquetteEtat('personne', { qui: parQui(auteur, moi()) }) : etiquetteEtat('ancien'));
   }
 
   /** 166 : sous la case « Toute la facture » d'une facture sans bon : le nom lu en tête (toujours montré), « à valider » s'il donne un chantier, ou « ✨ Proposé : … · Reprendre » sous un autre choix. */
@@ -493,7 +498,7 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
     const zone = h('span', { class: 'etape-case-zone' });
     const bouton = h('button', { type: 'button', class: `etape-case etape-case-${style}${enCours === cle ? ' en-cours' : ''}`, disabled: Boolean(bloque) || occupe,
       'aria-haspopup': 'dialog', dataset: { role: 'case-ou', style, cle }, onclick: () => ouvrirMenu(zone, d, { niveau, numeroBon, ligne, etatCase, valeurDessus, propose }) },
-    [etatCase.style === 'dessus' ? h('span', { class: 'etape-fleche', 'aria-hidden': 'true' }, '↳ ') : null, texte, h('span', { class: 'etape-chevron', 'aria-hidden': 'true' }, ' ▾')]);
+    [etatCase.style === 'dessus' ? h('span', { class: 'etape-fleche', 'aria-hidden': 'true' }, '↳ ') : null, h('span', { class: 'etape-case-texte' }, texte), h('span', { class: 'etape-chevron', 'aria-hidden': 'true' }, ' ▾')]);
     zone.append(bouton);
     return zone;
   }
@@ -504,7 +509,7 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
     const zone = h('span', { class: 'etape-case-zone' });
     const bouton = h('button', { type: 'button', class: `etape-case etape-case-${etatCase.style}${enCours === cle ? ' en-cours' : ''}`, disabled: Boolean(bloque) || enCours !== null,
       'aria-haspopup': 'dialog', dataset: { role: 'case-quoi', style: etatCase.style, cle }, onclick: () => ouvrirMenuQuoi(zone, d, { niveau, numeroBon, ligne, etatCase, valeurDessus }) },
-    [etatCase.style === 'dessus' ? h('span', { class: 'etape-fleche', 'aria-hidden': 'true' }, '↳ ') : null, texte, h('span', { class: 'etape-chevron', 'aria-hidden': 'true' }, ' ▾')]);
+    [etatCase.style === 'dessus' ? h('span', { class: 'etape-fleche', 'aria-hidden': 'true' }, '↳ ') : null, h('span', { class: 'etape-case-texte' }, texte), h('span', { class: 'etape-chevron', 'aria-hidden': 'true' }, ' ▾')]);
     zone.append(bouton);
     return zone;
   }
@@ -689,7 +694,7 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
           corps.push(h('tr', { class: `etape-rang-bon${surligne.has(cle) ? ' etape-surligne' : ''}${classeRepere(choixDuBon)}`, dataset: { etapeCle: cle, role: 'bon', bon: numero, ...(choixDuBon ? { bonLigneId: choixDuBon.ligneId } : {}) }, ...attributsRepere(choixDuBon, TEXTES_REPERES.voirBon) },
             h('th', { scope: 'colgroup', colspan: '3' }, titreBon(g.bon), diff),
             h('td', { class: 'etape-ou' }, h('span', { class: 'etape-ou-bon' }, caseOu(d, { cle, niveau: 'bon', numeroBon: numero, etatCase: etatBon, valeurDessus: vF, bloque, proposition, propose }), boutonDetail),
-            mentionProposition(d, numero, proposition, peutPoser), sousLeBon(numero, etatBon, propose))));
+            luSurLeBon(numero, proposition), mentionProposition(d, numero, proposition, peutPoser), sousLeBon(numero, etatBon, propose))));
         } else if (g.type === 'toutes') {
           corps.push(h('tr', { class: 'etape-rang-bon etape-groupe', dataset: { role: 'lignes-facture' } },
             h('th', { scope: 'colgroup', colspan: '3' }, MOTS_ETAPE.lignesFacture, diff), h('td', { class: 'etape-ou' }, boutonDetail)));
@@ -711,7 +716,7 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
       toutes === null ? h('p', { class: 'aide', dataset: { etat: 'lignes-illisibles' } }, MOTS_ETAPE.lignesIllisibles)
         : !toutes?.length ? h('p', { class: 'aide', dataset: { etat: 'lignes-vides' } }, MOTS_ETAPE.vide) : null,
       h('div', { class: 'zone-tableau' }, h('table', { class: 'tableau tableau-lignes tableau-etape' },
-        h('thead', {}, h('tr', {}, [MOTS_ETAPE.colLigne, MOTS_ETAPE.colQte, MOTS_ETAPE.colTotal, MOTS_ETAPE.colOu].map((t, i) => h('th', { scope: 'col', class: i === 1 || i === 2 ? 'montant' : null }, t)))),
+        COLONNES(), h('thead', {}, h('tr', {}, [MOTS_ETAPE.colLigne, MOTS_ETAPE.colQte, MOTS_ETAPE.colTotal, MOTS_ETAPE.colOu].map((t, i) => h('th', { scope: 'col', class: i === 1 || i === 2 ? 'montant' : null }, t)))),
         h('tbody', {}, corps))),
       boutonValider(d, aValider, !bloque && !lecture()),
       phraseRepere(),
@@ -797,7 +802,7 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
       toutes === null ? h('p', { class: 'aide', dataset: { etat: 'lignes-illisibles' } }, MOTS_ETAPE.lignesIllisibles)
         : !toutes?.length ? h('p', { class: 'aide', dataset: { etat: 'lignes-vides' } }, MOTS_ETAPE.vide) : null,
       h('div', { class: 'zone-tableau' }, h('table', { class: 'tableau tableau-lignes tableau-etape' },
-        h('thead', {}, h('tr', {}, [MOTS_ETAPE.colLigne, MOTS_ETAPE.colQte, MOTS_ETAPE.colTotal, MOTS_ETAPE.colQuoi].map((t, i) => h('th', { scope: 'col', class: i === 1 || i === 2 ? 'montant' : null }, t)))),
+        COLONNES(), h('thead', {}, h('tr', {}, [MOTS_ETAPE.colLigne, MOTS_ETAPE.colQte, MOTS_ETAPE.colTotal, MOTS_ETAPE.colQuoi].map((t, i) => h('th', { scope: 'col', class: i === 1 || i === 2 ? 'montant' : null }, t)))),
         h('tbody', {}, corps))),
       phraseRepere(),
     ].filter(Boolean)); // `append` écrirait « null » en texte

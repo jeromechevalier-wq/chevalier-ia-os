@@ -136,6 +136,24 @@ async function unGeste(page) {
   expect((await actions(page)).map((a) => a.action)).toEqual(['noter_appel_fournisseur']);
 }
 
+// 23/12/2026 (règle de tous les écrans, voir defilement-garde.spec.js) : un geste du cadre des négociations ne fait pas glisser la page.
+test('DG6 page descendue : « Enregistrer » la note d’un appel laisse la page où elle est', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 600 });
+  await poserBase(page);
+  await ouvrir(page);
+  await cadre(page).locator('[data-role="note-appel"]').fill('Depuis cet hôte');
+  const bouton = cadre(page).locator('[data-action="enregistrer-appel"]');
+  await bouton.evaluate((e) => e.scrollIntoView({ block: 'center' }));
+  await page.waitForTimeout(300);
+  const avant = await page.evaluate(() => Math.round(window.scrollY));
+  expect(avant).toBeGreaterThan(100);
+  const b = await bouton.boundingBox();
+  await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
+  await expect(cadre(page).locator('[data-role="resume-appel"]')).toContainText('Enregistré');
+  await page.waitForTimeout(400);
+  expect(Math.abs((await page.evaluate(() => Math.round(window.scrollY))) - avant)).toBeLessThanOrEqual(2);
+});
+
 // ------------------------------------------------------------------ N3 : les lignes et les gestes sur les trois hôtes
 test('N11-fiche : chaque article en cours est une ligne « nom · ancien → nouveau · contacté … » ; « pas encore contacté » ou « contacté il y a N jours » ; la note et la facture d’origine sont dans le ⓘ', async ({ page }) => {
   const d = jeu();

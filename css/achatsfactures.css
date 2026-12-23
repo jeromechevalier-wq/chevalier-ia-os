@@ -389,6 +389,17 @@ button.etape-rond { cursor: pointer; }
 .etape-bloque { font-weight: var(--poids-moyen); }
 .tableau-etape td.montant { white-space: nowrap; }
 .tableau-etape .etape-case { white-space: nowrap; }
+/* Largeurs fixes (23/12/2026) : ni le choix d'une case, ni son texte d'aide, ni « … » / « Replier » ne déplacent une colonne ou un bouton. L'aide passe à la ligne ; un nom trop long finit par « … » (menu : nom entier). */
+.tableau.tableau-etape { table-layout: fixed; width: 100%; }
+.tableau.tableau-etape .etape-col-qte { width: 78px; }
+.tableau.tableau-etape .etape-col-total { width: 96px; }
+.tableau.tableau-etape .etape-col-ou { width: 42%; }
+.tableau.tableau-etape .etape-case-zone { display: block; flex: 1 1 0; min-width: 0; }
+.tableau.tableau-etape .etape-case { width: 100%; box-sizing: border-box; }
+.tableau.tableau-etape .etape-case-texte { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.tableau.tableau-etape .etape-ou-bon, .tableau.tableau-etape .etape-ligne-case .etape-ou .etape-ou-ligne { display: flex; }
+.tableau.tableau-etape .etape-detail { flex: none; width: 66px; padding-inline: 0; margin-inline-start: auto; justify-content: center; }
+.tableau-etape .etape-aide, .tableau-etape .etape-proposition { overflow-wrap: anywhere; }
 /* AF3b, relecture : le menu d'une case déborde du tableau (comme la liste « Famille » des devis) ; titres de colonnes comme le dessin ; le « – ⓘ » à côté du rond. */
 .zone-tableau:has(.etape-menu) { overflow: visible; }
 .tableau-etape thead th { text-transform: uppercase; font-size: var(--fs-micro); letter-spacing: .04em; }

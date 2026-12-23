@@ -9,6 +9,7 @@
 // n'en importe un autre). Aucune lecture ni écriture nouvelle : les lectures de la fiche et de la facture sont celles qui existent, rien n'est gardé dans le navigateur.
 // Le poste (l'onglet de travail) vient de la coque : `poste.nommer(nom)` donne à l'onglet du haut le vrai nom du fournisseur, `poste.nommerSous(titre)` à la facture son titre de sous-onglet.
 import { h, icone, remplir } from '../../os/ui.js';
+import { garderDefilement } from '../../os/hauteur-retenue.js';
 import { naviguer } from '../../os/router.js';
 import { normaliserIdentifiant } from '../../os/postes.js';
 import { clientBase, actionsBase, verifierAcces } from '../../os/acces-base.js';
@@ -200,7 +201,7 @@ export function rendreOngletFournisseur(conteneur, { fournisseurId, factureId = 
     if (!vivant) return;
     const fo = etat.lignes.find((l) => String(l.id) === id);
     if (fo) {
-      remplir(corpsFiche, ...ficheFournisseur.elements(fo));
+      garderDefilement(corpsFiche, () => remplir(corpsFiche, ...ficheFournisseur.elements(fo)));
       nommer(fo.nom);
       void lireModeEmploiFiche();
     } else if (etat.etat === 'chargement') {

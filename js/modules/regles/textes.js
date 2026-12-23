@@ -104,6 +104,7 @@ export const TEXTES_VALIDER = Object.freeze({
 /** Sous un bon : la proposition et ce qui a été lu (variante B, page 4 du dessin du 22/12/2026). */
 export const TEXTES_BON = Object.freeze({
   proposeLu: (texte) => (texte ? `Proposé, lu sur le bon : « ${texte} »` : 'Proposé, lu sur le bon.'),
+  lu: (texte) => `Lu sur le bon : « ${texte} »`,
   luSansChantier: (texte) => `Lu sur le bon : « ${texte} » (aucun chantier de ce nom)`,
   luAmbigu: (texte) => `Lu sur le bon : « ${texte} » (plusieurs chantiers de ce nom)`,
   luFerme: (texte) => `Lu sur le bon : « ${texte} » (chantier fermé)`,
@@ -111,7 +112,7 @@ export const TEXTES_BON = Object.freeze({
   luDepot: (texte) => `Lu sur le bon : « ${texte} » (pas un chantier)`,
 });
 
-/** La phrase sous un bon « À choisir », selon la raison donnée par la base (vue v_chantiers_lus_bons) : rien pour une raison inconnue. */
+/** La phrase sous un bon, selon la raison donnée par la base (vue v_chantiers_lus_bons) ; sans raison, `TEXTES_BON.lu` (pas de parenthèse). */
 export const LU_PAR_RAISON = Object.freeze({ inconnu: TEXTES_BON.luSansChantier, ambigu: TEXTES_BON.luAmbigu, ferme: TEXTES_BON.luFerme, depot: TEXTES_BON.luDepot });
 
 /** Variante B page 4 : sous la ligne de réglage, « 6 bons · 3 propositions ». */

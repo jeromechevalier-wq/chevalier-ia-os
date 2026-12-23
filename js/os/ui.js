@@ -1,5 +1,7 @@
 // Composants communs de l'OS : icônes Lucide intégrées, fabrique d'éléments, boîtes de dialogue, toasts.
 
+import { garderDefilement, redessinSurPlace } from './hauteur-retenue.js';
+
 // Icônes Lucide (licence ISC, https://lucide.dev), tracés intégrés au code.
 export const ICONES = {
   "log-in": '<path d="m10 17 5-5-5-5"/> <path d="M15 12H3"/> <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/>',
@@ -284,29 +286,30 @@ function enveloppeOccupe(el, gestionnaire, sansOccupe, delai) {
   };
 }
 
+const noeuds = (enfants) => enfants.flat(Infinity).filter((e) => e !== null && e !== undefined && e !== false).map((e) => (e instanceof Node ? e : document.createTextNode(String(e))));
 function ajouter(el, enfants) {
-  for (const e of enfants.flat(Infinity)) {
-    if (e === null || e === undefined || e === false) continue;
-    el.append(e instanceof Node ? e : document.createTextNode(String(e)));
-  }
+  el.append(...noeuds(enfants));
 }
 
-/** Vide un élément puis y ajoute des enfants (les valeurs nulles sont ignorées). */
+/** Vide un élément puis y ajoute des enfants (les valeurs nulles sont ignorées). La page ne remonte pas (js/os/hauteur-retenue.js). */
 export function remplir(el, ...enfants) {
+  return redessinSurPlace(el, enfants) ? garderDefilement(el, () => redessiner(el, enfants)) : redessiner(el, enfants);
+}
+function redessiner(el, enfants) {
   const defilements = lireDefilements(el);
-  vider(el);
-  ajouter(el, enfants);
+  // D'un seul coup : retirés un par un, les morceaux du haut font reculer la page de leur hauteur (le navigateur recale le défilement sur ce qui reste).
+  el.replaceChildren(...noeuds(enfants));
   if (defilements.length) rendreDefilements(el, defilements);
   return el;
 }
 
-// Un tableau redessiné garde son défilement horizontal (tri, filtre, relecture : l'ascenseur ne revient pas à gauche).
+// Un tableau redessiné garde son défilement (tri, filtre, relecture : l'ascenseur ne revient ni à gauche ni en haut).
 // Seulement si les colonnes sont les mêmes (même en-tête) : un autre tableau repart à gauche, comme avant.
 const BOITES_TABLEAU = '.zone-tableau, .ta-defile';
 const signature = (boite) => Array.from(boite.querySelectorAll('thead th'), (th) => th.dataset?.colonne ?? th.textContent.trim()).join('|');
 function lireDefilements(el) {
   if (typeof el.querySelectorAll !== 'function') return [];
-  return Array.from(el.querySelectorAll(BOITES_TABLEAU)).map((b) => ({ gauche: b.scrollLeft, signature: signature(b) })).filter((d) => d.gauche > 0 && d.signature);
+  return Array.from(el.querySelectorAll(BOITES_TABLEAU)).map((b) => ({ gauche: b.scrollLeft, haut: b.scrollTop, signature: signature(b) })).filter((d) => (d.gauche > 0 || d.haut > 0) && d.signature);
 }
 function rendreDefilements(el, defilements) {
   const appliquer = () => {
@@ -314,6 +317,7 @@ function rendreDefilements(el, defilements) {
     for (const d of defilements) {
       const boite = boites.find((b) => signature(b) === d.signature);
       if (boite && boite.scrollLeft !== d.gauche) boite.scrollLeft = d.gauche;
+      if (boite && boite.scrollTop !== d.haut) boite.scrollTop = d.haut;
     }
   };
   appliquer();
