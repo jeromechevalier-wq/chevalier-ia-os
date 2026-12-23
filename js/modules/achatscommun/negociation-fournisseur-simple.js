@@ -6,9 +6,9 @@
 // aucun prénom écrit en dur (seul le nom lu dans les données, pour l'historique).
 import { formater, nombre } from './formats-prix.js';
 import { jourParis, prixEnvoye, prenomDe } from './qui-quand.js';
-import { sansContactsAnnules, etatDepuisNegociation } from './negociations.js';
+import { sansContactsAnnules } from './negociations.js';
 import { nomArticle, jourMois, phraseEvenement } from './negociation-fournisseur.js';
-import { lireSaisie, enDiscussion, remplaceNegociation } from './a-negocier.js';
+import { lireSaisie, enDiscussion } from './a-negocier.js';
 import { prixParUnite } from './unite-achat.js';
 
 const texte = (v) => (v === null || v === undefined || String(v).trim() === '' ? null : String(v));
@@ -171,6 +171,7 @@ export function trierParPerdu(lignes) {
  */
 export function lignesNouvellesHausses({ statuts, hausseEtat, lignes, noms, articles, perduDe = null } = {}) {
   const unites = new Map((articles ?? []).filter((a) => a?.id).map((a) => [String(a.id), texte(a.unite)]));
+  const references = new Map((articles ?? []).filter((a) => a?.id && texte(a.designation) && texte(a.reference)).map((a) => [String(a.id), texte(a.reference)]));
   const ids = (statuts?.a_decider ?? []).map((a) => String(a.id));
   const obtenus = new Map();
   const terminees = new Map(); // la dernière négociation terminée de l'article, de n'importe quelle issue (pour la règle « remplacer »)
@@ -190,13 +191,12 @@ export function lignesNouvellesHausses({ statuts, hausseEtat, lignes, noms, arti
     const nouveau = nombre(etat?.prix_dernier);
     const nom = noms?.get?.(id) ?? fin?.designation ?? fin?.reference_fournisseur ?? 'Article fournisseur sans nom';
     return {
-      articleId: id, nom, etat, unite: fin?.unite_prix ?? unites.get(id) ?? null,
+      articleId: id, nom, reference: references.get(id) ?? null, etat, unite: fin?.unite_prix ?? unites.get(id) ?? null,
       obtenu: fin ? nombre(fin.prix_obtenu) : null,
       ancien: fin ? null : avant, nouveau,
       // NG3 : « Perdu / an » de l'article, { montant } ou { raison } (calculé par hausse-an.js et donné par la vue : ce fichier ne calcule rien).
       perdu: perduDe ? perduDe(id) : { raison: null },
-      // La même règle que la carte de Prix en hausse (remplaceNegociation) : une ancienne négociation terminée (accord ou refusée) est remplacée après confirmation.
-      remplace: remplaceNegociation(etat, terminees.has(id) ? { etat_discussion: etatDepuisNegociation(terminees.get(id)) } : null),
+      terminee: terminees.has(id), // étape 3 : la fenêtre dit que l'ancienne reste dans l'historique
     };
   }));
 }

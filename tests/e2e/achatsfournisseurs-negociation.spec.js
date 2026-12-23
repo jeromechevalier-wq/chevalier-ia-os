@@ -148,7 +148,13 @@ async function poserBase(page, donnees = jeu(), modes = {}) {
         const u = new URL(url);
         const vue = u.pathname.replace('/rest/v1/', '');
         window.__requetes.push({ chemin: u.pathname, requete: Object.fromEntries(u.searchParams), methode: init.method });
-        if (u.pathname.startsWith('/action/')) { const nom = u.pathname.slice('/action/'.length); const corps = JSON.parse(init.body || '{}'); window.__actions.push({ action: nom, corps }); return porte(nom, corps); }
+        if (u.pathname.startsWith('/action/')) { const nom = u.pathname.slice('/action/'.length); const corps = JSON.parse(init.body || '{}'); 
+          // Étape 3 : la proposition est une LECTURE (window.__propositions). Sans fausse porte posée (tests/_fausse-proposition.js) : une base pas encore à jour, donc le geste d'avant.
+          if (nom === 'suggerer_negociation') { (window.__propositions ??= []).push(corps); const p = await window.__fausseProposition?.(corps); return p ? rep(p.statut, p.corps) : rep(404, { code: 'pas_installe', message: 'pas installé' }); }
+          window.__actions.push({ action: nom, corps });
+          if (nom === 'ouvrir_negociation' && window.__proposition?.refusOuvrir) return rep(409, window.__proposition.refusOuvrir);
+          if (nom === 'ouvrir_negociation') { await porte('decider_hausse', { ...corps, decision: 'a_negocier' }); return rep(200, { ok: true, decision_id: `dec-${corps.article_fournisseur_id}`, deja_ouverte: window.__proposition?.dejaOuverte === true }); }
+          return porte(nom, corps); }
         if (u.pathname === '/rest/v1/rpc/demander_ticket_n8n') return rep(200, 'ticket-1');
         if (u.pathname.startsWith('/rest/v1/')) window.__lectures[vue] = (window.__lectures[vue] ?? 0) + 1;
         if (vue === 'factures') return liste(factsDe(etat.file));

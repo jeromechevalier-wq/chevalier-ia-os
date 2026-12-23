@@ -69,6 +69,10 @@ export function creerGestesNegociation({ client, actions } = {}) {
     noterAppel: (corps) => porte('noter_appel_fournisseur', corps, valeur(actions)),
     noterContactsGroupes: (corps) => porte('noter_contacts_groupes', corps, valeur(actions)),
     annulerContactsGroupes: (corps) => porte('annuler_contacts_groupes', corps, valeur(actions)),
+    // Étape 3 (22/12/2026) : proposer la facture, la date et le prix de référence (lecture seule), ouvrir la négociation avec eux ; régler celle qui est ouverte (branché par l'écran de l'étape 4)
+    suggerer: (corps) => porte('suggerer_negociation', corps, valeur(actions)),
+    ouvrir: (corps) => porte('ouvrir_negociation', corps, valeur(actions)),
+    reglerReference: (corps) => porte('regler_reference_negociation', corps, valeur(actions)),
     deciderHausse: (corps) => porte('decider_hausse', corps, valeur(actions)),
     // 118 (NG1) : 1 à 25 hausses acceptées d'un coup, tout ou rien (la porte accepter_hausses, gardée pour l'assistant) ; plus aucun bouton à l'écran depuis le 22/12/2026
     accepterHausses: (corps) => porte('accepter_hausses', corps, valeur(actions)),

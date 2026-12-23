@@ -21,8 +21,9 @@ import { chargement as chargementListe, etatErreur, etatVide } from './composant
 import { controlerFacture, alertesAffichees, problemeLecture, synthese, normaliserIban, sirenDe, tvaUeDe, numeroFournisseurAffiche, controlesApresDecision, factureDeFournisseurEssai, acquittable, constatDe, normaliserRaison } from './controles.js';
 import { etiquetteTest } from '../achatscommun/essai.js';
 import { chargerIdentiteEspace } from '../achatscommun/identite-espace.js';
-import { enDepassement, enDiscussion, petitsBandeaux, bandeauxFacture, depassementsParLigne, mentionLigne, confirmationAccepter, messagePrixAccepte, corpsLigne, TITRE_ACCEPTER_PRIX, MESSAGE_A_NEGOCIER, MESSAGE_DEJA_A_NEGOCIER, TEXTES as TEXTES_NEGOCIER, discussionEnCours, negociationEnCoursOuverte, remplaceNegociationTerminee, PHRASE_CLOTURE, TITRE_CLORE, TITRE_REMPLACER, PHRASE_REMPLACEMENT } from '../achatscommun/a-negocier.js';
+import { enDepassement, enDiscussion, petitsBandeaux, bandeauxFacture, depassementsParLigne, mentionLigne, confirmationAccepter, messagePrixAccepte, corpsLigne, TITRE_ACCEPTER_PRIX, MESSAGE_A_NEGOCIER, MESSAGE_DEJA_A_NEGOCIER, TEXTES as TEXTES_NEGOCIER, discussionEnCours, negociationEnCoursOuverte, discussionTerminee, sansNouvelleNegociation, prixConvenuDuBandeau, articleAvecReference, PHRASE_CLOTURE, TITRE_CLORE } from '../achatscommun/a-negocier.js';
 import { fenetreResultat } from '../achatscommun/fenetre-resultat.js';
+import { fenetreOuvrirNegociation, messageOuverture, TEXTES_OUVRIR } from '../achatscommun/fenetre-ouvrir-negociation.js';
 import { recompterNegociations, recompterHaussesATraiter } from '../achatscommun/periode-base.js';
 import { dessinerBandeauxPrix } from './bandeau-prix.js';
 import { champOuTiret } from './courriel.js';
@@ -1543,7 +1544,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   // ------------------------------------------------------------ « À négocier » : mettre à négocier, accepter le nouveau prix, noter le résultat
   const PHRASE_DETAILS_ILLISIBLES = 'L’accord valable jusqu’au et la note déjà enregistrés n’ont pas pu être lus : ferme cette fenêtre et recharge la page, sinon ils seraient effacés.';
   /** Les refus de la porte qui disent que la page n'est plus à jour : elle est relue. */
-  const CODES_PRIX_PERIMES = new Set(['pas_de_depassement', 'facture_rejetee', 'prix_change', 'ligne_introuvable', 'decision_introuvable', 'decision_changee', 'pas_a_negocier', 'resultat_deja_note']);
+  const CODES_PRIX_PERIMES = new Set(['pas_de_depassement', 'facture_rejetee', 'prix_change', 'pas_en_hausse', 'aucun_achat', 'ligne_introuvable', 'decision_introuvable', 'decision_changee', 'pas_a_negocier', 'resultat_deja_note']);
   /** Après un geste réussi : le message, le nombre jaune « Négociations » (et « Hausses de prix » quand le prix de référence a changé), puis la page relue. */
   async function apresGestePrix(message, { hausses = false } = {}) {
     erreurPrix = '';
@@ -1552,16 +1553,30 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     await charger(true, null, { attendrePrix: true });
     if (vivant && message) toast(message, { duree: DUREE_MESSAGE });
   }
-  /** « À négocier » : l'action mettre_a_negocier_ligne (rien n'est envoyé au fournisseur ; la facture n'est pas touchée). Un refus : sa phrase sous le bandeau, la page reste utilisable. */
+  /**
+   * « À négocier » (étape 3c, 23/12/2026) : la fenêtre « Ouvrir la négociation », cette facture déjà choisie et, si le bandeau montre un prix convenu, ce prix. Rien n'est écrit avant son bouton ;
+   * rien n'est envoyé au fournisseur ; la facture n'est pas touchée. Un refus : sa phrase sous le bandeau, la page reste utilisable. Base pas encore à jour : le geste d'avant
+   * (mettre_a_negocier_ligne), sans fenêtre.
+   */
   async function mettreANegocier(alarme) {
     if (occupe || !d) return;
-    if (remplaceNegociationTerminee(discussionEnCours(prix?.discussions, alarme.article_fournisseur_id), d.f.id)) {
-      if (!(await confirmer(TITRE_REMPLACER, PHRASE_REMPLACEMENT, { libelleOk: TEXTES_NEGOCIER.aNegocier }))) return;
-      if (!vivant || occupe) return;
-    }
+    const factureId = d.f.id;
+    const discussion = discussionEnCours(prix?.discussions, alarme.article_fournisseur_id);
     poserOccupe(true); erreurPrix = ''; rendre();
     let reponse = null;
-    try { reponse = await donnees().mettreANegocier(corpsLigne(alarme)); } catch (e) {
+    try {
+      const gestes = creerGestesNegociation();
+      const r = await fenetreOuvrirNegociation({ articleId: alarme.article_fournisseur_id, factureId, cible: corpsLigne(alarme), nom: articleAvecReference(alarme), fournisseur: alarme.fournisseur,
+        terminee: discussionTerminee(discussion), prixConvenu: prixConvenuDuBandeau(alarme, d.lignes), suggerer: gestes.suggerer, ouvrir: gestes.ouvrir, vivant: () => vivant });
+      if (r?.ok === false) throw r.erreur;
+      if (r?.ok) { poserOccupe(false); await apresGestePrix(messageOuverture(r.resultat)); return; }
+      if (r === null || sansNouvelleNegociation(discussion, factureId)) { // fermée sans rien écrire ; ou l'ancienne porte rendrait la négociation terminée sans rien ouvrir
+        poserOccupe(false);
+        if (vivant) { rendre(); if (r) toast(TEXTES_OUVRIR.pasEncore); }
+        return;
+      }
+      reponse = await donnees().mettreANegocier(corpsLigne(alarme));
+    } catch (e) {
       poserOccupe(false); erreurPrix = messageDe(e);
       if (CODES_PRIX_PERIMES.has(e?.code)) await charger(true, null, { attendrePrix: true }); else rendre();
       return;

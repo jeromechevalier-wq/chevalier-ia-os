@@ -54,6 +54,8 @@ export const clotNegociation = (hausse, neg = null) => (neg ? negociationOuverte
  * « À négocier » remplace-t-il une négociation terminée (accord ou refus) ? Seulement quand l'article est à revoir : sinon la base ne fait rien (060, double clic).
  */
 export { remplaceNegociation };
+/** Étape 3 : la négociation de la décision en cours est finie (un résultat est noté) : « À négocier » en crée une NOUVELLE, même si le prix n'a pas changé. */
+export const negociationFinie = (neg) => neg?.etat_discussion === 'accord' || neg?.etat_discussion === 'refusee';
 /** La confirmation d'« Accepter le prix et clore la négociation » depuis une carte. */
 export const confirmationCarte = (hausse, unite = '') => `${prix(hausse.prix_dernier, unite)} devient le prix de référence de cet article. ${PHRASE_CLOTURE}`;
 

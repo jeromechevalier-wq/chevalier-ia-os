@@ -50,6 +50,7 @@ async function poserBase(page, modes = {}) {
         const u = new URL(url);
         window.__requetes.push({ hote: u.hostname, chemin: u.pathname, requete: Object.fromEntries(u.searchParams), methode: init.method, autorisation: (init.headers || {}).Authorization });
         if (u.pathname.startsWith('/action/')) {
+          if (u.pathname.endsWith('/suggerer_negociation')) { const c = JSON.parse(init.body || '{}'); (window.__propositions ??= []).push(c); const p = await window.__fausseProposition?.(c); return p ? rep(p.statut, p.corps) : rep(404, { code: 'pas_installe', message: 'pas installé' }); } // étape 3 : une lecture ; sans fausse porte, une base pas encore à jour
           const corps = JSON.parse(init.body || '{}');
           window.__actions.push({ action: u.pathname.slice('/action/'.length), corps, autorisation: (init.headers || {}).Authorization });
           if (window.__mode.refusHausse) return rep(409, window.__mode.refusHausse);

@@ -96,14 +96,14 @@ export function noteSuiviVisible(x) {
  * Les bandeaux d'une facture, un par article, dans l'ordre de la facture. Chaque bandeau : { cle, genre, variante, alarme, discussion } :
  *  - genre 'rouge' : aucune négociation en cours, ou un accord noté et la facture sonne encore (la pastille de l'accord reste visible) : « Accepter la hausse du prix » ET « À négocier » ;
  *  - genre 'orange' : variante 'ici' (à négocier ou en discussion, née de CETTE facture), 'ailleurs' (déjà dans la table depuis une autre facture, ou sans facture : pas de second « À négocier »),
- *    'refus' (le fournisseur a refusé : « Accepter la hausse du prix » reste proposé).
+ *    'refus' (le fournisseur a refusé : « Accepter la hausse du prix » et « À négocier » restent proposés).
  * `factureId` : la facture de la page. `discussions` : lignes de enDiscussion (peut être vide).
  */
 export function bandeauxFacture(depassements, discussions, factureId) {
   return alarmesParArticle(depassements).map((a) => {
     const d = discussionEnCours(discussions, a.article_fournisseur_id);
     const cle = a.article_fournisseur_id;
-    // Un accord né de CETTE facture alors qu'elle sonne encore : le serveur rendrait la même décision sans rien écrire, donc pas de second « À négocier » (la pastille, « changer » et « Accepter »).
+    // `accordIci` : un accord né de CETTE facture alors qu'elle sonne encore.
     if (!d || d.etat === 'accord') return { cle, genre: 'rouge', variante: null, alarme: a, discussion: d, accordIci: Boolean(d && d.facture_origine_id && d.facture_origine_id === factureId) };
     if (d.etat === 'refusee') return { cle, genre: 'orange', variante: 'refus', alarme: a, discussion: d };
     return { cle, genre: 'orange', variante: d.facture_origine_id && d.facture_origine_id === factureId ? 'ici' : 'ailleurs', alarme: a, discussion: d };
@@ -121,12 +121,16 @@ export function petitsBandeaux(discussionsFacture, alarmes, negociations) {
   const lignes = new Map((negociations ?? []).filter(Boolean).map((n) => [String(n.decision_id), n]));
   return [...parArticle.values()].map((d) => ({ cle: d.article_fournisseur_id, discussion: d, article: lignes.get(String(d.decision_id)) ?? null }));
 }
-export const peutMettreANegocier = (b) => b.genre === 'rouge' && !b.accordIci;
+/** « À négocier » : sans négociation ouverte. Après une négociation TERMINÉE (accord ou refus, née de cette facture ou non), il en crée une NOUVELLE (étape 3c, 23/12/2026). */
+export const peutMettreANegocier = (b) => b.genre === 'rouge' || b.variante === 'refus';
 export const peutNoterResultat = (b) => b.genre === 'orange' && b.variante !== 'refus';
 export const peutChanger = (b) => Boolean(b.discussion) && (b.discussion.etat === 'accord' || b.discussion.etat === 'refusee');
-/** Accepter le prix clôt une négociation ouverte ; « À négocier » remplace une négociation terminée née d'ailleurs (de la même facture, la base ne fait rien : 052). */
+/** Accepter le prix clôt une négociation ouverte. */
 export const negociationEnCoursOuverte = (d) => Boolean(d) && (d.etat === 'a_negocier' || d.etat === 'en_discussion');
-export const remplaceNegociationTerminee = (d, factureId) => Boolean(d) && (d.etat === 'accord' || d.etat === 'refusee') && !(d.facture_origine_id && d.facture_origine_id === factureId);
+/** Un résultat est noté : la fenêtre « Ouvrir la négociation » dit que l'ancienne reste dans l'historique. */
+export const discussionTerminee = (d) => Boolean(d) && (d.etat === 'accord' || d.etat === 'refusee');
+/** Base sans la migration 163 : la même facture rendrait la négociation terminée, sans rien ouvrir (052). */
+export const sansNouvelleNegociation = (d, factureId) => discussionTerminee(d) && Boolean(d.facture_origine_id) && d.facture_origine_id === factureId;
 /** « La facture n’est pas bloquée… » ne se dit que sur une facture encore « à valider ». */
 export const direPasBloquee = (statut) => statut === 'a_valider';
 
@@ -214,20 +218,28 @@ export function mentionLigne(d, ligne = {}) {
 // ------------------------------------------------------------------ « Accepter la hausse du prix » et « À négocier » : les corps et les messages
 export const TITRE_ACCEPTER_PRIX = 'Accepter la hausse du prix';
 export const confirmationAccepter = (a) => `${prix(a.prix_facture)} devient le prix de référence de cet article, à la place de ${prix(a.prix_reference)}. Tu seras prévenu si une facture le dépasse.`;
-// Clore une négociation est toujours explicite : accepter le prix ou remplacer une négociation terminée se confirme en le disant.
+// Clore une négociation est toujours explicite : accepter le prix se confirme en le disant. (Une négociation terminée n'est jamais remplacée : la fenêtre « Ouvrir la négociation » le dit.)
 export const PHRASE_CLOTURE = 'La négociation sera close, sans retour possible.';
 export const TITRE_CLORE = 'Accepter le prix et clore la négociation';
-export const TITRE_REMPLACER = 'Remettre à négocier';
 /**
  * « À négocier » remplace-t-il une négociation terminée (accord ou refus) ? Seulement quand l'article est à revoir : sinon la base ne fait rien (060, double clic).
  * (Déplacée de tableauachats/hausses-logique.js : la carte de Prix en hausse et la fiche du fournisseur suivent la même règle.)
  */
 export const remplaceNegociation = (hausse, neg = null) => hausse?.decision === 'a_negocier' && hausse.a_traiter === true
   && (!neg || neg.etat_discussion === 'accord' || neg.etat_discussion === 'refusee');
-export const PHRASE_REMPLACEMENT = 'L’ancienne négociation sera remplacée et ses économies ne compteront plus.';
 export const messagePrixAccepte =(a) => `Nouveau prix de référence : ${prix(a.prix_facture)}`;
 export const MESSAGE_A_NEGOCIER = 'Article fournisseur mis à négocier';
 export const MESSAGE_DEJA_A_NEGOCIER = 'Cet article est déjà dans les négociations.';
+/**
+ * Étape 3c (ON-13) : le prix convenu que le bandeau montre, { prix, le, plafond }, à proposer dans la fenêtre « Ouvrir la négociation » ; null si le prix de référence n'est pas négocié, ou si le
+ * bandeau compte dans une autre unité que la facture (article rapproché : la quantité du bandeau n'est alors plus celle de la ligne). `lignes` : les lignes de la facture ; ligne introuvable : null.
+ */
+export function prixConvenuDuBandeau(a, lignes) {
+  if (a?.genre !== 'negocie' || !(a.prix_reference > 0) || !(a.prix_facture > 0)) return null;
+  const q = nombre((lignes ?? []).find((l) => String(l.id) === String(a.ligne.ligne_id))?.quantite), vue = a.ligne.quantite_facturee;
+  if (!(q > 0) || !(vue > 0) || Math.abs(q - vue) > q * 1e-6) return null;
+  return { prix: arrondi4(a.prix_reference), le: a.fixe_le ?? null, plafond: arrondi4(a.prix_facture) };
+}
 /** Corps de `mettre_a_negocier_ligne` et `accepter_prix_ligne` : la ligne la plus chère de l'article et SON prix, lus dans la base (jamais d'identité). */
 export const corpsLigne = (a) => ({ ligne_id: a.ligne.ligne_id, prix_facture: Math.round(a.ligne.prix_facture * 10000) / 10000 });
 
