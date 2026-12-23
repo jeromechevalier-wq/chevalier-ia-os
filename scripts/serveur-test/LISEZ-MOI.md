@@ -50,6 +50,8 @@ Le script publie le dernier commit de `main` (ou `publier.js <projet> <commit>`)
 - Le site de test est publié sans les photos de connexion (elles sont hors du dépôt).
 - Si l'outil finit en erreur sur la « cleanup policy » (première publication d'une région) : la porte est publiée mais pas marquée ; lancer `firebase functions:artifacts:setpolicy --project <projet> --location <région>`, puis relancer.
 
+**Avant toute mise en production (GitHub ou poste)** : `node scripts/base-complete-verte.mjs <commit>` doit répondre vert (passage ENTIER des tests de la base).
+
 **Production depuis un poste** : la préparation des fonctions regarde si le projet a la porte de test et, si oui, ajoute `SERVEUR_TEST_ACTIF=oui` à `functions/.env.<projet>`. Si elle ne peut pas le savoir, la publication s'arrête et dit quoi écrire. Un dossier resté sur un commit plus ancien n'a pas cette garde : mettre à jour avant de publier, et répondre **non** à toute suppression proposée.
 
 `firebase.json` (CRM de Jérôme et production) reste celui d'un seul site ; seul son `ignore` apprend `firebase.*.json`, pour que les fichiers de configuration ne soient jamais publiés.
