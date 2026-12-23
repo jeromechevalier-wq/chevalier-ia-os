@@ -3,7 +3,7 @@
 // (tests/achatscommun-a-negocier.test.js). Aucune règle métier n'est recalculée ici : l'état d'une négociation vient de la vue v_discussions, le dépassement de la vue
 // v_lignes_prix_reference ; ce fichier range et met en mots. La fenêtre « Résultat » est COMMUNE (elle sert aussi à la table des négociations, PR 3).
 import { formater, nombre } from './formats-prix.js';
-import { jjmm, parQui, jourParis } from './qui-quand.js';
+import { jjmm, jjmmaa, parQui, jourParis } from './qui-quand.js';
 import { alarmesParArticle, nomArticle, articleAvecReference, numeroFacture, quantiteUnite, articleUnite, depassementsParLigne, enDepassement } from './contestations.js';
 import { ETATS_DISCUSSION, LIBELLES_ETAT_DISCUSSION, NEGOCIATION_TERMINEE } from './negociations.js';
 import { arrondiSurcout } from './ecarts.js';
@@ -21,6 +21,8 @@ const arrondi4 = (n) => Math.round(n * 10000) / 10000; // les prix unitaires se 
 // ------------------------------------------------------------------ Les textes fixes (les seuls mots que le client voit)
 export const TEXTES = Object.freeze({
   titre: 'Plus cher que le prix de référence',
+  titreConvenu: 'Au-dessus du prix convenu de',
+  avoirDemande: 'Avoir demandé',
   controleEnCours: 'Contrôle du prix en cours…',
   controleImpossible: 'Le contrôle du prix de référence n’a pas pu être fait : recharge la page.',
   pasBloquee: 'La facture n’est pas bloquée : tu peux l’accepter ou la refuser comme d’habitude.',
@@ -136,6 +138,18 @@ export const direPasBloquee = (statut) => statut === 'a_valider';
 
 /** Le fournisseur tel qu'on l'écrit dans une phrase : sa lettre si elle est connue, sinon son nom entier. */
 export const fournisseurCourt = (x, lettre) => (lettre || x?.fournisseur || 'ce fournisseur');
+
+// ------------------------------------------------------------------ Au-dessus d'un prix CONVENU (étape 8 des hausses, dessin validé le 21/12/2026)
+/** Le prix de référence vient d'une négociation réussie et aucune négociation n'est ouverte : le bandeau prend la forme « Au-dessus du prix convenu ». Genre « accepte » : l’ancienne forme. */
+export const estConvenuDepasse = (b) => b?.genre === 'rouge' && b.alarme?.genre === 'negocie';
+/** « Au-dessus du prix convenu de 100,00 € : 40,00 € » ; plusieurs lignes à des prix différents : « jusqu’à 40,00 € ». `avecNom` : le nom de l'article à la suite (le bandeau n'est pas sous sa ligne). */
+export const titreConvenu = (a, { avecNom = false } = {}) => `${TEXTES.titreConvenu} ${prix(a.prix_reference)} : ${a.nbLignes > 1 && !a.memePrix ? 'jusqu’à ' : ''}${prix(a.ecart_unitaire)}${avecNom ? ` · ${articleAvecReference(a)}` : ''}`;
+/** La bulle : « Prix convenu le 03/09/26 après négociation. Soit 400,00 € de plus sur cette facture (10 unités). » ; la date de fin d'un accord, quand il y en a une, est dite à la suite. */
+export function bulleConvenu(a) {
+  const quantite = a.quantite > 0 ? ` (${quantiteUnite(a.quantite, libelleUniteAchat(a.unite_prix) || 'unité')})` : '';
+  return [`Prix convenu${a.fixe_le ? ` le ${jjmmaa(a.fixe_le)}` : ''} après négociation.`, `Soit ${prix(a.ecart_montant)} de plus sur cette facture${quantite}.`,
+    a.date_fin ? `Accord valable jusqu’au ${jjmmaa(a.date_fin)}.` : null].filter(Boolean).join(' ');
+}
 
 // ------------------------------------------------------------------ Les phrases du bandeau
 export const titreAlarme = (a) => `${TEXTES.titre} · ${articleAvecReference(a)}`;

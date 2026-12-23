@@ -335,7 +335,7 @@ test('40-1 / 40-2 (H15, 20/12/2026) la carte « Négociations » : SOUS Résumé
   await expect(b.locator('.nf-carte-fiche-titre')).toHaveText('Négociations');
   // Ce faux réseau ne sert pas les statuts des hausses : la carte dit ce qu'elle sait (« 2 en cours ») et « Hausses à décider : – ⓘ » (donnée manquante). La ligne complète avec le montant : test « 40-1 » de achatsfournisseurs-negociation-ecran-nouveau.
   await expect(b.locator('[data-role="carte-negociations-phrase"]')).toContainText('2 en cours');
-  await expect(b.locator('[data-role="carte-negociations-phrase"] [data-role="donnee-manquante"]')).toHaveCount(1);
+  await expect(b.locator('[data-role="carte-negociations-phrase"] [data-role="donnee-manquante"]')).toHaveCount(2); // étape 7 des hausses : l'avoir demandé (carnets non servis ici) et les hausses à décider
   const lienNego = b.locator('[data-role="ouvrir-negociations"]');
   await expect(lienNego).toHaveText('Ouvrir les négociations de ce fournisseur →');
   await expect(lienNego).toHaveAttribute('href', '#/achatsfournisseurs/liste/negociations/fo1');

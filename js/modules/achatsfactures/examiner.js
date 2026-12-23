@@ -231,6 +231,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   let lettres = new Map();
   let moi = '';
   let erreurPrix = '';
+  let erreurPrixArticle = null; // l'article du dernier geste sur un prix : sa phrase d'erreur suit son bandeau
   // A2-3 : « Je reconnais ce nouvel IBAN » / « Ne plus reconnaître cet IBAN » : un seul appel à la fois (bouton éteint), le message d'un refus sous le bouton.
   let ibanEnCours = false;
   let ibanErreur = '';
@@ -569,13 +570,17 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
         }
       } catch (e) { lectureFacture = 'panne'; discussionsFacture = []; negociationsFacture = []; console.warn('Facture : négociations de la facture illisibles', e?.code ?? e?.message); }
     }
+    // Étape 8 des hausses : « Avoir demandé » des négociations ouvertes montrées ici (le total de leur carnet). Rien d'ouvert : rien n'est lu.
+    const ouvertes = [...new Set([...depassements.map((x) => discussionEnCours(discussions, x.article_fournisseur_id)), ...discussionsFacture].filter(negociationEnCoursOuverte).map((x) => x.decision_id))];
+    const avoirsEnLecture = ouvertes.length && typeof dn.lireAvoirs === 'function' ? dn.lireAvoirs(ouvertes) : null;
     let lues = new Map();
     const presents = [...new Map([...depassements, ...negociationsFacture].filter((x) => x.fournisseur_id).map((x) => [x.fournisseur_id, { fournisseur_id: x.fournisseur_id, fournisseur: x.fournisseur }])).values()];
     if (presents.length) {
       try { const r = await dn.lireLettres(presents); if (r?.fiables) lues = r.lettres; } catch (e) { console.warn('Facture : lettres des fournisseurs illisibles', e?.code ?? e?.message); }
       if (!moi) { try { moi = String((await obtenirBadge()).claims?.email ?? ''); } catch { moi = ''; } }
     }
-    return { prix: { depassements, discussions, lecture, panne, discussionsFacture, negociationsFacture, lectureFacture }, lettres: lues };
+    const avoirs = await avoirsEnLecture;
+    return { prix: { depassements, discussions, lecture, panne, discussionsFacture, negociationsFacture, lectureFacture, avoirs }, lettres: lues };
   }
 
   // ------------------------------------------------------------ morceaux de page
@@ -733,13 +738,15 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
       utiles.remise ? h('td', { dataset: { libelle: 'Remise' } }, l.remise_pct ? `${nombre(l.remise_pct)} %` : '—') : null, h('td', { class: 'montant', dataset: { libelle: 'Total HT' } }, muette(l, l.montant_ht) ? '—' : ouManque(euros(l.montant_ht), BULLES_FACTURE.nonLu, 'Total HT')),
       utiles.tva ? h('td', { dataset: { libelle: 'TVA' } }, l.taux_tva === null || l.taux_tva === undefined ? muette(l) ? '—' : ouManque('—', BULLES_FACTURE.nonLu, 'TVA') : `${nombre(l.taux_tva)} %`) : null,
       corrections.celluleCrayon(l));
+    // Étape 8 des hausses : « Au-dessus du prix convenu » se lit sous SA ligne.
+    const rangBandeau = (l) => { const bandeau = l.id ? bandeauxPage.sous.get(String(l.id)) : null; return bandeau ? h('tr', { class: 'rang-bandeau-prix', dataset: { role: 'rang-bandeau-prix' } }, h('td', { colspan: String(nbColonnes) }, bandeau)) : null; };
     const corps = lignes === null
       ? h('p', { class: 'erreur', role: 'alert', dataset: { etat: 'lignes-illisibles' } }, 'Les lignes n’ont pas pu être lues. Le contrôle des lignes n’est pas fait : regarde le PDF.')
       : lignes.length === 0
         ? h('p', { class: 'aide', dataset: { etat: 'lignes-vides' } }, 'Aucune ligne lue sur cette facture.')
         : h('div', { class: 'zone-tableau' }, h('table', { class: 'tableau tableau-lignes' },
           h('thead', {}, h('tr', {}, colonnes.map((t) => h('th', { scope: 'col' }, t)), avecCrayon ? h('th', { scope: 'col', class: 'corr-cellule', 'aria-label': 'Corriger' }) : null)),
-          h('tbody', {}, lignes.flatMap((l, i) => [...rangsBons(i + 1), rang(l)]))));
+          h('tbody', {}, lignes.flatMap((l, i) => [...rangsBons(i + 1), rang(l), rangBandeau(l)]))));
     const phrase = phraseRepere('tableau');
     return h('section', { class: 'carte-section examiner-bloc', dataset: { bloc: 'lignes' } }, h('h2', {}, 'Les lignes'), lignes === null ? null : etatEtiquettes(lignes), blNonReleve, corps, lignes === null ? null : phrase, lignes === null ? null : corrections.sousLeTableau());
   }
@@ -1694,7 +1701,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     if (occupe || !d) return;
     const factureId = d.f.id;
     const discussion = discussionEnCours(prix?.discussions, alarme.article_fournisseur_id);
-    poserOccupe(true); erreurPrix = ''; rendre();
+    poserOccupe(true); erreurPrix = ''; erreurPrixArticle = alarme.article_fournisseur_id; rendre();
     let reponse = null;
     try {
       const gestes = creerGestesNegociation();
@@ -1724,7 +1731,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     const clot = negociationEnCoursOuverte(discussionEnCours(prix?.discussions, alarme.article_fournisseur_id));
     if (!(await confirmer(clot ? TITRE_CLORE : TITRE_ACCEPTER_PRIX, clot ? `${confirmationAccepter(alarme)} ${PHRASE_CLOTURE}` : confirmationAccepter(alarme), { libelleOk: clot ? TITRE_CLORE : 'Accepter la hausse du prix' }))) return;
     if (!vivant) return;
-    poserOccupe(true); erreurPrix = ''; rendre();
+    poserOccupe(true); erreurPrix = ''; erreurPrixArticle = alarme.article_fournisseur_id; rendre();
     try { await donnees().accepterPrix(corpsLigne(alarme)); } catch (e) {
       poserOccupe(false); erreurPrix = messageDe(e);
       if (CODES_PRIX_PERIMES.has(e?.code)) await charger(true, null, { attendrePrix: true }); else rendre();
@@ -1756,7 +1763,10 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     if (r?.ok) { await apresGestePrix(r.resultat?.suivi ? TEXTES_NEGOCIER.noteEnregistree : TEXTES_NEGOCIER.resultatEnregistre); return; }
     if (refus) await charger(true, null, { attendrePrix: true });
   }
-  const bandeauxPrix = () => dessinerBandeauxPrix({ prix, enCours: prixEnCours, factureId: d.f.id, fournisseurFacture: d.f.fiche_fournisseur?.id ?? '', statut: d.f.statut, lettres, moi, occupe, erreur: erreurPrix,
+  /** Les bandeaux du dessin en cours : { haut, sous } ; `sous` est posé par le tableau « Les lignes ». */
+  let bandeauxPage = { haut: null, sous: new Map() };
+  const bandeauxPrix = () => dessinerBandeauxPrix({ prix, enCours: prixEnCours, factureId: d.f.id, fournisseurFacture: d.f.fiche_fournisseur?.id ?? '', statut: d.f.statut, lettres, moi, occupe, erreur: erreurPrix, erreurArticle: erreurPrixArticle,
+    lignesVisibles: etape.ouverte() ? new Set() : new Set((d.toutesLignes ?? []).filter((l) => l.id).map((l) => String(l.id))),
     gestes: { aNegocier: (a) => { void mettreANegocier(a); }, accepter: (a) => { void accepterPrix(a); }, noterResultat: (b) => { void noterResultat(b); } } });
 
   // ------------------------------------------------------------ dessin de la page
@@ -1840,11 +1850,12 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
       type: 'button', role: 'tab', class: `examiner-onglet${onglet === id ? ' actif' : ''}`, 'aria-selected': String(onglet === id), dataset: { onglet: id },
       onclick: () => { onglet = id; grille.dataset.onglet = id; onglets.querySelectorAll('[role="tab"]').forEach((b) => { const a = b.dataset.onglet === id; b.classList.toggle('actif', a); b.setAttribute('aria-selected', String(a)); }); },
     }, lib)));
+    bandeauxPage = bandeauxPrix();
     grille.append(h('div', { class: 'examiner-pdf', dataset: { role: 'colonne-pdf' } }, barrePdf(d.f)), dessinerPoignee(grille), panneau(d.f));
     if (focusAPoser) { focusAPoser = false; queueMicrotask(() => { if (vivant) tete.querySelector('h1')?.focus(); }); }
     remplir(racine, tete, peutEtreAncienne ? h('p', { class: 'aide', role: 'status' }, 'La page n’a pas pu être relue : elle n’est peut-être pas à jour. Recharge-la pour la rafraîchir.') : null,
       relectureLongue && !peutEtreAncienne ? h('p', { class: 'aide', role: 'status', dataset: { etat: 'relecture-longue' } }, 'La page met trop de temps à se relire : ce qui vient d’être enregistré l’est bien, mais la page n’est peut-être pas à jour. ',
-        h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', disabled: occupe, dataset: { action: 'reessayer-relecture' }, onclick: () => (occupe ? null : charger(true)) }, icone('refresh-cw', { taille: 14 }), 'Réessayer')) : null, bandeauxPrix(), etape.ronds(d), onglets, grille);
+        h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', disabled: occupe, dataset: { action: 'reessayer-relecture' }, onclick: () => (occupe ? null : charger(true)) }, icone('refresh-cw', { taille: 14 }), 'Réessayer')) : null, bandeauxPage.haut, etape.ronds(d), onglets, grille);
     zonePdf?.retablirPosition();   // A9 (D6) : la feuille du PDF reposée dans la grille neuve garde sa page, son zoom et sa position
     corrections.apresDessin(racine);
   }
