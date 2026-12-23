@@ -7,6 +7,8 @@
 -- Z-4 : droits et options de v_hausses_passage et v_hausses_avant (security_invoker, les trois rôles, jamais public) ; isolement entre espaces ; performance (moins d'une seconde).
 -- Z-5 : le retour arrière remet la règle de 131 (10 -> 12 -> 12 n'est plus en hausse, prix d'avant = achat précédent) et retire v_hausses_passage ; 132 rejouée remet tout, deux fois de suite sans rien changer.
 \ir aides.inc
+-- 173 (prix de référence = prix négocié, sinon prix au 1er janvier) change la règle que ce fichier prouve : 173-revenir d'abord, comme 131 dans le test 45. La règle neuve est prouvée par le test 173.
+\ir ../scripts/173-revenir.sql
 set lock_timeout = '20s';
 set statement_timeout = '180s';
 
