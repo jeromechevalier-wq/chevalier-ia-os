@@ -371,6 +371,26 @@ end $$;
 -- 177 : ce qu'une personne a fait de la proposition de ce lien (donnée inventée).
 insert into public.choix_ia_verdicts (lien_id, facture_id, endroit, verdict)
 select n.id, i.id, 'facture', 'valide' from (select id from public.noms_chantiers_lus order by cree_le, id limit 1) n, (select id from public.factures_identite order by cree_le, id limit 1) i;
+-- 180 : un compte (chargé par le compte propriétaire, seul à le pouvoir), un lien du carnet, ce qu'une personne en a fait, et un compte choisi (données inventées), avec la marque de la porte.
+select current_user as role_180 \gset
+reset role;
+select public.charger_comptes('[{"numero": "601000", "libelle": "Achats de matières", "utile": true, "categories": ["materiaux"]}]'::jsonb);
+set role :"role_180";
+do $$
+declare v_par text := coalesce(current_setting('app.par_ou', true), ''); v_qui text := coalesce(current_setting('app.utilisateur', true), ''); v_l record; v_c uuid := (select c.id from public.comptes_comptables c limit 1); v_n uuid;
+begin
+  perform set_config('app.par_ou', 'ecran', false);
+  perform set_config('app.utilisateur', 'alice@exemple.test', false);
+  perform set_config('app.comptes_porte', 'personne', true);
+  select l.id, l.facture_id into v_l from public.lignes_facture_lues l order by l.cree_le, l.id limit 1;
+  insert into public.carnet_comptes (fournisseur_id, cle, code, designation, compte_id)
+    values ((select f.id from public.fournisseurs f order by f.cree_le, f.id limit 1), 'c:essai 1', 'ESSAI-1', 'Article essai', v_c) returning id into v_n;
+  insert into public.carnet_comptes_verdicts (lien_id, facture_id, ligne_id, verdict) values (v_n, v_l.facture_id, v_l.id, 'appris');
+  insert into public.comptes_factures (facture_id, niveau, ligne_id, reponse, compte_id) values (v_l.facture_id, 'ligne', v_l.id, 'compte', v_c);
+  perform set_config('app.comptes_porte', '', true);
+  perform set_config('app.par_ou', v_par, false);
+  perform set_config('app.utilisateur', v_qui, false);
+end $$;
 -- 142 : un point acquitté (donnée inventée), écrit sous le rôle de la porte avec la marque que pose la fonction ; l'écran et une personne le temps du bloc (la garde les exige).
 do $$
 declare v_par text := coalesce(current_setting('app.par_ou', true), ''); v_qui text := coalesce(current_setting('app.utilisateur', true), '');

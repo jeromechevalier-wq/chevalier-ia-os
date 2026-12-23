@@ -102,6 +102,7 @@ create or replace function pg_temp.carnet(p_d text) returns text language sql as
 $$;
 
 -- ------------------------------------------------------------------ Le décor : deux fournisseurs, des comptes inventés
+select pg_temp.devant('espace-a', 'alice@exemple.test');
 select public.charger_comptes('[{"numero":"601000","libelle":"Achats de matières","utile":true,"categories":["materiaux"]},{"numero":"606300","libelle":"Petit outillage","utile":true,"categories":["outils"]},
   {"numero":"613500","libelle":"Location de matériel","utile":true,"categories":["locations"]},{"numero":"613510","libelle":"Location courte","utile":true,"categories":["locations"]},
   {"numero":"606400","libelle":"Fournitures de bureau"},{"numero":"699999","libelle":"Ancien compte","utile":true,"categories":["autres"]}]'::jsonb);

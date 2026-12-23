@@ -67,13 +67,15 @@ declare v_n integer;
 begin
   perform public.espace_obligatoire();
   if p_comptes is null or jsonb_typeof(p_comptes) <> 'array' then raise exception 'Comptes : une liste JSON est attendue'; end if;
-  insert into public.comptes_comptables (numero, libelle, utile, categories, archive_le, archive_par)
+  insert into public.comptes_comptables (numero, libelle, utile, categories)
   select btrim(e.v ->> 'numero'), btrim(e.v ->> 'libelle'), coalesce((e.v ->> 'utile')::boolean, false),
-         coalesce((select array_agg(c.x order by c.x) from jsonb_array_elements_text(case when jsonb_typeof(e.v -> 'categories') = 'array' then e.v -> 'categories' else '[]'::jsonb end) c(x)), '{}'),
-         case when (e.v ->> 'archive')::boolean then now() end, case when (e.v ->> 'archive')::boolean then public.utilisateur_courant() end
+         coalesce((select array_agg(c.x order by c.x) from jsonb_array_elements_text(case when jsonb_typeof(e.v -> 'categories') = 'array' then e.v -> 'categories' else '[]'::jsonb end) c(x)), '{}')
     from jsonb_array_elements(p_comptes) e(v)
-  on conflict (espace_id, numero) do update set libelle = excluded.libelle, utile = excluded.utile, categories = excluded.categories, archive_le = excluded.archive_le, archive_par = excluded.archive_par;
+  on conflict (espace_id, numero) do update set libelle = excluded.libelle, utile = excluded.utile, categories = excluded.categories;
   get diagnostics v_n = row_count;
+  update public.comptes_comptables c set archive_le = case when x.archive then now() end, archive_par = case when x.archive then public.utilisateur_courant() end
+    from (select btrim(e.v ->> 'numero') as numero, coalesce((e.v ->> 'archive')::boolean, false) as archive from jsonb_array_elements(p_comptes) e(v)) x
+   where c.espace_id = public.espace_courant() and c.numero = x.numero and (c.archive_le is not null) <> x.archive;
   return v_n;
 end $$;
 
@@ -396,7 +398,7 @@ begin
   if not found then raise exception 'Cette ligne n''existe plus' using errcode = 'P0001', detail = 'ligne_inconnue'; end if;
   if v_a.ordre is distinct from p_ordre_vu then raise exception 'Ce compte vient de changer' using errcode = 'P0001', detail = 'a_change'; end if;
   if p_reponse = 'compte' then
-    perform 1 from public.comptes_comptables c where c.id = p_compte_id and c.archive_le is null for share;
+    perform 1 from public.comptes_comptables c where c.id = p_compte_id and c.archive_le is null;
     if not found then raise exception 'Ce compte n''existe pas' using errcode = 'P0001', detail = 'compte_inconnu'; end if;
   end if;
   if (v_a.reponse = p_reponse and (p_reponse <> 'compte' or v_a.compte_id = p_compte_id)) or (p_reponse = 'a_choisir' and v_a.reponse is null) then
@@ -514,6 +516,7 @@ begin
         union all
         select c.ligne_id, c.lien_compte_id, c."position" from c
          where c.ligne_id is not null and c.reponse is null and not c.confirme and c.en_auto and c.etat in ('propose', 'herite') and not exists (select 1 from tout)
+           and not exists (select 1 from c f where f.ligne_id is null and f.reponse = 'a_choisir')   -- une personne a vidé le compte de la facture : on n'y revient pas par ses lignes
          order by 3 nulls first
       loop
         insert into public.comptes_factures (facture_id, niveau, ligne_id, reponse, compte_id, origine)
