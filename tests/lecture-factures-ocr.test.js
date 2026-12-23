@@ -3,9 +3,9 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
-import { nettoyerMots, rangeesDeMots, cadresParMontant, cadresParSemaine, cadreDeRangee } from '../functions/src/base/lecture-factures/ocr-rangees.js';
+import { nettoyerMots, rangeesDeMots, cadresParMontant, cadresParSemaine, jumellesDouteuses, cadreDeRangee } from '../functions/src/base/lecture-factures/ocr-rangees.js';
 import { enGris, reduire, pgm, passageImagePage, imagesDesPages, pagesParOCR, rangeesSurLaPage, cadresDuScan, lignesAReperer, pagesDeReponseRangees, lireRangeesParIA, rangeesConfirmees, elargirCadresDeLigne,
-  dossierLangue, MODELE_RANGEES_SCAN, CONSIGNE_RANGEES, SCHEMA_RANGEES, COTE_MAX_OCR } from '../functions/src/base/lecture-factures/ocr.js';
+  dossierLangue, MODELE_RANGEES_SCAN, CONSIGNE_RANGEES, SCHEMA_RANGEES, COTE_MAX_OCR, composerCouches } from '../functions/src/base/lecture-factures/ocr.js';
 import { pdf, pdfScanCcitt, pdfScanTableau } from './_pdf-essai.js';
 
 const mot = (t, x0, y0, x1, y1, c = 90) => ({ t, x0, y0, x1, y1, c });
@@ -393,5 +393,76 @@ describe('OCR · intérim : les mêmes montants chaque semaine (essai du 23/12/2
     assert.deepEqual(avec([1], ['1:1']), [[2, 2], [3, 3]]);
     assert.deepEqual(avec([1], []), []);
     assert.deepEqual(avec([], ['1:2']), []);
+  });
+});
+
+describe('OCR · lignes jumelles, scans en couches et lignes sans rangée (CSJ, 23/12/2026, données inventées)', () => {
+  const l = (position, ref, designation, montant_ht, prix_unitaire = null) => ({ position, reference_fournisseur: ref, designation, quantite: null, prix_unitaire, montant_ht, ajoutee_a_la_main: false });
+  const ys = (cs) => Object.fromEntries(cs.filter((c) => c.nature === 'ligne').map((c) => [c.position, c.y]));
+  // La vis est achetée deux fois. La référence de la ligne 1 est mal rangée ; l'OCR lit « 80,01 » sur la seconde rangée.
+  const LIGNES_J = [l(1, 'VISINOXX60', 'Vis inox six pans 60', 80, 0.8), l(2, 'SEAU12', 'Seau de chantier', 15, 5), l(3, 'VISINOX60', 'Vis inox six pans 60', 80, 0.8), l(4, 'GANT9', 'Gants de pose', 24, 2)];
+  const page = (second) => [[rangee(0.2, 'VISINOX60', 'Vis inox six pans 60', '0,8000', '80,00'), rangee(0.24, 'SEAU12', 'Seau de chantier', '5,00', '15,00'), rangee(0.28, 'VISINOX60', 'Vis inox six pans 60', '0,8000', second), rangee(0.32, 'GANT9', 'Gants de pose', '2,00', '24,00')]];
+  test('CSJ-1 un chiffre mal lu sur la seconde rangée : l\'ordre des lignes prime, les cadres ne sont plus échangés', () => {
+    assert.deepEqual(ys(cadresDuScan({ pages: page('80,01'), lignes: LIGNES_J })), { 1: 0.2, 2: 0.24, 3: 0.28, 4: 0.32 });
+    assert.deepEqual(ys(cadresDuScan({ pages: page('80,00'), lignes: LIGNES_J })), { 1: 0.2, 2: 0.24, 3: 0.28, 4: 0.32 });
+  });
+  test('CSJ-2 la seconde rangée est illisible : la première va à la ligne 1, la ligne 3 n\'a rien ; sans voisine encadrée entre elles, aucune des deux n\'a de cadre', () => {
+    assert.deepEqual(ys(cadresDuScan({ pages: page('8x,??'), lignes: LIGNES_J })), { 1: 0.2, 2: 0.24, 4: 0.32 });
+    const sansVoisine = LIGNES_J.filter((x) => x.position !== 2);
+    assert.deepEqual(ys(cadresDuScan({ pages: page('8x,??'), lignes: sansVoisine })), { 4: 0.32 });
+  });
+  test('CSJ-3 un cadre déjà rangé ne bouge jamais, même s\'il contredit l\'ordre : rien n\'est ajouté à côté', () => {
+    const range = { nature: 'ligne', position: 3, page: 1, x: 0.05, y: 0.2, largeur: 0.75, hauteur: 0.012 };
+    const c = cadresDuScan({ pages: page('80,00'), lignes: LIGNES_J, deja: [range] });
+    assert.equal(c.find((x) => x.position === 3 && x.nature === 'ligne'), range);
+    assert.equal(ys(c)[1], undefined);
+  });
+  test('CSJ-4 même référence, désignations différentes (contrat d\'intérim) : l\'ordre seul n\'ajoute aucun cadre', () => {
+    const lignes = [l(1, 'CTR77', 'Repas du midi', 140, 20), l(2, 'CTR77', 'Repas du soir', 140, 20)];
+    assert.deepEqual(cadresDuScan({ pages: [[rangee(0.2, 'CTR77', '20,00', '140,00'), rangee(0.24, 'CTR77', '20,00', '140,00')]], lignes }), []);
+  });
+  test('CSJ-5 des cadres d\'un ancien essai : échangés, incomplets ou hors de leurs voisines = douteux ; dans l\'ordre = sûrs', () => {
+    const c = (position, y) => ({ nature: 'ligne', position, page: 1, x: 0.05, y, largeur: 0.8, hauteur: 0.012 });
+    const doute = (...cs) => [...jumellesDouteuses({ lignes: LIGNES_J, cadres: cs })];
+    assert.deepEqual(doute(c(1, 0.28), c(2, 0.24), c(3, 0.2), c(4, 0.32)), [1, 3]);
+    assert.deepEqual(doute(c(1, 0.2), c(2, 0.24), c(3, 0.28), c(4, 0.32)), []);
+    assert.deepEqual(doute(c(3, 0.2), c(4, 0.32)), [1, 3]);
+  });
+  test('CSJ-6 « Échéance de facturation » est une ligne si sa désignation le dit, avec sa date ; une échéance de règlement n\'en est jamais une', () => {
+    const lignes = [l(1, null, 'Suivi des clients - Échéance de facturation du 10/04/2031', 250)];
+    assert.deepEqual(ys(cadresDuScan({ pages: [[rangee(0.3, 'Echéance de facturation du 10/04/2031', '250,00'), rangee(0.4, '250,00', '50,00', '300,00')]], lignes })), { 1: 0.3 });
+    assert.deepEqual(cadresParMontant({ pages: [[rangee(0.3, 'Echéance de facturation du 10/05/2031', '250,00')]], lignes }), [], 'une autre date');
+    assert.deepEqual(cadresParMontant({ pages: [[rangee(0.3, 'Echéance 10/04/2031', '250,00')]], lignes: [l(1, null, 'Suivi des clients du 10/04/2031', 250)] }), []);
+  });
+  test('CSJ-7 désignation seule au-dessus du montant : cadre ; trop loin, montant écrit deux fois, ou une autre désignation entre les deux : rien', () => {
+    const lignes = [l(1, null, 'Dalle du garage', 1200), l(2, null, 'Murs de clôture', 700)];
+    const p = (...rs) => cadresParMontant({ pages: [rs], lignes });
+    assert.deepEqual(ys(p(rangee(0.3, 'Dalle du garage'), rangee(0.316, 'T= 40 m2'), rangee(0.332, 'Fait 50%', '1 200,00'))), { 1: 0.332 });
+    assert.deepEqual(p(rangee(0.3, 'Dalle du garage'), rangee(0.4, 'Fait 50%', '1 200,00')), []);
+    assert.deepEqual(p(rangee(0.3, 'Dalle du garage'), rangee(0.316, 'Fait', '1 200,00'), rangee(0.35, 'Autre', '1 200,00')), []);
+    assert.deepEqual(p(rangee(0.3, 'Dalle du garage'), rangee(0.316, 'Murs de clôture'), rangee(0.332, 'Fait', '1 200,00')), []);
+  });
+  test('CSJ-8 facture d\'une seule ligne en TTC : la désignation entière et le total TTC de la facture ; avec deux lignes, rien', () => {
+    const pages = [[rangee(0.3, 'Versement d\'acompte - Commande 4471', '1', '120,01'), rangee(0.4, 'Total TTC', '120,01')]];
+    const une = l(1, null, 'Versement d\'acompte - Commande 4471', 100);
+    assert.deepEqual(ys(cadresParMontant({ pages, lignes: [une], ttc: 120.01 })), { 1: 0.3 });
+    assert.deepEqual(cadresParMontant({ pages, lignes: [une, l(2, null, 'Autre chose', 9)], ttc: 120.01 }), []);
+    assert.deepEqual(cadresParMontant({ pages, lignes: [une] }), [], 'sans le total TTC lu');
+  });
+  test('CSJ-9 couches : posées dans l\'ordre du dessin, à la bonne place, à la définition la plus fine ; une couche illisible : null', () => {
+    const fond = { width: 2, height: 2, kind: 2, data: new Uint8Array(12).fill(200), cadre: { x0: 0, y0: 0, x1: 1, y1: 1 } };
+    const trous = new Uint8Array(4 * 16); trous[4 * 5 + 3] = 255;   // un seul point noir opaque, colonne 1, rangée 1, sur 4 x 4
+    const texte = { width: 4, height: 4, kind: 3, data: trous, cadre: { x0: 0, y0: 0, x1: 1, y1: 1 } };
+    const r = composerCouches([fond, texte], 0);
+    assert.deepEqual([r.largeur, r.hauteur, r.gris[5], r.gris[0], r.gris[15]], [4, 4, 0, 200, 200]);
+    const moitie = composerCouches([fond, { width: 1, height: 1, kind: 2, data: new Uint8Array(3), cadre: { x0: 0.5, y0: 0, x1: 1, y1: 1 } }], 0);
+    assert.deepEqual([...moitie.gris], [200, 0, 200, 0]);
+    assert.equal(composerCouches([fond, { ...texte, kind: 9 }], 0), null);
+  });
+  test('CSJ-10 vrai moteur : un scan en deux couches donne les mêmes rangées à montant que le même scan en une couche', { timeout: 60_000 }, async () => {
+    const montants = (pages) => pages[0].flat().map((m) => m.t).filter((t) => /\d,\d\d$/.test(t));
+    const simple = montants(await pagesParOCR(pdfScanTableau()));
+    assert.ok(simple.length > 0);
+    assert.deepEqual(montants(await pagesParOCR(pdfScanTableau({ couches: true }))), simple);
   });
 });
