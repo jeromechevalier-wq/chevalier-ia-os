@@ -160,6 +160,11 @@ create or replace function pg_temp.ajd() returns date language sql as $$ select 
 create or replace function pg_temp.jour(p_n integer, p_h integer default 12, p_m integer default 0) returns timestamptz language sql as $$
   select (((now() at time zone 'Europe/Paris')::date - p_n) + make_interval(hours => p_h, mins => p_m))::timestamp at time zone 'Europe/Paris'
 $$;
+-- tot_ce_matin(minutes) : aujourd'hui à 00 h 0X (Paris), mais jamais après maintenant. Joué juste après minuit, 00 h 05 est encore dans le futur
+-- (la garde refuse alors l'écart, à raison) : on prend le milieu entre minuit et maintenant, toujours aujourd'hui et toujours avant maintenant.
+create or replace function pg_temp.tot_ce_matin(p_m integer) returns timestamptz language sql as $$
+  select least(pg_temp.jour(0, 0, p_m), pg_temp.jour(0, 0) + (now() - pg_temp.jour(0, 0)) / 2)
+$$;
 -- ----- Écrire (sans type de retour composite : les vues sont retirées et remises par RBS10).
 create or replace function pg_temp.er(p_lib text, p_champ text default 'montant_ttc', p_entite text default null) returns uuid language plpgsql as $$
 declare v uuid;
@@ -594,8 +599,8 @@ declare
 begin
   x := pg_temp.er('Cycles : HT', 'montant_ht');
   e1 := pg_temp.ec('rbs6-e1', 'montant_ht', pg_temp.jour(2));
-  e2 := pg_temp.ec('rbs6-e2', 'montant_ht', pg_temp.jour(0, 0, 5));
-  e3 := pg_temp.ec('rbs6-e3', 'montant_ht', pg_temp.jour(0, 0, 1));
+  e2 := pg_temp.ec('rbs6-e2', 'montant_ht', pg_temp.tot_ce_matin(5));
+  e3 := pg_temp.ec('rbs6-e3', 'montant_ht', pg_temp.tot_ce_matin(1));
   e4 := null;
   perform pg_temp.cor(x, 5, 'code', 'PR-1');
   perform pg_temp.egal(pg_temp.resume(x), 'corrigee|1|0|0|0', 'RBS6 : correctif noté à J-5 : corrigée, cycle 1');
