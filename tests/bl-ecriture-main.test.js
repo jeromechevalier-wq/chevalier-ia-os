@@ -5,7 +5,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { pdf } from './_pdf-essai.js';
 import { creerServiceLectureBl, analyserSansIa, ecrituresARanger, ligneDeJournalLectureBl, CONSIGNE_BL, SQL_ECRITURES, ECRITURES_MAX_BL } from '../functions/src/base/lecture-bl.js';
-import { lireJpeg, pdfDePhoto } from '../functions/src/base/lecture-factures/photo-en-pdf.js';
+import { createRequire } from 'node:module';
+import { lireJpeg, pdfDePhoto, pdfPourEnvoi, COTE_MAX_PHOTO } from '../functions/src/base/lecture-factures/photo-en-pdf.js';
+import { verifierPdf } from '../functions/src/base/ajout-facture.js';
 import { lirePdf } from '../functions/src/base/lecture-factures/pdf.js';
 import { LECTURES_NAVIGATEUR, LECTURES_ASSISTANT, LECTURES_INTERDITES_N8N } from '../functions/src/base/porte-base.js';
 import { rangerEcritures, devantLigne } from '../js/modules/achatsfactures/bl-logique.js';
@@ -113,6 +115,50 @@ describe('T57 : l’écriture à la main des BL, côté lecture', () => {
     const sql = readFileSync(new URL('../outils/base/tests/180_bl_ecritures_main.sql', import.meta.url), 'utf8');
     assert.ok(sql.includes(`$q$${SQL_ECRITURES}$q$`));
     assert.ok(LECTURES_NAVIGATEUR.includes('v_bl_ecritures_main') && LECTURES_INTERDITES_N8N.includes('v_bl_ecritures_main') && !LECTURES_ASSISTANT.includes('v_bl_ecritures_main'));
+  });
+});
+
+describe('T57 : une très grande photo est réduite avant l’envoi', () => {
+  const canvas = () => createRequire(new URL('../functions/package.json', import.meta.url))('@napi-rs/canvas');
+  /** Une photo unie, le quart en haut à gauche en rouge. */
+  async function photo(l, h) {
+    const toile = canvas().createCanvas(l, h); const d = toile.getContext('2d');
+    d.fillStyle = '#fff'; d.fillRect(0, 0, l, h); d.fillStyle = '#f00'; d.fillRect(0, 0, l / 2, h / 2);
+    return toile.encode('jpeg', 90);
+  }
+  const avecSens = (jpeg, sens) => { const t = photoTournee(sens); const fin = 4 + t.readUInt16BE(4); return Buffer.concat([jpeg.subarray(0, 2), t.subarray(2, fin), jpeg.subarray(2)]); };
+  /** La photo portée par le PDF envoyé. */
+  const photoDuPdf = (pdfEnvoye) => { const b = Buffer.from(pdfEnvoye); const i = b.indexOf(Buffer.from([0xff, 0xd8, 0xff])); return b.subarray(i, b.lastIndexOf('\nendstream')); };
+  const envoyee = (demande) => photoDuPdf(Buffer.from(JSON.stringify(demande).match(/data:application\/pdf;base64,([^"]+)/)[1], 'base64'));
+
+  test('EM-J9 le BL reçu par e-mail : l’IA reçoit la photo réduite, redressée ; l’original rangé chez nous n’a pas bougé', async () => {
+    const original = avecSens(await photo(4000, 3000), 6); const copie = Buffer.from(original);
+    const { service, etat } = monter({ reponse: lu([]), octets: original });
+    assert.equal((await service.routine()).lus, 1);
+    const j = lireJpeg(envoyee(etat.envois[0]));
+    assert.deepEqual([j.largeur, j.hauteur, j.rotation], [COTE_MAX_PHOTO * 0.75, COTE_MAX_PHOTO, 0]);
+    const image = await canvas().loadImage(envoyee(etat.envois[0])); const toile = canvas().createCanvas(j.largeur, j.hauteur); const d = toile.getContext('2d'); d.drawImage(image, 0, 0);
+    const vert = (x, y) => d.getImageData(x, y, 1, 1).data[1];
+    assert.ok(vert(j.largeur - 100, 100) < 60 && vert(100, 100) > 200, 'tournée d’un quart à droite : le rouge est en haut à droite');
+    assert.ok(original.equals(copie), 'original intact');
+  });
+
+  test('EM-J10 à la taille limite ou en dessous : recopiée telle quelle ; le réglage est un seul nombre ; trop lourde même réduite, ou cassée : rien ne part', async () => {
+    const juste = await photo(COTE_MAX_PHOTO, 1000);
+    assert.ok(photoDuPdf(await pdfPourEnvoi(juste)).equals(juste));
+    const grande = await photo(COTE_MAX_PHOTO + 1, 1000);
+    assert.equal(lireJpeg(photoDuPdf(await pdfPourEnvoi(grande))).largeur, COTE_MAX_PHOTO);
+    assert.equal(lireJpeg(photoDuPdf(await pdfPourEnvoi(grande, { coteMax: 500 }))).largeur, 500);
+    assert.equal(await pdfPourEnvoi(grande, { tailleMax: 100 }), null);
+    assert.equal(await pdfPourEnvoi(Buffer.from('pas une photo')), null);
+  });
+
+  test('EM-J11 les trois entrées : seul l’e-mail apporte une photo, et la lecture passe par la réduction ; « Ajouter » et l’assistant n’acceptent qu’un PDF (même contrôle)', async () => {
+    assert.throws(() => verifierPdf(Buffer.concat([PHOTO, Buffer.alloc(200)])), (e) => e.code === 'pas_un_pdf');
+    const lire = (f) => readFileSync(new URL(`../functions/src/base/${f}`, import.meta.url), 'utf8');
+    assert.match(lire('ajout-facture.js'), /async function ajouter\([^\n]*\n\s+verifierPdf\(octets\);/);
+    assert.match(lire('assistant-achats.js'), /ajoutDirect\.ajouter\(/);
+    assert.ok(lire('lecture-bl.js').includes('pdfPourEnvoi(') && !lire('lecture-bl.js').includes('pdfDePhoto('), 'jamais la photo sans passer par la réduction');
   });
 });
 

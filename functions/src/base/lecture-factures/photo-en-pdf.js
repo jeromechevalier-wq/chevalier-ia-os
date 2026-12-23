@@ -1,8 +1,16 @@
 // Une photo JPEG posée telle quelle dans un PDF d'une page (T57, 23/12/2026 : les bons de livraison arrivent en photo). Elle suit ainsi le même chemin que les scans PDF (même pièce envoyée,
-// même modèle). La photo n'est ni relue ni recompressée ; le sens de prise de vue (EXIF) devient la rotation de la page : un bon photographié debout n'arrive pas couché.
-// Aucune dépendance, aucun appel réseau.
+// même modèle). Une photo ordinaire n'est ni relue ni recompressée ; une TRÈS GRANDE photo est réduite avant l'envoi (pdfPourEnvoi, COTE_MAX_PHOTO). Le sens de prise de vue (EXIF) devient la rotation de la page : un bon photographié debout n'arrive pas couché.
+// Aucun appel réseau. La réduction se sert de `@napi-rs/canvas`, déjà installé avec pdfjs-dist : chargé seulement quand une photo est trop grande.
+//
+// POURQUOI RÉDUIRE (documentation d'Anthropic lue le 23/12/2026, pages « Vision » et « PDF support ») : une page de PDF coûte au plus 1 568 jetons d'image, quelle que soit la photo, parce que
+// l'API la réduit elle-même. Réduire avant l'envoi ne baisse donc PAS le prix : l'envoi est plus léger et plus rapide, et une photo de plus de 10 Mo peut enfin être lue.
 
 const ROTATIONS = Object.freeze({ 3: 180, 6: 90, 8: 270 });
+/** Le plus grand côté d'une photo envoyée, en pixels : LE SEUL RÉGLAGE. 2576 = le plus grand côté que les modèles récents regardent (même documentation) : l'écriture au stylo ne perd rien d'utile. */
+export const COTE_MAX_PHOTO = 2576;
+const QUALITE_JPEG = 90;
+/** Au-delà, la photo n'est pas ouverte (4 octets par point en mémoire : 256 Mo ; la fonction a 1 Go). */
+export const POINTS_MAX_PHOTO = 64_000_000;
 const COTE_MAX = 842; // le grand côté de la page, en points (A4)
 
 export const estJpeg = (o) => Boolean(o && o.length > 3 && o[0] === 0xff && o[1] === 0xd8 && o[2] === 0xff);
@@ -68,4 +76,36 @@ export function pdfDePhoto(octets) {
   const table = taille;
   poser(`xref\n0 ${objets.length + 1}\n0000000000 65535 f \n${places.map((x) => `${String(x).padStart(10, '0')} 00000 n \n`).join('')}trailer\n<< /Size ${objets.length + 1} /Root 1 0 R >>\nstartxref\n${table}\n%%EOF\n`);
   return new Uint8Array(Buffer.concat(morceaux));
+}
+
+// Une seule photo ouverte à la fois : cinq bons sont lus en même temps, leurs grandes photos ne sont jamais toutes en mémoire.
+let file = Promise.resolve();
+const chacunSonTour = (f) => { const r = file.then(f); file = r.catch(() => {}); return r; };
+
+async function reduire(octets, coteMax) {
+  const { createCanvas, loadImage } = await import('@napi-rs/canvas');
+  const image = await loadImage(Buffer.from(octets));   // déjà redressée : le sens de prise de vue (EXIF) est appliqué ici
+  const e = coteMax / Math.max(image.width, image.height);
+  const [l, h] = [Math.max(1, Math.round(image.width * e)), Math.max(1, Math.round(image.height * e))];
+  const toile = createCanvas(l, h);
+  const dessin = toile.getContext('2d');
+  dessin.imageSmoothingEnabled = true;
+  dessin.imageSmoothingQuality = 'high';
+  dessin.drawImage(image, 0, 0, l, h);
+  return toile.encode('jpeg', QUALITE_JPEG);
+}
+
+/**
+ * LE PASSAGE COMMUN de toute photo envoyée à l'IA, d'où qu'elle vienne : le PDF d'une page, avec la photo réduite si son grand côté dépasse `coteMax`. `octets` (l'original) n'est jamais modifié.
+ * Réduction impossible (outil absent, photo de plus de POINTS_MAX_PHOTO points) : la photo part telle quelle, une lecture n'est jamais perdue pour cela. Rend null : photo illisible, ou encore
+ * trop lourde pour partir (`tailleMax`, en octets).
+ */
+export async function pdfPourEnvoi(octets, { tailleMax = Infinity, coteMax = COTE_MAX_PHOTO } = {}) {
+  const j = lireJpeg(octets);
+  if (!j) return null;
+  let photo = octets;
+  if (Math.max(j.largeur, j.hauteur) > coteMax && j.largeur * j.hauteur <= POINTS_MAX_PHOTO) {
+    try { photo = await chacunSonTour(() => reduire(octets, coteMax)); } catch { photo = octets; }
+  }
+  return photo.length <= tailleMax ? pdfDePhoto(photo) : null;
 }

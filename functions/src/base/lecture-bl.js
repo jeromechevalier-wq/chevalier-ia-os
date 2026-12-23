@@ -7,7 +7,7 @@
 // lecture payante de l'existant.
 // Mécanique (la même que base/lecture-courrier.js, en plus simple) :
 //   0. la liste « à lire » est lue par la porte, voie neutre `robot:routine` (rôle porte : lecture seule) ; le rôle de la lecture ne lit jamais la table des BL reçus ;
-//   1. sans IA, d'abord : une photo JPEG est posée dans un PDF d'une page et lue comme un scan (T57 : les bons arrivent en photo) ; les autres images (PNG, HEIC…) ne sont pas envoyées
+//   1. sans IA, d'abord : une photo JPEG est posée dans un PDF d'une page et lue comme un scan (T57 : les bons arrivent en photo), réduite d'abord si elle est très grande ; les autres images (PNG, HEIC…) ne sont pas envoyées
 //      (raison `type_non_lu`), ni un PDF illisible (`document_illisible`), ni un PDF de plus de PAGES_MAX_BL pages (`document_trop_long`) : la lecture est écrite tout de suite, sans appel payant ;
 //   2. transaction COURTE (rôle robot_lecture, voie robot:lecture) : verrou `pg_try_advisory_xact_lock` (espace + BL) : pris = on PASSE ; on relit qu'aucune lecture n'existe et qu'aucun
 //      essai récent n'est en cours ; limite du jour ; on AJOUTE l'essai « commencé » (unique par BL et par essai : un second est refusé par la base) ; commit ;
@@ -27,7 +27,7 @@ import { ErreurConnexionBase } from './cloudsql.js';
 import { creerClientIA, contenuAvecPdf, jsonDeReponse, STATUTS_REFUS } from './lecture-factures/client-ia.js';
 import { MODELE_SECOURS_FACTURES, MOTEUR_PDF_NATIF } from './lecture-factures/moteur.js';
 import { lirePdf, TAILLE_MAX_PDF } from './lecture-factures/pdf.js';
-import { estJpeg, pdfDePhoto } from './lecture-factures/photo-en-pdf.js';
+import { estJpeg, pdfPourEnvoi } from './lecture-factures/photo-en-pdf.js';
 import { dollarsEnEuros, TAUX_DOLLAR_EN_EURO, TAUX_DOLLAR_EN_EURO_DATE } from './lecture-factures/conversion.js';
 import { jourDeParis } from './lecture-limite.js';
 import { nomSecretLecture } from './lecture-courrier.js';
@@ -125,7 +125,7 @@ const nomCompare = (v) => String(v ?? '').normalize('NFD').replace(/[\u0300-\u03
 export async function analyserSansIa({ typeMime, octets, lirePages = async (o) => (await lirePdf(o)).pages }) {
   if (!octets || !octets.length) return { transitoire: true };
   if (estJpeg(octets)) {
-    const envoi = octets.length <= TAILLE_MAX_PDF ? pdfDePhoto(octets) : null;
+    const envoi = await pdfPourEnvoi(octets, { tailleMax: TAILLE_MAX_PDF });   // une très grande photo est réduite ; l'original rangé chez nous ne change pas
     return envoi ? { ia: true, pages: 1, envoi } : { raison: 'type_non_lu' };
   }
   const pdf = octets.length > 4 && Buffer.from(octets.slice(0, 5)).toString('latin1') === '%PDF-';
