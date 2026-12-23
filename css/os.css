@@ -538,11 +538,13 @@ html.avec-bandeau-serveur-test :is(.coquille, .zone) { min-height: calc(100dvh -
 .noms-lus-table .nombre { text-align: end; font-variant-numeric: tabular-nums; }
 .noms-lus-table td:last-child:not(.nombre) { text-align: end; width: 1%; white-space: nowrap; }
 /* 177 : les liens « texte lu → choix » : l'étoile à droite du choix ; une ligne contredite est orange (et son nombre en gras, avec sa phrase : jamais la couleur seule). */
+.liens-ia-table th, .liens-ia-table td { padding-inline: var(--esp-2); }
+.liens-ia-table [data-role='nom-lu-ecrit'] { overflow-wrap: anywhere; min-width: 130px; }
 .noms-lus-table .lien-choix { display: inline-flex; align-items: center; gap: var(--esp-2); }
 .noms-lus-table .nombre { white-space: nowrap; }
 .noms-lus-table + .aide { margin-top: var(--esp-3); }
 .noms-lus-table .lien-contredit td { background: color-mix(in srgb, var(--attention) 18%, var(--panneau)); }
-.noms-lus-table [data-role='rang-reglage'] td { text-align: start; white-space: normal; }
+.liens-ia-table [data-role='rang-reglage'] td:last-child:not(.nombre) { text-align: start; white-space: normal; }
 .reglages-raccourcis { display: flex; flex-wrap: wrap; gap: var(--esp-2); }
 .reglages-raccourci { border: 1px solid var(--bordure-forte); background: transparent; color: var(--texte2); border-radius: 999px; padding: var(--esp-1) var(--esp-5); font: inherit; font-size: var(--fs-menu); cursor: pointer; }
 .reglages-raccourci:hover { background: var(--survol); color: var(--texte); }

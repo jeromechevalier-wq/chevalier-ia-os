@@ -176,7 +176,7 @@ export function reglagesNomsChantiersLus(page, { lecture = false } = {}, { acces
         lecture ? null : h('td', {}, boutonSupprimer(n))),
       ouvert === n.id && !lecture ? h('tr', { dataset: { role: 'rang-reglage' } }, h('td', { colspan: String(colonnes) }, cadreReglage(n))) : null].filter(Boolean);
     });
-    corps.replaceChildren(...[h('table', { class: 'noms-lus-table', dataset: { role: 'noms-lus-table' } }, h('thead', {}, tete), h('tbody', {}, ...rangs)),
+    corps.replaceChildren(...[h('table', { class: 'noms-lus-table liens-ia-table', dataset: { role: 'noms-lus-table' } }, h('thead', {}, tete), h('tbody', {}, ...rangs)),
       noms.some(lienContredit) ? h('p', { class: 'aide', dataset: { role: 'aide-orange' } }, TEXTES_LIENS.aideOrange) : null].filter(Boolean));
   }
 
