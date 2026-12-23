@@ -29,6 +29,7 @@ import { recompterNegociations, recompterHaussesATraiter } from '../achatscommun
 import { dessinerBandeauxPrix } from './bandeau-prix.js';
 import { champOuTiret } from './courriel.js';
 import { ouManque, valeurManque } from '../achatscommun/donnee-manquante.js';
+import { LIBELLE_ENREGISTRER_AGENCE, LIBELLE_ENREGISTRER_MALGRE, MESSAGE_AGENCE_ENREGISTREE, QUESTION_MOTIF_ALERTES } from './decision.js';
 import { alerteNomFournisseur, offreLiaison, construireCorps, motifValide, MOTIF_MIN, MESSAGE_ROUVERTE, MESSAGE_RELIEE, CODES_LIAISON_PERIMEE,
   BULLE_AUCUN_CHANTIER, BULLE_AGENCE_MANQUANTE, MENTION_REPRISE, AIDE_ACCEPTER_GRISE, AIDE_SANS_CHANTIER, TEXTE_CONFIRMATION,
   offreChangementChantier, MESSAGE_CHANTIER_CHANGE, RAISON_CHANGEMENT_SUPABASE, PHRASE_MEME_CHANTIER, CODES_CHANGEMENT_PERIME } from './decision.js';
@@ -1353,22 +1354,22 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     const cadre = (cle, titre, badge, ...enfants) => h('section', { class: 'carte-section examiner-bloc cadre-decision', dataset: { cadre: cle } },
       h('h2', {}, titre, badge ? h('span', { class: 'badge-cadre', dataset: { role: 'badge-cadre' } }, badge) : null), ...enfants);
     remplir(zoneDecision,
-      listesPretes ? null : h('p', { class: 'erreur', role: 'alert', dataset: { etat: 'listes-illisibles' } }, 'Les chantiers ou les agences n’ont pas pu être lus : tu peux rejeter la facture, mais pas l’accepter pour l’instant.',
+      listesPretes ? null : h('p', { class: 'erreur', role: 'alert', dataset: { etat: 'listes-illisibles' } }, 'Les chantiers ou les agences n’ont pas pu être lus : tu peux rejeter la facture, mais pas enregistrer son agence pour l’instant.',
         h('button', { type: 'button', class: 'bouton bouton-secondaire', disabled: occupe, dataset: { action: 'reessayer-listes' }, onclick: () => (occupe ? null : charger(true)) }, icone('refresh-cw', { taille: 16 }), 'Réessayer')),
       // A : Ta décision, tout en haut (07/12/2026) : boutons sous le titre (avec ce qui explique leur état), puis points d'attention, puis motif
       cadre('decision', 'Ta décision',
         null,
         h('div', { class: 'actions-decision' },
-          h('button', { type: 'button', class: 'bouton bouton-principal', disabled: !peutAccepter, exclusifs: 'decision', dataset: { action: 'accepter' }, 'aria-label': nomCompletFacture(alertes.length ? 'Accepter malgré les alertes' : 'Accepter'), onclick: () => accepter(controles) }, icone('check', { taille: 16 }), alertes.length ? 'Accepter malgré les alertes' : 'Accepter'),
+          h('button', { type: 'button', class: 'bouton bouton-principal', disabled: !peutAccepter, exclusifs: 'decision', dataset: { action: 'accepter' }, 'aria-label': nomCompletFacture(alertes.length ? LIBELLE_ENREGISTRER_MALGRE : LIBELLE_ENREGISTRER_AGENCE), onclick: () => accepter(controles) }, icone('check', { taille: 16 }), alertes.length ? LIBELLE_ENREGISTRER_MALGRE : LIBELLE_ENREGISTRER_AGENCE),
           etape.porteAction() ? null : boutonRejeter()),
         !choixAgence ? h('p', { class: 'aide', dataset: { role: 'aide-accepter' } }, AIDE_ACCEPTER_GRISE) : null,
-        chantierFerme ? h('p', { class: 'aide', dataset: { role: 'aide-chantier-ferme' } }, `« Accepter » est grisé. ${chantierFerme}`) : null,
+        chantierFerme ? h('p', { class: 'aide', dataset: { role: 'aide-chantier-ferme' } }, `« ${LIBELLE_ENREGISTRER_AGENCE} » est grisé. ${chantierFerme}`) : null,
         (agenceDevinee || agenceReprise) && choixAgence ? h('p', { class: 'aide', dataset: { role: 'agence-a-verifier' } }, `Agence proposée : ${choixAgence.libelle}, vérifie-la plus bas`) : null, // la case « Agence » de « La facture », sous « Ta décision »
         erreurDecision ? h('p', { class: 'erreur', role: 'alert', dataset: { erreur: 'decision' } }, `⚠ ${erreurDecision}`) : null,
         alertes.length ? h('div', { class: 'alertes-decision', dataset: { role: 'alertes-decision' } },
-          h('p', { class: 'alertes-phrase' }, icone('circle-alert', { taille: 16, classe: 'alertes-icone' }), h('span', {}, h('b', {}, `${alertes.length} point${alertes.length > 1 ? 's' : ''} d’attention`), ` : pour accepter quand même, explique pourquoi (au moins ${MOTIF_MIN} caractères).`)),
+          h('p', { class: 'alertes-phrase' }, icone('circle-alert', { taille: 16, classe: 'alertes-icone' }), h('span', {}, h('b', {}, `${alertes.length} point${alertes.length > 1 ? 's' : ''} d’attention`), ` : pour l’enregistrer quand même, explique pourquoi (au moins ${MOTIF_MIN} caractères).`)),
           h('ul', {}, alertes.map((a) => h('li', {}, a.message)))) : null,
-        alertes.length ? h('textarea', { class: 'champ', rows: 2, maxlength: 500, 'aria-label': 'Pourquoi acceptes-tu malgré les alertes ?', placeholder: 'Pourquoi acceptes-tu malgré les alertes ?', value: motifAccept, dataset: { champ: 'motif-acceptation' },
+        alertes.length ? h('textarea', { class: 'champ', rows: 2, maxlength: 500, 'aria-label': QUESTION_MOTIF_ALERTES, placeholder: QUESTION_MOTIF_ALERTES, value: motifAccept, dataset: { champ: 'motif-acceptation' },
           oninput: (e) => { motifAccept = e.target.value; const b = zoneDecision.querySelector('[data-action="accepter"]'); if (b) b.disabled = !(listesPretes && !!choixAgence && !chantierFerme && motifValide(motifAccept) && !occupe); } }) : null),
       // B : Chantier. Base sans la migration 100 (l'étape ne se lit pas) : le cadre d'avant, champ compris. A4 (brief §3.6) : avec l'étape « Chantiers », le cadre est retiré
       // (la destination se lit et se choisit à l'étape). C : l'agence est passée dans la case « Agence » de « La facture » (A4, dessin page 07).
@@ -1501,7 +1502,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
       : !etape.ancienCadre() && d.f.chantier_id ? { id: d.f.chantier_id, nom: d.f.chantiers?.nom ?? null } : null; // 167 : le chantier choisi à l'étape reste sur la facture
     const ecrit = ecritAcceptee({ etablissementId: choixAgence.id, chantier, malgreAlerte: alertes.length > 0, motif: alertes.length ? motifAccept.trim() : null });
     motifAccept = ''; choixChantier = null; choixAgence = null; agenceDevinee = false;
-    await decisionFaite('Facture acceptée', 'acceptee', ecrit);
+    await decisionFaite(MESSAGE_AGENCE_ENREGISTREE, 'acceptee', ecrit);
   }
 
   /** Spec 10 (C1) : le bouton « ✕ Rejeter » de « Ta décision » (à la place de « Refuser » et « Refuser : c'est un doublon »). */

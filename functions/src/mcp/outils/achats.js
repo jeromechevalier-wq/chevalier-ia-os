@@ -489,7 +489,7 @@ export const relier_facture_achat_chantier = {
   nom: 'relier_facture_achat_chantier',
   profils: [...PROFILS_ECRITURE_ACHATS],
   stricte: true,
-  description: `Relie à un chantier une facture d'achat ACCEPTÉE qui n'en a pas. Le chantier doit accepter des factures (en préparation ou en cours, non archivé : lister_chantiers_achat). Pour affecter par bon de livraison, par ligne, au Stock ou à Aucun chantier, ou donner une catégorie : lire_affectation_facture_achat puis affecter_lignes_facture_achat. ${PHRASE_ETAT_FINAL} ${NON_ANNULABLE}`,
+  description: `Relie à un chantier une facture d'achat qui compte et n'en a pas. Le chantier doit accepter des factures (en préparation ou en cours, non archivé : lister_chantiers_achat). Pour affecter par bon de livraison, par ligne, au Stock ou à Aucun chantier, ou donner une catégorie : lire_affectation_facture_achat puis affecter_lignes_facture_achat. ${PHRASE_ETAT_FINAL} ${NON_ANNULABLE}`,
   schema: {
     factureId: uuid.describe('Identifiant de la facture.'),
     chantierId: uuid.describe('Identifiant du chantier (voir lister_chantiers_achat).'),

@@ -1623,7 +1623,7 @@ export function creerAssistantAchats({
     }));
     const offre = offreLiaison(f);
     if (offre !== 'bouton') {
-      if (f.statut !== 'acceptee') throw new ErreurAchats('Seule une facture acceptée peut être reliée à un chantier.', 'liaison_facture_non_acceptee');
+      if (f.statut !== 'acceptee') throw new ErreurAchats('Seule une facture qui compte peut être reliée à un chantier.', 'liaison_facture_non_acceptee');
       throw new ErreurAchats('Cette facture est déjà reliée à un chantier.', 'facture_deja_reliee');
     }
     if (!chantier) throw new ErreurAchats('Chantier introuvable.', 'chantier_introuvable');

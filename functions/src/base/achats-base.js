@@ -175,7 +175,7 @@ export const MESSAGES_FICHES = Object.freeze({
 // A1 (29/11/2026) : les refus des gestes qui quittent n8n, avec LES PHRASES QUE n8n RENDAIT (relevées dans ses deux workflows le 29/11/2026 : l'écran ne change pas).
 // 409 pour un refus de la règle (comme n8n), 400 pour une demande mal formée. Les phrases que n8n n'avait pas sont « proposées » (mots à valider par Jérôme).
 export const MESSAGE_DEJA_TRAITEE = 'Cette facture a déjà été traitée.';
-export const MESSAGE_DOUBLON_ACCEPTEE = 'Une facture de ce fournisseur avec ce numéro est déjà acceptée.';
+export const MESSAGE_DOUBLON_ACCEPTEE = 'Une facture de ce fournisseur avec ce numéro compte déjà.';
 export const MESSAGE_ARTICLE_INTROUVABLE = 'Cet article ou cet article de référence n’existe pas (ou plus) : recharge la liste puis réessaie.';
 export const MESSAGE_AGENCE_NON_CREEE = 'Cette agence n’a pas pu être créée : vérifie le SIRET et le SIREN.';
 /** A66 (034) : le chantier d'une facture a changé depuis la lecture de l'appelant (jamais de mention d'un bouton : l'assistant le lit aussi). */
@@ -193,7 +193,7 @@ export const MESSAGES_GESTES = Object.freeze({
   doublon_deja_acceptee: [409, MESSAGE_DOUBLON_ACCEPTEE],
   article_introuvable: [409, MESSAGE_ARTICLE_INTROUVABLE],
   agence_non_creee: [409, MESSAGE_AGENCE_NON_CREEE],
-  agence_obligatoire: [409, 'Choisis l’agence du fournisseur avant d’accepter la facture.'],
+  agence_obligatoire: [409, 'Choisis l’agence du fournisseur avant de l’enregistrer.'],
   chantier_obligatoire: [409, 'Choisis un chantier.'],
   chantier_introuvable: [409, 'Ce chantier n’existe pas : choisis un autre chantier.'],
   chantier_termine: [409, 'Ce chantier est terminé : choisis un autre chantier.'],
@@ -201,9 +201,9 @@ export const MESSAGES_GESTES = Object.freeze({
   chantier_archive: [409, 'Ce chantier est archivé : choisis un autre chantier.'],
   decideur_manquant: [409, 'Ton identité n’a pas pu être vérifiée : reconnecte-toi puis réessaie.'],
   rattachement_impossible: [409, 'Les lignes de la facture n’ont pas pu être rattachées aux articles du fournisseur. Réessaie ; si cela continue, préviens l’assistance.'],
-  facture_decidee_figee: [409, 'Cette facture a déjà été acceptée ou refusée : rouvre-la d’abord pour la modifier.'],
+  facture_decidee_figee: [409, 'Cette facture compte déjà ou est rejetée : rouvre-la d’abord pour la modifier.'],
   facture_non_decidee: [409, 'Cette facture n’est pas encore décidée : il n’y a rien à rouvrir.'],
-  liaison_facture_non_acceptee: [409, 'Seule une facture acceptée se relie à un chantier après coup.'],
+  liaison_facture_non_acceptee: [409, 'Seule une facture qui compte se relie à un chantier après coup.'],
   facture_deja_reliee: [409, 'Cette facture est déjà reliée à un chantier. Pour la changer, utilise « Changer de chantier ».'],
   // A32 (026) : changer le chantier d'une facture déjà reliée.
   facture_sans_chantier: [409, 'Cette facture n’a pas encore de chantier : relie-la d’abord à un chantier.'],
@@ -234,12 +234,12 @@ export const MESSAGES_GESTES = Object.freeze({
   decision_inconnue: [400, 'Décision inconnue : accepter ou refuser.'],
 });
 /** A80 (041) : la base refuse encore l'acceptation d'une facture dont l'IBAN est dans la liste des IBAN déclarés FAUX pour un autre fournisseur (déclarés avant le 12/12/2026 ; plus rien ne l'alimente), sauf alerte « iban-partage » rouge que l'écran n'envoie plus : un blocage qui subsiste tant que 041-revenir.sql n'est pas passé sur la base (à trancher par Jérôme, voir la PR). */
-export const MESSAGE_IBAN_FAUX_AILLEURS = 'Cet IBAN a été déclaré faux pour un autre fournisseur : la facture ne peut pas être acceptée.';
+export const MESSAGE_IBAN_FAUX_AILLEURS = 'Cet IBAN a été déclaré faux pour un autre fournisseur : la facture ne peut pas compter.';
 /** Le motif obligatoire : même code, une phrase par geste (rouvrir : celle de n8n ; refuser et accepter malgré une alerte : celles de l'écran, proposées). */
 export const MESSAGES_MOTIF = Object.freeze({
   rouvrir_facture: Object.freeze([409, 'Explique pourquoi tu rouvres la facture (de 3 à 500 caractères).']),
   refuser_facture: Object.freeze([409, 'Explique pourquoi tu refuses la facture (de 3 à 500 caractères).']),
-  accepter_facture: Object.freeze([409, 'Explique pourquoi tu acceptes malgré l’alerte (au moins 3 caractères).']),
+  accepter_facture: Object.freeze([409, 'Explique pourquoi tu l’enregistres malgré l’alerte (au moins 3 caractères).']),
 });
 
 /**
@@ -455,6 +455,8 @@ const DEFINITIONS = Object.freeze({
   // (« iban_faux_ailleurs_non_confirme ») un IBAN déclaré faux avant le 12/12/2026 pour un autre fournisseur (blocage résiduel, voir MESSAGE_IBAN_FAUX_AILLEURS).
   // 145 : interrupteur « plus de validation » allumé dans l'espace : accepter et rouvrir sont REFUSÉS par la porte (`retiree` : le code du refus), sans toucher aux fonctions
   // de la base (écran périmé ou appel fabriqué). Éteint, ou base sans 145 : comme avant.
+  // 23/12/2026 : « Accepter » n'existe plus (ni bouton, ni outil de l'assistant). Cette action ne sert QUE les espaces à l'interrupteur éteint (bouton « Enregistrer l'agence ») : sans elle,
+  // aucune facture n'y compterait. À retirer quand tous les espaces, bases neuves comprises, sont allumés.
   accepter_facture: Object.freeze({
     fonction: 'decider_facture', personne: true, doublon: 'doublon_deja_acceptee', retiree: 'validation_retiree',
     cles: Object.freeze({ facture_id: 'uuid', etablissement_id: 'uuid', chantier_id: 'uuid?', motif: 'texte?', alertes: 'alertes' }),
@@ -1178,7 +1180,7 @@ const DETAILS_PAR_ACTION = Object.freeze({
   relier_chantier: Object.freeze({ chantier_introuvable: [409, 'Ce chantier est introuvable.'] }),
   changer_chantier: Object.freeze({
     chantier_introuvable: [409, 'Ce chantier est introuvable.'],
-    liaison_facture_non_acceptee: [409, 'Seule une facture acceptée change de chantier.'],
+    liaison_facture_non_acceptee: [409, 'Seule une facture qui compte change de chantier.'],
   }),
   // A40 : le seul champ cadenassé d'un chantier est son code (migration 025).
   modifier_chantier: Object.freeze({ cle_metier_figee: [409, MESSAGE_CODE_CHANTIER_FIGE] }),
