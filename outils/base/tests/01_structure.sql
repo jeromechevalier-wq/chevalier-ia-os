@@ -174,7 +174,7 @@ begin
   select string_agg(c.relname || '.' || a.attname, ', ') into v_liste
     from pg_attribute a join pg_class c on c.oid = a.attrelid
    where c.relnamespace = 'public'::regnamespace and c.relkind = 'r' and a.attnum > 0 and not a.attisdropped
-     and a.attname ~ '_id$' and a.attname not in ('espace_id', 'decide_par_id', 'confirme_par_id', 'revoque_par_id', 'qui_id', 'saisi_par_id', 'conteste_par_id', 'contacte_par_id', 'note_suivi_par_id', 'auteur_id',
+     and a.attname ~ '_id$' and a.attname not in ('espace_id', 'decide_par_id', 'confirme_par_id', 'revoque_par_id', 'qui_id', 'saisi_par_id', 'conteste_par_id', 'contacte_par_id', 'note_suivi_par_id', 'auteur_id', 'copie_par_id',
                                                    'workflow_id', 'execution_id', 'enregistrement_id')
      and a.atttypid = 'uuid'::regtype
      -- 074 (exceptions écrites, cette table seulement) : lot_id ne désigne aucune table (il relie les écritures d'un même geste) ; ligne_id désigne une ligne lue
@@ -184,6 +184,8 @@ begin
      and not (c.relname = 'lignes_facture_corrigees' and a.attname = 'ligne_id')
      -- 079 : même exception que lot_id : appel_id ne désigne aucune table (il relie les lignes du journal d'un même appel, fait par la base) ; annule_id a sa clé.
      and not (c.relname = 'journal_negociation' and a.attname = 'appel_id')
+     -- 162 : même exception : negociations_copies.appel_id reprend l'identifiant d'appel du journal (il ne désigne aucune table).
+     and not (c.relname = 'negociations_copies' and a.attname = 'appel_id')
      -- 088 : même exception que lot_id de 074 : reglages_ia.lot_id est l'identifiant d'un LOT de réglages (passage en bloc futur) ; il ne désigne aucune table.
      and not (c.relname = 'reglages_ia' and a.attname = 'lot_id')
      -- 091 : ecarts_causes.ecart_id désigne une ligne d'ecarts_lecture OU de factures_corrections (selon source_ecart) : pas de clé étrangère possible, le déclencheur ecarts_causes_garde vérifie (test 91).
