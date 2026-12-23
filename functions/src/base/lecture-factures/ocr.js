@@ -5,7 +5,7 @@
 // RÈGLE D'OR (héritée de la 12c) : un faux cadre est pire que pas de cadre. Les deux sources ne font que poser du texte sur la page ; c'est toujours le code qui décide, et une rangée ambiguë ne donne rien.
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
-import { rangeesDeMots, cadresParMontant, cadresParSemaine, jumellesDansLOrdre, cadreDeRangee, decimauxDuTexte } from './ocr-rangees.js';
+import { rangeesDeMots, cadresParMontant, cadresParSemaine, jumellesDansLOrdre, rangeeDuCalcul, cadreDeRangee, decimauxDuTexte } from './ocr-rangees.js';
 import { norm } from './bons-livraison.js';
 import { montantRepete } from './montant-repete.js';
 import { repererFacture, placesDeLaValeur, NATURES_CHAMPS } from './reperes.js';
@@ -400,7 +400,8 @@ export function cadresDuScan({ pages: brutes, lignes, extraction = null, bons = 
   // Le montant de la ligne est aussi écrit sur le titre de sa rubrique ou sur un sous-total : le cadre va sur la rangée de la ligne (montant-repete.js).
   sortie.splice(0, sortie.length, ...montantRepete({ pages, lignes, cadres: sortie, deja }));
   // Le même article deux fois au même montant : l'ordre des lignes prime sur tout le reste ; un doute = aucun cadre.
-  const finaux = jumellesDansLOrdre({ pages, lignes, cadres: sortie, deja });
+  // Avant cela : une ligne posée sur un sous-total quand sa vraie rangée (quantité et prix unitaire) a perdu son montant à l'OCR (`rangeeDuCalcul`).
+  const finaux = jumellesDansLOrdre({ pages, lignes, cadres: rangeeDuCalcul({ pages: controle ?? pages, lignes, cadres: sortie, deja }), deja });
   return controle === undefined ? finaux : elargirCadresDeLigne({ cadres: finaux, deja, controle });
 }
 

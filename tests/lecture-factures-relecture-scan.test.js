@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import { pdf, xmlFacturX } from './_pdf-essai.js';
 import { lireFacture, ErreurIaTransitoire } from '../functions/src/base/lecture-factures/moteur.js';
 import { REGLES_FOURNISSEURS } from '../functions/src/base/lecture-factures/fournisseurs/index.js';
-import { relireParCode, scanRelisible, empreinteLecture, empreinteEssai, garderTauxRanges, garderEcoTaxes, ecoTaxesReunies, lignesInterimAGarder, garderSituation, garderLignesPourBons, SQL_CADRES_A_REPOSER, deciderRelecture, SQL_CADRES_DES_LIGNES, SQL_CORRECTIONS_EN_VIGUEUR, sommeExacte, avancementEnPourcentage, RAISONS_CODE, RAISONS_SCAN, RAISONS_SANS_APPEL, RAISONS_EN_FRANCAIS, SIGNALEMENTS_CODE } from '../functions/src/base/relecture-facture.js';
+import { relireParCode, scanRelisible, empreinteLecture, empreinteEssai, garderTauxRanges, garderEcoTaxes, ecoTaxesReunies, lignesInterimAGarder, garderSituation, garderLignesPourBons, garderLignesCompletees, SQL_CORRECTIONS_ENTETE, SQL_CADRES_A_REPOSER, deciderRelecture, SQL_CADRES_DES_LIGNES, SQL_CORRECTIONS_EN_VIGUEUR, sommeExacte, avancementEnPourcentage, RAISONS_CODE, RAISONS_SCAN, RAISONS_SANS_APPEL, RAISONS_EN_FRANCAIS, SIGNALEMENTS_CODE } from '../functions/src/base/relecture-facture.js';
 import {
   relireScansLot, iaPourScan, modeDemande, empreintesEssai, essaiCouvreScans, texteRapportScans, noterCoutScan, ROBOT_SCANS, WORKFLOW_SCAN, SQL_DEPENSE_SCANS, SQL_MOYENNE_SCANS, SQL_COUT_SCAN,
   LOT_SCANS_MAX, PLAFOND_TOTAL_SCANS_EUR, COUT_INCONNU_EUR, LOT_TOUS_MAX, PLAFOND_TOTAL_TOUS_EUR, SQL_SCANS_CANDIDATS, partDe, dejaVuesEssai, aEcrireEssai,
@@ -85,6 +85,7 @@ function monde(factures, options = {}) {
       }
       if (sql === SQL_DEPENSE_SCANS) return { rows: [{ total: couts.filter((c) => c.workflow === WORKFLOW_SCAN).reduce((t, c) => t + (c.cout ?? v[0]), 0) }] };
       if (sql === SQL_MOYENNE_SCANS) { const k = couts.filter((c) => c.cout !== null); return { rows: [{ moyenne: k.length ? k.reduce((t, c) => t + c.cout, 0) / k.length : null }] }; }
+      if (sql === SQL_CORRECTIONS_ENTETE) return { rows: factures[v[0]].corrections ?? [] };   // au réemploi seulement
       if (sql === SQL_CORRECTIONS_EN_VIGUEUR) return { rows: options.correctionsIllisibles ? [] : [{ corrigee: factures[v[0]].enteteCorrigee === true }] };
       if (sql === SQL_CADRES_DES_LIGNES) {
         assert.equal(role, 'porte', 'les cadres se lisent sous la porte');
@@ -109,10 +110,10 @@ function monde(factures, options = {}) {
   return { ...m, m, couts, ordre, stockage, acces: creerAccesBase({ ouvrirConnexion }) };
 }
 /** Une relecture par la porte. `mode` : essai (défaut), pour_de_bon ou compter. Le pour de bon reçoit la lecture rangée par l'essai (`lecture`) ; il n'a pas de client d'IA. */
-async function relire(f, reponses, { mode = 'essai', empreinte, lecture = {}, options = {}, w = monde({ [F1]: f }, options), client = fauxClient(reponses), avecAcceptees = false, tousFournisseurs = false, bonsSeulement = false, espace = IDENTITE, moteur = lireFacture, version = VERSION, plus = {} } = {}) {
+async function relire(f, reponses, { mode = 'essai', empreinte, lecture = {}, options = {}, w = monde({ [F1]: f }, options), client = fauxClient(reponses), avecAcceptees = false, tousFournisseurs = false, bonsSeulement = false, reemploi = false, espace = IDENTITE, moteur = lireFacture, version = VERSION, plus = {} } = {}) {
   const r = await relireParCode({ lireFacture: moteur, acces: w.acces, robot: ROBOT_SCANS, routine: ROUTINE, config: CONFIG, factureId: F1, qui: JEROME, parOu: 'lot', stockage: w.stockage, espace, versionRegles: version,
     ecrire: mode === 'pour_de_bon', maintenant: () => Date.parse('2026-12-23T10:00:00Z'),
-    ia: { ...iaPourScan({ mode, client, modele: 'essai/principal', modeleSecours: 'essai/secours', avecAcceptees, tousFournisseurs, bonsSeulement, empreinteAttendue: empreinte ?? null, lectureEssai: lecture }), ...plus } });
+    ia: { ...iaPourScan({ mode, client, modele: 'essai/principal', modeleSecours: 'essai/secours', avecAcceptees, tousFournisseurs, bonsSeulement, reemploi, empreinteAttendue: empreinte ?? null, lectureEssai: lecture }), ...plus } });
   return { r, w, client };
 }
 /** Ce que le fichier de l'essai rend au pour de bon : passé par du JSON, comme sur le disque. */
@@ -890,6 +891,131 @@ describe('TF : les scans de tous les fournisseurs, quel que soit leur état non 
     const simple = (bons) => garderLignesPourBons({ scan: { extraction: { bons } }, lignes: rangees }, rangees);
     assert.ok(simple([bon('B1', 1, 4)]));
     for (const bons of [[], [bon('', 1, 4)], [bon('B1', 0, 4)], [bon('B1', 1, 5)], [bon('B1', 1, 3), bon('B2', 3, 4)], [bon('B1', 3, 2)]]) assert.equal(simple(bons), null, JSON.stringify(bons));
+  });
+  // ---- RP : réemploi d'une lecture déjà payée (données inventées)
+  const ANCIENNE = '0123456789ab';   // la version des règles du jour où la lecture a été payée
+  /** Un essai payé avec les règles d'avant, sur la facture d'alors ; puis le réemploi gratuit sur la facture d'aujourd'hui ; puis, si demandé, le pour de bon. */
+  async function reprendre(payeeSur, reponse, faire, { ecrire = true, bonsSeulement = false, change = (l) => l, ecrireSur = faire } = {}) {
+    const paye = await relire(payeeSur, [reponse], { ...TOUS, version: ANCIENNE });
+    assert.equal(paye.client.vus.length, 1);
+    const options = { ...TOUS, bonsSeulement, options: { cadres: [[]] } };
+    const essai = await relire(faire(), [], { ...options, reemploi: true, empreinte: paye.r.empreinte, lecture: change(surDisque(paye.r)) });
+    assert.deepEqual([essai.client.vus.length, essai.r.appels ?? 0, essai.w.ordre.length, essai.r.ecrit], [0, 0, 0, false], 'gratuit, rien d\'écrit');
+    if (!ecrire || !essai.r.empreinte) return { essai };
+    return { essai, ...(await relire(ecrireSur(), [], { ...options, mode: 'pour_de_bon', empreinte: essai.r.empreinte, lecture: surDisque(essai.r) })) };
+  }
+  const uneLigne = (plus = {}, tete = {}) => lu({ total_ht: 100, total_tva: 20, total_ttc: 120, lignes: [{ designation: 'BETON ESSAI', quantite: 4, unite: 'M3', prix_unitaire_ht: 25, total_ht: 100, taux_tva: 20, ...plus }], ...tete });
+  const cent = (plus = {}) => sans({ affiche: { ...AFFICHE({ montant_ht: 100, montant_tva: 20, montant_ttc: 120 }, { fournisseur: { siren: AUTRE } }) }, ...plus });
+  const ecrites = (w) => w.ecritures.remplacements[0].lignes.map((l) => [l.designation, l.quantite, l.unite, l.prix_unitaire_ht, l.montant_ht]);
+  test('RP-1 facture de situation : la lecture payée avec les règles d\'avant resert sans appel ; ligne et prix du papier gardés, « déjà facturé » ajouté, cadres reposés', async () => {
+    const faire = () => sans({ lignes: [PHASE()], cadresSurLignes: ['ligne-1'], cadresAReposer: CADRES });
+    const { essai, r, w } = await reprendre(sans({ lignes: [PHASE({ prix_unitaire_ht: null })] }), SITUATION(), faire);
+    assert.deepEqual([essai.r.resultat, r.resultat, r.ecrit], ['lignes_remplacees', 'lignes_remplacees', true], JSON.stringify(essai.r));
+    assert.deepEqual(ecrites(w), [['Phase étude, situation 4', 65, '%', 1000, 650], ['CUMUL PRECEDENT : FACTURE N° 9000000000', null, null, null, -520]]);
+    assert.deepEqual(JSON.parse(w.ecritures.reperes[0].valeurs[1]), CADRES);
+    assert.equal(w.ecritures.scans[0].ajout.relecture.reemploi.version_lecture, ANCIENNE);
+  });
+  test('RP-2 écotaxe déjà comprise, prix avant remise, quantité et prix vides : seules ces valeurs changent', async () => {
+    const taxe = [range(1, 'BETON ESSAI', 100, { quantite: 4, prix_unitaire_ht: 25 }), range(2, 'Écotaxe', 1.5)];
+    const a = await reprendre(cent({ lignes: taxe }), uneLigne({ prix_unitaire_ht: 25.001 }), () => cent({ lignes: taxe }));
+    assert.deepEqual([a.r.resultat, ecrites(a.w)], ['lignes_remplacees', [['BETON ESSAI', 4, null, 25, 100]]], JSON.stringify(a.essai.r));   // la ligne juste ne change pas du tout
+    assert.equal(a.w.ecritures.scans[0].ajout.relecture.taxe_retiree, 2);
+    const brut = [range(1, 'BETON ESSAI', 100, { quantite: 1, prix_unitaire_ht: 140 })];
+    const b = await reprendre(cent({ lignes: brut }), uneLigne({ quantite: 1, prix_unitaire_ht: 100 }), () => cent({ lignes: brut, cadresSurLignes: ['ligne-1'], cadresAReposer: CADRES }));
+    assert.deepEqual([ecrites(b.w), b.w.ecritures.reperes.length], [[['BETON ESSAI', 1, null, 100, 100]], 1], JSON.stringify(b.essai.r));
+    const vides = [range(1, 'BETON ESSAI', 100)];
+    const c = await reprendre(cent({ lignes: vides }), uneLigne(), () => cent({ lignes: vides }));
+    assert.deepEqual(ecrites(c.w), [['BETON ESSAI', 4, 'M3', 25, 100]]);
+    // Une ligne retirée alors que des lignes portent un cadre : gardée, aucun cadre perdu.
+    const d = await reprendre(cent({ lignes: taxe }), uneLigne(), () => cent({ lignes: taxe, cadresSurLignes: ['ligne-1'] }), { ecrire: false });
+    assert.deepEqual([d.essai.r.resultat, d.essai.r.raisons], ['gardee', ['recul']]);
+  });
+  test('RP-3 numéro ou type corrigé par une personne : il reste, les lignes sont complétées ; un autre champ, un geste, une ligne touchée ou un autre type lu : rien', async () => {
+    const vides = [range(1, 'BETON ESSAI', 100)];
+    const corrigee = (corrections, plus = {}) => () => cent({ lignes: vides, enteteCorrigee: true, corrections: corrections.map((c) => ({ regle_m16: true, ...c })), ...plus });
+    const a = await reprendre(cent({ lignes: vides }), uneLigne({}, { numero: '9000000002' }), corrigee([{ champ: 'numero', valeur: '9000000003' }]));
+    assert.deepEqual([a.r.resultat, a.w.ecritures.scans[0].ajout.numero, ecrites(a.w)[0][1]], ['lignes_remplacees', undefined, 4], JSON.stringify(a.essai.r));
+    const sansCorrection = await reprendre(cent({ lignes: vides }), uneLigne({}, { numero: '9000000002' }), () => cent({ lignes: vides }), { ecrire: false });
+    assert.equal(sansCorrection.essai.r.resultat, 'gardee', 'un autre numéro, sans correction d\'une personne : gardée');
+    const refus = async (faire, raison) => { const x = await reprendre(cent({ lignes: vides }), uneLigne(), faire, { ecrire: false }); assert.equal(x.essai.r.sans_appel ?? x.essai.r.raisons[0], raison, JSON.stringify(x.essai.r)); };
+    await refus(corrigee([{ champ: 'type_document', valeur: 'avoir' }], { type_corrige: true }), 'positions_differentes');
+    await refus(corrigee([{ champ: 'montant_ht', valeur: '100' }]), 'touchee_par_une_personne');
+    await refus(corrigee([{ champ: 'numero', valeur: 'X' }], { gesteFacture: true }), 'touchee_par_une_personne');
+    await refus(corrigee([{ champ: 'numero', valeur: 'X' }], { touchees: { 1: 'correction' } }), 'touchee_par_une_personne');
+    await refus(() => cent({ lignes: vides, statut: 'refusee' }), 'rejetee');
+  });
+  test('RP-3 bis une correction d\'avant la migration 074 tomberait avec un scan neuf : la facture est touchée, rien n\'est relu ni écrit ; illisible = pareil', async () => {
+    const vides = [range(1, 'BETON ESSAI', 100)];
+    assert.match(SQL_CORRECTIONS_ENTETE, /e\.regle_m16/);
+    const avec = (...corrections) => () => cent({ lignes: vides, enteteCorrigee: true, corrections });
+    const recente = { champ: 'numero', valeur: '9000000003', regle_m16: true };
+    for (const ancienne of [{ champ: 'numero', valeur: '9000000003', regle_m16: false }, { champ: 'type_document', valeur: 'facture', regle_m16: false }, { champ: 'numero', valeur: '9000000003' }]) {
+      const x = await reprendre(cent({ lignes: vides }), uneLigne(), avec(ancienne), { ecrire: false });
+      assert.deepEqual([x.essai.r.sans_appel, x.essai.r.empreinte], ['touchee_par_une_personne', undefined], JSON.stringify(ancienne));
+    }
+    // Entre l'essai et l'écriture : refusée aussi. Avec une correction récente seule, l'écriture passe.
+    const y = await reprendre(cent({ lignes: vides }), uneLigne(), avec(recente), { ecrireSur: avec({ ...recente, regle_m16: false }) });
+    assert.deepEqual([y.r.sans_appel, ecritMetier(y.w)], ['touchee_par_une_personne', 0]);
+    assert.equal((await reprendre(cent({ lignes: vides }), uneLigne(), avec(recente))).r.ecrit, true);
+  });
+  test('RP-4 jamais une ligne remplacée par une ancienne lecture ; autre fichier, autre scan, lecture changée ou déjà passée par une garde : refus ; ligne ou correction changée après l\'essai : rien d\'écrit', async () => {
+    const autre = await reprendre(sans(), lu(), () => sans({ lignes: [range(1, 'AUTRE TRAVAIL', 130)] }), { ecrire: false });
+    assert.deepEqual([autre.essai.r.resultat, autre.essai.r.raisons], ['gardee', ['positions_differentes']]);
+    const vides = [range(1, 'BETON ESSAI', 100)]; const faire = () => cent({ lignes: vides });
+    const code = (c) => (e) => e instanceof ErreurPorte && e.code === c;
+    await assert.rejects(reprendre(faire(), uneLigne(), faire, { change: (l) => ({ ...l, fichier: 'a'.repeat(64) }) }), code('lecture_essai_perimee'));
+    await assert.rejects(reprendre(faire(), uneLigne(), faire, { change: (l) => ({ ...l, scan_affiche: SCAN_NEUF }) }), code('lecture_essai_perimee'));
+    await assert.rejects(reprendre(faire(), uneLigne(), faire, { change: (l) => { l.document.lignes[0].quantite = 5; return l; } }), code('lecture_essai_differente'));
+    const essai = (await reprendre(faire(), uneLigne(), faire, { ecrire: false })).essai.r;
+    const encore = await relire(faire(), [], { ...TOUS, reemploi: true, empreinte: essai.empreinte, lecture: surDisque(essai) });
+    assert.deepEqual(encore.r.raisons, ['positions_differentes'], 'la lecture d\'un réemploi ne se réemploie pas');
+    for (const ecrireSur of [() => cent({ lignes: [range(1, 'BETON ESSAI', 100, { unite: 'KG' })] }), () => cent({ lignes: vides, enteteCorrigee: true, corrections: [{ champ: 'numero', valeur: 'X', regle_m16: true }] })]) {
+      const x = await reprendre(faire(), uneLigne(), faire, { ecrireSur });
+      assert.deepEqual([x.r.raisons, ecritMetier(x.w)], [['differe_de_l_essai'], 0]);
+    }
+  });
+  test('RP-5 bons seulement : les bons d\'une lecture payée, aucune ligne ni aucun cadre changé', async () => {
+    const { essai, r, w } = await reprendre(sans(), UN_BON(), () => sans({ lignes: DETAILLEES(), cadresSurLignes: ['ligne-1'] }), { bonsSeulement: true });
+    assert.deepEqual([essai.r.resultat, r.ecrit, w.ecritures.remplacements.length, w.ecritures.reperes.length], ['completee', true, 0, 0], JSON.stringify(essai.r));
+    assert.deepEqual(w.ecritures.scans[0].ajout.bons.map((b) => b.numero), ['900001']);
+  });
+  test('RP-6 lignes complétées, au moindre doute null : montant, article, quantité, unité, remise, calcul, somme, taxe, bons déjà rangés, rien à corriger', () => {
+    const affiche = { montant_ht: 100, type_document: 'facture', extraction: {} };
+    const ligne = (plus = {}) => ({ designation: 'BETON ESSAI', quantite: 4, unite: 'M3', prix_unitaire_ht: 25, montant_ht: 100, ...plus });
+    const doc = (...lignes) => ({ scan: { type_document: 'facture', extraction: { bons: [{ numero: '', premiere_ligne: 1, derniere_ligne: 1 }], numero: 'N' } }, lignes });
+    const vide = range(1, 'BETON ESSAI', 100);
+    const bon = garderLignesCompletees(doc(ligne()), [vide], affiche);
+    assert.deepEqual([bon.lignes_completees, bon.lignes[0].quantite, bon.scan.extraction.bons, bon.scan.extraction.lignes_lues], [[1], 4, undefined, [100]]);   // un bon mal formé n'est pas repris
+    const non = (d, rangees = [vide], a = affiche) => assert.equal(garderLignesCompletees(d, rangees, a), null);
+    non(doc(ligne({ montant_ht: 100.01 })));
+    non(doc(ligne({ designation: 'AUTRE TRAVAIL' })));
+    non(doc(ligne({ prix_unitaire_ht: 24 })));
+    non(doc(ligne()), [{ ...vide, quantite: 5 }]);
+    non(doc(ligne()), [{ ...vide, prix_unitaire_ht: 30 }]);
+    non(doc(ligne()), [{ ...vide, unite: 'KG' }]);
+    non(doc(ligne({ remise_pct: 5 })));
+    non(doc(ligne()), [{ ...vide, quantite: 1, prix_unitaire_ht: 140 }]);
+    non(doc(ligne()), [vide], { ...affiche, montant_ht: 100.01 });
+    non(doc(ligne()), [vide], { ...affiche, extraction: { bons: [{ numero: 'B1' }] } });
+    non(doc(ligne()), [{ ...vide, quantite: 4, prix_unitaire_ht: 25 }]);
+    const juste = { ...vide, quantite: 4, prix_unitaire_ht: 25 };
+    assert.equal(garderLignesCompletees(doc(ligne()), [juste, range(2, 'Écotaxe', 1.5)], affiche).taxe_retiree, 2);
+    non(doc(ligne()), [juste, range(2, 'Livraison', 1.5)]);
+    non(doc(ligne()), [juste, range(2, 'écotaxe', 1.5), range(3, 'écotaxe', 1.5)]);
+    non(doc(ligne()), [juste, range(2, 'écotaxe', 1.5)], { ...affiche, montant_ht: 101.5 });
+  });
+  test('RP-7 le lot et le lanceur : ni client, ni plafond, ni dépense ; --reprendre seulement à l\'essai, tous fournisseurs, avec --ids', async () => {
+    const jamais = async () => assert.fail('aucun client au réemploi');
+    const e = new Map([[uuid(1), 'a'.repeat(64)]]);
+    const { r } = await lot([uuid(1)], { tous: true, reemploi: true, deja: 4.99, empreintes: e, lireLecture: async () => ({}), clientPour: jamais, relire: async ({ client, lectureEssai }) => { assert.deepEqual([client ?? null, lectureEssai], [null, {}]); return bilan(); } });
+    assert.deepEqual([r.arret, r.totaux.lues], ['fin', 1], JSON.stringify(r));
+    assert.match(texteRapportScans(r), /Réemploi : des lectures déjà payées/);
+    assert.equal((await lot([uuid(2)], { tous: true, reemploi: true, empreintes: e, lireLecture: async () => ({}), clientPour: jamais })).r.arret, 'sans_essai');
+    await assert.rejects(lot([uuid(1)], { reemploi: true, empreintes: e, lireLecture: async () => ({}) }), TypeError);
+    for (const o of [{ essai: true }, { tous: true }, { tous: true, pourDeBon: true, confirmer: 'b', apresEssai: 'r' }]) assert.match(modeDemande({ ...o, reprendre: 'r' }).erreur, /--reprendre/);
+    assert.deepEqual(modeDemande({ tous: true, essai: true, reprendre: 'r' }), { mode: 'essai' });
+    await assert.rejects(relire(cent(), [], { reemploi: true, empreinte: 'a'.repeat(64), lecture: {} }), TypeError);
+    assert.match(spawnSync(process.execPath, [path.join(racine, 'outils/base/relire-scans-lot.mjs'), '--essai', '--tous-fournisseurs', '--reprendre', 'r', '--projet', 'projet-essai', '--espace', 'essai', '--port', '5555'], { encoding: 'utf8' }).stderr, /--reprendre demande --ids/);
   });
   test('TF-6 les mêmes valeurs, un libellé différent : rien ne change ; des lignes déjà exactes ne perdent pas le lien d\'un article', async () => {
     const lignes = LU().lignes.map((x, i) => range(i + 1, `${x.designation} AVANT`, x.total_ht, { quantite: x.quantite ?? null, unite: x.unite ?? null, prix_unitaire_ht: x.prix_unitaire_ht ?? null }));

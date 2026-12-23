@@ -19,6 +19,9 @@
 //   À lancer AVANT les cadres (outils/base/cadres-scans-lot.mjs) : une facture dont les lignes portent un cadre n'est pas relue (sauf une facture de situation à qui il manque « déjà facturé » :
 //   ses lignes et ses cadres restent, la ligne à retirer s'ajoute).
 //   --bons-seulement (avec --tous-fournisseurs et --ids, à l'essai ET au pour de bon) : ne range que les BONS de livraison ; aucune ligne ni aucun cadre ne change, même sur une facture qui a des cadres.
+// RÉEMPLOI (23/12/2026) : --essai --tous-fournisseurs --ids <fichier> --reprendre <rapport d'un essai PAYÉ> (répétable) : GRATUIT, aucune clé lue, aucun appel. Les lectures déjà payées repassent par
+//   les règles d'aujourd'hui ; un nouveau rapport d'essai est écrit, que le pour de bon prend comme un autre. Seulement ce qui garde les lignes rangées : « déjà facturé », --bons-seulement, ou des
+//   lignes complétées (quantité ou prix vide, prix avant remise, écotaxe déjà comprise). Jamais une ligne remplacée par une ancienne lecture.
 // --plafond-eur <montant> : peut seulement BAISSER le plafond total de 2 € (essais et lancements précédents compris). --avec-acceptees : jamais sans un accord écrit du propriétaire.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -50,7 +53,8 @@ const projet = option('--projet'); const espaceArg = option('--espace'); const p
 const fichierIds = option('--ids'); const qui = String(option('--qui') ?? '').trim().toLowerCase(); const fichierRapport = option('--rapport');
 const confirmer = option('--confirmer'); const apresEssai = option('--apres-essai'); const plafondEur = option('--plafond-eur'); const avecAcceptees = args.includes('--avec-acceptees');
 const tous = args.includes('--tous-fournisseurs'); const part = option('--part'); const sauf = options('--sauf'); const bonsSeulement = args.includes('--bons-seulement');
-const { mode, erreur } = modeDemande({ tous, essai: args.includes('--essai'), pourDeBon: args.includes('--pour-de-bon'), confirmer, apresEssai, plafondEur });
+const reemploi = args.includes('--reprendre'); const source = reemploi ? '--reprendre' : '--apres-essai';
+const { mode, erreur } = modeDemande({ tous, reprendre: option('--reprendre'), essai: args.includes('--essai'), pourDeBon: args.includes('--pour-de-bon'), confirmer, apresEssai, plafondEur });
 if (erreur) arret(erreur);
 if (!projet || !/^[a-z][a-z0-9-]{4,29}$/.test(projet)) arret('Donne --projet <projet Google de l\'espace>.');
 if (!espaceArg) arret('Donne --espace <identifiant de l\'espace>.');
@@ -58,6 +62,7 @@ if (!Number.isInteger(port) || port < 1024 || port > 65535) arret('Donne --port 
 if (!tous && (part !== undefined || sauf.length)) arret('--part et --sauf ne servent qu\'avec --tous-fournisseurs.');
 if (tous && avecAcceptees) arret('--avec-acceptees ne sert pas avec --tous-fournisseurs : toutes les factures non rejetées en font partie.');
 if (bonsSeulement && (!tous || !fichierIds)) arret('--bons-seulement demande --tous-fournisseurs et --ids <fichier>.');
+if (reemploi && !fichierIds) arret('--reprendre demande --ids <fichier>.');
 if (partDe([], part) === null) arret('--part : par exemple 1/4 (de 1/1 à 9/9).');
 if (sauf.length && mode === 'pour_de_bon') arret('--sauf ne sert qu\'à compter ou à essayer.');
 if (!fichierIds && !tous) arret('Donne --ids <fichier, un identifiant de facture par ligne>.');
@@ -68,9 +73,10 @@ if (rapportAbsolu === RACINE || rapportAbsolu.startsWith(`${RACINE}${path.sep}`)
 if (fs.existsSync(rapportAbsolu)) arret('Ce fichier de rapport existe déjà : choisis un autre nom (un rapport d\'essai ne s\'écrase pas).');
 const dossierLectures = (rapport) => `${path.resolve(rapport)}.lectures`;
 if (mode === 'essai' && fs.existsSync(dossierLectures(rapportAbsolu))) arret('Le dossier des lectures de ce rapport existe déjà : choisis un autre nom de rapport.');
-const essais = mode === 'pour_de_bon' ? options('--apres-essai').map((f) => fs.readFileSync(f, 'utf8')) : [];
+const reprend = mode === 'pour_de_bon' || reemploi;
+const essais = reprend ? options(source).map((f) => fs.readFileSync(f, 'utf8')) : [];
 if (essais.length > 1 && !tous) arret('--apres-essai : un seul rapport (plusieurs seulement avec --tous-fournisseurs).');
-const empreintes = mode === 'pour_de_bon' ? new Map(essais.flatMap((t) => [...empreintesEssai(t)])) : null;
+const empreintes = reprend ? new Map(essais.flatMap((t) => [...empreintesEssai(t)])) : null;
 const lotMax = tous ? LOT_TOUS_MAX : LOT_SCANS_MAX;
 const tropDe = (n) => arret(`${n} factures : ${lotMax} au plus par lancement. Rien n'a été lu.`);
 let ids = null;   // null : à choisir dans la base, plus bas (tous les fournisseurs, sans --ids)
@@ -85,7 +91,7 @@ if (fichierIds) {
 const dejaVues = new Set(sauf.flatMap((f) => { const v = dejaVuesEssai(fs.readFileSync(f, 'utf8')); if (!v.length) arret(`--sauf : ${f} n'est pas un rapport d'essai, ou il est vide.`); return v; }));
 const choisir = (liste) => partDe(liste, part).filter((id) => !dejaVues.has(id.toLowerCase()));
 if (ids) { ids = choisir(ids); if (ids.length > lotMax) tropDe(ids.length); }
-if (mode === 'pour_de_bon' && !essaiCouvreScans(empreintes, ids)) arret(PHRASE_SANS_ESSAI_SCANS);
+if (reprend && !essaiCouvreScans(empreintes, ids)) arret(PHRASE_SANS_ESSAI_SCANS);
 
 const lireSecret = creerLecteurSecrets({ projet });
 let config;
@@ -110,7 +116,7 @@ if (!ids) {
 const rangerLecture = (id, lecture) => { const d = dossierLectures(rapportAbsolu); fs.mkdirSync(d, { recursive: true, mode: 0o700 }); fs.writeFileSync(path.join(d, `${id.toLowerCase()}.json`), JSON.stringify(lecture), { mode: 0o600, flag: 'wx' }); };
 const lireLecture = (id) => {
   const i = essais.findLastIndex((t) => empreintesEssai(t).has(id.toLowerCase()));
-  const f = i < 0 ? null : path.join(dossierLectures(options('--apres-essai')[i]), `${id.toLowerCase()}.json`);
+  const f = i < 0 ? null : path.join(dossierLectures(options(source)[i]), `${id.toLowerCase()}.json`);
   if (!f || !fs.existsSync(f)) return null;
   try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; }
 };
@@ -118,7 +124,7 @@ let commence = false;   // le premier jet refuse d'écraser un fichier ; les sui
 const ecrireRapport = (r) => { fs.writeFileSync(rapportAbsolu, texteRapportScans(r, { versionRegles: version }), { mode: 0o600, flag: commence ? 'w' : 'wx' }); commence = true; };
 
 const rapport = await relireScansLot({
-  ids, mode, empreintes, avecAcceptees, tous, rangerLecture, lireLecture, auFil: ecrireRapport,
+  ids, mode, empreintes, avecAcceptees, tous, reemploi, rangerLecture, lireLecture, auFil: ecrireRapport,
   plafondEur: plafondEur === undefined ? plafondMaxScans(tous) : Number(plafondEur),
   journal: (ligne) => console.log(ligne),
   installee: () => relectureCodeInstallee(acces, config, ROUTINE_PAR_DEFAUT),
@@ -128,7 +134,7 @@ const rapport = await relireScansLot({
   clientPour: async () => { const cle = String((await lireSecret(nomSecretLecture(config.espace))) ?? '').trim(); return cle ? creerClientIA({ cle }) : null; },
   relire: ({ factureId, client, identite, empreinteAttendue, lectureEssai }) => relireParCode({ lireFacture, acces, robot: ROBOT_SCANS, routine: ROUTINE_PAR_DEFAUT, config, factureId, qui, parOu: 'lot', stockage, espace: identite,
     versionRegles: version, ecrire: mode === 'pour_de_bon', lot,
-    ia: iaPourScan({ mode, client, modele: MODELE_LECTURE_FACTURES, modeleSecours: MODELE_SECOURS_FACTURES, delais: DELAIS_IA_ROUTINE, avecAcceptees, tousFournisseurs: tous, bonsSeulement, empreinteAttendue, lectureEssai }) }),
+    ia: iaPourScan({ mode, client, modele: MODELE_LECTURE_FACTURES, modeleSecours: MODELE_SECOURS_FACTURES, delais: DELAIS_IA_ROUTINE, avecAcceptees, tousFournisseurs: tous, bonsSeulement, reemploi, empreinteAttendue, lectureEssai }) }),
 });
 ecrireRapport(rapport);
 console.log(`Rapport écrit : ${rapportAbsolu}`);

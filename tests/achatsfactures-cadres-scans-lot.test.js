@@ -48,7 +48,7 @@ function monde({ erreurCout = null, couts = [] } = {}) {
       if (sql === SQL_ESSAI_ECRAN) { assert.deepEqual([cx.role, cx.lectureSeule], ['porte', true]); return { rows: e.essaiEcran ?? [] }; }
       if (sql === SQL_DEPENSE_CADRES) return { rows: [{ total: e.couts.reduce((t, c) => t + (c.cout ?? v[0]), 0) }] };
       const r = await base(sql, v);
-      return sql === SQL_LIGNES_POUR_REPERES ? { rows: r.rows.map((l) => ({ ...l, reference_fournisseur: `REF-${l.position}`, montant_ht: MONTANTS[l.position - 1] ?? 10 * l.position })) } : r;
+      return sql === SQL_LIGNES_POUR_REPERES ? { rows: r.rows.map((l) => ({ ...l, reference_fournisseur: `REF-${l.position}`, montant_ht: MONTANTS[l.position - 1] ?? 10 * l.position, ...e.lignesPlus?.[l.position] })) } : r;
     };
     return cx;
   };
@@ -181,6 +181,17 @@ describe('une facture', () => {
     assert.deepEqual(await lancer({ lire: async () => { throw new Error('ocr'); } }), {}, 'sans OCR : écartés');
     assert.deepEqual(await lancer({ ia: false, lire: async () => assert.fail('pas d\'OCR') }), { date: 0.61, total_ttc: 0.6 });
     assert.deepEqual([client.vus.length, e.couts.length], [0, 0]);
+  });
+  test('CS-6 quinquies un essai payé avant le contrôle du sous-total : sa ligne va sur la rangée de la quantité et du prix, rien n\'est repayé', async () => {
+    const e = monde(); const client = fauxClient(); const id = e.ajouterFacture();
+    Object.assign(e.factures.get(id).extraction, { montant_ttc: 1080 });
+    e.lignesPlus = { 2: { quantite: 12, prix_unitaire: 25 } };
+    const m = (t, x, y) => ({ t, cadre: { x, y, l: 0.1, h: 0.015 } });
+    const lireOCR = async () => [[[m('REF-2', 0.05, 0.25), m('12,00', 0.4, 0.25), m('25,00', 0.6, 0.25)], [m('12,00', 0.4, 0.3), m('300,00', 0.8, 0.3)], [m('REF-1', 0.05, 0.5), m('600,00', 0.8, 0.5)]]];
+    const { empreinte } = await une(e, id, { mode: 'essai', lireOCR: OCR_COMPLET });
+    const cadres = [cadre('ligne', 1, { y: 0.5 }), cadre('ligne', 2, { y: 0.3 }), cadre('total_ttc', 1, { x: 0.6, y: 0.8, largeur: 0.25, hauteur: 0.015 })];
+    await une(e, id, { client, essai: { empreinte, ia: true, cadres }, lireOCR });
+    assert.deepEqual([places(e, id), client.vus.length, e.couts.length], [[[1, 0.5], [2, 0.25]], 0, 0]);
   });
   // Un scan avec un numéro de client (lu par erreur) et le vrai numéro de la facture, plus un total.
   const ENTETE = [[{ t: 'Code client', cadre: { x: 0.1, y: 0.05, l: 0.1, h: 0.015 } }, { t: 'CL778899', cadre: { x: 0.3, y: 0.05, l: 0.1, h: 0.015 } }], [{ t: 'Facture', cadre: { x: 0.1, y: 0.1, l: 0.1, h: 0.015 } }, { t: 'FA20310042', cadre: { x: 0.3, y: 0.1, l: 0.1, h: 0.015 } }]];
