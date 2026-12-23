@@ -351,9 +351,11 @@ create temp table avant162 as select pg_temp.forme() as f, pg_temp.rangees() as 
 \ir ../migrations/146_carnets_reprise_par_espace.sql
 \ir ../migrations/156_negociation_porte.sql
 \ir ../migrations/161_negocier_facture_non_rejetee.sql
+\ir ../migrations/163_proposition_negociation.sql
 select pg_temp.entrer('espace-a', 'migration');
 select pg_temp.egal(pg_temp.forme(), (select f from avant162), '4B-8 : 162 rejouée, puis 137 et sa suite : rien ne change, les colonnes restent');
 select pg_temp.egal(pg_temp.rangees(), (select r from avant162), '4B-8 : aucune ligne touchée');
+\ir ../scripts/163-revenir.sql   -- 163 appelle les fonctions de 162 : son retour arrière d'abord
 \ir ../scripts/162-revenir.sql
 \ir ../scripts/162-revenir.sql
 select pg_temp.entrer('espace-a', 'migration');
@@ -396,6 +398,7 @@ select pg_temp.egal(pg_temp.forme(), (select f from sans137), '4B-8 : base sans 
 \ir ../migrations/156_negociation_porte.sql
 \ir ../migrations/161_negocier_facture_non_rejetee.sql
 \ir ../migrations/162_copie_message_enjeu_an.sql
+\ir ../migrations/163_proposition_negociation.sql
 select pg_temp.entrer('espace-a', 'migration');
 select pg_temp.egal(pg_temp.forme(), (select f from avant162), '4B-8 : réinstallée, comme avant');
 select pg_temp.egal(pg_temp.rangees(), (select r from avant162), '4B-8 : les copies sont toujours là');

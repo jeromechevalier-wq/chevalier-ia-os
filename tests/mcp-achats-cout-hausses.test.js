@@ -348,7 +348,7 @@ describe('les garde-fous et la liste des outils', () => {
       assert.doesNotMatch(o.description, /undefined|\$\{/, o.nom);
     }
     assert.match(decider_hausse_achat.description, /ne choisis jamais la date ni le prix seul/);
-    assert.match(decider_hausse_achat.description, /négociation déjà terminée, la nouvelle ligne la REMPLACE/);
+    assert.match(decider_hausse_achat.description, /négociation déjà terminée, une NOUVELLE est créée \(l'ancienne reste dans l'historique, avec son résultat\)[^.]+préviens la personne et obtiens son accord AVANT/);
     assert.match(regler_reference_negociation_achat.description, /obtiens son accord/);
     const s = z.strictObject(regler_reference_negociation_achat.schema);
     assert.equal(s.safeParse({ decisionId: D1, dateReference: '2026-06-12' }).success, true);
