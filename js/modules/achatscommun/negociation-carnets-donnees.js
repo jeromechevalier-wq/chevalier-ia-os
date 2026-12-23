@@ -1,18 +1,21 @@
 // Code partagé des modules Achats (machine à calculer les hausses, étape 4) : LIRE les carnets du coût des hausses pour l'écran de négociation d'UN fournisseur. Lecture seule, colonnes nommées,
-// jamais au rendu. Rien n'est calculé ici : montants, prix et enjeux viennent de la base (migrations 137 et 162).
+// jamais au rendu. Rien n'est calculé ici : montants, prix et enjeux viennent de la base (migrations 137, 162 et 170).
 // Une lecture ne casse jamais l'écran : `lecture` vaut 'ok', 'absente' (base sans la migration 137) ou 'panne' (l'écran dit « – ⓘ » et propose « Réessayer »).
 import { vueAbsente } from './negociations-donnees.js';
 import { jourParis } from './qui-quand.js';
 
 export const VUE_CARNETS_NEGOCIATIONS = 'v_carnets_negociations';
 export const VUE_CARNETS_ANNUELS = 'v_carnets_hausses';
+/** 170 : l'enjeu par an de chaque hausse, depuis le prix d'avant la hausse (plus depuis le 1er janvier), et de quoi l'expliquer. */
+export const VUE_ENJEUX_HAUSSES = 'v_enjeux_hausses';
+export const COLONNES_ENJEUX = Object.freeze(['article_fournisseur_id', 'etat', 'unite_normalisee', 'origine_avant', 'prix_avant', 'date_avant', 'facture_avant_numero', 'nb_factures_avant', 'prix_actuel', 'date_actuel',
+  'quantite_12_mois', 'enjeu_an']);
 export const TABLE_LIGNES_CARNETS = 'carnets_hausses_lignes';
 export const COLONNES_NEGOCIATIONS_137 = Object.freeze(['decision_id', 'article_fournisseur_id', 'fournisseur_id', 'carnet_id', 'etat', 'date_reference', 'date_arret', 'unite_normalisee', 'prix_reference',
   'origine_reference', 'reference_facture_id', 'reference_date', 'total_euros', 'dernier_prix', 'pourcentage', 'nb_achats', 'nb_hors_unite', 'facture_id', 'facture_reliee_par']);
 /** Ajoutées par la migration 162 : la dernière copie du message, la quantité et l'enjeu sur 12 mois. */
 export const COLONNES_NEGOCIATIONS_162 = Object.freeze(['copie_le', 'copie_total_euros', 'quantite_12_mois', 'enjeu_an']);
 export const COLONNES_ANNUELS_137 = Object.freeze(['article_fournisseur_id', 'etat', 'date_depart', 'unite_normalisee', 'prix_reference', 'reference_date', 'total_euros', 'pourcentage', 'nb_hors_unite']);
-export const COLONNES_ANNUELS_162 = Object.freeze(['quantite_12_mois', 'enjeu_an']);
 export const COLONNES_LIGNES_CARNETS = Object.freeze(['carnet_id', 'ligne_id', 'facture_id', 'date_achat', 'facture_arrivee_le', 'quantite', 'prix_paye', 'unite_normalisee', 'compte', 'raison', 'ecart_unitaire',
   'montant', 'archive_le']);
 /** Nombre d'identifiants par lecture : l'adresse de la requête reste courte. */
@@ -58,12 +61,20 @@ export async function lireCarnetsNegociations(fournisseurId, client) {
   } catch (e) { return vide(echec(e, 'carnets')); }
 }
 
-/** Les carnets de l'année des articles « à décider » : { lecture, complet, depuis (AAAA-01-01, jour de Paris), parArticle (Map article → ligne de la vue) }. */
+/** L'enjeu par an des hausses à décider (170) : { lecture, parArticle (Map article → ligne de la vue) }. Une panne ici n'efface pas le coût depuis le 1er janvier. */
+async function lireEnjeux(articles, client) {
+  try {
+    const lignes = await parPaquets(articles, (ids) => client.lire(VUE_ENJEUX_HAUSSES, { colonnes: [...COLONNES_ENJEUX], filtres: [['article_fournisseur_id', 'in', ids]], tri: ['article_fournisseur_id'] }));
+    return { lecture: 'ok', parArticle: new Map(lignes.map((l) => [String(l.article_fournisseur_id), l])) };
+  } catch (e) { return { lecture: echec(e, 'enjeux des hausses'), parArticle: new Map() }; }
+}
+
+/** Les carnets de l'année des articles « à décider » : { lecture, depuis (AAAA-01-01, jour de Paris), parArticle (Map article → ligne de la vue), enjeux (`lireEnjeux`) }. */
 export async function lireCarnetsAnnuels(articles, client, maintenant = new Date()) {
   const depuis = `${jourParis(maintenant.toISOString()).slice(0, 4)}-01-01`;
+  const enjeux = lireEnjeux(articles, client); // en même temps ; ne lève jamais
   try {
-    const { lignes, complet } = await avecOuSans162((colonnes) => parPaquets(articles, (ids) => client.lire(VUE_CARNETS_ANNUELS, { colonnes, filtres: [['article_fournisseur_id', 'in', ids], ['sorte', 'eq', 'annuel'], ['date_depart', 'eq', depuis]], tri: ['article_fournisseur_id'] })),
-      COLONNES_ANNUELS_137, COLONNES_ANNUELS_162);
-    return { lecture: 'ok', complet, depuis, parArticle: new Map(lignes.map((l) => [String(l.article_fournisseur_id), l])) };
-  } catch (e) { return { lecture: echec(e, 'coûts des hausses'), complet: false, depuis, parArticle: new Map() }; }
+    const lignes = await parPaquets(articles, (ids) => client.lire(VUE_CARNETS_ANNUELS, { colonnes: [...COLONNES_ANNUELS_137], filtres: [['article_fournisseur_id', 'in', ids], ['sorte', 'eq', 'annuel'], ['date_depart', 'eq', depuis]], tri: ['article_fournisseur_id'] }));
+    return { lecture: 'ok', depuis, parArticle: new Map(lignes.map((l) => [String(l.article_fournisseur_id), l])), enjeux: await enjeux };
+  } catch (e) { return { lecture: echec(e, 'coûts des hausses'), depuis, parArticle: new Map(), enjeux: await enjeux }; }
 }

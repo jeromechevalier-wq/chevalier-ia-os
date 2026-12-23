@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import * as outils from '../functions/src/mcp/outils/achats.js';
 import { COLONNES_HAUSSES, COLONNES_HAUSSES_CARTES, COLONNES_NEGOCIATIONS, COLONNES_DISCUSSIONS, lecteurAssistant } from '../functions/src/base/assistant-achats.js';
-import { COLONNES_CARNETS, COLONNES_CARNETS_FOURNISSEURS, COLONNES_CARNETS_MOIS, COLONNES_CARNETS_NEGOCIATIONS, AIDE_SANS_CARNET, RAISON_RELECTURE } from '../functions/src/base/cout-hausses-assistant.js';
+import { carnetNegociation, COLONNES_CARNETS, COLONNES_CARNETS_FOURNISSEURS, COLONNES_CARNETS_MOIS, COLONNES_CARNETS_NEGOCIATIONS, AIDE_SANS_CARNET, RAISON_RELECTURE } from '../functions/src/base/cout-hausses-assistant.js';
 import { REFUS_NEGOCIATION, MESSAGE_NEGOCIATION_PAS_INSTALLEE } from '../functions/src/base/achats-base.js';
 import { MOTS_COUT_HAUSSES, raisonCarnet, raisonNonComptes, raisonFournisseur, dateCourte } from '../js/modules/achatscommun/cout-hausses-mots.js';
 import * as copieServeur from '../functions/partage/achats-cout-hausses-mots.js';
@@ -43,9 +43,9 @@ const carnetNeg = (x = {}) => ({ decision_id: D1, carnet_id: C1, etat: 'calcule'
   total_euros: '81', pourcentage: '3.22', nb_achats: 2, nb_hors_unite: 0, facture_id: F1, facture_reliee_par: 'personne', ...x });
 
 /** Une base d'essai : `carnets: false` = sans 137 ; `porte: false` = sans 156 ; `actions` : { fonction: valeur rendue | (valeurs) => valeur (ou lève) }. */
-function base({ donnees = {}, carnets = true, porte = true, actions = {}, panne = null } = {}) {
+function base({ donnees = {}, enPlus = {}, carnets = true, porte = true, actions = {}, panne = null } = {}) {
   const d = { ...donneesDeBase(), articles_fournisseur: [{ id: A1, designation: 'Tuile plate', reference: 'TP', unite: 'u', fournisseur_id: FO1 }, { id: A2, designation: 'Vis', reference: 'V5', unite: 'boîte', fournisseur_id: FO1 }], ...donnees };
-  return fausseBase({ donnees: d, colonnesEnPlus: { ...COLONNES, ...(carnets ? CARNETS_137 : {}) }, fonctions: porte ? [...FONCTIONS, ...FONCTIONS_156] : FONCTIONS,
+  return fausseBase({ donnees: d, colonnesEnPlus: { ...COLONNES, ...(carnets ? CARNETS_137 : {}), ...enPlus }, fonctions: porte ? [...FONCTIONS, ...FONCTIONS_156] : FONCTIONS,
     panne: (sql, valeurs) => {
       const r = panne?.(sql, valeurs);
       if (r) return r;
@@ -93,6 +93,38 @@ describe('le fichier de mots (cout-hausses-mots.js)', () => {
       for (const mot of Object.values(MOTS_COUT_HAUSSES)) assert.ok(!texte.includes(mot), `${f} recopie « ${mot} »`);
     }
     assert.match(lire('functions/src/base/cout-hausses-assistant.js'), /partage\/achats-cout-hausses-mots\.js/);
+  });
+});
+
+describe('170 l’enjeu par an, depuis le prix d’avant la hausse, avec son explication', () => {
+  const VUE = { v_enjeux_hausses: ['article_fournisseur_id', 'etat', 'unite_normalisee', 'origine_avant', 'prix_avant', 'date_avant', 'facture_avant_numero', 'nb_factures_avant', 'prix_actuel', 'date_actuel', 'quantite_12_mois', 'enjeu_an'] };
+  const enjeu = (x = {}) => ({ article_fournisseur_id: A1, etat: 'hausse', unite_normalisee: 'palette', origine_avant: 'achat', prix_avant: '100', date_avant: '2025-11-03', facture_avant_numero: 'FA-12', nb_factures_avant: 1, prix_actuel: '102',
+    date_actuel: '2026-11-23', quantite_12_mois: '150', enjeu_an: '300', ...x });
+  const de = async (x = {}, options = {}) => { const b = base({ donnees: { v_hausses_etat: [hausse(A1), hausse(A2)], v_carnets_hausses: [carnet()], v_enjeux_hausses: [enjeu(x)] }, enPlus: VUE, ...options });
+    return { b, r: await lister_hausses_achat.executer(contexte(service({ base: b }).s, {})) }; };
+  const ns = (t) => t.replace(/\s/g, ' ');
+  test('le montant, le calcul en toutes lettres avec la facture d’avant ; une seule lecture ; un article sans ligne : null et sa raison', async () => {
+    const { b, r } = await de();
+    const h = r.hausses.find((y) => y.articleFournisseurId === A1), h2 = r.hausses.find((y) => y.articleFournisseurId === A2);
+    assert.equal(h.enjeuAn, 300);
+    assert.match(ns(h.explicationEnjeuAn), /^Avant la hausse : 100,00 € \/ palette \(facture FA-12 du 03\/11\/25\)\. .*2,00 € × 150 = 300,00 € de plus par an/);
+    assert.deepEqual([h2.enjeuAn, typeof h2.raisonEnjeuAn], [null, 'string']);
+    assert.equal(b.journal.filter((j) => j.sql.includes('"v_enjeux_hausses"')).length, 1);
+    assert.equal(h.coutHausses.length, 1, 'le coût depuis le 1er janvier reste, à part');
+  });
+  test('base sans 170, panne, quantité inconnue : null et une raison, le reste de la réponse est là', async () => {
+    for (const [options, x, motif] of [[{ enPlus: {} }, {}, /pas encore installé/], [{ panne: delai('v_enjeux_hausses') }, {}, /pas pu être lu/], [{}, { etat: 'sans_quantite', quantite_12_mois: null, enjeu_an: null }, /Aucun achat depuis 12 mois/]]) {
+      const h = (await de(x, options)).r.hausses.find((y) => y.articleFournisseurId === A1);
+      assert.equal(h.enjeuAn, null);
+      assert.match(h.raisonEnjeuAn, motif);
+      assert.equal(h.prixDernier, 104);
+    }
+  });
+  test('une négociation : son enjeu part de SON prix de référence ; terminée (valeurs vides) ou base sans 162 : pas d’enjeu', () => {
+    const c = carnetNegociation(carnetNeg({ prix_reference: '100', dernier_prix: '104', quantite_12_mois: '165', enjeu_an: '660' }));
+    assert.equal(c.enjeuAn, 660);
+    assert.match(ns(c.explicationEnjeuAn), /^Prix de référence : 100,00 €.*\(achat du 05\/05\/26\).*4,00 € × 165 = 660,00 €/);
+    for (const x of [{ enjeu_an: null }, {}]) assert.ok(!Object.hasOwn(carnetNegociation(carnetNeg(x)), 'enjeuAn'));
   });
 });
 

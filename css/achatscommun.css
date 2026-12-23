@@ -378,6 +378,10 @@ a.ct-lien { display: inline; }
 .nf-tableau th { text-align: start; font-size: var(--fs-petit); color: var(--texte2); font-weight: var(--poids-moyen); padding: var(--esp-2) var(--esp-3); border-bottom: 1px solid var(--bordure); }
 .nf-tableau td { padding: var(--esp-3); border-bottom: 1px solid var(--bordure); vertical-align: middle; }
 .nf-tableau .nf-col-perdu { text-align: end; font-variant-numeric: tabular-nums; }
+.nf-calcul-enjeu { display: block; }
+.nf-calcul-enjeu > summary { cursor: pointer; list-style: none; white-space: nowrap; text-decoration: underline dotted; text-underline-offset: 3px; }
+.nf-calcul-enjeu > summary::-webkit-details-marker { display: none; }
+.nf-calcul-enjeu > p { max-inline-size: 22rem; margin: var(--esp-1) 0 0 auto; text-align: start; color: var(--texte); }
 .nf-col-actions { white-space: nowrap; text-align: end; }
 .nf-col-nom .nf-nom { display: block; }
 .nf-tiroirs { flex-direction: row; flex-wrap: wrap; align-items: flex-start; }

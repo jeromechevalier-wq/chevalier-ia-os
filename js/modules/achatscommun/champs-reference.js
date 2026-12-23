@@ -1,7 +1,7 @@
 // Code partagé des modules Achats (machine à calculer les hausses, étape 3) : les deux cases « Date de référence » et « Prix de référence », leurs aides, la facture proposée et les deux
 // montants (dessins MH3 validés le 22/12/2026). Dans la fenêtre « Ouvrir la négociation » aujourd'hui, sous chaque article de l'écran de négociation ensuite : ce fichier ne dessine AUCUN bouton
 // et n'écrit rien. `suggerer(corps)` (lecture seule) est donné par la page ; `surEtat(etat)` est rappelé à chaque changement (pour allumer ou éteindre le bouton de l'appelant).
-// Quitter une case (ou Entrée) lance la proposition ; taper l'éteint tout de suite. Les euros viennent de la base : rien n'est calculé ici, sauf l'écart par unité redit dans la bulle.
+// Quitter une case (ou Entrée) lance la proposition ; taper l'éteint tout de suite. Les euros viennent de la base : rien n'est calculé ici, sauf l'écart par unité redit dans la bulle (enjeu-mots.js).
 import { h, remplir, iconeInfo, valeurManquante } from '../../os/ui.js';
 import { feuilleCommune } from './feuille-commune.js';
 import { formater, nombre } from './formats-prix.js';
@@ -9,6 +9,7 @@ import { francais, numeroFacture } from './a-negocier.js';
 import { libelleUniteAchat } from './unite-achat.js';
 import { MOTS_COUT_HAUSSES, raisonCarnet } from './cout-hausses-mots.js';
 import { jourCourt } from './jour-court.js';
+import { FORMULE_ENJEU, PHRASE_ESTIMATION, expliquerEnjeu, precisionReference } from './enjeu-mots.js';
 import { creerEtatReference, poserDate, poserPrix, noterFrappe, lancerDemande, corpsProposition, demanderPrixDeLaBase, recevoirProposition, recevoirRefus, convenuDe, ecarterConvenu } from './reference-negociation.js';
 
 export const TEXTES_CHAMPS = Object.freeze({
@@ -23,14 +24,9 @@ const uniteDe = (u) => { const mot = libelleUniteAchat(u); return mot === 'unit�
 const prixUnite = (v, unite, format = 'prix') => `${formater(v, format)}${uniteDe(unite) ? ` / ${uniteDe(unite)}` : ' l’unité'}`;
 const prixOuManque = (v, unite) => (nombre(v) === null ? valeurManquante('Prix de la facture non lu.', 'Prix de la facture') : prixUnite(nombre(v), unite));
 
-/** La bulle de l'enjeu : « 4,00 € de hausse × 160 unités achetées sur 12 mois. Pour toi seulement. » */
-export function bulleEnjeu({ enjeu, quantite, unite }) {
-  const q = nombre(quantite), e = nombre(enjeu);
-  if (e === null || q === null || !(q > 0)) return 'Estimation sur les achats des 12 derniers mois. Pour toi seulement.';
-  const mot = uniteDe(unite);
-  const combien = mot ? `${formater(q, 'decimal2')} ${mot} sur 12 mois` : `${formater(q, 'decimal2')} ${q >= 2 ? 'unités achetées' : 'unité achetée'} sur 12 mois`;
-  return `${formater(e / q, 'prix')} de hausse × ${combien}. Pour toi seulement.`;
-}
+/** La bulle de l'enjeu dans cette fenêtre : le prix de référence, le prix d'aujourd'hui, la quantité et la multiplication (enjeu-mots.js, les mêmes mots que l'écran de négociation). */
+const bulleProposition = (p, enjeu) => (expliquerEnjeu({ prixAvant: p.prix_reference, quantite: p.quantite_12_mois, enjeu, unite: p.unite, nomAvant: 'Prix de référence',
+  precisionAvant: precisionReference({ origine: p.origine_reference, date: p.reference_date }) })?.lignes ?? [`Ce que la hausse coûte par an : ${FORMULE_ENJEU}.`, PHRASE_ESTIMATION]).join('\n');
 
 let compteur = 0;
 /** Rend { racine, etat }. `proposition` : la première réponse de la base, déjà lue par l'appelant ; `prixConvenu` : { prix, le }, ou null. */
@@ -110,7 +106,7 @@ export function champsReference({ articleId, proposition, prixConvenu = null, su
         : ligne('avoir-demande', TEXTES_CHAMPS.avoir, ...(total === null || sansPrix ? [valeurManquante(raison || TEXTES_CHAMPS.avoirInconnu, TEXTES_CHAMPS.avoir)]
           : [h('strong', {}, `${formater(total, 'euros2')} HT`), ' ', raison ? iconeInfo(raison, TEXTES_CHAMPS.avoir) : null])),
       ligne('enjeu-an', TEXTES_CHAMPS.enjeu, ...(enjeu === null || sansPrix ? [valeurManquante(sansPrix ? raison : TEXTES_CHAMPS.enjeuInconnu, TEXTES_CHAMPS.enjeu)]
-        : [h('strong', {}, enjeu === 0 ? formater(0, 'euros0') : Math.abs(enjeu) < 1 ? 'moins de 1 €' : `≈ ${formater(enjeu, 'euros0')}`), ' ', iconeInfo(bulleEnjeu({ enjeu, quantite: p.quantite_12_mois, unite: p.unite }), TEXTES_CHAMPS.enjeu)])));
+        : [h('strong', {}, enjeu === 0 ? formater(0, 'euros0') : Math.abs(enjeu) < 1 ? 'moins de 1 €' : `≈ ${formater(enjeu, 'euros0')}`), ' ', iconeInfo(bulleProposition(p, enjeu), TEXTES_CHAMPS.enjeu, { garderLignes: true })])));
   }
 
   function dessiner() {

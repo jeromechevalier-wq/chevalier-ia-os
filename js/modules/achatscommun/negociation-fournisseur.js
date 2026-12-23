@@ -24,7 +24,6 @@ export const TEXTES = Object.freeze({
   titreCadre: 'Négociations chez ce fournisseur',
   aideCadre: 'Les articles de ce fournisseur que tu négocies, et ceux dont la hausse reste à décider. Les montants sont les mêmes que dans Prix en hausse et Négociations.',
   videANegocier: 'Aucun article en négociation chez ce fournisseur.',
-  bulleHausse: 'Ce que les hausses de prix coûtent en plus par an : (prix d’aujourd’hui − prix du début de la période) × ce que tu achètes en un an.',
   introSurcout: 'Ce que tu paies en trop par rapport au fournisseur le moins cher. Ce n’est pas la hausse.',
   rienAComparerTous: 'Rien à comparer : aucun de ces articles n’est rapproché d’un article d’un autre fournisseur.',
   rienAComparerArticle: 'Rien à comparer : cet article n’est rapproché d’aucun article d’un autre fournisseur. Le surcoût sur un an ne peut donc pas se calculer.',

@@ -9,13 +9,14 @@ import { lireTout, lireParLots, TAILLE_LOT, STATUTS_EN_COURS } from './statuts-f
 import { VUE_NEGOCIATIONS, vueAbsente } from './negociations-donnees.js';
 import { VUE_HAUSSES, VUE_HAUSSES_PASSAGE } from './hausses-etat-lecture.js';
 import { sansContactsAnnules } from './negociations.js';
+import { PHRASE_ESTIMATION, expliquerEnjeu } from './enjeu-mots.js';
 
 export const LIBELLE_HAUSSE = 'Hausse sur un an';
 export const RAISON_SANS_NEGOCIATION_ARTICLE = 'Aucune hausse à décider ni négociation sur cet article';
 export const RAISON_SANS_NEGOCIATION_FOURNISSEUR = 'Aucune hausse à décider ni négociation chez ce fournisseur';
 const jourParis = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris' }).format(new Date());
 
-export const BULLE_MONTANT = 'Ce que la hausse coûte en plus par an.';
+export const BULLE_MONTANT = 'Ce que la hausse coûte en plus par an : (prix d’aujourd’hui − prix d’avant la hausse) × ce que tu achètes en un an.';
 export const RAISONS_MONTANT = Object.freeze({
   avant: 'Pas de prix d’avant sur la période',
   apres: 'Pas de prix récent sur la période',
@@ -62,7 +63,7 @@ export function quantiteAn(id, nego, details) {
   return q > 0 ? { q } : { raison: RAISONS_MONTANT.quantiteNulle };
 }
 
-/** { montant } (jamais négatif) ou { raison } pour un article d'une colonne. `details` : le résultat de lireDetailsKanban. */
+/** { montant (jamais négatif), calcul (de quoi l'expliquer) } ou { raison } pour un article d'une colonne. `details` : le résultat de lireDetailsKanban. */
 export function montantArticle(statut, id, details) {
   if (!details || details.avantsLus === false) return { raison: RAISONS_MONTANT.nonLu };
   const prix = details.prix.get(id);
@@ -80,7 +81,8 @@ export function montantArticle(statut, id, details) {
   if (apres === null) return { raison: RAISONS_MONTANT.apres };
   const quantite = quantiteAn(id, nego, details);
   if (quantite.raison) return quantite;
-  return { montant: Math.max(0, apres - avant) * quantite.q };
+  const montant = Math.max(0, apres - avant) * quantite.q;
+  return { montant, calcul: { prixAvant: avant, prixActuel: apres, quantite: quantite.q, enjeu: montant, dateAvant: prix.date_avant ?? null, obtenu: statut === 'termine' && nego?.resultat === 'obtenu' } };
 }
 
 /**
@@ -136,6 +138,7 @@ export function sommeHausse(articles, details) {
     total: calcules.length ? calcules.reduce((n, m) => n + m.montant, 0) : null,
     sansCalcul: montants.length - calcules.length,
     raisons: [...new Set(montants.filter((m) => m.raison).map((m) => m.raison))],
+    calcul: montants.length === 1 ? montants[0].calcul ?? null : null, // un seul article : ses vrais chiffres dans la bulle
   };
 }
 const aucune = (raison) => ({ total: null, sansCalcul: 0, raisons: [raison] });
@@ -153,7 +156,13 @@ export const hausseArticle = (statut, id, details) => (statut ? sommeHausse([{ s
 /** « ≈ 100 € » (« 0 € » sans le « ≈ »), le même partout. */
 export const texteHausse = (total) => { const n = Math.round(total); return `${n ? '≈ ' : ''}${formater(n, 'euros0')}`; };
 export const raisonHausse = (x) => `${x.raisons.join(' ; ')}.`;
-export const bulleHausse = (x) => (x.sansCalcul ? `${BULLE_MONTANT} ${x.sansCalcul} article${x.sansCalcul > 1 ? 's' : ''} sans calcul : ${x.raisons.join(' ; ')}.` : BULLE_MONTANT);
+export function bulleHausse(x) {
+  const c = x.calcul;
+  const le = c ? formater(c.dateAvant, 'date') : '';
+  const explication = c ? expliquerEnjeu({ ...c, nomActuel: c.obtenu ? 'Prix obtenu' : 'Aujourd’hui', precisionAvant: le ? `achat du ${le}` : null, rythme: 'par an' }) : null;
+  if (explication) return explication.lignes.join('\n');
+  return x.sansCalcul ? `${BULLE_MONTANT} ${x.sansCalcul} article${x.sansCalcul > 1 ? 's' : ''} sans calcul : ${x.raisons.join(' ; ')}.` : `${BULLE_MONTANT} ${PHRASE_ESTIMATION}`;
+}
 
 /** Le contenu d'une case : le montant (et le nombre d'articles sans calcul), ou « – ⓘ » avec la raison de la carte. */
 export function celluleHausse(x) {

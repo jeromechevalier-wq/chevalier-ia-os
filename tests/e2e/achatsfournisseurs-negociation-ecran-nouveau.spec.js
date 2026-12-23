@@ -163,7 +163,7 @@ test('NG-7 « À décider » : les 11 hausses dans UN tableau, triées par enjeu
   expect(perdus).toEqual([600, 400, 300, 200, 100, 45, 40, 40, 35, 30, 30]);
   expect((await lignes.locator('.nf-nom').allInnerTexts()).slice(0, 5)).toEqual(GROSSES.map((g) => g[0]));
   await expect(c.locator('[data-role="nouvelles-hausses"] table')).toHaveCount(1);
-  await expect(c.locator('[data-role="nouvelles-hausses"] details')).toHaveCount(0);
+  await expect(c.locator('[data-role="nouvelles-hausses"] details:not([data-role="calcul-enjeu"])')).toHaveCount(0);
   await expect(c.locator('[data-action="accepter-les-n"]')).toHaveCount(0);
   await expect(c).not.toContainText(/petites? hausses?|Accepter les/);
   await capturer(page, 'NG-7-a-decider');

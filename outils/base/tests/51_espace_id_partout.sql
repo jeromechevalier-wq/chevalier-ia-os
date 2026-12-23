@@ -500,6 +500,7 @@ select pg_temp.entrer(null, null);
 \ir ../migrations/166_nom_chantier_toute_la_facture.sql
 \ir ../migrations/167_chantier_suit_liste.sql
 \ir ../migrations/169_plancher_sans_carnet.sql
+\ir ../migrations/170_enjeu_prix_avant_hausse.sql
 \ir aides.inc
 select pg_temp.e1('après le retour arrière puis l''installation');
 do $$

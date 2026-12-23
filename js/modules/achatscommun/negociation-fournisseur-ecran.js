@@ -21,7 +21,7 @@ export const TEXTES_ECRAN = Object.freeze({
   parAn: ' / an',
   aucunArticle: 'aucun article en négociation',
   aucuneHausse: 'aucune hausse à décider',
-  bulleChiffre: 'Ce que les hausses des articles {quoi} te coûtent en plus sur un an : (prix d’aujourd’hui − prix du début de la période) × ce que tu achètes en un an.',
+  bulleChiffre: 'Ce que les hausses des articles {quoi} te coûtent en plus sur un an : (prix d’aujourd’hui − prix d’avant la hausse) × ce que tu achètes en un an.',
   quoiCours: 'en négociation',
   quoiAutres: 'à décider',
   statutsNonLus: 'Pas disponible pour l’instant : les hausses à décider n’ont pas pu être comptées.',

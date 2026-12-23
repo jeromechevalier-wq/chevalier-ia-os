@@ -211,16 +211,17 @@ function importsDuFichier(texte) {
 const COPIES_COMMUN = [['calcul-surcout.js', 'achats-calcul-surcout.js'], ['formats-prix.js', 'achats-formats-prix.js'], ['ecarts.js', 'achats-ecarts.js'],
   ['surcout-fournisseurs.js', 'achats-surcout-fournisseurs.js'],
   ['negociations.js', 'achats-negociations.js'], // 048 : les mots des négociations pour l'assistant (n'importe que calcul-surcout.js, pour les raisons du surcoût)
+  ['unite-achat.js', 'achats-unite-achat.js'], ['enjeu-mots.js', 'achats-enjeu-mots.js'], // 170 : l'enjeu par an d'une hausse expliqué avec les mêmes mots que l'écran (et le mot des unités)
   ['cout-hausses-mots.js', 'achats-cout-hausses-mots.js']]; // 137 (machine à calculer les hausses, PR 2b) : les raisons du coût des hausses (n'importe rien)
 const IMPORTS_PERMIS_COMMUN = { 'calcul-surcout.js': ['./ecarts.js', './formats-prix.js'], 'surcout-fournisseurs.js': ['./calcul-surcout.js', './ecarts.js', './formats-prix.js'],
-  'negociations.js': ['./calcul-surcout.js'] };
+  'negociations.js': ['./calcul-surcout.js'], 'unite-achat.js': ['./formats-prix.js'], 'enjeu-mots.js': ['./formats-prix.js', './unite-achat.js'] };
 for (const [source, copie] of COPIES_COMMUN) {
   const texte = readFileSync(join(dossierCommun, source), 'utf8');
   // Tous les imports (une ou plusieurs lignes, export … from, import()) : calcul-surcout.js n'importe que ses deux voisins, surcout-fournisseurs.js ces trois-là, les deux autres rien.
   const permis = IMPORTS_PERMIS_COMMUN[source] ?? [];
   if (importsDuFichier(texte).some((chemin) => !permis.includes(chemin))) throw new Error(`js/modules/achatscommun/${source} : import inattendu (calcul-surcout.js n'importe que formats-prix.js et ecarts.js ; surcout-fournisseurs.js que calcul-surcout.js, formats-prix.js et ecarts.js ; ces deux derniers n'importent rien)`);
   writeFileSync(join(destination, copie), texte.replaceAll("from './formats-prix.js'", "from './achats-formats-prix.js'").replaceAll("from './ecarts.js'", "from './achats-ecarts.js'")
-    .replaceAll("from './calcul-surcout.js'", "from './achats-calcul-surcout.js'"));
+    .replaceAll("from './calcul-surcout.js'", "from './achats-calcul-surcout.js'").replaceAll("from './unite-achat.js'", "from './achats-unite-achat.js'"));
 }
 console.log('functions/partage/achats-calcul-surcout.js, achats-formats-prix.js, achats-ecarts.js, achats-surcout-fournisseurs.js, achats-negociations.js et achats-cout-hausses-mots.js mis à jour (copies de js/modules/achatscommun/, imports réécrits)');
 

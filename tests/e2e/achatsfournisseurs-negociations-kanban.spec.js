@@ -146,7 +146,7 @@ test('K3 et K4 : un fournisseur = UNE carte, dans sa colonne la plus avancée, a
   await expect(montant(carte(page, 'a_decider', 'f-deux'))).toHaveText(euros(300));
   await expect(c.locator('[data-role="contact"]')).toHaveText(`contacté le ${jour(-2).slice(8, 10)}/${jour(-2).slice(5, 7)}`);
   await montant(c).locator('.bouton-info').click();
-  await expect(montant(c).locator('[role="tooltip"]')).toHaveText('Ce que la hausse coûte en plus par an.');
+  await expect(montant(c).locator('[role="tooltip"]')).toHaveText('Ce que la hausse coûte en plus par an : (prix d’aujourd’hui − prix d’avant la hausse) × ce que tu achètes en un an. C’est une estimation, pour toi seulement.');
   await expect(page).toHaveURL(/liste\/negociations$/); // le ⓘ n'ouvre pas la fiche
   await capturer(page, 'K4-montants');
 });
