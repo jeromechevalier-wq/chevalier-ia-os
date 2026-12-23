@@ -932,7 +932,7 @@ describe('TF : les scans de tous les fournisseurs, quel que soit leur état non 
   });
   test('RP-3 numéro ou type corrigé par une personne : il reste, les lignes sont complétées ; un autre champ, un geste, une ligne touchée ou un autre type lu : rien', async () => {
     const vides = [range(1, 'BETON ESSAI', 100)];
-    const corrigee = (corrections, plus = {}) => () => cent({ lignes: vides, enteteCorrigee: true, corrections, ...plus });
+    const corrigee = (corrections, plus = {}) => () => cent({ lignes: vides, enteteCorrigee: true, corrections: corrections.map((c) => ({ regle_m16: true, ...c })), ...plus });
     const a = await reprendre(cent({ lignes: vides }), uneLigne({}, { numero: '9000000002' }), corrigee([{ champ: 'numero', valeur: '9000000003' }]));
     assert.deepEqual([a.r.resultat, a.w.ecritures.scans[0].ajout.numero, ecrites(a.w)[0][1]], ['lignes_remplacees', undefined, 4], JSON.stringify(a.essai.r));
     const sansCorrection = await reprendre(cent({ lignes: vides }), uneLigne({}, { numero: '9000000002' }), () => cent({ lignes: vides }), { ecrire: false });
@@ -943,6 +943,20 @@ describe('TF : les scans de tous les fournisseurs, quel que soit leur état non 
     await refus(corrigee([{ champ: 'numero', valeur: 'X' }], { gesteFacture: true }), 'touchee_par_une_personne');
     await refus(corrigee([{ champ: 'numero', valeur: 'X' }], { touchees: { 1: 'correction' } }), 'touchee_par_une_personne');
     await refus(() => cent({ lignes: vides, statut: 'refusee' }), 'rejetee');
+  });
+  test('RP-3 bis une correction d\'avant la migration 074 tomberait avec un scan neuf : la facture est touchée, rien n\'est relu ni écrit ; illisible = pareil', async () => {
+    const vides = [range(1, 'BETON ESSAI', 100)];
+    assert.match(SQL_CORRECTIONS_ENTETE, /e\.regle_m16/);
+    const avec = (...corrections) => () => cent({ lignes: vides, enteteCorrigee: true, corrections });
+    const recente = { champ: 'numero', valeur: '9000000003', regle_m16: true };
+    for (const ancienne of [{ champ: 'numero', valeur: '9000000003', regle_m16: false }, { champ: 'type_document', valeur: 'facture', regle_m16: false }, { champ: 'numero', valeur: '9000000003' }]) {
+      const x = await reprendre(cent({ lignes: vides }), uneLigne(), avec(ancienne), { ecrire: false });
+      assert.deepEqual([x.essai.r.sans_appel, x.essai.r.empreinte], ['touchee_par_une_personne', undefined], JSON.stringify(ancienne));
+    }
+    // Entre l'essai et l'écriture : refusée aussi. Avec une correction récente seule, l'écriture passe.
+    const y = await reprendre(cent({ lignes: vides }), uneLigne(), avec(recente), { ecrireSur: avec({ ...recente, regle_m16: false }) });
+    assert.deepEqual([y.r.sans_appel, ecritMetier(y.w)], ['touchee_par_une_personne', 0]);
+    assert.equal((await reprendre(cent({ lignes: vides }), uneLigne(), avec(recente))).r.ecrit, true);
   });
   test('RP-4 jamais une ligne remplacée par une ancienne lecture ; autre fichier, autre scan, lecture changée ou déjà passée par une garde : refus ; ligne ou correction changée après l\'essai : rien d\'écrit', async () => {
     const autre = await reprendre(sans(), lu(), () => sans({ lignes: [range(1, 'AUTRE TRAVAIL', 130)] }), { ecrire: false });
@@ -955,7 +969,7 @@ describe('TF : les scans de tous les fournisseurs, quel que soit leur état non 
     const essai = (await reprendre(faire(), uneLigne(), faire, { ecrire: false })).essai.r;
     const encore = await relire(faire(), [], { ...TOUS, reemploi: true, empreinte: essai.empreinte, lecture: surDisque(essai) });
     assert.deepEqual(encore.r.raisons, ['positions_differentes'], 'la lecture d\'un réemploi ne se réemploie pas');
-    for (const ecrireSur of [() => cent({ lignes: [range(1, 'BETON ESSAI', 100, { unite: 'KG' })] }), () => cent({ lignes: vides, enteteCorrigee: true, corrections: [{ champ: 'numero', valeur: 'X' }] })]) {
+    for (const ecrireSur of [() => cent({ lignes: [range(1, 'BETON ESSAI', 100, { unite: 'KG' })] }), () => cent({ lignes: vides, enteteCorrigee: true, corrections: [{ champ: 'numero', valeur: 'X', regle_m16: true }] })]) {
       const x = await reprendre(faire(), uneLigne(), faire, { ecrireSur });
       assert.deepEqual([x.r.raisons, ecritMetier(x.w)], [['differe_de_l_essai'], 0]);
     }

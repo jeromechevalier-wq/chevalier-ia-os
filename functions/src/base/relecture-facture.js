@@ -693,7 +693,7 @@ const EMPREINTE = /^[0-9a-f]{64}$/;
  * facture dont les lignes portent déjà un cadre jaune (`etat.cadres_sur_lignes`) non plus : elle serait gardée après avoir été payée. Deux exceptions, où aucune ligne rangée ne change :
  * une facture de situation à qui il manque « déjà facturé » (`etat.situation_incomplete`, voir `garderSituation` : ses cadres sont reposés à l'identique), et `bonsSeulement` (voir `garderLignesPourBons`).
  * `reemploi` : une lecture déjà payée resert (`reprendreLecturePayee`) : les cadres n'arrêtent plus (leurs lignes gardent leur place, sinon la facture est gardée plus loin), ni un numéro ou un type
- * corrigé par une personne (`autre_champ_corrige` faux : rien d'autre n'est corrigé dans l'en-tête ; absent ou illisible = touchée). Un geste sur une ligne arrête toujours.
+ * corrigé par une personne (`autre_champ_corrige` faux : rien d'autre n'est corrigé dans l'en-tête, et la correction survit à un scan neuf ; absent ou illisible = touchée). Un geste sur une ligne arrête toujours.
  */
 export function scanRelisible({ etat, affiche, derniere = null, versionRegles, avecAcceptees = false, tousFournisseurs = false, bonsSeulement = false, reemploi = false }) {
   if (etat.archivee) return { raison: 'archivee' };
@@ -1155,8 +1155,11 @@ async function compterCadresDesLignes(cx, factureId, gardees) {
 /** Les cadres jaunes actifs d'une facture avec la position de leur ligne : pour les reposer à l'identique quand les lignes rangées sont réécrites telles quelles (`situation_gardee`). */
 export const SQL_CADRES_A_REPOSER = 'select l."position"::int as "position", r.nature, r.page::int as page, r.x::float8 as x, r.y::float8 as y, r.largeur::float8 as largeur, r.hauteur::float8 as hauteur '
   + 'from public.factures_reperes r join public.lignes_facture_lues l on l.id = r.ligne_id where r.facture_id = $1 and r.archive_le is null and l.archive_le is null order by l."position", r.nature';
-/** Les corrections d'en-tête en vigueur : [{ champ, valeur }] (réemploi : le numéro et le type d'une personne font foi). */
-export const SQL_CORRECTIONS_ENTETE = 'select e.champ, e.valeur from public.corrections_entete_en_vigueur($1::uuid) e order by e.champ';
+/**
+ * Les corrections d'en-tête en vigueur : [{ champ, valeur, regle_m16 }] (réemploi : le numéro et le type d'une personne font foi). `regle_m16` faux = une correction d'avant la migration 074 : elle ne vaut
+ * que si elle est plus récente que le scan affiché, donc un scan neuf la ferait tomber sans bruit. La facture est alors « touchée par une personne » : rien n'est relu.
+ */
+export const SQL_CORRECTIONS_ENTETE = 'select e.champ, e.valeur, e.regle_m16 from public.corrections_entete_en_vigueur($1::uuid) e order by e.champ';
 /** Une correction d'une personne est-elle en vigueur sur la facture, en-tête compris (074) ? */
 export const SQL_CORRECTIONS_EN_VIGUEUR = 'select public.facture_a_corrections_en_vigueur($1::uuid) as corrigee';
 /** Les lignes font-elles le total HT AU CENTIME, sans tolérance ? (un avoir est rangé sans signe) */
@@ -1224,12 +1227,17 @@ export async function relireParCode({ lireFacture, acces, robot, routine, config
     const tousFournisseurs = ia.tousFournisseurs === true;
     // Un essai qui reprend une lecture payée, ou le pour de bon d'un tel essai (sa marque est couverte par l'empreinte, contrôlée plus bas).
     const reemploi = tousFournisseurs && (ia.reemploi === true || (ecrire && Boolean(ia.lectureEssai?.document?.reemploi)));
-    if (reemploi) corrections = Object.fromEntries((await acces.dansTransaction(config, routine, true, async (cx) => (await cx.interroger(SQL_CORRECTIONS_ENTETE, [factureId])).rows)).map((c) => [c.champ, c.valeur]));
+    let autreChamp = false;   // un autre champ que le numéro et le type, ou une correction qui tomberait avec un scan neuf (illisible = tomberait)
+    if (reemploi) {
+      const lues = await acces.dansTransaction(config, routine, true, async (cx) => (await cx.interroger(SQL_CORRECTIONS_ENTETE, [factureId])).rows);
+      corrections = Object.fromEntries(lues.map((c) => [c.champ, c.valeur]));
+      autreChamp = lues.some((c) => c.regle_m16 !== true || !['numero', 'type_document'].includes(c.champ));
+    }
     const plusEtat = tousFournisseurs ? await acces.dansTransaction(config, routine, true, async (cx) => ({
       entete_corrigee: (await cx.interroger(SQL_CORRECTIONS_EN_VIGUEUR, [factureId])).rows[0]?.corrigee !== false,   // illisible = touchée : dans le doute, rien n'est relu
       cadres_sur_lignes: await compterCadresDesLignes(cx, factureId, []) > 0,
       situation_incomplete: situationIncomplete(avant.rangees, avant.affiche),
-      ...(reemploi ? { autre_champ_corrige: Object.keys(corrections).some((c) => !['numero', 'type_document'].includes(c)) } : {}),
+      ...(reemploi ? { autre_champ_corrige: autreChamp } : {}),
     })) : {};
     const possible = scanRelisible({ etat: { ...avant.etat, ...plusEtat }, affiche: avant.affiche, derniere: avant.derniere, versionRegles, avecAcceptees: ia.avecAcceptees, tousFournisseurs, bonsSeulement: ia.bonsSeulement === true, reemploi });
     let sansAppel = possible.raison ?? (raison === 'fichier' ? 'fichier' : document ? 'pas_un_scan' : null);
