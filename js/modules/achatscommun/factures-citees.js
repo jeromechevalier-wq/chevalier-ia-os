@@ -37,9 +37,21 @@ export function facturesCitees(sources) {
 /** « FA-2026-0488 du 20/04/26 » ; sans date : le numéro seul. */
 export const libelleFacture = ({ numero, date }) => `${numeroFacture(numero)}${date ? ` du ${formater(date, 'date').replace(/\d\d(\d\d)$/, '$1')}` : ''}`;
 
-/** Le nom du fichier enregistré : « 2026-04-20-FA-2026-0488.pdf » (barres obliques, espaces et caractères interdits dans un nom de fichier : « - »). Sans date : le numéro seul. */
-export function nomFichier({ numero, date }) {
+const EXTENSIONS = new Set(['pdf', 'jpg', 'jpeg', 'png', 'gif', 'webp', 'heic', 'heif', 'tif', 'tiff', 'bmp', 'xml']);
+const EXTENSION_DU_TYPE = Object.freeze({ 'application/pdf': 'pdf', 'image/jpeg': 'jpg', 'image/jpg': 'jpg', 'image/png': 'png', 'image/gif': 'gif', 'image/webp': 'webp', 'image/heic': 'heic', 'image/heif': 'heif', 'image/tiff': 'tif', 'image/bmp': 'bmp',
+  'application/xml': 'xml', 'text/xml': 'xml' });
+/** L'extension du fichier rangé : celle de son chemin (liste fermée), sinon celle de son type, sinon « pdf ». */
+function extensionDe(chemin, type) {
+  const e = /\.([a-z0-9]+)$/i.exec(String(chemin ?? '').trim())?.[1].toLowerCase();
+  return EXTENSIONS.has(e) ? e : (EXTENSION_DU_TYPE[String(type ?? '').split(';')[0].trim().toLowerCase()] ?? 'pdf');
+}
+
+/**
+ * Le nom du fichier enregistré : « 2026-04-20-FA-2026-0488.pdf » (barres obliques, espaces et caractères interdits dans un nom de fichier : « - »). Sans date : le numéro seul.
+ * `fichier` : { chemin, type } du fichier rangé ; une facture rangée en image garde son extension.
+ */
+export function nomFichier({ numero, date }, { chemin = null, type = null } = {}) {
   const propre = numeroFacture(numero).replace(/[\s\u0000-\u001f\u007f/\\:*?"<>|]+/g, '-').replace(/-{2,}/g, '-').replace(/^[-.]+|[-.]+$/g, '') || 'sans-numero';
   const j = jour(date);
-  return `${j ? `${j}-` : ''}${propre}.pdf`;
+  return `${j ? `${j}-` : ''}${propre}.${extensionDe(chemin, type)}`;
 }

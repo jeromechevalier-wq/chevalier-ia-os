@@ -5,11 +5,12 @@
 set lock_timeout = '20s';
 set statement_timeout = '180s';
 
--- Le test COMMENCE par rejouer 007 (qui redonne des droits à tous les rôles), puis 136 une seconde fois (C10 : rejouable, et ses « revoke » reprennent ce que 007 redonne).
+-- Le test COMMENCE par rejouer 007 (qui redonne des droits à tous les rôles), puis 136 une seconde fois et 158 derrière (C10 : rejouable, et ses « revoke » reprennent ce que 007 redonne).
 reset role;
 select pg_temp.entrer('espace-a', 'alice@exemple.test');
 \ir ../migrations/007_droits_et_registre.sql
 \ir ../migrations/136_noms_chantiers_lus.sql
+\ir ../migrations/158_noms_chantiers_par_fournisseur.sql
 \ir aides.inc
 
 create or replace function pg_temp.devant(p_espace text, p_qui text, p_par_ou text default 'ecran') returns void language plpgsql as $$
@@ -293,6 +294,7 @@ end $$;
 reset role;
 select pg_temp.entrer('espace-a', 'migration');
 \ir ../migrations/136_noms_chantiers_lus.sql
+\ir ../migrations/158_noms_chantiers_par_fournisseur.sql
 set role porte;
 select pg_temp.devant('espace-a', 'alice@exemple.test');
 do $$

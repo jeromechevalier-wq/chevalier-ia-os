@@ -315,6 +315,14 @@ test('4A-7 « ↓ télécharger » : un seul lien demandé, au clic, et le fichi
   await expect(bouton).toBeEnabled();
 });
 
+test('4A-7 bis une facture rangée en image : le fichier téléchargé garde son extension', async ({ page }) => {
+  const d = jeuFactures();
+  await ouvrir(page, { ...d, fichiers: { ...d.fichiers, 'fb-b': 'essai/fb-b.jpg' } });
+  const attente = page.waitForEvent('download');
+  await citee(page, 'fb-b').locator('[data-action="telecharger-facture"]').click();
+  expect((await attente).suggestedFilename()).toBe(`${J_APRES()}-FA-2026-1204.jpg`);
+});
+
 test('4A-8 la lecture des fichiers échoue : « – ⓘ » sur chaque ligne et « Réessayer » ; le message et « Copier » marchent ; « Réessayer » remplit la liste', async ({ page }) => {
   await ouvrir(page, jeuFactures(), { fichiers: 'panne' });
   await expect(citees(page).locator('[role="tooltip"]')).toHaveCount(5);

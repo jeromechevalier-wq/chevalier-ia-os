@@ -16,7 +16,6 @@ import { lirePreferences, ecrirePreferences, preferencesParDefaut } from './os/v
 import { defauts as defautsAccueil } from './os/village-preferences-logique.js';
 import { routeCourante, routeDepuisHash, segments, surChangementRoute, naviguer, definirPrefixe, suivreLiensDuPrefixe, lien, ROUTE_DEFAUT } from './os/router.js';
 import { estRouteEspace } from './os/marque.js';
-import { blocIntrouvablePortail } from './os/portail-introuvable.js';
 import { actionsDuPortail } from './os/portail-actions.js';
 import { portailDevisBranche } from './os/portail-branche.js';
 import { PORTAILS, portailDeRoute, routeSansPortail, modulesDuPortail, cleEntreeDe, ecranSocleDeRoute } from './os/portail.js';
@@ -302,9 +301,17 @@ function afficherRoute(route) {
     }
     if (segs[0] !== 'reglages' && !(segs[0] === 'journal' && segs.length === 1) && saisieDeRoute(segs.join('/')) === null && !(m0 && dansPortail.includes(m0.id))) {
       session.vue?.quitter?.();
-      session.vue = { cle: 'introuvable', quitter: null };
+      const vue = { cle: 'introuvable', quitter: null };
+      session.vue = vue;
       vider(coquille.contenu);
-      coquille.contenu.append(blocIntrouvablePortail({ retourHref: lienDuPortail(accueilPortail), completHref: m0 ? `#/${segs.join('/')}` : null }));
+      // Chargé à la demande (23/12/2026) : le portail est débranché, ce bloc n'a rien à faire dans le noyau (plafond C1 de tests/e2e/chargement-accueil.spec.js).
+      import('./os/portail-introuvable.js').then((m) => {
+        if (session?.vue !== vue) return; // l'utilisateur est déjà ailleurs
+        coquille.contenu.append(m.blocIntrouvablePortail({ retourHref: lienDuPortail(accueilPortail), completHref: m0 ? `#/${segs.join('/')}` : null }));
+      }).catch((e) => {
+        console.warn(e);
+        if (session?.vue === vue) coquille.contenu.append(h('p', { class: 'erreur', role: 'alert' }, 'Impossible d’ouvrir cet écran pour le moment. Réessaie.'));
+      });
       coquille.activer('');
       return;
     }

@@ -305,7 +305,7 @@ end $$;
 -- Le résultat de REF-NEG est noté « il y a 20 jours » (la garde force l'heure à « maintenant » : coupée le temps d'une écriture, jamais dans une migration).
 reset role;
 alter table public.resultats_decisions disable trigger ab_resultats_decisions_garde;
-update public.resultats_decisions r set saisi_le = now() - interval '20 days'
+update public.resultats_decisions r set saisi_le = ((now() at time zone 'Europe/Paris') - interval '20 days') at time zone 'Europe/Paris'
  where r.archive_le is null and r.decision_id = (select d.id from public.decisions_hausses d
                                                   where d.article_fournisseur_id = (select id from p53 where nom = 'espace-a/REF-NEG') and d.archive_le is null);
 alter table public.resultats_decisions enable trigger ab_resultats_decisions_garde;
@@ -865,10 +865,10 @@ begin
 end $$;
 reset role;
 alter table public.resultats_decisions disable trigger ab_resultats_decisions_garde;
-update public.resultats_decisions set saisi_le = now() - interval '300 days' where espace_id = 'espace-v' and archive_le is null;
+update public.resultats_decisions set saisi_le = ((now() at time zone 'Europe/Paris') - interval '300 days') at time zone 'Europe/Paris' where espace_id = 'espace-v' and archive_le is null;
 alter table public.resultats_decisions enable trigger ab_resultats_decisions_garde;
 alter table public.decisions_hausses disable trigger ab_decisions_hausses_garde;
-update public.decisions_hausses set decide_le = now() - interval '300 days' where espace_id = 'espace-v' and archive_le is null and decision = 'acceptee';
+update public.decisions_hausses set decide_le = ((now() at time zone 'Europe/Paris') - interval '300 days') at time zone 'Europe/Paris' where espace_id = 'espace-v' and archive_le is null and decision = 'acceptee';
 alter table public.decisions_hausses enable trigger ab_decisions_hausses_garde;
 analyze;
 set role porte;
