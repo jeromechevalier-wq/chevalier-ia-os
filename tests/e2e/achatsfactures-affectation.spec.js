@@ -1100,6 +1100,54 @@ test('C16b une base sans la migration 136 (vue absente) : l’étape d’avant, 
   await expect(caseBon(page, '8812')).toHaveText(/chantier B/);
 });
 
+// 166 (23/12/2026) : une facture SANS bon qui porte un nom de chantier en tête : il est proposé sur « Toute la facture ». La base décide (v_chantiers_lus_factures, critères TF-1 à TF-8).
+const TETE = (o) => ({ af2: { chantier_lu: 'Chantier Les Oliviers', chantier_propose_id: CHANTIERS[1].id, source: 'ecriture', ...o } });
+test('TF-9 facture sans bon : le chantier lu en tête est proposé sur « Toute la facture », rien n’est enregistré avant « Valider » ; un autre choix garde le texte lu et « Reprendre »', async ({ page }) => {
+  await ouvrirFiche(page, 'af2', { propositionFacture: TETE() });
+  await ouvrirEtape(page);
+  const rang = etape(page).locator('[data-role="toute-la-facture"]');
+  await expect(caseFacture(page)).toHaveText(/✨ chantier B/);
+  await expect(caseFacture(page)).toHaveAttribute('data-style', 'proposee');
+  await expect(rang.locator('[data-role="etiquette-etat"]')).toHaveText('à valider');
+  await expect(rang.locator('[data-role="proposition-lue"]')).toHaveText('Proposé, lu sur la facture : « Chantier Les Oliviers »');
+  expect(await affectations(page)).toEqual([]);
+  await capturer(page, 'TF9-propose', rang);
+  await caseFacture(page).click();
+  await expect(page.locator('[data-role="menu-case"] [data-role="entree-proposee"]')).toHaveText(/chantier B \(lu sur la facture\)/);
+  await page.keyboard.press('Escape');
+  await choisir(page, caseFacture(page), 'chantier C');
+  await expect(rang.locator('[data-role="lu-sur-la-facture"]')).toHaveText('Lu sur la facture : « Chantier Les Oliviers »');
+  await expect(rang.locator('[data-role="proposition-rappel"]')).toHaveText('✨ Proposé : chantier B · Reprendre');
+  await capturer(page, 'TF9-autre-choix', rang);
+  await rang.locator('[data-action="reprendre-proposition"]').click();
+  await expect(caseFacture(page)).toHaveText(/^\s*chantier B/);
+  await expect(rang.locator('[data-role="proposition-rappel"]')).toHaveCount(0);
+  expect((await affectations(page)).map((g) => [g.niveau, g.reponse, g.chantier_id])).toEqual([['facture', 'chantier', CHANTIERS[2].id], ['facture', 'chantier', CHANTIERS[1].id]]);
+});
+test('TF-9 « Valider les propositions (1) » pose le chantier sur toute la facture ; un seul geste, puis plus de bouton', async ({ page }) => {
+  await ouvrirFiche(page, 'af2', { propositionFacture: TETE() });
+  await ouvrirEtape(page);
+  await etape(page).locator('[data-action="valider-propositions"]').click();
+  await expect(caseFacture(page)).toHaveText(/^\s*chantier B/);
+  await expect(etape(page).locator('[data-action="valider-propositions"]')).toHaveCount(0);
+  const gestes = await affectations(page);
+  expect(gestes).toHaveLength(1);
+  expect(gestes[0]).toMatchObject({ facture_id: 'af2', niveau: 'facture', reponse: 'chantier', chantier_id: CHANTIERS[1].id });
+});
+test('TF-9 nom inconnu : le texte lu est montré avec sa raison, sans proposition ; base sans 166 : rien, sans erreur', async ({ page }) => {
+  await ouvrirFiche(page, 'af2', { propositionFacture: TETE({ chantier_propose_id: null, source: null, raison: 'inconnu' }) });
+  await ouvrirEtape(page);
+  const rang = etape(page).locator('[data-role="toute-la-facture"]');
+  await expect(rang.locator('[data-role="lu-sur-la-facture"]')).toHaveText('Lu sur la facture : « Chantier Les Oliviers » (aucun chantier de ce nom)');
+  await expect(etape(page).locator('[data-action="valider-propositions"], [data-style="proposee"]')).toHaveCount(0);
+});
+test('TF-9 base sans la migration 166 : l’étape d’avant, sans texte ni erreur', async ({ page }) => {
+  await ouvrirFiche(page, 'af2');
+  await ouvrirEtape(page);
+  await expect(caseFacture(page)).toHaveText(/À choisir/);
+  await expect(etape(page).locator('[data-role="lu-sur-la-facture"], [data-style="proposee"], [role="alert"]:visible')).toHaveCount(0);
+});
+
 // ------------------------------------------------------------------ A4 « fiche sans Rouvrir » (22/12/2026, brief FICHE-SANS-ROUVRIR, PR B1a ; dessins pages 02 à 09 validés)
 // Un test par critère (FS-…), une capture de 900 px chacun. Données inventées : « Agence Nord », « Agence Sud », « ag-autre » (agence d'un autre fournisseur, refusée par la porte).
 const SIRET_A = () => String(listeComplete().find((f) => f.id === 'a1').extraction?.fournisseur?.siret ?? '').replace(/\D/g, '');

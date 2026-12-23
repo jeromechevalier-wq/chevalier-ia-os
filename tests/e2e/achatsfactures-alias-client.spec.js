@@ -61,29 +61,29 @@ const ecritures = (page) => page.evaluate(() => window.__appels.filter((a) => a.
 /** La porte a répondu à `alias_client_lire` (les boutons dépendent de sa réponse). */
 const attendreDroits = (page) => page.waitForFunction(() => window.__appels.some((a) => a.chemin === '/action/alias_client_lire'));
 
-test('AL.1 @smoke place : juste avant « Lecture des factures », après « Sauvegardes séparées » ; raccourci juste avant ; rien d\'autre n\'a bougé', async ({ page }, info) => {
+test('AL.1 @smoke place : en dernier, après « Sauvegardes séparées » (la carte « Lecture des factures » est retirée, 23/12/2026) ; son raccourci ; rien d\'autre n\'a bougé', async ({ page }, info) => {
   await ouvrir(page);
   await expect(carte(page).locator('h2')).toHaveText('Noms de l’entreprise sur les factures');   // B7 (relecture du 22/12) : un seul mot partout
   await expect(carte(page).locator('h2 svg')).toHaveCount(1);
-  await expect(page.locator('.reglages-raccourcis .reglages-raccourci')).toHaveText(['Sauvegarde complète des achats', 'Période de comparaison des prix', 'Noms de l’entreprise', 'Lecture des factures']);
+  await expect(page.locator('.reglages-raccourcis .reglages-raccourci')).toHaveText(['Sauvegarde complète des achats', 'Période de comparaison des prix', 'Noms de l’entreprise']);
   const ordre = await page.locator('.reglages-sections').evaluate((z) => [...z.children].map((e) => e.id || e.tagName));
   const i = ordre.indexOf('reglages-alias-client');
-  expect(ordre[i + 1]).toBe('reglages-lecture-factures');
+  expect(ordre).not.toContain('reglages-lecture-factures');
   expect(ordre.indexOf('reglages-sauvegardes-separees')).toBeLessThan(i);
-  expect(ordre.filter((x) => ['reglages-sauvegarde-achats', 'reglages-periode-achatsarticles', 'reglages-sauvegardes-separees', 'reglages-alias-client', 'reglages-lecture-factures'].includes(x)))
-    .toEqual(['reglages-sauvegarde-achats', 'reglages-periode-achatsarticles', 'reglages-sauvegardes-separees', 'reglages-alias-client', 'reglages-lecture-factures']);
-  await expect(page.locator('.reglages-raccourcis .reglages-raccourci')).toHaveText(['Sauvegarde complète des achats', 'Période de comparaison des prix', 'Noms de l’entreprise', 'Lecture des factures']);
+  expect(ordre.filter((x) => ['reglages-sauvegarde-achats', 'reglages-periode-achatsarticles', 'reglages-sauvegardes-separees', 'reglages-alias-client'].includes(x)))
+    .toEqual(['reglages-sauvegarde-achats', 'reglages-periode-achatsarticles', 'reglages-sauvegardes-separees', 'reglages-alias-client']);
+  await expect(page.locator('.reglages-raccourcis .reglages-raccourci')).toHaveText(['Sauvegarde complète des achats', 'Période de comparaison des prix', 'Noms de l’entreprise']);
   await expect(page.getByText('Réglages du module · Achats', { exact: true })).toBeVisible();
   await attendreDroits(page);
   await expect(carte(page).locator('[data-action="retirer-alias"]')).toHaveCount(2);   // B7 : la corbeille seule (plus de crayon)
   await capturer(page, info, 'C1-carte-remplie');
 });
 
-test('AL.1 raccourcis à 1280 px réels : les quatre pastilles tiennent sur UNE ligne', async ({ page }, info) => {
+test('AL.1 raccourcis à 1280 px réels : les trois pastilles tiennent sur UNE ligne (quatre avant le retrait de « Lecture des factures », 23/12/2026)', async ({ page }, info) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await ouvrir(page);
   const pastilles = page.locator('.reglages-raccourcis .reglages-raccourci');
-  await expect(pastilles).toHaveCount(4);
+  await expect(pastilles).toHaveCount(3);
   const hauts = await pastilles.evaluateAll((l) => l.map((b) => Math.round(b.getBoundingClientRect().top)));
   await page.locator('.reglages-raccourcis').screenshot({ path: `${DOSSIER}C9-raccourcis-1280-${info.project.name}.png` });
   expect(new Set(hauts).size, `hauteurs des pastilles : ${hauts.join(', ')}`).toBe(1);

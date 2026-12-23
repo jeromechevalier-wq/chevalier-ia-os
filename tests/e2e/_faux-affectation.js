@@ -52,7 +52,7 @@ export const AGENCE = (siret) => ({ id: 'ag1', fournisseur_id: null, siret, nom_
 /** Faux réseau posé AVANT le chargement. `options` : { vuesAbsentes, vuesEnPanne, endroits, reprises, agences, etatIa }. Pendant le test : `window.__faux.chantiersEnPanne`. */
 export async function poserFauxReseau(page, options = {}) {
   await page.addInitScript(() => { window.__facturesAncienne = true; });
-  await page.addInitScript(({ factures, chantiers, lignes, bons, vuesAbsentes, vuesEnPanne, endroits, reprises, agences, chantiersEnPanne, etatIa, reperes, propositions, comptage, fiches, reglesIa }) => {
+  await page.addInitScript(({ factures, chantiers, lignes, bons, vuesAbsentes, vuesEnPanne, endroits, reprises, agences, chantiersEnPanne, etatIa, reperes, propositions, propositionFacture, comptage, fiches, reglesIa }) => {
     // Ce qui est posé survit à un rechargement de la page (comme dans la base).
     const garde = JSON.parse(sessionStorage.getItem('af3b-endroits') ?? 'null');
     const faux = { factures, chantiers, lignes, vuesAbsentes, vuesEnPanne, endroits: garde?.endroits ?? endroits ?? [], ordre: garde?.ordre ?? 100, reprises: reprises ?? {}, chantiersEnPanne };
@@ -160,6 +160,12 @@ export async function poserFauxReseau(page, options = {}) {
         if (!propositions) return rep({ code: 'relation_inconnue', message: 'Table ou vue inconnue.' }, 404);
         return liste((propositions[eq(u, 'facture_id')] ?? []).map((x) => ({ facture_id: eq(u, 'facture_id'), source: null, raison: null, ...x })));
       }
+      // 166 : le chantier lu en tête d'une facture sans bon, seulement avec l'option `propositionFacture` ({ <facture> : rangée }) ; sinon la vue est absente (base sans 166 : 404).
+      if (u.pathname === '/rest/v1/v_chantiers_lus_factures') {
+        if (!propositionFacture) return rep({ code: 'relation_inconnue', message: 'Table ou vue inconnue.' }, 404);
+        const x = propositionFacture[eq(u, 'facture_id')];
+        return liste(x ? [{ facture_id: eq(u, 'facture_id'), source: null, raison: null, ...x }] : []);
+      }
       if (u.pathname === '/action/affecter_facture' && init.method === 'POST') {
         // A10 : `window.__faux.refuserBons` = numéros de bons dont le geste est refusé (« a changé »), pour l'échec partiel du bouton « Valider les propositions ».
         if ((faux.refuserBons ?? []).includes(corps.bon_numero)) return rep({ code: 'a_change', message: 'Cette facture vient de changer : recharge la page.' }, 409);
@@ -230,7 +236,7 @@ export async function poserFauxReseau(page, options = {}) {
       return rep({ message: 'inconnu' }, 404);
     };
     window.__accesBase = { fetchImpl, jeton: 'jeton-fictif', claims: { role: 'authenticated', espace_base: 'espace-essai' } };
-  }, { factures: factures(), chantiers: CHANTIERS, lignes: LIGNES, bons: BONS, vuesAbsentes: false, vuesEnPanne: false, agences: null, chantiersEnPanne: false, etatIa: false, reperes: null, propositions: null, comptage: null, fiches: null, reglesIa: null, ...options });
+  }, { factures: factures(), chantiers: CHANTIERS, lignes: LIGNES, bons: BONS, vuesAbsentes: false, vuesEnPanne: false, agences: null, chantiersEnPanne: false, etatIa: false, reperes: null, propositions: null, propositionFacture: null, comptage: null, fiches: null, reglesIa: null, ...options });
   await page.route('**/storage/v1/object/sign/**', (route) => route.fulfill({ status: 200, contentType: 'application/pdf', headers: { 'access-control-allow-origin': '*' }, body: pdfFictif() }));
 }
 

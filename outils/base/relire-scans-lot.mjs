@@ -11,6 +11,11 @@
 //   1. COMPTER (sans option de plus) : gratuit, aucun appel, aucune écriture.
 //   2. --essai : PAYANT ; rien d'écrit sur les factures (seules les lignes de coût).
 //   3. --pour-de-bon --confirmer <nom exact de la base> --apres-essai <rapport de l'essai> : PAYANT ; les seules factures lues par l'essai (la liste peut être plus courte).
+// TOUS LES FOURNISSEURS (23/12/2026, accord écrit du propriétaire) : --tous-fournisseurs. Tout scan non rejeté, avec ou sans consigne de fournisseur ; jamais une facture touchée par une personne.
+//   --ids devient facultatif : sans lui, les factures sont choisies dans la base (compter, essai) ou dans l'essai (pour de bon : seulement celles où il y a quelque chose à écrire).
+//   1 000 par lancement ; plafond total de 5 € dans la base. --part 1/4 : un quart des factures (plusieurs lancements côte à côte, un rapport chacun).
+//   --sauf <rapport d'essai> (répétable) : ne repaie pas les factures déjà lues par cet essai. --apres-essai est répétable (un essai fait en plusieurs parts).
+//   À lancer AVANT les cadres (outils/base/cadres-scans-lot.mjs) : une facture dont les lignes portent un cadre n'est pas relue.
 // --plafond-eur <montant> : peut seulement BAISSER le plafond total de 2 € (essais et lancements précédents compris). --avec-acceptees : jamais sans un accord écrit du propriétaire.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -29,33 +34,52 @@ import { versionRegles, VERSION_INCONNUE } from '../../functions/src/base/versio
 import { voieEcriture, nouveauLot } from '../../functions/src/base/factures-reperes-refaire.js';
 import {
   relireScansLot, iaPourScan, modeDemande, empreintesEssai, essaiCouvreScans, texteRapportScans, lireIds, ROBOT_SCANS, SQL_DEPENSE_SCANS, SQL_MOYENNE_SCANS, COUT_INCONNU_EUR, LOT_SCANS_MAX,
-  PLAFOND_TOTAL_SCANS_EUR, PHRASE_SANS_ESSAI_SCANS,
+  LOT_TOUS_MAX, SQL_SCANS_CANDIDATS, plafondMaxScans, partDe, dejaVuesEssai, aEcrireEssai, PHRASE_SANS_ESSAI_SCANS,
 } from '../../functions/src/base/relecture-scan-lot.js';
 
 const RACINE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const args = process.argv.slice(2);
 const option = (nom) => { const i = args.indexOf(nom); return i >= 0 ? args[i + 1] ?? '' : undefined; };
+const options = (nom) => args.flatMap((a, i) => (a === nom ? [args[i + 1] ?? ''] : []));
 const arret = (message) => { console.error(message); process.exit(2); };
 
 const projet = option('--projet'); const espaceArg = option('--espace'); const port = Number(option('--port'));
 const fichierIds = option('--ids'); const qui = String(option('--qui') ?? '').trim().toLowerCase(); const fichierRapport = option('--rapport');
 const confirmer = option('--confirmer'); const apresEssai = option('--apres-essai'); const plafondEur = option('--plafond-eur'); const avecAcceptees = args.includes('--avec-acceptees');
-const { mode, erreur } = modeDemande({ essai: args.includes('--essai'), pourDeBon: args.includes('--pour-de-bon'), confirmer, apresEssai, plafondEur });
+const tous = args.includes('--tous-fournisseurs'); const part = option('--part'); const sauf = options('--sauf');
+const { mode, erreur } = modeDemande({ tous, essai: args.includes('--essai'), pourDeBon: args.includes('--pour-de-bon'), confirmer, apresEssai, plafondEur });
 if (erreur) arret(erreur);
 if (!projet || !/^[a-z][a-z0-9-]{4,29}$/.test(projet)) arret('Donne --projet <projet Google de l\'espace>.');
 if (!espaceArg) arret('Donne --espace <identifiant de l\'espace>.');
 if (!Number.isInteger(port) || port < 1024 || port > 65535) arret('Donne --port <port du cloud-sql-proxy local>.');
-if (!fichierIds) arret('Donne --ids <fichier, un identifiant de facture par ligne>.');
+if (!tous && (part !== undefined || sauf.length)) arret('--part et --sauf ne servent qu\'avec --tous-fournisseurs.');
+if (tous && avecAcceptees) arret('--avec-acceptees ne sert pas avec --tous-fournisseurs : toutes les factures non rejetées en font partie.');
+if (partDe([], part) === null) arret('--part : par exemple 1/4 (de 1/1 à 9/9).');
+if (sauf.length && mode === 'pour_de_bon') arret('--sauf ne sert qu\'à compter ou à essayer.');
+if (!fichierIds && !tous) arret('Donne --ids <fichier, un identifiant de facture par ligne>.');
 try { voieEcriture(qui); } catch { arret('Donne --qui <e-mail de la personne qui lance> (il est rangé dans la fiche d\'enquête de chaque facture).'); }
 if (!fichierRapport) arret('Donne --rapport <fichier hors du dépôt>.');
 const rapportAbsolu = path.resolve(fichierRapport);
 if (rapportAbsolu === RACINE || rapportAbsolu.startsWith(`${RACINE}${path.sep}`)) arret('Le rapport ne s\'écrit jamais dans le dépôt (public) : choisis un fichier ailleurs.');
 if (fs.existsSync(rapportAbsolu)) arret('Ce fichier de rapport existe déjà : choisis un autre nom (un rapport d\'essai ne s\'écrase pas).');
-const lus = lireIds(fs.readFileSync(fichierIds, 'utf8'));
-if (lus.erreur) arret(lus.erreur);
-if (lus.ids.length > LOT_SCANS_MAX) arret(`${lus.ids.length} factures : ${LOT_SCANS_MAX} au plus par lancement. Rien n'a été lu.`);
-const empreintes = mode === 'pour_de_bon' ? empreintesEssai(fs.readFileSync(apresEssai, 'utf8')) : null;
-if (mode === 'pour_de_bon' && !essaiCouvreScans(empreintes, lus.ids)) arret(PHRASE_SANS_ESSAI_SCANS);
+const essais = mode === 'pour_de_bon' ? options('--apres-essai').map((f) => fs.readFileSync(f, 'utf8')) : [];
+if (essais.length > 1 && !tous) arret('--apres-essai : un seul rapport (plusieurs seulement avec --tous-fournisseurs).');
+const empreintes = mode === 'pour_de_bon' ? new Map(essais.flatMap((t) => [...empreintesEssai(t)])) : null;
+const lotMax = tous ? LOT_TOUS_MAX : LOT_SCANS_MAX;
+const tropDe = (n) => arret(`${n} factures : ${lotMax} au plus par lancement. Rien n'a été lu.`);
+let ids = null;   // null : à choisir dans la base, plus bas (tous les fournisseurs, sans --ids)
+if (fichierIds) {
+  const lus = lireIds(fs.readFileSync(fichierIds, 'utf8'));
+  if (lus.erreur) arret(lus.erreur);
+  ids = lus.ids;
+} else if (mode === 'pour_de_bon') {
+  ids = [...new Set(essais.flatMap(aEcrireEssai))].filter((id) => empreintes.has(id));
+  if (!ids.length) arret('Aucune facture à écrire dans cet essai : rien n\'a été lu.');
+}
+const dejaVues = new Set(sauf.flatMap((f) => { const v = dejaVuesEssai(fs.readFileSync(f, 'utf8')); if (!v.length) arret(`--sauf : ${f} n'est pas un rapport d'essai, ou il est vide.`); return v; }));
+const choisir = (liste) => partDe(liste, part).filter((id) => !dejaVues.has(id.toLowerCase()));
+if (ids) { ids = choisir(ids); if (ids.length > lotMax) tropDe(ids.length); }
+if (mode === 'pour_de_bon' && !essaiCouvreScans(empreintes, ids)) arret(PHRASE_SANS_ESSAI_SCANS);
 
 const lireSecret = creerLecteurSecrets({ projet });
 let config;
@@ -71,9 +95,17 @@ const stockage = creerStockageGcs();
 const lot = mode === 'pour_de_bon' ? nouveauLot('lot') : null;
 const unNombre = (sql, valeurs, colonne) => acces.dansTransaction(config, ROBOT_SCANS, true, async (cx) => (await cx.interroger(sql, valeurs)).rows[0]?.[colonne] ?? null);
 
+if (!ids) {
+  ids = choisir((await acces.dansTransaction(config, ROBOT_SCANS, true, async (cx) => (await cx.interroger(SQL_SCANS_CANDIDATS)).rows)).map((r) => r.id));
+  if (ids.length > lotMax) tropDe(ids.length);
+  console.log(`${ids.length} facture(s) candidate(s) choisie(s) dans la base.`);
+}
+let commence = false;   // le premier jet refuse d'écraser un fichier ; les suivants complètent le même rapport
+const ecrireRapport = (r) => { fs.writeFileSync(rapportAbsolu, texteRapportScans(r, { versionRegles: version }), { mode: 0o600, flag: commence ? 'w' : 'wx' }); commence = true; };
+
 const rapport = await relireScansLot({
-  ids: lus.ids, mode, empreintes, avecAcceptees,
-  plafondEur: plafondEur === undefined ? PLAFOND_TOTAL_SCANS_EUR : Number(plafondEur),
+  ids, mode, empreintes, avecAcceptees, tous, auFil: ecrireRapport,
+  plafondEur: plafondEur === undefined ? plafondMaxScans(tous) : Number(plafondEur),
   journal: (ligne) => console.log(ligne),
   installee: () => relectureCodeInstallee(acces, config, ROUTINE_PAR_DEFAUT),
   depense: () => unNombre(SQL_DEPENSE_SCANS, [COUT_INCONNU_EUR], 'total'),
@@ -82,8 +114,8 @@ const rapport = await relireScansLot({
   clientPour: async () => { const cle = String((await lireSecret(nomSecretLecture(config.espace))) ?? '').trim(); return cle ? creerClientIA({ cle }) : null; },
   relire: ({ factureId, client, identite, empreinteAttendue }) => relireParCode({ lireFacture, acces, robot: ROBOT_SCANS, routine: ROUTINE_PAR_DEFAUT, config, factureId, qui, parOu: 'lot', stockage, espace: identite,
     versionRegles: version, ecrire: mode === 'pour_de_bon', lot,
-    ia: iaPourScan({ mode, client, modele: MODELE_LECTURE_FACTURES, modeleSecours: MODELE_SECOURS_FACTURES, delais: DELAIS_IA_ROUTINE, avecAcceptees, empreinteAttendue }) }),
+    ia: iaPourScan({ mode, client, modele: MODELE_LECTURE_FACTURES, modeleSecours: MODELE_SECOURS_FACTURES, delais: DELAIS_IA_ROUTINE, avecAcceptees, tousFournisseurs: tous, empreinteAttendue }) }),
 });
-fs.writeFileSync(rapportAbsolu, texteRapportScans(rapport, { versionRegles: version }), { mode: 0o600, flag: 'wx' });
+ecrireRapport(rapport);
 console.log(`Rapport écrit : ${rapportAbsolu}`);
 process.exit(['fin', 'vide'].includes(rapport.arret) ? 0 : 1);

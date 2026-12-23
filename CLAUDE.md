@@ -40,6 +40,7 @@ Chaque point du brief = un critère observable, un test nommé par le numéro, u
 
 ## Tests
 `npm run test:module <nom>` pendant le travail ; avant la PR : les tests du module, `npm run test:smoke` et les tests de base de sa seule modification (`node outils/base/tester.js --seul <fichier>` et le `outils/base/tester-*.mjs` concerné, que GitHub ne joue pas). GitHub joue le reste : pas de fusion sans « Tests » vert. La suite complète n'est jamais lancée dans la session ni attendue. Pas d'étiquette posée sur une PR dont les tests tournent. Deux suites au plus en même temps, `TESTS_DECALAGE` différents (jamais 2 ni 7). Plus de 2 minutes : arrière-plan. `npm ci` seulement si le verrou a changé. `wiki/` est généré (`node scripts/wiki/construire.js`), un wiki en retard ne bloque pas. Une seule PR de docs par session.
+Avant toute mise en ligne chez un client, `node scripts/base-complete-verte.mjs <commit>` doit dire oui.
 
 ## Relecture Fable
 Obligatoire : serveur et MCP, données et migrations, règles, workflows, sécurité, liens et adresses, briefs d'agents, gros écrans ou changement de comportement. Pas pour les retouches d'interface (l'écrire dans la PR). Vérifier le quota ; sans Fable, les PR obligatoires attendent : jamais de relecture faite en le cachant.
