@@ -82,9 +82,9 @@ export const BUDGET_ROUTINE_MS = 120_000;
  * (300 s quand il est seul). Plus aucun scan n'est démarré après 120 s : 120 + 10 + 20 + 120 + 200 = 470 s, soit 70 s de marge sous les 540 s de la fonction, SANS compter l'annuaire (jusqu'à 21 s, encore appelé pour information) : marge réelle 49 s. Les valeurs au-delà de 60 s ne sont PAS mesurées.
  * Écran (lancement juste après « Valider » d'un courrier) : inchangé, la requête dure 120 s au plus.
  */
-export const DELAIS_IA_ROUTINE = Object.freeze({ controle: 10_000, principal: 120_000, secours: 200_000, seul: 300_000 });
+export const DELAIS_IA_ROUTINE = Object.freeze({ controle: 10_000, principal: 120_000, secours: 200_000, seul: 300_000, numero: 30_000 });
 export const ANNUAIRE_ECRAN = Object.freeze({ essais: 1, delaiMs: 4_000 });
-export const DELAIS_IA_ECRAN = Object.freeze({ controle: 5_000, principal: 35_000, secours: 55_000, seul: 90_000, identite: 20_000 });
+export const DELAIS_IA_ECRAN = Object.freeze({ controle: 5_000, principal: 35_000, secours: 55_000, seul: 90_000, identite: 20_000, numero: 10_000 });
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const objetSimple = (v) => v !== null && typeof v === 'object' && !Array.isArray(v) && !Buffer.isBuffer(v);
 /** Erreurs de Postgres qui veulent dire « la 058 n'est pas appliquée » : table absente, rôle absent, droit de prendre le rôle absent. */
@@ -121,6 +121,10 @@ const SQL_SCAN_LECTURE = 'insert into public.factures_scans (source_nom, source_
 // Plusieurs documents dans un même PDF (migration 069) : sans elle, rien n'est tenté et la fiche du PDF le signale.
 const SQL_PLUSIEURS = 'select to_regprocedure(\'public.lecture_plusieurs_documents()\') is not null as ok';
 const SQL_DEJA_LA = 'select i.id from public.factures_identite i, public.cles_facture($1::jsonb, $2) k where i.fournisseur_siren = k.siren and i.numero_normalise = k.numero_normalise limit 1';
+// Le numéro lu est-il déjà porté par une AUTRE facture du même fournisseur, à une autre date ou pour un autre montant ? (lecture seule ; la même facture reçue deux fois n'est pas en cause)
+const SQL_NUMERO_PORTE = 'select exists (select 1 from public.cles_facture($1::jsonb, $2) k join public.factures f on f.fournisseur_siren = k.siren and f.numero_normalise = k.numero_normalise '
+  + 'where f.id is distinct from $3::uuid and f.statut <> \'refusee\' and (f.date_facture <> $4::date or abs(abs(f.montant_ttc) - abs($5::numeric)) > 0.02)) as porte';
+const DELAI_NUMERO_MS = 3000;
 // Le document suivant d'un PDF : sans fiche (la base la crée), référence « <scan du tri>/<essai>/<rang du document> ».
 const SQL_SCAN_SUIVANT = 'insert into public.factures_scans (source_nom, source_ref, fichier_path, piece_jointe, fournisseur, numero, date_facture, montant_ht, montant_tva, montant_ttc, type_document, extraction) '
   + 'values (\'lecture:courrier\', $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb) returning facture_id';
@@ -402,6 +406,12 @@ export function creerServiceLecture({
     return avecIbansConnus(await identiteEspace(), { acces, config, robot: ROBOT });
   }
 
+  /** Pour `lireFacture` : vrai si une autre facture que `factureId` porte déjà ce numéro (SQL_NUMERO_PORTE). Une base lente ou en erreur remonte : le moteur garde alors le numéro. */
+  const numeroDejaPorte = (config, factureId) => (s) => acces.dansTransaction(config, ROBOT, true, async (cx) => {
+    await cx.interroger("select set_config('statement_timeout', $1, true)", [String(DELAI_NUMERO_MS)]);
+    return (await cx.interroger(SQL_NUMERO_PORTE, [JSON.stringify(s.extraction), s.numero, factureId, s.date_facture, s.montant_ttc])).rows[0]?.porte === true;
+  });
+
   /**
    * L'annuaire officiel, rangé dans `extraction.annuaire` (depuis le 12/12/2026 plus aucun contrôle ne le lit : il ne bloque plus l'acceptation ; gardé pour information) : après la lecture, hors de toute transaction, une fois par numéro. La routine laisse les délais de l'annuaire
    * (10 s, deux essais) ; l'action de l'écran, tenue par les 120 s de la porte, n'en fait qu'un de 4 s. Après un premier échec, les autres numéros du PDF ne sont pas appelés (borne le temps).
@@ -540,7 +550,7 @@ export function creerServiceLecture({
       if (!lu) {
         const f = await stockage.lire(config.bucket, `factures/${scan.fichier_path}`);
         if (!f || !f.contenu || f.contenu.length === 0) throw new ErreurIaTransitoire('fichier introuvable', []);
-        lu = await lireFacture({ fichier: { nom: 'facture.pdf', octets: new Uint8Array(f.contenu) }, modele, modeleSecours, delais, client, espace: await espace(), noterAppels, positions: true, releves: true,
+        lu = await lireFacture({ fichier: { nom: 'facture.pdf', octets: new Uint8Array(f.contenu) }, modele, modeleSecours, delais, client, espace: await espace(), noterAppels, positions: true, releves: true, numeroDejaPorte: numeroDejaPorte(config, scan.facture_id),
           signaler: (code) => journal({ action: 'lecture_planifiee', statut: 'erreur', code }) });
       }
     } catch (e) {

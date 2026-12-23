@@ -324,8 +324,8 @@ describe('Acquitter 2 : les gardes', () => {
     for (const r of ['factures_acquitter_point', 'factures_annuler_acquittement']) assert.ok(RPC_INTERDITES_N8N.includes(r), r);
     assert.ok(LECTURES_NAVIGATEUR.includes('v_factures_points_acquittes'));
   });
-  test('AE-19 version 10 ; un statut rangé avec la version d’avant est périmé ; le motif « doublon » reste proposé pour un doublon acquitté ; le recalcul après un geste est dans 142', () => {
-    assert.equal(VERSION_REGLE, 10);
+  test('AE-19 version 11 ; un statut rangé avec la version d’avant est périmé ; le motif « doublon » reste proposé pour un doublon acquitté ; le recalcul après un geste est dans 142', () => {
+    assert.equal(VERSION_REGLE, 11);
     assert.equal(statutPerime({ etat: 'aucun', version_regle: 6 }), true);
     assert.match(lire('js/modules/achatsfactures/examiner.js'), /etatConstate \?\? /);
     assert.match(lire('outils/base/migrations/142_points_acquittes.sql'), /create trigger[^;]*factures_points_acquittes/i);

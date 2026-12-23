@@ -230,6 +230,41 @@ export function lecturePasFinie(f, maintenant = Date.now()) {
     : { etat: 'pas_lue', libelle: T.pasLue, bulle: decidee ? T.bullePasLueDecidee : T.bullePasLue, phrase: T.phrasePasLue };
 }
 
+// ---------------------------------------------------------------- hors du total HT (le même texte que functions/src/base/lecture-factures/completer-papier.js, gardé égal par un test)
+
+/**
+ * 23/12/2026 : ce que le papier imprime HORS du total HT (taxe après la TVA, débours sans TVA). Les comptes sont justes si TTC = HT + TVA + X, si les lignes font HT + X, et si X est le montant d'une ligne
+ * qui le dit : un taux de TVA à 0, ou le mot taxe, débours, redevance, timbre… Sans une telle ligne : null (un total HT mal lu donnerait les deux mêmes égalités). Rend { montant, designation } ou null.
+ */
+export function horsTotalHt({ ht, tva, ttc }, lignes) {
+  if ([ht, tva, ttc].some((v) => v === null || v === undefined || v === '') || !Array.isArray(lignes) || !lignes.length) return null;
+  const c = (v) => Math.round(Number(v) * 100);
+  const x = c(ttc) - c(ht) - c(tva);
+  const vues = lignes.filter((l) => l && l.montant_ht !== null && l.montant_ht !== undefined);
+  if (!(x > 0) || vues.reduce((t, l) => t + c(l.montant_ht), 0) !== c(ht) + x) return null;
+  const mot = (d) => /\b(?:debours|taxes?|redevances?|contributions?|timbres?|consignes?|non soumis(?:es?)?|hors tva|sans tva)\b/.test(String(d ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase());
+  const dites = vues.filter((l) => c(l.montant_ht) > 0 && (mot(l.designation) || (l.taux_tva !== null && l.taux_tva !== undefined && Number(l.taux_tva) === 0)));
+  const seule = dites.find((l) => c(l.montant_ht) === x);
+  if (!seule && dites.reduce((t, l) => t + c(l.montant_ht), 0) !== x) return null;
+  return { montant: x / 100, designation: (seule ? [seule] : dites).map((l) => String(l.designation ?? '').trim()).filter(Boolean).join(' ; ').slice(0, 200) || null };
+}
+
+/**
+ * Quantité × prix unitaire ne fait pas le total HT de la ligne (tolérance et remise : voir `ecartDeLigne`, corrections-logique.js, qui le met en phrase). Rend { q, p, total, remise, net } ou null.
+ */
+export function produitDifferent(l) {
+  const sansValeur = (v) => v === null || v === undefined || v === '';
+  if (!l || l.ligne_vide || sansValeur(l.quantite) || sansValeur(l.prix_unitaire_ht) || sansValeur(l.montant_ht)) return null;
+  const [q, p, total] = [Number(l.quantite), Number(l.prix_unitaire_ht), Number(l.montant_ht)];
+  if (![q, p, total].every(Number.isFinite)) return null;
+  const remise = !sansValeur(l.remise_pct) && Number(l.remise_pct) > 0 && Number(l.remise_pct) <= 100 ? Number(l.remise_pct) : 0;
+  const brut = q * p;
+  const net = brut * (1 - remise / 100);
+  const tolerance = Math.max(2, Math.abs(q) * 0.5); // en centimes : max(0,02 €, |quantité| × 0,005 €)
+  const proche = (v) => Math.abs(Math.round(Math.abs(v) * 100) - Math.round(Math.abs(total) * 100)) <= tolerance;
+  return proche(brut) || (remise && proche(net)) ? null : { q, p, total, remise, net };
+}
+
 // ---------------------------------------------------------------- document qui n'est pas une facture (14/12/2026, A13)
 
 /** Textes du cas « ce document ne semble pas être une facture » : une seule ligne grise, jamais une alerte rouge ou orange. L'humain a le dernier mot (accepter, refuser restent possibles). */
@@ -241,6 +276,13 @@ export const TEXTES_NON_FACTURE = Object.freeze({
 
 const rempli = (v) => (typeof v === 'string' ? v.trim() !== '' : v !== null && v !== undefined);
 
+/** 23/12/2026 : le titre IMPRIMÉ du papier dit que ce n'est pas une facture (devis, proforma, commande client, bon) : la lecture l'a noté. Il peut porter un numéro, un total et des lignes. */
+const titreDitNonFacture = (f) => Array.isArray(f?.extraction?.avertissements) && f.extraction.avertissements.includes('titre_non_facture');
+/** Le ⓘ du contrôle « Document » : le titre lu, sinon le texte commun. */
+export const bulleNonFacture = (f) => (titreDitNonFacture(f)
+  ? `Le titre imprimé est « ${String(f.extraction.titre_document ?? '').slice(0, 120)} », pas « Facture ». Les contrôles d’une facture ne sont pas faits. Rejette ce document s’il n’est pas à payer, ou dis que c’est bien une facture.`
+  : TEXTES_NON_FACTURE.bulle);
+
 /**
  * « Ce document n'est clairement pas une facture » : la lecture est finie et sans erreur, et elle n'a trouvé NI numéro, NI montant (HT, TVA, TTC), NI fournisseur (nom, SIRET, SIREN, n° de TVA de l'UE) ;
  * aucune ligne n'est lue. Dans le doute, c'est une facture : au moindre indice (un avoir, une ligne, un chiffre corrigé à la main, des lignes illisibles) la réponse est non.
@@ -250,6 +292,7 @@ const rempli = (v) => (typeof v === 'string' ? v.trim() !== '' : v !== null && v
 export function documentNonFacture(f, lignes) {
   if (!f || typeof f.extraction !== 'object' || f.extraction === null || f.extraction_erreur) return false;
   if (f.type_document === 'avoir') return false;
+  if (titreDitNonFacture(f)) return true;
   if (f.lignes_etat === 'lues' || f.lignes_etat === 'somme_ecart') return false;
   if (lignes === null || (Array.isArray(lignes) && lignes.length > 0)) return false;
   const x = f.extraction;
@@ -598,7 +641,7 @@ export function pastillesCarte(f, { documentAcquitte = false } = {}) {
     else if (!documentAcquitte && documentNonFacture(f)) p.push({ libelle: 'Pas une facture ?', ton: 'neutre' }); // un seul repère gris, jamais « Informations manquantes » (même contrôle que l'Examiner)
     else {
       if (!f.fournisseur?.trim() || f.montant_ttc === null || f.montant_ttc === undefined) p.push({ libelle: 'Informations manquantes', ton: 'attention' });
-      if (f.montant_ht !== null && f.montant_tva !== null && f.montant_ttc !== null && enCentimes(f.montant_ht) + enCentimes(f.montant_tva) !== enCentimes(f.montant_ttc)) p.push({ libelle: 'Totaux à vérifier', ton: 'retard' });
+      if (f.montant_ht !== null && f.montant_tva !== null && f.montant_ttc !== null && enCentimes(f.montant_ht) + enCentimes(f.montant_tva) + enCentimes(f.extraction?.hors_total_ht?.montant ?? 0) !== enCentimes(f.montant_ttc)) p.push({ libelle: 'Totaux à vérifier', ton: 'retard' });
     }
   }
   return p;
