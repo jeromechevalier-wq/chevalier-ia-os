@@ -50,10 +50,11 @@ const COLONNES = () => h('colgroup', {}, ['ligne', 'qte', 'total', 'ou'].map((c)
  * qui rend { id, libelle } ou null ; `reprise()` : le chantier d'avant la réouverture ({ id, libelle }) ou null ; `lecture()` : vrai pour un compte lecteur (AF5a : ni
  * « Valider » ni « Reprendre » sur une proposition).
  * `relireFacture()` (23/12/2026) : relit le chantier de la facture après un choix sur « Toute la facture » (la base le fait suivre, migration 167) ; null : rien.
+ * `memoire` (23/12/2026, « retrouver l'écran tel que quitté ») = { lire(factureId), garder(factureId, etape) } : l'étape ouverte gardée dans l'onglet de travail ; null : rien n'est gardé.
  * `repere()` (A9, 22/12/2026, décision « un clic sur une ligne surligne CETTE ligne », à toutes les étapes) : les rappels de la fiche (examiner.js) pour surligner sur le PDF la ligne ou le bon
  * cliqué ({ choixLigne, choixBon, voir, actif, touches, cliquable, phrase }) ; null : rien n'est cliquable (comme avant). L'étape ne lit rien de plus : les cadres sont déjà lus par la fiche.
  */
-export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null, reprise = () => null, lecture = compteLecteur, actionFiche = () => null, repere = () => null, controles = () => null, moi = () => '', donneesRegles = null, relireFacture = null }) {
+export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null, reprise = () => null, lecture = compteLecteur, actionFiche = () => null, repere = () => null, controles = () => null, moi = () => '', donneesRegles = null, relireFacture = null, memoire = null }) {
   // A10 : `moi()` : l'adresse de la personne connectée (« validée par toi ») ; `donneesRegles` : les portes du moteur (creerDonneesRegles), remplaçables dans les tests.
   // A4 « fiche sans Rouvrir » (22/12/2026, dessins pages 02 à 04 validés) : `controles()` rend le résumé des contrôles de la fiche pour le bouton « 1 · Contrôles »
   // ({ etat: 'points', n } | { etat: 'ok' } | { etat: 'nonFait', bulle }) ou null (bouton absent). L'étape « Contrôles » ne remplace PAS le tableau « Les lignes » :
@@ -86,10 +87,16 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
   let minuteurBandeau = null;
   const DUREE_BANDEAU = 6000;
 
+  /** Change d'étape ET le retient dans l'onglet (`null` = aucune : retenu aussi, « Contrôles » ne se rouvre pas d'office au retour). */
+  function poserEtape(quelle) { etapeOuverte = quelle; if (factureLue !== null) memoire?.garder?.(factureLue, quelle); }
+
   /** Lit l'affectation de la facture `f` (le reste de la fiche ne l'attend jamais). `silencieux` : garde l'affichage pendant la relecture. */
   async function charger(f, { silencieux = false } = {}) {
     const n = ++numero;
-    if (factureLue !== f.id) { etat = 'chargement'; endroits = []; lignes = []; propositions = new Map(); lus = new Map(); luFacture = null; etapeOuverte = null; controlesProposesPour = null; surligne = new Set(); erreurGeste = ''; erreurValidation = ''; detail = new Map(); cacherBandeau(); }
+    if (factureLue !== f.id) { etat = 'chargement'; endroits = []; lignes = []; propositions = new Map(); lus = new Map(); luFacture = null; etapeOuverte = null; controlesProposesPour = null; surligne = new Set(); erreurGeste = ''; erreurValidation = ''; detail = new Map(); cacherBandeau();
+      const gardee = memoire?.lire?.(f.id); // undefined : jamais quittée dans cet onglet, l'arrivée ordinaire
+      if (gardee !== undefined) { etapeOuverte = gardee; controlesProposesPour = f.id; }
+    }
     else if (!silencieux && etat !== 'ok') etat = 'chargement';
     factureLue = f.id;
     try {
@@ -281,22 +288,22 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
   /** Ouvre l'étape et y descend (lien « voir l'étape Chantiers » du cadre du haut). */
   function ouvrir() {
     if (etat !== 'ok' && etat !== 'chargement') return;
-    etapeOuverte = 'chantiers';
+    poserEtape('chantiers');
     redessiner();
     requestAnimationFrame(() => document.querySelector('[data-bloc="etape-chantiers"]')?.scrollIntoView({ block: 'start', behavior: 'smooth' }));
   }
   /** Un clic sur un rond : l'étape déjà ouverte se ferme (retour au tableau « Les lignes »), sinon elle s'ouvre à la place de l'autre. */
-  function basculer(quelle) { etapeOuverte = etapeOuverte === quelle ? null : quelle; surligne = new Set(); fermerMenu(); redessiner(); }
+  function basculer(quelle) { poserEtape(etapeOuverte === quelle ? null : quelle); surligne = new Set(); fermerMenu(); redessiner(); }
   /** Les boutons « Suite : Catégories → » et « ← Reste l'étape Chantiers » : ouvre cette étape (jamais une fermeture) et y descend. */
   function passerA(quelle) {
-    etapeOuverte = quelle; surligne = new Set(); fermerMenu(); redessiner();
+    poserEtape(quelle); surligne = new Set(); fermerMenu(); redessiner();
     requestAnimationFrame(() => document.querySelector(`[data-bloc="etape-${quelle}"]`)?.scrollIntoView({ block: 'start', behavior: 'smooth' }));
   }
 
   /** Défile jusqu'à la ligne (ou la case) `cle` et la surligne ; la marge de défilement du CSS la garde sous la barre d'onglets collante. */
   function montrer(cles) {
     surligne = new Set(cles);
-    if (etapeOuverte !== 'chantiers' && etapeOuverte !== 'categories') etapeOuverte = 'chantiers';
+    if (etapeOuverte !== 'chantiers' && etapeOuverte !== 'categories') poserEtape('chantiers');
     redessiner();
     const premiere = cles[0];
     if (!premiere) return;
@@ -825,7 +832,7 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
     proposerControles: (factureId, aDesPoints) => {
       if (controlesProposesPour === factureId) return;
       controlesProposesPour = factureId;
-      if (aDesPoints && etapeOuverte === null && etat !== 'absente') etapeOuverte = 'controles'; // base sans la migration 100 : pas de barre, rien à ouvrir
+      if (aDesPoints && etapeOuverte === null && etat !== 'absente') poserEtape('controles'); // base sans la migration 100 : pas de barre, rien à ouvrir
     },
     etat: () => etat,
     arreter: () => { numero += 1; fermerMenu(); cacherBandeau(); },

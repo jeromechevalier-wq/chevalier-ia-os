@@ -25,7 +25,7 @@ import { compteLecteur } from './compte-lecteur.js';
 import { jourCourt } from './jour-court.js';
 import { MOTS_COUT_HAUSSES } from './cout-hausses-mots.js';
 import {
-  TEXTES_CARNETS_ECRAN, texteMontant, texteEnjeu, avoirDe, enjeuDe, enjeuADecider, totauxEnCours, totauxADecider, bulleTotal, achatsComptes, aUnCarnet, facturesDuCarnet, montantsChanges, raisonLecture,
+  TEXTES_CARNETS_ECRAN, texteMontant, texteEnjeu, avoirDe, enjeuDe, enjeuADecider, totauxEnCours, totauxADecider, chiffresCarte, bulleTotal, achatsComptes, aUnCarnet, facturesDuCarnet, montantsChanges, raisonLecture,
 } from './negociation-carnets-ecran.js';
 import { prixEnvoye } from './qui-quand.js';
 import { noteSuiviVisible, numeroFacture } from './a-negocier.js';
@@ -35,7 +35,7 @@ import {
   avertissementsPrix, etatEnregistrer, corpsAppel, resumeAppel, historiqueParAppel, evenementsDeDecision, lirePrixSaisi,
 } from './negociation-fournisseur-simple.js';
 import {
-  TEXTES_ECRAN, deuxChiffres, ligneChiffreCours, ligneChiffreAutres, etatArticle, pourcentHausse, textePourcent, resumerADecider,
+  TEXTES_ECRAN, ligneChiffreCours, ligneChiffreAutres, etatArticle, pourcentHausse, textePourcent, resumerADecider,
   actionDuMoment, etapesNegociation, filArticle, scoreNegociation, texteGagne, libelleBouton,
 } from './negociation-fournisseur-ecran.js';
 
@@ -687,7 +687,7 @@ export function creerCorpsSimple(ctx) {
     const resumeDecider = r.hausse ? resumerADecider(nouvelles) : null;
     const contactesParStatut = r.hausse ? new Set((statuts?.en_negociation ?? []).map((a) => String(a.id))) : null;
     const etats = enCours.map((x) => etatArticle(x, { evenements: evenementsDeDecision(r.journal?.evenements, x.id), contactesParStatut, maintenant }));
-    const chiffres = deuxChiffres({ statuts, details });
+    const totalCours = totauxEnCours(r.carnets, enCours.map((x) => x.id)), totalADecider = totauxADecider(r.annuels, nouvelles.map((x) => x.articleId));
     const action = actionDuMoment({ articles: etats, decider: resumeDecider });
     const etapes = etapesNegociation({ articles: etats, decider: resumeDecider, action });
     const aDecider = statuts?.a_decider?.length ?? 0;
@@ -703,8 +703,8 @@ export function creerCorpsSimple(ctx) {
     }
     // 1. les deux cases ; 2. les trois étapes ; 3. « À faire maintenant »
     enfants.push(h('div', { class: 'nf-chiffres', dataset: { role: 'deux-chiffres' } },
-      caseChiffre({ cle: 'cours', titre: TEXTES_CARNETS_ECRAN.titreCours, t: totauxEnCours(r.carnets, enCours.map((x) => x.id)), ligne: ligneChiffreCours(etats), phrase: TEXTES_CARNETS_ECRAN.bulleAvoir, phraseEnjeu: TEXTES_CARNETS_ECRAN.bulleEnjeuCours, role: 'chiffre-en-cours' }),
-      caseChiffre({ cle: 'autres', titre: TEXTES_CARNETS_ECRAN.titreADecider(r.annuels?.depuis), t: totauxADecider(r.annuels, nouvelles.map((x) => x.articleId)), ligne: r.hausse ? ligneChiffreAutres(aDecider) : null, phrase: TEXTES_CARNETS_ECRAN.bulleCout, phraseEnjeu: TEXTES_CARNETS_ECRAN.bulleEnjeuDecider,
+      caseChiffre({ cle: 'cours', titre: TEXTES_CARNETS_ECRAN.titreCours, t: totalCours, ligne: ligneChiffreCours(etats), phrase: TEXTES_CARNETS_ECRAN.bulleAvoir, phraseEnjeu: TEXTES_CARNETS_ECRAN.bulleEnjeuCours, role: 'chiffre-en-cours' }),
+      caseChiffre({ cle: 'autres', titre: TEXTES_CARNETS_ECRAN.titreADecider(r.annuels?.depuis), t: totalADecider, ligne: r.hausse ? ligneChiffreAutres(aDecider) : null, phrase: TEXTES_CARNETS_ECRAN.bulleCout, phraseEnjeu: TEXTES_CARNETS_ECRAN.bulleEnjeuDecider,
         role: 'chiffre-a-decider', manque: r.hausse ? null : TEXTES_ECRAN.statutsNonLus })));
     if (r.carnets?.lecture === 'panne' || r.annuels?.lecture === 'panne' || r.annuels?.enjeux?.lecture === 'panne') enfants.push(h('p', { class: 'cs-erreur', role: 'alert', dataset: { role: 'carnets-panne' } }, MOTS_COUT_HAUSSES.lecture_impossible, ' ',
       bouton('bouton-secondaire', 'reessayer-carnets', TEXTES_FACTURES_CITEES.reessayer, async () => { if (!(await recharger({ silencieux: true })) && vivant()) toast(MOTS_COUT_HAUSSES.lecture_impossible, { type: 'erreur' }); })));
@@ -736,7 +736,7 @@ export function creerCorpsSimple(ctx) {
     const resume = rien ? (terminees.length ? `aucune en cours · ${terminees.length} terminée${terminees.length > 1 ? 's' : ''}` : 'aucune négociation')
       : [enCours.length ? `${enCours.length} en cours` : null, aRelancer ? `${aRelancer} à relancer` : null, aDecider ? `${aDecider} à décider` : null].filter(Boolean).join(' · ') || 'aucune en cours';
     racine = h('div', { class: 'nf-ecran', dataset: { role: 'ecran-negociation' } }, enfants);
-    return { enfants: [racine], resume, rien, carte: { nbEnCours: enCours.length, chiffres } }; // `carte` : ce que résume la carte « Négociations » de la fiche fournisseur (20/12/2026)
+    return { enfants: [racine], resume, rien, carte: { nbEnCours: enCours.length, chiffres: chiffresCarte({ lu: Boolean(r.hausse), enCours: totalCours, aDecider: totalADecider }) } }; // `carte` : ce que résume la carte « Négociations » de la fiche fournisseur (20/12/2026)
   }
   return { rendre, etat: ui, brouillon, dernier: () => rendu };
 }

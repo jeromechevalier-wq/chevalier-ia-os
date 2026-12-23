@@ -42,13 +42,14 @@ const echec = (e, quoi) => {
 /**
  * Les carnets des négociations d'un fournisseur : { lecture, complet, parDecision (Map décision → ligne de la vue), lignes (Map carnet → achats), factures (Map facture → { numero, chemin }) }.
  * Les achats ne sont lus que pour les négociations en cours (une négociation terminée est figée et n'est pas montrée ici). Achats ou factures illisibles : tout est « panne », jamais un détail
- * à moitié lu à côté d'un total.
+ * à moitié lu à côté d'un total. `sansAchats` (la carte de la fiche, qui ne montre que l'enjeu) : ni les achats ni les factures ne sont lus.
  */
-export async function lireCarnetsNegociations(fournisseurId, client) {
+export async function lireCarnetsNegociations(fournisseurId, client, { sansAchats = false } = {}) {
   const vide = (lecture) => ({ lecture, complet: false, parDecision: new Map(), lignes: new Map(), factures: new Map() });
   try {
     const { lignes: carnets, complet } = await avecOuSans162(async (colonnes) => lignesDe(await client.lire(VUE_CARNETS_NEGOCIATIONS, { colonnes, filtres: [['fournisseur_id', 'eq', String(fournisseurId)]], tri: ['decision_id'] })),
       COLONNES_NEGOCIATIONS_137, COLONNES_NEGOCIATIONS_162);
+    if (sansAchats) return { ...vide('ok'), complet, parDecision: new Map(carnets.map((c) => [String(c.decision_id), c])) };
     const ouverts = carnets.filter((c) => c.carnet_id && !c.date_arret);
     const achats = await parPaquets(ouverts.map((c) => c.carnet_id), (ids) => client.lire(TABLE_LIGNES_CARNETS, { colonnes: [...COLONNES_LIGNES_CARNETS], filtres: [['carnet_id', 'in', ids], ['archive_le', 'is', null]], tri: ['date_achat', 'ligne_id', 'carnet_id'] }));
     const lignes = new Map(ouverts.map((c) => [String(c.carnet_id), []]));
@@ -62,7 +63,7 @@ export async function lireCarnetsNegociations(fournisseurId, client) {
 }
 
 /** L'enjeu par an des hausses à décider (170) : { lecture, parArticle (Map article → ligne de la vue) }. Une panne ici n'efface pas le coût depuis le 1er janvier. */
-async function lireEnjeux(articles, client) {
+export async function lireEnjeux(articles, client) {
   try {
     const lignes = await parPaquets(articles, (ids) => client.lire(VUE_ENJEUX_HAUSSES, { colonnes: [...COLONNES_ENJEUX], filtres: [['article_fournisseur_id', 'in', ids]], tri: ['article_fournisseur_id'] }));
     return { lecture: 'ok', parArticle: new Map(lignes.map((l) => [String(l.article_fournisseur_id), l])) };

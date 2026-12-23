@@ -2,7 +2,7 @@
 import { describe, test } from 'node:test'
 import { expect } from './_expect-achatsfactures.js'
 import { vueGardeeValide, ZOOM_MIN, ZOOM_MAX } from '../js/modules/achatscommun/pdf-deplacement.js'
-import { lireVuePdf, etatAvecVuePdf, memoirePdfDuPoste, oublierMemoirePdf, LIMITE_VUES_PDF } from '../js/modules/achatsfactures/memoire-pdf-onglet.js'
+import { lireVuePdf, etatAvecVuePdf, memoirePdfDuPoste, oublierMemoirePdf, LIMITE_VUES_PDF, lireEtape, etatAvecEtape } from '../js/modules/achatsfactures/memoire-pdf-onglet.js'
 
 const VUE = { page: 2, zoom: 2, gauche: 120, haut: 900 }
 
@@ -127,5 +127,31 @@ describe('G2 deux sous-onglets du même onglet : la copie de l’état faite par
     expect(memoirePdfDuPoste({ cle: 'fournisseur:fo1', etat: null, garder() {} }).lire('f100', 'f100.pdf')).toBe(null)
     oublierMemoirePdf()
     expect(memoirePdfDuPoste({ cle: 'fournisseur:fo1', etat: { pdf: [] }, garder() {} }).lire('f100', 'f100.pdf')).toBe(null)
+  })
+})
+
+describe('23/12/2026 : l’étape ouverte d’une facture gardée dans son onglet', () => {
+  test('ET-1 chaque facture a son étape ; « aucune » (null) se retient ; jamais vue ou illisible : undefined ; le reste de l’état ne change pas', () => {
+    let e = etatAvecEtape({ pdf: ['x'] }, 'f1', 'chantiers')
+    e = etatAvecEtape(e, 2, null)
+    expect(lireEtape(e, 'f1')).toBe('chantiers')
+    expect(lireEtape(e, '2')).toBe(null)
+    expect(lireEtape(e, 'f3')).toBe(undefined)
+    expect(e.pdf).toEqual(['x'])
+    expect(etatAvecEtape(e, 'f1', 'inventee')).toEqual(e)
+    expect(lireEtape({ etapes: [{ id: 'f1', etape: 'inventee' }, null] }, 'f1')).toBe(undefined)
+    expect(lireEtape(null, 'f1')).toBe(undefined)
+    for (let i = 0; i < LIMITE_VUES_PDF + 3; i += 1) e = etatAvecEtape(e, `g${i}`, 'controles')
+    expect(e.etapes.length).toBe(LIMITE_VUES_PDF)
+  })
+  test('ET-2 l’étape et la vue du PDF partagent l’état de l’onglet sans s’effacer ; une PAGE ne garde rien', () => {
+    oublierMemoirePdf()
+    let range = {}
+    const m = memoirePdfDuPoste({ cle: 'k', etat: {}, garder: (x) => { range = x } })
+    m.garder('f1', 'a.pdf', VUE); m.etape.garder('f1', 'categories'); m.garder('f1', 'a.pdf', { ...VUE, page: 3 })
+    expect(lireEtape(range, 'f1')).toBe('categories')
+    expect(lireVuePdf(range, 'f1', 'a.pdf').page).toBe(3)
+    expect(memoirePdfDuPoste({ cle: 'k', page: true, etat: {}, garder: () => {} })).toBe(null)
+    oublierMemoirePdf()
   })
 })

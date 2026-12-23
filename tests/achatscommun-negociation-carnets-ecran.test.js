@@ -2,6 +2,7 @@
 // Données inventées, exemple des dessins : enduit 200 €, panneau 300 €, total 500 € ; enjeu 660 € + 600 €. Aucun réseau.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { resumeCarteFiche } from '../js/modules/achatscommun/negociation-fournisseur-ecran.js';
 import * as E from '../js/modules/achatscommun/negociation-carnets-ecran.js';
 import { lireCarnetsNegociations, lireCarnetsAnnuels } from '../js/modules/achatscommun/negociation-carnets-donnees.js';
 
@@ -163,4 +164,32 @@ test('EN-17 les carnets de l’année : par paquets, depuis le 1er janvier de Pa
   const vide = client({});
   assert.equal((await lireCarnetsAnnuels([], vide)).lecture, 'ok');
   assert.equal(vide.appels.length, 0);
+});
+
+// ------------------------------------------------------------------ 23/12/2026 : la carte « Négociations » de la fiche dit le même enjeu que l'écran Négociations
+test('40-6 la carte de la fiche = la somme des deux « Enjeu par an » de l’écran Négociations, jamais un autre calcul ; un montant inconnu est dit, jamais compté 0', () => {
+  const enjeux = (l) => ({ enjeux: { lecture: 'ok', parArticle: new Map(l.map((x) => [x.article_fournisseur_id, x])) } });
+  const annuels = enjeux([{ article_fournisseur_id: 'x', etat: 'hausse', prix_avant: '100', prix_actuel: '102', quantite_12_mois: '150', enjeu_an: '300' }, { article_fournisseur_id: 'y', etat: 'sans_quantite', enjeu_an: null }]);
+  const enCours = E.totauxEnCours(lus(DEUX()), ['a', 'b']);
+  const de = (articles, lu = true) => resumeCarteFiche({ nbEnCours: 2, chiffres: E.chiffresCarte({ lu, enCours, aDecider: E.totauxADecider(annuels, articles) }) });
+  const tout = de(['x']);
+  assert.deepEqual(tout.parties, ['2 en cours', '1 hausse à décider']);
+  assert.equal(ns(tout.enJeu.texte), '1 560 € / an en jeu'); // 660 + 600 + 300
+  assert.equal(tout.enJeu.bulle, null);
+  const partiel = de(['x', 'y']);
+  assert.equal(ns(partiel.enJeu.texte), '1 560 € / an en jeu');
+  assert.match(partiel.enJeu.bulle, /^1 article sans calcul : Aucun achat depuis 12 mois.*[^.]\.$/);
+  assert.equal(de(['x'], false).enJeu, null);
+  // Base sans les carnets, ou lecture en panne : « – ⓘ » avec la raison de l'écran, jamais 0 € ni l'ancien calcul.
+  const sans = resumeCarteFiche({ nbEnCours: 1, chiffres: E.chiffresCarte({ lu: true, enCours: E.totauxEnCours({ lecture: 'absente' }, ['a']), aDecider: E.totauxADecider(null, []) }) });
+  assert.equal(sans.enJeu.texte, null);
+  assert.match(sans.enJeu.manque, /pas encore installé.*[^.]\.$/);
+});
+test('40-6 la carte ne lit ni les achats ni les factures des carnets : une seule lecture, le même enjeu', async () => {
+  const vues = [];
+  const client = { lire: async (vue) => { vues.push(vue); return { lignes: vue === 'v_carnets_negociations' ? DEUX() : [] }; } };
+  const r = await lireCarnetsNegociations('f-a', client, { sansAchats: true });
+  assert.deepEqual(vues, ['v_carnets_negociations']);
+  assert.equal(r.lecture, 'ok');
+  assert.equal(E.totauxEnCours(r, ['a', 'b']).enjeu.valeur, 1260);
 });

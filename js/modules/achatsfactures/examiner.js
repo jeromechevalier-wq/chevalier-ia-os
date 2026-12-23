@@ -148,6 +148,7 @@ const BULLE_PRIX = 'Cette ligne n’a pas de prix lu : clique ✎ pour le saisir
  * `sansRetour` = pas de flèche vers la liste ; `titreTete(f)` = contenu du titre (le nom du fournisseur devient un bouton qui ouvre sa fiche) ;
  * `surRendu({ etat, f })` = appelée après chaque dessin (etat : 'chargement' | 'acces' | 'erreur' | 'introuvable' | 'ok').
  * `memoirePdf` (A16, 22/12/2026) = { lire(factureId, chemin), garder(factureId, chemin, vue) } : la vue du PDF (page, zoom, position) gardée dans l'onglet de travail (memoire-pdf-onglet.js) ;
+ * elle porte aussi `etape` = { lire(factureId), garder(factureId, etape) } (23/12/2026) : l'étape ouverte (Contrôles, Chantiers, Catégories) quand on quitte l'onglet ;
  * une vue gardée pour CETTE facture et CE fichier l'emporte sur l'ouverture à la page du numéro. Sans elle, rien ne change.
  * La fonction d'arrêt renvoyée porte aussi `relire()` : une relecture silencieuse de la facture (voir en bas du fichier).
  */
@@ -295,6 +296,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     actionFiche: () => boutonDesEtapes(), repere: () => repereEtape, controles: () => resumeDesControles(),
     moi: () => moi, // A10 : « validée par toi »
     relireFacture: () => relireChantierDeLaFacture(),
+    memoire: memoirePdf?.etape ?? null, // 23/12/2026 : l'étape ouverte, gardée dans l'onglet
   });
   // Relecture Opus du 17/12 (constat 2) : un geste de l'étape « Chantiers » change l'état calculé (104 : case « chantier ») ; l'étiquette d'état est relue avant de redessiner,
   // sinon elle resterait périmée jusqu'à la relecture suivante. Lecture en échec : `lireEtatIa` rend null (mot de repli), jamais d'erreur.

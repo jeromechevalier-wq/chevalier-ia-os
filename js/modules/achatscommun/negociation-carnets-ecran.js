@@ -107,6 +107,14 @@ export const totauxADecider = (annuels, articles) => ({
   }), { ecrire: texteMontant }),
   enjeu: reunir(articles.map((id) => enjeuADecider(annuels, id)), { ecrire: texteEnjeu }),
 });
+/**
+ * Ce que résume la carte « Négociations » de la fiche d'un fournisseur (23/12/2026) : l'« Enjeu par an (estimation) » des DEUX cases de l'écran Négociations, jamais un autre calcul.
+ * `lu` : les statuts des hausses ont été lus. Rend { lu, enCours, aDecider }, chacun { nb, total (null : aucun montant connu), sansCalcul, raisons (sans point final) }.
+ */
+export function chiffresCarte({ lu, enCours, aDecider }) {
+  const de = ({ nb, enjeu }) => ({ nb, total: enjeu.valeur, sansCalcul: enjeu.sans, raisons: enjeu.raisons.map((x) => String(x ?? '').replace(/\.$/, '')) });
+  return { lu, enCours: de(enCours), aDecider: de(aDecider) };
+}
 /** La bulle d'un total : sa phrase, puis « 1 article sans calcul : … » s'il en manque. */
 export const bulleTotal = (phrase, t) => (t.sans && t.valeur !== null ? `${phrase} ${pluriel(t.sans, 'article', 'articles')} sans calcul : ${t.raisons.join(' ')}` : phrase);
 

@@ -53,6 +53,7 @@ const actionsVues = (page) => page.evaluate(() => window.__actions.map((a) => a.
 
 test('40-1 (20/12/2026) la fiche du fournisseur : UNE carte « Négociations », « 1 en cours · 11 hausses à décider · 3 140 € / an en jeu », et le lien ; plus de cadre, d’étapes ni de gestes dans la fiche', async ({ page }) => {
   await page.setViewportSize({ width: 900, height: 1400 });
+  await poserFauxCarnets(page, carnetsNG());
   await poserBase(page, jeuNG());
   await ouvrirFicheSeule(page, NOM_A);
   const carte = page.locator('[data-role="carte-negociations"]');
@@ -63,6 +64,25 @@ test('40-1 (20/12/2026) la fiche du fournisseur : UNE carte « Négociations »,
   await expect(page.locator('[data-role="contacts-fiche"]')).toHaveText('Contact Comptoir · 04 00 00 00 02 · comptoir@exemple.test'); // un seul contact : rien après lui (jamais le mot « null »)
   await expect(page.locator('[data-role="fiche"]').locator('[data-role="negociation-fiche"], [data-role="ecran-negociation"], .nf-etapes, [data-action="contacter-groupe"]')).toHaveCount(0);
   await page.locator('[data-role="fiche"]').screenshot({ path: `${DOSSIER}40-1-carte-negociations-fiche.png`, animations: 'disabled' });
+});
+
+test('40-6 (23/12/2026) la carte dit le MÊME enjeu par an que l’écran Négociations, même quand l’ancien calcul (quantité moyenne de la période) donnait autre chose ; base sans carnets : « – ⓘ », jamais l’ancien montant', async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 1400 });
+  const carnets = carnetsNG();
+  carnets.achats['art-cim'][0].quantite = 10; // 12 × (10 + 50) = 720 € (l'ancien calcul disait 1 320 €)
+  for (const a of Object.values(carnets.annuels)) a.enjeu /= 2; // 910 € (l'ancien calcul disait 1 820 €)
+  await poserFauxCarnets(page, carnets);
+  await poserBase(page, jeuNG());
+  await ouvrirFicheSeule(page, NOM_A);
+  const phrase = page.locator('[data-role="carte-negociations-phrase"]');
+  await expect(page.locator('[data-role="carte-negociations"]')).toHaveAttribute('data-etat', 'ok');
+  expect(esp(await phrase.innerText())).toBe('1 en cours · 11 hausses à décider · 1 630 € / an en jeu');
+  await page.locator('[data-role="carte-negociations"] [data-role="ouvrir-negociations"]').click();
+  await expect(cadre(page).locator('[data-role="chiffre-en-cours"]')).toContainText(/≈\s720/);
+  await expect(cadre(page).locator('[data-role="chiffre-a-decider"]')).toContainText(/≈\s910/);
+  await page.evaluate(() => { window.__modeCarnets = { lecture: 'absente' }; history.back(); });
+  await expect(phrase.locator('[data-role="donnee-manquante"]')).toHaveCount(1);
+  expect(esp(await phrase.innerText())).not.toMatch(/\d €/);
 });
 
 test('40-5 (20/12/2026) le lien de la carte ouvre l’écran Négociations de CE fournisseur : son nom, le cadre complet (deux cases de deux montants, étapes, « Contacter le fournisseur », hausses à décider), « Négociations » allumé au menu, retour à la liste', async ({ page }) => {
