@@ -51,7 +51,7 @@ export const AGENCE = (siret) => ({ id: 'ag1', fournisseur_id: null, siret, nom_
 
 /** Faux réseau posé AVANT le chargement. `options` : { vuesAbsentes, vuesEnPanne, endroits, reprises, agences, etatIa }. Pendant le test : `window.__faux.chantiersEnPanne`. */
 export async function poserFauxReseau(page, options = {}) {
-  await page.addInitScript(({ factures, chantiers, lignes, bons, vuesAbsentes, vuesEnPanne, endroits, reprises, agences, chantiersEnPanne, etatIa, reperes, propositions, propositionFacture, comptage, fiches, reglesIa }) => {
+  await page.addInitScript(({ factures, chantiers, lignes, bons, vuesAbsentes, vuesEnPanne, endroits, reprises, agences, chantiersEnPanne, etatIa, reperes, propositions, propositionFacture, comptage, fiches, reglesIa, agencesPosees }) => {
     // Ce qui est posé survit à un rechargement de la page (comme dans la base).
     const garde = JSON.parse(sessionStorage.getItem('af3b-endroits') ?? 'null');
     const faux = { factures, chantiers, lignes, vuesAbsentes, vuesEnPanne, endroits: garde?.endroits ?? endroits ?? [], ordre: garde?.ordre ?? 100, reprises: reprises ?? {}, chantiersEnPanne };
@@ -125,12 +125,13 @@ export async function poserFauxReseau(page, options = {}) {
       if (u.pathname.startsWith('/action/regles_') && reglesIa) {
         const r = window.__faux.reglesIa ?? (window.__faux.reglesIa = { ...reglesIa });
         if (r.installe === false) return rep({ ok: true, installe: false, reglages: [] });
-        if (u.pathname === '/action/regles_lire') return rep({ ok: true, installe: true, reglages: [{ case_code: 'chantier', mode: r.mode ?? 'manuel', par_defaut: !r.mode }] });
+        if (u.pathname === '/action/regles_lire') return rep({ ok: true, installe: true, reglages: [{ case_code: 'chantier', mode: r.mode ?? 'manuel', par_defaut: !r.mode }, { case_code: 'agence', mode: r.modeAgence ?? 'manuel', par_defaut: !r.modeAgence }] });
         if (u.pathname === '/action/regles_cases_fiabilite') return rep({ ok: true, validees: 0, jugees: 0, validees_5: 0, jugees_5: 0, ...(r.fiabilite ?? {}) });
         if (u.pathname === '/action/regles_regler') {
           if (r.reglerEchoue) return rep({ code: 'echec', message: 'panne simulée' }, 500);
-          if ((corps.mode_attendu ?? null) !== (r.mode ?? 'manuel')) return rep({ code: 'a_change', message: 'Ce réglage vient de changer : recharge la page.' }, 409);
-          r.mode = corps.mode;
+          const cle = corps.case_code === 'agence' ? 'modeAgence' : 'mode';
+          if ((corps.mode_attendu ?? null) !== (r[cle] ?? 'manuel')) return rep({ code: 'a_change', message: 'Ce réglage vient de changer : recharge la page.' }, 409);
+          r[cle] = corps.mode;
           return rep({ ok: true, mode: corps.mode });
         }
       }
@@ -229,13 +230,28 @@ export async function poserFauxReseau(page, options = {}) {
         f.etablissement_id = corps.agence_id;
         return rep({ ok: true, ancienne_agence_id: corps.ancienne_agence_id, agence_id: corps.agence_id, fournisseur_change: false });
       }
+      // 175 (liste de choix unique) : seulement avec l'option `agencesPosees` ; sinon la vue et la porte sont absentes (base sans 175 : 404, l'agence part avec la facture).
+      // `window.__faux.refusAgence` = { code, message } : la porte refuse ; `faux.agencePar[<facture>]` : qui a posé l'agence.
+      if (agencesPosees && u.pathname === '/rest/v1/v_agences_posees') {
+        const f = faux.factures.find((x) => x.id === eq(u, 'facture_id'));
+        const par = faux.agencePar?.[f?.id];
+        return liste(f?.etablissement_id && par ? [{ facture_id: f.id, etablissement_id: f.etablissement_id, pose_par: par, pose_le: '2026-12-23T10:00:00Z' }] : []);
+      }
+      if (agencesPosees && u.pathname === '/action/poser_agence') {
+        if (faux.refusAgence) return rep(faux.refusAgence, 409);
+        const f = faux.factures.find((x) => x.id === corps.facture_id);
+        if ((f.etablissement_id ?? null) !== (corps.agence_vue ?? null)) return rep({ code: 'a_change', message: 'Cette facture vient de changer : recharge la page.' }, 409);
+        f.etablissement_id = corps.agence_id;
+        faux.agencePar = { ...faux.agencePar, [f.id]: agencesPosees === true ? 'personne@exemple.test' : agencesPosees };
+        return rep({ ok: true, agence_id: corps.agence_id, deja: false });
+      }
       // Les repères du PDF (cadres jaunes), seulement avec l'option `reperes` ({ <facture> : [repères] }) ; sinon la table est absente, comme avant.
       if (u.pathname === '/rest/v1/factures_reperes' && reperes) return liste(reperes[eq(u, 'facture_id')] ?? []);
       if (u.pathname.startsWith('/storage/v1/object/sign/')) return rep({ signedURL: '/object/sign/factures/fichier.pdf?token=essai' });
       return rep({ message: 'inconnu' }, 404);
     };
-    window.__accesBase = { fetchImpl, jeton: 'jeton-fictif', claims: { role: 'authenticated', espace_base: 'espace-essai' } };
-  }, { factures: factures(), chantiers: CHANTIERS, lignes: LIGNES, bons: BONS, vuesAbsentes: false, vuesEnPanne: false, agences: null, chantiersEnPanne: false, etatIa: false, reperes: null, propositions: null, propositionFacture: null, comptage: null, fiches: null, reglesIa: null, ...options });
+    window.__accesBase = { fetchImpl, jeton: 'jeton-fictif', claims: { role: 'authenticated', espace_base: 'espace-essai', ...(agencesPosees ? { email: 'personne@exemple.test' } : {}) } };
+  }, { factures: factures(), chantiers: CHANTIERS, lignes: LIGNES, bons: BONS, vuesAbsentes: false, vuesEnPanne: false, agences: null, chantiersEnPanne: false, etatIa: false, reperes: null, propositions: null, propositionFacture: null, comptage: null, fiches: null, reglesIa: null, agencesPosees: false, ...options });
   await page.route('**/storage/v1/object/sign/**', (route) => route.fulfill({ status: 200, contentType: 'application/pdf', headers: { 'access-control-allow-origin': '*' }, body: pdfFictif() }));
 }
 

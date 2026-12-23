@@ -218,6 +218,7 @@ describe('A6 les actions par la porte (Cloud SQL) ou le webhook (Supabase) ; plu
       'valider_lien_bl', 'refuser_lien_bl', 'reprendre_lien_bl', 'defaire_lien_bl', 'corriger_numero_bl', // + 157 (rapprochement des BL ; porte seulement, écran avec sa PR)
       'choisir_agence', 'compter_essai', // + 145 (plus de validation : choisir l'agence d'une facture, l'essai chiffré ; porte seulement, éteint)
       'changer_agence', // + 143 (corriger sans rouvrir : changer l'agence d'une facture validée ; porte seulement)
+      'poser_agence', // + 175 (liste de choix unique : l'agence d'une facture qui ne compte pas encore, tout de suite ; porte seulement)
       'suggerer_negociation', 'ouvrir_negociation', 'regler_reference_negociation', // + 156 (machine à calculer les hausses, PR 2a ; porte seulement, écran avec la PR 3)
       'regles_lire', 'regles_regler', 'regles_cases_fiabilite', 'regles_exporter', // + A10 (moteur de règles « étoile IA » à l'écran ; porte seulement)
     ]); // + 052 + 053 (voir AN-A1)

@@ -61,7 +61,12 @@ for (const largeur of [1240, 1600]) {
     await cliquer(page, detailler(page, '8820'));
     await expect(detailler(page, '8820')).toHaveText('Replier');
     if (process.env.CAPTURES_DG) await etape(page).screenshot({ path: `${process.env.CAPTURES_DG}/chantiers-${largeur}-apres.png` });
-    expect(await colonnes(page, 'etape-chantiers')).toMatchObject(avant);
+    // Liste de choix unique (23/12/2026) : la case du bon 8812, validée, prend la place de sa coche verte (elle s'élargit) ; elle ne se déplace pas, et rien d'autre ne bouge.
+    const apres = await colonnes(page, 'etape-chantiers');
+    const { 'case bon:8812': caseAvant, ...reste } = avant;
+    expect(apres).toMatchObject(reste);
+    expect(apres['case bon:8812'][0]).toBe(caseAvant[0]);
+    expect(apres['case bon:8812'][1]).toBeGreaterThanOrEqual(caseAvant[1]);
   });
 }
 

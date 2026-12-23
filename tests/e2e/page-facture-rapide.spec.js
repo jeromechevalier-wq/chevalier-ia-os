@@ -204,6 +204,7 @@ test('V7 relecture en arrière-plan avec des données changées ailleurs : un ch
   await page.evaluate(() => { window.__faux.factures.find((f) => f.id === 'a1').numero = 'FA-2026-0999'; window.__retenue = new Promise((ok) => { window.__lacher = ok; }); window.__mode = 'retenu'; });
   await aller(page, 'achatsfactures/examiner/a1');
   await expect(page.locator('.page-examiner')).toContainText('FA-2026-0412'); // l'instantané, réseau retenu
+  await page.locator('[data-role="case-agence"]').click(); // liste de choix unique : le champ de recherche de l'agence est dans la liste ouverte
   const champ = page.locator('.page-examiner input:not([type="checkbox"]):not([type="radio"]):visible').first();
   await champ.click();
   await champ.fill('Saisie en cours');

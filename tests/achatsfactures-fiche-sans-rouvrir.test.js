@@ -116,7 +116,7 @@ describe('A4 · le titre, la case « Agence », les corrections', () => {
   test('FS-12 aucun prénom ni mot retiré dans les textes neufs', () => {
     const textes = [...Object.values(TEXTES_FICHE_COMPTE).filter((x) => typeof x === 'string'), TEXTES_FICHE_COMPTE.compte('01/12/2026'), MOTS_ETAPE.rondControles, MOTS_ETAPE.controlesNonFaits, phraseAVerifier(2)].join(' | ');
     assert.doesNotMatch(textes, /(?<!\p{L})(Accepter|Rouvrir|Traitée|À traiter|En cours|CRM)(?!\p{L})/u);
-    assert.deepEqual([...new Set(textes.match(/(?<!\p{L})\p{Lu}\p{Ll}+/gu))].sort(), ['Agence', 'Annuler', 'Aucune', 'Cette', 'Choisis', 'Contrôles', 'Depuis', 'Enregistrer', 'Impossible'].sort());
+    assert.deepEqual([...new Set(textes.match(/(?<!\p{L})\p{Lu}\p{Ll}+/gu))].sort(), ['Agence', 'Aucun', 'Aucune', 'Cette', 'Chercher', 'Choisie', 'Contrôles', 'Créer', 'Depuis', 'Essaie', 'Impossible'].sort());
   });
 });
 

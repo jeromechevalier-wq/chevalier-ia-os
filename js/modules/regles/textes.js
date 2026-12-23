@@ -93,7 +93,16 @@ export const ETIQUETTES_ETAT = Object.freeze({
   ancienCircuit: 'validée par l’ancien circuit', // auteur sans adresse (robot, ancien chemin) : même mot que etiquetteCase
 });
 
-/** Variante B du 22/12/2026 : UN seul bouton par étape, en bas, et la phrase dessous. Même libellé avec 1 proposition (décision prise seul). */
+/** L'auteur écrit par le moteur quand l'IA valide seule (réglage « automatique ») : la base le réserve à la voie du robot des règles. */
+export const AUTEUR_AUTO = 'robot:regles';
+
+/** La liste de choix unique (liste-choix.js, 23/12/2026) : la coche verte d'une proposition. */
+export const TEXTES_LISTE = Object.freeze({
+  valider: 'Valider',
+  validerValeur: (valeur) => `Valider : ${valeur}`,
+});
+
+/** 23/12/2026 : en plus de la coche de chaque case, un bouton en bas valide toutes les propositions d'un coup. Même libellé avec 1 proposition (décision prise seul). */
 export const TEXTES_VALIDER = Object.freeze({
   bouton: (n) => `✓ Valider les propositions (${n})`,
   phrase: 'Rien d’enregistré avant ton clic',

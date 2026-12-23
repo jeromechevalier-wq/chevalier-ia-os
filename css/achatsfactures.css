@@ -344,28 +344,8 @@ button.etape-rond { cursor: pointer; }
 .etape-rond-dessin.eteint { background: transparent; }
 .etape-reste { align-self: flex-start; min-height: var(--h-ctrl); padding: 0 var(--esp-3); border: 1px solid var(--attention); border-radius: 999px; background: color-mix(in srgb, var(--attention) 14%, transparent); color: var(--texte); font: inherit; font-size: var(--fs-menu); cursor: pointer; }
 .etape-legende { display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-1); margin: 0; color: var(--texte2); font-size: var(--fs-menu); }
-.etape-case { display: inline-flex; align-items: center; gap: var(--esp-1); min-height: var(--h-ctrl); max-width: 100%; padding: 0 var(--esp-3); border-radius: var(--rayon); background: var(--panneau); color: var(--texte); font: inherit; font-size: var(--fs-menu); text-align: start; cursor: pointer; }
-.etape-case.exemple { min-height: 0; padding: 0 var(--esp-2); cursor: default; }
-.etape-case-ici { border: 1px solid var(--bordure-forte); }
-.etape-case-dessus { border: 1px dashed var(--bordure-forte); color: var(--texte2); }
-.etape-case-afaire { border: 2px solid var(--attention); font-weight: var(--poids-moyen); }
 /* AF5a : le chantier lu sur le bon, proposé : pointillés (rien n'est enregistré), « ✓ Valider » à côté, la phrase dessous ; un chantier fermé est barré dans la liste. */
-.etape-case-proposee { border: 2px dashed var(--attention); font-weight: var(--poids-moyen); }
 .etape-proposition { display: block; margin-top: var(--esp-1); }
-.etape-menu-marque { color: var(--texte2); }
-.etape-menu-ferme s { color: var(--texte2); }
-.etape-case:disabled { cursor: not-allowed; opacity: .6; }
-.etape-case.en-cours { opacity: 1; font-style: italic; }
-.etape-chevron, .etape-fleche { color: var(--texte2); }
-.etape-case-zone { position: relative; display: inline-block; max-width: 100%; }
-.etape-menu { position: absolute; z-index: 30; top: calc(100% + 4px); inset-inline-end: 0; width: 280px; max-height: 360px; overflow-y: auto; display: flex; flex-direction: column; gap: var(--esp-1);
-  padding: var(--esp-2); border: 1px solid var(--bordure-forte); border-radius: var(--rayon); background: var(--panneau); box-shadow: 0 6px 24px color-mix(in srgb, var(--texte) 18%, transparent); }
-.etape-menu-chercher { width: 100%; }
-.etape-menu-liste { display: flex; flex-direction: column; }
-.etape-menu-entree { display: block; width: 100%; padding: var(--esp-2) var(--esp-3); border: 0; border-radius: var(--rayon); background: none; color: var(--texte); font: inherit; font-size: var(--fs-menu); text-align: start; cursor: pointer; }
-.etape-menu-entree:hover, .etape-menu-entree:focus-visible { background: var(--panneau2); }
-.etape-menu-separation { width: 100%; margin: var(--esp-1) 0; border: 0; border-top: 1px solid var(--bordure); }
-.etape-menu-vide { margin: var(--esp-2) var(--esp-3); }
 .tableau-etape .etape-rang-facture th, .tableau-etape .etape-rang-bon th { text-align: start; }
 .tableau-etape .etape-rang-facture, .tableau-etape .etape-rang-facture > th, .tableau-etape .etape-rang-facture > td { background: color-mix(in srgb, var(--attention) 8%, var(--panneau)); }
 .tableau-etape .etape-rang-bon, .tableau-etape .etape-rang-bon > th, .tableau-etape .etape-rang-bon > td { background: var(--panneau2); }
@@ -393,6 +373,7 @@ button.etape-rond { cursor: pointer; }
 .tableau.tableau-etape .etape-col-ou { width: 42%; }
 .tableau.tableau-etape .etape-case-zone { display: block; flex: 1 1 0; min-width: 0; }
 .tableau.tableau-etape .etape-case { width: 100%; box-sizing: border-box; }
+.tableau.tableau-etape .case-et-coche { flex: 1 1 0; }
 .tableau.tableau-etape .etape-case-texte { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .tableau.tableau-etape .etape-ou-bon, .tableau.tableau-etape .etape-ligne-case .etape-ou .etape-ou-ligne { display: flex; }
 .tableau.tableau-etape .etape-detail { flex: none; width: 66px; padding-inline: 0; margin-inline-start: auto; justify-content: center; }
@@ -404,9 +385,6 @@ button.etape-rond { cursor: pointer; }
 .etape-etat { display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-3); }
 .etape-fini { color: var(--succes); font-weight: var(--poids-moyen); font-size: var(--fs-menu); }
 .etape-ou-sous { display: block; color: var(--texte2); font-size: var(--fs-menu); }
-.etape-menu-quoi { width: 220px; }
-.etape-radio { display: inline-block; width: 12px; height: 12px; margin-inline-end: var(--esp-2); border: 1px solid var(--bordure-forte); border-radius: 50%; vertical-align: -1px; }
-.etape-radio.coche { background: var(--accent-trait); box-shadow: inset 0 0 0 2px var(--panneau); }
 .etape-rond-groupe { display: inline-flex; align-items: center; gap: var(--esp-1); }
 .etape-rond-manque { color: var(--texte2); font-size: var(--fs-menu); }
 /* A4 (22/12/2026, dessin page 02) : le nombre du bouton « 1 · Contrôles » : orange avec un triangle s'il reste des points, vert avec la coche sinon (le mot dit toujours le sens). */
@@ -416,8 +394,6 @@ button.etape-rond { cursor: pointer; }
 .etape-coche { display: inline-flex; color: var(--succes); }
 /* A4 : la phrase « Cette facture compte … depuis le … » de la carte « Nos contrôles » (dessin page 02). */
 .phrase-comptage { margin: var(--esp-2) 0; }
-.etape-menu-libelle { display: block; }
-.etape-menu-sous-titre { display: block; color: var(--texte2); font-size: var(--fs-micro); }
 .etape-destination .etape-reprise { display: block; }
 /* AF3b-2 (16/12/2026) : ligne par ligne (« … » / « Replier »), parts en retrait, fenêtre de partage, bandeau « Partage retiré · Annuler ». Couleurs du thème seulement. */
 .etape-ou-bon { display: inline-flex; align-items: center; gap: var(--esp-2); flex-wrap: nowrap; max-width: 100%; }
@@ -431,7 +407,6 @@ button.etape-rond { cursor: pointer; }
 .etape-menu-pied { display: flex; flex-direction: column; }
 .etape-menu-partage { display: flex; align-items: center; gap: var(--esp-1); }
 .etape-menu-partage .etape-menu-entree { flex: 1; }
-.etape-menu-entree:disabled { color: var(--texte2); cursor: not-allowed; }
 .etape-fenetre-partage .dialogue-tete .bouton-icone { display: none; } /* la fenêtre se ferme seulement par « Valider le partage » ou « Annuler » */
 .etape-partage-parts { display: flex; flex-direction: column; gap: var(--esp-2); }
 .etape-partage-part { display: grid; grid-template-columns: 4em 6em auto minmax(10em, 1fr) auto 6em; align-items: center; gap: var(--esp-2); }

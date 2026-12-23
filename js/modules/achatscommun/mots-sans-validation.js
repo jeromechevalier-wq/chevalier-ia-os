@@ -14,11 +14,12 @@ export const TEXTES_SANS_VALIDATION = Object.freeze({
   neComptePas: (n) => `Cette facture ne compte pas encore dans les prix ni dans les budgets : ${n} point${n > 1 ? 's' : ''} à vérifier.`,
   neComptePasSansNombre: 'Cette facture ne compte pas encore dans les prix ni dans les budgets.',
   // Facture dont tout est vert mais dont l'agence est seulement PROPOSÉE : elle compte quand une personne l'enregistre (la routine qui le fera seule n'est pas codée).
-  agenceAEnregistrer: 'Les contrôles sont passés : vérifie l’agence dans « La facture » et enregistre-la, et tu pourras ranger la facture.',
-  agenceProposee: 'Agence proposée d’après la facture : vérifie-la, puis enregistre-la avec le crayon.',
+  agenceAEnregistrer: 'Les contrôles sont passés : valide l’agence dans « La facture » (la coche verte), et tu pourras ranger la facture.',
+  agenceEnregistree: 'Agence enregistrée : la facture comptera dès que le dernier point sera passé.',
+  // Base qui ne sait pas encore enregistrer l'agence avant la fin des contrôles (migration 175 absente).
   agenceEnAttente: 'Agence choisie, pas encore enregistrée : elle le sera dès que le dernier point sera passé (garde cette page ouverte).',
   nomDifferent: 'Le nom lu sur la facture n’est pas celui du fournisseur de cette agence. Vérifie l’agence.',
-  sansAgence: 'Aucune agence retenue : choisis-la avec le crayon.',
+  sansAgence: 'Aucune agence retenue : choisis-la dans la liste.',
   listesIllisibles: 'Les agences n’ont pas pu être lues : tu peux rejeter la facture, mais pas choisir son agence pour l’instant.',
   pasDeCorrection: (libelle) => `${libelle} : pas encore modifiable sur une facture qui compte.`,
   ajoutLigne: 'Ajouter une ligne : pas encore possible sur une facture qui compte.',

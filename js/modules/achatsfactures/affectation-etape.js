@@ -20,6 +20,8 @@
 // chaque bon, en petit gris : « à valider » + « Proposé, lu sur le bon : « … » », ou « validée par … » (la personne qui a posé le chantier d'un bon proposé), ou « Lu sur le bon :
 // « … » (aucun chantier de ce nom) » ; (4) réglage « sans IA » : aucune proposition n'est montrée (ni ✨, ni bouton). Le clic du bouton fait le geste ordinaire `affecter_facture`
 // bon par bon (même porte que l'assistant), dans l'ordre des bons ; un refus arrête la suite et le dit.
+// Liste de choix unique (23/12/2026, remplace le point (2) ci-dessus) : la case, sa liste et ses états viennent du gabarit commun js/modules/regles/liste-choix.js ; chaque proposition a sa
+// COCHE VERTE (elle enregistre ce bon seulement) ET le bouton du bas « ✓ Valider les propositions (n) » reste (toutes d'un coup, l'agence de la fiche comprise : `autresPropositions`).
 import { h, valeurManquante, iconeInfo, icone } from '../../os/ui.js';
 import { ouManque } from '../achatscommun/donnee-manquante.js';
 import { MOTS_OU, MOTS_ETAPE, MESSAGES_AFFECTATION, CATEGORIES_AFFECTATION, motCategorie, phraseReste, phraseReleves, phraseAVerifier, phraseChoixPlusBas, phraseChoixARevoir, phraseLignesDifferentes, phraseParts, phraseModifierPartage,
@@ -37,9 +39,9 @@ import { libelleChantier } from './agences.js';
 import { compteLecteur } from '../achatscommun/compte-lecteur.js';
 import { TEXTES_REPERES } from './reperes-facture.js';
 import { creerReglageIA, etiquetteEtat } from '../regles/etoile.js';
+import { caseChoix, etatDeChoix, sousCase, ouvrirListe, fermerListe } from '../regles/liste-choix.js';
 import { creerDonneesRegles } from '../regles/donnees.js';
-import { TEXTES_VALIDER, TEXTES_BON, TEXTES_ETAPE_IA, LU_PAR_RAISON } from '../regles/textes.js';
-import { parQui } from '../achatscommun/qui-quand.js';
+import { TEXTES_VALIDER, TEXTES_BON, TEXTES_ETAPE_IA, LU_PAR_RAISON, AUTEUR_AUTO } from '../regles/textes.js';
 
 const nombre = (n) => (n === null || n === undefined || n === '' || !Number.isFinite(Number(n)) ? '—' : Number(n).toLocaleString('fr-FR', { maximumFractionDigits: 3 }));
 const MESSAGE_GESTE = 'Le choix n’a pas pu être enregistré. Réessaie.';
@@ -56,7 +58,8 @@ const COLONNES = () => h('colgroup', {}, ['ligne', 'qte', 'total', 'ou'].map((c)
  * `repere()` (A9, 22/12/2026, décision « un clic sur une ligne surligne CETTE ligne », à toutes les étapes) : les rappels de la fiche (examiner.js) pour surligner sur le PDF la ligne ou le bon
  * cliqué ({ choixLigne, choixBon, voir, actif, touches, cliquable, phrase }) ; null : rien n'est cliquable (comme avant). L'étape ne lit rien de plus : les cadres sont déjà lus par la fiche.
  */
-export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null, reprise = () => null, lecture = compteLecteur, actionFiche = () => null, repere = () => null, controles = () => null, moi = () => '', donneesRegles = null, relireFacture = null, memoire = null, fermeture = () => null }) {
+export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null, reprise = () => null, lecture = compteLecteur, actionFiche = () => null, repere = () => null, controles = () => null, moi = () => '', donneesRegles = null, relireFacture = null, memoire = null, fermeture = () => null, autresPropositions = () => [] }) {
+  // `autresPropositions()` : les propositions des autres cases visibles de la fiche ([{ valider: async () => vrai si enregistrée }], l'agence) : le bouton du bas les compte et les valide en premier.
   // PR B2 (« plus de validation ») : `fermeture()` rend la phrase qui dit pourquoi les étapes 2 à 4 sont fermées (« D'abord les contrôles… »), ou null (ouvertes : toujours le cas
   // quand l'interrupteur de l'espace est éteint). Fermées : grises, non cliquables, avec un « – ⓘ » ; une étape ouverte se referme sur « Contrôles ».
   // A10 : `moi()` : l'adresse de la personne connectée (« validée par toi ») ; `donneesRegles` : les portes du moteur (creerDonneesRegles), remplaçables dans les tests.
@@ -85,7 +88,6 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
   let enCours = null; // clé de la case qui s'enregistre
   let erreurGeste = '';
   let surligne = new Set();
-  let menuOuvert = null; // { fermer }
   let detail = new Map(); // AF3b-2 : « … » / « Replier » choisis par la personne, par groupe ('bon:<numéro>', 'toutes')
   let bandeau = null; // AF3b-2 : { texte, ligneId, lignePosition, parts } après un partage retiré (« Annuler »)
   let minuteurBandeau = null;
@@ -193,14 +195,12 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
     if (sansIa || !lu?.texte || proposition?.mode === 'a_valider' || (!lu.raison && reglageIA.etat() === 'chargement')) return null;
     return h('small', { class: 'aide etape-proposition', dataset: { role: 'lu-sans-proposition' } }, (LU_PAR_RAISON[lu.raison] ?? TEXTES_BON.lu)(lu.texte));
   }
-  /** A10 : « validée par <qui> » quand une personne a posé ce bon alors qu'un chantier y était proposé (le geste de validation, ou un autre choix). Rien d'autre. */
-  function sousLeBon(numero, etatBon, propose) {
-    const endroit = poses().bons.get(numero);
+  /** Qui a posé un endroit : l'adresse d'une personne, ou l'auteur du moteur quand l'IA a validé seule (origine « ia_auto », écrite par la base). */
+  const auteurDe = (endroit) => (endroit?.origine === 'ia_auto' ? AUTEUR_AUTO : endroit?.cree_par ?? null);
+  /** A10 : « validée par <qui> » quand une personne a posé cet endroit alors qu'un chantier y était proposé (le geste de validation, ou un autre choix). Rien d'autre. */
+  function sousLEndroit(endroit, etatBon, propose) {
     if (!propose || !endroit || etatBon.style !== 'ici' || etatBon.reponse === 'a_choisir') return null;
-    // (« validée automatiquement » viendra avec R3 : la base n'écrit aujourd'hui que « personne » ou « cadre_chantier ».)
-    // Comme etiquetteCase (etat-ia.js) : un auteur sans adresse = « validée par l'ancien circuit », jamais « n'est plus dans l'espace ».
-    const auteur = typeof endroit.cree_par === 'string' ? endroit.cree_par.trim() : '';
-    return h('span', { class: 'etape-sous-case' }, auteur.includes('@') ? etiquetteEtat('personne', { qui: parQui(auteur, moi()) }) : etiquetteEtat('ancien'));
+    return h('span', { class: 'etape-sous-case' }, sousCase(etatDeChoix({ valeur: etatBon.reponse, auteur: auteurDe(endroit) }), { auteur: auteurDe(endroit), moi: moi() }));
   }
 
   /** 166 : sous la case « Toute la facture » d'une facture sans bon : le nom lu en tête (toujours montré), « à valider » s'il donne un chantier, ou « ✨ Proposé : … · Reprendre » sous un autre choix. */
@@ -216,7 +216,7 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
           onclick: () => poser(d, { niveau: 'facture', reponse: 'chantier', chantierId: proposition.chantier.id }) }, MOTS_ETAPE.reprendre)] : null) : null];
   }
 
-  /** A10 (variante B) : le SEUL bouton « Valider » de l'étape, en bas ; seulement s'il y a au moins une proposition à valider et que la personne peut écrire. */
+  /** A10 (variante B) : le bouton du bas, qui valide TOUTES les propositions (23/12/2026 : en plus de la coche de chaque case) ; seulement s'il y a au moins une proposition à valider et que la personne peut écrire. */
   function boutonValider(d, liste, peut) {
     if (!liste.length || !peut) return erreurValidation ? h('p', { class: 'erreur', role: 'alert', dataset: { role: 'erreur-validation' } }, erreurValidation) : null;
     // Variante B page 4 : la phrase à gauche, le bouton à droite.
@@ -233,6 +233,11 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
    */
   async function validerPropositions(d, liste) {
     if (enCours !== null || blocageAffectation(d.f) || lecture()) return;
+    // L'agence d'abord : une case de la fiche, sa propre porte. Refusée : son message est sous sa case, la suite n'est pas faite.
+    const autres = liste.filter((x) => x.valider);
+    for (const x of autres) if (!(await x.valider())) return;
+    liste = liste.filter((x) => !x.valider);
+    if (!liste.length) return;
     // 166 : la proposition de « Toute la facture » (facture sans bon : elle est alors seule) est le même geste que la choisir dans la liste.
     if (liste[0]?.niveau === 'facture') { await poser(d, { niveau: 'facture', reponse: 'chantier', chantierId: liste[0].chantierId }); return; }
     cacherBandeau();
@@ -404,22 +409,17 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
   }
 
   // ------------------------------------------------------------ le menu d'une case
-  function fermerMenu() { menuOuvert?.fermer(); menuOuvert = null; }
+  const fermerMenu = fermerListe;
 
   /**
    * Le menu d'une case : « Chercher un chantier », l'entrée du dessus, « Aucun chantier », « Stock », les chantiers ouverts (et « Créer un chantier » sur toute la facture).
    * AF3b-2 : sur une LIGNE, la dernière entrée est « Partager cette ligne en quantités… » (« Modifier le partage (N parts)… » si elle l'est déjà), grisée avec ⓘ sans quantité.
    */
   function ouvrirMenu(zone, d, { niveau, numeroBon, ligne = null, etatCase = null, valeurDessus, propose = null }) {
-    fermerMenu();
     const nom = nomChantierDe(d);
-    const liste = h('div', { class: 'etape-menu-liste', role: 'listbox' });
     const lieu = ligne ? { ligneId: ligne.l.id, lignePosition: ligne.l.position ?? ligne.rang, designation: ligne.l.designation } : {};
-    const entree = (texte, choix, role = null, sousTitre = null) => h('button', { type: 'button', role: 'option', class: 'etape-menu-entree', dataset: { role: role ?? `entree-${choix.reponse}` }, onclick: () => { fermerMenu(); return poser(d, { niveau, numeroBon, ...lieu, ...choix }); } },
-      h('span', { class: 'etape-menu-libelle' }, texte), sousTitre ? h('small', { class: 'etape-menu-sous-titre' }, sousTitre) : null);
-    const recherche = h('input', { type: 'search', class: 'champ etape-menu-chercher', placeholder: MOTS_ETAPE.chercher, 'aria-label': MOTS_ETAPE.chercher, dataset: { role: 'chercher-chantier' } });
-    const remplirListe = () => {
-      const saisie = recherche.value;
+    const entree = (texte, choix, role = null, plus = {}) => ({ texte, role: role ?? `entree-${choix.reponse}`, choisir: () => poser(d, { niveau, numeroBon, ...lieu, ...choix }), ...plus });
+    const entrees = (saisie) => {
       const fixes = saisie.trim() ? [] : entreesFixes(niveau).map((r) => {
         if (r === 'comme_au_dessus') return entree([`${MOTS_OU.comme_au_dessus} : `, libelleDestination(valeurDessus.reponse, valeurDessus.chantier_id, nom, { minuscule: true })], { reponse: 'comme_au_dessus' });
         return entree(MOTS_OU[r], { reponse: r });
@@ -427,23 +427,17 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
       // AF5a : la proposition « lu sur le bon » en premier ; les chantiers fermés à la fin, barrés, jamais choisissables.
       const tri = chantiersDuMenu(d.chantiers, saisie, propose);
       const sousTitre = (c) => [c.client, c.adresse?.trim()].filter(Boolean).join(' · ') || null;
-      const enTete = tri.propose ? [entree([libelleChantier(tri.propose), ' ', h('small', { class: 'etape-menu-marque', dataset: { role: niveau === 'facture' ? 'marque-lu-sur-la-facture' : 'marque-lu-sur-le-bon' } }, niveau === 'facture' ? MOTS_LU_FACTURE.marqueListe : MOTS_PROPOSITION.marqueListe)],
-        { reponse: 'chantier', chantierId: tri.propose.id }, 'entree-proposee', sousTitre(tri.propose))] : [];
-      const fermes = tri.fermes.map((c) => h('button', { type: 'button', role: 'option', class: 'etape-menu-entree etape-menu-ferme', disabled: true, 'aria-disabled': 'true', dataset: { role: 'entree-fermee' } },
-        h('span', { class: 'etape-menu-libelle' }, h('s', {}, libelleChantier(c)), ' ', h('small', {}, MOTS_PROPOSITION.ferme))));
+      const enTete = tri.propose ? [entree(libelleChantier(tri.propose), { reponse: 'chantier', chantierId: tri.propose.id }, 'entree-proposee', { sousTitre: sousTitre(tri.propose),
+        marque: niveau === 'facture' ? MOTS_LU_FACTURE.marqueListe : MOTS_PROPOSITION.marqueListe, roleMarque: niveau === 'facture' ? 'marque-lu-sur-la-facture' : 'marque-lu-sur-le-bon' })] : [];
+      const fermes = tri.fermes.map((c) => ({ texte: [h('s', {}, libelleChantier(c)), ' ', h('small', {}, MOTS_PROPOSITION.ferme)], role: 'entree-fermee', ferme: true }));
       // Favoris de la personne EN HAUT, puis un trait fin, puis les autres (23/12/2026).
       const ouverts = favorisEnTete(tri.ouverts, (c) => estFavori(GENRE_CHANTIER, c.id));
-      const chantiers = [...ouverts.flatMap((c) => [entree(c.favori ? [marqueFavori(), libelleChantier(c)] : libelleChantier(c), { reponse: 'chantier', chantierId: c.id }, 'entree-chantier', sousTitre(c)),
-        c.finFavoris ? h('hr', { class: 'etape-menu-separation', dataset: { role: 'fin-favoris' } }) : null]), ...fermes].filter(Boolean);
-      const creer = niveau === 'facture' && creerChantier ? h('button', { type: 'button', class: 'etape-menu-entree etape-menu-creer', dataset: { role: 'creer-chantier' },
-        onclick: async () => { fermerMenu(); const c = await creerChantier(); if (c?.id) await poser(d, { niveau, reponse: 'chantier', chantierId: c.id }); } }, `+ ${MOTS_ETAPE.creer}`) : null;
-      // `replaceChildren` écrirait « null » en texte : les absents sont retirés avant.
-      liste.replaceChildren(...[...enTete, ...fixes, fixes.length && chantiers.length ? h('hr', { class: 'etape-menu-separation' }) : null, ...chantiers,
-        !chantiers.length && !enTete.length && saisie.trim() ? h('p', { class: 'aide etape-menu-vide' }, MOTS_ETAPE.aucunResultat) : null, creer].filter(Boolean));
+      const chantiers = [...ouverts.flatMap((c) => [entree(c.favori ? [marqueFavori(), libelleChantier(c)] : libelleChantier(c), { reponse: 'chantier', chantierId: c.id }, 'entree-chantier', { sousTitre: sousTitre(c) }),
+        c.finFavoris ? { separation: true, role: 'fin-favoris' } : null]), ...fermes].filter(Boolean);
+      const creer = niveau === 'facture' && creerChantier ? { creer: true, texte: MOTS_ETAPE.creer, role: 'creer-chantier',
+        choisir: async () => { const c = await creerChantier(); if (c?.id) await poser(d, { niveau, reponse: 'chantier', chantierId: c.id }); } } : null;
+      return [...enTete, enTete.length && (fixes.length || chantiers.length) ? { separation: true } : null, ...fixes, fixes.length && chantiers.length ? { separation: true } : null, ...chantiers, creer];
     };
-    recherche.addEventListener('input', remplirListe);
-    remplirListe();
-    if (!favorisConnus()) void chargerFavoris().then((lus) => { if (lus && liste.isConnected) remplirListe(); }); // pas encore lus : la liste se range dès qu'ils arrivent
     // AF3b-2 : le partage, sous la liste (il reste là pendant une recherche). Sans quantité : grisé, et le ⓘ à CÔTÉ (jamais un bouton dans un bouton).
     let partage = null;
     if (niveau === 'ligne' && ligne) {
@@ -456,34 +450,8 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
             deja ? phraseModifierPartage(deja) : MOTS_ETAPE.partager),
           sansQuantite ? iconeInfo(quantiteLue ? MOTS_ETAPE.partageQuantiteNulle : MOTS_ETAPE.partageSansQuantite, MOTS_ETAPE.partager) : null));
     }
-    const menu = h('div', { class: 'etape-menu', role: 'dialog', 'aria-label': 'Où va la dépense', dataset: { role: 'menu-case' } }, ...[recherche, liste, partage].filter(Boolean));
-    attacherMenu(zone, menu, recherche);
-    recherche.focus({ preventScroll: true });
-    menu.scrollIntoView({ block: 'nearest' }); // le menu du dernier bon reste visible en entier
-  }
-
-  /**
-   * Pose le menu dans sa zone et le fait vivre : fermeture par un clic ailleurs ou Échap (le focus revient sur la case), flèches bas et haut d'une entrée à l'autre (depuis la
-   * recherche aussi), un seul menu à la fois. `haut` : l'élément qui reçoit le focus en remontant au-dessus de la première entrée (la recherche ; rien : on reste sur la première).
-   */
-  function attacherMenu(zone, menu, haut = null) {
-    const dehors = (e) => { if (!menu.contains(e.target) && !zone.contains(e.target)) fermerMenu(); };
-    // Clavier : Échap ferme ; flèches bas et haut passent d'une entrée à l'autre ; Entrée choisit l'entrée qui a le focus.
-    const touche = (e) => {
-      if (e.key === 'Escape') { fermerMenu(); zone.querySelector('button')?.focus(); return; }
-      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
-      if (!menu.contains(document.activeElement)) return;
-      const entrees = [...menu.querySelectorAll('.etape-menu-entree:not(:disabled)')];
-      if (!entrees.length) return;
-      e.preventDefault();
-      const i = entrees.indexOf(document.activeElement);
-      const suivant = e.key === 'ArrowDown' ? (i < 0 ? 0 : Math.min(entrees.length - 1, i + 1)) : (i <= 0 ? (haut ? -1 : 0) : i - 1);
-      (suivant < 0 ? haut : entrees[suivant]).focus();
-    };
-    zone.append(menu);
-    document.addEventListener('pointerdown', dehors, true);
-    document.addEventListener('keydown', touche, true);
-    menuOuvert = { fermer: () => { menu.remove(); document.removeEventListener('pointerdown', dehors, true); document.removeEventListener('keydown', touche, true); } };
+    const liste = ouvrirListe(zone, { libelle: MOTS_ETAPE.menuOu, recherche: { texte: MOTS_ETAPE.chercher, role: 'chercher-chantier' }, entrees, aucun: MOTS_ETAPE.aucunResultat, pied: partage });
+    if (!favorisConnus()) void chargerFavoris().then((lus) => { if (lus) liste.relister(); }); // pas encore lus : la liste se range dès qu'ils arrivent
   }
 
   /**
@@ -491,51 +459,32 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
    * case ronde (la valeur choisie ici est cochée). Ni recherche, ni partage, ni « Aucun chantier ». Toute la facture : les huit mots seuls (rien au-dessus).
    */
   function ouvrirMenuQuoi(zone, d, { niveau, numeroBon, ligne = null, etatCase, valeurDessus = null }) {
-    fermerMenu();
     const lieu = ligne ? { ligneId: ligne.l.id, lignePosition: ligne.l.position ?? ligne.rang } : {};
-    const entree = (contenu, choix, role, coche = null) => h('button', { type: 'button', role: 'option', class: 'etape-menu-entree', 'aria-selected': coche === null ? undefined : String(coche), dataset: { role },
-      onclick: () => { fermerMenu(); return poserQuoi(d, { niveau, numeroBon, ...lieu, ...choix }); } }, contenu);
-    const entrees = [];
-    if (niveau !== 'facture') {
-      entrees.push(entree(h('span', { class: 'etape-menu-libelle' }, `${MOTS_OU.comme_au_dessus} : ${motCategorie(valeurDessus?.categorie) ?? MOTS_OU.a_choisir.toLowerCase()}`), { reponse: 'comme_au_dessus' }, 'entree-comme_au_dessus'));
-    }
-    for (const c of CATEGORIES_AFFECTATION) {
-      const coche = etatCase.style === 'ici' && etatCase.categorie === c.code;
-      entrees.push(entree(h('span', { class: 'etape-menu-libelle' }, h('span', { class: `etape-radio${coche ? ' coche' : ''}`, 'aria-hidden': 'true' }), c.mot), { reponse: 'categorie', categorie: c.code }, 'entree-categorie', coche));
-    }
-    const menu = h('div', { class: 'etape-menu etape-menu-quoi', role: 'dialog', 'aria-label': MOTS_ETAPE.menuCategorie, dataset: { role: 'menu-case' } }, h('div', { class: 'etape-menu-liste', role: 'listbox' }, ...entrees));
-    attacherMenu(zone, menu);
-    menu.querySelector('.etape-menu-entree')?.focus({ preventScroll: true });
-    menu.scrollIntoView({ block: 'nearest' });
+    const entree = (texte, choix, role, coche = null) => ({ texte, role, coche, choisir: () => poserQuoi(d, { niveau, numeroBon, ...lieu, ...choix }) });
+    ouvrirListe(zone, { libelle: MOTS_ETAPE.menuCategorie, classe: 'etape-menu-quoi', entrees: () => [
+      niveau === 'facture' ? null : entree(`${MOTS_OU.comme_au_dessus} : ${motCategorie(valeurDessus?.categorie) ?? MOTS_OU.a_choisir.toLowerCase()}`, { reponse: 'comme_au_dessus' }, 'entree-comme_au_dessus'),
+      ...CATEGORIES_AFFECTATION.map((c) => entree(c.mot, { reponse: 'categorie', categorie: c.code }, 'entree-categorie', etatCase.style === 'ici' && etatCase.categorie === c.code)),
+    ] });
   }
 
-  /** Une case (toute la facture, un bon, ou une ligne d'un groupe détaillé). */
-  function caseOu(d, { cle, niveau, numeroBon = null, ligne = null, etatCase, valeurDessus = null, bloque, proposition = null, propose = null }) {
-    const nom = nomChantierDe(d);
-    // AF5a, cas A : le chantier proposé, précédé de l'étoile, en pointillés (rien n'est enregistré).
+  /** Une case (toute la facture, un bon, ou une ligne d'un groupe détaillé). `auteur` : qui a posé la valeur de cet endroit. */
+  function caseOu(d, { cle, niveau, numeroBon = null, ligne = null, etatCase, valeurDessus = null, bloque, proposition = null, propose = null, auteur = null }) {
+    // AF5a, cas A : le chantier proposé, précédé de l'étoile, en pointillés (rien n'est enregistré), et sa coche verte.
     const aValider = proposition?.mode === 'a_valider';
     // AF3b-2 : une ligne partagée dit « N parts » ; un partage à refaire dit « À choisir » (son ⓘ est posé à côté de la case).
-    const texte = aValider ? `${MOTS_PROPOSITION.etoile} ${libelleChantier(proposition.chantier)}`
-      : etatCase.reponse === 'partage' ? (etatCase.aRevoir ? MOTS_OU.a_choisir : phraseParts(etatCase.nbParts)) : libelleDestination(etatCase.reponse, etatCase.chantier_id, nom);
-    const occupe = enCours !== null;
-    const style = aValider ? 'proposee' : etatCase.style;
-    const zone = h('span', { class: 'etape-case-zone' });
-    const bouton = h('button', { type: 'button', class: `etape-case etape-case-${style}${enCours === cle ? ' en-cours' : ''}`, disabled: Boolean(bloque) || occupe,
-      'aria-haspopup': 'dialog', dataset: { role: 'case-ou', style, cle }, onclick: () => ouvrirMenu(zone, d, { niveau, numeroBon, ligne, etatCase, valeurDessus, propose }) },
-    [etatCase.style === 'dessus' ? h('span', { class: 'etape-fleche', 'aria-hidden': 'true' }, '↳ ') : null, h('span', { class: 'etape-case-texte' }, texte), h('span', { class: 'etape-chevron', 'aria-hidden': 'true' }, ' ▾')]);
-    zone.append(bouton);
-    return zone;
+    const texte = aValider ? libelleChantier(proposition.chantier)
+      : etatCase.reponse === 'partage' ? (etatCase.aRevoir ? MOTS_OU.a_choisir : phraseParts(etatCase.nbParts)) : libelleDestination(etatCase.reponse, etatCase.chantier_id, nomChantierDe(d));
+    // La valeur héritée d'au-dessus (« ↳ ») n'est pas un choix de cette case : elle garde son style ; sinon l'état commun.
+    const etat = aValider || etatCase.style === 'afaire' ? etatDeChoix({ proposition: aValider ? proposition.chantier : null }) : etatCase.style === 'ici' ? etatDeChoix({ valeur: etatCase.reponse, auteur }) : null;
+    return caseChoix({ etat, ...(etat ? {} : { style: etatCase.style }), texte, role: 'case-ou', cle, desactive: Boolean(bloque) || enCours !== null, enCours: enCours === cle,
+      surOuvrir: (zone) => ouvrirMenu(zone, d, { niveau, numeroBon, ligne, etatCase, valeurDessus, propose }),
+      coche: aValider && !bloque && !lecture() ? { valeur: libelleChantier(proposition.chantier), enCours: enCours === cle, onclick: () => poser(d, { niveau, numeroBon, reponse: 'chantier', chantierId: proposition.chantier.id }) } : null });
   }
 
   /** AF4 : une case « Quoi » (toute la facture, un bon ou une ligne) : trois styles comme aux chantiers (« À choisir », choisie ici, reprise d'au-dessus « ↳ Matériaux »). */
   function caseQuoi(d, { cle, niveau, numeroBon = null, ligne = null, etatCase, valeurDessus = null, bloque }) {
-    const texte = motCategorie(etatCase.categorie) ?? MOTS_OU.a_choisir;
-    const zone = h('span', { class: 'etape-case-zone' });
-    const bouton = h('button', { type: 'button', class: `etape-case etape-case-${etatCase.style}${enCours === cle ? ' en-cours' : ''}`, disabled: Boolean(bloque) || enCours !== null,
-      'aria-haspopup': 'dialog', dataset: { role: 'case-quoi', style: etatCase.style, cle }, onclick: () => ouvrirMenuQuoi(zone, d, { niveau, numeroBon, ligne, etatCase, valeurDessus }) },
-    [etatCase.style === 'dessus' ? h('span', { class: 'etape-fleche', 'aria-hidden': 'true' }, '↳ ') : null, h('span', { class: 'etape-case-texte' }, texte), h('span', { class: 'etape-chevron', 'aria-hidden': 'true' }, ' ▾')]);
-    zone.append(bouton);
-    return zone;
+    return caseChoix({ style: etatCase.style, texte: motCategorie(etatCase.categorie) ?? MOTS_OU.a_choisir, role: 'case-quoi', cle, desactive: Boolean(bloque) || enCours !== null, enCours: enCours === cle,
+      surOuvrir: (zone) => ouvrirMenuQuoi(zone, d, { niveau, numeroBon, ligne, etatCase, valeurDessus }) });
   }
 
   // ------------------------------------------------------------ l'écriture
@@ -636,7 +585,7 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
     if (avecCase) {
       const cle = `ligne:${l.id}`;
       const etatLigne = etatCaseLigne(poses().lignes.get(String(l.id)), parts, valeurDessus);
-      ou = h('span', { class: 'etape-ou-ligne' }, caseOu(d, { cle, niveau: 'ligne', ligne: x, etatCase: etatLigne, valeurDessus, bloque }),
+      ou = h('span', { class: 'etape-ou-ligne' }, caseOu(d, { cle, niveau: 'ligne', ligne: x, etatCase: etatLigne, valeurDessus, bloque, auteur: auteurDe(poses().lignes.get(String(l.id))) }),
         etatLigne.aRevoir ? [' ', valeurManquante(MOTS_ETAPE.partageARevoir, MOTS_ETAPE.colOu)] : null);
       // Les parts d'une ligne partagée, en retrait : quantité, montant de la part (lu dans la vue), destination.
       if (parts.length > 1) {
@@ -685,12 +634,12 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
     const proposeFacture = sansIa || reglageIA.etat() === 'chargement' ? null : luFacture?.chantierId ?? null;
     const propositionFacture = etatProposition(proposeFacture, etatCaseFacture(vF), d.chantiers);
     if (propositionFacture?.mode === 'a_valider') aValider.push({ niveau: 'facture', chantierId: propositionFacture.chantier.id, chantier: propositionFacture.chantier });
-    const caseFacture = caseOu(d, { cle: 'facture', niveau: 'facture', etatCase: etatCaseFacture(vF), bloque, proposition: propositionFacture, propose: proposeFacture });
+    const caseFacture = caseOu(d, { cle: 'facture', niveau: 'facture', etatCase: etatCaseFacture(vF), bloque, proposition: propositionFacture, propose: proposeFacture, auteur: auteurDe(p.facture) });
     const rangFacture = h('tr', { class: `etape-rang-facture${surligne.has('facture') ? ' etape-surligne' : ''}`, dataset: { etapeCle: 'facture', role: 'toute-la-facture' } },
       h('th', { scope: 'row', colspan: '3' }, h('span', { class: 'etape-titre-facture' }, MOTS_ETAPE.toute),
         plusBas.length ? [' ', h('button', { type: 'button', class: 'etape-plus-bas', dataset: { action: 'choix-plus-bas', role: 'choix-plus-bas' }, onclick: () => montrer(plusBas) }, phraseChoixPlusBas(plusBas.length))] : null,
         h('small', { class: 'aide etape-aide' }, MOTS_ETAPE.aideToute)),
-      h('td', { class: 'etape-ou' }, caseFacture, mentionFacture(d, propositionFacture, !bloque && !lecture()), mentionReprise(d, 'reprise-chantier')));
+      h('td', { class: 'etape-ou' }, caseFacture, mentionFacture(d, propositionFacture, !bloque && !lecture()), sousLEndroit(p.facture, etatCaseFacture(vF), proposeFacture), mentionReprise(d, 'reprise-chantier')));
     const corps = [rangFacture];
     if (Array.isArray(toutes) && toutes.length) {
       for (const g of groupesDe(d)) {
@@ -717,8 +666,8 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
           const choixDuBon = choixBon(g.bon);
           corps.push(h('tr', { class: `etape-rang-bon${surligne.has(cle) ? ' etape-surligne' : ''}${classeRepere(choixDuBon)}`, dataset: { etapeCle: cle, role: 'bon', bon: numero, ...(choixDuBon ? { bonLigneId: choixDuBon.ligneId } : {}) }, ...attributsRepere(choixDuBon, TEXTES_REPERES.voirBon) },
             h('th', { scope: 'colgroup', colspan: '3' }, titreBon(g.bon), diff),
-            h('td', { class: 'etape-ou' }, h('span', { class: 'etape-ou-bon' }, caseOu(d, { cle, niveau: 'bon', numeroBon: numero, etatCase: etatBon, valeurDessus: vF, bloque, proposition, propose }), boutonDetail),
-            luSurLeBon(numero, proposition), mentionProposition(d, numero, proposition, peutPoser), sousLeBon(numero, etatBon, propose))));
+            h('td', { class: 'etape-ou' }, h('span', { class: 'etape-ou-bon' }, caseOu(d, { cle, niveau: 'bon', numeroBon: numero, etatCase: etatBon, valeurDessus: vF, bloque, proposition, propose, auteur: auteurDe(p.bons.get(numero)) }), boutonDetail),
+            luSurLeBon(numero, proposition), mentionProposition(d, numero, proposition, peutPoser), sousLEndroit(p.bons.get(numero), etatBon, propose))));
         } else if (g.type === 'toutes') {
           corps.push(h('tr', { class: 'etape-rang-bon etape-groupe', dataset: { role: 'lignes-facture' } },
             h('th', { scope: 'colgroup', colspan: '3' }, MOTS_ETAPE.lignesFacture, diff), h('td', { class: 'etape-ou' }, boutonDetail)));
@@ -742,7 +691,7 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
       h('div', { class: 'zone-tableau' }, h('table', { class: 'tableau tableau-lignes tableau-etape' },
         COLONNES(), h('thead', {}, h('tr', {}, [MOTS_ETAPE.colLigne, MOTS_ETAPE.colQte, MOTS_ETAPE.colTotal, MOTS_ETAPE.colOu].map((t, i) => h('th', { scope: 'col', class: i === 1 || i === 2 ? 'montant' : null }, t)))),
         h('tbody', {}, corps))),
-      boutonValider(d, aValider, !bloque && !lecture()),
+      boutonValider(d, [...(bloque ? [] : autresPropositions()), ...aValider], !bloque && !lecture()),
       phraseRepere(),
       ...orphelins.map((e) => h('p', { class: 'aide', dataset: { role: 'choix-a-revoir' } }, phraseChoixARevoir(1, e.bon_numero, libelleDestination(e.reponse, e.chantier_id, nomEnTexte(d))))),
       bandeau ? h('div', { class: 'etape-bandeau', role: 'status', dataset: { role: 'bandeau-partage' } }, h('span', {}, bandeau.texte),

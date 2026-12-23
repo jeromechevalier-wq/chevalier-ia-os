@@ -83,7 +83,8 @@ const ouvrirCarte = async (page) => { if (await page.locator('[data-bloc="contro
 const phrase = (page) => page.locator('[data-role="phrase-comptage"]');
 const choix = (page) => page.evaluate(() => window.__appels.filter((a) => a.chemin === '/action/choisir_agence_facture').map((a) => a.corps));
 const or = (page) => page.evaluate(() => window.__or.filter((t) => t === 'facture-validee').length);
-const texteFiche = (page) => page.locator('[data-role="examiner"]').evaluate((el) => [el.textContent, ...[...el.querySelectorAll('[aria-label], [title]')].map((x) => `${x.getAttribute('aria-label') ?? ''} ${x.getAttribute('title') ?? ''}`)].join(' '));
+// 23/12/2026 (liste de choix unique, dessin validé) : la coche verte « Valider » et « à valider » sont les mots de la case « Agence » : elle est mise à part.
+const texteFiche = (page) => page.locator('[data-role="examiner"]').evaluate((vrai) => { const el = vrai.cloneNode(true); el.querySelector('[data-champ="agence"]')?.remove(); return [el.textContent, ...[...el.querySelectorAll('[aria-label], [title]')].map((x) => `${x.getAttribute('aria-label') ?? ''} ${x.getAttribute('title') ?? ''}`)].join(' '); });
 const MOTS_INTERDITS = /Ta décision|\bAccepter|Traitée|Rouvrir|\bvalider\b|À valider|malgré les alertes/i;
 async function capturer(page, nom) {
   const dossier = process.env.CAPTURES_B2;
@@ -96,10 +97,8 @@ async function capturer(page, nom) {
   }
 }
 async function choisirAgence(page, nom) {
-  await caseAgence(page).locator('[data-action="corriger"]').click();
-  await caseAgence(page).getByRole('combobox').click();
+  await caseAgence(page).locator('[data-role="case-agence"]').click();
   await page.getByRole('option', { name: nom }).first().click();
-  await caseAgence(page).locator('[data-action="enregistrer-agence"]').click();
 }
 async function acquitterTotal(page) {
   const li = page.locator('[data-bloc="controles"] li[data-controle="totaux"]');
@@ -125,6 +124,7 @@ test('FS-20 FS-21 allumé, un point à vérifier : pas de « Ta décision », le
   await capturer(page, 'FS-21-allume-un-point');
 });
 
+// Base SANS la migration 175 (l'agence ne s'enregistre pas avant la fin des contrôles) : le comportement d'avant ; avec 175 : achatsfactures-liste-de-choix.spec.js.
 test('FS-22 bis agence choisie AVANT le dernier point : la porte refuse, l’agence reste à l’écran « pas encore enregistrée » ; le dernier point acquitté, la facture compte et les étapes s’ouvrent', async ({ page }) => {
   await ouvrir(page, 'af1', { factures: totalFaux(), agences: DEUX_AGENCES.map((a) => ({ ...a, siret: null })), reste: RESTE });
   await expect(nombre(page)).toHaveText(/2 à vérifier/);
@@ -146,7 +146,7 @@ test('FS-22 bis agence choisie AVANT le dernier point : la porte refuse, l’age
   await capturer(page, 'FS-22-facture-qui-compte');
 });
 
-test('FS-22 l’agence est le dernier point : « Enregistrer » fait compter la facture sans recharger ; les pièces du village une fois', async ({ page }) => {
+test('FS-22 l’agence est le dernier point : la choisir fait compter la facture sans recharger ; les pièces du village une fois', async ({ page }) => {
   await ouvrir(page, 'af1', { agences: DEUX_AGENCES.map((a) => ({ ...a, siret: null })), nomDifferent: true });
   await expect(nombre(page)).toHaveText(/1 à vérifier/);
   await page.evaluate(() => { window.__meme = true; });
@@ -158,38 +158,48 @@ test('FS-22 l’agence est le dernier point : « Enregistrer » fait compter la 
   expect(await or(page)).toBe(1);
 });
 
-test('FS-22 agence seulement proposée : le dernier point acquitté n’écrit RIEN ; la fiche demande de vérifier l’agence ; « Enregistrer » la fait compter, avec les pièces', async ({ page }) => {
+// 23/12/2026 : base AVEC la migration 175. L'agence s'enregistre tout de suite même s'il reste un point à vérifier ; la facture ne compte qu'une fois ce point passé.
+test('LC-E12 interrupteur allumé, base avec 175 : la coche verte enregistre l’agence tout de suite ; la facture ne compte pas tant qu’un point reste à vérifier', async ({ page }) => {
+  await ouvrir(page, 'af1', { agences: DEUX_AGENCES, factures: totalFaux(), reste: ['total'], agencesPosees: true });
+  await caseAgence(page).locator('[data-action="valider-case"]').click();
+  await expect(caseAgence(page).locator('[data-role="case-agence"]')).toHaveAttribute('data-style', 'ici');
+  const appels = await page.evaluate(() => window.__appels.map((a) => a.chemin));
+  expect(appels.filter((c) => c === '/action/poser_agence')).toHaveLength(1);
+  expect(appels.filter((c) => c === '/action/choisir_agence_facture')).toHaveLength(0);
+  expect(await page.evaluate(() => { const f = window.__faux.factures.find((x) => x.id === 'af1'); return [f.statut, f.etablissement_id]; })).toEqual(['a_valider', 'ag1']);
+});
+
+test('FS-22 agence seulement proposée : le dernier point acquitté n’écrit RIEN ; la fiche demande de valider l’agence ; la coche verte la fait compter, avec les pièces', async ({ page }) => {
   await ouvrir(page, 'af1', { factures: totalFaux(), agences: [AGENCE(SIRET)], reste: RESTE });
   await acquitterTotal(page);
   await expect(nombre(page)).toHaveText('0 à vérifier');
-  await expect(caseAgence(page).locator('[data-role="agence-suggeree"]')).toContainText('vérifie-la, puis enregistre-la');
-  await expect(bouton(page, 'chantiers').locator('[data-role="bulle-info"]')).toContainText('vérifie l’agence');
+  await expect(caseAgence(page).locator('[data-role="case-agence"][data-style="proposee"]')).toBeVisible();
+  await expect(caseAgence(page).locator('[data-role="etiquette-etat"]')).toHaveText('à valider');
+  await expect(bouton(page, 'chantiers').locator('[data-role="bulle-info"]')).toContainText('valide l’agence');
   await page.waitForTimeout(600); // rien ne part tout seul
   expect(await choix(page)).toEqual([]);
   expect(await page.evaluate(() => window.__faux.factures.find((f) => f.id === 'af1').etablissement_id)).toBeNull();
   expect(await or(page)).toBe(0);
-  // Ouvrir la liste puis « Annuler » n'est pas un choix : toujours rien.
-  await caseAgence(page).locator('[data-action="corriger"]').click();
-  await page.keyboard.press('Escape'); // la liste ouverte couvre les boutons : on la ferme d'abord
-  await caseAgence(page).locator('[data-action="annuler-agence"]').click();
+  // Ouvrir la liste puis la fermer n'est pas un choix : toujours rien.
+  await caseAgence(page).locator('[data-role="case-agence"]').click();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('[data-role="menu-case"]')).toHaveCount(0);
   await page.waitForTimeout(300);
   expect(await choix(page)).toEqual([]);
-  // Le geste sur elle : crayon, « Enregistrer » (la proposition est déjà dans la case).
-  await caseAgence(page).locator('[data-action="corriger"]').click();
-  await page.keyboard.press('Escape');
-  await caseAgence(page).locator('[data-action="enregistrer-agence"]').click();
+  // Le geste sur elle : la coche verte.
+  await caseAgence(page).locator('[data-action="valider-case"]').click();
   await expect(phrase(page)).toContainText('depuis le');
   expect(await choix(page)).toEqual([{ facture_id: 'af1', agence_id: 'ag1' }]);
   expect(await or(page)).toBe(1);
 });
 
-test('Tout est vert, agence seulement proposée : rien n’est compté à l’ouverture ; les étapes disent d’enregistrer l’agence', async ({ page }) => {
+test('Tout est vert, agence seulement proposée : rien n’est compté à l’ouverture ; les étapes disent de valider l’agence', async ({ page }) => {
   await ouvrir(page, 'af1', { agences: [AGENCE(SIRET)] });
   await expect(nombre(page)).toHaveText('0 à vérifier');
   await ouvrirCarte(page);
   await expect(phrase(page)).toHaveText('Cette facture ne compte pas encore dans les prix ni dans les budgets.');
-  await expect(caseAgence(page).locator('[data-role="agence-suggeree"]')).toBeVisible();
-  await expect(bouton(page, 'chantiers').locator('[data-role="bulle-info"]')).toContainText('vérifie l’agence');
+  await expect(caseAgence(page).locator('[data-role="case-agence"][data-style="proposee"]')).toBeVisible();
+  await expect(bouton(page, 'chantiers').locator('[data-role="bulle-info"]')).toContainText('valide l’agence');
   expect(await choix(page)).toEqual([]);
   await capturer(page, 'FS-22-agence-proposee');
 });
@@ -242,7 +252,7 @@ test('FS-25 allumé, rejet annulé d’une facture toute verte dont l’agence e
   await ronds(page).locator('[data-action="annuler-rejet"]').click();
   await page.getByRole('dialog').locator('[data-champ="phrase-annulation"]').fill('Rejetée par erreur.');
   await page.getByRole('dialog').getByRole('button', { name: 'Annuler le rejet' }).click();
-  await expect(caseAgence(page).locator('[data-role="agence-suggeree"]')).toBeVisible();
+  await expect(caseAgence(page).locator('[data-role="case-agence"][data-style="proposee"]')).toBeVisible();
   await page.waitForTimeout(600);
   expect(await choix(page)).toEqual([]);
   await rejetVisible(page);

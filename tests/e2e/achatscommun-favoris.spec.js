@@ -84,13 +84,12 @@ test('FV3 les favoris ne se lisent pas : la liste d’avant, aucun message, on a
 test('FV4 l’agence du fournisseur : le fournisseur en favori est en haut', async ({ page }) => {
   await poserFavoris(page, [{ genre: 'entreprise', cle: '900000022' }]);
   await ouvrirFiche(page, 'af1', { agences: [{ ...AGENCE('90000001100001'), id: 'ag1', nom_agence: 'Agence Alpha' }, { ...AGENCE('90000002200002'), id: 'ag2', nom_agence: 'Agence Zoulou' }] });
-  const champ = page.getByRole('combobox', { name: 'Agence du fournisseur' });
+  const champ = page.locator('[data-role="case-agence"]');
   await champ.click();
-  await champ.fill('');
-  const options = page.locator('.suggestion:visible');
+  const options = page.locator('[data-role="menu-case"]').getByRole('option');
   await expect(options.first()).toContainText('Zoulou');
   await expect(options.first().locator('[data-role="marque-favori"]')).toHaveCount(1);
-  await expect(page.locator('.favori-sep:visible')).toHaveCount(1);
+  await expect(page.locator('[data-role="menu-case"] [data-role="fin-favoris"]')).toHaveCount(1);
   await capturer(page, 'FV4-agence');
 });
 
