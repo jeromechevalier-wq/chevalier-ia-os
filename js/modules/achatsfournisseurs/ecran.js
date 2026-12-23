@@ -18,6 +18,7 @@
 // colonnes ; types communs de js/os/filtres-colonnes.js) ; l'entonnoir de chaque en-tête ouvre la fenêtre sur le groupe de sa colonne (en couleur quand la colonne est
 // filtrée) ; chaque colonne se trie par son en-tête ; la ligne ouvre la fiche du fournisseur (inchangé).
 import { h, icone, remplir, vider, toast, dialogue, iconeInfo, valeurManquante, lirePreference, ecrirePreference, ouvrirMenu } from '../../os/ui.js';
+import { garderDefilement } from '../../os/hauteur-retenue.js';
 import { listeACases, enListeDeroulante } from '../../os/liste-a-cases.js';
 import { groupeContient, groupeIntervalle, amenerGroupe, entonnoirColonne } from '../../os/filtres-colonnes.js';
 import { lien, naviguer, remplacerAdresse, routePrecedente, segments } from '../../os/router.js';
@@ -1017,7 +1018,7 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestesCreation
     const fo = etatFiche.lignes.find((l) => String(l.id) === ficheCle);
     if (!(fo && surNegociations)) delete corpsFiche.dataset.negociations; // un autre état (lecture, erreur, fiche) a pris la place : la page des négociations sera reposée
     if (fo && surNegociations) { if (corpsFiche.dataset.negociations !== String(fo.id)) { corpsFiche.dataset.negociations = String(fo.id); remplir(corpsFiche, ...pageNegociations(fo)); } }
-    else if (fo) remplir(corpsFiche, ...ficheFournisseur.elements(fo));
+    else if (fo) garderDefilement(corpsFiche, () => remplir(corpsFiche, ...ficheFournisseur.elements(fo))); // aussi quand le geste vient d'une fenêtre (agence)
     else if (etatFiche.etat === 'chargement' || etatFiche.etat === 'vide') remplir(corpsFiche, h('div', { class: 'chargement-bloc', role: 'status', dataset: { etat: 'chargement' } }, h('span', { class: 'rond-chargement' }), h('span', { class: 'aide' }, TEXTE_CHARGEMENT)));
     else if (etatFiche.etat === 'erreur') {
       remplir(corpsFiche, blocEtat('alert', 'erreur', h('p', { class: 'mon-espace-erreur' }, TEXTE_FICHE_ILLISIBLE),
