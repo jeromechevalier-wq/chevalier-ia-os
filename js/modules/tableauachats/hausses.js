@@ -11,7 +11,7 @@ import { BOUTONS_DECISION, TEXTE_CHANGER, TEXTE_EN_COURS, TEXTE_RETIRE_FILTRES, 
 import { LIEN_NEGOCIATIONS, TEXTE_VOIR_NEGOCIATION, piedCarte } from './carte-article.js';
 import { feuilleCommune } from '../achatscommun/feuille-commune.js';
 import { MOTS_ETATS, CLASSES_ETATS } from './etat-articles.js';
-import { TEXTES as TEXTES_NEGOCIER, PHRASE_REMPLACEMENT, TITRE_CLORE, TITRE_REMPLACER } from '../achatscommun/a-negocier.js';
+import { TEXTES as TEXTES_NEGOCIER, TITRE_CLORE } from '../achatscommun/a-negocier.js';
 import { creerGestesNegociation } from '../achatscommun/negociation-fournisseur-gestes.js';
 import { fenetreOuvrirNegociation, messageOuverture, TEXTES_OUVRIR } from '../achatscommun/fenetre-ouvrir-negociation.js';
 
@@ -65,7 +65,7 @@ export function zoneDecision({ articleId, carte, hausses, filtres, surDecision =
       type: 'button', class: `ta-fb-bouton ta-hausse-bouton${b.decision === 'a_negocier' ? ' ta-hausse-bouton-negocier' : ''}${actuelle === b.decision ? ' ta-hausse-actuelle' : ''}`, dataset: { action: 'decider-hausse', decision: b.decision },
       'aria-pressed': String(actuelle === b.decision),
       onclick: async () => {
-        // Clore est toujours explicite : on demande avant de clore une négociation ouverte, ou d'en remplacer une terminée.
+        // Clore est toujours explicite : on demande avant de clore une négociation ouverte.
         if (b.decision === 'acceptee' && clotNegociation(hausse, neg)) {
           if (!(await confirmer(TITRE_CLORE, confirmationCarte(hausse, carte?.unite ?? ''), { libelleOk: TITRE_CLORE }))) return;
         }
@@ -84,10 +84,9 @@ export function zoneDecision({ articleId, carte, hausses, filtres, surDecision =
             const f = await fenetreOuvrirNegociation({ articleId, cible, nom, fournisseur, terminee, suggerer: gestes.suggerer, ouvrir: gestes.ouvrir, vivant: () => racine.isConnected });
             if (f === null) { liberer(); return; }
             if (f.ok === false) throw f.erreur;
-            if (f.ok) { r = f.resultat; ouverte = true; toast(messageOuverture(r)); } else if (remplaceNegociation(hausse, neg)) {
-              // Base pas encore à jour : le geste d'avant, avec sa confirmation d'avant.
-              if (!(await confirmer(TITRE_REMPLACER, PHRASE_REMPLACEMENT, { libelleOk: TEXTES_NEGOCIER.aNegocier }))) { liberer(); return; }
-            } else if (negociationFinie(neg)) { liberer(); toast(TEXTES_OUVRIR.pasEncore); return; } // l'ancienne porte rendrait la négociation terminée sans rien ouvrir
+            if (f.ok) { r = f.resultat; ouverte = true; toast(messageOuverture(r)); }
+            // Base pas encore à jour : le geste d'avant, sans fenêtre.
+            else if (negociationFinie(neg) && !remplaceNegociation(hausse, neg)) { liberer(); toast(TEXTES_OUVRIR.pasEncore); return; } // l'ancienne porte rendrait la négociation terminée sans rien ouvrir
           }
           if (!ouverte) r = await decider(hausse, b.decision);
           const i = index();

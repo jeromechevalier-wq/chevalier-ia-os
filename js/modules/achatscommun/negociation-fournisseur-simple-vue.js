@@ -28,7 +28,7 @@ import {
   TEXTES_CARNETS_ECRAN, texteMontant, texteEnjeu, avoirDe, enjeuDe, enjeuADecider, totauxEnCours, totauxADecider, bulleTotal, achatsComptes, aUnCarnet, facturesDuCarnet, montantsChanges, raisonLecture,
 } from './negociation-carnets-ecran.js';
 import { prixEnvoye } from './qui-quand.js';
-import { noteSuiviVisible, numeroFacture, TITRE_REMPLACER, PHRASE_REMPLACEMENT } from './a-negocier.js';
+import { noteSuiviVisible, numeroFacture } from './a-negocier.js';
 import { fenetreOuvrirNegociation, messageOuverture, CODES_ECRAN_PERIME } from './fenetre-ouvrir-negociation.js';
 import {
   TEXTES_SIMPLE, modeleContacts, lienTel, lienMail, corpsAjoutContact, champsModifContact, lignesEnCours, lignesNouvellesHausses, nomsDesArticles, articlesDuMessage,
@@ -148,8 +148,7 @@ export function creerCorpsSimple(ctx) {
           await apres(messageOuverture(r.resultat), { recompter: true });
           return;
         }
-        // Base pas encore à jour : le geste d'avant, sans fenêtre (et sa confirmation d'avant quand une négociation terminée est remplacée).
-        if (x.remplace && !(await confirmer(TITRE_REMPLACER, PHRASE_REMPLACEMENT, { libelleOk: TEXTES_SIMPLE.negocier }))) { liberer(); return; }
+        // Base pas encore à jour : le geste d'avant, sans fenêtre.
       }
       const corps = { ...vu, decision };
       await gestes.deciderHausse(corps);
