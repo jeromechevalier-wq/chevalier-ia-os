@@ -1,6 +1,6 @@
 -- 175 : l'agence d'une facture qui ne compte pas encore s'enregistre TOUT DE SUITE (liste de choix unique, 23/12/2026).
 -- PAS ENCORE INSTALLÉE. Installation : sauvegarde avant, répétition à blanc, une transaction. Elle NE MODIFIE AUCUNE LIGNE existante : une fonction, une vue, des droits.
--- Après 001, 004, 026, 143 et 167 (garde en tête). Rejouable. Retour arrière : scripts/175-revenir.sql. Preuve : tests/175_agence_enregistree_tout_de_suite.sql.
+-- Après 143 (garde en tête). Rejouable. Retour arrière : scripts/175-revenir.sql. Preuve : tests/175_agence_enregistree_tout_de_suite.sql.
 --
 -- Avant elle, l'agence choisie sur la fiche n'était écrite qu'avec la décision (decider_facture, factures_compter) : quitter la fiche perdait le choix.
 --   1. poser_agence_facture(facture, agence vue, agence, qui, qui_id) : jsonb. Seulement sur une facture « à valider ». Elle écrit l'agence sur la fiche et UNE ligne au

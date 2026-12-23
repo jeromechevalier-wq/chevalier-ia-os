@@ -1310,7 +1310,7 @@ test('5.4b agence : la dernière ligne de la liste est « Créer une agence » (
   await cadre(page, 'agence').getByRole('searchbox').fill('zzzzzzzzz');
   await expect(entrees).toHaveCount(1);
   await expect(entrees.first()).toHaveText('+ Créer une agence');
-  await expect(cadre(page, 'agence').locator('.etape-menu-vide')).toContainText('Aucun résultat');
+  await expect(cadre(page, 'agence').locator('.etape-menu-vide')).toHaveText('Aucune agence trouvée.');
   await entrees.first().click();
   await expect(page.getByRole('dialog').getByRole('heading', { name: 'Créer l’agence du fournisseur' })).toBeVisible(); // la fenêtre d'avant, inchangée
 });

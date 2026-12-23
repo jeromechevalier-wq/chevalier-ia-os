@@ -20,7 +20,7 @@ export const TEXTES_FICHE_COMPTE = Object.freeze({
   // La liste de choix unique (23/12/2026).
   chercherAgence: 'Chercher une agence',
   creerAgence: 'Créer une agence',
-  aucuneAgence: 'Aucun résultat. Essaie un autre mot.',
+  aucuneAgence: 'Aucune agence trouvée.',
   lueSurLaFacture: '(lue sur la facture)',
   avantReouverture: '(avant la réouverture)',
   aChoisir: 'À choisir',
