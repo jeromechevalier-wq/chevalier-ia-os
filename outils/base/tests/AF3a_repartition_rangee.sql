@@ -405,8 +405,9 @@ end $$;
 do $$
 declare v uuid;
 begin
-  -- Avec réponse de niveau facture (K3 : facture sur B, cadre A) : Changer de chantier.
-  perform public.changer_chantier_facture(pg_temp.id('K3'), pg_temp.id('A'), pg_temp.id('C'), current_setting('app.utilisateur'));
+  -- Avec réponse de niveau facture (K3 : facture sur B, cadre A avant 167) : le chantier de la facture a suivi la réponse (167), puis Changer de chantier.
+  perform pg_temp.egal((select i.chantier_id from public.factures_identite i where i.id = pg_temp.id('K3')), pg_temp.id('B'), 'AF3a.3 : le chantier de la facture suit la réponse (167)');
+  perform public.changer_chantier_facture(pg_temp.id('K3'), pg_temp.id('B'), pg_temp.id('C'), current_setting('app.utilisateur'));
   perform pg_temp.vide('AF3a.3 : Changer de chantier (avec réponse de niveau facture)');
   -- Sans réponse de niveau facture (K4 : le reste suit le cadre) : Changer de chantier, puis Rouvrir et décider sur un autre chantier.
   perform public.changer_chantier_facture(pg_temp.id('K4'), pg_temp.id('A'), pg_temp.id('D'), current_setting('app.utilisateur'));

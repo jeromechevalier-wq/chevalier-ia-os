@@ -46,10 +46,11 @@ const MESSAGE_GESTE = 'Le choix n’a pas pu être enregistré. Réessaie.';
  * L'étape « Chantiers ». `donnees()` : creerDonneesAffectation ; `redessiner()` : redessine la fiche ; `creerChantier()` : la fenêtre « Nouveau chantier » de la fiche,
  * qui rend { id, libelle } ou null ; `reprise()` : le chantier d'avant la réouverture ({ id, libelle }) ou null ; `lecture()` : vrai pour un compte lecteur (AF5a : ni
  * « Valider » ni « Reprendre » sur une proposition).
+ * `relireFacture()` (23/12/2026) : relit le chantier de la facture après un choix sur « Toute la facture » (la base le fait suivre, migration 167) ; null : rien.
  * `repere()` (A9, 22/12/2026, décision « un clic sur une ligne surligne CETTE ligne », à toutes les étapes) : les rappels de la fiche (examiner.js) pour surligner sur le PDF la ligne ou le bon
  * cliqué ({ choixLigne, choixBon, voir, actif, touches, cliquable, phrase }) ; null : rien n'est cliquable (comme avant). L'étape ne lit rien de plus : les cadres sont déjà lus par la fiche.
  */
-export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null, reprise = () => null, lecture = compteLecteur, actionFiche = () => null, repere = () => null, controles = () => null, moi = () => '', donneesRegles = null }) {
+export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null, reprise = () => null, lecture = compteLecteur, actionFiche = () => null, repere = () => null, controles = () => null, moi = () => '', donneesRegles = null, relireFacture = null }) {
   // A10 : `moi()` : l'adresse de la personne connectée (« validée par toi ») ; `donneesRegles` : les portes du moteur (creerDonneesRegles), remplaçables dans les tests.
   // A4 « fiche sans Rouvrir » (22/12/2026, dessins pages 02 à 04 validés) : `controles()` rend le résumé des contrôles de la fiche pour le bouton « 1 · Contrôles »
   // ({ etat: 'points', n } | { etat: 'ok' } | { etat: 'nonFait', bulle }) ou null (bouton absent). L'étape « Contrôles » ne remplace PAS le tableau « Les lignes » :
@@ -241,8 +242,6 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
 
   /** L'ancien cadre « Chantier » (champ, phrase d'aide) reste celui d'avant seulement sur une base sans la migration 100. */
   const ancienCadre = () => etat === 'absente';
-  /** La destination de toute la facture a été posée à l'étape (alors « Relier » et « Changer de chantier » ne s'affichent plus : un seul endroit pour choisir). */
-  const poseeALEtape = (d) => etat === 'ok' && valeurDeFacture(d).vient === 'facture';
 
   /** Le texte de la destination de toute la facture (cadre « Chantier » du haut, « Chantier : … » d'une facture décidée). */
   function destination(d) {
@@ -534,6 +533,7 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
       refus = e?.message || MESSAGE_GESTE;
       console.warn('Facture : affectation non enregistrée', e?.code ?? e?.message);
     }
+    if (niveau === 'facture') await relireFacture?.(); // réussi ou refusé (« a changé ») : le chantier de la facture a pu bouger
     enCours = null;
     if (refus && !depuisFenetre) erreurGeste = refus;
     if (!refus && partageAvant && reponse !== 'partage' && !annulation) {
@@ -805,7 +805,7 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
   }
 
   return {
-    charger, ronds, bloc, destination, destinationGardee, ancienCadre, poseeALEtape, ouvrir,
+    charger, ronds, bloc, destination, destinationGardee, ancienCadre, ouvrir,
     /** L'étape n'a pas pu être lue (relecture Fable 1231, M10) : la case grisée d'une facture rejetée dit « – ⓘ », jamais « rien à affecter ». */
     enErreur: () => etat === 'erreur',
     /** La ligne des étapes est dessinée ou en cours de lecture (elle porte alors le bouton de la fiche : « Rejeter la facture » ou « Annuler le rejet ») ; vue absente ou erreur : non. */

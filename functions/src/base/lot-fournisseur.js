@@ -90,6 +90,8 @@ function valeurAilleurs(valeur, ligne, champ) {
 /**
  * La RÉFÉRENCE vidée était-elle le numéro du bon de livraison de cette ligne (C3e) ? Vrai si le bon de la NOUVELLE lecture qui couvre la ligne (premiere_ligne ≤ position ≤ derniere_ligne)
  * porte un numéro de 4 caractères au moins, ÉGAL à la référence (égalité stricte : une référence qui contient autre chose que le numéro perdrait ce reste).
+ * Même chose pour le numéro de contrat du bloc (`contrat` : intérim, décision du propriétaire du 22/12/2026 : le contrat va dans le bloc, plus dans la référence d'une ligne), imprimé et parfois
+ * rangé avec son étiquette « Ctr: ».
  * Dans le doute, faux : aucun bon ou plusieurs bons sur la ligne, bon sans numéro ou sans bornes.
  */
 function referenceDevenueBon(valeur, ligneApres, bons) {
@@ -101,8 +103,8 @@ function referenceDevenueBon(valeur, ligneApres, bons) {
     return de !== null && a !== null && de <= position && position <= a;
   });
   if (couvrants.length !== 1) return false;
-  const numero = texte(couvrants[0].numero);
-  return numero.length >= 4 && numero === texte(valeur);
+  const numero = texte(couvrants[0].numero); const contrat = texte(couvrants[0].contrat); const reference = texte(valeur);
+  return (numero.length >= 4 && numero === reference) || (contrat.length >= 4 && contrat === reference.replace(/^CTR ?: ?/, ''));
 }
 /** Associe chaque ligne d'avant à une ligne d'après par CONTENU : d'abord le même montant (au centime) à la même position, puis le même montant ailleurs ; sinon, pas de paire. */
 function paires(avant, apres) {

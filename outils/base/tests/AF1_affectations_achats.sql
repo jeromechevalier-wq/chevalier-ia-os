@@ -193,6 +193,7 @@ end $$;
 reset role;
 select pg_temp.entrer('espace-a', 'alice@exemple.test');
 \ir ../migrations/100_affectations_achats.sql
+\ir ../migrations/167_chantier_suit_liste.sql
 set role porte;
 select pg_temp.devant('espace-a', 'alice@exemple.test');
 
@@ -433,12 +434,13 @@ begin
   v_n := pg_temp.n();
   v_o := pg_temp.ordre(v_f, 'ou', 'facture', null, null);
   -- ordre_vu périmé (une réponse plus ancienne, ou « rien de posé »).
-  perform pg_temp.egal(pg_temp.detail_de(format('select public.affecter_facture(%L, ''ou'', ''facture'', null, null, null, ''stock'', null, null, null, %s, null, ''alice@exemple.test'')', v_f, v_o - 1)),
+  perform pg_temp.egal(pg_temp.detail_de(format('select public.affecter_facture(%L, ''ou'', ''facture'', null, null, null, ''stock'', null, null, null, %s, %L, ''alice@exemple.test'')', v_f, v_o - 1, pg_temp.id('X'))),
                        'a_change', 'AF1.11 : ordre_vu périmé');
-  perform pg_temp.egal(pg_temp.detail_de(format('select public.affecter_facture(%L, ''ou'', ''facture'', null, null, null, ''stock'', null, null, null, null, null, ''alice@exemple.test'')', v_f)),
+  perform pg_temp.egal(pg_temp.detail_de(format('select public.affecter_facture(%L, ''ou'', ''facture'', null, null, null, ''stock'', null, null, null, null, %L, ''alice@exemple.test'')', v_f, pg_temp.id('X'))),
                        'a_change', 'AF1.11 : « rien de posé » alors qu''une réponse existe');
-  -- chantier_id_vu différent du cadre « Chantier » réel (vide ici).
-  perform pg_temp.egal(pg_temp.detail_de(format('select public.affecter_facture(%L, ''ou'', ''facture'', null, null, null, ''stock'', null, null, null, %s, %L, ''alice@exemple.test'')', v_f, v_o, pg_temp.id('X'))),
+  -- chantier_id_vu différent du chantier de la facture (X ici : il suit la réponse de toute la facture, 167).
+  perform pg_temp.egal((select i.chantier_id from public.factures_identite i where i.id = v_f), pg_temp.id('X'), 'AF1.11 : le chantier de la facture suit la réponse (167)');
+  perform pg_temp.egal(pg_temp.detail_de(format('select public.affecter_facture(%L, ''ou'', ''facture'', null, null, null, ''stock'', null, null, null, %s, %L, ''alice@exemple.test'')', v_f, v_o, pg_temp.id('A'))),
                        'a_change', 'AF1.11 : chantier_id_vu différent');
   perform pg_temp.egal(pg_temp.n(), v_n, 'AF1.11 : rien n''est écrit (a_change)');
   -- Même réponse que la courante, parts 2 / 1 renvoyées en 2.0 / 1.0 : rien n'est écrit.
@@ -483,7 +485,7 @@ begin
   perform pg_temp.accepter(v_c, pg_temp.id('X'));
   perform pg_temp.aff(v_c, 'ou', 'facture', null, null, 'chantier', pg_temp.id('A'));
   perform pg_temp.egal(pg_temp.ou(pg_temp.lig(v_c, 1)), 'facture:chantier:A', 'AF1.12c : la réponse de la personne');
-  perform public.changer_chantier_facture(v_c, pg_temp.id('X'), pg_temp.id('Y'), 'alice@exemple.test');
+  perform public.changer_chantier_facture(v_c, pg_temp.id('A'), pg_temp.id('Y'), 'alice@exemple.test');
   perform pg_temp.egal((select a.origine || ':' || split_part(p.nom, '/', 2) from public.affectations_achats a join p100 p on p.id = a.chantier_id
                          where a.facture_id = v_c order by a.ordre desc limit 1), 'cadre_chantier:Y', 'AF1.12c : la copie du cadre est ajoutée');
   perform pg_temp.egal(pg_temp.ou(pg_temp.lig(v_c, 1)) || ' ' || pg_temp.n(v_c), 'cadre_chantier:chantier:Y 2', 'AF1.12c : la vue suit le cadre');
