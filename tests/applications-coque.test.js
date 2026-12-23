@@ -17,8 +17,8 @@ const SVG = new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg" vi
 
 beforeEach(() => oublierPublic());
 
-test('1 la table module -> application : Factures ouvre sa pile ; chaque module de la table existe et sa route commence par son préfixe', () => {
-  assert.deepEqual({ ...APPLIS_MODULES }, { achatsfactures: 'achatsfactures/pile' });
+test('1 la table module -> application : Factures ouvre sa liste (la pile est retirée depuis le 23/12/2026) ; chaque module de la table existe et sa route commence par son préfixe', () => {
+  assert.deepEqual({ ...APPLIS_MODULES }, { achatsfactures: 'achatsfactures/liste' });
   for (const [id, route] of Object.entries(APPLIS_MODULES)) {
     const m = moduleDeclare(id);
     assert.ok(m, `module déclaré : ${id}`);
@@ -28,9 +28,9 @@ test('1 la table module -> application : Factures ouvre sa pile ; chaque module 
 });
 
 test('1 la cible d’un besoin qui vise la liste (ou le module seul) d’un module à application mène à l’application ; toute autre cible est gardée telle quelle', () => {
-  assert.equal(routeDuBesoin('#/achatsfactures/liste'), 'achatsfactures/pile');
-  assert.equal(routeDuBesoin('#/achatsfactures'), 'achatsfactures/pile');
-  assert.equal(routeDuBesoin('#/achatsfactures/liste/'), 'achatsfactures/pile');
+  assert.equal(routeDuBesoin('#/achatsfactures/liste'), 'achatsfactures/liste');
+  assert.equal(routeDuBesoin('#/achatsfactures'), 'achatsfactures/liste');
+  assert.equal(routeDuBesoin('#/achatsfactures/liste/'), 'achatsfactures/liste');
   assert.equal(routeDuBesoin('#/achatsfactures/pile'), 'achatsfactures/pile');
   assert.equal(routeDuBesoin('#/achatsfactures/tableau'), 'achatsfactures/tableau', 'une vue précise n’est jamais détournée');
   assert.equal(routeDuBesoin('#/achatsfactures/liste/f12'), 'achatsfactures/liste/f12', 'une fiche n’est jamais détournée');
@@ -40,9 +40,8 @@ test('1 la cible d’un besoin qui vise la liste (ou le module seul) d’un modu
   assert.equal(routeDuBesoin(undefined), '');
 });
 
-test('1 la table est appliquée au moment d’ouvrir la cible (js/main.js), sans toucher au dessin ; la maison de l’appli ramène à l’accueil', () => {
+test('1 la table est appliquée au moment d’ouvrir la cible (js/main.js), sans toucher au dessin', () => {
   assert.match(lire('js/main.js'), /aller: \(cible\) => naviguer\(routeDuBesoin\(cible\)\)/);
-  assert.match(lire('js/modules/achatsfactures/appli.js'), /class: 'bouton-icone af-maison', href: lien\(''\)/);
 });
 
 test('3 maison, compte client : seulement les lignes allumées, avec leur vrai état (les modules Achats comptent, la Console jamais)', () => {

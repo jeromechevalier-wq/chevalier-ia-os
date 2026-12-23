@@ -59,7 +59,7 @@ export function cibleValide(cible) {
 
 // « Un bâtiment = une application » (27/11/2026, docs/village-charte.md) : module -> route de l'accueil de SON application.
 // Un module absent de cette table n'a pas (encore) d'application : son bâtiment ouvre l'écran demandé, comme avant.
-export const APPLIS_MODULES = Object.freeze({ achatsfactures: 'achatsfactures/pile' });
+export const APPLIS_MODULES = Object.freeze({ achatsfactures: 'achatsfactures/liste' });
 
 /**
  * Route où mène la cible d'un besoin au moment de l'ouvrir : si la cible est le module seul (« #/achatsfactures ») ou sa liste (« #/achatsfactures/liste ») et que
