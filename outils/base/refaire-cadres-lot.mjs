@@ -48,7 +48,7 @@ export const AIDE = `Refaire les cadres jaunes des factures (le code seul, aucun
 
 Utilisation :
   node outils/base/refaire-cadres-lot.mjs --projet <projet Google> --espace <identifiant> --port <port du proxy> --qui <e-mail> --rapport <fichier hors du dépôt>
-       ( --ids <fichier> | --fournisseur <uuid> | --tout-l-espace ) [--limite N]
+       ( --ids <fichier> | --fournisseur <uuid> | --tout-l-espace ) [--limite N] [--lignes-seulement]
        [--pour-de-bon --confirmer <nom exact de la base> [--accepter-deplaces [--accepter-perdus] --essai <rapport de l'essai>]] [--environnement test]
   node outils/base/refaire-cadres-lot.mjs ... --defaire <rapport d'un lancement écrit> [--pour-de-bon --confirmer <nom exact de la base>]
 
@@ -57,6 +57,10 @@ Les niveaux :
   ajouter (--pour-de-bon) : pose seulement les cadres GAGNÉS ; aucun cadre existant ne bouge.
   deplacer (--accepter-deplaces) : pose les gagnés et remplace les cadres déplacés (l'ancien est archivé). Exige --essai.
   tout (--accepter-perdus) : refait la liste entière (tous les cadres de la facture sont archivés puis reposés, les perdus restent archivés). Exige --essai.
+
+--lignes-seulement : seuls les cadres des LIGNES du tableau sont comparés et posés (ni numéro, ni date, ni totaux, ni bon, ni chantier).
+  À donner à l'essai ET au lancement. Refusé avec --accepter-perdus, qui refait tous les cadres.
+Un numéro de facture corrigé : c'est le numéro corrigé qui est cherché dans le PDF ; introuvable, aucun cadre du numéro.
 
 Défaire un lot (--defaire <rapport du lot>), ce qui se passe VRAIMENT sur chaque facture du lot :
   La base ARCHIVE TOUS les cadres actifs de la facture, puis REPOSE ceux d'avant le lot. Les cadres reposés sont des COPIES (mêmes places,
@@ -95,6 +99,8 @@ if (perdus && !deplacer) arret('--accepter-perdus exige --accepter-deplaces.');
 if (fichierLot !== undefined && (deplacer || perdus || fichierEssai || option('--limite') !== undefined)) arret('--defaire ne se combine qu\'avec --pour-de-bon --confirmer <base>.');
 if ((deplacer || perdus) && !fichierEssai) arret('--accepter-deplaces et --accepter-perdus exigent --essai <rapport de l\'essai>.');
 if (!(deplacer || perdus) && fichierEssai) arret('--essai ne sert qu\'avec --accepter-deplaces.');
+const lignesSeulement = args.includes('--lignes-seulement');
+if (lignesSeulement && (perdus || fichierLot !== undefined)) arret('--lignes-seulement ne va ni avec --accepter-perdus (il refait tous les cadres), ni avec --defaire.');
 const niveau = !pourDeBon ? 'essai' : perdus ? 'tout' : deplacer ? 'deplacer' : 'ajouter';
 
 // La portée : une seule.
@@ -140,11 +146,11 @@ const totaux = totauxVides();
 const lignes = [];
 let fin = 'en_cours'; let reprendre = null; let codeErreur = null;
 const ecrireRapport = () => fs.writeFileSync(rapportAbsolu, texteRapport({
-  quoi: aDefaire ? 'cadres remis comme avant un lot' : 'cadres refaits', essai: aDefaire ? !pourDeBon : niveau === 'essai', niveau: aDefaire ? 'defaire' : niveau, portee: p.portee, lot,
+  quoi: aDefaire ? 'cadres remis comme avant un lot' : 'cadres refaits', essai: aDefaire ? !pourDeBon : niveau === 'essai', niveau: aDefaire ? 'defaire' : niveau, lignes_seulement: lignesSeulement, portee: p.portee, lot,
   ...(aDefaire ? { lot_defait: aDefaire.lot } : {}), lignes, totaux, arret: fin, reprendre_a: reprendre, code: codeErreur }), { mode: 0o600 });
 
 console.log(`Refaire les cadres (${environnement}) : ${aDefaire ? `DÉFAIRE le lot ${aDefaire.lot} (${aDefaire.factures.length} facture(s)), ${pourDeBon ? 'POUR DE BON' : 'ESSAI (rien n\'est écrit)'}`
-  : niveau === 'essai' ? 'ESSAI (rien n\'est écrit)' : `POUR DE BON, niveau « ${niveau} »`}, portée « ${p.portee.genre} ». Lot : ${lot}`);
+  : niveau === 'essai' ? 'ESSAI (rien n\'est écrit)' : `POUR DE BON, niveau « ${niveau} »`}${lignesSeulement ? ', LIGNES seulement' : ''}, portée « ${p.portee.genre} ». Lot : ${lot}`);
 try {
   ecrireRapport();
   if (aDefaire) {
@@ -179,7 +185,7 @@ try {
         }),
         faire: async (factureId) => {
           if (attendus && !attendus.has(factureId)) return { lecture: 'pas_dans_l_essai' };
-          return refaireCadresFacture({ acces, config, stockage, factureId, niveau, attendu: attendus ? attendus.get(factureId) : null, qui, parOu: PAR_OU_DEMANDE.script, lot });
+          return refaireCadresFacture({ acces, config, stockage, factureId, niveau, attendu: attendus ? attendus.get(factureId) : null, qui, parOu: PAR_OU_DEMANDE.script, lot, lignesSeulement });
         },
       });
       if (motLot) { console.log(MESSAGES_REFAIRE[motLot]); fin = motLot; break; }
