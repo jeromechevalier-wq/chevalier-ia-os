@@ -91,6 +91,7 @@ async function capturer(page, nom) {
   for (const theme of ['clair', 'sombre']) {
     await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
     await page.emulateMedia({ colorScheme: theme === 'sombre' ? 'dark' : 'light' });
+    await page.waitForTimeout(500); // les couleurs changent en douceur
     await page.screenshot({ path: `${dossier}/${nom}-${theme}.png` });
   }
 }
@@ -222,12 +223,11 @@ test('FS-25 allumé, facture qui compte : « Rejeter la facture » est au même 
   await rejeter(page, { motif: 'erreur', phrase: 'Facture payée deux fois.' });
   await expect.poll(() => page.evaluate(() => window.__faux.factures.find((f) => f.id === 'af5').statut)).toBe('refusee');
 });
-test('FS-25 allumé, ligne des étapes illisible : « Rejeter » reste, sous « Nos contrôles »', async ({ page }) => {
+test('FS-25 allumé, ligne des étapes illisible : « Rejeter » reste en haut de la fiche, visible sans défiler', async ({ page }) => {
   await ouvrir(page, 'af1', { factures: totalFaux(), agences: [AGENCE(SIRET)], reste: RESTE, etapesAbsentes: true });
   const b = page.locator('[data-action="rejeter"]');
   await expect(b).toHaveCount(1);
-  await b.scrollIntoViewIfNeeded();
-  await expect(b).toBeVisible();
+  await expect(b).toBeInViewport({ ratio: 1 });
   await expect(page.locator('[data-action="accepter"]')).toHaveCount(0);
   await capturer(page, 'FS-25-rejeter-sans-les-etapes');
 });
