@@ -11,6 +11,10 @@
 // aucun cadre existant n'est archivé, déplacés et perdus sont seulement comptés, « gardes ») ; `deplacer` (gagnés + déplacés : la base archive l'ancien cadre de la même ligne) ; `tout` (la
 // liste entière, les perdus archivés, SEULEMENT si la liste du jour a au moins un cadre autre que ceux de l'en-tête : numéro, date, totaux). `deplacer` et `tout` exigent les nombres de l'essai (`attendu`) :
 // différents dans la transaction d'écriture = « essai_perime », rien d'écrit.
+// `lignes_seulement: true` (23/12/2026) : SEULS les cadres des LIGNES du tableau (nature « ligne ») sont comparés et posés ; numéro, date, totaux, bons et chantiers ne sont ni comptés, ni posés, ni
+// déplacés, ni retirés. Refusé avec `tout`, qui refait la liste entière (il archiverait les autres cadres).
+// Le numéro cherché dans le PDF (23/12/2026) est celui EN VIGUEUR : corrigé par une personne ou par l'assistant, c'est le numéro corrigé, jamais celui lu à l'origine (qui pouvait être un numéro de
+// client). Introuvable ou douteux dans le PDF : aucun cadre du numéro, jamais un repli sur le numéro lu.
 // Écriture : la personne est contrôlée d'abord (porte, assistant : administrateurs seuls, COMPTES_BASE ; lanceur : --qui), puis la lecture des factures écrit sous SA voie (`robot_lecture`,
 // « par où » robot:lecture, la seule avec l'écran que la base laisse poser des cadres) AU NOM DE LA PERSONNE (voieEcriture : la base range son e-mail dans `qui` de chaque ligne de
 // journal, cadres et facture, et dans `archive_par`), dans UNE transaction : verrou de la facture (le même que la fonction de la base), lignes et cadres actifs inchangés depuis la
@@ -61,6 +65,7 @@ export const MESSAGES_REFAIRE = Object.freeze({
   profil_insuffisant: 'Ton assistant est connecté en lecture seule : refaire les cadres demande l\'accès en écriture.',
   confirmation_obligatoire: 'Demande d\'abord OUI à la personne, après lui avoir annoncé les nombres de l\'essai.',
   une_facture: 'Déplacer ou retirer des cadres se fait UNE facture à la fois, avec les nombres de son essai.',
+  lignes_sans_tout: 'Lignes seulement ne va pas avec le niveau « tout », qui refait tous les cadres de la facture.',
   attendu_obligatoire: 'Déplacer ou retirer des cadres demande les nombres de l\'essai de cette facture.',
   porte_non_branchee: 'La base n\'est pas encore branchée.',
   base_injoignable: 'La base a un souci, réessaie dans un instant.',
@@ -69,7 +74,7 @@ export const MESSAGES_REFAIRE = Object.freeze({
   vide: MESSAGE_PORTEE_VIDE,
 });
 const refus = (statut, code) => new ErreurPorte(statut, code, MESSAGES_REFAIRE[code] ?? MESSAGES_REFAIRE.demande_invalide);
-const CLES_DEMANDE = Object.freeze(['action', 'facture_id', 'ids', 'fournisseur_id', 'tout_l_espace', 'suite', 'niveau', 'attendu', 'confirmation', 'lot']);
+const CLES_DEMANDE = Object.freeze(['action', 'facture_id', 'ids', 'fournisseur_id', 'tout_l_espace', 'suite', 'niveau', 'attendu', 'confirmation', 'lot', 'lignes_seulement']);
 /** L'identifiant d'un LOT : « par où », l'heure du départ, 8 caractères au hasard. Porté par chaque ligne de journal du lot et par le rapport : un lot se relit sans deviner par l'heure. */
 const RE_LOT = /^[a-z_:]{1,24}:\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z:[0-9a-f]{8}$/;
 export function nouveauLot(parOu, maintenant = Date.now) {
@@ -112,6 +117,16 @@ async function memeNumeroAilleurs(cx, factureId) {
     return null;
   }
 }
+/** Le numéro CORRIGÉ en vigueur (une ligne), ou aucune ligne si le numéro lu fait foi (jamais corrigé, ou remis à la valeur lue). La règle de priorité est celle de la base (074), la même que la vue `factures`. */
+export const SQL_NUMERO_CORRIGE = 'select e.valeur as numero from public.corrections_entete_en_vigueur($1::uuid) e where e.champ = \'numero\'';
+/** Rend le numéro corrigé (texte, vide s'il a été vidé), ou null s'il n'y a pas de correction en vigueur. Une lecture en panne LÈVE : poser un cadre sans le savoir pourrait entourer le mauvais numéro. */
+export async function numeroCorrige(cx, factureId) {
+  const x = (await cx.interroger(SQL_NUMERO_CORRIGE, [factureId])).rows[0];
+  return x ? String(x.numero ?? '').trim() : null;
+}
+/** L'extraction telle que la règle de repérage doit la voir : le numéro corrigé à la place du numéro lu. Copie ; sans correction, le même objet. */
+export const avecNumeroCorrige = (extraction, corrige) => (corrige === null ? extraction : { ...extraction, numero: corrige });
+
 /** Les causes nommées de « numéro à vérifier » (liste fermée) : le mot voisin du numéro dans le PDF, le même numéro sur une autre facture du même fournisseur. */
 export const CAUSES_NUMERO_A_VERIFIER = Object.freeze(['mot_voisin', 'meme_numero']);
 
@@ -191,14 +206,15 @@ const differences = (a, b) => { const B = new Set(b); return a.filter((x) => !B.
 
 /**
  * Refait les cadres d'UNE facture. Ne contrôle PAS la personne : l'appelant (service ou lanceur) l'a fait avant.
- * { acces, config, stockage, factureId, niveau, attendu { gagnes?, deplaces, perdus, empreinte? }, qui, parOu, lot, avecDetail, lirePositions, reperer }
- * Rend une ligne : { lecture (mot), etat, avant, gagnes, identiques, deplaces_meme_rangee, deplaces_autre_rangee, perdus, numero, champs { date, total_ht, total_tva, total_ttc }, champs_a_verifier?, empreinte?, detail?, gardes?, raison?,
+ * { acces, config, stockage, factureId, niveau, attendu { gagnes?, deplaces, perdus, empreinte? }, qui, parOu, lot, avecDetail, lignesSeulement (jamais avec `tout`), lirePositions, reperer }
+ * Rend une ligne : { lecture (mot), etat, avant, gagnes, identiques, deplaces_meme_rangee, deplaces_autre_rangee, perdus, numero, champs { date, total_ht, total_tva, total_ttc }, lignes_seulement?, numero_corrige?, champs_a_verifier?, empreinte?, detail?, gardes?, raison?,
  *   et, une fois écrite : notes, archives, apres, lot, poses (identifiants des cadres posés), archives_ids (identifiants des cadres archivés) }.
  * Une exception = erreur inattendue (base injoignable…).
  */
-export async function refaireCadresFacture({ acces, config, stockage, factureId, niveau = 'essai', attendu = null, qui, parOu, lot = null, avecDetail = true,
+export async function refaireCadresFacture({ acces, config, stockage, factureId, niveau = 'essai', attendu = null, qui, parOu, lot = null, avecDetail = true, lignesSeulement = false,
   lirePositions = (octets) => lirePdf(octets, { positions: true }), reperer = repererFacture }) {
   if (!NIVEAUX_REFAIRE.includes(niveau)) throw new TypeError('refaireCadresFacture : niveau inconnu');
+  if (lignesSeulement && niveau === 'tout') throw new TypeError('refaireCadresFacture : lignesSeulement ne va pas avec le niveau tout');
   // 1. Lecture seule, voie de la lecture des factures.
   let avant;
   try {
@@ -218,8 +234,10 @@ export async function refaireCadresFacture({ acces, config, stockage, factureId,
       try {
         autresNumeros = ((await cx.interroger(SQL_AUTRES_NUMEROS, [scan.fichier_path, factureId]))?.rows ?? []).map((x) => x?.numero).filter((x) => typeof x === 'string' && x.trim()).slice(0, 200);
       } catch { throw new ArretFacture('non_traitee', { raison: 'autres_numeros', etat, actifs }); }
+      let corrige;
+      try { corrige = await numeroCorrige(cx, factureId); } catch { throw new ArretFacture('non_traitee', { raison: 'numero_corrige', etat, actifs }); }
       const memeNumero = await memeNumeroAilleurs(cx, factureId);
-      return { scan, etat, actifs, lignes, connues, autresNumeros, memeNumero };
+      return { scan, etat, actifs, lignes, connues, autresNumeros, corrige, memeNumero };
     });
   } catch (e) {
     if (!(e instanceof ArretFacture)) throw e;
@@ -250,15 +268,17 @@ export async function refaireCadresFacture({ acces, config, stockage, factureId,
   let liste;
   const diagnostic = {};
   try {
-    liste = reperer({ pages, lignes, bons: avant.scan.extraction?.bons ?? [], extraction: avant.scan.extraction, autresNumeros: avant.autresNumeros ?? [], diagnostic });
+    liste = reperer({ pages, lignes, bons: avant.scan.extraction?.bons ?? [], extraction: avecNumeroCorrige(avant.scan.extraction, avant.corrige), autresNumeros: avant.autresNumeros ?? [], diagnostic });
     if (!Array.isArray(liste)) liste = [];
   } catch { return { ...base, lecture: 'regle_en_panne' }; }   // une règle qui plante ne retire jamais un cadre
 
   // 3. La comparaison. Ce que le code rangerait VRAIMENT : sans éco-contribution, sans une nature que la base ne connaît pas (le numéro sans 133, le bon entier sans 153, la date et les totaux sans 154).
   const connues = new Set(avant.connues ?? []);
-  const rangeables = liste.filter((c) => NATURES_CADRES.includes(c?.nature) && pasEco(c) && natureRangeable(c.nature, connues));
+  // `lignesSeulement` : les autres natures sont hors de la comparaison des DEUX côtés ; ni gagnées, ni déplacées, ni perdues.
+  const voulue = (c) => !lignesSeulement || c.nature === 'ligne';
+  const rangeables = liste.filter((c) => NATURES_CADRES.includes(c?.nature) && voulue(c) && pasEco(c) && natureRangeable(c.nature, connues));
   const comparer = (actifs) => {
-    const vivants = actifs.filter((c) => c.ligne_active !== false && pasEco(c));
+    const vivants = actifs.filter((c) => c.ligne_active !== false && voulue(c) && pasEco(c));
     const hors = classerCadres(sansCadresDEntete(vivants), sansCadresDEntete(rangeables));
     const numero = classerCadres(vivants.filter((c) => c.nature === NATURE_FACTURE), rangeables.filter((c) => c.nature === NATURE_FACTURE));
     // CAD : la date et les totaux, à part comme le numéro : jamais dans les nombres des lignes et des bons.
@@ -274,11 +294,11 @@ export async function refaireCadresFacture({ acces, config, stockage, factureId,
   const classes = comparer(avant.actifs);
   const detail = detailCadres(classes.vivants, classes);
   // « Numéro à vérifier » (C2a) : une raison nommée du rapport, jamais une condition de l'écriture.
-  const aVerifier = [...(diagnostic.numero === NUMERO_A_VERIFIER ? ['mot_voisin'] : []), ...(avant.memeNumero > 0 ? ['meme_numero'] : [])];
+  const aVerifier = lignesSeulement ? [] : [...(diagnostic.numero === NUMERO_A_VERIFIER ? ['mot_voisin'] : []), ...(avant.memeNumero > 0 ? ['meme_numero'] : [])];
   // CAD : la raison nommée de chaque champ d'en-tête que le code n'a pas su entourer (liste fermée `RAISONS_ENTETE`) ; pour le rapport seulement, rien n'est gardé en base.
-  const champsAVerifier = Object.fromEntries(NATURES_CHAMPS.filter((k) => RAISONS_ENTETE.includes(diagnostic.entete?.[k])).map((k) => [k, diagnostic.entete[k]]));
+  const champsAVerifier = lignesSeulement ? {} : Object.fromEntries(NATURES_CHAMPS.filter((k) => RAISONS_ENTETE.includes(diagnostic.entete?.[k])).map((k) => [k, diagnostic.entete[k]]));
   // Lecture « même numéro » en panne (null) : nommée à part, jamais confondue avec 0.
-  const chiffres = { ...base, ...nombres(classes), empreinte: empreinteDetail(detail), ...(avecDetail ? { detail } : {}), ...(aVerifier.length ? { numero_a_verifier: aVerifier } : {}),
+  const chiffres = { ...base, ...(lignesSeulement ? { lignes_seulement: true } : {}), ...(avant.corrige === null ? {} : { numero_corrige: true }), ...nombres(classes), empreinte: empreinteDetail(detail), ...(avecDetail ? { detail } : {}), ...(aVerifier.length ? { numero_a_verifier: aVerifier } : {}),
     ...(Object.keys(champsAVerifier).length ? { champs_a_verifier: champsAVerifier } : {}),
     ...(avant.memeNumero === null ? { meme_numero: 'lecture_en_panne' } : {}) };
   const deplaces = (c) => [...c.hors.deplaces_meme_rangee, ...c.hors.deplaces_autre_rangee, ...c.numero.deplaces_meme_rangee, ...c.numero.deplaces_autre_rangee,
@@ -304,6 +324,7 @@ export async function refaireCadresFacture({ acces, config, stockage, factureId,
       await cx.interroger(SQL_VERROU, [factureId]);
       const lignesApres = (await cx.interroger(SQL_LIGNES_POUR_REPERES, [factureId])).rows.filter((l) => !l.ajoutee_a_la_main);
       if (empreinteLignes(lignesApres) !== empreinteLignes(lignes)) throw new ArretFacture('facture_changee');
+      if ((await numeroCorrige(cx, factureId)) !== avant.corrige) throw new ArretFacture('facture_changee');   // numéro corrigé (ou remis) depuis la lecture
       const actifsApres = (await cx.interroger(SQL_CADRES_ACTIFS, [factureId])).rows;
       if (empreinteActifs(actifsApres) !== empreinteActifs(avant.actifs)) throw new ArretFacture('essai_perime');
       const c = comparer(actifsApres);
@@ -324,7 +345,7 @@ export async function refaireCadresFacture({ acces, config, stockage, factureId,
       const n = nombres(c);
       await cx.interroger(SQL_JOURNAL, [factureId, voie.utilisateur,
         JSON.stringify({ cadres: chiffres.avant, actifs_ids: actifsApres.map((x) => x.id).sort() }),
-        JSON.stringify({ quoi: 'cadres refaits', lance_par: voie.utilisateur, demandee_par_ou: parOu, niveau, lot, gagnes: n.gagnes, deplaces: n.deplaces_meme_rangee + n.deplaces_autre_rangee,
+        JSON.stringify({ quoi: 'cadres refaits', lance_par: voie.utilisateur, demandee_par_ou: parOu, niveau, ...(lignesSeulement ? { lignes_seulement: true } : {}), lot, gagnes: n.gagnes, deplaces: n.deplaces_meme_rangee + n.deplaces_autre_rangee,
           perdus: n.perdus, identiques: n.identiques, numero: n.numero, champs: n.champs, notes: r.notes, archives: r.archives, cadres: apres, poses, archives_ids: archivesIds })]);
       return { notes: r.notes, archives: r.archives, apres, lot, poses, archives_ids: archivesIds };
     });
@@ -395,7 +416,7 @@ export async function defaireCadresFacture({ acces, config, factureId, poses, ar
 /**
  * Le service (porte et assistant). Tout est injecté : lireConfiguration, ouvrirConnexion, stockage ({ lire }), comptes (les administrateurs : COMPTES_BASE), maintenant, journal,
  * lirePositions, reperer (tests). Rend { prefixe, ecranSeulement: true, actions, executer(appelant, demande) [écran], executerAssistant(appelant, demande) [assistant, dans ce processus] }.
- * Demande : { action, facture_id | ids | fournisseur_id | tout_l_espace, suite?, niveau?, attendu? { gagnes?, deplaces, perdus }, confirmation? (assistant) }.
+ * Demande : { action, facture_id | ids | fournisseur_id | tout_l_espace, suite?, niveau?, lignes_seulement? (true), attendu? { gagnes?, deplaces, perdus }, confirmation? (assistant) }.
  */
 export function creerServiceRefaireCadres({ lireConfiguration, ouvrirConnexion, stockage = null, comptes = [], maintenant = Date.now, journal = () => {}, lirePositions, reperer,
   budgetMs = BUDGET_REFAIRE_MS }) {
@@ -415,6 +436,8 @@ export function creerServiceRefaireCadres({ lireConfiguration, ouvrirConnexion, 
     if (Object.keys(d).some((k) => !CLES_DEMANDE.includes(k)) || (!assistant && d.confirmation !== undefined)) throw refus(400, 'demande_invalide');
     const niveau = d.niveau === undefined ? 'essai' : d.niveau;
     if (!NIVEAUX_REFAIRE.includes(niveau)) throw refus(400, 'demande_invalide');
+    if (d.lignes_seulement !== undefined && d.lignes_seulement !== true) throw refus(400, 'demande_invalide');
+    if (d.lignes_seulement && niveau === 'tout') throw refus(400, 'lignes_sans_tout');
     const p = lirePortee(d);
     if (p.erreur) throw refus(400, 'demande_invalide');
     const s = lireSuite(d.suite);
@@ -431,7 +454,7 @@ export function creerServiceRefaireCadres({ lireConfiguration, ouvrirConnexion, 
     } else if (d.attendu !== undefined) throw refus(400, 'demande_invalide');
     if (d.lot !== undefined && !lotValide(d.lot)) throw refus(400, 'demande_invalide');
     if (assistant && niveau !== 'essai' && d.confirmation !== 'OUI') throw refus(400, 'confirmation_obligatoire');
-    return { niveau, portee: p.portee, suite: s.suite, texteSuite: d.suite ?? null, attendu, lot: d.lot ?? null };
+    return { niveau, portee: p.portee, suite: s.suite, texteSuite: d.suite ?? null, attendu, lot: d.lot ?? null, lignesSeulement: d.lignes_seulement === true };
   }
   async function configuration() {
     try { return await lireConfiguration(); } catch (e) { throw refus(503, e instanceof ConfigurationAbsente ? 'porte_non_branchee' : 'base_injoignable'); }
@@ -452,11 +475,11 @@ export function creerServiceRefaireCadres({ lireConfiguration, ouvrirConnexion, 
         return choisirPage(cx, f.portee, f.suite, taille);
       }),
       // Le détail cadre par cadre (avant → proposé) : pour UNE facture seulement (la réponse d'une page entière resterait trop longue) ; l'empreinte, toujours.
-      faire: (factureId) => refaireCadresFacture({ acces, config, stockage, factureId, niveau: f.niveau, attendu: f.attendu, qui, parOu, lot, avecDetail: f.portee.genre === 'facture',
+      faire: (factureId) => refaireCadresFacture({ acces, config, stockage, factureId, niveau: f.niveau, attendu: f.attendu, qui, parOu, lot, avecDetail: f.portee.genre === 'facture', lignesSeulement: f.lignesSeulement,
         lirePositions, reperer }),
     });
     const arret = choisie ?? r.arret;
-    return { ok: true, niveau: f.niveau, portee: f.portee.genre, lot, arret, ...(MESSAGES_REFAIRE[arret] ? { message: MESSAGES_REFAIRE[arret] } : {}), ...(r.code ? { code: r.code } : {}),
+    return { ok: true, niveau: f.niveau, portee: f.portee.genre, ...(f.lignesSeulement ? { lignes_seulement: true } : {}), lot, arret, ...(MESSAGES_REFAIRE[arret] ? { message: MESSAGES_REFAIRE[arret] } : {}), ...(r.code ? { code: r.code } : {}),
       ...(r.coupe ? { coupe: r.coupe } : {}), lignes: r.lignes, totaux: r.totaux, suite: r.suite, reste: r.reste };
   }
 

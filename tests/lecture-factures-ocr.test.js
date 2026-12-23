@@ -3,7 +3,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
-import { nettoyerMots, rangeesDeMots, cadresParMontant, cadresParSemaine, jumellesDouteuses, cadreDeRangee } from '../functions/src/base/lecture-factures/ocr-rangees.js';
+import { nettoyerMots, rangeesDeMots, cadresParMontant, cadresParSemaine, jumellesDansLOrdre, jumellesDouteuses, cadreDeRangee } from '../functions/src/base/lecture-factures/ocr-rangees.js';
 import { enGris, reduire, pgm, passageImagePage, imagesDesPages, pagesParOCR, rangeesSurLaPage, cadresDuScan, lignesAReperer, pagesDeReponseRangees, lireRangeesParIA, rangeesConfirmees, elargirCadresDeLigne, confirmerEnTete,
   dossierLangue, MODELE_RANGEES_SCAN, CONSIGNE_RANGEES, SCHEMA_RANGEES, COTE_MAX_OCR, composerCouches } from '../functions/src/base/lecture-factures/ocr.js';
 import { pdf, pdfScanCcitt, pdfScanTableau } from './_pdf-essai.js';
@@ -423,6 +423,29 @@ describe('OCR · lignes jumelles, scans en couches et lignes sans rangée (CSJ, 
     // La seconde jumelle est illisible et la rangée de la ligne 3 est abîmée : avant, la ligne 2 prenait la rangée de la ligne 3.
     assert.deepEqual(p('8x,??', 'PE1NTG', 'Peinture gr1se satin'), {});
     assert.deepEqual(p('80,00', 'PEINTG', 'Peinture grise satin'), { 1: 0.2, 2: 0.24, 3: 0.28 }, 'tout est lisible : rien ne change');
+  });
+  test('CSJ-3 ter une autre ligne sans cadre, à un AUTRE montant, que la rangée prouve : aucune jumelle n\'est posée dessus (réserve a de la relecture)', () => {
+    const p = (lignes, ...rangs) => ys(cadresDuScan({ pages: [rangs.map((r, i) => rangee(0.2 + 0.04 * i, 'PEINTB', 'Peinture blanche satin', ...r))], lignes }));
+    const trois = (ht, pu = 8) => [l(1, 'PEINTB', 'Peinture blanche satin', 80, pu), l(2, 'PEINTB', 'Peinture blanche satin', 80, pu), l(3, 'PEINTB', 'Peinture blanche satin', ht, pu)];
+    // Montant à un chiffre près : la ligne 3 (80,01) est sans cadre, car deux rangées portent son montant. La seconde jumelle est illisible.
+    assert.equal(p(trois(80.01), ['8,00', '80,01'], ['8,00', '8x,??'], ['8,00', '80,01'])[2], undefined);
+    // Le prix unitaire de la ligne 3 est le montant des jumelles : sa rangée porte les deux nombres. La ligne 3 est sans cadre et la seconde jumelle est illisible.
+    const pages = [[rangee(0.2, 'PEINTB', '80,00', '80,00'), rangee(0.24, 'P??', '8x,??'), rangee(0.28, 'PEINTB', '80,00', '160,00')]];
+    assert.deepEqual(jumellesDansLOrdre({ pages, lignes: trois(160, 80), cadres: [] }), []);
+    // Le montant de la ligne 3 n'est que le prix unitaire des jumelles, dont les rangées finissent par leur vrai montant : aucun doute, elles gardent leurs cadres.
+    const c = p(trois(8), ['8,00', '80,00'], ['8,00', '80,00'], ['8,00', '8,00']);
+    assert.deepEqual([c[1], c[2]], [0.2, 0.24]);
+    // Dernière colonne = un taux « 20,00 », égal au montant des jumelles : la rangée de la ligne 3 (achetée une fois, 2,00) finit aussi par 20,00, mais porte 2,00 deux fois. Seconde jumelle illisible : rien.
+    const taux = [[rangee(0.2, 'PEINTB', 'Peinture blanche satin', '2,00', '20,00', '20,00'), rangee(0.24, 'P??', '2x,??'), rangee(0.28, 'PEINTB', 'Peinture blanche satin', '2,00', '2,00', '20,00')]];
+    const deux = [l(1, 'PEINTB', 'Peinture blanche satin', 20, 2), l(2, 'PEINTB', 'Peinture blanche satin', 20, 2), l(3, 'PEINTB', 'Peinture blanche satin', 2, 2)];
+    assert.deepEqual(jumellesDansLOrdre({ pages: taux, lignes: deux, cadres: [] }), []);
+  });
+  test('CSJ-3 quater une rangée de récapitulatif sous les totaux ne compte pas comme rangée de jumelle (réserve b de la relecture)', () => {
+    const lignes = [l(1, 'PEINTB', 'Peinture blanche satin', 80, 8), l(2, 'PEINTB', 'Peinture blanche satin', 80, 8)];
+    const p = (second) => ys(cadresDuScan({ pages: [[rangee(0.2, 'PEINTB', 'Peinture blanche satin', '8,00', '80,00'), rangee(0.24, 'PEINTB', 'Peinture blanche satin', '8,00', second),
+      rangee(0.6, 'Total HT', '160,00'), rangee(0.7, 'PEINTB', 'Peinture blanche satin', '8,00', '80,00')]], lignes }));
+    assert.deepEqual(p('8x,??'), {}, 'la seconde jumelle est illisible : le récapitulatif ne la remplace pas');
+    assert.deepEqual(p('80,00'), { 1: 0.2, 2: 0.24 }, 'tout est lisible : chacune sa rangée');
   });
   test('CSJ-4 même référence, désignations différentes (contrat d\'intérim) : l\'ordre seul n\'ajoute aucun cadre', () => {
     const lignes = [l(1, 'CTR77', 'Repas du midi', 140, 20), l(2, 'CTR77', 'Repas du soir', 140, 20)];

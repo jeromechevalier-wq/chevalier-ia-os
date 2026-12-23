@@ -280,6 +280,84 @@ describe('B6a refaire les cadres : la porte et le cœur (mécanique seulement)',
     assert.equal(base.journal.length, 1);
   });
 
+  const TOUTES = () => [cadre('ligne', 1), cadre('ligne', 2), cadre('bl', 1), cadre('bon_entier', 1), cadre('chantier', 1), cadre('date', 1), cadre('total_ht', 1), cadre('total_ttc', 1), cadre('facture', 1)];
+  test('LS-1 lignes seulement : seuls les cadres de lignes sont comptés et posés ; les autres natures ne sont ni gagnées, ni déplacées, ni perdues ; le journal le dit', async () => {
+    const base = fausseBase();
+    const id = base.ajouterFacture();
+    const garde = [base.poser(id, cadre('facture', 1, { y: 0.05 })), base.poser(id, cadre('chantier', 2))];   // le code les placerait ailleurs, ou plus du tout
+    const m = monde({ base, liste: TOUTES });
+    const essai = await m.s.executer(ecran, demander({ facture_id: id, lignes_seulement: true }));
+    const e = essai.lignes[0];
+    assert.deepEqual([essai.lignes_seulement, e.lignes_seulement, e.gagnes, e.perdus, e.deplaces_autre_rangee, e.numero, Object.values(e.champs)], [true, true, 2, 0, 0, 'aucun', ['aucun', 'aucun', 'aucun', 'aucun']]);
+    assert.ok(e.detail.every((d) => d.nature === 'ligne'));
+    assert.deepEqual(base.ecritures, []);
+    const r = (await m.s.executer(ecran, demander({ facture_id: id, niveau: 'ajouter', lignes_seulement: true }))).lignes[0];
+    assert.deepEqual([r.lecture, r.notes, r.archives], ['rangee', 2, 0]);
+    assert.deepEqual(base.actifs(id).map((c) => c.nature).sort(), ['chantier', 'facture', 'ligne', 'ligne']);
+    for (const x of garde) assert.ok(base.actifs(id).some((c) => c.id === x), 'cadre d\'avant intact');
+    assert.equal(base.journal[0].apres.lignes_seulement, true);
+    // « deplacer » : une ligne déplacée l'est, le numéro (ailleurs aujourd'hui) reste où il est.
+    const m2 = monde({ base, liste: () => [cadre('ligne', 1, { y: 0.8 }), cadre('ligne', 2), cadre('facture', 1, { y: 0.3 })] });
+    const d = (await m2.s.executer(ecran, demander({ facture_id: id, niveau: 'deplacer', lignes_seulement: true, attendu: { deplaces: 1, perdus: 0 } }))).lignes[0];
+    assert.deepEqual([d.lecture, d.notes, d.archives], ['rangee', 1, 1]);
+    assert.ok(base.actifs(id).some((c) => c.id === garde[0] && c.y === 0.05));
+  });
+  test('LS-2 lignes seulement : refusé avec « tout », toute autre valeur que true refusée, rien d\'écrit ; rien à gagner = rien à faire', async () => {
+    const base = fausseBase();
+    const id = base.ajouterFacture();
+    const m = monde({ base, liste: TOUTES });
+    await assert.rejects(m.s.executer(ecran, demander({ facture_id: id, niveau: 'tout', lignes_seulement: true, attendu: { deplaces: 0, perdus: 0 } })), code('lignes_sans_tout'));
+    for (const v of [false, 'true', 1, null]) await assert.rejects(m.s.executer(ecran, demander({ facture_id: id, lignes_seulement: v })), code('demande_invalide'));
+    const acces = creerAccesBase({ ouvrirConnexion: base.ouvrirConnexion });
+    await assert.rejects(refaireCadresFacture({ acces, config: CONFIG, stockage: stockageFaux, factureId: id, niveau: 'tout', lignesSeulement: true, qui: ADMIN }), TypeError);
+    const m2 = monde({ base, liste: () => [cadre('facture', 1), cadre('date', 1)] });
+    assert.equal((await m2.s.executer(ecran, demander({ facture_id: id, niveau: 'ajouter', lignes_seulement: true }))).lignes[0].lecture, 'rien_a_faire');
+    assert.deepEqual(base.ecritures, []);
+  });
+  test('NC-1 numéro corrigé : la règle reçoit le numéro corrigé, jamais le numéro lu ; vidé = vide ; sans correction, le numéro lu ; l\'extraction de la base n\'est pas touchée', async () => {
+    const base = fausseBase();
+    const id = base.ajouterFacture();
+    const f = base.factures.get(id);
+    f.extraction.numero = 'CLIENT-1';
+    let vu;
+    const m = monde({ base, liste: (a) => { vu = a.extraction.numero; return [cadre('ligne', 1)]; } });
+    const essai = async () => (await m.s.executer(ecran, demander({ facture_id: id }))).lignes[0];
+    assert.equal((await essai()).numero_corrige, undefined); assert.equal(vu, 'CLIENT-1');
+    f.numeroCorrige = ' FA-1 '; assert.equal((await essai()).numero_corrige, true); assert.equal(vu, 'FA-1');
+    f.numeroCorrige = null; await essai(); assert.equal(vu, '', 'vidé : pas de repli sur le numéro lu');
+    assert.equal(f.extraction.numero, 'CLIENT-1');
+  });
+  test('NC-2 avec la vraie règle : le cadre entoure le numéro corrigé ; corrigé mais absent du PDF : aucun cadre du numéro, même si le numéro lu y est ; le cadre existant n\'est pas touché', async () => {
+    const mot = (t, x, y) => ({ t, x: x * 600, y: (1 - y) * 800, w: 60, h: 10, cadre: { x, y, l: 0.1, h: 0.012 } });
+    const pages = [[[mot('Code client', 0.1, 0.05), mot('CL778899', 0.3, 0.05)], [mot('Facture', 0.1, 0.1), mot('FA20310042', 0.3, 0.1)], [mot('PRODUIT INVENTE', 0.1, 0.5), mot('60,00', 0.8, 0.5)]]];
+    const base = fausseBase();
+    const id = base.ajouterFacture({ lignes: 1 });
+    const f = base.factures.get(id);
+    f.extraction.numero = 'CL778899';
+    const ancien = base.poser(id, cadre('facture', 1, { y: 0.05 }));
+    const acces = creerAccesBase({ ouvrirConnexion: base.ouvrirConnexion });
+    const lancer = (plus = {}) => refaireCadresFacture({ acces, config: CONFIG, stockage: stockageFaux, factureId: id, qui: ADMIN, parOu: 'script', lot: 'essai', lirePositions: async () => ({ pages: 1, pages_positionnees: pages }), ...plus });
+    f.numeroCorrige = 'FA20310042';
+    const r = await lancer();
+    assert.equal(r.numero, 'deplace');
+    assert.ok(Math.abs(r.detail.find((d) => d.nature === 'facture').apres.y - 0.1) < 0.02, 'le cadre proposé est sur le numéro corrigé');
+    f.numeroCorrige = 'FA99999999';
+    assert.equal((await lancer()).numero, 'perdu', 'introuvable : aucun cadre proposé, pas de repli');
+    await lancer({ niveau: 'ajouter' });
+    assert.deepEqual(base.actifs(id).filter((c) => c.nature === 'facture').map((c) => c.id), [ancien]);
+  });
+  test('NC-3 correction illisible : facture non traitée ; numéro corrigé pendant la lecture : « facture changée », rien d\'écrit', async () => {
+    const base = fausseBase();
+    const id = base.ajouterFacture();
+    base.panneCorrige = true;
+    const m = monde({ base, liste: () => { base.factures.get(id).numeroCorrige = 'FA-2'; return [cadre('ligne', 1)]; } });
+    const p = (await m.s.executer(ecran, demander({ facture_id: id, niveau: 'ajouter' }))).lignes[0];
+    assert.deepEqual([p.lecture, p.raison], ['non_traitee', 'numero_corrige']);
+    base.panneCorrige = false;
+    assert.equal((await m.s.executer(ecran, demander({ facture_id: id, niveau: 'ajouter' }))).lignes[0].lecture, 'facture_changee');
+    assert.deepEqual(base.ecritures, []);
+  });
+
   test('A15 textes : cas vide, moteur n8n, table absente, refus, panne', async () => {
     const vide = monde();
     assert.equal((await vide.s.executer(ecran, demander({ tout_l_espace: true }))).message, 'Aucune facture dans cette portée.');
