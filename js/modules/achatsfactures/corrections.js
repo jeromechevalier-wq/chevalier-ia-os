@@ -7,7 +7,7 @@ import { lien } from '../../os/router.js';
 import { DUREE_MESSAGE } from './logique.js';
 import {
   CHAMPS_ENTETE, CHAMPS_LIGNE, afficherValeur, versSaisie, lireSaisie, inchange, demandeReouverture, correctionEnVigueur, lectureDeLigne,
-  avertissements, phraseErreur, lignesHistorique, PHRASE_BASE_PAS_A_JOUR, PHRASE_SOUCI, phraseAnnulerRejet, PHRASE_ANNULER_REJET_AJOUT, ajoutDeLignePossible, PHRASE_ACCEPTEE, TITRE_CONFIRMATION_COMPTE, TEXTE_CONFIRMATION_COMPTE, PHRASE_HISTORIQUE_ABSENT,
+  avertissements, phraseErreur, lignesHistorique, PHRASE_BASE_PAS_A_JOUR, PHRASE_SOUCI, phraseRouvrir, PHRASE_ROUVRIR_AJOUT, phraseAnnulerRejet, PHRASE_ANNULER_REJET_AJOUT, ajoutDeLignePossible, PHRASE_ACCEPTEE, TITRE_CONFIRMATION_COMPTE, TEXTE_CONFIRMATION_COMPTE, PHRASE_HISTORIQUE_ABSENT,
   PHRASE_HISTORIQUE_PANNE, BULLE_NON_CONSERVE, BULLE_AJOUTEE, BULLE_NON_LU, BULLE_NEGOCIATION,
 } from './corrections-logique.js';
 import { ligneBloquee, permisSurLigneBloquee } from '../achatscommun/correction-suivis.js';
@@ -22,7 +22,7 @@ const VIDES = new Set(['', '–', '-', '—']);
 // LF-a : un refus de la case « Article » dit sa phrase ; une panne technique dit le repli (`phraseRefusEtiquette`, partagée avec la liste Articles depuis LF-c).
 
 /**
- * `page` (donnée par l'Examiner) : { d(), occupe(), poserOccupe(v), vivant(), redessiner(), relire(), annulerLeRejet(), gestes(), choisirNature(articleId, nature), surSirenCorrige(),
+ * `page` (donnée par l'Examiner) : { d(), occupe(), poserOccupe(v), vivant(), redessiner(), relire(), rouvrir(), gestes(), choisirNature(articleId, nature), surSirenCorrige(),
  *   rangeeDoublon(autreId) (A21 : les trois boutons sous l'alerte « porte déjà ce numéro », ou null) }.
  */
 export function creerCorrections(page) {
@@ -43,9 +43,11 @@ export function creerCorrections(page) {
   // ---------------------------------------------------------------- petits morceaux
   // Le crayon et sa version grisée viennent du commun (achatscommun/crayon.js), partagés avec le Prévisionnel.
   const crayon = (nom, onclick, donnees) => boutonCrayon(nom, onclick, donnees, { occupe: page.occupe() });
-  // Facture REJETÉE : la phrase et son bouton « Annuler le rejet » (la page ouvre la fenêtre de l'annulation).
-  const blocAnnulerRejet = (phrase) => h('div', { class: 'corr-rouvrir', role: 'note', dataset: { role: 'a-rouvrir' } }, h('span', {}, phrase),
-    h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', disabled: page.occupe(), dataset: { action: 'annuler-rejet-pour-corriger' }, onclick: () => { edition = null; page.annulerLeRejet(); } }, 'Annuler le rejet'));
+  // Facture REJETÉE : le bouton est « Annuler le rejet » (la page ouvre la fenêtre de l'annulation), jamais « Rouvrir » (l'ancienne porte vide l'agence et le chantier).
+  const rejetee = () => facture()?.statut === 'refusee';
+  const phraseA = (...libelles) => (rejetee() ? phraseAnnulerRejet(...libelles) : phraseRouvrir(...libelles));
+  const blocRouvrir = (phrase) => h('div', { class: 'corr-rouvrir', role: 'note', dataset: { role: 'a-rouvrir' } }, h('span', {}, phrase),
+    h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', disabled: page.occupe(), dataset: { action: 'rouvrir-pour-corriger' }, onclick: () => { edition = null; page.rouvrir(); } }, rejetee() ? 'Annuler le rejet' : 'Rouvrir'));
 
   const fermer = () => { edition = null; page.redessiner(); };
   const touches = (e, enregistrer) => gererTouches(e, { enregistrer, annuler: fermer });
@@ -244,7 +246,7 @@ export function creerCorrections(page) {
     // La valeur lue sur la facture reste visible à côté d'un champ d'en-tête corrigé (jamais sur les lignes).
     const lue = c && !raison ? h('small', { class: 'aide', dataset: { role: 'valeur-lue-sur-la-facture' } }, 'Lu sur la facture : ', afficherValeur(champ, c.valeur_lue) ?? valeurManquante(c.par_ou ? BULLE_NON_LU : BULLE_NON_CONSERVE, 'Lu sur la facture')) : null;
     return boite(h('span', { class: 'corr-valeur' }, h('span', { class: 'valeur-lue' }, valeur), bouton), lue,
-      edition?.genre === 'rouvrir' && edition.champ === champ ? blocAnnulerRejet(phraseAnnulerRejet(libelle)) : null);
+      edition?.genre === 'rouvrir' && edition.champ === champ ? blocRouvrir(phraseA(libelle)) : null);
   }
 
   // ---------------------------------------------------------------- lignes
@@ -380,7 +382,7 @@ export function creerCorrections(page) {
       if (decidee) aRouvrir.push(m.libelle);
       // Ligne ajoutée à la main : rien n'a été lu, on le dit une seule fois en haut de la saisie.
       const sug = bloque || decidee || l.ajoutee_a_la_main ? null : suggestion(champ, lectureDeLigne(l, champ), l.id);
-      const raison = bloque ? BULLE_NEGOCIATION : decidee ? phraseAnnulerRejet(m.libelle) : null;
+      const raison = bloque ? BULLE_NEGOCIATION : decidee ? phraseA(m.libelle) : null;
       const surSaisie = () => { sug?.maj(); if (champ === 'ligne_designation' || champ === 'ligne_reference') moi.majSemblables(); };
       return h('div', { class: `corr-case${champ === 'ligne_designation' ? ' corr-large' : ''}`, dataset: { caseLigne: champ } },
         h('span', { class: 'etiquette' }, m.libelle, raison ? iconeInfo(raison, m.libelle) : null),
@@ -392,7 +394,7 @@ export function creerCorrections(page) {
     const contenu = h('div', { class: 'corr-ligne', dataset: { role: 'saisie-ligne' } },
       l.ajoutee_a_la_main ? h('p', { class: 'aide', dataset: { role: 'saisie-ajoutee' } }, BULLE_AJOUTEE) : null,
       h('div', { class: 'corr-grille' }, cases), rangeeEtiquette(l, moi),
-      aRouvrir.length ? blocAnnulerRejet(phraseAnnulerRejet(...aRouvrir)) : null, boutonsSaisie(enregistrerLigne), avertissementCompte());
+      aRouvrir.length ? blocRouvrir(phraseA(...aRouvrir)) : null, boutonsSaisie(enregistrerLigne), avertissementCompte());
     contenu.addEventListener('keydown', (e) => touches(e, enregistrerLigne));
     return h('tr', { class: 'rang-saisie', dataset: { ligne: String(l.position) } }, h('td', { colspan: String(nbColonnes) }, contenu));
   }
@@ -400,7 +402,7 @@ export function creerCorrections(page) {
   /**
    * LF-a (A-3, A-9) : la rangée « Étiquette » sous la grille : case + pilule « Article », puis en gris la raison (case décochée) et « Le choix vaut… ».
    * Ligne reliée à aucun article : « – ⓘ » sans case. Article rangé dans un article interne : case cochée grisée, avec la phrase qui dit quoi faire.
-   * Toujours active, même quand les 8 cases sont grisées (facture rejetée, négociation).
+   * Toujours active, même quand les 8 cases sont grisées (« Rouvrir », négociation).
    */
   function rangeeEtiquette(l, moi) {
     if (l.ajoutee_a_la_main) return null; // rien n'a été lu sur cette ligne (dit une seule fois en haut de la saisie) : pas d'étiquette à poser
@@ -464,7 +466,7 @@ export function creerCorrections(page) {
           onclick: () => { const l = lot; return geste(() => page.gestes().revenirLot(facture().id, l.lotId), (m) => { erreurLignes = m; }, { message: `Modification annulée sur les ${l.nombre} lignes` }); } }, `Annuler pour ces ${lot.nombre} lignes`)) : null,
       erreurLignes ? h('p', { class: 'erreur', role: 'alert', dataset: { erreur: 'lignes' } }, erreurLignes) : null,
       avecAjout ? h('div', { class: 'corr-ajout' }, ajouter, raison ? iconeInfo(raison, 'Ajouter une ligne') : null) : null,
-      edition?.genre === 'rouvrir' && edition.champ === 'ajout' ? blocAnnulerRejet(PHRASE_ANNULER_REJET_AJOUT) : null);
+      edition?.genre === 'rouvrir' && edition.champ === 'ajout' ? blocRouvrir(rejetee() ? PHRASE_ANNULER_REJET_AJOUT : PHRASE_ROUVRIR_AJOUT) : null);
   }
 
   // ---------------------------------------------------------------- avertissements

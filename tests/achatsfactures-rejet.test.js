@@ -124,7 +124,7 @@ describe('Rejeter une facture (spec 10, PR 10c)', () => {
     // Dans examiner.js : le bouton, la fonction de rejet et la vignette (les blocs ajoutés par cette PR).
     const examiner = lire('js/modules/achatsfactures/examiner.js');
     const bloc = (debut, fin) => { const i = examiner.indexOf(debut); assert.ok(i >= 0, debut); return examiner.slice(i, examiner.indexOf(fin, i)); };
-    for (const morceau of [bloc('export function vignetteRejet', '\n}\n'), bloc('const boutonRejeter', 'async function annulerLeRejet()')]) {
+    for (const morceau of [bloc('export function vignetteRejet', '\n}\n'), bloc('const boutonRejeter', 'async function rouvrir()')]) {
       assert.doesNotMatch(morceau.replace(/'refusee'/g, '').replace(/ecritRefusee/g, ''), interdits);
     }
     assert.doesNotMatch(examiner, /'Refuser : c’est un doublon'|dataset: \{ action: 'refuser' \}|dataset: \{ action: 'refuser-doublon' \}/, 'les deux anciens boutons sont retirés');

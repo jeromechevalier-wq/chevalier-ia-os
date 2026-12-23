@@ -243,7 +243,7 @@ describe('M16 : les portes de la correction à la main', () => {
     for (const detail of ['facture_decidee_rouvrir', 'facture_refusee_corrigee']) {
       const q = monter({ base: fausseBase(refusBase(detail)) });
       for (const champ of ['numero', 'siren', 'siret', 'fournisseur', 'type_document']) {
-        await assert.rejects(q.service.executer(ECRAN, { action: 'corriger_champ', facture_id: F, champ, valeur: { numero: 'A-1', siren: '732829320', siret: '73282932000074', fournisseur: 'x', type_document: 'avoir' }[champ] }), (e) => e.code === detail && /annule d'abord le rejet/.test(e.message) && !/rouvre/i.test(e.message), champ);
+        await assert.rejects(q.service.executer(ECRAN, { action: 'corriger_champ', facture_id: F, champ, valeur: { numero: 'A-1', siren: '732829320', siret: '73282932000074', fournisseur: 'x', type_document: 'avoir' }[champ] }), (e) => e.code === detail && /rouvre-la d'abord/.test(e.message), champ);
       }
     }
     for (const code of ['somme_lignes_ne_fait_pas_ht', 'ht_tva_ttc_ecart', 'siren_invalide', 'fiche_sans_cle', 'doublon_possible', 'facture_acceptee_hausses_recalculees', 'fournisseur_non_recale', 'ligne_sans_designation', 'lignes_ignorees']) {

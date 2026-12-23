@@ -1,7 +1,7 @@
 // M16 écran : la logique pure de la correction à la main (aucun écran, aucun réseau). Les parcours sont dans e2e/achatsfactures-corrections.spec.js.
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { lireSaisie, versSaisie, inchange, demandeReouverture, avertissements, lignesHistorique, correctionsCsv, phraseErreur, lectureDeLigne, phraseAnnulerRejet, PHRASE_ACCEPTEE, PHRASE_SOUCI, PHRASE_CHANGEE, BULLE_NON_CONSERVE } from '../js/modules/achatsfactures/corrections-logique.js';
+import { lireSaisie, versSaisie, inchange, demandeReouverture, avertissements, lignesHistorique, correctionsCsv, phraseErreur, lectureDeLigne, phraseRouvrir, PHRASE_ACCEPTEE, PHRASE_SOUCI, PHRASE_CHANGEE, BULLE_NON_CONSERVE } from '../js/modules/achatsfactures/corrections-logique.js';
 import { lectureQuiColle } from '../js/modules/achatsfactures/lignes-facture.js';
 import { ligneBloquee, permisSurLigneBloquee } from '../js/modules/achatscommun/correction-suivis.js';
 import { lireEtatCorrection, lireCorrections } from '../js/modules/achatsfactures/corrections-donnees.js';
@@ -31,13 +31,14 @@ describe('M16 saisie', () => {
   });
   // A4 « fiche sans Rouvrir » (22/12/2026, FS-6) : sur une facture qui compte, seuls le code et l'unité d'une ligne demandent encore de la rouvrir (la base les refuse
   // jusqu'à B1b) ; fournisseur, numéro, SIREN, SIRET et type se corrigent directement (143). Sur une facture rejetée : tout ce qui demandait avant d'annuler le rejet.
-  test('8 FS-6 FS-15 facture qui compte : aucun champ ne demande de geste d’abord, code et unité compris ; rejetée : fournisseur, numéro, SIREN, type, code et unité ; un prix, jamais', () => {
-    for (const c of ['ligne_reference', 'ligne_unite', 'fournisseur', 'numero', 'siren', 'siret', 'type_document', 'montant_ht', 'ligne_prix_unitaire_ht', 'ligne_designation']) assert.equal(demandeReouverture({ statut: 'acceptee' }, c), false, c);
+  test('8 FS-6 facture qui compte : seuls le code et l’unité demandent de rouvrir ; rejetée : fournisseur, numéro, SIREN, type, code et unité ; un prix, jamais', () => {
+    for (const c of ['ligne_reference', 'ligne_unite']) assert.equal(demandeReouverture({ statut: 'acceptee' }, c), true, c);
+    for (const c of ['fournisseur', 'numero', 'siren', 'siret', 'type_document', 'montant_ht', 'ligne_prix_unitaire_ht', 'ligne_designation']) assert.equal(demandeReouverture({ statut: 'acceptee' }, c), false, c);
     for (const c of ['fournisseur', 'numero', 'siren', 'siret', 'type_document', 'ligne_reference', 'ligne_unite']) assert.equal(demandeReouverture({ statut: 'refusee' }, c), true, c);
     for (const c of ['montant_ht', 'ligne_prix_unitaire_ht', 'ligne_designation']) assert.equal(demandeReouverture({ statut: 'refusee' }, c), false, c);
     assert.equal(PHRASE_ACCEPTEE, 'Cette facture compte déjà : les hausses et le suivi du chantier seront recalculés.');
     assert.equal(demandeReouverture({ statut: 'a_valider' }, 'numero'), false);
-    assert.equal(phraseAnnulerRejet('Code', 'Unité'), 'Pour changer « Code » et « Unité », annule d’abord le rejet.');
+    assert.equal(phraseRouvrir('Code', 'Unité'), 'Pour changer « Code » et « Unité », rouvre d’abord la facture.');
   });
 });
 

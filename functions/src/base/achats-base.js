@@ -201,7 +201,7 @@ export const MESSAGES_GESTES = Object.freeze({
   chantier_archive: [409, 'Ce chantier est archivé : choisis un autre chantier.'],
   decideur_manquant: [409, 'Ton identité n’a pas pu être vérifiée : reconnecte-toi puis réessaie.'],
   rattachement_impossible: [409, 'Les lignes de la facture n’ont pas pu être rattachées aux articles du fournisseur. Réessaie ; si cela continue, préviens l’assistance.'],
-  facture_decidee_figee: [409, 'Cette facture compte déjà ou est rejetée : ce geste n’est plus possible. Corrige-la avec les crayons de sa fiche, ou annule d’abord le rejet.'],
+  facture_decidee_figee: [409, 'Cette facture a déjà été acceptée ou refusée : rouvre-la d’abord pour la modifier.'],
   facture_non_decidee: [409, 'Cette facture n’est pas encore décidée : il n’y a rien à rouvrir.'],
   liaison_facture_non_acceptee: [409, 'Seule une facture acceptée se relie à un chantier après coup.'],
   facture_deja_reliee: [409, 'Cette facture est déjà reliée à un chantier. Pour la changer, utilise « Changer de chantier ».'],
@@ -306,7 +306,7 @@ export const CHOIX_ECART_SAISIE = Object.freeze(['garder', 'pdf']);
 export const REFUS_MEME_OUI = Object.freeze({
   ...REFUS_SAISIE_MAIN,
   deja_rattachee: [409, 'Cette facture a déjà son PDF.'],
-  saisie_decidee: [409, 'Cette facture a déjà été traitée : on ne peut plus lui joindre ce PDF.'],
+  saisie_decidee: [409, 'Cette facture a déjà été traitée : rouvre-la avant de lui joindre le PDF.'],
   a_change: [409, 'Cette facture vient d’être modifiée. Recharge la liste.'],
   pdf_introuvable: [409, 'Le PDF de la facture reçue ne peut pas être relu ici.'],
   lecture_n8n: [409, 'Cette maison ne lit pas encore ses factures elle-même : le PDF ne peut pas être joint à la saisie.'],
@@ -314,8 +314,8 @@ export const REFUS_MEME_OUI = Object.freeze({
   champ_invalide: [400, 'Ce champ ne se compare pas avec le PDF.'],
   choix_invalide: [400, 'Choisis « Garder ma saisie » ou « Prendre la valeur du PDF ».'],
   pas_d_ecart: [409, 'Il n’y a plus d’écart à trancher : recharge la page.'],
-  facture_decidee: [409, 'Cette facture a déjà été traitée : corrige ce montant avec le crayon de sa fiche.'],
-  facture_decidee_rouvrir: [409, 'Cette facture a déjà été traitée : corrige ce montant avec le crayon de sa fiche.'],
+  facture_decidee: [409, 'Cette facture a déjà été traitée : rouvre-la pour changer ce montant.'],
+  facture_decidee_rouvrir: [409, 'Cette facture a déjà été traitée : rouvre-la pour changer ce montant.'],
   facture_archivee: [409, 'Cette facture est archivée : elle ne peut plus être modifiée.'],
 });
 export const RETOURS_ANNULATION_REJET = Object.freeze(['acceptee', 'a_traiter']);

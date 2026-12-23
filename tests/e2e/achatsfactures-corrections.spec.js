@@ -538,8 +538,8 @@ test('7 une erreur de format est dite sous le champ et la saisie reste ; une qua
 });
 
 // A4 « fiche sans Rouvrir » (22/12/2026, FS-6, dessin page 05) : sur une facture qui compte, le numéro (comme le fournisseur, le SIREN, le SIRET et le type) se corrige
-// directement, avec l'avertissement dans la case ; B1b (FS-15, 23/12/2026) : le code et l'unité d'une ligne aussi, plus aucun champ ne demande de rouvrir.
-test('8 FS-6 facture qui compte : le numéro s’ouvre directement avec l’avertissement ; FS-15 le code, l’unité et le prix d’une ligne se corrigent après confirmation, sans rouvrir', async ({ page }) => {
+// directement, avec l'avertissement dans la case ; seuls le code et l'unité d'une ligne demandent encore de rouvrir (jusqu'à B1b).
+test('8 FS-6 facture qui compte : le numéro s’ouvre directement avec l’avertissement ; un prix se corrige après confirmation ; le code d’une ligne demande encore de rouvrir', async ({ page }) => {
   await ouvrir(page, { a1: { statut: 'acceptee', date_decision: '2026-11-25T10:00:00Z', decide_par: 'test@exemple.example', chantier_id: 'c1' } });
   await crayonChamp(page, 'numero').click();
   await expect(champ(page, 'numero').locator('[data-role="a-rouvrir"]')).toHaveCount(0);
@@ -548,10 +548,9 @@ test('8 FS-6 facture qui compte : le numéro s’ouvre directement avec l’aver
   await capturer(page, '08-acceptee-numero-direct', champ(page, 'numero'));
   await page.locator('[data-action="annuler-correction"]').click();
   await crayonLigne(page, 5).click();
-  for (const nom of ['ligne_reference', 'ligne_unite']) await expect(saisie(page, nom)).toBeEnabled();
-  await expect(page.locator('[data-role="saisie-ligne"] [data-role="a-rouvrir"]')).toHaveCount(0);
+  await expect(saisie(page, 'ligne_reference')).toBeDisabled();
+  await expect(page.locator('[data-role="saisie-ligne"] [data-role="a-rouvrir"]')).toContainText(/rouvre d’abord la facture\./);
   await expect(page.locator('[data-role="saisie-ligne"] [data-role="avertissement-compte"]')).toHaveCount(1);
-  await saisie(page, 'ligne_reference').fill('REF-CORRIGEE');
   await saisie(page, 'ligne_prix_unitaire_ht').fill('90');
   await enregistrer(page);
   const fenetre = page.getByRole('dialog');
@@ -561,8 +560,6 @@ test('8 FS-6 facture qui compte : le numéro s’ouvre directement avec l’aver
   await capturer(page, '08b-acceptee-confirmation', null, 270);
   await fenetre.getByRole('button', { name: 'Oui, corriger' }).click();
   await expect(rang(page, 5)).toContainText('90,00');
-  await expect(rang(page, 5)).toContainText('REF-CORRIGEE');
-  expect(await page.evaluate(() => window.__appels.filter((a) => /rouvrir/.test(a.chemin)))).toEqual([]);
 });
 
 test('9 ligne en négociation : prix, quantité, montant, remise, unité et code grisés avec la raison ; désignation et TVA modifiables', async ({ page }) => {
@@ -1192,7 +1189,7 @@ test('LF-d captures du tableau en clair et en sombre (recette, rien d’autre)',
 test('14 facture rejetée : le crayon du numéro dit « Annuler le rejet », la fenêtre de l’annulation s’ouvre, aucun appel à rouvrir ; l’agence et le chantier gardés ne bougent pas', async ({ page }) => {
   await ouvrir(page, { a1: { statut: 'refusee', date_decision: '2026-11-25T10:00:00Z', decide_par: 'test@exemple.example', motif_refus: 'Erreur : mauvais montant.', chantier_id: 'c1', etablissement_id: 'ag1' } });
   await crayonChamp(page, 'numero').click();
-  const bouton = champ(page, 'numero').locator('[data-action="annuler-rejet-pour-corriger"]');
+  const bouton = champ(page, 'numero').locator('[data-action="rouvrir-pour-corriger"]');
   await expect(bouton).toHaveText('Annuler le rejet');
   await expect(champ(page, 'numero').locator('[data-role="a-rouvrir"]')).not.toContainText(/rouvre/i);
   await bouton.click();

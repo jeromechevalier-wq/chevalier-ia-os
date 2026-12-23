@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { expect } from './_expect-achatsfactures.js'
 import { alertesAffichees } from '../js/modules/achatsfactures/controles.js'
-import { alerteNomFournisseur, comparerNomFournisseur, construireCorps, motifValide, CODES_LIAISON_PERIMEE, corpsLiaison, offreLiaison, corpsRouverture, MESSAGE_MOTIF, motifRouverture,
+import { alerteNomFournisseur, comparerNomFournisseur, construireCorps, motifValide, CODES_LIAISON_PERIMEE, corpsLiaison, offreLiaison, corpsRouverture, MESSAGE_MOTIF, motifRouverture, offreRouverture,
   offreChangementChantier, corpsChangementChantier, RAISON_CHANGEMENT_SUPABASE, PHRASE_MEME_CHANTIER, MESSAGE_CHANTIER_CHANGE, CODES_CHANGEMENT_PERIME } from '../js/modules/achatsfactures/decision.js'
 import { valeursDeFiltre, SANS_CHANTIER } from '../js/modules/achatsfactures/logique.js'
 import { creerActions, messageServeur } from '../js/os/actions-metier.js'
@@ -110,6 +110,23 @@ describe('3 : relier plus tard une facture acceptée à un chantier', () => {
 })
 
 const ID = '11111111-1111-4111-8111-111111111111'
+
+describe('offreRouverture : ce que l’écran propose', () => {
+  test('à valider : rien à rouvrir', () => expect(offreRouverture({ statut: 'a_valider' })).toBe('aucune'))
+  test('acceptée ou refusée, pas archivée : le bouton', () => {
+    expect(offreRouverture({ statut: 'acceptee' })).toBe('bouton')
+    expect(offreRouverture({ statut: 'refusee', archivee_le: null })).toBe('bouton')
+  })
+  test('C12 (spec 10, PR 10d) : plus d\'état « archivée » ni de phrase « sors-la des archives » : le bouton, même avec une date d\'archivage d\'avant', async () => {
+    expect(offreRouverture({ statut: 'acceptee', archivee_le: '2026-11-10T08:00:00Z' })).toBe('bouton')
+    expect(offreRouverture({ statut: 'refusee', archivee_le: '2026-11-10T08:00:00Z' })).toBe('bouton')
+    const decision = await import('../js/modules/achatsfactures/decision.js')
+    expect('PHRASE_ARCHIVEE' in decision).toBe(false)
+    expect('PHRASE_LIAISON_ARCHIVEE' in decision).toBe(false)
+    const examiner = readFileSync(new URL('../js/modules/achatsfactures/examiner.js', import.meta.url), 'utf8')
+    for (const mot of ['ecritArchivage', 'actionArchivage', 'textesArchivage', 'Désarchiver', '\'Archiver\'', '.archiver(', '.desarchiver(', 'des archives']) expect(examiner.includes(mot)).toBe(false)
+  })
+})
 
 describe('motif de réouverture : 3 à 500 caractères', () => {
   test('refuse vide, espaces, trop court, trop long, avec une phrase française', () => {

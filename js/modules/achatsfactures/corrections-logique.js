@@ -9,11 +9,16 @@ export const PHRASE_BASE_PAS_A_JOUR = 'Pas encore possible avec cette base.';
 export const PHRASE_SOUCI = 'La base a un souci, réessaie dans un instant.';
 export const PHRASE_CHANGEE = 'Cette facture a changé : recharge la page.';
 const nomsDeChamps = (libelles) => { const noms = libelles.map((l) => `« ${l} »`); return noms.length > 1 ? `${noms.slice(0, -1).join(', ')} et ${noms.at(-1)}` : noms[0]; };
+/** « Pour changer « Numéro », rouvre d’abord la facture. » (`libelles` : le ou les champs). */
+export function phraseRouvrir(...libelles) {
+  return `Pour changer ${nomsDeChamps(libelles)}, rouvre d’abord la facture.`;
+}
 /** Facture REJETÉE (18/12/2026, relecture Fable de la PR 1215) : on ne la « rouvre » pas (l'ancienne réouverture vide agence et chantier) : on annule d'abord le rejet. */
 export function phraseAnnulerRejet(...libelles) {
   return `Pour changer ${nomsDeChamps(libelles)}, annule d’abord le rejet.`;
 }
 export const PHRASE_ANNULER_REJET_AJOUT = 'Pour ajouter une ligne, annule d’abord le rejet.';
+export const PHRASE_ROUVRIR_AJOUT = 'Pour ajouter une ligne, rouvre d’abord la facture.';
 // La base ne sait pas encore AJOUTER une ligne (la migration qui le fera n'existe pas) : le bouton est caché. À passer à `true` avec cette migration.
 const AJOUT_DE_LIGNE_INSTALLE = false;
 /** `window.__ajoutDeLigne` : crochet des tests, pour garder le parcours d'ajout vérifié d'ici là. */
@@ -125,10 +130,11 @@ export function inchange(champ, valeurSaisie, valeurActuelle) {
 /** Sur une facture REJETÉE : ces champs demandent d'annuler d'abord le rejet (la base le refuse). */
 const A_ROUVRIR = new Set(['fournisseur', 'numero', 'siren', 'siret', 'type_document', 'ligne_reference', 'ligne_unite']);
 /**
- * B1b (23/12/2026) : seule une facture REJETÉE demande un geste d'abord (« Annuler le rejet »). Une facture qui compte se corrige directement, référence et unité d'une ligne
- * comprises (migrations 143 et 144) ; une base qui ne les a pas refuse, et sa phrase est dite dans la case.
+ * A4 « fiche sans Rouvrir » (22/12/2026) : sur une facture qui COMPTE, seuls la référence et l'unité d'une ligne (et l'ajout d'une ligne) demandent encore de la rouvrir :
+ * la base les refuse tant que la migration 144 n'est pas installée partout (B1b les ouvrira). Fournisseur, numéro, SIREN, SIRET et type se corrigent directement (143).
  */
-export const demandeReouverture = (f, champ) => f?.statut === 'refusee' && A_ROUVRIR.has(champ);
+const A_ROUVRIR_COMPTEE = new Set(['ligne_reference', 'ligne_unite']);
+export const demandeReouverture = (f, champ) => (f?.statut === 'refusee' ? A_ROUVRIR.has(champ) : f?.statut !== 'a_valider' && A_ROUVRIR_COMPTEE.has(champ));
 
 // ------------------------------------------------------------------ valeurs lues
 /** La correction en vigueur d'un champ (en-tête : ligneId null), ou null. Le SIRET est rangé sous « siren ». */

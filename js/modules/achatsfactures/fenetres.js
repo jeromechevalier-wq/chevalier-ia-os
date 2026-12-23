@@ -5,6 +5,7 @@ import { h, dialogue, champIntelligent, icone } from '../../os/ui.js';
 import { fenetreAction, MESSAGE_PAR_DEFAUT } from '../achatscommun/fenetre-action.js';
 import { naviguer, lien as lienRoute } from '../../os/router.js';
 import { EXPLICATIONS, ACTIFS, EN_TETE } from './explications.js';
+import { MOTIF_MIN, MOTIF_MAX, motifValide } from './decision.js';
 import { verifierChampsAgence } from './agences.js';
 import { verifierChantierCreation } from './logique-appli.js';
 import { verifierFichierPdf, envoyerFacture, suivreSelection, TAILLE_MAX_OCTETS, tailleLisibleMo } from './upload.js';
@@ -30,6 +31,20 @@ export function fenetreControles() {
 }
 
 // ------------------------------------------------------------------ motif (refus, acceptation malgré alerte, réouverture)
+/** Fenêtre avec un motif obligatoire (3 à 500 caractères). `executer(motif)` écrit. `texteInitial` : motif proposé (ex. doublon). */
+export function fenetreMotif({ titre, consigne, libelle, style = 'principal', texteInitial = '', executer }) {
+  let champ = null;
+  return fenetreAction({
+    titre, libelle, style,
+    contenu: (majBouton) => {
+      champ = h('textarea', { class: 'champ', rows: 4, maxlength: MOTIF_MAX, 'aria-label': 'Motif', dataset: { champ: 'motif' }, oninput: majBouton }, texteInitial);
+      return [h('p', {}, consigne), champ, h('p', { class: 'aide' }, `De ${MOTIF_MIN} à ${MOTIF_MAX} caractères.`)];
+    },
+    pret: () => !!champ && motifValide(champ.value),
+    executer: () => executer(champ.value.trim()),
+  });
+}
+
 // ------------------------------------------------------------------ créer l'agence
 const CHAMPS_AGENCE = [
   ['nom_fournisseur', 'Nom de l’entreprise', 'text'], ['siret', 'SIRET de l’agence (14 chiffres)', 'text'], ['siren', 'SIREN de l’entreprise (9 chiffres)', 'text'],

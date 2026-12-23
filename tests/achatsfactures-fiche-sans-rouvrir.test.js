@@ -91,10 +91,10 @@ describe('A4 · le titre, la case « Agence », les corrections', () => {
     const champATraiter = examiner.slice(examiner.indexOf('function champAgenceATraiter'), examiner.indexOf('function majCaseAgence'));
     assert.doesNotMatch(champATraiter, /changerAgence|appelerActionMetier/);
   });
-  test('FS-6 corriger une facture qui compte : l’avertissement dans la case (la fenêtre de confirmation d’avant est gardée) ; code et unité ne demandent plus de rouvrir (B1b)', () => {
+  test('FS-6 corriger une facture qui compte : l’avertissement dans la case (la fenêtre de confirmation d’avant est gardée) ; code et unité demandent encore de rouvrir (B1b)', () => {
     assert.equal(PHRASE_ACCEPTEE, 'Cette facture compte déjà : les hausses et le suivi du chantier seront recalculés.');
     assert.equal(demandeReouverture({ statut: 'acceptee' }, 'fournisseur'), false);
-    assert.equal(demandeReouverture({ statut: 'acceptee' }, 'ligne_unite'), false);
+    assert.equal(demandeReouverture({ statut: 'acceptee' }, 'ligne_unite'), true);
     const corrections = lire('../js/modules/achatsfactures/corrections.js');
     assert.equal((corrections.match(/avertissementCompte\(\)\);/g) ?? []).length, 2, 'en-tête et ligne');
     assert.match(corrections, /confirmer\(TITRE_CONFIRMATION_COMPTE, TEXTE_CONFIRMATION_COMPTE,/);
@@ -108,8 +108,8 @@ describe('A4 · le titre, la case « Agence », les corrections', () => {
     for (const m of ["h('h2', {}, 'Décision')", 'decision-prise', "action: 'rouvrir'", 'Rouvrir la facture']) assert.ok(!bloc.includes(m), m);
     // « Chantier : … » reste seulement sur une base sans l'étape « Chantiers » (le cadre d'avant, brief §3.6).
     assert.match(bloc, /const chantierAncien = f\.statut === 'acceptee' && etape\.ancienCadre\(\);/);
-    // B1b (23/12/2026) : le chemin de réouverture n'existe plus sur la fiche.
-    assert.doesNotMatch(examiner, /function rouvrir\(|offreRouverture|MESSAGE_ROUVERTE/);
+    // Le chemin de réouverture reste (le crayon d'une ligne y mène jusqu'à B1b).
+    assert.match(examiner, /async function rouvrir\(/);
   });
   test('FS-12 aucun prénom ni mot retiré dans les textes neufs', () => {
     const textes = [...Object.values(TEXTES_FICHE_COMPTE).filter((x) => typeof x === 'string'), TEXTES_FICHE_COMPTE.compte('01/12/2026'), MOTS_ETAPE.rondControles, MOTS_ETAPE.controlesNonFaits, phraseAVerifier(2)].join(' | ');
