@@ -447,8 +447,10 @@ begin
 end $$;
 \ir ../migrations/161_negocier_facture_non_rejetee.sql
 \ir ../migrations/163_proposition_negociation.sql   -- 163 part des textes de 161 : toujours rejouée après elle
+\ir ../migrations/164_copie_comptee_hors_avoir.sql   -- 164 part du texte de 161 : toujours rejouée après elle
 select pg_temp.egal(pg_temp.fonctions(), (select f from avant161), 'FN-8 : rejouée, rien ne change');
 \ir ../scripts/161-comptage.sql
+\ir ../scripts/164-revenir.sql   -- 164 d'abord
 \ir ../scripts/163-revenir.sql   -- 163 d'abord
 \ir ../scripts/162-revenir.sql   -- 162 appelle negociation_achats_article : son retour arrière d'abord
 \ir ../scripts/161-revenir.sql
@@ -463,6 +465,7 @@ select pg_temp.egal(pg_temp.fonctions(), (select f from retour161), 'FN-8 : le r
 \ir ../migrations/161_negocier_facture_non_rejetee.sql
 \ir ../migrations/162_copie_message_enjeu_an.sql
 \ir ../migrations/163_proposition_negociation.sql
+\ir ../migrations/164_copie_comptee_hors_avoir.sql
 select pg_temp.entrer('espace-a', 'migration');
 select pg_temp.egal(pg_temp.fonctions(), (select f from avant161), 'FN-8 : réinstallée, comme avant');
 select pg_temp.egal(pg_temp.changes((select c from avant161), pg_temp.compter()), '', 'FN-8 : aucune ligne ajoutée ni retirée');

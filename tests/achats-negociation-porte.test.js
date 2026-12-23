@@ -306,6 +306,26 @@ describe('161 : toute facture non rejetée peut partir en négociation', () => {
   });
 });
 
+describe('164 : une facture en attente dont la copie est déjà comptée n’entre plus dans l’avoir', () => {
+  const lire = (fichier) => readFileSync(new URL(`../outils/base/${fichier}`, import.meta.url), 'utf8');
+  const fonction = (texte) => { const i = texte.indexOf('create or replace function public.negociation_achats_article('); assert.ok(i > 0); return texte.slice(i, texte.indexOf('end $$;', i)); };
+  const migration = lire('migrations/164_copie_comptee_hors_avoir.sql');
+  const de161 = fonction(lire('migrations/161_negocier_facture_non_rejetee.sql'));
+  test('CC-6 le corps de 161 mot pour mot, plus un seul bloc « 164 » ; le retour arrière remet celui de 161', () => {
+    const bloc = /  -- 164 : début[\s\S]*?  -- 164 : fin\.\n/g;
+    assert.equal(fonction(migration).match(bloc).length, 1);
+    assert.equal(fonction(migration).replace(bloc, ''), de161);
+    assert.equal(fonction(lire('scripts/164-revenir.sql')), de161);
+  });
+  test('CC-7 une seule fonction, aucune table ni vue, aucun « security definer », droits à la porte seule, 160 et 161 demandées', () => {
+    const code = migration.split('\n').map((l) => l.replace(/--.*$/, '')).join('\n');
+    assert.deepEqual([...code.matchAll(/create or replace function public\.(\w+)/g)].map((m) => m[1]), ['negociation_achats_article']);
+    assert.doesNotMatch(code, /security\s+definer|\bdelete\b|\btruncate\b|\binsert\b|\bupdate\b|create\s+(table|or replace view|view)|alter\s+table/i);
+    assert.deepEqual([...code.matchAll(/\bto (\w+);/g)].map((m) => m[1]), ['porte']);
+    for (const n of ['160', '161']) assert.match(code, new RegExp(`raise exception '164 demande la migration ${n}`), n);
+  });
+});
+
 describe('162 : le montant gardé à la copie du message, et l’enjeu par an', () => {
   const sans = (fichier) => readFileSync(new URL(`../outils/base/${fichier}`, import.meta.url), 'utf8').split('\n').map((l) => l.replace(/--.*$/, '').trimEnd()).filter(Boolean).join('\n');
   const morceau = (texte, debut, fin) => { const i = texte.indexOf(debut); assert.ok(i >= 0, debut); return texte.slice(i, texte.indexOf(fin, i) + fin.length); };
