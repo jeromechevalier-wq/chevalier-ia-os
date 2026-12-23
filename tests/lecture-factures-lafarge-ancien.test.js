@@ -38,7 +38,7 @@ describe('LA. Ancienne mise en page du béton, lue par le code', () => {
     assert.deepEqual(d.lu.lignes.map((l) => [l.designation, l.quantite, l.unite, l.prix_unitaire_ht, l.total_ht, l.taux_tva, l.frais === true]), [
       ['BETON ESSAI C25/30 42,5N', 4, 'M3', 100, 400, 20, false],
       ['ECO-PARTICIPATION PMCB BPE', 4, 'M3', 1.5, 6, 20, true],
-      ['LOCATION CAMION BB002BB', 1, 'P', 150, 150, 20, false],
+      ['LOCATION CAMION', 1, 'P', 150, 150, 20, false],
       ['BETON ESSAI C25/30', 5, 'M3', 200, 1000, 20, false],
       ['(T14) CONTRIBUTION ENVIRONNEMENTALE', 9, null, 4, 36, 20, false],
       ['F.F.', null, null, null, 8, 20, true]]);
@@ -64,6 +64,27 @@ describe('LA. Ancienne mise en page du béton, lue par le code', () => {
     non(FACTURE().map((p) => p.filter((r) => !r.includes('RCS'))), 'vendeur');
     non(FACTURE().map((p) => p.map((r) => r.replace('FACTURE EN EURO', 'AVOIR EN EURO'))), 'avoir');
     non(FACTURE({ p1: PAGE1.map((r) => (r.startsWith('BB002BB') ? 'TEXTE LIBRE' : r)) }), 'libellé sans nombres');
+  });
+  test('LA-6 le véhicule n\'est pas dans le nom de la prestation : plaque et type retirés de leur rangée ; un type écrit dans le libellé reste ; montants, bons et cadres ne changent pas', () => {
+    const LIBELLE = '06 | SITB | 100002 | LOCATION CAMION'; const NOMBRES = 'BB002BB | 1,00 | P | 150,00 | 150,00 | 1';
+    const avec = (libelle, nombres) => FACTURE({ p1: PAGE1.flatMap((r) => (r === LIBELLE ? libelle : r === NOMBRES ? nombres : r)) });
+    const cadres = (f) => {
+      const rangees = f.flatMap((p, k) => p.map((texte, i) => ({ texte, page: k + 1, y: i })));
+      return [...REGLE.cadresDeLignes({ rangees, lignes: doc(f).lu.lignes.map((l, i) => ({ position: i + 1, designation: l.designation, montant_ht: l.total_ht })), cadreDeRangee: (r) => ({ page: r.page, x: 0.1, y: r.y / 100, largeur: 0.8, hauteur: 0.01 }) })];
+    };
+    const B = '06 | SITB | 100002 | '; const N = '1,00 | P | 150,00 | 150,00 | 1';
+    for (const [libelle, nombres, attendu] of [
+      [`${B}RETOUR FORFAIT`, `8X4.GOULOTTE | BB002BB | ${N}`, 'RETOUR FORFAIT'],
+      [`${B}RETOUR FORFAIT`, `8X4 | CC-003-CC | ${N}`, 'RETOUR FORFAIT'],
+      [`${B}LOCATION CAMION 4X4 TOUR`, `BB002BB | ${N}`, 'LOCATION CAMION 4X4 TOUR'],
+      [`${B}RETOUR FORFAIT`, `SUITE DU NOM | ${N}`, 'RETOUR FORFAIT SUITE DU NOM'],
+      [`${B}RETOUR FORFAIT`, `8X4.GOULOTTE | ${N}`, 'RETOUR FORFAIT 8X4.GOULOTTE'],   // sans plaque : jamais vu, rien n'est retiré
+    ]) {
+      const f = avec(libelle, nombres); const d = doc(f);
+      assert.equal(d.lu.lignes[2].designation, attendu);
+      assert.deepEqual([d.lu.lignes.map((l) => l.total_ht), d.bons, cadres(f)], [doc().lu.lignes.map((l) => l.total_ht), doc().bons, cadres(FACTURE())], attendu);
+    }
+    assert.equal(doc(avec([], `${B}LOCATION CAMION | BB002BB | ${N}`)).lu.lignes[2].designation, 'LOCATION CAMION', 'tout sur une seule rangée');
   });
   test('LA-4 par le moteur, sur un vrai PDF : lue par le code ; l\'IA fermée ne l\'empêche pas ; une ligne sur deux pages garde son bon', async () => {
     const lu = await lireFacture({ fichier: { nom: 'f.pdf', octets: new Uint8Array(pdf({ rangees: FACTURE() })) }, modele: 'aucun', modeleSecours: 'aucun', positions: true, client: { completer: async () => { throw new Error('fermée'); } } });

@@ -21,6 +21,7 @@
 //  - titre « FACTURE EN EURO », « Nº DE FACTURE | <numéro> », « BONS | DU jj/mm/aa AU jj/mm/aa », « DATE FACTURE | jj/mm/aa », « PAGE : n » répétés sur chaque page ; le tableau suit la rangée « JOUR » ;
 //  - un bon : « jj | SITE | <N° bon> | <libellé> | … » (le jour seul : le mois vient de la période des bons) ; le libellé peut être seul, ses nombres sur la rangée d'après ;
 //  - une ligne : « <libellé> | <quantité> | <unité> | <prix> | <montant> | <code TVA> » ; une rangée du camion « … | <quantité> | M3 » sans prix redit la quantité du béton : jamais une ligne ;
+//  - le véhicule d'une prestation, sur la rangée de ses nombres (« 8X4.GOULOTTE | <plaque> | 1,00 | F | … »), n'entre pas dans son libellé (`sansVehicule`) ;
 //  - une page qui n'est pas la dernière finit par « - | A REPORTER | - | x », la suivante commence par « - REPORT | - | x » : x est la somme des lignes déjà lues, au centime ;
 //  - après « TOTAL | CHANTIER | <quantité> | M3 » : les contributions (« (T14) | … | <quantité> | <prix> | <montant> | <code> », sans unité, hors bon), « TOTAL | HORS | TAXE | x », puis le coût de
 //    facturation « F.F. » sur la rangée du règlement. Les avoirs de ce format n'ont jamais été vus : le code s'abstient.
@@ -308,6 +309,19 @@ function queueAncienne(c, sansUnite = false) {
   return { quantite: nombre(q), unite, prix: nombre(prix), total: nombre(total), code, reste: c.slice(0, k) };
 }
 
+// Le véhicule d'une prestation : « 8X4.GOULOTTE | AA001AA » (type, plaque) ou la plaque seule, juste avant les nombres.
+const ANC_PLAQUE = /^[A-Z]{2}-?\d{3}-?[A-Z]{2}$/;
+const ANC_TYPE_CAMION = /^\dX\d(?:[. ][A-Z][A-Z. ]*)?$/;
+/**
+ * Le libellé d'une prestation sans son véhicule (décision du propriétaire, 23/12/2026) : la plaque change à chaque livraison, la même prestation aurait un nom différent à chaque facture.
+ * Le type de camion n'est retiré que de la rangée du véhicule, sous un libellé déjà imprimé (`avant`) : dans le libellé lui-même (« LOCATION CAMION 4X4 »), il dit ce qui est loué et il reste.
+ */
+function sansVehicule(reste, avant) {
+  if (!ANC_PLAQUE.test(reste.at(-1) ?? '')) return reste;
+  const r = reste.slice(0, -1);
+  return avant.length && r.length === 1 && ANC_TYPE_CAMION.test(r[0]) ? [] : r;
+}
+
 /** Le jour imprimé d'un bon (« 09 ») → sa date dans la période des bons, s'il n'y en a qu'UNE ; sinon null (rien n'est deviné). */
 function dateDansLaPeriode(jour, periode) {
   const t = (a, m, j) => Date.UTC(2000 + Number(a), Number(m) - 1, Number(j));
@@ -348,7 +362,7 @@ function analyserAncien(rangees) {
   let echeance = null;
   let ttc = null;
   const ajouter = (i, q, avant = []) => {
-    const designation = [...avant, ...q.reste].join(' ').replace(/\s+/g, ' ').trim();
+    const designation = [...avant, ...sansVehicule(q.reste, avant)].join(' ').replace(/\s+/g, ' ').trim();
     if (!designation) return false;
     lignes.push({ i, designation, quantite: q.quantite, unite: q.unite, prix: q.prix, total: q.total, code: q.code, frais: false, eco: estEcoContribution(designation), bon });
     return true;
@@ -648,7 +662,7 @@ export default Object.freeze({
     { code: 'eco_participation', nom: 'Éco-participation', quoi: 'Chaque éco-participation est gardée, hors articles, avec sa quantité et son prix imprimés.', depuis: DEPUIS, ref: REF },
     { code: 'indicateurs_beton', nom: 'Poids CO2 et classe', quoi: 'Le poids CO2 et la classe imprimés sur la rangée du béton sont gardés à part ; jamais dans la quantité, le prix ni la désignation.', depuis: DEPUIS, ref: REF },
     { code: 'cout_facturation', nom: 'Coût de facturation', quoi: 'La ligne du coût de facturation est hors articles, hors de tout bon et de tout chantier.', depuis: DEPUIS, ref: REF },
-    { code: 'format_ancien', nom: 'Ancienne mise en page', quoi: 'L\'ancienne mise en page (avant avril 2026) est lue par le code si reports et totaux tombent justes au centime ; pas de cadre de bon. Sinon : lecture commune.', depuis: DEPUIS, ref: REF },
+    { code: 'format_ancien', nom: 'Ancienne mise en page', quoi: 'L\'ancienne mise en page (avant avril 2026) est lue par le code, totaux justes au centime ; ni véhicule ni plaque dans le libellé ; pas de cadre de bon.', depuis: DEPUIS, ref: REF },
     { code: 'cadres_lignes', nom: 'Cadres jaunes des lignes', quoi: 'Ce fichier repère lui-même la rangée de chaque ligne ; un cadre prend la ligne entière ; sans preuve, la règle commune.', depuis: DEPUIS, ref: REF },
     { code: 'cadres_bons', nom: 'Cadres jaunes des bons', quoi: 'Le numéro du bon seul, le bon entier (un cadre par page) et son chantier (nom et adresse) sont surlignés. Sans preuve sûre, aucun cadre.', depuis: DEPUIS, ref: REF },
     { code: 'consigne_ia', nom: 'Consigne à l\'IA', quoi: 'L\'IA reçoit une consigne propre : un bon est un bloc de lignes, le numéro de bon n\'est pas recopié, un avoir est un avoir.', depuis: DEPUIS, ref: REF },
