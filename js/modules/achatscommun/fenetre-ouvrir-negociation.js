@@ -3,7 +3,7 @@
 import { h } from '../../os/ui.js';
 import { fenetreAction } from './fenetre-action.js';
 import { champsReference } from './champs-reference.js';
-import { corpsReference, peutConfirmer } from './reference-negociation.js';
+import { corpsReference, peutConfirmer, convenuDansLUnite } from './reference-negociation.js';
 
 export const TEXTES_OUVRIR = Object.freeze({
   titre: 'Ouvrir la négociation',
@@ -17,15 +17,21 @@ export const CODES_ECRAN_PERIME = Object.freeze(['prix_change', 'pas_en_hausse',
 
 /**
  * `cible` : ce que la personne a VU, envoyé tel quel (article + date et prix du dernier achat ; ou ligne + prix facturé) ; `articleId` : l'article de la proposition ; `nom`, `fournisseur` : l'en-tête ;
+ * `prixConvenu` : { prix, le, plafond } (bandeau d'une facture, prixConvenuDuBandeau) : proposé à la place du prix de la base, s'il est dans l'unité de la facture ;
  * `terminee` : une négociation est déjà finie sur cet article ; `ouverte` : la page qui a ouvert est-elle encore là ?
  * Rend, sans jamais lever après l'ouverture de la fenêtre :
  *  - { sansFenetre: true } : la base n'a pas encore la proposition complète (156, puis la migration de l'étape 3) : l'appelant fait le geste d'avant ;
  *  - null : fermée sans rien écrire ; { ok: true, resultat } ; { ok: false, erreur } : l'écran n'est plus à jour.
  * La première lecture peut lever (panne, refus) : l'appelant le dit, comme avant.
  */
-export async function fenetreOuvrirNegociation({ articleId, cible, factureId = null, nom = '', fournisseur = '', terminee = false, suggerer, ouvrir, vivant = () => true }) {
+export async function fenetreOuvrirNegociation({ articleId, cible, factureId = null, nom = '', fournisseur = '', terminee = false, prixConvenu = null, suggerer, ouvrir, vivant = () => true }) {
   let proposition;
-  try { proposition = await suggerer({ article_fournisseur_id: articleId, ...(factureId ? { facture_id: factureId } : {}) }); } catch (e) {
+  let convenu = prixConvenu;
+  const demande = { article_fournisseur_id: articleId, ...(factureId ? { facture_id: factureId } : {}) };
+  try {
+    proposition = await suggerer({ ...demande, ...(convenu ? { prix_reference: convenu.prix, origine_prix: 'prix_convenu' } : {}) });
+    if (convenu && Object.hasOwn(proposition ?? {}, 'facture_numero') && !convenuDansLUnite(proposition, convenu)) { convenu = null; proposition = await suggerer(demande); }
+  } catch (e) {
     if (e?.code === 'pas_installe') return { sansFenetre: true };
     throw e;
   }
@@ -36,7 +42,7 @@ export async function fenetreOuvrirNegociation({ articleId, cible, factureId = n
   const r = await fenetreAction({
     titre: TEXTES_OUVRIR.titre, classe: 'dialogue-formulaire dialogue-ouvrir-negociation', libelle: TEXTES_OUVRIR.titre, pret: () => Boolean(etat) && peutConfirmer(etat),
     contenu: (majBouton, dire) => {
-      const champs = champsReference({ articleId, proposition, suggerer, surEtat: (e) => { etat = e; dire(null); majBouton(); } });
+      const champs = champsReference({ articleId, proposition, prixConvenu: convenu, suggerer, surEtat: (e) => { etat = e; dire(null); majBouton(); } });
       return h('div', { class: 'pile' },
         h('p', { dataset: { role: 'ouvrir-article' } }, h('strong', {}, nom || 'Article fournisseur sans nom'), fournisseur ? ` · ${fournisseur}` : ''),
         terminee ? h('p', { dataset: { role: 'deja-terminee' } }, TEXTES_OUVRIR.terminee) : null, champs.racine);

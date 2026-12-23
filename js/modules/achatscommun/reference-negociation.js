@@ -3,7 +3,7 @@
 // « Ouvrir la négociation » et, plus tard, à l'écran de négociation.
 // Règle centrale : on ne confirme que ce qu'on a VU. Le bouton est éteint pendant la frappe, pendant la recherche et après un refus ; une réponse en retard est ignorée.
 import { lireSaisie } from './a-negocier.js';
-import { prixEnvoye } from './qui-quand.js';
+import { prixEnvoye, memePrix } from './qui-quand.js';
 import { nombre } from './formats-prix.js';
 import { MOTS_COUT_HAUSSES } from './cout-hausses-mots.js';
 import { lireJourCourt } from './jour-court.js';
@@ -20,10 +20,11 @@ const CASE_DU_REFUS = Object.freeze({ aucun_achat_depuis: 'date', date_facture_d
 /**
  * `proposition` : la première réponse de suggerer_negociation (sans date ni prix donnés).
  * `proposition.cas = 'aucune_hausse'` : deux cases vides, rien à confirmer.
+ * `prixConvenu` : { prix, le } (étape 3c, bandeau d'une facture) : le prix convenu tient alors la place du prix que la base proposerait ; il part avec l'origine « prix_convenu ».
  */
-export function creerEtatReference({ articleId, proposition = null }) {
+export function creerEtatReference({ articleId, proposition = null, prixConvenu = null }) {
   const etat = {
-    articleId, date: null, factureId: null, dateTouchee: false, prixTape: null, prixPropose: null, prixProposeConnu: false, prixProposeDu: null,
+    articleId, prixConvenu: prixConvenu ? { ...prixConvenu, unite: proposition?.unite ?? null } : null, convenuEcarte: false, date: null, factureId: null, dateTouchee: false, prixTape: null, prixPropose: null, prixProposeConnu: false, prixProposeDu: null,
     proposition: null, aucuneHausse: false, demande: 0, enRecherche: false, frappe: { date: false, prix: false }, erreurs: { date: null, prix: null, autre: null },
   };
   if (proposition) recevoirProposition(etat, 0, proposition);
@@ -36,7 +37,7 @@ const oublierProposition = (etat) => { etat.demande += 1; etat.enRecherche = fal
 export function poserDate(etat, texte) {
   const lu = lireJourCourt(texte);
   oublierProposition(etat);
-  etat.frappe.date = false; etat.dateTouchee = true;
+  etat.frappe.date = false; etat.dateTouchee = true; etat.convenuEcarte = false;
   etat.factureId = null; etat.prixProposeConnu = false; etat.prixPropose = null; etat.prixProposeDu = null; // la facture et le prix suivent la date
   etat.date = lu ?? null;
   etat.erreurs.date = lu ? null : TEXTES_REFERENCE.dateIllisible;
@@ -63,13 +64,31 @@ export function lancerDemande(etat) {
   return etat.demande;
 }
 
+/** Le prix convenu à proposer, ou null (aucun, ou écarté : la facture proposée se compte dans une autre unité). */
+export const convenuDe = (etat) => (etat.prixConvenu && !etat.convenuEcarte ? etat.prixConvenu : null);
+const envoiConvenu = (c) => ({ prix_reference: prixEnvoye(c.prix), origine_prix: 'prix_convenu' });
+/**
+ * La première proposition est-elle dans l'unité du prix convenu ? Le bandeau parle dans l'unité de l'article interne, la base dans celle de la facture. `plafond` : le prix facturé montré par
+ * le bandeau ; le prix de la même facture lu par la base est entre le prix convenu et lui. Sinon : autre unité (ou inconnue), le prix convenu ne sert pas.
+ */
+export function convenuDansLUnite(proposition, convenu) {
+  const p = nombre(proposition?.facture_prix);
+  return p !== null && (p > convenu.prix || memePrix(p, convenu.prix)) && (p < convenu.plafond || memePrix(p, convenu.plafond));
+}
+/** Une autre date a proposé une facture dans une autre unité : le prix convenu est écarté pour cette date. Rend true s'il faut redemander sans lui. */
+export function ecarterConvenu(etat, numero, p) {
+  if (numero !== etat.demande || !convenuDe(etat) || p?.cas !== 'proposition' || (p.unite ?? null) === etat.prixConvenu.unite) return false;
+  etat.convenuEcarte = true;
+  return true;
+}
+
 /**
  * Le corps de `suggerer_negociation`. Date qui vient de changer : SANS facture (la base choisit la première à partir de cette date) ; ensuite, la facture affichée reste (changer le prix ne
- * change pas la facture). `avecPrix` : le prix tapé, sinon la base propose le sien.
+ * change pas la facture). `avecPrix` : le prix tapé ; sinon le prix convenu s'il y en a un, ou le prix que la base propose.
  */
 export const corpsProposition = (etat, { avecPrix = true } = {}) => ({
   article_fournisseur_id: etat.articleId, ...(etat.factureId ? { facture_id: etat.factureId } : {}), ...(etat.date ? { date_reference: etat.date } : {}),
-  ...(avecPrix && etat.prixTape !== null ? { prix_reference: etat.prixTape, origine_prix: 'tape' } : {}),
+  ...(avecPrix && etat.prixTape !== null ? { prix_reference: etat.prixTape, origine_prix: 'tape' } : convenuDe(etat) ? envoiConvenu(convenuDe(etat)) : {}),
 });
 
 /** Faut-il d'abord demander le prix de la base ? Oui sans prix tapé, ou si l'on ne sait pas encore à quel prix « Vide la case pour revenir à … » renvoie. */
@@ -106,5 +125,5 @@ export function recevoirRefus(etat, numero, e) {
 export const peutConfirmer = (etat) => Boolean(etat.proposition) && !etat.enRecherche && !etat.frappe.date && !etat.frappe.prix && !etat.erreurs.date && !etat.erreurs.prix && !etat.erreurs.autre
   && Boolean(etat.factureId) && Boolean(etat.date) && etat.proposition.etat !== 'sans_prix' && nombre(etat.proposition.prix_reference) !== null;
 
-/** Ce qui part avec la confirmation : TOUJOURS la facture et la date affichées, le prix seulement s'il est tapé. L'appelant y ajoute sa cible (article vu, ligne vue ou décision). */
-export const corpsReference = (etat) => ({ facture_id: etat.factureId, date_reference: etat.date, ...(etat.prixTape === null ? {} : { prix_reference: etat.prixTape, origine_prix: 'tape' }) });
+/** Ce qui part avec la confirmation : TOUJOURS la facture et la date affichées, le prix seulement s'il est tapé ou convenu. L'appelant y ajoute sa cible (article vu, ligne vue ou décision). */
+export const corpsReference = (etat) => ({ facture_id: etat.factureId, date_reference: etat.date, ...(etat.prixTape !== null ? { prix_reference: etat.prixTape, origine_prix: 'tape' } : convenuDe(etat) ? envoiConvenu(convenuDe(etat)) : {}) });

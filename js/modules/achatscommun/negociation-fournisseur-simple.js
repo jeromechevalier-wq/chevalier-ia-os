@@ -6,9 +6,9 @@
 // aucun prénom écrit en dur (seul le nom lu dans les données, pour l'historique).
 import { formater, nombre } from './formats-prix.js';
 import { jourParis, prixEnvoye, prenomDe } from './qui-quand.js';
-import { sansContactsAnnules, etatDepuisNegociation } from './negociations.js';
+import { sansContactsAnnules } from './negociations.js';
 import { nomArticle, jourMois, phraseEvenement } from './negociation-fournisseur.js';
-import { lireSaisie, enDiscussion, remplaceNegociation } from './a-negocier.js';
+import { lireSaisie, enDiscussion } from './a-negocier.js';
 import { prixParUnite } from './unite-achat.js';
 
 const texte = (v) => (v === null || v === undefined || String(v).trim() === '' ? null : String(v));
@@ -196,9 +196,7 @@ export function lignesNouvellesHausses({ statuts, hausseEtat, lignes, noms, arti
       ancien: fin ? null : avant, nouveau,
       // NG3 : « Perdu / an » de l'article, { montant } ou { raison } (calculé par hausse-an.js et donné par la vue : ce fichier ne calcule rien).
       perdu: perduDe ? perduDe(id) : { raison: null },
-      // La même règle que la carte de Prix en hausse (remplaceNegociation) : une ancienne négociation terminée (accord ou refusée) est remplacée après confirmation.
       terminee: terminees.has(id), // étape 3 : la fenêtre dit que l'ancienne reste dans l'historique
-      remplace: remplaceNegociation(etat, terminees.has(id) ? { etat_discussion: etatDepuisNegociation(terminees.get(id)) } : null),
     };
   }));
 }

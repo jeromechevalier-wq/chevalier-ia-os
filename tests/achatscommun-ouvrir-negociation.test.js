@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { lireJourCourt, jourCourt } from '../js/modules/achatscommun/jour-court.js';
 import * as R from '../js/modules/achatscommun/reference-negociation.js';
 import { negociationFinie } from '../js/modules/tableauachats/hausses-logique.js';
+import { alarmesParArticle, prixConvenuDuBandeau, discussionTerminee, sansNouvelleNegociation } from '../js/modules/achatscommun/a-negocier.js';
 import { fausseProposition, ACHATS_ENDUIT, ACHATS_PANNEAU } from './_fausse-proposition.js';
 
 const base = { achats: ACHATS_ENDUIT, aujourdhui: '2026-12-22' };
@@ -114,4 +115,44 @@ test('ON-10 une panne se dit et n’éteint pas la saisie ; la date suivante la 
 test('ON-11 négociation finie : accord ou refus notés ; jamais une négociation ouverte ou inconnue', () => {
   assert.deepEqual(['accord', 'refusee', 'a_negocier', 'en_discussion', 'terminee'].map((e) => negociationFinie({ etat_discussion: e })), [true, true, false, false, false]);
   assert.equal(negociationFinie(null), false);
+});
+
+// ------------------------------------------------------------------ Étape 3c : le bandeau d'une facture
+const alarme = (x = {}) => alarmesParArticle([{ ligne_id: 'l1', article_fournisseur_id: 'art-1', position: 1, genre: 'negocie', prix_reference: 102, fixe_le: '2026-09-03', prix_facture: 104, quantite_facturee: 25, ...x }])[0];
+const LIGNE = [{ id: 'l1', quantite: '25.000' }];
+test('ON-13 le prix convenu du bandeau : négocié seulement, et seulement si le bandeau compte comme la facture', () => {
+  assert.deepEqual(prixConvenuDuBandeau(alarme(), LIGNE), { prix: 102, le: '2026-09-03', plafond: 104 });
+  assert.equal(prixConvenuDuBandeau(alarme({ genre: 'accepte' }), LIGNE), null);
+  assert.equal(prixConvenuDuBandeau(alarme({ quantite_facturee: 24.5 }), LIGNE), null, 'coefficient proche de 1 : autre unité quand même');
+  for (const lignes of [[], null, [{ id: 'l1', quantite: null }]]) assert.equal(prixConvenuDuBandeau(alarme(), lignes), null, 'ligne introuvable : pas vérifiable, pas repris');
+  assert.equal(prixConvenuDuBandeau(alarme({ prix_reference: null }), LIGNE), null);
+});
+test('ON-13 et ON-15 le prix de la facture lu par la base doit être entre le prix convenu et le prix du bandeau', () => {
+  const c = { prix: 102, plafond: 104 };
+  assert.deepEqual([104, 103, 102, 104.00005].map((p) => R.convenuDansLUnite({ facture_prix: p }, c)), [true, true, true, true]);
+  assert.deepEqual([5.2, 2080, null].map((p) => R.convenuDansLUnite({ facture_prix: p }, c)), [false, false, false]);
+});
+test('ON-13 l’état avec un prix convenu : origine « prix_convenu » dans la proposition et l’envoi ; tapé puis vidé : il revient ; autre unité à une autre date : écarté pour cette date seulement', () => {
+  const convenu = { prix: 102, le: '2026-09-03' };
+  const envoi = { prix_reference: 102, origine_prix: 'prix_convenu' };
+  const etat = R.creerEtatReference({ articleId: 'art-1', prixConvenu: convenu, proposition: demander({ facture_id: 'fac-4', ...envoi }) });
+  assert.deepEqual([etat.prixPropose, etat.prixTape, etat.proposition.total_euros, R.peutConfirmer(etat)], [102, null, 50, true]);
+  assert.deepEqual(R.corpsReference(etat), { facture_id: 'fac-4', date_reference: '2026-09-18', ...envoi });
+  R.poserPrix(etat, '102'); assert.equal(etat.prixTape, null, 'le prix convenu retapé reste convenu');
+  R.poserPrix(etat, '98'); proposer(etat);
+  assert.deepEqual(R.corpsReference(etat), { facture_id: 'fac-4', date_reference: '2026-09-18', prix_reference: 98, origine_prix: 'tape' });
+  R.poserPrix(etat, ''); assert.deepEqual(proposer(etat), [{ article_fournisseur_id: 'art-1', facture_id: 'fac-4', date_reference: '2026-09-18', ...envoi }]);
+  R.poserDate(etat, '12/06/26'); assert.deepEqual(proposer(etat), [{ article_fournisseur_id: 'art-1', date_reference: '2026-06-12', ...envoi }]);
+  R.poserDate(etat, '01/05/26');
+  const n = R.lancerDemande(etat), autre = { ...demander({ date_reference: '2026-05-01', ...envoi }), unite: 'KG' };
+  assert.equal(R.ecarterConvenu(etat, n - 1, autre), false, 'réponse en retard : rien');
+  assert.equal(R.ecarterConvenu(etat, n, autre), true);
+  assert.deepEqual(R.corpsProposition(etat, { avecPrix: false }), { article_fournisseur_id: 'art-1', date_reference: '2026-05-01' });
+  R.recevoirProposition(etat, n, demander({ date_reference: '2026-05-01' }));
+  assert.deepEqual(R.corpsReference(etat), { facture_id: 'fac-2', date_reference: '2026-05-01' });
+  R.poserDate(etat, '12/06/26'); assert.equal(R.convenuDe(etat).prix, 102);
+});
+test('ON-11 du bandeau : terminée = accord ou refus ; base pas à jour : la même facture ne peut pas en rouvrir une', () => {
+  assert.deepEqual([null, { etat: 'a_negocier' }, { etat: 'accord' }, { etat: 'refusee' }].map(discussionTerminee), [false, false, true, true]);
+  assert.deepEqual(['f1', 'f2', null].map((f) => sansNouvelleNegociation({ etat: 'accord', facture_origine_id: f }, 'f1')), [true, false, false]);
 });

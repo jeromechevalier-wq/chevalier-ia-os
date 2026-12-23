@@ -9,7 +9,7 @@ import { francais, numeroFacture } from './a-negocier.js';
 import { libelleUniteAchat } from './unite-achat.js';
 import { MOTS_COUT_HAUSSES, raisonCarnet } from './cout-hausses-mots.js';
 import { jourCourt } from './jour-court.js';
-import { creerEtatReference, poserDate, poserPrix, noterFrappe, lancerDemande, corpsProposition, demanderPrixDeLaBase, recevoirProposition, recevoirRefus } from './reference-negociation.js';
+import { creerEtatReference, poserDate, poserPrix, noterFrappe, lancerDemande, corpsProposition, demanderPrixDeLaBase, recevoirProposition, recevoirRefus, convenuDe, ecarterConvenu } from './reference-negociation.js';
 
 export const TEXTES_CHAMPS = Object.freeze({
   date: 'Date de référence', prix: 'Prix de référence (€ HT)', aideDate: 'Achats comptés à partir de ce jour.', tape: 'tapé', recherche: 'Recherche des achats…',
@@ -33,10 +33,10 @@ export function bulleEnjeu({ enjeu, quantite, unite }) {
 }
 
 let compteur = 0;
-/** Rend { racine, etat }. `proposition` : la première réponse de la base, déjà lue par l'appelant. */
-export function champsReference({ articleId, proposition, suggerer, surEtat = () => {} }) {
+/** Rend { racine, etat }. `proposition` : la première réponse de la base, déjà lue par l'appelant ; `prixConvenu` : { prix, le }, ou null. */
+export function champsReference({ articleId, proposition, prixConvenu = null, suggerer, surEtat = () => {} }) {
   feuilleCommune();
-  const etat = creerEtatReference({ articleId, proposition });
+  const etat = creerEtatReference({ articleId, proposition, prixConvenu });
   const id = `ref-neg-${++compteur}`;
   const valides = { date: '', prix: '' }; // le texte de chaque case la dernière fois qu'elle a été quittée ou remplie
   const annonce = h('p', { class: 'neg-ref-annonce', dataset: { role: 'reference-annonce' } });
@@ -72,6 +72,7 @@ export function champsReference({ articleId, proposition, suggerer, surEtat = ()
       const dabord = demanderPrixDeLaBase(etat), tapee = etat.prixTape !== null;
       if (dabord) {
         p = await suggerer(corpsProposition(etat, { avecPrix: false }));
+        if (ecarterConvenu(etat, numero, p)) p = await suggerer(corpsProposition(etat, { avecPrix: false }));
         if (!recevoirProposition(etat, numero, p, { suite: tapee && p?.cas === 'proposition' })) return;
       }
       if (tapee && (!dabord || p?.cas === 'proposition')) {
@@ -124,7 +125,8 @@ export function champsReference({ articleId, proposition, suggerer, surEtat = ()
     aide('date', etat.erreurs.date, TEXTES_CHAMPS.aideDate);
     aide('prix', etat.erreurs.prix || (sansPrix ? raisonCarnet({ etat: 'sans_prix', date_reference: etat.date }) : null),
       etat.prixTape !== null ? (etat.prixPropose !== null ? `Vide la case pour revenir à ${formater(etat.prixPropose, 'prix')}.` : '')
-        : p && etat.prixProposeDu ? `Prix de l’achat du ${jourCourt(etat.prixProposeDu)}.` : '');
+        : p && convenuDe(etat) ? `Prix convenu${etat.prixConvenu.le ? ` le ${jourCourt(etat.prixConvenu.le)}` : ''}.`
+          : p && etat.prixProposeDu ? `Prix de l’achat du ${jourCourt(etat.prixProposeDu)}.` : '');
     tape.hidden = etat.prixTape === null;
     autre.hidden = !etat.erreurs.autre; autre.textContent = etat.erreurs.autre ?? '';
     dessinerMontants(p, sansPrix);

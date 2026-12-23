@@ -39,7 +39,7 @@ export function fausseProposition(m, corps) {
   const total = reference === null ? null : achats.filter((a) => a.date >= date).reduce((s, a) => s + a.quantite * (a.prix - reference), 0);
   const quantite = achats.filter((a) => a.date > `${Number(m.aujourdhui.slice(0, 4)) - 1}${m.aujourdhui.slice(4)}`).reduce((s, a) => s + a.quantite, 0);
   return { statut: 200, corps: { ...vide, cas: 'proposition', facture_id: f.facture_id, facture_reliee_par: corps.facture_id ? 'personne' : d ? 'date' : null, date_reference: date, prix_reference: reference,
-    origine_reference: tape === null ? (avant ? 'dernier_prix' : null) : 'tape', reference_date: tape === null ? avant?.date ?? null : null, unite: m.unite ?? 'u', total_euros: total, etat: reference === null ? 'sans_prix' : 'ouvert',
+    origine_reference: tape === null ? (avant ? 'dernier_prix' : null) : corps.origine_prix ?? 'tape', reference_date: tape === null ? avant?.date ?? null : null, unite: m.unite ?? 'u', total_euros: total, etat: reference === null ? 'sans_prix' : 'ouvert',
     nb_achats: achats.length, nb_hors_unite: 0,
     ...(m.sansCles ? {} : { ...cles, facture_numero: f.numero, facture_date: f.date, facture_prix: f.prix, quantite_12_mois: quantite, enjeu_an: reference === null ? null : Math.max(dernier.prix - reference, 0) * quantite }) } };
 }
