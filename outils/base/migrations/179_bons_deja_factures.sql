@@ -1,4 +1,4 @@
--- 178 : BONS DE LIVRAISON, LOT 2 : « facturé deux fois ? » dans les contrôles, le type du scan (livraison ou retour), le suffixe des numéros (-002 = -2).
+-- 179 : BONS DE LIVRAISON, LOT 2 : « facturé deux fois ? » dans les contrôles, le type du scan (livraison ou retour), le suffixe des numéros (-002 = -2).
 -- PLAN : PAS ENCORE INSTALLÉE. Installation SEULE, par son fichier, après la fusion : sauvegarde avant, répétition à blanc, une transaction, comptages avant et après.
 --
 -- (1) LE CONTRÔLE « bons_deja_factures ». Vue v_bons_deja_factures : les bons LIÉS d'une facture dont le BL scanné est aussi lié à une autre facture. La règle reste celle de 157
@@ -12,17 +12,17 @@
 --     Seul cas qui ne se rapproche plus tout seul : un rang d'un ou deux chiffres écrit avec tiret d'un côté et collé au numéro de l'autre (10000001-2 et 100000012).
 --
 -- MODIFIE DES DONNÉES EXISTANTES : NON. Une colonne vide de plus, trois vues, deux fonctions neuves, trois fonctions redéfinies (valider_lien_bl de 157, les deux de 142), aucun « security definer ».
--- MIGRATIONS DEMANDÉES (refus clair sinon) : 138, 139, 142 et 157. Rejouable. APRÈS UN REJEU DE 007, 138, 139, 142 OU 157 : REJOUER 178 (ces fichiers remettent leur ancienne liste,
---   leur ancienne règle ou leurs anciens droits ; une liste fermée laissée « non validée » par un rejeu de 142 ou 138 est revalidée par 178).
--- Retour arrière : scripts/178-revenir.sql, à jouer AVANT 157-revenir.sql, 142-revenir.sql et 139-revenir.sql. Absent chez les clients de la plateforme (pas de base de données).
--- Prouvée par le test 178_bons_deja_factures.sql.
+-- MIGRATIONS DEMANDÉES (refus clair sinon) : 138, 139, 142 et 157. Rejouable. APRÈS UN REJEU DE 007, 138, 139, 142 OU 157 : REJOUER 179 (ces fichiers remettent leur ancienne liste,
+--   leur ancienne règle ou leurs anciens droits ; une liste fermée laissée « non validée » par un rejeu de 142 ou 138 est revalidée par 179).
+-- Retour arrière : scripts/179-revenir.sql, à jouer AVANT 157-revenir.sql, 142-revenir.sql et 139-revenir.sql. Absent chez les clients de la plateforme (pas de base de données).
+-- Prouvée par le test 179_bons_deja_factures.sql.
 
 do $$ begin perform set_config('app.utilisateur', 'migration', false); end $$;
 
 do $$ begin
   if to_regclass('public.v_bl_rapprochement') is null or to_regprocedure('public.bl_autre_facture(uuid,uuid)') is null or to_regclass('public.achats_bl_lectures') is null
      or to_regclass('public.factures_points_acquittes') is null or to_regprocedure('public.factures_controles_apres_ajout()') is null then
-    raise exception '178 demande les migrations 138 (contrôles à refaire), 139 (lecture des BL), 142 (points acquittés) et 157 (liens des BL)';
+    raise exception '179 demande les migrations 138 (contrôles à refaire), 139 (lecture des BL), 142 (points acquittés) et 157 (liens des BL)';
   end if;
 end $$;
 

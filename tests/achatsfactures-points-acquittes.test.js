@@ -235,7 +235,7 @@ describe('Acquitter 2 : la fiche, la liste, le serveur, le comptage et l’assis
       assert.equal(pastille([f], IDC, points).niveau, 'ok', quoi);
     }
   });
-  test('BL2-C3 « facturé deux fois ? » (178) : la liste dit comme la fiche ; vue absente ou aucun bon = la pastille d’avant ; en panne, plus de vert ; acquitté = vert', () => {
+  test('BL2-C3 « facturé deux fois ? » (179) : la liste dit comme la fiche ; vue absente ou aucun bon = la pastille d’avant ; en panne, plus de vert ; acquitté = vert', () => {
     const f = fac(IDC);
     const bons = [{ facture_id: IDC, bon_numero: '1001', bl_recu_id: 'bl1', autre_facture_id: id(903), autre_facture_numero: 'F-2' }];
     assert.equal(pastille([f], IDC).niveau, 'ok');

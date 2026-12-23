@@ -1,4 +1,4 @@
--- 178 : BONS DE LIVRAISON, LOT 2 (migration 178). Données INVENTÉES seulement (« Fournisseur 1 », factures à 100 €, exemple.test). Critères :
+-- 179 : BONS DE LIVRAISON, LOT 2 (migration 179). Données INVENTÉES seulement (« Fournisseur 1 », factures à 100 €, exemple.test). Critères :
 --   LC1 le suffixe : -002 = -2 = -02, jamais -001, jamais sans suffixe ; proposé, lié, et un lien validé ne passe pas en « numéro changé » ;
 --   LC2 le type du scan : lu, vide ou refusé hors liste ; une correction du numéro ne le perd pas ; seule la lecture automatique l'écrit ;
 --   LC3 le même BL sur deux factures : les deux le disent ; une facture rejetée, un avoir, un lien défait : plus rien ;
@@ -10,9 +10,9 @@ set statement_timeout = '180s';
 \ir aides_bl.inc
 create or replace function pg_temp.deja(p_f text) returns text language sql as $$
   select coalesce(string_agg(v.bon_numero || '>' || v.autre_facture_numero, ',' order by v.bon_numero), '-') from public.v_bons_deja_factures v where v.facture_id = pg_temp.id(p_f) $$;
-create or replace function pg_temp.acq178(p_f text, p_controle text, p_raison text) returns jsonb language sql as $$
+create or replace function pg_temp.acq179(p_f text, p_controle text, p_raison text) returns jsonb language sql as $$
   select public.factures_acquitter_point(pg_temp.id(p_f), p_controle, 'alerte', '1 bon déjà sur une autre facture', null, p_raison) $$;
-create or replace function pg_temp.demandes178(p_f text) returns int language sql as $$
+create or replace function pg_temp.demandes179(p_f text) returns int language sql as $$
   select count(*)::int from public.factures_controles_a_refaire where facture_id = pg_temp.id(p_f) and raison = 'lien_bon' $$;
 do $$ declare f record; begin
   for f in select p.oid::regprocedure as sig from pg_proc p where p.pronamespace = pg_my_temp_schema() loop execute format('grant execute on function %s to public', f.sig); end loop;
@@ -87,18 +87,18 @@ begin
   perform pg_temp.bl('d2', '20000002-002');
   perform pg_temp.lier('D1', '20000001-002', 'd1');
   perform pg_temp.egal(pg_temp.deja('D1') || ' ' || pg_temp.deja('D2'), '- -', 'LC3 : une seule facture, rien');
-  v_avant := pg_temp.demandes178('D1');
+  v_avant := pg_temp.demandes179('D1');
   perform pg_temp.lier('D2', '20000001-2', 'd1');
   perform pg_temp.egal(pg_temp.deja('D1') || ' ' || pg_temp.deja('D2'), '20000001-002>D2 20000001-2>D1', 'LC3 : les deux factures le disent');
   perform pg_temp.egal((select string_agg(v.bon_numero, ',' order by v.bon_numero) from public.v_bl_rapprochement v where v.alerte = 'deja_lie' and v.sens = 'lie' and v.facture_id in (pg_temp.id('D1'), pg_temp.id('D2'))),
     (select string_agg(v.bon_numero, ',' order by v.bon_numero) from public.v_bons_deja_factures v), 'LC3 : la même règle que l''étape « Bons de livraison »');
-  perform pg_temp.egal(pg_temp.demandes178('D2') || '/' || (pg_temp.demandes178('D1') - v_avant), '1/1', 'LC5 : les contrôles des deux factures sont à refaire');
+  perform pg_temp.egal(pg_temp.demandes179('D2') || '/' || (pg_temp.demandes179('D1') - v_avant), '1/1', 'LC5 : les contrôles des deux factures sont à refaire');
   perform pg_temp.lier('D1', '20000002-002', 'd2');
   perform pg_temp.lier('AV', '20000002-2', 'd2');
   perform pg_temp.egal(pg_temp.deja('D1') || ' ' || pg_temp.deja('AV'), '20000001-002>D2 -', 'LC3 : jamais un avoir');
   perform pg_temp.defaire('D2', '20000001-2', 'd1');
   perform pg_temp.egal(pg_temp.deja('D1'), '-', 'LC3 : le lien défait, l''alerte part');
-  perform pg_temp.egal(pg_temp.demandes178('D2'), 2, 'LC5 : défaire aussi demande de refaire les contrôles');
+  perform pg_temp.egal(pg_temp.demandes179('D2'), 2, 'LC5 : défaire aussi demande de refaire les contrôles');
   perform pg_temp.lier('D2', '20000001-2', 'd1');
   perform public.rejeter_facture(pg_temp.id('D2'), 'erreur', 'Une phrase', null, 'a_valider', 'alice@exemple.test');
   perform pg_temp.egal(pg_temp.deja('D1') || pg_temp.deja('D2'), '--', 'LC3 : l''autre facture rejetée, l''alerte part des deux côtés');
@@ -108,13 +108,13 @@ end $$;
 do $$
 declare v jsonb;
 begin
-  perform pg_temp.egal(pg_temp.refus157($q$select pg_temp.acq178('D1', 'bons_deja_factures', null)$q$), 'raison_obligatoire', 'LC4 : sans explication, refusé');
-  perform pg_temp.egal(pg_temp.refus157($q$select pg_temp.acq178('D1', 'bons_deja_factures', '')$q$), 'raison_obligatoire', 'LC4 : explication vide, refusé');
-  v := pg_temp.acq178('D1', 'bons_deja_factures', 'Livraison facturée en deux fois');
+  perform pg_temp.egal(pg_temp.refus157($q$select pg_temp.acq179('D1', 'bons_deja_factures', null)$q$), 'raison_obligatoire', 'LC4 : sans explication, refusé');
+  perform pg_temp.egal(pg_temp.refus157($q$select pg_temp.acq179('D1', 'bons_deja_factures', '')$q$), 'raison_obligatoire', 'LC4 : explication vide, refusé');
+  v := pg_temp.acq179('D1', 'bons_deja_factures', 'Livraison facturée en deux fois');
   perform pg_temp.egal((select raison from public.v_factures_points_acquittes where facture_id = pg_temp.id('D1') and controle = 'bons_deja_factures'), 'Livraison facturée en deux fois', 'LC4 : acquitté, l''explication est gardée');
   perform public.factures_annuler_acquittement(pg_temp.id('D1'), 'bons_deja_factures');
   perform pg_temp.egal((select count(*)::int from public.v_factures_points_acquittes where facture_id = pg_temp.id('D1')), 0, 'LC4 : annulé');
-  v := pg_temp.acq178('D1', 'totaux', null);
+  v := pg_temp.acq179('D1', 'totaux', null);
   perform pg_temp.egal(v ->> 'deja_acquitte', 'false', 'LC4 : les autres points restent sans explication obligatoire');
 end $$;
 do $$ begin   -- la contrainte, même si la fonction était contournée
@@ -146,24 +146,24 @@ begin
 end $$;
 
 -- ------------------------------------------------------------------ LC7 : rejeu, retour arrière, réinstallation
-create or replace function pg_temp.photo178() returns text language sql as $$
+create or replace function pg_temp.photo179() returns text language sql as $$
   select md5(string_agg(x, '|' order by x)) from (
     select pg_get_functiondef(p.oid) || coalesce(p.proacl::text, '') as x from pg_proc p where p.pronamespace = 'public'::regnamespace
        and p.proname in ('cle_bl', 'cle_bl_comparee', 'valider_lien_bl', 'liste_bl_types', 'liste_controles_demandes', 'factures_acquitter_point', 'factures_annuler_acquittement')
     union all select c.relname || pg_get_viewdef(c.oid) || coalesce(c.relacl::text, '') from pg_class c where c.relnamespace = 'public'::regnamespace and c.relname in ('v_bons_facture', 'v_bl_rapprochement', 'v_bl_facture', 'v_bl_types', 'v_bons_deja_factures')
     union all select g.tgrelid::regclass::text || pg_get_triggerdef(g.oid) from pg_trigger g where not g.tgisinternal and g.tgrelid = 'public.achats_bl_liens'::regclass
     union all select k.conname || pg_get_constraintdef(k.oid) || k.convalidated from pg_constraint k where k.connamespace = 'public'::regnamespace and k.contype = 'c') x $$;
-create temp table photo_178 as select pg_temp.photo178() as avant;
+create temp table photo_179 as select pg_temp.photo179() as avant;
 select pg_temp.entrer(null, 'migration');
 \ir ../migrations/138_factures_controles.sql
 \ir ../migrations/139_bl_lectures.sql
 \ir ../migrations/142_points_acquittes.sql
 \ir ../migrations/157_bl_liens.sql
-\ir ../migrations/178_bons_deja_factures.sql
-\ir ../migrations/178_bons_deja_factures.sql
-do $$ begin perform pg_temp.egal(pg_temp.photo178(), (select avant from photo_178), 'LC7 : 138, 139, 142 et 157 rejouées puis 178 : rien n''a changé'); end $$;
-\ir ../scripts/178-revenir.sql
-\ir ../scripts/178-revenir.sql
+\ir ../migrations/179_bons_deja_factures.sql
+\ir ../migrations/179_bons_deja_factures.sql
+do $$ begin perform pg_temp.egal(pg_temp.photo179(), (select avant from photo_179), 'LC7 : 138, 139, 142 et 157 rejouées puis 179 : rien n''a changé'); end $$;
+\ir ../scripts/179-revenir.sql
+\ir ../scripts/179-revenir.sql
 select pg_temp.devant('espace-a');
 do $$ begin
   perform pg_temp.egal(to_regclass('public.v_bons_deja_factures') is null and to_regclass('public.v_bl_types') is null and to_regprocedure('public.cle_bl_comparee(text)') is null, true, 'LC7 : retour arrière');
@@ -171,5 +171,5 @@ do $$ begin
   perform pg_temp.egal((select count(*)::int from public.achats_bl_lectures where type_bon = 'retour'), 1, 'LC7 : le type lu reste rangé');
 end $$;
 select pg_temp.entrer(null, 'migration');
-\ir ../migrations/178_bons_deja_factures.sql
-do $$ begin perform pg_temp.egal(pg_temp.photo178(), (select avant from photo_178), 'LC7 : réinstallée'); end $$;
+\ir ../migrations/179_bons_deja_factures.sql
+do $$ begin perform pg_temp.egal(pg_temp.photo179(), (select avant from photo_179), 'LC7 : réinstallée'); end $$;

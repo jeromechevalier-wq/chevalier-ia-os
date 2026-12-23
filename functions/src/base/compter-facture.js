@@ -71,7 +71,7 @@ export const SQL_VERROU_FICHE = 'select 1 as la from public.factures_identite wh
 /** Les acquittements en vigueur d'une facture ; lue par le comptage et par l'assistant (assistant-achats.js). */
 export const SQL_POINTS_ACQUITTES = `select id, controle, etat_constate, constat, autre_facture_id, raison, cree_le, cree_par, par_ou from public.${VUE_POINTS_ACQUITTES} where facture_id = $1::uuid order by controle`;
 
-/** 178 : les bons de cette facture dont le BL est aussi sur une autre facture. Base sans la vue : undefined (pas de contrôle), aucune requête. Une panne remonte à l'appelant. */
+/** 179 : les bons de cette facture dont le BL est aussi sur une autre facture. Base sans la vue : undefined (pas de contrôle), aucune requête. Une panne remonte à l'appelant. */
 export const VUE_BONS_DEJA = 'v_bons_deja_factures';
 export const SQL_BONS_DEJA = `select bon_numero, autre_facture_id, autre_facture_numero from public.${VUE_BONS_DEJA} where facture_id = $1::uuid order by bon_numero, bl_recu_id`;
 export const lireBonsDeja = async (cx, cat, factureId) => (cat?.relations?.get?.(VUE_BONS_DEJA) ? (await cx.interroger(SQL_BONS_DEJA, [factureId]))?.rows ?? null : undefined);

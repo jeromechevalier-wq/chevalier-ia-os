@@ -166,7 +166,7 @@ const lignesFactices = (n) => Array.from({ length: n }, (_, i) => ({ position: i
  *  `agences` (B1a) : toutes les agences avec leur entreprise (lues UNE fois avec la liste), ou null (illisibles : contrôle « Agence » gris) ; absent : pas de contrôle de l'agence.
  *  `retenue` : `agenceRetenue` d'agences.js, OBLIGATOIRE avec `agences`, donnée par l'appelant : ce fichier est chargé au démarrage de l'appli, agences.js ne l'est pas (plafond 4B.4).
  *  `pointsAcquittes` (Acquitter 2) : Map(identifiant → acquittements en vigueur, `indexerPointsAcquittes`), ou null (vue absente ou illisible : les points restent allumés).
- *  `bonsAilleurs` (178) : Map(identifiant → bons déjà sur une autre facture), null (illisible : contrôle non fait) ou absent (vue absente : pas de contrôle).
+ *  `bonsAilleurs` (179) : Map(identifiant → bons déjà sur une autre facture), null (illisible : contrôle non fait) ou absent (vue absente : pas de contrôle).
  */
 export function calculerPastilles(toutes, nombreLignes, complete, analysesLues, identite = null, essais = null, lignesContenu = undefined, ibansReconnus = null, agences = undefined, retenue = undefined, pointsAcquittes = null, bonsAilleurs = undefined) {
   const resultat = {};

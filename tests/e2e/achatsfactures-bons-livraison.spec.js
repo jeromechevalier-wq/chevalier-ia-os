@@ -50,7 +50,7 @@ async function ouvrir(page, modifier = (x) => x, options = undefined, facture = 
           : [{ facture_id: eq(u, 'facture_id'), cites: 0, recus: 0, raison: 'aucun_bl_cite', raison_texte: 'Cette facture ne cite aucun bon de livraison.' }]);
       }
       if (nom === 'v_bl_rapprochement') { const r = rangees(); return rep(eq(u, 'sens') ? r.seuls : eq(u, 'facture_id') === 'af1' ? r.cites : []); }
-      // Lot 2 (178) : le type des scans, les bons déjà sur une autre facture (les bons validés de `alertes`), et les points acquittés.
+      // Lot 2 (179) : le type des scans, les bons déjà sur une autre facture (les bons validés de `alertes`), et les points acquittés.
       if (nom === 'v_bl_types') { const ids = u.searchParams.get('bl_recu_id') ?? ''; return rep(bl.bls.filter((b) => ids.includes(b.bl_recu_id)).map((b) => ({ bl_recu_id: b.bl_recu_id, type_bon: bl.types[b.numero] ?? null }))); }
       if (nom === 'v_bons_deja_factures') return rep(eq(u, 'facture_id') === 'af1' ? rangees().cites.filter((r) => r.sens === 'lie' && r.alerte).map((r) => ({ facture_id: 'af1', bon_numero: r.bon_numero, bl_recu_id: r.bl_recu_id, autre_facture_id: 'af2', autre_facture_numero: 'F-090' })) : []);
       if (nom === 'v_factures_points_acquittes') return rep(bl.points.filter((x) => x.facture_id === eq(u, 'facture_id')));

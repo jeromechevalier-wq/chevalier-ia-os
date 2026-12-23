@@ -467,7 +467,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
       typeof dn.listerMemeNumero === 'function' ? dn.listerMemeNumero(f).catch((e) => { console.warn('Facture : lecture des factures de même numéro impossible', e?.code ?? e?.message); return null; }) : Promise.resolve(undefined),
       // Acquitter 2 : les points acquittés en vigueur ; ne lève jamais (vue absente ou panne : `lisible` faux, les points restent allumés, aucun bouton).
       typeof dn.lirePointsAcquittes === 'function' ? dn.lirePointsAcquittes(f.id) : Promise.resolve(null),
-      // 178 : les bons déjà sur une autre facture ; undefined (vue absente) : pas de contrôle ; null (panne) : contrôle non fait.
+      // 179 : les bons déjà sur une autre facture ; undefined (vue absente) : pas de contrôle ; null (panne) : contrôle non fait.
       typeof dn.lireBonsDejaFactures === 'function' ? dn.lireBonsDejaFactures(f.id) : Promise.resolve(undefined)]);
     if (!vivant || n !== numeroLecture) return;
     if (attendrePrix) {
@@ -972,7 +972,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
       if (ici()) suivreAcquittements();
     }
   }
-  /** Un geste de l'étape « Bons de livraison » (178) : le contrôle « facturé deux fois ? » est relu et redessiné sur place. */
+  /** Un geste de l'étape « Bons de livraison » (179) : le contrôle « facturé deux fois ? » est relu et redessiné sur place. */
   async function relireBonsAilleurs() {
     const id = d?.f?.id;
     if (!id || typeof donnees().lireBonsDejaFactures !== 'function') return;

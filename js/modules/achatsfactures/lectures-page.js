@@ -170,7 +170,7 @@ export function etapeSuivante(factureId, resultats) {
   // A4 : « Cette facture compte … depuis le … » (vue 145) ; une facture rejetée n'a pas de phrase (la vue ne la porte pas).
   else ajouter('comptage', VUE_COMPTAGE, { colonnes: COLONNES_COMPTAGE, filtres: parFacture, tri: ['facture_id'] });
   ajouter('points_acquittes', VUE_POINTS_ACQUITTES, { colonnes: COLONNES_POINTS_ACQUITTES, filtres: parFacture, tri: ['id'] }); // Acquitter 2 (142)
-  ajouter('bons_deja', VUE_BONS_DEJA, { colonnes: COLONNES_BONS_DEJA, filtres: parFacture, tri: ['facture_id', 'bon_numero', 'bl_recu_id'] }); // 178
+  ajouter('bons_deja', VUE_BONS_DEJA, { colonnes: COLONNES_BONS_DEJA, filtres: parFacture, tri: ['facture_id', 'bon_numero', 'bl_recu_id'] }); // 179
   LECTURES_NOMS_COURTS.forEach((x, i) => ajouter(`noms_courts_${i}`, x.table, { colonnes: x.colonnes, filtres: FILTRES_NOMS_COURTS, tri: ['id'] }));
   if (correction.disponible === 'ok') {
     ajouter('corr_lignes', VUE_LIGNES_DETAIL, { colonnes: COLONNES_LIGNES_DETAIL, filtres: parFacture, tri: ['position'] });

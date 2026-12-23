@@ -25,7 +25,7 @@ const euros = (n) => n.toLocaleString('fr-FR', { style: 'currency', currency: 'E
 // 10 : AG-C, aucune agence proposée si le dépôt lu est dans une autre ville (agences.js).
 // 11 : taxe ou débours hors du total HT acceptés, titre « pas une facture », ligne en cause nommée, montants recalculés (23/12/2026).
 // 12 : mots du total de la facture et des lignes lues (23/12/2026) ; aucun état ne change, les textes rangés se recalculent.
-// 13 : « Bons de livraison », un bon déjà sur une autre facture (178).
+// 13 : « Bons de livraison », un bon déjà sur une autre facture (179).
 export const VERSION_REGLE = 13;
 // « libellé valeur » pour l'empreinte d'un acquittement (detailConstat, voir constatDe) ; valeur vide : rien.
 const detailDe = (libelle, valeur) => { const v = String(valeur ?? '').replace(/\s+/g, ' ').trim(); return v ? `${libelle} ${v}` : ''; };
@@ -1067,7 +1067,7 @@ export function problemeLecture(f) {
  *  `memesNumeroSansSiren` (FOU1) : pour une facture sans SIREN ni n° de TVA de l'UE, les factures de tout l'espace qui portent un de ses numéros (`numerosSansSiren`). Absente : comme avant ; null : lecture en échec ou coupée.
  *  `corrigee` : des lignes ont été corrigées ou ajoutées à la main, quand `lignes` ne le porte pas (assistant) : seuls les mots changent.
  *  `pointsAcquittes` (Acquitter 2) : les acquittements EN VIGUEUR de cette facture (lignes de v_factures_points_acquittes) ; absente, null ou vide : aucun point acquitté. Voir `appliquerAcquittements`.
- *  `bonsAilleurs` (178) : voir `controleBonsAilleurs`. */
+ *  `bonsAilleurs` (179) : voir `controleBonsAilleurs`. */
 export function controlerFacture(f, memeFournisseur, lignes, identite = null, { fournisseurEssai = false, contenu = undefined, corrigee = false, ibansReconnus = [], memesDoublon = undefined, memesNumeroSansSiren = undefined, agences = undefined, agenceChoisie = undefined, pointsAcquittes = undefined, bonsAilleurs = undefined } = {}) {
   // 14/12/2026 (A13) : un document que la lecture reconnaît clairement comme NON facture n'a qu'UNE ligne grise (ni SIRET, ni totaux, ni destinataire en alerte) ; dans le doute (voir `documentNonFacture`), c'est une facture.
   // Acquitter 2 : « C'est bien une facture » (point « document » acquitté) : les contrôles d'une facture se font, précédés de la ligne verte ; la facture n'est pas verte pour autant.
@@ -1121,7 +1121,7 @@ export function fusionnerMemeCause(controles) {
 }
 
 /**
- * « Facturé deux fois ? » (178) : les bons liés de cette facture dont le BL est aussi lié à une autre facture (lignes de v_bons_deja_factures ; la règle est dans la base).
+ * « Facturé deux fois ? » (179) : les bons liés de cette facture dont le BL est aussi lié à une autre facture (lignes de v_bons_deja_factures ; la règle est dans la base).
  * Vue absente (undefined) ou aucun bon : pas de ligne. Lecture en échec (null) : contrôle non fait. Au-delà de 5 bons, `detailConstat` porte l'empreinte de tous : un bon de plus rallume le point.
  */
 function controleBonsAilleurs(lignes) {
@@ -1261,7 +1261,7 @@ export function indexerPointsAcquittes(lignes) {
   return index;
 }
 
-/** Même index pour les bons déjà facturés (178) ; undefined (vue absente) le reste. */
+/** Même index pour les bons déjà facturés (179) ; undefined (vue absente) le reste. */
 export const indexerBonsAilleurs = (lignes) => (lignes === undefined ? undefined : indexerPointsAcquittes(lignes));
 
 export const nombreAcquittes = (controles) => (Array.isArray(controles) ? controles.filter((c) => c.acquitte).length : 0);

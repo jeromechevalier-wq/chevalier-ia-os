@@ -36,7 +36,7 @@ export async function calculerPastillesListe(d, identite, { strict = false } = {
     lignesContenuDeLaListe(d, lue.liste, { analysesLues: lue.analysesLues, complete: lue.complete }),
     typeof d.chargerIbansReconnus === 'function' ? d.chargerIbansReconnus() : Promise.resolve([]),
     typeof d.chargerPointsAcquittes === 'function' ? d.chargerPointsAcquittes() : Promise.resolve(null), // Acquitter 2
-    typeof d.chargerBonsAilleurs === 'function' ? d.chargerBonsAilleurs() : Promise.resolve(undefined), // 178
+    typeof d.chargerBonsAilleurs === 'function' ? d.chargerBonsAilleurs() : Promise.resolve(undefined), // 179
   ]);
   if (strict) {
     if (nb.status !== 'fulfilled' || nb.value === null) throw new ErreurLecturePartielle('nombre de lignes');

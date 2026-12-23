@@ -1,4 +1,4 @@
--- Aides des tests des bons de livraison (157, 178) : factures, BL scannés, gestes, et ce que disent les vues. À jouer après aides.inc. Données inventées seulement.
+-- Aides des tests des bons de livraison (157, 179) : factures, BL scannés, gestes, et ce que disent les vues. À jouer après aides.inc. Données inventées seulement.
 create temp table p157 (nom text primary key, id uuid);
 grant select, insert, update on p157 to public;
 create or replace function pg_temp.id(p text) returns uuid language sql as $$ select id from p157 where nom = p $$;

@@ -700,7 +700,7 @@ export const COLONNES_VUE_RECONNUS = ['id', 'fournisseur_siren', 'fournisseur_tv
 /** Acquitter 2 (migration 142) : les points des contrôles acquittés EN VIGUEUR (un au plus par facture et par contrôle). Lue par la fiche et par la liste, jamais écrite d'ici. */
 export const VUE_POINTS_ACQUITTES = 'v_factures_points_acquittes';
 export const COLONNES_POINTS_ACQUITTES = ['id', 'facture_id', 'controle', 'etat_constate', 'constat', 'autre_facture_id', 'raison', 'cree_le', 'cree_par', 'par_ou'];
-/** 178 : les bons liés dont le BL est aussi sur une autre facture (contrôle « Bons de livraison »). */
+/** 179 : les bons liés dont le BL est aussi sur une autre facture (contrôle « Bons de livraison »). */
 export const VUE_BONS_DEJA = 'v_bons_deja_factures';
 export const COLONNES_BONS_DEJA = ['facture_id', 'bon_numero', 'bl_recu_id', 'autre_facture_id', 'autre_facture_numero'];
 /** Les factures d'origine des IBAN reconnus : lues par paquets de ce nombre d'identifiants. */

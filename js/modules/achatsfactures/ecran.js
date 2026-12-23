@@ -327,7 +327,7 @@ export function rendreEcran(conteneur, { vues = {}, memoire = memoireFactures } 
       lignesContenuDeLaListe(d, lue.liste, { analysesLues: lue.analysesLues, complete: lue.complete }),
       typeof d.chargerIbansReconnus === 'function' ? d.chargerIbansReconnus() : Promise.resolve([]),
       typeof d.chargerPointsAcquittes === 'function' ? d.chargerPointsAcquittes() : Promise.resolve(null), // Acquitter 2 : lecture en échec, les points restent allumés
-      typeof d.chargerBonsAilleurs === 'function' ? d.chargerBonsAilleurs() : Promise.resolve(undefined)]); // 178 : vue absente = pas de contrôle ; panne = contrôle non fait
+      typeof d.chargerBonsAilleurs === 'function' ? d.chargerBonsAilleurs() : Promise.resolve(undefined)]); // 179 : vue absente = pas de contrôle ; panne = contrôle non fait
     if (!vivant || numero !== numeroLecture) return;
     const avant = arrierePlan ? [toutes, complete, analysesLues, testsLus, limiteLecture, fichesLues, essais, pastilles, favorisDispo, favorisLus, allume] : null;
     toutes = lue.liste; complete = lue.complete; analysesLues = lue.analysesLues; messageLecture = lue.complete ? '' : lue.message;

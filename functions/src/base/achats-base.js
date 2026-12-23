@@ -364,7 +364,7 @@ export const REFUS_POINTS_ACQUITTES = Object.freeze({
   etat_invalide: [400, 'Seul un point orange ou rouge s’acquitte.'],
   constat_invalide: [400, 'Ce point ne peut pas être lu : recharge la page.'],
   raison_trop_longue: [400, `La raison fait ${RAISON_ACQUITTEMENT_MAX} caractères au plus.`],
-  raison_obligatoire: [400, 'Dis pourquoi c’est normal : l’explication est obligatoire pour ce point.'], // 178
+  raison_obligatoire: [400, 'Dis pourquoi c’est normal : l’explication est obligatoire pour ce point.'], // 179
   raison_invalide: [400, 'La raison contient un caractère non permis.'],
   rien_a_annuler: [409, 'Ce point n’a pas d’acquittement en cours : recharge la page.'],
   acquittement_hors_fonction: [403, 'Un point s’acquitte sur la fiche de la facture (ou par l’assistant).'],

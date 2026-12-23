@@ -202,7 +202,7 @@ export function creerDonnees({ client, actions }) {
   const chargerIbansReconnus = () => lireIbansReconnusEspace(valeur(client));
   /** Acquitter 2 : les points acquittés en vigueur de tout l'espace (une seule lecture pour toute la liste) ; null si la vue est absente ou illisible. */
   const chargerPointsAcquittes = () => lirePointsAcquittesEspace(valeur(client));
-  /** 178 : les bons déjà sur une autre facture, de tout l'espace. */
+  /** 179 : les bons déjà sur une autre facture, de tout l'espace. */
   const chargerBonsAilleurs = () => lireBonsAilleurs(valeur(client));
   /** Favoris (chantier, entreprise) de la personne connectée. */
   async function chargerFavoris() {
@@ -318,7 +318,7 @@ export async function lirePointsAcquittesEspace(c, factureId = null) {
   } catch { return null; }
 }
 
-/** 178 : les bons déjà sur une autre facture (`factureId` : ceux d'une facture). Vue absente ou base Supabase : undefined (pas de contrôle) ; panne ou lecture coupée : null (contrôle non fait). */
+/** 179 : les bons déjà sur une autre facture (`factureId` : ceux d'une facture). Vue absente ou base Supabase : undefined (pas de contrôle) ; panne ou lecture coupée : null (contrôle non fait). */
 export async function lireBonsAilleurs(c, factureId = null) {
   if (!c || estBaseSupabase(c)) return undefined;
   try {

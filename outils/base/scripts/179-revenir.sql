@@ -1,7 +1,7 @@
--- 178 : RETOUR ARRIÈRE (pas une migration ; joué par le test 178). Compte propriétaire des tables, EN UNE TRANSACTION (psql -X -1 -v ON_ERROR_STOP=1), avec une sauvegarde avant. Rejouable.
+-- 179 : RETOUR ARRIÈRE (pas une migration ; joué par le test 179). Compte propriétaire des tables, EN UNE TRANSACTION (psql -X -1 -v ON_ERROR_STOP=1), avec une sauvegarde avant. Rejouable.
 -- Remet mot pour mot les deux vues et la fonction de 157 (le suffixe n'est plus reconnu), retire les deux vues neuves (le serveur et l'écran n'affichent plus ce contrôle ni le type du scan)
 -- et le déclencheur vers la file des contrôles. N'EFFACE AUCUNE LIGNE : la colonne type_bon et les acquittements « bons_deja_factures » restent ; les listes fermées et les deux fonctions
--- de 142 gardent leur version de 178 (sans effet : plus rien n'écrit ce point). Un lien fait grâce au suffixe reste validé. À jouer AVANT 157-revenir.sql, 142-revenir.sql et 139-revenir.sql.
+-- de 142 gardent leur version de 179 (sans effet : plus rien n'écrit ce point). Un lien fait grâce au suffixe reste validé. À jouer AVANT 157-revenir.sql, 142-revenir.sql et 139-revenir.sql.
 do $$ begin perform set_config('app.utilisateur', 'migration', false); end $$;
 drop trigger if exists zy_controles_ajout on public.achats_bl_liens;
 drop view if exists public.v_bons_deja_factures;

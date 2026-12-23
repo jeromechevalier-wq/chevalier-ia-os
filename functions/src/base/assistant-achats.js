@@ -779,7 +779,7 @@ export function creerAssistantAchats({
     }
   }
 
-  /** 178 : les bons déjà sur une autre facture. Vue absente : undefined (pas de contrôle) ; panne : null (contrôle non fait), sous un point de reprise. */
+  /** 179 : les bons déjà sur une autre facture. Vue absente : undefined (pas de contrôle) ; panne : null (contrôle non fait), sous un point de reprise. */
   async function lireBonsAilleurs(cx, cat, factureId) {
     if (!cat?.relations?.get?.(VUE_BONS_DEJA)) return undefined;
     await cx.interroger('savepoint bons_deja');

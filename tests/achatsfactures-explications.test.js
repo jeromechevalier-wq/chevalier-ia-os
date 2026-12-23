@@ -48,7 +48,7 @@ describe('A1 : les contrôles actifs sont cohérents partout', () => {
     // Pour « totaux » et « lignes », la facture montre une phrase (le résultat) et garde le même nom court.
     expect(calcules.map((c) => c.nom ?? c.titre)).toEqual(ACTIFS.map((a) => a.titre))
   })
-  test('A1c : 10 contrôles actifs (« Bons de livraison », 178 ; « Doublon probable (même contenu) », 13/12/2026 ; « Numéro et date », Contrôles 1 ; « Agence du fournisseur », B1a), dont UN seul contrôle de l’IBAN (12/12/2026) ; plus de contrôle d’adresse d’envoi (PR A d’Achats, A.2)', () => {
+  test('A1c : 10 contrôles actifs (« Bons de livraison », 179 ; « Doublon probable (même contenu) », 13/12/2026 ; « Numéro et date », Contrôles 1 ; « Agence du fournisseur », B1a), dont UN seul contrôle de l’IBAN (12/12/2026) ; plus de contrôle d’adresse d’envoi (PR A d’Achats, A.2)', () => {
     expect(ACTIFS).toHaveLength(10)
     expect(ACTIFS.map((a) => a.id)).toContain('bons_deja_factures')
     expect(ACTIFS.map((a) => a.id)).toContain('agence')

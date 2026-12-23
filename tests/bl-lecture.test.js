@@ -62,7 +62,7 @@ function fausseBase({ bls, horloge, occupes = new Set(), panne = null, refuserLu
       return { rows: [{ n: vus.size, deja: vus.has(p[0]) }] };
     }
     if (s.startsWith('insert into public.achats_bl_lectures ')) {
-      if (/type_bon/.test(s) && sansType) throw Object.assign(new Error('colonne inconnue'), { code: '42703' }); // base sans 178
+      if (/type_bon/.test(s) && sansType) throw Object.assign(new Error('colonne inconnue'), { code: '42703' }); // base sans 179
       if (etat.lectures.some((l) => l.bl === p[0] && l.essai === p[7])) throw unique();
       // Comme la contrainte achats_bl_lectures_etat_coherent : « lu » exige un numéro qui a une clé.
       if (p[5] === 'lu' && !cleSimple(p[1])) throw Object.assign(new Error('incohérent'), { code: '23514' });
@@ -355,7 +355,7 @@ describe('Rapprochement des BL, PR A : la lecture du numéro', () => {
     }
   });
 
-  test('LC2 le type du scan (178) : écrit quand il est lu ; hors liste ou absent, rien ; base sans 178, la lecture est écrite sans type, un seul appel payé', async () => {
+  test('LC2 le type du scan (179) : écrit quand il est lu ; hors liste ou absent, rien ; base sans 179, la lecture est écrite sans type, un seul appel payé', async () => {
     const reponse = (type) => ({ lisible: true, bons: [{ numero: '10000001-002' }], numero_sur: true, type });
     for (const [type, attendu] of [['retour', 'retour'], ['livraison', 'livraison'], ['autre', undefined], [null, undefined], [undefined, undefined]]) {
       const { service, base } = monter({ reponses: [reponse(type)] });
@@ -365,7 +365,7 @@ describe('Rapprochement des BL, PR A : la lecture du numéro', () => {
     const { service, base, ia } = monter({ reponses: [reponse('retour')], sansType: true });
     assert.equal((await service.routine()).lus, 1);
     assert.deepEqual([base.etat.lectures.length, base.etat.lectures[0].etat, base.etat.lectures[0].type_bon, ia.appels.length], [1, 'lu', undefined, 1]);
-    assert.ok(lire('outils/base/tests/178_bons_deja_factures.sql').includes(`$q$${requetes.SQL_LECTURE_TYPE}$q$`), 'le test SQL 178 joue cette requête mot pour mot');
+    assert.ok(lire('outils/base/tests/179_bons_deja_factures.sql').includes(`$q$${requetes.SQL_LECTURE_TYPE}$q$`), 'le test SQL 179 joue cette requête mot pour mot');
   });
 
   test('LA10 la lecture des BL est à part : sa propre routine planifiée, jamais appelée par le pont du Courrier ni par l\'écran ; l\'installation ne lit que les BL d\'après 139 ou demandés en reprise', () => {

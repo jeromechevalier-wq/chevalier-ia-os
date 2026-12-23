@@ -91,7 +91,7 @@ export const SQL_DU_JOUR = 'with debut as (select date_trunc(\'day\', clock_time
   + 'where w.le >= debut.t and w.geste in (\'commencee\', \'reprise\')';
 export const SQL_LECTURE = 'insert into public.achats_bl_lectures (bl_recu_id, origine, geste, numero, fournisseur, siren, date_bon, etat, raison, essai, modele, lecture_ref) '
   + 'values ($1, \'ia\', \'lecture\', $2, $3, $4, $5::date, $6, $7, $8, $9, $10)';
-// La même, avec le type du scan (migration 178) : jouée seulement quand un type a été lu ; base sans 178 (colonne ou droit absent) : SQL_LECTURE.
+// La même, avec le type du scan (migration 179) : jouée seulement quand un type a été lu ; base sans 179 (colonne ou droit absent) : SQL_LECTURE.
 export const SQL_LECTURE_TYPE = 'insert into public.achats_bl_lectures (bl_recu_id, origine, geste, numero, fournisseur, siren, date_bon, etat, raison, essai, modele, lecture_ref, type_bon) '
   + 'values ($1, \'ia\', \'lecture\', $2, $3, $4, $5::date, $6, $7, $8, $9, $10, $11)';
 const SANS_TYPE = new Set(['42703', '42501']);

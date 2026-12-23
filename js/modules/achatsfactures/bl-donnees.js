@@ -5,7 +5,7 @@ import { vueAbsente } from '../achatscommun/periode-base.js';
 export const VUE_COMPTE_BL = 'v_bl_facture';
 export const VUE_RAPPROCHEMENT = 'v_bl_rapprochement';
 export const VUE_BL_RECUS = 'v_bl_recus';
-/** 178 : le type de chaque BL scanné ({ bl_recu_id, type_bon: 'livraison' | 'retour' | null }). */
+/** 179 : le type de chaque BL scanné ({ bl_recu_id, type_bon: 'livraison' | 'retour' | null }). */
 export const VUE_TYPES_BL = 'v_bl_types';
 const PAQUET_TYPES = 80;
 export const COLONNES_COMPTE_BL = ['facture_id', 'cites', 'recus', 'raison', 'raison_texte'];
@@ -22,7 +22,7 @@ export function creerDonneesBl({ client, actions }) {
     if (r.tronque) throw new Error(r.message || 'lecture coupée');
     return r.lignes ?? [];
   }
-  /** Ajoute `type_bl` à chaque rangée. Base sans 178, ou lecture en échec : type inconnu (null), jamais une erreur : la règle prudente du lot 1 s'applique. */
+  /** Ajoute `type_bl` à chaque rangée. Base sans 179, ou lecture en échec : type inconnu (null), jamais une erreur : la règle prudente du lot 1 s'applique. */
   async function avecTypes(rangees) {
     const ids = [...new Set(rangees.map((r) => r.bl_recu_id).filter(Boolean))];
     if (!ids.length) return rangees;

@@ -372,13 +372,13 @@ create temp table photo_157 as select pg_temp.photo157() as avant, pg_temp.voisi
 select pg_temp.entrer(null, 'migration');
 \ir ../migrations/157_bl_liens.sql
 \ir ../migrations/157_bl_liens.sql
-\ir ../migrations/178_bons_deja_factures.sql   -- 178 redéfinit une fonction et deux vues de 157 : après un rejeu de 157, rejouer 178
+\ir ../migrations/179_bons_deja_factures.sql   -- 179 redéfinit une fonction et deux vues de 157 : après un rejeu de 157, rejouer 179
 select pg_temp.devant('espace-a');
 do $$ begin
   perform pg_temp.egal(pg_temp.photo157(), (select avant from photo_157), 'LB20 : rejouée deux fois, aucune différence');
 end $$;
 select pg_temp.entrer(null, 'migration');
-\ir ../scripts/178-revenir.sql
+\ir ../scripts/179-revenir.sql
 \ir ../scripts/157-revenir.sql
 \ir ../scripts/157-revenir.sql
 select pg_temp.devant('espace-a');
@@ -391,7 +391,7 @@ do $$ begin
 end $$;
 select pg_temp.entrer(null, 'migration');
 \ir ../migrations/157_bl_liens.sql
-\ir ../migrations/178_bons_deja_factures.sql
+\ir ../migrations/179_bons_deja_factures.sql
 select pg_temp.devant('espace-a');
 do $$ begin
   perform pg_temp.egal(pg_temp.photo157(), (select avant from photo_157), 'LB20 : 157 rejouée après le retour : tout est revenu');
@@ -409,7 +409,7 @@ select pg_temp.entrer(null, 'migration');
 do $$ begin perform pg_temp.egal(has_column_privilege('porte', 'public.achats_bl_lectures', 'numero', 'INSERT'), false, 'LB20 : 139 seule'); end $$;
 select pg_temp.entrer(null, 'migration');
 \ir ../migrations/157_bl_liens.sql
-\ir ../migrations/178_bons_deja_factures.sql
+\ir ../migrations/179_bons_deja_factures.sql
 select pg_temp.devant('espace-a');
 do $$ begin
   perform pg_temp.egal(has_column_privilege('porte', 'public.achats_bl_lectures', 'numero', 'INSERT'), true, 'LB20 : 139 puis 157');

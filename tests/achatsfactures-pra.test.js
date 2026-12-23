@@ -72,7 +72,7 @@ describe('A.2 plus d’alerte « Adresse d’envoi », compte des contrôles coh
     assert.equal(c.length, 7);
     assert.ok(alertesAffichees(c).every((a) => !/e-mail|adresse d/i.test(a.message)));
   });
-  test('A.2 la liste « Nos contrôles anti-arnaque », les explications et la pastille comptent 10 contrôles (dont « Bons de livraison », 178, « même contenu », 13/12/2026, « Numéro et date », Contrôles 1, et « Agence du fournisseur », B1a)', () => {
+  test('A.2 la liste « Nos contrôles anti-arnaque », les explications et la pastille comptent 10 contrôles (dont « Bons de livraison », 179, « même contenu », 13/12/2026, « Numéro et date », Contrôles 1, et « Agence du fournisseur », B1a)', () => {
     assert.equal(ACTIFS.length, 10);
     assert.ok(!ACTIFS.some((a) => a.id === 'adresse-envoi'));
     assert.equal(Object.keys(EXPLICATIONS).length, 10);

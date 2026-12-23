@@ -61,7 +61,7 @@ const bouton = (action, texte, onclick, { enCours = false, nomIcone = null, titr
 const message = (texte) => (texte ? h('p', { class: 'erreur controle-iban-erreur', role: 'alert', dataset: { role: 'acquittement-erreur' } }, texte) : null);
 
 /** Le champ « Raison (facultative) » : 100 caractères au plus (la case refuse le 101e, la base aussi), Entrée enregistre, Échap ferme. `surTexte` garde la frappe d'un redessin à l'autre.
- *  `obligatoire` (178, bon déjà facturé) : « Pourquoi est-ce normal ? », demandé AVANT d'acquitter, avec « Acquitter » et « Annuler ». */
+ *  `obligatoire` (179, bon déjà facturé) : « Pourquoi est-ce normal ? », demandé AVANT d'acquitter, avec « Acquitter » et « Annuler ». */
 function champRaison({ texte, enCours, erreur, obligatoire = false }, { surTexte, enregistrer, fermer }) {
   const nom = obligatoire ? T.pourquoi : T.raison;
   const compteur = h('span', { class: 'aide', dataset: { role: 'raison-compteur' } }, '');

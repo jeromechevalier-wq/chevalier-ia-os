@@ -315,7 +315,7 @@ function tablesPlan() {
     v_factures_doublons_possibles: [{ facture_id: 'fb', autre_facture_id: 'vb' }],
     v_contestations: [{ contestation_id: 'k1', ligne_id: 'l3', facture_id: 'fb' }],
     v_factures_points_acquittes: [{ id: 'pa1', facture_id: 'fa', controle: 'lignes', etat_constate: 'alerte', constat: 'Essai' }], // 142 (Acquitter 2)
-    v_bons_deja_factures: [{ facture_id: 'fa', bon_numero: '1001', bl_recu_id: 'bl1', autre_facture_id: 'fb', autre_facture_numero: 'FB-1' }], // 178
+    v_bons_deja_factures: [{ facture_id: 'fa', bon_numero: '1001', bl_recu_id: 'bl1', autre_facture_id: 'fb', autre_facture_numero: 'FB-1' }], // 179
   };
 }
 function clientPlan(tables) {

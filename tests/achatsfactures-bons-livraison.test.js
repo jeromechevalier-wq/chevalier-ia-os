@@ -98,7 +98,7 @@ describe('Bons de livraison, lot 2 : « facturé deux fois ? » dans les Contrô
   const bon = (n, autre = 'f2', numero = 'F-2') => ({ facture_id: 'f1', bon_numero: n, bl_recu_id: `bl-${n}`, autre_facture_id: autre, autre_facture_numero: numero });
   const points = (bonsAilleurs, plus = {}) => controlerFacture(F, [], [], IDENT, { bonsAilleurs, ...plus });
   const point = (...a) => points(...a).find((c) => c.id === 'bons_deja_factures');
-  test('BL2-C1 un bon aussi sur une autre facture : orange, la phrase le dit ; aucun bon, ou base sans 178 : pas de ligne ; lecture en panne : contrôle non fait', () => {
+  test('BL2-C1 un bon aussi sur une autre facture : orange, la phrase le dit ; aucun bon, ou base sans 179 : pas de ligne ; lecture en panne : contrôle non fait', () => {
     const c = point([bon('1001')]);
     assert.deepEqual([c.etat, c.titre, c.phrase, c.autreFactureId], ['alerte', 'Bons de livraison', '1 bon déjà sur une autre facture, facturé deux fois ? BL 1001, aussi sur la facture F-2', 'f2']);
     assert.equal(point([]), undefined);
@@ -149,7 +149,7 @@ describe('Bons de livraison, lot 2 : le type du scan', () => {
     assert.equal(rangerBons([{ ...r, raison: 'numero_change' }], BONS('BL'), [], { explique: true }).regarder.length, 1);
     assert.equal(rangerBons([{ ...r, sens: 'propose' }], BONS('BL'), [], { explique: true }).regarder.length, 1);
   });
-  test('BL2-T3 le type est lu à part, par paquets de 80 ; base sans 178 ou en panne : les bons s’affichent, type inconnu', async () => {
+  test('BL2-T3 le type est lu à part, par paquets de 80 ; base sans 179 ou en panne : les bons s’affichent, type inconnu', async () => {
     const rangees = Array.from({ length: 81 }, (_, i) => R(String(i), 'propose'));
     const lots = [];
     const donnees = (types) => creerDonneesBl({ client: { lire: async (t, o) => (t === 'v_bl_types' ? types(o) : { lignes: t === 'v_bl_rapprochement' ? rangees : [] }) }, actions: null });

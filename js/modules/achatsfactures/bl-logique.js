@@ -45,7 +45,7 @@ const entier = (v) => { const n = Number(v); return v !== null && v !== undefine
 export const dateDuBl = (v) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(v ?? '')); return m ? `${m[3]}/${m[2]}/${m[1]}` : null; };
 
 /**
- * Livraison ou retour (178) : ce que la facture cite (`retour`, `inconnu`) face au type lu sur le scan. Rend la phrase à montrer, ou null : une livraison citée, et un scan qui n'est pas un retour.
+ * Livraison ou retour (179) : ce que la facture cite (`retour`, `inconnu`) face au type lu sur le scan. Rend la phrase à montrer, ou null : une livraison citée, et un scan qui n'est pas un retour.
  * Un retour cité est toujours à regarder, même si le scan est bien un bon de retour.
  */
 export function aVerifierType({ retour = false, inconnu = false }, typeBl) {

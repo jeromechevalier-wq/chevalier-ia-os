@@ -242,7 +242,7 @@ export function creerDonneesExaminer({ client, actions }) {
   const lireIbansReconnusAvecEtat = (cle) => lireIbansReconnusEtat(valeur(client), cle);
 
   /** Acquitter 2 : les points acquittés de cette facture : { liste, lisible } ; `lisible` faux (base Supabase, 142 pas installée, panne) : aucun bouton « Acquitter », les points restent allumés. */
-  const lireBonsDejaFactures = (id) => lireBonsAilleurs(valeur(client), id); // 178
+  const lireBonsDejaFactures = (id) => lireBonsAilleurs(valeur(client), id); // 179
   const lirePointsAcquittes = async (id) => { const l = await lirePointsAcquittesEspace(valeur(client), id); return { liste: l ?? [], lisible: l !== null }; };
 
   /** A41 : les fournisseurs d'essai ({ ids, sirens }), ou null (aucun connu : contrôle SIRET normal). */
