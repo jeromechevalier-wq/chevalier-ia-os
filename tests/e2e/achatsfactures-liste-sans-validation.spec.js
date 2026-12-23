@@ -45,6 +45,7 @@ async function capturer(page, nom) {
   const dossier = process.env.CAPTURES_B2;
   if (!dossier) return;
   for (const theme of ['clair', 'sombre']) {
+    await page.evaluate((x) => { document.documentElement.dataset.theme = x; }, theme);
     await page.emulateMedia({ colorScheme: theme === 'sombre' ? 'dark' : 'light' });
     await page.waitForTimeout(500);
     await page.screenshot({ path: `${dossier}/${nom}-${theme}.png`, animations: 'disabled' });
@@ -76,7 +77,7 @@ test('FS-24 allumé : la fenêtre « Filtres » dit « État » (3 cases) et « 
   await expect(etat.locator('legend')).toHaveText('État');
   await expect(etat.locator('label.case')).toHaveText(['Contrôles à passer', 'Contrôles passés', 'Rejetée']);
   await expect(boite.getByText('Contrôles passés le', { exact: true })).toBeVisible();
-  await expect(boite.locator('[data-filtre="controles"]')).toContainText('Contrôles');
+  await expect(boite.locator('[data-groupe="controles"]')).toContainText('Contrôles');
   expect(await boite.textContent()).not.toMatch(MOTS_INTERDITS);
   await etat.scrollIntoViewIfNeeded();
   await capturer(page, 'FS-24-filtres-allumes');
