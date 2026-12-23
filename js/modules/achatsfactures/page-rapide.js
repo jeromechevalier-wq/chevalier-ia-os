@@ -342,6 +342,8 @@ export function creerPageRapide(factureId, { clientBase, sousOuvert = () => true
       const l = await chargerFacture(c, factureId, { continuer: sousOuvert });
       if (l && vivant && epoque === epoqueEcritures && generationDepart === generationArret && !tailleReserve(k)) deposer(k, l);
     },
+    /** Des réponses attendent dans la réserve de cette facture : ses lectures ne coûtent aucun réseau. */
+    servie() { const k = cle(); return Boolean(k && tailleReserve(k)); },
     /** Relecture de la facture après une écriture (boucle `ecrit`) : la réserve de ce chargement est jetée avant la 2e lecture. */
     jeter() { const k = cle(); if (k) jeterReserve(k); },
     /** La page est affichée : ses lectures deviennent l'instantané (et celles qui arrivent encore, contrôle du prix, historique, étape Chantiers, s'y ajoutent). */

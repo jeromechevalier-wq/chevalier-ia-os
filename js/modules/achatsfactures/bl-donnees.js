@@ -13,25 +13,34 @@ export const COLONNES_RAPPROCHEMENT = ['sens', 'facture_id', 'bon_numero', 'bl_r
   'alerte', 'alerte_texte', 'autre_facture_id', 'autre_facture_numero'];
 export const COLONNES_BL_RECU = ['bl_recu_id', 'nom_fichier', 'type_mime', 'fichier_path', 'numero', 'fournisseur', 'date_bon', 'raison_texte', 'ordre_vu'];
 
+/** 179 : les lectures du type des BL de ces rangées (80 BL par lecture) ; aucune s'il n'y a pas de BL. Les mêmes pour la page et pour son plan de lectures (lectures-page.js). */
+export function lecturesTypes(rangees) {
+  const ids = [...new Set(rangees.map((r) => r.bl_recu_id).filter(Boolean))];
+  const lots = [];
+  for (let i = 0; i < ids.length; i += PAQUET_TYPES) lots.push({ colonnes: ['bl_recu_id', 'type_bon'], filtres: [['bl_recu_id', 'in', ids.slice(i, i + PAQUET_TYPES)]], tri: ['bl_recu_id'] });
+  return lots;
+}
+
 const valeur = (x) => (typeof x === 'function' ? x() : x);
 
-/** @param {{ client: object | (() => object), actions: object | (() => object) }} dep */
-export function creerDonneesBl({ client, actions }) {
-  async function lireTout(vue, options) {
-    const r = await valeur(client).lire(vue, options);
+/**
+ * `clientPage` : le client de la page de la facture (page-rapide.js : appel unique, retour immédiat), pour les bons de CETTE facture seulement ; absent : `client`. Les lectures faites au clic
+ * (« Chercher… », « Voir le BL ») passent toujours par `client` : jamais une réponse gardée.
+ * @param {{ client: object | (() => object), clientPage?: object | (() => object), actions: object | (() => object) }} dep
+ */
+export function creerDonneesBl({ client, clientPage = client, actions }) {
+  async function lireTout(vue, options, source = client) {
+    const r = await valeur(source).lire(vue, options);
     if (r.tronque) throw new Error(r.message || 'lecture coupée');
     return r.lignes ?? [];
   }
   /** Ajoute `type_bl` à chaque rangée. Base sans 179, ou lecture en échec : type inconnu (null), jamais une erreur : la règle prudente du lot 1 s'applique. */
-  async function avecTypes(rangees) {
-    const ids = [...new Set(rangees.map((r) => r.bl_recu_id).filter(Boolean))];
-    if (!ids.length) return rangees;
+  async function avecTypes(rangees, source = client) {
+    const lots = lecturesTypes(rangees);
+    if (!lots.length) return rangees;
     const types = new Map();
     try {
-      for (let i = 0; i < ids.length; i += PAQUET_TYPES) {
-        const l = await lireTout(VUE_TYPES_BL, { colonnes: ['bl_recu_id', 'type_bon'], filtres: [['bl_recu_id', 'in', ids.slice(i, i + PAQUET_TYPES)]], tri: ['bl_recu_id'] });
-        for (const t of l) types.set(t.bl_recu_id, t.type_bon ?? null);
-      }
+      for (const lot of lots) for (const t of await lireTout(VUE_TYPES_BL, lot, source)) types.set(t.bl_recu_id, t.type_bon ?? null);
     } catch (e) { if (!vueAbsente(e)) console.warn('Facture : type des BL illisible', e?.code ?? e?.message); }
     return rangees.map((r) => (r.bl_recu_id ? { ...r, type_bl: types.get(r.bl_recu_id) ?? null } : r));
   }
@@ -40,10 +49,10 @@ export function creerDonneesBl({ client, actions }) {
     const filtres = [['facture_id', 'eq', factureId]];
     try {
       const [compte, rangees] = await Promise.all([
-        lireTout(VUE_COMPTE_BL, { colonnes: COLONNES_COMPTE_BL, filtres, tri: ['facture_id'] }),
-        lireTout(VUE_RAPPROCHEMENT, { colonnes: COLONNES_RAPPROCHEMENT, filtres, tri: ['bon_numero'] }),
+        lireTout(VUE_COMPTE_BL, { colonnes: COLONNES_COMPTE_BL, filtres, tri: ['facture_id'] }, clientPage),
+        lireTout(VUE_RAPPROCHEMENT, { colonnes: COLONNES_RAPPROCHEMENT, filtres, tri: ['bon_numero'] }, clientPage),
       ]);
-      return { absente: false, compte: compte[0] ?? null, rangees: await avecTypes(rangees) };
+      return { absente: false, compte: compte[0] ?? null, rangees: await avecTypes(rangees, clientPage) };
     } catch (err) {
       if (vueAbsente(err)) return { absente: true, compte: null, rangees: [] };
       throw err;

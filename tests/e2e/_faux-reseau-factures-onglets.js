@@ -282,7 +282,8 @@ export async function poserFauxReseau(page, options = {}) {
       }
       // PERF1 · P5 (relecture Fable) : avec `pageFacture`, les vues lues par la page d'une facture existent (vides) comme dans une base à jour : l'appel unique les rend toutes.
       if (faux.pageFacture !== undefined && ['/rest/v1/v_factures_corrections_etat', '/rest/v1/v_historique_facture', '/rest/v1/v_historique_facture_total', '/rest/v1/v_lignes_prix_reference', '/rest/v1/v_ibans_reconnus',
-        '/rest/v1/v_discussions', '/rest/v1/v_discussions_suivi', '/rest/v1/v_reprise_reouverture', '/rest/v1/v_factures_test', '/rest/v1/v_factures_comptage' /* A4 (vue 145) */].includes(u.pathname)) return liste([]);
+        '/rest/v1/v_discussions', '/rest/v1/v_discussions_suivi', '/rest/v1/v_reprise_reouverture', '/rest/v1/v_factures_test', '/rest/v1/v_factures_comptage' /* A4 (vue 145) */,
+        '/rest/v1/v_bl_facture', '/rest/v1/v_bl_rapprochement' /* 157 */, '/rest/v1/v_agences_lues_factures' /* 177 */, '/rest/v1/v_liens_ia_facture' /* 178 */, '/rest/v1/v_bons_deja_factures', '/rest/v1/v_bl_types' /* 179 */].includes(u.pathname)) return liste([]);
       return rep({ message: 'inconnu' }, 404);
     };
     window.__accesBase = { fetchImpl, jeton: 'jeton-fictif', claims: { role: 'authenticated', espace_base: 'espace-essai' }, ...(pageFacture === undefined ? {} : { pageFacture: true }) };
