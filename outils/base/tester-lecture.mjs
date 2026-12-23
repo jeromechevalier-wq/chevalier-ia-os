@@ -556,6 +556,25 @@ try {
     } finally { espace = 'esp-a'; ia.reponse = null; }
   });
 
+  await verifier('23/12 numéro déjà porté par une autre facture du même fournisseur (vraie base) : un appel court le relit ; la même facture reçue deux fois ne le déclenche pas', async () => {
+    remettre();
+    const lue = (o) => JSON.stringify({ fournisseur: 'Fournisseur Exemple SARL', numero: '77001', date: '2026-11-16', total_ht: 100, total_tva: 20, total_ttc: 120, siret: '12345678200010', lignes: [{ designation: 'Tube (inventé)', total_ht: 100 }], ...o });
+    const lire = async (...reponses) => {
+      const s = nouveauScan({ fichier: Buffer.from(pdf({ texte: 'Facture FA-88002 client 77001 Fournisseur Exemple SARL Total TTC 240,00 EUR (essai)' })) });
+      const suite = [...reponses]; const avant = ia.appels;
+      ia.pendant = () => { ia.reponse = suite.shift() ?? null; };
+      try { await service.routine(); } finally { ia.pendant = null; ia.reponse = null; }
+      return { ...s, appels: ia.appels - avant, numero: admin(`select numero from public.factures_scans where source_nom = 'lecture:courrier' and left(source_ref, 36) = '${s.id}'`) };
+    };
+    const un = await lire(lue());
+    assert.deepEqual([un.appels, un.numero], [1, '77001']);
+    const meme = await lire(lue());
+    assert.deepEqual([meme.appels, meme.numero], [1, '77001']);
+    const autre = await lire(lue({ date: '2026-11-20', total_ht: 200, total_tva: 40, total_ttc: 240, lignes: [{ designation: 'Tube (inventé)', total_ht: 200 }] }), JSON.stringify({ numero: 'FA-88002', numero_client: '77001' }));
+    assert.deepEqual([autre.appels, autre.numero], [2, 'FA-88002']);
+    assert.equal(coutsDe(autre.fiche) >= 2, true);
+  });
+
   await verifier('7b.15 bis : un 401 arrête le passage, un seul essai consommé', async () => {
     remettre(); ia.mode = 'refus401';
     const a = nouveauScan(); const b = nouveauScan();

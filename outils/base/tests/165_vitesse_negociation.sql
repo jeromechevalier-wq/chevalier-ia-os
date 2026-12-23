@@ -72,6 +72,7 @@ select pg_temp.egal(:ouvertes >= 6 and :terminees = 3, true, 'VN-1 (témoin) : d
 -- ------------------------------------------------------------------ VN-1 : avant et après, au caractère près
 reset role;
 create temp table textes as select md5(p.prosrc) as achats from pg_proc p where p.oid = 'public.negociation_achats_article(uuid, uuid)'::regprocedure;
+\ir ../scripts/169-revenir.sql   -- 169 d'abord : elle réécrit une fonction de 163, que ce fichier rejoue et compare
 \ir ../scripts/165-revenir.sql
 create temp table retour165 as select pg_temp.fonctions() as f, pg_temp.vues() as v;
 set role porte;

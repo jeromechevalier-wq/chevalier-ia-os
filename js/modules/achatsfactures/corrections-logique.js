@@ -1,7 +1,7 @@
 // M16 (11/12/2026) : corriger à la main ce qui a été lu sur une facture. LOGIQUE PURE : ni écran ni réseau (tests/achatsfactures-corrections.test.js).
 // La base décide (migrations 074 et 075) : ce fichier range, met en mots et refuse d'avance seulement les erreurs de FORMAT, pour ne rien écrire à moitié.
 // Les contrôles AVERTISSENT, ils ne bloquent jamais : la personne a le dernier mot.
-import { euros, dateFr, dateHeureFr } from './logique.js';
+import { euros, dateFr, dateHeureFr, produitDifferent } from './logique.js';
 import { luhnValide } from './controles.js';
 import { construireCsv } from './export-csv.js';
 
@@ -170,15 +170,9 @@ export const PHRASE_DOUBLON = 'Une facture de ce fournisseur porte déjà ce num
  * Les deux lectures sont donc acceptées (q × p, et q × p moins la remise) : on ne prévient que si AUCUNE ne fait le total. Signes ignorés (retours, avoirs).
  */
 export function ecartDeLigne(l) {
-  if (!l || l.ligne_vide || vide(l.quantite) || vide(l.prix_unitaire_ht) || vide(l.montant_ht)) return null;
-  const [q, p, total] = [Number(l.quantite), Number(l.prix_unitaire_ht), Number(l.montant_ht)];
-  if (![q, p, total].every(Number.isFinite)) return null;
-  const remise = !vide(l.remise_pct) && Number(l.remise_pct) > 0 && Number(l.remise_pct) <= 100 ? Number(l.remise_pct) : 0;
-  const brut = q * p;
-  const net = brut * (1 - remise / 100);
-  const tolerance = Math.max(2, Math.abs(q) * 0.5); // en centimes : max(0,02 €, |quantité| × 0,005 €)
-  const proche = (v) => Math.abs(Math.round(Math.abs(v) * 100) - Math.round(Math.abs(total) * 100)) <= tolerance;
-  if (proche(brut) || (remise && proche(net))) return null;
+  const e = produitDifferent(l);
+  if (!e) return null;
+  const { q, p, total, remise, net } = e;
   const quoi = `${nombreFr(q)} × ${euros(p)}${remise ? ` moins ${nombreFr(remise)} % de remise` : ''}`;
   return { position: l.position ?? null, texte: `Ligne ${l.position ?? '?'} : ${quoi} font ${euros(Math.round(net * 100) / 100)}, mais le total de la ligne est ${euros(total)}.` };
 }
