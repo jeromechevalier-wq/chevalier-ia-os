@@ -590,35 +590,36 @@ export const GROUPES_MENU = geler([
     // le menu montre CES entrées (sous un titre de rubrique) à la place d'une entrée par module. Aucune vue nouvelle : chaque raccourci ouvre un écran existant,
     // avec un filtre allumé par l'adresse (dernier segment : `a-examiner`, `hausses`, `suggestions`) ; les routes et signets d'avant marchent toujours.
     //  module   : l'entrée n'existe que si ce module est actif (une rubrique sans entrée disparaît avec son titre) ;
-    //  chemin   : route ouverte ; absent avec `bientot` (entrée grisée, non cliquable, mention « à venir ») ;
+    //  chemin   : route ouverte ;
     //  prefixe  : l'entrée reste allumée sur tous les écrans du module (une seule par module : l'entrée « de référence ») ;
     //  compteur : { cle, couleur: 'jaune' | 'gris', texte, avant?, apres?, apresUn? } : nombre lu par l'API du module (`lireCompteurMenu(cle)`) ; 0 = coche verte ; inconnu = rien ;
     //             avant / apres : les mots du dessin autour du nombre (« 3 nouvelles »), cachés dans le menu replié ; un module peut aussi les donner
     //             lui-même par son API (`motsCompteurMenu(cle)`, ex. « IA 94 » des Articles : le mot « IA » reste hors du registre, verrou R3 de mcp-module.test.js).
+    // Menu déplié par familles (proposition C validée par Jérôme le 23/12/2026, remplace les quatre rubriques de métiers) : `familles: true` = le titre est un nom de famille (Factures, Prix, Articles),
+    // ses vues sont décalées dessous, toujours visibles ; la dernière rubrique, sans titre, porte les entrées seules. Les trois « Rapprochement … (à venir) » ne sont plus au menu.
+    //  court : le mot montré dans le menu, sous le nom de la famille (« En cours ») ; `libelle` reste le nom complet (nom des onglets de travail) ; info-bulle du menu replié : « Factures · En cours ».
+    familles: true,
     rubriques: [
-      { titre: 'Contrôler ce qu’on paie', entrees: [
-        { module: 'achatsfactures', chemin: 'achatsfactures/liste/a-examiner', vue: 'a-controler', libelle: 'Factures en cours', icone: 'file-text', compteur: { cle: 'achats.factures-a-examiner', couleur: 'jaune', texte: 'en cours' } },
-        { module: 'achatsfactures', libelle: 'Rapprochement BL', icone: 'arrow-right-left', bientot: true },
-        { module: 'achatsfactures', libelle: 'Rapprochement Factures', icone: 'arrow-right-left', bientot: true },
-        { module: 'achatsfactures', libelle: 'Rapprochement Comptes', icone: 'arrow-right-left', bientot: true },
+      { titre: 'Factures', entrees: [
+        { module: 'achatsfactures', chemin: 'achatsfactures/liste/a-examiner', vue: 'a-controler', libelle: 'Factures en cours', court: 'En cours', icone: 'clock', compteur: { cle: 'achats.factures-a-examiner', couleur: 'jaune', texte: 'en cours' } },
+        { module: 'achatsfactures', chemin: 'achatsfactures/liste', vue: 'toutes', libelle: 'Factures', court: 'Toutes', icone: 'file-text', prefixe: 'achatsfactures' },
+        { module: 'achatsfactures', chemin: 'achatsfactures/historique', libelle: 'Historique', icone: 'history' },   // H2 (18/12/2026) : sans `prefixe` (celui du module reste sur « Toutes »)
       ] },
-      { titre: 'Surveiller les prix', entrees: [
+      { titre: 'Prix', entrees: [
         // Plan C8 (dessin validé le 30/11/2026, point 1) : le nombre de hausses à décider (Poids € A, sans décision), compté par la base ; le nombre seul dans le badge (« 20 »).
         { module: 'tableauachats', chemin: 'tableauachats/prix-en-hausse', libelle: 'Prix en hausse', icone: 'arrow-up', compteur: { cle: 'achats.hausses-a-traiter', couleur: 'jaune', texte: 'hausses à décider' } },
         // « Négociations » : la liste des fournisseurs filtrée sur « À décider », « À négocier » et « En négociation » (le module reste `tableauachats` : c'est lui qui compte). Le nombre jaune
-        // = les FOURNISSEURS montrés par ce filtre (même calcul que la liste, achatscommun/statuts-fournisseurs.js). L'ancien écran garde son entrée le temps des essais (sans nombre).
+        // = les FOURNISSEURS montrés par ce filtre (même calcul que la liste, achatscommun/statuts-fournisseurs.js).
         { module: 'tableauachats', chemin: 'achatsfournisseurs/liste/negociations', libelle: 'Négociations', icone: 'handshake', compteur: { cle: 'achats.negociations-fournisseurs', couleur: 'jaune', texte: 'fournisseurs avec une négociation en cours' } },
-        { module: 'achatsarticles', chemin: 'achatsarticles/liste/suggestions', libelle: 'Articles à rapprocher', icone: 'tag', compteur: { cle: 'achats.articles-suggestions', couleur: 'gris' } },
       ] },
-      { titre: 'Références', entrees: [
+      { titre: 'Articles', entrees: [
+        { module: 'achatsarticles', chemin: 'achatsarticles/liste', libelle: 'Articles', court: 'Liste', icone: 'tag', prefixe: 'achatsarticles' },
+        { module: 'achatsarticles', chemin: 'achatsarticles/liste/suggestions', libelle: 'Articles à rapprocher', court: 'À rapprocher', icone: 'link', compteur: { cle: 'achats.articles-suggestions', couleur: 'gris' } },
+      ] },
+      { titre: null, entrees: [
         { module: 'achatsfournisseurs', chemin: 'achatsfournisseurs/liste', libelle: 'Fournisseurs', icone: 'building-2', prefixe: 'achatsfournisseurs' },
         { module: 'achatschantiers', chemin: 'achatschantiers/liste', libelle: 'Chantiers', icone: 'folder-kanban', prefixe: 'achatschantiers' },
-        { module: 'achatsarticles', chemin: 'achatsarticles/liste', libelle: 'Articles', icone: 'tag', prefixe: 'achatsarticles' },
-        { module: 'achatsfactures', chemin: 'achatsfactures/liste', vue: 'toutes', libelle: 'Factures', icone: 'file-text', prefixe: 'achatsfactures' },
-      ] },
-      { titre: 'Pilotage', entrees: [
         { module: 'tableauachats', chemin: 'tableauachats/tableau', libelle: 'Tableau de bord des achats', icone: 'chart-column', prefixe: 'tableauachats' },
-        { module: 'achatsfactures', chemin: 'achatsfactures/historique', libelle: 'Historique', icone: 'history' },   // H2 (18/12/2026) : sans `prefixe` (celui de « Factures » reste sur « Factures »)
       ] },
     ],
     ordreReglages: [],
@@ -875,6 +876,7 @@ export function blocsDuMenu(actifs, { visibles = [], supplements = [] } = {}) {
       const rubriques = groupe.rubriques.map((r) => ({ titre: r.titre, entrees: r.entrees.filter((e) => bloc.modules.includes(e.module)).map((e) => ({ ...e })) })).filter((r) => r.entrees.length);
       bloc.sections = rubriques.map((r) => r.entrees);
       bloc.titres = rubriques.map((r) => r.titre);
+      if (groupe.familles) bloc.familles = true; // noms de familles, vues décalées (Achats)
     }
   }
   return blocs;
