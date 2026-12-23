@@ -31,8 +31,8 @@
 - Écran « Négociations » : « Montant changé » en haut, une phrase par copie ; « · N sans calcul » ; « Annuler » montré plus souvent ; détail achat par achat dans le ⓘ ; phrase au-dessus de « Copier » quand la négociation date d'avant le nouveau calcul.
 
 **Reste à coder ou à faire** :
-1. Bandeau « Au-dessus du prix convenu » sur la page d'une facture (étape 8 des hausses).
-2. Carte « Négociations » de la fiche fournisseur : encore à l'ancien calcul (étape 7), son montant peut différer de l'écran.
+1. Fait (23/12) : bandeau « Au-dessus du prix convenu » sur la page d'une facture (étape 8 des hausses).
+2. Fait (PR 1414, puis 23/12 pour « … € de hausses en négociation ») : carte « Négociations » de la fiche fournisseur (étape 7). Reste de l'étape 7 : la case « Économies obtenues » du tableau de bord.
 3. Remplissage du statut des contrôles (138) : pas fait, il demande la connexion du titulaire. Sans effet à l'écran.
 4. Quelques factures rangées avec le numéro de client à la place de leur numéro : à corriger, puis repasser « Refaire les cadres » sur elles. Quelques doublons probables à valider.
 5. Écran du rapprochement des bons de livraison.

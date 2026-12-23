@@ -214,6 +214,7 @@ Cette fiche reprend, en plus court et vérifiée contre le code, la spec « À n
 - vues nouvelles : `v_discussions`, `v_discussions_resultats`, `v_discussions_suivi` ;
 - portes (`functions/src/base/achats-base.js`, `porte-base.js` ; gestes d'une personne, jamais n8n) : `decider_hausse`, `mettre_a_negocier_ligne`, `noter_contact_decision`, `noter_resultat_decision`, `noter_suivi_decision`, `accepter_prix_ligne` ; la même porte pour l'écran et l'assistant ;
 - outils de l'assistant (`functions/src/mcp/outils/achats.js`) : `lister_negociations_achat` (lecture), `mettre_a_negocier_facture_achat`, `noter_contact_negociation_achat`, `noter_suivi_negociation_achat`, `noter_resultat_negociation_achat`, `decider_hausse_achat`, `accepter_prix_facture_achat`. Les outils de contestation n'existent plus ;
+- prix convenu dépassé (étape 8, 23/12/2026) : bandeau orange sous la ligne de la facture, « Au-dessus du prix convenu de … » ; négociation ouverte : « Avoir demandé : … € HT », lu dans `v_carnets_negociations` (`lireAvoirsDecisions`), la même somme que « … € de hausses en négociation » sur la carte du fournisseur (étape 7) ;
 - écrans : bandeaux de la facture (`js/modules/achatsfactures/bandeau-prix.js`), cartes de Prix et hausses, fiche du fournisseur, fenêtre commune `achatscommun/fenetre-resultat.js`, mots et logique pure dans `achatscommun/a-negocier.js`.
 
 **Décisions durables, avec leur raison.**
