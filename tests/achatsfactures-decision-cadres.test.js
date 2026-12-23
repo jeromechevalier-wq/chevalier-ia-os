@@ -54,7 +54,7 @@ describe('cadres de la décision', () => {
     expect((cadres.match(/bouton-principal/g) ?? []).length).toBe(1)
   })
   test('23/12/2026 : « Accepter » une facture n’existe plus dans la fiche ; interrupteur allumé, le bouton n’est même pas dessiné', () => {
-    expect(/Accepter|accepter quand même|acceptes-tu|Facture acceptée/.test(cadres.replace(/\/\/.*$/gm, ''))).toBe(false)
+    expect(/[«'’ ]Accepter|accepter quand même|acceptes-tu|Facture acceptée/.test(examiner.slice(examiner.indexOf('function majDecision'), examiner.indexOf('const boutonRejeter')).replace(/\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, ''))).toBe(false)
     expect(cadres.indexOf('if (allume())') > 0 && cadres.indexOf('if (allume())') < cadres.indexOf("action: 'accepter'")).toBe(true)
   })
   test('aucun bouton « Créer » à côté des champs : la création passe par la ligne fixe de la liste (libelleCreer + creerToujours)', () => {

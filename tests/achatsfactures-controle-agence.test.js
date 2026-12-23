@@ -212,10 +212,10 @@ describe('AG-8 bis : faire compter une facture, et l’assistant', () => {
     const lue = await lire(sans);
     assert.deepEqual([point(lue).etat, point(lue).manque, point(lue).phrase], ['alerte', true, PHRASE_AGENCE_MANQUANTE]);
     assert.ok(!lue.alertes.some((a) => a.code === 'agence'), 'aucun motif demandé pour ce point');
-    // Les deux appels du serveur passent l'agence (garde contre l'oubli).
+    // Les appels du serveur passent l'agence (garde contre l'oubli).
     const texte = readFileSync(new URL('../functions/src/base/assistant-achats.js', import.meta.url), 'utf8');
     const appels = texte.match(/controlerFacture\([^\n]*\)/g) ?? [];
-    assert.equal(appels.length, 2);
+    assert.equal(appels.length, 1); // valider_facture_achat retiré (23/12/2026) ; l'autre appel (pointsAvantRangement) est sur plusieurs lignes
     for (const a of appels) assert.match(a, /agences: .*agenceChoisie: /);
   });
   test('AG-8 bis le point « Agence » ne demande JAMAIS de motif (un motif ne débloque pas « Accepter », seul le choix de l’agence le fait) mais reste compté', () => {

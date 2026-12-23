@@ -10,7 +10,7 @@ import { controlerFacture, numeroNormalise, cleDoublon, VERSION_REGLE } from '..
 import { creerDonneesExaminer } from '../js/modules/achatsfactures/donnees-examiner.js';
 import { lecturesDoublon } from '../js/modules/achatsfactures/lectures-page.js';
 import { IDENT, listeComplete } from './_donnees-achatsfactures.js';
-import { fausseBase, donneesDeBase, service, EMAIL, id, AG_ACTIVE } from './_achats-essai.js';
+import { fausseBase, donneesDeBase, service, EMAIL, id } from './_achats-essai.js';
 
 // Contrôles 1 (22/12/2026) : la panne dit « Contrôle non fait : recharge la page » sur la ligne ; l'ancienne raison passe dans la bulle ⓘ (`bulle`).
 const ILLISIBLES = 'Non contrôlé : factures précédentes illisibles, réessayer';
@@ -221,7 +221,7 @@ describe('Contrôles 0 : le « Doublon » d’un fournisseur de 500 factures ou 
   });
 });
 
-describe('Contrôles 0 : l’assistant (lire_facture_achat, valider_facture_achat), même résultat que la fiche', () => {
+describe('Contrôles 0 : l’assistant (lire_facture_achat), même résultat que la fiche', () => {
   const F1 = id(1);
   const SIREN_A = '123456789';
   const vieille = (i, o = {}) => ({ id: id(5000 + i), fournisseur: 'Matériaux Essai', fournisseur_siren: SIREN_A, numero: `H-${i}`, numero_normalise: `H-${i}`, date_facture: '2026-01-15',
@@ -259,23 +259,21 @@ describe('Contrôles 0 : l’assistant (lire_facture_achat, valider_facture_acha
     return ass;
   }
 
-  test('CG-6 sans jumelle : vert « Aucun », deux lectures ciblées ; la décision ne déclare plus « illisibles »', async () => {
+  test('CG-6 sans jumelle : vert « Aucun », deux lectures ciblées ; aucune alerte ne dit « illisibles »', async () => {
     const e = base(historiqueBase(600));
     const d = await lireD(e);
     assert.equal(d.etat, 'ok'); assert.equal(d.phrase, 'Aucun');
     assert.equal(cibleesSql(e.b).length, 2);
-    const err = await e.s.validerFacture({ email: EMAIL, factureId: F1, agenceId: AG_ACTIVE }).catch((x) => x);
-    for (const a of err?.alertes ?? []) assert.doesNotMatch(a.message, /illisibles/);
+    for (const a of (await e.s.lireFacture({ email: EMAIL, factureId: F1 })).alertes) assert.doesNotMatch(a.message, /illisibles/);
   });
 
-  test('CG-6a F1 a la clé vide, l’original validé porte la clé « FA-1 » → rouge, déclaré à la décision, assistant = fiche', async () => {
+  test('CG-6a F1 a la clé vide, l’original validé porte la clé « FA-1 » → rouge, dans les alertes, assistant = fiche', async () => {
     const original = vieille(9000, { numero: 'FA-1', numero_normalise: 'FA-1' });
     const d = await pareil([...historiqueBase(600), original], { f1: { numero_normalise: null } });
     assert.equal(d.etat, 'anomalie'); assert.equal(d.phrase, 'N° FA-1 déjà porté par une facture qui compte');
     const e = base([...historiqueBase(600), original], { f1: { numero_normalise: null } });
-    const err = await e.s.validerFacture({ email: EMAIL, factureId: F1, agenceId: AG_ACTIVE }).catch((x) => x);
-    assert.equal(err.code, 'motif_obligatoire');
-    assert.ok(err.alertes.some((a) => a.code === 'doublon' && a.niveau === 'rouge' && /déjà porté par une facture qui compte/.test(a.message)));
+    const { alertes } = await e.s.lireFacture({ email: EMAIL, factureId: F1 });
+    assert.ok(alertes.some((a) => a.code === 'doublon' && a.niveau === 'rouge' && /déjà porté par une facture qui compte/.test(a.message)));
   });
 
   test('CG-6b l’inverse : F1 porte la clé, une facture validée à clé vide affiche « FA 1 » → rouge, assistant = fiche', async () => {

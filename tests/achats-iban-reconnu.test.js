@@ -268,8 +268,8 @@ function lecteurDe({ vue = true, reconnus = [], statut = 'acceptee', test = fals
   return lire;
 }
 
-describe('A22.10 les cinq appels de controlerFacture et ecran.js passent l’option (garde contre l’oubli d’un écran)', () => {
-  test('A22.10 examiner.js, pastilles.js (2 appels), assistant-achats.js (2 appels), ecran.js', () => {
+describe('A22.10 les appels de controlerFacture et ecran.js passent l’option (garde contre l’oubli d’un écran)', () => {
+  test('A22.10 examiner.js, pastilles.js (2 appels), assistant-achats.js, ecran.js', () => {
     const examiner = lire('js/modules/achatsfactures/examiner.js');
     assert.match(examiner, /controlerFacture\([^\n]*ibansReconnus: d\.ibansReconnus/);
     const pastilles = lire('js/modules/achatsfactures/pastilles.js');
@@ -278,7 +278,8 @@ describe('A22.10 les cinq appels de controlerFacture et ecran.js passent l’opt
     assert.equal((pastilles.match(/controlerFacture\(f, memes, [^\n]*, options\)/g) ?? []).length, 2, 'les deux appels reçoivent `options`');
     const assistant = lire('functions/src/base/assistant-achats.js');
     const appels = assistant.match(/controlerFacture\([^\n]*\)/g) ?? [];
-    assert.equal(appels.length, 2);
+    assert.equal(appels.length, 1); // valider_facture_achat retiré (23/12/2026) ; l'autre appel (pointsAvantRangement) est sur plusieurs lignes
+    assert.equal((assistant.match(/controlerFacture\(/g) ?? []).length, (assistant.match(/ibansReconnus: (lu\.)?ctx\.ibansReconnus/g) ?? []).length);
     for (const a of appels) assert.match(a, /ibansReconnus: ctx\.ibansReconnus/);
     const ecran = lire('js/modules/achatsfactures/ecran.js');
     assert.match(ecran, /calculerPastilles\([^\n]*, reconnus, lue\.agences \?\? null, agenceRetenue, indexerPointsAcquittes\(/);
