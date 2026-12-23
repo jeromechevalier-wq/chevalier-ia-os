@@ -3,8 +3,10 @@
 //  S3 le tri (plus grand d'abord, absent en dernier dans les deux sens) ; S4 les textes ; S5 le fichier exporté ; S6 la lecture de toutes les cartes (plafond de pages, panne).
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { calculerSurcouts, valeurTriSurcout, texteMontantSurcout, celluleExportSurcout, BULLES_SURCOUT } from '../js/modules/achatsarticles/surcout-liste.js';
-import { trierArticles, lignesAssociations, triApresClicColonneArticle, CRITERES_TRI_ARTICLES } from '../js/modules/achatsarticles/logique.js';
+import { calculerSurcouts, texteMontantSurcout, celluleExportSurcout, BULLES_SURCOUT } from '../js/modules/achatsarticles/surcout-liste.js';
+import { construireArbre } from '../js/modules/achatsarticles/arbre.js';
+import { criteresDeTri, triApresClic, trierAvecNegociation } from '../js/modules/achatsarticles/vue-negociations.js';
+import { ANNEE_COUT, anneesDesCouts, coutArticle, coutGroupe, entetesCout, idCout, valeurCout } from '../js/modules/achatscommun/cout-hausses-liste.js';
 import { articlesCsv } from '../js/modules/achatsarticles/export.js';
 import { lireTousSurcoutsArticles } from '../js/modules/achatsarticles/donnees.js';
 
@@ -86,39 +88,41 @@ describe('S2. la case d’un groupe : le total de la fenêtre et de la fiche', (
   });
 });
 
+// Étape 6 de la machine à calculer les hausses (23/12/2026) : la LISTE trie et exporte « Coût de la hausse depuis le 01/01/.. » à la place du surcoût. Les mêmes montants qu'en S1 et S2, lus dans les carnets.
+const LUS = { lecture: 'ok', lignes: [['a1', '120', '12', '1000'], ['a2', '0', '0', '100'], ['c2', '100', '10', '1000'], ['b1', '-5', '-5', '100'], ['c3', null, null, null]]
+  .map(([article_fournisseur_id, total_euros, pourcentage, depense_ht]) => ({ article_fournisseur_id, date_depart: `${ANNEE_COUT}-01-01`, etat: total_euros === null ? 'aucun_achat' : 'calcule', total_euros, pourcentage, depense_ht, nb_hors_unite: 0 })) };
+const TRI = idCout(ANNEE_COUT);
 describe('S3. le tri', () => {
-  const val = (a) => valeurTriSurcout(C.article(a));
+  const val = (a, annee) => valeurCout(coutArticle(LUS, a.article.id, annee));
   const ids = (l) => l.map((a) => a.article.id);
   const sous = ['a1', 'a2', 'c2', 'c3', 'g1'].map(x);
-  test('S3a. le critère existe, le premier clic va du plus grand au plus petit, le second inverse', () => {
-    assert.equal(CRITERES_TRI_ARTICLES.find((c) => c.id === 'surcout')?.sens, 'desc');
-    const t1 = triApresClicColonneArticle({ critere: 'designation', sens: 'asc' }, 'surcout');
-    assert.deepEqual(t1, { critere: 'surcout', sens: 'desc' });
-    assert.deepEqual(triApresClicColonneArticle(t1, 'surcout'), { critere: 'surcout', sens: 'asc' });
+  test('S3a. le critère existe, le premier clic va du plus grand au plus petit, le second inverse ; les anciens tris ne sont plus proposés', () => {
+    assert.equal(criteresDeTri().find((c) => c.id === TRI)?.sens, 'desc');
+    const t1 = triApresClic({ critere: 'designation', sens: 'asc' }, TRI);
+    assert.deepEqual(t1, { critere: TRI, sens: 'desc' });
+    assert.deepEqual(triApresClic(t1, TRI), { critere: TRI, sens: 'asc' });
+    for (const id of ['surcout', 'hausse']) assert.ok(!criteresDeTri().some((c) => c.id === id), id);
   });
   test('S3b. du plus grand au plus petit : 120, 100, 0, puis les articles sans chiffre en dernier', () => {
-    const r = ids(trierArticles(sous, { critere: 'surcout', sens: 'desc' }, val));
+    const r = ids(trierAvecNegociation(sous, { critere: TRI, sens: 'desc' }, undefined, val));
     assert.deepEqual(r.slice(0, 3), ['a1', 'c2', 'a2']);
     assert.deepEqual(r.slice(3).sort(), ['c3', 'g1']);
   });
   test('S3c. dans l’autre sens, les valeurs absentes restent en dernier', () => {
-    const r = ids(trierArticles(sous, { critere: 'surcout', sens: 'asc' }, val));
+    const r = ids(trierAvecNegociation(sous, { critere: TRI, sens: 'asc' }, undefined, val));
     assert.deepEqual(r.slice(0, 3), ['a2', 'c2', 'a1']);
     assert.deepEqual(r.slice(3).sort(), ['c3', 'g1']);
   });
-  test('S3d. surcoût pas lu (toutes les valeurs absentes) : rien ne casse, tous les articles restent', () => {
-    const vide = calculerSurcouts(LISTE, undefined, 12);
-    assert.equal(trierArticles(sous, { critere: 'surcout', sens: 'desc' }, (a) => valeurTriSurcout(vide.article(a))).length, 5);
+  test('S3d. coût pas lu (toutes les valeurs absentes) : rien ne casse, tous les articles restent', () => {
+    assert.equal(trierAvecNegociation(sous, { critere: TRI, sens: 'desc' }, undefined, (a, annee) => valeurCout(coutArticle(undefined, a.article.id, annee))).length, 5);
   });
-  test('S3e. les lignes « groupe » : triées par le total (partiel compris), les groupes sans chiffre en dernier dans les deux sens', () => {
-    const crit = { article: '', prixDe: '', prixA: '', acheteDe: '', acheteA: '', fournisseurs: [], etats: [], tailles: [], poids: [] };
-    const v = (l) => valeurTriSurcout(C.groupe(l));
-    const noms = (tri) => lignesAssociations(LISTE, crit, tri, v).map((l) => l.referenceId);
-    const desc = noms({ critere: 'surcout', sens: 'desc' });
-    assert.deepEqual(desc.slice(0, 3), ['R1', 'R3', 'R2']); // 120, 100 (partiel), 0
-    const asc = noms({ critere: 'surcout', sens: 'asc' });
+  test('S3e. les lignes « groupe » : triées par la somme de leurs articles, les groupes sans chiffre en dernier dans les deux sens', () => {
+    const groupe = (g, annee) => valeurCout(coutGroupe(LUS, g.articles.map((a) => a.article.id), annee));
+    const noms = (sens) => construireArbre({ liste: LISTE, passants: LISTE, tri: { critere: TRI, sens }, valeurCoutArticle: val, valeurCoutGroupe: groupe }).filter((n) => n.type === 'groupe').map((n) => n.id);
+    const desc = noms('desc'), asc = noms('asc');
+    assert.deepEqual(desc.slice(0, 3), ['R1', 'R3', 'R2']); // 120, 100, -5
     assert.deepEqual(asc.slice(0, 3), ['R2', 'R3', 'R1']);
-    for (const r of [desc, asc]) for (const sans of ['R4', 'R5', 'R6']) assert.ok(r.indexOf(sans) >= 3, `${sans} reste après les articles internes chiffrés`);
+    for (const r of [desc, asc]) for (const sans of ['R4', 'R5']) assert.ok(r.indexOf(sans) >= 3, `${sans} reste après les articles internes chiffrés`);
   });
 });
 
@@ -138,21 +142,22 @@ describe('S4. les textes', () => {
 
 describe('S5. le fichier exporté', () => {
   const liste = [x('a1'), x('c3'), x('c2')];
-  const surcoutDe = (a) => celluleExportSurcout(C.article(a));
-  const lignes = articlesCsv(liste, surcoutDe).split('\r\n');
-  test('S5a. deux colonnes de plus : le chiffre EXACT (au centime) et la remarque quand il manque', () => {
-    assert.ok(lignes[0].endsWith(';Surcoût sur un an;Remarque surcoût'));
-    assert.ok(lignes[1].endsWith(';120;'));
-    assert.ok(lignes[2].includes(';;Pas assez de données'));
-    assert.equal(celluleExportSurcout({ etat: 'montant', montant: 247.456, partiel: false }).valeur, 247.46);
+  const lignes = articlesCsv(liste, { annees: [ANNEE_COUT], coutDe: (a, annee) => coutArticle(LUS, a.article.id, annee) }).split('\r\n');
+  test('S5a. pour chaque date, le montant et le pourcentage ; la remarque quand ils manquent (colonnes vides, jamais 0)', () => {
+    assert.ok(lignes[0].endsWith(`;${entetesCout([ANNEE_COUT]).join(';')};Remarque coût de la hausse`));
+    assert.ok(lignes[1].endsWith(';120;12;'));
+    assert.match(lignes[2], /;;;Coût de la hausse : Aucun achat depuis le 01\/01\/\d\d : rien à compter\.$/);
   });
-  test('S5b. un total partiel garde son chiffre et dit pourquoi dans la remarque', () => {
+  test('S5b. l’ancienne case (fenêtre « Groupe ») : au centime ; un total partiel garde son chiffre et dit pourquoi dans la remarque', () => {
+    assert.equal(celluleExportSurcout({ etat: 'montant', montant: 247.456, partiel: false }).valeur, 247.46);
     const c = celluleExportSurcout(C.groupe(grp('R3')));
     assert.equal(c.valeur, 100);
     assert.ok(c.remarque.includes('Four c3'));
   });
-  test('S5c. sans fonction de surcoût (sauvegarde complète des Réglages) : le fichier d’avant, à l’identique', () => {
-    assert.ok(!articlesCsv(liste).includes('Surcoût'));
+  test('S5c. sans le coût des hausses (sauvegarde complète des Réglages) : le fichier d’avant, à l’identique ; les colonnes « Surcoût » et « Hausse » n’existent plus', () => {
+    assert.ok(!articlesCsv(liste).includes('Coût de la hausse'));
+    assert.doesNotMatch(lignes[0], /Surcoût|Hausse sur un an/);
+    assert.deepEqual(anneesDesCouts(LUS), [ANNEE_COUT, ANNEE_COUT - 1]);
   });
 });
 

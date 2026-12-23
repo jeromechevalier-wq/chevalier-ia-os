@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { readFile } from 'node:fs/promises';
 import { test, expect, connecter, ecrireDocument } from './outils.js';
 import { IBAN, IBAN2 } from '../fixtures/achats/fournisseurs.js';
+import { AN, AVANT, colonneCout, libelleCout } from './_couts-hausses.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/achatsfournisseurs/', import.meta.url));
 async function capturer(page, info, nom) {
@@ -95,8 +96,8 @@ test('TO1 la colonne « Total dépensé » montre la somme HT des factures accep
   expect(espaces(await celluleDe(page, 'f-aciers').innerText())).toBe('1 150,50 €'); // 1 000 + 250,50 - 100 (l'avoir)
   expect(espaces(await celluleDe(page, 'f-beton').innerText())).toBe('60,00 €'); // la facture de 40 € de novembre 2025 a plus de 12 mois : hors fenêtre par défaut
   await expect(page.locator('[data-role="total-lecture"]')).toHaveCount(0);
-  // l'ordre des colonnes : Factures, puis Total dépensé, puis Surcoût sur un an
-  expect(await page.locator('thead th[data-colonne]').evaluateAll((e) => e.map((x) => x.dataset.colonne))).toEqual(['fournisseur', 'iban', 'factures', 'total', 'surcout', 'negociation', 'nouvelles']);
+  // l'ordre des colonnes : Factures, puis Total dépensé, puis Coût de la hausse
+  expect(await page.locator('thead th[data-colonne]').evaluateAll((e) => e.map((x) => x.dataset.colonne))).toEqual(['fournisseur', 'iban', 'factures', 'total', colonneCout(AN), colonneCout(AVANT), 'negociation', 'nouvelles']);
   await capturer(page, info, '1-colonne-total');
 });
 
@@ -203,7 +204,7 @@ test('TO5 « Exporter » grisé pendant la lecture (infobulle : « Le total dép
   const attente = page.waitForEvent('download');
   await bouton.click();
   const contenu = await readFile(await (await attente).path(), 'utf8');
-  expect(contenu).toContain('Dernière facture;Total dépensé HT (€);Surcoût sur un an au dernier prix (€)');
+  expect(contenu).toContain(`Dernière facture;Total dépensé HT (€);${libelleCout(AN)} (€)`);
   expect(contenu).toMatch(/Aciers Exemple;[^\r\n]*;1150,50;/);
   expect(contenu).toMatch(/Chaux Seule;[^\r\n]*;0,00;/);
   expect(contenu).toMatch(/Béton Démo;[^\r\n]*;60,00;[^\r\n]*Total dépensé : factures des 12 derniers mois/); // même période que l'écran

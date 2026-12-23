@@ -13,7 +13,7 @@ import { libelleUniteAchat } from './unite-achat.js';
 export const TEXTES_CARNETS_ECRAN = Object.freeze({
   avoir: TEXTES_CHAMPS.avoir, enjeu: TEXTES_CHAMPS.enjeu, pasDAvoir: TEXTES_CHAMPS.pasDAvoir,
   titreCours: 'En négociation : avoir demandé',
-  titreADecider: (depuis) => `Hausses à décider depuis le ${dateCourte(depuis)}`,
+  titreADecider: 'À décider : coût de la hausse récente', // nom validé le 23/12/2026 ; la date de départ est dans la bulle
   bulleAvoir: 'Ce que tu as payé en plus depuis la date de référence de chaque article : (prix payé − prix de référence) × quantité. Un article sans avoir à demander n’enlève rien aux autres.',
   bulleCout: 'Ce que ces hausses ont coûté depuis le début de l’année : (prix payé − prix en vigueur au 1er janvier) × quantité.',
   enjeuPasInstalle: RAISONS_ENJEU.pas_installe,

@@ -70,10 +70,10 @@ export async function lireEnjeux(articles, client) {
   } catch (e) { return { lecture: echec(e, 'enjeux des hausses'), parArticle: new Map() }; }
 }
 
-/** Les carnets de l'année des articles « à décider » : { lecture, depuis (AAAA-01-01, jour de Paris), parArticle (Map article → ligne de la vue), enjeux (`lireEnjeux`) }. */
-export async function lireCarnetsAnnuels(articles, client, maintenant = new Date()) {
+/** `avecEnjeux: false` (liste des négociations) : seulement les coûts. Les carnets de l'année des articles « à décider » : { lecture, depuis (AAAA-01-01, jour de Paris), parArticle (Map article → ligne de la vue), enjeux (`lireEnjeux`) }. */
+export async function lireCarnetsAnnuels(articles, client, maintenant = new Date(), { avecEnjeux = true } = {}) {
   const depuis = `${jourParis(maintenant.toISOString()).slice(0, 4)}-01-01`;
-  const enjeux = lireEnjeux(articles, client); // en même temps ; ne lève jamais
+  const enjeux = avecEnjeux ? lireEnjeux(articles, client) : null; // en même temps ; ne lève jamais
   try {
     const lignes = await parPaquets(articles, (ids) => client.lire(VUE_CARNETS_ANNUELS, { colonnes: [...COLONNES_ANNUELS_137], filtres: [['article_fournisseur_id', 'in', ids], ['sorte', 'eq', 'annuel'], ['date_depart', 'eq', depuis]], tri: ['article_fournisseur_id'] }));
     return { lecture: 'ok', depuis, parArticle: new Map(lignes.map((l) => [String(l.article_fournisseur_id), l])), enjeux: await enjeux };

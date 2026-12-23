@@ -122,7 +122,9 @@ describe('MCP1-C · lister_articles_achat pilotable', () => {
     // les constantes recopiées sont celles de l'écran (C13)
     for (const c of TRIS_ARTICLES_OUTIL) assert.equal(SENS_NATUREL_ARTICLES[c], CRITERES_TRI_ARTICLES.find((x) => x.id === c).sens, c);
     assert.equal(SANS_FOURNISSEUR_ECRAN, SANS_FOURNISSEUR);
-    assert.deepEqual([...TRIS_ARTICLES_OUTIL, ...TRIS_ECRAN_NON_TENUS].sort(), CRITERES_TRI_ARTICLES.map((c) => c.id).sort(), 'tris tenus + tris refusés = tous les tris de l’écran');
+    // « surcout » : l'écran ne l'a plus (étape 6, 23/12/2026) ; l'assistant le refuse encore avec sa raison, jusqu'à son étape de la machine à calculer les hausses.
+    assert.ok(TRIS_ECRAN_NON_TENUS.includes('surcout'));
+    assert.deepEqual([...TRIS_ARTICLES_OUTIL, ...TRIS_ECRAN_NON_TENUS].filter((t) => t !== 'surcout').sort(), CRITERES_TRI_ARTICLES.map((c) => c.id).sort(), 'tris tenus + tris refusés = tous les tris de l’écran');
     // un jeu plus riche : nom court vide ou avec espaces, accents, ex aequo complet, fournisseur absent : même rangement que l'écran
     const r = jeu();
     r.articles_fournisseur.push(

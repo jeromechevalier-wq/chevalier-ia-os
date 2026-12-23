@@ -3,7 +3,8 @@
 //    un article validé, avec un signe non validé ; elle compte dans les prix ») = une ligne parent, ses articles dessous ; un article interne PROPOSÉ (aucun article validé) est donc aussi un parent ;
 //  - tout le reste (non rapproché, « Sans équivalent », suggestion seule de son article interne) = une ligne simple.
 // Un article VALIDÉ s'affiche avec son prix RAMENÉ à l'unité de l'article interne : le filtre « Prix », le tri et « le moins cher » portent sur ce même prix.
-// Les totaux viennent de regrouperParAssociation / poidsAssociation ; le surcoût reste celui de surcout-liste.js.
+// Les totaux viennent de regrouperParAssociation / poidsAssociation ; le coût des hausses vient de achatscommun/cout-hausses-liste.js.
+import { anneeDeCout, estCout } from '../achatscommun/cout-hausses-liste.js';
 import { correspondSaisie } from '../crm/recherche-texte.js';
 import { CRITERES_ARTICLES_VIDES, filtrerArticles, poidsAssociation, prixRamene, regrouperParAssociation, rangPoids } from './logique.js';
 import { normaliser } from './formats.js';
@@ -64,7 +65,7 @@ export const nomSimple = (x, groupes) => (sansEquivalent(x, groupes) ? x.referen
  * `entier: false` (adresse d'un seul article) : seule la ligne demandée est sous son article interne.
  * Rend [{ type: 'groupe', id, groupe, enfants, horsFiltre } | { type: 'article', id, x, nom }].
  */
-export function construireArbre({ liste, passants, associations = null, entier = true, tri, statuts, valeurSurcoutArticle = () => null, valeurSurcoutGroupe = () => null, valeurAvoirArticle = () => null, valeurHausseArticle = () => null }) {
+export function construireArbre({ liste, passants, associations = null, entier = true, tri, statuts, valeurCoutArticle = () => null, valeurCoutGroupe = () => null, valeurAvoirArticle = () => null, valeurRecentArticle = () => null }) {
   const groupes = groupesDe(liste, { valideSeul: !!associations });
   const retenues = associations ? new Set(associations.map((l) => l.referenceId)) : null;
   const passe = new Set(passants.map((x) => x.article.id));
@@ -80,36 +81,36 @@ export function construireArbre({ liste, passants, associations = null, entier =
     const g = groupes.get(id);
     const membres = entier ? g.articles : g.articles.filter((x) => passe.has(x.article.id));
     const parId = new Map(membres.map((x) => [x.article.id, x]));
-    const tries = trierAvecNegociation(surPrixAffiche(membres), tri, statuts, valeurSurcoutArticle, valeurAvoirArticle, valeurHausseArticle).map((x) => parId.get(x.article.id));
+    const tries = trierAvecNegociation(surPrixAffiche(membres), tri, statuts, valeurCoutArticle, valeurAvoirArticle, valeurRecentArticle).map((x) => parId.get(x.article.id));
     // Les suggestions forment UN bloc sous les articles validés (un seul trait en pointillés au-dessus, dessin du 06/12/2026), chaque sorte dans l'ordre du tri.
     const enfants = [...tries.filter((x) => !estSuggere(x)), ...tries.filter(estSuggere)];
     noeuds.push({ type: 'groupe', id, groupe: g, nom: g.nom, enfants, horsFiltre: new Set(membres.filter((x) => !passe.has(x.article.id)).map((x) => x.article.id)) });
   }
   // « Rapprochés » : la colonne « Rapprochement » trie sur le nombre d'articles, comme avant.
-  return trierNoeuds(noeuds, tri, { statuts, valeurSurcoutArticle, valeurSurcoutGroupe, valeurAvoirArticle, valeurHausseArticle, parTaille: !!associations });
+  return trierNoeuds(noeuds, tri, { statuts, valeurCoutArticle, valeurCoutGroupe, valeurAvoirArticle, valeurRecentArticle, parTaille: !!associations });
 }
 
 /** Les articles que le tableau retient (hors lignes grisées) : ce que l'export écrit. */
 export const idsDansLeFiltre = (noeuds) => new Set(noeuds.flatMap((n) => (n.type === 'article' ? [n.x.article.id] : n.enfants.filter((x) => !n.horsFiltre.has(x.article.id)).map((x) => x.article.id))));
 
 const RANG_ETAT = { valide: 0, a_rapprocher: 1, suggere: 2 };
-function valeurDe(n, critere, { statuts, valeurSurcoutArticle, valeurSurcoutGroupe, valeurAvoirArticle = () => null, valeurHausseArticle = () => null, parTaille }) {
+function valeurDe(n, critere, { statuts, valeurCoutArticle = () => null, valeurCoutGroupe = () => null, valeurAvoirArticle = () => null, valeurRecentArticle = () => null, parTaille }) {
   const g = n.type === 'groupe' ? n.groupe : null;
   const x = n.x;
   const lus = (g ? g.articles : [x]).map((a) => (statuts instanceof Map ? statuts.get(String(a.article.id)) ?? null : null));
+  if (estCout(critere)) return (g ? valeurCoutGroupe : valeurCoutArticle)(g ?? x, anneeDeCout(critere)) ?? null;
   switch (critere) {
     case 'fournisseur': return normaliser(g ? g.fournisseursAffiches[0] ?? '' : x.fournisseurAffiche ?? x.fournisseur);
     case 'prix': return g ? g.prixMin : prixAffiche(x);
     case 'achete': { const v = g ? g.achete : x.poids?.achete; return Number.isFinite(v) ? v : 0; }
     case 'poids': return rangPoids(g ? g.classe : x.poids?.classe);
-    case 'surcout': return g ? valeurSurcoutGroupe(g) : valeurSurcoutArticle(x);
     case 'lignes': return (g ? g.articles : [x]).reduce((t, a) => t + a.stats.nbLignes, 0);
     case 'etat': return parTaille ? (g ? g.nb : 1) : g ? (g.nbValides > 0 ? RANG_ETAT.valide : RANG_ETAT.suggere) : RANG_ETAT[x.etat];
     case 'statut': { const r = lus.filter(Boolean).map((l) => STATUTS_FOURNISSEUR.indexOf(l.statut)); return r.length ? Math.min(...r) : null; }
     case 'nouvelles': { const j = lus.map((l) => l?.inactivite?.jours).filter(Number.isFinite); return j.length ? Math.max(...j) : null; }
     // Comme « Sans nouvelles depuis » : un article interne se classe sur le plus grand de ses articles (aucune somme à l'écran).
-    case 'hausse':
-    case 'avoir': { const m = (g ? g.articles : [x]).map((a) => (critere === 'hausse' ? valeurHausseArticle : valeurAvoirArticle)(a)).filter(Number.isFinite); return m.length ? Math.max(...m) : null; }
+    case 'recent': { const m = (g ? g.articles : [x]).map((a) => valeurRecentArticle(a)).filter(Number.isFinite); return m.length ? Math.max(...m) : null; }
+    case 'avoir': { const m = (g ? g.articles : [x]).map((a) => valeurAvoirArticle(a)).filter(Number.isFinite); return m.length ? Math.max(...m) : null; }
     default: return normaliser(n.nom ?? '');
   }
 }

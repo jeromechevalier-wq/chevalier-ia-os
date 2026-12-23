@@ -29,7 +29,7 @@ for (const largeur of [900, 1000]) {
         return [...th.querySelectorAll('.entete-colonne > *')].some((k) => !k.classList.contains('sr-only') && k.getBoundingClientRect().right > bord + 1);
       }).map((th) => th.dataset.colonne))).toEqual([]);
       // Aucune colonne retirée ; c'est le cadre du tableau qui défile, pas la page.
-      await expect(page.locator('.tableau-articles thead th[data-colonne]')).toHaveCount(7);
+      await expect(page.locator('.tableau-articles thead th[data-colonne]')).toHaveCount(8);
       expect(await page.locator('.tableau-articles').evaluate((t) => getComputedStyle(t.parentElement).overflowX)).toBe('auto');
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1)).toBe(true);
       await ligne.scrollIntoViewIfNeeded();

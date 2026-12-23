@@ -8,12 +8,9 @@ import { creerDonneesFiche, lecturesFiche, COLONNES_FACTURES_FICHE } from '../ac
 import { ibansLusSurLesFactures } from './logique.js';
 import { lireEssais } from '../achatscommun/essai.js';
 import { attendreNomsCourts } from '../achatscommun/noms-courts.js';
-import { lireSurcoutFournisseurs } from '../achatscommun/surcout-fournisseurs-donnees.js';
 import { VUE_FACTURES_FOURNISSEURS } from '../achatscommun/negociation-fournisseur-donnees.js';
 import { lireDetailsHausse } from '../achatscommun/hausse-an.js';
-import { periodeAchats } from '../achatscommun/periode.js';
-import { lireStatutsFournisseurs, lireTout, lireParLots } from '../achatscommun/statuts-fournisseurs.js';
-import { VUE_NEGOCIATIONS, vueAbsente } from '../achatscommun/negociations-donnees.js';
+import { lireStatutsFournisseurs, lireTout } from '../achatscommun/statuts-fournisseurs.js';
 import { VUE_HAUSSES } from '../achatscommun/hausses-etat-lecture.js';
 import { lettresFournisseurs } from '../achatscommun/lettres.js';
 import { fenetrePeriode } from '../achatscommun/courbe-prix.js';
@@ -64,21 +61,6 @@ export async function donneesFiche() {
   return creerDonneesFiche({ client: () => clientBase(), actions: () => actionsBase(), ...lecturesFiche(() => clientBase()) });
 }
 
-/**
- * Idée 33 : le surcoût sur un an de TOUS les fournisseurs (vue v_hausses_surcout_fournisseurs, migration 049) : Map identifiant du fournisseur → ligne brute ; null si la lecture échoue
- * (vue absente, panne, délai dépassé : la colonne dit « pas disponible pour l'instant »). Lue À PART de lireFournisseurs, APRÈS l'affichage de la liste : la vue est lente
- * (elle relit les cartes deux fois) et aucun écran ne l'attend (décision Q65, comme Prix et hausses). Ne lève JAMAIS d'erreur.
- */
-export async function lireSurcouts() {
-  try {
-    await connexionPrete();
-    return await lireSurcoutFournisseurs(clientBase());
-  } catch (e) {
-    console.warn('Fournisseurs : surcoût sur un an indisponible', e?.code ?? e?.message);
-    return null;
-  }
-}
-
 // Colonne « Total dépensé » : les factures ACCEPTÉES de tous les fournisseurs (avoirs en négatif), la MÊME vue que « Dépensé » des autres écrans Achats (Négociations, lettres A, B, C).
 export const COLONNES_FACTURES_DEPENSE = ['facture_id', 'fournisseur_id', 'date_ref', 'montant_ht'];
 
@@ -126,7 +108,7 @@ export async function lirePoidsADecider() {
   }
 }
 
-/** Kanban : les détails de « Hausse sur un an » (achatscommun/hausse-an.js) pour les articles des cartes. `statuts` : la Map de lireStatutsFournisseurs. */
+/** Kanban : les négociations et les contacts (« contacté le ») des articles des cartes (achatscommun/hausse-an.js). `statuts` : la Map de lireStatutsFournisseurs. */
 export const lireDetailsKanban = (statuts) => lireDetailsHausse([...statuts.values()].flatMap((f) => Object.values(f.statuts).flatMap((articles) => articles.map((a) => a.id))));
 
 /**

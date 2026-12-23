@@ -5,6 +5,7 @@ import { test, expect, connecter, ecrireDocument, cocherFiltre } from './outils.
 import { FICHE, DONNEES, T0, installerFausseBase } from './_faux-base-articles.js';
 import { poserFauxPreferences } from './_faux-preferences.js';
 import { premiereLigneVisible } from './_premiere-ligne.js';
+import { AN, colonneCout, coutArticle } from './_couts-hausses.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/achatsarticles-arbre/', import.meta.url));
 const capturer = (page, nom) => page.locator('.page-rapprochements').screenshot({ path: `${DOSSIER}${nom}.png`, animations: 'disabled' });
@@ -17,6 +18,7 @@ const TABLES = () => {
   t.rapprochements_articles.push(lien('a3', 'r3'), lien('a4', 'r3'), lien('a7', 'r4'));
   const carte = (id, ref, prix, moins = null, surcout = null) => ({ article_fournisseur_id: id, periode_mois: 12, article_reference_id: ref, article_moins_cher_id: moins, surcout_an: surcout, prix_dernier: prix });
   t.v_hausses_cartes = [carte('a1', 'r1', 10), carte('a2', 'r1', 12, 'a1', 247), carte('a3', 'r3', 30, 'a4', 40), carte('a4', 'r3', 25)];
+  t.v_carnets_hausses = [coutArticle('a1', AN, 0, 0), coutArticle('a2', AN, 250, 10), coutArticle('a3', AN, 40, 4), coutArticle('a4', AN, 10, 1), coutArticle('a7', AN, null, null)];
   const poids = (id, ht, p) => ({ article_fournisseur_id: id, achete_ht_12_mois: ht, nb_factures_12_mois: ht ? 1 : 0, poids: p });
   t.v_td_articles_poids = [poids('a1', 1000, 'A'), poids('a2', 600, 'A'), poids('a3', 300, 'A'), poids('a4', 200, 'A'), poids('a5', 150, 'A'), poids('a6', 100, 'A'), poids('a7', 5000, 'A')];
   return t;
@@ -56,7 +58,7 @@ test('1 un article interne de 2 = une seule ligne repliée : « 2 fournisseurs �
   await capturer(page, '1-replie');
 });
 
-test('2 le triangle seul déplie et replie, au clavier aussi ; « le moins cher » et le surcoût sur les lignes dépliées', async ({ page }) => {
+test('2 le triangle seul déplie et replie, au clavier aussi ; « le moins cher » et le coût des hausses sur les lignes dépliées', async ({ page }) => {
   await ouvrir(page);
   await expect(triangle(page, 'r1')).toHaveAttribute('aria-expanded', 'false');
   await triangle(page, 'r1').focus();
@@ -65,7 +67,7 @@ test('2 le triangle seul déplie et replie, au clavier aussi ; « le moins cher 
   await expect(triangle(page, 'r1')).toBeFocused();
   await expect(article(page, 'a1').locator('[data-role="moins-cher"]')).toHaveText('le moins cher');
   await expect(article(page, 'a2').locator('[data-role="moins-cher"]')).toHaveCount(0);
-  await expect(article(page, 'a2').locator('[data-role="surcout-montant"]')).toContainText('250');
+  await expect(article(page, 'a2').locator(`td.col-cout[data-annee="${AN}"]`)).toContainText('250');
   await expect(article(page, 'a1').locator('td[data-libelle="Rapprochement"]')).toHaveText('');
   await expect(page.locator('.dialogue-association')).toHaveCount(0);
   await capturer(page, '2-deplie');
@@ -80,7 +82,7 @@ test('3 un article non regroupé a sa ligne sans triangle ; « Sans équivalent 
   await expect(article(page, 'a7').locator('.cellule-nom')).toHaveText('Pointe');
   await expect(article(page, 'a7')).toContainText('Pointe tête plate');
   await expect(article(page, 'a7').locator('.pastille-rapprochement')).toHaveText('Sans équivalent');
-  await expect(article(page, 'a7').locator('td.col-surcout [data-role="info"]')).toHaveAttribute('aria-label', /n’a qu’un article validé/);
+  await expect(article(page, 'a7').locator(`td.col-cout[data-annee="${AN}"] [data-role="info"]`)).toHaveAttribute('aria-label', /Aucun achat depuis le/);
 });
 
 test('4 cocher l’article interne coche tous ses articles ; la barre dit le bon nombre ; case partielle', async ({ page }) => {
@@ -100,9 +102,9 @@ test('4 cocher l’article interne coche tous ses articles ; la barre dit le bon
   await expect(page.locator('.baa-aide')).toContainText('Tu as coché plusieurs articles internes');
 });
 
-test('5 tri par prix, acheté et surcoût : les lignes dépliées restent sous leur article interne, triées entre elles', async ({ page }) => {
+test('5 tri par prix, acheté et coût des hausses : les lignes dépliées restent sous leur article interne, triées entre elles', async ({ page }) => {
   await ouvrir(page);
-  await expect(groupe(page, 'r1').locator('[data-role="surcout-montant"]')).toBeVisible();
+  await expect(groupe(page, 'r1').locator('[data-role="cout-montant"]')).toBeVisible();
   await triangle(page, 'r1').click();
   const sousR1 = async (attendu) => { const o = await ordre(page); const i = o.indexOf('g:r1'); expect(o.slice(i + 1, i + 3)).toEqual(attendu); };
   await entete(page, 'achete').click(); // départ « Poids € » : Acheté décroissant ; un clic = croissant
@@ -111,7 +113,7 @@ test('5 tri par prix, acheté et surcoût : les lignes dépliées restent sous l
   await sousR1(['e:a2', 'e:a1']);
   await entete(page, 'prix').click();
   await sousR1(['e:a1', 'e:a2']);
-  await entete(page, 'surcout').click();
+  await entete(page, colonneCout(AN)).click();
   await sousR1(['e:a2', 'e:a1']);
   expect((await ordre(page))[0]).toBe('g:r1');
 });
@@ -194,13 +196,13 @@ test('I9 adresse d’un seul article : son article interne ouvert avec la seule 
   await capturer(page, 'I9-un-seul-article');
 });
 
-test('cas d’erreur : surcoûts illisibles : le bandeau, « – ⓘ » partout, « le moins cher » reste dit, il vient des prix affichés', async ({ page }) => {
+test('cas d’erreur : coût des hausses illisible : le bandeau, « – ⓘ » partout, « le moins cher » reste dit, il vient des prix affichés', async ({ page }) => {
   test.info().annotations.push({ type: 'erreurs-reseau-attendues', description: 'la base simulée répond une erreur exprès' });
-  await ouvrir(page, { pannes: ['v_hausses_cartes'] });
-  await expect(page.locator('[data-role="surcout-panne"]')).toBeVisible();
+  await ouvrir(page, { pannes: ['v_carnets_hausses'] });
+  await expect(page.locator('[data-role="bandeau-cout"]')).toBeVisible();
   await triangle(page, 'r1').click();
   await expect(article(page, 'a1').locator('[data-role="moins-cher"]')).toHaveCount(1);
-  await capturer(page, 'E-surcouts-illisibles');
+  await capturer(page, 'E-couts-illisibles');
 });
 
 test('classes mélangées : « Poids : Fort » de départ montre l’article interne entier, la classe B grisée « hors filtre » ; le cocher la montre ; l’export ne la prend pas', async ({ page }) => {

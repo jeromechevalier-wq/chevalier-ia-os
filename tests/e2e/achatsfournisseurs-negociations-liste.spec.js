@@ -6,6 +6,7 @@ import { readFile } from 'node:fs/promises';
 import { test, expect, connecter, ecrireDocument, jour } from './outils.js';
 import { IBAN, IBAN2 } from '../fixtures/achats/fournisseurs.js';
 import { poserFauxPreferences, lignesPreferences } from './_faux-preferences.js';
+import { AN, AVANT, avoirNegociation, colonneCout } from './_couts-hausses.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/vue-negociations/', import.meta.url));
 const capturer = (page, nom) => page.screenshot({ path: `${DOSSIER}${nom}.png`, fullPage: false, animations: 'disabled' });
@@ -34,7 +35,7 @@ async function poserBase(page, mode = 'ok') {
   await ecrireDocument('base_parametres/connexion', CONNEXION());
   // Depuis le Kanban (07/12/2026), la vue « Négociations » s'ouvre en cartes : ces tests portent sur « Liste » (choix retenu de la personne). Le Kanban a son propre fichier.
   await page.addInitScript(() => { localStorage.setItem('chevalier-os.vue.achatsfournisseurs.negociations', 'liste'); });
-  await page.addInitScript(([fournisseurs, negos, m, journal, aDecider]) => {
+  await page.addInitScript(([fournisseurs, negos, m, journal, aDecider, avoirs]) => {
     const lignesNeg = m === 'vide' ? [] : negos;
     const hausses = m === 'vide' ? [] : aDecider;
     if (m === 'a-decider-seul') lignesNeg.length = 0;
@@ -75,11 +76,12 @@ async function poserBase(page, mode = 'ok') {
         // « Avoir envisageable » (066), rang 1 : d1 se calcule, d2 n'a pas de prix d'avant, d3 se calcule. Mode « sans-avoir » : base sans la vue.
         if (vue === 'v_avoirs_envisageables' && m !== 'sans-avoir') return liste([['d1', 'a1', 'f-a', 280, null], ['d2', 'a2', 'f-a', null, 'sans_reference'], ['d3', 'a3', 'f-b', 100, null]]
           .map(([decision_id, article_fournisseur_id, fournisseur_id, total, raison]) => ({ decision_id, article_fournisseur_id, fournisseur_id, total, raison, nb_factures: total ? 2 : null, rang: 1 })));
+        if (vue === 'v_carnets_negociations') return liste(avoirs); // « Coût de la hausse récente »
         if (vue === 'v_journal_negociation') return m === 'sans-journal' ? panne() : liste(journal);
         return rep(404, { code: 'relation_inconnue', message: 'relation inconnue' });
       },
     };
-  }, [FOURNISSEURS, NEGOCIATIONS, mode, JOURNAL, A_DECIDER]);
+  }, [FOURNISSEURS, NEGOCIATIONS, mode, JOURNAL, A_DECIDER, [avoirNegociation('d1', 'a1', 'f-a', 280), avoirNegociation('d2', 'a2', 'f-a', null), avoirNegociation('d3', 'a3', 'f-b', 100)]]);
 }
 
 const entree = (page, chemin) => page.locator(`.menu .menu-entree[data-chemin="${chemin}"]`);
@@ -90,11 +92,11 @@ const statuts = (page, id) => cellule(page, id).locator('.sn-statut');
 const titre = (page) => page.locator('.page-fournisseurs h1.titre-vue .bouton-vue-nom');
 const phrase = (page) => page.locator('.page-fournisseurs [data-role="phrase-liste"]');
 const entetes = (page) => page.locator('table.tableau-fournisseurs thead th[data-colonne]').evaluateAll((l) => l.map((x) => x.dataset.colonne));
-const TOUTES_COLONNES = ['fournisseur', 'iban', 'factures', 'total', 'surcout', 'negociation', 'nouvelles'];
+const TOUTES_COLONNES = ['fournisseur', 'iban', 'factures', 'total', colonneCout(AN), colonneCout(AVANT), 'negociation', 'nouvelles'];
 const VUE_NEG = 'au moins un article à décider, à négocier ou en négociation';
-// N4 (11/12/2026) : « Terminé » est coché au départ ; colonnes au départ : Fournisseur, Hausse sur un an, Où on en est.
+// N4 (11/12/2026) : « Terminé » est coché au départ ; colonnes au départ : Fournisseur, Coût de la hausse récente, Où on en est.
 const VUE_NEG4 = 'au moins un article à décider, à négocier, en négociation ou terminé';
-const COLONNES_NEG = ['fournisseur', 'hausse', 'ou'];
+const COLONNES_NEG = ['fournisseur', 'recent', 'ou'];
 async function choisirVue(page, nom) {
   await page.locator('.page-fournisseurs [data-action="ouvrir-vues"]').click();
   await page.locator('#menu-vues').getByRole('menuitem', { name: new RegExp(`^${nom}`) }).click();
@@ -355,7 +357,7 @@ test('N10-export A15-8 : « Articles en négociation » garde ses nombres ; « A
   await page.locator('.menu-pop .menu-pop-entree', { hasText: 'Exporter la liste' }).click();
   const contenu = await readFile(await (await attente).path(), 'utf8');
   const rangs = contenu.trim().split('\r\n');
-  expect(rangs[0].endsWith(';Articles en négociation;Sans nouvelles depuis (jours);Articles à décider;Articles terminés;Avoir envisageable (€);Hausse sur un an (€);À relancer (jours)')).toBe(true);
+  expect(rangs[0].endsWith(';Articles en négociation;Sans nouvelles depuis (jours);Articles à décider;Articles terminés;Avoir envisageable (€);À relancer (jours);Coût de la hausse récente (€)')).toBe(true);
   const lignesCsv = rangs.slice(1).map((r) => r.split(';').slice(-7, -3).join('|'));
   expect(lignesCsv).toEqual(['2|37|1|', '1|20||', '||1|', '|||1']); // dans l'ordre du tri « à relancer d'abord » : A, B, D, puis C (« Terminé » est dans la liste au départ)
 });
