@@ -1,0 +1,261 @@
+// Étape « 2 · Bons de livraison » de la fiche facture, lot 1 (23/12/2026). Un test par critère. Aucun réseau réel : le faux réseau de l'étape « Chantiers », plus les vues et les portes
+// du rapprochement (petite règle du jeu d'essai seulement). Données inventées (dépôt public). Captures : seulement si CAPTURES_BL donne un dossier (jamais dans le dépôt).
+import { test, expect, ecrireDocument, connecter, attendreCalme } from './outils.js';
+import { factures, FICHE, poserFauxReseau, ronds, ouvrirFiche } from './_faux-affectation.js';
+
+const ID = (n) => `0000000${n}-0000-4000-8000-0000000000b1`;
+/** Le jeu d'essai de « af1 » : 8812 validé, 8813 et 8817 retrouvés, 8820 fournisseur différent, 8824 pas reçu ; un BL sans facture au numéro mal lu (8842). */
+const jeu = () => ({
+  bls: [[1, '8812'], [2, '8813'], [3, '8817'], [4, '8820', 'Fournisseur B'], [5, '8842']].map(([n, numero, fournisseur = 'Fournisseur A']) => ({ bl_recu_id: ID(n), numero, fournisseur, date_bon: '2026-12-01', recu_le: '2026-12-03T08:00:00Z',
+    nom_fichier: n === 3 ? 'photo.jpg' : 'bl.pdf', type_mime: n === 3 ? 'image/jpeg' : 'application/pdf', fichier_path: `espace-essai/bl-${n}.pdf`, ordre_vu: 1, raison_texte: null })),
+  bons: ['8812', '8813', '8817', '8820', '8824'], gestes: { [`8812|${ID(1)}`]: { geste: 'valide', ordre: 10 } }, ordre: 20, refuser: [], alertes: [], panne: false,
+});
+async function ouvrir(page, modifier = (x) => x, options = undefined, facture = 'af1') {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await ecrireDocument('base_parametres/connexion', FICHE);
+  await poserFauxReseau(page, options);
+  await page.addInitScript((bl) => {
+    window.__bl = bl;
+    const dessous = window.__accesBase.fetchImpl;
+    const rep = (corps, statut = 200) => new Response(JSON.stringify(corps), { status: statut, headers: { 'Content-Type': 'application/json', ...(Array.isArray(corps) ? { 'Content-Range': `0-${Math.max(0, corps.length - 1)}/${corps.length}` } : {}) } });
+    const eq = (u, k) => { const v = u.searchParams.get(k); return v?.startsWith('eq.') ? v.slice(3) : null; };
+    const rangees = () => {
+      const pris = new Set();
+      const cites = bl.bons.map((numero) => {
+        const base = { facture_id: 'af1', bon_numero: numero, bon_cite: true, ordre_vu: null, geste_vu: null, raison: null, raison_texte: null, alerte: null };
+        const candidats = bl.bls.filter((b) => b.numero === numero);
+        const de = (b) => { const g = bl.gestes[`${numero}|${b.bl_recu_id}`]; pris.add(b.bl_recu_id); return { ...base, bl_recu_id: b.bl_recu_id, numero_bl: b.numero, fournisseur_bl: b.fournisseur, date_bon: b.date_bon, ordre_vu: g?.ordre ?? null, geste_vu: g?.geste ?? null }; };
+        const b = candidats[0];
+        const attendu = { raison: 'pas_encore_recu', raison_texte: 'Ce bon est cité sur la facture mais aucun BL scanné ne porte ce numéro.' };
+        if (!b) return { ...base, sens: 'cite_sans_recu', bl_recu_id: null, numero_bl: null, ...attendu };
+        const r = de(b);
+        const alerte = bl.alertes.includes(numero) ? { alerte: 'deja_lie', alerte_texte: 'Ce bon de livraison est déjà sur la facture F-090 : facturé deux fois ?', autre_facture_id: 'af2', autre_facture_numero: 'F-090' } : {};
+        if (r.geste_vu === 'valide') return { ...r, sens: 'lie', ...alerte };
+        if (r.geste_vu === 'refuse') return { ...r, sens: 'cite_sans_recu', ...attendu };
+        if (b.fournisseur !== 'Fournisseur A') return { ...r, sens: 'cite_sans_recu', raison: 'fournisseur_different', raison_texte: 'Même numéro, mais le fournisseur du BL n\'est pas celui de la facture.' };
+        return { ...r, sens: 'propose', ...alerte };
+      });
+      const seuls = bl.bls.filter((b) => !pris.has(b.bl_recu_id)).map((b) => ({ sens: 'recu_sans_cite', bl_recu_id: b.bl_recu_id, numero_bl: b.numero, fournisseur_bl: b.fournisseur, date_bon: b.date_bon, recu_le: b.recu_le, raison: null, raison_texte: null }));
+      return { cites, seuls };
+    };
+    window.__accesBase.fetchImpl = async (url, init = {}) => {
+      const u = new URL(url);
+      const nom = u.pathname.split('/').pop();
+      const corps = init.body ? JSON.parse(init.body) : null;
+      if (nom === 'v_bl_facture') {
+        if (bl.panne) return rep({ message: 'panne' }, 500);
+        if (eq(u, 'facture_id') === 'af4') return rep([]); // rejetée : la vue ne la rend pas
+        const { cites } = rangees();
+        return rep(eq(u, 'facture_id') === 'af1' ? [{ facture_id: 'af1', cites: cites.length, recus: cites.filter((r) => r.sens === 'lie').length, raison: null, raison_texte: null }]
+          : [{ facture_id: eq(u, 'facture_id'), cites: 0, recus: 0, raison: 'aucun_bl_cite', raison_texte: 'Cette facture ne cite aucun bon de livraison.' }]);
+      }
+      if (nom === 'v_bl_rapprochement') { const r = rangees(); return rep(eq(u, 'sens') ? r.seuls : eq(u, 'facture_id') === 'af1' ? r.cites : []); }
+      if (nom === 'v_bl_recus') return rep(bl.bls.filter((b) => b.bl_recu_id === eq(u, 'bl_recu_id')));
+      if (/_lien_bl$|^corriger_numero_bl$/.test(nom)) {
+        window.__appels.push({ chemin: u.pathname, corps });
+        if (nom === 'corriger_numero_bl') { const b = bl.bls.find((x) => x.bl_recu_id === corps.bl_recu_id); b.numero = corps.numero; b.ordre_vu += 1; return rep({ ok: true, resultat: 'ecrit', ordre: b.ordre_vu }); }
+        if (bl.refuser.includes(corps.bon_numero)) return rep({ code: 'a_change', message: 'Ce rapprochement vient de changer : recharge la page.' }, 409);
+        const cle = `${corps.bon_numero}|${corps.bl_recu_id}`;
+        if ((bl.gestes[cle]?.ordre ?? null) !== (corps.ordre_vu ?? null)) return rep({ code: 'a_change', message: 'Ce rapprochement vient de changer : recharge la page.' }, 409);
+        const b = bl.bls.find((x) => x.bl_recu_id === corps.bl_recu_id);
+        if (nom === 'valider_lien_bl' && b.fournisseur !== 'Fournisseur A' && !corps.force) return rep({ code: 'fournisseur_different', message: 'Même numéro, mais le fournisseur du BL n\'est pas celui de la facture.' }, 409);
+        bl.ordre += 1;
+        bl.gestes[cle] = { geste: { valider_lien_bl: 'valide', refuser_lien_bl: 'refuse', reprendre_lien_bl: 'reprendre', defaire_lien_bl: 'defait' }[nom], ordre: bl.ordre };
+        return rep({ ok: true, resultat: 'ecrit', ordre: bl.ordre });
+      }
+      return dessous(url, init);
+    };
+  }, modifier(jeu()));
+  await connecter(page, undefined, { route: `achatsfactures/examiner/${facture}` });
+  await expect(ronds(page).locator('[data-rond="chantiers"]')).toBeVisible();
+}
+const rondBons = (page) => ronds(page).locator('[data-rond="bons"]');
+const bloc = (page) => page.locator('[data-bloc="etape-bons"]');
+const groupe = (page, nom) => bloc(page).locator(`[data-role="groupe-bl"][data-groupe="${nom}"]`);
+const bon = (page, n) => bloc(page).locator(`tr[data-bon="${n}"]`);
+const gestes = (page) => page.evaluate(() => window.__appels.filter((a) => /_bl$/.test(a.chemin)).map((a) => [a.chemin.split('/').pop(), a.corps.bon_numero ?? a.corps.numero]));
+async function ouvrirEtapeBons(page) { await rondBons(page).click(); await expect(bloc(page)).toBeVisible(); }
+async function photo(page, nom) {
+  if (!process.env.CAPTURES_BL) return;
+  await attendreCalme(page, 400, 4000);
+  await page.screenshot({ path: `${process.env.CAPTURES_BL}/${nom}.png`, animations: 'disabled' });
+}
+
+test('BL-1 le bouton dit le pourcentage, « Reste » compte à part ; l’étape montre les groupes dans l’ordre, « Validés » repliés', async ({ page }) => {
+  await ouvrir(page);
+  await expect(rondBons(page)).toContainText('2 · Bons de livraison 20 %');
+  await expect(ronds(page).locator('[data-role="reste-bons"]')).toHaveText('Reste : 3 bons à valider ou à regarder · 1 pas reçu');
+  await photo(page, '1-bouton');
+  await ouvrirEtapeBons(page);
+  await expect(page.locator('[data-bloc="lignes"]')).toHaveCount(0);
+  expect(await bloc(page).locator('[data-role="groupe-bl"]').evaluateAll((l) => l.map((x) => x.dataset.groupe))).toEqual(['regarder', 'valider', 'attendus', 'valides']);
+  await expect(bon(page, '8813')).toContainText('BL 8813 · 200,00');
+  await expect(bon(page, '8812')).toHaveCount(0);
+  await photo(page, '2-etape');
+  await groupe(page, 'valides').locator('[data-action="replier-valides"]').click();
+  await expect(bon(page, '8812')).toBeVisible();
+});
+
+test('BL-2 « Valider les 2 retrouvés » ne prend pas le bon à regarder ; « Annuler » défait les mêmes', async ({ page }) => {
+  await ouvrir(page);
+  await ouvrirEtapeBons(page);
+  await bloc(page).locator('[data-action="valider-tous-bl"]').click();
+  await expect(rondBons(page)).toContainText('60 %');
+  expect(await gestes(page)).toEqual([['valider_lien_bl', '8813'], ['valider_lien_bl', '8817']]);
+  await expect(groupe(page, 'regarder')).toBeVisible();
+  await photo(page, '3-apres-validation');
+  await page.getByRole('button', { name: 'Annuler', exact: true }).click();
+  await expect(rondBons(page)).toContainText('20 %');
+  expect((await gestes(page)).slice(2)).toEqual([['defaire_lien_bl', '8813'], ['defaire_lien_bl', '8817']]);
+});
+
+test('BL-3 un refus arrête la validation de groupe et le dit ; ce qui est validé le reste', async ({ page }) => {
+  await ouvrir(page, (x) => ({ ...x, refuser: ['8817'] }));
+  await ouvrirEtapeBons(page);
+  await bloc(page).locator('[data-action="valider-tous-bl"]').click();
+  await expect(bloc(page).locator('[data-role="erreur-bl"]')).toContainText('1 bon validé sur 2, puis un refus : BL 8817 : Ce rapprochement vient de changer');
+  await expect(rondBons(page)).toContainText('40 %');
+});
+
+test('BL-4 valider, défaire, refuser, reprendre un bon', async ({ page }) => {
+  await ouvrir(page);
+  await ouvrirEtapeBons(page);
+  await bon(page, '8813').locator('[data-action="refuser-bl"]').click();
+  await expect(groupe(page, 'attendus').locator('tr[data-bon="8813"]')).toContainText('Refusé : BL 8813');
+  await bon(page, '8813').locator('[data-action="reprendre-bl"]').click();
+  await expect(groupe(page, 'valider').locator('tr[data-bon="8813"]')).toBeVisible();
+  await bon(page, '8813').locator('[data-action="valider-bl"]').click();
+  await expect(rondBons(page)).toContainText('40 %');
+  await groupe(page, 'valides').locator('[data-action="replier-valides"]').click();
+  await bon(page, '8813').locator('[data-action="defaire-bl"]').click();
+  await expect(groupe(page, 'valider').locator('tr[data-bon="8813"]')).toBeVisible();
+});
+
+test('BL-5 « Voir le BL » remplace la facture ; le retour et le clic sur une rangée la ramènent ; une photo se télécharge', async ({ page }) => {
+  await ouvrir(page);
+  await ouvrirEtapeBons(page);
+  const colonne = page.locator('[data-role="colonne-pdf"]');
+  await bon(page, '8813').locator('[data-action="voir-bl"]').click();
+  await expect(colonne.locator('[data-role="nom-du-bl"]')).toHaveText('BL 8813');
+  await expect(colonne.locator('[data-role="zone-pdf"]:visible canvas').first()).toBeVisible();
+  await expect(colonne.locator('[data-role="zone-pdf"]:visible')).toHaveCount(1);
+  await expect(bloc(page).locator('[data-role="lu-sur-le-bl"]')).toContainText('Fournisseur A');
+  await expect(groupe(page, 'valider')).toBeVisible();
+  await photo(page, '4-voir-le-bl');
+  await colonne.locator('[data-action="revoir-facture"]').click();
+  await expect(colonne.locator('[data-role="colonne-bl"]')).toHaveCount(0);
+  await expect(colonne.locator('[data-role="zone-pdf"]:visible canvas').first()).toBeVisible();
+  await bon(page, '8817').locator('[data-action="voir-bl"]').click();
+  await expect(colonne.locator('[data-etat="bl-pas-affichable"]')).toContainText('Ce fichier ne s’affiche pas ici.');
+  await expect(colonne.locator('[data-action="telecharger-bl"]')).toBeVisible();
+  await bon(page, '8817').locator('b').first().click();
+  await expect(colonne.locator('[data-role="colonne-bl"]')).toHaveCount(0);
+  await expect(bon(page, '8817')).toHaveClass(/repere-actif/);
+  await bon(page, '8813').locator('[data-action="voir-bl"]').click();
+  await ronds(page).locator('[data-rond="chantiers"]').click();
+  await expect(colonne.locator('[data-role="colonne-bl"]')).toHaveCount(0);
+});
+
+test('BL-6 fournisseur différent : « Lier quand même » demande confirmation, puis lie', async ({ page }) => {
+  await ouvrir(page);
+  await ouvrirEtapeBons(page);
+  await expect(bon(page, '8820').locator('[data-role="avertissement-bl"]')).toContainText('Facture : Fournisseur A · BL : Fournisseur B');
+  await bon(page, '8820').locator('[data-action="forcer-bl"]').click();
+  expect(await gestes(page)).toEqual([]);
+  await photo(page, '5-lier-quand-meme');
+  await bon(page, '8820').locator('[data-action="forcer-bl-oui"]').click();
+  await expect(groupe(page, 'regarder')).toHaveCount(0);
+  await expect(rondBons(page)).toContainText('40 %');
+});
+
+test('BL-7 « Chercher… », « C’est lui », « Corriger et lier » : rien avant la confirmation, puis le numéro et le lien', async ({ page }) => {
+  await ouvrir(page);
+  await ouvrirEtapeBons(page);
+  await bon(page, '8824').locator('[data-action="chercher-bl"]').click();
+  await expect(bon(page, '8824').locator('[data-role="bl-sans-facture"]')).toHaveCount(1);
+  await bon(page, '8824').locator('[data-action="cest-lui"]').click();
+  await expect(bon(page, '8824').locator('[data-role="confirmer-correction"]')).toContainText('Le BL porte le numéro 8842, la facture 8824.');
+  expect(await gestes(page)).toEqual([]);
+  await photo(page, '6-chercher');
+  await bon(page, '8824').locator('[data-action="corriger-et-lier"]').click();
+  await expect(groupe(page, 'attendus')).toHaveCount(0);
+  expect(await gestes(page)).toEqual([['corriger_numero_bl', '8824'], ['valider_lien_bl', '8824']]);
+});
+
+test('BL-8 le numéro se corrige mais le lien est refusé : l’écran le dit et le bon passe dans « À regarder »', async ({ page }) => {
+  await ouvrir(page, (x) => ({ ...x, bls: x.bls.map((b) => (b.numero === '8842' ? { ...b, fournisseur: 'Fournisseur B' } : b)) }));
+  await ouvrirEtapeBons(page);
+  await bon(page, '8824').locator('[data-action="chercher-bl"]').click();
+  await bon(page, '8824').locator('[data-action="cest-lui"]').click();
+  await bon(page, '8824').locator('[data-action="corriger-et-lier"]').click();
+  await expect(groupe(page, 'regarder').locator('tr[data-bon="8824"] [data-role="erreur-bl"]')).toContainText('Le numéro du BL est corrigé, mais le lien n’est pas fait.');
+});
+
+test('BL-12 un retour retrouvé est à regarder : le bouton de groupe ne le prend pas, « Valider » reste possible', async ({ page }) => {
+  await ouvrir(page, (x) => x, { factures: factures().map((f) => (f.id === 'af1' ? { ...f, extraction: { ...f.extraction, bons: f.extraction.bons.map((b) => (b.numero === '8813' ? { ...b, type: 'AV' } : b)) } } : f)) });
+  await ouvrirEtapeBons(page);
+  await expect(groupe(page, 'regarder').locator('tr[data-bon="8813"]')).toContainText('Retour de marchandise : vérifie');
+  await expect(bloc(page).locator('[data-action="valider-tous-bl"]')).toHaveText('Valider le bon retrouvé');
+  await photo(page, '7-retour');
+  await bon(page, '8813').locator('[data-action="valider-bl"]').click();
+  await expect(rondBons(page)).toContainText('40 %');
+});
+
+for (const [nom, facture, phrase] of [['BL-13 aucun bon cité', 'af2', 'Cette facture ne cite aucun bon de livraison.'], ['BL-14 facture rejetée', 'af4', 'Une facture rejetée, archivée ou de test ne se rapproche pas']]) {
+  test(`${nom} : « – ⓘ » avec la raison, aucun clic, rien dans « Reste »`, async ({ page }) => {
+    await ouvrir(page, (x) => x, undefined, facture);
+    await expect(rondBons(page)).toHaveAttribute('data-etat', 'ok');
+    await expect(rondBons(page).locator('[data-role="donnee-manquante"]')).toContainText(phrase);
+    await expect(ronds(page).locator('button[data-rond="bons"]')).toHaveCount(0);
+    await expect(ronds(page).locator('[data-role="reste-bons"]')).toHaveCount(0);
+  });
+}
+
+test('BL-9 un bon validé déjà sur une autre facture : à regarder, avec le lien vers l’autre facture ; pas de coche à 100 %', async ({ page }) => {
+  await ouvrir(page, (x) => ({ ...x, bons: ['8812'], alertes: ['8812'] }));
+  await expect(rondBons(page)).toContainText('100 %');
+  await expect(rondBons(page)).not.toContainText('✓');
+  await ouvrirEtapeBons(page);
+  await expect(bon(page, '8812')).toContainText('facturé deux fois ?');
+  await expect(bon(page, '8812').locator('[data-role="autre-facture"]')).toHaveAttribute('href', /achatsfactures\/examiner\/af2/);
+});
+
+test('BL-10 panne : « Réessayer » relit les bons', async ({ page }) => {
+  await ouvrir(page, (x) => ({ ...x, panne: true }));
+  await expect(rondBons(page)).toHaveAttribute('data-etat', 'erreur');
+  await page.evaluate(() => { window.__bl.panne = false; });
+  await ronds(page).locator('[data-action="relire-bons"]').click();
+  await expect(rondBons(page)).toContainText('20 %');
+});
+
+test('BL-11 base sans les vues du rapprochement : le bouton n’est pas cliquable et rien d’autre ne change', async ({ page }) => {
+  await ouvrirFiche(page, 'af1');
+  await expect(rondBons(page)).toHaveAttribute('data-etat', 'absente');
+  await expect(ronds(page).locator('[data-role="reste-bons"]')).toHaveCount(0);
+  await expect(ronds(page).locator('button[data-rond="bons"]')).toHaveCount(0);
+});
+
+test('BL-15 un compte lecteur voit les quatre groupes et « Voir le BL », mais aucun bouton qui écrit', async ({ page }) => {
+  // 8813 retrouvé, 8820 fournisseur différent, 8824 pas reçu, 8812 validé ; 8817 refusé, pour que « Reprendre » existe aussi.
+  await ouvrir(page, (x) => ({ ...x, gestes: { ...x.gestes, [`8817|${ID(3)}`]: { geste: 'refuse', ordre: 11 } } }));
+  await ouvrirEtapeBons(page);
+  const replier = groupe(page, 'valides').locator('[data-action="replier-valides"]');
+  await replier.click();
+  const ecritures = [['8813', 'valider-bl'], ['8813', 'refuser-bl'], ['8812', 'defaire-bl'], ['8817', 'reprendre-bl'], ['8820', 'forcer-bl'], ['8824', 'chercher-bl']];
+  // Témoin : le même jeu, vu par un éditeur, montre chacun de ces boutons (sinon leur absence ne prouverait rien).
+  for (const [n, action] of ecritures) await expect(bon(page, n).locator(`[data-action="${action}"]`)).toBeVisible();
+  await expect(bloc(page).locator('[data-action="valider-tous-bl"]')).toBeVisible();
+  // Le compte devient lecteur (la coque le dit par `ctx.compte.role`) ; replier puis déplier « Validés » redessine l'étape.
+  await page.evaluate(async () => { (await import('/js/modules/achatscommun/compte-lecteur.js')).noterCompte({ role: 'lecteur' }); });
+  await replier.click();
+  await expect(bon(page, '8812')).toHaveCount(0);
+  await replier.click();
+  for (const n of ['8812', '8813', '8817', '8820', '8824']) await expect(bon(page, n)).toBeVisible();
+  for (const [n, action] of ecritures) await expect(bon(page, n).locator(`[data-action="${action}"]`)).toHaveCount(0);
+  await expect(bloc(page).locator('[data-action="valider-tous-bl"]')).toHaveCount(0);
+  // Il ne reste que lire : aucun autre bouton d'action dans l'étape.
+  expect(await bloc(page).locator('[data-action]').evaluateAll((l) => [...new Set(l.map((x) => x.dataset.action))].sort())).toEqual(['replier-valides', 'voir-bl']);
+  await bon(page, '8813').locator('[data-action="voir-bl"]').click();
+  await expect(page.locator('[data-role="colonne-pdf"] [data-role="nom-du-bl"]')).toHaveText('BL 8813');
+  expect(await gestes(page)).toEqual([]);
+});

@@ -27,9 +27,9 @@ test('1 menu principal sans titres de groupes : blocs séparés par une fine lig
   await connecter(page, JEROME);
   await deplier(page);
   await expect(page.locator('.menu .menu-groupe-titre')).toHaveCount(0);
-  await expect(page.locator('.menu .menu-entree')).toHaveText(['Accueil', 'Personnes', 'Organisations', 'Affaires', 'Projets', 'Paiements', 'Devis', 'Relances', 'Statistiques', 'Veille', 'Réseaux sociaux', 'Rendez-vous', 'Automatisations', 'Tableau de bord', 'Maintenance', 'Factures en cours', 'Rapprochement BL à venir', 'Rapprochement Factures à venir', 'Rapprochement Comptes à venir', 'Prix en hausse', 'Négociations', 'Articles à rapprocher', 'Fournisseurs', 'Chantiers', 'Articles', 'Factures', 'Tableau de bord des achats', 'Historique', 'Console']);
+  await expect(page.locator('.menu .menu-entree')).toHaveText(['Accueil', 'Personnes', 'Organisations', 'Affaires', 'Projets', 'Paiements', 'Devis', 'Relances', 'Statistiques', 'Veille', 'Réseaux sociaux', 'Rendez-vous', 'Automatisations', 'Tableau de bord', 'Maintenance', 'En cours', 'Toutes', 'Historique', 'Prix en hausse', 'Négociations', 'Liste', 'À rapprocher', 'Fournisseurs', 'Chantiers', 'Tableau de bord des achats', 'Console']);
   // Le menu aligne des modules : une entrée par module, jamais ses écrans (ils sont des onglets dans la page du module).
-  for (const ecran of ['Contenus', 'Sources', 'À valider', 'Général', 'Technique']) await expect(page.locator('.menu').getByRole('link', { name: ecran, exact: true })).toHaveCount(0);   // « Historique » est une entrée du menu Achats (H2, Pilotage) : voir la liste ci-dessus
+  for (const ecran of ['Contenus', 'Sources', 'À valider', 'Général', 'Technique']) await expect(page.locator('.menu').getByRole('link', { name: ecran, exact: true })).toHaveCount(0);   // « Historique » est une entrée du menu Achats (H2, famille Factures) : voir la liste ci-dessus
   for (const absent of ['Journal des modifications', 'Connecter mon ChatGPT', 'Assistant']) await expect(page.locator('.menu').getByRole('link', { name: absent })).toHaveCount(0);
   // « Réglages » (la page de l'espace) n'est pas au menu ; « Réglages des factures (à décider) » non plus depuis le 01/12/2026 (débranchée, Q62 et Q63) : aucun lien « Réglages… ».
   await expect(page.locator('.menu').getByRole('link', { name: 'Réglages' })).toHaveCount(0);
@@ -38,8 +38,8 @@ test('1 menu principal sans titres de groupes : blocs séparés par une fine lig
   await expect(page.locator('.menu .menu-groupe[data-bloc="crm"] .menu-section').nth(1).locator('.menu-entree')).toHaveText(['Personnes', 'Organisations']);
   const lignes = await page.evaluate(() => [...document.querySelectorAll('.menu .menu-section')].map((s) => {
     const groupe = s.parentElement;
-    // Menu Achats par métiers (dessin validé le 30/11/2026) : les rubriques titrées qui se suivent ne sont pas séparées par une ligne (le titre sépare).
-    if (s.classList.contains('menu-section-titree') && s.previousElementSibling?.classList.contains('menu-section-titree')) return `rubrique ${getComputedStyle(s).borderTopWidth}`;
+    // Menu Achats par métiers (déplié par familles depuis le 23/12/2026) : les familles et les entrées seules qui se suivent ne sont pas séparées par une ligne (le titre sépare).
+    if ((s.classList.contains('menu-section-titree') || s.classList.contains('menu-section-famille')) && s.previousElementSibling?.classList.contains('menu-section-titree')) return `rubrique ${getComputedStyle(s).borderTopWidth}`;
     const propre = s.previousElementSibling ? getComputedStyle(s).borderTopWidth : (groupe.previousElementSibling ? getComputedStyle(groupe).borderTopWidth : null);
     return propre;
   }));

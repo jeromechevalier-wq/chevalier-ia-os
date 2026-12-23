@@ -194,25 +194,25 @@ async function menuElargi(page) {
   if (await page.locator('.coquille[data-menu="replie"]').count()) await page.getByRole('button', { name: 'Élargir le menu' }).click();
 }
 
-test('1 (vues débranchées le 01/12/2026) les deux entrées « (à décider) » ont disparu du menu : Références = Fournisseurs, Chantiers, Articles, Factures', async ({ page }, info) => {
+test('1 (vues débranchées le 01/12/2026) les deux entrées « (à décider) » ont disparu du menu : la famille Factures = En cours, Toutes, Historique', async ({ page }, info) => {
   const erreurs = erreursPage(page);
   await ouvrirListe(page);
   await menuElargi(page);
-  const references = page.locator('.menu .menu-section[data-rubrique="Références"] .menu-entree > .menu-texte');
-  await expect(references).toHaveText(['Fournisseurs', 'Chantiers', 'Articles', 'Factures']);
+  const famille = page.locator('.menu .menu-section[data-rubrique="Factures"] .menu-entree > .menu-texte');
+  await expect(famille).toHaveText(['En cours', 'Toutes', 'Historique']);
   for (const e of VUES_DEBRANCHEES) await expect(page.locator(`.menu .menu-entree[data-chemin="${e.chemin}"]`)).toHaveCount(0);
   await expect(page.locator('.menu')).not.toContainText('à décider');
   for (const e of VUES_DEBRANCHEES) await expect(page.locator(`a[href$="#/${e.chemin}"]`)).toHaveCount(0); // aucun lien de la page n'y mène
-  await page.locator('.menu .menu-section[data-rubrique="Références"]').evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  await page.locator('.menu .menu-section[data-rubrique="Factures"]').evaluate((el) => el.scrollIntoView({ block: 'center' }));
   await capturer(page, info, '1-menu-sans-a-decider');
   expect(erreurs).toEqual([]);
 });
 
-test('2 (vues débranchées) « Tableau de bord des achats » reste au menu (rubrique Pilotage) et s\'ouvre', async ({ page }, info) => {
+test('2 (vues débranchées) « Tableau de bord des achats » reste au menu (entrée seule, sous les familles) et s\'ouvre', async ({ page }, info) => {
   const erreurs = erreursPage(page);
   await ouvrirListe(page);
   await menuElargi(page);
-  await expect(page.locator('.menu .menu-section[data-rubrique="Pilotage"] .menu-entree > .menu-texte')).toHaveText(['Tableau de bord des achats', 'Historique']);
+  await expect(page.locator('.menu .menu-groupe[data-bloc="achats"] .menu-section:not([data-rubrique]) .menu-entree > .menu-texte')).toHaveText(['Fournisseurs', 'Chantiers', 'Tableau de bord des achats']);
   const entree = page.locator('.menu .menu-entree[data-chemin="tableauachats/tableau"]');
   await expect(entree).toBeVisible();
   await entree.click();

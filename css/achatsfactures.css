@@ -431,3 +431,34 @@ button.etape-rond { cursor: pointer; }
 .cases-rejetees .case-rejetee { display: flex; flex-direction: column; gap: var(--esp-2); min-width: 0; }
 .cases-rejetees .case-rejetee h2 { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-3); }
 .cases-rejetees .valeur-grisee { margin: 0; color: var(--texte2); }
+
+/* Étape « Bons de livraison » (23/12/2026) : bl-etape.js, et le scan du BL à la place de la facture (examiner.js, colonneDocument). */
+.tableau.tableau-bons { table-layout: fixed; width: 100%; }
+.tableau-bons td, .tableau-bons th { white-space: normal; text-align: start; }
+.tableau-bons .bl-groupe > th { padding: var(--esp-2) var(--esp-3); background: var(--panneau2); }
+.bl-groupe-regarder > th { color: var(--attention); }
+.bl-groupe-attendus > th { color: var(--retard); }
+.bl-groupe-valides > th { color: var(--succes); }
+.bl-rang { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--esp-2) var(--esp-4); }
+.bl-rang > div:first-child { min-width: 0; overflow-wrap: anywhere; }
+.bl-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-2); margin-inline-start: auto; }
+.bl-detail { display: block; }
+.bl-replier { display: inline-flex; align-items: center; gap: var(--esp-2); padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.bl-pastille { display: inline-flex; align-items: center; gap: var(--esp-1); padding: 0 var(--esp-2); border: 1px solid currentColor; border-radius: 999px; font-size: var(--fs-menu); font-weight: var(--poids-normal); white-space: nowrap; }
+.bl-manque { color: var(--retard); }
+.bl-ok { color: var(--succes); }
+.bl-bon.bl-vu { outline: 2px solid var(--attention); outline-offset: -2px; }
+.bl-avertissement, .bl-confirmation, .bl-recherche { margin-top: var(--esp-2); padding: var(--esp-3); border: 1px solid var(--bordure-forte); border-radius: var(--rayon); }
+.bl-avertissement { border-color: var(--attention); }
+.bl-avertissement p, .bl-confirmation p, .bl-recherche p { margin: 0 0 var(--esp-1); }
+.bl-avertissement > p { color: var(--attention); }
+.bl-sans-facture { margin: 0; padding: 0; list-style: none; max-height: 320px; overflow-y: auto; }
+.bl-sans-facture > li { padding: var(--esp-2) 0; border-top: 1px solid var(--bordure); }
+.bl-lu dl { margin: 0; }
+.bl-lu dl > div { display: flex; gap: var(--esp-2); }
+.bl-lu dt { color: var(--texte2); }
+.bl-lu dd { margin: 0; }
+.bl-colonne { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.bl-colonne-tete { display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-3); padding: var(--esp-2); }
+.bl-colonne > .pdf-zone { flex: 1; min-height: 0; height: auto; }
+.bl-facture-cachee[hidden] { display: none; }

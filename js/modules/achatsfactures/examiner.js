@@ -66,6 +66,9 @@ import { remplacerAliasEcran } from '../../os/comptes-maison.js';
 import { BULLE_SIREN, BULLE_LIGNE_VIDE, BULLE_AJOUTEE, correctionEnVigueur } from './corrections-logique.js';
 // AF3b (16/12/2026) : l'étape « Chantiers » (ronds, toute la facture, bon par bon), dans ses propres fichiers.
 import { creerEtapeChantiers } from './affectation-etape.js';
+import { creerEtapeBons } from './bl-etape.js';
+import { creerDonneesBl } from './bl-donnees.js';
+import { MOTS_BL, blAffichable } from './bl-logique.js';
 import { creerDonneesAffectation } from './affectation-donnees.js';
 // PERF1 · P5 : la page d'une facture vite (réserve de lectures, appel unique, instantané, chargement qui survit à l'écran) : page-rapide.js.
 import { creerPageRapide } from './page-rapide.js';
@@ -295,7 +298,20 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   const historique = creerHistoriqueFacture({ client: () => rapide.client(clientBase()) });
   // AF3b : l'étape « Chantiers », lue à part de la facture (une panne ne bloque jamais la fiche). Sur une base sans la migration 100, la fiche reste celle d'avant.
   // `reprise` : le chantier d'avant la réouverture (068) est proposé sous « Toute la facture » (« Reprendre »), au lieu d'être posé dans un champ.
+  // Étape « Bons de livraison » (23/12/2026) : « Voir le BL » montre le scan À LA PLACE de la facture, dans la même colonne ; le lecteur de la facture reste en place, caché : il garde sa page et son zoom.
+  let blVu = null;
+  let zoneBl = null;
+  function montrerBl(bl) {
+    zoneBl?.arreter(); zoneBl = null;
+    blVu = bl;
+    if (bl?.fichier_path && blAffichable(bl)) zoneBl = creerZonePdf({ chemin: bl.fichier_path, lienPdf: (c) => donnees().lienPdf(c), pageEntiere: true, nom: { zone: 'Bon de livraison en PDF', page: 'du bon de livraison' } });
+    if (bl) onglet = 'facture'; // petit écran : la colonne du document passe devant
+    rendre();
+  }
+  const etapeBons = creerEtapeBons({ donnees: () => creerDonneesBl({ client: clientBase(), actions: actionsBase() }), redessiner: () => { if (vivant && lecture === 'ok' && d) rendre(); }, lecture: () => compteLecteur(),
+    repere: () => repereEtape, voirBl: (bl) => montrerBl(bl), blVu: () => blVu });
   const etape = creerEtapeChantiers({
+    bons: etapeBons,
     donnees: () => creerDonneesAffectation({ client: rapide.client(clientBase()), actions: actionsBase() }), redessiner: () => { void redessinerApresEtape(); },
     creerChantier: () => creerUnChantier(), reprise: () => (chantierRepris && choixChantier && d?.f?.statut === 'a_valider' ? choixChantier : null),
     actionFiche: () => boutonDesEtapes(), repere: () => repereEtape, controles: () => resumeDesControles(),
@@ -412,6 +428,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     if (!f) { d = null; lecture = 'introuvable'; rendre(); return; }
     void historique.charger(f.id, { silencieux });
     void etape.charger(f, { silencieux });
+    void etapeBons.charger(f);
     // A10 : l'adresse de la personne connectée, pour « validée par toi » sous un bon (lue une fois, sans attendre ; un échec laisse « par <début de l'adresse> »).
     if (!moi) void obtenirBadge().then((b) => { if (!moi) moi = String(b?.claims?.email ?? ''); }).catch(() => {});
     // R4 : le contrôle du prix part tout de suite (il ne lève jamais). Première lecture de la page : rien de l'ancienne lecture n'est montré, une ligne
@@ -1777,6 +1794,25 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     return zonePdf.element;
   }
 
+  /** La colonne de gauche : la facture ; ou, après « Voir le BL », le scan du bon avec « Facture | BL n° » et le retour. Le BL se referme quand l'étape « Bons de livraison » n'est plus ouverte. */
+  function colonneDocument(f) {
+    const facture = barrePdf(f);
+    if (blVu && etape.etapeOuverte() !== 'bons') { zoneBl?.arreter(); zoneBl = null; blVu = null; }
+    if (!blVu) return facture;
+    const nomBl = blVu.numero ? `BL ${blVu.numero}` : 'BL sans numéro lu';
+    const retourFacture = () => montrerBl(null);
+    const telecharger = async () => {
+      try { const url = await donnees().lienPdf(blVu.fichier_path); h('a', { href: url, target: '_blank', rel: 'noopener', download: blVu.nom_fichier || nomBl }).click(); } catch { toast(MOTS_BL.blIllisible, { type: 'erreur' }); }
+    };
+    return [h('div', { class: 'bl-colonne', dataset: { role: 'colonne-bl' } },
+      h('div', { class: 'bl-colonne-tete' },
+        h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', dataset: { action: 'revoir-facture' }, onclick: retourFacture }, MOTS_BL.revenir),
+        h('b', { dataset: { role: 'nom-du-bl' } }, nomBl)),
+      zoneBl ? zoneBl.element : h('div', { class: 'pdf-indispo', role: 'status', dataset: { etat: 'bl-pas-affichable' } }, h('p', {}, h('b', {}, MOTS_BL.nAffichePas)),
+        blVu.fichier_path ? h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'telecharger-bl' }, onclick: telecharger }, icone('download', { taille: 16 }), MOTS_BL.telecharger) : null)),
+    h('div', { class: 'bl-facture-cachee', hidden: true }, facture)];
+  }
+
   function panneau(f) {
     const controles = controlesDe();
     const probleme = problemeLecture(f);
@@ -1842,11 +1878,12 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
       onclick: () => { onglet = id; grille.dataset.onglet = id; onglets.querySelectorAll('[role="tab"]').forEach((b) => { const a = b.dataset.onglet === id; b.classList.toggle('actif', a); b.setAttribute('aria-selected', String(a)); }); },
     }, lib)));
     bandeauxPage = bandeauxPrix();
-    grille.append(h('div', { class: 'examiner-pdf', dataset: { role: 'colonne-pdf' } }, barrePdf(d.f)), dessinerPoignee(grille), panneau(d.f));
+    grille.append(h('div', { class: 'examiner-pdf', dataset: { role: 'colonne-pdf' } }, colonneDocument(d.f)), dessinerPoignee(grille), panneau(d.f));
     if (focusAPoser) { focusAPoser = false; queueMicrotask(() => { if (vivant) tete.querySelector('h1')?.focus(); }); }
     remplir(racine, tete, peutEtreAncienne ? h('p', { class: 'aide', role: 'status' }, 'La page n’a pas pu être relue : elle n’est peut-être pas à jour. Recharge-la pour la rafraîchir.') : null,
       relectureLongue && !peutEtreAncienne ? h('p', { class: 'aide', role: 'status', dataset: { etat: 'relecture-longue' } }, 'La page met trop de temps à se relire : ce qui vient d’être enregistré l’est bien, mais la page n’est peut-être pas à jour. ',
         h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', disabled: occupe, dataset: { action: 'reessayer-relecture' }, onclick: () => (occupe ? null : charger(true)) }, icone('refresh-cw', { taille: 14 }), 'Réessayer')) : null, bandeauxPage.haut, etape.ronds(d), onglets, grille);
+    zoneBl?.retablirPosition();
     zonePdf?.retablirPosition();   // A9 (D6) : la feuille du PDF reposée dans la grille neuve garde sa page, son zoom et sa position
     corrections.apresDessin(racine);
   }
@@ -1857,7 +1894,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   void chargerFavoris();
   // Relecture Fable (6) : « Annuler » d'un rejet a remis CETTE facture en place pendant qu'elle est à l'écran : elle se relit.
   const sansRemise = surFactureRemise((id) => { if (vivant && !occupe && d?.f?.id === id) void charger(true); });
-  const arreter = () => { vivant = false; sansRemise(); gestesDoublon.arreter(); rapide.arreter(); suivi.arreter(); etape.arreter(); observateurLargeur?.disconnect(); zonePdf?.arreter(); navFactures?.arreter(); };
+  const arreter = () => { vivant = false; sansRemise(); gestesDoublon.arreter(); rapide.arreter(); suivi.arreter(); etape.arreter(); etapeBons.arreter(); observateurLargeur?.disconnect(); zoneBl?.arreter(); zonePdf?.arreter(); navFactures?.arreter(); };
   /** Relecture SILENCIEUSE (un fournisseur, un chantier ou un IBAN vient de changer ailleurs) : les contrôles se recalculent, le chantier, l'agence et le motif déjà choisis sont gardés
    *  s'ils existent encore, et le focus clavier n'est pas déplacé. Rien pendant qu'une décision s'écrit. Renvoie false si rien n'a été relu. */
   arreter.relire = () => { if (!vivant || occupe || etatAcces !== 'connecte') return false; void charger(true); return true; };
