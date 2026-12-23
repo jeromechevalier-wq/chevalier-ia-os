@@ -245,6 +245,13 @@ export async function poserFauxReseau(page, options = {}) {
         faux.agencePar = { ...faux.agencePar, [f.id]: agencesPosees === true ? 'personne@exemple.test' : agencesPosees };
         return rep({ ok: true, agence_id: corps.agence_id, deja: false });
       }
+      if (agencesPosees && u.pathname === '/action/retirer_agence') {
+        if (faux.refusAgence) return rep(faux.refusAgence, 409);
+        const f = faux.factures.find((x) => x.id === corps.facture_id);
+        if (f.etablissement_id !== corps.agence_vue) return rep({ code: 'a_change', message: 'Cette facture vient de changer : recharge la page.' }, 409);
+        f.etablissement_id = null;
+        return rep({ ok: true, deja: false });
+      }
       // Les repères du PDF (cadres jaunes), seulement avec l'option `reperes` ({ <facture> : [repères] }) ; sinon la table est absente, comme avant.
       if (u.pathname === '/rest/v1/factures_reperes' && reperes) return liste(reperes[eq(u, 'facture_id')] ?? []);
       if (u.pathname.startsWith('/storage/v1/object/sign/')) return rep({ signedURL: '/object/sign/factures/fichier.pdf?token=essai' });

@@ -284,7 +284,6 @@ export const MESSAGE_POSER_AGENCE_PAS_INSTALLE = 'Enregistrer l’agence avant l
 export const REFUS_POSER_AGENCE = Object.freeze({
   voie_refusee: [403, 'L’agence d’une facture se choisit à l’écran ou par l’assistant d’une personne.'],
   qui_obligatoire: [403, 'Ce geste demande une personne.'],
-  agence_obligatoire: [400, 'Choisis une agence.'],
   facture_rejetee: [409, 'Cette facture est rejetée : annule d’abord le rejet.'],
   agence_deja_validee: [409, 'Cette facture compte déjà : recharge la page pour changer son agence.'],
   a_change: [409, 'Cette facture vient de changer : recharge la page.'],
@@ -572,6 +571,13 @@ const DEFINITIONS = Object.freeze({
     fonction: 'poser_agence_facture', personne: true, rendAgencePosee: true, pasInstalle: MESSAGE_POSER_AGENCE_PAS_INSTALLE,
     cles: Object.freeze({ facture_id: 'uuid', agence_vue: 'uuid?', agence_id: 'uuid' }),
     args: (d) => ({ p_facture_id: d.facture_id, p_agence_vue: d.agence_vue ?? null, p_agence_id: d.agence_id }),
+  }),
+  // 175 : remettre « À choisir » l'agence d'une facture qui ne compte pas encore. Une action à part : un `agence_id` oublié dans poser_agence ne vide jamais rien. Même fonction de la
+  // base, mêmes droits, mêmes refus. `agence_vue` (obligatoire) = l'agence retirée.
+  retirer_agence: Object.freeze({
+    fonction: 'poser_agence_facture', personne: true, rendAgencePosee: true, pasInstalle: MESSAGE_POSER_AGENCE_PAS_INSTALLE,
+    cles: Object.freeze({ facture_id: 'uuid', agence_vue: 'uuid' }),
+    args: (d) => ({ p_facture_id: d.facture_id, p_agence_vue: d.agence_vue, p_agence_id: null }),
   }),
   // A32 (026) : remplacer le chantier d'une facture acceptée déjà reliée, sans la rouvrir (la décision ne bouge pas). Une personne seulement.
   // A66 (034) : `ancien_chantier_id` = le chantier que l'appelant a lu juste avant ; absent ou null : refusé ICI (ancien_chantier_obligatoire), avant la base ;
@@ -1023,7 +1029,7 @@ export const ACTIONS_ACHATSBASE_A_BLANC = Object.freeze([
   'retirer_nom_chantier_lu', // 136 (AF5a)
   'rejeter_facture', 'annuler_rejet_facture', // 113 (spec 10)
   'changer_agence', // 143 (corriger sans rouvrir)
-  'poser_agence', // 175 (liste de choix unique)
+  'poser_agence', 'retirer_agence', // 175 (liste de choix unique)
   'saisir_facture_main', 'refuser_meme_facture', // 121 (A1a)
   'confirmer_meme_facture', 'trancher_ecart_saisie_facture', // 128 (A1b)
   'acquitter_point_facture', 'annuler_acquittement_point', // 142 (Acquitter 1)
@@ -1169,7 +1175,7 @@ const DETAILS_PAR_ACTION = Object.freeze({
   rejeter_facture: REFUS_REJET, // 113
   annuler_rejet_facture: REFUS_REJET, // 113
   changer_agence: REFUS_CHANGER_AGENCE, // 143
-  poser_agence: REFUS_POSER_AGENCE, // 175
+  poser_agence: REFUS_POSER_AGENCE, retirer_agence: REFUS_POSER_AGENCE, // 175
   saisir_facture_main: REFUS_SAISIE_MAIN, // 121
   refuser_meme_facture: REFUS_SAISIE_MAIN, // 121
   confirmer_meme_facture: REFUS_MEME_OUI, // 128
@@ -1617,7 +1623,7 @@ export function reponseChangementAgence(rendu) {
   r.avertissements = Array.isArray(rendu.avertissements) ? [...new Set(rendu.avertissements.filter((x) => typeof x === 'string' && /^[a-z0-9_]{1,64}$/.test(x)))] : [];
   return r;
 }
-/** 175 : la réponse de poser_agence_facture en LISTE BLANCHE : agence_id (uuid : la cible si l'agence choisie avait été fusionnée) et deja (elle y était, rien n'a été écrit). */
+/** 175 : la réponse de poser_agence_facture en LISTE BLANCHE : agence_id (uuid : la cible si l'agence choisie avait été fusionnée) et deja (elle y était, rien n'a été écrit). Remise « À choisir » : pas d'agence_id. */
 export function reponseAgencePosee(rendu) {
   const r = { ok: true };
   if (!objetSimple(rendu)) return r;

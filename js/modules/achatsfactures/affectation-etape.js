@@ -420,9 +420,9 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
     const lieu = ligne ? { ligneId: ligne.l.id, lignePosition: ligne.l.position ?? ligne.rang, designation: ligne.l.designation } : {};
     const entree = (texte, choix, role = null, plus = {}) => ({ texte, role: role ?? `entree-${choix.reponse}`, choisir: () => poser(d, { niveau, numeroBon, ...lieu, ...choix }), ...plus });
     const entrees = (saisie) => {
-      const fixes = saisie.trim() ? [] : entreesFixes(niveau).map((r) => {
+      const fixes = saisie.trim() ? [] : entreesFixes(niveau).filter((r) => r !== 'a_choisir').map((r) => {
         if (r === 'comme_au_dessus') return entree([`${MOTS_OU.comme_au_dessus} : `, libelleDestination(valeurDessus.reponse, valeurDessus.chantier_id, nom, { minuscule: true })], { reponse: 'comme_au_dessus' });
-        return entree(MOTS_OU[r], { reponse: r });
+        return entree(MOTS_OU[r], { reponse: r }, null, { fixe: true });
       });
       // AF5a : la proposition « lu sur le bon » en premier ; les chantiers fermés à la fin, barrés, jamais choisissables.
       const tri = chantiersDuMenu(d.chantiers, saisie, propose);
@@ -450,7 +450,8 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
             deja ? phraseModifierPartage(deja) : MOTS_ETAPE.partager),
           sansQuantite ? iconeInfo(quantiteLue ? MOTS_ETAPE.partageQuantiteNulle : MOTS_ETAPE.partageSansQuantite, MOTS_ETAPE.partager) : null));
     }
-    const liste = ouvrirListe(zone, { libelle: MOTS_ETAPE.menuOu, recherche: { texte: MOTS_ETAPE.chercher, role: 'chercher-chantier' }, entrees, aucun: MOTS_ETAPE.aucunResultat, pied: partage });
+    const liste = ouvrirListe(zone, { libelle: MOTS_ETAPE.menuOu, recherche: { texte: MOTS_ETAPE.chercher, role: 'chercher-chantier' }, entrees,
+      aChoisir: entreesFixes(niveau).includes('a_choisir') ? () => poser(d, { niveau, numeroBon, ...lieu, reponse: 'a_choisir' }) : null, aucun: MOTS_ETAPE.aucunResultat, pied: partage });
     if (!favorisConnus()) void chargerFavoris().then((lus) => { if (lus) liste.relister(); }); // pas encore lus : la liste se range dès qu'ils arrivent
   }
 

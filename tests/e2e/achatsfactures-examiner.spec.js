@@ -1322,8 +1322,9 @@ test('5.5 la liste met la proposition en premier, avec sa marque ; le choix cour
   const champ = cadre(page, 'agence').locator('[data-role="case-agence"]');
   await champ.click();
   const options = cadre(page, 'agence').getByRole('option');
-  await expect(options).toHaveCount(2);
+  await expect(options).toHaveCount(3); // la proposition, « À choisir » (vide la case, comme sur « Chantiers »), l'autre agence
   await expect(options.first()).toContainText('Point Q Matériaux'); // l'agence proposée d'après le SIRET
+  await expect(options.nth(1)).toHaveText('À choisir');
   await expect(options.first().locator('[data-role="marque-proposee"]')).toHaveText('(lue sur la facture)');
   await expect(cadre(page, 'agence').locator('.etape-menu-entree').last()).toHaveText('+ Créer une agence');
   await page.evaluate(() => { document.documentElement.dataset.theme = 'clair'; });

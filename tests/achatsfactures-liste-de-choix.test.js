@@ -1,14 +1,16 @@
-// La liste de choix unique (23/12/2026, spec « Une seule liste de choix »), hors navigateur. Les critères LC-1 à LC-9, un test nommé par numéro :
+// La liste de choix unique (23/12/2026, spec « Une seule liste de choix »), hors navigateur. Les critères LC-1 à LC-11, un test nommé par numéro :
 //   LC-1 les quatre états ; LC-2 le petit texte sous la case ; LC-3 le gabarit est le seul (aucun écran branché ne refait sa liste) ; LC-4 l'automatique fait partie du gabarit ;
-//   LC-5 la porte `poser_agence` ; LC-6 ses refus en français ; LC-7 base sans la migration 175 ; LC-8 qui a posé l'agence ; LC-9 les feuilles de style et les textes.
-// La base : outils/base/tests/175_agence_enregistree_tout_de_suite.sql (LC-B1 à LC-B7) ; à l'écran : tests/e2e/achatsfactures-liste-de-choix.spec.js. Données inventées (exemple.fr).
+//   LC-5 la porte `poser_agence` ; LC-6 ses refus en français ; LC-7 base sans la migration 175 ; LC-8 qui a posé l'agence ; LC-9 les feuilles de style et les textes ;
+//   LC-10 la porte `retirer_agence` (« À choisir ») ; LC-11 l'entrée « À choisir » du gabarit.
+// La base : outils/base/tests/175_agence_enregistree_tout_de_suite.sql (LC-B1 à LC-B8) ; à l'écran : tests/e2e/achatsfactures-liste-de-choix.spec.js. Données inventées (exemple.fr).
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { etatDeChoix } from '../js/modules/regles/liste-choix.js';
+import { etatDeChoix, placerAChoisir } from '../js/modules/regles/liste-choix.js';
 import { AUTO_DISPONIBLE } from '../js/modules/regles/etoile.js';
 import { AUTEUR_AUTO, TEXTES_LISTE, MODES_ETOILE, NOMS_CASES } from '../js/modules/regles/textes.js';
 import { auteurDeLAgence } from '../js/modules/achatsfactures/fiche-sans-rouvrir-logique.js';
+import { MOTS_OU } from '../js/modules/achatsfactures/affectation-mots.js';
 import { creerDonneesExaminer } from '../js/modules/achatsfactures/donnees-examiner.js';
 import { UTILISATEUR_ROBOT_REGLES, RPC_INTERDITES_N8N, RPC_PERMISES_N8N, LECTURES_NAVIGATEUR, LECTURES_ASSISTANT, LECTURES_INTERDITES_N8N, validerConfiguration } from '../functions/src/base/porte-base.js';
 import { SQL_CATALOGUE_RELATIONS, SQL_CATALOGUE_FONCTIONS } from '../functions/src/base/porte-requetes.js';
@@ -108,6 +110,23 @@ describe('LC-5 à LC-7 la porte poser_agence', () => {
       assert.equal(b.ouvertures.n, 0);
     }
   });
+  test('LC-10 remettre « À choisir » : une action à part (même fonction, agence null), l’agence vue obligatoire, jamais n8n ; un agence_id oublié dans poser_agence ne vide rien', async () => {
+    assert.ok(ACTIONS_ACHATSBASE.includes('retirer_agence') && ACTIONS_ACHATSBASE_A_BLANC.includes('retirer_agence') && ACTIONS_PORTE_SEULEMENT.includes('retirer_agence'));
+    assert.ok(RPC_INTERDITES_N8N.includes('retirer_agence'));
+    const corps = { action: 'retirer_agence', facture_id: F, agence_vue: A1 };
+    const b = base({ rendu: { ok: true, agence_id: null, deja: false } });
+    assert.deepEqual(await service(b).executer(ECRAN, corps), { ok: true, deja: false });
+    assert.deepEqual([b.appels[0].includes(A1), b.appels[0].includes(null), b.appels[0].includes('lea@exemple.fr')], [true, true, true]);
+    const { agence_id: _oubli, ...sansAgence } = POSER;
+    for (const faux of [{ ...corps, agence_vue: null }, { ...corps, agence_id: A2 }, sansAgence]) {
+      const c = base();
+      assert.equal((await refus(service(c).executer(ECRAN, faux)))?.statut, 400, JSON.stringify(faux));
+      assert.equal(c.ouvertures.n, 0);
+    }
+    assert.equal((await refus(service(base()).executer({ voie: 'n8n' }, corps))).statut, 403);
+    const e = await refus(service(base({ refus: 'a_change' })).executer(ECRAN, corps));
+    assert.deepEqual([e.statut, e.message], REFUS_POSER_AGENCE.a_change);
+  });
   test('LC-6 chaque refus de la base : une phrase en français, jamais le texte interne ni le code seul', async () => {
     for (const [motif, [http, phrase]] of Object.entries(REFUS_POSER_AGENCE)) {
       const e = await refus(service(base({ refus: motif })).executer(ECRAN, POSER));
@@ -136,6 +155,17 @@ describe('LC-8 et LC-9', () => {
     assert.equal(auteurDeLAgence({ statut: 'a_valider', etablissement_id: A2 }, posee), null);
     assert.equal(auteurDeLAgence({ statut: 'a_valider', etablissement_id: A1 }, { etat: 'absente', ligne: null }), null);
     assert.equal(auteurDeLAgence({ statut: 'acceptee', etablissement_id: A2, decide_par: 'max@exemple.fr' }, posee), 'max@exemple.fr');
+  });
+  test('LC-11 l’entrée « À choisir » vient du gabarit : un seul libellé, une seule place (sous la proposition, avant le reste)', () => {
+    assert.equal(TEXTES_LISTE.aChoisir, MOTS_OU.a_choisir);
+    const roles = (l) => placerAChoisir(l, () => {}).map((e) => (e.separation ? '|' : e.creer ? '+' : e.role));
+    const p = { role: 'entree-proposee' }; const x = { role: 'x' }; const fixe = { role: 'aucun', fixe: true }; const trait = { separation: true }; const plus = { creer: true };
+    assert.deepEqual(roles([p, trait, x, plus]), ['entree-proposee', '|', 'entree-a_choisir', '|', 'x', '+']);
+    assert.deepEqual(roles([p, plus]), ['entree-proposee', '|', 'entree-a_choisir', '+']);
+    assert.deepEqual(roles([x]), ['entree-a_choisir', '|', 'x']);
+    assert.deepEqual(roles([fixe, trait, x]), ['entree-a_choisir', 'aucun', '|', 'x']);
+    // Agence et Chantiers passent par l'option commune ; aucun des deux n'écrit l'entrée lui-même.
+    for (const f of ['examiner.js', 'affectation-etape.js']) { const s = code(`js/modules/achatsfactures/${f}`); assert.match(s, /\baChoisir\b/, f); assert.ok(!s.includes('entree-a_choisir'), f); }
   });
   test('LC-9 les règles des cases sont dans la feuille commune, une seule fois, et le gabarit n’écrit aucun texte en dur', () => {
     const commune = lire('css/achatscommun.css');

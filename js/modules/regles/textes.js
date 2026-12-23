@@ -98,6 +98,7 @@ export const AUTEUR_AUTO = 'robot:regles';
 
 /** La liste de choix unique (liste-choix.js, 23/12/2026) : la coche verte d'une proposition. */
 export const TEXTES_LISTE = Object.freeze({
+  aChoisir: 'À choisir', // l'entrée qui vide la case (option `aChoisir` de ouvrirListe)
   valider: 'Valider',
   validerValeur: (valeur) => `Valider : ${valeur}`,
 });

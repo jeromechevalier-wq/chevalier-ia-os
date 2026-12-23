@@ -358,7 +358,7 @@ export const RPC_INTERDITES_N8N = Object.freeze(['poser_socle', 'poser_reflet', 
   'factures_compter', 'choisir_agence_facture', 'compter_essai', 'assignations_ouvertes', 'sans_validation_actif',
   'rejeter_facture', 'annuler_rejet_facture', // 113 (spec 10) : rejeter une facture, annuler le rejet : gestes d'une personne ; fermés aussi à n8n par la base (revoke)
   'changer_agence_facture', 'changer_agence', 'recaler_numero_facture_validee', 'libelle_agence_journal', // 143 : changer l'agence d'une facture validée, geste d'une personne ; fermées aussi à n8n par la base (revoke)
-  'poser_agence_facture', 'poser_agence', // 175 : enregistrer l'agence d'une facture qui ne compte pas encore, geste d'une personne ; fermée aussi à n8n par la base (voie)
+  'poser_agence_facture', 'poser_agence', 'retirer_agence', // 175 : enregistrer (ou remettre « À choisir ») l'agence d'une facture qui ne compte pas encore, geste d'une personne ; fermée aussi à n8n par la base (voie)
   'completer_siren_fournisseur', // 159 (AG1b) : remplir le SIREN vide d'une fiche, geste définitif d'une personne ; fermée aussi à n8n par la base (revoke)
   'fiches_reclamant_cle', 'rendre_cle_facture_rejetee', 'rattraper_cles_rejetees', 'factures_decisions_cle_numero', // 160 (DBL1) : la clé du numéro passe à la fiche gardée : appelées par la base seule
   'accepter_hausses', // 118 (NG1) : accepter les N hausses d'un coup, geste d'une personne ; fermé aussi à n8n par la base (revoke de robot_reflets)

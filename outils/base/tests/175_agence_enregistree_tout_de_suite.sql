@@ -1,5 +1,5 @@
 -- 175 : L'AGENCE D'UNE FACTURE QUI NE COMPTE PAS ENCORE S'ENREGISTRE TOUT DE SUITE (migration 175, liste de choix unique). Données INVENTÉES seulement.
--- Critères LC-B1 à LC-B7 : écrite tout de suite sans décision ; changer ; refus nommés sans écriture ; agence fusionnée ; qui l'a posée (vue) ; espaces et droits ; retour arrière.
+-- Critères LC-B1 à LC-B8 (LC-B8 : remise « À choisir ») : écrite tout de suite sans décision ; changer ; refus nommés sans écriture ; agence fusionnée ; qui l'a posée (vue) ; espaces et droits ; retour arrière.
 \ir aides.inc
 set lock_timeout = '20s';
 set statement_timeout = '180s';
@@ -139,7 +139,6 @@ do $$
 declare f uuid := pg_temp.fa('B3', 'F-302'); g uuid := pg_temp.fa('B3-r', 'F-303'); x record; v_n int; v_voie text;
 begin
   select count(*) into v_n from public.journal_modifications where apres ->> 'quoi' = 'agence choisie';
-  perform pg_temp.egal(pg_temp.detail_de(format('select public.poser_agence_facture(%L, null, null, %L)', f, 'personne1@exemple.fr')), 'agence_obligatoire', 'LC-B3 : agence obligatoire');
   perform pg_temp.egal(pg_temp.detail_de(format('select public.poser_agence_facture(%L, null, %L, %L)', f, pg_temp.id('U1'), '  ')), 'qui_obligatoire', 'LC-B3 : qui obligatoire');
   perform pg_temp.egal(pg_temp.detail_de(format('select public.poser_agence_facture(%L, null, %L, %L)', gen_random_uuid(), pg_temp.id('U1'), 'personne1@exemple.fr')), 'facture_introuvable', 'LC-B3 : facture introuvable');
   perform pg_temp.egal(pg_temp.detail_de(format('select public.poser_agence_facture(%L, %L, %L, %L)', f, pg_temp.id('U2'), pg_temp.id('U1'), 'personne1@exemple.fr')), 'a_change', 'LC-B3 : l''agence vue n''est plus celle de la base');
@@ -167,6 +166,46 @@ begin
   r := public.poser_agence_facture(f, null, x.agence_id, 'personne1@exemple.fr');
   perform pg_temp.egal((r ->> 'agence_id')::uuid, pg_temp.id('D1'), 'LC-B4 : la réponse dit la cible');
   perform pg_temp.egal((select etablissement_id from public.factures_identite where id = f), pg_temp.id('D1'), 'LC-B4 : la fiche porte la cible');
+end $$;
+
+-- ------------------------------------------------------------------ LC-B8 : remettre « À choisir » l'agence d'une facture qui ne compte pas encore
+do $$
+declare f uuid := pg_temp.fa('B8', 'F-308'); g uuid := pg_temp.fa('B8-r', 'F-309'); r jsonb; v_av text; j record; v_n int; v_voie text;
+begin
+  v_av := pg_temp.reste(f);
+  perform public.poser_agence_facture(f, null, pg_temp.id('U1'), 'personne1@exemple.fr');
+  -- Refus : mêmes gardes que pour un choix, rien n'est écrit.
+  select count(*) into v_n from public.journal_modifications where apres ->> 'quoi' = 'agence retirée';
+  perform pg_temp.egal(pg_temp.detail_de(format('select public.poser_agence_facture(%L, %L, null, %L)', f, pg_temp.id('U2'), 'personne1@exemple.fr')), 'a_change', 'LC-B8 : l''agence vue n''est plus celle de la base');
+  perform pg_temp.egal(pg_temp.detail_de(format('select public.poser_agence_facture(%L, null, null, %L)', f, 'personne1@exemple.fr')), 'a_change', 'LC-B8 : aucune agence vue alors qu''il y en a une : rien n''est effacé');
+  perform pg_temp.egal(pg_temp.detail_de(format('select public.poser_agence_facture(%L, %L, null, %L)', f, pg_temp.id('U1'), ' ')), 'qui_obligatoire', 'LC-B8 : qui obligatoire');
+  foreach v_voie in array array['n8n', ''] loop
+    perform set_config('app.par_ou', v_voie, false);
+    perform pg_temp.egal(pg_temp.detail_de(format('select public.poser_agence_facture(%L, %L, null, %L)', f, pg_temp.id('U1'), 'personne1@exemple.fr')), 'voie_refusee', 'LC-B8 : voie « ' || v_voie || ' » refusée');
+  end loop;
+  perform pg_temp.devant('espace-b');
+  perform pg_temp.egal(pg_temp.detail_de(format('select public.poser_agence_facture(%L, null, null, %L)', f, 'personne2@exemple.fr')), 'facture_introuvable', 'LC-B8 : la facture d''un autre espace');
+  perform pg_temp.devant('espace-a');
+  perform pg_temp.egal((select etablissement_id from public.factures_identite where id = f), pg_temp.id('U1'), 'LC-B8 : refusé, l''agence reste');
+  perform pg_temp.egal((select count(*)::int from public.journal_modifications where apres ->> 'quoi' = 'agence retirée'), v_n, 'LC-B8 : refusé, rien au journal');
+  -- Remettre « À choisir ».
+  r := public.poser_agence_facture(f, pg_temp.id('U1'), null, 'personne2@exemple.fr');
+  perform pg_temp.egal((r ->> 'ok') || '/' || (r ->> 'deja') || '/' || coalesce(r ->> 'agence_id', '-'), 'true/false/-', 'LC-B8 : réponse');
+  perform pg_temp.egal((select etablissement_id from public.factures_identite where id = f), null::uuid, 'LC-B8 : plus d''agence');
+  perform pg_temp.egal(pg_temp.reste(f), v_av, 'LC-B8 : ni décision, ni fournisseur, ni SIREN, ni numéro, ni chantier ne bougent');
+  select * into j from public.journal_modifications where table_nom = 'factures' and enregistrement_id = f and apres ->> 'quoi' = 'agence retirée' order by id desc limit 1;
+  perform pg_temp.egal(j.qui || '/' || (j.avant ->> 'agence') || '/' || coalesce(j.apres ->> 'agence', '-'), 'personne2@exemple.fr/' || public.libelle_agence_journal(pg_temp.id('U1')) || '/-', 'LC-B8 : journal, qui et quelle agence d''avant');
+  perform pg_temp.egal((select count(*) from public.v_agences_posees where facture_id = f), 0::bigint, 'LC-B8 : la vue ne dit plus personne');
+  r := public.poser_agence_facture(f, null, null, 'personne1@exemple.fr');
+  perform pg_temp.egal(r ->> 'deja', 'true', 'LC-B8 : déjà sans agence : rien n''est écrit');
+  perform pg_temp.egal((select count(*)::int from public.journal_modifications where apres ->> 'quoi' = 'agence retirée'), v_n + 1, 'LC-B8 : une seule ligne au journal');
+  -- Choisir de nouveau, puis la facture compte : plus de remise possible. Rejetée : non plus.
+  perform public.poser_agence_facture(f, null, pg_temp.id('U1'), 'personne1@exemple.fr');
+  perform pg_temp.egal((select pose_par from public.v_agences_posees where facture_id = f), 'personne1@exemple.fr', 'LC-B8 : choisie de nouveau');
+  perform pg_temp.accepter(f, 'U1');
+  perform pg_temp.egal(pg_temp.detail_de(format('select public.poser_agence_facture(%L, %L, null, %L)', f, pg_temp.id('U1'), 'personne1@exemple.fr')), 'agence_deja_validee', 'LC-B8 : facture qui compte');
+  perform public.rejeter_facture(g, 'fraude', 'Exemple de motif', null, 'a_valider', 'personne1@exemple.fr');
+  perform pg_temp.egal(pg_temp.detail_de(format('select public.poser_agence_facture(%L, null, null, %L)', g, 'personne1@exemple.fr')), 'facture_rejetee', 'LC-B8 : facture rejetée');
 end $$;
 
 -- ------------------------------------------------------------------ LC-B6 : espaces et droits

@@ -69,17 +69,31 @@ function entree(e) {
 }
 
 /**
+ * L'entrée « À choisir » (elle vide la case), la même et à la même place dans toutes les listes : sous la proposition, avant tout le reste ; absente pendant une recherche.
+ * Une entrée marquée `fixe` (« Aucun chantier », « Stock ») la suit sans trait ; le reste est séparé par un trait.
+ */
+export function placerAChoisir(liste, choisir) {
+  const propose = liste[0]?.role === 'entree-proposee';
+  const i = propose ? (liste[1]?.separation ? 2 : 1) : 0;
+  const suite = liste.slice(i);
+  const trait = { separation: true };
+  return [...liste.slice(0, i), propose && i === 1 ? trait : null, { texte: TEXTES_LISTE.aChoisir, role: 'entree-a_choisir', fixe: true, choisir },
+    suite.length && !suite[0].fixe && !suite[0].separation && !suite[0].creer ? trait : null, ...suite].filter(Boolean);
+}
+
+/**
  * Ouvre la liste sous la case. `libelle` : son nom lu à voix haute ; `recherche` : { texte, role } (null : pas de recherche, liste courte) ; `entrees(saisie)` : la liste pour cette saisie
- * (les vides sont retirés) ; `aucun` : la phrase quand la recherche ne trouve rien ; `pied` : un nœud sous la liste, qui reste pendant la recherche. Fermeture : Échap (le focus revient sur la
+ * (les vides sont retirés) ; `aChoisir()` : vide la case, par l'entrée « À choisir » (null : la case ne peut pas être vidée, pas d'entrée) ; `aucun` : la phrase quand la recherche ne trouve rien ; `pied` : un nœud sous la liste, qui reste pendant la recherche. Fermeture : Échap (le focus revient sur la
  * case), un clic ailleurs, un choix. Flèches bas et haut : d'une entrée à l'autre. Rend { relister } (la liste a changé : favoris arrivés après l'ouverture).
  */
-export function ouvrirListe(zone, { libelle, recherche = null, entrees, aucun = '', pied = null, classe = '' }) {
+export function ouvrirListe(zone, { libelle, recherche = null, entrees, aChoisir = null, aucun = '', pied = null, classe = '' }) {
   fermerListe();
   const champ = recherche ? h('input', { type: 'search', class: 'champ etape-menu-chercher', placeholder: recherche.texte, 'aria-label': recherche.texte, dataset: { role: recherche.role } }) : null;
   const liste = h('div', { class: 'etape-menu-liste', role: 'listbox', 'aria-label': libelle });
   const relister = () => {
     const saisie = champ?.value ?? '';
-    const choix = entrees(saisie).filter(Boolean);
+    const lues = entrees(saisie).filter(Boolean);
+    const choix = aChoisir && !saisie.trim() ? placerAChoisir(lues, aChoisir) : lues;
     const trouve = choix.some((e) => !e.separation && !e.creer);
     const creer = choix.filter((e) => e.creer);
     liste.replaceChildren(...choix.filter((e) => !e.creer).map(entree), ...(!trouve && saisie.trim() && aucun ? [h('p', { class: 'aide etape-menu-vide' }, aucun)] : []), ...creer.map(entree));

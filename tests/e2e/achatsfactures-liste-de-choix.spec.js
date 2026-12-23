@@ -195,3 +195,68 @@ test('LC-E11 « Catégories » : la même liste ; ni étoile ni coche (l’IA n�
   await expect(cat.locator('.etoile-ia, [data-action="valider-case"]')).toHaveCount(0);
   await capturer(page, 'LC-E11-categories', cat);
 });
+
+test('LC-E13 « À choisir » dans la liste, comme sur « Chantiers » : la case se vide, c’est enregistré tout de suite, et on peut choisir de nouveau', async ({ page }) => {
+  await ouvrir(page);
+  await coche(page).click();
+  await expect(etat(page)).toHaveText('validée par toi');
+  await laCase(page).click();
+  const entree = menu(page).getByRole('option', { name: 'À choisir', exact: true });
+  await expect(menu(page).getByRole('option').first()).toHaveText('À choisir'); // rien n'est proposé : en premier
+  await expect(zone(page).locator('.etape-case-zone > button')).toHaveCount(1); // pas de croix
+  await menu(page).getByRole('searchbox').fill('Sud');
+  await expect(entree).toHaveCount(0);
+  await menu(page).getByRole('searchbox').fill('');
+  await capturer(page, 'LC-E13-liste-a-choisir');
+  await entree.click();
+  await expect(laCase(page)).toHaveAttribute('data-style', 'afaire');
+  await expect(laCase(page)).toHaveText(/À choisir/);
+  await expect(etat(page)).toHaveCount(0);
+  await expect(coche(page)).toHaveCount(0);
+  expect(await appels(page, 'retirer_agence')).toEqual([{ facture_id: 'af1', agence_vue: 'ag1' }]);
+  await capturer(page, 'LC-E13-remise-a-choisir');
+  // En revenant : l'agence n'est plus enregistrée ; celle que la facture laisse deviner est de nouveau PROPOSÉE, jamais posée.
+  await relire(page);
+  await expect(laCase(page)).toHaveAttribute('data-style', 'proposee');
+  // Une proposition s'écarte de la même façon, sans rien écrire (rien n'est enregistré).
+  await laCase(page).click();
+  await expect(menu(page).getByRole('option').nth(1)).toHaveText('À choisir'); // sous la proposition
+  await entree.click();
+  await expect(laCase(page)).toHaveAttribute('data-style', 'afaire');
+  expect(await appels(page, 'retirer_agence')).toHaveLength(1);
+  await laCase(page).click();
+  await menu(page).getByRole('option', { name: /Agence Sud/ }).click();
+  await expect(etat(page)).toHaveText('validée par toi');
+  expect((await appels(page, 'poser_agence')).at(-1)).toEqual({ facture_id: 'af1', agence_vue: null, agence_id: 'ag2' });
+});
+
+test('LC-E14 « À choisir » : même libellé et même place sur « Chantiers » ; refus de la base dit sous la case ; absent quand la case ne peut pas être vidée', async ({ page }) => {
+  await ouvrir(page);
+  await coche(page).click();
+  await expect(etat(page)).toHaveText('validée par toi');
+  await page.evaluate(() => { window.__faux.refusAgence = { code: 'refus', message: 'Phrase de refus.' }; });
+  await laCase(page).click();
+  await menu(page).locator('[data-role="entree-a_choisir"]').click();
+  await expect(zone(page).locator('[data-erreur="agence"]')).toHaveText('Phrase de refus.');
+  await expect(laCase(page)).toContainText('Agence Nord');
+  await ouvrirEtape(page);
+  await etape(page).locator('[data-role="case-ou"]').first().click(); // toute la facture
+  await expect(menu(page).locator('[data-role="entree-a_choisir"]')).toHaveText('À choisir');
+  await capturer(page, 'LC-E14-chantiers-a-choisir', etape(page));
+  await page.keyboard.press('Escape');
+  await caseBon(page, '8812').click(); // un bon : « Comme au-dessus » à la place
+  await expect(menu(page).locator('[data-role="entree-a_choisir"]')).toHaveCount(0);
+});
+
+test('LC-E15 facture qui compte, ou base sans 175 qui a déjà l’agence : pas d’entrée « À choisir »', async ({ page }) => {
+  await ouvrir(page, { agencesPosees: false, factures: avecFiche().map((f) => (f.id === 'af1' ? { ...f, etablissement_id: 'ag1' } : f)) });
+  await laCase(page).click();
+  await expect(menu(page).getByRole('option', { name: /Agence Sud/ })).toBeVisible();
+  await expect(menu(page).locator('[data-role="entree-a_choisir"]')).toHaveCount(0);
+  await page.evaluate(() => { window.__faux.factures.find((f) => f.id === 'af5').etablissement_id = 'ag1'; location.hash = '#/achatsfactures/examiner/af5'; });
+  await expect(page.locator('[data-role="examiner"] [data-etat="chargement"]')).toHaveCount(0);
+  await expect(etat(page)).toBeVisible();
+  await laCase(page).click();
+  await expect(menu(page).getByRole('option', { name: /Agence Sud/ })).toBeVisible();
+  await expect(menu(page).locator('[data-role="entree-a_choisir"]')).toHaveCount(0);
+});

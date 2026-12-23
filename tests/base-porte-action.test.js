@@ -257,7 +257,7 @@ describe('A6 route /action de la porte (écran et n8n)', () => {
       'saisir_facture_main', 'refuser_meme_facture', // 121 : facture-a-la-main.test.js
       'confirmer_meme_facture', 'trancher_ecart_saisie_facture', // 128 : facture-meme-oui.test.js
       'acquitter_point_facture', 'annuler_acquittement_point', // 142 : achats-points-acquittes-porte.test.js
-      'relier_chantier', 'changer_agence' /* 143 : achats-corriger-sans-rouvrir.test.js */, 'poser_agence' /* 175 : achatsfactures-liste-de-choix.test.js */, 'changer_chantier', 'creer_agence', 'creer_chantier', 'modifier_chantier',
+      'relier_chantier', 'changer_agence' /* 143 : achats-corriger-sans-rouvrir.test.js */, 'poser_agence', 'retirer_agence' /* 175 : achatsfactures-liste-de-choix.test.js */, 'changer_chantier', 'creer_agence', 'creer_chantier', 'modifier_chantier',
       'valider_rapprochement', 'refuser_suggestion', 'reprendre_suggestion', 'dissocier_rapprochement', 'defaire_groupe', 'annuler_refus_suggestion', 'oublier_refus_suggestion',
       'marquer_test_facture', 'demarquer_test_facture', 'marquer_sans_equivalent', 'decider_hausse', 'accepter_hausses', 'noter_resultat_decision',
       'mettre_a_negocier_ligne', 'suggerer_negociation', 'ouvrir_negociation', 'regler_reference_negociation', // 156 : achats-negociation-porte.test.js
