@@ -1,7 +1,7 @@
 // L'étoile PAR LIEN (23/12/2026, spec et maquette « essai C » validées par le propriétaire) sur les cases « Agence » et « Chantiers » de la fiche d'une facture. Un test par point (EL-E1…).
 // Ordinateur seulement. Données INVENTÉES (dépôt public). Faux réseau : _faux-affectation.js, option `liensIa` (base AVEC la migration 178) ; sans l'option, l'écran d'avant.
 // Captures (claires et sombres) seulement si CAPTURES_EL est donné (dossier hors du dépôt).
-import { test, expect, attendreCalme, CHARLES, PROJET, FIRESTORE, ECRAN_PARCOURS } from './outils.js';
+import { test, expect, attendreCalme, CHARLES, PROJET, FIRESTORE, ECRAN_PARCOURS, masquerMenu } from './outils.js';
 import { semerFicheEmulateur } from '../_fiche-emulateur.js';
 import { factures, AGENCE, A, ouvrirFiche, etape, caseBon, ouvrirEtape, choisir, affectations } from './_faux-affectation.js';
 
@@ -45,6 +45,7 @@ test.afterAll(() => semerTitulaire(true));
 
 test('EL-E1 ordre case, coche, étoile ; bords gauches et étoiles alignés sur toutes les rangées ; sans coche, la case s’allonge jusqu’à l’étoile', async ({ page }) => {
   await ouvrir(page);
+  await masquerMenu(page); // largeur de page d'avant : menu affiché à 1240 px, le chantier proposé est coupé
   await ouvrirEtape(page);
   const boites = async (r) => ({ laCase: await r.locator('[data-role="case-ou"]').first().boundingBox(), etoile: await r.locator('[data-role="etoile-lien"]').first().boundingBox(),
     coche: await r.locator('[data-action="valider-case"]').count() ? await r.locator('[data-action="valider-case"]').boundingBox() : null });
