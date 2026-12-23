@@ -364,7 +364,8 @@ end $$;
 do $$
 begin
   perform set_config('app.noms_chantiers_lus_porte', '1', true);
-  insert into public.noms_chantiers_lus (ecrit, chantier_id) values ('chantier essai lot 1', (select c.id from public.chantiers c order by c.cree_le, c.id limit 1));
+  insert into public.noms_chantiers_lus (ecrit, chantier_id, fournisseur_id)   -- 158 : une écriture vaut pour un fournisseur
+  values ('chantier essai lot 1', (select c.id from public.chantiers c order by c.cree_le, c.id limit 1), (select f.id from public.fournisseurs f order by f.cree_le, f.id limit 1));
   perform set_config('app.noms_chantiers_lus_porte', '', true);
 end $$;
 -- 142 : un point acquitté (donnée inventée), écrit sous le rôle de la porte avec la marque que pose la fonction ; l'écran et une personne le temps du bloc (la garde les exige).

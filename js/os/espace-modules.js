@@ -17,7 +17,6 @@ import { normaliserMarque, routeDansEspace } from './marque.js';
 import { portailDevisBranche } from './portail-branche.js';
 import { PORTAILS, portailDeRoute, modulesDuPortail, cleEntreeDe, ecranSocleDeRoute } from './portail.js';
 import { actionsDuPortail } from './portail-actions.js';
-import { blocIntrouvablePortail } from './portail-introuvable.js';
 import { h, icone, vider, remplir } from './ui.js';
 import { monterModules } from './montage.js';
 import { repere, sessionOuverte } from './reperes.js';
@@ -126,16 +125,25 @@ export async function ouvrirEspaceModules(racine, { client, marque, compte, acti
     const m = modules.find((x) => x.prefixe === segs[0]);
     if (!m || !moduleAccessible(segs[0], actifs) || (idsPortail && !idsPortail.includes(m.id))) {
       vue?.quitter?.();
-      vue = { cle: 'introuvable', quitter: null };
+      const vueIntrouvable = { cle: 'introuvable', quitter: null };
+      vue = vueIntrouvable;
       vider(coquille.contenu);
-      coquille.contenu.append(idsPortail
-        ? blocIntrouvablePortail(idsPortail.length
+      if (idsPortail) {
+        const liens = idsPortail.length
           ? { retourHref: lien(accueil), completHref: m && moduleAccessible(segs[0], actifs) ? lien(segs.join('/'), `espace/${client}`) : null }
-          : { retourHref: lien('', `espace/${client}`), retourHorsPortail: true }) // Devis non acheté : le portail est vide, on renvoie à l'espace complet
-        : h('div', { class: 'page-introuvable' },
+          : { retourHref: lien('', `espace/${client}`), retourHorsPortail: true }; // Devis non acheté : le portail est vide, on renvoie à l'espace complet
+        import('./portail-introuvable.js').then((mod) => { // chargé à la demande (23/12/2026), comme dans js/main.js : portail débranché, rien à faire dans le noyau
+          if (vue === vueIntrouvable) coquille.contenu.append(mod.blocIntrouvablePortail(liens)); // sinon l'utilisateur est déjà ailleurs
+        }).catch((e) => {
+          console.warn(e);
+          if (vue === vueIntrouvable) coquille.contenu.append(h('p', { class: 'erreur', role: 'alert' }, 'Impossible d’ouvrir cet écran pour le moment. Réessaie.'));
+        });
+      } else {
+        coquille.contenu.append(h('div', { class: 'page-introuvable' },
           h('h1', {}, 'Page introuvable'),
           h('p', { class: 'aide' }, "Cette page n'existe pas ou n'est pas disponible dans cet espace."),
           h('a', { class: 'bouton bouton-principal', href: lien(accueil) }, icone('house', { taille: 16 }), "Retour à l'accueil")));
+      }
       coquille.activer('');
       return;
     }

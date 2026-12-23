@@ -63,6 +63,16 @@ describe('R3 bis : les relevés gardés par la relecture', () => {
     for (const c of ['totaux_imprimes', 'mentions_imprimees', 'prix_nets_imprimes']) assert.equal(copiee[c], null, `${c} d'avant ne reste pas`);
     assert.deepEqual(copiee.contact_fournisseur, { telephone: '0' });
   });
+  test('R3 ter la trace dit que les bons (et les lignes) viennent du code, et une relecture suivante ne le perd pas', () => {
+    const bons = [{ numero: 'B1' }];
+    const contact = { contact_fournisseur: { telephone: '0' } };
+    const trace = (ancienne, nouvelle) => completerCode(ancienne, nouvelle, { le: 'L' }).relecture;
+    assert.deepEqual(trace({ lecture: 'ia' }, { bons }), { le: 'L', bons_par_code: true });
+    assert.deepEqual(trace({ lecture: 'ia', bons }, { ...contact }), { le: 'L' }, 'les bons de l\'IA restent ceux de l\'IA');
+    assert.deepEqual(trace({ lecture: 'ia', bons }, { ...contact, bons: [] }), { le: 'L' });
+    assert.deepEqual(trace({ relecture: { lignes_remplacees: { avant: 1, apres: 1 } } }, contact), { le: 'L', bons_par_code: true, lignes_par_code: true });
+    assert.deepEqual(trace({ relecture: { bons_par_code: true, lignes_par_code: true } }, contact), { le: 'L', bons_par_code: true, lignes_par_code: true });
+  });
   test('prix unitaire comparé finement : 1,234 et 1,23 ne sont pas « identiques »', () => {
     assert.notDeepEqual(ligneComparable(ligne(1, { prix: 1.234, montant: 1.23 })), ligneComparable(ligne(1, { prix: 1.23, montant: 1.23 })));
     assert.deepEqual(ligneComparable(ligne(1, { prix: 0.1 + 0.2, montant: 1 })), ligneComparable(ligne(1, { prix: 0.3, montant: 1 })));

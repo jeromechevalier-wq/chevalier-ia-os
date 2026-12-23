@@ -10,7 +10,8 @@
 //  - PDF : chaque bon s'ouvre par une rangée « <AGENCE> - ATC <code> - BON <numéro> du <jj/mm/aaaa> - Enlevé - Magasin » (parfois « ATC » et « - » dans deux cellules, « Enlevé » mal encodé),
 //    suivie d'une rangée « Ref. BC Client : | <texte libre ou .> » (pas toujours), puis d'une rangée « Chantier : <numéro> <nom> » (pas toujours). La date du bon et ce chantier ne se lisent que dans le PDF.
 //    Le chantier du bon = « Chantier : … » quand il est imprimé (22/12/2026) ; sinon la référence de commande, comme avant.
-// Cette règle fournit : `lireBonsFacturX` (les bons et leurs lignes, rangés dans `extraction.bons`) et `rangeeDeBon` (les cadres jaunes du bon et de sa référence de commande, voir reperes.js).
+//  - Unité (22/12/2026) : le XML écrit le code « C62 » (pièce) sur presque toutes les lignes ; l'unité vraie (« CT », « SA », « PI »...) n'est imprimée que dans la colonne « UV » du PDF.
+// Cette règle fournit : `lireBonsFacturX` (les bons et leurs lignes, rangés dans `extraction.bons`), `lireUnitesFacturX` (l'unité imprimée de chaque ligne) et `rangeeDeBon` (les cadres jaunes du bon et de sa référence de commande, voir reperes.js).
 // ======================================================================================================
 
 const SIREN = '057802753';
@@ -127,6 +128,42 @@ function lireBonsFacturX({ lignes = [], rangs = [] } = {}) {
   return { bons, avertissements, diagnostic: { bons: 'ranges', nb_bons: bons.length, chantiers_lus: chantiers.lus, chantiers_a_verifier: chantiers.differents } };
 }
 
+// Un nombre imprimé : « 0,6000 », « -14,0000 », « 1 103,88 ». Sinon null.
+const RE_NOMBRE = /^-?\d{1,3}(?:[ .\u00A0\u202F]?\d{3})*(?:,\d+)?$/;
+const nombreImprime = (t) => (RE_NOMBRE.test(t) ? Number(t.replace(/[ .\u00A0\u202F]/g, '').replace(',', '.')) : null);
+const egal = (a, b) => typeof a === 'number' && typeof b === 'number' && Math.abs(a - b) < 0.00005;
+// L'unité imprimée : 1 à 3 lettres ou chiffres, dont une lettre au moins (« CT », « M2 »).
+const RE_UNITE = /^(?=.*[a-z])[a-z0-9]{1,3}$/i;
+
+/** Une rangée d'article du PDF : code | nombre | désignation | quantité | UV | prix unitaire | montant | code TVA (parfois absent). Rend { reference, designation, quantite, unite, prix, montant }, ou null. */
+function rangeeDArticle(texte) {
+  const c = String(texte ?? '').split('|').map((x) => x.trim());
+  if (/^[A-Z]$/.test(c.at(-1))) c.pop();
+  if (c.length < 7) return null;
+  const [quantite, unite, prix, montant] = c.slice(-4);
+  const r = { reference: c[0], designation: norm(c.slice(2, -4).join(' ')), quantite: nombreImprime(quantite), unite, prix: nombreImprime(prix), montant: nombreImprime(montant) };
+  return r.reference && RE_UNITE.test(unite) && nombreImprime(c[1]) !== null && r.quantite !== null && r.prix !== null && r.montant !== null ? r : null;
+}
+
+/**
+ * L'unité IMPRIMÉE de chaque ligne (« CT », « SA »...), telle quelle : une liste de la longueur de `lignes`, null quand la preuve n'est pas sûre (l'unité du XML reste alors).
+ * Preuve : une rangée du PDF porte la référence, la désignation, la quantité, le prix unitaire et le montant de la ligne. Plusieurs rangées identiques (le même article livré deux fois) : acceptées
+ * seulement si elles portent toutes la même unité. Sur un avoir (`avoir`), le PDF imprime quantité et montant avec le signe inverse du XML. Une ligne de frais n'est jamais touchée.
+ * Ne change jamais une quantité, un prix ni un montant ; aucune conversion.
+ */
+function lireUnitesFacturX({ lignes = [], rangs = [], avoir = false } = {}) {
+  if (!Array.isArray(lignes)) return [];
+  const rangees = (Array.isArray(rangs) ? rangs : []).flat().map(rangeeDArticle).filter(Boolean);
+  const signe = avoir ? -1 : 1;
+  return lignes.map((l) => {
+    if (!l?.reference || estFrais(l)) return null;
+    const trouvees = rangees.filter((r) => r.reference === String(l.reference).trim() && r.designation === norm(l.designation)
+      && egal(r.quantite, signe * l.quantite) && egal(r.prix, l.prix_unitaire_ht) && egal(r.montant, signe * l.total_ht));
+    const unites = new Set(trouvees.map((r) => r.unite.toUpperCase()));
+    return unites.size === 1 ? trouvees[0].unite : null;
+  });
+}
+
 /** La règle, fabriquée à partir de la façon de reconnaître le fournisseur (les essais en fabriquent une avec un SIREN inventé). */
 export function creerRegleFournisseurFacturX({ sirens = [SIREN] } = {}) {
   return Object.freeze({
@@ -135,8 +172,9 @@ export function creerRegleFournisseurFacturX({ sirens = [SIREN] } = {}) {
     sirens: Object.freeze([...sirens]),
     motsNom: Object.freeze([]),   // jamais reconnu par son nom
     lireBonsFacturX,
+    lireUnitesFacturX,   // l'unité imprimée sur le PDF, à la place du code du XML (moteur.js)
     rangeeDeBon,   // règles de repères (cadres jaunes du bon et de sa référence de commande), voir reperes.js
-    // Aucune consigne pour l'IA : ses factures sont lues par le XML (sans IA), la règle ne touche ni aux lignes ni aux montants.
+    // Aucune consigne pour l'IA : ses factures sont lues par le XML (sans IA), la règle ne touche ni aux quantités, ni aux prix, ni aux montants.
     consigne: 'Consigne propre à ce fournisseur (Fournisseur Factur-X) :\n- Aucune consigne particulière : ses factures sont lues par le XML.',
     // Ce que fait ce fichier, dit simplement, montré en lecture seule dans Réglages › Lecture IA › « Règles de lecture ». AUCUNE logique ne s'en sert.
     // `depuis` : date d'entrée dans le code ; `ref` : la PR. Toute règle ajoutée ci-dessus s'écrit aussi ici (tests/lecture-ia-regles.test.js), puis `node scripts/fabriquer-regles-lecture.js`.
@@ -147,6 +185,7 @@ export function creerRegleFournisseurFacturX({ sirens = [SIREN] } = {}) {
       { code: 'chantier_imprime', nom: 'Chantier imprimé sous le bon', quoi: 'Quand « Chantier : … » est imprimé sous le bon, c\'est lui le chantier du bon, jamais la référence de commande du client.', depuis: '2026-12-22', ref: null },
       { code: 'reference_commande', nom: 'Référence de commande du client', quoi: 'Sans « Chantier : … » imprimé, « Ref. BC Client » sert de chantier si le fichier électronique et le PDF la lisent pareil ; un point seul veut dire « vide ».', depuis: '2026-12-20', ref: null },
       { code: 'prudence_bons', nom: 'Aucun bon en cas de doute', quoi: 'Si un bon n\'a pas sa rangée dans le PDF, ou si une ligne ne se range pas sous un bon, aucun bon n\'est rangé et la facture est signalée « BL à vérifier ».', depuis: '2026-12-20', ref: null },
+      { code: 'unite_imprimee', nom: 'Unité imprimée', quoi: 'L\'unité d\'une ligne est celle imprimée sur le PDF (« CT », « SA »…), telle quelle, sans conversion ; en cas de doute, celle du fichier électronique reste.', depuis: '2026-12-22', ref: null },
       { code: 'cadres_bons', nom: 'Cadres jaunes des bons', quoi: 'Le bon est surligné sur sa rangée « BON … du … » du PDF, et son chantier (ou sa référence) sur sa rangée, juste dessous ; sans preuve sûre, aucun cadre.', depuis: '2026-12-20', ref: null },
     ].map(Object.freeze)),
   });
