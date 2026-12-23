@@ -1,6 +1,7 @@
 // Module Achats « Tableau de bord 2 » : les chiffres des graphiques sont recalculés à partir des factures FILTRÉES, avec les mêmes règles que les vues v_td_* :
 // avoirs en négatif déjà dans montant_ht, mois futurs exclus des séries mensuelles, classement des fournisseurs à partir des seules factures acceptées de montant positif. LOGIQUE PURE.
 // (L'ancien classement « Pareto 80/20 » est retiré dans l'appli d'origine : seul le classement des fournisseurs qui sert au « top 3 » reste.)
+import { MOTS_AVANT } from './mots-factures.js';
 import { nombre, formater } from './formats.js';
 import { aujourdhui, cleFournisseur, jourParis, nomFournisseur } from './filtrage.js';
 
@@ -71,9 +72,27 @@ export function depensesMoisChantier(l, t = aujourdhui()) {
 export function delaiMedianJours(l, maintenant = Date.now()) {
   const x = l.filter((f) => f.statut !== 'a_valider' && f.date_decision && Date.parse(f.date_decision) >= maintenant - 90 * 86400000)
     .map((f) => (Date.parse(f.date_decision) - Date.parse(f.created_at)) / 86400000).sort((a, b) => a - b);
+  return mediane(x);
+}
+/** La médiane d'une liste TRIÉE de durées en jours. */
+function mediane(x) {
   if (!x.length) return { jours: null, nb: 0 };
   const m = x.length % 2 ? x[(x.length - 1) / 2] : (x[x.length / 2 - 1] + x[x.length / 2]) / 2;
   return { jours: arrondi1(m), nb: x.length };
+}
+
+// ---- « Plus de validation » allumé (dessin validé le 23/12/2026). `comptage` ({ le, par } ou null) et `avec_point_acquitte` sont posés par donnees.js ; absents (undefined) = lecture impossible.
+const illisible = (l, cle) => l.length > 0 && l.every((f) => f[cle] === undefined);
+/** « Délai avant contrôles passés » : de l'arrivée de la facture à la première fois où elle compte, seulement quand une PERSONNE est intervenue (`comptee_par` : une adresse e-mail). */
+export function delaiControlesPassesJours(l, maintenant = Date.now()) {
+  if (illisible(l, 'comptage')) return { jours: null, nb: 0, illisible: true };
+  return mediane(l.filter((f) => f.statut === 'acceptee' && f.comptage?.le && String(f.comptage.par ?? '').includes('@') && Date.parse(f.comptage.le) >= maintenant - 90 * 86400000)
+    .map((f) => (Date.parse(f.comptage.le) - Date.parse(f.created_at)) / 86400000).sort((a, b) => a - b));
+}
+/** « Passées avec un point acquitté » : les FACTURES dont les contrôles sont passés ce mois-ci avec au moins un point acquitté en vigueur ; null si une des deux lectures manque. */
+export function pointAcquitteCeMois(l, t = aujourdhui()) {
+  if (illisible(l, 'comptage') || illisible(l, 'avec_point_acquitte')) return null;
+  return l.filter((f) => f.statut === 'acceptee' && f.avec_point_acquitte && f.comptage?.le && jourParis(f.comptage.le).slice(0, 7) === t.slice(0, 7)).length;
 }
 /** Sans chantier : `nb` = factures DISTINCTES (AF2 : une facture peut avoir plusieurs parts « à choisir »), montant = somme des rangées (parts ou factures). */
 export function sansChantier(l) { const x = l.filter((f) => f.sans_chantier && f.statut !== 'refusee'); return { nb: new Set(x.map((f) => f.facture_id ?? f)).size, montant_ht: somme(x) }; }
@@ -87,11 +106,11 @@ export function top3Fournisseurs(l) {
 export const aSurveiller = (c) => c.filter((x) => x.statut === 'en_cours' && (nombre(x.pct_budget_consomme) ?? 0) >= 90);
 
 /** Les quatre phrases du résumé du jour (mêmes mots que la vue v_td_resume_jour). */
-export function resumeDuJour(l, c) {
+export function resumeDuJour(l, c, mots = MOTS_AVANT) {
   const a = aValider(l), s = aSurveiller(c);
   const derniere = l.reduce((m, f) => (m === null || f.created_at > m ? f.created_at : m), null);
   return [
-    a.nb === 0 ? 'Aucune facture à décider.' : `${a.nb} ${a.nb === 1 ? 'facture à décider' : 'factures à décider'} : ${formater(a.total_ht, 'euros0')} HT.`,
+    a.nb === 0 ? mots.resumeAucune : `${a.nb} ${mots.resumeADecider(a.nb)} : ${formater(a.total_ht, 'euros0')} HT.`,
     a.nb === 0 ? 'Rien n’attend.' : `La plus ancienne attend depuis ${a.attente_max_jours} ${a.attente_max_jours <= 1 ? 'jour' : 'jours'}.`,
     s.length === 0 ? 'Aucun chantier en cours à 90 % de son budget ou plus.' : `${s.length} ${s.length === 1 ? 'chantier à 90 % du budget ou plus' : 'chantiers à 90 % du budget ou plus'} : ${s.map((x) => x.chantier).join(', ')}.`,
     derniere === null ? 'Aucune facture reçue pour le moment.' : `Dernière facture reçue le ${formater(jourParis(derniere), 'date')}.`,

@@ -6,6 +6,8 @@ import { clientBase, connexionPrete, verifierAcces } from '../../os/acces-base.j
 import { nombre } from './formats.js';
 import { lireDestinations, VUE_FACTURES, VUE_CHANTIERS, VUE_PRIX_LIGNES, VUE_PRIX_ARTICLES, VUE_PRIX_PONTS, VUE_FOURN_FICHES, VUE_FOURN_AGENCES, VUE_FOURN_FACTURES, VUE_POIDS, TABLE_RAPPROCHEMENTS, COLONNES_FACTURES, COLONNES_CHANTIERS, COLONNES_PRIX_LIGNES, COLONNES_PRIX_ARTICLES, COLONNES_PRIX_PONTS, COLONNES_FOURN_FICHES, COLONNES_FOURN_AGENCES, COLONNES_FOURN_FACTURES, COLONNES_POIDS, COLONNES_RAPPROCHEMENTS, VUE_HAUSSES, COLONNES_HAUSSES, VUE_A_TRAITER, COLONNES_A_TRAITER, VUE_CARTES_HAUSSES, COLONNES_CARTES_HAUSSES, enCarteHausse, VUE_DECISIONS_HAUSSES, COLONNES_DECISIONS_HAUSSES, enLignePrix, enAttributs, enPont, enEtatHausse, lireAvant, joindreAvant, enDecisionHausse, enFactureTableau, etatsRapprochements, enPoids, poidsAbsentDeLaBase, messages } from './colonnes.js';
 import { ORDRE_PRIX_LIGNES } from './prix.js';
+import { lireInterrupteur } from '../achatscommun/sans-validation.js';
+import { MOTS_SANS_VALIDATION } from './mots-factures.js';
 import { attendreNomsCourts, surNomsCourtsChanges } from '../achatscommun/noms-courts.js';
 import { enAgence, enFacture, enFiche } from './fournisseurs.js';
 import { lireCalculsSurcout } from '../achatscommun/calcul-surcout-donnees.js';
@@ -23,15 +25,35 @@ export function cleBaseTableau() {
   try { const c = clientBase(); return c.cleBase(); } catch { return null; }
 }
 
+/**
+ * « Plus de validation » allumé SEULEMENT : depuis quand et par qui chaque facture compte (v_factures_comptage, 145) et les factures avec un point acquitté en vigueur (142).
+ * Pose `comptage`, `avec_point_acquitte` et le mot d'état. Une lecture en échec ou coupée : la clé n'est pas posée (la case dit « – ⓘ », jamais 0).
+ */
+async function avecControles(base, factures) {
+  const lire = async (vue, colonnes) => {
+    try { const r = await base.lire(vue, { colonnes, tri: ['facture_id'] }); return r.tronque ? null : r.lignes; } catch (e) {
+      console.warn(`Tableau de bord : ${vue} illisible`, e?.codeServeur ?? e?.code ?? e?.message);
+      return null;
+    }
+  };
+  const [comptages, points] = await Promise.all([lire('v_factures_comptage', ['facture_id', 'comptee', 'comptee_le', 'comptee_par']), lire('v_factures_points_acquittes', ['facture_id'])]);
+  const parFacture = comptages && new Map(comptages.map((x) => [String(x.facture_id), x.comptee === true ? { le: x.comptee_le ?? null, par: x.comptee_par ?? null } : null]));
+  const acquittees = points && new Set(points.map((x) => String(x.facture_id)));
+  return factures.map((f) => ({ ...f, statut_fr: MOTS_SANS_VALIDATION.statuts[f.statut] ?? f.statut_fr,
+    ...(parFacture ? { comptage: parFacture.get(String(f.facture_id)) ?? null } : {}), ...(acquittees ? { avec_point_acquitte: acquittees.has(String(f.facture_id)) } : {}) }));
+}
+
 export async function lireDonnees() {
   await connexionPrete();
   const base = clientBase();
-  const [f, c, d] = await Promise.all([
+  const [f, c, d, interrupteur] = await Promise.all([
     base.lire(VUE_FACTURES, { colonnes: COLONNES_FACTURES, tri: [{ col: 'date_ref', asc: false }, 'facture_id'] }),
     base.lire(VUE_CHANTIERS, { colonnes: COLONNES_CHANTIERS, tri: ['chantier', 'chantier_id'] }),
     lireDestinations(base),
+    lireInterrupteur(base), // ne lève jamais ; éteint : rien d'autre n'est lu
   ]);
-  return { factures: f.lignes.map(enFactureTableau), chantiers: c.lignes.map((x) => ({ ...x, budget_ht: nombre(x.budget_ht), accepte_ht: nombre(x.accepte_ht), en_attente_ht: nombre(x.en_attente_ht), reste_ht: nombre(x.reste_ht), pct_budget_consomme: nombre(x.pct_budget_consomme), budget_renseigne: x.budget_renseigne === true })),
+  const factures = f.lignes.map(enFactureTableau);
+  return { factures: interrupteur.allume ? await avecControles(base, factures) : factures, allume: interrupteur.allume, chantiers: c.lignes.map((x) => ({ ...x, budget_ht: nombre(x.budget_ht), accepte_ht: nombre(x.accepte_ht), en_attente_ht: nombre(x.en_attente_ht), reste_ht: nombre(x.reste_ht), pct_budget_consomme: nombre(x.pct_budget_consomme), budget_renseigne: x.budget_renseigne === true })),
     destinations: d.lignes, tronque: f.tronque || c.tronque || d.tronque, message: messages(f, c, d) };
 }
 
