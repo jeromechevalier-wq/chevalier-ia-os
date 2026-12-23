@@ -81,7 +81,7 @@ export function lireCalcul(c) {
   return {
     id: c.article_fournisseur_id ?? null, groupe: c.article_reference_id ?? null, fournisseur: c.fournisseur ?? '',
     quantite: n('quantite_periode'), montant: n('montant_periode'), nbAchats: n('nb_achats_periode'), periode: n('periode_mois'), mois: n('mois_couverts'),
-    moinsCherId: c.article_moins_cher_id ?? null, fournisseurMoinsCher: c.fournisseur_moins_cher ?? '', prixDernier: n('prix_dernier'), prixMoinsCher: n('prix_moins_cher'),
+    moinsCherId: c.article_moins_cher_id ?? null, fournisseurMoinsCher: c.fournisseur_moins_cher ?? '', prixDernier: n('prix_dernier'), prixMoinsCher: n('prix_moins_cher'), dateMoinsCher: c.date_moins_cher ?? null,
     ecart: n('ecart_unitaire'), surcoutPeriode: n('surcout_periode'), surcoutAn: n('surcout_an'),
     prixMoyen: n('prix_moyen'), moinsCherMoyenId: c.article_moins_cher_moyen_id ?? null, fournisseurMoinsCherMoyen: c.fournisseur_moins_cher_moyen ?? '',
     montantMoinsCherMoyen: n('montant_periode_moins_cher_moyen'), quantiteMoinsCherMoyen: n('quantite_periode_moins_cher_moyen'), prixMoyenMoinsCher: n('prix_moyen_moins_cher'),

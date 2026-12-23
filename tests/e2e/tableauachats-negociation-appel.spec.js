@@ -6,6 +6,7 @@
 // Captures : par défaut tests/e2e/captures/tableauachats-negociation-appel/ ; la variable CAPTURES_NEGOCIATION_B2 les range ailleurs (elles ne se commitent jamais).
 import { fileURLToPath } from 'node:url';
 import { test, expect, connecter, ecrireDocument, jour } from './outils.js';
+import { poserFauxCarnets, carnetsSimples } from './_faux-carnets.js';
 import { jeuTableauAchats, FOURNISSEURS } from '../fixtures/achats/tableauachats.js';
 
 const DOSSIER = process.env.CAPTURES_NEGOCIATION_B2 ? `${process.env.CAPTURES_NEGOCIATION_B2.replace(/\/?$/, '/')}` : fileURLToPath(new URL('./captures/tableauachats-negociation-appel/', import.meta.url));
@@ -80,6 +81,9 @@ async function poserBase(page, modes = {}) {
         window.__requetes.push({ chemin: u.pathname, requete: Object.fromEntries(u.searchParams), methode: init.method });
         if (!u.pathname.startsWith('/rest/v1/')) return rep(404, { message: 'inconnu' });
         const vue = u.pathname.replace('/rest/v1/', '');
+        // Étape 4 des hausses : les carnets (posés par tests/e2e/_faux-carnets.js) ; sans eux, une base qui n'a pas la migration 137.
+        const carnets = window.__lireCarnets?.(vue, u.searchParams);
+        if (carnets) return Array.isArray(carnets.corps) ? liste(carnets.corps) : rep(carnets.statut, carnets.corps);
         window.__lectures[vue] = (window.__lectures[vue] ?? 0) + 1;
         const debut = Number(u.searchParams.get('offset') || 0);
         const lot = Number(u.searchParams.get('limit') || 1000);
@@ -107,6 +111,8 @@ const ouvrirDirigeant = async (page) => {
 const caseEco = (page) => page.locator('[data-role="economies-obtenues"]');
 
 test('B4-7 le MÊME cadre « Négociations chez ce fournisseur » dans le détail d’un fournisseur du Tableau de bord, juste sous la carte du nom', async ({ page }, info) => {
+  // 22/12/2026 : « Surcoût sur un an » est retiré, « Avoir demandé » vient des carnets : (108 − 102) × 50 + (106 − 101) × 80 = 700 €.
+  await poserFauxCarnets(page, carnetsSimples({ par: { reference: 102, dernier: 108, avant: 10, apres: 50 }, sab: { reference: 101, dernier: 106, avant: 10, apres: 80 } }, { fournisseur: aciers.id }));
   await poserBase(page);
   await connecter(page, undefined, { route: 'tableauachats/tableau' });
   await page.locator('.ta-onglets [data-onglet="fournisseurs"]').click();
@@ -115,8 +121,9 @@ test('B4-7 le MÊME cadre « Négociations chez ce fournisseur » dans le détai
   await expect(detail).toBeVisible();
   const cadre = detail.locator('[data-role="negociation-detail"] [data-role="negociation-fiche"]');
   await expect(cadre.locator('[data-role="ligne-en-cours"]')).toHaveCount(2); // N3 : une ligne par article (plus de cartes)
-  await cadre.locator('[data-action="contacter-groupe"]').click(); // le surcoût est lu dans « Pour toi seulement », sous « Contacter le fournisseur »
-  await expect(cadre.locator('[data-role="pour-toi-surcout"]')).toContainText(/≈\s*700\s*€/);
+  await cadre.locator('[data-action="contacter-groupe"]').click(); // l'avoir demandé est lu dans « Pour toi seulement », sous « Contacter le fournisseur »
+  await expect(cadre.locator('[data-role="pour-toi-avoir"]')).toContainText(/Avoir demandé : 700,00\s*€/);
+  await expect(cadre.locator('[data-role="pour-toi-surcout"]')).toHaveCount(0);
   await expect(cadre.locator('h3')).toHaveText('Négociations chez ce fournisseur');
   await expect(cadre.locator('[data-role="legende-fournisseurs"]')).toHaveCount(0); // plus de lettres : les noms
   // 22/12/2026 (4A-1, second hôte) : la bulle « détail » n'a plus ni prix moyen, ni « Moins cher ailleurs », ni « Surcoût ».

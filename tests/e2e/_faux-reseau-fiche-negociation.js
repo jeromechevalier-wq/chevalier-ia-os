@@ -80,6 +80,7 @@ export async function poserBase(page, donnees = jeu(), modes = {}) {
       }
       if (nom === 'noter_contacts_groupes') {
         const appel = `ac-${++compteur}`;
+        window.__copierCarnets?.(corps.decision_ids); // étape 4 des hausses : la copie garde l'avoir demandé du moment (tests/e2e/_faux-carnets.js)
         for (const id of corps.decision_ids) { const d = disc(id); if (d) Object.assign(d, { etat: 'en_discussion', contacte_le: maintenantIso(), contacte_par: 'gestion@exemple.fr' }); ecrit({ decision_id: id, article_fournisseur_id: nego(id)?.article_fournisseur_id, type: 'contact', appel_id: appel }); }
         return rep(200, { ok: true, appel_id: appel });
       }
@@ -152,9 +153,13 @@ export async function poserBase(page, donnees = jeu(), modes = {}) {
           window.__actions.push({ action: nom, corps });
           if (nom === 'ouvrir_negociation' && window.__proposition?.refusOuvrir) return rep(409, window.__proposition.refusOuvrir);
           if (nom === 'ouvrir_negociation') { await porte('decider_hausse', { ...corps, decision: 'a_negocier' }); return rep(200, { ok: true, decision_id: `dec-${corps.article_fournisseur_id}`, deja_ouverte: window.__proposition?.dejaOuverte === true }); }
+          if (nom === 'regler_reference_negociation') { const p = window.__reglerReference?.(corps); return p ? rep(p.statut, p.corps) : rep(404, { code: 'pas_installe', message: 'pas installé' }); }
           return porte(nom, corps); }
         if (u.pathname === '/rest/v1/rpc/demander_ticket_n8n') return rep(200, 'ticket-1');
         if (u.pathname.startsWith('/rest/v1/')) window.__lectures[vue] = (window.__lectures[vue] ?? 0) + 1;
+        // Étape 4 : les carnets du coût des hausses (posés par tests/e2e/_faux-carnets.js) ; sans eux, une base qui n'a pas la migration 137.
+        const carnets = window.__lireCarnets?.(vue, u.searchParams);
+        if (carnets) return Array.isArray(carnets.corps) ? liste(carnets.corps) : rep(carnets.statut, carnets.corps);
         // « Factures citées dans ce message » : la lecture des chemins (`etat.fichiers` : identifiant → chemin ou null ; `mode.fichiers` : 'panne'), le lien signé, puis le fichier (`mode.telechargement` : 'panne').
         if (vue === 'factures' && (u.searchParams.get('select') ?? '') === 'id,fichier_path') return selon(window.__mode.fichiers) ?? liste(filtrer(Object.entries(etat.fichiers ?? {}).map(([id, fichier_path]) => ({ id, fichier_path })), u, 'id'));
         if (u.pathname.startsWith('/storage/v1/object/sign/')) {

@@ -23,7 +23,7 @@ const CASE_DU_REFUS = Object.freeze({ aucun_achat_depuis: 'date', date_facture_d
  */
 export function creerEtatReference({ articleId, proposition = null }) {
   const etat = {
-    articleId, date: null, factureId: null, dateTouchee: false, prixTape: null, prixPropose: null, prixProposeConnu: false, prixProposeDu: null,
+    articleId, date: null, factureId: null, dateTouchee: false, prixTape: null, origineTape: 'tape', prixPropose: null, prixProposeConnu: false, prixProposeDu: null,
     proposition: null, aucuneHausse: false, demande: 0, enRecherche: false, frappe: { date: false, prix: false }, erreurs: { date: null, prix: null, autre: null },
   };
   if (proposition) recevoirProposition(etat, 0, proposition);
@@ -50,7 +50,8 @@ export function poserPrix(etat, texte) {
   etat.frappe.prix = false; etat.erreurs.prix = null; etat.prixTape = null;
   if (lu !== null && !Number.isFinite(lu)) etat.erreurs.prix = TEXTES_REFERENCE.prixIllisible;
   else if (lu !== null && !(prixEnvoye(lu) > 0)) etat.erreurs.prix = TEXTES_REFERENCE.prixTropPetit;
-  else if (lu !== null && !(etat.prixPropose !== null && prixEnvoye(lu) === prixEnvoye(etat.prixPropose))) etat.prixTape = prixEnvoye(lu);
+  // Un prix tapé par une personne est « tapé » ; l'autre origine (prix_convenu) ne vient que d'un réglage déjà enregistré, dont on change seulement la date.
+  else if (lu !== null && !(etat.prixPropose !== null && prixEnvoye(lu) === prixEnvoye(etat.prixPropose))) { etat.prixTape = prixEnvoye(lu); etat.origineTape = 'tape'; }
   return !etat.erreurs.prix && etat.date !== null && !etat.erreurs.date;
 }
 
@@ -69,7 +70,7 @@ export function lancerDemande(etat) {
  */
 export const corpsProposition = (etat, { avecPrix = true } = {}) => ({
   article_fournisseur_id: etat.articleId, ...(etat.factureId ? { facture_id: etat.factureId } : {}), ...(etat.date ? { date_reference: etat.date } : {}),
-  ...(avecPrix && etat.prixTape !== null ? { prix_reference: etat.prixTape, origine_prix: 'tape' } : {}),
+  ...(avecPrix && etat.prixTape !== null ? { prix_reference: etat.prixTape, origine_prix: etat.origineTape } : {}),
 });
 
 /** Faut-il d'abord demander le prix de la base ? Oui sans prix tapé, ou si l'on ne sait pas encore à quel prix « Vide la case pour revenir à … » renvoie. */
@@ -107,4 +108,4 @@ export const peutConfirmer = (etat) => Boolean(etat.proposition) && !etat.enRech
   && Boolean(etat.factureId) && Boolean(etat.date) && etat.proposition.etat !== 'sans_prix' && nombre(etat.proposition.prix_reference) !== null;
 
 /** Ce qui part avec la confirmation : TOUJOURS la facture et la date affichées, le prix seulement s'il est tapé. L'appelant y ajoute sa cible (article vu, ligne vue ou décision). */
-export const corpsReference = (etat) => ({ facture_id: etat.factureId, date_reference: etat.date, ...(etat.prixTape === null ? {} : { prix_reference: etat.prixTape, origine_prix: 'tape' }) });
+export const corpsReference = (etat) => ({ facture_id: etat.factureId, date_reference: etat.date, ...(etat.prixTape === null ? {} : { prix_reference: etat.prixTape, origine_prix: etat.origineTape }) });

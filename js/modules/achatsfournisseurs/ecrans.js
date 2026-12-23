@@ -12,6 +12,7 @@ import { reglagesExportFournisseurs, fichierFournisseurs } from './export.js';
 import { sectionFournisseursTest } from '../achatscommun/fournisseurs-test-reglage.js';
 import { donneesFiche } from './donnees.js';
 import { zoneSauvegardesAchats } from '../achatscommun/sauvegarde.js';
+import { noterCompte } from '../achatscommun/compte-lecteur.js';
 import { posteDeFournisseur } from '../achatscommun/onglet-fournisseur-liens.js';
 import { etatDeRequete, requeteDeEtat } from './adresse-etat.js';
 
@@ -51,6 +52,7 @@ function quitter() {
 // Onglets à deux niveaux (05/12/2026) : avec la coque d'onglets (`ctx.poste`), un clic de ligne ouvre l'onglet du fournisseur (le même que depuis Factures ou Négociations) et l'ancienne
 // adresse `liste/<id>` y mène aussi ; sans coque, la fiche s'ouvre dans la page comme avant (repli : rien n'est perdu).
 export function afficher(conteneur, segs, ctx = {}) {
+  noterCompte(ctx?.compte); // étape 4 des hausses : un compte lecteur voit la date et le prix de référence d'une négociation, cases éteintes
   // Crochet de test (émulateurs seulement, comme window.__facturesAncienne) : `window.__fournisseursAncienne = true` rejoue l'ANCIENNE fiche dans la page (code gardé en repli) pour ses tests.
   const poste = MODE_EMULATEURS && window.__fournisseursAncienne === true ? null : (ctx?.poste ?? null);
   // `liste/negociations[/<id>]` : la même liste, filtrée sur les statuts « en cours » (entrée de menu « Négociations ») ; `liste[/<id>]` : sans ce filtre. `negociations` n'est jamais un fournisseur.

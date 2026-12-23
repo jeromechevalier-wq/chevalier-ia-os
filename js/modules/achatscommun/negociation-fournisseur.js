@@ -162,7 +162,9 @@ function moinsCher({ calcul, lecture, moyen, lettres, fournisseurDe, nomsCourts 
   const fid = typeof fournisseurDe === 'function' ? fournisseurDe(id) : (fournisseurDe instanceof Map ? fournisseurDe.get(id) : null);
   const connu = lettreDe(lettres, fid, nom)?.id ?? fid ?? null;
   const qui = nomEcrit(nomsCourts, connu, nom || lettres?.get?.(String(connu))?.nom);
-  return { texte: `${prix(p)} chez ${qui}`, qui, fournisseurId: connu, prix: p, nom, raison: false };
+  // Étape 4 des hausses : au dernier prix, la date de l'achat le moins cher (« 98,00 € chez X, le 14/10/26 ») ; un prix moyen n'a pas de date.
+  const jour = moyen ? null : jourSeul(calcul.dateMoinsCher);
+  return { texte: `${prix(p)} chez ${qui}${jour ? `, le ${jour.slice(8, 10)}/${jour.slice(5, 7)}/${jour.slice(2, 4)}` : ''}`, qui, fournisseurId: connu, prix: p, nom, raison: false };
 }
 
 /**

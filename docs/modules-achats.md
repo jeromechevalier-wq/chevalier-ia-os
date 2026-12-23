@@ -480,6 +480,23 @@ Exemple : un article acheté 100 €, puis 104 € le 12/06, puis 104 € le 18/
 - **Pas encore fait** : la fenêtre à l'écran (PR 3). Absent chez les clients de la plateforme (pas de base SQL).
 - Code : `functions/src/base/achats-base.js`, `functions/src/base/carnets-passage.js`, `outils/base/migrations/156_negociation_porte.sql`.
 
+## L'écran de négociation lit les carnets (machine à calculer les hausses, étape 4, 22/12/2026)
+
+L'écran « Négociations » d'un fournisseur montre les montants rangés par la base. Il n'en calcule aucun (`negociation-carnets-donnees.js` lit, `negociation-carnets-ecran.js` met en mots).
+
+1. **En haut, deux cases de deux montants** : « En négociation : avoir demandé » et « Hausses à décider depuis le 1er janvier », chacune avec son « Enjeu par an (estimation) ». Un article sans calcul est compté à part (« 1 sans calcul »), un avoir négatif n'est jamais retiré du total.
+2. **Trois étapes** : Décider, Contacter, Sa réponse. « Gagné » est retiré ; les économies restent dans « Négociations terminées ».
+3. **Sous chaque article du message : la date et le prix de référence** (`reglage-reference.js`).
+   - Une nouvelle date propose la facture : rien n'est écrit avant « Confirmer », « Annuler » remet l'ancienne.
+   - Un prix tapé s'enregistre en quittant la case, avec le mot « tapé » ; ensuite il ne suit plus la date. Case vidée : le prix de la facture revient.
+   - Pour une négociation en cours seulement : une négociation terminée est figée.
+4. **Le message** suit les articles cochés, les dates et les prix (`negociation-message-carnets.js`), sauf s'il a été retouché à la main. Ce qui est à vérifier est écrit au-dessus de « Copier ». Si aucun article coché n'a de carnet, le message d'avant est gardé.
+5. **« Montant changé depuis la copie du message »** compare l'avoir gardé à la dernière copie avec celui d'aujourd'hui.
+6. **« Pour toi seulement »** : l'avoir demandé avec son détail achat par achat, et « moins cher ailleurs » avec sa date. L'enjeu par an n'entre jamais dans le message copié.
+7. **À décider** : la colonne « Enjeu par an (estimation) » vient de la base et range le tableau.
+
+**Base pas à jour ou lecture en panne** : l'écran s'ouvre, les montants deviennent « – ⓘ » avec la raison (jamais 0) et les cases sont éteintes. En panne, « Réessayer » relit. Un compte lecteur voit les cases éteintes.
+
 ## L'assistant dit le coût des hausses et règle la référence d'une négociation (machine à calculer les hausses, PR 2b, 22/12/2026, rien de visible à l'écran)
 
 Exemple : prix de référence 100 €, 10 unités achetées à 104 € : le coût des hausses est de 40 €. Un achat moins cher est déduit, rien n'est ramené à un an. C'est un AUTRE calcul que le « surcoût sur un an », qui reste à l'écran et dans les réponses.
