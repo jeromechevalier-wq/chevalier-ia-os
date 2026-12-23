@@ -378,14 +378,15 @@ test('2 le nombre « Factures en cours » du menu suit la base toutes les minute
   await expect(entree).toHaveAttribute('data-compteur', String(avant + 1));
 });
 
-test('E2 « Nos contrôles anti-arnaque » (9 contrôles depuis « Agence du fournisseur », B1a ; plus d\'adresse d\'envoi) ; aucun bouton « Voir le courriel complet » (PR A d\'Achats, A.9)', async ({ page }, info) => {
+test('E2 « Nos contrôles anti-arnaque » (10 contrôles depuis « Bons de livraison », 179 ; plus d\'adresse d\'envoi) ; aucun bouton « Voir le courriel complet » (PR A d\'Achats, A.9)', async ({ page }, info) => {
   await ouvrirExaminer(page, 'a1');
   await versVerifications(page);
   await expect(page.getByRole('button', { name: 'Voir le courriel complet' })).toHaveCount(0);
   await bloc(page, 'controles').getByRole('button', { name: 'Nos contrôles anti-arnaque' }).click();
   await expect(page.getByRole('dialog')).toContainText('Orange ou rouge : à regarder. Rien n’est bloqué.'); // Contrôles 1 (22/12/2026) : l'en-tête ne parle plus de motif
   await expect(page.getByRole('dialog')).toContainText('Obligatoire : numéro et date, total de la facture, SIREN du fournisseur, destinataire, agence du fournisseur, lignes.');
-  await expect(page.getByRole('dialog').locator('[data-controle]')).toHaveCount(9);
+  await expect(page.getByRole('dialog').locator('[data-controle="bons_deja_factures"]')).toHaveCount(1); // lot 2 des bons de livraison (179) : + « Bons de livraison »
+  await expect(page.getByRole('dialog').locator('[data-controle]')).toHaveCount(10);
   await expect(page.getByRole('dialog')).not.toContainText('Adresse d’envoi');
   await capturer(page, info, 'E2-nos-controles');
   await page.getByRole('dialog').locator('.dialogue-pied').getByRole('button', { name: 'Fermer' }).click();
@@ -1684,7 +1685,8 @@ test('J5-1 « Nos contrôles » : « Destinataire » lit Réglages > Mon espace 
   await expect(destinataire()).toContainText('SIREN conforme : 987654324');
   await photoControles(page, { path: `${DOSSIER}J5-1-nos-controles-${info.project.name}.png` });
   await bloc(page, 'controles').getByRole('button', { name: 'Nos contrôles anti-arnaque' }).click();
-  await expect(page.getByRole('dialog').locator('[data-controle]')).toHaveCount(9); // Contrôles 1 : + « Numéro et date »
+  await expect(page.getByRole('dialog').locator('[data-controle="bons_deja_factures"]')).toHaveCount(1); // lot 2 des bons de livraison (179) : + « Bons de livraison »
+  await expect(page.getByRole('dialog').locator('[data-controle]')).toHaveCount(10); // Contrôles 1 : + « Numéro et date »
   await expect(page.getByRole('dialog')).not.toContainText(/Bientôt|Un exemple|garantie/);
   await page.getByRole('dialog').screenshot({ path: `${DOSSIER}J5-1-fenetre-${info.project.name}.png` });
 });
