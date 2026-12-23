@@ -107,11 +107,17 @@ describe('Assistant (M2 à M6)', () => {
     assert.equal(b.comptages()[0].valeurs[2], EMAIL);
   });
 
-  test('Éteint : choisir_agence appelle l’ancien geste et le dit ; avec des alertes, le refus d’avant (motif)', async () => {
-    const b = base({ allume: false });
-    const e = await refus(service({ base: b }).s.choisirAgenceFacture({ email: EMAIL, factureId: F1, agenceId: AG_ACTIVE }));
-    assert.equal(e.code, 'motif_obligatoire');
-    assert.equal(b.comptages().length, 0);
+  test('Éteint (ou base sans 145) : choisir_agence refuse clairement et n’accepte JAMAIS la facture, avec ou sans alerte ; rien n’est écrit', async () => {
+    for (const avec145 of [true, false]) for (const factureId of [F1, F2]) {
+      const b = avec145 ? base({ allume: false }) : fausseBase({ donnees: donneesDeBase() });
+      const x = service({ base: b });
+      const reserves = [];
+      const e = await refus(x.s.choisirAgenceFacture({ email: EMAIL, factureId, agenceId: AG_ACTIVE, reserver: async (...a) => { reserves.push(a); } }));
+      assert.equal(e.code, 'pas_allume');
+      assert.match(e.message, /pas encore en service.*rien n'a été écrit/);
+      assert.deepEqual(b.journal.filter((j) => /"(decider_facture|factures_compter)"/.test(j.sql)), []);
+      assert.deepEqual(reserves, []);
+    }
   });
 
   test('M4 relier et affecter sur une facture jamais passée : refus nommé si allumé ; éteint, les réponses d’avant', async () => {

@@ -158,12 +158,27 @@ test('FS-22 l’agence est le dernier point : « Enregistrer » fait compter la 
   expect(await or(page)).toBe(1);
 });
 
-test('FS-22 agence seulement proposée : le dernier point acquitté fait compter la facture, SANS pièces du village (personne n’a choisi l’agence)', async ({ page }) => {
+test('FS-22 agence seulement proposée : le dernier point acquitté n’écrit RIEN ; la fiche demande de vérifier l’agence ; « Enregistrer » la fait compter, avec les pièces', async ({ page }) => {
   await ouvrir(page, 'af1', { factures: totalFaux(), agences: [AGENCE(SIRET)], reste: RESTE });
   await acquitterTotal(page);
+  await expect(nombre(page)).toHaveText('0 à vérifier');
+  await expect(caseAgence(page).locator('[data-role="agence-suggeree"]')).toContainText('vérifie-la, puis enregistre-la');
+  await expect(bouton(page, 'chantiers').locator('[data-role="bulle-info"]')).toContainText('vérifie l’agence');
+  await page.waitForTimeout(600); // rien ne part tout seul
+  expect(await choix(page)).toEqual([]);
+  expect(await page.evaluate(() => window.__faux.factures.find((f) => f.id === 'af1').etablissement_id)).toBeNull();
+  expect(await or(page)).toBe(0);
+  // Ouvrir la liste puis « Annuler » n'est pas un choix : toujours rien.
+  await caseAgence(page).locator('[data-action="corriger"]').click();
+  await caseAgence(page).locator('[data-action="annuler-agence"]').click();
+  await page.waitForTimeout(300);
+  expect(await choix(page)).toEqual([]);
+  // Le geste sur elle : crayon, « Enregistrer » (la proposition est déjà dans la case).
+  await caseAgence(page).locator('[data-action="corriger"]').click();
+  await caseAgence(page).locator('[data-action="enregistrer-agence"]').click();
   await expect(phrase(page)).toContainText('depuis le');
   expect(await choix(page)).toEqual([{ facture_id: 'af1', agence_id: 'ag1' }]);
-  expect(await or(page)).toBe(0);
+  expect(await or(page)).toBe(1);
 });
 
 test('Tout est vert, agence seulement proposée : rien n’est compté à l’ouverture ; les étapes disent d’enregistrer l’agence', async ({ page }) => {
@@ -216,6 +231,19 @@ test('FS-25 allumé : « Rejeter la facture » reste à droite des étapes (à c
   await rejetVisible(page); // elle peut être rejetée de nouveau
   expect(await choix(page)).toEqual([]);
   expect(await texteFiche(page)).not.toMatch(MOTS_INTERDITS);
+});
+test('FS-25 allumé, rejet annulé d’une facture toute verte dont l’agence est seulement proposée : elle revient à « Contrôles à passer », rien n’est écrit', async ({ page }) => {
+  await ouvrir(page, 'af1', { agences: [AGENCE(SIRET)] });
+  await rejeter(page, { motif: 'erreur', phrase: 'Rejetée pour le test.' });
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await page.goto(`${URL_APP}#/achatsfactures/examiner/af1`);
+  await ronds(page).locator('[data-action="annuler-rejet"]').click();
+  await page.getByRole('dialog').locator('[data-champ="phrase-annulation"]').fill('Rejetée par erreur.');
+  await page.getByRole('dialog').getByRole('button', { name: 'Annuler le rejet' }).click();
+  await expect(caseAgence(page).locator('[data-role="agence-suggeree"]')).toBeVisible();
+  await page.waitForTimeout(600);
+  expect(await choix(page)).toEqual([]);
+  await rejetVisible(page);
 });
 test('FS-25 allumé, facture qui compte : « Rejeter la facture » est au même endroit et part par la porte', async ({ page }) => {
   await ouvrir(page, 'af5', { agences: [AGENCE(SIRET)] });

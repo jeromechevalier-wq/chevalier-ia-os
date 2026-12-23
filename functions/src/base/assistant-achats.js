@@ -1434,13 +1434,12 @@ export function creerAssistantAchats({
 
   /**
    * L'outil choisir_agence_facture_achat : la MÊME porte que l'écran (choisir_agence_facture) : elle recalcule les contrôles et ne compte la facture que s'ils sont tous passés.
-   * Interrupteur éteint (ou base sans 145) : l'ancien geste, sans motif, et la réponse le dit.
+   * Interrupteur éteint (ou base sans 145) : refus clair, rien n'est écrit (cet outil n'accepte JAMAIS une facture par l'ancien geste).
    */
   async function choisirAgenceFacture({ email, factureId, agenceId, voie = 'assistant', reserver = async () => {} }) {
     const e = await controler(email, 'ecrire');
     if (!(await transaction(e, true, 'choisir_agence', (_lire, cx, cat) => sansValidationActif(cx, cat)))) {
-      const r = await validerFacture({ email, factureId, agenceId, voie, reserver });
-      return { ...r, aDire: 'Dans cet espace, la facture a été acceptée par l’ancien geste : les contrôles d’abord ne sont pas encore en service.' };
+      throw new ErreurAchats('Cet outil n\'est pas encore en service dans cet espace : rien n\'a été écrit, l\'agence n\'est pas enregistrée et la facture ne compte pas. Dis-le à la personne.', 'pas_allume', { statut: 409 });
     }
     const r = await geste(e, voie, reserver, { action: 'choisir_agence_facture', facture_id: factureId, agence_id: agenceId }, 'choisir_agence');
     if (r.comptee !== true) {
