@@ -51,7 +51,7 @@ export const AGENCE = (siret) => ({ id: 'ag1', fournisseur_id: null, siret, nom_
 
 /** Faux réseau posé AVANT le chargement. `options` : { vuesAbsentes, vuesEnPanne, endroits, reprises, agences, etatIa }. Pendant le test : `window.__faux.chantiersEnPanne`. */
 export async function poserFauxReseau(page, options = {}) {
-  await page.addInitScript(({ factures, chantiers, lignes, bons, vuesAbsentes, vuesEnPanne, endroits, reprises, agences, chantiersEnPanne, etatIa, reperes, propositions, propositionFacture, comptage, fiches, reglesIa, agencesPosees }) => {
+  await page.addInitScript(({ factures, chantiers, lignes, bons, vuesAbsentes, vuesEnPanne, endroits, reprises, agences, chantiersEnPanne, etatIa, reperes, propositions, propositionFacture, comptage, fiches, reglesIa, agencesPosees, agencesLues }) => {
     // Ce qui est posé survit à un rechargement de la page (comme dans la base).
     const garde = JSON.parse(sessionStorage.getItem('af3b-endroits') ?? 'null');
     const faux = { factures, chantiers, lignes, vuesAbsentes, vuesEnPanne, endroits: garde?.endroits ?? endroits ?? [], ordre: garde?.ordre ?? 100, reprises: reprises ?? {}, chantiersEnPanne };
@@ -232,6 +232,8 @@ export async function poserFauxReseau(page, options = {}) {
       }
       // 175 (liste de choix unique) : seulement avec l'option `agencesPosees` ; sinon la vue et la porte sont absentes (base sans 175 : 404, l'agence part avec la facture).
       // `window.__faux.refusAgence` = { code, message } : la porte refuse ; `faux.agencePar[<facture>]` : qui a posé l'agence.
+      // 177 : l'agence que la mémoire propose, seulement avec l'option `agencesLues` ({ <facture> : { texte_lu, agence_proposee_id, raison } }) ; sinon la vue est absente.
+      if (agencesLues && u.pathname === '/rest/v1/v_agences_lues_factures') { const id = eq(u, 'facture_id'); return liste(agencesLues[id] ? [{ facture_id: id, ...agencesLues[id] }] : []); }
       if (agencesPosees && u.pathname === '/rest/v1/v_agences_posees') {
         const f = faux.factures.find((x) => x.id === eq(u, 'facture_id'));
         const par = faux.agencePar?.[f?.id];
@@ -258,7 +260,7 @@ export async function poserFauxReseau(page, options = {}) {
       return rep({ message: 'inconnu' }, 404);
     };
     window.__accesBase = { fetchImpl, jeton: 'jeton-fictif', claims: { role: 'authenticated', espace_base: 'espace-essai', ...(agencesPosees ? { email: 'personne@exemple.test' } : {}) } };
-  }, { factures: factures(), chantiers: CHANTIERS, lignes: LIGNES, bons: BONS, vuesAbsentes: false, vuesEnPanne: false, agences: null, chantiersEnPanne: false, etatIa: false, reperes: null, propositions: null, propositionFacture: null, comptage: null, fiches: null, reglesIa: null, agencesPosees: false, ...options });
+  }, { factures: factures(), chantiers: CHANTIERS, lignes: LIGNES, bons: BONS, vuesAbsentes: false, vuesEnPanne: false, agences: null, chantiersEnPanne: false, etatIa: false, reperes: null, propositions: null, propositionFacture: null, comptage: null, fiches: null, reglesIa: null, agencesPosees: false, agencesLues: null, ...options });
   await page.route('**/storage/v1/object/sign/**', (route) => route.fulfill({ status: 200, contentType: 'application/pdf', headers: { 'access-control-allow-origin': '*' }, body: pdfFictif() }));
 }
 

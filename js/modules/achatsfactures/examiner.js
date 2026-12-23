@@ -195,6 +195,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   let erreurDecision = '';
   // 23/12/2026 (liste de choix unique) : l'agence choisie que la base n'a pas pu enregistrer (base sans la migration 175) : elle part alors avec la facture, comme avant.
   let agenceVidee = false; // la personne a remis « À choisir » : l'agence devinée ne revient pas sous ses yeux tant que la fiche reste ouverte
+  let agencePropose = null; // 177 : { facture, id } : ce que la fiche proposait avant tout geste (id null : rien) ; la porte le range pour les compteurs des Réglages
   let agenceLocale = null;
   let agenceEnCours = false; // l'écriture de l'agence est partie : sa case est occupée
   // Lecture en cours (08/12/2026) : la page se met à jour toute seule (suivi-lecture.js) ; `lectureLongue` : 5 minutes passées, on attend « Vérifier ».
@@ -432,7 +433,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     const siren = f.fournisseur_siren ?? sirenDe(f.extraction);
     const gestesAvant = gestesAcquittement;
     const pointsAvant = () => (d?.f?.id === f.id && gestesAvant !== gestesAcquittement ? d.pointsAcquittes : null);
-    const [li, me, ch, ag, es, te, rp, qui, nc, co, nl, ir, ei, rj, rpr, cpt, mn, pa, ap] = await Promise.allSettled([
+    const [li, me, ch, ag, es, te, rp, qui, nc, co, nl, ir, ei, rj, rpr, cpt, mn, pa, ap, al] = await Promise.allSettled([
       dn.listerLignes(f.id),
       siren ? dn.listerMemeFournisseur(siren, f.id) : tvaUeDe(f.extraction) && typeof dn.listerMemeTvaUe === 'function' ? dn.listerMemeTvaUe(tvaUeDe(f.extraction), f.fournisseur, f.id) : Promise.resolve([]),
       dn.listerChantiers(), dn.listerAgences(),
@@ -458,7 +459,9 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
       // Acquitter 2 : les points acquittés en vigueur ; ne lève jamais (vue absente ou panne : `lisible` faux, les points restent allumés, aucun bouton).
       typeof dn.lirePointsAcquittes === 'function' ? dn.lirePointsAcquittes(f.id) : Promise.resolve(null),
       // 175 : qui a posé l'agence du moment (« validée par toi » sous la case) ; ne lève jamais (vue absente : l'agence ne s'enregistre pas encore tout de suite).
-      f.statut !== 'refusee' && typeof dn.lireAgencePosee === 'function' ? dn.lireAgencePosee(f.id) : Promise.resolve(null)]);
+      f.statut !== 'refusee' && typeof dn.lireAgencePosee === 'function' ? dn.lireAgencePosee(f.id) : Promise.resolve(null),
+      // 177 : l'agence que la mémoire propose pour ce dépôt (ou ce SIRET) ; ne lève jamais (vue absente : les propositions d'avant).
+      f.statut === 'a_valider' && typeof dn.lireAgenceLue === 'function' ? dn.lireAgenceLue(f.id) : Promise.resolve(null)]);
     if (!vivant || n !== numeroLecture) return;
     if (attendrePrix) {
       const prixLu = await controle;
@@ -481,7 +484,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     const memesDoublon = me.status === 'fulfilled' && me.value === null && typeof dn.listerMemeCleDoublon === 'function' ? await dn.listerMemeCleDoublon(f).catch((e) => { console.warn('Facture : lecture ciblée du doublon impossible', e?.code ?? e?.message); return null; }) : undefined;
     const interrupteur = await interrupteurLu;
     if (!vivant || n !== numeroLecture) return;
-    d = { f, sansValidation: interrupteur.allume, etatIa: val(ei), rejet: val(rj), comptage: interrupteur.panne ? { etat: 'panne' } : val(cpt), contenu, correction, toutesLignes, natures: val(nl)?.parLigne instanceof Map ? val(nl) : { etat: 'absente', parLigne: new Map() }, lignes: correction?.lignes ? correction.lignes.filter((l) => !l.ligne_vide) : val(li), meme: voisinesLues, ...(memesDoublon !== undefined ? { memesDoublon } : {}), memesNumeroSansSiren: val(mn), pointsAcquittes: pointsAvant() ?? val(pa) ?? { liste: [], lisible: false }, essais: val(es), tests: val(te), agencePosee: val(ap), chantiers: val(ch), agences: val(ag), memeEnEchec: me.status === 'rejected', identite: val(qui), nomsCourts: val(nc), ibansReconnus: Array.isArray(val(ir)?.liste) ? val(ir).liste : [], reconnaissanceLisible: val(ir)?.lisible === true, reperes: Array.isArray(val(rpr)) ? indexerReperes(val(rpr), toutesLignes) : null };   // CAD : null = la lecture des cadres a échoué (jamais confondu avec « aucun cadre »)
+    d = { f, sansValidation: interrupteur.allume, etatIa: val(ei), rejet: val(rj), comptage: interrupteur.panne ? { etat: 'panne' } : val(cpt), contenu, correction, toutesLignes, natures: val(nl)?.parLigne instanceof Map ? val(nl) : { etat: 'absente', parLigne: new Map() }, lignes: correction?.lignes ? correction.lignes.filter((l) => !l.ligne_vide) : val(li), meme: voisinesLues, ...(memesDoublon !== undefined ? { memesDoublon } : {}), memesNumeroSansSiren: val(mn), pointsAcquittes: pointsAvant() ?? val(pa) ?? { liste: [], lisible: false }, essais: val(es), tests: val(te), agencePosee: val(ap), agenceLue: val(al), chantiers: val(ch), agences: val(ag), memeEnEchec: me.status === 'rejected', identite: val(qui), nomsCourts: val(nc), ibansReconnus: Array.isArray(val(ir)?.liste) ? val(ir).liste : [], reconnaissanceLisible: val(ir)?.lisible === true, reperes: Array.isArray(val(rpr)) ? indexerReperes(val(rpr), toutesLignes) : null };   // CAD : null = la lecture des cadres a échoué (jamais confondu avec « aucun cadre »)
     // Le repère choisi ne vaut que pour une ligne encore affichée (lignes remplacées depuis : plus de cadre, jamais celui d'une autre ligne).
     // CAD : une case de l'en-tête (« champ ») n'est attachée à aucune ligne : ce choix survit à la relecture.
     if (repereChoisi && repereChoisi.type !== 'champ' && !(toutesLignes ?? []).some((l) => l.id && String(l.id) === repereChoisi.ligneId)) repereChoisi = null;
@@ -509,10 +512,14 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
       if (chantier && !chantierTouche) { choixChantier = { id: chantier.id, libelle: libelleChantier(chantier) }; chantierRepris = true; }
     }
     if (!choixAgence && !agenceVidee && d.agences && f.statut === 'a_valider') {
-      const id = agenceRetenue(f, d.agences, d.meme); // B1a : la même règle que la liste et le serveur
+      // 177 : l'agence déjà choisie pour ce dépôt chez ce fournisseur passe avant la déduction ; étoile « sans IA » sur ce texte : rien n'est proposé.
+      const lue = f.etablissement_id ? null : d.agenceLue?.ligne;
+      const retenue = lue?.agence_proposee_id && d.agences.some((x) => x.id === lue.agence_proposee_id) ? lue.agence_proposee_id : null;
+      const id = lue?.raison === 'sans_ia' ? null : retenue ?? agenceRetenue(f, d.agences, d.meme); // B1a : la même règle que la liste et le serveur
       const a = id ? d.agences.find((x) => x.id === id) : null;
       if (a) { choixAgence = { id: a.id, libelle: libelleAgence(a) }; agenceDevinee = !f.etablissement_id; }
     }
+    if (f.statut === 'a_valider' && !f.etablissement_id && (agencePropose?.facture !== f.id || agenceProposee())) agencePropose = { facture: f.id, id: agenceDevinee || agenceReprise ? choixAgence?.id ?? null : null };
     // A4 (Décision prise seul n° 2) : à l'arrivée sur la facture, l'étape « Contrôles » s'ouvre d'office s'il reste au moins un point (une fois par facture ouverte).
     etape.proposerControles(f.id, resumeDesControles()?.etat === 'points');
     rendre();
@@ -1093,6 +1100,8 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   const agenceMontree = () => (agenceDevinee && agenceSansIa ? null : choixAgence);
   /** L'agence montrée est seulement PROPOSÉE (devinée d'après la facture, ou celle d'avant la réouverture). */
   const agenceProposee = () => Boolean(agenceMontree() && (agenceDevinee || agenceReprise));
+  /** 177 : ce que la fiche proposait pour cette facture (identifiant ou « aucune ») ; null : la base n'a pas la mémoire, ou l'agence était déjà enregistrée (une correction : la base sait). */
+  const proposeeALaPorte = (f) => (d.agenceLue?.etat !== 'ok' || f.etablissement_id || agencePropose?.facture !== f.id ? null : (agenceSansIa ? null : agencePropose.id) ?? 'aucune');
   /** La base sait enregistrer l'agence d'une facture qui ne compte pas encore (migration 175). Lecture en panne : on essaie, la porte dira. */
   const agenceEnregistrable = () => typeof donnees().poserAgence === 'function' && d.agencePosee?.etat !== 'absente';
   /** Pour « ✓ Valider les propositions (n) » : l'agence proposée, quand une coche verte peut l'enregistrer. */
@@ -1184,7 +1193,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     if (!deja && agenceEnregistrable()) {
       agenceEnCours = true; poserOccupe(true); majDecision();
       try {
-        const r = await donnees().poserAgence(f.id, f.etablissement_id ?? null, choix.id);
+        const r = await donnees().poserAgence(f.id, f.etablissement_id ?? null, choix.id, proposeeALaPorte(f));
         agenceEnCours = false;
         rapide.jeter(); // la page gardée en réserve montre l'agence d'avant
         if (!vivant || d?.f?.id !== f.id) { poserOccupe(false); return true; }
