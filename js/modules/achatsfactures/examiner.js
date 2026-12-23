@@ -34,7 +34,7 @@ import { alerteNomFournisseur, offreLiaison, construireCorps, motifValide, MOTIF
   offreChangementChantier, MESSAGE_CHANTIER_CHANGE, RAISON_CHANGEMENT_SUPABASE, PHRASE_MEME_CHANTIER, CODES_CHANGEMENT_PERIME } from './decision.js';
 import { filtrerOptions, optionsChantiers, optionsAgences, agenceRetenue, champsAgenceDepuis, decouperSurligne, libelleAgence, repriseProposable, phraseChantierFerme, libelleChantier, LETTRES_FILTRE } from './agences.js';
 import { GENRE_CHANTIER, GENRE_ENTREPRISE, favorisEnTete } from '../achatscommun/favoris.js';
-import { chargerFavoris, estFavori } from '../achatscommun/favoris-partages.js';
+import { chargerFavoris, estFavori, marqueFavori } from '../achatscommun/favoris-partages.js';
 import { fenetreControles, fenetreMotif, fenetreAgence, fenetreNouveauChantier, fenetreLiaison, fenetreChangementChantier, fenetreAction, MESSAGE_PAR_DEFAUT } from './fenetres.js';
 import { partDepuisPosition, bornerPart, lirePartMemorisee, PAS_CLAVIER, PART_MIN, PART_MAX, CLE_STOCKAGE, doitEmpiler } from './separateur.js';
 import { dessinerEtatAcces } from './ecran.js';
@@ -74,12 +74,16 @@ import { creerDonneesAffectation } from './affectation-donnees.js';
 import { creerPageRapide } from './page-rapide.js';
 // Spec 10, PR 10d : l'étiquette d'état (etatAffiche), la fiche d'une facture rejetée (bandeau, cases grisées) et « Annuler le rejet ».
 // A4 « fiche sans Rouvrir » (22/12/2026, brief FICHE-SANS-ROUVRIR, PR B1a) : étape « 1 · Contrôles », phrase « compte depuis le … », case « Agence » de « La facture », plus de carte « Décision ».
-import { resumeControles, phraseComptage, etiquetteDuTitre, valeurCaseAgence, crayonAgencePossible, TEXTES_FICHE_COMPTE, DUREE_AGENCE_CHANGEE } from './fiche-sans-rouvrir-logique.js';
+import { resumeControles, phraseComptage, etiquetteDuTitre, valeurCaseAgence, crayonAgencePossible, auteurDeLAgence, TEXTES_FICHE_COMPTE, DUREE_AGENCE_CHANGEE } from './fiche-sans-rouvrir-logique.js';
 import { niveauPastille, passeLesControles, pourquoiPasEncore } from './pastilles.js';
 // « Plus de validation » (PR B2, 23/12/2026) : tout ce qui suit l'interrupteur de l'espace (`allume()`) ; éteint, la fiche est celle d'avant.
 import { lireInterrupteur, oublierInterrupteur, TEXTES_SANS_VALIDATION } from '../achatscommun/sans-validation.js';
 import { MOTS_ETAPE } from './affectation-mots.js';
-import { boutonCrayon } from '../achatscommun/crayon.js';
+// La liste de choix unique (23/12/2026) : la case « Agence » se branche sur le gabarit commun (liste, quatre états, coche verte, étoile et trois réglages de l'IA).
+import { caseChoix, etatDeChoix, sousCase, ouvrirListe } from '../regles/liste-choix.js';
+import { creerReglageIA } from '../regles/etoile.js';
+import { creerDonneesRegles, estAbsent } from '../regles/donnees.js';
+import { TEXTES_ETOILE } from '../regles/textes.js';
 import { dessinPoint, TEXTES_ACQUITTER } from './points-acquittes.js';
 import { PHRASE_ACCEPTEE } from './corrections-logique.js';
 import { etatDeFiche, motEtatDeFiche, bandeauRejet, titreBandeauRejet, texteOriginal, valeurCaseRejetee, phraseAnnulationValide, messageErreurAnnulation, texteFinAnnulation, ecritRejetAnnule, TEXTES_FICHE_REJETEE } from './fiche-rejetee-logique.js';
@@ -180,6 +184,8 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   let choixChantier = null; // { id, libelle }
   let choixAgence = null;
   let agenceDevinee = false;
+  let agenceSansIa = false; // réglage de l'IA de la case « Agence » pour ce fournisseur : « sans IA »
+  const regles = options.donneesRegles ?? creerDonneesRegles();
   // 068 : agence et chantier repris de la décision d'avant la réouverture (proposition : rien n'est enregistré). `repriseFaite` : la proposition n'est posée qu'une fois
   // tant que la facture reste « à valider », et seulement quand sa lecture ET les deux listes ont réussi (sinon la relecture suivante réessaie).
   // `agenceTouchee` / `chantierTouche` : un champ que la personne a changé ou vidé n'est jamais rempli par la reprise.
@@ -190,8 +196,10 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   let chantierTouche = false;
   let motifAccept = '';
   let erreurDecision = '';
-  // A4 : le changement d'agence d'une facture qui compte, case « Agence » ouverte : { choix: { id, libelle } | null, erreur } ; null quand la case est fermée.
-  let agenceEdition = null;
+  // 23/12/2026 (liste de choix unique) : l'agence choisie que la base n'a pas pu enregistrer (base sans la migration 175) : elle part alors avec la facture, comme avant.
+  let agenceVidee = false; // la personne a remis « À choisir » : l'agence devinée ne revient pas sous ses yeux tant que la fiche reste ouverte
+  let agenceLocale = null;
+  let agenceEnCours = false; // l'écriture de l'agence est partie : sa case est occupée
   // Lecture en cours (08/12/2026) : la page se met à jour toute seule (suivi-lecture.js) ; `lectureLongue` : 5 minutes passées, on attend « Vérifier ».
   let lectureLongue = false;
   const suivi = creerSuiviLecture({ verifier: () => verifierLecture(), surDelaiDepasse: () => { lectureLongue = true; rendre(); } });
@@ -318,7 +326,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     creerChantier: () => creerUnChantier(), reprise: () => (chantierRepris && choixChantier && d?.f?.statut === 'a_valider' ? choixChantier : null),
     actionFiche: () => boutonDesEtapes(), repere: () => repereEtape, controles: () => resumeDesControles(),
     moi: () => moi, // A10 : « validée par toi »
-    relireFacture: () => relireChantierDeLaFacture(), fermeture: () => fermetureDesEtapes(),
+    relireFacture: () => relireChantierDeLaFacture(), fermeture: () => fermetureDesEtapes(), autresPropositions: () => propositionDAgence(),
     memoire: memoirePdf?.etape ?? null, // 23/12/2026 : l'étape ouverte, gardée dans l'onglet
   });
   // Relecture Opus du 17/12 (constat 2) : un geste de l'étape « Chantiers » change l'état calculé (104 : case « chantier ») ; l'étiquette d'état est relue avant de redessiner,
@@ -348,8 +356,8 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     if (!vivant || !n) return;
     navInfo = n;
     // Les flèches sont éteintes pendant une écriture ET tant qu'un choix n'est pas validé (chantier, agence choisie à la main, motif) : on ne perd jamais ce qui est saisi.
-    const choixNonValides = () => Boolean(d?.f?.statut === 'a_valider' && ((choixChantier && !chantierRepris) || motifAccept.trim() || (choixAgence && !agenceDevinee && !agenceReprise)));
-    navFactures = navigateurDocuments(n, { enCours: () => occupe || choixNonValides() || corrections.enSaisie() || agenceEdition !== null });
+    const choixNonValides = () => Boolean(d?.f?.statut === 'a_valider' && ((choixChantier && !chantierRepris) || motifAccept.trim() || (agenceLocale)));
+    navFactures = navigateurDocuments(n, { enCours: () => occupe || choixNonValides() || corrections.enSaisie() });
     // PERF1 · P5 : après un retour immédiat, on peut déjà écrire quand le navigateur arrive : la page n'est redessinée qu'une fois la saisie quittée.
     const afficherNav = () => { if (!vivant) return; if (saisieEnCours(racine)) { setTimeout(afficherNav, 400); return; } rendre(); };
     afficherNav();
@@ -442,7 +450,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     const siren = f.fournisseur_siren ?? sirenDe(f.extraction);
     const gestesAvant = gestesAcquittement;
     const pointsAvant = () => (d?.f?.id === f.id && gestesAvant !== gestesAcquittement ? d.pointsAcquittes : null);
-    const [li, me, ch, ag, es, te, rp, qui, nc, co, nl, ir, ei, rj, rpr, cpt, mn, pa, ba] = await Promise.allSettled([
+    const [li, me, ch, ag, es, te, rp, qui, nc, co, nl, ir, ei, rj, rpr, cpt, mn, pa, ap, ba] = await Promise.allSettled([
       dn.listerLignes(f.id),
       siren ? dn.listerMemeFournisseur(siren, f.id) : tvaUeDe(f.extraction) && typeof dn.listerMemeTvaUe === 'function' ? dn.listerMemeTvaUe(tvaUeDe(f.extraction), f.fournisseur, f.id) : Promise.resolve([]),
       dn.listerChantiers(), dn.listerAgences(),
@@ -467,6 +475,8 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
       typeof dn.listerMemeNumero === 'function' ? dn.listerMemeNumero(f).catch((e) => { console.warn('Facture : lecture des factures de même numéro impossible', e?.code ?? e?.message); return null; }) : Promise.resolve(undefined),
       // Acquitter 2 : les points acquittés en vigueur ; ne lève jamais (vue absente ou panne : `lisible` faux, les points restent allumés, aucun bouton).
       typeof dn.lirePointsAcquittes === 'function' ? dn.lirePointsAcquittes(f.id) : Promise.resolve(null),
+      // 175 : qui a posé l'agence du moment (« validée par toi » sous la case) ; ne lève jamais (vue absente : l'agence ne s'enregistre pas encore tout de suite).
+      f.statut !== 'refusee' && typeof dn.lireAgencePosee === 'function' ? dn.lireAgencePosee(f.id) : Promise.resolve(null),
       // 179 : les bons déjà sur une autre facture ; undefined (vue absente) : pas de contrôle ; null (panne) : contrôle non fait.
       typeof dn.lireBonsDejaFactures === 'function' ? dn.lireBonsDejaFactures(f.id) : Promise.resolve(undefined)]);
     if (!vivant || n !== numeroLecture) return;
@@ -491,7 +501,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     const memesDoublon = me.status === 'fulfilled' && me.value === null && typeof dn.listerMemeCleDoublon === 'function' ? await dn.listerMemeCleDoublon(f).catch((e) => { console.warn('Facture : lecture ciblée du doublon impossible', e?.code ?? e?.message); return null; }) : undefined;
     const interrupteur = await interrupteurLu;
     if (!vivant || n !== numeroLecture) return;
-    d = { f, sansValidation: interrupteur.allume, etatIa: val(ei), rejet: val(rj), comptage: interrupteur.panne ? { etat: 'panne' } : val(cpt), contenu, correction, toutesLignes, natures: val(nl)?.parLigne instanceof Map ? val(nl) : { etat: 'absente', parLigne: new Map() }, lignes: correction?.lignes ? correction.lignes.filter((l) => !l.ligne_vide) : val(li), meme: voisinesLues, ...(memesDoublon !== undefined ? { memesDoublon } : {}), memesNumeroSansSiren: val(mn), pointsAcquittes: pointsAvant() ?? val(pa) ?? { liste: [], lisible: false }, bonsAilleurs: val(ba), essais: val(es), tests: val(te), chantiers: val(ch), agences: val(ag), memeEnEchec: me.status === 'rejected', identite: val(qui), nomsCourts: val(nc), ibansReconnus: Array.isArray(val(ir)?.liste) ? val(ir).liste : [], reconnaissanceLisible: val(ir)?.lisible === true, reperes: Array.isArray(val(rpr)) ? indexerReperes(val(rpr), toutesLignes) : null };   // CAD : null = la lecture des cadres a échoué (jamais confondu avec « aucun cadre »)
+    d = { f, sansValidation: interrupteur.allume, etatIa: val(ei), rejet: val(rj), comptage: interrupteur.panne ? { etat: 'panne' } : val(cpt), contenu, correction, toutesLignes, natures: val(nl)?.parLigne instanceof Map ? val(nl) : { etat: 'absente', parLigne: new Map() }, lignes: correction?.lignes ? correction.lignes.filter((l) => !l.ligne_vide) : val(li), meme: voisinesLues, ...(memesDoublon !== undefined ? { memesDoublon } : {}), memesNumeroSansSiren: val(mn), pointsAcquittes: pointsAvant() ?? val(pa) ?? { liste: [], lisible: false }, bonsAilleurs: val(ba), essais: val(es), tests: val(te), agencePosee: val(ap), chantiers: val(ch), agences: val(ag), memeEnEchec: me.status === 'rejected', identite: val(qui), nomsCourts: val(nc), ibansReconnus: Array.isArray(val(ir)?.liste) ? val(ir).liste : [], reconnaissanceLisible: val(ir)?.lisible === true, reperes: Array.isArray(val(rpr)) ? indexerReperes(val(rpr), toutesLignes) : null };   // CAD : null = la lecture des cadres a échoué (jamais confondu avec « aucun cadre »)
     // Le repère choisi ne vaut que pour une ligne encore affichée (lignes remplacées depuis : plus de cadre, jamais celui d'une autre ligne).
     // CAD : une case de l'en-tête (« champ ») n'est attachée à aucune ligne : ce choix survit à la relecture.
     if (repereChoisi && repereChoisi.type !== 'champ' && !(toutesLignes ?? []).some((l) => l.id && String(l.id) === repereChoisi.ligneId)) repereChoisi = null;
@@ -503,15 +513,22 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     // Suggestion d'agence : seulement si la personne n'a encore rien choisi (et que son choix existe encore sinon).
     if (choixAgence && d.agences && !d.agences.some((a) => a.id === choixAgence.id)) { choixAgence = null; agenceReprise = false; }
     if (choixChantier && d.chantiers && !d.chantiers.some((c) => c.id === choixChantier.id)) { choixChantier = null; chantierRepris = false; }
-    if (f.statut !== 'a_valider') { repriseFaite = false; agenceReprise = false; chantierRepris = false; agenceTouchee = false; chantierTouche = false; }
+    // 175 : l'agence enregistrée dans la base fait foi (une autre personne a pu la changer) ; seul un choix que la base n'a pas pu garder passe avant.
+    if (agenceLocale && (f.statut !== 'a_valider' || agenceLocale !== choixAgence?.id)) agenceLocale = null;
+    if (f.statut === 'a_valider' && f.etablissement_id && !agenceLocale && d.agences) {
+      const a = d.agences.find((x) => x.id === f.etablissement_id);
+      choixAgence = a ? { id: a.id, libelle: libelleAgence(a) } : null;
+      agenceDevinee = false; agenceReprise = false; agenceVidee = false;
+    }
+    if (f.statut !== 'a_valider') { repriseFaite = false; agenceReprise = false; chantierRepris = false; agenceTouchee = false; chantierTouche = false; agenceVidee = false; }
     else if (!repriseFaite && rp.status === 'fulfilled' && d.agences && d.chantiers) {
       repriseFaite = true;
       // Lecture en échec (base sans 068, refus, panne) : la page marche comme d'habitude. Après une réouverture sur la même page, la proposition remplace les choix d'avant la décision.
       const { agence, chantier } = repriseProposable(rp.value, d.agences, d.chantiers, f.extraction);
-      if (agence && !agenceTouchee) { choixAgence = { id: agence.id, libelle: libelleAgence(agence) }; agenceDevinee = false; agenceReprise = true; }
+      if (agence && !agenceTouchee && !f.etablissement_id) { choixAgence = { id: agence.id, libelle: libelleAgence(agence) }; agenceDevinee = false; agenceReprise = true; }
       if (chantier && !chantierTouche) { choixChantier = { id: chantier.id, libelle: libelleChantier(chantier) }; chantierRepris = true; }
     }
-    if (!choixAgence && d.agences && f.statut === 'a_valider') {
+    if (!choixAgence && !agenceVidee && d.agences && f.statut === 'a_valider') {
       const id = agenceRetenue(f, d.agences, d.meme); // B1a : la même règle que la liste et le serveur
       const a = id ? d.agences.find((x) => x.id === id) : null;
       if (a) { choixAgence = { id: a.id, libelle: libelleAgence(a) }; agenceDevinee = !f.etablissement_id; }
@@ -1102,21 +1119,32 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     majCaseAgence();
     return zoneCaseAgence;
   }
-  /** La liste des agences (le composant de l'ancien cadre « Agence du fournisseur », écrit une fois) : chercher, choisir, créer une agence en bas de la liste. */
-  function champAgenceListe(valeur, surChoix) {
-    return champIntelligent({
-      etiquette: 'Agence du fournisseur', placeholder: 'Chercher', icone: 'search', ouvrirAuFocus: true, valeur, fournir: fournirAgences,
-      surCreation: creerUneAgence, messageVide: messageTrop, cases: true, creerToujours: true, libelleCreer: 'Créer une agence', surChoix,
-    });
-  }
-  /** Le champ « Agence » d'une facture à traiter (le même qu'avant dans « Ta décision ») : choisir, changer la proposition, créer ; rien n'est écrit avant « Accepter ». */
-  function champAgenceATraiter() {
-    const listesPretes = !!d.chantiers && !!d.agences;
-    const champ = champAgenceListe(choixAgence, (el) => { choixAgence = el ? { id: el.id, libelle: el.libelle } : null; agenceDevinee = false; agenceReprise = false; agenceTouchee = true; erreurDecision = ''; majDecision(); majControles(); }); // comme avant : la case est redessinée après un choix (majDecision)
-    if (!listesPretes || compteLecteur()) champ.entree.disabled = true; // listes illisibles : rien à choisir (message + Réessayer dans « Ta décision ») ; lecteur : rien à écrire
-    return [h('div', { class: 'bloc-champ' }, avecManque(champ, choixAgence || !listesPretes, BULLE_AGENCE_MANQUANTE, 'Agence du fournisseur')),
-      agenceDevinee && choixAgence ? h('p', { class: 'aide', dataset: { role: 'agence-suggeree' } }, 'Agence proposée d’après la facture : vérifie qu’elle est bonne.') : null,
-      agenceReprise && choixAgence ? h('p', { class: 'aide', dataset: { role: 'agence-reprise' } }, MENTION_REPRISE) : null];
+  // Le réglage de l'IA de cette case, par fournisseur (étoile ✨ à côté de « Agence ») : le même gabarit que l'étape « Chantiers ». « Sans IA » : l'agence devinée n'est ni montrée ni retenue.
+  const reglageAgence = creerReglageIA({ donnees: () => regles, caseCode: 'agence', variante: 'case', titre: TEXTES_FICHE_COMPTE.agence, lectureSeule: () => compteLecteur(),
+    surChangement: (mode) => { const avant = agenceSansIa; agenceSansIa = mode === 'sans_ia'; if (avant !== agenceSansIa && agenceDevinee && vivant && lecture === 'ok' && d) rendre(); } });
+  /** L'agence retenue ou proposée que l'écran montre (null : « À choisir »). */
+  const agenceMontree = () => (agenceDevinee && agenceSansIa ? null : choixAgence);
+  /** L'agence montrée est seulement PROPOSÉE (devinée d'après la facture, ou celle d'avant la réouverture). */
+  const agenceProposee = () => Boolean(agenceMontree() && (agenceDevinee || agenceReprise));
+  /** La base sait enregistrer l'agence d'une facture qui ne compte pas encore (migration 175). Lecture en panne : on essaie, la porte dira. */
+  const agenceEnregistrable = () => typeof donnees().poserAgence === 'function' && d.agencePosee?.etat !== 'absente';
+  /** Pour « ✓ Valider les propositions (n) » : l'agence proposée, quand une coche verte peut l'enregistrer. */
+  const propositionDAgence = () => (d?.f?.statut === 'a_valider' && agenceProposee() && d.agences && !compteLecteur() && agenceEnregistrable() ? [{ valider: () => validerAgence(choixAgence) }] : []);
+
+  /** La liste ouverte : la proposition en premier, puis « À choisir » (`aChoisir`, seulement si la case peut être vidée), les favoris, les autres agences, « + Créer une agence » en bas. `choisir(agence)` reçoit { id, libelle }. */
+  function ouvrirListeAgences(zone, { choisir, aChoisir = null, proposee = null, actuelle = null, pied = null }) {
+    const T = TEXTES_FICHE_COMPTE;
+    const surligne = (texte, saisie) => decouperSurligne(texte, saisie).map((x) => (x.trouve ? h('b', {}, x.texte) : x.texte));
+    ouvrirListe(zone, { libelle: 'Agence du fournisseur', recherche: { texte: T.chercherAgence, role: 'chercher-agence' }, aucun: T.aucuneAgence, pied, aChoisir, entrees: (saisie) => {
+      const { options } = favorisPuisAutres(optionsAgences(d.agences ?? []), GENRE_ENTREPRISE, saisie);
+      const entree = (o, plus = {}) => ({ texte: [o.favori ? marqueFavori() : null, surligne(o.libelle, saisie)], sousTitre: o.detail, role: 'entree-agence', choisir: () => choisir({ id: o.id, libelle: o.libelle }), marque: o.id === actuelle ? TEXTES_ETOILE.choixActuel : null, roleMarque: 'choix-actuel', ...plus });
+      const tete = proposee ? options.find((o) => o.id === proposee.id) : null;
+      const autres = options.filter((o) => o !== tete);
+      return [tete ? entree(tete, { role: 'entree-proposee', marque: agenceReprise ? T.avantReouverture : T.lueSurLaFacture, roleMarque: 'marque-proposee' }) : null,
+        tete && autres.length ? { separation: true } : null,
+        ...autres.flatMap((o) => [entree(o), o.finFavoris ? { separation: true, role: 'fin-favoris' } : null]),
+        { creer: true, texte: T.creerAgence, role: 'creer-agence', choisir: async () => { const a = await creerUneAgence(); if (a) await choisir(a); } }];
+    } });
   }
   // ------------------------------------------------------------ « plus de validation » (PR B2), interrupteur de l'espace allumé seulement
   const allume = () => d?.sansValidation === true;
@@ -1131,7 +1159,8 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   let agenceConfirmee = null; // l'agence que la personne a ENREGISTRÉE elle-même (identifiant) ; seule elle peut partir après le dernier point, jamais une agence proposée ou un choix annulé
   /** L'agence retenue vient d'un geste de la personne sur elle, ou la base l'a déjà (elle n'est alors pas « écrite » : elle y est). */
   const agenceVoulue = () => !!choixAgence && (choixAgence.id === agenceConfirmee || choixAgence.id === d.f.etablissement_id);
-  let agenceMessage = ''; // sous la case « Agence » : le refus de la porte, ou l'avertissement du nom différent
+  let agenceMessage = ''; // sous la case « Agence » : le refus de la porte
+  let agenceAvis = ''; // sous la case « Agence » d'une facture qui vient de compter : le nom lu n'est pas celui du fournisseur de l'agence
   function demanderComptage() {
     if (!allume() || d.f.statut !== 'a_valider') return;
     comptageAVerifier = true;
@@ -1141,8 +1170,8 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   async function compterSiPret() {
     if (!comptageAVerifier || occupe || acquitEnCours || !vivant || lecture !== 'ok' || !d) return;
     comptageAVerifier = false;
-    if (!allume() || d.f.statut !== 'a_valider' || !agenceVoulue() || agenceEdition || compteLecteur() || !passeLesControles(controlesDe(), d.f)) return;
-    await choisirAgence({ parPersonne: choixAgence.id === agenceConfirmee });
+    if (!allume() || d.f.statut !== 'a_valider' || !agenceVoulue() || compteLecteur() || !passeLesControles(controlesDe(), d.f)) return;
+    await choisirAgence({ parPersonne: choixAgence.id === agenceConfirmee || (Boolean(moi) && auteurDeLAgence(d.f, d.agencePosee) === moi) });
   }
   /** La porte `choisir_agence_facture` avec `choixAgence`. `parPersonne` : la personne a choisi ou confirmé CETTE agence (les pièces du village, jamais pour une agence seulement proposée). */
   async function choisirAgence({ parPersonne }) {
@@ -1168,43 +1197,81 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     }
     if (parPersonne && r.deja !== true) annoncerFactureValidee(f.id);
     if (!vivant) { relireCompteurMenu(); return; }
-    choixAgence = null; agenceConfirmee = null; agenceDevinee = false; agenceReprise = false; choixChantier = null;
-    agenceMessage = r.avertissements?.[0]?.message ? TEXTES_SANS_VALIDATION.nomDifferent : '';
+    choixAgence = null; agenceConfirmee = null; agenceLocale = null; agenceDevinee = false; agenceReprise = false; choixChantier = null;
+    agenceAvis = r.avertissements?.[0]?.message ? TEXTES_SANS_VALIDATION.nomDifferent : '';
     d = { ...d, comptage: { etat: 'ok', comptee: true, comptee_le: r.deja ? d.comptage?.comptee_le ?? null : new Date().toISOString() } };
     await apresEcriture(TEXTES_SANS_VALIDATION.comptee, { attendu: (x) => x.statut === 'acceptee', corriger: (x) => ({ ...x, statut: 'acceptee', etablissement_id: id, acceptee_malgre_alerte: false, motif_refus: null }) });
   }
-  /** La case « Agence » d'une facture qui ne compte pas encore : l'agence retenue et son crayon ; ouverte : la liste, « Enregistrer », « Annuler » (dessin page 07). */
-  function caseAgenceSansValidation() {
-    const T = TEXTES_FICHE_COMPTE;
-    const S = TEXTES_SANS_VALIDATION;
-    const etiquette = h('span', { class: 'etiquette' }, T.agence);
-    const peut = Array.isArray(d.agences) && !compteLecteur();
-    const message = agenceMessage ? h('p', { class: 'erreur', role: 'alert', dataset: { erreur: 'agence' } }, agenceMessage) : null;
-    if (agenceEdition && peut) {
-      const champ = champAgenceListe(agenceEdition.choix, (el) => { if (!agenceEdition) return; agenceEdition.choix = el ? { id: el.id, libelle: el.libelle } : null; enregistrer.disabled = occupe || !agenceEdition.choix; });
-      const enregistrer = h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', disabled: occupe || !agenceEdition.choix, dataset: { action: 'enregistrer-agence' }, onclick: () => {
-        if (occupe || !agenceEdition?.choix) return;
-        choixAgence = agenceEdition.choix; agenceEdition = null; agenceDevinee = false; agenceReprise = false; agenceTouchee = true; agenceConfirmee = choixAgence.id;
-        majControles(); // l'agence est un contrôle : la carte et le nombre du bouton suivent tout de suite
-        void choisirAgence({ parPersonne: true });
-      } }, T.enregistrer);
-      remplir(zoneCaseAgence, etiquette, h('div', { class: 'bloc-champ' }, champ.element),
-        h('div', { class: 'corr-boutons' }, enregistrer, h('button', { type: 'button', class: 'bouton bouton-discret bouton-petit', disabled: occupe, dataset: { action: 'annuler-agence' }, onclick: () => { agenceEdition = null; majCaseAgence(); } }, T.annuler)));
-      zoneCaseAgence.classList.add('en-saisie');
-      return;
+  /**
+   * L'agence choisie dans la liste, ou la proposition validée par la coche verte, d'une facture qui ne compte pas encore : elle s'enregistre TOUT DE SUITE (porte `poser_agence`, 175) ;
+   * la facture ne compte pas pour autant. Interrupteur allumé et contrôles passés : la facture compte alors sans autre geste. Refusée : la case revient comme avant, le refus est dessous.
+   * Base sans 175 : l'agence est retenue ici et part avec la facture, comme avant (la case le dit). Rend vrai si elle est enregistrée.
+   */
+  async function validerAgence(choix) {
+    if (occupe || !d || d.f.statut !== 'a_valider' || !choix || compteLecteur()) return false;
+    const f = d.f;
+    const avant = { choixAgence, agenceDevinee, agenceReprise, agenceTouchee, agenceConfirmee, agenceLocale, agenceVidee };
+    agenceVidee = false; choixAgence = { id: choix.id, libelle: choix.libelle }; agenceDevinee = false; agenceReprise = false; agenceTouchee = true; agenceConfirmee = choix.id; agenceLocale = null; agenceMessage = ''; erreurDecision = '';
+    const deja = String(choix.id) === String(f.etablissement_id ?? '');
+    let enregistree = deja;
+    if (!deja && agenceEnregistrable()) {
+      agenceEnCours = true; poserOccupe(true); majDecision();
+      try {
+        const r = await donnees().poserAgence(f.id, f.etablissement_id ?? null, choix.id);
+        agenceEnCours = false;
+        rapide.jeter(); // la page gardée en réserve montre l'agence d'avant
+        if (!vivant || d?.f?.id !== f.id) { poserOccupe(false); return true; }
+        const id = r?.agence_id ?? choix.id; // agence fusionnée entre-temps : sa cible
+        const a = d.agences?.find((x) => x.id === id);
+        choixAgence = { id, libelle: a ? libelleAgence(a) : choix.libelle }; agenceConfirmee = id;
+        if (!moi) { try { moi = String((await obtenirBadge()).claims?.email ?? ''); } catch { /* le texte dit alors seulement que l'agence est validée */ } }
+        d = { ...d, f: { ...d.f, etablissement_id: id }, agencePosee: { etat: 'ok', ligne: { facture_id: f.id, etablissement_id: id, pose_par: moi || null, pose_le: new Date().toISOString() } } };
+        d.f = nommer(d.f);
+        enregistree = true;
+        poserOccupe(false);
+      } catch (e) {
+        agenceEnCours = false; poserOccupe(false);
+        if (!vivant || d?.f?.id !== f.id) return false;
+        if (!estAbsent(e)) {
+          ({ choixAgence, agenceDevinee, agenceReprise, agenceTouchee, agenceConfirmee, agenceLocale, agenceVidee } = avant);
+          agenceMessage = messageDe(e);
+          if (e?.code === 'a_change' || CODES_A_RECHARGER.has(e?.code)) await charger(true); else rendre();
+          return false;
+        }
+        d = { ...d, agencePosee: { etat: 'absente', ligne: null } };
+      }
     }
-    agenceEdition = null;
-    zoneCaseAgence.classList.remove('en-saisie');
-    const crayon = peut ? boutonCrayon(T.agence, () => { agenceEdition = { choix: choixAgence, erreur: '' }; agenceMessage = ''; majCaseAgence(); queueMicrotask(() => zoneCaseAgence?.querySelector('input')?.focus()); }, { champCorrige: 'agence' }, { occupe }) : null;
-    const a = choixAgence ? d.agences?.find((x) => x.id === choixAgence.id) : null;
-    const nom = a ? alerteNomFournisseur(d.f.fournisseur, a.fournisseur?.nom) : null; // avertissement seulement : il ne bloque pas
-    const enAttente = agenceVoulue() && !!pasEncore();
-    const aide = !choixAgence || occupe || !peut ? null : enAttente ? S.agenceEnAttente : S.agenceProposee;
-    remplir(zoneCaseAgence, etiquette,
-      h('span', { class: 'corr-valeur' }, h('span', { class: 'valeur-lue', dataset: { role: 'agence-facture' } }, choixAgence?.libelle ?? valeurManquante(d.agences ? S.sansAgence : T.bulleAgenceIllisible, T.agence)), crayon),
-      aide ? h('p', { class: 'aide', dataset: { role: enAttente ? 'agence-en-attente' : 'agence-suggeree' } }, aide) : null,
-      nom ? h('p', { class: 'corr-avertissement-compte', role: 'note', dataset: { role: 'agence-nom-different' } }, icone('triangle-alert', { taille: 16 }), ' ', S.nomDifferent) : null,
-      message);
+    if (!enregistree) agenceLocale = choixAgence.id;
+    if (allume() && (!enregistree || passeLesControles(controlesDe(), d.f))) { await choisirAgence({ parPersonne: true }); return enregistree; }
+    rendre();
+    return enregistree;
+  }
+  /** « À choisir » vide la case d'une facture qui ne compte pas encore. Non quand la base a déjà l'agence et ne sait pas la retirer (sans 175). */
+  const agenceVidable = () => !d.f.etablissement_id || (agenceEnregistrable() && typeof donnees().retirerAgence === 'function');
+  /**
+   * « À choisir » dans la liste : l'agence enregistrée est retirée TOUT DE SUITE (porte `retirer_agence`, 175). Une agence seulement proposée, ou retenue ici (base sans 175), n'est pas
+   * dans la base : rien à écrire. Refusée : la case reste comme avant, le refus est dessous.
+   */
+  async function remettreAgenceAChoisir() {
+    if (occupe || !d || d.f.statut !== 'a_valider' || compteLecteur() || !agenceVidable()) return;
+    const f = d.f;
+    agenceMessage = ''; erreurDecision = '';
+    if (f.etablissement_id) {
+      agenceEnCours = true; poserOccupe(true); majDecision();
+      try { await donnees().retirerAgence(f.id, f.etablissement_id); } catch (e) {
+        agenceEnCours = false; poserOccupe(false);
+        if (!vivant || d?.f?.id !== f.id) return;
+        agenceMessage = messageDe(e);
+        if (e?.code === 'a_change' || CODES_A_RECHARGER.has(e?.code)) await charger(true); else rendre();
+        return;
+      }
+      agenceEnCours = false; poserOccupe(false);
+      rapide.jeter(); // la page gardée en réserve montre l'agence d'avant
+      if (!vivant || d?.f?.id !== f.id) return;
+      d = { ...d, f: nommer({ ...d.f, etablissement_id: null }), agencePosee: { etat: 'ok', ligne: null } };
+    }
+    choixAgence = null; agenceDevinee = false; agenceReprise = false; agenceTouchee = true; agenceConfirmee = null; agenceLocale = null; agenceVidee = true;
+    rendre();
   }
   /** Ce qui reste sous « Nos contrôles » d'une facture qui ne compte pas : plus de « Ta décision » ; « Rejeter la facture » seulement si la barre des étapes ne le porte pas. */
   function blocSansValidation() {
@@ -1214,62 +1281,82 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     return [listes, erreurDecision ? h('p', { class: 'erreur', role: 'alert', dataset: { erreur: 'decision' } }, `⚠ ${erreurDecision}`) : null, rejeter ? h('div', { class: 'actions-decision' }, rejeter) : null].filter(Boolean);
   }
 
+  /**
+   * La case « Agence » (gabarit de la liste de choix unique, dessin du 23/12/2026) : « À choisir », « ✨ proposée » en pointillés avec sa coche verte, « validée » au bord gris fin.
+   * Facture qui compte : choisir une autre agence la change tout de suite (porte `changer_agence`, 143). Facture rejetée : la case grisée « non modifiable ».
+   */
   function majCaseAgence() {
     if (!zoneCaseAgence || !d) return;
     const f = d.f;
     const T = TEXTES_FICHE_COMPTE;
-    const etiquette = h('span', { class: 'etiquette' }, T.agence);
-    if (allume() && f.statut === 'a_valider') { caseAgenceSansValidation(); return; }
-    // À traiter : le champ d'avant, avec son badge « obligatoire » d'avant (le cadre « Agence du fournisseur » de « Ta décision » est devenu cette case).
-    if (f.statut === 'a_valider') {
-      agenceEdition = null;
-      remplir(zoneCaseAgence, h('span', { class: 'etiquette' }, T.agence, ' ', h('span', { class: 'badge-cadre', dataset: { role: 'badge-cadre' } }, 'obligatoire')), ...champAgenceATraiter());
+    if (f.statut === 'refusee') {
+      // Comme sur la fiche rejetée d'avant (spec 10, C10 : mêmes mots, mêmes bulles).
+      const gardee = f.etablissement_id ? d.agences?.find((a) => a.id === f.etablissement_id) ?? null : null;
+      const v = valeurCaseRejetee(f.etablissement_id, gardee ? libelleAgence(gardee) : null, TEXTES_FICHE_REJETEE.agenceIllisible);
+      remplir(zoneCaseAgence, h('span', { class: 'etiquette' }, T.agence, ' ', h('span', { class: 'badge-cadre', dataset: { role: 'non-modifiable' } }, TEXTES_FICHE_REJETEE.nonModifiable)),
+        h('span', { class: 'corr-valeur' }, h('span', { class: 'valeur-grisee', dataset: { role: 'valeur-gardee' } }, v.texte ?? valeurManquante(v.manque, T.agence))));
       return;
     }
-    // Facture qui compte, case ouverte : la liste des agences, « Enregistrer » / « Annuler », l'avertissement « compte déjà », le refus de la porte s'il y en a un.
-    if (agenceEdition && crayonAgencePossible(f, d.agences, compteLecteur())) {
-      const champ = champAgenceListe(agenceEdition.choix, (el) => { if (!agenceEdition) return; agenceEdition.choix = el ? { id: el.id, libelle: el.libelle } : null; agenceEdition.erreur = ''; majBoutonAgence(); });
-      const enregistrer = h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', disabled: occupe || !agenceEdition.choix, dataset: { action: 'enregistrer-agence' }, onclick: () => enregistrerAgence() }, T.enregistrer);
-      const majBoutonAgence = () => { enregistrer.disabled = occupe || !agenceEdition?.choix; };
-      remplir(zoneCaseAgence, etiquette, h('div', { class: 'bloc-champ' }, champ.element),
-        agenceEdition.erreur ? h('p', { class: 'erreur', role: 'alert', dataset: { erreur: 'agence' } }, agenceEdition.erreur) : null,
-        h('div', { class: 'corr-boutons' }, enregistrer,
-          h('button', { type: 'button', class: 'bouton bouton-discret bouton-petit', disabled: occupe, dataset: { action: 'annuler-agence' }, onclick: () => { agenceEdition = null; majCaseAgence(); } }, T.annuler)),
-        h('p', { class: 'corr-avertissement-compte', role: 'note', dataset: { role: 'avertissement-compte' } }, icone('triangle-alert', { taille: 16 }), ' ', PHRASE_ACCEPTEE));
-      zoneCaseAgence.classList.add('en-saisie');
+    const compte = f.statut !== 'a_valider';
+    const lecteur = compteLecteur();
+    reglageAgence.complement(!compte && !allume() ? h('span', { class: 'badge-cadre', dataset: { role: 'badge-cadre' } }, 'obligatoire') : null);
+    reglageAgence.exemple(agenceProposee() ? choixAgence.libelle : null);
+    reglageAgence.pour(f.fiche_fournisseur?.id ?? null, f.nom_court_fournisseur || f.fiche_fournisseur?.nom || f.fournisseur || '');
+    reglageAgence.redessiner();
+    const message = agenceMessage ? h('p', { class: 'erreur', role: 'alert', dataset: { erreur: 'agence' } }, agenceMessage) : null;
+    const avis = (texte) => h('p', { class: 'corr-avertissement-compte', role: 'note', dataset: { role: 'agence-nom-different' } }, icone('triangle-alert', { taille: 16 }), ' ', texte);
+    const auteur = auteurDeLAgence(f, d.agencePosee);
+    if (compte) {
+      const v = valeurCaseAgence(f, d.agences, libelleAgence);
+      // Pas d'agence, liste illisible ou compte qui ne change rien : la valeur seule, comme avant.
+      const corps = crayonAgencePossible(f, d.agences, lecteur)
+        ? [caseChoix({ etat: 'valide', texte: v.texte ?? '–', role: 'case-agence', roleTexte: 'agence-facture', nom: T.agence, desactive: occupe, enCours: agenceEnCours,
+          surOuvrir: (zone) => ouvrirListeAgences(zone, { choisir: (a) => changerLAgence(a), actuelle: f.etablissement_id,
+            pied: h('p', { class: 'corr-avertissement-compte', role: 'note', dataset: { role: 'avertissement-compte' } }, icone('triangle-alert', { taille: 16 }), ' ', PHRASE_ACCEPTEE) }) }), v.texte ? null : iconeInfo(v.manque, T.agence)]
+        : [h('span', { class: 'valeur-lue', dataset: { role: 'agence-facture' } }, v.texte ?? valeurManquante(v.manque, T.agence))];
+      remplir(zoneCaseAgence, reglageAgence.element, h('div', { class: 'case-agence-ligne' }, corps), f.etablissement_id && v.texte ? sousCase('valide', { auteur, moi }) : null, message, allume() && agenceAvis ? avis(agenceAvis) : null);
       return;
     }
-    agenceEdition = null;
-    zoneCaseAgence.classList.remove('en-saisie');
-    const rejetee = f.statut === 'refusee';
-    const gardee = rejetee && f.etablissement_id ? d.agences?.find((a) => a.id === f.etablissement_id) ?? null : null;
-    const v = rejetee ? valeurCaseRejetee(f.etablissement_id, gardee ? libelleAgence(gardee) : null, TEXTES_FICHE_REJETEE.agenceIllisible) : valeurCaseAgence(f, d.agences, libelleAgence);
-    const crayon = crayonAgencePossible(f, d.agences, compteLecteur())
-      ? boutonCrayon(T.agence, () => { agenceEdition = { choix: null, erreur: '' }; majCaseAgence(); queueMicrotask(() => zoneCaseAgence?.querySelector('input')?.focus()); }, { champCorrige: 'agence' }, { occupe }) : null;
-    // Rejetée : la case grisée « non modifiable », comme sur la fiche rejetée d'avant (spec 10, C10 : mêmes mots, mêmes bulles), déplacée de la carte du rejet vers « La facture ».
-    remplir(zoneCaseAgence, rejetee ? h('span', { class: 'etiquette' }, T.agence, ' ', h('span', { class: 'badge-cadre', dataset: { role: 'non-modifiable' } }, TEXTES_FICHE_REJETEE.nonModifiable)) : etiquette,
-      h('span', { class: 'corr-valeur' }, h('span', { class: rejetee ? 'valeur-grisee' : 'valeur-lue', dataset: { role: rejetee ? 'valeur-gardee' : 'agence-facture' } }, v.texte ?? valeurManquante(v.manque, T.agence)), crayon),
-      allume() && agenceMessage && f.statut === 'acceptee' ? h('p', { class: 'corr-avertissement-compte', role: 'note', dataset: { role: 'agence-nom-different' } }, icone('triangle-alert', { taille: 16 }), ' ', agenceMessage) : null);
+    const montree = agenceMontree();
+    if (!Array.isArray(d.agences)) { // liste illisible : rien à choisir (message + « Réessayer » dans « Ta décision »)
+      remplir(zoneCaseAgence, reglageAgence.element, h('div', { class: 'case-agence-ligne' }, h('span', { class: 'valeur-lue', dataset: { role: 'agence-facture' } }, valeurManquante(T.bulleAgenceIllisible, T.agence))), message);
+      return;
+    }
+    const proposee = agenceProposee() ? montree : null;
+    const etat = etatDeChoix({ valeur: proposee ? null : montree, auteur, proposition: proposee });
+    const laCase = caseChoix({ etat, texte: montree?.libelle ?? T.aChoisir, role: 'case-agence', roleTexte: 'agence-facture', nom: T.agence, desactive: occupe || lecteur, enCours: agenceEnCours,
+      surOuvrir: (zone) => ouvrirListeAgences(zone, { choisir: (a) => validerAgence(a), aChoisir: agenceVidable() ? () => remettreAgenceAChoisir() : null, proposee, actuelle: proposee ? null : montree?.id ?? null }),
+      coche: proposee && !lecteur ? { valeur: proposee.libelle, desactive: occupe, enCours: agenceEnCours, onclick: () => validerAgence(proposee) } : null });
+    const a = montree ? d.agences.find((x) => x.id === montree.id) : null;
+    const nomDifferent = allume() && a ? alerteNomFournisseur(f.fournisseur, a.fournisseur?.nom) : null; // avertissement seulement : il ne bloque pas
+    const S = TEXTES_SANS_VALIDATION;
+    const aide = agenceLocale ? { role: 'agence-en-attente', texte: allume() ? S.agenceEnAttente : T.pasEncoreEnregistree }
+      : proposee && agenceReprise ? { role: 'agence-reprise', texte: MENTION_REPRISE }
+        : etat === 'valide' && allume() && pasEncore() ? { role: 'agence-en-attente', texte: S.agenceEnregistree } : null;
+    // Validée, mais l'auteur ne se lit pas (vue absente ou en panne) : rien n'est dit, plutôt qu'un auteur inventé.
+    const sous = etat === 'propose' || (!agenceLocale && etat !== 'a_choisir' && auteur) ? sousCase(etat, { auteur, moi }) : null;
+    remplir(zoneCaseAgence, reglageAgence.element, h('div', { class: 'case-agence-ligne' }, laCase, montree ? null : iconeInfo(allume() ? S.sansAgence : BULLE_AGENCE_MANQUANTE, T.agence)), sous,
+      aide ? h('p', { class: 'aide', dataset: { role: aide.role } }, aide.texte) : null, nomDifferent ? avis(S.nomDifferent) : null, message);
   }
-  /** « Enregistrer » de la case « Agence » d'une facture qui compte : la porte `changer_agence` (143), puis la fiche relue et la fenêtre « Agence changée. » (8 s). */
-  async function enregistrerAgence() {
-    if (occupe || !d || !agenceEdition?.choix) return;
+  /** Une autre agence choisie sur une facture qui compte : la porte `changer_agence` (143), puis la fiche relue et la fenêtre « Agence changée. » (8 s). Refusée : la phrase sous la case. */
+  async function changerLAgence(choix) {
+    if (occupe || !d || !choix) return;
     const f = d.f;
-    const id = agenceEdition.choix.id;
-    if (String(id) === String(f.etablissement_id)) { agenceEdition = null; majCaseAgence(); return; } // rien de changé : rien à écrire
-    poserOccupe(true); agenceEdition.erreur = ''; majCaseAgence();
+    const id = choix.id;
+    agenceMessage = ''; agenceAvis = '';
+    if (String(id) === String(f.etablissement_id)) { majCaseAgence(); return; } // rien de changé : rien à écrire
+    agenceEnCours = true; poserOccupe(true); majCaseAgence();
     try { await donnees().changerAgence(f.id, f.etablissement_id ?? null, id); } catch (e) {
-      poserOccupe(false);
+      agenceEnCours = false; poserOccupe(false);
       if (!vivant) return;
-      if (agenceEdition) agenceEdition.erreur = messageDe(e);
+      agenceMessage = messageDe(e);
       if (e?.code === 'a_change' || CODES_A_RECHARGER.has(e?.code)) await charger(true); else majCaseAgence();
       return;
     }
-    agenceEdition = null;
+    agenceEnCours = false;
     await apresEcriture(null, { attendu: (x) => String(x.etablissement_id) === String(id), corriger: (x) => ({ ...x, etablissement_id: id }) });
-    if (vivant) toast(T_AGENCE_CHANGEE, { duree: DUREE_AGENCE_CHANGEE });
+    if (vivant) toast(TEXTES_FICHE_COMPTE.agenceChangee, { duree: DUREE_AGENCE_CHANGEE });
   }
-  const T_AGENCE_CHANGEE = TEXTES_FICHE_COMPTE.agenceChangee;
 
   // ------------------------------------------------------------ décision
   /** Les choix d'une liste, favoris de la personne EN HAUT (avant la coupe des longues listes : un favori n'est jamais caché), puis la recherche. */
@@ -1322,11 +1409,6 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
       champ.element, choisi ? null : h('span', { class: 'champ-manque', id: idManque }, valeurManquante(raison, nom)));
   }
 
-  function fournirAgences(saisie) {
-    const { options } = favorisPuisAutres(optionsAgences(d.agences ?? []), GENRE_ENTREPRISE, saisie);
-    return { resultats: options.map((o) => ({ id: o.id, libelle: o.libelle, favori: o.favori, finFavoris: o.finFavoris, sousTitre: o.detail, segments: decouperSurligne(o.libelle, saisie).map((s) => ({ texte: s.texte, fort: s.trouve })) })) };
-  }
-
   async function creerUneAgence() {
     const r = await fenetreAgence({
       champsInitiaux: champsAgenceDepuis(d.f.extraction),
@@ -1344,16 +1426,13 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     d.f = nommer(d.f);
     if (nomFournisseurAffiche(d.f) !== avant) setTimeout(rendre, 0);
     const a = d.agences?.find((x) => x.id === id);
-    agenceDevinee = false;
-    agenceReprise = false;
-    agenceTouchee = true;
     return { id, libelle: a ? libelleAgence(a) : nomFournisseurAffiche(d.f) };
   }
 
   /** Alertes à déclarer à l'acceptation : celles des contrôles, plus celle du nom du fournisseur s'il diffère de l'entreprise de l'agence choisie. */
   function alertesDeDecision(controles) {
     const liste = alertesAffichees(controles);
-    const a = choixAgence ? d.agences?.find((x) => x.id === choixAgence.id) : null;
+    const a = agenceMontree() ? d.agences?.find((x) => x.id === choixAgence.id) : null;
     const nom = a ? alerteNomFournisseur(d.f.fournisseur, a.fournisseur?.nom) : null;
     return nom ? [...liste, nom] : liste;
   }
@@ -1380,8 +1459,8 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     const chantierFerme = choixChantier && etape.ancienCadre() ? phraseChantierFerme(d.chantiers?.find((c) => c.id === choixChantier.id) ?? {}) : null;
     const listesPretes = !!d.chantiers && !!d.agences;
     const motifOk = alertes.length === 0 || motifValide(motifAccept);
-    const peutAccepter = listesPretes && !!choixAgence && !chantierFerme && motifOk && !occupe;
-    // A4 : le champ de l'agence est dans la case « Agence » de « La facture » (champAgenceATraiter) ; « Accepter » envoie toujours `choixAgence`.
+    const peutAccepter = listesPretes && !!agenceMontree() && !chantierFerme && motifOk && !occupe;
+    // A4 : le champ de l'agence est dans la case « Agence » de « La facture » (majCaseAgence) ; « Accepter » envoie l'agence montrée.
     const champCh = champChantier(listesPretes);
     const cadre = (cle, titre, badge, ...enfants) => h('section', { class: 'carte-section examiner-bloc cadre-decision', dataset: { cadre: cle } },
       h('h2', {}, titre, badge ? h('span', { class: 'badge-cadre', dataset: { role: 'badge-cadre' } }, badge) : null), ...enfants);
@@ -1394,15 +1473,15 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
         h('div', { class: 'actions-decision' },
           h('button', { type: 'button', class: 'bouton bouton-principal', disabled: !peutAccepter, exclusifs: 'decision', dataset: { action: 'accepter' }, 'aria-label': nomCompletFacture(alertes.length ? 'Accepter malgré les alertes' : 'Accepter'), onclick: () => accepter(controles) }, icone('check', { taille: 16 }), alertes.length ? 'Accepter malgré les alertes' : 'Accepter'),
           etape.porteAction() ? null : boutonRejeter()),
-        !choixAgence ? h('p', { class: 'aide', dataset: { role: 'aide-accepter' } }, AIDE_ACCEPTER_GRISE) : null,
+        !agenceMontree() ? h('p', { class: 'aide', dataset: { role: 'aide-accepter' } }, AIDE_ACCEPTER_GRISE) : null,
         chantierFerme ? h('p', { class: 'aide', dataset: { role: 'aide-chantier-ferme' } }, `« Accepter » est grisé. ${chantierFerme}`) : null,
-        (agenceDevinee || agenceReprise) && choixAgence ? h('p', { class: 'aide', dataset: { role: 'agence-a-verifier' } }, `Agence proposée : ${choixAgence.libelle}, vérifie-la plus bas`) : null, // la case « Agence » de « La facture », sous « Ta décision »
+        agenceProposee() ? h('p', { class: 'aide', dataset: { role: 'agence-a-verifier' } }, `Agence proposée : ${choixAgence.libelle}, vérifie-la plus bas`) : null, // la case « Agence » de « La facture », sous « Ta décision »
         erreurDecision ? h('p', { class: 'erreur', role: 'alert', dataset: { erreur: 'decision' } }, `⚠ ${erreurDecision}`) : null,
         alertes.length ? h('div', { class: 'alertes-decision', dataset: { role: 'alertes-decision' } },
           h('p', { class: 'alertes-phrase' }, icone('circle-alert', { taille: 16, classe: 'alertes-icone' }), h('span', {}, h('b', {}, `${alertes.length} point${alertes.length > 1 ? 's' : ''} d’attention`), ` : pour accepter quand même, explique pourquoi (au moins ${MOTIF_MIN} caractères).`)),
           h('ul', {}, alertes.map((a) => h('li', {}, a.message)))) : null,
         alertes.length ? h('textarea', { class: 'champ', rows: 2, maxlength: 500, 'aria-label': 'Pourquoi acceptes-tu malgré les alertes ?', placeholder: 'Pourquoi acceptes-tu malgré les alertes ?', value: motifAccept, dataset: { champ: 'motif-acceptation' },
-          oninput: (e) => { motifAccept = e.target.value; const b = zoneDecision.querySelector('[data-action="accepter"]'); if (b) b.disabled = !(listesPretes && !!choixAgence && !chantierFerme && motifValide(motifAccept) && !occupe); } }) : null),
+          oninput: (e) => { motifAccept = e.target.value; const b = zoneDecision.querySelector('[data-action="accepter"]'); if (b) b.disabled = !(listesPretes && !!agenceMontree() && !chantierFerme && motifValide(motifAccept) && !occupe); } }) : null),
       // B : Chantier. Base sans la migration 100 (l'étape ne se lit pas) : le cadre d'avant, champ compris. A4 (brief §3.6) : avec l'étape « Chantiers », le cadre est retiré
       // (la destination se lit et se choisit à l'étape). C : l'agence est passée dans la case « Agence » de « La facture » (A4, dessin page 07).
       etape.ancienCadre() ? cadre('chantier', 'Chantier', 'facultatif',
@@ -1523,7 +1602,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
 
   const annoncerFactureValidee = (id) => annoncer('facture-validee', { id });
   async function accepter(controles) {
-    if (occupe || !choixAgence) return;
+    if (occupe || !agenceMontree()) return;
     const alertes = alertesDeDecision(controles);
     let corps;
     try { corps = construireCorps(d.f.id, 'accepter', motifAccept, alertes, { etablissement_id: choixAgence.id, chantier_id: etape.ancienCadre() ? choixChantier?.id ?? null : null }); } catch (e) { erreurDecision = messageDe(e); majDecision(); return; }
@@ -1533,7 +1612,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     const chantier = choixChantier && etape.ancienCadre() ? { id: choixChantier.id, nom: d.chantiers?.find((c) => c.id === choixChantier.id)?.nom ?? null }
       : !etape.ancienCadre() && d.f.chantier_id ? { id: d.f.chantier_id, nom: d.f.chantiers?.nom ?? null } : null; // 167 : le chantier choisi à l'étape reste sur la facture
     const ecrit = ecritAcceptee({ etablissementId: choixAgence.id, chantier, malgreAlerte: alertes.length > 0, motif: alertes.length ? motifAccept.trim() : null });
-    motifAccept = ''; choixChantier = null; choixAgence = null; agenceDevinee = false;
+    motifAccept = ''; choixChantier = null; choixAgence = null; agenceLocale = null; agenceDevinee = false;
     await decisionFaite('Facture acceptée', 'acceptee', ecrit);
   }
 

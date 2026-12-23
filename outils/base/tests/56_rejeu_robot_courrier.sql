@@ -323,6 +323,7 @@ select pg_temp.entrer(null, '');
 \ir ../migrations/170_enjeu_prix_avant_hausse.sql
 \ir ../migrations/173_prix_de_reference_negocie.sql
 \ir ../migrations/174_favoris_articles.sql
+\ir ../migrations/175_agence_enregistree_tout_de_suite.sql
 \ir ../migrations/176_regroupement_unite_retiree.sql
 \ir ../migrations/179_bons_deja_factures.sql
 \ir aides.inc

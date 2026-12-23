@@ -174,6 +174,8 @@ export const LECTURES_NAVIGATEUR = Object.freeze([
   'v_avoirs_envisageables',
   // 068 (07/12/2026) : agence et chantier d'avant la dernière réouverture d'une facture (proposition à l'écran Examiner). Pas pour l'assistant.
   'v_reprise_reouverture',
+  // 175 (23/12/2026) : qui a posé l'agence actuelle d'une facture et quand (« validée par … » sous la case « Agence »). Pas pour l'assistant ; jamais n8n. Base sans 175 : la case dit seulement qu'elle est validée.
+  'v_agences_posees',
   // 055-056 (module Courrier, PR 2 et 3 du 03/12/2026) : les vues des écrans du Courrier (pièces avec leur proposition et leur tri, compteurs, règles et leur bilan, bandeau
   // « boîte non lue », étiquettes, e-mails sans pièce). Jamais une table courrier_* en direct (le tri et les règles passent par /action).
   'v_courrier', 'v_courrier_compteurs', 'v_courrier_regles_etat', 'v_courrier_bandeau', 'v_courrier_etiquettes', 'v_courrier_sans_piece_mois',
@@ -358,6 +360,7 @@ export const RPC_INTERDITES_N8N = Object.freeze(['poser_socle', 'poser_reflet', 
   'factures_compter', 'choisir_agence_facture', 'compter_essai', 'assignations_ouvertes', 'sans_validation_actif',
   'rejeter_facture', 'annuler_rejet_facture', // 113 (spec 10) : rejeter une facture, annuler le rejet : gestes d'une personne ; fermés aussi à n8n par la base (revoke)
   'changer_agence_facture', 'changer_agence', 'recaler_numero_facture_validee', 'libelle_agence_journal', // 143 : changer l'agence d'une facture validée, geste d'une personne ; fermées aussi à n8n par la base (revoke)
+  'poser_agence_facture', 'poser_agence', 'retirer_agence', // 175 : enregistrer (ou remettre « À choisir ») l'agence d'une facture qui ne compte pas encore, geste d'une personne ; fermée aussi à n8n par la base (voie)
   'completer_siren_fournisseur', // 159 (AG1b) : remplir le SIREN vide d'une fiche, geste définitif d'une personne ; fermée aussi à n8n par la base (revoke)
   'fiches_reclamant_cle', 'rendre_cle_facture_rejetee', 'rattraper_cles_rejetees', 'factures_decisions_cle_numero', // 160 (DBL1) : la clé du numéro passe à la fiche gardée : appelées par la base seule
   'accepter_hausses', // 118 (NG1) : accepter les N hausses d'un coup, geste d'une personne ; fermé aussi à n8n par la base (revoke de robot_reflets)
@@ -381,6 +384,7 @@ export const MARQUE_N8N_FERMEE = 'porte_n8n_fermee';
 export const LECTURES_INTERDITES_N8N = Object.freeze(['factures_rejets', 'v_factures_a_reclamer', 'v_factures_meme_possible', 'v_factures_saisie_ecarts', 'factures_meme_confirmes', 'factures_saisie_ecarts_gardes', 'v_affectation_lignes', 'v_affectation_endroits', 'v_factures_destinations', 'v_factures_affectees', 'affectations_reparties', 'v_affectations_reparties_ecarts', 'v_factures_avancement',
   'v_chantiers_lus_bons', 'v_noms_chantiers_lus', 'noms_chantiers_lus', // 136 (AF5a) : propositions et écritures retenues, jamais n8n
   'v_chantiers_lus_factures', // 166 : le chantier lu en tête d'une facture sans bon
+  'v_agences_posees', // 175 : qui a posé l'agence d'une facture
   'v_noms_chantiers_lus_fournisseurs', // 158 (L10) : les écritures retenues, fournisseur par fournisseur
   // 137 (machine à calculer les hausses) : les trois tables et les cinq vues des carnets : jamais n8n. Cinq d'entre elles se lisent à l'écran depuis la PR 2a (LECTURES_NAVIGATEUR) ;
   // carnets_hausses, negociations_references et v_carnets_hausses_ecarts ne se lisent par aucune voie de la porte. L'assistant : quatre vues (PR 2b, LECTURES_ASSISTANT).

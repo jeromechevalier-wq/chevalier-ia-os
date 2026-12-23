@@ -35,7 +35,7 @@ export function creerDonneesBl({ client, actions }) {
     } catch (e) { if (!vueAbsente(e)) console.warn('Facture : type des BL illisible', e?.code ?? e?.message); }
     return rangees.map((r) => (r.bl_recu_id ? { ...r, type_bl: types.get(r.bl_recu_id) ?? null } : r));
   }
-  /** Les bons d'UNE facture : { absente, compte (null : facture rejetée, archivée ou d'essai), rangees }. */
+  /** Les bons d'UNE facture : { absente, compte (null : facture rejetée, archivée ou de test), rangees }. */
   async function lireBons(factureId) {
     const filtres = [['facture_id', 'eq', factureId]];
     try {

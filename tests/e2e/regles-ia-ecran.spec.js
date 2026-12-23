@@ -49,7 +49,8 @@ test('S1 trois aspects de l’étoile : pointillés par défaut (je valide moi-m
   expect(boiteLigne.x + boiteLigne.width - (boiteEtoile.x + boiteEtoile.width)).toBeLessThan(8);
   await expect(etoile(page)).toHaveAttribute('data-aspect', 'pointilles');
   expect(await etoile(page).evaluate((el) => getComputedStyle(el).borderTopStyle)).toBe('dashed');
-  expect(await appelsPorte(page, 'regles_lire')).toEqual([{ module: 'achatsfactures', cible_type: 'fournisseur', cible_cle: UUID_F }]);
+  const lecture = { module: 'achatsfactures', cible_type: 'fournisseur', cible_cle: UUID_F };
+  expect(await appelsPorte(page, 'regles_lire')).toEqual([lecture, lecture]); // une par case réglable : « Agence » (liste de choix unique, 23/12/2026) et « Chantiers »
   // Le composant dessine les trois aspects (pour les futures cases) : la forme diffère, pas seulement la couleur.
   const formes = await page.evaluate(async () => {
     const { etoileIA } = await import('/js/modules/regles/etoile.js');
@@ -119,7 +120,7 @@ test('S2 « a changé » : quelqu’un d’autre a réglé entre-temps ; le mess
   await cadre(page).locator('[data-action="enregistrer-reglage-ia"]').click();
   await expect(cadre(page).locator('[data-role="message-reglage-ia"]')).toHaveText('Ce réglage vient de changer : recharge la page.');
   await expect(etoile(page)).toHaveAttribute('data-aspect', 'grise'); // relu
-  expect((await appelsPorte(page, 'regles_lire')).length).toBe(2);
+  expect((await appelsPorte(page, 'regles_lire')).length).toBe(3); // agence, chantiers, puis chantiers relu
 });
 
 test('S3 phrases de fiabilité : deux phrases (20 et 5 dernières) rendues par la porte ; aucune suggestion jugée : « – ⓘ »', async ({ page }) => {
@@ -206,11 +207,12 @@ test('S8b la porte n’est pas branchée (ancienne base) : la ligne le dit sans 
   await expect(boutonValider(page)).toHaveText('✓ Valider les propositions (3)');
 });
 
-test('S10 BL et agence sans étoile ni bouton : seule l’étape « Chantiers » porte l’étoile et le bouton « Valider les propositions »', async ({ page }) => {
+// 23/12/2026 (liste de choix unique, validée par le propriétaire) : la case « Agence » a maintenant SON étoile et sa coche (achatsfactures-liste-de-choix.spec.js) ; le bouton du bas reste unique.
+test('S10 BL sans étoile ni bouton : hors de la case « Agence », seule l’étape « Chantiers » porte l’étoile et le bouton « Valider les propositions »', async ({ page }) => {
   await ouvrir(page);
   await ouvrirEtape(page);
   await expect(ligneReglage(page)).toBeVisible();
-  const hors = await page.evaluate(() => [...document.querySelectorAll('.etoile-ia, [data-action="valider-propositions"]')].filter((e) => !e.closest('[data-bloc="etape-chantiers"]')).length);
+  const hors = await page.evaluate(() => [...document.querySelectorAll('.etoile-ia, [data-action="valider-propositions"]')].filter((e) => !e.closest('[data-bloc="etape-chantiers"]') && !(e.matches('.etoile-ia') && e.closest('[data-champ="agence"]'))).length);
   expect(hors).toBe(0);
   await ronds(page).locator('[data-rond="categories"]').click();
   await expect(page.locator('[data-bloc="etape-categories"]')).toBeVisible();
@@ -251,7 +253,9 @@ test('S16 un seul bouton Valider par étape : 3 propositions, « ✓ Valider les
   await expect(boutonValider(page)).toHaveCount(1);
   await expect(boutonValider(page)).toHaveText('✓ Valider les propositions (3)');
   await expect(etape(page).locator('[data-role="rien-avant-clic"]')).toHaveText('Rien d’enregistré avant ton clic');
-  await expect(etape(page).locator('tr[data-bon] [data-action^="valider"]')).toHaveCount(0);
+  // 23/12/2026 (liste de choix unique, validée par le propriétaire) : une coche verte par proposition, EN PLUS du bouton unique du bas.
+  await expect(etape(page).locator('tr[data-bon] [data-action="valider-case"]')).toHaveCount(3);
+  await expect(etape(page).locator('tr[data-bon] [data-action="valider-propositions"]')).toHaveCount(0);
   // Le bouton est en bas de l'étape : après le tableau des bons.
   expect(await etape(page).evaluate((s) => { const t = s.querySelector('table'); const b = s.querySelector('[data-role="valider-propositions"]'); return Boolean(t.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING); })).toBe(true);
   expect(await affectations(page)).toEqual([]);

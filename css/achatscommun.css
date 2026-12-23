@@ -440,3 +440,49 @@ a.ct-lien { display: inline; }
 .cout-note { display: block; font-size: var(--fs-petit); }
 .tableau th .entete-sous { display: block; font-size: var(--fs-petit); font-weight: normal; text-transform: none; letter-spacing: normal; }
 .zone-bandeau-cout { margin: var(--esp-3) 0; }
+
+/* La liste de choix unique (23/12/2026, js/modules/regles/liste-choix.js) : LE gabarit d'une case à choisir, le même partout. Quatre états, portés par le TRAIT et par l'étoile, jamais par la
+   couleur seule : à choisir (trait plein épais), proposé (pointillés + ✨ + coche verte), validé (bord gris fin), automatique (✨, trait plein et fond). Déplacé de css/achatsfactures.css. */
+.etape-case { display: inline-flex; align-items: center; gap: var(--esp-1); min-height: var(--h-ctrl); max-width: 100%; padding: 0 var(--esp-3); border-radius: var(--rayon); background: var(--panneau); color: var(--texte); font: inherit; font-size: var(--fs-menu); text-align: start; cursor: pointer; }
+.etape-case.exemple { min-height: 0; padding: 0 var(--esp-2); cursor: default; }
+.etape-case-ici { border: 1px solid var(--bordure-forte); }
+.etape-case-dessus { border: 1px dashed var(--bordure-forte); color: var(--texte2); }
+.etape-case-afaire { border: 2px solid var(--attention); font-weight: var(--poids-moyen); }
+.etape-case-proposee { border: 2px dashed var(--attention); font-weight: var(--poids-moyen); }
+.etape-menu-marque { color: var(--texte2); }
+.etape-menu-ferme s { color: var(--texte2); }
+.etape-case:disabled { cursor: not-allowed; opacity: .6; }
+.etape-case.en-cours { opacity: 1; font-style: italic; }
+.etape-chevron, .etape-fleche { color: var(--texte2); }
+.etape-case-zone { position: relative; display: inline-block; max-width: 100%; }
+.etape-menu { position: absolute; z-index: 30; top: calc(100% + 4px); inset-inline-end: 0; width: 280px; max-height: 360px; overflow-y: auto; display: flex; flex-direction: column; gap: var(--esp-1);
+  padding: var(--esp-2); border: 1px solid var(--bordure-forte); border-radius: var(--rayon); background: var(--panneau); box-shadow: 0 6px 24px color-mix(in srgb, var(--texte) 18%, transparent); }
+.etape-menu-chercher { width: 100%; }
+.etape-menu-liste { display: flex; flex-direction: column; }
+.etape-menu-entree { display: block; width: 100%; padding: var(--esp-2) var(--esp-3); border: 0; border-radius: var(--rayon); background: none; color: var(--texte); font: inherit; font-size: var(--fs-menu); text-align: start; cursor: pointer; }
+.etape-menu-entree:hover, .etape-menu-entree:focus-visible { background: var(--panneau2); }
+.etape-menu-separation { width: 100%; margin: var(--esp-1) 0; border: 0; border-top: 1px solid var(--bordure); }
+.etape-menu-vide { margin: var(--esp-2) var(--esp-3); }
+.etape-menu-quoi { width: 220px; }
+.etape-radio { display: inline-block; width: 12px; height: 12px; margin-inline-end: var(--esp-2); border: 1px solid var(--bordure-forte); border-radius: 50%; vertical-align: -1px; }
+.etape-radio.coche { background: var(--accent-trait); box-shadow: inset 0 0 0 2px var(--panneau); }
+.etape-menu-libelle { display: block; }
+.etape-menu-sous-titre { display: block; color: var(--texte2); font-size: var(--fs-micro); }
+.etape-menu-entree:disabled { color: var(--texte2); cursor: not-allowed; }
+.etape-case-auto { border: 2px solid var(--attention); background: color-mix(in srgb, var(--attention) 35%, transparent); font-weight: var(--poids-moyen); }
+.etape-case-texte { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.case-et-coche { display: flex; align-items: center; gap: var(--esp-3); max-width: 100%; min-width: 0; }
+.case-et-coche > .etape-case-zone { min-width: 0; }
+.coche-valider { display: inline-grid; place-items: center; flex: none; width: var(--h-ctrl); height: var(--h-ctrl); padding: 0; border: 1px solid var(--succes); border-radius: var(--rayon); background: color-mix(in srgb, var(--succes) 16%, transparent); color: var(--succes); cursor: pointer; }
+.coche-valider:hover:not(:disabled) { background: color-mix(in srgb, var(--succes) 32%, transparent); }
+.coche-valider:disabled { cursor: not-allowed; opacity: .5; }
+/* Le titre d'une case : son nom, l'étoile du réglage, le réglage en petit gris ; le cadre du réglage s'ouvre dessous. */
+.reglage-ia-case-titre { display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-3); margin-bottom: var(--esp-1); }
+/* « Agence » prend toute la largeur : l'agence proposée se lit en entier avant d'être validée, et le cadre du réglage a la place de s'ouvrir. Les champs suivants remontent (dense). */
+.champs-lus:has(> .case-agence) { grid-auto-flow: row dense; }
+.champ-lu.case-agence { grid-column: 1 / -1; }
+.case-agence .reglage-ia-cadre { max-width: 560px; margin-bottom: var(--esp-3); }
+/* La case « Agence » et, quand rien n'est proposé, son ⓘ à côté. */
+.case-agence-ligne { display: flex; align-items: center; gap: var(--esp-2); min-width: 0; }
+/* La liste s'aligne à gauche de sa case (« Agence »), et non à droite comme dans la dernière colonne d'un tableau. */
+.case-agence .etape-menu { inset-inline: 0 auto; width: 340px; max-width: 80vw; }

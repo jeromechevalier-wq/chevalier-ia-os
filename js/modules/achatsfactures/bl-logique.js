@@ -10,7 +10,7 @@ export const GROUPES_BL = Object.freeze(['regarder', 'valider', 'attendus', 'val
 export const MOTS_BL = Object.freeze({
   titre: 'Bons de livraison',
   groupes: Object.freeze({ regarder: 'À regarder', valider: 'Retrouvés, à valider', attendus: 'Pas encore reçus', valides: 'Validés' }),
-  hors: 'Une facture rejetée, archivée ou d’essai ne se rapproche pas de ses bons de livraison.',
+  hors: 'Une facture rejetée, archivée ou de test ne se rapproche pas de ses bons de livraison.',
   chargement: 'Lecture des bons de livraison…',
   erreur: 'Les bons de livraison de cette facture n’ont pas pu être lus.',
   reessayer: 'Réessayer',

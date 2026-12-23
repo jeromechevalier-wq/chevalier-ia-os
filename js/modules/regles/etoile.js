@@ -5,11 +5,17 @@
 //  - `creerReglageIA(…)` : la ligne « Réglage de <fournisseur> pour : <case> · <réglage> » (variante `ligne`, en tête d'une étape) ou l'encart « Réglages de l'IA » d'une fiche
 //    (variante `encart`, dessin 09), avec le cadre de réglage (dessin 03 corrigé) et la fiabilité (dessin 05). Le contrôleur garde SON élément : l'écran qui le montre peut se
 //    redessiner autant qu'il veut, il repose le même élément (le cadre ouvert et le message restent).
+//    Variante `case` (liste de choix unique, 23/12/2026) : le titre d'une case (« Agence »), l'étoile et le réglage en petit gris ; le cadre s'ouvre dessous. La case elle-même : ./liste-choix.js.
+// Le mode AUTOMATIQUE est entier ici (choix, étoile pleine, état « validée automatiquement ») ; il reste grisé tant que `AUTO_DISPONIBLE` est faux : le moteur qui valide seul (serveur) n'est
+// pas encore codé, et un choix actif qui ne fait rien n'est jamais proposé. Le jour venu, ce seul mot l'ouvre pour toutes les cases.
 // Lecture seule (dessin 08) : étoile + cadenas 🔒, rien ne se change. Réglages absents (base sans la table, Supabase) : étoile en pointillés + 🔒 et la phrase du dessin 08.
 // Les droits sont tenus par la porte (`regles_regler`) : ici, l'écran ne fait que montrer ou cacher.
 import { h, valeurManquante, iconeInfo } from '../../os/ui.js';
 import { bulleCadenas } from '../achatscommun/cadenas.js';
 import { ETOILE, MODES_ETOILE, TEXTES_ETOILE, ETIQUETTES_ETAT, NOMS_CASES, NOMS_CASES_ARTICLE, modeDecrit } from './textes.js';
+
+/** Le moteur sait-il valider seul ? Pas encore : le choix « automatique » est montré grisé, avec sa raison. */
+export const AUTO_DISPONIBLE = false;
 
 /** L'aspect (classe CSS) d'un mode : pleine, pointilles ou grise. */
 export const aspectDe = (mode) => modeDecrit(mode).aspect;
@@ -57,10 +63,10 @@ export function blocFiabilite(f) {
 
 /**
  * Le contrôleur d'un réglage de l'IA (une case, un fournisseur). `donnees` : () => creerDonneesRegles ; `variante` : 'ligne' (en tête d'une étape, variante B page 4) ou 'encart'
- * (fiche fournisseur, dessin 09) ; `lectureSeule()` : vrai pour un compte qui ne peut pas changer le réglage ; `surChangement(mode)` : prévient l'écran après chaque lecture ou
+ * (fiche fournisseur, dessin 09) ou 'case' (titre d'une case de choix : `titre` = son nom à l'écran) ; `lectureSeule()` : vrai pour un compte qui ne peut pas changer le réglage ; `surChangement(mode)` : prévient l'écran après chaque lecture ou
  * enregistrement (ex. l'étape cache ses propositions en « sans IA »). Rend { element, pour(fournisseurId, nom), exemple(texte), resume(texte), mode(), etat(), redessiner() }.
  */
-export function creerReglageIA({ donnees, caseCode = 'chantier', variante = 'ligne', lectureSeule = () => false, surChangement = () => {} }) {
+export function creerReglageIA({ donnees, caseCode = 'chantier', variante = 'ligne', titre = null, autoDisponible = AUTO_DISPONIBLE, lectureSeule = () => false, surChangement = () => {} }) {
   const element = h('div', { class: `reglage-ia reglage-ia-${variante}`, dataset: { role: variante === 'encart' ? 'encart-reglages-ia' : 'ligne-reglage-ia', case: caseCode } });
   let cible = { id: null, nom: '' };
   let reglage = { etat: 'chargement' };
@@ -73,6 +79,7 @@ export function creerReglageIA({ donnees, caseCode = 'chantier', variante = 'lig
   // L'exemple du jour (« aujourd'hui : … »), donné par l'écran ; la ligne « 6 bons · 3 propositions » (étape).
   let exemple = null;
   let resume = null;
+  let complement = null; // variante « case » : ce qui suit le nom de la case (l'étiquette « obligatoire »)
   const nomCase = NOMS_CASES[caseCode] ?? caseCode;
   const caseArticle = NOMS_CASES_ARTICLE[caseCode] ?? nomCase;
 
@@ -139,7 +146,7 @@ export function creerReglageIA({ donnees, caseCode = 'chantier', variante = 'lig
     const nomGroupe = `reglage-ia-${caseCode}-${String(cible.id ?? '').replace(/[^\w-]/g, '_')}-${variante}`;
     return h('div', { class: 'reglage-ia-choix', role: 'radiogroup', 'aria-label': TEXTES_ETOILE.pourProchaines(cible.nom) }, MODES_ETOILE.map((m) => {
       const id = `${nomGroupe}-${m.mode}`;
-      const autoGrise = m.mode === 'auto' && modeCourant() !== 'auto';
+      const autoGrise = m.mode === 'auto' && !autoDisponible && modeCourant() !== 'auto';
       const actuel = m.mode === modeCourant();
       return h('div', { class: 'reglage-ia-option', dataset: { role: 'choix-reglage', mode: m.mode } },
         h('div', { class: 'reglage-ia-option-ligne' },
@@ -198,6 +205,13 @@ export function creerReglageIA({ donnees, caseCode = 'chantier', variante = 'lig
         h('p', { class: 'aide', dataset: { role: 'phrase-encart' } }, TEXTES_ETOILE.encartPhrase(cible.nom))].filter(Boolean));
       return;
     }
+    if (variante === 'case') {
+      // Sur un fournisseur pas reconnu ou un réglage illisible : l'étoile en pointillés et « – ⓘ » (la raison), comme la ligne d'une étape.
+      const court = reglage.etat === 'ok' ? h('small', { class: 'aide', dataset: { role: 'reglage-court' } }, modeDecrit(mode).court) : reglage.etat === 'non_installe' ? null : h('small', { class: 'aide' }, sansReglage());
+      element.replaceChildren(...[h('div', { class: 'reglage-ia-case-titre' }, h('span', { class: 'etiquette' }, titre ?? nomCase, complement ? [' ', complement] : null), etoileEtCadenas(), court),
+        ouvert && reglage.etat === 'ok' ? cadre() : null].filter(Boolean));
+      return;
+    }
     // Variante B page 4 : « Réglage de <fournisseur> pour : Chantier » en gras, le réglage en petit gris, l'étoile à droite ; dessous « 6 bons · 3 propositions ».
     const texte = h('span', { class: 'reglage-ia-ligne-titre' }, h('strong', {}, TEXTES_ETOILE.titre(cible.nom, nomCase)), ' ',
       reglage.etat === 'ok' ? h('span', { class: 'aide', dataset: { role: 'reglage-court' } }, `· ${modeDecrit(mode).court}`) : h('span', { class: 'aide' }, '· ', sansReglage()));
@@ -222,6 +236,8 @@ export function creerReglageIA({ donnees, caseCode = 'chantier', variante = 'lig
     exemple(texte) { exemple = texte ? String(texte) : null; },
     /** La ligne de résumé sous la ligne de réglage (« 6 bons · 3 propositions ») ; null : rien. */
     resume(texte) { resume = texte ? String(texte) : null; },
+    /** Variante `case` : un nœud après le nom de la case ; null : rien. */
+    complement(noeud) { complement = noeud ?? null; },
     mode: () => (reglage.etat === 'ok' ? reglage.mode : null),
     etat: () => reglage.etat,
     /** Redessine (le compte a pu devenir lecteur, l'exemple ou le résumé ont changé). Le cadre ouvert ne se redessine pas tant qu'un choix est en cours (focus gardé). */
