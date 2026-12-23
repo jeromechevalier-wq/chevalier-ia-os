@@ -1004,7 +1004,10 @@ function appariementParOrdre(choix) {
 const regleDeBons = (extraction, regles = REGLES_FOURNISSEURS) => {
   const r = regles.find((x) => typeof x.rangeeDeBon === 'function' && x.id === extraction?.regle_fournisseur);
   // Les bons doivent avoir été lus PAR LE CODE (même format que la règle), jamais par l'IA : lecture par code du texte, ou lecture du fichier électronique (XML) par la règle d'un fournisseur de factures électroniques.
-  const parCode = extraction?.lecture === 'code' || (extraction?.lecture === 'xml' && typeof r?.lireBonsFacturX === 'function');
+  // Une facture lue par l'IA puis RELUE par le code garde `lecture: 'ia'` (la base interdit d'y toucher) : c'est la trace de la relecture qui dit que les bons rangés viennent du code, soit parce que toutes
+  // les lignes et leurs bons ont été remplacés (`lignes_remplacees`), soit parce qu'elle l'écrit (`bons_par_code`, voir relecture-facture.js).
+  const relus = Boolean(extraction?.relecture?.lignes_remplacees) || extraction?.relecture?.bons_par_code === true;
+  const parCode = relus || extraction?.lecture === 'code' || (extraction?.lecture === 'xml' && typeof r?.lireBonsFacturX === 'function');
   return r && parCode && reconnaitFournisseur(r, extraction?.fournisseur) ? r : null;
 };
 

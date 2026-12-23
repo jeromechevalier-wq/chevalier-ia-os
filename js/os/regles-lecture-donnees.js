@@ -784,6 +784,13 @@ export default {
           "ref": null
         },
         {
+          "code": "unite_imprimee",
+          "nom": "Unité imprimée",
+          "quoi": "L'unité d'une ligne est celle imprimée sur le PDF (« CT », « SA »…), telle quelle, sans conversion ; en cas de doute, celle du fichier électronique reste.",
+          "depuis": "2026-12-22",
+          "ref": null
+        },
+        {
           "code": "cadres_bons",
           "nom": "Cadres jaunes des bons",
           "quoi": "Le bon est surligné sur sa rangée « BON … du … » du PDF, et son chantier (ou sa référence) sur sa rangée, juste dessous ; sans preuve sûre, aucun cadre.",

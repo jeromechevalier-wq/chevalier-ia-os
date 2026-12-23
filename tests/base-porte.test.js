@@ -380,6 +380,13 @@ describe('3 ce que chaque voie peut faire', () => {
       'v_carnets_hausses', 'v_carnets_hausses_fournisseurs', 'v_carnets_hausses_mois', 'v_carnets_negociations', 'carnets_hausses_lignes'];
     for (const nom of LECTURES_NAVIGATEUR.filter((n) => !SANS_ECRAN_PAR_DECISION.includes(n) && !ATTENDENT_L_ECRAN.includes(n))) assert.match(texte, new RegExp(`['"]${nom}['"]|\\b${nom}:`), nom);
   });
+  test('NA-18 137 (PR 2b) : l’assistant lit les quatre vues du coût des hausses, jamais les achats d’un carnet ni les tables ; sous-ensemble de l’écran', () => {
+    for (const vue of ['v_carnets_hausses', 'v_carnets_hausses_fournisseurs', 'v_carnets_hausses_mois', 'v_carnets_negociations']) {
+      assert.ok(LECTURES_ASSISTANT.includes(vue) && LECTURES_NAVIGATEUR.includes(vue), vue);
+    }
+    for (const table of ['carnets_hausses_lignes', 'carnets_hausses', 'negociations_references', 'v_carnets_hausses_ecarts', 'v_hausses_surcout_lignes']) assert.ok(!LECTURES_ASSISTANT.includes(table), table);
+    assert.ok(LECTURES_ASSISTANT.every((t) => LECTURES_NAVIGATEUR.includes(t)));
+  });
   test('CS-8 les deux vues lisibles par l’écran ; l’assistant lit les chiffres, pas les lignes', () => {
     assert.ok(LECTURES_NAVIGATEUR.includes('v_hausses_calcul_surcout'), '047 : les chiffres des deux montants, lus par l’écran');
     assert.ok(LECTURES_NAVIGATEUR.includes('v_hausses_surcout_lignes'), '047 : les achats du détail « Voir les achats », lus par l’écran');

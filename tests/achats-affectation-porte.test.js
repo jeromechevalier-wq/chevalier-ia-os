@@ -313,6 +313,19 @@ describe('AF5a la porte : propositions lues, « Supprimer » une écriture reten
     for (const v of ['v_chantiers_lus_bons', 'v_noms_chantiers_lus']) assert.match(M136, new RegExp(`view public\\.${v} with \\(security_invoker = true\\)`));
   });
 
+  test('NF-11 la table par fournisseur (158) : ouverte à l’écran, fermée à l’assistant et à n8n ; la migration demande 136 et 104, sans « security definer » ni droit de modifier le fournisseur', () => {
+    const v = 'v_noms_chantiers_lus_fournisseurs';
+    assert.ok(LECTURES_NAVIGATEUR.includes(v) && !LECTURES_ASSISTANT.includes(v) && LECTURES_INTERDITES_N8N.includes(v));
+    const M158 = lire('outils/base/migrations/158_noms_chantiers_par_fournisseur.sql');
+    const code = M158.split('\n').filter((l) => !l.startsWith('--')).join('\n');
+    assert.match(code, new RegExp(`view public\\.${v} with \\(security_invoker = true\\)`));
+    assert.match(code, /raise exception '158 demande les migrations 136 et 104'/);
+    assert.ok(!/security definer/i.test(code) && !/grant update/i.test(code) && !/affecter_facture/.test(code));
+    // La table elle-même n'est toujours ouverte à personne ; le retour arrière ferme la nouvelle vue (l'écran se replie seul).
+    assert.ok(!LECTURES_NAVIGATEUR.includes('noms_chantiers_lus'));
+    assert.match(lire('outils/base/scripts/158-revenir.sql'), new RegExp(`revoke all on public\\.${v} from public, porte`));
+  });
+
   test('C11 « Supprimer » : une action d’une personne, à blanc, fermée à n8n ; la base reçoit le seul identifiant ; la réponse est en liste blanche', async () => {
     assert.ok(ACTIONS_ACHATSBASE.includes('retirer_nom_chantier_lu'));
     assert.ok(ACTIONS_ACHATSBASE_A_BLANC.includes('retirer_nom_chantier_lu') && !ACTIONS_ACHATSBASE_REFUSEES_A_BLANC.includes('retirer_nom_chantier_lu'));

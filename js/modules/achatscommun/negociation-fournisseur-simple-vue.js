@@ -297,7 +297,7 @@ export function creerCorpsSimple(ctx) {
   async function telechargerFacture(o, f, chemin) {
     if (o.telechargements.has(f.factureId)) return;
     o.telechargements.add(f.factureId); // le bouton cliqué est « occupé » par h() (il rend sa promesse) ; cette liste garde éteint un bouton redessiné entre-temps
-    try { telechargerBlob(nomFichier(f), await gestes.lireFichierFacture(chemin)); } catch (e) { toast(e?.message || TEXTES_FACTURES_CITEES.echec, { type: 'erreur' }); }
+    try { const blob = await gestes.lireFichierFacture(chemin); telechargerBlob(nomFichier(f, { chemin, type: blob?.type }), blob); } catch (e) { toast(e?.message || TEXTES_FACTURES_CITEES.echec, { type: 'erreur' }); }
     o.telechargements.delete(f.factureId);
     if (vivant() && ui.message === o) majFactures();
   }

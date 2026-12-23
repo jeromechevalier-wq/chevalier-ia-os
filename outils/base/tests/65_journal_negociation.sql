@@ -25,8 +25,8 @@ begin
   perform set_config('app.hausse_par_fonction', 'oui', true);
   insert into public.decisions_hausses (article_fournisseur_id, decision, prix_decision, date_vue, decide_par, contacte_le, contacte_par, note_suivi, note_suivi_le, note_suivi_par)
   values (p_article, 'a_negocier', 100, date '2026-11-02', 'premier@exemple.test',
-          now() - make_interval(days => p_contact), case when p_contact is not null then 'premier@exemple.test' end,
-          case when p_note is not null then 'ancienne note ' || p_nom end, now() - make_interval(days => p_note), case when p_note is not null then 'premier@exemple.test' end)
+          ((now() at time zone 'Europe/Paris') - make_interval(days => p_contact)) at time zone 'Europe/Paris', case when p_contact is not null then 'premier@exemple.test' end,
+          case when p_note is not null then 'ancienne note ' || p_nom end, ((now() at time zone 'Europe/Paris') - make_interval(days => p_note)) at time zone 'Europe/Paris', case when p_note is not null then 'premier@exemple.test' end)
   returning id into v;
   perform set_config('app.hausse_par_fonction', '', true);
   insert into p65 values (p_nom, v, null);
