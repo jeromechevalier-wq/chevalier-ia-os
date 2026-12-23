@@ -19,7 +19,7 @@ import { lireLettresFournisseurs } from '../achatscommun/negociation-fournisseur
 import { lireEtatCorrection, lireCorrections, factureAffichee } from './corrections-donnees.js';
 import { COLONNES_FACTURE_EXAMINER, COLONNES_LIEES, COLONNES_CHANTIERS_EXAMINER, COLONNES_AGENCES_EXAMINER, TABLE_FOURNISSEURS, COLONNES_FOURNISSEURS, TABLE_LIGNES_FACTURE, COLONNES_LIGNE, VUE_REPRISE, COLONNES_REPRISE,
   COLONNES_CHANTIER_NOM, COLONNES_LIGNES_ARTICLES, VUE_ARTICLES_NATURE, COLONNES_ARTICLES_NATURE, TABLE_RAPPROCHEMENTS, COLONNES_RAPPROCHEMENTS, TABLE_ARTICLES_REFERENCE, COLONNES_ARTICLES_REFERENCE,
-  VUE_LIENS_ARTICLES, COLONNES_LIENS_ARTICLES, VUE_ETAT_IA, COLONNES_ETAT_IA, VUE_REJETS, COLONNES_REJET, VUE_COMPTAGE, COLONNES_COMPTAGE, TABLE_REPERES, COLONNES_REPERES, TRI_REPERES } from './logique.js';
+  VUE_LIENS_ARTICLES, COLONNES_LIENS_ARTICLES, VUE_ETAT_IA, COLONNES_ETAT_IA, VUE_REJETS, COLONNES_REJET, VUE_COMPTAGE, COLONNES_COMPTAGE, VUE_AGENCE_POSEE, COLONNES_AGENCE_POSEE, TABLE_REPERES, COLONNES_REPERES, TRI_REPERES } from './logique.js';
 import { reperesLus } from './reperes-facture.js';
 import { vueAbsente } from '../achatscommun/periode-base.js';
 import { voisinesMemeTvaUe, voisinesMemeNom, lecturesDoublon, memesDoublonLues, lecturesMemeNumero, optionsDe } from './lectures-page.js';
@@ -297,6 +297,17 @@ export function creerDonneesExaminer({ client, actions }) {
     return valeur(actions).appelerActionMetier('changer_agence', { facture_id: factureId, ancienne_agence_id: ancienneAgenceId ?? null, agence_id: agenceId });
   }
   /**
+   * 175 (liste de choix unique) : enregistre TOUT DE SUITE l'agence d'une facture qui ne compte pas encore (la facture ne compte pas pour autant). `agenceVue` : l'agence que la fiche
+   * montrait comme enregistrée (null : aucune). Rend { agence_id, deja } ; le refus de la porte est levé tel quel ; base sans 175 : code `pas_installe` (Supabase : `non_disponible`).
+   */
+  async function poserAgence(factureId, agenceVue, agenceId) {
+    return valeur(actions).appelerActionMetier('poser_agence', { facture_id: factureId, agence_vue: agenceVue ?? null, agence_id: agenceId });
+  }
+  /** 175 : remet « À choisir » tout de suite l'agence (`agenceVue`) d'une facture qui ne compte pas encore. Mêmes refus que poserAgence. */
+  async function retirerAgence(factureId, agenceVue) {
+    return valeur(actions).appelerActionMetier('retirer_agence', { facture_id: factureId, agence_vue: agenceVue });
+  }
+  /**
    * PR B2 (145) : choisir l'agence d'une facture qui ne compte pas encore. La porte recalcule les contrôles : tous passés, la facture compte ; sinon rien n'est écrit (l'agence n'est PAS gardée).
    * Rend { comptee, deja, raison, message, points, avertissements } ; un vrai refus (droits, panne) est levé.
    */
@@ -366,6 +377,19 @@ export function creerDonneesExaminer({ client, actions }) {
       return { etat: 'panne' };
     }
   }
+  /** 175 : qui a posé l'agence actuelle : { etat: 'ok', ligne: { etablissement_id, pose_par, pose_le } | null } ; { etat: 'absente' } (Supabase, base sans 175) ; { etat: 'panne' }. Ne lève jamais. */
+  async function lireAgencePosee(id) {
+    try {
+      const c = valeur(client);
+      if (estBaseSupabase(c)) return { etat: 'absente', ligne: null };
+      const r = await c.lire(VUE_AGENCE_POSEE, { colonnes: COLONNES_AGENCE_POSEE, filtres: [['facture_id', 'eq', id]], tri: ['facture_id'] });
+      return { etat: 'ok', ligne: r.lignes?.[0] ?? null };
+    } catch (e) {
+      if (vueAbsente(e)) return { etat: 'absente', ligne: null };
+      console.warn('Facture : auteur de l’agence illisible', e?.code ?? e?.message);
+      return { etat: 'panne', ligne: null };
+    }
+  }
   /**
    * PR 12c-2 : les repères actifs de la facture (où est écrite chaque ligne lue sur le PDF), lus AVEC la page (une requête, indépendante du nombre de repères ; jamais au clic, jamais le fichier).
    * Rend la liste (même vide) ou null quand la lecture manque (table absente : base arrêtée avant 127 ; refus ; panne) : l'écran tient alors la liste pour vide, sans erreur et sans nouvel essai. Ne lève jamais.
@@ -395,7 +419,7 @@ export function creerDonneesExaminer({ client, actions }) {
     }
   }
 
-  return { choisirAgence, reconnaitreIban, retirerIbanReconnu, lirePointsAcquittes, acquitterPoint, annulerAcquittement, lireFacture, listerMemeFournisseur, listerMemeCleDoublon, listerMemeNumero, listerMemeTvaUe, listerMemeNom, lireLignesContenu, listerChantiers, listerAgences, lireNomsCourts, listerLignes, lireNaturesLignes, lireReperes, choisirNatureArticle, lireReprise, listerEssais, listerIbansReconnus, lireIbansReconnusAvecEtat, lireTestFacture, lienPdf, decider, creerAgence, creerChantier, rouvrir, relier,
+  return { choisirAgence, poserAgence, retirerAgence, lireAgencePosee, reconnaitreIban, retirerIbanReconnu, lirePointsAcquittes, acquitterPoint, annulerAcquittement, lireFacture, listerMemeFournisseur, listerMemeCleDoublon, listerMemeNumero, listerMemeTvaUe, listerMemeNom, lireLignesContenu, listerChantiers, listerAgences, lireNomsCourts, listerLignes, lireNaturesLignes, lireReperes, choisirNatureArticle, lireReprise, listerEssais, listerIbansReconnus, lireIbansReconnusAvecEtat, lireTestFacture, lienPdf, decider, creerAgence, creerChantier, rouvrir, relier,
     changerChantier, estSupabase, rejeter, annulerRejet, lireNumeroOriginalDe, lireEtatIa, lireRejet, lireComptage, changerAgence, lireCorrectionsFacture, gestesDeCorrection, lireDepassements, lireDiscussions, lireDiscussionsDeFacture, lireNegociations, lireAvoirs, lireLettres, mettreANegocier, accepterPrix, noterResultat, noterSuivi };
 }
 

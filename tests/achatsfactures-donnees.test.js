@@ -192,10 +192,10 @@ describe('verrous du module', () => {
     }
   })
   test('les écritures passent seulement par les actions métier : aucune écriture directe, aucun appel de la base hors du fichier des données et de l’écran', () => {
-    // Fichiers des données : donnees.js (liste), donnees-examiner.js (page Examiner), donnees-appli.js (application Factures, 27/11/2026), affectation-donnees.js (étape « Chantiers », AF3b, 16/12/2026). Aucun écran n'appelle une action lui-même.
+    // Fichiers des données : donnees.js (liste), donnees-examiner.js (page Examiner), donnees-appli.js (application Factures, 27/11/2026), affectation-donnees.js (étape « Chantiers », AF3b, 16/12/2026), bl-donnees.js (étape « Bons de livraison », 23/12/2026). Aucun écran n'appelle une action lui-même.
     for (const [nom, texte] of Object.entries(code)) {
       expect(/\.(insert|update|delete|upsert)\s*\(/.test(sansCommentaires(texte)) ? `${nom} : écriture directe` : '').toBe('')
-      if (nom !== 'donnees.js' && nom !== 'donnees-examiner.js' && nom !== 'donnees-appli.js' && nom !== 'affectation-donnees.js') expect(/appelerActionMetier|\.appeler\(/.test(sansCommentaires(texte)) ? `${nom} : appel hors des données` : '').toBe('')
+      if (nom !== 'donnees.js' && nom !== 'donnees-examiner.js' && nom !== 'donnees-appli.js' && nom !== 'affectation-donnees.js' && nom !== 'bl-donnees.js') expect(/appelerActionMetier|\.appeler\(/.test(sansCommentaires(texte)) ? `${nom} : appel hors des données` : '').toBe('')
     }
   })
   test('la feuille de style n’a aucune couleur écrite en dur', () => {
@@ -275,6 +275,7 @@ function tablesPlan() {
     factures: [fa, fb, fc, fd, ...voisines],
     factures_etat_ia: [{ facture_id: 'fa', statut: 'a_valider', cases_attendues: 2, cases_decidees: 1, marquee_traitee: false }, { facture_id: 'fd', statut: 'refusee', cases_attendues: 2, cases_decidees: 0, marquee_traitee: false }],
     v_factures_comptage: [{ facture_id: 'fb', comptee: true, comptee_le: '2026-12-01T09:00:00Z' }], // A4 : données inventées
+    v_agences_posees: [{ facture_id: 'fb', etablissement_id: 'e1', pose_par: 'essai@exemple.fr', pose_le: '2026-12-01T09:00:00Z' }], // 175
     factures_rejets: [{ facture_id: 'fd', motif_type: 'doublon', motif_refus: 'Doublon', original_id: 'fa', original_numero: 'F-1', rejetee_le: '2026-12-15T10:00:00Z', rejetee_par: 'essai@exemple.fr' }],
     v_factures_corrections_etat: [{ facture_id: 'fb', siren_saisi_a_la_main: null }],
     chantiers: [{ id: 'c1', nom: 'Chantier essai' }],
@@ -370,7 +371,8 @@ async function lecturesDeLaPage(client, factureId) {
     dn.lireNaturesLignes(f.id),
     dn.lireIbansReconnusAvecEtat(siren ? { siren } : tvaPlan(f.extraction) ? { tvaUe: tvaPlan(f.extraction) } : null),
     dn.lireEtatIa(f.id), f.statut === 'refusee' ? dn.lireRejet(f.id) : Promise.resolve(null), dn.lireReperes(f.id),
-    f.statut !== 'refusee' ? dn.lireComptage(f.id) : Promise.resolve(null), dn.lirePointsAcquittes(f.id)]); // A4 (22/12/2026) : « compte depuis le … » (vue 145), sauf une facture rejetée ; spec 10, PR 10d : l'état calculé, et le rejet d'une facture rejetée ; PR 12c-2 : les repères
+    f.statut !== 'refusee' ? dn.lireComptage(f.id) : Promise.resolve(null), dn.lirePointsAcquittes(f.id),
+    f.statut !== 'refusee' ? dn.lireAgencePosee(f.id) : Promise.resolve(null)]); // 175 ; // A4 (22/12/2026) : « compte depuis le … » (vue 145), sauf une facture rejetée ; spec 10, PR 10d : l'état calculé, et le rejet d'une facture rejetée ; PR 12c-2 : les repères
   let voisinesLues = me.status === 'fulfilled' ? me.value : null;
   if (Array.isArray(voisinesLues) && voisinesLues.some((a) => a.statut === 'acceptee')) {
     const testsTous = await dn.lireTestFacture(null).catch(() => null);

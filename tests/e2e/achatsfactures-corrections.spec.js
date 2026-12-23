@@ -584,8 +584,8 @@ test('10 un SIRET retapé à l’identique, avec ou sans espaces, n’écrit rie
 
 test('10 SIREN corrigé : « SIREN / SIRET saisi à la main » dans Nos contrôles, la valeur lue reste visible, l’agence proposée suit le SIRET', async ({ page }) => {
   await ouvrir(page);
-  const agence = bloc(page, 'champs').getByRole('combobox', { name: 'Agence du fournisseur' }); // A4 : le champ est dans la case « Agence » de « La facture »
-  await expect(agence).toHaveValue(/Agence Nord/);
+  const agence = bloc(page, 'champs').locator('[data-role="case-agence"]'); // A4 : le champ est dans la case « Agence » de « La facture »
+  await expect(agence).toContainText(/Agence Nord/);
   await crayonChamp(page, 'siren').click();
   await saisie(page, 'siren').fill('500 000 013 00002');
   await enregistrer(page);
@@ -596,7 +596,7 @@ test('10 SIREN corrigé : « SIREN / SIRET saisi à la main » dans Nos contrôl
   await expect(bloc(page, 'controles')).not.toContainText('Non contrôlé : numéro saisi à la main'); // 12/12/2026 : plus d'annuaire
   await expect(controle).toContainText('50000001300002');
   expect(await gestes(page)).toEqual([{ nom: 'corriger_champ', facture_id: 'a1', champ: 'siret', valeur: '50000001300002' }]);
-  await expect(agence).toHaveValue(/Agence Centre/);
+  await expect(agence).toContainText(/Agence Centre/);
   await capturer(page, '10-siren-saisi', controle);
 });
 

@@ -230,10 +230,10 @@ test('4 fiche créée par la page Examiner de la facture (menu de l’agence) : 
   await cliquerLigne(page, 'a12');
   await attendreFacture(page, 'FQ-100');
   await expect(page.locator('[data-bloc="decision"] [data-action="accepter"]')).toBeVisible(); // facture à traiter
-  const champ = page.locator('[data-bloc="champs"] [data-champ="agence"]').getByRole('combobox', { name: 'Agence du fournisseur' }); // A4 (PR 1340) : l'agence est la case « Agence » de « La facture » ; // 05/12/2026 : le placeholder « Chercher une agence » est devenu « Chercher » (cadres de la décision)
+  const champ = page.locator('[data-bloc="champs"] [data-champ="agence"]').locator('[data-role="case-agence"]'); // A4 (PR 1340) : l'agence est la case « Agence » de « La facture » ; // 05/12/2026 : le placeholder « Chercher une agence » est devenu « Chercher » (cadres de la décision)
   await champ.click();
-  await champ.fill('Ferronnerie du Verdon');
-  await page.getByText(/^Créer/).first().click();
+  await page.locator('[data-role="chercher-agence"]').fill('Ferronnerie du Verdon');
+  await page.locator('[data-role="creer-agence"]').click();
   const fenetre = page.getByRole('dialog');
   await expect(fenetre).toBeVisible();
   await fenetre.getByRole('button', { name: 'Créer l’agence' }).click();

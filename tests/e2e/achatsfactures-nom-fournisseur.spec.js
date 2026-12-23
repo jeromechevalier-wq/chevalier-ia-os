@@ -57,8 +57,8 @@ test('3. sans fiche, ou fiches illisibles : le nom lu, sans mention', async ({ p
 test('4. après « Créer l’agence », le titre et le champ changent sans recharger', async ({ page }) => {
   await ouvrir(page, 'achatsfactures/examiner/a12');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(LU);
-  await page.getByRole('combobox', { name: 'Agence du fournisseur' }).click();
-  await page.getByRole('option', { name: 'Créer une agence' }).click();
+  await page.locator('[data-role="case-agence"]').click();
+  await page.locator('[data-role="creer-agence"]').click();
   const fenetre = page.getByRole('dialog');
   await fenetre.getByLabel('Nom de l’entreprise').fill('Serrurerie Inventée');
   await fenetre.getByLabel('SIRET de l’agence (14 chiffres)').fill('');
@@ -67,6 +67,6 @@ test('4. après « Créer l’agence », le titre et le champ changent sans rech
   await fenetre.getByRole('button', { name: 'Créer l’agence' }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Serrurerie Inventée');
   await expect(champ(page).locator('[data-role="nom-lu"]')).toHaveText(`lu sur la facture : ${LU}`);
-  await expect(page.getByRole('combobox', { name: 'Agence du fournisseur' })).toHaveValue(/Agence Sud/);
+  await expect(page.locator('[data-role="case-agence"]')).toContainText(/Agence Sud/);
   await capture(page, '4-apres-creation');
 });

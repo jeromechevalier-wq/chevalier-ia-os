@@ -201,7 +201,7 @@ test('BL-12 un retour retrouvé est à regarder : le bouton de groupe ne le pren
   await expect(rondBons(page)).toContainText('40 %');
 });
 
-for (const [nom, facture, phrase] of [['BL-13 aucun bon cité', 'af2', 'Cette facture ne cite aucun bon de livraison.'], ['BL-14 facture rejetée', 'af4', 'Une facture rejetée, archivée ou d’essai ne se rapproche pas']]) {
+for (const [nom, facture, phrase] of [['BL-13 aucun bon cité', 'af2', 'Cette facture ne cite aucun bon de livraison.'], ['BL-14 facture rejetée', 'af4', 'Une facture rejetée, archivée ou de test ne se rapproche pas']]) {
   test(`${nom} : « – ⓘ » avec la raison, aucun clic, rien dans « Reste »`, async ({ page }) => {
     await ouvrir(page, (x) => x, undefined, facture);
     await expect(rondBons(page)).toHaveAttribute('data-etat', 'ok');

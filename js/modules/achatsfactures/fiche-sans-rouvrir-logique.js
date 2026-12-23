@@ -17,9 +17,14 @@ export const TEXTES_FICHE_COMPTE = Object.freeze({
   bulleSansAgence: 'Aucune agence choisie pour ce fournisseur.',
   bulleAgenceIllisible: 'L’agence de cette facture n’a pas pu être lue : recharge la page.',
   agenceChangee: 'Agence changée.',
-  enregistrer: 'Enregistrer',
-  annuler: 'Annuler',
-  choisirAgence: 'Choisis la nouvelle agence.',
+  // La liste de choix unique (23/12/2026).
+  chercherAgence: 'Chercher une agence',
+  creerAgence: 'Créer une agence',
+  aucuneAgence: 'Aucune agence trouvée.',
+  lueSurLaFacture: '(lue sur la facture)',
+  avantReouverture: '(avant la réouverture)',
+  aChoisir: 'À choisir',
+  pasEncoreEnregistree: 'Choisie, pas encore enregistrée : elle le sera avec la facture.',
 });
 /** Durée de la fenêtre « Agence changée. » (dessin page 07 : 8 secondes). */
 export const DUREE_AGENCE_CHANGEE = 8000;
@@ -70,3 +75,13 @@ export function valeurCaseAgence(f, agences, libelle = (a) => String(a?.nom_agen
 
 /** Le crayon de la case « Agence » : seulement sur une facture qui compte, qui a déjà une agence (la porte `changer_agence` part de celle-ci), liste lue, compte non lecteur. */
 export const crayonAgencePossible = (f, agences, lecteur) => f?.statut === 'acceptee' && Boolean(f.etablissement_id) && Array.isArray(agences) && !lecteur;
+
+/**
+ * Qui a posé l'agence du moment : la ligne de `v_agences_posees` (175) si elle parle bien de cette agence ; sinon, sur une facture qui compte, qui l'a décidée ; null : on ne sait pas.
+ * `posee` : { etat, ligne: { etablissement_id, pose_par } | null } | null.
+ */
+export function auteurDeLAgence(f, posee) {
+  const l = posee?.ligne;
+  if (f?.etablissement_id && l?.pose_par && String(l.etablissement_id) === String(f.etablissement_id)) return l.pose_par;
+  return f?.statut === 'acceptee' ? f.decide_par ?? null : null;
+}

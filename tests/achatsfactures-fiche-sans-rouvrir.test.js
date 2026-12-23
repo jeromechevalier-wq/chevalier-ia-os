@@ -39,7 +39,7 @@ describe('A4 · le bouton « 1 · Contrôles »', () => {
     const bouton = etape.slice(etape.indexOf('function boutonControles'), etape.indexOf('function ronds'));
     assert.doesNotMatch(bouton, /lecture\(|compteLecteur/);
     // PR B2 : `ouverteMaintenant()` rend l'étape ouverte, « Contrôles » si « Chantiers » ou « Catégories » vient de se refermer (interrupteur allumé seulement).
-    assert.match(etape, /const deRangement = \(quelle\) => quelle === 'chantiers' \|\| quelle === 'categories';/);
+    assert.match(etape, /const deRangement = \(quelle\) => quelle === 'bons' \|\| quelle === 'chantiers' \|\| quelle === 'categories';/);
     assert.match(etape, /ouverte: \(\) => deRangement\(ouverteMaintenant\(\)\)/);
     assert.match(etape, /etapeOuverte: \(\) => ouverteMaintenant\(\),/);
   });
@@ -116,7 +116,7 @@ describe('A4 · le titre, la case « Agence », les corrections', () => {
   test('FS-12 aucun prénom ni mot retiré dans les textes neufs', () => {
     const textes = [...Object.values(TEXTES_FICHE_COMPTE).filter((x) => typeof x === 'string'), TEXTES_FICHE_COMPTE.compte('01/12/2026'), MOTS_ETAPE.rondControles, MOTS_ETAPE.controlesNonFaits, phraseAVerifier(2)].join(' | ');
     assert.doesNotMatch(textes, /(?<!\p{L})(Accepter|Rouvrir|Traitée|À traiter|En cours|CRM)(?!\p{L})/u);
-    assert.deepEqual([...new Set(textes.match(/(?<!\p{L})\p{Lu}\p{Ll}+/gu))].sort(), ['Agence', 'Annuler', 'Aucune', 'Cette', 'Choisis', 'Contrôles', 'Depuis', 'Enregistrer', 'Impossible'].sort());
+    assert.deepEqual([...new Set(textes.match(/(?<!\p{L})\p{Lu}\p{Ll}+/gu))].sort(), ['Agence', 'Aucune', 'Cette', 'Chercher', 'Choisie', 'Contrôles', 'Créer', 'Depuis', 'Impossible'].sort());
   });
 });
 

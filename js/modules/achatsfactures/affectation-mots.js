@@ -131,6 +131,7 @@ export const MOTS_ETAPE = Object.freeze({
   partSansDestination: 'Choisis où va chaque part.',
   // AF4 (18/12/2026) : l'étape « Catégories » et les messages sous les ronds.
   menuCategorie: 'Quelle catégorie',
+  menuOu: 'Où va la dépense',
   aideTouteLignes: 'la réponse descend sur les lignes',
   sansCategorie: 'Sans catégorie : cette ligne va sur « Aucun chantier ». Elle n\'a pas de catégorie à choisir.',
   suiteCategories: 'Suite : Catégories →',

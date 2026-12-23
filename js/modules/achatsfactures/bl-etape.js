@@ -1,4 +1,4 @@
-// Rapprochement des bons de livraison, lot 1 (23/12/2026) : l'étape « 2 · Bons de livraison » de la fiche d'une facture (dessin du 23/12, pages 1 à 5 ; choix à valider par Jérôme).
+// Rapprochement des bons de livraison, lot 1 (23/12/2026) : l'étape « 2 · Bons de livraison » de la fiche d'une facture (dessin du 23/12, pages 1 à 5 ; choix à valider par le propriétaire).
 // Quatre groupes : « À regarder », « Retrouvés, à valider », « Pas encore reçus », puis « Validés » repliés. Rien n'est jamais lié tout seul ; chaque geste est enregistré tout de suite.
 // « Valider les N retrouvés » appelle la porte `valider_lien_bl` bon par bon (un refus arrête la suite et le dit) et ne prend JAMAIS un bon à regarder.
 // La barre des étapes (affectation-etape.js) dessine le bouton ; ce fichier garde l'état et dessine le bloc. Aucune règle de rapprochement ici : voir bl-logique.js.

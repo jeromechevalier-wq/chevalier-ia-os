@@ -19,7 +19,7 @@ export function creerDonneesBl({ client, actions }) {
     if (r.tronque) throw new Error(r.message || 'lecture coupée');
     return r.lignes ?? [];
   }
-  /** Les bons d'UNE facture : { absente, compte (null : facture rejetée, archivée ou d'essai), rangees }. */
+  /** Les bons d'UNE facture : { absente, compte (null : facture rejetée, archivée ou de test), rangees }. */
   async function lireBons(factureId) {
     const filtres = [['facture_id', 'eq', factureId]];
     try {
