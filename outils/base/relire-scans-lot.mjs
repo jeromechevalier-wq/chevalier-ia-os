@@ -1,0 +1,89 @@
+#!/usr/bin/env node
+// C3d (23/12/2026) : LANCER la relecture de scans déjà rangés avec la consigne de leur fournisseur (pas un robot : une reprise ponctuelle, lancée depuis le Mac, avec l'accord écrit du propriétaire).
+// Ce script est MINCE : il lit les arguments, ouvre les connexions et écrit le rapport. Toute la logique (modes, plafond total, arrêts, essai d'abord, rapport) est dans
+// functions/src/base/relecture-scan-lot.js (testée), la relecture d'UNE facture dans functions/src/base/relecture-facture.js. Rien de propre à un espace ni à un fournisseur ici (dépôt public).
+//
+// Prérequis : la migration 140 dans la base de l'espace ; un cloud-sql-proxy ouvert sur 127.0.0.1:<port> ; un compte Google (gcloud auth application-default) qui lit les secrets, Firestore et le
+// stockage du projet de l'espace ; le dépôt local à jour (le lanceur tourne avec SON code). La clé de l'IA est celle de l'espace, lue dans Secret Manager, jamais affichée ni écrite.
+//
+// Utilisation, dans cet ordre :
+//   node outils/base/relire-scans-lot.mjs --projet <projet Google> --espace <identifiant> --port <port> --ids <fichier, un uuid par ligne, 50 au plus> --qui <e-mail> --rapport <fichier HORS du dépôt>
+//   1. COMPTER (sans option de plus) : gratuit, aucun appel, aucune écriture.
+//   2. --essai : PAYANT ; rien d'écrit sur les factures (seules les lignes de coût).
+//   3. --pour-de-bon --confirmer <nom exact de la base> --apres-essai <rapport de l'essai> : PAYANT ; les seules factures lues par l'essai (la liste peut être plus courte).
+// --plafond-eur <montant> : peut seulement BAISSER le plafond total de 2 € (essais et lancements précédents compris). --avec-acceptees : jamais sans un accord écrit du propriétaire.
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { creerLecteurSecrets } from '../../functions/src/securite/secrets.js';
+import { creerAccesFirestore } from '../../functions/src/coeur/donnees.js';
+import { lireIdentiteAchats } from '../../functions/src/coeur/config.js';
+import { identiteDestinataire } from '../../functions/partage/achats-identite.js';
+import { creerAccesBase, creerLecteurConfiguration, creerStockageGcs } from '../../functions/src/base/porte-base.js';
+import { creerOuvreurCloudSql } from '../../functions/src/base/cloudsql.js';
+import { lireFacture, MODELE_LECTURE_FACTURES, MODELE_SECOURS_FACTURES } from '../../functions/src/base/lecture-factures/moteur.js';
+import { creerClientIA } from '../../functions/src/base/lecture-factures/client-ia.js';
+import { DELAIS_IA_ROUTINE, nomSecretLecture } from '../../functions/src/base/lecture-courrier.js';
+import { relireParCode, relectureCodeInstallee, ROUTINE_PAR_DEFAUT } from '../../functions/src/base/relecture-facture.js';
+import { versionRegles, VERSION_INCONNUE } from '../../functions/src/base/version-regles-lecture.js';
+import { voieEcriture, nouveauLot } from '../../functions/src/base/factures-reperes-refaire.js';
+import {
+  relireScansLot, iaPourScan, modeDemande, empreintesEssai, essaiCouvreScans, texteRapportScans, lireIds, ROBOT_SCANS, SQL_DEPENSE_SCANS, SQL_MOYENNE_SCANS, COUT_INCONNU_EUR, LOT_SCANS_MAX,
+  PLAFOND_TOTAL_SCANS_EUR, PHRASE_SANS_ESSAI_SCANS,
+} from '../../functions/src/base/relecture-scan-lot.js';
+
+const RACINE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const args = process.argv.slice(2);
+const option = (nom) => { const i = args.indexOf(nom); return i >= 0 ? args[i + 1] ?? '' : undefined; };
+const arret = (message) => { console.error(message); process.exit(2); };
+
+const projet = option('--projet'); const espaceArg = option('--espace'); const port = Number(option('--port'));
+const fichierIds = option('--ids'); const qui = String(option('--qui') ?? '').trim().toLowerCase(); const fichierRapport = option('--rapport');
+const confirmer = option('--confirmer'); const apresEssai = option('--apres-essai'); const plafondEur = option('--plafond-eur'); const avecAcceptees = args.includes('--avec-acceptees');
+const { mode, erreur } = modeDemande({ essai: args.includes('--essai'), pourDeBon: args.includes('--pour-de-bon'), confirmer, apresEssai, plafondEur });
+if (erreur) arret(erreur);
+if (!projet || !/^[a-z][a-z0-9-]{4,29}$/.test(projet)) arret('Donne --projet <projet Google de l\'espace>.');
+if (!espaceArg) arret('Donne --espace <identifiant de l\'espace>.');
+if (!Number.isInteger(port) || port < 1024 || port > 65535) arret('Donne --port <port du cloud-sql-proxy local>.');
+if (!fichierIds) arret('Donne --ids <fichier, un identifiant de facture par ligne>.');
+try { voieEcriture(qui); } catch { arret('Donne --qui <e-mail de la personne qui lance> (il est rangé dans la fiche d\'enquête de chaque facture).'); }
+if (!fichierRapport) arret('Donne --rapport <fichier hors du dépôt>.');
+const rapportAbsolu = path.resolve(fichierRapport);
+if (rapportAbsolu === RACINE || rapportAbsolu.startsWith(`${RACINE}${path.sep}`)) arret('Le rapport ne s\'écrit jamais dans le dépôt (public) : choisis un fichier ailleurs.');
+if (fs.existsSync(rapportAbsolu)) arret('Ce fichier de rapport existe déjà : choisis un autre nom (un rapport d\'essai ne s\'écrase pas).');
+const lus = lireIds(fs.readFileSync(fichierIds, 'utf8'));
+if (lus.erreur) arret(lus.erreur);
+if (lus.ids.length > LOT_SCANS_MAX) arret(`${lus.ids.length} factures : ${LOT_SCANS_MAX} au plus par lancement. Rien n'a été lu.`);
+const empreintes = mode === 'pour_de_bon' ? empreintesEssai(fs.readFileSync(apresEssai, 'utf8')) : null;
+if (mode === 'pour_de_bon' && !essaiCouvreScans(empreintes, lus.ids)) arret(PHRASE_SANS_ESSAI_SCANS);
+
+const lireSecret = creerLecteurSecrets({ projet });
+let config;
+try { config = await creerLecteurConfiguration({ lireSecret })(); } catch { arret('Configuration de la base illisible : rien n\'a été lu.'); }
+if (config.espace !== espaceArg) arret('Cet espace n\'est pas celui de la configuration lue : rien n\'a été lu.');
+if (mode === 'pour_de_bon' && confirmer !== config.base) arret('--confirmer ne donne pas le nom exact de la base : rien n\'a été lu.');
+const version = await versionRegles();
+if (version === VERSION_INCONNUE) arret('Version des règles de lecture illisible : rien n\'a été lu.');
+const ouvrirConnexion = creerOuvreurCloudSql({ connecteur: async () => class { async getOptions() { return { host: '127.0.0.1', port }; } close() {} } });
+const acces = creerAccesBase({ ouvrirConnexion });
+const donnees = creerAccesFirestore({ projectId: projet });
+const stockage = creerStockageGcs();
+const lot = mode === 'pour_de_bon' ? nouveauLot('lot') : null;
+const unNombre = (sql, valeurs, colonne) => acces.dansTransaction(config, ROBOT_SCANS, true, async (cx) => (await cx.interroger(sql, valeurs)).rows[0]?.[colonne] ?? null);
+
+const rapport = await relireScansLot({
+  ids: lus.ids, mode, empreintes, avecAcceptees,
+  plafondEur: plafondEur === undefined ? PLAFOND_TOTAL_SCANS_EUR : Number(plafondEur),
+  journal: (ligne) => console.log(ligne),
+  installee: () => relectureCodeInstallee(acces, config, ROUTINE_PAR_DEFAUT),
+  depense: () => unNombre(SQL_DEPENSE_SCANS, [COUT_INCONNU_EUR], 'total'),
+  moyenne: () => unNombre(SQL_MOYENNE_SCANS, [], 'moyenne'),
+  identiteEspace: async () => { const { fiche, ancien } = await lireIdentiteAchats(donnees); const i = identiteDestinataire(fiche, ancien); return i?.siren ? { siren: i.siren, siret: i.siret ?? null, noms: [...(i.noms ?? []), ...(i.alias ?? [])] } : null; },
+  clientPour: async () => { const cle = String((await lireSecret(nomSecretLecture(config.espace))) ?? '').trim(); return cle ? creerClientIA({ cle }) : null; },
+  relire: ({ factureId, client, identite, empreinteAttendue }) => relireParCode({ lireFacture, acces, robot: ROBOT_SCANS, routine: ROUTINE_PAR_DEFAUT, config, factureId, qui, parOu: 'lot', stockage, espace: identite,
+    versionRegles: version, ecrire: mode === 'pour_de_bon', lot,
+    ia: iaPourScan({ mode, client, modele: MODELE_LECTURE_FACTURES, modeleSecours: MODELE_SECOURS_FACTURES, delais: DELAIS_IA_ROUTINE, avecAcceptees, empreinteAttendue }) }),
+});
+fs.writeFileSync(rapportAbsolu, texteRapportScans(rapport, { versionRegles: version }), { mode: 0o600, flag: 'wx' });
+console.log(`Rapport écrit : ${rapportAbsolu}`);
+process.exit(['fin', 'vide'].includes(rapport.arret) ? 0 : 1);
