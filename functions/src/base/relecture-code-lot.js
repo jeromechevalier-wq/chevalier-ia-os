@@ -116,9 +116,13 @@ export function totauxVides() {
     raisons: Object.fromEntries(RAISONS_CODE.map((r) => [r, 0])),
     signalements: Object.fromEntries(SIGNALEMENTS_CODE.map((s) => [s, 0])),
     refus: {},
-    lignes_sans_article: 0, liens_reportes: 0, lignes_reliees: 0, articles_crees: 0, liens_a_refaire: 0, scans_ajoutes: 0, fiches: 0, regroupements_suivis: 0,
+    lignes_sans_article: 0, liens_reportes: 0, lignes_reliees: 0, articles_crees: 0, liens_a_refaire: 0, scans_ajoutes: 0, fiches: 0, regroupements_suivis: 0, valeurs_gardees_a_part: 0, valeurs_non_imprimees: 0, valeurs_perdues: 0,
   };
 }
+/** Les quantités et les prix que des lignes relues n'ont plus (port, lignes offertes), selon leur sort (valeursRetirees de relecture-facture.js). */
+const CLE_VALEUR = Object.freeze({ gardee_a_part: 'valeurs_gardees_a_part', non_imprimee: 'valeurs_non_imprimees', perdue: 'valeurs_perdues' });
+const MOT_SORT = Object.freeze({ gardee_a_part: 'gardé à part', non_imprimee: 'pas imprimé', perdue: 'PERDU' });
+const MOT_CHAMP = Object.freeze({ quantite: 'quantité', prix_unitaire_ht: 'prix' });
 /** Ajoute le bilan d'UNE facture aux totaux. */
 export function compter(totaux, r) {
   totaux.factures += 1;
@@ -130,6 +134,7 @@ export function compter(totaux, r) {
   totaux.lignes_reliees += Number(r.liens?.reliees ?? 0);
   totaux.articles_crees += Number(r.liens?.articles_crees ?? 0);
   totaux.regroupements_suivis += Number(r.liens?.regroupements_suivis ?? 0);   // A18 (150)
+  for (const v of r.valeurs_retirees ?? []) { const k = CLE_VALEUR[v.sort]; if (k) totaux[k] += 1; }
   if (r.liens_a_refaire) totaux.liens_a_refaire += 1;
   if (r.ecrit) totaux.scans_ajoutes += 1;
   if (r.fiche) totaux.fiches += 1;
@@ -139,6 +144,7 @@ export function compter(totaux, r) {
 export const bilanCourt = (r) => ({ factureId: r.factureId, resultat: r.resultat, raisons: r.raisons, signalements: r.signalements, ecrit: Boolean(r.ecrit), fiche: Boolean(r.fiche),
   lignes: r.lignes, liens: r.liens, ...(r.liens_a_refaire ? { liens_a_refaire: true, liens_erreur: r.liens_erreur ?? 'echec' } : {}),
   // B6c (141) : les lignes gardées par le mélange (position et raison seulement) ; une ligne touchée introuvable : la précision et la position en cause.
+  ...(r.valeurs_retirees?.length ? { valeurs_retirees: r.valeurs_retirees } : {}),
   ...(Array.isArray(r.lignes_gardees) ? { lignes_gardees: r.lignes_gardees } : {}), ...(r.precision !== undefined ? { precision: r.precision, position: r.position ?? null } : {}) });
 
 /**
@@ -191,9 +197,11 @@ export function texteRapportCode(rapport, { versionRegles = 'inconnue' } = {}) {
     `Signalements : ${non0(t.signalements)}`,
     `Refus : ${non0(t.refus)}`,
     `Lignes sans article : ${t.lignes_sans_article} ; liens reportés : ${t.liens_reportes} ; lignes reliées : ${t.lignes_reliees} ; articles créés : ${t.articles_crees} ; liens à refaire : ${t.liens_a_refaire} ; regroupements suivis : ${t.regroupements_suivis ?? 0}`,
+    `Quantités et prix retirés des lignes : ${t.valeurs_gardees_a_part ?? 0} gardé(s) à part ; ${t.valeurs_non_imprimees ?? 0} pas imprimé(s) ; ${t.valeurs_perdues ?? 0} perdu(s)`,
     `Scans ajoutés : ${t.scans_ajoutes} ; fiches d'enquête : ${t.fiches}`,
     '',
     ...rapport.factures.map((f) => (f.refus ? `${f.factureId}\trefus\t${f.refus}` : `${f.factureId}\t${f.resultat}\t${(f.raisons ?? []).join(',')}\t${(f.signalements ?? []).join(',')}${f.liens_erreur ? `\tliens pas refaits : ${f.liens_erreur}` : ''}`
+      + `${f.valeurs_retirees?.length ? `\tretirés des lignes : ${f.valeurs_retirees.map((v) => `${MOT_CHAMP[v.champ]} ligne ${v.position} (${MOT_SORT[v.sort]})`).join(', ')}` : ''}`
       + `${f.lignes_gardees?.length ? `\tlignes gardées : ${f.lignes_gardees.map((g) => `${g.position} (${g.raison})`).join(', ')}` : ''}${f.precision ? `\tligne touchée introuvable : ${f.precision}${f.position ? `, position ${f.position}` : ''}` : ''}`)),
   ];
   return `${lignes.join('\n')}\n`;

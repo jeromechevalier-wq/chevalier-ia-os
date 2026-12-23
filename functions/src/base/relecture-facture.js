@@ -346,6 +346,41 @@ export function champsDifferents(lue, courante) {
   const a = ligneComparable(lue ?? {}); const b = ligneComparable(courante ?? {});
   return Object.keys(COLONNES_COMPARABLES).filter((k) => canonique(a[k]) !== canonique(b[k])).map((k) => COLONNES_COMPARABLES[k]);
 }
+/** Où est passée une quantité ou un prix que la ligne n'a plus : gardé à part (relevé imprimé, montré à l'écran), pas imprimé d'après la règle du fournisseur, ou perdu. */
+export const SORTS_VALEUR_RETIREE = Object.freeze(['gardee_a_part', 'non_imprimee', 'perdue']);
+/**
+ * Les quantités et les prix qu'une ligne remplacée portait et que la nouvelle n'a plus (port, ligne offerte : « hors articles », le moteur les vide). Rien n'est remis sur la ligne :
+ * le propriétaire a décidé que ce ne sont pas des articles achetés. Mais la relecture le DIT, avec le sort de chaque valeur (SORTS_VALEUR_RETIREE).
+ * L'ancienne ligne et la nouvelle se retrouvent par leur montant (même position d'abord, puis même référence, puis la première libre) : deux lignes échangées ne sont pas une perte.
+ * Une ancienne ligne sans nouvelle du même montant n'est pas jugée. `gardees` : les positions gardées par le mélange (rien n'y change).
+ * Rend [{ position (la nouvelle), champ: 'quantite' | 'prix_unitaire_ht', avant, sort, imprimee? }].
+ */
+export function valeursRetirees({ rangees = [], lignes = [], extraction = null, gardees = [] }) {
+  const pris = new Set(gardees.map((g) => Number(g.position)));
+  const restantes = rangees.filter((r) => !pris.has(Number(r.position)));
+  const paires = [];
+  const chercher = (accepte) => {
+    for (const r of [...restantes]) {
+      const i = lignes.findIndex((l, k) => !pris.has(k + 1) && centimes(l.montant_ht) !== null && centimes(l.montant_ht) === centimes(r.montant_ht) && accepte(r, l, k + 1));
+      if (i < 0) continue;
+      pris.add(i + 1);
+      restantes.splice(restantes.indexOf(r), 1);
+      paires.push([r, lignes[i], i + 1]);
+    }
+  };
+  chercher((r, l, position) => position === Number(r.position));
+  chercher((r, l) => texte(r.reference_fournisseur) !== '' && texte(r.reference_fournisseur).toUpperCase() === texte(l.reference_fournisseur).toUpperCase());
+  chercher(() => true);
+  const sortDe = (champ, position) => {
+    const releve = extraction?.frais_imprimes?.[position];
+    const imprimee = nombre(releve?.[champ]) ?? (champ === 'prix_unitaire_ht' ? nombre(extraction?.eco_unitaires?.[position]) : null);
+    if (imprimee !== null) return { sort: 'gardee_a_part', imprimee };
+    return { sort: releve && Object.hasOwn(releve, champ) ? 'non_imprimee' : 'perdue' };
+  };
+  return paires.sort((a, b) => a[2] - b[2]).flatMap(([r, l, position]) => ['quantite', 'prix_unitaire_ht']
+    .filter((champ) => nombre(r[champ]) !== null && nombre(l[champ]) === null)
+    .map((champ) => ({ position, champ, avant: nombre(r[champ]), ...sortDe(champ, position) })));
+}
 /** Les cadres d'avant sont-ils TOUS archivés avant de ranger ceux de la lecture du jour ? Oui quand toutes les lignes sont remplacées ; jamais quand une ligne est gardée. */
 export const archiverTousLesCadres = (decision) => Boolean(decision?.remplacer) && !(decision?.gardees ?? []).length;
 const memeProduit = (a, b) => (a.r !== '' && b.r !== '' ? a.r === b.r : a.d !== '' && a.d === b.d);
@@ -1314,9 +1349,12 @@ export async function relireParCode({ lireFacture, acces, robot, routine, config
     /** Ce que le bilan dit des lignes gardées (positions et raisons seulement : jamais un numéro, un nom ni un montant). */
     const bilan141 = () => (avec141 ? { lignes_gardees: (d.gardees ?? []).map((g) => ({ position: g.position, raison: g.raison })),
       ...(d.introuvable ? { precision: d.introuvable.precision, position: d.introuvable.position } : {}) } : {});
+    // Les quantités et les prix que les lignes n'ont plus : dits par l'essai, par le bilan (position, champ et sort seulement) et par la fiche d'enquête (avec les valeurs).
+    const retireesDe = () => (d.remplacer ? valeursRetirees({ rangees: av.rangees, lignes: doc.lignes, extraction: doc.scan?.extraction, gardees: d.gardees ?? [] }) : []);
+    const bilanRetirees = () => ({ valeurs_retirees: retireesDe().map(({ position, champ, sort }) => ({ position, champ, sort })) });
     const sortie = { factureId, resultat: d.resultat, mots: d.mots, raisons: d.raisons, signalements: [...d.signalements], ecrit: false, fiche: false, bons: null,
       lignes: { avant: av.rangees.length, apres: d.remplacer ? doc.lignes.length : av.rangees.length }, liens: { reportes: 0, reliees: 0, articles_crees: 0, sans_article: av.sansArticle, carnets_refaits: false, regroupements_suivis: 0 }, liens_a_refaire: false, liens_erreur: null,
-      ...bilan141(), ...(porteIa ?? {}) };
+      ...bilan141(), ...bilanRetirees(), ...(porteIa ?? {}) };
     // C3d : aucun appel n'a été fait : rien n'est écrit, pas même une fiche (elle effacerait la trace de la relecture payante, et la facture serait payée une seconde fois).
     if ((!ecrire && !detail) || porteIa?.sans_appel) return sortie;
     const ecrireScan = Boolean(d.ajout);
@@ -1347,6 +1385,7 @@ export async function relireParCode({ lireFacture, acces, robot, routine, config
       ...photoApres, lignes: avecSort(photoApres.lignes), quoi: QUOI_FICHE, lance_par: voie.utilisateur, demandee_par_ou: parOu, version_regles: versionRegles,
       regle_fournisseur: doc?.scan?.extraction?.regle_fournisseur ?? null,
       resultat: d.resultat, raisons: d.raisons, lecture_du_jour: ld, lignes_gardees: avec141 ? (d.lignesGardees ?? []) : [], signalements, negociations_ouvertes: av.negociations, lot,
+      valeurs_retirees: retireesDe(),
       ...(porteIa ? { relecture_par: 'ia_regle' } : {}),
       ...(d.introuvable ? { ligne_touchee_introuvable: d.introuvable } : {}), ...(d.refusBase ? { refus_base: d.refusBase } : {}), ...plus,
     });
@@ -1428,7 +1467,7 @@ export async function relireParCode({ lireFacture, acces, robot, routine, config
         lignesRemplacees = false;
         photoApres = photo(av);
         Object.assign(sortie, { resultat: d.resultat, mots: d.mots, raisons: d.raisons, signalements: marque ? avecMarque(d.signalements) : [...d.signalements], ecrit: false, fiche: false, bons: null,
-          lignes: { avant: av.rangees.length, apres: av.rangees.length }, liens: { reportes: 0, reliees: 0, articles_crees: 0, sans_article: av.sansArticle, carnets_refaits: false, regroupements_suivis: 0 }, ...bilan141() });
+          lignes: { avant: av.rangees.length, apres: av.rangees.length }, liens: { reportes: 0, reliees: 0, articles_crees: 0, sans_article: av.sansArticle, carnets_refaits: false, regroupements_suivis: 0 }, ...bilan141(), ...bilanRetirees() });
         await acces.dansTransaction(config, voie, false, async (cx) => {
           await cx.interroger(SQL_VERROU, [`relecture:${config.espace}:${factureId}`]);
           await cx.interroger(SQL_FICHE, [factureId, voie.utilisateur, JSON.stringify(photo(av)), JSON.stringify(ficheApres(sortie.signalements))]);
