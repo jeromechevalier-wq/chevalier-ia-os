@@ -161,6 +161,27 @@ describe('une facture', () => {
       assert.deepEqual(places(e, id), [[1, 0.25], [2, 0.5]]);
     } finally { MONTANTS[1] = avant; }
   });
+  test('CS-6 quater un essai payé avant le contrôle : date et total que l\'OCR ne confirme pas à leur place sont écartés, rien n\'est repayé ; un cadre déjà rangé ne bouge pas ; sans IA, l\'essai est rangé tel quel', async () => {
+    const e = monde(); const client = fauxClient();
+    const lireOCR = async () => { const [[...rs]] = await OCR_COMPLET(); return [[[{ t: '10/04/2031', cadre: { x: 0.3, y: 0.1, l: 0.1, h: 0.015 } }, { t: '312,40', cadre: { x: 0.75, y: 0.1, l: 0.06, h: 0.015 } }], ...rs, [{ t: '1080,00', cadre: { x: 0.8, y: 0.8, l: 0.1, h: 0.015 } }]]]; };
+    const lancer = async ({ ia = true, lire = lireOCR, range = false }) => {
+      const id = e.ajouterFacture();
+      Object.assign(e.factures.get(id).extraction, { date_facture: '2031-04-10', montant_ht: 900, montant_ttc: 1080 });
+      const { empreinte } = await une(e, id, { mode: 'essai', lireOCR: OCR_COMPLET });
+      const ancien = range ? e.poser(id, cadre('date', 1, { x: 0.61, y: 0.1, largeur: 0.2, hauteur: 0.015 })) : null;
+      const cadres = [cadre('ligne', 1, { y: 0.5 }), cadre('ligne', 2, { y: 0.25 }), cadre('date', 1, { x: 0.61, y: 0.1, largeur: 0.2, hauteur: 0.015 }), cadre('total_ttc', 1, { x: 0.6, y: 0.8, largeur: 0.25, hauteur: 0.015 })];
+      const r = await une(e, id, { client, essai: { empreinte, ia, cadres }, lireOCR: lire });
+      assert.deepEqual([r.lecture, r.de_l_essai, r.sans_cadre], ['rangee', true, 0]);
+      assert.deepEqual(places(e, id), [[1, 0.5], [2, 0.25]]);
+      if (ancien) assert.ok(e.actifs(id).some((c) => c.id === ancien && c.x === 0.61), 'le cadre rangé reste');
+      return Object.fromEntries(e.actifs(id).filter((c) => c.nature !== 'ligne').map((c) => [c.nature, c.x]));
+    };
+    assert.deepEqual(await lancer({}), { total_ttc: 0.8 });
+    assert.deepEqual(await lancer({ range: true }), { date: 0.61, total_ttc: 0.8 });
+    assert.deepEqual(await lancer({ lire: async () => { throw new Error('ocr'); } }), {}, 'sans OCR : écartés');
+    assert.deepEqual(await lancer({ ia: false, lire: async () => assert.fail('pas d\'OCR') }), { date: 0.61, total_ttc: 0.6 });
+    assert.deepEqual([client.vus.length, e.couts.length], [0, 0]);
+  });
   test('CS-7 la facture change pendant la lecture : rien n\'est rangé, le coût reste noté ; un coût qui ne se range pas arrête tout avant les cadres', async () => {
     const e = monde(); const id = e.ajouterFacture();
     const client = fauxClient(); const envoi = client.completer;

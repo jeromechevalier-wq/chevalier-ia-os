@@ -943,6 +943,36 @@ function zoneDeLEntete(rs, numero, autres, cadreNumero) {
   // Un seul titre, ou plusieurs qui portent tous le numéro de cette facture (« Avoir n° … » répété à chaque page).
   return ouvertures.length <= 1 || (voulu.length >= 3 && ouvertures.every((o) => occurrencesDuNumero(rs[o.i], voulu).length > 0)) ? tout : null;
 }
+/**
+ * Les endroits d'une page où l'OCR lit la valeur d'un champ d'en-tête (`nature` : date, total ou « facture »), sans regarder l'intitulé : [cadre]. Sert à CONFIRMER une place calculée ailleurs
+ * (`confirmerEnTete`, ocr.js), jamais à en choisir une seule. Une rangée dont un morceau de trois signes ou plus est plus haut que large (page tournée) n'est pas lue : la place d'un mot dedans ne se calcule pas.
+ */
+export function placesDeLaValeur(rangs, page, nature, valeur) {
+  const rs = rangees([(Array.isArray(rangs) ? rangs : []).filter((r) => Array.isArray(r) && r.length && r.every((m) => m?.cadre && (m.cadre.h <= m.cadre.l || String(m.t ?? '').trim().length < 3)))]);
+  const voulu = nature === 'facture' ? compact(String(valeur ?? '')) : '';
+  const v = nature === 'date' ? /^(\d{4})-(\d{2})-(\d{2})/.exec(String(valeur ?? '')) : null;
+  const montant = nature.startsWith('total_') ? nombreOuNull(valeur) : null;
+  return rs.flatMap((r) => {
+    if (nature === 'facture') return voulu ? occurrencesDuNumero(r, voulu) : [];
+    if (nature === 'date') return v ? datesDeRangee(r).filter((d) => d.a === +v[1] && d.m === +v[2] && d.j === +v[3]).map((d) => cadreDeMots(r, d.mots)) : [];
+    if (!montant) return [];
+    const cents = Math.abs(centimes(montant));
+    return r.morceaux.flatMap((x, k) => {
+      const t = String(x.t ?? ''), gauche = r.morceaux[k - 1];
+      // Les milliers dans le morceau d'à côté (« 4 | 512,00 », en gros caractères) : un à trois chiffres seuls, à moins d'une hauteur de texte.
+      const milliers = gauche && x.cadre.x - (gauche.cadre.x + gauche.cadre.l) < x.cadre.h ? /^[^\p{L}\p{N}]*(\d{1,3})$/u.exec(String(gauche.t ?? '').trim()) : null;
+      return [...t.matchAll(RE_MONTANT)].map((m) => {
+        const chiffres = m[2].slice(0, -3).replace(/[^\d]/g, '') + m[2].slice(-2);
+        const mot = { k, debut: m.index, fin: m.index + m[0].length, longueur: t.length };
+        const suite = milliers && m.index === 0 && /^\d{3},\d{2}$/.test(m[2]);   // « 4 | 512,00 » n'est jamais 512,00
+        if (!suite) return Number(chiffres) === cents ? cadreDeMots(r, [mot]) : null;
+        if (Number(milliers[1] + chiffres) !== cents) return null;
+        const n = String(gauche.t).length;
+        return cadreDeMots(r, [{ k: k - 1, debut: 0, fin: n, longueur: n }, mot]);
+      });
+    });
+  }).filter(Boolean).map((c) => ({ ...c, page }));
+}
 /** Cette rangée est-elle, à coup sûr, celle d'une ligne de la facture ? (sa référence en tête, ou sa désignation avec son montant). Sert même quand les lignes ne collent plus à la lecture. */
 const rangeeDUneLigne = (r, lignes) => lignes.some((l) => {
   const ref = norm(l.reference_fournisseur), des = norm(l.designation);

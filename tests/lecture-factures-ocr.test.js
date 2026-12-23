@@ -4,7 +4,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
 import { nettoyerMots, rangeesDeMots, cadresParMontant, cadresParSemaine, jumellesDouteuses, cadreDeRangee } from '../functions/src/base/lecture-factures/ocr-rangees.js';
-import { enGris, reduire, pgm, passageImagePage, imagesDesPages, pagesParOCR, rangeesSurLaPage, cadresDuScan, lignesAReperer, pagesDeReponseRangees, lireRangeesParIA, rangeesConfirmees, elargirCadresDeLigne,
+import { enGris, reduire, pgm, passageImagePage, imagesDesPages, pagesParOCR, rangeesSurLaPage, cadresDuScan, lignesAReperer, pagesDeReponseRangees, lireRangeesParIA, rangeesConfirmees, elargirCadresDeLigne, confirmerEnTete,
   dossierLangue, MODELE_RANGEES_SCAN, CONSIGNE_RANGEES, SCHEMA_RANGEES, COTE_MAX_OCR, composerCouches } from '../functions/src/base/lecture-factures/ocr.js';
 import { pdf, pdfScanCcitt, pdfScanTableau } from './_pdf-essai.js';
 
@@ -471,5 +471,48 @@ describe('OCR · lignes jumelles, scans en couches et lignes sans rangée (CSJ, 
     const simple = montants(await pagesParOCR(pdfScanTableau()));
     assert.ok(simple.length > 0);
     assert.deepEqual(montants(await pagesParOCR(pdfScanTableau({ couches: true }))), simple);
+  });
+});
+
+describe('OCR · une date, un numéro ou un total placé dans une rangée de l\'IA (CEC, 23/12/2026, données inventées)', () => {
+  const m = (t, x, l, y = 0.5, h = 0.012) => ({ t, cadre: { x, y, l, h } });
+  /** Une rangée de l'IA : chaque case reçoit la largeur de la rangée entière. */
+  const ia = (y, x, l, ...cases) => cases.map((t) => m(t, x, l, y));
+  const extraction = { numero: 'FA-778899', date_facture: '2031-04-10', montant_ht: 7250.4, montant_tva: 1450.08, montant_ttc: 8700.48 };
+  const lignes = [{ position: 1, reference_fournisseur: 'ZZ-1', designation: 'Article sans rangée', quantite: 1, montant_ht: 7250.4, ajoutee_a_la_main: false }];
+  const cadres = (pages, ocr, x = extraction) => Object.fromEntries(cadresDuScan({ pages: [pages], lignes, extraction: x, controle: [ocr] }).map((c) => [c.nature, c]));
+  const date = ia(0.5, 0.07, 0.74, 'Date de facturation du 10/04/2031', '312,40');
+  test('CEC-1 la date calculée tombe sur le montant de la case d\'à côté : aucun cadre ; en une seule case, le cadre reste', () => {
+    const ocr = [[m('Date de facturation du', 0.07, 0.25), m('10/04/2031', 0.33, 0.09), m('312,40', 0.75, 0.06)]];
+    assert.equal(cadres([date], ocr).date, undefined);
+    const seule = [[...ia(0.5, 0.07, 0.35, 'Date de facturation du 10/04/2031 pour 312,40')]];
+    assert.ok(cadres(seule, ocr).date);
+  });
+  test('CEC-2 l\'OCR lit la date au même endroit : le cadre prend la place lue par l\'OCR', () => {
+    const c = cadres([date], [[m('facturation', 0.4, 0.15), m('10/04/2031', 0.62, 0.12), m('312,40', 0.75, 0.06)]]).date;
+    assert.deepEqual([c.page, c.x, c.largeur], [1, 0.62, 0.12]);
+  });
+  test('CEC-3 un total coupé avant la fin : le montant entier, même si l\'OCR met les milliers à part ; pas lu, ou lu deux fois à cette hauteur : aucun cadre', () => {
+    const total = ia(0.8, 0.6, 0.27, 'Total TTC', '8 700,48');
+    const t = (...ocr) => cadres([total], [[m('Total TTC', 0.6, 0.07, 0.8), ...ocr]]).total_ttc;
+    const bords = (c) => [c.x, Math.round((c.x + c.largeur) * 1000) / 1000];
+    assert.deepEqual(bords(t(m('8 700,48', 0.82, 0.08, 0.8))), [0.82, 0.9]);
+    assert.deepEqual(bords(t(m('8', 0.82, 0.007, 0.8), m('700,48', 0.835, 0.065, 0.8))), [0.82, 0.9]);
+    assert.equal(t(m('8', 0.7, 0.007, 0.8), m('700,48', 0.835, 0.065, 0.8)), undefined, 'trop loin : pas le même nombre');
+    assert.equal(t(m('8 709,48', 0.82, 0.08, 0.8)), undefined);
+    assert.equal(t(m('8 700,48', 0.72, 0.08, 0.8), m('8 700,48', 0.82, 0.08, 0.8)), undefined);
+  });
+  test('CEC-4 confirmerEnTete : le numéro ; un doute, une valeur absente, deux totaux égaux, une page tournée ou sans OCR : null', () => {
+    const c = (nature, x = 0.6, largeur = 0.2) => ({ nature, position: 1, page: 1, x, y: 0.5, largeur, hauteur: 0.012 });
+    const lu = (t, x = 0.65) => ({ pagesOCR: [[[m(t, x, 0.1)]]], extraction });
+    assert.equal(confirmerEnTete(c('facture'), lu('FA-778899')).x, 0.65);
+    assert.equal(confirmerEnTete(c('facture'), lu('FA-7788991')), null);
+    assert.equal(confirmerEnTete(c('facture'), lu('FA-778899', 0.2)), null, 'ailleurs sur la rangée');
+    assert.equal(confirmerEnTete({ ...c('facture'), y: 0.6 }, lu('FA-778899')), null, 'sur une autre rangée');
+    assert.equal(confirmerEnTete(c('total_ht'), { ...lu('7 250,40'), extraction: { ...extraction, montant_ttc: 7250.4 } }), null);
+    assert.ok(confirmerEnTete(c('total_ht'), lu('7 250,40')));
+    assert.equal(confirmerEnTete(c('total_tva'), { pagesOCR: [[[m('4', 0.64, 0.006), m('512,00', 0.65, 0.06)]]], extraction: { montant_tva: 512 } }), null, '« 4 512,00 » n\'est pas 512,00');
+    assert.equal(confirmerEnTete(c('date'), { ...lu('10/04/2031'), extraction: null }), null);
+    for (const pagesOCR of [null, [], [[]], [[[{ t: '10/04/2031', cadre: { x: 0.65, y: 0.5, l: 0.01, h: 0.1 } }]]]]) assert.equal(confirmerEnTete(c('date'), { pagesOCR, extraction }), null);
   });
 });
