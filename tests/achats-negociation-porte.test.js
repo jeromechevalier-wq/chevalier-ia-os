@@ -398,3 +398,28 @@ describe('163 : la proposition complète, la nouvelle négociation par la même 
     assert.match(fonction(code, 'suggerer_negociation'), /carnets_enjeu_an\(/);
   });
 });
+
+describe('165 : la proposition et l’enjeu par an plus rapides, mêmes résultats', () => {
+  const lire = (fichier) => readFileSync(new URL(`../outils/base/${fichier}`, import.meta.url), 'utf8');
+  const sans = (fichier) => lire(fichier).split('\n').map((l) => l.replace(/--.*$/, '').trimEnd()).filter(Boolean).join('\n');
+  const morceau = (texte, debut, fin) => { const i = texte.indexOf(debut); assert.ok(i >= 0, debut); return texte.slice(i, texte.indexOf(fin, i) + fin.length); };
+  const code = sans('migrations/165_vitesse_negociation.sql');
+  const retour = sans('scripts/165-revenir.sql');
+  test('VN-5 aucune donnée ni table touchée, aucun « security definer » ; droits à la porte seule ; refus sans les migrations demandées', () => {
+    assert.doesNotMatch(code, /security\s+definer|\b(delete|truncate|insert|update)\b|create\s+table|alter\s+table|\bdrop\b/i);
+    assert.deepEqual([...new Set([...code.matchAll(/\bto (\w+);/g)].map((m) => m[1]))], ['porte']);
+    for (const n of ['132', '137', '161', '162', '163']) assert.match(code, new RegExp(`raise exception '165 demande la migration ${n}`), n);
+  });
+  test('VN-6 negociation_achats_article : son réglage seulement, jamais son texte', () => {
+    assert.doesNotMatch(code, /create or replace function public\.(negociation|carnets)_achats_article/);
+    assert.equal((code.match(/alter function public\.\w+\([^)]*\) set plan_cache_mode = force_generic_plan;/g) || []).length, 2);
+  });
+  test('VN-5 le retour arrière remet mot pour mot le texte de 163 et les deux vues de 162', () => {
+    const repere = (t) => morceau(t, 'create or replace function public.negociation_repere_propose(', 'end $$;');
+    assert.equal(repere(retour), repere(sans('migrations/163_proposition_negociation.sql')));
+    for (const [vue, fin] of [['v_carnets_hausses', 'where c.archive_le is null;'], ['v_carnets_negociations', "where d.decision = 'a_negocier' and d.archive_le is null;"]]) {
+      const v = (t) => morceau(t, `create or replace view public.${vue} `, fin);
+      assert.equal(v(retour), v(sans('migrations/162_copie_message_enjeu_an.sql')), vue);
+    }
+  });
+});

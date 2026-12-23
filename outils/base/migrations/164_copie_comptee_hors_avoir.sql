@@ -11,7 +11,8 @@
 -- Nombre concerné : scripts/164-comptage.sql, AVANT d'installer. Une négociation terminée garde ses chiffres (161).
 -- NE CHANGENT PAS : les carnets permanents, les prix, les hausses, les factures. Aucune ligne écrite à l'installation ; aucune table, colonne ni vue ; aucun « security definer ».
 -- DROITS : aucun de plus. Seule la porte appelle negociation_achats_article (161) et elle a déjà fiches_reclamant_cle (160) ; les robots n'ont ni l'une ni l'autre.
--- VITESSE : fiches_reclamant_cle n'est appelée que pour les factures en attente de l'article dont le numéro est dit par une facture comptée (mesure : scripts/164-volume.sql).
+-- VITESSE : fiches_reclamant_cle n'est appelée que pour les factures en attente de l'article dont le numéro est dit par une facture comptée POUR CET ARTICLE ; seules les lectures
+-- et les corrections de ces factures-là sont lues, jamais celles de tout l'espace (mesure : scripts/164-volume.sql).
 -- AUCUN AVOIR PERDU : la fiche en attente ne sort que si la copie comptée est DANS les achats comptés de l'article (carnets_achats_article). Une copie comptée où l'article n'est pas
 -- reconnu (ou un avoir, une date future) ne compte pas elle-même : la fiche en attente reste, l'achat compte une fois.
 -- LIMITE : deux factures déjà comptées en double comptent toujours deux fois, comme avant 161.
@@ -56,11 +57,17 @@ begin
   -- Seulement si cette facture comptée est dans les achats comptés de l'article (v_achats) : sinon l'achat ne compterait plus du tout.
   -- Un premier tri, en une seule lecture : une facture comptée a-t-elle une lecture ou une correction qui dit CE numéro ? Il ne décide rien : il évite seulement d'appeler
   -- fiches_reclamant_cle, qui relit toutes les factures au numéro corrigé, pour chaque facture en attente.
+  -- VITESSE (23/12/2026) : le tri ne lit que les lectures et les corrections des factures des achats comptés de l'article (v_achats), par leur index : la dernière condition du bloc
+  -- ne retient qu'elles. Lire celles de tout l'espace, pour chaque article, rendait le même résultat bien plus lentement (mesures : scripts/164-volume.sql et 165-volume.sql).
   if cardinality(v_factures) > 0 then
-    with dits as materialized (
-      select s.facture_id, s.numero_normalise as numero from public.factures_scans s where s.espace_id = v_espace and s.numero_normalise is not null
+    with comptees as materialized (
+      select array(select distinct (x ->> 'facture_id')::uuid from jsonb_array_elements(v_achats) x) as ids
+    ), dits as materialized (
+      select s.facture_id, s.numero_normalise as numero from public.factures_scans s
+       where s.espace_id = v_espace and s.facture_id = any ((select c.ids from comptees c)::uuid[]) and s.numero_normalise is not null
       union all
-      select co.facture_id, (public.cles_facture('{}'::jsonb, co.valeur)).numero_normalise from public.factures_corrections co where co.espace_id = v_espace and co.champ = 'numero'
+      select co.facture_id, (public.cles_facture('{}'::jsonb, co.valeur)).numero_normalise from public.factures_corrections co
+       where co.espace_id = v_espace and co.facture_id = any ((select c.ids from comptees c)::uuid[]) and co.champ = 'numero'
     ), attente as materialized (
       select i.id, i.numero_normalise as numero from public.factures_identite i where i.id = any (v_factures)
     ), paires as materialized (   -- à part : le statut n'est cherché que pour les mêmes numéros, jamais pour toutes les factures
