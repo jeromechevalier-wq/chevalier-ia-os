@@ -68,8 +68,8 @@ test('F4 résultat noté : pastille « Terminé · … » (2c, un seul mot ; ave
   assert.deepEqual([pastilleEtat(disc({ etat: 'accord', resultat: 'obtenu', prix_obtenu: 97 })).libelle, sp(pastilleEtat(disc({ etat: 'accord', resultat: 'obtenu', prix_obtenu: 97 })).detail)], ['Terminé', 'Négocié à 97,00 € (−3,00 € par unité)']);
   assert.deepEqual([pastilleEtat(disc({ etat: 'refusee', resultat: 'refuse' })).libelle, sp(pastilleEtat(disc({ etat: 'refusee', resultat: 'refuse' })).detail)], ['Terminé', 'Prix retenu : 100,00 €']);
   const b = bande([dep({ prix_reference: 97 })], [accord]);
-  // B2 : accord né de CETTE facture qui sonne encore : pas de second « À négocier » (le serveur rendrait la même décision) ; accord né d'une AUTRE facture : « À négocier » reste.
-  assert.deepEqual([b.genre, peutMettreANegocier(b), peutChanger(b), b.accordIci], ['rouge', false, true, true]);
+  // B2, changé par l'étape 3c (23/12/2026) : accord né de CETTE facture ou d'une AUTRE : « À négocier » crée une nouvelle négociation.
+  assert.deepEqual([b.genre, peutMettreANegocier(b), peutChanger(b), b.accordIci], ['rouge', true, true, true]);
   const ailleurs = bande([dep({ prix_reference: 97 })], [disc({ etat: 'accord', resultat: 'obtenu', prix_obtenu: 97, facture_origine_id: 'fa0987', facture_origine_numero: 'FA-0987', facture_origine_date: '2026-12-01' })]);
   assert.deepEqual([ailleurs.genre, peutMettreANegocier(ailleurs), ailleurs.accordIci], ['rouge', true, false]);
   // D3 : un résultat né d'une autre facture le dit
@@ -78,7 +78,7 @@ test('F4 résultat noté : pastille « Terminé · … » (2c, un seul mot ; ave
   assert.equal(pastilleEtat(accord, MOI, 'fa1042').libelle.includes('depuis'), false);
   assert.equal(pastilleEtat(disc({ etat: 'terminee' }), MOI, 'fa1042').libelle, 'Terminé');
   const r = bande([dep()], [disc({ etat: 'refusee', resultat: 'refuse' })]);
-  assert.deepEqual([r.genre, r.variante, peutChanger(r), peutNoterResultat(r)], ['orange', 'refus', true, false]);
+  assert.deepEqual([r.genre, r.variante, peutChanger(r), peutNoterResultat(r), peutMettreANegocier(r)], ['orange', 'refus', true, false, true]);
   // une négociation remplacée (terminée) ne compte pas : bandeau rouge sans pastille
   assert.equal(bande([dep()], [disc({ etat: 'terminee', decision_archivee_le: '2026-12-05T00:00:00Z' })]).discussion, null);
 });
