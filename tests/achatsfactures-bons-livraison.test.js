@@ -19,7 +19,7 @@ describe('Bons de livraison : logique', () => {
     assert.equal(groupeDuBon(R('1', 'cite_sans_recu', { bl_recu_id: 'x', geste_vu: 'refuse' })), 'attendus');
   });
   test('BL-L2 ordre de la facture, montant du bon ; un montant non lu n’est jamais compté 0 ; un numéro présent deux fois = la somme des deux blocs', () => {
-    const bons = [{ numero: 'B', premiere_ligne: 1, derniere_ligne: 2 }, { numero: 'A', premiere_ligne: 3, derniere_ligne: 3 }, { numero: 'B', premiere_ligne: 4, derniere_ligne: 4 }];
+    const bons = [{ numero: 'B', type: 'BL', premiere_ligne: 1, derniere_ligne: 2 }, { numero: 'A', type: 'BL', premiere_ligne: 3, derniere_ligne: 3 }, { numero: 'B', type: 'BL', premiere_ligne: 4, derniere_ligne: 4 }];
     const lignes = [{ montant_ht: 100.1 }, { montant_ht: 100.2 }, { montant_ht: null }, { montant_ht: '100' }];
     const g = rangerBons([R('A', 'propose'), R('B', 'propose')], bons, lignes);
     assert.deepEqual(g.valider.map((x) => [x.numero, x.montant, x.nbLignes]), [['B', 300.3, 3], ['A', null, 1]]);
@@ -29,6 +29,22 @@ describe('Bons de livraison : logique', () => {
     assert.deepEqual(rangerBons([R('A', 'propose')], bons, [{ montant_ht: -100 }]).regarder.map((x) => [x.titre, x.montant, x.retour]), [['Retour n° A', -100, true]]);
     assert.equal(rangerBons([R('A', 'propose')], [], [], { avoir: true }).regarder[0].titre, 'Retour A');
     assert.equal(rangerBons([R('A', 'lie')], bons, []).valides.length, 1);
+  });
+  test('BL-L2c le même numéro en livraison puis en retour : un seul bloc « AV » suffit, quel que soit l’ordre des blocs', () => {
+    const BL = { numero: 'A', type: 'BL', premiere_ligne: 1, derniere_ligne: 1 };
+    const AV = { numero: 'A', type: 'AV', premiere_ligne: 2, derniere_ligne: 2 };
+    for (const bons of [[BL, AV], [AV, BL]]) {
+      const g = rangerBons([R('A', 'propose')], bons, [{ montant_ht: 300 }, { montant_ht: -100 }]);
+      assert.equal(g.valider.length, 0);
+      assert.deepEqual(g.regarder.map((x) => [x.titre, x.montant, x.retour]), [['Retour n° A', 200, true]]);
+    }
+  });
+  test('BL-L2d type inconnu (bon non retrouvé dans la lecture, ou bloc sans type) : à regarder, jamais dans la validation de groupe', () => {
+    for (const bons of [[], [{ numero: 'A', premiere_ligne: 1, derniere_ligne: 1 }]]) {
+      const g = rangerBons([R('A', 'propose')], bons, [{ montant_ht: 100 }]);
+      assert.equal(g.valider.length, 0);
+      assert.deepEqual(g.regarder.map((x) => [x.titre, x.retour, x.inconnu]), [['BL A', false, true]]);
+    }
   });
   test('BL-L3 le bouton : arrondi en dessous, 100 seulement si tout est reçu, pas de coche s’il reste un bon à regarder, et la raison de la base sans bon', () => {
     const vide = { regarder: [], valider: [], attendus: [], valides: [] };
