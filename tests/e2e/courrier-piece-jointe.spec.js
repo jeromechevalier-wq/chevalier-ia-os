@@ -70,6 +70,12 @@ test('PJ3 PDF illisible : le message dit pourquoi, avec le lien d’ouverture', 
   await expect(apercu(page).getByRole('link', { name: 'Ouvrir le PDF dans un nouvel onglet' })).toBeVisible();
 });
 
+test('T58 PDF de plus de 10 Mo reçu par e-mail : la page dit la taille, la limite et quoi faire', async ({ page }, info) => {
+  await ouvrir(page, 'pj', { pieces: une({ nom_fichier: 'facture-gros-scan.pdf', type_mime: 'application/pdf', taille_octets: 14680064, fichier_path: null, raison_non_gardee: 'trop_lourde' }) });
+  await expect(apercu(page).locator('[data-role="apercu-message"]')).toHaveText('Ce PDF fait 14 Mo : c’est trop gros (maximum 10 Mo). Réduis-le ou scanne-le en moins haute qualité. Il n’a pas été enregistré.');
+  await page.screenshot({ path: info.outputPath('T58-courrier.png') });
+});
+
 test('PJ3 pièce non enregistrée : la raison est dite ; e-mail sans pièce : aucune zone', async ({ page }) => {
   await ouvrir(page, 'p6');
   await expect(apercu(page).locator('[data-role="apercu-message"]')).toContainText('trop lourde');

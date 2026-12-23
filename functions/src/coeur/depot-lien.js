@@ -12,6 +12,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { COLLECTIONS as C } from './donnees.js';
 import { sansId } from './canonique.js';
 import * as DOC from './documents.js';
+import { TAILLE_MAX_PDF, messagePdfTropGros } from '../../partage/pieces-refusees.js';
 
 export const DUREE_DEPOT_MS = 10 * 60_000;
 /** Plafond d'un envoi par lien : la fonction a 1 GiB de mémoire et le corps d'une requête est borné par la plateforme (valeur prudente, mesure réelle à faire). */
@@ -100,6 +101,7 @@ button:disabled{opacity:.5;cursor:default}
   b.addEventListener('click', function () {
     var fichier = f.files[0];
     if (!fichier) return;
+    /*taille*/
     b.disabled = true; f.disabled = true; dire('Envoi en cours…');
     fetch(location.pathname + '?nom=' + encodeURIComponent(fichier.name), { method: 'PUT', headers: { 'Content-Type': 'application/octet-stream' }, body: fichier })
       .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { return { ok: r.ok && j.ok, j: j }; }); })
@@ -118,6 +120,8 @@ const PAGE_ACHAT = PAGE
   .replace('<h1>Envoyer un fichier</h1>', '<h1>Ajouter une facture (PDF)</h1>')
   .replace('<p>Le fichier sera rangé dans l\'onglet « Documents » de la fiche. Ce lien ne sert qu\'une fois et expire au bout de quelques minutes.</p>',
     '<p>Le PDF sera ajouté aux factures à valider. PDF seulement, 10 Mo au plus. Ce lien ne sert qu\'une fois et expire au bout de quelques minutes.</p>')
+  // T58 : dit AVANT l'envoi (au-delà d'environ 32 Mo, la plateforme refuserait sans notre phrase), en gris : une limite n'est jamais en rouge.
+  .replace('/*taille*/', () => `if (fichier.size > ${TAILLE_MAX_PDF}) { dire(${JSON.stringify(messagePdfTropGros())}); return; }`)
   .replace('<input type="file" id="f" aria-label="Choisir le fichier">', '<input type="file" id="f" accept="application/pdf,.pdf" aria-label="Choisir la facture en PDF">')
   .replace("'C\\u2019est envoy\\u00e9 : ' + r.j.nom + '. Tu peux fermer cette page.'", "(r.j.message || 'Facture ajout\\u00e9e.') + ' Tu peux fermer cette page.'");
 
@@ -162,7 +166,7 @@ export function creerGestionnaireDepot({ donnees, stockage, espace = '', journal
     if (octets.length > TAILLE_DEPOT_MAX_OCTETS) {
       let apercu = null;
       try { apercu = await lireLien(donnees(), jeton, t); } catch { apercu = null; } // le lien n'est pas consommé : un nouvel essai reste possible
-      if (apercu?.genre === 'depot_achat') return json(res, 413, { ok: false, erreur: 'Ce PDF est trop gros (10 Mo au plus). Réduis-le ou scanne-le en moins haute qualité.' });
+      if (apercu?.genre === 'depot_achat') return json(res, 413, { ok: false, erreur: messagePdfTropGros(octets.length) });
       return json(res, 413, { ok: false, erreur: `Fichier trop gros pour ce lien (${TAILLE_DEPOT_MAX_OCTETS / 1024 / 1024} Mo au plus) : onglet « Documents » de la fiche, bouton « Ajouter un fichier ».` });
     }
 

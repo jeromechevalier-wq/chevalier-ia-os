@@ -8,7 +8,7 @@ async function charger() {
 }
 
 /** Taille maximale d'un PDF lu en V1 (10 Mo, comme « + Facture »). */
-export const TAILLE_MAX_PDF = 10 * 1024 * 1024;
+export { TAILLE_MAX_PDF } from '../../../partage/pieces-refusees.js';
 /** Nombre de pages dont on lit le texte pour décider « texte » ou « scan » (le début d'une facture suffit). */
 const PAGES_TEXTE = 3;
 /** Nombre de pages dont on garde les rangées (lecture par code d'un fournisseur, reconnaissance) : toutes les pages d'une facture réelle ; au-delà, le PDF est signalé. */
