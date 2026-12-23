@@ -1174,7 +1174,11 @@ try {
       await cs.noterCoutCadres({ acces: pb.creerAccesBase({ ouvrirConnexion: ouvrir }), config: await configuration(), factureId: randomUUID(), nbLignes: 1, source: 'essai - achats' });   // une dépense passée, au coût inconnu (0,06 €)
       const plein = await fabrique(0.1).passage();
       assert.deepEqual([plein.arret, vus.appels, payes(), lignesDe(a.fiche)], ['plafond', 0, '0/', 2], JSON.stringify([plein, vus]));
-      const bon = await fabrique(10).passage();
+      // Le plafond est PAR MOIS, heure de Paris : la vraie requête, à la dernière seconde de ce mois, puis à la première du suivant.
+      const [fin, debut] = admin(`select to_char((date_trunc('month', now() at time zone 'Europe/Paris') + interval '1 month') at time zone 'Europe/Paris' at time zone 'UTC' - interval '1 second', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') || '|' || to_char((date_trunc('month', now() at time zone 'Europe/Paris') + interval '1 month') at time zone 'Europe/Paris' at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')`).split('|');
+      const duMois = async (t) => pb.creerAccesBase({ ouvrirConnexion: ouvrir }).dansTransaction(await configuration(), cs.ROUTINE, true, async (cx) => (await cx.interroger(rs.SQL_DEPENSE_DU_MOIS, [cs.COUT_PRUDENT_EUR, t])).rows[0].total);
+      assert.deepEqual([await duMois(fin), await duMois(debut)], [cs.COUT_PRUDENT_EUR, 0]);
+      const bon = await fabrique(0.1, { maintenant: () => Date.parse(debut) }).passage();   // le mois suivant : elle reprend seule, même plafond
       assert.deepEqual([bon.vues, bon.posees, vus.appels, cadres(), payes()], [1, 1, 1, 2, '1/planifie'], JSON.stringify([bon, vus]));
       assert.equal((await fabrique(10).passage()).motif, 'aucun_scan', 'plus rien à faire');
       assert.equal(admin(`select qui from public.journal_modifications where enregistrement_id = '${a.fiche}' and apres ->> 'demandee_par_ou' = 'reception' limit 1`), 'robot:lecture');
