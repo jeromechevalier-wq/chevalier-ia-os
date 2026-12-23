@@ -1,0 +1,132 @@
+// Rapprochement des bons de livraison, lot 1 (23/12/2026) : l'étape « 2 · Bons de livraison » de la fiche d'une facture. Logique pure (ni page, ni réseau).
+// AUCUNE règle de rapprochement ici : la base (vues v_bl_facture et v_bl_rapprochement, migration 157) dit ce qui est lié, proposé, attendu, et pourquoi ;
+// ce fichier range les bons en quatre groupes, compte et prépare le corps des gestes.
+import { titreBon } from './lignes-facture.js';
+
+/** Les raisons de la base qui parlent d'un BL PRÉSENT mais pas proposé (même numéro, un doute) : à regarder, jamais validées en groupe. */
+const DOUTES = Object.freeze(['fournisseur_different', 'fournisseur_non_lu', 'bl_posterieur']);
+export const GROUPES_BL = Object.freeze(['regarder', 'valider', 'attendus', 'valides']);
+
+export const MOTS_BL = Object.freeze({
+  titre: 'Bons de livraison',
+  groupes: Object.freeze({ regarder: 'À regarder', valider: 'Retrouvés, à valider', attendus: 'Pas encore reçus', valides: 'Validés' }),
+  hors: 'Une facture rejetée, archivée ou de test ne se rapproche pas de ses bons de livraison.',
+  chargement: 'Lecture des bons de livraison…',
+  erreur: 'Les bons de livraison de cette facture n’ont pas pu être lus.',
+  reessayer: 'Réessayer',
+  voir: 'Voir le BL', valider: 'Valider', refuser: 'Refuser', defaire: 'Défaire', reprendre: 'Reprendre', chercher: 'Chercher…', fermer: 'Fermer', annuler: 'Annuler',
+  forcer: 'Lier quand même…', forcerOui: 'Lier quand même', forcerTitre: 'Lier ce BL quand même ?',
+  cestLui: 'C’est lui', corrigerOui: 'Corriger et lier',
+  valide: 'validé', pasRecu: 'pas reçu', enCours: 'Enregistrement…',
+  montantNonLu: 'Le montant des lignes de ce bon n’a pas pu être calculé sur cette facture.',
+  retour: 'Retour de marchandise : vérifie que le scan est bien le bon de retour, pas le BL de la livraison.',
+  typeInconnu: 'Livraison ou retour : la lecture de la facture ne le dit pas. Regarde le scan avant de valider.',
+  horsFacture: 'Ce bon n’est plus sur la facture.',
+  sansFactureTitre: 'BL reçus sans facture, du même fournisseur d’abord :',
+  sansFactureChargement: 'Recherche des BL reçus sans facture…',
+  sansFactureVide: 'Tous les BL reçus sont déjà sur une facture.',
+  sansFactureErreur: 'Les BL reçus sans facture n’ont pas pu être lus.',
+  numeroNonLu: 'Le numéro de ce BL n’a pas été lu.',
+  geste: 'Le geste n’a pas pu être enregistré. Réessaie.',
+  lectureIa: 'Ce que l’IA avait lu reste gardé.',
+  lu: 'Ce qui a été lu sur le BL', luNumero: 'Numéro', luFournisseur: 'Fournisseur', luDate: 'Date', nonLu: 'Pas lu sur ce BL.',
+  revenir: '← Retour à la facture', facture: 'Facture', telecharger: 'Télécharger', nAffichePas: 'Ce fichier ne s’affiche pas ici.',
+  blIllisible: 'Ce BL n’a pas pu être ouvert. Réessaie.', numeroCorrige: 'Le numéro du BL est corrigé, mais le lien n’est pas fait.',
+});
+
+const pluriel = (n, un, plusieurs) => `${n} ${n > 1 ? plusieurs : un}`;
+const entier = (v) => { const n = Number(v); return v !== null && v !== undefined && v !== '' && Number.isSafeInteger(n) ? n : null; };
+/** « 2026-11-12 » (ou une date avec l'heure) → « 12/11/2026 », sinon null. */
+export const dateDuBl = (v) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(v ?? '')); return m ? `${m[3]}/${m[2]}/${m[1]}` : null; };
+
+/** Le groupe d'une rangée de v_bl_rapprochement. Une alerte ou un doute passe AVANT tout : un bon à regarder n'est jamais dans le bouton de groupe. */
+export function groupeDuBon(r, aVerifier = false) {
+  if (r.sens === 'lie') return r.alerte || r.raison ? 'regarder' : 'valides';
+  if (r.sens === 'propose') return r.alerte || aVerifier ? 'regarder' : 'valider';
+  return DOUTES.includes(r.raison) && r.bl_recu_id ? 'regarder' : 'attendus';
+}
+
+/**
+ * Les bons de la facture rangés : { regarder, valider, attendus, valides }, chacun dans l'ordre de la facture.
+ * `bons` : les bons lus sur la facture (bonsDe) ; `lignes` : les lignes qui collent à la lecture (sans celles ajoutées à la main), dans l'ordre.
+ * `avoir` : la facture est un avoir. Un bon de retour (type « AV », ou bon d'un avoir) proposé est À REGARDER : la base ne sait pas encore si le scan est un BL ou un bon de retour.
+ * Chaque bon : { cle, numero, bon, titre, montant (null : non calculable), nbLignes, rangee }. Un numéro présent deux fois sur la facture = UN bon (somme des deux blocs).
+ */
+export function rangerBons(rangees, bons, lignes, { avoir = false } = {}) {
+  const parNumero = new Map();
+  (bons ?? []).forEach((b, i) => { const n = String(b.numero); parNumero.set(n, [...(parNumero.get(n) ?? []), { b, i }]); });
+  const groupes = { regarder: [], valider: [], attendus: [], valides: [] };
+  const liste = (rangees ?? []).filter((r) => r?.bon_numero).map((r) => {
+    const numero = String(r.bon_numero);
+    const blocs = parNumero.get(numero) ?? [];
+    const dedans = blocs.flatMap(({ b }) => (lignes ?? []).slice(b.premiere_ligne - 1, b.derniere_ligne));
+    const montants = dedans.map((l) => (l.montant_ht === null || l.montant_ht === undefined || l.montant_ht === '' ? NaN : Math.round(Number(l.montant_ht) * 100)));
+    const bon = blocs[0]?.b ?? null;
+    const blocRetour = blocs.find(({ b }) => b.type === 'AV')?.b ?? null; // UN bloc « AV » suffit, même si le numéro est aussi celui d'une livraison
+    const retour = avoir || blocRetour !== null;
+    const inconnu = !retour && (!blocs.length || blocs.some(({ b }) => !b.type)); // bon non retrouvé dans la lecture, ou sans type : on ne sait pas si c'est un retour
+    const nomme = blocRetour ?? bon;
+    return { cle: `bon:${numero}`, numero, bon, titre: nomme?.type && nomme.type !== 'BL' ? titreBon(nomme) : `${retour ? 'Retour' : 'BL'} ${numero}`, retour, inconnu, rang: blocs[0]?.i ?? Infinity,
+      montant: montants.length && montants.every(Number.isFinite) ? montants.reduce((t, m) => t + m, 0) / 100 : null, nbLignes: dedans.length, rangee: r };
+  });
+  liste.sort((a, b) => (a.rang === b.rang ? a.numero.localeCompare(b.numero, 'fr', { numeric: true }) : a.rang - b.rang));
+  for (const x of liste) groupes[groupeDuBon(x.rangee, x.retour || x.inconnu)].push(x);
+  return groupes;
+}
+
+/**
+ * Le bouton de l'étape, d'après v_bl_facture : { pct, complet, raison } ; `pct` null : rien à faire, `raison` dit pourquoi. Arrondi en dessous, jamais 100 tant qu'un bon manque.
+ * `complet` (la coche) : tout est validé ET rien n'est à regarder.
+ */
+export function etatDuBouton(compte, groupes) {
+  if (!compte) return { pct: null, complet: false, raison: MOTS_BL.hors };
+  const cites = entier(compte.cites) ?? 0;
+  const recus = entier(compte.recus) ?? 0;
+  if (!cites) return { pct: null, complet: false, raison: compte.raison_texte || 'Cette facture ne cite aucun bon de livraison.' };
+  const pct = recus >= cites ? 100 : Math.min(99, Math.floor((recus * 100) / cites));
+  return { pct, complet: pct === 100 && !(groupes?.regarder?.length), raison: null };
+}
+
+/** « Reste : 11 bons à valider ou à regarder · 5 pas reçus », ou null s'il ne reste rien. */
+export function phraseResteBons(groupes) {
+  const aFaire = groupes.regarder.length + groupes.valider.length;
+  const attendus = groupes.attendus.length;
+  if (!aFaire && !attendus) return null;
+  if (!aFaire) return `Reste : ${pluriel(attendus, 'bon pas reçu', 'bons pas reçus')}`;
+  return `Reste : ${pluriel(aFaire, 'bon', 'bons')} à valider ou à regarder${attendus ? ` · ${attendus} pas ${attendus > 1 ? 'reçus' : 'reçu'}` : ''}`;
+}
+export const phraseValiderTous = (n) => (n > 1 ? `Valider les ${n} retrouvés` : 'Valider le bon retrouvé');
+export const phraseValides = (n) => pluriel(n, 'bon validé', 'bons validés');
+export const phraseEchecPartiel = (faits, total) => `${phraseValides(faits)} sur ${total}, puis un refus :`;
+
+/** La ligne grise sous un bon. */
+export function detailDuBon({ rangee: r, nbLignes, retour = false }) {
+  const recu = retour ? 'scan reçu' : 'BL reçu';
+  const date = dateDuBl(r.date_bon);
+  const lignes = nbLignes ? pluriel(nbLignes, 'ligne', 'lignes') : null;
+  if (r.sens === 'cite_sans_recu' && !DOUTES.includes(r.raison)) return [lignes ? `${lignes} de la facture` : null, r.geste_vu === 'refuse' ? `Refusé : BL ${r.numero_bl ?? 'sans numéro lu'}` : null].filter(Boolean).join(' · ');
+  return [r.bon_cite === false ? MOTS_BL.horsFacture : lignes, date ? `${recu}, daté du ${date}` : `${recu}, date non lue`, r.sens === 'propose' ? 'même numéro, même fournisseur' : null].filter(Boolean).join(' · ');
+}
+
+/** Le corps d'un geste sur la paire (facture, bon, BL). `ordre_vu` absent : aucun geste avant. */
+export function corpsPaire(factureId, r) {
+  const ordre = entier(r.ordre_vu);
+  return { facture_id: factureId, bon_numero: String(r.bon_numero), bl_recu_id: r.bl_recu_id, ...(ordre === null ? {} : { ordre_vu: ordre }) };
+}
+/** Le corps de « Valider » : la paire, et le numéro du BL tel qu'il est affiché. `force` seulement après « Lier quand même ». */
+export const corpsValider = (factureId, r, force = false) => ({ ...corpsPaire(factureId, r), ...(r.numero_bl ? { numero_bl_vu: r.numero_bl } : {}), ...(force ? { force: true } : {}) });
+export function corpsCorriger(bl, numero) {
+  const ordre = entier(bl.ordre_vu);
+  return { bl_recu_id: bl.bl_recu_id, numero, ...(ordre === null ? {} : { ordre_vu: ordre }) };
+}
+
+const propre = (s) => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+/** Les BL reçus sans facture : ceux dont le fournisseur lu porte le même nom d'abord (tri d'affichage seulement), puis les plus récents. */
+export function trierSansFacture(rangees, nomsFournisseur) {
+  const noms = new Set((nomsFournisseur ?? []).map(propre).filter(Boolean));
+  const meme = (r) => (noms.has(propre(r.fournisseur_bl)) ? 0 : 1);
+  return [...(rangees ?? [])].sort((a, b) => meme(a) - meme(b) || String(b.recu_le ?? '').localeCompare(String(a.recu_le ?? '')));
+}
+
+/** Le lecteur de la fiche affiche les PDF ; le reste (photo…) se télécharge. Sans type connu, on se fie à la fin du nom. */
+export const blAffichable = (bl) => (bl?.type_mime ? bl.type_mime === 'application/pdf' : /\.pdf$/i.test(String(bl?.nom_fichier ?? bl?.fichier_path ?? '')));
