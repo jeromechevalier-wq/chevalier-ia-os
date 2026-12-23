@@ -64,7 +64,8 @@ import { etatAffiche, etiquetteCase, RAISON_ETAT_INCONNU } from '../../partage/a
 import { COLONNES_CALCUL_SURCOUT, RAISONS_SURCOUT, raisonsHorsCalcul, lireCalcul, raisonsSurcout, etapesCalculSurcout } from '../../partage/achats-calcul-surcout.js';
 import { ETATS_DISCUSSION, ETATS_DISCUSSION_EN_COURS, ETATS_EN_COURS, libelleEtatDiscussion, etatDepuisNegociation, raisonEnJeu, inactiviteNegociation, BULLE_SANS_NOUVELLES_ILLISIBLE } from '../../partage/achats-negociations.js';
 import { COLONNES_SURCOUT_FOURNISSEURS, COLONNES_SURCOUT_MOIS, RAISONS_SURCOUT_FOURNISSEUR, lireSurcoutFournisseur, montantsFournisseur, raisonsFournisseur, moisDuGraphique, etapesSurcoutFournisseur } from '../../partage/achats-surcout-fournisseurs.js';
-import { verifierContenu, TAILLE_MAX_OCTETS, TAILLE_MIN_OCTETS, DELAI_MS, MESSAGE_INCERTAIN, MESSAGES as MESSAGES_UPLOAD, erreurDoublon, issueAjout, MESSAGE_DEJA_CONNUE } from '../../partage/achats-upload.js';
+import { tropGros, messagePdfTropGros } from '../../partage/pieces-refusees.js';
+import { verifierContenu, TAILLE_MIN_OCTETS, DELAI_MS, MESSAGE_INCERTAIN, MESSAGES as MESSAGES_UPLOAD, erreurDoublon, issueAjout, MESSAGE_DEJA_CONNUE } from '../../partage/achats-upload.js';
 import { lireHistoriqueAssistant } from './historique-facture.js';
 import { etatContact, explicationContact } from '../../partage/achats-contact-lu.js';
 import { PHRASE_HISTORIQUE_FACTURE_ABSENT, PHRASE_HISTORIQUE_FACTURE_PANNE, PHRASE_AUCUNE_LECTURE, ligneHistorique, ligneTotal, dateHistorique } from '../../partage/achats-historique-facture.js';
@@ -1983,7 +1984,7 @@ export function creerAssistantAchats({
     let e;
     try { e = await controler(email, 'ecrire'); } catch { return fin(403, { ok: false, erreur: 'Accès refusé.' }, false, 'acces_refuse'); }
     if (!Buffer.isBuffer(octets) || octets.length === 0) return fin(400, { ok: false, erreur: 'Le fichier est vide ou n\'a pas été reçu.' }, true, 'vide');
-    if (octets.length > TAILLE_MAX_OCTETS) return fin(413, { ok: false, erreur: 'Ce PDF est trop gros (10 Mo au plus). Réduis-le ou scanne-le en moins haute qualité.' }, true, 'trop_gros');
+    if (tropGros(octets.length)) return fin(413, { ok: false, erreur: messagePdfTropGros(octets.length) }, true, 'trop_gros');
     if (octets.length < TAILLE_MIN_OCTETS) return fin(422, { ok: false, erreur: 'Ce fichier est trop petit pour être une facture. Choisis un autre PDF.' }, true, 'trop_petit');
     const probleme = verifierContenu(octets.subarray(0, 8), octets.subarray(Math.max(0, octets.length - 2048)));
     if (probleme) return fin(422, { ok: false, erreur: probleme }, true, 'pas_un_pdf');

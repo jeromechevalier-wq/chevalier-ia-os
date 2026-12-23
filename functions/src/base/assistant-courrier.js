@@ -7,6 +7,7 @@
 import { creerAccesBase, ConfigurationAbsente } from './porte-base.js';
 import { lecteurAssistant } from './assistant-achats.js';
 import { bilanRegle } from './courrier-regles.js';
+import { texteNonGardee } from '../../partage/pieces-refusees.js';
 
 export const MESSAGE_ACCES_REFUSE = 'Accès à la base refusé.';
 export const MESSAGE_PAS_BRANCHEE = 'La base n\'est pas encore branchée.';
@@ -20,7 +21,7 @@ export const LIMITE_LISTE_MAX = 100;
 
 export const VUE_COURRIER = 'v_courrier';
 export const VUE_REGLES = 'v_courrier_regles_etat';
-export const COLONNES_LISTE = Object.freeze(['piece_id', 'courriel_id', 'rang', 'nom_fichier', 'type_mime', 'raison_non_gardee', 'recu_le', 'expediteur_nom', 'expediteur_brut', 'objet',
+export const COLONNES_LISTE = Object.freeze(['piece_id', 'courriel_id', 'rang', 'nom_fichier', 'type_mime', 'taille_octets', 'raison_non_gardee', 'recu_le', 'expediteur_nom', 'expediteur_brut', 'objet',
   'a_valider', 'proposition', 'proposition_regle_numero', 'tri_etiquette', 'tri_par', 'tri_le', 'tri_juste']);
 export const COLONNES_PIECE = Object.freeze([...COLONNES_LISTE, 'date_courriel', 'authentification', 'corps_texte', 'corps_coupe', 'illisible', 'trop_lourd', 'tri_etiquette_proposee']);
 export const COLONNES_REGLES = Object.freeze(['regle_id', 'numero', 'debut_objet', 'etiquette', 'etiquette_nom', 'module_cible', 'creee_par', 'creee_le', 'nb_triees', 'nb_justes']);
@@ -42,7 +43,7 @@ export function entreBalises(texte, longueurMax = null) {
 /** Une ligne de v_courrier prête pour l'assistant : les champs venus de l'e-mail sont entre balises, jamais rendus bruts. */
 export function pieceRendue(l, { corps = false } = {}) {
   const r = {
-    piece_id: l.piece_id, courriel_id: l.courriel_id, rang: l.rang, type_mime: entreBalises(l.type_mime), raison_non_gardee: l.raison_non_gardee ?? null, recu_le: l.recu_le,
+    piece_id: l.piece_id, courriel_id: l.courriel_id, rang: l.rang, type_mime: entreBalises(l.type_mime), raison_non_gardee: l.raison_non_gardee ?? null, ...(l.raison_non_gardee ? { message_non_gardee: texteNonGardee(l) } : {}), recu_le: l.recu_le,
     etat: l.a_valider ? 'a_valider' : 'trie', proposition: l.proposition ?? null, proposition_regle_numero: l.proposition_regle_numero ?? null,
     tri_etiquette: l.tri_etiquette ?? null, tri_par: l.tri_par ?? null, tri_le: l.tri_le ?? null, tri_juste: l.tri_par === 'robot:courrier' ? null : (l.tri_juste ?? null),
     nom_fichier: entreBalises(l.nom_fichier), objet: entreBalises(l.objet), expediteur_nom: entreBalises(l.expediteur_nom), expediteur: entreBalises(l.expediteur_brut),
