@@ -126,6 +126,14 @@ describe('I3. Les totaux ne sont jamais des lignes', () => {
   });
 });
 
+test('I2.4 l\'unité « h » des rangées d\'heures : demandée par la consigne, gardée telle que lue ; jamais inventée par le code', async () => {
+  assert.match(CONSIGNE, /"unite" = "h" sur chaque rangée d'heures \(libellé qui commence par « Hrs » ou « Heures »/);
+  assert.match(CONSIGNE, /null sur toutes les autres rangées \(prime, indemnité, panier, repas, trajet/);
+  const lu = await lireTexte(LU({ lignes: LIGNES().map((x) => ({ ...x, unite: x.designation.startsWith('Hrs') ? 'h' : null })) }));
+  assert.deepEqual(lu.lignes.map((x) => x.unite), ['h', null, 'h', null, 'h', null]);
+  assert.deepEqual([...new Set((await lireTexte(LU())).lignes.map((x) => x.unite))], [null]);
+});
+
 test('I4.1 contrat : jamais la référence d\'une ligne, rangé dans le bloc', async () => {
   assert.match(CONSIGNE, /"reference" reste null sur chaque ligne : « Ctr:NNNN » est le numéro de contrat du bloc/);
   const lu = await lireTexte(LU());

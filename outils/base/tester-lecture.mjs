@@ -556,6 +556,25 @@ try {
     } finally { espace = 'esp-a'; ia.reponse = null; }
   });
 
+  await verifier('23/12 numéro déjà porté par une autre facture du même fournisseur (vraie base) : un appel court le relit ; la même facture reçue deux fois ne le déclenche pas', async () => {
+    remettre();
+    const lue = (o) => JSON.stringify({ fournisseur: 'Fournisseur Exemple SARL', numero: '77001', date: '2026-11-16', total_ht: 100, total_tva: 20, total_ttc: 120, siret: '12345678200010', lignes: [{ designation: 'Tube (inventé)', total_ht: 100 }], ...o });
+    const lire = async (...reponses) => {
+      const s = nouveauScan({ fichier: Buffer.from(pdf({ texte: 'Facture FA-88002 client 77001 Fournisseur Exemple SARL Total TTC 240,00 EUR (essai)' })) });
+      const suite = [...reponses]; const avant = ia.appels;
+      ia.pendant = () => { ia.reponse = suite.shift() ?? null; };
+      try { await service.routine(); } finally { ia.pendant = null; ia.reponse = null; }
+      return { ...s, appels: ia.appels - avant, numero: admin(`select numero from public.factures_scans where source_nom = 'lecture:courrier' and left(source_ref, 36) = '${s.id}'`) };
+    };
+    const un = await lire(lue());
+    assert.deepEqual([un.appels, un.numero], [1, '77001']);
+    const meme = await lire(lue());
+    assert.deepEqual([meme.appels, meme.numero], [1, '77001']);
+    const autre = await lire(lue({ date: '2026-11-20', total_ht: 200, total_tva: 40, total_ttc: 240, lignes: [{ designation: 'Tube (inventé)', total_ht: 200 }] }), JSON.stringify({ numero: 'FA-88002', numero_client: '77001' }));
+    assert.deepEqual([autre.appels, autre.numero], [2, 'FA-88002']);
+    assert.equal(coutsDe(autre.fiche) >= 2, true);
+  });
+
   await verifier('7b.15 bis : un 401 arrête le passage, un seul essai consommé', async () => {
     remettre(); ia.mode = 'refus401';
     const a = nouveauScan(); const b = nouveauScan();
@@ -904,9 +923,9 @@ try {
       };
       const relier = (f) => admin(`select set_config('app.espace_id', 'esp-j', false), set_config('app.utilisateur', 'robot:routine', false), set_config('app.par_ou', 'robot:routine', false); set role porte; select public.relier_lignes_relues('${f}')`);
       let vus = 0;
-      const relire = (f, mode, reponses, empreinte = null) => { const suite = [...reponses]; return rf.relireParCode({ lireFacture, acces, robot: lot.ROBOT_SCANS, routine, config, factureId: f, qui: 'lea@exemple.test', parOu: 'lot', stockage, versionRegles: 'abcdef012345',
+      const relire = (f, mode, reponses, essaiDe = null) => { const suite = [...(reponses ?? [])]; return rf.relireParCode({ lireFacture, acces, robot: lot.ROBOT_SCANS, routine, config, factureId: f, qui: 'lea@exemple.test', parOu: 'lot', stockage, versionRegles: 'abcdef012345',
         espace: { siren: '999999999', siret: null, noms: ['Client Exemple'] }, ecrire: mode === 'pour_de_bon',
-        ia: lot.iaPourScan({ mode, modele: 'essai/un', modeleSecours: 'essai/deux', empreinteAttendue: empreinte,
+        ia: lot.iaPourScan({ mode, modele: 'essai/un', modeleSecours: 'essai/deux', empreinteAttendue: essaiDe?.empreinte ?? null, lectureEssai: essaiDe ? JSON.parse(JSON.stringify(essaiDe.lecture_essai)) : null,
           client: { async completer({ modele }) { vus += 1; return { texte: JSON.stringify(suite.shift()), cout_dollars: 0.01, jetons_entree: 10, jetons_sortie: 5, id: `gen-c3d-${randomUUID()}`, modele }; } } }) }); };
       const nombre = (sql, v, c) => acces.dansTransaction(config, lot.ROBOT_SCANS, true, async (cx) => (await cx.interroger(sql, v)).rows[0][c]);
       const depense = () => nombre(lot.SQL_DEPENSE_SCANS, [lot.COUT_INCONNU_EUR], 'total');
@@ -934,13 +953,14 @@ try {
       assert.equal(Math.round((Number(await depense()) - debutTotal) * 1e6) / 1e6, 0.02);
       assert.ok(Number(await nombre(lot.SQL_MOYENNE_SCANS, [], 'moyenne')) > 0);
 
-      const bon = await relire(f, 'pour_de_bon', [lu('700000001'), lu('700000001')], essai.empreinte);
+      const bon = await relire(f, 'pour_de_bon', null, essai);
       assert.deepEqual([bon.resultat, bon.ecrit, bon.liens_a_refaire ?? false], ['lignes_remplacees', true, false], JSON.stringify(bon));
+      assert.equal(vus, 2, 'le pour de bon n\'appelle pas l\'IA : il écrit la lecture de l\'essai');
       assert.equal(lignes(f), '1/2/25/50 2/2/25/50');
       assert.equal(reliees(f), essai.liens_articles.reportes, 'les liens annoncés par l\'essai sont ceux de la base');
       assert.equal(admin(`select (apres ->> 'relecture_par') || '|' || qui from public.journal_modifications where enregistrement_id = '${f}' and apres ->> 'relecture_par' is not null`), 'ia_regle|lea@exemple.test');
       const apres = vus;
-      const seconde = await relire(f, 'pour_de_bon', [], essai.empreinte);
+      const seconde = await relire(f, 'pour_de_bon', null, essai);
       assert.deepEqual([seconde.sans_appel, vus], ['deja_relue', apres], 'la seconde fois : aucun appel');
 
       // La quantité corrigée par une personne reste ; l'autre ligne est remplacée.
@@ -948,7 +968,7 @@ try {
       const l2 = admin(`select id from public.lignes_facture_lues where facture_id = '${g}' and position = 2 and archive_le is null`);
       admin(`${personne} set role porte; select public.corriger_ligne('${l2}', 'ligne_quantite', '7')`);
       const e2 = await relire(g, 'essai', [lu('700000002'), lu('700000002')]);
-      const b2 = await relire(g, 'pour_de_bon', [lu('700000002'), lu('700000002')], e2.empreinte);
+      const b2 = await relire(g, 'pour_de_bon', null, e2);
       assert.deepEqual([b2.resultat, b2.ecrit, b2.lignes_gardees], ['lignes_remplacees', true, [{ position: 2, raison: 'correction' }]], JSON.stringify(b2));
       assert.equal(lignes(g), '1/2/25/50 2/7/50');
 
@@ -958,7 +978,7 @@ try {
       const e3 = await relire(h, 'essai', [lu('700000003'), lu('700000003')]);
       assert.deepEqual([e3.raisons, e3.liens_articles], [['article_travaille'], { avant: 2, reportes: 1 }], JSON.stringify(e3));
       const lignesH = lignes(h);
-      const b3 = await relire(h, 'pour_de_bon', [lu('700000003'), lu('700000003')], e3.empreinte);
+      const b3 = await relire(h, 'pour_de_bon', null, e3);
       assert.deepEqual([b3.raisons, b3.ecrit, lignes(h) === lignesH], [['article_travaille'], false, true]);
       const n3 = vus;
       assert.deepEqual([(await relire(h, 'essai', [])).sans_appel, vus], ['deja_relue', n3], 'la fiche d\'enquête suffit à ne plus payer');
@@ -972,7 +992,7 @@ try {
       const e4 = await relire(k, 'essai', [lu('700000004'), lu('700000004')]);
       assert.deepEqual([e4.raisons, e4.cadres_a_perdre, e4.ecrit], [['recul'], 1, false], JSON.stringify(e4));
       const lignesK = lignes(k);
-      const b4 = await relire(k, 'pour_de_bon', [lu('700000004'), lu('700000004')], e4.empreinte);
+      const b4 = await relire(k, 'pour_de_bon', null, e4);
       assert.deepEqual([b4.raisons, b4.cadres_a_perdre, b4.ecrit, lignes(k) === lignesK, cadresVivants()], [['recul'], 1, false, true, 1], JSON.stringify(b4));
     } finally { espace = 'esp-a'; }
   });
@@ -999,8 +1019,8 @@ try {
       const L = (n, q, p) => ({ designation: `PRODUIT INVENTE ${n}`, reference: `REF-${n}`, quantite: q, unite: 'U', prix_unitaire_ht: p, total_ht: q * p, taux_tva: 20 });
       const lu = (numero) => ({ fournisseur: 'Fournisseur Autre', siret: `${AUTRE}00011`, siren: AUTRE, numero, date: '2026-06-30', total_ht: 100, total_tva: 20, total_ttc: 120, destinataire: { nom: 'Client Exemple', siren: '999999999' }, lignes: [L(1, 2, 30), L(2, 4, 10)] });
       let vus = 0;
-      const relire = (f, mode, reponse, empreinte = null) => rf.relireParCode({ lireFacture, acces, robot: lot.ROBOT_SCANS, routine: { voie: 'routine', utilisateur: 'robot:routine' }, config, factureId: f, qui, parOu: 'lot', stockage, versionRegles: 'abcdef012345',
-        espace: { siren: '999999999', siret: null, noms: ['Client Exemple'] }, ecrire: mode === 'pour_de_bon', ia: lot.iaPourScan({ mode, modele: 'essai/un', modeleSecours: 'essai/deux', empreinteAttendue: empreinte, tousFournisseurs: true,
+      const relire = (f, mode, reponse, essaiDe = null) => rf.relireParCode({ lireFacture, acces, robot: lot.ROBOT_SCANS, routine: { voie: 'routine', utilisateur: 'robot:routine' }, config, factureId: f, qui, parOu: 'lot', stockage, versionRegles: 'abcdef012345',
+        espace: { siren: '999999999', siret: null, noms: ['Client Exemple'] }, ecrire: mode === 'pour_de_bon', ia: lot.iaPourScan({ mode, modele: 'essai/un', modeleSecours: 'essai/deux', empreinteAttendue: essaiDe?.empreinte ?? null, lectureEssai: essaiDe ? JSON.parse(JSON.stringify(essaiDe.lecture_essai)) : null, tousFournisseurs: true,
           client: { async completer({ modele }) { vus += 1; return { texte: JSON.stringify(reponse), cout_dollars: 0.01, jetons_entree: 10, jetons_sortie: 5, id: `gen-tous-${randomUUID()}`, modele }; } } }) });
       const unNombre = (voie, sql, v, c) => acces.dansTransaction(config, voie, true, async (cx) => (await cx.interroger(sql, v)).rows[0][c]);
       const liste = (voie, sql, v) => acces.dansTransaction(config, voie, true, async (cx) => (await cx.interroger(sql, v)).rows.map((x) => x.id));
@@ -1014,19 +1034,19 @@ try {
       assert.ok((await liste(lot.ROBOT_SCANS, lot.SQL_SCANS_CANDIDATS, [])).includes(f), 'choisie par la sélection');
       const essai = await relire(f, 'essai', lu('700000101'));
       assert.deepEqual([essai.resultat, essai.ecrit, vus], ['lignes_remplacees', false, 1], JSON.stringify(essai));
-      const bon = await relire(f, 'pour_de_bon', lu('700000101'), essai.empreinte);
+      const bon = await relire(f, 'pour_de_bon', null, essai);
       assert.deepEqual([bon.resultat, bon.ecrit, statut()], ['lignes_remplacees', true, 'acceptee'], JSON.stringify(bon));
       assert.equal(admin(`select set_config('app.espace_id', 'esp-j', false); select string_agg(concat_ws('/', position, quantite::float8, prix_unitaire_ht::float8, montant_ht::float8), ' ' order by position) from public.lignes_facture where facture_id = '${f}'`), '1/2/30/60 2/4/10/40');
-      assert.deepEqual([(await relire(f, 'pour_de_bon', null, essai.empreinte)).sans_appel, vus], ['deja_relue', 2]);
+      assert.deepEqual([(await relire(f, 'pour_de_bon', null, essai)).sans_appel, vus], ['deja_relue', 1]);
       // Un en-tête corrigé par une personne : aucun appel.
       const g = scan('700000102');
       admin(`${personne} set role porte; select public.corriger_champ('${g}', 'montant_tva', '19', 'erreur_de_lecture', 'lea@exemple.test')`);
-      assert.deepEqual([(await relire(g, 'essai', null)).sans_appel, vus], ['touchee_par_une_personne', 2]);
+      assert.deepEqual([(await relire(g, 'essai', null)).sans_appel, vus], ['touchee_par_une_personne', 1]);
 
       // Les cadres de la facture décidée : la ligne 1 en a déjà un, la ligne 2 non.
       admin(`select set_config('app.espace_id', 'esp-j', false), set_config('app.utilisateur', 'robot:lecture', false), set_config('app.par_ou', 'robot:lecture', false); set role robot_lecture;
         select public.factures_noter_reperes('${f}', '[{"nature": "ligne", "position": 1, "page": 1, "x": 0.1, "y": 0.7, "largeur": 0.8, "hauteur": 0.02}]'::jsonb, false)`);
-      assert.deepEqual([(await relire(scan('700000103'), 'compter', null)).relisible, vus], [true, 2]);
+      assert.deepEqual([(await relire(scan('700000103'), 'compter', null)).relisible, vus], [true, 1]);
       const aFaire = () => liste(refaire.ROBOT_REFAIRE, cs.SQL_A_ENCADRER, [MOTIF_ECO]);
       assert.ok((await aFaire()).includes(f), 'encadrée en partie : à faire');
       const mot = (t, x, y) => ({ t, cadre: { x, y, l: 0.1, h: 0.015 } });
