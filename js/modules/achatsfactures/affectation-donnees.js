@@ -26,6 +26,9 @@ export const VUE_NOMS_LUS = 'v_noms_chantiers_lus';
 export const COLONNES_NOMS_LUS = ['id', 'ecrit', 'chantier_id', 'chantier_nom', 'chantier_ferme', 'retenu_le', 'nb_proposes'];
 // L10 (22/12/2026, migration 158) : la même table, fournisseur par fournisseur. Base sans 158 : l'ancienne vue, sans fournisseur.
 export const VUE_NOMS_LUS_FOURNISSEURS = 'v_noms_chantiers_lus_fournisseurs';
+// 177 (23/12/2026) : tous les liens « texte lu → choix » (chantiers et agences), leur étoile et leurs deux compteurs. Base sans 177 : la vue de 158, puis celle de 136.
+export const VUE_CHOIX_RETENUS = 'v_choix_ia_retenus';
+export const COLONNES_CHOIX_RETENUS = ['id', 'case_code', 'ecrit', 'choix_id', 'choix_nom', 'choix_ferme', 'mode_ia', 'retenu_le', 'nb_proposes', 'nb_valides', 'nb_autres', 'fournisseur_id', 'fournisseur_nom'];
 export const COLONNES_NOMS_LUS_FOURNISSEURS = [...COLONNES_NOMS_LUS, 'fournisseur_id', 'fournisseur_nom'];
 
 const valeur = (x) => (typeof x === 'function' ? x() : x);
@@ -87,6 +90,13 @@ export function creerDonneesAffectation({ client, actions }) {
    * { absente: true } si la base n'a aucune des deux vues. Une panne lève une erreur : jamais un repli.
    */
   async function lireNomsLus() {
+    try {
+      const r = await valeur(client).lire(VUE_CHOIX_RETENUS, { colonnes: COLONNES_CHOIX_RETENUS, tri: ['ecrit', 'fournisseur_nom', 'id'] });
+      if (r.tronque) throw new Error(r.message || 'lecture coupée');
+      return { absente: false, parFournisseur: true, avecCompteurs: true, noms: r.lignes ?? [] };
+    } catch (err) {
+      if (!vueAbsente(err)) throw err;
+    }
     for (const [vue, colonnes, tri, parFournisseur] of [
       [VUE_NOMS_LUS_FOURNISSEURS, COLONNES_NOMS_LUS_FOURNISSEURS, ['ecrit', 'fournisseur_nom', 'id'], true],
       [VUE_NOMS_LUS, COLONNES_NOMS_LUS, ['ecrit', 'id'], false],
@@ -103,5 +113,7 @@ export function creerDonneesAffectation({ client, actions }) {
   }
   /** Réglages : « Supprimer » une écriture retenue (la base l'archive). Lève ErreurAction si la porte refuse. */
   const retirerNomLu = (id) => valeur(actions).appelerActionMetier('retirer_nom_chantier_lu', { id });
-  return { lireAffectation, affecter, lireNomsLus, retirerNomLu };
+  /** 177 : l'étoile d'un lien (`modeVu` : le réglage affiché). Lève ErreurAction si la porte refuse. */
+  const reglerModeLien = (id, mode, modeVu) => valeur(actions).appelerActionMetier('regler_mode_choix_ia', { id, mode, mode_vu: modeVu });
+  return { lireAffectation, affecter, lireNomsLus, retirerNomLu, reglerModeLien };
 }
