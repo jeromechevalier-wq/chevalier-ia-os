@@ -252,7 +252,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     const n = d?.f?.numero;
     if (!n) return null;
     if (/ la facture$/.test(texte)) return `${texte} ${n}`; // « Rejeter la facture » (bouton de la ligne des étapes) : « Rejeter la facture 123 », le texte affiché puis le numéro
-    return /^(Accepter|Rejeter)$/.test(texte) ? `${texte} la facture ${n}` : `${texte}, facture ${n}`;
+    return /^Rejeter$/.test(texte) ? `${texte} la facture ${n}` : `${texte}, facture ${n}`;
   }
   /** Une écriture commence ou finit : la pile (option `surOccupation`) en est prévenue. */
   let accepteEnCours = false;   // AM2 : « Accepter » est le bouton qui travaille (le cadre est redessiné pendant l'écriture : le nouveau bouton doit montrer le rond lui aussi)

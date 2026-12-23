@@ -647,7 +647,7 @@ describe('A1 gestes des Achats par la porte (accepter, refuser, rouvrir, relier,
   test('A80-6 refus iban_faux_ailleurs_non_confirme (041) → 409, code gardé, phrase en français (sans le texte de la base) ; seulement pour accepter_facture', async () => {
     const e = traduireErreurAchats(erreurPg('iban_faux_ailleurs_non_confirme'), 'accepter_facture');
     assert.deepEqual([e.statut, e.code, e.message], [409, 'iban_faux_ailleurs_non_confirme', MESSAGE_IBAN_FAUX_AILLEURS]);
-    assert.equal(MESSAGE_IBAN_FAUX_AILLEURS, 'Cet IBAN a été déclaré faux pour un autre fournisseur : la facture ne peut pas être acceptée.');
+    assert.equal(MESSAGE_IBAN_FAUX_AILLEURS, 'Cet IBAN a été déclaré faux pour un autre fournisseur : la facture ne peut pas compter.');
     assert.doesNotMatch(e.message, /secrète|pg/);
     // Le parcours complet par la porte : la base refuse, la réponse HTTP porte ce code et cette phrase.
     const p = monter({ base: fausseBase((sql) => { if (/"decider_facture"/.test(sql)) throw erreurPg('iban_faux_ailleurs_non_confirme'); return { rows: [] }; }) });
@@ -852,7 +852,7 @@ describe('A1 gestes des Achats par la porte (accepter, refuser, rouvrir, relier,
       ['chantier_termine', 409, MESSAGES_GESTES.chantier_termine[1]],
       ['chantier_suspendu', 409, MESSAGES_GESTES.chantier_suspendu[1]],
       ['chantier_archive', 409, MESSAGES_GESTES.chantier_archive[1]],
-      ['liaison_facture_non_acceptee', 409, 'Seule une facture acceptée change de chantier.'],
+      ['liaison_facture_non_acceptee', 409, 'Seule une facture qui compte change de chantier.'],
       ['facture_introuvable', 404, MESSAGE_INTROUVABLE],
       // A66 (034) : la facture a changé de chantier depuis la lecture de l'appelant.
       ['chantier_a_change', 409, 'Le chantier de cette facture a changé entre-temps : relis la facture avant de la déplacer.'],

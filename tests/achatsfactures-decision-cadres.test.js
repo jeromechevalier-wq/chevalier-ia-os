@@ -19,11 +19,11 @@ const cadres = examiner.slice(examiner.indexOf('function majDecision'), examiner
 describe('cadres de la décision', () => {
   test('M1, M2, M3 : textes exacts du dessin validé', () => {
     expect(BULLE_AUCUN_CHANTIER).toBe('Aucun chantier relié : choisis-en un dans la liste, ou crée-le tout en bas de la liste.')
-    expect(BULLE_AGENCE_MANQUANTE).toBe('Agence non reconnue sur la facture : choisis-la dans la liste, ou crée-la tout en bas de la liste. Obligatoire pour accepter.')
-    expect(AIDE_ACCEPTER_GRISE).toBe('« Accepter » est grisé tant que l’agence n’est pas choisie.')
+    expect(BULLE_AGENCE_MANQUANTE).toBe('Agence non reconnue sur la facture : choisis-la dans la liste, ou crée-la tout en bas de la liste. Obligatoire pour que la facture compte.')
+    expect(AIDE_ACCEPTER_GRISE).toBe('« Enregistrer l’agence » est grisé tant que l’agence n’est pas choisie.')
   })
-  test('la phrase d’aide du chantier est inchangée ; l’ancien libellé « Aucun chantier pour l’instant » (constante morte) n’existe plus', () => {
-    expect(AIDE_SANS_CHANTIER).toBe('Tu peux accepter sans chantier et relier la facture plus tard, depuis cet écran.')
+  test('la phrase d’aide du chantier ; l’ancien libellé « Aucun chantier pour l’instant » (constante morte) n’existe plus', () => {
+    expect(AIDE_SANS_CHANTIER).toBe('Le chantier est facultatif : tu peux relier la facture plus tard, depuis cet écran.')
     expect('LIBELLE_AUCUN_CHANTIER' in modeleDecision).toBe(false)
     expect(/LIBELLE_AUCUN_CHANTIER/.test(examiner + decision)).toBe(false)
   })
@@ -49,9 +49,13 @@ describe('cadres de la décision', () => {
     const feuille = css.slice(css.indexOf('Décision d\'une facture'), css.indexOf('dialogue-formulaire textarea.champ'))
     expect(/orange|--attention|avertiss/i.test(feuille)).toBe(false)
   })
-  test('Refuser n’est plus rouge dans ce cadre (bouton-secondaire), « Accepter » reste le seul bouton jaune', () => {
+  test('Refuser n’est plus rouge dans ce cadre (bouton-secondaire), « Enregistrer l’agence » reste le seul bouton jaune', () => {
     expect(/bouton-danger/.test(cadres)).toBe(false)
     expect((cadres.match(/bouton-principal/g) ?? []).length).toBe(1)
+  })
+  test('23/12/2026 : « Accepter » une facture n’existe plus dans la fiche ; interrupteur allumé, le bouton n’est même pas dessiné', () => {
+    expect(/Accepter|accepter quand même|acceptes-tu|Facture acceptée/.test(cadres.replace(/\/\/.*$/gm, ''))).toBe(false)
+    expect(cadres.indexOf('if (allume())') > 0 && cadres.indexOf('if (allume())') < cadres.indexOf("action: 'accepter'")).toBe(true)
   })
   test('aucun bouton « Créer » à côté des champs : la création passe par la ligne fixe de la liste (libelleCreer + creerToujours)', () => {
     expect(/libelleCreer: 'Créer un chantier'/.test(examiner) && /libelleCreer: 'Créer une agence'/.test(examiner)).toBe(true)

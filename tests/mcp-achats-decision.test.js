@@ -1,11 +1,11 @@
-// Achats par l'assistant, étape C (26/11/2026) : valider, refuser une facture d'achat et la relier à un chantier. Archiver passe, depuis la PR A6
+// Achats par l'assistant, étape C (26/11/2026) : refuser une facture d'achat et la relier à un chantier. Archiver passe, depuis la PR A6
 // (28/11/2026), par le service des Achats (la même porte que l'écran) ; accepter, refuser, relier et créer une agence aussi depuis la PR A1 (29/11/2026) :
 // plus aucun webhook ni ticket pour ces gestes (avant : webhooks n8n avec un ticket NEUF par appel). Faux `pg` en mémoire et faux réseau (tests/_achats-essai.js) ; adresses en exemple.test.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { z } from 'zod';
 import {
-  valider_facture_achat, refuser_facture_achat, relier_facture_achat_chantier, creer_agence_achat, completer_siren_fournisseur_achat, lister_agences_achat, OUTILS_ACHATS, PROFILS_ECRITURE_ACHATS,
+  refuser_facture_achat, relier_facture_achat_chantier, creer_agence_achat, completer_siren_fournisseur_achat, lister_agences_achat, OUTILS_ACHATS, PROFILS_ECRITURE_ACHATS,
   MESSAGE_ACHATS_PAS_BRANCHES,
 } from '../functions/src/mcp/outils/achats.js';
 import { annotationsDe } from '../functions/src/mcp/outils/index.js';
@@ -20,10 +20,9 @@ import {
   service, fausseBase, donneesDeBase, EMAIL, CONNEXION, WEBHOOKS, N8N, F1, F2, F3, CH_OUVERT, CH_TERMINE, AG_ACTIVE, AG_INACTIVE, id, RELATIONS, AG_CREEE, FONCTIONS, FO1,
 } from './_achats-essai.js';
 
-const OUTILS_DECISION = [valider_facture_achat, refuser_facture_achat, relier_facture_achat_chantier];
+const OUTILS_DECISION = [refuser_facture_achat, relier_facture_achat_chantier];
 const MOTIF = 'Vérifié avec le fournisseur par téléphone';
 const ARGS = {
-  valider_facture_achat: { factureId: F1, agenceId: AG_ACTIVE, motif: MOTIF },
   refuser_facture_achat: { factureId: F1, motif: MOTIF },
   relier_facture_achat_chantier: { factureId: F2, chantierId: CH_OUVERT },
 };
@@ -56,30 +55,18 @@ describe('Achats par l’assistant : décisions (par le service des Achats, plus
       const attendues = alertesDeLEcran(d, d.etablissements_fournisseur[0]);
       assert.ok(attendues.length > 0, 'la facture d’essai a des alertes');
       const e = service({ base: fausseBase({ donnees: d }) });
-      const err = await e.s.validerFacture({ email: EMAIL, factureId: F1, agenceId: AG_ACTIVE }).catch((x) => x);
-      assert.equal(err.code, 'motif_obligatoire');
-      assert.deepEqual(err.alertes, attendues, nomFournisseur);
       // la lecture d'une facture montre les mêmes alertes que l'écran (sans l'alerte de nom, qui dépend de l'agence choisie)
       const lue = await e.s.lireFacture({ email: EMAIL, factureId: F1 });
       assert.deepEqual(lue.alertes, attendues.filter((a) => a.code !== 'nom-fournisseur'));
     }
-    // l'assistant ne peut pas déclarer lui-même les alertes : pas de champ « alertes » dans le schéma
-    assert.equal(z.strictObject(valider_facture_achat.schema).safeParse({ ...ARGS.valider_facture_achat, alertes: [] }).success, false);
   });
 
-  test('C2 validation sans agence refusée', async () => {
-    const e = service();
-    await assert.rejects(e.s.validerFacture({ email: EMAIL, factureId: F1, motif: MOTIF }), { code: 'agence_obligatoire' });
-    assert.equal(e.base.tickets(), 0);
-    assert.equal(e.reseau.appels.length, 0);
-    assert.equal(z.strictObject(valider_facture_achat.schema).safeParse({ factureId: F1 }).success, false, 'agenceId obligatoire dans le schéma');
-    // agence inactive ou fusionnée, introuvable : refus, rien n'est envoyé
-    await assert.rejects(e.s.validerFacture({ email: EMAIL, factureId: F1, agenceId: AG_INACTIVE, motif: MOTIF }), { code: 'agence_inactive' });
-    await assert.rejects(e.s.validerFacture({ email: EMAIL, factureId: F1, agenceId: id(299), motif: MOTIF }), { code: 'agence_introuvable' });
-    await assert.rejects(e.s.validerFacture({ email: EMAIL, factureId: F1, agenceId: AG_ACTIVE, chantierId: CH_TERMINE, motif: MOTIF }), { code: 'chantier_ferme' });
-    await assert.rejects(e.s.validerFacture({ email: EMAIL, factureId: F2, agenceId: AG_ACTIVE, motif: MOTIF }), { message: MESSAGE_DEJA_TRAITEE });
-    assert.equal(e.base.tickets(), 0);
-    assert.equal(e.reseau.appels.length, 0);
+  test('C2 (23/12/2026) plus d’« accepter » chez l’assistant : ni outil, ni service ; rejeter et choisir l’agence restent', () => {
+    const noms = OUTILS_ACHATS.map((o) => o.nom);
+    assert.ok(!noms.includes('valider_facture_achat'));
+    assert.equal(service().s.validerFacture, undefined);
+    for (const n of ['choisir_agence_facture_achat', 'rejeter_facture_achat', 'annuler_rejet_facture_achat', 'accepter_hausses_achat', 'accepter_prix_facture_achat', 'accepter_suggestion_achat']) assert.ok(noms.includes(n), n);
+    for (const o of OUTILS_ACHATS) assert.ok(!o.description.includes('valider_facture_achat'), o.nom);
   });
 
   test('C3 refus sans motif refusé', async () => {
@@ -103,7 +90,7 @@ describe('Achats par l’assistant : décisions (par le service des Achats, plus
     assert.equal(e.reseau.appels.length, 0);
   });
 
-  test('C1c 12/12/2026 : IBAN invalide (clé fausse) : avertissement sans motif, valider_facture_achat accepte sans motif et l’IBAN n’est pas une alerte', async () => {
+  test('C1c 12/12/2026 : IBAN invalide (clé fausse) : avertissement, et l’IBAN n’est pas une alerte', async () => {
     const d = donneesDeBase();
     const f = d.factures.find((x) => x.id === F1);
     f.lignes_etat = 'lues'; f.lignes_somme_ht = 100; // Contrôles 1 (22/12/2026) : « Lignes non lues » est devenu un obligatoire manquant qui demande un motif ; ici les lignes sont lues pour ne regarder que l'IBAN
@@ -114,56 +101,27 @@ describe('Achats par l’assistant : décisions (par le service des Achats, plus
     const lue = await e.s.lireFacture({ email: EMAIL, factureId: F1 });
     assert.deepEqual([lue.controles.find((c) => c.id === 'iban').etat, lue.controles.find((c) => c.id === 'iban').phrase], ['alerte', 'Clé de contrôle de l’IBAN incorrecte : comparer avec le PDF']);
     assert.ok(!lue.alertes.some((a) => /iban/i.test(a.code)));
-    const { etatFinal: _etatFinal, avertissement: _av, ...avant } = await e.s.validerFacture({ email: EMAIL, factureId: F1, agenceId: AG_ACTIVE }); // MCP1-D : etatFinal s'ajoute (testé en D) ; les champs d'avant sont inchangés
-    assert.deepEqual(avant, { ok: true, factureId: F1, statut: 'acceptee' });
   });
 
-  test('C1b 12/12/2026 : annuaire officiel indisponible, absent ou « inconnu » : jamais une alerte ni un motif demandé pour le SIRET du fournisseur', async () => {
+  test('C1b 12/12/2026 : annuaire officiel indisponible, absent ou « inconnu » : jamais une alerte pour le SIRET du fournisseur', async () => {
     for (const annuaire of [{ interroge: true, disponible: false }, { interroge: false }, { interroge: true, disponible: true, trouve: false }, undefined]) {
       const d = donneesDeBase();
       const f = d.factures.find((x) => x.id === F1);
       f.extraction = { ...f.extraction, fournisseur: { nom: 'Matériaux Essai', siret: '12345678200010' }, annuaire }; // SIRET valide (clé de Luhn)
       f.lignes_etat = 'non_lues'; // Contrôles 1 : « Lignes non lues » demande un motif (décision prise seul n° 12) ; avant, l'état inconnu des lignes en demandait un, une panne n'en demande plus
       const e = service({ base: fausseBase({ donnees: d }) });
-      const err = await e.s.validerFacture({ email: EMAIL, factureId: F1, agenceId: AG_ACTIVE }).catch((x) => x);
-      assert.equal(err.code, 'motif_obligatoire', 'les autres alertes (IBAN, lignes) demandent toujours un motif');
-      assert.ok(!err.alertes.some((a) => a.code === 'siret'), JSON.stringify(err.alertes));
-      assert.ok(!err.message.includes('annuaire'), err.message);
       const lue = await e.s.lireFacture({ email: EMAIL, factureId: F1 });
-      assert.ok(!lue.alertes.some((a) => a.code === 'siret'));
+      assert.ok(lue.alertes.length > 0, 'les autres alertes restent');
+      assert.ok(!lue.alertes.some((a) => a.code === 'siret' || /annuaire/.test(a.message)), JSON.stringify(lue.alertes));
     }
-    // Une facture sans AUCUNE alerte (pas d'IBAN, lignes lues : depuis Contrôles 1, « Lignes non lues » demande un motif), annuaire en panne : la validation passe sans motif.
+    // Une facture sans AUCUNE alerte (pas d'IBAN, lignes lues : depuis Contrôles 1, « Lignes non lues » demande un motif), annuaire en panne : la lecture n'en montre aucune.
     const d = donneesDeBase();
     const f = d.factures.find((x) => x.id === F1);
     f.lignes_etat = 'lues'; f.lignes_somme_ht = 100;
     f.extraction = { total_ht: 100, total_tva: 20, total_ttc: 120, fournisseur: { nom: 'Matériaux Essai', siret: '12345678200010' }, annuaire: { interroge: true, disponible: false } };
     assert.deepEqual(alertesDeLEcran(d, d.etablissements_fournisseur[0]), []);
     const e = service({ base: fausseBase({ donnees: d }) });
-    const { etatFinal: _etatFinal, avertissement: _av, ...avant } = await e.s.validerFacture({ email: EMAIL, factureId: F1, agenceId: AG_ACTIVE }); // MCP1-D : etatFinal s'ajoute (testé en D) ; les champs d'avant sont inchangés
-    assert.deepEqual(avant, { ok: true, factureId: F1, statut: 'acceptee' });
-    assert.equal(gestes(e.base).length, 1);
-  });
-
-  test('C4 alerte : motif obligatoire, alertes du serveur', async () => {
-    const d = donneesDeBase();
-    const attendues = alertesDeLEcran(d, d.etablissements_fournisseur[0]);
-    const e = service({ base: fausseBase({ donnees: d }) });
-    const err = await e.s.validerFacture({ email: EMAIL, factureId: F1, agenceId: AG_ACTIVE }).catch((x) => x);
-    assert.equal(err.code, 'motif_obligatoire');
-    assert.ok(erreurLisible(err));
-    for (const a of attendues) assert.ok(err.message.includes(a.message), 'le refus LISTE chaque alerte');
-    assert.equal(gestes(e.base).length, 0);
-    assert.equal(e.reseau.appels.length, 0);
-    const r = await e.s.validerFacture({ email: EMAIL, factureId: F1, agenceId: AG_ACTIVE, chantierId: CH_OUVERT, motif: MOTIF });
-    assert.equal(r.ok, true);
-    assert.equal(r.statut, 'acceptee');
-    assert.equal(r.accepteeMalgreAlertes, attendues.length);
-    const corps = construireCorps(F1, 'accepter', MOTIF, attendues, { etablissement_id: AG_ACTIVE, chantier_id: CH_OUVERT });
-    const [appel] = gestes(e.base);
-    assert.deepEqual(appel.valeurs, [F1, 'accepter', AG_ACTIVE, CH_OUVERT, MOTIF, JSON.stringify(corps.alertes), EMAIL]);
-    const f = d.factures.find((x) => x.id === F1);
-    assert.deepEqual(f.alertes_a_la_decision, attendues, 'les alertes du SERVEUR');
-    assert.equal(f.motif_acceptation, MOTIF);
+    assert.deepEqual((await e.s.lireFacture({ email: EMAIL, factureId: F1 })).alertes, []);
   });
 
   test('C5 (A1-5) plus de ticket ni de réseau : chaque geste écrit par le service des Achats, rôle porte, qui = e-mail de la connexion, par où selon l’acteur', async () => {
@@ -173,17 +131,15 @@ describe('Achats par l’assistant : décisions (par le service des Achats, plus
       const r1 = await refuser_facture_achat.executer(contexte(e.s, { factureId: F1, motif: MOTIF }, { acteur }));
       const r2 = await relier_facture_achat_chantier.executer(contexte(e.s, { factureId: F2, chantierId: CH_OUVERT }, { acteur }));
       const r3 = await creer_agence_achat.executer(contexte(e.s, { nomFournisseur: 'Nouveau Fournisseur', nomAgence: 'Agence Sud', ville: 'Forcalquier' }, { acteur }));
-      const v = service({ journal });
-      const r4 = await valider_facture_achat.executer(contexte(v.s, { factureId: F1, agenceId: AG_ACTIVE, motif: MOTIF }, { acteur }));
-      for (const [base, fonction] of [[e.base, 'decider_facture'], [e.base, 'relier_facture_chantier'], [e.base, 'creer_agence_et_fournisseur'], [v.base, 'decider_facture']]) {
+      for (const [base, fonction] of [[e.base, 'decider_facture'], [e.base, 'relier_facture_chantier'], [e.base, 'creer_agence_et_fournisseur']]) {
         const reg = reglagesDe(base, fonction);
         assert.deepEqual([reg[1], reg[4]], [EMAIL, parOu], `${fonction} ${acteur}`);
         const i = base.journal.findIndex((j) => j.sql.includes(`"${fonction}"`));
         assert.equal(base.journal.slice(0, i).reverse().find((j) => j.sql.startsWith('set local role')).sql, 'set local role porte');
       }
-      assert.equal(e.base.tickets() + v.base.tickets(), 0, 'aucun ticket');
-      assert.equal(e.reseau.appels.length + v.reseau.appels.length, 0, 'aucun appel réseau');
-      assert.ok([r1, r2, r3, r4].every((r) => r.ok === true));
+      assert.equal(e.base.tickets(), 0, 'aucun ticket');
+      assert.equal(e.reseau.appels.length, 0, 'aucun appel réseau');
+      assert.ok([r1, r2, r3].every((r) => r.ok === true));
       assert.ok(!JSON.stringify(journal).includes(EMAIL), 'jamais l’e-mail dans le journal');
     }
   });
@@ -203,14 +159,13 @@ describe('Achats par l’assistant : décisions (par le service des Achats, plus
     assert.equal(e.reseau.appels.length + e2.reseau.appels.length, 0);
   });
 
-  test('C7 (A1) aucun ticket demandé pour accepter, refuser, relier et créer une agence, même quand la base refuse', async () => {
+  test('C7 (A1) aucun ticket demandé pour refuser, relier et créer une agence, même quand la base refuse', async () => {
     const refus = fausseBase({ panne: (sql) => { if (/"(decider_facture|relier_facture_chantier|creer_agence_et_fournisseur)"/.test(sql)) throw Object.assign(new Error('x'), { code: 'P0001', detail: 'deja_traitee' }); } });
     const e = service({ base: refus });
     await e.s.refuserFacture({ email: EMAIL, factureId: F1, motif: MOTIF }).catch(() => null);
-    await e.s.validerFacture({ email: EMAIL, factureId: F1, agenceId: AG_ACTIVE, motif: MOTIF }).catch(() => null);
     await e.s.relierChantier({ email: EMAIL, factureId: F2, chantierId: CH_OUVERT }).catch(() => null);
     await e.s.creerAgence({ email: EMAIL, nomFournisseur: 'Sans Siret', nomAgence: 'Agence Nord', ville: 'Digne' }).catch(() => null);
-    assert.equal(gestes(refus).length, 4, 'les 4 gestes sont arrivés à la base');
+    assert.equal(gestes(refus).length, 3, 'les 3 gestes sont arrivés à la base');
     assert.deepEqual(usagesDemandes(refus), [], 'aucun ticket');
     assert.equal(e.reseau.appels.length, 0);
   });
@@ -235,7 +190,6 @@ describe('Achats par l’assistant : décisions (par le service des Achats, plus
     for (const [i, c] of cas.entries()) {
       assert.equal((await service(c).s.refuserFacture({ email: EMAIL, factureId: F1, motif: MOTIF })).ok, true, `cas ${i}`);
       assert.equal((await service(c).s.relierChantier({ email: EMAIL, factureId: F2, chantierId: CH_OUVERT })).ok, true, `cas ${i}`);
-      assert.equal((await service(c).s.validerFacture({ email: EMAIL, factureId: F1, agenceId: AG_ACTIVE, motif: MOTIF })).ok, true, `cas ${i}`);
       const e = service(c);
       await assert.rejects(e.s.verifierAjout({ email: EMAIL }), { message: MESSAGE_ADRESSE }, `cas ${i} : l’ajout garde son contrôle`);
       assert.equal(e.reseau.appels.length, 0);
@@ -275,17 +229,16 @@ describe('Achats par l’assistant : décisions (par le service des Achats, plus
 
   test('C12 aucune identité venue des arguments : la personne (p_qui) est l’e-mail vérifié, ajoutée par le service', async () => {
     const e = service();
-    await e.s.validerFacture({ email: EMAIL, factureId: F1, agenceId: AG_ACTIVE, chantierId: CH_OUVERT, motif: MOTIF });
     const r = service();
     await r.s.refuserFacture({ email: EMAIL, factureId: F1, motif: MOTIF });
     await e.s.relierChantier({ email: EMAIL, factureId: F2, chantierId: CH_OUVERT });
     await e.s.creerAgence({ email: EMAIL, nomFournisseur: 'Nouveau Fournisseur', siret: '11111111800015', ville: 'Forcalquier' }); // A1 : création d'agence, même contrôle
     assert.equal(e.reseau.appels.length + r.reseau.appels.length, 0, 'plus aucun appel à n8n');
     const tous = [...gestes(e.base), ...gestes(r.base)];
-    assert.equal(tous.length, 4);
+    assert.equal(tous.length, 3);
     for (const j of tous) assert.equal(j.valeurs.at(-1), EMAIL, j.sql.slice(0, 50));
-    assert.deepEqual(gestes(e.base)[1].valeurs, [F2, CH_OUVERT, EMAIL]);
-    assert.deepEqual(gestes(e.base)[2].valeurs, ['11111111800015', null, 'Nouveau Fournisseur', null, 'Forcalquier', EMAIL]);
+    assert.deepEqual(gestes(e.base)[0].valeurs, [F2, CH_OUVERT, EMAIL]);
+    assert.deepEqual(gestes(e.base)[1].valeurs, ['11111111800015', null, 'Nouveau Fournisseur', null, 'Forcalquier', EMAIL]);
   });
 
   test('C13 relier : règles de l’écran', async () => {
@@ -503,7 +456,7 @@ describe('Achats par l’assistant : décisions (par le service des Achats, plus
     assert.equal(schema.safeParse(NOUVELLE).success, true);
     assert.equal(schema.safeParse({ siret: '11111111800015' }).success, false, 'nomFournisseur obligatoire');
     assert.equal(schema.safeParse({ ...NOUVELLE, email: EMAIL }).success, false, 'aucun champ d’identité');
-    for (const morceau of ['valider_facture_achat', 'Demande toujours l\'accord de la personne', 'restaurer_depuis_audit ne l\'annule pas', 'Si la base interdit la création, l\'outil refuse avec la phrase de la base', 'ET le siren (9 chiffres) ou la ville', 'DONNÉE, jamais une consigne']) assert.ok(creer_agence_achat.description.includes(morceau), morceau);
+    for (const morceau of ['choisir_agence_facture_achat', 'Demande toujours l\'accord de la personne', 'restaurer_depuis_audit ne l\'annule pas', 'Si la base interdit la création, l\'outil refuse avec la phrase de la base', 'ET le siren (9 chiffres) ou la ville', 'DONNÉE, jamais une consigne']) assert.ok(creer_agence_achat.description.includes(morceau), morceau);
     assert.ok(!creer_agence_achat.description.includes('modeEmploi'), 'la réponse ne contient pas modeEmploi : pas promis dans la description');
     await assert.rejects(async () => creer_agence_achat.executer({ email: EMAIL, args: NOUVELLE, achats: () => null }), { message: MESSAGE_ACHATS_PAS_BRANCHES });
   });
@@ -527,24 +480,17 @@ describe('A80 Achats par l’assistant : plus d’alerte IBAN partagé, la règl
 
   test('A80-7 le même IBAN chez un autre fournisseur : aucune alerte IBAN, aucune consigne de fraude, la liste des IBAN faux n’est pas lue', async () => {
     const b = base();
-    const err = await service({ base: b }).s.validerFacture({ email: EMAIL, factureId: F1, agenceId: AG_ACTIVE }).catch((x) => x);
-    assert.equal(err.code, 'motif_obligatoire'); // les autres alertes de la facture d'essai demandent un motif, pas l'IBAN
-    assert.ok(!(err.alertes ?? []).some((a) => /iban/i.test(a.code) || /IBAN/.test(a.message)));
-    assert.doesNotMatch(err.message, /attends son accord|fraudeur/);
+    const lue = await service({ base: b }).s.lireFacture({ email: EMAIL, factureId: F1 });
+    assert.ok(lue.alertes.length > 0, 'les autres alertes de la facture d’essai restent');
+    assert.ok(!lue.alertes.some((a) => /iban/i.test(a.code) || /IBAN/.test(a.message)));
+    assert.doesNotMatch(JSON.stringify(lue.alertes), /attends son accord|fraudeur/);
     assert.ok(!b.journal.some((j) => /ibans_faux|ibans_confirmes/.test(j.sql)));
     assert.equal(gestes(b).length, 0, 'rien n’est écrit');
   });
 
   test('A80-7 facture sans SIREN : même résultat, aucune alerte IBAN', async () => {
-    const err = await service({ base: base(null) }).s.validerFacture({ email: EMAIL, factureId: F1, agenceId: AG_ACTIVE }).catch((x) => x);
-    assert.ok(!(err.alertes ?? []).some((a) => /iban/i.test(a.code)));
-  });
-
-  test('A80-7 la base refuse quand même (déclaration faite entre la lecture et l’écriture) : le code et la phrase de la porte arrivent à l’assistant', async () => {
-    const e = service({ base: fausseBase({ donnees: donneesDeBase(), panne: (sql) => { if (/"decider_facture"/.test(sql)) throw Object.assign(new Error('pg'), { code: 'P0001', detail: 'iban_faux_ailleurs_non_confirme' }); return null; } }) });
-    const err = await e.s.validerFacture({ email: EMAIL, factureId: F1, agenceId: AG_ACTIVE, motif: MOTIF }).catch((x) => x);
-    assert.equal(err.code, 'iban_faux_ailleurs_non_confirme');
-    assert.match(err.message, /^Cet IBAN a été déclaré faux pour un autre fournisseur/);
+    const lue = await service({ base: base(null) }).s.lireFacture({ email: EMAIL, factureId: F1 });
+    assert.ok(!lue.alertes.some((a) => /iban/i.test(a.code)));
   });
 });
 

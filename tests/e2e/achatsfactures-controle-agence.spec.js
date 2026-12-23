@@ -29,9 +29,9 @@ test('AG-1 AG-2 sans agence : point orange avec sa phrase et sa bulle, « 1 à v
   await expect(ligneAgence(page)).toHaveAttribute('data-etat', 'alerte');
   await expect(ligneAgence(page).locator('.controle-phrase')).toContainText(PHRASE);
   await expect(ligneAgence(page).locator('.bulle-info')).toHaveText(BULLE);
-  // « Ta décision » : ni « Accepter malgré les alertes », ni motif (il ne débloquerait rien) ; « Accepter » est grisé et la phrase dit de choisir l'agence.
+  // « Ta décision » : ni « Enregistrer l'agence malgré les alertes », ni motif (il ne débloquerait rien) ; « Enregistrer l'agence » est grisé et la phrase dit de choisir l'agence.
   const decision = page.locator('[data-bloc="decision"]');
-  await expect(decision.locator('[data-action="accepter"]')).toHaveText(/^\s*Accepter\s*$/);
+  await expect(decision.locator('[data-action="accepter"]')).toHaveText(/^\s*Enregistrer l’agence\s*$/);
   await expect(decision.locator('[data-action="accepter"]')).toBeDisabled();
   await expect(decision.locator('[data-role="aide-accepter"]')).toBeVisible();
   await expect(decision.locator('[data-role="alertes-decision"], [data-champ="motif-acceptation"]')).toHaveCount(0);

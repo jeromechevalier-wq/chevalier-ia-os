@@ -194,7 +194,7 @@ test('P2.14 donnée manquante M1 à M5 : « – » et ⓘ avec le texte exact ; 
   await expect(manque(1)).toHaveText('–', { useInnerText: true });
   expect(await infos(a3.locator('td:nth-child(1)'))).toEqual(['Fournisseur non reconnu sur cette facture : ouvre-la pour le choisir.']);
   expect(await infos(a3.locator('td:nth-child(2)'))).toEqual(['Numéro non lu sur le document : ouvre la facture pour le vérifier.']);
-  expect(await infos(a3.locator('td:nth-child(4)'))).toEqual(['Pas encore de chantier : il se choisit au moment d’accepter la facture.']);
+  expect(await infos(a3.locator('td:nth-child(4)'))).toEqual(['Pas encore de chantier : il se choisit sur la fiche de la facture.']);
   expect(await infos(a3.locator('td[data-role="decision"]'))).toEqual(['Pas encore décidée : la facture est à valider.']);
   const controles = a3.locator('td[data-role="controles"]');
   await expect(controles.locator('.pastille-controles')).toHaveAttribute('data-niveau', 'neutre');
