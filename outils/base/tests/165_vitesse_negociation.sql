@@ -4,6 +4,8 @@
 -- VN-3 : la quantité est calculée une seule fois, et jamais quand personne ne la demande ; VN-4 : droits et espaces ; VN-5 : rejeu, retour arrière, refus ; VN-6 : le texte de
 -- negociation_achats_article n'est pas touché, seulement son réglage.
 \ir aides.inc
+-- 173 (prix de référence = prix négocié, sinon prix au 1er janvier) change la règle que ce fichier prouve : 173-revenir d'abord, comme 131 dans le test 45. La règle neuve est prouvée par le test 173.
+\ir ../scripts/173-revenir.sql
 \ir 165_banc.inc
 set lock_timeout = '20s';
 set statement_timeout = '300s';

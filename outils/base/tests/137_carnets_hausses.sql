@@ -887,8 +887,8 @@ begin
     end loop;
   end loop;
   perform pg_temp.egal((select count(*)::int from pg_proc p where p.pronamespace = 'public'::regnamespace
-                         and (p.proname like 'carnets\_%' or p.proname in ('refaire_carnets_article', 'regler_reference_negociation', 'negociations_references_garde'))), 30,
-                       'CH-26 : les 28 fonctions de 137 sont là, et les deux de 162');
+                         and (p.proname like 'carnets\_%' or p.proname in ('refaire_carnets_article', 'regler_reference_negociation', 'negociations_references_garde'))), 31,
+                       'CH-26 : les 28 fonctions de 137 sont là, les deux de 162 et celle de 173');
   perform pg_temp.egal(has_function_privilege('porte', 'public.regler_reference_negociation(uuid, uuid, date, numeric, text, text, uuid)', 'execute'), true, 'CH-26 : la porte règle une négociation');
   perform pg_temp.egal(has_function_privilege('porte', 'public.carnets_refaire_tout()', 'execute'), false, 'CH-26 : la porte ne refait pas tout');
   perform pg_temp.egal(has_function_privilege('porte', 'public.carnets_reprendre(integer, integer)', 'execute'), false, 'CH-26 : la porte ne lance pas la reprise');
@@ -1029,6 +1029,7 @@ select pg_temp.entrer('espace-a', 'migration');
 create temp table avant31 as select pg_temp.rangees() as r;
 begin;
 set local lock_timeout = '5s';
+\ir ../scripts/173-revenir.sql   -- 173 redéfinit une fonction de 137 : son retour arrière d'abord
 \ir ../scripts/162-revenir.sql   -- 162 s'appuie sur 137 : son retour arrière d'abord
 \ir ../scripts/137-revenir.sql
 commit;

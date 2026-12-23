@@ -5,6 +5,8 @@
 -- comptage ; PS-8 : autre espace, droits, rejeu, retour arrière, base sans 163, rien d'écrit.
 -- Les aides sont celles du test 163 (mêmes chemins que l'écran). « Sans carnet » = une négociation jamais réglée, comme celles d'avant 137.
 \ir aides.inc
+-- 173 (prix de référence = prix négocié, sinon prix au 1er janvier) change la règle que ce fichier prouve : 173-revenir d'abord, comme 131 dans le test 45. La règle neuve est prouvée par le test 173.
+\ir ../scripts/173-revenir.sql
 \set comptage169 oui
 set lock_timeout = '20s';
 set statement_timeout = '300s';
