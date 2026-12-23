@@ -39,9 +39,10 @@ async function versLaListe(page) {
 }
 const attendreFacture = (page) => expect(page.locator('[data-action="rejeter"]')).toBeVisible();
 /**
- * Tests 7 (contenu en retard) : chaque lecture factice dure 2 s et, depuis PERF1 · P4, au plus 3 lectures partent en même temps (LECTURES_SIMULTANEES_MAX,
- * `js/os/supabase.js`). La fiche facture fait 16 lectures puis un lien de PDF : 16 / 3 places = 6 tours × 2 s = 12 s, + 2 s pour le PDF = 14 s ; marge comprise : 20 s.
- * Ces tests vérifient le RETOUR À LA HAUTEUR à l'arrivée du contenu, pas la vitesse (les 10 s par défaut étaient un artefact des lectures factices de 2 s).
+ * Tests 7 (contenu en retard) : chaque lecture factice dure 1 s et, depuis PERF1 · P4, au plus 3 lectures partent en même temps (LECTURES_SIMULTANEES_MAX,
+ * `js/os/supabase.js`) : le contenu arrive donc une dizaine de secondes après, sous les 20 s où l'appli cesse d'attendre (DELAI_MAX, `js/os/hauteur-retenue.js`).
+ * (2 s par lecture jusqu'au 23/12/2026 : avec les lectures ajoutées par 157, 177 et 178, la fausse attente dépassait ces 20 s.)
+ * Ces tests vérifient le RETOUR À LA HAUTEUR à l'arrivée du contenu, pas la vitesse.
  */
 const ATTENTE_CONTENU_EN_RETARD = 20000;
 const attendreFactureEnRetard = (page) => expect(page.locator('[data-action="rejeter"]')).toBeVisible({ timeout: ATTENTE_CONTENU_EN_RETARD });
@@ -200,14 +201,14 @@ test('6 entre deux sous-onglets : le clic comme le retour arrière rendent la ha
   expect(await y(page)).toBe(0);
 });
 
-test('7 contenu en retard de 2 s : la hauteur est rendue à son arrivée', async ({ page }) => {
+test('7 contenu en retard : la hauteur est rendue à son arrivée', async ({ page }) => {
   await demarrer(page);
   await deuxOnglets(page);
   await defiler(page, 180);
   await choisir(onglets(page).nth(1));
   await attendreFacture(page);
   // PERF1 · P5 : la facture a1, déjà vue, se réafficherait tout de suite (instantané) : il est oublié pour garder le cas « contenu en retard ».
-  await page.evaluate(async () => { (await import('/js/modules/achatsfactures/memoire.js')).memoireFactures.vider(); window.__retard = 2000; });
+  await page.evaluate(async () => { (await import('/js/modules/achatsfactures/memoire.js')).memoireFactures.vider(); window.__retard = 1000; });
   await retourArriere(page, onglets(page).first());
   await page.waitForTimeout(500);
   expect(await y(page)).toBeLessThan(100); // pas encore arrivé
@@ -223,7 +224,7 @@ test('7 (suite) un coup de molette pendant l’attente : la page ne bouge plus e
   await choisir(onglets(page).nth(1));
   await attendreFacture(page);
   // PERF1 · P5 : la facture a1, déjà vue, se réafficherait tout de suite (instantané) : il est oublié pour garder le cas « contenu en retard ».
-  await page.evaluate(async () => { (await import('/js/modules/achatsfactures/memoire.js')).memoireFactures.vider(); window.__retard = 2000; });
+  await page.evaluate(async () => { (await import('/js/modules/achatsfactures/memoire.js')).memoireFactures.vider(); window.__retard = 1000; });
   await retourArriere(page, onglets(page).first());
   await page.waitForTimeout(500);
   await page.mouse.move(700, 300);
@@ -385,7 +386,7 @@ test('7 (suite) une touche de modification ou un raccourci pendant l’attente n
   await choisir(onglets(page).nth(1));
   await attendreFacture(page);
   // PERF1 · P5 : la facture a1, déjà vue, se réafficherait tout de suite (instantané) : il est oublié pour garder le cas « contenu en retard ».
-  await page.evaluate(async () => { (await import('/js/modules/achatsfactures/memoire.js')).memoireFactures.vider(); window.__retard = 2000; });
+  await page.evaluate(async () => { (await import('/js/modules/achatsfactures/memoire.js')).memoireFactures.vider(); window.__retard = 1000; });
   await retourArriere(page, onglets(page).first());
   await page.waitForTimeout(300);
   await page.keyboard.press('Shift');
