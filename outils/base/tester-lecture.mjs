@@ -972,6 +972,44 @@ try {
       assert.deepEqual([b2.resultat, b2.ecrit, b2.lignes_gardees], ['lignes_remplacees', true, [{ position: 2, raison: 'correction' }]], JSON.stringify(b2));
       assert.equal(lignes(g), '1/2/25/50 2/7/50');
 
+      // Le libellé relu est différent (sans la mention d'éco-contribution, par exemple) mais la référence est la même : la base rend le même article, le travail de la personne ne perd rien.
+      const travailler = (ref) => admin(`${personne} set role porte; update public.articles_fournisseur set nature_choisie = 'article' where fournisseur_id = '${frn}' and reference = '${ref}'; select 1`);
+      const articles = (f) => admin(`select string_agg(ar.reference, ' ' order by l.position) from public.lignes_facture_lues l join public.lignes_facture_articles a on a.ligne_id = l.id and a.archive_le is null join public.articles_fournisseur ar on ar.id = a.article_fournisseur_id where l.facture_id = '${f}' and l.archive_le is null`);
+      const nouveau = (n, ref) => L(n, { designation: `LIBELLE CHANGE ${n}`, reference: ref });
+      const r1 = scan('700000006', ['REF-61', 'REF-62']); relier(r1); travailler('REF-61');
+      const nbArticles = nb('select count(*) from public.articles_fournisseur');
+      const lu6 = lu('700000006', [nouveau(1, 'REF-61'), nouveau(2, 'REF-62')]);
+      const e6 = await relire(r1, 'essai', [lu6, lu6]);
+      assert.deepEqual([e6.resultat, e6.raisons, e6.liens_articles], ['lignes_remplacees', [], { avant: 2, reportes: 0 }], JSON.stringify(e6));
+      const b6 = await relire(r1, 'pour_de_bon', null, e6);
+      assert.deepEqual([b6.ecrit, articles(r1), nb('select count(*) from public.articles_fournisseur')], [true, 'REF-61 REF-62', nbArticles], JSON.stringify(b6));
+      // L'article travaillé avait deux lignes, la relecture n'en donne plus qu'une : gardée.
+      const r2 = scan('700000007', ['REF-71', 'REF-71']); relier(r2); travailler('REF-71');
+      const lu7 = lu('700000007', [nouveau(1, 'REF-71'), nouveau(2, 'REF-72')]);
+      assert.deepEqual((await relire(r2, 'essai', [lu7, lu7])).raisons, ['article_travaille']);
+      // Relecture Fable du 23/12 : les trois cas où la base ne referait pas le lien ne sont jamais dits « retrouvés » (la vraie requête, sous la voie de la routine).
+      const r3 = scan('700000008', ['REF-81', 'REF-82']); relier(r3); travailler('REF-81');
+      const retrouves = async (libelle = 'LIBELLE CHANGE 1') => (await acces.dansTransaction(config, routine, true, async (cx) => (await cx.interroger(rf.SQL_LIENS_RELUS,
+        [r3, JSON.stringify([{ reference_fournisseur: 'REF-81', designation: libelle, unite: 'U' }, { reference_fournisseur: 'REF-82', designation: 'LIBELLE CHANGE 2', unite: 'U' }]), []])).rows)).map((x) => x.retrouve === true).sort();
+      const identite = (sql) => admin(`${personne} update public.factures_identite set ${sql} where id = '${r3}'; select 1`);
+      const statut3 = () => admin(`select set_config('app.espace_id', 'esp-j', false); select public.statut_de_facture('${r3}')`);
+      assert.deepEqual([statut3(), await retrouves()], ['a_valider', [true, true]]);
+      assert.deepEqual([await retrouves(''), await retrouves(null), await retrouves(' - ')], [[false, true], [false, true], [false, true]], '(a) libellé vide');
+      // (c) facture à traiter : le SIREN de la facture ne désigne aucun fournisseur, ou un autre que celui de l'article (plusieurs : impossible, la base n'a qu'un fournisseur par SIREN dans un espace).
+      identite("fournisseur_siren = '111111118'");
+      assert.deepEqual(await retrouves(), [false, false], '(c) aucun fournisseur');
+      admin(`${personne} insert into public.fournisseurs (nom, siren) values ('Fournisseur Voisin', '111111118') returning id`);
+      assert.deepEqual(await retrouves(), [false, false], '(c) un autre fournisseur');
+      identite(`fournisseur_siren = '${SIREN}'`);
+      assert.deepEqual(await retrouves(), [true, true]);
+      // (b) facture acceptée : le fournisseur rangé sur la facture compte seul, jamais son SIREN.
+      admin(`${personne} do $$ declare a record; begin select * into a from public.creer_agence_et_fournisseur('${SIREN}00011', null, 'Fournisseur Exemple', 'Agence Exemple', 'Ville Exemple', 'lea@exemple.test') x;
+        perform public.decider_facture('${r3}', 'accepter', a.agence_id, null, null, null, 'lea@exemple.test'); end $$; select 1`);
+      assert.deepEqual([statut3(), await retrouves()], ['acceptee', [true, true]]);
+      // L'identité d'une facture décidée est figée : cet état ancien ne se fabrique que sur la base jetable, sans ses gardes.
+      admin(`${personne} set session_replication_role = replica; update public.factures_identite set fournisseur_id = null where id = '${r3}'; select 1`);
+      assert.deepEqual(await retrouves(), [false, false], '(b) acceptée, fournisseur connu par son SIREN seulement');
+
       // Un article dont une personne a choisi la nature, et dont la référence n'est plus relue : gardée, rien d'écrit que la fiche d'enquête.
       const h = scan('700000003', ['REF-1', 'REF-PERSONNE']); relier(h);
       admin(`${personne} set role porte; update public.articles_fournisseur set nature_choisie = 'article' where fournisseur_id = '${frn}' and reference = 'REF-PERSONNE'; select 1`);
