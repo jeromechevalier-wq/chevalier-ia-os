@@ -24,6 +24,8 @@ import { groupeContient, groupeIntervalle, amenerGroupe, entonnoirColonne } from
 import { lien, naviguer, remplacerAdresse, routePrecedente, segments } from '../../os/router.js';
 import { requeteDeEtat } from './adresse-etat.js';
 import { verifierAcces, clientBase } from '../../os/acces-base.js';
+import { GENRE_ENTREPRISE } from '../achatscommun/favoris.js';
+import { chargerFavoris, estFavori, etoileFavori, garderFavoris, groupeMesFavoris, libellePastille, ligneFavori, marqueFavori, nomsFavoris, optionsFavoris, surFavoris } from '../achatscommun/favoris-partages.js';
 import { memoireFournisseurs } from './memoire.js';
 
 /** PERF1 · P1 : le texte du rond pendant la lecture des listes (la vérification de l'accès garde le sien). */
@@ -47,7 +49,7 @@ import { creerFicheFournisseur } from '../achatscommun/fiche-fournisseur.js';
 import { creerCadreNegociation } from '../achatscommun/negociation-fournisseur-vue.js';
 import { fournisseursDuVolet, initiales } from '../achatscommun/fiche-fournisseur-logique.js';
 import {
-  CRITERES_FOURNISSEURS_VIDES, CRITERES_TRI_FOURNISSEURS, colonneFiltreeFournisseur, criteresFournisseursActifs, triApresClicColonneFournisseur, valeursFournisseurs, filtrerFournisseurs, fournisseursDepuis, ibanLisible,
+  CRITERES_FOURNISSEURS_VIDES, CRITERES_TRI_FOURNISSEURS, colonneFiltreeFournisseur, criteresFournisseursActifs, triApresClicColonneFournisseur, valeursFournisseurs, nomFiltreFournisseur, filtrerFournisseurs, fournisseursDepuis, ibanLisible,
   lignesIban, lireTriFournisseurs, nombreFiltresFournisseurs, pastillesFournisseurs, retirerCritereFournisseur, texteAutres, texteCompteur, trierFournisseurs, dateFr, jourSaisi, dateJourFichier,
   totauxPeriode, celluleTotal, valeurTotal, textePeriodeTotal, bulleNonComptees, TEXTE_12_MOIS, TEXTE_INFO_TOTAL, BULLE_TOTAL_NON_LU, BULLE_TOTAL_NON_CALCULABLE, BULLE_TOTAL_TROP, BULLE_TOTAL_BORNES, TEXTE_BORNES_TOTAL, TEXTE_TOTAL_EN_LECTURE, TEXTE_TOTAL_PANNE, periodeInversee,
   ROUTE_NEGOCIATIONS, lireAdresseFournisseurs,
@@ -166,14 +168,14 @@ const COLONNES_DEPART = [
  * avec « Rechercher ») ; IBAN : contient ; État : valeurs (le filtre d'avant, inchangé) ; Factures : nombre de … à …. La recherche garde son propre champ.
  * `groupe` : colonne sur laquelle ouvrir la fenêtre (clic sur l'entonnoir de son en-tête). Renvoie les nouveaux critères, ou null si on ferme sans choisir.
  */
-async function fenetreFiltres(criteres, { groupe = null, fournisseurs = [] } = {}) {
+async function fenetreFiltres(criteres, { groupe = null, fournisseurs = [], estFavori: favoriDuNom = () => false } = {}) {
   let brouillon = { ...CRITERES_FOURNISSEURS_VIDES, ...criteres, fournisseurs: [...(criteres.fournisseurs ?? [])], statuts: [...(criteres.statuts ?? [])] };
   const cocher = (cle, v, oui) => { brouillon = { ...brouillon, [cle]: oui ? [...brouillon[cle], v] : brouillon[cle].filter((x) => x !== v) }; };
   const caseValeur = (cle, v, libelle) => h('label', { class: 'case' },
     h('input', { type: 'checkbox', checked: brouillon[cle].includes(v), dataset: { cle, valeur: v }, onchange: (ev) => cocher(cle, v, ev.target.checked) }), libelle);
   const corpsFournisseurs = fournisseurs.length === 0 ? h('span', { class: 'aide' }, 'Aucun pour l’instant.')
-    : !enListeDeroulante(fournisseurs.length) ? h('div', { class: 'cases' }, fournisseurs.map((v) => caseValeur('fournisseurs', v, v)))
-      : listeACases({ libelle: 'Fournisseur', options: fournisseurs.map((v) => ({ valeur: v, libelle: v })), choisis: brouillon.fournisseurs,
+    : !enListeDeroulante(fournisseurs.length) ? h('div', { class: 'cases' }, optionsFavoris(fournisseurs, favoriDuNom).filter((o) => !o.separateur).map((o) => caseValeur('fournisseurs', o.valeur, [o.libelle, o.favori ? marqueFavori() : null])))
+      : listeACases({ libelle: 'Fournisseur', options: optionsFavoris(fournisseurs, favoriDuNom), ligne: ligneFavori, choisis: brouillon.fournisseurs,
         surChange: (valeurs) => { brouillon = { ...brouillon, fournisseurs: [...valeurs] }; } }).element;
   // Factures : un nombre (le groupe commun « de … à … » écrit « € » : on retire l'unité).
   const factures = groupeIntervalle({ type: 'montant', cle: 'factures', libelle: 'Factures', de: brouillon.facturesDe, a: brouillon.facturesA, cles: { de: 'facturesDe', a: 'facturesA' },
@@ -207,6 +209,7 @@ async function fenetreFiltres(criteres, { groupe = null, fournisseurs = [] } = {
   const recent = groupeIntervalle({ type: 'montant', cle: 'recent', libelle: TEXTES_COUT_RECENT.libelle, de: brouillon.recentDe, a: brouillon.recentA, cles: { de: 'recentDe', a: 'recentA' },
     surChange: ({ de, a }) => { brouillon = { ...brouillon, recentDe: de, recentA: a }; } });
   const corps = h('div', { class: 'pile filtres-corps' },
+    groupeMesFavoris(brouillon.favoris, (v) => { brouillon = { ...brouillon, favoris: v }; }),
     h('fieldset', { class: 'bloc-champ groupe-cases', dataset: { groupe: 'fournisseur', type: 'valeurs' } }, h('legend', { class: 'etiquette' }, 'Fournisseur'), corpsFournisseurs),
     groupeContient({ cle: 'iban', libelle: 'IBAN', valeur: brouillon.iban, surChange: (v) => { brouillon = { ...brouillon, iban: v }; } }),
     factures, total, cout, recent,
@@ -394,7 +397,7 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestesCreation
   // Kanban : UNE carte par fournisseur, dans la colonne de son étape la plus avancée ; si cette colonne est décochée dans « Statut », la carte n'est pas montrée.
   const dansUneColonneCochee = (f) => { const c = ligneNegociation(f)?.colonne; return Boolean(c) && (!criteres.statuts.length || criteres.statuts.includes(c)); };
   const trier = () => {
-    const lignes = trierFournisseurs(filtrerFournisseurs(toutes, criteres, (f) => valeurCoutDe(f), ligneNegociation, lectureNegociations(), articlesDe, valeurRecentDe), tri, valeurCoutDe, valeurTotalDe, valeurNegociationDe, valeurNouvellesDe, valeurAvoirDe, valeurPrioriteDe, valeurRecentDe);
+    const lignes = trierFournisseurs(filtrerFournisseurs(garderFavoris(toutes, criteres, (f) => estFavori(GENRE_ENTREPRISE, f.siren)), criteres, (f) => valeurCoutDe(f), ligneNegociation, lectureNegociations(), articlesDe, valeurRecentDe), tri, valeurCoutDe, valeurTotalDe, valeurNegociationDe, valeurNouvellesDe, valeurAvoirDe, valeurPrioriteDe, valeurRecentDe);
     return enKanban() && affichees() instanceof Map ? lignes.filter(dansUneColonneCochee) : lignes;
   };
   const coutDe = (f, annee = ANNEE_COUT_DEFAUT) => coutFournisseur(couts, f.fournisseurId, annee);
@@ -638,6 +641,7 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestesCreation
     if (!vivant) return;
     if (etat !== 'connecte') { memoire?.oublier(cleMemoire()); zone = null; montrerAcces(etat); return; }
     prefs.charger();
+    void chargerFavoris();
     await charger(enArrierePlan, enArrierePlan);
   }
 
@@ -683,7 +687,7 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestesCreation
     const coches = criteres.statuts.length;
     remplir(boutonFiltres, icone('funnel', { taille: 16 }), 'Filtres', enKanban() && coches ? ` · ${coches} statut${coches > 1 ? 's' : ''}` : null, n ? h('span', { class: 'compteur-filtres' }, String(n)) : null);
     remplir(zonePastilles,
-      pastillesFournisseurs(ajoutes).map((p) => h('span', { class: 'pastille-filtre' }, p.libelle,
+      pastillesFournisseurs(ajoutes).map((p) => h('span', { class: 'pastille-filtre' }, libellePastille(p),
         h('button', { type: 'button', class: 'pastille-retrait', 'aria-label': `Retirer le filtre : ${p.libelle}`, onclick: () => { criteres = retirerCritereFournisseur(criteres, p); dessinerZone(); } }, icone('x', { taille: 12 })))),
       n > 1 || statutsReduits() ? h('button', { type: 'button', class: 'bouton bouton-discret bouton-petit', onclick: () => { criteres = criteresDeLaVue(criteres.recherche); dessinerZone(); } }, 'Tout effacer') : null);
   }
@@ -789,7 +793,7 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestesCreation
       fournisseur: () => h('td', { dataset: { libelle: 'Fournisseur' } }, h('button', {
         type: 'button', class: 'cellule-nom lien-fiche', dataset: { action: 'ouvrir-fiche', fournisseur: f.fournisseurId }, title: 'Ouvrir la fiche',
         'aria-label': `Ouvrir la fiche de ${f.nom ?? 'ce fournisseur'}`, onclick: () => { if (f.fournisseurId) aller(f.fournisseurId); },
-      }, h('span', { title: libelleAvecSurvol(f.nomCourt, f.nom ?? '').titre || null }, f.nomCourt || (f.nom ?? '—'))), estEssai(essais, { siren: f.siren }) ? [' ', etiquetteTest()] : null, h('span', { class: 'aide', dataset: { role: 'siren' } }, ' · SIREN ', f.siren ?? valeurManquante(BULLES_LISTE_FOURNISSEURS.siren, 'SIREN')),
+      }, h('span', { title: libelleAvecSurvol(f.nomCourt, f.nom ?? '').titre || null }, f.nomCourt || (f.nom ?? '—'))), etoileFavori(GENRE_ENTREPRISE, f.siren, f.nom ?? 'ce fournisseur'), estEssai(essais, { siren: f.siren }) ? [' ', etiquetteTest()] : null, h('span', { class: 'aide', dataset: { role: 'siren' } }, ' · SIREN ', f.siren ?? valeurManquante(BULLES_LISTE_FOURNISSEURS.siren, 'SIREN')),
         trouve ? h('span', { class: 'aide article-trouve', dataset: { role: 'article-trouve' } }, `article : ${trouve}`) : null),
       iban: () => h('td', { class: 'col-iban', dataset: { libelle: 'IBAN' } }, f.montre
         ? [h('span', { class: 'iban-complet', dataset: { role: 'iban-montre' } }, ibanLisible(f.montre.iban)), autres]
@@ -955,7 +959,8 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestesCreation
     dessinerZone();
   }
   async function ouvrirFiltres(groupe) {
-    const c = await fenetreFiltres(criteres, { groupe: typeof groupe === 'string' ? groupe : null, fournisseurs: valeursFournisseurs(toutes) });
+    const c = await fenetreFiltres(criteres, { groupe: typeof groupe === 'string' ? groupe : null, fournisseurs: valeursFournisseurs(toutes),
+      estFavori: nomsFavoris(GENRE_ENTREPRISE, toutes.map((f) => ({ nom: nomFiltreFournisseur(f), cle: f.siren }))) });
     if (!c || !vivant) return;
     criteres = c.effacer ? criteresDeLaVue(c.recherche) : c; // « Tout effacer » de la fenêtre : les statuts de la vue restent cochés
     dessinerZone();
@@ -1168,7 +1173,8 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestesCreation
       void demarrer(false, true);
     });
   } else demarrer(false);
-  const arreter = () => { vivant = false; if (minuterieAdresse !== null) { clearTimeout(minuterieAdresse); minuterieAdresse = null; } prefs.arreter(); document.removeEventListener('click', surMenu); conteneur.removeEventListener('scroll', surDefilement); if (imageDefilement) cancelAnimationFrame(imageDefilement); ficheFournisseur.liberer(); libererNegociations(); };
+  const sansFavoris = surFavoris(() => { if (vivant && zone && criteres.favoris === 'oui') dessinerZone(); }); // le filtre « Mes favoris » suit les étoiles
+  const arreter = () => { vivant = false; sansFavoris(); if (minuterieAdresse !== null) { clearTimeout(minuterieAdresse); minuterieAdresse = null; } prefs.arreter(); document.removeEventListener('click', surMenu); conteneur.removeEventListener('scroll', surDefilement); if (imageDefilement) cancelAnimationFrame(imageDefilement); ficheFournisseur.liberer(); libererNegociations(); };
   arreter.page = page; // A67 : index.js sait si l'écran est encore monté…
   arreter.montrerFiche = montrerFiche; // …et lui passe l'adresse sans le redessiner
   arreter.requeteEcrite = () => requeteEcrite; // AM3c : ecrans.js sait si une adresse arrivée est celle que l'écran a lui-même écrite

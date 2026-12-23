@@ -273,6 +273,7 @@ end $$;
 -- ------------------------------------------------------------------ CC-6 : retour arrière (le défaut revient), réinstallation ; les carnets permanents ne bougent pas
 reset role;
 select pg_temp.entrer('espace-a', 'migration');
+\ir ../scripts/173-revenir.sql   -- 173 d'abord : elle réécrit ce que ce fichier rejoue ou compare
 \ir ../scripts/169-revenir.sql   -- 169 d'abord : elle réécrit une fonction de 163
 \ir ../scripts/165-revenir.sql   -- 165 d'abord : la fin de ce fichier rejoue et compare les textes d'avant elle
 create temp table avant164 as select pg_temp.fonctions() as f, pg_temp.compter() as c, pg_temp.rangees() as r, pg_temp.photo('CC1', 'annuel') as annuel;

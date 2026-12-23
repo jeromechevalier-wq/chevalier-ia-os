@@ -12,7 +12,7 @@ export function etatVersValeurs(etat) {
   const c = { ...CRITERES_FOURNISSEURS_VIDES, ...(etat?.criteres ?? {}) };
   return {
     tri: etat?.tri?.critere ?? TRI_FOURNISSEURS_DEFAUT.critere, sens: etat?.tri?.sens ?? TRI_FOURNISSEURS_DEFAUT.sens,
-    statuts: statutsEnOrdre(c.statuts), fournisseurs: [...(c.fournisseurs ?? [])], iban: c.iban ?? '',
+    statuts: statutsEnOrdre(c.statuts), fournisseurs: [...(c.fournisseurs ?? [])], favoris: c.favoris === 'oui' ? 'oui' : '', iban: c.iban ?? '',
     facturesDe: c.facturesDe ?? '', facturesA: c.facturesA ?? '', coutDe: c.coutDe ?? '', coutA: c.coutA ?? '', recentDe: c.recentDe ?? '', recentA: c.recentA ?? '',
     periodeDe: c.periodeDe ?? '', periodeA: c.periodeA ?? '', periodeToutes: c.periodeToutes === true ? 'toutes' : '',
     affichage: etat?.vueNeg === 'liste' ? 'liste' : 'kanban', recherche: c.recherche ?? '',
@@ -26,7 +26,7 @@ export function valeursVersEtat(valeurs) {
   return {
     criteres: {
       ...CRITERES_FOURNISSEURS_VIDES,
-      recherche: v.recherche ?? '', fournisseurs: [...(v.fournisseurs ?? [])], iban: v.iban ?? '',
+      recherche: v.recherche ?? '', fournisseurs: [...(v.fournisseurs ?? [])], favoris: v.favoris === 'oui' ? 'oui' : '', iban: v.iban ?? '',
       facturesDe: v.facturesDe ?? '', facturesA: v.facturesA ?? '', coutDe: v.coutDe ?? '', coutA: v.coutA ?? '', recentDe: v.recentDe ?? '', recentA: v.recentA ?? '',
       periodeDe: v.periodeDe ?? '', periodeA: v.periodeA ?? '', periodeToutes: !dates && v.periodeToutes === 'toutes',
       statuts: statutsEnOrdre(v.statuts),

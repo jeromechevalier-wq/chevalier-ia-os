@@ -21,6 +21,7 @@
 -- 131 (« en hausse » sans seuil, 19/12/2026) a refait v_hausses_etat et ajouté v_hausses_avant : 131-revenir tout d'abord (ce test prouve la règle d'avant, avec le seuil de 0,05 %).
 -- 155 (une facture rejetée ne sonne plus, 22/12/2026) a refait v_lignes_prix_reference et les trois gestes : 155-revenir EN PREMIER (ce test prouve 052 seule, où une facture refusée sonne encore ; la règle d'aujourd'hui est prouvée par le test 155).
 \ir ../scripts/155-revenir.sql
+\ir ../scripts/173-revenir.sql   -- 173 d'abord : elle réécrit ce que ce fichier rejoue ou compare
 \ir ../scripts/131-revenir.sql
 -- 065 (règle d'état des négociations) a refait v_hausses_etat : 065-revenir d'abord.
 \ir ../scripts/066-revenir.sql

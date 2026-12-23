@@ -1,5 +1,6 @@
 // Module Achats « Fournisseurs » : règles pures (aucun réseau, aucun écran). UNE ligne par fournisseur. 12/12/2026 : l'IBAN n'est plus qu'une INFORMATION lue sur les factures
 // (plus d'état, de vérification, de saisie ni d'IBAN « faux » : les virements ne se font pas avec notre outil) ; la seule alerte IBAN est celle d'une facture (achatsfactures/controles.js).
+import { pastilleMesFavoris } from '../achatscommun/favoris.js';
 import { correspondSaisie, exact } from '../crm/recherche-texte.js';
 import { STATUTS_FOURNISSEUR, STATUTS_EN_COURS, STATUTS_VUE_NEGOCIATIONS, LIBELLES_STATUT, articlesAuxStatuts } from '../achatscommun/statuts-fournisseurs.js';
 export { STATUTS_FOURNISSEUR, STATUTS_EN_COURS, STATUTS_VUE_NEGOCIATIONS, LIBELLES_STATUT, articlesAuxStatuts };
@@ -123,7 +124,7 @@ export const texteAutres = (n) => (n > 0 ? `+ ${n} autre${n > 1 ? 's' : ''}` : '
 
 // Vue table (A39, partie 2, règles validées le 29/11/2026) : chaque colonne du tableau se filtre selon son type, dans la fenêtre « Filtres », un groupe par colonne,
 // dans l'ordre des colonnes : Fournisseur (valeurs), IBAN (contient), Factures (nombre, de … à …).
-export const CRITERES_FOURNISSEURS_VIDES = Object.freeze({ recherche: '', fournisseurs: [], iban: '', facturesDe: '', facturesA: '', coutDe: '', coutA: '', recentDe: '', recentA: '', periodeDe: '', periodeA: '', periodeToutes: false, statuts: [] });
+export const CRITERES_FOURNISSEURS_VIDES = Object.freeze({ recherche: '', fournisseurs: [], iban: '', facturesDe: '', facturesA: '', coutDe: '', coutA: '', recentDe: '', recentA: '', periodeDe: '', periodeA: '', periodeToutes: false, statuts: [], favoris: '' });
 
 const plein = (v) => typeof v === 'string' && v.trim() !== '';
 
@@ -144,7 +145,7 @@ export const valeursFournisseurs = (fournisseurs) => [...new Set(fournisseurs.ma
 /** Nombre de filtres actifs de la fenêtre « Filtres » (la recherche a son propre champ). Un critère absent (ancienne forme) compte pour rien. */
 export const nombreFiltresFournisseurs = (c) => (c.fournisseurs?.length ?? 0) + (plein(c.iban) ? 1 : 0)
   + [c.facturesDe, c.facturesA, c.coutDe, c.coutA, c.recentDe, c.recentA].filter((v) => nombreSaisi(v) !== null).length
-  + [c.periodeDe, c.periodeA].filter((v) => jourSaisi(v) !== null).length + (c.periodeToutes === true ? 1 : 0) + (c.statuts?.length ?? 0);
+  + [c.periodeDe, c.periodeA].filter((v) => jourSaisi(v) !== null).length + (c.periodeToutes === true ? 1 : 0) + (c.statuts?.length ?? 0) + (c.favoris === 'oui' ? 1 : 0);
 /** Jour saisi dans un filtre « du … au … » (AAAA-MM-JJ, comme le champ date du navigateur) ou null s'il ne se lit pas. */
 export const jourSaisi = (t) => (typeof t === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(t.trim()) ? t.trim() : null);
 
@@ -230,6 +231,7 @@ export function articleTrouve(f, recherche, articles) {
 const eurosSaisi = (t) => `${new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 2 }).format(nombreSaisi(t))} €`;
 export function pastillesFournisseurs(c) {
   return [
+    ...pastilleMesFavoris(c),
     ...(c.fournisseurs ?? []).map((v) => ({ cle: 'fournisseur', valeur: v, libelle: `Fournisseur : ${v}` })),
     ...(plein(c.iban) ? [{ cle: 'iban', valeur: c.iban, libelle: `IBAN contient « ${c.iban.trim()} »` }] : []),
     ...(nombreSaisi(c.facturesDe) !== null ? [{ cle: 'facturesDe', valeur: c.facturesDe, libelle: `Au moins ${nombreSaisi(c.facturesDe)} facture${nombreSaisi(c.facturesDe) > 1 ? 's' : ''}` }] : []),
@@ -247,7 +249,7 @@ export function pastillesFournisseurs(c) {
 export function retirerCritereFournisseur(c, p) {
   switch (p.cle) {
     case 'fournisseur': return { ...c, fournisseurs: (c.fournisseurs ?? []).filter((v) => v !== p.valeur) };
-    case 'iban': case 'facturesDe': case 'facturesA': case 'coutDe': case 'coutA': case 'recentDe': case 'recentA': case 'periodeDe': case 'periodeA': return { ...c, [p.cle]: '' };
+    case 'favoris': case 'iban': case 'facturesDe': case 'facturesA': case 'coutDe': case 'coutA': case 'recentDe': case 'recentA': case 'periodeDe': case 'periodeA': return { ...c, [p.cle]: '' };
     case 'periodeToutes': return { ...c, periodeToutes: false };
     case 'statut': return { ...c, statuts: (c.statuts ?? []).filter((v) => v !== p.valeur) };
     default: return c;

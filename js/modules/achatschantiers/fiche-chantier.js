@@ -20,6 +20,7 @@ import { posteDeChantier } from '../achatscommun/onglet-chantier-liens.js';
 import { ongletsPossibles } from '../achatscommun/onglets-possibles.js';
 import { demanderFiltreFactures, FILTRE_SANS_CHANTIER } from '../achatscommun/filtre-factures-demande.js';
 import { creerDonnees } from './donnees.js';
+import { noterFavori } from '../achatscommun/favoris-partages.js';
 import { creerMagasinFavoris, GENRE_CHANTIER, LIBELLE_METTRE_FAVORI, LIBELLE_RETIRER_FAVORI } from './favoris.js';
 import { fenetreChantier } from './fenetre.js';
 import {
@@ -58,7 +59,7 @@ export function rendreFicheChantier(conteneur, { chantierId, poste = null } = {}
   let occupe = false;
   let boutonFavori = null;
   const donnees = () => creerDonnees({ client: clientBase(), actions: actionsBase() });
-  const favoris = creerMagasinFavoris((genre, cle) => donnees().basculerFavori(genre, cle));
+  const favoris = creerMagasinFavoris(async (genre, cle) => noterFavori(genre, cle, await donnees().basculerFavori(genre, cle)));
   const corps = h('div', { class: 'fiche-chantier', dataset: { role: 'fiche-chantier-corps' } });
   const erreurAction = h('p', { class: 'erreur', role: 'alert', hidden: true, dataset: { erreur: 'action' } });
   conteneur.replaceChildren(h('div', { class: 'page page-fiche-chantier', dataset: { role: 'onglet-chantier', module: 'achats' } }, erreurAction, corps));

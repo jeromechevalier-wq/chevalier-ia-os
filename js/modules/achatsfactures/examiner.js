@@ -33,6 +33,8 @@ import { alerteNomFournisseur, offreLiaison, construireCorps, motifValide, MOTIF
   BULLE_AUCUN_CHANTIER, BULLE_AGENCE_MANQUANTE, MENTION_REPRISE, AIDE_ACCEPTER_GRISE, AIDE_SANS_CHANTIER, TEXTE_CONFIRMATION,
   offreChangementChantier, MESSAGE_CHANTIER_CHANGE, RAISON_CHANGEMENT_SUPABASE, PHRASE_MEME_CHANTIER, CODES_CHANGEMENT_PERIME } from './decision.js';
 import { filtrerOptions, optionsChantiers, optionsAgences, agenceRetenue, champsAgenceDepuis, decouperSurligne, libelleAgence, repriseProposable, phraseChantierFerme, libelleChantier, LETTRES_FILTRE } from './agences.js';
+import { GENRE_CHANTIER, GENRE_ENTREPRISE, favorisEnTete } from '../achatscommun/favoris.js';
+import { chargerFavoris, estFavori } from '../achatscommun/favoris-partages.js';
 import { fenetreControles, fenetreMotif, fenetreAgence, fenetreNouveauChantier, fenetreLiaison, fenetreChangementChantier, fenetreAction, MESSAGE_PAR_DEFAUT } from './fenetres.js';
 import { partDepuisPosition, bornerPart, lirePartMemorisee, PAS_CLAVIER, PART_MIN, PART_MAX, CLE_STOCKAGE, doitEmpiler } from './separateur.js';
 import { dessinerEtatAcces } from './ecran.js';
@@ -1230,9 +1232,14 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   const T_AGENCE_CHANGEE = TEXTES_FICHE_COMPTE.agenceChangee;
 
   // ------------------------------------------------------------ décision
+  /** Les choix d'une liste, favoris de la personne EN HAUT (avant la coupe des longues listes : un favori n'est jamais caché), puis la recherche. */
+  function favorisPuisAutres(options, genre, saisie) {
+    const r = filtrerOptions(favorisEnTete(options, (o) => estFavori(genre, o.cleFavori)), saisie);
+    return { ...r, options: favorisEnTete(r.options, (o) => o.favori === true) };
+  }
   function fournirChantiers(saisie) {
-    const { options, tronque } = filtrerOptions(optionsChantiers(d.chantiers ?? []), saisie);
-    return { resultats: options.map((o) => ({ id: o.id, libelle: o.libelle, sousTitre: [o.grise, o.detail].filter(Boolean).join(' · ') || undefined,
+    const { options, tronque } = favorisPuisAutres(optionsChantiers(d.chantiers ?? []), GENRE_CHANTIER, saisie);
+    return { resultats: options.map((o) => ({ id: o.id, libelle: o.libelle, favori: o.favori, finFavoris: o.finFavoris, sousTitre: [o.grise, o.detail].filter(Boolean).join(' · ') || undefined,
       segments: decouperSurligne(o.libelle, saisie).map((s) => ({ texte: s.texte, fort: s.trouve })) })), tronque };
   }
   const messageTrop = (saisie) => (saisie.replace(/ /g, '').length < LETTRES_FILTRE ? null : 'Aucun résultat. Essaie un autre mot.');
@@ -1276,8 +1283,8 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   }
 
   function fournirAgences(saisie) {
-    const { options } = filtrerOptions(optionsAgences(d.agences ?? []), saisie);
-    return { resultats: options.map((o) => ({ id: o.id, libelle: o.libelle, sousTitre: o.detail, segments: decouperSurligne(o.libelle, saisie).map((s) => ({ texte: s.texte, fort: s.trouve })) })) };
+    const { options } = favorisPuisAutres(optionsAgences(d.agences ?? []), GENRE_ENTREPRISE, saisie);
+    return { resultats: options.map((o) => ({ id: o.id, libelle: o.libelle, favori: o.favori, finFavoris: o.finFavoris, sousTitre: o.detail, segments: decouperSurligne(o.libelle, saisie).map((s) => ({ texte: s.texte, fort: s.trouve })) })) };
   }
 
   async function creerUneAgence() {
@@ -1845,6 +1852,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   const instant = rapide.retourImmediat();
   if (!instant) rendre();
   void verifier(false, instant);
+  void chargerFavoris();
   // Relecture Fable (6) : « Annuler » d'un rejet a remis CETTE facture en place pendant qu'elle est à l'écran : elle se relit.
   const sansRemise = surFactureRemise((id) => { if (vivant && !occupe && d?.f?.id === id) void charger(true); });
   const arreter = () => { vivant = false; sansRemise(); gestesDoublon.arreter(); rapide.arreter(); suivi.arreter(); etape.arreter(); observateurLargeur?.disconnect(); zonePdf?.arreter(); navFactures?.arreter(); };

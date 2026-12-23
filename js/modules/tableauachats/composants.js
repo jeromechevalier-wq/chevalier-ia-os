@@ -2,6 +2,7 @@
 // Les textes sont toujours posés comme du texte (jamais comme du HTML). Les couleurs viennent des variables de css/tokens.css (thème clair ET sombre).
 import { correspondSaisie } from '../crm/recherche-texte.js';
 import { h, icone, iconeInfo, remplir, valeurManquante } from '../../os/ui.js';
+import { marqueFavori } from '../achatscommun/favoris-partages.js';
 import { formater } from './formats.js';
 import { trier, triSuivant } from './tri.js';
 import { RACCOURCIS, aujourdhui, libellePlage } from './filtrage.js';
@@ -99,7 +100,9 @@ export function tableau({ titre, colonnes, lignes, filtre, aide, tri0 = null }) 
 // ------------------------------------------------------------------ rangée de filtres
 const resume = (v) => (v.type === 'liste' ? (v.choix.length === 1 ? v.choix[0] : `${v.choix.length} sélections`) : v.libelle || libellePlage(v.du, v.au));
 
-function menuListe(options, valeur, surValider) {
+/** `estFavori(valeur)` (facultatif) : les favoris de la personne en haut, avec leur étoile et un trait fin dessous (23/12/2026). */
+function menuListe(options, valeur, surValider, estFavori = null) {
+  const ranger = (liste) => (estFavori ? [...liste.filter(estFavori), ...liste.filter((o) => !estFavori(o))] : liste);
   let choix = [...valeur];
   let recherche = '';
   const liste = h('ul', { class: 'ta-fb-liste' });
@@ -109,15 +112,17 @@ function menuListe(options, valeur, surValider) {
   pied.append(bouton);
   const conteneur = h('div', { class: 'ta-fb-corps' });
   function dessiner() {
-    const visibles = options.filter((o) => correspondSaisie(recherche, [o], { phrase: true }));
+    const visibles = ranger(options).filter((o) => correspondSaisie(recherche, [o], { phrase: true }));
     bouton.disabled = choix.length === 0;
     if (options.length === 0) { remplir(conteneur, h('p', { class: 'ta-fb-vide' }, 'Aucune valeur pour l’instant.')); return; }
     if (visibles.length === 0) { remplir(conteneur, h('p', { class: 'ta-fb-vide' }, 'Aucun résultat.')); return; }
     const tous = visibles.every((o) => choix.includes(o));
-    const case_ = (texte, coche, change) => h('li', {}, h('label', {}, h('input', { type: 'checkbox', checked: coche, onchange: change }), ' ', h('span', {}, texte)));
+    const favoris = estFavori ? visibles.filter(estFavori) : [];
+    const case_ = (texte, coche, change, favori = false) => h('li', {}, h('label', {}, h('input', { type: 'checkbox', checked: coche, onchange: change }), ' ', h('span', {}, texte), favori ? marqueFavori() : null));
     remplir(liste, 
       case_('Tout sélectionner', tous, () => { choix = tous ? choix.filter((x) => !visibles.includes(x)) : [...new Set([...choix, ...visibles])]; dessiner(); }),
-      ...visibles.map((o) => case_(o, choix.includes(o), () => { choix = choix.includes(o) ? choix.filter((x) => x !== o) : [...choix, o]; dessiner(); })));
+      ...visibles.flatMap((o, i) => [case_(o, choix.includes(o), () => { choix = choix.includes(o) ? choix.filter((x) => x !== o) : [...choix, o]; dessiner(); }, i < favoris.length),
+        favoris.length && i === favoris.length - 1 && visibles.length > favoris.length ? h('li', { class: 'favori-sep', role: 'presentation' }) : null]).filter(Boolean));
     remplir(conteneur, liste);
   }
   dessiner();
@@ -152,7 +157,7 @@ function menuPeriode(valeur, surChoisir) {
 
 /**
  * Rangée de filtres « à la Metabase » : boutons déroulants (Période, Chantier, Statut…), un menu avec recherche et cases à cocher ou raccourcis de dates, la valeur choisie écrite dans le bouton, une croix pour l'effacer.
- * `defs` : { id, libelle, type: 'liste', options } ou { id, libelle, type: 'periode' }. `valeurs` : { [id]: valeur }. `sansRepli` : sur téléphone, les filtres restent visibles (petite barre secondaire).
+ * `defs` : { id, libelle, type: 'liste', options, estFavori? } ou { id, libelle, type: 'periode' }. `valeurs` : { [id]: valeur }. `sansRepli` : sur téléphone, les filtres restent visibles (petite barre secondaire).
  */
 export function filtresBarre({ defs, valeurs, modifie, surChangement, surReinit, sansRepli = false, etiquette = 'Filtres' }) {
   let ouvert = null, deplie = false;
@@ -173,7 +178,7 @@ export function filtresBarre({ defs, valeurs, modifie, surChangement, surReinit,
       defs.map((d) => {
         const v = valeurs[d.id], actif = Boolean(v);
         const menu = ouvert === d.id ? h('div', { class: 'ta-fb-menu', role: 'dialog', 'aria-label': `Filtre ${d.libelle}` },
-          ...(d.type === 'liste' ? menuListe(d.options, v && v.type === 'liste' ? v.choix : [], (choix) => poser(d.id, { type: 'liste', choix })) : menuPeriode(v, (x) => poser(d.id, x)))) : null;
+          ...(d.type === 'liste' ? menuListe(d.options, v && v.type === 'liste' ? v.choix : [], (choix) => poser(d.id, { type: 'liste', choix }), d.estFavori ?? null) : menuPeriode(v, (x) => poser(d.id, x)))) : null;
         return h('div', { class: 'ta-fb-item', dataset: { filtre: d.id } },
           h('button', { type: 'button', class: `ta-fb-bouton${actif ? ' ta-fb-actif' : ''}${ouvert === d.id ? ' ta-fb-ouvert' : ''}`, 'aria-haspopup': 'dialog', 'aria-expanded': String(ouvert === d.id), onclick: () => { ouvert = ouvert === d.id ? null : d.id; dessiner(); } },
             icone(d.type === 'periode' ? 'calendar' : 'funnel', { taille: 14 }), h('span', {}, actif ? [`${d.libelle} : `, h('strong', {}, resume(v))] : d.libelle), actif ? null : icone('chevron-down', { taille: 14 })),
