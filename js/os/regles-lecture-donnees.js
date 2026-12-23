@@ -205,7 +205,7 @@ export default {
         {
           "code": "adresse_travaux",
           "nom": "Adresse des travaux",
-          "quoi": "L'adresse des travaux (ou « Chantier <nom>, <ville> ») est gardée telle qu'imprimée comme indice ; jamais un chantier choisi d'office ; pas encore affichée.",
+          "quoi": "L'adresse des travaux (ou « Chantier <nom>, <ville> ») est gardée telle qu'imprimée comme indice ; jamais un chantier choisi d'office ; proposé s'il est connu.",
           "depuis": "2026-12-22",
           "ref": "PR Armafer"
         },
