@@ -1,5 +1,52 @@
 # À faire au début de la prochaine session
 
+## Rapport de la nuit du 22 au 23/12/2026 : négociations, lecture des factures, agences
+
+« Les deux maisons » : celles qui ont le module Achats. PR fusionnées du 22/12 à 18 h au 23/12 à 8 h.
+
+| Sujet | PR | État |
+|---|---|---|
+| Négociations : toutes les hausses dans un tableau, factures citées et téléchargeables, message d'après les carnets | 1372, 1376, 1380 | en ligne |
+| Négociations : date et prix de référence, toute facture non rejetée se négocie, montant gardé à la copie, enjeu par an (migrations 156, 161, 162, 163) | 1358, 1366, 1375, 1390, 1392 | en ligne |
+| Fenêtre « Ouvrir la négociation », bandeau d'une facture, écran « Négociations » refait | 1389, 1393, 1394 | en ligne, petits écarts avec les dessins (plus bas) |
+| Négociations : une facture et sa copie comptées une seule fois, écrans plus rapides (migrations 164, 165) | 1395, 1396 | en ligne |
+| Acquitter une alerte : fiche, liste, historique | 1364 | en ligne (par le convoi 1368) |
+| Une facture rejetée ne donne plus d'alerte de prix ; une copie rejetée ne compte plus (migrations 155, 160) | 1357, 1378 | en ligne, rattrapage des copies déjà rejetées fait |
+| Rapprochement des bons de livraison : la base et ses portes (migration 157) | 1360 | en ligne, aucun écran encore |
+| Agence du fournisseur, SIREN et doublons de fournisseur (migrations 152, 159) | 1348, 1351, 1355, 1359, 1363, 1381 | en ligne |
+| Chantier : cadres du bon entier, écriture retenue par fournisseur, chantier imprimé sous le bon (migrations 153, 158) | 1346, 1362, 1370 | en ligne |
+| Lecture : avoirs scannés, unité imprimée, intérim, scans relus avec leur consigne, petits défauts | 1353, 1361, 1374, 1379, 1383, 1387 | en ligne |
+| Cadres jaunes : scans, date et totaux (migration 154) | 1352, 1356, 1382 | en ligne |
+| Relire par le code : message juste et mémoire du serveur | 1369 | en ligne |
+| Étoile IA à l'écran, comparer deux factures de même numéro | 1343, 1345 | en ligne |
+| Recherche : sigles avec ou sans points, une seule comparaison partout | 1371, 1377 | en ligne |
+| Relire un scan déjà rangé avec la consigne de son fournisseur, sur ordre | 1391 | code en ligne, essai fait, **jamais lancé pour de bon** |
+| Tests, consignes, démarrage | 1349, 1350, 1354, 1365, 1373, 1384, 1386, 1388 | fusionnées |
+
+**Mise en ligne** : dernière version publiée dans les deux maisons = `main` après la PR 1396. Migrations 155, 157, 158, 160, 161, 162, 163, 164 et 165 installées (sauvegarde, essai à blanc, comptages identiques). Unités d'un fournisseur corrigées par une relecture du code, cadres jaunes ajoutés sur les factures déjà rangées, aucun montant changé.
+
+**Petits écarts d'écran, à montrer au propriétaire** (il a laissé la session juger la nuit) :
+- Fenêtre « Ouvrir la négociation » : la phrase « Une négociation est déjà terminée… » s'affiche avec « Hausse vue… » ; messages rouges sous la case ; textes ajoutés ; prix montrés dans l'unité de la facture (kg…) ; bulle « Prix de la facture non lu. » même quand le prix est lu mais dans une autre unité ; aucune unité à côté du prix de référence ; « Prix convenu le … » hors dessins.
+- « À négocier » : à côté du résultat d'une négociation terminée, et dans deux bandeaux d'une facture, non dessinés.
+- Écran « Négociations » : « Montant changé » en haut, une phrase par copie ; « · N sans calcul » ; « Annuler » montré plus souvent ; détail achat par achat dans le ⓘ ; phrase au-dessus de « Copier » quand la négociation date d'avant le nouveau calcul.
+
+**Reste à coder ou à faire** :
+1. Bandeau « Au-dessus du prix convenu » sur la page d'une facture (étape 8 des hausses).
+2. Carte « Négociations » de la fiche fournisseur : encore à l'ancien calcul (étape 7), son montant peut différer de l'écran.
+3. Remplissage du statut des contrôles (138) : pas fait, il demande la connexion du titulaire. Sans effet à l'écran.
+4. Quelques factures rangées avec le numéro de client à la place de leur numéro : à corriger, puis repasser « Refaire les cadres » sur elles. Quelques doublons probables à valider.
+5. Écran du rapprochement des bons de livraison.
+
+**À trancher par le propriétaire** :
+- Relecture des anciens scans : peu de factures concernées, une partie des liens d'article ne serait pas reportée, et le rapport d'essai ne montre pas les valeurs lues.
+- « Enjeu par an » de « À décider » : il part du prix au 1er janvier, donc les hausses d'avant tombent à zéro ou « – ⓘ » chaque 1er janvier.
+- Ancienne négociation sans carnet : la date proposée peut être d'avant l'accord, et l'avoir compter des achats d'avant.
+- Ligne sur le passage entier de la base avant une mise en ligne, à ajouter dans `CLAUDE.md` (texte dans la PR 1386).
+
+**Décisions prises seul** : négociation terminée = quantité et enjeu par an vides ; « Refaire les cadres » lancé sauf sur les factures au numéro faux ; 160 installée seulement avec 164 (sinon un avoir pouvait compter deux fois).
+
+**Non vérifié** : aucun écran ouvert dans l'application après les mises en ligne de la nuit ; le passage de nuit des carnets avec les nouvelles migrations (le premier : nuit du 23 au 24/12, 0 h 40).
+
 ## Rapport du matin du 12 au 13/12/2026 : Prévisionnel, trésorerie, noyau Excel
 
 | Sujet | PR | État |
