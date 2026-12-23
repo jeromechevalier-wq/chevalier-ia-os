@@ -4,7 +4,7 @@
 // `calculerPastilles`, la fonction de l'écran ; le statut est la pastille de l'écran, telle quelle, avec son état (etatDePastille) et sa clé de groupe (cleFournisseurControles).
 // Rien ne lit encore ce statut à l'écran (interrupteur `controles_factures_source` endormi : « ecran »).
 import { calculerPastilles, lignesContenuDeLaListe, etatDePastille, cleFournisseurControles } from './pastilles.js';
-import { indexerIbansReconnus, indexerPointsAcquittes, reconnusValables, VERSION_REGLE } from './controles.js';
+import { indexerIbansReconnus, indexerPointsAcquittes, indexerBonsAilleurs, reconnusValables, VERSION_REGLE } from './controles.js';
 import { agenceRetenue } from './agences.js';
 import { originesDeLaListe } from './donnees.js';
 import { MARQUE_LECTURE_DIFFEREE } from './logique.js';
@@ -30,12 +30,13 @@ export async function calculerPastillesListe(d, identite, { strict = false } = {
   const lue = await d.chargerFactures();
   if (strict && lue.analysesLues !== true) throw new ErreurLecturePartielle('analyses');
   if (strict && !Array.isArray(lue.agences)) throw new ErreurLecturePartielle('agences'); // B1a : le contrôle « Agence » serait gris pour toute la liste
-  const [nb, es, ct, ir, pa] = await Promise.allSettled([
+  const [nb, es, ct, ir, pa, ba] = await Promise.allSettled([
     d.chargerNombreLignes(lue.liste),
     typeof d.chargerEssais === 'function' ? d.chargerEssais() : Promise.resolve(null),
     lignesContenuDeLaListe(d, lue.liste, { analysesLues: lue.analysesLues, complete: lue.complete }),
     typeof d.chargerIbansReconnus === 'function' ? d.chargerIbansReconnus() : Promise.resolve([]),
     typeof d.chargerPointsAcquittes === 'function' ? d.chargerPointsAcquittes() : Promise.resolve(null), // Acquitter 2
+    typeof d.chargerBonsAilleurs === 'function' ? d.chargerBonsAilleurs() : Promise.resolve(undefined), // 178
   ]);
   if (strict) {
     if (nb.status !== 'fulfilled' || nb.value === null) throw new ErreurLecturePartielle('nombre de lignes');
@@ -45,7 +46,7 @@ export async function calculerPastillesListe(d, identite, { strict = false } = {
   }
   const essais = es.status === 'fulfilled' ? es.value : null;
   const reconnus = indexerIbansReconnus(reconnusValables(ir.status === 'fulfilled' ? ir.value : [], originesDeLaListe(lue.liste)));
-  const pastilles = calculerPastilles(lue.liste, nb.status === 'fulfilled' ? nb.value : null, lue.complete, lue.analysesLues, identite, essais, ct.status === 'fulfilled' ? ct.value : null, reconnus, lue.agences ?? null, agenceRetenue, indexerPointsAcquittes(pa.status === 'fulfilled' ? pa.value : null));
+  const pastilles = calculerPastilles(lue.liste, nb.status === 'fulfilled' ? nb.value : null, lue.complete, lue.analysesLues, identite, essais, ct.status === 'fulfilled' ? ct.value : null, reconnus, lue.agences ?? null, agenceRetenue, indexerPointsAcquittes(pa.status === 'fulfilled' ? pa.value : null), indexerBonsAilleurs(ba.status === 'fulfilled' ? ba.value : null));
   return { liste: lue.liste, complete: lue.complete, analysesLues: lue.analysesLues, pastilles };
 }
 

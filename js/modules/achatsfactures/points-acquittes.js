@@ -5,7 +5,7 @@
 import { h, icone, valeurManquante } from '../../os/ui.js';
 import { estAdresseCourriel } from './iban-reconnu.js';
 import { dateFr } from './logique.js';
-import { RAISON_ACQUITTEMENT_MAX } from './controles.js';
+import { RAISON_ACQUITTEMENT_MAX, EXPLICATION_OBLIGATOIRE } from './controles.js';
 
 export const TEXTES_ACQUITTER = Object.freeze({
   acquitter: 'Acquitter',
@@ -13,6 +13,10 @@ export const TEXTES_ACQUITTER = Object.freeze({
   corrigerNumero: 'Corriger le numéro',
   rejeter: 'Rejeter la facture',
   annuler: 'Annuler l’acquittement',
+  acquitterEtc: 'Acquitter…',
+  pourquoi: 'Pourquoi est-ce normal ? (obligatoire)',
+  pourquoiVide: 'Écris pourquoi c’est normal : l’explication est obligatoire.',
+  fermer: 'Annuler',
   ajouterRaison: 'Ajouter une raison',
   raison: 'Raison (facultative)',
   enregistrer: 'Enregistrer',
@@ -56,16 +60,18 @@ const bouton = (action, texte, onclick, { enCours = false, nomIcone = null, titr
   'aria-busy': enCours ? 'true' : 'false', 'aria-label': titre ? `${texte} : ${titre}` : null, dataset: { action }, onclick }, nomIcone ? icone(nomIcone, { taille: 14 }) : null, texte);
 const message = (texte) => (texte ? h('p', { class: 'erreur controle-iban-erreur', role: 'alert', dataset: { role: 'acquittement-erreur' } }, texte) : null);
 
-/** Le champ « Raison (facultative) » : 100 caractères au plus (la case refuse le 101e, la base aussi), Entrée enregistre, Échap ferme. `surTexte` garde la frappe d'un redessin à l'autre. */
-function champRaison({ texte, enCours, erreur }, { surTexte, enregistrer, fermer }) {
+/** Le champ « Raison (facultative) » : 100 caractères au plus (la case refuse le 101e, la base aussi), Entrée enregistre, Échap ferme. `surTexte` garde la frappe d'un redessin à l'autre.
+ *  `obligatoire` (178, bon déjà facturé) : « Pourquoi est-ce normal ? », demandé AVANT d'acquitter, avec « Acquitter » et « Annuler ». */
+function champRaison({ texte, enCours, erreur, obligatoire = false }, { surTexte, enregistrer, fermer }) {
+  const nom = obligatoire ? T.pourquoi : T.raison;
   const compteur = h('span', { class: 'aide', dataset: { role: 'raison-compteur' } }, '');
   const compter = (v) => { compteur.textContent = `${Array.from(v).length} / ${RAISON_ACQUITTEMENT_MAX}`; };
   compter(texte);
   return h('div', { class: 'controle-raison', dataset: { role: 'raison-acquittement' } },
-    h('input', { type: 'text', class: 'champ', maxlength: RAISON_ACQUITTEMENT_MAX, placeholder: T.raison, 'aria-label': T.raison, value: texte, disabled: enCours, dataset: { champ: 'raison-acquittement' },
+    h('input', { type: 'text', class: 'champ', maxlength: RAISON_ACQUITTEMENT_MAX, placeholder: nom, 'aria-label': nom, 'aria-required': obligatoire ? 'true' : null, value: texte, disabled: enCours, style: obligatoire ? { flex: '1 1 320px' } : null, dataset: { champ: 'raison-acquittement' },
       oninput: (e) => { compter(e.target.value); surTexte(e.target.value); },
       onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); enregistrer(); } else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); fermer(); } } }),
-    compteur, bouton('enregistrer-raison', T.enregistrer, () => enregistrer(), { enCours }), message(erreur));
+    compteur, obligatoire ? bouton('annuler-raison', T.fermer, () => fermer(), { enCours }) : null, bouton('enregistrer-raison', obligatoire ? T.acquitter : T.enregistrer, () => enregistrer(), { enCours }), message(erreur));
 }
 
 /**
@@ -89,9 +95,13 @@ export function dessinPoint(c, etat, gestes) {
     jour(c.acquitteAutreConstat.le) ?? valeurManquante(BULLE_DATE_ACQUITTE, 'Date de l’acquittement'), ', mais la valeur a changé') : null;
   if (!peut) return { mot: null, bulleTitre: null, gestes: null, detail: autreConstat };
   const doublon = allume && (c.id === 'doublon' || c.id === 'doublon_contenu');
+  const explique = EXPLICATION_OBLIGATOIRE.includes(c.id);
+  if (explique && raison && etat.acquittable) {
+    return { mot: null, bulleTitre: null, gestes: null, detail: h('div', {}, autreConstat, champRaison({ ...raison, enCours: enCours || raison.enCours, obligatoire: true }, { surTexte: gestes.surTexte, enregistrer: gestes.enregistrerRaison, fermer: gestes.fermerRaison })) };
+  }
   const boutons = [
     doublon && c.memeNumero && etat.crayonNumero ? bouton('corriger-numero-du-point', T.corrigerNumero, () => gestes.corrigerNumero(), { enCours, nomIcone: 'pencil' }) : null,
-    etat.acquittable ? bouton('acquitter', c.id === 'document' ? T.bienUneFacture : T.acquitter, () => gestes.acquitter(), { enCours, titre: c.id === 'document' ? '' : c.titre, grand: c.id === 'iban' && c.reconnaissable === true }) : null,
+    etat.acquittable ? bouton('acquitter', c.id === 'document' ? T.bienUneFacture : explique ? T.acquitterEtc : T.acquitter, () => (explique ? gestes.ouvrirRaison() : gestes.acquitter()), { enCours, titre: c.id === 'document' ? '' : c.titre, grand: c.id === 'iban' && c.reconnaissable === true }) : null,
     doublon && etat.rejetable ? bouton('rejeter-depuis-le-point', T.rejeter, () => gestes.rejeter(), { enCours, nomIcone: 'x' }) : null,
   ].filter(Boolean);
   return {

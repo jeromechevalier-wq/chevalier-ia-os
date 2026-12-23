@@ -49,7 +49,7 @@ export const MESSAGE_IDENTITE = 'L’identité de l’entreprise n’a pas pu ê
  * Les lectures que les fichiers de l'écran AVALENT (repli silencieux : null, liste ou Map vide) et dont dépend une pastille : en remplissage, une panne ou une lecture coupée de
  * l'une d'elles arrête tout (ErreurLecturePartielle). Une table ou vue ABSENTE de la base (migration pas installée : « relation_inconnue ») reste un repli normal, comme à l'écran.
  */
-export const LECTURES_SURVEILLEES = Object.freeze(['v_factures_test', 'fournisseurs', 'v_ibans_reconnus', 'v_factures_points_acquittes', 'v_corrections_facture', 'v_factures_corrections_etat', 'etablissements_fournisseur']);
+export const LECTURES_SURVEILLEES = Object.freeze(['v_factures_test', 'fournisseurs', 'v_ibans_reconnus', 'v_factures_points_acquittes', 'v_bons_deja_factures', 'v_corrections_facture', 'v_factures_corrections_etat', 'etablissements_fournisseur']);
 export function surveillerLectures(client) {
   const pannes = new Set();
   const lire = async (table, options) => {

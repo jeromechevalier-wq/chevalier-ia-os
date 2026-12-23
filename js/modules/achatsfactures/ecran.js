@@ -39,7 +39,7 @@ import { creerMagasinFavoris, favorisDeListe, clesParNom, cleEntreprise, ordonne
 import { facturesCsv, nomFichierExport, TEXTE_RIEN_A_EXPORTER } from './export-csv.js';
 import { calculerPastilles, lignesContenuDeLaListe, PASTILLE_INCONNUE } from './pastilles.js';
 import { agenceRetenue } from './agences.js';
-import { indexerIbansReconnus, indexerPointsAcquittes, reconnusValables, texteAcquittes } from './controles.js';
+import { indexerIbansReconnus, indexerPointsAcquittes, indexerBonsAilleurs, reconnusValables, texteAcquittes } from './controles.js';
 import { etiquetteTest } from '../achatscommun/essai.js';
 import { ETATS_FACTURE, MOTS_LISTE_SANS_VALIDATION, TEXTES_SANS_VALIDATION, bulleRejetee, lireInterrupteur } from '../achatscommun/sans-validation.js';
 import { pastilleSansValidation, phraseControlesDAbordListe } from './liste-sans-validation.js';
@@ -322,11 +322,12 @@ export function rendreEcran(conteneur, { vues = {}, memoire = memoireFactures } 
     }
     if (!vivant || numero !== numeroLecture) return;
     // « Même contenu » : les lignes de quelques factures seulement (celles qui ont une voisine de même total), lues en même temps que le reste ; absent ou en échec : contrôle gris, jamais vert.
-    const [nb, fa, es, qui, ct, ir, pa] = await Promise.allSettled([d.chargerNombreLignes(lue.liste), d.chargerFavoris(),
+    const [nb, fa, es, qui, ct, ir, pa, ba] = await Promise.allSettled([d.chargerNombreLignes(lue.liste), d.chargerFavoris(),
       typeof d.chargerEssais === 'function' ? d.chargerEssais() : Promise.resolve(null), chargerIdentiteEspace(),
       lignesContenuDeLaListe(d, lue.liste, { analysesLues: lue.analysesLues, complete: lue.complete }),
       typeof d.chargerIbansReconnus === 'function' ? d.chargerIbansReconnus() : Promise.resolve([]),
-      typeof d.chargerPointsAcquittes === 'function' ? d.chargerPointsAcquittes() : Promise.resolve(null)]); // Acquitter 2 : lecture en échec, les points restent allumés
+      typeof d.chargerPointsAcquittes === 'function' ? d.chargerPointsAcquittes() : Promise.resolve(null), // Acquitter 2 : lecture en échec, les points restent allumés
+      typeof d.chargerBonsAilleurs === 'function' ? d.chargerBonsAilleurs() : Promise.resolve(undefined)]); // 178 : vue absente = pas de contrôle ; panne = contrôle non fait
     if (!vivant || numero !== numeroLecture) return;
     const avant = arrierePlan ? [toutes, complete, analysesLues, testsLus, limiteLecture, fichesLues, essais, pastilles, favorisDispo, favorisLus, allume] : null;
     toutes = lue.liste; complete = lue.complete; analysesLues = lue.analysesLues; messageLecture = lue.complete ? '' : lue.message;
@@ -340,7 +341,7 @@ export function rendreEcran(conteneur, { vues = {}, memoire = memoireFactures } 
     // A41 : l'identité de l'espace (réglages de la maison) pour le contrôle « Destinataire » ; les fournisseurs de test pour le contrôle SIRET.
     // A2-2 : les IBAN reconnus (lus UNE fois pour l'espace, jugés avec les statuts de la liste déjà chargée) ; lecture en échec ou vue absente : aucun, comme avant.
     const reconnus = indexerIbansReconnus(reconnusValables(ir.status === 'fulfilled' ? ir.value : [], originesDeLaListe(toutes)));
-    pastilles = calculerPastilles(toutes, nb.status === 'fulfilled' ? nb.value : null, complete, analysesLues, qui.status === 'fulfilled' ? qui.value : null, essais, ct.status === 'fulfilled' ? ct.value : null, reconnus, lue.agences ?? null, agenceRetenue, indexerPointsAcquittes(pa.status === 'fulfilled' ? pa.value : null));
+    pastilles = calculerPastilles(toutes, nb.status === 'fulfilled' ? nb.value : null, complete, analysesLues, qui.status === 'fulfilled' ? qui.value : null, essais, ct.status === 'fulfilled' ? ct.value : null, reconnus, lue.agences ?? null, agenceRetenue, indexerPointsAcquittes(pa.status === 'fulfilled' ? pa.value : null), indexerBonsAilleurs(ba.status === 'fulfilled' ? ba.value : null));
     if (allume) pastilles = Object.fromEntries(toutes.map((f) => [f.id, pastilleSansValidation(f, pastilles[f.id])]).filter(([, p]) => p));
     favorisDispo = fa.status === 'fulfilled';
     favorisLus = favorisDispo ? fa.value : null;

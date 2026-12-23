@@ -8,7 +8,7 @@ const ID = (n) => `0000000${n}-0000-4000-8000-0000000000b1`;
 const jeu = () => ({
   bls: [[1, '8812'], [2, '8813'], [3, '8817'], [4, '8820', 'Fournisseur B'], [5, '8842']].map(([n, numero, fournisseur = 'Fournisseur A']) => ({ bl_recu_id: ID(n), numero, fournisseur, date_bon: '2026-12-01', recu_le: '2026-12-03T08:00:00Z',
     nom_fichier: n === 3 ? 'photo.jpg' : 'bl.pdf', type_mime: n === 3 ? 'image/jpeg' : 'application/pdf', fichier_path: `espace-essai/bl-${n}.pdf`, ordre_vu: 1, raison_texte: null })),
-  bons: ['8812', '8813', '8817', '8820', '8824'], gestes: { [`8812|${ID(1)}`]: { geste: 'valide', ordre: 10 } }, ordre: 20, refuser: [], alertes: [], panne: false,
+  bons: ['8812', '8813', '8817', '8820', '8824'], gestes: { [`8812|${ID(1)}`]: { geste: 'valide', ordre: 10 } }, ordre: 20, refuser: [], alertes: [], panne: false, types: {}, points: [],
 });
 async function ouvrir(page, modifier = (x) => x, options = undefined, facture = 'af1') {
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -50,6 +50,15 @@ async function ouvrir(page, modifier = (x) => x, options = undefined, facture = 
           : [{ facture_id: eq(u, 'facture_id'), cites: 0, recus: 0, raison: 'aucun_bl_cite', raison_texte: 'Cette facture ne cite aucun bon de livraison.' }]);
       }
       if (nom === 'v_bl_rapprochement') { const r = rangees(); return rep(eq(u, 'sens') ? r.seuls : eq(u, 'facture_id') === 'af1' ? r.cites : []); }
+      // Lot 2 (178) : le type des scans, les bons déjà sur une autre facture (les bons validés de `alertes`), et les points acquittés.
+      if (nom === 'v_bl_types') { const ids = u.searchParams.get('bl_recu_id') ?? ''; return rep(bl.bls.filter((b) => ids.includes(b.bl_recu_id)).map((b) => ({ bl_recu_id: b.bl_recu_id, type_bon: bl.types[b.numero] ?? null }))); }
+      if (nom === 'v_bons_deja_factures') return rep(eq(u, 'facture_id') === 'af1' ? rangees().cites.filter((r) => r.sens === 'lie' && r.alerte).map((r) => ({ facture_id: 'af1', bon_numero: r.bon_numero, bl_recu_id: r.bl_recu_id, autre_facture_id: 'af2', autre_facture_numero: 'F-090' })) : []);
+      if (nom === 'v_factures_points_acquittes') return rep(bl.points.filter((x) => x.facture_id === eq(u, 'facture_id')));
+      if (nom === 'acquitter_point_facture' || nom === 'annuler_acquittement_point') {
+        (window.__points ??= []).push([nom, corps]);
+        bl.points = nom === 'acquitter_point_facture' ? [{ id: 'p1', ...corps, cree_le: '2026-12-23T09:00:00Z', cree_par: 'a@exemple.test', par_ou: 'ecran' }] : [];
+        return rep({ ok: true, deja: false });
+      }
       if (nom === 'v_bl_recus') return rep(bl.bls.filter((b) => b.bl_recu_id === eq(u, 'bl_recu_id')));
       if (/_lien_bl$|^corriger_numero_bl$/.test(nom)) {
         window.__appels.push({ chemin: u.pathname, corps });
@@ -233,4 +242,64 @@ test('BL-11 base sans les vues du rapprochement : le bouton n’est pas cliquabl
   await expect(rondBons(page)).toHaveAttribute('data-etat', 'absente');
   await expect(ronds(page).locator('[data-role="reste-bons"]')).toHaveCount(0);
   await expect(ronds(page).locator('button[data-rond="bons"]')).toHaveCount(0);
+});
+
+const deuxFois = (page) => page.locator('[data-role="examiner"] li[data-controle="bons_deja_factures"]');
+
+test('BL2-1 « facturé deux fois ? » : orange dans les Contrôles ; sans explication, rien n’est écrit ; avec, le point est vert et le bon revient dans « Validés »', async ({ page }) => {
+  await ouvrir(page, (x) => ({ ...x, alertes: ['8812'] }));
+  await ouvrirEtapeBons(page);
+  await expect(groupe(page, 'regarder').locator('tr[data-bon="8812"] [data-role="a-expliquer"]')).toContainText('Contrôles');
+  await photo(page, 'L2-1-a-regarder');
+  await ronds(page).locator('[data-rond="controles"]').click();
+  await expect(deuxFois(page)).toHaveAttribute('data-etat', 'alerte');
+  await expect(deuxFois(page)).toContainText('1 bon déjà sur une autre facture, facturé deux fois ? BL 8812, aussi sur la facture F-090');
+  await deuxFois(page).locator('[data-action="acquitter"]').click();
+  const champ = deuxFois(page).locator('[data-champ="raison-acquittement"]');
+  await expect(champ).toBeFocused();
+  await deuxFois(page).locator('[data-action="enregistrer-raison"]').click();
+  await expect(deuxFois(page)).toContainText('l’explication est obligatoire');
+  expect(await page.evaluate(() => window.__points ?? [])).toEqual([]);
+  await photo(page, 'L2-2-explication');
+  await champ.fill('Livraison partagée, avoir reçu');
+  await deuxFois(page).locator('[data-action="enregistrer-raison"]').click();
+  await expect(deuxFois(page)).toHaveAttribute('data-etat', 'ok');
+  await expect(deuxFois(page)).toContainText('Livraison partagée, avoir reçu');
+  expect(await page.evaluate(() => window.__points.map(([n, c]) => [n, c.controle, c.raison]))).toEqual([['acquitter_point_facture', 'bons_deja_factures', 'Livraison partagée, avoir reçu']]);
+  await photo(page, 'L2-3-explique');
+  await rondBons(page).click();
+  await groupe(page, 'valides').locator('[data-action="replier-valides"]').click();
+  await expect(groupe(page, 'valides').locator('tr[data-bon="8812"]')).toBeVisible();
+});
+
+test('BL2-2 le contrôle suit les gestes de l’étape : il apparaît quand le bon est validé, disparaît quand il est défait ; « Annuler » ferme le champ sans rien écrire', async ({ page }) => {
+  await ouvrir(page, (x) => ({ ...x, alertes: ['8813'] }));
+  await expect(page.locator('[data-role="examiner"] li[data-controle]').first()).toBeVisible(); // les Contrôles sont ouverts à l'arrivée
+  await expect(deuxFois(page)).toHaveCount(0);
+  await rondBons(page).click();
+  await bon(page, '8813').locator('[data-action="valider-bl"]').click();
+  await expect(rondBons(page)).toContainText('40 %');
+  await ronds(page).locator('[data-rond="controles"]').click();
+  await expect(deuxFois(page)).toHaveAttribute('data-etat', 'alerte');
+  await deuxFois(page).locator('[data-action="acquitter"]').click();
+  await deuxFois(page).locator('[data-action="annuler-raison"]').click();
+  await expect(deuxFois(page).locator('[data-champ="raison-acquittement"]')).toHaveCount(0);
+  await rondBons(page).click();
+  await bon(page, '8813').locator('[data-action="defaire-bl"]').click();
+  await expect(rondBons(page)).toContainText('20 %');
+  await ronds(page).locator('[data-rond="controles"]').click();
+  await expect(deuxFois(page)).toHaveCount(0);
+  expect(await page.evaluate(() => window.__points ?? [])).toEqual([]);
+});
+
+test('BL2-3 un scan « bon de retour » pour une livraison citée est à regarder ; le type lu se voit sur le BL ; un scan « livraison » reste dans la validation de groupe', async ({ page }) => {
+  await ouvrir(page, (x) => ({ ...x, types: { 8813: 'retour', 8817: 'livraison', 8842: 'retour' } }));
+  await ouvrirEtapeBons(page);
+  await expect(groupe(page, 'regarder').locator('tr[data-bon="8813"]')).toContainText('La facture cite une livraison, mais le scan est un bon de retour.');
+  await expect(groupe(page, 'valider').locator('tr[data-bon="8817"]')).toBeVisible();
+  await bon(page, '8813').locator('[data-action="voir-bl"]').click();
+  await expect(bloc(page).locator('[data-role="lu-sur-le-bl"]')).toContainText('Bon de retour');
+  await photo(page, 'L2-4-type-retour');
+  await bon(page, '8824').locator('[data-action="chercher-bl"]').click();
+  await expect(bon(page, '8824').locator('[data-role="bl-sans-facture"]')).toContainText('Bon de retour');
 });

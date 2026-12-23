@@ -20,6 +20,11 @@ export const MOTS_BL = Object.freeze({
   valide: 'validé', pasRecu: 'pas reçu', enCours: 'Enregistrement…',
   montantNonLu: 'Le montant des lignes de ce bon n’a pas pu être calculé sur cette facture.',
   retour: 'Retour de marchandise : vérifie que le scan est bien le bon de retour, pas le BL de la livraison.',
+  retourOk: 'Retour de marchandise : le scan est bien un bon de retour. Regarde-le avant de valider.',
+  retourScanLivraison: 'La facture cite un retour, mais le scan est un bon de livraison.',
+  livraisonScanRetour: 'La facture cite une livraison, mais le scan est un bon de retour.',
+  aExpliquer: 'Dis pourquoi c’est normal dans l’étape « Contrôles », ou défais ce lien.',
+  types: Object.freeze({ livraison: 'Bon de livraison', retour: 'Bon de retour' }), luType: 'Type',
   typeInconnu: 'Livraison ou retour : la lecture de la facture ne le dit pas. Regarde le scan avant de valider.',
   horsFacture: 'Ce bon n’est plus sur la facture.',
   sansFactureTitre: 'BL reçus sans facture, du même fournisseur d’abord :',
@@ -39,9 +44,20 @@ const entier = (v) => { const n = Number(v); return v !== null && v !== undefine
 /** « 2026-11-12 » (ou une date avec l'heure) → « 12/11/2026 », sinon null. */
 export const dateDuBl = (v) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(v ?? '')); return m ? `${m[3]}/${m[2]}/${m[1]}` : null; };
 
-/** Le groupe d'une rangée de v_bl_rapprochement. Une alerte ou un doute passe AVANT tout : un bon à regarder n'est jamais dans le bouton de groupe. */
-export function groupeDuBon(r, aVerifier = false) {
-  if (r.sens === 'lie') return r.alerte || r.raison ? 'regarder' : 'valides';
+/**
+ * Livraison ou retour (178) : ce que la facture cite (`retour`, `inconnu`) face au type lu sur le scan. Rend la phrase à montrer, ou null : une livraison citée, et un scan qui n'est pas un retour.
+ * Un retour cité est toujours à regarder, même si le scan est bien un bon de retour.
+ */
+export function aVerifierType({ retour = false, inconnu = false }, typeBl) {
+  if (retour) return typeBl === 'retour' ? MOTS_BL.retourOk : typeBl === 'livraison' ? MOTS_BL.retourScanLivraison : MOTS_BL.retour;
+  if (inconnu) return MOTS_BL.typeInconnu;
+  return typeBl === 'retour' ? MOTS_BL.livraisonScanRetour : null;
+}
+
+/** Le groupe d'une rangée de v_bl_rapprochement. Une alerte ou un doute passe AVANT tout : un bon à regarder n'est jamais dans le bouton de groupe.
+ *  `explique` : « facturé deux fois ? » a reçu son explication dans les Contrôles : un bon validé qui n'a que cette alerte est rangé avec les validés. */
+export function groupeDuBon(r, aVerifier = false, explique = false) {
+  if (r.sens === 'lie') return (r.alerte && !explique) || r.raison ? 'regarder' : 'valides';
   if (r.sens === 'propose') return r.alerte || aVerifier ? 'regarder' : 'valider';
   return DOUTES.includes(r.raison) && r.bl_recu_id ? 'regarder' : 'attendus';
 }
@@ -50,9 +66,10 @@ export function groupeDuBon(r, aVerifier = false) {
  * Les bons de la facture rangés : { regarder, valider, attendus, valides }, chacun dans l'ordre de la facture.
  * `bons` : les bons lus sur la facture (bonsDe) ; `lignes` : les lignes qui collent à la lecture (sans celles ajoutées à la main), dans l'ordre.
  * `avoir` : la facture est un avoir. Un bon de retour (type « AV », ou bon d'un avoir) proposé est À REGARDER : la base ne sait pas encore si le scan est un BL ou un bon de retour.
+ * `explique` : voir groupeDuBon. `avis` : la phrase sur le type (aVerifierType), pour un bon proposé.
  * Chaque bon : { cle, numero, bon, titre, montant (null : non calculable), nbLignes, rangee }. Un numéro présent deux fois sur la facture = UN bon (somme des deux blocs).
  */
-export function rangerBons(rangees, bons, lignes, { avoir = false } = {}) {
+export function rangerBons(rangees, bons, lignes, { avoir = false, explique = false } = {}) {
   const parNumero = new Map();
   (bons ?? []).forEach((b, i) => { const n = String(b.numero); parNumero.set(n, [...(parNumero.get(n) ?? []), { b, i }]); });
   const groupes = { regarder: [], valider: [], attendus: [], valides: [] };
@@ -66,11 +83,11 @@ export function rangerBons(rangees, bons, lignes, { avoir = false } = {}) {
     const retour = avoir || blocRetour !== null;
     const inconnu = !retour && (!blocs.length || blocs.some(({ b }) => !b.type)); // bon non retrouvé dans la lecture, ou sans type : on ne sait pas si c'est un retour
     const nomme = blocRetour ?? bon;
-    return { cle: `bon:${numero}`, numero, bon, titre: nomme?.type && nomme.type !== 'BL' ? titreBon(nomme) : `${retour ? 'Retour' : 'BL'} ${numero}`, retour, inconnu, rang: blocs[0]?.i ?? Infinity,
+    return { cle: `bon:${numero}`, numero, bon, titre: nomme?.type && nomme.type !== 'BL' ? titreBon(nomme) : `${retour ? 'Retour' : 'BL'} ${numero}`, retour, inconnu, avis: r.sens === 'propose' ? aVerifierType({ retour, inconnu }, r.type_bl) : null, explique, rang: blocs[0]?.i ?? Infinity,
       montant: montants.length && montants.every(Number.isFinite) ? montants.reduce((t, m) => t + m, 0) / 100 : null, nbLignes: dedans.length, rangee: r };
   });
   liste.sort((a, b) => (a.rang === b.rang ? a.numero.localeCompare(b.numero, 'fr', { numeric: true }) : a.rang - b.rang));
-  for (const x of liste) groupes[groupeDuBon(x.rangee, x.retour || x.inconnu)].push(x);
+  for (const x of liste) groupes[groupeDuBon(x.rangee, x.avis !== null, explique)].push(x);
   return groupes;
 }
 
@@ -101,7 +118,7 @@ export const phraseEchecPartiel = (faits, total) => `${phraseValides(faits)} sur
 
 /** La ligne grise sous un bon. */
 export function detailDuBon({ rangee: r, nbLignes, retour = false }) {
-  const recu = retour ? 'scan reçu' : 'BL reçu';
+  const recu = r.type_bl === 'retour' ? 'bon de retour reçu' : retour ? 'scan reçu' : 'BL reçu';
   const date = dateDuBl(r.date_bon);
   const lignes = nbLignes ? pluriel(nbLignes, 'ligne', 'lignes') : null;
   if (r.sens === 'cite_sans_recu' && !DOUTES.includes(r.raison)) return [lignes ? `${lignes} de la facture` : null, r.geste_vu === 'refuse' ? `Refusé : BL ${r.numero_bl ?? 'sans numéro lu'}` : null].filter(Boolean).join(' · ');

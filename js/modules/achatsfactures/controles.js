@@ -25,7 +25,8 @@ const euros = (n) => n.toLocaleString('fr-FR', { style: 'currency', currency: 'E
 // 10 : AG-C, aucune agence proposée si le dépôt lu est dans une autre ville (agences.js).
 // 11 : taxe ou débours hors du total HT acceptés, titre « pas une facture », ligne en cause nommée, montants recalculés (23/12/2026).
 // 12 : mots du total de la facture et des lignes lues (23/12/2026) ; aucun état ne change, les textes rangés se recalculent.
-export const VERSION_REGLE = 12;
+// 13 : « Bons de livraison », un bon déjà sur une autre facture (178).
+export const VERSION_REGLE = 13;
 // « libellé valeur » pour l'empreinte d'un acquittement (detailConstat, voir constatDe) ; valeur vide : rien.
 const detailDe = (libelle, valeur) => { const v = String(valeur ?? '').replace(/\s+/g, ' ').trim(); return v ? `${libelle} ${v}` : ''; };
 
@@ -1065,8 +1066,9 @@ export function problemeLecture(f) {
  *  `agences`, `agenceChoisie` (B1a) : voir `controleAgence` ; `agences` absente : pas de contrôle de l'agence, comme avant.
  *  `memesNumeroSansSiren` (FOU1) : pour une facture sans SIREN ni n° de TVA de l'UE, les factures de tout l'espace qui portent un de ses numéros (`numerosSansSiren`). Absente : comme avant ; null : lecture en échec ou coupée.
  *  `corrigee` : des lignes ont été corrigées ou ajoutées à la main, quand `lignes` ne le porte pas (assistant) : seuls les mots changent.
- *  `pointsAcquittes` (Acquitter 2) : les acquittements EN VIGUEUR de cette facture (lignes de v_factures_points_acquittes) ; absente, null ou vide : aucun point acquitté. Voir `appliquerAcquittements`. */
-export function controlerFacture(f, memeFournisseur, lignes, identite = null, { fournisseurEssai = false, contenu = undefined, corrigee = false, ibansReconnus = [], memesDoublon = undefined, memesNumeroSansSiren = undefined, agences = undefined, agenceChoisie = undefined, pointsAcquittes = undefined } = {}) {
+ *  `pointsAcquittes` (Acquitter 2) : les acquittements EN VIGUEUR de cette facture (lignes de v_factures_points_acquittes) ; absente, null ou vide : aucun point acquitté. Voir `appliquerAcquittements`.
+ *  `bonsAilleurs` (178) : voir `controleBonsAilleurs`. */
+export function controlerFacture(f, memeFournisseur, lignes, identite = null, { fournisseurEssai = false, contenu = undefined, corrigee = false, ibansReconnus = [], memesDoublon = undefined, memesNumeroSansSiren = undefined, agences = undefined, agenceChoisie = undefined, pointsAcquittes = undefined, bonsAilleurs = undefined } = {}) {
   // 14/12/2026 (A13) : un document que la lecture reconnaît clairement comme NON facture n'a qu'UNE ligne grise (ni SIRET, ni totaux, ni destinataire en alerte) ; dans le doute (voir `documentNonFacture`), c'est une facture.
   // Acquitter 2 : « C'est bien une facture » (point « document » acquitté) : les contrôles d'une facture se font, précédés de la ligne verte ; la facture n'est pas verte pour autant.
   const document = documentNonFacture(f, lignes) ? appliquerAcquittements([controleNonFacture(f)], pointsAcquittes) : [];
@@ -1079,7 +1081,7 @@ export function controlerFacture(f, memeFournisseur, lignes, identite = null, { 
   const iban = controleIban(e, memeFournisseur, { ibansReconnus });
   const contenuCtl = contenu === undefined ? [] : [controleDoublonContenu({ id: f.id, type_document: f.type_document ?? null, montant_ht: f.montant_ht ?? null, montant_ttc: f.montant_ttc ?? null, date_facture: f.date_facture ?? null, statut: f.statut ?? null, test: (contenu?.test ?? f.test) === true }, contenu?.voisines !== undefined ? contenu.voisines : memeFournisseur, contenu, lignes)];
   const agence = agences === undefined ? null : controleAgence(f, agences, agenceChoisie);
-  const tous = [...lues, ...(agence ? [agence] : []), doublon, ...contenuCtl, iban, controleLignes(f, lignes, corrigee)];
+  const tous = [...lues, ...(agence ? [agence] : []), doublon, ...contenuCtl, ...controleBonsAilleurs(bonsAilleurs), iban, controleLignes(f, lignes, corrigee)];
   // Facture pas encore lue (ou lecture en échec) : les contrôles sont gris « non fait », avec la phrase du problème ; aucun point (Contrôles 1, ligne 14).
   // SAUF un « Doublon » (ou « même contenu ») orange ou rouge, qui garde son résultat comme avant Contrôles 1 : il ne dépend pas de la lecture du PDF
   // (une facture saisie à la main sans PDF n'a aucune analyse et garde ainsi son « Doublon possible : même TTC et même date »).
@@ -1092,8 +1094,8 @@ function totauxCorriges(f, x) {
   const pareil = (a, b) => a == null || b == null || centimes(Math.abs(a)) === centimes(Math.abs(b));
   return Boolean(x) && !(pareil(f.montant_ht, x.montant_ht ?? x.total_ht) && pareil(f.montant_tva, x.montant_tva ?? x.total_tva) && pareil(f.montant_ttc, x.montant_ttc ?? x.total_ttc));
 }
-/** Contrôles qui gardent leur résultat même facture pas lue : un Doublon (numéro, ou TTC et date) ou un « même contenu » allumé. */
-const gardeSansLecture = (c) => (c.id === 'doublon' || c.id === 'doublon_contenu') && (c.etat === 'alerte' || c.etat === 'anomalie');
+/** Contrôles qui gardent leur résultat même facture pas lue : un Doublon (numéro, ou TTC et date), un « même contenu » ou un bon déjà facturé allumé. */
+const gardeSansLecture = (c) => ['doublon', 'doublon_contenu', 'bons_deja_factures'].includes(c.id) && (c.etat === 'alerte' || c.etat === 'anomalie');
 
 /** Retire les champs d'un résultat qui ne valent plus (constat, détail, autre facture) quand une facture n'est pas lue : seule la phrase du problème reste. */
 function sansMarques(c) {
@@ -1116,6 +1118,21 @@ export function fusionnerMemeCause(controles) {
     const { suit: _s, ...point } = reste;
     return { ...point, etat: 'alerte', manque: true, phrase: phraseSeule ?? c.phrase };
   });
+}
+
+/**
+ * « Facturé deux fois ? » (178) : les bons liés de cette facture dont le BL est aussi lié à une autre facture (lignes de v_bons_deja_factures ; la règle est dans la base).
+ * Vue absente (undefined) ou aucun bon : pas de ligne. Lecture en échec (null) : contrôle non fait. Au-delà de 5 bons, `detailConstat` porte l'empreinte de tous : un bon de plus rallume le point.
+ */
+function controleBonsAilleurs(lignes) {
+  if (lignes === undefined || lignes?.length === 0) return [];
+  const c = { id: 'bons_deja_factures', titre: 'Bons de livraison' };
+  if (!lignes) return [{ ...c, etat: 'indisponible', nonFait: 'panne', phrase: 'Bons de livraison illisibles, réessayer' }];
+  const bons = lignes.map((l) => ({ autre: l.autre_facture_id, texte: `BL ${l.bon_numero}, aussi sur ${l.autre_facture_numero ? `la facture ${l.autre_facture_numero}` : 'une autre facture'}` })).sort((a, b) => (a.texte < b.texte ? -1 : 1));
+  const n = bons.length;
+  const reste = n > 5 ? ` ; et ${n - 5} autre${n > 6 ? 's' : ''}` : '';
+  return [{ ...c, etat: 'alerte', autreFactureId: bons[0].autre, phrase: `${n} bon${n > 1 ? 's' : ''} déjà sur une autre facture, facturé${n > 1 ? 's' : ''} deux fois ? ${bons.slice(0, 5).map((b) => b.texte).join(' ; ')}${reste}`,
+    ...(reste ? { detailConstat: `n° ${[...bons.map((b) => b.texte).join('|')].reduce((t, x) => (t * 31 + x.codePointAt(0)) % 4294967291, 7)}` } : {}) }];
 }
 
 /** L'unique contrôle d'un document qui n'est pas une facture : gris (jamais une alerte), avec son ⓘ. */
@@ -1173,7 +1190,9 @@ export function pointsAffiches(controles) {
  * Un acquittement vaut pour UN point dans UN état précis : son CONSTAT (état d'origine, phrase mise au propre, autre facture d'un doublon). Si le constat recalculé diffère,
  * le point se rallume (« l'alerte revient », décision du 22/12). La mise au propre est faite ICI, une seule fois, pour l'écran et pour la porte (la base vérifie seulement la forme).
  * Acquitter 2 : un point acquitté est PASSÉ (`appliquerAcquittements`, plus bas). Un changement des mots d'un contrôle rallume les points acquittés concernés, sauf si l'ancienne phrase reste dans `phraseConstat`. */
-export const CONTROLES_ACQUITTABLES = Object.freeze(['totaux', 'siret', 'destinataire', 'numero_date', 'doublon', 'doublon_contenu', 'iban', 'lignes', 'document']);
+export const CONTROLES_ACQUITTABLES = Object.freeze(['totaux', 'siret', 'destinataire', 'numero_date', 'doublon', 'doublon_contenu', 'iban', 'lignes', 'document', 'bons_deja_factures']);
+/** Ces points ne s'acquittent qu'avec une explication (l'écran, la porte et la base la demandent). */
+export const EXPLICATION_OBLIGATOIRE = Object.freeze(['bons_deja_factures']);
 export const ETATS_CONSTATES = Object.freeze(['alerte', 'anomalie', 'indisponible']);
 export const CONSTAT_MAX = 700;
 export const RAISON_ACQUITTEMENT_MAX = 100;
@@ -1241,6 +1260,9 @@ export function indexerPointsAcquittes(lignes) {
   for (const l of lignes) if (l?.facture_id) (index.get(l.facture_id) ?? index.set(l.facture_id, []).get(l.facture_id)).push(l);
   return index;
 }
+
+/** Même index pour les bons déjà facturés (178) ; undefined (vue absente) le reste. */
+export const indexerBonsAilleurs = (lignes) => (lignes === undefined ? undefined : indexerPointsAcquittes(lignes));
 
 export const nombreAcquittes = (controles) => (Array.isArray(controles) ? controles.filter((c) => c.acquitte).length : 0);
 /** « 1 point acquitté », « 2 points acquittés » ; et la même chose en fin de phrase (« ; … »), '' quand il n'y en a pas. */

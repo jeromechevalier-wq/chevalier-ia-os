@@ -197,6 +197,7 @@ with derniers as materialized (
 )
 select l.facture_id, l.bon_numero, l.bl_recu_id, a.id as autre_facture_id, f.numero as autre_facture_numero
   from lies l join partages p on p.bl_recu_id = l.bl_recu_id
+  join public.factures m on m.id = l.facture_id and m.statut <> 'refusee' and m.archivee_le is null and not exists (select 1 from public.v_factures_test t where t.facture_id = m.id)
  cross join lateral (select public.bl_autre_facture(l.facture_id, l.bl_recu_id) as id) a
   join public.factures f on f.id = a.id;
 comment on view public.v_bons_deja_factures is 'Les bons liés d''une facture dont le BL scanné est aussi lié à une autre facture (« facturé deux fois ? »), avec cette autre facture. Lue par le contrôle bons_deja_factures.';

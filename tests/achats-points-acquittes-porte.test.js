@@ -18,7 +18,8 @@ import {
 import { ACTIONS_PAR_LA_PORTE, ACTIONS_PORTE_SEULEMENT } from '../js/os/actions-metier.js';
 
 const lire = (chemin) => readFileSync(new URL(`../${chemin}`, import.meta.url), 'utf8');
-const MIGRATION = lire('outils/base/migrations/142_points_acquittes.sql');
+// 178 remplace la contrainte et les deux fonctions de 142 (+ « bons_deja_factures », explication obligatoire).
+const MIGRATION = lire('outils/base/migrations/142_points_acquittes.sql') + lire('outils/base/migrations/178_bons_deja_factures.sql');
 
 const F = '00000000-0000-4000-8000-000000000001';
 const AUTRE = '00000000-0000-4000-8000-000000000002';
@@ -120,6 +121,7 @@ describe('AB-8 la porte : acquitter un point, annuler', () => {
       [{ ...ACQ, raison: 'r'.repeat(101) }, 'raison_trop_longue'],
       [{ ...ACQ, controle: 'totaux', etat_constate: 'indisponible' }, 'etat_invalide'],
       [{ ...ACQ, controle: 'doublon', autre_facture_id: F }, 'constat_invalide'],
+      [{ ...ACQ, controle: 'bons_deja_factures', raison: undefined }, 'raison_obligatoire'], [{ ...ACQ, controle: 'bons_deja_factures', raison: '   ' }, 'raison_obligatoire'], // 178
     ];
     for (const [corps, code] of mauvaises) {
       const b = base();

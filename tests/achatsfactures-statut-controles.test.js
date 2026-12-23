@@ -149,8 +149,8 @@ describe('A1-8 le remplissage calcule exactement ce que calcule l’écran', () 
   });
   test('A1-8 parité verrouillée : ecran.js fait toujours le même appel que statut-controles.js (sinon, aligner les deux dans la même PR)', () => {
     const ecran = lire('js/modules/achatsfactures/ecran.js');
-    assert.ok(ecran.includes("pastilles = calculerPastilles(toutes, nb.status === 'fulfilled' ? nb.value : null, complete, analysesLues, qui.status === 'fulfilled' ? qui.value : null, essais, ct.status === 'fulfilled' ? ct.value : null, reconnus, lue.agences ?? null, agenceRetenue, indexerPointsAcquittes(pa.status === 'fulfilled' ? pa.value : null));"));
-    assert.ok(lire('js/modules/achatsfactures/statut-controles.js').includes('agenceRetenue, indexerPointsAcquittes(pa.status === \'fulfilled\' ? pa.value : null));'), 'le même dernier argument côté serveur');
+    assert.ok(ecran.includes("pastilles = calculerPastilles(toutes, nb.status === 'fulfilled' ? nb.value : null, complete, analysesLues, qui.status === 'fulfilled' ? qui.value : null, essais, ct.status === 'fulfilled' ? ct.value : null, reconnus, lue.agences ?? null, agenceRetenue, indexerPointsAcquittes(pa.status === 'fulfilled' ? pa.value : null), indexerBonsAilleurs(ba.status === 'fulfilled' ? ba.value : null));"));
+    assert.ok(lire('js/modules/achatsfactures/statut-controles.js').includes('agenceRetenue, indexerPointsAcquittes(pa.status === \'fulfilled\' ? pa.value : null), indexerBonsAilleurs(ba.status === \'fulfilled\' ? ba.value : null));'), 'le même dernier argument côté serveur');
     assert.ok(ecran.includes('const reconnus = indexerIbansReconnus(reconnusValables(ir.status === \'fulfilled\' ? ir.value : [], originesDeLaListe(toutes)));'));
   });
   test('138 les lectures des fournisseurs et factures de test sont les mêmes fonctions (sorties de essai.js sans changement)', () => {
@@ -327,7 +327,7 @@ describe('A1-8 mode strict : quatre pannes avalées par l’écran arrêtent le 
     assert.equal(await lireFacturesTest(client), null);
     await assert.rejects(client.lire('chantiers', {}));
     assert.equal(pannes.size, 0);
-    assert.deepEqual([...LECTURES_SURVEILLEES].sort(), ['etablissements_fournisseur', 'fournisseurs', 'v_corrections_facture', 'v_factures_corrections_etat', 'v_factures_points_acquittes', 'v_factures_test', 'v_ibans_reconnus']);
+    assert.deepEqual([...LECTURES_SURVEILLEES].sort(), ['etablissements_fournisseur', 'fournisseurs', 'v_bons_deja_factures', 'v_corrections_facture', 'v_factures_corrections_etat', 'v_factures_points_acquittes', 'v_factures_test', 'v_ibans_reconnus']);
   });
   test('A1-8 strict : dans le service, une panne avalée = 503 lecture_partielle, rien d’écrit, file non close, transaction annulée', async () => {
     // La vue des IBAN reconnus existe (catalogue) mais sa lecture tombe en panne : la lecture de l'écran rend [], le service la voit quand même.

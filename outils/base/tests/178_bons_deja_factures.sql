@@ -59,8 +59,10 @@ reset role;
 select pg_temp.entrer('espace-a', 'robot:lecture');
 select set_config('app.par_ou', 'robot:lecture', false);
 set role robot_lecture;
-insert into public.achats_bl_lectures (bl_recu_id, origine, geste, numero, etat, essai, modele, lecture_ref, type_bon) select id, 'ia', 'lecture', '10000009-1', 'lu', 1, 'exemple/modele', id || '/1', 'retour' from p157 where nom = 'r0';
 do $$ begin
+  -- La requête du service (SQL_LECTURE_TYPE, lecture-bl.js), mot pour mot.
+  execute $q$insert into public.achats_bl_lectures (bl_recu_id, origine, geste, numero, fournisseur, siren, date_bon, etat, raison, essai, modele, lecture_ref, type_bon) values ($1, 'ia', 'lecture', $2, $3, $4, $5::date, $6, $7, $8, $9, $10, $11)$q$
+    using pg_temp.id('r0'), '10000009-1', null::text, null::text, null::date, 'lu', null::text, 1, 'exemple/modele', pg_temp.id('r0') || '/1', 'retour';
   perform pg_temp.egal(pg_temp.refus157(format('insert into public.achats_bl_lectures (bl_recu_id, origine, geste, numero, etat, essai, modele, lecture_ref, type_bon) values (%L, ''ia'', ''lecture'', ''1000'', ''lu'', 2, ''exemple/modele'', ''x/2'', ''autre'')', pg_temp.id('r0'))),
     'sqlstate:23514', 'LC2 : un type hors liste est refusé');
 end $$;
@@ -99,7 +101,7 @@ begin
   perform pg_temp.egal(pg_temp.demandes178('D2'), 2, 'LC5 : défaire aussi demande de refaire les contrôles');
   perform pg_temp.lier('D2', '20000001-2', 'd1');
   perform public.rejeter_facture(pg_temp.id('D2'), 'erreur', 'Une phrase', null, 'a_valider', 'alice@exemple.test');
-  perform pg_temp.egal(pg_temp.deja('D1'), '-', 'LC3 : l''autre facture rejetée, l''alerte part');
+  perform pg_temp.egal(pg_temp.deja('D1') || pg_temp.deja('D2'), '--', 'LC3 : l''autre facture rejetée, l''alerte part des deux côtés');
 end $$;
 
 -- ------------------------------------------------------------------ LC4 : l'explication obligatoire

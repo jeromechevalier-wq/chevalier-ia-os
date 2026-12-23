@@ -17,7 +17,7 @@ const extraction = {
   iban: IBAN_D,
 }
 const liee = (o) => ({ id: 'z', statut: 'acceptee', numero: 'Z', numero_normalise: 'Z', montant_ttc: 1, date_facture: '2026-01-01', fournisseur: 'X', fournisseur_siren: IDENT.siren, iban_normalise: IBAN_D, email_expediteur: 'a@exemple.example', ...o })
-const controler = (f, memes, lignes) => controlerFacture(f, memes, lignes, IDENT, { contenu: { lignesVoisines: new Map() }, agences: [] }) // avec « même contenu » : c'est ce que montre l'Examiner
+const controler = (f, memes, lignes) => controlerFacture(f, memes, lignes, IDENT, { contenu: { lignesVoisines: new Map() }, agences: [], bonsAilleurs: [{ bon_numero: '1001', autre_facture_id: 'z', autre_facture_numero: 'Z' }] }) // avec « même contenu » : c'est ce que montre l'Examiner
 
 // A1 à A4 : les huit contrôles actifs (PR A d'Achats : le contrôle « Adresse d'envoi » est retiré) sont les mêmes dans le calcul, la liste « Nos contrôles anti-arnaque » et les « i ».
 describe('Nos contrôles : le texte de la ligne IBAN dit la règle « connu à partir de 2 factures qui comptent »', () => {
@@ -48,8 +48,9 @@ describe('A1 : les contrôles actifs sont cohérents partout', () => {
     // Pour « totaux » et « lignes », la facture montre une phrase (le résultat) et garde le même nom court.
     expect(calcules.map((c) => c.nom ?? c.titre)).toEqual(ACTIFS.map((a) => a.titre))
   })
-  test('A1c : 9 contrôles actifs (« Doublon probable (même contenu) », 13/12/2026 ; « Numéro et date », Contrôles 1 ; « Agence du fournisseur », B1a), dont UN seul contrôle de l’IBAN (12/12/2026) ; plus de contrôle d’adresse d’envoi (PR A d’Achats, A.2)', () => {
-    expect(ACTIFS).toHaveLength(9)
+  test('A1c : 10 contrôles actifs (« Bons de livraison », 178 ; « Doublon probable (même contenu) », 13/12/2026 ; « Numéro et date », Contrôles 1 ; « Agence du fournisseur », B1a), dont UN seul contrôle de l’IBAN (12/12/2026) ; plus de contrôle d’adresse d’envoi (PR A d’Achats, A.2)', () => {
+    expect(ACTIFS).toHaveLength(10)
+    expect(ACTIFS.map((a) => a.id)).toContain('bons_deja_factures')
     expect(ACTIFS.map((a) => a.id)).toContain('agence')
     expect(ACTIFS.map((a) => a.id)).toContain('numero_date')
     expect(ACTIFS.map((a) => a.id)).toContain('doublon_contenu')
