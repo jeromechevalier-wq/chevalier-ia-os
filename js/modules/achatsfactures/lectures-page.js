@@ -19,7 +19,7 @@ import { factureAffichee, VUE_ETAT, COLONNES_ETAT, VUE_LIGNES_DETAIL, COLONNES_L
   TRI_HISTORIQUE_FACTURE as TRI_CORRECTIONS } from './corrections-donnees.js';
 import { VUE_HISTORIQUE_FACTURE, VUE_HISTORIQUE_TOTAL, COLONNES_HISTORIQUE_FACTURE, COLONNES_HISTORIQUE_TOTAL, TRI_HISTORIQUE_FACTURE } from './historique-facture-logique.js';
 import { VUE_ENDROITS, VUE_LIGNES as VUE_LIGNES_AFFECTEES, COLONNES_ENDROITS, COLONNES_LIGNES_AFFECTEES, TRI_ENDROITS, TRI_LIGNES_AFFECTEES, VUE_PROPOSITIONS, COLONNES_PROPOSITIONS, TRI_PROPOSITIONS,
-  VUE_PROPOSITION_FACTURE, COLONNES_PROPOSITION_FACTURE, TRI_PROPOSITION_FACTURE } from './affectation-donnees.js';
+  VUE_PROPOSITION_FACTURE, COLONNES_PROPOSITION_FACTURE, TRI_PROPOSITION_FACTURE, VUE_LIENS_FACTURE, COLONNES_LIENS_FACTURE } from './affectation-donnees.js';
 import { LECTURES_NOMS_COURTS, FILTRES_NOMS_COURTS } from '../achatscommun/noms-courts.js';
 import { enDepassement } from '../achatscommun/contestations.js';
 import { VUE_LIGNES_PRIX_REFERENCE, COLONNES_LIGNES_PRIX_REFERENCE, VUE_CONTESTATIONS as VUE_SUIVIS_CORRECTION } from '../achatscommun/contestations-donnees.js';
@@ -145,6 +145,10 @@ export function etapeSuivante(factureId, resultats) {
   ajouter('affectation_lignes', VUE_LIGNES_AFFECTEES, { colonnes: COLONNES_LIGNES_AFFECTEES, filtres: parFacture, tri: TRI_LIGNES_AFFECTEES });
   ajouter('affectation_propositions', VUE_PROPOSITIONS, { colonnes: COLONNES_PROPOSITIONS, filtres: parFacture, tri: TRI_PROPOSITIONS }); // AF5a (136) : le chantier lu sur chaque bon
   ajouter('affectation_proposition_facture', VUE_PROPOSITION_FACTURE, { colonnes: COLONNES_PROPOSITION_FACTURE, filtres: parFacture, tri: TRI_PROPOSITION_FACTURE }); // 166 : le chantier lu en tête d'une facture sans bon
+  // 178 : l'étoile de chaque texte lu (chantiers ; agence sauf facture rejetée) : mêmes lectures que lireLiensFacture.
+  const liensDe = (caseCode) => ({ colonnes: COLONNES_LIENS_FACTURE, filtres: [['facture_id', 'eq', fid], ['case_code', 'eq', caseCode]], tri: ['endroit'] });
+  ajouter('liens_ia_chantier', VUE_LIENS_FACTURE, liensDe('chantier'));
+  if (f.statut !== 'refusee') ajouter('liens_ia_agence', VUE_LIENS_FACTURE, liensDe('agence'));
   ajouter('depassements', VUE_LIGNES_PRIX_REFERENCE, { colonnes: COLONNES_LIGNES_PRIX_REFERENCE, filtres: parFacture, tri: ['position', 'ligne_id'] });
   const parOrigine = [['facture_origine_id', 'eq', String(fid)]];
   ajouter('discussions_facture', VUE_DISCUSSIONS, { colonnes: COLONNES_DISCUSSIONS, filtres: parOrigine, tri: ['decision_id'] });

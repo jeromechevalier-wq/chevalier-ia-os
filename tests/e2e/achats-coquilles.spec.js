@@ -18,11 +18,11 @@ const FICHE = () => ({ adresseBase: https('base.exemple.test'), clePublique: 'cl
 const MODULES = [
   { id: 'achatsfournisseurs', route: 'achatsfournisseurs/liste', menu: 'Fournisseurs', titre: 'Fournisseurs' },
   { id: 'achatschantiers', route: 'achatschantiers/liste', menu: 'Chantiers', titre: 'Chantiers' },
-  { id: 'achatsarticles', route: 'achatsarticles/liste', menu: 'Articles', titre: 'Articles' },
-  { id: 'achatsfactures', route: 'achatsfactures/liste', menu: 'Factures', titre: 'Factures' },
+  { id: 'achatsarticles', route: 'achatsarticles/liste', menu: 'Liste', titre: 'Articles' },
+  { id: 'achatsfactures', route: 'achatsfactures/liste', menu: 'Toutes', titre: 'Factures' },
   { id: 'tableauachats', route: 'tableauachats/tableau', menu: 'Tableau de bord des achats', titre: 'Tableau de bord des achats' },
 ];
-const MENU_ACHATS = ['Factures en cours', 'Rapprochement BL à venir', 'Rapprochement Factures à venir', 'Rapprochement Comptes à venir', 'Prix en hausse', 'Négociations', 'Articles à rapprocher', 'Fournisseurs', 'Chantiers', 'Articles', 'Factures', 'Tableau de bord des achats', 'Historique'];
+const MENU_ACHATS = ['En cours', 'Toutes', 'Historique', 'Prix en hausse', 'Négociations', 'Liste', 'À rapprocher', 'Fournisseurs', 'Chantiers', 'Tableau de bord des achats'];
 // Plus aucune coquille : chaque module Achats a son écran et son propre fichier de tests ; ce fichier ne garde que ce que les modules ont en commun (menu, accès, Réglages).
 const etat = (page) => page.locator('[data-role="achats-etat"]');
 

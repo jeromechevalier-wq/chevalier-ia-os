@@ -233,6 +233,8 @@ export const LECTURES_NAVIGATEUR = Object.freeze([
   // 177 (23/12/2026) : tous les liens « texte lu → choix » (chantiers et agences), leur étoile et leurs deux compteurs (Réglages › Achats) ; et l'agence que la mémoire propose pour UNE facture.
   // Pas pour l'assistant ; jamais n8n. Base sans 177 : la table d'avant, et l'agence proposée comme avant.
   'v_choix_ia_retenus', 'v_agences_lues_factures',
+  // 178 : pour UNE facture, chaque texte lu, son lien, son étoile et ses validations de suite. Pas pour l'assistant ; jamais n8n. Base sans 178 : la fiche garde le réglage par fournisseur.
+  'v_liens_ia_facture',
   // 145, écran A4 « fiche sans Rouvrir » (22/12/2026) : la phrase « Cette facture compte dans les prix et les budgets depuis le … » de la fiche (comptee, comptee_le).
   // Lecture seule ; pas ouverte à l'assistant ; jamais n8n (elle RESTE dans LECTURES_INTERDITES_N8N). Lecture de secours : base sans 145, la fiche dit « – ⓘ ».
   'v_factures_comptage',
@@ -389,7 +391,7 @@ export const LECTURES_INTERDITES_N8N = Object.freeze(['factures_rejets', 'v_fact
   'v_chantiers_lus_bons', 'v_noms_chantiers_lus', 'noms_chantiers_lus', // 136 (AF5a) : propositions et écritures retenues, jamais n8n
   'v_chantiers_lus_factures', // 166 : le chantier lu en tête d'une facture sans bon
   'v_agences_posees', // 175 : qui a posé l'agence d'une facture
-  'v_choix_ia_retenus', 'v_agences_lues_factures', 'choix_ia_verdicts', // 177 : la mémoire des propositions, ses compteurs et ses verdicts
+  'v_choix_ia_retenus', 'v_agences_lues_factures', 'choix_ia_verdicts', 'v_liens_ia_facture', // 177, 178 : la mémoire des propositions, ses compteurs, ses verdicts et les liens d'une facture
   'v_noms_chantiers_lus_fournisseurs', // 158 (L10) : les écritures retenues, fournisseur par fournisseur
   // 137 (machine à calculer les hausses) : les trois tables et les cinq vues des carnets : jamais n8n. Cinq d'entre elles se lisent à l'écran depuis la PR 2a (LECTURES_NAVIGATEUR) ;
   // carnets_hausses, negociations_references et v_carnets_hausses_ecarts ne se lisent par aucune voie de la porte. L'assistant : quatre vues (PR 2b, LECTURES_ASSISTANT).

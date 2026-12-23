@@ -476,6 +476,22 @@ a.ct-lien { display: inline; }
 .coche-valider { display: inline-grid; place-items: center; flex: none; width: var(--h-ctrl); height: var(--h-ctrl); padding: 0; border: 1px solid var(--succes); border-radius: var(--rayon); background: color-mix(in srgb, var(--succes) 16%, transparent); color: var(--succes); cursor: pointer; }
 .coche-valider:hover:not(:disabled) { background: color-mix(in srgb, var(--succes) 32%, transparent); }
 .coche-valider:disabled { cursor: not-allowed; opacity: .5; }
+/* L'étoile PAR LIEN (23/12/2026, js/modules/regles/etoile-lien.js, maquette validée) : une rangée « case, coche, étoile ». La case prend la place qui reste : sans coche, elle s'allonge jusqu'à
+   l'étoile ; les bords gauches et les étoiles restent alignés d'une rangée à l'autre. */
+.case-ia { display: flex; align-items: center; gap: var(--esp-3); flex: 1 1 0; min-width: 0; max-width: 100%; }
+.case-ia > .etape-case-zone { display: block; flex: 1 1 0; min-width: 0; }
+.case-ia > .etape-case-zone > .etape-case { width: 100%; box-sizing: border-box; }
+.case-ia .etape-case-texte { flex: 1 1 0; }
+.etoile-lien { position: relative; display: inline-flex; justify-content: center; flex: none; width: 40px; }
+.etape-menu.menu-etoile, .case-agence .etape-menu.menu-etoile { inset-inline: auto 0; width: 320px; }
+.menu-etoile-titre { padding: var(--esp-2) var(--esp-3); color: var(--texte2); font-size: var(--fs-petit); }
+.etape-menu-avec-signe { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: var(--esp-3); }
+.etape-menu-avec-signe > .etoile-ia { grid-row: span 2; }
+.etape-menu-avec-signe[aria-selected="true"] { background: var(--panneau2); }
+.sous-case-ia { display: block; margin-top: var(--esp-1); }
+.question-auto { margin: var(--esp-1) 0 0; font-size: var(--fs-petit); overflow-wrap: anywhere; }
+.case-agence .case-ia { flex: 0 1 480px; }
+.case-ia-titre > [data-role='texte-lu'] { text-transform: none; letter-spacing: normal; font-size: var(--fs-petit); }
 /* Le titre d'une case : son nom, l'étoile du réglage, le réglage en petit gris ; le cadre du réglage s'ouvre dessous. */
 .reglage-ia-case-titre { display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-3); margin-bottom: var(--esp-1); }
 /* « Agence » prend toute la largeur : l'agence proposée se lit en entier avant d'être validée, et le cadre du réglage a la place de s'ouvrir. Les champs suivants remontent (dense). */

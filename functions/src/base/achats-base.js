@@ -137,7 +137,7 @@ export const MESSAGE_NOM_PRIS = 'Ce nom est déjà pris par un autre article de 
 export const MESSAGE_ESSAI_RESERVE = 'Seul l’administrateur peut marquer un fournisseur de test.';
 // 058 (Courrier PR 7b) : le moteur de lecture des factures (n8n ou notre code) ne se change que par l'écran et par le compte de Jérôme (liste `comptesEssai`, même règle que la case ci-dessus).
 /** 177 : l'étoile d'un lien « texte lu → choix » se règle par le titulaire seul, à l'écran. */
-export const MESSAGE_LIEN_IA_RESERVE = 'Seul l’administrateur peut changer ce réglage.';
+export const MESSAGE_LIEN_IA_PAR_ECRAN = 'Ce réglage se change à l’écran.';
 export const MESSAGE_LIENS_IA_PAS_INSTALLES = 'Le réglage de l’IA par texte lu n’est pas encore installé dans la base de cette maison.';
 export const MESSAGE_MOTEUR_LECTURE_RESERVE = 'Seul l’administrateur peut changer le moteur de lecture des factures.';
 export const MESSAGE_MOTEUR_INCONNU = 'Moteur inconnu : n8n ou notre_code.';
@@ -808,10 +808,10 @@ const DEFINITIONS = Object.freeze({
     fonction: 'retirer_nom_chantier_lu', personne: true, sansQui: true, rend: 'nom_chantier_lu_id', pasInstalle: MESSAGE_NOMS_CHANTIERS_PAS_INSTALLES,
     cles: Object.freeze({ id: 'uuid' }), args: (d) => ({ p_id: d.id }),
   }),
-  // 177 (23/12/2026) : l'étoile d'un lien « texte lu → choix » (je valide moi-même, sans IA ; « automatique » refusé par la base tant que le moteur n'existe pas). Écran seulement ET
-  // compte du titulaire seul (contrôlé ICI avant la base). `mode_vu` : le réglage affiché ; différent en base : a_change.
+  // 177 (23/12/2026) : l'étoile d'un lien « texte lu → choix » (automatique, je valide moi-même, sans IA ; « automatique » refusé par une base sans 178). Écran seulement,
+  // tout compte de l'espace : une seule étoile par lien, partagée (décision du propriétaire du 23/12/2026). `mode_vu` : le réglage affiché ; différent en base : a_change.
   regler_mode_choix_ia: Object.freeze({
-    fonction: 'regler_mode_choix_ia', personne: true, ecranSeulement: true, messageEcran: MESSAGE_LIEN_IA_RESERVE, sansQui: true, rend: 'lien_id', pasInstalle: MESSAGE_LIENS_IA_PAS_INSTALLES,
+    fonction: 'regler_mode_choix_ia', personne: true, ecranSeulement: true, messageEcran: MESSAGE_LIEN_IA_PAR_ECRAN, sansQui: true, rend: 'lien_id', pasInstalle: MESSAGE_LIENS_IA_PAS_INSTALLES,
     cles: Object.freeze({ id: 'uuid', mode: 'court', mode_vu: 'court' }), args: (d) => ({ p_id: d.id, p_mode: d.mode, p_mode_vu: d.mode_vu }),
   }),
   // 100 (AF1, 15/12/2026) : affecter une facture (« Où ? » et « Quoi ? » sur toute la facture, un bon de livraison ou une ligne). Une personne seulement (écran ou assistant),
@@ -1188,7 +1188,7 @@ export const REFUS_LIEN_IA = Object.freeze({
   a_change: [409, 'Ce réglage vient de changer. Recharge la page.'],
   auto_indisponible: [409, 'La validation automatique n’est pas encore disponible.'],
   mode_invalide: [400, 'Ce réglage n’existe pas.'],
-  voie_refusee: [403, MESSAGE_LIEN_IA_RESERVE],
+  voie_refusee: [403, MESSAGE_LIEN_IA_PAR_ECRAN],
 });
 const DETAILS_PAR_ACTION = Object.freeze({
   regler_mode_choix_ia: REFUS_LIEN_IA, // 177
@@ -1766,8 +1766,6 @@ export function creerServiceAchatsBase({ lireConfiguration, ouvrirConnexion, est
     if (toucheEssai(action, d) && !(appelant.voie === 'navigateur' && titulairesEssai.includes(qui))) refuser(new ErreurPorte(403, 'essai_reserve', MESSAGE_ESSAI_RESERVE));
     // 058 : le moteur de lecture des factures : voie de l'écran ET compte de Jérôme (liste fermée), sinon refus avant tout. Les autres voies ont déjà été refusées plus haut (écran seulement).
     if (action === 'regler_lecture_factures_moteur' && !(appelant.voie === 'navigateur' && titulairesEssai.includes(qui))) refuser(new ErreurPorte(403, 'moteur_lecture_reserve', MESSAGE_MOTEUR_LECTURE_RESERVE));
-    // 177 : l'étoile d'un lien : pareil (écran ET compte du titulaire).
-    if (action === 'regler_mode_choix_ia' && !(appelant.voie === 'navigateur' && titulairesEssai.includes(qui))) refuser(new ErreurPorte(403, 'lien_ia_reserve', MESSAGE_LIEN_IA_RESERVE));
     // 138 : la source des contrôles des factures : même règle (écran ET compte du titulaire).
     if (action === 'regler_controles_factures_source' && !(appelant.voie === 'navigateur' && titulairesEssai.includes(qui))) refuser(new ErreurPorte(403, 'controles_source_reserve', MESSAGE_CONTROLES_SOURCE_RESERVE));
     // 145 : l'essai chiffré : même règle (écran ET compte du titulaire). Les deux gestes du comptage ont besoin du recalcul des contrôles : pas branché = refus avant la base.

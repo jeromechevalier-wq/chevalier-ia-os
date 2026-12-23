@@ -322,35 +322,11 @@ async function ficheFournisseur(page, reglesIa = { mode: 'sans_ia' }) {
     };
   }, reglesIa);
   await connecter(page, undefined, { route: `achatsfactures/fournisseur/${UUID_FO}` });
-  await expect(page.locator('section[data-role="reglages-ia-fournisseur"]')).toBeVisible();
+  await expect(page.locator('section[data-role="factures-fournisseur"]')).toBeVisible();
 }
 
-test('S9 encart de la fiche fournisseur : « Réglages de l’IA » sous « Détails », une ligne « Chantier » (étoile, réglage, « Modifier » qui ouvre le même cadre) et la phrase', async ({ page }) => {
+test('S9 (23/12/2026) la fiche fournisseur n’a plus d’encart « Réglages de l’IA » : l’étoile est portée par chaque texte lu', async ({ page }) => {
   await ficheFournisseur(page);
-  const encart = page.locator('section[data-role="reglages-ia-fournisseur"]');
-  await expect(encart.locator('.bloc-repliable-titre-texte')).toHaveText('Réglages de l’IA');
-  // Sous « Détails » : la première section du bas de la fiche, avant les négociations, le payé en trop et les factures.
-  const roles = await page.locator('.ff-colonne > section').evaluateAll((s) => s.map((x) => x.dataset.role));
-  expect(roles.indexOf('reglages-ia-fournisseur')).toBeLessThan(roles.indexOf('factures-fournisseur'));
-  const ligne = encart.locator('[data-role="ligne-encart"]');
-  await expect(ligne).toHaveCount(1);
-  await expect(ligne).toContainText('Chantier');
-  await expect(ligne.locator('[data-role="etoile-ia"]')).toHaveAttribute('data-aspect', 'grise');
-  await expect(ligne.locator('[data-role="reglage-court"]')).toHaveText('Ne pas utiliser l’IA'); // dessin 09 : le libellé long
-  // « Modifier » est un lien, à droite de la ligne.
-  await expect(ligne.locator('[data-action="modifier-reglage-ia"]')).toHaveClass(/reglage-ia-modifier/);
-  const [bl, bm] = await Promise.all([ligne.boundingBox(), ligne.locator('[data-action="modifier-reglage-ia"]').boundingBox()]);
-  expect(bl.x + bl.width - (bm.x + bm.width)).toBeLessThan(8);
-  await expect(encart.locator('[data-role="phrase-encart"]')).toHaveText(`Ces réglages valent pour les prochaines factures de ${FOURNISSEURS[0].nom}. Les anciens réglages restent dans l’historique.`);
-  // Fiche LARGE (Résumé et Détails côte à côte), photographiée à 1280 px puis ramenée à 900 px hors du test.
-  if (DOSSIER) { await attendreCalme(page, 300, 4000); await encart.evaluate((el) => el.scrollIntoView({ block: 'center' })); await page.screenshot({ path: `${DOSSIER}/S9-fiche-fournisseur-large.png`, animations: 'disabled' }); }
-  await ligne.locator('[data-action="modifier-reglage-ia"]').click();
-  await expect(encart.locator('[data-role="cadre-reglage"] .reglage-ia-cadre-titre')).toHaveText(`Réglage de ${FOURNISSEURS[0].nom} pour : le chantier`);
-  await expect(encart.locator('[data-role="explication-choix"]').nth(1)).toHaveText('L’IA remplit, tu valides à chaque fois.'); // pas d'exemple du jour hors d'une facture
-  await encart.locator('[data-role="choix-reglage"][data-mode="manuel"] input').check();
-  await encart.locator('[data-action="enregistrer-reglage-ia"]').click();
-  await expect(encart.locator('[data-role="message-reglage-ia"]')).toContainText('✓ Réglage enregistré.');
-  await expect(ligne.locator('[data-role="etoile-ia"]')).toHaveAttribute('data-aspect', 'pointilles');
-  expect(await page.evaluate(() => window.__regles.appels.filter((a) => a[0] === '/action/regles_regler').map((a) => a[1]))).toEqual([
-    { module: 'achatsfactures', cible_type: 'fournisseur', cible_cle: '0000000b-0000-4000-8000-0000000000f2', case_code: 'chantier', mode: 'manuel', mode_attendu: 'sans_ia' }]);
+  await expect(page.locator('section[data-role="reglages-ia-fournisseur"], [data-role="ligne-encart"], [data-role="etoile-ia"]')).toHaveCount(0);
+  expect(await page.evaluate(() => window.__regles.appels.filter((a) => a[0].startsWith('/action/regles_')).length)).toBe(0); // plus rien n'est lu pour lui
 });

@@ -3,7 +3,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { TEXTES_ETOILE, ETIQUETTES_ETAT, TEXTES_VALIDER, TEXTES_BON, TEXTES_ETAPE_IA, LU_PAR_RAISON, MODES_ETOILE, MOTS_INTERDITS, NOMS_CASES, NOMS_CASES_ARTICLE, de, modeDecrit, ETOILE } from '../js/modules/regles/textes.js';
+import { TEXTES_LIEN_IA, TEXTES_ETOILE, ETIQUETTES_ETAT, TEXTES_VALIDER, TEXTES_BON, TEXTES_ETAPE_IA, LU_PAR_RAISON, MODES_ETOILE, MOTS_INTERDITS, NOMS_CASES, NOMS_CASES_ARTICLE, de, modeDecrit, ETOILE } from '../js/modules/regles/textes.js';
 import { creerDonneesRegles, fournisseurValide } from '../js/modules/regles/donnees.js';
 import { inscriptionsRegles, csvTableRegles, TABLES_EXPORT, MESSAGE_COUPE } from '../js/modules/regles/export.js';
 import { lusParBon } from '../js/modules/achatsfactures/affectation-donnees.js';
@@ -21,7 +21,7 @@ function tousLesTextes() {
     else if (typeof v === 'function') sortie.push(String(v('Fournisseur A', 'Chantier')));
     else if (v && typeof v === 'object') for (const x of Object.values(v)) prendre(x);
   };
-  for (const o of [TEXTES_ETOILE, ETIQUETTES_ETAT, TEXTES_VALIDER, TEXTES_BON, TEXTES_ETAPE_IA, MODES_ETOILE, NOMS_CASES, NOMS_CASES_ARTICLE]) prendre(o);
+  for (const o of [TEXTES_LIEN_IA, TEXTES_ETOILE, ETIQUETTES_ETAT, TEXTES_VALIDER, TEXTES_BON, TEXTES_ETAPE_IA, MODES_ETOILE, NOMS_CASES, NOMS_CASES_ARTICLE]) prendre(o);
   return sortie;
 }
 
@@ -36,7 +36,7 @@ describe('S13 textes et mots interdits', () => {
   test('S13 aucun prénom dans les textes ni dans les fichiers du composant', () => {
     const prenoms = /\b(Jérôme|Jerome|Gilles|Jana|Ingrid|Sandrine|Charles)\b/;
     for (const t of tousLesTextes()) assert.ok(!prenoms.test(t), t);
-    for (const f of ['js/modules/regles/etoile.js', 'js/modules/regles/textes.js', 'js/modules/regles/donnees.js', 'js/modules/regles/export.js', 'js/modules/regles/liste-choix.js']) assert.ok(!prenoms.test(lire(f)), f);
+    for (const f of ['js/modules/regles/etoile.js', 'js/modules/regles/textes.js', 'js/modules/regles/donnees.js', 'js/modules/regles/export.js', 'js/modules/regles/liste-choix.js', 'js/modules/regles/etoile-lien.js']) assert.ok(!prenoms.test(lire(f)), f);
   });
   test('S13 le composant n\'écrit aucun texte en dur : tout vient de textes.js', () => {
     const c = code('js/modules/regles/etoile.js');

@@ -55,7 +55,7 @@ test('MJ1 maison Achats + Courrier, Achats réservés, compte NON titulaire : au
   expect(await blocs(page)).not.toContain('achats');
   await expect(page.locator('.menu .menu-entree[data-chemin^="courrier"]')).toHaveCount(1);
   for (const prefixe of ACHATS) await expect(page.locator(`.menu .menu-entree[data-chemin^="${prefixe}"]`)).toHaveCount(0);
-  await expect(page.locator('.menu', { hasText: 'Factures en cours' })).toHaveCount(0);
+  await expect(page.locator('.menu .menu-entree[data-nom="Factures en cours"]')).toHaveCount(0);
   await attendreCalme(page);
   expect(await achats()).toEqual([]); // un module retiré n'est ni monté ni démarré : aucune lecture de ses tables, aucun compteur
   await capturer(page, 'MJ1-menu-non-titulaire', { menu: true });
@@ -87,7 +87,7 @@ test('MJ2 même maison, compte TITULAIRE : menu et accueil identiques à une mai
   expect(page.url()).toBe(avant.url);
   expect(await blocs(page)).toEqual(avant.blocs);
   expect(await entreesMenu(page)).toEqual(avant.entrees);
-  await expect(page.locator('.menu .menu-entree', { hasText: 'Factures en cours' })).toHaveCount(1);
+  await expect(page.locator('.menu .menu-entree[data-nom="Factures en cours"]')).toHaveCount(1);
   await capturer(page, 'MJ2-menu-titulaire', { menu: true });
 });
 
