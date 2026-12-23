@@ -740,6 +740,8 @@ export function garderTauxRanges(lignes = [], rangees = []) {
     if (nombre(l.taux_tva) !== null || !memes.length || memes.length !== apres.get(k).length) return l;
     const taux = nombre(memes[0].taux_tva);
     if (taux === null || !memes.every((r) => nombre(r.taux_tva) === taux && reste(r, l))) return l;
+    // Relecture Fable du 23/12 : une jumelle que la relecture rend avec un AUTRE taux que le taux rangé : c'est un doute, rien n'est gardé.
+    if (!apres.get(k).every((n) => nombre(n.taux_tva) === null || nombre(n.taux_tva) === taux)) return l;
     gardes.push(i + 1);
     return { ...l, taux_tva: taux };
   });

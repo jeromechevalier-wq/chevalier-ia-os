@@ -301,6 +301,8 @@ describe('TT : le taux de TVA déjà rangé d\'une ligne que la relecture rend s
       ['une ligne de plus', [lue('Taxe éco', 10), lue('Taxe éco', 10)], [T]], ['deux taux', [lue('Taxe éco', 10), lue('Taxe éco', 10)], [T, { ...T, taux_tva: 10 }]], ['un taux vide', [lue('Taxe éco', 10), lue('Taxe éco', 10)], [T, { ...T, taux_tva: null }]], ['rien de rangé', [lue('Taxe éco', 10)], []],
     ]) assert.deepEqual(g(l, r), [l.map(() => null), []], nom);
     assert.deepEqual(g([lue('Taxe éco', 10), lue('Taxe éco', 10)], [T, T]), [[20, 20], [1, 2]], 'doubles au même taux');
+    assert.deepEqual(g([lue('Taxe éco', 10, { taux_tva: 10 }), lue('Taxe éco', 10)], [T, T]), [[10, null], []], 'une jumelle relue à un autre taux : doute, rien de gardé');
+    assert.deepEqual(g([lue('Taxe éco', 10, { taux_tva: 20 }), lue('Taxe éco', 10)], [T, T]), [[20, 20], [2]], 'une jumelle relue au même taux');
   });
 });
 
