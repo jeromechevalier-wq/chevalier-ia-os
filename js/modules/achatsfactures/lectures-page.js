@@ -11,6 +11,7 @@ import {
   COLONNES_FACTURE_EXAMINER, COLONNES_LIEES, COLONNES_CHANTIERS_EXAMINER, COLONNES_CHANTIER_NOM, COLONNES_AGENCES_EXAMINER, TABLE_FOURNISSEURS, COLONNES_FOURNISSEURS, TABLE_LIGNES_FACTURE,
   COLONNES_LIGNE, VUE_REPRISE, COLONNES_REPRISE, TABLE_REPERES, COLONNES_REPERES, TRI_REPERES, COLONNES_LIGNES_ARTICLES, VUE_ARTICLES_NATURE, COLONNES_ARTICLES_NATURE, TABLE_RAPPROCHEMENTS, COLONNES_RAPPROCHEMENTS,
   TABLE_ARTICLES_REFERENCE, COLONNES_ARTICLES_REFERENCE, VUE_LIENS_ARTICLES, COLONNES_LIENS_ARTICLES, VUE_ETAT_IA, COLONNES_ETAT_IA, VUE_REJETS, COLONNES_REJET, VUE_COMPTAGE, VUE_AGENCE_POSEE, COLONNES_AGENCE_POSEE, COLONNES_COMPTAGE,
+  VUE_AGENCE_LUE, COLONNES_AGENCE_LUE,
 } from './logique.js';
 import { TABLE_FOURNISSEURS_ESSAI, COLONNES_ESSAI, VUE_FACTURES_TEST, COLONNES_FACTURES_TEST } from '../achatscommun/base-supabase.js';
 import { sirenDe, tvaUeDe, cleNomFournisseur, candidatsContenu, cleDoublon, numeroNormalise, numerosDe, numerosSansSiren } from './controles.js';
@@ -20,6 +21,7 @@ import { factureAffichee, VUE_ETAT, COLONNES_ETAT, VUE_LIGNES_DETAIL, COLONNES_L
 import { VUE_HISTORIQUE_FACTURE, VUE_HISTORIQUE_TOTAL, COLONNES_HISTORIQUE_FACTURE, COLONNES_HISTORIQUE_TOTAL, TRI_HISTORIQUE_FACTURE } from './historique-facture-logique.js';
 import { VUE_ENDROITS, VUE_LIGNES as VUE_LIGNES_AFFECTEES, COLONNES_ENDROITS, COLONNES_LIGNES_AFFECTEES, TRI_ENDROITS, TRI_LIGNES_AFFECTEES, VUE_PROPOSITIONS, COLONNES_PROPOSITIONS, TRI_PROPOSITIONS,
   VUE_PROPOSITION_FACTURE, COLONNES_PROPOSITION_FACTURE, TRI_PROPOSITION_FACTURE, VUE_LIENS_FACTURE, COLONNES_LIENS_FACTURE } from './affectation-donnees.js';
+import { VUE_COMPTE_BL, COLONNES_COMPTE_BL, VUE_RAPPROCHEMENT, COLONNES_RAPPROCHEMENT } from './bl-donnees.js';
 import { LECTURES_NOMS_COURTS, FILTRES_NOMS_COURTS } from '../achatscommun/noms-courts.js';
 import { enDepassement } from '../achatscommun/contestations.js';
 import { VUE_LIGNES_PRIX_REFERENCE, COLONNES_LIGNES_PRIX_REFERENCE, VUE_CONTESTATIONS as VUE_SUIVIS_CORRECTION } from '../achatscommun/contestations-donnees.js';
@@ -174,6 +176,7 @@ export function etapeSuivante(factureId, resultats) {
   // A4 : « Cette facture compte … depuis le … » (vue 145) ; une facture rejetée n'a pas de phrase (la vue ne la porte pas).
   else ajouter('comptage', VUE_COMPTAGE, { colonnes: COLONNES_COMPTAGE, filtres: parFacture, tri: ['facture_id'] });
   if (f.statut !== 'refusee') ajouter('agence_posee', VUE_AGENCE_POSEE, { colonnes: COLONNES_AGENCE_POSEE, filtres: parFacture, tri: ['facture_id'] }); // 175 : qui a posé l'agence
+  if (f.statut === 'a_valider') ajouter('agence_lue', VUE_AGENCE_LUE, { colonnes: COLONNES_AGENCE_LUE, filtres: parFacture, tri: ['facture_id'] }); // 177 : l'agence que la mémoire propose
   ajouter('points_acquittes', VUE_POINTS_ACQUITTES, { colonnes: COLONNES_POINTS_ACQUITTES, filtres: parFacture, tri: ['id'] }); // Acquitter 2 (142)
   LECTURES_NOMS_COURTS.forEach((x, i) => ajouter(`noms_courts_${i}`, x.table, { colonnes: x.colonnes, filtres: FILTRES_NOMS_COURTS, tri: ['id'] }));
   if (correction.disponible === 'ok') {
@@ -191,6 +194,9 @@ export function etapeSuivante(factureId, resultats) {
   if (!siren && !tva && nomCle) ajouter('voisines_nom', TABLE_FACTURES, { colonnes: COLONNES_LIEES, filtres: [['fournisseur', 'ilike', String(f.fournisseur)], ['id', 'neq', fid]], tri: ['id'], ...lot });
 
   lecturesMemeNumero(f, fid).forEach(({ table, ...l }, i) => ajouter(`meme_numero_${i}`, table, l)); // FOU1 : « Doublon » d'une facture sans SIREN
+  // 157 : l'étape « Bons de livraison » (lireBons, bl-donnees.js), en dernier : si le serveur manque de temps, c'est elle qui est omise, jamais la facture.
+  ajouter('bl_compte', VUE_COMPTE_BL, { colonnes: COLONNES_COMPTE_BL, filtres: parFacture, tri: ['facture_id'] });
+  ajouter('bl_rapprochement', VUE_RAPPROCHEMENT, { colonnes: COLONNES_RAPPROCHEMENT, filtres: parFacture, tri: ['bon_numero'] });
 
   // L'historique : le total seulement après les événements lus.
   if (ok('historique')) ajouter('historique_total', VUE_HISTORIQUE_TOTAL, { colonnes: COLONNES_HISTORIQUE_TOTAL, filtres: parFacture, tri: ['facture_id'] });
