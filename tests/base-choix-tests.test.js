@@ -56,6 +56,10 @@ describe('choix des tests de la base', () => {
     assert.deepEqual(petit('create or replace function f_garde() returns trigger language plpgsql as $$ begin return null; end $$;').fichiers, ['01_structure.sql', '22_t_b.sql'], 'la table du déclencheur');
     assert.deepEqual(petit("do $$ begin execute format('alter table %I add c int', 't_b'); end $$;").fichiers, ['01_structure.sql', '22_t_b.sql'], 'noms écrits dans le bloc');
     assert.deepEqual(petit('revoke all on t_b from public;').fichiers, ['01_structure.sql', '22_t_b.sql']);
+    // Une aide appelée par la fonction d'un déclencheur : les tests de la table du déclencheur sont joués (relecture du 23/12/2026).
+    const avecAide = (sql) => [{ nom: '001_a.sql', sql: "create function f_aide() returns int language sql as $$ select 1 $$;\ncreate function f_garde() returns trigger language plpgsql as $$ begin perform f_aide(); return new; end $$;\ncreate table t_b (id int);\ncreate trigger x before insert on t_b for each row execute function f_garde();" }, { nom: '900_neuve.sql', sql }];
+    const aide = 'create or replace function f_aide() returns int language sql as $$ select 2 $$;';
+    assert.deepEqual(petit(aide, undefined, { migrations: avecAide(aide) }).fichiers, ['01_structure.sql', '22_t_b.sql'], 'la table du déclencheur, par une aide');
   });
   test('une migration illisible ou un objet partagé : tout', () => {
     assert.equal(petit("do $$ declare r record; begin for r in select relname from pg_class loop execute format('alter table %I', r.relname); end loop; end $$;").tout, true);

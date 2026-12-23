@@ -5,7 +5,7 @@
 //   - « tout » : tester.js, ce fichier, le workflow, les aides communes des tests, une migration déjà sur main modifiée ou retirée, un fichier de
 //     tests/a-activer ou de a-activer/, un fichier inconnu, une migration qui fabrique ses instructions, une liste vide ;
 //   - une migration AJOUTÉE : tous les tests qui nomment un objet (table, vue, fonction) qu'elle crée ou change, ou un objet qui en DÉPEND, de proche
-//     en proche (une vue ou une fonction qui le nomme ; la table dont un déclencheur appelle la fonction) ;
+//     en proche (une vue ou une fonction qui le nomme ; la table dont un déclencheur appelle la fonction, touchée ou atteinte de proche en proche) ;
 //   - un test ajouté ou modifié : ce test ; un script .sql : les tests qui le jouent (\ir) ;
 //   - toujours : le SOCLE (structure, isolement, surveillant, mode d'emploi, rejeux...), qui parcourt tout le catalogue ;
 //   - si la sélection couvre une grande part du temps total (fonction ou table partagée) : tout.
@@ -109,13 +109,15 @@ function objetsTouches(instr, objets) {
 }
 
 // Les objets touchés et tout ce qui en dépend : les tables dont un déclencheur appelle une fonction touchée (un pas), puis, de proche en proche, les
-// vues et fonctions qui les nomment. Limite connue, couverte par le passage de nuit : une vue lue par une fonction elle-même appelée par un
-// déclencheur ne remonte pas jusqu'à la table (sinon tout dépendrait toujours de tout).
+// vues et fonctions qui les nomment, et enfin les tables dont un déclencheur appelle une fonction ainsi atteinte (une aide ou une vue changée, lue
+// par la fonction d'un déclencheur : les tests de cette table sont joués). On s'arrête là : ce qui lit ces dernières tables n'est pas ajouté (sinon
+// tout dépendrait toujours de tout) ; le passage entier sur main et la nuit couvre ce reste.
 function fermeture(touches, { lecteurs, tablesDe }) {
   const vus = new Set(touches);
   for (const o of touches) for (const t of tablesDe.get(o) || []) vus.add(t);
   const file = [...vus];
   while (file.length) for (const d of lecteurs.get(file.pop()) || []) if (!vus.has(d)) { vus.add(d); file.push(d); }
+  for (const o of [...vus]) for (const t of tablesDe.get(o) || []) vus.add(t);
   return vus;
 }
 
