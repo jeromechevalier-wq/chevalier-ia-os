@@ -12,7 +12,7 @@ import {
   creerServiceAchatsBase, ligneDeJournalAchatsBase, ACTIONS_ACHATSBASE, DETAILS_REFUS, MESSAGE_TEST_PAR_FOURNISSEUR, MESSAGE_INTROUVABLE,
   MESSAGE_REFUS_BASE, MESSAGE_ACCES_REFUSE, MESSAGE_PERSONNE, MESSAGE_CLE_FIGEE, traduireErreurAchats, MESSAGE_ESSAI_RESERVE,
   NOTE_MAX, MESSAGE_FOURNISSEUR_EXISTE, MESSAGES_CREATION, reponseAnnuaire, MESSAGE_PERIODE_INCONNUE, MESSAGE_REGLAGE_PAR_ECRAN,
-  FONCTIONS_ACHATSBASE, MESSAGES_GESTES, MESSAGES_MOTIF, MESSAGE_IBAN_FAUX_AILLEURS, MESSAGE_DEJA_TRAITEE, MESSAGE_DOUBLON_ACCEPTEE, MESSAGE_ARTICLE_INTROUVABLE, MESSAGE_AGENCE_NON_CREEE, MESSAGE_CODE_CHANTIER_FIGE,
+  FONCTIONS_ACHATSBASE, MESSAGES_GESTES, MESSAGES_MOTIF, MESSAGE_IBAN_FAUX_AILLEURS, MESSAGE_DEJA_TRAITEE, MESSAGE_DOUBLON_ACCEPTEE, reponseAnnulationRejet, MESSAGE_ARTICLE_INTROUVABLE, MESSAGE_AGENCE_NON_CREEE, MESSAGE_CODE_CHANTIER_FIGE,
   MESSAGE_APPEL_PAS_INSTALLE, MESSAGE_REFUS_RETIRE, MESSAGE_APPEL_VIDE, reponseAppel, MESSAGE_UNITE_INCONNUE, MESSAGE_SOUCI,
 } from '../functions/src/base/achats-base.js';
 import { ErreurConnexionBase } from '../functions/src/base/cloudsql.js';
@@ -605,8 +605,6 @@ describe('A1 gestes des Achats par la porte (accepter, refuser, rouvrir, relier,
     return { rows: [] };
   });
   const GESTES = [
-    ['accepter_facture', { facture_id: F, etablissement_id: AGENCE, chantier_id: CHANTIER }, 'decider_facture'],
-    ['accepter_facture', { facture_id: F, etablissement_id: AGENCE, chantier_id: null, alertes: [ALERTE], motif: 'Appel fait au fournisseur.' }, 'decider_facture'],
     ['refuser_facture', { facture_id: F, motif: 'Doublon d’une facture déjà reçue.' }, 'decider_facture'],
     ['rouvrir_facture', { facture_id: F, motif: 'Erreur de chantier.' }, 'rouvrir_facture'],
     ['relier_chantier', { facture_id: F, chantier_id: CHANTIER }, 'relier_facture_chantier'],
@@ -625,38 +623,24 @@ describe('A1 gestes des Achats par la porte (accepter, refuser, rouvrir, relier,
   ];
   const appelDe = (base, fonction) => base.journal.find((j) => j.sql.includes(`"${fonction}"`));
 
-  test('A1-1 accepter par l’écran : decider_facture(accepter), qui = e-mail VÉRIFIÉ du jeton, par où = ecran, rôle porte ; alertes et motif transmis', async () => {
-    const p = monter();
-    const r = await appeler(p, 'POST', '/action/accepter_facture', { entetes: NAV, corps: { facture_id: F, etablissement_id: AGENCE, chantier_id: CHANTIER } });
-    assert.equal(r.statut, 200, r.corps);
-    assert.deepEqual(r.json(), { ok: true });
-    assert.equal(p.base.sqls()[1], 'set local role porte');
-    assert.deepEqual([p.base.reglages()[1], p.base.reglages()[4]], ['lea@exemple.fr', 'ecran']);
-    const a = appelDe(p.base, 'decider_facture');
-    assert.match(a.sql, /"p_decision" => \$2::text/);
-    assert.deepEqual(a.valeurs, [F, 'accepter', AGENCE, CHANTIER, null, null, 'lea@exemple.fr']);
-    const p2 = monter();
-    const r2 = await appeler(p2, 'POST', '/action/accepter_facture', { entetes: NAV, corps: { facture_id: F, etablissement_id: AGENCE, chantier_id: null, alertes: [ALERTE], motif: 'Appel fait.' } });
-    assert.equal(r2.statut, 200, r2.corps);
-    assert.deepEqual(appelDe(p2.base, 'decider_facture').valeurs, [F, 'accepter', AGENCE, null, 'Appel fait.', JSON.stringify([ALERTE]), 'lea@exemple.fr']);
-    // Motif obligatoire malgré une alerte : la base le dit (phrase de l'écran pour ce geste).
-    const e = traduireErreurAchats(erreurPg('motif_obligatoire'), 'accepter_facture');
-    assert.deepEqual([e.statut, e.code, e.message], [409, 'motif_obligatoire', MESSAGES_MOTIF.accepter_facture[1]]);
+  test('A1-1 « Accepter » n’existe plus (23/12/2026) : la porte refuse par une phrase claire, interrupteur absent, avec ou sans alerte ; aucune fonction de la base n’est appelée', async () => {
+    for (const suite of [{ chantier_id: CHANTIER }, { chantier_id: null, alertes: [ALERTE], motif: 'Appel fait.' }]) {
+      const p = monter();
+      const r = await appeler(p, 'POST', '/action/accepter_facture', { entetes: NAV, corps: { facture_id: F, etablissement_id: AGENCE, ...suite } });
+      assert.deepEqual([r.statut, r.json().code], [409, 'validation_retiree'], r.corps);
+      assert.match(r.json().message, /^Recharge la page : cette facture ne se valide plus/);
+      assert.equal(appelDe(p.base, 'decider_facture'), undefined);
+      assert.ok(p.base.sqls().includes('rollback') && !p.base.sqls().includes('commit'));
+    }
+    assert.ok(!Object.hasOwn(MESSAGES_MOTIF, 'accepter_facture'));
   });
 
-  test('A80-6 refus iban_faux_ailleurs_non_confirme (041) → 409, code gardé, phrase en français (sans le texte de la base) ; seulement pour accepter_facture', async () => {
-    const e = traduireErreurAchats(erreurPg('iban_faux_ailleurs_non_confirme'), 'accepter_facture');
-    assert.deepEqual([e.statut, e.code, e.message], [409, 'iban_faux_ailleurs_non_confirme', MESSAGE_IBAN_FAUX_AILLEURS]);
+  test('A80-6 refus iban_faux_ailleurs_non_confirme (041) : la base peut encore le rendre quand un rejet est annulé → phrase en français, sans le texte de la base ; aucune action ne le connaît', async () => {
     assert.equal(MESSAGE_IBAN_FAUX_AILLEURS, 'Cet IBAN a été déclaré faux pour un autre fournisseur : la facture ne peut pas compter.');
-    assert.doesNotMatch(e.message, /secrète|pg/);
-    // Le parcours complet par la porte : la base refuse, la réponse HTTP porte ce code et cette phrase.
-    const p = monter({ base: fausseBase((sql) => { if (/"decider_facture"/.test(sql)) throw erreurPg('iban_faux_ailleurs_non_confirme'); return { rows: [] }; }) });
-    const r = await appeler(p, 'POST', '/action/accepter_facture', { entetes: NAV, corps: { facture_id: F, etablissement_id: AGENCE, chantier_id: null, alertes: [ALERTE], motif: 'Appel fait.' } });
-    assert.equal(r.statut, 409, r.corps);
-    const corps = typeof r.corps === 'string' ? JSON.parse(r.corps) : r.corps;
-    assert.deepEqual([corps.code, corps.message], ['iban_faux_ailleurs_non_confirme', MESSAGE_IBAN_FAUX_AILLEURS]);
-    // Une autre action ne connaît pas ce code : message général (carte fermée).
-    assert.equal(traduireErreurAchats(erreurPg('iban_faux_ailleurs_non_confirme'), 'refuser_facture').code, 'refus_base');
+    const r = reponseAnnulationRejet({ retour: 'a_traiter', raison: 'iban_faux_ailleurs_non_confirme' });
+    assert.deepEqual([r.retour, r.raison, r.raison_message], ['a_traiter', 'iban_faux_ailleurs_non_confirme', MESSAGE_IBAN_FAUX_AILLEURS]);
+    // Carte fermée : message général pour les actions.
+    for (const action of ['refuser_facture', 'accepter_facture']) assert.equal(traduireErreurAchats(erreurPg('iban_faux_ailleurs_non_confirme'), action).code, 'refus_base');
   });
 
   test('A1-2 refuser par l’écran : motif de 3 à 500 caractères exigé avant la base ; qui = e-mail', async () => {
@@ -680,8 +664,6 @@ describe('A1 gestes des Achats par la porte (accepter, refuser, rouvrir, relier,
       ['deja_traitee', 409, MESSAGE_DEJA_TRAITEE],
       ['facture_introuvable', 404, MESSAGE_INTROUVABLE],
       ['agence_obligatoire', 409, MESSAGES_GESTES.agence_obligatoire[1]],
-      ['agence_inactive', 409, 'Cette agence n’est plus active : choisis une autre agence.'],
-      ['agence_introuvable', 409, 'Cette agence n’existe pas : choisis-en une autre.'],
       ['chantier_termine', 409, 'Ce chantier est terminé : choisis un autre chantier.'],
       ['chantier_suspendu', 409, MESSAGES_GESTES.chantier_suspendu[1]],
       ['chantier_archive', 409, 'Ce chantier est archivé : choisis un autre chantier.'],
@@ -689,19 +671,18 @@ describe('A1 gestes des Achats par la porte (accepter, refuser, rouvrir, relier,
     for (const [detail, statut, message] of cas) {
       const base = fausseBase((sql) => { if (sql.includes('"decider_facture"')) throw erreurPg(detail); return { rows: [] }; });
       const p = monter({ base });
-      const r = await appeler(p, 'POST', '/action/accepter_facture', { entetes: NAV, corps: { facture_id: F, etablissement_id: AGENCE } });
+      const r = await appeler(p, 'POST', '/action/refuser_facture', { entetes: NAV, corps: { facture_id: F, motif: 'Doublon.' } });
       assert.deepEqual([r.statut, r.json().code, r.json().message], [statut, detail, message], detail);
       assert.ok(!r.corps.includes('1234'), detail);
       assert.ok(base.sqls().includes('rollback'), detail);
     }
-    const doublon = Object.assign(new Error('duplicate key value violates unique constraint "factures_identite_fournisseur_numero"'), { code: '23505' });
-    const base = fausseBase((sql) => { if (sql.includes('"decider_facture"')) throw doublon; return { rows: [] }; });
-    const r = await appeler(monter({ base }), 'POST', '/action/accepter_facture', { entetes: NAV, corps: { facture_id: F, etablissement_id: AGENCE } });
-    assert.deepEqual([r.statut, r.json().code, r.json().message], [409, 'doublon_deja_acceptee', MESSAGE_DOUBLON_ACCEPTEE]);
-    assert.ok(!r.corps.includes('factures_identite'));
+    // L'agence et le doublon : la base les rend encore quand un rejet est annulé (elle remet l'agence d'avant).
+    for (const [raison, message] of [['agence_inactive', 'Cette agence n’est plus active : choisis une autre agence.'], ['agence_introuvable', 'Cette agence n’existe pas : choisis-en une autre.'],
+      ['doublon_deja_acceptee', 'Une autre facture avec ce numéro a déjà son agence : celle-ci reste à traiter.']]) assert.equal(reponseAnnulationRejet({ retour: 'a_traiter', raison }).raison_message, message, raison);
+    assert.deepEqual(MESSAGES_GESTES.doublon_deja_acceptee, [409, MESSAGE_DOUBLON_ACCEPTEE]);
     // Les phrases des autres gestes : celles de n8n ; relier garde sa phrase propre.
     assert.equal(traduireErreurAchats(erreurPg('chantier_introuvable'), 'relier_chantier').message, 'Ce chantier est introuvable.');
-    assert.equal(traduireErreurAchats(erreurPg('chantier_introuvable'), 'accepter_facture').message, 'Ce chantier n’existe pas : choisis un autre chantier.');
+    assert.equal(traduireErreurAchats(erreurPg('chantier_introuvable'), 'refuser_facture').message, 'Ce chantier n’existe pas : choisis un autre chantier.');
     assert.equal(traduireErreurAchats(erreurPg('reference_introuvable'), 'reprendre_suggestion').statut, 409);
     // A57 : retour en arrière après un refus : phrases propres, sans parler d'un bouton.
     for (const code of ['deja_rapproche', 'reference_introuvable', 'refus_introuvable']) { // + refus_introuvable (relecture Fable)

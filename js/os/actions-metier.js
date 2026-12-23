@@ -231,14 +231,13 @@ export function creerActions({ lireConnexion, demanderTicket, fetchImpl, modeEmu
   }
   /**
    * Décision sur une facture : le corps est fabriqué par le module (jamais l'identité de la personne : elle vient du ticket ou du jeton vérifié par la porte).
-   * PR A1 : derrière une base Cloud SQL, action accepter_facture ou refuser_facture de la porte (le corps sans `decision`) ; Supabase : webhook, comme avant.
+   * PR A1 : derrière une base Cloud SQL, action refuser_facture de la porte (le corps sans `decision`) ; Supabase : webhook, comme avant.
+   * 23/12/2026 : « accepter » n'existe plus : la seule décision est « refuser », pour toutes les bases (rien d'autre ne part).
    */
   async function validerFacture(corps) {
-    if (typeof action === 'function' && !estConnexionSupabase(lireConnexion())) {
-      const { decision, ...reste } = corps && typeof corps === 'object' ? corps : {};
-      if (decision !== 'accepter' && decision !== 'refuser') throw new ErreurAction('Décision inconnue : accepter ou refuser.', 'decision_inconnue');
-      return parLaPorte(`${decision}_facture`, reste);
-    }
+    const { decision, ...reste } = corps && typeof corps === 'object' ? corps : {};
+    if (decision !== 'refuser') throw new ErreurAction('Décision inconnue : seul le refus existe.', 'decision_inconnue');
+    if (typeof action === 'function' && !estConnexionSupabase(lireConnexion())) return parLaPorte('refuser_facture', reste);
     return appelerWebhook('validation', corps);
   }
   const demanderSuggestions = () => appelerWebhook('suggestions', {});

@@ -29,7 +29,7 @@ const sousVisibles = (page) => page.locator(`${SOUS} [role="tab"]:visible`);
 const entree = (page, chemin) => page.locator(`.menu a.menu-entree[data-chemin="${chemin}"]`);
 const hash = (page) => page.evaluate(() => decodeURIComponent(location.hash));
 const aller = (page, route) => page.evaluate((r) => { location.hash = `#/${r}`; }, route);
-const attendreFacture = (page) => expect(page.locator('[data-action="accepter"]')).toBeVisible();
+const attendreFacture = (page) => expect(page.locator('[data-action="rejeter"]')).toBeVisible();
 
 async function clicMenu(page, chemin) {
   const lien = entree(page, chemin);

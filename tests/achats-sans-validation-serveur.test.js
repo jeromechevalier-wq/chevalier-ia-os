@@ -114,7 +114,7 @@ describe('Assistant (M2 à M6)', () => {
       const reserves = [];
       const e = await refus(x.s.choisirAgenceFacture({ email: EMAIL, factureId, agenceId: AG_ACTIVE, reserver: async (...a) => { reserves.push(a); } }));
       assert.equal(e.code, 'pas_allume');
-      assert.match(e.message, /pas encore en service.*rien n'a été écrit.*à l'écran/);
+      assert.match(e.message, /pas encore en service.*rien n'a été écrit.*« contrôles passés » ne sont pas allumés/);
       assert.deepEqual(b.journal.filter((j) => /"(decider_facture|factures_compter)"/.test(j.sql)), []);
       assert.deepEqual(reserves, []);
     }

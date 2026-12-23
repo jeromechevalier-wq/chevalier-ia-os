@@ -110,7 +110,7 @@ export const lister_agences_achat = {
 };
 
 // 145 (« plus de validation ») : le seul geste de l'assistant qui fait compter une facture ; valider_facture_achat (« accepter ») est retiré (23/12/2026, décision du propriétaire).
-// Interrupteur de l'espace éteint : cet outil refuse (`pas_allume`), la facture se compte à l'écran (« Compter la facture »).
+// Interrupteur de l'espace éteint : cet outil refuse (`pas_allume`) : rien d'autre ne fait compter une facture.
 export const choisir_agence_facture_achat = {
   nom: 'choisir_agence_facture_achat',
   profils: [...PROFILS_ECRITURE_ACHATS],

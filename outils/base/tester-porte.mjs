@@ -48,6 +48,11 @@ try {
     r = psql('plan', ['-f', path.join(dossier, f)]);
     if (r.status) throw new Error(`${f} : ${r.stderr}`);
   }
+  // Depuis 180, une base neuve naît avec « contrôles passés » ALLUMÉ (vérifié ici). Les essais ci-dessous prouvent les gestes d'une base EXISTANTE éteinte (ranger, rouvrir) : on l'éteint.
+  r = psql('plan', ['-t', '-A', '-c', 'select public.sans_validation_actif()']);
+  if (r.status || r.stdout.trim() !== 't') throw new Error(`180 : la base neuve doit naître allumée (${r.stdout.trim()} ${r.stderr})`);
+  r = psql('plan', ['-f', path.join(RACINE_DEPOT, 'outils/base/tests/interrupteur-eteint.inc')]);
+  if (r.status) throw new Error(r.stderr);
   // Comme le plan C de Cloud SQL : un compte de connexion sans droit propre, membre des rôles porte et robot_reflets ; et robot_courrier (054, Courrier PR 1 :
   // le geste « grant robot_courrier to <compte de connexion> » de la procédure d'installation).
   r = psql('plan', ['-c', 'create role porte_fn login noinherit in role porte, robot_reflets, robot_courrier, robot_lecture']);
@@ -778,6 +783,12 @@ try {
   const facture = (id) => admin(`select statut || '|' || coalesce(decide_par, '') || '|' || coalesce(chantier_id::text, '') || '|' || (decide_par_id is not distinct from public.personne_id(decide_par))::text from public.factures where id = '${id}'`);
   const parOuDecision = (id) => admin(`select par_ou from public.factures_decisions where facture_id = '${id}' order by rang desc limit 1`);
   const a1 = {};
+  /** 23/12/2026 : l'action accepter_facture n'existe plus. La décision « elle compte » se pose ici comme la base la pose : decider_facture, sous le rôle `porte`, par la même transaction que la porte. */
+  const poserDecision = async ({ facture_id: f, etablissement_id: ag, chantier_id: ch = null, alertes = null, motif = null }, { voie = 'navigateur', email = 'lea@exemple.fr' } = {}) => {
+    await pb.creerAccesBase({ ouvrirConnexion: ouvrir }).dansTransaction(await configuration(), { voie, utilisateur: email.toLowerCase() }, false,
+      async (cx) => cx.interroger("select public.decider_facture($1::uuid, 'accepter', $2::uuid, $3::uuid, $4::text, $5::jsonb, $6::text)", [f, ag, ch, motif, alertes?.length ? JSON.stringify(alertes) : null, email.toLowerCase()]));
+  };
+  const refusDecision = async (d, qui) => { try { await poserDecision(d, qui); } catch (e) { return e; } return null; };
   espace = 'esp-a'; // l'essai 10 a laissé l'espace B
   await verifier('A1-0 préparation : n8n ajoute trois factures « à valider » du fournisseur de I6 (vue factures)', async () => {
     const siren = admin(`select siren from public.fournisseurs where id = '${i6.four}'`);
@@ -787,21 +798,21 @@ try {
     [a1.f1, a1.f2, a1.f3, a1.f4] = r.json.map((l) => l.id);
     assert.match(a1.ag, /^[0-9a-f-]{36}$/);
   });
-  await verifier('A1-1 écran : accepter_facture → acceptée, decide_par = l’e-mail du jeton, decide_par_id = personne_id(e-mail), par_ou = ecran ; une 2e fois → 409 deja_traitee', async () => {
+  await verifier('A1-1 « Accepter » n’existe plus : la porte répond 409 validation_retiree même éteint (écran et assistants), rien ne change ; la décision posée par la base garde qui et par où ; deux fois → deja_traitee', async () => {
     const r = await appel('POST', '/action/accepter_facture', NAV('lea'), { facture_id: a1.f1, etablissement_id: a1.ag, chantier_id: idA });
-    assert.deepEqual([r.statut, r.json], [200, { ok: true }], JSON.stringify(r.json));
+    assert.deepEqual([r.statut, r.json.code], [409, 'validation_retiree'], JSON.stringify(r.json));
+    await assert.rejects(achats.executer({ voie: 'assistant_claude', email: 'lea@exemple.fr' }, { action: 'accepter_facture', facture_id: a1.f1, etablissement_id: a1.ag, alertes: [] }), (e) => e.statut === 409 && e.code === 'validation_retiree');
+    assert.equal(facture(a1.f1).split('|')[0], 'a_valider');
+    await poserDecision({ facture_id: a1.f1, etablissement_id: a1.ag, chantier_id: idA });
     assert.equal(facture(a1.f1), `acceptee|lea@exemple.fr|${idA}|true`);
     assert.equal(parOuDecision(a1.f1), 'ecran');
-    const deja = await appel('POST', '/action/accepter_facture', NAV('lea'), { facture_id: a1.f1, etablissement_id: a1.ag });
-    assert.deepEqual([deja.statut, deja.json.code, deja.json.message], [409, 'deja_traitee', ab.MESSAGE_DEJA_TRAITEE]);
+    assert.equal((await refusDecision({ facture_id: a1.f1, etablissement_id: a1.ag }))?.detail, 'deja_traitee');
   });
-  await verifier('A1-1b écran : accepter malgré une vraie alerte : sans motif → 409 motif_obligatoire (rien ne change) ; avec un motif → acceptée, alertes et motif rangés', async () => {
+  await verifier('A1-1b la base : une décision malgré une vraie alerte sans motif → motif_obligatoire (rien ne change) ; avec un motif → alertes et motif rangés', async () => {
     const alertes = [{ code: 'siret_nom', niveau: 'orange', message: 'Le nom lu ne correspond pas au SIRET.' }];
-    const sans = await appel('POST', '/action/accepter_facture', NAV('lea'), { facture_id: a1.f4, etablissement_id: a1.ag, alertes });
-    assert.deepEqual([sans.statut, sans.json.code, sans.json.message], [409, 'motif_obligatoire', ab.MESSAGES_MOTIF.accepter_facture[1]], JSON.stringify(sans.json));
+    assert.equal((await refusDecision({ facture_id: a1.f4, etablissement_id: a1.ag, alertes }))?.detail, 'motif_obligatoire');
     assert.equal(facture(a1.f4).split('|')[0], 'a_valider');
-    const r = await appel('POST', '/action/accepter_facture', NAV('lea'), { facture_id: a1.f4, etablissement_id: a1.ag, alertes, motif: 'Vérifié avec le fournisseur par téléphone' });
-    assert.deepEqual([r.statut, r.json], [200, { ok: true }], JSON.stringify(r.json));
+    await poserDecision({ facture_id: a1.f4, etablissement_id: a1.ag, alertes, motif: 'Vérifié avec le fournisseur par téléphone' });
     assert.equal(facture(a1.f4), 'acceptee|lea@exemple.fr||true');
     assert.equal(admin(`select acceptee_malgre_alerte::text || '|' || motif_acceptation || '|' || (alertes_a_la_decision -> 0 ->> 'code') from public.factures where id = '${a1.f4}'`),
       'true|Vérifié avec le fournisseur par téléphone|siret_nom');
@@ -816,15 +827,15 @@ try {
     assert.equal(facture(a1.f2), 'refusee|lea@exemple.fr||true');
     assert.equal(parOuDecision(a1.f2), 'ecran');
   });
-  await verifier('A1-5 assistants : rouvrir (ChatGPT) puis accepter sans chantier (Claude) ; par_ou = assistant:chatgpt puis assistant:claude ; qui = l’e-mail de la connexion', async () => {
+  await verifier('A1-5 assistants : rouvrir (ChatGPT) ; décision sans chantier (Claude) ; par_ou = assistant:chatgpt puis assistant:claude ; qui = l’e-mail de la connexion', async () => {
     assert.deepEqual(await achats.executer({ voie: 'assistant_chatgpt', email: 'Lea@Exemple.fr' }, { action: 'rouvrir_facture', facture_id: a1.f2, motif: 'Erreur de saisie A1' }), { ok: true });
     assert.equal(facture(a1.f2).split('|')[0], 'a_valider');
     assert.equal(parOuDecision(a1.f2), 'assistant:chatgpt');
-    assert.deepEqual(await achats.executer({ voie: 'assistant_claude', email: 'lea@exemple.fr' }, { action: 'accepter_facture', facture_id: a1.f3, etablissement_id: a1.ag, alertes: [] }), { ok: true });
+    await poserDecision({ facture_id: a1.f3, etablissement_id: a1.ag }, { voie: 'assistant_claude' });
     assert.equal(facture(a1.f3), 'acceptee|lea@exemple.fr||true');
     assert.equal(parOuDecision(a1.f3), 'assistant:claude');
   });
-  await verifier('A80-8 (041) IBAN déclaré faux chez un autre fournisseur : écran sans l’alerte → 409 iban_faux_ailleurs_non_confirme (rien ne change) ; avec « iban-partage » rouge et un motif → acceptée, par_ou = ecran ; assistant Claude : même refus, puis acceptée, par_ou = assistant:claude', async () => {
+  await verifier('A80-8 (041) la base, IBAN déclaré faux chez un autre fournisseur : sans l’alerte → iban_faux_ailleurs_non_confirme (rien ne change) ; avec « iban-partage » rouge et un motif → acceptée, par_ou = ecran ; assistant Claude : même refus, puis acceptée, par_ou = assistant:claude', async () => {
     // Une déclaration d'AVANT le 12/12/2026 (le geste n'existe plus) : posée par la fonction SQL restée installée. Le refus à l'acceptation, lui, est toujours dans le produit.
     const decl = psql('plan', ['-t', '-A', '-f', AIDES, '-c', "select set_config('app.par_ou', 'ecran', false)", '-c', "select pg_temp.entrer('esp-a', 'lea@exemple.fr')",
       '-c', `select public.declarer_iban_faux('${i6.four}', '${i6.iban}', null, 'Le gérant dit que ce n’est pas son compte', 'lea@exemple.fr')`]);
@@ -836,22 +847,18 @@ try {
     const [fe, fc] = r0.json.map((l) => l.id);
     assert.equal(admin(`select coalesce(fournisseur_siren, 'aucun') || '|' || iban_normalise from public.factures where id = '${fe}'`), `aucun|${i6.iban}`);
     const alertes = [{ code: 'iban-partage', niveau: 'rouge', message: 'IBAN partagé : Cet IBAN a été déclaré faux pour un fournisseur.' }];
-    const sans = await appel('POST', '/action/accepter_facture', NAV('lea'), { facture_id: fe, etablissement_id: a1.ag });
-    assert.deepEqual([sans.statut, sans.json.code, sans.json.message], [409, 'iban_faux_ailleurs_non_confirme', ab.MESSAGE_IBAN_FAUX_AILLEURS], JSON.stringify(sans.json));
-    assert.ok(!/decider_facture|raise|exception|P0001/i.test(JSON.stringify(sans.json)), 'jamais le texte de pg');
-    const orange = await appel('POST', '/action/accepter_facture', NAV('lea'), { facture_id: fe, etablissement_id: a1.ag, alertes: [{ ...alertes[0], niveau: 'orange' }], motif: 'Vérifié avec le fournisseur par téléphone' });
-    assert.deepEqual([orange.statut, orange.json.code], [409, 'iban_faux_ailleurs_non_confirme'], JSON.stringify(orange.json));
+    assert.equal((await refusDecision({ facture_id: fe, etablissement_id: a1.ag }))?.detail, 'iban_faux_ailleurs_non_confirme');
+    assert.equal((await refusDecision({ facture_id: fe, etablissement_id: a1.ag, alertes: [{ ...alertes[0], niveau: 'orange' }], motif: 'Vérifié avec le fournisseur par téléphone' }))?.detail, 'iban_faux_ailleurs_non_confirme');
     assert.equal(facture(fe).split('|')[0], 'a_valider');
-    const ok = await appel('POST', '/action/accepter_facture', NAV('lea'), { facture_id: fe, etablissement_id: a1.ag, alertes, motif: 'Appelé le gérant au numéro de son site' });
-    assert.deepEqual([ok.statut, ok.json], [200, { ok: true }], JSON.stringify(ok.json));
+    await poserDecision({ facture_id: fe, etablissement_id: a1.ag, alertes, motif: 'Appelé le gérant au numéro de son site' });
     assert.equal(facture(fe), 'acceptee|lea@exemple.fr||true');
     assert.equal(parOuDecision(fe), 'ecran');
     assert.equal(admin(`select acceptee_malgre_alerte::text || '|' || motif_acceptation || '|' || (alertes_a_la_decision -> 0 ->> 'code') || '|' || (alertes_a_la_decision -> 0 ->> 'niveau') from public.factures where id = '${fe}'`),
       'true|Appelé le gérant au numéro de son site|iban-partage|rouge');
-    const qui = { voie: 'assistant_claude', email: 'lea@exemple.fr' };
-    await assert.rejects(achats.executer(qui, { action: 'accepter_facture', facture_id: fc, etablissement_id: a1.ag, alertes: [] }), (e) => e.statut === 409 && e.code === 'iban_faux_ailleurs_non_confirme');
+    const qui = { voie: 'assistant_claude' };
+    assert.equal((await refusDecision({ facture_id: fc, etablissement_id: a1.ag }, qui))?.detail, 'iban_faux_ailleurs_non_confirme');
     assert.equal(facture(fc).split('|')[0], 'a_valider');
-    assert.deepEqual(await achats.executer(qui, { action: 'accepter_facture', facture_id: fc, etablissement_id: a1.ag, alertes, motif: 'La personne a appelé le gérant' }), { ok: true });
+    await poserDecision({ facture_id: fc, etablissement_id: a1.ag, alertes, motif: 'La personne a appelé le gérant' }, qui);
     assert.equal(parOuDecision(fc), 'assistant:claude');
   });
   await verifier('A1-4 écran : relier_chantier → chantier écrit ; une 2e fois → refus traduit (jamais le texte de pg)', async () => {
@@ -1745,8 +1752,7 @@ try {
         { reference_fournisseur: 'REF-NP-1', designation: 'Ciment essai NP', quantite, unite: 'sac', prix_unitaire_ht: prix, montant_ht: quantite * prix, taux_tva: 20 }] });
       assert.equal(l.statut, 200, JSON.stringify(l.json));
       if (!compte) return f.json[0].id;
-      const a = await achats.executer({ voie: 'navigateur', email: 'lea@exemple.fr' }, { action: 'accepter_facture', facture_id: f.json[0].id, etablissement_id: ag, chantier_id: chantier });
-      assert.equal(a.ok, true);
+      await poserDecision({ facture_id: f.json[0].id, etablissement_id: ag, chantier_id: chantier });
       return f.json[0].id;
     };
     await acheter('NP-1', jour(40), 1, 100);
@@ -2427,9 +2433,8 @@ try {
     await assert.rejects(cases.validerCases(ecran, { facture_id: f, cases: [{ case_code: 'chantier', valeur: 'aucun', ...vue }] }), (e) => e.statut === 409 && e.code === 'a_change' && e.message === 'Cette facture vient de changer : recharge la page.');
     await assert.rejects(cases.validerCases(ecran, { facture_id: f, cases: [{ case_code: 'agence', valeur: a1.ag, ...vue }] }), (e) => e.code === 'agence_par_acceptation');
     assert.equal(adminCourrier(`select count(*) from public.affectations_achats where facture_id = '${f}'`), avant, 'rien n\'est écrit');
-    // L'acceptation par la porte existante (accepter_facture → decider_facture), sans chantier : la facture garde sa réponse « Où », et le chantier de la facture la suit (migration 167, décision du 23/12/2026).
-    const r = await appel('POST', '/action/accepter_facture', NAV('personne1'), { facture_id: f, etablissement_id: a1.ag });
-    assert.equal(r.statut, 200, JSON.stringify(r.json));
+    // La décision posée par la base (decider_facture), sans chantier : la facture garde sa réponse « Où », et le chantier de la facture la suit (migration 167, décision du 23/12/2026).
+    await poserDecision({ facture_id: f, etablissement_id: a1.ag }, { email: 'personne1@exemple.fr' });
     assert.equal(adminCourrier(`select coalesce(chantier_id::text, 'vide') from public.factures_identite where id = '${f}'`), idA, 'le chantier choisi est aussi celui de la facture');
     assert.equal(ei.etatAffiche(await lireEtat()), 'Traitée');
     // Une facture acceptée par n8n APRÈS l'installation, sans cases : le rattrapage pose les siennes ; agence choisie, chantier « à relier » = En cours.

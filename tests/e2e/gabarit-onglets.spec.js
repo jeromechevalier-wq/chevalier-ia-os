@@ -37,14 +37,14 @@ async function versLaListe(page) {
   await entree(page, 'achatsfactures/liste/a-examiner').click();
   await expect(page.locator('tbody tr[data-facture]').first()).toBeVisible();
 }
-const attendreFacture = (page) => expect(page.locator('[data-action="accepter"]')).toBeVisible();
+const attendreFacture = (page) => expect(page.locator('[data-action="rejeter"]')).toBeVisible();
 /**
  * Tests 7 (contenu en retard) : chaque lecture factice dure 2 s et, depuis PERF1 · P4, au plus 3 lectures partent en même temps (LECTURES_SIMULTANEES_MAX,
  * `js/os/supabase.js`). La fiche facture fait 16 lectures puis un lien de PDF : 16 / 3 places = 6 tours × 2 s = 12 s, + 2 s pour le PDF = 14 s ; marge comprise : 20 s.
  * Ces tests vérifient le RETOUR À LA HAUTEUR à l'arrivée du contenu, pas la vitesse (les 10 s par défaut étaient un artefact des lectures factices de 2 s).
  */
 const ATTENTE_CONTENU_EN_RETARD = 20000;
-const attendreFactureEnRetard = (page) => expect(page.locator('[data-action="accepter"]')).toBeVisible({ timeout: ATTENTE_CONTENU_EN_RETARD });
+const attendreFactureEnRetard = (page) => expect(page.locator('[data-action="rejeter"]')).toBeVisible({ timeout: ATTENTE_CONTENU_EN_RETARD });
 /** Clic sur un onglet ou un sous-onglet, puis attente qu'il soit l'actif (sinon le contenu d'avant, encore là, ferait croire que c'est arrivé). */
 const choisir = async (onglet) => { await onglet.click(); await expect(onglet).toHaveAttribute('aria-selected', 'true'); };
 /** Retour arrière (ou avant) du navigateur, puis attente que l'onglet voulu soit l'actif : la hauteur est rendue, comme par un clic sur l'onglet. */

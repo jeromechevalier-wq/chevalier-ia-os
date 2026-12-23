@@ -5,6 +5,7 @@
 import { fileURLToPath } from 'node:url';
 import { test, expect, connecter, ecrireDocument, estTelephone } from './outils.js';
 import { listeComplete } from '../_donnees-achatsfactures.js';
+import { sansAccepter } from './_compter.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/achatsfactures-pile/', import.meta.url));
 async function capturer(page, info, nom) {
@@ -71,9 +72,9 @@ async function poserFauxReseau(page, options = {}) {
       if (!init.interne) window.__appels.push({ methode: init.method, chemin: u.pathname, corps });
       // PR A1 (29/11/2026) : les gestes des Achats passent par la porte (POST /action/<nom>, sans ticket ni webhook). Le faux réseau leur applique la règle de
       // l'ancien webhook (appel interne, jamais noté dans __appels) et rend un refus sous la forme de la porte ({ code, message }).
-      const geste = /^\/action\/(accepter_facture|refuser_facture|rejeter_facture|annuler_rejet_facture|rouvrir_facture|relier_chantier|creer_agence|creer_chantier|modifier_chantier|valider_rapprochement|refuser_suggestion|reprendre_suggestion|dissocier_rapprochement)$/.exec(u.pathname);
+      const geste = /^\/action\/(refuser_facture|rejeter_facture|annuler_rejet_facture|rouvrir_facture|relier_chantier|creer_agence|creer_chantier|modifier_chantier|valider_rapprochement|refuser_suggestion|reprendre_suggestion|dissocier_rapprochement)$/.exec(u.pathname);
       if (geste && init.method === 'POST' && !init.interne) {
-        const decision = { accepter_facture: 'accepter', refuser_facture: 'refuser', rejeter_facture: 'refuser' }[geste[1]]; // spec 10 (PR 10c) : le rejet joue l'ancien refus ; son annulation, la réouverture
+        const decision = { refuser_facture: 'refuser', rejeter_facture: 'refuser' }[geste[1]]; // spec 10 (PR 10c) : le rejet joue l'ancien refus ; son annulation, la réouverture
         const ancien = decision ? ['/validation', geste[1] === 'rejeter_facture' ? { facture_id: corps.facture_id, decision, motif: corps.phrase || corps.motif_type } : { ...corps, decision }]
           : ['/actions', geste[1] === 'annuler_rejet_facture' ? { facture_id: corps.facture_id, motif: corps.phrase, action: 'rouvrir' } : { ...corps, action: geste[1] === 'rouvrir_facture' ? 'rouvrir' : geste[1] }];
         const r = await fetchImpl(`${u.origin}${ancien[0]}`, { method: 'POST', body: JSON.stringify(ancien[1]), interne: true });
@@ -111,8 +112,7 @@ async function poserFauxReseau(page, options = {}) {
         if (faux.retarder) await new Promise((r) => { faux.liberer = r; });
         if (faux.refusValidation) return rep({ ok: false, erreur: faux.refusValidation }, 400);
         if (faux.dejaTraitee) { Object.assign(f, { statut: 'acceptee', date_decision: '2026-11-25T09:00:00Z', decide_par: 'autre@exemple.example' }); return rep({ ok: false, code: 'deja_traitee' }, 409); }
-        if (corps.decision === 'accepter') Object.assign(f, { statut: 'acceptee', chantier_id: corps.chantier_id, etablissement_id: corps.etablissement_id, date_decision: '2026-11-25T10:00:00Z', decide_par: 'test@exemple.example' });
-        else Object.assign(f, { statut: 'refusee', motif_refus: corps.motif, date_decision: '2026-11-25T10:00:00Z', decide_par: 'test@exemple.example' });
+        Object.assign(f, { statut: 'refusee', motif_refus: corps.motif, date_decision: '2026-11-25T10:00:00Z', decide_par: 'test@exemple.example' });
         return rep({ ok: true });
       }
       return rep({ message: 'inconnu' }, 404);
@@ -158,13 +158,12 @@ test('D1 (pile débranchée le 30/11/2026) l\'adresse achatsfactures/pile ouvre 
   await capturer(page, info, 'D1-adresse-pile-vers-liste');
 });
 
-test('D2 (pile débranchée) une facture à valider se décide une à une depuis la liste : la page Examiner a « Accepter » et « Refuser »', async ({ page }) => {
+test('D2 (pile débranchée) une facture à valider se décide une à une depuis la liste : la page Examiner a « Rejeter » et plus « Accepter »', async ({ page }) => {
   await ouvrirListe(page);
   await page.goto(page.url().replace(/achatsfactures\/liste$/, 'achatsfactures/examiner/a1'));
   await expect(page.locator('[data-etat="chargement"]')).toHaveCount(0);
-  await expect(page.locator('[data-bloc="decision"] [data-action="accepter"]')).toHaveCount(1) /* A4 : plus d'étiquette « À traiter » */;
+  await sansAccepter(page);
   await versVerifications(page);
-  await expect(bloc(page, 'decision').locator('[data-action="accepter"]')).toBeEnabled();
   await expect(bloc(page, 'decision').locator('[data-action="rejeter"]')).toBeEnabled();
   await expect(page.locator('[data-action="passer"]')).toHaveCount(0); // « Passer » n'existait que dans la pile
 });

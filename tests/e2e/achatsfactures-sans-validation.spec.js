@@ -286,8 +286,8 @@ for (const id of ['af1', 'af5', 'af4']) {
     await expect.poll(() => photo(autre)).toBe(avant);
     await expect(autre.locator('[data-ferme]')).toHaveCount(0);
     if (id === 'af1') {
-      await expect(autre.locator('[data-bloc="decision"]')).toContainText('Ta décision');
-      await expect(autre.locator('[data-action="accepter"]')).toHaveCount(1);
+      await expect(autre.locator('[data-role="pas-allume"]')).toHaveText('Cette facture ne peut pas encore compter : les « contrôles passés » ne sont pas allumés dans cet espace.');
+      await expect(autre.locator('[data-action="accepter"]')).toHaveCount(0);
       await expect(phrase(autre)).toHaveText('Cette facture ne compte pas encore dans les prix ni dans les budgets.');
       await capturer(autre, 'FS-23-eteint');
     }

@@ -9,6 +9,7 @@ import { test, expect, connecter, ecrireDocument, EMULATEURS_APPLI } from './out
 import { readFile } from 'node:fs/promises';
 import { FICHE, poserFauxReseau } from './_faux-reseau-factures-onglets.js';
 import { rejeter } from './_rejet.js';
+import { poserComptage, validerLAgence } from './_compter.js';
 
 const DOSSIER = process.env.DOSSIER_CAPTURES ? `${process.env.DOSSIER_CAPTURES.replace(/\/$/, '')}/` : fileURLToPath(new URL('./captures/page-facture-rapide/', import.meta.url));
 mkdirSync(DOSSIER, { recursive: true });
@@ -32,6 +33,7 @@ async function demarrer(page, { pageFacture, route = 'achatsfactures/examiner/a1
   await page.setViewportSize({ width: 1280, height: 900 });
   await ecrireDocument('base_parametres/connexion', FICHE());
   await poserFauxReseau(page, { toutesAValider: true, affectation: true, ...(pageFacture === undefined ? {} : { pageFacture }), ...options });
+  if (options.comptage) await poserComptage(page);
   await page.addInitScript(() => {
     window.__mode = null;
     window.__enVol = 0;
@@ -140,7 +142,7 @@ test('V4 repli : porte sans l’action (404) : la page s’affiche comme avant, 
 test('V4 action en panne (500) : la page s’affiche par les lectures d’avant, sans message nouveau, et l’action est redemandée à la facture suivante', async ({ page }) => {
   await demarrer(page, { pageFacture: 'panne' });
   await attendreComplete(page);
-  await expect(page.locator('[data-action="accepter"]')).toBeVisible();
+  await expect(page.locator('[data-action="rejeter"]')).toBeVisible();
   await aller(page, 'achatsfactures/examiner/a12');
   await attendreComplete(page);
   expect((await posts(page)).length).toBe(2); // 500 : redemandée
@@ -152,7 +154,7 @@ test('V4 action plus lente que 5 s : la page s’affiche par les lectures d’av
   await demarrer(page, { pageFacture: 'lent' });
   await attendreComplete(page);
   expect((await gets(page)).length).toBeGreaterThan(5);
-  await expect(page.locator('[data-action="accepter"]')).toBeVisible();
+  await expect(page.locator('[data-action="rejeter"]')).toBeVisible();
 });
 
 for (const pageFacture of [true, false]) {
@@ -165,7 +167,7 @@ for (const pageFacture of [true, false]) {
     await expect(page.locator('tbody tr[data-facture]').first()).toBeVisible();
     await page.evaluate(() => { window.__mode = 'bloque'; window.__rondVu = false; });
     await aller(page, 'achatsfactures/examiner/a1');
-    await expect(page.locator('[data-action="accepter"]')).toBeVisible();
+    await expect(page.locator('[data-action="rejeter"]')).toBeVisible();
     await expect(page.locator('[data-role="examiner-grille"] tbody tr').first()).toBeVisible();
     // Le PDF se redemande à chaque retour (lien signé, hors de la réserve) : on attend l'état « page complète », jamais un délai.
     await expect.poll(() => texte(page, { sansNavigateur: true }), { timeout: 15_000 }).toBe(avant);
@@ -181,7 +183,7 @@ test('V7 relecture en arrière-plan : données identiques, un champ en cours de 
   await expect(page.locator('tbody tr[data-facture]').first()).toBeVisible();
   await remiseAZero(page);
   await aller(page, 'achatsfactures/examiner/a1');
-  await expect(page.locator('[data-action="accepter"]')).toBeVisible();
+  await expect(page.locator('[data-action="rejeter"]')).toBeVisible();
   await expect.poll(async () => (await posts(page)).length).toBe(1); // relecture silencieuse par l'action
   expect(await page.evaluate(() => window.__rondVu)).toBe(false);
   // Changé par quelqu'un d'autre : le numéro de la facture.
@@ -222,9 +224,9 @@ test('V8 relecture ratée : la page garde ce qu’elle montre, avec l’avis qui
   await expect(page.locator('tbody tr[data-facture]').first()).toBeVisible();
   await page.evaluate(() => { window.__mode = 'panne'; });
   await aller(page, 'achatsfactures/examiner/a1');
-  await expect(page.locator('[data-action="accepter"]')).toBeVisible();
+  await expect(page.locator('[data-action="rejeter"]')).toBeVisible();
   await expect(page.getByText('La page n’a pas pu être relue : elle n’est peut-être pas à jour. Recharge-la pour la rafraîchir.')).toBeVisible();
-  await expect(page.locator('[data-action="accepter"]')).toBeVisible();
+  await expect(page.locator('[data-action="rejeter"]')).toBeVisible();
   await capturer(page, 'V8-relecture-ratee');
   await page.emulateMedia({ colorScheme: 'dark' });
   await capturer(page, 'V8-relecture-ratee-sombre');
@@ -270,19 +272,19 @@ test('V9 bis une écriture PENDANT la relecture d’arrière-plan : réseau rete
   await expect(page.locator('[data-action="accepter"]')).toHaveCount(0);
 });
 
-test('V9 ter une écriture PENDANT la relecture d’arrière-plan, avec un geste qui reste sur la page (Accepter) : réseau relâché, l’état nouveau reste affiché', async ({ page }) => {
-  await demarrer(page, { pageFacture: true });
+test('V9 ter une écriture PENDANT la relecture d’arrière-plan, avec un geste qui reste sur la page (l’agence validée, la facture compte) : réseau relâché, l’état nouveau reste affiché', async ({ page }) => {
+  await demarrer(page, { pageFacture: true, options: { comptage: true } });
   await attendreComplete(page);
   await aller(page, 'achatsfactures/liste');
   await expect(page.locator('tbody tr[data-facture]').first()).toBeVisible();
   await page.evaluate(() => { window.__retenue = new Promise((ok) => { window.__lacher = ok; }); window.__mode = 'retenu'; });
   await aller(page, 'achatsfactures/examiner/a1');
-  await expect(page.locator('[data-action="accepter"]')).toBeEnabled(); // l'instantané (agence proposée) ; sa relecture est retenue
-  await page.locator('[data-action="accepter"]').click();
+  await expect(page.locator('[data-action="rejeter"]')).toBeEnabled(); // l'instantané (agence proposée) ; sa relecture est retenue
+  await validerLAgence(page);
   await expect.poll(() => page.evaluate(() => window.__faux.factures.find((f) => f.id === 'a1').statut)).toBe('acceptee');
   await page.evaluate(() => { window.__mode = null; window.__lacher(); });
   await expect(page).toHaveURL(/examiner\/a1$/); // on reste sur la facture
-  await expect(page.locator('[data-action="accepter"]')).toHaveCount(0); // A4 : plus d'étiquette « Traitée » ; la facture qui compte n'a plus « Accepter »
+  await expect(page.locator('[data-action="accepter"]')).toHaveCount(0); // A4 : plus d'étiquette « Traitée » ; aucun bouton de validation
   await expect(page.locator('[data-bloc="champs"] [data-role="agence-facture"]')).toBeVisible(); // la case « Agence » en lecture (crayon), signe de l'état nouveau
   await page.waitForTimeout(1500); // la relecture partie avant l'écriture a fini : elle ne remet jamais l'état d'avant
   await expect(page.locator('[data-bloc="champs"] [data-role="agence-facture"]')).toBeVisible();
@@ -313,7 +315,7 @@ for (const pageFacture of [true, false]) {
     await expect.poll(() => instantanes(page, ['a1']), { timeout: 15_000 }).toBe(1); // le chargement est allé au bout, sans l'écran
     await page.evaluate(() => { window.__mode = 'bloque'; window.__rondVu = false; });
     await aller(page, 'achatsfactures/examiner/a1');
-    await expect(page.locator('[data-action="accepter"]')).toBeVisible();
+    await expect(page.locator('[data-action="rejeter"]')).toBeVisible();
     expect(await page.evaluate(() => window.__rondVu)).toBe(false);
   });
 

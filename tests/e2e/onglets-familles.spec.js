@@ -84,7 +84,7 @@ async function troisChantiers(page) {
 async function deuxFournisseurs(page) {
   await clicMenu(page, 'achatsfactures/liste/a-examiner');
   await ligneFacture(page, 'a1').click();
-  await expect(page.locator('[data-action="accepter"]')).toBeVisible();
+  await expect(page.locator('[data-action="rejeter"]')).toBeVisible();
   await clicMenu(page, 'achatsfactures/liste/a-examiner');
   await ligneFacture(page, 'a12').click();
   await expect(actif(page)).toHaveAttribute('title', 'Ferronnerie du Verdon');

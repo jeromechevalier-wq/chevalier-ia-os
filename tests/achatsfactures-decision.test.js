@@ -27,28 +27,16 @@ describe('alertesAffichees', () => {
 })
 
 describe('construireCorps', () => {
-  const al = [{ code: 'totaux', niveau: 'rouge', message: 'm' }]
-  const choix = { chantier_id: 'ch1', etablissement_id: 'ag1' }
-  test('sans alerte : facture, décision, chantier et agence', () => {
-    expect(construireCorps('f1', 'accepter', undefined, undefined, choix)).toEqual({ facture_id: 'f1', decision: 'accepter', chantier_id: 'ch1', etablissement_id: 'ag1' })
-    expect(construireCorps('f1', 'accepter', 'ignoré', [], choix)).toEqual({ facture_id: 'f1', decision: 'accepter', chantier_id: 'ch1', etablissement_id: 'ag1' })
+  test('« accepter » n’existe plus (23/12/2026) : erreur claire, avec ou sans agence, chantier, alertes ou motif ; rien n’est envoyé', () => {
+    for (const reste of [[], [undefined, undefined, { chantier_id: 'ch1', etablissement_id: 'ag1' }], ['Accord du client', [{ code: 'totaux', niveau: 'rouge', message: 'm' }], { chantier_id: null, etablissement_id: 'ag1' }]]) {
+      expect(() => construireCorps('f1', 'accepter', ...reste)).toThrow(/seul le refus existe/)
+    }
   })
-  test('1 : accepter sans chantier est permis : chantier_id part à null (clé jamais omise) ; sans agence : erreur claire, rien n\'est envoyé', () => {
-    expect(construireCorps('f1', 'accepter', undefined, undefined, { chantier_id: null, etablissement_id: 'ag1' })).toEqual({ facture_id: 'f1', decision: 'accepter', chantier_id: null, etablissement_id: 'ag1' })
-    expect(() => construireCorps('f1', 'accepter')).toThrow(/agence/)
-    expect(() => construireCorps('f1', 'accepter', undefined, undefined, { chantier_id: 'ch1', etablissement_id: null })).toThrow(/agence/)
-  })
-  test('avec alertes : motif obligatoire', () => {
-    expect(() => construireCorps('f1', 'accepter', ' ab ', al, choix)).toThrow(/pourquoi/)
-    expect(construireCorps('f1', 'accepter', '  Accord du client  ', al, choix)).toEqual({ facture_id: 'f1', decision: 'accepter', chantier_id: 'ch1', etablissement_id: 'ag1', alertes: al, motif: 'Accord du client' })
-  })
-  test('le corps ne contient jamais d\'e-mail ni d\'identifiant de personne', () => {
-    const texte = JSON.stringify(construireCorps('f1', 'accepter', 'Accord', al, choix))
-    expect(texte).not.toMatch(/mail|decide_par|user|qui/i)
-  })
-  test('refus : alertes, chantier et agence jamais envoyés', () => {
-    expect(construireCorps('f1', 'refuser', 'Doublon', al, choix)).toEqual({ facture_id: 'f1', decision: 'refuser', motif: 'Doublon' })
-    expect(construireCorps('f1', 'refuser', 'Doublon')).toEqual({ facture_id: 'f1', decision: 'refuser', motif: 'Doublon' })
+  test('refus : motif obligatoire ; alertes, chantier et agence jamais envoyés, ni e-mail ni identifiant de personne', () => {
+    expect(() => construireCorps('f1', 'refuser', ' ab ')).toThrow(/pourquoi/)
+    expect(construireCorps('f1', 'refuser', 'Doublon', [{ code: 'totaux' }], { chantier_id: 'ch1', etablissement_id: 'ag1' })).toEqual({ facture_id: 'f1', decision: 'refuser', motif: 'Doublon' })
+    expect(construireCorps('f1', 'refuser', '  Doublon ')).toEqual({ facture_id: 'f1', decision: 'refuser', motif: 'Doublon' })
+    expect(JSON.stringify(construireCorps('f1', 'refuser', 'Doublon'))).not.toMatch(/mail|decide_par|user_|qui/i)
   })
 })
 
@@ -73,11 +61,10 @@ describe('5. nom de la facture et nom de l’entreprise enregistrée', () => {
   test('5c. un nom manque : rien', () => {
     expect(alerteNomFournisseur(null, 'Location Fictive')).toBeNull(); expect(alerteNomFournisseur('Location Fictive', '')).toBeNull(); expect(comparerNomFournisseur(undefined, undefined)).toBeNull()
   })
-  test('5d. l’alerte est envoyée au serveur à l’acceptation, avec le motif obligatoire', () => {
-    const al = alerteNomFournisseur('A Béton', 'Location Fictive')
-    const corps = construireCorps('f1', 'accepter', 'ok vérifié', [al], { chantier_id: null, etablissement_id: 'ag1' })
-    expect(corps.alertes).toEqual([al])
-    expect(() => construireCorps('f1', 'accepter', '', [al], { chantier_id: null, etablissement_id: 'ag1' })).toThrow()
+  test('5d. l’alerte est un avertissement borné à 300 caractères : la fiche la montre, plus rien ne l’envoie avec un motif', () => {
+    const al = alerteNomFournisseur('A'.repeat(400), 'Location Fictive')
+    expect(Object.keys(al).sort()).toEqual(['code', 'message', 'niveau'])
+    expect(al.message.length).toBe(300)
   })
 })
 
@@ -94,9 +81,9 @@ describe('3 : relier plus tard une facture acceptée à un chantier', () => {
     expect(corpsLiaison('f1', 'ch1')).toEqual({ facture_id: 'f1', chantier_id: 'ch1' })
     expect(() => corpsLiaison('f1', null)).toThrow(/chantier/)
   })
-  test('1 : « Aucun chantier » est une vraie option du champ : valeur null côté facture, jamais envoyée comme un identifiant', () => {
-    expect(construireCorps('f1', 'accepter', undefined, undefined, { chantier_id: null, etablissement_id: 'ag1' }))
-      .toEqual({ facture_id: 'f1', decision: 'accepter', chantier_id: null, etablissement_id: 'ag1' })
+  test('1 : une facture qui compte sans chantier se relie plus tard : le bouton est offert, le corps ne part qu’avec un chantier choisi', () => {
+    expect(offreLiaison({ statut: 'acceptee', chantier_id: null })).toBe('bouton')
+    expect(() => corpsLiaison('f1', undefined)).toThrow(/chantier/)
   })
   test('7 : le filtre « Chantier non affecté » existe dans la liste des factures dès qu\'une facture n\'a pas de chantier', () => {
     const f = (id, chantiers) => ({ id, fournisseur: 'ALPHA', chantiers })

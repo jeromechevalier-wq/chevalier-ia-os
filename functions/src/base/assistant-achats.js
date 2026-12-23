@@ -1438,7 +1438,7 @@ export function creerAssistantAchats({
   async function choisirAgenceFacture({ email, factureId, agenceId, voie = 'assistant', reserver = async () => {} }) {
     const e = await controler(email, 'ecrire');
     if (!(await transaction(e, true, 'choisir_agence', (_lire, cx, cat) => sansValidationActif(cx, cat)))) {
-      throw new ErreurAchats('Cet outil n\'est pas encore en service dans cet espace : rien n\'a été écrit, l\'agence n\'est pas enregistrée et la facture ne compte pas. Dis à la personne de le faire à l\'écran, sur la fiche de la facture (bouton « Compter la facture »).', 'pas_allume', { statut: 409 });
+      throw new ErreurAchats('Cet outil n\'est pas encore en service dans cet espace : rien n\'a été écrit, l\'agence n\'est pas enregistrée et la facture ne compte pas. Dis à la personne que les « contrôles passés » ne sont pas allumés dans cet espace.', 'pas_allume', { statut: 409 });
     }
     const r = await geste(e, voie, reserver, { action: 'choisir_agence_facture', facture_id: factureId, agence_id: agenceId }, 'choisir_agence');
     if (r.comptee !== true) {

@@ -2,6 +2,7 @@
 // Aucun réseau réel : la base et la porte sont un faux réseau posé par le crochet de test `window.__accesBase` (émulateurs seulement). Données inventées (dépôt public).
 import { expect, connecter, ecrireDocument } from './outils.js';
 import { listeComplete } from '../_donnees-achatsfactures.js';
+import { poserComptage } from './_compter.js';
 
 
 /** Un petit PDF d'une page (décalages calculés), comme celui de achatsfactures-examiner.spec.js. */
@@ -135,16 +136,12 @@ export async function poserFauxReseau(page, options = {}) {
           return rep({ ok: true, mode: corps.mode });
         }
       }
-      // « Créer un chantier » (fenêtre « Nouveau chantier ») et « Accepter » : la porte de la base, comme le ferait le serveur.
+      // « Créer un chantier » (fenêtre « Nouveau chantier »): la porte de la base, comme le ferait le serveur.
       if (u.pathname === '/action/creer_chantier' && init.method === 'POST') {
+        if (faux.refusCreationChantier) return rep({ code: 'refus_essai', message: faux.refusCreationChantier }, 400);
         const id = '00000009-0000-4000-8000-00000000000c';
         faux.chantiers.push({ id, nom: corps.nom, client: corps.client ?? null, adresse: corps.adresse ?? null, statut: corps.statut ?? 'en_preparation', code: 'CH-9', archive: false });
         return rep({ ok: true, chantier_id: id });
-      }
-      if (u.pathname === '/action/accepter_facture' && init.method === 'POST') {
-        const f = faux.factures.find((x) => x.id === corps.facture_id);
-        Object.assign(f, { statut: 'acceptee', chantier_id: corps.chantier_id ?? poses(f.id).find((x) => x.niveau === 'facture' && x.origine === 'personne')?.chantier_id ?? null, etablissement_id: corps.etablissement_id, date_decision: '2026-12-16T10:00:00Z', decide_par: 'personne@exemple.test' });
-        return rep({ ok: true });
       }
       if (u.pathname === '/rest/v1/v_reprise_reouverture') { const r = faux.reprises[eq(u, 'facture_id')]; return liste(r ? [r] : []); }
       if (u.pathname === '/rest/v1/rpc/lister_favoris_os') return rep([]);
@@ -266,6 +263,7 @@ export async function ouvrirFiche(page, id, options) {
   await page.setViewportSize({ width: 1240, height: 900 });
   await ecrireDocument('base_parametres/connexion', FICHE);
   await poserFauxReseau(page, options);
+  if (options?.allume) await poserComptage(page);
   await connecter(page, undefined, { route: `achatsfactures/examiner/${id}` });
   await expect(page.locator('[data-role="examiner"] [data-etat="chargement"]')).toHaveCount(0);
 }

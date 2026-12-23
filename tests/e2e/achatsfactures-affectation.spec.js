@@ -10,6 +10,7 @@ import { mkdirSync } from 'node:fs';
 import { test, expect, ecrireDocument, attendreCalme } from './outils.js';
 import { listeComplete } from '../_donnees-achatsfactures.js';
 import { factures, CHANTIERS, A, B, BONS, LIGNES, AGENCE, ouvrirFiche, ronds, etape, caseFacture, caseBon, ouvrirEtape, choisir, affectations, grisDe } from './_faux-affectation.js';
+import { validerLAgence, attendreComptee, agencesChoisies, sansAccepter } from './_compter.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/achatsfactures-affectation/', import.meta.url));
 /** Capture de 900 px de large, à partir du bord gauche de la page (la barre latérale est rognée). */
@@ -358,9 +359,10 @@ test('AF3b cas d’erreur et repli : lecture en panne (« Réessayer », le rest
   await page.evaluate(() => { window.__faux.vuesEnPanne = false; });
   await ronds(page).locator('[data-action="relire-affectation"]').click();
   await expect(ronds(page).locator('[data-rond="chantiers"]')).toBeVisible();
-  // Base sans 100 : aucun rond, le cadre « Chantier » d'avant (champ et phrase d'aide).
+  // Base sans 100 : aucun rond ; 23/12/2026 : l'ancien cadre « Chantier » est parti avec « Accepter », « Rejeter » reste.
   await page.evaluate(() => { window.__faux.vuesAbsentes = true; location.hash = '#/achatsfactures/examiner/af2'; });
-  await expect(page.locator('[data-cadre="chantier"] [data-role="champ-cadre"]')).toBeVisible();
+  await expect(page.locator('[data-bloc="decision"] [data-action="rejeter"]')).toBeVisible();
+  await expect(page.locator('[data-cadre]')).toHaveCount(0);
   await expect(ronds(page)).toHaveCount(0);
 });
 
@@ -417,16 +419,45 @@ test('AF3b.4b « Créer un chantier » de bout en bout : la fenêtre crée le ch
   expect((await affectations(page)).at(-1)).toMatchObject({ niveau: 'facture', reponse: 'chantier', chantier_id: '00000009-0000-4000-8000-00000000000c' });
 });
 
-test('AF3b.23b « Accepter » avec l’étape : la décision n’envoie plus de chantier ; après la décision, la destination reste celle de l’étape (plus de « Chantier : »)', async ({ page }) => {
+test('AF3b.23c (ancien 5.10) refus du serveur à la création d’un chantier : la fenêtre reste ouverte avec le message et la saisie, rien n’est choisi ni annoncé', async ({ page }) => {
+  await ouvrirFiche(page, 'af1');
+  await ouvrirEtape(page);
+  await page.evaluate(() => { window.__faux.refusCreationChantier = 'Création refusée : chantier en double.'; });
+  await caseFacture(page).click();
+  await page.locator('[data-role="menu-case"] [data-role="creer-chantier"]').click();
+  const fenetre = page.getByRole('dialog');
+  await fenetre.locator('[data-champ="nom"]').fill('Chantier refusé');
+  await fenetre.getByRole('button', { name: 'Créer le chantier' }).click();
+  await expect(fenetre.locator('[data-erreur="fenetre"]')).toContainText('Création refusée : chantier en double.');
+  await expect(fenetre.locator('[data-champ="nom"]')).toHaveValue('Chantier refusé'); // la saisie est gardée
+  await expect(page.locator('.toast')).toHaveCount(0);
+  await fenetre.getByRole('button', { name: 'Annuler' }).click();
+  expect(await affectations(page)).toEqual([]);
+});
+
+test('AF3b.23d (ancien 5.11) au clavier : Entrée sur « Créer un chantier » ouvre la fenêtre ; nom vide refusé ; clients déjà connus proposés dans « Client »', async ({ page }) => {
+  await ouvrirFiche(page, 'af1');
+  await ouvrirEtape(page);
+  await page.evaluate(() => { window.__faux.chantiers[0].client = 'Client fictif'; });
+  await caseFacture(page).click();
+  await page.locator('[data-role="menu-case"] [data-role="creer-chantier"]').press('Enter');
+  const fenetre = page.getByRole('dialog');
+  await expect(fenetre.getByRole('heading', { name: 'Nouveau chantier' })).toBeVisible();
+  await fenetre.getByRole('button', { name: 'Créer le chantier' }).click(); // nom vide : refus de forme, la fenêtre reste
+  await expect(fenetre.locator('[data-erreur="fenetre"]')).toContainText('Le nom du chantier est obligatoire.');
+});
+
+test('AF3b.23b la facture qui compte (agence validée) : le geste n’envoie pas de chantier ; ensuite la destination reste celle de l’étape (plus de « Chantier : »)', async ({ page }) => {
   const siret = listeComplete().find((f) => f.id === 'a1').extraction?.fournisseur?.siret;
-  await ouvrirFiche(page, 'af1', { agences: [AGENCE(String(siret ?? '').replace(/\D/g, ''))] });
+  await ouvrirFiche(page, 'af1', { allume: true, agences: [AGENCE(String(siret ?? '').replace(/\D/g, ''))] });
   await ouvrirEtape(page);
   await choisir(page, caseFacture(page), 'chantier B');
-  await page.locator('[data-action="accepter"]').click();
-  await expect(page.locator('[data-bloc="decision"] [data-action="accepter"]')).toHaveCount(0) /* A4 : plus d'étiquette « Traitée » */;
-  const corps = await page.evaluate(() => window.__appels.filter((a) => a.chemin === '/action/accepter_facture').map((a) => a.corps));
+  await validerLAgence(page);
+  await attendreComptee(page, 'af1');
+  await sansAccepter(page);
+  const corps = await agencesChoisies(page);
   expect(corps).toHaveLength(1);
-  expect(corps[0].chantier_id ?? null).toBeNull();
+  expect(Object.keys(corps[0]).sort()).toEqual(['agence_id', 'facture_id']);
   // A4 (FS-7) : plus de carte « Décision » ni de « Chantier : » ; la destination reste celle de l'étape.
   await expect(page.locator('[data-role="chantier-decide"]')).toHaveCount(0);
   expect((await affectations(page)).at(-1)).toMatchObject({ niveau: 'facture', reponse: 'chantier', chantier_id: B });

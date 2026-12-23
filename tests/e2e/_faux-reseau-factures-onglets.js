@@ -133,9 +133,9 @@ export async function poserFauxReseau(page, options = {}) {
         if (!faux.etatsIa) return rep({ code: 'relation_inconnue', message: 'Table ou vue inconnue.' }, 404);
         return liste(filtre(faux.factures.map((x) => ({ facture_id: x.id, statut: x.statut, cases_attendues: 2, cases_decidees: 0, marquee_traitee: false, ...(faux.etatsIa[x.id] ?? {}) })), u, ['facture_id']));
       }
-      const geste = /^\/action\/(accepter_facture|refuser_facture|rouvrir_facture|relier_chantier|creer_agence|creer_chantier|modifier_chantier|valider_rapprochement|refuser_suggestion|reprendre_suggestion|dissocier_rapprochement)$/.exec(u.pathname);
+      const geste = /^\/action\/(refuser_facture|rouvrir_facture|relier_chantier|creer_agence|creer_chantier|modifier_chantier|valider_rapprochement|refuser_suggestion|reprendre_suggestion|dissocier_rapprochement)$/.exec(u.pathname);
       if (geste && init.method === 'POST' && !init.interne) {
-        const decision = { accepter_facture: 'accepter', refuser_facture: 'refuser' }[geste[1]];
+        const decision = { refuser_facture: 'refuser' }[geste[1]];
         const ancien = decision ? ['/validation', { ...corps, decision }] : ['/actions', { ...corps, action: geste[1] === 'rouvrir_facture' ? 'rouvrir' : geste[1] }];
         const r = await fetchImpl(`${u.origin}${ancien[0]}`, { method: 'POST', body: JSON.stringify(ancien[1]), interne: true });
         if (r.ok) return r;
@@ -178,8 +178,7 @@ export async function poserFauxReseau(page, options = {}) {
       if (u.pathname.startsWith('/storage/v1/object/sign/')) return rep({ signedURL: '/object/sign/factures/fichier.pdf?token=essai' });
       const f = corps ? faux.factures.find((x) => x.id === corps.facture_id) : null;
       if (u.pathname === '/validation') {
-        if (corps.decision === 'accepter') Object.assign(f, { statut: 'acceptee', etablissement_id: corps.etablissement_id, date_decision: maintenant(), decide_par: 'test@exemple.example' });
-        else Object.assign(f, { statut: 'refusee', motif_refus: corps.motif, date_decision: maintenant(), decide_par: 'test@exemple.example' });
+        Object.assign(f, { statut: 'refusee', motif_refus: corps.motif, date_decision: maintenant(), decide_par: 'test@exemple.example' });
         return rep({ ok: true });
       }
       if (u.pathname === '/actions') {

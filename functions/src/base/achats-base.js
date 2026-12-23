@@ -235,11 +235,10 @@ export const MESSAGES_GESTES = Object.freeze({
 });
 /** A80 (041) : la base refuse encore l'acceptation d'une facture dont l'IBAN est dans la liste des IBAN déclarés FAUX pour un autre fournisseur (déclarés avant le 12/12/2026 ; plus rien ne l'alimente), sauf alerte « iban-partage » rouge que l'écran n'envoie plus : un blocage qui subsiste tant que 041-revenir.sql n'est pas passé sur la base (à trancher par Jérôme, voir la PR). */
 export const MESSAGE_IBAN_FAUX_AILLEURS = 'Cet IBAN a été déclaré faux pour un autre fournisseur : la facture ne peut pas compter.';
-/** Le motif obligatoire : même code, une phrase par geste (rouvrir : celle de n8n ; refuser et accepter malgré une alerte : celles de l'écran, proposées). */
+/** Le motif obligatoire : même code, une phrase par geste (rouvrir : celle de n8n ; refuser : celle de l'écran, proposée). */
 export const MESSAGES_MOTIF = Object.freeze({
   rouvrir_facture: Object.freeze([409, 'Explique pourquoi tu rouvres la facture (de 3 à 500 caractères).']),
   refuser_facture: Object.freeze([409, 'Explique pourquoi tu refuses la facture (de 3 à 500 caractères).']),
-  accepter_facture: Object.freeze([409, 'Explique pourquoi tu comptes la facture malgré l’alerte (au moins 3 caractères).']),
 });
 
 /**
@@ -466,15 +465,12 @@ const DEFINITIONS = Object.freeze({
   // A1 (022) : accepter ou refuser une facture (une personne seulement ; la règle reste dans le déclencheur de la vue factures). Les alertes sont celles que
   // l'écran déclare (comme avec n8n) ou que l'assistant recalcule ; la base vérifie leur forme. A80 (041) : tant que 041-revenir.sql n'est pas passé, la base refuse aussi
   // (« iban_faux_ailleurs_non_confirme ») un IBAN déclaré faux avant le 12/12/2026 pour un autre fournisseur (blocage résiduel, voir MESSAGE_IBAN_FAUX_AILLEURS).
-  // 145 : interrupteur « plus de validation » allumé dans l'espace : accepter et rouvrir sont REFUSÉS par la porte (`retiree` : le code du refus), sans toucher aux fonctions
-  // de la base (écran périmé ou appel fabriqué). Éteint, ou base sans 145 : comme avant.
-  // 23/12/2026 : « Accepter » n'existe plus (ni bouton, ni outil de l'assistant). Cette action ne sert QUE les espaces à l'interrupteur éteint (bouton « Compter la facture ») : sans elle,
-  // aucune facture n'y compterait. À retirer quand tous les espaces, bases neuves comprises, sont allumés.
+  // 145 : interrupteur « plus de validation » allumé dans l'espace : rouvrir est REFUSÉ par la porte (`retiree` : le code du refus), sans toucher aux fonctions de la base.
+  // 23/12/2026 (décision du propriétaire) : « Accepter » n'existe plus, dans aucun espace. L'action reste CONNUE pour répondre une phrase claire à un écran périmé ou à un appel fabriqué
+  // (`toujours` : refusée que l'interrupteur soit allumé ou non) ; elle n'appelle plus aucune fonction de la base. Une facture compte par `choisir_agence_facture`.
   accepter_facture: Object.freeze({
-    fonction: 'decider_facture', personne: true, doublon: 'doublon_deja_acceptee', retiree: 'validation_retiree',
+    personne: true, retiree: 'validation_retiree', toujours: true,
     cles: Object.freeze({ facture_id: 'uuid', etablissement_id: 'uuid', chantier_id: 'uuid?', motif: 'texte?', alertes: 'alertes' }),
-    args: (d) => ({ p_facture_id: d.facture_id, p_decision: 'accepter', p_etablissement_id: d.etablissement_id, p_chantier_id: d.chantier_id ?? null,
-      p_motif: d.motif ?? null, p_alertes: d.alertes ?? null }),
   }),
   refuser_facture: Object.freeze({
     fonction: 'decider_facture', personne: true,
@@ -1197,13 +1193,6 @@ const DETAILS_PAR_ACTION = Object.freeze({
   changer_unite_reference: MESSAGES_NOTES_UNITE,
   modifier_agence: Object.freeze({ fournisseur_sans_siren: [409, MESSAGE_SANS_SIREN_AGENCE] }),
   // A1 : codes déjà dans la carte commune avec une autre phrase ; ici la phrase que n8n rendait pour ce geste.
-  accepter_facture: Object.freeze({
-    agence_introuvable: [409, 'Cette agence n’existe pas : choisis-en une autre.'],
-    agence_inactive: [409, 'Cette agence n’est plus active : choisis une autre agence.'],
-    motif_obligatoire: MESSAGES_MOTIF.accepter_facture,
-    // A80 (041) : l'écran relit la facture sur ce refus (examiner.js) et montre l'avertissement ; l'assistant relit et recalcule.
-    iban_faux_ailleurs_non_confirme: [409, MESSAGE_IBAN_FAUX_AILLEURS],
-  }),
   refuser_facture: Object.freeze({ motif_obligatoire: MESSAGES_MOTIF.refuser_facture }),
   rouvrir_facture: Object.freeze({ motif_obligatoire: MESSAGES_MOTIF.rouvrir_facture }),
   relier_chantier: Object.freeze({ chantier_introuvable: [409, 'Ce chantier est introuvable.'] }),
@@ -1653,12 +1642,20 @@ export function reponseAnnulationRejet(rendu) {
   const raison = typeof rendu.raison === 'string' && /^[a-z0-9_]{1,64}$/.test(rendu.raison) ? rendu.raison : null;
   r.raison = raison;
   if (raison) {
-    const carte = MESSAGES_RAISON_REMISE[raison] ?? (Object.hasOwn(DETAILS_PAR_ACTION.accepter_facture, raison) ? DETAILS_PAR_ACTION.accepter_facture[raison]
+    const carte = MESSAGES_RAISON_REMISE[raison] ?? (Object.hasOwn(DETAILS_AGENCE_REMISE, raison) ? DETAILS_AGENCE_REMISE[raison]
       : (Object.hasOwn(DETAILS_REFUS, raison) ? DETAILS_REFUS[raison] : null));
     r.raison_message = carte ? carte[1] : MESSAGE_REMISE_IMPOSSIBLE;
   }
   return r;
 }
+/** Annuler un rejet remet l'agence d'avant par la fonction `decider_facture` de la base : ses refus, en français. */
+const DETAILS_AGENCE_REMISE = Object.freeze({
+  agence_introuvable: [409, 'Cette agence n’existe pas : choisis-en une autre.'],
+  agence_inactive: [409, 'Cette agence n’est plus active : choisis une autre agence.'],
+  motif_obligatoire: [409, 'Explique pourquoi tu comptes la facture malgré l’alerte (au moins 3 caractères).'],
+  // A80 (041) : un IBAN déclaré faux avant le 12/12/2026 pour un autre fournisseur (blocage résiduel de la base).
+  iban_faux_ailleurs_non_confirme: [409, MESSAGE_IBAN_FAUX_AILLEURS],
+});
 export const MESSAGE_REMISE_IMPOSSIBLE = 'La facture est revenue « à traiter » : choisis de nouveau son agence.';
 const MESSAGES_RAISON_REMISE = Object.freeze({
   doublon_deja_acceptee: [409, 'Une autre facture avec ce numéro a déjà son agence : celle-ci reste à traiter.'],
@@ -1789,8 +1786,8 @@ export function creerServiceAchatsBase({ lireConfiguration, ouvrirConnexion, est
     let rendu = null;
     const unEssai = () => acces.dansTransaction(config, { voie: appelant.voie, utilisateur: qui, ...(aBlanc ? { aBlanc: true } : {}) }, def.lectureSeule === true, async (cx, cat) => {
         const parQui = def.sansQui ? {} : { p_qui: qui };
-        // 145 : interrupteur « plus de validation » allumé : accepter et rouvrir sont refusés ICI (aucune requête de plus sur une base sans 145 : vu dans le catalogue).
-        if (def.retiree && await sansValidationActif(cx, cat)) {
+        // 145 : accepter est toujours refusé ICI ; rouvrir, quand l'interrupteur « plus de validation » est allumé (aucune requête de plus sur une base sans 145 : vu dans le catalogue).
+        if (def.retiree && (def.toujours || await sansValidationActif(cx, cat))) {
           throw new RefusComptage(409, def.retiree, def.retiree === 'validation_retiree' ? MESSAGE_VALIDATION_RETIREE : MESSAGE_REOUVERTURE_RETIREE);
         }
         // 145 : choisir l'agence (recalcul des contrôles puis comptage) et l'essai chiffré (lecture seule) : compter-facture.js, dans CETTE transaction.

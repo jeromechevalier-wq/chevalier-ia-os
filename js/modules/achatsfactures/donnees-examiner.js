@@ -253,8 +253,8 @@ export function creerDonneesExaminer({ client, actions }) {
   const lienPdf = (chemin) => valeur(client).lienPdf(DOSSIER_PDF, chemin, SECONDES_LIEN_PDF);
 
   // ---------------------------------------------------------------- écritures (la base garde les règles ; le corps est fabriqué par la logique pure, jamais l'identité de la personne)
-  /** Accepter ou refuser. Lève ErreurAction (message du serveur, `code`) si refus ; lève une Error claire si un choix ou le motif manque (rien n'est envoyé). */
-  const decider = (factureId, decision, motif, alertes, choix) => valeur(actions).validerFacture(construireCorps(factureId, decision, motif, alertes, choix));
+  /** Refuser (ancien geste ; « Accepter » n'existe plus, 23/12/2026). Lève ErreurAction (message du serveur, `code`) si refus ; lève une Error claire si un choix ou le motif manque (rien n'est envoyé). */
+  const decider = (factureId, decision, motif) => valeur(actions).validerFacture(construireCorps(factureId, decision, motif));
   const creerAgence = (champs) => valeur(actions).appelerActionMetier('creer_agence', corpsCreationAgence(champs));
   /** Crée un chantier depuis la page Examiner (action `creer_chantier`, la même que l'écran Chantiers et le volet : aucune porte nouvelle). Réponse `{ ok, chantier_id }`. */
   const creerChantier = (champs) => valeur(actions).appelerActionMetier('creer_chantier', corpsCreationChantier(champs));
