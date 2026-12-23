@@ -17,7 +17,13 @@
 //  - une ligne : « <libellé> | <quantité> <unité> | <prix> | <montant> [| <code TVA>] », ou « <libellé> | <quantité> <unité> | <code TVA> » sans prix ni montant (montant 0, prix non lu) ;
 //  - après le sous-total du chantier : « frais de facturation | <montant> » (hors bon), puis « VOLUME TOTAL CLIENT + TOTAL HT | <quantité> M3 | <total HT> » ;
 //  - totaux : « <code> | <taux> | <HT> | <TVA> | <TTC> » par taux, « A PAYER TTC | <TTC> EUR » (avoir : « NET A VOTRE CREDIT TTC | … ») ; parfois sur une page après celle du total HT.
-// Le format « ancien » (« Nº DE FACTURE | … », « CHANTIER : … », « NET A PAYER ») n'est PAS lu par le code : la lecture de tout le monde décide, comme avant (décision prise seul, à confirmer).
+// Le format « ancien » (avant avril 2026 : « Nº DE FACTURE | … », « CHANTIER : … », « NET A PAYER ») est lu par `analyserAncien` depuis le 23/12/2026, avec les mêmes preuves au centime :
+//  - titre « FACTURE EN EURO », « Nº DE FACTURE | <numéro> », « BONS | DU jj/mm/aa AU jj/mm/aa », « DATE FACTURE | jj/mm/aa », « PAGE : n » répétés sur chaque page ; le tableau suit la rangée « JOUR » ;
+//  - un bon : « jj | SITE | <N° bon> | <libellé> | … » (le jour seul : le mois vient de la période des bons) ; le libellé peut être seul, ses nombres sur la rangée d'après ;
+//  - une ligne : « <libellé> | <quantité> | <unité> | <prix> | <montant> | <code TVA> » ; une rangée du camion « … | <quantité> | M3 » sans prix redit la quantité du béton : jamais une ligne ;
+//  - une page qui n'est pas la dernière finit par « - | A REPORTER | - | x », la suivante commence par « - REPORT | - | x » : x est la somme des lignes déjà lues, au centime ;
+//  - après « TOTAL | CHANTIER | <quantité> | M3 » : les contributions (« (T14) | … | <quantité> | <prix> | <montant> | <code> », sans unité, hors bon), « TOTAL | HORS | TAXE | x », puis le coût de
+//    facturation « F.F. » sur la rangée du règlement. Les avoirs de ce format n'ont jamais été vus : le code s'abstient.
 // Dans le doute (rangée chiffrée jamais vue, total qui ne tombe pas juste au centime, mise en page inconnue), le code s'abstient : la lecture de tout le monde prend le relais.
 // L'entrée de `lire` : les pages, chacune étant la liste de ses rangées de texte, les cellules séparées par « | » (voir pdf.js).
 // ======================================================================================================
@@ -134,7 +140,7 @@ function debutDeCellule(texte, k) {
  * { titre, numero, avoir, date, echeance, lignes: [{ i (indice de rangée), designation, quantite, unite, prix, total, code, frais, eco, bon (indice) | null, co2, classe }],
  *   bons: [{ numero, jour, mois, site, chantier }], ht, tva, ttc, taux: Map(code → taux) }, ou null (mise en page non reconnue, ou un chiffre qui ne tombe pas juste au centime).
  */
-function analyser(rangees) {
+function analyserRecent(rangees) {
   const pages = new Map();
   rangees.forEach((r, i) => { if (!pages.has(r.page)) pages.set(r.page, []); pages.get(r.page).push(i); });
   // Les pages de la facture : celles qui portent « Page n / T » ET le titre ; une page avec un AUTRE titre : un autre document, mise en page inconnue (rien n'est deviné).
@@ -273,6 +279,184 @@ function analyser(rangees) {
   return { titre: titre[1], numero: titre[2], avoir: titre[1] === 'AVOIR', date, echeance, siret: siret ? `${SIREN}${siret[1]}` : null, lignes, bons, ht, tva, ttc, taux };
 }
 
+// ------------------------------------------------------------------ l'ancienne mise en page (avant avril 2026)
+const ANC_NUMERO = /^N[º°o] DE FACTURE \| (\d{6,12})$/;
+const ANC_DATE = /^DATE FACTURE \| (\d{2})\/(\d{2})\/(\d{2})$/;
+const ANC_PAGE = /^PAGE ?: ?(\d{1,2})$/;
+const ANC_PERIODE = /^BONS \| DU (\d{2})\/(\d{2})\/(\d{2}) AU (\d{2})\/(\d{2})\/(\d{2})$/;
+const ANC_RCS = new RegExp(`^${SIREN_ECRIT} RCS [A-Z][A-Za-z -]* - Siret ${SIREN_ECRIT} (\\d{5})(?!\\d)`);
+const ANC_NOMBRE = '(\\d{1,3}(?: \\d{3})+,\\d{2}|\\d{1,7},\\d{2})';
+const ANC_MONTANT = new RegExp(`^${ANC_NOMBRE}$`);
+const ANC_UNITE = /^[A-Z][A-Z0-9]{0,4}$/;
+const ANC_A_REPORTER = new RegExp(`^- \\| A REPORTER \\| - \\| ${ANC_NOMBRE}$`);
+const ANC_REPORT = new RegExp(`^- REPORT \\| - \\| ${ANC_NOMBRE}$`);
+const ANC_TOTAL_CHANTIER = new RegExp(`^TOTAL \\| CHANTIER \\| ${ANC_NOMBRE} \\| M3$`);
+const ANC_TOTAL_HT = new RegExp(`^TOTAL \\| HORS \\| TAXE \\| ${ANC_NOMBRE}$`);
+const ANC_REGLEMENT = new RegExp(`^REGLEMENT .*\\| DATE DE PAIEMENT ?: ?(\\d{2})\\/(\\d{2})\\/(\\d{2})(?: \\| F\\.F\\. \\| ${ANC_NOMBRE})?$`);
+const ANC_TAUX = new RegExp(`^(\\d) \\| (\\d{1,2},\\d{2}) \\| ${ANC_NOMBRE} \\| ${ANC_NOMBRE} \\| ${ANC_NOMBRE}$`);
+const ANC_TTC = new RegExp(`^${ANC_NOMBRE} \\| EUR$`);
+// Un montant quelque part dans une rangée (sans l'espace des milliers aussi) ; jamais « 42,5N » ni « CL0,40 ».
+const ANC_CHIFFREE = /(?:^|[\s|-])\d+,\d{2,4}(?=$|[\s|])/;
+
+/** La fin d'une rangée de ligne de l'ancienne mise en page : « <quantité> | <unité> | <prix> | <montant> | <code> » (`sansUnite` : les contributions). Le produit doit tomber juste à un centime près. */
+function queueAncienne(c, sansUnite = false) {
+  const k = c.length - (sansUnite ? 4 : 5);
+  if (k < 1) return null;
+  const [q, unite, prix, total, code] = sansUnite ? [c[k], null, ...c.slice(k + 1)] : c.slice(k);
+  if (![q, prix, total].every((x) => ANC_MONTANT.test(x)) || !/^\d$/.test(code) || (!sansUnite && !ANC_UNITE.test(unite))) return null;
+  if (Math.abs(cts(nombre(q) * nombre(prix)) - cts(nombre(total))) > 1) return null;
+  return { quantite: nombre(q), unite, prix: nombre(prix), total: nombre(total), code, reste: c.slice(0, k) };
+}
+
+/** Le jour imprimé d'un bon (« 09 ») → sa date dans la période des bons, s'il n'y en a qu'UNE ; sinon null (rien n'est deviné). */
+function dateDansLaPeriode(jour, periode) {
+  const t = (a, m, j) => Date.UTC(2000 + Number(a), Number(m) - 1, Number(j));
+  const [du, au] = [t(periode[3], periode[2], periode[1]), t(periode[6], periode[5], periode[4])];
+  if (!(au >= du) || au - du > 62 * 86400000) return null;
+  const vues = [];
+  for (let d = du; d <= au; d += 86400000) if (new Date(d).getUTCDate() === Number(jour)) vues.push(new Date(d));
+  return vues.length === 1 ? { jour, mois: String(vues[0].getUTCMonth() + 1).padStart(2, '0'), annee: vues[0].getUTCFullYear() } : null;
+}
+
+/** L'ancienne mise en page (avant avril 2026) : même entrée et même sortie que `analyserRecent`, ou null au moindre doute (rangée chiffrée jamais vue, report ou total faux d'un centime, page qui manque). */
+function analyserAncien(rangees) {
+  const pages = new Map();
+  rangees.forEach((r, i) => { if (!pages.has(r.page)) pages.set(r.page, []); pages.get(r.page).push(i); });
+  const texte = (i) => String(rangees[i].texte ?? '').trim();
+  const trouve = (idx, re) => idx.map((i) => re.exec(texte(i))).find(Boolean) ?? null;
+  // Les pages de la facture : même titre, même numéro, mêmes dates, pages 1, 2, 3… dans l'ordre. Une page sans numéro (conditions de vente) n'est jamais lue.
+  const lues = [];
+  let tete = null;
+  for (const idx of pages.values()) {
+    const numero = trouve(idx, ANC_NUMERO);
+    if (!numero) continue;
+    const t = { numero: numero[1], date: trouve(idx, ANC_DATE), periode: trouve(idx, ANC_PERIODE), rcs: trouve(idx, ANC_RCS) };
+    if (!idx.some((i) => texte(i) === 'FACTURE EN EURO') || !t.date || !t.periode || !t.rcs || Number(trouve(idx, ANC_PAGE)?.[1]) !== lues.length + 1) return null;
+    if (tete && ['numero', 'date', 'periode', 'rcs'].some((k) => String(t[k]) !== String(tete[k]))) return null;
+    tete = tete ?? t;
+    lues.push(idx);
+  }
+  if (!tete) return null;
+  const lignes = [];
+  const bons = [];
+  const taux = new Map();
+  const cumul = () => somme(lignes.map((l) => l.total));
+  let etat = 'avant';   // avant le chantier → chantier → apres (TOTAL CHANTIER) → totaux (TOTAL HORS TAXE)
+  let chantier = null;
+  let bon = null;
+  let attente = null;   // le libellé d'un bon imprimé seul sur sa rangée : ses nombres sont sur la rangée d'après
+  let echeance = null;
+  let ttc = null;
+  const ajouter = (i, q, avant = []) => {
+    const designation = [...avant, ...q.reste].join(' ').replace(/\s+/g, ' ').trim();
+    if (!designation) return false;
+    lignes.push({ i, designation, quantite: q.quantite, unite: q.unite, prix: q.prix, total: q.total, code: q.code, frais: false, eco: estEcoContribution(designation), bon });
+    return true;
+  };
+  for (const [n, idx] of lues.entries()) {
+    const derniere = n === lues.length - 1;
+    const k = idx.findIndex((i) => texte(i) === 'JOUR');
+    if (k < 0) return null;
+    const suite = idx.slice(k + 1);
+    let j = 0;
+    if (n > 0) {
+      const report = suite.length ? ANC_REPORT.exec(texte(suite[0])) : null;
+      if (!report || cts(nombre(report[1])) !== cumul()) return null;
+      j = 1;
+    }
+    let reporte = false;
+    for (; j < suite.length; j += 1) {
+      const i = suite[j];
+      const t = texte(i);
+      const c = cellules(t);
+      if (etat === 'totaux') {
+        const reglement = ANC_REGLEMENT.exec(t);
+        if (reglement) {
+          if (echeance) return null;
+          echeance = [reglement[0], reglement[1], reglement[2], `20${reglement[3]}`];
+          if (reglement[4]) lignes.push({ i, designation: 'F.F.', quantite: null, unite: null, prix: null, total: nombre(reglement[4]), code: null, frais: true, eco: false, bon: null, sansCadre: true });
+          continue;
+        }
+        const tx = ANC_TAUX.exec(t);
+        if (tx) { if (taux.has(tx[1])) return null; taux.set(tx[1], { taux: nombre(tx[2]), ht: nombre(tx[3]), tva: nombre(tx[4]), ttc: nombre(tx[5]) }); continue; }
+        const p = ANC_TTC.exec(t);
+        if (p) { if (ttc !== null) return null; ttc = nombre(p[1]); }
+        continue;
+      }
+      const aReporter = ANC_A_REPORTER.exec(t);
+      if (aReporter) {
+        if (derniere || attente || cts(nombre(aReporter[1])) !== cumul()) return null;
+        reporte = true;
+        break;
+      }
+      const ch = /^CHANTIER ?: ?(.+)$/.exec(t);
+      if (ch) {
+        if (etat === 'chantier') return null;
+        // Le nom, puis au plus une rangée (ville et adresse), puis « R: » : sans ce repère, on ne sait pas où finit le chantier.
+        const kR = suite.slice(j + 1, j + 3).findIndex((x) => /^R ?:/.test(texte(x)));
+        const adresse = kR === 1 ? texte(suite[j + 1]) : '';
+        if (kR < 0 || ANC_CHIFFREE.test(adresse)) return null;
+        const plat = (x) => cellules(x).join(' ').replace(/\s+/g, ' ').trim();
+        chantier = { nom: plat(ch[1]).slice(0, 200), adresse: plat(adresse).slice(0, 300) };
+        j += kR + 1;
+        etat = 'chantier';
+        bon = null;
+        continue;
+      }
+      if (etat === 'apres') {
+        const total = ANC_TOTAL_HT.exec(t);
+        if (total) { if (cts(nombre(total[1])) !== cumul()) return null; etat = 'totaux'; continue; }
+        const q = /^\(T\d{1,3}\)$/.test(c[0] ?? '') ? queueAncienne(c, true) : null;
+        if (q) { if (!ajouter(i, q)) return null; continue; }
+        if (ANC_CHIFFREE.test(t)) return null;
+        continue;
+      }
+      if (etat === 'avant') { if (ANC_CHIFFREE.test(t)) return null; continue; }
+      // etat === 'chantier'
+      if (ANC_TOTAL_CHANTIER.test(t)) {
+        if (attente) return null;
+        etat = 'apres';
+        chantier = null;
+        bon = null;
+        continue;
+      }
+      if (/^\d{2}$/.test(c[0] ?? '') && RE_SITE.test(c[1] ?? '') && /^\d{4,7}$/.test(c[2] ?? '') && c.length >= 4) {
+        const date = dateDansLaPeriode(c[0], tete.periode);
+        if (attente || !date) return null;
+        bons.push({ numero: c[2], ...date, site: c[1], chantier });
+        bon = bons.length - 1;
+        const q = queueAncienne(c.slice(3));
+        if (q) { if (!ajouter(i, q)) return null; } else if (ANC_CHIFFREE.test(t)) return null;
+        else attente = c.slice(3);
+        continue;
+      }
+      if (/^\d{2}$/.test(c[0] ?? '')) return null;   // une rangée datée non comprise
+      const q = queueAncienne(c);
+      if (q) {
+        if (bon === null || !ajouter(i, q, attente ?? [])) return null;
+        attente = null;
+        continue;
+      }
+      if (attente) return null;   // entre un libellé seul et ses nombres, rien d'autre n'a jamais été vu
+      // Le camion : « … | <quantité> | M3 » sans prix, la quantité déjà portée par une ligne du même bon.
+      if (c.length >= 3 && c.at(-1) === 'M3' && ANC_MONTANT.test(c.at(-2)) && !ANC_CHIFFREE.test(c.slice(0, -2).join(' | '))
+        && bon !== null && lignes.some((l) => l.bon === bon && l.unite === 'M3' && l.quantite === nombre(c.at(-2)))) continue;
+      if (ANC_CHIFFREE.test(t)) return null;
+    }
+    if (reporte === derniere) return null;
+  }
+  if (etat !== 'totaux' || ttc === null || !taux.size || !bons.length) return null;
+  const bases = [...taux.values()];
+  const ht = somme(bases.map((x) => x.ht)) / 100;
+  const tva = somme(bases.map((x) => x.tva)) / 100;
+  if (cumul() !== cts(ht) || cts(ht) + cts(tva) !== cts(ttc) || lignes.some((l) => l.code && !taux.has(l.code))) return null;
+  const [, jj, mm, aa] = tete.date;
+  return { titre: 'FACTURE', numero: tete.numero, avoir: false, date: [tete.date[0], jj, mm, `20${aa}`], echeance, siret: `${SIREN}${tete.rcs[1]}`, lignes, bons, ht, tva, ttc, taux, ancien: true };
+}
+
+/** Le document, dans l'une des deux mises en page connues ; null si aucune n'est prouvée. */
+const analyser = (rangees) => analyserRecent(rangees) ?? analyserAncien(rangees);
+
 /** Les rangées { texte, page } à partir des pages de `lire` (listes de textes). */
 const rangeesDesPages = (pages) => pages.flatMap((p, k) => (Array.isArray(p) ? p : []).map((texte) => ({ texte: String(texte ?? ''), page: k + 1 })));
 
@@ -297,8 +481,8 @@ function lireDocument(pages) {
     if (l.bon === null) return;
     if (!bons[l.bon]) {
       const b = a.bons[l.bon];
-      // L'année de la facture ; l'année d'avant si le mois du bon est après celui de la facture (comme simc.js).
-      const annee = Number(anneeF) - (Number(b.mois) > Number(moisF) ? 1 : 0);
+      // L'année du bon quand elle est prouvée (ancienne mise en page) ; sinon l'année de la facture ; l'année d'avant si le mois du bon est après celui de la facture (comme simc.js).
+      const annee = b.annee ?? Number(anneeF) - (Number(b.mois) > Number(moisF) ? 1 : 0);
       bons[l.bon] = { type: 'BL', numero: b.numero, date: iso(annee, b.mois, b.jour), commande: null, chantier: b.chantier?.nom ?? null, adresse_chantier: b.chantier?.adresse || null, site: b.site,
         premiere_ligne: position, derniere_ligne: position };
     }
@@ -353,7 +537,7 @@ function cadresDeLignes({ rangees, lignes, cadreDeRangee }) {
   const sortie = new Map();
   for (const [k, x] of a.lignes.entries()) {
     const l = lues[k];
-    if (x.eco || estEcoContribution(l.designation)) continue;
+    if (x.eco || x.sansCadre || estEcoContribution(l.designation)) continue;   // sansCadre : « F.F. », imprimé au bout de la rangée du règlement
     const cadre = cadreDeRangee(rangees[x.i]);
     if (!cadre) return null;
     const r4 = (v) => Math.round(v * 10000) / 10000;
@@ -395,6 +579,7 @@ function blocsDesBons({ rangees, lignes }) {
   const p = apparier(rangees, lignes);
   if (!p) return null;
   const { a, lues } = p;
+  if (a.ancien) return null;   // l'ancienne mise en page n'imprime que le jour du bon : reperes.js demande le jour et le mois, aucun cadre de bon
   const sortie = [];
   a.bons.forEach((b, n) => {
     const siennes = [...a.lignes.entries()].filter(([, x]) => x.bon === n);
@@ -463,7 +648,7 @@ export default Object.freeze({
     { code: 'eco_participation', nom: 'Éco-participation', quoi: 'Chaque éco-participation est gardée, hors articles, avec sa quantité et son prix imprimés.', depuis: DEPUIS, ref: REF },
     { code: 'indicateurs_beton', nom: 'Poids CO2 et classe', quoi: 'Le poids CO2 et la classe imprimés sur la rangée du béton sont gardés à part ; jamais dans la quantité, le prix ni la désignation.', depuis: DEPUIS, ref: REF },
     { code: 'cout_facturation', nom: 'Coût de facturation', quoi: 'La ligne du coût de facturation est hors articles, hors de tout bon et de tout chantier.', depuis: DEPUIS, ref: REF },
-    { code: 'format_ancien', nom: 'Ancienne mise en page', quoi: 'L\'ancienne mise en page (avant avril 2026) n\'est pas lue par le code : la lecture commune décide.', depuis: DEPUIS, ref: REF },
+    { code: 'format_ancien', nom: 'Ancienne mise en page', quoi: 'L\'ancienne mise en page (avant avril 2026) est lue par le code si reports et totaux tombent justes au centime ; pas de cadre de bon. Sinon : lecture commune.', depuis: DEPUIS, ref: REF },
     { code: 'cadres_lignes', nom: 'Cadres jaunes des lignes', quoi: 'Ce fichier repère lui-même la rangée de chaque ligne ; un cadre prend la ligne entière ; sans preuve, la règle commune.', depuis: DEPUIS, ref: REF },
     { code: 'cadres_bons', nom: 'Cadres jaunes des bons', quoi: 'Le numéro du bon seul, le bon entier (un cadre par page) et son chantier (nom et adresse) sont surlignés. Sans preuve sûre, aucun cadre.', depuis: DEPUIS, ref: REF },
     { code: 'consigne_ia', nom: 'Consigne à l\'IA', quoi: 'L\'IA reçoit une consigne propre : un bon est un bloc de lignes, le numéro de bon n\'est pas recopié, un avoir est un avoir.', depuis: DEPUIS, ref: REF },

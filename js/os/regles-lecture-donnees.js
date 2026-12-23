@@ -1140,7 +1140,7 @@ export default {
         {
           "code": "format_ancien",
           "nom": "Ancienne mise en page",
-          "quoi": "L'ancienne mise en page (avant avril 2026) n'est pas lue par le code : la lecture commune décide.",
+          "quoi": "L'ancienne mise en page (avant avril 2026) est lue par le code si reports et totaux tombent justes au centime ; pas de cadre de bon. Sinon : lecture commune.",
           "depuis": "2026-12-22",
           "ref": "PR Lafarge"
         },
