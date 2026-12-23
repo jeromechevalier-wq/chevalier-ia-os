@@ -45,7 +45,7 @@ try {
   }
   r = psql('plan', ['-c', 'create role porte_fn login noinherit in role porte, robot_reflets, robot_courrier, robot_lecture']);
   if (r.status) throw new Error(r.stderr);
-  r = psql('plan', ['-c', "select public.preparer_espace('esp-a'); select public.preparer_espace('esp-b'); select public.preparer_espace('esp-c'); select public.preparer_espace('esp-d'); select public.preparer_espace('esp-e'); select public.preparer_espace('esp-f'); select public.preparer_espace('esp-g'); select public.preparer_espace('esp-h'); select public.preparer_espace('esp-i'); select public.preparer_espace('esp-m');"]);
+  r = psql('plan', ['-c', "select public.preparer_espace('esp-a'); select public.preparer_espace('esp-b'); select public.preparer_espace('esp-c'); select public.preparer_espace('esp-d'); select public.preparer_espace('esp-e'); select public.preparer_espace('esp-f'); select public.preparer_espace('esp-g'); select public.preparer_espace('esp-h'); select public.preparer_espace('esp-i'); select public.preparer_espace('esp-j'); select public.preparer_espace('esp-m');"]);
   if (r.status) throw new Error(r.stderr);
 
   const require = createRequire(path.join(RACINE_DEPOT, 'functions/package.json'));
@@ -876,6 +876,107 @@ try {
       assert.equal(admin(`select cout_non_relie_eur::text from public.v_historique_facture_total where espace_id = 'esp-n' and facture_id = '${a.fiche}'`), '0');
     } finally { espace = 'esp-a'; ia.suite = null; ia.reponse = null; }
   });
+  // ————— C3d : un scan déjà rangé relu avec la consigne de son fournisseur (relecture-facture.js avec `ia`, relecture-scan-lot.js). Joué AVANT les essais 105 et 111, qui rejouent leur migration et remettent donc un cadenas plus ancien que 140. Aucun appel réel : l'IA est fausse, le PDF et les lectures inventés.
+  await verifier('C3d un scan relu avec sa consigne devant la vraie base : l\'essai n\'écrit que ses coûts, le pour de bon remplace les lignes, la correction d\'une personne reste, les liens sont comptés juste, la seconde fois est gratuite', async () => {
+    remettre(); espace = 'esp-j';
+    try {
+      const module = async (f) => import(pathToFileURL(path.join(RACINE_DEPOT, 'functions/src/base', f)));
+      const rf = await module('relecture-facture.js'); const lot = await module('relecture-scan-lot.js');
+      const { lireFacture } = await module('lecture-factures/moteur.js');
+      const SIREN = (await module('lecture-factures/fournisseurs/index.js')).REGLES_FOURNISSEURS.find((x) => x.id === 'lafarge').sirens[0];
+      const acces = pb.creerAccesBase({ ouvrirConnexion: ouvrir });
+      const config = await configuration();
+      const routine = { voie: 'routine', utilisateur: 'robot:routine' };
+      const L = (n, plus = {}) => ({ designation: `PRODUIT INVENTE ${n}`, reference: `REF-${n}`, quantite: 2, unite: 'U', prix_unitaire_ht: 25, total_ht: 50, taux_tva: 20, ...plus });
+      const lu = (numero, lignes = [L(1), L(2)]) => ({ fournisseur: 'Fournisseur Exemple', siret: `${SIREN}00011`, siren: SIREN, numero, date: '2026-06-30', total_ht: 100, total_tva: 20, total_ttc: 120, destinataire: { nom: 'Client Exemple', siren: '999999999' }, lignes });
+      const personne = `select set_config('app.espace_id', 'esp-j', false), set_config('app.utilisateur', 'lea@exemple.test', false), set_config('app.par_ou', 'ecran', false);`;
+      const frn = admin(`${personne} insert into public.fournisseurs (nom, siren) values ('Fournisseur Exemple', '${SIREN}') returning id`);
+      // Un scan rangé par une lecture de l'IA SANS consigne : deux lignes, ni quantité ni prix, chacune reliée à son article (la clé d'un lien comprend l'unité).
+      const scan = (numero, refs = ['REF-1', 'REF-2']) => {
+        const chemin = `ancien/${randomUUID()}.pdf`;
+        fichiers.set(`reserve-essai/factures/${chemin}`, Buffer.from(pdf({ texte: '' })));
+        const contexte = `select set_config('app.espace_id', 'esp-j', false), set_config('app.utilisateur', 'n8n', false), set_config('app.par_ou', 'n8n', false);`;
+        const f = admin(`${contexte} set role robot_reflets; insert into public.factures_scans (source_nom, source_ref, email_message_id, fichier_path, fournisseur, numero, date_facture, montant_ht, montant_tva, montant_ttc, extraction)
+          values ('courriel', '${chemin}', '<${numero}@exemple.test>', '${chemin}', 'Fournisseur Exemple', '${numero}', '2026-06-30', 100, 20, 120, '{"lecture": "ia", "fournisseur": {"siren": "${SIREN}"}}') returning facture_id;`);
+        admin(`${contexte} set role robot_reflets; select public.remplacer_lignes_facture('${f}', '${JSON.stringify(refs.map((x, i) => ({ designation: `PRODUIT INVENTE ${i + 1}`, reference_fournisseur: x, unite: 'U', montant_ht: 50, taux_tva: 20 })))}'::jsonb, 'n8n');`);
+        admin(`${personne} update public.factures_identite set fournisseur_id = '${frn}' where id = '${f}' and fournisseur_id is null; select 1`);
+        return f;
+      };
+      const relier = (f) => admin(`select set_config('app.espace_id', 'esp-j', false), set_config('app.utilisateur', 'robot:routine', false), set_config('app.par_ou', 'robot:routine', false); set role porte; select public.relier_lignes_relues('${f}')`);
+      let vus = 0;
+      const relire = (f, mode, reponses, empreinte = null) => { const suite = [...reponses]; return rf.relireParCode({ lireFacture, acces, robot: lot.ROBOT_SCANS, routine, config, factureId: f, qui: 'lea@exemple.test', parOu: 'lot', stockage, versionRegles: 'abcdef012345',
+        espace: { siren: '999999999', siret: null, noms: ['Client Exemple'] }, ecrire: mode === 'pour_de_bon',
+        ia: lot.iaPourScan({ mode, modele: 'essai/un', modeleSecours: 'essai/deux', empreinteAttendue: empreinte,
+          client: { async completer({ modele }) { vus += 1; return { texte: JSON.stringify(suite.shift()), cout_dollars: 0.01, jetons_entree: 10, jetons_sortie: 5, id: `gen-c3d-${randomUUID()}`, modele }; } } }) }); };
+      const nombre = (sql, v, c) => acces.dansTransaction(config, lot.ROBOT_SCANS, true, async (cx) => (await cx.interroger(sql, v)).rows[0][c]);
+      const depense = () => nombre(lot.SQL_DEPENSE_SCANS, [lot.COUT_INCONNU_EUR], 'total');
+      const photo = (f) => admin(`select jsonb_build_object('scans', (select md5(jsonb_agg(to_jsonb(s) order by s.id)::text) from public.factures_scans s where facture_id = '${f}'),
+        'lignes', (select md5(jsonb_agg(to_jsonb(l) order by l.id)::text) from public.lignes_facture_lues l where facture_id = '${f}'), 'liens', (select count(*) from public.lignes_facture_articles), 'articles', (select count(*) from public.articles_fournisseur),
+        'journal', (select jsonb_object_agg(t, n) from (select table_nom as t, count(*) as n from public.journal_modifications where espace_id = 'esp-j' and table_nom <> 'couts_ia' group by 1) x))`);   // le journal note aussi chaque ligne de coût (déclencheur de la base) : c'est la seule écriture permise
+      const lignes = (f) => admin(`select set_config('app.espace_id', 'esp-j', false); select string_agg(concat_ws('/', position, quantite::float8, prix_unitaire_ht::float8, montant_ht::float8), ' ' order by position) from public.lignes_facture where facture_id = '${f}'`);
+      const reliees = (f) => nb(`select count(*) from public.lignes_facture_articles a join public.lignes_facture_lues l on l.id = a.ligne_id where l.facture_id = '${f}' and l.archive_le is null and a.archive_le is null`);
+
+      assert.equal(Number(await depense()), 0, 'aucune ligne de coût : zéro');
+      assert.equal(await nombre(lot.SQL_MOYENNE_SCANS, [], 'moyenne'), null, 'aucune ligne de coût : moyenne inconnue');
+      const f = scan('700000001'); relier(f);
+      assert.equal(reliees(f), 2, 'deux lignes reliées à leur article');
+      const avant = photo(f);
+      const compte = await relire(f, 'compter', []);
+      assert.deepEqual([compte.relisible, compte.sans_appel, vus], [true, undefined, 0], JSON.stringify(compte));
+      const essai = await relire(f, 'essai', [lu('700000001'), lu('700000001')]);
+      assert.deepEqual([essai.resultat, essai.ecrit, essai.liens_articles], ['lignes_remplacees', false, { avant: 2, reportes: 2 }], JSON.stringify(essai));
+      assert.equal(photo(f), avant, 'essai : ni scan, ni ligne, ni lien, ni article, et rien au journal hors les coûts');
+      assert.equal(admin(`select string_agg(etape || ':' || (lecture_ref is null)::text || ':' || (cout_eur > 0)::text, ',' order by etape) from public.couts_ia where workflow = '${lot.WORKFLOW_SCAN}' and cle_fiche = '${f}'`), 'lecture:true:true,lecture_regle:true:true');
+      // La même référence de coût deux fois : ignorée. Un coût inconnu compte 0,02.
+      const debutTotal = Number(await depense());
+      assert.ok(debutTotal > 0);
+      for (let i = 0; i < 2; i += 1) await lot.noterCoutScan({ acces, config, robot: lot.ROBOT_SCANS, factureId: f, appel: { etape: 'lecture', modele: 'essai/un', id: null, cout_eur: null }, rang: 1, debut: 'essai-inconnu' });
+      assert.equal(Math.round((Number(await depense()) - debutTotal) * 1e6) / 1e6, 0.02);
+      assert.ok(Number(await nombre(lot.SQL_MOYENNE_SCANS, [], 'moyenne')) > 0);
+
+      const bon = await relire(f, 'pour_de_bon', [lu('700000001'), lu('700000001')], essai.empreinte);
+      assert.deepEqual([bon.resultat, bon.ecrit, bon.liens_a_refaire ?? false], ['lignes_remplacees', true, false], JSON.stringify(bon));
+      assert.equal(lignes(f), '1/2/25/50 2/2/25/50');
+      assert.equal(reliees(f), essai.liens_articles.reportes, 'les liens annoncés par l\'essai sont ceux de la base');
+      assert.equal(admin(`select (apres ->> 'relecture_par') || '|' || qui from public.journal_modifications where enregistrement_id = '${f}' and apres ->> 'relecture_par' is not null`), 'ia_regle|lea@exemple.test');
+      const apres = vus;
+      const seconde = await relire(f, 'pour_de_bon', [], essai.empreinte);
+      assert.deepEqual([seconde.sans_appel, vus], ['deja_relue', apres], 'la seconde fois : aucun appel');
+
+      // La quantité corrigée par une personne reste ; l'autre ligne est remplacée.
+      const g = scan('700000002'); relier(g);
+      const l2 = admin(`select id from public.lignes_facture_lues where facture_id = '${g}' and position = 2 and archive_le is null`);
+      admin(`${personne} set role porte; select public.corriger_ligne('${l2}', 'ligne_quantite', '7')`);
+      const e2 = await relire(g, 'essai', [lu('700000002'), lu('700000002')]);
+      const b2 = await relire(g, 'pour_de_bon', [lu('700000002'), lu('700000002')], e2.empreinte);
+      assert.deepEqual([b2.resultat, b2.ecrit, b2.lignes_gardees], ['lignes_remplacees', true, [{ position: 2, raison: 'correction' }]], JSON.stringify(b2));
+      assert.equal(lignes(g), '1/2/25/50 2/7/50');
+
+      // Un article dont une personne a choisi la nature, et dont la référence n'est plus relue : gardée, rien d'écrit que la fiche d'enquête.
+      const h = scan('700000003', ['REF-1', 'REF-PERSONNE']); relier(h);
+      admin(`${personne} set role porte; update public.articles_fournisseur set nature_choisie = 'article' where fournisseur_id = '${frn}' and reference = 'REF-PERSONNE'; select 1`);
+      const e3 = await relire(h, 'essai', [lu('700000003'), lu('700000003')]);
+      assert.deepEqual([e3.raisons, e3.liens_articles], [['article_travaille'], { avant: 2, reportes: 1 }], JSON.stringify(e3));
+      const lignesH = lignes(h);
+      const b3 = await relire(h, 'pour_de_bon', [lu('700000003'), lu('700000003')], e3.empreinte);
+      assert.deepEqual([b3.raisons, b3.ecrit, lignes(h) === lignesH], [['article_travaille'], false, true]);
+      const n3 = vus;
+      assert.deepEqual([(await relire(h, 'essai', [])).sans_appel, vus], ['deja_relue', n3], 'la fiche d\'enquête suffit à ne plus payer');
+
+      // Relecture Fable du 23/12 : une ligne qui porte un cadre jaune n'est jamais remplacée (rien ne reposerait ce cadre sur un scan) : gardée « recul », le cadre reste sur sa ligne.
+      const k = scan('700000004'); relier(k);
+      admin(`select set_config('app.espace_id', 'esp-j', false), set_config('app.utilisateur', 'robot:lecture', false), set_config('app.par_ou', 'robot:lecture', false); set role robot_lecture;
+        select public.factures_noter_reperes('${k}', '[{"nature": "ligne", "position": 1, "page": 1, "x": 0.1, "y": 0.3, "largeur": 0.8, "hauteur": 0.02}]'::jsonb, false)`);
+      const cadresVivants = () => nb(`select count(*) from public.factures_reperes r join public.lignes_facture_lues l on l.id = r.ligne_id where r.facture_id = '${k}' and r.archive_le is null and l.archive_le is null`);
+      assert.equal(cadresVivants(), 1, 'un cadre jaune sur la première ligne');
+      const e4 = await relire(k, 'essai', [lu('700000004'), lu('700000004')]);
+      assert.deepEqual([e4.raisons, e4.cadres_a_perdre, e4.ecrit], [['recul'], 1, false], JSON.stringify(e4));
+      const lignesK = lignes(k);
+      const b4 = await relire(k, 'pour_de_bon', [lu('700000004'), lu('700000004')], e4.empreinte);
+      assert.deepEqual([b4.raisons, b4.cadres_a_perdre, b4.ecrit, lignes(k) === lignesK, cadresVivants()], [['recul'], 1, false, true, 1], JSON.stringify(b4));
+    } finally { espace = 'esp-a'; }
+  });
+
   await verifier('A.5 base sans le repère : la lecture écrit ses coûts SANS lien, comme avant ; 105 rejouée : la lecture suivante est liée', async () => {
     remettre(); espace = 'esp-n';
     try {
