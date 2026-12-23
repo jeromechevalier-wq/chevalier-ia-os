@@ -116,8 +116,8 @@ describe('NG-17 creerFiche sans l’option rend la même structure qu’avant ; 
     assert.doesNotMatch(lire('js/modules/achatsarticles/fiche-article.js'), /uneColonne/);
     const fournisseur = lire('js/modules/achatscommun/fiche-fournisseur.js');
     assert.match(fournisseur, /uneColonne: true,/);
-    // 20/12/2026 : Résumé et Détails en haut, puis la carte, puis « Payé en trop » et « Factures » ; A10 (22/12/2026) : l'encart « Réglages de l'IA » juste sous « Détails ».
-    assert.match(fournisseur, /haut: \[\],\n\s+bas: \[blocReglagesIa\(fo\), negociation, blocSurcout\(fo\), blocFactures\(fo\)\]\.filter\(Boolean\),/);
+    // 20/12/2026 : Résumé et Détails en haut, puis la carte, puis « Coût de la hausse » et « Factures » ; A10 (22/12/2026) : l'encart « Réglages de l'IA » juste sous « Détails ».
+    assert.match(fournisseur, /haut: \[\],\n\s+bas: \[blocReglagesIa\(fo\), negociation, blocCout\(fo\), blocFactures\(fo\)\]\.filter\(Boolean\),/);
     assert.match(fournisseur, /stylos: true,/);
     assert.match(fournisseur, /forme: 'carte'/);
     for (const f of ['js/modules/achatschantiers/fiche-chantier.js', 'js/modules/achatsarticles/fiche-article.js']) assert.doesNotMatch(lire(f), /stylos: true/, f); // la fiche chantier garde sa fenêtre « Modifier le chantier »

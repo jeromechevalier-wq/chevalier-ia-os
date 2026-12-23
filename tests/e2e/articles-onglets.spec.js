@@ -4,6 +4,7 @@
 // Noms inventés ; aucun prénom, aucune vraie donnée. Exemple chiffré à 100 € : le moins cher à 100 €, les autres à 105 € (écart 5 %, rouge) et 110 € (10 %).
 import { fileURLToPath } from 'node:url';
 import { test, expect, connecter, ecrireDocument } from './outils.js';
+import { AN, AVANT, coutArticle, libelleCout, texteCase } from './_couts-hausses.js';
 import { FICHE, poserFauxReseau } from './_faux-reseau-factures-onglets.js';
 import { premiereLigneVisible, premiereLigneSousLesOnglets } from './_premiere-ligne.js';
 import { deplierTout } from './_deplier.js';
@@ -58,6 +59,10 @@ const TABLES = () => ({
     { ligne_id: 'l3', article_fournisseur_id: 'a2', date_prix: jour(60), fournisseur: 'Négoce Orvaline', nom_agence: null, ville: null, unite: 'sac', quantite: 3, montant_ht: 330, unite_reference: 'sac', prix_unite_reference: 110, facture_id: 'h9', numero: 'FA-2026-0300', chantier_id: 'c1', chantier: 'Villa Orvaline' },
     { ligne_id: 'l4', article_fournisseur_id: 'a3', date_prix: jour(20), fournisseur: 'Dépôt des Pins', nom_agence: null, ville: null, unite: 'sac', quantite: 1, montant_ht: 100, unite_reference: 'sac', prix_unite_reference: 100, facture_id: 'h1', numero: 'BD-55102', chantier_id: null, chantier: null },
   ],
+  // Le coût de la hausse (carnets, 137) : depuis l'an dernier A 40 € (+4 % de 1 000 €) et B 100 € (+10 % de 1 000 €), C sans calcul ; depuis cette année A −10 €, les deux autres sans calcul.
+  v_carnets_hausses: [['a1', AVANT, 40, 4], ['a2', AVANT, 100, 10], ['a3', AVANT, null, null], ['a1', AN, -10, -1], ['a2', AN, null, null], ['a3', AN, null, null]]
+    .map(([id, annee, total, pct]) => ({ ...coutArticle(id, annee, total, pct, { unite_normalisee: 'sac' }), carnet_id: `k-${id}-${annee}`, designation: { a1: 'Ciment gris sac 35 kg', a2: 'Ciment CEM II 35 kg', a3: 'Ciment gris 35 kg palette' }[id], reference: null })),
+  carnets_hausses_lignes: [['a1', AVANT, 104, 40], ['a2', AVANT, 110, 100], ['a1', AN, 99, -10]].map(([id, annee, prix, montant]) => ({ ligne_id: `kl-${id}-${annee}`, carnet_id: `k-${id}-${annee}`, facture_id: 'h9', date_achat: `${annee}-01-01`, quantite: 10, unite_normalisee: 'sac', prix_paye: prix, compte: true, montant })),
   // Le surcoût sur un an calculé par la base : A 100 €, B 50 € de trop par rapport à C, le moins cher.
   v_hausses_cartes: [
     { article_fournisseur_id: 'a1', periode_mois: 12, article_reference_id: 'r1', article_moins_cher_id: 'a3', surcout_an: 100 },
@@ -101,7 +106,7 @@ async function demarrer(page, { ancienne = false, route = 'achatsarticles/liste'
     const f = window.__accesBase.fetchImpl;
     const rep = (corps, statut = 200, entetes = {}) => new Response(JSON.stringify(corps), { status: statut, headers: { 'Content-Type': 'application/json', ...entetes } });
     const liste = (lignes) => rep(lignes, 200, { 'Content-Range': `0-${Math.max(0, lignes.length - 1)}/${lignes.length}` });
-    const PROPRES = new Set(['articles_fournisseur', 'articles_reference', 'rapprochements_articles', 'lignes_facture', 'v_td_prix_lignes', 'v_hausses_cartes', 'v_hausses_calcul_surcout', 'v_hausses_surcout_lignes', 'v_td_articles_poids', 'v_refus_rapprochements', 'v_reglages_achats']);
+    const PROPRES = new Set(['articles_fournisseur', 'articles_reference', 'rapprochements_articles', 'lignes_facture', 'v_td_prix_lignes', 'v_hausses_cartes', 'v_hausses_calcul_surcout', 'v_hausses_surcout_lignes', 'v_carnets_hausses', 'carnets_hausses_lignes', 'v_td_articles_poids', 'v_refus_rapprochements', 'v_reglages_achats']);
     window.__accesBase.fetchImpl = async (url, init = {}) => {
       const u = new URL(url);
       const nom = u.pathname.replace('/rest/v1/', '');
@@ -203,14 +208,14 @@ test('B1 (suite) avec un bandeau fixé en haut, la première ligne reste visible
   await premiereLigneVisible(page, dialogue.locator('table.tableau').first(), 'fenêtre « Article fournisseur »');
 });
 
-test('B2 plus de phrase de conclusion : le moins cher se lit dans le tableau (étiquette) et le total du surcoût dans les Repères', async ({ page }) => {
+test('B2 plus de phrase de conclusion : le moins cher se lit dans le tableau (étiquette) et le total du coût de la hausse dans les Repères', async ({ page }) => {
   await demarrer(page);
   await ouvrirFiche(page);
   const fiche = page.locator(FICHE_AR);
   await expect(fiche.locator('[data-role="conclusion"]')).toHaveCount(0);
   await expect(fiche).not.toContainText('est le moins cher');
   await expect(fiche.locator('tr[data-membre="a3"] [data-role="moins-cher"]')).toHaveText('Le moins cher'); // C, 100 € le sac
-  await expect(fiche.locator('[data-role="bloc-reperes"]')).toContainText(/≈\s150\s€/); // le total du surcoût (A + B) n'est pas perdu
+  await expect(fiche.locator('[data-role="bloc-reperes"]')).toContainText(/140\s€/); // le total (A + B) est là
   await capturerHaut(page, 'B2-comparaison-ordinateur', 420);
 });
 
@@ -244,7 +249,7 @@ test('B3 UN seul tableau de comparaison : lettres, « Le moins cher », écart r
   await capture(page, 'B3-comparaison-ordinateur', { clip: { x: 0, y: 0, width: 1280, height: 640 } });
 });
 
-test('B4 la quantité est à côté de « Acheté 12 mois » ; le surcoût de l’article est dans les Repères', async ({ page }) => {
+test('B4 la quantité est à côté de « Acheté 12 mois » ; le coût de la hausse de l’article est dans les Repères, une ligne par date de départ', async ({ page }) => {
   await demarrer(page);
   await ouvrirFiche(page);
   const fiche = page.locator(FICHE_AR);
@@ -252,24 +257,24 @@ test('B4 la quantité est à côté de « Acheté 12 mois » ; le surcoût de l�
   await expect(fiche.locator('[data-role="quantite"]')).toHaveText('10 sac'); // 6 + 3 + 1 sacs
   const texte = await fiche.innerText();
   expect(texte).toMatch(/Acheté[^\n]*\n?[^\n]*1\s?060\s€\s·\s10 sac/); // 630 + 330 + 100 €, à côté de la quantité
-  expect(texte).toMatch(/Surcoût sur un an/);
-  // les DEUX montants comme la fenêtre « Groupe » : au dernier prix (100 + 50) et au prix moyen (90 + 40), la ligne « Calcul : … », « Voir le calcul → »
-  const deux = fiche.locator('[data-role="deux-montants"]');
-  await expect(deux.locator('[data-role="puce-dernier"]')).toContainText(/au dernier prix : ≈\s150\s€/);
-  await expect(deux.locator('[data-role="puce-moyen"]')).toContainText(/au prix moyen sur 9 mois : ≈\s130\s€/);
-  await expect(fiche.locator('[data-role="calcul-ligne"]')).toContainText(/Calcul : 150\s€ = A 100\s€ \+ B 50\s€/);
-  expect(await lectures(page, 'v_hausses_surcout_lignes')).toBe(0); // le détail ne se lit qu'au clic
-  await fiche.locator('[data-role="voir-achats"] summary').click();
-  await expect(fiche.locator('[data-role="detail-calcul"] table')).toBeVisible();
-  expect(await lectures(page, 'v_hausses_surcout_lignes')).toBe(1);
-  await fiche.locator('[data-role="voir-achats"] summary').click();
-  await fiche.locator('[data-role="deux-montants"] [data-role="voir-calcul"] summary').click();
-  await expect(fiche.locator('[data-role="phrase-grise"]')).toBeVisible();
-  await fiche.locator('[data-role="deux-montants"] [data-role="voir-calcul"] summary').click();
+  expect(texte).toMatch(/Prix moyen 12 mois/); // gardé
+  const repere = (annee) => fiche.locator(`[data-ligne="cout${annee}"]`);
+  await expect(repere(AVANT).locator('dt')).toHaveText(libelleCout(AVANT));
+  expect(await texteCase(repere(AVANT).locator('[data-role="cout-montant"]'))).toBe('140 € · +7 % · 1 sans calcul'); // 40 + 100 ; (4 % × 1 000 + 10 % × 1 000) / 2 000
+  expect(await texteCase(repere(AN).locator('[data-role="cout-montant"]'))).toBe('−10 € · −1 % (baisse) · 2 sans calcul');
+  // L'ⓘ : la même bulle que sur la fiche du fournisseur, lue au clic seulement.
+  expect(await lectures(page, 'carnets_hausses_lignes')).toBe(0);
+  await repere(AVANT).locator('[data-role="voir-calcul-cout"] summary').click();
+  await expect(repere(AVANT).locator('[data-role="detail-cout"] tbody tr')).toHaveCount(2);
+  await expect(repere(AVANT).locator('[data-role="total-cout"]')).toHaveText(/Total\s*140\s€/);
+  expect(await lectures(page, 'carnets_hausses_lignes')).toBe(1);
+  await repere(AVANT).scrollIntoViewIfNeeded();
+  await capture(page, 'B4-bulle-cout-ordinateur', { clip: { x: 0, y: 0, width: 1280, height: 800 } });
+  await repere(AVANT).locator('[data-role="voir-calcul-cout"] summary').click();
   await expect(fiche.locator('[data-role="fiche-bloc-resume"]')).toHaveCount(0); // « Résumé et détails » est supprimé
   const resume = fiche.locator('[data-role="bloc-reperes"]');
   await resume.scrollIntoViewIfNeeded();
-  await resume.screenshot({ path: `${DOSSIER}B4-quantite-surcout-ordinateur.png`, animations: 'disabled' });
+  await resume.screenshot({ path: `${DOSSIER}B4-quantite-cout-ordinateur.png`, animations: 'disabled' });
 });
 
 test('B5 la courbe est en euros à l’unité (plus en base 100) ; la fiche reste lisible sans les achats', async ({ page }) => {
@@ -488,14 +493,17 @@ test('M3 l’onglet d’un article allume « Articles » au menu', async ({ page
   await expect(page.locator('.menu a.menu-entree[aria-current="page"]')).toHaveCount(1);
 });
 
-test('N33 fiche de l’article : les Repères et le tableau de comparaison disent « Surcoût sur un an »', async ({ page }) => {
+test('N33 fiche de l’article : les Repères et le tableau de comparaison disent « Coût de la hausse depuis le 01/01/.. », plus de « Surcoût sur un an »', async ({ page }) => {
   await demarrer(page);
   await ouvrirFiche(page);
   const fiche = page.locator(FICHE_AR);
-  await expect(fiche.locator('[data-role="tableau-comparaison"] thead th').last()).toHaveText('Surcoût sur un an');
-  await expect(fiche.locator('[data-role="bloc-reperes"]')).toContainText('Surcoût sur un an');
-  await expect(fiche).not.toContainText(/Surcoût \/ an|Surcoût par an|En trop/);
-  await capture(page, '../vue-negociations/N33-surcout-fiche-article', { clip: { x: 0, y: 0, width: 1280, height: 720 } });
+  await expect(fiche.locator('[data-role="tableau-comparaison"] thead th').last()).toHaveText(libelleCout(AVANT));
+  const cout = (id) => texteCase(fiche.locator(`tr[data-membre="${id}"] td`).last());
+  expect([await cout('a1'), await cout('a2')]).toEqual(['40 € · +4 %', '100 € · +10 %']);
+  await expect(fiche.locator('tr[data-membre="a3"] td').last().locator('[data-role="donnee-manquante"]')).toHaveCount(1);
+  await expect(fiche.locator('[data-role="bloc-reperes"]')).toContainText(libelleCout(AN));
+  await expect(fiche).not.toContainText(/Surcoût|En trop/);
+  await capture(page, '../vue-negociations/N33-cout-fiche-article', { clip: { x: 0, y: 0, width: 1280, height: 720 } });
 });
 
 test('9 (A13) après défilement, liste des articles et fiche de l’article interne : la première ligne reste entièrement visible sous les onglets collés', async ({ page }) => {

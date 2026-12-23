@@ -74,10 +74,13 @@ describe('Q3-4 UNE seule implémentation du tableau', () => {
     const fiche = lire('fiche-article.js'), fenetre = lire('ecran-association.js'), logique = lire('fiche-article-logique.js');
     for (const f of [fiche, fenetre]) {
       assert.match(f, /from '\.\/tableau-groupe\.js'/);
-      for (const nom of ['contenuFournisseur', 'contenuPrix', 'contenuEcart', 'contenuDepense', 'contenuEnTrop', 'enTeteComparaison']) assert.match(f, new RegExp(nom));
+      for (const nom of ['contenuFournisseur', 'contenuPrix', 'contenuEcart', 'contenuDepense', 'enTeteComparaison']) assert.match(f, new RegExp(nom));
       assert.doesNotMatch(f, /class: `fa-ecart/, 'la cellule de l’écart n’est écrite qu’une fois');
     }
     for (const f of [logique, fenetre]) { assert.match(f, /ecartDe/); assert.match(f, /enTropDe/); }
+    // 23/12/2026 : la fenêtre garde « Surcoût sur un an » ; la fiche dit le coût de la hausse (la case des listes).
+    assert.match(fenetre, /contenuEnTrop/);
+    assert.match(fiche, /celluleCout\(coutArticle/);
   });
   test('Q3-4 la fenêtre n’a plus sa propre courbe en base 100 : la courbe est celle de la fiche (en euros à l’unité)', () => {
     assert.match(lire('ecran-association.js'), /enEuro: true/);

@@ -3,6 +3,7 @@
 // UNE capture par point d'écran dans captures/achatsarticles-contenu/ (non commitées). Fausse base : _faux-base-articles.js. Noms inventés, aucun prénom ; exemples à 100 €.
 import { fileURLToPath } from 'node:url';
 import { test, expect, connecter, ecrireDocument } from './outils.js';
+import { AVANT, libelleCout } from './_couts-hausses.js';
 import { DONNEES, FICHE, T0, installerFausseBase } from './_faux-base-articles.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/achatsarticles-contenu/', import.meta.url));
@@ -45,7 +46,7 @@ const entetesVisibles = (page) => fenetre(page).locator('thead th:visible').allI
 test('C3b.1 contenu 1 partout : une seule colonne « Dernier prix », la colonne Contenu « 1 m² » avec son ✎, le reste comme avant', async ({ page }) => {
   await demarrer(page);
   await expect(rangee(page, 'a8').locator('[data-role="contenu-valeur"]')).toHaveText('1 m²');
-  expect(await entetes(page)).toEqual(['Fournisseur', 'Désignation', 'Dernier prix', 'Contenu', 'Écart', 'Dépensé 12 mois', 'Surcoût sur un an']);
+  expect(await entetes(page)).toEqual(['Fournisseur', 'Désignation', 'Dernier prix', 'Contenu', 'Écart', 'Dépensé 12 mois', libelleCout(AVANT)]);
   await expect(fiche(page).locator('[data-action="modifier-contenu"]')).toHaveCount(3);
   await expect(fiche(page).locator('[data-role="prix-paye"]')).toHaveCount(0);
   await expect(rangee(page, 'a8')).toContainText('100,00 € / m²');
@@ -65,7 +66,7 @@ test('C3b.2 contenu tapé 1,59 : la confirmation (deux phrases exactes), coeffic
   await expect(conf).toHaveCount(0);
   await expect.poll(async () => (await appels(page)).filter((a) => a.action === 'valider_rapprochement')).toEqual([{ action: 'valider_rapprochement', article_fournisseur_id: 'a8', article_reference_id: 'r3', coefficient: 0.628931 }]);
   await expect(rangee(page, 'a8').locator('[data-role="contenu-valeur"]')).toHaveText('1,59 m²');
-  await expect(fiche(page).locator('[data-role="tableau-comparaison"] thead th')).toHaveText(['Fournisseur', 'Désignation', 'Prix payé', 'Contenu', 'Prix au m²', 'Écart', 'Dépensé 12 mois', 'Surcoût sur un an']); // après la relecture
+  await expect(fiche(page).locator('[data-role="tableau-comparaison"] thead th')).toHaveText(['Fournisseur', 'Désignation', 'Prix payé', 'Contenu', 'Prix au m²', 'Écart', 'Dépensé 12 mois', libelleCout(AVANT)]); // après la relecture
   await expect(rangee(page, 'a8').locator('[data-role="prix-paye"]')).toContainText('100,00 € / unité');
   await expect(rangee(page, 'a8').locator('[data-role="prix-ramene"]')).toContainText('62,89 €'); // 100 € × 0,628931
   await expect(rangee(page, 'a8')).toHaveAttribute('data-moins-cher', '1'); // l'écart se calcule sur le prix ramené
@@ -126,13 +127,14 @@ test('C3b.5 saisie invalide (0, -2, « abc », vide, 1e7) : le message exact, ri
   await expect(page.locator('[data-action="assoc-enregistrer"]')).toBeDisabled();
 });
 
-test('C3b.7 contenu inconnu (faux membre) : « – ⓘ » dans le contenu, le prix ramené et le surcoût de la ligne, bulle exacte, ligne gardée ; les autres se comparent', async ({ page }) => {
+test('C3b.7 contenu inconnu (faux membre) : « – ⓘ » dans le contenu, et le prix ramené de la ligne, bulle exacte, ligne gardée ; les autres se comparent', async ({ page }) => {
   await demarrer(page, { tables: TABLES({ a10: null }) });
   const r = rangee(page, 'a10');
   await expect(r).toBeVisible();
   await expect(r.locator('[data-role="contenu"] [data-role="info"]')).toHaveAttribute('aria-label', /Contenu inconnu : indique-le avec le crayon\./);
   const inconnus = await r.locator('[data-role="info"]').evaluateAll((els) => els.filter((e) => /Contenu inconnu : indique-le avec le crayon\./.test(e.getAttribute('aria-label') ?? '')).length);
-  expect(inconnus).toBe(3);
+  expect(inconnus).toBe(2); // le coût de la hausse compare l'article à son propre prix : il ne dépend pas du contenu (23/12/2026)
+  await expect(r.locator('td').last()).toHaveText(/–/);
   await expect(rangee(page, 'a8')).toHaveAttribute('data-moins-cher', '1');
   await expect(rangee(page, 'a9').locator('[data-role="ecart"]')).toContainText('+4,0 %');
   await capture(page, 'C3b-7-contenu-inconnu');

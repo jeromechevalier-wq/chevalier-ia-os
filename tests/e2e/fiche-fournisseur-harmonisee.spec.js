@@ -1,10 +1,11 @@
 // Fiche fournisseur harmonisée sur la fiche Organisation (dessins validés par Jérôme le 05/12/2026 ; ses 6 réponses : pastille d'organisation, « + Ajouter » sous les agences, « Saisir l'IBAN » court,
-// « Historique des IBAN » en bloc repliable, case « Fournisseur de test » dans le menu « … », « À négocier » ouvert et « Payé en trop » replié) + le message « pas disponible » rendu neutre.
+// « Historique des IBAN » en bloc repliable, case « Fournisseur de test » dans le menu « … », « À négocier » ouvert et « Coût de la hausse » replié) + le message « pas disponible » rendu neutre.
 // Un test par point (le nom commence par son numéro : H1 à H17 = les 17 changements du tableau des dessins, R1 à R6 = les réponses de Jérôme, N1 = « pas disponible » neutre, T = thèmes, E = fiche étroite),
 // UNE capture par point dans captures/fiche-fournisseur-harmonisee/ (jamais commitée). Ordinateur seulement (pas de version téléphone, décision du 01/12/2026).
 // Faux réseau : _faux-reseau-factures-onglets.js (noms et montants inventés, aucun prénom). L'écran est l'onglet « fournisseur » de Factures : la même fiche que l'écran Fournisseurs et le volet.
 import { fileURLToPath } from 'node:url';
 import { test, expect, connecter, ecrireDocument } from './outils.js';
+import { coutsFiche } from './_couts-hausses.js';
 import { FICHE, poserFauxReseau } from './_faux-reseau-factures-onglets.js';
 import { IBAN_NL } from '../fixtures/achats/fournisseurs.js';
 
@@ -21,29 +22,25 @@ const NEGOCIATION = {
   calculs: [], factures: [],
 };
 const NEGOCIATION_VIDE = { negociations: [], totaux: [], calculs: [], factures: [] };
-const SURCOUT = {
-  fournisseurs: [{ fournisseur_id: 'fo1', fournisseur: 'Point Q Matériaux', nb_articles: 2, nb_articles_groupe: 2, nb_articles_compares: 2, nb_plus_chers: 1, nb_plus_chers_moyen: 1, surcout_periode: 240, surcout_an: 240, surcout_periode_moyen: 120, surcout_an_moyen: 120, periode_mois: 12, mois_couverts: 3 }],
-  mois: [['2026-09', 60], ['2026-10', 100], ['2026-11', 80]].map(([m, v]) => ({ fournisseur_id: 'fo1', fournisseur: 'Point Q Matériaux', article_fournisseur_id: 'ar1', article_reference_id: 'r1', mois: m, nb_achats: 1, quantite: 10, unite: 'sac', ecart_unitaire: v / 10, ecart_unitaire_moyen: v / 20, surcout_mois: v, surcout_mois_moyen: v / 2, periode_mois: 12, mois_couverts: 3 })),
-};
 
 async function demarrer(page, options = {}, { essai = false, theme = null, sansHistorique = false, negociationEnPanne = false, deuxAgences = false, ouvrirBlocs = true } = {}) {
   await page.setViewportSize({ width: 1280, height: 800 });
   await ecrireDocument('base_parametres/connexion', FICHE());
-  await poserFauxReseau(page, { toutesAValider: true, negociation: NEGOCIATION, surcout: SURCOUT, ...options });
+  await poserFauxReseau(page, { toutesAValider: true, negociation: NEGOCIATION, couts: coutsFiche(), ...options });
   if (essai) await page.addInitScript(() => { window.__faux.fournisseurs[0].essai = true; });
   if (deuxAgences) await page.addInitScript(() => { window.__faux.agences.push({ id: 'ag2', fournisseur_id: 'fo1', siret: null, nom_agence: 'Agence Sud', ville: 'Port-des-Essais', actif: true, fusionne_dans: null }); });
   if (sansHistorique) await page.addInitScript(() => { window.__faux.ibans = []; }); // aucune vérification d'IBAN : pas de bloc « Historique des IBAN »
   if (negociationEnPanne) { // la lecture des négociations échoue vraiment (réponse 500) : le cadre dit « pas disponible » avec « Réessayer »
     await page.addInitScript(() => { const f = window.__accesBase.fetchImpl; window.__accesBase.fetchImpl = (url, init) => (String(url).includes('/rest/v1/v_negociations') ? Promise.resolve(new Response('{"message":"panne"}', { status: 500, headers: { 'Content-Type': 'application/json' } })) : f(url, init)); });
   }
-  // Mémoire locale des blocs vidée UNE fois par onglet : la personne n'a rien retenu, les blocs démarrent dans leur état de départ (« À négocier » ouvert, « Payé en trop » replié).
+  // Mémoire locale des blocs vidée UNE fois par onglet : la personne n'a rien retenu, les blocs démarrent dans leur état de départ (« À négocier » ouvert, « Coût de la hausse » replié).
   await page.addInitScript((cle) => {
     try { if (!sessionStorage.getItem('purge-blocs')) { sessionStorage.setItem('purge-blocs', '1'); localStorage.removeItem(cle); } } catch { /* sans mémoire locale */ }
   }, CLE_MEMOIRE);
   await connecter(page, undefined, { route: 'achatsfactures/fournisseur/fo1' });
   await expect(page.locator('[data-role="fiche"]')).toBeVisible();
   await expect(page.locator('section[data-role="carte-negociations"]')).toHaveAttribute('data-etat', /ok|vide|echec/); // 20/12/2026 : la fiche ne porte plus que la carte « Négociations »
-  await expect(page.locator('section[data-role="surcout-fiche"]')).toHaveAttribute('data-etat', /ok|echec/);
+  await expect(page.locator('section[data-role="cout-fiche"]')).toHaveAttribute('data-etat', /ok|echec/);
   if (theme) await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
   // NG2 (17/12/2026) : Résumé et Détails sont REPLIÉS au départ ; les tests qui lisent leurs lignes les ouvrent d'abord (ouvrirBlocs: false pour voir le départ).
   if (ouvrirBlocs) for (const b of [resume(page), details(page)]) if ((await b.getAttribute('data-ouvert')) === '0') await b.locator('[data-action="basculer-bloc"]').click();
@@ -328,7 +325,7 @@ test('40-6b (H14b, 20/12/2026) titulaire ou non : jamais de bouton « … » dan
   await expect(tete(page).locator('[data-action="menu-fiche"]')).toHaveCount(0);
 });
 
-test('40-1 / 40-2 (H15, 20/12/2026) la carte « Négociations » : SOUS Résumé et Détails, AVANT « Payé en trop », à toute largeur ; une ligne de résumé et le lien « Ouvrir les négociations de ce fournisseur → » ; plus d’étapes ni de gestes dans la fiche', async ({ page }) => {
+test('40-1 / 40-2 (H15, 20/12/2026) la carte « Négociations » : SOUS Résumé et Détails, AVANT « Coût de la hausse », à toute largeur ; une ligne de résumé et le lien « Ouvrir les négociations de ce fournisseur → » ; plus d’étapes ni de gestes dans la fiche', async ({ page }) => {
   await demarrer(page);
   const b = bloc(page, 'carte-negociations');
   await expect(fiche(page).locator('.ff-colonne > section[data-role="carte-negociations"]')).toHaveCount(1);
@@ -347,14 +344,14 @@ test('40-1 / 40-2 (H15, 20/12/2026) la carte « Négociations » : SOUS Résumé
   expect(x.width).toBeGreaterThan(cadre.width * 0.8); // toute la largeur de la fiche
   const r = await resume(page).boundingBox();
   expect(x.y).toBeGreaterThan(r.y + r.height - 1); // sous Résumé et Détails
-  expect(x.y + x.height).toBeLessThan((await bloc(page, 'surcout-fiche').boundingBox()).y + 1); // avant « Payé en trop »
+  expect(x.y + x.height).toBeLessThan((await bloc(page, 'cout-fiche').boundingBox()).y + 1); // avant « Coût de la hausse »
   await capture(page, 'H15-carte-negociations');
 });
 
-test('H16 « Payé en trop, mois par mois » est SOUS Résumé et Détails, REPLIÉ au départ avec son résumé « · 240 € » (réponse 6)', async ({ page }) => {
+test('H16 « Coût de la hausse depuis le 01/01/.. » est SOUS Résumé et Détails, REPLIÉ au départ avec son résumé « · 240 € » (réponse 6)', async ({ page }) => {
   await demarrer(page);
-  const b = bloc(page, 'surcout-fiche');
-  await expect(fiche(page).locator('.ff-colonne > section[data-role="surcout-fiche"]')).toHaveCount(1);
+  const b = bloc(page, 'cout-fiche');
+  await expect(fiche(page).locator('.ff-colonne > section[data-role="cout-fiche"]')).toHaveCount(1);
   const r = await resume(page).boundingBox();
   expect((await b.boundingBox()).y).toBeGreaterThan(r.y + r.height - 1); // NG2 : après Résumé et Détails
   await expect(b).toHaveAttribute('data-ouvert', '0');
@@ -362,16 +359,16 @@ test('H16 « Payé en trop, mois par mois » est SOUS Résumé et Détails, REPL
   await b.locator('[data-action="basculer-bloc"]').click();
   await expect(b).toHaveAttribute('data-ouvert', '1');
   await expect(b.locator('[data-role="graphique"][data-pret="1"]')).toBeVisible();
-  await capture(page, 'H16-paye-en-trop-deplie');
+  await capture(page, 'H16-cout-de-la-hausse-deplie');
 });
 
 test('H17 (40-3) cas vide et donnée manquante : les blocs restent visibles et disent pourquoi (« Aucun article… », « – ⓘ ») ; rien ne disparaît', async ({ page }) => {
-  await demarrer(page, { negociation: NEGOCIATION_VIDE, surcout: null });
+  await demarrer(page, { negociation: NEGOCIATION_VIDE, couts: 'panne' });
   await expect(bloc(page, 'carte-negociations').locator('[data-role="carte-negociations-phrase"]')).toContainText('Aucune négociation en cours'); // 40-3 (20/12/2026) : la carte reste et le dit
   await expect(bloc(page, 'carte-negociations').locator('[data-role="ouvrir-negociations"]')).toBeVisible();
-  const surcout = bloc(page, 'surcout-fiche');
-  await expect(surcout).toBeVisible();
-  await expect(surcout.locator('[data-role="bloc-resume"] [data-role="donnee-manquante"]')).toHaveText('–', { useInnerText: true });
+  const cout = bloc(page, 'cout-fiche');
+  await expect(cout).toBeVisible();
+  await expect(cout.locator('[data-role="bloc-resume"] [data-role="donnee-manquante"]')).toHaveText('–', { useInnerText: true });
   await expect(resume(page).locator('[data-ligne="contacts"] [data-role="donnee-manquante"]')).toHaveCount(1);
   await expect(resume(page).locator('[data-ligne]')).toHaveCount(8); // 062 : six lignes d'avant + « Nom court » ; LF-b : + « Ce fournisseur vend : »
   await expect(resume(page).locator('[data-ligne="vend"] [data-role="donnee-manquante"]')).toHaveCount(1); // LF-b : non renseigné, « – ⓘ » (rien ne disparaît)
@@ -390,16 +387,16 @@ test('R1 à R6 en un coup d’œil : chaque réponse de Jérôme est dans la fic
   await expect(bloc(page, 'historique-iban-bloc')).toHaveCount(0); // R4
   await expect(tete(page).locator('[data-action="menu-fiche"]')).toHaveCount(0); // R5 remplacée le 20/12/2026 : plus de case « Fournisseur de test » ni de menu « … »
   await expect(bloc(page, 'carte-negociations').locator('[data-role="ouvrir-negociations"]')).toBeVisible(); // R6 remplacée le 20/12/2026 : la carte « Négociations » et son lien
-  await expect(bloc(page, 'surcout-fiche')).toHaveAttribute('data-ouvert', '0'); // R6
+  await expect(bloc(page, 'cout-fiche')).toHaveAttribute('data-ouvert', '0'); // R6
   await capture(page, 'R-fiche-complete');
 });
 
 test('N1 vraie erreur de lecture (le faux réseau renvoie 500 / refuse) : style ERREUR (rouge, role alert, ⚠), texte « n’a pas pu être lu » (jamais « pas disponible »), « Réessayer » gardé ; même règle pour « À négocier »', async ({ page }) => {
-  await demarrer(page, { surcout: null }, { negociationEnPanne: true });
-  const b = bloc(page, 'surcout-fiche');
+  await demarrer(page, { couts: 'panne' }, { negociationEnPanne: true });
+  const b = bloc(page, 'cout-fiche');
   await expect(b).toHaveAttribute('data-etat', 'echec');
   await b.locator('[data-action="basculer-bloc"]').click();
-  const message = b.locator('[data-role="surcout-erreur"]');
+  const message = b.locator('[data-role="cout-erreur"]');
   await expect(message).toContainText('Le calcul n’a pas pu être lu.');
   await expect(message).not.toContainText('pas disponible');
   await expect(message).toContainText('⚠'); // la couleur n'est jamais seule à porter le sens
@@ -413,26 +410,26 @@ test('N1 vraie erreur de lecture (le faux réseau renvoie 500 / refuse) : style 
   const couleurs = await page.evaluate(() => {
     const lire = (sel) => getComputedStyle(document.querySelector(sel)).color;
     const r = document.createElement('p'); r.style.color = 'var(--retard)'; document.body.append(r); const rouge = getComputedStyle(r).color; r.remove();
-    return { surcout: lire('[data-role="surcout-erreur"]'), negociation: lire('[data-role="negociation-erreur"]'), rouge };
+    return { cout: lire('[data-role="cout-erreur"]'), negociation: lire('[data-role="negociation-erreur"]'), rouge };
   });
-  expect(couleurs.surcout).toBe(couleurs.rouge);
+  expect(couleurs.cout).toBe(couleurs.rouge);
   expect(couleurs.negociation).toBe(couleurs.rouge);
-  await expect(b.locator('[data-action="reessayer-surcout"]')).toBeVisible();
+  await expect(b.locator('[data-action="reessayer-cout-fiche"]')).toBeVisible();
   await expect(bloc(page, 'carte-negociations').locator('[data-action="reessayer-negociation"]')).toBeVisible();
   await bloc(page, 'carte-negociations').locator('[data-role="negociation-erreur"]').scrollIntoViewIfNeeded();
   await capture(page, 'N1-erreur-de-lecture-rouge');
 });
 
 test('N2 pas assez de données (le serveur répond, mais rien à calculer) : message NEUTRE, texte secondaire, jamais rouge ni role alert, aucun « n’a pas pu être lu »', async ({ page }) => {
-  await demarrer(page, { surcout: { fournisseurs: [], mois: [] }, negociation: NEGOCIATION_VIDE });
-  const b = bloc(page, 'surcout-fiche');
+  await demarrer(page, { couts: { fournisseurs: [], mois: [] }, negociation: NEGOCIATION_VIDE });
+  const b = bloc(page, 'cout-fiche');
   await expect(b).toHaveAttribute('data-etat', 'ok');
   await expect(b.locator('.cs-erreur')).toHaveCount(0);
   await expect(b.locator('[role="alert"]')).toHaveCount(0);
   await expect(bloc(page, 'carte-negociations').locator('.cs-erreur')).toHaveCount(0);
   await expect(b).not.toContainText('n’a pas pu être lu');
   await b.locator('[data-action="basculer-bloc"]').click();
-  await expect(b.locator('[data-role="surcout-phrase"], [data-role="donnee-manquante"]').first()).toBeVisible(); // la ligne reste et dit pourquoi (« – ⓘ » ou la phrase)
+  await expect(b.locator('[data-role="cout-phrase"], [data-role="donnee-manquante"]').first()).toBeVisible(); // la ligne reste et dit pourquoi (« – ⓘ » ou la phrase)
   await capture(page, 'N2-pas-assez-de-donnees-neutre');
 });
 
@@ -453,13 +450,13 @@ for (const theme of ['sombre', 'clair']) {
   });
 }
 
-test('E fiche étroite (volet de Factures) : toujours une colonne, Résumé et Détails l’un sous l’autre, « Payé en trop » dessous, rien ne déborde', async ({ page }) => {
+test('E fiche étroite (volet de Factures) : toujours une colonne, Résumé et Détails l’un sous l’autre, « Coût de la hausse » dessous, rien ne déborde', async ({ page }) => {
   await demarrer(page);
   await page.locator('.onglet-fournisseur-fiche').evaluate((e) => { e.style.width = '420px'; });
   const n = await bloc(page, 'carte-negociations').boundingBox();
   const r = await resume(page).boundingBox();
   const dt = await details(page).boundingBox();
-  const p = await bloc(page, 'surcout-fiche').boundingBox();
+  const p = await bloc(page, 'cout-fiche').boundingBox();
   expect(Math.round(dt.x)).toBe(Math.round(r.x)); // étroit : Résumé et Détails l'un sous l'autre
   expect(dt.y).toBeGreaterThan(r.y + r.height - 2);
   // A10 (22/12/2026) : le bloc « Réglages de l’IA » juste sous Détails, puis la carte « Négociations » (20/12/2026).

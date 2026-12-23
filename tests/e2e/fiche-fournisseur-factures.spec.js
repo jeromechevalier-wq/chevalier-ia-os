@@ -1,4 +1,4 @@
-// Fiche fournisseur : le bloc « Factures de ce fournisseur (N) » sous « Payé en trop, mois par mois » (demande du propriétaire, 07/12/2026). Un test par point (1 à 6).
+// Fiche fournisseur : le bloc « Factures de ce fournisseur (N) » sous « Coût de la hausse » (demande du propriétaire, 07/12/2026). Un test par point (1 à 6).
 // Faux réseau : _faux-reseau-factures-onglets.js (noms inventés). Ordinateur seulement. Captures dans CAPTURES_DOSSIER s'il est donné (jamais commitées).
 import { test, expect, connecter, ecrireDocument } from './outils.js';
 import { FICHE, SIREN_PP, poserFauxReseau } from './_faux-reseau-factures-onglets.js';
@@ -22,12 +22,12 @@ const ajouter = ({ siren, n }) => {
   for (let i = 1; i <= n; i += 1) window.__faux.factures.push({ ...modele, id: `p${i}`, numero: `P-${String(i).padStart(2, '0')}`, fournisseur_siren: siren, date_facture: `2027-01-${String(i).padStart(2, '0')}` });
 };
 
-test('1 le bloc est sous « Payé en trop, mois par mois » (une colonne, NG2), bloc repliable ouvert par défaut ; « Détails » reste inchangé', async ({ page }) => {
+test('1 le bloc est sous « Coût de la hausse » (une colonne, NG2), bloc repliable ouvert par défaut ; « Détails » reste inchangé', async ({ page }) => {
   await demarrer(page);
   await expect(bloc(page)).toHaveClass(/bloc-repliable/);
   await expect(bloc(page)).toHaveAttribute('data-ouvert', '1');
   const roles = await page.locator('.ff-colonne > section').evaluateAll((s) => s.map((x) => x.dataset.role));
-  expect(roles.indexOf('factures-fournisseur')).toBe(roles.indexOf('surcout-fiche') + 1);
+  expect(roles.indexOf('factures-fournisseur')).toBe(roles.indexOf('cout-fiche') + 1);
   const details = page.locator('section[data-role="fiche-bloc-details"]');
   await expect(details).toContainText('Nombre de factures');
   await expect(details).toContainText('Dernière facture');

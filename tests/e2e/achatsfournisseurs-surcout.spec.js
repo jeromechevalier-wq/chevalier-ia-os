@@ -1,8 +1,8 @@
-// Écran Fournisseurs : les colonnes « Coût de la hausse depuis le 01/01/.. » de la LISTE (étape 5 de la machine à calculer les hausses, 23/12/2026, à la place de « Surcoût sur un an ») et le bloc « Payé en trop » de la FICHE.
+// Écran Fournisseurs : les colonnes « Coût de la hausse depuis le 01/01/.. » de la LISTE (étape 5 de la machine à calculer les hausses, 23/12/2026, à la place de « Surcoût sur un an ») et le bloc « Coût de la hausse » de la FICHE.
 //  S33-1 la liste s'affiche D'ABORD, les colonnes disent « … » pendant la lecture, puis se redessinent sur place (la recherche garde le focus) ;
 //  S33-2 montant et pourcentage, baisse en vert avec son mot, « N sans calcul », les raisons en mots exacts (jamais une cellule vide) ;
 //  S33-3 tri et filtre ; S33-4 base sans les carnets : la liste reste entière ; S33-4b panne : « Réessayer » ;
-//  S33-5 la fiche : le bloc « Payé en trop, mois par mois » ; S33-6 fiche : lecture impossible + « Réessayer » ;
+//  S33-5 la fiche : le bloc « Coût de la hausse depuis le 01/01/.. » ; S33-6 fiche : lecture impossible + « Réessayer » ;
 //  S33-7 « Exporter » grisé pendant la lecture, puis le fichier porte les montants exacts ; S33-8 une colonne entière sans calcul : une seule ligne par case, pas de défilement horizontal ;
 //  S33-9 l'ⓘ illisible dit « Réessayer » ; S33-10 « Exporter le détail » ; S33-11 un filtre sur un coût non lu ne dit pas « aucun fournisseur ne correspond ».
 // Réseau SIMULÉ (window.__accesBase), aucun appel réel. Fournisseurs et montants inventés. Ordinateur seulement (pas de version téléphone, décision du 01/12/2026).
@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { readFile } from 'node:fs/promises';
 import { test, expect, connecter, ecrireDocument, cliquerStylo } from './outils.js';
 import { IBAN, IBAN2 } from '../fixtures/achats/fournisseurs.js';
-import { AN, AVANT, colonneCout, coutFournisseur, jourCourt, libelleCout, texteCase } from './_couts-hausses.js';
+import { AN, AVANT, colonneCout, coutFournisseur, coutsFiche, jourCourt, libelleCout, texteCase } from './_couts-hausses.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/achatsfournisseurs/', import.meta.url));
 async function capturer(page, info, nom) {
@@ -32,16 +32,8 @@ async function attendreManque(zone, bulle, nombre = 1) {
 
 const fourn = (id, nom, siren, iban) => ({ fournisseur_id: id, siren, nom, iban, nb_factures: 2, derniere_facture_le: '2026-11-20T09:00:00Z', a_une_facture_acceptee: true, vu_seulement_sur_refusee: false,
   facture_a_confirmer: null, revoque_le: null, motif_revocation: null, confirme_pour_autre_siren: false, vu_chez_autre_siren: false });
-const ligneSurcout = (id, nom, x) => ({ fournisseur_id: id, fournisseur: nom, nb_articles: 2, nb_articles_groupe: 2, nb_articles_compares: 2, nb_plus_chers: 2, nb_plus_chers_moyen: 2,
-  surcout_periode: 1234.5, surcout_an: 1234.5, surcout_periode_moyen: 617.25, surcout_an_moyen: 617.25, periode_mois: 12, mois_couverts: 12, ...x });
-const moisAciers = (article, reference, mois, q, unite, ea, eb) => ({ fournisseur_id: 'f-aciers', fournisseur: 'Aciers Exemple', article_fournisseur_id: article, article_reference_id: reference, mois, nb_achats: 1, quantite: q, unite,
-  ecart_unitaire: ea, ecart_unitaire_moyen: eb, surcout_mois: q * ea, surcout_mois_moyen: q * eb, periode_mois: 12, mois_couverts: 12 });
-const calculAciers = (x) => ({ fournisseur_id: 'f-aciers', fournisseur: 'Aciers Exemple', nb_achats_periode: 3, periode_mois: 12, mois_couverts: 12, date_dernier: '2026-10-20', date_moins_cher: '2026-09-20', ...x });
 
-/**
- * Jeu inventé : six fournisseurs. Aciers paie 1 234,50 € de trop au dernier prix (600 + 634,50, ses deux articles ; 617,25 au prix moyen : 300 + 317,25, les mois de la fiche donnent les
- * mêmes sommes), Béton 120 €, Négoce est le moins cher partout (F1), Quincaillerie n'a aucun achat (F3), Chaux n'a aucun article comparé (F2), Peinture paie moins de 1 € (F5).
- */
+/** Jeu inventé : six fournisseurs. Aciers : les achats de coutsFiche (240 € depuis l'an dernier, −20 € depuis cette année) ; la LISTE a ses propres montants. Quincaillerie n'a aucun coût rangé. */
 function jeu(x = {}) {
   return {
     file: [fourn('f-aciers', 'Aciers Exemple', '900000001', IBAN), fourn('f-beton', 'Béton Démo', '900000002', IBAN2), fourn('f-negoce', 'Négoce Démo', '900000003', IBAN2),
@@ -52,30 +44,7 @@ function jeu(x = {}) {
     // Aciers : 220 € cette année, 520 € depuis l'an dernier ; Béton : une baisse ; Négoce : vrai zéro ; Chaux : aucun article calculé ; Peinture : moins de 1 € et un article sans calcul ; Quincaillerie : absente de la vue.
     couts: [coutFournisseur('f-aciers', AN, 220, 10), coutFournisseur('f-aciers', AVANT, 520.5, 21), coutFournisseur('f-beton', AN, -12, -2), coutFournisseur('f-beton', AVANT, 120, 6), coutFournisseur('f-negoce', AN, 0, 0), coutFournisseur('f-negoce', AVANT, 0, 0),
       coutFournisseur('f-chaux', AN, null, null), coutFournisseur('f-chaux', AVANT, null, null), coutFournisseur('f-peinture', AN, 0.2, 0.1, { nb_articles_sans_calcul: 1 }), coutFournisseur('f-peinture', AVANT, 40, 4)],
-    surcouts: [
-      ligneSurcout('f-aciers', 'Aciers Exemple', {}),
-      ligneSurcout('f-beton', 'Béton Démo', { nb_articles: 1, nb_articles_groupe: 1, nb_articles_compares: 1, nb_plus_chers: 1, nb_plus_chers_moyen: 1, surcout_periode: 100, surcout_an: 120, surcout_periode_moyen: 50, surcout_an_moyen: 60 }),
-      ligneSurcout('f-negoce', 'Négoce Démo', { nb_plus_chers: 0, nb_plus_chers_moyen: 0, surcout_periode: 0, surcout_an: 0, surcout_periode_moyen: 0, surcout_an_moyen: 0 }),
-      ligneSurcout('f-chaux', 'Chaux Seule', { nb_articles: 1, nb_articles_groupe: 1, nb_articles_compares: 0, nb_plus_chers: 0, nb_plus_chers_moyen: 0, surcout_periode: null, surcout_an: null, surcout_periode_moyen: null, surcout_an_moyen: null }),
-      ligneSurcout('f-peinture', 'Peinture Légère', { nb_articles: 1, nb_articles_groupe: 1, nb_articles_compares: 1, nb_plus_chers: 1, nb_plus_chers_moyen: 1, surcout_periode: 0.2, surcout_an: 0.2, surcout_periode_moyen: 0.1, surcout_an_moyen: 0.1 }),
-    ],
-    mois: [moisAciers('a1', 'r1', '2026-08', 200, 'u', 1, 0.5), moisAciers('a1', 'r1', '2026-10', 400, 'u', 1, 0.5), moisAciers('a2', 'r2', '2026-10', 317.25, 'kg', 2, 1)],
-    calculs: [
-      calculAciers({ article_fournisseur_id: 'a1', article_reference_id: 'r1', quantite_periode: 600, montant_periode: 6600, article_moins_cher_id: 'a9', fournisseur_moins_cher: 'Négoce Démo', prix_dernier: 11, prix_moins_cher: 10,
-        ecart_unitaire: 1, surcout_periode: 600, surcout_an: 600, prix_moyen: 11, article_moins_cher_moyen_id: 'a9', fournisseur_moins_cher_moyen: 'Négoce Démo', montant_periode_moins_cher_moyen: 300,
-        quantite_periode_moins_cher_moyen: 30, prix_moyen_moins_cher: 10.5, ecart_unitaire_moyen: 0.5, surcout_periode_moyen: 300, surcout_an_moyen: 300, unite: 'u' }),
-      calculAciers({ article_fournisseur_id: 'a2', article_reference_id: 'r2', quantite_periode: 317.25, montant_periode: 3807, article_moins_cher_id: 'a8', fournisseur_moins_cher: 'Négoce Démo', prix_dernier: 12, prix_moins_cher: 10,
-        ecart_unitaire: 2, surcout_periode: 634.5, surcout_an: 634.5, prix_moyen: 12, article_moins_cher_moyen_id: 'a8', fournisseur_moins_cher_moyen: 'Négoce Démo', montant_periode_moins_cher_moyen: 3000,
-        quantite_periode_moins_cher_moyen: 300, prix_moyen_moins_cher: 11, ecart_unitaire_moyen: 1, surcout_periode_moyen: 317.25, surcout_an_moyen: 317.25, unite: 'kg' }),
-    ],
-    cartes: [{ article_fournisseur_id: 'a1', article_reference_id: 'r1', montant_periode: 6600 }, { article_fournisseur_id: 'a9', article_reference_id: 'r1', montant_periode: 4000 },
-      { article_fournisseur_id: 'a2', article_reference_id: 'r2', montant_periode: 3807 }, { article_fournisseur_id: 'a8', article_reference_id: 'r2', montant_periode: 5000 }],
-    articles: [
-      { article_fournisseur_id: 'a1', article_reference_id: 'r1', fournisseur: 'Aciers Exemple', reference_fournisseur: 'AC-1', designation: 'Poutrelle acier 3 m', libelle_reference: 'Poutrelle', origine_rapprochement: 'valide' },
-      { article_fournisseur_id: 'a9', article_reference_id: 'r1', fournisseur: 'Négoce Démo', reference_fournisseur: 'NG-9', designation: 'Poutrelle 3 m', libelle_reference: 'Poutrelle', origine_rapprochement: 'valide' },
-      { article_fournisseur_id: 'a2', article_reference_id: 'r2', fournisseur: 'Aciers Exemple', reference_fournisseur: 'AC-2', designation: 'Fer à béton', libelle_reference: 'Fer', origine_rapprochement: 'valide' },
-      { article_fournisseur_id: 'a8', article_reference_id: 'r2', fournisseur: 'Négoce Démo', reference_fournisseur: 'NG-8', designation: 'Fer à béton 12', libelle_reference: 'Fer', origine_rapprochement: 'valide' },
-    ],
+    fiche: coutsFiche('f-aciers'),
     ...x,
   };
 }
@@ -119,21 +88,13 @@ async function poserBase(page, donnees = jeu(), modeCout = 'ok') {
           if (mode === 'absente') return rep(404, { code: 'relation_inconnue', message: 'Table ou vue inconnue.' });
           if (mode === 'panne' && !window.__coutRepare) return rep(500, { message: 'panne simulée' });
           if (mode === 'retenue') await barriere;
-          return liste(etat.couts);
+          const seul = u.searchParams.get('fournisseur_id'); // la fiche ne lit que son fournisseur
+          return liste(seul ? etat.couts.filter((x) => `eq.${x.fournisseur_id}` === seul) : etat.couts);
         }
-        if (u.pathname === '/rest/v1/v_hausses_surcout_fournisseurs') {
-          const filtre = u.searchParams.get('fournisseur_id');
-          const lignes = filtre ? etat.surcouts.filter((x) => `eq.${x.fournisseur_id}` === filtre) : etat.surcouts;
-          return liste(lignes);
-        }
-        if (u.pathname === '/rest/v1/v_hausses_surcout_mois') {
-          if (window.__modeMois === 'panne') return rep(500, { message: 'panne simulée' });
-          const filtre = u.searchParams.get('fournisseur_id');
-          return liste(etat.mois.filter((x) => `eq.${x.fournisseur_id}` === filtre));
-        }
-        if (u.pathname === '/rest/v1/v_hausses_calcul_surcout') return window.__modeDetail === 'panne' ? rep(500, { message: 'panne simulée' }) : liste(etat.calculs);
-        if (u.pathname === '/rest/v1/v_hausses_cartes') return liste(etat.cartes);
-        if (u.pathname === '/rest/v1/v_td_prix_evolution') return liste(etat.articles);
+        if (u.pathname === '/rest/v1/v_carnets_hausses_mois') return window.__modeMois === 'panne' ? rep(500, { message: 'panne simulée' }) : liste(etat.fiche.mois.filter((x) => `eq.${x.fournisseur_id}` === u.searchParams.get('fournisseur_id')));
+        if (u.pathname === '/rest/v1/v_carnets_hausses') return window.__modeDetail === 'panne' ? rep(500, { message: 'panne simulée' })
+          : liste(etat.fiche.carnets.filter((x) => `eq.${x.fournisseur_id}` === u.searchParams.get('fournisseur_id') && `eq.${x.date_depart}` === u.searchParams.get('date_depart')));
+        if (u.pathname === '/rest/v1/carnets_hausses_lignes') return liste(etat.fiche.lignes.filter((x) => u.searchParams.get('carnet_id').includes(x.carnet_id)));
         if (u.pathname.startsWith('/rest/v1/mode_emploi_')) return rep(404, { code: '42P01', message: 'relation inconnue' });
         return rep(404, { message: 'inconnu' });
       },
@@ -151,7 +112,7 @@ const filtrer = async (page, de) => {
 };
 const noms = (page) => page.locator('tr.ligne-liste [data-action="ouvrir-fiche"]').allTextContents();
 const lectures = (page, vue) => page.evaluate((v) => window.__lectures[v] ?? 0, vue);
-const blocFiche = (page) => page.locator('[data-role="surcout-fiche"]');
+const blocFiche = (page) => page.locator('[data-role="cout-fiche"]');
 const ouvrirFiche = (page, nom) => page.locator('tr.ligne-liste [data-action="ouvrir-fiche"]', { hasText: nom }).click();
 const boutonExport = (page) => page.locator('[data-action="exporter-fournisseurs"]');
 
@@ -242,40 +203,52 @@ test('S33-4b lecture en panne : le bandeau et « Réessayer » relisent seulemen
   expect(await lectures(page, 'fournisseurs')).toBe(avant);
 });
 
-test('S33-5 la fiche : le bloc « Payé en trop, mois par mois » (graphique prêt, les deux totaux sur un an), le ⓘ ne lit le détail qu’au clic', async ({ page }, info) => {
-  await poserBase(page);
+test('S33-5 la fiche : le bloc « Coût de la hausse depuis le 01/01/.. » (l’an dernier au départ, le même montant que la colonne, une pastille par date), le ⓘ ne lit les achats qu’au clic', async ({ page }, info) => {
+  await poserBase(page, jeu({ couts: jeu().couts.map((l) => (l.fournisseur_id === 'f-aciers' ? { ...l, ...coutsFiche('f-aciers').fournisseurs.find((x) => x.date_depart === l.date_depart) } : l)) }));
   await ouvrir(page);
-  const colonne = /^≈\s*1\s*200\s*€$/, colonneMoyen = /^≈\s*620\s*€$/;
+  const colonne = await texteCase(celluleDe(page, 'f-aciers').locator('.cout-partie').first());
+  expect(colonne).toBe('240 € ·');
   await ouvrirFiche(page, 'Aciers Exemple');
-  await expect(blocFiche(page)).toBeVisible();
-  await expect(blocFiche(page)).toContainText('Payé en trop, mois par mois');
-  await expect(blocFiche(page)).toContainText('par rapport au moins cher de chaque article');
-  await expect(blocFiche(page).locator('[data-role="totaux-fournisseur"]')).toBeVisible();
-  await expect(blocFiche(page).locator('[data-role="graphique"][data-pret="1"]')).toBeVisible();
-  // Les deux totaux, en orange (dernier prix) puis gris (prix moyen).
-  await expect(blocFiche(page).locator('[data-role="total-an-valeur"]').first()).toHaveText(colonne);
-  await expect(blocFiche(page).locator('[data-role="total-an-valeur"]').nth(1)).toHaveText(colonneMoyen);
-  const couleur = (loc) => loc.evaluate((e) => getComputedStyle(e).color);
-  const attention = await page.evaluate(() => { const s = document.createElement('span'); s.style.color = 'var(--attention)'; document.body.append(s); const c = getComputedStyle(s).color; s.remove(); return c; });
-  expect(await couleur(blocFiche(page).locator('[data-role="total-an-valeur"]').first())).toBe(attention); // « Sur un an » au dernier prix : orange, comme le dessin
-  expect(await lectures(page, 'v_hausses_calcul_surcout')).toBe(0); // le détail du ⓘ n'est lu qu'au clic
-  await blocFiche(page).evaluate((e) => e.scrollIntoView({ block: 'start' }));
+  const b = blocFiche(page);
+  await expect(b.locator('.bloc-repliable-titre')).toHaveText(libelleCout(AVANT));
+  await expect(b.locator('[data-role="bloc-resume"]')).toContainText('240 €'); // le chiffre de la colonne
+  await expect(b).not.toContainText(/Payé en trop|Surcoût|moins cher de chaque/);
+  await expect(b.locator('[data-role="graphique"][data-pret="1"]')).toBeVisible();
+  await expect(b.locator('[data-action="date-cout"]')).toHaveText([jourCourt(AN), jourCourt(AVANT)]);
+  await expect(b.locator(`[data-action="date-cout"][data-annee="${AVANT}"]`)).toHaveAttribute('aria-pressed', 'true');
+  expect(await lectures(page, 'carnets_hausses_lignes')).toBe(0); // rien avant le clic
+  await b.evaluate((e) => e.scrollIntoView({ block: 'start' }));
   await capturer(page, info, '5-fiche-bloc');
-  await blocFiche(page).locator('.cs-info').click();
-  await expect(blocFiche(page).locator('.cs-bulle')).toContainText('Comment on arrive à ces deux montants');
-  await expect(blocFiche(page).locator('[data-role="legende-lettres"]')).toBeVisible();
-  expect(await lectures(page, 'v_hausses_calcul_surcout')).toBe(1);
-  // L'ⓘ et le tableau disent la même chose : le total de l'étape 3 reprend les chiffres de la colonne, et chaque mois de l'étape 2 a sa ligne.
-  await expect(blocFiche(page).locator('[data-role="total-an"]')).toContainText(/≈\s*1\s*200\s*€/);
-  await expect(blocFiche(page).locator('[data-role="detail-mois"] tbody tr')).toHaveCount(3);
-  await expect(blocFiche(page)).not.toContainText('null');
-  await blocFiche(page).evaluate((e) => e.scrollIntoView({ block: 'start' }));
+  await b.locator('[data-role="voir-calcul-cout"] summary').click();
+  const bulle = b.locator('[data-role="bulle-calcul"]');
+  await expect(bulle).toContainText(`Ce que les hausses t’ont coûté depuis le 1er janvier ${AVANT}`);
+  await expect(bulle).toContainText(`On compare chaque achat au prix de l’article au 1er janvier ${AVANT}.`);
+  await expect(bulle.locator('thead th')).toHaveText(['Mois', 'Article', 'Acheté', `Prix au 1er janvier ${AVANT}`, 'Prix payé', 'En plus']);
+  await expect(bulle.locator('tbody tr')).toHaveText([/Septembre.*Sac de mortier.*10 sac.*100,00.*106,00.*60/, /Octobre.*110,00.*100/, /Janvier.*108,00.*80/]);
+  await expect(bulle.locator('[data-role="total-cout"]')).toHaveText(/Total\s*240\s€/); // le même chiffre que le titre
+  await expect(bulle).toContainText('Un achat moins cher qu’au 1er janvier est déduit.');
+  await expect(bulle.locator('[data-role="cout-remarque"]')).toHaveText(`1 article sans achat depuis le ${jourCourt(AVANT)} n’est pas compté.`);
+  expect(await lectures(page, 'carnets_hausses_lignes')).toBe(1);
+  await b.evaluate((e) => e.scrollIntoView({ block: 'start' }));
   await capturer(page, info, '5-fiche-info-ouverte');
-  // Un fournisseur sans achat : le bloc reste et dit pourquoi.
+  // L'année en cours : le titre, le montant (une baisse, en vert avec son mot) et la bulle suivent ; seuls ses achats sont lus.
+  await b.locator('[data-role="voir-calcul-cout"] summary').click();
+  await b.locator(`[data-action="date-cout"][data-annee="${AN}"]`).click();
+  await expect(b.locator('.bloc-repliable-titre')).toHaveText(libelleCout(AN));
+  expect(await texteCase(b.locator('[data-role="bloc-resume"]'))).toContain('−20 € · −1,8 % (baisse)');
+  await expect(b.locator(`[data-action="date-cout"][data-annee="${AN}"]`)).toBeFocused();
+  await b.locator('[data-role="voir-calcul-cout"] summary').click();
+  await expect(bulle.locator('[data-role="total-cout"]')).toHaveText(/Total\s*−20\s€/);
+  await capturer(page, info, '5-fiche-annee-en-cours');
+  await b.locator('[data-role="voir-calcul-cout"] summary').click();
+  await expect(b.locator('[data-role="graphique"][data-pret="1"]')).toBeVisible();
+  await capturer(page, info, '5-fiche-baisse');
+  expect(await lectures(page, 'v_carnets_hausses_mois')).toBe(1); // changer de date ne relit pas le bloc
+  // Un fournisseur sans coût rangé : le bloc reste et dit pourquoi.
   await page.locator('[data-action="retour-liste"]').click();
   await ouvrirFiche(page, 'Quincaillerie Fictive');
-  await expect(blocFiche(page)).toContainText('Payé en trop, mois par mois');
-  await expect(blocFiche(page).locator('[data-role="surcout-phrase"]')).toHaveText('Aucun achat de ce fournisseur sur les 12 derniers mois.');
+  await expect(blocFiche(page).locator('[data-role="cout-phrase"]')).toHaveText('Le coût des hausses n\'est pas encore calculé pour ce fournisseur.');
+  await expect(blocFiche(page).locator('[data-role="bloc-resume"] [data-role="donnee-manquante"]')).toHaveCount(1);
   await capturer(page, info, '5-fiche-sans-achat');
 });
 
@@ -289,7 +262,7 @@ test('S33-6 fiche : la lecture des mois échoue, le bloc le dit avec « Réessay
   await capturer(page, info, '6-fiche-lecture-impossible');
   await page.evaluate(() => { window.__modeMois = 'ok'; });
   await blocFiche(page).getByRole('button', { name: 'Réessayer' }).click();
-  await expect(blocFiche(page).locator('[data-role="totaux-fournisseur"]')).toBeVisible();
+  await expect(blocFiche(page).locator('[data-role="graphique"][data-pret="1"]')).toBeVisible();
 });
 
 test('S33-7 « Exporter » est grisé pendant la lecture du coût des hausses (un seul fichier), puis le fichier porte les montants exacts et la raison quand ils manquent', async ({ page }) => {
@@ -326,31 +299,31 @@ test('S33-9 l’ⓘ du bloc : le détail illisible le dit avec « Réessayer »,
   await ouvrirFiche(page, 'Aciers Exemple');
   await expect(blocFiche(page).locator('[data-role="graphique"][data-pret="1"]')).toBeVisible();
   await page.evaluate(() => { window.__modeDetail = 'panne'; });
-  await blocFiche(page).locator('.cs-info').click();
+  await blocFiche(page).locator('[data-role="voir-calcul-cout"] summary').click();
   await expect(blocFiche(page).locator('[data-role="calcul-erreur"]')).toContainText('Le calcul n’a pas pu être lu');
   await blocFiche(page).evaluate((e) => e.scrollIntoView({ block: 'start' }));
   await capturer(page, info, '9-info-illisible');
   await page.evaluate(() => { window.__modeDetail = 'ok'; });
-  const avant = await lectures(page, 'v_hausses_surcout_mois');
+  const avant = await lectures(page, 'v_carnets_hausses_mois');
   await blocFiche(page).getByRole('button', { name: 'Réessayer' }).click();
-  await expect(blocFiche(page).locator('[data-role="etapes-fournisseur"]')).toBeVisible();
-  expect(await lectures(page, 'v_hausses_surcout_mois')).toBe(avant); // seul le détail a été relu, pas le bloc
+  await expect(blocFiche(page).locator('[data-role="detail-cout"]')).toBeVisible();
+  expect(await lectures(page, 'v_carnets_hausses_mois')).toBe(avant); // seul le détail a été relu, pas le bloc
 });
 
-test('S33-10 « Exporter le détail » télécharge le même calcul que l’ⓘ, une cellule sans montant dit pourquoi', async ({ page }) => {
+test('S33-10 « Exporter le détail » télécharge le même calcul que l’ⓘ, un achat par ligne puis le total', async ({ page }) => {
   await poserBase(page);
   await ouvrir(page);
   await ouvrirFiche(page, 'Aciers Exemple');
-  await blocFiche(page).locator('.cs-info').click();
-  await expect(blocFiche(page).locator('[data-role="etapes-fournisseur"]')).toBeVisible();
+  await blocFiche(page).locator('[data-role="voir-calcul-cout"] summary').click();
+  await expect(blocFiche(page).locator('[data-role="detail-cout"]')).toBeVisible();
   const attente = page.waitForEvent('download');
-  await blocFiche(page).locator('[data-action="exporter-detail-surcout"]').click();
+  await blocFiche(page).locator('[data-action="exporter-detail-cout"]').click();
   const telechargement = await attente;
-  expect(telechargement.suggestedFilename()).toMatch(/^surcout-aciers-exemple-\d{4}-\d{2}-\d{2}\.csv$/);
+  expect(telechargement.suggestedFilename()).toMatch(new RegExp(`^cout-de-la-hausse-aciers-exemple-depuis-${AVANT}-01-01-\\d{4}-\\d{2}-\\d{2}\\.csv$`));
   const contenu = await readFile(await telechargement.path(), 'utf8');
-  expect(contenu).toContain('Sur un an (fournisseur)');
-  expect(contenu).toContain('1234,50');
-  expect(contenu).toContain('Total sur 12 mois');
+  expect(contenu).toContain(`Date;Facture;Référence;Article;Acheté;Unité;Prix au 1er janvier ${AVANT} (€);Prix payé (€);En plus (€);Remarque`);
+  expect(contenu).toContain('MO-25;Sac de mortier;10,000;sac;100,00;106,00;60,00;');
+  expect(contenu).toContain(`Total;;;;;;;;240,00;${libelleCout(AVANT)}`);
 });
 
 test('S33-11 un filtre sur le coût des hausses posé avant la fin de la lecture, ou après un échec, le dit au lieu de « Aucun fournisseur ne correspond »', async ({ page }, info) => {
@@ -385,13 +358,13 @@ test('S33-12 une fiche qui se redessine sans rien de changé garde son graphique
   await ouvrir(page);
   await ouvrirFiche(page, 'Aciers Exemple');
   await expect(blocFiche(page).locator('[data-role="graphique"][data-pret="1"]')).toBeVisible();
-  await blocFiche(page).locator('.cs-info').click();
-  await expect(blocFiche(page).locator('[data-role="etapes-fournisseur"]')).toBeVisible();
-  await page.evaluate(() => { window.__marque = document.querySelector('[data-role="surcout-fiche"] [data-role="graphique"]'); });
+  await blocFiche(page).locator('[data-role="voir-calcul-cout"] summary').click();
+  await expect(blocFiche(page).locator('[data-role="detail-cout"]')).toBeVisible();
+  await page.evaluate(() => { window.__marque = document.querySelector('[data-role="cout-fiche"] [data-role="graphique"]'); });
   // Le stylo d'un champ puis « Annuler » redessine la fiche : rien n'a changé pour le bloc (20/12/2026 : un stylo par champ, plus de « Modifier »).
   await cliquerStylo(page.locator('[data-role="fiche"]'), 'nom');
   await page.locator('[data-role="fiche"] [data-action="annuler-fiche"]').click();
-  await expect(blocFiche(page).locator('[data-role="etapes-fournisseur"]')).toBeVisible();
-  expect(await page.evaluate(() => window.__marque === document.querySelector('[data-role="surcout-fiche"] [data-role="graphique"]'))).toBe(true);
-  expect(await lectures(page, 'v_hausses_surcout_mois')).toBe(1); // aucune relecture
+  await expect(blocFiche(page).locator('[data-role="detail-cout"]')).toBeVisible();
+  expect(await page.evaluate(() => window.__marque === document.querySelector('[data-role="cout-fiche"] [data-role="graphique"]'))).toBe(true);
+  expect(await lectures(page, 'v_carnets_hausses_mois')).toBe(1); // aucune relecture
 });
