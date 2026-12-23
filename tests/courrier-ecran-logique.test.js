@@ -56,7 +56,7 @@ test('8.4 expéditeur : nom, sinon adresse ; « De : » du lecteur = l’adresse
 });
 
 test('8.5 pièces non gardées : un texte pour chaque raison, jamais de lien ; seule « Sans suite » reste possible', () => {
-  assert.match(texteNonGardee(ligne('a', { raison_non_gardee: 'trop_lourde', taille_octets: 14680064 })), /trop lourde \(14 Mo, au-delà de 10 Mo\) : non enregistrée/);
+  assert.match(texteNonGardee(ligne('a', { nom_fichier: 'photos.zip', type_mime: 'application/zip', raison_non_gardee: 'trop_lourde', taille_octets: 14680064 })), /trop lourde \(14 Mo, au-delà de 10 Mo\) : non enregistrée/);
   assert.equal(texteNonGardee(ligne('a', { raison_non_gardee: 'email_illisible' })), 'E-mail illisible, gardé brut');
   assert.equal(texteNonGardee(ligne('a', { raison_non_gardee: 'type_refuse' })), 'Type de fichier non enregistré');
   assert.equal(modeOuverture(ligne('a', { raison_non_gardee: 'trop_lourde' })), null);

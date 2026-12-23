@@ -8,9 +8,11 @@
 // déjà DÉCIDÉE (la base range un PDF de même fournisseur et même numéro dans la facture existante) : l'écran le dit avec un lien vers la fiche.
 // Une fiche « à valider » déjà existante (rescan voulu, signalé par le workflow) est un SUCCÈS : sa lecture a été mise à jour. Aucune comparaison avec l'horloge de l'ordinateur.
 import { dateHeureFr } from './logique.js';
+import { TAILLE_MAX_PDF, tropGros, messagePdfTropGros, tailleLisibleMo } from '../achatscommun/pieces-refusees.js';
 
-/** Taille maximale d'un PDF : 10 Mo (même valeur côté serveur). */
-export const TAILLE_MAX_OCTETS = 10 * 1024 * 1024;
+/** Taille maximale d'un PDF, son filtre et sa phrase : achatscommun/pieces-refusees.js, communs à toutes les portes d'entrée (T58). */
+export const TAILLE_MAX_OCTETS = TAILLE_MAX_PDF;
+export { tropGros, tailleLisibleMo };
 /** Un vrai PDF fait au moins quelques centaines d'octets ; en dessous, c'est un fichier vide ou tronqué. */
 export const TAILLE_MIN_OCTETS = 100;
 /** Délai d'attente de la réponse : la lecture par l'IA peut durer plusieurs dizaines de secondes. */
@@ -65,9 +67,6 @@ export function issueAjout(rep, fiche) {
   return signalee ? 'deja_connue' : 'ajoutee';
 }
 
-/** « 2,4 Mo » (virgule française, sans passer par le formatage du navigateur). */
-export const tailleLisibleMo = (octets) => `${(Math.round(octets / 1024 / 1024 * 10) / 10).toString().replace('.', ',')} Mo`;
-
 /** Contrôle ce qu'on sait sans lire le fichier : type, nom et taille. Renvoie un message (tutoiement) ou null si tout va bien. */
 export function verifierMetadonnees(f) {
   const estImage = /^image\//.test(f.type) || /\.(jpe?g|png|heic|heif|gif|webp|tiff?)$/i.test(f.name);
@@ -76,7 +75,7 @@ export function verifierMetadonnees(f) {
   if ((f.type && f.type !== 'application/pdf') || (!f.type && !nomPdf) || (f.type === '' && !nomPdf)) return 'Ce fichier n’est pas un PDF. Choisis un fichier qui se termine par « .pdf ».';
   if (f.size === 0) return 'Ce fichier est vide. Choisis un autre PDF.';
   if (f.size < TAILLE_MIN_OCTETS) return 'Ce fichier est trop petit pour être une facture. Choisis un autre PDF.';
-  if (f.size > TAILLE_MAX_OCTETS) return `Ce PDF fait ${tailleLisibleMo(f.size)} : c’est trop gros (maximum ${tailleLisibleMo(TAILLE_MAX_OCTETS)}). Réduis-le ou scanne-le en moins haute qualité.`;
+  if (tropGros(f.size)) return messagePdfTropGros(f.size);
   return null;
 }
 
@@ -105,7 +104,7 @@ export async function verifierFichierPdf(f) {
 /** Messages (tutoiement) par code d'erreur du serveur. */
 export const MESSAGES = {
   pas_un_pdf: 'Ce fichier n’est pas un vrai PDF. Choisis un autre fichier.',
-  trop_gros: 'Ce PDF est trop gros (maximum 10 Mo). Réduis-le ou scanne-le en moins haute qualité.',
+  trop_gros: messagePdfTropGros(),
   pdf_vide: 'Ce PDF est vide ou abîmé. Choisis un autre fichier.',
   fichier_absent: 'Aucun fichier reçu. Choisis un PDF puis réessaie.',
   non_autorise: 'Ta session a expiré. Reconnecte-toi puis réessaie.',

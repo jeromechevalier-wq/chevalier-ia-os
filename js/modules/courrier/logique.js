@@ -3,6 +3,7 @@
 // Aucun calcul métier : l'état d'une pièce, sa proposition et son rangement sont ceux que la base et Achats rendent ; l'écran ne fait que les lire.
 import { correspondSaisie, exact } from '../crm/recherche-texte.js';
 import { tailleLisible, typeLisible, preparerMessage } from '../achatscommun/courriel-commun.js';
+import { texteNonGardee } from '../achatscommun/pieces-refusees.js';
 
 export const ROUTE_LISTE = 'courrier/liste';
 export const ROUTE_TRI = 'courrier/tri';
@@ -120,24 +121,8 @@ export const nomExpediteur = (ligne) => texteOuNull(ligne.expediteur_nom) ?? adr
 export const deLecteur = (ligne) => adresseDe(ligne.expediteur_brut) ?? texteOuNull(ligne.expediteur_brut);
 
 // ------------------------------------------------------------------------------------------------ pièce jointe
-/** Le texte de §9 d'une pièce NON GARDÉE ; null pour une pièce gardée. `ligne` : une ligne de v_courrier. */
-export function texteNonGardee(ligne) {
-  const raison = ligne.raison_non_gardee;
-  if (!raison) return null;
-  const mo = (octets) => { const t = tailleLisible(octets); return t || null; };
-  if (raison === 'trop_lourde') {
-    const t = mo(nombre(ligne.taille_octets));
-    return t ? `Pièce jointe trop lourde (${t}, au-delà de 10 Mo) : non enregistrée` : 'Pièce jointe trop lourde (au-delà de 10 Mo) : non enregistrée';
-  }
-  if (raison === 'type_refuse') return 'Type de fichier non enregistré';
-  if (raison === 'au_dela_de_10_pieces') return 'Pièce jointe non enregistrée : plus de 10 pièces jointes dans cet e-mail';
-  if (raison === 'email_trop_lourd') {
-    const t = mo(nombre(ligne.taille_octets));
-    return `E-mail trop lourd${t ? ` (${t}, au-delà de 20 Mo)` : ' (au-delà de 20 Mo)'} : pièces jointes non enregistrées. Il reste dans la boîte.`;
-  }
-  if (raison === 'email_illisible') return 'E-mail illisible, gardé brut';
-  return 'Pièce jointe non enregistrée';
-}
+/** Le texte d'une pièce NON GARDÉE (null pour une pièce gardée) : écrit dans achatscommun/pieces-refusees.js, le même pour l'assistant (T58). */
+export { texteNonGardee };
 /** « PDF · 84 Ko » (le type puis la taille, séparés par un point médian) ; vide si rien n'est connu. */
 export function typeEtTaille(ligne) {
   const type = ligne.nom_fichier || ligne.type_mime ? typeLisible(ligne.type_mime, ligne.nom_fichier) : '';

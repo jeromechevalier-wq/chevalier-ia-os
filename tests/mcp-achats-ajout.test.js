@@ -131,7 +131,7 @@ describe('Achats par l’assistant : ajouter une facture en PDF (lien d’envoi)
     const r = await s.demanderLien();
     const rep = await s.envoyer(s.jetonDe(r), pdfEssai(10 * 1024 * 1024 + 1));
     assert.equal(rep.statut, 413);
-    assert.equal(rep.corps.erreur, 'Ce PDF est trop gros (10 Mo au plus). Réduis-le ou scanne-le en moins haute qualité.');
+    assert.equal(rep.corps.erreur, 'Ce PDF est trop gros (maximum 10 Mo). Réduis-le ou scanne-le en moins haute qualité.');
     assert.equal(s.e.base.tickets(), 0);
     assert.equal(s.e.reseau.appels.length, 0);
     assert.equal(liens(s).length, 1, 'lien rendu');

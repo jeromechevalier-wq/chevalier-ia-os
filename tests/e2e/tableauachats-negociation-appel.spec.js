@@ -103,119 +103,24 @@ async function poserBase(page, modes = {}) {
     };
   }, [jeu, jeuNegociation(), modes]);
 }
-const ouvrirDirigeant = async (page) => {
-  await connecter(page, undefined, { route: 'tableauachats/tableau' });
-  await expect(page.getByRole('heading', { name: 'Tableau de bord des achats', level: 1, exact: true })).toBeVisible();
-  await expect(page.locator('.ta-grille[data-onglet="dirigeant"]')).toBeVisible();
-};
-const caseEco = (page) => page.locator('[data-role="economies-obtenues"]');
+// 23/12/2026 : l'ancien tableau de bord à onglets est supprimé. Tests retirés avec lui (remplacés par tests/e2e/tableauachats-une-page.spec.js, P11 : ces écrans n'existent plus) :
+//  B4-7 (le cadre « Négociations chez ce fournisseur » dans le détail d'un fournisseur de l'onglet « Fournisseurs et agences » ; le même cadre reste testé sur la fiche du fournisseur),
+//  B7-1 à B7-5 (la case « Économies obtenues » de l'onglet Dirigeant, dont le retrait était déjà décidé le 21/12/2026).
+// Le test « B7 la case supprimée » ci-dessous vérifie qu'elle n'est plus affichée nulle part sur le tableau de bord.
 
-test('B4-7 le MÊME cadre « Négociations chez ce fournisseur » dans le détail d’un fournisseur du Tableau de bord, juste sous la carte du nom', async ({ page }, info) => {
-  // 22/12/2026 : « Surcoût sur un an » est retiré, « Avoir demandé » vient des carnets : (108 − 102) × 50 + (106 − 101) × 80 = 700 €.
-  await poserFauxCarnets(page, carnetsSimples({ par: { reference: 102, dernier: 108, avant: 10, apres: 50 }, sab: { reference: 101, dernier: 106, avant: 10, apres: 80 } }, { fournisseur: aciers.id }));
-  await poserBase(page);
-  await connecter(page, undefined, { route: 'tableauachats/tableau' });
-  await page.locator('.ta-onglets [data-onglet="fournisseurs"]').click();
-  await page.locator('tr[data-fournisseur] .ta-lien-ligne', { hasText: aciers.nom }).click();
-  const detail = page.locator('[data-role="detail-fournisseur"]');
-  await expect(detail).toBeVisible();
-  const cadre = detail.locator('[data-role="negociation-detail"] [data-role="negociation-fiche"]');
-  await expect(cadre.locator('[data-role="ligne-en-cours"]')).toHaveCount(2); // N3 : une ligne par article (plus de cartes)
-  await cadre.locator('[data-action="contacter-groupe"]').click(); // l'avoir demandé est lu dans « Pour toi seulement », sous « Contacter le fournisseur »
-  await expect(cadre.locator('[data-role="pour-toi-avoir"]')).toContainText(/Avoir demandé : 700,00\s*€/);
-  await expect(cadre.locator('[data-role="pour-toi-surcout"]')).toHaveCount(0);
-  await expect(cadre.locator('h3')).toHaveText('Négociations chez ce fournisseur');
-  await expect(cadre.locator('[data-role="legende-fournisseurs"]')).toHaveCount(0); // plus de lettres : les noms
-  // 22/12/2026 (4A-1, second hôte) : la bulle « détail » n'a plus ni prix moyen, ni « Moins cher ailleurs », ni « Surcoût ».
-  const bulleDetail = cadre.locator('[data-role="ligne-en-cours"]').first().locator('[data-role="voir-detail-article"]');
-  await bulleDetail.locator('summary').click();
-  await expect(bulleDetail).toContainText('Dernier prix');
-  await expect(bulleDetail).not.toContainText(/prix moyen|moins cher ailleurs|surcoût/i);
-  await bulleDetail.locator('summary').click();
-  // La dépense du fournisseur est dans la carte du détail.
-  await expect(detail.locator('[data-ligne="depense"]')).toContainText(/Dépensé sur 12 mois : [\d\s]+€ HT/);
-  // Juste sous la carte du nom : dans l'ordre du détail, le cadre vient avant le tableau des agences.
-  const ordre = await detail.evaluate((d) => [...d.children].map((e) => (e.querySelector('[data-role="negociation-fiche"]') ? 'negociation' : e.querySelector('h3')?.textContent ?? '')));
-  expect(ordre.indexOf('negociation')).toBe(1);
-  // Un tri ou une recherche redessine le détail sans relire les négociations : le compteur ne bouge plus (l'onglet Dirigeant, ouvert d'abord, en a déjà fait une).
-  const avant = await page.evaluate(() => window.__lectures.v_negociations);
-  await page.getByRole('button', { name: /^SIREN/ }).first().click();
-  await expect(cadre.locator('[data-role="ligne-en-cours"]')).toHaveCount(2);
-  expect(await page.evaluate(() => window.__lectures.v_negociations)).toBe(avant);
-  await cadre.scrollIntoViewIfNeeded();
-  await capturer(page, info, 'B4-7-cadre-detail-tableau-de-bord');
-});
 
 test('B6-4 un ancien lien tableauachats/appel/<fournisseur> (fiche d’appel retirée le 02/12/2026) tombe sur « Prix et hausses », jamais sur une page vide', async ({ page }) => {
   await poserBase(page);
   await connecter(page, undefined, { route: `tableauachats/appel/${aciers.id}` });
-  await expect(page.locator('.ta-bouton[data-onglet="prix"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.ta-grille[data-onglet="prix"]')).toBeVisible(); // 23/12/2026 : plus de barre d'onglets, la liste des prix seule
   await expect(page.locator('[data-role="fiche-appel"]')).toHaveCount(0);
   await expect.poll(() => page.evaluate(() => location.hash)).not.toContain('/appel/');
 });
 
-test('B7-1 la case « Économies obtenues » du Dirigeant : gros chiffre au dernier prix, second au prix moyen, « 2 articles négociés, chez 2 fournisseurs »', async ({ page }, info) => {
+test('B7 la case « Économies obtenues » et le détail d’un fournisseur ne sont plus sur le tableau de bord (une page, 23/12/2026)', async ({ page }) => {
   await poserBase(page);
-  await ouvrirDirigeant(page);
-  await expect(caseEco(page).locator('h3')).toContainText('Économies obtenues');
-  await expect(caseEco(page).locator('[data-role="economies-dernier"]')).toContainText(/≈\s*1\s*700\s*€\/an/);
-  await expect(caseEco(page).locator('[data-role="economies-moyen"]')).toContainText(/≈\s*920\s*€\/an/);
-  await expect(caseEco(page)).toContainText('au dernier prix');
-  await expect(caseEco(page)).toContainText('au prix moyen sur 12 mois');
-  await expect(caseEco(page).locator('[data-role="economies-sous"]')).toHaveText('2 articles négociés, chez 2 fournisseurs');
-  // Une cinquième case, seule sur sa ligne, avant le « Résumé du jour ».
-  const ordre = await page.locator('.ta-grille[data-onglet="dirigeant"] > section').evaluateAll((l) => l.map((e) => e.getAttribute('data-role') || e.getAttribute('aria-label')));
-  expect(ordre.indexOf('economies-obtenues')).toBe(4);
-  expect(ordre[5]).toBe('Résumé du jour');
-  expect(await sansDefilementHorizontal(page)).toBe(true);
-  await capturer(page, info, 'B7-1-case-dirigeant');
-});
-
-test('B7-2 les deux ⓘ de la case écrivent la lettre du fournisseur devant chaque article (A · Ciment…, B · Treillis…) avec la légende, comme sur les autres écrans', async ({ page }, info) => {
-  await poserBase(page);
-  await ouvrirDirigeant(page);
-  const ouvrir = async (role) => { const d = caseEco(page).locator(`[data-role="${role}"]`); await d.locator('summary').click(); await expect(d.locator('[data-role="bulle-calcul"]')).toBeVisible(); return d; };
-  const dernier = await ouvrir('voir-calcul-economies-dernier');
-  await expect(dernier.locator('[data-role="ligne-bulle"]').nth(0)).toContainText(/A · Ciment CEM II 35 kg : \(105,00\s*€ − 95,00\s*€\) × 120 palettes × 12 ÷ 12 = 1\s*200\s*€/);
-  await expect(dernier.locator('[data-role="ligne-bulle"]').nth(1)).toContainText(/B · Treillis soudé ST25 : \(103,00\s*€ − 98,00\s*€\) × 100 panneaux × 12 ÷ 12 = 500\s*€/);
-  await expect(dernier.locator('[data-role="total-bulle"]')).toContainText(/Total : 1\s*700\s*€\./);
-  await expect(dernier.locator('[data-role="legende-bulle"]')).toContainText(`A = ${aciers.nom} · B = ${beton.nom}`);
-  await dernier.scrollIntoViewIfNeeded();
-  await capturer(page, info, 'B7-2-bulle-dirigeant-dernier');
-  const moyen = await ouvrir('voir-calcul-economies-moyen');
-  await expect(moyen.locator('[data-role="ligne-bulle"]').nth(0)).toContainText(/A · Ciment CEM II 35 kg : \(101,00\s*€ − 95,00\s*€\) × 120 palettes × 12 ÷ 12 = 720\s*€/);
-  await expect(moyen.locator('[data-role="total-bulle"]')).toContainText(/Total : 920\s*€\./);
-});
-
-test('B7-3 B4-case cas vide : « – ⓘ » (la bulle dit pourquoi et quoi faire) et « Aucun prix convenu pour l’instant. », jamais un 0 inventé', async ({ page }, info) => {
-  await poserBase(page, { vide: true });
-  await ouvrirDirigeant(page);
-  await expect(caseEco(page).locator('[data-role="economies-vide-chiffre"] [data-role="donnee-manquante"]')).toHaveText('–', { useInnerText: true });
-  await expect(caseEco(page).locator('[data-role="economies-vide-chiffre"] [role="tooltip"]')).toHaveText('Aucun prix convenu pour l’instant : note un résultat dans l’écran « Négociations » pour voir ici ce qu’il fait gagner.');
-  expect(await caseEco(page).innerText()).not.toContain('—');
-  await expect(caseEco(page).locator('[data-role="economies-vide"]')).toHaveText('Aucun prix convenu pour l’instant.');
-  await expect(caseEco(page)).not.toContainText('€');
-  await capturer(page, info, 'B7-3-case-vide');
-});
-
-test('B7-4 cas d’erreur : la lecture échoue, la case dit « Économies illisibles pour l’instant. » avec « Réessayer » ; le reste du Dirigeant est intact ; la relecture remplit la case sur place', async ({ page }, info) => {
-  await poserBase(page, { negociations: 'panne' });
-  await ouvrirDirigeant(page);
-  await expect(caseEco(page).locator('[data-role="economies-erreur"]')).toContainText('Économies illisibles pour l’instant.');
-  await expect(page.locator('[data-role="chiffre"]').first()).toBeVisible();
-  await capturer(page, info, 'B7-4-case-erreur');
-  await page.evaluate(() => { window.__mode.negociations = null; });
-  await caseEco(page).locator('[data-action="reessayer-economies"]').click();
-  await expect(caseEco(page).locator('[data-role="economies-dernier"]')).toContainText(/≈\s*1\s*700\s*€\/an/);
-});
-
-test('B7-5 la case se lit toute seule : le reste du Dirigeant s’affiche sans l’attendre (« … » pendant la lecture), puis le chiffre arrive sur place', async ({ page }, info) => {
-  await poserBase(page, { retenir: true });
-  await ouvrirDirigeant(page);
-  await expect(caseEco(page).locator('[data-role="economies-lecture"]')).toHaveText('…');
-  await expect(page.locator('[data-role="chiffre"]').first()).toBeVisible();
-  await capturer(page, info, 'B7-5-lecture-en-cours');
-  await page.evaluate(() => window.__liberer());
-  await expect(caseEco(page).locator('[data-role="economies-dernier"]')).toContainText(/≈\s*1\s*700\s*€\/an/);
-  await expect(caseEco(page).locator('[data-role="economies-lecture"]')).toHaveCount(0);
+  await connecter(page, undefined, { route: 'tableauachats/tableau' });
+  await expect(page.getByRole('heading', { name: 'Tableau de bord des achats', level: 1, exact: true })).toBeVisible();
+  await expect(page.locator('[data-role="tdb-case"]')).toHaveCount(5);
+  await expect(page.locator('[data-role="economies-obtenues"], [data-role="detail-fournisseur"], .ta-onglets')).toHaveCount(0);
 });

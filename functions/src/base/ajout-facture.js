@@ -14,16 +14,17 @@ import { nomSecretLecture } from './lecture-courrier.js';
 import { limiteValide } from './lecture-limite.js';
 import { assurerCasesFacture } from './cases-arrivee.js';
 import { REFUS_SAISIE_MAIN, dateExiste } from './achats-base.js';
+import { TAILLE_MAX_PDF, tropGros, messagePdfTropGros } from '../../partage/pieces-refusees.js';
 
 export const ACTION_AJOUTER_FACTURE = 'achats_ajouter_facture';
 /** 121 (A1a) : « + Facture » avec les valeurs saisies À LA MAIN et le PDF joint : le fichier est rangé comme un ajout, puis la saisie s'enregistre dans la MÊME transaction. */
 export const ACTION_AJOUTER_FACTURE_MAIN = 'achats_ajouter_facture_main';
 export const ORIGINE_AJOUT_DIRECT = '00000000-0000-0000-0000-000000000000';
-/** Les mêmes bornes que « + Facture » à l'écran. */
-export const TAILLE_MAX_PDF = 10 * 1024 * 1024;
+/** Les mêmes bornes que « + Facture » à l'écran (la limite, le filtre et la phrase : partage/pieces-refusees.js, T58). */
+export { TAILLE_MAX_PDF };
 export const TAILLE_MIN_PDF = 100;
 export const MESSAGES_AJOUT = Object.freeze({
-  trop_gros: 'Ce PDF est trop gros (maximum 10 Mo). Réduis-le ou scanne-le en moins haute qualité.',
+  trop_gros: messagePdfTropGros(),
   pas_un_pdf: 'Ce fichier n’est pas un vrai PDF. Choisis un autre fichier.',
   pdf_vide: 'Ce PDF est vide ou abîmé. Choisis un autre fichier.',
   trop_d_ajouts: 'Trop de factures ajoutées d’un coup (au plus 60 par heure par personne et 200 par jour pour l’entreprise). Rien n’a été créé : réessaie plus tard.',
@@ -58,7 +59,7 @@ function referenceDEmpreinte(h) {
 /** Les contrôles du fichier (les mêmes qu'à l'écran), refaits par le serveur. */
 export function verifierPdf(octets) {
   if (!Buffer.isBuffer(octets) || octets.length === 0) throw refus(400, 'pdf_vide');
-  if (octets.length > TAILLE_MAX_PDF) throw refus(413, 'trop_gros');
+  if (tropGros(octets.length)) throw refus(413, 'trop_gros', messagePdfTropGros(octets.length));
   if (octets.length < TAILLE_MIN_PDF) throw refus(422, 'pdf_vide');
   if (octets.subarray(0, 5).toString('latin1') !== '%PDF-') throw refus(422, 'pas_un_pdf');
   if (!octets.subarray(Math.max(0, octets.length - 2048)).toString('latin1').includes('%%EOF')) throw refus(422, 'pdf_vide');
@@ -209,7 +210,8 @@ export function creerServiceAjout({ lireConfiguration, ouvrirConnexion, stockage
         saisie = { fournisseurId: d.fournisseur_id.toLowerCase(), montantTtc: d.montant_ttc, dateFacture: d.date_facture, montantHt: d.montant_ht ?? null };
       }
       if (d.contenu === undefined) {   // la question, sans le contenu : { action, taille, empreinte }
-        if (cles.some((k) => !['action', 'taille', 'empreinte'].includes(k)) || !Number.isInteger(d.taille) || d.taille < 1 || d.taille > TAILLE_MAX_PDF || !/^[0-9a-f]{64}$/.test(d.empreinte ?? '')) throw invalide();
+        if (cles.some((k) => !['action', 'taille', 'empreinte'].includes(k)) || !Number.isInteger(d.taille) || d.taille < 1 || !/^[0-9a-f]{64}$/.test(d.empreinte ?? '')) throw invalide();
+        if (tropGros(d.taille)) throw refus(413, 'trop_gros', messagePdfTropGros(d.taille));   // T58 : la vraie raison, pas « Demande invalide »
         r = await interroger({ appelant: qui2, taille: d.taille, empreinte: d.empreinte });
         if (r.etat === 'notre_code') { noter('ok', 'question'); return { ok: true, moteur: 'notre_code' }; }
       } else {

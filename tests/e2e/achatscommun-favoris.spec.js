@@ -170,14 +170,14 @@ test('FV7 base sans la mise à jour : le message le dit et l’étoile revient c
   await capturer(page, 'FV7-sans-la-mise-a-jour');
 });
 
-test('FV8 tableau de bord des achats : le filtre « Chantier » montre les favoris en haut', async ({ page }) => {
+test('FV8 « Prix et hausses » (l’ancien onglet du tableau de bord des achats, 23/12/2026 : l’onglet « Liste des factures » est supprimé) : le filtre « Chantier » montre les favoris en haut', async ({ page }) => {
   const jeu = jeuTableauAchats(jour);
   const chantiers = jeu.v_td_chantiers;
   const dernier = [...chantiers].sort((x, y) => x.chantier.localeCompare(y.chantier, 'fr')).at(-1);
   await poserFavoris(page, [chantier(dernier.chantier_id)]);
   await poserTables(page, jeu);
-  await connecter(page, undefined, { route: 'tableauachats/tableau' });
-  await page.locator('.ta-onglets [data-onglet="liste"]').click();
+  await connecter(page, undefined, { route: 'tableauachats/tableau/prix' });
+  await expect(page.locator('.ta-grille[data-onglet="prix"]')).toBeVisible();
   await page.locator('.ta-fb-item[data-filtre="chantier"] .ta-fb-bouton').first().click();
   const lignes = page.locator('.ta-fb-menu label');
   await expect(page.locator('.ta-fb-menu [data-role="marque-favori"]')).toHaveCount(1);
