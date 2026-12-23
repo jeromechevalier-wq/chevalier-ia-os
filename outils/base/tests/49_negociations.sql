@@ -368,7 +368,7 @@ reset role;
 -- Gravier : la décision date d'il y a 17 jours (heure de la base imposée par la garde : reculée ici par l'administrateur du test, garde coupée le temps
 -- d'une ligne).
 alter table public.decisions_hausses disable trigger ab_decisions_hausses_garde;
-update public.decisions_hausses set decide_le = now() - interval '17 days'
+update public.decisions_hausses set decide_le = ((now() at time zone 'Europe/Paris') - interval '17 days') at time zone 'Europe/Paris'
  where article_fournisseur_id = (select id from p49 where nom = 'espace-a/REF-GRA') and archive_le is null;
 alter table public.decisions_hausses enable trigger ab_decisions_hausses_garde;
 set role porte;
