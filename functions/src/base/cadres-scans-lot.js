@@ -43,7 +43,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 export const SQL_A_ENCADRER = 'select f.id::text as id from public.factures f where f.fichier_path is not null and f.statut::text <> \'refusee\' and f.archivee_le is null and exists (select 1 from public.lignes_facture_detail d '
   + 'where d.facture_id = f.id and not d.ajoutee_a_la_main and d.valeur_lue_montant_ht <> 0 and (d.valeur_lue_designation is null or d.valeur_lue_designation !~* $1::text) '
   + 'and not exists (select 1 from public.factures_reperes r where r.ligne_id = d.id and r.nature = \'ligne\' and r.archive_le is null)) order by md5(f.id::text), f.id';
-/** La dépense de l'espace ($1 = le prix d'un appel au coût inconnu). Le rôle de lecture ne lit que `workflow` et `cout_eur` (089). */
+/** La dépense de l'espace DEPUIS LE DÉBUT, pour la commande du Mac (`--plafond-eur`) ; la réception, elle, compte par mois (SQL_DEPENSE_DU_MOIS, cadres-scans-reception.js) ($1 = le prix d'un appel au coût inconnu). Le rôle de lecture ne lit que `workflow` et `cout_eur` (089). */
 export const SQL_DEPENSE_CADRES = 'select coalesce(sum(coalesce(cout_eur, $1::numeric)), 0)::float8 as total from public.couts_ia where workflow = \'reperes-factures\'';
 
 const RE_ECO = new RegExp(MOTIF_ECO, 'i');
@@ -69,7 +69,7 @@ export function aAjouter(proposes, actifs, lignes, connues) {
   return sortie;
 }
 /** La voie routine (la porte) : elle lit le réglage de lecture de l'espace, que le rôle de lecture des factures n'a pas le droit de lire. */
-const ROUTINE = Object.freeze({ voie: 'routine', utilisateur: 'robot:routine' });
+export const ROUTINE = Object.freeze({ voie: 'routine', utilisateur: 'robot:routine' });
 /** Les cadres peuvent-ils être posés dans cet espace ? Rend null, ou la phrase qui dit pourquoi non. Lecture seule. */
 export async function raisonPasPret({ acces, config }) {
   const moteur = await acces.dansTransaction(config, ROUTINE, true, async (cx) => (await cx.interroger(SQL_MOTEUR)).rows[0]?.moteur);
