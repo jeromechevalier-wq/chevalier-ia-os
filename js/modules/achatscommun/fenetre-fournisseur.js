@@ -106,7 +106,7 @@ export function fenetreNouveauFournisseur({ gestes, ouvrirExistant = null, sansS
       fermer = f;
       bouton = boutons[1];
       bouton.dataset.action = 'creer-fournisseur';
-      requestAnimationFrame(() => numero.focus());
+      // Le curseur : `dialogue` le pose lui-même sur le premier champ (le SIREN), sauf si la personne est déjà dans un champ. Ne pas le reposer ici : le nom tapé partirait dans la case SIREN.
     },
   });
   return promesse.then((v) => (v === 'ok' ? resultat : null));
