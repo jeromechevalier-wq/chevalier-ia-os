@@ -17,6 +17,8 @@ import { TAILLE_MAX_PDF, messagePdfTropGros } from '../../partage/pieces-refusee
 export const DUREE_DEPOT_MS = 10 * 60_000;
 /** Plafond d'un envoi par lien : la fonction a 1 GiB de mémoire et le corps d'une requête est borné par la plateforme (valeur prudente, mesure réelle à faire). */
 export const TAILLE_DEPOT_MAX_OCTETS = 10 * 1024 * 1024;
+/** La phrase commune (T58), passée d'ici à l'outil MCP : le dossier mcp/ n'importe rien de partage/. */
+export const MESSAGE_PDF_TROP_GROS = messagePdfTropGros();
 const MOTIF_CHEMIN = /^\/depot\/([A-Za-z0-9_-]{43})\/?$/;
 
 const idDe = (jeton) => `depot_${createHash('sha256').update(jeton).digest('hex').slice(0, 40)}`;
@@ -121,7 +123,7 @@ const PAGE_ACHAT = PAGE
   .replace('<p>Le fichier sera rangé dans l\'onglet « Documents » de la fiche. Ce lien ne sert qu\'une fois et expire au bout de quelques minutes.</p>',
     '<p>Le PDF sera ajouté aux factures à valider. PDF seulement, 10 Mo au plus. Ce lien ne sert qu\'une fois et expire au bout de quelques minutes.</p>')
   // T58 : dit AVANT l'envoi (au-delà d'environ 32 Mo, la plateforme refuserait sans notre phrase), en gris : une limite n'est jamais en rouge.
-  .replace('/*taille*/', () => `if (fichier.size > ${TAILLE_MAX_PDF}) { dire(${JSON.stringify(messagePdfTropGros())}); return; }`)
+  .replace('/*taille*/', () => `if (fichier.size > ${TAILLE_MAX_PDF}) { dire(${JSON.stringify(MESSAGE_PDF_TROP_GROS)}); return; }`)
   .replace('<input type="file" id="f" aria-label="Choisir le fichier">', '<input type="file" id="f" accept="application/pdf,.pdf" aria-label="Choisir la facture en PDF">')
   .replace("'C\\u2019est envoy\\u00e9 : ' + r.j.nom + '. Tu peux fermer cette page.'", "(r.j.message || 'Facture ajout\\u00e9e.') + ' Tu peux fermer cette page.'");
 
