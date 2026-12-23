@@ -34,3 +34,14 @@ describe('D pile et ancienne page retirées (23/12/2026)', () => {
     expect(/__pileFactures|__facturesAncienne|PILE_FACTURES_ACTIVE|VUES_APPLI_FACTURES_BRANCHEES|LISTE_FACTURES_A_VUES|rendreKanban|valider-a-la-suite/.test(tout)).toBe(false);
   });
 });
+
+// Repris de achatsfactures-outils-reperes-logique.test.js (parti avec les deux cartes de Réglages, 23/12/2026) : ce qui reste vrai dans l'appli.
+describe('Réglages des Achats sans les cartes « Lecture des factures » et « Outils »', () => {
+  const lire = (f) => readFileSync(new URL(`../js/${f}`, import.meta.url), 'utf8');
+  test('12d.27 les deux cartes ne sont plus branchées, la carte des noms de l’entreprise reste, la lecture d’état du serveur reste permise', () => {
+    const ecrans = lire('modules/achatsfactures/ecrans.js');
+    expect(/reglage-outils-reperes|reglagesOutilsReperes|reglage-lecture|reglagesLectureFactures/.test(ecrans)).toBe(false);
+    expect(/reglagesAliasClient\(page, ctx\);/.test(ecrans)).toBe(true);
+    expect(/nom === 'achats_reperes_lot_etat'/.test(lire('os/supabase.js'))).toBe(true);
+  });
+});
