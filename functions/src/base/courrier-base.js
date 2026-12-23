@@ -22,11 +22,12 @@ import { creerAccesBase, rangerFichierCourrier, typeRangeable, UTILISATEUR_ROBOT
 import { ErreurPorte } from './porte-requetes.js';
 import { moduleDeclare } from '../../partage/registre.js';
 import { choisirProposition, cleVerrouRegles } from './courrier-regles.js';
+import { TAILLE_MAX_PDF, tropGros } from '../../partage/pieces-refusees.js';
 
 /** Bornes des textes venus de l'e-mail (spec §2.4) : chacune est aussi un `check` de la table. */
 export const BORNES = Object.freeze({ objet: 500, expediteur_brut: 320, adresse_reception: 320, expediteur_nom: 200, nom_fichier: 255, destinataire: 300, corps: 2000 });
 export const PIECES_MAX = 10;
-export const TAILLE_PIECE_MAX = 10 * 1024 * 1024;
+export const TAILLE_PIECE_MAX = TAILLE_MAX_PDF;   // la limite commune à toutes les portes (T58) ; la phrase montrée est au même endroit
 export const TAILLE_EMAIL_MAX = 20 * 1024 * 1024;
 export const LIGNES_PIECES_MAX = 500;   // jamais plus de 500 lignes de pièces pour un e-mail ; le reste est compté (`pieces_non_notees`), pas écrit
 export const MESSAGE_BOITE_INCONNUE = 'Boîte inconnue.';
@@ -101,7 +102,7 @@ export async function rangerPieces({ stockage, bucket }, codeBoite, cle, pieces)
     const base = { rang, nom_fichier: texteSimple(p?.nom, BORNES.nom_fichier), taille_octets: tailleReelle(p) };
     if (rang > PIECES_MAX) { lignes.push({ ...base, type_mime: null, fichier_path: null, raison_non_gardee: 'au_dela_de_10_pieces' }); continue; }
     const taille = base.taille_octets ?? 0;
-    if (taille > TAILLE_PIECE_MAX) { lignes.push({ ...base, type_mime: texteSimple(p?.type, 127), fichier_path: null, raison_non_gardee: 'trop_lourde' }); continue; }
+    if (tropGros(taille)) { lignes.push({ ...base, type_mime: texteSimple(p?.type, 127), fichier_path: null, raison_non_gardee: 'trop_lourde' }); continue; }
     const type = typeRangeable('courrier', p?.type, p?.contenu);
     if (!type || !Buffer.isBuffer(p?.contenu) || p.contenu.length === 0) {
       lignes.push({ ...base, type_mime: texteSimple(p?.type, 127), fichier_path: null, raison_non_gardee: 'type_refuse' });

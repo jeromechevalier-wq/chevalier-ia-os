@@ -20,6 +20,10 @@ console.log('functions/partage/logique.js mis à jour (copie exacte de js/module
 // les autres copies l'importaient par `../crm/recherche-texte.js`, réécrit en `./recherche-texte.js` (fonction `copieRecherche`).
 if (/^import /m.test(readFileSync(join(racine, 'js', 'modules', 'crm', 'recherche-texte.js'), 'utf8'))) throw new Error('js/modules/crm/recherche-texte.js : ce fichier doit rester sans import (il est copié tel quel au serveur)');
 copyFileSync(join(racine, 'js', 'modules', 'crm', 'recherche-texte.js'), join(destination, 'recherche-texte.js'));
+// T58 (23/12/2026) : la limite de 10 Mo d'un PDF de facture, son filtre et sa phrase, communs à toutes les portes (fichier pur sans import) ; copié aussi vers la plateforme clients (coeur/depot-lien.js l'importe).
+const piecesRefusees = readFileSync(join(racine, 'js', 'modules', 'achatscommun', 'pieces-refusees.js'), 'utf8');
+if (/^import /m.test(piecesRefusees)) throw new Error('js/modules/achatscommun/pieces-refusees.js : ce fichier doit rester sans import (il est copié tel quel au serveur)');
+writeFileSync(join(destination, 'pieces-refusees.js'), piecesRefusees);
 const copieRecherche = (texte) => texte.replaceAll("from '../crm/recherche-texte.js'", "from './recherche-texte.js'");
 console.log('functions/partage/recherche-texte.js mis à jour (copie exacte de js/modules/crm/recherche-texte.js)');
 // Version de l'appli (28/11/2026, Console phase 2) : le tampon horaire (functions/src/coeur/tampon-version.js) lit CETTE copie de version.json, chez Jérôme et dans l'immeuble.
@@ -162,8 +166,8 @@ const COPIES_ACHATS = [['logique.js', 'achats-logique.js'], ['controles.js', 'ac
   ['contact-lu.js', 'achats-contact-lu.js']];
 for (const [source, copie] of COPIES_ACHATS) {
   const texte = readFileSync(join(dossierAchats, source), 'utf8');
-  if (/^import .*from '(?!\.\/(logique|controles|affectation-mots|agences)\.js'|\.\.\/crm\/recherche-texte\.js')/m.test(texte)) throw new Error(`js/modules/achatsfactures/${source} : import inattendu (seuls logique.js et controles.js du module sont copiés)`);
-  writeFileSync(join(destination, copie), copieRecherche(texte).replaceAll("from './logique.js'", "from './achats-logique.js'").replaceAll("from './controles.js'", "from './achats-controles.js'").replaceAll("from './affectation-mots.js'", "from './achats-affectation-mots.js'").replaceAll("from './agences.js'", "from './achats-agences.js'"));
+  if (/^import .*from '(?!\.\/(logique|controles|affectation-mots|agences)\.js'|\.\.\/crm\/recherche-texte\.js'|\.\.\/achatscommun\/pieces-refusees\.js')/m.test(texte)) throw new Error(`js/modules/achatsfactures/${source} : import inattendu (seuls logique.js et controles.js du module sont copiés)`);
+  writeFileSync(join(destination, copie), copieRecherche(texte).replaceAll("from '../achatscommun/pieces-refusees.js'", "from './pieces-refusees.js'").replaceAll("from './logique.js'", "from './achats-logique.js'").replaceAll("from './controles.js'", "from './achats-controles.js'").replaceAll("from './affectation-mots.js'", "from './achats-affectation-mots.js'").replaceAll("from './agences.js'", "from './achats-agences.js'"));
 }
 console.log('functions/partage/achats-logique.js, achats-controles.js, achats-decision.js, achats-agences.js, achats-pastilles.js, achats-upload.js, achats-affectation-mots.js, achats-etat-ia.js, achats-historique-facture.js et achats-contact-lu.js mis à jour (copies de js/modules/achatsfactures/, imports réécrits)');
 
@@ -273,7 +277,7 @@ mkdirSync(join(destinationServeur, 'src', 'devis'), { recursive: true });
 for (const f of ['pdf-service.js', 'pdf-declencheur.js', 'chromium.js', 'stockage.js']) copyFileSync(join(racine, 'functions', 'src', 'devis', f), join(destinationServeur, 'src', 'devis', f));
 copyFileSync(join(racine, 'functions', 'src', 'version.js'), join(destinationServeur, 'src', 'version.js'));
 copyFileSync(join(racine, 'functions', 'package.json'), join(destinationServeur, 'package.json')); // version.js lit la version du serveur ici
-for (const f of ['logique.js', 'projets.js', 'recherche-texte.js', 'devis.js', 'devis-articles.js', 'devis-ouvrages.js', 'devis-familles.js', 'devis-brouillon.js', 'devis-editeur.js', 'devis-email.js', 'devis-document.js', 'devis-numeros.js', 'devis-vocabulaire.js', 'registre.js', 'marque.js', 'chemins.js', 'membres.js', 'maison-modules.js', 'fichiers-regles.js', 'rs-logique.js', 'rs-idees.js', 'rs-inspirations.js', 'rs-pistes.js', 'rdv.js', 'village-jeu-regles.js', 'connexion-moyens.js', 'version.json', 'propositions.js']) {
+for (const f of ['logique.js', 'projets.js', 'recherche-texte.js', 'pieces-refusees.js', 'devis.js', 'devis-articles.js', 'devis-ouvrages.js', 'devis-familles.js', 'devis-brouillon.js', 'devis-editeur.js', 'devis-email.js', 'devis-document.js', 'devis-numeros.js', 'devis-vocabulaire.js', 'registre.js', 'marque.js', 'chemins.js', 'membres.js', 'maison-modules.js', 'fichiers-regles.js', 'rs-logique.js', 'rs-idees.js', 'rs-inspirations.js', 'rs-pistes.js', 'rdv.js', 'village-jeu-regles.js', 'connexion-moyens.js', 'version.json', 'propositions.js']) {
   mkdirSync(join(destinationServeur, 'partage'), { recursive: true });
   copyFileSync(join(destination, f), join(destinationServeur, 'partage', f));
 }

@@ -246,6 +246,7 @@ export const PRECHARGEMENT = {
     'js/modules/achatscommun/pdf-lecteur.js',
     'js/modules/achatscommun/periode-base.js',
     'js/modules/achatscommun/periode.js',
+    'js/modules/achatscommun/pieces-refusees.js',
     'js/modules/achatscommun/preferences-listes-ecran.js',
     'js/modules/achatscommun/preferences-listes.js',
     'js/modules/achatscommun/qui-quand.js',
@@ -510,6 +511,7 @@ export const PRECHARGEMENT = {
   ] },
   courrier: { modules: [
     'js/modules/achatscommun/courriel-commun.js',
+    'js/modules/achatscommun/pieces-refusees.js',
     'js/modules/courrier/compteur-menu.js',
     'js/modules/courrier/donnees.js',
     'js/modules/courrier/etat.js',

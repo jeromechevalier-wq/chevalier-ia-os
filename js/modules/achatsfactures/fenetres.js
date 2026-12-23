@@ -8,7 +8,7 @@ import { EXPLICATIONS, ACTIFS, EN_TETE } from './explications.js';
 import { MOTIF_MIN, MOTIF_MAX, motifValide } from './decision.js';
 import { verifierChampsAgence } from './agences.js';
 import { verifierChantierCreation } from './logique-appli.js';
-import { verifierFichierPdf, envoyerFacture, suivreSelection, TAILLE_MAX_OCTETS, tailleLisibleMo } from './upload.js';
+import { verifierFichierPdf, envoyerFacture, suivreSelection, TAILLE_MAX_OCTETS, tailleLisibleMo, tropGros } from './upload.js';
 
 // A53 (29/11/2026) : `fenetreAction` (et son message par défaut) est DÉPLACÉE dans achatscommun/fenetre-action.js (la fiche fournisseur commune s'en sert) ; redonnée ici à l'identique.
 export { fenetreAction, MESSAGE_PAR_DEFAUT };
@@ -166,7 +166,9 @@ export function fenetreAjout({ actions, lireFiche = null, allume = false }) {
       nom.textContent = `${f.name} · ${tailleLisibleMo(f.size)}`;
       const m = await verifierFichierPdf(f);
       if (!selection.estCourant(n)) return;
-      probleme.textContent = m ?? ''; probleme.hidden = !m;
+      const limite = !!m && tropGros(f.size); // T58 : une limite se dit en gris avec le « i », jamais en rouge
+      probleme.className = limite ? 'aide' : 'erreur';
+      probleme.replaceChildren(...(limite ? [icone('info', { taille: 14 }), ' '] : []), m ?? ''); probleme.hidden = !m;
       fichier = m ? null : f; majBoutonRef();
     } });
   return fenetreAction({
