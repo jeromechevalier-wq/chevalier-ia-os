@@ -102,7 +102,7 @@ describe('Lecture en arrière-plan : délais, réponse coupée, appel coupé', (
   const fichier = () => ({ nom: 'facture.pdf', octets: new Uint8Array(pdf({ texte: 'Facture FA-2026-0042 Fournisseur Exemple SARL Total TTC 120,00 EUR' })) });
 
   test('la routine tient dans les 540 s de la fonction, et un essai en cours n\'est pas redoublé', () => {
-    const pire = DELAIS_IA_ROUTINE.controle + 20_000 + Math.max(DELAIS_IA_ROUTINE.principal + DELAIS_IA_ROUTINE.secours, DELAIS_IA_ROUTINE.seul);
+    const pire = DELAIS_IA_ROUTINE.controle + 20_000 + Math.max(DELAIS_IA_ROUTINE.principal + DELAIS_IA_ROUTINE.secours, DELAIS_IA_ROUTINE.seul) + DELAIS_IA_ROUTINE.numero;
     assert.ok(BUDGET_ROUTINE_MS + pire < 540_000);
     assert.ok(DELAI_ESSAI_MINUTES * 60_000 > pire);
   });

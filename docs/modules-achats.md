@@ -855,3 +855,17 @@ Deux commandes du Mac, dans cet ordre (une ligne qui porte un cadre n'est plus r
 - **Le même BL sur deux factures** : le lien est permis, avec une alerte orange sur les deux factures. Aucune alerte si l'autre facture est rejetée, archivée ou de test, ou si l'une des deux est un avoir.
 - **Où** : vues `v_bons_facture`, `v_bl_rapprochement` (les deux listes) et `v_bl_facture` (cités, reçus, à valider, %) ; cinq actions de `functions/src/base/achats-base.js` ; jamais n8n, jamais un robot.
 - **Absent chez les clients** (pas de base SQL). **Sans la migration** : les portes répondent « pas encore installé ».
+
+## Lecture : ce que le papier montre à côté du tableau (23/12/2026)
+
+Pour tous les fournisseurs, sans appel de plus sauf pour un numéro suspect. Code : `functions/src/base/lecture-factures/completer-papier.js`. Principe : le code ne change une ligne que si les lignes font alors le total HT imprimé, au centime ; sinon rien, et l'écran le dit.
+
+- **Déjà facturé** (facture de situation) : une ligne en moins, avec son libellé. **Taxe ou éco-contribution de bas de page** : une ligne de plus (`extraction.lignes_a_cote`).
+- **« dont écotaxe »** : déjà dans le prix, la ligne est retirée (`taxes_comprises`).
+- **Hors du total HT** (débours, taxe après la TVA) : « Totaux » et « Lignes » sont verts quand la différence est exactement ce montant imprimé (`hors_total_ht`). Vaut aussi pour les factures déjà rangées dont la ligne existe. Limite : l'état SQL `lignes_etat` reste « somme_ecart ».
+- **Montant de ligne mal lu** : refait par quantité × prix (`montants_recalcules` garde la valeur lue) ; si rien n'est prouvé, le contrôle nomme les lignes en cause.
+- **Numéro** : `numero_client` est lu à part. À l'arrivée seulement, un numéro égal à celui du client, ou déjà porté par une autre facture du même fournisseur (autre date ou autre montant), est relu par un appel court (`numero_secours`). L'ancien reste dans `numero_ecarte`.
+- **Pas une facture** : devis, proforma, commande ou bon d'après le titre imprimé (`titre_non_facture`) : l'unique contrôle gris « Document », jamais un rejet d'office.
+- **Chantier en tête** : un seul nom, derrière un libellé qui le dit, rangé dans `adresse_travaux` ; rien s'il y a un doute ou plusieurs noms. C'est un indice, jamais un chantier choisi.
+
+Tests : `tests/lecture-factures-papier.test.js` (PA-1 à PA-11), et `outils/base/tester-lecture.mjs` pour la requête du numéro.

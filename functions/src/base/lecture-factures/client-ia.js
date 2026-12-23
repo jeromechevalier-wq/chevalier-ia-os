@@ -77,10 +77,12 @@ export function creerClientIA({ cle, fetchImpl = globalThis.fetch, url = URL_OPE
   return api;
 }
 
-/** Extrait l'objet JSON d'une réponse (tolère des balises ``` autour). Rend null si illisible. */
+/** Extrait l'objet JSON d'une réponse (tolère des balises ``` autour et, 23/12/2026, une virgule de trop avant « ] » ou « } », hors des textes). Rend null si illisible. */
 export function jsonDeReponse(texte) {
   const t = String(texte ?? '').replace(/```(?:json)?/gi, '').trim();
   const a = t.indexOf('{'); const b = t.lastIndexOf('}');
   if (a < 0 || b < a) return null;
-  try { return JSON.parse(t.slice(a, b + 1)); } catch { return null; }
+  const brut = t.slice(a, b + 1);
+  try { return JSON.parse(brut); } catch { /* une virgule de trop : second essai */ }
+  try { return JSON.parse(brut.replace(/("(?:[^"\\]|\\.)*")|,(?=\s*[\]}])/g, (_, texteEntier) => texteEntier ?? '')); } catch { return null; }
 }
