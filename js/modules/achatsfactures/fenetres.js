@@ -48,7 +48,7 @@ export function fenetreMotif({ titre, consigne, libelle, style = 'principal', te
 // ------------------------------------------------------------------ créer l'agence
 const CHAMPS_AGENCE = [
   ['nom_fournisseur', 'Nom de l’entreprise', 'text'], ['siret', 'SIRET de l’agence (14 chiffres)', 'text'], ['siren', 'SIREN de l’entreprise (9 chiffres)', 'text'],
-  ['nom_agence', 'Nom de l’agence', 'text'], ['ville', 'Ville', 'text'],
+  ['nom_agence', 'Nom de l’agence', 'text'], ['code_postal', 'Code postal (5 chiffres, facultatif)', 'text'], ['ville', 'Ville', 'text'],
 ];
 
 /** Créer l'agence du fournisseur (champs pré-remplis avec ce que la lecture a vu). `executer(champs)` renvoie la réponse du serveur (l'agence créée). */

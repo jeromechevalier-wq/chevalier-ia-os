@@ -64,7 +64,7 @@ export function adresseLueDeLAgence(id, factures) {
   return avec[0] ? avec[0].extraction.fournisseur.adresse.trim().replace(/\s*\n\s*/g, ', ') : null;
 }
 
-export function fournisseursDuVolet({ fournisseurs = [], agences = [], agencesLues = true, factures = null, emailsLus = false, essais = null, nomsCourts = null, vends = null }) {
+export function fournisseursDuVolet({ fournisseurs = [], agences = [], agencesLues = true, codesPostauxLus = false, factures = null, emailsLus = false, essais = null, nomsCourts = null, vends = null }) {
   return fournisseurs.map((fo) => {
     // A46 (29/11/2026) : une adresse appartient à une agence. `adresseLue` : l'adresse du fournisseur lue sur la facture la plus récente reliée à CETTE agence
     // (seules les factures dont l'analyse est lue la portent, c'est-à-dire celles à valider) ; null s'il n'y en a pas (la fiche n'écrit alors rien).
@@ -76,6 +76,7 @@ export function fournisseursDuVolet({ fournisseurs = [], agences = [], agencesLu
     return {
       id: fo.id, nom: fo.nom?.trim() || 'Fournisseur sans nom', siren: fo.siren ?? null, statut: fo.statut ?? null,
       agences: mesAgences,
+      codesPostauxLus: codesPostauxLus === true, // 149 : faux = colonne absente ou illisible (la fenêtre d'agence dit « – ⓘ » au lieu d'une case vide)
       agencesLues: agencesLues !== false, // faux seulement quand la lecture des agences a échoué (un appelant qui ne dit rien garde le comportement d'avant)
       ibans: liste,
       montre,
@@ -131,8 +132,10 @@ export function champsFournisseurModifies(origine, saisie) {
   }
   return r;
 }
-/** Contrôle de forme d'une agence (fenêtre « Modifier l'agence » ou « + Agence ») : SIRET de 14 chiffres s'il est donné ; sans SIRET, le nom de l'agence est obligatoire. */
-export function verifierAgence({ nom_agence: nom, ville, siret }, { sirenFournisseur = null, siretSaisissable = true } = {}) {
+/** Le code postal d'une agence tel qu'il est rangé (149) : sans espace (« 04 000 » = « 04000 »). */
+const codePostalRange = (v) => String(v ?? '').replace(/\s/g, '');
+/** Contrôle de forme d'une agence (fenêtre « Modifier l'agence » ou « + Agence ») : SIRET de 14 chiffres s'il est donné ; sans SIRET, le nom de l'agence est obligatoire ; code postal facultatif, 5 chiffres. */
+export function verifierAgence({ nom_agence: nom, ville, siret, code_postal: cp }, { sirenFournisseur = null, siretSaisissable = true } = {}) {
   const n = nomRange(nom);
   const v = nomRange(ville);
   const s = siretSaisissable ? String(siret ?? '').replace(/\s/g, '') : '';
@@ -143,6 +146,7 @@ export function verifierAgence({ nom_agence: nom, ville, siret }, { sirenFournis
     if (s.slice(0, 9) !== sirenFournisseur) return 'Le SIRET doit commencer par le SIREN du fournisseur.';
   }
   if (!n && !s && siretSaisissable) return 'Sans SIRET, indique le nom de l’agence.';
+  if (codePostalRange(cp) && !/^\d{5}$/.test(codePostalRange(cp))) return 'Le code postal doit avoir 5 chiffres.';
   return null;
 }
 /** `champs` de `modifier_agence` : seulement ce qui a changé ; un texte vidé = null ; le SIRET n'est envoyé que s'il était vide et qu'il est rempli. */
@@ -153,6 +157,8 @@ export function champsAgenceModifies(origine, saisie) {
     const v = nomRange(saisie[k]);
     if (v !== nomRange(origine[k])) r[k] = v || null;
   }
+  // 149 : absent de la saisie (code postal non lu) = jamais envoyé ; vidé = null.
+  if (saisie.code_postal !== undefined && codePostalRange(saisie.code_postal) !== codePostalRange(origine.code_postal)) r.code_postal = codePostalRange(saisie.code_postal) || null;
   const siret = String(saisie.siret ?? '').replace(/\s/g, '');
   if (!String(origine.siret ?? '').trim() && siret) r.siret = siret;
   return r;

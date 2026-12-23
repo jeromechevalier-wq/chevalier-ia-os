@@ -481,4 +481,18 @@ test('2 extraction réduite : l’onglet d’un fournisseur sans fiche ouvre la 
   await sousOnglet(page, 'Fiche fournisseur').click();
   await page.locator('[data-action="creer-fiche"]').click();
   await expect(page.getByRole('dialog')).toBeVisible();
+  // CP-4 (23/12/2026) : la fenêtre de création a sa case « Code postal », facultative, contrôlée avant l'envoi, transmise par la même action `creer_agence`.
+  const f = page.getByRole('dialog'), envois = () => page.evaluate(() => window.__appels.map((x) => x.corps).filter((c) => c?.nom_fournisseur));
+  await f.locator('[data-champ="nom_agence"]').fill('Agence Nord');
+  await f.locator('[data-champ="ville"]').fill('Valmoran');
+  await expect(f.locator('[data-champ="code_postal"]')).toHaveValue('');
+  await f.locator('[data-champ="code_postal"]').fill('041');
+  await f.getByRole('button', { name: 'Créer l’agence' }).click();
+  await expect(f.locator('[data-erreur="fenetre"]')).toHaveText('Le code postal doit avoir 5 chiffres.');
+  expect(await envois()).toEqual([]);
+  await f.locator('[data-champ="code_postal"]').fill('04 100');
+  await capture(page, 'CP-4-creer-agence');
+  await f.getByRole('button', { name: 'Créer l’agence' }).click();
+  await expect(f).toHaveCount(0);
+  expect(await envois()).toEqual([expect.objectContaining({ nom_fournisseur: 'Ferronnerie du Verdon', nom_agence: 'Agence Nord', ville: 'Valmoran', code_postal: '04100' })]);
 });

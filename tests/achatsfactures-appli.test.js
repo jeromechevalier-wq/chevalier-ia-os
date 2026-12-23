@@ -297,6 +297,39 @@ describe('V6 V7 V8 V10 A18 : logique et lectures des fiches modifiables', async 
     assert.deepEqual(L.champsAgenceModifies({ ...a, siret: null }, { nom_agence: 'Agence Nord', ville: 'Valmoran', siret: '500 000 005 00016' }), { siret: '50000000500016' });
     assert.deepEqual(L.corpsAjoutAgence('fo1', { nom_agence: ' Agence  Sud ', ville: '', siret: '' }), { fournisseur_id: 'fo1', nom_agence: 'Agence Sud' });
   });
+  test('CP-1 code postal d’une agence : facultatif, 5 chiffres (espaces acceptés) ; envoyé seulement s’il change ; vidé = null ; non lu = jamais envoyé', () => {
+    const v = { nom_agence: 'Agence Nord', ville: 'Valmoran', siret: '' };
+    for (const cp of [undefined, '', '  ', '04000', '04 000']) assert.equal(L.verifierAgence({ ...v, code_postal: cp }), null, String(cp));
+    for (const cp of ['4000', '040000', '0400A']) assert.equal(L.verifierAgence({ ...v, code_postal: cp }), 'Le code postal doit avoir 5 chiffres.', cp);
+    const a = { id: 'ag1', siret: null, nom_agence: 'Agence Nord', ville: 'Valmoran', code_postal: '04000' };
+    assert.deepEqual(L.champsAgenceModifies(a, { ...v, code_postal: '04 000' }), {});
+    assert.deepEqual(L.champsAgenceModifies(a, { ...v, code_postal: '04100' }), { code_postal: '04100' });
+    assert.deepEqual(L.champsAgenceModifies(a, { ...v, code_postal: '' }), { code_postal: null });
+    assert.deepEqual(L.champsAgenceModifies(a, v), {});
+  });
+  test('CP-2 lecture à part : une base sans la colonne garde ses agences ; ajout avec code postal = ajouter_agence puis modifier_agence ; un échec du second geste est dit, pas levé', async () => {
+    const F = await import('../js/modules/achatscommun/fiche-fournisseur-donnees.js');
+    const appels = [];
+    let sansColonne = false, refus = false;
+    const client = { url: 'https://base.exemple.test', lire: async (table, { colonnes }) => {
+      if (colonnes.includes('code_postal')) { if (sansColonne) throw new Error('colonne inconnue'); return { lignes: [{ id: 'ag1', code_postal: '04000' }], tronque: false }; }
+      return { lignes: table === 'etablissements_fournisseur' ? [{ id: 'ag1', fournisseur_id: 'fo1', nom_agence: 'Agence Nord' }] : table === 'fournisseurs' ? [{ id: 'fo1', nom: 'Fictif' }] : [], tronque: false };
+    } };
+    const actions = { appelerActionMetier: async (action, corps) => { appels.push([action, corps]); if (refus && action === 'modifier_agence') throw new Error('refus'); return { ok: true, agence_id: 'ag2' }; } };
+    const d = F.creerDonneesFiche({ client, actions, chargerFactures: async () => ({ liste: [], complete: true }) });
+    let [fo] = fournisseursDuVolet(await d.lireFournisseurs());
+    assert.deepEqual([fo.codesPostauxLus, fo.agences[0].code_postal], [true, '04000']);
+    sansColonne = true;
+    [fo] = fournisseursDuVolet(await d.lireFournisseurs());
+    assert.deepEqual([fo.codesPostauxLus, fo.agencesLues, fo.agences.length], [false, true, 1]);
+    const saisie = { nom_agence: 'Agence Sud', ville: '', siret: '' };
+    assert.deepEqual(await d.ajouterAgence('fo1', { ...saisie, code_postal: '' }), { ok: true, agence_id: 'ag2' });
+    assert.deepEqual(appels.splice(0), [['ajouter_agence', { fournisseur_id: 'fo1', nom_agence: 'Agence Sud' }]], 'sans code postal : un seul geste, comme avant');
+    await d.ajouterAgence('fo1', { ...saisie, code_postal: '04 100' });
+    assert.deepEqual(appels.splice(0), [['ajouter_agence', { fournisseur_id: 'fo1', nom_agence: 'Agence Sud' }], ['modifier_agence', { id: 'ag2', champs: { code_postal: '04100' } }]]);
+    refus = true;
+    assert.equal((await d.ajouterAgence('fo1', { ...saisie, code_postal: '04100' })).codePostalNonEnregistre, true);
+  });
   test('C2.11 lireUnites : la fonction liste_unites de la base, sans argument (lecture seule)', async () => {
     const appels = [];
     const d = creerDonneesAppli({ client: { appeler: async (nom, args) => { appels.push([nom, args]); return ['u', 'planche']; } }, actions: {} });
