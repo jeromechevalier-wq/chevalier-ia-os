@@ -23,15 +23,39 @@ export function cleBaseTableau() {
   try { const c = clientBase(); return c.cleBase(); } catch { return null; }
 }
 
+/**
+ * « Plus de validation » allumé SEULEMENT : depuis quand et par qui chaque facture compte (v_factures_comptage, 145) et les factures avec un point acquitté en vigueur (142).
+ * Pose `comptage`, `avec_point_acquitte` et le mot d'état. Une lecture en échec ou coupée : la clé n'est pas posée (la case dit « – ⓘ », jamais 0).
+ */
+async function avecControles(base, factures) {
+  const { MOTS_SANS_VALIDATION } = await import('./mots-factures.js');
+  const lire = async (vue, colonnes) => {
+    try { const r = await base.lire(vue, { colonnes, tri: ['facture_id'] }); return r.tronque ? null : r.lignes; } catch (e) {
+      console.warn(`Tableau de bord : ${vue} illisible`, e?.codeServeur ?? e?.code ?? e?.message);
+      return null;
+    }
+  };
+  const [comptages, points] = await Promise.all([lire('v_factures_comptage', ['facture_id', 'comptee', 'comptee_le', 'comptee_par']), lire('v_factures_points_acquittes', ['facture_id'])]);
+  const parFacture = comptages && new Map(comptages.map((x) => [String(x.facture_id), x.comptee === true ? { le: x.comptee_le ?? null, par: x.comptee_par ?? null } : null]));
+  const acquittees = points && new Set(points.map((x) => String(x.facture_id)));
+  return factures.map((f) => ({ ...f, statut_fr: MOTS_SANS_VALIDATION.statuts[f.statut] ?? f.statut_fr,
+    ...(parFacture ? { comptage: parFacture.get(String(f.facture_id)) ?? null } : {}), ...(acquittees ? { avec_point_acquitte: acquittees.has(String(f.facture_id)) } : {}) }));
+}
+
+/** L'interrupteur de l'espace. Chargé à la demande : ce fichier-ci est lu dès le démarrage de l'appli (chiffre du menu). Ne lève jamais : tout échec = éteint, le tableau d'avant. */
+const interrupteurDe = async (base) => { try { return await (await import('../achatscommun/sans-validation.js')).lireInterrupteur(base); } catch (e) { console.warn('Tableau de bord : interrupteur illisible', e?.message); return { allume: false }; } };
+
 export async function lireDonnees() {
   await connexionPrete();
   const base = clientBase();
-  const [f, c, d] = await Promise.all([
+  const [f, c, d, interrupteur] = await Promise.all([
     base.lire(VUE_FACTURES, { colonnes: COLONNES_FACTURES, tri: [{ col: 'date_ref', asc: false }, 'facture_id'] }),
     base.lire(VUE_CHANTIERS, { colonnes: COLONNES_CHANTIERS, tri: ['chantier', 'chantier_id'] }),
     lireDestinations(base),
+    interrupteurDe(base), // ne lève jamais ; éteint : rien d'autre n'est lu
   ]);
-  return { factures: f.lignes.map(enFactureTableau), chantiers: c.lignes.map((x) => ({ ...x, budget_ht: nombre(x.budget_ht), accepte_ht: nombre(x.accepte_ht), en_attente_ht: nombre(x.en_attente_ht), reste_ht: nombre(x.reste_ht), pct_budget_consomme: nombre(x.pct_budget_consomme), budget_renseigne: x.budget_renseigne === true })),
+  const factures = f.lignes.map(enFactureTableau);
+  return { factures: interrupteur.allume ? await avecControles(base, factures) : factures, allume: interrupteur.allume, chantiers: c.lignes.map((x) => ({ ...x, budget_ht: nombre(x.budget_ht), accepte_ht: nombre(x.accepte_ht), en_attente_ht: nombre(x.en_attente_ht), reste_ht: nombre(x.reste_ht), pct_budget_consomme: nombre(x.pct_budget_consomme), budget_renseigne: x.budget_renseigne === true })),
     destinations: d.lignes, tronque: f.tronque || c.tronque || d.tronque, message: messages(f, c, d) };
 }
 

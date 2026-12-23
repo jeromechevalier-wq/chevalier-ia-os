@@ -126,6 +126,21 @@ export const valider_facture_achat = {
   },
 };
 
+// 145 (« plus de validation », PR B2) : le geste qui remplace valider_facture_achat quand l'interrupteur de l'espace est allumé. Tant que tous les espaces ne l'ont pas, les deux outils
+// existent : éteint, valider_facture_achat marche comme avant (motif compris) ; allumé, la porte le refuse (« validation_retiree »). Il sera retiré à l'allumage (critères M1 et M7).
+export const choisir_agence_facture_achat = {
+  nom: 'choisir_agence_facture_achat',
+  profils: [...PROFILS_ECRITURE_ACHATS],
+  stricte: true,
+  description: `Choisit l'agence du fournisseur d'une facture d'achat dont les contrôles sont passés (verts ou acquittés) : la facture compte alors dans les prix et les budgets. Tant qu'un point est à vérifier, l'outil refuse et liste les points : corrige la facture ou acquitte chaque point avec l'accord de la personne. agenceId : voir lister_agences_achat. La réponse contient aDire : répète-le à la personne. ${NON_ANNULABLE} ${PHRASE_ETAT_FINAL}`,
+  schema: {
+    factureId: uuid.describe('Identifiant de la facture.'),
+    agenceId: uuid.describe('Agence du fournisseur (voir lister_agences_achat).'),
+  },
+  executer: (contexte) => service(contexte).choisirAgenceFacture({ email: contexte.email, voie: voieDeLAssistant(contexte.acteur), factureId: contexte.args.factureId,
+    agenceId: contexte.args.agenceId, reserver: reserver(contexte) }),
+};
+
 export const refuser_facture_achat = {
   nom: 'refuser_facture_achat',
   profils: [...PROFILS_ECRITURE_ACHATS],
@@ -957,13 +972,14 @@ const REFAIRE_PORTEE = {
   fournisseurId: uuid.optional().describe('Toutes les factures de ce fournisseur (son identifiant).'),
   toutLEspace: z.literal(true).optional().describe('Toutes les factures de l\'espace.'),
   suite: z.string().max(60).optional().describe('Le curseur `suite` rendu par l\'appel précédent (page suivante de 25 factures).'),
+  lignesSeulement: z.literal(true).optional().describe('true : seulement les cadres des LIGNES du tableau ; numéro, date, totaux, bons et chantiers ne sont ni comptés ni touchés. Le même à l\'essai et au lancement. Refusé avec le niveau tout.'),
 };
 const REFAIRE_GRATUIT = 'Gratuit : par le code seul, aucune IA, aucun coût. Toute facture, quel que soit son état. 25 factures au plus par appel (relance avec suite) ; au-delà de quelques dizaines de factures, c\'est le script du propriétaire (outils/base/refaire-cadres-lot.mjs).';
 export const essayer_refaire_cadres_achat = {
   nom: 'essayer_refaire_cadres_achat',
   profils: [...PROFILS_LECTURE_ACHATS],
   stricte: true,
-  description: `L'ESSAI de « refaire les cadres jaunes » des factures : compare, sans rien écrire, les cadres posés aujourd'hui avec ceux que le code poserait. ${RESERVE_JEROME} ${REFAIRE_GRATUIT} Réponse : par facture (identifiant, état, mot) et en totaux : gagnes (cadres qui manquent), identiques, deplaces_meme_rangee, deplaces_autre_rangee, perdus, numero (le cadre du numéro de la facture), champs (les cadres de la date et des totaux, comptés à part : champs_gagnes en totaux ; champs_a_verifier : la raison de ceux qui manquent), suite et reste. Annonce ces nombres à la personne et demande-lui OUI avant lancer_refaire_cadres_achat. Lecture seule. ${CONSIGNE}`,
+  description: `L'ESSAI de « refaire les cadres jaunes » des factures : compare, sans rien écrire, les cadres posés aujourd'hui avec ceux que le code poserait. ${RESERVE_JEROME} ${REFAIRE_GRATUIT} Réponse : par facture (identifiant, état, mot) et en totaux : gagnes (cadres qui manquent), identiques, deplaces_meme_rangee, deplaces_autre_rangee, perdus, numero (le cadre du numéro de la facture ; s'il a été corrigé, c'est le numéro corrigé qui est cherché : numero_corrige), champs (les cadres de la date et des totaux, comptés à part : champs_gagnes en totaux ; champs_a_verifier : la raison de ceux qui manquent), suite et reste. Annonce ces nombres à la personne et demande-lui OUI avant lancer_refaire_cadres_achat. Lecture seule. ${CONSIGNE}`,
   schema: { ...REFAIRE_PORTEE },
   executer: (contexte) => service(contexte).essayerRefaireCadres({ ...(contexte.args ?? {}), email: contexte.email, voie: voieDeLAssistant(contexte.acteur), profil: contexte.profil }),
 };
@@ -1263,7 +1279,7 @@ export const choisir_nature_article_achat = {
 };
 
 export const OUTILS_ACHATS = [rechercher_achats, // H5 : la recherche commune à l'écran et à l'assistant
-  lister_factures_achat, lire_facture_achat, lister_chantiers_achat, lister_agences_achat, valider_facture_achat, refuser_facture_achat, rejeter_facture_achat, annuler_rejet_facture_achat, changer_agence_facture_achat, relier_facture_achat_chantier, creer_agence_achat,
+  lister_factures_achat, lire_facture_achat, lister_chantiers_achat, lister_agences_achat, valider_facture_achat, choisir_agence_facture_achat, refuser_facture_achat, rejeter_facture_achat, annuler_rejet_facture_achat, changer_agence_facture_achat, relier_facture_achat_chantier, creer_agence_achat,
   completer_siren_fournisseur_achat, // 159 (AG1b) : remplir le SIREN vide d'une fiche (jamais à la fin : des tests lisent les derniers outils)
   ajouter_facture_achat,
   ajouter_facture_achat_a_la_main, lister_meme_facture_possible_achat, refuser_meme_facture_achat, confirmer_meme_facture_achat, trancher_ecart_saisie_facture_achat, // 121 (A1a) + 128 (A1b) : une facture saisie à la main et le rapprochement avec le PDF reçu

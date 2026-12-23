@@ -148,6 +148,8 @@ describe('B6a refaire les cadres : le lot, le lanceur et l\'assistant (mécaniqu
     assert.equal(s.safeParse({ factureId: uuid(1), confirmation: 'oui' }).success, false);
     assert.equal(s.safeParse({ factureId: uuid(1), confirmation: 'OUI', niveau: 'deplacer', deplacesAnnonces: 1, perdusAnnonces: 0 }).success, true);
     assert.equal(z.strictObject(essayer_refaire_cadres_achat.schema).safeParse({ toutLEspace: false }).success, false);
+    for (const [v, ok] of [[true, true], [false, false], ["oui", false]]) assert.equal(z.strictObject(lancer_refaire_cadres_achat.schema).safeParse({ factureId: uuid(1), confirmation: "OUI", lignesSeulement: v }).success, ok);
+    assert.equal(z.strictObject(essayer_refaire_cadres_achat.schema).safeParse({ factureId: uuid(1), lignesSeulement: true }).success, true);
     // Les outils passent la voie de l'assistant (d'après l'acteur vérifié), jamais celle des arguments.
     const appels = [];
     const faux = { essayerRefaireCadres: async (a) => { appels.push(['essayer', a]); return {}; }, lancerRefaireCadres: async (a) => { appels.push(['lancer', a]); return {}; } };
@@ -178,6 +180,9 @@ describe('B6a refaire les cadres : le lot, le lanceur et l\'assistant (mécaniqu
     await assert.rejects(a.lancerRefaireCadres({ ...qui, factureId: id, niveau: 'tout', confirmation: 'OUI' }), code('attendu_obligatoire'));
     await assert.rejects(a.essayerRefaireCadres({ ...qui, email: 'autre@exemple.test', factureId: id }), code('reserve'));
     await assert.rejects(a.essayerRefaireCadres({ ...qui, voie: 'assistant', factureId: id }), code('voie_refusee'));
+    // LS-3 : l'option traverse l'outil de l'assistant jusqu'à la porte, à l'essai comme au lancement, et la phrase le dit.
+    assert.match((await a.essayerRefaireCadres({ ...qui, factureId: id, lignesSeulement: true })).phrase, /^Essai : cadres des LIGNES seulement\./);
+    await assert.rejects(a.lancerRefaireCadres({ ...qui, factureId: id, lignesSeulement: true, niveau: 'tout', deplacesAnnonces: 0, perdusAnnonces: 0, confirmation: 'OUI' }), code('lignes_sans_tout'));
     const fait = await a.lancerRefaireCadres({ ...qui, factureId: id, confirmation: 'OUI' });
     assert.equal(fait.niveau, 'ajouter');
     assert.equal(base.actifs(id).length, 1, 'rien d\'écrit sans positions');
@@ -185,7 +190,7 @@ describe('B6a refaire les cadres : le lot, le lanceur et l\'assistant (mécaniqu
 
   test('A12 les listes figées des outils sont tenues à jour (deux outils de plus)', () => {
     assert.ok(lire('tests/mcp-achats-contestations.test.js').includes("'essayer_refaire_cadres_achat', 'lancer_refaire_cadres_achat'"));
-    assert.equal(OUTILS_ACHATS.length, 82); // 137 (PR 2b) : + cout_hausses_fournisseurs_achat, regler_reference_negociation_achat ; 159 (AG1b) : + completer_siren_fournisseur_achat ; 143 : + changer_agence_facture_achat ; 140 (B6b) : + les trois outils de la relecture par le code
+    assert.equal(OUTILS_ACHATS.length, 83); // 145 (PR B2) : + choisir_agence_facture_achat ; 137 (PR 2b) : + cout_hausses_fournisseurs_achat, regler_reference_negociation_achat ; 159 (AG1b) : + completer_siren_fournisseur_achat ; 143 : + changer_agence_facture_achat ; 140 (B6b) : + les trois outils de la relecture par le code
   });
 });
 

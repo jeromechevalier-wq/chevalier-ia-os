@@ -44,6 +44,7 @@ async function poserBase(page, modes = {}) {
     window.__mode = { ...m };
     const rep = (statut, data, entetes = {}) => new Response(JSON.stringify(data), { status: statut, headers: { 'Content-Type': 'application/json', ...entetes } });
     window.__accesBase = {
+      interrupteurComptage: m.sansValidation !== undefined, // « plus de validation » : ce faux réseau connaît la lecture de l'interrupteur seulement si le test le demande
       jeton: 'jeton-fictif',
       claims: { role: 'authenticated', espace_base: 'espace-essai', email: 'gestion@exemple.fr' },
       fetchImpl: async (url, init = {}) => {
@@ -51,6 +52,8 @@ async function poserBase(page, modes = {}) {
         window.__requetes.push({ hote: u.hostname, chemin: u.pathname, requete: Object.fromEntries(u.searchParams), methode: init.method, autorisation: (init.headers || {}).Authorization });
         if (u.pathname.startsWith('/action/')) {
           if (u.pathname.endsWith('/suggerer_negociation')) { const c = JSON.parse(init.body || '{}'); (window.__propositions ??= []).push(c); const p = await window.__fausseProposition?.(c); return p ? rep(p.statut, p.corps) : rep(404, { code: 'pas_installe', message: 'pas installé' }); } // étape 3 : une lecture ; sans fausse porte, une base pas encore à jour
+          // « Plus de validation » (PR B3) : lire l'interrupteur de l'espace est une LECTURE (aucune écriture) ; éteint sauf si le test l'allume.
+          if (u.pathname === '/action/comptage_interrupteur') return rep(200, { ok: true, allume: window.__mode.sansValidation === true });
           const corps = JSON.parse(init.body || '{}');
           window.__actions.push({ action: u.pathname.slice('/action/'.length), corps, autorisation: (init.headers || {}).Authorization });
           if (window.__mode.refusHausse) return rep(409, window.__mode.refusHausse);
@@ -1720,4 +1723,67 @@ test('AF2.20 (suite) repli : base sans la nouvelle vue (404) : les chiffres d’
   await aller(page, 'pilotage');
   await expect.poll(() => seriesDepensesChantier(page)).toEqual({ 'Chantier A': 100 });
   await expect(page.getByRole('button', { name: 'Réessayer' })).toHaveCount(0);
+});
+
+// ---- « Plus de validation » (dessin validé le 23/12/2026, 4 cases) : TB-1 allumé, TB-2 lecture en panne, TB-3 éteint = avant
+async function capturerSansValidation(page, nom) { // seulement si CAPTURES_B2 est donné (dossier hors du dépôt)
+  if (!process.env.CAPTURES_B2) return;
+  await clair(page); await page.waitForTimeout(400); await page.screenshot({ path: `${process.env.CAPTURES_B2}/${nom}-clair.png`, fullPage: true, animations: 'disabled' });
+  await sombre(page); await page.waitForTimeout(400); await page.screenshot({ path: `${process.env.CAPTURES_B2}/${nom}-sombre.png`, fullPage: true, animations: 'disabled' });
+  await clair(page);
+}
+const CASES_CONTROLES = () => {
+  const acceptees = jeuTableauAchats(jour).v_td_factures.filter((f) => f.statut === 'acceptee');
+  const ceMois = `${jour(0)}T23:59:00Z`; // aujourd'hui : après l'arrivée de toutes les factures du jeu
+  return { acceptees, tables: {
+    // La 1re compte depuis ce mois-ci (par une personne) avec DEUX points acquittés ; la 2e est passée toute seule (pas une personne) ; les autres sont anciennes.
+    v_factures_comptage: acceptees.map((f, i) => ({ facture_id: f.facture_id, comptee: true, comptee_le: i < 2 ? ceMois : '2020-01-01T08:00:00Z', comptee_par: i === 1 ? 'robot' : 'personne@exemple.fr' })),
+    v_factures_points_acquittes: [{ facture_id: acceptees[0].facture_id }, { facture_id: acceptees[0].facture_id }],
+  } };
+};
+const carteTitree = (page, cle, titre) => panneau(page, cle).locator(`section[aria-label="${titre}"]`);
+
+test('TB-1 allumé : « Contrôles à passer », « Passées avec un point acquitté » (des factures), « Délai avant contrôles passés » (une personne), « Factures rejetées par mois » ; plus un mot de la validation', async ({ page }) => {
+  const { tables } = CASES_CONTROLES();
+  await poserBase(page, { sansValidation: true, tables });
+  await ouvrir(page);
+  await expect(panneau(page, 'dirigeant')).toContainText('Contrôles à passer');
+  await expect(page.locator('[data-action="voir-a-decider"]')).toHaveText(/^Voir les \d+ factures? à contrôler$/);
+  const MOTS = /Accept|À valider|à valider|À décider|à décider|Refusée|refusée|Taux de refus|malgré alerte|Délai de décision/;
+  expect(await panneau(page, 'dirigeant').textContent()).not.toMatch(MOTS);
+  await capturerSansValidation(page, 'TB-1-dirigeant');
+  await aller(page, 'pilotage');
+  const p = panneau(page, 'pilotage');
+  for (const titre of ['Délai avant contrôles passés', 'Passées avec un point acquitté', 'Factures rejetées par mois', 'Factures par mois et par état']) await expect(p.getByRole('heading', { name: titre })).toHaveCount(1);
+  await expect(carteTitree(page, 'pilotage', 'Passées avec un point acquitté')).toContainText('1facture de ce mois'); // deux points, UNE facture
+  await expect(carteTitree(page, 'pilotage', 'Délai avant contrôles passés')).toContainText(/\d jours?1 facture, sur les 90 derniers jours/); // celle passée toute seule n'est pas comptée
+  expect(await p.textContent()).not.toMatch(MOTS);
+  await capturerSansValidation(page, 'TB-1-pilotage');
+  await aller(page, 'dirigeant');
+  await page.locator('[data-action="voir-a-decider"]').click();
+  await expect(filtre(page, 'statut')).toContainText('Contrôles à passer');
+  await expect(filtre(page, 'statut')).toContainText('État');
+  expect(await panneau(page, 'liste').locator('[data-role="tableau"] tbody tr').count()).toBeGreaterThan(0); // le filtre trouve bien les factures sous leur nouveau mot
+  expect(await page.locator('.page-tableauachats').textContent()).not.toMatch(MOTS);
+  await capturerSansValidation(page, 'TB-1-liste');
+});
+
+test('TB-2 allumé, comptage illisible : le délai et les points acquittés disent « – ⓘ », jamais 0 ; le reste du tableau reste là', async ({ page }) => {
+  await poserBase(page, { sansValidation: true }); // les deux vues répondent 404 dans ce faux réseau
+  await ouvrir(page);
+  await aller(page, 'pilotage');
+  await capturerSansValidation(page, 'TB-2-illisible');
+  for (const titre of ['Délai avant contrôles passés', 'Passées avec un point acquitté']) await expect(carteTitree(page, 'pilotage', titre).locator('[data-role="chiffre-manquant"]')).toHaveCount(1);
+  await expect(panneau(page, 'pilotage')).toContainText('Factures rejetées par mois');
+});
+
+test('TB-3 éteint : les mots d’avant, et ni le comptage ni les points acquittés ne sont lus par l’écran', async ({ page }) => {
+  await poserBase(page, { sansValidation: false });
+  await ouvrir(page);
+  await expect(panneau(page, 'dirigeant')).toContainText('À décider');
+  await expect(page.locator('[data-action="voir-a-decider"]')).toContainText('à décider');
+  await aller(page, 'pilotage');
+  for (const titre of ['Délai de décision', 'Acceptées malgré alerte', 'Taux de refus par mois', 'Factures par mois et par statut']) await expect(panneau(page, 'pilotage').getByRole('heading', { name: titre })).toHaveCount(1);
+  await capturerSansValidation(page, 'TB-3-pilotage-eteint');
+  expect((await requetes(page)).filter((x) => /v_factures_comptage|v_factures_points_acquittes/.test(x.chemin))).toEqual([]);
 });

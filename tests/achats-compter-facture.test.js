@@ -334,7 +334,7 @@ describe('C17 choisir_agence_facture (la porte)', () => {
     for (const f of ['factures_compter', 'assignations_ouvertes', 'sans_validation_actif']) assert.ok(RPC_INTERDITES_N8N.includes(f) && !RPC_PERMISES_N8N.includes(f), f);
     assert.ok(LECTURES_INTERDITES_N8N.includes('v_factures_comptage'));
     assert.ok(LECTURES_NAVIGATEUR.includes('v_factures_comptage'), 'A4 : la fiche lit « compte depuis le … »');
-    assert.ok(!LECTURES_ASSISTANT.includes('v_factures_comptage'), 'pas encore à l’assistant');
+    assert.ok(LECTURES_ASSISTANT.includes('v_factures_comptage'), 'PR B2 : lue par l’assistant, interrupteur allumé seulement');
     assert.equal(ACTIONS_PAR_LA_PORTE.choisir_agence, 'choisir_agence_facture');
     assert.equal(ACTIONS_PAR_LA_PORTE.compter_essai, 'compter_essai');
     assert.ok(ACTIONS_PORTE_SEULEMENT.includes('choisir_agence') && ACTIONS_PORTE_SEULEMENT.includes('compter_essai'));
