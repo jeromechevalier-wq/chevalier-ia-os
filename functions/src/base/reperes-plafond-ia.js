@@ -1,4 +1,5 @@
-// TEMPORAIRE : à retirer avec l'outil de rattrapage des repères (voir .github/A-FAIRE.md et docs/outils-reglages.md).
+// À GARDER : sert aussi aux cadres posés à la réception (cadres-scans-reception.js), où il se compte PAR MOIS civil, heure de Paris (décision du propriétaire, 23/12/2026).
+// L'ancien lot de l'écran (factures-reperes-lot.js, débranché) le compte toujours depuis le début.
 // C5a (22/12/2026) : le PLAFOND D'ARGENT de l'IA du rattrapage des repères, par espace (défaut 1 € ; 3 € : valeur proposée pour un espace riche en scans, à régler par le titulaire).
 // Rangé dans la fiche reglages_maison/maison (que seul le SDK d'administration lit et écrit : aucun navigateur), champ `reperes_ia_plafond_eur`, en euros, de 0,10 à 10, au centime.
 // Ce fichier est le SEUL écrivain de ce champ : UN lot de coeur/donnees.js (`appliquer`) avec trois écritures : l'`update` du seul champ (jamais un `set` qui écraserait les comptes
