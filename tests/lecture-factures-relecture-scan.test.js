@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import { pdf, xmlFacturX } from './_pdf-essai.js';
 import { lireFacture, ErreurIaTransitoire } from '../functions/src/base/lecture-factures/moteur.js';
 import { REGLES_FOURNISSEURS } from '../functions/src/base/lecture-factures/fournisseurs/index.js';
-import { relireParCode, scanRelisible, empreinteLecture, deciderRelecture, RAISONS_CODE, RAISONS_SCAN, RAISONS_SANS_APPEL, RAISONS_EN_FRANCAIS, SIGNALEMENTS_CODE } from '../functions/src/base/relecture-facture.js';
+import { relireParCode, scanRelisible, empreinteLecture, deciderRelecture, SQL_CADRES_DES_LIGNES, RAISONS_CODE, RAISONS_SCAN, RAISONS_SANS_APPEL, RAISONS_EN_FRANCAIS, SIGNALEMENTS_CODE } from '../functions/src/base/relecture-facture.js';
 import {
   relireScansLot, iaPourScan, modeDemande, empreintesEssai, essaiCouvreScans, texteRapportScans, noterCoutScan, ROBOT_SCANS, WORKFLOW_SCAN, SQL_DEPENSE_SCANS, SQL_MOYENNE_SCANS, SQL_COUT_SCAN,
   LOT_SCANS_MAX, PLAFOND_TOTAL_SCANS_EUR, COUT_INCONNU_EUR,
@@ -63,7 +63,7 @@ function fauxClient(reponses, { cout = 0.01 } = {}) {
     return { texte: JSON.stringify(r), ...(cout === null ? {} : { cout_dollars: cout }), jetons_entree: 1, jetons_sortie: 1, id: `gen-${vus.length}-${Math.random()}`, modele: d.modele };
   } };
 }
-/** Le faux monde, plus ce que cette porte lit et écrit : les coûts (table `couts`), les liens d'article (`f.liens`), le fichier (`f.octets`). `ordre` : les écritures dans l'ordre. */
+/** Le faux monde, plus ce que cette porte lit et écrit : les coûts (table `couts`), les liens d'article (`f.liens`), les lignes qui portent un cadre jaune (`f.cadresSurLignes`, avec l'option `cadres`), le fichier (`f.octets`). `ordre` : les écritures dans l'ordre. */
 function monde(factures, options = {}) {
   const m = fauxMonde({ factures, installee141: true, ...options });
   const couts = options.couts ?? [];
@@ -84,6 +84,11 @@ function monde(factures, options = {}) {
       }
       if (sql === SQL_DEPENSE_SCANS) return { rows: [{ total: couts.filter((c) => c.workflow === WORKFLOW_SCAN).reduce((t, c) => t + (c.cout ?? v[0]), 0) }] };
       if (sql === SQL_MOYENNE_SCANS) { const k = couts.filter((c) => c.cout !== null); return { rows: [{ moyenne: k.length ? k.reduce((t, c) => t + c.cout, 0) / k.length : null }] }; }
+      if (sql === SQL_CADRES_DES_LIGNES) {
+        assert.equal(role, 'porte', 'les cadres se lisent sous la porte');
+        if (options.cadresIllisibles) return { rows: [] };
+        return { rows: [{ n: (factures[v[0]].cadresSurLignes ?? []).filter((id) => !v[1].includes(id)).length }] };
+      }
       if (sql.startsWith('with anciennes as')) {
         assert.equal(role, 'porte', 'les liens se lisent sous la porte');
         m.posees = JSON.parse(v[1]);
@@ -248,6 +253,31 @@ describe('RS-5, RS-6, RS-10 à RS-12 : ce qui est gardé, ce qui est remplacé',
     for (const x of [essai.r, r]) assert.deepEqual([x.resultat, x.raisons, x.ecrit], ['gardee', ['recul'], false]);
     assert.equal(ecritMetier(w), 0);
     assert.equal(w.ecritures.fiches[0].apres.regle_fournisseur, REGLE.id);
+  });
+});
+
+describe('Relecture Fable du 23/12 : les cadres jaunes d\'un scan ne se perdent pas', () => {
+  const cadres = [[{ nature: 'ligne', n: 2 }]];
+  test('RS-12 bis une ligne qui porte un cadre jaune n\'est jamais remplacée : « recul », rien d\'écrit, en essai comme pour de bon, et le rapport le dit', async () => {
+    const { essai, r, w } = await pourDeBon(() => FACTURE({ cadresSurLignes: ['ligne-1', 'ligne-2'] }), AVANT, { options: { cadres } });
+    for (const x of [essai.r, r]) assert.deepEqual([x.resultat, x.raisons, x.signalements, x.ecrit, x.cadres_a_perdre], ['gardee', ['recul'], [], false, 2]);
+    assert.equal(ecritMetier(w), 0);
+    assert.deepEqual(surFacture(essai.w), [], 'essai : toujours rien d\'autre que les coûts');
+    const texte = texteRapportScans((await lot([uuid(1)], { relire: async () => bilan({ resultat: 'gardee', raisons: ['recul'], cadres_a_perdre: 2 }) })).r);
+    assert.match(texte, /cadres jaunes qui seraient perdus \|\n/);
+    assert.match(texte, /\| gardee \| recul \|.*\| 2 \|\n/);
+    assert.equal(empreintesEssai(texte).get(uuid(1)), 'b'.repeat(64), 'la colonne de plus ne gêne pas la lecture des empreintes');
+  });
+  test('RS-12 bis sans cadre sur les lignes remplacées, la relecture s\'écrit : ligne gardée par le mélange, aucun cadre, table des cadres absente', async () => {
+    const melange = await pourDeBon(() => FACTURE({ touchees: { 2: 'correction' }, cadresSurLignes: ['ligne-2'] }), AVANT, { options: { cadres } });
+    assert.deepEqual([melange.r.ecrit, melange.r.cadres_a_perdre], [true, undefined]);
+    assert.equal((await pourDeBon(() => FACTURE(), AVANT, { options: { cadres } })).r.ecrit, true);
+    assert.equal((await pourDeBon(() => FACTURE({ cadresSurLignes: ['ligne-1'] }), AVANT)).r.ecrit, true, 'base sans la table des cadres : rien à perdre');
+  });
+  test('RS-12 bis un comptage des cadres illisible lève (jamais « 0 » par défaut), le coût déjà payé reste noté', async () => {
+    const w = monde({ [F1]: FACTURE() }, { cadres, cadresIllisibles: true });
+    await assert.rejects(relire(null, AVANT, { w }), /cadres illisibles/);
+    assert.deepEqual([w.couts.length, ecritMetier(w)], [2, 0]);
   });
 });
 

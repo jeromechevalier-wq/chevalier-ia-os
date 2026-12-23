@@ -786,6 +786,22 @@ async function liensApresRelecture({ acces, config, routine, factureId, decision
   return { avant: rows.length, reportes: rows.filter(reste).length, travaille: rows.some((l) => l.travaille === true && !reste(l)) };
 }
 
+// Les cadres jaunes ACTIFS posés sur une ligne qui serait remplacée ($2 : les lignes gardées), toutes natures (ligne, bon, chantier, et l'en-tête rattaché à la première ligne).
+// Un cadre tient à SA ligne : la ligne remplacée, l'écran ne le montre plus. Et rien ne le repose pour un scan : « Refaire les cadres » ne lit que les PDF à texte
+// (`pdf_sans_positions`), et le rattrapage par l'OCR ne reprend pas une facture qui a encore un cadre actif ou un passage fini. Lecture seule, sous la porte.
+export const SQL_CADRES_DES_LIGNES = 'select count(*)::int as n from public.factures_reperes r join public.lignes_facture_lues l on l.id = r.ligne_id '
+  + 'where r.facture_id = $1 and r.archive_le is null and l.archive_le is null and not (l.id = any($2::uuid[]))';
+/** Combien de cadres jaunes cette relecture ferait perdre (0 : aucune ligne remplacée, table des cadres absente, ou aucun cadre sur les lignes remplacées). */
+async function cadresQuiSeraientPerdus({ acces, config, routine, factureId, decision }) {
+  if (!decision.remplacer) return 0;
+  return acces.dansTransaction(config, routine, true, async (cx) => {
+    if ((await cx.interroger(SQL_REPERES_INSTALLES)).rows[0]?.t !== true) return 0;
+    const n = Number((await cx.interroger(SQL_CADRES_DES_LIGNES, [factureId, (decision.gardees ?? []).map((g) => String(g.ligne_id))])).rows[0]?.n);
+    if (!Number.isInteger(n) || n < 0) throw new Error('cadres illisibles');   // jamais « 0 » par défaut : la facture ne serait plus gardée
+    return n;
+  });
+}
+
 /** L'état PRÉVU d'une facture si la décision était écrite (scan, en-tête, lignes, bons), sans rien écrire. Vides : l'identifiant du scan relu et des lignes neuves, leur article. */
 function photoPrevue(av, d, doc) {
   const type = d.typeChange ? doc.scan.type_document : av.affiche.type_document;
@@ -805,7 +821,8 @@ function photoPrevue(av, d, doc) {
  * Rend { factureId, resultat, mots, raisons, signalements, ecrit, fiche, bons, lignes: { avant, apres }, liens: { reportes, reliees, articles_crees, sans_article, carnets_refaits, regroupements_suivis },
  *   liens_a_refaire, liens_erreur } ; liens_a_refaire vrai = la marque est sur la fiche d'enquête, liens_erreur = le code de l'échec (SQLSTATE ou « echec »).
  * C3d : `ia` (relecture-scan-lot.js SEULEMENT) = { client, modele, modeleSecours, delais, robot, noterCout, jugerRecul, avecAcceptees, empreinteAttendue } ou { compter: true }. Le bilan porte alors en
- * plus : `sans_appel` (raison : aucun appel, RIEN n'est écrit, ni fiche ni scan), ou `relisible` (compter), ou `appels`, `regle`, `empreinte` et `liens_articles` { avant, reportes }.
+ * plus : `sans_appel` (raison : aucun appel, RIEN n'est écrit, ni fiche ni scan), ou `relisible` (compter), ou `appels`, `regle`, `empreinte` et `liens_articles` { avant, reportes } ;
+ * `cadres_a_perdre` (nombre) quand la facture est gardée (« recul ») parce que ses lignes remplacées portent des cadres jaunes.
  */
 export async function relireParCode({ lireFacture, acces, robot, routine, config, factureId, qui, parOu, stockage, espace, versionRegles = 'inconnue', ecrire = false, lot = null, maintenant = Date.now,
   detail = false, ia = null }) {
@@ -829,7 +846,7 @@ export async function relireParCode({ lireFacture, acces, robot, routine, config
       const paye = await lireScanAvecConsigne({ lireFacture, ia, config, espace, contenu: fichier.contenu, regle: possible.regle, factureId, acces, debut: repere.le });
       document = paye.document;
       raison = 'relecture_non_retenue';
-      lu = null;   // les cadres jaunes ne se posent pas ici : « Refaire les cadres » se lance ensuite, par sa porte
+      lu = null;   // un scan n'a pas de texte placé : aucun cadre jaune ne se pose ici (et une ligne qui en porte un n'est jamais remplacée : `cadresQuiSeraientPerdus`)
       repere.lecture = 'ia_regle';
       plusIa = { appels: paye.appels, regle: possible.regle.id, ...(document ? { empreinte: empreinteLecture(document) } : {}) };
     }
@@ -842,7 +859,7 @@ export async function relireParCode({ lireFacture, acces, robot, routine, config
   }
   let decision = deciderRelecture({ etat: { ...avant.etat, ...(melange ? { melange } : {}), raison_lecture: raison }, affiche: avant.affiche, rangees: avant.rangees, document, repere, detail: avant.detail });
   if (plusIa?.empreinte) {
-    // C3d : les gardes de la relecture payante, AVANT toute écriture et en essai aussi. Dans l'ordre : le type, la lecture de l'essai, le recul, le travail d'une personne sur un article.
+    // C3d : les gardes de la relecture payante, AVANT toute écriture et en essai aussi. Dans l'ordre : le type, la lecture de l'essai, le recul, le travail d'une personne sur un article, les cadres jaunes.
     const garder = (r, s = []) => { decision = { ...decision, resultat: 'gardee', mots: ['gardee'], raisons: [r], signalements: s, typeChange: false, remplacer: false, ajout: null, ...(melange ? { gardees: [], introuvable: null } : {}) }; };
     const liens = await liensApresRelecture({ acces, config, routine, factureId, decision, document, detail: avant.detail });
     plusIa.liens_articles = { avant: liens.avant, reportes: liens.reportes };
@@ -852,6 +869,11 @@ export async function relireParCode({ lireFacture, acces, robot, routine, config
       if (ecrire && plusIa.empreinte !== ia.empreinteAttendue) garder('differe_de_l_essai');
       else if (ia.jugerRecul({ avant: photo(avant), apres: photoPrevue(avant, decision, document) }).recul) garder('recul');
       else if (liens.travaille) garder('article_travaille', ['a_reprendre_a_la_main']);
+      else {
+        // Relecture Fable du 23/12 : remplacer une ligne qui porte un cadre jaune ferait perdre ce cadre, sans rien pour le reposer sur un scan : c'est un recul, la facture est gardée.
+        const perdus = await cadresQuiSeraientPerdus({ acces, config, routine, factureId, decision });
+        if (perdus > 0) { plusIa.cadres_a_perdre = perdus; garder('recul'); }
+      }
     }
   }
   const lecture = document ? { entete: entete(document.scan), lignes: document.lignes ?? [] } : null;

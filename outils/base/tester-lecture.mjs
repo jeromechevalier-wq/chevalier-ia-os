@@ -962,6 +962,18 @@ try {
       assert.deepEqual([b3.raisons, b3.ecrit, lignes(h) === lignesH], [['article_travaille'], false, true]);
       const n3 = vus;
       assert.deepEqual([(await relire(h, 'essai', [])).sans_appel, vus], ['deja_relue', n3], 'la fiche d\'enquête suffit à ne plus payer');
+
+      // Relecture Fable du 23/12 : une ligne qui porte un cadre jaune n'est jamais remplacée (rien ne reposerait ce cadre sur un scan) : gardée « recul », le cadre reste sur sa ligne.
+      const k = scan('700000004'); relier(k);
+      admin(`select set_config('app.espace_id', 'esp-j', false), set_config('app.utilisateur', 'robot:lecture', false), set_config('app.par_ou', 'robot:lecture', false); set role robot_lecture;
+        select public.factures_noter_reperes('${k}', '[{"nature": "ligne", "position": 1, "page": 1, "x": 0.1, "y": 0.3, "largeur": 0.8, "hauteur": 0.02}]'::jsonb, false)`);
+      const cadresVivants = () => nb(`select count(*) from public.factures_reperes r join public.lignes_facture_lues l on l.id = r.ligne_id where r.facture_id = '${k}' and r.archive_le is null and l.archive_le is null`);
+      assert.equal(cadresVivants(), 1, 'un cadre jaune sur la première ligne');
+      const e4 = await relire(k, 'essai', [lu('700000004'), lu('700000004')]);
+      assert.deepEqual([e4.raisons, e4.cadres_a_perdre, e4.ecrit], [['recul'], 1, false], JSON.stringify(e4));
+      const lignesK = lignes(k);
+      const b4 = await relire(k, 'pour_de_bon', [lu('700000004'), lu('700000004')], e4.empreinte);
+      assert.deepEqual([b4.raisons, b4.cadres_a_perdre, b4.ecrit, lignes(k) === lignesK, cadresVivants()], [['recul'], 1, false, true, 1], JSON.stringify(b4));
     } finally { espace = 'esp-a'; }
   });
 
