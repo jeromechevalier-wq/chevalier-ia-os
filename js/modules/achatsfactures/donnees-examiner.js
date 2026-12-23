@@ -14,6 +14,7 @@ import { corpsLiaison, corpsRouverture, construireCorps, corpsChangementChantier
 import { estBaseSupabase } from '../achatscommun/base-supabase.js';
 import { motifEnTexte } from './rejet-logique.js';
 import { lireDepassementsFacture, lireDiscussionsArticles, lireDiscussionsFacture, lireNegociationsDecisions, geste, noterSuivi as noterSuiviGeste } from '../achatscommun/a-negocier-donnees.js';
+import { lireAvoirsDecisions } from '../achatscommun/negociation-carnets-donnees.js';
 import { lireLettresFournisseurs } from '../achatscommun/negociation-fournisseur-donnees.js';
 import { lireEtatCorrection, lireCorrections, factureAffichee } from './corrections-donnees.js';
 import { COLONNES_FACTURE_EXAMINER, COLONNES_LIEES, COLONNES_CHANTIERS_EXAMINER, COLONNES_AGENCES_EXAMINER, TABLE_FOURNISSEURS, COLONNES_FOURNISSEURS, TABLE_LIGNES_FACTURE, COLONNES_LIGNE, VUE_REPRISE, COLONNES_REPRISE,
@@ -274,6 +275,7 @@ export function creerDonneesExaminer({ client, actions }) {
   const lireDiscussions = (articles) => lireDiscussionsArticles(articles, valeur(client));
   const lireDiscussionsDeFacture = (id) => lireDiscussionsFacture(id, valeur(client));
   const lireNegociations = (decisions) => lireNegociationsDecisions(decisions, valeur(client));
+  const lireAvoirs = (decisions) => lireAvoirsDecisions(decisions, valeur(client)); // étape 8 des hausses : « Avoir demandé » d'une négociation ouverte (137) ; ne lève jamais
   const lireLettres = (presents) => lireLettresFournisseurs(presents, valeur(client));
   const mettreANegocier = (corps) => geste('mettre_a_negocier_ligne', corps, valeur(actions));
   const accepterPrix = (corps) => geste('accepter_prix_ligne', corps, valeur(actions));
@@ -394,7 +396,7 @@ export function creerDonneesExaminer({ client, actions }) {
   }
 
   return { choisirAgence, reconnaitreIban, retirerIbanReconnu, lirePointsAcquittes, acquitterPoint, annulerAcquittement, lireFacture, listerMemeFournisseur, listerMemeCleDoublon, listerMemeNumero, listerMemeTvaUe, listerMemeNom, lireLignesContenu, listerChantiers, listerAgences, lireNomsCourts, listerLignes, lireNaturesLignes, lireReperes, choisirNatureArticle, lireReprise, listerEssais, listerIbansReconnus, lireIbansReconnusAvecEtat, lireTestFacture, lienPdf, decider, creerAgence, creerChantier, rouvrir, relier,
-    changerChantier, estSupabase, rejeter, annulerRejet, lireNumeroOriginalDe, lireEtatIa, lireRejet, lireComptage, changerAgence, lireCorrectionsFacture, gestesDeCorrection, lireDepassements, lireDiscussions, lireDiscussionsDeFacture, lireNegociations, lireLettres, mettreANegocier, accepterPrix, noterResultat, noterSuivi };
+    changerChantier, estSupabase, rejeter, annulerRejet, lireNumeroOriginalDe, lireEtatIa, lireRejet, lireComptage, changerAgence, lireCorrectionsFacture, gestesDeCorrection, lireDepassements, lireDiscussions, lireDiscussionsDeFacture, lireNegociations, lireAvoirs, lireLettres, mettreANegocier, accepterPrix, noterResultat, noterSuivi };
 }
 
 /**

@@ -131,6 +131,8 @@ html body .tableau-serre:not(.tableau-tres-serre) table.tableau-lignes td.montan
 html body .examiner-bloc table.tableau-lignes td[data-libelle='Qté'] { white-space: nowrap; }
 html body .examiner-bloc .tableau-tres-serre table.tableau-lignes td[data-libelle='Qté'] { white-space: normal; }
 .examiner-bloc .tableau-lignes .ct-prix-mention { white-space: normal; }
+/* Étape 8 des hausses : « Au-dessus du prix convenu », sous sa ligne. */
+html body .examiner-bloc table.tableau-lignes tr.rang-bandeau-prix > td { padding: 0 0 var(--esp-3); white-space: normal; background: transparent; border-top: 0; }
 /* Intertitre d'un bon de livraison : il ne colle pas en haut comme un titre de colonne. */
 .examiner-bloc .tableau-lignes tbody th { position: static; padding: 4px var(--esp-3); font-weight: var(--poids-moyen); white-space: normal; }
 .bl-non-releve { margin: 0; color: var(--texte2); }

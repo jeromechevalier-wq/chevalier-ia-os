@@ -180,7 +180,7 @@ export function creerBlocNegociation({ ecran = null, ouvertParDefaut = false } =
 
 /**
  * La CARTE « Négociations » de la fiche d'un fournisseur (décision de Jérôme du 20/12/2026 : « les négociations, c'est dans la partie Négociations ; la fiche peut en parler pour résumer vite fait ») :
- * UNE ligne (« 3 en cours · 3 hausses à décider · 3 494 € / an en jeu », ou « Aucune négociation en cours ») et le lien « Ouvrir les négociations de ce fournisseur → ».
+ * UNE ligne (« 3 en cours · 500,00 € de hausses en négociation · 3 hausses à décider · 3 494 € / an en jeu », ou « Aucune négociation en cours ») et le lien « Ouvrir les négociations de ce fournisseur → ».
  * Même forme que `creerBlocNegociation` ({ element, dessiner(p), liberer }) : la lecture et les chiffres sont ceux de l'écran Négociations (un seul calcul : `totauxEnCours` et `totauxADecider`).
  * Le lien est TOUJOURS là (lecture en cours ou en échec comprise) : on peut toujours aller négocier.
  */
@@ -201,6 +201,9 @@ export function creerCarteNegociations({ fournisseurId }) {
     try { r = resumeCarteFiche(p.rendreSimple().carte); } catch (e) { console.warn('Négociations : la carte n’a pas pu être dessinée', e?.message); echec(p); return; }
     if (r.rien) { poser('vide', TEXTES_CARTE_FICHE.aucune); return; }
     const morceaux = [...r.parties];
+    // Juste après « N en cours » : c'est l'avoir demandé de ces négociations-là.
+    if (r.enNegociation) morceaux.splice(1, 0, r.enNegociation.texte ? [h('span', { dataset: { role: 'carte-en-negociation' } }, r.enNegociation.texte), r.enNegociation.bulle ? [' ', iconeInfo(r.enNegociation.bulle, TEXTES_CARTE_FICHE.libelleEnNegociation)] : null]
+      : [valeurManquante(r.enNegociation.manque, TEXTES_CARTE_FICHE.libelleEnNegociation), TEXTES_CARTE_FICHE.enNegociation]);
     if (r.aDeciderManque) morceaux.push([`${TEXTES_CARTE_FICHE.libelleADecider} : `, valeurManquante(r.aDeciderManque, TEXTES_CARTE_FICHE.libelleADecider)]);
     if (r.enJeu) morceaux.push(r.enJeu.texte ? [h('strong', {}, r.enJeu.texte), r.enJeu.bulle ? [' ', iconeInfo(r.enJeu.bulle, TEXTES_CARTE_FICHE.libelleEnJeu)] : null]
       : [valeurManquante(r.enJeu.manque, TEXTES_CARTE_FICHE.libelleEnJeu), `${TEXTES_ECRAN.parAn}${TEXTES_CARTE_FICHE.enJeu}`]);
