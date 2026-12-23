@@ -87,8 +87,11 @@ test('FV4 l’agence du fournisseur : le fournisseur en favori est en haut', asy
   const champ = page.locator('[data-role="case-agence"]');
   await champ.click();
   const options = page.locator('[data-role="menu-case"]').getByRole('option');
-  await expect(options.first()).toContainText('Zoulou');
-  await expect(options.first().locator('[data-role="marque-favori"]')).toHaveCount(1);
+  await expect(options).toHaveCount(3);
+  await expect(options.first()).toHaveText('À choisir'); // vide la case (gabarit), comme sur « Chantiers » : le favori est la première des agences
+  await expect(options.nth(1)).toContainText('Zoulou');
+  await expect(options.nth(1).locator('[data-role="marque-favori"]')).toHaveCount(1);
+  await expect(options.nth(2)).toContainText('Alpha');
   await expect(page.locator('[data-role="menu-case"] [data-role="fin-favoris"]')).toHaveCount(1);
   await capturer(page, 'FV4-agence');
 });
