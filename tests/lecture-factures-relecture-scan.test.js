@@ -465,6 +465,9 @@ describe('RS-7, RS-8, RS-21 : le travail d\'une personne', () => {
     const perdu = await pourDeBon(() => FACTURE({ liens: [lien(1, { reporte: true, travaille: true }), lien(2, { travaille: true })] }), AVANT);
     for (const x of [perdu.essai.r, perdu.r]) assert.deepEqual([x.raisons, x.signalements, x.ecrit, x.liens_articles], [['article_travaille'], ['a_reprendre_a_la_main'], false, { avant: 2, reportes: 1 }]);
     assert.equal(ecritMetier(perdu.w), 0);
+    // Le libellé a changé, mais la base rendra le même article par sa référence : rien n'est perdu, la facture est relue.
+    const retrouve = await pourDeBon(() => FACTURE({ liens: [lien(1, { reporte: true, travaille: true }), lien(2, { travaille: true, retrouve: true })] }), AVANT);
+    assert.deepEqual([retrouve.essai.r.raisons, retrouve.r.resultat, retrouve.r.ecrit], [[], 'lignes_remplacees', true]);
     const garde = await pourDeBon(() => FACTURE({ liens: [lien(1, { reporte: true, travaille: true }), lien(2)] }), AVANT);
     assert.deepEqual([garde.r.ecrit, garde.r.liens_articles], [true, { avant: 2, reportes: 1 }]);
     // Une ligne gardée par le mélange garde son lien : elle ne bloque pas.
