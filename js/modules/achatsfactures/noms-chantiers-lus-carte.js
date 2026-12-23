@@ -4,9 +4,10 @@
 // porte `retirer_nom_chantier_lu`) : elle n'est plus proposée, les factures déjà rangées ne changent pas, elle pourra être réapprise.
 // Lecture par la vue v_noms_chantiers_lus_fournisseurs ; base sans 158 : v_noms_chantiers_lus, la même table sans la colonne « Fournisseur ». Base sans 136 (ou base Supabase) : pas de section, sans erreur. Compte lecteur : la table, sans « Supprimer ».
 // 177 (23/12/2026) : la même table montre TOUS les liens « texte lu → choix » (chantiers et agences, vue v_choix_ia_retenus), l'étoile de chaque lien à droite du choix (cadre de réglage sous la
-// ligne ; « automatique » grisé tant que le moteur n'existe pas) et deux compteurs : proposition validée, autre choix. Une ligne contredite est orange ET le dit. Rien ne change tout seul.
-// Base sans 177 : la table d'avant, inchangée. Montrée au seul titulaire (ecrans.js).
+// ligne ; « automatique » grisé tant que le moteur n'existe pas) et deux compteurs : proposition validée, autre choix. Une ligne contredite au moins 3 fois est orange ET le dit. Rien ne change tout seul.
+// Base sans 177 : la table d'avant, inchangée. Montrée à tous les comptes, avec « Supprimer » ; changer l'étoile est réservé au titulaire (le serveur refuse les autres) : pour eux elle est dessinée sans bouton.
 // Ce fichier ne fait que MONTRER : le serveur est la barrière.
+import { estCompteTitulaire } from '../../os/comptes-maison.js';
 import { h, icone, confirmer, valeurManquante, iconeInfo } from '../../os/ui.js';
 import { attendreNomsCourts, nomCourtFournisseur, libelleAvecSurvol } from '../achatscommun/noms-courts.js';
 import { feuilleCommune } from '../achatscommun/feuille-commune.js';
@@ -38,7 +39,7 @@ export const TEXTES_NOMS_LUS = Object.freeze({
 export const TEXTES_LIENS = Object.freeze({
   titre: 'Textes lus et choix proposés',
   aide: 'Ce qui est écrit sur les factures et les bons, fournisseur par fournisseur, et le choix proposé quand le même texte revient. Rien ne change tout seul : supprime une ligne pour qu’elle soit réapprise.',
-  aideOrange: 'Ligne orange : au moins une fois, un autre choix a été fait à la place de celui proposé.',
+  aideOrange: 'Ligne orange : au moins 3 fois, un autre choix a été fait à la place de celui proposé.',
   vide: 'Aucun texte retenu pour l’instant. Ils arrivent ici quand un chantier ou une agence est choisi sur une facture.',
   colEcrit: 'Texte lu',
   colPour: 'Pour',
@@ -47,14 +48,15 @@ export const TEXTES_LIENS = Object.freeze({
   colAutre: 'Autre choix',
   pour: Object.freeze({ chantier: 'Chantier', agence: 'Agence' }),
   fermes: Object.freeze({ chantier: '(fermé)', agence: '(plus active)' }),
-  contredite: 'Contredit : un autre choix a été fait',
+  contredite: 'Contredit au moins 3 fois : un autre choix a été fait',
   reglage: (texte) => `Quand « ${texte} » est lu :`,
   sansIa: 'Rien n’est proposé pour ce texte, tu choisis toi-même.',
   confirmation: 'Ce choix ne sera plus proposé pour ce texte. Les factures déjà rangées ne changent pas. Il pourra être retenu de nouveau au prochain choix.',
   titreConfirmation: 'Supprimer cette ligne ?',
 });
-/** Une ligne est contredite dès qu'un autre choix a été fait (le dernier choix de chaque facture ou bon fait foi, compté par la base). */
-export const lienContredit = (n) => Number(n?.nb_autres) > 0;
+/** Une ligne est orange à partir de 3 « autre choix » (décision du 23/12/2026 ; le dernier choix de chaque facture ou bon fait foi, compté par la base). */
+export const SEUIL_CONTREDIT = 3;
+export const lienContredit = (n) => Number(n?.nb_autres) >= SEUIL_CONTREDIT;
 /** « 3 fois », « 1 fois », « 0 fois ». */
 export const phraseFois = (n) => `${Number.isFinite(Number(n)) ? Number(n) : 0} fois`;
 /** La date du jour où l'écriture a été retenue, JJ/MM/AAAA (rien si elle est illisible). */
@@ -71,7 +73,7 @@ async function accesParDefaut() {
 }
 
 /** Ajoute la section à `page`. `lecture` : compte lecteur (aucun bouton). Rend la section (retirée d'elle-même si la base n'a pas la migration 136). */
-export function reglagesNomsChantiersLus(page, { lecture = false } = {}, { acces = accesParDefaut, demander = confirmer } = {}) {
+export function reglagesNomsChantiersLus(page, { lecture = false, compte = null } = {}, { acces = accesParDefaut, demander = confirmer } = {}) {
   const corps = h('div', { dataset: { role: 'noms-lus-corps' } }, h('p', { class: 'aide', role: 'status' }, TEXTES_NOMS_LUS.chargement));
   const erreur = h('p', { class: 'erreur', role: 'alert', dataset: { role: 'noms-lus-erreur' }, hidden: true });
   // Cachée tant que la base n'a pas répondu : sur une base sans 136, la section n'apparaît pas, même un instant.
@@ -112,12 +114,13 @@ export function reglagesNomsChantiersLus(page, { lecture = false } = {}, { acces
     dataset: { action: 'supprimer-nom-lu' }, onclick: () => supprimer(n) }, TEXTES_NOMS_LUS.supprimer);
 
   // ------------------------------------------------------------ 177 : la table des liens
+  const reglable = !lecture && estCompteTitulaire(compte?.email); // changer l'étoile : le titulaire seul, comme au serveur
   const pourQui = (n) => TEXTES_LIENS.pour[n.case_code] ?? '';
   const etoileDe = (id) => corps.querySelector(`[data-role="nom-lu"][data-id="${id}"] [data-action="regler-ia"]`);
   const nombre = (v) => String(Number(v) || 0);
   /** L'étoile du lien, à droite du choix ; le réglage en mots au survol (et pour un lecteur d'écran). */
   function etoileDuLien(n) {
-    const e = etoileIA(n.mode_ia, lecture ? {} : { onclick: () => basculer(n), ouvert: ouvert === n.id, label: `${n.ecrit ?? ''}. ${TEXTES_ETOILE.ariaModifier(n.mode_ia)}` });
+    const e = etoileIA(n.mode_ia, !reglable ? {} : { onclick: () => basculer(n), ouvert: ouvert === n.id, label: `${n.ecrit ?? ''}. ${TEXTES_ETOILE.ariaModifier(n.mode_ia)}` });
     e.title = modeDecrit(n.mode_ia).long;
     return e;
   }
@@ -174,7 +177,7 @@ export function reglagesNomsChantiersLus(page, { lecture = false } = {}, { acces
         h('td', { class: 'nombre', dataset: { role: 'nom-lu-autres' } }, contredit ? h('strong', { title: TEXTES_LIENS.contredite }, nombre(n.nb_autres)) : nombre(n.nb_autres),
           contredit ? h('span', { class: 'sr-only' }, ` ${TEXTES_LIENS.contredite}`) : null),
         lecture ? null : h('td', {}, boutonSupprimer(n))),
-      ouvert === n.id && !lecture ? h('tr', { dataset: { role: 'rang-reglage' } }, h('td', { colspan: String(colonnes) }, cadreReglage(n))) : null].filter(Boolean);
+      ouvert === n.id && reglable ? h('tr', { dataset: { role: 'rang-reglage' } }, h('td', { colspan: String(colonnes) }, cadreReglage(n))) : null].filter(Boolean);
     });
     corps.replaceChildren(...[h('table', { class: 'noms-lus-table liens-ia-table', dataset: { role: 'noms-lus-table' } }, h('thead', {}, tete), h('tbody', {}, ...rangs)),
       noms.some(lienContredit) ? h('p', { class: 'aide', dataset: { role: 'aide-orange' } }, TEXTES_LIENS.aideOrange) : null].filter(Boolean));
