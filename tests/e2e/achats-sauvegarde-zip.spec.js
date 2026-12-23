@@ -190,8 +190,8 @@ test('Z3 les boutons de chaque module restent, repliés sous « Sauvegardes sép
   const separees = page.locator('#reglages-sauvegardes-separees');
   await expect(separees).not.toHaveAttribute('open', '');
   for (const id of ['achatsfournisseurs', 'achatschantiers', 'achatsarticles', 'achatsfactures', 'tableauachats']) await expect(page.locator(`#reglages-export-${id}`)).toBeHidden();
-  // Pas de raccourci vers une section repliée : seulement les blocs visibles du compte titulaire (la barre apparaît à partir de trois ; PR AL : « Noms du client sur les factures » juste avant « Lecture des factures »).
-  await expect(page.locator('.reglages-raccourcis .reglages-raccourci')).toHaveText(['Sauvegarde complète des achats', 'Période de comparaison des prix', 'Noms de l’entreprise', 'Lecture des factures']);
+  // Pas de raccourci vers une section repliée : seulement les blocs visibles du compte titulaire (la barre apparaît à partir de trois ; la carte « Lecture des factures » est retirée depuis le 23/12/2026).
+  await expect(page.locator('.reglages-raccourcis .reglages-raccourci')).toHaveText(['Sauvegarde complète des achats', 'Période de comparaison des prix', 'Noms de l’entreprise']);
   await ouvrirSeparees(page);
   for (const id of ['achatsfournisseurs', 'achatschantiers', 'achatsarticles', 'achatsfactures', 'tableauachats']) {
     await expect(separees.locator(`#reglages-export-${id}`)).toBeVisible();
