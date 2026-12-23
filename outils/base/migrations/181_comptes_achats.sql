@@ -609,8 +609,10 @@ end $$;
 -- ------------------------------------------------------------------ 10. Registre, listes et mode d'emploi, puis la copie dans chaque espace (050)
 select public.structure_debut();
 insert into public.registre_tables (nom_table, nature, verite_ou, robot, a_valider_par_jerome, explication, raison_sans_cle_metier) values
-  ('comptes_comptables', 'source', null, null, false, 'Les comptes de la comptabilité de l''espace (numéro et nom), donnés par son comptable. La liste courte sert à l''étape « Comptes » d''une facture.', null),
-  ('carnet_comptes', 'source', null, null, false, 'Le carnet des comptes : chez un fournisseur, un article désigne un compte. Appris des choix des personnes ; le dernier choix remplace le lien.', null),
+  ('comptes_comptables', 'source', null, null, false, 'Les comptes de la comptabilité de l''espace (numéro et nom), donnés par son comptable. La liste courte sert à l''étape « Comptes » d''une facture.',
+   'Un compte est unique par son numéro dans l''espace (index comptes_comptables_numero_unique) ; la liste se recharge en entier, elle ne se modifie pas à l''écran.'),
+  ('carnet_comptes', 'source', null, null, false, 'Le carnet des comptes : chez un fournisseur, un article désigne un compte. Appris des choix des personnes ; le dernier choix remplace le lien.',
+   'Un seul lien en vigueur par fournisseur et par article (index carnet_comptes_en_vigueur) ; les anciens liens archivés portent la même clé.'),
   ('carnet_comptes_verdicts', 'source', null, null, false, 'Ce qu''une personne a fait de la proposition d''un lien du carnet des comptes, ligne par ligne. Écrit tout seul au moment du choix.',
    'Un historique en ajout seul : plusieurs lignes par endroit (la dernière fait foi), donc pas de clé unique.'),
   ('comptes_factures', 'source', null, null, false, 'Le compte choisi pour toute une facture, ou pour une ligne qui diffère. Écrit depuis la fiche de la facture, ou par l''étoile « automatique ».',
