@@ -150,6 +150,7 @@ export function optionsAgences(toutes) {
  *  3. sinon, s'il n'y a qu'une seule agence connue pour ce SIREN, celle-ci ;
  *  4. sinon la dernière agence utilisée : celle de la facture ACCEPTÉE la plus récente du même SIREN ;
  *  5. sinon rien (null).
+ * AG-C : si le dépôt imprimé est dans une AUTRE ville que l'agence ainsi trouvée, rien n'est proposé (voir `preselectionAgenceAvecRegle`).
  * Seules les agences actives sont proposées : une agence fusionnée est remplacée par sa cible. `memeFournisseur` null (lecture en échec ou limite atteinte) : la règle 4 est sautée, on ne devine jamais.
  */
 export function preselectionAgence(extraction, agences, memeFournisseur = null) {
@@ -177,8 +178,19 @@ export function siretPourAgence(extraction, agences) {
   return siretValide(lu) || (agences ?? []).some((a) => a.siret === lu) ? lu : '';
 }
 
-/** La même règle que `preselectionAgence`, qui dit en plus PAR QUELLE règle (1 à 4) l'agence est trouvée : { id, regle } ou null. AD3 : le secours par le SIRET range la règle. */
+/** La même règle que `preselectionAgence`, qui dit en plus PAR QUELLE règle (1 à 4) l'agence est trouvée : { id, regle } ou null. AD3 : le secours par le SIRET range la règle.
+ *  AG-C (22/12/2026) : un fournisseur peut imprimer le même SIRET pour tous ses dépôts. Quand le dépôt lu est dans une autre ville que l'agence trouvée (quelle que soit la règle),
+ *  on ne propose RIEN, et surtout pas la règle suivante : elle redonnerait souvent la même agence. Pas de dépôt lu, ou agence sans ville : comme avant. */
 export function preselectionAgenceAvecRegle(extraction, agences, memeFournisseur = null) {
+  const trouvee = agenceParLesRegles(extraction, agences, memeFournisseur);
+  const depot = trouvee ? depotLu(extraction) : null;
+  if (!depot) return trouvee;
+  const agence = agences.find((a) => a.id === trouvee.id);
+  return villeComparable(agence?.ville) !== '' && !agenceAuDepot(agence, depot) ? null : trouvee;
+}
+
+/** Les règles 1 à 4 seules, sans regarder le dépôt : à n'appeler que par `preselectionAgenceAvecRegle`. */
+function agenceParLesRegles(extraction, agences, memeFournisseur) {
   const actives = agencesProposables(agences);
   const effective = (a) => { const e = agenceEffective(a, agences); return actives.some((x) => x.id === e.id) ? e : null; };
   const siretLu = siretPourAgence(extraction, agences); // 14 chiffres, ou '' (rien de lu, ou numéro impossible)

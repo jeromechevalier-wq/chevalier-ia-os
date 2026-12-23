@@ -22,7 +22,8 @@ const euros = (n) => n.toLocaleString('fr-FR', { style: 'currency', currency: 'E
 // 7 : AG1a, un SIRET lu à la clé fausse ne bloque plus le choix de l'agence (agences.js).
 // 8 : Acquitter 2, un point acquitté est passé (`appliquerAcquittements`) ; l'autre facture d'un doublon est choisie de façon stable.
 // 9 : DBL1, une facture rejetée n'est plus comparée par « Doublon probable ».
-export const VERSION_REGLE = 9;
+// 10 : AG-C, aucune agence proposée si le dépôt lu est dans une autre ville (agences.js).
+export const VERSION_REGLE = 10;
 // « libellé valeur » pour l'empreinte d'un acquittement (detailConstat, voir constatDe) ; valeur vide : rien.
 const detailDe = (libelle, valeur) => { const v = String(valeur ?? '').replace(/\s+/g, ' ').trim(); return v ? `${libelle} ${v}` : ''; };
 

@@ -118,6 +118,16 @@ describe('B1a : l’agence du fournisseur est obligatoire', () => {
     assert.equal(lectures.filter((t) => t === 'etablissements_fournisseur').length, 1);
     for (const panne of ['etablissements_fournisseur', 'fournisseurs']) assert.equal((await creerDonnees({ client: client(panne), actions: null }).chargerFactures()).agences, null, panne);
   });
+  test('AG-C5 dépôt lu dans une autre ville que la seule agence : point « Agence » sur la fiche et dans la liste ; même ville : vert', () => {
+    const agences = [agence('Agence 1', { ville: 'Bourgneuf' })];
+    const cas = (ville) => { const f = saine(); return { ...f, extraction: { ...f.extraction, depot: { adresse: null, code_postal: '99200', ville } } }; };
+    const fiche = (f) => tous(f, { agences, agenceChoisie: agenceRetenue(f, agences, []) });
+    const liste = (f) => calculerPastilles([f], new Map([['f1', 1]]), true, true, IDENT, null, undefined, null, agences, agenceRetenue).f1.texte;
+    assert.equal(ligne(fiche(cas('Bourgneuf'))).etat, 'ok');
+    assert.doesNotMatch(liste(cas('Bourgneuf')), /Agence du fournisseur/);
+    assert.deepEqual(pointsAffiches(fiche(cas('Val-des-Essais'))).map((p) => p.code), ['agence']);
+    assert.match(liste(cas('Val-des-Essais')), /Agence du fournisseur non choisie : obligatoire/);
+  });
   test('AG1a AG-10 SIRET lu à la clé fausse, une seule agence : « Agence » verte, « SIRET … invalide » reste rouge, la facture ne passe pas seule ; agences illisibles : gris', () => {
     const faux = SIRET.slice(0, 13) + String((+SIRET[13] + 1) % 10);
     const f = saine({}, { fournisseur: { nom: 'Fournisseur A', siret: faux, siren: null, adresse: null } });
@@ -138,8 +148,8 @@ describe('B1a : l’agence du fournisseur est obligatoire', () => {
     assert.equal(controleAgence(saine({ statut: 'acceptee', etablissement_id: 'Agence 1' }), AGENCES).phrase, 'Agence : Fournisseur A · Agence 1');
     assert.equal(controleAgence(saine({ statut: 'refusee', etablissement_id: 'Agence 1' }), AGENCES), null);
   });
-  test('AG-8 serveur : même point que l’écran, version 8 (Acquitter 2) ; agences illisibles en calcul strict = arrêt, rien rangé', async () => {
-    assert.equal(VERSION_REGLE, 9); // 7 : AG1a, un SIRET lu à la clé fausse ne bloque plus le choix de l'agence ; 8 : points acquittés ; 9 : DBL1, rejetée jamais comparée
+  test('AG-8 serveur : même point que l’écran, version 10 (AG-C) ; agences illisibles en calcul strict = arrêt, rien rangé', async () => {
+    assert.equal(VERSION_REGLE, 10); // 7 : AG1a, un SIRET lu à la clé fausse ne bloque plus le choix de l'agence ; 8 : points acquittés ; 9 : DBL1, rejetée jamais comparée ; 10 : AG-C, aucune agence proposée si le dépôt lu est dans une autre ville
     const client = (panne) => ({ appeler: async () => [], lire: async (table) => {
       if (table === panne) throw Object.assign(new Error('panne'), { code: 'panne' });
       return { lignes: { factures: [saine()], etablissements_fournisseur: AGENCES.map(({ fournisseur, ...a }) => a), fournisseurs: [FICHE_A], lignes_facture: [{ facture_id: 'f1', position: 1 }] }[table] ?? [], tronque: false, message: '' };
