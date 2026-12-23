@@ -303,3 +303,28 @@ test('BL2-3 un scan « bon de retour » pour une livraison citée est à regarde
   await bon(page, '8824').locator('[data-action="chercher-bl"]').click();
   await expect(bon(page, '8824').locator('[data-role="bl-sans-facture"]')).toContainText('Bon de retour');
 });
+
+test('BL-15 un compte lecteur voit les quatre groupes et « Voir le BL », mais aucun bouton qui écrit', async ({ page }) => {
+  // 8813 retrouvé, 8820 fournisseur différent, 8824 pas reçu, 8812 validé ; 8817 refusé, pour que « Reprendre » existe aussi.
+  await ouvrir(page, (x) => ({ ...x, gestes: { ...x.gestes, [`8817|${ID(3)}`]: { geste: 'refuse', ordre: 11 } } }));
+  await ouvrirEtapeBons(page);
+  const replier = groupe(page, 'valides').locator('[data-action="replier-valides"]');
+  await replier.click();
+  const ecritures = [['8813', 'valider-bl'], ['8813', 'refuser-bl'], ['8812', 'defaire-bl'], ['8817', 'reprendre-bl'], ['8820', 'forcer-bl'], ['8824', 'chercher-bl']];
+  // Témoin : le même jeu, vu par un éditeur, montre chacun de ces boutons (sinon leur absence ne prouverait rien).
+  for (const [n, action] of ecritures) await expect(bon(page, n).locator(`[data-action="${action}"]`)).toBeVisible();
+  await expect(bloc(page).locator('[data-action="valider-tous-bl"]')).toBeVisible();
+  // Le compte devient lecteur (la coque le dit par `ctx.compte.role`) ; replier puis déplier « Validés » redessine l'étape.
+  await page.evaluate(async () => { (await import('/js/modules/achatscommun/compte-lecteur.js')).noterCompte({ role: 'lecteur' }); });
+  await replier.click();
+  await expect(bon(page, '8812')).toHaveCount(0);
+  await replier.click();
+  for (const n of ['8812', '8813', '8817', '8820', '8824']) await expect(bon(page, n)).toBeVisible();
+  for (const [n, action] of ecritures) await expect(bon(page, n).locator(`[data-action="${action}"]`)).toHaveCount(0);
+  await expect(bloc(page).locator('[data-action="valider-tous-bl"]')).toHaveCount(0);
+  // Il ne reste que lire : aucun autre bouton d'action dans l'étape.
+  expect(await bloc(page).locator('[data-action]').evaluateAll((l) => [...new Set(l.map((x) => x.dataset.action))].sort())).toEqual(['replier-valides', 'voir-bl']);
+  await bon(page, '8813').locator('[data-action="voir-bl"]').click();
+  await expect(page.locator('[data-role="colonne-pdf"] [data-role="nom-du-bl"]')).toHaveText('BL 8813');
+  expect(await gestes(page)).toEqual([]);
+});
