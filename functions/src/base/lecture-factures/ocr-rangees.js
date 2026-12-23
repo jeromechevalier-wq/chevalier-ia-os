@@ -318,11 +318,13 @@ export function jumellesDansLOrdre({ pages, lignes, cadres, deja = [] }) {
     const memeLibelle = new Set(g.map((l) => compact(designationSansAjout(l)))).size === 1;
     const prix = [...new Set(g.map((l) => Math.abs(Number(l.prix_unitaire ?? l.pu))).filter((x) => Number.isFinite(x) && x > 0))];
     // Une AUTRE ligne, sans cadre (ou au cadre sans rangée), quel que soit son montant : si une rangée de l'entre-deux la prouve aussi, cette rangée est peut-être la sienne. Un doute = rien.
-    // Seule exception : son montant n'est que le prix unitaire des jumelles (le même article acheté une fois) et la rangée finit par le montant des jumelles.
+    // Seule exception : son montant n'est que le prix unitaire des jumelles ET son propre prix unitaire (le même article acheté une fois), la rangée finit par le montant des jumelles
+    // et ne porte ce nombre qu'UNE fois. La rangée de l'autre ligne le porte deux fois (prix et montant) : elle reste la sienne, même si sa dernière colonne (un taux) vaut le montant des jumelles.
     const rivales = L.filter((x) => !positions.has(Number(x.position)) && place(Number(x.position)) === null).map((x) => {
       const prouve = preuveDe(x);
-      const memeQueLePrix = cts(x.montant_ht) !== cts(ht) && prix.some((v) => cts(v) === cts(x.montant_ht));
-      return (r) => prouve(r) && !(memeQueLePrix && montantDeFin(r) === cts(ht));
+      const sien = Math.abs(Number(x.montant_ht));
+      const achatUnique = cts(sien) !== cts(ht) && prix.some((v) => cts(v) === cts(sien)) && cts(x.prix_unitaire ?? x.pu) === cts(sien);
+      return (r) => prouve(r) && !(achatUnique && montantDeFin(r) === cts(ht) && r.jetons.filter((j) => j.w !== -1 && egal(j.v, sien)).length === 1);
     });
     const semblable = (r) => g.some((l) => !interdite(r, l)) && (preuves.some((p) => p(r))
       || ((refs.some((x) => aLaReference(r, x)) || libelles.some((x) => ` ${r.n} `.includes(` ${x} `))) && prix.some((x) => portePrix(r, x)) && r.jetons.some((j) => unChiffrePres(j.v, ht))));

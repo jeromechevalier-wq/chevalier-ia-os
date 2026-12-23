@@ -435,6 +435,10 @@ describe('OCR · lignes jumelles, scans en couches et lignes sans rangée (CSJ, 
     // Le montant de la ligne 3 n'est que le prix unitaire des jumelles, dont les rangées finissent par leur vrai montant : aucun doute, elles gardent leurs cadres.
     const c = p(trois(8), ['8,00', '80,00'], ['8,00', '80,00'], ['8,00', '8,00']);
     assert.deepEqual([c[1], c[2]], [0.2, 0.24]);
+    // Dernière colonne = un taux « 20,00 », égal au montant des jumelles : la rangée de la ligne 3 (achetée une fois, 2,00) finit aussi par 20,00, mais porte 2,00 deux fois. Seconde jumelle illisible : rien.
+    const taux = [[rangee(0.2, 'PEINTB', 'Peinture blanche satin', '2,00', '20,00', '20,00'), rangee(0.24, 'P??', '2x,??'), rangee(0.28, 'PEINTB', 'Peinture blanche satin', '2,00', '2,00', '20,00')]];
+    const deux = [l(1, 'PEINTB', 'Peinture blanche satin', 20, 2), l(2, 'PEINTB', 'Peinture blanche satin', 20, 2), l(3, 'PEINTB', 'Peinture blanche satin', 2, 2)];
+    assert.deepEqual(jumellesDansLOrdre({ pages: taux, lignes: deux, cadres: [] }), []);
   });
   test('CSJ-3 quater une rangée de récapitulatif sous les totaux ne compte pas comme rangée de jumelle (réserve b de la relecture)', () => {
     const lignes = [l(1, 'PEINTB', 'Peinture blanche satin', 80, 8), l(2, 'PEINTB', 'Peinture blanche satin', 80, 8)];
