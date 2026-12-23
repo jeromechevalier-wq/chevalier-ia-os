@@ -143,16 +143,7 @@ export async function poserFauxReseau(page, options = {}) {
       }
       if (u.pathname === '/action/accepter_facture' && init.method === 'POST') {
         const f = faux.factures.find((x) => x.id === corps.facture_id);
-        Object.assign(f, { statut: 'acceptee', chantier_id: corps.chantier_id ?? null, etablissement_id: corps.etablissement_id, date_decision: '2026-12-16T10:00:00Z', decide_par: 'personne@exemple.test' });
-        return rep({ ok: true });
-      }
-      // Relier toute la facture (005) : refusée si elle a déjà un chantier ; le miroir de la 100 : une réponse « Où » de toute la facture déjà posée cède la place au chantier de la facture.
-      if (u.pathname === '/action/relier_chantier' && init.method === 'POST') {
-        const f = faux.factures.find((x) => x.id === corps.facture_id);
-        if (faux.refuserRelier || f.chantier_id) return rep({ code: 'facture_deja_reliee', message: 'Cette facture est déjà reliée à un chantier.' }, 409);
-        f.chantier_id = corps.chantier_id;
-        const posee = poses(f.id).find((e) => e.niveau === 'facture' && e.origine === 'personne');
-        if (posee) { faux.ordre += 1; Object.assign(posee, { reponse: 'chantier', chantier_id: corps.chantier_id, origine: 'cadre_chantier', ordre: faux.ordre }); }
+        Object.assign(f, { statut: 'acceptee', chantier_id: corps.chantier_id ?? poses(f.id).find((x) => x.niveau === 'facture' && x.origine === 'personne')?.chantier_id ?? null, etablissement_id: corps.etablissement_id, date_decision: '2026-12-16T10:00:00Z', decide_par: 'personne@exemple.test' });
         return rep({ ok: true });
       }
       if (u.pathname === '/rest/v1/v_reprise_reouverture') { const r = faux.reprises[eq(u, 'facture_id')]; return liste(r ? [r] : []); }
@@ -205,6 +196,8 @@ export async function poserFauxReseau(page, options = {}) {
         const e = { facture_id: f.id, question: 'ou', niveau: corps.niveau, bon_numero: corps.bon_numero ?? null, ligne_id: corps.ligne_id ?? null, ligne_position: corps.ligne_position ?? null, ordre: faux.ordre,
           reponse: ecrit, chantier_id: ecrit === 'chantier' ? corps.chantier_id ?? null : null, parts: ecrit === 'partage' ? corps.parts : null, origine: 'personne', cree_par: 'personne@exemple.test' };
         faux.endroits = [...faux.endroits.filter((x) => x !== ici), e];
+        // 167 : le chantier de la facture suit la réponse de toute la facture (vide pour Stock, Aucun chantier, « À choisir »).
+        if (corps.niveau === 'facture') f.chantier_id = e.chantier_id;
         sessionStorage.setItem('af3b-endroits', JSON.stringify({ endroits: faux.endroits, ordre: faux.ordre }));
         return rep({ ok: true, resultat: 'ecrit', ordre: faux.ordre, reponse: ecrit });
       }

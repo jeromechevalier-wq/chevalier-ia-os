@@ -293,7 +293,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     creerChantier: () => creerUnChantier(), reprise: () => (chantierRepris && choixChantier && d?.f?.statut === 'a_valider' ? choixChantier : null),
     actionFiche: () => boutonDesEtapes(), repere: () => repereEtape, controles: () => resumeDesControles(),
     moi: () => moi, // A10 : « validée par toi »
-    relierFacture: (chantierId) => relierDepuisLaListe(chantierId),
+    relireFacture: () => relireChantierDeLaFacture(),
   });
   // Relecture Opus du 17/12 (constat 2) : un geste de l'étape « Chantiers » change l'état calculé (104 : case « chantier ») ; l'étiquette d'état est relue avant de redessiner,
   // sinon elle resterait périmée jusqu'à la relecture suivante. Lecture en échec : `lireEtatIa` rend null (mot de repli), jamais d'erreur.
@@ -1302,14 +1302,13 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   /**
    * A4 « fiche sans réouverture » (22/12/2026, brief §3.6) : la carte « Décision » d'une facture qui compte est retirée (titre, badge, « le … par … », motif, « Chantier : »,
    * et son bouton de réouverture). Il ne reste que les boutons qui n'ont pas d'autre place : « Rejeter la facture » quand la ligne des étapes ne le porte pas, « Relier à un
-   * chantier » sur une base sans l'étape « Chantiers », et « Changer de chantier » tant que le chantier de toute la facture vient de l'ancien cadre (`poseeALEtape` faux : Décision prise seul, voir la PR). Rien à montrer :
+   * chantier » et « Changer de chantier » seulement sur une base sans l'étape « Chantiers ». Rien à montrer :
    * liste vide (aucune carte). Le chemin de réouverture reste dans le code : le crayon de la référence ou de l'unité d'une ligne y mène (jusqu'à B1b).
    */
   function blocDejaDecidee(f) {
-    // AF3b.11 : « Changer de chantier » reste tant que la destination de toute la facture vient du cadre ; posée à l'étape, on la change à l'étape.
-    // 23/12/2026 (décision de Jérôme) : on relie avec les listes de l'étape « Chantiers » ; le bouton « Relier à un chantier » ne reste que sur une base qui n'a pas ces listes.
+    // 23/12/2026 (décision du propriétaire) : on relie et on change de chantier avec les listes de l'étape « Chantiers » ; « Relier » et « Changer de chantier » ne restent que sur une base sans ces listes.
     const lia = etape.ancienCadre() ? offreLiaison(f) : 'aucune';
-    const chg = etape.poseeALEtape(d) ? 'aucune' : offreChangementChantier(f, { supabase: donnees().estSupabase() });
+    const chg = etape.ancienCadre() ? offreChangementChantier(f, { supabase: donnees().estSupabase() }) : 'aucune';
     const rejeter = f.statut === 'acceptee' && !donnees().estSupabase() && !etape.porteAction() && !compteLecteur();
     const relierOk = lia === 'bouton' && !compteLecteur();
     const changerOk = chg !== 'aucune' && !compteLecteur();
@@ -1376,7 +1375,8 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     accepteEnCours = true; poserOccupe(true); erreurDecision = ''; majDecision();
     try { await actionsBase().validerFacture(corps); } catch (e) { await refusServeur(e); return; }
     annoncer('facture-validee', { id: d.f.id }); // or du village (27/11/2026) : APRÈS la réussite, jamais attendu ; le serveur revérifie dans la base
-    const chantier = choixChantier && etape.ancienCadre() ? { id: choixChantier.id, nom: d.chantiers?.find((c) => c.id === choixChantier.id)?.nom ?? null } : null;
+    const chantier = choixChantier && etape.ancienCadre() ? { id: choixChantier.id, nom: d.chantiers?.find((c) => c.id === choixChantier.id)?.nom ?? null }
+      : !etape.ancienCadre() && d.f.chantier_id ? { id: d.f.chantier_id, nom: d.f.chantiers?.nom ?? null } : null; // 167 : le chantier choisi à l'étape reste sur la facture
     const ecrit = ecritAcceptee({ etablissementId: choixAgence.id, chantier, malgreAlerte: alertes.length > 0, motif: alertes.length ? motifAccept.trim() : null });
     motifAccept = ''; choixChantier = null; choixAgence = null; agenceDevinee = false;
     await decisionFaite('Facture acceptée', 'acceptee', ecrit);
@@ -1487,18 +1487,17 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   }
 
   /**
-   * 23/12/2026 : le chantier choisi dans la liste « Toute la facture » d'une facture qui compte et n'a pas encore de chantier : la MÊME écriture que l'ancien bouton (`relier_chantier`),
-   * pour que la liste des factures, l'export, l'écran Chantiers et l'assistant, qui lisent le chantier de la facture, le reçoivent. Un refus est levé : l'étape le dit au-dessus du tableau.
+   * 23/12/2026 : après un choix sur « Toute la facture », la base écrit aussi le chantier de la facture (migration 167) : on relit CE champ seulement (l'agence ou le motif en
+   * cours de saisie ne bougent pas), sinon le geste suivant enverrait un « chantier vu » périmé. Lecture en échec : la valeur d'avant reste, la porte dira « a changé ».
    */
-  async function relierDepuisLaListe(chantierId) {
-    poserOccupe(true);
-    try { await donnees().relier(d.f.id, chantierId); } catch (e) {
-      poserOccupe(false);
-      if (vivant && (CODES_LIAISON_PERIMEE.has(e?.code) || CODES_A_RECHARGER.has(e?.code))) void charger(true);
-      throw e;
-    }
-    if (!vivant) { poserOccupe(false); return; }
-    await apresEcriture(null, ecritReliee({ id: chantierId, nom: d?.chantiers?.find((c) => c.id === chantierId)?.nom ?? null }));
+  async function relireChantierDeLaFacture() {
+    const id = d?.f?.id;
+    if (!vivant || !id) return;
+    rapide.jeter();
+    try {
+      const f = await donnees().lireFacture(id);
+      if (vivant && f && d?.f?.id === id) d = { ...d, f: { ...d.f, chantier_id: f.chantier_id ?? null, chantiers: f.chantiers ?? null } };
+    } catch (e) { console.warn('Facture : relecture du chantier impossible', e?.code ?? e?.message); }
   }
 
   /** A32 : le nom affiché d'un chantier (liste des chantiers, sinon le nom lu sur la facture). */
