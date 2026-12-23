@@ -1,0 +1,149 @@
+// L'étape « 5 · Comptes » de la fiche d'une facture (23/12/2026, maquette validée par le propriétaire, migration 180). Un test par point (CO-E1…). Ordinateur seulement. Données et numéros de compte
+// INVENTÉS (dépôt public). Captures (claires et sombres) seulement si CAPTURES_CO est donné (dossier hors du dépôt).
+import { test, expect, attendreCalme } from './outils.js';
+import { ouvrirFiche, ronds, ouvrirEtape } from './_faux-affectation.js';
+import { COMPTES, MATIERES, PETIT, LOCATIONS, ENERGIE } from './_faux-comptes.js';
+
+const DOSSIER = process.env.CAPTURES_CO;
+// af1 : 13 lignes à 100 €. Proposé pour toute la facture (catégorie), différent sur la 9 (carnet), à choisir sur la 8 (plusieurs comptes).
+const DEPART = { comptes: COMPTES, facture: { categorie: 'materiaux', habituel: MATIERES },
+  lignes: { ...Object.fromEntries(Array.from({ length: 13 }, (_, i) => [i + 1, { categorie: 'materiaux' }])), 8: { categorie: 'locations', raison: 'plusieurs' }, 9: { categorie: 'fournitures', lien: { compte_id: PETIT, validations_de_suite: 1 } } } };
+const ouvrir = (page, plus = {}, options = {}) => ouvrirFiche(page, 'af1', { comptes: { ...DEPART, ...plus }, agencesPosees: true, ...options });
+const rond = (page) => ronds(page).locator('[data-rond="comptes"]');
+const etape = (page) => page.locator('[data-bloc="etape-comptes"]');
+const facture = (page) => etape(page).locator('[data-role="compte-facture"]');
+const ligne = (page, n) => etape(page).locator(`[data-endroit="ligne:af1-l${n}"]`);
+const laCase = (carte) => carte.locator('[data-role="case-compte"]');
+const menu = (page) => page.locator('[data-role="menu-case"]');
+const envois = (page, chemin = '/action/affecter_compte') => page.evaluate((c) => window.__appels.filter((a) => a.chemin === c).map((a) => a.corps), chemin);
+const entrer = async (page) => { await rond(page).click(); await expect(etape(page)).toBeVisible(); };
+async function capturer(page, nom, cible) {
+  if (!DOSSIER) return;
+  for (const theme of ['clair', 'sombre']) {
+    await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
+    await cible.first().evaluate((e) => e.scrollIntoView({ block: 'start' }));
+    await attendreCalme(page, 200, 2000);
+    await page.screenshot({ path: `${DOSSIER}/${nom}-${theme}.png`, animations: 'disabled' });
+  }
+}
+
+test('CO-E1 un compte proposé pour toute la facture ; la ligne qui diffère montre le sien, celle qui hésite est à choisir, les autres suivent', async ({ page }) => {
+  await ouvrir(page);
+  await expect(rond(page)).toContainText('5 · Comptes 0 %');
+  await entrer(page);
+  await expect(facture(page)).toHaveAttribute('data-etat', 'propose');
+  await expect(laCase(facture(page))).toContainText('601000 · Achats de matières');
+  await expect(facture(page)).toContainText('Catégorie : Matériaux · d’après la catégorie');
+  await expect(ligne(page, 9)).toContainText('retenu du dernier choix');
+  await expect(laCase(ligne(page, 9))).toContainText('606300');
+  await expect(ligne(page, 8)).toContainText('plusieurs comptes possibles');
+  await expect(laCase(ligne(page, 8))).toHaveText(/À choisir/);
+  await expect(ligne(page, 1)).toHaveAttribute('data-etat', 'herite');
+  await expect(ligne(page, 1)).toContainText('comme toute la facture');
+  await expect(etape(page).locator('[data-role="reste-comptes"]')).toHaveText('Reste : 1 ligne à choisir');
+  await expect(etape(page).locator('[data-action="valider-comptes"]')).toHaveText('✓ Valider les propositions (2)');
+  expect(await envois(page)).toEqual([]); // rien n'est enregistré tant que personne ne valide
+  await expect(facture(page).locator('[data-role="etoile-lien"]')).toHaveCount(0); // le carnet a un seul étage : l'article
+  await capturer(page, 'CO-E1-etape', etape(page));
+});
+
+test('CO-E2 « Valider les propositions » : la facture d’abord, puis la ligne ; le rond compte seulement ce qui est choisi', async ({ page }) => {
+  await ouvrir(page);
+  await entrer(page);
+  await etape(page).locator('[data-action="valider-comptes"]').click();
+  await expect(facture(page)).toContainText('choisi par toi');
+  await expect(ligne(page, 9)).toHaveAttribute('data-etat', 'valide');
+  expect(await envois(page)).toEqual([
+    { facture_id: 'af1', niveau: 'facture', ligne_id: null, reponse: 'compte', compte_id: MATIERES, ordre_vu: null },
+    { facture_id: 'af1', niveau: 'ligne', ligne_id: 'af1-l9', reponse: 'compte', compte_id: PETIT, ordre_vu: null }]);
+  await expect(rond(page)).toContainText('92 %');
+  await expect(etape(page).locator('[data-action="valider-comptes"]')).toHaveCount(0);
+  await laCase(ligne(page, 8)).click();
+  await menu(page).getByRole('option', { name: '613500 · Locations' }).click();
+  await expect(rond(page)).toContainText('100 % ✓');
+  await expect(etape(page).locator('[data-role="reste-comptes"]')).toHaveText('Toutes les lignes ont un compte');
+  await capturer(page, 'CO-E2-complet', etape(page));
+});
+
+test('CO-E3 la liste : la proposition, « Comme toute la facture », les comptes utiles ; « Voir tous les comptes » ; la recherche cherche partout ; un compte retiré n’y est jamais', async ({ page }) => {
+  await ouvrir(page);
+  await entrer(page);
+  await laCase(ligne(page, 9)).click();
+  const textes = () => menu(page).getByRole('option').allInnerTexts();
+  expect((await textes()).map((t) => t.replace(/\s+/g, ' ').trim())).toEqual(['606300 · Petit équipement (retenu du dernier choix)', 'Comme toute la facture', '601000 · Achats de matières', '613500 · Locations', '624100 · Transports sur achats']);
+  await capturer(page, 'CO-E3-liste', ligne(page, 7));
+  await menu(page).locator('[data-action="tous-les-comptes"]').click();
+  await expect(menu(page).getByRole('option', { name: '606100 · Énergie et eau' })).toBeVisible();
+  await expect(menu(page)).not.toContainText('Ancien compte');
+  await menu(page).locator('[data-action="tous-les-comptes"]').click();
+  await expect(menu(page).getByRole('option', { name: '606100 · Énergie et eau' })).toHaveCount(0);
+  await menu(page).locator('[data-role="chercher-compte"]').fill('energie');
+  await menu(page).getByRole('option', { name: '606100 · Énergie et eau' }).click();
+  await expect(ligne(page, 9)).toContainText('606100');
+  expect((await envois(page)).map((x) => x.compte_id)).toEqual([ENERGIE]);
+});
+
+test('CO-E4 changer le compte de la facture ne change pas la ligne qui a le sien ; « Comme toute la facture » la remet dessous', async ({ page }) => {
+  await ouvrir(page);
+  await entrer(page);
+  await laCase(ligne(page, 9)).locator('xpath=ancestor::*[@data-role="compte-ligne"]').locator('[data-action="valider-case"]').click();
+  await expect(ligne(page, 9)).toHaveAttribute('data-etat', 'valide');
+  await laCase(facture(page)).click();
+  await menu(page).getByRole('option', { name: '613500 · Locations' }).click();
+  await expect(laCase(facture(page))).toContainText('613500');
+  await expect(laCase(ligne(page, 9))).toContainText('606300');
+  await expect(laCase(ligne(page, 1))).toContainText('613500');
+  await laCase(ligne(page, 9)).click();
+  await menu(page).getByRole('option', { name: 'Comme toute la facture' }).click();
+  await expect(ligne(page, 9)).toHaveAttribute('data-etat', 'herite');
+  await expect(laCase(ligne(page, 9))).toContainText('613500');
+  expect((await envois(page)).at(-1)).toEqual({ facture_id: 'af1', niveau: 'ligne', ligne_id: 'af1-l9', reponse: 'comme_au_dessus', compte_id: null, ordre_vu: 1 });
+  expect((await envois(page))[1].compte_id).toBe(LOCATIONS);
+});
+
+test('CO-E5 l’étoile d’une ligne est celle des autres listes : au deuxième même choix, la question ; « oui » règle le lien', async ({ page }) => {
+  await ouvrir(page);
+  await entrer(page);
+  await expect(ligne(page, 9).locator('[data-role="etoile-lien"] [data-role="etoile-ia"]')).toHaveCount(1);
+  await ligne(page, 9).locator('[data-action="valider-case"]').click();
+  await expect(ligne(page, 9)).toHaveAttribute('data-etat', 'valide');
+  await capturer(page, 'CO-E5-question', ligne(page, 8));
+  await ligne(page, 9).locator('[data-role="etoile-ia"]').first().click();
+  await menu(page).locator('[data-role="choix-etoile"][data-mode="sans_ia"]').click();
+  await expect.poll(() => envois(page, '/action/regler_mode_compte')).toEqual([{ id: 'lien-9', mode: 'sans_ia', mode_vu: 'manuel' }]);
+});
+
+test('CO-E6 un refus s’écrit en haut de l’étape et rien n’est marqué choisi', async ({ page }) => {
+  await ouvrir(page, { refus: { code: 'a_change', message: 'Ce choix vient de changer. Recharge la page.' } });
+  await entrer(page);
+  await etape(page).locator('[data-action="valider-comptes"]').click();
+  await expect(etape(page).locator('[data-role="erreur-compte"]')).toHaveText('Ce choix vient de changer. Recharge la page.');
+  await expect(facture(page)).toHaveAttribute('data-etat', 'propose');
+  expect(await envois(page)).toHaveLength(1); // le premier refus arrête la suite
+  await capturer(page, 'CO-E6-refus', etape(page));
+});
+
+test('CO-E7 sans la migration : « plus tard » comme avant ; sans liste de comptes : gris avec la raison ; lecture en panne : les autres étapes marchent', async ({ page }) => {
+  await ouvrirFiche(page, 'af1', { agencesPosees: true });
+  await expect(rond(page)).toContainText('plus tard');
+  await expect(rond(page)).toHaveClass(/eteint/);
+});
+test('CO-E7b liste de comptes vide : le rond est gris avec un ⓘ', async ({ page }) => {
+  await ouvrir(page, { comptes: [] });
+  await expect(rond(page)).toHaveClass(/eteint/);
+  await expect(rond(page)).not.toContainText('plus tard');
+  await expect(rond(page).locator('button')).toHaveCount(1);
+});
+test('CO-E7c lecture en panne : « Comptes » le dit, « Chantiers » s’ouvre', async ({ page }) => {
+  await ouvrir(page, { panne: true });
+  await entrer(page);
+  await expect(etape(page)).toContainText('n’ont pas pu être lus');
+  await ouvrirEtape(page);
+});
+
+test('CO-E8 une facture rejetée : les comptes se lisent, rien ne se change', async ({ page }) => {
+  await ouvrirFiche(page, 'af4', { comptes: DEPART, agencesPosees: true });
+  await entrer(page);
+  await expect(laCase(facture(page))).toBeDisabled();
+  await expect(etape(page).locator('[data-action="valider-comptes"], [data-action="valider-case"]')).toHaveCount(0);
+});
