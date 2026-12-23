@@ -346,7 +346,7 @@ export function jumellesDansLOrdre({ pages, lignes, cadres, deja = [] }) {
 }
 
 /** Un nombre écrit seul dans un mot (« 33,50 », « 5 »), en valeur absolue ; sinon null. */
-const nombreSeul = (x) => (/^-?\d+(?:[.,]\d{1,5})?-?$/.test(x) ? Math.abs(Number(x.replace(/-/g, '').replace(',', '.'))) : null);
+const nombreSeul = (x) => (/^-?\d+(?:[.,]\d{1,5})?-?$/.test(x) ? Math.abs(Number.parseFloat(x.replace(',', '.'))) : null);
 /** La quantité et le prix unitaire de la ligne sont-ils écrits sur la rangée, dans deux mots différents ? */
 function porteLeCalcul(r, q, pu) {
   const nombres = r.texte.split(/[\s|]+/).map(nombreSeul).filter((v) => v !== null);
