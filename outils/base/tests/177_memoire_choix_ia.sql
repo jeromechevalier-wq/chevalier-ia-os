@@ -278,6 +278,20 @@ select public.desactiver_agence(pg_temp.id('AG2'), 'alice@exemple.test');
 select pg_temp.egal(pg_temp.propa(pg_temp.id('A2')) || ' ' || (select v.choix_ferme::text from public.v_choix_ia_retenus v where v.ecrit like '1 rue%'), 'depot -:inactive true', 'MC-7 : agence désactivée : plus proposée, et la table le dit');
 select pg_temp.devant('espace-a', 'n8n', '');
 select pg_temp.egal(public.geste_d_une_personne(), false, 'MC-7 : un robot n''est pas une personne');
+-- Un rôle de robot qui décide une facture (ancienne voie), même au nom d'une personne : sa décision passe, rien n'est retenu ni compté.
+select pg_temp.devant('espace-a', 'alice@exemple.test');
+select pg_temp.fa('R1', 'A', array['Texte du robot']);
+create temp table avantrobot as select (select count(*) from public.noms_chantiers_lus) as liens, (select count(*) from public.choix_ia_verdicts) as verdicts;
+create temp table robot177 as select pg_temp.id('R1') as f, pg_temp.id('AGA') as ag, pg_temp.id('X') as ch;
+grant select on robot177 to robot_reflets;
+reset role;
+set role robot_reflets;
+update public.factures set statut = 'acceptee', etablissement_id = r.ag, chantier_id = r.ch, decide_par = 'alice@exemple.test', decide_par_id = gen_random_uuid() from robot177 r where id = r.f;
+reset role;
+set role porte;
+select pg_temp.devant('espace-a', 'alice@exemple.test');
+select pg_temp.egal((select f.statut::text from public.factures f where f.id = pg_temp.id('R1')), 'acceptee', 'MC-7 : la décision d''un rôle de robot n''est jamais bloquée');
+select pg_temp.egal((select a.liens = (select count(*) from public.noms_chantiers_lus) and a.verdicts = (select count(*) from public.choix_ia_verdicts) from avantrobot a), true, 'MC-7 : et elle ne retient ni ne compte rien');
 select pg_temp.devant('espace-a', 'alice@exemple.test');
 
 -- ------------------------------------------------------------------ MC-8 : droits, espaces, ajout seul
