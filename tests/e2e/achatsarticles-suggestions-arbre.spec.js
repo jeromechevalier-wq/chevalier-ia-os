@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { test, expect, connecter, ecrireDocument } from './outils.js';
 import { FICHE, DONNEES, T0, installerFausseBase } from './_faux-base-articles.js';
 import { poserFauxPreferences } from './_faux-preferences.js';
+import { AN, coutArticle } from './_couts-hausses.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/achatsarticles-suggestions-arbre/', import.meta.url));
 const capturer = (page, nom) => page.locator('.page-rapprochements').screenshot({ path: `${DOSSIER}${nom}.png`, animations: 'disabled' });
@@ -24,6 +25,7 @@ const TABLES = ({ nomR5 = 'Peinture façade', prixA8 = 9 } = {}) => {
   t.lignes_facture.push(ligne('l8', 'a8', prixA8), ligne('l9', 'a9', 40), ligne('l10', 'a10', 44), ligne('l11', 'a11', 38));
   const carte = (id, ref, prix, moins = null, surcout = null) => ({ article_fournisseur_id: id, periode_mois: 12, article_reference_id: ref, article_moins_cher_id: moins, surcout_an: surcout, prix_dernier: prix });
   t.v_hausses_cartes = [carte('a1', 'r1', 10), carte('a2', 'r1', 12, 'a1', 247)];
+  t.v_carnets_hausses = [coutArticle('a1', AN, 0, 0), coutArticle('a2', AN, 250, 10), coutArticle('a8', AN, null, null), ...['a9', 'a10', 'a11'].map((a) => coutArticle(a, AN, null, null, { etat: 'un_seul_achat' }))];
   const poids = (id, ht, p) => ({ article_fournisseur_id: id, achete_ht_12_mois: ht, nb_factures_12_mois: ht ? 1 : 0, poids: p });
   t.v_td_articles_poids = [poids('a1', 1000, 'A'), poids('a2', 600, 'A'), poids('a5', 150, 'A'), poids('a6', 100, 'A'), poids('a8', 90, 'A'), poids('a9', 400, 'A'), poids('a10', 440, 'A'), poids('a11', 380, 'A')];
   return t;
@@ -63,6 +65,7 @@ test('S1 le filtre « Suggestions IA à valider » montre les articles internes 
     await expect(article(page, id)).toHaveClass(/ligne-suggestion/);
     await expect(article(page, id).locator('td[data-libelle="Rapprochement"]')).toContainText('À valider');
   }
+  await page.setViewportSize({ width: 1280, height: 900 }); // deux colonnes « Coût de la hausse » (23/12/2026) : tout tient dès 1280 px ; en dessous, le cadre du tableau défile (règle du 08/12)
   expect(await sansDefilementLateral(page)).toBe(true); // la sous-ligne (pastille + 2 boutons) tient dans sa colonne
   await capturer(page, 'S1-parent-deplie');
 });
@@ -78,13 +81,13 @@ test('S2 le moins cher d’un article interne proposé est marqué « à valider
   await expect(article(page, 'a11').locator('[data-role="moins-cher"]')).toHaveText('le moins cher');
   await expect(article(page, 'a11').locator('[data-role="moins-cher-a-valider"]')).toHaveText('à valider');
   await expect(article(page, 'a9').locator('[data-role="moins-cher"]')).toHaveCount(0);
-  // Aucun article validé : le surcoût n'est pas calculé par la base (elle ne compare que les validés) : « – ⓘ » et la raison, jamais un faux chiffre.
-  await expect(groupe(page, 'r5').locator('td.col-surcout [data-role="info"]')).toHaveAttribute('aria-label', /ne compare que les articles validés/);
-  await expect(article(page, 'a9').locator('td.col-surcout [data-role="info"]')).toHaveAttribute('aria-label', /ne compare que les articles validés/);
+  // Un seul achat de chaque article : pas de hausse à mesurer : « – ⓘ » et la raison, jamais un faux chiffre.
+  await expect(groupe(page, 'r5').locator(`td.col-cout[data-annee="${AN}"] [data-role="info"]`)).toHaveAttribute('aria-label', /Coût de la hausse/);
+  await expect(article(page, 'a9').locator(`td.col-cout[data-annee="${AN}"] [data-role="info"]`)).toHaveAttribute('aria-label', /Un seul achat depuis le/);
   await capturer(page, 'S2-moins-cher-a-valider');
 });
 
-test('S3 un article interne validé reçoit sa suggestion DANS son groupe : suggestion la moins chère = « à valider » sur le parent, surcoût « – ⓘ » (jamais un chiffre qui contredit la ligne) ; texte atténué, Accepter / Refuser', async ({ page }) => {
+test('S3 un article interne validé reçoit sa suggestion DANS son groupe : suggestion la moins chère = « à valider » sur le parent, coût des hausses : la somme, la suggestion dite « sans calcul » ; texte atténué, Accepter / Refuser', async ({ page }) => {
   await ouvrir(page);
   const r1 = groupe(page, 'r1');
   await expect(r1.locator('td[data-libelle="Fournisseurs"]')).toHaveText('3 fournisseurs');
@@ -92,12 +95,12 @@ test('S3 un article interne validé reçoit sa suggestion DANS son groupe : sugg
   await expect(r1.locator('.pastille-suggestions')).toHaveText('1 suggestion');
   expect(espaces(await r1.locator('[data-role="prix-association"]').innerText())).toContain('9,00 € – 12,00 €');
   await expect(r1.locator('[data-role="moins-cher-a-valider-parent"]')).toHaveText('à valider');
-  // Le surcoût du parent et de chaque validé : « – ⓘ » avec la raison « le moins cher est une suggestion ».
-  await expect(r1.locator('td.col-surcout [data-role="info"]')).toHaveAttribute('aria-label', /moins cher de cet article interne est une suggestion/);
+  // Le coût des hausses ne dépend pas du moins cher : la somme des articles calculés, et ce qui n'est pas compté.
+  expect(espaces(await r1.locator(`td.col-cout[data-annee="${AN}"]`).innerText())).toMatch(/^250 € · .* 1 sans calcul/);
   await triangle(page, 'r1').click();
   const sousR1 = async () => { const o = await ordre(page); const i = o.indexOf('g:r1'); return o.slice(i + 1, i + 4); };
   expect(await sousR1()).toEqual(['e:a1', 'e:a2', 'e:a8']); // les validés d'abord, le bloc des suggestions à la suite
-  await expect(article(page, 'a2').locator('td.col-surcout [data-role="info"]')).toHaveAttribute('aria-label', /moins cher de cet article interne est une suggestion/);
+  await expect(article(page, 'a2').locator(`td.col-cout[data-annee="${AN}"]`)).toContainText('250');
   await expect(article(page, 'a8')).toHaveClass(/ligne-suggestion/);
   await expect(article(page, 'a1')).not.toHaveClass(/ligne-suggestion/);
   await expect(article(page, 'a8').locator('[data-role="moins-cher-a-valider"]')).toHaveText('à valider');
@@ -111,15 +114,14 @@ test('S3 un article interne validé reçoit sa suggestion DANS son groupe : sugg
   await page.evaluate(() => document.documentElement.removeAttribute('data-theme'));
 });
 
-test('S3b la suggestion est PLUS CHÈRE que le moins cher validé : les validés gardent le surcoût de la base, le parent dit « au moins » (la suggestion n’est pas encore comptée), pas de « à valider » sur le parent', async ({ page }) => {
+test('S3b la suggestion est PLUS CHÈRE que le moins cher validé : les validés gardent leur coût des hausses, le parent dit « 1 sans calcul », pas de « à valider » sur le parent', async ({ page }) => {
   await ouvrir(page, { tables: TABLES({ prixA8: 15 }) });
   const r1 = groupe(page, 'r1');
   await expect(r1.locator('[data-role="moins-cher-a-valider-parent"]')).toHaveCount(0);
-  expect(espaces(await r1.locator('td.col-surcout').innerText())).toContain('au moins');
-  await expect(r1.locator('td.col-surcout [data-role="info"]')).toHaveAttribute('aria-label', /suggestion de l’IA n’est pas encore compté/);
+  await expect(r1.locator(`td.col-cout[data-annee="${AN}"]`)).toContainText('1 sans calcul');
   await triangle(page, 'r1').click();
-  await expect(article(page, 'a2').locator('[data-role="surcout-montant"]')).toContainText('250');
-  await expect(article(page, 'a8').locator('td.col-surcout [data-role="info"]')).toHaveAttribute('aria-label', /ne compare que les articles validés/);
+  await expect(article(page, 'a2').locator(`td.col-cout[data-annee="${AN}"]`)).toContainText('250');
+  await expect(article(page, 'a8').locator(`td.col-cout[data-annee="${AN}"] [data-role="info"]`)).toHaveAttribute('aria-label', /Aucun achat depuis le/);
 });
 
 test('S3c un seul trait en pointillés, au-dessus du BLOC des suggestions (pas un par suggestion)', async ({ page }) => {
@@ -231,9 +233,9 @@ test('I2 vue « Rapprochés » : le parent d’un groupe mixte garde ses valeurs
   await expect(r1.locator('td[data-libelle="Fournisseurs"]')).toHaveText('2 fournisseurs');
   await expect(r1.locator('[data-role="moins-cher-a-valider-parent"]')).toHaveCount(0);
   await expect(r1.locator('.pastille-suggestions')).toHaveText('1 suggestion');
-  // Surcoût : comme avant, le total des validés, sans « au moins ».
-  await expect(r1.locator('td.col-surcout')).toContainText('250');
-  await expect(r1.locator('td.col-surcout')).not.toContainText('au moins');
+  // Coût des hausses : la somme des validés, sans « sans calcul ».
+  await expect(r1.locator(`td.col-cout[data-annee="${AN}"]`)).toContainText('250');
+  await expect(r1.locator(`td.col-cout[data-annee="${AN}"]`)).not.toContainText('sans calcul');
   await capturer(page, 'I2-rapproches-groupe-mixte');
   // Filtre « Acheté » : la ligne affiche 1 600 € (validés) ; 1 690 € (avec la suggestion) ne doit pas la faire passer.
   const filtrer = async (champs) => {

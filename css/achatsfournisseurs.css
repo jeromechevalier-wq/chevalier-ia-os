@@ -63,15 +63,13 @@
   .tableau-fournisseurs td.col-actions .bouton, .cadre-suspects-liste .bouton { width: 100%; justify-content: center; }
   .cadre-suspects-resume { min-height: 44px; } /* zone de toucher de 44 px sur téléphone */
 }
-/* Idée 33 : colonne « Surcoût sur un an » (deux montants l'un sous l'autre, alignés à droite) et son sous-titre d'en-tête. */
+/* Colonnes de montants (« Total dépensé », « Coût de la hausse ») : alignées à droite, avec un sous-titre d'en-tête. */
 .tableau-fournisseurs td.col-total, .tableau-fournisseurs th.col-total { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .tableau-fournisseurs th.col-total .entete-colonne { justify-content: flex-end; }
 .tableau-fournisseurs th.col-total .entete-sous { white-space: normal; }
-.tableau-fournisseurs td.col-surcout, .tableau-fournisseurs th.col-surcout { text-align: right; font-variant-numeric: tabular-nums; }
-.tableau-fournisseurs td.col-surcout { min-inline-size: 12ch; max-inline-size: 22ch; } /* un texte de raison (F2…) passe à la ligne au lieu d'élargir la page */
-.tableau-fournisseurs td.col-surcout .sf-dernier, .tableau-fournisseurs td.col-surcout .sf-moyen { white-space: nowrap; }
-.tableau-fournisseurs td.col-surcout .sf-raison { overflow-wrap: anywhere; white-space: normal; }
-.tableau-fournisseurs th.col-surcout .entete-colonne { justify-content: flex-end; }
+.tableau-fournisseurs td.col-cout, .tableau-fournisseurs th.col-cout { text-align: right; font-variant-numeric: tabular-nums; }
+.tableau-fournisseurs td.col-cout { min-inline-size: 12ch; max-inline-size: 22ch; } /* « 1 200 € · +10 % · 2 sans calcul » passe à la ligne au lieu d'élargir la page */
+.tableau-fournisseurs th.col-cout .entete-colonne { justify-content: flex-end; }
 .tableau-fournisseurs th .entete-sous { display: block; font-size: var(--fs-petit); font-weight: normal; }
 /* Colonnes « En négociation » et « Sans nouvelles depuis » : au-delà de 30 jours, trait rouge ET les mots « à relancer » (jamais la couleur seule). */
 .tableau-fournisseurs td.col-negociation { font-variant-numeric: tabular-nums; }
@@ -92,7 +90,7 @@
   .tableau-fournisseurs td.col-iban .iban-complet { display: inline-block; white-space: normal; min-inline-size: 18ch; } /* l'IBAN passe sur deux lignes seulement quand la place manque */
   .tableau-fournisseurs th .entete-colonne .tri { white-space: normal; text-align: left; }
   .tableau-fournisseurs td.col-actions .bouton { white-space: normal; inline-size: 12ch; text-align: left; }
-  .tableau-fournisseurs th.col-surcout .tri, .tableau-fournisseurs th.col-total .tri { text-align: right; max-inline-size: 13ch; }
+  .tableau-fournisseurs th.col-cout .tri, .tableau-fournisseurs th.col-total .tri { text-align: right; max-inline-size: 13ch; }
   .tableau-fournisseurs th.col-negociation .entete-colonne { flex-wrap: wrap; max-inline-size: 11ch; row-gap: 0; }
   .tableau-fournisseurs th.col-nouvelles .entete-colonne { max-inline-size: 13ch; }
   .tableau-fournisseurs td.col-nouvelles { max-inline-size: 16ch; }
@@ -101,9 +99,9 @@
   /* La colonne « Sans nouvelles depuis » (07/12/2026) prend sa place sur « dernière le … » (Factures), qui passe sur deux lignes. */
   .tableau-fournisseurs td.col-factures .aide { display: block; max-inline-size: 12ch; }
   /* Réserve de largeur (07/12/2026) : il ne restait qu'une dizaine de pixels, et le texte de Linux, un peu plus large, faisait dépasser. Les icônes des deux colonnes de montants peuvent passer à la ligne. */
-  .tableau-fournisseurs th.col-total .entete-colonne, .tableau-fournisseurs th.col-surcout .entete-colonne, .tableau-fournisseurs th[data-colonne='factures'] .entete-colonne { flex-wrap: wrap; row-gap: 0; }
+  .tableau-fournisseurs th.col-total .entete-colonne, .tableau-fournisseurs th.col-cout .entete-colonne, .tableau-fournisseurs th[data-colonne='factures'] .entete-colonne { flex-wrap: wrap; row-gap: 0; }
   .tableau-fournisseurs th[data-colonne='factures'] .entete-colonne { max-inline-size: 12ch; }
-  .tableau-fournisseurs th.col-total .entete-sous, .tableau-fournisseurs th.col-surcout .entete-sous { max-inline-size: 14ch; margin-inline-start: auto; }
+  .tableau-fournisseurs th.col-total .entete-sous, .tableau-fournisseurs th.col-cout .entete-sous { max-inline-size: 14ch; margin-inline-start: auto; }
 }
 /* « Négociations » est un seul mot : sa colonne ne se serre pas sous lui quand ses cases ne disent que « – ». */
 .tableau-fournisseurs th.col-negociation { min-width: 7.5rem; }
@@ -113,6 +111,7 @@
 /* Kanban des négociations (dessin du 07/12/2026) : gabarit commun (.kanban, crm.css), colonnes sans couleur propre, cartes qui s'ouvrent (aucun glisser-déposer). */
 .kanban-negociations .colonne { --couleur: var(--bordure); }
 .kanban-negociations .carte-negociation { cursor: pointer; }
+.kanban-negociations .carte-sous[data-role='montant'] { display: block; } /* « Coût de la hausse récente : 300,00 € ⓘ » se lit comme une phrase, le montant ne part pas dans une deuxième colonne */
 .kanban-negociations .carte-negociation:focus-visible { outline: 2px solid var(--accent-trait); outline-offset: 2px; }
 .kanban-negociations .carte-nom { font-weight: var(--poids-gras, 700); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .kanban-negociations .carte-relancer, .tableau-fournisseurs .pastille-relancer { display: inline-block; align-self: flex-start; color: var(--retard); font-weight: var(--poids-moyen); font-size: var(--fs-menu); border: 1px solid var(--retard); border-radius: 999px; padding: 0 var(--esp-3); background: color-mix(in srgb, var(--retard) 10%, transparent); white-space: nowrap; }

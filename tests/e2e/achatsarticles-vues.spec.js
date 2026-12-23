@@ -5,6 +5,7 @@ import { test, expect, connecter, ecrireDocument, jour } from './outils.js';
 import { FICHE, DONNEES, installerFausseBase } from './_faux-base-articles.js';
 import { poserFauxPreferences } from './_faux-preferences.js';
 import { deplierTout } from './_deplier.js';
+import { AN, AVANT, avoirNegociation, colonneCout, coutArticle } from './_couts-hausses.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/achatsarticles-vues/', import.meta.url));
 const capturer = (page, nom) => page.screenshot({ path: `${DOSSIER}${nom}.png`, animations: 'disabled' });
@@ -36,7 +37,7 @@ const lignes = (page) => page.locator('tr[data-article]').evaluateAll((l) => l.m
 test.beforeEach(({}, info) => { test.skip(info.project.name === 'telephone', 'ordinateur seulement'); });
 
 /** Dans « Articles » : affiche les colonnes de négociation (masquées par défaut) par « Colonnes ». */
-async function montrerNegociation(page, colonnes = ['negociation', 'nouvelles', 'hausse']) {
+async function montrerNegociation(page, colonnes = ['negociation', 'nouvelles']) {
   await page.locator('[data-action="colonnes"]').click();
   for (const c of colonnes) await page.locator(`.dialogue-colonnes input[data-colonne="${c}"]`).check();
   await page.locator('.dialogue-colonnes').getByRole('button', { name: 'Appliquer' }).click();
@@ -53,7 +54,7 @@ async function filtrerEtats(page, noms, { aRelancer = false } = {}) {
 
 test('V1 N5-05 le menu « Vue » : une seule vue fournie « Articles » ; la vue « Négociations » n’existe plus ; « Colonnes » reste', async ({ page }) => {
   await ouvrir(page);
-  await expect.poll(() => entetes(page)).toEqual(['article', 'fournisseur', 'prix', 'achete', 'poids', 'surcout', 'rapprochement']);
+  await expect.poll(() => entetes(page)).toEqual(['article', 'fournisseur', 'prix', 'achete', 'poids', colonneCout(AN), colonneCout(AVANT), 'rapprochement']);
   await expect(page.locator('.compteur-liste')).toHaveText('7 articles · 3 à rapprocher · 2 suggestions IA à valider · 2 rapprochés');
   await expect(page.locator('[data-action="colonnes"]')).toBeEnabled();
   await page.locator('[data-action="ouvrir-vues"]').click();
@@ -62,10 +63,10 @@ test('V1 N5-05 le menu « Vue » : une seule vue fournie « Articles » ; la vue
   await capturer(page, 'V1-menu-vue');
 });
 
-test('V2 N5-05 les colonnes « État de la négociation », « Sans nouvelles depuis » et « Hausse » de la vue « Articles » ; le plus long silence d’abord par tri', async ({ page }) => {
+test('V2 N5-05 les colonnes « État de la négociation » et « Sans nouvelles depuis » de la vue « Articles » ; le plus long silence d’abord par tri', async ({ page }) => {
   await ouvrir(page);
   await montrerNegociation(page);
-  await expect.poll(() => entetes(page)).toEqual(expect.arrayContaining(['negociation', 'nouvelles', 'hausse']));
+  await expect.poll(() => entetes(page)).toEqual(expect.arrayContaining(['negociation', 'nouvelles']));
   await expect(page.locator('.tableau-articles th[data-colonne="negociation"]')).toContainText('État de la négociation');
   await expect(page.locator('tr[data-article="a1"] [data-role="statut-article"]')).toHaveText('En négociation');
   await expect(page.locator('tr[data-article="a1"] [data-role="nouvelles-jours"]')).toHaveText('⚠ 37 jours · à relancer');
@@ -229,7 +230,8 @@ async function montrerAvoir(page) {
 }
 
 test('AVL-1 « Avoir envisageable » dans « Articles » (colonne à afficher) : le montant lu ; « À décider » = « – ⓘ » ; tri par l’en-tête ; export', async ({ page }) => {
-  await ouvrir(page, { tables: { ...AVEC_NEGOCIATIONS(), v_avoirs_envisageables: [avoirLu('d1', 'a1', 100), avoirLu('d2', 'a4', 250)] } });
+  // Les carnets (900 €) ne sont pas sa source : ils servent à « Coût de la hausse récente ».
+  await ouvrir(page, { tables: { ...AVEC_NEGOCIATIONS(), v_avoirs_envisageables: [avoirLu('d1', 'a1', 100), avoirLu('d2', 'a4', 250)], v_carnets_negociations: [avoirNegociation('d1', 'a1', 'f1', 900)] } });
   await expect(page.locator('.tableau-articles th[data-colonne="avoir"]')).toHaveCount(0);
   await montrerAvoir(page);
   await filtrerEtats(page, ['À décider', 'À négocier', 'En négociation']);
@@ -241,8 +243,29 @@ test('AVL-1 « Avoir envisageable » dans « Articles » (colonne à afficher) :
   await expect(page.locator('.tableau-articles th[data-colonne="avoir"]')).toHaveAttribute('aria-sort', 'descending');
   const [fichier] = await Promise.all([page.waitForEvent('download'), page.locator('[data-action="exporter-articles"]').click()]);
   const texte = (await readFile(await fichier.path())).toString('utf8');
-  expect(texte.split('\r\n')[0].endsWith(';Avoir envisageable (€);Remarque avoir')).toBe(true);
+  expect(texte.split('\r\n')[0].includes(';Avoir envisageable (€);Remarque avoir;')).toBe(true);
   expect(texte).toContain(';250;');
+});
+
+test('CR-1 « Coût de la hausse récente » dans « Articles » (colonne à afficher) : à décider et en négociation, rien ailleurs ; tri ; export', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 900 });
+  await ouvrir(page, { tables: { ...AVEC_NEGOCIATIONS(), v_carnets_negociations: [avoirNegociation('d1', 'a1', 'f1', 100), avoirNegociation('d2', 'a4', 'f2', 250)], v_carnets_hausses: [coutArticle('a3', AN, 120, 12)] } });
+  await expect(page.locator('.tableau-articles th[data-colonne="recent"]')).toHaveCount(0);
+  await page.locator('[data-action="colonnes"]').click();
+  await page.locator('.dialogue-colonnes input[data-colonne="recent"]').check();
+  await page.locator('.dialogue-colonnes').getByRole('button', { name: 'Appliquer' }).click();
+  await filtrerEtats(page, ['À décider', 'À négocier', 'En négociation']);
+  const laCase = (id) => page.locator(`tr[data-article="${id}"] [data-role="recent-liste-article"]`);
+  await expect(laCase('a1')).toHaveText(/^100,00\s€$/);
+  await expect(laCase('a4')).toHaveText(/^250,00\s€$/);
+  await expect(laCase('a3')).toHaveText(/^120,00\s€$/);
+  await capturer(page, 'CR-1-articles');
+  await page.locator('.tableau-articles [data-tri="recent"]').click();
+  await expect(page.locator('tr[data-article]').first()).toHaveAttribute('data-article', 'a4');
+  const [fichier] = await Promise.all([page.waitForEvent('download'), page.locator('[data-action="exporter-articles"]').click()]);
+  const texte = (await readFile(await fichier.path())).toString('utf8');
+  expect(texte.split('\r\n')[0].endsWith(';Coût de la hausse récente (€);Remarque coût de la hausse récente')).toBe(true);
+  expect(texte).toMatch(/;120;\r\n/);
 });
 
 test('AVL-2 base sans le calcul : « – ⓘ » sur chaque négociation, la liste reste entière', async ({ page }) => {
@@ -254,25 +277,12 @@ test('AVL-2 base sans le calcul : « – ⓘ » sur chaque négociation, la list
   await expect(page.locator('tr[data-article]')).toHaveCount(4);
 });
 
-test('HA-1 « Hausse sur un an » dans « Articles » (colonne à afficher) : (110 − 100) × 10 = 100 €, triable et exportée', async ({ page }) => {
-  const prix = (article_fournisseur_id) => ({ article_fournisseur_id, en_hausse: true, a_traiter: true, nb_dates: 2, prix_premier: 100, prix_dernier: 110 });
-  const tables = AVEC_NEGOCIATIONS();
-  tables.v_hausses_etat = ['a1', 'a3', 'a4'].map(prix);
-  // 132 : « Hausse sur un an » part du prix d'AVANT (v_hausses_passage), pas du premier prix.
-  tables.v_hausses_passage = ['a1', 'a3', 'a4'].map((article_fournisseur_id) => ({ article_fournisseur_id, nb_dates: 2, date_avant: '2024-01-10', prix_avant: 100, date_passage: '2024-01-15' }));
-  tables.v_hausses_cartes = ['a1', 'a3', 'a4'].map((article_fournisseur_id) => ({ article_fournisseur_id, quantite_periode: 10 }));
-  tables.v_negociations = tables.v_negociations.map((n) => ({ ...n, quantite_an: 10 }));
-  tables.v_td_prix_lignes = [{ date_prix: '2024-01-15' }];
-  await ouvrir(page, { tables });
-  await montrerNegociation(page, ['negociation', 'hausse']);
-  await filtrerEtats(page, ['À décider', 'À négocier', 'En négociation']);
-  const hausse = page.locator('tr[data-article="a1"] [data-role="hausse-liste-article"]');
-  await expect(hausse).toHaveText(/^≈ 100\s€$/);
-  await capturer(page, 'HA-1-articles');
-  await page.locator('.tableau-articles [data-tri="hausse"]').click();
-  await expect(page.locator('.tableau-articles th[data-colonne="hausse"]')).toHaveAttribute('aria-sort', 'descending');
-  const [fichier] = await Promise.all([page.waitForEvent('download'), page.locator('[data-action="exporter-articles"]').click()]);
-  const texte = (await readFile(await fichier.path())).toString('utf8');
-  expect(texte.split('\r\n')[0]).toContain(';Hausse sur un an (€);Remarque hausse');
-  expect(texte).toContain(';100;');
+test('HA-1 l’ancienne colonne « Hausse sur un an » n’est plus proposée ; « Mes vues » enregistrées avec elle (et « Surcoût ») s’ouvrent sans erreur, avec les nouvelles colonnes', async ({ page }) => {
+  await ouvrir(page, { tables: { ...AVEC_NEGOCIATIONS(), v_carnets_hausses: [coutArticle('a1', AN, 100, 10)] }, preferences: [{ genre: 'colonnes', type_liste: 'article', cle: 'colonnes', contenu: { colonnes: ['article', 'surcout', 'hausse', 'fournisseur'], connues: ['article', 'surcout', 'hausse', 'fournisseur'] } }] });
+  await expect(page.locator(`tr[data-article="a1"] td.col-cout[data-annee="${AN}"] [data-role="cout-montant"]`)).toBeVisible();
+  expect(await entetes(page)).not.toEqual(expect.arrayContaining(['hausse']));
+  await page.locator('[data-action="colonnes"]').click();
+  for (const id of ['hausse', 'surcout']) await expect(page.locator(`.dialogue-colonnes input[data-colonne="${id}"]`)).toHaveCount(0);
+  for (const annee of [AN, AVANT]) await expect(page.locator(`.dialogue-colonnes input[data-colonne="${colonneCout(annee)}"]`)).toHaveCount(1);
+  await capturer(page, 'HA-1-colonnes');
 });
