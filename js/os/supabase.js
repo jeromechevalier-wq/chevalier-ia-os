@@ -24,7 +24,7 @@ export const MESSAGE_RECONNEXION = 'Reconnecte-toi : ton accès à la base n’e
 export const MESSAGE_MODE_TEST = 'Mode test : aucun appel réseau réel.';
 
 /** Les refus 403 d'une action qui disent « réservé » (et non « reconnecte-toi »). `alias_reserve` (PR AL, 15/12/2026) : les autres noms du client, titulaire seul. */
-export const REFUS_RESERVES = Object.freeze(['moteur_lecture_reserve', 'alias_reserve']);
+export const REFUS_RESERVES = Object.freeze(['moteur_lecture_reserve', 'alias_reserve', 'lien_ia_reserve']);
 /**
  * Lecture IA (PR R-C2, 16/12/2026) : les actions `ecarts_*` et `erreurs_*` sont contrôlées par le serveur à chaque appel (titulaire seul, sauf `ecarts_changer_cause`
  * qui reste ouverte aux membres de l'espace) ; quand le serveur les refuse en 403 (`voie_refusee`, `profil_insuffisant`), l'écran dit « réservé », jamais « badge

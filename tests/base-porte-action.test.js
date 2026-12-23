@@ -264,7 +264,7 @@ describe('A6 route /action de la porte (écran et n8n)', () => {
       'noter_contact_decision', 'noter_suivi_decision',
       'contester_prix_ligne', 'noter_resultat_contestation', 'accepter_prix_ligne', 'regler_periode_achats', 'regler_lecture_factures_moteur',
       'regler_controles_factures_source', // 138 (A1a) : achatsfactures-statut-controles.test.js
-      'reconnaitre_iban', 'retirer_iban_reconnu', 'retirer_nom_chantier_lu' /* 136 (AF5a) : achats-affectation-porte.test.js */, 'affecter_facture',
+      'reconnaitre_iban', 'retirer_iban_reconnu', 'retirer_nom_chantier_lu' /* 136 (AF5a) : achats-affectation-porte.test.js */, 'regler_mode_choix_ia' /* 177 : achatsfactures-liste-de-choix.test.js */, 'affecter_facture',
       'valider_lien_bl', 'refuser_lien_bl', 'reprendre_lien_bl', 'defaire_lien_bl', 'corriger_numero_bl', // 157 : bl-liens-porte.test.js
       'corriger_champ', 'corriger_ligne', 'ajouter_ligne', 'revenir_valeur_lue', 'lignes_semblables',
       'ajouter_contact_fournisseur', 'modifier_contact_fournisseur', 'retirer_contact_fournisseur', 'remettre_contact_fournisseur',
@@ -334,7 +334,7 @@ describe('A6 service des Achats : voies d’assistant (appelées dans le process
     assert.match(index, /serviceAchats: serviceAchatsPorte/);
     assert.match(index, /serviceCourrier: serviceCourrierPorte/); // PR 3 du Courrier : la route /action sert aussi le Courrier
     assert.match(index, /creerServiceAchatsBase\(/);
-    assert.ok(!/export const achats(?!LireFacturesCourrier|RelireAFond|LireBlCourrier|CarnetsPassage)/i.test(index), 'aucune nouvelle entrée publique (hors les routines planifiées : lecture, PR 7b du Courrier, relecture à fond, RF-2, lecture du numéro des BL, rapprochement PR A, et passage du jour des carnets, 156)');
+    assert.ok(!/export const achats(?!LireFacturesCourrier|RelireAFond|LireBlCourrier|CarnetsPassage|CadresScansReception)/i.test(index), 'aucune nouvelle entrée publique (hors les routines planifiées : lecture, PR 7b du Courrier, relecture à fond, RF-2, lecture du numéro des BL, rapprochement PR A, passage du jour des carnets, 156, et cadres des scans à la réception, T56)');
     const code = readFileSync(new URL('../functions/src/base/achats-base.js', import.meta.url), 'utf8').replace(/\/\/.*$/gm, '');
     assert.ok(!/cloud-sql-connector|from ['"]pg['"]/.test(code));
     assert.ok(!/webhook|demander_ticket/i.test(code), 'plus de ticket ni de webhook pour les actions des Achats');

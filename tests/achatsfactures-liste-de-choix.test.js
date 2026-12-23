@@ -176,3 +176,57 @@ describe('LC-8 et LC-9', () => {
     assert.equal(TEXTES_LISTE.validerValeur('Agence A'), 'Valider : Agence A');
   });
 });
+
+describe('177 la mémoire des propositions, côté porte', () => {
+  const L = 'dddddddd-0000-4000-8000-000000000001';
+  const PROPOSEE = { ...FONCTION, nom: 'poser_agence_facture_proposee', noms: ['p_facture_id', 'p_agence_vue', 'p_agence_id', 'p_proposition', 'p_qui', 'p_qui_id'], types: ['uuid', 'uuid', 'uuid', 'text', 'text', 'uuid'] };
+  const REGLER = { nom: 'regler_mode_choix_ia', ensemble: false, composite: false, vide: false, noms: ['p_id', 'p_mode', 'p_mode_vu'], modes: [], types: ['uuid', 'text', 'text'] };
+  function base177({ fonctions = [FONCTION, PROPOSEE, REGLER], refuse = null } = {}) {
+    const appels = [];
+    return { appels, ouvrir: async () => ({ liberer() {}, async interroger(sql, valeurs) {
+      if (sql === SQL_CATALOGUE_FONCTIONS) return { rows: fonctions };
+      const f = /"(poser_agence_facture_proposee|poser_agence_facture|regler_mode_choix_ia)"/.exec(sql)?.[1];
+      if (!f) return { rows: [] };
+      appels.push([f, valeurs]);
+      if (refuse) throw Object.assign(new Error('texte interne'), { code: 'P0001', detail: refuse });
+      return { rows: [{ valeur: f === 'regler_mode_choix_ia' ? L : { ok: true, agence_id: A2, deja: false } }] };
+    } }) };
+  }
+  const servir = (b) => creerServiceAchatsBase({ lireConfiguration: async () => CONFIG, ouvrirConnexion: b.ouvrir, estCompteAutorise: async () => true, comptesEssai: ['titulaire@exemple.fr'] });
+  const TITULAIRE = { voie: 'navigateur', email: 'Titulaire@exemple.fr' };
+  const CORPS = { action: 'regler_mode_choix_ia', id: L, mode: 'sans_ia', mode_vu: 'manuel' };
+
+  test('MC-10 l’agence proposée part à la nouvelle fonction ; base sans 177, ou rien de dit : l’ancienne', async () => {
+    const b = base177();
+    await servir(b).executer(ECRAN, { ...POSER, agence_proposee: 'aucune' });
+    await servir(b).executer(ECRAN, POSER);
+    assert.deepEqual(b.appels.map((a) => a[0]), ['poser_agence_facture_proposee', 'poser_agence_facture']);
+    assert.ok(b.appels[0][1].includes('aucune') && !b.appels[1][1].includes('aucune'));
+    const sans = base177({ fonctions: [FONCTION] });
+    assert.deepEqual(await servir(sans).executer(ECRAN, { ...POSER, agence_proposee: A1 }), { ok: true, agence_id: A2, deja: false });
+    assert.equal(sans.appels[0][0], 'poser_agence_facture');
+  });
+  test('MC-11 l’étoile d’un lien : le titulaire seul, à l’écran ; refus en français ; base sans 177 : « pas encore installé »', async () => {
+    const b = base177();
+    assert.deepEqual(await servir(b).executer(TITULAIRE, CORPS), { ok: true, lien_id: L });
+    assert.deepEqual(b.appels[0], ['regler_mode_choix_ia', [L, 'sans_ia', 'manuel']]);
+    for (const [qui, code] of [[ECRAN, 'lien_ia_reserve'], [{ voie: 'n8n' }, null], [{ voie: 'assistant', email: 'titulaire@exemple.fr' }, null]]) {
+      const x = base177();
+      const e = await refus(servir(x).executer(qui, CORPS));
+      assert.equal(e?.statut, 403, JSON.stringify(qui));
+      if (code) assert.equal(e.code, code);
+      assert.equal(x.appels.length, 0);
+    }
+    for (const [detail, statut] of [['a_change', 409], ['auto_indisponible', 409], ['nom_introuvable', 404]]) {
+      const e = await refus(servir(base177({ refuse: detail })).executer(TITULAIRE, CORPS));
+      assert.deepEqual([e.statut, e.code], [statut, detail]);
+      assert.ok(!/texte interne/.test(e.message));
+    }
+    assert.match((await refus(servir(base177({ fonctions: [FONCTION] })).executer(TITULAIRE, CORPS))).message, /pas encore install/);
+  });
+  test('MC-12 jamais n8n ni l’assistant ; vues lues à l’écran', () => {
+    for (const v of ['v_choix_ia_retenus', 'v_agences_lues_factures']) assert.ok(LECTURES_NAVIGATEUR.includes(v) && LECTURES_INTERDITES_N8N.includes(v) && !LECTURES_ASSISTANT.includes(v), v);
+    assert.ok(LECTURES_INTERDITES_N8N.includes('choix_ia_verdicts') && !LECTURES_NAVIGATEUR.includes('choix_ia_verdicts'));
+    for (const f of ['regler_mode_choix_ia', 'poser_agence_facture_proposee']) assert.ok(RPC_INTERDITES_N8N.includes(f) && !RPC_PERMISES_N8N.includes(f), f);
+  });
+});
