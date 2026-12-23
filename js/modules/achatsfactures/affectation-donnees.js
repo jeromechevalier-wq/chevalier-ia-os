@@ -20,6 +20,9 @@ export const COLONNES_PROPOSITIONS = ['facture_id', 'bon_numero', 'chantier_lu',
 export const TRI_PROPOSITIONS = ['bon_numero'];
 export const VUE_NOMS_LUS = 'v_noms_chantiers_lus';
 export const COLONNES_NOMS_LUS = ['id', 'ecrit', 'chantier_id', 'chantier_nom', 'chantier_ferme', 'retenu_le', 'nb_proposes'];
+// L10 (22/12/2026, migration 158) : la même table, fournisseur par fournisseur. Base sans 158 : l'ancienne vue, sans fournisseur.
+export const VUE_NOMS_LUS_FOURNISSEURS = 'v_noms_chantiers_lus_fournisseurs';
+export const COLONNES_NOMS_LUS_FOURNISSEURS = [...COLONNES_NOMS_LUS, 'fournisseur_id', 'fournisseur_nom'];
 
 const valeur = (x) => (typeof x === 'function' ? x() : x);
 
@@ -66,16 +69,24 @@ export function creerDonneesAffectation({ client, actions }) {
   }
   /** Un geste « Où » (toute la facture ou un bon) : l'action existante de la porte. Lève ErreurAction (code, phrase de la porte) si la base refuse. */
   const affecter = (corps) => valeur(actions).appelerActionMetier('affecter_facture', corps);
-  /** Réglages : les écritures retenues en vigueur. { absente: true } si la base n'a pas la vue (136 pas installée). Une panne lève une erreur. */
+  /**
+   * Réglages : les écritures retenues en vigueur. `parFournisseur` : la base dit le fournisseur de chacune (158) ; sinon repli sur la vue de 136, sans fournisseur.
+   * { absente: true } si la base n'a aucune des deux vues. Une panne lève une erreur : jamais un repli.
+   */
   async function lireNomsLus() {
-    try {
-      const r = await valeur(client).lire(VUE_NOMS_LUS, { colonnes: COLONNES_NOMS_LUS, tri: ['ecrit', 'id'] });
-      if (r.tronque) throw new Error(r.message || 'lecture coupée');
-      return { absente: false, noms: r.lignes ?? [] };
-    } catch (err) {
-      if (vueAbsente(err)) return { absente: true, noms: [] };
-      throw err;
+    for (const [vue, colonnes, tri, parFournisseur] of [
+      [VUE_NOMS_LUS_FOURNISSEURS, COLONNES_NOMS_LUS_FOURNISSEURS, ['ecrit', 'fournisseur_nom', 'id'], true],
+      [VUE_NOMS_LUS, COLONNES_NOMS_LUS, ['ecrit', 'id'], false],
+    ]) {
+      try {
+        const r = await valeur(client).lire(vue, { colonnes, tri });
+        if (r.tronque) throw new Error(r.message || 'lecture coupée');
+        return { absente: false, parFournisseur, noms: r.lignes ?? [] };
+      } catch (err) {
+        if (!vueAbsente(err)) throw err;
+      }
     }
+    return { absente: true, parFournisseur: false, noms: [] };
   }
   /** Réglages : « Supprimer » une écriture retenue (la base l'archive). Lève ErreurAction si la porte refuse. */
   const retirerNomLu = (id) => valeur(actions).appelerActionMetier('retirer_nom_chantier_lu', { id });

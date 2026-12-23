@@ -545,6 +545,25 @@ describe('AV. Avoir scanné : la preuve imprimée', () => {
     const lu = await scan(LU(FAUSSE), AVOIR({ lignes: [{ ...LIGNE, total_ht: -100 }] }), SANS_CROCHET);
     assert.deepEqual([lu.scan.type_document, lu.lignes[0].montant_ht], ['avoir', -100]);
   });
+  test('AV-17 frais de pied négatifs d\'un avoir prouvé : retournés comme les lignes ; signes mêlés ou addition fausse : refusée ; réponse de l\'IA intacte', async () => {
+    const frais = (m) => [{ designation: 'FRAIS ESSAI', total_ht: m, taux_tva: 20 }];
+    const l = (m) => [{ ...LIGNE, total_ht: m, prix_unitaire_ht: 90 }];
+    for (const plus of [{ lignes: l(90), frais_pied: frais(-10) }, { lignes: l(-90), frais_pied: frais(-10) }, { lignes: l(-90), frais_pied: frais('-10,00') }, { lignes: l(90), frais_pied: frais(10) },
+      { lignes: l(-90), frais_pied: [...frais(-10), { designation: 'Total TVA', total_ht: 20 }] }]) {
+      const reponse = AVOIR(plus);
+      const avant = structuredClone(reponse);
+      const lu = await scan(LU(), reponse);
+      estAvoir(lu, JSON.stringify(plus));
+      assert.deepEqual(lu.lignes.map((x) => x.montant_ht), [90, 10], JSON.stringify(plus));
+      assert.deepEqual(reponse, avant);
+    }
+    const seuls = await scan(LU(), AVOIR({ lignes: [], frais_pied: frais(-100) }));   // les frais sont la seule ligne : montant positif
+    estAvoir(seuls);
+    assert.deepEqual(seuls.lignes.map((x) => x.montant_ht), [100]);
+    for (const plus of [{ lignes: l(90), frais_pied: [...frais(-20), { designation: 'PORT ESSAI', total_ht: 10 }] }, { lignes: l(110), frais_pied: frais(-10) }]) resteFacture(await scan(LU(), AVOIR(plus)), JSON.stringify(plus));
+    const sans = await scan(LU(FAUSSE), AVOIR({ lignes: [], frais_pied: frais(-100) }), SANS_CROCHET);
+    assert.deepEqual(sans.lignes.map((x) => x.montant_ht), [-100]);
+  });
   test('AV-16 le titre qui porte aussi « Facture Ref. » : un avoir reste un avoir, une facture reste une facture', async () => {
     estAvoir(await scan(LU(), AVOIR({ titre_document: `AVOIR Nº ${NUMERO} Facture Ref. Nº FA00000001` })));
     const lu = await scan(LU(), LU({ titre_document: 'FACTURE Nº FA00000001 Facture Ref. Nº FA00000002', mention_net: 'NET A PAYER' }));
