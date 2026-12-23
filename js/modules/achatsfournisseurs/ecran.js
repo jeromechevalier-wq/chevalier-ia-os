@@ -1039,7 +1039,7 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestesCreation
       libererNegociations();
       const d = donneesDeLaFiche;
       cadreNegociations = { id, cadre: typeof d?.lireNegociation === 'function'
-        ? creerCadreNegociation({ fournisseurId: id, lire: d.lireNegociation, gestes: d.gestesNegociation ?? null, vivant: () => vivant, surGeste: () => { void charger(true); } }) : null };
+        ? creerCadreNegociation({ fournisseurId: id, lire: d.lireNegociation, gestes: d.gestesNegociation ?? null, nomFournisseur: fo.nom ?? '', vivant: () => vivant, surGeste: () => { void charger(true); } }) : null };
     }
     const versFiche = poste?.ouvrirOnglet && ongletsPossibles() ? posteDeFournisseur(id, fo.nom).adresse : `${ROUTE_LISTE}/${encodeURIComponent(id)}`;
     return [h('header', { class: 'ff-tete', dataset: { role: 'negociations-fournisseur-tete' } },

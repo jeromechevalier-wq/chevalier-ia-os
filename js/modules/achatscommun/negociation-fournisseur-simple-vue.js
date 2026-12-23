@@ -20,6 +20,7 @@ import { chiffreAvoir, modeleAvoirs } from './negociation-fournisseur-avoir.js';
 import { boutonVoirCalcul } from './calcul-surcout-vue.js';
 import { prixEnvoye } from './qui-quand.js';
 import { noteSuiviVisible, numeroFacture, TITRE_REMPLACER, PHRASE_REMPLACEMENT } from './a-negocier.js';
+import { fenetreOuvrirNegociation, messageOuverture, CODES_ECRAN_PERIME } from './fenetre-ouvrir-negociation.js';
 import {
   TEXTES_SIMPLE, modeleContacts, lienTel, lienMail, corpsAjoutContact, champsModifContact, lignesEnCours, lignesNouvellesHausses, nomsDesArticles, articlesDuMessage,
   avertissementsPrix, etatEnregistrer, corpsAppel, resumeAppel, historiqueParAppel, evenementsDeDecision, lirePrixSaisi,
@@ -44,7 +45,7 @@ function flechePrix({ ancien, nouveau, unite, bulleAncien = TEXTES_SIMPLE.bulleA
  * Rend { rendre(r, { modele, lignes, terminees }) → { enfants, resume } }.
  */
 export function creerCorpsSimple(ctx) {
-  const { fournisseurId, gestes, vivant, repeindre, recharger, surGeste, aides } = ctx;
+  const { fournisseurId, nomFournisseur: nomDonne = '', gestes, vivant, repeindre, recharger, surGeste, aides } = ctx;
   const brouillon = { note: '', prix: new Map() }; // gardé par fournisseur jusqu'à un enregistrement réussi
   const ui = {
     ouvert: false, // le panneau « Contacter le fournisseur »
@@ -120,12 +121,25 @@ export function creerCorpsSimple(ctx) {
 
   async function decider(x, decision) {
     if (!x.etat || ui.envoi.hausse.has(x.articleId)) return;
-    if (decision === 'a_negocier' && x.remplace && !(await confirmer(TITRE_REMPLACER, PHRASE_REMPLACEMENT, { libelleOk: TEXTES_SIMPLE.negocier }))) return;
     ui.resume = null;
     ui.envoi.hausse.add(x.articleId);
     repeindre();
+    const liberer = () => { ui.envoi.hausse.delete(x.articleId); if (vivant()) repeindre(); };
     try {
-      const corps = { article_fournisseur_id: x.etat.article_fournisseur_id, decision, date_prix_dernier: x.etat.date_dernier, prix_dernier: prixEnvoye(x.etat.prix_dernier) };
+      const vu = { article_fournisseur_id: x.etat.article_fournisseur_id, date_prix_dernier: x.etat.date_dernier, prix_dernier: prixEnvoye(x.etat.prix_dernier) };
+      if (decision === 'a_negocier') {
+        const r = await fenetreOuvrirNegociation({ articleId: x.articleId, cible: vu, nom: x.reference ? `${x.nom} (réf. ${x.reference})` : x.nom, fournisseur: nomDonne || rendu?.r?.nom || '', terminee: x.terminee, suggerer: gestes.suggerer, ouvrir: gestes.ouvrir, vivant });
+        if (r === null) { liberer(); return; }
+        if (r.ok === false) throw r.erreur;
+        if (r.ok) {
+          ui.envoi.hausse.delete(x.articleId);
+          await apres(messageOuverture(r.resultat), { recompter: true });
+          return;
+        }
+        // Base pas encore à jour : le geste d'avant, sans fenêtre (et sa confirmation d'avant quand une négociation terminée est remplacée).
+        if (x.remplace && !(await confirmer(TITRE_REMPLACER, PHRASE_REMPLACEMENT, { libelleOk: TEXTES_SIMPLE.negocier }))) { liberer(); return; }
+      }
+      const corps = { ...vu, decision };
       await gestes.deciderHausse(corps);
       ui.envoi.hausse.delete(x.articleId);
       await apres(decision === 'a_negocier' ? 'Négociation ouverte.' : 'Nouveau prix accepté.', { recompter: true });
@@ -133,6 +147,7 @@ export function creerCorpsSimple(ctx) {
       ui.envoi.hausse.delete(x.articleId);
       toast(e?.message || 'La décision n’a pas pu être enregistrée.', { type: 'erreur' });
       if (vivant()) repeindre();
+      if (decision === 'a_negocier' && CODES_ECRAN_PERIME.includes(e?.code)) await recharger({ silencieux: true }); // le prix a changé : l'écran est relu
     }
   }
 
