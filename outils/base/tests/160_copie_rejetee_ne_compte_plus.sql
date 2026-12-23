@@ -366,6 +366,7 @@ insert into t160 select 'vue160', pg_get_viewdef('public.v_factures_doublons_pos
 insert into t160 select 'garde160', pg_get_functiondef('public.factures_identite_garde()'::regprocedure);
 select pg_temp.devant('espace-a');
 insert into t160 select 'cles', pg_temp.toutes_les_cles();
+\ir ../scripts/164-revenir.sql   -- 164 appelle fiches_reclamant_cle : son retour arrière d'abord
 \ir ../scripts/160-revenir.sql
 \ir ../scripts/160-revenir.sql
 \ir aides.inc
@@ -395,6 +396,7 @@ insert into t160 select 'intact6', pg_temp.intact();
 \ir ../scripts/160-comptage.sql
 \o
 \ir ../migrations/160_copie_rejetee_ne_compte_plus.sql
+\ir ../migrations/164_copie_comptee_hors_avoir.sql
 \ir aides.inc
 select pg_temp.devant('espace-a');
 do $$ begin
