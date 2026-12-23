@@ -434,13 +434,16 @@ export function filtrer(factures, c, contexte = {}) {
     if (c.controles === 'oui' || c.controles === 'non') {
       const point = aUnPointAVerifier(contexte.pastilles?.[f.id]);
       if (point !== (c.controles === 'oui')) return false;
-    }
+    } else if (c.controles === 'acquitte' && !(contexte.pastilles?.[f.id]?.acquittes > 0)) return false;
     if (filtreTestsPose(c) && !testsCorrespond(c.tests, f)) return false;
     for (const col of COLONNES_AVANCEMENT_FILTRE) if (plein(c[col.cle]) && !avancementCorrespond(f, col.colonne, c[col.cle])) return false;
     if ((c.malgreAlerte === 'oui' || c.malgreAlerte === 'non') && (f.statut === 'acceptee' && f.acceptee_malgre_alerte === true) !== (c.malgreAlerte === 'oui')) return false;
     return true;
   });
 }
+
+/** Les choix du filtre « Contrôles » (Acquitter 2, dessin page 15) : les valeurs « oui » et « non » d'avant (adresses et vues enregistrées), et « acquitte ». */
+export const CHOIX_FILTRE_CONTROLES = Object.freeze([['', 'Tous'], ['oui', 'Un point à vérifier'], ['non', 'Aucun point'], ['acquitte', 'Avec un point acquitté']]);
 
 /** Colonne du tableau → vrai quand un filtre est posé sur elle (l'entonnoir de l'en-tête est alors en couleur). */
 export function colonneFiltree(c, colonne) {
@@ -452,7 +455,7 @@ export function colonneFiltree(c, colonne) {
     case 'montant': return centimesSaisis(c.montantDe) !== null || centimesSaisis(c.montantA) !== null;
     case 'statut': return (c.statuts?.length ?? 0) > 0;
     case 'decision': return plein(c.decideeDu) || plein(c.decideeAu);
-    case 'controles': return c.controles === 'oui' || c.controles === 'non';
+    case 'controles': return ['oui', 'non', 'acquitte'].includes(c.controles);
     case 'avbl': case 'avchantiers': case 'avcategories': return plein(c[COLONNES_AVANCEMENT_FILTRE.find((x) => x.id === colonne).cle]);
     default: return false;
   }
@@ -484,6 +487,7 @@ export function pastillesFiltres(c, formaterDate) {
     ...(plein(c.decideeAu) ? [{ cle: 'decideeAu', valeur: c.decideeAu, libelle: `Décidée jusqu’au ${formaterDate(c.decideeAu)}` }] : []),
     ...(c.controles === 'oui' ? [{ cle: 'controles', valeur: 'oui', libelle: 'Contrôles : un point à vérifier' }] : []),
     ...(c.controles === 'non' ? [{ cle: 'controles', valeur: 'non', libelle: 'Contrôles : aucun point signalé' }] : []),
+    ...(c.controles === 'acquitte' ? [{ cle: 'controles', valeur: 'acquitte', libelle: 'Contrôles : avec un point acquitté' }] : []),
     ...COLONNES_AVANCEMENT_FILTRE.filter((x) => MOTS_FILTRE_AVANCEMENT[c[x.cle]]).map((x) => ({ cle: x.cle, valeur: c[x.cle], libelle: `${x.libelle} : ${MOTS_FILTRE_AVANCEMENT[c[x.cle]]}` })),
     ...(c.malgreAlerte === 'oui' ? [{ cle: 'malgreAlerte', valeur: 'oui', libelle: 'Acceptée malgré une alerte' }] : []),
     ...(c.malgreAlerte === 'non' ? [{ cle: 'malgreAlerte', valeur: 'non', libelle: 'Sans acceptation malgré une alerte' }] : []),
@@ -582,15 +586,16 @@ export function regrouper(factures) {
 
 /**
  * Repères visibles sur la carte, sans refaire les contrôles de l'écran Examiner (ils demandent le texte extrait et l'historique du fournisseur).
+ * `documentAcquitte` (Acquitter 2) : une personne a dit « C'est bien une facture » : plus de repère « Pas une facture ? ».
  * À valider : lecture impossible, informations manquantes, totaux qui ne tombent pas juste (en centimes). Acceptée : « malgré alerte ».
  */
-export function pastillesCarte(f) {
+export function pastillesCarte(f, { documentAcquitte = false } = {}) {
   const p = [];
   if (f.statut === 'acceptee' && f.acceptee_malgre_alerte) p.push({ libelle: 'Acceptée malgré alerte', ton: 'attention' });
   if (f.statut === 'a_valider') {
     if (lecturePasFinie(f)) { /* « Lecture en cours » / « Pas lue » : badge posé par l'écran (avec son ⓘ) */ }
     else if (f.extraction_erreur) p.push({ libelle: 'Lecture impossible', ton: 'retard' });
-    else if (documentNonFacture(f)) p.push({ libelle: 'Pas une facture ?', ton: 'neutre' }); // un seul repère gris, jamais « Informations manquantes » (même contrôle que l'Examiner)
+    else if (!documentAcquitte && documentNonFacture(f)) p.push({ libelle: 'Pas une facture ?', ton: 'neutre' }); // un seul repère gris, jamais « Informations manquantes » (même contrôle que l'Examiner)
     else {
       if (!f.fournisseur?.trim() || f.montant_ttc === null || f.montant_ttc === undefined) p.push({ libelle: 'Informations manquantes', ton: 'attention' });
       if (f.montant_ht !== null && f.montant_tva !== null && f.montant_ttc !== null && enCentimes(f.montant_ht) + enCentimes(f.montant_tva) !== enCentimes(f.montant_ttc)) p.push({ libelle: 'Totaux à vérifier', ton: 'retard' });
@@ -661,6 +666,9 @@ export const COLONNES_LIGNES_CONTENU = ['facture_id', 'position', 'reference_fou
 export const PAQUET_LIGNES = 80;
 export const VUE_IBANS_RECONNUS = 'v_ibans_reconnus';
 export const COLONNES_VUE_RECONNUS = ['id', 'fournisseur_siren', 'fournisseur_tva_ue', 'iban_normalise', 'facture_id', 'cree_le', 'cree_par', 'par_ou'];
+/** Acquitter 2 (migration 142) : les points des contrôles acquittés EN VIGUEUR (un au plus par facture et par contrôle). Lue par la fiche et par la liste, jamais écrite d'ici. */
+export const VUE_POINTS_ACQUITTES = 'v_factures_points_acquittes';
+export const COLONNES_POINTS_ACQUITTES = ['id', 'facture_id', 'controle', 'etat_constate', 'constat', 'autre_facture_id', 'raison', 'cree_le', 'cree_par', 'par_ou'];
 /** Les factures d'origine des IBAN reconnus : lues par paquets de ce nombre d'identifiants. */
 export const PAQUET_ORIGINES_IBAN = 100;
 export const COLONNES_ORIGINES_IBAN = ['id', 'statut'];

@@ -2,8 +2,10 @@
 // sur les factures pendant une période : les décisions, les corrections, les affectations à un chantier ou à une catégorie. Écran seulement (jamais n8n, jamais un assistant, aucun outil MCP).
 // Source : les TROIS journaux métier en ajout seul qui existent déjà (`factures_decisions`, `factures_corrections` lue par la vue `v_corrections_facture`, `affectations_achats`) : aucune vue,
 // aucune table, aucune fonction neuves (la migration 124 ne pose que des index). 143 (garde-fou G4) : une QUATRIÈME source, les changements d'agence d'une facture validée,
-// lus dans le journal général (`journal_modifications`, table `factures`, action `modification`, apres.quoi = « changement d'agence » ; lu par l'index existant journal_modifications_cible_idx de 001). Les lectures de l'IA et l'arrivée des factures restent dans le bloc « Historique » de la fiche (décision 6).
-// Calcul simple, DEUX lectures du MÊME état (`repeatable read`, lecture seule) : (1) la page : les trois journaux filtrés par la période en heure de Paris, recoupés et triés, `limite + 1` lignes
+// lus dans le journal général (`journal_modifications`, table `factures`, action `modification`, apres.quoi = « changement d'agence » ; lu par l'index existant journal_modifications_cible_idx de 001).
+// Acquitter 2 (142) : une CINQUIÈME source, les points des contrôles acquittés ou dont l'acquittement est annulé (vue `v_factures_points_acquittes_journal`) ; base sans 142 : la branche
+// n'entre pas dans la requête (regardé dans le catalogue, avant toute lecture). Les lectures de l'IA et l'arrivée des factures restent dans le bloc « Historique » de la fiche (décision 6).
+// Calcul simple, DEUX lectures du MÊME état (`repeatable read`, lecture seule) : (1) la page : les journaux filtrés par la période en heure de Paris, recoupés et triés, `limite + 1` lignes
 // au plus ; (2) l'état « défaisable » de ce qui est sur la page, calculé sur TOUT l'historique des factures de la page (jamais sur la seule page : une décision d'hier peut avoir une suite aujourd'hui).
 // Garde-fous (verrouillés par tests/historique-achats-porte.test.js) :
 //  1. voie : l'écran seulement (service d'écran à préfixe, comme `page_facture`) : n8n, robots et assistants sont refusés par la porte AVANT la base, et refaits ici ;
@@ -34,36 +36,41 @@ const CLES_PERMISES = Object.freeze(['action', 'du', 'au', 'avant', 'limite']);
 
 export const SQL_AUJOURDHUI_ACHATS = "select (now() at time zone 'Europe/Paris')::date::text as aujourdhui";
 
-// Les colonnes communes aux trois journaux (même ordre, mêmes types : `union all`). Une colonne qu'un journal n'a pas y est `null`.
-// [nom, type, expression pour décisions, expression pour corrections, expression pour affectations] ; `x` est l'alias de la table.
+// Les colonnes communes aux cinq journaux (même ordre, mêmes types : `union all`). Une colonne qu'un journal n'a pas y est `null`.
+// [nom, type, expression pour décisions, expression pour corrections, expression pour affectations, expression pour les changements d'agence, expression pour les acquittements] ; `x` est l'alias de la table.
 const COLONNES = Object.freeze([
-  ['cle', 'text', "'decision:' || x.id::text", "'correction:' || x.id::text", "'affectation:' || x.id::text", "'agence:' || x.id::text"],
-  ['quand', 'timestamptz', 'x.decide_le', 'coalesce(x.corrige_le, x.cree_le)', 'x.cree_le', 'x.quand'],
-  ['source', 'text', "'decision'", "'correction'", "'affectation'", "'agence'"],
-  ['rang', 'bigint', 'x.rang', 'x.rang', 'x.ordre', 'x.id'],
-  ['facture_id', 'uuid', 'x.facture_id', 'x.facture_id', 'x.facture_id', 'x.enregistrement_id'],
-  ['qui', 'text', 'x.decide_par', 'x.cree_par', 'x.cree_par', 'x.qui'],
-  ['par_ou', 'text', 'x.par_ou', 'x.par_ou', 'x.par_ou', 'x.par_ou'],
-  ['action', 'text', 'x.decision', 'x.genre', "'affecter'", "'changer_agence'"],
-  ['motif_type', 'text', 'x.motif_type', null, null, null],
+  ['cle', 'text', "'decision:' || x.id::text", "'correction:' || x.id::text", "'affectation:' || x.id::text", "'agence:' || x.id::text", "'acquittement:' || x.id::text"],
+  ['quand', 'timestamptz', 'x.decide_le', 'coalesce(x.corrige_le, x.cree_le)', 'x.cree_le', 'x.quand', 'x.cree_le'],
+  ['source', 'text', "'decision'", "'correction'", "'affectation'", "'agence'", "'acquittement'"],
+  ['rang', 'bigint', 'x.rang', 'x.rang', 'x.ordre', 'x.id', 'x.rang'],
+  ['facture_id', 'uuid', 'x.facture_id', 'x.facture_id', 'x.facture_id', 'x.enregistrement_id', 'x.facture_id'],
+  ['qui', 'text', 'x.decide_par', 'x.cree_par', 'x.cree_par', 'x.qui', 'x.cree_par'],
+  ['par_ou', 'text', 'x.par_ou', 'x.par_ou', 'x.par_ou', 'x.par_ou', 'x.par_ou'],
+  ['action', 'text', 'x.decision', 'x.genre', "'affecter'", "'changer_agence'", "case x.geste when 'annuler' then 'annuler_acquittement' else 'acquitter_point' end"],
+  ['motif_type', 'text', 'x.motif_type', null, null, null, null],
   // Un seul champ « motif » (même règle que la vue journal_decisions, 113) : le refus dit motif_refus, l'agence choisie malgré une alerte motif_acceptation, les deux autres `motif`.
-  ['motif', 'text', "case x.decision when 'refuser' then x.motif_refus when 'accepter' then x.motif_acceptation else x.motif end", null, null, null],
-  ['malgre_alerte', 'boolean', 'x.acceptee_malgre_alerte', null, null, null],
-  ['original_id', 'uuid', 'x.original_id', null, null, null],
-  ['champ', 'text', null, 'x.champ', null, "'agence'"],
-  ['ligne_id', 'uuid', null, 'x.ligne_id', 'x.ligne_id', null],
-  ['lot_id', 'uuid', null, 'x.lot_id', null, null],
-  ['valeur_lue', 'text', null, 'x.valeur_lue', null, "x.avant ->> 'agence'"],
-  ['valeur', 'text', null, 'x.valeur', null, "x.apres ->> 'agence'"],
-  ['question', 'text', null, null, 'x.question', null],
-  ['niveau', 'text', null, null, 'x.niveau', null],
-  ['bon_numero', 'text', null, null, 'x.bon_numero', null],
-  ['ligne_position', 'integer', null, null, 'x.ligne_position', null],
-  ['reponse', 'text', null, null, 'x.reponse', null],
-  ['chantier_id', 'uuid', null, null, 'x.chantier_id', null],
-  ['categorie', 'text', null, null, 'x.categorie', null],
-  ['parts', 'jsonb', null, null, 'x.parts', null],
-  ['origine', 'text', null, null, 'x.origine', null],
+  ['motif', 'text', "case x.decision when 'refuser' then x.motif_refus when 'accepter' then x.motif_acceptation else x.motif end", null, null, null, null],
+  ['malgre_alerte', 'boolean', 'x.acceptee_malgre_alerte', null, null, null, null],
+  ['original_id', 'uuid', 'x.original_id', null, null, null, null],
+  ['champ', 'text', null, 'x.champ', null, "'agence'", null],
+  ['ligne_id', 'uuid', null, 'x.ligne_id', 'x.ligne_id', null, null],
+  ['lot_id', 'uuid', null, 'x.lot_id', null, null, null],
+  ['valeur_lue', 'text', null, 'x.valeur_lue', null, "x.avant ->> 'agence'", null],
+  ['valeur', 'text', null, 'x.valeur', null, "x.apres ->> 'agence'", null],
+  ['question', 'text', null, null, 'x.question', null, null],
+  ['niveau', 'text', null, null, 'x.niveau', null, null],
+  ['bon_numero', 'text', null, null, 'x.bon_numero', null, null],
+  ['ligne_position', 'integer', null, null, 'x.ligne_position', null, null],
+  ['reponse', 'text', null, null, 'x.reponse', null, null],
+  ['chantier_id', 'uuid', null, null, 'x.chantier_id', null, null],
+  ['categorie', 'text', null, null, 'x.categorie', null, null],
+  ['parts', 'jsonb', null, null, 'x.parts', null, null],
+  ['origine', 'text', null, null, 'x.origine', null, null],
+  // Acquitter 2 : le point (contrôle), son constat et la raison de la personne ; propres au journal des acquittements.
+  ['controle', 'text', null, null, null, null, 'x.controle'],
+  ['etat_constate', 'text', null, null, null, null, 'x.etat_constate'],
+  ['constat', 'text', null, null, null, null, 'x.constat'],
+  ['raison_acquittement', 'text', null, null, null, null, 'x.raison'],
 ]);
 const JOURNAUX = Object.freeze([
   { index: 2, table: 'public.factures_decisions', date: 'x.decide_le', source: 'decision', rang: 'x.rang', filtreSupplementaire: '' },
@@ -74,6 +81,9 @@ const JOURNAUX = Object.freeze([
   { index: 5, table: 'public.journal_modifications', date: 'x.quand', source: 'agence', rang: 'x.id',
     filtreSupplementaire: " and x.table_nom = 'factures' and x.action = 'modification' and x.apres ->> 'quoi' = 'changement d''agence'" },
 ]);
+/** Le journal des acquittements (142) : ajouté aux quatre autres seulement si la base a la vue. */
+export const VUE_JOURNAL_ACQUITTEMENTS = 'v_factures_points_acquittes_journal';
+const JOURNAL_ACQUITTEMENTS = Object.freeze({ index: 6, table: `public.${VUE_JOURNAL_ACQUITTEMENTS}`, date: 'x.cree_le', source: 'acquittement', rang: 'x.rang', filtreSupplementaire: '' });
 /** Une branche : le journal, filtré par la période en heure de Paris (bornes indexables) et par le curseur, trié, limité à `limite + 1` ($6). */
 function brancheSql(j) {
   const colonnes = COLONNES.map((c) => `(${c[j.index] ?? 'null'})::${c[1]} as ${c[0]}`).join(', ');
@@ -83,14 +93,19 @@ function brancheSql(j) {
 }
 // Lecture 1 : la page. L'ensemble est retrié (`quand desc, source desc, rang desc` : un ordre total, même pour les gestes du même instant) et recoupé à `limite + 1` ; PUIS seulement
 // les jointures de lecture (la vue `factures` : fournisseur, numéro, montant ; le chantier ; le numéro de l'original d'un doublon ; la position de la ligne) sur ces 201 lignes au plus.
-export const SQL_HISTORIQUE_ACHATS = `with page as (select * from (${JOURNAUX.map(brancheSql).join(' union all ')}) u order by u.quand desc, u.source collate "C" desc, u.rang desc limit $6::int) `
+const sqlHistorique = (journaux) => `with page as (select * from (${journaux.map(brancheSql).join(' union all ')}) u order by u.quand desc, u.source collate "C" desc, u.rang desc limit $6::int) `
   + "select p.cle, p.source, to_char(p.quand at time zone 'Europe/Paris', 'YYYY-MM-DD HH24:MI') as quand, (extract(epoch from p.quand) * 1000000)::bigint::text as quand_us, p.rang::text as rang, "
   + 'p.facture_id::text as facture_id, p.qui, p.par_ou, p.action, p.motif_type, p.motif, p.malgre_alerte, p.original_id::text as original_id, p.champ, p.ligne_id::text as ligne_id, p.lot_id::text as lot_id, '
   + 'p.valeur_lue, p.valeur, p.question, p.niveau, p.bon_numero, coalesce(p.ligne_position, l."position") as ligne_position, p.reponse, p.chantier_id::text as chantier_id, p.categorie, p.parts, p.origine, '
+  + 'p.controle, p.etat_constate, p.constat, p.raison_acquittement, '
   + 'f.fournisseur, f.numero, f.montant_ttc::text as montant_ttc, f.type_document, (f.id is not null) as facture_trouvee, c.nom as chantier, o.numero as original_numero '
   + 'from page p left join public.factures f on f.id = p.facture_id left join public.chantiers c on c.id = p.chantier_id '
   + 'left join public.factures o on o.id = p.original_id left join public.lignes_facture_lues l on l.id = p.ligne_id '
   + 'order by p.quand desc, p.source collate "C" desc, p.rang desc';
+/** Les quatre journaux d'avant (base sans 142), et les cinq. */
+export const SQL_HISTORIQUE_ACHATS = sqlHistorique(JOURNAUX);
+export const SQL_HISTORIQUE_ACHATS_142 = sqlHistorique([...JOURNAUX, JOURNAL_ACQUITTEMENTS]);
+export const sqlHistoriquePour = (cat) => (cat?.relations?.get?.(VUE_JOURNAL_ACQUITTEMENTS) ? SQL_HISTORIQUE_ACHATS_142 : SQL_HISTORIQUE_ACHATS);
 // Lecture 2 : tout l'historique des factures de la page (décisions ; corrections par la vue de l'historique lisible, qui dit `en_vigueur`).
 export const SQL_DECISIONS_DES_FACTURES = 'select id::text as id, facture_id::text as facture_id, decision, rang::text as rang from public.factures_decisions '
   + `where facture_id = any($1::uuid[]) order by facture_id, rang desc limit ${LIGNES_MAX_HISTORIQUE + 1}`;
@@ -175,6 +190,8 @@ export function construireHistoriqueAchats(lu, { limite = LIMITE_DEFAUT } = {}) 
       original_id: texteOuNull(r.original_id), original_numero: texteOuNull(r.original_numero),
       question: texteOuNull(r.question), niveau: texteOuNull(r.niveau), bon_numero: texteOuNull(r.bon_numero), reponse: texteOuNull(r.reponse), chantier: texteOuNull(r.chantier), categorie: texteOuNull(r.categorie),
       parts: nbParts, origine: texteOuNull(r.origine),
+      // Acquitter 2 (`raison` plus bas est celle de « défaisable » : la raison de la personne a son propre nom).
+      controle: texteOuNull(r.controle), etat_constate: texteOuNull(r.etat_constate), constat: texteOuNull(r.constat), raison_acquittement: texteOuNull(r.raison_acquittement),
       defait: etat.defait, defaisable: etat.defaisable, raison: etat.raison, geste: etat.geste,
     };
   });
@@ -203,10 +220,10 @@ export function creerServiceHistoriqueAchats({ lireConfiguration, ouvrirConnexio
 
     let lu;
     try {
-      lu = await acces.dansTransaction(config, { voie: 'navigateur', utilisateur: qui }, true, async (cx) => {
+      lu = await acces.dansTransaction(config, { voie: 'navigateur', utilisateur: qui }, true, async (cx, cat) => {
         const aujourdhui = (await cx.interroger(SQL_AUJOURDHUI_ACHATS)).rows[0]?.aujourdhui;
         const [us, source, rang] = morceauxDuCurseur(params.avant);
-        const rows = (await cx.interroger(SQL_HISTORIQUE_ACHATS, [params.du, params.au, us, source, rang, params.limite + 1])).rows;
+        const rows = (await cx.interroger(sqlHistoriquePour(cat), [params.du, params.au, us, source, rang, params.limite + 1])).rows;
         const ids = [...new Set(rows.slice(0, params.limite).map((r) => r.facture_id).filter((x) => typeof x === 'string' && x !== ''))];
         const decisions = ids.length ? (await cx.interroger(SQL_DECISIONS_DES_FACTURES, [ids])).rows : [];
         const corrections = ids.length ? (await cx.interroger(SQL_CORRECTIONS_DES_FACTURES, [ids])).rows : [];

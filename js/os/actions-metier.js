@@ -102,12 +102,14 @@ export const ACTIONS_PAR_LA_PORTE = Object.freeze({
   rejeter: 'rejeter_facture', annuler_rejet: 'annuler_rejet_facture',
   // 142 (Acquitter 1) : acquitter un point des contrôles d'une facture, et la fenêtre « Annuler » (porte seulement, voir ACTIONS_PORTE_SEULEMENT ; l'écran arrive avec « Acquitter 2 »).
   acquitter_point: 'acquitter_point_facture', annuler_acquittement: 'annuler_acquittement_point',
+  // 157 : le rapprochement des BL scannés et des factures (porte seulement, voir ACTIONS_PORTE_SEULEMENT ; rien ne les appelle encore : l'écran arrive avec sa PR).
+  valider_lien_bl: 'valider_lien_bl', refuser_lien_bl: 'refuser_lien_bl', reprendre_lien_bl: 'reprendre_lien_bl', defaire_lien_bl: 'defaire_lien_bl', corriger_numero_bl: 'corriger_numero_bl',
   // 145 (« plus de validation », éteint) : choisir l'agence d'une facture (elle compte si ses contrôles sont passés) et l'essai chiffré (porte seulement, voir
   // ACTIONS_PORTE_SEULEMENT ; rien ne les appelle encore à l'écran : la fiche arrive avec la PR « Fiche, liste et Historique sans validation »).
   choisir_agence: 'choisir_agence_facture', compter_essai: 'compter_essai',
   // 143 (corriger sans rouvrir) : changer l'agence d'une facture validée (porte seulement ; le bouton de l'écran vient avec la PR suivante).
   changer_agence: 'changer_agence',
-  // 156 (machine à calculer les hausses, PR 2a) : proposer la date et le prix de référence d'une négociation, l'ouvrir, la régler (porte seulement ; aucun bouton encore, l'écran vient avec la PR 3).
+  // 156 (machine à calculer les hausses, PR 2a) : proposer la date et le prix de référence d'une négociation, l'ouvrir, la régler (porte seulement ; les deux premières servent à la fenêtre « Ouvrir la négociation », la troisième attend l'écran de l'étape 4).
   suggerer_negociation: 'suggerer_negociation', ouvrir_negociation: 'ouvrir_negociation', regler_reference_negociation: 'regler_reference_negociation',
   // A10 (moteur de règles « étoile IA » à l'écran) : lire et changer le réglage de l'IA d'un fournisseur, sa fiabilité, et l'export des trois tables du moteur (porte seulement).
   regles_lire: 'regles_lire', regles_regler: 'regles_regler', regles_cases_fiabilite: 'regles_cases_fiabilite', regles_exporter: 'regles_exporter',
@@ -126,7 +128,8 @@ export const ACTIONS_PORTE_SEULEMENT = Object.freeze(['modifier_fournisseur', 'm
   'noter_appel_fournisseur', 'noter_contacts_groupes', 'annuler_contacts_groupes', 'reconnaitre_iban', 'retirer_iban_reconnu',
   'ajouter_note_article_reference', 'changer_unite_reference', 'affecter_facture', 'retirer_nom_chantier_lu', 'rejeter', 'annuler_rejet',
   'acquitter_point', 'annuler_acquittement', 'choisir_agence', 'compter_essai', 'changer_agence',
-  'suggerer_negociation', 'ouvrir_negociation', 'regler_reference_negociation', 'regles_lire', 'regles_regler', 'regles_cases_fiabilite', 'regles_exporter']);
+  'suggerer_negociation', 'ouvrir_negociation', 'regler_reference_negociation', 'regles_lire', 'regles_regler', 'regles_cases_fiabilite', 'regles_exporter',
+  'valider_lien_bl', 'refuser_lien_bl', 'reprendre_lien_bl', 'defaire_lien_bl', 'corriger_numero_bl']);
 /**
  * PR A57 : action de la porte qui a, pour une base Supabase (la maison de Jérôme), une action d'avant qui fait le même geste. Son n8n ne connaît pas
  * annuler_refus_suggestion, mais sa base garde encore le refus : « reprendre_suggestion » remet la même suggestion (même référence, même coefficient).

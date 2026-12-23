@@ -1737,13 +1737,14 @@ try {
     const ag = admin(`select id from public.etablissements_fournisseur where fournisseur_id = '${i6.four}' and archive_le is null order by id limit 1`);
     const chantier = admin("select id from public.chantiers where espace_id = 'esp-a' and statut = 'en_cours' order by id limit 1");
     const jour = (n) => admin(`select ((now() at time zone 'Europe/Paris')::date - ${n})::text`);
-    const acheter = async (numero, date, quantite, prix) => {
+    const acheter = async (numero, date, quantite, prix, compte = true) => {
       const f = await appel('POST', '/rest/v1/factures?select=id', { ...N, Prefer: 'return=representation' }, { fournisseur: 'Fournisseur MARQI', numero, date_facture: date, montant_ht: quantite * prix, montant_tva: 0,
         montant_ttc: quantite * prix, extraction: { numero, fournisseur: { siren } } });
       assert.equal(f.statut, 201, JSON.stringify(f.json));
       const l = await appel('POST', '/rest/v1/rpc/remplacer_lignes_facture', N, { p_facture_id: f.json[0].id, p_qui: 'n8n', p_lignes: [
         { reference_fournisseur: 'REF-NP-1', designation: 'Ciment essai NP', quantite, unite: 'sac', prix_unitaire_ht: prix, montant_ht: quantite * prix, taux_tva: 20 }] });
       assert.equal(l.statut, 200, JSON.stringify(l.json));
+      if (!compte) return f.json[0].id;
       const a = await achats.executer({ voie: 'navigateur', email: 'lea@exemple.fr' }, { action: 'accepter_facture', facture_id: f.json[0].id, etablissement_id: ag, chantier_id: chantier });
       assert.equal(a.ok, true);
       return f.json[0].id;
@@ -1754,6 +1755,8 @@ try {
     const art = admin("select id from public.articles_fournisseur where espace_id = 'esp-a' and reference = 'REF-NP-1'");
     const s = await appel('POST', '/action/suggerer_negociation', NAV('lea'), { article_fournisseur_id: art, facture_id: f3 });
     assert.deepEqual([s.statut, s.json.cas, s.json.prix_reference, s.json.date_reference, s.json.total_euros, s.json.nb_achats, s.json.facture_id], [200, 'proposition', 100, jour(30), 28, 2, f3], JSON.stringify(s.json));
+    // 163 : ce que la fenêtre affiche : le numéro, la date et le prix de la facture, la quantité sur 12 mois (8) et l'enjeu (8 × 4 €) ; pas de négociation terminée : pas de plancher.
+    assert.deepEqual([s.json.facture_numero, s.json.facture_date, s.json.facture_prix, s.json.quantite_12_mois, s.json.enjeu_an, s.json.date_plancher], ['NP-3', jour(20), 104, 8, 32, null], JSON.stringify(s.json));
     assert.equal(admin(`select count(*) from public.decisions_hausses where article_fournisseur_id = '${art}'`), '0', 'proposer n’écrit rien');
     const corps = { article_fournisseur_id: art, date_prix_dernier: jour(20), prix_dernier: 104, facture_id: f3 };
     const change = await appel('POST', '/action/ouvrir_negociation', NAV('lea'), { ...corps, prix_dernier: 103 });
@@ -1770,13 +1773,32 @@ try {
     const regle = await appel('POST', '/action/regler_reference_negociation', NAV('lea'), { decision_id: o.json.decision_id, facture_id: f3, prix_reference: 98, origine_prix: 'prix_convenu' });
     assert.deepEqual([regle.statut, regle.json.prix_reference, regle.json.origine_reference, regle.json.total_euros], [200, 98, 'prix_convenu', 42], JSON.stringify(regle.json));
     assert.equal(admin(`select string_agg(distinct decide_par || '/' || par_ou, ',') from public.negociations_references where decision_id = '${o.json.decision_id}'`), 'lea@exemple.fr/ecran');
+    // 161 : une facture qui ne compte pas encore se choisit et entre dans l'avoir ; rejetée, elle en sort et elle est refusée avec sa phrase.
+    const f4 = await acheter('NP-4', jour(10), 1, 104, false);
+    admin(`select set_config('app.espace_id', 'esp-a', false), set_config('app.utilisateur', 'lea@exemple.fr', false), set_config('app.par_ou', 'robot:routine', false); select public.relier_lignes_en_attente(200)`);
+    const attente = await appel('POST', '/action/regler_reference_negociation', NAV('lea'), { decision_id: o.json.decision_id, facture_id: f4, date_reference: jour(30) });
+    assert.deepEqual([attente.statut, attente.json.facture_id, attente.json.prix_reference, attente.json.total_euros], [200, f4, 100, 32], JSON.stringify(attente.json));
+    admin(`select set_config('app.espace_id', 'esp-a', false), set_config('app.utilisateur', 'lea@exemple.fr', false), set_config('app.par_ou', 'ecran', false); select public.rejeter_facture('${f4}', 'erreur', 'Facture inventée rejetée', null, 'a_valider', 'lea@exemple.fr')`);
+    const refus = await appel('POST', '/action/regler_reference_negociation', NAV('lea'), { decision_id: o.json.decision_id, facture_id: f4 });
+    assert.deepEqual([refus.statut, refus.json.code], [409, 'facture_rejetee'], JSON.stringify(refus.json));
+    const remis = await appel('POST', '/action/regler_reference_negociation', NAV('lea'), { decision_id: o.json.decision_id, facture_id: f3 });
+    assert.deepEqual([remis.statut, remis.json.total_euros], [200, 28], JSON.stringify(remis.json));
+    // 162 : « message copié » garde l'avoir du moment, l'écran le lit dans la vue ; « Annuler » l'enlève. L'enjeu par an est un nombre.
+    const lireNego = async () => (await appel('GET', `/rest/v1/v_carnets_negociations?select=total_euros,copie_le,copie_total_euros,quantite_12_mois,enjeu_an&decision_id=eq.${o.json.decision_id}`, NAV('lea'))).json[0];
+    const copie = await appel('POST', '/action/noter_contacts_groupes', NAV('lea'), { decision_ids: [o.json.decision_id] });
+    assert.equal(copie.statut, 200, JSON.stringify(copie.json));
+    const nego = await lireNego();
+    assert.deepEqual([nego.copie_total_euros, typeof nego.copie_le, typeof nego.enjeu_an], [nego.total_euros, 'string', 'number'], JSON.stringify(nego));
+    const defait = await appel('POST', '/action/annuler_contacts_groupes', NAV('lea'), { decision_ids: [o.json.decision_id], appel_id: copie.json.appel_id });
+    assert.equal(defait.statut, 200, JSON.stringify(defait.json));
+    assert.deepEqual([(await lireNego()).copie_le, (await lireNego()).copie_total_euros], [null, null]);
     for (const nom of ['v_carnets_hausses', 'v_carnets_hausses_fournisseurs', 'v_carnets_hausses_mois', 'v_carnets_negociations', 'carnets_hausses_lignes']) {
       const r = await appel('GET', `/rest/v1/${nom}?select=*`, NAV('lea'));
       assert.equal(r.statut, 200, `${nom} : ${JSON.stringify(r.json).slice(0, 200)}`);
       assert.ok(r.json.length > 0, `${nom} : des lignes`);
       assert.equal((await appel('GET', `/rest/v1/${nom}?select=*`, N)).statut, 403, `${nom} : n8n`);
     }
-    for (const nom of ['v_carnets_hausses_ecarts', 'carnets_hausses', 'negociations_references']) assert.equal((await appel('GET', `/rest/v1/${nom}?select=*`, NAV('lea'))).statut, 403, nom);
+    for (const nom of ['v_carnets_hausses_ecarts', 'carnets_hausses', 'negociations_references', 'negociations_copies']) assert.equal((await appel('GET', `/rest/v1/${nom}?select=*`, NAV('lea'))).statut, 403, nom);
     for (const action of ['suggerer_negociation', 'ouvrir_negociation', 'regler_reference_negociation']) {
       const c = action === 'regler_reference_negociation' ? { decision_id: o.json.decision_id, facture_id: f3 } : (action === 'ouvrir_negociation' ? corps : { article_fournisseur_id: art });
       assert.equal((await appel('POST', `/action/${action}`, N, c)).statut, 403, action);
@@ -1795,6 +1817,36 @@ try {
     assert.deepEqual([r.motif, r.refaits, r.restants, r.total], ['ok', 1, 0, 0], JSON.stringify(r));
     assert.deepEqual(lignes.map((l) => l.severity), ['INFO', 'INFO']);
     assert.equal((await cp.creerServiceCarnetsPassage({ lireConfiguration: configuration, ouvrirConnexion: ouvrir, lireModulesActifs: async () => [] }).passage()).motif, 'module_absent');
+    await propre();
+  });
+  await verifier('NA-P1 assistant (PR 2b) sur la vraie base : « à négocier » en deux temps (rien d’écrit, puis ouverte), régler la référence, et les lectures du coût des hausses', async () => {
+    const as = await import(pathToFileURL(path.join(RACINE_DEPOT, 'functions/src/base/assistant-achats.js')));
+    const s = as.creerAssistantAchats({ lireConfiguration: configuration, ouvrirConnexion: ouvrir, estCompteAutorise: async (e) => e === 'lea@exemple.fr', lireConnexion: async () => ({}), lireAdresseN8n: async () => 'https://n8n.exemple.test',
+      reseau: async () => { throw new Error('aucun réseau'); }, journal: () => {} });
+    const jour = (n) => admin(`select ((now() at time zone 'Europe/Paris')::date - ${n})::text`);
+    const four = admin("select fournisseur_id from public.articles_fournisseur where espace_id = 'esp-a' and reference = 'REF-NP-1'");
+    const art = admin("select id from public.articles_fournisseur where espace_id = 'esp-a' and reference = 'REF-NP-1'");
+    const compter = () => admin(`select count(*) from public.negociations_references n join public.decisions_hausses d on d.id = n.decision_id where d.article_fournisseur_id = '${art}'`);
+    let reserves = 0;
+    const commun = { email: 'lea@exemple.fr', voie: 'assistant_claude', reserver: async () => { reserves += 1; } };
+    const vu = { ...commun, articleFournisseurId: art, decision: 'a_negocier', dateDernier: jour(20), prixDernier: 104 };
+    const avant = compter();
+    const p = await s.deciderHausse(vu);
+    assert.deepEqual([p.ouverte, p.suggestion.cas, p.suggestion.factureNumero, p.suggestion.prixReference, p.suggestion.coutHausses, p.suggestion.dateReference, reserves, compter()], [false, 'proposition', 'NP-2', 100, 28, jour(30), 0, avant], JSON.stringify(p));
+    const o = await s.deciderHausse({ ...vu, dateReference: jour(30) });
+    assert.deepEqual([o.ouverte, o.dejaOuverte, typeof o.carnet.avoirDemande, typeof o.carnet.pourcentage, reserves, compter()], [true, true, 'number', 'number', 1, avant], JSON.stringify(o));
+    const r = await s.reglerReferenceNegociation({ ...commun, decisionId: o.decisionId, dateReference: jour(30) });
+    assert.deepEqual([r.carnet.avoirDemande, r.carnet.prixReference, r.carnet.pourcentage, r.carnet.factureNumero, r.carnet.factureRelieePar, r.carnet.dateReference, r.carnet.raison], [28, 100, 4, 'NP-2', 'date', jour(30), null], JSON.stringify(r));
+    assert.match(r.message, /NP-2/);
+    const n = (await s.listerNegociations({ ...commun, filtre: 'toutes', limite: 100 })).negociations.find((x) => x.decisionId === o.decisionId);
+    assert.deepEqual(n.carnet, r.carnet);
+    const h = (await s.listerHausses({ ...commun, filtre: 'toutes', limite: 100 })).hausses.find((x) => x.articleFournisseurId === art);
+    assert.ok(h.coutHausses.length >= 2 && h.coutHausses.every((c) => /^\d{4}-01-01$/.test(c.depuis)) && h.coutHausses[0].depuis > h.coutHausses[1].depuis, JSON.stringify(h.coutHausses));
+    const f = await s.listerCoutHaussesFournisseurs({ ...commun, fournisseurId: four });
+    assert.ok(f.fournisseurs.length >= 1 && f.mois.length >= 1, JSON.stringify(f));
+    const calcule = f.fournisseurs.find((x) => x.euros !== null);
+    assert.equal(Math.round(f.mois.filter((m) => m.depuis === calcule.depuis).reduce((t, m) => t + m.euros, 0) * 100) / 100, calcule.euros, 'la somme des mois est le total');
+    assert.ok((await s.listerCoutHaussesFournisseurs({ ...commun, depuis: calcule.depuis })).fournisseurs.every((x) => x.depuis === calcule.depuis));
     await propre();
   });
   await verifier('JN-P (063) journal des négociations : les trois gestes de l’écran ont écrit leurs lignes (contact, deux notes, deux résultats ; par où : ecran) ; la vue est lisible par l’écran, la table jamais en direct ; un autre espace ne voit rien', async () => {

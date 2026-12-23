@@ -4,6 +4,7 @@
 import { fileURLToPath } from 'node:url';
 import { mkdirSync } from 'node:fs';
 import { test, expect, jour } from './outils.js';
+import { poserFauxCarnets, carnetsSimples } from './_faux-carnets.js';
 import { neg, jeu, poserBase, ouvrirFiche, ouvrirFicheSeule, cadre, discussion, etatHausse, NOM_A } from './_faux-reseau-fiche-negociation.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/achatsfournisseurs-negociation-ecran/', import.meta.url));
@@ -11,7 +12,7 @@ mkdirSync(DOSSIER, { recursive: true });
 const esp = (s) => String(s).replace(/[\u202f\u00a0]/g, ' ');
 const capturer = async (page, nom) => { await page.waitForTimeout(400); await cadre(page).screenshot({ path: `${DOSSIER}${nom}.png`, animations: 'disabled' }); };
 
-// 5 grosses hausses (600, 400, 300, 200, 100 € par an) et 6 petites (45, 40, 40, 35, 30, 30 = 220) : de quoi vérifier tri, repli et « Accepter les 6 ».
+// 5 grosses hausses (600, 400, 300, 200, 100 € par an) et 6 petites (45, 40, 40, 35, 30, 30 = 220) : de quoi vérifier qu'elles sont toutes dans le même tableau, triées.
 const GROSSES = [['Béton prêt à l’emploi', 100, 110, 60], ['Parpaing plein 20', 50, 54, 100], ['Sable fin 0/4', 30, 33, 100], ['Gravier 6/10', 20, 21, 200], ['Cheville 8 mm', 10, 10.5, 200]];
 const PETITES = [['Vis 4x40', 10, 10.5, 90], ['Joint silicone', 10, 10.4, 100], ['Colle carrelage', 10, 10.2, 200], ['Équerre 40', 10, 10.35, 100], ['Rondelle M8', 10, 10.3, 100], ['Manchon PVC', 10, 10.15, 200]];
 function jeuNG(x = {}) {
@@ -37,8 +38,12 @@ function jeuNG(x = {}) {
     ...x,
   };
 }
+// Étape 4 des hausses (22/12/2026) : les montants viennent des carnets de la base. Mêmes chiffres qu'avant pour l'enjeu : ciment (112 − 100) × 110 = 1 320 €, hausses à décider 600 + … + 30 = 1 820 €.
+const carnetsNG = () => carnetsSimples({ cim: { reference: 100, dernier: 112, avant: 60, apres: 50 } },
+  { annuels: Object.fromEntries([...GROSSES, ...PETITES].map(([, avant, apres, q], i) => [`art-h${i}`, { total: Math.round((apres - avant) * q * 50) / 100, enjeu: Math.round((apres - avant) * q * 100) / 100 }])) });
 const ouvrir = async (page, donnees = jeuNG(), modes = {}) => {
   await page.setViewportSize({ width: 900, height: 1400 });
+  await poserFauxCarnets(page, carnetsNG());
   await poserBase(page, donnees, modes);
   await ouvrirFiche(page, NOM_A);
   await expect(cadre(page).locator('[data-role="negociation-lecture"]')).toHaveCount(0);
@@ -60,8 +65,9 @@ test('40-1 (20/12/2026) la fiche du fournisseur : UNE carte « Négociations »,
   await page.locator('[data-role="fiche"]').screenshot({ path: `${DOSSIER}40-1-carte-negociations-fiche.png`, animations: 'disabled' });
 });
 
-test('40-5 (20/12/2026) le lien de la carte ouvre l’écran Négociations de CE fournisseur : son nom, le cadre complet (deux chiffres, étapes, « Contacter le fournisseur », hausses à décider), « Négociations » allumé au menu, retour à la liste', async ({ page }) => {
+test('40-5 (20/12/2026) le lien de la carte ouvre l’écran Négociations de CE fournisseur : son nom, le cadre complet (deux cases de deux montants, étapes, « Contacter le fournisseur », hausses à décider), « Négociations » allumé au menu, retour à la liste', async ({ page }) => {
   await page.setViewportSize({ width: 900, height: 1400 });
+  await poserFauxCarnets(page, carnetsNG());
   await poserBase(page, jeuNG());
   await ouvrirFicheSeule(page, NOM_A);
   await page.locator('[data-role="carte-negociations"] [data-role="ouvrir-negociations"]').click();
@@ -71,8 +77,8 @@ test('40-5 (20/12/2026) le lien de la carte ouvre l’écran Négociations de CE
   await expect(ecran.locator('.ff-titre .aide')).toHaveText('Négociations de ce fournisseur');
   const c = ecran.locator('[data-role="negociation-fiche"]');
   await expect(c.locator('[data-role="ecran-negociation"]')).toBeVisible();
-  expect(esp(await c.locator('[data-role="chiffre-en-cours"]').innerText())).toMatch(/1 320 €\s*\/ an/);
-  expect(esp(await c.locator('[data-role="chiffre-a-decider"]').innerText())).toMatch(/1 820 €\s*\/ an/);
+  expect(esp(await c.locator('[data-role="chiffre-en-cours"]').innerText())).toMatch(/600,00 €[\s\S]*≈ 1 320 €/);
+  expect(esp(await c.locator('[data-role="chiffre-a-decider"]').innerText())).toMatch(/910,00 €[\s\S]*≈ 1 820 €/);
   await expect(c.locator('[data-action="contacter-groupe"]').first()).toBeVisible(); // contacter reste faisable ici
   await expect(page.locator('.menu a.menu-entree[aria-current="page"] > .menu-texte')).toHaveText(['Négociations']); // 41 : le menu montre l'écran où l'on est
   await capturer(page, '40-5-negociations-du-fournisseur');
@@ -82,14 +88,14 @@ test('40-5 (20/12/2026) le lien de la carte ouvre l’écran Négociations de CE
   await expect(ecran).toBeHidden();
 });
 
-test('NG-3 les deux chiffres : « en jeu en cours » et « en jeu si tu ouvres les autres », avec leur ligne grise', async ({ page }) => {
+test('NG-3 les deux cases (textes du 22/12/2026) : « En négociation : avoir demandé » et « Hausses à décider depuis le 01/01 », chacune avec son enjeu par an et sa ligne grise', async ({ page }) => {
   await ouvrir(page);
   const c = cadre(page);
-  await expect(c.locator('[data-role="chiffre-en-cours"]')).toContainText('En jeu dans les négociations en cours');
-  expect(esp(await c.locator('[data-role="chiffre-en-cours"]').innerText())).toMatch(/1 320 €\s*\/ an/);
+  await expect(c.locator('[data-role="chiffre-en-cours"]')).toContainText('En négociation : avoir demandé');
+  expect(esp(await c.locator('[data-role="chiffre-en-cours"]').innerText())).toMatch(/600,00 €\s*Enjeu par an \(estimation\) : ≈ 1 320 €/);
   await expect(c.locator('[data-role="chiffre-en-cours"]')).toContainText('1 article · contacté il y a 5 jours');
-  await expect(c.locator('[data-role="chiffre-a-decider"]')).toContainText('En jeu si tu ouvres les autres');
-  expect(esp(await c.locator('[data-role="chiffre-a-decider"]').innerText())).toMatch(/1 820 €\s*\/ an/);
+  await expect(c.locator('[data-role="chiffre-a-decider"]')).toContainText('Hausses à décider depuis le 01/01/');
+  expect(esp(await c.locator('[data-role="chiffre-a-decider"]').innerText())).toMatch(/910,00 €\s*Enjeu par an \(estimation\) : ≈ 1 820 €/);
   await expect(c.locator('[data-role="chiffre-a-decider"]')).toContainText('11 hausses à décider');
   await expect(c.locator('[data-role="phrase-hausse"]')).toHaveCount(0);
   await capturer(page, 'NG-3-deux-chiffres-clair');
@@ -98,16 +104,16 @@ test('NG-3 les deux chiffres : « en jeu en cours » et « en jeu si tu ouvres l
   await page.evaluate(() => { document.documentElement.dataset.theme = 'clair'; });
 });
 
-test('NG-4 la barre des 4 étapes : Décider (jaune) · Contacter (vert) · Sa réponse · Gagné', async ({ page }) => {
+test('NG-4 la barre des 3 étapes : Décider (jaune) · Contacter (vert) · Sa réponse (« Gagné » retiré le 22/12/2026)', async ({ page }) => {
   await ouvrir(page);
   const e = cadre(page).locator('[data-role="etape"]');
-  await expect(e).toHaveCount(4);
+  await expect(e).toHaveCount(3);
   await expect(e.nth(0)).toHaveAttribute('data-etat', 'jaune');
   await expect(e.nth(0)).toContainText('11 hausses');
   await expect(e.nth(1)).toHaveAttribute('data-etat', 'vert');
   await expect(e.nth(1)).toContainText('1 contacté');
   await expect(e.nth(2)).toContainText('attendue');
-  await expect(e.nth(3)).toContainText('Gagné');
+  await expect(cadre(page).locator('[data-role="etapes"]')).not.toContainText('Gagné');
   await expect(e.nth(0).locator('.sr-only')).toContainText('à faire');
   await capturer(page, 'NG-4-etapes');
 });
@@ -116,14 +122,16 @@ test('NG-5 « À faire maintenant » : une seule action, « Commencer ↓ » des
   await ouvrir(page);
   const b = cadre(page).locator('[data-role="a-faire"]');
   await expect(b).toHaveCount(1);
-  await expect(b).toContainText('À faire maintenant : décide les 5 grosses hausses');
+  await expect(b).toContainText('À faire maintenant : décide les 11 hausses');
+  expect(esp(await b.innerText())).toContain('Elles font 1 820 € par an en tout.');
+  await expect(b).not.toContainText(/petite|grosse/);
   await expect(b.locator('[data-action="faire-commencer"]')).toHaveText('Commencer ↓');
   await b.locator('[data-action="faire-commencer"]').click();
   await expect(cadre(page).locator('[data-action="negocier-hausse"]').first()).toBeFocused();
   await capturer(page, 'NG-5-a-faire');
 });
 
-test('NG-6 « En négociation (1) » : ligne de titre (nom, prix, %, Hausse sur un an, détail) et fil daté', async ({ page }) => {
+test('NG-6 « En négociation (1) » : ligne de titre (nom, prix, %, avoir demandé, enjeu par an, détail) et fil daté', async ({ page }) => {
   await ouvrir(page);
   const c = cadre(page);
   await expect(c.locator('[data-role="titre-en-negociation"]')).toHaveText('En négociation (1)');
@@ -131,7 +139,8 @@ test('NG-6 « En négociation (1) » : ligne de titre (nom, prix, %, Hausse sur 
   await expect(l).toContainText('Ciment 35 kg');
   await expect(l.locator('[data-role="pourcent"]')).toHaveText(/\+12 %/);
   await expect(l.locator('[data-role="pourcent"]')).toHaveAttribute('data-fort', '1');
-  expect(esp(await l.locator('[data-role="hausse-article"]').innerText())).toMatch(/^≈ 1 320 € \/ an/);
+  expect(esp(await l.locator('[data-role="avoir-article"]').innerText())).toMatch(/^Avoir demandé : 600,00 €/);
+  expect(esp(await l.locator('[data-role="enjeu-article"]').innerText())).toMatch(/^Enjeu par an \(estimation\) : ≈ 1 320 €/);
   await expect(l.locator('[data-role="voir-detail-article"] summary')).toHaveText('détail');
   const fil = l.locator('[data-role="fil-ligne"]');
   expect(await fil.count()).toBeGreaterThanOrEqual(4);
@@ -143,39 +152,32 @@ test('NG-6 « En négociation (1) » : ligne de titre (nom, prix, %, Hausse sur 
   await capturer(page, 'NG-6-en-negociation');
 });
 
-test('NG-7 « À décider » : trié par Perdu / an, petites hausses (< 50 €) repliées avec « Accepter les 6 »', async ({ page }) => {
+test('NG-7 « À décider » : les 11 hausses dans UN tableau, triées par enjeu par an ; plus de repli ni de bouton groupé (22/12/2026)', async ({ page }) => {
   await ouvrir(page);
   const c = cadre(page);
-  await expect(c.locator('[data-role="titre-a-decider"]')).toHaveText('À décider (11) · triées par euros perdus sur un an');
-  const noms = await c.locator('[data-role="tableau-a-decider"] [data-role="ligne-nouvelle-hausse"] .nf-nom').allInnerTexts();
-  expect(noms).toEqual(GROSSES.map((g) => g[0]));
+  await expect(c.locator('[data-role="titre-a-decider"]')).toHaveText('À décider (11) · triées par enjeu par an');
+  const lignes = c.locator('[data-role="tableau-a-decider"] [data-role="ligne-nouvelle-hausse"]');
+  await expect(lignes).toHaveCount(11);
+  await expect(lignes.last()).toBeVisible();
   const perdus = (await c.locator('[data-role="tableau-a-decider"] .nf-col-perdu strong').allInnerTexts()).map((t) => Number(esp(t).replace(/[^\d]/g, '')));
-  expect(perdus).toEqual([600, 400, 300, 200, 100]);
-  await expect(c.locator('[data-role="petites-titre"]')).toContainText('6 petites hausses, moins de 50 € par an chacune');
-  expect(esp(await c.locator('[data-role="petites-titre"]').innerText())).toContain('220 €');
-  await expect(c.locator('[data-action="accepter-les-n"]')).toHaveText('Accepter les 6');
-  await expect(c.locator('[data-role="petites-suite"]')).not.toHaveAttribute('open', ''); // replié au départ, ouvert au clic (dessin 4)
-  await expect(c.locator('[data-role="petites-tableau"]')).toBeHidden();
-  await c.locator('[data-role="petites-titre"]').click();
-  await expect(c.locator('[data-role="petites-tableau"] [data-role="ligne-nouvelle-hausse"]')).toHaveCount(6);
+  expect(perdus).toEqual([600, 400, 300, 200, 100, 45, 40, 40, 35, 30, 30]);
+  expect((await lignes.locator('.nf-nom').allInnerTexts()).slice(0, 5)).toEqual(GROSSES.map((g) => g[0]));
+  await expect(c.locator('[data-role="nouvelles-hausses"] table')).toHaveCount(1);
+  await expect(c.locator('[data-role="nouvelles-hausses"] details')).toHaveCount(0);
+  await expect(c.locator('[data-action="accepter-les-n"]')).toHaveCount(0);
+  await expect(c).not.toContainText(/petites? hausses?|Accepter les/);
   await capturer(page, 'NG-7-a-decider');
 });
 
-test('NG-8 « Accepter les 6 » : confirmation, UN seul appel de la porte, les 6 lignes disparaissent', async ({ page }) => {
+test('NG-8 « Accepter » sur une hausse de moins de 50 € : une seule hausse part, sa ligne disparaît, les 10 autres restent', async ({ page }) => {
   await ouvrir(page);
   const c = cadre(page);
-  await c.locator('[data-action="accepter-les-n"]').click();
-  await expect(page.locator('.dialogue')).toContainText('Accepter les 6 petites hausses ?');
-  expect(esp(await page.locator('.dialogue').innerText())).toContain('220 € par an en tout');
-  await expect(page.locator('.dialogue')).not.toContainText('Annuler les');
-  await page.locator('.dialogue button', { hasText: 'Accepter les 6' }).click();
-  await expect(page.locator('.toast')).toContainText('6 nouveaux prix acceptés.');
-  await expect(c.locator('[data-role="petites-hausses"]')).toHaveCount(0);
-  await expect(c.locator('[data-role="chiffre-a-decider"]')).toContainText('5 hausses à décider');
-  const actions = await page.evaluate(() => window.__actions.filter((a) => a.action === 'accepter_hausses'));
-  expect(actions).toHaveLength(1);
-  expect(actions[0].corps.hausses).toHaveLength(6);
-  expect(Object.keys(actions[0].corps.hausses[0]).sort()).toEqual(['article_fournisseur_id', 'date_prix_dernier', 'prix_dernier']);
+  await c.locator('[data-role="ligne-nouvelle-hausse"]', { hasText: 'Vis 4x40' }).locator('[data-action="accepter-hausse"]').click();
+  await expect(c.locator('[data-role="ligne-nouvelle-hausse"]')).toHaveCount(10);
+  await expect(c.locator('[data-role="ligne-nouvelle-hausse"]', { hasText: 'Vis 4x40' })).toHaveCount(0);
+  await expect(c.locator('[data-role="chiffre-a-decider"]')).toContainText('10 hausses à décider');
+  const actions = await page.evaluate(() => window.__actions.filter((a) => /hausse/.test(a.action)));
+  expect(actions.map((a) => [a.action, a.corps.decision])).toEqual([['decider_hausse', 'acceptee']]);
   await capturer(page, 'NG-8-apres-accepter');
 });
 
@@ -216,24 +218,24 @@ test('NG-11 les tiroirs « Négociations terminées (0) » et « Historique (N) 
   await capturer(page, 'NG-11-tiroirs');
 });
 
-test('NG-14 un refus de la porte : la phrase est dite, les 6 lignes restent, les boutons redeviennent actifs', async ({ page }) => {
-  await ouvrir(page, jeuNG(), { refus: { accepter_hausses: { statut: 409, message: 'Le prix a changé depuis l’affichage.' } } });
+test('NG-14 un refus de la porte : la phrase est dite, les 11 lignes restent, les boutons redeviennent actifs', async ({ page }) => {
+  await ouvrir(page, jeuNG(), { refus: { decider_hausse: { statut: 409, message: 'Le prix a changé depuis l’affichage.' } } });
   const c = cadre(page);
-  await c.locator('[data-action="accepter-les-n"]').click();
-  await page.locator('.dialogue button', { hasText: 'Accepter les 6' }).click();
+  const ligne = c.locator('[data-role="ligne-nouvelle-hausse"]', { hasText: 'Vis 4x40' });
+  await ligne.locator('[data-action="accepter-hausse"]').click();
   await expect(page.locator('.toast-erreur')).toContainText('Le prix a changé');
-  await expect(c.locator('[data-role="petites-hausses"]')).toHaveCount(1);
-  await expect(c.locator('[data-action="accepter-les-n"]')).toBeEnabled();
+  await expect(c.locator('[data-role="ligne-nouvelle-hausse"]')).toHaveCount(11);
+  await expect(ligne.locator('[data-action="accepter-hausse"]')).toBeEnabled();
 });
 
-test('NG-15 base sans la migration 118 : « Pas disponible pour l’instant. », bouton grisé, la ligne reste', async ({ page }) => {
-  await ouvrir(page, jeuNG(), { sans118: true });
+test('NG-15 que des hausses de moins de 50 € : même tableau, « Commencer ↓ » mène à la première', async ({ page }) => {
+  const petites = PETITES.map((_, i) => `art-h${GROSSES.length + i}`);
+  await ouvrir(page, jeuNG({ aDecider: petites }));
   const c = cadre(page);
-  await c.locator('[data-action="accepter-les-n"]').click();
-  await page.locator('.dialogue button', { hasText: 'Accepter les 6' }).click();
-  await expect(page.locator('.toast-erreur')).toContainText('Pas disponible pour l’instant.');
-  await expect(c.locator('[data-action="accepter-les-n"]')).toBeDisabled();
-  await expect(c.locator('[data-role="petites-hausses"]')).toHaveCount(1);
+  await expect(c.locator('[data-role="a-faire"]')).toContainText('À faire maintenant : décide les 6 hausses');
+  await expect(c.locator('[data-role="tableau-a-decider"] [data-role="ligne-nouvelle-hausse"]')).toHaveCount(6);
+  await c.locator('[data-action="faire-commencer"]').click();
+  await expect(c.locator('[data-role="ligne-nouvelle-hausse"]').first().locator('[data-action="negocier-hausse"]')).toBeFocused();
 });
 
 test('NG-16 aucune hausse, aucune négociation : l’écran le dit, rien ne disparaît, les tiroirs restent', async ({ page }) => {

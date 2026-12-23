@@ -1,7 +1,15 @@
 # Tests de la base (outils/base) : le passage ENTIER de outils/base/tester.js sur une base PostgreSQL 17 JETABLE, créée sur la machine de GitHub
 # puis arrêtée. Jusqu'au 22/12/2026, ces tests ne tournaient que sur le Mac, à la main : une migration pouvait être fusionnée avec la coche
 # « Tests » verte sans qu'aucun test de la base ait été joué.
-# Deux passages, en même temps, chacun sur sa machine :
+# (22/12/2026, plus tard) MESURE : les migrations jouées deux fois ne prennent que 20 à 30 s ; 95 % du temps (16 à 21 min) était les 147 fichiers de tests
+# joués l'un après l'autre sur une seule machine. Deux changements :
+#   1. chaque passage est réparti sur plusieurs machines (5 pour un passage entier) : chaque fichier de tests est joué par UNE machine, une fois ;
+#   2. décision de Jérôme : sur une PR, seulement les tests liés à la modification plus un socle (outils/base/choisir-tests.js) ; dans le doute, tout.
+#      Le passage ENTIER est joué à chaque push sur main qui touche la base, chaque nuit, et à la main ; il doit être vert avant toute mise en
+#      ligne chez un client (node scripts/base-complete-verte.mjs <commit>, aussi contrôlé par « Serveur de production - Déploiement »).
+# Le job « Choix » décide ; s'il échoue, est annulé ou est sauté, « Base » est rouge.
+# Pourquoi les migrations sont jouées deux fois (gardé, sur chaque machine) : prouver qu'elles se rejouent sans erreur ni changement, comme une vraie mise à jour.
+# Deux passages, en même temps :
 #   - « comme Cloud SQL » : node outils/base/tester.js --comme-cloudsql (compte d'installation sans superutilisateur : le montage des vraies
 #     bases). C'EST LUI QUI FAIT FOI : rouge, il rend « Base » rouge, donc la coche « Tests » d'une PR qui touche la base.
 #   - « superutilisateur, non bloquant » : node outils/base/tester.js --avec-a-activer (le superutilisateur passe outre la sécurité par ligne).
@@ -9,8 +17,8 @@
 #     job, avertissement, bilan dans le résumé) mais ne rend pas « Base » rouge. Pour le rendre bloquant : retirer sa clé « non_bloquant »
 #     dans la matrice (un passage sans cette clé est bloquant). Il n'est PAS joué sur les PR (entrée « passages: bloquant » donnée par
 #     tests.yml : il ne peut pas changer la coche et la ferait attendre 5 minutes de plus) ; il l'est sur main, la nuit et à la main.
-# Chaque passage joue toutes les migrations deux fois, puis CHAQUE fichier de outils/base/tests sur une copie neuve (--tout-jouer : un fichier
-# rouge n'arrête pas le passage, le bilan liste tous les rouges). Aucun test n'est sauté ni allégé. Les contrôles au chronomètre sont rejoués
+# Chaque machine joue toutes les migrations deux fois, puis chaque fichier de sa part de outils/base/tests sur une copie neuve (--tout-jouer : un fichier
+# rouge n'arrête pas le passage, le bilan liste tous les rouges). Un passage entier ne saute ni n'allège aucun test. Les contrôles au chronomètre sont rejoués
 # jusqu'à 3 fois (BASE_ESSAIS_VITESSE) sur une copie neuve, car la machine de GitHub est partagée ; encore trop lent au 3e essai = rouge.
 # Quand :
 #   - sur une PR qui touche outils/base/** (sauf les seuls fichiers .md) ou ce fichier : appelé par tests.yml (job « Base »), et la coche
@@ -31,6 +39,11 @@ on:
   workflow_dispatch:
   workflow_call:
     inputs:
+      depuis:
+        description: Sur une PR, le commit de départ - seuls les tests liés aux changements sont joués, plus le socle (vide = passage ENTIER)
+        type: string
+        required: false
+        default: ''
       passages:
         description: « tous » (les deux passages) ou « bloquant » (le seul passage qui fait foi, pour les PR)
         type: string
@@ -44,8 +57,28 @@ on:
 permissions:
   contents: read
 jobs:
+  # Quels fichiers de tests, sur combien de machines (outils/base/choisir-tests.js). Quelques secondes, aucune installation.
+  choix:
+    name: Choix des tests de la base
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      matrice: ${{ steps.choix.outputs.matrice }}
+      liste: ${{ steps.choix.outputs.liste }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+          fetch-depth: 0
+      - id: choix
+        env:
+          DEPUIS: ${{ inputs.depuis }}
+          PASSAGES: ${{ inputs.passages }}
+        run: node outils/base/choisir-tests.js "$DEPUIS"
+
   base:
-    name: Base (${{ matrix.nom }})
+    name: Base (${{ matrix.nom }}, ${{ matrix.partie }})
+    needs: choix
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     # Un passage non bloquant peut être rouge sans rendre « Base » rouge (son job garde sa croix rouge dans la liste).
@@ -54,12 +87,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Deux listes écrites en JSON (une expression ne sait pas filtrer une matrice) : « bloquant » = le seul passage comme Cloud SQL ;
-        # sinon (push sur main, nuit, lancement à la main : entrée vide ou « tous ») = les deux passages.
-        include: >-
-          ${{ fromJSON(inputs.passages == 'bloquant'
-          && '[{"nom":"comme Cloud SQL","options":"--comme-cloudsql"}]'
-          || '[{"nom":"comme Cloud SQL","options":"--comme-cloudsql"},{"nom":"superutilisateur, non bloquant","options":"--avec-a-activer","non_bloquant":true}]') }}
+        # La matrice est écrite par choisir-tests.js : « passages: bloquant » = le seul passage comme Cloud SQL ; sinon les deux.
+        include: ${{ fromJSON(needs.choix.outputs.matrice) }}
     env:
       # La même version majeure que les bases réelles (outils/base/REGLES.md : PostgreSQL 17) ; tester.js refuse une version plus ancienne.
       PG_BIN: /usr/lib/postgresql/17/bin
@@ -88,19 +117,22 @@ jobs:
           "$PG_BIN/postgres" --version
           for p in initdb pg_ctl psql; do test -x "$PG_BIN/$p" || { echo "Introuvable : $PG_BIN/$p"; exit 1; }; done
           for e in pg_trgm dblink; do test -f "/usr/share/postgresql/17/extension/$e.control" || { echo "Extension absente : $e"; exit 1; }; done
-      - name: Passage entier des tests de la base (${{ matrix.nom }})
+      - name: Tests de la base (${{ matrix.nom }}, part ${{ matrix.partie }})
         env:
           OPTIONS: ${{ matrix.options }}
+          PARTIE: ${{ matrix.partie }}
+          LISTE: ${{ needs.choix.outputs.liste }}
         # $OPTIONS non entouré de guillemets exprès : une liste d'options séparées par des espaces (valeurs fixes de la matrice ci-dessus).
         run: |
           set -o pipefail
-          node outils/base/tester.js --tout-jouer $OPTIONS 2>&1 | tee "$RUNNER_TEMP/base.txt"
+          # LISTE vide = tous les fichiers (passage entier).
+          node outils/base/tester.js --tout-jouer $OPTIONS --partie "$PARTIE" ${LISTE:+--liste "$LISTE"} 2>&1 | tee "$RUNNER_TEMP/base.txt"
       # Le résumé du lancement : le bilan des rouges (ou la ligne « Tout est vert »), lisible sans ouvrir le journal. Ne change jamais la coche.
       - name: Résumé (bilan des tests de la base)
         if: always()
         continue-on-error: true
         env:
-          NOM: ${{ matrix.nom }}
+          NOM: ${{ matrix.nom }}, part ${{ matrix.partie }}
         run: |
           {
             echo "### Tests de la base — $NOM"
@@ -123,15 +155,17 @@ jobs:
   # passage non bloquant ne le rend pas rouge.
   bilan:
     name: Base
-    needs: base
+    needs: [choix, base]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - name: Réunir les passages
         env:
+          CHOIX: ${{ needs.choix.result }}
           RESULTAT: ${{ needs.base.result }}
         run: |
-          echo "passages=$RESULTAT"
+          echo "choix=$CHOIX passages=$RESULTAT"
+          if [ "$CHOIX" != "success" ]; then echo "Le choix des tests de la base n'a pas réussi : ÉCHEC."; exit 1; fi
           if [ "$RESULTAT" != "success" ]; then echo "Un passage des tests de la base a échoué, a été annulé ou n'a pas tourné : ÉCHEC (détail : résumé du lancement, ou journal des jobs « Base (…) »)."; exit 1; fi
           echo "Tout est vert."

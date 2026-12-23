@@ -19,6 +19,8 @@
 -- 053 (note de suivi, 03/12/2026) refait la garde : ce test prouve 052 SEULE (X1 compare la garde, X3 joue 052-revenir, qui refuse tant que 053 est là) ; on repart donc de la base de 052 (le comportement avec 053 est prouvé par le test 54).
 -- 060 (« À négocier » sur tout article, 06/12/2026) a refait decider_hausse : 060-revenir d'abord, pour repartir de la base d'avant 060.
 -- 131 (« en hausse » sans seuil, 19/12/2026) a refait v_hausses_etat et ajouté v_hausses_avant : 131-revenir tout d'abord (ce test prouve la règle d'avant, avec le seuil de 0,05 %).
+-- 155 (une facture rejetée ne sonne plus, 22/12/2026) a refait v_lignes_prix_reference et les trois gestes : 155-revenir EN PREMIER (ce test prouve 052 seule, où une facture refusée sonne encore ; la règle d'aujourd'hui est prouvée par le test 155).
+\ir ../scripts/155-revenir.sql
 \ir ../scripts/131-revenir.sql
 -- 065 (règle d'état des négociations) a refait v_hausses_etat : 065-revenir d'abord.
 \ir ../scripts/066-revenir.sql
@@ -305,7 +307,7 @@ end $$;
 -- Le résultat de REF-NEG est noté « il y a 20 jours » (la garde force l'heure à « maintenant » : coupée le temps d'une écriture, jamais dans une migration).
 reset role;
 alter table public.resultats_decisions disable trigger ab_resultats_decisions_garde;
-update public.resultats_decisions r set saisi_le = now() - interval '20 days'
+update public.resultats_decisions r set saisi_le = ((now() at time zone 'Europe/Paris') - interval '20 days') at time zone 'Europe/Paris'
  where r.archive_le is null and r.decision_id = (select d.id from public.decisions_hausses d
                                                   where d.article_fournisseur_id = (select id from p53 where nom = 'espace-a/REF-NEG') and d.archive_le is null);
 alter table public.resultats_decisions enable trigger ab_resultats_decisions_garde;
@@ -865,10 +867,10 @@ begin
 end $$;
 reset role;
 alter table public.resultats_decisions disable trigger ab_resultats_decisions_garde;
-update public.resultats_decisions set saisi_le = now() - interval '300 days' where espace_id = 'espace-v' and archive_le is null;
+update public.resultats_decisions set saisi_le = ((now() at time zone 'Europe/Paris') - interval '300 days') at time zone 'Europe/Paris' where espace_id = 'espace-v' and archive_le is null;
 alter table public.resultats_decisions enable trigger ab_resultats_decisions_garde;
 alter table public.decisions_hausses disable trigger ab_decisions_hausses_garde;
-update public.decisions_hausses set decide_le = now() - interval '300 days' where espace_id = 'espace-v' and archive_le is null and decision = 'acceptee';
+update public.decisions_hausses set decide_le = ((now() at time zone 'Europe/Paris') - interval '300 days') at time zone 'Europe/Paris' where espace_id = 'espace-v' and archive_le is null and decision = 'acceptee';
 alter table public.decisions_hausses enable trigger ab_decisions_hausses_garde;
 analyze;
 set role porte;

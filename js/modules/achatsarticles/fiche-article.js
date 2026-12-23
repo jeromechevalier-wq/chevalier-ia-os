@@ -157,7 +157,7 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
       charger().then(({ zoneDecisionFiche }) => {
         if (!vivant || zoneDecision?.element !== element) return;
         element.replaceChildren(zoneDecisionFiche({ surChange: () => { void chargerEtats(); },
-          membres: membres.map((m) => ({ id: m.id, fournisseurId: m.fournisseurId, entete: h('h4', {}, pastilleLettre(m.lettre, m.rang), ' ', m.fournisseurAffiche ?? m.fournisseur, h('span', { class: 'aide' }, ` · ${m.designation}`)) })) }));
+          membres: membres.map((m) => ({ id: m.id, fournisseurId: m.fournisseurId, nom: m.designation, fournisseur: m.fournisseurAffiche ?? m.fournisseur, entete: h('h4', {}, pastilleLettre(m.lettre, m.rang), ' ', m.fournisseurAffiche ?? m.fournisseur, h('span', { class: 'aide' }, ` · ${m.designation}`)) })) }));
       }).catch((e) => { console.warn('Fiche article : décision non chargée', e?.message); element.replaceChildren(h('p', { class: 'aide', role: 'alert' }, 'La décision sur le prix n’a pas pu être chargée.')); });
     }
     // SIMPLIF-FICHE : « Voir dans Prix et hausses → » en pied de la décision (il était dans le surcoût du Résumé, supprimé).

@@ -45,6 +45,9 @@ export const affectation = (sur = {}) => base('affectation', { question: 'ou', n
 /** 143 : un changement d'agence d'une facture validée (journal général) : `valeur_lue` = l'ancienne agence, `valeur` = la nouvelle (libellés). */
 export const changementAgence = (sur = {}) => base('agence', { champ: 'agence', valeur_lue: null, valeur: null, ...sur });
 
+/** 142 (Acquitter 2) : un geste sur un point des contrôles : `geste` = acquitter | annuler. */
+export const acquittement = (sur = {}) => base('acquittement', { geste: 'acquitter', controle: 'lignes', etat_constate: 'alerte', constat: 'Somme des lignes ≠ total HT (écart 2,00 €)', raison: null, ...sur });
+
 /**
  * Le moteur : `traiter(nom, corps)` → { statut, corps }. `journal` : les lignes ci-dessus (n'importe quel ordre). Options : `factures`, `chantiers`, `refusDefaire` ({ statut, code, message }),
  * `agenceChoisie` (ids de factures dont l'annulation du rejet réécrit « Agence choisie »).
@@ -65,7 +68,8 @@ export function moteurAchats(journalDepart, { factures = FACTURES(), chantiers =
     const orig = x.original_id ? factures[x.original_id] : null;
     return {
       cle: cleDe(x), source: x.source, quand: FR(x).slice(0, 16), quand_us: us(x), rang: x.rang, facture_id: x.facture_id, qui: x.qui, par_ou: x.par_ou,
-      action: x.source === 'decision' ? x.decision : x.source === 'correction' ? x.genre : x.source === 'agence' ? 'changer_agence' : 'affecter',
+      action: x.source === 'decision' ? x.decision : x.source === 'correction' ? x.genre : x.source === 'agence' ? 'changer_agence' : x.source === 'acquittement' ? (x.geste === 'annuler' ? 'annuler_acquittement' : 'acquitter_point') : 'affecter',
+      controle: x.controle ?? null, etat_constate: x.etat_constate ?? null, constat: x.constat ?? null, raison_acquittement: x.raison ?? null, // Acquitter 2 (142)
       motif_type: x.motif_type ?? null, motif: x.motif ?? null, malgre_alerte: x.malgre_alerte ?? null, original_id: x.original_id ?? null, champ: x.champ ?? null, ligne_id: x.ligne_id ?? null, lot_id: x.lot_id ?? null,
       valeur_lue: x.valeur_lue ?? null, valeur: x.valeur ?? null, question: x.question ?? null, niveau: x.niveau ?? null, bon_numero: x.bon_numero ?? null, ligne_position: x.ligne_position ?? null, reponse: x.reponse ?? null,
       chantier_id: x.chantier_id ?? null, categorie: x.categorie ?? null, parts: x.parts ?? null, origine: x.origine ?? null,

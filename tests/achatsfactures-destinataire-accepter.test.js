@@ -98,10 +98,11 @@ describe('A1 : règle du contrôle (quel nom, quel avertissement)', () => {
     assert.deepEqual(acc(ctl({ nom: 'SCI Exemple', adresse: VILLE }, { fournisseur_ecarte: { nom: 'x' } })), ['SCI Exemple', 'marque', ['marque', 'forme', 'adresse'], undefined]);
     assert.deepEqual(acc(ctl({ nom: NOM, adresse: AILLEURS }, { inversion: {} })), [NOM, 'marque', ['marque', 'rouge'], undefined]);
   });
-  test('Textes de l\'écran : bouton, bulles et phrase du titre (sans « Acquitter », qui n\'existe pas encore à l\'écran)', () => {
+  test('Textes de l\'écran : bouton, bulles et phrase du titre (Acquitter 2 : la bulle du titre explique les deux gestes ; ailleurs, jamais « Acquitter »)', () => {
     assert.equal(LIBELLE_ACCEPTER_NOM, 'Accepter ce nom');
-    assert.equal(BULLE_TITRE_DESTINATAIRE, 'Accepter : c’est bon pour cette facture et pour toutes les suivantes.');
-    assert.doesNotMatch(JSON.stringify([BULLES_SANS_BOUTON, BULLE_TITRE_DESTINATAIRE, AVERTISSEMENTS_NOM]), /acquitt|valider la facture|accepter la facture|Traitée/i);
+    assert.equal(BULLE_TITRE_DESTINATAIRE, 'Acquitter : c’est bon pour cette facture seulement. Accepter : c’est bon pour cette facture et pour toutes les suivantes.');
+    assert.doesNotMatch(JSON.stringify([BULLES_SANS_BOUTON, AVERTISSEMENTS_NOM]), /acquitt|valider la facture|accepter la facture|Traitée/i);
+    assert.doesNotMatch(BULLE_TITRE_DESTINATAIRE, /valider la facture|accepter la facture|Traitée/i);
     for (const r of RISQUES_NOM) assert.match(AVERTISSEMENTS_NOM[r], /Ce nom sera accepté sur toutes les factures\.$/, r);
     assert.equal(BULLES_SANS_BOUTON.inverse, 'Pas de bouton : la lecture a sans doute échangé le fournisseur et le destinataire. Corrige le fournisseur de la facture.');
     assert.equal(BULLES_SANS_BOUTON.droits, 'Seul le titulaire de l’espace peut accepter un nom.');
@@ -130,7 +131,7 @@ describe('A1 : tous les noms acceptés sont lus (correctif des 10 noms)', () => 
     assert.equal(identite.noms.length, 11, 'noms : raison sociale + 10 au plus (inchangé)');
     assert.equal(identite.adresseMots.length, 10, 'adresse_mots : 10 au plus (inchangé)');
   });
-  test('15 bis [A1] VERSION_REGLE vaut 10 (2 : doublon des gros fournisseurs ; 3 : le correctif des 10 noms peut changer des pastilles ; 4 : Contrôles 1 ; 5 : FOU1 ; 6 : agence du fournisseur obligatoire ; 7 : AG1a, SIRET à la clé fausse ; 10 : AG-C, dépôt dans une autre ville)', () => {
+  test('15 bis [A1] VERSION_REGLE vaut 10 (2 : doublon des gros fournisseurs ; 3 : le correctif des 10 noms peut changer des pastilles ; 4 : Contrôles 1 ; 5 : FOU1 ; 6 : agence du fournisseur obligatoire ; 7 : AG1a, SIRET à la clé fausse ; 8 : points acquittés ; 9 : DBL1, rejetée jamais comparée ; 10 : AG-C, dépôt dans une autre ville)', () => {
     assert.equal(VERSION_REGLE, 10);
   });
 });

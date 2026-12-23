@@ -259,6 +259,7 @@ end $$;
 
 -- 139.R : retour arrière, puis réinstallation (deux fois) : tables vides, registre réactivé, aucune autre donnée touchée.
 select pg_temp.entrer(null, 'migration');
+\ir ../scripts/157-revenir.sql
 \ir ../scripts/139-revenir.sql
 do $$ begin
   perform pg_temp.egal(to_regclass('public.achats_bl_lectures') is null and to_regclass('public.achats_bl_reprises') is null and to_regprocedure('public.cle_bl(text)') is null, true, '139.R : tables et fonctions retirées');

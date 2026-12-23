@@ -19,13 +19,14 @@ const dialogue = (page) => page.getByRole('dialog');
 
 /**
  * Faux réseau + l'alerte : a14 porte le même numéro que a1 ; `doublons` = les paires de la vue v_factures_doublons_possibles (par défaut a1 → a14) ;
- * `retouches` : champs des factures.
+ * `retouches` : champs des factures. Comme la vraie vue (160, DBL1), une paire dont l'une des deux factures est rejetée n'est plus rendue ; `course` : la vue a été lue AVANT le rejet
+ * de l'autre (l'alerte est affichée, le clic découvre le rejet). `memesLignes` : a14 porte les mêmes lignes que a1 (pour « Doublon probable »).
  */
-async function demarrer(page, { route = 'achatsfactures/examiner/a1', doublons = [{ facture_id: 'a1', autre_facture_id: 'a14' }], retouches = {} } = {}) {
+async function demarrer(page, { route = 'achatsfactures/examiner/a1', doublons = [{ facture_id: 'a1', autre_facture_id: 'a14' }], retouches = {}, course = false, memesLignes = false, attendreAlerte = true } = {}) {
   await page.setViewportSize({ width: 1440, height: 900 });
   await ecrireDocument('base_parametres/connexion', FICHE());
   await poserFauxReseau(page, { toutesAValider: true, retouches: { a14: { numero: NUMERO, montant_ht: 80, date_facture: '2026-12-13' }, ...retouches } });
-  await page.addInitScript(({ doublons: paires, siren }) => {
+  await page.addInitScript(({ doublons: paires, siren, course: enCourse, memesLignes: memes }) => {
     const base = window.__accesBase.fetchImpl;
     const rep = (corps, statut = 200, entetes = {}) => new Response(JSON.stringify(corps), { status: statut, headers: { 'Content-Type': 'application/json', ...entetes } });
     const liste = (l) => rep(l, 200, { 'Content-Range': `0-${Math.max(0, l.length - 1)}/${l.length}` });
@@ -36,13 +37,20 @@ async function demarrer(page, { route = 'achatsfactures/examiner/a1', doublons =
       if (u.pathname === '/rest/v1/v_factures_corrections_etat') {
         return liste(pour(window.__faux.factures.map((f) => ({ facture_id: f.id, fournisseur_siren_affiche: f.fournisseur_siren ?? siren, fournisseur_siret_affiche: null, siren_saisi_a_la_main: false, nb_corrections_en_vigueur: 0, lecture_corrigee: false })), u));
       }
-      if (u.pathname === '/rest/v1/v_factures_doublons_possibles') return liste(pour(window.__faux.doublons, u));
+      if (u.pathname === '/rest/v1/v_factures_doublons_possibles') {
+        const rejetee = (id) => window.__faux.factures.find((f) => f.id === id)?.statut === 'refusee';
+        return liste(pour(window.__faux.doublons.filter((p) => enCourse || (!rejetee(p.facture_id) && !rejetee(p.autre_facture_id))), u));
+      }
+      if (memes && u.pathname === '/rest/v1/lignes_facture' && /a14/.test(u.searchParams.get('facture_id') ?? '')) {
+        const deA1 = await (await base(`${u.origin}/rest/v1/lignes_facture?facture_id=eq.a1`, { ...init, interne: true })).json();
+        return liste(['a1', 'a14'].filter((id) => new RegExp(`\\b${id}\\b`).test(u.searchParams.get('facture_id'))).flatMap((id) => deA1.map((l) => ({ ...l, facture_id: id }))));
+      }
       return base(url, init);
     };
-  }, { doublons, siren: SIREN_PP });
+  }, { doublons, siren: SIREN_PP, course, memesLignes });
   await connecter(page, undefined, { route });
   await expect(page.locator('[data-bloc="champs"]')).toBeVisible();
-  if (doublons.some((p) => route.endsWith(`/${p.facture_id}`))) await expect(page.locator(ALERTE)).toBeVisible();
+  if (doublons.some((p) => route.endsWith(`/${p.facture_id}`)) && attendreAlerte) await expect(page.locator(ALERTE)).toBeVisible();
 }
 
 /** Capture de recette : 900 px de large à partir de la cible (le menu n'y est pas), si CAPTURES_A21 est donné. */
@@ -157,7 +165,7 @@ test('C4 Comparer ne crée jamais de doublon d’onglet : l’autre déjà ouver
   await capturer(page, 'C4-pas-de-doublon', page.locator(SOUS));
 });
 
-test('C5 Garder celle-ci : confirmation d’un clic (les deux factures), l’autre est rejetée comme doublon par la porte, celle-ci reste ; l’alerte le dit', async ({ page }) => {
+test('C5 Garder celle-ci : confirmation d’un clic (les deux factures), l’autre est rejetée comme doublon par la porte, celle-ci reste ; l’alerte et ses boutons disparaissent (DBL1)', async ({ page }) => {
   await demarrer(page);
   await bouton(page, 'garder').click();
   await expect(dialogue(page)).toContainText('Garder la facture N° FA-2026-0412');
@@ -167,9 +175,9 @@ test('C5 Garder celle-ci : confirmation d’un clic (les deux factures), l’aut
   await expect.poll(() => appels(page, '/action/rejeter_facture')).toEqual([{ facture_id: 'a14', motif_type: 'doublon', phrase: null, original_id: 'a1', ancien_statut_vu: 'a_valider' }]);
   await expect(page.locator('.toast').filter({ hasText: 'rejetée' })).toBeVisible();
   expect(await page.evaluate(() => window.__faux.factures.find((f) => f.id === 'a1').statut)).toBe('a_valider');
-  await expect(page.locator(`${GESTES} [data-role="etat-autre"]`)).toHaveText('L’autre facture est déjà rejetée.');
-  await expect(bouton(page, 'garder')).toBeDisabled();
-  await capturer(page, 'C5-apres');
+  await expect(page.locator('[data-avertissement="doublon_possible"]')).toHaveCount(0);
+  await expect(page.locator(GESTES)).toHaveCount(0);
+  await capturer(page, 'C5-apres', page.locator('[data-bloc="champs"]'));
 });
 
 test('C6 Rejeter celle-ci : confirmation d’un clic, rejet par la porte (original = l’autre), vignette « Annuler » qui rend la facture', async ({ page }) => {
@@ -185,13 +193,13 @@ test('C6 Rejeter celle-ci : confirmation d’un clic, rejet par la porte (origin
   await expect.poll(() => page.evaluate(() => window.__faux.factures.find((f) => f.id === 'a1').statut)).toBe('a_valider'); // rien n'est supprimé
 });
 
-test('C7 pas de bouton « Les deux comptent : acquitter » (décision du 22/12/2026, jusqu’à « Acquitter 2 ») : absent de la fiche, aucun appel aux portes d’acquittement', async ({ page }) => {
+test('C7 A2-6 pas de bouton « Les deux comptent : acquitter » (décision du 22/12/2026, gardée par « Acquitter 2 ») : absent de la fiche, aucune ÉCRITURE d’acquittement', async ({ page }) => {
   await demarrer(page);
   await expect(page.locator(`${GESTES} button`)).toHaveCount(3);
   await expect(bouton(page, 'les-deux')).toHaveCount(0);
   await expect(page.getByRole('button', { name: /Les deux comptent/ })).toHaveCount(0);
   await expect(page.locator(ALERTE)).not.toContainText(/acquitter/i);
-  expect(await page.evaluate(() => window.__appels.filter((a) => /acquitte/.test(a.chemin)).length)).toBe(0);
+  expect(await page.evaluate(() => window.__appels.filter((a) => a.methode !== 'GET' && /acquitte/.test(a.chemin)).length)).toBe(0);
 });
 
 test('C8 l’autre facture a disparu ou est déjà rejetée : message court dans l’alerte, Comparer et le geste concerné grisés avec leur raison, aucun onglet vide', async ({ page }) => {
@@ -206,7 +214,7 @@ test('C8 l’autre facture a disparu ou est déjà rejetée : message court dans
 });
 
 test('C8 l’autre facture est déjà rejetée : lu au clic, « Garder » et « Comparer » grisés', async ({ page }) => {
-  await demarrer(page, { retouches: { a14: { numero: NUMERO, montant_ht: 80, date_facture: '2026-12-13', statut: 'refusee' } } });
+  await demarrer(page, { course: true, retouches: { a14: { numero: NUMERO, montant_ht: 80, date_facture: '2026-12-13', statut: 'refusee' } } });
   await bouton(page, 'garder').click();
   await expect(page.locator(`${GESTES} [data-role="etat-autre"]`)).toHaveText('L’autre facture est déjà rejetée.');
   await expect(dialogue(page)).toHaveCount(0);
@@ -276,4 +284,42 @@ test('C12 inventaire intact : le lien « Ouvrir l’autre facture », le bouton 
   await rejeter.click();
   await expect(dialogue(page)).toContainText('Pourquoi ?');
   await capturer(page, 'C12-inventaire', dialogue(page), 600);
+});
+
+// ---------- DBL1 (22/12/2026) : une copie rejetée ne compte plus. Captures : CAPTURES_A21, noms DBL1-n-…
+const COPIE = { numero: NUMERO, montant_ht: 1284.5, montant_tva: 256.9, montant_ttc: 1541.4, date_facture: '2026-12-13' };
+
+test('1 DBL1 fiche gardée dont la copie est rejetée : « Doublon probable (même contenu) » est vert ; avant le rejet il ne l’était pas', async ({ page }) => {
+  await demarrer(page, { memesLignes: true, retouches: { a14: COPIE } });
+  const ligne = page.locator('.liste-controles li').filter({ hasText: 'Doublon probable (même contenu)' });
+  await expect(ligne).toContainText('Ressemble à la facture');
+  await page.evaluate(() => { window.__faux.factures.find((f) => f.id === 'a14').statut = 'refusee'; location.hash = '#/achatsfactures/liste'; });
+  await expect(page.locator('tr[data-facture="a1"]')).toBeVisible();
+  await page.evaluate(() => { location.hash = '#/achatsfactures/examiner/a1'; });
+  await expect(ligne).toContainText('Aucune autre facture de ce fournisseur ne lui ressemble');
+  await expect(ligne).not.toContainText('rejetée');
+  await capturer(page, 'DBL1-1-fiche-gardee-controles', ligne);
+});
+
+test('2 DBL1 fiche gardée : plus d’alerte « porte déjà ce numéro » quand l’autre est rejetée', async ({ page }) => {
+  await demarrer(page, { attendreAlerte: false, retouches: { a14: { ...COPIE, statut: 'refusee' } } });
+  await expect(page.locator('.liste-controles')).toBeVisible();
+  await expect(page.locator('[data-avertissement="doublon_possible"]')).toHaveCount(0);
+  await expect(page.locator(GESTES)).toHaveCount(0);
+  await capturer(page, 'DBL1-2-fiche-gardee-sans-alerte', page.locator('[data-bloc="champs"]'));
+});
+
+test('3 DBL1 fiche rejetée : ni alerte ni boutons ; son bandeau de rejet (motif, facture d’origine) reste', async ({ page }) => {
+  await demarrer(page, { retouches: { a14: COPIE } });
+  await bouton(page, 'garder').click();
+  await dialogue(page).getByRole('button', { name: 'Oui, garder celle-ci' }).click();
+  await expect(page.locator(GESTES)).toHaveCount(0);
+  await page.evaluate(() => { window.__faux.doublons = [{ facture_id: 'a14', autre_facture_id: 'a1' }]; location.hash = '#/achatsfactures/examiner/a14'; }); // la copie rejetée, sans clé, réclamerait
+  const bandeau = page.locator('[data-role="bandeau-rejet"]').filter({ visible: true });
+  await expect(bandeau.locator('[data-role="rejet-titre"]')).toContainText('Rejetée : Doublon');
+  await expect(bandeau.locator('[data-role="rejet-original"]')).toBeVisible();
+  await expect(bandeau.locator('[data-action="annuler-rejet"]')).toBeVisible();
+  await expect(page.locator('[data-avertissement="doublon_possible"]').filter({ visible: true })).toHaveCount(0);
+  await expect(page.locator(GESTES).filter({ visible: true })).toHaveCount(0);
+  await capturer(page, 'DBL1-3-fiche-rejetee', bandeau);
 });

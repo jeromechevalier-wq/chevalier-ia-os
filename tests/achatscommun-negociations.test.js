@@ -106,6 +106,11 @@ describe('048 : les mots des négociations (fichier pur, copié pour l’assista
     const donnees = readFileSync(new URL('../js/modules/achatscommun/negociations-donnees.js', import.meta.url), 'utf8');
     assert.doesNotMatch(donnees, /^import /m, 'les lecteurs chargent la couche d’accès à la demande');
   });
+
+  test('NG-C3b (137, NA-19) cout-hausses-mots.js n’importe rien ; il est copié vers functions/partage/achats-cout-hausses-mots.js', () => {
+    assert.deepEqual(importsDuFichier(readFileSync(new URL('../js/modules/achatscommun/cout-hausses-mots.js', import.meta.url), 'utf8')), []);
+    assert.match(SCRIPT_PREPARER, /\['cout-hausses-mots\.js', 'achats-cout-hausses-mots\.js'\]/);
+  });
 });
 
 describe('048 : les lecteurs de données (faux client)', () => {

@@ -2,6 +2,7 @@
 // Exemple chiffré : prix 100 € puis 110 €, 10 unités par an : (110 − 100) × 10 = 100 € par an ; accord à 105 € : 50 €.
 import { fileURLToPath } from 'node:url';
 import { test, expect, connecter, ecrireDocument, jour } from './outils.js';
+import { poserFauxCarnets, carnetsSimples } from './_faux-carnets.js';
 import { IBAN } from '../fixtures/achats/fournisseurs.js';
 import { poserFauxPreferences } from './_faux-preferences.js';
 
@@ -41,6 +42,9 @@ async function poserBase(page, mode = 'ok', { silence = 31 } = {}) {
         const p = window.__fauxPreferences?.traiter(u, init);
         if (p) return p;
         const vue = u.pathname.replace('/rest/v1/', '');
+        // Étape 4 des hausses : les carnets (posés par tests/e2e/_faux-carnets.js) ; sans eux, une base qui n'a pas la migration 137.
+        const carnets = window.__lireCarnets?.(vue, u.searchParams);
+        if (carnets) return Array.isArray(carnets.corps) ? liste(carnets.corps) : rep(carnets.statut, carnets.corps);
         window.__lectures.push(vue);
         const negs = vide ? [] : lignes;
         const cands = vide ? [] : candidats;
@@ -72,6 +76,9 @@ async function poserBase(page, mode = 'ok', { silence = 31 } = {}) {
     };
   }, [FOURNISSEURS, negos, journal, aDecider, mode, IBAN]);
 }
+
+/** Les mêmes chiffres dans les carnets : 100 € puis 110 €, 10 unités sur 12 mois, donc 100 € par an et par article. */
+const CARNETS_H1 = () => carnetsSimples(Object.fromEntries([1, 2, 3].map((n) => [`a${n}`, { reference: 100, dernier: 110, avant: 5, apres: 5, article: `a${n}`, decision: `d${n}` }])), { fournisseur: 'f-un', annuels: { a8: { total: 50, enjeu: 100 } } });
 
 const entree = (page, chemin) => page.locator(`.menu .menu-entree[data-chemin="${chemin}"]`);
 const colonne = (page, s) => page.locator(`.kanban-negociations .colonne[data-colonne="${s}"]`);
@@ -327,6 +334,8 @@ for (const [jours, present] of [[6, 0], [7, 1], [8, 1]]) { // N2-11 : à relance
 
 test('H1 : « Hausse sur un an » : le même montant sur les cartes, dans la liste et dans la fiche (100 + 200 + 100 = 400 €)', async ({ page }) => {
   await page.setViewportSize({ width: 1180, height: 900 });
+  // Étape 4 des hausses (22/12/2026) : l'écran du fournisseur lit l'enjeu par an dans les carnets de la base ; ici, le même calcul (écart × quantité sur 12 mois), donc le même total que la liste.
+  await poserFauxCarnets(page, CARNETS_H1());
   await poserBase(page);
   await poserFauxPreferences(page);
   await ouvrir(page);
@@ -340,10 +349,10 @@ test('H1 : « Hausse sur un an » : le même montant sur les cartes, dans la lis
   const fiche = page.locator('[data-role="negociation-fiche"]').filter({ visible: true });
   // La fiche « négociation simplifiée » (N3) dit le même montant dans sa phrase (plus de cartes par article) ; l'avoir est dans « Pour toi seulement ».
   // NG3 : le même montant dans le chiffre « En jeu dans les négociations en cours » (les deux chiffres remplacent la phrase) ; la hausse de chaque article s'écrit « 100 € / an » comme dans le dessin validé (avec « ≈ », comme les autres écrans).
-  const enCours = Number((await fiche.locator('[data-role="chiffre-en-cours"] .nf-chiffre-gros strong').innerText()).replace(/[^\d]/g, ''));
-  const aDecider = Number((await fiche.locator('[data-role="chiffre-a-decider"] .nf-chiffre-gros strong').innerText()).replace(/[^\d]/g, ''));
+  const enCours = Number((await fiche.locator('[data-role="chiffre-en-cours"] .nf-chiffre-enjeu strong').innerText()).replace(/[^\d]/g, ''));
+  const aDecider = Number((await fiche.locator('[data-role="chiffre-a-decider"] .nf-chiffre-enjeu strong').innerText()).replace(/[^\d]/g, ''));
   expect(enCours + aDecider).toBe(400); // les deux chiffres se partagent l'ancien total
-  await expect(fiche.locator('[data-role="hausse-article"][data-decision="d1"]')).toHaveText(/^≈ 100\s€\s\/ an$/);
+  await expect(fiche.locator('[data-role="enjeu-article"][data-decision="d1"] strong')).toHaveText(/^≈ 100\s€$/);
   await fiche.locator('[data-action="contacter-groupe"]').click();
   await expect(fiche.locator('[data-role="pour-toi-avoir"]')).toBeVisible();
   await fiche.screenshot({ path: `${DOSSIER}H1-fiche.png`, animations: 'disabled' });

@@ -1,10 +1,11 @@
 // Code partagé des modules Achats (machine à calculer les hausses, étape 4, partie sans écran) : le MESSAGE au fournisseur composé d'après les CARNETS de négociation (migration 137).
-// LOGIQUE PURE : aucun réseau, aucun écran. PAS ENCORE BRANCHÉ : l'écran garde `texteMessage` (negociation-message.js) tant que le nouveau dessin n'est pas validé.
+// LOGIQUE PURE : aucun réseau, aucun écran. Branché sur l’écran de négociation (étape 4) ; `texteMessage` (negociation-message.js) reste pour une négociation sans carnet.
 // Aucun coût recalculé : montants, écarts et total d'un article viennent du carnet ; ici on range, on met en mots, et on additionne les avoirs demandés des articles cités.
 // Exemple à 100 € : prix de référence 100 €, 50 unités achetées à 104 € : avoir demandé 200 €. Jamais dans le message : un montant « par an », le nom ou le prix d'un autre fournisseur.
 import { formater, nombre } from './formats-prix.js';
 import { articleUnite, quantiteUnite } from './contestations.js';
 import { nomArticle } from './a-negocier.js';
+import { libelleUniteAchat } from './unite-achat.js';
 
 export const TEXTES_MESSAGE_CARNETS = Object.freeze({
   pasDAvoir: 'Pas d’avoir demandé',
@@ -106,9 +107,11 @@ function blocArticle(r, prefixe, numeros) {
   return out;
 }
 
+/** « 50 unités », « 80 sacs » : la base range l'unité en code court (« u »), le fournisseur lit un mot. */
+export const quantiteDite = (quantite, unite) => quantiteUnite(quantite, libelleUniteAchat(unite));
 /** « 50 unités × 4,00 € = 200,00 € » ; l'écart prend jusqu'à 4 décimales quand 2 ne redonnent pas le montant. */
 function ligneCalcul(a, unite) {
-  const q = quantiteUnite(a.quantite, unite);
+  const q = quantiteDite(a.quantite, unite);
   if (!a.ecart) return `${jourCourt(a.jour)} : ${q}, arrondi = ${montant(a.montant)}`;
   const deuxSuffisent = centimes((a.quantite * centimes(a.ecart)) / 100) === centimes(a.montant);
   return `${jourCourt(a.jour)} : ${q} × ${moins(formater(a.ecart, deuxSuffisent ? 'euros2' : 'prix4'))} = ${montant(a.montant)}`;

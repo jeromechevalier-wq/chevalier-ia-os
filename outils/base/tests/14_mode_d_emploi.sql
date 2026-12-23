@@ -215,6 +215,13 @@ do $$ begin
   values ((select id from public.decisions_hausses order by cree_le limit 1), date '2026-11-02', 45, 'tape', (select facture_id from ids_a), 'personne', 'alice-marqa@exemple.test');
   perform set_config('app.reference_par_fonction', '', true);
 end $$;
+-- La copie d'un message (162) : écrite ici en direct avec le réglage local que pose noter_contacts_groupes (le test 162 essaie la vraie fonction).
+do $$ begin
+  perform set_config('app.copie_par_fonction', 'oui', true);
+  insert into public.negociations_copies (decision_id, total_euros, prix_reference, date_reference, copie_par)
+  values ((select id from public.decisions_hausses order by cree_le limit 1), 20, 100, date '2026-11-02', 'alice-marqa@exemple.test');
+  perform set_config('app.copie_par_fonction', '', true);
+end $$;
 -- Une ligne du journal des négociations (063) : écrite ici en direct avec le réglage local que posent les trois portes (le test 65 essaie les vraies portes).
 do $$ begin
   perform set_config('app.journal_negociation_par_fonction', 'oui', true);
@@ -357,7 +364,8 @@ end $$;
 do $$
 begin
   perform set_config('app.noms_chantiers_lus_porte', '1', true);
-  insert into public.noms_chantiers_lus (ecrit, chantier_id) values ('chantier essai lot 1', (select c.id from public.chantiers c order by c.cree_le, c.id limit 1));
+  insert into public.noms_chantiers_lus (ecrit, chantier_id, fournisseur_id)   -- 158 : une écriture vaut pour un fournisseur
+  values ('chantier essai lot 1', (select c.id from public.chantiers c order by c.cree_le, c.id limit 1), (select f.id from public.fournisseurs f order by f.cree_le, f.id limit 1));
   perform set_config('app.noms_chantiers_lus_porte', '', true);
 end $$;
 -- 142 : un point acquitté (donnée inventée), écrit sous le rôle de la porte avec la marque que pose la fonction ; l'écran et une personne le temps du bloc (la garde les exige).
@@ -370,6 +378,20 @@ begin
   insert into public.factures_points_acquittes (facture_id, controle, geste, etat_constate, constat, raison)
     values ((select i.id from public.factures_identite i order by i.cree_le, i.id limit 1), 'totaux', 'acquitter', 'alerte', 'Point du mode d''emploi', 'Essai du mode d''emploi');
   perform set_config('app.points_acquittes_fonction', '', true);
+  perform set_config('app.par_ou', v_par, false);
+  perform set_config('app.utilisateur', v_qui, false);
+end $$;
+-- 157 : un BL lié à une facture (donnée inventée), écrit sous le rôle de la porte avec la marque que posent ses fonctions ; l'écran et une personne le temps du bloc.
+do $$
+declare v_par text := coalesce(current_setting('app.par_ou', true), ''); v_qui text := coalesce(current_setting('app.utilisateur', true), '');
+begin
+  perform set_config('app.par_ou', 'ecran', false);
+  perform set_config('app.utilisateur', 'alice@exemple.test', false);
+  perform set_config('app.bl_par_fonction', 'oui', true);
+  insert into public.achats_bl_liens (facture_id, bon_numero, bl_recu_id, geste, cle_facture_vue, cle_bl_vue, autre_facture_vue)
+    select f.id, 'BL 1', (select b.id from public.achats_bl_recus b order by b.cree_le, b.id limit 1), 'valide', '1', '1', f.id
+      from (select i.id from public.factures_identite i order by i.cree_le, i.id limit 1) f;
+  perform set_config('app.bl_par_fonction', '', true);
   perform set_config('app.par_ou', v_par, false);
   perform set_config('app.utilisateur', v_qui, false);
 end $$;

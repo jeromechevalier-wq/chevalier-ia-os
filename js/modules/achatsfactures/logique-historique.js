@@ -62,6 +62,17 @@ function phraseAffectation(e) {
   if (e.reponse === 'partage') return `Partagée entre ${Number.isInteger(e.parts) ? e.parts : 'plusieurs'} chantiers${fin}`;
   return `Modifiée${fin}`;
 }
+/** Les mots des points des contrôles : le titre de chaque contrôle (mêmes mots que « Nos contrôles », un test les compare) et son état d'origine. */
+export const TITRES_CONTROLES = Object.freeze({ totaux: 'Totaux', siret: 'SIRET du fournisseur', destinataire: 'Destinataire', numero_date: 'Numéro et date', doublon: 'Doublon', doublon_contenu: 'Doublon probable (même contenu)', iban: 'IBAN', lignes: 'Lignes', document: 'Document' });
+const ETATS_POINT = Object.freeze({ alerte: 'À vérifier', anomalie: 'Anomalie' });
+function phraseAcquittement(e) {
+  const titre = TITRES_CONTROLES[e.controle] ?? 'Point';
+  const annule = e.action === 'annuler_acquittement';
+  if (e.controle === 'document') return annule ? 'Acquittement annulé · Document' : 'Document : déclaré « c’est bien une facture »';
+  const etat = ETATS_POINT[e.etat_constate];
+  const constat = e.constat ? ` · ${etat ? `${etat} : ` : ''}« ${e.constat} »` : '';
+  return `${annule ? 'Acquittement annulé' : 'Point acquitté'} · ${titre}${constat}${!annule && e.raison_acquittement ? ` · raison : « ${e.raison_acquittement} »` : ''}`;
+}
 /** La bulle quand la valeur lue manque (mêmes mots que l'écran « Corrections ») ; ligne ajoutée à la main : rien n'a été lu. */
 const bulleValeurLue = (e) => (e.action === 'ajout_ligne' ? BULLE_AJOUTEE : !e.par_ou ? BULLE_NON_CONSERVE : BULLE_NON_LU);
 /**
@@ -95,6 +106,8 @@ export function motsHistorique(e) {
     case 'affecter': phrase = phraseAffectation(e); break;
     // 143 (garde-fou G4) : « Agence changée : <ancienne agence> → <nouvelle agence> » ; un nom absent s'écrit « – ».
     case 'changer_agence': phrase = `Agence changée : ${e.valeur_lue || '–'} → ${e.valeur || '–'}`; break;
+    // Acquitter 2 (142) : quel point, dans quel état, quel constat, quelle raison. La raison et le constat restent du TEXTE (la vue écrit des nœuds de texte).
+    case 'acquitter_point': case 'annuler_acquittement': phrase = phraseAcquittement(e); break;
     default: phrase = 'Modifiée';
   }
   return { phrase, barre, manque };
@@ -133,6 +146,7 @@ export const TYPES_CHANGEMENT = Object.freeze([
   { valeur: 'decisions', libelle: 'Décisions', actions: ['accepter', 'refuser', 'rouverte', 'rejet_annule'] },
   { valeur: 'corrections', libelle: 'Corrections', actions: ['correction', 'retour_lue', 'ajout_ligne', 'changer_agence'] }, // changer_agence : 143
   { valeur: 'affectations', libelle: 'Chantiers et catégories', actions: ['affecter'] },
+  { valeur: 'acquittements', libelle: 'Points acquittés', actions: ['acquitter_point', 'annuler_acquittement'] }, // Acquitter 2
   { valeur: 'automatique', libelle: 'Automatique', actions: [] },
 ].map((t) => Object.freeze({ ...t, actions: Object.freeze(t.actions) })));
 /** Les types d'une entrée (une entrée automatique est aussi de son type d'action). Une action inconnue n'a que, éventuellement, « Automatique ». */

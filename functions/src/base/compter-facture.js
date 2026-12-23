@@ -68,7 +68,8 @@ const pasComptee = (raison, plus = {}) => ({ comptee: false, deja: false, raison
 
 export const SQL_INTERRUPTEUR = `select public.${FONCTION_INTERRUPTEUR}() as actif`;
 export const SQL_VERROU_FICHE = 'select 1 as la from public.factures_identite where id = $1::uuid for update';
-export const SQL_POINTS_ACQUITTES = `select controle, etat_constate, constat, autre_facture_id from public.${VUE_POINTS_ACQUITTES} where facture_id = $1::uuid order by controle`;
+/** Les acquittements en vigueur d'une facture ; lue par le comptage et par l'assistant (assistant-achats.js). */
+export const SQL_POINTS_ACQUITTES = `select id, controle, etat_constate, constat, autre_facture_id, raison, cree_le, cree_par, par_ou from public.${VUE_POINTS_ACQUITTES} where facture_id = $1::uuid order by controle`;
 
 /** 145 est-elle installée (fonctions vues dans le catalogue du rôle, avant toute requête : une requête en échec ferait échouer les suivantes) ? */
 export const comptageInstalle = (cat) => cat?.fonctions?.has?.(FONCTION_COMPTER) === true && cat.fonctions.has(FONCTION_INTERRUPTEUR);
@@ -136,7 +137,7 @@ export async function essayerDeCompter(cx, cat, { factureId, agenceId, qui }, { 
   const agences = lu.agence ? [lu.agence] : agenceId ? null : [];
   let controles;
   try {
-    // Les MÊMES options que la fiche (lireFacture) ; `pointsAcquittes` : les acquittements en vigueur (142), lus par les contrôles dès que la PR « Acquitter » les prend en compte.
+    // Les MÊMES options que la fiche (lireFacture) ; `pointsAcquittes` : les acquittements en vigueur (142) : un point acquitté est passé (controles.js, appliquerAcquittements).
     controles = controlerFacture(f, lu.ctx.meme, lu.ctx.lignes, lu.identite === undefined ? IDENTITE_ILLISIBLE : lu.identite, {
       contenu: { ...lu.ctx.contenu, test: lu.test === true }, ibansReconnus: lu.ctx.ibansReconnus,
       ...(lu.ctx.memesDoublon !== undefined ? { memesDoublon: lu.ctx.memesDoublon } : {}), memesNumeroSansSiren: lu.ctx.memesNumeroSansSiren,

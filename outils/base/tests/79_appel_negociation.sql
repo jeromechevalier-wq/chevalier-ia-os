@@ -27,7 +27,7 @@ begin
   perform set_config('app.hausse_par_fonction', 'oui', true);
   insert into public.decisions_hausses (article_fournisseur_id, decision, prix_decision, date_vue, decide_par, contacte_le, contacte_par)
   values (p_article, 'a_negocier', 100, date '2026-11-02', 'premier@exemple.test',
-          now() - make_interval(days => p_contact), case when p_contact is not null then 'premier@exemple.test' end)
+          ((now() at time zone 'Europe/Paris') - make_interval(days => p_contact)) at time zone 'Europe/Paris', case when p_contact is not null then 'premier@exemple.test' end)
   returning id into v;
   perform set_config('app.hausse_par_fonction', '', true);
   insert into p79 values (p_nom, v) on conflict (nom) do update set id = excluded.id;
@@ -95,6 +95,7 @@ end $$;
 do $$ begin
   perform pg_temp.egal(pg_temp.droits(), (select d from droits_avant), 'N2-01 : droits identiques après le rejeu de 063 puis 079');
 end $$;
+\ir ../migrations/162_copie_message_enjeu_an.sql   -- 162 redéfinit noter_contacts_groupes et annuler_contacts_groupes : toute la suite joue ses textes
 
 -- ------------------------------------------------------------------ Les données
 set role porte;
@@ -374,7 +375,7 @@ end $$;
 reset role;
 select pg_temp.entrer('espace-a', 'alice@exemple.test');
 alter table public.decisions_hausses disable trigger user;
-update public.decisions_hausses set decide_le = now() - interval '12 days' where id = pg_temp.id('P');
+update public.decisions_hausses set decide_le = ((now() at time zone 'Europe/Paris') - interval '12 days') at time zone 'Europe/Paris' where id = pg_temp.id('P');
 alter table public.decisions_hausses enable trigger user;
 do $$ begin
   perform set_config('app.journal_negociation_reprise', 'oui', true);

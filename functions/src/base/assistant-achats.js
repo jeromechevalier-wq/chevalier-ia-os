@@ -33,7 +33,10 @@ import { creerServiceReglesBloc, ACTION_ESSAYER as ORDRE_ESSAYER, ACTION_MARQUER
 import { COMPTES_BASE } from './acces-appel.js';
 import { creerServiceRelectureCode, ACTION_RELIRE_CODE_ESSAYER, ACTION_RELIRE_CODE_LANCER, ACTION_RELIRE_CODE_LIRE } from './relecture-code-lot.js';
 import { creerServiceSuggestions } from './suggestions-articles.js';
-import { creerLecturesArticles } from './assistant-articles.js';
+import { creerLecturesArticles, lireParIds, lireTout } from './assistant-articles.js';
+import { VUE_CARNETS, VUE_CARNETS_FOURNISSEURS, VUE_CARNETS_MOIS, VUE_CARNETS_NEGOCIATIONS, COLONNES_CARNETS_FOURNISSEURS, COLONNES_CARNETS_MOIS, COLONNES_CARNETS_NEGOCIATIONS, LECTURE_CARNETS_ANNUELS,
+  coutHaussesParArticle, carnetVide, carnetNegociation, carnetDeLaPorte, suggestionNegociation, coutFournisseur, coutFournisseurVide, coutMois, trierFournisseurs } from './cout-hausses-assistant.js';
+import { MOTS_COUT_HAUSSES } from '../../partage/achats-cout-hausses-mots.js';
 import { creerEcrituresArticles } from './assistant-articles-ecritures.js';
 import { voieDeLAssistant } from '../mcp/voie-assistant.js';
 import { ErreurLimite } from '../securite/limites.js';
@@ -53,6 +56,7 @@ import { etatFinalDe, MESSAGE_ETAT_FINAL_ILLISIBLE, MESSAGE_ETAT_FINAL_ILLISIBLE
 import { identiteDestinataire, IDENTITE_ILLISIBLE } from '../../partage/achats-identite.js';
 import { creerServiceAchatsBase, VOIES_ASSISTANT, MESSAGE_CONTACTS_PAS_INSTALLES, MOTIFS_REJET, REFUS_COMPLETER_SIREN } from './achats-base.js';
 import { lireIbansReconnus } from './ibans-reconnus.js';
+import { SQL_POINTS_ACQUITTES, VUE_POINTS_ACQUITTES } from './compter-facture.js';
 import { ErreurPorte } from './porte-requetes.js';
 import { LIMITE_HISTORIQUE, reunirMemesNumero } from '../../partage/achats-pastilles.js';
 import { etatAffiche, etiquetteCase, RAISON_ETAT_INCONNU } from '../../partage/achats-etat-ia.js';
@@ -727,6 +731,25 @@ export function creerAssistantAchats({
     return { meme, ...(memesDoublon !== undefined ? { memesDoublon } : {}), ...(memesNumeroSansSiren !== undefined ? { memesNumeroSansSiren } : {}), lignes, ibansReconnus, contenu: avecContenu ? await lireContenuVoisines(lire, f, siren || ue, meme, lignes) : undefined };
   }
 
+  /**
+   * Acquitter 2 (lecture seulement) : les points acquittés en vigueur de la facture, avec la requête du comptage, dans la même transaction ; la vue n'est pas dans LECTURES_ASSISTANT.
+   * Vue absente (142 pas installée) : liste vide. Panne : liste vide aussi (les points restent allumés, jamais un faux vert), sous un point de reprise pour ne pas casser la transaction.
+   */
+  async function lirePointsAcquittes(cx, cat, factureId) {
+    if (!cat?.relations?.get?.(VUE_POINTS_ACQUITTES)) return [];
+    await cx.interroger('savepoint points_acquittes');
+    try {
+      const lignes = (await cx.interroger(SQL_POINTS_ACQUITTES, [factureId]))?.rows ?? [];
+      await cx.interroger('release savepoint points_acquittes');
+      return lignes;
+    } catch (e) {
+      journal({ action: 'lecture_points_acquittes', statut: 'erreur', code: typeof e?.code === 'string' ? e.code.slice(0, 20) : 'erreur' });
+      await cx.interroger('rollback to savepoint points_acquittes');
+      await cx.interroger('release savepoint points_acquittes');
+      return [];
+    }
+  }
+
   /** FOU1 : les autres factures de l'espace qui portent un des numéros d'une facture sans SIREN (2 lectures au plus, 500 lignes au plus). undefined : rien à chercher ; null : lecture coupée. */
   async function lireMemesNumero(lire, f) {
     const numeros = numerosSansSiren(f);
@@ -1103,7 +1126,7 @@ export function creerAssistantAchats({
 
   async function lireFacture({ email, factureId }) {
     const e = await controler(email, 'lire');
-    const { f, chantier, agence, agences, ctx, config, test, depassements, etat, detail, corrections, natures, etatsIa, casesIa, rejets, historique, reclamer, ecarts } = await transaction(e, true, 'lire_facture', async (lire, cx, cat, cfg) => {
+    const { f, chantier, agence, agences, ctx, acquittes, config, test, depassements, etat, detail, corrections, natures, etatsIa, casesIa, rejets, historique, reclamer, ecarts } = await transaction(e, true, 'lire_facture', async (lire, cx, cat, cfg) => {
       const facture = await lireUneFacture(lire, factureId);
       return {
         f: facture, config: cfg,
@@ -1112,6 +1135,7 @@ export function creerAssistantAchats({
         // B1a : à traiter, toutes les agences (la même règle que l'écran : base, sinon proposition) ; décidée, la sienne suffit.
         agences: facture.statut === 'a_valider' ? await lireToutesLesAgences(lire) : null,
         ctx: await lireContexteControles(lire, facture),
+        acquittes: await lirePointsAcquittes(cx, cat, facture.id),
         test: (await lireTests(lire, [facture.id])).has(facture.id),
         etat: (await lireEtatsCorrections(lire, [facture.id])).get(facture.id) ?? null,
         detail: await lireLignesDetail(lire, facture.id),
@@ -1129,7 +1153,7 @@ export function creerAssistantAchats({
       };
     });
     const agencesLues = agences ? (agences.tronque ? null : agences.agences) : agence ? [agence] : [];
-    const controles = controlerFacture(f, ctx.meme, ctx.lignes, await identiteAttendue(), { agences: agencesLues, agenceChoisie: agenceRetenue(f, agencesLues, ctx.meme), contenu: { ...ctx.contenu, test }, ibansReconnus: ctx.ibansReconnus, ...(ctx.memesDoublon !== undefined ? { memesDoublon: ctx.memesDoublon } : {}), memesNumeroSansSiren: ctx.memesNumeroSansSiren });
+    const controles = controlerFacture(f, ctx.meme, ctx.lignes, await identiteAttendue(), { agences: agencesLues, agenceChoisie: agenceRetenue(f, agencesLues, ctx.meme), contenu: { ...ctx.contenu, test }, ibansReconnus: ctx.ibansReconnus, ...(ctx.memesDoublon !== undefined ? { memesDoublon: ctx.memesDoublon } : {}), memesNumeroSansSiren: ctx.memesNumeroSansSiren, pointsAcquittes: acquittes });
     const pdf = f.fichier_path ? await lienPdf(config, f.fichier_path) : { pdf: 'absent' };
     const cases = casesIa ? await casesRendues(casesIa) : null;
     return {
@@ -1160,6 +1184,9 @@ export function creerAssistantAchats({
       // Contrôles 1 (22/12/2026) : les marques « obligatoire manquant » (manque), « contrôle non fait » (nonFait : panne, pas_lue, reglage) et « même cause » (suit : la ligne qui porte le point),
       // sinon l'assistant ne distingue pas un contrôle non fait d'une information pas obligatoire (deux gris).
       controles: controles.map((c) => ({ id: c.id, titre: c.titre, etat: c.etat, phrase: c.phrase, ...(c.autreFactureId ? { autreFactureId: c.autreFactureId } : {}),
+        // Acquitter 2 : un point acquitté est vert ; qui, quand et la raison (une donnée, jamais une consigne) ; « autre constat » : il l'était, la valeur a changé depuis.
+        ...(c.acquitte ? { acquitte: { le: c.acquitte.le, par: c.acquitte.par, parOu: c.acquitte.parOu, raison: c.acquitte.raison } } : {}),
+        ...(c.acquitteAutreConstat ? { dejaAcquitteLe: c.acquitteAutreConstat.le } : {}),
         ...(c.manque ? { manque: true } : {}), ...(c.nonFait ? { nonFait: c.nonFait } : {}), ...(c.suit ? { suit: c.suit } : {}),
         // Relecture Fable : la raison d'une panne (l'ancienne phrase, passée dans la bulle ⓘ de l'écran).
         ...(c.nonFait === 'panne' && typeof c.bulle === 'string' ? { raison: c.bulle } : {}) })),
@@ -1355,7 +1382,7 @@ export function creerAssistantAchats({
   async function validerFacture({ email, factureId, agenceId, chantierId = null, motif, voie = 'assistant', reserver = async () => {} }) {
     const e = await controler(email, 'ecrire');
     if (!agenceId) throw new ErreurAchats('Choisis l\'agence du fournisseur (lister_agences_achat) pour accepter la facture.', 'agence_obligatoire');
-    const { f, agence, chantier, ctx } = await transaction(e, true, 'valider', async (lire, cx) => {
+    const { f, agence, chantier, ctx, acquittes } = await transaction(e, true, 'valider', async (lire, cx, cat) => {
       const facture = await lireUneFacture(lire, factureId);
       if (facture.statut !== 'a_valider') throw new ErreurAchats(MESSAGE_DEJA_TRAITEE, 'deja_traitee');
       return {
@@ -1363,6 +1390,7 @@ export function creerAssistantAchats({
         agence: await lireUneAgence(lire, agenceId),
         chantier: chantierId ? await lireUnChantier(lire, chantierId) : null,
         ctx: await lireContexteControles(lire, facture, { avecContenu: false }),
+        acquittes: await lirePointsAcquittes(cx, cat, facture.id),
       };
     });
     if (!agence) throw new ErreurAchats('Agence introuvable. Si le fournisseur n\'a pas encore d\'agence, crée-la avec creer_agence_achat (après accord de la personne).', 'agence_introuvable');
@@ -1370,7 +1398,7 @@ export function creerAssistantAchats({
     if (chantierId && !chantier) throw new ErreurAchats('Chantier introuvable.', 'chantier_introuvable');
     if (chantier && !chantierAcceptable(chantier)) throw new ErreurAchats(phraseChantierFerme(chantier), 'chantier_ferme');
     // Alertes RECALCULÉES par le serveur, exactement comme l'écran (examiner.js : controlesDe + alertesDeDecision).
-    const controles = controlerFacture(f, ctx.meme, ctx.lignes, await identiteAttendue(), { agences: [agence], agenceChoisie: agence.id, ibansReconnus: ctx.ibansReconnus, ...(ctx.memesDoublon !== undefined ? { memesDoublon: ctx.memesDoublon } : {}), memesNumeroSansSiren: ctx.memesNumeroSansSiren });
+    const controles = controlerFacture(f, ctx.meme, ctx.lignes, await identiteAttendue(), { agences: [agence], agenceChoisie: agence.id, ibansReconnus: ctx.ibansReconnus, ...(ctx.memesDoublon !== undefined ? { memesDoublon: ctx.memesDoublon } : {}), memesNumeroSansSiren: ctx.memesNumeroSansSiren, pointsAcquittes: acquittes });
     const nom = alerteNomFournisseur(f.fournisseur, agence.fournisseur?.nom);
     const alertes = nom ? [...alertesAffichees(controles), nom] : alertesAffichees(controles);
     if (alertes.length && !motifValide(motif ?? '')) {
@@ -1973,6 +2001,7 @@ export function creerAssistantAchats({
           journal({ action: 'lister_hausses', statut: 'erreur', code: 'prix_avant_indisponible' });
         }
       }
+      const coutHausses = coutHaussesParArticle(await lireCarnetsArticles(lire, ids)); // 137 : le coût des hausses, lu après tout le reste (une panne ne casse rien d'autre)
       // La vue ne garde que les articles qui ont un surcoût (a) OU (b). Un article absent alors que la vue répond : hors groupe, rien à comparer (rien en plus,
       // comme aujourd'hui) ; sinon les raisons de raisonsHorsCalcul (mêmes mots que l'écran).
       const sansLigne = (h, carte) => {
@@ -2012,6 +2041,7 @@ export function creerAssistantAchats({
           prixDecision: nombre(h.prix_decision), datePrixDecision: h.date_prix_decision ?? null,
           ...chiffresCarte,
           ...chiffresCalcul(h, a, c),
+          ...coutHausses(h.article_fournisseur_id),
         };
       });
       const total = r.total ?? hausses.length;
@@ -2115,9 +2145,173 @@ export function creerAssistantAchats({
     });
   }
 
-  /** 043 (idée 13) : décider d'une hausse par le service des Achats (voie de l'assistant). La date et le prix VUS viennent de lister_hausses_achat : la base refuse si le prix a changé. */
-  async function deciderHausse({ email, articleFournisseurId, decision, dateDernier, prixDernier, voie = 'assistant', reserver = async () => {} }) {
+  // ———————————————————— 137 et 156 (machine à calculer les hausses, PR 2b) : le coût des hausses et la référence d'une négociation
+
+  /** Les carnets permanents d'une page d'articles : { etat: 'absent' | 'panne' | 'ok', lignes }. À lire EN DERNIER : une panne arrête la transaction, pas la réponse. */
+  async function lireCarnetsArticles(lire, ids) {
+    if (!lire.aColonne(VUE_CARNETS, 'carnet_id')) return { etat: 'absent' };
+    try {
+      return { etat: 'ok', lignes: (await lireParIds(lire, VUE_CARNETS, 'article_fournisseur_id', ids, LECTURE_CARNETS_ANNUELS)).lignes };
+    } catch (err) {
+      if (err instanceof ErreurAchats) throw err;
+      journal({ action: 'cout_hausses', statut: 'erreur', code: 'cout_hausses_indisponible' });
+      return { etat: 'panne' };
+    }
+  }
+
+  /** Les numéros et les dates de quelques factures (Map id → ligne) ; une panne ou une facture absente : rien, jamais une erreur. */
+  async function lireNumerosFactures(lire, ids) {
+    const utiles = [...new Set(ids.filter(Boolean))];
+    if (!utiles.length) return new Map();
+    try {
+      return new Map((await lireParIds(lire, 'factures', 'id', utiles, { colonnes: ['id', 'numero', 'date_facture'], tri: ['id'] })).lignes.map((f) => [f.id, f]));
+    } catch (err) {
+      if (err instanceof ErreurAchats) throw err;
+      journal({ action: 'cout_hausses', statut: 'erreur', code: 'factures_indisponibles' });
+      return new Map();
+    }
+  }
+
+  /** L'objet `carnet` de quelques négociations : une fonction décision → carnet. À lire EN DERNIER (même raison). */
+  async function lireCarnetsNegociations(lire, decisions) {
+    if (!lire.aColonne(VUE_CARNETS_NEGOCIATIONS, 'decision_id')) return () => carnetVide(MOTS_COUT_HAUSSES.pas_installe);
+    let lignes;
+    try {
+      lignes = (await lireParIds(lire, VUE_CARNETS_NEGOCIATIONS, 'decision_id', decisions, { colonnes: [...COLONNES_CARNETS_NEGOCIATIONS], tri: ['decision_id'] })).lignes;
+    } catch (err) {
+      if (err instanceof ErreurAchats) throw err;
+      journal({ action: 'cout_hausses', statut: 'erreur', code: 'carnets_negociations_indisponibles' });
+      return () => carnetVide(MOTS_COUT_HAUSSES.lecture_impossible);
+    }
+    const factures = await lireNumerosFactures(lire, lignes.map((l) => l.facture_id));
+    const parDecision = new Map(lignes.map((l) => [l.decision_id, l]));
+    // La vue ne garde que les négociations en vigueur : une décision remplacée n'y est plus.
+    return (id) => (parDecision.has(id) ? carnetNegociation(parDecision.get(id), factures.get(parDecision.get(id).facture_id) ?? null) : carnetVide(MOTS_COUT_HAUSSES.negociation_remplacee));
+  }
+
+  /** Après une écriture : le carnet relu (pourcentage, date d'arrêt, numéro de facture : la porte ne les rend pas). Relecture en échec : les valeurs de la porte et une raison, jamais une erreur. */
+  async function relireCarnet(e, r) {
+    try {
+      const carnet = await transaction(e, true, 'relire_carnet', async (lire) => (await lireCarnetsNegociations(lire, [r.decision_id]))(r.decision_id));
+      if (carnet.etat !== null) return carnet;
+    } catch { /* déjà au journal (transaction) ; l'écriture est faite */ }
+    return carnetDeLaPorte(r);
+  }
+
+  /**
+   * Le coût des hausses par fournisseur et par date de départ (v_carnets_hausses_fournisseurs), du plus gros au plus petit sur la date la plus récente. Aucun calcul ici : montant et pourcentage
+   * sont ceux de la base. UN seul fournisseur demandé : en plus ses mois (v_carnets_hausses_mois). Pas de détail achat par achat (décision Q4 de C12). `limite` compte les fournisseurs.
+   */
+  async function listerCoutHaussesFournisseurs({ email, fournisseur, fournisseurId, depuis, limite = LIMITE_LISTE_DEFAUT }) {
+    const e = await controler(email, 'lire');
+    const n = Number.isInteger(limite) ? Math.min(Math.max(limite, 1), LIMITE_LISTE_MAX) : LIMITE_LISTE_DEFAUT;
+    if (fournisseurId !== undefined && fournisseurId !== null && !UUID.test(String(fournisseurId))) throw new ErreurAchats('Identifiant de fournisseur attendu : un uuid.', 'fournisseur_invalide');
+    if (depuis !== undefined && depuis !== null && !/^\d{4}-01-01$/.test(String(depuis))) throw new ErreurAchats('Date de départ attendue : un 1er janvier (AAAA-01-01).', 'date_invalide');
+    const texte = typeof fournisseur === 'string' ? fournisseur.trim() : '';
+    return transaction(e, true, 'cout_hausses_fournisseurs', async (lire) => {
+      const vide = (message) => ({ fournisseurs: [], total: 0, incomplet: false, message, avertissement: AVERTISSEMENT });
+      if (!lire.aColonne(VUE_CARNETS_FOURNISSEURS, 'date_depart')) return vide(MOTS_COUT_HAUSSES.pas_installe);
+      let cibles = null;
+      if (fournisseurId) cibles = (await lire('fournisseurs', { colonnes: ['id', 'nom'], filtres: [['id', `eq.${fournisseurId}`]], tri: ['id'] })).lignes;
+      else if (texte) cibles = (await lire('fournisseurs', { colonnes: ['id', 'nom'], filtres: [await filtreTexte(lire, 'fournisseurs', 'nom', texte, motifContient)], tri: ['nom', 'id'], limite: LIMITE_LISTE_MAX + 1 })).lignes;
+      if (cibles && cibles.length === 0) return vide(MESSAGE_FOURNISSEUR_INCONNU);
+      const tropDeCibles = cibles !== null && cibles.length > LIMITE_LISTE_MAX;
+      if (tropDeCibles) cibles = cibles.slice(0, LIMITE_LISTE_MAX);
+      const filtres = [...(cibles ? [['fournisseur_id', `in.(${cibles.map((c) => c.id).join(',')})`]] : []), ...(depuis ? [['date_depart', `eq.${depuis}`]] : [])];
+      let lu;
+      try {
+        lu = await lireTout(lire, VUE_CARNETS_FOURNISSEURS, { colonnes: [...COLONNES_CARNETS_FOURNISSEURS], filtres, tri: ['date_depart.desc', 'fournisseur_id'] });
+      } catch (err) {
+        if (err instanceof ErreurAchats) throw err;
+        journal({ action: 'cout_hausses_fournisseurs', statut: 'erreur', code: 'cout_hausses_indisponible' });
+        return vide(MOTS_COUT_HAUSSES.lecture_impossible);
+      }
+      const tries = trierFournisseurs(lu.lignes);
+      const vus = new Set(tries.map(([id]) => id));
+      const tous = [...tries, ...(cibles ?? []).filter((c) => !vus.has(c.id)).map((c) => [c.id, []])]; // un fournisseur demandé sans carnet garde sa ligne, avec sa raison
+      const page = tous.slice(0, n);
+      const noms = new Map((cibles ?? (await lireParIds(lire, 'fournisseurs', 'id', page.map(([id]) => id), { colonnes: ['id', 'nom'], tri: ['id'] })).lignes).map((f) => [f.id, f.nom]));
+      const reponse = {
+        fournisseurs: page.flatMap(([id, lignes]) => (lignes.length ? lignes.map((l) => coutFournisseur(l, noms.get(id))) : [coutFournisseurVide(id, noms.get(id), depuis ?? null)])),
+        total: tous.length, incomplet: tous.length > page.length || tropDeCibles || lu.coupe,
+        message: `${tous.length} fournisseur(s) ; une ligne par fournisseur et par date de départ (un 1er janvier).`, avertissement: AVERTISSEMENT,
+      };
+      if (!cibles || cibles.length !== 1) return reponse;
+      try {
+        const m = await lireTout(lire, VUE_CARNETS_MOIS, { colonnes: [...COLONNES_CARNETS_MOIS], filtres, tri: ['date_depart.desc', 'mois'] });
+        return { ...reponse, mois: m.lignes.map(coutMois) };
+      } catch (err) {
+        if (err instanceof ErreurAchats) throw err;
+        journal({ action: 'cout_hausses_fournisseurs', statut: 'erreur', code: 'cout_hausses_mois_indisponible' });
+        return { ...reponse, detail: 'Le détail mois par mois n\'a pas pu être lu. Réessaie.' };
+      }
+    });
+  }
+
+  const ETAPE_SUGGESTION = 'Rien n\'est encore ouvert : montre ces valeurs à la personne, puis rappelle decider_hausse_achat avec la facture (factureId) ou la date (dateReference) qu\'elle choisit.';
+  const ETAPE_AUCUNE_HAUSSE = 'Rien n\'est encore ouvert : demande à la personne la date et le prix de référence, puis rappelle decider_hausse_achat avec dateReference et prixReference.';
+  const pasInstalle = (err) => err?.code === 'pas_installe' && err?.statut === 503;
+
+  /** « À négocier », premier temps : la proposition de la base, sans rien écrire. `avantEcriture` n'est PAS passé : une proposition ne consomme pas le plafond d'écritures du jeton. */
+  async function suggererNegociation(e, voie, demande) {
+    const r = await geste(e, voie, undefined, { action: 'suggerer_negociation', ...demande }, 'suggerer_negociation');
+    let facture = null;
+    if (r.facture_id) {
+      try { facture = await transaction(e, true, 'lire_facture_suggeree', async (lire) => (await lireNumerosFactures(lire, [r.facture_id])).get(r.facture_id) ?? null); } catch { facture = null; }
+    }
+    return { suggestion: suggestionNegociation(r, facture), etapeSuivante: r.cas === 'aucune_hausse' ? ETAPE_AUCUNE_HAUSSE : ETAPE_SUGGESTION };
+  }
+
+  /** Ce qu'il faut dire après une ouverture : déjà ouverte, ou reliée par la date à la première facture. */
+  function messageOuverture(r, carnet) {
+    if (r.deja_ouverte) return 'Cette négociation était déjà ouverte : voici ses valeurs en vigueur. Si la personne en veut d\'autres, change-les avec regler_reference_negociation_achat.';
+    return messageFactureParDate(r, carnet);
+  }
+  const messageFactureParDate = (r, carnet) => (r.facture_reliee_par === 'date'
+    ? `La négociation est reliée à la première facture de l'article à partir de cette date${carnet.factureNumero ? ` (${carnet.factureNumero})` : ''} : dis-le à la personne.` : null);
+
+  /**
+   * « a_negocier » en deux temps (156). Sans facture ni date : une proposition, rien n'est écrit. Avec : la négociation est ouverte et réglée d'un seul coup (forme « article » de la porte).
+   * Base sans 156 : le geste d'avant (decider_hausse), une seule réservation du plafond, et TOUJOURS une phrase : la négociation est ouverte tout de suite (et, si une facture, une date ou un prix avaient été donnés, qu'ils ne sont pas enregistrés).
+   */
+  async function mettreANegocierArticle({ e, voie, reserver, articleFournisseurId, dateDernier, prixDernier, factureId, dateReference, prixReference }) {
+    const choix = { ...(factureId ? { facture_id: factureId } : {}), ...(dateReference ? { date_reference: dateReference } : {}), ...(prixReference === undefined || prixReference === null ? {} : { prix_reference: prixReference }) };
+    const commun = { ok: true, articleFournisseurId, decision: 'a_negocier' };
+    // Le plafond ne se réserve qu'UNE fois par appel, même quand la base sans 156 renvoie au geste d'avant.
+    let reserve = false;
+    const reserverUneFois = async () => { if (reserve) return; await reserver(); reserve = true; };
+    try {
+      if (!factureId && !dateReference) return { ...commun, ouverte: false, ...(await suggererNegociation(e, voie, { article_fournisseur_id: articleFournisseurId, ...choix })) };
+      const r = await geste(e, voie, reserverUneFois, { action: 'ouvrir_negociation', article_fournisseur_id: articleFournisseurId, date_prix_dernier: dateDernier, prix_dernier: prixDernier, ...choix }, 'ouvrir_negociation');
+      const carnet = await relireCarnet(e, r);
+      const message = messageOuverture(r, carnet);
+      return { ...commun, ouverte: true, decisionId: r.decision_id ?? null, dejaOuverte: r.deja_ouverte === true, carnet, ...(message ? { message } : {}) };
+    } catch (err) {
+      if (!pasInstalle(err)) throw err;
+    }
+    const r = await geste(e, voie, reserverUneFois, { action: 'decider_hausse', article_fournisseur_id: articleFournisseurId, decision: 'a_negocier', date_prix_dernier: dateDernier, prix_dernier: prixDernier }, 'decider_hausse');
+    return { ...commun, ouverte: true, ...(r.decision_id ? { decisionId: r.decision_id } : {}),
+      message: `La négociation est ouverte tout de suite : cette maison n'a pas encore la proposition en deux temps.${Object.keys(choix).length ? ' La facture, la date ou le prix de référence donnés n\'ont pas été enregistrés.' : ''} Dis-le à la personne.` };
+  }
+
+  /** 137 : changer la date, la facture ou le prix de référence d'une négociation ouverte (l'ancien réglage est gardé par la base). Même porte que l'écran ; un prix donné est toujours « tapé ». */
+  async function reglerReferenceNegociation({ email, decisionId, factureId, dateReference, prixReference, voie = 'assistant', reserver = async () => {} }) {
     const e = await controler(email, 'ecrire');
+    const r = await geste(e, voie, reserver, { action: 'regler_reference_negociation', decision_id: decisionId, ...(factureId ? { facture_id: factureId } : {}), ...(dateReference ? { date_reference: dateReference } : {}),
+      ...(prixReference === undefined || prixReference === null ? {} : { prix_reference: prixReference }) }, 'regler_reference_negociation');
+    const carnet = await relireCarnet(e, { ...r, decision_id: decisionId });
+    const message = messageFactureParDate(r, carnet);
+    return { ok: true, decisionId, carnet, ...(message ? { message } : {}) };
+  }
+
+  /**
+   * 043 (idée 13) : décider d'une hausse par le service des Achats (voie de l'assistant). La date et le prix VUS viennent de lister_hausses_achat : la base refuse si le prix a changé.
+   * « a_negocier » : en deux temps (mettreANegocierArticle) ; « acceptee » : inchangé.
+   */
+  async function deciderHausse({ email, articleFournisseurId, decision, dateDernier, prixDernier, factureId, dateReference, prixReference, voie = 'assistant', reserver = async () => {} }) {
+    const e = await controler(email, 'ecrire');
+    if (decision === 'a_negocier') return mettreANegocierArticle({ e, voie, reserver, articleFournisseurId, dateDernier, prixDernier, factureId, dateReference, prixReference });
+    if (factureId || dateReference || prixReference) throw new ErreurAchats('La facture, la date et le prix de référence ne servent qu\'avec a_negocier : rien n\'a été enregistré.', 'demande_incoherente');
     const r = await geste(e, voie, reserver, { action: 'decider_hausse', article_fournisseur_id: articleFournisseurId, decision, date_prix_dernier: dateDernier, prix_dernier: prixDernier }, 'decider_hausse');
     return { ok: true, articleFournisseurId, decision, ...(r.decision_id ? { decisionId: r.decision_id } : {}) };
   }
@@ -2247,6 +2441,8 @@ export function creerAssistantAchats({
         }
         message = `${MESSAGE_A_NEGOCIER_ABSENT} ${total} négociation(s) pour ce filtre (état déduit : « En négociation » n'existe pas encore).${filtre === 'terminee' ? ` ${MESSAGE_TERMINEES_SANS_052}` : ''}`;
       }
+      const carnetDe = await lireCarnetsNegociations(lire, negociations.map((x) => x.decisionId)); // 137 : lus en dernier
+      negociations = negociations.map((x) => ({ ...x, carnet: carnetDe(x.decisionId) }));
       return { negociations, total, incomplet: tropLarge || total > negociations.length, totaux, message, avertissement: AVERTISSEMENT };
     });
   }
@@ -2584,6 +2780,7 @@ export function creerAssistantAchats({
     corrigerFacture, corrigerLigne, ajouterLigneFacture, remettreValeurLue, lireCorrections,
     listerContactsFournisseur, ajouterContactFournisseur, modifierContactFournisseur, retirerContactFournisseur,
     noterAppelNegociation, annulerContactNegociation, // 079 (N2)
+    listerCoutHaussesFournisseurs, reglerReferenceNegociation, // 137 et 156 (machine à calculer les hausses, PR 2b)
     ...lecturesArticles, // C5-1 : listerArticlesAchat, lireLignesArticleAchat, lireArticleInterneAchat
     ...ecrituresArticles }; // C5-2 : les onze écritures des articles (rapprocherArticlesAchat … changerUniteArticleInterneAchat)
 }

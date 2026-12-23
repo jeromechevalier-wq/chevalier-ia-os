@@ -84,6 +84,9 @@ describe('NG-13 les codes normalisés sont traduits', () => {
       assert.equal(libelleUniteAchat(brut), voulu, brut);
     }
   });
+  test('AG-B4 les abréviations imprimées CT, SA, PI, PQ, RL ; une abréviation inconnue reste telle quelle', () => {
+    for (const [brut, voulu] of [['CT', 'cent'], ['SA', 'sac'], ['PI', 'unité'], ['PQ', 'paquet'], ['RL', 'rouleau'], ['PN', 'PN'], ['BT', 'BT'], ['LO', 'LO']]) assert.equal(libelleUniteAchat(brut), voulu, brut);
+  });
   test('NG-13 un prix « 100,00 € » en C62 s’écrit « / unité » ; une unité inconnue reste telle quelle', () => {
     assert.equal(prixParUnite(100, 'C62'), `100,00${NBSP}€ / unité`);
     assert.equal(libelleUniteAchat('XYZ'), 'XYZ');

@@ -281,7 +281,7 @@ describe('A22.10 les cinq appels de controlerFacture et ecran.js passent l’opt
     assert.equal(appels.length, 2);
     for (const a of appels) assert.match(a, /ibansReconnus: ctx\.ibansReconnus/);
     const ecran = lire('js/modules/achatsfactures/ecran.js');
-    assert.match(ecran, /calculerPastilles\([^\n]*, reconnus, lue\.agences \?\? null, agenceRetenue\)/);
+    assert.match(ecran, /calculerPastilles\([^\n]*, reconnus, lue\.agences \?\? null, agenceRetenue, indexerPointsAcquittes\(/);
     assert.match(ecran, /chargerIbansReconnus/);
     const tous = ['examiner', 'pastilles', 'ecran', 'donnees', 'donnees-examiner', 'volet', 'export', 'logique'].map((n) => { try { return [n, lire(`js/modules/achatsfactures/${n}.js`)]; } catch { return [n, '']; } });
     const appelants = tous.filter(([, t]) => /\bcontrolerFacture\(/.test(t.replace(/\/\/.*$/gm, ''))).map(([n]) => n).sort();
@@ -532,7 +532,7 @@ describe('A22.15 base non installée', () => {
 
 describe('A22.16 aucun outil MCP en V1', () => {
   test('A22.16 le catalogue Achats compte 68 outils (C5-2 : + les neuf écritures des articles ; 112 : + les trois outils de l\'ordre en bloc ; C5-1 : + les trois lectures des articles ; 107, R-C1 : + acquitter_ecart_lecture, prendre_en_compte_erreur) ; aucun outil ne reconnaît ni ne retire un IBAN', () => {
-    assert.equal(OUTILS_ACHATS.length, 80); // 159 (AG1b) : + completer_siren_fournisseur_achat ; 143 : + changer_agence_facture_achat ; 140 (B6b) : + les trois outils de la relecture par le code ; B6a : + essayer_refaire_cadres_achat, lancer_refaire_cadres_achat ; // 118 (NG1) : + accepter_hausses_achat ; 117 (18/12/2026) : − archiver_facture_achat ; C5-2 : + les neuf écritures des articles ; 113 (spec 10) : + rejeter_facture_achat, annuler_rejet_facture_achat ; // 112 : + les trois outils de l'ordre en bloc ; C5-3 : + deux outils ; 66 + 2 = 68 : AF6
+    assert.equal(OUTILS_ACHATS.length, 82); // 137 (PR 2b) : + cout_hausses_fournisseurs_achat, regler_reference_negociation_achat ; 159 (AG1b) : + completer_siren_fournisseur_achat ; 143 : + changer_agence_facture_achat ; 140 (B6b) : + les trois outils de la relecture par le code ; B6a : + essayer_refaire_cadres_achat, lancer_refaire_cadres_achat ; // 118 (NG1) : + accepter_hausses_achat ; 117 (18/12/2026) : − archiver_facture_achat ; C5-2 : + les neuf écritures des articles ; 113 (spec 10) : + rejeter_facture_achat, annuler_rejet_facture_achat ; // 112 : + les trois outils de l'ordre en bloc ; C5-3 : + deux outils ; 66 + 2 = 68 : AF6
     assert.ok(OUTILS_ACHATS.every((o) => !/reconnaitre|iban_reconnu|reconnu/i.test(o.nom)), 'aucun outil de reconnaissance');
     const assistant = lire('functions/src/base/assistant-achats.js');
     assert.equal(/reconnaitre_iban|retirer_iban_reconnu/.test(assistant), false, 'le service de l’assistant n’a aucune écriture de ce genre');

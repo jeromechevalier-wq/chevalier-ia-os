@@ -1,30 +1,42 @@
 // Code partagé des modules Achats (fiche fournisseur, négociation simplifiée, PR N3, 11/12/2026) : l'AFFICHAGE du corps du cadre « Négociations chez ce fournisseur » d'après les dessins
 // validés « parcours complet » (étapes 1 à 8) : la phrase du coût des hausses, « Contacter le fournisseur » (contacts, « Pour toi seulement », message à copier), « En cours » (une ligne par
 // article, les plus en retard d'abord), « Nouvelle hausse » (Négocier / Accepter), la note d'appel toujours ouverte (une note, un prix par article), le résumé après « Enregistrer »,
-// « Négociations terminées » et « Historique ». Aucun calcul : la date de relance vient de la porte (`a_relancer_le`), les chiffres de la base, les mots de negociation-fournisseur-simple.js.
+// « Négociations terminées » et « Historique ». Étape 4 des hausses (22/12/2026) : « Avoir demandé » et « Enjeu par an (estimation) » viennent des carnets de la base (negociation-carnets-ecran.js), la
+// date et le prix de référence se règlent sous chaque article du message (reglage-reference.js). Aucun calcul : la date de relance vient de la porte (`a_relancer_le`), les chiffres de la base, les mots de negociation-fournisseur-simple.js.
 // L'état (brouillon de la note et des prix, panneau ouvert, bandeau « C'est noté ») vit ici, par fournisseur : le cadre peut se redessiner sans rien perdre ; un brouillon n'est effacé
 // qu'après un enregistrement réussi. Une écriture grise ses boutons dès le clic et jusqu'à la réponse de la porte (un double clic n'envoie qu'UN appel).
 import { h, valeurManquante, toast, confirmer, icone, iconeInfo } from '../../os/ui.js';
 import { lien } from '../../os/router.js';
 import { BULLE_SANS_NOUVELLES_ILLISIBLE } from './negociations.js';
 import { prixParUnite, libelleUniteAchat } from './unite-achat.js';
-import { formater } from './formats-prix.js';
-import { hausseArticle, LIBELLE_HAUSSE, RAISONS_MONTANT, raisonHausse, quantiteAn, negociationDArticle } from './hausse-an.js';
-import { TEXTES, libelleMoyenTexte, phraseNegociees, bullesSurcout } from './negociation-fournisseur.js';
+import { formater, nombre } from './formats-prix.js';
+import { RAISONS_MONTANT, quantiteAn, negociationDArticle } from './hausse-an.js';
+import { phraseNegociees } from './negociation-fournisseur.js';
 import { texteContactGroupe, texteAppel } from './negociation-fournisseur-contact.js';
-import { detailEcran } from './negociation-message.js';
+import { classerArticle, detailEcran } from './negociation-message.js';
+import { TEXTES_FACTURES_CITEES, facturesCitees, libelleFacture, nomFichier } from './factures-citees.js';
+import { telechargerBlob } from './telecharger-csv.js';
 import { ligneContact } from './negociation-fournisseur-suivi.js';
-import { chiffreAvoir, modeleAvoirs } from './negociation-fournisseur-avoir.js';
+import { modeleAvoirs } from './negociation-fournisseur-avoir.js';
 import { boutonVoirCalcul } from './calcul-surcout-vue.js';
+import { messageCarnets, quantiteDite } from './negociation-message-carnets.js';
+import { reglageReference } from './reglage-reference.js';
+import { compteLecteur } from './compte-lecteur.js';
+import { jourCourt } from './jour-court.js';
+import { MOTS_COUT_HAUSSES } from './cout-hausses-mots.js';
+import {
+  TEXTES_CARNETS_ECRAN, texteMontant, texteEnjeu, avoirDe, enjeuDe, enjeuADecider, totauxEnCours, totauxADecider, bulleTotal, achatsComptes, aUnCarnet, facturesDuCarnet, montantsChanges, raisonLecture,
+} from './negociation-carnets-ecran.js';
 import { prixEnvoye } from './qui-quand.js';
-import { noteSuiviVisible, numeroFacture, TITRE_REMPLACER, PHRASE_REMPLACEMENT } from './a-negocier.js';
+import { noteSuiviVisible, numeroFacture } from './a-negocier.js';
+import { fenetreOuvrirNegociation, messageOuverture, CODES_ECRAN_PERIME } from './fenetre-ouvrir-negociation.js';
 import {
   TEXTES_SIMPLE, modeleContacts, lienTel, lienMail, corpsAjoutContact, champsModifContact, lignesEnCours, lignesNouvellesHausses, nomsDesArticles, articlesDuMessage,
   avertissementsPrix, etatEnregistrer, corpsAppel, resumeAppel, historiqueParAppel, evenementsDeDecision, lirePrixSaisi,
 } from './negociation-fournisseur-simple.js';
 import {
-  TEXTES_ECRAN, eur0, deuxChiffres, texteChiffre, bulleChiffre, raisonChiffre, ligneChiffreCours, ligneChiffreAutres, etatArticle, pourcentHausse, textePourcent, partagerADecider,
-  actionDuMoment, etapesNegociation, filArticle, scoreNegociation, texteGagne, libelleBouton, lotPetites, corpsAccepterHausses, titrePetites, libelleAccepter, confirmationAccepter, phraseRefusAccepter,
+  TEXTES_ECRAN, deuxChiffres, ligneChiffreCours, ligneChiffreAutres, etatArticle, pourcentHausse, textePourcent, resumerADecider,
+  actionDuMoment, etapesNegociation, filArticle, scoreNegociation, texteGagne, libelleBouton,
 } from './negociation-fournisseur-ecran.js';
 
 const bouton = (classe, action, contenu, onclick, plus = {}) => h('button', { type: 'button', class: `bouton ${classe} bouton-petit`, dataset: { action }, onclick, ...plus }, contenu);
@@ -38,11 +50,11 @@ function flechePrix({ ancien, nouveau, unite, bulleAncien = TEXTES_SIMPLE.bulleA
 
 /**
  * Crée le corps du cadre d'UN fournisseur. `ctx` : { fournisseurId, gestes (ou null : lecture seule), vivant(), repeindre() (redessine le cadre sur place), recharger({silencieux}) (relit),
- * surGeste(), changer(t) (fenêtre « Changer le prix »), terminees ({ ouvert }), historiqueEtat ({ ouvert }), aides: { blocTerminees, tiroir, infoBulle, comparaison } }.
+ * surGeste(), changer(t) (fenêtre « Changer le prix »), terminees ({ ouvert }), historiqueEtat ({ ouvert }), aides: { blocTerminees, tiroir, celluleRaison, contenuBulle, estInformation } }.
  * Rend { rendre(r, { modele, lignes, terminees }) → { enfants, resume } }.
  */
 export function creerCorpsSimple(ctx) {
-  const { fournisseurId, gestes, vivant, repeindre, recharger, surGeste, aides } = ctx;
+  const { fournisseurId, nomFournisseur: nomDonne = '', gestes, vivant, repeindre, recharger, surGeste, aides } = ctx;
   const brouillon = { note: '', prix: new Map() }; // gardé par fournisseur jusqu'à un enregistrement réussi
   const ui = {
     ouvert: false, // le panneau « Contacter le fournisseur »
@@ -50,9 +62,12 @@ export function creerCorpsSimple(ctx) {
     message: null, // { cle, phase: 'preparation' | 'pret', texte, articles }
     copie: null, // { appelId, ids } : le bandeau « C'est noté » (avec « Annuler » seulement s'il y a un appelId)
     copieImpossible: false, resume: null, erreurAppel: '',
-    envoi: { appel: false, copie: false, annul: false, contact: false, lot: false, hausse: new Set() },
-    petitesOuvertes: false, filsOuverts: new Set(), lotAbsent: false, confirmationLot: false, // l'état des tiroirs et d'« Accepter les N » vit ici : le cadre se redessine sans rien perdre
+    envoi: { appel: false, copie: false, annul: false, contact: false, hausse: new Set() },
+    reglageEteint: null, // la base n'a pas la porte du réglage (156) : la phrase à dire, toutes les cases éteintes
+    perime: null, // une référence enregistrée mais l'écran pas relu : la lecture affichée n'est plus bonne à copier
+    filsOuverts: new Set(), // l'état des tiroirs vit ici : le cadre se redessine sans rien perdre
   };
+  const reglages = new Map(); // décision → { cle, champs } : les cases « Date » et « Prix de référence », gardées d'un dessin à l'autre
   let rendu = null; // la dernière lecture dessinée (pour le message et le bouton « Enregistrer »)
 
   // ---------------------------------------------------------------- les écritures
@@ -88,7 +103,7 @@ export function creerCorpsSimple(ctx) {
   async function copierMessage() {
     const o = ui.message;
     const choisis = o ? o.articles.filter((a) => o.coches.has(a.id)) : [];
-    if (!o || o.phase !== 'pret' || !choisis.length || ui.envoi.copie) return;
+    if (!o || o.phase !== 'pret' || !choisis.length || ui.envoi.copie || raisonCopierEteint(o, rendu?.r)) return;
     try { await navigator.clipboard.writeText(o.texte); ui.copieImpossible = false; } catch { ui.copieImpossible = true; repeindre(); return; }
     await noterCopie(choisis.map((a) => a.id));
   }
@@ -118,12 +133,24 @@ export function creerCorpsSimple(ctx) {
 
   async function decider(x, decision) {
     if (!x.etat || ui.envoi.hausse.has(x.articleId)) return;
-    if (decision === 'a_negocier' && x.remplace && !(await confirmer(TITRE_REMPLACER, PHRASE_REMPLACEMENT, { libelleOk: TEXTES_SIMPLE.negocier }))) return;
     ui.resume = null;
     ui.envoi.hausse.add(x.articleId);
     repeindre();
+    const liberer = () => { ui.envoi.hausse.delete(x.articleId); if (vivant()) repeindre(); };
     try {
-      const corps = { article_fournisseur_id: x.etat.article_fournisseur_id, decision, date_prix_dernier: x.etat.date_dernier, prix_dernier: prixEnvoye(x.etat.prix_dernier) };
+      const vu = { article_fournisseur_id: x.etat.article_fournisseur_id, date_prix_dernier: x.etat.date_dernier, prix_dernier: prixEnvoye(x.etat.prix_dernier) };
+      if (decision === 'a_negocier') {
+        const r = await fenetreOuvrirNegociation({ articleId: x.articleId, cible: vu, nom: x.reference ? `${x.nom} (réf. ${x.reference})` : x.nom, fournisseur: nomDonne || rendu?.r?.nom || '', terminee: x.terminee, suggerer: gestes.suggerer, ouvrir: gestes.ouvrir, vivant });
+        if (r === null) { liberer(); return; }
+        if (r.ok === false) throw r.erreur;
+        if (r.ok) {
+          ui.envoi.hausse.delete(x.articleId);
+          await apres(messageOuverture(r.resultat), { recompter: true });
+          return;
+        }
+        // Base pas encore à jour : le geste d'avant, sans fenêtre.
+      }
+      const corps = { ...vu, decision };
       await gestes.deciderHausse(corps);
       ui.envoi.hausse.delete(x.articleId);
       await apres(decision === 'a_negocier' ? 'Négociation ouverte.' : 'Nouveau prix accepté.', { recompter: true });
@@ -131,6 +158,7 @@ export function creerCorpsSimple(ctx) {
       ui.envoi.hausse.delete(x.articleId);
       toast(e?.message || 'La décision n’a pas pu être enregistrée.', { type: 'erreur' });
       if (vivant()) repeindre();
+      if (decision === 'a_negocier' && CODES_ECRAN_PERIME.includes(e?.code)) await recharger({ silencieux: true }); // le prix a changé : l'écran est relu
     }
   }
 
@@ -208,13 +236,18 @@ export function creerCorpsSimple(ctx) {
   }
 
   // ---------------------------------------------------------------- « Pour toi seulement »
-  /** Le ⓘ du surcoût (gardé de l'ancien cadre) : le calcul au dernier prix et au prix moyen, ligne par ligne. */
-  const detailSurcout = (modele) => {
-    const calculs = bullesSurcout(modele);
-    return boutonVoirCalcul({ role: 'voir-calcul-surcout', contenu: [h('p', { class: 'cs-note' }, TEXTES.introSurcout), ...aides.contenuBulle(calculs.dernier, 'surcout-dernier'), ...aides.contenuBulle(calculs.moyen, 'surcout-moyen')] });
-  };
+  /** Le ⓘ d'« Avoir demandé » : article par article, chaque achat compté, tel que la base l'a rangé (écart × quantité = montant). */
+  function detailAvoir(r, enCours) {
+    const lignes = enCours.flatMap((x) => {
+      const m = avoirDe(r.carnets, x.id), c = r.carnets.parDecision.get(String(x.id));
+      return [h('p', { class: 'nf-fait', dataset: { role: 'avoir-de-l-article', decision: x.id } }, h('b', {}, x.nom), ` : ${m.texte ?? m.raison}`),
+        ...achatsComptes(r.carnets, x.id).map((a) => h('p', { class: 'nf-ligne', dataset: { role: 'ligne-avoir' } },
+          `${jourCourt(a.date_achat)} · ${numeroFacture(r.carnets.factures.get(String(a.facture_id))?.numero)} : ${quantiteDite(nombre(a.quantite), c.unite_normalisee)} × ${nombre(a.ecart_unitaire) === null ? 'écart inconnu' : formater(a.ecart_unitaire, 'prix4').replace(/^-/, '−')} = ${nombre(a.montant) === null ? 'montant inconnu' : texteMontant(nombre(a.montant))}`))];
+    });
+    return boutonVoirCalcul({ role: 'voir-calcul-avoir', contenu: [h('p', { class: 'cs-note' }, TEXTES_CARNETS_ECRAN.bulleAvoir), ...lignes] });
+  }
   function blocPourToi(r, modele, enCours) {
-    const avoir = chiffreAvoir(modeleAvoirs(modele.aNegocier, r.avoirs));
+    const avoir = totauxEnCours(r.carnets, enCours.map((x) => x.id)).montant;
     // Une cause = UN seul « – ⓘ » : quand tous les articles manquent pour la même raison, une seule ligne le dit ; sinon une ligne par article.
     const mcs = enCours.map((x) => x.r.moinsCher.dernier);
     const memeManque = mcs.length > 1 && mcs.every((m) => m.raison && m.texte === mcs[0].texte && !aides.estInformation(m.texte));
@@ -225,18 +258,12 @@ export function creerCorpsSimple(ctx) {
         return h('li', { dataset: { role: 'pour-toi-moins-cher', decision: x.id } }, h('b', {}, x.nom), ' : moins cher ailleurs : ',
           mc.raison ? aides.celluleRaison(mc.texte, 'moins-cher-raison', 'Moins cher ailleurs') : mc.texte);
       });
-    const sc = modele.surcout;
-    const memeRaisonSurcout = !sc.dernier && !sc.moyen && sc.raisonDernier && sc.raisonDernier === sc.raisonMoyen;
-    const surcout = modele.surcout.dernier ?? null;
     const autres = modele.autres ?? [];
-    const texte = () => texteAppel(modele, { nom: r.nom });
+    const texte = () => texteAppel(modele, { nom: r.nom, montantsDe: (id) => ({ avoir: avoirDe(r.carnets, id), enjeu: enjeuDe(r.carnets, id) }) });
     return h('div', { class: 'nf-pour-toi', dataset: { role: 'pour-toi' } },
       h('p', { class: 'nf-legende-titre' }, TEXTES_SIMPLE.pourToi),
-      h('p', { dataset: { role: 'pour-toi-avoir' } }, 'Avoir possible : ', avoir.valeur, avoir.info ? [' ', avoir.info] : null),
-      memeRaisonSurcout
-        ? h('p', { dataset: { role: 'pour-toi-surcout' } }, 'Surcoût sur un an : ', valeurManquante(sc.raisonDernier ?? TEXTES.sansRaison, 'Surcoût sur un an'))
-        : h('p', { dataset: { role: 'pour-toi-surcout' } }, 'Surcoût sur un an : ', surcout ?? valeurManquante(sc.raisonDernier ?? TEXTES.sansRaison, 'Surcoût sur un an'), ` (${libelleMoyenTexte(modele.mois)} : `, sc.moyen ?? valeurManquante(sc.raisonMoyen ?? TEXTES.sansRaison, 'Surcoût au prix moyen'), ')',
-          surcout || sc.moyen ? [' ', detailSurcout(modele)] : null),
+      h('p', { dataset: { role: 'pour-toi-avoir' } }, `${TEXTES_CARNETS_ECRAN.avoir} : `, avoir.texte === null ? valeurManquante(avoir.raison, TEXTES_CARNETS_ECRAN.avoir)
+        : [h('strong', {}, avoir.texte), avoir.sans ? ` · ${avoir.sans} sans calcul` : null, enCours.length ? [' ', detailAvoir(r, enCours)] : null]),
       moinsCher.length ? h('ul', { class: 'nf-encart-articles' }, moinsCher) : null,
       phraseNegociees(modele) ? h('p', { class: 'cs-note', dataset: { role: 'pour-toi-deja' } }, `Déjà négocié chez ce fournisseur : ${phraseNegociees(modele)}`) : null,
       autres.length ? h('ul', { class: 'nf-encart-articles', dataset: { role: 'pour-toi-autres' } }, autres.map((a) => h('li', {}, h('b', {}, a.nom), ' : ', a.depense ? `${a.depense}${modele.periode ? ` sur ${modele.periode} mois` : ''}` : a.nonLue ? 'dépense non lue' : 'aucune dépense'))) : null,
@@ -248,14 +275,59 @@ export function creerCorpsSimple(ctx) {
   // NGmsg (19/12/2026) : l'avoir du message est CELUI de « Avoir possible » du bloc « Pour toi seulement » : le même `modeleAvoirs` (vue v_avoirs_envisageables), ici pour les seuls articles cochés.
   const modeleAvoirsDe = (articles) => modeleAvoirs(articles.map((a) => ({ id: a.id, nom: a.nom })), rendu?.r?.avoirs);
   const texteDeArticles = (choisis, entreprise) => texteContactGroupe(choisis.map((a) => ({ id: a.id, ligne: ligneContact(a.ligne, a.d), hausse: a.hausse, factures: a.factures })), { entreprise, avoirs: modeleAvoirsDe(choisis) });
-  const texteDesCoches = (o) => {
-    const choisis = o.articles.filter((a) => o.coches.has(a.id));
-    return choisis.length ? texteDeArticles(choisis, o.entreprise) : '';
+  const cochesDe = (o) => o.articles.filter((a) => o.coches.has(a.id));
+  /**
+   * Le message des articles cochés : { texte, notes }. Dès qu'un article a un carnet : le nouveau message (`messageCarnets`), et `notes` dit ce qui est à vérifier avant « Copier ». Aucun carnet
+   * (négociations d'avant le nouveau calcul, base pas à jour, lecture en panne) : le message d'avant, jamais une zone vide.
+   */
+  function messageDesCoches(o) {
+    const choisis = cochesDe(o), carnets = rendu?.r?.carnets;
+    if (!choisis.length) return { texte: '', notes: [] };
+    if (!choisis.some((a) => aUnCarnet(carnets, a.id))) return { texte: texteDeArticles(choisis, o.entreprise), notes: carnets?.lecture === 'ok' ? choisis.map((a) => ({ id: a.id, texte: `${a.nom} : ${TEXTES_CARNETS_ECRAN.ancienCalcul}` })) : [] };
+    const m = messageCarnets(choisis.map((a) => { const carnet = carnets.parDecision.get(String(a.id)) ?? null; return { id: a.id, ligne: ligneContact(a.ligne, a.d), carnet, lignes: carnets.lignes.get(String(carnet?.carnet_id)) ?? [] }; }),
+      { entreprise: o.entreprise, numeros: new Map([...carnets.factures].map(([id, f]) => [id, f.numero])) });
+    const nomDe = new Map(choisis.map((a) => [a.id, a.nom]));
+    return { texte: m.texte, notes: m.aVerifier.map((v) => ({ id: v.id, texte: `${nomDe.get(v.id)} : ${v.raison === 'sans_montant' ? TEXTES_CARNETS_ECRAN.montantInconnu : TEXTES_CARNETS_ECRAN.detailIncomplet}` })) };
+  }
+  /** Le texte suit les cases, les dates et les prix de référence, sauf s'il a été retouché à la main. */
+  const suivreTexte = (o) => { if (!o.retouche) o.texte = messageDesCoches(o).texte; };
+  /** Pourquoi « Copier » est éteint à cause des références (rien d'autre), ou null. */
+  const raisonCopierEteint = (o, r) => (ui.perime && ui.perime === r ? 'La liste n’a pas pu être relue : actualise la page.'
+    : o.articles?.some((a) => reglages.get(a.id)?.champs.occupe()) ? 'Confirme ou annule d’abord la nouvelle référence.' : null);
+  let majCopier = () => {}; // allume ou éteint « Copier » SUR PLACE pendant qu'une date ou un prix se tape
+
+  // ---------------------------------------------------------------- la date et le prix de référence d'un article (étape 4 des hausses)
+  /** Base sans la porte du réglage : toutes les cases s'éteignent d'un coup. */
+  const guetter = (faire) => async (corps) => {
+    try { return await faire(corps); } catch (e) {
+      if (e?.code === 'pas_installe' && !ui.reglageEteint) { ui.reglageEteint = e.message; queueMicrotask(() => { if (vivant()) repeindre(); }); }
+      throw e;
+    }
   };
+  function reglageDe(a, r) {
+    const carnet = r.carnets?.parDecision?.get(String(a.id)) ?? null;
+    const eteint = !gestes || compteLecteur() ? 'Lecture seule : la référence se règle avec un compte qui peut modifier.' : r.carnets?.lecture === 'absente' ? MOTS_COUT_HAUSSES.pas_installe : raisonLecture(r.carnets) ?? ui.reglageEteint;
+    const cle = JSON.stringify([eteint, carnet?.carnet_id, carnet?.date_reference, carnet?.prix_reference, carnet?.origine_reference, carnet?.facture_id]);
+    const deja = reglages.get(a.id);
+    if (deja && (deja.cle === cle || deja.champs.occupe())) return deja.champs.racine;
+    const champs = reglageReference({ decisionId: a.id, articleId: a.articleId, nom: a.nom, carnet, eteint, suggerer: guetter((c) => gestes.suggerer(c)), surEtat: () => majCopier(),
+      enregistrer: guetter(async (corps) => {
+        await gestes.reglerReference(corps);
+        if (!vivant()) return;
+        toast('Référence enregistrée.');
+        surGeste?.({ recompter: false });
+        const avant = rendu?.r;
+        if (!(await recharger({ silencieux: true }))) { ui.perime = avant; if (vivant()) toast('La liste n’a pas pu être relue : actualise la page pour la voir à jour.', { type: 'erreur' }); }
+        reglages.delete(a.id); // les cases repartent de ce que la base vient de ranger
+        if (vivant()) repeindre();
+      }) });
+    reglages.set(a.id, { cle, champs });
+    return champs.racine;
+  }
   async function preparerMessage(cle, articles, nomEntreprise) {
     const [entreprise, lus] = await Promise.all([nomEntreprise(), Promise.all(articles.map(async (a) => {
       const [agence, hausse] = await Promise.all([gestes.lireAgence(a.d.facture_origine_id), a.d.facture_origine_id ? null : gestes.lireHausse(a.ligne.article_fournisseur_id)]);
-      return { id: a.id, nom: a.nom, ligne: a.ligne, d: a.d, agence, hausse };
+      return { id: a.id, nom: a.nom, articleId: a.articleId, ligne: a.ligne, d: a.d, agence, hausse };
     }))]).catch(() => [null, null]);
     if (ui.message?.cle !== cle || !vivant()) return;
     if (!lus) { ui.message = { cle, phase: 'echec', texte: '', articles: [], coches: new Set() }; repeindre(); return; } // « pas disponible » : jamais une zone vide
@@ -263,12 +335,89 @@ export function creerCorpsSimple(ctx) {
     const factures = await (gestes.lireFactures?.(lus.filter((a) => a.hausse).map((a) => ({ articleId: a.ligne.article_fournisseur_id, hausse: a.hausse }))) ?? new Map()).catch(() => new Map());
     if (ui.message?.cle !== cle || !vivant()) return;
     for (const a of lus) a.factures = factures.get(String(a.ligne.article_fournisseur_id)) ?? { avant: null, apres: null };
-    ui.message = { cle, phase: 'pret', articles: lus, coches: new Set(lus.map((a) => a.id)), entreprise, texte: texteDeArticles(lus, entreprise) };
+    ui.message = { cle, phase: 'pret', articles: lus, coches: new Set(lus.map((a) => a.id)), entreprise, texte: '', fichiers: null, telechargements: new Set() }; // le texte est composé au dessin (`suivreTexte`)
+    // La base a-t-elle la porte du réglage (156) ? Une lecture seule, une fois : sinon les cases s'éteignent (`guetter`) avant que la personne y tape.
+    if (!ui.reglageEteint && !ui.porteVue && rendu?.r?.carnets?.lecture === 'ok' && !compteLecteur()) { ui.porteVue = true; void guetter((c) => gestes.suggerer(c))({ article_fournisseur_id: lus[0].articleId }).catch(() => {}); }
+    void lireFichiers(ui.message); // la liste des factures se remplit toute seule : le message et « Copier » n'attendent pas
     repeindre();
+  }
+
+  // ---------------------------------------------------------------- « Factures citées dans ce message » (22/12/2026)
+  /**
+   * Les factures citées par ces articles : « avant » et « après », la facture d'origine quand c'est elle que le message cite, et les factures de l'avoir quand il est affiché (lignes brutes de la
+   * lecture : `modeleAvoirs` ne garde pas leur identifiant).
+   */
+  function facturesDesArticles(articles) {
+    const carnets = rendu?.r?.carnets;
+    const avec = articles.filter((a) => aUnCarnet(carnets, a.id));
+    // Le nouveau message ne cite que les achats des carnets et la facture du prix de référence ; sans aucun carnet, les factures du message d'avant.
+    return avec.length ? facturesCitees(avec.flatMap((a) => facturesDuCarnet(carnets, a.id))) : facturesDAvant(articles);
+  }
+  function facturesDAvant(articles) {
+    const avoirs = modeleAvoirsDe(articles);
+    const lignesAvoir = rendu?.r?.avoirs?.lignes ?? [];
+    return facturesCitees(articles.flatMap((a) => [
+      a.factures?.avant, a.factures?.apres,
+      classerArticle({ id: a.id, ligne: ligneContact(a.ligne, a.d), hausse: a.hausse, factures: a.factures }, avoirs).origine
+        ? { factureId: a.d.facture_origine_id, numero: a.d.facture_origine_numero, date: a.d.facture_origine_date } : null,
+      ...(avoirs.parDecision.get(a.id)?.pourquoi ? [] : lignesAvoir.filter((l) => l.decision_id === a.id && l.ligne_id).map((l) => ({ factureId: l.facture_id, numero: l.numero, date: l.date_facture }))),
+    ]));
+  }
+  let majFactures = () => {}; // redessine la liste SUR PLACE (le reste du message, et la frappe en cours, ne bougent pas)
+  /** UNE lecture groupée des chemins, pour TOUS les articles du message (cocher ou décocher ne relit rien). `o.fichiers` : { etat: 'lecture' | 'ok' | 'echec', chemins, demandes }. */
+  async function lireFichiers(o) {
+    // Les factures des carnets ont déjà leur fichier (lu avec elles) ; il reste celles du message d'avant, pour les articles sans carnet.
+    const connues = rendu?.r?.carnets?.factures;
+    const demandes = [...facturesDesArticles(o.articles), ...facturesDAvant(o.articles.filter((a) => !aUnCarnet(rendu?.r?.carnets, a.id)))].map((f) => f.factureId).filter((id, i, t) => id && !connues?.has(id) && t.indexOf(id) === i);
+    o.fichiers = { etat: 'lecture', chemins: new Map(), demandes: new Set(demandes) };
+    majFactures();
+    if (!demandes.length) { o.fichiers.etat = 'ok'; majFactures(); return; }
+    try { o.fichiers.chemins = await gestes.lireFichiersFactures(demandes); o.fichiers.etat = 'ok'; } catch (e) { console.warn('Négociations : fichiers des factures illisibles', e?.code ?? e?.message); o.fichiers.etat = 'echec'; }
+    if (vivant() && ui.message === o) majFactures();
+  }
+  async function telechargerFacture(o, f, chemin) {
+    if (o.telechargements.has(f.factureId)) return;
+    o.telechargements.add(f.factureId); // le bouton cliqué est « occupé » par h() (il rend sa promesse) ; cette liste garde éteint un bouton redessiné entre-temps
+    try { const blob = await gestes.lireFichierFacture(chemin); telechargerBlob(nomFichier(f, { chemin, type: blob?.type }), blob); } catch (e) { toast(e?.message || TEXTES_FACTURES_CITEES.echec, { type: 'erreur' }); }
+    o.telechargements.delete(f.factureId);
+    if (vivant() && ui.message === o) majFactures();
+  }
+  const cheminConnu = (id) => rendu?.r?.carnets?.factures?.get(String(id));
+  /** Ce qui est à droite d'une facture : « ↓ télécharger », ou « – ⓘ » et sa raison. */
+  function fichierDeFacture(o, f) {
+    const { etat, chemins, demandes } = o.fichiers;
+    const nom = `Fichier de la facture ${numeroFacture(f.numero)}`;
+    if (!f.factureId) return valeurManquante(TEXTES_FACTURES_CITEES.sansFichier, nom);
+    const connue = cheminConnu(f.factureId);
+    if (!connue && etat === 'lecture') return h('span', { class: 'aide', dataset: { role: 'fichier-recherche' } }, TEXTES_FACTURES_CITEES.recherche);
+    if (!connue && (etat === 'echec' || !demandes.has(f.factureId))) return valeurManquante(TEXTES_FACTURES_CITEES.illisible, nom);
+    const chemin = connue ? connue.chemin : chemins.get(f.factureId);
+    if (!chemin) return valeurManquante(TEXTES_FACTURES_CITEES.sansFichier, nom);
+    return h('button', { type: 'button', class: 'ct-lien', disabled: o.telechargements.has(f.factureId), 'aria-label': `${TEXTES_FACTURES_CITEES.telecharger} la facture ${numeroFacture(f.numero)}`,
+      dataset: { action: 'telecharger-facture', facture: f.factureId }, onclick: () => telechargerFacture(o, f, chemin) }, TEXTES_FACTURES_CITEES.telecharger);
+  }
+  /** La liste, sous « Copier » : elle suit les cases cochées (jamais le texte retouché à la main) ; aucune facture citée : rien. */
+  function blocFactures(o) {
+    const bloc = h('div', { class: 'nf-factures', dataset: { role: 'factures-citees' } });
+    majFactures = () => {
+      const actif = bloc.contains(document.activeElement) ? document.activeElement.dataset.facture : null;
+      const factures = o.fichiers ? facturesDesArticles(o.articles.filter((a) => o.coches.has(a.id))) : [];
+      const aRelire = o.fichiers && o.fichiers.etat !== 'lecture' && factures.some((f) => f.factureId && !cheminConnu(f.factureId) && (o.fichiers.etat === 'echec' || !o.fichiers.demandes.has(f.factureId)));
+      bloc.hidden = !factures.length;
+      bloc.replaceChildren(...(factures.length ? [
+        h('p', { class: 'aide' }, TEXTES_FACTURES_CITEES.titre),
+        h('ul', { class: 'nf-factures-liste' }, factures.map((f) => h('li', { dataset: { role: 'facture-citee', facture: f.factureId ?? '' } }, h('span', {}, libelleFacture(f)), fichierDeFacture(o, f)))),
+        ...(aRelire ? [h('div', {}, bouton('bouton-secondaire', 'reessayer-fichiers', TEXTES_FACTURES_CITEES.reessayer, () => { void lireFichiers(o); }))] : []),
+      ] : []));
+      if (actif) [...bloc.querySelectorAll('[data-action="telecharger-facture"]')].find((b) => b.dataset.facture === actif)?.focus({ preventScroll: true });
+    };
+    majFactures();
+    return bloc;
   }
   function blocMessage(r, articles, nomFournisseur) {
     const titreMessage = h('p', { class: 'nf-legende-titre' }, TEXTES_SIMPLE.messageTitre);
-    if (!gestes) return h('div', { class: 'nf-message', dataset: { role: 'message' } }, titreMessage, h('p', { dataset: { role: 'message-indisponible' } }, valeurManquante('Pas disponible ici : ce cadre est en lecture seule.', 'Message')));
+    if (!gestes) return h('div', { class: 'nf-message', dataset: { role: 'message' } }, titreMessage,
+      articles.length ? h('ul', { class: 'nf-encart-articles nf-encart-coches', dataset: { role: 'articles-contactes' } }, articles.map((a) => h('li', { dataset: { decision: a.id } }, h('b', {}, a.nom), reglageDe(a, r)))) : null, h('p', { dataset: { role: 'message-indisponible' } }, valeurManquante('Pas disponible ici : ce cadre est en lecture seule.', 'Message')));
     if (r.discussions?.lecture !== 'ok') return h('div', { class: 'nf-message', dataset: { role: 'message' } }, titreMessage, h('p', { dataset: { role: 'message-indisponible' } }, valeurManquante('Pas disponible pour l’instant : les négociations en cours n’ont pas pu être lues.', 'Message')));
     if (!articles.length) return h('div', { class: 'nf-message', dataset: { role: 'message' } }, h('p', { class: 'nf-legende-titre' }, TEXTES_SIMPLE.messageTitre), h('p', { class: 'nf-vide', dataset: { role: 'message-vide' } }, TEXTES_SIMPLE.messageSansHausse));
     const cle = articles.map((a) => a.id).join('|');
@@ -280,51 +429,61 @@ export function creerCorpsSimple(ctx) {
     const o = ui.message;
     if (o.phase === 'echec') return h('div', { class: 'nf-message', dataset: { role: 'message' } }, titreMessage, h('p', { dataset: { role: 'message-indisponible' } }, valeurManquante('Pas disponible pour l’instant : le message n’a pas pu être préparé.', 'Message')));
     if (o.phase === 'preparation') return h('div', { class: 'nf-message', dataset: { role: 'message' } }, h('p', { class: 'nf-legende-titre' }, TEXTES_SIMPLE.messageTitre), h('p', { class: 'nf-lecture', role: 'status' }, 'Préparation du message…'));
+    suivreTexte(o);
     const zone = h('textarea', { class: 'champ ct-texte-suggere', rows: Math.min(18, Math.max(6, o.texte.split('\n').length + 1)), 'aria-label': TEXTES_SIMPLE.messageTitre, dataset: { role: 'texte-contact' } });
     zone.value = o.texte;
     zone.addEventListener('input', () => { o.texte = zone.value; o.retouche = true; });
     if (ui.copieImpossible) queueMicrotask(() => { if (zone.isConnected) { zone.focus(); zone.select(); } });
-    const nbCoches = o.articles.filter((a) => o.coches.has(a.id)).length;
-    const copier = bouton('bouton-secondaire', 'copier-texte', [icone('copy', { taille: 16 }), 'Copier'], () => { void copierMessage(); }, { disabled: !gestes || ui.envoi.copie || nbCoches === 0 || r.journal?.appelDisponible !== true, title: nbCoches === 0 ? 'Coche au moins un article.' : r.journal?.appelDisponible !== true ? TEXTES_SIMPLE.pasDisponible : null });
+    const nbCoches = cochesDe(o).length;
+    const copier = bouton('bouton-secondaire', 'copier-texte', [icone('copy', { taille: 16 }), 'Copier'], () => { void copierMessage(); });
+    majCopier = () => {
+      const reference = raisonCopierEteint(o, r);
+      copier.disabled = ui.envoi.copie || nbCoches === 0 || r.journal?.appelDisponible !== true || Boolean(reference);
+      copier.title = nbCoches === 0 ? 'Coche au moins un article.' : r.journal?.appelDisponible !== true ? TEXTES_SIMPLE.pasDisponible : reference ?? '';
+    };
+    const { notes } = messageDesCoches(o);
     const avoirsEcran = modeleAvoirsDe(o.articles);
     const cases = h('ul', { class: 'nf-encart-articles nf-encart-coches', dataset: { role: 'articles-contactes' } }, o.articles.map((a) => {
       const c = h('input', { type: 'checkbox', disabled: ui.envoi.copie, dataset: { role: 'case-article' } });
       c.checked = o.coches.has(a.id);
       c.addEventListener('change', () => {
         if (c.checked) o.coches.add(a.id); else o.coches.delete(a.id);
-        if (!o.retouche) o.texte = texteDesCoches(o); // un texte retouché à la main n'est jamais écrasé : l'avertissement dit comment le refaire
+        // Le texte suit au dessin (`suivreTexte`) ; retouché à la main, il n'est jamais écrasé : l'avertissement dit comment le refaire.
         ui.copieImpossible = false; repeindre();
       });
       // Sous chaque case : la référence du fournisseur et l'avoir demandé ; une donnée manquante reste visible (« – » suivi d'un ⓘ qui dit pourquoi).
+      const parCarnet = r.carnets?.lecture === 'ok' ? avoirDe(r.carnets, a.id) : null; // base pas à jour ou lecture en panne : l'avoir du message d'avant
       const d = detailEcran({ id: a.id, ligne: ligneContact(a.ligne, a.d), hausse: a.hausse, factures: a.factures }, avoirsEcran);
       return h('li', { dataset: { decision: a.id } }, h('label', {}, c, ' ', h('b', {}, a.nom)),
         h('span', { class: 'nf-message-detail', dataset: { role: 'detail-message-article' } },
           ' · Réf. ', d.reference ?? valeurManquante(d.refPourquoi, 'Référence'),
-          ' · Avoir ', d.avoir.texte ?? valeurManquante(d.avoir.pourquoi, 'Avoir'),
-          d.factureManque ? [' · ', valeurManquante(d.factureManque, 'Facture'), ' Facture non retrouvée'] : null));
+          parCarnet ? (parCarnet.valeur !== null && parCarnet.valeur <= 0 ? ` · ${parCarnet.texte}` : [' · Avoir ', parCarnet.texte ?? valeurManquante(parCarnet.raison, 'Avoir')])
+            : [' · Avoir ', d.avoir.texte ?? valeurManquante(d.avoir.pourquoi, 'Avoir')],
+          d.factureManque && !aUnCarnet(r.carnets, a.id) ? [' · ', valeurManquante(d.factureManque, 'Facture'), ' Facture non retrouvée'] : null),
+        c.checked ? reglageDe(a, r) : null);
     }));
+    majCopier();
     const noteContact = ui.copie ? h('p', { class: 'nf-bilan', role: 'status', dataset: { role: 'copie-notee' } }, TEXTES_SIMPLE.contacteNote, ' ',
       ui.copie.appelId ? bouton('bouton-secondaire', 'annuler-copie', TEXTES_SIMPLE.annuler, () => { void annulerCopie(); }, { disabled: ui.envoi.annul }) : null) : null;
     return h('div', { class: 'nf-message', dataset: { role: 'message' } },
-      h('div', { class: 'nf-encart-tete' }, h('p', { class: 'nf-legende-titre' }, TEXTES_SIMPLE.messageTitre), copier),
-      cases, zone,
-      o.retouche ? h('p', { class: 'cs-note', dataset: { role: 'texte-retouche' } }, 'Tu as retouché le texte : il ne suit plus les cases cochées. ',
-        bouton('bouton-secondaire', 'recalculer-texte', 'Refaire le texte', () => { o.texte = texteDesCoches(o); o.retouche = false; repeindre(); })) : null,
+      titreMessage, cases, zone,
+      o.retouche ? h('p', { class: 'cs-note', dataset: { role: 'texte-retouche' } }, 'Tu as retouché le texte : il ne suit plus les cases cochées, ni les dates et les prix de référence. ',
+        bouton('bouton-secondaire', 'recalculer-texte', 'Refaire le texte', () => { o.retouche = false; repeindre(); })) : null,
+      notes.length ? h('div', { class: 'nf-a-verifier', role: 'note', dataset: { role: 'message-a-verifier' } }, notes.map((n) => h('p', { dataset: { decision: n.id } }, '⚠ ', n.texte))) : null,
+      h('div', { dataset: { role: 'copier-message' } }, copier),
       ui.copieImpossible ? h('div', { dataset: { role: 'copie-impossible-bloc' } }, h('p', { class: 'cs-note', role: 'status', dataset: { role: 'copie-impossible' } }, TEXTES_SIMPLE.copieImpossible),
         bouton('bouton-principal', 'copie-faite', TEXTES_SIMPLE.jaiCopie, () => { void noterCopie(o.articles.filter((a) => o.coches.has(a.id)).map((a) => a.id)); }, { disabled: ui.envoi.copie || nbCoches === 0 })) : null,
-      noteContact);
+      noteContact, blocFactures(o));
   }
 
   // ---------------------------------------------------------------- les lignes
-  /** « Perdu / an » d'une hausse à décider : { montant } ou { raison } (le même calcul que « Hausse sur un an », hausse-an.js). */
-  const perduDe = (details) => (id) => { const s = hausseArticle('a_decider', String(id), details); return s.total !== null ? { montant: s.total } : { raison: raisonHausse(s) }; };
-  /** « 1 320 € / an » : la « Hausse sur un an » d'un article en négociation (à droite de sa ligne de titre) ; sans calcul : « – ⓘ » avec la raison. */
-  function perduEnCours(r, articleId, decisionId) {
-    if (!r.hausse || !articleId) return null;
-    const statut = Object.entries(r.hausse.ligne?.statuts ?? {}).find(([, l]) => l.some((a) => String(a.id) === String(articleId)))?.[0];
-    const x = hausseArticle(statut, String(articleId), r.hausse.details);
-    return h('span', { class: 'nf-perdu-an', title: LIBELLE_HAUSSE, dataset: { role: 'hausse-article', article: String(articleId), ...(decisionId ? { decision: String(decisionId) } : {}) } },
-      x.total === null ? valeurManquante(raisonHausse(x), LIBELLE_HAUSSE) : `≈ ${eur0(x.total)}${TEXTES_ECRAN.parAn}`);
+  /** L'enjeu par an d'une hausse à décider : { montant } ou { raison }, lu dans la base (le carnet de l'année de l'article). */
+  const perduDe = (annuels) => (id) => { const e = enjeuADecider(annuels, id); return e.valeur !== null ? { montant: e.valeur } : { raison: e.raison }; };
+  /** « Avoir demandé : 200,00 € » et « Enjeu par an (estimation) : ≈ 660 € ⓘ » d'un article en négociation, lus dans son carnet ; inconnu : « – ⓘ » avec la raison, jamais 0. */
+  function montantsArticle(r, x) {
+    const partie = (role, titre, m) => h('span', { dataset: { role, decision: x.id } }, m.valeur !== null && m.texte === TEXTES_CARNETS_ECRAN.pasDAvoir ? m.texte : [`${titre} : `, m.texte === null ? valeurManquante(m.raison, titre) : h('strong', {}, m.texte)],
+      m.texte !== null && m.aCote ? [' ', iconeInfo(m.aCote, titre)] : null);
+    return h('div', { class: 'nf-carte-montants' }, partie('avoir-article', TEXTES_CARNETS_ECRAN.avoir, avoirDe(r.carnets, x.id)), partie('enjeu-article', TEXTES_CARNETS_ECRAN.enjeu, enjeuDe(r.carnets, x.id)), detailEnCours(r, x));
   }
   /** « +12 % » (rouge dès 5 %, avec un mot pour le lecteur d'écran) ; un prix qui manque : « – ⓘ » avec sa raison. */
   function cellulePourcent(avant, nouveau) {
@@ -332,17 +491,17 @@ export function creerCorpsSimple(ctx) {
     if (!t) return valeurManquante(avant === null || avant === undefined ? TEXTES_SIMPLE.bulleAncienInconnu : TEXTES_SIMPLE.bulleNouveauInconnu, 'Pourcentage de hausse');
     return h('span', { class: `nf-pct${t.fort ? ' nf-pct-fort' : ''}`, title: t.fort ? TEXTES_ECRAN.hausseForte : null, dataset: { role: 'pourcent', fort: t.fort ? '1' : '0' } }, t.texte, t.fort ? h('span', { class: 'sr-only' }, ` (${TEXTES_ECRAN.hausseForte})`) : null);
   }
-  /** Le détail d'un article en cours, dans un ⓘ : dernier prix, moins cher ailleurs, note, origine. */
-  function detailEnCours(x, modele, r) {
+  /** Le détail d'un article en cours, dans un ⓘ : dernier prix, depuis quand, note, facture d'origine (22/12/2026 : ni prix moyen, ni moins cher ailleurs, ni surcoût sur un an). */
+  function detailEnCours(r, x) {
+    const reliee = r.carnets?.parDecision?.get(String(x.id))?.facture_id ?? null; // la facture du carnet ; sans carnet, celle de la négociation
+    const facture = reliee ? { id: reliee, numero: r.carnets.factures.get(String(reliee))?.numero ?? null } : x.d?.facture_origine_id ? { id: x.d.facture_origine_id, numero: x.d.facture_origine_numero } : null;
     const note = x.d ? noteSuiviVisible(x.d) : null;
     return boutonVoirCalcul({ role: 'voir-detail-article', lien: TEXTES_SIMPLE.detail, contenu: [
       h('p', { class: 'cs-bulle-titre' }, x.nom),
       h('p', { class: 'nf-fait' }, 'Dernier prix ', x.r.dernier.prix ?? valeurManquante(TEXTES_SIMPLE.bullePayeInconnu, 'Dernier prix'), x.r.dernier.prix && x.r.dernier.quand ? ` (${x.r.dernier.quand})` : null),
-      h('p', { class: 'nf-fait' }, `${libelleMoyenTexte(modele.mois)} : `, x.r.moyen.prix ?? valeurManquante('Prix moyen inconnu : pas assez d’achats sur la période pour le calculer.', 'Prix moyen')),
-      ...aides.comparaison(x.r, { dejaDit: false }),
       x.r.depuis ? h('p', { class: 'nf-fait' }, x.r.depuis) : null,
       note ? h('p', { class: 'nf-note', dataset: { role: 'note-suivi' } }, `Note : ${note}`) : null,
-      x.d?.facture_origine_id ? h('p', { class: 'nf-fait' }, `Facture n° ${numeroFacture(x.d.facture_origine_numero)}`, ' · ', h('a', { class: 'ct-lien', href: lien(`achatsfactures/examiner/${x.d.facture_origine_id}`), dataset: { role: 'ouvrir-facture' } }, 'Ouvrir la facture')) : null,
+      facture ? h('p', { class: 'nf-fait' }, `Facture n° ${numeroFacture(facture.numero)}`, ' · ', h('a', { class: 'ct-lien', href: lien(`achatsfactures/examiner/${facture.id}`), dataset: { role: 'ouvrir-facture' } }, 'Ouvrir la facture')) : null,
     ] });
   }
   /** Le fil daté d'un article (une ligne par événement, la plus ancienne en haut ; « voir les N plus anciennes » en HTML natif). */
@@ -360,8 +519,8 @@ export function creerCorpsSimple(ctx) {
     }
     return h('div', { class: 'nf-fil', dataset: { role: 'fil', decision: String(decisionId) } }, anciennes, h('ul', { class: 'nf-fil-liste' }, fil.visibles.map(item)));
   }
-  /** Un article en négociation : sa ligne de titre (nom, prix, %, pastille « à relancer », « Hausse sur un an », « détail ») et son fil daté. `ex` : { a (état de l'article), maintenant, majFils }. */
-  function carteArticle(x, modele, r, ex) {
+  /** Un article en négociation : sa ligne de titre (nom, prix, %, pastille « à relancer »), ses deux montants, « détail » et son fil daté. `ex` : { a (état de l'article), maintenant, majFils }. */
+  function carteArticle(x, r, ex) {
     const { a, maintenant, majFils } = ex;
     const journalLu = r.journal?.lu === true && r.journal.tronque !== true;
     const evenements = evenementsDeDecision(r.journal?.evenements, x.id);
@@ -375,14 +534,14 @@ export function creerCorpsSimple(ctx) {
     const carte = h('li', { class: 'nf-ligne-article nf-carte', dataset: { role: 'ligne-en-cours', decision: x.id, article: x.articleId ?? '', relancer: x.aRelancer === true ? '1' : '' } },
       h('div', { class: 'nf-carte-titre' },
         h('div', { class: 'nf-carte-gauche' }, h('b', { class: 'nf-nom' }, x.nom), ' ', flechePrix({ ancien: x.ancien, nouveau: x.nouveau, unite: x.unite }), ' ', cellulePourcent(x.ancien, x.nouveau),
-          relance ? [' ', relance] : null, inconnu ? [' ', inconnu] : null),
-        h('div', { class: 'nf-carte-droite' }, perduEnCours(r, x.articleId, x.id), ' ', detailEnCours(x, modele, r))),
+          relance ? [' ', relance] : null, inconnu ? [' ', inconnu] : null)),
+      montantsArticle(r, x),
       fil);
     return carte;
   }
-  /** Une ligne du tableau « À décider » : article, prix avant → après, %, Perdu / an, « Négocier » et « Accepter ». */
+  /** Une ligne du tableau « À décider » : article, prix avant → après, %, enjeu par an, « Négocier » et « Accepter ». */
   function ligneNouvelle(x) {
-    const grise = !gestes || !x.etat || ui.envoi.hausse.has(x.articleId) || ui.envoi.lot;
+    const grise = !gestes || !x.etat || ui.envoi.hausse.has(x.articleId);
     const raison = !x.etat ? TEXTES_SIMPLE.pasDisponible : null;
     const avant = x.obtenu !== null ? x.obtenu : x.ancien;
     return h('tr', { class: 'nf-ligne-tableau', dataset: { role: 'ligne-nouvelle-hausse', article: x.articleId } },
@@ -391,7 +550,7 @@ export function creerCorpsSimple(ctx) {
         : flechePrix({ ancien: x.ancien, nouveau: x.nouveau, unite: x.unite })),
       h('td', { class: 'nf-col-pct' }, cellulePourcent(avant, x.nouveau)),
       h('td', { class: 'nf-col-perdu', dataset: { role: 'hausse-article', article: x.articleId } },
-        x.perdu?.montant !== undefined && x.perdu.montant !== null ? h('strong', {}, eur0(x.perdu.montant)) : valeurManquante(x.perdu?.raison || TEXTES_SIMPLE.bulleNouveauInconnu, 'Perdu par an')),
+        x.perdu?.montant !== undefined && x.perdu.montant !== null ? h('strong', {}, texteEnjeu(x.perdu.montant)) : valeurManquante(x.perdu?.raison || TEXTES_SIMPLE.bulleNouveauInconnu, TEXTES_CARNETS_ECRAN.enjeu)),
       h('td', { class: 'nf-col-actions' },
         bouton('bouton-principal', 'negocier-hausse', TEXTES_SIMPLE.negocier, () => { void decider(x, 'a_negocier'); }, { disabled: grise, title: raison }),
         ' ', bouton('bouton-secondaire', 'accepter-hausse', TEXTES_SIMPLE.accepter, () => { void decider(x, 'acceptee'); }, { disabled: grise, title: raison })));
@@ -399,40 +558,6 @@ export function creerCorpsSimple(ctx) {
   const tableauHausses = (lignes, role) => h('table', { class: 'nf-tableau', dataset: { role } },
     h('thead', {}, h('tr', {}, h('th', {}, TEXTES_ECRAN.colArticle), h('th', {}, TEXTES_ECRAN.colPrix), h('th', {}, TEXTES_ECRAN.colPct), h('th', { class: 'nf-col-perdu' }, TEXTES_ECRAN.colPerdu), h('th', {}, h('span', { class: 'sr-only' }, 'Gestes')))),
     h('tbody', {}, lignes.map(ligneNouvelle)));
-
-  // ---------------------------------------------------------------- « Accepter les N » : un seul appel de la porte (tout ou rien), au plus 25 à la fois
-  async function accepterLot(petites, noms) {
-    if (ui.envoi.lot || ui.confirmationLot) return;
-    const { lot, reste, total } = lotPetites(petites);
-    if (!lot.length) return;
-    const c = confirmationAccepter(lot.length, total, reste);
-    ui.confirmationLot = true;
-    const ok = await confirmer(c.titre, c.texte, { libelleOk: c.ok });
-    ui.confirmationLot = false;
-    if (!ok || !vivant()) return;
-    ui.resume = null;
-    ui.envoi.lot = true;
-    repeindre(); // boutons grisés dès le clic : un double clic n'envoie qu'UN appel
-    try {
-      await gestes.accepterHausses(corpsAccepterHausses(lot));
-      ui.envoi.lot = false;
-      await apres(TEXTES_ECRAN.acceptees(lot.length), { recompter: true });
-    } catch (e) {
-      ui.envoi.lot = false;
-      if (e?.code === 'pas_installe') ui.lotAbsent = true;
-      toast(e?.code === 'pas_installe' ? TEXTES_ECRAN.porteAbsente : phraseRefusAccepter(e, noms), { type: 'erreur' });
-      if (vivant()) repeindre(); // rien n'est accepté : les lignes restent, les boutons redeviennent actifs
-    }
-  }
-  function blocPetites(partage, noms) {
-    const { lot, reste, total } = lotPetites(partage.listePetites);
-    const bouton1 = bouton('bouton-secondaire', 'accepter-les-n', libelleAccepter(lot.length, reste), () => { void accepterLot(partage.listePetites, noms); },
-      { disabled: !gestes || ui.envoi.lot || !lot.length || ui.lotAbsent, title: ui.lotAbsent ? TEXTES_ECRAN.porteAbsente : null });
-    const suite = h('details', { class: 'nf-petites-suite', open: ui.petitesOuvertes, dataset: { role: 'petites-suite' } },
-      h('summary', { dataset: { role: 'petites-titre' } }, h('b', {}, titrePetites(partage.petites, partage.totalPetites).split(',')[0]), `,${titrePetites(partage.petites, partage.totalPetites).split(',').slice(1).join(',')}`), tableauHausses(partage.listePetites, 'petites-tableau'));
-    suite.addEventListener('toggle', () => { ui.petitesOuvertes = suite.open; });
-    return h('div', { class: 'nf-petites', dataset: { role: 'petites-hausses' } }, suite, h('div', { class: 'nf-petites-bouton' }, bouton1, ui.lotAbsent ? [' ', iconeInfo(TEXTES_ECRAN.porteAbsente, 'Accepter les petites hausses')] : null));
-  }
 
   // ---------------------------------------------------------------- la note d'appel, le score
   function blocNote(r, enCours, appelDisponible, nomFournisseur, { majFils, details }) {
@@ -503,24 +628,22 @@ export function creerCorpsSimple(ctx) {
       r.journal.tronque ? h('p', { class: 'cs-note', dataset: { role: 'historique-tronque' } }, 'Seuls les événements les plus récents sont affichés.') : null]);
   }
 
-  // ---------------------------------------------------------------- le haut de l'écran : deux chiffres, quatre étapes, « À faire maintenant »
-  function caseChiffre({ cle, titre, x, ligne, quoi, role, lu }) {
-    const gros = !lu ? valeurManquante(TEXTES_ECRAN.statutsNonLus, titre)
-      : x.total === null ? valeurManquante(raisonChiffre(x), titre)
-        : [h('strong', {}, eur0(x.total)), h('span', { class: 'nf-chiffre-an' }, TEXTES_ECRAN.parAn), x.sansCalcul ? h('span', { class: 'nf-sous' }, ` · ${x.sansCalcul} sans calcul`) : null];
+  // ---------------------------------------------------------------- le haut de l'écran : deux cases de deux montants, trois étapes, « À faire maintenant »
+  /** Une case : un montant depuis la date de référence (ou le 1er janvier) et l'enjeu par an. `t` : { montant, enjeu } (`totauxEnCours`, `totauxADecider`) ; `manque` : la raison quand rien n'a pu être compté. */
+  function caseChiffre({ cle, titre, t, ligne, phrase, role, manque = null }) {
+    const valeurDe = (m, nom) => (manque || m.texte === null ? valeurManquante(manque ?? m.raison, nom) : [h('strong', {}, m.texte), m.sans ? h('span', { class: 'nf-sans-calcul' }, ` · ${m.sans} sans calcul`) : null]);
     return h('div', { class: `nf-chiffre-case nf-chiffre-case-${cle}`, dataset: { role } },
-      h('p', { class: 'nf-chiffre-titre' }, titre), h('p', { class: 'nf-chiffre-gros' }, gros),
-      h('p', { class: 'nf-chiffre-ligne nf-sous' }, ligne ?? '', lu ? [' ', iconeInfo(bulleChiffre(x, quoi), titre)] : null));
+      h('p', { class: 'nf-chiffre-titre' }, titre), h('p', { class: 'nf-chiffre-gros' }, valeurDe(t.montant, titre)),
+      h('p', { class: 'nf-chiffre-enjeu', dataset: { role: 'chiffre-enjeu' } }, h('span', { class: 'nf-chiffre-titre' }, `${TEXTES_CARNETS_ECRAN.enjeu} : `), valeurDe(t.enjeu, TEXTES_CARNETS_ECRAN.enjeu)),
+      h('p', { class: 'nf-chiffre-ligne nf-sous' }, ligne ?? '', manque ? null : [' ', iconeInfo(bulleTotal(phrase, t.montant), titre)]));
   }
-  function barreEtapes(etapes, modele) {
+  function barreEtapes(etapes) {
     return h('ol', { class: 'nf-etapes', dataset: { role: 'etapes' } }, etapes.map((e) => {
       const ligne = e.ligne !== null && e.ligne !== undefined ? e.ligne : valeurManquante(e.manque, e.titre);
-      const bulleGagne = e.numero === 4 && e.ligne !== null && e.ligne !== undefined
-        ? iconeInfo(`Ce que les négociations terminées chez ce fournisseur font gagner sur un an, au dernier prix.${modele.economies.moyen ? ` ${libelleMoyenTexte(modele.mois)} : ${modele.economies.moyen}.` : ''}`.replace('Ce que', 'Ce que'), 'Gagné') : null;
       return h('li', { class: `nf-etape nf-etape-${e.etat}`, dataset: { role: 'etape', numero: String(e.numero), etat: e.etat } },
         h('span', { class: 'nf-etape-rond', 'aria-hidden': 'true' }, String(e.numero)),
         h('span', { class: 'nf-etape-titre' }, e.titre, e.mot ? h('span', { class: 'sr-only' }, ` (${e.mot})`) : null),
-        h('span', { class: 'nf-etape-ligne nf-sous' }, ligne, bulleGagne ? [' ', bulleGagne] : null));
+        h('span', { class: 'nf-etape-ligne nf-sous' }, ligne));
     }));
   }
   function bandeauAction(action) {
@@ -540,7 +663,14 @@ export function creerCorpsSimple(ctx) {
 
   // ---------------------------------------------------------------- le tout
   let racine = null; // le cadre dessiné en dernier (pour « Commencer ↓ » et « Noter sa réponse ↓ »)
-  function rendre(r, { modele, lignes, terminees }) {
+  /** Les cases « Date » et « Prix de référence » passent d'un dessin au suivant : pendant ce temps, leur sortie du focus n'est pas un geste de la personne. */
+  function rendre(r, suite) {
+    const cases = [...reglages.values()].map((x) => x.champs);
+    cases.forEach((c) => c.suspendre(true));
+    try { return composer(r, suite); } finally { cases.forEach((c) => c.suspendre(false)); }
+  }
+  function composer(r, { modele, lignes, terminees }) {
+    rendu = { r, modele };
     const nom = r.nom || '';
     const maintenant = new Date();
     const appelDisponible = r.journal?.appelDisponible === true;
@@ -548,14 +678,13 @@ export function creerCorpsSimple(ctx) {
     const statuts = r.hausse ? (r.hausse.ligne?.statuts ?? {}) : null; // un fournisseur sans aucun article n'a pas de ligne : « rien », pas « non lu »
     const enCours = lignesEnCours({ modele, lignes, discussions: r.discussions, details, evenementsDe: (id) => evenementsDeDecision(r.journal?.evenements, id), maintenant });
     const noms = nomsDesArticles(r.lignes, r.articlesADecider);
-    const nouvelles = lignesNouvellesHausses({ statuts, hausseEtat: r.haussesEtat, lignes: r.lignes, noms, articles: r.articlesADecider, perduDe: perduDe(details) });
-    const partage = r.hausse ? partagerADecider(nouvelles) : null;
+    const nouvelles = lignesNouvellesHausses({ statuts, hausseEtat: r.haussesEtat, lignes: r.lignes, noms, articles: r.articlesADecider, perduDe: perduDe(r.annuels) });
+    const resumeDecider = r.hausse ? resumerADecider(nouvelles) : null;
     const contactesParStatut = r.hausse ? new Set((statuts?.en_negociation ?? []).map((a) => String(a.id))) : null;
     const etats = enCours.map((x) => etatArticle(x, { evenements: evenementsDeDecision(r.journal?.evenements, x.id), contactesParStatut, maintenant }));
     const chiffres = deuxChiffres({ statuts, details });
-    const action = actionDuMoment({ articles: etats, decider: partage });
-    const gagne = { lu: Array.isArray(r.lignes), valeur: modele.nbNegociees === 0 ? 0 : modele.economies.brutDernier, vide: modele.nbNegociees === 0 };
-    const etapes = etapesNegociation({ articles: etats, decider: partage, gagne, action });
+    const action = actionDuMoment({ articles: etats, decider: resumeDecider });
+    const etapes = etapesNegociation({ articles: etats, decider: resumeDecider, action });
     const aDecider = statuts?.a_decider?.length ?? 0;
     // Rien en cours, et on le SAIT (les statuts ont été lus) : ni hausse à décider ni négociation.
     const rien = Boolean(r.hausse) && !aDecider && modele.nbANegocier === 0;
@@ -567,29 +696,31 @@ export function creerCorpsSimple(ctx) {
         h('p', {}, TEXTES_SIMPLE.enregistre, ' ', ui.resume.phrases.join(' ')),
         ui.resume.plusRien ? h('p', { dataset: { role: 'plus-rien' } }, ui.resume.texteRien) : null));
     }
-    // 1. les deux chiffres ; 2. les quatre étapes ; 3. « À faire maintenant »
+    // 1. les deux cases ; 2. les trois étapes ; 3. « À faire maintenant »
     enfants.push(h('div', { class: 'nf-chiffres', dataset: { role: 'deux-chiffres' } },
-      caseChiffre({ cle: 'cours', titre: TEXTES_ECRAN.chiffreCours, x: chiffres.enCours, ligne: ligneChiffreCours(etats), quoi: TEXTES_ECRAN.quoiCours, role: 'chiffre-en-cours', lu: chiffres.lu }),
-      caseChiffre({ cle: 'autres', titre: TEXTES_ECRAN.chiffreAutres, x: chiffres.aDecider, ligne: chiffres.lu ? ligneChiffreAutres(chiffres.aDecider.nb) : null, quoi: TEXTES_ECRAN.quoiAutres, role: 'chiffre-a-decider', lu: chiffres.lu })));
+      caseChiffre({ cle: 'cours', titre: TEXTES_CARNETS_ECRAN.titreCours, t: totauxEnCours(r.carnets, enCours.map((x) => x.id)), ligne: ligneChiffreCours(etats), phrase: TEXTES_CARNETS_ECRAN.bulleAvoir, role: 'chiffre-en-cours' }),
+      caseChiffre({ cle: 'autres', titre: TEXTES_CARNETS_ECRAN.titreADecider(r.annuels?.depuis), t: totauxADecider(r.annuels, nouvelles.map((x) => x.articleId)), ligne: r.hausse ? ligneChiffreAutres(aDecider) : null, phrase: TEXTES_CARNETS_ECRAN.bulleCout,
+        role: 'chiffre-a-decider', manque: r.hausse ? null : TEXTES_ECRAN.statutsNonLus })));
+    if (r.carnets?.lecture === 'panne' || r.annuels?.lecture === 'panne') enfants.push(h('p', { class: 'cs-erreur', role: 'alert', dataset: { role: 'carnets-panne' } }, MOTS_COUT_HAUSSES.lecture_impossible, ' ',
+      bouton('bouton-secondaire', 'reessayer-carnets', TEXTES_FACTURES_CITEES.reessayer, async () => { if (!(await recharger({ silencieux: true })) && vivant()) toast(MOTS_COUT_HAUSSES.lecture_impossible, { type: 'erreur' }); })));
     if (rien && !ui.resume?.plusRien) enfants.push(h('p', { class: 'nf-vide', dataset: { role: 'negociation-vide' } }, TEXTES_SIMPLE.vide));
-    enfants.push(barreEtapes(etapes, modele), bandeauAction(action));
+    enfants.push(barreEtapes(etapes), bandeauAction(action));
     // 4. « En négociation (N) » : le bouton « Contacter le fournisseur » est TOUJOURS là (même sans article : on peut appeler pour autre chose). Il ouvre contacts, « Pour toi seulement » et le message.
     const jauneContact = action.cle === 'contacter' || action.cle === 'relancer';
     const panneau = ui.ouvert ? h('div', { class: 'nf-encart', dataset: { role: 'encart-contact' } }, [blocContacts(r), ...(rien ? [] : [blocPourToi(r, modele, enCours), blocMessage(r, articlesDuMessage(enCours), nom)])]) : null;
-    const cartes = enCours.map((x, i) => carteArticle(x, modele, r, { a: etats[i], maintenant, majFils }));
+    const cartes = enCours.map((x, i) => carteArticle(x, r, { a: etats[i], maintenant, majFils }));
     enfants.push(h('div', { class: 'nf-section nf-en-negociation', dataset: { role: 'en-cours' } },
       h('div', { class: 'nf-section-tete' }, h('p', { class: 'nf-section-titre', dataset: { role: 'titre-en-negociation' } }, `${TEXTES_ECRAN.titreEnCours} (${enCours.length})`),
         bouton(jauneContact ? 'bouton-principal' : 'bouton-secondaire', 'contacter-groupe', TEXTES_SIMPLE.contacter, () => { ui.ouvert = !ui.ouvert; repeindre(); }, { 'aria-expanded': String(ui.ouvert) })),
+      ...montantsChanges(r.carnets, enCours.map((x) => x.id)).map((t) => h('p', { class: 'nf-avertissement', role: 'note', dataset: { role: 'montant-change' } }, '⚠ ', t)),
       panneau,
       enCours.length ? h('ul', { class: 'nf-lignes-articles' }, cartes) : h('p', { class: 'nf-vide', dataset: { role: 'en-cours-vide' } }, TEXTES_ECRAN.aucunArticleCadre),
       enCours.length ? blocNote(r, enCours, appelDisponible, nom, { majFils, details }) : null));
-    // 5. « À décider (N) · triées par euros perdus sur un an » : un tableau, les petites hausses repliées avec « Accepter les N »
+    // 5. « À décider (N) · triées par enjeu par an » : un seul tableau, les plus grosses en haut
     if (nouvelles.length) {
-      const nomsArticles = new Map(nouvelles.map((n) => [String(n.articleId).toLowerCase(), n.nom]));
       enfants.push(h('div', { class: 'nf-section nf-a-decider', dataset: { role: 'nouvelles-hausses' } },
         h('p', { class: 'nf-section-titre', dataset: { role: 'titre-a-decider' } }, `${TEXTES_ECRAN.titreADecider} (${nouvelles.length}) · ${TEXTES_ECRAN.triADecider}`),
-        partage.principal.length ? h('div', { dataset: { role: 'a-decider-tableau' } }, tableauHausses(partage.principal, 'tableau-a-decider')) : null,
-        partage.petites ? blocPetites(partage, nomsArticles) : null));
+        h('div', { dataset: { role: 'a-decider-tableau' } }, tableauHausses(resumeDecider.lignes, 'tableau-a-decider'))));
     } else if (!r.hausse && !rien) {
       enfants.push(h('p', { class: 'nf-a-decider', dataset: { role: 'a-decider' } }, 'Hausses à décider : ', valeurManquante(TEXTES_ECRAN.statutsNonLus, 'Hausses à décider')));
     } else {
@@ -599,7 +730,6 @@ export function creerCorpsSimple(ctx) {
     const aRelancer = enCours.filter((e) => e.aRelancer === true).length;
     const resume = rien ? (terminees.length ? `aucune en cours · ${terminees.length} terminée${terminees.length > 1 ? 's' : ''}` : 'aucune négociation')
       : [enCours.length ? `${enCours.length} en cours` : null, aRelancer ? `${aRelancer} à relancer` : null, aDecider ? `${aDecider} à décider` : null].filter(Boolean).join(' · ') || 'aucune en cours';
-    rendu = { r, modele };
     racine = h('div', { class: 'nf-ecran', dataset: { role: 'ecran-negociation' } }, enfants);
     return { enfants: [racine], resume, rien, carte: { nbEnCours: enCours.length, chiffres } }; // `carte` : ce que résume la carte « Négociations » de la fiche fournisseur (20/12/2026)
   }

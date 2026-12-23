@@ -174,10 +174,17 @@ describe('rouge ou orange : statut et écart de dates de l’autre facture', () 
     const juste = { ...A, date_facture: '2026-01-02' }; // 87 jours
     expect(controleDoublonContenu(B, [juste], ctx([juste], { a: LIGNES_A }), LIGNES_B).etat).toBe('anomalie');
   });
-  test('H2 l’autre facture est REJETÉE : jamais de rouge, orange avec « rejetée » (Contrôles 1)', () => {
+  test('1 (H2) DBL1 : l’autre facture est REJETÉE : elle ne compte plus, le contrôle est vert et ne désigne personne', () => {
     const refusee = { ...A, statut: 'refusee' };
     const c = controleDoublonContenu(B, [refusee], ctx([refusee], { a: LIGNES_A }), LIGNES_B);
-    expect(c.etat).toBe('alerte'); expect(c.phrase).toContain(', rejetée');
+    expect(c.etat).toBe('ok'); expect(c.phrase).toBe('Aucune autre facture de ce fournisseur ne lui ressemble');
+    expect(c.autreFactureId).toBeUndefined();
+  });
+  test('1 DBL1 : une voisine rejetée n’est plus candidate (ses lignes ne sont plus lues) ; lignes non lues : plus de gris « comparer à la main »', () => {
+    const refusee = { ...A, statut: 'refusee' };
+    expect(candidatsContenu(B, [refusee, { ...A, id: 'c' }]).map((x) => x.id)).toEqual(['c']);
+    expect(candidatsContenu(B, [refusee])).toEqual([]);
+    expect(controleDoublonContenu(B, [refusee], { voisines: [refusee], lignesVoisines: null }, LIGNES_B).etat).toBe('ok');
   });
   test('H3 une date manquante : orange (le rouge demande de savoir que c’est proche)', () => {
     const sansDate = { ...A, date_facture: null };
@@ -249,6 +256,15 @@ describe('la liste : même calcul que la fiche, lignes lues seulement pour les f
     const lignes = new Map([['a', LIGNES_A], ['b', LIGNES_B]]);
     const p = calculerPastilles(toutes, nb(), true, true, IDENT, null, lignes);
     expect(signe(p.a)).toMatchObject({ rouge: true, autre: 'b' }); expect(signe(p.b)).toMatchObject({ rouge: true, autre: 'a' });
+  });
+  test('1 DBL1 : dans la liste, la fiche gardée d’une copie rejetée n’a plus ce point, et aucune ligne n’est lue pour elle', () => {
+    const rejetee = vue(A, { statut: 'refusee' });
+    const lignes = new Map([['a', LIGNES_A], ['b', LIGNES_B]]);
+    const avec = calculerPastilles([A, B], nb(), true, true, IDENT, null, lignes).b;
+    const sans = calculerPastilles([rejetee, B], nb(), true, true, IDENT, null, lignes).b;
+    expect(signe(avec)).toBeTruthy(); expect(signe(sans)).toBeUndefined();
+    expect(avec.points.length - sans.points.length).toBe(1);
+    expect([...idsAComparerContenu([rejetee, B])]).toEqual([]);
   });
   test('F2 la liste donne le même résultat que la fiche', () => {
     const a = vue(A, { statut: 'a_valider' });

@@ -806,8 +806,18 @@ function voisinDeLaDate(rs, i, d, toutes, cadre) {
   if ([rs[i - 1], rs[i - 2]].some((x) => x && x.page === r.page && RE_TETE_DE_TABLEAU.test(x.n))) return 'aucun';
   return dessus.some((c) => /\bdate\b/.test(c)) ? 'bon' : 'aucun';
 }
-/** { cadre } ou { raison } pour la date de la facture (`iso` : AAAA-MM-JJ, la valeur lue). `exclue(i)` : une rangée de ligne ou de bon. */
-function cadreDeLaDate(rs, iso, { debut, fin }, exclue) {
+const ecart = (valeurs) => Math.max(...valeurs) - Math.min(...valeurs);
+/**
+ * Le titre « Facture <numéro> du <date> » répété sur chaque page, mais plus haut ou plus bas sur les pages suivantes que sur la première (AG-A, 22/12/2026). `bons` : [{ cadre, i }], dans l'ordre des pages.
+ * Toutes ces preuves, sinon non : une seule date par page, au même endroit de gauche à droite (à 1 % près), le numéro ENTIER de cette facture (6 caractères au moins) sur chaque rangée, et les pages
+ * suivantes à la même hauteur entre elles (à 1 % près).
+ */
+function titreRepeteAilleurs(rs, bons, voulu) {
+  return voulu.length >= 6 && new Set(bons.map((b) => b.cadre.page)).size === bons.length && bons.every((b) => Math.abs(b.cadre.x - bons[0].cadre.x) <= 0.01)
+    && bons.every((b) => occurrencesDuNumero(rs[b.i], voulu).length > 0) && ecart(bons.slice(1).map((b) => b.cadre.y)) <= 0.01;
+}
+/** { cadre } ou { raison } pour la date de la facture (`iso` : AAAA-MM-JJ, la valeur lue ; `numero` : celui de la facture). `exclue(i)` : une rangée de ligne ou de bon. */
+function cadreDeLaDate(rs, iso, { debut, fin }, exclue, numero = null) {
   const v = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso ?? ''));
   if (!v) return { raison: 'valeur_absente' };
   const bons = [];
@@ -820,13 +830,14 @@ function cadreDeLaDate(rs, iso, { debut, fin }, exclue) {
       const cadre = cadreDeMots(rs[i], d.mots);
       if (!cadre) continue;
       const mot = voisinDeLaDate(rs, i, d, toutes, cadre);
-      if (mot === 'bon') bons.push(cadre); else if (mot === 'autre') refusees += 1;
+      if (mot === 'bon') bons.push({ cadre, i }); else if (mot === 'autre') refusees += 1;
     }
   }
   if (!bons.length) return { raison: refusees ? 'voisin_a_verifier' : 'non_trouve' };
   // L'en-tête répété en haut de chaque page (une fois par page, à la même place à 1 % près) n'est pas une ambiguïté : la première page.
-  const memeEnTete = new Set(bons.map((c) => c.page)).size === bons.length && bons.every((c) => Math.abs(c.y - bons[0].y) <= 0.01 && Math.abs(c.x - bons[0].x) <= 0.01);
-  return memeEnTete ? { cadre: bons[0] } : { raison: 'ambigu' };
+  const [{ cadre: premier }] = bons;
+  const memeEnTete = new Set(bons.map((b) => b.cadre.page)).size === bons.length && bons.every(({ cadre: c }) => Math.abs(c.y - premier.y) <= 0.01 && Math.abs(c.x - premier.x) <= 0.01);
+  return memeEnTete || titreRepeteAilleurs(rs, bons, compact(String(numero ?? ''))) ? { cadre: premier } : { raison: 'ambigu' };
 }
 // Un montant avec ses DEUX décimales (« 1 050,00 », « 1.050,00 », « 1050.00 », « 40,32- ») ; jamais un taux (« 20,00 % ») ni un morceau d'un nombre plus long.
 const RE_MONTANT = /(?<![\d.,])([-\u2212\u2013]\s?)?(\d{1,3}(?:[\s.]\d{3})+,\d{2}|\d{1,3}(?:,\d{3})+\.\d{2}|\d+[.,]\d{2})(?!\d|[.,]\d|\s*%)(-(?!\d))?/g;
@@ -845,8 +856,39 @@ function intituleDe(avant) {
   }
   return mieux && !mieux.sous ? mieux.nature : null;
 }
-/** { cadre } ou { raison } pour UN total (`nature`, `valeur` lue ; signe ignoré : un avoir). La rangée la plus basse de la zone, si tous les montants trouvés sont écrits avec le même signe. */
-function cadreDuTotal(rs, nature, valeur, { debut, fin }, exclue) {
+/** Deux morceaux qui se touchent presque : moins de deux chiffres (de celui de droite) entre la fin de l'un et le début de l'autre. Sans largeur sûre, ou sur une page tournée : non. */
+function seTouchent(a, b) {
+  const w = Number(a?.w), l = Number(b?.w), t = String(b?.t ?? '');
+  if (!(w > 0) || !(l > 0) || !t || !Number.isFinite(a.x) || !Number.isFinite(b.x) || [a, b].some((m) => m.dir && m.dir !== 'gd')) return false;
+  const chiffre = (l * largeurCaractere('0')) / [...t].reduce((s, ch) => s + largeurCaractere(ch), 0);
+  const vide = b.x - (a.x + w);
+  return vide > -chiffre && vide < 2 * chiffre;
+}
+/**
+ * Un montant dont les milliers sont des morceaux à part (AG-A, 22/12/2026) : « 1 | 250,00 », « -4 | 500,00 », « 1 | 234 | 567,00 ». `k` : le morceau qui COMMENCE par « ddd,dd ». Rend { k: le premier
+ * morceau du montant, entier: les chiffres des milliers, negatif } ou null : morceaux trop loin, avec une lettre, de plus de trois chiffres, ou dernier bout d'un nombre plus long.
+ */
+function milliersAPart(morceaux, k) {
+  const texteDe = (i) => String(morceaux[i]?.t ?? '').trim();
+  const touche = (i) => i > 0 && seTouchent(morceaux[i - 1], morceaux[i]);
+  let entier = '';
+  for (let i = k; touche(i) && k - i < 2; i -= 1) {
+    const m = /^([-\u2212\u2013]\s?)?(\d{1,3})$/.exec(texteDe(i - 1));
+    if (!m) return null;
+    entier = m[2] + entier;
+    const suite = !m[1] && touche(i - 1) && /[\d.,]$/.test(texteDe(i - 2));   // un autre bout de nombre, collé à gauche
+    if (!suite) return /^0/.test(entier) ? null : { k: i - 1, entier, negatif: Boolean(m[1]) };
+    if (m[2].length !== 3) return null;
+  }
+  return null;
+}
+/** { cadre } ou { raison } pour UN total (`nature`, `valeur` lue ; signe ignoré : un avoir). La rangée la plus basse de la zone, si tous les montants trouvés sont écrits avec le même signe.
+ * Le montant écrit en un seul morceau d'abord ; s'il n'est nulle part, et seulement alors, celui dont les milliers sont écrits à part (`milliersAPart`) : ce qui était trouvé ne change jamais. */
+function cadreDuTotal(rs, nature, valeur, zone, exclue) {
+  const r = chercherLeTotal(rs, nature, valeur, zone, exclue, false);
+  return r.raison === 'non_trouve' ? chercherLeTotal(rs, nature, valeur, zone, exclue, true) : r;
+}
+function chercherLeTotal(rs, nature, valeur, { debut, fin }, exclue, enMorceaux) {
   const v = nombreOuNull(valeur);
   if (v === null || v === 0) return { raison: 'valeur_absente' };
   const trouves = [];
@@ -858,6 +900,14 @@ function cadreDuTotal(rs, nature, valeur, { debut, fin }, exclue) {
       const t = String(x.t ?? '');
       for (const m of t.matchAll(RE_MONTANT)) {
         const decimale = m[2].at(-3);
+        if (enMorceaux) {
+          const p = m.index === 0 && /^\d{3},\d{2}$/.test(m[2]) && !m[1] ? milliersAPart(rs[i].morceaux, k) : null;
+          if (!p || Number(p.entier + m[2].replace(',', '')) !== Math.abs(centimes(v)) || intituleDe(rs[i].morceaux.slice(0, p.k).map((y) => y.t).join(' ')) !== nature) continue;
+          const mots = rs[i].morceaux.slice(p.k, k).map((y, j) => ({ k: p.k + j, debut: 0, fin: String(y.t).length, longueur: String(y.t).length }));
+          const cadre = cadreDeMots(rs[i], [...mots, { k, debut: 0, fin: m[0].length, longueur: t.length }]);
+          if (cadre) ici.push({ cadre, negatif: p.negatif || Boolean(m[3]) });
+          continue;
+        }
         const n = Number(m[2].slice(0, -3).replace(/[^\d]/g, '') + m[2].slice(-2));
         if (!/[.,]/.test(decimale) || n !== Math.abs(centimes(v)) || intituleDe(`${gauche} ${t.slice(0, m.index)}`) !== nature) continue;
         const cadre = cadreDeMots(rs[i], [{ k, debut: m.index, fin: m.index + m[0].length, longueur: t.length }]);
@@ -908,7 +958,7 @@ export function cadresDeLEntete(rs, { extraction, numero, autres = [], lignes = 
   const exclue = (i) => prises(i) || Boolean(enteteDeBon(rs[i].texte)) || rangeeDUneLigne(rs[i], lignes);
   const absente = (v) => v === null || v === undefined || v === '';
   const chercher = {
-    date: [extraction?.date_facture, (v) => cadreDeLaDate(rs, v, { debut: zone.haut, fin: zone.fin }, exclue)],
+    date: [extraction?.date_facture, (v) => cadreDeLaDate(rs, v, { debut: zone.haut, fin: zone.fin }, exclue, numero)],
     total_ht: [extraction?.montant_ht, (v) => cadreDuTotal(rs, 'total_ht', v, zone, exclue)],
     total_tva: [extraction?.montant_tva, (v) => cadreDuTotal(rs, 'total_tva', v, zone, exclue)],
     total_ttc: [extraction?.montant_ttc, (v) => cadreDuTotal(rs, 'total_ttc', v, zone, exclue)],
@@ -954,7 +1004,10 @@ function appariementParOrdre(choix) {
 const regleDeBons = (extraction, regles = REGLES_FOURNISSEURS) => {
   const r = regles.find((x) => typeof x.rangeeDeBon === 'function' && x.id === extraction?.regle_fournisseur);
   // Les bons doivent avoir été lus PAR LE CODE (même format que la règle), jamais par l'IA : lecture par code du texte, ou lecture du fichier électronique (XML) par la règle d'un fournisseur de factures électroniques.
-  const parCode = extraction?.lecture === 'code' || (extraction?.lecture === 'xml' && typeof r?.lireBonsFacturX === 'function');
+  // Une facture lue par l'IA puis RELUE par le code garde `lecture: 'ia'` (la base interdit d'y toucher) : c'est la trace de la relecture qui dit que les bons rangés viennent du code, soit parce que toutes
+  // les lignes et leurs bons ont été remplacés (`lignes_remplacees`), soit parce qu'elle l'écrit (`bons_par_code`, voir relecture-facture.js).
+  const relus = Boolean(extraction?.relecture?.lignes_remplacees) || extraction?.relecture?.bons_par_code === true;
+  const parCode = relus || extraction?.lecture === 'code' || (extraction?.lecture === 'xml' && typeof r?.lireBonsFacturX === 'function');
   return r && parCode && reconnaitFournisseur(r, extraction?.fournisseur) ? r : null;
 };
 

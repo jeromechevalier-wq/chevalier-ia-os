@@ -59,16 +59,17 @@ export function phraseReconnu(c, moi) {
 
 /**
  * Ce que la ligne « IBAN » ajoute : { phrase, detail } (null = rien : la ligne reste celle d'avant).
- * `etat` : { lisible, moi, enCours, erreur } ; `gestes` : { reconnaitre, retirer }.
+ * `etat` : { lisible, moi, enCours, erreur } ; `gestes` : { reconnaitre, retirer, acote } ; `acote` (Acquitter 2, dessin page 10) : les boutons du point, posés à côté de « Je reconnais ce nouvel IBAN » (`acote: true` dans la réponse).
  */
-export function dessinIban(c, { lisible = false, moi = '', enCours = false, erreur = '' } = {}, { reconnaitre = null, retirer = null } = {}) {
+export function dessinIban(c, { lisible = false, moi = '', enCours = false, erreur = '' } = {}, { reconnaitre = null, retirer = null, acote = null } = {}) {
   if (!c || c.id !== 'iban' || !lisible) return { phrase: null, detail: null };
   const message = erreur ? h('p', { class: 'erreur controle-iban-erreur', role: 'alert', dataset: { role: 'iban-erreur' } }, erreur) : null;
   // Avant le clic : l'avertissement orange, le détail et UN bouton.
   if (c.etat === 'alerte' && c.reconnaissable === true) {
-    return { phrase: null, detail: h('div', { class: 'controle-iban-detail', dataset: { role: 'iban-geste' } }, ...lignesDetail(c),
-      h('button', { type: 'button', class: 'bouton bouton-secondaire', disabled: enCours, 'aria-busy': enCours ? 'true' : 'false', dataset: { action: 'reconnaitre-iban' }, onclick: () => reconnaitre?.() },
-        LIBELLE_RECONNAITRE), message) };
+    const cote = (bouton) => (acote ? h('div', { class: 'controle-iban-boutons' }, bouton, acote) : bouton);
+    return { phrase: null, ...(acote ? { acote: true } : {}), detail: h('div', { class: 'controle-iban-detail', dataset: { role: 'iban-geste' } }, ...lignesDetail(c),
+      cote(h('button', { type: 'button', class: 'bouton bouton-secondaire', disabled: enCours, 'aria-busy': enCours ? 'true' : 'false', dataset: { action: 'reconnaitre-iban' }, onclick: () => reconnaitre?.() },
+        LIBELLE_RECONNAITRE)), message) };
   }
   // Après le clic (et sur TOUTE facture verte par reconnaissance) : la phrase datée, avec le lien discret pour revenir en arrière.
   if (c.etat === 'ok' && c.reconnaissanceId) {

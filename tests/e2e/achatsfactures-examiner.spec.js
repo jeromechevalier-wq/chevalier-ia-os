@@ -1785,8 +1785,9 @@ test('16 [A1] DEST-6 adresse de la fiche avec un autre nom : le nom lu et « Acc
   await expect(ligne.locator('[data-role="nom-lu-destinataire"]')).toHaveText(`Nom lu : « ${NOM_LU} »`);
   const bouton = ligne.locator('[data-action="accepter-nom"]');
   await expect(bouton).toHaveText('Accepter ce nom');
-  await expect(ligne.locator('b + [data-role="info"]')).toHaveAttribute('aria-label', /Accepter : c’est bon pour cette facture et pour toutes les suivantes\./);
-  await expect(ligne).not.toContainText(/Acquitter/);
+  // A2-1 (rappel obligatoire d'« Acquitter 2 ») : la bulle du titre explique les deux gestes ; base sans 142 : pas de bouton « Acquitter » sur la ligne (AE-17).
+  await expect(ligne.locator('b + [data-role="info"]')).toHaveAttribute('aria-label', /Acquitter : c’est bon pour cette facture seulement\. Accepter : c’est bon pour cette facture et pour toutes les suivantes\./);
+  await expect(ligne.locator('[data-action="acquitter"]')).toHaveCount(0);
   await bloc(page, 'controles').screenshot({ path: `${DOSSIER}A1-16a-orange-avec-bouton-${info.project.name}.png` });
   expect(await appelsAccepter(page)).toEqual([]);
   await bouton.click();
