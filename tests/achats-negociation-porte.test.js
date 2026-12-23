@@ -304,3 +304,37 @@ describe('161 : toute facture non rejetée peut partir en négociation', () => {
     assert.deepEqual(refaites.sort(), Object.values(avant).flat().sort());
   });
 });
+
+describe('162 : le montant gardé à la copie du message, et l’enjeu par an', () => {
+  const sans = (fichier) => readFileSync(new URL(`../outils/base/${fichier}`, import.meta.url), 'utf8').split('\n').map((l) => l.replace(/--.*$/, '').trimEnd()).filter(Boolean).join('\n');
+  const morceau = (texte, debut, fin) => { const i = texte.indexOf(debut); assert.ok(i >= 0, debut); return texte.slice(i, texte.indexOf(fin, i) + fin.length); };
+  const fonction = (texte, nom) => morceau(texte, `create or replace function public.${nom}(`, 'end $$;');
+  const code = sans('migrations/162_copie_message_enjeu_an.sql');
+  const retour = sans('scripts/162-revenir.sql');
+  test('4B-8 la table des copies ne se lit par aucune voie de la porte', () => {
+    assert.ok(LECTURES_INTERDITES_N8N.includes('negociations_copies'));
+    assert.ok(!LECTURES_NAVIGATEUR.includes('negociations_copies') && !LECTURES_ASSISTANT.includes('negociations_copies'));
+  });
+  test('4B-8 aucun « security definer », rien n’est supprimé, les droits vont à la porte seule', () => {
+    assert.doesNotMatch(code, /security\s+definer|\bdelete\b|\btruncate\b|drop\s+(table|view|function)/i);
+    assert.deepEqual([...new Set([...code.matchAll(/\bto (\w+);/g)].map((m) => m[1]))], ['porte']);
+    assert.doesNotMatch(retour, /drop table|\bdelete\b|\btruncate\b/i);
+    for (const n of ['079', '137', '161']) assert.match(code, new RegExp(`raise exception '162 demande la migration ${n}`), n);
+  });
+  test('4B-1 les montants de la copie sont lus dans le carnet par la base ; copier et annuler gardent leur signature', () => {
+    assert.match(fonction(code, 'noter_contacts_groupes'), /insert into public\.negociations_copies[\s\S]+left join public\.carnets_hausses c/);
+    const entete = (texte, nom) => fonction(texte, nom).split('\nbegin')[0].split('\ndeclare')[0];
+    for (const nom of ['noter_contacts_groupes', 'annuler_contacts_groupes']) assert.equal(entete(code, nom), entete(sans('migrations/079_appel_negociation.sql'), nom), nom);
+  });
+  test('4B-8 le retour arrière remet mot pour mot les deux fonctions de 079 et les deux vues de 137', () => {
+    for (const nom of ['noter_contacts_groupes', 'annuler_contacts_groupes']) assert.equal(fonction(retour, nom), fonction(sans('migrations/079_appel_negociation.sql'), nom), nom);
+    const m137 = sans('migrations/137_carnets_hausses.sql');
+    const vue = (texte, nom, fin) => morceau(texte, `create or replace view public.${nom} with`, fin);
+    assert.equal(vue(retour, 'v_carnets_hausses', 'where c.archive_le is null'), vue(m137, 'v_carnets_hausses', 'where c.archive_le is null'));
+    assert.equal(vue(retour, 'v_carnets_negociations', 'and d.archive_le is null'), vue(m137, 'v_carnets_negociations', 'and d.archive_le is null'));
+  });
+  test('4B-12 les fonctions de calcul sont dans la liste des colonnes, jamais dans un « lateral »', () => {
+    assert.doesNotMatch(code, /\blateral\b/i);
+    assert.equal((code.match(/create or replace function public\.carnets_(quantite_12_mois|enjeu_an)\(/g) || []).length, 2);
+  });
+});

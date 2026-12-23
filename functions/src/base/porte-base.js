@@ -369,6 +369,8 @@ export const LECTURES_INTERDITES_N8N = Object.freeze(['factures_rejets', 'v_fact
   // 137 (machine à calculer les hausses) : les trois tables et les cinq vues des carnets : jamais n8n. Cinq d'entre elles se lisent à l'écran depuis la PR 2a (LECTURES_NAVIGATEUR) ;
   // carnets_hausses, negociations_references et v_carnets_hausses_ecarts ne se lisent par aucune voie de la porte. L'assistant : quatre vues (PR 2b, LECTURES_ASSISTANT).
   'carnets_hausses', 'carnets_hausses_lignes', 'negociations_references', 'v_carnets_hausses', 'v_carnets_hausses_fournisseurs', 'v_carnets_hausses_mois', 'v_carnets_negociations', 'v_carnets_hausses_ecarts',
+  // 162 : le montant gardé à chaque copie du message : la table ne se lit par aucune voie de la porte (l'écran lit la dernière copie dans v_carnets_negociations).
+  'negociations_copies',
   // 142 (Acquitter 1) : les points acquittés (table et vues), jamais n8n. Les deux vues s'ouvrent à l'écran (LECTURES_NAVIGATEUR) avec la PR qui les lit (« Acquitter 2 »),
   // puis à l'assistant (« Acquitter 3 ») : une table de la liste blanche doit être lue par un écran (test 3.1c de base-porte.test.js).
   'v_factures_points_acquittes', 'v_factures_points_acquittes_journal', 'factures_points_acquittes',
