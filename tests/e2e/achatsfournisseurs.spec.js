@@ -368,6 +368,36 @@ test('A49-4 chez Supabase (base de la maison) : « + Fournisseur » grisé, la r
   await capturer(page, info, 'A49-4-supabase-grise');
 });
 
+// 23/12/2026 : sur un poste lent, le curseur revenait au SIREN juste après l'ouverture, et le nom tapé partait dans la mauvaise case.
+test('A49-5 « Nouveau fournisseur » : le curseur est posé sur le SIREN à l’ouverture, mais n’y revient pas si la personne est déjà dans « Nom »', async ({ page }) => {
+  await poserBase(page);
+  await ouvrir(page);
+  const f = fenetreFournisseur(page);
+  const numero = f.locator('[data-champ="numero-fournisseur"]');
+  const nom = f.locator('[data-champ="nom-fournisseur"]');
+  await page.locator('[data-action="nouveau-fournisseur"]').click();
+  await expect(numero).toBeFocused();
+  await page.getByRole('dialog').getByRole('button', { name: 'Annuler' }).click();
+  await expect(f).toHaveCount(0);
+  // La personne va dans « Nom » dès que la fenêtre existe, avant la première image affichée (ce que fait un poste lent, sans dépendre de sa vitesse).
+  await page.evaluate(() => {
+    window.__deuxImages = new Promise((fini) => {
+      new MutationObserver((_, o) => {
+        const champ = document.querySelector('[data-champ="nom-fournisseur"]');
+        if (!champ) return;
+        o.disconnect();
+        champ.focus();
+        requestAnimationFrame(() => requestAnimationFrame(fini));
+      }).observe(document.body, { childList: true, subtree: true });
+    });
+  });
+  await page.locator('[data-action="nouveau-fournisseur"]').click();
+  await page.evaluate(() => window.__deuxImages);
+  await page.keyboard.type('Doublon Essai');
+  await expect(nom).toHaveValue('Doublon Essai');
+  await expect(numero).toHaveValue('');
+});
+
 test('R3 « Ouvrir sa fiche » depuis « Négociations » (sans onglets) repasse sur « Tous les fournisseurs » avant de chercher la ligne', async ({ page }) => {
   await poserBase(page);
   await page.addInitScript(() => { window.__fournisseursAncienne = true; });
