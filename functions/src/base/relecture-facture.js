@@ -16,6 +16,7 @@ import { noterReperesFacture, reperesDeLaLecture, autresNumerosDuFichier } from 
 import { ErreurPorte } from './porte-requetes.js';
 import { UTILISATEUR_ROUTINE } from './porte-base.js';
 import { versionRegles as versionReglesLecture } from './version-regles-lecture.js';
+import { estEcoContribution } from './lecture-factures/eco-contribution.js';
 import { voieEcriture } from './factures-reperes-refaire.js';
 import { lireFichierFacture } from './reserve-factures.js';
 
@@ -460,6 +461,8 @@ export function deciderRelecture({ etat, affiche, rangees, document, repere, det
   const memeNombre = lignes.length === rangees.length;
   const differentes = T.length ? !memeNombre || rangees.some((r, i) => !posT.has(Number(r.position)) && differe(i)) : !memesLignes(lignes, rangees);
   const seulesTouchees = T.length > 0 && !differentes && rangees.some((r, i) => posT.has(Number(r.position)) && differe(i));
+  // Les lignes rangées reprises telles quelles à l'essai ne sont plus celles de la base : rien n'est écrit.
+  if (document.lignes_rangees_gardees && differentes) return gardee(['differe_de_l_essai']);
   const juste = lignes.length > 0 && faitLeHT(lignes, affiche.montant_ht, typeLu) === true;
   let remplacer = differentes && juste;
   let gardees = [];
@@ -491,8 +494,8 @@ export function deciderRelecture({ etat, affiche, rangees, document, repere, det
   // C3d : « lignes_remplacees » veut dire « lignes et bons lus PAR LE CODE » pour les cadres des bons (reperes.js) et l'écran : la relecture par l'IA a son propre mot, elle ne se fait jamais passer pour du code.
   const motRemplacees = repere.lecture === 'ia_regle' ? 'lignes_remplacees_par_ia' : 'lignes_remplacees';
   const repereComplet = { ...repere, lecture: repere.lecture ?? 'code', ...repereType, ...(remplacer ? { [motRemplacees]: { avant: rangees.length, apres: lignes.length } } : {}),
-    // Positions dont le taux de TVA vient de la lecture d'avant (garderTauxRanges) : l'analyse le dit, il n'est pas présenté comme relu.
-    ...(remplacer && document.taux_tva_gardes?.length ? { taux_tva_gardes: document.taux_tva_gardes } : {}),
+    // Ce qui vient de la lecture d'avant (garderValeursRangees) : l'analyse le dit, ce n'est pas présenté comme relu.
+    ...(remplacer || document.lignes_rangees_gardees ? marquesGardees(document) : {}),
     ...(gardees.length ? { lignes_gardees: gardees.map((g) => ({ position: g.position, raison: g.raison })) } : {}) };
   // Seules des positions touchées diffèrent ET les montants ne collent plus : les relevés rangés par position ne se posent pas (ils se poseraient sur la mauvaise ligne).
   const sansReleves = seulesTouchees && !positionsCollent(lignes, rangees);
@@ -719,10 +722,25 @@ export function empreinteLecture({ scan, lignes = [] }) {
 
 /** Une désignation comparée sans tenir compte des accents, de la casse ni des espaces ; tout le reste (un mot, un chiffre, un signe) doit être le même. */
 const memeLibelle = (v) => texte(v).normalize('NFD').replace(/\p{M}/gu, '').toUpperCase().replace(/\s+/g, ' ');
+/** Les mots d'un libellé (sans accents ni casse) ; pour une taxe, sans l'habillage : « (taux 0,33 %) », « Montant », « Total », « HT ». */
+const motsDe = (v) => memeLibelle(v).match(/[A-Z0-9]+/g) ?? [];
+const motsDeTaxe = (v) => motsDe(memeLibelle(v).replace(/\(\s*TAUX[^()]*\)/g, ' ')).filter((m) => !['MONTANT', 'TOTAL', 'HT'].includes(m));
+/** Les taux de TVA en vigueur : le taux de la taxe elle-même (« 0,33 % »), rangé un jour à la place de celui de la TVA, n'est pas repris sous un autre nom. */
+const TAUX_DE_TVA = Object.freeze([0, 2.1, 5.5, 10, 20]);
+/** Deux libellés de la MÊME taxe : les deux disent « taxe » (ou sont une éco-contribution), les mots de l'un sont tous dans l'autre, et aucun chiffre ne diffère. */
+function memeTaxe(a, b) {
+  const x = motsDeTaxe(a); const y = motsDeTaxe(b);
+  if (![[a, x], [b, y]].every(([v, m]) => m.includes('TAXE') || m.includes('TAXES') || estEcoContribution(v))) return false;
+  const [court, long] = x.length <= y.length ? [x, y] : [y, x];
+  return court.length > 0 && court.every((m) => long.includes(m)) && long.every((m) => court.includes(m) || !/\d/.test(m));
+}
+
 /**
  * LE TAUX DE TVA DÉJÀ RANGÉ (23/12/2026) : l'IA rend le taux d'une ligne de taxe ou de frais une fois sur deux (« 20 » ou vide), et toute la relecture était refusée (« recul ») pour ce seul vide.
  * Quand la relecture ne rend PAS le taux d'une ligne, celui de la même ligne rangée est gardé. Jamais inventé : il vient toujours d'une ligne rangée de même montant (au centime) et de même
  * désignation, dont aucune autre valeur rangée ne change ni ne se vide (une valeur vide peut se remplir). Des lignes en double : même nombre avant et après, et un seul taux entre elles.
+ * Une ligne de TAXE dont l'IA change le nom (« Taxe affectée (taux 0,33 %) » devenu « Montant taxe affectée ») se reconnaît à son montant : non nul, porté par UNE seule ligne avant et après,
+ * deux libellés de la même taxe (`memeTaxe`), et un vrai taux de TVA (`TAUX_DE_TVA`).
  * Dans le doute, rien n'est gardé et le jugement « recul » refuse comme avant. Un taux RENDU par la relecture n'est jamais remplacé. Rend { lignes (neuves), gardes: [positions] }.
  */
 export function garderTauxRanges(lignes = [], rangees = []) {
@@ -734,9 +752,15 @@ export function garderTauxRanges(lignes = [], rangees = []) {
     return ['reference', 'quantite', 'unite', 'prix', 'remise'].every((k) => a[k] === null || a[k] === '' || (k === 'remise' && a[k] === 0) || a[k] === b[k]);
   };
   const gardes = [];
+  const seule = (liste, c) => { const l = liste.filter((x) => centimes(x.montant_ht) === c); return l.length === 1 ? l[0] : null; };
+  const taxeRenommee = (l) => {
+    const c = centimes(l.montant_ht);
+    const r = c ? seule(rangees, c) : null;
+    return r && seule(lignes, c) && TAUX_DE_TVA.includes(nombre(r.taux_tva)) && memeTaxe(r.designation, l.designation) ? [r] : [];
+  };
   const sortie = lignes.map((l, i) => {
     const k = cle(l);
-    const memes = k === null ? [] : avant.get(k) ?? [];
+    const memes = k === null ? [] : avant.get(k) ?? taxeRenommee(l);
     if (nombre(l.taux_tva) !== null || !memes.length || memes.length !== apres.get(k).length) return l;
     const taux = nombre(memes[0].taux_tva);
     if (taux === null || !memes.every((r) => nombre(r.taux_tva) === taux && reste(r, l))) return l;
@@ -748,9 +772,101 @@ export function garderTauxRanges(lignes = [], rangees = []) {
   return { lignes: sortie, gardes };
 }
 
+/** Les valeurs d'une ligne rangée, telles qu'une lecture les rend (les huit colonnes, rien d'autre). */
+const commeLue = (r) => ({ reference_fournisseur: texte(r.reference_fournisseur) || null, designation: r.designation ?? null, quantite: nombre(r.quantite), unite: texte(r.unite) || null,
+  prix_unitaire_ht: nombre(r.prix_unitaire_ht), remise_pct: nombre(r.remise_pct), montant_ht: nombre(r.montant_ht), taux_tva: nombre(r.taux_tva) });
+const memesNombres = (a, b) => ['quantite', 'prix', 'remise', 'montant'].every((k) => a[k] === b[k]);
+const uniteNue = (v) => { const u = memeLibelle(v); return ['HEURE', 'HEURES'].includes(u) ? 'H' : u; };
+
+/**
+ * INTÉRIM (23/12/2026) : la relecture rend les mêmes rangées, mais sans l'unité (« repas ») ni le contrat (« Ctr:… ») déjà rangés, avec un libellé plus court ; elle apporte seulement ses BLOCS
+ * (une personne, une semaine). Alors les lignes rangées restent TOUTES telles quelles (contrat, unité, libellé, article) et la facture est seulement complétée de ses blocs.
+ * Vrai seulement si TOUT est prouvé : des blocs d'intérim (`type` INT) et rien d'autre ; même nombre de lignes ; à chaque position, quantité, prix, remise et montant identiques ; la relecture
+ * n'apporte ni référence, ni unité, ni taux ; son libellé commence par un mot du libellé rangé (« Hrs », « Prime », « Intempérie ») ; le contrat du bloc n'en contredit aucun ; et une valeur
+ * rangée serait perdue. Ce que la relecture dirait de plus dans un libellé (une date) n'est pas repris : la ligne rangée ne change pas du tout.
+ */
+export function lignesInterimAGarder(document, rangees = []) {
+  const lignes = document?.lignes ?? []; const bons = document?.scan?.extraction?.bons;
+  if (!lignes.length || lignes.length !== rangees.length || !Array.isArray(bons) || !bons.length || !bons.every((b) => b?.type === 'INT')) return false;
+  let perdue = false;
+  return lignes.every((l, i) => {
+    const r = rangees[i];
+    const a = ligneComparable(r); const b = ligneComparable(l);
+    const ref = b.reference === '' || b.reference === a.reference; const unite = b.unite === '' || uniteNue(b.unite) === uniteNue(a.unite); const tva = b.tva === null || b.tva === a.tva;
+    if (!memesNombres(a, b) || !ref || !unite || !tva) return false;
+    if (!motsDe(l.designation).length || !motsDe(r.designation).includes(motsDe(l.designation)[0])) return false;
+    const contrat = /^CTR ?: ?(.+)$/.exec(a.reference)?.[1];
+    if (contrat && bons.some((x) => x.premiere_ligne <= i + 1 && i + 1 <= x.derniere_ligne && texte(x.contrat) !== '' && texte(x.contrat).toUpperCase() !== contrat)) return false;
+    if ((a.reference && !b.reference) || (a.unite && !b.unite) || (a.tva !== null && b.tva === null)) perdue = true;
+    return true;
+  }) && perdue;
+}
+
+const ecosDe = (liste) => liste.filter((l) => estEcoContribution(l.designation));
+const totalCentimes = (liste) => liste.reduce((t, l) => t + (centimes(l.montant_ht) ?? NaN), 0);
+/** La relecture réunit-elle les éco-taxes rangées article par article ? (moins de lignes d'éco-taxe, pour le même total au centime) */
+export function ecoTaxesReunies(lignes = [], rangees = []) {
+  const avant = ecosDe(rangees); const apres = ecosDe(lignes);
+  return avant.length > apres.length && apres.length > 0 && totalCentimes(avant) === totalCentimes(apres);
+}
+/**
+ * LE DÉTAIL DES ÉCO-TAXES DÉJÀ RANGÉ (23/12/2026) : l'IA prend le total « Eco Taxe » du bas de page à la place de l'éco-taxe de chaque article. Le détail rangé reprend sa place, derrière son
+ * article, et la ligne du total s'en va : rien n'est inventé, le détail fait ce total au centime. Seulement si toutes les AUTRES lignes sont les mêmes, dans le même ordre (montant ; quantité, prix
+ * et remise identiques ou encore vides), et si chaque éco-taxe rangée suit un article. Les bons et le relevé des montants suivent les nouvelles positions (l'éco-taxe va avec le bon de son article).
+ * Un autre relevé par position, un bon qui ne se replace pas : null (la facture est alors gardée telle quelle, `ecoTaxesReunies`). Rend { ...document, eco_taxes_gardees: [positions] } ou null.
+ */
+export function garderEcoTaxes(document, rangees = []) {
+  const lignes = document?.lignes ?? []; const extraction = document?.scan?.extraction ?? {};
+  const [total, ...reste] = ecosDe(lignes);
+  if (!ecoTaxesReunies(lignes, rangees) || reste.length || nombre(total.montant_ht) === 0) return null;
+  if (RELEVES_PAR_POSITION.some((c) => !['bons', 'lignes_lues'].includes(c) && extraction[c] !== undefined && extraction[c] !== null)) return null;
+  const estEco = rangees.map((r) => estEcoContribution(r.designation));
+  if (estEco.some((e, i) => e && (i === 0 || estEco[i - 1]))) return null;   // une éco-taxe sans article juste au-dessus : ce n'est pas un détail par article
+  const autres = lignes.map((l, i) => ({ l, i })).filter(({ l }) => l !== total);
+  const articles = rangees.filter((_, i) => !estEco[i]);
+  const pareil = (r, l) => { const a = ligneComparable(r); const b = ligneComparable(l);
+    return a.montant !== null && a.montant === b.montant && ['quantite', 'prix'].every((k) => a[k] === null || a[k] === b[k]) && (a.remise === 0 || a.remise === b.remise); };
+  if (autres.length !== articles.length || !articles.every((r, k) => pareil(r, autres[k].l))) return null;
+  const sortie = []; const place = new Map(); const gardes = [];
+  let k = 0;
+  for (const [i, r] of rangees.entries()) {
+    if (estEco[i]) { sortie.push(commeLue(r)); gardes.push(i + 1); } else { sortie.push(autres[k].l); place.set(autres[k].i + 1, i + 1); k += 1; }
+  }
+  const neuve = { ...extraction };
+  if (Array.isArray(extraction.bons)) {
+    neuve.bons = extraction.bons.map((b) => {
+      const siennes = [...place.keys()].filter((p) => p >= b?.premiere_ligne && p <= b?.derniere_ligne).map((p) => place.get(p));
+      if (!siennes.length) return null;
+      const fin = Math.max(...siennes);
+      return { ...b, premiere_ligne: Math.min(...siennes), derniere_ligne: estEco[fin] ? fin + 1 : fin };   // estEco[fin] : la ligne d'après (positions à partir de 1)
+    });
+    if (neuve.bons.includes(null)) return null;
+  }
+  if (extraction.lignes_lues !== undefined && extraction.lignes_lues !== null) {
+    if (!Array.isArray(extraction.lignes_lues) || extraction.lignes_lues.length !== lignes.length) return null;
+    const lues = new Map([...place].map(([de, a]) => [a, extraction.lignes_lues[de - 1]]));
+    neuve.lignes_lues = sortie.map((l, i) => (lues.has(i + 1) ? lues.get(i + 1) : nombre(l.montant_ht)));
+  }
+  return { ...document, lignes: sortie, scan: { ...document.scan, extraction: neuve }, eco_taxes_gardees: gardes };
+}
+
+/**
+ * CE QUI EST DÉJÀ RANGÉ ET QUE LA RELECTURE NE REND PAS (à l'essai seulement) : les lignes d'intérim entières, sinon le détail des éco-taxes, puis les taux de TVA. Une facture qu'une personne a
+ * touchée (`touchee`) garde le chemin d'avant pour les deux premiers : seules ses lignes touchées sont gardées, par le mélange.
+ */
+export function garderValeursRangees(document, rangees = [], { touchee = false } = {}) {
+  if (!touchee && lignesInterimAGarder(document, rangees)) return { ...document, lignes: rangees.map(commeLue), lignes_rangees_gardees: true };
+  const d = (touchee ? null : garderEcoTaxes(document, rangees)) ?? document;
+  const t = garderTauxRanges(d.lignes, rangees);
+  return t.gardes.length ? { ...d, lignes: t.lignes, taux_tva_gardes: t.gardes } : d;
+}
+/** Ce qui vient de la lecture d'avant dans un document relu (rangé avec l'essai, dit dans l'analyse) : jamais présenté comme relu. */
+const marquesGardees = (d) => ({ ...(d.taux_tva_gardes?.length ? { taux_tva_gardes: d.taux_tva_gardes } : {}), ...(d.eco_taxes_gardees?.length ? { eco_taxes_gardees: d.eco_taxes_gardees } : {}),
+  ...(d.lignes_rangees_gardees ? { lignes_rangees_gardees: true } : {}) });
+
 /** Ce qu'il faut garder d'une lecture payée pour l'écrire plus tard TELLE QUELLE (données de facture : jamais dans un rapport, un journal ni le dépôt). */
 const documentARanger = (d) => JSON.parse(JSON.stringify({ format: d.format, regle_fournisseur: d.regle_fournisseur ?? null, avertissements: d.avertissements ?? [], scan: d.scan, lignes: d.lignes ?? [],
-  ...(d.taux_tva_gardes?.length ? { taux_tva_gardes: d.taux_tva_gardes } : {}) }));
+  ...marquesGardees(d) }));
 /**
  * L'EMPREINTE D'UN ESSAI (SHA-256) : TOUT ce qui serait écrit (en-tête, type, analyse avec ses bons, chaque ligne avec sa désignation), plus le fichier, le scan affiché et la version des règles.
  * Le pour de bon ne rappelle pas l'IA (d'un appel à l'autre elle rend « 20 » ou vide, « 0 » ou vide) : il écrit la lecture rangée par l'essai, si elle a encore l'empreinte du rapport.
@@ -948,11 +1064,8 @@ export async function relireParCode({ lireFacture, acces, robot, routine, config
         : await lireScanAvecConsigne({ lireFacture, ia, config, espace, contenu: fichier.contenu, regle: possible.regle, factureId, acces, debut: repere.le });
       // L'essai juge déjà la lecture telle qu'elle sera rangée puis relue du fichier : même objet aux deux tours.
       document = lue.document ? documentARanger(lue.document) : undefined;
-      // Le taux de TVA rangé d'une ligne que la relecture rend sans taux : gardé À L'ESSAI, donc couvert par son empreinte ; le pour de bon écrit cette lecture telle quelle, sans rien recalculer.
-      if (document && !ecrire) {
-        const t = garderTauxRanges(document.lignes, avant.rangees);
-        if (t.gardes.length) document = { ...document, lignes: t.lignes, taux_tva_gardes: t.gardes };
-      }
+      // Les valeurs rangées que la relecture ne rend pas : gardées À L'ESSAI, donc couvertes par son empreinte ; le pour de bon écrit cette lecture telle quelle, sans rien recalculer.
+      if (document && !ecrire) document = garderValeursRangees(document, avant.rangees, { touchee: avant.etat.geste || Boolean(avant.etat.melange?.touchees.length) });
       raison = 'relecture_non_retenue';
       lu = null;   // un scan n'a pas de texte placé : aucun cadre jaune ne se pose ici (et une ligne qui en porte un n'est jamais remplacée : `cadresQuiSeraientPerdus`)
       repere.lecture = 'ia_regle';
@@ -985,6 +1098,8 @@ export async function relireParCode({ lireFacture, acces, robot, routine, config
     else if (decision.ajout && avancementEnPourcentage([...avant.rangees, ...(document.lignes ?? [])], { regle: plusIa.regle })) garder('avancement_en_pourcentage');
     else if (decision.ajout) {
       if (ia.jugerRecul({ avant: photo(avant), apres: photoPrevue(avant, decision, document) }).recul) garder('recul');
+      // Les éco-taxes rangées article par article, réunies en une ligne, et dont le détail n'a pas pu être remis : il serait perdu.
+      else if (decision.remplacer && ecoTaxesReunies(document.lignes, avant.rangees)) garder('recul');
       else if (liens.travaille) garder('article_travaille', ['a_reprendre_a_la_main']);
       // Tous les fournisseurs : la somme doit être EXACTE (la tolérance d'un centime par ligne ne suffit pas sans consigne de fournisseur) ; et des lignes
       // déjà exactes ne perdent pas le lien d'un article si la relecture n'apporte ni quantité ni prix de plus (sinon le lien se refait tout seul, avec la bonne unité ; un article travaillé par une personne est gardé ci-dessus).
