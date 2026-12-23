@@ -415,8 +415,6 @@ export const CRITERES_TRI_ARTICLES = [
   { id: 'achete', get libelle() { return libelleAchete() }, sens: 'desc' },
   // Colonne « Poids » : critère de colonne seulement ; « Fort » d'abord.
   { id: 'poids', libelle: 'Poids', sens: 'asc', menu: false },
-  // Colonne « Surcoût sur un an » : du plus grand au plus petit d'abord, les valeurs absentes toujours en dernier (surcout-liste.js).
-  { id: 'surcout', libelle: 'Surcoût sur un an', sens: 'desc' },
   // A39 : critère de colonne seulement (« Rapprochement »), absent du menu « Trier par » sauf quand il est le critère courant.
   { id: 'etat', libelle: 'Rapprochement', sens: 'asc', menu: false },
 ]
@@ -427,7 +425,7 @@ export const TRI_ARTICLES_ACHETE = { critere: 'achete', sens: 'desc' }
 const RANG_ETAT = { valide: 0, a_rapprocher: 1, suggere: 2 }
 
 /** Tri. Par défaut « Validé » (demande du 23/11/2026 : voir d'abord ce qui est déjà rapproché) puis « À rapprocher » puis « Suggéré » ; à égalité : fournisseur puis désignation. Un prix absent est toujours en dernier. */
-export function trierArticles(liste, tri, valeurSurcout = () => null) {
+export function trierArticles(liste, tri) {
   const s = tri.sens === 'asc' ? 1 : -1
   const texte = (a, b) => normaliser(a).localeCompare(normaliser(b), 'fr')
   // 062 : le tri d'une liste suit ce qu'on VOIT (nom court sinon vrai nom) ; les lettres A, B, C ne sont pas triées ici (elles restent classées sur le vrai nom, achatscommun/lettres.js).
@@ -445,13 +443,6 @@ export function trierArticles(liste, tri, valeurSurcout = () => null) {
         const ra = rangPoids(a.poids?.classe), rb = rangPoids(b.poids?.classe)
         if (ra === null || rb === null) return ra === rb ? departage(a, b) : ra === null ? 1 : -1
         return s * (ra - rb) || acheteDe(b) - acheteDe(a) || departage(a, b)
-      }
-      case 'surcout': { // un surcoût absent (pas lu, pas groupé, pas de chiffre) est toujours en dernier, dans les deux sens
-        const va = valeurSurcout(a), vb = valeurSurcout(b)
-        if (va === null && vb === null) return departage(a, b)
-        if (va === null) return 1
-        if (vb === null) return -1
-        return s * (va - vb) || departage(a, b)
       }
       case 'prix': {
         const pa = a.stats.dernierPrix, pb = b.stats.dernierPrix
@@ -508,7 +499,7 @@ export function regrouperParAssociation(liste) {
  * Lignes de la vue « une ligne par association » : une association s'affiche si AU MOINS UN de ses articles passe la recherche et les filtres
  * (`filtrerArticles`, qui garde seulement les articles « Rapprochés ») ; la ligne montre ensuite TOUS ses articles. Triée par le même menu que la liste.
  */
-export function lignesAssociations(liste, c, tri, valeurSurcout = () => null) {
+export function lignesAssociations(liste, c, tri) {
   // A39 : « article » et « prix » portent ici sur les colonnes de CE tableau (nom de l'article interne, prix ramenés) : ils sont appliqués après le regroupement.
   const retenues = new Set(filtrerArticles(liste, { ...c, article: '', prixDe: '', prixA: '', acheteDe: '', acheteA: '' }).filter((x) => x.etat === 'valide' && x.reference).map((x) => (x.reference).id))
   // A58 : une ligne de la vue « Rapprochés » ne compte que les articles VALIDÉS (une suggestion en attente ne change ni « Groupe · N » ni les prix).
@@ -536,13 +527,6 @@ export function lignesAssociations(liste, c, tri, valeurSurcout = () => null) {
       case 'achete': return s * (acheteLigne(a) - acheteLigne(b)) || departage(a, b)
       case 'fournisseur': return s * texte(a.fournisseurs[0] ?? '', b.fournisseurs[0] ?? '') || departage(a, b)
       case 'lignes': return s * (lignes(a) - lignes(b)) || departage(a, b)
-      case 'surcout': {
-        const va = valeurSurcout(a), vb = valeurSurcout(b)
-        if (va === null && vb === null) return departage(a, b)
-        if (va === null) return 1
-        if (vb === null) return -1
-        return s * (va - vb) || departage(a, b)
-      }
       case 'prix': {
         if (a.prixMin === null && b.prixMin === null) return departage(a, b)
         if (a.prixMin === null) return 1

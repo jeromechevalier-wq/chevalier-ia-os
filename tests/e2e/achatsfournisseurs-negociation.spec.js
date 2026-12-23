@@ -276,10 +276,10 @@ const ligneDe = (page, nom) => cadre(page).locator('[data-role="ligne-en-cours"]
 const etatContact = (page, nom) => ligneDe(page, nom).locator('[data-type="aujourdhui"]');
 const autoriserPressePapiers = (page) => page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
 
-test('N3-01 les deux cases « En négociation : avoir demandé » et « Hausses à décider depuis le … » (textes du 22/12/2026) remplacent la phrase « Leurs hausses te coûtent… » ; les trois cases de chiffres n’existent plus', async ({ page }, info) => {
+test('N3-01 les deux cases « En négociation : avoir demandé » et « À décider : coût de la hausse récente » (textes du 22/12/2026) remplacent la phrase « Leurs hausses te coûtent… » ; les trois cases de chiffres n’existent plus', async ({ page }, info) => {
   await ouvrirN3(page);
   await expect(cadre(page).locator('[data-role="chiffre-en-cours"]')).toContainText(/En négociation : avoir demandé\s*300,00\s€\s*Enjeu par an \(estimation\) : ≈ 700\s€/);
-  await expect(cadre(page).locator('[data-role="chiffre-a-decider"]')).toContainText(/Hausses à décider depuis le \d\d\/\d\d\/\d\d\s*250,00\s€\s*Enjeu par an \(estimation\) : ≈ 500\s€/);
+  await expect(cadre(page).locator('[data-role="chiffre-a-decider"]')).toContainText(/À décider : coût de la hausse récente\s*250,00\s€\s*Enjeu par an \(estimation\) : ≈ 500\s€/);
   await expect(cadre(page).locator('[data-role="phrase-hausse"]')).toHaveCount(0);
   await expect(cadre(page).locator('[data-role="chiffres"]')).toHaveCount(0);
   await rogner(page, info, 'N3-01-phrase');

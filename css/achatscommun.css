@@ -433,3 +433,8 @@ a.ct-lien { display: inline; }
 /* Variante B page 4 : en bas de l'étape, la phrase à gauche, le bouton à droite. */
 .etape-valider-zone { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--esp-4); margin-top: var(--esp-4); }
 .reglage-ia-modifier { padding: 0; border: 0; background: none; color: var(--accent-trait); text-decoration: underline; font: inherit; cursor: pointer; }
+/* « Coût de la hausse depuis le 01/01/.. » (listes Fournisseurs et Articles, cartes du Kanban) : le montant et le pourcentage ne se coupent pas en deux ; une baisse est verte ET dite par son signe et le mot « (baisse) ». */
+.cout-partie { white-space: nowrap; }
+.cout-baisse { color: var(--succes); }
+.tableau th .entete-sous { display: block; font-size: var(--fs-petit); font-weight: normal; text-transform: none; letter-spacing: normal; }
+.zone-bandeau-cout { margin: var(--esp-3) 0; }

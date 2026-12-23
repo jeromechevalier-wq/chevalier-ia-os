@@ -29,8 +29,10 @@ export function schemaFournisseurs(vueId = 'tous') {
     { cle: 'iban', param: 'iban', type: 'texte', max: 60, defaut: '' },
     { cle: 'facturesDe', param: 'factures_min', type: 'montant', centimes: centimesNombre, defaut: '' },
     { cle: 'facturesA', param: 'factures_max', type: 'montant', centimes: centimesNombre, defaut: '' },
-    { cle: 'surcoutDe', param: 'surcout_min', type: 'montant', centimes: centimesNombre, defaut: '' },
-    { cle: 'surcoutA', param: 'surcout_max', type: 'montant', centimes: centimesNombre, defaut: '' },
+    { cle: 'coutDe', param: 'cout_min', type: 'montant', centimes: centimesNombre, defaut: '' },
+    { cle: 'coutA', param: 'cout_max', type: 'montant', centimes: centimesNombre, defaut: '' }, // coût des hausses depuis la date de départ par défaut ; les anciens « surcout_min » et « surcout_max » sont ignorés sans erreur
+    { cle: 'recentDe', param: 'recent_min', type: 'montant', centimes: centimesNombre, defaut: '' }, // coût de la hausse récente (pas réglée)
+    { cle: 'recentA', param: 'recent_max', type: 'montant', centimes: centimesNombre, defaut: '' },
     { cle: 'periodeDe', param: 'date_du', type: 'date', defaut: '' }, // période des factures comptées dans « Total dépensé »
     { cle: 'periodeA', param: 'date_au', type: 'date', defaut: '' },
     { cle: 'periodeToutes', param: 'periode', type: 'choix', choix: ['toutes'], defaut: '' }, // « Toutes les factures » (explicite) ; les 12 derniers mois = standard, jamais écrit
