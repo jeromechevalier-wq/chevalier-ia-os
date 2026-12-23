@@ -47,7 +47,7 @@ export function creerBlocFactures({ ecran, lire, ouvrir, vivant = () => true }) 
     bloc.mettre({ corps: [
       complete ? null : h('p', { class: 'aide', role: 'status', dataset: { role: 'factures-incompletes' } }, TEXTE_FACTURES_FOURNISSEUR_INCOMPLETES),
       actives.length === 0 ? h('p', { class: 'aide', dataset: { role: 'aucune-facture' } }, TEXTE_AUCUNE_FACTURE_FOURNISSEUR)
-        : h('div', { class: 'zone-tableau' }, h('table', { class: 'tableau ff-factures-table' },
+        : h('div', { class: 'zone-tableau', dataset: toutes ? { repliOuvert: 'voir-toutes-factures' } : {} }, h('table', { class: 'tableau ff-factures-table' }, // « Voir toutes » est refait au retour sur l'onglet
           h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, 'Date'), h('th', { scope: 'col' }, 'Numéro'), h('th', { scope: 'col', class: 'montant' }, 'Total TTC'), h('th', { scope: 'col' }, 'État'))),
           h('tbody', {}, montrees.map(ligne)))),
       montrees.length < actives.length ? h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', dataset: { action: 'voir-toutes-factures' },

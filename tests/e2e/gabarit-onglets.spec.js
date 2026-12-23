@@ -48,7 +48,7 @@ const ATTENTE_CONTENU_EN_RETARD = 20000;
 const attendreFactureEnRetard = (page) => expect(page.locator('[data-action="accepter"]')).toBeVisible({ timeout: ATTENTE_CONTENU_EN_RETARD });
 /** Clic sur un onglet ou un sous-onglet, puis attente qu'il soit l'actif (sinon le contenu d'avant, encore là, ferait croire que c'est arrivé). */
 const choisir = async (onglet) => { await onglet.click(); await expect(onglet).toHaveAttribute('aria-selected', 'true'); };
-/** Retour arrière (ou avant) du navigateur, puis attente que l'onglet voulu soit l'actif : c'est lui qui rend la hauteur (un clic sur un onglet arrive en haut). */
+/** Retour arrière (ou avant) du navigateur, puis attente que l'onglet voulu soit l'actif : la hauteur est rendue, comme par un clic sur l'onglet. */
 const retourArriere = async (page, onglet) => { await page.goBack(); await expect(onglet).toHaveAttribute('aria-selected', 'true'); };
 const retourAvant = async (page, onglet) => { await page.goForward(); await expect(onglet).toHaveAttribute('aria-selected', 'true'); };
 const attendreFiche = (page) => expect(page.locator('[data-role="onglet-fournisseur-fiche"] [data-role="fiche"]')).toBeVisible();
@@ -129,29 +129,28 @@ test('4 avec le bandeau du serveur de test : les onglets se collent juste dessou
   await capture(page, '4-bandeau');
 });
 
-// Bug du 09/12/2026 : après un changement d'onglet, la barre du haut (recherche et « + ») reste visible et la page est en haut.
-test('BUG-1 onglet A descendu, onglet B, clic sur A : la page est en haut, la recherche et le « + » restent visibles', async ({ page }) => {
+// 23/12/2026 (demande du propriétaire, remplace « en haut » du 09/12/2026) : revenir sur un onglet retrouve l'écran là où on l'a laissé ; un onglet jamais descendu s'affiche en haut, recherche visible.
+test('BUG-1 onglet A descendu, onglet B (en haut), clic sur A : A est retrouvé à sa hauteur', async ({ page }) => {
   await demarrer(page);
   await deuxOnglets(page);
   await defiler(page, 180);
   await choisir(onglets(page).nth(1));
   await attendreFacture(page);
-  await choisir(onglets(page).first());
-  await attendreFacture(page);
-  await page.waitForTimeout(600); // le temps qu'une ancienne hauteur soit rendue
+  await page.waitForTimeout(600); // le temps qu'une hauteur soit rendue : B n'en a pas
   expect(await y(page)).toBe(0);
   await expect(recherche(page)).toBeInViewport();
   await expect(page.locator('.barre-outils .bouton-plus')).toBeInViewport();
+  await choisir(onglets(page).first());
+  await attendreFacture(page);
+  await proche(page, 180);
   await page.screenshot({ path: fileURLToPath(new URL('./captures/bugs-barre-onglets/1-apres-changement-d-onglet.png', import.meta.url)), animations: 'disabled' });
-  // La ✕ de l'onglet affiché montre son voisin : en haut aussi, même s'il avait été descendu.
-  await defiler(page, 180);
+  // La ✕ de l'onglet affiché montre son voisin, lui aussi là où on l'a laissé.
   await choisir(onglets(page).nth(1));
   await attendreFacture(page);
   await page.locator(`${BARRE} [data-role="fermer-poste"]`).nth(1).click();
   await expect(onglets(page)).toHaveCount(1);
   await attendreFacture(page);
-  await page.waitForTimeout(600);
-  expect(await y(page)).toBe(0);
+  await proche(page, 180);
 });
 
 test('5 onglet A descendu, onglet B, retour arrière : même hauteur ; par un lien vers la même chose aussi', async ({ page }) => {
@@ -176,7 +175,7 @@ test('5 onglet A descendu, onglet B, retour arrière : même hauteur ; par un li
   await proche(page, 180);
 });
 
-test('6 entre deux sous-onglets : un clic arrive en haut, le retour arrière rend la hauteur de chacun ; un sous-onglet fermé puis rouvert repart en haut', async ({ page }) => {
+test('6 entre deux sous-onglets : le clic comme le retour arrière rendent la hauteur de chacun ; un sous-onglet fermé puis rouvert repart en haut', async ({ page }) => {
   await demarrer(page);
   await deuxOnglets(page);
   await defiler(page, 160);
@@ -189,11 +188,9 @@ test('6 entre deux sous-onglets : un clic arrive en haut, le retour arrière ren
   await capture(page, '6-retour-sous-onglet');
   await retourAvant(page, sousOnglets(page).first());
   await proche(page, 60);
-  await choisir(sousOnglets(page).nth(1)); // un clic sur le sous-onglet : en haut, recherche visible
+  await choisir(sousOnglets(page).nth(1)); // un clic sur le sous-onglet : là où on l'a laissé
   await attendreFacture(page);
-  await page.waitForTimeout(600);
-  expect(await y(page)).toBe(0);
-  await expect(recherche(page)).toBeInViewport();
+  await proche(page, 160);
   await choisir(sousOnglets(page).first());
   await attendreFiche(page);
   await page.locator(`${SOUS} [data-role="fermer-sous-poste"]`).first().click();
