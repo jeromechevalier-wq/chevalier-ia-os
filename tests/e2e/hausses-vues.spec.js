@@ -24,7 +24,9 @@ const boutonVue = (page) => prix(page).locator('[data-action="ouvrir-vues"]');
 const lignes = (page) => prix(page).locator('tr[data-groupe]');
 const cles = (page) => lignes(page).evaluateAll((els) => els.map((e) => e.dataset.groupe));
 const texteDe = async (loc) => (await loc.innerText()).replace(/[  ]/g, ' ').replace(/\s+/g, ' ').trim();
-const onglet = (page, cle) => page.locator(`.ta-onglets [data-onglet="${cle}"]`);
+// 23/12/2026 : l'ancien tableau de bord à onglets est supprimé ; « Prix et hausses » n'a plus de barre d'onglets (plus d'aller-retour par l'onglet Dirigeant dans ces tests).
+const barreOnglets = (page) => page.locator('.ta-onglets');
+const ROUTE_PRIX_SEUL = 'tableauachats/tableau/prix'; // « Prix et hausses » sans la pastille « À décider » (l'ancien onglet du tableau de bord)
 const requetesVues = (page) => page.evaluate(() => [...new Set(window.__requetes.map((r) => r.chemin))].sort());
 const compteurMenu = (page) => entree(page, MENU_HAUSSES).locator('[data-role="compteur-menu"]');
 const chiffreMenu = (page, n) => expect(compteurMenu(page)).toHaveText(new RegExp(`^${n}${n} `));
@@ -65,7 +67,7 @@ test('P9.6 l’adresse tableau/hausses ouvre « À décider » : aucun onglet (l
   await versHausses(page);
   expect(await hash(page)).toBe('#/tableauachats/tableau/hausses');
   expect(await noms(page)).toEqual([]);
-  await expect(onglet(page, 'prix')).toHaveAttribute('aria-pressed', 'true');
+  await expect(barreOnglets(page)).toHaveCount(0);
   await expect(prix(page).locator('.ta-tuile-tete h3')).toContainText('Prix et hausses');
   await expect(prix(page).locator('.ta-tuile-tete [data-action="ouvrir-vues"]')).toContainText('À décider');
   await expect(phrase(page)).toHaveText(`2 articles fournisseurs dans 1 article interne · ${T_A_TRAITER}`, { useInnerText: true });
@@ -86,12 +88,9 @@ test('P9.7 un seul h1 sur la page ; les autres cartes gardent leur balisage', as
   await demarrer(page);
   await versHausses(page);
   await expect(ecran(page).getByRole('heading', { level: 1 })).toHaveCount(1);
-  await expect(ecran(page).getByRole('heading', { level: 1 })).toHaveText('Tableau de bord des achats');
+  await expect(ecran(page).getByRole('heading', { level: 1 })).toHaveText('Prix et hausses'); // 23/12/2026 : « Tableau de bord des achats » est le titre de la page du tableau de bord, plus de celle-ci
   await expect(boutonVue(page).locator('xpath=ancestor::h1')).toHaveCount(0);
-  await onglet(page, 'dirigeant').click();
-  await expect(page.locator('.ta-grille[data-onglet="dirigeant"]')).toBeVisible();
-  expect(await page.locator('.page-tableauachats .ta-tuile-tete').count()).toBe(0);
-  expect(await page.locator('.page-tableauachats .ta-tuile').evaluateAll((els) => els.every((e) => e.firstElementChild?.tagName === 'H3'))).toBe(true);
+  await expect(barreOnglets(page)).toHaveCount(0); // les autres cartes (onglet Dirigeant) n'existent plus
   await capture(page, 'P9.7-un-seul-h1');
 });
 
@@ -222,8 +221,6 @@ test('P9.12 l’état est gardé (vue, recherche, tri, page, groupe ouvert, cour
   await prix(page).locator('[data-role="masquer-courbe"]').first().uncheck();
   const cartesAvant = await prix(page).locator('[data-role="detail-groupe"] .ta-prix-carte').count();
   expect(cartesAvant).toBeGreaterThan(0);
-  await onglet(page, 'dirigeant').click();
-  await onglet(page, 'prix').click();
   await clicMenu(page, MENU_NEG);
   await page.goBack(); // retour à la page (le menu = une page, 06/12/2026) : son état est repris par la mémoire de page ; le MENU, lui, ouvre « À décider » (P9.15)
   await expect(prix(page)).toBeVisible();
@@ -282,26 +279,19 @@ test('P9.15 adresse des hausses depuis « Tous les prix » : « À décider », 
   await expect(prix(page).locator('[data-role="recherche"]')).toHaveValue('');
   await expect(prix(page).locator('thead th[aria-sort]:not([aria-sort="none"])')).toContainText('Écart');
   expect(await noms(page)).toEqual([]); // le menu = une page : aucun onglet « Prix en hausse »
-  await onglet(page, 'dirigeant').click();
   expect(await hash(page)).toBe('#/tableauachats/tableau/hausses?tri=ecart_pct&sens=desc'); // AM3b : l'état de la liste (tri gardé) reste dans l'adresse
-  await onglet(page, 'prix').click();
-  expect(await hash(page)).toBe('#/tableauachats/tableau/hausses?tri=ecart_pct&sens=desc');
   await capture(page, 'P9.15-menu');
   // 07/12/2026 : l'entrée de menu « Prix en hausse » ouvre la table des articles, plus cet onglet.
   await entree(page, MENU_HAUSSES).click();
   await expect.poll(() => hash(page)).toContain('#/tableauachats/prix-en-hausse');
 });
-test('P9.15 écran ouvert par « Tableau de bord des achats » : « Prix et hausses » ouvre « Tous les prix », l’adresse RESTE tableau, un poste', async ({ page }) => {
-  await demarrer(page, { route: 'tableauachats/tableau' });
+test('P9.15 écran ouvert par l’adresse tableau/prix (l’ancien onglet du tableau de bord, 23/12/2026) : « Prix et hausses » ouvre « Tous les prix », l’adresse RESTE la même, un poste', async ({ page }) => {
+  await demarrer(page, { route: ROUTE_PRIX_SEUL });
   await expect(ecran(page)).toBeVisible();
-  await onglet(page, 'prix').click();
   await expect(boutonVue(page)).toContainText('Tous les prix');
-  expect(await hash(page)).toBe('#/tableauachats/tableau');
+  expect(await hash(page)).toBe(`#/${ROUTE_PRIX_SEUL}`);
   await choisirVue(page, 'À négocier');
-  expect(await hash(page)).toBe('#/tableauachats/tableau');
-  await onglet(page, 'dirigeant').click();
-  expect(await hash(page)).toBe('#/tableauachats/tableau');
-  await onglet(page, 'prix').click();
+  expect(await hash(page)).toBe(`#/${ROUTE_PRIX_SEUL}`);
   await expect(boutonVue(page)).toContainText('À négocier');
   expect((await noms(page)).length).toBe(0); // aucun onglet (page hors famille)
 });
@@ -377,8 +367,6 @@ test('P9.19 interrupteur livré (allumé), sans crochet : la page à vues est la
   await expect.poll(() => hash(page)).toBe('#/tableauachats/tableau/hausses/a-negocier');
   await choisirVue(page, 'Tous les prix');
   expect(await hash(page)).toBe('#/tableauachats/tableau/hausses/tous');
-  await onglet(page, 'dirigeant').click();
-  await onglet(page, 'prix').click();
   await expect(boutonVue(page)).toContainText('Tous les prix');
   expect(await hash(page)).toBe('#/tableauachats/tableau/hausses/tous');
 });
@@ -450,8 +438,8 @@ test('P9.20 texte brut : un nom qui ressemble à du HTML reste du texte', async 
 test('P9.21 inventaire H1 à H11 : chaque ligne « présente » ou « différente » sur la page à vues', async ({ page }) => {
   await demarrer(page);
   await versHausses(page);
-  // H1 six onglets gardés
-  await expect(page.locator('.ta-onglets .ta-bouton')).toHaveText(['Dirigeant', 'Pilotage', 'Liste des factures', 'Prix et hausses', 'Lignes et articles fournisseurs', 'Fournisseurs et agences']);
+  // H1 (23/12/2026) : les six onglets ne sont plus gardés, l'ancien tableau de bord est supprimé ; la page des prix n'a plus de barre d'onglets
+  await expect(barreOnglets(page)).toHaveCount(0);
   // H2 les pastilles combinables avec leurs nombres
   await choisirVue(page, 'Tous les prix');
   await expect(prix(page).locator('[data-filtre="hausses"] .filtre-rapide-nombre')).toHaveText('2');
@@ -509,15 +497,13 @@ test('P9.18 (suite) lot 2 de SIMPLIF-FICHE : la carte d’une hausse « En discu
   await expect(carte.locator('[data-action="noter-resultat"]')).toHaveCount(0);
 });
 
-test('P9.15 (suite) écran ouvert par « Tableau de bord des achats » : aller-retour de poste, la vue et la recherche sont retrouvées', async ({ page }) => {
-  await demarrer(page, { route: 'tableauachats/tableau' });
-  await onglet(page, 'prix').click();
+test('P9.15 (suite) écran ouvert par l’adresse tableau/prix : aller-retour de poste, la vue et la recherche sont retrouvées', async ({ page }) => {
+  await demarrer(page, { route: ROUTE_PRIX_SEUL });
   await choisirVue(page, 'À négocier');
   await prix(page).locator('[data-role="recherche"]').fill('trei');
   await clicMenu(page, MENU_NEG);
   await page.goBack(); // la page n'a plus d'onglet : « Retour » du navigateur, la mémoire de page reprend l'état
-  await onglet(page, 'prix').click();
   await expect(boutonVue(page)).toContainText('À négocier');
   await expect(prix(page).locator('[data-role="recherche"]')).toHaveValue('trei');
-  expect(await hash(page)).toBe('#/tableauachats/tableau');
+  expect(await hash(page)).toBe(`#/${ROUTE_PRIX_SEUL}`);
 });

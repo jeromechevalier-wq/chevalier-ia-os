@@ -19,10 +19,10 @@ const FICHIERS = readdirSync(join(RACINE, DOSSIER)).filter((f) => f.endsWith('.j
 const NOM_VALIDE = /^[a-z_][a-z0-9_]*$/;
 
 describe('S1 lecture seule : tout passe par la couche d\'accès, rien n\'est écrit', () => {
-  test('S1 le module compte tous ses fichiers : six onglets, aucun onglet Pareto, un fichier par rôle', () => {
+  test('S1 le module compte tous ses fichiers : une seule liste (« Prix et hausses » ; les cinq autres onglets sont supprimés avec l’ancien tableau de bord, 23/12/2026), aucun onglet Pareto, un fichier par rôle', () => {
     assert.ok(FICHIERS.length >= 18, `${FICHIERS.length} fichiers`);
     const ecran = lire(`${DOSSIER}/ecran.js`);
-    assert.deepEqual([...ecran.matchAll(/\{ cle: '(\w+)', libelle: '([^']+)' \}/g)].map((m) => m[1]), ['dirigeant', 'pilotage', 'liste', 'prix', 'lignes', 'fournisseurs']);
+    assert.deepEqual([...ecran.matchAll(/\{ cle: '(\w+)', libelle: '([^']+)' \}/g)].map((m) => m[1]), ['prix']);
     assert.doesNotMatch(sansComm(ecran), /pareto/i, 'l\'onglet Pareto 80/20 n\'existe plus dans l\'appli d\'origine');
   });
   test('S1 aucun appel réseau, aucune écriture (ni action métier, ni appel de fonction de la base), aucune adresse https écrite ; 043 : seul hausses.js écrit', () => {
@@ -46,7 +46,8 @@ describe('S1 lecture seule : tout passe par la couche d\'accès, rien n\'est éc
     for (const f of FICHIERS) {
       const code = sansComm(lire(f));
       if (f.endsWith('/donnees.js')) continue;
-      if (f.endsWith('/ecran.js')) { assert.doesNotMatch(code, /clientBase/, f); continue; } // l'écran ne fait que vérifier l'accès (verifierAcces), comme les autres écrans Achats
+      if (f.endsWith('/ecran.js') || f.endsWith('/une-page.js')) { assert.doesNotMatch(code, /clientBase/, f); continue; } // l'écran ne fait que vérifier l'accès (verifierAcces), comme les autres écrans Achats
+      if (f.endsWith('/une-page-donnees.js')) { assert.deepEqual([...new Set([...code.matchAll(/base\.(\w+)\(/g)].map((m) => m[1]))], ['lire'], f); continue; } // 23/12/2026 : les lectures du tableau de bord en une page (lecture seule)
       if (f.endsWith('/hausses.js')) { assert.doesNotMatch(code, /clientBase/, f); continue; } // 043 : écrit par actionsBase (vérifié plus haut), ne lit jamais
       assert.doesNotMatch(code, /acces-base|clientBase/, `${f} ne lit pas la base`);
     }
@@ -202,7 +203,9 @@ describe('S4 déclaration, Réglages > Sauvegarde et textes de l\'écran', () =>
     assert.match(e, /dataset: \{ action: 'plein-ecran' \}/);
     assert.match(e, /dataset: \{ action: 'exporter' \}/);
     assert.match(e, /Les chiffres n’ont pas pu être lus\. Réessaie dans un instant\./);
-    assert.match(e, /Les fournisseurs n’ont pas pu être lus\./);
+    // 23/12/2026 : l'onglet « Fournisseurs et agences » est supprimé (son message d'erreur aussi) ; le tableau de bord en une page a les mêmes états.
+    const u = lire(`${DOSSIER}/une-page.js`);
+    for (const m of [/carteAcces\(/, /chargement\(/, /blocErreur\(TEXTE_ERREUR/, /dataset: \{ role: 'plafond' \}/, /dataset: \{ role: 'actualisation-ratee' \}/, /dataset: \{ role: 'tdb-vide' \}/]) assert.match(u, m);
   });
   test('S4 les graphiques : ECharts du dépôt chargé à la demande, thème lu dans les variables CSS, aucun réseau', () => {
     // D16 (30/11/2026) : le graphique est dans le code commun des Achats (achatscommun/graphique.js), réexporté par composants.js.

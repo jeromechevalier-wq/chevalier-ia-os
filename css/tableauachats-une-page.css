@@ -1,0 +1,69 @@
+/* Tableau de bord des achats « une page » (23/12/2026, dessin « maquette de Fable ») : cinq cases qui se creusent au clic. Ordinateur seulement.
+   Aucune couleur ni taille de texte en dur : variables de css/tokens.css (thème clair ET sombre). Règle du propriétaire : la couleur d'accent (jaune) et ses nuances,
+   du gris ; JAMAIS de rouge sur cette page (un budget à 90 % ou plus est d'un jaune plus foncé, dessiné par le graphique). */
+.page-tdb { max-width: 1120px; }
+.page-tdb .tdb-corps { display: flex; flex-direction: column; gap: var(--esp-6); min-width: 0; }
+
+/* le bandeau d'une période : chaque rangée de cases dit sa période en toutes lettres (pas de filtre) */
+.page-tdb .tdb-periode { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--esp-6); margin: var(--esp-7) 0 var(--esp-5); }
+.page-tdb .tdb-periode b { background: var(--texte); color: var(--fond); border-radius: 999px; padding: var(--esp-2) var(--esp-8); font-size: var(--fs-texte); font-weight: var(--poids-moyen); letter-spacing: .04em; text-transform: uppercase; }
+.page-tdb .tdb-periode span { color: var(--texte2); font-size: var(--fs-texte); }
+
+.page-tdb .tdb-grille { display: grid; gap: var(--esp-7); min-width: 0; }
+.page-tdb .tdb-grille-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.page-tdb .tdb-grille-2 { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
+
+/* une case : un lien entier vers son détail */
+.page-tdb .tdb-case { display: flex; flex-direction: column; min-width: 0; background: var(--panneau); border: 1px solid var(--bordure); border-radius: var(--rayon-carte); padding: var(--esp-8) var(--esp-9) var(--esp-9); color: var(--texte); text-decoration: none; cursor: pointer; transition: border-color .12s, box-shadow .12s, transform .12s; }
+.page-tdb .tdb-case:hover { border-color: var(--accent-trait); box-shadow: var(--ombre); transform: translateY(-1px); }
+.page-tdb .tdb-case:focus-visible { outline: 2px solid var(--accent-trait); outline-offset: 2px; }
+.page-tdb .tdb-case-titre { display: flex; justify-content: space-between; align-items: baseline; margin: 0; color: var(--texte2); font-size: var(--fs-menu); font-weight: var(--poids-moyen); letter-spacing: .05em; text-transform: uppercase; }
+.page-tdb .tdb-chevron { color: var(--texte2); opacity: .6; }
+.page-tdb .tdb-chiffre { margin: var(--esp-2) 0 var(--esp-6); font-size: calc(var(--fs-chiffre) * 2); font-weight: var(--poids-moyen); line-height: 1.1; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.page-tdb .tdb-chiffre small { font-size: var(--fs-section); font-weight: var(--poids-moyen); color: var(--texte2); }
+.page-tdb .tdb-sans-chiffre { height: var(--esp-5); }
+.page-tdb .tdb-pastille { display: inline-block; vertical-align: middle; margin-left: var(--esp-3); padding: var(--esp-1) var(--esp-5); border-radius: 999px; background: var(--barre-fond); color: var(--texte); font-size: var(--fs-texte); font-weight: var(--poids-moyen); line-height: 1.4; }
+.page-tdb .tdb-pastille-accent { background: var(--accent); color: var(--sur-accent); }
+.page-tdb .tdb-case .ta-tuile-vide { margin: var(--esp-4) 0; }
+
+/* légende des mois et rangée « bientôt » */
+.page-tdb .tdb-legende { display: flex; flex-wrap: wrap; gap: var(--esp-4) var(--esp-8); margin-top: var(--esp-5); color: var(--texte2); font-size: var(--fs-menu); }
+.page-tdb .tdb-puce { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: var(--esp-2); vertical-align: -1px; }
+.page-tdb .tdb-puce-jaune { background: var(--accent); }
+.page-tdb .tdb-puce-gris { background: var(--texte2); opacity: .55; }
+.page-tdb .tdb-puce-hachure { background: repeating-linear-gradient(45deg, var(--accent) 0 4px, var(--panneau) 4px 7px); border: 1px solid var(--accent-trait); }
+.page-tdb .tdb-pastilles { display: block; margin-top: var(--esp-3); line-height: 1; }
+.page-tdb .tdb-pastilles .tdb-pastille:first-child { margin-left: 0; }
+/* « Factures rangées » : trois taux alignés de la même façon (le nom et le pourcentage en gros sur une ligne, la barre dessous) ; « Compte » : bientôt, en gris */
+.page-tdb .tdb-taux-liste { display: flex; flex-direction: column; gap: var(--esp-7); min-width: 0; }
+.page-tdb .tdb-taux { display: flex; flex-direction: column; gap: var(--esp-2); min-width: 0; }
+.page-tdb .tdb-taux-tete { display: flex; justify-content: space-between; align-items: baseline; gap: var(--esp-5); font-size: var(--fs-texte); }
+.page-tdb .tdb-taux-tete b { font-size: calc(var(--fs-chiffre) * 1.4); font-weight: var(--poids-moyen); line-height: 1.1; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.page-tdb .tdb-taux-absent .tdb-taux-tete { color: var(--texte2); }
+.page-tdb .tdb-taux-raison { color: var(--texte2); font-size: var(--fs-menu); }
+.page-tdb [data-role="tdb-compte-bientot"] .tdb-taux-tete b { font-size: var(--fs-texte); }
+
+/* la bulle d'une case (suit la souris ; au clavier : sous la case) */
+.page-tdb .tdb-bulle { position: fixed; z-index: 900; max-width: 320px; padding: var(--esp-5) var(--esp-7); border-radius: var(--rayon-carte); background: var(--texte); color: var(--fond); font-size: var(--fs-texte); line-height: 1.5; pointer-events: none; box-shadow: var(--ombre); }
+.page-tdb .tdb-bulle[hidden] { display: none; }
+.page-tdb .tdb-bulle-titre { font-weight: var(--poids-moyen); }
+
+/* le détail d'une case */
+.page-tdb .tdb-fil { color: var(--texte2); font-size: var(--fs-texte); }
+.page-tdb .tdb-fil .ct-lien { font-size: var(--fs-texte); color: var(--lien); font-weight: var(--poids-moyen); }
+.page-tdb .tdb-plein { display: flex; flex-direction: column; gap: var(--esp-6); background: var(--panneau); border: 1px solid var(--bordure); border-radius: var(--rayon-carte); padding: var(--esp-9); min-width: 0; }
+.page-tdb .tdb-plein .tdb-periode { margin-top: 0; }
+.page-tdb .tdb-phrase { margin: 0; font-size: var(--fs-texte); line-height: 1.5; }
+.page-tdb .tdb-phrase .ct-lien, .page-tdb .tdb-plein .aide .ct-lien { font-size: var(--fs-texte); color: var(--lien); }
+.page-tdb .tdb-sous-titre { margin: var(--esp-5) 0 0; color: var(--texte2); font-size: var(--fs-menu); font-weight: var(--poids-moyen); letter-spacing: .05em; text-transform: uppercase; }
+.page-tdb .tdb-plein .aide { margin: 0; }
+.page-tdb .tdb-plein .tdb-taux-liste { max-width: 520px; }
+
+/* des rangées (liens) posées sur un seul graphique en barres : le nom à gauche, la barre et son chiffre dans le graphique */
+.page-tdb .tdb-rangees { position: relative; min-width: 0; }
+.page-tdb .tdb-rangees-dessin { position: absolute; top: 0; bottom: 0; left: 230px; right: 0; pointer-events: none; }
+.page-tdb .tdb-rangee { position: relative; display: flex; align-items: center; padding: 0 var(--esp-4); border-radius: var(--rayon); color: var(--texte); text-decoration: none; font-size: var(--fs-texte); }
+.page-tdb a.tdb-rangee { cursor: pointer; }
+.page-tdb a.tdb-rangee:hover { background: var(--accent-a1f); }
+.page-tdb a.tdb-rangee:focus-visible { outline: 2px solid var(--accent-trait); outline-offset: -2px; }
+.page-tdb .tdb-rangee-nom { width: 216px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

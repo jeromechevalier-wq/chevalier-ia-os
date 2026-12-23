@@ -132,12 +132,11 @@ test('B4-3 cas 8 : dans les bulles de calcul et les phrases du cadre, plus aucun
   assert.equal(b.dernier.titre, 'Économies au dernier prix : pas assez de données pour le calculer');
   assert.doesNotMatch(`${b.dernier.titre} ${b.dernier.total} ${b.moyen.titre} ${b.moyen.total}`, /[—–]/);
 });
-test('B4-4 case « Économies obtenues » : cas vide = « – ⓘ » (la bulle dit pourquoi et quoi faire), la phrase du dessous reste ; un montant qui manque = « – ⓘ », suivi du ⓘ du calcul', async () => {
-  const c = code('js/modules/tableauachats/case-economies.js');
-  assert.match(c, /dataset: \{ role: 'economies-vide-chiffre' \} \}, valeurManquante\(BULLE_ECONOMIES_VIDE, 'Économies obtenues'\)\), h\('p', \{ class: 'ta-sous', dataset: \{ role: 'economies-vide' \} \}, modele\.sous\)/);
-  assert.match(c, /celluleRaison\('pas assez de données pour le calculer', `economies-\$\{cle\}-raison`, `Économies \$\{libelle\}`\), ' ', infoBulle\(/);
-  assert.doesNotMatch(c, TIRET_SEUL);
-  assert.match(lire('js/modules/tableauachats/case-economies.js'), /BULLE_ECONOMIES_VIDE = 'Aucun prix convenu pour l’instant : note un résultat dans l’écran « Négociations » pour voir ici ce qu’il fait gagner\.'/);
+test('B4-4 case « Économies obtenues » : supprimée avec l’ancien tableau de bord (23/12/2026) ; son fichier est rangé, plus rien ne le charge ; les phrases des économies restent sans tiret seul', async () => {
+  assert.equal(existsSync(new URL('../js/modules/tableauachats/case-economies.js', import.meta.url)), false);
+  assert.equal(existsSync(new URL('../outils/a-retirer/js/modules/tableauachats/case-economies.js.to-be-removed', import.meta.url)), true); // rangé, jamais supprimé
+  assert.doesNotMatch(lire('js/modules/tableauachats/ecran.js') + lire('js/modules/tableauachats/ecrans.js') + lire('js/modules/tableauachats/une-page.js'), /case-economies|caseEconomies/);
+  assert.doesNotMatch(code('js/modules/achatscommun/negociation-fournisseur.js'), TIRET_SEUL);
 });
 
 test('B5 tuiles « chiffre » (Dirigeant, Pilotage) : sans chiffre = « – ⓘ » ; variation non calculable = « Variation : – ⓘ » ; la tuile vide d’un bloc (« Pas encore de données. ») ne change pas', () => {
@@ -150,13 +149,10 @@ test('B5 tuiles « chiffre » (Dirigeant, Pilotage) : sans chiffre = « – ⓘ 
   assert.doesNotMatch(c, /'—'|'Variation non calculable\.'/);
 });
 
-test('B6 onglet « Fournisseurs et agences » : SIREN, Agences, Dernière facture et Part sans valeur = « – ⓘ » avec leur bulle ; plus de tiret seul', () => {
-  const c = code('js/modules/tableauachats/onglet-fournisseurs.js');
-  for (const [cle, libelle] of [['siren', 'SIREN'], ['agences', 'Agences'], ['derniere', 'Dernière facture'], ['part', 'Part']]) assert.match(c, new RegExp(`valeurManquante\\(BULLES_FOURNISSEURS\\.${cle}, '${libelle}'\\)`), cle);
-  assert.match(c, /siren: 'SIREN inconnu : il n’a pas été lu sur les factures de ce fournisseur\.'/);
-  assert.match(c, /part: 'Part non calculable : aucune dépense sur la sélection\.'/);
-  assert.doesNotMatch(c, TIRET_SEUL);
-  assert.match(c, /f\.siren \? `SIREN \$\{f\.siren\}` : 'SIREN inconnu'/); // dans la phrase du détail (cas 8) : en toutes lettres
+test('B6 onglet « Fournisseurs et agences » : supprimé avec l’ancien tableau de bord (23/12/2026) ; son fichier est rangé, plus rien ne le charge', () => {
+  assert.equal(existsSync(new URL('../js/modules/tableauachats/onglet-fournisseurs.js', import.meta.url)), false);
+  assert.equal(existsSync(new URL('../outils/a-retirer/js/modules/tableauachats/onglet-fournisseurs.js.to-be-removed', import.meta.url)), true); // rangé, jamais supprimé
+  assert.doesNotMatch(lire('js/modules/tableauachats/ecran.js') + lire('js/modules/tableauachats/ecrans.js'), /onglet-fournisseurs|rendreFournisseurs/);
 });
 
 test('B7-1 liste des Fournisseurs : « Factures » et « SIREN » sans valeur = « – ⓘ » ; IBAN absent = « – ⓘ » ; la bulle de « Factures » dit ce qui est vrai', () => {
