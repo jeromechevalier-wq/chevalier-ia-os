@@ -921,7 +921,9 @@ describe('B1 les neuf alertes sont des modèles réglables', () => {
   test('B1 chaque alerte n’accepte que SES variables ; les six modèles gardent la liste des participants', () => {
     assert.deepEqual(L.variablesInconnues('{client} {creneau} {lien}', 'alerte-commun'), []);
     assert.deepEqual(L.variablesInconnues('{nom}', 'alerte-commun'), ['nom']);
-    assert.deepEqual(L.variablesInconnues('{lien}', 'alerte-incomprise'), ['lien'], 'le lien n’existe que pour « commun » et « aucun »');
+    for (const t of L.SOUS_TYPES_ALERTE) assert.deepEqual(L.variablesInconnues('{lien}', L.cleAlerte(t)), [], `${t} : le lien peut s’ajouter à la main`);
+    assert.deepEqual(L.SOUS_TYPES_ALERTE.filter((t) => L.MODELES_ALERTE_DEFAUT[L.cleAlerte(t)].includes('{lien}')), ['commun', 'aucun', 'solde-bas'], 'textes de départ : pas de lien dans les six alertes d’information');
+    assert.deepEqual(L.variablesInconnues('{lien}', 'rappel'), ['lien'], 'jamais dans un SMS à un participant');
     assert.deepEqual(L.variablesInconnues('{creneau}', 'alerte-aucun'), ['creneau']);
     assert.deepEqual(L.variablesInconnues('{reponse} {nom}', 'alerte-tardive'), []);
     assert.deepEqual(L.variablesInconnues('{adresse} {client}', 'confirmation'), []);
@@ -1021,11 +1023,48 @@ describe('B2 le lien du rendez-vous dans les alertes « commun » et « aucun »
     const plusTard = L.smsDus({ ...args, parametres, messages: [envoye], maintenant: parisEnISO(2026, 11, 20, 12) }).filter((d) => d.typeMessage === 'alerte');
     assert.equal(plusTard.length, 0, 'le créneau est passé, mais la pro a déjà été prévenue');
   });
-  test('B2 un modèle stocké qui écrit {lien} pour une alerte qui ne le prévoit pas part sans lien', () => {
-    const p = { ...parametres, modeles: { 'alerte-incomprise': 'RDV {client} : {nom} {lien}' } };
-    const [a] = alertes({ rdv: rdv(), participants: [{ ...rep('a', []), etatReponse: 'incomprise', reponse: 'bof', reponseLe: parisEnISO(2026, 11, 14, 11), idReponse: 'x1' }], lien: LIEN, parametres: p });
-    assert.equal(a.texte, 'RDV M. Durand : a');
-    assert.doesNotMatch(a.texte, /https|\{/);
+  test('B2 {lien} ajouté à la main dans une alerte d’information : elle part avec l’adresse, et sans accolade si l’adresse manque', () => {
+    const p = { ...parametres, modeles: { 'alerte-incomprise': 'RDV {client} : {nom}\n{lien}' } };
+    const args = { rdv: rdv(), participants: [{ ...rep('a', []), etatReponse: 'incomprise', reponse: 'bof', reponseLe: parisEnISO(2026, 11, 14, 11), idReponse: 'x1' }], parametres: p };
+    assert.equal(alertes({ ...args, lien: LIEN })[0].texte, `RDV M. Durand : a\n${LIEN}`);
+    assert.equal(alertes(args)[0].texte, 'RDV M. Durand : a');
+  });
+  describe('B2 un seul lien par tour de propositions, pour les deux alertes de décision', () => {
+    const COMMUN = [rep('a', [1]), rep('b', [1])];
+    const AUCUN = [rep('a', [1]), rep('b', [2])];
+    const parti = (d, extra = {}) => ({ id: d.idEcheance, echeance: d.idEcheance, texte: d.texte, typeMessage: 'alerte', etatEnvoi: 'envoye', sens: 'sortant', tour: d.tour, ...extra });
+    for (const [nom, avant, apres, attendu] of [['« commun » puis « aucun »', COMMUN, AUCUN, 'aucun'], ['« aucun » puis « commun »', AUCUN, COMMUN, 'commun']]) {
+      test(`B2 ${nom} dans le même tour : la seconde part sans lien`, () => {
+        const [un] = alertes({ rdv: rdv(), participants: avant, lien: LIEN });
+        assert.ok(un.texte.endsWith(LIEN));
+        const [deux] = alertes({ rdv: rdv(), participants: apres, lien: LIEN, messages: [parti(un)] });
+        assert.equal(deux.sousType, attendu);
+        assert.doesNotMatch(deux.texte, /https|\{|\n$/);
+      });
+    }
+    test('B2 nouveau tour, envoi abandonné, ou première alerte partie sans lien : le lien est là', () => {
+      const [un] = alertes({ rdv: rdv(), participants: COMMUN, lien: LIEN });
+      const suite = (messages, r = rdv()) => alertes({ rdv: r, participants: AUCUN, lien: LIEN, messages }).find((x) => x.sousType === 'aucun').texte;
+      assert.ok(suite([parti(un)], rdv({ tour: 2 })).endsWith(LIEN), 'nouveau tour');
+      assert.ok(suite([parti(un, { etatEnvoi: 'abandonne' })]).endsWith(LIEN), 'envoi abandonné : aucun lien reçu');
+      assert.ok(suite([parti(un, { texte: 'RDV M. Durand : tous dispos.' })]).endsWith(LIEN), 'première alerte sans lien');
+    });
+    test('B2 deux numéros d’alerte : chacun reçoit le lien une fois ; un numéro ajouté ensuite le reçoit aussi', () => {
+      const n2 = { id: 'n2', libelle: 'Autre', numero: '+33700000002', actif: true };
+      const p2 = { ...parametres, numerosAlerte: [...parametres.numerosAlerte, n2] };
+      const un = alertes({ rdv: rdv(), participants: COMMUN, lien: LIEN, parametres: p2 });
+      assert.deepEqual(un.map((x) => x.texte.endsWith(LIEN)), [true, true]);
+      const deux = alertes({ rdv: rdv(), participants: AUCUN, lien: LIEN, parametres: p2, messages: [parti(un[0])] });
+      assert.deepEqual(deux.map((x) => [x.numero, x.texte.endsWith(LIEN)]), [[T, false], [n2.numero, true]]);
+    });
+    test('B2 un lien ajouté à la main dans une alerte d’information ne prive pas l’alerte de décision du sien, et reste même après elle', () => {
+      const p = { ...parametres, modeles: { 'alerte-incomprise': 'RDV {client} : {nom}\n{lien}' } };
+      const flou = [{ ...rep('a', []), etatReponse: 'incomprise', reponse: 'bof', idReponse: 'x1' }, rep('b', [1])];
+      const [info] = alertes({ rdv: rdv(), participants: flou, lien: LIEN, parametres: p });
+      const [decision] = alertes({ rdv: rdv(), participants: COMMUN, lien: LIEN, parametres: p, messages: [parti(info)] });
+      assert.ok(decision.texte.endsWith(LIEN));
+      assert.ok(alertes({ rdv: rdv(), participants: flou, lien: LIEN, parametres: p, messages: [parti(decision)] })[0].texte.endsWith(LIEN));
+    });
   });
   test('B2 un modèle qui ne donne aucun texte (« {lien} » seul, sans adresse) n’envoie aucune alerte', () => {
     const p = { ...parametres, modeles: { 'alerte-commun': '{lien}' } };
@@ -1106,7 +1145,8 @@ describe('B1 contrôle d’un modèle avant enregistrement', () => {
     assert.equal(L.validerModele('RDV {client} : {lien}', 'alerte-commun').ok, true);
     assert.equal(L.validerModele('   ', 'alerte-commun').ok, false);
     assert.match(L.validerModele('{nom}', 'alerte-commun').message, /Variable inconnue ici : \{nom\}.*\{client\}, \{creneau\}, \{lien\}/);
-    assert.match(L.validerModele('{lien}', 'alerte-incomprise').message, /Variable inconnue ici : \{lien\}/);
+    assert.equal(L.validerModele('RDV {client} : {lien}', 'alerte-incomprise').ok, true, 'ajout à la main permis');
+    assert.match(L.validerModele('{lien}', 'rappel').message, /Variable inconnue ici : \{lien\}/);
     const deux = L.validerModele('{lien} et encore {lien}', 'alerte-aucun');
     assert.equal(deux.ok, false);
     assert.match(deux.message, /une seule fois/);

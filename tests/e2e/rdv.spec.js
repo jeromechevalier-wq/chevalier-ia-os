@@ -329,7 +329,7 @@ test('12 le nombre de caractères de chaque SMS est affiché, la règle des acce
   await page.getByRole('button', { name: 'Enregistrer' }).click();
   await expect.poll(async () => (await lireDocument('rdv_parametres/reglages'))?.modeles?.rappel).toBe('Rappel : foret {client} {heure}');
   await capture(page, '12-modeles');
-  // B1 / B2 / B4 : les alertes sont des modèles réglables ; seul « commun » et « aucun » portent {lien} ; le coût est une estimation datée
+  // B1 / B2 / B4 : les alertes sont des modèles réglables ; seuls « commun » et « aucun » portent {lien} au départ, il s'ajoute à la main ailleurs ; le coût est une estimation datée
   const commun = section.locator('[data-modele="alerte-commun"]');
   await expect(commun.locator('.rdv-modele-texte')).toContainText('https://chevalier-ia-os.web.app/#/rdv/liste/'); // l'adresse réelle de l'espace (ici : chez Jérôme)
   await expect(commun.locator('.rdv-modele-compte')).toHaveText(/· 1 SMS$/); // le texte de départ tient en UN SMS avec l'adresse de cet espace
@@ -338,9 +338,12 @@ test('12 le nombre de caractères de chaque SMS est affiché, la règle des acce
   await expect(section.locator('[data-modele="alerte-incomprise"] .rdv-modele-sanslien')).toHaveCount(0);
   await section.locator('[data-action="modifier-modele-alerte-incomprise"]').click();
   const champAlerte = page.getByLabel('Modèle : Alerte : réponse non comprise');
-  await champAlerte.fill('RDV {client} : {lien} ?');
+  await champAlerte.fill('RDV {client} : {creneau} ?');
   await page.getByRole('button', { name: 'Enregistrer' }).click();
-  await expect(page.locator('.toast, [role="alert"]').filter({ hasText: 'Variable inconnue ici : {lien}' }).first()).toBeVisible();
+  await expect(page.locator('.toast, [role="alert"]').filter({ hasText: 'Variable inconnue ici : {creneau}' }).first()).toBeVisible();
+  await champAlerte.fill('RDV {client} : réponse de {nom} à lire.\n{lien}'); // {lien} ajouté à la main : l'aperçu dit la longueur sans lui
+  await expect(page.locator('.dialogue [data-role="sans-lien"]')).toContainText('Sans le lien, ce texte ferait');
+  await capture(page, '12-alerte-lien-a-la-main');
   await champAlerte.fill('RDV {client} : {nom} a dit "{reponse}"');
   await expect(page.locator('.dialogue .rdv-compteur-sms')).toContainText('1 SMS');
   await page.getByRole('button', { name: 'Enregistrer' }).click();
