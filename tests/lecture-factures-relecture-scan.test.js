@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import { pdf, xmlFacturX } from './_pdf-essai.js';
 import { lireFacture, ErreurIaTransitoire } from '../functions/src/base/lecture-factures/moteur.js';
 import { REGLES_FOURNISSEURS } from '../functions/src/base/lecture-factures/fournisseurs/index.js';
-import { relireParCode, scanRelisible, empreinteLecture, deciderRelecture, SQL_CADRES_DES_LIGNES, SQL_CORRECTIONS_EN_VIGUEUR, sommeExacte, RAISONS_CODE, RAISONS_SCAN, RAISONS_SANS_APPEL, RAISONS_EN_FRANCAIS, SIGNALEMENTS_CODE } from '../functions/src/base/relecture-facture.js';
+import { relireParCode, scanRelisible, empreinteLecture, empreinteEssai, deciderRelecture, SQL_CADRES_DES_LIGNES, SQL_CORRECTIONS_EN_VIGUEUR, sommeExacte, RAISONS_CODE, RAISONS_SCAN, RAISONS_SANS_APPEL, RAISONS_EN_FRANCAIS, SIGNALEMENTS_CODE } from '../functions/src/base/relecture-facture.js';
 import {
   relireScansLot, iaPourScan, modeDemande, empreintesEssai, essaiCouvreScans, texteRapportScans, noterCoutScan, ROBOT_SCANS, WORKFLOW_SCAN, SQL_DEPENSE_SCANS, SQL_MOYENNE_SCANS, SQL_COUT_SCAN,
   LOT_SCANS_MAX, PLAFOND_TOTAL_SCANS_EUR, COUT_INCONNU_EUR, LOT_TOUS_MAX, PLAFOND_TOTAL_TOUS_EUR, SQL_SCANS_CANDIDATS, partDe, dejaVuesEssai, aEcrireEssai,
@@ -101,17 +101,19 @@ function monde(factures, options = {}) {
   const stockage = { async lire(_s, chemin) { const id = /essai\/([0-9a-f-]+)\.pdf/.exec(chemin)?.[1]; const f = factures[id]; return !f || f.sansFichier ? null : { contenu: f.octets ?? OCTETS_SCAN }; } };
   return { ...m, m, couts, ordre, stockage, acces: creerAccesBase({ ouvrirConnexion }) };
 }
-/** Une relecture par la porte. `mode` : essai (défaut), pour_de_bon ou compter. Un pour de bon sans empreinte donnée prend celle de la lecture attendue. */
-async function relire(f, reponses, { mode = 'essai', empreinte, options = {}, w = monde({ [F1]: f }, options), client = fauxClient(reponses), avecAcceptees = false, tousFournisseurs = false, espace = IDENTITE, moteur = lireFacture, version = VERSION, plus = {} } = {}) {
+/** Une relecture par la porte. `mode` : essai (défaut), pour_de_bon ou compter. Le pour de bon reçoit la lecture rangée par l'essai (`lecture`) ; il n'a pas de client d'IA. */
+async function relire(f, reponses, { mode = 'essai', empreinte, lecture = {}, options = {}, w = monde({ [F1]: f }, options), client = fauxClient(reponses), avecAcceptees = false, tousFournisseurs = false, espace = IDENTITE, moteur = lireFacture, version = VERSION, plus = {} } = {}) {
   const r = await relireParCode({ lireFacture: moteur, acces: w.acces, robot: ROBOT_SCANS, routine: ROUTINE, config: CONFIG, factureId: F1, qui: JEROME, parOu: 'lot', stockage: w.stockage, espace, versionRegles: version,
     ecrire: mode === 'pour_de_bon', maintenant: () => Date.parse('2026-12-23T10:00:00Z'),
-    ia: { ...iaPourScan({ mode, client, modele: 'essai/principal', modeleSecours: 'essai/secours', avecAcceptees, tousFournisseurs, empreinteAttendue: empreinte ?? null }), ...plus } });
+    ia: { ...iaPourScan({ mode, client, modele: 'essai/principal', modeleSecours: 'essai/secours', avecAcceptees, tousFournisseurs, empreinteAttendue: empreinte ?? null, lectureEssai: lecture }), ...plus } });
   return { r, w, client };
 }
-/** Essai puis pour de bon, avec l'empreinte de l'essai ; la même lecture aux deux tours. */
+/** Ce que le fichier de l'essai rend au pour de bon : passé par du JSON, comme sur le disque. */
+const surDisque = (r) => JSON.parse(JSON.stringify(r.lecture_essai));
+/** Essai, puis pour de bon avec l'empreinte et la lecture de l'essai : aucune réponse d'IA n'est donnée au second (un appel ferait échouer le test). */
 async function pourDeBon(faire, reponses, options = {}) {
   const essai = await relire(faire(), reponses, options);
-  return { essai, ...(await relire(faire(), reponses, { ...options, mode: 'pour_de_bon', empreinte: essai.r.empreinte })) };
+  return { essai, ...(await relire(faire(), [], { ...options, mode: 'pour_de_bon', empreinte: essai.r.empreinte, lecture: surDisque(essai.r) })) };
 }
 const surFacture = (w) => w.ordre.filter((q) => q.sql !== SQL_COUT_SCAN);
 const ecritMetier = (w) => w.ecritures.scans.length + w.ecritures.remplacements.length + w.ecritures.relier.length;
@@ -148,7 +150,7 @@ describe('RS-1 à RS-4 : sans `ia` rien ne change ; les contrôles gratuits', ()
   });
   test('RS-1 un appelant qui oublie une garde est refusé avant toute lecture (erreur de programmation)', async () => {
     const w = monde({ [F1]: FACTURE() });
-    for (const o of [{ mode: 'pour_de_bon' }, { espace: null }, { plus: { jugerRecul: null } }, { plus: { noterCout: null } }, { plus: { client: null } }]) await assert.rejects(relire(FACTURE(), [], { w, ...o }), TypeError);
+    for (const o of [{ mode: 'pour_de_bon' }, { mode: 'pour_de_bon', empreinte: 'a'.repeat(64), lecture: null }, { espace: null }, { plus: { jugerRecul: null } }, { plus: { noterCout: null } }, { plus: { client: null } }]) await assert.rejects(relire(FACTURE(), [], { w, ...o }), TypeError);
     await assert.rejects(relire(FACTURE(), [], { w, mode: 'pour_de_bon', plus: { compter: true } }), TypeError);
     assert.equal(w.ouvertures.n, 0);
   });
@@ -186,13 +188,11 @@ describe('RS-5, RS-6, RS-10 à RS-12 : ce qui est gardé, ce qui est remplacé',
   test('RS-5 relecture pas gardée par le moteur : « relecture_non_retenue », rien d\'écrit sur la facture, coût noté', async () => {
     const cas = { 'somme fausse': LU({ total_ht: 999 }), 'autre total': LU({ total_ht: 120, total_tva: 24, total_ttc: 144, lignes: LU().lignes.slice(0, 2) }), 'échec technique': new Error('503') };
     for (const [quoi, seconde] of Object.entries(cas)) {
-      for (const mode of ['essai', 'pour_de_bon']) {
-        const { r, w } = await relire(FACTURE(), [LU(), seconde], { mode, empreinte: 'a'.repeat(64) });
-        assert.deepEqual([r.resultat, r.raisons, r.ecrit, r.empreinte], ['gardee', ['relecture_non_retenue'], false, undefined], quoi);
-        assert.equal(ecritMetier(w), 0, quoi);
-        assert.equal(w.couts.length, seconde instanceof Error ? 1 : 2, quoi);
-        assert.equal(w.ecritures.fiches.length, mode === 'essai' ? 0 : 1, 'pour de bon : la fiche d\'enquête seulement');
-      }
+      const { r, w } = await relire(FACTURE(), [LU(), seconde]);
+      assert.deepEqual([r.resultat, r.raisons, r.ecrit, r.empreinte, r.lecture_essai], ['gardee', ['relecture_non_retenue'], false, undefined, undefined], quoi);
+      assert.equal(ecritMetier(w), 0, quoi);
+      assert.equal(w.couts.length, seconde instanceof Error ? 1 : 2, quoi);
+      assert.equal(w.ecritures.fiches.length, 0, 'sans empreinte : jamais de pour de bon, donc jamais de fiche');
     }
     // La première lecture ne tombe pas juste et la relecture donne un autre numéro : un PDF à plusieurs documents est possible.
     assert.deepEqual((await relire(FACTURE(), [LU({ total_ttc: 999, numero: '9000000002' }), LU()])).r.raisons, ['relecture_non_retenue']);
@@ -205,8 +205,8 @@ describe('RS-5, RS-6, RS-10 à RS-12 : ce qui est gardé, ce qui est remplacé',
   test('RS-6 relecture gardée, même en-tête, lignes différentes : lignes remplacées, fiche d\'enquête complète, puis liens refaits', async () => {
     const { essai, r, w, client } = await pourDeBon(() => FACTURE(), AVANT);
     assert.deepEqual([essai.r.resultat, essai.r.ecrit, essai.r.lignes], ['lignes_remplacees', false, { avant: 3, apres: 3 }]);
-    assert.deepEqual([r.resultat, r.ecrit, r.fiche, r.appels, r.regle], ['lignes_remplacees', true, true, 2, REGLE.id]);
-    assert.equal(client.vus.length, 2);
+    assert.deepEqual([r.resultat, r.ecrit, r.fiche, r.appels, r.regle], ['lignes_remplacees', true, true, 0, REGLE.id]);
+    assert.deepEqual([essai.r.appels, essai.client.vus.length, client.vus.length, w.couts.length], [2, 2, 0, 0], 'le pour de bon ne paie rien');
     assert.deepEqual(w.ecritures.remplacements[0].lignes.map((l) => [l.quantite, l.prix_unitaire_ht, l.montant_ht]), [[2, 50, 100], [5, 4, 20], [null, null, 10]]);
     const { ajout } = w.ecritures.scans[0];
     assert.deepEqual([ajout.regle_fournisseur, ajout.relecture.lecture, ajout.relecture.scan, Object.hasOwn(ajout, 'lecture')], [REGLE.id, 'ia_regle', SCAN, false]);
@@ -228,8 +228,8 @@ describe('RS-5, RS-6, RS-10 à RS-12 : ce qui est gardé, ce qui est remplacé',
   });
   test('RS-10 en-tête relu différent du scan AFFICHÉ (un centime, un chiffre du numéro, la date, la TVA absente) : gardée, rien d\'écrit, coût noté', async () => {
     for (const [plus, raison] of [[{ montant_ttc: 156.01 }, 'totaux_differents'], [{ montant_ht: 129.99 }, 'totaux_differents'], [{ montant_tva: null }, 'totaux_differents'], [{ date_facture: '2026-06-29' }, 'totaux_differents'], [{ numero: '9000000007' }, 'numero_different']]) {
-      const { r, w } = await pourDeBon(() => FACTURE({ affiche: AFFICHE(plus) }), AVANT);
-      assert.deepEqual([r.resultat, r.raisons, ecritMetier(w), w.couts.length], ['gardee', [raison], 0, 2], JSON.stringify(plus));
+      const { essai, r, w } = await pourDeBon(() => FACTURE({ affiche: AFFICHE(plus) }), AVANT);
+      assert.deepEqual([r.resultat, r.raisons, ecritMetier(w), essai.w.couts.length], ['gardee', [raison], 0, 2], JSON.stringify(plus));
     }
   });
   test('RS-11 un avoir rangé ne devient jamais une facture ; une facture ne devient un avoir qu\'avec la preuve du moteur', async () => {
@@ -329,14 +329,13 @@ describe('RS-13, RS-18, RS-20 : essai, coûts, une seule fois, empreinte', () =>
     assert.deepEqual(w.couts.map((c) => [c.facture, c.etape]), [[F1, 'lecture'], [F1, 'lecture_regle']]);
     assert.ok(w.couts.every((c) => c.cout > 0));
   });
-  test('RS-13 le coût est écrit AVANT la facture ; une écriture refusée par la base laisse le coût', async () => {
+  test('RS-13 le pour de bon n\'écrit aucun coût ; une écriture refusée par la base remonte, sans rien payer', async () => {
     const { w } = await pourDeBon(() => FACTURE(), AVANT);
-    assert.deepEqual(w.ordre.slice(0, 2).map((q) => q.sql), [SQL_COUT_SCAN, SQL_COUT_SCAN]);
-    assert.ok(surFacture(w).length > 0);
+    assert.deepEqual([w.couts.length, surFacture(w).length > 0], [0, true]);
     const essai = await relire(FACTURE(), AVANT);
     const w2 = monde({ [F1]: FACTURE() }, { erreurRemplacer: Object.assign(new Error('panne'), { code: 'XX000' }) });
-    await assert.rejects(relire(null, AVANT, { w: w2, mode: 'pour_de_bon', empreinte: essai.r.empreinte }));
-    assert.equal(w2.couts.length, 2);
+    await assert.rejects(relire(null, [], { w: w2, mode: 'pour_de_bon', empreinte: essai.r.empreinte, lecture: surDisque(essai.r) }), /panne/);
+    assert.equal(w2.couts.length, 0);
   });
   test('RS-13 le premier appel est noté avant que le second parte', async () => {
     const w = monde({ [F1]: FACTURE() });
@@ -374,10 +373,9 @@ describe('RS-13, RS-18, RS-20 : essai, coûts, une seule fois, empreinte', () =>
   test('RS-18 une fois écrite, ou gardée pour de bon à la même version des règles : plus aucun appel, aucune fiche de plus', async () => {
     await sansAppel(FACTURE({ affiche: AFFICHE({}, { regle_fournisseur: REGLE.id }) }), 'deja_relue');
     // Chaque refus de la porte, y compris ceux dont la raison n'est pas une des six (en-tête différent) : la fiche écrite suffit à ne plus payer.
-    const cas = [[FACTURE, [LU(), LU({ total_ht: 999 })]], [() => FACTURE({ affiche: AFFICHE({ montant_ttc: 157 }) }), AVANT], [() => FACTURE({ gesteFacture: true }), AVANT]];
+    const cas = [[() => FACTURE({ liens: [{ id: 'ligne-1', reporte: false, travaille: true }] }), AVANT], [() => FACTURE({ affiche: AFFICHE({ montant_ttc: 157 }) }), AVANT], [() => FACTURE({ gesteFacture: true }), AVANT]];
     for (const [faire, reponses] of cas) {
-      const essai = await relire(faire(), reponses);
-      const { w } = await relire(faire(), reponses, { mode: 'pour_de_bon', empreinte: essai.r.empreinte ?? 'a'.repeat(64) });
+      const { w } = await pourDeBon(faire, reponses);
       const { apres } = w.ecritures.fiches[0];
       const derniere = { resultat: apres.resultat, raisons: JSON.stringify(apres.raisons), version_regles: apres.version_regles, scan_apres: apres.scan_id, signalements: apres.signalements, regle_fournisseur: apres.regle_fournisseur };
       const reprise = { ...faire(), derniere, ...(apres.scan_id === SCAN ? {} : { affiche: { ...faire().affiche, id: apres.scan_id } }) };
@@ -388,24 +386,60 @@ describe('RS-13, RS-18, RS-20 : essai, coûts, une seule fois, empreinte', () =>
     // La fiche d'une relecture GRATUITE par le code (« pdf », sans règle notée) ne compte pas.
     assert.ok(scanRelisible({ etat: { statut: 'a_valider', cles_a_jour: true }, affiche: { id: SCAN, ...AFFICHE() }, versionRegles: VERSION, derniere: { raisons: ['pdf'], version_regles: VERSION, scan_apres: SCAN, regle_fournisseur: null } }).regle);
   });
-  test('RS-20 l\'empreinte : un nombre, le type ou le nombre de lignes différent de l\'essai = « differe_de_l_essai » ; la désignation seule : écrit', async () => {
-    const essai = await relire(FACTURE(), AVANT);
-    const autres = {
-      quantite: autreLigne(0, { quantite: 4, prix_unitaire_ht: 25 }), montant: LU({ lignes: LU().lignes.map((l, i) => (i === 0 ? { ...l, quantite: 1, prix_unitaire_ht: 90, total_ht: 90 } : i === 1 ? { ...l, quantite: 5, prix_unitaire_ht: 6, total_ht: 30 } : l)) }),
-      nombre: LU({ lignes: [...LU().lignes.slice(0, 1), { designation: 'Surcharge energie', quantite: 5, unite: 'M3', prix_unitaire_ht: 6, total_ht: 30, taux_tva: 20 }] }), type: AVOIR(),
-    };
-    for (const [quoi, seconde] of Object.entries(autres)) {
-      const { r, w } = await relire(FACTURE(), [LU(), seconde], { mode: 'pour_de_bon', empreinte: essai.r.empreinte });
-      assert.deepEqual([r.raisons, r.ecrit, ecritMetier(w)], [['differe_de_l_essai'], false, 0], quoi);
+  test('RS-20 l\'IA rend un détail autrement d\'un appel à l\'autre (taux 20 ou vide, 0 ou vide) : le pour de bon écrit la lecture de l\'essai, sans la rappeler', async () => {
+    const FRAIS = (plus) => autreLigne(2, plus);   // la ligne de frais, sans quantité ni prix
+    const rangees = () => FACTURE({ lignes: RANGEES().map((l) => ({ ...l, taux_tva: null })) });
+    for (const lue of [FRAIS({ taux_tva: 20 }), FRAIS({ taux_tva: null }), LU({ lignes: [...LU().lignes, { designation: 'Ligne sans prix', quantite: 1, total_ht: 0 }] }), LU({ lignes: [...LU().lignes, { designation: 'Ligne sans prix', quantite: 1, total_ht: null }] })]) {
+      const avecBon = { ...lue, lignes: lue.lignes.map((l, i) => (i < 2 ? { ...l, bon_livraison: '90001' } : l)) };
+      const { essai, r, w, client } = await pourDeBon(rangees, [avecBon, avecBon]);
+      assert.deepEqual([r.resultat, r.ecrit, client.vus.length, r.empreinte], ['lignes_remplacees', true, 0, essai.r.empreinte]);
+      // Ce qui est écrit EST ce qui a été essayé : lignes entières et bons.
+      assert.deepEqual(w.ecritures.remplacements[0].lignes, surDisque(essai.r).document.lignes);
+      assert.equal(w.ecritures.scans[0].ajout.bons[0].numero, '90001');
+      assert.deepEqual(w.ecritures.scans[0].ajout.bons, surDisque(essai.r).document.scan.extraction.bons);
     }
-    const { r } = await relire(FACTURE(), [LU(), autreLigne(0, { designation: 'BETON ESSAI RELU' })], { mode: 'pour_de_bon', empreinte: essai.r.empreinte });
-    assert.equal(r.ecrit, true);
-    assert.match(essai.r.empreinte, /^[0-9a-f]{64}$/);
+  });
+  test('RS-20 une lecture rangée qui n\'est plus celle du rapport (quantité, prix, montant, désignation, bon, type), un autre fichier, un autre scan ou d\'autres règles : refus, rien d\'écrit, pas même une fiche', async () => {
+    const essai = await relire(FACTURE(), AVANT);
+    const tenter = async (changer, { f = FACTURE(), ...o } = {}) => {
+      const lecture = surDisque(essai.r); changer(lecture);
+      const w = monde({ [F1]: f });
+      await assert.rejects(relire(null, [], { w, mode: 'pour_de_bon', empreinte: essai.r.empreinte, lecture, ...o }), (e) => { assert.ok(e instanceof ErreurPorte && e.statut === 409, String(e)); tenter.code = e.code; return true; });
+      assert.deepEqual([w.ordre.length, w.ecritures.fiches.length], [0, 0]);
+      return tenter.code;
+    };
+    const d = (x) => x.document;
+    for (const changer of [(x) => { d(x).lignes[0].quantite = 4; }, (x) => { d(x).lignes[0].prix_unitaire_ht = 51; }, (x) => { d(x).lignes[0].montant_ht = 101; }, (x) => { d(x).lignes[0].designation = 'AUTRE'; }, (x) => { d(x).lignes.pop(); },
+      (x) => { d(x).scan.extraction.bons = [{ numero: 'B-AUTRE', premiere_ligne: 1, derniere_ligne: 1 }]; }, (x) => { d(x).scan.type_document = 'avoir'; }, (x) => { d(x).lignes[2].taux_tva = null; }]) assert.equal(await tenter(changer), 'lecture_essai_differente');
+    const rien = () => {};
+    assert.equal(await tenter(rien, { version: 'fedcba987654' }), 'lecture_essai_perimee');
+    assert.equal(await tenter(rien, { f: FACTURE({ octets: Buffer.from(pdf({ texte: ' ' })) }) }), 'lecture_essai_perimee');
+    assert.equal(await tenter(rien, { f: FACTURE({ affiche: AFFICHE({ id: SCAN_NEUF }) }) }), 'lecture_essai_perimee');
+    assert.equal(await tenter((x) => { d(x).regle_fournisseur = null; }), 'lecture_essai_perimee');
+    assert.equal(await tenter((x) => { delete x.document; }), 'lecture_essai_perimee');
+    // Une ligne corrigée par une personne ENTRE l'essai et le pour de bon : elle reste.
+    const w = monde({ [F1]: FACTURE({ touchees: { 2: 'correction' }, corrections: { 2: { quantite: 7, champs_corriges: ['ligne_quantite'] } } }) });
+    const { r } = await relire(null, [], { w, mode: 'pour_de_bon', empreinte: essai.r.empreinte, lecture: surDisque(essai.r) });
+    assert.deepEqual([r.ecrit, r.lignes_gardees], [true, [{ position: 2, raison: 'correction' }]]);
+  });
+  test('RS-20 `empreinteLecture` dit seulement « mêmes valeurs » ; `empreinteEssai` couvre tout, sans dépendre de l\'ordre des clés', () => {
     const l = [range(1, 'A', 10, { quantite: 1, unite: 'M3', prix_unitaire_ht: 10 })];
     const e = (x, type = 'facture') => empreinteLecture({ scan: { type_document: type }, lignes: [{ ...l[0], ...x }] });
     assert.equal(e({ designation: 'B', unite: 'm3', remise_pct: 0 }), e({}));
     for (const x of [{ reference_fournisseur: 'R' }, { quantite: 2 }, { unite: 'T' }, { prix_unitaire_ht: 11 }, { remise_pct: 5 }, { montant_ht: 11 }, { taux_tva: 10 }]) assert.notEqual(e(x), e({}), JSON.stringify(x));
     assert.notEqual(e({}, 'avoir'), e({}));
+    const a = { scan_affiche: 's', fichier: 'f', version_regles: 'v', document: { scan: { x: 1, y: 2 }, lignes: l } };
+    assert.match(empreinteEssai(a), /^[0-9a-f]{64}$/);
+    assert.equal(empreinteEssai({ document: { lignes: l, scan: { y: 2, x: 1 } }, version_regles: 'v', fichier: 'f', scan_affiche: 's' }), empreinteEssai(a));
+    for (const c of ['scan_affiche', 'fichier', 'version_regles']) assert.notEqual(empreinteEssai({ ...a, [c]: 'autre' }), empreinteEssai(a), c);
+  });
+  test('RS-22 une facture refusée hier par « differe_de_l_essai » se reprend à la même version des règles, avec ou sans « tous les fournisseurs » ; les autres refus restent', async () => {
+    const derniere = (raison, regle = REGLE.id) => ({ resultat: 'gardee', raisons: JSON.stringify([raison]), version_regles: VERSION, scan_apres: SCAN, signalements: '[]', regle_fournisseur: regle });
+    for (const tousFournisseurs of [false, true]) {
+      const repris = await pourDeBon(() => FACTURE({ derniere: derniere('differe_de_l_essai') }), AVANT, { tousFournisseurs });
+      assert.deepEqual([repris.essai.r.sans_appel, repris.r.ecrit, repris.client.vus.length], [undefined, true, 0]);
+      for (const autre of ['recul', 'article_travaille', 'relecture_non_retenue']) await sansAppel(FACTURE({ derniere: derniere(autre) }), 'deja_relue', { tousFournisseurs });
+    }
   });
   test('les six raisons neuves ont leur phrase ; les signalements restent dans la liste fermée', () => {
     assert.deepEqual([...RAISONS_SCAN], ['relecture_non_retenue', 'avoir_garde', 'avoir_sans_preuve', 'recul', 'article_travaille', 'differe_de_l_essai']);
@@ -419,8 +453,9 @@ const bilan = (plus = {}) => ({ resultat: 'lignes_remplacees', raisons: [], ecri
 const uuid = (n) => `${String(n).padStart(8, '0')}-0000-4000-8000-000000000000`;
 /** Le lot avec un `relire` injecté ; chaque facture lue coûte `cout` (la « base » est le compteur `d.total`). */
 function lot(ids, { relire: une = async () => bilan(), deja = 0, cout = 0.01, ...plus } = {}) {
-  const d = { total: deja, lues: [], journal: [], depenses: 0 };
+  const d = { total: deja, rangees: [], lues: [], journal: [], depenses: 0 };
   return relireScansLot({ ids, mode: 'essai', installee: async () => true, depense: async () => { d.depenses += 1; return d.total; }, identiteEspace: async () => IDENTITE, clientPour: async () => ({ completer() {} }), journal: (l) => d.journal.push(l),
+    rangerLecture: async (id) => { d.rangees.push(id); }, lireLecture: async (id) => ({ id }),
     relire: async (a) => { d.lues.push(a); d.total += cout; return une(a, d); }, ...plus }).then((r) => ({ r, d }));
 }
 
@@ -451,7 +486,12 @@ describe('RS-14 à RS-17 : le lot', () => {
     const e = empreintesEssai(texteRapportScans(essai));
     assert.deepEqual([...e.keys()], [uuid(1), uuid(3)]);
     const { r, d } = await lot([uuid(3)], { mode: 'pour_de_bon', empreintes: e, relire: async () => bilan({ ecrit: true }) });
-    assert.deepEqual([r.arret, r.totaux.ecrites, d.lues[0].empreinteAttendue], ['fin', 1, 'b'.repeat(64)]);
+    assert.deepEqual([r.arret, r.totaux.ecrites, d.lues[0].empreinteAttendue, d.lues[0].lectureEssai, d.lues[0].client], ['fin', 1, 'b'.repeat(64), { id: uuid(3) }, null], 'ni clé ni client d\'IA');
+    // Le plafond n'empêche pas d'écrire ce qui est déjà payé ; une lecture absente (un essai d'avant ce changement) : refusée, le lot continue.
+    assert.equal((await lot([uuid(3)], { mode: 'pour_de_bon', empreintes: e, deja: 1.99, cout: 0 })).r.arret, 'fin');
+    const absente = await lot([uuid(1), uuid(3)], { mode: 'pour_de_bon', empreintes: e, lireLecture: async (id) => (id === uuid(1) ? null : { id }) });
+    assert.deepEqual([absente.r.lignes.map((l) => [l.resultat, ...l.raisons]), absente.d.lues.length, absente.r.arret], [[['refusee', 'lecture_essai_absente'], ['lignes_remplacees']], 1, 'fin']);
+    for (const [mode, manque] of [['essai', { rangerLecture: null }], ['pour_de_bon', { empreintes: e, lireLecture: null }]]) await assert.rejects(lot([uuid(1)], { mode, ...manque }), TypeError);
     for (const [ids, empreintes] of [[[uuid(1), uuid(2)], e], [[uuid(1), uuid(9)], e], [[uuid(1)], null]]) {
       const x = await lot(ids, { mode: 'pour_de_bon', empreintes });
       assert.deepEqual([x.r.arret, x.d.lues.length, x.d.depenses], ['sans_essai', 0, 0]);
@@ -504,14 +544,15 @@ describe('RS-14 à RS-17 : le lot', () => {
     const texte = texteRapportScans(r, { versionRegles: VERSION });
     assert.deepEqual([r.arret, r.totaux.a_ecrire, r.totaux.appels, ecritMetier(w)], ['fin', 1, 2, 0]);
     assert.doesNotMatch(texte, new RegExp(`${NUMERO}|Exemple|BETON|Surcharge|${SIREN}|\\b(130|156|100)\\b`, 'i'));
-    assert.match(texte, /Un essai n'est pas une promesse : le pour de bon RELIT chaque facture et repaie les appels/);
+    assert.match(texte, /Le pour de bon écrit les lectures de cet essai, rangées à côté du rapport : il ne rappelle pas l'IA/);
+    assert.deepEqual([...w.lectures.keys()], [F1]);
     assert.match(texte, /Factures acceptées : non/);
-    const bon = await lotReel([F1], w, { mode: 'pour_de_bon', client: fauxClient(AVANT), empreintes: empreintesEssai(texte) });
-    assert.deepEqual([bon.totaux.ecrites, w.ecritures.remplacements.length, w.couts.length], [1, 1, 4]);
+    const bon = await lotReel([F1], w, { mode: 'pour_de_bon', client: fauxClient([]), empreintes: empreintesEssai(texte) });
+    assert.deepEqual([bon.totaux.ecrites, w.ecritures.remplacements.length, w.couts.length], [1, 1, 2]);
     w.monde[F1].affiche = { ...w.monde[F1].affiche, id: SCAN_NEUF, extraction: { ...w.monde[F1].affiche.extraction, ...w.ecritures.scans[0].ajout } };
     const fiches = w.ecritures.fiches.length;
     const encore = await lotReel([F1], w, { mode: 'pour_de_bon', client: fauxClient([]), empreintes: empreintesEssai(texte) });
-    assert.deepEqual([encore.lignes[0].raisons, w.couts.length, w.ecritures.fiches.length], [['deja_relue'], 4, fiches]);
+    assert.deepEqual([encore.lignes[0].raisons, w.couts.length, w.ecritures.fiches.length], [['deja_relue'], 2, fiches]);
   });
   test('le lanceur : refus avant toute connexion, rapport hors du dépôt, rien de propre à un espace ni à un fournisseur ; absent chez les clients', () => {
     const lancer = (...a) => spawnSync(process.execPath, [path.join(racine, 'outils/base/relire-scans-lot.mjs'), ...a], { encoding: 'utf8' });
@@ -535,10 +576,11 @@ describe('RS-14 à RS-17 : le lot', () => {
 /** Le lot avec la vraie relecture d'une facture (faux client, fausse base). */
 function lotReel(ids, w, { mode = 'essai', client = fauxClient([]), empreintes = null } = {}) {
   const nombre = (sql, v, c) => w.acces.dansTransaction(CONFIG, ROBOT_SCANS, true, async (cx) => (await cx.interroger(sql, v)).rows[0][c]);
-  return relireScansLot({ ids, mode, empreintes, installee: async () => true, identiteEspace: async () => IDENTITE, clientPour: async () => client, depense: () => nombre(SQL_DEPENSE_SCANS, [COUT_INCONNU_EUR], 'total'),
+  w.lectures ??= new Map();
+  return relireScansLot({ ids, mode, empreintes, rangerLecture: async (id, l) => { w.lectures.set(id, JSON.stringify(l)); }, lireLecture: async (id) => (w.lectures.has(id) ? JSON.parse(w.lectures.get(id)) : null), installee: async () => true, identiteEspace: async () => IDENTITE, clientPour: async () => client, depense: () => nombre(SQL_DEPENSE_SCANS, [COUT_INCONNU_EUR], 'total'),
     moyenne: () => nombre(SQL_MOYENNE_SCANS, [], 'moyenne'),
-    relire: ({ factureId, client: c, identite, empreinteAttendue }) => relireParCode({ lireFacture, acces: w.acces, robot: ROBOT_SCANS, routine: ROUTINE, config: CONFIG, factureId, qui: JEROME, parOu: 'lot', stockage: w.stockage,
-      espace: identite, versionRegles: VERSION, ecrire: mode === 'pour_de_bon', ia: iaPourScan({ mode, client: c, modele: 'essai/principal', modeleSecours: 'essai/secours', empreinteAttendue }) }) });
+    relire: ({ factureId, client: c, identite, empreinteAttendue, lectureEssai }) => relireParCode({ lireFacture, acces: w.acces, robot: ROBOT_SCANS, routine: ROUTINE, config: CONFIG, factureId, qui: JEROME, parOu: 'lot', stockage: w.stockage,
+      espace: identite, versionRegles: VERSION, ecrire: mode === 'pour_de_bon', ia: iaPourScan({ mode, client: c, modele: 'essai/principal', modeleSecours: 'essai/secours', empreinteAttendue, lectureEssai }) }) });
 }
 
 // ------------------------------------------------------------------ tous les fournisseurs (23/12/2026)
@@ -551,14 +593,14 @@ describe('TF : les scans de tous les fournisseurs, quel que soit leur état non 
     await sansAppel(sans(), 'sans_regle');
     const { essai, r, w, client } = await pourDeBon(() => sans(), [lu()], TOUS);
     assert.deepEqual([essai.r.resultat, essai.r.ecrit, essai.client.vus.length, essai.r.regle], ['lignes_remplacees', false, 1, null]);
-    assert.deepEqual([r.resultat, r.ecrit, client.vus.length, w.ecritures.remplacements.length, w.couts.length], ['lignes_remplacees', true, 1, 1, 1]);
+    assert.deepEqual([r.resultat, r.ecrit, client.vus.length, w.ecritures.remplacements.length, w.couts.length], ['lignes_remplacees', true, 0, 1, 0]);
     const { ajout } = w.ecritures.scans[0];
     assert.equal(ajout.relecture.lecture, 'ia_regle');
     await sansAppel(sans({ affiche: AFFICHE({ id: SCAN_NEUF }, { fournisseur: { siren: AUTRE }, ...ajout }) }), 'deja_relue', TOUS);
   });
   test('TF-2 toute facture non rejetée : agence choisie comprise ; une facture avec consigne garde sa consigne (deux appels) ; rejetée : aucun appel', async () => {
     const a = await pourDeBon(() => sans({ statut: 'acceptee' }), [lu()], TOUS);
-    assert.deepEqual([a.r.ecrit, a.client.vus.length], [true, 1]);
+    assert.deepEqual([a.r.ecrit, a.essai.client.vus.length], [true, 1]);
     const b = await relire(FACTURE({ statut: 'acceptee' }), AVANT, TOUS);
     assert.deepEqual([b.r.regle, b.client.vus.length], [REGLE.id, 2]);
     await sansAppel(sans({ statut: 'refusee' }), 'rejetee', TOUS);
