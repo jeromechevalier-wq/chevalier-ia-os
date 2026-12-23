@@ -618,7 +618,7 @@ describe('C20 compter_essai : des nombres, rien d’écrit, compte titulaire seu
     assert.deepEqual([r2.ok, r2.depot_mesure, r2.depot, r2.a_traiter, r2.liste_complete], [true, false, DEPOT_ZEROS, 0, true]);
     assert.ok(casse.sqls().includes('rollback to savepoint ad3_essai_depot'));
   });
-  test('C20 regleAgence : la règle de l’écran (preselectionAgence), interrogée en boîte noire', () => {
+  test('C20 regleAgence : la règle de l’écran (preselectionAgence), jamais recopiée', () => {
     const siret = SIRET_A;
     const a1 = { id: 'a1', siret, ville: 'Villeneuve', actif: true, fusionne_dans: null, fournisseur: { siren: SIREN_A } };
     const a2 = { id: 'a2', siret: null, ville: 'Bourgneuf', actif: true, fusionne_dans: null, fournisseur: { siren: SIREN_A } };
@@ -633,6 +633,10 @@ describe('C20 compter_essai : des nombres, rien d’écrit, compte titulaire seu
     // AG1a AG-11 : un SIRET lu à la clé fausse (dernier chiffre décalé), une seule agence au SIRET différent : règle 3, et non « aucune ».
     const faux = siret.slice(0, 13) + String((+siret[13] + 1) % 10);
     assert.equal(regleAgence({ fournisseur: { siret: faux, siren: null, adresse: null } }, [a1], null), 'regle_3');
+    // AG-C : le dépôt lu dans une autre ville que l'agence trouvée : « aucune », comme à l'écran ; dans sa ville : la règle.
+    const depot = (ville) => ({ ...x(siret, null), depot: { adresse: null, code_postal: '99200', ville } });
+    assert.equal(regleAgence(depot('Val-des-Essais'), [a1], null), 'aucune');
+    assert.equal(regleAgence(depot('Villeneuve'), [a1], null), 'regle_1');
     assert.equal(regleAgence({ fournisseur: {} }, [a1, a2], []), 'aucune');
     assert.equal(regleAgence(null, [], null), 'aucune');
   });

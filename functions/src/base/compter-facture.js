@@ -19,7 +19,7 @@ import { ErreurLecturePartielle } from '../../partage/modules/achatsfactures/sta
 import { controlerFacture, pointsAffiches, sirenDe } from '../../partage/achats-controles.js';
 import { passeLesControles, pourquoiPasEncore } from '../../partage/achats-pastilles.js';
 import { alerteNomFournisseur } from '../../partage/achats-decision.js';
-import { preselectionAgence } from '../../partage/achats-agences.js';
+import { preselectionAgenceAvecRegle } from '../../partage/achats-agences.js';
 import { identiteDestinataire, IDENTITE_ILLISIBLE } from '../../partage/achats-identite.js';
 import { mesurerAgencesEssaiBorne, CLES_ESSAI_DEPOT } from './agence-depot.js';
 
@@ -183,24 +183,15 @@ export function reponseComptage(rendu) {
 
 // ------------------------------------------------------------------ L'essai chiffré (lecture seule, nombres seulement)
 const REGLES_AGENCE = Object.freeze(['regle_1', 'regle_2', 'regle_3', 'regle_4', 'aucune']);
-const FANTOMES = Object.freeze(['fantome-1', 'fantome-2']);
 
 /**
- * Par QUELLE règle `preselectionAgence` (agences.js, la règle de l'écran, jamais recopiée ici) trouve-t-elle l'agence d'une facture ? « Boîte noire » : on lui pose la question
- * quatre fois, en lui retirant chaque fois de quoi appliquer les règles suivantes.
- *  - deux agences « fantômes » du même SIREN (sans SIRET ni ville) empêchent la règle 3 (« une seule agence ») sans toucher aux règles 1 et 2 ;
- *  - des villes vidées empêchent la règle 2 ; `memes` null empêche la règle 4.
+ * Par QUELLE règle l'écran trouve-t-il l'agence d'une facture ? La règle elle-même le dit (`preselectionAgenceAvecRegle`, agences.js, jamais recopiée ici), garde-fou du dépôt
+ * compris (AG-C) : une agence d'une autre ville que le dépôt lu compte dans « aucune ». `memes` null : pas de règle 4.
  * Rend 'regle_1' | 'regle_2' | 'regle_3' | 'regle_4' | 'aucune'.
  */
 export function regleAgence(extraction, agences, memes) {
-  const siren = sirenDe(extraction);
-  const fantomes = siren ? FANTOMES.map((id) => ({ id, siret: null, ville: '', actif: true, fusionne_dans: null, fournisseur: { siren } })) : [];
-  const vraie = (id) => (id && !FANTOMES.includes(id) ? id : null);
-  if (vraie(preselectionAgence(extraction, [...agences.map((a) => ({ ...a, ville: '' })), ...fantomes], null))) return 'regle_1';
-  if (vraie(preselectionAgence(extraction, [...agences, ...fantomes], null))) return 'regle_2';
-  if (vraie(preselectionAgence(extraction, agences, null))) return 'regle_3';
-  if (Array.isArray(memes) && vraie(preselectionAgence(extraction, agences, memes))) return 'regle_4';
-  return 'aucune';
+  const trouvee = preselectionAgenceAvecRegle(extraction, agences, Array.isArray(memes) ? memes : null);
+  return trouvee ? `regle_${trouvee.regle}` : 'aucune';
 }
 
 /** Les agences de l'espace avec le SIREN de leur fournisseur, lues comme la fiche (donnees-examiner.js). Une lecture coupée ou en échec : ErreurLecturePartielle. */

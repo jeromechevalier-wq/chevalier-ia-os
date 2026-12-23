@@ -497,3 +497,53 @@ describe('AG1a : SIRET lu à la clé de contrôle fausse', () => {
     expect(regle(extr({ siren: SIREN }), [nord])).toEqual({ id: 'nord', regle: 3 })
   })
 })
+
+// ------------------------------------------------------------------ AG-C (22/12/2026) : le dépôt lu dans une autre ville que l'agence trouvée : aucune proposition
+describe('AG-C : garde-fou du dépôt sur l’agence proposée', () => {
+  const regle = AD3.preselectionAgenceAvecRegle
+  const lieu = (ville, code_postal = '99200') => ({ adresse: null, code_postal, ville })
+  const avecDepot = (fournisseur, depot) => ({ ...extr(fournisseur), depot })
+  const nord = ag('nord', { siret: SIRET, ville: 'Bellevue' })
+  const sud = ag('sud', { ville: 'Port-Exemple' })
+
+  test('AG-C1 dépôt lu dans une autre ville que la seule agence, même SIRET : rien (preselectionAgence et agenceRetenue)', () => {
+    const x = avecDepot({ siret: SIRET }, lieu('Port-Exemple'))
+    expect(regle(extr({ siret: SIRET }), [nord])).toEqual({ id: 'nord', regle: 1 })
+    expect(regle(x, [nord])).toBeNull()
+    expect(preselectionAgence(x, [nord])).toBeNull()
+    expect(AD3.agenceRetenue({ etablissement_id: null, extraction: x }, [nord], [])).toBeNull()
+    // Le choix d'une personne, rangé en base, n'est jamais touché.
+    expect(AD3.agenceRetenue({ etablissement_id: 'nord', extraction: x }, [nord], [])).toBe('nord')
+  })
+  test('AG-C1 bis les règles 2, 3 et 4 : même garde-fou, et jamais la règle suivante à la place', () => {
+    const ailleurs = lieu('Val-des-Essais', '99560')
+    expect(regle(avecDepot({ siren: SIREN }, ailleurs), [nord])).toBeNull() // règle 3
+    expect(regle(avecDepot({ siren: SIREN, adresse: '1 rue Inventée, 99100 Port-Exemple' }, ailleurs), [nord, sud])).toBeNull() // règle 2
+    const memes = [liee('x', 'nord', '2026-11-05T10:00:00Z')]
+    expect(regle(extr({ siren: SIREN }), [nord, sud], memes)).toEqual({ id: 'nord', regle: 4 })
+    expect(regle(avecDepot({ siren: SIREN }, ailleurs), [nord, sud], memes)).toBeNull() // règle 4
+    expect(regle(avecDepot({ siret: SIRET }, ailleurs), [nord], memes)).toBeNull() // règle 1 écartée : la règle 4 ne redonne pas la même agence
+  })
+  test('AG-C2 agence sans ville : comme avant', () => {
+    for (const ville of [null, '', '  ']) expect(regle(avecDepot({ siret: SIRET }, lieu('Port-Exemple')), [ag('nord', { siret: SIRET, ville })])).toEqual({ id: 'nord', regle: 1 })
+  })
+  test('AG-C3 dépôt lu dans la ville de l’agence (casse, accents, tirets, cedex) : proposée', () => {
+    expect(regle(avecDepot({ siret: SIRET }, lieu('BELLEVUE CEDEX 3')), [nord])).toEqual({ id: 'nord', regle: 1 })
+    expect(regle(avecDepot({ siren: SIREN }, lieu('port exemple')), [sud])).toEqual({ id: 'sud', regle: 3 })
+    // Une agence fusionnée : c'est la ville de sa cible qui compte.
+    const ancienne = ag('ancienne', { siret: SIRET, ville: 'Bellevue', fusionne_dans: 'sud' })
+    expect(regle(avecDepot({ siret: SIRET }, lieu('Port-Exemple')), [ancienne, sud])).toEqual({ id: 'sud', regle: 1 })
+    expect(regle(avecDepot({ siret: SIRET }, lieu('Bellevue')), [ancienne, sud])).toBeNull()
+  })
+  test('AG-C4 pas de dépôt lu, ou dépôt mal formé : comme avant ; aucune agence : rien, sans erreur', () => {
+    for (const d of [undefined, null, {}, [], 'Port-Exemple', { code_postal: '992', ville: 'Port-Exemple' }, { code_postal: '99200', ville: '' }]) {
+      expect(regle(avecDepot({ siret: SIRET }, d), [nord])).toEqual({ id: 'nord', regle: 1 })
+    }
+    expect(regle(avecDepot({ siret: SIRET }, lieu('Port-Exemple')), [])).toBeNull()
+  })
+  test('AG-C6 la proposition du robot (agenceParLeDepot) s’abstenait déjà : même SIRET, dépôt ailleurs, aucune agence proposée', () => {
+    expect(AD3.agenceParLeDepot(avecDepot({ siret: SIRET }, lieu('Port-Exemple')), [nord])).toEqual({
+      agence_id: null, raison: 'depot_sans_agence', preuve: { code_postal: '99200', ville: 'Port-Exemple', adresse: null },
+    })
+  })
+})
