@@ -20,6 +20,7 @@ export const MOTS_BL = Object.freeze({
   valide: 'validé', pasRecu: 'pas reçu', enCours: 'Enregistrement…',
   montantNonLu: 'Le montant des lignes de ce bon n’a pas pu être calculé sur cette facture.',
   retour: 'Retour de marchandise : vérifie que le scan est bien le bon de retour, pas le BL de la livraison.',
+  typeInconnu: 'Livraison ou retour : la lecture de la facture ne le dit pas. Regarde le scan avant de valider.',
   horsFacture: 'Ce bon n’est plus sur la facture.',
   sansFactureTitre: 'BL reçus sans facture, du même fournisseur d’abord :',
   sansFactureChargement: 'Recherche des BL reçus sans facture…',
@@ -39,9 +40,9 @@ const entier = (v) => { const n = Number(v); return v !== null && v !== undefine
 export const dateDuBl = (v) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(v ?? '')); return m ? `${m[3]}/${m[2]}/${m[1]}` : null; };
 
 /** Le groupe d'une rangée de v_bl_rapprochement. Une alerte ou un doute passe AVANT tout : un bon à regarder n'est jamais dans le bouton de groupe. */
-export function groupeDuBon(r, retour = false) {
+export function groupeDuBon(r, aVerifier = false) {
   if (r.sens === 'lie') return r.alerte || r.raison ? 'regarder' : 'valides';
-  if (r.sens === 'propose') return r.alerte || retour ? 'regarder' : 'valider';
+  if (r.sens === 'propose') return r.alerte || aVerifier ? 'regarder' : 'valider';
   return DOUTES.includes(r.raison) && r.bl_recu_id ? 'regarder' : 'attendus';
 }
 
@@ -61,12 +62,15 @@ export function rangerBons(rangees, bons, lignes, { avoir = false } = {}) {
     const dedans = blocs.flatMap(({ b }) => (lignes ?? []).slice(b.premiere_ligne - 1, b.derniere_ligne));
     const montants = dedans.map((l) => (l.montant_ht === null || l.montant_ht === undefined || l.montant_ht === '' ? NaN : Math.round(Number(l.montant_ht) * 100)));
     const bon = blocs[0]?.b ?? null;
-    const retour = avoir || bon?.type === 'AV';
-    return { cle: `bon:${numero}`, numero, bon, titre: bon && bon.type && bon.type !== 'BL' ? titreBon(bon) : `${retour ? 'Retour' : 'BL'} ${numero}`, retour, rang: blocs[0]?.i ?? Infinity,
+    const blocRetour = blocs.find(({ b }) => b.type === 'AV')?.b ?? null; // UN bloc « AV » suffit, même si le numéro est aussi celui d'une livraison
+    const retour = avoir || blocRetour !== null;
+    const inconnu = !retour && (!blocs.length || blocs.some(({ b }) => !b.type)); // bon non retrouvé dans la lecture, ou sans type : on ne sait pas si c'est un retour
+    const nomme = blocRetour ?? bon;
+    return { cle: `bon:${numero}`, numero, bon, titre: nomme?.type && nomme.type !== 'BL' ? titreBon(nomme) : `${retour ? 'Retour' : 'BL'} ${numero}`, retour, inconnu, rang: blocs[0]?.i ?? Infinity,
       montant: montants.length && montants.every(Number.isFinite) ? montants.reduce((t, m) => t + m, 0) / 100 : null, nbLignes: dedans.length, rangee: r };
   });
   liste.sort((a, b) => (a.rang === b.rang ? a.numero.localeCompare(b.numero, 'fr', { numeric: true }) : a.rang - b.rang));
-  for (const x of liste) groupes[groupeDuBon(x.rangee, x.retour)].push(x);
+  for (const x of liste) groupes[groupeDuBon(x.rangee, x.retour || x.inconnu)].push(x);
   return groupes;
 }
 

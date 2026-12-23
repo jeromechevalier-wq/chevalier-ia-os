@@ -10,7 +10,7 @@ const jeu = () => ({
     nom_fichier: n === 3 ? 'photo.jpg' : 'bl.pdf', type_mime: n === 3 ? 'image/jpeg' : 'application/pdf', fichier_path: `espace-essai/bl-${n}.pdf`, ordre_vu: 1, raison_texte: null })),
   bons: ['8812', '8813', '8817', '8820', '8824'], gestes: { [`8812|${ID(1)}`]: { geste: 'valide', ordre: 10 } }, ordre: 20, refuser: [], alertes: [], panne: false,
 });
-async function ouvrir(page, modifier = (x) => x, options = undefined) {
+async function ouvrir(page, modifier = (x) => x, options = undefined, facture = 'af1') {
   await page.setViewportSize({ width: 1440, height: 900 });
   await ecrireDocument('base_parametres/connexion', FICHE);
   await poserFauxReseau(page, options);
@@ -44,6 +44,7 @@ async function ouvrir(page, modifier = (x) => x, options = undefined) {
       const corps = init.body ? JSON.parse(init.body) : null;
       if (nom === 'v_bl_facture') {
         if (bl.panne) return rep({ message: 'panne' }, 500);
+        if (eq(u, 'facture_id') === 'af4') return rep([]); // rejetée : la vue ne la rend pas
         const { cites } = rangees();
         return rep(eq(u, 'facture_id') === 'af1' ? [{ facture_id: 'af1', cites: cites.length, recus: cites.filter((r) => r.sens === 'lie').length, raison: null, raison_texte: null }]
           : [{ facture_id: eq(u, 'facture_id'), cites: 0, recus: 0, raison: 'aucun_bl_cite', raison_texte: 'Cette facture ne cite aucun bon de livraison.' }]);
@@ -65,7 +66,7 @@ async function ouvrir(page, modifier = (x) => x, options = undefined) {
       return dessous(url, init);
     };
   }, modifier(jeu()));
-  await connecter(page, undefined, { route: 'achatsfactures/examiner/af1' });
+  await connecter(page, undefined, { route: `achatsfactures/examiner/${facture}` });
   await expect(ronds(page).locator('[data-rond="chantiers"]')).toBeVisible();
 }
 const rondBons = (page) => ronds(page).locator('[data-rond="bons"]');
@@ -199,6 +200,16 @@ test('BL-12 un retour retrouvé est à regarder : le bouton de groupe ne le pren
   await bon(page, '8813').locator('[data-action="valider-bl"]').click();
   await expect(rondBons(page)).toContainText('40 %');
 });
+
+for (const [nom, facture, phrase] of [['BL-13 aucun bon cité', 'af2', 'Cette facture ne cite aucun bon de livraison.'], ['BL-14 facture rejetée', 'af4', 'Une facture rejetée, archivée ou d’essai ne se rapproche pas']]) {
+  test(`${nom} : « – ⓘ » avec la raison, aucun clic, rien dans « Reste »`, async ({ page }) => {
+    await ouvrir(page, (x) => x, undefined, facture);
+    await expect(rondBons(page)).toHaveAttribute('data-etat', 'ok');
+    await expect(rondBons(page).locator('[data-role="donnee-manquante"]')).toContainText(phrase);
+    await expect(ronds(page).locator('button[data-rond="bons"]')).toHaveCount(0);
+    await expect(ronds(page).locator('[data-role="reste-bons"]')).toHaveCount(0);
+  });
+}
 
 test('BL-9 un bon validé déjà sur une autre facture : à regarder, avec le lien vers l’autre facture ; pas de coche à 100 %', async ({ page }) => {
   await ouvrir(page, (x) => ({ ...x, bons: ['8812'], alertes: ['8812'] }));

@@ -191,10 +191,10 @@ export function creerEtapeBons({ donnees, redessiner, lecture = () => false, rep
 
   function avertissement(d, x) {
     const r = x.rangee;
-    const aVerifier = x.retour && r.sens === 'propose';
+    const aVerifier = (x.retour || x.inconnu) && r.sens === 'propose';
     if (groupeSansAvis(r) && !aVerifier) return null;
     return h('div', { class: 'bl-avertissement', dataset: { role: 'avertissement-bl' } },
-      [r.alerte ? r.alerte_texte : null, r.raison ? r.raison_texte : null, aVerifier ? MOTS_BL.retour : null].filter(Boolean).map((t) => h('p', {}, icone('triangle-alert', { taille: 14 }), ' ', h('b', {}, t))),
+      [r.alerte ? r.alerte_texte : null, r.raison ? r.raison_texte : null, aVerifier ? (x.retour ? MOTS_BL.retour : MOTS_BL.typeInconnu) : null].filter(Boolean).map((t) => h('p', {}, icone('triangle-alert', { taille: 14 }), ' ', h('b', {}, t))),
       r.raison === 'fournisseur_different' ? h('small', { class: 'aide' }, `Facture : ${d.f.fiche_fournisseur?.nom || d.f.fournisseur || 'fournisseur non lu'} · BL : ${r.fournisseur_bl || 'fournisseur non lu'}`) : null,
       r.alerte && r.autre_facture_id ? h('a', { href: lien(adresseFacture(r.autre_facture_id)), dataset: { role: 'autre-facture' } }, `Ouvrir la facture ${r.autre_facture_numero || 'déjà liée'}`) : null,
       forcer === x.cle && !lecture() ? h('div', { class: 'bl-confirmation', role: 'group', dataset: { role: 'confirmer-forcer' } }, h('p', {}, h('b', {}, MOTS_BL.forcerTitre)),
