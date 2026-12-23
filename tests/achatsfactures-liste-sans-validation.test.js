@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { poserComptage, poserAvancement, estEnCours, dateDecision, filtrer, trier, pastillesFiltres, CRITERES_VIDES } from '../js/modules/achatsfactures/logique.js';
+import { MOTS_LISTE_SANS_VALIDATION as MOTS } from '../js/modules/achatscommun/mots-sans-validation.js';
 import { phraseFactures, filtresAjoutesEnListe, texteCriteres, vueParId, bulleChantier, bulleDecision, BULLES_CASES } from '../js/modules/achatsfactures/vues.js';
 import { compterAExaminer } from '../js/modules/achatsfactures/compteur-menu.js';
 import { creerDonnees } from '../js/modules/achatsfactures/donnees.js';
@@ -30,11 +31,14 @@ test('FS-24 « Contrôles passés le » : la date où la facture compte pour la 
 test('FS-24 comptage illisible : « – ⓘ » qui le dit, jamais la date de décision à la place', () => {
   const on = poserComptage(FACTURES, null);
   assert.equal(dateDecision(on[1]), null);
-  assert.match(bulleDecision(on[1]), /Impossible de savoir depuis quand/);
-  assert.match(bulleDecision(on[0]), /pas encore passés/);
+  assert.match(bulleDecision(on[1], MOTS), /Impossible de savoir depuis quand/);
+  assert.match(bulleDecision(on[0], MOTS), /pas encore passés/);
   assert.equal(bulleDecision(FACTURES[0]), BULLES_CASES.decision);
+  // Sans les mots (interrupteur éteint, ou l'ancienne page) : jamais une phrase neuve au milieu des mots d'avant, même si la facture porte le comptage.
+  assert.equal(bulleDecision(on[0]), BULLES_CASES.decision);
+  assert.equal(bulleChantier(on[0]), BULLES_CASES.chantier);
   assert.equal(bulleChantier(FACTURES[0]), BULLES_CASES.chantier);
-  assert.doesNotMatch(bulleChantier(on[0]), /accepter|valider/i);
+  assert.doesNotMatch(bulleChantier(on[0], MOTS), /accepter|valider/i);
 });
 
 test('FS-24 « Factures en cours » : une facture qui ne compte pas encore y reste même rangée à 100 % (allumé) ; éteint, elle en sort comme avant', () => {
@@ -46,12 +50,12 @@ test('FS-24 « Factures en cours » : une facture qui ne compte pas encore y res
 test('FS-24 mots des filtres, de la phrase et des vues : « État », « Contrôles à passer » allumé ; éteint, mot pour mot ceux d’avant', () => {
   const c = { statuts: ['a_valider', 'refusee'], decideeDu: '2026-12-01', decideeAu: '2026-12-05', malgreAlerte: 'oui' };
   assert.deepEqual(filtresAjoutesEnListe(c).map((x) => x.texte), ['Statut = À valider', 'Statut = Refusée', 'Décidée depuis le 01/12/2026', 'Décidée jusqu’au 05/12/2026', 'Acceptée malgré une alerte']);
-  assert.deepEqual(filtresAjoutesEnListe(c, { allume: true }).map((x) => x.texte), ['État = Contrôles à passer', 'État = Rejetée', 'Contrôles passés depuis le 01/12/2026', 'Contrôles passés jusqu’au 05/12/2026', 'Passée malgré une alerte']);
-  assert.deepEqual(filtresAjoutesEnListe(c, { allume: true }).map((x) => [x.cle, x.valeur]), filtresAjoutesEnListe(c).map((x) => [x.cle, x.valeur]), 'mêmes clés : les adresses et les vues enregistrées restent valables');
+  assert.deepEqual(filtresAjoutesEnListe(c, { mots: MOTS }).map((x) => x.texte), ['État = Contrôles à passer', 'État = Rejetée', 'Contrôles passés depuis le 01/12/2026', 'Contrôles passés jusqu’au 05/12/2026', 'Passée malgré une alerte']);
+  assert.deepEqual(filtresAjoutesEnListe(c, { mots: MOTS }).map((x) => [x.cle, x.valeur]), filtresAjoutesEnListe(c).map((x) => [x.cle, x.valeur]), 'mêmes clés : les adresses et les vues enregistrées restent valables');
   assert.equal(pastillesFiltres({ ...CRITERES_VIDES, statuts: ['a_valider'] }, date)[0].libelle, 'Statut : À valider');
   assert.equal(texteCriteres({ statuts: ['a_valider'] }), 'Statut = À valider');
-  assert.equal(texteCriteres({ statuts: ['a_valider'] }, { allume: true }), 'État = Contrôles à passer');
-  const phrase = (allume) => JSON.stringify(phraseFactures({ vue: vueParId('toutes'), affichees: FACTURES, lignesVue: 3, tri: { critere: 'decision', sens: 'desc' }, filtresAjoutes: CRITERES_VIDES, recherche: '', complete: true, baseVide: false, allume }));
+  assert.equal(texteCriteres({ statuts: ['a_valider'] }, { mots: MOTS }), 'État = Contrôles à passer');
+  const phrase = (allume) => JSON.stringify(phraseFactures({ vue: vueParId('toutes'), affichees: FACTURES, lignesVue: 3, tri: { critere: 'decision', sens: 'desc' }, filtresAjoutes: CRITERES_VIDES, recherche: '', complete: true, baseVide: false, mots: allume ? MOTS : null }));
   assert.match(phrase(false), /Décidée le/);
   assert.match(phrase(true), /Contrôles passés le/);
   assert.doesNotMatch(phrase(true), /Décidée|valider/);

@@ -37,3 +37,5 @@ export function bulleRejetee(f, dateFr) {
 
 /** Les mots que la liste des factures donne aux pastilles de ses filtres (logique.js, pastillesFiltres) : à la place de « Statut », « Décidée », « Acceptée malgré une alerte ». */
 export const MOTS_FILTRES_SANS_VALIDATION = Object.freeze({ etat: TEXTES_SANS_VALIDATION.etat, motEtat: motEtatFacture, decidee: 'Contrôles passés', malgreAlerte: TEXTES_SANS_VALIDATION.malgreAlerte, sansMalgreAlerte: TEXTES_SANS_VALIDATION.sansMalgreAlerte });
+/** Les mots donnés EN PARAMÈTRE à achatsfactures/vues.js : ce fichier-là est chargé dès le démarrage de l'appli (chiffre du menu), les mots seulement avec l'écran. */
+export const MOTS_LISTE_SANS_VALIDATION = Object.freeze({ textes: TEXTES_SANS_VALIDATION, motEtat: motEtatFacture, filtres: MOTS_FILTRES_SANS_VALIDATION });

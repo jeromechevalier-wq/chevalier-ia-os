@@ -30,4 +30,4 @@ export async function lireInterrupteur(client, maintenant = Date.now) {
 }
 
 // Les mots vivent dans un fichier sans import (la liste des factures est copiée côté serveur pour le chiffre du menu) ; les écrans continuent de les prendre ici.
-export { ETATS_FACTURE, TEXTES_SANS_VALIDATION, motEtatFacture, bulleRejetee, MOTS_FILTRES_SANS_VALIDATION } from './mots-sans-validation.js';
+export { ETATS_FACTURE, TEXTES_SANS_VALIDATION, motEtatFacture, bulleRejetee, MOTS_FILTRES_SANS_VALIDATION, MOTS_LISTE_SANS_VALIDATION } from './mots-sans-validation.js';

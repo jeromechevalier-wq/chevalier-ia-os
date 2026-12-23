@@ -1,7 +1,6 @@
 // Vues de la liste des Factures (spec vues, listes et onglets, PR P2) : LA définition des 4 vues fournies, à un seul endroit. Logique PURE (testée par node, tests/achatsfactures-vues.test.js) :
 // aucun écran, aucun réseau. La page « facture-dev » les lit ; le menu et le chiffre du menu les liront à l'étape suivante (P3).
 // Les critères d'une vue sont un petit objet DÉDIÉ { statuts, malgreAlerte } ; les filtres que la personne AJOUTE gardent la forme de CRITERES_VIDES (logique.js).
-import { MOTS_FILTRES_SANS_VALIDATION, TEXTES_SANS_VALIDATION, motEtatFacture } from '../achatscommun/mots-sans-validation.js';
 import { CRITERES_VIDES, LIBELLE_STATUT, MOT_REJETEE, STATUTS, CRITERES_TRI, BULLES_FACTURE, estTest, pastillesFiltres, dateFr, estEnCours } from './logique.js';
 import {
   construirePhrase, BULLE_LISTE_INCOMPLETE, BULLE_VUE_ILLISIBLE, MOTS_EFFACER,
@@ -82,11 +81,12 @@ export function vueLisible(v) {
 }
 
 /** Les critères d'une vue en toutes lettres : « Statut = À valider ». */
-export function texteCriteres(c, { allume = false } = {}) {
+/** `mots` (« plus de validation », interrupteur allumé seulement) : MOTS_LISTE_SANS_VALIDATION, donné par l'écran ; null : les mots d'avant. Pas d'import ici : ce fichier est chargé au démarrage. */
+export function texteCriteres(c, { mots = null } = {}) {
   const morceaux = [];
   if (c.enCours === true) morceaux.push('en cours (une étape sous 100 %)');
   if (c.statuts?.length === 1 && c.statuts[0] === 'refusee') morceaux.push(MOT_REJETEE.toLowerCase() + 's');
-  else if (c.statuts?.length) morceaux.push(allume ? `${TEXTES_SANS_VALIDATION.etat} = ${c.statuts.map(motEtatFacture).join(' ou ')}` : `Statut = ${c.statuts.map((s) => LIBELLE_STATUT[s] ?? s).join(' ou ')}`);
+  else if (c.statuts?.length) morceaux.push(mots ? `${mots.textes.etat} = ${c.statuts.map(mots.motEtat).join(' ou ')}` : `Statut = ${c.statuts.map((s) => LIBELLE_STATUT[s] ?? s).join(' ou ')}`);
   if (c.malgreAlerte === true) morceaux.push('« malgré alerte » = oui');
   return morceaux.join(', ') || 'toutes les factures';
 }
@@ -103,25 +103,25 @@ export const BULLE_SANS_CHANTIER_DECIDEE = 'Aucun chantier sur cette facture.';
 export const MOT_CONTROLES_INCONNUS = 'inconnu';
 
 /** Bulle de la case Chantier sans valeur : le choix se fait à l'acceptation (M2) seulement tant que la facture est à valider. */
-export const bulleChantier = (f) => (f.controlesDAbord ? TEXTES_SANS_VALIDATION.sansChantier : f.statut === 'a_valider' ? BULLES_CASES.chantier : BULLE_SANS_CHANTIER_DECIDEE);
+export const bulleChantier = (f, mots = null) => (mots && f.controlesDAbord ? mots.textes.sansChantier : f.statut === 'a_valider' ? BULLES_CASES.chantier : BULLE_SANS_CHANTIER_DECIDEE);
 /** Bulle de la case « Décidée le/par » sans date : M4 pour une facture à valider ; une facture décidée sans date de décision est un cas anormal : « Non lu sur la facture. ». */
-export const bulleDecision = (f) => (f.comptage ? (f.statut === 'a_valider' ? TEXTES_SANS_VALIDATION.pasPasses : f.comptage.illisible ? TEXTES_SANS_VALIDATION.dateInconnue : BULLES_FACTURE.nonLu) : f.statut === 'a_valider' ? BULLES_CASES.decision : BULLES_FACTURE.nonLu);
+export const bulleDecision = (f, mots = null) => (mots && f.comptage ? (f.statut === 'a_valider' ? mots.textes.pasPasses : f.comptage.illisible ? mots.textes.dateInconnue : BULLES_FACTURE.nonLu) : f.statut === 'a_valider' ? BULLES_CASES.decision : BULLES_FACTURE.nonLu);
 
 /** Un filtre ajouté en toutes lettres : le libellé des pastilles où « : » devient « = » (Fournisseur, Chantier, Statut, Contrôles, Tests) ; les autres gardent leurs mots. */
 export const texteFiltreAjoute = (p) => (/^(Fournisseur|Chantier|Statut|État|Contrôles|Tests|BL|Chantiers|Catégories) : /.test(p.libelle) ? p.libelle.replace(' : ', ' = ') : p.libelle);
 /** Les filtres ajoutés (forme de CRITERES_VIDES) en liste [{ texte, cle, valeur }] : chacun se retire avec `retirerCritere`. */
-export const filtresAjoutesEnListe = (filtresAjoutes, { allume = false } = {}) => pastillesFiltres({ ...CRITERES_VIDES, ...filtresAjoutes, recherche: '' }, dateFr, allume ? MOTS_FILTRES_SANS_VALIDATION : undefined).map((p) => ({ texte: texteFiltreAjoute(p), cle: p.cle, valeur: p.valeur }));
+export const filtresAjoutesEnListe = (filtresAjoutes, { mots = null } = {}) => pastillesFiltres({ ...CRITERES_VIDES, ...filtresAjoutes, recherche: '' }, dateFr, mots?.filtres).map((p) => ({ texte: texteFiltreAjoute(p), cle: p.cle, valeur: p.valeur }));
 
 /**
  * La phrase sous le titre. `affichees` : factures après vue, filtres ajoutés et recherche ; `lignesVue` : factures de la vue avant filtres ajoutés et recherche ;
  * `tri` : { critere, sens } ; `filtresAjoutes` : forme de CRITERES_VIDES ; `baseVide` : aucune facture en base (lecture entière). Voir `construirePhrase` (achatscommun/vues-communes.js).
  */
-export function phraseFactures({ vue: v, affichees, lignesVue, tri, filtresAjoutes, recherche, complete, baseVide, allume = false }) {
+export function phraseFactures({ vue: v, affichees, lignesVue, tri, filtresAjoutes, recherche, complete, baseVide, mots = null }) {
   const critere = CRITERES_TRI.find((c) => c.id === tri.critere)?.libelle ?? tri.critere;
   return construirePhrase({
     nom: NOM_TYPE_FACTURE, nombre: affichees.length, nombreTest: affichees.filter(estTest).length,
-    tri: { libelle: allume ? { statut: TEXTES_SANS_VALIDATION.etat, decision: TEXTES_SANS_VALIDATION.passesLe }[tri.critere] ?? critere : critere, sens: tri.sens },
-    texteVue: texteCriteres(v.criteres, { allume }), filtres: filtresAjoutesEnListe(filtresAjoutes, { allume }), recherche, complete, lignesVue, baseVide,
+    tri: { libelle: mots ? { statut: mots.textes.etat, decision: mots.textes.passesLe }[tri.critere] ?? critere : critere, sens: tri.sens },
+    texteVue: texteCriteres(v.criteres, { mots }), filtres: filtresAjoutesEnListe(filtresAjoutes, { mots }), recherche, complete, lignesVue, baseVide,
     texteVideVue: v.texteVide, texteBaseVide: TEXTE_BASE_VIDE,
   });
 }
