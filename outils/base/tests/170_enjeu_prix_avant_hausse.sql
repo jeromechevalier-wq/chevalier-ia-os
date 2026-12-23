@@ -4,6 +4,8 @@
 -- unité ne compte pas ; EA-5 prix obtenu puis dépassé ; EA-6 acceptée, puis nouvelle hausse ; EA-7 même jour que v_hausses_passage (132), article par article, sur le banc de 165 ; EA-8 droits,
 -- autre espace ; EA-9 rejeu, retour arrière, base sans 162 ; EA-10 la négociation et le coût depuis le 1er janvier ne bougent pas. Les aides sont celles du test 162.
 \ir aides.inc
+-- 173 (prix de référence = prix négocié, sinon prix au 1er janvier) change la règle que ce fichier prouve : 173-revenir d'abord, comme 131 dans le test 45. La règle neuve est prouvée par le test 173.
+\ir ../scripts/173-revenir.sql
 set lock_timeout = '20s';
 set statement_timeout = '300s';
 reset role;
