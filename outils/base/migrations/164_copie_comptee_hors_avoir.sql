@@ -3,7 +3,7 @@
 -- Le défaut : deux fiches de la même facture. La première attend et PORTE la clé du numéro ; la seconde, dont le numéro lu ou corrigé est le même, n'a pas pu prendre la clé.
 -- 161 écarte celle qui RÉCLAME la clé (v_factures_doublons_possibles), mais seulement parmi les factures en attente. Si c'est elle que l'on compte, la première, en attente, n'est
 -- vue par aucune ligne de la vue : les deux entraient dans l'avoir. Exemple : avoir de 40 € au lieu de 30 €.
--- La règle : une facture en attente dont une facture COMPTÉE réclame la clé ne compte pas dans l'avoir, et ne peut pas être choisie (facture_sans_cet_article, comme les doublons de 161).
+-- La règle : une facture en attente dont une facture COMPTÉE pour cet article réclame la clé ne compte pas dans l'avoir, et ne peut pas être choisie (facture_sans_cet_article, comme les doublons de 161).
 --
 -- Ce que fait ce fichier : UNE fonction redéfinie, negociation_achats_article (corps de 161 mot pour mot, un bloc « 164 : début / fin »). La règle « qui réclame la clé » n'est pas
 -- recopiée : c'est fiches_reclamant_cle (160).
@@ -12,7 +12,9 @@
 -- NE CHANGENT PAS : les carnets permanents, les prix, les hausses, les factures. Aucune ligne écrite à l'installation ; aucune table, colonne ni vue ; aucun « security definer ».
 -- DROITS : aucun de plus. Seule la porte appelle negociation_achats_article (161) et elle a déjà fiches_reclamant_cle (160) ; les robots n'ont ni l'une ni l'autre.
 -- VITESSE : fiches_reclamant_cle n'est appelée que pour les factures en attente de l'article dont le numéro est dit par une facture comptée (mesure : scripts/164-volume.sql).
--- LIMITES : deux factures déjà comptées en double comptent toujours deux fois, comme avant 161. Une copie comptée dont l'article n'est pas reconnu écarte quand même la fiche en attente.
+-- AUCUN AVOIR PERDU : la fiche en attente ne sort que si la copie comptée est DANS les achats comptés de l'article (carnets_achats_article). Une copie comptée où l'article n'est pas
+-- reconnu (ou un avoir, une date future) ne compte pas elle-même : la fiche en attente reste, l'achat compte une fois.
+-- LIMITE : deux factures déjà comptées en double comptent toujours deux fois, comme avant 161.
 --
 -- MIGRATIONS DEMANDÉES (refus clair sinon) : 160 et 161. Rejouable. PIÈGE DU REJEU : après un rejeu de 161 (qui remet l'ancien corps), de 160 ou de 007 (droits) : REJOUER 164 en dernier.
 -- Retour arrière : scripts/164-revenir.sql, à jouer AVANT 160-revenir.sql (qui retire fiches_reclamant_cle) et avant 161-revenir.sql.
@@ -51,6 +53,7 @@ begin
                              join public.lignes_facture_lues ll on ll.id = la.ligne_id and ll.espace_id = la.espace_id and ll.archive_le is null
                             where la.espace_id = v_espace and la.article_fournisseur_id = p_article_fournisseur_id and la.archive_le is null) || v_choisies);
   -- 164 : début. Une facture en attente qui PORTE la clé du numéro, alors qu'une facture déjà comptée la RÉCLAME (fiches_reclamant_cle, 160), est la même facture : elle ne compte pas.
+  -- Seulement si cette facture comptée est dans les achats comptés de l'article (v_achats) : sinon l'achat ne compterait plus du tout.
   -- Un premier tri, en une seule lecture : une facture comptée a-t-elle une lecture ou une correction qui dit CE numéro ? Il ne décide rien : il évite seulement d'appeler
   -- fiches_reclamant_cle, qui relit toutes les factures au numéro corrigé, pour chaque facture en attente.
   if cardinality(v_factures) > 0 then
@@ -66,7 +69,8 @@ begin
       select distinct p.id from paires p where public.statut_de_facture(p.facture_id) = 'acceptee'
     )
     select coalesce(array_agg(f.id), '{}') into v_factures from unnest(v_factures) f(id)
-     where not exists (select 1 from suspectes x cross join lateral public.fiches_reclamant_cle(x.id) r where x.id = f.id and public.statut_de_facture(r.facture_id) = 'acceptee');
+     where not exists (select 1 from suspectes x cross join lateral public.fiches_reclamant_cle(x.id) r where x.id = f.id and public.statut_de_facture(r.facture_id) = 'acceptee'
+                         and v_achats @> jsonb_build_array(jsonb_build_object('facture_id', r.facture_id)));
   end if;
   -- 164 : fin.
   if cardinality(v_factures) = 0 then return v_achats; end if;

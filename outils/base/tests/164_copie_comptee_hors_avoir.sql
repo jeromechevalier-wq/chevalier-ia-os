@@ -2,7 +2,8 @@
 -- Chaque message d'erreur commence par le numéro du critère (CC-n). « node outils/base/tester.js --seul 164 », et avec --comme-cloudsql.
 -- CC-1 numéro corrigé, copie comptée sans aucun rejet : 30 €, jamais 40 € ; CC-2 même chose quand c'est une LECTURE qui dit le numéro ; CC-3 négociation ouverte par la fiche en attente
 -- elle-même ; CC-4 ce qui compte toujours (autre fournisseur, autre numéro) ; CC-5 la copie comptée est rejetée : la fiche en attente compte de nouveau ;
--- CC-6 retour arrière (le défaut revient), réinstallation, carnets permanents inchangés ; CC-7 droits, rejeu, base sans 160.
+-- CC-6 retour arrière (le défaut revient), réinstallation, carnets permanents inchangés ; CC-7 droits, rejeu, base sans 160 ;
+-- CC-8 aucun avoir perdu : l'article n'est pas reconnu sur la copie comptée : la fiche en attente compte toujours.
 -- Dans chaque cas : 1 unité à 100 €, puis des achats à 110 € (10 € de trop par unité). Les aides sont celles du test 161 (mêmes chemins que l'écran).
 \ir aides.inc
 set lock_timeout = '20s';
@@ -192,7 +193,7 @@ select pg_temp.entrer('espace-a', 'achats-marqa@exemple.test');
 select set_config('app.par_ou', 'ecran', false);
 select pg_temp.chantier();
 select pg_temp.four('A', 'Fournisseur inventé A', '7164011'), pg_temp.four('B', 'Fournisseur inventé B', '7164021');
-select pg_temp.un('A', r, pg_temp.jd(-1, 5, 5), 1, 100), pg_temp.art('A', r) from unnest(array['CC1', 'CC2', 'CC3', 'CC4']) r;
+select pg_temp.un('A', r, pg_temp.jd(-1, 5, 5), 1, 100), pg_temp.art('A', r) from unnest(array['CC1', 'CC2', 'CC3', 'CC4', 'CC8']) r;
 
 do $$
 declare h uuid; x uuid; y uuid; o jsonb;
@@ -253,7 +254,20 @@ begin
   perform public.carnets_passage_du_jour(50);
   perform pg_temp.egal(pg_temp.avoir('CC4') || '|' || pg_temp.compte('CC4', h) || '|' || pg_temp.compte('CC4', x), '40.00|true|true', 'CC-4 : autre fournisseur, autre numéro : rien n''est écarté');
 
-  perform pg_temp.egal(pg_temp.ecarts(), 0, 'CC-1 à CC-4 : la vue de contrôle est vide');
+  -- CC-8 : aucun avoir perdu. La copie comptée réclame la clé, mais l'article n'y est pas reconnu (autre référence lue) : elle n'est pas dans les achats comptés de l'article.
+  -- La fiche en attente est alors la seule à porter l'achat : elle compte toujours, et peut être choisie.
+  perform pg_temp.ouvrir_a('CC8', pg_temp.att('CC8', 'CC8-1', 2));
+  h := pg_temp.att('CC8', 'CC8-H');
+  x := pg_temp.attente('A', 'CC8-X', pg_temp.jd(-1, 10, 1), jsonb_build_array(pg_temp.lg('CC8-MAL-LUE', 'Article mal lu', 1, 110)));
+  perform pg_temp.relier();
+  perform public.corriger_champ(x, 'numero', 'CC8-H');
+  perform pg_temp.accepter('A', x);
+  perform public.carnets_passage_du_jour(50);
+  perform pg_temp.egal((select string_agg(r.facture_id::text, ',') from public.fiches_reclamant_cle(h) r) || '|' || public.statut_de_facture(x), x::text || '|acceptee', 'CC-8 (témoin) : la copie comptée réclame la clé');
+  perform pg_temp.egal(pg_temp.avoir('CC8') || '|' || pg_temp.compte('CC8', h) || '|' || pg_temp.compte('CC8', x), '30.00|true|false', 'CC-8 : l''article n''est pas reconnu sur la copie comptée : la fiche en attente compte toujours, aucun avoir perdu');
+  perform pg_temp.egal(public.suggerer_negociation(pg_temp.id('CC8'), h) ->> 'facture_id', h::text, 'CC-8 : la fiche en attente reste utilisable');
+
+  perform pg_temp.egal(pg_temp.ecarts(), 0, 'CC-1 à CC-4 et CC-8 : la vue de contrôle est vide');
 end $$;
 
 -- ------------------------------------------------------------------ CC-6 : retour arrière (le défaut revient), réinstallation ; les carnets permanents ne bougent pas
