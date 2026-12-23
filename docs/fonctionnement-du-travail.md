@@ -23,7 +23,7 @@
 
 1. **Brief** : un fichier qui dit quoi faire, les fichiers concernés, des **critères d'acceptation** (une phrase observable chacun), les pièges connus.
 2. **Relecture du brief par Fable** : lignes inexactes, collisions avec d'autres PR, critères ambigus. Claude corrige le brief **avant** de l'envoyer.
-3. **Sous-agent** : une branche locale depuis `main`, un test et une capture d'écran par critère, `test:module` de la zone touchée, puis `test:rapide` et `test:smoke`.
+3. **Sous-agent** : une branche locale depuis `main`, un test et une capture d'écran par critère, `test:module` de la zone touchée, puis `test:rapide` (`test:smoke` : joué par GitHub).
 4. **Rapport** : fichiers, résultats avant/après, décisions prises seul, **5 vérifications à l'écran** pour Jérôme, cas vide, cas d'erreur, et surtout **ce qui n'a pas pu être vérifié**.
 5. **Claude relit** le rapport et les captures (les tests verts ne suffisent pas), fusionne `origin/main`, pousse, ouvre la PR en brouillon et s'y abonne.
 6. **Relecture du code par Fable** (lecture seule) : bloquant / à corriger / ok.
@@ -33,7 +33,7 @@
 ## Les tests : trois paliers
 
 - Pendant le travail : le test du module touché seulement.
-- Avant la PR : `npm run test:rapide`, puis `npm run test:smoke`.
+- Avant la PR : `npm run test:rapide` (`test:smoke` : joué par GitHub).
 - Sur GitHub : la coche « Tests » de la PR (rapide, smoke, et les parcours **de la PR**), et la **suite de nuit** sur `main` (tout, format ordinateur depuis le 01/12/2026 : plus de version téléphone ; 7 jobs de 30 minutes au plus).
 
 Conséquence à retenir : **la coche de PR ne lance pas les anciens parcours**. C'est la suite de nuit qui les attrape. Voir `docs/tests.md`.
