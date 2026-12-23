@@ -286,6 +286,7 @@ export const PRECHARGEMENT = {
     'js/modules/achatsfactures/explications.js',
     'js/modules/achatsfactures/export-csv.js',
     'js/modules/achatsfactures/export.js',
+    'js/modules/achatsfactures/favoris.js',
     'js/modules/achatsfactures/fenetre-rejet.js',
     'js/modules/achatsfactures/fenetres.js',
     'js/modules/achatsfactures/fiche-rejetee-logique.js',

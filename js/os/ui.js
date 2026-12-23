@@ -632,7 +632,7 @@ export function champIntelligent({
       el.couleur ? h('span', { class: 'puce-couleur', style: { background: el.couleur } }) : null,
       el.icone ? h('span', { class: 'suggestion-icone' }, icone(el.icone, { taille: 16 })) : null,
       h('span', { class: 'suggestion-texte' }, h('span', { class: 'suggestion-libelle' }, lib), el.sousTitre ? h('span', { class: 'suggestion-sous' }, el.sousTitre) : null),
-      el.favori ? h('span', { class: 'marque-favori', title: 'En favori', dataset: { role: 'marque-favori' } }, icone('star', { taille: 14 }), h('span', { class: 'sr-only' }, 'en favori')) : null,
+      el.favori ? h('span', { class: 'marque-favori est-favori', title: 'En favori', dataset: { role: 'marque-favori' } }, icone('star', { taille: 14 }), h('span', { class: 'sr-only' }, 'en favori')) : null,
       el.touches ? h('span', { class: 'suggestion-touches', 'aria-hidden': 'true' }, ...['↑', '↓', 'Échap'].map((t) => h('kbd', {}, t))) : null,
     ];
     let href = null;

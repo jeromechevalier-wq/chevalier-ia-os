@@ -517,9 +517,9 @@ th[aria-sort='ascending'] .tri, th[aria-sort='descending'] .tri { color: var(--t
 .bouton-etoile.est-favori { color: var(--jaune); }
 .bouton-etoile.est-favori .icone { fill: currentColor; }
 /* Dans une liste de choix (23/12/2026) : l'étoile montre, elle ne se clique pas ; un trait fin sépare les favoris des autres. */
-.marque-favori { flex: none; display: inline-flex; vertical-align: -2px; margin-inline: var(--esp-1); color: var(--jaune); }
+.marque-favori.est-favori { flex: none; display: inline-flex; vertical-align: -2px; margin-inline: var(--esp-1); color: var(--jaune); }
 .marque-favori .icone { fill: currentColor; }
-:root[data-theme='clair'] .marque-favori { color: #b8860b; }
+:root[data-theme='clair'] .marque-favori.est-favori { color: #b8860b; }
 .favori-sep { list-style: none; margin: var(--esp-1) 0; padding: 0; border: 0; border-top: 1px solid var(--bordure); height: 0; }
 .ligne-favori { display: flex; align-items: center; }
 .ligne-favori .case { flex: 1; min-width: 0; }

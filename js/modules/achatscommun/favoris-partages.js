@@ -76,7 +76,7 @@ export async function basculerFavori(genre, cle) {
 
 // ------------------------------------------------------------------ à l'écran
 /** La petite étoile jaune d'un favori dans une liste de choix (elle montre, elle ne se clique pas : le clic choisit la ligne). */
-export const marqueFavori = () => h('span', { class: 'marque-favori', title: 'En favori', dataset: { role: 'marque-favori' } }, icone('star', { taille: 14 }), h('span', { class: 'sr-only' }, 'en favori'));
+export const marqueFavori = () => h('span', { class: 'marque-favori est-favori', title: 'En favori', dataset: { role: 'marque-favori' } }, icone('star', { taille: 14 }), h('span', { class: 'sr-only' }, 'en favori'));
 
 function habiller(bouton) {
   bouton.hidden = !lus;
@@ -93,7 +93,8 @@ magasin.abonner(() => { if (typeof document !== 'undefined') for (const b of doc
 export function etoileFavori(genre, cle, libelle) {
   if (!cle) return null;
   const bouton = h('button', { type: 'button', class: 'bouton-icone bouton-etoile', dataset: { action: 'basculer-favori', role: 'etoile-favori', genre, cle: String(cle), libelle },
-    onclick: (e) => { e.preventDefault(); e.stopPropagation(); void basculerFavori(genre, cle); } }, icone('star', { taille: 16 }));
+    // sans-occupe : l'étoile change tout de suite, avant la réponse ; un échec la remet comme avant et le dit (basculerFavori)
+    occupe: false, onclick: (e) => { e.preventDefault(); e.stopPropagation(); void basculerFavori(genre, cle); } }, icone('star', { taille: 16 }));
   habiller(bouton);
   return bouton;
 }
