@@ -7,7 +7,7 @@ import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { rangeesDeMots, cadresParMontant, cadresParSemaine, jumellesDansLOrdre, cadreDeRangee, decimauxDuTexte } from './ocr-rangees.js';
 import { norm } from './bons-livraison.js';
-import { repererFacture, NATURES_CHAMPS } from './reperes.js';
+import { repererFacture, placesDeLaValeur, NATURES_CHAMPS } from './reperes.js';
 import { contenuAvecPdf, jsonDeReponse } from './client-ia.js';
 import { MOTEUR_PDF_NATIF } from './moteur.js';
 import { coutDeLAppel } from './reperes-ia.js';
@@ -340,10 +340,35 @@ export function elargirCadresDeLigne({ cadres, deja = [], controle }) {
   });
 }
 
+/** Les cadres serrés sur UNE valeur (date, totaux, numéro de la facture) : les seuls dont la place se calcule à l'intérieur d'une rangée. */
+export const NATURES_SERREES = Object.freeze([...NATURES_CHAMPS, 'facture']);
+/**
+ * Un cadre de date, de total ou de numéro dont la place n'est pas sûre (calculée dans une rangée de l'IA, 23/12/2026) : l'OCR doit lire cette valeur À CET ENDROIT. Rend le cadre à la place lue par l'OCR
+ * (le montant entier, jamais coupé), ou null. Un doute = null : valeur lue deux fois à cette hauteur, ou deux totaux de la facture au même montant (rien ne dit lequel est entouré).
+ * `pagesOCR` : les pages de l'OCR du serveur ; `extraction` : les valeurs lues de la facture.
+ */
+export function confirmerEnTete(cadre, { pagesOCR, extraction }) {
+  const valeurs = { date: extraction?.date_facture, total_ht: extraction?.montant_ht, total_tva: extraction?.montant_tva, total_ttc: extraction?.montant_ttc, facture: extraction?.numero };
+  const valeur = valeurs[cadre.nature];
+  if (valeur === null || valeur === undefined || valeur === '') return null;
+  const centimes = (n) => Math.round(Math.abs(Number(valeurs[n] ?? NaN)) * 100);
+  if (cadre.nature.startsWith('total_') && NATURES_CHAMPS.some((n) => n !== cadre.nature && n.startsWith('total_') && centimes(n) === centimes(cadre.nature))) return null;
+  const commun = (a, la, b, lb) => Math.min(a + la, b + lb) - Math.max(a, b);
+  const surLaRangee = placesDeLaValeur(pagesOCR?.[cadre.page - 1], cadre.page, cadre.nature, valeur).filter((o) => commun(o.y, o.hauteur, cadre.y, cadre.hauteur) >= 0.5 * Math.min(o.hauteur, cadre.hauteur));
+  if (surLaRangee.length !== 1) return null;
+  const [o] = surLaRangee;
+  const enCommun = commun(o.x, o.largeur, cadre.x, cadre.largeur);
+  // Un total commence souvent dans son cadre calculé et finit dehors (« Total TTC 8 7|00,48 ») : toucher suffit, le montant est lu en entier et une seule fois à cette hauteur. Une date, un numéro : la moitié.
+  return enCommun > 0 && (cadre.nature.startsWith('total_') || enCommun >= 0.5 * Math.min(o.largeur, cadre.largeur)) ? { ...cadre, ...o } : null;
+}
+/** Ce cadre touche-t-il une rangée de l'IA à PLUSIEURS cases ? Chacune y a la largeur de la rangée entière (`pagesDeReponseRangees`) : la place d'un mot, calculée dedans, peut tomber sur une autre case. */
+const dansUneRangeeAPlusieursCases = (c, pages) => (pages[c.page - 1] ?? []).some((r) => r.length > 1 && r[0]?.cadre && r[0].cadre.y < c.y + c.hauteur && c.y < r[0].cadre.y + r[0].cadre.h);
+
 /**
  * Les cadres d'un scan à partir de rangées posées (par l'OCR ou par l'IA) : d'abord la règle commune (`repererFacture`, la même que pour un PDF à texte), puis, pour les lignes qui restent,
  * le repérage par le montant (`cadresParMontant`), puis par bloc d'une semaine (`cadresParSemaine`, intérim). `deja` : des cadres déjà posés par une source précédente (gardés tels quels ; leurs positions et leurs rangées ne sont jamais reprises).
  * `controle` : pour des rangées posées par le modèle de vision, les pages lues par l'OCR du serveur ; seules les rangées confirmées par l'OCR servent (`rangeesConfirmees`).
+ * Avec `controle` encore : une date, un total ou un numéro placé dans une rangée de l'IA à plusieurs cases n'est gardé que si l'OCR lit la valeur au même endroit (`confirmerEnTete`).
  * Avec `controle`, les cadres de ligne venus du modèle sont élargis à la toute fin, une fois tous les cadres choisis (`elargirCadresDeLigne`).
  * Rend la liste complète (cadres déjà posés compris), au format de `noterReperesFacture`.
  */
@@ -354,6 +379,7 @@ export function cadresDuScan({ pages: brutes, lignes, extraction = null, bons = 
   const sortie = [...deja];
   let parCode = [];
   try { parCode = repererFacture({ pages, lignes, bons, extraction, autresNumeros }); } catch { parCode = []; }
+  if (controle !== undefined) parCode = parCode.map((c) => (NATURES_SERREES.includes(c.nature) && dansUneRangeeAPlusieursCases(c, pages) ? confirmerEnTete(c, { pagesOCR: controle, extraction }) : c)).filter(Boolean);
   for (const c of parCode) {
     if (c.nature === 'ligne' && posees.has(Number(c.position))) continue;
     if (c.nature !== 'ligne' && sortie.some((x) => x.nature === c.nature && x.position === c.position)) continue;

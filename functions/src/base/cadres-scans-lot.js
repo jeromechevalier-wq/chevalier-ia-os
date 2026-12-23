@@ -12,7 +12,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { MOTIF_ECO } from './lecture-factures/eco-contribution.js';
 import { STATUTS_REFUS } from './lecture-factures/client-ia.js';
 import { LIGNES_IA_MAX } from './lecture-factures/reperes-ia.js';
-import { pagesParOCR, cadresDuScan, lignesAReperer, lireRangeesParIA, PAGES_RANGEES_MAX, PAGES_OCR_MAX } from './lecture-factures/ocr.js';
+import { pagesParOCR, cadresDuScan, confirmerEnTete, NATURES_SERREES, lignesAReperer, lireRangeesParIA, PAGES_RANGEES_MAX, PAGES_OCR_MAX } from './lecture-factures/ocr.js';
 import { jumellesDouteuses } from './lecture-factures/ocr-rangees.js';
 import { genreDuFichier, SQL_REPERES_LOT } from './factures-reperes-lot.js';
 import { SQL_FACTURE_ET_SCAN, SQL_MOTEUR } from './factures-reperes-rattrapage.js';
@@ -150,11 +150,16 @@ export async function encadrerScan({ acces, config, stockage, factureId, mode, q
   // L'essai a déjà payé (ou lu) cette facture, et rien n'a changé : ses places, sans rien repayer. Un essai d'avant le 23/12/2026 a pu échanger deux lignes jumelles : ses cadres de jumelles qui ne suivent pas
   // l'ordre des lignes sont écartés ; puis l'OCR du serveur (gratuit, jamais l'IA) complète ce qui manque, avec les règles d'aujourd'hui.
   const deLEssai = mode === 'pour_de_bon' && essai && essai.empreinte === f.empreinte;
+  // Un essai d'avant ce contrôle a aussi pu poser une date, un total ou un numéro sur une autre case de la rangée de l'IA. L'essai ne dit pas d'où vient chaque cadre : dès que l'IA a servi, ceux-là attendent
+  // l'OCR, qui les confirme (`confirmerEnTete`) ou non ; sans OCR, ils sont écartés. Un cadre déjà rangé n'est jamais regardé ici.
   let gardes = [];
+  let aConfirmer = [];
   if (deLEssai) {
     const doute = jumellesDouteuses({ lignes: f.lignes, cadres: [...essai.cadres, ...f.actifs.map(forme)] });   // pour une même ligne, le cadre déjà rangé fait foi
     gardes = essai.cadres.filter((c) => c.nature !== 'ligne' || !doute.has(Number(c.position)));
-    if (!sansCadre(f.lignes, [...f.actifs, ...gardes]).length) return finir(gardes, { ia: essai.ia === true, de_l_essai: true });
+    aConfirmer = essai.ia === true ? aAjouter(gardes.filter((c) => NATURES_SERREES.includes(c.nature)), f.actifs, f.lignes, f.connues) : [];
+    if (essai.ia === true) gardes = gardes.filter((c) => !NATURES_SERREES.includes(c.nature));
+    if (!aConfirmer.length && !sansCadre(f.lignes, [...f.actifs, ...gardes]).length) return finir(gardes, { ia: essai.ia === true, de_l_essai: true });
   }
   const finirEssai = (cadres) => finir(cadres, { ia: essai.ia === true, de_l_essai: true });
 
@@ -171,6 +176,7 @@ export async function encadrerScan({ acces, config, stockage, factureId, mode, q
   if (tri.pages <= PAGES_OCR_MAX) { try { pages = await lireOCR(octets, { echeance: maintenant() + BUDGET_OCR_MAC_MS, maintenant }); } catch { pages = null; } }
   if (deLEssai) {
     if (!Array.isArray(pages) || pages.length !== tri.pages) return finirEssai(gardes);
+    gardes = [...gardes, ...aConfirmer.map((c) => confirmerEnTete(c, { pagesOCR: pages, extraction: preuves.extraction })).filter(Boolean)];
     const union = [...f.actifs.map(forme), ...aAjouter(gardes, f.actifs, f.lignes, f.connues)];
     return finirEssai(aAjouter(cadresDuScan({ pages, lignes: f.lignes, ...preuves, deja: union }), f.actifs, f.lignes, f.connues));
   }

@@ -85,10 +85,10 @@ const position = (page) => page.locator('[data-role="pdf-defilement"]').evaluate
 const ronds = (page) => page.locator('[data-role="etape-ronds"]');
 
 /** Attend la fiche de la facture `numero` affichée, son PDF dessiné (trois pages) et la page posée. */
-async function factureAffichee(page, numero, pages = 3) {
+async function factureAffichee(page, numero, pages = 3, contenu = '[data-bloc="lignes"] tbody tr[data-ligne="1"]') {
   await expect(page.locator('[data-role="examiner"] [data-etat="chargement"]')).toHaveCount(0);
   await expect(page.locator('[data-role="examiner"]')).toContainText(`N° ${numero}`);
-  await expect(page.locator('[data-bloc="lignes"] tbody tr[data-ligne="1"]')).toBeVisible();
+  await expect(page.locator(contenu)).toBeVisible();
   await expect(page.locator('[data-role="colonne-pdf"] .pdf-page-bloc')).toHaveCount(pages);
   await expect(numeroDePage(page)).toBeVisible();
   await attendreCalme(page, 400, 5000);
@@ -325,7 +325,8 @@ test('G8 étapes puis onglets : la vue suit', async ({ page }) => {
   await allerA(page, 'achatsfactures/fournisseur/fo2/v3');
   await factureAffichee(page, 'F-102');
   await onglet(page, 'Fournisseur A').click();
-  await factureAffichee(page, 'F-100');
+  // 23/12/2026 (« l'écran tel que quitté ») : l'étape « Chantiers » est retrouvée ouverte, à la place du tableau « Les lignes ».
+  await factureAffichee(page, 'F-100', 3, '[data-bloc="etape-chantiers"]');
   await memeVue(page, vue, 'vue laissée à l’étape');
   await capturer(page, 'G8-etapes-et-onglets');
 });
