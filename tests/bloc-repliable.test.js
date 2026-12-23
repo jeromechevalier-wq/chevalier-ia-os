@@ -53,7 +53,8 @@ describe('bloc repliable : verrous de source', () => {
   test('B1 les deux blocs sont bâtis sur le gabarit commun ; le détail du Tableau de bord (sans ecran) garde son cadre d’avant', () => {
     assert.match(lire('js/modules/achatscommun/negociation-fournisseur-vue.js'), /creerBlocRepliable\(\{ ecran, cle: 'negociation'/);
     assert.match(lire('js/modules/achatscommun/cout-hausses-fiche-vue.js'), /creerBlocRepliable\(\{ ecran, cle: 'surcout'/);
-    assert.doesNotMatch(lire('js/modules/tableauachats/onglet-fournisseurs.js'), /ecran: ECRAN_FICHE/);
+    // 23/12/2026 : le détail d'un fournisseur de l'ancien tableau de bord (onglet « Fournisseurs et agences ») est supprimé avec lui : plus rien à vérifier de ce côté.
+    assert.doesNotMatch(lire('js/modules/tableauachats/ecran.js') + lire('js/modules/tableauachats/une-page.js'), /creerCadreNegociation|ECRAN_FICHE/);
   });
   test('1 à 3 la feuille de style du gabarit n’écrit aucune taille ni couleur en dur (jetons seulement) et l’espace entre blocs est un jeton de 30 px', () => {
     const os = lire('css/os.css');

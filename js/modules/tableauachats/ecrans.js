@@ -1,9 +1,13 @@
-// Module Achats « Tableau de bord 2 » : tout ce qui DESSINE (étape 4B du temps de chargement, 05/12/2026). Chargé à l'ouverture d'un écran du module ou de ses réglages :
-// index.js (léger) le fait venir par js/os/ecrans-differes.js. Six onglets de graphiques et de tableaux LUS dans la base de l'espace (lecture seule, rien n'est écrit), et « Négociations ».
-// Routes : tableauachats/tableau[/hausses…], tableauachats/negociations[…]. Réglages : une section « Sauvegarde » (export des factures lues ; 043 : et des décisions sur les hausses).
+// Module Achats « Tableau de bord » : tout ce qui DESSINE (étape 4B du temps de chargement, 05/12/2026). Chargé à l'ouverture d'un écran du module ou de ses réglages :
+// index.js (léger) le fait venir par js/os/ecrans-differes.js. Tout est LU dans la base de l'espace.
+// 23/12/2026 : le tableau de bord est UNE page (une-page.js) ; l'ancien tableau de bord à six onglets est supprimé. « Prix et hausses » garde ses adresses.
+// Routes : tableauachats/tableau (la page), tableauachats/tableau/detail/<case> (le détail d'une case), tableauachats/tableau/prix et tableauachats/tableau/hausses… (« Prix et hausses »),
+// tableauachats/prix-en-hausse… (menu « Prix en hausse »), tableauachats/negociations[…] (anciennes adresses). Réglages : la section « Sauvegarde » (cinq exports).
 import { h, vider } from '../../os/ui.js';
 import { naviguer, remplacerAdresse, lien, requeteCourante } from '../../os/router.js';
 import { rendreEcran } from './ecran.js';
+import { rendreTableauDeBord, oublierTableauDeBord } from './une-page.js';
+import { caseDeSegments, ROUTE_TABLEAU } from './une-page-logique.js';
 import { memoireTableau } from './memoire.js';
 import { reglagesExportTableauAchats, fichierSauvegarde, fichierSauvegardeDecisions, fichierSauvegardeResultats, fichierSauvegardeContestations, fichierSauvegardeResultatsContestations } from './export.js';
 import { zoneSauvegardesAchats } from '../achatscommun/sauvegarde.js';
@@ -33,6 +37,8 @@ function ajouterFeuille() {
 const listeHaussesAVues = () => haussesAVues(HAUSSES_A_VUES);
 /** N5 (11/12/2026) : l'ancien écran « Négociations » n'existe plus ; ses adresses mènent à la liste des négociations (menu « Négociations », Kanban). */
 export const ROUTE_LISTE_NEGOCIATIONS = 'achatsfournisseurs/liste/negociations';
+/** `tableauachats/tableau/prix` : « Prix et hausses » sans la pastille « À décider » (l'ancien onglet du tableau de bord, sans les autres onglets). */
+export const SEGMENT_PRIX = 'prix';
 const AVIS_VUE_INCONNUE_HAUSSES = 'Cette vue n’existe pas : la vue « À décider » est affichée.';
 /** L'avis d'une vue d'adresse inconnue : la vue « Négociations » retirée a le sien, les autres le texte habituel. */
 const avisDeVueInconnue = (famille) => (famille?.retiree ? AVIS_VUE_RETIREE : famille?.inconnue ? AVIS_VUE_INCONNUE_HAUSSES : null);
@@ -69,7 +75,7 @@ function quitter() {
 }
 
 /** Arrêt du module (index.js, `arreter`) : l'écran monté. */
-export function arreterEcrans() { quitter(); memoireTableau.vider(); } // PERF1 · P1 : la mémoire des onglets est vidée (déconnexion, changement d'espace)
+export function arreterEcrans() { quitter(); memoireTableau.vider(); oublierTableauDeBord(); } // PERF1 · P1 : la mémoire des onglets est vidée (déconnexion, changement d'espace)
 
 export const ROUTE_PRIX_EN_HAUSSE = 'tableauachats/prix-en-hausse';
 const adresseListe = (id) => (id === vueDeSegmentsHausses([], true).vue ? ROUTE_PRIX_EN_HAUSSE : `${ROUTE_PRIX_EN_HAUSSE}/${id}`);
@@ -166,7 +172,18 @@ export function afficher(conteneur, segs, ctx = {}) {
   }
   if (segs[0] === 'prix-en-hausse') return afficherPrixEnHausse(conteneur, segs.slice(1), poste);
   if (segs[0] !== 'tableau') {
-    naviguer('tableauachats/tableau', { remplacer: true });
+    naviguer(ROUTE_TABLEAU, { remplacer: true });
+    return quitter;
+  }
+  // 23/12/2026 : le tableau de bord, UNE page (une-page.js). `tableau` : la page ; `tableau/detail/<case>` : le détail d'une case. L'ancien tableau de bord à onglets est supprimé.
+  // « Prix et hausses » garde ses adresses : `tableau/hausses…` (pastille « À décider », vues) et `tableau/prix` (toute la liste, l'ancien onglet). Toute autre adresse : la page.
+  const estPrix = segs[1] === FILTRE_HAUSSES || (segs[1] === SEGMENT_PRIX && segs.length === 2);
+  if (!estPrix) {
+    const caseId = caseDeSegments(segs.slice(1));
+    if (caseId === undefined) { quitter(); naviguer(ROUTE_TABLEAU, { remplacer: true }); return quitter; }
+    quitter();
+    montee = rendreTableauDeBord(conteneur, { caseId });
+    conteneur.scrollTop = 0;
     return quitter;
   }
   quitter();

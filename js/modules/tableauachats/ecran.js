@@ -1,6 +1,7 @@
-// Écran « Tableau de bord 2 » (module Achats) : six onglets (Dirigeant, Pilotage, Liste des factures, Prix et hausses, Lignes et articles, Fournisseurs et agences) lus dans la base de l'espace.
-// LECTURE SEULE : rien n'est écrit, aucun lien vers une autre fiche. Chaque onglet garde ses propres filtres (Période et Chantier sont communs) tant que l'écran reste ouvert.
-// États à l'écran : accès à régler, chargement, erreur de lecture (« Réessayer »), onglet vide ; le plafond de pages de la lecture est toujours dit à l'écran.
+// Écran « Prix et hausses » (module Achats) : la liste des prix lue dans la base de l'espace. C'est aussi l'écran du menu « Prix en hausse » (option `liste`).
+// 23/12/2026 : l'ancien tableau de bord à six onglets est SUPPRIMÉ (décision du propriétaire) ; le tableau de bord est la page de une-page.js. Il ne reste ici que les prix :
+// plus d'onglets Dirigeant, Pilotage, Liste des factures, Lignes et articles, Fournisseurs et agences (leurs fichiers sont rangés dans outils/a-retirer/).
+// États à l'écran : accès à régler, chargement, erreur de lecture (« Réessayer »), liste vide ; le plafond de pages de la lecture est toujours dit à l'écran.
 import { h, icone, remplir, vider, toast, iconeInfo } from '../../os/ui.js';
 import { lien, remplacerAdresse } from '../../os/router.js';
 import { annoncerCompteur } from '../../os/badges.js';
@@ -8,37 +9,30 @@ import { CLE_COMPTEUR_HAUSSES, ROUTE_TABLEAU } from './compteur-hausses.js';
 import { lirePeriodeAchats, recompterNegociations } from '../achatscommun/periode-base.js';
 import { verifierAcces } from '../../os/acces-base.js';
 import { GENRE_CHANTIER } from '../achatscommun/favoris.js';
-import { chargerFavoris, estFournisseurFavori, nomsFavoris } from '../achatscommun/favoris-partages.js';
+import { chargerFavoris, nomsFavoris } from '../achatscommun/favoris-partages.js';
 import { memoireTableau } from './memoire.js';
 import { TEXTE_CHARGEMENT_PRIX } from '../achatscommun/courbe-groupe.js'; // PERF1 · P1 : le même texte que la courbe des fiches
 import { cleInstantane, memesDonnees, texteRelectureImpossible } from '../achatscommun/instantanes.js';
 import { enteteListe } from '../crm/barre-liste.js';
 import { texteAcces, TEXTE_CHARGEMENT } from '../achatscommun/etat.js';
-import { cleBaseTableau, lireDonnees, lirePrix, lirePoids, lireCalculsPrix, lireFournisseurs, compterHaussesATraiter, lireNegociationsPourCartes } from './donnees.js';
+import { cleBaseTableau, lireDonnees, lirePrix, lirePoids, lireCalculsPrix, compterHaussesATraiter, lireNegociationsPourCartes } from './donnees.js';
 import { lireCouleurs, filtresBarre, alerte } from './composants.js';
-import { FILTRES_PAR_ONGLET, actionNAValider, actionToutesPeriodes, actionVoirADecider, appliquerChangement, ecarteDuDefaut, filtrerChantiers, filtrerFacturesParParts, memoireParDefaut, nomFournisseur, rappelAValider, reinitialiser, valeursDistinctes } from './filtrage.js';
+import { FILTRES_PAR_ONGLET, appliquerChangement, ecarteDuDefaut, memoireParDefaut, reinitialiser, valeursDistinctes } from './filtrage.js';
 import { exporterFichier } from './export.js';
 import { TEXTE_RIEN_A_EXPORTER } from './csv.js';
-import { motsFactures } from './mots-factures.js';
-import { rendreDirigeant, rendrePilotage, rendreListe } from './onglets-factures.js';
 import { rendrePrix } from './onglet-prix.js';
 import { chargerMoi } from './hausses.js';
-import { rendreLignes } from './onglet-lignes.js';
-import { rendreFournisseurs } from './onglet-fournisseurs.js';
 
-export const TITRE = 'Tableau de bord des achats'; // même mot que l'entrée du menu Achats (rubrique Pilotage, js/os/registre.js), choix de Jérôme du 30/11/2026
+export const TITRE = 'Prix et hausses'; // l'ancien titre « Tableau de bord des achats » est celui de la page de une-page.js
 // 30/11/2026 (Jérôme) : texte de l'icône ⓘ du titre, court (20 mots au plus).
-export const EXPLICATION = 'Tes chiffres d’achats et de chantiers, tirés de tes factures. Ici, tu regardes seulement : rien n’est modifié.';
-export const AIDE = 'Les tableaux de bord de tes achats et de tes chantiers, lus dans la base.';
-export const ONGLETS = [
-  { cle: 'dirigeant', libelle: 'Dirigeant' }, { cle: 'pilotage', libelle: 'Pilotage' }, { cle: 'liste', libelle: 'Liste des factures' },
-  { cle: 'prix', libelle: 'Prix et hausses' }, { cle: 'lignes', libelle: 'Lignes et articles fournisseurs' }, { cle: 'fournisseurs', libelle: 'Fournisseurs et agences' },
-];
-const ONGLETS_FACTURES = ['dirigeant', 'pilotage', 'liste']; // les onglets qui affichent les factures et les chantiers
-export const TEXTE_ERREUR = { factures: 'Les chiffres n’ont pas pu être lus. Réessaie dans un instant.', prix: 'Les prix n’ont pas pu être lus. Réessaie dans un instant.', lignes: 'Les lignes d’achat n’ont pas pu être lues. Réessaie dans un instant.', fournisseurs: 'Les fournisseurs n’ont pas pu être lus. Réessaie dans un instant.' };
+export const EXPLICATION = 'Les prix de tes articles et leurs hausses, tirés de tes factures.';
+export const AIDE = 'Les prix de tes achats, lus dans la base.';
+/** Le seul écran qui reste : la liste des prix (les cinq autres onglets sont supprimés, 23/12/2026). */
+export const ONGLETS = [{ cle: 'prix', libelle: 'Prix et hausses' }];
+export const TEXTE_ERREUR = { factures: 'Les chiffres n’ont pas pu être lus. Réessaie dans un instant.', prix: 'Les prix n’ont pas pu être lus. Réessaie dans un instant.' };
 
 /** Carte d'état d'accès : mêmes attributs que l'écran d'état commun des Achats (data-role « achats-etat »). */
-function carteAcces(etat, relancer) {
+export function carteAcces(etat, relancer) {
   const enAlerte = etat === 'reconnexion' || etat === 'illisible';
   const ICONES = { 'non-regle': 'link', reconnexion: 'triangle-alert', illisible: 'triangle-alert' };
   const bouton = (libelle, forcer = false) => h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'reessayer' }, onclick: () => relancer(forcer) }, icone('refresh-cw', { taille: 16 }), libelle);
@@ -50,8 +44,8 @@ function carteAcces(etat, relancer) {
     etat === 'illisible' ? bouton('Réessayer') : null);
 }
 
-const chargement = (texte) => h('div', { class: 'chargement-bloc', role: 'status', dataset: { etat: 'chargement' } }, h('span', { class: 'rond-chargement' }), h('span', { class: 'aide' }, texte));
-const blocErreur = (texte, reessayer) => h('div', { class: 'etat-vide carte-section', role: 'alert', dataset: { etat: 'erreur' } }, h('p', { class: 'mon-espace-erreur' }, texte),
+export const chargement = (texte) => h('div', { class: 'chargement-bloc', role: 'status', dataset: { etat: 'chargement' } }, h('span', { class: 'rond-chargement' }), h('span', { class: 'aide' }, texte));
+export const blocErreur = (texte, reessayer) => h('div', { class: 'etat-vide carte-section', role: 'alert', dataset: { etat: 'erreur' } }, h('p', { class: 'mon-espace-erreur' }, texte),
   h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'reessayer' }, onclick: reessayer }, icone('refresh-cw', { taille: 16 }), 'Réessayer'));
 
 /**
@@ -65,7 +59,7 @@ const blocErreur = (texte, reessayer) => h('div', { class: 'etat-vide carte-sect
  * `vues` (PR P9) : { aVues, vueId, surHausses, avis, etatDepart, surEtat } allume la page à vues de « Prix et hausses » (bouton « Vue ▾ », phrase, état gardé) ; null = l'écran d'avant, à l'identique.
  * `lireLesCalculs` (C12, suite de la PR 892) : le calcul du surcoût en deux montants (vue 047), lu APRÈS l'affichage des prix ; ne lève jamais (null en échec).
  */
-export function rendreEcran(conteneur, { liste = null, lire = lireDonnees, lireLesPrix = lirePrix, lireLePoids = lirePoids, lireLesCalculs = lireCalculsPrix, lireLesFournisseurs = lireFournisseurs, verifier = verifierAcces, chargerEcharts, hausses = false, lireLaPeriode = lirePeriodeAchats, compterATraiter = compterHaussesATraiter, lireLesNegociations = lireNegociationsPourCartes, compterLesNegociations = recompterNegociations, surPremierNombre = null, vues = null, memoireOnglets = memoireTableau } = {}) {
+export function rendreEcran(conteneur, { liste = null, lire = lireDonnees, lireLesPrix = lirePrix, lireLePoids = lirePoids, lireLesCalculs = lireCalculsPrix, verifier = verifierAcces, chargerEcharts, hausses = false, lireLaPeriode = lirePeriodeAchats, compterATraiter = compterHaussesATraiter, lireLesNegociations = lireNegociationsPourCartes, compterLesNegociations = recompterNegociations, surPremierNombre = null, vues = null, memoireOnglets = memoireTableau } = {}) {
   // PERF1 · P1 : la page « Prix en hausse » garde son dernier état lu (mémoire du module) : au retour dans l'onglet, il s'affiche tout de suite et les prix sont relus en arrière-plan.
   // Le tableau de bord (sans `hausses`) garde son chargement d'avant.
   const cleMemoire = () => (hausses ? cleInstantane({ cleBase: cleBaseTableau }, 'prix-en-hausse') : null);
@@ -81,12 +75,11 @@ export function rendreEcran(conteneur, { liste = null, lire = lireDonnees, lireL
   if (hausses && typeof surPremierNombre === 'function') surPremierNombre(new Promise((r) => { rendrePremierNombre = r; }));
   let pret = false; // faux tant que la période n'est pas lue : rien ne se dessine avant (les filtres par défaut et le dessin lisent periodeAchats())
   let chargerLance = false; // « charger() » (factures et chantiers) ne part qu'une fois, au bon moment (voir lancerCharger)
-  let onglet = hausses ? 'prix' : 'dirigeant';
+  const onglet = 'prix'; // le seul écran qui reste (les autres onglets sont supprimés)
   let filtreAdresse = hausses && !vues; // filtre venu de l'adresse : quand « À décider » est éteinte ou l'onglet quitté, l'adresse redevient celle du tableau de bord
   let memoire = memoireParDefaut(); // une mémoire de filtres par onglet ; Période et Chantier restent communs
   let donnees = null, erreur = null, enCours = false; // factures et chantiers
   let prix = { donnees: null, erreur: null, chargement: false };
-  let fourn = { donnees: null, erreur: null, chargement: false };
   // A87 : « Poids € » de « Prix et hausses », lu à part (vue lente), APRÈS les prix (relecture Fable 3) : null (pas encore lu) | 'calcul' | 'ok' | 'absent' | 'erreur'.
   // `tronque` : la vue a atteint le plafond de pages (l'onglet le dit).
   let poids = { etat: null, classes: null, tronque: false };
@@ -94,8 +87,8 @@ export function rendreEcran(conteneur, { liste = null, lire = lireDonnees, lireL
   let numeroNegociations = 0;
   let surNegociations = null; // négociation des hausses (PR B1) : les zones de décision des cartes se redessinent quand les négociations arrivent
   let surCalculs = null; // C12 (Q65) : seules les boîtes du surcoût du détail ouvert sont refaites quand le calcul 047 arrive
-  let prixDemande = false, fournDemande = false, poidsDemande = false, poidsVoulu = false;
-  let numero = 0, numeroPrix = 0, numeroFourn = 0; // une lecture plus ancienne qui arrive après est ignorée
+  let prixDemande = false, poidsDemande = false, poidsVoulu = false;
+  let numero = 0, numeroPrix = 0; // une lecture plus ancienne qui arrive après est ignorée
   let fichierExport = null;
   let plein = false;
   const etats = {};
@@ -132,17 +125,16 @@ export function rendreEcran(conteneur, { liste = null, lire = lireDonnees, lireL
   }
 
   // ---- cadre (titre, onglets, boutons) : construit une fois, mis à jour sur place
-  const boutonsOnglets = ONGLETS.map((t) => h('button', { type: 'button', class: 'ta-bouton', dataset: { onglet: t.cle }, 'aria-pressed': 'false', onclick: () => choisir(t.cle) }, t.libelle));
   const boutonActualiser = h('button', { type: 'button', class: 'ta-bouton ta-bouton-icone', dataset: { action: 'actualiser' }, 'aria-label': 'Actualiser', title: 'Actualiser', onclick: () => actualiser() }, icone('refresh-cw', { taille: 16 }));
   const boutonPlein = h('button', { type: 'button', class: 'ta-bouton ta-bouton-icone', dataset: { action: 'plein-ecran' }, 'aria-pressed': 'false', 'aria-label': 'Plein écran', title: 'Plein écran', onclick: () => basculerPlein() }, icone('maximize', { taille: 16 }));
   const boutonExport = h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'exporter' }, onclick: () => exporter() }, icone('download', { taille: 16 }), 'Exporter');
-  const barre = h('div', { class: 'ta-barre' }, h('div', { class: 'ta-onglets', role: 'group', 'aria-label': 'Tableaux' }, boutonsOnglets), h('div', { class: 'ta-barre-actions' }, boutonActualiser, boutonPlein));
+  const barre = h('div', { class: 'ta-barre' }, h('span', {}), h('div', { class: 'ta-barre-actions' }, boutonActualiser, boutonPlein)); // plus d'onglets : « Actualiser » et « Plein écran » restent à droite
   const zone = h('div', { class: 'ta-zone', dataset: { role: 'zone' } });
   const quitterPlein = h('button', { type: 'button', class: 'ta-bouton ta-quitter', dataset: { action: 'quitter-plein' }, onclick: () => basculerPlein(false) }, icone('minimize', { taille: 16 }), 'Quitter le plein écran');
   const zoneFiltres = h('div', { class: 'ta-zone-filtres' });
   const zoneContenu = h('div', { class: 'ta-zone-contenu' });
   zone.append(zoneFiltres, zoneContenu);
-  const entete = enteteListe({ titre: h('div', { class: 'titre-avec-aide' }, h('h1', {}, TITRE), iconeInfo(EXPLICATION, 'tableau de bord')), actions: [boutonExport] });
+  const entete = enteteListe({ titre: h('div', { class: 'titre-avec-aide' }, h('h1', {}, TITRE), iconeInfo(EXPLICATION, 'prix et hausses')), actions: [boutonExport] });
   const corps = h('div', { class: 'ta-corps' });
   if (liste) {
     // « Prix en hausse » : la liste seule (pas d'onglets du tableau de bord) ; « Actualiser » reste à côté d'« Exporter », le titre est le bouton de vue.
@@ -159,13 +151,8 @@ export function rendreEcran(conteneur, { liste = null, lire = lireDonnees, lireL
   function exporter() {
     if (!exporterFichier(fichierExport)) toast(TEXTE_RIEN_A_EXPORTER);
   }
-  function sourceCourante() {
-    if (onglet === 'fournisseurs') return fourn;
-    if (onglet === 'prix' || onglet === 'lignes') return prix;
-    return { donnees, erreur, chargement: enCours };
-  }
+  const sourceCourante = () => prix;
   function majBarre() {
-    boutonsOnglets.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.onglet === onglet)));
     const s = sourceCourante();
     const occupe = Boolean(s.chargement);
     boutonActualiser.disabled = occupe;
@@ -258,7 +245,7 @@ export function rendreEcran(conteneur, { liste = null, lire = lireDonnees, lireL
   async function charger() {
     const n = ++numero;
     enCours = true; erreur = null;
-    majBarre(); if (ONGLETS_FACTURES.includes(onglet)) majContenu(); // l'onglet des prix ne se redessine pas (une carte ouverte, le focus et les graphiques restent)
+    majBarre(); // la liste des prix ne se redessine pas (une carte ouverte, le focus et les graphiques restent)
     const ep = memoireOnglets?.epoque();
     try { const d = await lire(); if (!vivant || n !== numero) return; donnees = d; garderInstantane(ep); } catch (e) {
       if (!vivant || n !== numero) return;
@@ -266,14 +253,14 @@ export function rendreEcran(conteneur, { liste = null, lire = lireDonnees, lireL
       console.warn('Tableau de bord : lecture impossible', e?.code ?? e?.message);
     }
     enCours = false;
-    majBarre(); majFiltres(); if (ONGLETS_FACTURES.includes(onglet)) majContenu(); // sur Prix, Lignes ou Fournisseurs : seulement la barre et les filtres (la liste des chantiers)
+    majBarre(); majFiltres(); // seulement la barre et les filtres (la liste des chantiers)
   }
   /** `arrierePlan` (PERF1 · P1) : relecture d'un instantané déjà affiché : rien ne se redessine pendant la lecture, ni après si les prix n'ont pas changé. */
   async function chargerLesPrix({ arrierePlan = false } = {}) {
     const n = ++numeroPrix;
     const ep = memoireOnglets?.epoque();
     prix = { ...prix, erreur: null, chargement: true };
-    majBarre(); if (!arrierePlan && (onglet === 'prix' || onglet === 'lignes' || onglet === 'fournisseurs')) majContenu();
+    majBarre(); if (!arrierePlan) majContenu();
     try {
       const [d] = await Promise.all([lireLesPrix(), chargerMoi()]); if (!vivant) { rendrePremierNombre(null); return; } if (n !== numeroPrix) return;
       luA = Date.now(); epoqueLecture = ep;
@@ -354,51 +341,24 @@ export function rendreEcran(conteneur, { liste = null, lire = lireDonnees, lireL
     garderInstantane(ep);
     if (onglet === 'prix' && surPoids) surPoids();
   }
-  async function chargerLesFournisseurs() {
-    const n = ++numeroFourn;
-    fourn = { ...fourn, erreur: null, chargement: true };
-    majBarre(); if (onglet === 'fournisseurs') majContenu();
-    try { const d = await lireLesFournisseurs(); if (!vivant || n !== numeroFourn) return; fourn = { donnees: d, erreur: null, chargement: false }; } catch (e) {
-      if (!vivant || n !== numeroFourn) return;
-      console.warn('Tableau de bord : fournisseurs illisibles', e?.code ?? e?.message);
-      fourn = { donnees: fourn.donnees, erreur: e?.code === 'reconnexion' ? 'reconnexion' : 'lecture', chargement: false };
-    }
-    majBarre(); majFiltres(); majContenu();
-  }
   function actualiser() {
     if (ctx.vues?.avis && !ctx.vues.avisIllisible) ctx.vues.avis = null; // l'avis de la page à vues (changement de vue, conversion) ne survit pas à « Actualiser »
-    // Négociation (PR 899, mineur 5 et 6) : « Actualiser » relit aussi le cadre du fournisseur ouvert et la case « Économies obtenues ».
-    if (onglet === 'fournisseurs') { oublierCadreFournisseur(); chargerLesFournisseurs(); chargerLesPrix(); } else if (onglet === 'prix' || onglet === 'lignes') chargerLesPrix(); else { etats.economies?.rafraichir?.(); charger(); }
+    chargerLesPrix();
   }
-  /** Le cadre « À négocier » du fournisseur ouvert est relu à la prochaine ouverture (après « Actualiser » ou un retour sur l'onglet : un résultat a pu être noté entre-temps). */
-  function oublierCadreFournisseur() {
-    const e = etats.fournisseurs;
-    if (e?.cadre) { e.cadre.cadre?.liberer?.(); e.cadre = null; }
-  }
+  /** Premier affichage (`cle` vaut toujours 'prix' : les autres onglets sont supprimés). Les lectures partent chacune une seule fois, avec leur propre erreur. */
   function choisir(cle, force = false) {
-    if (cle === onglet && !force) return;
-    if (cle === 'fournisseurs') oublierCadreFournisseur();
-    if (cle === 'dirigeant') etats.economies?.rafraichir?.();
-    onglet = cle;
-    if (ONGLETS_FACTURES.includes(cle)) lancerCharger(); // ces onglets lisent les factures : pas question d'attendre les prix
-    if (cle !== 'prix') quitterFiltreAdresse();
-    // Lectures à part, à la première ouverture seulement, chacune avec sa propre erreur : une panne des vues de prix ne touche pas les autres onglets.
-    if ((cle === 'prix' || cle === 'lignes' || cle === 'fournisseurs') && !prixDemande) { prixDemande = true; chargerLesPrix(); }
-    if (cle === 'prix') { poidsVoulu = true; if (!poidsDemande && prix.donnees) chargerLePoids(); }
-    if (cle === 'fournisseurs' && !fournDemande) { fournDemande = true; chargerLesFournisseurs(); }
+    if (!force) return;
+    if (!prixDemande) { prixDemande = true; chargerLesPrix(); }
+    poidsVoulu = true; if (!poidsDemande && prix.donnees) chargerLePoids();
     majBarre(); majFiltres(); majContenu();
   }
 
   // ---- filtres du haut (par onglet)
-  /** Les mots des factures : ceux d'avant, ou ceux de « plus de validation » quand l'interrupteur de l'espace est allumé (lu avec les factures). */
-  const mots = () => motsFactures(donnees?.allume);
   function defsFiltres() {
-    const chantiers = [...(donnees?.chantiers ?? []).map((x) => x.chantier), ...(onglet === 'prix' || onglet === 'lignes' ? (prix.donnees?.lignes ?? []).map((x) => x.chantier) : []), ...(onglet === 'fournisseurs' ? (fourn.donnees?.factures ?? []).map((x) => x.chantier) : []), 'Sans chantier'];
+    const chantiers = [...(donnees?.chantiers ?? []).map((x) => x.chantier), ...(prix.donnees?.lignes ?? []).map((x) => x.chantier), 'Sans chantier'];
     return [
       { id: 'periode', libelle: 'Période', type: 'periode' },
       { id: 'chantier', libelle: 'Chantier', type: 'liste', options: valeursDistinctes(chantiers), estFavori: nomsFavoris(GENRE_CHANTIER, (donnees?.chantiers ?? []).map((x) => ({ nom: x.chantier, cle: x.chantier_id }))) },
-      { id: 'statut', libelle: mots().filtreStatut, type: 'liste', options: valeursDistinctes(Object.values(mots().statuts)) },
-      { id: 'fournisseur', libelle: 'Fournisseur', type: 'liste', options: valeursDistinctes((donnees?.factures ?? []).map(nomFournisseur)), estFavori: estFournisseurFavori },
     ].filter((d) => FILTRES_PAR_ONGLET[onglet].includes(d.id));
   }
   function majFiltres() {
@@ -410,53 +370,20 @@ export function rendreEcran(conteneur, { liste = null, lire = lireDonnees, lireL
       surChangement: (v) => { memoire = appliquerChangement(memoire, onglet, v); majFiltres(); majContenu(); } }) : '');
   }
 
-  // ---- contenu de l'onglet
-  function contenuFactures(filtres) {
-    // AF2 : les parts des factures affectées à la main (aucune sans partage : alors exactement filtrerFactures, comme avant).
-    const destinations = donnees.destinations ?? [];
-    const { factures, parts } = filtrerFacturesParParts(donnees.factures, destinations, filtres);
-    const toutePeriode = filtrerFacturesParParts(donnees.factures, destinations, { ...filtres, periode: undefined });
-    const facturesToutePeriode = toutePeriode.factures;
-    const chantiers = filtrerChantiers(donnees.chantiers, filtres);
-    const filtre = Object.values(filtres).some(Boolean);
-    const aDecider = donnees.factures.filter((x) => x.statut === 'a_valider').length;
-    const voirADecider = () => { memoire = actionVoirADecider(memoire, mots().statuts.a_valider); choisir('liste'); };
-    if (onglet === 'dirigeant') return rendreDirigeant(ctx, { factures, chantiers, aDecider, voirADecider, mots: mots() });
-    if (onglet === 'pilotage') return rendrePilotage(ctx, { factures, facturesToutePeriode, parts, partsToutePeriode: toutePeriode.parts, chantiers, filtre, mots: mots(), allume: donnees.allume === true });
-    const rappel = rappelAValider(donnees.factures, memoire.liste, destinations, mots().statuts.a_valider);
-    const choisis = filtres.statut && filtres.statut.type === 'liste' ? filtres.statut.choix : [];
-    const rappelActif = choisis.length === 1 && choisis[0] === mots().statuts.a_valider;
-    const sur = (m) => { memoire = m; majFiltres(); majContenu(); };
-    return h('div', {},
-      rappel.total > 0 ? h('p', { class: 'ta-rappel', role: 'status', dataset: { role: 'rappel-a-valider' } },
-        rappelActif ? null : h('button', { type: 'button', class: 'ta-fb-bouton', dataset: { action: 'n-a-valider' }, onclick: () => sur(actionNAValider(memoire, rappel.cachees, mots().statuts.a_valider)) }, mots().rappel(rappel.total)),
-        rappel.cachees > 0 ? h('span', { class: 'ta-alerte' }, mots().horsPeriode(rappel.cachees)) : null,
-        rappel.cachees > 0 ? h('button', { type: 'button', class: 'ta-lien', dataset: { action: 'toutes-periodes' }, onclick: () => sur(actionToutesPeriodes(memoire)) }, 'Afficher toutes les périodes') : null) : null,
-      rendreListe(ctx, { factures, filtre, mots: mots() }));
-  }
+  // ---- contenu : la liste des prix
   function contenu() {
     const filtres = memoire[onglet];
-    const s = onglet === 'fournisseurs' ? fourn : onglet === 'prix' || onglet === 'lignes' ? prix : { donnees, erreur, chargement: enCours };
-    const nom = onglet === 'fournisseurs' ? 'fournisseurs' : onglet === 'prix' ? 'prix' : onglet === 'lignes' ? 'lignes' : 'factures';
-    const relire = () => (onglet === 'fournisseurs' ? chargerLesFournisseurs() : onglet === 'prix' || onglet === 'lignes' ? chargerLesPrix() : charger());
+    const sp = prix;
     ctx.exporter(null);
-    if (s.erreur === 'reconnexion' && !s.donnees) return carteAcces('reconnexion', () => relire());
-    if (s.erreur && !s.donnees) return blocErreur(TEXTE_ERREUR[nom], relire);
-    if (!s.donnees) return chargement(onglet === 'lignes' ? 'Chargement des lignes d’achat…' : onglet === 'prix' ? 'Chargement des prix…' : onglet === 'fournisseurs' ? 'Chargement des fournisseurs…' : 'Chargement des tableaux…');
+    if (sp.erreur === 'reconnexion' && !sp.donnees) return carteAcces('reconnexion', () => chargerLesPrix());
+    if (sp.erreur && !sp.donnees) return blocErreur(TEXTE_ERREUR.prix, () => chargerLesPrix());
+    if (!sp.donnees) return chargement('Chargement des prix…');
     const avis = [];
-    // PERF1 · P1 (cohérence entre les écrans) : sur l'onglet des prix, la phrase de la relecture ratée est un texte d'aide sous le titre et la phrase, comme partout (onglet-prix.js).
-    ctx.relecture = s.erreur && s === prix && relectureRatee ? texteRelectureImpossible(luA) : null;
-    if (s.erreur && s === prix && relectureRatee && onglet !== 'prix') avis.push(h('p', { class: 'aide', role: 'status', dataset: { role: 'relecture-impossible' } }, ctx.relecture));
-    else if (s.erreur && !(s === prix && relectureRatee)) avis.push(alerte('L’actualisation a échoué : les chiffres affichés datent de la lecture précédente.'));
-    if (s.donnees.message) avis.push(h('p', { class: 'ta-alerte', role: 'status', dataset: { role: 'plafond' } }, s.donnees.message));
-    // Fournisseurs lit aussi les lignes de prix : si cette lecture a touché le plafond, on le dit aussi (une seule fois si c'est le même message).
-    if (onglet === 'fournisseurs' && prix.donnees && prix.donnees.message && prix.donnees.message !== s.donnees.message) avis.push(h('p', { class: 'ta-alerte', role: 'status', dataset: { role: 'plafond-prix' } }, prix.donnees.message));
-    // Un onglet de prix ou de fournisseurs a besoin des factures ou des prix pour ses filtres : ils se relisent à part (erreur à part).
-    const corpsOnglet = onglet === 'prix' ? rendrePrix(ctx, prix.donnees, filtres)
-      : onglet === 'lignes' ? rendreLignes(ctx, prix.donnees, filtres)
-        : onglet === 'fournisseurs' ? rendreFournisseurs(ctx, fourn.donnees, prix, filtres)
-          : contenuFactures(filtres);
-    return h('div', {}, ...avis, corpsOnglet);
+    // PERF1 · P1 (cohérence entre les écrans) : la phrase de la relecture ratée est un texte d'aide sous le titre et la phrase, comme partout (onglet-prix.js).
+    ctx.relecture = sp.erreur && relectureRatee ? texteRelectureImpossible(luA) : null;
+    if (sp.erreur && !relectureRatee) avis.push(alerte('L’actualisation a échoué : les chiffres affichés datent de la lecture précédente.'));
+    if (sp.donnees.message) avis.push(h('p', { class: 'ta-alerte', role: 'status', dataset: { role: 'plafond' } }, sp.donnees.message));
+    return h('div', {}, ...avis, rendrePrix(ctx, prix.donnees, filtres));
   }
   function majContenu() {
     if (!pret) return;
@@ -465,11 +392,11 @@ export function rendreEcran(conteneur, { liste = null, lire = lireDonnees, lireL
   }
 
   // Thème clair ou sombre : les couleurs des graphiques sont relues dans les variables CSS à chaque dessin ; on redessine quand le thème change.
-  const observateur = new MutationObserver(() => { if (donnees || prix.donnees || fourn.donnees) majContenu(); });
+  const observateur = new MutationObserver(() => { if (donnees || prix.donnees) majContenu(); });
   observateur.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
   // Thème « comme le système » : pas d'attribut data-theme, mais le réglage de l'appareil peut changer.
   const systemeSombre = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
-  const surSysteme = () => { if (donnees || prix.donnees || fourn.donnees) majContenu(); };
+  const surSysteme = () => { if (donnees || prix.donnees) majContenu(); };
   systemeSombre?.addEventListener?.('change', surSysteme);
 
   void chargerFavoris();

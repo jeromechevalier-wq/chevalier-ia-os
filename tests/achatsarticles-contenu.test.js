@@ -165,7 +165,7 @@ describe('C3-2b le contenu à la place du coefficient', () => {
 
   test('C3b.9 aucun « Coef. » ni « Prix net » écrit à l’écran par les fichiers touchés', () => {
     const fichiers = ['js/modules/achatsarticles/ecran-association.js', 'js/modules/achatsarticles/fiche-article.js', 'js/modules/achatsarticles/tableau-groupe.js',
-      'js/modules/tableauachats/onglet-prix.js', 'js/modules/tableauachats/onglet-lignes.js'];
+      'js/modules/tableauachats/onglet-prix.js']; // 23/12/2026 : onglet-lignes.js (ancien tableau de bord) est supprimé
     for (const f of fichiers) {
       const t = sansComm(lire(f));
       assert.doesNotMatch(t, /'Coef\.'|· coef |'Prix en unité de référence'/, f);

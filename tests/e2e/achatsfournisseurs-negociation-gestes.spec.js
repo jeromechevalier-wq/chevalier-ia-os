@@ -220,20 +220,8 @@ test('N15-hote-factures : les gestes marchent dans la fiche ouverte depuis Factu
   await unGeste(page);
   await capturer(page, 'N15-trois-hotes');
 });
-test('N15-hote-tableau : les gestes marchent dans l’onglet Fournisseurs du Tableau de bord', async ({ page }) => {
-  const vues = jeuTableauAchats(jour);
-  const f = vues.v_td_fournisseurs_fiches[0];
-  const d = jeu();
-  d.negociations = d.negociations.map((n) => ({ ...n, fournisseur_id: f.fournisseur_id, fournisseur: f.fournisseur }));
-  d.fournisseurs = [{ id: f.fournisseur_id, siren: f.siren, nom: f.fournisseur }];
-  await poserBase(page, d, {}, vues);
-  await connecter(page, undefined, { route: 'tableauachats/tableau' });
-  await page.locator('[data-onglet="fournisseurs"]').click();
-  await page.locator('tr[data-fournisseur] .ta-lien-ligne', { hasText: f.fournisseur }).click();
-  await ouvrir(page, 'tableau');
-  await unGeste(page);
-  await capturer(page, 'N15-tableau-de-bord');
-});
+// N15-hote-tableau (« les gestes marchent dans l’onglet Fournisseurs du Tableau de bord ») : retiré le 23/12/2026, l'ancien tableau de bord à onglets est supprimé (cet hôte n'existe plus ;
+// les mêmes gestes restent testés sur la fiche du fournisseur et la liste des négociations ; tests/e2e/tableauachats-une-page.spec.js P11 vérifie que l'onglet n'existe plus).
 
 for (const theme of ['sombre', 'clair']) {
   test(`N16-fiche-${theme} : lignes, note d’appel, contacts et message lisibles en mode ${theme}`, async ({ page }) => {
