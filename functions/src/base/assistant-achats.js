@@ -1173,6 +1173,7 @@ export function creerAssistantAchats({
     const e = await controler(email, 'lire');
     const { f, chantier, agence, agences, ctx, acquittes, bonsAilleurs, config, test, depassements, etat, detail, corrections, natures, etatsIa, casesIa, rejets, historique, reclamer, ecarts, comptages, pourquoi189 } = await transaction(e, true, 'lire_facture', async (lire, cx, cat, cfg) => {
       const facture = await lireUneFacture(lire, factureId);
+      let aReclamer = null; // 121 : lu une seule fois (191)
       return {
         f: facture, config: cfg,
         chantier: facture.chantier_id ? await lireUnChantier(lire, facture.chantier_id) : null,
@@ -1190,10 +1191,10 @@ export function creerAssistantAchats({
         etatsIa: await lireEtatsIa(lire, [facture.id]), // R1 (104) : l'état calculé (null sans la vue : repli sur le mot d'aujourd'hui)
         casesIa: await lireCasesIa(lire, facture.id),
         rejets: await lireRejets(lire, [facture.id]), // 113 : le motif du rejet (vide sans la vue)
-        reclamer: await lireAReclamer(lire, [facture.id]), // 121 : saisie à la main, à réclamer ou non (vide sans la vue)
+        reclamer: (aReclamer = await lireAReclamer(lire, [facture.id])), // 121 : saisie à la main, à réclamer ou non (vide sans la vue)
         ecarts: await lireEcartsSaisie(lire, [facture.id]), // 128 : écarts saisie / PDF (vide sans la vue)
         // 189 : la question « C'est la même facture ? » sans réponse, ou une saisie sans PDF : la raison passe avant celle des contrôles (null sans 189).
-        pourquoi189: facture.statut === 'a_valider' ? await pourquoiSansControles(cx, cat, facture.id, { aReclamer: (await lireAReclamer(lire, [facture.id])).get(facture.id) === true }) : null,
+        pourquoi189: facture.statut === 'a_valider' ? await pourquoiSansControles(cx, cat, facture.id, { aReclamer: aReclamer.get(facture.id) === true }) : null,
         comptages: await lireComptages(lire, cx, cat, [facture.id]), // 145 : null si l'interrupteur est éteint (la réponse reste celle d'avant)
         // 051 : lu en DERNIER (une vue absente est vue dans le catalogue, avant toute requête).
         depassements: await lireDepassementsPrix(lire, facture.id),
@@ -1530,7 +1531,7 @@ export function creerAssistantAchats({
   }
   // 189 : ce que la porte dit du comptage d'une saisie à la main (rien sur une base sans 189).
   const comptageRendu = (r) => (typeof r.compte === 'boolean' ? { compte: r.compte, ...(r.raison ? { raison: r.raison } : {}) } : {});
-  const comptageADire = (r, oui) => (r.compte === true ? [oui] : r.compte === false ? [`La facture est enregistrée mais ne compte pas encore. ${r.message ?? ''}`.trim()] : []);
+  const comptageADire = (r, oui) => (r.compte === true ? [oui] : r.raison === 'pas_allume' ? [r.message] : r.compte === false ? [`La facture est enregistrée mais ne compte pas encore. ${r.message ?? ''}`.trim()] : []);
   /**
    * 121 (A1a) : enregistrer une facture reçue sans PDF (fournisseur, date, montant TTC ; HT facultatif : la TVA est calculée par la base, jamais saisie). La facture est
    * marquée « à réclamer » tant qu'aucun PDF n'est rattaché. La base contrôle tout (fournisseur de cet espace, montants, date) ; une facture déjà connue (même fournisseur, même montant,
@@ -1587,8 +1588,8 @@ export function creerAssistantAchats({
     const e = await controler(email, 'ecrire');
     if (!UUID.test(String(factureSaisieId ?? '')) || !UUID.test(String(factureRecueId ?? ''))) throw new ErreurAchats(MESSAGE_INTROUVABLE, 'introuvable');
     const r = await geste(e, voie, reserver, { action: 'confirmer_meme_facture', manuelle_id: factureSaisieId, autre_id: factureRecueId }, 'confirmer_meme_facture');
-    return { ok: true, factureSaisieId, factureRecueId, lecture: 'en_attente', ancienStatutRecue: r.autre_ancien_statut ?? null, suivisEnCours: r.autre_suivis_en_cours ?? 0,
-      aDire: 'La facture reçue est rejetée comme doublon (annulable) ; son PDF est joint à la saisie et sera relu dans quelques minutes.' };
+    const dire = ['La facture reçue est rejetée comme doublon (annulable) ; son PDF est joint à la saisie et sera relu dans quelques minutes.', ...comptageADire(r, 'La facture saisie à la main compte, une seule fois.')]; // 191
+    return { ok: true, factureSaisieId, factureRecueId, lecture: 'en_attente', ancienStatutRecue: r.autre_ancien_statut ?? null, suivisEnCours: r.autre_suivis_en_cours ?? 0, ...comptageRendu(r), aDire: dire.join(' ') };
   }
   /** 128 (A1b) : « Garder ma saisie » ou « Prendre la valeur du PDF » sur un écart (date, HT ou TTC). */
   async function trancherEcartSaisie({ email, factureId, champ, choix, voie = 'assistant', reserver = async () => {} }) {

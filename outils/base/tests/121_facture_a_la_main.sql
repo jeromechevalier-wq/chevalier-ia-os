@@ -13,6 +13,7 @@ reset role;
 select pg_temp.entrer('espace-a', 'migration');
 \ir ../migrations/121_facture_a_la_main.sql
 \ir ../migrations/189_facture_main_compte.sql
+\ir ../migrations/191_facture_main_oui_comptee.sql
 \ir aides.inc
 
 create temp table p121 (nom text primary key, v text);
@@ -188,6 +189,7 @@ begin
 end $$;
 \ir ../migrations/121_facture_a_la_main.sql
 \ir ../migrations/189_facture_main_compte.sql
+\ir ../migrations/191_facture_main_oui_comptee.sql
 do $$
 declare r text;
 begin
@@ -326,6 +328,7 @@ create temp table avant121 as select (select count(*) from public.factures_a_la_
                                       (select count(*) from public.factures_corrections) as c, (select count(*) from public.factures_identite) as i;
 \ir ../migrations/121_facture_a_la_main.sql
 \ir ../migrations/189_facture_main_compte.sql
+\ir ../migrations/191_facture_main_oui_comptee.sql
 \ir aides.inc
 do $$
 declare x record; y record;
@@ -374,6 +377,7 @@ reset role;
 select pg_temp.entrer('espace-a', 'migration');
 drop table avant121;
 create temp table avant121 as select (select count(*) from public.factures_a_la_main) as a, (select count(*) from public.factures_meme_refus) as r;
+\ir ../scripts/191-revenir.sql
 \ir ../scripts/189-revenir.sql
 \ir ../scripts/121-revenir.sql
 set role porte;
@@ -393,6 +397,7 @@ begin
 end $$;
 \ir ../migrations/121_facture_a_la_main.sql
 \ir ../migrations/189_facture_main_compte.sql
+\ir ../migrations/191_facture_main_oui_comptee.sql
 \ir aides.inc
 set role porte;
 select pg_temp.entrer('espace-a', 'alice-marqa@exemple.test');
