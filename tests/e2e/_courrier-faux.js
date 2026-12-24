@@ -55,7 +55,8 @@ export const BOITE_OK = { boite_id: 'b1', adresse: ADRESSE_BOITE, derniere_tourn
 
 /**
  * `options` : { pieces, bandeau (lignes de v_courrier_bandeau), sansRangement (la vue n'a pas encore les colonnes de rangement), lectureEnPanne, refusTri: { statut, code, message },
- *   examinerAchats (le faux répond aussi aux lectures de l'Examiner : fiches f-nouvelle et f-rg, vrai PDF), fichePerdue (avec examinerAchats : la lecture par id rend une liste vide), rangementEchoue (texte : Achats refuse), tardif (le serveur rend une réponse sans `action_suivante`), sansActionSuivante, boites }.
+ *   examinerAchats (le faux répond aussi aux lectures de l'Examiner : fiches f-nouvelle et f-rg, vrai PDF), fichePerdue (avec examinerAchats : la lecture par id rend une liste vide), rangementEchoue (texte : Achats refuse), tardif (le serveur rend une réponse sans `action_suivante`), sansActionSuivante, boites,
+ *   sansMotif (base sans la migration 188 : une lecture qui demande `tri_motif` reçoit un 400, un tri avec motif est refusé) }.
  */
 export async function poserFauxCourrier(page, options = {}) {
   await ecrireDocument('base_parametres/connexion', FICHE());
@@ -92,6 +93,7 @@ export async function poserFauxCourrier(page, options = {}) {
       if (u.pathname === '/rest/v1/v_courrier') {
         const select = u.searchParams.get('select') ?? '';
         if (faux.opts.sansRangement && select.includes('rangement_')) return rep({ message: 'column v_courrier.rangement_cible_module does not exist' }, 400);
+        if (faux.opts.sansMotif && select.includes('tri_motif')) return rep({ message: 'column v_courrier.tri_motif does not exist' }, 400);
         let lignes = faux.pieces.map(vue);
         const id = u.searchParams.get('piece_id');
         if (id?.startsWith('eq.')) lignes = lignes.filter((l) => l.piece_id === id.slice(3));
@@ -165,9 +167,11 @@ export async function poserFauxCourrier(page, options = {}) {
         const e = faux.etiquettes.find((x) => x.code === corps.etiquette);
         if (!e) return refus(400, 'etiquette_non_active', 'Choisis une étiquette active.');
         if (p.raison_non_gardee && e.module_cible !== 'courrier') return refus(400, 'piece_non_gardee', 'Cette pièce n’a pas été enregistrée : seule l’étiquette « Sans suite » est possible.');
+        if (corps.motif && faux.opts.sansMotif) return refus(400, 'motif_pas_installe', 'Le motif n’est pas encore disponible ici : valide sans motif.');
+        if (corps.motif && e.module_cible !== 'courrier') return refus(400, 'motif_hors_sans_suite', 'Le motif ne s’écrit que pour « Sans suite ».');
         const tri = `tri-${faux.pieces.filter((x) => x.tri_id).length + 1}`;
-        Object.assign(p, { tri_id: tri, tri_etiquette: corps.etiquette, tri_par: 'compte-essai@exemple.test', tri_le: '2026-12-03T10:30:00Z', tri_juste: p.proposition === corps.etiquette, tri_etiquette_proposee: p.proposition, rangement_erreur: null });
-        const sortie = { ok: true, tri_id: tri, juste: p.tri_juste };
+        Object.assign(p, { tri_id: tri, tri_etiquette: corps.etiquette, tri_par: 'compte-essai@exemple.test', tri_le: '2026-12-03T10:30:00Z', tri_juste: p.proposition === corps.etiquette, tri_etiquette_proposee: p.proposition, tri_motif: corps.motif ?? null, rangement_erreur: null });
+        const sortie = { ok: true, tri_id: tri, juste: p.tri_juste, ...(corps.motif ? { motif: corps.motif } : {}) };
         if (e.module_cible === 'achats') {
           sortie.rangement = reponseAchats(p, corps.etiquette);
           if (sortie.rangement.ok) Object.assign(p, { rangement_cible_module: 'achats', rangement_cible_id: sortie.rangement.id, rangement_texte: sortie.rangement.texte, rangement_texte_court: sortie.rangement.texte_court, rangement_lien_libelle: sortie.rangement.lien_libelle, rangement_lien_cible: sortie.rangement.lien_cible });

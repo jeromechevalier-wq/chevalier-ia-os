@@ -8,6 +8,7 @@
 
 export const TEXTE_MIN = 2;
 export const TEXTE_MAX = 80;
+export const MOTIF_MAX = 500;
 
 /** Textes affichés (spec §9, au « tu »). */
 /** Classement automatique : au plus tant de classements vers Achats par jour (heure de Paris) et par espace. */
@@ -32,6 +33,11 @@ export const MESSAGES_COURRIER = Object.freeze({
   piece_introuvable: 'Cette pièce est introuvable.',
   texte_prefixe: 'Ce texte commence par « RE : », « TR : » ou un autre préfixe de réponse : ces préfixes sont retirés des objets, commence par le vrai début de l\'objet.',
   piece_non_gardee: 'Cette pièce n\'a pas été enregistrée : seule l\'étiquette « Sans suite » est possible.',
+  // Le motif facultatif du « Sans suite » (migration 188, 24/12/2026).
+  motif_trop_long: 'Ce motif est trop long (500 caractères au plus).',
+  motif_invalide: 'Ce motif contient des caractères refusés : retire-les et réessaie.',
+  motif_hors_sans_suite: 'Le motif ne s’écrit que pour « Sans suite ».',
+  motif_pas_installe: 'Le motif n’est pas encore disponible ici : valide sans motif.',
 });
 
 const PREFIXES = /^\s*(?:tr|re|fw|fwd|wg|aw|rv|ref)\s*:\s*/;
@@ -75,6 +81,18 @@ export function texteDeRegle(brut) {
   if (n > TEXTE_MAX) return { texte, erreur: 'texte_trop_long' };
   if (PREFIXES.test(formeComparee(texte))) return { texte, erreur: 'texte_prefixe' };
   return { texte, erreur: null };
+}
+
+/**
+ * Le motif d'un tri « Sans suite » tel que reçu : espaces du début et de la fin retirés ; vide = pas de motif (null). La porte ne corrige rien d'autre (l'écran a déjà remplacé
+ * les sauts de ligne par un espace). Rend { motif, erreur } ; `erreur` est une clé de MESSAGES_COURRIER, ou null.
+ */
+export function motifDeTri(texte) {
+  const motif = String(texte ?? '').trim();
+  if (!motif) return { motif: null, erreur: null };
+  if (longueur(motif) > MOTIF_MAX) return { motif: null, erreur: 'motif_trop_long' };
+  if (/[\u0000-\u001f\u007f]/.test(motif)) return { motif: null, erreur: 'motif_invalide' };
+  return { motif, erreur: null };
 }
 
 /**
