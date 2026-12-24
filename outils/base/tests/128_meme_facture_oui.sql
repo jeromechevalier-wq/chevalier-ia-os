@@ -6,11 +6,12 @@ set lock_timeout = '20s';
 set statement_timeout = '180s';
 
 -- ------------------------------------------------------------------ A1b-24 : la migration se rejoue (second passage sans erreur) ; les prérequis sont là
--- 189 : ce fichier prouve le « Oui » sur une saisie qui ne compte pas encore (espace éteint) ; sur une saisie qui compte, il reste refusé jusqu'au lot 2 (A1b-4).
+-- 189 : ce fichier prouve le « Oui » sur une saisie qui ne compte pas encore (espace éteint) ; sur une saisie qui compte, voir le test 191 (A1b-4).
 reset role;
 \ir interrupteur-eteint.inc
 select pg_temp.entrer('espace-a', 'migration');
 \ir ../migrations/128_meme_facture_oui.sql
+\ir ../migrations/191_facture_main_oui_comptee.sql
 \ir aides.inc
 
 -- ------------------------------------------------------------------ Aides
@@ -241,11 +242,11 @@ do $$
 declare v_four uuid := (select fournisseur_id from ids_a); m uuid := pg_temp.lu('M_REFUS')::uuid; a uuid := pg_temp.lu('A_REFUS')::uuid; m3 uuid; a3 record; a4 record; m4 uuid; v_av jsonb;
 begin
   perform pg_temp.devant('espace-a');
-  -- la saisie déjà traitée : refusée (« saisie_decidee »)
+  -- la saisie REJETÉE : refusée (« saisie_decidee ») ; 191 : une saisie qui compte ne l'est plus (test 191)
   m3 := pg_temp.saisie(v_four, 1400, date '2026-12-11');
   select * into a3 from pg_temp.arrivee('7121001', 1400, date '2026-12-11', 'FA-1400');
-  perform pg_temp.marquer_acceptee(m3, (select agence_id from ids_a));
-  perform pg_temp.egal(pg_temp.detail_de(format('select pg_temp.oui(%L, %L)', m3, a3.facture_id)), 'saisie_decidee', 'A1b-4 : une saisie déjà traitée refuse le « Oui »');
+  perform public.rejeter_facture(m3, 'erreur', 'Essai du test', null, 'a_valider', 'alice-marqa@exemple.test', null);
+  perform pg_temp.egal(pg_temp.detail_de(format('select pg_temp.oui(%L, %L)', m3, a3.facture_id)), 'saisie_decidee', 'A1b-4 : une saisie rejetée refuse le « Oui »');
   -- une arrivée qui n'est pas une facture (devis) : le couple n'est pas proposé
   m4 := pg_temp.saisie(v_four, 1500, date '2026-12-12');
   select * into a4 from pg_temp.arrivee('7121001', 1500, date '2026-12-12', 'AV-1500', 'avoir');
@@ -554,6 +555,7 @@ create temp table avant_revenir as select (select count(*) from public.factures_
 grant select on avant_revenir to public;
 -- 140 redéfinit aussi le cadenas : son retour arrière d'abord (128-revenir s'arrête si 140 est installée) ; 140 est remise à la fin de ce fichier.
 -- 151 aussi (140-revenir s'arrête si 151 est installée) : 151 est remise à la fin de ce fichier, après 140.
+\ir ../scripts/191-revenir.sql
 \ir ../scripts/151-revenir.sql
 \ir ../scripts/140-revenir.sql
 \ir ../scripts/128-revenir.sql
@@ -637,3 +639,4 @@ reset role;
 select pg_temp.entrer('espace-a', 'migration');
 \ir ../migrations/140_relecture_code_toute_facture.sql
 \ir ../migrations/151_relecture_depot.sql
+\ir ../migrations/191_facture_main_oui_comptee.sql

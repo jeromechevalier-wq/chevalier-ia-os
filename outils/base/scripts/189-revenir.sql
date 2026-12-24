@@ -2,8 +2,13 @@
 -- Remet MOT POUR MOT factures_saisir_main et factures_refuser_meme (121) et factures_compter (145), puis retire les deux fonctions de 189. N'ÉCRIT NI NE RETIRE AUCUNE LIGNE :
 -- une saisie qui compte le reste, avec son chantier et son agence.
 -- ATTENTION : le verrou « une seule des deux factures compte » part aussi. Avant de le jouer, répondre aux questions « C'est la même facture ? » en attente.
--- À jouer AVANT 121-revenir.sql ou 145-revenir.sql. Pour tout remettre : migrations/189_facture_main_compte.sql.
+-- Si 191 est installée : 191-revenir.sql D'ABORD (ce script s'arrête sinon). À jouer AVANT 121-revenir.sql ou 145-revenir.sql. Pour tout remettre : migrations/189_facture_main_compte.sql.
 do $$ begin perform set_config('app.utilisateur', 'migration', false); end $$;
+do $$ begin
+  if to_regprocedure('public.scan_du_oui_a_lire(uuid)') is not null then
+    raise exception 'La migration 191 est installée : jouer scripts/191-revenir.sql d''abord';
+  end if;
+end $$;
 drop function if exists public.factures_saisir_main(uuid, numeric, date, uuid, numeric, uuid, uuid);
 create or replace function public.factures_saisir_main(p_fournisseur_id uuid, p_montant_ttc numeric, p_date_facture date,
                                                        p_facture_id uuid default null, p_montant_ht numeric default null)

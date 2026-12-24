@@ -952,31 +952,44 @@ select pg_temp.egal((select string_agg(x.ligne, ' | ' order by x.ligne) from (
 
 -- ------------------------------------------------------------------ CH-41, CH-42, CH-43 : facture saisie à la main, « Oui, c'est la même facture », écart saisie / PDF
 -- L'espace A lit ses factures lui-même (le « Oui » le demande). M = la saisie à la main ; R = la facture reçue avec son PDF, lue par la lecture IA.
+-- Depuis 191 (base allumée) la saisie compte au plus tard au « Oui » ; son PDF est lu ensuite : lignes posées une fois (rôle de lecture), liens d'articles par la passe de la routine.
 select public.regler_lecture_factures_moteur('notre_code', 'achats-marqa@exemple.test');
 select pg_temp.un('A', 'EX41', pg_temp.jd(-1, 3, 3), 1, 100), pg_temp.art('A', 'EX41');
 do $$
-declare v_m uuid; v_r uuid; v_j jsonb; v_scan uuid; v_qui text := current_setting('app.utilisateur'); c public.carnets_hausses;
+declare v_m uuid; v_r uuid; v_j jsonb; v_scan uuid; v_qui text := current_setting('app.utilisateur'); v_par text := current_setting('app.par_ou'); v_siren text; c public.carnets_hausses;
 begin
   v_m := (public.factures_saisir_main(pg_temp.id('FO_A'), 264, pg_temp.j() - 2, null, null) ->> 'facture_id')::uuid;
   perform pg_temp.garder('EX41-M', v_m);
   v_r := pg_temp.arrivee_lue('EX41-R', pg_temp.j() - 1, 264, jsonb_build_array(pg_temp.lg('EX41', 'Article EX41', 2, 220)));
   perform pg_temp.accepter('A', v_r);
   perform pg_temp.egal((pg_temp.ca('EX41')).total_euros, 20.00, 'CH-41 : la facture reçue, acceptée, est dans le carnet (20 €)');
-  -- CH-41 : « Oui, c'est la même facture » : la facture reçue est rejetée « Doublon » : ses achats sortent.
+  -- CH-41 : « Oui, c'est la même facture » : la facture reçue est rejetée « Doublon » : ses achats sortent ; la saisie compte.
   v_j := public.factures_confirmer_meme(v_m, v_r);
   perform pg_temp.egal((v_j ->> 'ok')::boolean, true, 'CH-41 : le « Oui » passe');
   perform pg_temp.egal(public.statut_de_facture(v_r) <> 'acceptee', true, 'CH-41 : la facture reçue n''est plus acceptée');
+  perform pg_temp.egal(public.statut_de_facture(v_m)::text, 'acceptee', 'CH-41 : la saisie compte');
   c := pg_temp.ca('EX41');
   perform pg_temp.egal(c.etat, 'aucun_achat', 'CH-41 : doublon confirmé : les achats de la facture reçue sortent');
   perform pg_temp.egal(pg_temp.ecarts(), 0, 'CH-41 : la vue de contrôle est vide');
-  -- La saisie reçoit le PDF : la lecture IA le lit (ses lignes), puis la personne accepte : CH-41 (la facture gardée entre) et CH-42.
+  -- La saisie a reçu le PDF : la routine le lit (le scan, puis les lignes par saisie_main_poser_lignes).
   select s.id into v_scan from public.factures_scans s where s.facture_id = v_m and s.source_nom = 'courriel:courrier' order by s.cree_le desc limit 1;
   perform pg_temp.egal(v_scan is not null, true, 'CH-41 : la saisie a reçu le fichier de la facture arrivée');
-  perform pg_temp.lire(v_scan, 'EX41-R', pg_temp.j() - 1, 264, jsonb_build_array(pg_temp.lg('EX41', 'Article EX41', 2, 220)));
-  perform pg_temp.egal((pg_temp.ca('EX41')).etat, 'aucun_achat', 'CH-42 : saisie à la main lue mais pas encore acceptée : rien dans le carnet');
-  perform pg_temp.accepter('A', v_m);
+  select txt into v_siren from p137 where nom = current_setting('app.espace_id') || '/FO_A';
+  perform set_config('app.utilisateur', 'robot:lecture', false); perform set_config('app.par_ou', 'robot:lecture', false);
+  set role robot_lecture;
+  insert into public.factures_scans (source_nom, source_ref, facture_id, fichier_path, piece_jointe, fournisseur, numero, date_facture, montant_ht, montant_tva, montant_ttc, type_document, extraction)
+  select 'lecture:courrier', s.id || '/1', s.facture_id, s.fichier_path, s.piece_jointe, 'Fournisseur inventé A', 'EX41-R', pg_temp.j() - 1, 220, 44, 264, 'facture',
+         jsonb_build_object('numero', 'EX41-R', 'fournisseur', jsonb_build_object('siren', v_siren))
+    from public.factures_scans s where s.id = v_scan;
+  perform pg_temp.egal(public.saisie_main_poser_lignes(v_m, jsonb_build_array(pg_temp.lg('EX41', 'Article EX41', 2, 220)), 'robot:lecture'), 1, 'CH-42 : sa ligne est posée');
+  set role porte;
+  perform pg_temp.egal((pg_temp.ca('EX41')).etat, 'aucun_achat', 'CH-42 : ligne posée mais pas encore reliée à son article : rien dans le carnet');
+  perform set_config('app.utilisateur', 'robot:routine', false); perform set_config('app.par_ou', 'robot:routine', false);
+  v_j := public.relier_lignes_saisies_main(50);
+  perform pg_temp.egal(v_j, '{"factures": 1, "erreurs": 0}'::jsonb, 'CH-42 : la passe de la routine la relie');
+  perform set_config('app.utilisateur', v_qui, false); perform set_config('app.par_ou', v_par, false);
   c := pg_temp.ca('EX41');
-  perform pg_temp.egal(c.total_euros, 20.00, 'CH-42 : la facture saisie à la main, acceptée, entre dans les carnets (20 €)');
+  perform pg_temp.egal(c.total_euros, 20.00, 'CH-42 : la facture saisie à la main, qui compte, entre dans les carnets (20 €)');
   perform pg_temp.egal((select l.facture_id from public.carnets_hausses_lignes l where l.carnet_id = c.id and l.archive_le is null), v_m, 'CH-41 : c''est la facture gardée qui est dans le carnet');
   -- CH-43 : l'écart saisie / PDF sur la date (saisie : avant-hier ; PDF : hier). Le carnet suit la valeur gardée.
   perform pg_temp.egal((select l.date_achat from public.carnets_hausses_lignes l where l.carnet_id = c.id and l.archive_le is null), pg_temp.j() - 2, 'CH-43 : avant, le carnet porte la date saisie');

@@ -94,23 +94,47 @@ const objetSimple = (v) => v !== null && typeof v === 'object' && !Array.isArray
 const CODES_PAS_INSTALLE = new Set(['42P01', '42704', '22023', '42501', '3F000']);
 
 // ————— Les requêtes (valeurs toujours en paramètres ; rôle `robot_lecture`, ou `porte` pour le contrôle de l'écran) —————
-const SQL_A_LIRE = 'select s.id, s.facture_id, s.fichier_path, s.piece_jointe from public.factures_scans s '
+// 191 : LA seule lecture permise sur une facture décidée, le scan du « Oui, c'est la même facture » d'une saisie à la main qui compte. La condition est dans la base
+// (scan_du_oui_a_lire), nulle part ailleurs. Base sans 191 : les requêtes d'avant, mot pour mot (`oui` faux).
+const SQL_OUI_INSTALLE = 'select to_regprocedure(\'public.scan_du_oui_a_lire(uuid)\') is not null as installe';
+const SQL_OUI = 'select public.scan_du_oui_a_lire($1::uuid) as oui';
+const ouiInstalle = async (cx) => (await cx.interroger(SQL_OUI_INSTALLE)).rows[0]?.installe === true;
+/**
+ * Fait `faire(oui)` avec l'exception du « Oui » si la base la connaît. Un droit manquant sur scan_du_oui_a_lire (ou la table qu'elle lit) n'éteint JAMAIS la lecture des autres factures :
+ * le point de reprise est repris, `refuse` est appelé (journal) et le même travail est refait sans l'exception, comme sur une base sans 191. Un 42501 venu d'ailleurs revient alors tel quel.
+ */
+async function avecLeOui(cx, refuse, faire) {
+  if (!(await ouiInstalle(cx))) return faire(false);
+  await cx.interroger('savepoint lecture_du_oui');
+  let r;
+  try { r = await faire(true); } catch (e) {
+    if (e?.code !== '42501') throw e;
+    await cx.interroger('rollback to savepoint lecture_du_oui');
+    await cx.interroger('release savepoint lecture_du_oui');
+    refuse();
+    return faire(false);
+  }
+  await cx.interroger('release savepoint lecture_du_oui');
+  return r;
+}
+const seLit = (oui) => (oui ? '(public.statut_de_facture(s.facture_id) = \'a_valider\' or public.scan_du_oui_a_lire(s.id))' : 'public.statut_de_facture(s.facture_id) = \'a_valider\'');
+const sqlALire = (oui) => 'select s.id, s.facture_id, s.fichier_path, s.piece_jointe from public.factures_scans s '
   + 'where s.source_nom = \'courriel:courrier\' and s.facture_id is not null and s.fichier_path is not null '
   + 'and not exists (select 1 from public.factures_scans l where l.source_nom = \'lecture:courrier\' and left(l.source_ref, 36) = s.id::text) '
   // Un scan qui attend son prochain essai ne prend pas une des 30 places.
   + `and not exists (select 1 from public.factures_lectures_courrier w where w.scan_id = s.id and ${enAttente('w')}) `
   // Une facture déjà décidée n'est plus lue, sauf UNE fois (migration 069, aucun essai encore) pour les documents suivants de son PDF, lus par code et sans IA.
-  + 'and (public.statut_de_facture(s.facture_id) = \'a_valider\' or (to_regprocedure(\'public.lecture_plusieurs_documents()\') is not null '
+  + `and (${seLit(oui)} or (to_regprocedure('public.lecture_plusieurs_documents()') is not null `
   + 'and not exists (select 1 from public.factures_lectures_courrier d where d.scan_id = s.id))) '
   // $2 : les scans déjà arrêtés par la limite du jour, pour passer aux suivants (ceux qui se lisent sans IA).
   + 'and s.id::text <> all($2::text[]) order by s.rang limit $1';
 // Les scans dont le 2e ou 3e essai attend encore (1 h, 6 h) depuis plus de 8 minutes : repris tout de suite si cet essai a été rendu (429).
-const SQL_ATTENTE_LONGUE = 'select s.id, s.facture_id, s.fichier_path, s.piece_jointe, w.essai from public.factures_scans s join public.factures_lectures_courrier w on w.scan_id = s.id '
+const sqlAttenteLongue = (oui) => 'select s.id, s.facture_id, s.fichier_path, s.piece_jointe, w.essai from public.factures_scans s join public.factures_lectures_courrier w on w.scan_id = s.id '
   + 'where s.source_nom = \'courriel:courrier\' and s.facture_id is not null and s.fichier_path is not null '
   + 'and not exists (select 1 from public.factures_scans l where l.source_nom = \'lecture:courrier\' and left(l.source_ref, 36) = s.id::text) '
   + `and w.essai > 1 and ${enAttente('w')} and (clock_timestamp() - w.le) >= make_interval(mins => ${DELAI_ESSAI_MINUTES}) `
   + 'and not exists (select 1 from public.factures_lectures_courrier p where p.scan_id = s.id and p.essai > w.essai) '
-  + 'and public.statut_de_facture(s.facture_id) = \'a_valider\' order by w.le limit $1';
+  + `and ${seLit(oui)} order by w.le limit $1`;
 const SQL_SCAN_DE_FICHE = 'select s.id, s.facture_id, s.fichier_path, s.piece_jointe from public.factures_scans s '
   + 'where s.facture_id = $1 and s.source_nom = \'courriel:courrier\' and s.facture_id is not null and s.fichier_path is not null order by s.rang limit 1';
 const SQL_VERROU_ESSAYE = 'select pg_try_advisory_xact_lock(hashtextextended($1, 0)) as pris';
@@ -142,9 +166,11 @@ const SQL_DU_JOUR = 'with debut as (select date_trunc(\'day\', clock_timestamp()
   + 'and not exists (select 1 from public.factures_scans a where a.source_nom = \'lecture:courrier\' and left(a.source_ref, 36) = j.scan '
   + 'and not coalesce(a.extraction ->> \'lecture\' in (\'code\', \'xml\') and not coalesce(a.extraction -> \'avertissements\' ? \'lecture_par_code_incomplete\', false), false)))';
 // Les fiches « À valider » qui attendent encore leur lecture (pour que l'écran dise pourquoi).
-const SQL_EN_ATTENTE = 'select distinct s.facture_id from public.factures_scans s where s.source_nom = \'courriel:courrier\' and s.facture_id is not null and s.fichier_path is not null '
+const sqlEnAttente = (oui) => 'select distinct s.facture_id from public.factures_scans s where s.source_nom = \'courriel:courrier\' and s.facture_id is not null and s.fichier_path is not null '
   + 'and not exists (select 1 from public.factures_scans l where l.source_nom = \'lecture:courrier\' and left(l.source_ref, 36) = s.id::text) '
-  + 'and public.statut_de_facture(s.facture_id) = \'a_valider\' limit 2000';
+  + `and ${seLit(oui)} limit 2000`;
+// 191 : les lignes du PDF rattaché par « Oui » à une saisie qui compte : posées une seule fois, jamais remplacées. Tout refus nommé garde le scan lu et est noté au journal.
+const SQL_LIGNES_OUI = 'select public.saisie_main_poser_lignes($1, $2::jsonb, $3) as n';
 const SQL_LIGNES = 'select public.remplacer_lignes_facture($1, $2::jsonb, $3, null) as n';
 // M16 (migration 075) : la base refuse de remplacer des lignes corrigées à la main (detail lignes_corrigees_a_la_main) ; AF1 (migration 100) : ou affectées une par une
 // (lignes_affectees_a_la_main). Dans les deux cas : les lignes restent, le scan est gardé, la lecture est notée (jamais retentée : pas de lecture payée en boucle).
@@ -186,6 +212,8 @@ export const CHOIX_AUTO_PAR_PASSAGE = 100;
 /** 114 (spec 10, E) : au plus tant de factures voient leurs lignes reliées à leurs articles par passage de la routine (les plus anciennes d'abord). */
 export const LIENS_ARTICLES_PAR_PASSAGE = 50;
 export const SQL_LIENS_INSTALLES = "select to_regprocedure('public.relier_lignes_en_attente(integer)') is not null as installe";
+export const SQL_LIENS_SAISIES_INSTALLES = "select to_regprocedure('public.relier_lignes_saisies_main(integer)') is not null as installe";   // 191
+export const SQL_RELIER_SAISIES = 'select public.relier_lignes_saisies_main($1::integer) as r';
 export const SQL_RELIER_EN_ATTENTE = 'select public.relier_lignes_en_attente($1::integer) as n';
 
 export function creerServiceLecture({
@@ -271,13 +299,17 @@ export function creerServiceLecture({
     return { dernier, marque, rendu, attend: fraiche || (!rendu && Boolean(dernier?.recent)) };
   }
 
+  const ouiRefuse = () => journal({ action: 'lecture_planifiee', statut: 'erreur', code: 'oui_droit_manquant', message: 'le PDF rattaché par « Oui » n’est pas lu : droit manquant sur scan_du_oui_a_lire (191) ; les autres factures se lisent' });
+  const scanDuOui = (cx, scanId) => avecLeOui(cx, ouiRefuse, async (oui) => oui && (await cx.interroger(SQL_OUI, [scanId])).rows[0]?.oui === true);
+
   /** Étape 1 (transaction courte) : réserver le prochain essai. Rend { etat, essai } ; états : reserve, passe, deja_lue, en_cours, decidee, plafond, limite. `limite` null : lecture sans IA, non comptée. */
   async function reserver(config, scan, limite = null) {
     const espace = config.espace;
     return acces.dansTransaction(config, ROBOT, false, async (cx) => {
       if (!(await cx.interroger(SQL_VERROU_ESSAYE, [`lecture_courrier:${espace}:${scan.id}`])).rows[0]?.pris) return { etat: 'passe' };   // quelqu'un lit déjà ce scan : on passe, sans attendre
       if ((await cx.interroger(SQL_LUE, [scan.id])).rows[0]?.lue) return { etat: 'deja_lue' };
-      const decidee = (await cx.interroger(SQL_STATUT, [scan.facture_id])).rows[0]?.statut !== 'a_valider';
+      // 191 : le scan du « Oui » d'une saisie qui compte se lit comme celui d'une facture à traiter (essais, plafond, limite du jour, reprise après un 429).
+      const decidee = (await cx.interroger(SQL_STATUT, [scan.facture_id])).rows[0]?.statut !== 'a_valider' && !(await scanDuOui(cx, scan.id));
       const { dernier, marque, rendu, attend } = await dernierEssai(cx, config, scan);
       if (decidee) {   // une facture décidée ne reçoit plus de lignes ; les AUTRES documents de son PDF sont cherchés une seule fois
         if (dernier || !(await cx.interroger(SQL_PLUSIEURS)).rows[0]?.ok) return { etat: 'decidee' };
@@ -347,15 +379,16 @@ export function creerServiceLecture({
    * Remplace les lignes d'une facture par celles qui viennent d'être lues. Un point de reprise autour de l'appel : sans lui, un refus de la base annule TOUTE la
    * transaction (scan compris). Lignes corrigées à la main ou affectées une par une : elles restent, le scan est gardé, la lecture est notée (donc pas retentée). Toute autre erreur remonte.
    */
-  async function ecrireLignes(cx, factureId, lignes, reperes = null) {
+  async function ecrireLignes(cx, factureId, lignes, reperes = null, { oui = false } = {}) {
     await cx.interroger('savepoint lignes_lues');
     let ecrites = true;
     try {
-      await cx.interroger(SQL_LIGNES, [factureId, JSON.stringify(lignes), UTILISATEUR_ROBOT_LECTURE]);
+      await cx.interroger(oui ? SQL_LIGNES_OUI : SQL_LIGNES, [factureId, JSON.stringify(lignes), UTILISATEUR_ROBOT_LECTURE]);
     } catch (e) {
-      if (!Object.hasOwn(LIGNES_GARDEES, e?.detail ?? '')) throw e;
+      const refusDuOui = oui && e?.code === 'P0001' && /^[a-z_]{1,60}$/.test(e?.detail ?? '');
+      if (!refusDuOui && !Object.hasOwn(LIGNES_GARDEES, e?.detail ?? '')) throw e;
       await cx.interroger('rollback to savepoint lignes_lues');
-      journal({ action: 'lecture_planifiee', statut: 'refus', code: e.detail, message: LIGNES_GARDEES[e.detail], factureId });
+      journal({ action: 'lecture_planifiee', statut: 'refus', code: e.detail, message: LIGNES_GARDEES[e.detail] ?? 'lignes du PDF rattaché non posées', factureId });
       ecrites = false;
     }
     await cx.interroger('release savepoint lignes_lues');
@@ -453,7 +486,9 @@ export function creerServiceLecture({
     return aSonTour(() => avecUneReprise(() => acces.dansTransaction(config, ROBOT, false, async (cx) => {
       await cx.interroger(SQL_VERROU_ATTENDU, [`lecture_courrier:${config.espace}:${scan.id}`]);
       if ((await cx.interroger(SQL_LUE, [scan.id])).rows[0]?.lue) return 'deja_lue';
-      if ((await cx.interroger(SQL_STATUT, [scan.facture_id])).rows[0]?.statut !== 'a_valider') {
+      const decidee = (await cx.interroger(SQL_STATUT, [scan.facture_id])).rows[0]?.statut !== 'a_valider';
+      const oui = decidee && await scanDuOui(cx, scan.id);   // AVANT d'écrire la lecture : ensuite, ce scan est lu
+      if (decidee && !oui) {
         if (lu.ok && lu.autres?.length) await ecrireSuivants(cx, scan, essai, lu);   // les autres documents du PDF ne sont pas perdus
         return 'decidee';
       }
@@ -462,7 +497,7 @@ export function creerServiceLecture({
       await cx.interroger(SQL_SCAN_LECTURE, [`${scan.id}/${essai}`, scan.facture_id, scan.fichier_path, scan.piece_jointe,
         s?.fournisseur ?? null, s?.numero ?? null, s?.date_facture ?? null, s?.montant_ht ?? null, s?.montant_tva ?? null, s?.montant_ttc ?? null, s?.type_document ?? 'facture',
         s ? JSON.stringify(s.extraction) : null, lu.ok ? null : String(lu.erreur).slice(0, 300)]);
-      if (lu.ok && lu.lignes.length) await ecrireLignes(cx, scan.facture_id, lu.lignes, { pages: lu.pages_positionnees, extraction: s?.extraction });
+      if (lu.ok && lu.lignes.length) await ecrireLignes(cx, scan.facture_id, lu.lignes, { pages: lu.pages_positionnees, extraction: s?.extraction }, { oui });
       return 'lue';
     })));
   }
@@ -470,7 +505,7 @@ export function creerServiceLecture({
   /** Vrai si ce scan appelle un geste (lecture, ou fermeture au 3e essai) : sinon, inutile de contrôler le service d'IA. */
   const aFaire = (config, scan) => acces.dansTransaction(config, ROBOT, true, async (cx) => {
     if ((await cx.interroger(SQL_LUE, [scan.id])).rows[0]?.lue) return false;
-    if ((await cx.interroger(SQL_STATUT, [scan.facture_id])).rows[0]?.statut !== 'a_valider') return false;
+    if ((await cx.interroger(SQL_STATUT, [scan.facture_id])).rows[0]?.statut !== 'a_valider' && !(await scanDuOui(cx, scan.id))) return false;
     return !(await dernierEssai(cx, config, scan)).attend;
   });
 
@@ -647,6 +682,23 @@ export function creerServiceLecture({
   }
 
   /**
+   * 191 : les liens d'articles des lignes du PDF rattaché par « Oui » à une saisie qui compte (la passe de 114 ne prend que les factures à traiter). La base dit lesquelles
+   * (relier_lignes_saisies_main) : une erreur est reprise au passage suivant, sans relire le PDF. Ne fait jamais échouer la routine. Base sans 191 : rien.
+   */
+  async function relierSaisies(config, debut) {
+    try {
+      const r = await acces.dansTransaction(config, { voie: 'routine', utilisateur: UTILISATEUR_ROUTINE }, false, async (cx) => {
+        if (!(await cx.interroger(SQL_LIENS_SAISIES_INSTALLES)).rows[0]?.installe) return null;
+        return (await cx.interroger(SQL_RELIER_SAISIES, [LIENS_ARTICLES_PAR_PASSAGE])).rows[0]?.r ?? null;
+      });
+      const factures = Number(r?.factures) || 0;
+      const erreurs = Number(r?.erreurs) || 0;
+      if (factures > 0) journal({ action: 'liens_articles_saisies', statut: 'ok', code: 'lignes_reliees', nombre: factures, dureeMs: maintenant() - debut });
+      if (erreurs > 0) journal({ action: 'liens_articles_saisies', statut: 'erreur', code: 'liens_a_refaire', nombre: erreurs });
+    } catch (e) { journal({ action: 'liens_articles_saisies', statut: 'erreur', code: `base:${String(e?.code ?? e?.name ?? 'inconnue').replace(/[^A-Za-z0-9_]/g, '_').slice(0, 30)}` }); }
+  }
+
+  /**
    * LA ROUTINE (toutes les 2 minutes). Rend un bilan { lus, ... } et journalise UNE ligne : « lecture : rien à lire » quand il n'y avait rien à faire (sans base, sans les tables de la 058, sans
    * modèle choisi, sans scan). Ne lève que pour une panne inattendue de la lecture de la liste (l'ordonnanceur la voit) ; un scan qui échoue est compté et isolé (une transaction par scan).
    */
@@ -659,6 +711,7 @@ export function creerServiceLecture({
     await rattraperCases(config, debut);
     await proposerAgences(config);
     await relierLignes(config, debut);
+    await relierSaisies(config, debut);
     await validerChoixAuto(config, debut);
     // 197 : l'étoile « automatique » des catégories, après les chantiers (ils ouvrent la catégorie) et avant les comptes (la catégorie peut changer un compte proposé).
     await passerCategoriesAuto({ acces, config, robot: { voie: 'robot_regles', utilisateur: UTILISATEUR_ROBOT_REGLES }, journal, maintenant });
@@ -669,10 +722,10 @@ export function creerServiceLecture({
     if (vusLimite.cle !== cleLimite) vusLimite = { cle: cleLimite, ids: new Set() };
     let scans;
     try {
-      const lues = await acces.dansTransaction(config, ROBOT, true, async (cx) => ({
-        aLire: (await cx.interroger(SQL_A_LIRE, [LECTURES_PAR_PASSAGE, [...vusLimite.ids]])).rows,
-        longs: (await cx.interroger(SQL_ATTENTE_LONGUE, [LECTURES_PAR_PASSAGE])).rows,
-      }));
+      const lues = await acces.dansTransaction(config, ROBOT, true, (cx) => avecLeOui(cx, ouiRefuse, async (oui) => ({
+        aLire: (await cx.interroger(sqlALire(oui), [LECTURES_PAR_PASSAGE, [...vusLimite.ids]])).rows,
+        longs: (await cx.interroger(sqlAttenteLongue(oui), [LECTURES_PAR_PASSAGE])).rows,
+      })));
       const rendus = [];
       for (const s of lues.longs) if ((await lireMarque(config, s, Number(s.essai)))?.etat === 'rendu') rendus.push(s);
       scans = [...rendus, ...lues.aLire].slice(0, LECTURES_PAR_PASSAGE);
@@ -724,6 +777,7 @@ export function creerServiceLecture({
       while (!arret && suivant < scans.length && maintenant() - debut <= budgetMs) await lireUn(scans[suivant++]);
     };
     await Promise.all(Array.from({ length: Math.min(LECTURES_EN_PARALLELE, scans.length) }, place));
+    if (bilan.lus > 0) await relierSaisies(config, debut);   // les lignes qui viennent d'être posées, tout de suite
     bilan.restants += scans.length - suivant;
     journal({ action: 'lecture_planifiee', statut: 'ok', ...bilan, dureeMs: maintenant() - debut });
     return bilan;
@@ -762,7 +816,7 @@ export function creerServiceLecture({
       try {
         r = await acces.dansTransaction(config, ROBOT, true, async (cx) => ({
           limite_atteinte: await atteinte(cx, '', limite),
-          en_attente: (await cx.interroger(SQL_EN_ATTENTE)).rows.map((l) => l.facture_id),
+          en_attente: await avecLeOui(cx, ouiRefuse, async (oui) => (await cx.interroger(sqlEnAttente(oui))).rows.map((l) => l.facture_id)),
         }));
       } catch (e) { refuser(traduire(e)); }
       noter('ok', 'etat');

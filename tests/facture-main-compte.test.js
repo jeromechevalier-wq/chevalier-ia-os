@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { validerConfiguration, RPC_INTERDITES_N8N } from '../functions/src/base/porte-base.js';
 import { SQL_CATALOGUE_RELATIONS, SQL_CATALOGUE_FONCTIONS } from '../functions/src/base/porte-requetes.js';
-import { creerServiceAchatsBase, MESSAGE_SAISIE_COMPTE_PAS_INSTALLEE, comptageSaisie, reponseSaisieMain } from '../functions/src/base/achats-base.js';
+import { creerServiceAchatsBase, MESSAGE_SAISIE_COMPTE_PAS_INSTALLEE, comptageSaisie, MESSAGE_SAISIE_PAS_ALLUME, reponseSaisieMain } from '../functions/src/base/achats-base.js';
 import { essayerDeCompter, pourquoiSansControles, MESSAGES_PAS_COMPTEE, MESSAGE_PAS_COMPTEE, SQL_INTERRUPTEUR, SQL_VERROU_FICHE, SQL_POINTS_ACQUITTES, SQL_A_RECLAMER, SQL_MEME_A_TRANCHER } from '../functions/src/base/compter-facture.js';
 import { ajouter_facture_achat_a_la_main, refuser_meme_facture_achat } from '../functions/src/mcp/outils/achats.js';
 import { service as serviceAssistant, fausseBase, donneesDeBase, FONCTIONS, EMAIL, F1 } from './_achats-essai.js';
@@ -78,7 +78,7 @@ describe('189 la porte', () => {
   test('A3-9 elle ne compte pas : la raison, sa phrase, les factures déjà arrivées (uuid seulement)', () => {
     for (const raison of ['pas_allume', 'agence_a_choisir', 'meme_facture_a_trancher']) {
       const r = reponseSaisieMain({ facture_id: F, avertissements: [], compte: false, raison, meme_possible: [AUTRE, 'x', 3] });
-      assert.deepEqual(r, { ok: true, facture_id: F, avertissements: [], compte: false, raison, message: MESSAGES_PAS_COMPTEE[raison], meme_possible: [AUTRE] });
+      assert.deepEqual(r, { ok: true, facture_id: F, avertissements: [], compte: false, raison, message: raison === 'pas_allume' ? MESSAGE_SAISIE_PAS_ALLUME : MESSAGES_PAS_COMPTEE[raison], meme_possible: [AUTRE] });
       assert.match(MIGRATION, new RegExp(`'${raison}'`));
     }
     assert.match(comptageSaisie({ compte: false, raison: 'chantier_termine' }).message, /chantier est terminé/);
@@ -182,9 +182,9 @@ describe('189 l\'assistant (A3-14)', () => {
 });
 
 describe('189 la migration', () => {
-  test('elle ne supprime rien, n\'élève aucun droit, et dit de ne pas être installée avant le lot 2', () => {
+  test('elle ne supprime rien, n\'élève aucun droit, et dit de n\'être jamais installée sans 191 (lot 2)', () => {
     assert.doesNotMatch(MIGRATION, /security definer|delete from|drop table|truncate/i);
-    assert.match(MIGRATION, /NE PAS INSTALLER AVANT LA FUSION DU LOT 2/);
+    assert.match(MIGRATION, /NE JAMAIS L'INSTALLER SEULE : 189 PUIS 191/);
   });
   test('factures_compter et factures_refuser_meme : mot pour mot, hors des branches bornées', () => {
     const lire = (f) => readFileSync(new URL(`../outils/base/migrations/${f}`, import.meta.url), 'utf8');
