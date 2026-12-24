@@ -2,7 +2,7 @@
 // un geste réécrit l'adresse (sans entrée d'historique), Retour revient sur la liste réglée. Ordinateur seulement. Réseau SIMULÉ (window.__accesBase), fournisseurs inventés.
 // Une capture par test dans captures/achatsfournisseurs-etat-adresse/ (non commitées) ; aucune capture claire / sombre : l'écran ne change pas de couleur.
 import { fileURLToPath } from 'node:url';
-import { test, expect, connecter, ecrireDocument, jour } from './outils.js';
+import { test, expect, connecter, ecrireDocument, jour, montrerEntree } from './outils.js';
 import { IBAN, IBAN2 } from '../fixtures/achats/fournisseurs.js';
 
 
@@ -88,7 +88,7 @@ const noms = (page) => page.locator('tr.ligne-liste [data-action="ouvrir-fiche"]
 const phrase = (page) => page.locator('.page-fournisseurs [data-role="phrase-liste"]');
 const texteDe = async (loc) => (await loc.innerText()).replace(/\s+/g, ' ').trim();
 const recherche = (page) => page.getByRole('searchbox', { name: 'Rechercher un fournisseur' });
-async function elargir(page) { if (await page.locator('.coquille[data-menu="replie"]').count()) await page.getByRole('button', { name: 'Élargir le menu' }).click(); }
+async function elargir(page) { if (await page.locator('.coquille[data-menu="replie"]').count()) await page.getByRole('button', { name: 'Afficher le menu' }).click(); }
 /** Connecte la personne de test directement sur `route` (requête comprise) et attend la liste. */
 async function ouvrir(page, route = MENU_FOURN, options = {}) {
   await page.setViewportSize({ width: 1280, height: 800 });
@@ -164,7 +164,7 @@ test('5. même fenêtre : coller une autre adresse de la liste met l’écran à
   await expect(recherche(page)).toHaveValue('test A');
   await page.evaluate(() => { location.hash = '#/achatsfournisseurs/liste'; });
   await expect(lignes(page)).toHaveCount(1); // une adresse sans réglage ne réinitialise pas l'écran (l'écran d'avant)
-  await page.locator(`.menu .menu-entree[data-chemin="${MENU_NEG}"]`).click();
+  await montrerEntree(page, MENU_NEG); await page.locator(`.menu .menu-entree[data-chemin="${MENU_NEG}"]`).click();
   await expect(page).toHaveURL(/#\/achatsfournisseurs\/liste\/negociations(\?.*)?$/);
   await expect(page.locator('.page-fournisseurs h1.titre-vue .bouton-vue-nom')).toHaveText('Négociations');
   await capturer(page, '5-meme-fenetre');

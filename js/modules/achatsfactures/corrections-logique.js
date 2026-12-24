@@ -157,7 +157,7 @@ const TEXTES_REPONSE = Object.freeze({
   hausses_et_suivi_recalcules: 'Le prix de cette ligne a déjà été suivi (négociation) : les hausses et le suivi seront recalculés.',
   fiche_sans_cle: 'La facture n’a plus de clé fournisseur (SIREN) : les doublons ne sont plus cherchés par ce numéro.',
   fournisseur_non_recale: 'Le fournisseur rattaché à la facture n’est pas celui de ce SIREN.',
-  ligne_sans_designation: 'Une ligne n’a plus de nom alors qu’elle porte un montant ou un prix : elle empêchera d’accepter la facture.',
+  ligne_sans_designation: 'Une ligne n’a plus de nom alors qu’elle porte un montant ou un prix : elle empêchera la facture de compter.',
   lignes_ignorees: 'Des lignes en négociation n’ont pas été modifiées.',
 });
 export const PHRASE_SIREN_INVALIDE = 'Ce numéro ne passe pas le contrôle : la facture n’aura pas de clé fournisseur. Enregistré quand même.';

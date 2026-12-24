@@ -3,6 +3,7 @@
 import { test, expect, connecter, ecrireDocument } from './outils.js';
 import { factures, ouvrirFiche, ronds } from './_faux-affectation.js';
 import { FICHE, poserFauxReseau, LIGNES_TABLE } from './_faux-reseau-factures.js';
+import { sansAccepter } from './_compter.js';
 
 const IDENTITE = { raison_sociale: 'Entreprise Exemple', siren: '987654324', adresse_ligne1: '', adresse_ligne2: '', code_postal: '', ville: '', ligne_journal: 'ligneAdmin0000001' };
 const SIREN_A = '500000005';
@@ -29,19 +30,16 @@ test('AG-1 AG-2 sans agence : point orange avec sa phrase et sa bulle, « 1 à v
   await expect(ligneAgence(page)).toHaveAttribute('data-etat', 'alerte');
   await expect(ligneAgence(page).locator('.controle-phrase')).toContainText(PHRASE);
   await expect(ligneAgence(page).locator('.bulle-info')).toHaveText(BULLE);
-  // « Ta décision » : ni « Accepter malgré les alertes », ni motif (il ne débloquerait rien) ; « Accepter » est grisé et la phrase dit de choisir l'agence.
-  const decision = page.locator('[data-bloc="decision"]');
-  await expect(decision.locator('[data-action="accepter"]')).toHaveText(/^\s*Accepter\s*$/);
-  await expect(decision.locator('[data-action="accepter"]')).toBeDisabled();
-  await expect(decision.locator('[data-role="aide-accepter"]')).toBeVisible();
-  await expect(decision.locator('[data-role="alertes-decision"], [data-champ="motif-acceptation"]')).toHaveCount(0);
+  // 23/12/2026 : aucun bouton pour accepter, ni motif. Espace éteint (ce parcours) : la fiche dit pourquoi la facture ne peut pas compter.
+  await sansAccepter(page);
+  await expect(page.locator('[data-role="pas-allume"]')).toHaveText('Cette facture ne peut pas encore compter : les « contrôles passés » ne sont pas allumés dans cet espace.');
   const champ = page.locator('[data-bloc="champs"]').locator('[data-role="case-agence"]');
   await champ.click();
   await page.getByRole('option', { name: /Agence 1/ }).first().click();
   await expect(ligneAgence(page)).toHaveAttribute('data-etat', 'ok');
   await expect(ligneAgence(page).locator('.controle-phrase')).toHaveText('Agence : Fournisseur A · Agence 1');
   await expect(nombre(page)).toHaveText('0 à vérifier');
-  await expect(decision.locator('[data-action="accepter"]')).toBeEnabled();
+  await sansAccepter(page);
   // La carte ouverte reste à sa place, une seule fois ; les boutons des étapes marchent toujours.
   await expect(page.locator('[data-bloc="controles"]')).toHaveCount(1);
   expect(await page.evaluate(() => window.__appels.filter((a) => a.chemin.startsWith('/action/') && /agence|accepter/.test(a.chemin)).length)).toBe(0);

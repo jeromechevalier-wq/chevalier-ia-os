@@ -4,7 +4,7 @@
 // 16/12/2026 (look « façon Excel ») : les colonnes du tableau des mois sont resserrées et TIENNENT à 1280 px (aucun défilement en travers sur un portable) ; les essais du défilement en travers du
 // tableau des mois se font donc dans une fenêtre plus étroite (LARGEUR_ETROITE). La colonne grise des numéros de ligne est figée à l'extrême gauche, la colonne des noms juste après elle.
 import { fileURLToPath } from 'node:url';
-import { test, expect, connecter, JEROME, PROJET, FIRESTORE, ECRAN_PARCOURS, attendreCalme } from './outils.js';
+import { test, expect, connecter, JEROME, PROJET, FIRESTORE, ECRAN_PARCOURS, attendreCalme, masquerMenu } from './outils.js';
 import { semerFicheEmulateur } from '../_fiche-emulateur.js';
 import { poserFauxTresorerie, ligne } from './_tresorerie-faux.js';
 
@@ -200,12 +200,17 @@ test('B5 la bulle ⓘ de la dernière ligne et de la dernière colonne est enti�
 for (const [route, nom, largeur, titre] of [['tresorerie/societes', 'societes', 1280, 'Sociétés'], ['tresorerie/repetitions', 'repetitions', 1280, 'Dépenses qui reviennent']]) {
   test(`B6 ${titre} : le cadre défile, titres et colonne des sociétés figés`, async ({ page }) => {
     await ouvrir(page, { route, largeur });
+    // La mesure dépend de la largeur de la page : l'état du menu est dit (affiché, comme au premier lancement), et la page est en place à côté de lui.
+    await expect(page.locator('.coquille')).toHaveAttribute('data-menu', 'elargi');
+    await expect.poll(() => page.evaluate(() => Math.abs(document.querySelector('.zone').getBoundingClientRect().left - document.querySelector('.menu').getBoundingClientRect().right))).toBeLessThan(1);
     if (nom === 'repetitions') await page.locator('[data-role="filtres-etat"] [data-etat="toutes"]').first().click();
     await expect(page.locator('table.feuille-excel tbody tr')).toHaveCount(45);
+    await attendreCalme(page);   // la feuille se recale en hauteur après « Toutes » : on ne mesure qu'une page posée
     const avant = await releve(page);
     expect(avant.defileEnTravers, `${nom} : défile en travers`).toBe(true);
     expect(avant.defileEnHaut, `${nom} : défile vers le bas`).toBe(true);
     await defiler(page, { gauche: 'max', haut: 300 });
+    await attendreCalme(page);
     const r = await releve(page);
     expect(Math.abs(r.nom.gauche - r.cadre.gauche - r.decalage), `${nom} : colonne des sociétés figée`).toBeLessThanOrEqual(2);
     expect(r.numero.gauche, `${nom} : les autres colonnes ont glissé`).toBeLessThan(avant.numero.gauche - 5);
@@ -219,10 +224,22 @@ for (const [route, nom, largeur, titre] of [['tresorerie/societes', 'societes', 
 test('B8 fenêtre étroite : la PAGE n\'a pas de barre de défilement horizontale (c\'est le cadre qui défile)', async ({ page }) => {
   await ouvrir(page, { largeur: LARGEUR_ETROITE });
   await montrerDecembre(page);
-  expect((await releve(page)).defileEnTravers).toBe(true);
-  expect(await pasDeDefilementDePage(page)).toBe(true);
-  await defiler(page, { gauche: 'max' });
-  expect(await page.evaluate(() => window.scrollX)).toBe(0);
+  const verifier = async (etat) => {
+    await defiler(page, { gauche: 0 });
+    expect((await releve(page)).defileEnTravers, etat).toBe(true);
+    expect(await pasDeDefilementDePage(page), etat).toBe(true);
+    await defiler(page, { gauche: 'max' });
+    expect(await page.evaluate(() => window.scrollX), etat).toBe(0);
+  };
+  await verifier('menu affiché, 900 px');
+  // Le tri ne recouvre pas « Colonnes » (il passe sous la recherche).
+  const [colonnes, tri] = [await page.locator('.tresorerie-barre').getByRole('button', { name: /^Colonnes/ }).first().boundingBox(), await page.locator('.tresorerie-barre > .selecteur-tri').boundingBox()];
+  expect(tri.x >= colonnes.x + colonnes.width || tri.y >= colonnes.y + colonnes.height, 'le tri à côté ou en dessous de « Colonnes »').toBe(true);
+  await page.setViewportSize({ width: 800, height: 800 });   // plus étroit encore : la légende des couleurs passe à la ligne au lieu de pousser la page
+  await verifier('menu affiché, 800 px');
+  await page.setViewportSize({ width: LARGEUR_ETROITE, height: 800 });
+  await masquerMenu(page);
+  await verifier('menu masqué, 900 px');
 });
 
 test('B9 cas vide : un filtre qui vide la liste garde les titres, le texte vide du module, et rien à faire défiler', async ({ page }) => {
@@ -240,3 +257,12 @@ test('B9 cas vide : un filtre qui vide la liste garde les titres, le texte vide 
   expect(await pasDeDefilementDePage(page)).toBe(true);
 });
 
+
+test('Dépenses qui reviennent, 1400 px, menu affiché : la feuille tient en largeur, la colonne « État » n’est pas coupée', async ({ page }) => {
+  await ouvrir(page, { route: 'tresorerie/repetitions', largeur: 1400, hauteur: 900 });
+  await expect(page.locator('.coquille[data-menu="elargi"]')).toHaveCount(1);
+  const r = await page.locator('.feuille-excel-cadre').evaluate((c) => ({ deborde: c.scrollWidth - c.clientWidth, cadre: c.getBoundingClientRect().right, etat: [...c.querySelectorAll('thead th')].at(-1).getBoundingClientRect().right }));
+  expect(r.deborde).toBeLessThanOrEqual(1);
+  expect(r.etat).toBeLessThanOrEqual(r.cadre + 1);
+  await capturer(page, 'repetitions-1400-menu-affiche');
+});

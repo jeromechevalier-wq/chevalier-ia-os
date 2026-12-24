@@ -5,7 +5,7 @@
 // captures/onglet-principal-seul/ (jamais commitées). Faux réseau : celui de Factures. Noms inventés ; aucun prénom, aucune vraie donnée.
 import { fileURLToPath } from 'node:url';
 import { mkdirSync } from 'node:fs';
-import { test, expect, connecter, ecrireDocument } from './outils.js';
+import { test, expect, connecter, ecrireDocument, montrerEntree } from './outils.js';
 import { FICHE, poserFauxReseau } from './_faux-reseau-factures-onglets.js';
 
 const DOSSIER = process.env.CAPTURES_ONGLET_PRINCIPAL ? `${process.env.CAPTURES_ONGLET_PRINCIPAL.replace(/\/$/, '')}/` : fileURLToPath(new URL('./captures/onglet-principal-seul/', import.meta.url));
@@ -29,11 +29,12 @@ const sousVisibles = (page) => page.locator(`${SOUS} [role="tab"]:visible`);
 const entree = (page, chemin) => page.locator(`.menu a.menu-entree[data-chemin="${chemin}"]`);
 const hash = (page) => page.evaluate(() => decodeURIComponent(location.hash));
 const aller = (page, route) => page.evaluate((r) => { location.hash = `#/${r}`; }, route);
-const attendreFacture = (page) => expect(page.locator('[data-action="accepter"]')).toBeVisible();
+const attendreFacture = (page) => expect(page.locator('[data-action="rejeter"]')).toBeVisible();
 
 async function clicMenu(page, chemin) {
   const lien = entree(page, chemin);
   const href = await lien.getAttribute('href');
+  await montrerEntree(page, chemin);
   await lien.click();
   await expect.poll(() => page.evaluate(() => location.hash)).toBe(href);
   await expect(lien).toHaveAttribute('aria-current', 'page');

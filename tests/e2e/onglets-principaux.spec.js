@@ -3,7 +3,7 @@
 // captures/onglets-principaux/ (jamais commitées). Faux réseau : celui de Factures (_faux-reseau-factures-onglets.js). Noms inventés ; aucun prénom, aucune vraie donnée.
 // OP11 (module absent) et OP12 (chez un client) sont dans onglets-principaux-client.spec.js (règles de la plateforme chargées le temps du fichier).
 import { fileURLToPath } from 'node:url';
-import { test, expect, connecter, ecrireDocument, basculerThemeParMenu } from './outils.js';
+import { test, expect, connecter, ecrireDocument, basculerThemeParMenu, montrerEntree } from './outils.js';
 import { FICHE, poserFauxReseau } from './_faux-reseau-factures-onglets.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/onglets-principaux/', import.meta.url));
@@ -22,7 +22,7 @@ const entree = (page, chemin) => page.locator(`.menu a.menu-entree[data-chemin="
 const hash = (page) => page.evaluate(() => decodeURIComponent(location.hash));
 const aller = (page, route) => page.evaluate((r) => { location.hash = `#/${r}`; }, route);
 const toutFermer = (page) => page.locator('[data-role="tout-fermer-postes"]');
-const attendreFacture = (page) => expect(page.locator('[data-action="accepter"]')).toBeVisible();
+const attendreFacture = (page) => expect(page.locator('[data-action="rejeter"]')).toBeVisible();
 
 async function demarrer(page, { largeur = 1280, hauteur = 800 } = {}) {
   await page.setViewportSize({ width: largeur, height: hauteur });
@@ -34,6 +34,7 @@ async function demarrer(page, { largeur = 1280, hauteur = 800 } = {}) {
 async function clicMenu(page, chemin) {
   const lien = entree(page, chemin);
   const href = await lien.getAttribute('href');
+  await montrerEntree(page, chemin);
   await lien.click();
   await expect.poll(() => page.evaluate(() => location.hash)).toBe(href);
   await expect(lien).toHaveAttribute('aria-current', 'page');

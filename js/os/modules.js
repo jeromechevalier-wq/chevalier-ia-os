@@ -7,7 +7,7 @@ import { MODULES_DECLARES } from './registre.js';
 
 // Fonction de montage : charge le module et renvoie son interface
 // { demarrer({ compte, cheminBase }), arreter(), afficher(conteneur, segments, ctx), reglages(conteneur, ctx),
-//   actionsRapides: [{ libelle, icone, action }], rechercher(saisie) → { groupes } }
+//   actionsRapides: [{ libelle, icone, action }], creationsDuModule? (« + Nouveau » propre au module, js/os/menu-modules.js), rechercher(saisie) → { groupes } }
 const MONTAGES = {
   affaires: () => import('../modules/crm/index.js'),
   projets: () => import('../modules/projets/index.js'),

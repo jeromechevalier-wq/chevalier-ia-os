@@ -248,7 +248,7 @@ test('C3 (réécrit PR 3a : « prix de référence », état « accord ») « Le
   // Sans date de résultat lisible : on ne peut pas dire « après » → pas la phrase.
   assert.doesNotMatch(String(phraseRetour(hausse, 'palette', { ...negociee, saisi_le: null })), /dépasse le prix de référence/);
 });
-test('C5 « La facture n’est pas bloquée : tu peux l’accepter ou la refuser… » : seulement sur une facture « à valider », jamais sur une facture déjà acceptée ou refusée', () => {
+test('C5 « La facture n’est pas bloquée : tu peux la traiter ou la rejeter… » : seulement sur une facture « à valider », jamais sur une facture déjà acceptée ou refusée', () => {
   assert.equal(direPasBloquee('a_valider'), true);
   assert.equal(direPasBloquee('acceptee'), false);
   assert.equal(direPasBloquee('refusee'), false);

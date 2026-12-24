@@ -101,7 +101,7 @@ test('C4 le menu « Console » est visible pour Jérôme et mène au filet', asy
 test('C4 le compte du bot ne voit pas le menu « Console » et l\'adresse du filet reste introuvable', async ({ page }) => {
   await connecter(page, CHARLES, { route: 'console/filet' });
   await attendreCalme(page);
-  await expect(page.locator('.menu').getByRole('link', { name: 'Console', exact: true })).toHaveCount(0);
+  await expect(page.locator('.menu-nav').getByRole('link', { name: 'Console', exact: true, includeHidden: true })).toHaveCount(0);
   await expect(page.locator('h1', { hasText: 'Filet de sécurité' })).toHaveCount(0);
 });
 

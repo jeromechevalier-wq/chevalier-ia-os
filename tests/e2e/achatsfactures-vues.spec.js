@@ -194,7 +194,7 @@ test('P2.14 donnée manquante M1 à M5 : « – » et ⓘ avec le texte exact ; 
   await expect(manque(1)).toHaveText('–', { useInnerText: true });
   expect(await infos(a3.locator('td:nth-child(1)'))).toEqual(['Fournisseur non reconnu sur cette facture : ouvre-la pour le choisir.']);
   expect(await infos(a3.locator('td:nth-child(2)'))).toEqual(['Numéro non lu sur le document : ouvre la facture pour le vérifier.']);
-  expect(await infos(a3.locator('td:nth-child(4)'))).toEqual(['Pas encore de chantier : il se choisit au moment d’accepter la facture.']);
+  expect(await infos(a3.locator('td:nth-child(4)'))).toEqual(['Pas encore de chantier : il se choisit sur la fiche de la facture.']);
   expect(await infos(a3.locator('td[data-role="decision"]'))).toEqual(['Pas encore décidée : la facture est à valider.']);
   const controles = a3.locator('td[data-role="controles"]');
   await expect(controles.locator('.pastille-controles')).toHaveAttribute('data-niveau', 'neutre');
@@ -335,7 +335,7 @@ test('P2.18 lignes et menu « … » conservés : malgré alerte, Avoir, test, m
   // Gabarit à deux niveaux (05/12/2026) : la ligne ouvre l'onglet du fournisseur (ici sans fiche : nom lu sur la facture), la page Examiner de a1 est AFFICHÉE dans le sous-onglet de la facture.
   await expect(page).toHaveURL(/achatsfactures\/fournisseur-sans-fiche\/[^/]+\/a1$/);
   await expect(page.locator('[data-role="examiner"]')).toBeVisible();
-  await expect(page.locator('[data-action="accepter"]')).toBeVisible();
+  await expect(page.locator('[data-action="rejeter"]')).toBeVisible();
   await expect(page.locator('[data-role="barre-sous-postes"] [role="tab"][aria-selected="true"]')).toContainText('FA-2026-0412');
 });
 

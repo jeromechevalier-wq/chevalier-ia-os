@@ -581,11 +581,15 @@ export function versionsDesModules() {
 /** Les compteurs du menu relus toutes les minutes quand l'onglet est visible (badges.js, suivreCompteurs) : « Courrier » et « Factures en cours » (08/12/2026). */
 export const COMPTEURS_SUIVIS = geler(['courrier.pieces-a-valider', 'achats.factures-a-examiner']);
 
+/** Colonne des modules (23/12/2026, disposition « façon Gmail ») : l'ordre du dessin validé ; un module qui n'y est pas vient après, dans l'ordre du registre. */
+export const ORDRE_COLONNE = geler(['crm', 'achats', 'devis', 'devisbase', 'tresorerie', 'previsionnel', 'courrier']);
+
 export const GROUPES_MENU = geler([
   {
     id: 'crm',
     nom: 'Affaires et projets',
     libelleMenu: 'Affaires et projets',
+    nomColonne: 'Relations', // le mot du dessin validé le 23/12/2026 : court, il tient dans la colonne des modules ; les Réglages gardent « Affaires et projets »
     iconeMenu: 'users',
     modules: ['affaires', 'projets'],
     ordreMenu: ['crm/accueil', 'crm/personnes', 'crm/organisations', 'crm/affaires', 'projets/projets', 'projets/paiements'],
@@ -613,11 +617,11 @@ export const GROUPES_MENU = geler([
     //  chemin   : route ouverte ;
     //  prefixe  : l'entrée reste allumée sur tous les écrans du module (une seule par module : l'entrée « de référence ») ;
     //  compteur : { cle, couleur: 'jaune' | 'gris', texte, avant?, apres?, apresUn? } : nombre lu par l'API du module (`lireCompteurMenu(cle)`) ; 0 = coche verte ; inconnu = rien ;
-    //             avant / apres : les mots du dessin autour du nombre (« 3 nouvelles »), cachés dans le menu replié ; un module peut aussi les donner
+    //             avant / apres : les mots du dessin autour du nombre (« 3 nouvelles ») ; un module peut aussi les donner
     //             lui-même par son API (`motsCompteurMenu(cle)`, ex. « IA 94 » des Articles : le mot « IA » reste hors du registre, verrou R3 de mcp-module.test.js).
     // Menu déplié par familles (proposition C validée par Jérôme le 23/12/2026, remplace les quatre rubriques de métiers) : `familles: true` = le titre est un nom de famille (Factures, Prix, Articles),
     // ses vues sont décalées dessous, toujours visibles ; la dernière rubrique, sans titre, porte les entrées seules. Les trois « Rapprochement … (à venir) » ne sont plus au menu.
-    //  court : le mot montré dans le menu, sous le nom de la famille (« En cours ») ; `libelle` reste le nom complet (nom des onglets de travail) ; info-bulle du menu replié : « Factures · En cours ».
+    //  court : le mot montré dans le menu, sous le nom de la famille (« En cours ») ; `libelle` reste le nom complet (nom des onglets de travail).
     familles: true,
     rubriques: [
       { titre: 'Factures', entrees: [
@@ -652,7 +656,7 @@ export const GROUPES_MENU = geler([
     id: 'tresorerie',
     nom: 'Trésorerie',
     libelleMenu: 'Trésorerie',
-    iconeMenu: 'euro',
+    iconeMenu: 'calendar', // 23/12/2026 : l'euro est celui d'Achats, juste au-dessus dans la colonne des modules
     modules: ['tresorerie'],
     rubriques: [
       { titre: 'Suivre l’argent', entrees: [
@@ -851,7 +855,7 @@ export function blocsDuMenu(actifs, { visibles = [], supplements = [] } = {}) {
     const id = groupe ? groupe.id : m.id;
     let bloc = blocs.find((b) => b.id === id);
     if (!bloc) {
-      bloc = { id, libelle: groupe ? groupe.libelleMenu : m.libelleMenu, icone: groupe ? groupe.iconeMenu : m.iconeMenu, modules: [], entrees: [] };
+      bloc = { id, libelle: groupe ? groupe.libelleMenu : m.libelleMenu, icone: groupe ? groupe.iconeMenu : m.iconeMenu, ...(groupe?.nomColonne ? { nomColonne: groupe.nomColonne } : {}), modules: [], entrees: [] };
       blocs.push(bloc);
     }
     bloc.modules.push(m.id);

@@ -3,7 +3,7 @@
 //  P3.3 (c) la période part en même temps que les prix, rien ne s'affiche avant elle ; P3.4 le tableau affiché est identique ; P3.5 le compteur du menu reste juste (a à d).
 // Le réseau est SIMULÉ (window.__accesBase) et chaque demande est notée dans window.__requetes ; une vue peut être RETARDÉE (window.__liberer(vue)) : c'est la seule façon de prouver un ordre.
 // Données fictives : tests/fixtures/achats/tableauachats.js. Format ordinateur seulement (décision du 01/12/2026).
-import { test, expect, connecter, ecrireDocument, jour } from './outils.js';
+import { test, expect, connecter, ecrireDocument, jour, montrerEntree } from './outils.js';
 import { jeuTableauAchats } from '../fixtures/achats/tableauachats.js';
 
 const https = (hote) => `${['https', ''].join(':')}//${hote}`;
@@ -71,7 +71,7 @@ const casesTableau = (page) => page.locator('[data-role="tdb-case"]'); // 23/12/
 async function ouvrir(page, route) {
   await connecter(page, undefined, { route, attendreAccueil: false });
   await expect(page.locator('.coquille')).toBeVisible();
-  if (await page.locator('.coquille[data-menu="replie"]').count()) await page.getByRole('button', { name: 'Élargir le menu' }).click();
+  if (await page.locator('.coquille[data-menu="replie"]').count()) await page.getByRole('button', { name: 'Afficher le menu' }).click();
 }
 
 test('P3.1 sur tableau/hausses, le menu ne relit pas v_hausses_a_traiter : la vue est lue par l’écran et une fois par le chiffre « Négociations » (07/12/2026, il lui faut les articles), sans demande « limit=1 »', async ({ page }) => {
@@ -133,7 +133,7 @@ test('P3.5d écran quitté avant la fin de la première lecture des prix : le co
   await attendreDemande(page, 'v_td_prix_lignes');
   expect(await compteurs(page, 'v_hausses_a_traiter')).toBe(0); // le menu attend l'écran
   await expect(compteurMenu(page)).toBeHidden();
-  await entree(page, 'tableauachats/tableau').click(); // on quitte l'écran avant la fin des prix
+  await montrerEntree(page, 'tableauachats/tableau'); await entree(page, 'tableauachats/tableau').click(); // on quitte l'écran avant la fin des prix
   await expect(casesTableau(page)).toHaveCount(5);
   await expect(compteurMenu(page)).toHaveText(/^2/);
   expect(await compteurs(page, 'v_hausses_a_traiter')).toBe(1);

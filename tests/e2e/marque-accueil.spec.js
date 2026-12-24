@@ -17,21 +17,27 @@ async function capture(page, nom, options = {}) {
 /** La marque visible : menu de gauche sur ordinateur, barre du haut sur téléphone. */
 const marque = (page) => page.locator(estTelephone(page) ? '.barre-haut-marque' : '.menu-marque-nom');
 
-test('1 clic sur le nom de l’espace (menu replié puis élargi) depuis une autre page : retour à l’accueil', async ({ page }) => {
+test('1 clic sur le nom de l’espace (menu montré, puis logo de la colonne quand le menu est masqué) depuis une autre page : retour à l’accueil', async ({ page }) => {
   await connecter(page, JEROME, { route: 'crm/personnes' });
   await expect(page).toHaveURL(/#\/crm\/personnes$/);
   const lienMarque = marque(page);
   await expect(lienMarque).toHaveAttribute('href', '#/crm/accueil');
   await expect(lienMarque).toHaveAccessibleName("Chevalier IA OS : aller à l'accueil");
   if (!estTelephone(page)) await expect(lienMarque).toHaveCSS('cursor', 'pointer');
-  await lienMarque.click(); // ordinateur : menu replié au premier lancement, seul le logo est visible
+  await lienMarque.click();
   await expect(page).toHaveURL(/#\/crm\/accueil$/);
   await expect(page.locator('.grille-objectifs .objectif')).toHaveCount(5);
   if (!estTelephone(page)) {
-    // menu élargi : le nom entier est cliquable, et le bouton de repli à côté garde son rôle
+    // menu masqué : le logo reste dans la colonne des modules et mène au même endroit
+    await page.evaluate(() => { location.hash = '#/crm/personnes'; });
+    await expect(page).toHaveURL(/#\/crm\/personnes$/);
+    await page.getByRole('button', { name: 'Masquer le menu' }).click();
+    await page.locator('.menu-colonne-marque').click();
+    await expect(page).toHaveURL(/#\/crm\/accueil$/);
+    // menu montré : le nom entier est cliquable, et ne masque pas le menu
     await page.evaluate(() => { location.hash = '#/crm/organisations'; });
     await expect(page).toHaveURL(/#\/crm\/organisations$/);
-    await page.getByRole('button', { name: 'Élargir le menu' }).click();
+    await page.getByRole('button', { name: 'Afficher le menu' }).click();
     await expect(page.locator('.coquille')).toHaveAttribute('data-menu', 'elargi');
     await page.locator('.menu-marque-nom .menu-texte').click();
     await expect(page).toHaveURL(/#\/crm\/accueil$/);

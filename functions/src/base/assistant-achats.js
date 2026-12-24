@@ -6,7 +6,7 @@
 //  2. lectures : seulement LECTURES_ASSISTANT, colonnes nommées, tri obligatoire, transaction en lecture seule, aucune requête libre ;
 //  3. fonctions de la base : seulement RPC_ASSISTANT : demander_ticket_n8n (l'ajout d'une facture par le lien d'envoi) et, depuis C5-1 (16/12/2026), liste_unites (lecture
 //     seule : la liste fermée des unités d'un article interne, rendue par lister_articles_achat, base/assistant-articles.js) ;
-//  4. aucune écriture SQL ICI : accepter, rejeter, relier à un chantier, créer une agence et, depuis C5-2 (16/12/2026), les rapprochements d'articles
+//  4. aucune écriture SQL ICI : rejeter, relier à un chantier, créer une agence et, depuis C5-2 (16/12/2026), les rapprochements d'articles
 //     (base/assistant-articles-ecritures.js : rapprocher, changer un contenu, accepter ou refuser une suggestion, oublier un refus, sortir, défaire, renommer, sans équivalent)
 //     passent par le service des Achats (base/achats-base.js,
 //     le même que la route /action de la porte pour l'écran ; PR A1 du 29/11/2026 pour les quatre autres, « une porte par action »),
@@ -47,7 +47,7 @@ import { analyserRequete, sqlLecture, sqlCompte, sqlRpc, resultatRpc, cheminObje
 import { ErreurConnexionBase } from './cloudsql.js';
 import { controlerFacture, phraseHorsEcran, pointsAffiches, alertesAffichees, problemeLecture, luhnValide, sirenDe, tvaUeDe, avecSirenAffiche, synthese, candidatsContenu, cleNomFournisseur, cleDoublon, numeroNormalise, numerosDe, numerosSansSiren } from '../../partage/achats-controles.js';
 import { PHRASES_AVERTISSEMENTS, MESSAGE_CORRECTION_PAS_INSTALLEE } from './achats-correction.js';
-import { construireCorps, corpsLiaison, motifValide, alerteNomFournisseur, offreLiaison, MOTIF_MIN, MOTIF_MAX } from '../../partage/achats-decision.js';
+import { construireCorps, corpsLiaison, motifValide, offreLiaison, MOTIF_MIN, MOTIF_MAX } from '../../partage/achats-decision.js';
 import { chantierAcceptable, phraseChantierFerme, agenceRetenue, agencesProposables, sirenDeAgence, agenceEffective, verifierChampsAgence, corpsCreationAgence, phrasesAgenceTrouvee, textePreuve, RAISONS_AGENCE } from '../../partage/achats-agences.js';
 import { filtrer as filtrerFactures, trier as trierFactures, centimesSignes, CRITERES_VIDES as CRITERES_VIDES_ECRAN, CRITERES_TRI, TRI_DEFAUT as TRI_DEFAUT_ECRAN, SANS_CHANTIER } from '../../partage/achats-logique.js';
 import { requeteDeValeurs as requeteDeValeursFactures } from '../../partage/achats-adresse-schema.js';
@@ -726,7 +726,7 @@ export function creerAssistantAchats({
   // ———————————————————— lectures
 
   /** Données des contrôles d'une facture, lues comme l'écran Examiner : les autres factures du même fournisseur (500 au plus) et les lignes ; null = incomplet (contrôle jamais vert). */
-  async function lireContexteControles(lire, f, { avecContenu = true } = {}) {
+  async function lireContexteControles(lire, f) {
     const siren = f.fournisseur_siren ?? sirenDe(f.extraction);
     let meme = [];
     if (siren) {
@@ -757,8 +757,7 @@ export function creerAssistantAchats({
     const lignes = (await lire('lignes_facture', { colonnes: COLONNES_LIGNE, filtres: [['facture_id', `eq.${f.id}`]], tri: ['position'] })).lignes;
     // A2-2 : les IBAN reconnus du fournisseur (SIREN affiché, sinon TVA de l'UE), comme l'écran ; vue absente (093 pas installée) : liste vide, vue regardée dans le catalogue avant toute requête.
     const ibansReconnus = await lireIbansReconnus(lire, f);
-    // L'acceptation n'utilise que les alertes à motif : « même contenu » n'en est pas une, ses lectures sont inutiles ici.
-    return { meme, ...(memesDoublon !== undefined ? { memesDoublon } : {}), ...(memesNumeroSansSiren !== undefined ? { memesNumeroSansSiren } : {}), lignes, ibansReconnus, contenu: avecContenu ? await lireContenuVoisines(lire, f, siren || ue, meme, lignes) : undefined };
+    return { meme, ...(memesDoublon !== undefined ? { memesDoublon } : {}), ...(memesNumeroSansSiren !== undefined ? { memesNumeroSansSiren } : {}), lignes, ibansReconnus, contenu: await lireContenuVoisines(lire, f, siren || ue, meme, lignes) };
   }
 
   /**
@@ -820,7 +819,7 @@ export function creerAssistantAchats({
     if (facture.statut !== 'a_valider') return { facture };
     return {
       facture,
-      ctx: await lireContexteControles(lire, facture, { avecContenu: true }),
+      ctx: await lireContexteControles(lire, facture),
       agence: agenceId ? await lireUneAgence(lire, agenceId) : null,
       // Lu en DERNIER (une vue absente est vue dans le catalogue, avant toute requête), comme la fiche.
       test: (await lireTests(lire, [facture.id])).has(facture.id),
@@ -968,7 +967,7 @@ export function creerAssistantAchats({
         const preuve = preuveRendue(parLeLogiciel.preuve);
         const explication = parLeLogiciel.agence_id
           ? `Trouvée par le logiciel : ${nomTrouve ?? 'une agence qui n\'existe plus'}, à confirmer`
-          : (mots?.phrase ?? 'À choisir : l\'agence se choisit en acceptant la facture');
+          : (mots?.phrase ?? 'À choisir : l\'agence se choisit sur la fiche de la facture');
         return {
           // La proposition du logiciel n'est donnée QUE dans agenceTrouvee (jamais comme une valeur à recopier) : propositionIa vaut null ici.
           case: c.case_code, valeur: '–', valeurExplication: explication, propositionIa: null, ...(c.pause_raison ? { raisonPause: c.pause_raison } : {}),
@@ -976,13 +975,13 @@ export function creerAssistantAchats({
           agenceTrouvee: {
             agence: parLeLogiciel.agence_id ? (nomTrouve ?? '–') : null, raison: parLeLogiciel.raison, texteRaison: mots ? `${mots.phrase}. ${mots.bulle}` : null,
             ...(preuve ? { texteLuSurLaFacture: preuve, avertissement: AVERTISSEMENT_TEXTE_LU } : {}),
-            regle: 'Trouvée par le logiciel : la personne a le dernier mot (elle la choisit en acceptant la facture) ; l\'assistant ne l\'écrit pas.',
+            regle: 'Trouvée par le logiciel : la personne a le dernier mot (elle la choisit sur la fiche de la facture) ; l\'assistant ne l\'écrit pas.',
           },
         };
       }
       const valeur = texte(c.case_code, c.valeur_courante);
       const explication = c.valeur_courante == null
-        ? (c.case_code === 'chantier' ? 'À relier : aucun chantier choisi' : c.case_code === 'agence' ? 'À choisir : l\'agence se choisit en acceptant la facture' : 'Aucun BL choisi')
+        ? (c.case_code === 'chantier' ? 'À relier : aucun chantier choisi' : c.case_code === 'agence' ? 'À choisir : l\'agence se choisit sur la fiche de la facture' : 'Aucun BL choisi')
         : (valeur === null ? 'Cette valeur n\'existe plus (supprimée ou d\'un autre espace)' : null);
       return {
         case: c.case_code, valeur: valeur ?? '–', ...(explication ? { valeurExplication: explication } : {}),
@@ -1458,7 +1457,7 @@ export function creerAssistantAchats({
   async function choisirAgenceFacture({ email, factureId, agenceId, voie = 'assistant', reserver = async () => {} }) {
     const e = await controler(email, 'ecrire');
     if (!(await transaction(e, true, 'choisir_agence', (_lire, cx, cat) => sansValidationActif(cx, cat)))) {
-      throw new ErreurAchats('Cet outil n\'est pas encore en service dans cet espace : rien n\'a été écrit, l\'agence n\'est pas enregistrée et la facture ne compte pas. Dis-le à la personne.', 'pas_allume', { statut: 409 });
+      throw new ErreurAchats('Cet outil n\'est pas encore en service dans cet espace : rien n\'a été écrit, l\'agence n\'est pas enregistrée et la facture ne compte pas. Dis à la personne que les « contrôles passés » ne sont pas allumés dans cet espace.', 'pas_allume', { statut: 409 });
     }
     const r = await geste(e, voie, reserver, { action: 'choisir_agence_facture', facture_id: factureId, agence_id: agenceId }, 'choisir_agence');
     if (r.comptee !== true) {
@@ -1472,38 +1471,6 @@ export function creerAssistantAchats({
   }
 
   const listeAlertes = (alertes) => alertes.map((a, i) => `${i + 1}. ${a.message}`).join(' ');
-
-  async function validerFacture({ email, factureId, agenceId, chantierId = null, motif, voie = 'assistant', reserver = async () => {} }) {
-    const e = await controler(email, 'ecrire');
-    if (!agenceId) throw new ErreurAchats('Choisis l\'agence du fournisseur (lister_agences_achat) pour accepter la facture.', 'agence_obligatoire');
-    const { f, agence, chantier, ctx, acquittes, bonsAilleurs } = await transaction(e, true, 'valider', async (lire, cx, cat) => {
-      const facture = await lireUneFacture(lire, factureId);
-      if (facture.statut !== 'a_valider') throw new ErreurAchats(MESSAGE_DEJA_TRAITEE, 'deja_traitee');
-      return {
-        f: facture,
-        agence: await lireUneAgence(lire, agenceId),
-        chantier: chantierId ? await lireUnChantier(lire, chantierId) : null,
-        ctx: await lireContexteControles(lire, facture, { avecContenu: false }),
-        acquittes: await lirePointsAcquittes(cx, cat, facture.id),
-        bonsAilleurs: await lireBonsAilleurs(cx, cat, facture.id),
-      };
-    });
-    if (!agence) throw new ErreurAchats('Agence introuvable. Si le fournisseur n\'a pas encore d\'agence, crée-la avec creer_agence_achat (après accord de la personne).', 'agence_introuvable');
-    if (!agence.actif || agence.fusionne_dans) throw new ErreurAchats('Cette agence est inactive ou fusionnée : choisis-en une autre (lister_agences_achat).', 'agence_inactive');
-    if (chantierId && !chantier) throw new ErreurAchats('Chantier introuvable.', 'chantier_introuvable');
-    if (chantier && !chantierAcceptable(chantier)) throw new ErreurAchats(phraseChantierFerme(chantier), 'chantier_ferme');
-    // Alertes RECALCULÉES par le serveur, exactement comme l'écran (examiner.js : controlesDe + alertesDeDecision).
-    const controles = controlerFacture(f, ctx.meme, ctx.lignes, await identiteAttendue(), { agences: [agence], agenceChoisie: agence.id, ibansReconnus: ctx.ibansReconnus, ...(ctx.memesDoublon !== undefined ? { memesDoublon: ctx.memesDoublon } : {}), memesNumeroSansSiren: ctx.memesNumeroSansSiren, pointsAcquittes: acquittes, bonsAilleurs });
-    const nom = alerteNomFournisseur(f.fournisseur, agence.fournisseur?.nom);
-    const alertes = nom ? [...alertesAffichees(controles), nom] : alertesAffichees(controles);
-    if (alertes.length && !motifValide(motif ?? '')) {
-      throw new ErreurAchats(`${alertes.length} point${alertes.length > 1 ? 's' : ''} d'attention sur cette facture : ${listeAlertes(alertes)} Montre-les à la personne. Pour accepter quand même, rappelle l'outil avec un motif (de ${MOTIF_MIN} à ${MOTIF_MAX} caractères) qui explique pourquoi.`, 'motif_obligatoire', { alertes });
-    }
-    const { decision, ...corps } = construireCorps(f.id, 'accepter', motif ?? '', alertes, { etablissement_id: agence.id, chantier_id: chantier ? chantier.id : null });
-    await geste(e, voie, reserver, { action: `${decision}_facture`, ...corps }, 'valider');
-    const fin = await relireEtatFinal(e, f.id); // MCP1-D (I6)
-    return { ok: true, factureId: f.id, statut: fin.etatFinal?.statut ?? (await relireStatut(e, f.id)) ?? 'acceptee', ...(alertes.length ? { accepteeMalgreAlertes: alertes.length } : {}), ...fin, avertissement: AVERTISSEMENT };
-  }
 
   async function refuserFacture({ email, factureId, motif, motifType, voie = 'assistant', reserver = async () => {} }) {
     // 113 (spec 10) : avec un motif de rejet (fraude, erreur, pas_une_facture, doublon), le geste de 113 (permis aussi sur une facture dont l'agence est choisie) ;
@@ -1675,7 +1642,7 @@ export function creerAssistantAchats({
     }));
     const offre = offreLiaison(f);
     if (offre !== 'bouton') {
-      if (f.statut !== 'acceptee') throw new ErreurAchats('Seule une facture acceptée peut être reliée à un chantier.', 'liaison_facture_non_acceptee');
+      if (f.statut !== 'acceptee') throw new ErreurAchats('Seule une facture qui compte peut être reliée à un chantier.', 'liaison_facture_non_acceptee');
       throw new ErreurAchats('Cette facture est déjà reliée à un chantier.', 'facture_deja_reliee');
     }
     if (!chantier) throw new ErreurAchats('Chantier introuvable.', 'chantier_introuvable');
@@ -1901,7 +1868,7 @@ export function creerAssistantAchats({
       const deja = agences.find((a) => a.siret === corps.siret);
       if (deja) {
         const effective = agenceEffective(deja, agences);
-        const message = inutilisable(effective) ? MESSAGE_AGENCE_INUTILISABLE : 'Une agence avec ce SIRET existe déjà : rien n\'a été créé. Utilise-la (agenceId) pour valider_facture_achat.';
+        const message = inutilisable(effective) ? MESSAGE_AGENCE_INUTILISABLE : 'Une agence avec ce SIRET existe déjà : rien n\'a été créé. Utilise-la (agenceId) pour choisir_agence_facture_achat.';
         return { ok: true, existait: true, agenceId: effective.id, agence: agenceRendue(effective), message, avertissement: AVERTISSEMENT };
       }
     }
@@ -1916,7 +1883,7 @@ export function creerAssistantAchats({
     const quoi = existait ? 'Agence déjà connue : rien n\'a été créé' : 'Agence créée';
     let message;
     if (agence && inutilisable(agence)) message = MESSAGE_AGENCE_INUTILISABLE;
-    else if (agence) message = `${quoi} : utilise son identifiant (agenceId) pour valider_facture_achat.`;
+    else if (agence) message = `${quoi} : utilise son identifiant (agenceId) pour choisir_agence_facture_achat.`;
     else message = `${quoi}, mais elle n'a pas pu être relue : vérifie avec lister_agences_achat.`;
     return { ok: true, existait, agenceId, agence: agenceRendue(agence), message, avertissement: AVERTISSEMENT };
   }
@@ -2894,7 +2861,7 @@ export function creerAssistantAchats({
     choisirAgenceFacture, // 145 : l'outil choisir_agence_facture_achat
     contexteComptage, // 145 : le recalcul des contrôles d'une facture pour la porte des Achats (index.js le donne à serviceAchatsPorte)
     essayerRelireParCode, lancerRelireParCode, lireRelecturesParCode, // 140 : relire par le code toute facture (Jérôme seul)
-    choisirNatureArticle, suggestionsArticles, listerReglagesIa, lireEcartsLecture, changerCauseEcartLecture, lireErreursConnues, creerErreurConnue, rattacherEcartErreur, noterCorrectifErreur, classerErreurSansSuite, rouvrirErreur, acquitterEcartLecture, prendreEnCompteErreur, droitsDe, controler, listerFactures, lireFacture, listerChantiers, listerAgences, validerFacture, refuserFacture, rejeterFacture, changerAgence, annulerRejetFacture, saisirFactureMain, listerMemeFacturePossible, refuserMemeFacture, confirmerMemeFacture, trancherEcartSaisie, marquerTestFacture, demarquerTestFacture, relierChantier, lireAffectation, affecterLignes, creerAgence, completerSirenFournisseur, verifierAjout, deposerFacture, listerHausses, deciderHausse, accepterHausses, listerSurcoutFournisseurs, listerNegociations, noterResultatNegociation,
+    choisirNatureArticle, suggestionsArticles, listerReglagesIa, lireEcartsLecture, changerCauseEcartLecture, lireErreursConnues, creerErreurConnue, rattacherEcartErreur, noterCorrectifErreur, classerErreurSansSuite, rouvrirErreur, acquitterEcartLecture, prendreEnCompteErreur, droitsDe, controler, listerFactures, lireFacture, listerChantiers, listerAgences, refuserFacture, rejeterFacture, changerAgence, annulerRejetFacture, saisirFactureMain, listerMemeFacturePossible, refuserMemeFacture, confirmerMemeFacture, trancherEcartSaisie, marquerTestFacture, demarquerTestFacture, relierChantier, lireAffectation, affecterLignes, creerAgence, completerSirenFournisseur, verifierAjout, deposerFacture, listerHausses, deciderHausse, accepterHausses, listerSurcoutFournisseurs, listerNegociations, noterResultatNegociation,
     mettreANegocierFacture, noterContactNegociation, noterSuiviNegociation, accepterPrixFacture,
     corrigerFacture, corrigerLigne, ajouterLigneFacture, remettreValeurLue, lireCorrections,
     listerContactsFournisseur, ajouterContactFournisseur, modifierContactFournisseur, retirerContactFournisseur,

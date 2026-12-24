@@ -18,7 +18,7 @@ import { test, expect, connecter, connecterCompte, ecrireDocument, creerPersonne
 // Mesuré après : 206 chez Jérôme (moins 48 % ; le critère C1 demande au plus 258, soit moins 35 %), 164 chez un client, compté jusqu'à l'accueil AFFICHÉ comme chez Jérôme
 // (moins 9 % : son accueil EST un écran du module Affaires, dont les fiches importent les écrans des Projets ; chez lui, seule la page Réglages et quelques fichiers quittent
 // le démarrage). Le plafond de Jérôme reste sous 258 ; celui du client reste sous les 181 d'avant (marge courte, 8 fichiers : un chantier qui en ajoute le dit dans sa PR).
-const PLAFOND_JEROME = 228;
+const PLAFOND_JEROME = 229; // + 1 : js/os/menu-modules.js (la colonne des modules, 23/12/2026) ; avant, 228
 const PLAFOND_CLIENT = 178; // + 3 : connexion-moyens.js, connexion-logique.js, connexion-ecrans.js (se connecter sans compte Google, 11/12/2026) ; avant, 175 : 172 avant la solution 1 de docs/etude-lenteur-affichage.md (07/12/2026) : + 3 petits fichiers du noyau (reperes.js, prechargement-modules.js, prechargement-liste.js)
 const ALICE = 'alice@exemple.test';
 const MESSAGE = 'Impossible de charger cette partie de l’application.';
@@ -85,7 +85,7 @@ test.describe('chez Jérôme (racine)', () => {
     await expect(page).toHaveURL(/#\/crm\/accueil$/); // même écran qu'avant l'échec
     await expect(page.locator('.grille-objectifs .objectif')).toHaveCount(5);
     await expect(page.locator('[data-role="echec-montage"]')).toHaveCount(0);
-    await expect(page.locator('.menu').getByRole('link', { name: 'Personnes', exact: true })).toBeVisible();
+    await expect(page.locator('.menu-nav').getByRole('link', { name: 'Personnes', exact: true })).toBeVisible();
   });
 
   test('C7 clic rapide : ouvrir Devis puis tout de suite Personnes n’affiche que Personnes', async ({ page }) => {
@@ -96,7 +96,7 @@ test.describe('chez Jérôme (racine)', () => {
     await expect(page).toHaveURL(/#\/crm\/personnes$/);
     await expect(page.getByRole('heading', { name: 'Devis', level: 1 })).toHaveCount(0);
     // Et dans l'autre sens, par deux clics de menu à la suite.
-    await page.locator('.menu').getByRole('link', { name: 'Personnes', exact: true }).click();
+    await page.locator('.menu-nav').getByRole('link', { name: 'Personnes', exact: true }).click();
     await page.evaluate(() => { location.hash = '#/crm/personnes'; location.hash = '#/devis/liste'; });
     await expect(page.getByRole('heading', { name: 'Devis', level: 1 })).toBeVisible();
     await expect(page.locator('.tableau-personnes')).toHaveCount(0);
@@ -121,8 +121,8 @@ test.describe('chez un client de la plateforme', () => {
     const scripts = suivreScripts(page);
     await ouvrir(page);
     await expect(page.locator('.coquille')).toBeVisible();
-    await expect(page.locator('.menu').getByRole('link', { name: 'Personnes', exact: true })).toBeVisible();
-    await expect(page.locator('.menu').getByRole('link', { name: 'Projets', exact: true })).toBeVisible();
+    await expect(page.locator('.menu-nav').getByRole('link', { name: 'Personnes', exact: true })).toBeVisible();
+    await expect(page.locator('.menu-nav').getByRole('link', { name: 'Projets', exact: true })).toBeVisible();
     await expect(page.locator('.page-accueil')).toBeVisible(); // comme chez Jérôme : on compte jusqu'à l'accueil AFFICHÉ (son fichier d'écrans est arrivé), pas jusqu'au menu
     info.annotations.push({ type: 'mesure', description: `${scripts.length} fichiers JS jusqu'à l'accueil du client` });
     console.log(`@@MESURE chargement-accueil client : ${scripts.length} fichiers JS`);
@@ -142,7 +142,7 @@ test.describe('chez un client de la plateforme', () => {
     bloque = false;
     await echec.getByRole('button', { name: 'Réessayer' }).click();
     await expect(page.locator('.coquille')).toBeVisible();
-    await expect(page.locator('.menu').getByRole('link', { name: 'Projets', exact: true })).toBeVisible();
+    await expect(page.locator('.menu-nav').getByRole('link', { name: 'Projets', exact: true })).toBeVisible();
     await expect(page.locator('[data-role="echec-montage"]')).toHaveCount(0);
   });
 });

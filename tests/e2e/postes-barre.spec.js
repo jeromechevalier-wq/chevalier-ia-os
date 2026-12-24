@@ -4,7 +4,7 @@
 // achatsfactures/fournisseur-sans-fiche/<nom>, titre = le nom) : aucun appel réseau réel, les écrans d'Achats montrent leur message d'attente. UNE capture par critère dans captures/postes-barre/.
 // P5.13 (chez un client) est dans postes-barre-client.spec.js. Les captures du dessin (1 à 8) sont dans onglets-familles.spec.js.
 import { fileURLToPath } from 'node:url';
-import { test, expect, connecter, basculerThemeParMenu, choisirDansMenuUtilisateur } from './outils.js';
+import { test, expect, connecter, basculerThemeParMenu, choisirDansMenuUtilisateur, montrerEntree } from './outils.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/postes-barre/', import.meta.url));
 const capture = (page, nom, options = {}) => page.screenshot({ path: `${DOSSIER}${nom}.png`, animations: 'disabled', ...options });
@@ -28,6 +28,7 @@ async function ouvrirFournisseur(page, nom) {
 async function clicMenu(page, chemin) {
   const lien = entree(page, chemin);
   const href = await lien.getAttribute('href');
+  await montrerEntree(page, chemin);
   await lien.click();
   await expect.poll(() => hash(page)).toBe(href);
   await expect(lien).toHaveAttribute('aria-current', 'page'); // la coque a fini d'activer la page (sa barre est redessinée)
@@ -311,6 +312,7 @@ test('P5.20 non-régression : le menu s’allume sur la bonne entrée, la recher
   await expect(entree(page, 'tableauachats/tableau')).toHaveAttribute('aria-current', 'page');
   await expect(entree(page, 'crm/personnes')).not.toHaveAttribute('aria-current', 'page');
   // la barre d'onglets du module (js/os/onglets.js) n'est pas touchée : elle reste dans l'écran
+  await montrerEntree(page, 'veille/contenus');
   await page.locator('.menu a.menu-entree[data-chemin^="veille"]').first().click();
   await expect(page.locator('#contenu nav.onglets').first()).toBeVisible();
   await expect(page.locator(CADRE)).toBeHidden(); // aucune chose ouverte : rangée masquée
@@ -319,7 +321,7 @@ test('P5.20 non-régression : le menu s’allume sur la bonne entrée, la recher
 test('P5.17 e2e : ni le Ctrl-clic, ni le clic simple, ni le logo, ni « Réglages » du menu du compte n’ajoutent d’onglet', async ({ page, context }) => {
   await ouvrirFournisseur(page, 'Alpha Matériaux');
   const nouvelle = context.waitForEvent('page', { timeout: 5000 }).catch(() => null);
-  await entree(page, 'crm/organisations').click({ modifiers: ['Control'] });
+  await montrerEntree(page, 'crm/organisations'); await entree(page, 'crm/organisations').click({ modifiers: ['Control'] });
   const autre = await nouvelle;
   await autre?.close();
   await clicMenu(page, 'crm/personnes');

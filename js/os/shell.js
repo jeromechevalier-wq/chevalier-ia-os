@@ -5,6 +5,7 @@ import { blocsDuMenu, routeArriveeMenu, moduleDeRoute, COMPTEURS_SUIVIS } from '
 import { badgeDe, definirBadge, surBadge, texteBadge, phraseBadge, compteurDe, compteurValide, annoncerCompteur, surCompteur, texteCompteur, suivreCompteurs, promessesCompteurs, oublierCompteursServeur } from './badges.js';
 import { naviguer, lien, routeCourante as routeDeLAdresse, requeteCourante, surAdresseRemplacee, surNavigationAnnulee, estUnRemplacement } from './router.js';
 import { rendreHauteur, noterReplis, rendreReplis, groupeOnglet } from './hauteur-retenue.js';
+import { blocsDeLaColonne, blocDeLaRoute, boutonModule, creationsDuBloc } from './menu-modules.js';
 import { creerMagasinPostes } from './postes.js';
 import { creerBarrePostes } from './barre-postes.js';
 import { creerBarreSousPostes } from './barre-sous-postes.js';
@@ -148,10 +149,11 @@ function logoEspace(logo, taille, classe) {
  * Renvoie { contenu, activer(route), majClient(nouveau), arreter() }.
  * Options : `modules` (défaut : tous) ; `client` = { nom, logo, accent? } (identité de l'espace : la même forme chez Jérôme, où elle vaut ESPACE_RACINE, et chez un client) ;
  * `accueil` = première route ; `retour` = { libelle, href } (portail devis seul : entrée du menu du compte, lien vers l'espace complet) ; `actionsRetour` = [{ id, libelle, icone, surClic }] entrées du menu du compte, avant ce lien.
- * Menu principal : blocs d'entrées séparés par de fines lignes, sans titres de groupes. Réglages, Journal des modifications, « Connecter mon ChatGPT », thème
- * et déconnexion sont dans le menu utilisateur (clic sur le nom, en bas à gauche). Le bouton de repli est à droite du nom de l'espace (Cmd/Ctrl+B).
+ * Disposition « façon Gmail » (23/12/2026) : à gauche la colonne fixe des modules (nom et nombre jaune, js/os/menu-modules.js), à côté le menu du module affiché, que ☰ masque
+ * ou remontre (Cmd/Ctrl+B, choix retenu) ; masqué, survoler un module montre son menu par-dessus la page. Réglages, Journal des modifications, « Connecter mon ChatGPT », thème
+ * et déconnexion sont dans le menu utilisateur (le rond du compte, en bas de la colonne).
  */
-// Largeur du menu déplié : bornes et défaut (le même défaut que --menu-elargi dans css/tokens.css ; le script de index.html applique la valeur mémorisée avant le premier rendu).
+// Largeur du menu (colonne des modules comprise) : bornes et défaut (le même défaut que --menu-elargi dans css/tokens.css ; le script de index.html applique la valeur mémorisée avant le premier rendu).
 export const MENU_LARGEUR = { min: 200, max: 420, defaut: 240, pas: 16 };
 const borneLargeur = (n) => Math.min(MENU_LARGEUR.max, Math.max(MENU_LARGEUR.min, Math.round(n)));
 /** Largeur mémorisée ; absente, illisible ou hors bornes -> la largeur par défaut. */
@@ -167,17 +169,19 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
   document.body.classList.remove('page-connexion');
   const racineDeJerome = client === ESPACE_RACINE; // CRM racine (chez Jérôme ou dans une maison), jamais un espace de la plateforme des clients
   if (client === ESPACE_RACINE && maisonNeutre()) { client = espaceRacineAffiche(); nommerOnglet(client.nom); } // maison d'un client : son nom, jamais « Chevalier IA OS »
-  const elargi = lirePreference('menu', 'replie') === 'elargi';
+  const elargi = lirePreference('menu', 'elargi') !== 'replie'; // `elargi` = menu du module affiché (au premier lancement), `replie` = masqué
   const idsModules = modules.map((x) => x.id);
 
   const entrees = [];
   const entreesBadge = []; // [{ a, entree, pastille, lu }] : les entrées dont le module déclare une pastille (registre.js, champ `badge`) ; la coque ne connaît aucun module en particulier
   const entreesCompteur = []; // [{ a, entree, compteur }] : entrées du menu par métiers qui portent un compteur (A21, registre.js `rubriques`)
+  const resterSurPlace = (ev, chemin) => { if (ev.button === 0 && !ev.ctrlKey && !ev.metaKey && !ev.shiftKey && !ev.altKey && requeteCourante() !== '' && routeDeLAdresse() === chemin) ev.preventDefault(); };
   const nav = h('nav', { class: 'menu-nav', 'aria-label': 'Navigation' });
   // Un bloc du menu par module ou groupe de modules (le CRM réunit affaires et projets : registre.js, blocsDuMenu), lui-même coupé en sections ;
   // une fine ligne sépare deux sections (CSS), jamais de titre. Un module sans entrée de menu (Connecter mon ChatGPT) n'a pas de bloc.
-  for (const m of blocsDuMenu(idsModules, { visibles: entreesPortail ?? [], supplements })) {
-    if (!m.sections.length) continue;
+  const blocs = blocsDuMenu(idsModules, { visibles: entreesPortail ?? [], supplements }).filter((m) => m.sections.length);
+  const groupes = new Map(); // bloc → son morceau du menu : un seul est montré à la fois (fenêtre étroite : tous, dans le tiroir)
+  for (const m of blocs) {
     const groupe = h('div', { class: 'menu-groupe', dataset: { bloc: m.id } });
     m.sections.forEach((liste, i) => {
       // Menu rangé par métiers (A21, registre.js `rubriques`) : une rubrique a un titre (petites capitales grises, ou nom de famille : `familles`) ; les autres sections gardent leur fine ligne, sans titre.
@@ -185,10 +189,10 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
       const section = h('div', { class: `menu-section${titre ? ' menu-section-titree' : ''}${m.familles ? ' menu-section-famille' : ''}`, ...(titre ? { role: 'group', 'aria-label': titre, dataset: { rubrique: titre } } : {}) },
         titre ? h('div', { class: 'menu-titre-rubrique menu-texte', 'aria-hidden': 'true' }, titre) : null);
       for (const e of liste) {
-        const a = h('a', { class: 'menu-entree', href: lien(e.chemin), dataset: { infobulle: m.familles && titre ? `${titre} · ${e.court ?? e.libelle}` : e.libelle, nom: e.libelle, chemin: e.chemin, ...(e.prefixe ? { prefixe: e.prefixe } : {}) } },
+        const a = h('a', { class: 'menu-entree', href: lien(e.chemin), dataset: { nom: e.libelle, chemin: e.chemin, ...(e.prefixe ? { prefixe: e.prefixe } : {}) } },
           icone(e.icone), h('span', { class: 'menu-texte' }, e.court ?? e.libelle));
         // AM3 : l'adresse d'une liste porte maintenant son état (?tri=…). Cliquer l'entrée de la page où l'on est déjà ne fait rien, comme avant (sinon l'adresse « nue » du lien diffère de l'adresse actuelle et l'écran se remonte).
-        a.addEventListener('click', (ev) => { if (ev.button === 0 && !ev.ctrlKey && !ev.metaKey && !ev.shiftKey && !ev.altKey && requeteCourante() !== '' && routeDeLAdresse() === e.chemin) ev.preventDefault(); });
+        a.addEventListener('click', (ev) => resterSurPlace(ev, e.chemin));
         if (e.compteur) {
           // Compteur (A21) : jaune ou gris, la coche verte à 0, RIEN tant que le nombre n'est pas connu (lecture en cours ou en échec : jamais un faux 0 ni un faux ✓).
           const c = h('span', { class: `menu-compteur menu-compteur-${e.compteur.couleur === 'jaune' ? 'jaune' : 'gris'}`, hidden: true, dataset: { role: 'compteur-menu', cle: e.compteur.cle } },
@@ -197,7 +201,7 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
           entreesCompteur.push({ a, entree: e, compteur: c });
         }
         if (e.badge) {
-          // Pastille ronde rouge : le nombre est vu à l'œil (aria-hidden), la phrase « n à valider » est lue par les lecteurs d'écran (texte masqué).
+          // Pastille ronde jaune (jamais de rouge, 23/12/2026) : le nombre est vu à l'œil (aria-hidden), la phrase « n à valider » est lue par les lecteurs d'écran (texte masqué).
           const pastille = h('span', { class: 'menu-badge', hidden: true, dataset: { role: 'badge-menu' } }, h('span', { 'aria-hidden': 'true', class: 'menu-badge-nombre' }), h('span', { class: 'sr-only' }));
           a.append(pastille);
           entreesBadge.push({ a, entree: e, pastille });
@@ -208,14 +212,29 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
       groupe.append(section);
     });
     nav.append(groupe);
+    groupes.set(m.id, groupe);
   }
+  // Colonne des modules : un bouton par bloc, qui ouvre la première entrée du module (« À valider » d'abord pour un module à pastille : l'adresse suit celle de l'entrée).
+  const colonne = blocsDeLaColonne(blocs).map((bloc) => ({ bloc, ...boutonModule(bloc) }));
+  const premiereEntree = (id) => groupes.get(id)?.querySelector('.menu-entree') ?? null;
+  function majColonne() {
+    for (const { bloc, element, majNombre } of colonne) {
+      const dansLeBloc = (x) => groupes.get(bloc.id).contains(x.a);
+      majNombre([
+        ...entreesCompteur.filter((x) => dansLeBloc(x) && x.entree.compteur.couleur === 'jaune').map((x) => ({ n: compteurDe(x.entree.compteur.cle), texte: x.entree.compteur.texte })),
+        ...entreesBadge.filter(dansLeBloc).map((x) => ({ n: badgeDe(x.entree.module), texte: x.entree.badge.texte })),
+      ]);
+      element.setAttribute('href', premiereEntree(bloc.id)?.getAttribute('href') ?? lien(accueil));
+    }
+  }
+  const navModules = h('nav', { class: 'menu-modules', 'aria-label': 'Modules' }, ...colonne.map((x) => x.element));
   /** Compteur d'une entrée (A21) : rien tant qu'il est inconnu, la coche verte à 0, le nombre sinon ; la phrase complète est lue par les lecteurs d'écran. */
   function majCompteurEntree({ a, entree, compteur }) {
     const cfg = { ...entree.compteur, ...(apis.get(entree.module)?.motsCompteurMenu?.(entree.compteur.cle) ?? {}) }; // mots donnés par le module (« IA »)
     const n = compteurDe(cfg.cle);
     compteur.hidden = n === null;
     compteur.classList.toggle('menu-compteur-ok', n === 0);
-    // Le nombre seul dans son morceau, les mots du dessin (« IA », « nouvelles ») à part : le menu replié ne montre que le nombre sur l'icône.
+    // Le nombre, et les mots du dessin (« IA », « nouvelles ») à part.
     const { avant = '', apres = '', apresUn = apres } = cfg;
     const mots = n === null || n === 0 ? ['', ''] : [avant, n === 1 ? apresUn : apres];
     compteur.firstChild.replaceChildren(
@@ -226,7 +245,7 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
     a.dataset.compteur = n === null ? '' : String(n);
   }
   entreesCompteur.forEach(majCompteurEntree);
-  const arretAffichageCompteurs = surCompteur((cle) => entreesCompteur.filter((x) => x.entree.compteur.cle === cle).forEach(majCompteurEntree));
+  const arretAffichageCompteurs = surCompteur((cle) => { entreesCompteur.filter((x) => x.entree.compteur.cle === cle).forEach(majCompteurEntree); majColonne(); });
   // Lecture des compteurs APRÈS le premier affichage du menu (jamais bloquant), une seule fois par menu monté. PERF1 · P2 (16/12/2026) : UN appel à la porte pour tous les
   // compteurs du menu (js/os/badges.js, action `compteurs_menu`), limité à 10 s ; en repli (porte sans l'action, base Supabase), la lecture d'avant de chaque module
   // (`lireCompteurMenu` de son API). Erreur ou délai : rien n'est montré. Un nombre annoncé par un écran pendant la lecture l'emporte (badges.js, annoncerCompteur).
@@ -257,28 +276,32 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
     a.dataset.badge = String(n);
   }
   entreesBadge.forEach(majBadgeEntree);
-  const arretAffichageBadges = surBadge((id) => entreesBadge.filter((x) => x.entree.module === id).forEach(majBadgeEntree));
+  const arretAffichageBadges = surBadge((id) => { entreesBadge.filter((x) => x.entree.module === id).forEach(majBadgeEntree); majColonne(); });
+  majColonne();
   // Écoute permanente tant que la coque existe : chaque module à pastille fournit `ecouterBadge(rappel)` dans son API (le rappel reçoit un nombre) ; arrêtée avec la coque.
   const arretsEcoutes = entreesBadge.map(({ entree }) => {
     try { return apis.get(entree.module)?.ecouterBadge?.((n) => definirBadge(entree.module, n)) ?? null; } catch (e) { console.warn('badge indisponible', e?.code); return null; }
   });
 
   const boutonRepli = h('button', {
-    type: 'button', class: 'bouton-icone menu-repli', dataset: { role: 'bascule-menu' },
+    type: 'button', class: 'bouton-icone menu-repli', dataset: { role: 'bascule-menu' }, 'aria-controls': 'menu-du-module',
     onclick: () => definirElargi(coquille.dataset.menu !== 'elargi'),
-  });
+  }, icone('menu', { taille: 22 }));
   const initiale = (taille, nomAccessible = false) => h('span', {
     class: 'avatar avatar-initiale', style: { width: `${taille}px`, height: `${taille}px` },
     ...(nomAccessible ? { role: 'img', 'aria-label': compte.nom } : { 'aria-hidden': 'true' }),
   }, [...String(compte.nom || '?')][0].toUpperCase());
-  // Nom et logo de l'espace, en haut à gauche : un lien vers l'accueil de l'espace (28/11/2026 : ils ne faisaient rien au clic), même menu replié (logo seul).
+  // Nom et logo de l'espace, en petit sous le nom du module : un lien vers l'accueil de l'espace (28/11/2026) ; menu masqué, le logo seul reste dans la colonne.
   // Le nom accessible commence par le nom visible (commande vocale), puis dit où va le lien.
   const libelleAccueil = () => `${client.nom || 'Espace'} : aller à l'accueil`;
   const marqueNom = h('a', { class: 'menu-marque-nom', href: lien(accueil), dataset: { role: 'marque-accueil' } });
+  const marqueColonne = h('a', { class: 'menu-colonne-marque', href: lien(accueil), dataset: { role: 'marque-colonne' } });
   const remplirMarque = () => {
-    remplir(marqueNom, logoEspace(client.logo, 26, 'menu-logo-client'), h('span', { class: 'menu-texte' }, ...nomEspace(client)));
+    remplir(marqueColonne, logoEspace(client.logo, 26, 'menu-logo-client'));
+    marqueColonne.setAttribute('aria-label', libelleAccueil());
+    marqueColonne.hidden = !client.logo; // sans logo, rien à montrer : pas de lien vide
+    remplir(marqueNom, logoEspace(client.logo, 16, 'menu-logo-client'), h('span', { class: 'menu-texte' }, ...nomEspace(client)));
     marqueNom.setAttribute('aria-label', libelleAccueil());
-    marqueNom.toggleAttribute('data-sans-logo', !client.logo); // sans logo, menu replié : rien à montrer, le lien sort du parcours au clavier (CSS)
   };
   remplirMarque();
 
@@ -386,11 +409,72 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
   majBandeauTest();
   arretsEcoutes.push(surModeTest(() => { majModeTest(); majBandeauTest(); }));
 
+  // « + Nouveau » (23/12/2026, remplace le rond « + » de droite) : en haut du menu, ce que le module affiché permet de créer.
+  const actions = [...apis.values()].flatMap((api) => api.actionsRapides || []);
+  const creations = () => creationsDuBloc(blocs.find((b) => b.id === blocMontre), apis, actions);
+  const ouvrirPlus = (e) => ouvrirMenu(e.currentTarget, creations().map((a) => ({ libelle: a.libelle, icone: a.icone, action: a.action, desactive: a.desactive })), { alignement: 'gauche' });
+  const boutonPlus = h('button', { type: 'button', class: 'bouton-plus', 'aria-haspopup': 'menu', dataset: { role: 'bouton-plus' }, onclick: ouvrirPlus }, icone('plus', { taille: 18 }), 'Nouveau');
+
+  const titreModule = h('div', { class: 'menu-titre-module', dataset: { role: 'titre-module' } });
+  const panneau = h('div', { class: 'menu-panneau', id: 'menu-du-module' },
+    h('div', { class: 'menu-marque' }, titreModule, marqueNom),
+    boutonPlus,
+    nav);
   const menu = h('aside', { class: 'menu', id: 'menu', 'aria-label': 'Menu principal' },
-    h('div', { class: 'menu-marque' }, marqueNom, boutonRepli),
-    nav,
-    h('div', { class: 'menu-bas' }, boutonCompte));
-  // Info-bulles du menu replié : le menu peut défiler (fenêtre basse), l'info-bulle est donc en position fixe ; on lui donne ici sa place (à droite et au milieu de l'entrée visée).
+    h('div', { class: 'menu-colonne' }, boutonRepli, marqueColonne, navModules, h('div', { class: 'menu-bas' }, boutonCompte)),
+    panneau);
+
+  // Le module dont le menu est montré : celui où l'on est ; menu masqué, celui qu'on survole. Hors module (Réglages, Journal…), le dernier reste.
+  let blocMontre = null;
+  let blocCourant = colonne[0]?.bloc.id ?? null;
+  function montrerBloc(id) {
+    blocMontre = id;
+    for (const [cle, groupe] of groupes) groupe.classList.toggle('montre', cle === id);
+    const x = colonne.find(({ bloc }) => bloc.id === id);
+    titreModule.textContent = x ? x.bloc.nomColonne ?? x.bloc.libelle : '';
+    panneau.setAttribute('aria-label', titreModule.textContent);
+    boutonPlus.hidden = creations().length === 0;
+    for (const { bloc, element } of colonne) element.classList.toggle('montre', bloc.id === id);
+  }
+  montrerBloc(blocCourant);
+
+  // Menu masqué : survoler un module montre son menu par-dessus la page (validé le 23/12/2026). Au clavier : flèche droite sur un module, Échap pour revenir.
+  let minuteurSurvol = null;
+  const masque = () => coquille.dataset.menu === 'replie' && !estTelephone();
+  const surimpression = () => coquille.classList.contains('menu-survol');
+  function ouvrirSurimpression(id) { clearTimeout(minuteurSurvol); montrerBloc(id); coquille.classList.add('menu-survol'); }
+  function fermerSurimpression() { clearTimeout(minuteurSurvol); if (!surimpression()) return; coquille.classList.remove('menu-survol'); montrerBloc(blocCourant); }
+  function fermerBientot() {
+    clearTimeout(minuteurSurvol);
+    minuteurSurvol = setTimeout(() => { if (document.querySelector('.menu-pop')) fermerBientot(); else fermerSurimpression(); }, 250); // le petit menu de « + Nouveau » est ouvert : on attend
+  }
+  for (const { bloc, element } of colonne) {
+    element.addEventListener('pointerenter', (e) => {
+      if (e.pointerType === 'touch' || !masque()) return;
+      clearTimeout(minuteurSurvol);
+      minuteurSurvol = setTimeout(() => ouvrirSurimpression(bloc.id), surimpression() ? 60 : 120); // un simple passage de la souris n'ouvre rien
+    });
+    element.addEventListener('click', (e) => { resterSurPlace(e, premiereEntree(bloc.id)?.dataset.chemin); });
+    element.addEventListener('keydown', (e) => {
+      if (e.key !== 'ArrowRight' || !masque()) return;
+      e.preventDefault();
+      ouvrirSurimpression(bloc.id);
+      premiereEntree(bloc.id)?.focus();
+    });
+  }
+  menu.addEventListener('pointerleave', () => { if (surimpression()) fermerBientot(); else clearTimeout(minuteurSurvol); });
+  panneau.addEventListener('pointerenter', () => clearTimeout(minuteurSurvol));
+  nav.addEventListener('click', (e) => { if (e.target.closest('a')) fermerSurimpression(); });
+  menu.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || !surimpression()) return;
+    e.stopPropagation();
+    const retour = colonne.find(({ bloc }) => bloc.id === blocMontre)?.element;
+    fermerSurimpression();
+    retour?.focus();
+  });
+  menu.addEventListener('focusout', (e) => { if (surimpression() && e.relatedTarget && !menu.contains(e.relatedTarget) && !e.relatedTarget.closest?.('.menu-pop')) fermerSurimpression(); });
+
+  // Info-bulles de la colonne (☰, compte) : en position fixe, pour ne pas être coupées par la colonne ; on leur donne ici leur place (à droite et au milieu du bouton visé).
   const placerInfobulle = (ev) => {
     const cible = ev.target instanceof Element ? ev.target.closest('[data-infobulle]') : null;
     if (!cible || !menu.contains(cible)) return;
@@ -403,10 +487,7 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
 
   const boutonMobile = h('button', { type: 'button', class: 'bouton-icone', 'aria-label': 'Ouvrir le menu', 'aria-controls': 'menu', 'aria-expanded': 'false', dataset: { role: 'ouvrir-menu' },
     onclick: () => ouvrirMobile(!coquille.classList.contains('menu-ouvert')) }, icone('menu', { taille: 22 }));
-  const actions = [...apis.values()].flatMap((api) => api.actionsRapides || []);
-  const ouvrirPlus = (e) => ouvrirMenu(e.currentTarget, actions.map((a) => ({ libelle: a.libelle, icone: a.icone, action: a.action })));
-  const boutonPlus = h('button', { type: 'button', class: 'bouton-plus', 'aria-label': 'Ajouter', 'aria-haspopup': 'menu', dataset: { role: 'bouton-plus' }, onclick: ouvrirPlus }, icone('plus', { taille: 20 }));
-  const boutonPlusMobile = h('button', { type: 'button', class: 'bouton-plus bouton-plus-mobile', 'aria-label': 'Ajouter', 'aria-haspopup': 'menu', onclick: ouvrirPlus }, icone('plus', { taille: 20 }));
+  const boutonPlusMobile = h('button', { type: 'button', class: 'bouton-plus-mobile', 'aria-label': 'Nouveau', 'aria-haspopup': 'menu', onclick: ouvrirPlus }, icone('plus', { taille: 20 }));
   const boutonRecherche = h('button', { type: 'button', class: 'bouton-icone bouton-recherche-mobile', 'aria-label': 'Rechercher', dataset: { role: 'ouvrir-recherche' },
     onclick: () => { coquille.classList.toggle('recherche-ouverte'); if (coquille.classList.contains('recherche-ouverte')) setTimeout(() => recherche.focus(), 0); } }, icone('search', { taille: 20 }));
 
@@ -460,7 +541,7 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
     if (e.key !== 'Enter' || recherche.entree.getAttribute('aria-activedescendant')) return;
     recherche.element.querySelector('.suggestion')?.click();
   });
-  const barreOutils = h('div', { class: 'barre-outils' }, recherche.element, boutonPlus);
+  const barreOutils = h('div', { class: 'barre-outils' }, recherche.element);
 
   const marqueHaut = h('a', { class: 'barre-haut-marque', href: lien(accueil) });
   const remplirMarqueHaut = () => { remplir(marqueHaut, logoEspace(client.logo, 22, 'barre-haut-logo'), h('span', {}, ...nomEspace(client))); marqueHaut.setAttribute('aria-label', libelleAccueil()); };
@@ -572,8 +653,8 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
   }
   function majRepli() {
     const v = coquille.dataset.menu === 'elargi';
-    const libelle = v ? 'Replier le menu' : 'Élargir le menu';
-    remplir(boutonRepli, icone(v ? 'panel-left-close' : 'panel-left-open', { taille: 20 }));
+    const libelle = v ? 'Masquer le menu' : 'Afficher le menu';
+    fermerSurimpression();
     boutonRepli.setAttribute('aria-label', libelle);
     boutonRepli.setAttribute('aria-expanded', String(v));
     boutonRepli.dataset.infobulle = libelle;
@@ -615,7 +696,7 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
       if (a) { e.preventDefault(); a.action(); }
     }
   }
-  // Cmd+B (Mac) ou Ctrl+B : replie ou élargit le menu (écouteur à part : surTouche sort dès qu'une touche Ctrl ou Cmd est pressée). Sans effet sur téléphone.
+  // Cmd+B (Mac) ou Ctrl+B : masque ou affiche le menu du module (écouteur à part : surTouche sort dès qu'une touche Ctrl ou Cmd est pressée). Sans effet sur téléphone.
   function surToucheRepli(e) {
     if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || String(e.key).toLowerCase() !== 'b') return;
     if (ignorerTouche(e) || estTelephone() || document.querySelector('.menu-pop')) return; // un menu flottant ouvert : on ne replie pas le menu dessous
@@ -685,6 +766,14 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
       a.classList.toggle('actif', allumees[i]);
       if (allumees[i]) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
     });
+    // Colonne des modules : le module où l'on est s'allume et son menu s'affiche ; une page hors module garde le dernier menu, sans rien allumer.
+    const ici = blocDeLaRoute(blocs, route, entreeAllumee);
+    if (ici) blocCourant = ici;
+    if (!surimpression()) montrerBloc(blocCourant);
+    for (const { bloc, element } of colonne) {
+      element.classList.toggle('actif', bloc.id === ici);
+      if (bloc.id === ici) element.setAttribute('aria-current', 'true'); else element.removeAttribute('aria-current');
+    }
     activerPostes(route);
     if (!arrivee) return;
     arrivee = false;
@@ -724,5 +813,5 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
   }
   // Un écran qui éteint le filtre de son adresse (remplacerAdresse, A21) ne recharge rien : le menu rallume quand même l'entrée de la nouvelle adresse.
   const arretRemplacement = surAdresseRemplacee((route) => activer(route));
-  return { contenu, activer, posteDeEcran: (route) => postesDeEcran.posteDeEcran(route), rechercherTout: (saisie) => chercher(saisie, { tout: true }), ouvrirDansOnglet, majClient, arreter: () => { window.removeEventListener('hashchange', surDepart); restauration?.arreter(); history.scrollRestoration = reglageDefilement; arretRemplacement(); arretAnnulation(); arretAnnulationDemande(); arretAnnulationSous(); arretAnnulationHaut(); barrePostes.arreter(); barreSousPostes.arreter(); arretsEcoutes.forEach((f) => { try { f?.(); } catch { /* déjà arrêtée */ } }); arretAffichageBadges(); for (const { entree } of entreesBadge) definirBadge(entree.module, 0); compteursVivants = false; clearTimeout(minuteurCompteurs); arretSuiviCompteurs(); oublierCompteursServeur(); arretAffichageCompteurs(); for (const { entree } of entreesCompteur) annoncerCompteur(entree.compteur.cle, null); document.removeEventListener('keydown', surTouche); document.removeEventListener('keydown', surToucheTiroir); document.removeEventListener('keydown', surToucheRepli); window.removeEventListener('resize', surRedimension); surBascule.removeEventListener?.('change', majRepli); } };
+  return { contenu, activer, posteDeEcran: (route) => postesDeEcran.posteDeEcran(route), rechercherTout: (saisie) => chercher(saisie, { tout: true }), ouvrirDansOnglet, majClient, arreter: () => { clearTimeout(minuteurSurvol); window.removeEventListener('hashchange', surDepart); restauration?.arreter(); history.scrollRestoration = reglageDefilement; arretRemplacement(); arretAnnulation(); arretAnnulationDemande(); arretAnnulationSous(); arretAnnulationHaut(); barrePostes.arreter(); barreSousPostes.arreter(); arretsEcoutes.forEach((f) => { try { f?.(); } catch { /* déjà arrêtée */ } }); arretAffichageBadges(); for (const { entree } of entreesBadge) definirBadge(entree.module, 0); compteursVivants = false; clearTimeout(minuteurCompteurs); arretSuiviCompteurs(); oublierCompteursServeur(); arretAffichageCompteurs(); for (const { entree } of entreesCompteur) annoncerCompteur(entree.compteur.cle, null); document.removeEventListener('keydown', surTouche); document.removeEventListener('keydown', surToucheTiroir); document.removeEventListener('keydown', surToucheRepli); window.removeEventListener('resize', surRedimension); surBascule.removeEventListener?.('change', majRepli); } };
 }

@@ -1,6 +1,9 @@
 -- 187 : LE SOCLE DE LA RENTABILITÉ D'UN CHANTIER : le vendu et son historique, le mode, les quatre chiffres, les catégories par facture. Données INVENTÉES seulement, montants à partir de
 -- 100 €. Critères RC-B1 à RC-B13. Aides : celles de AF2 (une facture lue par le robot, puis affectée ou décidée par une personne).
 \ir aides.inc
+-- RC-B6 range une facture sur un chantier AVANT ses contrôles : permis seulement sur une base éteinte (182), comme dans AF2 et 177.
+reset role;
+\ir interrupteur-eteint.inc
 set lock_timeout = '20s';
 set statement_timeout = '180s';
 

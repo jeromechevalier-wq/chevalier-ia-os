@@ -139,7 +139,7 @@ test('14. Retour : liste filtrée et triée → clic sur une facture → Retour 
   const avant = await ids(page);
   expect(avant.length).toBe(3);
   await lignes(page).first().locator('td[data-role="date"]').click();
-  await expect(page.locator('[data-action="accepter"]')).toBeVisible();
+  await expect(page.locator('[data-action="rejeter"]')).toBeVisible();
   expect(await hash(page)).toContain('/achatsfactures/fournisseur/');
   await page.goBack();
   await expect(lignes(page).first()).toBeVisible();
@@ -266,14 +266,16 @@ test('23. recherche : « q » s’écrit après la dernière frappe, à la sorti
   expect(await hash(page)).toBe('#/achatsfactures/liste'); // pas encore : 0,4 s après la dernière frappe
   await expect.poll(() => hash(page)).toBe('#/achatsfactures/liste?tri=date&sens=desc&q=poi');
   await champ(page).fill('point q');
-  await page.locator('h1').first().click(); // sortie du champ
+  await page.locator('h1').first().click(); // sortie du champ (le titre ouvre le menu des vues)
   await expect.poll(() => hash(page), { timeout: 300 }).toContain('q=point+q');
+  await page.keyboard.press('Escape'); // le menu des vues se referme : menu du module affiché, il est au-dessus de la case « Date » cliquée plus bas
+  await expect(page.locator('#menu-vues')).toHaveCount(0);
   await champ(page).fill('point');
   await champ(page).press('Enter'); // Entrée : écriture immédiate
   expect(await hash(page)).toBe('#/achatsfactures/liste?tri=date&sens=desc&q=point');
   await champ(page).fill('point');
   await lignes(page).first().locator('td[data-role="date"]').click(); // clic juste après la frappe : l'écriture en attente part AVANT l'ouverture
-  await expect(page.locator('[data-action="accepter"]')).toBeVisible();
+  await expect(page.locator('[data-action="rejeter"]')).toBeVisible();
   await expect(actifPoste(page)).toHaveText('Point Q Maté…'); // la facture s'est ouverte dans le bon onglet (celui du fournisseur)
   await page.goBack();
   await expect(lignes(page).first()).toBeVisible();
@@ -283,7 +285,7 @@ test('23. recherche : « q » s’écrit après la dernière frappe, à la sorti
   await champ(page).fill('');
   await champ(page).pressSequentially('po', { delay: 30 });
   await page.locator('[data-role="barre-postes"] [role="tab"]').filter({ hasText: 'Point Q Maté…' }).click();
-  await expect(page.locator('[data-action="accepter"]')).toBeVisible();
+  await expect(page.locator('[data-action="rejeter"]')).toBeVisible();
   await expect(actifPoste(page)).toHaveText('Point Q Maté…');
 });
 

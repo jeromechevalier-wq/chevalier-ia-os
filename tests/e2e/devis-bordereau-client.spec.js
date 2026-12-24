@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import {
   test, expect, ecrireDocument, lireDocument, listerDocuments, estTelephone, ouvrirSectionReglages, choisirDansMenuUtilisateur, attendreCalme, PROJET, FIRESTORE, URL_APP,
-  connecterCompte,
+  connecterCompte, montrerEntree,
 } from './outils.js';
 
 const ALICE = 'alice@exemple.test';
@@ -57,10 +57,11 @@ const ligne = (page, libelle) => page.locator('.ligne-article', { hasText: libel
 test('B1 chez un client, « Devis » est au menu quand le module est actif avec Affaires, et n\'y est pas sans le module ; seul (sans Affaires), il est au menu tout seul (PR C1)', { tag: '@sans-telephone' }, async ({ page }, info) => {
   await ouvrir(page, 'avecdevis');
   await expect(page.locator('.coquille')).toBeVisible();
-  const elargir = page.getByRole('button', { name: 'Élargir le menu' });
+  const elargir = page.getByRole('button', { name: 'Afficher le menu' });
   if (await elargir.count()) await elargir.click();
   await expect(page.locator('.menu .menu-entree')).toHaveText(['Accueil', 'Personnes', 'Organisations', 'Affaires', 'Devis', 'Relances', 'Statistiques']); // Relances et Statistiques au menu habituel depuis le 30/11/2026 (portail devis débranché)
-  await page.locator('.menu').getByRole('link', { name: 'Devis', exact: true }).click();
+  await montrerEntree(page, 'devis/liste');
+  await page.locator('.menu-nav').getByRole('link', { name: 'Devis', exact: true }).click();
   await expect(page).toHaveURL(/#\/espace\/avecdevis\/devis\/liste$/);
   await page.locator('[data-action="ouvrir-bordereau"]').click();
   await expect(page).toHaveURL(/#\/espace\/avecdevis\/devis\/bordereau$/);
@@ -70,15 +71,15 @@ test('B1 chez un client, « Devis » est au menu quand le module est actif avec 
   // sans le module : pas d'entrée, et l'adresse directe est introuvable
   await ouvrir(page, 'sansdevis');
   await expect(page.locator('.coquille')).toBeVisible();
-  await expect(page.locator('.menu').getByRole('link', { name: 'Devis', exact: true })).toHaveCount(0);
+  await expect(page.locator('.menu-nav').getByRole('link', { name: 'Devis', exact: true, includeHidden: true })).toHaveCount(0);
   await page.evaluate(() => { location.hash = '#/espace/sansdevis/devis/bordereau'; });
   await expect(page.getByRole('heading', { name: 'Page introuvable' })).toBeVisible();
   // Devis sans Affaires (PR C1, inversé : c'était « refusé, aucun écran ») : accepté, un seul écran au menu
   await ouvrir(page, 'devissolo');
   await expect(page.locator('.coquille')).toBeVisible();
   await expect(page).toHaveURL(/#\/espace\/devissolo\/devis\/liste$/);
-  await expect(page.locator('.menu').getByRole('link', { name: 'Devis', exact: true })).toHaveCount(1);
-  await expect(page.locator('.menu').getByRole('link', { name: 'Personnes', exact: true })).toHaveCount(0);
+  await expect(page.locator('.menu-nav').getByRole('link', { name: 'Devis', exact: true, includeHidden: true })).toHaveCount(1);
+  await expect(page.locator('.menu-nav').getByRole('link', { name: 'Personnes', exact: true, includeHidden: true })).toHaveCount(0);
   await capturer(page, info, 'B1-client-devis-seul');
 });
 

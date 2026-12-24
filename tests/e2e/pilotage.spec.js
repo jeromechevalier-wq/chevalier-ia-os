@@ -2,7 +2,7 @@
 // Un test par critère (le nom commence par son numéro). Captures dans tests/e2e/captures/pilotage/ (une par état, nommée avec le projet : ordinateur ou telephone).
 import { fileURLToPath } from 'node:url';
 import { readFile } from 'node:fs/promises';
-import { test, expect, connecter, allerA, attendreCalme, ouvrirSectionReglages, ouvrirMenuTelephone } from './outils.js';
+import { test, expect, connecter, allerA, attendreCalme, ouvrirSectionReglages, ouvrirMenuTelephone, montrerEntree } from './outils.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/pilotage/', import.meta.url));
 async function capturer(page, info, nom) {
@@ -135,7 +135,7 @@ test('P6 téléphone : les cartes sont en une colonne et la page ne défile pas 
 // Depuis le menu Achats rangé par métiers (30/11/2026), le menu de Jérôme a « Tableau de bord » (Pilotage) et « Tableau de bord des achats » : on vise l'entrée par son adresse.
 async function allerAuPilotage(page) {
   await ouvrirMenuTelephone(page);
-  await page.locator('.menu .menu-entree[data-chemin="pilotage/pilotage"]').click();
+  await montrerEntree(page, 'pilotage/pilotage'); await page.locator('.menu .menu-entree[data-chemin="pilotage/pilotage"]').click();
 }
 
 test('P7 l\'Accueil ne télécharge pas ECharts ; l\'ouverture de l\'écran Pilotage le télécharge une seule fois', async ({ page }) => {
