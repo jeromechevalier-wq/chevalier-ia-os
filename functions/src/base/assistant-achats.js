@@ -57,7 +57,7 @@ import { etatFinalDe, MESSAGE_ETAT_FINAL_ILLISIBLE, MESSAGE_ETAT_FINAL_ILLISIBLE
 import { identiteDestinataire, IDENTITE_ILLISIBLE } from '../../partage/achats-identite.js';
 import { creerServiceAchatsBase, VOIES_ASSISTANT, MESSAGE_CONTACTS_PAS_INSTALLES, MOTIFS_REJET, REFUS_COMPLETER_SIREN } from './achats-base.js';
 import { lireIbansReconnus } from './ibans-reconnus.js';
-import { SQL_POINTS_ACQUITTES, VUE_POINTS_ACQUITTES, sansValidationActif } from './compter-facture.js';
+import { SQL_POINTS_ACQUITTES, VUE_POINTS_ACQUITTES, sansValidationActif, lireBonsDeja, VUE_BONS_DEJA } from './compter-facture.js';
 import { ErreurPorte } from './porte-requetes.js';
 import { LIMITE_HISTORIQUE, reunirMemesNumero, pourquoiPasEncore, passeLesControles } from '../../partage/achats-pastilles.js';
 import { etatAffiche, etiquetteCase, RAISON_ETAT_INCONNU } from '../../partage/achats-etat-ia.js';
@@ -779,6 +779,22 @@ export function creerAssistantAchats({
     }
   }
 
+  /** 179 : les bons déjà sur une autre facture. Vue absente : undefined (pas de contrôle) ; panne : null (contrôle non fait), sous un point de reprise. */
+  async function lireBonsAilleurs(cx, cat, factureId) {
+    if (!cat?.relations?.get?.(VUE_BONS_DEJA)) return undefined;
+    await cx.interroger('savepoint bons_deja');
+    try {
+      const lignes = await lireBonsDeja(cx, cat, factureId);
+      await cx.interroger('release savepoint bons_deja');
+      return lignes;
+    } catch (e) {
+      journal({ action: 'lecture_bons_deja', statut: 'erreur', code: typeof e?.code === 'string' ? e.code.slice(0, 20) : 'erreur' });
+      await cx.interroger('rollback to savepoint bons_deja');
+      await cx.interroger('release savepoint bons_deja');
+      return null;
+    }
+  }
+
   /** FOU1 : les autres factures de l'espace qui portent un des numéros d'une facture sans SIREN (2 lectures au plus, 500 lignes au plus). undefined : rien à chercher ; null : lecture coupée. */
   async function lireMemesNumero(lire, f) {
     const numeros = numerosSansSiren(f);
@@ -1155,7 +1171,7 @@ export function creerAssistantAchats({
 
   async function lireFacture({ email, factureId }) {
     const e = await controler(email, 'lire');
-    const { f, chantier, agence, agences, ctx, acquittes, config, test, depassements, etat, detail, corrections, natures, etatsIa, casesIa, rejets, historique, reclamer, ecarts, comptages } = await transaction(e, true, 'lire_facture', async (lire, cx, cat, cfg) => {
+    const { f, chantier, agence, agences, ctx, acquittes, bonsAilleurs, config, test, depassements, etat, detail, corrections, natures, etatsIa, casesIa, rejets, historique, reclamer, ecarts, comptages } = await transaction(e, true, 'lire_facture', async (lire, cx, cat, cfg) => {
       const facture = await lireUneFacture(lire, factureId);
       return {
         f: facture, config: cfg,
@@ -1165,6 +1181,7 @@ export function creerAssistantAchats({
         agences: facture.statut === 'a_valider' ? await lireToutesLesAgences(lire) : null,
         ctx: await lireContexteControles(lire, facture),
         acquittes: await lirePointsAcquittes(cx, cat, facture.id),
+        bonsAilleurs: await lireBonsAilleurs(cx, cat, facture.id),
         test: (await lireTests(lire, [facture.id])).has(facture.id),
         etat: (await lireEtatsCorrections(lire, [facture.id])).get(facture.id) ?? null,
         detail: await lireLignesDetail(lire, facture.id),
@@ -1183,7 +1200,7 @@ export function creerAssistantAchats({
       };
     });
     const agencesLues = agences ? (agences.tronque ? null : agences.agences) : agence ? [agence] : [];
-    const controles = controlerFacture(f, ctx.meme, ctx.lignes, await identiteAttendue(), { agences: agencesLues, agenceChoisie: agenceRetenue(f, agencesLues, ctx.meme), contenu: { ...ctx.contenu, test }, corrigee: (detail ?? []).some((l) => l.ajoutee_a_la_main || l.champs_corriges?.length > 0), ibansReconnus: ctx.ibansReconnus, ...(ctx.memesDoublon !== undefined ? { memesDoublon: ctx.memesDoublon } : {}), memesNumeroSansSiren: ctx.memesNumeroSansSiren, pointsAcquittes: acquittes });
+    const controles = controlerFacture(f, ctx.meme, ctx.lignes, await identiteAttendue(), { agences: agencesLues, agenceChoisie: agenceRetenue(f, agencesLues, ctx.meme), contenu: { ...ctx.contenu, test }, corrigee: (detail ?? []).some((l) => l.ajoutee_a_la_main || l.champs_corriges?.length > 0), ibansReconnus: ctx.ibansReconnus, ...(ctx.memesDoublon !== undefined ? { memesDoublon: ctx.memesDoublon } : {}), memesNumeroSansSiren: ctx.memesNumeroSansSiren, pointsAcquittes: acquittes, bonsAilleurs });
     const pdf = f.fichier_path ? await lienPdf(config, f.fichier_path) : { pdf: 'absent' };
     const cases = casesIa ? await casesRendues(casesIa) : null;
     return {
@@ -1420,10 +1437,11 @@ export function creerAssistantAchats({
       if (!lu.facture || lu.facture.statut !== 'a_valider') return null;
       const agences = await lireToutesLesAgences(lire);
       const acquittes = await lirePointsAcquittes(cx, cat, factureId);
+      const bonsAilleurs = await lireBonsAilleurs(cx, cat, factureId);
       const liste = agences.tronque ? null : agences.agences;
       const controles = controlerFacture(lu.facture, lu.ctx.meme, lu.ctx.lignes, lu.identite, {
         agences: liste, agenceChoisie: agenceRetenue(lu.facture, liste, lu.ctx.meme), contenu: { ...lu.ctx.contenu, test: lu.test === true }, ibansReconnus: lu.ctx.ibansReconnus,
-        ...(lu.ctx.memesDoublon !== undefined ? { memesDoublon: lu.ctx.memesDoublon } : {}), memesNumeroSansSiren: lu.ctx.memesNumeroSansSiren, pointsAcquittes: acquittes });
+        ...(lu.ctx.memesDoublon !== undefined ? { memesDoublon: lu.ctx.memesDoublon } : {}), memesNumeroSansSiren: lu.ctx.memesNumeroSansSiren, pointsAcquittes: acquittes, bonsAilleurs });
       return phraseControlesDAbord(lu.facture, controles);
     });
   }

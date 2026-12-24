@@ -181,7 +181,7 @@ describe('T57 : l’écriture à la main des BL, côté écran', () => {
     assert.deepEqual(demandes.find(([v]) => v === 'v_bl_ecritures_main')[1].filtres, [['bl_recu_id', 'in', ['b1']]]);
     for (const err of [Object.assign(new Error('absente'), { statut: 404, code: 'PGRST205' }), new Error('panne')]) {
       const sans = await donnees({ v_bl_ecritures_main: err }).lireBons('f');
-      assert.deepEqual([sans.absente, sans.rangees], [false, vues.v_bl_rapprochement]);
+      assert.deepEqual([sans.absente, sans.rangees], [false, [{ bon_numero: '1', bl_recu_id: 'b1', type_bl: null /* 179 : type non lu */ }, { bon_numero: '2', bl_recu_id: null }]]);
     }
   });
 });

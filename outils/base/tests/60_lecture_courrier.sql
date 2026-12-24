@@ -241,7 +241,7 @@ create or replace function pg_temp.droits_lecture_attendus() returns text langua
     union all select 'colonne:lignes_facture_lues.' || c || ':INSERT' from unnest(array['facture_id', 'scan_id', 'position', 'reference_fournisseur', 'designation', 'quantite', 'unite',
       'prix_unitaire_ht', 'remise_pct', 'montant_ht', 'taux_tva']) c
     -- 139 : la lecture d'un BL scanné et ses essais, colonne par colonne
-    union all select 'colonne:achats_bl_lectures.' || c || ':INSERT' from unnest(array['bl_recu_id', 'origine', 'geste', 'numero', 'fournisseur', 'siren', 'date_bon', 'etat', 'raison', 'essai', 'modele', 'lecture_ref']) c
+    union all select 'colonne:achats_bl_lectures.' || c || ':INSERT' from unnest(array['bl_recu_id', 'origine', 'geste', 'numero', 'fournisseur', 'siren', 'date_bon', 'etat', 'raison', 'essai', 'modele', 'lecture_ref', 'type_bon' /* 179 */]) c
     union all select 'colonne:achats_bl_ecritures_main.' || c || ':INSERT' from unnest(array['bl_recu_id', 'rang', 'texte', 'sur', 'ligne_reference', 'ligne_designation', 'lecture_ref']) c   -- 180
     union all select 'colonne:achats_bl_lectures_commencees.' || c || ':INSERT' from unnest(array['bl_recu_id', 'essai', 'geste']) c
     union all select 'fonction:' || f from unnest(array[
@@ -271,6 +271,8 @@ create or replace function pg_temp.droits_lecture_attendus() returns text langua
       'factures_noter_reperes(uuid,jsonb,boolean)', 'liste_factures_natures_reperes()',
       -- 139 : la clé du numéro (colonne calculée) et les listes fermées de la lecture des BL (contraintes)
       'cle_bl(text)', 'liste_bl_lectures_origines()', 'liste_bl_lectures_gestes()', 'liste_bl_lectures_etats()', 'liste_bl_lectures_raisons()', 'liste_bl_essais_gestes()',
+      -- 179 : le type du scan (contrainte)
+      'liste_bl_types()',
       -- 138 (A1a) : les listes fermées du statut des contrôles (lues par la garde de la file).
       'liste_controles_demandes()', 'liste_controles_etats()', 'liste_controles_portees()', 'liste_controles_raisons()', 'liste_controles_sources()',
       -- 140 : remplacer les lignes d'une facture relue par le code (voie robot:lecture seule : la fonction refuse toute autre voie) et le repère de la migration.

@@ -63,7 +63,7 @@ function phraseAffectation(e) {
   return `Modifiée${fin}`;
 }
 /** Les mots des points des contrôles : le titre de chaque contrôle (mêmes mots que « Nos contrôles », un test les compare) et son état d'origine. */
-export const TITRES_CONTROLES = Object.freeze({ totaux: 'Total de la facture', siret: 'SIRET du fournisseur', destinataire: 'Destinataire', numero_date: 'Numéro et date', doublon: 'Doublon', doublon_contenu: 'Doublon probable (même contenu)', iban: 'IBAN', lignes: 'Lignes de la facture', document: 'Document' });
+export const TITRES_CONTROLES = Object.freeze({ totaux: 'Total de la facture', siret: 'SIRET du fournisseur', destinataire: 'Destinataire', numero_date: 'Numéro et date', doublon: 'Doublon', doublon_contenu: 'Doublon probable (même contenu)', iban: 'IBAN', lignes: 'Lignes de la facture', document: 'Document', bons_deja_factures: 'Bons de livraison' });
 const ETATS_POINT = Object.freeze({ alerte: 'À vérifier', anomalie: 'Anomalie' });
 /** Le constat rangé garde les mots d'avant le 23/12/2026 (il sert à reconnaître un point acquitté) ; à l'écran, plus de « ≠ » ni d'« écart » : la même chose en toutes lettres. */
 export const constatLisible = (t) => t

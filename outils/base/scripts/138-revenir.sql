@@ -10,7 +10,8 @@ declare t text; f record;
 begin
   foreach t in array array['factures_identite', 'factures_scans', 'factures_decisions', 'factures_corrections', 'lignes_facture_lues', 'lignes_facture_corrigees', 'ibans_reconnus',
                            'factures_a_la_main', 'factures_meme_confirmes', 'fournisseurs', 'etablissements_fournisseur',
-                           'factures_points_acquittes' /* 142 : son déclencheur vers la file (sans lui, un acquittement échouerait une fois les droits de la file retirés) */] loop
+                           'factures_points_acquittes' /* 142 : son déclencheur vers la file (sans lui, un acquittement échouerait une fois les droits de la file retirés) */,
+                           'achats_bl_liens' /* 179 : même raison pour un lien entre une facture et un bon de livraison */] loop
     if to_regclass('public.' || t) is not null then
       execute format('drop trigger if exists zy_controles_ajout on public.%I', t);
       execute format('drop trigger if exists zy_controles_modification on public.%I', t);
