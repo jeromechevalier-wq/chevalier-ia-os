@@ -104,7 +104,17 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
   let categories = null; // endroit → rangée de v_categories_facture
   const etoilesCat = creerEtoilesLiens({ regler: (id, mode, modeVu) => donnees().categories.reglerModeCategorie(id, mode, modeVu), redessiner: () => redessiner(), lecture: () => lecture(),
     surChangement: () => (factureLue === null ? null : charger({ id: factureLue }, { silencieux: true })) });
-  const mettreCategories = (rangees, options) => { categories = categoriesParEndroit(rangees); etoilesCat.mettre(liensDesCategories(rangees), options); };
+  // 197 : la base porte-t-elle l'automatique des catégories (le menu de l'étoile le dit) ? Demandé une fois par session, « non » compris, et seulement quand une étoile se dessine (pas au chargement de la page).
+  let automatique = null;
+  let automatiqueDemandee = false;
+  let rangeesCat = null;
+  const mettreCategories = (rangees, options) => { rangeesCat = rangees; categories = categoriesParEndroit(rangees); etoilesCat.mettre(liensDesCategories(rangees, { automatique }), options); };
+  const demanderAutomatique = () => {
+    const source = donnees()?.categories;
+    if (automatiqueDemandee || !source?.lireAutomatique) return;
+    automatiqueDemandee = true;
+    void source.lireAutomatique().then((oui) => { automatique = oui === true; if (automatique) { etoilesCat.mettre(liensDesCategories(rangeesCat, { automatique })); redessiner(); } });
+  };
   const lireCategories = async (id) => (await donnees()?.categories?.lireCategoriesFacture(id)) ?? null;
   /** La catégorie suggérée à cet endroit (son code), ou null. */
   const suggestionQuoi = (cle) => { const r = categories?.get(cle); return r?.etat === 'propose' && !etoilesCat.eteinte(cle) ? r.categorie : null; };
@@ -601,19 +611,21 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
    * L'étoile de la case catégorie. 190 : sur une ligne, elle règle l'habitude de son article ; sur un bon ou toute la facture elle est grise, sans menu (un lien = un article) et le dit. Base sans 190 :
    * grise partout ; elle garde les cases et les étoiles alignées.
    */
-  const etoileDeCategorie = (cle, bloque) => { if (etoilesCat.present() && cle.startsWith('ligne:')) return etoilesCat.etoile(cle, { bloque }); const texte = etoilesCat.present() ? MOTS_HABITUDE.etoileAilleurs : MOTS_ETAPE.etoileCategorie; const e = etoileIA('sans_ia', { label: texte }); e.title = texte; return h('span', { class: 'etoile-lien', dataset: { role: 'etoile-categorie' } }, e); };
+  const etoileDeCategorie = (cle, bloque) => { if (etoilesCat.present() && cle.startsWith('ligne:')) { demanderAutomatique(); return etoilesCat.etoile(cle, { bloque }); } const texte = etoilesCat.present() ? MOTS_HABITUDE.etoileAilleurs : MOTS_ETAPE.etoileCategorie; const e = etoileIA('sans_ia', { label: texte }); e.title = texte; return h('span', { class: 'etoile-lien', dataset: { role: 'etoile-categorie' } }, e); };
   const PHRASES_GRISE = { choisir: MOTS_ETAPE.griseChoisir, valider: MOTS_ETAPE.griseValider, sans: MOTS_ETAPE.sansCategorie };
   const PHRASES_GRISE_COURTES = { choisir: MOTS_ETAPE.griseChoisirCourt, valider: MOTS_ETAPE.griseValiderCourt, sans: MOTS_ETAPE.griseSansCourt };
   /**
    * Une case catégorie (toute la facture, un bon ou une ligne) : « À choisir », choisie ici, ou reprise d'au-dessus. `grise` (griseCategorie) : elle ne s'ouvre pas ; la phrase est portée par la ZONE
    * (un bouton désactivé ne montre pas toujours sa bulle) et lue par un lecteur d'écran. Une case grisée qui a déjà une valeur l'affiche.
    */
-  function caseQuoi(d, { cle, niveau, numeroBon = null, ligne = null, etatCase, valeurDessus = null, comme = '', bloque, grise = null }) {
+  function caseQuoi(d, { cle, niveau, numeroBon = null, ligne = null, etatCase, valeurDessus = null, comme = '', bloque, grise = null, auteur = null }) {
     const maCle = cleQuoi(cle);
     const suggestion = grise ? null : suggestionQuoi(cle); // 190 : en pointillés, avec sa coche ; rien n'est enregistré
     const fige = Boolean(grise) || Boolean(bloque) || lecture();
     const lieu = { niveau, numeroBon, ...(ligne ? { ligneId: ligne.l.id, lignePosition: ligne.l.position ?? ligne.rang } : {}) };
-    const boite = caseChoix({ ...(suggestion ? { etat: 'propose' } : { style: grise && !etatCase.categorie ? 'grisee' : etatCase.style }), texte: motCategorie(suggestion ?? etatCase.categorie) ?? MOTS_OU.a_choisir, role: 'case-quoi', cle: maCle, desactive: fige || enCours !== null, enCours: enCours === maCle,
+    // 197 : posée par le robot (cree_par) : ✨, bord plein.
+    const posee = !suggestion && !grise && etatCase.style === 'ici' && auteur === AUTEUR_AUTO;
+    const boite = caseChoix({ ...(suggestion ? { etat: 'propose' } : posee ? { etat: 'auto' } : { style: grise && !etatCase.categorie ? 'grisee' : etatCase.style }), texte: motCategorie(suggestion ?? etatCase.categorie) ?? MOTS_OU.a_choisir, role: 'case-quoi', cle: maCle, desactive: fige || enCours !== null, enCours: enCours === maCle,
       surOuvrir: (zone) => ouvrirMenuQuoi(zone, d, { niveau, numeroBon, ligne, etatCase, valeurDessus, comme, suggestion }),
       coche: suggestion && !fige ? { valeur: motCategorie(suggestion), enCours: enCours === maCle, onclick: () => poserQuoi(d, { ...lieu, reponse: 'categorie', categorie: suggestion }) } : null,
       etoile: etoiles.present() ? etoileDeCategorie(cle, Boolean(bloque) || enCours !== null) : null });
@@ -760,7 +772,7 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
       etatOu.aRevoir ? [' ', valeurManquante(MOTS_ETAPE.partageARevoir, MOTS_ETAPE.caseChantier)] : null),
     propreOu ? h('small', { class: 'aide etape-propre', dataset: { role: 'chantier-propre' } }, MOTS_ETAPE.chantierPropre) : null];
     const montreQuoi = () => (etatQuoi.sans ? sansCategorie() : [h('span', { class: `etape-ou-ligne${surlignee('quoi')}` },
-      caseQuoi(d, { cle, niveau: 'ligne', ligne: x, etatCase: etatQuoi, valeurDessus: dessusQuoi, comme, bloque, grise: griseQuoi })), sousHabitude(),
+      caseQuoi(d, { cle, niveau: 'ligne', ligne: x, etatCase: etatQuoi, valeurDessus: dessusQuoi, comme, bloque, grise: griseQuoi, auteur: auteurDe(poseQuoi) })), sousHabitude(),
     propreQuoi ? h('small', { class: 'aide etape-propre', dataset: { role: 'categorie-propre' } }, MOTS_ETAPE.categoriePropre, ' · ', sousLaCategorie(poseQuoi, etatQuoi)) : null, sousEtoile(cle, habitude ?? etatQuoi.categorie, true)]);
     const garde = (valeur) => h('span', { class: 'etape-gris etape-garde', dataset: { role: 'garde' } }, valeur, ` (${comme})`);
     let contenu;
@@ -829,7 +841,7 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
       const grise = griseCategorie(reponse, { aValider: propose });
       const habitude = grise ? null : suggestionQuoi(o.cle);
       if (habitude) noterQuoi({ niveau: o.niveau, numero: o.numeroBon ?? null, categorie: habitude });
-      return { mots: motsGrise(grise), laCase: caseQuoi(d, { ...o, bloque, grise }), dessous: habitude ? sousCase('propose') : sousLaCategorie(pose, o.etatCase) };
+      return { mots: motsGrise(grise), laCase: caseQuoi(d, { ...o, bloque, grise, auteur: auteurDe(pose) }), dessous: habitude ? sousCase('propose') : sousLaCategorie(pose, o.etatCase) };
     };
     // 190 : les catégories suggérées visibles, dans l'ordre de l'écran ; le bouton du bas les valide après les chantiers.
     const aValiderQuoi = [];
