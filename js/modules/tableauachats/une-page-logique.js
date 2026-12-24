@@ -173,10 +173,11 @@ const centimes = (v) => { const n = nombre(v); return n === null ? null : Math.r
  *  - chantier : part des factures MESURABLES (qui ont un montant à ranger) entièrement rangées sur un chantier (ou un autre endroit : stock, aucun chantier) ;
  *    `avancement` : rangées de v_factures_avancement, ou null (vue absente ou en panne : `etat` = 'indisponible').
  *  - bons : part des factures QUI CITENT un bon de livraison dont tous les bons cités sont reliés ; `bons` : rangées de v_bl_facture, ou null ('indisponible').
- *  - compte : pas de compte sur une facture d'achat aujourd'hui : toujours 'bientot' (jamais un pourcentage).
+ *  - compte : part des factures dont TOUT le compte est choisi par une personne (une proposition ne compte pas, comme le rond « Comptes » d'une facture) ; `comptes` : rangées de
+ *    v_comptes_montants, null ('indisponible'), ou `false` / absent ('eteint' : l'espace n'a pas les comptes, la ligne ne se montre pas).
  * Chaque taux : { etat: 'ok' | 'vide' (aucune facture mesurable) | 'indisponible', pct, mesurees, restantes: { nb, montant } }.
  */
-export function calculerRangement(factures, mois, { avancement = null, bons = null } = {}) {
+export function calculerRangement(factures, mois, { avancement = null, bons = null, comptes = false } = {}) {
   const duMois = facturesComptees(factures).filter((f) => f.mois === mois);
   const ids = new Set(duMois.map((f) => String(f.facture_id)));
   const montantDe = new Map(duMois.map((f) => [String(f.facture_id), nombre(f.montant_ht) ?? 0]));
@@ -207,7 +208,21 @@ export function calculerRangement(factures, mois, { avancement = null, bons = nu
     }
     bl = taux(mesurees, { nb, montant, bons: manquants });
   }
-  return { mois, nbFactures: duMois.length, chantier, bons: bl, compte: { etat: 'bientot' } };
+  let compte = { etat: comptes === null ? 'indisponible' : 'eteint', pct: null, mesurees: 0, restantes: { nb: 0, montant: 0 } };
+  if (Array.isArray(comptes)) {
+    const parFacture = new Map();
+    for (const c of comptes) {
+      const id = String(c.facture_id);
+      // Le reste non réparti à 0 € d'une facture à lignes n'attend aucun compte.
+      if (!ids.has(id) || (!c.ligne_id && centimes(c.montant_ht) === 0)) continue;
+      const x = parFacture.get(id) ?? { reste: 0, aFaire: false };
+      if (c.etat_compte !== 'valide') { x.aFaire = true; x.reste += Math.abs(centimes(c.montant_ht) ?? 0); }
+      parFacture.set(id, x);
+    }
+    const restantes = [...parFacture.values()].filter((x) => x.aFaire);
+    compte = taux(parFacture.size, { nb: restantes.length, montant: restantes.reduce((t, x) => t + x.reste, 0) / 100 });
+  }
+  return { mois, nbFactures: duMois.length, chantier, bons: bl, compte };
 }
 
 /**

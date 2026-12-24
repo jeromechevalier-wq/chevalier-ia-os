@@ -3,7 +3,7 @@
 // déjà filtré), avec un chemin pour remonter. LECTURE SEULE. Graphiques : ECharts (achatscommun/graphique.js), des barres partout ; aucun rouge.
 // Adresses : tableauachats/tableau (la page) et tableauachats/tableau/detail/<case> (le détail d'une case).
 // Un chiffre qui ne se calcule pas aujourd'hui est dit « bientôt » ou « – » avec sa raison : jamais inventé (le taux des comptes, par exemple).
-import { h, icone, remplir, vider, iconeInfo } from '../../os/ui.js';
+import { h, icone, remplir, vider, iconeInfo, valeurManquante } from '../../os/ui.js';
 import { lien, adresseAvecRequete } from '../../os/router.js';
 import { verifierAcces } from '../../os/acces-base.js';
 import { enteteListe } from '../crm/barre-liste.js';
@@ -88,8 +88,8 @@ export function rendreTableauDeBord(conteneur, { caseId = null, lire = lireTable
   }
   const surSouris = (e) => {
     const cible = e.target instanceof Element ? e.target.closest('[data-bulle]') : null;
-    // Sur un graphique qui a sa propre bulle (les mois), celle de la case se tait.
-    if (!cible || (e.target instanceof Element && e.target.closest('[data-bulle-propre]'))) { bulle.hidden = true; return; }
+    // Sur un graphique qui a sa propre bulle (les mois) ou sur un ⓘ, celle de la case se tait.
+    if (!cible || (e.target instanceof Element && e.target.closest('[data-bulle-propre], .bouton-info'))) { bulle.hidden = true; return; }
     montrerBulle(cible, e.clientX, e.clientY);
   };
   const surFocus = (e) => {
@@ -143,7 +143,7 @@ export function rendreTableauDeBord(conteneur, { caseId = null, lire = lireTable
       jour, achats,
       aControler: calculerAControler(donnees.factures),
       budgets: calculerBudgets(donnees.chantiers, donnees.sansChantier ?? null),
-      rangees: calculerRangement(donnees.factures, achats.mois, { avancement: donnees.avancement, bons: donnees.bons }),
+      rangees: calculerRangement(donnees.factures, achats.mois, { avancement: donnees.avancement, bons: donnees.bons, comptes: donnees.comptes }),
       hausses: calculerHausses({ couts: donnees.couts, parMois: donnees.coutsMois, aDecider: donnees.aDecider, negociations: donnees.negociations, noms: donnees.noms, vraisNoms: donnees.vraisNoms, anneeDepart: donnees.anneeDepart, anneeCourante: donnees.anneeCourante }),
     };
   }
@@ -278,32 +278,35 @@ export function rendreTableauDeBord(conteneur, { caseId = null, lire = lireTable
   const HAUTEUR_TAUX = 16;
   function bulleRangees(r) {
     const mois = nomMois(r.mois);
-    const c = r.chantier, b = r.bons;
+    const c = r.chantier, b = r.bons, k = r.compte;
     return [
-      `Les factures de ${mois} : part rangée sur un chantier, part reliée à ses bons de livraison`,
+      `Les factures de ${mois} : part rangée sur un chantier, part reliée à ses bons de livraison${k.etat === 'eteint' ? '' : ', part avec son compte'}`,
       c.etat === 'indisponible' ? `Chantier : ${RAISON_RANGEMENT}` : c.etat === 'vide' ? `Chantier : aucune facture à ranger en ${mois}`
         : c.restantes.nb === 0 ? 'Chantier : toutes les factures sont rangées' : `${entier(c.restantes.nb)} ${s(c.restantes.nb, 'facture à ranger', 'factures à ranger')} sur un chantier : ${euros(c.restantes.montant)}`,
       b.etat === 'indisponible' ? `Bon de livraison : ${RAISON_RANGEMENT}` : b.etat === 'vide' ? `Bon de livraison : aucune facture de ${mois} ne cite un bon`
         : b.restantes.nb === 0 ? 'Bon de livraison : tous les bons cités sont reliés' : `${entier(b.restantes.bons)} ${s(b.restantes.bons, 'bon à relier', 'bons à relier')} (${entier(b.restantes.nb)} ${s(b.restantes.nb, 'facture', 'factures')}) : ${euros(b.restantes.montant)}`,
-      'Compte : bientôt, il arrive avec les comptes',
-    ];
+      k.etat === 'eteint' ? null : k.etat === 'indisponible' ? `Compte : ${RAISON_RANGEMENT}` : k.etat === 'vide' ? `Compte : aucune facture à ranger en ${mois}`
+        : k.restantes.nb === 0 ? 'Compte : toutes les factures ont leur compte' : `${entier(k.restantes.nb)} ${s(k.restantes.nb, 'facture', 'factures')} sans compte choisi : ${euros(k.restantes.montant)}`,
+    ].filter(Boolean);
   }
   /** Un taux, comme le dessin : le nom et le pourcentage en gros sur une ligne, la barre dessous ; sans pourcentage : « – » et la raison écrite sous la barre. */
-  function blocTaux(nom, t, raison, titre) {
+  function blocTaux(nom, t, raison, titre, manque = null) {
     const ok = t.etat === 'ok';
     const morceaux = ok ? [{ valeur: t.pct, sorte: 'plein' }, { valeur: 100 - t.pct, sorte: 'gris' }] : [{ valeur: 100, sorte: 'vide' }];
     return h('div', { class: `tdb-taux${ok ? '' : ' tdb-taux-absent'}`, dataset: { role: 'tdb-taux' } },
-      h('div', { class: 'tdb-taux-tete' }, h('span', {}, nom), h('b', {}, ok ? ins(`${t.pct} %`) : t.etat === 'bientot' ? 'bientôt' : '–')),
+      h('div', { class: 'tdb-taux-tete' }, h('span', {}, nom), h('b', {}, ok ? ins(`${t.pct} %`) : manque ? valeurManquante(manque, nom) : '–')),
       dessiner(optionBarres({ lignes: [{ nom, morceaux, texte: '' }], couleurs: palette(couleursPage()), noms: false, max: 100, largeurTexte: 0, epaisseur: HAUTEUR_TAUX - 2 }), HAUTEUR_TAUX, titre),
       !ok && raison ? h('small', { class: 'tdb-taux-raison', dataset: { role: 'tdb-taux-raison' } }, raison) : null);
   }
   const raisonChantier = (t, mois) => (t.etat === 'indisponible' ? RAISON_RANGEMENT : t.etat === 'vide' ? `aucune facture à ranger en ${mois}` : null);
   const raisonBons = (t, mois) => (t.etat === 'indisponible' ? RAISON_RANGEMENT : t.etat === 'vide' ? `aucune facture de ${mois} ne cite un bon` : null);
-  /** Les trois taux, alignés de la même façon : chantier, bon de livraison, et « Compte » (pas calculable aujourd'hui : « bientôt », jamais un chiffre). */
+  const RAISON_COMPTE = 'Pas disponible pour l’instant : les comptes des factures n’ont pas pu être lus. Actualise la page.';
+  /** Les trois taux, alignés de la même façon : chantier, bon de livraison, et « Compte » (absent si l'espace n'a pas les comptes ; lecture en panne : « – » et ⓘ). */
   const blocsTaux = (r, noms) => h('div', { class: 'tdb-taux-liste' },
     blocTaux(noms[0], r.chantier, raisonChantier(r.chantier, nomMois(r.mois)), 'Part des factures rangées sur un chantier'),
     blocTaux(noms[1], r.bons, raisonBons(r.bons, nomMois(r.mois)), 'Part des factures reliées à leurs bons de livraison'),
-    h('div', { dataset: { role: 'tdb-compte-bientot' } }, blocTaux('Compte', { etat: 'bientot' }, 'il arrive avec les comptes', 'Compte : bientôt')));
+    r.compte.etat === 'eteint' ? null : blocTaux('Compte', r.compte, r.compte.etat === 'vide' ? `aucune facture à ranger en ${nomMois(r.mois)}` : null, 'Part des factures qui ont leur compte',
+      r.compte.etat === 'indisponible' ? RAISON_COMPTE : null));
   function caseRangees(c) {
     const r = c.rangees;
     return caseDe('rangees', {
@@ -399,10 +402,11 @@ export function rendreTableauDeBord(conteneur, { caseId = null, lire = lireTable
   function detailRangees(c) {
     const r = c.rangees;
     const periode = { du: r.mois, au: finDeMois(r.mois) };
-    const ch = r.chantier, b = r.bons;
+    const ch = r.chantier, b = r.bons, k = r.compte;
     const lignes = [
       ch.etat === 'ok' && ch.restantes.nb > 0 ? { nom: 'À ranger sur un chantier', morceaux: [{ valeur: ch.restantes.montant, sorte: 'plein' }], texte: `${entier(ch.restantes.nb)} ${s(ch.restantes.nb, 'facture', 'factures')} · ${euros(ch.restantes.montant)}`, adresse: adresseFactures({ chantiersFaits: 'a_faire', ...periode }) } : null,
       b.etat === 'ok' && b.restantes.nb > 0 ? { nom: 'Bon de livraison à relier', morceaux: [{ valeur: b.restantes.montant, sorte: 'plein' }], texte: `${entier(b.restantes.bons)} ${s(b.restantes.bons, 'bon', 'bons')} · ${euros(b.restantes.montant)}`, adresse: adresseFactures(periode), titreLien: `Ouvrir les factures de ${nomMois(r.mois)}` } : null,
+      k.etat === 'ok' && k.restantes.nb > 0 ? { nom: 'Compte à choisir', morceaux: [{ valeur: k.restantes.montant, sorte: 'plein' }], texte: `${entier(k.restantes.nb)} ${s(k.restantes.nb, 'facture', 'factures')} · ${euros(k.restantes.montant)}`, adresse: adresseFactures(periode), titreLien: `Ouvrir les factures de ${nomMois(r.mois)}` } : null,
     ].filter(Boolean).sort((x, y) => y.morceaux[0].valeur - x.morceaux[0].valeur);
     return [
       phrase(`Les factures de ${nomMois(r.mois)} (${entier(r.nbFactures)}).`),
