@@ -199,6 +199,7 @@ select pg_temp.egal(concat_ws(' / ', pg_temp.co('F1'), pg_temp.co('F1', 1), pg_t
 -- ------------------------------------------------------------------ CF2-B3 : se corriger une deuxième fois
 select pg_temp.choisir('F1', null, '613510');
 select pg_temp.egal(pg_temp.regle() || ' ' || pg_temp.en_vigueur() || '/' || pg_temp.archives(), '613510 manuel 0 0 0 1/2', 'CF2-B3 : de nouveau remplacé');
+select pg_temp.egal((select count(*)::int from public.carnet_comptes c where c.fournisseur_id = pg_temp.id('FA') and c.cle <> 'f:'), 0, 'CF2-B3 : aucun lien d''article chez ce fournisseur');
 
 -- ------------------------------------------------------------------ CF2-B4 : validé sur une 2e facture : plus de remplacement
 select pg_temp.neuf('F3');
@@ -254,6 +255,27 @@ select pg_temp.egal(pg_temp.co('F14'), 'valide 606400', 'CF2-B9 : la facture du 
 select pg_temp.regler('manuel');
 select pg_temp.choisir('F13', null, '613510');
 select pg_temp.egal(pg_temp.regle() || ' ' || pg_temp.depuis(), '606400 manuel 0 0 1 0/1', 'CF2-B9 : même repassée en manuel');
+-- Seul un AUTRE fournisseur a reçu ce compte par le robot : chez A, la correction remplace.
+select pg_temp.neuf('F18');
+select public.supprimer_lien_compte(pg_temp.regle_id('B')) where pg_temp.regle_id('B') is not null;
+select pg_temp.fa('B1', 'B', array['Conseil'], array['C-1']);
+select pg_temp.choisir('B1', null, '606400');
+select pg_temp.regler('auto', 'B');
+select pg_temp.fa('B2', 'B', array['Conseil'], array['C-1']);
+select pg_temp.egal(pg_temp.passe() || ' ' || pg_temp.co('B2'), '1/1/0 valide 606400', 'CF2-B9 : le robot pose 606400 chez l''autre fournisseur');
+select pg_temp.noter_repere();
+select pg_temp.choisir('F18', null, '613500');
+select pg_temp.egal(pg_temp.regle() || ' ' || pg_temp.depuis(), '613500 manuel 0 0 0 1/1', 'CF2-B9 : un autre fournisseur ne bloque pas');
+select public.supprimer_lien_compte(pg_temp.regle_id('B'));
+-- Ce que le robot a posé AVANT la naissance du lien (lien supprimé, puis né de nouveau sur le même compte) ne bloque pas.
+select pg_temp.neuf('F19');
+select pg_temp.regler('auto');
+select pg_temp.fa('F20', 'A', array['Conseil'], array['C-1']);
+select pg_temp.egal(pg_temp.passe() || ' ' || pg_temp.co('F20'), '1/1/0 valide 606400', 'CF2-B9 : le robot pose sous l''ancien lien');
+select pg_temp.neuf('F21');
+select pg_temp.noter_repere();
+select pg_temp.choisir('F21', null, '613500');
+select pg_temp.egal(pg_temp.regle() || ' ' || pg_temp.depuis(), '613500 manuel 0 0 0 1/1', 'CF2-B9 : le lien né ensuite est remplacé');
 
 -- ------------------------------------------------------------------ CF2-B10 : étoile grise : rien
 select pg_temp.neuf('F15');
@@ -313,7 +335,7 @@ select pg_temp.egal(pg_temp.regle() || ' ' || pg_temp.depuis(), '606400 manuel 0
 select pg_temp.fa('Z1', null, array['Conseil'], array['C-1']);
 create temp table inconnu as select (select count(*) from public.carnet_comptes) as n;
 grant select on inconnu to public;
-do $$ begin perform pg_temp.choisir('Z1', null, '601000'); exception when others then null; end $$;   -- sans agence, la porte peut refuser : dans les deux cas rien n'est retenu
+select pg_temp.egal(pg_temp.choisir('Z1', null, '601000'), 'ecrit', 'CF2-B14 : sans fournisseur reconnu, le compte se choisit quand même');
 select pg_temp.egal((select i.n = (select count(*) from public.carnet_comptes) from inconnu i), true, 'CF2-B14 : rien de retenu');
 reset role;
 select pg_temp.egal(bool_or(has_function_privilege(r, 'public.carnet_noter_facture(uuid, uuid, text, uuid, text)', 'execute')), false, 'CF2-B14 : les robots : rien')
