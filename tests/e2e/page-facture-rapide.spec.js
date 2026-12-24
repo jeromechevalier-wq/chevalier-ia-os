@@ -35,6 +35,8 @@ async function demarrer(page, { pageFacture, route = 'achatsfactures/examiner/a1
   await poserFauxReseau(page, { toutesAValider: true, affectation: true, ...(pageFacture === undefined ? {} : { pageFacture }), ...options });
   if (options.comptage) await poserComptage(page);
   await page.addInitScript(() => {
+    // Base avec 198 installée : la vue des « même facture » existe (vide), l'action la rend comme les autres lectures.
+    if (window.__faux) window.__faux.memeConfirmees ??= [];
     window.__mode = null;
     window.__enVol = 0;
     window.__maxEnVol = 0;
