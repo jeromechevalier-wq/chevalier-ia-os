@@ -185,6 +185,7 @@ create temp table t99_regles (quoi text primary key, texte text);
 insert into t99_regles values ('avant', pg_temp.texte_regles());
 -- Rejeu : mêmes règles, mot pour mot.
 \ir ../migrations/099_tresorerie_sauvegarde.sql
+\ir ../migrations/201_tresorerie_assistant.sql   -- APRÈS un rejeu de 084, 085 ou 099 : rejouer 201 (elle ajoute la lecture de l'assistant aux mêmes règles)
 select pg_temp.egal(pg_temp.texte_regles(), (select texte from t99_regles where quoi = 'avant'), 'T1.B4 : rejouée, la migration ne change rien aux règles');
 set role porte;
 select pg_temp.copie('espace-a');
@@ -213,6 +214,7 @@ select pg_temp.devant('espace-a', 'alice@exemple.test');
 select pg_temp.egal((select count(*)::int from public.tresorerie_repetitions), 1, 'T1.B4 : l''écran lit toujours (rien n''est effacé)');
 reset role;
 \ir ../migrations/099_tresorerie_sauvegarde.sql
+\ir ../migrations/201_tresorerie_assistant.sql   -- APRÈS un rejeu de 084, 085 ou 099 : rejouer 201 (elle ajoute la lecture de l'assistant aux mêmes règles)
 select pg_temp.egal(pg_temp.texte_regles(), (select texte from t99_regles where quoi = 'avant'), 'T1.B4 : rejouée après le retour arrière, la migration remet les mêmes règles');
 
 -- ------------------------------------------------------------------ T1.B5 : un rejeu de 084 (qui repose les règles sans le robot) puis de 099 : le test 85 passe dans les deux états
@@ -222,3 +224,4 @@ select pg_temp.egal(pg_temp.regles_099(), 2, 'T1.B5 : un rejeu de 084 retire le 
 select pg_temp.egal(pg_temp.regles_099(), 4, 'T1.B5 : 099 seule ne remet que ses deux règles : le compte n''est pas 6 (lignes et échéances fermées au robot), le serveur refuserait la sauvegarde (jamais incomplète en silence)');
 \ir ../migrations/085_tresorerie_copie.sql
 select pg_temp.egal(pg_temp.regles_099(), 6, 'T1.B5 : 085 rejouée ensuite : les six règles portent le robot');
+\ir ../migrations/201_tresorerie_assistant.sql   -- APRÈS un rejeu de 084, 085 ou 099 : rejouer 201 (elle ajoute la lecture de l'assistant aux mêmes règles)

@@ -48,9 +48,10 @@ export const MESSAGES_PAS_COMPTEE = Object.freeze({
   facture_rejetee: 'Cette facture est rejetée : elle ne compte pas.',
   agence_a_choisir: 'Choisis d’abord l’agence du fournisseur.',
   meme_facture_a_trancher: 'Réponds d’abord à la question « C’est la même facture ? » sur cette facture.', // 189
-  meme_facture_confirmee: 'Tu as dit que c’est la même facture qu’une autre : une seule des deux compte. Pour faire compter celle-ci, rejette d’abord l’autre. Si ce sont deux factures différentes : rejette la saisie, fais compter celle-ci (choisis son agence), puis ressaisis l’autre et réponds Non.', // 191
+  meme_facture_confirmee: 'Tu as dit que c’est la même facture qu’une autre : une seule des deux compte. Pour faire compter celle-ci, rejette d’abord l’autre. Si ce sont deux factures différentes : ouvre la facture reçue et clique « Ce sont deux factures différentes » (par l’assistant : defaire_meme_facture_achat).', // 191
   agence_autre_fournisseur: 'Cette agence est celle d’un autre fournisseur : choisis une agence de ce fournisseur.', // 191
-  saisie_en_double: 'Tu as déjà saisi cette facture (même fournisseur, même montant, même date) : elle est enregistrée mais ne compte pas. Si ce sont bien deux factures, choisis son agence ; sinon, rejette-la.', // 191
+  saisie_en_double: 'Tu as déjà saisi cette facture (même fournisseur, même montant, même date). Si ce sont bien deux factures, acquitte le point « Doublon » ; sinon, rejette-la.', // 191, mots d'A4
+  controles_a_passer: 'La saisie ne compte pas toute seule : quand le PDF sera lu, ouvre-la et choisis (ou confirme) son agence pour la faire compter.', // 196 : dit après un « Oui » (la base ne fait plus compter seule)
   agence_introuvable: 'Cette agence n’existe pas : choisis-en une autre, ou crée-la d’abord.',
   agence_inactive: 'Cette agence n’est plus active : choisis une autre agence.',
   iban_faux_ailleurs_non_acquitte: 'L’IBAN de cette facture a été déclaré faux pour un autre fournisseur : vérifie ce point dans l’étape « Contrôles », ou acquitte-le.',
@@ -80,14 +81,11 @@ export const SQL_BONS_DEJA = `select bon_numero, autre_facture_id, autre_facture
 export const lireBonsDeja = async (cx, cat, factureId) => (cat?.relations?.get?.(VUE_BONS_DEJA) ? (await cx.interroger(SQL_BONS_DEJA, [factureId]))?.rows ?? null : undefined);
 
 /**
- * 189 : une facture saisie à la main et encore SANS PDF (« à réclamer ») n'a rien à contrôler (décision 31) : elle compte avec son agence. LA condition est ici et nulle part ailleurs.
- * Elle demande le verrou de 189 (facture_meme_a_trancher, dans factures_compter) : une base qui ne l'a pas garde la règle d'avant, sinon la saisie et la vraie facture compteraient toutes deux.
+ * A4 (24/12/2026) : une saisie encore SANS PDF passe les mêmes contrôles que toute facture (lus par `contexte`, qui dit `ctx.sansPdf`). Elle demande le verrou de 189
+ * (facture_meme_a_trancher, dans factures_compter) : sur une base qui ne l'a pas, elle reste « pas encore lue », sinon la saisie et la vraie facture compteraient toutes deux.
  */
 export const FONCTION_VERROU_MEME = 'facture_meme_a_trancher';
-export const SQL_A_RECLAMER = 'select a_reclamer from public.v_factures_a_reclamer where facture_id = $1::uuid';
 export const SQL_MEME_A_TRANCHER = `select public.${FONCTION_VERROU_MEME}($1::uuid) as oui`;
-export const FONCTION_SAISIE_EN_DOUBLE = 'facture_saisie_en_double'; // 191
-export const SQL_SAISIE_EN_DOUBLE = `select public.${FONCTION_SAISIE_EN_DOUBLE}($1::uuid) as oui`;
 export const FONCTION_MEME_CONFIRMEE = 'facture_meme_confirmee'; // 191
 export const SQL_MEME_CONFIRMEE = `select public.${FONCTION_MEME_CONFIRMEE}($1::uuid) as oui`;
 const POINT_AIDE = 'comptage_aide';
@@ -108,19 +106,19 @@ async function aideDitOui(cx, sql, factureId) {
     throw e;
   }
 }
-/** 189 : la phrase « pourquoi elle ne compte pas encore » d'une facture à traiter que le verrou ou l'absence de PDF explique mieux que ses contrôles ; null sinon (ou base sans 189). */
-export async function pourquoiSansControles(cx, cat, factureId, { aReclamer = false } = {}) {
+/** 189 : la question « C'est la même facture ? » (ou sa réponse « Oui ») qui retient cette facture, AVANT ses contrôles : la raison, sinon null (ou base sans 189). */
+async function raisonMeme(cx, cat, factureId) {
   if (!cat?.fonctions?.has?.(FONCTION_VERROU_MEME)) return null;
-  if (await aideDitOui(cx, SQL_MEME_A_TRANCHER, factureId)) return MESSAGES_PAS_COMPTEE.meme_facture_a_trancher;
+  if (await aideDitOui(cx, SQL_MEME_A_TRANCHER, factureId)) return 'meme_facture_a_trancher';
   // 191 : une personne a déjà répondu « Oui » : l'autre facture garde la place, dit dès l'ouverture (et pas seulement au refus du comptage).
-  if (cat.fonctions.has(FONCTION_MEME_CONFIRMEE) && await aideDitOui(cx, SQL_MEME_CONFIRMEE, factureId)) return MESSAGES_PAS_COMPTEE.meme_facture_confirmee;
-  if (!aReclamer) return null;
-  // 191 : la même facture déjà saisie à la main (elle a peut-être déjà son agence : la choisir de nouveau dit « ce sont deux factures »).
-  if (cat.fonctions.has(FONCTION_SAISIE_EN_DOUBLE) && await aideDitOui(cx, SQL_SAISIE_EN_DOUBLE, factureId)) return MESSAGES_PAS_COMPTEE.saisie_en_double;
-  return MESSAGES_PAS_COMPTEE.agence_a_choisir;
+  if (cat.fonctions.has(FONCTION_MEME_CONFIRMEE) && await aideDitOui(cx, SQL_MEME_CONFIRMEE, factureId)) return 'meme_facture_confirmee';
+  return null;
 }
-const saisieSansPdf = async (cx, cat, factureId) => cat?.fonctions?.has?.(FONCTION_VERROU_MEME) === true && Boolean(cat.relations?.get?.('v_factures_a_reclamer'))
-  && (await cx.interroger(SQL_A_RECLAMER, [factureId]))?.rows?.[0]?.a_reclamer === true;
+/** La même, en phrase (assistant). */
+export async function pourquoiSansControles(cx, cat, factureId) {
+  const raison = await raisonMeme(cx, cat, factureId);
+  return raison ? MESSAGES_PAS_COMPTEE[raison] : null;
+}
 
 /** 145 est-elle installée (fonctions vues dans le catalogue du rôle, avant toute requête : une requête en échec ferait échouer les suivantes) ? */
 export const comptageInstalle = (cat) => cat?.fonctions?.has?.(FONCTION_COMPTER) === true && cat.fonctions.has(FONCTION_INTERRUPTEUR);
@@ -168,30 +166,33 @@ export async function essayerDeCompter(cx, cat, { factureId, agenceId, qui }, { 
   let lu = null;
   let acquittes = null;
   let bonsAilleurs;
-  let sansPdf = false;
   await cx.interroger('savepoint comptage_lectures');
   try {
     lu = await contexte(cx, cat, factureId, agenceId);
     acquittes = (await cx.interroger(SQL_POINTS_ACQUITTES, [factureId]))?.rows ?? null;
     bonsAilleurs = await lireBonsDeja(cx, cat, factureId);
-    sansPdf = await saisieSansPdf(cx, cat, factureId);
     await cx.interroger('release savepoint comptage_lectures');
   } catch {
     await cx.interroger('rollback to savepoint comptage_lectures');
     await cx.interroger('release savepoint comptage_lectures');
     return pasComptee('controle_non_fait');
   }
-  const f = lu?.facture ?? null;
+  // A4 : la saisie sans PDF (et le verrou de 189) : mêmes contrôles, sur ce qui a été tapé.
+  const sansPdf = lu?.ctx?.sansPdf === true && cat.fonctions.has(FONCTION_VERROU_MEME);
+  // Les couples « Non, ce sont deux factures » voyagent à côté de la fiche (ctx.refusMeme) : sans eux, « Doublon » resterait allumé sans rien à acquitter (saisie comme facture reçue).
+  const f = lu?.facture ? { ...lu.facture, ...(sansPdf ? { sans_pdf: true } : {}), ...(lu.ctx?.refusMeme ? { refus_meme: lu.ctx.refusMeme } : {}) } : null;
   if (!f) return pasComptee('facture_introuvable');
   // Déjà décidée : la base répond (déjà comptée : rien d'écrit ; rejetée : refus nommé).
   if (f.statut !== 'a_valider') return compter();
-  if (!sansPdf && (!lu.ctx || !Array.isArray(acquittes))) return pasComptee('controle_non_fait');
+  if (!lu.ctx || !Array.isArray(acquittes)) return pasComptee('controle_non_fait');
+  // A4 : sur une saisie sans PDF, la question passe avant les contrôles (jamais « 1 point à vérifier » tant qu'elle attend).
+  if (sansPdf) { const raison = await raisonMeme(cx, cat, factureId); if (raison) return pasComptee(raison); }
 
   // B1a : l'agence est un contrôle comme les autres ; ici, c'est celle que la personne vient de choisir (sa fiche seule est lue). Une agence inconnue garde son refus nommé.
   if (agenceId && lu.agence === null) return pasComptee('agence_introuvable');
   const agences = lu.agence ? [lu.agence] : agenceId ? null : [];
   let controles;
-  if (!sansPdf) try {
+  try {
     // Les MÊMES options que la fiche (lireFacture) ; `pointsAcquittes` : les acquittements en vigueur (142) : un point acquitté est passé (controles.js, appliquerAcquittements).
     controles = controlerFacture(f, lu.ctx.meme, lu.ctx.lignes, lu.identite === undefined ? IDENTITE_ILLISIBLE : lu.identite, {
       contenu: { ...lu.ctx.contenu, test: lu.test === true }, ibansReconnus: lu.ctx.ibansReconnus,
@@ -199,7 +200,7 @@ export async function essayerDeCompter(cx, cat, { factureId, agenceId, qui }, { 
       pointsAcquittes: acquittes, bonsAilleurs, agences, agenceChoisie: agenceId ?? null,
     });
   } catch { return pasComptee('controle_non_fait'); }
-  if (!sansPdf && !passeLesControles(controles, f)) {
+  if (!passeLesControles(controles, f)) {
     const pourquoi = pourquoiPasEncore(f, controles);
     if (pourquoi?.code === 'points') {
       let points = [];
@@ -213,6 +214,30 @@ export async function essayerDeCompter(cx, cat, { factureId, agenceId, qui }, { 
   let nom = null;
   try { nom = alerteNomFournisseur(f.fournisseur, lu.agence?.fournisseur?.nom); } catch { nom = null; }
   return rendu && typeof rendu === 'object' && rendu.comptee === true && nom ? { ...rendu, avertissements: [{ code: nom.code, message: nom.message }] } : rendu;
+}
+
+export const SQL_AGENCE_DE_LA_FICHE = 'select etablissement_id from public.factures where id = $1::uuid';
+const POINT_SAISIE = 'comptage_saisie';
+// Interblocage, annulation, délai dépassé, verrou indisponible : rendus tels quels (l'appelant recommence), jamais changés en raison.
+const ERREURS_A_REFAIRE = Object.freeze(['40001', '40P01', '57014', '55P03', '25P02']);
+/**
+ * A4 : après une saisie ou un « Non » où la base répond `controles_a_passer` (196), le MÊME comptage que l'écran, avec l'agence de la fiche, DANS la même transaction. Sous un point
+ * de reprise : un refus de la base (chantier terminé…) n'annule jamais la saisie ni le « Non », il est nommé. Rend `rendu` complété : compte, raison, message, points.
+ */
+export async function compterApresSaisie(cx, cat, rendu, { factureId, qui }, { contexte }) {
+  await cx.interroger(`savepoint ${POINT_SAISIE}`, []);
+  try {
+    const agenceId = (await cx.interroger(SQL_AGENCE_DE_LA_FICHE, [factureId]))?.rows?.[0]?.etablissement_id ?? null;
+    const r = reponseComptage(await essayerDeCompter(cx, cat, { factureId, agenceId, qui }, { contexte }));
+    await cx.interroger(`release savepoint ${POINT_SAISIE}`, []);
+    return { ...rendu, compte: r.comptee, raison: r.raison, message: r.message, points: r.points };
+  } catch (e) {
+    await cx.interroger(`rollback to savepoint ${POINT_SAISIE}`, []);
+    await cx.interroger(`release savepoint ${POINT_SAISIE}`, []);
+    if (ERREURS_A_REFAIRE.includes(e?.code)) throw e;
+    const raison = e?.code === '23505' ? 'doublon_meme_numero' : CODE_SIMPLE.test(e?.detail ?? '') ? e.detail : 'controle_non_fait';
+    return { ...rendu, compte: false, raison };
+  }
 }
 
 /**

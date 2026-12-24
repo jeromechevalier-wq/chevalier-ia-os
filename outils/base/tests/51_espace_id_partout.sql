@@ -79,6 +79,11 @@ begin
                                             and p.polroles = '{0}'::oid[]
                                             and pg_get_expr(p.polqual, p.polrelid) = '((CURRENT_USER = ''porte''::name) AND (COALESCE(current_setting(''app.par_ou''::text, true), ''''::text) = ''ecran''::text))'
                                             and pg_get_expr(p.polwithcheck, p.polrelid) = '((CURRENT_USER = ''porte''::name) AND (COALESCE(current_setting(''app.par_ou''::text, true), ''''::text) = ''ecran''::text))')
+                        -- 198 : une règle RESTRICTIVE de LECTURE de plus, la sienne seulement (elle retire des lignes, n'en ouvre aucune).
+                        when c.relname in ('factures_scans', 'factures_meme_confirmes', 'lignes_facture_lues')
+                        then (select count(*) from pg_policy p where p.polrelid = c.oid) = 2
+                             and exists (select 1 from pg_policy p where p.polrelid = c.oid and not p.polpermissive and p.polcmd = 'r'
+                                            and p.polname = case c.relname when 'lignes_facture_lues' then 'lignes_facture_lues_defaites' else c.relname || '_defaits' end)
                         else (select count(*) from pg_policy p where p.polrelid = c.oid) = 1 end));
   if v is not null then raise exception 'E1 (%) : sécurité par ligne par espace absente, non forcée ou différente : %', p_quand, v; end if;
   select string_agg(c.relname, ', ' order by c.relname) into v from pg_class c
@@ -522,8 +527,11 @@ select pg_temp.entrer(null, null);
 \ir ../migrations/192_corriger_premiere_facture.sql
 \ir ../migrations/193_meme_facture_hors_taxe.sql
 \ir ../migrations/195_rapport_achats_categories.sql
+\ir ../migrations/196_facture_main_controles.sql
 \ir ../migrations/197_automatique_categories.sql
+\ir ../migrations/198_deux_factures_differentes.sql
 \ir ../migrations/199_tresorerie_montant_paye_fige.sql
+\ir ../migrations/201_tresorerie_assistant.sql
 \ir aides.inc
 select pg_temp.e1('après le retour arrière puis l''installation');
 do $$

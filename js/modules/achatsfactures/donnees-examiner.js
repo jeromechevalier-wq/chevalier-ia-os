@@ -5,9 +5,9 @@
 import { lireLiensFacture } from './affectation-donnees.js';
 import { LIMITE_HISTORIQUE, reunirMemesNumero } from './pastilles.js';
 import { attendreNomsCourts } from '../achatscommun/noms-courts.js';
-import { lireIbansReconnusDuFournisseur, lireIbansReconnusEtat, lirePointsAcquittesEspace, lireBonsAilleurs, TABLE_FACTURES, TABLE_CHANTIERS, TABLE_AGENCES, COLONNES_LIGNES_CONTENU, PAQUET_LIGNES } from './donnees.js';
+import { lireIbansReconnusDuFournisseur, lireIbansReconnusEtat, lirePointsAcquittesEspace, lireBonsAilleurs, lireSansPdf, lireRefusMeme, TABLE_FACTURES, TABLE_CHANTIERS, TABLE_AGENCES, COLONNES_LIGNES_CONTENU, PAQUET_LIGNES } from './donnees.js';
 import { corpsCreationAgence } from './agences.js';
-import { cleNomFournisseur, candidatsContenu, sirenDe, tvaUeDe } from './controles.js';
+import { cleNomFournisseur, candidatsContenu, sirenDe, tvaUeDe, memesSaisie, peutAvoirRefusMeme, refusDe } from './controles.js';
 import { marquerAttenteLecture } from './logique.js';
 import { corpsCreationChantier } from './logique-appli.js';
 import { lireEssais, lireFacturesTest } from '../achatscommun/essai.js';
@@ -51,8 +51,22 @@ export function creerDonneesExaminer({ client, actions }) {
       try { const ch = await c.lire(TABLE_CHANTIERS, { colonnes: COLONNES_CHANTIER_NOM, filtres: [['id', 'eq', f.chantier_id]], tri: ['id'] }); chantiers = ch.lignes[0] ? { nom: ch.lignes[0].nom } : null; } catch { chantiers = null; }
     }
     const { liste: [lue] } = await marquerAttenteLecture([{ ...f, chantiers }], actions);
+    // A4 : saisie sans PDF (aucune analyse, ou le seul numéro saisi à la main) : ses contrôles se font sur ce qui a été tapé. Lecture en échec : « pas encore lue ».
+    // `saisie_sans_pdf` : quel que soit le statut (une saisie qui compte n'a pas non plus de PDF : pas de bandeau « non analysée ») ; `sans_pdf` : à traiter seulement (les contrôles).
+    if (!lue.extraction_erreur && (!lue.extraction || lue.extraction.numero_saisi_a_la_main) && (await lireSansPdf(c, id))?.has(id)) {
+      lue.saisie_sans_pdf = true;
+      if (lue.statut === 'a_valider') lue.sans_pdf = true;
+    }
+    if (lue.statut === 'a_valider' && peutAvoirRefusMeme(lue)) { const refus = refusDe(await lireRefusMeme(c, id), id); if (refus.length) lue.refus_meme = refus; }
     // Non énumérable : la facture garde la même forme qu'avant pour tous ses autres lecteurs.
     return Object.defineProperty(lue, 'etatCorrection', { value: correction, writable: true });
+  }
+
+  /** A4 : les voisines d'une saisie sans PDF et sans numéro (même TTC, même date, même fournisseur : `memesSaisie`) ; null si la liste est coupée. */
+  async function listerMemeSaisie(f) {
+    if (f.montant_ttc == null || !f.date_facture) return [];
+    const r = await valeur(client).lire(TABLE_FACTURES, { colonnes: COLONNES_LIEES, filtres: [['montant_ttc', 'eq', f.montant_ttc], ['date_facture', 'eq', f.date_facture], ['id', 'neq', f.id]], tri: ['id'], tailleLot: LIMITE_HISTORIQUE, pagesMax: 1 });
+    return r.tronque || r.lignes.length >= LIMITE_HISTORIQUE ? null : memesSaisie(f, r.lignes);
   }
 
   /** Autres factures du même fournisseur (même SIREN). Renvoie null si la liste est incomplète (limite atteinte) ; lève une erreur si la lecture échoue (l'appelant passe alors null aux contrôles). */
@@ -379,6 +393,25 @@ export function creerDonneesExaminer({ client, actions }) {
       return { etat: 'panne' };
     }
   }
+  /**
+   * 198 (R9d) : le « Oui, c'est la même facture » qui empêche CETTE facture reçue de compter (vue `v_factures_meme_confirmees`, `a_defaire`), ou null : aucun, base sans 198,
+   * base Supabase, lecture en panne (pas de bandeau). Ne lève jamais.
+   */
+  async function lireMemeConfirmee(id) {
+    try {
+      const c = valeur(client);
+      if (estBaseSupabase(c)) return null;
+      const r = await c.lire('v_factures_meme_confirmees', { colonnes: ['manuelle_id', 'autre_id', 'confirme_le', 'a_defaire', 'date_facture', 'montant_ht', 'montant_ttc'], filtres: [['autre_id', 'eq', id]], tri: ['manuelle_id'] });
+      return (r.lignes ?? []).find((l) => l.a_defaire === true) ?? null;
+    } catch (e) {
+      if (!vueAbsente(e)) console.warn('Facture : « même facture » illisible', e?.code ?? e?.message);
+      return null;
+    }
+  }
+  /** 198 : « Ce sont deux factures différentes » (porte `defaire_meme_facture`) ; le refus de la porte (phrase en français) est levé tel quel. */
+  async function defaireMeme(manuelleId, autreId) {
+    return valeur(actions).appelerActionMetier('defaire_meme', { manuelle_id: manuelleId, autre_id: autreId });
+  }
   /** 175 : qui a posé l'agence actuelle : { etat: 'ok', ligne: { etablissement_id, pose_par, pose_le } | null } ; { etat: 'absente' } (Supabase, base sans 175) ; { etat: 'panne' }. Ne lève jamais. */
   async function lireAgencePosee(id) {
     try {
@@ -442,7 +475,7 @@ export function creerDonneesExaminer({ client, actions }) {
   /** 178 : l'étoile d'un lien (« auto », « manuel », « sans_ia ») ; `modeVu` : celle affichée. */
   const reglerModeLien = (id, mode, modeVu) => valeur(actions).appelerActionMetier('regler_mode_choix_ia', { id, mode, mode_vu: modeVu });
 
-  return { choisirAgence, lireLiensAgence, reglerModeLien, poserAgence, retirerAgence, lireAgencePosee, lireAgenceLue, reconnaitreIban, retirerIbanReconnu, lirePointsAcquittes, lireBonsDejaFactures, acquitterPoint, annulerAcquittement, lireFacture, listerMemeFournisseur, listerMemeCleDoublon, listerMemeNumero, listerMemeTvaUe, listerMemeNom, lireLignesContenu, listerChantiers, listerAgences, lireNomsCourts, listerLignes, lireNaturesLignes, lireReperes, choisirNatureArticle, lireReprise, listerEssais, listerIbansReconnus, lireIbansReconnusAvecEtat, lireTestFacture, lienPdf, decider, creerAgence, creerChantier, rouvrir, relier,
+  return { lireMemeConfirmee, defaireMeme, choisirAgence, lireLiensAgence, reglerModeLien, poserAgence, retirerAgence, lireAgencePosee, lireAgenceLue, reconnaitreIban, retirerIbanReconnu, lirePointsAcquittes, lireBonsDejaFactures, acquitterPoint, annulerAcquittement, lireFacture, listerMemeSaisie, listerMemeFournisseur, listerMemeCleDoublon, listerMemeNumero, listerMemeTvaUe, listerMemeNom, lireLignesContenu, listerChantiers, listerAgences, lireNomsCourts, listerLignes, lireNaturesLignes, lireReperes, choisirNatureArticle, lireReprise, listerEssais, listerIbansReconnus, lireIbansReconnusAvecEtat, lireTestFacture, lienPdf, decider, creerAgence, creerChantier, rouvrir, relier,
     changerChantier, estSupabase, rejeter, annulerRejet, lireNumeroOriginalDe, lireEtatIa, lireRejet, lireComptage, changerAgence, lireCorrectionsFacture, gestesDeCorrection, lireDepassements, lireDiscussions, lireDiscussionsDeFacture, lireNegociations, lireAvoirs, lireLettres, mettreANegocier, accepterPrix, noterResultat, noterSuivi };
 }
 

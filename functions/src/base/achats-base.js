@@ -39,7 +39,7 @@ export { MESSAGE_UNITE_INCONNUE };
 import { ErreurConnexionBase } from './cloudsql.js';
 import { preparerReconnaissance, lecteurPreparation } from './ibans-reconnus.js';
 import {
-  essayerDeCompter, compterEssai, reponseComptage, reponseEssaiComptage, nombresEssaiPourJournal, identiteAttendueEssai, sansValidationActif, comptageInstalle, RefusComptage,
+  essayerDeCompter, compterApresSaisie, compterEssai, reponseComptage, reponseEssaiComptage, nombresEssaiPourJournal, identiteAttendueEssai, sansValidationActif, comptageInstalle, RefusComptage,
   MESSAGES_PAS_COMPTEE, MESSAGE_PAS_COMPTEE, MESSAGE_COMPTAGE_PAS_INSTALLE, MESSAGE_COMPTAGE_PAS_BRANCHE, MESSAGE_REOUVERTURE_RETIREE, MESSAGE_ESSAI_COMPTAGE_RESERVE, MESSAGE_ESSAI_LECTURE_PARTIELLE,
 } from './compter-facture.js';
 import { MESSAGES_CASES } from './regles-ia-cases.js';
@@ -354,6 +354,16 @@ export const REFUS_MEME_OUI = Object.freeze({
   facture_decidee_rouvrir: [409, 'Cette facture est rejetée : annule d’abord son rejet pour changer ce montant.'],
   facture_archivee: [409, 'Cette facture est archivée : elle ne peut plus être modifiée.'],
 });
+/** 198 (R9d) : « Ce sont deux factures différentes » annule un « Oui, c'est la même facture » : un code de la base = sa phrase. */
+export const MESSAGE_DEFAIRE_MEME_PAS_INSTALLE = '« Ce sont deux factures différentes » n’est pas encore installé dans la base de cette maison.';
+export const REFUS_DEFAIRE_MEME = Object.freeze({
+  ...REFUS_MEME_OUI,
+  couple_inconnu: [409, 'Il n’y a pas de « Oui, c’est la même facture » à annuler pour ces deux factures. Recharge la page.'],
+  saisie_rejetee: [409, 'La saisie à la main est rejetée : annule simplement le rejet de cette facture, elle comptera.'],
+  recue_rejetee_autrement: [409, 'Cette facture a été rejetée pour une autre raison depuis : annule d’abord ce rejet.'],
+  travail_sur_les_lignes: [409, 'Depuis ta réponse, des lignes de cette facture ont été corrigées, affectées ou négociées à la main sur la saisie. Ce bouton ne sait pas les déplacer : il ne fait rien.'],
+  lignes_affectees_a_la_main: [409, 'Depuis ta réponse, des lignes de cette facture ont été corrigées, affectées ou négociées à la main sur la saisie. Ce bouton ne sait pas les déplacer : il ne fait rien.'],
+});
 export const RETOURS_ANNULATION_REJET = Object.freeze(['acceptee', 'a_traiter']);
 /**
  * 157 (rapprochement des BL) : lier un BL scanné à un bon cité sur une facture, le refuser, reprendre ce refus, défaire le lien, corriger le numéro d'un BL. Une phrase par code de
@@ -547,6 +557,11 @@ const DEFINITIONS = Object.freeze({
     fonction: 'factures_trancher_ecart_saisie', personne: true, sansQui: true, rendTrancherEcart: true, pasInstalle: MESSAGE_MEME_OUI_PAS_INSTALLE,
     cles: Object.freeze({ facture_id: 'uuid', champ: 'champ_ecart_saisie', choix: 'choix_ecart_saisie' }),
     args: (d) => ({ p_facture_id: d.facture_id, p_champ: d.champ, p_choix: d.choix }),
+  }),
+  // 198 (R9d) : « Ce sont deux factures différentes » (annule le « Oui » sans rien supprimer). Une personne seulement, jamais n8n. Base sans 198 : « pas encore installé ».
+  defaire_meme_facture: Object.freeze({
+    fonction: 'factures_defaire_meme', personne: true, sansQui: true, rendDefaireMeme: true, pasInstalle: MESSAGE_DEFAIRE_MEME_PAS_INSTALLE,
+    cles: Object.freeze({ manuelle_id: 'uuid', autre_id: 'uuid' }), args: (d) => ({ p_manuelle_id: d.manuelle_id, p_autre_id: d.autre_id }),
   }),
   // 142 (« Acquitter 1 ») : acquitter un point des contrôles d'une facture (son constat : état, phrase, autre facture d'un doublon ; raison facultative), et annuler juste après.
   // Une personne seulement (écran, assistants), jamais n8n ; qui vient du jeton. Constat et raison mis au propre ICI (même fonction que l'écran), refus de forme avant la base.
@@ -1099,6 +1114,7 @@ export const ACTIONS_ACHATSBASE_A_BLANC = Object.freeze([
   'poser_agence', 'retirer_agence', // 175 (liste de choix unique)
   'saisir_facture_main', 'refuser_meme_facture', // 121 (A1a)
   'confirmer_meme_facture', 'trancher_ecart_saisie_facture', // 128 (A1b)
+  'defaire_meme_facture', // 198 (R9d)
   'acquitter_point_facture', 'annuler_acquittement_point', // 142 (Acquitter 1)
   'valider_lien_bl', 'refuser_lien_bl', 'reprendre_lien_bl', 'defaire_lien_bl', 'corriger_numero_bl', // 157 (rapprochement des BL)
   'choisir_agence_facture', 'compter_essai', // 145 (une transaction ; l'essai chiffré est en lecture seule)
@@ -1281,6 +1297,7 @@ const DETAILS_PAR_ACTION = Object.freeze({
   refuser_meme_facture: REFUS_SAISIE_MAIN, // 121
   confirmer_meme_facture: REFUS_MEME_OUI, // 128
   trancher_ecart_saisie_facture: REFUS_MEME_OUI, // 128
+  defaire_meme_facture: REFUS_DEFAIRE_MEME, // 198
   acquitter_point_facture: REFUS_POINTS_ACQUITTES, // 142
   annuler_acquittement_point: REFUS_POINTS_ACQUITTES, // 142
   valider_lien_bl: REFUS_LIENS_BL, // 157
@@ -1570,6 +1587,7 @@ function reponseDe(def, rendu) {
   if (def.rendMemeNon) return { ok: true, ...comptageSaisie(rendu) }; // 189
   if (def.rendMemeOui) return reponseMemeOui(rendu); // 128
   if (def.rendTrancherEcart) return reponseTrancherEcart(rendu); // 128
+  if (def.rendDefaireMeme) return reponseDefaireMeme(rendu); // 198
   if (def.rendPointAcquitte) return reponsePointAcquitte(rendu); // 142
   if (def.rendLienBl) return reponseLienBl(rendu); // 157
   if (def.rendAnnulationAcquittement) return reponseAnnulationAcquittement(rendu); // 142
@@ -1668,6 +1686,8 @@ export function comptageSaisie(rendu) {
   if (rendu.compte) return { compte: true, raison: null };
   const raison = typeof rendu.raison === 'string' && /^[a-z_]{1,60}$/.test(rendu.raison) ? rendu.raison : null;
   if (raison === 'pas_allume') return { compte: false, raison, message: MESSAGE_SAISIE_PAS_ALLUME };
+  // A4 : des points à vérifier : la phrase et les points du comptage (mis en liste blanche par reponseComptage).
+  if (raison === 'controles') return { compte: false, raison, message: typeof rendu.message === 'string' && rendu.message ? rendu.message.slice(0, 500) : MESSAGE_PAS_COMPTEE, points: reponseComptage({ comptee: false, raison, points: rendu.points }).points };
   const message = (raison && Object.hasOwn(MESSAGES_PAS_COMPTEE, raison) && MESSAGES_PAS_COMPTEE[raison]) || (raison && Object.hasOwn(REFUS_SAISIE_MAIN, raison) && REFUS_SAISIE_MAIN[raison][1]) || MESSAGE_PAS_COMPTEE;
   return { compte: false, raison, message };
 }
@@ -1693,6 +1713,31 @@ export function reponseMemeOui(rendu) {
   if (['a_valider', 'acceptee'].includes(rendu.autre_ancien_statut)) r.autre_ancien_statut = rendu.autre_ancien_statut;
   r.autre_suivis_en_cours = Number.isSafeInteger(rendu.autre_suivis_en_cours) && rendu.autre_suivis_en_cours >= 0 ? rendu.autre_suivis_en_cours : 0;
   return Object.assign(r, comptageSaisie(rendu));
+}
+/**
+ * 198 (R9d) : la réponse de factures_defaire_meme en LISTE BLANCHE : facture_id (la saisie) et recue_id (uuid), deja_fait, recue_retour (acceptee | a_traiter | inchangee), saisie_compte,
+ * lignes_archivees (entier >= 0), champs_remis (date, HT, TVA, TTC) ; les raisons sont des codes simples, chacune avec sa phrase (recue_message, saisie_message).
+ */
+export function reponseDefaireMeme(rendu) {
+  const r = { ok: true };
+  if (!objetSimple(rendu)) return r;
+  for (const cle of ['facture_id', 'recue_id']) if (typeof rendu[cle] === 'string' && UUID.test(rendu[cle])) r[cle] = rendu[cle].toLowerCase();
+  r.deja_fait = rendu.deja_fait === true;
+  if (r.deja_fait) return r;
+  if ([...RETOURS_ANNULATION_REJET, 'inchangee'].includes(rendu.recue_retour)) r.recue_retour = rendu.recue_retour;
+  const recue = reponseAnnulationRejet({ raison: rendu.recue_raison });
+  r.recue_raison = recue.raison;
+  if (recue.raison_message) r.recue_message = recue.raison_message;
+  if (typeof rendu.saisie_compte === 'boolean') {
+    const saisie = comptageSaisie({ compte: rendu.saisie_compte, raison: rendu.saisie_raison });
+    r.saisie_compte = saisie.compte;
+    r.saisie_raison = saisie.raison;
+    if (saisie.message) r.saisie_message = saisie.message;
+  }
+  r.lignes_archivees = Number.isSafeInteger(rendu.lignes_archivees) && rendu.lignes_archivees >= 0 ? rendu.lignes_archivees : 0;
+  const permis = ['date_facture', 'montant_ht', 'montant_tva', 'montant_ttc'];
+  r.champs_remis = Array.isArray(rendu.champs_remis) ? [...new Set(rendu.champs_remis.filter((x) => permis.includes(x)))] : [];
+  return r;
 }
 /** 142 : la réponse de factures_acquitter_point en LISTE BLANCHE : id (uuid) et deja_acquitte (booléen ; faux si absent). Jamais le constat ni la raison. */
 export function reponsePointAcquitte(rendu) {
@@ -1802,7 +1847,7 @@ const MESSAGES_RAISON_REMISE = Object.freeze({
   // 191 : elle ne revient pas compter à côté d'une autre.
   meme_facture_a_trancher: [409, `La facture est revenue « à traiter ». ${MESSAGES_PAS_COMPTEE.meme_facture_a_trancher}`],
   meme_facture_confirmee: [409, `La facture est revenue « à traiter ». ${MESSAGES_PAS_COMPTEE.meme_facture_confirmee}`],
-  saisie_en_double: [409, 'La facture est revenue « à traiter » : la même saisie (même fournisseur, même montant, même date) compte déjà. Si ce sont bien deux factures, choisis son agence ; sinon, rejette-la.'],
+  saisie_en_double: [409, 'La facture est revenue « à traiter » : la même saisie (même fournisseur, même montant, même date) compte déjà. Si ce sont bien deux factures, acquitte le point « Doublon » ; sinon, rejette-la.'],
   refus_base: [409, MESSAGE_REMISE_IMPOSSIBLE],
 });
 
@@ -1970,7 +2015,12 @@ export function creerServiceAchatsBase({ lireConfiguration, ouvrirConnexion, est
           ? sqlRpc(def.avecEnPlus.fonction, { ...def.args(d, prepare), [def.avecEnPlus.arg]: plus, ...parQui }, cat)
           : sqlRpc(def.fonction, { ...def.args(d, prepare), ...parQui }, cat);
         const res = await cx.interroger(r.sql, r.valeurs);
-        return def.rend || def.rendVendu || def.rendCorrection || def.rendAppel || def.rendHausses || def.rendNegociation || def.rendAffectation || def.rendRejet || def.rendChangementAgence || def.rendAgencePosee || def.rendAnnulationRejet || def.rendSaisieMain || def.rendMemeNon || def.rendMemeOui || def.rendTrancherEcart || def.rendPointAcquitte || def.rendAnnulationAcquittement || def.rendLienBl ? resultatRpc(r.forme, res?.rows ?? []) : null;
+        const rendu = def.rend || def.rendVendu || def.rendCorrection || def.rendAppel || def.rendHausses || def.rendNegociation || def.rendAffectation || def.rendRejet || def.rendChangementAgence || def.rendAgencePosee || def.rendAnnulationRejet || def.rendSaisieMain || def.rendMemeNon || def.rendMemeOui || def.rendTrancherEcart || def.rendDefaireMeme || def.rendPointAcquitte || def.rendAnnulationAcquittement || def.rendLienBl ? resultatRpc(r.forme, res?.rows ?? []) : null;
+        // A4 (196) : une saisie ou un « Non » : la base ne compte plus seule ; les contrôles tournent ici, dans la même transaction (jamais sur une base sans 196 : raison inconnue d'elle).
+        if ((def.rendSaisieMain || def.rendMemeNon) && rendu?.raison === 'controles_a_passer' && controlesFacture?.contexte) {
+          return compterApresSaisie(cx, cat, rendu, { factureId: def.rendSaisieMain ? rendu.facture_id : d.manuelle_id, qui }, { contexte: controlesFacture.contexte });
+        }
+        return rendu;
     });
     try {
       // 156 (`reessai`) : un interblocage (40P01 : deux gestes sur le même article au même moment) est rejoué UNE fois, dans une transaction neuve ; le second échec est l'erreur habituelle.

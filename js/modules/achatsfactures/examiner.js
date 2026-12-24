@@ -19,7 +19,7 @@ import { creerZonePdf } from './pdf-lecteur.js';
 import { colonnesUtiles, bonsDe, intertitres, aDesBonsLisibles, BULLE_BL_NON_RELEVE, prixImprime, fraisImprime, aDeuxPrix, lectureQuiColle } from './lignes-facture.js';
 import { TEXTES_REPERES, indexerReperes, rangeeReperable, etatReperes, rangeesCliquables, cadresDeLignesPermis, cadresDeChamp, sansCadreDeLigne, estEcoContribution, CHAMPS_REPERABLES, cadresDeLigne, cadresDeBon, cadresAPoser, cadresDeLigneEtDeSonBon, premiereLigneDuBon, ligneDuBon, autresLignesDuBon, statutReperes, bulleReperes, etiquetteLigne, etiquetteBon, phraseReperes } from './reperes-facture.js';
 import { chargement as chargementListe, etatErreur, etatVide } from './composants.js';
-import { controlerFacture, problemeLecture, synthese, sirenDe, tvaUeDe, numeroFournisseurAffiche, controlesApresDecision, factureDeFournisseurEssai, acquittable, EXPLICATION_OBLIGATOIRE, constatDe, normaliserRaison } from './controles.js';
+import { controlerFacture, problemeLecture, synthese, sirenDe, tvaUeDe, numeroFournisseurAffiche, controlesApresDecision, factureDeFournisseurEssai, acquittable, EXPLICATION_OBLIGATOIRE, constatDe, normaliserRaison, saisieSansNumero } from './controles.js';
 import { etiquetteTest } from '../achatscommun/essai.js';
 import { chargerIdentiteEspace } from '../achatscommun/identite-espace.js';
 import { enDepassement, enDiscussion, petitsBandeaux, bandeauxFacture, depassementsParLigne, mentionLigne, confirmationAccepter, messagePrixAccepte, corpsLigne, TITRE_ACCEPTER_PRIX, MESSAGE_A_NEGOCIER, MESSAGE_DEJA_A_NEGOCIER, TEXTES as TEXTES_NEGOCIER, discussionEnCours, negociationEnCoursOuverte, discussionTerminee, sansNouvelleNegociation, prixConvenuDuBandeau, articleAvecReference, PHRASE_CLOTURE, TITRE_CLORE } from '../achatscommun/a-negocier.js';
@@ -46,6 +46,7 @@ import { fenetreRejet } from './fenetre-rejet.js';
 import { TEXTES_REJET, PHRASE_MAX, DUREE_ERREUR_ANNULATION, corpsRejet, motifEnTexte, factureApresRejet, nomFactureRejetee, texteVignetteRejet, texteOuvrir, texteRemise } from './rejet-logique.js';
 import { ordreAutour, ouvrirParLaListe, retirerDeOrdre, annoncerFactureRemise, surFactureRemise } from './suite-factures.js';
 import { adresseFacture } from './onglets-liens.js';
+import { TEXTES_MEME, phraseConfirmee, bilanDefaire, messageRefusDefaire } from './meme-facture-logique.js'; // 198 (R9d)
 import { adresseDeVue } from './vues.js';
 import { bulleEtatEtiquettes, LIBELLE_ETAT_ETIQUETTES } from '../achatscommun/nature-ligne.js';
 import { feuilleCommune } from '../achatscommun/feuille-commune.js';
@@ -189,6 +190,9 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   let repriseFaite = false;
   let agenceTouchee = false;
   let erreurDecision = '';
+  // 198 (R9d) : « Ce sont deux factures différentes » : le refus de la porte (sous le bouton) et, après un clic réussi, la réponse gardée tant que cette facture reste à l'écran.
+  let erreurMeme = '';
+  let memeFaite = null; // { factureId, saisieId, reponse }
   // 23/12/2026 (liste de choix unique) : l'agence choisie que la base n'a pas pu enregistrer (base sans la migration 175) : elle part alors avec la facture, comme avant.
   let agenceVidee = false; // la personne a remis « À choisir » : l'agence devinée ne revient pas sous ses yeux tant que la fiche reste ouverte
   let agencePropose = null; // 177 : { facture, id } : ce que la fiche proposait avant tout geste (id null : rien) ; la porte le range pour les compteurs des Réglages
@@ -218,7 +222,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   }
   /** La phrase du haut : un petit rond qui tourne pendant la lecture ; après 5 minutes, le constat et « Vérifier ». */
   function ligneDeLecture(f, probleme) {
-    if (!probleme) return null;
+    if (!probleme || f.saisie_sans_pdf === true) return null; // une saisie sans PDF n'a rien à analyser
     const enCours = lecturePasFinie(f)?.etat === 'en_cours';
     if (enCours && lectureLongue) {
       return h('p', { class: 'aide suivi-lecture', role: 'status', dataset: { role: 'probleme-lecture' } }, h('span', {}, TEXTE_LECTURE_LONGUE),
@@ -484,7 +488,9 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
       // 178 : l'étoile du texte qui désigne l'agence ; ne lève jamais (vue absente : le réglage par fournisseur d'avant).
       f.statut !== 'refusee' && typeof dn.lireLiensAgence === 'function' ? dn.lireLiensAgence(f.id) : Promise.resolve(null),
       // 179 : les bons déjà sur une autre facture ; undefined (vue absente) : pas de contrôle ; null (panne) : contrôle non fait.
-      typeof dn.lireBonsDejaFactures === 'function' ? dn.lireBonsDejaFactures(f.id) : Promise.resolve(undefined)]);
+      typeof dn.lireBonsDejaFactures === 'function' ? dn.lireBonsDejaFactures(f.id) : Promise.resolve(undefined),
+      // 198 : le bandeau « Cette facture ne compte pas » (seulement pour une facture qui ne compte pas) ; ne lève jamais.
+      f.statut !== 'acceptee' && typeof dn.lireMemeConfirmee === 'function' ? dn.lireMemeConfirmee(f.id) : Promise.resolve(null)]);
     // La file ne laisse partir que 3 lectures à la fois, dans l'ordre des demandes : le contrôle du prix se range donc derrière les lectures ci-dessus, mais SANS attendre leurs réponses (R4 :
     // une seule lecture lente ne doit pas retarder l'alerte de prix). Historique et bons de livraison passent APRÈS tout ce que la page attend ; tout de suite si les réponses sont déjà en
     // réserve (appel unique, retour immédiat : aucun réseau), ou si l'appelant attend le contrôle du prix.
@@ -503,7 +509,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
       void etapeBons.charger(f);
     };
     if (attendrePrix || rapide.servie()) lancerLaSuite();
-    const [li, me, ch, ag, es, te, rp, qui, nc, co, nl, ir, ei, rj, rpr, cpt, mn, pa, ap, al, lia, ba] = await essentielles;
+    const [li, me, ch, ag, es, te, rp, qui, nc, co, nl, ir, ei, rj, rpr, cpt, mn, pa, ap, al, lia, ba, mm] = await essentielles;
     if (!vivant || n !== numeroLecture) return;
     if (attendrePrix) {
       const prixLu = await controle;
@@ -526,10 +532,11 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     const contenu = await lireContenuFiche(typeof dn.lireTestFacture === 'function' ? { ...dn, lireTestFacture: (id) => (id === null ? lireTestsTous() : dn.lireTestFacture(id)) } : dn, f, voisinesLues, me.status === 'rejected');
     // Contrôles 0 : fournisseur de 500 factures ou plus (voisines null, lecture réussie) : le « Doublon » lit seulement les factures de même numéro (ou même TTC et même date) ;
     // lecture en échec ou encore coupée : null (contrôle non fait, comme avant). Absente de l'accès : undefined (comme avant).
-    const memesDoublon = me.status === 'fulfilled' && me.value === null && typeof dn.listerMemeCleDoublon === 'function' ? await dn.listerMemeCleDoublon(f).catch((e) => { console.warn('Facture : lecture ciblée du doublon impossible', e?.code ?? e?.message); return null; }) : undefined;
+    // A4 : une saisie sans PDF et sans numéro compare le TTC et la date, avec ou sans SIREN.
+    const memesDoublon = saisieSansNumero(f) ? await dn.listerMemeSaisie(f).catch((e) => { console.warn('Facture : lecture des saisies semblables impossible', e?.code ?? e?.message); return null; }) : me.status === 'fulfilled' && me.value === null && typeof dn.listerMemeCleDoublon === 'function' ? await dn.listerMemeCleDoublon(f).catch((e) => { console.warn('Facture : lecture ciblée du doublon impossible', e?.code ?? e?.message); return null; }) : undefined;
     const interrupteur = await interrupteurLu;
     if (!vivant || n !== numeroLecture) return;
-    d = { f, sansValidation: interrupteur.allume, etatIa: val(ei), rejet: val(rj), comptage: interrupteur.panne ? { etat: 'panne' } : val(cpt), contenu, correction, toutesLignes, natures: val(nl)?.parLigne instanceof Map ? val(nl) : { etat: 'absente', parLigne: new Map() }, lignes: correction?.lignes ? correction.lignes.filter((l) => !l.ligne_vide) : val(li), meme: voisinesLues, ...(memesDoublon !== undefined ? { memesDoublon } : {}), memesNumeroSansSiren: val(mn), pointsAcquittes: pointsAvant() ?? val(pa) ?? { liste: [], lisible: false }, bonsAilleurs: val(ba), essais: val(es), tests: val(te), agencePosee: val(ap), agenceLue: val(al), chantiers: val(ch), agences: val(ag), memeEnEchec: me.status === 'rejected', identite: val(qui), nomsCourts: val(nc), ibansReconnus: Array.isArray(val(ir)?.liste) ? val(ir).liste : [], reconnaissanceLisible: val(ir)?.lisible === true, reperes: Array.isArray(val(rpr)) ? indexerReperes(val(rpr), toutesLignes) : null };   // CAD : null = la lecture des cadres a échoué (jamais confondu avec « aucun cadre »)
+    d = { f, memeConfirmee: val(mm), sansValidation: interrupteur.allume, etatIa: val(ei), rejet: val(rj), comptage: interrupteur.panne ? { etat: 'panne' } : val(cpt), contenu, correction, toutesLignes, natures: val(nl)?.parLigne instanceof Map ? val(nl) : { etat: 'absente', parLigne: new Map() }, lignes: correction?.lignes ? correction.lignes.filter((l) => !l.ligne_vide) : val(li), meme: voisinesLues, ...(memesDoublon !== undefined ? { memesDoublon } : {}), memesNumeroSansSiren: val(mn), pointsAcquittes: pointsAvant() ?? val(pa) ?? { liste: [], lisible: false }, bonsAilleurs: val(ba), essais: val(es), tests: val(te), agencePosee: val(ap), agenceLue: val(al), chantiers: val(ch), agences: val(ag), memeEnEchec: me.status === 'rejected', identite: val(qui), nomsCourts: val(nc), ibansReconnus: Array.isArray(val(ir)?.liste) ? val(ir).liste : [], reconnaissanceLisible: val(ir)?.lisible === true, reperes: Array.isArray(val(rpr)) ? indexerReperes(val(rpr), toutesLignes) : null };   // CAD : null = la lecture des cadres a échoué (jamais confondu avec « aucun cadre »)
     // Le repère choisi ne vaut que pour une ligne encore affichée (lignes remplacées depuis : plus de cadre, jamais celui d'une autre ligne).
     // CAD : une case de l'en-tête (« champ ») n'est attachée à aucune ligne : ce choix survit à la relecture.
     if (repereChoisi && repereChoisi.type !== 'champ' && !(toutesLignes ?? []).some((l) => l.id && String(l.id) === repereChoisi.ligneId)) repereChoisi = null;
@@ -1939,6 +1946,45 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     return poignee;
   }
 
+  /**
+   * 198 (R9d, dessin du 24/12/2026) : sur la fiche de la facture reçue, entre les étapes et le PDF. Jaune tant que la base dit `a_defaire` (un clic, sans fenêtre de
+   * confirmation) ; vert après le clic. Aucune règle ici.
+   */
+  function bandeauMeme() {
+    const voir = (id) => h('a', { href: lien(adresseFacture(id)), dataset: { action: 'voir-saisie' } }, TEXTES_MEME.voir);
+    if (memeFaite && memeFaite.factureId === d.f.id) {
+      const b = bilanDefaire(memeFaite.reponse, { recueCompte: d.f.statut === 'acceptee' });
+      return h('section', { class: 'bandeau-meme bandeau-meme-fait', role: 'status', dataset: { role: 'bandeau-meme-fait' } }, icone('check', { taille: 18 }),
+        h('div', { class: 'bandeau-meme-texte' }, h('p', { class: 'bandeau-meme-titre' }, b.titre), b.lignes.map((t) => h('p', {}, t))), voir(memeFaite.saisieId));
+    }
+    const l = d.memeConfirmee;
+    if (!l) return null;
+    return h('section', { class: 'bandeau-meme bandeau-meme-a-defaire', dataset: { role: 'bandeau-meme' } },
+      h('div', { class: 'bandeau-meme-texte' }, h('p', { class: 'bandeau-meme-titre' }, TEXTES_MEME.titre), h('p', {}, `${phraseConfirmee(l)} `, voir(l.manuelle_id)),
+        erreurMeme ? h('p', { class: 'bandeau-meme-refus', role: 'alert', dataset: { erreur: 'meme' } }, `⚠ ${erreurMeme}`) : null),
+      h('div', { class: 'bandeau-meme-action' },
+        h('button', { type: 'button', class: 'bouton bouton-principal', disabled: occupe, dataset: { action: 'defaire-meme' }, onclick: () => defaireLaMeme(l) }, TEXTES_MEME.bouton),
+        h('p', { class: 'aide' }, TEXTES_MEME.sousBouton)));
+  }
+
+  async function defaireLaMeme(l) {
+    if (occupe || !d) return;
+    const factureId = d.f.id;
+    poserOccupe(true); erreurMeme = ''; rendre();
+    let reponse;
+    try { reponse = await donnees().defaireMeme(l.manuelle_id, l.autre_id); } catch (e) {
+      erreurMeme = messageRefusDefaire(e, MESSAGE_PAR_DEFAUT);
+      poserOccupe(false); if (vivant) rendre();
+      return;
+    }
+    annoncerFactureRemise(factureId);
+    if (!vivant) { relireCompteurMenu(); return; } // page quittée pendant l'écriture : la liste à l'écran se relit, le compteur aussi
+    memeFaite = { factureId, saisieId: l.manuelle_id, reponse };
+    d = { ...d, memeConfirmee: null };
+    await apresEcriture(null);
+    demanderComptage();
+  }
+
   function rendre() {
     if (!vivant) return;
     try { garderDefilement(racine, dessiner); } catch (err) { enPanne(err); return; }
@@ -1965,7 +2011,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     if (focusAPoser) { focusAPoser = false; queueMicrotask(() => { if (vivant) tete.querySelector('h1')?.focus(); }); }
     remplir(racine, tete, peutEtreAncienne ? h('p', { class: 'aide', role: 'status' }, 'La page n’a pas pu être relue : elle n’est peut-être pas à jour. Recharge-la pour la rafraîchir.') : null,
       relectureLongue && !peutEtreAncienne ? h('p', { class: 'aide', role: 'status', dataset: { etat: 'relecture-longue' } }, 'La page met trop de temps à se relire : ce qui vient d’être enregistré l’est bien, mais la page n’est peut-être pas à jour. ',
-        h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', disabled: occupe, dataset: { action: 'reessayer-relecture' }, onclick: () => (occupe ? null : charger(true)) }, icone('refresh-cw', { taille: 14 }), 'Réessayer')) : null, bandeauxPage.haut, etape.ronds(d), onglets, grille);
+        h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', disabled: occupe, dataset: { action: 'reessayer-relecture' }, onclick: () => (occupe ? null : charger(true)) }, icone('refresh-cw', { taille: 14 }), 'Réessayer')) : null, bandeauxPage.haut, etape.ronds(d), bandeauMeme(), onglets, grille);
     zoneBl?.retablirPosition();
     zonePdf?.retablirPosition();   // A9 (D6) : la feuille du PDF reposée dans la grille neuve garde sa page, son zoom et sa position
     corrections.apresDessin(racine);

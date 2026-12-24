@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { validerConfiguration, RPC_INTERDITES_N8N } from '../functions/src/base/porte-base.js';
 import { SQL_CATALOGUE_RELATIONS, SQL_CATALOGUE_FONCTIONS } from '../functions/src/base/porte-requetes.js';
 import { creerServiceAchatsBase, MESSAGE_SAISIE_COMPTE_PAS_INSTALLEE, comptageSaisie, MESSAGE_SAISIE_PAS_ALLUME, reponseSaisieMain } from '../functions/src/base/achats-base.js';
-import { essayerDeCompter, pourquoiSansControles, MESSAGES_PAS_COMPTEE, MESSAGE_PAS_COMPTEE, SQL_INTERRUPTEUR, SQL_VERROU_FICHE, SQL_POINTS_ACQUITTES, SQL_A_RECLAMER, SQL_MEME_A_TRANCHER } from '../functions/src/base/compter-facture.js';
+import { essayerDeCompter, pourquoiSansControles, MESSAGES_PAS_COMPTEE, MESSAGE_PAS_COMPTEE, SQL_INTERRUPTEUR, SQL_VERROU_FICHE, SQL_POINTS_ACQUITTES, SQL_MEME_A_TRANCHER } from '../functions/src/base/compter-facture.js';
 import { ajouter_facture_achat_a_la_main, refuser_meme_facture_achat } from '../functions/src/mcp/outils/achats.js';
 import { service as serviceAssistant, fausseBase, donneesDeBase, FONCTIONS, EMAIL, F1 } from './_achats-essai.js';
 
@@ -97,9 +97,9 @@ describe('189 la porte', () => {
   });
 });
 
-describe('189 « sans PDF, rien à contrôler » : une seule condition, dans les deux sens (A3-5)', () => {
+describe('189 puis A4 : une saisie sans PDF compte quand ses contrôles passent (A3-5, A4-3)', () => {
   const COMPTER = { ensemble: false, composite: false, vide: false, args: [['p_facture_id', 'uuid'], ['p_etablissement_id', 'uuid'], ['p_qui', 'text'], ['p_qui_id', 'uuid']].map(([nom, type]) => ({ nom, type })) };
-  // La fiche : jamais lue (ni extraction, ni PDF) : avec un PDF, ses contrôles répondent « pas encore lue ».
+  // La fiche : jamais lue (ni extraction, ni PDF). « Sans PDF » (ctx.sansPdf) : contrôlée sur ce qui a été tapé ; sinon ses contrôles répondent « pas encore lue ».
   const essayer = async ({ aReclamer, avec189 = true, agence = { id: AG, fournisseur: { nom: 'Fournisseur essai' } }, rendu = { comptee: true, deja: false, raison: null } }) => {
     const sqls = [];
     const cx = { async interroger(sql) {
@@ -107,17 +107,16 @@ describe('189 « sans PDF, rien à contrôler » : une seule condition, dans les
       if (sql === SQL_INTERRUPTEUR) return { rows: [{ actif: true }] };
       if (sql === SQL_VERROU_FICHE) return { rows: [{ la: 1 }] };
       if (sql === SQL_POINTS_ACQUITTES) return { rows: [] };
-      if (sql === SQL_A_RECLAMER) return { rows: aReclamer === null ? [] : [{ a_reclamer: aReclamer }] };
       if (/"factures_compter"/.test(sql)) return { rows: [{ valeur: rendu }] };
       return { rows: [] };
     } };
     const fonctions = new Map([['factures_compter', [COMPTER]], ['sans_validation_actif', [fonction('sans_validation_actif', [], [])]], ...(avec189 ? [['facture_meme_a_trancher', [{}]]] : [])]);
     const cat = { fonctions, relations: new Map([['v_factures_points_acquittes', {}], ['v_factures_a_reclamer', {}]]) };
-    const contexte = async () => ({ facture: { id: F, statut: 'a_valider', fournisseur: 'Fournisseur essai', extraction: null, fichier_path: null }, agence, ctx: { meme: [], lignes: [], contenu: {} }, test: false });
+    const contexte = async () => ({ facture: { id: F, statut: 'a_valider', fournisseur: 'Fournisseur essai', extraction: null, fichier_path: null, date_facture: '2026-12-01', montant_ttc: 1200 }, agence, ctx: { sansPdf: aReclamer === true, meme: [], lignes: [], contenu: {} }, test: false });
     const r = await essayerDeCompter(cx, cat, { factureId: F, agenceId: AG, qui: 'personne@exemple.test' }, { contexte });
     return { r, comptages: sqls.filter((q) => /"factures_compter"/.test(q)).length };
   };
-  test('à réclamer : elle compte, sans contrôle', async () => {
+  test('à réclamer, rien d\'allumé : elle compte', async () => {
     const { r, comptages } = await essayer({ aReclamer: true });
     assert.equal(r.comptee, true);
     assert.equal(comptages, 1);
@@ -141,13 +140,12 @@ describe('189 « sans PDF, rien à contrôler » : une seule condition, dans les
   test('agence inconnue : son refus nommé, même sans PDF', async () => {
     assert.equal((await essayer({ aReclamer: true, agence: null })).r.raison, 'agence_introuvable');
   });
-  test('la fiche dit pourquoi : la question d\'abord, puis l\'agence ; sans 189, rien', async () => {
+  test('la fiche dit la question d\'abord ; sinon les contrôles parlent ; sans 189, rien', async () => {
     const cx = (oui) => ({ interroger: async (sql) => ({ rows: sql === SQL_MEME_A_TRANCHER ? [{ oui }] : [] }) });
     const cat = { fonctions: new Map([['facture_meme_a_trancher', [{}]]]) };
-    assert.equal(await pourquoiSansControles(cx(true), cat, F, { aReclamer: true }), MESSAGES_PAS_COMPTEE.meme_facture_a_trancher);
-    assert.equal(await pourquoiSansControles(cx(false), cat, F, { aReclamer: true }), MESSAGES_PAS_COMPTEE.agence_a_choisir);
+    assert.equal(await pourquoiSansControles(cx(true), cat, F), MESSAGES_PAS_COMPTEE.meme_facture_a_trancher);
     assert.equal(await pourquoiSansControles(cx(false), cat, F), null);
-    assert.equal(await pourquoiSansControles(cx(true), { fonctions: new Map() }, F, { aReclamer: true }), null);
+    assert.equal(await pourquoiSansControles(cx(true), { fonctions: new Map() }, F), null);
   });
 });
 
@@ -177,7 +175,7 @@ describe('189 l\'assistant (A3-14)', () => {
   });
   test('la description ne dit plus « à valider » ni « ni agence ni chantier »', () => {
     assert.doesNotMatch(ajouter_facture_achat_a_la_main.description, /à valider|ni agence ni chantier/);
-    assert.match(ajouter_facture_achat_a_la_main.description, /COMPTE TOUT DE SUITE/);
+    assert.match(ajouter_facture_achat_a_la_main.description, /compte tout de suite \(compte : true\) SI SES CONTRÔLES PASSENT/);
   });
 });
 

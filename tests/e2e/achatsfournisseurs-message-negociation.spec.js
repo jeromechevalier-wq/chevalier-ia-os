@@ -4,13 +4,15 @@
 // Captures : tests/e2e/captures/achatsfournisseurs-message-negociation/ (jamais commitées).
 import { fileURLToPath } from 'node:url';
 import { mkdirSync } from 'node:fs';
-import { test, expect, jour, basculerThemeParMenu } from './outils.js';
-import { neg, jeu, poserBase, ouvrirFiche, cadre, discussion, etatHausse, NOM_A } from './_faux-reseau-fiche-negociation.js';
+import { test, expect, jour } from './outils.js';
+import { neg, jeu, poserBase, ouvrirFiche, discussion, etatHausse, NOM_A } from './_faux-reseau-fiche-negociation.js';
+// 24/12/2026 (N2, liste à onglets) : « Contacter » et « Noter un appel » s’ouvrent dans une fenêtre, la fiche d’un article sur le côté. `cadre` cherche dans les trois.
+const cadre = (page) => page.locator('[data-role="negociation-fiche"], .nf-dialogue, [data-role="volet-article"]');
 
 const DOSSIER = fileURLToPath(new URL('./captures/achatsfournisseurs-message-negociation/', import.meta.url));
 mkdirSync(DOSSIER, { recursive: true });
 const esp = (s) => String(s).replace(/[\u202f\u00a0]/g, ' ');
-const capturer = async (page, nom) => { await page.waitForTimeout(400); await cadre(page).screenshot({ path: `${DOSSIER}${nom}.png`, animations: 'disabled' }); };
+const capturer = async (page, nom) => { await page.waitForTimeout(400); await page.screenshot({ path: `${DOSSIER}${nom}.png`, animations: 'disabled' }); };
 const jjmmaaaa = (j) => `${j.slice(8, 10)}/${j.slice(5, 7)}/${j.slice(0, 4)}`;
 
 const J_AVANT = () => jour(-60);
@@ -140,7 +142,7 @@ test('NGmsg-5 aucune écriture, une seule lecture des factures pour tous les art
   const lecturesFactures = await page.evaluate(() => window.__requetes.filter((r) => r.chemin === '/rest/v1/v_td_prix_lignes' && /date_prix/.test(r.requete.select ?? '') && /numero/.test(r.requete.select ?? '')).length);
   expect(lecturesFactures).toBe(1);
   expect(await page.evaluate(() => window.__actions.map((a) => a.action))).toEqual([]);
-  const ecran = await cadre(page).innerText();
+  const ecran = (await cadre(page).allInnerTexts()).join('\n');
   expect(ecran).not.toMatch(/\bBL\b|bon de livraison/i);
   const interne = esp(await cadre(page).locator('[data-role="pour-toi"]').innerText());
   expect(interne).toMatch(/Avoir demandé :\s*–/);
@@ -193,41 +195,28 @@ const basDuBandeau = (page) => page.evaluate(() => {
   }
   return bas;
 });
-test('NGmsg-13 « Commencer ↓ » : la première ligne du tableau « À décider » est entièrement visible, jamais sous un bandeau fixe (fenêtre 1280 × 700)', async ({ page }) => {
+// 24/12/2026 (liste à onglets) : « Commencer ↓ », « Contacter ↓ » et le bandeau « À faire maintenant » sont retirés ; plus rien à faire défiler, le bouton jaune est sur la ligne et les gestes ouvrent une fenêtre.
+test('NGmsg-13 (24/12/2026) « Commencer ↓ » retiré : l’onglet « À décider » montre sa première ligne sans défiler, avec le bouton jaune (fenêtre 1280 × 700)', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 700 });
   await poserBase(page, jeuDecider());
   await ouvrirFiche(page, NOM_A);
-  await expect(cadre(page).locator('[data-role="ecran-negociation"]')).toBeVisible();
-  await cadre(page).locator('[data-action="faire-commencer"]').click();
-  await expect(cadre(page).locator('[data-action="negocier-hausse"]').first()).toBeFocused();
-  await page.waitForTimeout(500);
+  await page.locator('[data-role="negociation-fiche"] [data-onglet="a-decider"]').first().click();
   const premiere = cadre(page).locator('[data-role="ligne-nouvelle-hausse"]').first();
-  const boite = await premiere.boundingBox();
-  const bas = await basDuBandeau(page);
-  // 20/12/2026 : le cadre vit dans l'écran Négociations du fournisseur, qui n'a pas de barre d'onglets fixe (page hors famille) : `bas` vaut 0 ici ; la règle reste « jamais sous un bandeau fixe ».
-  expect(boite.y).toBeGreaterThanOrEqual(bas - 1); // pas cachée dessous
-  expect(boite.y + boite.height).toBeLessThanOrEqual(700); // entièrement dans la fenêtre
-  await page.screenshot({ path: `${DOSSIER}NGmsg-13-commencer.png`, animations: 'disabled' });
+  await expect(premiere).toBeInViewport({ ratio: 1 });
+  await expect(cadre(page).locator('[data-action^="faire-"]')).toHaveCount(0);
+  await page.screenshot({ path: `${DOSSIER}NGmsg-13-a-decider.png`, animations: 'disabled' });
 });
 
-test('NGmsg-13b « Contacter » et « Noter sa réponse » posent aussi leur cible sous le bandeau fixe (un seul réglage de marge pour les trois gestes)', async ({ page }) => {
+test('NGmsg-13b (24/12/2026) « Contacter » d’une ligne ouvre la fenêtre du message avec ce seul article ; fermée, la liste est là où elle était', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 700 });
-  const donnees = jeuDecider();
-  donnees.aDecider = []; donnees.haussesEtat = donnees.haussesEtat.slice(0, 1);
-  await poserBase(page, donnees);
+  await poserBase(page, jeuDecider());
   await ouvrirFiche(page, NOM_A);
-  await expect(cadre(page).locator('[data-role="ecran-negociation"]')).toBeVisible();
-  await cadre(page).locator('[data-action="faire-contacter"]').click();
-  await expect(cadre(page).locator('[data-role="encart-contact"]')).toBeVisible();
-  await page.waitForTimeout(500);
-  const encart = await cadre(page).locator('[data-role="encart-contact"]').boundingBox();
-  const bas = await basDuBandeau(page);
-  expect(encart.y).toBeGreaterThanOrEqual(bas - 1);
-  // la note d'appel (geste « Noter sa réponse ↓ ») : la même marge de défilement que l'encart, au moins aussi haute que le bandeau
-  const marge = (role) => cadre(page).locator(`[data-role="${role}"]`).evaluate((e) => parseFloat(getComputedStyle(e).scrollMarginTop));
-  const margeNote = await marge('note-appel');
-  expect(margeNote).toBe(await marge('encart-contact'));
-  expect(margeNote).toBeGreaterThanOrEqual(bas - 1);
+  await page.locator('[data-role="negociation-fiche"] [data-onglet="en-cours"]').first().click();
+  await cadre(page).locator('[data-action="contacter-ligne"]').click();
+  await expect(page.locator('.nf-dialogue [data-role="case-article"]:checked')).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.nf-dialogue')).toHaveCount(0);
+  await expect(cadre(page).locator('[data-role="ligne-en-cours"]')).toBeInViewport();
 });
 
 // ------------------------------------------------------------------ « Factures citées dans ce message », « Copier » sous le message, bulle « détail » nettoyée (22/12/2026, dessins validés, pages 5 et 6)
@@ -249,8 +238,9 @@ test('4A-1 bulle « détail » : ni prix moyen, ni « Moins cher ailleurs », ni
   const d = jeuFactures();
   Object.assign(d.discussions[0], { facture_origine_id: 'fb-a', facture_origine_numero: 'FA-2026-0877', facture_origine_date: J_APRES() });
   await ouvrir(page, d);
-  const detail = cadre(page).locator('[data-role="ligne-en-cours"][data-decision="d-a"] [data-role="voir-detail-article"]');
-  await detail.locator('summary').click();
+  await page.keyboard.press('Escape'); // la fenêtre « Contacter » se ferme ; le détail d'un article est dans sa fiche, sur le côté (24/12/2026)
+  await cadre(page).locator('[data-role="ligne-en-cours"][data-decision="d-a"] [data-action="ouvrir-fiche-article"]').click();
+  const detail = cadre(page).locator('[data-role="volet-detail"]');
   await expect(detail).toContainText(/Dernier prix\s+32,37/);
   await expect(detail.locator('[data-role="ouvrir-facture"]')).toHaveText('Ouvrir la facture');
   await expect(detail).not.toContainText(/prix moyen|moins cher ailleurs|surcoût/i);
@@ -282,7 +272,7 @@ test('4A-4, 4A-5, 4A-6 et 4A-9 la liste : sans doublon, par date ; décocher ret
   await expect(citee(page, 'fa-c').locator('[role="tooltip"]')).toHaveText('Pas de fichier pour cette facture');
   await expect(citee(page, 'fa-c').locator('[data-action="telecharger-facture"], a')).toHaveCount(0);
   await capturer(page, '4A-4-liste');
-  await basculerThemeParMenu(page);
+  await page.evaluate(() => { document.documentElement.dataset.theme = document.documentElement.dataset.theme === 'clair' ? 'sombre' : 'clair'; }); // 24/12/2026 : le menu est derrière la fenêtre, le thème est posé directement
   await citee(page, 'fa-c').locator('[data-role="info"]').focus(); // la bulle de la facture sans fichier, dans l'autre thème
   await page.waitForTimeout(400);
   const b = await liste(page).boundingBox();

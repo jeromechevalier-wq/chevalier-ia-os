@@ -249,6 +249,7 @@
     "previsionnel-rapprochement.test.js",
     "previsionnel-balance.test.js",
     "tresorerie-porte.test.js",
+    "mcp-tresorerie-lecture.test.js",
     "tresorerie-fenetres-porte.test.js",
     "tresorerie-doublons.test.js",
     "tresorerie-fenetres-logique.test.js",
@@ -303,6 +304,7 @@
     "achatsfactures-cadres-scans-lot.test.js",
     "achatsfactures-cadres-scans-reception.test.js",
     "rentabilite-porte.test.js",
-    "tableauachats-rapport-serveur.test.js"
+    "tableauachats-rapport-serveur.test.js",
+    "facture-deux-differentes.test.js"
   ]
 }

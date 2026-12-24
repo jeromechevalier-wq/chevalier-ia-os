@@ -363,6 +363,18 @@ begin
   insert into public.factures_saisie_ecarts_gardes (facture_id, champ, valeur_lue) values (v_a, 'montant_ttc', '1');
   perform set_config('app.facture_main_porte', '', true);
 end $$;
+-- 198 : une annulation de « Oui » (données inventées), sur un SECOND « Oui » (l'annulation cache le sien : le premier doit rester visible aux autres contrôles).
+do $$
+declare v_a uuid; v_b uuid; v_c uuid;
+begin
+  select i.id into v_a from public.factures_identite i order by i.cree_le, i.id limit 1;
+  select i.id into v_b from public.factures_identite i where i.id <> v_a order by i.cree_le, i.id limit 1;
+  perform set_config('app.facture_main_porte', '1', true);
+  insert into public.factures_meme_confirmes (manuelle_id, autre_id, scan_id) values (v_b, v_a, (select s.id from public.factures_scans s order by s.cree_le, s.id limit 1)) returning id into v_c;
+  insert into public.factures_meme_defaits (confirmation_id, manuelle_id, autre_id, scan_id, dernier_rang)
+    values (v_c, v_b, v_a, (select s.id from public.factures_scans s order by s.cree_le, s.id limit 1), 0);
+  perform set_config('app.facture_main_porte', '', true);
+end $$;
 -- 136 : une écriture de chantier retenue (donnée inventée), posée avec la marque de la base (seule façon d'y écrire).
 do $$
 begin

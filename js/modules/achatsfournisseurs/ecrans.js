@@ -56,7 +56,7 @@ export function afficher(conteneur, segs, ctx = {}) {
   // Crochet de test (émulateurs seulement, comme window.__facturesAncienne) : `window.__fournisseursAncienne = true` rejoue l'ANCIENNE fiche dans la page (code gardé en repli) pour ses tests.
   const poste = MODE_EMULATEURS && window.__fournisseursAncienne === true ? null : (ctx?.poste ?? null);
   // `liste/negociations[/<id>]` : la même liste, filtrée sur les statuts « en cours » (entrée de menu « Négociations ») ; `liste[/<id>]` : sans ce filtre. `negociations` n'est jamais un fournisseur.
-  const { valide, negociation, fiche } = lireAdresseFournisseurs(segs);
+  const { valide, negociation, fiche, onglet } = lireAdresseFournisseurs(segs);
   if (!valide) {
     naviguer('achatsfournisseurs/liste', { remplacer: true });
     return quitter;
@@ -86,13 +86,13 @@ export function afficher(conteneur, segs, ctx = {}) {
   const venueDAilleurs = lue.reconnus && montee?.requeteEcrite && requeteDeEtat(lue.etat, negociation) !== montee.requeteEcrite();
   if (montee?.montrerFiche && montee.page && conteneur.firstChild === montee.page && !venueDAilleurs) {
     montee.regler?.(negociation, { avecFiche: Boolean(fiche) }); // le filtre de l'adresse, sans remonter l'écran (recherche, autres filtres et défilement gardés) ; AVANT la fiche : la vue décide de sa forme (fiche, ou négociations du fournisseur)
-    montee.montrerFiche(fiche);
+    montee.montrerFiche(fiche, onglet);
     return quitter;
   }
   quitter();
   vider(conteneur);
   ajouterFeuille();
-  montee = rendreEcran(conteneur, { ficheInitiale: fiche, poste, negociation, etatAdresse, etatDansAdresse: true });
+  montee = rendreEcran(conteneur, { ficheInitiale: fiche, ongletInitial: onglet, poste, negociation, etatAdresse, etatDansAdresse: true });
   conteneur.scrollTop = 0;
   return quitter;
 }

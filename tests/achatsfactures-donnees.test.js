@@ -4,7 +4,7 @@
 import { test, describe } from 'node:test';
 import { readFileSync, readdirSync } from 'node:fs';
 import { expect, espion } from './_expect-achatsfactures.js';
-import { PREFIXE_SIRET_EXCEPTION } from '../js/modules/achatsfactures/controles.js';
+import { PREFIXE_SIRET_EXCEPTION, saisieSansNumero } from '../js/modules/achatsfactures/controles.js';
 import { valeursDeFiltre, filtrer, CRITERES_VIDES } from '../js/modules/achatsfactures/logique.js';
 import {
   creerDonnees, fusionnerExtractions, rattacher, COLONNES_FACTURES, COLONNES_ANALYSES, COLONNES_CHANTIERS, COLONNES_AGENCES, COLONNES_LIGNES, PAQUET_LIGNES, TABLE_FACTURES, TABLE_CHANTIERS, TABLE_AGENCES, TABLE_LIGNES, TABLE_FICHES_FOURNISSEURS, COLONNES_FICHES_FOURNISSEURS, ficheDeFacture,
@@ -272,7 +272,9 @@ function tablesPlan() {
     { id: 'vb', statut: 'acceptee', fournisseur: 'Lieferant Test', fournisseur_siren: null, montant_ht: 100, montant_ttc: 119, extraction: { fournisseur: { tva_ue: 'DE123456789' } } },
     { id: 'vc', statut: 'a_valider', fournisseur: 'Artisan Sans Numero', fournisseur_siren: null, montant_ht: 100, montant_ttc: 120, extraction: { fournisseur: {} } },
   ];
-  return {
+  return { v_factures_meme_confirmees: [], // 198 : la vue installée, vide
+    factures_meme_refus: [], // A4 : les « Non » d'une facture sans numéro
+   
     factures: [fa, fb, fc, fd, ...voisines],
     factures_etat_ia: [{ facture_id: 'fa', statut: 'a_valider', cases_attendues: 2, cases_decidees: 1, marquee_traitee: false }, { facture_id: 'fd', statut: 'refusee', cases_attendues: 2, cases_decidees: 0, marquee_traitee: false }],
     v_factures_comptage: [{ facture_id: 'fb', comptee: true, comptee_le: '2026-12-01T09:00:00Z' }], // A4 : données inventées
@@ -380,6 +382,7 @@ async function lecturesDeLaPage(client, factureId) {
     dn.lireEtatIa(f.id), f.statut === 'refusee' ? dn.lireRejet(f.id) : Promise.resolve(null), dn.lireReperes(f.id),
     f.statut !== 'refusee' ? dn.lireComptage(f.id) : Promise.resolve(null), dn.lirePointsAcquittes(f.id),
     f.statut !== 'refusee' ? dn.lireAgencePosee(f.id) : Promise.resolve(null),
+    f.statut !== 'acceptee' ? dn.lireMemeConfirmee(f.id) : Promise.resolve(null), // 198 : le « Oui » en vigueur (examiner.js)
     f.statut === 'a_valider' ? dn.lireAgenceLue(f.id) : Promise.resolve(null), // 177
     creerDonneesBl({ client, actions: {} }).lireBons(f.id), // 157 : l'étape « Bons de livraison »
     f.statut !== 'refusee' ? dn.lireLiensAgence(f.id) : Promise.resolve(null), dn.lireBonsDejaFactures(f.id)]); // 178 : l'étoile de l'agence ; 175 ; A4 (22/12/2026) : « compte depuis le … » (vue 145), sauf une facture rejetée ; spec 10, PR 10d : l'état calculé, et le rejet d'une facture rejetée ; PR 12c-2 : les repères
@@ -392,7 +395,8 @@ async function lecturesDeLaPage(client, factureId) {
   }
   await lireContenuFiche({ ...dn, lireTestFacture: (id) => (id === null ? lireTestsTous() : dn.lireTestFacture(id)) }, f, voisinesLues, me.status === 'rejected');
   // Contrôles 0 : fournisseur de 500 factures ou plus (voisines null, lecture réussie) : la lecture ciblée du « Doublon » (examiner.js).
-  if (me.status === 'fulfilled' && me.value === null) await dn.listerMemeCleDoublon(f).catch(() => null);
+  if (saisieSansNumero(f)) await dn.listerMemeSaisie(f).catch(() => null); // A4 : saisie sans PDF
+  else if (me.status === 'fulfilled' && me.value === null) await dn.listerMemeCleDoublon(f).catch(() => null);
   await dn.listerMemeNumero(f).catch(() => null); // FOU1 : facture sans SIREN, les factures de l'espace au même numéro
   await Promise.all([historique, etape, prix]);
 }
@@ -440,6 +444,23 @@ describe('FOU1 : le plan de la page lit aussi les factures de même numéro d’
     const j = await jouerPlan(plan.client, 'fc');
     expect([...compte(j.lectures.map((l) => cleDeLecture(l.table, l.options)))].sort()).toEqual([...compte(page.appels)].sort());
     for (const n of ['FA-100', 'FA-129']) expect(page.appels.filter((k) => k.includes('numero_normalise') && k.includes(n)).length).toBe(1);
+  });
+});
+
+describe('A4 (196) : le plan de la page lit aussi ce qu’il faut à une saisie sans PDF', () => {
+  test('A4-9 saisie sans PDF : « à réclamer », ses voisines et les « Non » ; les mêmes lectures pour la page et pour le plan', async () => {
+    const tables = () => {
+      const t = tablesPlan();
+      t.factures = t.factures.map((f) => (f.id === 'fc' ? { ...f, statut: 'a_valider', numero: null, numero_normalise: null, extraction: null, extraction_erreur: null, montant_ttc: 120, date_facture: '2026-11-18' } : f));
+      t.v_factures_a_reclamer = [{ facture_id: 'fc', a_reclamer: true }];
+      return t;
+    };
+    const page = clientPlan(tables());
+    await lecturesDeLaPage(page.client, 'fc');
+    const plan = clientPlan(tables());
+    const j = await jouerPlan(plan.client, 'fc');
+    expect([...compte(j.lectures.map((l) => cleDeLecture(l.table, l.options)))].sort()).toEqual([...compte(page.appels)].sort());
+    for (const n of ['v_factures_a_reclamer', 'factures_meme_refus', 'montant_ttc']) expect(page.appels.some((k) => k.includes(n))).toBe(true);
   });
 });
 

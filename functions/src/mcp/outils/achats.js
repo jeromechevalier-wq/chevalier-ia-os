@@ -188,7 +188,7 @@ export const ajouter_facture_achat_a_la_main = {
   nom: 'ajouter_facture_achat_a_la_main',
   profils: [...PROFILS_ECRITURE_ACHATS],
   stricte: true,
-  description: `ENREGISTRE une facture fournisseur SANS PDF (lue au téléphone, sur papier, ou saisie d'avance) : fournisseurId (lister_agences_achat donne l'entreprise : champ entreprise.id ; un fournisseur sans agence n'y figure pas), dateFacture (AAAA-MM-JJ), montantTtc (obligatoire, supérieur à zéro, deux décimales au plus) et, facultatif, montantHt (la TVA est calculée par le serveur, jamais saisie), chantierId (lister_chantiers_achat ; le montant HT devient alors obligatoire : c'est lui qui compte dans le chantier) et agenceId (inutile si le fournisseur n'a qu'une agence). La facture COMPTE TOUT DE SUITE dans son chantier (compte : true) et reste marquée « à réclamer » (aReclamer) tant qu'aucun PDF n'est rattaché ; elle n'a pas de numéro. Si compte vaut false, dis à la personne la phrase aDire : l'agence reste à choisir (choisir_agence_facture_achat), une facture déjà reçue est peut-être la même (memeFacturePossible, voir lister_meme_facture_possible_achat), ou la même facture a déjà été saisie à la main (raison saisie_en_double : demande à la personne si ce sont deux factures ; si oui, choisir_agence_facture_achat la fait compter, sinon rejeter_facture_achat). Si la réponse dit doublonProbable, dis-le aussi. Demande toujours l'accord de la personne avant d'enregistrer.`,
+  description: `ENREGISTRE une facture fournisseur SANS PDF (lue au téléphone, sur papier, ou saisie d'avance) : fournisseurId (lister_agences_achat donne l'entreprise : champ entreprise.id ; un fournisseur sans agence n'y figure pas), dateFacture (AAAA-MM-JJ), montantTtc (obligatoire, supérieur à zéro, deux décimales au plus) et, facultatif, montantHt (la TVA est calculée par le serveur, jamais saisie), chantierId (lister_chantiers_achat ; le montant HT devient alors obligatoire : c'est lui qui compte dans le chantier) et agenceId (inutile si le fournisseur n'a qu'une agence). La facture compte tout de suite (compte : true) SI SES CONTRÔLES PASSENT, les mêmes que pour toute facture (ce qui n'a besoin que du PDF est laissé de côté) ; elle reste marquée « à réclamer » (aReclamer) tant qu'aucun PDF n'est rattaché ; elle n'a pas de numéro. Si compte vaut false, dis à la personne la phrase aDire : des points à vérifier (raison controles : par exemple l'agence à choisir avec choisir_agence_facture_achat, ou « Doublon » si la même facture a déjà été saisie : si ce sont bien deux factures, elle acquitte ce point à l'écran, sinon rejeter_facture_achat), ou une facture déjà reçue est peut-être la même (memeFacturePossible, voir lister_meme_facture_possible_achat). Si la réponse dit doublonProbable, dis-le aussi. Demande toujours l'accord de la personne avant d'enregistrer.`,
   schema: {
     fournisseurId: uuid.describe('Identifiant du fournisseur (l\'entreprise de cet espace, non archivée).'),
     dateFacture: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date : AAAA-MM-JJ.').describe('Date de la facture (AAAA-MM-JJ).'),
@@ -229,7 +229,7 @@ export const confirmer_meme_facture_achat = {
   nom: 'confirmer_meme_facture_achat',
   profils: [...PROFILS_ECRITURE_ACHATS],
   stricte: true,
-  description: `Confirme « Oui, c'est la même facture » pour un couple de lister_meme_facture_possible_achat : rejette la facture reçue comme doublon (annulable par annuler_rejet_facture_achat) et attache son PDF à la facture saisie à la main, qui sera relu dans quelques minutes. À n'appeler qu'après que la personne a confirmé le couple. Quand les deux TTC diffèrent (même hors taxe) : la saisie garde son TTC ; après la lecture du PDF, l'écart est montré sur la facture et la personne tranche par trancher_ecart_saisie_facture_achat ; tant qu'elle n'a pas tranché, la saisie reste le chiffre qui compte. Marche aussi quand la facture saisie à la main compte déjà : elle continue de compter, une seule fois. Si elle attendait cette réponse, elle compte aussitôt (compte ; sinon aDire dit pourquoi, le « Oui » est gardé). Ne marche que si la maison lit ses factures elle-même.`,
+  description: `Confirme « Oui, c'est la même facture » pour un couple de lister_meme_facture_possible_achat : rejette la facture reçue comme doublon (annulable par annuler_rejet_facture_achat) et attache son PDF à la facture saisie à la main, qui sera relu dans quelques minutes. À n'appeler qu'après que la personne a confirmé le couple. Quand les deux TTC diffèrent (même hors taxe) : la saisie garde son TTC ; après la lecture du PDF, l'écart est montré sur la facture et la personne tranche par trancher_ecart_saisie_facture_achat ; tant qu'elle n'a pas tranché, la saisie reste le chiffre qui compte. Marche aussi quand la facture saisie à la main compte déjà : elle continue de compter, une seule fois. Si elle attendait cette réponse, elle compte aussitôt (compte ; sinon aDire dit pourquoi, le « Oui » est gardé). Si la personne dit ensuite que ce sont deux factures différentes : defaire_meme_facture_achat. Ne marche que si la maison lit ses factures elle-même.`,
   schema: {
     factureSaisieId: uuid.describe('La facture saisie à la main (factureSaisieId du couple).'),
     factureRecueId: uuid.describe('La facture reçue avec son PDF (factureRecueId du couple).'),
@@ -250,6 +250,19 @@ export const trancher_ecart_saisie_facture_achat = {
   },
   executer: (contexte) => service(contexte).trancherEcartSaisie({ email: contexte.email, voie: voieDeLAssistant(contexte.acteur), factureId: contexte.args.factureId,
     champ: contexte.args.champ, choix: contexte.args.choix, reserver: reserver(contexte) }),
+};
+
+export const defaire_meme_facture_achat = {
+  nom: 'defaire_meme_facture_achat',
+  profils: [...PROFILS_ECRITURE_ACHATS],
+  stricte: true,
+  description: `« Ce sont deux factures différentes » : annule un « Oui, c'est la même facture » donné à tort (memeFactureConfirmee de lire_facture_achat, aDefaire vrai). À n'appeler qu'après l'accord de la personne. La facture reçue n'est plus rejetée comme doublon (elle reprend sa place, sinon elle revient « à traiter ») ; la facture saisie à la main redevient « sans PDF » : les lignes lues sur ce PDF sont archivées, les montants remis à ce qui avait été tapé ; le couple n'est plus proposé (la réponse est retenue : on ne peut pas redire « Oui » pour ces deux-là). Rien n'est supprimé. Refusé quand des lignes ont été corrigées, affectées ou négociées à la main sur la saisie depuis le « Oui », quand la saisie est rejetée, ou quand la facture reçue a été rejetée pour une autre raison.`,
+  schema: {
+    factureSaisieId: uuid.describe('La facture saisie à la main (factureSaisieId de memeFactureConfirmee).'),
+    factureRecueId: uuid.describe('La facture reçue avec son PDF (factureRecueId de memeFactureConfirmee).'),
+  },
+  executer: (contexte) => service(contexte).defaireMemeFacture({ email: contexte.email, voie: voieDeLAssistant(contexte.acteur), factureSaisieId: contexte.args.factureSaisieId,
+    factureRecueId: contexte.args.factureRecueId, reserver: reserver(contexte) }),
 };
 
 export const marquer_test_facture_achat = {
@@ -1279,7 +1292,7 @@ export const OUTILS_ACHATS = [rechercher_achats, // H5 : la recherche commune à
   lister_factures_achat, lire_facture_achat, lister_chantiers_achat, lister_agences_achat, choisir_agence_facture_achat, refuser_facture_achat, rejeter_facture_achat, annuler_rejet_facture_achat, changer_agence_facture_achat, relier_facture_achat_chantier, creer_agence_achat,
   completer_siren_fournisseur_achat, // 159 (AG1b) : remplir le SIREN vide d'une fiche (jamais à la fin : des tests lisent les derniers outils)
   ajouter_facture_achat,
-  ajouter_facture_achat_a_la_main, lister_meme_facture_possible_achat, refuser_meme_facture_achat, confirmer_meme_facture_achat, trancher_ecart_saisie_facture_achat, // 121 (A1a) + 128 (A1b) : une facture saisie à la main et le rapprochement avec le PDF reçu
+  ajouter_facture_achat_a_la_main, lister_meme_facture_possible_achat, refuser_meme_facture_achat, confirmer_meme_facture_achat, trancher_ecart_saisie_facture_achat, defaire_meme_facture_achat, // 121 (A1a) + 128 (A1b) + 198 : une facture saisie à la main et le rapprochement avec le PDF reçu
   marquer_test_facture_achat, demarquer_test_facture_achat, // A64 (036) : les factures de test
   lister_hausses_achat, decider_hausse_achat, // 043 (idée 13) : les hausses de prix traitées
   accepter_hausses_achat, // 118 (NG1) : accepter les N hausses d'un coup (juste après decider_hausse_achat : un test lit les deux derniers outils de la liste)

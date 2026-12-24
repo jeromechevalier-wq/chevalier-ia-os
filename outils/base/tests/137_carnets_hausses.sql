@@ -933,6 +933,7 @@ begin
   perform pg_temp.egal((pg_temp.ca('EX26')).total_euros, 35.00, 'CH-26 : le carnet suit (20 + 15 €)');
   perform pg_temp.egal(pg_temp.ecarts(), 0, 'CH-26 : la vue de contrôle est de nouveau vide');
 end $$;
+-- 198 : la porte modifie aussi lignes_facture_lues (la colonne archive_le seule, pour « Ce sont deux factures différentes » ; le test 198 joue ce geste avec les carnets).
 -- Relevé au catalogue : qui peut écrire les tables déclencheuses (épinglé : un rôle de plus qui écrit une de ces tables fait échouer ce test, pour qu'on regarde ses droits).
 -- TOUS les rôles de la base sont regardés (aucune liste de noms) ; seuls sont écartés les rôles du système (pg_…), les superutilisateurs et le propriétaire de la table,
 -- qui peuvent tout par nature. Un rôle NOUVEAU qui écrit une de ces tables sans être dans la liste des robots apparaît donc ici.
@@ -948,7 +949,7 @@ select pg_temp.egal((select string_agg(x.ligne, ' | ' order by x.ligne) from (
   'decisions_hausses : porte ajoute modifie | factures_corrections : porte ajoute modifie, robot_reflets ajoute modifie | factures_decisions : porte ajoute modifie, robot_reflets ajoute modifie | '
   || 'factures_identite : porte ajoute modifie, robot_lecture modifie, robot_reflets ajoute modifie | fournisseurs : porte ajoute modifie, robot_reflets ajoute modifie | '
   || 'lignes_facture_articles : porte ajoute modifie, robot_lecture modifie, robot_reflets ajoute modifie | lignes_facture_corrigees : porte ajoute modifie | '
-  || 'lignes_facture_lues : robot_lecture modifie, robot_reflets ajoute modifie | resultats_decisions : porte ajoute modifie'::text, 'CH-26 : le relevé des rôles qui écrivent les tables déclencheuses');
+  || 'lignes_facture_lues : porte modifie, robot_lecture modifie, robot_reflets ajoute modifie | resultats_decisions : porte ajoute modifie'::text, 'CH-26 : le relevé des rôles qui écrivent les tables déclencheuses');
 
 -- ------------------------------------------------------------------ CH-41, CH-42, CH-43 : facture saisie à la main, « Oui, c'est la même facture », écart saisie / PDF
 -- L'espace A lit ses factures lui-même (le « Oui » le demande). M = la saisie à la main ; R = la facture reçue avec son PDF, lue par la lecture IA.
@@ -960,6 +961,12 @@ declare v_m uuid; v_r uuid; v_j jsonb; v_scan uuid; v_qui text := current_settin
 begin
   v_m := (public.factures_saisir_main(pg_temp.id('FO_A'), 264, pg_temp.j() - 2, null, null) ->> 'facture_id')::uuid;
   perform pg_temp.garder('EX41-M', v_m);
+  -- 196 : la base ne fait plus compter une saisie toute seule ; le serveur le fait quand les contrôles passent. Ce geste joue son rôle : une facture plus ancienne
+  -- de même montant pose d'abord la question (« Non, ce sont deux factures »), puis la saisie compte, AVANT que la facture reçue de cet essai n'arrive.
+  for v_scan in select p.autre_id from public.v_factures_meme_possible p where p.manuelle_id = v_m loop
+    perform public.factures_refuser_meme(v_m, v_scan);
+  end loop;
+  perform pg_temp.egal((public.factures_compter(v_m, (select e.id from public.etablissements_fournisseur e where e.fournisseur_id = pg_temp.id('FO_A') order by e.id limit 1), v_qui) ->> 'comptee')::boolean, true, 'CH-41 : la saisie compte dès son enregistrement');
   v_r := pg_temp.arrivee_lue('EX41-R', pg_temp.j() - 1, 264, jsonb_build_array(pg_temp.lg('EX41', 'Article EX41', 2, 220)));
   perform pg_temp.accepter('A', v_r);
   perform pg_temp.egal((pg_temp.ca('EX41')).total_euros, 20.00, 'CH-41 : la facture reçue, acceptée, est dans le carnet (20 €)');
