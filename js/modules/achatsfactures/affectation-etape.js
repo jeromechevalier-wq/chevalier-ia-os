@@ -39,6 +39,7 @@ import { fenetrePartage } from './affectation-partage.js';
 import { GENRE_CHANTIER, favorisEnTete } from '../achatscommun/favoris.js';
 import { chargerFavoris, estFavori, favorisConnus, marqueFavori } from '../achatscommun/favoris-partages.js';
 import { creerEtapeComptes } from './comptes-etape.js';
+import { MOTS_HABITUDE, categoriesParEndroit, liensDesCategories } from './categories-logique.js';
 import { MOTS_COMPTES, pourcentageComptes } from './comptes-logique.js';
 import { lusParBon, luSurLaFacture } from './affectation-donnees.js';
 import { bonsDe, lectureQuiColle, titreBon } from './lignes-facture.js';
@@ -98,6 +99,15 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
   // 178 : l'étoile de chaque texte lu. Un réglage changé change ce que la base propose : l'étape est relue.
   const etoiles = creerEtoilesLiens({ regler: (id, mode, modeVu) => donnees().reglerModeLien(id, mode, modeVu), redessiner: () => redessiner(), lecture: () => lecture(),
     surChangement: () => (factureLue === null ? null : charger({ id: factureLue }, { silencieux: true })) });
+  // 190 (24/12/2026) : LA MÉMOIRE DES CATÉGORIES. La base suggère la catégorie habituelle d'un article (rien n'est enregistré sans clic) ; l'étoile d'une ligne règle l'habitude de SON article. Lue à part :
+  // base sans 190 ou panne : `categories` null, l'étape sans suggestion et l'étoile grise d'avant.
+  let categories = null; // endroit → rangée de v_categories_facture
+  const etoilesCat = creerEtoilesLiens({ regler: (id, mode, modeVu) => donnees().categories.reglerModeCategorie(id, mode, modeVu), redessiner: () => redessiner(), lecture: () => lecture(),
+    surChangement: () => (factureLue === null ? null : charger({ id: factureLue }, { silencieux: true })) });
+  const mettreCategories = (rangees, options) => { categories = categoriesParEndroit(rangees); etoilesCat.mettre(liensDesCategories(rangees), options); };
+  const lireCategories = async (id) => (await donnees()?.categories?.lireCategoriesFacture(id)) ?? null;
+  /** La catégorie suggérée à cet endroit (son code), ou null. */
+  const suggestionQuoi = (cle) => { const r = categories?.get(cle); return r?.etat === 'propose' && !etoilesCat.eteinte(cle) ? r.categorie : null; };
   /** Le réglage par fournisseur ne parle que sur une base sans 178. */
   const iaEteinte = () => !etoiles.present() && sansIa;
   const reglageAttendu = () => !etoiles.present() && reglageIA.etat() === 'chargement';
@@ -125,15 +135,18 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
   /** Lit l'affectation de la facture `f` (le reste de la fiche ne l'attend jamais). `silencieux` : garde l'affichage pendant la relecture. */
   async function charger(f, { silencieux = false } = {}) {
     const n = ++numero;
-    if (factureLue !== f.id) { etat = 'chargement'; endroits = []; lignes = []; propositions = new Map(); lus = new Map(); luFacture = null; etapeOuverte = null; controlesProposesPour = null; surligne = new Set(); erreurGeste = ''; erreurValidation = ''; detail = new Map(); cacherBandeau(); etoiles.mettre(null, { nouvelle: true });
+    if (factureLue !== f.id) { etat = 'chargement'; endroits = []; lignes = []; propositions = new Map(); lus = new Map(); luFacture = null; etapeOuverte = null; controlesProposesPour = null; surligne = new Set(); erreurGeste = ''; erreurValidation = ''; detail = new Map(); cacherBandeau(); etoiles.mettre(null, { nouvelle: true }); mettreCategories(null, { nouvelle: true });
       const gardee = memoire?.lire?.(f.id); // undefined : jamais quittée dans cet onglet, l'arrivée ordinaire
       if (gardee !== undefined) { etapeOuverte = etapeGardee(gardee); controlesProposesPour = f.id; }
     }
     else if (!silencieux && etat !== 'ok') etat = 'chargement';
     factureLue = f.id;
+    let r, relues; // relues undefined : pas encore demandées
     try {
-      const r = await donnees().lireAffectation(f.id);
+      // Après un geste, les suggestions sont relues avec les choix : jamais une suggestion d'avant à côté d'un choix neuf. À l'ouverture, elles arrivent après, sans faire attendre l'étape.
+      [r, relues] = await Promise.all([donnees().lireAffectation(f.id), silencieux && etat === 'ok' ? lireCategories(f.id) : undefined]);
       if (n !== numero) return;
+      if (relues !== undefined) mettreCategories(relues);
       if (r.absente) { etat = 'absente'; endroits = []; lignes = []; propositions = new Map(); lus = new Map(); luFacture = null; etapeOuverte = null; /* relecture Fable PR 1340 : sans barre, aucune étape ouverte (la carte reste à sa place d'avant) */ } else { etat = 'ok'; endroits = r.endroits; lignes = r.lignes; propositions = propositionsParBon(r.propositions); lus = lusParBon(r.propositions); luFacture = luSurLaFacture(r.propositionFacture); etoiles.mettre(r.liens); }
     } catch (e) {
       if (n !== numero) return;
@@ -143,6 +156,7 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
     redessiner();
     // Lue à part, après l'affectation : une panne des comptes ne touche pas les autres étapes. Une catégorie changée peut changer un compte proposé.
     if (etat === 'ok') void comptes.charger(f.id, { discret: true });
+    if (etat === 'ok' && relues === undefined) void lireCategories(f.id).then((rangees) => { if (n === numero && rangees) { mettreCategories(rangees); redessiner(); } });
   }
 
   // ------------------------------------------------------------ A9 : le clic sur une rangée surligne CETTE ligne (ou ce bon) sur le PDF
@@ -283,28 +297,44 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
     liste = liste.filter((x) => !x.valider);
     if (!liste.length) return;
     // 166 : la proposition de « Toute la facture » (facture sans bon : elle est alors seule) est le même geste que la choisir dans la liste.
-    if (liste[0]?.niveau === 'facture') { await poser(d, { niveau: 'facture', reponse: 'chantier', chantierId: liste[0].chantierId }); return; }
+    let faites = 0;
+    const total = liste.length;
+    if (liste[0].question !== 'quoi' && liste[0].niveau === 'facture') {
+      if (!(await poser(d, { niveau: 'facture', reponse: 'chantier', chantierId: liste[0].chantierId })) || total === 1) return;
+      faites = 1;
+      liste = liste.slice(1);
+    }
     cacherBandeau();
     enCours = 'propositions'; erreurGeste = ''; erreurValidation = ''; surligne = new Set(); redessiner();
-    let faites = 0;
+    const chantiersFaits = [];
     for (const x of liste) {
       try {
-        await donnees().affecter(corpsAffectation({ factureId: d.f.id, niveau: 'bon', bonNumero: x.numero, reponse: 'chantier', chantierId: x.chantierId, ordreVu: x.ordre, chantierIdVu: d.f.chantier_id ?? null }));
+        // 190 : les catégories suggérées après les chantiers, dans l'ordre de l'écran ; le même geste que les choisir.
+        if (x.question === 'quoi') await donnees().affecter(corpsQuoi(d, { niveau: x.niveau, numeroBon: x.numero, ligneId: x.ligneId, lignePosition: x.lignePosition, reponse: 'categorie', categorie: x.categorie }));
+        else await donnees().affecter(corpsAffectation({ factureId: d.f.id, niveau: 'bon', bonNumero: x.numero, reponse: 'chantier', chantierId: x.chantierId, ordreVu: x.ordre, chantierIdVu: d.f.chantier_id ?? null }));
         faites += 1;
+        if (x.question !== 'quoi') chantiersFaits.push({ endroit: `bon:${x.numero}`, choixId: x.chantierId });
       } catch (e) {
         console.warn('Facture : proposition non validée', e?.code ?? e?.message);
         const raison = e?.message || MESSAGE_GESTE;
-        erreurValidation = faites ? `${TEXTES_VALIDER.echecPartiel(faites, liste.length)} ${raison}` : raison;
+        erreurValidation = faites ? `${TEXTES_VALIDER.echecPartiel(faites, total)} ${raison}` : raison;
         break;
       }
     }
     enCours = null;
     await charger(d.f, { silencieux: true });
-    await suivreLesLiens(d, liste.slice(0, faites).map((x) => ({ endroit: `bon:${x.numero}`, choixId: x.chantierId })));
+    await suivreLesLiens(d, chantiersFaits);
   }
   /** 178 : le lien qui vient de naître prend l'étoile choisie avant le choix (« Ton prochain choix sera retenu en automatique. ») ; l'étape est relue si quelque chose a été réglé. */
   async function suivreLesLiens(d, choisis) {
     if (factureLue === d.f.id && etat === 'ok' && await etoiles.apresChoix(choisis)) await charger(d.f, { silencieux: true });
+  }
+
+  /** 190 : pareil pour l'étoile d'un article réglée avant son premier choix. `lignesDuGeste` : la ligne du geste, ou, pour un bon et toute la facture, les lignes qui attendaient et dont l'article vient d'être retenu. */
+  async function suivreLesCategories(d, lignesDuGeste) {
+    if (factureLue !== d.f.id || etat !== 'ok' || !categories) return;
+    const lignesVues = lignesDuGeste.map((endroit) => categories.get(endroit)).filter(Boolean);
+    if (await etoilesCat.apresChoix(lignesVues.map((r) => ({ endroit: r.endroit, choixId: r.categorie_sans_clic })))) await charger(d.f, { silencieux: true });
   }
 
   const poses = () => endroitsOu(endroits);
@@ -540,13 +570,15 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
   }
 
   /** Le menu d'une case catégorie : ce que la case devient (« À choisir » sur toute la facture, « Comme la facture (…) », « Comme le bon (…) »), puis les huit mots, dans l'ordre, chacun avec sa case ronde. */
-  function ouvrirMenuQuoi(zone, d, { niveau, numeroBon, ligne = null, etatCase, valeurDessus = null, comme = '' }) {
+  function ouvrirMenuQuoi(zone, d, { niveau, numeroBon, ligne = null, etatCase, valeurDessus = null, comme = '', suggestion = null }) {
     const lieu = ligne ? { ligneId: ligne.l.id, lignePosition: ligne.l.position ?? ligne.rang } : {};
     const poserIci = (choix) => poserQuoi(d, { niveau, numeroBon, ...lieu, ...choix });
     const entree = (texte, choix, role, coche = null) => ({ texte, role, coche, choisir: () => poserIci(choix) });
     ouvrirListe(zone, { libelle: MOTS_ETAPE.menuCategorie, classe: 'etape-menu-quoi', aChoisir: niveau === 'facture' ? () => poserIci({ reponse: 'a_choisir' }) : null, entrees: () => [
+      // 190 : l'habitude en premier ; elle n'est pas répétée plus bas.
+      ...(suggestion ? [{ ...entree(motCategorie(suggestion), { reponse: 'categorie', categorie: suggestion }, 'entree-proposee'), marque: MOTS_HABITUDE.marqueListe, roleMarque: 'marque-habitude' }, { separation: true }] : []),
       ...(niveau === 'facture' ? [] : [entree(phraseComme(comme, motCategorie(valeurDessus?.categorie) ?? MOTS_ETAPE.aChoisirGris), { reponse: 'comme_au_dessus' }, 'entree-comme_au_dessus'), { separation: true }]),
-      ...CATEGORIES_AFFECTATION.map((c) => entree(c.mot, { reponse: 'categorie', categorie: c.code }, 'entree-categorie', etatCase.style === 'ici' && etatCase.categorie === c.code)),
+      ...CATEGORIES_AFFECTATION.filter((c) => c.code !== suggestion).map((c) => entree(c.mot, { reponse: 'categorie', categorie: c.code }, 'entree-categorie', etatCase.style === 'ici' && etatCase.categorie === c.code)),
     ] });
   }
 
@@ -565,8 +597,11 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
       etoile: etoiles.present() ? etoiles.etoile(cle, { bloque: Boolean(bloque) || enCours !== null }) : null });
   }
 
-  /** L'étoile de la case catégorie : grise, sans menu (rien n'est proposé pour l'instant) ; elle garde les cases et les étoiles alignées. */
-  const etoileDeCategorie = () => { const e = etoileIA('sans_ia', { label: MOTS_ETAPE.etoileCategorie }); e.title = MOTS_ETAPE.etoileCategorie; return h('span', { class: 'etoile-lien', dataset: { role: 'etoile-categorie' } }, e); };
+  /**
+   * L'étoile de la case catégorie. 190 : sur une ligne, elle règle l'habitude de son article ; sur un bon ou toute la facture elle est grise, sans menu (un lien = un article) et le dit. Base sans 190 :
+   * grise partout ; elle garde les cases et les étoiles alignées.
+   */
+  const etoileDeCategorie = (cle, bloque) => { if (etoilesCat.present() && cle.startsWith('ligne:')) return etoilesCat.etoile(cle, { bloque }); const texte = etoilesCat.present() ? MOTS_HABITUDE.etoileAilleurs : MOTS_ETAPE.etoileCategorie; const e = etoileIA('sans_ia', { label: texte }); e.title = texte; return h('span', { class: 'etoile-lien', dataset: { role: 'etoile-categorie' } }, e); };
   const PHRASES_GRISE = { choisir: MOTS_ETAPE.griseChoisir, valider: MOTS_ETAPE.griseValider, sans: MOTS_ETAPE.sansCategorie };
   const PHRASES_GRISE_COURTES = { choisir: MOTS_ETAPE.griseChoisirCourt, valider: MOTS_ETAPE.griseValiderCourt, sans: MOTS_ETAPE.griseSansCourt };
   /**
@@ -575,8 +610,13 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
    */
   function caseQuoi(d, { cle, niveau, numeroBon = null, ligne = null, etatCase, valeurDessus = null, comme = '', bloque, grise = null }) {
     const maCle = cleQuoi(cle);
-    const boite = caseChoix({ style: grise && !etatCase.categorie ? 'grisee' : etatCase.style, texte: motCategorie(etatCase.categorie) ?? MOTS_OU.a_choisir, role: 'case-quoi', cle: maCle, desactive: Boolean(grise) || Boolean(bloque) || lecture() || enCours !== null, enCours: enCours === maCle,
-      surOuvrir: (zone) => ouvrirMenuQuoi(zone, d, { niveau, numeroBon, ligne, etatCase, valeurDessus, comme }), etoile: etoiles.present() ? etoileDeCategorie() : null });
+    const suggestion = grise ? null : suggestionQuoi(cle); // 190 : en pointillés, avec sa coche ; rien n'est enregistré
+    const fige = Boolean(grise) || Boolean(bloque) || lecture();
+    const lieu = { niveau, numeroBon, ...(ligne ? { ligneId: ligne.l.id, lignePosition: ligne.l.position ?? ligne.rang } : {}) };
+    const boite = caseChoix({ ...(suggestion ? { etat: 'propose' } : { style: grise && !etatCase.categorie ? 'grisee' : etatCase.style }), texte: motCategorie(suggestion ?? etatCase.categorie) ?? MOTS_OU.a_choisir, role: 'case-quoi', cle: maCle, desactive: fige || enCours !== null, enCours: enCours === maCle,
+      surOuvrir: (zone) => ouvrirMenuQuoi(zone, d, { niveau, numeroBon, ligne, etatCase, valeurDessus, comme, suggestion }),
+      coche: suggestion && !fige ? { valeur: motCategorie(suggestion), enCours: enCours === maCle, onclick: () => poserQuoi(d, { ...lieu, reponse: 'categorie', categorie: suggestion }) } : null,
+      etoile: etoiles.present() ? etoileDeCategorie(cle, Boolean(bloque) || enCours !== null) : null });
     if (grise) {
       const zone = boite.matches('.etape-case-zone') ? boite : boite.querySelector('.etape-case-zone');
       zone.classList.add('etape-zone-grisee');
@@ -622,17 +662,22 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
     return !refus;
   }
 
+  /** Le corps d'un geste « Quoi » : avec l'ordre de la réponse lue à cet endroit. */
+  function corpsQuoi(d, { niveau, numeroBon = null, ligneId = null, lignePosition = null, reponse, categorie = null }) {
+    const p = posesQuoi();
+    const endroit = niveau === 'facture' ? p.facture : niveau === 'bon' ? p.bons.get(String(numeroBon)) : p.lignes.get(String(ligneId));
+    return corpsAffectation({ factureId: d.f.id, question: 'quoi', niveau, bonNumero: numeroBon, ligneId, lignePosition, reponse, categorie, ordreVu: endroit?.ordre ?? null });
+  }
   /**
    * AF4 : un geste « Quoi » (une catégorie, « Comme au-dessus », ou « À choisir » sur toute la facture) sur toute la facture, un bon ou une ligne : l'action `affecter_facture`, puis la relecture des deux vues. Un refus
    * de la porte s'écrit au-dessus du tableau avec sa phrase (jamais d'écriture ailleurs). Pas de bandeau « Annuler » : aucun dessin ne le prévoit.
    */
   async function poserQuoi(d, { niveau, numeroBon = null, ligneId = null, lignePosition = null, reponse, categorie = null }) {
     if (enCours !== null || blocageAffectation(d.f)) return false;
-    const p = posesQuoi();
-    const endroit = niveau === 'facture' ? p.facture : niveau === 'bon' ? p.bons.get(String(numeroBon)) : p.lignes.get(String(ligneId));
     const cle = cleQuoi(niveau === 'facture' ? 'facture' : niveau === 'bon' ? `bon:${numeroBon}` : `ligne:${ligneId}`);
     cacherBandeau();
-    const corps = corpsAffectation({ factureId: d.f.id, question: 'quoi', niveau, bonNumero: numeroBon, ligneId, lignePosition, reponse, categorie, ordreVu: endroit?.ordre ?? null });
+    const corps = corpsQuoi(d, { niveau, numeroBon, ligneId, lignePosition, reponse, categorie });
+    const attendaient = [...(categories?.keys() ?? [])].filter((x) => etoilesCat.enAttente(x)); // avant le geste : après, l'article a son lien
     enCours = cle; erreurGeste = ''; erreurValidation = ''; surligne = new Set(); redessiner();
     let refus = null;
     try { await donnees().affecter(corps); } catch (e) {
@@ -642,6 +687,7 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
     enCours = null;
     if (refus) erreurGeste = refus;
     await charger(d.f, { silencieux: true });
+    if (!refus && reponse !== 'a_choisir') await suivreLesCategories(d, niveau === 'ligne' ? [`ligne:${ligneId}`] : attendaient.filter((x) => categories?.get(x)?.lien_id));
     return !refus;
   }
 
@@ -690,7 +736,7 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
    * Une ligne de l'étape (et, AF3b-2, ses parts en retrait). `ouvert` : son groupe montre les deux cases de chaque ligne ; sinon une ligne qui suit dit « comme le bon » (`comme`), avec les valeurs sur
    * la première (`rappel`), et une ligne différente montre seulement la liste où elle diffère, avec au-dessus, en gris, ce qu'elle garde. `dessusOu`, `dessusQuoi` : les valeurs du bon (ou de la facture).
    */
-  function rangLigne(d, x, { ouvert, rappel, comme, dessusOu, dessusQuoi, bloque, stylo = null }) {
+  function rangLigne(d, x, { ouvert, rappel, comme, dessusOu, dessusQuoi, bloque, stylo = null, noterQuoi = () => {}, sousEtoile = () => null }) {
     const l = x.l;
     const id = String(l.id);
     const parts = l.id ? partsDeLigne(lignes, l.id) : [];
@@ -702,28 +748,35 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
     const etatOu = etatCaseLigne(poseOu, parts, dessusOu);
     const etatQuoi = etatCaseQuoiLigne(parts);
     const [propreOu, propreQuoi] = [ligneDifferente(poseOu), ligneDifferente(poseQuoi)];
+    // 190 : l'article a une autre habitude que ce que la ligne reçoit : sa case se montre toute seule, même si le bon n'est pas détaillé.
+    const griseQuoi = griseCategorie(parts.map((p) => p.ou));
+    const habitude = l.ligne_vide || !parts.length || etatQuoi.sans || griseQuoi || propreQuoi ? null : suggestionQuoi(cle);
+    if (habitude) noterQuoi({ niveau: 'ligne', ligneId: l.id, lignePosition: l.position ?? x.rang, categorie: habitude });
+    const montreCat = propreQuoi || Boolean(habitude);
+    const sousHabitude = () => (habitude ? [sousCase('propose'), h('small', { class: 'aide etape-habitude', dataset: { role: 'habitude' } }, MOTS_HABITUDE.sousLaLigne(motCategorie(habitude), motCategorie(etatQuoi.categorie)))] : null);
     const sansCategorie = () => h('span', { class: 'etape-gris', dataset: { role: 'sans-categorie' } }, valeurManquante(MOTS_ETAPE.sansCategorie, MOTS_ETAPE.caseCategorie));
     const surlignee = (question) => (surligne.has(cle) && surligneCase === question ? ' etape-surligne-case' : '');
     const montreOu = () => [h('span', { class: `etape-ou-ligne${surlignee('ou')}` }, caseOu(d, { cle, niveau: 'ligne', ligne: x, etatCase: etatOu, valeurDessus: dessusOu, comme, bloque, auteur: auteurDe(poseOu) }),
       etatOu.aRevoir ? [' ', valeurManquante(MOTS_ETAPE.partageARevoir, MOTS_ETAPE.caseChantier)] : null),
     propreOu ? h('small', { class: 'aide etape-propre', dataset: { role: 'chantier-propre' } }, MOTS_ETAPE.chantierPropre) : null];
     const montreQuoi = () => (etatQuoi.sans ? sansCategorie() : [h('span', { class: `etape-ou-ligne${surlignee('quoi')}` },
-      caseQuoi(d, { cle, niveau: 'ligne', ligne: x, etatCase: etatQuoi, valeurDessus: dessusQuoi, comme, bloque, grise: griseCategorie(parts.map((p) => p.ou)) })),
-    propreQuoi ? h('small', { class: 'aide etape-propre', dataset: { role: 'categorie-propre' } }, MOTS_ETAPE.categoriePropre, ' · ', sousLaCategorie(poseQuoi, etatQuoi)) : null]);
+      caseQuoi(d, { cle, niveau: 'ligne', ligne: x, etatCase: etatQuoi, valeurDessus: dessusQuoi, comme, bloque, grise: griseQuoi })), sousHabitude(),
+    propreQuoi ? h('small', { class: 'aide etape-propre', dataset: { role: 'categorie-propre' } }, MOTS_ETAPE.categoriePropre, ' · ', sousLaCategorie(poseQuoi, etatQuoi)) : null, sousEtoile(cle, habitude ?? etatQuoi.categorie, true)]);
     const garde = (valeur) => h('span', { class: 'etape-gris etape-garde', dataset: { role: 'garde' } }, valeur, ` (${comme})`);
     let contenu;
     if (l.ligne_vide) contenu = h('span', { class: 'etape-gris' }, MOTS_ETAPE.ligneIgnoree);
     else if (!parts.length) contenu = valeurManquante(MOTS_ETAPE.ligneSansRangee, MOTS_ETAPE.colOu);
     else if (ouvert) contenu = [montreOu(), montreQuoi()];
-    else if (propreOu && propreQuoi) contenu = [montreOu(), montreQuoi()];
+    else if (propreOu && montreCat) contenu = [montreOu(), montreQuoi()];
     else if (propreOu) contenu = etatQuoi.sans ? [montreOu(), sansCategorie()] : [garde(motCategorie(etatQuoi.categorie) ?? MOTS_ETAPE.aChoisirGris), montreOu()];
-    else if (propreQuoi) contenu = [garde(libelleDestination(etatOu.reponse, etatOu.chantier_id, nom, { minuscule: true })), montreQuoi()];
+    else if (montreCat) contenu = [garde(libelleDestination(etatOu.reponse, etatOu.chantier_id, nom, { minuscule: true })), montreQuoi()];
     else {
       // La première ligne qui suit rappelle les valeurs déjà choisies ; les autres disent seulement qui elles suivent.
       const valeurs = !rappel ? [] : [etatOu.reponse === 'a_choisir' ? null : libelleDestination(etatOu.reponse, etatOu.chantier_id, nom), etatQuoi.sans ? valeurManquante(MOTS_ETAPE.sansCategorie, MOTS_ETAPE.caseCategorie) : motCategorie(etatQuoi.categorie)].filter(Boolean);
       contenu = h('span', { class: 'etape-gris', dataset: { role: 'comme' } }, comme, valeurs.length ? [' : ', valeurs[0], valeurs[1] ? [' · ', valeurs[1]] : null] : null);
+      if (!etatQuoi.sans) contenu = [contenu, sousEtoile(cle, etatQuoi.categorie, false)];
     }
-    const avecCase = parts.length > 0 && !l.ligne_vide && (ouvert || propreOu || propreQuoi);
+    const avecCase = parts.length > 0 && !l.ligne_vide && (ouvert || propreOu || montreCat);
     // Les parts d'une ligne partagée, en retrait : quantité, montant de la part (lu dans la vue), destination.
     const rangsParts = l.ligne_vide || parts.length < 2 ? [] : parts.map((pt) => h('tr', { class: `etape-part-rang${classeRepere(choix)}`, dataset: { role: 'part-ligne', ligneId: id }, ...attributsRepere(choix, TEXTES_REPERES.voirLigne) },
       h('td', { class: 'etape-part-titre', dataset: { libelle: MOTS_ETAPE.colLigne } }, MOTS_ETAPE.unePart),
@@ -774,8 +827,16 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
     /** La rangée « Catégorie » de toute la facture ou d'un bon. */
     const rangeeQuoi = (o, { reponse, aValider: propose, pose }) => {
       const grise = griseCategorie(reponse, { aValider: propose });
-      return { mots: motsGrise(grise), laCase: caseQuoi(d, { ...o, bloque, grise }), dessous: sousLaCategorie(pose, o.etatCase) };
+      const habitude = grise ? null : suggestionQuoi(o.cle);
+      if (habitude) noterQuoi({ niveau: o.niveau, numero: o.numeroBon ?? null, categorie: habitude });
+      return { mots: motsGrise(grise), laCase: caseQuoi(d, { ...o, bloque, grise }), dessous: habitude ? sousCase('propose') : sousLaCategorie(pose, o.etatCase) };
     };
+    // 190 : les catégories suggérées visibles, dans l'ordre de l'écran ; le bouton du bas les valide après les chantiers.
+    const aValiderQuoi = [];
+    const noterQuoi = (x) => aValiderQuoi.push({ question: 'quoi', ...x });
+    // Ce que l'étoile d'une ligne écrit sous sa case (attente, refus, question) : rempli à la fin du dessin, pour que les questions des chantiers passent d'abord ; une seule question de catégorie.
+    const sousEtoiles = [];
+    const sousEtoile = (cle, valeurId, laCase) => { if (!etoilesCat.present()) return null; const place = h('span', { class: 'etape-sous-etoile' }); sousEtoiles.push({ cle, valeurId, laCase, place }); return place; };
     // A10 : les propositions encore à valider de l'étape (bon, chantier, ordre vu), dans l'ordre des bons.
     const aValider = [];
     // Toute la facture.
@@ -836,12 +897,17 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
           h('td', { class: 'etape-endroit', colspan: nbCol }, h('div', { class: 'etape-endroit-titre' }, h('span', { class: 'etape-endroit-nom' }, g.type === 'toutes' ? MOTS_ETAPE.lignesFacture : MOTS_ETAPE.autres, diff), boutonDetail))));
       }
       if (i === 0) corps.push(rangTitres());
-      const premiere = g.lignes.find((x) => x.l.id && !x.l.ligne_vide && !ligneDifferente(p.lignes.get(String(x.l.id))) && !ligneDifferente(q.lignes.get(String(x.l.id))));
-      corps.push(...g.lignes.flatMap((x) => rangLigne(d, x, { ouvert, rappel: x === premiere, comme: g.type === 'bon' ? MOTS_ETAPE.commeLeBon : MOTS_ETAPE.commeLaFacture, dessusOu, dessusQuoi, bloque, stylo: stylo?.parLigne.get(String(x.l.id)) })));
+      const premiere = g.lignes.find((x) => x.l.id && !x.l.ligne_vide && !ligneDifferente(p.lignes.get(String(x.l.id))) && !ligneDifferente(q.lignes.get(String(x.l.id))) && !suggestionQuoi(`ligne:${x.l.id}`));
+      corps.push(...g.lignes.flatMap((x) => rangLigne(d, x, { ouvert, rappel: x === premiere, comme: g.type === 'bon' ? MOTS_ETAPE.commeLeBon : MOTS_ETAPE.commeLaFacture, dessusOu, dessusQuoi, bloque, stylo: stylo?.parLigne.get(String(x.l.id)), noterQuoi, sousEtoile })));
     });
+    for (const { cle, valeurId, laCase, place } of sousEtoiles) {
+      const noeuds = etoilesCat.sous(cle, { valeurId, bloque: Boolean(bloque) || questions.size > 0, deja: questions }).filter((x) => (laCase ? x.dataset.role !== 'rien-de-lu' : x.dataset.role === 'question-auto'));
+      if (noeuds.length) place.replaceChildren(...noeuds); else place.remove();
+    }
+    aValider.push(...aValiderQuoi);
     // A10 : l'exemple du jour du cadre de réglage = le premier chantier proposé. Le compte a pu devenir lecteur : un seul redessin.
     if (!parLien) {
-      reglageIA.exemple(aValider.length ? libelleChantier(aValider[0].chantier) : null);
+      reglageIA.exemple(aValider[0]?.chantier ? libelleChantier(aValider[0].chantier) : null);
       reglageIA.redessiner();
     }
     const orphelins = choixOrphelins(endroits);
