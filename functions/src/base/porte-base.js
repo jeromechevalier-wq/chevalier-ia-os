@@ -770,6 +770,14 @@ export function ligneDeJournalPorte({ voie, action, statut, code, severite, vue,
 // ————— Le gestionnaire —————
 
 /**
+ * A1b (statut des contrôles des factures) : UNE seule suite, pour tout le processus, lancée après chaque transaction d'ÉCRITURE, quelle que soit la voie (écran, assistants, n8n,
+ * robots, routines). Branchée par index.js ; rien par défaut (les tests et les lanceurs gardent le comportement d'avant). Elle reçoit { config, dansTransaction } et ne doit
+ * ouvrir ses propres écritures qu'avec `sansSuite` (jamais de boucle).
+ */
+let suiteDEcriture = null;
+export function brancherApresEcriture(suite) { suiteDEcriture = typeof suite === 'function' ? suite : null; }
+
+/**
  * Accès à la base partagé (26/11/2026) : la transaction et le catalogue de la porte, utilisés par le gestionnaire HTTP (basePorte) ET par l'assistant du serveur MCP
  * d'une maison (base/assistant-achats.js), dans son propre processus. Rend `{ dansTransaction(config, appelant, lectureSeule, travail) }` :
  * `appelant` = { voie: 'navigateur' | 'n8n' | 'assistant', utilisateur, aBlanc } ; le rôle vient de ROLES, jamais de la requête ; `travail(cx, catalogue)`.
@@ -794,13 +802,14 @@ export function creerAccesBase({ ouvrirConnexion, maintenant = Date.now, comptes
    * Une transaction : begin → rôle → espace et utilisateur (locaux à la transaction) → travail → commit ; rollback et connexion détruite si besoin.
    * Essai à blanc (`appelant.aBlanc === true`) : mêmes étapes, mais `rollback` à la place de `commit` (rien n'est écrit) ; refusé (403) avant d'ouvrir la base si l'un des deux verrous manque.
    */
-  async function dansTransaction(config, appelant, lectureSeule, travail, mesures = null, { repeatableRead = false } = {}) {
+  async function dansTransaction(config, appelant, lectureSeule, travail, mesures = null, { repeatableRead = false, sansSuite = false } = {}) {
     const aBlanc = appelant?.aBlanc === true;
     if (aBlanc) exigerEssaiABlanc(config, appelant, titulairesABlanc);
     const t0 = mesures ? maintenant() : 0;
     const cx = await ouvrirConnexion(config);
     if (mesures) mesures.attenteMs = maintenant() - t0; // attente d'une connexion libre (journal de la lecture, étape 1) ; rien ne change sans `mesures`
     let casse = false;
+    let fait = false;
     try {
       await cx.interroger(lectureSeule ? (repeatableRead ? 'begin isolation level repeatable read read only' : 'begin read only') : 'begin');   // repeatableRead : plusieurs lectures qui doivent voir le MÊME état de la base (l'Excel)
       await cx.interroger(`set local role ${ROLES[appelant.voie]}`); // nom constant (ROLES), jamais lu dans la requête
@@ -813,12 +822,18 @@ export function creerAccesBase({ ouvrirConnexion, maintenant = Date.now, comptes
       // au vrai commit (sinon l'essai dirait « ok » là où le vrai appel serait refusé) ; puis tout est annulé. Un rollback qui échoue passe par le `catch` : connexion détruite.
       if (aBlanc) await cx.interroger('set constraints all immediate');
       await cx.interroger(aBlanc ? 'rollback' : 'commit');
+      fait = true;
       return resultat;
     } catch (e) {
       try { await cx.interroger('rollback'); } catch { casse = true; }
       throw e;
     } finally {
       cx.liberer(casse);
+      // La suite d'une écriture (voir brancherApresEcriture) : APRÈS le commit et la connexion rendue, jamais après une lecture, un essai à blanc ou la suite elle-même.
+      // Son échec est avalé : la réponse de l'écriture est celle d'avant.
+      if (fait && !lectureSeule && !aBlanc && !sansSuite && suiteDEcriture) {
+        try { await suiteDEcriture({ config, dansTransaction }); } catch { /* la demande reste dans la file */ }
+      }
     }
   }
 

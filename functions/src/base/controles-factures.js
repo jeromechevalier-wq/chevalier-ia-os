@@ -37,6 +37,8 @@ export const MESSAGE_PAS_INSTALLEE = 'Le statut des contrôles n’est pas encor
 export const MESSAGE_LECTURE_PARTIELLE = 'Une lecture a échoué : rien n’a été rangé, réessaie dans un instant.';
 export const MESSAGE_SOUCI = 'La base a un souci, réessaie dans un instant.';
 
+/** Un seul calcul du statut à la fois par espace (remplissage, recalcul après écriture, ouverture) : sinon un calcul plus ancien pourrait ranger après un plus récent. */
+export const SQL_VERROU_CALCUL = "select pg_advisory_xact_lock(hashtextextended('factures_controles_calcul:' || $1, 0))";
 export const SQL_NOTER_EMPREINTE = 'select public.factures_controles_noter_empreinte($1, $2) as r';
 export const SQL_PRENDRE = 'select public.factures_controles_file_prendre($1) as r';
 export const SQL_ECRIRE = 'select public.factures_controles_ecrire($1::jsonb, $2) as r';
@@ -114,6 +116,7 @@ export function creerServiceControlesFactures({ lireConfiguration, ouvrirConnexi
         if (!cat?.relations?.get('factures_controles_etat')) throw new ErreurPorte(503, 'pas_installee', MESSAGE_PAS_INSTALLEE);
         let prises = [];
         if (!essai) {
+          await cx.interroger(SQL_VERROU_CALCUL, [config.espace]);
           await cx.interroger(SQL_NOTER_EMPREINTE, [empreinteIdentite(identite), VERSION_REGLE]);
           const prise = (await cx.interroger(SQL_PRENDRE, [DEMANDES_MAX])).rows[0]?.r ?? {};
           prises = (prise.demandes ?? []).map((x) => x.id);
@@ -145,7 +148,7 @@ export function creerServiceControlesFactures({ lireConfiguration, ouvrirConnexi
           if (prises.length) nombres.demandes_closes = Number((await cx.interroger(SQL_CLORE, [prises])).rows[0]?.r) || 0;
         }
         return nombres;
-      });
+      }, null, { sansSuite: true }); // le remplissage n'est pas suivi d'un recalcul
     } catch (e) {
       if (e instanceof ErreurPorte) refuser(e);
       if (e instanceof ErreurLecturePartielle) refuser(new ErreurPorte(503, 'lecture_partielle', MESSAGE_LECTURE_PARTIELLE));

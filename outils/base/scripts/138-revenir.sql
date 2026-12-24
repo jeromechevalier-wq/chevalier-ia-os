@@ -17,6 +17,11 @@ begin
       execute format('drop trigger if exists zy_controles_modification on public.%I', t);
     end if;
   end loop;
+  -- 202 : ses déclencheurs sur les agences ajoutent aussi dans la file.
+  if to_regclass('public.etablissements_fournisseur') is not null then
+    drop trigger if exists zy_controles_agence_ajout on public.etablissements_fournisseur;
+    drop trigger if exists zy_controles_agence on public.etablissements_fournisseur;
+  end if;
   foreach t in array array['factures_controles', 'factures_controles_a_refaire', 'factures_controles_reglage', 'factures_controles_etat', 'v_factures_controles_source'] loop
     if to_regclass('public.' || t) is not null then
       execute format('revoke all on public.%I from porte, robot_reflets, robot_lecture, robot_courrier, indicateurs', t);
