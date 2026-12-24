@@ -187,7 +187,7 @@ export function formerEcheancier(base, demande, estSalaire) {
     vues: Object.fromEntries(VUES_ASSISTANT.map((v) => [v, { nb: base.vues[v].nb, nb_lignes: base.vues[v].nb_lignes, total: euros(base.vues[v].total) }])),
     bandeau: chiffres(base.bandeau),
     totaux: { a_payer: euros(base.totaux.a_payer), a_recevoir: euros(base.totaux.a_recevoir), delegation: euros(base.totaux.delegation) },
-    total_lignes: lignes.length, page, limite, tronque: rendues.length < lignes.length,
+    total_lignes: lignes.length, page, limite, tronque: page * limite < lignes.length,
     lignes: rendues.map(ligneEcheancier),
   };
 }

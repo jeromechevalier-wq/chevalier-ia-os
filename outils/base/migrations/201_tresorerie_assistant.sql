@@ -4,7 +4,8 @@
 --   2. tresorerie_entrer_assistant() : l'entrée ; lève « acces_refuse » (jamais un résultat vide).
 --   3. La LECTURE (using) de 5 tables et de la vue de la prévision s'ouvre à l'assistant : sociétés, lignes, échéances, soldes, dépenses qui reviennent. Chaque clause est celle de sa dernière
 --      définition (085, 099) mot pour mot, avec « or public.tresorerie_acces_assistant() » en plus ; l'écriture (with check) ne change pas. L'historique, les paires « pas doublons », les copies,
---      le jour J et la liste des personnes restent fermés. tresorerie_acces_ouvert(), _ecran() et _entrer() ne changent pas : toutes les fonctions d'écriture restent fermées à l'assistant.
+--      et le jour J restent fermés. La liste des personnes (tresorerie_acces) n'est pas touchée : le rôle porte la lit déjà par toute voie (droit posé par 082 et 083), et aucune des 4 lectures
+--      de l'assistant ne la rend. tresorerie_acces_ouvert(), _ecran() et _entrer() ne changent pas : toutes les fonctions d'écriture restent fermées à l'assistant.
 -- Prérequis : 082, 083, 084, 085 et 099 (sinon la migration s'arrête avec une erreur claire et ne change rien).
 -- REJEU : rejouable. À REJOUER après tout rejeu de 007 (redonne des droits), 082, 083, 084, 085 ou 099 (ils remettent les anciennes règles et l'ancienne vue de la prévision).
 -- Retour arrière : scripts/201-revenir.sql. Prouvée par tests/201_tresorerie_assistant.sql et tester-tresorerie-lecture.mjs.

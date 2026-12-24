@@ -522,6 +522,7 @@ select pg_temp.entrer(null, null);
 \ir ../migrations/192_corriger_premiere_facture.sql
 \ir ../migrations/193_meme_facture_hors_taxe.sql
 \ir ../migrations/195_rapport_achats_categories.sql
+\ir ../migrations/196_facture_main_controles.sql
 \ir ../migrations/197_automatique_categories.sql
 \ir ../migrations/199_tresorerie_montant_paye_fige.sql
 \ir ../migrations/200_tresorerie_reporter_paiement.sql

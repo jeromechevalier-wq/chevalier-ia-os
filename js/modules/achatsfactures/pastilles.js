@@ -1,7 +1,7 @@
 // Pastille de contrôle des cartes de factures (module Achats « Factures », 25/11/2026, PR 8a) : calcul PUR, sans appel réseau.
 // Une seule vérité : on appelle exactement `controlerFacture` (celle de l'écran Examiner) ; aucune règle n'est recopiée ici.
 // Les factures « liées » (doublon, IBAN du fournisseur) sont retrouvées dans la liste COMPLÈTE déjà chargée, avec les mêmes règles que l'écran Examiner.
-import { pointsAffiches, controlerFacture, factureDeFournisseurEssai, problemeLecture, sirenDe, PHRASE_PANNE, PHRASE_PAS_ENCORE_LUE, tvaUeDe, candidatsContenu, cleNomFournisseur, ibansReconnusDe, cleDoublon, numerosDe, ttcDateDeVoisine, numerosSansSiren, nombreAcquittes, suiteAcquittes } from './controles.js';
+import { pointsAffiches, controlerFacture, factureDeFournisseurEssai, problemeLecture, sirenDe, PHRASE_PANNE, PHRASE_PAS_ENCORE_LUE, tvaUeDe, candidatsContenu, cleNomFournisseur, ibansReconnusDe, cleDoublon, numerosDe, ttcDateDeVoisine, numerosSansSiren, nombreAcquittes, suiteAcquittes, saisieSansNumero, memesSaisie } from './controles.js';
 import { TEXTES_NON_FACTURE, lecturePasFinie } from './logique.js';
 
 /** Nombre maximal de factures lues pour le même fournisseur : au-delà, l'historique est incomplet (contrôles « indisponibles », jamais verts). */
@@ -41,7 +41,7 @@ function niveauSeul(controles, facture) {
   if (!Array.isArray(controles) || controles.length === 0) return { ...GRISE_ILLISIBLE }; // aucun contrôle calculé : jamais vert par défaut
   const nonFait = ORDRE_NON_FAIT.map((code) => controles.find((c) => c.etat === 'indisponible' && c.nonFait === code)).find(Boolean);
   if (nonFait) return { niveau: 'neutre', rouge: false, texte: texteNonFait(nonFait, facture), nonFait: nonFait.nonFait };
-  if (problemeLecture(facture)) return { niveau: 'neutre', rouge: false, texte: textePasLue(facture), nonFait: 'pas_lue' }; // garde : jamais vert pour une facture pas lue
+  if (problemeLecture(facture) && facture.sans_pdf !== true) return { niveau: 'neutre', rouge: false, texte: textePasLue(facture), nonFait: 'pas_lue' }; // garde : jamais vert pour une facture pas lue (A4 : une saisie sans PDF n'a rien à lire)
   return { niveau: 'ok', rouge: false, texte: `Contrôles automatiques : tout va bien${suiteAcquittes(nombreAcquittes(controles))}` };
 }
 /** Un seul texte par pastille grise : la facture pas lue d'abord, puis la panne, puis le réglage vide. */
@@ -91,6 +91,14 @@ function memesNumeroDe(f, numeros, index, toutes) {
     for (const a of toutes) if (a.numero_normalise) (index.parNumero.get(a.numero_normalise) ?? index.parNumero.set(a.numero_normalise, []).get(a.numero_normalise)).push(a);
   }
   return reunirMemesNumero(numeros.map((n) => (index.parNumero.get(n) ?? []).filter((a) => a.id !== f.id)));
+}
+/** A4 : les factures de toute la liste de même TTC et de même date que `f`. Index fait une fois, à la première saisie sans PDF. */
+function memeTtcDate(f, index, toutes) {
+  if (!index.parTtcDate) {
+    index.parTtcDate = new Map();
+    for (const a of toutes) { const t = ttcDateDeVoisine(a); if (t) (index.parTtcDate.get(t) ?? index.parTtcDate.set(t, []).get(t)).push(a); }
+  }
+  return index.parTtcDate.get(ttcDateDeVoisine(f)) ?? [];
 }
 /** Le groupe BRUT du fournisseur de `f` (même SIREN, sinon même nom), avant tout filtre : la clé de l'index du doublon. */
 const groupeDe = (f, index) => {
@@ -188,6 +196,8 @@ export function calculerPastilles(toutes, nombreLignes, complete, analysesLues, 
       // Contrôles 0 : fournisseur de 500 factures ou plus, liste complète : « Doublon » ne compare que les factures de même numéro (ou même TTC et même date), tirées de l'index.
       // « IBAN » et « Doublon probable » gardent la limite (null : gris, sans effet sur le vert). Liste incomplète : `memes` reste null pour tous (vraie limite).
       if (raison === 'trop' && (siren || tvaUeDe(f.extraction))) options.memesDoublon = memesDoublonDe(f, index, groupeDe(f, index));
+      // A4 : une saisie sans PDF compare le TTC et la date avec toute la liste, avec ou sans SIREN ; liste incomplète : null (non fait).
+      if (saisieSansNumero(f)) options.memesDoublon = incomplete ? null : memesSaisie(f, memeTtcDate(f, index, toutes));
       // FOU1 : sans SIREN, les factures de toute la liste au même numéro ; liste incomplète : null (non fait).
       const numeros = numerosSansSiren(f);
       if (numeros.length) options.memesNumeroSansSiren = incomplete ? null : memesNumeroDe(f, numeros, index, toutes);
@@ -271,7 +281,7 @@ export function pourquoiPasEncore(facture, controles) {
   const liste = Array.isArray(controles) ? controles : [];
   if (liste.length === 1 && liste[0]?.nonFacture) return { code: 'non_facture', phrase: PHRASES_PAS_ENCORE.non_facture, points: 0 };
   let pasLue = false;
-  try { pasLue = Boolean(problemeLecture(facture)); } catch { pasLue = true; }
+  try { pasLue = Boolean((facture.sans_pdf !== true && problemeLecture(facture))); } catch { pasLue = true; }
   if (pasLue) return { code: 'pas_lue', phrase: PHRASES_PAS_ENCORE.pas_lue, points: 0 };
   let n = 0;
   try { n = pointsAffiches(liste).length; } catch { n = 0; }

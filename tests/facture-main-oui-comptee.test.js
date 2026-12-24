@@ -3,7 +3,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { MESSAGES_PAS_COMPTEE, pourquoiSansControles, SQL_SAISIE_EN_DOUBLE, SQL_MEME_CONFIRMEE } from '../functions/src/base/compter-facture.js';
+import { MESSAGES_PAS_COMPTEE, pourquoiSansControles, SQL_MEME_CONFIRMEE } from '../functions/src/base/compter-facture.js';
 import { reponseMemeOui, comptageSaisie, REFUS_MEME_OUI, MESSAGE_SAISIE_PAS_ALLUME } from '../functions/src/base/achats-base.js';
 import { RPC_INTERDITES_N8N, RPC_PERMISES_N8N } from '../functions/src/base/porte-base.js';
 import { confirmer_meme_facture_achat, ajouter_facture_achat_a_la_main } from '../functions/src/mcp/outils/achats.js';
@@ -37,19 +37,20 @@ describe('191 la porte : le « Oui » dit si la facture compte', () => {
       assert.ok(RPC_INTERDITES_N8N.includes(f) && !RPC_PERMISES_N8N.includes(f), f); assert.match(MIGRATION, new RegExp(`function public\\.${f}\\(`));
     }
   });
-  test('la fiche dit « déjà saisie » avant « choisis l\'agence »', async () => {
-    const cx = (oui) => ({ interroger: async (sql) => ({ rows: sql === SQL_SAISIE_EN_DOUBLE ? [{ oui }] : [{ oui: false }] }) });
+  test('A4 : « déjà saisie » ne retient plus avant les contrôles (le point « Doublon » le dit) ; la phrase propose d\'acquitter', async () => {
+    const vus = [];
+    const cx = { interroger: async (sql) => { vus.push(sql); return { rows: [{ oui: false }] }; } };
     const cat = { fonctions: new Map([['facture_meme_a_trancher', [{}]], ['facture_saisie_en_double', [{}]]]) };
-    assert.equal(await pourquoiSansControles(cx(true), cat, F, { aReclamer: true }), MESSAGES_PAS_COMPTEE.saisie_en_double);
-    assert.equal(await pourquoiSansControles(cx(false), cat, F, { aReclamer: true }), MESSAGES_PAS_COMPTEE.agence_a_choisir);
-    assert.equal(await pourquoiSansControles(cx(true), cat, F), null);
+    assert.equal(await pourquoiSansControles(cx, cat, F), null);
+    assert.ok(!vus.some((q) => q.includes('facture_saisie_en_double')));
+    assert.match(MESSAGES_PAS_COMPTEE.saisie_en_double, /acquitte le point « Doublon »/);
+    assert.doesNotMatch(MESSAGES_PAS_COMPTEE.saisie_en_double, /choisis son agence/);
   });
   test('après un « Oui », la fiche dit dès l\'ouverture que l\'autre facture garde la place (reçue ou saisie) ; base sans la fonction : jamais demandé', async () => {
     const vus = [];
     const cx = (oui) => ({ interroger: async (sql) => { vus.push(sql); return { rows: [{ oui: sql === SQL_MEME_CONFIRMEE && oui }] }; } });
     const cat = { fonctions: new Map([['facture_meme_a_trancher', [{}]], ['facture_meme_confirmee', [{}]]]) };
     assert.equal(await pourquoiSansControles(cx(true), cat, F), MESSAGES_PAS_COMPTEE.meme_facture_confirmee);
-    assert.equal(await pourquoiSansControles(cx(true), cat, F, { aReclamer: true }), MESSAGES_PAS_COMPTEE.meme_facture_confirmee);
     assert.equal(await pourquoiSansControles(cx(false), cat, F), null);
     vus.length = 0;
     assert.equal(await pourquoiSansControles(cx(true), { fonctions: new Map([['facture_meme_a_trancher', [{}]]]) }, F), null);
@@ -57,11 +58,11 @@ describe('191 la porte : le « Oui » dit si la facture compte', () => {
   });
   test('juste après le retour arrière (catalogue encore en mémoire) : la fiche s\'ouvre, sous un point de reprise ; une autre erreur remonte', async () => {
     const vus = [];
-    const cx = (code) => ({ interroger: async (sql) => { vus.push(sql); if (sql === SQL_SAISIE_EN_DOUBLE) throw Object.assign(new Error('essai'), { code }); return { rows: [{ oui: false }] }; } });
-    const cat = { fonctions: new Map([['facture_meme_a_trancher', [{}]], ['facture_saisie_en_double', [{}]]]) };
-    assert.equal(await pourquoiSansControles(cx('42883'), cat, F, { aReclamer: true }), MESSAGES_PAS_COMPTEE.agence_a_choisir);
-    assert.match(vus[vus.indexOf(SQL_SAISIE_EN_DOUBLE) + 1], /^rollback to savepoint /);
-    await assert.rejects(pourquoiSansControles(cx('40P01'), cat, F, { aReclamer: true }), { code: '40P01' });
+    const cx = (code) => ({ interroger: async (sql) => { vus.push(sql); if (sql === SQL_MEME_CONFIRMEE) throw Object.assign(new Error('essai'), { code }); return { rows: [{ oui: false }] }; } });
+    const cat = { fonctions: new Map([['facture_meme_a_trancher', [{}]], ['facture_meme_confirmee', [{}]]]) };
+    assert.equal(await pourquoiSansControles(cx('42883'), cat, F), null);
+    assert.match(vus[vus.indexOf(SQL_MEME_CONFIRMEE) + 1], /^rollback to savepoint /);
+    await assert.rejects(pourquoiSansControles(cx('40P01'), cat, F), { code: '40P01' });
   });
 });
 
@@ -83,7 +84,7 @@ describe('191 l\'assistant', () => {
   });
   test('les descriptions disent les cas neufs', () => {
     assert.match(confirmer_meme_facture_achat.description, /compte déjà/);
-    assert.match(ajouter_facture_achat_a_la_main.description, /saisie_en_double/);
+    assert.match(ajouter_facture_achat_a_la_main.description, /« Doublon » si la même facture a déjà été saisie/);
   });
 });
 

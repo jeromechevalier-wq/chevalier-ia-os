@@ -701,6 +701,10 @@ export const COLONNES_VUE_RECONNUS = ['id', 'fournisseur_siren', 'fournisseur_tv
 export const VUE_POINTS_ACQUITTES = 'v_factures_points_acquittes';
 export const COLONNES_POINTS_ACQUITTES = ['id', 'facture_id', 'controle', 'etat_constate', 'constat', 'autre_facture_id', 'raison', 'cree_le', 'cree_par', 'par_ou'];
 /** 179 : les bons liés dont le BL est aussi sur une autre facture (contrôle « Bons de livraison »). */
+/** 121 : les factures saisies à la main et leur `a_reclamer` (encore sans PDF) : LA seule définition d'une « saisie sans PDF » (A4). */
+export const VUE_A_RECLAMER = 'v_factures_a_reclamer';
+/** 121 : les couples « Non, ce sont deux factures ». */
+export const TABLE_MEME_REFUS = 'factures_meme_refus';
 export const VUE_BONS_DEJA = 'v_bons_deja_factures';
 export const COLONNES_BONS_DEJA = ['facture_id', 'bon_numero', 'bl_recu_id', 'autre_facture_id', 'autre_facture_numero'];
 /** Les factures d'origine des IBAN reconnus : lues par paquets de ce nombre d'identifiants. */
