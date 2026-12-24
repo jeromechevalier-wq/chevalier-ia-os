@@ -58,8 +58,9 @@ export const MESSAGE_ALERTE_LIMITE_BL = 'lecture bl alerte limite du jour';
 
 export const CONSIGNE_BL = [
   'Tu lis un bon de livraison (BL) reçu par un artisan du bâtiment et tu réponds par UN SEUL objet JSON, sans texte autour, avec exactement ces clés :',
-  '{"lisible":true ou false,"bons":[{"numero":texte,"date":"AAAA-MM-JJ" ou null}],"numero_sur":true ou false,"fournisseur":{"nom":texte ou null,"siren":texte ou null},"ecrit_a_la_main":[{"texte":texte,"sur":true ou false,"ligne":{"reference":texte ou null,"designation":texte ou null} ou null}]}',
-  '"bons" : un élément par bon de livraison DIFFÉRENT présent dans le document ; "numero" est le numéro du bon de livraison, jamais celui d\'une commande, d\'une facture ou d\'un client.',
+  '{"lisible":true ou false,"type":"livraison" ou "retour" ou null,"bons":[{"numero":texte,"date":"AAAA-MM-JJ" ou null}],"numero_sur":true ou false,"fournisseur":{"nom":texte ou null,"siren":texte ou null},"ecrit_a_la_main":[{"texte":texte,"sur":true ou false,"ligne":{"reference":texte ou null,"designation":texte ou null} ou null}]}',
+  '"bons" : un élément par bon de livraison DIFFÉRENT présent dans le document ; "numero" est le numéro du bon de livraison, jamais celui d\'une commande, d\'une préparation (BP), d\'une facture ou d\'un client. Recopie-le en entier, avec son suffixe s\'il en a un (exemple : 10000001-002).',
+  '"type" : "retour" si le document dit que la marchandise est RENDUE au fournisseur (bon de retour, bon d\'avoir, bon de reprise) ; son "numero" est alors celui du retour, jamais celui du bon de livraison d\'origine. "livraison" pour un bon de livraison ou d\'enlèvement. null si tu hésites.',
   '"fournisseur" : l\'entreprise qui LIVRE (en-tête du bon), jamais le client livré ni l\'adresse de livraison ; "siren" : 9 chiffres s\'ils sont imprimés (SIREN ou début du SIRET).',
   '"numero_sur" : false si tu hésites entre plusieurs numéros. "lisible" : false si la page est floue ou vide.',
   '"ecrit_a_la_main" : les noms écrits AU STYLO sur le bon qui peuvent désigner un chantier (nom d\'un client, d\'un lieu, d\'un chantier), recopiés tels quels. Jamais un texte imprimé, même surligné ; jamais une signature, un paraphe, une coche, un prix, une quantité, une date ou un numéro de téléphone.',
@@ -97,6 +98,10 @@ export const SQL_DU_JOUR = 'with debut as (select date_trunc(\'day\', clock_time
   + 'where w.le >= debut.t and w.geste in (\'commencee\', \'reprise\')';
 export const SQL_LECTURE = 'insert into public.achats_bl_lectures (bl_recu_id, origine, geste, numero, fournisseur, siren, date_bon, etat, raison, essai, modele, lecture_ref) '
   + 'values ($1, \'ia\', \'lecture\', $2, $3, $4, $5::date, $6, $7, $8, $9, $10)';
+// La même, avec le type du scan (migration 179) : jouée seulement quand un type a été lu ; base sans 179 (colonne ou droit absent) : SQL_LECTURE.
+export const SQL_LECTURE_TYPE = 'insert into public.achats_bl_lectures (bl_recu_id, origine, geste, numero, fournisseur, siren, date_bon, etat, raison, essai, modele, lecture_ref, type_bon) '
+  + 'values ($1, \'ia\', \'lecture\', $2, $3, $4, $5::date, $6, $7, $8, $9, $10, $11)';
+const SANS_TYPE = new Set(['42703', '42501']);
 // 180 : les textes au stylo de la lecture qui vient d'être écrite ($2 : son lecture_ref ; $3 : la liste JSON). Jouée mot pour mot par outils/base/tests/180_bl_ecritures_main.sql.
 export const SQL_ECRITURES = 'insert into public.achats_bl_ecritures_main (bl_recu_id, rang, texte, sur, ligne_reference, ligne_designation, lecture_ref) '
   + 'select $1, e.rang, e.texte, e.sur, e.ligne_reference, e.ligne_designation, $2 from jsonb_to_recordset($3::jsonb) as e(rang integer, texte text, sur boolean, ligne_reference text, ligne_designation text)';
@@ -137,12 +142,15 @@ export async function analyserSansIa({ typeMime, octets, lirePages = async (o) =
   return { ia: true, pages };
 }
 
+/** Le type du scan : une livraison ou un retour. Autre chose, ou un doute : rien n'est rangé. */
+export const TYPES_BL = Object.freeze(['livraison', 'retour']);
+
 /** Les bons rendus par l'IA dont le numéro est un texte (dans l'ordre rendu) : ce sont leurs numéros qui partent à `cle_bl`. */
 export const bonsRendus = (json) => (Array.isArray(json?.bons) ? json.bons : []).filter((b) => b && typeof b === 'object' && texteCourt(b.numero, 80));
 
 /**
  * Ce que l'IA a rendu → la lecture à ranger. `cles` : la clé (calculée par la base, null si le numéro n'en a pas) de chaque bon de `bonsRendus(json)`, dans le même ordre.
- * `identite` : celle de l'espace (le client livré). Rend { etat, raison, numero, fournisseur, siren, date_bon }, ou null si la réponse est cassée (l'essai compte, rien n'est écrit).
+ * `identite` : celle de l'espace (le client livré). Rend { etat, raison, numero, fournisseur, siren, date_bon } (et `type_bon` s'il est lu), ou null si la réponse est cassée (l'essai compte, rien n'est écrit).
  * Le numéro rangé est celui d'un bon dont la clé est la clé retenue (jamais un « numéro » sans clé, que la base refuserait), avec SA date.
  */
 export function interpreterLecture(json, cles, identite = null) {
@@ -163,7 +171,7 @@ export function interpreterLecture(json, cles, identite = null) {
     const nomsClient = (identite.noms ?? []).map(nomCompare).filter((n) => n.length >= 3);
     if ((siren && sirenClient && siren === sirenClient) || (fournisseur && nomsClient.includes(nomCompare(fournisseur)))) { fournisseur = null; siren = null; }
   }
-  return { etat: 'lu', raison: null, numero: texteCourt(retenu.numero, 80), fournisseur, siren, date_bon: dateIso(retenu.date) };
+  return { etat: 'lu', raison: null, numero: texteCourt(retenu.numero, 80), fournisseur, siren, date_bon: dateIso(retenu.date), ...(TYPES_BL.includes(json.type) ? { type_bon: json.type } : {}) };
 }
 
 /**
@@ -223,12 +231,14 @@ export function creerServiceLectureBl({
     const ecrire = async (x) => {
       await cx.interroger('savepoint lecture_bl');
       try {
-        await cx.interroger(SQL_LECTURE, [bl.id, x.numero, x.fournisseur, x.siren, x.date_bon, x.etat, x.raison, essai, modeleRepondu, `${bl.id}/${essai}`]);
+        const valeurs = [bl.id, x.numero, x.fournisseur, x.siren, x.date_bon, x.etat, x.raison, essai, modeleRepondu, `${bl.id}/${essai}`];
+        await (x.type_bon ? cx.interroger(SQL_LECTURE_TYPE, [...valeurs, x.type_bon]) : cx.interroger(SQL_LECTURE, valeurs));
         await cx.interroger('release savepoint lecture_bl');
         return x.etat;
       } catch (e) {
         await cx.interroger('rollback to savepoint lecture_bl');
         if (e?.code === '23505') return null;
+        if (x.type_bon && SANS_TYPE.has(e?.code)) return ecrire({ ...x, type_bon: null });
         if (x.etat !== 'erreur' && (e?.code === '23514' || e?.code === '23502' || /^22/.test(String(e?.code ?? '')))) return 'refus';
         throw e;
       }

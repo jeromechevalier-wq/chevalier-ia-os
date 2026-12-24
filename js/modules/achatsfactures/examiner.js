@@ -19,7 +19,7 @@ import { creerZonePdf } from './pdf-lecteur.js';
 import { colonnesUtiles, bonsDe, intertitres, aDesBonsLisibles, BULLE_BL_NON_RELEVE, prixImprime, fraisImprime, aDeuxPrix, lectureQuiColle } from './lignes-facture.js';
 import { TEXTES_REPERES, indexerReperes, rangeeReperable, etatReperes, rangeesCliquables, cadresDeLignesPermis, cadresDeChamp, sansCadreDeLigne, estEcoContribution, CHAMPS_REPERABLES, cadresDeLigne, cadresDeBon, cadresAPoser, cadresDeLigneEtDeSonBon, premiereLigneDuBon, ligneDuBon, autresLignesDuBon, statutReperes, bulleReperes, etiquetteLigne, etiquetteBon, phraseReperes } from './reperes-facture.js';
 import { chargement as chargementListe, etatErreur, etatVide } from './composants.js';
-import { controlerFacture, alertesAffichees, problemeLecture, synthese, normaliserIban, sirenDe, tvaUeDe, numeroFournisseurAffiche, controlesApresDecision, factureDeFournisseurEssai, acquittable, constatDe, normaliserRaison } from './controles.js';
+import { controlerFacture, alertesAffichees, problemeLecture, synthese, normaliserIban, sirenDe, tvaUeDe, numeroFournisseurAffiche, controlesApresDecision, factureDeFournisseurEssai, acquittable, EXPLICATION_OBLIGATOIRE, constatDe, normaliserRaison } from './controles.js';
 import { etiquetteTest } from '../achatscommun/essai.js';
 import { chargerIdentiteEspace } from '../achatscommun/identite-espace.js';
 import { enDepassement, enDiscussion, petitsBandeaux, bandeauxFacture, depassementsParLigne, mentionLigne, confirmationAccepter, messagePrixAccepte, corpsLigne, TITRE_ACCEPTER_PRIX, MESSAGE_A_NEGOCIER, MESSAGE_DEJA_A_NEGOCIER, TEXTES as TEXTES_NEGOCIER, discussionEnCours, negociationEnCoursOuverte, discussionTerminee, sansNouvelleNegociation, prixConvenuDuBandeau, articleAvecReference, PHRASE_CLOTURE, TITRE_CLORE } from '../achatscommun/a-negocier.js';
@@ -329,7 +329,8 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     setTimeout(() => { bonsEnAttente = false; redessinerBons(); }, 400);
   }
   const etapeBons = creerEtapeBons({ donnees: () => creerDonneesBl({ client: clientBase(), clientPage: rapide.client(clientBase()), actions: actionsBase() }), redessiner: redessinerBons, lecture: () => compteLecteur(),
-    repere: () => repereEtape, voirBl: (bl) => montrerBl(bl), blVu: () => blVu });
+    repere: () => repereEtape, voirBl: (bl) => montrerBl(bl), blVu: () => blVu,
+    explique: () => Boolean(d && lePoint('bons_deja_factures')?.acquitte), apresGeste: () => relireBonsAilleurs() });
   const etape = creerEtapeChantiers({
     bons: etapeBons,
     donnees: () => creerDonneesAffectation({ client: rapide.client(clientBase()), actions: actionsBase() }), redessiner: () => { void redessinerApresEtape(); },
@@ -485,20 +486,24 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
       // 177 : l'agence que la mémoire propose pour ce dépôt (ou ce SIRET) ; ne lève jamais (vue absente : les propositions d'avant).
       f.statut === 'a_valider' && typeof dn.lireAgenceLue === 'function' ? dn.lireAgenceLue(f.id) : Promise.resolve(null),
       // 178 : l'étoile du texte qui désigne l'agence ; ne lève jamais (vue absente : le réglage par fournisseur d'avant).
-      f.statut !== 'refusee' && typeof dn.lireLiensAgence === 'function' ? dn.lireLiensAgence(f.id) : Promise.resolve(null)]);
+      f.statut !== 'refusee' && typeof dn.lireLiensAgence === 'function' ? dn.lireLiensAgence(f.id) : Promise.resolve(null),
+      // 179 : les bons déjà sur une autre facture ; undefined (vue absente) : pas de contrôle ; null (panne) : contrôle non fait.
+      typeof dn.lireBonsDejaFactures === 'function' ? dn.lireBonsDejaFactures(f.id) : Promise.resolve(undefined)]);
     void etape.charger(f, { silencieux });
-    // La file ne laisse partir que 3 lectures à la fois, dans l'ordre des demandes : ce que la page n'attend pas pour s'afficher (historique, contrôle du prix, bons de livraison) passe APRÈS
-    // tout ce qu'elle attend ; tout de suite si les réponses sont déjà en réserve (appel unique, retour immédiat : aucun réseau), ou si l'appelant attend le contrôle du prix.
-    let controle = null;
+    // La file ne laisse partir que 3 lectures à la fois, dans l'ordre des demandes : le contrôle du prix se range donc derrière les lectures ci-dessus, mais SANS attendre leurs réponses (R4 :
+    // une seule lecture lente ne doit pas retarder l'alerte de prix). Historique et bons de livraison passent APRÈS tout ce que la page attend ; tout de suite si les réponses sont déjà en
+    // réserve (appel unique, retour immédiat : aucun réseau), ou si l'appelant attend le contrôle du prix.
+    const controle = lirePrixSur(dn, f);
+    if (!attendrePrix) void controle.then((prixLu) => appliquerPrix(prixLu, c));
+    let suiteLancee = false;
     const lancerLaSuite = () => {
-      if (controle) return;
+      if (suiteLancee) return;
+      suiteLancee = true;
       void historique.charger(f.id, { silencieux });
-      controle = lirePrixSur(dn, f);
-      if (!attendrePrix) void controle.then((prixLu) => appliquerPrix(prixLu, c));
       void etapeBons.charger(f);
     };
     if (attendrePrix || rapide.servie()) lancerLaSuite();
-    const [li, me, ch, ag, es, te, rp, qui, nc, co, nl, ir, ei, rj, rpr, cpt, mn, pa, ap, al, lia] = await essentielles;
+    const [li, me, ch, ag, es, te, rp, qui, nc, co, nl, ir, ei, rj, rpr, cpt, mn, pa, ap, al, lia, ba] = await essentielles;
     if (!vivant || n !== numeroLecture) return;
     if (attendrePrix) {
       const prixLu = await controle;
@@ -524,7 +529,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     const memesDoublon = me.status === 'fulfilled' && me.value === null && typeof dn.listerMemeCleDoublon === 'function' ? await dn.listerMemeCleDoublon(f).catch((e) => { console.warn('Facture : lecture ciblée du doublon impossible', e?.code ?? e?.message); return null; }) : undefined;
     const interrupteur = await interrupteurLu;
     if (!vivant || n !== numeroLecture) return;
-    d = { f, sansValidation: interrupteur.allume, etatIa: val(ei), rejet: val(rj), comptage: interrupteur.panne ? { etat: 'panne' } : val(cpt), contenu, correction, toutesLignes, natures: val(nl)?.parLigne instanceof Map ? val(nl) : { etat: 'absente', parLigne: new Map() }, lignes: correction?.lignes ? correction.lignes.filter((l) => !l.ligne_vide) : val(li), meme: voisinesLues, ...(memesDoublon !== undefined ? { memesDoublon } : {}), memesNumeroSansSiren: val(mn), pointsAcquittes: pointsAvant() ?? val(pa) ?? { liste: [], lisible: false }, essais: val(es), tests: val(te), agencePosee: val(ap), agenceLue: val(al), chantiers: val(ch), agences: val(ag), memeEnEchec: me.status === 'rejected', identite: val(qui), nomsCourts: val(nc), ibansReconnus: Array.isArray(val(ir)?.liste) ? val(ir).liste : [], reconnaissanceLisible: val(ir)?.lisible === true, reperes: Array.isArray(val(rpr)) ? indexerReperes(val(rpr), toutesLignes) : null };   // CAD : null = la lecture des cadres a échoué (jamais confondu avec « aucun cadre »)
+    d = { f, sansValidation: interrupteur.allume, etatIa: val(ei), rejet: val(rj), comptage: interrupteur.panne ? { etat: 'panne' } : val(cpt), contenu, correction, toutesLignes, natures: val(nl)?.parLigne instanceof Map ? val(nl) : { etat: 'absente', parLigne: new Map() }, lignes: correction?.lignes ? correction.lignes.filter((l) => !l.ligne_vide) : val(li), meme: voisinesLues, ...(memesDoublon !== undefined ? { memesDoublon } : {}), memesNumeroSansSiren: val(mn), pointsAcquittes: pointsAvant() ?? val(pa) ?? { liste: [], lisible: false }, bonsAilleurs: val(ba), essais: val(es), tests: val(te), agencePosee: val(ap), agenceLue: val(al), chantiers: val(ch), agences: val(ag), memeEnEchec: me.status === 'rejected', identite: val(qui), nomsCourts: val(nc), ibansReconnus: Array.isArray(val(ir)?.liste) ? val(ir).liste : [], reconnaissanceLisible: val(ir)?.lisible === true, reperes: Array.isArray(val(rpr)) ? indexerReperes(val(rpr), toutesLignes) : null };   // CAD : null = la lecture des cadres a échoué (jamais confondu avec « aucun cadre »)
     // Le repère choisi ne vaut que pour une ligne encore affichée (lignes remplacées depuis : plus de cadre, jamais celui d'une autre ligne).
     // CAD : une case de l'en-tête (« champ ») n'est attachée à aucune ligne : ce choix survit à la relecture.
     if (repereChoisi && repereChoisi.type !== 'champ' && !(toutesLignes ?? []).some((l) => l.id && String(l.id) === repereChoisi.ligneId)) repereChoisi = null;
@@ -655,7 +660,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   const estFactureTest = (f) => (d?.tests ? d.tests.has(f.id) : essaiDe(f));
   // B1a : l'agence du contrôle : à traiter, celle de la case « Agence » (choisie par la personne ou proposée ; vidée : aucune) ; décidée, celle de la base.
   const agenceDuControle = () => (d.f.statut === 'a_valider' ? choixAgence?.id : d.f.etablissement_id) ?? null;
-  const controlesDe = () => controlerFacture(d.f, d.meme, d.lignes, d.identite ?? null, { fournisseurEssai: essaiDe(d.f), ibansReconnus: d.ibansReconnus ?? [], agences: d.agences ?? null, agenceChoisie: agenceDuControle(), ...(d.memesDoublon !== undefined ? { memesDoublon: d.memesDoublon } : {}), memesNumeroSansSiren: d.memesNumeroSansSiren, pointsAcquittes: d.pointsAcquittes?.liste, ...(d.contenu ? { contenu: { ...d.contenu, lignes: d.lignes, test: estFactureTest(d.f) } } : {}) });
+  const controlesDe = () => controlerFacture(d.f, d.meme, d.lignes, d.identite ?? null, { fournisseurEssai: essaiDe(d.f), ibansReconnus: d.ibansReconnus ?? [], agences: d.agences ?? null, agenceChoisie: agenceDuControle(), ...(d.memesDoublon !== undefined ? { memesDoublon: d.memesDoublon } : {}), memesNumeroSansSiren: d.memesNumeroSansSiren, pointsAcquittes: d.pointsAcquittes?.liste, bonsAilleurs: d.bonsAilleurs, ...(d.contenu ? { contenu: { ...d.contenu, lignes: d.lignes, test: estFactureTest(d.f) } } : {}) });
   // Règle du 02/12/2026 (« – » suivi d'un ⓘ) : un champ que la lecture n'a pas trouvé montre « – ⓘ » ; `bulle` dit pourquoi (par défaut : « Non lu sur la facture. »).
   const ligneChamp = (libelle, valeur, cle, bulle = lecturePasFinie(d?.f)?.bulle ?? BULLES_FACTURE.nonLu) => h('div', { class: 'champ-lu', dataset: { champ: cle } }, h('span', { class: 'etiquette' }, libelle), h('span', { class: 'valeur-lue' }, ouManque(valeur, bulle, libelle)));
 
@@ -1017,6 +1022,15 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
       if (ici()) suivreAcquittements();
     }
   }
+  /** Un geste de l'étape « Bons de livraison » (179) : le contrôle « facturé deux fois ? » est relu et redessiné sur place. */
+  async function relireBonsAilleurs() {
+    const id = d?.f?.id;
+    if (!id || typeof donnees().lireBonsDejaFactures !== 'function') return;
+    const lus = await donnees().lireBonsDejaFactures(id);
+    if (!vivant || d?.f?.id !== id) return;
+    d.bonsAilleurs = lus;
+    suivreAcquittements();
+  }
   const ligneLocale = (corps) => (liste) => [...liste.filter((x) => x.controle !== corps.controle), { ...corps, id: null, cree_le: new Date().toISOString(), cree_par: moi, par_ou: 'ecran' }];
   const erreurDuPoint = (id) => { acquitErreur = { controle: id, texte: TEXTES_ACQUITTER.erreur }; if (vivant && d) majControles(); };
 
@@ -1043,11 +1057,15 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   async function enregistrerRaison() {
     const id = raisonOuverte?.controle;
     const c = id ? lePoint(id) : null;
-    if (acquitEnCours || !c?.acquitte) return;
+    if (acquitEnCours || !c || !(c.acquitte || (EXPLICATION_OBLIGATOIRE.includes(id) && acquittable(c)))) return;
     const raison = normaliserRaison(raisonOuverte.texte);
+    if (!raison && !c.acquitte) { raisonOuverte.erreur = TEXTES_ACQUITTER.pourquoiVide; majControles(); poserFocus('[data-champ="raison-acquittement"]'); return; }
     if (!raison) { raisonOuverte = null; majControles(); return; }
     const corps = { facture_id: d.f.id, controle: id, ...constatDuPoint(c), raison };
-    if (await gesteAcquittement(d.f.id, () => donnees().acquitterPoint(corps), ligneLocale(corps))) raisonOuverte = null;
+    if (await gesteAcquittement(d.f.id, () => donnees().acquitterPoint(corps), ligneLocale(corps))) {
+      raisonOuverte = null;
+      if (!c.acquitte) toast(TEXTES_ACQUITTER.toast, { duree: DUREE_ANNULATION, action: { libelle: 'Annuler', surClic: () => annulerAcquittement(corps.facture_id, id) } });
+    }
     else if (raisonOuverte) raisonOuverte.erreur = TEXTES_ACQUITTER.erreur;
     if (vivant && d) majControles();
   }
@@ -1067,7 +1085,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
       acquitter: () => acquitter(id), annuler: () => annulerAcquittement(d.f.id, id), enregistrerRaison, corrigerNumero: corrigerNumeroDuPoint, rejeter: () => rejeter('doublon'),
       ouvrirRaison: () => { raisonOuverte = { controle: id, texte: '', erreur: '' }; majControles(); poserFocus('[data-champ="raison-acquittement"]'); },
       surTexte: (v) => { if (raisonOuverte) raisonOuverte.texte = v; },
-      fermerRaison: () => { raisonOuverte = null; majControles(); poserFocus(`[data-controle="${id}"] [data-action="ajouter-raison"]`); },
+      fermerRaison: () => { raisonOuverte = null; majControles(); poserFocus(`[data-controle="${id}"] [data-action="${EXPLICATION_OBLIGATOIRE.includes(id) ? 'acquitter' : 'ajouter-raison'}"]`); },
     });
   }
 

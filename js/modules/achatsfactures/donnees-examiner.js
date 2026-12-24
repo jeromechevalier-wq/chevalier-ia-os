@@ -5,7 +5,7 @@
 import { lireLiensFacture } from './affectation-donnees.js';
 import { LIMITE_HISTORIQUE, reunirMemesNumero } from './pastilles.js';
 import { attendreNomsCourts } from '../achatscommun/noms-courts.js';
-import { lireIbansReconnusDuFournisseur, lireIbansReconnusEtat, lirePointsAcquittesEspace, TABLE_FACTURES, TABLE_CHANTIERS, TABLE_AGENCES, COLONNES_LIGNES_CONTENU, PAQUET_LIGNES } from './donnees.js';
+import { lireIbansReconnusDuFournisseur, lireIbansReconnusEtat, lirePointsAcquittesEspace, lireBonsAilleurs, TABLE_FACTURES, TABLE_CHANTIERS, TABLE_AGENCES, COLONNES_LIGNES_CONTENU, PAQUET_LIGNES } from './donnees.js';
 import { corpsCreationAgence } from './agences.js';
 import { cleNomFournisseur, candidatsContenu, sirenDe, tvaUeDe } from './controles.js';
 import { marquerAttenteLecture } from './logique.js';
@@ -243,6 +243,7 @@ export function creerDonneesExaminer({ client, actions }) {
   const lireIbansReconnusAvecEtat = (cle) => lireIbansReconnusEtat(valeur(client), cle);
 
   /** Acquitter 2 : les points acquittés de cette facture : { liste, lisible } ; `lisible` faux (base Supabase, 142 pas installée, panne) : aucun bouton « Acquitter », les points restent allumés. */
+  const lireBonsDejaFactures = (id) => lireBonsAilleurs(valeur(client), id); // 179
   const lirePointsAcquittes = async (id) => { const l = await lirePointsAcquittesEspace(valeur(client), id); return { liste: l ?? [], lisible: l !== null }; };
 
   /** A41 : les fournisseurs d'essai ({ ids, sirens }), ou null (aucun connu : contrôle SIRET normal). */
@@ -441,7 +442,7 @@ export function creerDonneesExaminer({ client, actions }) {
   /** 178 : l'étoile d'un lien (« auto », « manuel », « sans_ia ») ; `modeVu` : celle affichée. */
   const reglerModeLien = (id, mode, modeVu) => valeur(actions).appelerActionMetier('regler_mode_choix_ia', { id, mode, mode_vu: modeVu });
 
-  return { choisirAgence, lireLiensAgence, reglerModeLien, poserAgence, retirerAgence, lireAgencePosee, lireAgenceLue, reconnaitreIban, retirerIbanReconnu, lirePointsAcquittes, acquitterPoint, annulerAcquittement, lireFacture, listerMemeFournisseur, listerMemeCleDoublon, listerMemeNumero, listerMemeTvaUe, listerMemeNom, lireLignesContenu, listerChantiers, listerAgences, lireNomsCourts, listerLignes, lireNaturesLignes, lireReperes, choisirNatureArticle, lireReprise, listerEssais, listerIbansReconnus, lireIbansReconnusAvecEtat, lireTestFacture, lienPdf, decider, creerAgence, creerChantier, rouvrir, relier,
+  return { choisirAgence, lireLiensAgence, reglerModeLien, poserAgence, retirerAgence, lireAgencePosee, lireAgenceLue, reconnaitreIban, retirerIbanReconnu, lirePointsAcquittes, lireBonsDejaFactures, acquitterPoint, annulerAcquittement, lireFacture, listerMemeFournisseur, listerMemeCleDoublon, listerMemeNumero, listerMemeTvaUe, listerMemeNom, lireLignesContenu, listerChantiers, listerAgences, lireNomsCourts, listerLignes, lireNaturesLignes, lireReperes, choisirNatureArticle, lireReprise, listerEssais, listerIbansReconnus, lireIbansReconnusAvecEtat, lireTestFacture, lienPdf, decider, creerAgence, creerChantier, rouvrir, relier,
     changerChantier, estSupabase, rejeter, annulerRejet, lireNumeroOriginalDe, lireEtatIa, lireRejet, lireComptage, changerAgence, lireCorrectionsFacture, gestesDeCorrection, lireDepassements, lireDiscussions, lireDiscussionsDeFacture, lireNegociations, lireAvoirs, lireLettres, mettreANegocier, accepterPrix, noterResultat, noterSuivi };
 }
 
