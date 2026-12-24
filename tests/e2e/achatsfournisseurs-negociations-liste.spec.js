@@ -3,7 +3,7 @@
 // Un test par critère (le nom commence par son numéro N1 à N10, N16, N30), une capture par critère. Réseau SIMULÉ (window.__accesBase), aucun appel réel. Fournisseurs inventés. Ordinateur seulement.
 import { fileURLToPath } from 'node:url';
 import { readFile } from 'node:fs/promises';
-import { test, expect, connecter, ecrireDocument, jour } from './outils.js';
+import { test, expect, connecter, ecrireDocument, jour, montrerEntree } from './outils.js';
 import { IBAN, IBAN2 } from '../fixtures/achats/fournisseurs.js';
 import { poserFauxPreferences, lignesPreferences } from './_faux-preferences.js';
 import { AN, AVANT, avoirNegociation, colonneCout } from './_couts-hausses.js';
@@ -109,7 +109,7 @@ async function cocher(page, valeur) {
 const noms = (page) => page.locator('tr.ligne-liste [data-action="ouvrir-fiche"]').allTextContents();
 const pastilles = (page) => page.locator('.page-fournisseurs .pastille-filtre');
 const allumees = (page) => page.locator('.menu .menu-entree[aria-current="page"] > .menu-texte').allTextContents();
-async function elargir(page) { if (await page.locator('.coquille[data-menu="replie"]').count()) await page.getByRole('button', { name: 'Élargir le menu' }).click(); }
+async function elargir(page) { if (await page.locator('.coquille[data-menu="replie"]').count()) await page.getByRole('button', { name: 'Afficher le menu' }).click(); }
 async function ouvrir(page, route = MENU_FOURN) {
   await connecter(page, undefined, { route });
   await elargir(page);
@@ -120,7 +120,7 @@ const bulle = (zone) => zone.locator('[data-role="donnee-manquante"] [role="tool
 test('N1-menu-ouvre-la-liste A15-1 : « Négociations » du menu ouvre la liste des fournisseurs, les quatre statuts cochés (« Terminé » compris)', async ({ page }) => {
   await poserBase(page);
   await ouvrir(page);
-  await entree(page, MENU_NEG).click();
+  await montrerEntree(page, MENU_NEG); await entree(page, MENU_NEG).click();
   await expect(page).toHaveURL(/#\/achatsfournisseurs\/liste\/negociations(\?.*)?$/);
   await expect(titre(page)).toHaveText('Négociations');
   await expect(pastilles(page)).toHaveCount(0); // les statuts de la vue ne sont pas des filtres ajoutés
@@ -166,7 +166,7 @@ test('N3-filtre A15-4 : décocher « Terminé » le cache (sans pastille) ; les 
   await expect(lignes(page)).toHaveCount(5);
   await expect(phrase(page)).toContainText('vue : tous les fournisseurs');
   await expect(page).toHaveURL(/liste\/negociations(\?.*)?$/);
-  await entree(page, MENU_FOURN).click();
+  await montrerEntree(page, MENU_FOURN); await entree(page, MENU_FOURN).click();
   // « Tous les fournisseurs » : cocher « Terminé » montre les terminés, avec sa pastille retirable (le filtre de la liste, pas ceux de la vue).
   await page.locator('[data-action="filtres"]').click();
   await (await cocher(page, 'termine')).check();
@@ -200,7 +200,7 @@ test('N5-lecture : en lecture « … » et l’avis du filtre ; puis les nombres
   await ouvrir(page);
   await expect(cellule(page, 'f-a').locator('[data-role="negociation-lecture"]')).toHaveText('…'); // « Tous les fournisseurs » : la colonne « Négociations »
   await expect(page.locator('[data-action="exporter-fournisseurs"]')).toBeDisabled();
-  await entree(page, MENU_NEG).click();
+  await montrerEntree(page, MENU_NEG); await entree(page, MENU_NEG).click();
   await expect(page.locator('[data-role="texte-sans-resultat"]')).toHaveText('Les négociations ne sont pas encore lues : le filtre s’appliquera dans un instant.');
   await capturer(page, 'N5-en-lecture');
   await page.evaluate(() => window.__liberer());
@@ -227,7 +227,7 @@ test('N6-coherence A15-2 : le chiffre du menu = le nombre de lignes de la liste 
   await expect(chiffreMenu(page)).toContainText('3');
   await expect(entree(page, 'tableauachats/negociations')).toHaveCount(0); // N5 : l'ancien écran et son compteur n'existent plus
   await capturer(page, 'A15-2-chiffre-du-menu');
-  await entree(page, MENU_FOURN).click();
+  await montrerEntree(page, MENU_FOURN); await entree(page, MENU_FOURN).click();
   await page.locator('th[data-colonne="negociation"] button.tri').click();
   await expect.poll(async () => (await noms(page))[0]).toBe('Fournisseur de test A');
   await page.locator('th[data-colonne="negociation"] button.tri').click();
@@ -276,7 +276,7 @@ test('N7-menu : « Négociations » seule sur la liste filtrée, « Fournisseurs
   await ouvrir(page, MENU_NEG);
   await expect.poll(() => allumees(page)).toEqual(['Négociations']);
   await capturer(page, 'N7-menu-negociations');
-  await entree(page, MENU_FOURN).click();
+  await montrerEntree(page, MENU_FOURN); await entree(page, MENU_FOURN).click();
   await expect.poll(() => allumees(page)).toEqual(['Fournisseurs']);
   await capturer(page, 'N7-menu-fournisseurs');
   await ligne(page, 'f-a').locator('[data-action="ouvrir-fiche"]').click();
@@ -291,9 +291,9 @@ test('N8-adresses : les adresses d’avant gardent leur sens ; la fiche sous « 
   // L'écran n'est pas remonté entre `liste` et `liste/negociations` : même élément, recherche gardée.
   await page.getByRole('searchbox', { name: 'Rechercher un fournisseur' }).fill('test');
   await page.locator('.page-fournisseurs').evaluate((e) => { e.__marque = 1; });
-  await entree(page, MENU_NEG).click();
+  await montrerEntree(page, MENU_NEG); await entree(page, MENU_NEG).click();
   await expect(lignes(page)).toHaveCount(4);
-  await entree(page, MENU_FOURN).click();
+  await montrerEntree(page, MENU_FOURN); await entree(page, MENU_FOURN).click();
   await expect(lignes(page)).toHaveCount(5);
   expect(await page.locator('.page-fournisseurs').evaluate((e) => e.__marque)).toBe(1);
   await expect(page.getByRole('searchbox', { name: 'Rechercher un fournisseur' })).toHaveValue('test');
@@ -337,12 +337,12 @@ test('N9-memoire : un filtre IBAN ajouté reste après « Négociations » puis 
   await page.locator('.dialogue-filtres [data-groupe="iban"] input').fill(IBAN2.slice(0, 6));
   await page.locator('.dialogue-filtres').getByRole('button', { name: 'Appliquer' }).click();
   await expect(pastilles(page)).toHaveCount(1);
-  await entree(page, MENU_NEG).click();
+  await montrerEntree(page, MENU_NEG); await entree(page, MENU_NEG).click();
   await expect(pastilles(page)).toHaveCount(1); // le filtre IBAN seul : les statuts sont ceux de la vue
   await expect(titre(page)).toHaveText('Négociations');
   await capturer(page, 'N9-memoire');
-  await entree(page, 'achatschantiers/liste').click(); // on quitte l'écran : la mémoire de page rejoue les critères au retour
-  await entree(page, MENU_FOURN).click();
+  await montrerEntree(page, 'achatschantiers/liste'); await entree(page, 'achatschantiers/liste').click(); // on quitte l'écran : la mémoire de page rejoue les critères au retour
+  await montrerEntree(page, MENU_FOURN); await entree(page, MENU_FOURN).click();
   await expect(pastilles(page)).toHaveCount(1);
   await expect(pastilles(page)).toContainText('IBAN');
   await expect(page.locator('.barre-postes .poste, [data-role="onglet-travail"]')).toHaveCount(0);
@@ -426,7 +426,7 @@ test('N30-largeur : à 1440 px, menu ouvert comme replié, toutes les colonnes e
   // « · SIREN … » est toujours sous le nom, d'un seul tenant, quelle que soit la largeur de la colonne.
   expect(await page.locator('tr.ligne-liste [data-role="siren"]').evaluateAll((l) => l.map((x) => x.getBoundingClientRect().top >= x.parentElement.querySelector('.cellule-nom').getBoundingClientRect().bottom - 1 && x.getClientRects().length === 1))).toEqual([true, true, true, true, true]);
   await expect(page.locator('td.col-actions .bouton')).toHaveCount(0); // plus de bouton « J’ai vérifié / J’ai appelé » (12/12/2026)
-  await page.getByRole('button', { name: 'Replier le menu' }).click();
+  await page.getByRole('button', { name: 'Masquer le menu' }).click();
   await tient('replié');
 });
 
@@ -503,9 +503,9 @@ test('V2 colonnes par vue : cacher ou ajouter une colonne dans « Négociations 
   await page.locator('.dialogue-colonnes').getByRole('button', { name: 'Appliquer' }).click();
   await expect.poll(() => entetes(page)).toEqual([...COLONNES_NEG, 'factures']);
   await expect.poll(async () => (await lignesPreferences(page)).length).toBe(1);
-  await entree(page, MENU_FOURN).click();
+  await montrerEntree(page, MENU_FOURN); await entree(page, MENU_FOURN).click();
   await expect.poll(() => entetes(page)).toEqual(TOUTES_COLONNES);
-  await entree(page, MENU_NEG).click();
+  await montrerEntree(page, MENU_NEG); await entree(page, MENU_NEG).click();
   await expect.poll(() => entetes(page)).toEqual([...COLONNES_NEG, 'factures']);
   await page.locator('[data-action="ouvrir-vues"]').click();
   await page.locator('[data-action="enregistrer-vue"]').click();
@@ -564,7 +564,7 @@ test('R6 l’entrée de menu ramène à la vue fournie quand une de « Mes vues 
   await page.locator('[data-role="nom-vue"]').fill('Ma liste');
   await page.locator('.dialogue-nouvelle-vue').getByRole('button', { name: 'Enregistrer' }).click();
   await expect(titre(page)).toHaveText('Ma liste');
-  await entree(page, MENU_FOURN).click();
+  await montrerEntree(page, MENU_FOURN); await entree(page, MENU_FOURN).click();
   await expect(titre(page)).toHaveText('Tous les fournisseurs');
 });
 
@@ -574,7 +574,7 @@ test('A15 noms du menu (par familles depuis le 23/12/2026) : « Fournisseurs »,
   for (const [chemin, nom] of [[MENU_FOURN, 'Fournisseurs'], ['achatschantiers/liste', 'Chantiers'], ['achatsarticles/liste', 'Liste'], ['achatsfactures/liste', 'Toutes'], ['achatsfactures/liste/a-examiner', 'En cours']]) {
     await expect(entree(page, chemin).locator('.menu-texte')).toHaveText(nom);
   }
-  await entree(page, 'achatsfactures/liste').click();
+  await montrerEntree(page, 'achatsfactures/liste'); await entree(page, 'achatsfactures/liste').click();
   await expect(page.locator('h1').filter({ visible: true }).first()).toContainText(/factures/i);
   await expect(page.locator('h1').filter({ visible: true }).first()).toContainText('Toutes les factures');
   await expect(page.locator('body')).not.toContainText('Tous les articles');
@@ -596,7 +596,7 @@ test('AVL-3 « Avoir envisageable » dans « Négociations » : total du fournis
   await ouvrir(page);
   await expect(page.locator('table.tableau-fournisseurs th[data-colonne]').first()).toBeVisible();
   await expect.poll(() => entetes(page)).toEqual(TOUTES_COLONNES);
-  await entree(page, MENU_NEG).click();
+  await montrerEntree(page, MENU_NEG); await entree(page, MENU_NEG).click();
   await montrerAvoir(page);
   await expect(caseAvoir(page, 'f-a').locator('[data-role="avoir-montant"]')).toHaveText(/^280\s€$/);
   await expect(caseAvoir(page, 'f-a').locator('[data-role="avoir-sans-calcul"]')).toHaveText('1 article sans calcul');
@@ -629,17 +629,17 @@ test('BUG-2 « Négociations » au menu : aucune barre d’onglets, même avec d
   const cadre = page.locator('.barre-postes-cadre');
   await ligne(page, 'f-a').locator('[data-action="ouvrir-fiche"]').click();
   await expect(onglets).toHaveCount(1);
-  await entree(page, MENU_FOURN).click();
+  await montrerEntree(page, MENU_FOURN); await entree(page, MENU_FOURN).click();
   await ligne(page, 'f-b').locator('[data-action="ouvrir-fiche"]').click();
   await expect(onglets).toHaveCount(2);
-  await entree(page, MENU_NEG).click();
+  await montrerEntree(page, MENU_NEG); await entree(page, MENU_NEG).click();
   await expect(titre(page)).toHaveText('Négociations');
   await expect(lignes(page)).toHaveCount(4); // la lecture se termine : plus de « Les négociations ne sont pas encore lues »
   await expect(onglets).toHaveCount(0);
   await expect(cadre).toBeHidden();
   await expect(page.locator('[data-role="barre-sous-postes"]')).toBeHidden();
   await page.screenshot({ path: fileURLToPath(new URL('./captures/bugs-barre-onglets/2-negociations-sans-barre.png', import.meta.url)), animations: 'disabled' });
-  await entree(page, MENU_FOURN).click();
+  await montrerEntree(page, MENU_FOURN); await entree(page, MENU_FOURN).click();
   await expect(onglets).toHaveCount(2); // cachés, jamais perdus
   await expect(cadre).toBeVisible();
 });

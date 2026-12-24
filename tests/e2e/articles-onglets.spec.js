@@ -3,7 +3,7 @@
 // par son numéro B1 à B9), ordinateur seulement, UNE capture par critère dans captures/articles-onglets/. Faux réseau : celui de Factures (_faux-reseau-factures-onglets.js) + les tables des articles servies ici.
 // Noms inventés ; aucun prénom, aucune vraie donnée. Exemple chiffré à 100 € : le moins cher à 100 €, les autres à 105 € (écart 5 %, rouge) et 110 € (10 %).
 import { fileURLToPath } from 'node:url';
-import { test, expect, connecter, ecrireDocument } from './outils.js';
+import { test, expect, connecter, ecrireDocument, montrerEntree, masquerMenu } from './outils.js';
 import { AN, AVANT, coutArticle, libelleCout, texteCase } from './_couts-hausses.js';
 import { FICHE, poserFauxReseau } from './_faux-reseau-factures-onglets.js';
 import { premiereLigneVisible, premiereLigneSousLesOnglets } from './_premiere-ligne.js';
@@ -161,7 +161,7 @@ test('B1 un clic sur une ligne d’article groupé ouvre l’onglet de l’artic
   await expect(page.locator('table.tableau tr[data-article]')).toHaveCount(0); // la liste n'est plus montée derrière
   await capturerHaut(page, 'B1-onglet-article-ordinateur', 900);
   // l'onglet de la liste : la recherche est gardée ; le clic sur un AUTRE article du même groupe rouvre le MÊME onglet
-  await ongletListe(page).click();
+  await montrerEntree(page, 'achatsarticles/liste'); await ongletListe(page).click();
   await attendreListe(page);
   await expect(page.getByRole('searchbox', { name: 'Rechercher un article' })).toHaveValue('ciment');
   await expect(ligne(page, 'a9')).toHaveCount(0);
@@ -169,7 +169,7 @@ test('B1 un clic sur une ligne d’article groupé ouvre l’onglet de l’artic
   await attendreFiche(page);
   expect(await noms(page)).toEqual([TA]);
   // un article libre (aucun article interne) ouvre SON onglet, sans fenêtre (07/12/2026)
-  await ongletListe(page).click();
+  await montrerEntree(page, 'achatsarticles/liste'); await ongletListe(page).click();
   await page.getByRole('searchbox', { name: 'Rechercher un article' }).fill('');
   await ligne(page, 'a9').locator('td').nth(2).click();
   await expect(page.locator('[data-role="onglet-article-seul"] [data-role="fiche-titre"]')).toBeVisible();
@@ -198,7 +198,7 @@ test('B1 (suite) avec un bandeau fixé en haut, la première ligne reste visible
   await expect(facturesLu.locator('tbody tr[data-ligne]')).toHaveCount(2);
   await premiereLigneVisible(page, facturesLu, 'fiche article fournisseur, Factures où il apparaît');
   await page.evaluate(() => { window.__articlesAncienne = true; }); // la fenêtre « Article fournisseur » reste le repli sans onglets : on la rejoue
-  await ongletListe(page).click();
+  await montrerEntree(page, 'achatsarticles/liste'); await ongletListe(page).click();
   await attendreListe(page);
   await expect(onglets(page)).toHaveCount(1);
   await premiereLigneVisible(page, liste, 'liste des articles avec un onglet ouvert');
@@ -347,7 +347,7 @@ test('B7 « Gérer les articles du groupe » ouvre la même fenêtre « Groupe �
   await expect(actif(page)).toHaveAttribute('title', ARTICLE);
   expect(await hash(page)).toBe('#/achatsarticles/article/r1');
   // le clic sur l'onglet de la liste montre la liste (pas la fenêtre qui se rouvre) ; celui de l'article, sa fiche
-  await ongletListe(page).click();
+  await montrerEntree(page, 'achatsarticles/liste'); await ongletListe(page).click();
   await attendreListe(page);
   await expect(page.locator('.dialogue-association')).toHaveCount(0);
   await onglets(page).filter({ hasText: /^Ciment gris/ }).click();
@@ -427,7 +427,7 @@ test('B9 (suite) l’adresse de la liste ouverte à froid ne piège pas d’ongl
   expect(await hash(page)).toBe('#/achatsarticles/liste/a1');
   await ligne(page, 'a1').locator('td').nth(2).click();
   await attendreFiche(page);
-  await ongletListe(page).click();
+  await montrerEntree(page, 'achatsarticles/liste'); await ongletListe(page).click();
   await deplierTout(page); await expect(ligne(page, 'a1')).toBeVisible();
   expect(await hash(page)).toMatch(/^#\/achatsarticles\/liste/);
   await onglets(page).filter({ hasText: /^Ciment gris/ }).click();
@@ -444,7 +444,7 @@ test('B9 (suite) la liste relit ses données au retour de l’onglet', async ({ 
   const avant = await lectures(page, 'rapprochements_articles');
   await ligne(page, 'a1').locator('td').nth(2).click();
   await attendreFiche(page);
-  await ongletListe(page).click();
+  await montrerEntree(page, 'achatsarticles/liste'); await ongletListe(page).click();
   await attendreListe(page);
   expect(await lectures(page, 'rapprochements_articles')).toBeGreaterThan(avant);
 });
@@ -508,12 +508,17 @@ test('N33 fiche de l’article : les Repères et le tableau de comparaison disen
 
 test('9 (A13) après défilement, liste des articles et fiche de l’article interne : la première ligne reste entièrement visible sous les onglets collés', async ({ page }) => {
   await demarrer(page);
-  await page.setViewportSize({ width: 1280, height: 360 });
+  await page.setViewportSize({ width: 1400, height: 360 }); // menu affiché (au premier lancement) : le tableau tient en largeur dès 1400 px
   await ouvrirFiche(page);
   await premiereLigneSousLesOnglets(page, page.locator(`${FICHE_AR} [data-role="tableau-comparaison"]`), 'fiche article interne');
   await capture(page, 'A13-9-fiche-article', { clip: { x: 0, y: 0, width: 900, height: 700 } });
-  await ongletListe(page).click();
+  await montrerEntree(page, 'achatsarticles/liste'); await ongletListe(page).click();
   await attendreListe(page);
   await premiereLigneSousLesOnglets(page, page.locator('table.tableau-liste-unique:visible').first(), 'liste des articles, onglet ouvert');
   await capture(page, 'A13-9-liste-articles', { clip: { x: 0, y: 0, width: 900, height: 700 } });
+  await masquerMenu(page);
+  await page.setViewportSize({ width: 1280, height: 360 });
+  await premiereLigneSousLesOnglets(page, page.locator('table.tableau-liste-unique:visible').first(), 'liste des articles, menu masqué');
+  await ouvrirFiche(page);
+  await premiereLigneSousLesOnglets(page, page.locator(`${FICHE_AR} [data-role="tableau-comparaison"]`), 'fiche article interne, menu masqué');
 });

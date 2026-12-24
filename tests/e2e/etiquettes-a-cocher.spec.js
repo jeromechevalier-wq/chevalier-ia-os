@@ -135,7 +135,7 @@ test('N5 cas d\'erreur : si l\'enregistrement ou la création échoue, un messag
     const zone = document.createElement('div');
     zone.id = 'essai-etiquettes';
     zone.className = 'resume';
-    zone.style.cssText = 'position:fixed;top:80px;left:16px;width:360px;z-index:5;background:var(--fond, #1c1c1e);padding:16px';
+    zone.style.cssText = 'position:fixed;top:80px;left:260px;width:360px;z-index:5;background:var(--fond, #1c1c1e);padding:16px';
     zone.append(selecteurEtiquettes({ valeurIds: ['partenaire'], surChoix: async () => { throw new Error('refus'); }, creer: async () => { throw new Error('refus'); } }).element);
     document.body.append(zone);
   });

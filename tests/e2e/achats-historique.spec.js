@@ -42,7 +42,7 @@ async function ouvrir(page, options = {}, { sombre = false } = {}) {
 
 test('H2-1 le menu montre « Historique » dans la famille « Factures » ; l’adresse allume « Historique »', async ({ page }) => {
   await ouvrir(page, { journal: jeu().journal });
-  if ((await page.locator('.coquille[data-menu="replie"]').count()) > 0) await page.getByRole('button', { name: 'Élargir le menu' }).click();
+  if ((await page.locator('.coquille[data-menu="replie"]').count()) > 0) await page.getByRole('button', { name: 'Afficher le menu' }).click();
   await expect.poll(() => page.locator('a.menu-entree.actif').evaluateAll((a) => a.map((x) => x.dataset.chemin))).toContain('achatsfactures/historique');
   await expect(page.locator('.menu .menu-section[data-rubrique="Factures"] a.menu-entree[data-chemin="achatsfactures/historique"]')).toHaveText('Historique');
   await capturer(page, 'H2-1-menu');

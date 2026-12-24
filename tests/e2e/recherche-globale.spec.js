@@ -31,7 +31,7 @@ test('7 le champ est visible sur toutes les pages (Achats et Veille compris), ce
   expect(boite.width).toBeLessThanOrEqual(561);
   expect(Math.abs((boite.x + boite.width / 2) - (barre.x + barre.width / 2))).toBeLessThan(2); // centré dans la barre
   const plus = await page.locator('[data-role="bouton-plus"]').boundingBox();
-  expect(plus.x).toBeGreaterThan(boite.x + boite.width); // le « + » reste à droite
+  expect(plus.x + plus.width).toBeLessThan(boite.x); // « + Nouveau » est en haut du menu, à gauche (23/12/2026)
   // La touche « / » place le curseur dans le champ, même sur une page d'Achats.
   await page.keyboard.press('/');
   await expect(champ(page)).toBeFocused();

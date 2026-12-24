@@ -5,7 +5,7 @@
 // Captures dans tests/e2e/captures/achats-coquilles/ (non commitées), une par état, nommée avec le projet : ordinateur ou telephone.
 // Adresses : construites dans le test (aucune adresse d'exemple n'est écrite dans le code de l'appli).
 import { fileURLToPath } from 'node:url';
-import { test, expect, connecter, attendreCalme, ecrireDocument, estTelephone, ouvrirSectionReglages, ouvrirMenuTelephone, CHARLES } from './outils.js';
+import { test, expect, connecter, attendreCalme, ecrireDocument, estTelephone, ouvrirSectionReglages, ouvrirMenuTelephone, CHARLES, montrerEntree } from './outils.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/achats-coquilles/', import.meta.url));
 async function capturer(page, info, nom) {
@@ -40,12 +40,13 @@ test('A1 le menu de Jérôme a UN bloc « Achats » avec ses entrées par métie
   await expect(page.locator('.menu .menu-groupe[data-bloc^="achats"], .menu .menu-groupe[data-bloc="tableauachats"]')).toHaveCount(1); // pas un bloc par module
   await capturer(page, info, 'A1-menu');
   // Menu élargi : le menu replié a les mêmes entrées (décision du 02/12/2026) ; on déplie pour lire les libellés.
-  if (!estTelephone(page) && (await page.locator('.coquille[data-menu="replie"]').count())) await page.getByRole('button', { name: 'Élargir le menu' }).click();
+  if (!estTelephone(page) && (await page.locator('.coquille[data-menu="replie"]').count())) await page.getByRole('button', { name: 'Afficher le menu' }).click();
   for (const m of MODULES) {
     // On clique l'entrée par son adresse après avoir vérifié son libellé (« Tableau de bord » du Pilotage et « Tableau de bord des achats » se ressemblent).
     await ouvrirMenuTelephone(page);
     const lienMenu = page.locator(`.menu .menu-entree[data-chemin="${m.route}"]`);
     await expect(lienMenu).toHaveText(m.menu);
+    await montrerEntree(page, m.route);
     await lienMenu.click();
     await expect(page).toHaveURL(new RegExp(`#/${m.route}$`));
     await expect(page.getByRole('heading', { name: m.titre, level: 1 })).toBeVisible();

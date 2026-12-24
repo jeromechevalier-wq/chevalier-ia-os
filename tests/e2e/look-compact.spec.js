@@ -34,7 +34,7 @@ async function donnees() {
 
 async function parcours(page, theme) {
   const tel = estTelephone(page);
-  if (!tel) { const e = page.getByRole('button', { name: 'Élargir le menu' }); if (await e.count()) await e.click(); }
+  if (!tel) { const e = page.getByRole('button', { name: 'Afficher le menu' }); if (await e.count()) await e.click(); }
   await aller(page, '#/crm/accueil'); await expect(page.locator('.grille-objectifs .objectif')).toHaveCount(5); await capture(page, '01-accueil', theme);
   await allerA(page, 'Personnes'); await expect(page.locator('main')).toContainText('Marie Durand'); await capture(page, '02-personnes', theme);
   await allerA(page, 'Affaires'); await expect(page.locator('.carte-affaire').first()).toBeVisible(); await capture(page, '03-affaires-kanban', theme);
@@ -107,7 +107,7 @@ test('2 échelle compacte : texte 14 px, interligne 1,45, titres 20 px, poids �
   expect(m.poidsMax, 'aucun texte plus lourd que 500').toBeLessThanOrEqual(500);
   expect(m.debordeX).toBe(false);
   expect(m.boutonsCoupes).toEqual([]);
-  if (tel) await page.getByRole('button', { name: 'Ouvrir le menu' }).click(); else { const e = page.getByRole('button', { name: 'Élargir le menu' }); if (await e.count()) await e.click(); }
+  if (tel) await page.getByRole('button', { name: 'Ouvrir le menu' }).click(); else { const e = page.getByRole('button', { name: 'Afficher le menu' }); if (await e.count()) await e.click(); }
   m = await mesures();
   const mini = tel ? 44 : 32;
   expect(Math.min(...m.boutons), `boutons : ${m.boutons}`).toBeGreaterThanOrEqual(tel ? 44 : 34);

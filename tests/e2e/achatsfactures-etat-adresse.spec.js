@@ -266,8 +266,10 @@ test('23. recherche : « q » s’écrit après la dernière frappe, à la sorti
   expect(await hash(page)).toBe('#/achatsfactures/liste'); // pas encore : 0,4 s après la dernière frappe
   await expect.poll(() => hash(page)).toBe('#/achatsfactures/liste?tri=date&sens=desc&q=poi');
   await champ(page).fill('point q');
-  await page.locator('h1').first().click(); // sortie du champ
+  await page.locator('h1').first().click(); // sortie du champ (le titre ouvre le menu des vues)
   await expect.poll(() => hash(page), { timeout: 300 }).toContain('q=point+q');
+  await page.keyboard.press('Escape'); // le menu des vues se referme : menu du module affiché, il est au-dessus de la case « Date » cliquée plus bas
+  await expect(page.locator('#menu-vues')).toHaveCount(0);
   await champ(page).fill('point');
   await champ(page).press('Enter'); // Entrée : écriture immédiate
   expect(await hash(page)).toBe('#/achatsfactures/liste?tri=date&sens=desc&q=point');

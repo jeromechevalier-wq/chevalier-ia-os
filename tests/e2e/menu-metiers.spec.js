@@ -6,7 +6,7 @@
 //  10 nombre 0 = coche verte, lecture en échec = rien (jamais un faux 0).
 // Captures dans tests/e2e/captures/menu-metiers/ (non commitées), nommées avec le projet : ordinateur ou telephone.
 import { fileURLToPath } from 'node:url';
-import { test, expect, connecter, ecrireDocument, estTelephone, attendreCalme } from './outils.js';
+import { test, expect, connecter, ecrireDocument, estTelephone, attendreCalme, montrerModule, montrerEntree } from './outils.js';
 import { listeComplete } from '../_donnees-achatsfactures.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/menu-metiers/', import.meta.url));
@@ -94,31 +94,29 @@ async function allumee(page, sansFiltre, raccourci) {
 async function ouvrirMenu(page, { elargir = true } = {}) {
   if (estTelephone(page)) { if (!(await page.locator('.coquille.menu-ouvert').count())) await page.getByRole('button', { name: 'Ouvrir le menu' }).click(); return; }
   // Ordinateur : menu élargi (titres et mots visibles, comme le dessin) ; le menu replié est vérifié à part (test 5).
-  if (elargir && (await page.locator('.coquille[data-menu="replie"]').count())) await page.getByRole('button', { name: 'Élargir le menu' }).click();
+  if (elargir && (await page.locator('.coquille[data-menu="replie"]').count())) await page.getByRole('button', { name: 'Afficher le menu' }).click();
 }
 async function ouvrir(page, route = 'achatsfournisseurs/liste', options = {}) {
   await connecter(page, undefined, { route });
   await ouvrirMenu(page, options);
-  await expect(menu(page)).toBeVisible();
+  if (route !== 'reglages') await expect(menu(page)).toBeVisible(); // les Réglages ne sont dans aucun module : le menu montré reste le dernier
 }
 
 test('5 le bloc « Achats » est déplié par familles, dans l\'ordre du dessin : vues décalées sous Factures, Prix et Articles, puis Fournisseurs, Chantiers et « Tableau de bord des achats » ; même menu sur téléphone', async ({ page }, info) => {
   await poserBase(page);
-  await ouvrir(page, undefined, { elargir: false });
+  await ouvrir(page);
   if (!estTelephone(page)) {
-    // Menu replié (ordinateur 1440 x 900) : mêmes entrées que le menu élargi (décision de Jérôme du 02/12/2026) ; tout tient
-    // dans la hauteur, sans défilement ; le nombre seul sur l'icône.
+    // Menu masqué : il reste la colonne des modules ; survoler « Achats » montre les mêmes entrées, par-dessus la page. Tout tient dans la hauteur.
+    await page.getByRole('button', { name: 'Masquer le menu' }).click();
+    await page.mouse.move(900, 500);
+    await expect(menu(page)).toBeHidden();
+    await montrerModule(page, 'achats');
     await expect(compteur(page, 'achatsarticles/liste/suggestions')).toBeVisible();
-    await expect(compteur(page, 'achatsarticles/liste/suggestions').locator('.menu-compteur-mot')).toBeHidden(); // « IA » n'est montré que menu élargi
-    const bas = await page.evaluate(() => document.querySelector('.menu-compte').getBoundingClientRect().bottom);
-    expect(bas).toBeLessThanOrEqual(900);
-    // Les noms de familles sont cachés : chaque info-bulle dit la famille et la vue ; les icônes d'une famille sont toutes différentes et bien alignées.
-    await expect(menu(page).locator('.menu-titre-rubrique').first()).toBeHidden();
-    expect(await menu(page).locator('.menu-entree').evaluateAll((a) => a.map((x) => x.dataset.infobulle))).toEqual(['Factures · En cours', 'Factures · Toutes', 'Factures · Historique', 'Prix · Prix en hausse', 'Prix · Négociations',
-      'Articles · Liste', 'Articles · À rapprocher', 'Fournisseurs', 'Chantiers', 'Tableau de bord des achats']);
+    expect(await page.evaluate(() => document.querySelector('.menu-compte').getBoundingClientRect().bottom)).toBeLessThanOrEqual(900);
+    // Les noms de familles restent lisibles ; les icônes sont toutes différentes, et alignées dans une famille.
+    await expect(menu(page).locator('.menu-titre-rubrique').first()).toBeVisible();
     expect(new Set(await menu(page).locator('.menu-entree').evaluateAll((a) => a.map((x) => x.querySelector('.icone').innerHTML))).size).toBe(10);
-    expect(await menu(page).locator('.menu-section').evaluateAll((l) => l.slice(1).map((x) => getComputedStyle(x).borderTopWidth))).toEqual(['1px', '1px', '1px']); // un trait fin entre les familles
-    expect(new Set(await menu(page).locator('.menu-entree .icone').evaluateAll((a) => a.map((x) => Math.round(x.getBoundingClientRect().left)))).size).toBe(1);
+    expect(new Set(await menu(page).locator('.menu-section-titree .menu-entree .icone').evaluateAll((a) => a.map((x) => Math.round(x.getBoundingClientRect().left)))).size).toBe(1);
     await capturer(page, info, '5-menu-replie');
     await ouvrirMenu(page);
   }
@@ -127,7 +125,7 @@ test('5 le bloc « Achats » est déplié par familles, dans l\'ordre du dessin 
   // Toujours déplié : les 10 vues sont visibles sans rien ouvrir ; celles d'une famille sont décalées, les entrées seules ne le sont pas.
   for (const e of await menu(page).locator('.menu-entree').all()) await expect(e).toBeVisible();
   const gauche = (chemin) => entree(page, chemin).locator('.icone').evaluate((x) => Math.round(x.getBoundingClientRect().left));
-  expect(await gauche('achatsfactures/liste')).toBeGreaterThan(await gauche('achatsfournisseurs/liste') + 10);
+  expect(await gauche('achatsfactures/liste')).toBeGreaterThan(await gauche('achatsfournisseurs/liste')); // le retrait est petit : le menu est étroit à côté de la colonne
   expect(await gauche('achatsarticles/liste/suggestions')).toBe(await gauche('achatsfactures/liste'));
   await expect(menu(page)).not.toContainText('Tableau de bord 2');
   await expect(entree(page, 'achatsarticles/liste')).toHaveAttribute('href', /#\/achatsarticles\/liste$/);
@@ -137,7 +135,7 @@ test('5 le bloc « Achats » est déplié par familles, dans l\'ordre du dessin 
   await expect(compteur(page, 'achatsarticles/liste/suggestions')).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1)).toBe(true);
   await capturer(page, info, '5-menu');
-  await entree(page, 'tableauachats/tableau').click();
+  await montrerEntree(page, 'tableauachats/tableau'); await entree(page, 'tableauachats/tableau').click();
   await expect(page).toHaveURL(/#\/tableauachats\/tableau$/);
   await ouvrirMenu(page);
   await expect(entree(page, 'tableauachats/tableau')).toHaveAttribute('aria-current', 'page');
@@ -150,7 +148,7 @@ test('1 « Factures en cours » : nombre jaune des factures à examiner ; le cli
   await expect(c).toHaveText(new RegExp(`^${NB_A_EXAMINER()}`));
   await expect(c).toHaveClass(/menu-compteur-jaune/);
   await capturer(page, info, '1-nombre-factures');
-  await entree(page, 'achatsfactures/liste/a-examiner').click();
+  await montrerEntree(page, 'achatsfactures/liste/a-examiner'); await entree(page, 'achatsfactures/liste/a-examiner').click();
   await expect(page).toHaveURL(/#\/achatsfactures\/liste\/a-examiner$/);
   const titre = page.getByRole('heading', { level: 1 });
   await expect(titre).toContainText('Factures en cours');
@@ -168,7 +166,7 @@ test('1 « Factures en cours » : nombre jaune des factures à examiner ; le cli
   await allumee(page, 'achatsfactures/liste', 'achatsfactures/liste/a-examiner');
   // le raccourci rallume la vue « Factures en cours » (le menu n'est pas resté sur l'ancienne adresse)
   await ouvrirMenu(page);
-  await entree(page, 'achatsfactures/liste/a-examiner').click();
+  await montrerEntree(page, 'achatsfactures/liste/a-examiner'); await entree(page, 'achatsfactures/liste/a-examiner').click();
   await expect(page).toHaveURL(/#\/achatsfactures\/liste\/a-examiner$/);
   await expect(titre).toContainText('Factures en cours');
   if (estTelephone(page)) await page.keyboard.press('Escape');
@@ -215,7 +213,7 @@ test('3 C8-3 « Prix en hausse » : le nombre seul des hausses à décider (comp
   expect(lectures).toContain('/rest/v1/v_hausses_a_traiter');
   expect(lectures).not.toContain('/rest/v1/v_td_prix_lignes'); // le menu ne lit plus les lignes d'achat
   await capturer(page, info, 'C8-3-nombre-hausses');
-  await entree(page, 'tableauachats/prix-en-hausse').click();
+  await montrerEntree(page, 'tableauachats/prix-en-hausse'); await entree(page, 'tableauachats/prix-en-hausse').click();
   await expect(page).toHaveURL(/#\/tableauachats\/prix-en-hausse$/);
   await expect(page.locator('.ta-onglets')).toHaveCount(0); // la liste des articles, plus un onglet du tableau de bord
   const prix = page.locator('.ta-grille[data-onglet="prix"]');
@@ -261,7 +259,7 @@ test('4 « Articles à rapprocher » : nombre gris des suggestions de l\'IA ; le
   await expect(c).toHaveText(/^IA 2/); // mots du dessin : « IA 94 »
   await expect(c).toHaveClass(/menu-compteur-gris/);
   await capturer(page, info, '4-nombre-articles');
-  await entree(page, 'achatsarticles/liste/suggestions').click();
+  await montrerEntree(page, 'achatsarticles/liste/suggestions'); await entree(page, 'achatsarticles/liste/suggestions').click();
   await expect(page).toHaveURL(/#\/achatsarticles\/liste\/suggestions$/);
   await expect(page.locator('[data-filtre="suggere"]')).toHaveAttribute('aria-pressed', 'true');
   await attendreCalme(page);
@@ -302,6 +300,8 @@ test('P2.1 au montage du menu : UNE requête /action/compteurs_menu pour tous le
   test.skip(estTelephone(page), 'ordinateur seulement (pas de version téléphone, décision du 01/12/2026)');
   await poserBase(page, { compteursServeur: SERVEUR });
   await ouvrir(page, 'reglages');
+  await page.getByRole('button', { name: 'Masquer le menu' }).click(); // Achats se montre par survol : la page (et ses lectures) ne change pas
+  await montrerModule(page, 'achats');
   await expect(compteur(page, 'achatsfactures/liste/a-examiner')).toContainText('6');
   await expect(compteur(page, 'tableauachats/prix-en-hausse')).toContainText('2');
   await expect(compteur(page, 'achatsfournisseurs/liste/negociations')).toContainText('3');
@@ -319,6 +319,8 @@ test('P2.2 compteur inconnu du serveur (null) : pastille vide, jamais 0 ni ✓ ;
   test.skip(estTelephone(page), 'ordinateur seulement (pas de version téléphone, décision du 01/12/2026)');
   await poserBase(page, { compteursServeur: { ...SERVEUR, 'achats.hausses-a-traiter': null, 'achats.articles-suggestions': 0 } });
   await ouvrir(page, 'reglages');
+  await page.getByRole('button', { name: 'Masquer le menu' }).click(); // Achats se montre par survol : la page (et ses lectures) ne change pas
+  await montrerModule(page, 'achats');
   await expect(compteur(page, 'achatsfactures/liste/a-examiner')).toContainText('6');
   await expect(compteur(page, 'achatsarticles/liste/suggestions')).toHaveText(/^✓/); // 0 = coche verte
   await attendreCalme(page);
@@ -328,35 +330,31 @@ test('P2.2 compteur inconnu du serveur (null) : pastille vide, jamais 0 ni ✓ ;
   await capturer(page, info, 'P2.2-pastille-vide');
 });
 
-test('11 menu replié = les mêmes entrées que le menu élargi (décision de Jérôme du 02/12/2026) ; sur une fenêtre de 1440 x 800 toutes les icônes sont atteignables et le bouton du compte reste visible', async ({ page }, info) => {
+test('11 menu masqué puis survolé = les mêmes entrées que le menu montré (décision du 02/12/2026) ; sur une fenêtre de 1440 x 800 toutes sont atteignables et le bouton du compte reste visible', async ({ page }, info) => {
   test.skip(estTelephone(page), 'ordinateur seulement (pas de version téléphone, décision du 01/12/2026)');
   await page.setViewportSize({ width: 1440, height: 800 });
   await poserBase(page);
-  await ouvrir(page, undefined, { elargir: false });
-  await expect(menu(page)).toBeVisible();
-  await expect(page.locator('.coquille[data-menu="replie"]')).toHaveCount(1);
-  const lire = () => page.evaluate(() => [...document.querySelectorAll('.menu .menu-entree')].map((e) => e.dataset.chemin || e.dataset.role));
-  const replie = await lire();
-  await page.getByRole('button', { name: 'Élargir le menu' }).click();
-  const elargi = await lire();
-  expect(replie).toEqual(elargi);
-  expect(replie).toContain('achatsarticles/liste'); // « Articles » (plus cachée)
-  await page.getByRole('button', { name: 'Replier le menu' }).click();
-  // Chaque icône est affichée, a une infobulle, et se laisse amener dans la vue (le menu défile au besoin).
-  const entrees = page.locator('.menu .menu-entree');
-  const n = await entrees.count();
-  expect(n).toBe(elargi.length);
-  for (let i = 0; i < n; i++) {
-    const e = entrees.nth(i);
-    await expect(e).toBeVisible();
-    expect(await e.getAttribute('data-infobulle')).toBeTruthy();
+  await ouvrir(page);
+  const lire = () => menu(page).locator('.menu-entree:visible').evaluateAll((l) => l.map((e) => e.dataset.chemin));
+  const montre = await lire();
+  expect(montre).toHaveLength(10);
+  expect(montre).toContain('achatsarticles/liste');
+  await page.getByRole('button', { name: 'Masquer le menu' }).click();
+  await page.mouse.move(900, 500);
+  await expect(menu(page)).toBeHidden();
+  await montrerModule(page, 'achats');
+  expect(await lire()).toEqual(montre);
+  for (const e of await menu(page).locator('.menu-entree').all()) {
     await e.scrollIntoViewIfNeeded();
     await expect(e).toBeInViewport();
   }
-  // Le pied du menu (compte) n'est recouvert par aucune icône et reste dans la fenêtre.
-  const haut = await page.evaluate(() => document.querySelector('.menu-compte').getBoundingClientRect());
-  expect(haut.bottom).toBeLessThanOrEqual(800);
-  const finListe = await page.evaluate(() => document.querySelector('.menu-nav').getBoundingClientRect().bottom);
-  expect(finListe).toBeLessThanOrEqual(haut.top + 1); // la liste défile dans son cadre : elle ne passe jamais sous le bouton du compte
+  // Chaque module de la colonne se laisse amener dans la vue, sans passer sous le bouton du compte, qui reste dans la fenêtre.
+  for (const m of await page.locator('.menu-module').all()) {
+    await m.scrollIntoViewIfNeeded();
+    await expect(m).toBeInViewport();
+  }
+  const compte = await page.evaluate(() => document.querySelector('.menu-compte').getBoundingClientRect());
+  expect(compte.bottom).toBeLessThanOrEqual(800);
+  expect(await page.evaluate(() => document.querySelector('.menu-modules').getBoundingClientRect().bottom)).toBeLessThanOrEqual(compte.top + 1);
   await capturer(page, info, '11-menu-replie-1440x800');
 });

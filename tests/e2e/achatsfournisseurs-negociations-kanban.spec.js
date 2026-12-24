@@ -1,7 +1,7 @@
 // Kanban des négociations par fournisseur (07/12/2026) : un test par critère du brief (K1 à K12), une capture par critère. Réseau SIMULÉ (window.__accesBase). Fournisseurs inventés.
 // Coût de la hausse récente (avoirs des négociations ouvertes + coût des hausses à décider, lus dans les carnets) : 100 € par article, donc fournisseur un 400 €, deux 300 €, quatre 100 €.
 import { fileURLToPath } from 'node:url';
-import { test, expect, connecter, ecrireDocument, jour } from './outils.js';
+import { test, expect, connecter, ecrireDocument, jour, montrerEntree } from './outils.js';
 import { poserFauxCarnets, carnetsSimples } from './_faux-carnets.js';
 import { IBAN } from '../fixtures/achats/fournisseurs.js';
 import { poserFauxPreferences } from './_faux-preferences.js';
@@ -99,13 +99,13 @@ const vue = (page, v) => page.locator(`.page-fournisseurs .bascule-vue[data-vue=
 async function ouvrir(page, route = MENU_NEG) {
   await connecter(page, undefined, { route });
   await expect(page.locator('.page-fournisseurs')).toBeVisible();
-  if (await page.locator('.coquille[data-menu="replie"]').count()) await page.getByRole('button', { name: 'Élargir le menu' }).click();
+  if (await page.locator('.coquille[data-menu="replie"]').count()) await page.getByRole('button', { name: 'Afficher le menu' }).click();
 }
 
 test('K1 : le menu « Négociations » ouvre le Kanban, quatre colonnes, une carte par fournisseur, « Colonnes » grisé avec sa raison', async ({ page }) => {
   await poserBase(page);
   await ouvrir(page, MENU_FOURN);
-  await entree(page, MENU_NEG).click();
+  await montrerEntree(page, MENU_NEG); await entree(page, MENU_NEG).click();
   await expect(page).toHaveURL(/#\/achatsfournisseurs\/liste\/negociations$/);
   await expect(vue(page, 'kanban')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('.kanban-negociations .colonne-tete h2')).toHaveText(['À décider · 1', 'À négocier · 0', 'En négociation · 1', 'Terminé · 1']);
@@ -194,7 +194,7 @@ test('K6 : « Poids € » (A au départ) ne change que « À décider », en Ka
   await vue(page, 'liste').click();
   await expect(page.locator('tr.ligne-liste')).toHaveCount(4);
   await expect(chiffre).toContainText('2 fournisseurs');
-  await entree(page, MENU_FOURN).click();
+  await montrerEntree(page, MENU_FOURN); await entree(page, MENU_FOURN).click();
   await expect(page.locator('.page-fournisseurs [data-action="ouvrir-poids"]')).toBeHidden();
   await expect(page.locator('tr.ligne-liste[data-cle="f-quatre"] .sn-statut')).toHaveCount(0);
 });
@@ -207,7 +207,7 @@ test('K8 (40-8, 20/12/2026) l’adresse des négociations d’un fournisseur ouv
   await expect(pageNego.locator('[data-role="negociation-fiche"]')).toBeVisible();
   await expect(entree(page, MENU_NEG)).toHaveAttribute('aria-current', 'page');
   // quitter par le menu « Fournisseurs » : la liste, aucune fiche rouverte (l'adresse n'en porte pas)
-  await entree(page, MENU_FOURN).click();
+  await montrerEntree(page, MENU_FOURN); await entree(page, MENU_FOURN).click();
   await expect(page).toHaveURL(/#\/achatsfournisseurs\/liste(\?.*)?$/);
   await expect(page.locator('[data-role="fiche-fournisseur"]')).toBeHidden();
   await expect(page.locator('.page-fournisseurs')).not.toHaveClass(/fiche-ouverte/);
