@@ -510,6 +510,7 @@ select pg_temp.entrer(null, null);
 \ir ../migrations/179_bons_deja_factures.sql
 \ir ../migrations/180_bl_ecritures_main.sql
 \ir ../migrations/183_nom_chantier_pas_une_personne.sql
+\ir ../migrations/184_un_passage_ou_rejeu.sql
 \ir aides.inc
 select pg_temp.e1('après le retour arrière puis l''installation');
 do $$
