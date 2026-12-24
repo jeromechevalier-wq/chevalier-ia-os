@@ -301,10 +301,13 @@ function principal() {
 
   // ———— Même schéma par les deux chemins : la base A à jour (050, puis les migrations d'après) et la base B neuve (au rang des colonnes des trois tables converties près).
   const empreinteA = exiger(psql('base_a', ['-At', '-f', path.join(ICI, 'empreinte-schema.sql')]), 'empreinte A');
+  // 182 : seconde différence voulue, le corps de l'interrupteur « contrôles passés » : allumé sur une base neuve, éteint sur une base qui avait déjà des factures. Le reste de sa ligne est comparé.
+  const sansInterrupteur = (e) => e.replace(/^(fonction\|sans_validation_actif\(\)\|.*?\|md5=)[0-9a-f]+/gm, '$1---');
   verifier(`E7 empreinte du schéma : base A installée par le flux = base B neuve (${empreinteB.split('\n').length - 1} lignes), au rang des colonnes des trois tables converties près`, () => {
-    const brut = empreinteA.split('\n').filter((l) => !empreinteB.split('\n').includes(l));
+    const neuves = new Set(sansInterrupteur(empreinteB).split('\n'));
+    const brut = sansInterrupteur(empreinteA).split('\n').filter((l) => !neuves.has(l));
     for (const l of brut) if (!/^colonne\|(registre_tables|mode_emploi_objets|mode_emploi_champs)\|\d{3}\|/.test(l)) throw new Error(`différence inattendue : ${l}`);
-    const a = sansRang(empreinteA); const b = sansRang(empreinteB);
+    const a = sansRang(sansInterrupteur(empreinteA)); const b = sansRang(sansInterrupteur(empreinteB));
     if (JSON.stringify(a) === JSON.stringify(b)) { console.log(`     (${brut.length} lignes « colonne » diffèrent seulement par leur rang)`); return; }
     const sa = new Set(a); const sb = new Set(b);
     throw new Error(`différences\n  seulement dans A : ${a.filter((l) => !sb.has(l)).slice(0, 15).join('\n    ')}\n  seulement dans B : ${b.filter((l) => !sa.has(l)).slice(0, 15).join('\n    ')}`);

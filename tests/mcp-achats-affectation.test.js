@@ -485,7 +485,7 @@ describe('AF6 affecter_lignes_facture_achat', () => {
   });
 
   test('AF6.13 catalogue : 68 outils, les deux noms avant lister_contacts_fournisseur_achat, profils, stricts, noms uniques, annotations', () => {
-    assert.equal(OUTILS_ACHATS.length, 83); // 145 (PR B2) : + choisir_agence_facture_achat ; 137 (PR 2b) : + cout_hausses_fournisseurs_achat, regler_reference_negociation_achat ; 159 (AG1b) : + completer_siren_fournisseur_achat ; 143 : + changer_agence_facture_achat ; 140 (B6b) : + les trois outils de la relecture par le code ; B6a : + essayer_refaire_cadres_achat, lancer_refaire_cadres_achat ;
+    assert.equal(OUTILS_ACHATS.length, 82); // 23/12/2026 : - valider_facture_achat ; 145 (PR B2) : + choisir_agence_facture_achat ; 137 (PR 2b) : + cout_hausses_fournisseurs_achat, regler_reference_negociation_achat ; 159 (AG1b) : + completer_siren_fournisseur_achat ; 143 : + changer_agence_facture_achat ; 140 (B6b) : + les trois outils de la relecture par le code ; B6a : + essayer_refaire_cadres_achat, lancer_refaire_cadres_achat ;
     const noms = OUTILS_ACHATS.map((o) => o.nom);
     const i = noms.indexOf('lire_affectation_facture_achat');
     assert.deepEqual(noms.slice(i, i + 3), ['lire_affectation_facture_achat', 'affecter_lignes_facture_achat', 'lister_contacts_fournisseur_achat']);
@@ -531,7 +531,7 @@ describe('AF6 affecter_lignes_facture_achat', () => {
     assert.deepEqual(Object.keys(relier_facture_achat_chantier.schema), ['factureId', 'chantierId']);
     assert.deepEqual(Object.keys(lire_facture_achat.schema), ['factureId']);
     assert.deepEqual(Object.keys(lister_factures_achat.schema).slice(0, 5), ['statut', 'fournisseur', 'chantierId', 'limite', 'page']); // MCP1-B : ces cinq d'abord, puis le socle des listes (tests/mcp-achats-liste-pilotable.test.js)
-    assert.match(relier_facture_achat_chantier.description, /^Relie à un chantier une facture d'achat ACCEPTÉE qui n'en a pas\. Le chantier doit accepter des factures/);
+    assert.match(relier_facture_achat_chantier.description, /^Relie à un chantier une facture d'achat qui compte et n'en a pas\. Le chantier doit accepter des factures/);
     assert.match(relier_facture_achat_chantier.description, /Pour affecter par bon de livraison, par ligne, au Stock ou à Aucun chantier, ou donner une catégorie : lire_affectation_facture_achat puis affecter_lignes_facture_achat\./);
     assert.match(lister_factures_achat.description, /chantierId/);
   });

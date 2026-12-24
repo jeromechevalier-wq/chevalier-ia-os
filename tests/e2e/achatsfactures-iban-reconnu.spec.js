@@ -7,6 +7,7 @@ import { test, expect, connecter, ecrireDocument, estTelephone, PROJET, FIRESTOR
 import { semerFicheEmulateur } from '../_fiche-emulateur.js';
 import { listeComplete, IBAN_D, IBAN_E } from '../_donnees-achatsfactures.js';
 import { PRENOMS } from '../_prenoms-communs.js';
+import { sansAccepter } from './_compter.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/achatsfactures-iban-reconnu/', import.meta.url));
 async function capturer(page, info, nom) {
@@ -48,8 +49,8 @@ const lignesTable = () => listeComplete().map((f) => { const { chantiers, etabli
 
 /** Faux réseau posé AVANT le chargement : lectures filtrées comme le ferait la base, stockage, tickets et webhooks. `options` : { lectureEnPanne, refusValidation, pdfIllisible, listesEnPanne }. */
 async function poserFauxReseau(page, options = {}) {
-  await page.addInitScript(({ factures, chantiers, agences, fournisseurs, courriel, lignesA1, lectureEnPanne, refusValidation, listesEnPanne, reponseAjout, porteAjout, retardEcriture, refusChangement, marquageTest, ibansFaux, fauxApresClic, ibansFauxEnPanne, reprises, repriseEnPanne, remplacements, ajouts, ibansReconnus, refusReconnaissance, retardReconnaissance }) => {
-    const faux = { ibansReconnus: ibansReconnus ? structuredClone(ibansReconnus) : null, refusReconnaissance, retardReconnaissance, reprises, repriseEnPanne, factures: structuredClone([...factures, ...(ajouts ?? [])]), chantiers: structuredClone(chantiers), agences: structuredClone(agences), fournisseurs, refusValidation, lectureEnPanne, listesEnPanne, retardEcriture, refusChangement, ibansFaux, fauxApresClic, ibansFauxEnPanne };
+  await page.addInitScript(({ factures, chantiers, agences, fournisseurs, courriel, lignesA1, lectureEnPanne, refusValidation, listesEnPanne, reponseAjout, porteAjout, retardEcriture, refusChangement, marquageTest, ibansFaux, ibansFauxEnPanne, reprises, repriseEnPanne, remplacements, ajouts, ibansReconnus, refusReconnaissance, retardReconnaissance }) => {
+    const faux = { ibansReconnus: ibansReconnus ? structuredClone(ibansReconnus) : null, refusReconnaissance, retardReconnaissance, reprises, repriseEnPanne, factures: structuredClone([...factures, ...(ajouts ?? [])]), chantiers: structuredClone(chantiers), agences: structuredClone(agences), fournisseurs, refusValidation, lectureEnPanne, listesEnPanne, retardEcriture, refusChangement, ibansFaux, ibansFauxEnPanne };
     // `remplacements` : champs changés dans des factures du jeu de départ ({ id: { champ: valeur } }).
     for (const [id, champs] of Object.entries(remplacements ?? {})) Object.assign(faux.factures.find((x) => x.id === id), champs);
     // A30 : `retardEcriture` (ms) = le service répond « ok » tout de suite, mais la base ne montre le changement qu'après ce délai (une relecture immédiate voit l'ancienne facture).
@@ -75,19 +76,9 @@ async function poserFauxReseau(page, options = {}) {
       if (/ibans_confirmes|ibans_faux|ibans_saisis|v_ibans_saisis_etat|v_factures_ibans_arrivee|\/action\/(iban_|saisir_iban)/.test(u.pathname)) { (window.__appelsRetires ??= []).push(u.pathname); return rep({ message: 'endpoint retiré (12/12/2026)' }, 500); }
       // PR A1 (29/11/2026) : les gestes des Achats passent par la porte (POST /action/<nom>, sans ticket ni webhook). Le faux réseau leur applique la règle de
       // l'ancien webhook (appel interne, jamais noté dans __appels) et rend un refus sous la forme de la porte ({ code, message }).
-      // A80 (041) : la règle de la base. `fauxApresClic` = une déclaration « faux » faite par quelqu'un d'autre entre l'affichage et le clic : elle arrive au 1er
-      // « accepter », puis la base refuse toute acceptation sans l'alerte « iban-partage » rouge (iban_faux_ailleurs_non_confirme).
-      if (u.pathname === '/action/accepter_facture' && init.method === 'POST' && !init.interne && faux.ibansFaux) {
-        if (faux.fauxApresClic) { faux.ibansFaux.push(faux.fauxApresClic); faux.fauxApresClic = null; }
-        const fc = faux.factures.find((x) => x.id === corps.facture_id);
-        const exige = fc && fc.iban_normalise && faux.ibansFaux.some((d) => d.iban === fc.iban_normalise && (!fc.fournisseur_siren || d.siren !== fc.fournisseur_siren));
-        if (exige && !(corps.alertes ?? []).some((a) => a.code === 'iban-partage' && a.niveau === 'rouge')) {
-          return rep({ code: 'iban_faux_ailleurs_non_confirme', message: 'Cet IBAN a été déclaré faux pour un autre fournisseur : relis la facture, lis son avertissement et réponds-y avant d’accepter.' }, 409);
-        }
-      }
-      const geste = /^\/action\/(accepter_facture|refuser_facture|rejeter_facture|annuler_rejet_facture|rouvrir_facture|relier_chantier|creer_agence|creer_chantier|modifier_chantier|valider_rapprochement|refuser_suggestion|reprendre_suggestion|dissocier_rapprochement)$/.exec(u.pathname);
+      const geste = /^\/action\/(refuser_facture|rejeter_facture|annuler_rejet_facture|rouvrir_facture|relier_chantier|creer_agence|creer_chantier|modifier_chantier|valider_rapprochement|refuser_suggestion|reprendre_suggestion|dissocier_rapprochement)$/.exec(u.pathname);
       if (geste && init.method === 'POST' && !init.interne) {
-        const decision = { accepter_facture: 'accepter', refuser_facture: 'refuser', rejeter_facture: 'refuser' }[geste[1]]; // spec 10 (PR 10c) : le rejet joue l'ancien refus ; son annulation, la réouverture
+        const decision = { refuser_facture: 'refuser', rejeter_facture: 'refuser' }[geste[1]]; // spec 10 (PR 10c) : le rejet joue l'ancien refus ; son annulation, la réouverture
         const ancien = decision ? ['/validation', geste[1] === 'rejeter_facture' ? { facture_id: corps.facture_id, decision, motif: corps.phrase || corps.motif_type } : { ...corps, decision }]
           : ['/actions', geste[1] === 'annuler_rejet_facture' ? { facture_id: corps.facture_id, motif: corps.phrase, action: 'rouvrir' } : { ...corps, action: geste[1] === 'rouvrir_facture' ? 'rouvrir' : geste[1] }];
         const r = await fetchImpl(`${u.origin}${ancien[0]}`, { method: 'POST', body: JSON.stringify(ancien[1]), interne: true });
@@ -159,8 +150,7 @@ async function poserFauxReseau(page, options = {}) {
       const f = corps ? faux.factures.find((x) => x.id === corps.facture_id) : null;
       if (u.pathname === '/validation') {
         if (faux.refusValidation) return rep({ ok: false, erreur: faux.refusValidation }, 400);
-        if (corps.decision === 'accepter') ecrire(() => Object.assign(f, { statut: 'acceptee', chantier_id: corps.chantier_id, etablissement_id: corps.etablissement_id, date_decision: '2026-11-25T10:00:00Z', decide_par: 'test@exemple.example', acceptee_malgre_alerte: !!corps.alertes, motif_acceptation: corps.motif ?? null }));
-        else ecrire(() => Object.assign(f, { statut: 'refusee', motif_refus: corps.motif, date_decision: '2026-11-25T10:00:00Z', decide_par: 'test@exemple.example' }));
+        ecrire(() => Object.assign(f, { statut: 'refusee', motif_refus: corps.motif, date_decision: '2026-11-25T10:00:00Z', decide_par: 'test@exemple.example' }));
         return rep({ ok: true });
       }
       if (u.pathname === '/actions') {
@@ -178,14 +168,14 @@ async function poserFauxReseau(page, options = {}) {
       return rep({ message: 'inconnu' }, 404);
     };
     window.__accesBase = { fetchImpl, jeton: 'jeton-fictif', claims: { role: 'authenticated', espace_base: 'espace-essai', email: 'test@exemple.example' } };
-  }, { factures: lignesTable(), chantiers: CHANTIERS, agences: AGENCES, fournisseurs: FOURNISSEURS, courriel: COURRIEL, lignesA1: LIGNES_A1, lectureEnPanne: false, refusValidation: '', listesEnPanne: false, reponseAjout: null, porteAjout: null, retardEcriture: 0, refusChangement: null, marquageTest: null, ibansFaux: null, fauxApresClic: null, ibansFauxEnPanne: false, ajouts: [], ibansReconnus: null, refusReconnaissance: null, retardReconnaissance: 0, ...options });
+  }, { factures: lignesTable(), chantiers: CHANTIERS, agences: AGENCES, fournisseurs: FOURNISSEURS, courriel: COURRIEL, lignesA1: LIGNES_A1, lectureEnPanne: false, refusValidation: '', listesEnPanne: false, reponseAjout: null, porteAjout: null, retardEcriture: 0, refusChangement: null, marquageTest: null, ibansFaux: null, ibansFauxEnPanne: false, ajouts: [], ibansReconnus: null, refusReconnaissance: null, retardReconnaissance: 0, ...options });
   // Le PDF fictif (ou un contenu illisible) est servi comme le ferait le stockage signé ; l'en-tête CORS laisse le lecteur le lire.
   await page.route('**/storage/v1/object/sign/**', (route) => route.fulfill({ status: 200, contentType: 'application/pdf',
     headers: { 'access-control-allow-origin': '*' }, body: options.pdfIllisible ? Buffer.from('ceci n’est pas un PDF') : pdfFictif(options.pagesPdf) }));
 }
 const appelsVers = (page, chemin) => page.evaluate((c) => window.__appels.filter((a) => a.chemin === c).map((a) => a.corps), chemin);
 /** PR A1 : les gestes partis par la porte (POST /action/<nom>), remis sous la forme de l'ancien webhook (`decision` ou `action` ajouté) pour comparer aux corps d'avant. */
-const decisionsPorte = (page) => page.evaluate(() => window.__appels.filter((a) => /^\/action\/(accepter|refuser)_facture$/.test(a.chemin)).map((a) => ({ ...a.corps, decision: a.chemin.includes('accepter') ? 'accepter' : 'refuser' })));
+const decisionsPorte = (page) => page.evaluate(() => window.__appels.filter((a) => /^\/action\/refuser_facture$/.test(a.chemin)).map((a) => ({ ...a.corps, decision: 'refuser' })));
 const gestesPorte = (page) => page.evaluate(() => window.__appels.filter((a) => /^\/action\/(rouvrir_facture|relier_chantier|creer_agence|creer_chantier|modifier_chantier|valider_rapprochement|refuser_suggestion|reprendre_suggestion|dissocier_rapprochement)$/.test(a.chemin))
   .map((a) => ({ ...a.corps, action: a.chemin === '/action/rouvrir_facture' ? 'rouvrir' : a.chemin.slice('/action/'.length) })));
 
@@ -384,14 +374,13 @@ test('A23.7 double clic : un seul appel (bouton éteint et occupé, libellé inc
   expect((await appelsIban(page)).filter((a) => a.nom === 'reconnaitre_iban')).toHaveLength(1);
 });
 
-test('A23.8 « Accepter » reste actif avant ET après ; la synthèse ne compte plus l’IBAN ; une personne ou une date illisible devient « – ⓘ » avec sa bulle', async ({ page }) => {
+test('A23.8 aucun bouton « Accepter », avant ET après ; la synthèse ne compte plus l’IBAN ; une personne ou une date illisible devient « – ⓘ » avec sa bulle', async ({ page }) => {
   await ouvrirA1(page);
-  const accepter = bloc(page, 'decision').locator('[data-action="accepter"]');
-  await expect(accepter).toBeEnabled();
+  await sansAccepter(page);
   await expect(bloc(page, 'controles').locator('[data-role="synthese"]')).toContainText('1 point à vérifier'); // Contrôles 1 : l'IBAN différent compte comme un point (plus d'« avertissement » à part)
   await ligneIban(page).locator('[data-action="reconnaitre-iban"]').click();
   await expect(ligneIban(page)).toHaveAttribute('data-etat', 'ok');
-  await expect(accepter).toBeEnabled();
+  await sansAccepter(page);
   await expect(bloc(page, 'controles').locator('[data-role="synthese"]')).not.toContainText('avertissement');
   await expect(bloc(page, 'controles').locator('[data-role="synthese"]')).not.toContainText('à vérifier');
 });
@@ -439,7 +428,7 @@ test('A23.10 vue des IBAN reconnus illisible (migration pas installée) ou base 
   await expect(iban).toHaveAttribute('data-etat', 'alerte');
   await expect(iban).toContainText('IBAN différent de celui que ce fournisseur utilisait');
   await expect(iban.locator('[data-role="iban-geste"], [data-action="reconnaitre-iban"], [data-role="iban-facture"]')).toHaveCount(0);
-  await expect(bloc(page, 'decision').locator('[data-action="accepter"]')).toBeEnabled();
+  await expect(bloc(page, 'decision').locator('[data-action="rejeter"]')).toBeEnabled();
   expect(await appelsIban(page)).toEqual([]);
 });
 

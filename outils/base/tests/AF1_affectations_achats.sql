@@ -5,6 +5,8 @@
 -- AF1 vérifie 100 seule ; 108 a son propre test (AF3a_repartition_rangee.sql) : son retour arrière est joué d'abord.
 \ir ../scripts/108-revenir.sql
 set lock_timeout = '20s';
+reset role;
+\ir interrupteur-eteint.inc
 set statement_timeout = '180s';
 
 -- Le test COMMENCE par rejouer 007 : 007 redonne des droits à n8n et aux indicateurs sur TOUT (sinon les tests de droits ne prouveraient rien). 100 est rejouée plus bas.

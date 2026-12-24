@@ -1,4 +1,4 @@
-// MCP1-D (19/12/2026), règle I6 : un outil d'ÉCRITURE rend l'ÉTAT FINAL (etatFinal), relu par le serveur dans la base après l'écriture. Quatre outils : valider_facture_achat,
+// MCP1-D (19/12/2026), règle I6 : un outil d'ÉCRITURE rend l'ÉTAT FINAL (etatFinal), relu par le serveur dans la base après l'écriture. Quatre outils : choisir_agence_facture_achat (à la place de valider_facture_achat, retiré le 23/12/2026),
 // relier_facture_achat_chantier, corriger_facture_achat, affecter_lignes_facture_achat ; les onze autres outils d'écriture sur les factures d'achat ne changent pas.
 // Faux `pg` en mémoire (tests/_achats-essai.js), jeu inventé (« Chantier A », « Fournisseur A »), adresses en exemple.test, aucun prénom. Préfixe des critères : D.
 import { test, describe } from 'node:test';
@@ -9,15 +9,34 @@ import { z } from 'zod';
 import * as ACHATS from '../functions/src/mcp/outils/achats.js';
 import { OUTILS_ETAT_FINAL, CLES_ETAT_FINAL, PHRASE_ETAT_FINAL, MESSAGE_ETAT_FINAL_ILLISIBLE, MESSAGE_ETAT_FINAL_ILLISIBLE_SANS_GARANTIE, etatFinalDe } from '../functions/src/mcp/outils/etat-final.js';
 import { COLONNES_AFFECTATION_ENDROITS, COLONNES_AFFECTATION_LIGNES, MESSAGES_AFFECTATION_ASSISTANT, AVERTISSEMENT } from '../functions/src/base/assistant-achats.js';
+import { SQL_INTERRUPTEUR, SQL_VERROU_FICHE, SQL_POINTS_ACQUITTES } from '../functions/src/base/compter-facture.js';
 import { service, fausseBase, donneesDeBase, EMAIL, INTRUS, FONCTIONS, F1, F2, F3, CH_OUVERT, AG_ACTIVE, id } from './_achats-essai.js';
 
-const { valider_facture_achat, relier_facture_achat_chantier, corriger_facture_achat, affecter_lignes_facture_achat, lister_factures_achat, OUTILS_ACHATS } = ACHATS;
+const { choisir_agence_facture_achat, relier_facture_achat_chantier, corriger_facture_achat, affecter_lignes_facture_achat, lister_factures_achat, OUTILS_ACHATS } = ACHATS;
 const lire = (chemin) => readFileSync(new URL(`../${chemin}`, import.meta.url), 'utf8');
 const AVANT = JSON.parse(lire('tests/fixtures/mcp-ecritures-avant-i6.json'));
-const QUINZE = [...Object.keys(AVANT.onze), ...Object.keys(AVANT.quatre)];
+const TROIS = Object.keys(AVANT.trois); // les outils d'avant I6 ; choisir_agence_facture_achat (145) est né avec son état final
+const QUINZE = [...Object.keys(AVANT.onze), ...TROIS, 'choisir_agence_facture_achat'];
 const MOTIF = 'Vérifié avec le fournisseur par téléphone';
 const ctx = (s, args, extra = {}) => ({ email: EMAIL, args, achats: () => s, reserverEcriture: async () => {}, ...extra });
 const sans = (r, ...cles) => Object.fromEntries(Object.entries(r).filter(([k]) => !cles.includes(k)));
+
+/** Une base où l'interrupteur « contrôles passés » est allumé (145) ; F1 est lue et tous ses contrôles sont verts ou acquittés : factures_compter la fait compter. */
+const fonction = (nom, noms = [], types = []) => ({ nom, ensemble: false, composite: false, vide: false, noms, modes: [], types });
+const F145 = [...FONCTIONS, fonction('factures_compter', ['p_facture_id', 'p_etablissement_id', 'p_qui', 'p_qui_id'], ['uuid', 'uuid', 'text', 'uuid']), fonction('sans_validation_actif'), fonction('assignations_ouvertes', ['p_facture_id'], ['uuid'])];
+const VUES145 = { v_factures_points_acquittes: ['id', 'facture_id', 'controle', 'etat_constate', 'constat', 'autre_facture_id', 'raison', 'cree_le', 'cree_par', 'par_ou'],
+  v_factures_comptage: ['facture_id', 'comptee', 'comptee_le', 'comptee_par', 'assignations_ouvertes'] };
+function baseAllumee(donnees = donneesDeBase()) {
+  donnees.v_factures_comptage = [];
+  return fausseBase({ donnees, fonctions: F145, colonnesEnPlus: VUES145, panne: (sql, valeurs) => {
+    if (sql === SQL_INTERRUPTEUR) return { rows: [{ actif: true }] };
+    if (sql === SQL_VERROU_FICHE) return { rows: [{ la: 1 }] };
+    if (sql === SQL_POINTS_ACQUITTES || /^rollback to /.test(sql)) return { rows: [] };
+    if (!/"factures_compter"/.test(sql)) return null;
+    Object.assign(donnees.factures.find((x) => x.id === valeurs[0]), { statut: 'acceptee', etablissement_id: valeurs[1] });
+    return { rows: [{ valeur: { comptee: true, deja: true, raison: null } }] };
+  } });
+}
 
 /** La facture de la liste, telle que lister_factures_achat la rend (pour comparer : l'état final EST ce que la liste rend, rien de plus). */
 async function dansLaListe(s, factureId) {
@@ -75,32 +94,24 @@ describe('MCP1-D : état final après écriture (I6)', () => {
       ajouter_facture_achat: 'ne rend pas', refuser_facture_achat: 'ne rend pas', rejeter_facture_achat: 'ne rend pas', annuler_rejet_facture_achat: 'ne rend pas',
       marquer_test_facture_achat: 'ne rend pas', demarquer_test_facture_achat: 'ne rend pas', mettre_a_negocier_facture_achat: 'ne rend pas', accepter_prix_facture_achat: 'ne rend pas',
       corriger_ligne_facture_achat: 'ne rend pas', ajouter_ligne_facture_achat: 'ne rend pas', remettre_valeur_lue_facture_achat: 'ne rend pas',
-      valider_facture_achat: 'rend etatFinal', relier_facture_achat_chantier: 'rend etatFinal', corriger_facture_achat: 'rend etatFinal', affecter_lignes_facture_achat: 'rend etatFinal',
+      choisir_agence_facture_achat: 'rend etatFinal', relier_facture_achat_chantier: 'rend etatFinal', corriger_facture_achat: 'rend etatFinal', affecter_lignes_facture_achat: 'rend etatFinal',
     });
-    assert.deepEqual([...OUTILS_ETAT_FINAL].sort(), ['affecter_lignes_facture_achat', 'corriger_facture_achat', 'relier_facture_achat_chantier', 'valider_facture_achat']);
-    // ce que rendaient déjà les quatre outils d'avant (relevé du code d'origine) : D ne fait que compléter
-    assert.deepEqual(Object.keys(AVANT.quatre).sort(), [...OUTILS_ETAT_FINAL].sort());
+    assert.deepEqual([...OUTILS_ETAT_FINAL].sort(), ['affecter_lignes_facture_achat', 'choisir_agence_facture_achat', 'corriger_facture_achat', 'relier_facture_achat_chantier']);
+    // ce que rendaient déjà les trois outils d'avant (relevé du code d'origine) : D ne fait que compléter
+    assert.deepEqual([...TROIS, 'choisir_agence_facture_achat'].sort(), [...OUTILS_ETAT_FINAL].sort());
   });
 
-  test('D2a valider_facture_achat rend l’état final : ce que la liste rend pour cette facture, relu après l’écriture', async () => {
-    const e = service();
-    const avant = await dansLaListe(e.s, F1);
-    assert.equal(avant.statut, 'a_valider');
-    const r = await valider_facture_achat.executer(ctx(e.s, { factureId: F1, agenceId: AG_ACTIVE, motif: MOTIF }));
+  test('D2a choisir_agence_facture_achat rend l’état final : ce que la liste rend pour cette facture, relu après l’écriture', async () => {
+    const e = service({ base: baseAllumee() });
+    const r = await choisir_agence_facture_achat.executer(ctx(e.s, { factureId: F2, agenceId: AG_ACTIVE }));
     assert.deepEqual(Object.keys(r.etatFinal), [...CLES_ETAT_FINAL]);
     assert.equal(r.etatFinal.statut, 'acceptee');
-    assert.equal(r.statut, 'acceptee');
-    const liste = await dansLaListe(e.s, F1);
-    assert.equal(liste.statut, 'acceptee');
+    const liste = await dansLaListe(e.s, F2);
     for (const c of ['id', 'statut', 'etatAffiche', 'fournisseur', 'numero', 'typeDocument', 'montantTtc', 'chantier']) assert.deepEqual(r.etatFinal[c], liste[c], c);
-    assert.deepEqual([r.etatFinal.fournisseur, r.etatFinal.numero, r.etatFinal.typeDocument, r.etatFinal.montantTtc, r.etatFinal.chantier], ['Matériaux Essai', 'FA-1', 'facture', 120, null]);
+    assert.deepEqual([r.etatFinal.fournisseur, r.etatFinal.numero, r.etatFinal.montantTtc], ['Bois Essai', 'FB-2', 60]);
     assert.equal(r.avertissement, AVERTISSEMENT, 'texte venu de PDF de fournisseurs : l’avertissement accompagne la réponse');
     assert.match(r.etatFinal.adresse_ecran, /^#\/achatsfactures\/liste\?.*statut=acceptee/);
     assert.ok(!/controles=/.test(r.etatFinal.adresse_ecran), 'le MCP n’écrit jamais controles= dans l’adresse');
-    // avec un chantier choisi à l'acceptation
-    const e2 = service();
-    const r2 = await valider_facture_achat.executer(ctx(e2.s, { factureId: F1, agenceId: AG_ACTIVE, chantierId: CH_OUVERT, motif: MOTIF }));
-    assert.deepEqual(r2.etatFinal.chantier, { id: CH_OUVERT, nom: 'Maison Dupont' });
   });
 
   test('D2b relier_facture_achat_chantier rend l’état final avec le chantier relié', async () => {
@@ -135,8 +146,8 @@ describe('MCP1-D : état final après écriture (I6)', () => {
     }
     // un avoir : le type est rendu à côté du montant (jamais un TTC positif sans son type)
     const d = donneesDeBase();
-    d.factures.find((f) => f.id === F1).type_document = 'avoir';
-    const r = await valider_facture_achat.executer(ctx(service({ base: fausseBase({ donnees: d }) }).s, { factureId: F1, agenceId: AG_ACTIVE, motif: MOTIF }));
+    d.factures.find((f) => f.id === F2).type_document = 'avoir';
+    const r = await relier_facture_achat_chantier.executer(ctx(service({ base: fausseBase({ donnees: d }) }).s, { factureId: F2, chantierId: CH_OUVERT }));
     assert.equal(r.etatFinal.typeDocument, 'avoir');
   });
 
@@ -194,7 +205,7 @@ describe('MCP1-D : état final après écriture (I6)', () => {
     assert.equal(r.etatFinalMessage, MESSAGE_ETAT_FINAL_ILLISIBLE_SANS_GARANTIE);
     assert.notEqual(r.etatFinalMessage, MESSAGE_ETAT_FINAL_ILLISIBLE);
     assert.doesNotMatch(JSON.stringify(r), /écriture est faite/);
-    // valider, relier, corriger : l'écriture est bien faite quand on arrive à la relecture, le message le dit (D2g)
+    // choisir l'agence, relier, corriger : l'écriture est bien faite quand on arrive à la relecture, le message le dit (D2g)
   });
 
   test('D2g relecture impossible après une écriture réussie : l’écriture reste vraie, etatFinal est null et le dit (jamais un état inventé)', async () => {
@@ -225,28 +236,23 @@ describe('MCP1-D : état final après écriture (I6)', () => {
 
   test('D3 les champs d’avant sont inchangés : seul etatFinal (ou etatFinalMessage) s’ajoute', async () => {
     const e = service();
-    const v = await valider_facture_achat.executer(ctx(e.s, { factureId: F1, agenceId: AG_ACTIVE, motif: MOTIF }));
-    assert.equal(v.avertissement, AVERTISSEMENT);
-    assert.deepEqual(sans(v, 'etatFinal', 'avertissement'), { ok: true, factureId: F1, statut: 'acceptee', accepteeMalgreAlertes: 1 }); // Contrôles 1 (22/12/2026) : l'état inconnu des lignes est une panne (non fait), plus une alerte déclarée ; reste le SIRET invalide
     const r = await relier_facture_achat_chantier.executer(ctx(e.s, { factureId: F2, chantierId: CH_OUVERT }));
     assert.equal(r.avertissement, AVERTISSEMENT);
     assert.deepEqual(sans(r, 'etatFinal', 'avertissement'), { ok: true, factureId: F2, statut: 'acceptee', chantier: { id: CH_OUVERT, nom: 'Maison Dupont' } });
     const b = baseAffectation();
     const a = await affecter_lignes_facture_achat.executer(ctx(service({ base: b }).s, { factureId: fid(1), gestes: [geste()] }));
     assert.deepEqual(Object.keys(a).sort(), ['avertissement', 'ecrits', 'etatFinal', 'message', 'ok', 'partiel', 'resultats']);
-    for (const n of OUTILS_ETAT_FINAL) assert.deepEqual(Object.keys(ACHATS[n].schema), AVANT.quatre[n].cles, `${n} : schéma d’entrée inchangé`);
+    for (const n of TROIS) assert.deepEqual(Object.keys(ACHATS[n].schema), AVANT.trois[n].cles, `${n} : schéma d’entrée inchangé`);
   });
 
   test('D4 les erreurs d’avant sont inchangées : un refus lève la même erreur, sans etatFinal, et ne lit rien de plus', async () => {
     const e = service();
-    await assert.rejects(valider_facture_achat.executer(ctx(e.s, { factureId: F2, agenceId: AG_ACTIVE, motif: MOTIF })), { code: 'deja_traitee' });
     await assert.rejects(relier_facture_achat_chantier.executer(ctx(e.s, { factureId: F1, chantierId: CH_OUVERT })), { code: 'liaison_facture_non_acceptee' });
-    await assert.rejects(valider_facture_achat.executer(ctx(e.s, { factureId: id(999), agenceId: AG_ACTIVE })), { code: 'introuvable' });
-    // validation sans motif alors qu'il y a des alertes : même refus qu'avant, rien n'est écrit
-    const e2 = service();
-    await assert.rejects(valider_facture_achat.executer(ctx(e2.s, { factureId: F1, agenceId: AG_ACTIVE })), { code: 'motif_obligatoire' });
-    assert.ok(!e2.base.sqls().some((q) => /decider_facture/.test(q)), 'rien n’est écrit');
-    assert.ok(!e2.base.sqls().some((q) => /relire_etat_final/.test(q)));
+    await assert.rejects(relier_facture_achat_chantier.executer(ctx(e.s, { factureId: id(999), chantierId: CH_OUVERT })), { code: 'introuvable' });
+    // choisir l'agence avec des points à vérifier : refus, rien n'est écrit ni relu
+    const e2 = service({ base: baseAllumee() });
+    await assert.rejects(choisir_agence_facture_achat.executer(ctx(e2.s, { factureId: F1, agenceId: AG_ACTIVE })), { code: 'controles' });
+    assert.ok(!e2.base.sqls().some((q) => /factures_compter|relire_etat_final/.test(q)), 'rien n’est écrit');
     // un refus de la base à un geste d'affectation : le refus reste dans resultats (code et phrase d'avant)
     const b = baseAffectation({ rpc: () => { throw refusBase('a_change'); } });
     const r = await affecter_lignes_facture_achat.executer(ctx(service({ base: b }).s, { factureId: fid(1), gestes: [geste()] }));
@@ -270,9 +276,9 @@ describe('MCP1-D : état final après écriture (I6)', () => {
     const e2 = service();
     const r2 = await ACHATS.rejeter_facture_achat.executer(ctx(e2.s, { factureId: F1, motifType: 'doublon' })).catch((x) => x);
     assert.ok(!r2 || !('etatFinal' in r2));
-    // le service : seules ces cinq méthodes relisent l'état final
+    // le service : seules ces quatre méthodes relisent l'état final
     const src = lire('functions/src/base/assistant-achats.js');
-    assert.equal((src.match(/await relireEtatFinal\(/g) ?? []).length, 5, 'valider, choisir l’agence (145, PR B2), relier, corriger, affecter');
+    assert.equal((src.match(/await relireEtatFinal\(/g) ?? []).length, 4, 'choisir l’agence (145, PR B2), relier, corriger, affecter');
   });
 
   test('D6 droits d’avant : un compte sans droit est refusé AVANT toute lecture ; un compte autorisé en lecture seule n’a pas ces outils ; profils inchangés', async () => {
@@ -281,7 +287,7 @@ describe('MCP1-D : état final après écriture (I6)', () => {
       assert.equal(ACHATS[n].stricte, true, n);
     }
     const e = service({ comptes: [INTRUS] });
-    for (const [o, args] of [[valider_facture_achat, { factureId: F1, agenceId: AG_ACTIVE }], [relier_facture_achat_chantier, { factureId: F2, chantierId: CH_OUVERT }],
+    for (const [o, args] of [[choisir_agence_facture_achat, { factureId: F1, agenceId: AG_ACTIVE }], [relier_facture_achat_chantier, { factureId: F2, chantierId: CH_OUVERT }],
       [corriger_facture_achat, { factureId: F1, champ: 'montant_ht', valeur: 1 }], [affecter_lignes_facture_achat, { factureId: fid(1), gestes: [geste()] }]]) {
       await assert.rejects(o.executer(ctx(e.s, args)), { code: 'acces_refuse' }, o.nom);
     }
@@ -295,11 +301,11 @@ describe('MCP1-D : état final après écriture (I6)', () => {
     for (const n of OUTILS_ETAT_FINAL) {
       const d = ACHATS[n].description;
       assert.equal(d.split(PHRASE_ETAT_FINAL).length - 1, 1, `${n} : la phrase partagée, une fois`);
-      assert.ok(d.length - AVANT.quatre[n].longueurAvant <= 400, `${n} : ${d.length - AVANT.quatre[n].longueurAvant} caractères ajoutés`);
+      if (TROIS.includes(n)) assert.ok(d.length - AVANT.trois[n].longueurAvant <= 400, `${n} : ${d.length - AVANT.trois[n].longueurAvant} caractères ajoutés`);
     }
     assert.equal(OUTILS_ACHATS.length, new Set(OUTILS_ACHATS.map((o) => o.nom)).size);
     const e = service();
-    const r = await valider_facture_achat.executer(ctx(e.s, { factureId: F1, agenceId: AG_ACTIVE, motif: MOTIF }));
+    const r = await relier_facture_achat_chantier.executer(ctx(e.s, { factureId: F2, chantierId: CH_OUVERT }));
     assert.ok(JSON.stringify(r.etatFinal).length <= 1500, 'etatFinal ≤ 1 500 caractères');
   });
 
