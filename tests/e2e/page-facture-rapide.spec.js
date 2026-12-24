@@ -113,6 +113,19 @@ test('V1 un appel au lieu de N : sans l’action, chaque lecture part ; avec l�
   await capturer(p2, 'V1-avec-action');
 });
 
+test('V13 sans l’action : la liste des factures de test est lue UNE fois par chargement, et demandée avant l’étape « Chantiers » (que la page n’attend pas)', async ({ page }) => {
+  await demarrer(page);
+  await attendreComplete(page);
+  const ordre = (await gets(page)).map((a) => a.chemin.replace('/rest/v1/', ''));
+  const etape = ordre.indexOf('v_affectation_endroits');
+  const fin = ordre.indexOf('v_bl_rapprochement'); // au-delà : la liste relue par « ‹ N sur M › », qui a ses propres lectures
+  expect(etape).toBeGreaterThan(0);
+  expect(fin).toBeGreaterThan(etape);
+  const combien = (l) => l.filter((x) => x === 'v_factures_test').length;
+  expect(combien(ordre.slice(0, etape)), 'avant l’étape : « cette facture est-elle de test ? », puis la liste de l’espace').toBe(2);
+  expect(combien(ordre.slice(etape, fin)), 'la liste n’est pas redemandée').toBe(0);
+});
+
 for (const [id, quoi] of [['a1', 'à valider, fournisseur reconnu'], ['h1', 'acceptée'], ['a4', 'fournisseur sans SIREN (nom seul)']]) {
   test(`V2 ${quoi} (${id}) : le texte complet de la page est IDENTIQUE avec l’action (réserve) et sans l’action (404, lectures d’avant)`, async ({ page, browser }) => {
     await demarrer(page, { pageFacture: true, route: `achatsfactures/examiner/${id}` });

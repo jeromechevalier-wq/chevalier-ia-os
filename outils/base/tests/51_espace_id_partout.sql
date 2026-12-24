@@ -512,6 +512,9 @@ select pg_temp.entrer(null, null);
 \ir ../migrations/181_comptes_achats.sql
 \ir ../migrations/182_controles_passes_base_neuve.sql
 \ir ../migrations/183_nom_chantier_pas_une_personne.sql
+\ir ../migrations/185_etiquette_calcul.sql
+\ir ../migrations/186_compte_du_fournisseur.sql
+\ir ../migrations/188_courrier_motif_sans_suite.sql
 \ir aides.inc
 select pg_temp.e1('après le retour arrière puis l''installation');
 do $$

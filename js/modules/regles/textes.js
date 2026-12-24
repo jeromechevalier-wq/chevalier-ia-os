@@ -126,6 +126,19 @@ export const TEXTES_LIEN_IA = Object.freeze({
   aria: (texte, mode) => `« ${texte} ». Réglage de l’IA : ${modeDecrit(mode).court}. Modifier le réglage`,
 });
 
+/**
+ * Le lien « ce fournisseur → ce compte pour toute la facture » (24/12/2026, écran validé) : ses phrases à lui, à la place de celles de TEXTES_LIEN_IA, qui parlent d'un texte lu (option `mots` d'un
+ * lien, etoile-lien.js). Le nombre de la question est celui des validations de suite.
+ */
+export const MOTS_LIEN_COMPTE_FACTURE = Object.freeze({
+  menuTitre: 'Pour ce fournisseur, le compte de la facture…',
+  question: (_texte, suite) => `Validé ${suite} fois de suite pour ce fournisseur. Toujours automatiquement ?`,
+  attente: Object.freeze({ auto: TEXTES_LIEN_IA.attente.auto, sans_ia: 'Ton prochain choix sera retenu, sans IA pour ce fournisseur.' }),
+  nonRetenable: 'Le compte de la facture ne peut pas encore être retenu pour ce fournisseur.',
+  autreNom: () => 'Un autre compte est déjà retenu pour ce fournisseur : ton choix vaut pour cette facture seulement.',
+  aria: (texte, mode) => `${texte}, pour ce fournisseur. Réglage de l’IA : ${modeDecrit(mode).court}. Modifier le réglage`,
+});
+
 /** 23/12/2026 : en plus de la coche de chaque case, un bouton en bas valide toutes les propositions d'un coup. Même libellé avec 1 proposition (décision prise seul). */
 export const TEXTES_VALIDER = Object.freeze({
   bouton: (n) => `✓ Valider les propositions (${n})`,

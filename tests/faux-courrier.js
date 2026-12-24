@@ -33,7 +33,11 @@ const nouvelEtat = () => ({
   rangements: [], scans: [], bls: [], course: false,
 });
 
-export function fausseBase() {
+/**
+ * Options (motif du « Sans suite », 188) : `sansMotif` = base sans la 188 (colonne inconnue, 42703) ; `refusMotif` = erreur que la base lève sur un tri avec motif.
+ * Sans option : un tri avec motif est gardé avec lui.
+ */
+export function fausseBase({ sansMotif = false, refusMotif = null } = {}) {
   const etats = new Map();
   const verrous = new Map();                    // clé → { tenu: bool, file: [] }
   const requetes = [];
@@ -94,9 +98,13 @@ export function fausseBase() {
         if (sql.startsWith('insert into public.courrier_tris')) {
           if (cx.role !== 'porte') { throw Object.assign(new Error('permission refusée'), { code: '42501' }); }
           if (e.rangements.some((r) => !r.erreur && e.tris.some((t) => t.id === r.tri_id && t.piece_id === v[1]))) throw Object.assign(new Error('x'), { code: 'P0001', detail: 'piece_rangee' });
+          if (/\bmotif\b/.test(sql)) {
+            if (sansMotif) throw Object.assign(new Error('colonne inconnue'), { code: '42703' });
+            if (refusMotif) throw Object.assign(new Error('x'), refusMotif);
+          }
           const dernier = e.propositions.filter((x) => x.piece_id === v[1]).sort((a, b) => b.ordre - a.ordre)[0];
           if ((dernier?.id ?? null) !== v[3] || (dernier?.proposition ?? null) !== v[4] || (dernier?.regle_id ?? null) !== v[5]) throw Object.assign(new Error('x'), { code: 'P0001', detail: 'proposition_perimee' });
-          const t = ajouter(e.tris, { id: uuidSuivant(), ordre: ++e.ordre, courriel_id: v[0], piece_id: v[1], etiquette: v[2], proposition_id: v[3], etiquette_proposee: v[4], regle_id: v[5], juste: v[6], par: cx.utilisateur, par_ou: cx.parOu });
+          const t = ajouter(e.tris, { id: uuidSuivant(), ordre: ++e.ordre, courriel_id: v[0], piece_id: v[1], etiquette: v[2], proposition_id: v[3], etiquette_proposee: v[4], regle_id: v[5], juste: v[6], ...(v.length > 7 ? { motif: v[7] } : {}), par: cx.utilisateur, par_ou: cx.parOu });
           return { rows: [{ id: t.id }] };
         }
         if (sql.startsWith('select r.id from public.courrier_regles r where r.debut_objet_compare = $1')) {

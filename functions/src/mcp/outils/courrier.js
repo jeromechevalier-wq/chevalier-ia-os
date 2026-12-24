@@ -38,7 +38,7 @@ export const lire_courrier = {
   nom: 'lire_courrier',
   profils: [...PROFILS_LECTURE_COURRIER],
   stricte: true,
-  description: `Lit UNE pièce du Courrier : l'e-mail d'où elle vient (objet, expéditeur, date, corps coupé à 5 000 caractères), sa proposition d'étiquette et la règle qui la donne, son tri (qui, quand, juste ou non), et message_non_gardee si elle n'a pas été enregistrée (à dire à la personne). ${CONSIGNE} ${LECTURE_SEULE}`,
+  description: `Lit UNE pièce du Courrier : l'e-mail d'où elle vient (objet, expéditeur, date, corps coupé à 5 000 caractères), sa proposition d'étiquette et la règle qui la donne, son tri (qui, quand, juste ou non) et, pour une pièce classée « Sans suite », le motif écrit par la personne (tri_motif) s'il y en a un, et message_non_gardee si elle n'a pas été enregistrée (à dire à la personne). ${CONSIGNE} ${LECTURE_SEULE}`,
   schema: { piece_id: uuid.describe('Identifiant de la pièce (champ piece_id de lister_courrier).') },
   executer: (contexte) => service(contexte).lireCourrier({ email: contexte.email, piece_id: contexte.args?.piece_id }),
 };

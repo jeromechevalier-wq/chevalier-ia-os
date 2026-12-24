@@ -259,6 +259,21 @@ try {
     assert.equal(adminCourrier(`select count(*) from public.courrier_propositions x where x.piece_id = '${piece}' and x.ordre > (select p.ordre from public.courrier_propositions p where p.id = (select t.proposition_id from public.courrier_tris t where t.piece_id = '${piece}'))`), '0', 'aucune proposition après celle contre laquelle le tri a été jugé');
     await propre();
   });
+  await verifier("C3.9 le motif du « Sans suite » (188) : M.2 gardé avec le tri et relu dans v_courrier ; M.3 sans motif, rien de changé ; M.6 avec « Facture », refusé, aucun tri écrit", async () => {
+    await courrier3.deposer('1', courrierEmail({ messageId: '<c3-motif@exemple.test>', objet: 'Motif C3', pieces: [pdf3(9)] }));
+    const piece = pieceDe('Motif C3');
+    const avecMotif = (etiquette, motif, tri_vu = null) => actions3.executer(ecran3, { action: 'courrier_trier', piece_id: piece, etiquette, motif, tri_vu });
+    const nb = () => adminCourrier(`select count(*) from public.courrier_tris where piece_id = '${piece}'`);
+    await assert.rejects(avecMotif('facture', 'Pourquoi'), (e) => e.statut === 400 && e.code === 'motif_hors_sans_suite');
+    assert.equal(nb(), '0', 'M.6 : aucun tri écrit');
+    const r = await avecMotif('sans_suite', ' Ce n’est pas une facture : c’est un relevé de compte. ');
+    assert.equal(r.motif, 'Ce n’est pas une facture : c’est un relevé de compte.');
+    assert.equal(adminCourrier(`select tri_motif from public.v_courrier where piece_id = '${piece}'`), r.motif, 'M.2');
+    const r2 = await trier3(piece, 'sans_suite', r.tri_id);
+    assert.equal(Object.hasOwn(r2, 'motif'), false, 'M.3');
+    assert.equal(adminCourrier(`select coalesce(tri_motif, 'vide') from public.v_courrier where piece_id = '${piece}'`), 'vide', 'M.3');
+    assert.equal(adminCourrier(`select string_agg(coalesce(motif, '-'), '|' order by ordre) from public.courrier_tris where piece_id = '${piece}'`), `${r.motif}|-`, 'M.2 : l’ancien tri garde sa phrase');
+  });
   await verifier("C3.6 les voies refusées : n8n et assistants avant la base (aucune ligne écrite) ; le rôle robot_courrier n'écrit ni tri, ni règle, ni journal, ni étiquette, ne lit ni propositions ni tris", async () => {
     const piece = pieceDe('Bonjour C3');
     const avant = adminCourrier('select (select count(*) from public.courrier_tris) || \'/\' || (select count(*) from public.courrier_regles)');
