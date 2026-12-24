@@ -361,6 +361,8 @@ begin
   perform set_config('app.facture_main_porte', '1', true);
   insert into public.factures_meme_confirmes (manuelle_id, autre_id, scan_id) values (v_a, v_b, (select s.id from public.factures_scans s order by s.cree_le, s.id limit 1));
   insert into public.factures_saisie_ecarts_gardes (facture_id, champ, valeur_lue) values (v_a, 'montant_ttc', '1');
+  -- 194 : un PDF joint à une saisie à la main (données inventées), même marque.
+  insert into public.factures_pdf_joints (facture_id, scan_id) values (v_a, (select s.id from public.factures_scans s order by s.cree_le, s.id limit 1));
   perform set_config('app.facture_main_porte', '', true);
 end $$;
 -- 136 : une écriture de chantier retenue (donnée inventée), posée avec la marque de la base (seule façon d'y écrire).

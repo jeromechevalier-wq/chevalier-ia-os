@@ -343,6 +343,7 @@ select pg_temp.entrer(null, '');
 \ir ../migrations/193_meme_facture_hors_taxe.sql
 \ir ../migrations/195_rapport_achats_categories.sql
 \ir ../migrations/196_facture_main_controles.sql
+\ir ../migrations/194_joindre_pdf_facture_main.sql
 \ir ../migrations/197_automatique_categories.sql
 \ir ../migrations/199_tresorerie_montant_paye_fige.sql
 \ir ../migrations/201_tresorerie_assistant.sql

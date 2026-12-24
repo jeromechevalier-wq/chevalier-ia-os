@@ -275,12 +275,24 @@ export function creerActions({ lireConnexion, demanderTicket, fetchImpl, modeEmu
     }
   }
 
+  /**
+   * 194 : « Joindre le PDF » à une facture saisie à la main : `{ facture_id, taille, empreinte }` puis `{ facture_id, nom, contenu }`. null quand la porte ne connaît pas ce geste
+   * (base Supabase, porte plus ancienne) : l'écran n'affiche alors pas le bouton.
+   */
+  async function joindrePdfFacture(champs) {
+    if (typeof action !== 'function' || estConnexionSupabase(lireConnexion())) return null;
+    try { return await parLaPorte('achats_ajouter_pdf_a_facture', champs); } catch (e) {
+      if (e?.code === 'action_inconnue') return null;
+      throw e;
+    }
+  }
+
   /** Pourquoi des factures attendent leur lecture : { limite, limite_atteinte, en_attente }, ou null (base Supabase, porte plus ancienne ou de test, panne : l'écran ne change pas). */
   async function etatLecture() {
     if (typeof action !== 'function' || estConnexionSupabase(lireConnexion())) return null;
     try { return await parLaPorte('achats_lancer_lecture_courrier', { etat: true }); } catch { return null; }
   }
 
-  return { appelerWebhook, appelerActionMetier, validerFacture, demanderSuggestions, suggestionsParLaPorte, suggestionsParLaPorteDisponible, choisirNature, ajouterFacture, deposerFacture, etatLecture };
+  return { appelerWebhook, appelerActionMetier, validerFacture, demanderSuggestions, suggestionsParLaPorte, suggestionsParLaPorteDisponible, choisirNature, ajouterFacture, deposerFacture, joindrePdfFacture, etatLecture };
 }
 

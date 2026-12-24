@@ -13,7 +13,7 @@
 --   ATTENTION : un rejeu de 007 (droits) APRÈS ce retour arrière redonne les fonctions et la vue à `porte` (les robots restent refusés par la fonction elle-même) ; rejouer ce script.
 -- GARDE : le cadenas des scans doit n'être redéfini après 111 que par 128 (sinon rejouer 111 ne remettrait pas le bon corps) : le script s'arrête avant toute écriture. Lancé depuis la racine du dépôt, outils/base/scripts ou outils/base/tests.
 \set presents `[ -n "$(for x in ../migrations outils/base/migrations migrations; do [ -f "$x/111_relecture_identite.sql" ] && echo "$x" && break; done)" ] && echo 1 || echo 0`
-\set autres `d=""; for x in ../migrations outils/base/migrations migrations; do [ -f "$x/111_relecture_identite.sql" ] && d="$x" && break; done; [ -n "$d" ] && grep -l "function public.factures_scans_cadenas" "$d"/*.sql | sed 's#.*/##' | awk -F_ '$1+0 > 111 && $1+0 != 128 && $1+0 != 140 && $1+0 != 151' | wc -l || echo 0`
+\set autres `d=""; for x in ../migrations outils/base/migrations migrations; do [ -f "$x/111_relecture_identite.sql" ] && d="$x" && break; done; [ -n "$d" ] && grep -l "function public.factures_scans_cadenas" "$d"/*.sql | sed 's#.*/##' | awk -F_ '$1+0 > 111 && $1+0 != 128 && $1+0 != 140 && $1+0 != 151 && $1+0 != 194' | wc -l || echo 0`
 select ((:'autres')::int > 0 or (:'presents')::int = 0) as stop \gset
 \if :stop
   \echo ARRÊT : une migration plus récente que 111 (autre que 128) redéfinit factures_scans_cadenas, ou le dossier des migrations est introuvable (lancer depuis la racine du dépôt, outils/base/scripts ou outils/base/tests).

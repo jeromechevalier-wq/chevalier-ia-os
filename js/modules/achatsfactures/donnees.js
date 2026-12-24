@@ -340,6 +340,12 @@ export async function lireSansPdf(c, factureId = null) {
   } catch (e) { return e?.statut === 404 || ['relation_inconnue', 'lecture_refusee'].includes(e?.codeServeur ?? e?.code) ? new Set() : null; }
 }
 
+/** 194 : cette facture est-elle une saisie à la main (avec ou sans son PDF) ? Lecture impossible ou base sans 121 : non (la fiche reste celle d'avant). */
+export async function lireEstSaisie(c, factureId) {
+  if (!c || estBaseSupabase(c)) return false;
+  try { return (await c.lire(VUE_A_RECLAMER, { colonnes: ['facture_id'], filtres: [['facture_id', 'eq', factureId]], tri: ['facture_id'] })).lignes.length > 0; } catch { return false; }
+}
+
 /** Les couples « Non, ce sont deux factures » (`factureId` : ceux d'une facture). Lecture impossible ou base sans 121 : aucun (le « Doublon » reste alors allumé, jamais caché à tort). */
 export async function lireRefusMeme(c, factureId = null) {
   if (!c || estBaseSupabase(c)) return [];

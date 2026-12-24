@@ -192,7 +192,8 @@ export const TEXTES_LECTURE_DIFFEREE = Object.freeze({
 export const texteLimiteDuJour = (limite) => `En attente : la limite du jour est atteinte (${limite} factures lues par l’IA). Sa lecture reprend toute seule demain.`;
 export const texteBandeauLimite = (limite, nombre) => `Limite du jour atteinte (${limite} factures lues par l’IA) : ${nombre > 1 ? `${nombre} factures attendent, leur lecture reprend` : '1 facture attend, sa lecture reprend'} toute seule demain.`;
 
-const attendSaLecture = (f) => f?.extraction_erreur === MARQUE_LECTURE_DIFFEREE && f.statut === 'a_valider';
+// 194 : une saisie à la main qui a reçu son PDF (`pdf_rattache`) se lit même décidée (elle compte déjà).
+const attendSaLecture = (f) => f?.extraction_erreur === MARQUE_LECTURE_DIFFEREE && (f.statut === 'a_valider' || f.pdf_rattache === true);
 
 /**
  * Dit pourquoi des factures attendent : demande au serveur (`actions.etatLecture`) SEULEMENT s'il y en a, et pose `lecture_attente` sur elles ({ limite } si la limite du jour est atteinte,
@@ -222,13 +223,14 @@ export async function marquerAttenteLecture(liste, actions) {
 export function lecturePasFinie(f, maintenant = Date.now()) {
   if (!f || f.extraction_erreur !== MARQUE_LECTURE_DIFFEREE) return null;
   const T = TEXTES_LECTURE_DIFFEREE;
-  const decidee = f.statut !== 'a_valider';
+  const decidee = f.statut !== 'a_valider' && f.pdf_rattache !== true;
   const attente = decidee ? null : f.lecture_attente;
   if (attente && attente.limite !== null) { const t = texteLimiteDuJour(attente.limite); return { etat: 'en_attente', libelle: T.enAttente, bulle: t, phrase: t }; }
   const arrivee = Date.parse(f.created_at ?? '');
   // Le serveur dit qu'elle est encore dans la file : jamais « Pas lue », même arrivée depuis longtemps (gros import).
   const enCours = !decidee && (!!attente || (Number.isFinite(arrivee) && maintenant - arrivee < DELAI_LECTURE_DIFFEREE_MS));
-  if (enCours && !(maintenant - arrivee < DELAI_LECTURE_RETARDEE_MS)) return { etat: 'en_cours', libelle: T.enCours, bulle: T.bulleRetardee, phrase: T.phraseRetardee };
+  // 194 : un PDF joint après coup : la date d'arrivée de la facture ne dit rien de l'attente de sa lecture ; le serveur la dit dans la file, on ne la dit pas « retardée ».
+  if (enCours && !(f.pdf_rattache === true && attente) && !(maintenant - arrivee < DELAI_LECTURE_RETARDEE_MS)) return { etat: 'en_cours', libelle: T.enCours, bulle: T.bulleRetardee, phrase: T.phraseRetardee };
   return enCours
     ? { etat: 'en_cours', libelle: T.enCours, bulle: T.bulleEnCours, phrase: T.phraseEnCours }
     : { etat: 'pas_lue', libelle: T.pasLue, bulle: decidee ? T.bullePasLueDecidee : T.bullePasLue, phrase: T.phrasePasLue };

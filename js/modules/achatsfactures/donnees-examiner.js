@@ -50,7 +50,9 @@ export function creerDonneesExaminer({ client, actions }) {
     if (f.chantier_id) {
       try { const ch = await c.lire(TABLE_CHANTIERS, { colonnes: COLONNES_CHANTIER_NOM, filtres: [['id', 'eq', f.chantier_id]], tri: ['id'] }); chantiers = ch.lignes[0] ? { nom: ch.lignes[0].nom } : null; } catch { chantiers = null; }
     }
-    const { liste: [lue] } = await marquerAttenteLecture([{ ...f, chantiers }], actions);
+    // 194 : une saisie à la main dont le PDF joint n'est pas encore lu (marque de lecture différée) : sa lecture est « en cours », même si elle compte déjà.
+    const rattache = f.extraction_erreur === MARQUE_LECTURE_DIFFEREE && (await lireEstSaisie(c, id));
+    const { liste: [lue] } = await marquerAttenteLecture([{ ...f, chantiers, ...(rattache ? { pdf_rattache: true } : {}) }], actions);
     // A4 : saisie sans PDF (aucune analyse, ou le seul numéro saisi à la main) : ses contrôles se font sur ce qui a été tapé. Lecture en échec : « pas encore lue ».
     // `saisie_sans_pdf` : quel que soit le statut (une saisie qui compte n'a pas non plus de PDF : pas de bandeau « non analysée ») ; `sans_pdf` : à traiter seulement (les contrôles).
     if (!lue.extraction_erreur && (!lue.extraction || lue.extraction.numero_saisi_a_la_main) && (await lireSansPdf(c, id))?.has(id)) {
