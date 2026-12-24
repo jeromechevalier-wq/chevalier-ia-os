@@ -2,6 +2,8 @@
 -- Chaque geste est un ordre séparé quand la date compte (now() est la même dans un bloc). Ces tests ne font PAS partie de la coche GitHub « Tests ».
 \ir aides.inc
 set lock_timeout = '20s';
+reset role;
+\ir interrupteur-eteint.inc
 set statement_timeout = '181s';
 reset role;
 select pg_temp.entrer('espace-a', 'alice@exemple.test');
