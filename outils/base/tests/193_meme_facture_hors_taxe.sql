@@ -275,7 +275,7 @@ do $$
 declare r jsonb; m uuid; a uuid; m2 uuid; ch uuid; s text := pg_temp.siren('7193001'); q text := 'alice-marqa@exemple.test'; c record; d text;
 begin
   perform pg_temp.devant('espace-a');
-  for c in select * from (values (false, 4800, 4700, 4000, 'FA-B17'), (true, 4900, 4850, 4100, 'FA-B17b')) as x(comptait, ttc, ttc_recu, ht, num) loop
+  for c in select * from (values (false, 4800, 4700, 4000, 'FA-B17', 'acceptee'), (true, 4900, 4850, 4100, 'FA-B17b', 'a_valider')) as x(comptait, ttc, ttc_recu, ht, num, statut_saisie) loop
     d := 'R9b-B17 (' || c.num || ') : ';
     ch := public.creer_chantier('Chantier ' || c.num, null, null, null, 50000, 'en_cours', null, null, q);
     if c.comptait then
@@ -293,7 +293,8 @@ begin
     perform pg_temp.egal(r ->> 'retour', 'a_traiter', d || 'elle revient à traiter');
     perform pg_temp.egal(public.factures_compter(a, pg_temp.id('AG1'), q) ->> 'raison', 'meme_facture_confirmee', d || 'la phrase s''affiche');
     -- geste 1 : rejeter la saisie
-    perform public.rejeter_facture(m, 'erreur', 'Ce sont deux factures différentes', null, pg_temp.statut(m), q, null);   -- 196 : la saisie qui ne comptait pas reste à traiter après le « Oui »
+    perform pg_temp.egal(pg_temp.statut(m), c.statut_saisie, d || 'la saisie après le « Oui » (196 : celle qui ne comptait pas reste à traiter)');
+    perform public.rejeter_facture(m, 'erreur', 'Ce sont deux factures différentes', null, c.statut_saisie, q, null);
     -- geste 2 : faire compter celle-ci
     r := public.factures_compter(a, pg_temp.id('AG1'), q);
     perform pg_temp.egal(coalesce(r ->> 'raison', 'compte'), 'compte', d || 'la reçue compte');

@@ -87,8 +87,8 @@ function essai({ facture = saisie(), meme = false, autres = [], refus, refusBase
     return { rows: [] };
   } };
   const contexte = async () => {
-    const f = refus ? { ...facture, refus_meme: refus } : facture;
-    return { facture: f, agence: { id: AG, fournisseur: { nom: 'Fournisseur essai' } }, identite: null, test: false, ctx: { sansPdf: true, meme: [], lignes: [], contenu: {}, memesDoublon: memesSaisie(f, autres) } };
+    // La forme du vrai contexte (contexteComptage) : les refus sont dans ctx.refusMeme, jamais sur la fiche.
+    return { facture, agence: { id: AG, fournisseur: { nom: 'Fournisseur essai' } }, identite: null, test: false, ctx: { sansPdf: true, ...(refus ? { refusMeme: refus } : {}), meme: [], lignes: [], contenu: {}, memesDoublon: memesSaisie(facture, autres) } };
   };
   return { cx, contexte, sqls, comptages: () => sqls.filter((q) => /"factures_compter"/.test(q)).length };
 }

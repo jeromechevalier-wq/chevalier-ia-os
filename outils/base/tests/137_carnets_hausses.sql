@@ -960,6 +960,12 @@ declare v_m uuid; v_r uuid; v_j jsonb; v_scan uuid; v_qui text := current_settin
 begin
   v_m := (public.factures_saisir_main(pg_temp.id('FO_A'), 264, pg_temp.j() - 2, null, null) ->> 'facture_id')::uuid;
   perform pg_temp.garder('EX41-M', v_m);
+  -- 196 : la base ne fait plus compter une saisie toute seule ; le serveur le fait quand les contrôles passent. Ce geste joue son rôle : une facture plus ancienne
+  -- de même montant pose d'abord la question (« Non, ce sont deux factures »), puis la saisie compte, AVANT que la facture reçue de cet essai n'arrive.
+  for v_scan in select p.autre_id from public.v_factures_meme_possible p where p.manuelle_id = v_m loop
+    perform public.factures_refuser_meme(v_m, v_scan);
+  end loop;
+  perform pg_temp.egal((public.factures_compter(v_m, (select e.id from public.etablissements_fournisseur e where e.fournisseur_id = pg_temp.id('FO_A') order by e.id limit 1), v_qui) ->> 'comptee')::boolean, true, 'CH-41 : la saisie compte dès son enregistrement');
   v_r := pg_temp.arrivee_lue('EX41-R', pg_temp.j() - 1, 264, jsonb_build_array(pg_temp.lg('EX41', 'Article EX41', 2, 220)));
   perform pg_temp.accepter('A', v_r);
   perform pg_temp.egal((pg_temp.ca('EX41')).total_euros, 20.00, 'CH-41 : la facture reçue, acceptée, est dans le carnet (20 €)');
