@@ -736,6 +736,19 @@ export const PRECHARGEMENT = {
     'js/modules/rdv/mise-en-route.js',
     'js/modules/rdv/reglages.js',
   ] },
+  rentabilite: { modules: [
+    'js/modules/rentabilite/index.js',
+  ], ecrans: [
+    'js/modules/achatscommun/compte-lecteur.js',
+    'js/modules/achatscommun/dates.js',
+    'js/modules/achatscommun/etat.js',
+    'js/modules/achatscommun/onglet-chantier-liens.js',
+    'js/modules/rentabilite/donnees.js',
+    'js/modules/rentabilite/ecrans.js',
+    'js/modules/rentabilite/fenetre.js',
+    'js/modules/rentabilite/fiche-logique.js',
+    'js/modules/rentabilite/fiche.js',
+  ] },
   reseauxsociaux: { modules: [
     'js/modules/reseauxsociaux/donnees.js',
     'js/modules/reseauxsociaux/index.js',
