@@ -26,8 +26,19 @@ grant select, insert, update on p191 to public;
 create or replace function pg_temp.garder(p text, v uuid) returns uuid language sql as $$ insert into p191 values (p, v) on conflict (nom) do update set id = excluded.id returning id $$;
 create or replace function pg_temp.id(p text) returns uuid language sql as $$ select id from p191 where nom = p $$;
 create or replace function pg_temp.engage(p uuid) returns numeric language sql as $$ select engage_ht from public.v_budget_chantiers where chantier_id = p $$;
+-- 196 : la base ne fait plus compter une saisie toute seule : le serveur le fait quand les contrôles passent. serveur() joue ce rôle (doublon de saisie et agence compris).
+create or replace function pg_temp.serveur(r jsonb, m uuid) returns jsonb language plpgsql as $$
+declare v_ag uuid;
+begin
+  if r ->> 'raison' is distinct from 'controles_a_passer' then return r; end if;
+  if public.facture_saisie_en_double(m) then return r || jsonb_build_object('raison', 'saisie_en_double'); end if;
+  select etablissement_id into v_ag from public.factures where id = m;
+  if v_ag is null then return r || jsonb_build_object('raison', 'agence_a_choisir'); end if;
+  if (public.factures_compter(m, v_ag, 'alice-marqa@exemple.test') ->> 'comptee')::boolean then return (r - 'raison') || jsonb_build_object('compte', true, 'raison', null); end if;
+  return r;
+end $$;
 create or replace function pg_temp.saisir(p_four uuid, p_ttc numeric, p_ht numeric default null, p_ch uuid default null, p_ag uuid default null, p_date date default date '2026-12-01') returns jsonb language sql as $$
-  select public.factures_saisir_main(p_four, p_ttc, p_date, null, p_ht, p_ch, p_ag)
+  select pg_temp.serveur(x.r, (x.r ->> 'facture_id')::uuid) from (select public.factures_saisir_main(p_four, p_ttc, p_date, null, p_ht, p_ch, p_ag) as r) x
 $$;
 create or replace function pg_temp.statut(p uuid) returns text language sql as $$ select public.statut_de_facture(p)::text $$;
 -- lire(scan, SIREN, numéro, TTC, HT, date, erreur) : la lecture d'un scan, par les écritures de la routine (le scan « lecture:courrier », rôle de lecture). Sans ligne.
@@ -188,7 +199,7 @@ begin
   perform pg_temp.egal(public.factures_compter(a, pg_temp.id('AG1'), q) ->> 'raison', 'meme_facture_a_trancher', 'R9b-B11 : l''arrivée ne compte pas');
   perform pg_temp.egal(pg_temp.engage(ch), e0, 'R9b-B11 : le montant n''est engagé qu''une fois');
   -- B7 : « Non » mémorisé
-  perform pg_temp.egal((public.factures_refuser_meme(m, a) ->> 'ok')::boolean, true, 'R9b-B7 : « Non » accepté');
+  perform pg_temp.egal((pg_temp.serveur(public.factures_refuser_meme(m, a), m) ->> 'ok')::boolean, true, 'R9b-B7 : « Non » accepté');
   perform pg_temp.egal(pg_temp.couples(m), 0, 'R9b-B7 : plus proposé');
   perform pg_temp.egal(pg_temp.detail_de(format('select public.factures_refuser_meme(%L, %L)', m, a)), 'couple_inconnu', 'R9b-B7 : un second clic n''écrit rien (comme 121)');
   perform pg_temp.egal((select count(*)::int from public.factures_meme_refus where manuelle_id = m and autre_id = a), 1, 'R9b-B7 : un seul refus');
@@ -200,7 +211,7 @@ begin
   perform pg_temp.egal(r -> 'meme_possible', jsonb_build_array(a), 'R9b-B12 : meme_possible rendu');
   perform pg_temp.egal(public.factures_compter(m, pg_temp.id('AG1'), q) ->> 'raison', 'meme_facture_a_trancher', 'R9b-B11 : la saisie refusée aussi');
   perform pg_temp.egal(public.factures_compter(a, pg_temp.id('AG1'), q) ->> 'raison', 'meme_facture_a_trancher', 'R9b-B11 : et l''arrivée');
-  r := public.factures_refuser_meme(m, a);
+  r := pg_temp.serveur(public.factures_refuser_meme(m, a), m);
   perform pg_temp.egal((r ->> 'compte')::boolean, true, 'R9b-B12 : après « Non » elle compte');
 end $$;
 
@@ -224,7 +235,7 @@ begin
   a2 := pg_temp.arrivee(s, 3700, 3100, 'FA-B8b');
   r := pg_temp.saisir(pg_temp.id('F1'), 3800, 3100, ch); m2 := (r ->> 'facture_id')::uuid; perform pg_temp.garder('M9', m2);
   r := public.factures_confirmer_meme(m2, a2);
-  perform pg_temp.egal((r ->> 'compte') || ' ' || pg_temp.statut(m2) || '/' || pg_temp.statut(a2), 'true acceptee/refusee', 'R9b-B8 : saisie à traiter : elle compte avec le « Oui »');
+  perform pg_temp.egal((r ->> 'compte') || ' ' || pg_temp.statut(m2) || '/' || pg_temp.statut(a2), 'false a_valider/refusee', 'R9b-B8 : saisie à traiter : le « Oui » ne la fait pas compter, les contrôles du PDF passent d''abord (196)');
   -- cas d'erreur : le couple devenu faux entre l'affichage et le clic
   perform pg_temp.egal(pg_temp.detail_de(format('select public.factures_confirmer_meme(%L, %L)', m, a2)), 'deja_rattachee', 'R9b-B8 : saisie déjà rattachée');
   m2 := (pg_temp.saisir(pg_temp.id('F1'), 3900, 3200) ->> 'facture_id')::uuid; a2 := pg_temp.arrivee(s, 3999, 3300, 'FA-B8c');
@@ -264,7 +275,7 @@ do $$
 declare r jsonb; m uuid; a uuid; m2 uuid; ch uuid; s text := pg_temp.siren('7193001'); q text := 'alice-marqa@exemple.test'; c record; d text;
 begin
   perform pg_temp.devant('espace-a');
-  for c in select * from (values (false, 4800, 4700, 4000, 'FA-B17'), (true, 4900, 4850, 4100, 'FA-B17b')) as x(comptait, ttc, ttc_recu, ht, num) loop
+  for c in select * from (values (false, 4800, 4700, 4000, 'FA-B17', 'acceptee'), (true, 4900, 4850, 4100, 'FA-B17b', 'a_valider')) as x(comptait, ttc, ttc_recu, ht, num, statut_saisie) loop
     d := 'R9b-B17 (' || c.num || ') : ';
     ch := public.creer_chantier('Chantier ' || c.num, null, null, null, 50000, 'en_cours', null, null, q);
     if c.comptait then
@@ -282,14 +293,15 @@ begin
     perform pg_temp.egal(r ->> 'retour', 'a_traiter', d || 'elle revient à traiter');
     perform pg_temp.egal(public.factures_compter(a, pg_temp.id('AG1'), q) ->> 'raison', 'meme_facture_confirmee', d || 'la phrase s''affiche');
     -- geste 1 : rejeter la saisie
-    perform public.rejeter_facture(m, 'erreur', 'Ce sont deux factures différentes', null, 'acceptee', q, null);
+    perform pg_temp.egal(pg_temp.statut(m), c.statut_saisie, d || 'la saisie après le « Oui » (196 : celle qui ne comptait pas reste à traiter)');
+    perform public.rejeter_facture(m, 'erreur', 'Ce sont deux factures différentes', null, c.statut_saisie, q, null);
     -- geste 2 : faire compter celle-ci
     r := public.factures_compter(a, pg_temp.id('AG1'), q);
     perform pg_temp.egal(coalesce(r ->> 'raison', 'compte'), 'compte', d || 'la reçue compte');
     -- geste 3 : ressaisir l'autre et répondre Non
     r := pg_temp.saisir(pg_temp.id('F1'), c.ttc, c.ht, ch); m2 := (r ->> 'facture_id')::uuid;
     perform pg_temp.egal(r ->> 'raison', 'meme_facture_a_trancher', d || 'la question se repose');
-    r := public.factures_refuser_meme(m2, a);
+    r := pg_temp.serveur(public.factures_refuser_meme(m2, a), m2);
     perform pg_temp.egal((r ->> 'compte')::boolean, true, d || 'la saisie refaite compte');
     perform pg_temp.egal(pg_temp.statut(m2) || '/' || pg_temp.statut(a), 'acceptee/acceptee', d || 'les deux comptent');
     perform pg_temp.egal(pg_temp.engage(ch), (2 * c.ht)::numeric, d || 'les deux sont engagées');
