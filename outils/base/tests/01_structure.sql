@@ -42,6 +42,16 @@ begin
       raise exception 'Règle 2 : le calcul % n''a pas de vue de contrôle (l''ajouter à la liste du test 01)', r.nom_table;
     end if;
   end loop;
+  -- ... et n'oublie aucune de ses tables : toute table dont un déclencheur fait refaire le calcul est citée dans calcule_depuis.
+  select string_agg(distinct x.calcul || ' <- ' || c.relname, ', ') into v_liste
+    from (values ('affectations_reparties', '^repartition_apres_'), ('carnets_hausses', '^carnets_apres_'), ('carnets_hausses_lignes', '^carnets_apres_'),
+                 ('factures_controles', '^factures_controles_apres_')) x(calcul, fonction)
+    join pg_proc p on p.pronamespace = 'public'::regnamespace and p.proname ~ x.fonction
+    join pg_trigger g on g.tgfoid = p.oid and not g.tgisinternal
+    join pg_class c on c.oid = g.tgrelid
+    join pg_temp.registre() t on t.nom_table = x.calcul
+   where t.nature = 'calcul' and c.relname::text <> all (t.calcule_depuis);
+  if v_liste is not null then raise exception 'Règle 2 : tables qui font refaire un calcul, oubliées dans calcule_depuis : %', v_liste; end if;
   select string_agg(t.nom_table, ', ') into v_liste from pg_temp.registre() t where t.nature <> 'calcul' and t.calcule_depuis is not null;
   if v_liste is not null then raise exception 'Règle 2 : calcule_depuis rempli sans l''étiquette « calcul » (rejouer 185) : %', v_liste; end if;
 

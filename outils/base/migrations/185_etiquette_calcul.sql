@@ -47,7 +47,8 @@ update public.registre_tables t set nature = 'calcul', calcule_depuis = x.depuis
     ('carnets_hausses_lignes', array['factures_identite', 'factures_scans', 'factures_corrections', 'factures_decisions', 'lignes_facture_lues', 'lignes_facture_corrigees', 'lignes_facture_articles',
                                      'fournisseurs', 'decisions_hausses', 'resultats_decisions', 'negociations_references']),
     ('factures_controles', array['factures_identite', 'factures_scans', 'factures_decisions', 'factures_corrections', 'lignes_facture_lues', 'lignes_facture_corrigees', 'ibans_reconnus',
-                                 'factures_a_la_main', 'factures_meme_confirmes', 'fournisseurs', 'etablissements_fournisseur'])) as x(nom_table, depuis)
+                                 'factures_a_la_main', 'factures_meme_confirmes', 'fournisseurs', 'etablissements_fournisseur',
+                                 'factures_points_acquittes', 'achats_bl_liens'])) as x(nom_table, depuis)
  where t.espace_id = public.espace_modele() and t.nom_table = x.nom_table and (t.nature, t.calcule_depuis) is distinct from ('calcul'::text, x.depuis);
 select public.remplir_mode_emploi();   -- la ligne de la colonne neuve
 -- Après un retour arrière, la ligne existe déjà, archivée : on la remet en service.
