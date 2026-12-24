@@ -27,6 +27,8 @@ begin
   perform pg_temp.egal((select count(*)::int from corps191 c where c.def is distinct from (select md5(p.prosrc) from pg_proc p where p.oid = to_regprocedure(c.sig))), 0, 'A3-13 : le second passage ne change aucune fonction');
   perform pg_temp.egal(public.sans_validation_actif(), true, 'A3 : base neuve allumée');
 end $$;
+-- 193 redéfinit le tri rapide de 191 : un rejeu de 191 seul le remet au TTC seul, on rejoue donc 193 (voir son en-tête) avant la suite.
+\ir ../migrations/193_meme_facture_hors_taxe.sql
 
 create or replace function pg_temp.devant(p_espace text, p_voie text default 'ecran') returns void language plpgsql as $$
 begin
@@ -570,5 +572,6 @@ end $$;
 do $$ begin
   perform pg_temp.egal((select count(*)::int from corps191 c where c.def is distinct from (select md5(p.prosrc) from pg_proc p where p.oid = to_regprocedure(c.sig))), 0, 'A3-13 : rejouer 191 remet tout');
 end $$;
+\ir ../migrations/193_meme_facture_hors_taxe.sql   -- après la preuve « rejouer 191 remet tout » : 193 reprend sa fonction
 reset role;
 select set_config('app.par_ou', '', false);

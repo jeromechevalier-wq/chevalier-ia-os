@@ -210,6 +210,10 @@ export function phraseControlesDAbord(f, controles) {
 }
 const aVue = (lire, vue, colonne) => typeof lire.aColonne === 'function' && lire.aColonne(vue, colonne);
 
+/** 193 : pour un couple « C'est la même facture ? », les montants des deux côtés et ce qui est égal. Rien sans la vue de 193. */
+const montantsDuCouple = (m) => (m ? { montantTtcRecu: m.ttc_recue ?? null, montantHt: m.ht_saisie ?? null, montantHtRecu: m.ht_recu ?? null,
+  memeMontant: m.meme_ttc && m.meme_ht ? 'ttc_et_ht' : m.meme_ht ? 'ht' : 'ttc' } : {});
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** A1 : refus du service des Achats propres à la porte → codes que l'assistant rendait déjà (les codes de la base, eux, sont les mêmes que ceux que n8n rendait). */
 export const CODES_GESTES = Object.freeze({
@@ -1556,19 +1560,25 @@ export function creerAssistantAchats({
       ...(doublon ? { doublonProbable: true } : {}), ...(dire.length ? { aDire: dire.join(' ') } : {}),
     };
   }
-  /** 121 : les couples « C'est la même facture ? » à examiner (une facture saisie à la main et une facture arrivée avec son PDF : même fournisseur, même montant TTC). Liste vide sans la vue. */
+  /** 121 et 193 : les couples « C'est la même facture ? » à examiner (une facture saisie à la main et une facture arrivée avec son PDF : même fournisseur, même TTC ou même hors taxe). Liste vide sans la vue ; base sans 193 : sans les montants des deux côtés. */
   async function listerMemeFacturePossible({ email }) {
     const e = await controler(email, 'lire');
     const lignes = await transaction(e, true, 'lister_meme_facture', async (lire) => {
       if (!aVue(lire, 'v_factures_meme_possible', 'manuelle_id')) return null;
-      return (await lire('v_factures_meme_possible', { colonnes: ['manuelle_id', 'autre_id', 'fournisseur', 'montant_ttc', 'date_manuelle', 'date_autre', 'numero_autre'],
+      const couples = (await lire('v_factures_meme_possible', { colonnes: ['manuelle_id', 'autre_id', 'fournisseur', 'montant_ttc', 'date_manuelle', 'date_autre', 'numero_autre'],
         filtres: [], tri: ['date_manuelle.desc', 'manuelle_id', 'autre_id'], limite: LIMITE_LISTE_MAX })).lignes;
+      // 193 : les montants des deux côtés et ce qui est égal. La liste des couples reste celle de la vue de 121 ; la vue neuve ne fait que la compléter.
+      if (!couples.length || !aVue(lire, 'v_factures_meme_montants', 'manuelle_id')) return couples;
+      const montants = (await lire('v_factures_meme_montants', { colonnes: ['manuelle_id', 'autre_id', 'ttc_recue', 'ht_saisie', 'ht_recu', 'meme_ttc', 'meme_ht'],
+        filtres: [['manuelle_id', `in.(${[...new Set(couples.map((c) => c.manuelle_id))].join(',')})`]], tri: ['manuelle_id', 'autre_id'], limite: LIMITE_LISTE_MAX })).lignes;
+      const parCouple = new Map(montants.map((m) => [`${m.manuelle_id}/${m.autre_id}`, m]));
+      return couples.map((c) => ({ ...c, montants: parCouple.get(`${c.manuelle_id}/${c.autre_id}`) ?? null }));
     });
     if (lignes === null) return { couples: [], message: 'Cette fonction n’est pas encore installée dans la base de cette maison.', avertissement: AVERTISSEMENT };
     return {
       couples: lignes.map((l) => ({ factureSaisieId: l.manuelle_id, factureRecueId: l.autre_id, fournisseur: l.fournisseur ?? null, montantTtc: l.montant_ttc ?? null,
-        dateSaisie: l.date_manuelle ?? null, dateRecue: l.date_autre ?? null, numeroRecue: l.numero_autre ?? null })),
-      message: lignes.length ? `${lignes.length} couple${lignes.length > 1 ? 's' : ''} à examiner.` : 'Aucune facture saisie à la main ne ressemble à une facture reçue.',
+        dateSaisie: l.date_manuelle ?? null, dateRecue: l.date_autre ?? null, numeroRecue: l.numero_autre ?? null, ...montantsDuCouple(l.montants) })),
+      message: lignes.length ? `${lignes.length} couple${lignes.length > 1 ? 's' : ''} à examiner${lignes.some((l) => l.montants) ? ' (même montant TTC ou même montant hors taxe)' : ''}.` : 'Aucune facture saisie à la main ne ressemble à une facture reçue.',
       avertissement: AVERTISSEMENT,
     };
   }
