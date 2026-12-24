@@ -45,7 +45,7 @@ async function ouvrir(page, client, reste = '') {
 }
 async function deplier(page) {
   if (estTelephone(page)) { if (!(await page.locator('.coquille.menu-ouvert').count())) await page.getByRole('button', { name: 'Ouvrir le menu' }).click(); return; }
-  const elargir = page.getByRole('button', { name: 'Élargir le menu' });
+  const elargir = page.getByRole('button', { name: 'Afficher le menu' });
   if (await elargir.count()) await elargir.click();
 }
 
@@ -55,7 +55,7 @@ test('1 client « affaires seules » : pas de titre de groupe, deux lignes de s�
   await expect(page.locator('.menu .menu-groupe-titre')).toHaveCount(0);
   await expect(page.locator('.menu .menu-entree')).toHaveText(['Accueil', 'Personnes', 'Organisations', 'Affaires']);
   await expect(page.locator('.menu .menu-section')).toHaveCount(3);
-  await expect(page.locator('.menu').getByRole('link', { name: /Journal|Réglages|assistant/i })).toHaveCount(0);
+  await expect(page.locator('.menu-nav').getByRole('link', { name: /Journal|Réglages|assistant/i, includeHidden: true })).toHaveCount(0);
   await capture(page, '1-client-affaires-seules');
 });
 
@@ -100,7 +100,8 @@ test('3 sans le module « mcp », le menu utilisateur n’a pas « Connecter mon
 test('6 chez un client, l’en-tête a la même forme que chez Jérôme : nom, bouton de repli, avatar = initiale du compte', async ({ page }) => {
   await ouvrir(page, 'seul');
   await deplier(page);
-  await expect(page.locator('.menu-marque > .menu-marque-nom + .menu-repli')).toHaveCount(1);
+  await expect(page.locator('.menu-marque > .menu-titre-module + .menu-marque-nom')).toHaveCount(1); // le module, puis l'espace en petit ; ☰ est en haut de la colonne
+  await expect(page.locator('.menu-colonne > .menu-repli')).toHaveCount(1);
   await expect(page.locator('.menu-marque')).toContainText('Cabinet Seul');
   await expect(page.locator('.menu .menu-compte .avatar-initiale')).toHaveText('A');
   await expect(page.locator('img.avatar')).toHaveCount(0);
@@ -111,8 +112,10 @@ test('1 marque-accueil chez un client : le nom de l’espace en haut à gauche r
   await ouvrir(page, 'seul', 'crm/personnes');
   await expect(page).toHaveURL(/#\/espace\/seul\/crm\/personnes$/);
   if (!estTelephone(page)) {
-    // ce client n'a pas de logo : menu replié, la marque n'a rien à montrer (nom caché), elle est retirée (pas de lien vide au clavier) ; on élargit le menu
+    // ce client n'a pas de logo : menu masqué, la colonne n'a rien à montrer pour lui (pas de lien vide au clavier) ; on affiche le menu
+    await page.getByRole('button', { name: 'Masquer le menu' }).click();
     await expect(page.locator('.menu-marque-nom')).toBeHidden();
+    await expect(page.locator('.menu-colonne-marque')).toBeHidden();
     await deplier(page);
   }
   const marque = page.locator(estTelephone(page) ? '.barre-haut-marque' : '.menu-marque-nom');
@@ -136,9 +139,9 @@ test('C5 chez un client : la même poignée de largeur du menu, la largeur chois
   await page.mouse.up();
   await expect.poll(() => page.locator('.menu').evaluate((m) => Math.round(m.getBoundingClientRect().width))).toBe(340);
   await expect.poll(() => page.evaluate(() => localStorage.getItem('chevalier-os.menu-largeur'))).toBe('340');
-  await page.getByRole('button', { name: 'Replier le menu' }).click();
+  await page.getByRole('button', { name: 'Masquer le menu' }).click();
   await expect(page.locator('.menu-poignee')).toHaveCount(0);
-  await page.getByRole('button', { name: 'Élargir le menu' }).click();
+  await page.getByRole('button', { name: 'Afficher le menu' }).click();
   await expect.poll(() => page.locator('.menu').evaluate((m) => Math.round(m.getBoundingClientRect().width))).toBe(340);
   await mkdir(join(homedir(), 'chantiers-crm', 'captures-menu-C'), { recursive: true });
   await page.screenshot({ path: join(homedir(), 'chantiers-crm', 'captures-menu-C', '5-client-340.png'), animations: 'disabled', clip: { x: 0, y: 0, width: 700, height: 600 } });

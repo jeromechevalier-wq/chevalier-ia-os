@@ -5,7 +5,7 @@
 // Données fictives : « Prise double », prix d'achat 100 €, marge 20 → 120,00 €.
 import { fileURLToPath } from 'node:url';
 import { readFile } from 'node:fs/promises';
-import { test, expect, connecter, attendreCalme, estTelephone, ecrireDocument, allerA, ouvrirSectionReglages, JEROME, CHARLES, PROJET, FIRESTORE, ECRAN_PARCOURS } from './outils.js';
+import { test, expect, connecter, attendreCalme, estTelephone, ecrireDocument, allerA, ouvrirSectionReglages, JEROME, CHARLES, PROJET, FIRESTORE, ECRAN_PARCOURS, montrerEntree } from './outils.js';
 import { semerFicheEmulateur } from '../_fiche-emulateur.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/devisbase/', import.meta.url));
@@ -137,6 +137,7 @@ test('C4 réglage [5 Achats, devisbase], compte non titulaire : bloc Achats et e
   const entree = page.locator('.menu .menu-entree[data-chemin^="devisbase"]');
   await expect(entree).toHaveCount(1);
   await capturer(page, info, 'C4-menu-maison');
+  await montrerEntree(page, 'devisbase/catalogue');
   await entree.click();
   await expect(page).toHaveURL(/#\/devisbase\/catalogue$/);
   await expect(page.getByRole('heading', { name: 'Catalogue', level: 1 })).toBeVisible();

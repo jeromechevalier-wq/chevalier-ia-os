@@ -2,7 +2,7 @@
 // Un test par critère (le nom commence par son numéro C1 à C8), ordinateur seulement, UNE capture par critère dans captures/a-grouper-onglets/ (non commitées). Fausse base : celle de achatsarticles.spec.js
 // (_faux-base-articles.js, `ancienne: false` = les onglets). Noms inventés ; aucun prénom. Exemple chiffré à 100 € : 100 € et 108 € (écart 8 %, alerte), 100 € et 104 € (4 %, pas d'alerte).
 import { fileURLToPath } from 'node:url';
-import { test, expect, connecter, ecrireDocument } from './outils.js';
+import { test, expect, connecter, ecrireDocument, montrerEntree } from './outils.js';
 import { DONNEES, FICHE, T0, installerFausseBase } from './_faux-base-articles.js';
 import { deplierTout } from './_deplier.js';
 
@@ -100,7 +100,7 @@ test('C1 le rapprochement ouvre son onglet, un seul par groupe d’articles ; la
   expect(await appels(page)).toEqual([]); // ouvrir l'onglet n'écrit rien
   await capture(page, 'C1-onglet-nouvel-article-ordinateur');
   // la liste (clic sur son onglet) : sa recherche est gardée ; un autre article du même groupe rouvre le MÊME onglet
-  await ongletListe(page).click();
+  await montrerEntree(page, 'achatsarticles/liste/suggestions'); await ongletListe(page).click();
   await attendreListe(page);
   await expect(page.getByRole('searchbox', { name: 'Rechercher un article' })).toHaveValue('ciment');
   await ouvrirParParent(page, 'r1'); // le même groupe d'articles (a1, a2, a3) rouvre le MÊME onglet
@@ -325,7 +325,7 @@ test('C9 décocher 1 article sur 3 puis « Enregistrer » : 2 rapprochés + 1 re
   const annulerRefus = page.locator('#toasts [data-action="toast-action"]', { hasText: 'Annuler' });
   await annulerRefus.click();
   await expect.poll(async () => (await appels(page)).filter((x) => x === 'annuler_refus_suggestion').length).toBe(1);
-  await ongletListe(page).click();
+  await montrerEntree(page, 'achatsarticles/liste/suggestions'); await ongletListe(page).click();
   await voirSuggestion(page, 'a3');
 });
 

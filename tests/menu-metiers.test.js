@@ -194,8 +194,8 @@ test('A1 le bloc Trésorerie : « Suivre l’argent » (Échéancier), « Prévo
   const g = GROUPES_MENU.find((x) => x.id === 'tresorerie');
   assert.deepEqual(g.modules, ['tresorerie']);
   assert.ok(g.rubriques.flatMap((r) => r.entrees).every((e) => e.module === 'tresorerie'));
-  assert.deepEqual([g.nom, g.libelleMenu, g.iconeMenu], ['Trésorerie', 'Trésorerie', 'euro']);
-  assert.deepEqual([b.libelle, b.icone], ['Trésorerie', 'euro']);
+  assert.deepEqual([g.nom, g.libelleMenu, g.iconeMenu], ['Trésorerie', 'Trésorerie', 'calendar']);
+  assert.deepEqual([b.libelle, b.icone], ['Trésorerie', 'calendar']);
   // Une seule entrée « de référence » porte le préfixe du module : « Échéancier ».
   assert.deepEqual(b.sections.flat().filter((e) => e.prefixe).map((e) => [e.libelle, e.prefixe]), [['Échéancier', 'tresorerie']]);
 });

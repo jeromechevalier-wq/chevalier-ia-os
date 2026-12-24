@@ -3,7 +3,7 @@
 // Chez le propriétaire de l'installation seulement (le module Tableau de bord 2 lui est réservé). Faux réseau : _faux-reseau-hausses-vues.js. Tous les tests posent window.__haussesVues = true (crochet des émulateurs), sauf P9.19 (l'interrupteur livré, allumé : sans crochet).
 // Le clic fournisseur depuis Hausses n'existe pas en P9 : pas de fournisseur_id dans les données (voir P9.11). Noms inventés ; aucun prénom, aucune vraie donnée.
 import { fileURLToPath } from 'node:url';
-import { test, expect, connecter } from './outils.js';
+import { test, expect, connecter, montrerEntree } from './outils.js';
 import { poserBase, articlesEnPlus, modesDeLaPageAVues } from './_faux-reseau-hausses-vues.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/hausses-vues/', import.meta.url));
@@ -36,6 +36,7 @@ const T_TOUS = 'trié par Dépense ↓ · vue : tous les prix';
 async function clicMenu(page, chemin) {
   const lien = entree(page, chemin);
   const href = await lien.getAttribute('href');
+  await montrerEntree(page, chemin);
   await lien.click();
   await expect.poll(() => hash(page)).toBe(href); // le menu = une page : aucun onglet (06/12/2026)
   await expect(actif(page)).toHaveCount(0);
@@ -222,6 +223,7 @@ test('P9.12 l’état est gardé (vue, recherche, tri, page, groupe ouvert, cour
   const cartesAvant = await prix(page).locator('[data-role="detail-groupe"] .ta-prix-carte').count();
   expect(cartesAvant).toBeGreaterThan(0);
   await clicMenu(page, MENU_NEG);
+  await page.goBack(); // un autre module : son premier écran d'abord (la colonne des modules, 23/12/2026)
   await page.goBack(); // retour à la page (le menu = une page, 06/12/2026) : son état est repris par la mémoire de page ; le MENU, lui, ouvre « À décider » (P9.15)
   await expect(prix(page)).toBeVisible();
   expect(await noms(page)).toEqual([]); // page hors famille : aucun onglet
@@ -235,6 +237,7 @@ test('P9.12 l’état est gardé (vue, recherche, tri, page, groupe ouvert, cour
   await prix(page).locator('[data-role="recherche"]').fill('');
   await prix(page).locator('.ta-pages button[aria-label="Page suivante"]').click();
   await clicMenu(page, MENU_NEG);
+  await page.goBack(); // un autre module : son premier écran d'abord (la colonne des modules, 23/12/2026)
   await page.goBack();
   await expect(prix(page).locator('.ta-pages')).toContainText('Page 2 sur 2');
 });
@@ -282,7 +285,7 @@ test('P9.15 adresse des hausses depuis « Tous les prix » : « À décider », 
   expect(await hash(page)).toBe('#/tableauachats/tableau/hausses?tri=ecart_pct&sens=desc'); // AM3b : l'état de la liste (tri gardé) reste dans l'adresse
   await capture(page, 'P9.15-menu');
   // 07/12/2026 : l'entrée de menu « Prix en hausse » ouvre la table des articles, plus cet onglet.
-  await entree(page, MENU_HAUSSES).click();
+  await montrerEntree(page, MENU_HAUSSES); await entree(page, MENU_HAUSSES).click();
   await expect.poll(() => hash(page)).toContain('#/tableauachats/prix-en-hausse');
 });
 test('P9.15 écran ouvert par l’adresse tableau/prix (l’ancien onglet du tableau de bord, 23/12/2026) : « Prix et hausses » ouvre « Tous les prix », l’adresse RESTE la même, un poste', async ({ page }) => {
@@ -300,6 +303,7 @@ test('P9.16 navigateur : Retour sans poste en plus ni en moins ; rechargement su
   await demarrer(page);
   await versHausses(page);
   await clicMenu(page, MENU_NEG);
+  await page.goBack(); // un autre module : son premier écran d'abord (la colonne des modules, 23/12/2026)
   await page.goBack();
   await expect(boutonVue(page)).toBeVisible();
   expect(await noms(page)).toEqual([]); // le menu = une page : aucun onglet « Prix en hausse »
@@ -502,6 +506,7 @@ test('P9.15 (suite) écran ouvert par l’adresse tableau/prix : aller-retour de
   await choisirVue(page, 'À négocier');
   await prix(page).locator('[data-role="recherche"]').fill('trei');
   await clicMenu(page, MENU_NEG);
+  await page.goBack(); // un autre module : son premier écran d'abord (la colonne des modules, 23/12/2026)
   await page.goBack(); // la page n'a plus d'onglet : « Retour » du navigateur, la mémoire de page reprend l'état
   await expect(boutonVue(page)).toContainText('À négocier');
   await expect(prix(page).locator('[data-role="recherche"]')).toHaveValue('trei');

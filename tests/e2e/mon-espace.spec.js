@@ -161,11 +161,11 @@ test('M4 logo PNG, JPG ou WebP valide : aperçu avant d\'enregistrer ; après «
   await expect(toastMessage(page, 'Enregistré')).toBeVisible();
   const logo = (await marque()).logo;
   expect(logo).toMatch(/^https:\/\/firebasestorage\.googleapis\.com\/v0\/b\/chevalier-ia-app\.firebasestorage\.app\/o\/marques%2Fstudio%2Flogo-\d+\.png\?alt=media$/);
-  await expect(page.locator('.menu-logo-client')).toHaveAttribute('src', logo);
+  await expect(page.locator('.menu-marque .menu-logo-client')).toHaveAttribute('src', logo);
   await expect(page.locator('link[rel="icon"]')).toHaveAttribute('href', logo);
   await expect(page.locator('link[rel="apple-touch-icon"]')).toHaveAttribute('href', logo);
   await expect(page.locator('[data-role="logo-image"]')).toHaveAttribute('src', logo);
-  await expect(page.locator('.menu-logo-client')).toHaveJSProperty('complete', true);
+  await expect(page.locator('.menu-marque .menu-logo-client')).toHaveJSProperty('complete', true);
   expect(await page.evaluate(() => window.__sansRechargement)).toBe(true);
   expect(serveur.bucket.fichiers.size).toBe(1);
   await capturer(page, 'M4');
