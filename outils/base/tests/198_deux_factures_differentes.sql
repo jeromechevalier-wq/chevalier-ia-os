@@ -17,6 +17,16 @@ end $$;
 \ir ../migrations/193_meme_facture_hors_taxe.sql
 \ir ../migrations/198_deux_factures_differentes.sql
 \ir ../migrations/198_deux_factures_differentes.sql
+-- 128 SEULE, par-dessus 198 : les règles de lecture et l'index refait restent (vérifié AVANT tout nouveau passage de 198).
+\ir ../migrations/128_meme_facture_oui.sql
+\ir aides.inc
+do $$ begin
+  perform pg_temp.egal((select count(*)::int from pg_policies where policyname in ('factures_scans_defaits', 'factures_meme_confirmes_defaits', 'lignes_facture_lues_defaites') and permissive = 'RESTRICTIVE'), 3, 'R9d-B16 : après un rejeu de 128 seul, les trois règles de lecture restent');
+  perform pg_temp.egal((select indexdef like '%autre_id%' from pg_indexes where indexname = 'factures_meme_confirmes_une_par_saisie'), true, 'R9d-B16 : après un rejeu de 128 seul, l''index refait reste');
+end $$;
+\ir ../migrations/191_facture_main_oui_comptee.sql
+\ir ../migrations/193_meme_facture_hors_taxe.sql
+\ir ../migrations/198_deux_factures_differentes.sql
 \ir aides.inc
 do $$ begin
   perform pg_temp.egal((select count(*)::int from pg_policies where policyname in ('factures_scans_defaits', 'factures_meme_confirmes_defaits', 'lignes_facture_lues_defaites') and permissive = 'RESTRICTIVE'), 3, 'R9d-B16 : les trois règles de lecture');

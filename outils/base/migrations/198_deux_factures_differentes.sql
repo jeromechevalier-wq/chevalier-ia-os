@@ -20,8 +20,9 @@ do $$ begin perform set_config('app.utilisateur', 'migration', false); end $$;
 do $$ begin
   if to_regprocedure('public.factures_confirmer_meme(uuid, uuid)') is null or to_regprocedure('public.facture_meme_confirmee(uuid)') is null
      or to_regprocedure('public.facture_main_faire_compter(uuid)') is null or to_regprocedure('public.ligne_lue_touchee(uuid)') is null
-     or to_regprocedure('public.annuler_rejet_facture(uuid, text, text, uuid)') is null or to_regclass('public.factures_meme_refus') is null then
-    raise exception '198 demande les migrations 113, 121, 128, 140, 189 et 191';
+     or to_regprocedure('public.annuler_rejet_facture(uuid, text, text, uuid)') is null or to_regclass('public.factures_meme_refus') is null
+     or to_regclass('public.v_factures_meme_montants') is null then
+    raise exception '198 demande les migrations 113, 121, 128, 140, 189, 191 et 193';
   end if;
 end $$;
 
@@ -52,18 +53,23 @@ drop trigger if exists ab_factures_meme_defaits_garde on public.factures_meme_de
 create trigger ab_factures_meme_defaits_garde before insert on public.factures_meme_defaits for each row execute function public.facture_main_garde();
 
 -- ------------------------------------------------------------------ 2. Ce que plus personne ne lit (règles RESTRICTIVES : elles s'ajoutent à la règle de l'espace)
+-- VITESSE (tests 47, 48 et 50) : « cette facture a-t-elle une annulation ? » est une liste calculée UNE fois par lecture (« not in » sans lien avec la ligne) ; la partie qui regarde
+-- le rang et la référence du scan n'est jouée que pour les scans de ces saisies-là. Un « not exists » seul était rejoué pour chaque scan lu.
+-- L'espace est redit DANS la règle : sinon la base ne peut plus se servir de l'index (espace, facture) et parcourt tout l'index à chaque facture de la liste.
 drop policy if exists factures_scans_defaits on public.factures_scans;
-create policy factures_scans_defaits on public.factures_scans as restrictive for select using (
-  not exists (select 1 from public.factures_meme_defaits d
-               where d.espace_id = factures_scans.espace_id and d.manuelle_id = factures_scans.facture_id
-                 and (factures_scans.rang <= d.dernier_rang or left(factures_scans.source_ref, 36) = d.scan_id::text)));
+create policy factures_scans_defaits on public.factures_scans as restrictive for select using (factures_scans.espace_id = public.espace_courant() and (
+  factures_scans.facture_id is null
+  or factures_scans.facture_id not in (select d.manuelle_id from public.factures_meme_defaits d)
+  or not exists (select 1 from public.factures_meme_defaits d
+                  where d.espace_id = factures_scans.espace_id and d.manuelle_id = factures_scans.facture_id
+                    and (factures_scans.rang <= d.dernier_rang or left(factures_scans.source_ref, 36) = d.scan_id::text))));
 drop policy if exists factures_meme_confirmes_defaits on public.factures_meme_confirmes;
 create policy factures_meme_confirmes_defaits on public.factures_meme_confirmes as restrictive for select using (
-  not exists (select 1 from public.factures_meme_defaits d where d.espace_id = factures_meme_confirmes.espace_id and d.confirmation_id = factures_meme_confirmes.id));
+  factures_meme_confirmes.espace_id = public.espace_courant() and factures_meme_confirmes.id not in (select d.confirmation_id from public.factures_meme_defaits d));
 drop policy if exists lignes_facture_lues_defaites on public.lignes_facture_lues;
 create policy lignes_facture_lues_defaites on public.lignes_facture_lues as restrictive for select to robot_lecture using (
-  archive_le is null or not exists (select 1 from public.factures_meme_defaits d
-                                     where d.espace_id = lignes_facture_lues.espace_id and d.manuelle_id = lignes_facture_lues.facture_id));
+  lignes_facture_lues.espace_id = public.espace_courant()
+  and (archive_le is null or lignes_facture_lues.facture_id not in (select d.manuelle_id from public.factures_meme_defaits d)));
 -- Une saisie peut recevoir plus tard un vrai « Oui » avec une AUTRE facture. Même nom : un rejeu de 128 ne recrée pas l'ancien.
 do $$ begin
   if exists (select 1 from pg_indexes where schemaname = 'public' and indexname = 'factures_meme_confirmes_une_par_saisie' and indexdef not like '%autre_id%') then

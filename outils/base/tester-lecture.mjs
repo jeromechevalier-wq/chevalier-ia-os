@@ -1546,15 +1546,15 @@ try {
   await verifier('R9d-L1 « deux factures différentes » : la saisie garde numéro vide et son seul SIREN ; la routine ne relit pas le scan caché (lu ou pas encore lu avant le clic), sans appel payé', () => oui191('esp-r9d', async ({ rattacher, personne }) => {
     const cles = (id) => admin(`select coalesce(numero_normalise, '-') || ' ' || coalesce(fournisseur_siren, '-') from public.factures_identite where id = '${id}'`);
     const defaire = (x) => JSON.parse(personne(`select public.factures_defaire_meme('${x.saisie}', '${x.recue.fiche}')`));
-    const sirenPermis = ['- -', '- 123456782'];
+    const sirenAttendu = '- 123456782';   // preuve 2 : numéro vide, et le seul SIREN du fournisseur
     // Lu avant le clic : lignes posées, puis archivées ; la routine ne les repose pas.
     const x = await rattacher('R9D-1');
     ia.appels = 0;
     await service.routine();
     assert.deepEqual([ia.appels, lignesDe(x.saisie)], [1, 2], 'le PDF du « Oui » est lu');
-    assert.ok(sirenPermis.includes(cles(x.saisie)), `saisie qui compte, après lecture : ${cles(x.saisie)}`);
+    assert.equal(cles(x.saisie), sirenAttendu, `saisie qui compte, après lecture : ${cles(x.saisie)}`);
     assert.equal(defaire(x).lignes_archivees, 2);
-    assert.ok(sirenPermis.includes(cles(x.saisie)), `après le clic : ${cles(x.saisie)}`);
+    assert.equal(cles(x.saisie), sirenAttendu, `après le clic : ${cles(x.saisie)}`);
     ia.appels = 0;
     await service.routine();
     assert.deepEqual([ia.appels, lecturesDe(x.scan), nb(`select count(*) from public.lignes_facture_lues where facture_id = '${x.saisie}' and archive_le is null`)], [0, 1, 0], 'scan caché : ni relu, ni lignes reposées');
@@ -1563,7 +1563,7 @@ try {
   await verifier('R9d-L1 « deux factures différentes » avant la lecture : la routine ne liste plus le scan caché ; saisie « à traiter » : mêmes clés vides', () => oui191('esp-r9e', async ({ rattacher, personne }) => {
     const cles = (id) => admin(`select coalesce(numero_normalise, '-') || ' ' || coalesce(fournisseur_siren, '-') from public.factures_identite where id = '${id}'`);
     const defaire = (x) => JSON.parse(personne(`select public.factures_defaire_meme('${x.saisie}', '${x.recue.fiche}')`));
-    const sirenPermis = ['- -', '- 123456782'];
+    const sirenAttendu = '- 123456782';   // preuve 2 : numéro vide, et le seul SIREN du fournisseur
     const y = await rattacher('R9D-2');
     assert.equal(defaire(y).ok, true);
     ia.appels = 0;
@@ -1580,12 +1580,35 @@ try {
     const scan = personne(`select scan_id from public.factures_meme_confirmes where manuelle_id = '${m}'`);
     fichiers.set(`reserve-essai/factures/${personne(`select fichier_path from public.factures_scans where id = '${scan}'`)}`, PDF_TEXTE);
     await service.routine();
-    assert.ok(sirenPermis.includes(cles(m)), `saisie à traiter, après lecture : ${cles(m)}`);
+    assert.equal(cles(m), '- -', `saisie à traiter, après lecture : ${cles(m)}`);   // elle ne compte pas : aucune clé
     assert.equal(defaire({ saisie: m, recue }).ok, true);
-    assert.ok(sirenPermis.includes(cles(m)), `saisie à traiter, après le clic : ${cles(m)}`);
+    assert.equal(cles(m), '- -', `saisie à traiter, après le clic : ${cles(m)}`);   // elle ne compte pas : aucune clé
     ia.appels = 0;
     assert.equal((await service.routine()).rien, true, 'rien à relire');
     assert.equal(ia.appels, 0);
+  }));
+
+  await verifier('R9d-1 (C9) les contrôles de la facture reçue (controlerFacture, par l\'assistant) sont les mêmes avant le « Oui » et après le clic ; la saisie ne la désigne plus', () => oui191('esp-r9f', async ({ personne }) => {
+    const as = await import(pathToFileURL(path.join(RACINE_DEPOT, 'functions/src/base/assistant-achats.js')));
+    const assistant = as.creerAssistantAchats({ lireConfiguration: configuration, ouvrirConnexion: ouvrir, estCompteAutorise: async () => true, lireConnexion: async () => ({}),
+      lireAdresseN8n: async () => 'https://n8n.exemple.test', reseau: async () => { throw new Error('aucun réseau'); }, journal: () => {} });
+    const lire = (factureId) => assistant.lireFacture({ email: 'jerome@exemple.test', voie: 'assistant_claude', factureId });
+    const four = personne('select fournisseur_id from public.etablissements_fournisseur order by cree_le limit 1');
+    const m = personne(`select public.factures_saisir_main('${four}', 120, date '2026-11-20', null, 90) ->> 'facture_id'`);
+    ia.reponse = reponseRf('R9D-C9', true, L1);
+    const recue = nouveauScan();
+    await service.routine();
+    const avant = await lire(recue.fiche);
+    assert.ok(avant.controles.length >= 5, 'les contrôles sont bien calculés');
+    assert.equal(JSON.parse(personne(`select public.factures_confirmer_meme('${m}', '${recue.fiche}')`)).ok, true);
+    const scan = personne(`select scan_id from public.factures_meme_confirmes where manuelle_id = '${m}'`);
+    fichiers.set(`reserve-essai/factures/${personne(`select fichier_path from public.factures_scans where id = '${scan}'`)}`, PDF_TEXTE);
+    await service.routine();
+    assert.equal(lignesDe(m), 2, 'les lignes du PDF sont sur la saisie');
+    assert.equal(JSON.parse(personne(`select public.factures_defaire_meme('${m}', '${recue.fiche}')`)).ok, true);
+    const apres = await lire(recue.fiche);
+    assert.deepEqual([apres.controles, apres.synthese, apres.alertes], [avant.controles, avant.synthese, avant.alertes]);
+    assert.equal((await lire(m)).controles.some((c) => c.autreFactureId === recue.fiche), false, 'la saisie n\'a aucun point qui désigne la facture reçue');
   }));
 
   // 191 R1 : deux connexions réelles. La seconde ATTEND la première (verrou du fournisseur), et une seule des deux factures compte, dans les deux ordres.

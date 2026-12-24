@@ -316,6 +316,7 @@ export const PRECHARGEMENT = {
     'js/modules/achatsfactures/liste-sans-validation.js',
     'js/modules/achatsfactures/logique-appli.js',
     'js/modules/achatsfactures/logique-historique.js',
+    'js/modules/achatsfactures/meme-facture-logique.js',
     'js/modules/achatsfactures/memoire-pdf-onglet.js',
     'js/modules/achatsfactures/memoire.js',
     'js/modules/achatsfactures/navigateur.js',
