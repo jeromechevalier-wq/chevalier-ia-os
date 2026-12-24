@@ -477,3 +477,14 @@ describe('T60 (199) le fichier Excel : le montant payé et la remarque', () => {
     assert.ok(textes.includes('-1200'), 'le montant payé');
   });
 });
+
+describe('T60 lot B : le fichier Excel dit « même facture » sur les deux lignes', () => {
+  test('B16 la remarque de chaque côté', () => {
+    const meme = { role: 'gardee', autre_ligne_id: 'la', payee_le: '2026-12-10', deux_payees: false, report_possible: true, echeance_gardee: '2026-12-20', montant: 10000, moyen: 'cheque' };
+    const l = [ligne({ ligne_id: 'lm', date_echeance: '2026-12-20', meme_payee: meme }), ligne({ ligne_id: 'la', date_echeance: '2026-12-10', regle_le: '2026-12-10', meme_payee: { ...meme, role: 'payee', autre_ligne_id: 'lm' } })];
+    const zip = lireZip(fichier(l).octets);
+    const textes = zip.entrees.filter((x) => /\.xml$/.test(x.nom)).map((x) => decoderEntites(zip.lire(x.nom).toString('utf8'))).join('\n');
+    assert.ok(textes.includes('ligne payée le 10/12/2026'), 'sur la ligne gardée');
+    assert.ok(textes.includes('ligne à payer le 20/12/2026'), 'sur la ligne payée');
+  });
+});

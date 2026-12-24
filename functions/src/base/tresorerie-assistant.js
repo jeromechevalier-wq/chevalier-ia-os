@@ -92,7 +92,7 @@ export function regrouperEcheancier(lignes, estSalaire) {
     echeance: commun(membres, 'echeance'), etat: commun(membres, 'etat'), etiquette: commun(membres, 'etiquette'), regle_le: commun(membres, 'regle_le'), paye_en: commun(membres, 'paye_en'),
     moyen: commun(membres, 'moyen'), rang: 1, nb_parts: membres.length, urgent: unAuMoins(membres, 'urgent'), famille: 'normal', a_confirmer: unAuMoins(membres, 'a_confirmer'),
     sans_date: unAuMoins(membres, 'sans_date'), sans_montant: unAuMoins(membres, 'sans_montant'), date_a_verifier: unAuMoins(membres, 'date_a_verifier'), report: unAuMoins(membres, 'report'),
-    origine: null, ecart_paye: null,
+    origine: null, ecart_paye: null, meme_payee: null,
   }));
   // Le tri du tableau, sur le nom montré.
   return trier([...autres, ...groupees].map((l) => ({ ...l, _cle: cleNom(l.nom) })));
@@ -164,10 +164,13 @@ export function regrouperRepetitions(repetitions, estSalaire) {
 
 const etiquette = (e) => (e ? { type: e.type, jours: e.jours, ...(e.recevoir === true ? { recevoir: true } : {}) } : null);
 const ecartPaye = (e) => (e ? { paye: euros(e.paye), total: euros(e.total), facture: euros(e.facture), ecart: euros(e.ecart), parts: e.parts, sens_change: e.sens_change === true } : null);
+// 200 : la même facture sur deux lignes, dont celle en trop est payée (liste fermée ; aucun geste d'écriture pour l'assistant).
+const memePayee = (m) => (m ? { role: m.role, autre_ligne_id: m.autre_ligne_id, payee_le: m.payee_le, deux_payees: m.deux_payees === true, report_possible: m.report_possible === true,
+  echeance_gardee: m.echeance_gardee, montant: euros(m.montant), moyen: m.moyen } : null);
 const ligneEcheancier = (l) => ({
   echeance_id: l.echeance_id, ligne_id: l.ligne_id, nom: l.nom, sens: l.sens, numero: l.numero, date_piece: l.date_piece, montant: euros(l.montant), echeance: l.echeance, etat: l.etat,
   etiquette: etiquette(l.etiquette), regle_le: l.regle_le, paye_en: l.paye_en, moyen: l.moyen, rang: l.rang, nb_parts: l.nb_parts, urgent: l.urgent, famille: l.famille, a_confirmer: l.a_confirmer,
-  sans_date: l.sans_date, sans_montant: l.sans_montant, date_a_verifier: l.date_a_verifier, report: l.report, origine: l.origine, ecart_paye: ecartPaye(l.ecart_paye),
+  sans_date: l.sans_date, sans_montant: l.sans_montant, date_a_verifier: l.date_a_verifier, report: l.report, origine: l.origine, ecart_paye: ecartPaye(l.ecart_paye), meme_payee: memePayee(l.meme_payee),
 });
 const chiffres = (x) => ({ nb: x.nb, total: euros(x.total) });
 

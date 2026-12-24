@@ -80,7 +80,7 @@ export const TYPES_CHANGEMENT = Object.freeze([
   { valeur: 'paiements', libelle: 'Paiements', actions: ['regler', 'remettre_a_payer', 'decouper', 'redecouper', 'delegation', 'delegation_payee', 'figer_montant'] },
   { valeur: 'dates', libelle: 'Dates', actions: ['changer_date', 'date_lue'] },
   { valeur: 'corrections', libelle: 'Corrections', actions: ['corriger', 'urgent'] },
-  { valeur: 'retraits', libelle: 'Retraits et remises', actions: ['retirer', 'remettre', 'retrait_auto', 'remise_auto', 'relier', 'pas_doublon'] },
+  { valeur: 'retraits', libelle: 'Retraits et remises', actions: ['retirer', 'remettre', 'retrait_auto', 'remise_auto', 'relier', 'reporter', 'pas_doublon'] },
   { valeur: 'societes', libelle: 'Sociétés et dépenses qui reviennent', actions: ['creer_societe', 'modifier_societe', 'fusionner_societes', 'repetition', 'arreter_repetition', 'modifier_repetition'] },
   { valeur: 'automatique', libelle: 'Automatique', actions: [] },
   { valeur: 'autres', libelle: 'Autres', actions: [] },

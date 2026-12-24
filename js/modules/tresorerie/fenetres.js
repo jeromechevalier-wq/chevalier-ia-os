@@ -5,7 +5,7 @@ import { h, icone, dialogue, confirmer, toast, valeurManquante, vider, ouvrirMen
 import { lien } from '../../os/router.js';
 import { moduleRetireAuCompte } from '../../os/comptes-maison.js';
 import { fenetreAction } from '../achatscommun/fenetre-action.js';
-import { BULLES, bulleManquante, cleNom, dateCourte, estMouvementSaisi, TEXTES_ECART, bandeauEcartPaye, jourLongEcart } from './logique.js';
+import { BULLES, bulleManquante, cleNom, dateCourte, estMouvementSaisi, TEXTES_ECART, bandeauEcartPaye, jourLongEcart, TEXTES_MEME, bandeauMemePayee, phraseReportRefuse } from './logique.js';
 import {
   MOYENS_CHOIX, libelleMoyen, TEXTES_FENETRES as T, TEXTES_AJOUT as TA, actionsPossibles, comparerParts, dateHeure, datesDesParts, eurosChamp, eurosTexte, facturesDeSociete, libelleFacture, libellePar,
   messageEcriture, montantRetiree, parseEuros, partsEgales, phraseConfirmation, phrasesAvertissements, resumeHistorique, societesDuChoix, gestesBarres, estEncaissement,
@@ -35,6 +35,34 @@ export const choix = (options, valeur, vide = null) => [...(vide ? [h('option', 
 /** Dit les avertissements de la base (jamais bloquants) puis rend ce qui a été fait. */
 export function direAvertissements(resultat) {
   for (const phrase of phrasesAvertissements(resultat)) toast(phrase, { type: 'info', duree: 6000 });
+}
+
+// ————— 200 : « Reporter le paiement ici » (le même bouton au tableau et dans la fenêtre) —————
+const reportsEnCours = new Set();   // ligne gardée : un tableau redessiné pendant l'appel garde son bouton occupé
+/** `ligne` : une ligne (ou échéance) GARDÉE, avec `meme_payee`. Un seul clic, sans confirmation ; `surFin(reussi)` relit l'écran dans les deux cas. */
+export function boutonReporter(ligne, { donnees, surFin }) {
+  const occupe = reportsEnCours.has(ligne.ligne_id);
+  const b = h('button', { occupe: false, type: 'button', class: 'tresorerie-reporter', disabled: occupe, dataset: { role: 'reporter-paiement' }, onclick: async (ev) => {
+    ev.stopPropagation();   // la ligne du tableau ouvre la fenêtre : pas ici
+    if (reportsEnCours.has(ligne.ligne_id)) return;
+    reportsEnCours.add(ligne.ligne_id);
+    b.disabled = true;
+    b.setAttribute('aria-busy', 'true');
+    b.textContent = TEXTES_MEME.enCours;
+    let reussi = false;
+    try {
+      const res = await donnees.reporterPaiement(ligne.ligne_id, ligne.meme_payee.autre_ligne_id);
+      reussi = true;
+      toast(TEXTES_MEME.fait, { type: 'succes' });
+      direAvertissements(res);
+    } catch (e) {
+      toast(`⚠ ${phraseReportRefuse(e, messageEcriture(e))}`, { type: 'attention', duree: 8000 });   // jaune et noir, jamais rouge
+    } finally {
+      reportsEnCours.delete(ligne.ligne_id);
+      surFin?.(reussi);
+    }
+  } }, occupe ? TEXTES_MEME.enCours : TEXTES_MEME.bouton);
+  return b;
 }
 
 // ————— Modifier une facture —————
@@ -166,6 +194,17 @@ export async function ouvrirFenetreModifier({ donnees, echeanceId = null, societ
     const { titre, suite } = bandeauEcartPaye(e.ecart_paye, e.montant_signe);
     return h('div', { class: 'tresorerie-ecart-bandeau feuille-excel-alerte', dataset: { role: 'bandeau-ecart' } }, h('strong', {}, titre), h('p', {}, suite));
   };
+  // 200 : la même facture sur deux lignes, dont celle en trop est payée ; le bouton seulement sur la ligne gardée.
+  const bandeauMeme = (e) => {
+    if (!e?.meme_payee) return null;
+    const { titre, suite } = bandeauMemePayee(e.meme_payee);
+    const m = e.meme_payee;
+    return h('div', { class: 'tresorerie-ecart-bandeau feuille-excel-alerte', dataset: { role: 'bandeau-meme' } }, h('strong', {}, titre), h('p', {}, suite),
+      m.role === 'gardee' && m.report_possible && !m.deux_payees ? boutonReporter(e, { donnees, surFin: (reussi) => {
+        modifie = true;
+        racine.closest('.dialogue')?.querySelector('.dialogue-tete .bouton-icone')?.click();   // la fenêtre montrait l'état d'avant : on la ferme, le tableau est relu
+      } }) : null);
+  };
   const apercuFacture = (e) => h('dl', { class: 'tresorerie-apercu', dataset: { role: 'apercu' } },
     ...montantsDeLApercu(e),
     h('dt', {}, 'Facture du'), h('dd', {}, e.date_piece ? dateCourte(e.date_piece) : valeurManquante(bulleManquante(e, 'date'), 'Date')),
@@ -266,6 +305,8 @@ export async function ouvrirFenetreModifier({ donnees, echeanceId = null, societ
     vider(racine);
     const bandeau = bandeauEcart(e);
     if (bandeau) racine.append(bandeau);
+    const meme = bandeauMeme(e);
+    if (meme) racine.append(meme);
     if (e && estMouvementSaisi(e)) {
       // D2b (dessin 15) : un mouvement saisi à la main n'a ni société ni facture : la personne en face est montrée verrouillée (cadre gris, cadenas), le N° et la date de facture sont grisés
       // avec leur « – ⓘ ». La liste des factures n'apparaît que s'il y en a plusieurs à payer pour ce nom.

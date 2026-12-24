@@ -34,6 +34,8 @@ export const ACTIONS_TRESORERIE = Object.freeze([
   'tresorerie_lire_courriel', 'tresorerie_apercu_courriel',
   // T2 : les doublons possibles (bandeau du tableau) : une lecture et deux écritures (migration 101).
   'tresorerie_lire_doublons', 'tresorerie_relier', 'tresorerie_pas_doublon',
+  // « Reporter le paiement ici » (migration 200) : la même facture sur deux lignes, dont celle en trop est payée.
+  'tresorerie_reporter_paiement',
   // H1 (17/12/2026) : l'écran « Historique » (tout ce qui a été changé sur une période), lecture seule.
   'tresorerie_lire_historique_global',
   // D2a : « Ajouter un décaissement / un encaissement » (nouveau modèle de T1, une seule porte).
@@ -116,6 +118,12 @@ export const REFUS_BASE = Object.freeze({
   relier_sans_echeance: [409, 'La ligne saisie n\'a aucune part à reprendre : la liaison est refusée.'],
   relier_parts_invalides: [409, 'Les parts de la ligne saisie ne peuvent pas être recopiées : corrige-les (un montant pour chaque part), puis relie.'],
   paire_invalide: [409, 'Une paire est faite d\'une facture reçue par les Achats et d\'une autre ligne : recharge la page.'],
+  // 200 : « Reporter le paiement ici » ; rien n'est écrit quand c'est refusé.
+  reporter_pas_achats: [409, 'Report impossible : les deux lignes doivent venir des Achats. Rien n\'a changé.'],
+  reporter_pas_meme_facture: [409, 'Report impossible : ces deux lignes ne sont plus reconnues comme la même facture. Rien n\'a changé.'],
+  reporter_rien_a_reporter: [409, 'Report impossible : la ligne en trop n\'a plus de paiement. Rien n\'a changé.'],
+  reporter_deja_engagee: [409, 'Report impossible : cette ligne a déjà un paiement. Rien n\'a changé.'],
+  reporter_parts_invalides: [409, 'Report impossible : les parts ne peuvent pas être recopiées. Rien n\'a changé.'],
 });
 const refus = (statut, code) => new ErreurPorte(statut, code, MESSAGES_TRESORERIE[code]);
 const objetSimple = (v) => v !== null && typeof v === 'object' && !Array.isArray(v) && !Buffer.isBuffer(v);
@@ -145,10 +153,35 @@ export function ecartsParLigne(rows) {
     paye: enCentimes(r.montant_paye), total: enCentimes(r.total_ligne), facture: enCentimes(r.montant_facture), ecart: enCentimes(r.ecart), parts: Number(r.nb_parts) || 1, sens_change: r.sens_change === true,
   }]));
 }
-/** Les lignes brutes, chacune avec l'écart de sa ligne s'il y en a un (seules les échéances PAYÉES l'affichent). */
-function lignesAvecEcarts(rows, ecarts) {
+
+// 200 : la même facture sur deux lignes, dont celle en trop est payée. « Installée » = la vue ET le droit d'exécuter le geste (après 200-revenir : plus d'alerte ni de bouton, aucune erreur).
+export const SQL_MEME_PAYEE_INSTALLEE = "select (to_regclass('public.tresorerie_v_meme_payee') is not null "
+  + "and coalesce(has_function_privilege('porte', to_regprocedure('public.tresorerie_reporter_paiement(uuid,uuid)'), 'execute'), false)) as installee";
+export const SQL_MEME_PAYEE = 'select ligne_gardee_id::text as ligne_gardee_id, ligne_payee_id::text as ligne_payee_id, payee_le::text as payee_le, deux_payees, report_possible, '
+  + 'gardee_echeance::text as gardee_echeance, payee_montant::text as payee_montant, payee_moyen from public.tresorerie_v_meme_payee';
+/** Les couples, lus dans la MÊME transaction que les échéances. */
+export async function lireMemePayee(cx) {
+  if ((await cx.interroger(SQL_MEME_PAYEE_INSTALLEE)).rows[0]?.installee !== true) return [];
+  return (await cx.interroger(SQL_MEME_PAYEE)).rows;
+}
+/** ligne_id → { role, autre_ligne_id, payee_le, deux_payees, report_possible, echeance_gardee, montant (centimes), moyen }, des deux côtés du couple. */
+export function memePayeeParLigne(rows) {
+  const par = new Map();
+  for (const r of rows ?? []) {
+    if (typeof r?.ligne_gardee_id !== 'string' || typeof r?.ligne_payee_id !== 'string') continue;
+    const commun = { payee_le: texteOuNull(r.payee_le), deux_payees: r.deux_payees === true, report_possible: r.report_possible === true, echeance_gardee: texteOuNull(r.gardee_echeance), montant: enCentimes(r.payee_montant), moyen: texteOuNull(r.payee_moyen) };
+    par.set(r.ligne_gardee_id, { role: 'gardee', autre_ligne_id: r.ligne_payee_id, ...commun });
+    par.set(r.ligne_payee_id, { role: 'payee', autre_ligne_id: r.ligne_gardee_id, ...commun });
+  }
+  return par;
+}
+
+/** Les lignes brutes, chacune avec l'écart de sa ligne s'il y en a un (seules les échéances PAYÉES l'affichent) et son couple « même facture » s'il y en a un. */
+function lignesAvecEcarts(rows, ecarts, memes) {
   const parLigne = ecartsParLigne(ecarts);
-  return rows.map(ligneBrute).map((l) => (parLigne.has(l.ligne_id) ? { ...l, ecart_paye: parLigne.get(l.ligne_id) } : l));
+  const couples = memePayeeParLigne(memes);
+  return rows.map(ligneBrute).map((l) => (parLigne.has(l.ligne_id) || couples.has(l.ligne_id)
+    ? { ...l, ...(parLigne.has(l.ligne_id) ? { ecart_paye: parLigne.get(l.ligne_id) } : {}), ...(couples.has(l.ligne_id) ? { meme_payee: couples.get(l.ligne_id) } : {}) } : l));
 }
 
 /** « 123.45 » (texte de la base) → 12345 (centimes entiers), sans aucun calcul en virgule flottante. Autre forme = null (la ligne reste, sans montant). */
@@ -458,7 +491,8 @@ export async function lireDonneesExcel(cx) {
   const semaines = (await cx.interroger(SQL_PREVISION_SEMAINES)).rows;
   const lignes = (await cx.interroger(SQL_PREVISION_LIGNES)).rows;
   const ecarts = await lireEcartsPayes(cx);
-  return { aujourdhui, rows, resume, semaines, lignes, ecarts };
+  const memes = await lireMemePayee(cx);
+  return { aujourdhui, rows, resume, semaines, lignes, ecarts, memes };
 }
 
 /**
@@ -507,7 +541,7 @@ export function fabriquerExcelDepuis(lu, { journalerErreur = () => {}, complet =
     const prevision = construirePrevision({ aujourdhui: lu.aujourdhui, resume: lu.resume, semaines: lu.semaines, lignes: lu.lignes }, enCentimes);
     // T1a : `complet` = la sauvegarde complète (les cinq onglets de plus) ; sinon EXACTEMENT le fichier d'avant (mêmes octets : le bouton « Excel » du tableau et la pièce jointe du lundi).
     const complements = complet ? complementsDepuis(lu.complements) : undefined;
-    fichier = fabriquerClasseurTresorerie({ lignes: lignesAvecEcarts(lu.rows, lu.ecarts), prevision, aujourdhui: lu.aujourdhui, lignesMax: LIGNES_EXCEL_MAX, ...(complements ? { complements } : {}) });   // le compte des lignes PLACÉES (une facture coupée en parts compte plusieurs fois) se fait avant de fabriquer
+    fichier = fabriquerClasseurTresorerie({ lignes: lignesAvecEcarts(lu.rows, lu.ecarts, lu.memes), prevision, aujourdhui: lu.aujourdhui, lignesMax: LIGNES_EXCEL_MAX, ...(complements ? { complements } : {}) });   // le compte des lignes PLACÉES (une facture coupée en parts compte plusieurs fois) se fait avant de fabriquer
   } catch (e) {
     if (e?.code === 'trop_de_lignes') throw refus(500, 'trop_de_lignes');
     journalerErreur(e?.name);   // le NOM de l'erreur seulement (jamais son texte : il pourrait porter un nom ou un montant)
@@ -688,12 +722,12 @@ const LECTURES = Object.freeze({
         copie = null;
         try { await cx.interroger('rollback to savepoint copie_titre'); } catch { /* la transaction est fermée par l'appelant */ }
       }
-      return { aujourdhui, rows, copie, ecarts: await lireEcartsPayes(cx) };
+      return { aujourdhui, rows, copie, ecarts: await lireEcartsPayes(cx), memes: await lireMemePayee(cx) };
     },
     construire(lu, p) {
       if (typeof lu.aujourdhui !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(lu.aujourdhui)) throw refus(500, 'erreur_base');
       if (lu.rows.length > LIGNES_MAX) throw refus(500, 'trop_de_lignes');   // jamais une coupe silencieuse
-      return { ...construireTableau(lignesAvecEcarts(lu.rows, lu.ecarts), { aujourdhui: lu.aujourdhui, mois: p.mois, vue: p.vue }), copie: lu.copie === null || lu.copie === undefined ? null : copieDeLigne(lu.copie) };
+      return { ...construireTableau(lignesAvecEcarts(lu.rows, lu.ecarts, lu.memes), { aujourdhui: lu.aujourdhui, mois: p.mois, vue: p.vue }), copie: lu.copie === null || lu.copie === undefined ? null : copieDeLigne(lu.copie) };
     },
   },
   // La fenêtre « Modifier une facture » : les sociétés et toutes les factures pas encore payées (plus la ligne cliquée, même payée), du plus utile au plus lisible (nom puis échéance).
@@ -706,7 +740,7 @@ const LECTURES = Object.freeze({
       const rows = (await cx.interroger(SQL_FENETRE_ECHEANCES, [p.echeanceId])).rows;
       const ids = [...new Set(rows.map((r) => r.ligne_id).filter((x) => typeof x === 'string'))];
       const types = new Map((ids.length ? (await cx.interroger(SQL_TYPES_DES_LIGNES, [ids])).rows : []).map((r) => [r.ligne_id, r]));
-      return { aujourdhui, societes, rows, types, ecarts: await lireEcartsPayes(cx) };
+      return { aujourdhui, societes, rows, types, ecarts: await lireEcartsPayes(cx), memes: await lireMemePayee(cx) };
     },
     construire(lu) {
       if (typeof lu.aujourdhui !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(lu.aujourdhui)) throw refus(500, 'erreur_base');
@@ -714,7 +748,10 @@ const LECTURES = Object.freeze({
       // 199 : sur une échéance PAYÉE d'une ligne en écart, le même objet qu'au tableau et le montant payé de CETTE échéance (la vue rend le montant noté).
       const ecarts = ecartsParLigne(lu.ecarts);
       const avecEcart = (e) => (e.regle_le !== null && ecarts.has(e.ligne_id) ? { ...e, ecart_paye: ecarts.get(e.ligne_id), montant_paye: e.montant } : e);
-      const echeances = lu.rows.map((r) => ({ ...avecEcart(echeanceDeFenetre(r)), ...typeDeLigne(lu.types?.get(r.ligne_id)) })).sort((a, b) => collateurFr.compare(a.nom ?? '', b.nom ?? '')
+      // 200 : le couple « même facture » (les deux lignes), même objet qu'au tableau.
+      const couples = memePayeeParLigne(lu.memes);
+      const avecCouple = (e) => (couples.has(e.ligne_id) ? { ...e, meme_payee: couples.get(e.ligne_id) } : e);
+      const echeances = lu.rows.map((r) => ({ ...avecCouple(avecEcart(echeanceDeFenetre(r))), ...typeDeLigne(lu.types?.get(r.ligne_id)) })).sort((a, b) => collateurFr.compare(a.nom ?? '', b.nom ?? '')
         || (a.date_echeance === null) - (b.date_echeance === null) || String(a.date_echeance).localeCompare(String(b.date_echeance)) || a.rang - b.rang);
       const societes = lu.societes.map((x) => ({ id: x.id, nom: x.nom, sens: x.sens, famille: x.famille, salaires: x.salaires === true }));
       return { ok: true, aujourdhui: lu.aujourdhui, societes, echeances };

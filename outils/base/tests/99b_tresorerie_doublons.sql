@@ -434,6 +434,7 @@ grant select on t99b_avant to public;
 \ir ../migrations/101_tresorerie_doublons.sql
 \ir ../migrations/101_tresorerie_doublons.sql
 \ir ../migrations/199_tresorerie_montant_paye_fige.sql   -- APRÈS un rejeu de 101 : rejouer 199 (il reprend « relier » et la liste des actions)
+\ir ../migrations/200_tresorerie_reporter_paiement.sql
 do $$
 declare v_espace text := current_setting('app.espace_id', true);
 begin
@@ -473,4 +474,5 @@ reset role;
 select pg_temp.entrer('espace-a', 'migration');
 \ir ../migrations/101_tresorerie_doublons.sql
 \ir ../migrations/199_tresorerie_montant_paye_fige.sql
+\ir ../migrations/200_tresorerie_reporter_paiement.sql
 do $$ begin perform pg_temp.egal(has_function_privilege('porte', 'public.tresorerie_relier(uuid,uuid)', 'execute'), true, 'T2.B7 : rejouer 101 remet les deux gestes'); end $$;

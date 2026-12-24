@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { ErreurConnexionBase } from '../functions/src/base/cloudsql.js';
 import { SQL_CATALOGUE_RELATIONS, SQL_CATALOGUE_FONCTIONS } from '../functions/src/base/porte-requetes.js';
 import {
-  creerServiceTresorerie, ACTIONS_TRESORERIE, ACTIONS_LECTURE_TRESORERIE, SQL_ACCES, SQL_DOUBLONS_INSTALLES, SQL_SOCIETES, SQL_ECARTS_INSTALLES, SQL_ECARTS_PAYES, SQL_FENETRE_ECHEANCES, SQL_TYPES_DES_LIGNES, SQL_HISTORIQUE, SQL_RETIREES, SQL_DOUBLON, REFUS_BASE, entreesDeHistorique,
+  creerServiceTresorerie, ACTIONS_TRESORERIE, ACTIONS_LECTURE_TRESORERIE, SQL_ACCES, SQL_DOUBLONS_INSTALLES, SQL_SOCIETES, SQL_ECARTS_INSTALLES, SQL_ECARTS_PAYES, SQL_MEME_PAYEE_INSTALLEE, SQL_MEME_PAYEE, SQL_FENETRE_ECHEANCES, SQL_TYPES_DES_LIGNES, SQL_HISTORIQUE, SQL_RETIREES, SQL_DOUBLON, REFUS_BASE, entreesDeHistorique,
 } from '../functions/src/base/tresorerie-base.js';
 import { ECRITURES, ACTIONS_ECRITURE, centimesEnTexte } from '../functions/src/base/tresorerie-ecritures.js';
 import { ACTIONS_REPRISE, ACTIONS_REPRISE_ECRITURE } from '../functions/src/base/tresorerie-reprise-porte.js';
@@ -91,6 +91,7 @@ const DEMANDES = {
   tresorerie_lire_doublons: {},
   tresorerie_lire_historique_global: { du: '2026-12-15', au: '2026-12-15' },   // H1 (17/12/2026) : l'écran « Historique » (tests propres : tresorerie-historique-global-porte.test.js)
   tresorerie_relier: { ligne_achats_id: U1, ligne_autre_id: U2 },
+  tresorerie_reporter_paiement: { ligne_gardee_id: U1, ligne_payee_id: U2 },
   tresorerie_pas_doublon: { ligne_a_id: U1, ligne_b_id: U2 },
   tresorerie_saisir_solde: { montant: 125000, date: '2026-12-15' },
   tresorerie_ajouter_mouvement: { sens: 'sortie', avec_qui: { genre: 'organisation', id: U1 }, montant: 10000, echeance: '2026-12-31' },   // D2a (tests propres : tresorerie-mouvement-porte.test.js)
@@ -607,4 +608,48 @@ describe('T60 (199) le montant payé et la facture d\'aujourd\'hui : la fenêtre
     assert.ok(!par.e1.ecart_paye && par.e1.montant_paye === undefined);
     assert.ok(!base.sqls().includes(SQL_ECARTS_PAYES));
   });
+});
+
+describe('T60 lot B (200) « Reporter le paiement ici » : la porte', () => {
+  const rows = ['lm', 'la'].map((l, i) => ({ echeance_id: `e${i}`, ligne_id: l, nom: 'Société A', sens: 'fournisseur', famille: 'normal', montant: '1200.00', montant_piece: '1200.00', montant_signe: '-1200.00', rang: 1, nb_parts: 1, date_echeance: '2026-12-10', regle_le: i ? '2026-12-09' : null }));
+  const couple = { ligne_gardee_id: 'lm', ligne_payee_id: 'la', payee_le: '2026-12-09', deux_payees: false, report_possible: true, gardee_echeance: '2026-12-10', payee_montant: '1200.00', payee_moyen: 'cheque' };
+  const fenetre = async (installee) => {
+    const base = fausseBase({ reponses: (sql) => {
+      if (sql === SQL_SOCIETES || sql === SQL_TYPES_DES_LIGNES) return { rows: [] };
+      if (sql === SQL_FENETRE_ECHEANCES) return { rows };
+      if (sql === SQL_ECARTS_INSTALLES) return { rows: [{ installee: false }] };
+      if (sql === SQL_MEME_PAYEE_INSTALLEE) return { rows: [{ installee }] };
+      return sql === SQL_MEME_PAYEE ? { rows: [couple] } : null;
+    } });
+    const r = await service({ base }).s.executer(NAV(), { action: 'tresorerie_lire_fenetre', echeance_id: U1 });
+    return { base, par: Object.fromEntries(r.echeances.map((e) => [e.ligne_id, e])) };
+  };
+  test('B1 la fenêtre : le couple des deux côtés', async () => {
+    const { par } = await fenetre(true);
+    assert.equal(par.lm.meme_payee.role, 'gardee');
+    assert.equal(par.la.meme_payee.autre_ligne_id, 'lm');
+  });
+  test('B14 absente : la fenêtre répond sans alerte et ne lit pas la vue', async () => {
+    const { par, base } = await fenetre(false);
+    assert.ok(!par.lm.meme_payee && !par.la.meme_payee);
+    assert.ok(!base.sqls().includes(SQL_MEME_PAYEE));
+  });
+  test('B3 le geste : la fonction, les deux identifiants, la ligne retirée rendue', async () => {
+    const p = service({ base: fausseBase({ reponses: (sql) => (/tresorerie_reporter_paiement\(/.test(sql) ? { rows: [{ r: { ok: true, id: U1, retiree: U2 } }] } : null) }) });
+    const r = await p.s.executer(NAV(), { action: 'tresorerie_reporter_paiement', ligne_gardee_id: U1, ligne_payee_id: U2 });
+    assert.equal(r.retiree, U2);
+    assert.ok(p.base.journal.some((j) => j.sql === 'select public.tresorerie_reporter_paiement($1::uuid, $2::uuid) as r' && j.valeurs.join() === `${U1},${U2}`));
+  });
+  test('B14 le geste absent : « pas installé », jamais le texte de la base', async () => {
+    const e = Object.assign(new Error('function does not exist'), { code: '42883' });
+    const p = service({ base: fausseBase({ reponses: (sql) => { if (/tresorerie_reporter_paiement\(/.test(sql)) throw e; return null; } }) });
+    await assert.rejects(p.s.executer(NAV(), { action: 'tresorerie_reporter_paiement', ligne_gardee_id: U1, ligne_payee_id: U2 }), refuse(503, 'non_installe'));
+  });
+  for (const code of ['reporter_pas_achats', 'reporter_pas_meme_facture', 'reporter_rien_a_reporter', 'reporter_deja_engagee', 'reporter_parts_invalides', 'meme_ligne', 'ligne_retiree', 'ligne_introuvable']) {
+    test(`B12 refus ${code} : une phrase de la liste`, async () => {
+      const e = Object.assign(new Error('texte de pg'), { code: 'P0001', detail: code });
+      const p = service({ base: fausseBase({ reponses: (sql) => { if (/tresorerie_reporter_paiement\(/.test(sql)) throw e; return null; } }) });
+      await assert.rejects(p.s.executer(NAV(), { action: 'tresorerie_reporter_paiement', ligne_gardee_id: U1, ligne_payee_id: U2 }), refuse(REFUS_BASE[code][0], code));
+    });
+  }
 });

@@ -344,6 +344,7 @@ select pg_temp.entrer(null, '');
 \ir ../migrations/195_rapport_achats_categories.sql
 \ir ../migrations/197_automatique_categories.sql
 \ir ../migrations/199_tresorerie_montant_paye_fige.sql
+\ir ../migrations/200_tresorerie_reporter_paiement.sql
 \ir ../migrations/201_tresorerie_assistant.sql
 \ir aides.inc
 select pg_temp.entrer('espace-a', 'migration');
