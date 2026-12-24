@@ -250,7 +250,8 @@ begin
   -- une arrivée qui n'est pas une facture (devis) : le couple n'est pas proposé
   m4 := pg_temp.saisie(v_four, 1500, date '2026-12-12');
   select * into a4 from pg_temp.arrivee('7121001', 1500, date '2026-12-12', 'AV-1500', 'avoir');
-  perform pg_temp.egal(pg_temp.detail_de(format('select pg_temp.oui(%L, %L)', m4, a4.facture_id)), 'autre_pas_facture', 'A1b-4 : une arrivée de type avoir est refusée');
+  perform pg_temp.egal(pg_temp.detail_de(format('select pg_temp.oui(%L, %L)', m4, a4.facture_id)), 'couple_inconnu', 'A1b-4 : une arrivée de type avoir est refusée');   -- 193 : un avoir n'est plus jamais proposé
+  perform pg_temp.egal((select count(*)::int from public.v_factures_meme_possible where manuelle_id = m4), 0, 'A1b-4 : aucune question pour un avoir (193)');
   -- les voies de l'assistant sont permises : on confirme le couple (m, a) par l'assistant Claude
   perform pg_temp.devant('espace-a', 'assistant:claude');
   v_av := pg_temp.compter();
