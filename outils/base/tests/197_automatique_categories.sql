@@ -241,14 +241,16 @@ select pg_temp.fa('N3', 'A', array['Parpaing']), pg_temp.fa('N4', 'A', array['Pa
 select public.rejeter_facture(pg_temp.id('N3'), 'erreur', 'Pièce de travers', null, 'a_valider', 'alice@exemple.test');
 select pg_temp.hors('factures_identite', format('update public.factures_identite set archive_le = now(), archive_par = ''alice@exemple.test'' where id = %L', pg_temp.id('N4')));
 select pg_temp.egal(pg_temp.passe(), '0/0/0', 'CA-B8');
+select pg_temp.fa('N6', 'A', array['Parpaing']);   -- son chantier est posé AVANT l'interrupteur : seuls les contrôles la retiennent
 reset role;
 create or replace function public.sans_validation_actif() returns boolean language sql stable parallel safe as $f$ select true $f$;
 set role porte;
-select pg_temp.fa('N6', 'A', array['Parpaing'], null, null, false);
+select pg_temp.egal(public.assignations_ouvertes(pg_temp.id('N6')), false, 'CA-B8 : contrôles pas passés (le chantier, lui, est là)');
 select pg_temp.egal(pg_temp.passe() || ' ' || pg_temp.rep('N6'), '0/0/0 -', 'CA-B8 : contrôles pas passés');
 reset role;
 \ir interrupteur-eteint.inc
 set role porte;
+select pg_temp.egal(pg_temp.passe() || ' ' || pg_temp.rep('N6'), '1/1/0 F:materiaux(r)', 'CA-B8 : contrôles ouverts : la même facture est posée');
 
 -- ------------------------------------------------------------------ CA-B9 : la personne change la catégorie du robot sur une LIGNE
 select pg_temp.fa('P1', 'A', array['Parpaing', 'Inconnu']);
@@ -374,7 +376,7 @@ select pg_temp.egal(pg_temp.pose($s$'quoi', 'ligne', l.id, 1, 'categorie', 'outi
 select pg_temp.devant('espace-a', 'alice@exemple.test');
 reset role;
 select pg_temp.egal(bool_or(has_function_privilege(r, f, 'execute')), false, 'CA-B11 : aucun robot de lecture ni n8n')
-  from unnest(array['robot_reflets', 'robot_courrier', 'robot_lecture', 'indicateurs']) r, unnest(array['public.valider_categories_auto(integer)', 'public.valider_categories_auto_facture(uuid)']) f;
+  from unnest(array['robot_reflets', 'robot_courrier', 'robot_lecture', 'indicateurs']) r, unnest(array['public.valider_categories_auto(integer)', 'public.valider_categories_auto_facture(uuid)', 'public.categorie_auto_defaite(uuid, text, text, text)']) f;
 select pg_temp.egal(bool_or(p.prosecdef), false, 'aucune fonction « security definer »') from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname like 'valider_categories%';
 
 -- ------------------------------------------------------------------ CA-B12 : retour arrière deux fois, puis réinstallation
@@ -393,4 +395,132 @@ select pg_temp.devant('espace-a', 'alice@exemple.test');
 select pg_temp.fa('Z9', 'A', array['Enduit']);
 select pg_temp.passe();
 select pg_temp.egal(pg_temp.rep('Z9'), 'F:materiaux(r)', 'CA-B12 : la passe tourne de nouveau');
+reset role;
+
+-- ------------------------------------------------------------------ R4 : deux bons ; la suggestion est portée « au-dessus » mais la facture n'est pas posée (une ligne « je valide moi-même »)
+set role porte;
+select pg_temp.devant('espace-a', 'alice@exemple.test');
+select pg_temp.dix();
+select pg_temp.habitude('Gond', 'materiaux');
+select pg_temp.habitude('Penture', 'materiaux');
+select pg_temp.habitude('Loquet', 'materiaux', false);
+select pg_temp.fa('D1', 'A', array['Gond', 'Penture', 'Loquet'], null, array[2, 1]);
+select pg_temp.egal(pg_temp.passe() || ' ' || pg_temp.rep('D1'), '1/1/0 B1:materiaux(r)', 'R4 : le bon dont toutes les lignes sont permises est posé d''une réponse');
+
+-- ------------------------------------------------------------------ R8 : le robot, puis une personne, puis une personne : la règle du robot ne joue qu'une fois
+select pg_temp.habitude('Écrou', 'materiaux');
+select pg_temp.fa('D2', 'A', array['Écrou']);
+select pg_temp.passe();
+select pg_temp.cat('D2', 'F', 'outils');
+select pg_temp.egal(split_part(pg_temp.lien('Écrou'), ' ', 1), 'outils', 'R8 : la personne change ce que le robot avait posé : le dernier choix gagne');
+select pg_temp.fa('D3', 'A', array['Écrou']);
+select pg_temp.cat('D3', 'L1', 'materiaux');
+select pg_temp.cat('D2', 'F', 'fournitures');
+select pg_temp.egal(split_part(pg_temp.lien('Écrou'), ' ', 1), 'materiaux', 'R8 : elle change SON choix : la règle ordinaire, une autre habitude reste');
+
+-- ------------------------------------------------------------------ défaite puis relue : la ligne est reconnue par son article, même déplacée
+select pg_temp.habitude('Clou', 'materiaux');
+select pg_temp.fa('D4', 'A', array['Clou', 'Inconnu']);
+select pg_temp.egal(pg_temp.passe() || ' ' || pg_temp.rep('D4'), '1/1/0 L1:materiaux(r)', 'défaite puis relue : départ');
+select pg_temp.cat('D4', 'L1', 'comme');
+create or replace function pg_temp.permuter(p_f text) returns text language plpgsql as $$
+declare v_role text := current_user; v_d text := 'ok';
+begin
+  perform pg_temp.robot('n8n');
+  begin
+    perform public.remplacer_lignes_facture(pg_temp.id(p_f), '[{"designation":"Inconnu","quantite":1,"unite":"sac","prix_unitaire_ht":100,"montant_ht":100,"taux_tva":20},{"designation":"Clou","quantite":1,"unite":"sac","prix_unitaire_ht":100,"montant_ht":100,"taux_tva":20}]'::jsonb, 'n8n');
+  exception when others then
+    get stacked diagnostics v_d = pg_exception_detail;
+  end;
+  perform pg_temp.redevenir(v_role, 'alice@exemple.test');
+  perform pg_temp.devant('espace-a', 'alice@exemple.test');
+  return v_d;
+end $$;
+select pg_temp.egal(pg_temp.permuter('D4'), 'ok', 'défaite puis relue : les lignes changent de place');
+select pg_temp.egal(pg_temp.dix(), '0/0/0', 'défaite puis relue : le robot ne repose rien sur cet article');
+
+-- ------------------------------------------------------------------ p_max ; une facture que les gardes refusent ne prend pas la place
+create or replace function pg_temp.passe_max(p_max integer) returns text language plpgsql as $$
+declare v_e text := current_setting('app.espace_id'); r jsonb;
+begin
+  perform pg_temp.devant(v_e, 'robot:regles', 'robot:regles');
+  r := public.valider_categories_auto(p_max);
+  perform pg_temp.devant(v_e, 'alice@exemple.test');
+  return concat_ws('/', r ->> 'cases', r ->> 'factures', r ->> 'erreurs');
+end $$;
+select pg_temp.habitude('Rivet', 'materiaux');
+select pg_temp.fa('M1', 'A', array['Rivet']), pg_temp.fa('M2', 'A', array['Rivet']);
+select pg_temp.egal(pg_temp.passe_max(1) || ' ' || pg_temp.passe_max(1) || ' ' || pg_temp.passe_max(1), '1/1/0 1/1/0 0/0/0', 'p_max : une facture par passe');
+select pg_temp.habitude('Agrafe', 'materiaux');
+select pg_temp.fa('G8', 'A', array['Agrafe'], null, null, false);
+select pg_temp.fa('G9', 'A', array['Agrafe']);
+select pg_temp.passe();
+select pg_temp.cat('G9', 'F', 'vide');
+select pg_temp.ou('G8', 'chantier');
+select pg_temp.egal(pg_temp.passe_max(1) || ' ' || pg_temp.rep('G8'), '1/1/0 F:materiaux(r)', 'p_max : la plus récente, défaite, ne bouche pas la plus ancienne');
+
+-- ------------------------------------------------------------------ 60 jours
+select pg_temp.habitude('Piton', 'materiaux');
+select pg_temp.fa('J1', 'A', array['Piton']);
+select pg_temp.hors('carnet_categories', format('update public.carnet_categories set auto_depuis = now() - interval ''90 days'' where id = %L', pg_temp.lid('Piton')));
+select pg_temp.hors('factures_identite', format('update public.factures_identite set cree_le = now() - interval ''61 days'' where id = %L', pg_temp.id('J1')));
+select pg_temp.egal(pg_temp.passe() || ' ' || pg_temp.rep('J1'), '0/0/0 -', '60 jours : arrivée il y a 61 jours : rien');
+select pg_temp.hors('factures_identite', format('update public.factures_identite set cree_le = now() - interval ''59 days'' where id = %L', pg_temp.id('J1')));
+select pg_temp.egal(pg_temp.passe() || ' ' || pg_temp.rep('J1'), '1/1/0 F:materiaux(r)', '60 jours : arrivée il y a 59 jours : posée');
+
+-- ------------------------------------------------------------------ facture acceptée
+select pg_temp.habitude('Crochet', 'materiaux');
+select pg_temp.fa('A1', 'A', array['Crochet']);
+select pg_temp.hors('factures_decisions', format('insert into public.factures_decisions (espace_id, facture_id, decision, decide_par) values (current_setting(''app.espace_id''), %L, ''accepter'', ''alice@exemple.test'')', pg_temp.id('A1')));
+select pg_temp.egal(public.statut_de_facture(pg_temp.id('A1'))::text, 'acceptee', 'acceptée : départ');
+select pg_temp.egal(pg_temp.passe() || ' ' || pg_temp.rep('A1'), '1/1/0 F:materiaux(r)', 'facture acceptée : posée');
+
+-- ------------------------------------------------------------------ le cas d'erreur : une facture qui casse n'arrête pas les autres
+select pg_temp.habitude('Cheville', 'materiaux');
+select pg_temp.fa('R1', 'A', array['Cheville']), pg_temp.fa('R2', 'A', array['Cheville']);
+reset role;
+create or replace function pg_temp.casse() returns trigger language plpgsql as $$
+begin
+  if new.facture_id::text = current_setting('test.casse', true) then raise exception 'panne inventée'; end if;
+  return new;
+end $$;
+grant execute on function pg_temp.casse(), pg_temp.passe_max(integer), pg_temp.permuter(text) to public;
+create trigger zz_test_casse before insert on public.affectations_achats for each row execute function pg_temp.casse();
+set role porte;
+select set_config('test.casse', pg_temp.id('R1')::text, false);
+select pg_temp.egal(pg_temp.passe(), '1/1/1', 'cas d''erreur : 1 case, 1 facture, 1 erreur');
+select pg_temp.egal(pg_temp.rep('R1') || ' ' || pg_temp.rep('R2'), '- F:materiaux(r)', 'cas d''erreur : l''autre est posée');
+reset role;
+drop trigger zz_test_casse on public.affectations_achats;
+set role porte;
+
+-- ------------------------------------------------------------------ M5, MC-B6 de 190, rejoués avec 197 (l'apprentissage est redéfini)
+-- Une erreur de clic sur le bon, corrigée au même endroit : le lien né sur cette facture suit la correction, tant qu'aucune autre facture n'en a rien dit.
+select pg_temp.fa('E1', 'A', array['Équerre', 'Cornière'], array['EQ-1', 'CO-1'], array[2]);
+select pg_temp.cat('E1', 'B1', 'outils');
+select pg_temp.egal(pg_temp.lien('Équerre') || ' | ' || pg_temp.lien('Cornière'), 'outils manuel 0 0/0 | outils manuel 0 0/0', 'MC-B6 : nés avec l''erreur');
+select pg_temp.cat('E1', 'B1', 'materiaux');
+select pg_temp.egal(pg_temp.lien('Équerre') || ' | ' || pg_temp.vu('E1', 'L1'), 'materiaux manuel 0 0/1 | herite materiaux', 'MC-B6 : la correction sur le bon remplace le lien né ici');
+select pg_temp.fa('E2', 'A', array['Équerre', 'Rondelle'], array['EQ-1', 'RO-1']);
+select pg_temp.cat('E2', 'F', 'outils');
+select pg_temp.egal(pg_temp.lien('Équerre') || ' | ' || pg_temp.lien('Rondelle'), 'materiaux manuel 0 0/1 | outils manuel 0 0/0', 'MC-B6 : né sur une autre facture : le lien ne bouge pas');
+select pg_temp.cat('E2', 'F', 'materiaux');
+select pg_temp.egal(pg_temp.lien('Équerre') || ' | ' || pg_temp.lien('Rondelle'), 'materiaux manuel 1 1/1 | materiaux manuel 0 0/1', 'MC-B6 : la correction sur toute la facture ; l''équerre est validée par une autre facture');
+select pg_temp.cat('E1', 'B1', 'locations');
+select pg_temp.egal(concat_ws(' | ', pg_temp.lien('Équerre'), pg_temp.vu('E1', 'L1'), pg_temp.lien('Cornière')), 'materiaux manuel 1 1/1 | propose materiaux(locations) | locations manuel 0 0/1', 'MC-B6 : une autre facture l''a validé : il ne bouge plus ; la cornière, si');
+
+-- Une ligne qui n'a plus de catégorie ne compte plus, au bon et à la ligne ; celle qui garde la sienne reste comptée.
+select pg_temp.fa('K0', 'A', array['Goujon', 'Cale'], array['GO-1', 'CA-1']);
+select pg_temp.cat('K0', 'F', 'materiaux');
+select pg_temp.fa('K1', 'A', array['Goujon', 'Cale'], array['GO-1', 'CA-1'], array[2]);
+select pg_temp.cat('K1', 'L2', 'materiaux');
+select pg_temp.cat('K1', 'B1', 'materiaux');
+select pg_temp.egal(pg_temp.lien('Goujon') || ' | ' || pg_temp.lien('Cale'), 'materiaux manuel 1 1/0 | materiaux manuel 1 1/0', 'M5 : les deux validées');
+select pg_temp.cat('K1', 'B1', 'comme');
+select pg_temp.egal(concat_ws(' | ', pg_temp.compte('K1', 1), pg_temp.lien('Goujon'), pg_temp.lien('Cale')), '- | materiaux manuel 0 0/0 | materiaux manuel 1 1/0', 'M5 : le bon n''a plus de catégorie : sa ligne ne compte plus, celle qui a la sienne reste');
+select pg_temp.cat('K1', 'L2', 'comme');
+select pg_temp.egal(pg_temp.compte('K1', 2) || ' | ' || pg_temp.lien('Cale'), '- | materiaux manuel 0 0/0', 'M5 : pareil pour une ligne');
+select pg_temp.cat('K1', 'B1', 'materiaux');
+select pg_temp.egal(pg_temp.lien('Goujon') || ' | ' || pg_temp.lien('Cale'), 'materiaux manuel 1 1/0 | materiaux manuel 1 1/0', 'M5 : rechoisie, elle compte de nouveau');
+
 reset role;

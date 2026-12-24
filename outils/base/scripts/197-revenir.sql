@@ -5,6 +5,7 @@ do $$ begin perform set_config('app.utilisateur', 'migration', false); end $$;
 drop view if exists public.v_categories_auto;
 drop function if exists public.valider_categories_auto(integer);
 drop function if exists public.valider_categories_auto_facture(uuid);
+drop function if exists public.categorie_auto_defaite(uuid, text, text, text);
 -- Le cadenas de 178, mot pour mot.
 create or replace function public.affectations_achats_garde() returns trigger
 language plpgsql

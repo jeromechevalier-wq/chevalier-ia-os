@@ -62,14 +62,14 @@ create or replace function public.retenir_categorie_du_geste(p_facture_id uuid, 
 language plpgsql
 set search_path = public, pg_temp as $$
 declare v_four uuid := public.fournisseur_lu_facture(p_facture_id); v_l record;
-  v_robot_avait text;   -- 197 : la catégorie que l'automatique avait posée à cet endroit (un bon ou toute la facture) ; il n'y écrit qu'une fois
+  v_robot_avait text;   -- 197 : la catégorie de la réponse que ce geste remplace (un bon ou toute la facture), seulement si l'automatique l'avait posée
 begin
   if v_four is null or not public.geste_d_une_personne() then return; end if;
   perform set_config('app.categories_porte', 'geste', true);
   if p_niveau in ('bon', 'facture') then   -- 197
-    select a.categorie into v_robot_avait from public.affectations_achats a   -- 197
-     where a.facture_id = p_facture_id and a.question = 'quoi' and a.niveau = p_niveau and a.bon_numero is not distinct from p_bon_numero and a.cree_par = 'robot:regles'   -- 197
-     order by a.ordre desc limit 1;   -- 197
+    select case when a.cree_par = 'robot:regles' then a.categorie end into v_robot_avait from public.affectations_achats a   -- 197
+     where a.facture_id = p_facture_id and a.question = 'quoi' and a.niveau = p_niveau and a.bon_numero is not distinct from p_bon_numero   -- 197
+     order by a.ordre desc offset case when p_resultat = 'ecrit' then 1 else 0 end limit 1;   -- 197 : la réponse du geste vient d'être écrite, on lit celle d'avant
   end if;   -- 197
   if p_niveau = 'facture' and p_reponse = 'a_choisir' then
     -- La facture est vidée : les lignes qui n'ont plus de catégorie ne comptent plus. Une ligne ou un bon qui garde la sienne reste compté.
@@ -126,6 +126,26 @@ exception when others then
   raise;
 end $$;
 
+-- ------------------------------------------------------------------ 3a. L'automatique avait posé cette catégorie (pour cet article) et une personne est revenue dessus : il ne la repose pas sur cette facture.
+-- Au-dessus : un choix de bon ou de toute la facture, après le sien. Sur la ligne : un choix sur la même ligne, après le sien ; la ligne est reconnue par son ARTICLE (une relecture donne des identifiants neufs
+-- et peut changer les places).
+create or replace function public.categorie_auto_defaite(p_facture_id uuid, p_bon_numero text, p_cle text, p_categorie text) returns boolean
+language sql
+set search_path = public, pg_temp as $$
+  select exists (select 1 from public.affectations_achats p
+                   join public.affectations_achats h on h.facture_id = p.facture_id and h.question = 'quoi' and h.niveau in ('facture', 'bon') and h.ordre > p.ordre and h.cree_par <> 'robot:regles'
+                        and (h.niveau = 'facture' or h.bon_numero = p_bon_numero)
+                  where p.facture_id = p_facture_id and p.question = 'quoi' and p.niveau in ('facture', 'bon') and p.cree_par = 'robot:regles' and p.categorie = p_categorie
+                    and (p.niveau = 'facture' or p.bon_numero = p_bon_numero))
+      or exists (select 1 from public.affectations_achats p
+                   join public.affectations_achats h on h.facture_id = p.facture_id and h.question = 'quoi' and h.niveau = 'ligne' and h.ligne_id = p.ligne_id and h.ordre > p.ordre and h.cree_par <> 'robot:regles'
+                   join public.lignes_facture_lues o on o.id = p.ligne_id and o.facture_id = p.facture_id
+                   left join public.lignes_facture_detail d on d.id = p.ligne_id and d.facture_id = p.facture_id
+                  where p.facture_id = p_facture_id and p.question = 'quoi' and p.niveau = 'ligne' and p.cree_par = 'robot:regles' and p.categorie = p_categorie
+                    and p_cle = public.cle_article_lu(public.fournisseur_lu_facture(p_facture_id), case when d.id is null then o.reference_fournisseur else d.reference_fournisseur end,
+                                                      case when d.id is null then o.designation else d.designation end))
+$$;
+
 -- ------------------------------------------------------------------ 3. UNE facture. Rend le nombre de cases remplies. Verrou de la fiche d'abord (le même que les gestes d'une personne), puis tout est relu.
 create or replace function public.valider_categories_auto_facture(p_facture_id uuid) returns integer
 language plpgsql
@@ -146,25 +166,22 @@ begin
       with c as materialized (select * from public.categories_de_facture(p_facture_id)),
       a as materialized (
         select x.ligne_id, min(x.categorie_vient_de) as vient_de, bool_and(x.categorie_utile) as utile from public.v_affectation_lignes x where x.facture_id = p_facture_id and x.rangee = 'ligne' group by x.ligne_id),
-      r as materialized (select q.niveau, q.bon_numero, q.categorie, q.ordre, q.cree_par from public.affectations_achats q where q.facture_id = p_facture_id and q.question = 'quoi' and q.niveau in ('facture', 'bon')),
-      -- permis : un lien en automatique avant l'arrivée de la facture, et personne n'a changé au-dessus de la ligne cette catégorie posée par le robot.
+      -- permis : un lien en automatique avant l'arrivée de la facture, et personne n'est revenu sur cette catégorie posée par le robot.
       l as materialized (
         select c.ligne_id, c."position", c.bon_numero, c.jamais_repondu, c.chantier_choisi, c.lien_id, c.lien_categorie as habitude, c.categorie_sans_clic as recue, a.vient_de, a.utile,
                coalesce(c.retenable and c.mode_ia = 'auto' and c.auto_depuis <= v_i.cree_le
-                 and not exists (select 1 from r p join r h on h.ordre > p.ordre and h.cree_par <> 'robot:regles' and (h.niveau = 'facture' or h.bon_numero = c.bon_numero)
-                                  where p.cree_par = 'robot:regles' and p.categorie = c.lien_categorie and (p.niveau = 'facture' or p.bon_numero = c.bon_numero))
-                 -- ni une ligne remise « Comme au-dessus » puis remplacée par une relecture (même place, identifiant neuf).
-                 and not exists (select 1 from public.affectations_achats p join public.affectations_achats h on h.facture_id = p.facture_id and h.question = 'quoi' and h.niveau = 'ligne'
-                                        and h.ligne_id = p.ligne_id and h.ordre > p.ordre and h.cree_par <> 'robot:regles'
-                                  where p.facture_id = p_facture_id and p.question = 'quoi' and p.niveau = 'ligne' and p.cree_par = 'robot:regles' and p.categorie = c.lien_categorie and p.ligne_position = c."position"), false) as permis
+                 and not public.categorie_auto_defaite(p_facture_id, c.bon_numero, c.cle, c.lien_categorie), false) as permis
           from c join a on a.ligne_id = c.ligne_id)
       select null::text as bon_numero, null::uuid as ligne_id, null::integer as "position", c.categorie, s.lien_id, 1 as rang
         from c cross join lateral (select bool_and(l.permis) as tous, (array_agg(l.lien_id order by l."position"))[1] as lien_id from l where l.utile and l.vient_de in ('facture', 'rien')) s
        where v_niveau = 'facture' and c.endroit = 'facture' and c.etat = 'propose' and c.jamais_repondu and c.chantier_choisi and s.tous
       union all
-      select c.bon_numero, null, null, c.categorie, s.lien_id, 1
-        from c cross join lateral (select bool_and(l.permis) as tous, (array_agg(l.lien_id order by l."position"))[1] as lien_id from l where l.utile and l.bon_numero = c.bon_numero and l.vient_de <> 'ligne') s
-       where v_niveau = 'bon' and c.endroit like 'bon:%' and c.etat = 'propose' and c.jamais_repondu and c.chantier_choisi and s.tous
+      -- « au_dessus » : la catégorie commune du bon est celle que l'écran propose sur toute la facture, mais la facture n'est pas posée (un autre bon l'en empêche) : le bon se pose seul.
+      select c.bon_numero, null, null, case when c.etat = 'propose' then c.categorie else s.habitude end, s.lien_id, 1
+        from c cross join lateral (select bool_and(l.permis) as tous, (array_agg(l.lien_id order by l."position"))[1] as lien_id, min(l.habitude) as habitude,
+                                          count(*) = count(l.habitude) and count(distinct l.habitude) = 1 as une_seule
+                                     from l where l.utile and l.bon_numero = c.bon_numero and l.vient_de <> 'ligne') s
+       where v_niveau = 'bon' and c.endroit like 'bon:%' and (c.etat = 'propose' or (c.raison = 'au_dessus' and s.une_seule)) and c.jamais_repondu and c.chantier_choisi and s.tous
       union all
       select null, l.ligne_id, l."position", l.habitude, l.lien_id, l."position"
         from l where v_niveau = 'ligne' and l.permis and l.jamais_repondu and l.chantier_choisi and l.habitude is distinct from l.recue
@@ -193,35 +210,44 @@ begin
 end $$;
 
 -- ------------------------------------------------------------------ 4. La passe de la routine : les factures des 60 derniers jours arrivées depuis qu'une étoile de leur fournisseur est automatique
--- et dont une ligne avec chantier, sans réponse à elle, ne montre pas encore son habitude ; les plus récentes d'abord. Rend { cases, factures, erreurs }. Aucune étoile automatique : aucune facture lue.
+-- et dont une ligne avec chantier, sans réponse à elle, ne montre pas encore son habitude ; les plus récentes d'abord, p_max au plus, 5 secondes au plus. Rend { cases, factures, erreurs }. Aucune étoile automatique : aucune facture lue.
 create or replace function public.valider_categories_auto(p_max integer default 100) returns jsonb
 language plpgsql
 set search_path = public, pg_temp as $$
-declare v_depuis timestamptz; v_f uuid; v_nb integer; v_cases integer := 0; v_factures integer := 0; v_erreurs integer := 0; v_etat text;
+declare v_depuis timestamptz; v_f record; v_nb integer; v_cases integer := 0; v_factures integer := 0; v_erreurs integer := 0; v_etat text; v_retenues integer := 0;
+  v_max integer := greatest(1, least(coalesce(p_max, 100), 500));
+  v_fin timestamptz := clock_timestamp() + interval '5 seconds';   -- le serveur coupe un ordre à 10 s : on s'arrête avant, le passage suivant continue
 begin
   if public.par_ou_courant() is distinct from 'robot:regles' or public.utilisateur_courant() is distinct from 'robot:regles' then
     raise exception 'La validation automatique est réservée au robot des règles' using errcode = 'P0001', detail = 'voie_refusee';
   end if;
   select min(n.auto_depuis) into v_depuis from public.carnet_categories n where n.mode_ia = 'auto' and n.archive_le is null;
   if v_depuis is null then return jsonb_build_object('cases', 0, 'factures', 0, 'erreurs', 0); end if;
+  -- D'abord les factures (vite), puis les lignes d'UNE facture à la fois : tout demander en une requête relit les lignes de toutes les factures (près d'une minute pour cent).
   for v_f in
-    select i.id
+    select i.id, i.cree_le, i.four
       from (select i0.id, i0.cree_le, public.statut_de_facture(i0.id)::text as statut, public.fournisseur_lu_facture(i0.id) as four
               from public.factures_identite i0 where i0.archive_le is null and i0.cree_le >= greatest(v_depuis, now() - interval '60 days') offset 0) i
      where i.statut in ('a_valider', 'acceptee')
        and exists (select 1 from public.carnet_categories n where n.fournisseur_id = i.four and n.mode_ia = 'auto' and n.archive_le is null and n.auto_depuis <= i.cree_le)
-       and public.assignations_ouvertes(i.id)
-       and not exists (select 1 from public.factures_decisions d where d.facture_id = i.id and d.decision = 'rouverte')
-       and exists (select 1 from public.v_affectation_lignes a
-                     join public.lignes_facture_detail d on d.id = a.ligne_id
-                     join public.carnet_categories n on n.fournisseur_id = i.four and n.mode_ia = 'auto' and n.archive_le is null and n.auto_depuis <= i.cree_le
-                          and n.cle = public.cle_article_lu(i.four, d.reference_fournisseur, d.designation)
-                    where a.facture_id = i.id and a.rangee = 'ligne' and a.ou <> 'a_choisir' and a.categorie_utile and a.categorie is distinct from n.categorie
-                      and not exists (select 1 from public.affectations_achats q where q.facture_id = i.id and q.question = 'quoi' and q.niveau = 'ligne' and q.ligne_id = a.ligne_id))
-     order by i.cree_le desc, i.id limit greatest(1, least(coalesce(p_max, 100), 500))
+     order by i.cree_le desc, i.id
   loop
+    exit when v_retenues >= v_max or clock_timestamp() >= v_fin;
+    continue when not public.assignations_ouvertes(v_f.id) or exists (select 1 from public.factures_decisions d where d.facture_id = v_f.id and d.decision = 'rouverte');
+    continue when not exists (
+      with a as materialized (select x.ligne_id, x.ou, x.categorie, x.categorie_utile from public.v_affectation_lignes x where x.facture_id = v_f.id and x.rangee = 'ligne')
+      select 1 from a
+        join public.lignes_facture_detail d on d.id = a.ligne_id and d.facture_id = v_f.id
+        join public.carnet_categories n on n.fournisseur_id = v_f.four and n.mode_ia = 'auto' and n.archive_le is null and n.auto_depuis <= v_f.cree_le
+             and n.cle = public.cle_article_lu(v_f.four, d.reference_fournisseur, d.designation)
+       where a.ou <> 'a_choisir' and a.categorie_utile and a.categorie is distinct from n.categorie
+         and not exists (select 1 from public.affectations_achats q where q.facture_id = v_f.id and q.question = 'quoi' and q.niveau = 'ligne' and q.ligne_id = a.ligne_id)
+         -- Ce que les gardes refuseraient ne prend pas une place parmi les p_max (sinon les mêmes factures reviennent à chaque passe).
+         and not public.categorie_auto_defaite(v_f.id, case when not d.ajoutee_a_la_main then
+               (select btrim(b.numero) from public.bons_de_facture(v_f.id) b where d."position" between b.premiere_ligne and b.derniere_ligne order by b.rang limit 1) end, n.cle, n.categorie));
+    v_retenues := v_retenues + 1;
     begin
-      v_nb := public.valider_categories_auto_facture(v_f);
+      v_nb := public.valider_categories_auto_facture(v_f.id);
       if v_nb > 0 then v_cases := v_cases + v_nb; v_factures := v_factures + 1; end if;
     exception when others then
       get stacked diagnostics v_etat = returned_sqlstate;
@@ -244,7 +270,7 @@ grant select on public.v_categories_auto to porte;
 do $$
 declare f text;
 begin
-  foreach f in array array['valider_categories_auto_facture(uuid)', 'valider_categories_auto(integer)', 'retenir_categorie_du_geste(uuid, text, text, uuid, text, text)'] loop
+  foreach f in array array['categorie_auto_defaite(uuid, text, text, text)', 'valider_categories_auto_facture(uuid)', 'valider_categories_auto(integer)', 'retenir_categorie_du_geste(uuid, text, text, uuid, text, text)'] loop
     execute format('revoke all on function public.%s from public, indicateurs, robot_reflets, robot_courrier, robot_lecture', f);
     execute format('grant execute on function public.%s to porte', f);
   end loop;

@@ -104,12 +104,12 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
   let categories = null; // endroit → rangée de v_categories_facture
   const etoilesCat = creerEtoilesLiens({ regler: (id, mode, modeVu) => donnees().categories.reglerModeCategorie(id, mode, modeVu), redessiner: () => redessiner(), lecture: () => lecture(),
     surChangement: () => (factureLue === null ? null : charger({ id: factureLue }, { silencieux: true })) });
-  let automatique = false; // 197 : la base porte l'automatique des catégories (le menu de l'étoile le dit)
+  let automatique = null; // 197 : la base porte l'automatique des catégories (le menu de l'étoile le dit) ; lu une fois par session, « non » compris
   const mettreCategories = (rangees, options) => { categories = categoriesParEndroit(rangees); etoilesCat.mettre(liensDesCategories(rangees, { automatique }), options); };
   const lireCategories = async (id) => {
     const source = donnees()?.categories;
-    const [rangees, auto] = await Promise.all([source?.lireCategoriesFacture(id), automatique || source?.lireAutomatique?.()]);
-    automatique = Boolean(auto);
+    const [rangees, auto] = await Promise.all([source?.lireCategoriesFacture(id), automatique ?? source?.lireAutomatique?.()]);
+    automatique = auto ?? null;
     return rangees ?? null;
   };
   /** La catégorie suggérée à cet endroit (son code), ou null. */
