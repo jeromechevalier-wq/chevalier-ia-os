@@ -224,6 +224,7 @@ describe('A6 les actions par la porte (Cloud SQL) ou le webhook (Supabase) ; plu
       'poser_agence', 'retirer_agence', // + 175 (liste de choix unique : l'agence d'une facture qui ne compte pas encore, tout de suite ; porte seulement)
       'suggerer_negociation', 'ouvrir_negociation', 'regler_reference_negociation', // + 156 (machine à calculer les hausses, PR 2a ; porte seulement, écran avec la PR 3)
       'regles_lire', 'regles_regler', 'regles_cases_fiabilite', 'regles_exporter', // + A10 (moteur de règles « étoile IA » à l'écran ; porte seulement)
+      'changer_vendu_chantier', 'regler_mode_rentabilite', // + 187 (rentabilité d'un chantier ; porte seulement, sans bouton avant l'écran)
     ]); // + 052 + 053 (voir AN-A1)
   });
 

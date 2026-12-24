@@ -394,6 +394,17 @@ begin
   perform set_config('app.par_ou', v_par, false);
   perform set_config('app.utilisateur', v_qui, false);
 end $$;
+-- 187 : le vendu d'un chantier et le mode de la rentabilité (données inventées), écrits PAR LES FONCTIONS (seule façon d'y écrire) ; l'écran et une personne le temps du bloc.
+do $$
+declare v_par text := coalesce(current_setting('app.par_ou', true), ''); v_qui text := coalesce(current_setting('app.utilisateur', true), '');
+begin
+  perform set_config('app.par_ou', 'ecran', false);
+  perform set_config('app.utilisateur', 'alice@exemple.test', false);
+  perform public.changer_vendu_chantier((select c.id from public.chantiers c where not c.archive order by c.cree_le, c.id limit 1), 1000, 'alice@exemple.test');
+  perform public.regler_mode_rentabilite('autonome', date '2026-12-01', 'alice@exemple.test');
+  perform set_config('app.par_ou', v_par, false);
+  perform set_config('app.utilisateur', v_qui, false);
+end $$;
 -- 190 : un lien de la mémoire des catégories et ce qu'une personne en a fait (données inventées), avec la marque de la porte.
 do $$
 declare v_par text := coalesce(current_setting('app.par_ou', true), ''); v_qui text := coalesce(current_setting('app.utilisateur', true), ''); v_l record; v_n uuid;
