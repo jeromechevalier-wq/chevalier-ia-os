@@ -177,6 +177,11 @@ test('CF-1 la facture : sa clé d’attente et ses phrases ; les mots de la rang
   assert.deepEqual(carnetRange([]), []);
 });
 
+test('CF2-1 après un remplacement (192) : « retenu pour ce fournisseur », plus de « D’habitude »', () => {
+  const r = F({ etat: 'valide', confirme: true, source: null, compte_id: 'b', lien_id: 'r2', lien_compte_id: 'b', mode_ia: 'manuel', validations_de_suite: 0, retenable: true, choisi_par: 'lea@exemple.fr', origine: 'personne' });
+  assert.deepEqual([motEtatCompte(r, COMPTES, 'lea@exemple.fr'), phraseDHabitude(r, COMPTES)], ['choisi par toi · retenu pour ce fournisseur', null]);
+});
+
 test('CF-2 la passe automatique, facture et lignes ensemble : la voie du robot, le nombre de cases au journal', async () => {
   const robot = { voie: 'robot_regles', utilisateur: 'robot:regles' };
   const lignes = []; const voies = [];
