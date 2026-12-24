@@ -237,8 +237,7 @@ begin
   perform pg_temp.egal((select count(*)::int from public.v_factures_saisie_ecarts where facture_id = m) > 0, true, 'R13-L3 (C11) : l''écart se voit');
 end $$;
 
--- R13-L3 (C11), LIMITE CONNUE, question ouverte : une saisie forcée à compter ENTRE le dépôt et la lecture garde le scan vide affiché (scan_affiche_facture, 074 : le dernier reçu avant la
--- décision). Le serveur ne fait pas compter une facture pas encore lue (contrôles « pas encore lue ») ; ce test le force par la base pour que le comportement soit écrit noir sur blanc.
+-- R13-L3 (C11) : une saisie qui s'est mise à compter ENTRE le dépôt et la lecture (forcée par la base : le serveur refuse tant qu'elle n'est pas lue, R13-C4) : le PDF lu s'affiche.
 do $$
 declare m uuid; v_scan uuid; v_lu uuid; s text := pg_temp.siren('7190001');
 begin
@@ -249,7 +248,37 @@ begin
   perform public.factures_compter(m, pg_temp.id('AG1'), 'alice-marqa@exemple.test');
   perform pg_temp.egal(public.scan_du_oui_a_lire(v_scan), true, 'R13-L3 : le PDF reste à lire');
   v_lu := pg_temp.lire(v_scan, s, 'FA-960', 960, 810);
-  perform pg_temp.egal((select x.id from public.scan_affiche_facture(m) x), v_scan, 'R13-L3 (limite) : le scan affiché reste le scan vide');
+  perform pg_temp.egal((select x.id from public.scan_affiche_facture(m) x), v_lu, 'R13-L3 (C11) : le scan affiché est la lecture');
+end $$;
+
+-- R13-L3 : « Rejeter » puis « Annuler le rejet » AVANT la fin de la lecture, sur une saisie qui compte : la lecture s'affiche quand même et ses lignes se posent ; même chose après un « Oui » (191).
+do $$
+declare m uuid; a uuid; v_scan uuid; v_lu uuid; v_voie text; s text := pg_temp.siren('7190001'); q text := 'alice-marqa@exemple.test';
+begin
+  perform pg_temp.devant('espace-a');
+  foreach v_voie in array array['PDF joint', '« Oui »'] loop
+    if v_voie = 'PDF joint' then
+      m := pg_temp.qui_compte(1234.8, 1029, null, date '2026-12-08');
+      perform pg_temp.egal(pg_temp.joindre(m), 'ok', 'R13-L3 : joint');
+      v_scan := pg_temp.scan_joint(m);
+    else
+      m := pg_temp.qui_compte(1357.2, 1131, null, date '2026-12-11');
+      a := pg_temp.arrivee((select siren from public.fournisseurs where id = pg_temp.id('F1')), 1357.2, 1131, 'OUI-1');
+      perform public.factures_confirmer_meme(m, a);
+      select c.scan_id into v_scan from public.factures_meme_confirmes c where c.manuelle_id = m;
+    end if;
+    perform pg_sleep(0.05);
+    perform public.rejeter_facture(m, 'erreur', 'Essai du test', null, 'acceptee', q, null);
+    perform pg_sleep(0.05);
+    perform public.annuler_rejet_facture(m, 'Essai du test', q);
+    perform pg_temp.egal(pg_temp.statut(m), 'acceptee', 'R13-L3 (' || v_voie || ') : elle compte de nouveau');
+    perform pg_temp.egal(public.scan_du_oui_a_lire(v_scan), true, 'R13-L3 (' || v_voie || ') : le PDF reste à lire');
+    perform pg_sleep(0.05);
+    v_lu := pg_temp.lire(v_scan, s, 'FA-RJ-' || v_voie, case v_voie when 'PDF joint' then 1234.8 else 1357.2 end, case v_voie when 'PDF joint' then 1029 else 1131 end);
+    perform pg_temp.egal((select x.id from public.scan_affiche_facture(m) x), v_lu, 'R13-L3 (' || v_voie || ') : rejet annulé avant la lecture : le scan affiché est la lecture');
+    perform pg_temp.egal((select extraction_erreur from public.factures where id = m), null::text, 'R13-L3 (' || v_voie || ') : plus de « lecture non branchée »');
+    perform pg_temp.egal(pg_temp.lignes(m), '2', 'R13-L3 (' || v_voie || ') : les lignes se posent');
+  end loop;
 end $$;
 
 -- ------------------------------------------------------------------ R13-B3 : chaque refus, rien d'écrit
@@ -335,6 +364,66 @@ begin
   perform pg_temp.egal(pg_temp.joindre(m), 'ok', 'R13-B9 : le « Oui » annulé, la saisie reçoit le sien');
   perform pg_temp.egal((select a_reclamer from public.v_factures_a_reclamer where facture_id = m), false, 'R13-B9 : elle n''est plus à réclamer');
   perform pg_temp.egal(public.scan_du_oui_a_lire(pg_temp.scan_joint(m)), true, 'R13-B9 : son PDF est à lire');
+end $$;
+
+-- ------------------------------------------------------------------ R13-C1 : un PDF à PLUSIEURS factures dont la saisie est la 3e. La règle (le premier document va à la saisie) n'est pas changée :
+-- la saisie prend le n° du 1er, la 3e devient une fiche « à traiter » à part, qui peut compter elle aussi (question ouverte, écrite dans la PR).
+create or replace function pg_temp.lire_suivant(p_scan uuid, p_rang int, p_siren text, p_num text, p_ttc numeric, p_ht numeric) returns uuid language plpgsql as $$
+declare v_role text := current_user; v_qui text := current_setting('app.utilisateur', true); v_voie text := current_setting('app.par_ou', true); v_f uuid; v_n uuid;
+begin
+  perform set_config('app.utilisateur', 'robot:lecture', false); perform set_config('app.par_ou', 'robot:lecture', false);
+  set role robot_lecture;
+  insert into public.factures_scans (source_nom, source_ref, fichier_path, piece_jointe, fournisseur, numero, date_facture, montant_ht, montant_tva, montant_ttc, type_document, extraction)
+  select 'lecture:courrier', s.id || '/1/' || p_rang, s.fichier_path, s.piece_jointe, 'Fournisseur lu', p_num, date '2026-12-03', p_ht, p_ttc - p_ht, p_ttc, 'facture',
+         jsonb_build_object('numero', p_num, 'fournisseur', jsonb_build_object('siren', p_siren))
+    from public.factures_scans s where s.id = p_scan returning id into v_n;
+  execute format('set role %I', v_role);
+  perform set_config('app.utilisateur', coalesce(v_qui, ''), false); perform set_config('app.par_ou', coalesce(v_voie, ''), false);
+  select facture_id into v_f from public.factures_scans where id = v_n;
+  return v_f;
+end $$;
+grant execute on function pg_temp.lire_suivant(uuid, int, text, text, numeric, numeric) to public;
+do $$
+declare m uuid; n uuid; v_scan uuid; s text := pg_temp.siren('7190001'); q text := 'alice-marqa@exemple.test';
+begin
+  perform pg_temp.devant('espace-a');
+  m := pg_temp.qui_compte(903.6, 753, null, date '2026-12-03');
+  perform pg_temp.egal(pg_temp.joindre(m), 'ok', 'R13-C1 : joint');
+  v_scan := pg_temp.scan_joint(m);
+  perform pg_temp.lire(v_scan, s, 'REL-1', 111.6, 93);
+  perform pg_temp.lire_suivant(v_scan, 2, s, 'REL-2', 222, 185);
+  n := pg_temp.lire_suivant(v_scan, 3, s, 'REL-3', 903.6, 753);
+  perform pg_temp.egal((select numero || '/' || montant_ttc::numeric(10,1)::text from public.factures where id = m), 'REL-1/903.6', 'R13-C1 : la saisie garde son montant et prend le n° du PREMIER document');
+  perform pg_temp.egal((select count(*)::int from public.v_factures_saisie_ecarts where facture_id = m and champ = 'montant_ttc'), 1, 'R13-C1 : l''écart de TTC existe (vue, lue par l''assistant)');
+  perform pg_temp.egal(n is distinct from m and pg_temp.statut(n) = 'a_valider', true, 'R13-C1 : la 3e est une fiche à part, « à traiter »');
+  perform public.factures_compter(n, pg_temp.id('AG1'), q);
+  perform pg_temp.egal(pg_temp.statut(m) || '/' || pg_temp.statut(n), 'acceptee/acceptee', 'R13-C1 : CONSÉQUENCE : les deux peuvent compter, la même dépense deux fois');
+end $$;
+
+-- ------------------------------------------------------------------ R13-C2 : le PDF porte le SIREN et le n° d'une facture DÉJÀ comptée : la saisie les prend (le contrôle « Doublon » de l'écran s'en sert, e2e R13-E6)
+do $$
+declare m uuid; a uuid; s text := pg_temp.siren('7190001'); q text := 'alice-marqa@exemple.test';
+begin
+  perform pg_temp.devant('espace-a');
+  a := pg_temp.arrivee(s, 505.2, 421, 'FA-DEJA');
+  perform public.factures_compter(a, pg_temp.id('AG1'), q);
+  m := pg_temp.qui_compte(620.4, 517, null, date '2026-12-07');
+  perform pg_temp.egal(pg_temp.joindre(m), 'ok', 'R13-C2 : joint');
+  perform pg_temp.lire(pg_temp.scan_joint(m), s, 'FA-DEJA', 505.2, 421);
+  perform pg_temp.egal((select fournisseur_siren || '/' || numero from public.factures where id = m), s || '/FA-DEJA', 'R13-C2 : la saisie porte le même SIREN et le même n°');
+  perform pg_temp.egal(pg_temp.statut(m) || '/' || pg_temp.statut(a), 'acceptee/acceptee', 'R13-C2 : les deux comptent toujours (rien n''est défait)');
+end $$;
+
+-- ------------------------------------------------------------------ R13-C3 : le PDF d'un AUTRE fournisseur, mêmes montants et même date : aucun écart, la saisie garde son fournisseur et son SIREN
+do $$
+declare m uuid;
+begin
+  perform pg_temp.devant('espace-a');
+  m := pg_temp.qui_compte(741.6, 618, null, date '2026-12-03');
+  perform pg_temp.egal(pg_temp.joindre(m), 'ok', 'R13-C3 : joint');
+  perform pg_temp.lire(pg_temp.scan_joint(m), pg_temp.siren('7190003'), 'AUTRE-9', 741.6, 618);
+  perform pg_temp.egal((select fournisseur_siren from public.factures where id = m), pg_temp.siren('7190001'), 'R13-C3 : le SIREN de la saisie reste');
+  perform pg_temp.egal((select count(*)::int from public.v_factures_saisie_ecarts where facture_id = m), 0, 'R13-C3 : LIMITE : aucun écart à montrer');
 end $$;
 
 -- ------------------------------------------------------------------ R13-B7 : les droits

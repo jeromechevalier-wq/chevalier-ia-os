@@ -7,7 +7,7 @@ const IDENTITE = { raison_sociale: 'Entreprise Exemple', siren: '987654324', adr
 const PDF = Buffer.concat([Buffer.from('%PDF-1.4\n'), Buffer.alloc(300, 0x20), Buffer.from('\n%%EOF\n')]);
 const UUID_AUTRE = '00000000-0000-4000-8000-000000000002';
 
-async function ouvrir(page, { comptee = true, sansSaisie = false, lecteur = false } = {}) {
+async function ouvrir(page, { comptee = true, sansSaisie = false, lecteur = false, lu = null, autre = null } = {}) {
   await page.setViewportSize({ width: 1440, height: 900 });
   await ecrireDocument('base_parametres/connexion', FICHE());
   await ecrireDocument('reglages_maison/identite', IDENTITE);
@@ -17,6 +17,9 @@ async function ouvrir(page, { comptee = true, sansSaisie = false, lecteur = fals
     const a1 = faux.factures.find((y) => y.id === 'a1');
     Object.assign(a1, { fournisseur: 'Fournisseur A', fournisseur_siren: null, numero: null, numero_normalise: null, date_facture: '2026-11-18', montant_ht: 100, montant_tva: 20, montant_ttc: 120, extraction: null, extraction_erreur: null, fichier_path: null, etablissement_id: null, iban_normalise: null });
     if (o.comptee) a1.statut = 'acceptee';
+    // La saisie APRÈS la lecture de son PDF joint : ce que la vue « factures » rend (la saisie garde ses montants, prend le n° et l'analyse du PDF).
+    if (o.lu) Object.assign(a1, { fichier_path: 'courrier/essai/essai' }, o.lu);
+    if (o.autre) faux.factures.push({ ...a1, id: 'autre-r13', fichier_path: 'courrier/autre/autre', statut: 'acceptee', ...o.autre });
     window.__geste = { envois: [], refus: null, reseau: false, lent: null };
     const base = window.__accesBase.fetchImpl;
     const rep = (l, statut = 200) => new Response(JSON.stringify(l), { status: statut, headers: { 'Content-Type': 'application/json', 'Content-Range': Array.isArray(l) && l.length ? `0-${l.length - 1}/${l.length}` : '*/0' } });
@@ -44,7 +47,7 @@ async function ouvrir(page, { comptee = true, sansSaisie = false, lecteur = fals
       }
       return base(url, init);
     };
-  }, { comptee, sansSaisie, lecteur });
+  }, { comptee, sansSaisie, lecteur, lu, autre });
   await connecter(page, undefined, { route: 'achatsfactures/examiner/a1' });
   await expect(page.locator('[data-role="examiner"] [data-etat="chargement"]')).toHaveCount(0);
   await expect(page.locator('[data-role="panneau-verifications"]')).toBeVisible();
@@ -137,4 +140,31 @@ test('R13-E5 une facture arrivée sans fichier garde « Aucun PDF pour cette fac
   await expect(page.getByText('Aucun PDF pour cette facture.')).toBeVisible();
   await expect(cadre(page)).toHaveCount(0);
   await expect(etiquette(page)).toHaveCount(0);
+});
+
+// La saisie relue : `sirenPdf` = le SIREN imprimé sur le PDF joint. Compte, elle garde son SIREN ; « à traiter », la fiche prend celui du PDF.
+const relue = ({ sirenPdf, numero, comptee, iban = null }) => ({
+  fournisseur_siren: comptee ? '719000101' : sirenPdf, numero, numero_normalise: numero.replace(/\W/g, ''), iban_normalise: iban,
+  extraction: { numero, montant_ht: 100, montant_tva: 20, montant_ttc: 120, iban, fournisseur: { nom: 'Fournisseur lu', siren: sirenPdf }, destinataire: { nom: 'Entreprise Exemple', siren: '987654324' } },
+});
+
+for (const comptee of [true, false]) {
+  test(`R13-E6 le PDF porte le SIREN et le n° d'une facture déjà comptée, saisie ${comptee ? 'qui compte' : 'à traiter'} : l'alerte « Doublon » se voit`, async ({ page }) => {
+    await ouvrir(page, { comptee, lu: relue({ sirenPdf: '719000101', numero: 'FA-DEJA', comptee }), autre: { fournisseur_siren: '719000101', numero: 'FA-DEJA', numero_normalise: 'FADEJA', montant_ttc: 99, date_facture: '2026-11-01' } });
+    await expect(page.locator('[data-role="panneau-verifications"]')).toContainText(/N° FA-?DEJA déjà porté par une facture qui compte/);
+    await capturer(page, `7-doublon-${comptee ? 'compte' : 'a-traiter'}`);
+  });
+}
+
+// R13-C3, LIMITE écrite dans la PR : un PDF d'un AUTRE fournisseur, mêmes montants et même date. Aucun contrôle existant ne compare le fournisseur saisi à celui du PDF.
+test('R13-E7 le PDF d\'un autre fournisseur sur une saisie qui compte : le SIREN lu s\'affiche, aucun contrôle ne le signale (limite)', async ({ page }) => {
+  await ouvrir(page, { lu: relue({ sirenPdf: '719000309', numero: 'AUTRE-9', comptee: true }) });
+  const panneau = page.locator('[data-role="panneau-verifications"]');
+  await capturer(page, '8-autre-fournisseur');
+  await expect(panneau).toContainText('719000309');
+  // Le seul point ici vient du faux réseau (aucune ligne lue) : rien sur le fournisseur, le SIRET, le destinataire ni le doublon.
+  for (const point of ['SIRET du fournisseur', 'Doublon', 'Destinataire']) await expect(panneau).toContainText(point);
+  await expect(panneau.locator('[data-etat="anomalie"]')).toHaveCount(0);
+  await expect(panneau.locator('[data-etat="alerte"]')).toHaveCount(1);
+  await expect(panneau.locator('[data-etat="alerte"]')).toContainText('Lignes de la facture');
 });

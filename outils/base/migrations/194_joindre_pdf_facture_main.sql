@@ -117,6 +117,12 @@ begin
        and new.facture_id is not null and new.email_expediteur is null and new.email_message_id is null and new.courriel_id is null
        and exists (select 1 from public.factures_scans o
                     where o.id = left(new.source_ref, 36)::uuid and o.source_nom = 'courriel:courrier' and o.facture_id = new.facture_id) then
+      -- 194 : début (heure de la lecture d'une saisie)
+      -- La lecture du PDF rattaché à une saisie à la main (« Oui » ou PDF joint) prend l'heure du scan lu (comme 140 et 151) : une décision prise entre le rattachement et la lecture
+      -- (rejet puis annulation, comptage) ne laisse pas le scan vide affiché devant la lecture (scan_affiche_facture : le dernier reçu avant la décision).
+      new.copie_le := coalesce((select o.copie_le from public.factures_scans o join public.scans_rattaches_aux_saisies() c on c.scan_id = o.id and c.facture_id = o.facture_id
+                                  where o.id = left(new.source_ref, 36)::uuid), new.copie_le);
+      -- 194 : fin (heure de la lecture d'une saisie)
       return new;
     end if;
     -- 069 : le document suivant du même fichier.
