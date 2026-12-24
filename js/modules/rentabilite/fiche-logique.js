@@ -1,0 +1,145 @@
+// Fiche « Rentabilité » d'un chantier : LOGIQUE PURE (aucun écran, aucun réseau). Met en forme ce que la base rend ; ne recalcule ni la marge, ni son pourcentage, ni le total des achats, ni le
+// nombre de factures. Une seule somme est faite ici : « dont sous-traitance » (sousTraitance), que la base ne rend que par facture.
+import { dateFr } from '../achatscommun/dates.js';
+
+/** Les huit catégories, copie de CATEGORIES_AFFECTATION (js/modules/achatsfactures/affectation-mots.js) : un module n'en importe pas un autre. Verrou : test RC2-L5. */
+export const CATEGORIES = Object.freeze([
+  Object.freeze({ code: 'materiaux', mot: 'Matériaux' }),
+  Object.freeze({ code: 'fournitures', mot: 'Fournitures' }),
+  Object.freeze({ code: 'outils', mot: 'Outils' }),
+  Object.freeze({ code: 'equipements', mot: 'Équipements' }),
+  Object.freeze({ code: 'engins', mot: 'Engins' }),
+  Object.freeze({ code: 'locations', mot: 'Locations' }),
+  Object.freeze({ code: 'sous_traitants', mot: 'Sous-traitants' }),
+  Object.freeze({ code: 'autres', mot: 'Autres' }),
+]);
+
+export const MOTS_ORIGINE = Object.freeze({ saisie: 'saisi ici', reprise: 'repris du budget', logiciel_chantier: 'logiciel de chantier' });
+
+/** Sans aucun coût, la base rend « 100 % » : on montre « – ⓘ » à la place. Mettre `false` pour montrer la marge telle que la base la rend. */
+export const MARGE_CACHEE_SANS_COUT = true;
+
+export const BULLES = Object.freeze({
+  venduAbsent: 'Vendu non renseigné : saisis-le dans la fiche du chantier.',
+  aucunCout: 'Aucun coût arrivé pour l\'instant : la marge ne se calcule pas encore.',
+  pasDisponible: 'Pas disponible pour l\'instant : ce chiffre n\'a pas pu être lu.',
+  sansCategorie: 'Une ligne de cette facture n\'a pas de catégorie : choisis-la dans la fiche de la facture.',
+  neComptePas: 'Les contrôles de cette facture ne sont pas finis : elle ne compte pas.',
+  sansDate: 'Date non lue sur la facture : ouvre-la pour la vérifier.',
+  sansNumero: 'Numéro non lu sur la facture : ouvre-la pour le vérifier.',
+  sansFournisseur: 'Fournisseur non lu sur la facture : ouvre-la pour le vérifier.',
+});
+
+export const TEXTES = Object.freeze({
+  chargement: 'Chargement du chantier…',
+  chargementBloc: 'Chargement…',
+  erreur: 'Les chiffres n\'ont pas pu être lus.',
+  introuvable: 'Ce chantier est introuvable : il a peut-être été retiré.',
+  pasInstalle: 'La rentabilité n\'est pas encore installée dans cet espace.',
+  relie: 'Les chantiers viennent du logiciel de chantier. Cette fiche arrive bientôt pour ce mode.', // provisoire : aucun espace n'est encore dans ce mode
+  blocEnPanne: 'Pas disponible pour l\'instant',
+  reessayer: 'Réessayer',
+  archive: 'Chantier archivé : lecture seule.',
+  factures: 'Factures de ce chantier',
+  aucuneFacture: 'Aucune facture sur ce chantier pour l\'instant.',
+  neComptePas: 'Ne compte pas encore : contrôles à finir',
+  mainOeuvre: 'Main-d\'œuvre',
+  aucuneHeure: 'Aucune heure saisie pour ce chantier.',
+  vendu: 'Vendu',
+  aucunVendu: 'Aucun vendu saisi pour l\'instant.',
+  modifierVendu: 'Modifier le vendu',
+  saisirVendu: 'Saisir le vendu',
+  champVendu: 'Vendu HT (€)',
+  aideVendu: 'L\'ancien montant reste dans l\'historique.',
+  montantInvalide: 'Écris un montant, par exemple 12 500,00.',
+  erreurGeste: 'Une erreur est survenue, réessaie dans un instant.',
+  venduEnregistre: 'Vendu enregistré',
+  venduInchange: 'Aucune modification',
+});
+
+/** Un nombre rendu par la base (nombre, ou texte « 100.00 ») ; null si la valeur manque. */
+export function nombre(v) {
+  if (v === null || v === undefined || v === '') return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+}
+
+/** Deux décimales, espace insécable avant « € ». */
+export const euros = (n) => n.toLocaleString('fr-FR', { style: 'currency', currency: 'EUR' });
+export const pourcent = (n) => `${n.toLocaleString('fr-FR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}\u00a0%`;
+export const heures = (n) => `${n.toLocaleString('fr-FR', { maximumFractionDigits: 2 })}\u00a0h`;
+export const nbFactures = (n) => `${n} facture${n > 1 ? 's' : ''}`;
+
+const texte = (v) => (typeof v === 'string' ? v.trim() : '');
+
+/** « CH-0012 · Client 1 » ; l'un ou l'autre absent n'est pas écrit. */
+export const sousTitre = (c) => [texte(c.code), texte(c.client)].filter(Boolean).join(' · ');
+export const nomChantier = (c) => texte(c.chantier) || 'Chantier';
+
+/** La somme de la sous-traitance des factures QUI COMPTENT (au centime). `factures` null (lecture en panne ou en cours) : null. */
+export function sousTraitance(factures) {
+  if (!Array.isArray(factures)) return null;
+  return factures.filter((f) => f.compte === true).reduce((s, f) => s + Math.round((nombre(f.sous_traitance_ht) ?? 0) * 100), 0) / 100;
+}
+
+/** Les quatre cartes, dans l'ordre : { id, mot, valeur, manque, detail, alerte }. `manque` = la bulle du « – ⓘ » (alors ni valeur ni détail). */
+export function cartes({ chiffres, vendu, factures }) {
+  const carte = (id, mot, montant, detail = '') => (montant === null
+    ? { id, mot, valeur: null, manque: BULLES.pasDisponible, detail: '', alerte: false }
+    : { id, mot, valeur: euros(montant), manque: null, detail, alerte: false });
+  const manquante = (id, mot, manque) => ({ id, mot, valeur: null, manque, detail: '', alerte: false });
+
+  const sansVendu = chiffres.marge_etat === 'vendu_absent';
+  const depuis = vendu?.vendu_depuis_le ? `depuis le ${dateFr(vendu.vendu_depuis_le)}` : '';
+  const st = sousTraitance(factures);
+  const marge = nombre(chiffres.marge_ht);
+  const pct = nombre(chiffres.marge_pct);
+  let carteMarge;
+  if (sansVendu) carteMarge = manquante('marge', 'Marge', BULLES.venduAbsent);
+  else if (chiffres.marge_etat === 'aucun_cout' && MARGE_CACHEE_SANS_COUT) carteMarge = manquante('marge', 'Marge', BULLES.aucunCout);
+  else carteMarge = { ...carte('marge', 'Marge', marge, pct === null ? '' : `${pourcent(pct)} du vendu`), alerte: marge !== null && marge < 0 };
+  return [
+    sansVendu ? manquante('vendu', 'Vendu HT', BULLES.venduAbsent)
+      : carte('vendu', 'Vendu HT', nombre(chiffres.vendu_ht), [MOTS_ORIGINE[vendu?.vendu_origine], depuis].filter(Boolean).join(' · ')),
+    carte('achats', 'Achats', nombre(chiffres.achats_ht), [nbFactures(nombre(chiffres.nb_factures_comptees) ?? 0), st ? `dont sous-traitance ${euros(st)}` : ''].filter(Boolean).join(' · ')),
+    carte('main-oeuvre', 'Main-d\'œuvre', nombre(chiffres.main_oeuvre_ht), heures(nombre(chiffres.heures) ?? 0)),
+    carteMarge,
+  ];
+}
+
+/** Les mots des catégories d'une facture, séparés par « , » ; '' si elle n'en a aucune. */
+export const motsCategories = (codes) => (Array.isArray(codes) ? codes : []).map((code) => CATEGORIES.find((c) => c.code === code)?.mot).filter(Boolean).join(', ');
+
+/** Les factures prêtes à afficher : la date de référence la plus ancienne d'abord (sans date : à la fin), puis le numéro. */
+export function lignesFactures(factures) {
+  const cle = (f) => texte(f.date_ref) || '9999-99-99';
+  return [...factures]
+    .sort((a, b) => (cle(a) < cle(b) ? -1 : cle(a) > cle(b) ? 1 : texte(a.numero).localeCompare(texte(b.numero), 'fr', { numeric: true })))
+    .map((f) => {
+      const date = f.date_facture || f.date_ref;
+      const montant = nombre(f.montant_ht);
+      return { id: String(f.facture_id), date: date ? dateFr(date) : '', fournisseur: texte(f.fournisseur_affiche), numero: texte(f.numero), categories: motsCategories(f.categories), montant: montant === null ? '' : euros(montant), compte: f.compte === true };
+    });
+}
+
+/** La dernière rangée du tableau : les chiffres de la base (les mêmes que la carte Achats), jamais une somme des rangées. */
+export const totalQuiCompte = (chiffres) => ({ libelle: `Total qui compte · ${nbFactures(nombre(chiffres.nb_factures_comptees) ?? 0)}`, montant: nombre(chiffres.achats_ht) });
+
+export const lignesHistorique = (lignes) => lignes.map((l) => ({ ordre: String(l.ordre), date: dateFr(l.depuis_le), montant: euros(nombre(l.montant_ht) ?? 0), origine: MOTS_ORIGINE[l.origine] ?? '', enCours: l.en_cours === true }));
+
+/** Le montant tapé : « 12 500,50 » et « 12500.5 » acceptés, 0 aussi (le vendu redevient « non renseigné »). Vide, texte, négatif, plus de deux décimales ou trop grand : null. */
+export function lireMontant(saisie) {
+  const t = String(saisie ?? '').replace(/\s/g, '').replace(',', '.');
+  if (!/^\d+(\.\d{1,2})?$/.test(t)) return null;
+  const n = Number(t);
+  return n < 1e10 ? n : null;
+}
+
+/** Le montant en cours, écrit dans le champ de la fenêtre (vide s'il n'est pas renseigné). */
+export function montantPourChamp(v) {
+  const n = nombre(v);
+  return n === null ? '' : n.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+/** L'adresse porte un identifiant de chantier possible (sinon la base refuserait la lecture : le chantier est « introuvable »). */
+export const identifiantPossible = (id) => /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(String(id ?? ''));

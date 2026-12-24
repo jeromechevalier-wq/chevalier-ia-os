@@ -357,11 +357,11 @@ describe('3 ce que chaque voie peut faire', () => {
     assert.ok(!LECTURES_NAVIGATEUR.includes('resultats_decisions') && !LECTURES_ASSISTANT.includes('resultats_decisions'), '048 : la table des résultats, jamais lue en direct');
     assert.ok(LECTURES_NAVIGATEUR.includes('v_negociations_etats') && !LECTURES_ASSISTANT.includes('v_negociations_etats'), '106 : la vue légère des négociations, lue par l’écran, jamais par l’assistant');
   });
-  test('3.1c chaque table de la liste blanche est bien lue par un écran (nom écrit entre guillemets dans js/modules/achats… ou tableauachats)', async () => {
+  test('3.1c chaque table de la liste blanche est bien lue par un écran (nom écrit entre guillemets dans js/modules/achats…, tableauachats, courrier ou rentabilite)', async () => {
     const { readdirSync } = await import('node:fs');
     const racine = new URL('../js/modules/', import.meta.url);
     let texte = '';
-    for (const d of readdirSync(racine).filter((n) => n.startsWith('achats') || n === 'tableauachats' || n === 'courrier')) {
+    for (const d of readdirSync(racine).filter((n) => n.startsWith('achats') || n === 'tableauachats' || n === 'courrier' || n === 'rentabilite')) {
       for (const f of readdirSync(new URL(`${d}/`, racine)).filter((n) => n.endsWith('.js'))) texte += readFileSync(new URL(`${d}/${f}`, racine), 'utf8');
     }
     // 053 (note de suivi) : v_discussions_suivi est lue par l'écran (a-negocier-donnees.js, PR B) : plus aucune exception, comme les autres vues.
@@ -405,8 +405,8 @@ describe('3 ce que chaque voie peut faire', () => {
     }
     assert.ok(!LECTURES_ASSISTANT.includes('v_hausses_surcout_lignes'), '049 ne change pas la décision Q4 de C12');
   });
-  test('3.2, C2.6 et C3-1.8 navigateur : seulement les fonctions de la liste (les 3 d\'origine, les 3 des préférences, 059, liste_unites, C2, et unite_reference_impact, C3-1, le seul ajout) ; toute autre → 403', async () => {
-    assert.deepEqual([...RPC_NAVIGATEUR].sort(), ['basculer_favori_os', 'demander_ticket_n8n', 'enregistrer_preference_personne', 'liste_unites', 'lister_favoris_os', 'lister_preferences_personnes', 'retirer_preference_personne', 'unite_reference_impact']);
+  test('3.2, C2.6 et C3-1.8 navigateur : seulement les fonctions de la liste (les 3 d\'origine, les 3 des préférences, 059, liste_unites, C2, unite_reference_impact, C3-1, et rentabilite_factures_chantier, 187, le seul ajout) ; toute autre → 403', async () => {
+    assert.deepEqual([...RPC_NAVIGATEUR].sort(), ['basculer_favori_os', 'demander_ticket_n8n', 'enregistrer_preference_personne', 'liste_unites', 'lister_favoris_os', 'lister_preferences_personnes', 'rentabilite_factures_chantier' /* 187 */, 'retirer_preference_personne', 'unite_reference_impact']);
     const p = porte();
     const r = await appeler(p, 'POST', '/rest/v1/rpc/rouvrir_facture', { entetes: NAV, corps: { p_id: 'u1' } });
     assert.equal(r.statut, 403);

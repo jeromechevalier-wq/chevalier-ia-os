@@ -103,6 +103,7 @@ export const ACTIONS_PAR_LA_PORTE = Object.freeze({
   affecter_compte: 'affecter_compte', // 181
   regler_mode_compte: 'regler_mode_compte', // 181
   supprimer_lien_compte: 'supprimer_lien_compte', // 181
+  regler_mode_categorie: 'regler_mode_categorie', supprimer_lien_categorie: 'supprimer_lien_categorie', // 190 : la mémoire des catégories (l'étoile d'un article, « Supprimer » dans les Réglages)
   // 113 (spec 10, écran PR 10c) : rejeter une facture (4 motifs) et annuler le rejet (porte seulement, voir ACTIONS_PORTE_SEULEMENT ; une base Supabase garde l'ancien refus, donnees-examiner.js).
   rejeter: 'rejeter_facture', annuler_rejet: 'annuler_rejet_facture',
   // 142 (Acquitter 1) : acquitter un point des contrôles d'une facture, et la fenêtre « Annuler » (porte seulement, voir ACTIONS_PORTE_SEULEMENT ; l'écran arrive avec « Acquitter 2 »).
@@ -120,6 +121,8 @@ export const ACTIONS_PAR_LA_PORTE = Object.freeze({
   suggerer_negociation: 'suggerer_negociation', ouvrir_negociation: 'ouvrir_negociation', regler_reference_negociation: 'regler_reference_negociation',
   // A10 (moteur de règles « étoile IA » à l'écran) : lire et changer le réglage de l'IA d'un fournisseur, sa fiabilité, et l'export des trois tables du moteur (porte seulement).
   regles_lire: 'regles_lire', regles_regler: 'regles_regler', regles_cases_fiabilite: 'regles_cases_fiabilite', regles_exporter: 'regles_exporter',
+  // 187 (rentabilité d'un chantier) : changer le vendu, régler le mode (porte seulement ; sans bouton avant l'écran).
+  changer_vendu_chantier: 'changer_vendu_chantier', regler_mode_rentabilite: 'regler_mode_rentabilite',
 });
 /** Champs renommés pour la porte (le corps du webhook de Supabase, lui, ne change pas). */
 const CHAMPS_POUR_LA_PORTE = Object.freeze({
@@ -133,10 +136,11 @@ export const ACTIONS_PORTE_SEULEMENT = Object.freeze(['modifier_fournisseur', 'm
   'corriger_champ', 'corriger_ligne', 'ajouter_ligne', 'revenir_valeur_lue', 'lignes_semblables',
   'ajouter_contact_fournisseur', 'modifier_contact_fournisseur', 'retirer_contact_fournisseur', 'remettre_contact_fournisseur',
   'noter_appel_fournisseur', 'noter_contacts_groupes', 'annuler_contacts_groupes', 'reconnaitre_iban', 'retirer_iban_reconnu',
-  'ajouter_note_article_reference', 'changer_unite_reference', 'affecter_facture', 'retirer_nom_chantier_lu', 'regler_mode_choix_ia', 'affecter_compte', 'regler_mode_compte', 'supprimer_lien_compte', 'rejeter', 'annuler_rejet',
+  'ajouter_note_article_reference', 'changer_unite_reference', 'affecter_facture', 'retirer_nom_chantier_lu', 'regler_mode_choix_ia', 'affecter_compte', 'regler_mode_compte', 'supprimer_lien_compte', 'regler_mode_categorie', 'supprimer_lien_categorie', 'rejeter', 'annuler_rejet',
   'acquitter_point', 'annuler_acquittement', 'choisir_agence', 'compter_essai', 'changer_agence', 'poser_agence', 'retirer_agence',
   'suggerer_negociation', 'ouvrir_negociation', 'regler_reference_negociation', 'regles_lire', 'regles_regler', 'regles_cases_fiabilite', 'regles_exporter',
-  'valider_lien_bl', 'refuser_lien_bl', 'reprendre_lien_bl', 'defaire_lien_bl', 'corriger_numero_bl']);
+  'valider_lien_bl', 'refuser_lien_bl', 'reprendre_lien_bl', 'defaire_lien_bl', 'corriger_numero_bl',
+  'changer_vendu_chantier', 'regler_mode_rentabilite']);
 /**
  * PR A57 : action de la porte qui a, pour une base Supabase (la maison de Jérôme), une action d'avant qui fait le même geste. Son n8n ne connaît pas
  * annuler_refus_suggestion, mais sa base garde encore le refus : « reprendre_suggestion » remet la même suggestion (même référence, même coefficient).

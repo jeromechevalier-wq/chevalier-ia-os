@@ -15,6 +15,7 @@ import { reglagesExportFactures, fichierFactures } from './export.js';
 import { reglagesAliasClient } from '../achatscommun/alias-client-carte.js';
 import { reglagesNomsChantiersLus } from './noms-chantiers-lus-carte.js';
 import { reglagesComptes } from './comptes-reglages.js';
+import { reglagesCategories } from './categories-reglages.js';
 import { noterCompte } from '../achatscommun/compte-lecteur.js';
 import { zoneSauvegardesAchats } from '../achatscommun/sauvegarde.js';
 import { jourDeParis } from '../achatscommun/sauvegarde-logique.js';
@@ -57,6 +58,7 @@ export function reglages(page, ctx) {
   // A10 (S14) : les trois tables du moteur de règles « étoile IA » (réglages, propositions, validations) dans la Sauvegarde complète.
   for (const i of inscriptionsRegles({ module: 'achatsfactures', jour: () => jourDeParis() })) zoneSauvegardesAchats(page, i, ctx);
   reglagesComptes(page, ctx); // 181 : le carnet des comptes et le tableau à télécharger
+  reglagesCategories(page, ctx); // 190 : les catégories retenues
   // AF5a (136), puis 177 : la table des textes lus, au-dessus de « Noms du client sur les factures ».
   reglagesNomsChantiersLus(page, ctx);
   reglagesAliasClient(page, ctx);

@@ -13,6 +13,13 @@
 -- Depuis 108 (AF3a, 16/12/2026) : si 108 est installée (fonction repère repartition_rangee()), son retour arrière (scripts/108-revenir.sql) est joué D'ABORD, dans la
 -- même transaction : la vue de contrôle de 108 dépend des vues que ce fichier retire, et les déclencheurs de 108 liraient des vues absentes. 108-revenir n'efface
 -- aucune ligne (la table affectations_reparties reste). Pour tout remettre : 103 puis 108.
+-- Depuis 187 (24/12/2026) : si 187 est installée (fonction repère rentabilite_socle()), son retour arrière (scripts/187-revenir.sql) est joué D'ABORD, dans la même transaction :
+-- v_rentabilite_chantiers dépend de v_td_factures_chantiers, que ce fichier retire. Aucune ligne effacée. Pour tout remettre : 103, 108 puis 187.
+select (to_regprocedure('public.rentabilite_socle()') is not null) as revenir_187_d_abord \gset
+\if :revenir_187_d_abord
+do $$ begin raise notice '187 est installée : jouer scripts/187-revenir.sql d''abord (fait ici, dans la même transaction).'; end $$;
+\ir 187-revenir.sql
+\endif
 select (to_regprocedure('public.repartition_rangee()') is not null) as revenir_108_d_abord \gset
 \if :revenir_108_d_abord
 do $$ begin raise notice '108 est installée : jouer scripts/108-revenir.sql d''abord (fait ici, dans la même transaction).'; end $$;
