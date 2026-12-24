@@ -1,14 +1,14 @@
 // Étape « 2 · Bons de livraison » de la fiche facture, lot 1 (23/12/2026). Un test par critère. Aucun réseau réel : le faux réseau de l'étape « Chantiers », plus les vues et les portes
 // du rapprochement (petite règle du jeu d'essai seulement). Données inventées (dépôt public). Captures : seulement si CAPTURES_BL donne un dossier (jamais dans le dépôt).
 import { test, expect, ecrireDocument, connecter, attendreCalme } from './outils.js';
-import { factures, FICHE, poserFauxReseau, ronds, ouvrirFiche } from './_faux-affectation.js';
+import { factures, FICHE, poserFauxReseau, ronds, ouvrirFiche, B, CHANTIERS } from './_faux-affectation.js';
 
 const ID = (n) => `0000000${n}-0000-4000-8000-0000000000b1`;
 /** Le jeu d'essai de « af1 » : 8812 validé, 8813 et 8817 retrouvés, 8820 fournisseur différent, 8824 pas reçu ; un BL sans facture au numéro mal lu (8842). */
 const jeu = () => ({
   bls: [[1, '8812'], [2, '8813'], [3, '8817'], [4, '8820', 'Fournisseur B'], [5, '8842']].map(([n, numero, fournisseur = 'Fournisseur A']) => ({ bl_recu_id: ID(n), numero, fournisseur, date_bon: '2026-12-01', recu_le: '2026-12-03T08:00:00Z',
     nom_fichier: n === 3 ? 'photo.jpg' : 'bl.pdf', type_mime: n === 3 ? 'image/jpeg' : 'application/pdf', fichier_path: `espace-essai/bl-${n}.pdf`, ordre_vu: 1, raison_texte: null })),
-  bons: ['8812', '8813', '8817', '8820', '8824'], gestes: { [`8812|${ID(1)}`]: { geste: 'valide', ordre: 10 } }, ordre: 20, refuser: [], alertes: [], panne: false,
+  bons: ['8812', '8813', '8817', '8820', '8824'], gestes: { [`8812|${ID(1)}`]: { geste: 'valide', ordre: 10 } }, ordre: 20, refuser: [], alertes: [], panne: false, types: {}, points: [], ecritures: null /* T57 : null = base sans la migration 180 */,
 });
 async function ouvrir(page, modifier = (x) => x, options = undefined, facture = 'af1') {
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -50,6 +50,19 @@ async function ouvrir(page, modifier = (x) => x, options = undefined, facture = 
           : [{ facture_id: eq(u, 'facture_id'), cites: 0, recus: 0, raison: 'aucun_bl_cite', raison_texte: 'Cette facture ne cite aucun bon de livraison.' }]);
       }
       if (nom === 'v_bl_rapprochement') { const r = rangees(); return rep(eq(u, 'sens') ? r.seuls : eq(u, 'facture_id') === 'af1' ? r.cites : []); }
+      if (nom === 'v_bl_ecritures_main') {
+        const ids = (u.searchParams.get('bl_recu_id') ?? '').replace(/^in\.\(|^eq\.|\)$/g, '').replace(/"/g, '').split(',');
+        return bl.ecritures ? rep(bl.ecritures.filter((e) => ids.includes(e.bl_recu_id))) : rep({ code: 'PGRST205', message: 'vue absente' }, 404);
+      }
+      // Lot 2 (179) : le type des scans, les bons déjà sur une autre facture (les bons validés de `alertes`), et les points acquittés.
+      if (nom === 'v_bl_types') { const ids = u.searchParams.get('bl_recu_id') ?? ''; return rep(bl.bls.filter((b) => ids.includes(b.bl_recu_id)).map((b) => ({ bl_recu_id: b.bl_recu_id, type_bon: bl.types[b.numero] ?? null }))); }
+      if (nom === 'v_bons_deja_factures') return rep(eq(u, 'facture_id') === 'af1' ? rangees().cites.filter((r) => r.sens === 'lie' && r.alerte).map((r) => ({ facture_id: 'af1', bon_numero: r.bon_numero, bl_recu_id: r.bl_recu_id, autre_facture_id: 'af2', autre_facture_numero: 'F-090' })) : []);
+      if (nom === 'v_factures_points_acquittes') return rep(bl.points.filter((x) => x.facture_id === eq(u, 'facture_id')));
+      if (nom === 'acquitter_point_facture' || nom === 'annuler_acquittement_point') {
+        (window.__points ??= []).push([nom, corps]);
+        bl.points = nom === 'acquitter_point_facture' ? [{ id: 'p1', ...corps, cree_le: '2026-12-23T09:00:00Z', cree_par: 'a@exemple.test', par_ou: 'ecran' }] : [];
+        return rep({ ok: true, deja: false });
+      }
       if (nom === 'v_bl_recus') return rep(bl.bls.filter((b) => b.bl_recu_id === eq(u, 'bl_recu_id')));
       if (/_lien_bl$|^corriger_numero_bl$/.test(nom)) {
         window.__appels.push({ chemin: u.pathname, corps });
@@ -233,6 +246,109 @@ test('BL-11 base sans les vues du rapprochement : le bouton n’est pas cliquabl
   await expect(rondBons(page)).toHaveAttribute('data-etat', 'absente');
   await expect(ronds(page).locator('[data-role="reste-bons"]')).toHaveCount(0);
   await expect(ronds(page).locator('button[data-rond="bons"]')).toHaveCount(0);
+});
+
+const deuxFois = (page) => page.locator('[data-role="examiner"] li[data-controle="bons_deja_factures"]');
+
+test('BL2-1 « facturé deux fois ? » : orange dans les Contrôles ; sans explication, rien n’est écrit ; avec, le point est vert et le bon revient dans « Validés »', async ({ page }) => {
+  await ouvrir(page, (x) => ({ ...x, alertes: ['8812'] }));
+  await ouvrirEtapeBons(page);
+  await expect(groupe(page, 'regarder').locator('tr[data-bon="8812"] [data-role="a-expliquer"]')).toContainText('Contrôles');
+  await photo(page, 'L2-1-a-regarder');
+  await ronds(page).locator('[data-rond="controles"]').click();
+  await expect(deuxFois(page)).toHaveAttribute('data-etat', 'alerte');
+  await expect(deuxFois(page)).toContainText('1 bon déjà sur une autre facture, facturé deux fois ? BL 8812, aussi sur la facture F-090');
+  await deuxFois(page).locator('[data-action="acquitter"]').click();
+  const champ = deuxFois(page).locator('[data-champ="raison-acquittement"]');
+  await expect(champ).toBeFocused();
+  await deuxFois(page).locator('[data-action="enregistrer-raison"]').click();
+  await expect(deuxFois(page)).toContainText('l’explication est obligatoire');
+  expect(await page.evaluate(() => window.__points ?? [])).toEqual([]);
+  await photo(page, 'L2-2-explication');
+  await champ.fill('Livraison partagée, avoir reçu');
+  await deuxFois(page).locator('[data-action="enregistrer-raison"]').click();
+  await expect(deuxFois(page)).toHaveAttribute('data-etat', 'ok');
+  await expect(deuxFois(page)).toContainText('Livraison partagée, avoir reçu');
+  expect(await page.evaluate(() => window.__points.map(([n, c]) => [n, c.controle, c.raison]))).toEqual([['acquitter_point_facture', 'bons_deja_factures', 'Livraison partagée, avoir reçu']]);
+  await photo(page, 'L2-3-explique');
+  await rondBons(page).click();
+  await groupe(page, 'valides').locator('[data-action="replier-valides"]').click();
+  await expect(groupe(page, 'valides').locator('tr[data-bon="8812"]')).toBeVisible();
+});
+
+test('BL2-2 le contrôle suit les gestes de l’étape : il apparaît quand le bon est validé, disparaît quand il est défait ; « Annuler » ferme le champ sans rien écrire', async ({ page }) => {
+  await ouvrir(page, (x) => ({ ...x, alertes: ['8813'] }));
+  await expect(page.locator('[data-role="examiner"] li[data-controle]').first()).toBeVisible(); // les Contrôles sont ouverts à l'arrivée
+  await expect(deuxFois(page)).toHaveCount(0);
+  await rondBons(page).click();
+  await bon(page, '8813').locator('[data-action="valider-bl"]').click();
+  await expect(rondBons(page)).toContainText('40 %');
+  await ronds(page).locator('[data-rond="controles"]').click();
+  await expect(deuxFois(page)).toHaveAttribute('data-etat', 'alerte');
+  await deuxFois(page).locator('[data-action="acquitter"]').click();
+  await deuxFois(page).locator('[data-action="annuler-raison"]').click();
+  await expect(deuxFois(page).locator('[data-champ="raison-acquittement"]')).toHaveCount(0);
+  await rondBons(page).click();
+  await bon(page, '8813').locator('[data-action="defaire-bl"]').click();
+  await expect(rondBons(page)).toContainText('20 %');
+  await ronds(page).locator('[data-rond="controles"]').click();
+  await expect(deuxFois(page)).toHaveCount(0);
+  expect(await page.evaluate(() => window.__points ?? [])).toEqual([]);
+});
+
+test('BL2-3 un scan « bon de retour » pour une livraison citée est à regarder ; le type lu se voit sur le BL ; un scan « livraison » reste dans la validation de groupe', async ({ page }) => {
+  await ouvrir(page, (x) => ({ ...x, types: { 8813: 'retour', 8817: 'livraison', 8842: 'retour' } }));
+  await ouvrirEtapeBons(page);
+  await expect(groupe(page, 'regarder').locator('tr[data-bon="8813"]')).toContainText('La facture cite une livraison, mais le scan est un bon de retour.');
+  await expect(groupe(page, 'valider').locator('tr[data-bon="8817"]')).toBeVisible();
+  await bon(page, '8813').locator('[data-action="voir-bl"]').click();
+  await expect(bloc(page).locator('[data-role="lu-sur-le-bl"]')).toContainText('Bon de retour');
+  await photo(page, 'L2-4-type-retour');
+  await bon(page, '8824').locator('[data-action="chercher-bl"]').click();
+  await expect(bon(page, '8824').locator('[data-role="bl-sans-facture"]')).toContainText('Bon de retour');
+});
+
+/** T57 : sur le BL 8812 (lié), un chantier pour tout le bon, un autre devant la ligne 2, un nom inconnu devant une ligne introuvable ; sur le BL 8813 (seulement proposé), un chantier. */
+const C3 = CHANTIERS[2].id;
+const ecritures = (x) => { const e = (n, rang, texte, chantier_propose_id = null, raison = null, ligne_reference = null, ligne_designation = null) => ({ bl_recu_id: ID(n), rang, texte, ligne_reference, ligne_designation, chantier_propose_id, raison });
+  x.ecritures = [e(1, 1, 'Chantier essai B', B), e(1, 2, 'Chantier essai C', C3, null, 'R-2'), e(1, 3, 'Nom inconnu', null, 'inconnu', 'R-99', 'Sac'), e(2, 1, 'Chantier essai B', B)]; return x; };
+
+test('BL-T57a étape « Bons de livraison » : ce qui est écrit au stylo est montré sous le bon et dans « lu sur le BL » ; base sans 180 : rien', async ({ page }) => {
+  await ouvrir(page, ecritures);
+  await ouvrirEtapeBons(page);
+  await expect(bon(page, '8813').locator('[data-role="ecrit-a-la-main"]')).toHaveText('Écrit à la main : « Chantier essai B »');
+  await groupe(page, 'valides').locator('[data-action="replier-valides"]').click();
+  await expect(bon(page, '8812').locator('[data-role="ecrit-a-la-main"]')).toHaveCount(3);
+  await expect(bon(page, '8812')).toContainText('« Chantier essai C » · devant R-2');
+  await photo(page, 't57-bons');
+  await bon(page, '8812').locator('[data-action="voir-bl"]').click();
+  await expect(bloc(page).locator('[data-role="lu-sur-le-bl"] [data-role="ecrit-a-la-main"]')).toHaveCount(3);
+  await photo(page, 't57-lu-sur-le-bl');
+});
+
+test('BL-T57b étape « Chantiers » : l’indice du BL lié sous le bon et sous la ligne ; jamais compté ni posé tout seul ; « Choisir » un par un ; un choix fait n’a plus de bouton', async ({ page }) => {
+  await ouvrir(page, ecritures);
+  await ronds(page).locator('[data-rond="chantiers"]').click();
+  const etape = page.locator('[data-bloc="etape-chantiers"]');
+  const rangBon = etape.locator('tr[data-role="bon"][data-bon="8812"]');
+  const ligne2 = etape.locator('tr.etape-ligne[data-ligne="2"]');
+  await expect(rangBon.locator('[data-role="ecrit-a-la-main"]')).toHaveCount(2);
+  await expect(rangBon.locator('[data-role="ecrit-a-la-main"]').first()).toContainText('Écrit à la main sur le BL : « Chantier essai B » · Proposé : ');
+  await expect(rangBon.locator('[data-role="ecrit-a-la-main"]').nth(1)).toHaveText('Écrit à la main sur le BL : « Nom inconnu » · devant R-99 · Sac (aucun chantier de ce nom)');
+  await expect(ligne2.locator('[data-role="ecrit-a-la-main"]')).toHaveCount(1);
+  await expect(etape.locator('tr[data-role="bon"][data-bon="8813"] [data-role="ecrit-a-la-main"]')).toHaveCount(0); // BL pas encore validé
+  await rangBon.scrollIntoViewIfNeeded();
+  await photo(page, 't57-chantiers');
+  const poses = () => page.evaluate(() => window.__appels.filter((a) => /affecter_facture$/.test(a.chemin)).map((a) => [a.corps.niveau, a.corps.bon_numero ?? null, a.corps.ligne_id ?? null, a.corps.reponse, a.corps.chantier_id]));
+  expect(await poses()).toEqual([]);
+  await ligne2.locator('[data-action="choisir-stylo"]').click();
+  await expect(ligne2.locator('[data-action="choisir-stylo"]')).toHaveCount(0);
+  expect((await poses()).map((p) => [p[0], p[3], p[4]])).toEqual([['ligne', 'chantier', C3]]);
+  await rangBon.locator('[data-action="choisir-stylo"]').click();
+  await expect(rangBon.locator('[data-action="choisir-stylo"]')).toHaveCount(0);
+  expect((await poses()).at(-1).slice(0, 2)).toEqual(['bon', '8812']);
+  await expect(rangBon.locator('[data-role="ecrit-a-la-main"]').first()).toHaveText('Écrit à la main sur le BL : « Chantier essai B »');
+  await photo(page, 't57-chantiers-apres');
 });
 
 test('BL-15 un compte lecteur voit les quatre groupes et « Voir le BL », mais aucun bouton qui écrit', async ({ page }) => {

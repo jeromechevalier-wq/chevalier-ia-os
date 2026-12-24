@@ -10,7 +10,7 @@ import { avecSirenAffiche, reconnusValables, ibanReconnuDeLigne } from './contro
 import { favorisDeReponse } from '../achatscommun/favoris.js'; // directement : ce fichier est lu au démarrage, un relais de plus y compterait
 import { filtresBaseDeLaVue, appliquerVue, VUE_A_VALIDER } from './vues.js';
 import { compterAExaminer } from './compteur-menu.js';
-import { lireAvancement, ETATS_AVANCEMENT, poserAvancement, poserComptage, VUE_COMPTAGE, COLONNES_COMPTAGE, marquerAttenteLecture, TABLE_FACTURES, TABLE_CHANTIERS, TABLE_AGENCES, TABLE_LIGNES, COLONNES_LIGNES_CONTENU, PAQUET_LIGNES, VUE_IBANS_RECONNUS, COLONNES_VUE_RECONNUS, PAQUET_ORIGINES_IBAN, COLONNES_ORIGINES_IBAN, VUE_POINTS_ACQUITTES, COLONNES_POINTS_ACQUITTES } from './logique.js';
+import { lireAvancement, ETATS_AVANCEMENT, poserAvancement, poserComptage, VUE_COMPTAGE, COLONNES_COMPTAGE, marquerAttenteLecture, TABLE_FACTURES, TABLE_CHANTIERS, TABLE_AGENCES, TABLE_LIGNES, COLONNES_LIGNES_CONTENU, PAQUET_LIGNES, VUE_IBANS_RECONNUS, COLONNES_VUE_RECONNUS, PAQUET_ORIGINES_IBAN, COLONNES_ORIGINES_IBAN, VUE_POINTS_ACQUITTES, COLONNES_POINTS_ACQUITTES, VUE_BONS_DEJA, COLONNES_BONS_DEJA } from './logique.js';
 import { MAXIMUM_FACTURES } from './pastilles.js';
 import { lireEssais, lireFacturesTest } from '../achatscommun/base-supabase.js';
 import { attendreNomsCourts, nomFournisseurParSiren, nomFournisseurParAgence } from '../achatscommun/noms-courts.js';
@@ -202,6 +202,8 @@ export function creerDonnees({ client, actions }) {
   const chargerIbansReconnus = () => lireIbansReconnusEspace(valeur(client));
   /** Acquitter 2 : les points acquittés en vigueur de tout l'espace (une seule lecture pour toute la liste) ; null si la vue est absente ou illisible. */
   const chargerPointsAcquittes = () => lirePointsAcquittesEspace(valeur(client));
+  /** 179 : les bons déjà sur une autre facture, de tout l'espace. */
+  const chargerBonsAilleurs = () => lireBonsAilleurs(valeur(client));
   /** Favoris (chantier, entreprise) de la personne connectée. */
   async function chargerFavoris() {
     return favorisDeReponse(await valeur(client).appeler('lister_favoris_os', {}));
@@ -244,7 +246,7 @@ export function creerDonnees({ client, actions }) {
 
   /** H2 (18/12/2026) : une page de l'écran « Historique » des Achats, par la porte `historique_achats` (lecture seule). `avant` : le curseur rendu par la page d'avant. Le serveur décide « défaisable ». */
   const lireHistorique = ({ du, au, avant = null, limite = 100 }) => valeur(client).action('historique_achats', { du, au, ...(avant ? { avant } : {}), limite });
-  return { lireHistorique, listerAValider, chargerFactures, chargerNombreLignes, chargerLignesContenu, chargerEssais, chargerIbansReconnus, chargerPointsAcquittes, chargerFavoris, basculerFavori, compterFacturesAValider, lireFicheAjoutee, marquerTest, reconnaitreIban, retirerIbanReconnu };
+  return { lireHistorique, listerAValider, chargerFactures, chargerNombreLignes, chargerLignesContenu, chargerEssais, chargerIbansReconnus, chargerPointsAcquittes, chargerBonsAilleurs, chargerFavoris, basculerFavori, compterFacturesAValider, lireFicheAjoutee, marquerTest, reconnaitreIban, retirerIbanReconnu };
 }
 
 // ——— Les IBAN reconnus par une personne (A2-2, 15/12/2026) : la LECTURE, pour l'écran Examiner et la liste (migration 093, vue v_ibans_reconnus). Aucun bouton, aucun texte : l'écran fait
@@ -314,6 +316,15 @@ export async function lirePointsAcquittesEspace(c, factureId = null) {
     const r = await c.lire(VUE_POINTS_ACQUITTES, { colonnes: COLONNES_POINTS_ACQUITTES, filtres: factureId ? [['facture_id', 'eq', factureId]] : [], tri: ['id'] });
     return r.tronque ? null : r.lignes;
   } catch { return null; }
+}
+
+/** 179 : les bons déjà sur une autre facture (`factureId` : ceux d'une facture). Vue absente ou base Supabase : undefined (pas de contrôle) ; panne ou lecture coupée : null (contrôle non fait). */
+export async function lireBonsAilleurs(c, factureId = null) {
+  if (!c || estBaseSupabase(c)) return undefined;
+  try {
+    const r = await c.lire(VUE_BONS_DEJA, { colonnes: COLONNES_BONS_DEJA, filtres: factureId ? [['facture_id', 'eq', factureId]] : [], tri: ['facture_id', 'bon_numero', 'bl_recu_id'] });
+    return r.tronque ? null : r.lignes;
+  } catch (e) { return e?.statut === 404 || ['relation_inconnue', 'lecture_refusee'].includes(e?.codeServeur ?? e?.code) ? undefined : null; }
 }
 
 /** Les factures d'origine, lues dans la liste déjà chargée (aucune lecture de plus) : Map(identifiant → { statut, test }). */

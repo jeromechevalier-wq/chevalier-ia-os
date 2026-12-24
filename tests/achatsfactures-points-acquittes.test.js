@@ -5,7 +5,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  controlerFacture, constatDe, acquittable, appliquerAcquittements, indexerPointsAcquittes, normaliserConstat, synthese, pointsAffiches, alertesAffichees, texteAcquittes, CONTROLES_ACQUITTABLES,
+  controlerFacture, constatDe, acquittable, appliquerAcquittements, indexerPointsAcquittes, indexerBonsAilleurs, normaliserConstat, synthese, pointsAffiches, alertesAffichees, texteAcquittes, CONTROLES_ACQUITTABLES,
   RAISON_ACQUITTEMENT_MAX, VERSION_REGLE,
 } from '../js/modules/achatsfactures/controles.js';
 import { calculerPastilles, niveauPastille, passeLesControles, etatDePastille } from '../js/modules/achatsfactures/pastilles.js';
@@ -45,7 +45,7 @@ const acquit = (c, sur = {}) => ({ id: 'pa-1', facture_id: IDC, controle: c.id, 
 /** Acquitte tous les points de `f` : rend les contrôles recalculés et les lignes d'acquittement. */
 const toutAcquitter = (f, o = {}) => { const pointsAcquittes = tous(f, o).filter(acquittable).map((c) => acquit(c, { facture_id: f.id })); return { pointsAcquittes, cs: tous(f, { ...o, pointsAcquittes }) }; };
 const nbLignes = (l) => Object.fromEntries(l.map((f) => [f.id, 1]));
-const pastille = (l, idf, points = null) => calculerPastilles(l, nbLignes(l), true, true, IDENT, null, undefined, null, undefined, undefined, points && indexerPointsAcquittes(points))[idf];
+const pastille = (l, idf, points = null, bons = undefined) => calculerPastilles(l, nbLignes(l), true, true, IDENT, null, undefined, null, undefined, undefined, points && indexerPointsAcquittes(points), indexerBonsAilleurs(bons))[idf];
 const ECART = (o = {}) => fac(IDC, { montant_ttc: 130, ...o });
 
 describe('Acquitter 2 : quels points s’acquittent', () => {
@@ -235,6 +235,16 @@ describe('Acquitter 2 : la fiche, la liste, le serveur, le comptage et l’assis
       assert.equal(pastille([f], IDC, points).niveau, 'ok', quoi);
     }
   });
+  test('BL2-C3 « facturé deux fois ? » (179) : la liste dit comme la fiche ; vue absente ou aucun bon = la pastille d’avant ; en panne, plus de vert ; acquitté = vert', () => {
+    const f = fac(IDC);
+    const bons = [{ facture_id: IDC, bon_numero: '1001', bl_recu_id: 'bl1', autre_facture_id: id(903), autre_facture_numero: 'F-2' }];
+    assert.equal(pastille([f], IDC).niveau, 'ok');
+    assert.deepEqual(pastille([f], IDC, null, []), pastille([f], IDC));
+    assert.notEqual(pastille([f], IDC, null, null).niveau, 'ok');
+    assert.equal(pastille([f], IDC, null, bons).niveau, 'danger');
+    const c = point(tous(f, { bonsAilleurs: bons }), 'bons_deja_factures');
+    assert.equal(pastille([f], IDC, [acquit(c, { raison: 'Avoir reçu' })], bons).niveau, 'ok');
+  });
   test('AE-14 mode strict (statut rangé) : le même vert ; la vue illisible arrête le calcul, rien rangé ; la vue absente (sans 142) = le calcul d’avant', async () => {
     const f = ECART();
     const points = toutAcquitter(f).pointsAcquittes;
@@ -325,7 +335,7 @@ describe('Acquitter 2 : les gardes', () => {
     assert.ok(LECTURES_NAVIGATEUR.includes('v_factures_points_acquittes'));
   });
   test('AE-19 version 11 ; un statut rangé avec la version d’avant est périmé ; le motif « doublon » reste proposé pour un doublon acquitté ; le recalcul après un geste est dans 142', () => {
-    assert.equal(VERSION_REGLE, 12);
+    assert.equal(VERSION_REGLE, 13);
     assert.equal(statutPerime({ etat: 'aucun', version_regle: 6 }), true);
     assert.match(lire('js/modules/achatsfactures/examiner.js'), /etatConstate \?\? /);
     assert.match(lire('outils/base/migrations/142_points_acquittes.sql'), /create trigger[^;]*factures_points_acquittes/i);

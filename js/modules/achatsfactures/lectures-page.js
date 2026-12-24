@@ -7,7 +7,7 @@
 // (réserve de lectures, page-rapide.js) ; elle coûte une requête. Le test T-PLAN (tests/achatsfactures-donnees.test.js) vérifie qu'il n'y en a aucune.
 import {
   TABLE_FACTURES, TABLE_CHANTIERS, TABLE_AGENCES, COLONNES_LIGNES_CONTENU, PAQUET_LIGNES, VUE_IBANS_RECONNUS, COLONNES_VUE_RECONNUS, PAQUET_ORIGINES_IBAN, COLONNES_ORIGINES_IBAN,
-  VUE_POINTS_ACQUITTES, COLONNES_POINTS_ACQUITTES,
+  VUE_POINTS_ACQUITTES, COLONNES_POINTS_ACQUITTES, VUE_BONS_DEJA, COLONNES_BONS_DEJA,
   COLONNES_FACTURE_EXAMINER, COLONNES_LIEES, COLONNES_CHANTIERS_EXAMINER, COLONNES_CHANTIER_NOM, COLONNES_AGENCES_EXAMINER, TABLE_FOURNISSEURS, COLONNES_FOURNISSEURS, TABLE_LIGNES_FACTURE,
   COLONNES_LIGNE, VUE_REPRISE, COLONNES_REPRISE, TABLE_REPERES, COLONNES_REPERES, TRI_REPERES, COLONNES_LIGNES_ARTICLES, VUE_ARTICLES_NATURE, COLONNES_ARTICLES_NATURE, TABLE_RAPPROCHEMENTS, COLONNES_RAPPROCHEMENTS,
   TABLE_ARTICLES_REFERENCE, COLONNES_ARTICLES_REFERENCE, VUE_LIENS_ARTICLES, COLONNES_LIENS_ARTICLES, VUE_ETAT_IA, COLONNES_ETAT_IA, VUE_REJETS, COLONNES_REJET, VUE_COMPTAGE, VUE_AGENCE_POSEE, COLONNES_AGENCE_POSEE, COLONNES_COMPTAGE,
@@ -21,7 +21,7 @@ import { factureAffichee, VUE_ETAT, COLONNES_ETAT, VUE_LIGNES_DETAIL, COLONNES_L
 import { VUE_HISTORIQUE_FACTURE, VUE_HISTORIQUE_TOTAL, COLONNES_HISTORIQUE_FACTURE, COLONNES_HISTORIQUE_TOTAL, TRI_HISTORIQUE_FACTURE } from './historique-facture-logique.js';
 import { VUE_ENDROITS, VUE_LIGNES as VUE_LIGNES_AFFECTEES, COLONNES_ENDROITS, COLONNES_LIGNES_AFFECTEES, TRI_ENDROITS, TRI_LIGNES_AFFECTEES, VUE_PROPOSITIONS, COLONNES_PROPOSITIONS, TRI_PROPOSITIONS,
   VUE_PROPOSITION_FACTURE, COLONNES_PROPOSITION_FACTURE, TRI_PROPOSITION_FACTURE, VUE_LIENS_FACTURE, COLONNES_LIENS_FACTURE } from './affectation-donnees.js';
-import { VUE_COMPTE_BL, COLONNES_COMPTE_BL, VUE_RAPPROCHEMENT, COLONNES_RAPPROCHEMENT } from './bl-donnees.js';
+import { VUE_COMPTE_BL, COLONNES_COMPTE_BL, VUE_RAPPROCHEMENT, COLONNES_RAPPROCHEMENT, VUE_TYPES_BL, lecturesTypes, VUE_ECRITURES_BL, lecturesEcritures } from './bl-donnees.js';
 import { LECTURES_NOMS_COURTS, FILTRES_NOMS_COURTS } from '../achatscommun/noms-courts.js';
 import { enDepassement } from '../achatscommun/contestations.js';
 import { VUE_LIGNES_PRIX_REFERENCE, COLONNES_LIGNES_PRIX_REFERENCE, VUE_CONTESTATIONS as VUE_SUIVIS_CORRECTION } from '../achatscommun/contestations-donnees.js';
@@ -178,6 +178,7 @@ export function etapeSuivante(factureId, resultats) {
   if (f.statut !== 'refusee') ajouter('agence_posee', VUE_AGENCE_POSEE, { colonnes: COLONNES_AGENCE_POSEE, filtres: parFacture, tri: ['facture_id'] }); // 175 : qui a posé l'agence
   if (f.statut === 'a_valider') ajouter('agence_lue', VUE_AGENCE_LUE, { colonnes: COLONNES_AGENCE_LUE, filtres: parFacture, tri: ['facture_id'] }); // 177 : l'agence que la mémoire propose
   ajouter('points_acquittes', VUE_POINTS_ACQUITTES, { colonnes: COLONNES_POINTS_ACQUITTES, filtres: parFacture, tri: ['id'] }); // Acquitter 2 (142)
+  ajouter('bons_deja', VUE_BONS_DEJA, { colonnes: COLONNES_BONS_DEJA, filtres: parFacture, tri: ['facture_id', 'bon_numero', 'bl_recu_id'] }); // 179
   LECTURES_NOMS_COURTS.forEach((x, i) => ajouter(`noms_courts_${i}`, x.table, { colonnes: x.colonnes, filtres: FILTRES_NOMS_COURTS, tri: ['id'] }));
   if (correction.disponible === 'ok') {
     ajouter('corr_lignes', VUE_LIGNES_DETAIL, { colonnes: COLONNES_LIGNES_DETAIL, filtres: parFacture, tri: ['position'] });
@@ -268,6 +269,14 @@ export function etapeSuivante(factureId, resultats) {
 
   // Le contrôle du prix (lirePrix) : dépassements → négociations de leurs articles → négociations de la facture → lettres des fournisseurs.
   planPrix(fid, ajouter, ok, lu);
+
+  // 179 et 180 : le type et l'écriture à la main de chaque BL cité par l'étape « Bons de livraison », en dernier de leur tour (comme elle) ; lus par la page seulement si les deux
+  // lectures des bons ont réussi.
+  const rangees = ok('bl_compte') && ok('bl_rapprochement');
+  if (rangees) {
+    lecturesTypes(rangees).forEach((l, i) => ajouter(`bl_types_${i}`, VUE_TYPES_BL, l));
+    lecturesEcritures(rangees).forEach((l, i) => ajouter(`bl_ecritures_${i}`, VUE_ECRITURES_BL, l));
+  }
   return aFaire(toutes, R);
 }
 
