@@ -358,7 +358,8 @@ const serviceControlesFacturesPorte = creerServiceControlesFactures({
   comptesTitulaires: comptesJeromeSeul,
   journal: (e) => process.stdout.write(`${JSON.stringify({ evenement: 'controles_factures', action: e?.action, statut: e?.statut, code: e?.code, dureeMs: e?.dureeMs, essai: e?.essai, factures: e?.factures, creees: e?.creees, changees: e?.changees, demandes_closes: e?.demandes_closes })}\n`),
 });
-// Statut des contrôles, A1b : le statut reste à jour. Le recalcul après chaque écriture est branché pour TOUT le processus (porte-base.js) ; l'action `recalculer_controles` est servie
+// Statut des contrôles, A1b : le statut reste à jour. Le recalcul d'après écriture n'est branché que sur basePorte (l'écran, 512 Mo) : les autres fonctions, dont celles à 256 Mo,
+// laissent la demande dans la file. L'action `recalculer_controles` est servie
 // par la porte (écran seulement) ; le contrôle de nuit est la fonction `achatsControlesNuit` (plus bas). Réservé à la maison qui a la base (RESERVEES_JEROME, .github/A-FAIRE.md).
 const serviceRecalculControles = creerServiceRecalculControles({
   lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
@@ -367,7 +368,7 @@ const serviceRecalculControles = creerServiceRecalculControles({
   lireModulesActifs: lireModulesActifsCourrier,
   journal: (e) => process.stdout.write(`${ligneDeJournalRecalcul(e)}\n`),
 });
-brancherApresEcriture(serviceRecalculControles.apresEcriture);
+if (process.env.FUNCTION_TARGET === 'basePorte') brancherApresEcriture(serviceRecalculControles.apresEcriture);
 const servicePageFacturePorte = creerServicePageFacture({
   lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
   ouvrirConnexion: ouvreurPorte,

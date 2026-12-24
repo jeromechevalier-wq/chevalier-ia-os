@@ -3,8 +3,9 @@
 // Le chemin entier contre un vrai PostgreSQL, avec les vrais rôles : outils/base/tester-controles-recalcul.mjs. Données inventées, exemples à 100 €.
 import { test, describe, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { planifierRecalcul, comparerStatuts, statutDiffere, creerServiceRecalculControles, ligneDeJournalRecalcul, ACTION_RECALCULER, LIMITE_ECRITURES,
-  SQL_ATTENTE, SQL_DEMANDES, SQL_RANGEES } from '../functions/src/base/controles-recalcul.js';
+  SQL_ATTENTE, SQL_DEMANDES, SQL_RANGEES, SQL_ESSAI_VERROU, SQL_DELAI_INACTIVE, SEUIL_APRES_ECRITURE, PAUSE_MS, PAUSE_ECHEC_MS, PAUSE_MAX_MS } from '../functions/src/base/controles-recalcul.js';
 import { SQL_PRENDRE, SQL_ECRIRE, SQL_CLORE, SQL_RETIRER, SQL_NOTER_EMPREINTE, SQL_VERROU_CALCUL } from '../functions/src/base/controles-factures.js';
 import { creerAccesBase, brancherApresEcriture, ConfigurationAbsente } from '../functions/src/base/porte-base.js';
 import { SQL_CATALOGUE_RELATIONS, SQL_CATALOGUE_FONCTIONS } from '../functions/src/base/porte-requetes.js';
@@ -85,7 +86,7 @@ describe('A1-14 la comparaison de la nuit', () => {
 
 // ---------------------------------------------------------------- le service, avec une base simulée
 const CONFIG = { instance: 'p:r:i', base: 'b', espace: 'espace-essai' };
-function fausseBase({ installee = true, attente = true, demandes = [demande(1, 'toutes')], rangees = [], panneSur = null, lente = 0, relations = [] } = {}) {
+function fausseBase({ installee = true, attente = true, demandes = [demande(1, 'toutes')], rangees = [], panneSur = null, lente = 0, relations = [], factures = 1, verrouPris = true } = {}) {
   const sql = [];
   const ouvrir = async () => ({
     async interroger(q, v = []) {
@@ -93,7 +94,8 @@ function fausseBase({ installee = true, attente = true, demandes = [demande(1, '
       if (panneSur && panneSur.test(q)) throw Object.assign(new Error('panne'), { code: 'XX000' });
       if (q === SQL_CATALOGUE_RELATIONS) return { rows: installee ? [{ relation: 'factures_controles_etat', colonne: 'facture_id', type: 'uuid' }, ...relations] : [] };
       if (q === SQL_CATALOGUE_FONCTIONS) return { rows: [] };
-      if (q === SQL_ATTENTE) return { rows: [{ oui: attente }] };
+      if (q === SQL_ATTENTE) return { rows: [{ oui: attente, factures: Math.min(factures, v[0]) }] };
+      if (q === SQL_ESSAI_VERROU) return { rows: [{ pris: verrouPris }] };
       if (q === SQL_PRENDRE) { if (lente) await new Promise((f) => setTimeout(f, lente)); return { rows: [{ r: { demandes } }] }; }
       if (q === SQL_DEMANDES) return { rows: demandes };
       if (q === SQL_RANGEES) return { rows: rangees };
@@ -104,9 +106,9 @@ function fausseBase({ installee = true, attente = true, demandes = [demande(1, '
   return { ouvrir, sql, requetes: () => sql.map(([q]) => q) };
 }
 const calculFaux = async () => ({ liste: [facture('a')], pastilles: { a: { niveau: 'ok', rouge: false, texte: 'tout va bien' } } });
-function monter({ base = fausseBase(), calculer = calculFaux, lireIdentite, modules = null, budgetMs, config = async () => CONFIG } = {}) {
+function monter({ base = fausseBase(), calculer = calculFaux, lireIdentite, modules = null, budgetMs, pauseMs, maintenant, config = async () => CONFIG } = {}) {
   const journal = [];
-  const service = creerServiceRecalculControles({ lireConfiguration: config, ouvrirConnexion: base.ouvrir, calculer, budgetMs, journal: (e) => journal.push(e),
+  const service = creerServiceRecalculControles({ lireConfiguration: config, ouvrirConnexion: base.ouvrir, calculer, budgetMs, pauseMs, maintenant, journal: (e) => journal.push(e),
     lireIdentite: lireIdentite ?? (async () => ({ fiche: { raison_sociale: 'Entreprise Essai', siren: '552100554' }, ancien: null, incomplet: false })),
     lireModulesActifs: modules ? async () => modules : null });
   return { service, base, journal };
@@ -175,13 +177,72 @@ describe('A1-3, A1-5, A1-7, A1-12 la suite d’une écriture', () => {
     assert.ok(!base.requetes().includes(SQL_CLORE));
     assert.deepEqual(journal.map((e) => [e.action, e.motif, e.code]), [['apres_ecriture', 'echec', 'XX000']]);
   });
-  test('A1-7 une écriture n’attend pas plus que le budget', async () => {
-    const { service, base } = monter({ base: fausseBase({ lente: 300 }), budgetMs: 20 });
+  test('A1-7 rien ne continue après la réponse : même lent, le calcul est fini et sa transaction fermée quand l’écriture rend la main', async () => {
+    const { service, base } = monter({ base: fausseBase({ lente: 100 }), budgetMs: 20 });
     brancherApresEcriture(service.apresEcriture);
-    const debut = Date.now();
     await ecrire(base);
-    assert.ok(Date.now() - debut < 250);
-    await new Promise((f) => setTimeout(f, 320));
+    const q = base.requetes();
+    assert.ok(q.includes(SQL_CLORE));
+    assert.equal(q.at(-1), 'commit');
+    assert.ok(q.indexOf(SQL_DELAI_INACTIVE) < q.indexOf(SQL_ESSAI_VERROU), 'délai d’inactivité posé avant de prendre le verrou');
+    await new Promise((f) => setTimeout(f, 50));
+    assert.equal(base.requetes().length, q.length);
+  });
+  test('A1-7 au-delà du seuil de factures, l’écriture ne calcule pas : la demande reste, l’ouverture la traite', async () => {
+    const { service, base, journal } = monter({ base: fausseBase({ factures: SEUIL_APRES_ECRITURE + 1000 }) });
+    brancherApresEcriture(service.apresEcriture);
+    await ecrire(base);
+    assert.ok(!base.requetes().includes(SQL_PRENDRE));
+    assert.deepEqual(journal.map((e) => e.motif), ['differe']);
+    assert.deepEqual(await service.executer(ecran, appel), { traitees: 1, restantes: 0 });
+  });
+  test('A1-7 verrou tenu ailleurs : on passe son tour sans attendre, ni prise de la file ni erreur', async () => {
+    const { service, base, journal } = monter({ base: fausseBase({ verrouPris: false }) });
+    brancherApresEcriture(service.apresEcriture);
+    await ecrire(base);
+    assert.ok(!base.requetes().includes(SQL_VERROU_CALCUL) && !base.requetes().includes(SQL_PRENDRE));
+    assert.deepEqual(journal, []);
+  });
+  test('A1-7 seule une écriture de l’écran calcule : jamais n8n, un robot, une routine ou un assistant', async () => {
+    const { service, base } = monter();
+    brancherApresEcriture(service.apresEcriture);
+    for (const voie of ['n8n', 'robot_courrier', 'robot_lecture', 'routine', 'assistant_claude']) {
+      await creerAccesBase({ ouvrirConnexion: base.ouvrir }).dansTransaction(CONFIG, { voie, utilisateur: 'a@exemple.test' }, false, async () => 'ok');
+    }
+    assert.ok(!base.requetes().includes(SQL_ATTENTE));
+  });
+  test('A1-5 un lot d’écritures ne paie qu’un calcul par période ; durée et nombre traité au journal', async () => {
+    let t = 1_000_000;
+    const { service, base, journal } = monter({ maintenant: () => t });
+    brancherApresEcriture(service.apresEcriture);
+    for (let i = 0; i < 30; i += 1) await ecrire(base);
+    assert.equal(base.requetes().filter((q) => q === SQL_PRENDRE).length, 1);
+    assert.deepEqual(journal.map((e) => [e.action, e.motif, e.traitees, e.restantes, e.dureeMs]), [['apres_ecriture', 'ok', 1, 0, 0]]);
+    assert.equal(JSON.parse(ligneDeJournalRecalcul(journal[0])).traitees, 1);
+    t += PAUSE_MS + 1;
+    await ecrire(base);
+    assert.equal(base.requetes().filter((q) => q === SQL_PRENDRE).length, 2);
+  });
+  test('A1-7 échec durable : pause doublée à chaque échec, sans dépasser le maximum', async () => {
+    let t = 1_000_000;
+    const { service, base } = monter({ base: fausseBase({ panneSur: /factures_controles_file_prendre/ }), maintenant: () => t });
+    brancherApresEcriture(service.apresEcriture);
+    const essais = () => base.requetes().filter((q) => q === SQL_PRENDRE).length;
+    let pause = PAUSE_ECHEC_MS;
+    for (let n = 1; n <= 9; n += 1) {
+      await ecrire(base);
+      assert.equal(essais(), n);
+      t += pause - 1;
+      await ecrire(base);
+      assert.equal(essais(), n, `pause ${n}`);
+      t += 1;
+      pause = Math.min(pause * 2, PAUSE_MAX_MS);
+    }
+  });
+  test('A1-7 le recalcul d’après écriture n’est branché que sur la porte de l’écran, à 512 Mo', () => {
+    const index = readFileSync(new URL('../functions/src/index.js', import.meta.url), 'utf8');
+    assert.match(index, /if \(process\.env\.FUNCTION_TARGET === 'basePorte'\) brancherApresEcriture\(/);
+    assert.match(index, /export const basePorte = onRequest\(\s*\{[^}]*memory: '512MiB'/);
   });
   test('A1-12 base sans 138, ou module Achats éteint : l’écriture réussit, rien n’est calculé, aucune erreur', async () => {
     for (const cas of [{ base: fausseBase({ installee: false }) }, { modules: ['crm'] }]) {

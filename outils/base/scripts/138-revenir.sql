@@ -3,7 +3,9 @@
 -- Ce qu'il fait : (1) retire les déclencheurs « zy_controles_* » des tables sources (l'écriture des factures redevient exactement celle d'avant 138) ;
 -- (2) retire à la porte et aux robots tous les droits sur les tables, vues et fonctions de 138 (le serveur lit alors « pas installé » et l'écran garde son calcul).
 -- Ce qu'il ne fait PAS : il ne supprime AUCUNE ligne ni AUCUNE table (le statut, la file et le réglage restent, intacts, pour l'analyse).
--- Rejouer la migration 138 remet tout en place (déclencheurs et droits), sans rien perdre.
+-- Rejouer la migration 138 SEULE ne remet que ce qui est à elle. Elle ne remet NI le déclencheur de 142 (points acquittés), NI celui de 179 (liens avec les bons de livraison),
+-- NI celui de 196 (deux factures différentes), NI ceux de 202 (agences) : après 138, rejouer 142, 179, 196 et 202, sinon ces écritures ne redemandent plus de contrôle.
+-- Aucune ligne n'est perdue.
 -- Rejouable : chaque étape vérifie l'existence de ce qu'elle retire.
 do $$
 declare t text; f record;

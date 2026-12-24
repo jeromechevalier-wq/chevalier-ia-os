@@ -777,8 +777,8 @@ export function ligneDeJournalPorte({ voie, action, statut, code, severite, vue,
 // ————— Le gestionnaire —————
 
 /**
- * A1b (statut des contrôles des factures) : UNE seule suite, pour tout le processus, lancée après chaque transaction d'ÉCRITURE, quelle que soit la voie (écran, assistants, n8n,
- * robots, routines). Branchée par index.js ; rien par défaut (les tests et les lanceurs gardent le comportement d'avant). Elle reçoit { config, dansTransaction } et ne doit
+ * A1b (statut des contrôles des factures) : UNE seule suite, pour tout le processus, appelée après chaque transaction d'ÉCRITURE et attendue avant de répondre. Branchée par index.js
+ * sur la seule fonction basePorte ; rien par défaut (les tests et les lanceurs gardent le comportement d'avant). Elle reçoit { config, dansTransaction, appelant } et ne doit
  * ouvrir ses propres écritures qu'avec `sansSuite` (jamais de boucle).
  */
 let suiteDEcriture = null;
@@ -839,7 +839,7 @@ export function creerAccesBase({ ouvrirConnexion, maintenant = Date.now, comptes
       // La suite d'une écriture (voir brancherApresEcriture) : APRÈS le commit et la connexion rendue, jamais après une lecture, un essai à blanc ou la suite elle-même.
       // Son échec est avalé : la réponse de l'écriture est celle d'avant.
       if (fait && !lectureSeule && !aBlanc && !sansSuite && suiteDEcriture) {
-        try { await suiteDEcriture({ config, dansTransaction }); } catch { /* la demande reste dans la file */ }
+        try { await suiteDEcriture({ config, dansTransaction, appelant }); } catch { /* la demande reste dans la file */ }
       }
     }
   }
