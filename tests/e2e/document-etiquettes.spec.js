@@ -61,8 +61,8 @@ async function monter(page, cfg = {}) {
     } : undefined;
     window.__gabarit = monterDocumentEtiquettes(document.getElementById('zone'), {
       ...c, lecteur, navigation,
-      valider: c.sansValider ? undefined : async (etiquette) => {
-        window.__appels.valider.push(etiquette);
+      valider: c.sansValider ? undefined : async (...recus) => {
+        window.__appels.valider.push(recus.length === 1 ? recus[0] : recus);
         await new Promise((r) => { setTimeout(r, c.attenteValider ?? 150); });
         if (c.erreurValider) throw new Error(c.erreurValider);
         return c.resultat;
@@ -338,4 +338,45 @@ test('G.13 textes sans vouvoiement ; fenêtre étroite : la version ordinateur r
   await boutonValider(page).click();
   await expect(cadre(page).locator('[data-role="de-resultat"]')).toBeVisible();
   await capturer(page.locator('#zone'), 'G13-fenetre-etroite');
+});
+
+test('M.1 option « champLibre » : entre la raison et les boutons, seulement pour ses étiquettes ; la saisie survit aux choix et à un échec, le curseur ne saute pas ; jamais dans le journal', async ({ page }) => {
+  const champLibre = { etiquettes: ['sans_suite'], libelle: 'Pourquoi ?', precision: '(facultatif)' };
+  const saisie = page.locator('[data-role="de-champ-libre-saisie"]');
+  const choisirMenu = async (name) => { await page.locator('[data-action="corriger"]').click(); await page.getByRole('menuitem', { name, exact: true }).click(); };
+  await monter(page, { ...BASE, champLibre, erreurValider: 'Refusé.' });
+  await expect(saisie).toHaveCount(0);
+  await choisirMenu('Sans suite');
+  await saisie.pressSequentially('Un relevé');
+  await expect(saisie).toBeFocused();
+  await expect(saisie).toHaveAttribute('maxlength', '500');
+  await expect(page.locator('[data-role="de-champ-libre-compteur"]')).toHaveText('9 sur 500');
+  await choisirMenu('BL');
+  await expect(saisie).toHaveCount(0);
+  await choisirMenu('Sans suite');
+  await expect(saisie).toHaveValue('Un relevé');
+  await page.locator('[data-action="valider"]').click();
+  await expect(saisie).toBeDisabled();
+  await expect(page.locator('[data-role="de-erreur"]')).toHaveText('Refusé.');
+  await expect(saisie).toHaveValue('Un relevé');
+  expect(await page.evaluate(() => window.__appels.valider)).toEqual([['sans_suite', 'Un relevé']]);
+  expect(JSON.stringify(await page.evaluate(() => window.__journal))).not.toContain('relevé');
+  // Réussite : la saisie est vidée. Sans l'option : aucun champ, un seul argument.
+  await monter(page, { ...BASE, champLibre });
+  await choisirMenu('Sans suite');
+  await saisie.fill('Un relevé');
+  await page.locator('[data-action="valider"]').click();
+  await expect(page.locator('[data-role="de-resultat"]')).toBeVisible();
+  await choisirMenu('BL');
+  await choisirMenu('Facture');
+  await page.locator('[data-action="valider"]').click();
+  await expect.poll(() => page.evaluate(() => window.__appels.valider)).toEqual([['sans_suite', 'Un relevé'], 'facture']);
+  await expect(page.locator('[data-action="corriger"]')).toBeEnabled();
+  await choisirMenu('Sans suite');
+  await expect(saisie).toHaveValue('');
+  await monter(page, BASE);
+  await choisirMenu('Sans suite');
+  await expect(saisie).toHaveCount(0);
+  await page.locator('[data-action="valider"]').click();
+  await expect.poll(() => page.evaluate(() => window.__appels.valider)).toEqual(['sans_suite']);
 });

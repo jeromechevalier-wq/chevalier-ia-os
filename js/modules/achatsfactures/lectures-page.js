@@ -241,7 +241,9 @@ export function etapeSuivante(factureId, resultats) {
     lecturesDoublon(f, fid).forEach((l, i) => ajouter(l.cleVide ? 'voisines_doublon_vides' : i === 0 ? 'voisines_doublon' : `voisines_doublon_${i}`, l.table, { colonnes: l.colonnes, filtres: l.filtres, tri: l.tri, tailleLot: l.tailleLot, pagesMax: l.pagesMax }));
   }
   let voisinesContenu;
+  let testsDemandes = false; // la page lit cette liste UNE fois pour « IBAN connu » et « Même contenu » (examiner.js, `lireTestsTous`)
   if (Array.isArray(voisinesLues) && voisinesLues.some((a) => a.statut === 'acceptee')) {
+    testsDemandes = true;
     testsTous('tests_voisines');
     voisinesLues = lu('tests_voisines') ? marquer(voisinesLues, 'tests_voisines') : undefined;
   }
@@ -252,7 +254,7 @@ export function etapeSuivante(factureId, resultats) {
     const avant = candidatsContenu(f, voisinesContenu);
     if (avant.length) {
       paquets(avant.map((a) => a.id), PAQUET_LIGNES).forEach((ids, i) => ajouter(`contenu_${i}`, TABLE_LIGNES_FACTURE, { colonnes: COLONNES_LIGNES_CONTENU, filtres: [['facture_id', 'in', ids]], tri: ['facture_id', 'position'] }));
-      testsTous('tests_contenu');
+      if (!testsDemandes) testsTous('tests_contenu');
     }
   }
 

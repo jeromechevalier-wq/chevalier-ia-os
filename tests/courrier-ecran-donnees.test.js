@@ -10,13 +10,14 @@ const racine = fileURLToPath(new URL('..', import.meta.url));
 const dossier = `${racine}js/modules/courrier/`;
 const sources = readdirSync(dossier).filter((f) => f.endsWith('.js')).map((f) => [f, readFileSync(dossier + f, 'utf8')]);
 
-function faux({ echecRangement = false } = {}) {
+function faux({ echecRangement = false, sansMotif = false } = {}) {
   const appels = [];
   return {
     appels,
     async lire(table, o) {
       appels.push({ type: 'lire', table, o });
       if (echecRangement && o.colonnes.includes('rangement_erreur')) throw Object.assign(new Error('colonne absente'), { statut: 400, code: 'refus' });
+      if (sansMotif && o.colonnes.includes('tri_motif')) throw Object.assign(new Error('colonne absente'), { statut: 400, code: 'refus' });
       if (table === 'v_courrier_compteurs') return { lignes: [{ a_valider: 7, ranges: 3, tous: 10 }] };
       if (table === 'v_courrier_etiquettes') return { lignes: [{ code: 'facture', nom_affiche: 'Facture', module_cible: 'achats', rang: 1 }] };
       if (table === 'v_courrier_bandeau') throw new Error('vue absente');
@@ -69,4 +70,31 @@ test('8.21 le module n’écrit jamais de HTML, n’évalue rien, ne pose pas de
 
 test('8.1 le serveur n’est pas touché : « clients » n’est jamais écrit dans functions/src/index.js (leçon de la PR 3)', () => {
   assert.doesNotMatch(readFileSync(`${racine}functions/src/index.js`, 'utf8'), /clients/);
+});
+
+test('M.2/M.3 la clé « motif » ne part que s’il y a une phrase', async () => {
+  const c = faux(); const d = creerDonnees({ client: c });
+  await d.trierPiece('p1', 'sans_suite', null, 'Relevé de compte');
+  await d.trierPiece('p1', 'sans_suite', 'tri-x', null);
+  await d.trierPiece('p1', 'sans_suite', null, '');
+  assert.deepEqual(c.appels.map((x) => x.corps), [{ piece_id: 'p1', etiquette: 'sans_suite', motif: 'Relevé de compte' }, { piece_id: 'p1', etiquette: 'sans_suite', tri_vu: 'tri-x' }, { piece_id: 'p1', etiquette: 'sans_suite' }]);
+});
+
+test('M.8 pièce ouverte : lue avec le motif ; base sans 188 (400) ou sans rangements : la lecture d’avant, motif impossible ; une panne reste une panne ; la liste ne le lit pas', async () => {
+  const lectures = (c) => c.appels.filter((x) => x.table === VUE_PIECES).map((x) => [x.o.colonnes.includes('tri_motif'), x.o.colonnes.includes('rangement_erreur')]);
+  const avec = faux();
+  assert.equal((await creerDonnees({ client: avec }).lirePiece('p1', [])).motifPossible, true);
+  assert.deepEqual(lectures(avec), [[true, true]]);
+  const sans = faux({ sansMotif: true });
+  const p = await creerDonnees({ client: sans }).lirePiece('p1', []);
+  assert.deepEqual([p.id, p.motifPossible, p.triMotif], ['p1', false, null]);
+  assert.deepEqual(lectures(sans), [[true, true], [false, true]]);
+  const vieille = faux({ sansMotif: true, echecRangement: true });
+  assert.equal((await creerDonnees({ client: vieille }).lirePiece('p1', [])).motifPossible, false);
+  assert.deepEqual(lectures(vieille), [[true, true], [false, true], [false, false]]);
+  let n = 0;
+  await assert.rejects(creerDonnees({ client: { async lire() { n += 1; throw Object.assign(new Error('panne'), { statut: 500 }); } } }).lirePiece('p1', []), /panne/);
+  assert.equal(n, 1);
+  const liste = faux(); await creerDonnees({ client: liste }).lirePieces([]);
+  assert.deepEqual(lectures(liste), [[false, true]]);
 });
