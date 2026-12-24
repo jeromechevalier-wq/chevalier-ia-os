@@ -483,7 +483,7 @@ export const MODULES_DECLARES = geler([
   {
     id: 'tableauachats',
     nom: 'Tableau de bord des achats', // 23/12/2026 : le tableau de bord en une page remplace l'ancien « Tableau de bord 2 » à onglets
-    version: '2.0.0',
+    version: '2.1.0', // 2.1.0 (24/12/2026) : le rapport des achats par catégorie de dépense (« Rapports »)
     libelleMenu: 'Tableau de bord des achats',
     iconeMenu: 'chart-column',
     prefixe: 'tableauachats',
@@ -493,6 +493,7 @@ export const MODULES_DECLARES = geler([
     entreeMenu: 'tableauachats/tableau',
     ecrans: [
       { route: 'tableauachats/tableau', libelle: 'Tableau de bord des achats', icone: 'chart-column' },
+      { route: 'tableauachats/rapports', libelle: 'Rapports', icone: 'columns-3' },
     ],
     collections: [],
     outilsMcp: [],
@@ -608,8 +609,8 @@ export const GROUPES_MENU = geler([
     libelleMenu: 'Achats',
     iconeMenu: 'euro',
     modules: ['achatsfournisseurs', 'achatschantiers', 'achatsarticles', 'achatsfactures', 'tableauachats'],
-    ordreMenu: ['achatsfournisseurs/liste', 'achatschantiers/liste', 'achatsarticles/liste', 'achatsfactures/liste', 'tableauachats/tableau'],
-    sectionsMenu: [['achatsfournisseurs/liste', 'achatschantiers/liste', 'achatsarticles/liste', 'achatsfactures/liste', 'tableauachats/tableau']],
+    ordreMenu: ['achatsfournisseurs/liste', 'achatschantiers/liste', 'achatsarticles/liste', 'achatsfactures/liste', 'tableauachats/tableau', 'tableauachats/rapports'],
+    sectionsMenu: [['achatsfournisseurs/liste', 'achatschantiers/liste', 'achatsarticles/liste', 'achatsfactures/liste', 'tableauachats/tableau', 'tableauachats/rapports']],
     // Menu rangé par métiers (A21, dessin validé par Jérôme le 30/11/2026, « proposition d'avant » avec les améliorations 1 à 5) : quand un groupe a des `rubriques`,
     // le menu montre CES entrées (sous un titre de rubrique) à la place d'une entrée par module. Aucune vue nouvelle : chaque raccourci ouvre un écran existant,
     // avec un filtre allumé par l'adresse (dernier segment : `a-examiner`, `hausses`, `suggestions`) ; les routes et signets d'avant marchent toujours.
@@ -644,6 +645,8 @@ export const GROUPES_MENU = geler([
         { module: 'achatsfournisseurs', chemin: 'achatsfournisseurs/liste', libelle: 'Fournisseurs', icone: 'building-2', prefixe: 'achatsfournisseurs' },
         { module: 'achatschantiers', chemin: 'achatschantiers/liste', libelle: 'Chantiers', icone: 'folder-kanban', prefixe: 'achatschantiers' },
         { module: 'tableauachats', chemin: 'tableauachats/tableau', libelle: 'Tableau de bord des achats', icone: 'chart-column', prefixe: 'tableauachats' },
+        // 195 (24/12/2026) : le rapport par catégorie ; sans `prefixe` : il s'allume par son chemin exact, seul.
+        { module: 'tableauachats', chemin: 'tableauachats/rapports', libelle: 'Rapports', icone: 'columns-3' },
       ] },
     ],
     ordreReglages: [],
