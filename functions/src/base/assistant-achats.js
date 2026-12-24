@@ -38,6 +38,7 @@ import { VUE_CARNETS, VUE_CARNETS_FOURNISSEURS, VUE_CARNETS_MOIS, VUE_CARNETS_NE
   VUE_ENJEUX, COLONNES_ENJEUX, COLONNES_ENJEU_NEGOCIATION, enjeuParArticle,
   coutHaussesParArticle, carnetVide, carnetNegociation, carnetDeLaPorte, suggestionNegociation, coutFournisseur, coutFournisseurVide, coutMois, trierFournisseurs } from './cout-hausses-assistant.js';
 import { MOTS_COUT_HAUSSES } from '../../partage/achats-cout-hausses-mots.js';
+import { listerRapport } from './rapport-categories-assistant.js';
 import { creerEcrituresArticles } from './assistant-articles-ecritures.js';
 import { voieDeLAssistant } from '../mcp/voie-assistant.js';
 import { ErreurLimite } from '../securite/limites.js';
@@ -2354,6 +2355,12 @@ export function creerAssistantAchats({
     });
   }
 
+  /** 195 : le rapport des achats par catégorie, les mêmes chiffres que l'écran « Rapports » (rapport-categories-assistant.js). */
+  async function rapportCategories({ email, mois }) {
+    const e = await controler(email, 'lire');
+    return transaction(e, true, 'rapport_categories', async (lire, cx, cat) => listerRapport({ cx, cat, mois, maintenant, journal, avertissement: AVERTISSEMENT }));
+  }
+
   const ETAPE_SUGGESTION = 'Rien n\'est encore ouvert : montre ces valeurs à la personne, puis rappelle decider_hausse_achat avec la facture (factureId) ou la date (dateReference) qu\'elle choisit.';
   const ETAPE_AUCUNE_HAUSSE = 'Rien n\'est encore ouvert : demande à la personne la date et le prix de référence, puis rappelle decider_hausse_achat avec dateReference et prixReference.';
   const pasInstalle = (err) => err?.code === 'pas_installe' && err?.statut === 503;
@@ -2753,10 +2760,10 @@ export function creerAssistantAchats({
     let phrase;
     if (restantes) {
       phrase = n === 0 ? 'Essai : aucune facture restante ne passerait « Traitée ». Rien n\'a été écrit.'
-        : `Essai : ${n} facture(s) restante(s) (${r.acceptees} acceptée(s), ${r.a_valider} à valider) passeraient « Traitée ». Exclues : ${exclues.sansAgence} sans agence, ${exclues.refusees} refusée(s), ${exclues.test} de test, ${exclues.dejaTraitees} déjà traitée(s). Rien n'a été écrit.`;
+        : `Essai : ${n} facture(s) restante(s) (${r.acceptees} comptée(s), ${r.a_valider} à valider) passeraient « Traitée ». Exclues : ${exclues.sansAgence} sans agence, ${exclues.refusees} refusée(s), ${exclues.test} de test, ${exclues.dejaTraitees} déjà traitée(s). Rien n'a été écrit.`;
     } else {
-      phrase = n === 0 ? `Essai : aucune facture acceptée avant le ${accepteeAvant} ne passerait « Traitée ». Rien n'a été écrit.`
-        : `Essai : ${n} facture(s) acceptée(s) avant le ${accepteeAvant} passeraient « Traitée ». Rien n'a été écrit.`;
+      phrase = n === 0 ? `Essai : aucune facture comptée avant le ${accepteeAvant} ne passerait « Traitée ». Rien n'a été écrit.`
+        : `Essai : ${n} facture(s) comptée(s) avant le ${accepteeAvant} passeraient « Traitée ». Rien n'a été écrit.`;
     }
     return {
       filtre, fournisseurId: fournisseurId ?? null, nombre: n,
@@ -2889,7 +2896,7 @@ export function creerAssistantAchats({
     corrigerFacture, corrigerLigne, ajouterLigneFacture, remettreValeurLue, lireCorrections,
     listerContactsFournisseur, ajouterContactFournisseur, modifierContactFournisseur, retirerContactFournisseur,
     noterAppelNegociation, annulerContactNegociation, // 079 (N2)
-    listerCoutHaussesFournisseurs, reglerReferenceNegociation, // 137 et 156 (machine à calculer les hausses, PR 2b)
+    listerCoutHaussesFournisseurs, reglerReferenceNegociation, rapportCategories, // 195 : rapportCategories ; 137 et 156 (machine à calculer les hausses, PR 2b)
     ...lecturesArticles, // C5-1 : listerArticlesAchat, lireLignesArticleAchat, lireArticleInterneAchat
     ...ecrituresArticles }; // C5-2 : les onze écritures des articles (rapprocherArticlesAchat … changerUniteArticleInterneAchat)
 }

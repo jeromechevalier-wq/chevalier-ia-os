@@ -4,6 +4,7 @@ import { vueAbsente } from '../achatscommun/periode-base.js';
 
 export const VUE_CATEGORIES_FACTURE = 'v_categories_facture';
 export const VUE_CATEGORIES_RETENUES = 'v_carnet_categories';
+export const VUE_CATEGORIES_AUTO = 'v_categories_auto';
 export const COLONNES_CATEGORIES_FACTURE = ['facture_id', 'endroit', 'bon_numero', 'ligne_id', 'position', 'designation', 'etat', 'categorie', 'categorie_sans_clic', 'raison', 'cle', 'lien_id', 'lien_categorie', 'mode_ia',
   'validations_de_suite', 'retenable'];
 export const COLONNES_CATEGORIES_RETENUES = ['id', 'fournisseur_id', 'fournisseur_nom', 'code', 'designation', 'categorie', 'mode_ia', 'valides', 'autres', 'cree_le'];
@@ -22,6 +23,16 @@ export function creerDonneesCategories({ client, actions }) {
       } catch (err) {
         if (!vueAbsente(err)) console.warn('Facture : catégories habituelles illisibles', err?.code ?? err?.message);
         return null;
+      }
+    },
+    /** Vrai quand la base porte l'automatique des catégories (197) ; sinon, ou en panne, faux. Ne lève jamais. */
+    async lireAutomatique() {
+      try {
+        const r = await valeur(client).lire(VUE_CATEGORIES_AUTO, { colonnes: ['installee'] });
+        return r.lignes?.[0]?.installee === true;
+      } catch (err) {
+        if (!vueAbsente(err)) console.warn('Facture : automatique des catégories illisible', err?.code ?? err?.message);
+        return false;
       }
     },
     reglerModeCategorie: (id, mode, modeVu) => agir('regler_mode_categorie', { id, mode, mode_vu: modeVu }),

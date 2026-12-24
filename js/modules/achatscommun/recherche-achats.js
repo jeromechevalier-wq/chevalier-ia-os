@@ -30,7 +30,7 @@ export function cheminListeUneLigne(type, id) {
 }
 
 // Mêmes mots et mêmes formats que l'écran des Factures (achatsfactures/logique.js, qu'un fichier commun n'importe pas : verrou « A5 ») ; un test les compare.
-export const STATUTS_FACTURE = Object.freeze({ a_valider: 'À valider', acceptee: 'Acceptée', refusee: 'Refusée' });
+export const STATUTS_FACTURE = Object.freeze({ a_valider: 'À valider', acceptee: 'Comptée', refusee: 'Refusée' });
 export const dateCourte = (v) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(v ?? '')); return m ? `${m[3]}/${m[2]}/${m[1]}` : null; };
 export const enEuros = (n) => n.toLocaleString('fr-FR', { style: 'currency', currency: 'EUR' });
 
@@ -43,11 +43,11 @@ const siren = (s) => (s ? `SIREN ${s.replace(/(\d{3})(?=\d)/g, '$1 ')}` : null);
  */
 export const EN_RESULTAT = Object.freeze({
   Fournisseurs: (f, liens) => ({ id: f.id, libelle: f.nomCourt || f.nom, sousTitre: joindre(f.nomCourt ? f.nom : null, siren(f.siren), f.test ? 'Fournisseur de test' : null), chemin: liens.adresseFournisseur(f.id) }),
-  Factures: (f, liens) => ({
+  Factures: (f, liens, etats = STATUTS_FACTURE) => ({
     id: f.id,
     libelle: f.numero ? `Facture ${f.numero}` : 'Facture sans numéro',
     sousTitre: joindre(f.fournisseurCourt || f.fournisseur || 'Fournisseur inconnu', dateCourte(f.dateFacture),
-      typeof f.montantTtc === 'number' ? enEuros(f.avoir ? -Math.abs(f.montantTtc) : f.montantTtc) : null, STATUTS_FACTURE[f.statut], f.test ? 'Test' : null),
+      typeof f.montantTtc === 'number' ? enEuros(f.avoir ? -Math.abs(f.montantTtc) : f.montantTtc) : null, etats[f.statut], f.test ? 'Test' : null),
     // La « chose parente » d'une facture est son fournisseur (D13) : son onglet, avec la facture dessous ; sans fiche, l'onglet du nom lu sur la facture.
     chemin: f.fournisseurId ? liens.adresseFournisseur(f.fournisseurId, f.id) : liens.adresseSansFiche(f.fournisseur, f.id),
   }),
@@ -106,7 +106,7 @@ export function creerPorteRecherche({ appeler, chargerLiens = () => import('./on
     if (entree.etat === 'echec') return { groupes: [], statuts: [dire('achats-echec', entree.raison)] };
     const nom = type.toLowerCase();
     if (entree.donnees?.erreurs?.includes(nom)) return { groupes: [], statuts: [dire('achats-erreur-type', 'panne')] };
-    const groupes = [{ titre: type, resultats: (entree.donnees?.[nom]?.resultats ?? []).map((x) => EN_RESULTAT[type](x, entree.liens)) }];
+    const groupes = [{ titre: type, resultats: (entree.donnees?.[nom]?.resultats ?? []).map((x) => EN_RESULTAT[type](x, entree.liens, entree.donnees.etats)) }];
     const partiel = entree.donnees?.partiels?.includes(nom);
     return {
       groupes,
@@ -125,7 +125,10 @@ async function appelerServeur(saisie, tout) {
   const base = clientBase();
   if (base.estSupabase()) throw echec('ancienne');
   try {
-    return await base.action(ACTION_RECHERCHE, { saisie, tout });
+    // Les mêmes mots d'état que la liste des factures : « plus de validation » allumé, ceux de mots-sans-validation.js.
+    const [reponse, mots] = await Promise.all([base.action(ACTION_RECHERCHE, { saisie, tout }),
+      import('./sans-validation.js').then(async (m) => ((await m.lireInterrupteur(base)).allume ? m.ETATS_FACTURE : undefined))]);
+    return { ...reponse, etats: mots };
   } catch (e) {
     if (e?.codeServeur === 'action_inconnue') throw echec('ancienne');
     throw echec(e?.code === 'reconnexion' ? 'reconnexion' : 'panne', e?.message);

@@ -741,7 +741,7 @@ test('A64-5 filtre « Tests » : dernier groupe de la fenêtre ; « Seulement le
   await capturer(page, info, 'A64-5-seulement-tests');
   await expect(page.locator('tr[data-facture]')).toHaveCount(2);
   await page.locator('[data-action="filtres"]').click();
-  await fenetre(page).locator('[data-groupe="statut"]').getByRole('checkbox', { name: 'Acceptée' }).check();
+  await fenetre(page).locator('[data-groupe="statut"]').getByRole('checkbox', { name: 'Comptée' }).check();
   await appliquer(page);
   await expect(page.locator('tr[data-facture]')).toHaveCount(1); // h9 seulement
   await page.locator('.phrase-filtre', { hasText: 'Tests' }).getByRole('button').click();

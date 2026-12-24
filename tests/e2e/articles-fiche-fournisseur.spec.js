@@ -94,7 +94,7 @@ test('4 « Évolution des prix » : une seule courbe, celle de l’article ; rep
 test('5 aucun achat sur la période : quatre « – ⓘ »', async ({ page }) => {
   await demarrer(page, { route: 'achatsarticles/lu/r1/a1', tables: tables({ achats: false }) });
   await attendre(page, LU);
-  for (const [cle, bulle] of [['prix-moyen', 'Prix moyen non calculable : aucun achat sur la période.'], ['plus-bas', 'Aucun achat de cet article sur la période.'], ['dernier', 'Pas encore de prix : aucune ligne de facture acceptée pour cet article.'], ['achete', 'Aucun achat de cet article sur la période.']]) {
+  for (const [cle, bulle] of [['prix-moyen', 'Prix moyen non calculable : aucun achat sur la période.'], ['plus-bas', 'Aucun achat de cet article sur la période.'], ['dernier', 'Pas encore de prix : aucune ligne de facture qui compte pour cet article.'], ['achete', 'Aucun achat de cet article sur la période.']]) {
     await expect(champ(page, LU, cle)).toContainText('–');
     expect(await champ(page, LU, cle).innerHTML()).toContain(bulle);
   }

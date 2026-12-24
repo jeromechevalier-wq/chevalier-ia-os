@@ -402,7 +402,7 @@ export function texteCompteur(fournisseurs, visibles) {
 // ------------------------------------------------------------------ total dépensé (colonne « Total dépensé »)
 
 /** Les mots de la colonne. Le total ne compte que les factures ACCEPTÉES, HT, un avoir en négatif (la règle de « Dépensé » des autres écrans Achats : vue v_td_fournisseurs_factures). */
-export const TEXTE_INFO_TOTAL = 'Somme des montants HT des factures acceptées de ce fournisseur, avoirs déduits. Par défaut : les 12 derniers mois ; choisis « Toutes les factures » ou des dates dans l’entonnoir pour changer la période. Les factures non reliées à une fiche fournisseur ne sont pas comptées.';
+export const TEXTE_INFO_TOTAL = 'Somme des montants HT des factures qui comptent de ce fournisseur, avoirs déduits. Par défaut : les 12 derniers mois ; choisis « Toutes les factures » ou des dates dans l’entonnoir pour changer la période. Les factures non reliées à une fiche fournisseur ne sont pas comptées.';
 export const BULLE_TOTAL_NON_LU = 'Montants non lus : réessaie.';
 export const BULLE_TOTAL_NON_CALCULABLE = 'Montant manquant sur une facture : corrige-le dans la facture.';
 export const BULLE_TOTAL_TROP = 'Trop de factures pour calculer le total (plus de 20 000).';

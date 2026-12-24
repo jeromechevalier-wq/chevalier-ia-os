@@ -17,7 +17,7 @@ import { libelleUnite } from './fiche-logique.js';
 
 export const TITRE_BLOC = 'Prix d’achat réels';
 export const MESSAGE_SANS_LIEN = 'Aucun article interne lié. Lie cet article à un article interne des Achats pour voir son prix d’achat réel.';
-export const MESSAGE_SANS_FACTURE = 'Pas encore de facture acceptée pour cet article.';
+export const MESSAGE_SANS_FACTURE = 'Pas encore de facture qui compte pour cet article.';
 export const MESSAGE_PLUS_DE_FACTURE = 'Ses articles internes sont désactivés dans les Achats : plus de facture rapprochée.';
 export const MESSAGE_AUCUNE_REFERENCE = 'Aucun article interne de ce nom. Un article de fournisseur doit d’abord être rapproché dans Achats > Articles.';
 export const NOTE_LIENS = 'Les liens s’enregistrent tout de suite. Les autres champs, avec Enregistrer.';

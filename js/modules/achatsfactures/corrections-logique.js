@@ -36,7 +36,7 @@ export const BULLE_SIREN = 'Non lu sur la facture : clique ✎ pour le saisir.';
 export const BULLE_NON_CONSERVE = 'Non conservé avant cette fonction.';
 export const BULLE_AJOUTEE = 'Ligne ajoutée à la main : rien n’a été lu sur la facture.';
 export const BULLE_NON_LU = 'Non lu sur la facture.';
-export const BULLE_LIGNE_VIDE = 'Cette ligne est vide : elle sera ignorée à l’acceptation et dans les hausses.';
+export const BULLE_LIGNE_VIDE = 'Cette ligne est vide : elle sera ignorée dans les prix et dans les hausses.';
 export const BULLE_NEGOCIATION = 'Cette ligne est en négociation : son prix ne se corrige pas.';
 
 /** Les champs d'en-tête, dans l'ordre de la fiche. `sorte` : la forme de la saisie. */

@@ -151,8 +151,8 @@ test('P2.12 la recherche change le nombre, pas le titre ni l’adresse ; « 0 fa
   // la vue n'a aucune ligne : « 0 ✓ » et la phrase de la vue, jamais une page vide
   // (l'adresse de la vue retirée le 20/12/2026 s'ouvre toujours, sans erreur : un favori gardé ne casse pas)
   await page.goto('/?emulateurs=1#/achatsfactures/dev/acceptees-malgre-alerte');
-  await expect(titre(page)).toContainText('Acceptées malgré alerte');
-  expect(await texteDe(phrase(page))).toBe('0 ✓ · Aucune facture acceptée malgré une alerte.');
+  await expect(titre(page)).toContainText('Comptées malgré alerte');
+  expect(await texteDe(phrase(page))).toBe('0 ✓ · Aucune facture comptée malgré une alerte.');
   await expect(page.locator('[data-role="coche-vide"]')).toHaveCount(1);
   await expect(boutonVue(page)).toBeVisible();
   await capturer(page, 'P2.12-vue-vide');
@@ -242,7 +242,7 @@ test('P2.15 une vue illisible (M9) : grisée, non cliquable, avec un ⓘ dont la
     zone.style.cssText = 'position:fixed;left:300px;top:200px;z-index:50';
     zone.append(boutonVue({
       nom: 'Vue de départ', courante: 'a', surChoix: (id) => window.__choix.push(id),
-      groupes: [{ titre: 'Vues fournies', vues: [{ id: 'a', nom: 'Vue de départ', lisible: true }, { id: 'b', nom: 'Acceptées malgré alerte', lisible: false, raison: BULLE_VUE_ILLISIBLE }, { id: 'c', nom: 'Autre vue', lisible: true }] }, { titre: 'Vide', vues: [] }],
+      groupes: [{ titre: 'Vues fournies', vues: [{ id: 'a', nom: 'Vue de départ', lisible: true }, { id: 'b', nom: 'Comptées malgré alerte', lisible: false, raison: BULLE_VUE_ILLISIBLE }, { id: 'c', nom: 'Autre vue', lisible: true }] }, { titre: 'Vide', vues: [] }],
     }));
     document.body.append(zone);
   });
@@ -250,7 +250,7 @@ test('P2.15 une vue illisible (M9) : grisée, non cliquable, avec un ⓘ dont la
   const menu = page.locator('.menu-pop');
   await expect(menu.locator('.menu-pop-texte')).toHaveText(['Vues fournies']); // un article interne vide n'est pas montré
   const grise = menu.locator('.menu-vue-illisible');
-  await expect(grise.locator('button[disabled]')).toHaveText('Acceptées malgré alerte');
+  await expect(grise.locator('button[disabled]')).toHaveText('Comptées malgré alerte');
   expect(await infos(grise)).toEqual(['Cette vue ne peut pas s’afficher pour le moment.']);
   await grise.locator('button[data-role="info"]').click();
   await expect(grise.locator('[role="tooltip"]')).toBeVisible();
@@ -316,7 +316,7 @@ test('P2.17 recherche, filtres et tri conservés : 13 groupes de filtres dans l�
 test('P2.18 lignes et menu « … » conservés : malgré alerte, Avoir, test, menu, Examiner', async ({ page }) => {
   await ouvrir(page, { route: 'achatsfactures/dev/toutes', modifier: () => { window.__faux.factures.find((f) => f.id === 'h1').acceptee_malgre_alerte = true; } });
   // 20/12/2026 : la colonne « Statut » a disparu de la liste ; « acceptée malgré une alerte » reste un filtre (fenêtre « Filtres ») et se lit sur la fiche.
-  await expect(ligne(page, 'h1')).not.toContainText('Acceptée malgré alerte');
+  await expect(ligne(page, 'h1')).not.toContainText('Comptée malgré alerte');
   await page.locator('[data-action="filtres"]').click();
   await expect(page.getByRole('dialog').locator('[data-groupe="malgrealerte"], [data-groupe="malgreAlerte"], [data-groupe="malgre-alerte"]')).toHaveCount(1);
   await page.keyboard.press('Escape');

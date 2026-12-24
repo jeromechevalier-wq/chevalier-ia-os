@@ -212,7 +212,7 @@ test('2 (vues débranchées) « Tableau de bord des achats » reste au menu (ent
   const erreurs = erreursPage(page);
   await ouvrirListe(page);
   await menuElargi(page);
-  await expect(page.locator('.menu .menu-groupe[data-bloc="achats"] .menu-section:not([data-rubrique]) .menu-entree > .menu-texte')).toHaveText(['Fournisseurs', 'Chantiers', 'Tableau de bord des achats']);
+  await expect(page.locator('.menu .menu-groupe[data-bloc="achats"] .menu-section:not([data-rubrique]) .menu-entree > .menu-texte')).toHaveText(['Fournisseurs', 'Chantiers', 'Tableau de bord des achats', 'Rapports']); // 195
   const entree = page.locator('.menu .menu-entree[data-chemin="tableauachats/tableau"]');
   await expect(entree).toBeVisible();
   await entree.click();

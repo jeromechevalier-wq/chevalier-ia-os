@@ -26,7 +26,7 @@ export const texteInfoCourbeArticle = (unite) => `Le prix de cet article en euro
 /** Les bulles « – ⓘ » de la fiche (règle du 02/12/2026) : chaque case sans valeur dit pourquoi. */
 export const BULLES_FICHE_ARTICLE = Object.freeze({
   conclusion: 'Pas assez de données pour comparer : il faut au moins deux fournisseurs avec un prix sur la période.',
-  prix: 'Pas encore de prix : aucune ligne de facture acceptée pour cet article.',
+  prix: 'Pas encore de prix : aucune ligne de facture qui compte pour cet article.',
   ecart: 'Écart non calculable : il faut un prix de cet article et un autre fournisseur à comparer.',
   depense: 'Aucun achat de cet article sur la période.',
   surcout: 'Pas assez de données pour le calculer : moins de 3 mois d’achats, la base ne compare pas le même moins cher, ou elle calcule sur une autre période.',
