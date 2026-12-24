@@ -141,9 +141,10 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
     }
     else if (!silencieux && etat !== 'ok') etat = 'chargement';
     factureLue = f.id;
+    let r, relues; // relues undefined : pas encore demandées
     try {
       // Après un geste, les suggestions sont relues avec les choix : jamais une suggestion d'avant à côté d'un choix neuf. À l'ouverture, elles arrivent après, sans faire attendre l'étape.
-      const [r, relues] = await Promise.all([donnees().lireAffectation(f.id), silencieux && etat === 'ok' ? lireCategories(f.id) : undefined]);
+      [r, relues] = await Promise.all([donnees().lireAffectation(f.id), silencieux && etat === 'ok' ? lireCategories(f.id) : undefined]);
       if (n !== numero) return;
       if (relues !== undefined) mettreCategories(relues);
       if (r.absente) { etat = 'absente'; endroits = []; lignes = []; propositions = new Map(); lus = new Map(); luFacture = null; etapeOuverte = null; /* relecture Fable PR 1340 : sans barre, aucune étape ouverte (la carte reste à sa place d'avant) */ } else { etat = 'ok'; endroits = r.endroits; lignes = r.lignes; propositions = propositionsParBon(r.propositions); lus = lusParBon(r.propositions); luFacture = luSurLaFacture(r.propositionFacture); etoiles.mettre(r.liens); }
@@ -155,7 +156,7 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
     redessiner();
     // Lue à part, après l'affectation : une panne des comptes ne touche pas les autres étapes. Une catégorie changée peut changer un compte proposé.
     if (etat === 'ok') void comptes.charger(f.id, { discret: true });
-    if (etat === 'ok' && !silencieux) void lireCategories(f.id).then((rangees) => { if (n === numero && rangees) { mettreCategories(rangees); redessiner(); } });
+    if (etat === 'ok' && relues === undefined) void lireCategories(f.id).then((rangees) => { if (n === numero && rangees) { mettreCategories(rangees); redessiner(); } });
   }
 
   // ------------------------------------------------------------ A9 : le clic sur une rangée surligne CETTE ligne (ou ce bon) sur le PDF

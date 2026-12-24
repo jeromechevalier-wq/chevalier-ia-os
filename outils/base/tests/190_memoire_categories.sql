@@ -143,8 +143,20 @@ select pg_temp.egal(pg_temp.vu('F1', 'L1'), 'valide materiaux', 'MC-B1 : choisi 
 select pg_temp.egal((select v.jamais_repondu::text || v.retenable || (v.choisi_par = 'alice@exemple.test') from public.v_categories_facture v where v.facture_id = pg_temp.id('F1') and v."position" = 1), 'falsetruetrue', 'MC-B1 : ce que la vue rend');
 
 -- La clé d'article est celle du carnet des comptes (181).
-select pg_temp.egal(bool_and(public.cle_article_lu(x.c, x.d) is not distinct from public.cle_article_compte(x.c, x.d)), true, 'M2 : même clé sur dix cas')
+select pg_temp.egal(bool_and(public.cle_article_lu(pg_temp.id('FA'), x.c, x.d) is not distinct from public.cle_article_compte(x.c, x.d)), true, 'M2 : même clé sur dix cas')
   from (values ('C-1', 'Ciment'), (null, 'Ciment'), ('', 'Vis à rallonge'), ('  ', 'É à Ü'), ('é-12/B', null), (null, null), ('', ''), ('---', 'Sable'), (null, repeat('x y ', 200)), ('A 1.2', 'z')) x(c, d);
+
+-- Un code qui ne désigne pas un produit (reference_utile, 073) : la clé est la désignation.
+select pg_temp.fa('N1', 'A', array['Colle blanche', 'Mastic gris'], array['9', '9']);
+select pg_temp.cat('N1', 'L1', 'materiaux');
+select pg_temp.egal((select n.cle || ' ' || coalesce(n.code, '-') from public.carnet_categories n where n.designation = 'Colle blanche'), 'd:colle blanche -', 'M2 : code « 9 » : la désignation fait la clé, le code n''est pas gardé');
+select pg_temp.fa('N2', 'A', array['Mastic gris', 'COLLE blanche'], array['9', '7']);
+select pg_temp.egal(pg_temp.vu('N2', 'L1') || ' / ' || pg_temp.vu('N2', 'L2'), 'a_choisir / propose materiaux(-)', 'M2 : même code « 9 », autre produit : rien ; même désignation : suggéré');
+select pg_temp.cat('N2', 'L1', 'outils');
+select pg_temp.egal(pg_temp.lien('Colle blanche') || ' | ' || pg_temp.lien('Mastic gris'), 'materiaux manuel 0 0/0 | outils manuel 0 0/0', 'M2 : chacun son habitude');
+select pg_temp.hors('fournisseurs', format('update public.fournisseurs set codes_courts_vrais = array[''12''] where id = %L', pg_temp.id('FA')));
+select pg_temp.egal(public.cle_article_lu(pg_temp.id('FA'), '12', 'Mastic') || ' ' || public.cle_article_lu(pg_temp.id('FB'), '12', 'Mastic') || ' ' || coalesce(public.cle_article_lu(pg_temp.id('FA'), '9', null), 'rien'),
+  'c:12 d:mastic rien', 'M2 : un code court déclaré vrai chez ce fournisseur compte, pas chez un autre ; ni code utile ni désignation : pas de clé');
 
 -- ------------------------------------------------------------------ MC-B2, MC-B3 : suggéré sous un bon d'une autre catégorie ; rien d'écrit ; validé par le geste ordinaire
 select pg_temp.fa('F2', 'A', array['CIMENT gris 35 kg', 'Gravier'], array['c 1', 'G-1'], array[2]);
@@ -194,6 +206,34 @@ select pg_temp.egal(concat_ws(' | ', pg_temp.lien('Parpaing'), pg_temp.lien('Pin
 select pg_temp.egal(pg_temp.vu('G1', 'L2'), 'propose outils(materiaux)', 'MC-B6 : la pince garde sa suggestion');
 select pg_temp.cat('G1', 'F', 'materiaux');
 select pg_temp.egal(pg_temp.lien('Autre bon') || ' | ' || pg_temp.lien('Parpaing'), 'materiaux manuel 0 0/0 | materiaux manuel 1 1/0', 'MC-B6 : toute la facture : seulement les lignes qui la suivent');
+
+-- Une erreur de clic sur le bon, corrigée au même endroit : le lien né sur cette facture suit la correction, tant qu'aucune autre facture n'en a rien dit.
+select pg_temp.fa('E1', 'A', array['Équerre', 'Cornière'], array['EQ-1', 'CO-1'], array[2]);
+select pg_temp.cat('E1', 'B1', 'outils');
+select pg_temp.egal(pg_temp.lien('Équerre') || ' | ' || pg_temp.lien('Cornière'), 'outils manuel 0 0/0 | outils manuel 0 0/0', 'MC-B6 : nés avec l''erreur');
+select pg_temp.cat('E1', 'B1', 'materiaux');
+select pg_temp.egal(pg_temp.lien('Équerre') || ' | ' || pg_temp.vu('E1', 'L1'), 'materiaux manuel 0 0/1 | herite materiaux', 'MC-B6 : la correction sur le bon remplace le lien né ici');
+select pg_temp.fa('E2', 'A', array['Équerre', 'Rondelle'], array['EQ-1', 'RO-1']);
+select pg_temp.cat('E2', 'F', 'outils');
+select pg_temp.egal(pg_temp.lien('Équerre') || ' | ' || pg_temp.lien('Rondelle'), 'materiaux manuel 0 0/1 | outils manuel 0 0/0', 'MC-B6 : né sur une autre facture : le lien ne bouge pas');
+select pg_temp.cat('E2', 'F', 'materiaux');
+select pg_temp.egal(pg_temp.lien('Équerre') || ' | ' || pg_temp.lien('Rondelle'), 'materiaux manuel 1 1/1 | materiaux manuel 0 0/1', 'MC-B6 : la correction sur toute la facture ; l''équerre est validée par une autre facture');
+select pg_temp.cat('E1', 'B1', 'locations');
+select pg_temp.egal(concat_ws(' | ', pg_temp.lien('Équerre'), pg_temp.vu('E1', 'L1'), pg_temp.lien('Cornière')), 'materiaux manuel 1 1/1 | propose materiaux(locations) | locations manuel 0 0/1', 'MC-B6 : une autre facture l''a validé : il ne bouge plus ; la cornière, si');
+
+-- Une ligne qui n'a plus de catégorie ne compte plus, au bon et à la ligne ; celle qui garde la sienne reste comptée.
+select pg_temp.fa('K0', 'A', array['Goujon', 'Cale'], array['GO-1', 'CA-1']);
+select pg_temp.cat('K0', 'F', 'materiaux');
+select pg_temp.fa('K1', 'A', array['Goujon', 'Cale'], array['GO-1', 'CA-1'], array[2]);
+select pg_temp.cat('K1', 'L2', 'materiaux');
+select pg_temp.cat('K1', 'B1', 'materiaux');
+select pg_temp.egal(pg_temp.lien('Goujon') || ' | ' || pg_temp.lien('Cale'), 'materiaux manuel 1 1/0 | materiaux manuel 1 1/0', 'M5 : les deux validées');
+select pg_temp.cat('K1', 'B1', 'comme');
+select pg_temp.egal(concat_ws(' | ', pg_temp.compte('K1', 1), pg_temp.lien('Goujon'), pg_temp.lien('Cale')), '- | materiaux manuel 0 0/0 | materiaux manuel 1 1/0', 'M5 : le bon n''a plus de catégorie : sa ligne ne compte plus, celle qui a la sienne reste');
+select pg_temp.cat('K1', 'L2', 'comme');
+select pg_temp.egal(pg_temp.compte('K1', 2) || ' | ' || pg_temp.lien('Cale'), '- | materiaux manuel 0 0/0', 'M5 : pareil pour une ligne');
+select pg_temp.cat('K1', 'B1', 'materiaux');
+select pg_temp.egal(pg_temp.lien('Goujon') || ' | ' || pg_temp.lien('Cale'), 'materiaux manuel 1 1/0 | materiaux manuel 1 1/0', 'M5 : rechoisie, elle compte de nouveau');
 
 -- ------------------------------------------------------------------ MC-B7 : l'habitude commune d'un bon : UNE suggestion, sur le bon
 select pg_temp.fa('G2', 'A', array['Parpaing', 'Treillis', 'Parpaing', 'Pince', 'Parpaing'], array['PA-1', 'TR-1', 'PA-1', 'PI-1', 'PA-1'], array[3, 2]);

@@ -1,7 +1,7 @@
 // 190 (24/12/2026) : la mémoire des catégories dans l'étape « Chantier » : l'habitude d'un article est suggérée, jamais enregistrée sans clic ; le dernier choix gagne. Un test par critère (MC-E1 à MC-E12).
 // Aucun réseau réel : _faux-affectation.js et _faux-categories.js. Données inventées (dépôt public). Captures (claires et sombres) seulement si CAPTURES_MC est donné (jamais commitées).
 import { test, expect, attendreCalme } from './outils.js';
-import { factures, A, ouvrirFiche, ronds, etape, caseBon, quoiFacture, quoiBon, ouvrirEtape, choisir, affectations } from './_faux-affectation.js';
+import { AGENCE, factures, A, ouvrirFiche, ronds, etape, caseBon, quoiFacture, quoiBon, ouvrirEtape, choisir, affectations } from './_faux-affectation.js';
 
 const DOSSIER = process.env.CAPTURES_MC;
 async function capturer(page, nom, haut) {
@@ -234,4 +234,23 @@ test('MC-E12b la vue en panne : même chose ; les choix passent', async ({ page 
   await choisir(page, quoiFacture(page), 'Matériaux');
   await expect(quoiFacture(page)).toHaveAttribute('data-style', 'ici');
   await expect(etape(page).locator('.erreur')).toHaveCount(0);
+});
+test('MC-E12c l’étape était en panne à l’ouverture ; la fiche se relit sans bruit après un autre geste : les suggestions arrivent avec les choix', async ({ page }) => {
+  await ouvrirFiche(page, 'af1', { liensIa: { af1: [] }, agencesPosees: true, agences: [AGENCE('50000000500008')], endroits: [CHANTIER(), quoi('bon', '8812', 'fournitures')], categories: { liens: { [MORTIER]: { categorie: 'materiaux' } } }, vuesEnPanne: true });
+  await expect(ronds(page).locator('[data-etat="affectation-illisible"]')).toBeVisible();
+  // Le geste sur l'agence est refusé (« vient de changer ») : la fiche se relit toute seule.
+  await page.evaluate(() => { window.__faux.vuesEnPanne = false; window.__faux.refusAgence = { code: 'a_change', message: 'Cette facture vient de changer : recharge la page.' }; });
+  await page.locator('[data-bloc="champs"] [data-champ="agence"] [data-action="valider-case"]').click();
+  await expect(ronds(page).locator('[data-etat="affectation-illisible"]')).toHaveCount(0);
+  await ouvrirEtape(page);
+  await expect(quoiLigne(page, 1)).toHaveText(/✨ Matériaux/);
+});
+
+test('MC-E13 une erreur de clic sur un bon, corrigée au même endroit : l’habitude qui vient de naître suit la correction', async ({ page }) => {
+  await ouvrir(page);
+  await choisir(page, quoiBon(page, '8812'), 'Outils');
+  await expect.poll(async () => (await lien(page, MORTIER))?.categorie).toBe('outils');
+  await choisir(page, quoiBon(page, '8812'), 'Matériaux');
+  await expect.poll(async () => (await lien(page, MORTIER))?.categorie).toBe('materiaux');
+  await expect(rangLigne(page, 1)).toContainText('comme le bon');
 });

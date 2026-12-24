@@ -68,7 +68,7 @@ export function poserFauxCategories(depart) {
     }
     return null;
   };
-  /** Après un geste « Quoi » : ce que la base retient (une ligne : le dernier choix gagne ; un bon, toute la facture : jamais contre une autre habitude). */
+  /** Après un geste « Quoi » : ce que la base retient (une ligne : le dernier choix gagne ; un bon, toute la facture : jamais contre une autre habitude, sauf née sur cette facture). */
   window.__fauxCategories.apprendre = (f, corps, o) => {
     if (corps.reponse === 'a_choisir') return;
     for (const x of vues(f, o)) {
@@ -78,7 +78,8 @@ export function poserFauxCategories(depart) {
       const lien = e.liens[cle];
       if (lien?.mode_ia === 'sans_ia') continue;
       if (lien && lien.categorie === x.recue) { const c = `${lien.id}/${f.id}`; if (!e.nes.has(c) && !e.comptes.has(c)) { e.comptes.add(c); lien.suite += 1; } continue; }
-      if (lien && corps.niveau !== 'ligne') continue;
+      const neIci = lien && e.nes.has(`${lien.id}/${f.id}`) && ![...e.comptes].some((c) => c.startsWith(`${lien.id}/`)); // une erreur de clic se corrige au même endroit
+      if (lien && corps.niveau !== 'ligne' && !neIci) continue;
       if (lien) e.archives.push(lien);
       e.n += 1;
       e.liens[cle] = { id: `cat-neuf-${e.n}`, categorie: x.recue, mode_ia: 'manuel', suite: 0 };

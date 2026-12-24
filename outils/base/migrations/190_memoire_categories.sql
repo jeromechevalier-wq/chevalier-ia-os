@@ -1,5 +1,5 @@
 -- 190 : LA MÉMOIRE DES CATÉGORIES : « chez ce fournisseur, cet article → cette catégorie » (étape « Chantier » d'une facture d'achat ; essai et réponses du propriétaire du 24/12/2026).
--- PAS ENCORE INSTALLÉE. À installer APRÈS 100, 136, 145, 177 et 178 (garde en tête ; 181 n'est pas demandée) : sauvegarde, répétition à blanc, UNE transaction (psql -X -1 -v ON_ERROR_STOP=1,
+-- PAS ENCORE INSTALLÉE. À installer APRÈS 073, 100, 136, 145, 177 et 178 (garde en tête ; 181 n'est pas demandée) : sauvegarde, répétition à blanc, UNE transaction (psql -X -1 -v ON_ERROR_STOP=1,
 -- set local lock_timeout = '5s'), comptages avant et après (affectations_achats, factures_identite, lignes_facture_lues inchangées). Le code marche sans elle. Rejouable.
 -- Modifie des données existantes : NON (deux tables neuves, vides). Aucune fonction « security definer ». AUCUN APPEL À UNE IA : la mémoire est apprise des choix des personnes, à partir de
 -- l'installation (pas de reprise des anciennes factures).
@@ -10,8 +10,9 @@
 -- CE QUI S'APPREND (retenir_categorie_du_geste ; le geste d'une personne sur la question « Quoi ? », par l'écran ou son assistant)
 --   1. SUR UNE LIGNE : la catégorie que la ligne montre après le geste devient l'habitude de son article : choisie, suggestion validée, « Comme le bon », même valeur que le bon, ou choix répété.
 --      Une autre habitude était retenue : l'ancien lien reçoit « autre » et est archivé, un lien neuf naît en « je valide moi-même » (LE DERNIER CHOIX GAGNE).
---   2. SUR UN BON OU TOUTE LA FACTURE : les articles des lignes qui suivent. Article inconnu : retenu. Même habitude : une validation. Une autre habitude : RIEN, la ligne garde sa suggestion.
---   3. Un lien « sans IA » ne bouge pas. « À choisir » sur toute la facture : ce qui était compté pour les lignes qui n'ont plus de catégorie ne compte plus.
+--   2. SUR UN BON OU TOUTE LA FACTURE : les articles des lignes qui suivent. Article inconnu : retenu. Même habitude : une validation. Une autre habitude : RIEN, la ligne garde sa suggestion,
+--      SAUF si cette habitude est née sur CETTE facture et qu'aucune autre facture n'en a rien dit : c'est une correction, elle la remplace (décision du propriétaire du 24/12/2026).
+--   3. Un lien « sans IA » ne bouge pas. Une ligne de l'endroit du geste qui n'a plus de catégorie (« À choisir », ou « Comme au-dessus » sans rien au-dessus) : ce qui était compté ne compte plus.
 --   4. Rien pour une ligne sans code ni désignation, vide, ou toute sur « Aucun chantier », ni chez un fournisseur non reconnu.
 -- POURQUOI DANS affecter_facture et pas dans un déclencheur : deux de ses trois sorties n'écrivent rien dans affectations_achats (« déjà posé », « même valeur qu'au-dessus »), et la règle 1 vaut
 --   pour elles. Le corps est celui de 100, mot pour mot ; seuls ajouts, marqués « 190 » : l'appel avant chaque sortie. UN CHOIX N'EST JAMAIS REFUSÉ À CAUSE DE LA MÉMOIRE : une erreur inattendue
@@ -27,8 +28,9 @@ do $$ begin perform set_config('app.utilisateur', 'migration', false); perform s
 do $$ begin
   if to_regclass('public.affectations_achats') is null or to_regprocedure('public.affecter_facture(uuid,text,text,text,uuid,integer,text,uuid,text,jsonb,bigint,uuid,text,uuid)') is null
      or to_regprocedure('public.norme_nom_chantier(text)') is null or to_regclass('public.v_factures_test') is null or to_regprocedure('public.geste_d_une_personne()') is null
-     or to_regprocedure('public.fournisseur_lu_facture(uuid)') is null or to_regprocedure('public.validations_de_suite(uuid)') is null then
-    raise exception '190 demande les migrations 100, 136, 145, 177 et 178';
+     or to_regprocedure('public.fournisseur_lu_facture(uuid)') is null or to_regprocedure('public.validations_de_suite(uuid)') is null
+     or to_regprocedure('public.reference_utile(uuid,text,text)') is null then
+    raise exception '190 demande les migrations 073, 100, 136, 145, 177 et 178';
   end if;
 end $$;
 do $$ begin
@@ -37,19 +39,21 @@ do $$ begin
 end $$;
 
 -- ------------------------------------------------------------------ 1. Les deux tables
--- LA CLÉ D'UN ARTICLE : son code, sinon sa désignation (majuscules, accents et ponctuation ignorés). La même règle que le carnet des comptes (cle_article_compte, 181), écrite ici pour ne pas
--- dépendre de lui ; un test compare les deux. Rien d'écrit : pas de clé, rien n'est retenu.
-create or replace function public.cle_article_lu(p_code text, p_designation text) returns text
-language sql immutable parallel safe
+-- LA CLÉ D'UN ARTICLE chez un fournisseur : son code s'il désigne vraiment un produit (reference_utile, 073 : ni un code d'un ou deux chiffres, ni un code écarté), sinon sa désignation (majuscules,
+-- accents et ponctuation ignorés). Sans cela, tous les produits imprimés avec le même code « 9 » auraient la même habitude. Pour un vrai code, la même clé que le carnet des comptes
+-- (cle_article_compte, 181), écrite ici pour ne pas dépendre de lui ; un test compare les deux. Rien d'utilisable : pas de clé, rien n'est retenu.
+create or replace function public.cle_article_lu(p_fournisseur_id uuid, p_code text, p_designation text) returns text
+language sql   -- volatile (défaut) : elle lit des tables, par reference_utile
 set search_path = public, pg_temp as $$
-  select left(coalesce('c:' || public.norme_nom_chantier(p_code), 'd:' || public.norme_nom_chantier(p_designation)), 300)
+  select left(coalesce('c:' || case when public.reference_utile(p_fournisseur_id, p_code, public.normaliser_texte(p_designation)) is not null then public.norme_nom_chantier(p_code) end,
+                       'd:' || public.norme_nom_chantier(p_designation)), 300)
 $$;
 
 create table if not exists public.carnet_categories (
   id uuid primary key default gen_random_uuid(),
   fournisseur_id uuid not null,
   cle text not null,                                -- cle_article_lu : « c: » et le code, ou « d: » et la désignation
-  code text,                                        -- le code tel qu'il est écrit sur la facture du premier choix
+  code text,                                        -- le code tel qu'il est écrit sur la facture du premier choix ; vide s'il ne compte pas (073)
   designation text not null,                        -- la désignation, pareil
   categorie text not null,
   mode_ia text not null default 'manuel',
@@ -158,7 +162,7 @@ set search_path = public, pg_temp as $$
            n.id as lien_id, n.categorie as lien_categorie, n.mode_ia, n.auto_depuis, case when l.utile and n.mode_ia <> 'sans_ia' then n.categorie end as habitude
       from lignes l
       join public.lignes_facture_detail d on d.id = l.ligne_id
-      cross join lateral (select public.cle_article_lu(d.reference_fournisseur, d.designation) as cle) k
+      cross join lateral (select public.cle_article_lu((select f.id from four f), d.reference_fournisseur, d.designation) as cle) k
       left join lateral (select x.numero from bons x where not d.ajoutee_a_la_main and l."position" between x.premiere_ligne and x.derniere_ligne order by x.rang limit 1) b on true
       left join reponses r on r.question = 'quoi' and r.niveau = 'ligne' and r.ligne_id = l.ligne_id
       left join public.carnet_categories n on n.fournisseur_id = (select f.id from four f) and n.cle = k.cle and n.archive_le is null),
@@ -243,25 +247,27 @@ begin
   insert into public.carnet_categories_verdicts (lien_id, facture_id, ligne_id, verdict) values (p_lien_id, p_facture_id, p_ligne_id, v_verdict);
 end $$;
 
--- L'article d'UNE ligne et la catégorie qu'elle montre. p_remplacer : le geste portait sur la ligne elle-même (le dernier choix gagne) ; sinon une autre habitude ne bouge pas.
+-- L'article d'UNE ligne et la catégorie qu'elle montre. p_remplacer : le geste portait sur la ligne elle-même (le dernier choix gagne) ; sinon une autre habitude ne bouge pas, sauf si elle est
+-- née sur cette facture et qu'aucune autre facture n'en a rien dit (la personne corrige ce qu'elle vient de choisir).
 -- Deux personnes font naître le même lien en même temps : un seul reste (index carnet_categories_en_vigueur).
 create or replace function public.carnet_categories_retenir(p_fournisseur_id uuid, p_facture_id uuid, p_ligne_id uuid, p_categorie text, p_remplacer boolean) returns void
 language plpgsql
 set search_path = public, pg_temp as $$
 declare v_l record; v_n record; v_id uuid;
 begin
-  select d.reference_fournisseur as code, d.designation, public.cle_article_lu(d.reference_fournisseur, d.designation) as cle into v_l from public.lignes_facture_detail d where d.id = p_ligne_id;
+  select d.reference_fournisseur as code, d.designation, public.cle_article_lu(p_fournisseur_id, d.reference_fournisseur, d.designation) as cle into v_l from public.lignes_facture_detail d where d.id = p_ligne_id;
   if v_l.cle is null or p_fournisseur_id is null or p_categorie is null then return; end if;
   select n.id, n.categorie, n.mode_ia into v_n from public.carnet_categories n where n.fournisseur_id = p_fournisseur_id and n.cle = v_l.cle and n.archive_le is null for update;
   if found then
     if v_n.mode_ia = 'sans_ia' then return; end if;
     if v_n.categorie = p_categorie then perform public.carnet_categories_noter(v_n.id, p_facture_id, p_ligne_id, 'valide'); return; end if;
-    if not p_remplacer then return; end if;
+    if not p_remplacer and (not exists (select 1 from public.carnet_categories_verdicts v where v.lien_id = v_n.id and v.facture_id = p_facture_id and v.verdict = 'appris')
+                            or exists (select 1 from public.carnet_categories_verdicts v where v.lien_id = v_n.id and v.facture_id <> p_facture_id)) then return; end if;
     perform public.carnet_categories_noter(v_n.id, p_facture_id, p_ligne_id, 'autre');
     update public.carnet_categories set archive_le = now(), archive_par = public.utilisateur_courant() where id = v_n.id;
   end if;
   insert into public.carnet_categories (fournisseur_id, cle, code, designation, categorie)
-  values (p_fournisseur_id, v_l.cle, left(nullif(btrim(v_l.code), ''), 80), left(coalesce(nullif(btrim(v_l.designation), ''), btrim(v_l.code)), 300), p_categorie)
+  values (p_fournisseur_id, v_l.cle, case when v_l.cle like 'c:%' then left(nullif(btrim(v_l.code), ''), 80) end, left(coalesce(nullif(btrim(v_l.designation), ''), btrim(v_l.code)), 300), p_categorie)
     on conflict (espace_id, fournisseur_id, cle) where archive_le is null do nothing returning id into v_id;
   if v_id is not null then perform public.carnet_categories_noter(v_id, p_facture_id, p_ligne_id, 'appris'); end if;
 end $$;
@@ -285,6 +291,20 @@ begin
       perform public.carnet_categories_noter(v_l.lien_id, p_facture_id, v_l.ligne_id, 'aucun');
     end loop;
   else
+    -- Les lignes de l'endroit qui n'ont plus de catégorie (« Comme au-dessus » sans rien au-dessus) ne comptent plus.
+    for v_l in
+      with a as materialized (select distinct x.ligne_id, x."position" from public.v_affectation_lignes x where x.facture_id = p_facture_id and x.rangee = 'ligne' and x.categorie is null),
+      b as materialized (select btrim(y.numero) as numero, y.premiere_ligne, y.derniere_ligne, y.rang from public.bons_de_facture(p_facture_id) y where p_niveau = 'bon')
+      select distinct v.lien_id, v.ligne_id
+        from a join public.lignes_facture_detail d on d.id = a.ligne_id
+        join public.carnet_categories_verdicts v on v.facture_id = p_facture_id and v.ligne_id = a.ligne_id
+        join public.carnet_categories n on n.id = v.lien_id and n.archive_le is null and n.mode_ia <> 'sans_ia'
+       where case p_niveau when 'ligne' then a.ligne_id = p_ligne_id
+               when 'bon' then not d.ajoutee_a_la_main and (select b.numero from b where a."position" between b.premiere_ligne and b.derniere_ligne order by b.rang limit 1) = p_bon_numero
+               else false end
+    loop
+      perform public.carnet_categories_noter(v_l.lien_id, p_facture_id, v_l.ligne_id, 'aucun');
+    end loop;
     -- Dans l'ordre des articles : deux personnes sur deux factures prennent les mêmes verrous dans le même ordre.
     for v_l in
       with a as materialized (
@@ -298,7 +318,7 @@ begin
                when 'facture' then a.categorie_vient_de = 'facture'
                else a.categorie_vient_de <> 'ligne' and not d.ajoutee_a_la_main
                     and (select b.numero from b where a."position" between b.premiere_ligne and b.derniere_ligne order by b.rang limit 1) = p_bon_numero end
-       order by public.cle_article_lu(d.reference_fournisseur, d.designation), a."position"
+       order by public.cle_article_lu(v_four, d.reference_fournisseur, d.designation), a."position"
     loop
       -- « Comme au-dessus » ne retient que ce qu'une PERSONNE a choisi au-dessus (jamais une catégorie posée par un automatique).
       continue when p_reponse = 'comme_au_dessus' and v_l.categorie_vient_de in ('bon', 'facture') and not coalesce((
@@ -561,7 +581,7 @@ do $$
 declare f text;
 begin
   execute 'grant usage on sequence ' || pg_get_serial_sequence('public.carnet_categories_verdicts', 'ordre') || ' to porte';
-  foreach f in array array['cle_article_lu(text, text)', 'validations_de_suite_categorie(uuid)', 'carnet_categories_garde()', 'categories_de_facture(uuid)', 'carnet_categories_noter(uuid, uuid, uuid, text)',
+  foreach f in array array['cle_article_lu(uuid, text, text)', 'validations_de_suite_categorie(uuid)', 'carnet_categories_garde()', 'categories_de_facture(uuid)', 'carnet_categories_noter(uuid, uuid, uuid, text)',
                            'carnet_categories_retenir(uuid, uuid, uuid, text, boolean)', 'retenir_categorie_du_geste(uuid, text, text, uuid, text, text)', 'regler_mode_categorie(uuid, text, text)',
                            'supprimer_lien_categorie(uuid)', 'affecter_facture(uuid, text, text, text, uuid, integer, text, uuid, text, jsonb, bigint, uuid, text, uuid)'] loop
     execute format('revoke all on function public.%s from public, indicateurs, robot_reflets, robot_courrier, robot_lecture', f);

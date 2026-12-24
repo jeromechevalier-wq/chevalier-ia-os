@@ -7,7 +7,7 @@ do $$ begin
   if to_regclass('public.carnet_categories') is null then raise exception '190-revenir : la migration 190 n''est pas installée'; end if;
 end $$;
 revoke all on public.carnet_categories, public.carnet_categories_verdicts, public.v_categories_facture, public.v_carnet_categories from public, porte, robot_reflets, indicateurs, robot_courrier, robot_lecture;
-revoke all on function public.cle_article_lu(text, text), public.validations_de_suite_categorie(uuid), public.categories_de_facture(uuid), public.carnet_categories_noter(uuid, uuid, uuid, text),
+revoke all on function public.cle_article_lu(uuid, text, text), public.validations_de_suite_categorie(uuid), public.categories_de_facture(uuid), public.carnet_categories_noter(uuid, uuid, uuid, text),
   public.carnet_categories_retenir(uuid, uuid, uuid, text, boolean), public.retenir_categorie_du_geste(uuid, text, text, uuid, text, text), public.regler_mode_categorie(uuid, text, text),
   public.supprimer_lien_categorie(uuid) from public, porte;
 -- Le corps de 100, mot pour mot (create or replace garde ses droits).
