@@ -32,7 +32,7 @@ describe('A1 déclaration : cinq modules réservés à un seul compte, jamais ch
       assert.deepEqual(m.collections, [], id);
       assert.deepEqual(m.outilsMcp, [], id);
       assert.deepEqual(m.dependances, [], id);
-      assert.deepEqual(m.ecrans.map((e) => e.route), id === 'achatsfactures' ? [ROUTES[id], 'achatsfactures/historique'] : [ROUTES[id]], id);   // H2 : l'écran Historique des Achats
+      assert.deepEqual(m.ecrans.map((e) => e.route), id === 'achatsfactures' ? [ROUTES[id], 'achatsfactures/historique'] : id === 'tableauachats' ? [ROUTES[id], 'tableauachats/rapports'] : [ROUTES[id]], id);   // 195 : + « Rapports »   // H2 : l'écran Historique des Achats
       assert.equal(m.entreeMenu, ROUTES[id], id);
       assert.equal(moduleDeRoute(id)?.id, id);
     }
@@ -72,9 +72,9 @@ describe('A2 menu : un seul bloc « Achats »', () => {
     assert.deepEqual(blocs[0].titres, ['Factures', 'Prix', 'Articles', null]);
     assert.deepEqual(blocs[0].sections.map((s) => s.map((e) => e.libelle)), [
       ['Factures en cours', 'Factures', 'Historique'], ['Prix en hausse', 'Négociations'], ['Articles', 'Articles à rapprocher'],
-      ['Fournisseurs', 'Chantiers', 'Tableau de bord des achats'], // les deux vues « (à décider) » débranchées le 01/12/2026 (Q62, Q63)
+      ['Fournisseurs', 'Chantiers', 'Tableau de bord des achats', 'Rapports'], // 195 : + « Rapports » ; les deux vues « (à décider) » débranchées le 01/12/2026 (Q62, Q63)
     ]);
-    assert.deepEqual(blocs[0].entrees.map((e) => e.chemin), [...ACHATS.map((id) => ROUTES[id]), 'achatsfactures/historique']);   // H2 : + l'écran Historique // les écrans des modules restent déclarés (routes servies)
+    assert.deepEqual(blocs[0].entrees.map((e) => e.chemin), [...ACHATS.map((id) => ROUTES[id]), 'tableauachats/rapports', 'achatsfactures/historique']);   // H2 : + l'écran Historique // les écrans des modules restent déclarés (routes servies)
   });
   test('A2 chaque module reste vendable seul : un seul module actif ne donne que ses entrées du menu par métiers (ses rubriques, sans les autres)', () => {
     const attendu = {
@@ -83,7 +83,7 @@ describe('A2 menu : un seul bloc « Achats »', () => {
       achatsarticles: [['achatsarticles/liste', 'achatsarticles/liste/suggestions']],
       achatsfactures: [['achatsfactures/liste/a-examiner', 'achatsfactures/liste', 'achatsfactures/historique']],
       // « Négociations » porte le module qui compte (tableauachats) et mène à la liste des fournisseurs ; ce cas isolé n'existe pas dans une maison réelle (groupe Achats allumé ensemble).
-      tableauachats: [['tableauachats/prix-en-hausse', 'achatsfournisseurs/liste/negociations'], ['tableauachats/tableau']],
+      tableauachats: [['tableauachats/prix-en-hausse', 'achatsfournisseurs/liste/negociations'], ['tableauachats/tableau', 'tableauachats/rapports']],
     };
     for (const id of ACHATS) {
       const blocs = blocsDuMenu([id]);

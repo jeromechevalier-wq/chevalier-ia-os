@@ -106,7 +106,9 @@ export const RPC_NAVIGATEUR = Object.freeze(['lister_favoris_os', 'basculer_favo
   'liste_unites',
   // 097 (C3-1, 15/12/2026) : ce que touche un changement d'unité d'un article interne (nombre d'articles, de suggestions de l'IA, de liens de vente), lu par l'écran avant la
   // confirmation. Lecture seule (fonction stable), permise au seul rôle porte par 097.
-  'unite_reference_impact']);
+  'unite_reference_impact',
+  // 195 (24/12/2026) : le rapport des achats par catégorie (lecture seule, fonction stable) : écran « Rapports » ; aussi à l'assistant, jamais à n8n.
+  'rapport_categories_achat']);
 /**
  * Tables et vues que le NAVIGATEUR peut lire (relecture Fable du 26/11/2026 : sans cette liste, il lisait tout ce que le rôle `porte` voit, par exemple
  * les favoris ou les tickets d'un autre compte). Relevé exact des lectures des écrans (grep de `.lire(` dans les dossiers js/modules/achats… et js/modules/tableauachats/,
@@ -326,7 +328,8 @@ export const LECTURES_ASSISTANT = Object.freeze(['factures', 'chantiers', 'etabl
  * (16/12/2026), liste_unites (009, 095 : la liste fermée des unités d'un article interne, lecture seule, fonction immuable, déjà permise au rôle porte). demander_ticket_n8n
  * reste en PREMIER : assistant-achats.js lit RPC_ASSISTANT[0].
  */
-export const RPC_ASSISTANT = Object.freeze(['demander_ticket_n8n', 'liste_unites']);
+export const RPC_ASSISTANT = Object.freeze(['demander_ticket_n8n', 'liste_unites',
+  'rapport_categories_achat']); // 195 (24/12/2026) : le même calcul que l'écran « Rapports », lecture seule
 /** Fonctions d'installation de la base : jamais par la porte, même pour n8n. */
 // 12/12/2026 : les gestes IBAN (iban_faux, iban_change, iban_exact, saisir_iban) ne sont plus des actions : l'IBAN est une simple information. Les noms de fonctions
 // d'IBAN restent dans cette liste par sécurité (les fonctions SQL existent encore dans les bases installées et restent fermées à n8n).
@@ -379,7 +382,9 @@ export const RPC_INTERDITES_N8N = Object.freeze(['poser_socle', 'poser_reflet', 
   // 149 et AD3 (152) : créer une agence (un clic d'une personne) et ranger l'agence trouvée (le robot des règles seulement) : jamais par /rpc pour n8n.
   'creer_agence_avec_code_postal', 'proposer_agence_facture',
   // 156 et 137 (machine à calculer les hausses, PR 2a) : proposer, ouvrir et régler une négociation (gestes d'une personne) ; refaire les carnets (la routine du jour) : jamais par /rpc pour n8n.
-  'suggerer_negociation', 'ouvrir_negociation', 'regler_reference_negociation', 'carnets_passage_du_jour', 'refaire_carnets_article', 'carnets_refaire_tout']); // 097 (C3-1) : notes et unité d'un article interne, gestes d'une personne ; fermées aussi à n8n par la base (revoke)
+  'suggerer_negociation', 'ouvrir_negociation', 'regler_reference_negociation', 'carnets_passage_du_jour', 'refaire_carnets_article', 'carnets_refaire_tout',
+  'rapport_categories_achat', // 195 : le rapport des achats par catégorie : l'écran et l'assistant seulement ; fermé aussi à n8n par la base (revoke)
+]); // 097 (C3-1) : notes et unité d'un article interne, gestes d'une personne ; fermées aussi à n8n par la base (revoke)
 /**
  * A1 (29/11/2026) : la voie de n8n FERMÉE. La marque est une fonction de la base (porte_n8n_fermee, créée par fermer_voie_n8n() de 023, retirée par
  * rouvrir_voie_n8n()) : la porte la voit dans le catalogue du rôle de n8n (cache de 5 minutes au plus). Avec la marque, n8n n'a plus que ces listes FERMÉES.

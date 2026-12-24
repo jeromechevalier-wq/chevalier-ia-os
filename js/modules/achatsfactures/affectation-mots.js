@@ -1,6 +1,8 @@
 // AF1 (15/12/2026) : affecter une facture (« Où ? » et « Quoi ? », sur toute la facture, un bon de livraison ou une ligne). Les mots, l'ordre des menus et les messages des
-// refus, écrits UNE fois ici. Fichier PUR, sans import : copié pour le serveur par scripts/preparer-fonctions.js (functions/partage/achats-affectation-mots.js), qui le lit
+// refus, écrits UNE fois ici. Fichier PUR (un seul import : la liste des catégories) : copié pour le serveur par scripts/preparer-fonctions.js (functions/partage/achats-affectation-mots.js), qui le lit
 // pour ses réponses. Les listes fermées sont aussi dans la base (migration 100) : un test vérifie qu'elles disent la même chose, dans le même ordre.
+
+import { CATEGORIES_AFFECTATION } from '../achatscommun/categories-achats.js';
 
 /** Les deux questions posées à chaque endroit de la facture. */
 export const QUESTIONS_AFFECTATION = Object.freeze(['ou', 'quoi']);
@@ -14,17 +16,8 @@ export const DESTINATIONS_PART = Object.freeze(['chantier', 'stock', 'aucun']);
 export const PARTS_MIN = 2;
 export const PARTS_MAX = 20;
 
-/** Les huit catégories de « Quoi ? », mot pour mot celles de la spec, dans l'ordre des menus (codes = liste_categories_affectation() de la base). */
-export const CATEGORIES_AFFECTATION = Object.freeze([
-  Object.freeze({ code: 'materiaux', mot: 'Matériaux' }),
-  Object.freeze({ code: 'fournitures', mot: 'Fournitures' }),
-  Object.freeze({ code: 'outils', mot: 'Outils' }),
-  Object.freeze({ code: 'equipements', mot: 'Équipements' }),
-  Object.freeze({ code: 'engins', mot: 'Engins' }),
-  Object.freeze({ code: 'locations', mot: 'Locations' }),
-  Object.freeze({ code: 'sous_traitants', mot: 'Sous-traitants' }),
-  Object.freeze({ code: 'autres', mot: 'Autres' }),
-]);
+/** Les huit catégories de « Quoi ? » : écrites une seule fois dans achatscommun/categories-achats.js (lues aussi par le rapport des achats). */
+export { CATEGORIES_AFFECTATION };
 export const CODES_CATEGORIES = Object.freeze(CATEGORIES_AFFECTATION.map((c) => c.code));
 
 /** Les mots de « Où ? » hors chantiers : « Aucun chantier » est toujours la PREMIÈRE entrée du menu, puis « Stock », puis les chantiers. */
