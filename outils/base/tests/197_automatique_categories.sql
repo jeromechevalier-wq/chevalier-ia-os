@@ -290,14 +290,16 @@ select pg_temp.passe();
 select pg_temp.cat('P5', 'F', 'vide');
 select pg_temp.egal(pg_temp.dix() || ' ' || pg_temp.rep('P5'), '0/0/0 F:a_choisir', 'R8 : « À choisir » après le robot : rien plus bas');
 
--- Écart signalé : un bon choisi APRÈS que le robot a rempli toute la facture : ses lignes ne sont pas remises dans la catégorie du robot (suggérées, sans écriture).
+-- R5 (décision du 24/12/2026) : un bon choisi APRÈS que le robot a rempli toute la facture : ses lignes reçoivent l'habitude en automatique de leur article. Une ligne retirée par la personne ne revient pas.
 select pg_temp.fa('P6', 'A', array['Lame', 'Foret'], null, array[2]);
 reset role;
 select pg_temp.hors('affectations_achats', format($i$insert into public.affectations_achats (facture_id, question, niveau, reponse, categorie, origine) values (%L, 'quoi', 'facture', 'categorie', 'outils', 'personne')$i$, pg_temp.id('P6')));
 select pg_temp.hors('affectations_achats', format('update public.affectations_achats set cree_par = ''robot:regles'' where facture_id = %L and question = ''quoi''', pg_temp.id('P6')));
 set role porte;
 select pg_temp.cat('P6', 'B1', 'fournitures');
-select pg_temp.egal(pg_temp.dix() || ' ' || pg_temp.rep('P6'), '0/0/0 B1:fournitures F:outils(r)', 'R8 : le bon changé sous la facture du robot : rien de reposé');
+select pg_temp.egal(pg_temp.passe() || ' ' || pg_temp.rep('P6'), '2/1/0 B1:fournitures F:outils(r) L1:outils(r) L2:outils(r)', 'R5 : le bon changé sous la facture du robot : chaque article reçoit son habitude');
+select pg_temp.cat('P6', 'L1', 'comme');
+select pg_temp.egal(pg_temp.dix() || ' ' || pg_temp.rep('P6'), '0/0/0 B1:fournitures F:outils(r) L1:comme_au_dessus L2:outils(r)', 'R5, R8 : retirée sur la ligne par une personne : jamais reposée');
 
 -- ------------------------------------------------------------------ CA-B13 : facture rouverte ; relecture
 select pg_temp.habitude('Toile', 'materiaux');

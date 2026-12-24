@@ -7,7 +7,8 @@
 --
 -- OÙ LE ROBOT POSE (lu dans categories_de_facture, 190, jamais recalculé) : un endroit où personne n'a jamais répondu à « Quoi ? », qui a un chantier, au plus haut possible (toute la facture, sinon un bon,
 --   sinon la ligne) quand toutes les lignes qui suivent ont un lien en automatique. Une ligne dont l'habitude est ce qu'elle reçoit d'au-dessus : rien. Il n'apprend rien, ne compte rien, ne change aucun lien.
--- DÉFAIRE : le robot ne revient jamais où il y a une réponse. Il ne repose pas non plus, sous un bon ou sous une facture, une catégorie qu'il y avait posée et qu'une personne a ensuite changée ou retirée.
+-- DÉFAIRE : le robot ne revient jamais où il y a une réponse. Une catégorie qu'il avait posée sur un bon ou une facture et qu'une personne a RETIRÉE là (« Comme au-dessus », « À choisir ») n'est pas reposée plus bas ;
+--   si elle CHOISIT une autre catégorie sur le bon ou la facture, les lignes dont l'article a une autre habitude en automatique la reçoivent (R5, décision du propriétaire du 24/12/2026). Sur une ligne : rien n'est jamais réécrit.
 --   Une personne qui change un bon (ou toute la facture) posé par le robot : les articles qui suivent prennent son choix, en « je valide moi-même » (le dernier choix gagne).
 -- Retour arrière : scripts/197-revenir.sql (aucune ligne effacée).
 
@@ -126,15 +127,17 @@ exception when others then
   raise;
 end $$;
 
--- ------------------------------------------------------------------ 3a. L'automatique avait posé cette catégorie (pour cet article) et une personne est revenue dessus : il ne la repose pas sur cette facture.
--- Au-dessus : un choix de bon ou de toute la facture, après le sien. Sur la ligne : un choix sur la même ligne, après le sien ; la ligne est reconnue par son ARTICLE (une relecture donne des identifiants neufs
+-- ------------------------------------------------------------------ 3a. L'automatique avait posé cette catégorie (pour cet article) et une personne l'a retirée : il ne la repose pas sur cette facture.
+-- Au-dessus : sur un bon ou toute la facture, la réponse en cours, d'une personne et après la sienne, retire la catégorie (« Comme au-dessus », « À choisir »). Une autre catégorie choisie là ne retient rien (R5). Sur la ligne : un choix sur la même ligne, après le sien ; la ligne est reconnue par son ARTICLE (une relecture donne des identifiants neufs
 -- et peut changer les places).
 create or replace function public.categorie_auto_defaite(p_facture_id uuid, p_bon_numero text, p_cle text, p_categorie text) returns boolean
 language sql
 set search_path = public, pg_temp as $$
   select exists (select 1 from public.affectations_achats p
                    join public.affectations_achats h on h.facture_id = p.facture_id and h.question = 'quoi' and h.niveau in ('facture', 'bon') and h.ordre > p.ordre and h.cree_par <> 'robot:regles'
-                        and (h.niveau = 'facture' or h.bon_numero = p_bon_numero)
+                        and h.reponse <> 'categorie' and (h.niveau = 'facture' or h.bon_numero = p_bon_numero)
+                        and not exists (select 1 from public.affectations_achats z where z.facture_id = h.facture_id and z.question = 'quoi' and z.niveau = h.niveau
+                                          and z.bon_numero is not distinct from h.bon_numero and z.ordre > h.ordre)
                   where p.facture_id = p_facture_id and p.question = 'quoi' and p.niveau in ('facture', 'bon') and p.cree_par = 'robot:regles' and p.categorie = p_categorie
                     and (p.niveau = 'facture' or p.bon_numero = p_bon_numero))
       or exists (select 1 from public.affectations_achats p
