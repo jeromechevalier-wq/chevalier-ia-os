@@ -89,8 +89,8 @@ async function poser(page, { autres = [] } = {}) {
       }
       if (u.pathname === '/action/affecter_facture' && init.method === 'POST') {
         faux.ordre += 1;
-        faux.endroits = [...faux.endroits.filter((e) => !(e.facture_id === corps.facture_id && e.niveau === corps.niveau)), { facture_id: corps.facture_id, question: 'ou', niveau: corps.niveau, bon_numero: corps.bon_numero ?? null,
-          ligne_id: corps.ligne_id ?? null, ligne_position: null, ordre: faux.ordre, reponse: corps.reponse, chantier_id: corps.chantier_id ?? null, categorie: null, parts: null, origine: 'personne' }];
+        faux.endroits = [...faux.endroits.filter((e) => !(e.facture_id === corps.facture_id && e.niveau === corps.niveau && e.question === (corps.question ?? 'ou'))), { facture_id: corps.facture_id, question: corps.question ?? 'ou', niveau: corps.niveau, bon_numero: corps.bon_numero ?? null,
+          ligne_id: corps.ligne_id ?? null, ligne_position: null, ordre: faux.ordre, reponse: corps.reponse, chantier_id: corps.chantier_id ?? null, categorie: corps.categorie ?? null, parts: null, origine: 'personne' }];
         return rep({ ok: true, resultat: 'ecrit', ordre: faux.ordre, reponse: corps.reponse });
       }
       if (u.pathname.startsWith('/storage/v1/object/sign/')) return rep({ signedURL: '/object/sign/factures/fichier.pdf?token=essai' });
@@ -152,7 +152,7 @@ async function capturer(page, nom, themes = ['sombre']) {
   }
 }
 
-test('V1 page, zoom et position gardés à chaque redessin : étape Chantiers, Catégories, retour au tableau, choix dans une case « Où » ; le fichier n\'est jamais relu', async ({ page }) => {
+test('V1 page, zoom et position gardés à chaque redessin : étape Chantier, retour au tableau, choix dans une case « Chantier » puis « Catégorie » ; le fichier n\'est jamais relu', async ({ page }) => {
   const fichiers = await ouvrir(page);
   await zoomer(page, 150);
   await page.locator('[data-action="page-suivante"]').click();
@@ -174,17 +174,18 @@ test('V1 page, zoom et position gardés à chaque redessin : étape Chantiers, C
   await ronds(page).locator('[data-rond="chantiers"]').click();
   await expect(page.locator('[data-bloc="etape-chantiers"]')).toBeVisible();
   await verifier('Chantiers');
-  await ronds(page).locator('[data-rond="categories"]').click();
-  await expect(page.locator('[data-bloc="etape-categories"]')).toBeVisible();
-  await verifier('Catégories');
-  await ronds(page).locator('[data-rond="categories"]').click();
+  await ronds(page).locator('[data-rond="chantiers"]').click();
   await expect(page.locator('[data-bloc="lignes"]')).toBeVisible();
   await verifier('retour au tableau');
   await ronds(page).locator('[data-rond="chantiers"]').click();
   await page.locator('[data-role="toute-la-facture"] [data-role="case-ou"]').click();
   await page.locator('[data-role="menu-case"]').getByRole('option', { name: 'chantier A', exact: true }).click();
   await expect(page.locator('[data-role="toute-la-facture"] [data-role="case-ou"]')).toContainText('chantier A');
-  await verifier('choix dans une case « Où »');
+  await verifier('choix dans une case « Chantier »');
+  await page.locator('[data-role="toute-la-facture"] [data-role="case-quoi"]').click();
+  await page.locator('[data-role="menu-case"]').getByRole('option', { name: 'Matériaux', exact: true }).click();
+  await expect(page.locator('[data-role="toute-la-facture"] [data-role="case-quoi"]')).toContainText('Matériaux');
+  await verifier('choix dans une case « Catégorie »');
   await capturer(page, 'V1-page-zoom-gardes');
 });
 
@@ -319,7 +320,7 @@ test('V6 étape Chantiers : un clic sur une ligne surligne CETTE ligne, un bon s
   await expect(etapeLigne(page, 'l1')).toHaveAttribute('aria-current', 'true');
   await expect(phrase(page)).toHaveText('Ligne 1 : cadre posé sur la facture.');
   // Une rangée de bon : le numéro du BL et la ligne du chantier de ce bon.
-  await etapeBon(page, 'BL-1').locator('th').click();
+  await etapeBon(page, 'BL-1').locator('.etape-endroit-nom').click();
   await expect(cadres(page)).toHaveCount(2);
   expect(await roles(page)).toEqual(['bl', 'chantier']);
   await expect(etapeBon(page, 'BL-1')).toHaveClass(/repere-actif/);
@@ -342,9 +343,10 @@ test('V6 étape Chantiers : un clic sur une ligne surligne CETTE ligne, un bon s
   await etapeLigne(page, 'l4').locator('td').first().click();
   await expect(cadres(page)).toHaveCount(1);
   await expect(etapeLigne(page, 'l4')).toHaveClass(/repere-actif/);
-  // Le choix est gardé en passant à l'étape Catégories : la même ligne y est marquée, le cadre reste, la phrase aussi.
-  await ronds(page).locator('[data-rond="categories"]').click();
-  await expect(page.locator('[data-bloc="etape-categories"]')).toBeVisible();
+  // Le choix est gardé en refermant puis en rouvrant l'étape : la même ligne y est marquée, le cadre reste, la phrase aussi.
+  await ronds(page).locator('[data-rond="chantiers"]').click();
+  await ronds(page).locator('[data-rond="chantiers"]').click();
+  await expect(page.locator('[data-bloc="etape-chantiers"]')).toBeVisible();
   await expect(etapeLigne(page, 'l4')).toHaveClass(/repere-actif/);
   await expect(cadres(page)).toHaveCount(1);
   await expect(phrase(page)).toHaveText('Ligne 4 : cadre posé sur la facture.');
@@ -360,17 +362,21 @@ test('V6 étape Chantiers : un clic sur une ligne surligne CETTE ligne, un bon s
   await expect(etapeLigne(page, 'q1')).toHaveClass(/repere-actif/);
 });
 
-test('V7 étape Catégories : même comportement (ligne, bon ; la case « Quoi » ne pose rien) ; au clavier aussi', async ({ page }) => {
+test('V7 étape Chantier, la catégorie : même comportement (ligne, bon ; la case « Catégorie » ne pose rien) ; au clavier aussi', async ({ page }) => {
   await ouvrir(page);
-  await ronds(page).locator('[data-rond="categories"]').click();
-  await expect(page.locator('[data-bloc="etape-categories"]')).toBeVisible();
+  await ronds(page).locator('[data-rond="chantiers"]').click();
+  await expect(page.locator('[data-bloc="etape-chantiers"]')).toBeVisible();
   await etapeLigne(page, 'l2').locator('td').first().click();
   await expect(cadres(page)).toHaveCount(2);   // la ligne 2 : son bon BL-2 est en bas de la page d'avant
   expect(await roles(page)).toEqual(['bl', 'ligne']);
   await expect(etapeLigne(page, 'l2')).toHaveClass(/repere-actif/);
-  await etapeBon(page, 'BL-1').locator('th').click();
+  await etapeBon(page, 'BL-1').locator('.etape-endroit-nom').click();
   expect(await roles(page)).toEqual(['bl', 'chantier']);
-  await etapeLigne(page, 'l3').locator('[data-role="case-quoi"]').click();
+  // La case s'ouvre une fois le chantier choisi (24/12/2026) ; un clic dessus ne change pas les cadres.
+  await page.locator('[data-role="toute-la-facture"] [data-role="case-ou"]').click();
+  await page.locator('[data-role="menu-case"]').getByRole('option', { name: 'Stock', exact: true }).click();
+  await etapeBon(page, 'BL-1').locator('[data-role="case-quoi"]').click();
+  await expect(page.locator('[data-role="menu-case"]')).toBeVisible();
   expect(await roles(page)).toEqual(['bl', 'chantier']);
   await page.keyboard.press('Escape');
   await etapeLigne(page, 'l1').focus();
@@ -378,7 +384,7 @@ test('V7 étape Catégories : même comportement (ligne, bon ; la case « Quoi �
   await expect(etapeLigne(page, 'l1')).toHaveClass(/repere-actif/);
   expect(await roles(page)).toEqual(['ligne']);
   await expect(etapeLigne(page, 'l1')).toHaveAttribute('aria-label', 'Voir cette ligne sur la facture');
-  await capturer(page, 'V7-etape-categories');
+  await capturer(page, 'V7-etape-chantier-categorie');
 });
 
 test('V8 une rangée cliquable sans cadre, à chaque étape : aucun cadre, le lecteur ne bouge pas, « Ligne 8 : – ⓘ », la bulle dit pourquoi', async ({ page }) => {
@@ -400,7 +406,8 @@ test('V8 une rangée cliquable sans cadre, à chaque étape : aucun cadre, le le
   await attendreCalme(page, 300, 2000);
   await verifier();
   await capturer(page, 'V8-sans-cadre');
-  await ronds(page).locator('[data-rond="categories"]').click();
+  await ronds(page).locator('[data-rond="chantiers"]').click();
+  await ronds(page).locator('[data-rond="chantiers"]').click();
   await etapeLigne(page, 'l8').locator('td').first().click();
   await verifier();
 });

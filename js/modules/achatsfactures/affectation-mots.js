@@ -56,26 +56,26 @@ export const MESSAGES_AFFECTATION = Object.freeze({
 });
 export const MESSAGE_AFFECTATION_PAS_INSTALLEE = 'L\'affectation par ligne n\'est pas encore installée dans cette base.';
 
-// AF3b (16/12/2026) : les mots de l'étape « Chantiers » de la fiche d'une facture (écrits une fois ici ; l'écran est dans affectation-etape.js).
+// AF3b (16/12/2026) : les mots de l'étape « Chantier » de la fiche d'une facture (écrits une fois ici ; l'écran est dans affectation-etape.js).
+// 24/12/2026 : une seule étape, « 3 · Chantier » : le chantier puis la catégorie au même endroit. L'étape « Catégories » et ses mots ont disparu.
 export const MOTS_ETAPE = Object.freeze({
-  titre: 'Les lignes · étape Chantiers',
-  titreCategories: 'Les lignes · étape Catégories',
+  titre: 'Les lignes · étape Chantier',
   // A4 « fiche sans Rouvrir » (22/12/2026, dessin page 02 validé) : « 1 · Contrôles » devant ; les autres étapes sont renumérotées.
   rondControles: '1 · Contrôles',
   rondBons: '2 · Bons de livraison',
-  rondChantiers: '3 · Chantiers',
-  rondCategories: '4 · Catégories',
+  rondChantiers: '3 · Chantier',
   controlesNonFaits: 'Contrôles non faits : recharge la page.',
   rondComptes: 'Comptes', // les mots de l'étape elle-même : comptes-logique.js
   plusTard: 'plus tard',
   bulleBons: 'À venir : les bons reçus ne sont pas encore suivis.',
+  // Lu par la colonne « Catégories » de la liste des factures (ecran.js).
   bulleSansLigneCategories: 'Aucune ligne lue : il n\'y a pas encore de catégorie à choisir.',
   bulleSansMontant: 'Pas de montant lu sur cette facture : le pourcentage ne se calcule pas. Le nombre de lignes à choisir reste juste.',
   legendeIci: 'choisie ici',
   legendeDessus: 'comme au-dessus',
   legendeAFaire: 'à faire',
-  colLigne: 'Ligne', colQte: 'Qté', colTotal: 'Total HT', colOu: 'Où', colQuoi: 'Quoi',
-  ouPrefixe: 'Où :',
+  colLigne: 'Ligne', colQte: 'Qté', colTotal: 'Total HT', colOu: 'Chantier · Catégorie',
+  caseChantier: 'Chantier', caseCategorie: 'Catégorie',
   toute: 'Toute la facture',
   aideToute: 'la réponse descend sur tous les bons et lignes ; ce qui est posé plus bas reste',
   autres: 'Autres lignes (sans bon)',
@@ -92,7 +92,7 @@ export const MOTS_ETAPE = Object.freeze({
   erreur: 'L\'affectation de cette facture n\'a pas pu être lue.',
   reessayer: 'Réessayer',
   partageARevoir: 'La quantité de cette ligne a changé : son partage est à refaire.',
-  voirEtape: 'voir l\'étape Chantiers',
+  voirEtape: 'voir l\'étape Chantier',
   plusieurs: 'Plusieurs',
   reprendre: 'Reprendre',
   avantReouverture: 'Avant la réouverture',
@@ -122,16 +122,24 @@ export const MOTS_ETAPE = Object.freeze({
   partTropDeParts: 'Un partage compte au plus 20 parts.',
   partNulle: 'Chaque part doit être plus grande que 0.',
   partSansDestination: 'Choisis où va chaque part.',
-  // AF4 (18/12/2026) : l'étape « Catégories » et les messages sous les ronds.
+  // AF4 (18/12/2026) : la catégorie, et les messages sous les ronds.
   menuCategorie: 'Quelle catégorie',
   menuOu: 'Où va la dépense',
-  aideTouteLignes: 'la réponse descend sur les lignes',
   sansCategorie: 'Sans catégorie : cette ligne va sur « Aucun chantier ». Elle n\'a pas de catégorie à choisir.',
-  suiteCategories: 'Suite : Catégories →',
-  resteChantiers: '← Reste l\'étape Chantiers',
   toutAffecte: 'Tout est affecté ✓',
-  chantiersComplet: 'Chantiers 100 % ✓',
-  categoriesComplet: 'Catégories 100 % ✓',
+  // 24/12/2026 : la case catégorie grisée (la phrase entière au survol et pour un lecteur d'écran ; la courte, à gauche de la case).
+  griseChoisir: 'Choisis d\'abord le chantier.',
+  griseValider: 'Valide d\'abord le chantier proposé (coche verte).',
+  griseChoisirCourt: 'grisée : choisis d\'abord le chantier',
+  griseValiderCourt: 'grisée : valide d\'abord le chantier proposé',
+  griseSansCourt: 'grisée : pas de catégorie à choisir',
+  etoileCategorie: 'Rien n\'est proposé pour cette case pour l\'instant.',
+  commeLeBon: 'comme le bon',
+  commeLaFacture: 'comme la facture',
+  chantierPropre: 'chantier propre à cette ligne',
+  categoriePropre: 'catégorie propre à cette ligne',
+  chantierTermine: 'terminé',
+  bulleChantierTermine: 'Ce chantier est terminé : choisis un autre chantier.',
   partEnDouble: 'Deux parts vont au même endroit : une seule part par chantier, par Stock ou par Aucun chantier.',
 });
 /** A4 : le nombre du bouton « Contrôles » : « N à vérifier » (0 compris). */
@@ -140,6 +148,10 @@ export const phraseAVerifier = (n) => `${n} à vérifier`;
 export const phraseReleves = (n) => `${n} relevé${n > 1 ? 's' : ''}`;
 /** « Reste : N lignes à choisir » (rien quand N = 0). */
 export const phraseReste = (n) => (n > 0 ? `Reste : ${n} ligne${n > 1 ? 's' : ''} à choisir` : '');
+/** 24/12/2026 : la phrase sous le titre de l'étape (rien sans bon). */
+export const phraseMemeEndroit = (n) => (n > 0 ? `Chantier et catégorie au même endroit · ${n} bon${n > 1 ? 's' : ''}` : '');
+/** La première entrée d'une liste dit ce que la case devient : « Comme la facture (Matériaux) », « Comme le bon (chantier A) ». `mot` : MOTS_ETAPE.commeLeBon ou commeLaFacture. */
+export const phraseComme = (mot, valeur) => `${mot.charAt(0).toUpperCase()}${mot.slice(1)} (${valeur})`;
 /** « N choix faits plus bas, gardés » (rien quand N = 0). */
 export const phraseChoixPlusBas = (n) => (n > 0 ? `${n} choix fait${n > 1 ? 's' : ''} plus bas, gardé${n > 1 ? 's' : ''}` : '');
 /** Un choix posé sur un bon qui n'est plus sur la facture. */

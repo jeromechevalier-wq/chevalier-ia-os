@@ -185,14 +185,18 @@ test('LC-E10 rien n’est proposé : « À choisir » et son ⓘ, ni étincelle 
   await capturer(page, 'LC-E10-a-choisir');
 });
 
-test('LC-E11 « Catégories » : la même liste ; ni étoile ni coche (l’IA n’y propose rien encore)', async ({ page }) => {
+test('LC-E11 la case « Catégorie » (étape Chantier, 24/12/2026) : la même liste ; ni coche ni menu d’étoile (l’IA n’y propose rien encore)', async ({ page }) => {
   await ouvrir(page);
-  await page.locator('[data-role="etape-ronds"] [data-rond="categories"]').click();
-  const cat = page.locator('[data-bloc="etape-categories"]');
+  await page.locator('[data-role="etape-ronds"] [data-rond="chantiers"]').click();
+  const cat = page.locator('[data-bloc="etape-chantiers"] [data-role="toute-la-facture"]');
   await expect(cat).toBeVisible();
-  await cat.locator('.etape-case').first().click();
+  await cat.locator('[data-role="case-ou"]').click();
+  await menu(page).getByRole('option', { name: 'Stock', exact: true }).click();
+  await cat.locator('[data-role="case-quoi"]').click();
   await expect(menu(page)).toHaveCount(1);
-  await expect(cat.locator('.etoile-ia, [data-action="valider-case"]')).toHaveCount(0);
+  await expect(menu(page).getByRole('option')).toHaveCount(9); // « À choisir » et les huit mots
+  const rangee = cat.locator('[data-role="rangee-quoi"]');
+  await expect(rangee.locator('[data-action="valider-case"], [data-role="etoile-categorie"] button[data-action]')).toHaveCount(0);
   await capturer(page, 'LC-E11-categories', cat);
 });
 
