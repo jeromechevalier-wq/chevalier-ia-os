@@ -354,6 +354,18 @@ describe('Claude Code sur le Mac (28/11/2026) : boucle locale acceptée, mêmes 
 });
 
 describe('Rôles : le profil vient du rôle du membre', () => {
+  test('M1.5 serveur des clients : aucun outil « tresorerie », et aucun fichier de functions-plateforme/src/ ne cite ce catalogue', async () => {
+    const t = await connecter('a', 'ID-ALICE');
+    const c = await assistant('/mcp/a', t.access_token);
+    assert.deepEqual(noms(await c.listTools()).filter((n) => /tresorerie/i.test(n)), []);
+    await c.close();
+    const { readdirSync, readFileSync, statSync } = await import('node:fs');
+    const lire = (dossier) => readdirSync(dossier).flatMap((n) => {
+      const url = new URL(n + (statSync(new URL(n, dossier)).isDirectory() ? '/' : ''), dossier);
+      return url.pathname.endsWith('/') ? lire(url) : [url];
+    });
+    for (const f of lire(new URL('../functions-plateforme/src/', import.meta.url)).filter((u) => u.pathname.endsWith('.js'))) assert.ok(!/OUTILS_TRESORERIE|outils\/tresorerie/.test(readFileSync(f, 'utf8')), f.pathname);
+  });
   test('M6 lecteur : outils de lecture seulement ; un outil d\'écriture appelé quand même est refusé', async () => {
     const t = await connecter('a', 'ID-LEA');
     const c = await assistant('/mcp/a', t.access_token);
