@@ -215,7 +215,7 @@ export const LECTURES_NAVIGATEUR = Object.freeze([
   // 113 (spec 10, PR 10a) : les rejets en vigueur (motif, phrase, original d'un doublon), pour l'écran de la PR 10b. Lecture de secours : base sans 113 → rien à montrer.
   'factures_rejets',
   // 121 (A1a) : les factures saisies à la main (à réclamer ou non) et les couples « C'est la même facture ? ». Lecture de secours : base sans 121, rien à montrer.
-  'v_factures_a_reclamer', 'v_factures_meme_possible',
+  'v_factures_a_reclamer', 'v_factures_meme_possible', 'v_factures_meme_montants' /* 193 */,
   // 128 (A1b) : les écarts entre la saisie à la main et le PDF lu (le ⓘ de l'écran). Lecture de secours : base sans 128, aucun écart.
   'v_factures_saisie_ecarts', 'factures_meme_confirmes',
   // Brique A (15/12/2026, migration 105) : l'« Historique » d'une facture (arrivée, lectures de l'IA, modèle, coût) et son total. Lecture de secours : base sans 105, l'écran dit
@@ -307,7 +307,7 @@ export const LECTURES_ASSISTANT = Object.freeze(['factures', 'chantiers', 'etabl
   // 113 (spec 10) : le motif du rejet et l'original d'un doublon, rendus par lister_facture_achat et lire_facture_achat.
   'factures_rejets',
   // 121 (A1a) : mêmes vues que l'écran (a_reclamer, couples), pour lister_factures_achat, lire_facture_achat et lister_meme_facture_possible_achat.
-  'v_factures_a_reclamer', 'v_factures_meme_possible',
+  'v_factures_a_reclamer', 'v_factures_meme_possible', 'v_factures_meme_montants' /* 193 */,
   // 128 (A1b) : les mêmes écarts, pour lire_facture_achat.
   'v_factures_saisie_ecarts', 'factures_meme_confirmes',
   // Brique A (15/12/2026, migration 105) : l'historique d'une facture, pour lire_facture_achat (mêmes vues et mêmes phrases que l'écran).
@@ -407,7 +407,7 @@ export const MARQUE_N8N_FERMEE = 'porte_n8n_fermee';
  * n8n n'atteint la base que par cette porte : il reste donc hors des vues d'affectation. La lecture par la porte ne nomme qu'une relation (aucune jointure, « select »
  * ne prend que des colonnes de cette relation, porte-requetes.js) : aucune autre route ne permet de nommer ces vues.
  */
-export const LECTURES_INTERDITES_N8N = Object.freeze(['factures_rejets', 'v_factures_a_reclamer', 'v_factures_meme_possible', 'v_factures_saisie_ecarts', 'factures_meme_confirmes', 'factures_saisie_ecarts_gardes', 'v_affectation_lignes', 'v_affectation_endroits', 'v_factures_destinations', 'v_factures_affectees', 'affectations_reparties', 'v_affectations_reparties_ecarts', 'v_factures_avancement',
+export const LECTURES_INTERDITES_N8N = Object.freeze(['factures_rejets', 'v_factures_a_reclamer', 'v_factures_meme_possible', 'v_factures_meme_montants', 'v_factures_saisie_ecarts', 'factures_meme_confirmes', 'factures_saisie_ecarts_gardes', 'v_affectation_lignes', 'v_affectation_endroits', 'v_factures_destinations', 'v_factures_affectees', 'affectations_reparties', 'v_affectations_reparties_ecarts', 'v_factures_avancement',
   'v_chantiers_lus_bons', 'v_noms_chantiers_lus', 'noms_chantiers_lus', // 136 (AF5a) : propositions et écritures retenues, jamais n8n
   'v_chantiers_lus_factures', // 166 : le chantier lu en tête d'une facture sans bon
   'v_chantiers_vendu', 'v_chantiers_vendus_historique', 'v_rentabilite_chantiers', 'chantiers_vendus', 'rentabilite_modes', // 187 (rentabilité) : vues et tables, jamais n8n

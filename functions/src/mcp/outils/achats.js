@@ -207,7 +207,7 @@ export const lister_meme_facture_possible_achat = {
   nom: 'lister_meme_facture_possible_achat',
   profils: [...PROFILS_LECTURE_ACHATS],
   stricte: true,
-  description: `Liste les couples « C'est la même facture ? » : une facture saisie à la main (à réclamer) et une facture reçue avec son PDF, du même fournisseur et du même montant TTC au centime. Montre chaque couple à la personne ; si elle dit « non, ce sont deux factures », utilise refuser_meme_facture_achat. Lecture seule. ${CONSIGNE}`,
+  description: `Liste les couples « C'est la même facture ? » : une facture saisie à la main (à réclamer) et une facture reçue avec son PDF, du même fournisseur, avec le même total TTC OU le même total hors taxe au centime (jamais pour un avoir reçu). Montre chaque couple à la personne, dis-lui lequel des deux est égal (memeMontant : ttc, ht ou ttc_et_ht) et montre les deux TTC (montantTtc saisi, montantTtcRecu reçu) quand ils diffèrent ; si elle dit « non, ce sont deux factures », utilise refuser_meme_facture_achat. Lecture seule. ${CONSIGNE}`,
   schema: {},
   executer: (contexte) => service(contexte).listerMemeFacturePossible({ email: contexte.email }),
 };
@@ -229,7 +229,7 @@ export const confirmer_meme_facture_achat = {
   nom: 'confirmer_meme_facture_achat',
   profils: [...PROFILS_ECRITURE_ACHATS],
   stricte: true,
-  description: `Confirme « Oui, c'est la même facture » pour un couple de lister_meme_facture_possible_achat : rejette la facture reçue comme doublon (annulable par annuler_rejet_facture_achat) et attache son PDF à la facture saisie à la main, qui sera relu dans quelques minutes. À n'appeler qu'après que la personne a confirmé le couple. Marche aussi quand la facture saisie à la main compte déjà : elle continue de compter, une seule fois. Si elle attendait cette réponse, elle compte aussitôt (compte ; sinon aDire dit pourquoi, le « Oui » est gardé). Ne marche que si la maison lit ses factures elle-même.`,
+  description: `Confirme « Oui, c'est la même facture » pour un couple de lister_meme_facture_possible_achat : rejette la facture reçue comme doublon (annulable par annuler_rejet_facture_achat) et attache son PDF à la facture saisie à la main, qui sera relu dans quelques minutes. À n'appeler qu'après que la personne a confirmé le couple. Quand les deux TTC diffèrent (même hors taxe) : la saisie garde son TTC ; après la lecture du PDF, l'écart est montré sur la facture et la personne tranche par trancher_ecart_saisie_facture_achat ; tant qu'elle n'a pas tranché, la saisie reste le chiffre qui compte. Marche aussi quand la facture saisie à la main compte déjà : elle continue de compter, une seule fois. Si elle attendait cette réponse, elle compte aussitôt (compte ; sinon aDire dit pourquoi, le « Oui » est gardé). Ne marche que si la maison lit ses factures elle-même.`,
   schema: {
     factureSaisieId: uuid.describe('La facture saisie à la main (factureSaisieId du couple).'),
     factureRecueId: uuid.describe('La facture reçue avec son PDF (factureRecueId du couple).'),
