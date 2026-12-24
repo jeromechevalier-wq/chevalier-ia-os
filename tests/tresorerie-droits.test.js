@@ -6,6 +6,9 @@ import assert from 'node:assert/strict';
 import { test, describe } from 'node:test';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import * as porte from '../functions/src/base/porte-base.js';
+import { ACTIONS_TRESORERIE } from '../functions/src/base/tresorerie-base.js';
+
+const LECTURES_PERMISES = ['tresorerie_lire_tableau', 'tresorerie_lire_prevision', 'tresorerie_lire_societes', 'tresorerie_lire_repetitions'];
 
 const RACINE = new URL('../functions/src/', import.meta.url);
 const lire = (chemin) => readFileSync(new URL(chemin, RACINE), 'utf8');
@@ -42,9 +45,17 @@ describe('Trésorerie : jamais ouverte à l\'assistant ni à n8n (T6.1)', () => 
     assert.ok(!/tresorerie/i.test(lire('base/porte-base.js')), 'porte-base.js cite la trésorerie');
   });
 
-  test('T6.1 aucun outil MCP ni service d\'assistant ne cite une table, une vue ou une fonction de la trésorerie', () => {
+  // Décision du 24/12/2026 : l'assistant LIT la trésorerie (4 lectures), il n'écrit rien. L'essai d'avant (« rien du tout ») devient une liste fermée de fichiers et d'actions.
+  test('T6.1 M1.34 liste fermée : seuls les fichiers nommés citent la trésorerie, et aucun ne cite une action hors des 4 lectures', () => {
+    const PERMIS = ['mcp/outils/tresorerie.js', 'mcp/outils-maison.js', 'mcp/gestionnaire.js'];
     const lus = [...fichiers('mcp/'), ...readdirSync(new URL('base/', RACINE)).filter((f) => /^assistant-.*\.js$/.test(f)).map((f) => `base/${f}`)];
     assert.ok(lus.some((f) => f.startsWith('mcp/')) && lus.some((f) => f.startsWith('base/assistant-')), 'des fichiers MCP et d\'assistant sont lus');
-    for (const f of lus) assert.ok(!/tresorerie/i.test(lire(f)), `${f} cite la trésorerie`);
+    for (const f of lus.filter((x) => !PERMIS.includes(x))) assert.ok(!/tresorerie/i.test(lire(f)), `${f} cite la trésorerie`);
+    for (const f of [...PERMIS, 'base/tresorerie-assistant.js']) {
+      const texte = lire(f);
+      for (const action of ACTIONS_TRESORERIE.filter((a) => !LECTURES_PERMISES.includes(a))) assert.ok(!new RegExp(`\\b${action}\\b`).test(texte), `${f} cite l'action ${action}`);
+      // Les quatre noms d'outils finissent par « _tresorerie » : tout autre nom « tresorerie_… » est une des 4 actions, ou une table, une vue ou la porte de l'assistant (base/ seulement).
+      if (f.startsWith('mcp/')) for (const nom of texte.match(/\btresorerie_[a-z_]+/g) ?? []) assert.ok(LECTURES_PERMISES.includes(nom), `${f} cite ${nom}`);
+    }
   });
 });

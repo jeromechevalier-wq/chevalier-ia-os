@@ -531,6 +531,7 @@ select pg_temp.entrer(null, null);
 \ir ../migrations/197_automatique_categories.sql
 \ir ../migrations/198_deux_factures_differentes.sql
 \ir ../migrations/199_tresorerie_montant_paye_fige.sql
+\ir ../migrations/201_tresorerie_assistant.sql
 \ir aides.inc
 select pg_temp.e1('après le retour arrière puis l''installation');
 do $$

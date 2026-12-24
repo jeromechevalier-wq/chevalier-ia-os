@@ -168,7 +168,8 @@ describe('T-PR6.P5 droits : la voie, la personne et la base, avant toute lecture
   for (const voie of ['n8n', 'assistant', 'assistant_claude', 'assistant_chatgpt', 'robot_courrier', 'routine']) {
     test(`T-PR6.P5 la voie « ${voie} » est refusée pour la lecture ET pour la saisie du solde`, async () => {
       const p = service({ tresorerie: [ADRESSE, 'n8n'] });
-      await assert.rejects(p.s.executer({ voie, email: ADRESSE }, { action: 'tresorerie_lire_prevision' }), refuse(403, 'voie_refusee'));
+      // M1 (24/12/2026) : les voies `assistant_claude` et `assistant_chatgpt` lisent désormais (essais M1.x, mcp-tresorerie-lecture.test.js) ; tout le reste leur reste refusé.
+      if (!voie.startsWith('assistant_')) await assert.rejects(p.s.executer({ voie, email: ADRESSE }, { action: 'tresorerie_lire_prevision' }), refuse(403, 'voie_refusee'));
       await assert.rejects(p.s.executer({ voie, email: ADRESSE }, { action: 'tresorerie_saisir_solde', montant: 100, date: '2026-12-15' }), refuse(403, 'voie_refusee'));
       assert.equal(p.base.journal.length, 0);
     });
