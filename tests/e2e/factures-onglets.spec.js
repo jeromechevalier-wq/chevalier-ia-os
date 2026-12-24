@@ -3,7 +3,7 @@
 // Chez Jérôme seulement : le module Factures lui est réservé (aucun écran client ne lit `poste`). Faux réseau : _faux-reseau-factures-onglets.js (copie de celui de achatsfactures-appli.spec.js).
 // Les noms sont inventés (« Point Q Matériaux ») ; aucun prénom, aucune vraie donnée.
 import { fileURLToPath } from 'node:url';
-import { test, expect, connecter, ecrireDocument, cocherFiltre } from './outils.js';
+import { test, expect, connecter, ecrireDocument, cocherFiltre, montrerEntree } from './outils.js';
 import { FICHE, poserFauxReseau } from './_faux-reseau-factures-onglets.js';
 import { poserComptage, validerLAgence, attendreComptee, sansAccepter } from './_compter.js';
 
@@ -31,6 +31,7 @@ const TITRE_FOURNISSEUR = 'Point Q Maté…';
 async function clicMenu(page, chemin, { etatGarde = '' } = {}) { // etatGarde : ce que la liste ajoute elle-même à l'adresse en s'ouvrant (le tri gardé)
   const lien = entree(page, chemin);
   const href = await lien.getAttribute('href');
+  await montrerEntree(page, chemin);
   await lien.click();
   await expect.poll(() => hash(page)).toBe(`${href}${etatGarde}`); // le menu = une page : aucun onglet (06/12/2026)
   await expect(actif(page)).toHaveCount(0);
@@ -359,7 +360,7 @@ test('P6.10 menu et état : « Factures » n’ouvre aucun onglet (le menu = une
   await expect(lignes(page)).toHaveCount(2);
   // même adresse que l'onglet : rien ne se remonte
   await page.evaluate(() => { document.querySelector('table').dataset.marque = 'oui'; });
-  await entree(page, 'achatsfactures/liste/a-examiner').click();
+  await montrerEntree(page, 'achatsfactures/liste/a-examiner'); await entree(page, 'achatsfactures/liste/a-examiner').click();
   await expect(page.locator('table[data-marque="oui"]')).toHaveCount(1);
   await expect(page.getByLabel('Rechercher une facture')).toHaveValue('FA-2026');
   // autre entrée du menu : autre vue, sans recherche, même tri. La liste écrit ce tri dans l'adresse juste après son ouverture : on attend cette adresse FINALE

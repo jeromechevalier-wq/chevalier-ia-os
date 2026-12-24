@@ -97,7 +97,7 @@ test('VP4 compte NON titulaire : le module « Moi seul » n’est ni dans le men
   await expect(page).toHaveURL(/#\/courrier\/liste$/); // l'accueil n'est jamais un module « Moi seul »
   await expect(page.locator('.menu .menu-entree[data-chemin^="courrier"]')).toHaveCount(1);
   await expect(page.locator('.menu .menu-entree[data-chemin^="tresorerie"]')).toHaveCount(0);
-  const elargir = page.getByRole('button', { name: 'Élargir le menu' });
+  const elargir = page.getByRole('button', { name: 'Afficher le menu' });
   if (await elargir.count()) await elargir.click(); // menu replié par défaut à cette largeur : on l'élargit pour que les noms se lisent sur la capture
   await expect(page.locator('.menu .menu-entree', { hasText: 'Trésorerie' })).toHaveCount(0);
   await capturer(page, 'VP4-menu-non-titulaire', { menu: true });

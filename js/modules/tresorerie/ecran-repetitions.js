@@ -13,9 +13,10 @@ import { BULLES_REPETITIONS, FILTRES_ETAT, ROUTE_REPETITIONS, TEXTES_REPETITIONS
 import { ouvrirFicheRepetition } from './fenetres-societes.js';
 
 /** Largeur de chaque colonne de la feuille (colgroup, feuille façon Excel du 15/12/2026). */
-const LARGEURS = Object.freeze({ societe: '22%', rythme: '26%', montant: '13%', moyen: '13%', prochaine: '14%', etat: '12%' });
-/** Largeur minimale lisible de chaque colonne, en pixels (étape B) : au-dessous, le cadre défile en travers, la colonne des sociétés reste figée à gauche. */
-const MINIMUMS = Object.freeze({ societe: 250, rythme: 320, montant: 150, moyen: 150, prochaine: 180, etat: 150 });
+const LARGEURS = Object.freeze({ societe: '22%', rythme: '23%', montant: '13%', moyen: '14%', prochaine: '15%', etat: '13%' });
+/** Largeur minimale lisible de chaque colonne, en pixels (étape B) : au-dessous, le cadre défile en travers, la colonne des sociétés reste figée à gauche.
+ *  1085 px en tout : la feuille tient dans une fenêtre de 1400 px, menu du module affiché (« État » n'est plus coupée, 24/12/2026). */
+const MINIMUMS = Object.freeze({ societe: 240, rythme: 215, montant: 150, moyen: 150, prochaine: 180, etat: 150 });
 
 /** Monte l'écran. `donnees` (donnees.js), `verifier` (l'accès à la base). Rend la fonction d'arrêt. */
 export function rendreRepetitions(conteneur, { donnees, verifier = verifierAcces }) {

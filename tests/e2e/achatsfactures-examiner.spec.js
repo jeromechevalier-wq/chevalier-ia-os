@@ -1787,7 +1787,7 @@ test('22 [A1] effet immédiat (relecture Fable C3) : accepté sur une fiche, une
   // La carte des Réglages (le vrai composant, dans la même page) montre le nom ; sa corbeille le retire de la même mémoire.
   await page.evaluate(async () => {
     const { reglagesAliasClient } = await import('/js/modules/achatscommun/alias-client-carte.js');
-    const zone = document.createElement('div'); zone.id = 'zone-carte-alias'; document.body.append(zone);
+    const zone = document.createElement('div'); zone.id = 'zone-carte-alias'; zone.style.marginLeft = '260px'; /* à côté du menu, pas dessous */ document.body.append(zone);
     reglagesAliasClient(zone, {});
   });
   const carte = page.locator('#zone-carte-alias');

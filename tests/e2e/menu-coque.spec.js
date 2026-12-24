@@ -14,10 +14,10 @@ async function capture(page, nom, options = {}) {
   await page.screenshot({ path: join(DOSSIER, `${nom}${estTelephone(page) ? '-tel' : ''}.png`), animations: 'disabled', ...options });
 }
 const aller = (page, hash) => page.evaluate((h) => { location.hash = h; }, hash);
-/** Ordinateur : élargit le menu (il est replié au premier lancement) ; téléphone : ouvre le tiroir. */
+/** Ordinateur : affiche le menu du module s'il est masqué ; téléphone : ouvre le tiroir. */
 async function deplier(page) {
   if (estTelephone(page)) { if (!(await page.locator('.coquille.menu-ouvert').count())) await page.getByRole('button', { name: 'Ouvrir le menu' }).click(); return; }
-  const elargir = page.getByRole('button', { name: 'Élargir le menu' });
+  const elargir = page.getByRole('button', { name: 'Afficher le menu' });
   if (await elargir.count()) await elargir.click();
 }
 /** Clic à la souris sur ordinateur, tap au toucher sur téléphone. */
@@ -29,22 +29,21 @@ test('1 menu principal sans titres de groupes : blocs séparés par une fine lig
   await expect(page.locator('.menu .menu-groupe-titre')).toHaveCount(0);
   await expect(page.locator('.menu .menu-entree')).toHaveText(['Accueil', 'Personnes', 'Organisations', 'Affaires', 'Projets', 'Paiements', 'Devis', 'Relances', 'Statistiques', 'Veille', 'Réseaux sociaux', 'Rendez-vous', 'Automatisations', 'Tableau de bord', 'Maintenance', 'En cours', 'Toutes', 'Historique', 'Prix en hausse', 'Négociations', 'Liste', 'À rapprocher', 'Fournisseurs', 'Chantiers', 'Tableau de bord des achats', 'Console']);
   // Le menu aligne des modules : une entrée par module, jamais ses écrans (ils sont des onglets dans la page du module).
-  for (const ecran of ['Contenus', 'Sources', 'À valider', 'Général', 'Technique']) await expect(page.locator('.menu').getByRole('link', { name: ecran, exact: true })).toHaveCount(0);   // « Historique » est une entrée du menu Achats (H2, famille Factures) : voir la liste ci-dessus
-  for (const absent of ['Journal des modifications', 'Connecter mon ChatGPT', 'Assistant']) await expect(page.locator('.menu').getByRole('link', { name: absent })).toHaveCount(0);
+  for (const ecran of ['Contenus', 'Sources', 'À valider', 'Général', 'Technique']) await expect(page.locator('.menu-nav').getByRole('link', { name: ecran, exact: true, includeHidden: true })).toHaveCount(0);   // « Historique » est une entrée du menu Achats (H2, famille Factures) : voir la liste ci-dessus
+  for (const absent of ['Journal des modifications', 'Connecter mon ChatGPT', 'Assistant']) await expect(page.locator('.menu-nav').getByRole('link', { name: absent, includeHidden: true })).toHaveCount(0);
   // « Réglages » (la page de l'espace) n'est pas au menu ; « Réglages des factures (à décider) » non plus depuis le 01/12/2026 (débranchée, Q62 et Q63) : aucun lien « Réglages… ».
-  await expect(page.locator('.menu').getByRole('link', { name: 'Réglages' })).toHaveCount(0);
+  await expect(page.locator('.menu-nav').getByRole('link', { name: 'Réglages', includeHidden: true })).toHaveCount(0);
   // Accueil | Personnes, Organisations | Affaires, Projets : trois sections dans le bloc, séparées par une ligne
   await expect(page.locator('.menu .menu-groupe[data-bloc="crm"] .menu-section')).toHaveCount(3);
   await expect(page.locator('.menu .menu-groupe[data-bloc="crm"] .menu-section').nth(1).locator('.menu-entree')).toHaveText(['Personnes', 'Organisations']);
   const lignes = await page.evaluate(() => [...document.querySelectorAll('.menu .menu-section')].map((s) => {
-    const groupe = s.parentElement;
     // Menu Achats par métiers (déplié par familles depuis le 23/12/2026) : les familles et les entrées seules qui se suivent ne sont pas séparées par une ligne (le titre sépare).
     if ((s.classList.contains('menu-section-titree') || s.classList.contains('menu-section-famille')) && s.previousElementSibling?.classList.contains('menu-section-titree')) return `rubrique ${getComputedStyle(s).borderTopWidth}`;
-    const propre = s.previousElementSibling ? getComputedStyle(s).borderTopWidth : (groupe.previousElementSibling ? getComputedStyle(groupe).borderTopWidth : null);
+    const propre = s.previousElementSibling ? getComputedStyle(s).borderTopWidth : (null);
     return propre;
   }));
-  expect(lignes[0], 'pas de ligne au-dessus de la première section').toBeNull();
-  expect(lignes.slice(1).every((l) => l === '1px' || l === 'rubrique 0px'), `une fine ligne entre chaque bloc : ${lignes}`).toBe(true);
+  expect(lignes[0], 'pas de ligne au-dessus de la première section').toBeNull(); // null = première section d'un module : un seul module est montré à la fois
+  expect(lignes.filter((l) => l !== null).every((l) => l === '1px' || l === 'rubrique 0px'), `une fine ligne entre chaque bloc : ${lignes}`).toBe(true);
   expect(lignes.filter((l) => l === 'rubrique 0px')).toHaveLength(3);
   await capture(page, '1-menu-deplie');
 });
@@ -135,40 +134,42 @@ test('3 menu utilisateur : s’ouvre vers le haut depuis le nom, contenu dans l�
   await expect(page.getByRole('button', { name: 'Se connecter avec Google' })).toBeVisible();
 });
 
-test('4 bouton de repli à droite du nom de l’espace : même état mémorisé, Cmd/Ctrl+B, bande de 64 px avec infobulles, caché sur téléphone', async ({ page }) => {
+test('4 bouton ☰ en haut de la colonne : état mémorisé, Cmd/Ctrl+B, colonne de 76 px, menu montré au premier lancement, caché sur téléphone', async ({ page }) => {
   await connecter(page, JEROME);
-  const repli = page.locator('.menu-marque .menu-repli');
+  const repli = page.locator('.menu-colonne .menu-repli');
   if (estTelephone(page)) {
     await expect(repli).toBeHidden(); // sur téléphone : le menu garde son tiroir, sans bouton de repli
     await page.getByRole('button', { name: 'Ouvrir le menu' }).click();
     await expect(page.locator('.coquille.menu-ouvert')).toHaveCount(1);
     await capture(page, '4-menu-telephone');
     await page.keyboard.press('Control+b');
-    await expect(page.locator('.coquille')).toHaveAttribute('data-menu', 'replie'); // sans effet sur téléphone
+    await expect(page.locator('.coquille')).toHaveAttribute('data-menu', 'elargi'); // sans effet sur téléphone
     return;
   }
   const menu = page.locator('.menu');
   const coquille = page.locator('.coquille');
-  // replié au premier lancement : bande de 64 px, le bouton « Élargir le menu » reste visible et dans la bande
+  // montré au premier lancement ; masqué : il reste la colonne des modules (76 px), et le bouton y est toujours
+  await expect(coquille).toHaveAttribute('data-menu', 'elargi');
+  await repli.click();
   await expect(coquille).toHaveAttribute('data-menu', 'replie');
-  await expect.poll(async () => Math.round((await menu.boundingBox()).width)).toBe(64);
+  await expect.poll(async () => Math.round((await menu.boundingBox()).width)).toBe(76);
   await expect(repli).toBeVisible();
-  await expect(repli).toHaveAttribute('aria-label', 'Élargir le menu');
+  await expect(repli).toHaveAttribute('aria-label', 'Afficher le menu');
   const b = await repli.boundingBox();
   expect(b.x).toBeGreaterThanOrEqual(0);
-  expect(b.x + b.width).toBeLessThanOrEqual(64);
-  await page.locator('.menu .menu-entree[data-chemin="crm/personnes"]').hover();
-  await expect(page.locator('.menu .menu-entree[data-chemin="crm/personnes"]')).toHaveAttribute('data-infobulle', 'Personnes');
-  // la bande de la marque a la hauteur normale (64 px) en mode replié, pas plus
-  expect(Math.round((await page.locator('.menu-marque').boundingBox()).height)).toBeLessThanOrEqual(64);
+  expect(b.x + b.width).toBeLessThanOrEqual(76);
+  await expect(repli).toHaveAttribute('data-infobulle', 'Afficher le menu');
+  await expect(page.locator('.menu-panneau')).toBeHidden();
+  await expect(page.locator('.menu-module-nom').first()).toBeVisible(); // les noms des modules restent lisibles
   await capture(page, '4-menu-replie');
-  // le bouton élargit, et il est à droite du nom de l'espace
+  // le bouton remontre le menu, et il est à gauche du nom de l'espace
   await repli.click();
   await expect(coquille).toHaveAttribute('data-menu', 'elargi');
-  await expect(repli).toHaveAttribute('aria-label', 'Replier le menu');
+  await expect(repli).toHaveAttribute('aria-label', 'Masquer le menu');
   await expect.poll(async () => Math.round((await menu.boundingBox()).width)).toBe(240);
   const nom = await page.locator('.menu-marque .menu-marque-nom').boundingBox();
-  expect((await repli.boundingBox()).x).toBeGreaterThan(nom.x + nom.width - 1);
+  const r = await repli.boundingBox();
+  expect(r.x + r.width).toBeLessThanOrEqual(nom.x);
   // Ctrl+B replie, Cmd+B (Meta) élargit
   await page.keyboard.press('Control+b');
   await expect(coquille).toHaveAttribute('data-menu', 'replie');
@@ -231,7 +232,8 @@ test('6 en-tête du menu : nom de l’espace + logo + bouton de repli, avatar = 
   await deplier(page);
   await expect(page.locator('.menu-marque')).toContainText('Chevalier IA OS');
   await expect(page.locator('.menu-marque .baguette')).toHaveCount(1);
-  await expect(page.locator('.menu-marque > .menu-marque-nom + .menu-repli')).toHaveCount(1);
+  await expect(page.locator('.menu-marque > .menu-titre-module + .menu-marque-nom')).toHaveCount(1); // le module, puis l'espace en petit ; ☰ est en haut de la colonne
+  await expect(page.locator('.menu-colonne > .menu-repli')).toHaveCount(1);
   await expect(page.locator('.menu-marque b')).toHaveText('OS'); // le « OS » jaune de la marque
   await expect(page.locator('.barre-haut-marque b')).toHaveText('OS');
   await expect(page.locator('.barre-haut .avatar-initiale')).toHaveAttribute('aria-label', 'Jérôme'); // nom accessible (visible sur téléphone)

@@ -15,7 +15,7 @@ for (const largeur of [900, 1000]) {
       await ecrireDocument('base_parametres/connexion', FICHE());
       await installerFausseBase(page, { tables });
       await connecter(page, undefined, { route: 'achatsarticles/liste' });
-      if (menu === 'elargi') await page.getByRole('button', { name: 'Élargir le menu' }).click();
+      if (menu === 'replie') await page.getByRole('button', { name: 'Masquer le menu' }).click(); // le menu est montré au premier lancement (23/12/2026)
       const ligne = page.locator('tr[data-article="a3"]');
       await expect(ligne).toBeVisible();
       const nom = ligne.locator('.cellule-nom');
@@ -37,3 +37,21 @@ for (const largeur of [900, 1000]) {
     });
   }
 }
+
+test('LARGEUR-1400-elargi menu affiché : le tableau tient sans défiler, chaque entonnoir est à côté de son titre, sur la même ligne, sans chevauchement', async ({ page }, info) => {
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await ecrireDocument('base_parametres/connexion', FICHE());
+  await installerFausseBase(page, { tables: DONNEES() });
+  await connecter(page, undefined, { route: 'achatsarticles/liste' });
+  await expect(page.locator('tr[data-article="a3"]')).toBeVisible();
+  await expect(page.locator('.coquille[data-menu="elargi"]')).toHaveCount(1);
+  await expect.poll(() => page.locator('.tableau-articles').evaluate((t) => t.parentElement.scrollWidth - t.parentElement.clientWidth)).toBeLessThanOrEqual(1);
+  const defauts = await page.locator('.tableau-articles thead th[data-colonne]').evaluateAll((l) => l.filter((th) => {
+    const bord = th.getBoundingClientRect().right;
+    const boites = [...th.querySelectorAll('.entete-colonne > *')].filter((k) => !k.classList.contains('sr-only')).map((k) => k.getBoundingClientRect());
+    return boites.some((b, i) => b.right > bord + 1 || (i > 0 && (b.left < boites[i - 1].right - 1 || b.left - boites[i - 1].right > 12 || b.top >= boites[0].bottom)));
+  }).map((th) => th.dataset.colonne));
+  expect(defauts).toEqual([]);
+  expect(await page.locator('.tableau-articles thead').evaluate((e) => e.getBoundingClientRect().height)).toBeLessThanOrEqual(75);
+  await page.screenshot({ path: `${DOSSIER}LARGEUR-1400-elargi-${info.project.name}.png`, animations: 'disabled' });
+});

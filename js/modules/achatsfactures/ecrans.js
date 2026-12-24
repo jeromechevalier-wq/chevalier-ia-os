@@ -7,6 +7,7 @@ import { oublierComparaison, oublierComparaisons } from './doublon-gestes-logiqu
 import { noterOrdre, oublierOrdre } from './suite-factures.js';
 import { naviguer, remplacerAdresse, requeteCourante } from '../../os/router.js';
 import { rendreEcran } from './ecran.js';
+export { ouvrirAjoutFacture } from './ajout-facture.js'; // « + Nouveau › Facture » du menu (index.js)
 import { rendreExaminer } from './examiner.js';
 import { rendreHistoriqueAchats } from './ecran-historique.js';
 import { oublierCriteresHistorique } from './etat-historique.js';

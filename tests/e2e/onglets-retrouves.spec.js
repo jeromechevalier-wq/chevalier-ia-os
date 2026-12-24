@@ -1,6 +1,6 @@
 // Revenir sur un onglet retrouve l'écran tel qu'il a été quitté (demande du propriétaire, 23/12/2026) : hauteur, parties ouvertes ou repliées, données à jour. Un test par critère (OR1…).
 // Faux réseau : celui de Factures (_faux-reseau-factures-onglets.js). Noms inventés.
-import { test, expect, connecter, ecrireDocument } from './outils.js';
+import { test, expect, connecter, ecrireDocument, montrerEntree } from './outils.js';
 import { FICHE, poserFauxReseau } from './_faux-reseau-factures-onglets.js';
 
 const sousOnglets = (page) => page.locator('[data-role="barre-sous-postes"] [role="tab"]:visible');
@@ -49,6 +49,7 @@ test('OR1 fiche fournisseur descendue, « Voir toutes » ouvert : une facture ou
 test('OR2 liste des factures descendue : une facture ouverte puis un clic sur « Factures » rendent la hauteur ; le menu, lui, ouvre la liste en haut', async ({ page }) => {
   await demarrer(page, 20);
   const menu = page.locator('.menu a.menu-entree[data-chemin="achatsfactures/liste"]');
+  await montrerEntree(page, 'achatsfactures/liste');
   await menu.click();
   await expect(page.locator('tbody tr[data-facture]').first()).toBeVisible();
   await defiler(page, 260);
@@ -139,7 +140,7 @@ test('OR5 facture quittée à l’étape « Chantier », « Contrôles » ou san
   await expect(page.locator('[data-bloc="etape-chantiers"]')).toBeVisible();
   // Une autre page du menu, puis retour ; une étape changée est la nouvelle retenue.
   await rond(page, 'controles').click();
-  await page.locator('.menu a.menu-entree[data-chemin="achatsfactures/liste"]').click();
+  await montrerEntree(page, 'achatsfactures/liste'); await page.locator('.menu a.menu-entree[data-chemin="achatsfactures/liste"]').click();
   await expect(page.locator('tbody tr[data-facture]').first()).toBeVisible();
   await factureSous(page, 'a1');
   await expect(rond(page, 'controles')).toHaveAttribute('aria-pressed', 'true');

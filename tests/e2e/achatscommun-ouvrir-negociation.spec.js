@@ -2,7 +2,7 @@
 // article. Porte SIMULÉE (tests/_fausse-proposition.js) : la base de l'étape 3 n'est pas encore écrite. Données inventées, ordinateur seulement. Captures jamais commitées.
 import { fileURLToPath } from 'node:url';
 import { mkdirSync } from 'node:fs';
-import { test, expect, connecter, jour } from './outils.js';
+import { test, expect, connecter, jour, montrerEntree } from './outils.js';
 import { jeu, neg, poserBase, ouvrirFiche, cadre, etatHausse, NOM_A } from './_faux-reseau-fiche-negociation.js';
 import { poserBase as poserHausses } from './_faux-reseau-hausses-vues.js';
 import { ligneNeg, discussionDe } from './_faux-reseau-negociations.js';
@@ -230,7 +230,7 @@ async function ouvrirFicheArticle(page, modes = {}, mode = {}) {
   await poserFausseProposition(page, mode);
   await poserHausses(page, { tables: tablesFiche(), ...modes });
   await connecter(page);
-  await page.locator('.menu a.menu-entree[data-chemin="tableauachats/prix-en-hausse"]').click();
+  await montrerEntree(page, 'tableauachats/prix-en-hausse'); await page.locator('.menu a.menu-entree[data-chemin="tableauachats/prix-en-hausse"]').click();
   await page.locator('tr[data-groupe="ref:ref-rond"]').locator('td').nth(1).click();
   return page.locator('[data-role="onglet-article"] [data-role="decision-prix"] section[data-article="art-rond"]');
 }
