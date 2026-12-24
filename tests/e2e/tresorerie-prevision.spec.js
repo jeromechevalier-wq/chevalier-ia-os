@@ -4,7 +4,7 @@
 // aux dessins 4 (les deux cases) et 7 (le compte semaine par semaine). Ordinateur seulement. Aucun réseau réel : la porte est un faux réseau (tests/e2e/_tresorerie-faux.js) dont la réponse de la
 // prévision est fabriquée par le VRAI code du serveur à partir de lignes brutes inventées. Captures dans tests/e2e/captures/tresorerie-prevision/ (jamais commitées). « Aujourd'hui » = 15/12/2026.
 import { fileURLToPath } from 'node:url';
-import { test, expect, connecter, JEROME, PROJET, FIRESTORE, ECRAN_PARCOURS } from './outils.js';
+import { test, expect, connecter, JEROME, PROJET, FIRESTORE, ECRAN_PARCOURS, masquerMenu } from './outils.js';
 import { semerFicheEmulateur } from '../_fiche-emulateur.js';
 import { poserFauxTresorerie, ligne, LIGNES, previsionDe, AUJOURDHUI } from './_tresorerie-faux.js';
 
@@ -296,6 +296,7 @@ test('T-PR6.11 le graphique du dessin 7 en barres « plus bas / plus haut » : u
 
 test('T-PR6.11 une barre verte au-dessus de la ligne, rouge en dessous : les couleurs du thème sont celles du dessin (vert ça passe, rouge il manquera)', async ({ page }) => {
   await ouvrir(page);
+  await masquerMenu(page); // pixels sondés à la largeur de page d'avant (menu montré au premier lancement depuis le 23/12/2026) : plus étroite, l'étiquette rouge « plus bas … » passe sous la quatrième barre
   await graphiquePret(page);
   const sondes = await zone(page).locator('[data-role="graphique"]').evaluate(async (racine) => {
     const canvas = racine.querySelector('canvas');

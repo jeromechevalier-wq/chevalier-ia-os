@@ -241,3 +241,12 @@ test('B9 cas vide : un filtre qui vide la liste garde les titres, le texte vide 
   expect(await pasDeDefilementDePage(page)).toBe(true);
 });
 
+
+test('Dépenses qui reviennent, 1400 px, menu affiché : la feuille tient en largeur, la colonne « État » n’est pas coupée', async ({ page }) => {
+  await ouvrir(page, { route: 'tresorerie/repetitions', largeur: 1400, hauteur: 900 });
+  await expect(page.locator('.coquille[data-menu="elargi"]')).toHaveCount(1);
+  const r = await page.locator('.feuille-excel-cadre').evaluate((c) => ({ deborde: c.scrollWidth - c.clientWidth, cadre: c.getBoundingClientRect().right, etat: [...c.querySelectorAll('thead th')].at(-1).getBoundingClientRect().right }));
+  expect(r.deborde).toBeLessThanOrEqual(1);
+  expect(r.etat).toBeLessThanOrEqual(r.cadre + 1);
+  await capturer(page, 'repetitions-1400-menu-affiche');
+});
