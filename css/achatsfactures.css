@@ -498,3 +498,14 @@ html body .coquille[data-menu='elargi'] .examiner-bloc table.tableau-etape td.et
 .compte-legende { margin-top: var(--esp-4); }
 .compte-legende p { display: flex; align-items: center; gap: var(--esp-2); margin: var(--esp-1) 0; }
 .compte-tous { color: var(--texte2); text-decoration: underline; }
+
+/* 198 (R9d) : « Ce sont deux factures différentes » : jaune tant que la facture reçue ne compte pas, vert après le clic (jamais de rouge). */
+.bandeau-meme { display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-4); padding: var(--esp-4) var(--esp-5); border: 1px solid; border-radius: var(--rayon); color: var(--texte); min-width: 0; }
+.bandeau-meme p { margin: 0; }
+.bandeau-meme-a-defaire { border-color: var(--jaune); border-left-width: 6px; background: color-mix(in srgb, var(--jaune) 16%, var(--panneau)); }
+.bandeau-meme-fait { border-color: var(--succes); background: color-mix(in srgb, var(--succes) 14%, var(--panneau)); }
+.bandeau-meme-fait > svg { flex: none; color: var(--succes); }
+.bandeau-meme-texte { flex: 1 1 320px; min-width: 0; display: flex; flex-direction: column; gap: var(--esp-2); }
+.bandeau-meme-titre { font-weight: 700; }
+.bandeau-meme-action { display: flex; flex-direction: column; align-items: center; gap: var(--esp-2); }
+.bandeau-meme-refus { font-weight: 600; }

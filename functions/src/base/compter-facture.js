@@ -48,7 +48,7 @@ export const MESSAGES_PAS_COMPTEE = Object.freeze({
   facture_rejetee: 'Cette facture est rejetée : elle ne compte pas.',
   agence_a_choisir: 'Choisis d’abord l’agence du fournisseur.',
   meme_facture_a_trancher: 'Réponds d’abord à la question « C’est la même facture ? » sur cette facture.', // 189
-  meme_facture_confirmee: 'Tu as dit que c’est la même facture qu’une autre : une seule des deux compte. Pour faire compter celle-ci, rejette d’abord l’autre. Si ce sont deux factures différentes : rejette la saisie, fais compter celle-ci (choisis son agence), puis ressaisis l’autre et réponds Non.', // 191
+  meme_facture_confirmee: 'Tu as dit que c’est la même facture qu’une autre : une seule des deux compte. Pour faire compter celle-ci, rejette d’abord l’autre. Si ce sont deux factures différentes : ouvre la facture reçue et clique « Ce sont deux factures différentes » (par l’assistant : defaire_meme_facture_achat).', // 191
   agence_autre_fournisseur: 'Cette agence est celle d’un autre fournisseur : choisis une agence de ce fournisseur.', // 191
   saisie_en_double: 'Tu as déjà saisi cette facture (même fournisseur, même montant, même date) : elle est enregistrée mais ne compte pas. Si ce sont bien deux factures, choisis son agence ; sinon, rejette-la.', // 191
   agence_introuvable: 'Cette agence n’existe pas : choisis-en une autre, ou crée-la d’abord.',
