@@ -40,7 +40,7 @@ test('2 colonnes Date, Numéro, Total TTC, État ; mêmes mots et pastilles que 
   await expect(lignes(page).nth(1).locator('[data-role="numero"]')).toHaveText('P-01');
   await expect(bloc(page).locator('tr[data-facture="a1"] .badge')).toHaveText('À valider');
   await expect(bloc(page).locator('tr[data-facture="a1"] .badge')).toHaveClass(/badge-attention/);
-  await expect(bloc(page).locator('tr[data-facture="h9"] .badge')).toHaveText('Acceptée');
+  await expect(bloc(page).locator('tr[data-facture="h9"] .badge')).toHaveText('Comptée');
   await capture(page, '1-bloc-1280');
 });
 

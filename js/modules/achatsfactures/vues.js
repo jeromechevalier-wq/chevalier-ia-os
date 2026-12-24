@@ -18,7 +18,7 @@ export const TEXTES_VIDE_VUE = Object.freeze({
   'a-controler': 'Tout est rangé : aucune facture en cours.',
   toutes: 'Aucune facture.',
   rejetees: 'Aucune facture rejetée.',
-  'acceptees-malgre-alerte': 'Aucune facture acceptée malgré une alerte.',
+  'acceptees-malgre-alerte': 'Aucune facture comptée malgré une alerte.',
 });
 export const TEXTE_BASE_VIDE = 'Aucune facture pour l’instant. Elles arrivent par e-mail.';
 
@@ -40,7 +40,7 @@ export const VUES_FACTURES = Object.freeze([
  * Elles ne sont plus proposées dans « Vue ▾ » ; « acceptée malgré une alerte » reste un filtre de la fenêtre « Filtres ».
  */
 export const VUES_RETIREES = Object.freeze([
-  vue({ id: 'acceptees-malgre-alerte', nom: 'Acceptées malgré alerte', libelleMenu: null, typeListe: TYPE_LISTE_FACTURES, origine: 'retiree',
+  vue({ id: 'acceptees-malgre-alerte', nom: 'Comptées malgré alerte', libelleMenu: null, typeListe: TYPE_LISTE_FACTURES, origine: 'retiree',
     criteres: { statuts: ['acceptee'], malgreAlerte: true }, tri: null, compteur: null, texteVide: TEXTES_VIDE_VUE['acceptees-malgre-alerte'] }),
 ]);
 /**

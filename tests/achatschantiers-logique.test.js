@@ -291,7 +291,7 @@ describe('chiffres du budget', () => {
     const PAS_DISPO = 'Pas disponible pour l’instant : les chiffres de ce chantier n’ont pas pu être lus. Réessaie plus tard.';
     expect(trous.filter((x) => x.manque).map((x) => [x.id, x.manque])).toEqual([['accepte', PAS_DISPO], ['pct', PAS_DISPO]]);
     const absentes = L.lignesChiffresAbsentes();
-    expect(absentes.map((x) => x.libelle)).toEqual(['Budget HT', 'Accepté HT', 'En attente HT', 'Reste HT', 'Part du budget']);
+    expect(absentes.map((x) => x.libelle)).toEqual(['Budget HT', 'Compté HT', 'En attente HT', 'Reste HT', 'Part du budget']);
     expect(absentes.every((x) => x.manque === PAS_DISPO)).toBe(true);
     for (const bulle of Object.values(L.BULLES_CHANTIER)) expect(bulle).toMatch(/^[A-ZÉ].+ : .+\.$/); // une bulle dit pourquoi, puis quoi faire
   });

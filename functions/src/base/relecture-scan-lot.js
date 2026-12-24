@@ -260,7 +260,7 @@ export function texteRapportScans(r, { le = new Date().toISOString(), versionReg
   const l = [`${TITRES[r.mode]} — ${le}`, ''];
   if (r.mode === 'essai') l.push(PHRASE_ESSAI_SCANS, '');
   if (r.reemploi) l.push(PHRASE_REEMPLOI, '');
-  l.push(`Version des règles : ${versionRegles}. ${r.tous ? 'Portée : tous les fournisseurs, toutes les factures non rejetées' : `Factures acceptées : ${r.avec_acceptees ? 'OUI (--avec-acceptees donné)' : 'non'}`}.`, `Arrêt : ${r.arret}${r.phrase ? ` — ${r.phrase}` : ''}`, '',
+  l.push(`Version des règles : ${versionRegles}. ${r.tous ? 'Portée : tous les fournisseurs, toutes les factures non rejetées' : `Factures qui comptent : ${r.avec_acceptees ? 'OUI (--avec-acceptees donné)' : 'non'}`}.`, `Arrêt : ${r.arret}${r.phrase ? ` — ${r.phrase}` : ''}`, '',
     '| facture | résultat | raisons | lignes avant | lignes après | lignes avec article avant | liens gardés | appels | empreinte | coût (€) | cadres jaunes qui seraient perdus |', '|---|---|---|---|---|---|---|---|---|---|---|');
   for (const x of r.lignes) l.push(`| ${[x.id, x.resultat, x.raisons.join(', '), x.lignes?.avant, x.lignes?.apres, x.liens?.avant, x.liens?.reportes, x.appels, x.empreinte, x.cout_eur, x.cadres_a_perdre].map((v) => v ?? '').join(' | ')} |`);
   l.push('', `Totaux : ${phraseTotaux(r)}`);

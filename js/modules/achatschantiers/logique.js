@@ -460,7 +460,7 @@ export function lignesChiffres(ch) {
   const avecBudget = Boolean(ch.budget_renseigne);
   return [
     { id: 'budget', libelle: 'Budget HT', ...(avecBudget ? montant(ch.budget_ht) : sansBudget(TEXTE_SANS_BUDGET, BULLES_CHANTIER.budgetFenetre)) },
-    { id: 'accepte', libelle: 'Accepté HT', ...montant(ch.accepte_ht) },
+    { id: 'accepte', libelle: 'Compté HT', ...montant(ch.accepte_ht) },
     { id: 'attente', libelle: 'En attente HT', ...montant(ch.en_attente_ht) },
     { id: 'reste', libelle: 'Reste HT', ...(avecBudget ? montant(ch.reste_ht) : sansBudget(TEXTE_SANS_BUDGET_CALCUL, BULLES_CHANTIER.sansBudgetCalculFenetre)) },
     { id: 'pct', libelle: 'Part du budget', ...(avecBudget ? { valeur: textePourcentage(ch.pct_budget_consomme), manque: nombre(ch.pct_budget_consomme) ? null : BULLES_CHANTIER.pasDisponible } : sansBudget(TEXTE_SANS_BUDGET_CALCUL, BULLES_CHANTIER.sansBudgetCalculFenetre)) },

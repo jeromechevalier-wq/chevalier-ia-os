@@ -100,7 +100,7 @@ export function phraseOuCliquer(champ, valeurProposee) {
 
 /** Code → phrase commune pour les assistants (l'écran écrit les siennes avec ses montants). Les codes sont ceux de la base ; la liste est fermée. */
 export const PHRASES_AVERTISSEMENTS = Object.freeze({
-  facture_acceptee_hausses_recalculees: 'Cette facture est acceptée : les hausses et le suivi du chantier seront recalculés.',
+  facture_acceptee_hausses_recalculees: 'Cette facture compte : les hausses et le suivi du chantier seront recalculés.',
   facture_refusee_corrigee: 'Cette facture est refusée : la correction est enregistrée, la facture reste refusée.',
   hausses_et_suivi_recalcules: 'Cette ligne a déjà été suivie (contestation ou négociation) : les hausses et le suivi seront recalculés.',
   somme_lignes_ne_fait_pas_ht: 'La somme des lignes ne fait plus le total HT de la facture.',
