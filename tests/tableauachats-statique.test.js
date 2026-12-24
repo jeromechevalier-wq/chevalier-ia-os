@@ -37,6 +37,12 @@ describe('S1 lecture seule : tout passe par la couche d\'accès, rien n\'est éc
         assert.doesNotMatch(code, /Chevalier|Jérôme|Jerome|Charles|Hermes|Claude Code/, f);
         continue;
       }
+      if (f.endsWith('/rapport-donnees.js')) {
+        // 195 : le rapport par catégorie lit par UNE fonction de la base, en lecture seule (stable, verrouillée par le test SQL 195) ; aucun autre appel.
+        assert.deepEqual([...code.matchAll(/\.appeler\s*\(([^,)]*)/g)].map((m) => m[1]), ['FONCTION_RAPPORT'], f);
+        assert.doesNotMatch(code, /actionsBase|\.lienPdf\s*\(|\.demanderTicket\s*\(|method:\s*'|firebase|firestore|localStorage|sessionStorage|https?:\/\/|Chevalier|Jérôme|Jerome|Charles/i, f);
+        continue;
+      }
       assert.doesNotMatch(code, /actionsBase|\.appeler\s*\(|\.lienPdf\s*\(|\.demanderTicket\s*\(|method:\s*'(POST|PATCH|PUT|DELETE)'|firebase|firestore|localStorage|sessionStorage/i, f);
       assert.doesNotMatch(code, /https?:\/\//, f);
       assert.doesNotMatch(code, /Chevalier|Jérôme|Jerome|Charles|Hermes|Claude Code/, f);
@@ -48,6 +54,8 @@ describe('S1 lecture seule : tout passe par la couche d\'accès, rien n\'est éc
       if (f.endsWith('/donnees.js')) continue;
       if (f.endsWith('/ecran.js') || f.endsWith('/une-page.js')) { assert.doesNotMatch(code, /clientBase/, f); continue; } // l'écran ne fait que vérifier l'accès (verifierAcces), comme les autres écrans Achats
       if (f.endsWith('/une-page-donnees.js')) { assert.deepEqual([...new Set([...code.matchAll(/base\.(\w+)\(/g)].map((m) => m[1]))], ['lire'], f); continue; } // 23/12/2026 : les lectures du tableau de bord en une page (lecture seule)
+      if (f.endsWith('/rapport.js')) { assert.doesNotMatch(code, /clientBase/, f); continue; } // 195 : comme les autres écrans, il ne fait que vérifier l'accès
+      if (f.endsWith('/rapport-donnees.js')) { assert.deepEqual([...code.matchAll(/^import .* from '([^']+)'/gm)].map((m) => m[1]).sort(), ['../../os/acces-base.js', './rapport-logique.js'], f); continue; } // 195 : la lecture du rapport
       if (f.endsWith('/hausses.js')) { assert.doesNotMatch(code, /clientBase/, f); continue; } // 043 : écrit par actionsBase (vérifié plus haut), ne lit jamais
       assert.doesNotMatch(code, /acces-base|clientBase/, `${f} ne lit pas la base`);
     }
