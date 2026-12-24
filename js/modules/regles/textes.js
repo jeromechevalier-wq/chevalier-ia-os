@@ -139,6 +139,20 @@ export const MOTS_LIEN_COMPTE_FACTURE = Object.freeze({
   aria: (texte, mode) => `${texte}, pour ce fournisseur. Réglage de l’IA : ${modeDecrit(mode).court}. Modifier le réglage`,
 });
 
+/**
+ * Le lien « cet article → cette catégorie » (24/12/2026, migration 190). « Valider automatiquement » se range déjà, mais rien ne remplit encore la case sans clic : la phrase le dit. La migration de
+ * l'automatique des catégories remettra ici la phrase commune (TEXTES_LIEN_IA.choix.auto).
+ */
+export const MOTS_LIEN_CATEGORIE_ARTICLE = Object.freeze({
+  menuTitre: 'Pour cet article, la catégorie…',
+  choix: Object.freeze({ ...TEXTES_LIEN_IA.choix, auto: 'Sera rempli sans clic quand l’automatique des catégories sera installé.' }),
+  question: (_texte, suite) => `Validé ${suite} fois de suite pour cet article. Toujours automatiquement ?`,
+  attente: Object.freeze({ auto: TEXTES_LIEN_IA.attente.auto, sans_ia: 'Ton prochain choix sera retenu, sans IA pour cet article.' }),
+  nonRetenable: 'Rien ne peut être retenu pour cette ligne : le fournisseur n’est pas encore reconnu, la ligne n’a ni code ni désignation, ou elle va sur « Aucun chantier ».',
+  autreNom: () => 'Une autre catégorie est déjà retenue pour cet article : ton choix vaut pour cette facture seulement.',
+  aria: (texte, mode) => `Catégorie de « ${texte} ». Réglage de l’IA : ${modeDecrit(mode).court}. Modifier le réglage`,
+});
+
 /** 23/12/2026 : en plus de la coche de chaque case, un bouton en bas valide toutes les propositions d'un coup. Même libellé avec 1 proposition (décision prise seul). */
 export const TEXTES_VALIDER = Object.freeze({
   bouton: (n) => `✓ Valider les propositions (${n})`,

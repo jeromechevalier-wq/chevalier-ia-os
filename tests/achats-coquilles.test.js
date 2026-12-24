@@ -110,7 +110,7 @@ describe('A2 menu : un seul bloc « Achats »', () => {
   test('A2 le menu de Jérôme : le bloc vient entre Maintenance et Console, et la page Réglages garde son ordre', () => {
     const ids = MODULES.map((m) => m.id);
     assert.ok(ids.indexOf('tableaudebord') < ids.indexOf('achatsfournisseurs') && ids.indexOf('tableauachats') < ids.indexOf('console'));
-    assert.deepEqual(reglagesDesModules(ids).map((r) => r.libelle).slice(-4), ['Maintenance', 'Achats', 'Connecter mon ChatGPT', 'Console']);
+    assert.deepEqual(reglagesDesModules(ids).map((r) => r.libelle).slice(-5), ['Maintenance', 'Achats', 'Rentabilité chantier', 'Connecter mon ChatGPT', 'Console']); // Rentabilité chantier : ajout voulu (24/12/2026), déclaré après les Achats
   });
 });
 

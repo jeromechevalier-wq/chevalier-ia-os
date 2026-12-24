@@ -153,7 +153,6 @@ async function poserBase(page, m = {}) {
             md.suivis.push({ decision_id: corps.decision_id, article_fournisseur_id: c.article_fournisseur_id, facture_origine_id: c.facture_origine_id, note_suivi: corps.note, note_suivi_le: '2026-12-05T10:00:00Z', note_suivi_par: moi });
             return rep(200, { ok: true, decision_id: corps.decision_id });
           }
-          if (action === 'accepter_facture') { md.facture.statut = 'acceptee'; md.facture.etablissement_id = corps.etablissement_id; md.facture.date_decision = '2026-12-05T10:00:00Z'; md.facture.decide_par = moi; return rep(200, { ok: true }); }
           return rep(404, { code: 'action_inconnue', message: 'Action inconnue.' });
         }
         if (u.pathname.startsWith('/storage/v1/object/sign/')) return rep(200, { signedURL: '/object/sign/factures/fichier.pdf?token=essai' });

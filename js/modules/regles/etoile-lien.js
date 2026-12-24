@@ -77,7 +77,7 @@ export function creerEtoilesLiens({ regler, surChangement = () => {}, redessiner
     const actuel = modeDe(l);
     ouvrirListe(zone, { libelle: motsDe(l).menuTitre, classe: 'menu-etoile', tete: h('div', { class: 'menu-etoile-titre' }, motsDe(l).menuTitre), entrees: () => MODES_ETOILE.map((m) => ({
       texte: h('b', {}, m.long), signe: etoileIA(m.mode), role: 'choix-etoile', mode: m.mode, coche: m.mode === actuel,
-      sousTitre: T.choix[m.mode], choisir: () => choisir(l, m.mode) })) });
+      sousTitre: motsDe(l).choix[m.mode], choisir: () => choisir(l, m.mode) })) });
   }
 
   return {
