@@ -258,30 +258,42 @@ begin
   perform pg_temp.egal(pg_temp.ecrits(), v, 'R9b-B10 : rien d''écrit');
 end $$;
 
--- ------------------------------------------------------------------ R9b-B17 : « deux factures différentes » après un « Oui » à tort : rejeter la saisie, annuler le rejet de l'autre, ressaisir, « Non »
+-- ------------------------------------------------------------------ R9b-B17 : « deux factures différentes » après un « Oui » à tort, les gestes de la phrase : rejeter la saisie,
+-- faire compter la reçue (choisir son agence), ressaisir, « Non ». Depuis une reçue à traiter, puis depuis une reçue qui comptait déjà.
 do $$
-declare r jsonb; m uuid; a uuid; m2 uuid; ch uuid; s text := pg_temp.siren('7193001'); q text := 'alice-marqa@exemple.test';
+declare r jsonb; m uuid; a uuid; m2 uuid; ch uuid; s text := pg_temp.siren('7193001'); q text := 'alice-marqa@exemple.test'; c record; d text;
 begin
   perform pg_temp.devant('espace-a');
-  ch := public.creer_chantier('Chantier R9b ter', null, null, null, 50000, 'en_cours', null, null, q);
-  m := (pg_temp.saisir(pg_temp.id('F1'), 4800, 4000, ch) ->> 'facture_id')::uuid;
-  a := pg_temp.arrivee(s, 4700, 4000, 'FA-B17'); update public.factures set chantier_id = ch where id = a;
-  perform public.factures_confirmer_meme(m, a);
-  perform pg_temp.lire(pg_temp.scan_du_oui(m), s, 'FA-B17', 4700, 4000);   -- le PDF est lu : la saisie porte le numéro de l'autre
-  -- geste 1 : rejeter la saisie
-  perform public.rejeter_facture(m, 'erreur', 'Ce sont deux factures différentes', null, 'acceptee', q, null);
-  -- geste 2 : annuler le rejet de la facture reçue, puis la faire compter
-  r := public.annuler_rejet_facture(a, 'Ce sont deux factures différentes', q, null);
-  perform pg_temp.egal(r ->> 'retour', 'a_traiter', 'R9b-B17 : elle revient à traiter');
-  -- geste 3 : ressaisir l'autre et répondre Non
-  r := pg_temp.saisir(pg_temp.id('F1'), 4800, 4000, ch); m2 := (r ->> 'facture_id')::uuid;
-  perform pg_temp.egal(r ->> 'raison', 'meme_facture_a_trancher', 'R9b-B17 : la question se repose');
-  r := public.factures_refuser_meme(m2, a);
-  perform pg_temp.egal((r ->> 'compte')::boolean, true, 'R9b-B17 : la saisie refaite compte');
-  r := public.factures_compter(a, pg_temp.id('AG1'), q);
-  perform pg_temp.egal(coalesce(r ->> 'raison', 'compte'), 'compte', 'R9b-B17 : la facture reçue compte aussi');
-  perform pg_temp.egal(pg_temp.statut(m2) || '/' || pg_temp.statut(a), 'acceptee/acceptee', 'R9b-B17 : les deux comptent');
-  perform pg_temp.egal(pg_temp.engage(ch), 8000::numeric, 'R9b-B17 : les deux sont engagées');
+  for c in select * from (values (false, 4800, 4700, 4000, 'FA-B17'), (true, 4900, 4850, 4100, 'FA-B17b')) as x(comptait, ttc, ttc_recu, ht, num) loop
+    d := 'R9b-B17 (' || c.num || ') : ';
+    ch := public.creer_chantier('Chantier ' || c.num, null, null, null, 50000, 'en_cours', null, null, q);
+    if c.comptait then
+      a := pg_temp.arrivee(s, c.ttc_recu, c.ht, c.num); update public.factures set chantier_id = ch where id = a;
+      perform pg_temp.egal((public.factures_compter(a, pg_temp.id('AG1'), q) ->> 'comptee')::boolean, true, d || 'la reçue compte d''abord');
+      m := (pg_temp.saisir(pg_temp.id('F1'), c.ttc, c.ht, ch) ->> 'facture_id')::uuid;
+    else
+      m := (pg_temp.saisir(pg_temp.id('F1'), c.ttc, c.ht, ch) ->> 'facture_id')::uuid;
+      a := pg_temp.arrivee(s, c.ttc_recu, c.ht, c.num); update public.factures set chantier_id = ch where id = a;
+    end if;
+    perform public.factures_confirmer_meme(m, a);
+    perform pg_temp.lire(pg_temp.scan_du_oui(m), s, c.num, c.ttc_recu, c.ht);   -- le PDF est lu : la saisie porte le numéro de l'autre
+    -- on veut la faire compter : le rejet s'annule, et c'est là que la phrase s'affiche
+    r := public.annuler_rejet_facture(a, 'Ce sont deux factures différentes', q, null);
+    perform pg_temp.egal(r ->> 'retour', 'a_traiter', d || 'elle revient à traiter');
+    perform pg_temp.egal(public.factures_compter(a, pg_temp.id('AG1'), q) ->> 'raison', 'meme_facture_confirmee', d || 'la phrase s''affiche');
+    -- geste 1 : rejeter la saisie
+    perform public.rejeter_facture(m, 'erreur', 'Ce sont deux factures différentes', null, 'acceptee', q, null);
+    -- geste 2 : faire compter celle-ci
+    r := public.factures_compter(a, pg_temp.id('AG1'), q);
+    perform pg_temp.egal(coalesce(r ->> 'raison', 'compte'), 'compte', d || 'la reçue compte');
+    -- geste 3 : ressaisir l'autre et répondre Non
+    r := pg_temp.saisir(pg_temp.id('F1'), c.ttc, c.ht, ch); m2 := (r ->> 'facture_id')::uuid;
+    perform pg_temp.egal(r ->> 'raison', 'meme_facture_a_trancher', d || 'la question se repose');
+    r := public.factures_refuser_meme(m2, a);
+    perform pg_temp.egal((r ->> 'compte')::boolean, true, d || 'la saisie refaite compte');
+    perform pg_temp.egal(pg_temp.statut(m2) || '/' || pg_temp.statut(a), 'acceptee/acceptee', d || 'les deux comptent');
+    perform pg_temp.egal(pg_temp.engage(ch), (2 * c.ht)::numeric, d || 'les deux sont engagées');
+  end loop;
 end $$;
 
 -- ------------------------------------------------------------------ R9b-B14 : mêmes colonnes qu'en 121 ; un rejeu de 121 remet le TTC seul, 193 rejouée remet le hors taxe

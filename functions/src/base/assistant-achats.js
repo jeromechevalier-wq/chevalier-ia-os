@@ -211,7 +211,7 @@ export function phraseControlesDAbord(f, controles) {
 const aVue = (lire, vue, colonne) => typeof lire.aColonne === 'function' && lire.aColonne(vue, colonne);
 
 /** 193 : pour un couple « C'est la même facture ? », les montants des deux côtés et ce qui est égal. Rien sans la vue de 193. */
-const montantsDuCouple = (m) => (m ? { montantTtcRecu: m.ttc_recue ?? null, montantHt: m.ht_saisie ?? null, montantHtRecu: m.ht_recu ?? null,
+const montantsDuCouple = (m) => ('meme_ht' in m ? { montantTtcRecu: m.ttc_recue ?? null, montantHt: m.ht_saisie ?? null, montantHtRecu: m.ht_recu ?? null,
   memeMontant: m.meme_ttc && m.meme_ht ? 'ttc_et_ht' : m.meme_ht ? 'ht' : 'ttc' } : {});
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -1564,21 +1564,19 @@ export function creerAssistantAchats({
   async function listerMemeFacturePossible({ email }) {
     const e = await controler(email, 'lire');
     const lignes = await transaction(e, true, 'lister_meme_facture', async (lire) => {
-      if (!aVue(lire, 'v_factures_meme_possible', 'manuelle_id')) return null;
-      const couples = (await lire('v_factures_meme_possible', { colonnes: ['manuelle_id', 'autre_id', 'fournisseur', 'montant_ttc', 'date_manuelle', 'date_autre', 'numero_autre'],
+      // 193 : la vue neuve porte les couples ET leurs montants : elle seule est lue (deux lectures bornées à part perdraient des couples). Base sans 193 : la vue de 121.
+      const neuve = aVue(lire, 'v_factures_meme_montants', 'manuelle_id');
+      if (!neuve && !aVue(lire, 'v_factures_meme_possible', 'manuelle_id')) return null;
+      const colonnes = ['manuelle_id', 'autre_id', 'fournisseur', 'date_manuelle', 'date_autre', 'numero_autre',
+        ...(neuve ? ['ttc_saisie', 'ttc_recue', 'ht_saisie', 'ht_recu', 'meme_ttc', 'meme_ht'] : ['montant_ttc'])];
+      return (await lire(neuve ? 'v_factures_meme_montants' : 'v_factures_meme_possible', { colonnes,
         filtres: [], tri: ['date_manuelle.desc', 'manuelle_id', 'autre_id'], limite: LIMITE_LISTE_MAX })).lignes;
-      // 193 : les montants des deux côtés et ce qui est égal. La liste des couples reste celle de la vue de 121 ; la vue neuve ne fait que la compléter.
-      if (!couples.length || !aVue(lire, 'v_factures_meme_montants', 'manuelle_id')) return couples;
-      const montants = (await lire('v_factures_meme_montants', { colonnes: ['manuelle_id', 'autre_id', 'ttc_recue', 'ht_saisie', 'ht_recu', 'meme_ttc', 'meme_ht'],
-        filtres: [['manuelle_id', `in.(${[...new Set(couples.map((c) => c.manuelle_id))].join(',')})`]], tri: ['manuelle_id', 'autre_id'], limite: LIMITE_LISTE_MAX })).lignes;
-      const parCouple = new Map(montants.map((m) => [`${m.manuelle_id}/${m.autre_id}`, m]));
-      return couples.map((c) => ({ ...c, montants: parCouple.get(`${c.manuelle_id}/${c.autre_id}`) ?? null }));
     });
     if (lignes === null) return { couples: [], message: 'Cette fonction n’est pas encore installée dans la base de cette maison.', avertissement: AVERTISSEMENT };
     return {
-      couples: lignes.map((l) => ({ factureSaisieId: l.manuelle_id, factureRecueId: l.autre_id, fournisseur: l.fournisseur ?? null, montantTtc: l.montant_ttc ?? null,
-        dateSaisie: l.date_manuelle ?? null, dateRecue: l.date_autre ?? null, numeroRecue: l.numero_autre ?? null, ...montantsDuCouple(l.montants) })),
-      message: lignes.length ? `${lignes.length} couple${lignes.length > 1 ? 's' : ''} à examiner${lignes.some((l) => l.montants) ? ' (même montant TTC ou même montant hors taxe)' : ''}.` : 'Aucune facture saisie à la main ne ressemble à une facture reçue.',
+      couples: lignes.map((l) => ({ factureSaisieId: l.manuelle_id, factureRecueId: l.autre_id, fournisseur: l.fournisseur ?? null, montantTtc: l.ttc_saisie ?? l.montant_ttc ?? null,
+        dateSaisie: l.date_manuelle ?? null, dateRecue: l.date_autre ?? null, numeroRecue: l.numero_autre ?? null, ...montantsDuCouple(l) })),
+      message: lignes.length ? `${lignes.length} couple${lignes.length > 1 ? 's' : ''} à examiner${lignes.some((l) => 'meme_ht' in l) ? ' (même montant TTC ou même montant hors taxe)' : ''}.` : 'Aucune facture saisie à la main ne ressemble à une facture reçue.',
       avertissement: AVERTISSEMENT,
     };
   }

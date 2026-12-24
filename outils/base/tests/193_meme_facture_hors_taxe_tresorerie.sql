@@ -200,11 +200,9 @@ select public.tresorerie_regler_depart(public.tresorerie_aujourdhui());
 reset role;
 
 
--- Une ligne liée à une facture ne garde PAS de montant (contrainte de 082) : il est lu sur la facture, sauf montant écrit sur l'échéance (même règle que la vue de l'écran).
+-- Une ligne liée à une facture ne garde PAS de montant (contrainte de 082) : on le lit dans la vraie vue de l'écran (tresorerie_v_echeances).
 create or replace function pg_temp.montant_de(p uuid) returns numeric language sql as $$
-  select sum(coalesce(ec.montant, l.montant_ttc, f.montant_ttc))
-    from public.tresorerie_echeances ec join public.tresorerie_lignes l on l.id = ec.ligne_id join public.factures f on f.id = l.facture_id
-   where l.facture_id = p and ec.remplacee_le is null $$;
+  select sum(v.montant) from public.tresorerie_v_echeances v where v.facture_id = p $$;
 grant execute on function pg_temp.montant_de(uuid) to public;
 
 -- La saisie (1 200 € TTC, 1 000 € HT) a sa ligne et elle est PAYÉE ; la facture reçue (1 100 € TTC, même hors taxe) arrive ; « Oui » ; le PDF lu ; « Prendre la valeur du PDF ».

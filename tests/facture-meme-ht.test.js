@@ -11,9 +11,9 @@ import { service as serviceAssistant, fausseBase, donneesDeBase, FONCTIONS, EMAI
 const AUTRE = '00000000-0000-4000-8000-000000000002';
 const TROIS = '00000000-0000-4000-8000-000000000003';
 const VUE = ['manuelle_id', 'autre_id', 'fournisseur', 'montant_ttc', 'date_manuelle', 'date_autre', 'numero_autre'];
-const NEUVE = ['manuelle_id', 'autre_id', 'ttc_recue', 'ht_saisie', 'ht_recu', 'meme_ttc', 'meme_ht'];
+const NEUVE = ['manuelle_id', 'autre_id', 'fournisseur', 'date_manuelle', 'date_autre', 'numero_autre', 'ttc_saisie', 'ttc_recue', 'ht_saisie', 'ht_recu', 'meme_ttc', 'meme_ht'];
 const couple = (autre) => ({ manuelle_id: F1, autre_id: autre, fournisseur: 'Matériaux Essai', montant_ttc: 1200, date_manuelle: '2026-12-01', date_autre: '2026-12-03', numero_autre: 'FA-9' });
-const montants = (autre, plus) => ({ manuelle_id: F1, autre_id: autre, ttc_recue: 1200, ht_saisie: 1000, ht_recu: 1000, meme_ttc: true, meme_ht: true, ...plus });
+const montants = (autre, plus) => ({ ...couple(autre), ttc_saisie: 1200, ttc_recue: 1200, ht_saisie: 1000, ht_recu: 1000, meme_ttc: true, meme_ht: true, ...plus });
 
 const lister = async ({ couples = [], suite = null, vues = { v_factures_meme_possible: VUE, v_factures_meme_montants: NEUVE } } = {}) => {
   const donnees = { ...donneesDeBase(), v_factures_meme_possible: couples, ...(suite ? { v_factures_meme_montants: suite } : {}) };
@@ -30,6 +30,10 @@ describe('R9b l\'assistant : les couples et leurs montants', () => {
     assert.match(r.message, /2 couples à examiner \(même montant TTC ou même montant hors taxe\)/);
     const deux = await lister({ couples: [couple(AUTRE)], suite: [montants(AUTRE)] });
     assert.equal(deux.couples[0].memeMontant, 'ttc_et_ht');
+  });
+  test('R9b-1 : avec 193, la vue neuve seule est lue : aucun couple perdu entre deux lectures', async () => {
+    const r = await lister({ couples: [], suite: [montants(AUTRE)] });
+    assert.deepEqual([r.couples.length, r.couples[0].montantTtc, r.couples[0].memeMontant], [1, 1200, 'ttc_et_ht']);
   });
   test('R9b-1 : cas vide', async () => {
     const r = await lister({ suite: [] });
@@ -49,7 +53,7 @@ describe('R9b l\'assistant : les couples et leurs montants', () => {
     assert.match(lister_meme_facture_possible_achat.description, /avoir/);
     assert.doesNotMatch(lister_meme_facture_possible_achat.description, /du même montant TTC au centime/);
     assert.match(confirmer_meme_facture_achat.description, /trancher_ecart_saisie_facture_achat/);
-    assert.match(MESSAGES_PAS_COMPTEE.meme_facture_confirmee, /Si ce sont deux factures différentes : rejette la saisie, annule le rejet de celle-ci, puis ressaisis l’autre et réponds Non\./);
+    assert.match(MESSAGES_PAS_COMPTEE.meme_facture_confirmee, /Si ce sont deux factures différentes : rejette la saisie, fais compter celle-ci \(choisis son agence\), puis ressaisis l’autre et réponds Non\./);
   });
 });
 
