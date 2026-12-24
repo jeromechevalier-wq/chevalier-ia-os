@@ -1,12 +1,13 @@
 // Lanceur des paliers de tests : complet (npm run test:complet, ordinateur), nuit (--nuit : format ordinateur, 3 passages par défaut, seulement en local ; sur GitHub, la nuit est découpée en 7 jobs qui lancent chacun une partie avec --e2e --shard), rapide (--rapide : sans navigateur), module (--module <nom>) ou navigateur seul (--e2e …, utilisé par test:smoke).
 // Les séries (chacune avec ses propres émulateurs, donc ses propres ports) tournent en même temps ; le code de sortie est non nul si UNE échoue.
-// Mêmes fichiers de test qu'avant : les listes viennent de package.json (scripts test:regles, test:logique, test:storage…).
+// Les commandes viennent de package.json (scripts test:regles, test:logique, test:storage…) ; les fichiers de chaque série, de series.js.
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync, rmSync, createWriteStream } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { decalage, ports, RANGS, portsPris } from './ports.js';
+import { fichiersDeSerie } from './series.js';
 
 const TESTS = fileURLToPath(new URL('.', import.meta.url));
 const RACINE = resolve(TESTS, '..');
@@ -72,17 +73,17 @@ function serie({ nom, config, only, etapes, env: envPlus = {} }) {
 }
 
 /** Palier « module » : les tests dont le nom commence par `nom`, rangés dans la série d'émulateurs qui leur convient. */
-function seriesModule(nom, onlyStorage, cmdStorage, onlyOutil, cmdOutil, onlyAuto, cmdAuto) {
+function seriesModule(nom, onlyStorage, onlyOutil, onlyAuto) {
   if (!/^[a-z0-9-]+$/i.test(nom)) { console.error('Usage : npm run test:module <nom>  (ex. : projets, liens-documents, veille)'); process.exit(2); }
   const fichiers = readdirSync(TESTS).filter((f) => f.startsWith(nom) && f.endsWith('.test.js'));
   const specs = existsSync(join(TESTS, 'e2e')) ? readdirSync(join(TESTS, 'e2e')).filter((f) => f.startsWith(nom) && f.endsWith('.spec.js')) : [];
   if (!fichiers.length && !specs.length) { console.error(`Aucun fichier de test ne commence par « ${nom} » (tests/${nom}*.test.js, tests/e2e/${nom}*.spec.js).`); process.exit(2); }
-  const dans = (cmd) => (f) => cmd.split(/\s+/).includes(f);
-  const parPlateforme = [['storage', onlyStorage, cmdStorage], ['outil-client', onlyOutil, cmdOutil], ['automatisations', onlyAuto, cmdAuto]];
+  const parPlateforme = [['storage', onlyStorage], ['outil-client', onlyOutil], ['automatisations', onlyAuto]];
   const series = [];
   let restants = fichiers;
-  for (const [serieNom, only, cmd] of parPlateforme) {
-    const siens = restants.filter(dans(cmd));
+  for (const [serieNom, only] of parPlateforme) {
+    const liste = fichiersDeSerie(serieNom);
+    const siens = restants.filter((f) => liste.includes(f));
     restants = restants.filter((f) => !siens.includes(f));
     if (siens.length) series.push(serie({ nom: serieNom, config: 'firebase.plateforme.json', only, etapes: [etape(serieNom, `node --test --test-concurrency=1 ${siens.join(' ')}`)] }));
   }
@@ -103,7 +104,7 @@ function definirSeries() {
       etape('regles', 'npm run test:regles'), etape('logique', 'npm run test:logique'), etape('statique', 'npm run test:statique'),
       etape('fonctions', sansPreparer('test:fonctions')), etape('porte', 'npm run test:porte')] })];
   }
-  if (MODULE !== null) return seriesModule(MODULE, onlyStorage, cmdStorage, onlyOutil, cmdOutil, onlyAuto, cmdAuto);
+  if (MODULE !== null) return seriesModule(MODULE, onlyStorage, onlyOutil, onlyAuto);
   const autres = [
     serie({ nom: 'noyau', config: 'firebase.json', only: 'auth,firestore', etapes: [
       etape('regles', 'npm run test:regles'), etape('logique', 'npm run test:logique'), etape('statique', 'npm run test:statique'),

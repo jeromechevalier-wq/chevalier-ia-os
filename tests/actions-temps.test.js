@@ -52,6 +52,7 @@ describe('2 decider : voie docs', () => {
   test('2 le script de décision et le workflow sont des fichiers sensibles', () => {
     assert.equal(decider({ ...PR, fichiers: ['tests/niveau-de-test.js'] }).complet, true);
     assert.equal(decider({ ...PR, fichiers: ['.github/workflows/tests.yml'] }).complet, true);
+    for (const f of ['series.js', 'series.json', 'lancer-serie.js']) assert.equal(decider({ ...PR, fichiers: [`tests/${f}`] }).complet, true, f);
   });
 });
 

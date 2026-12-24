@@ -8,7 +8,7 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 // Fichiers sensibles : règles de sécurité, configuration Firebase, workflows GitHub, outillage des tests (pas les fichiers de test eux-mêmes).
-export const SENSIBLES = /^(firestore\.rules$|storage\.rules$|firebase[^/]*\.json$|\.github\/workflows\/|tests\/(lancer-tout\.js|niveau-de-test\.js|ports\.js|playwright\.config\.js|package-lock\.json|e2e\/outils\.js|e2e\/serveur\.js)$)/;
+export const SENSIBLES = /^(firestore\.rules$|storage\.rules$|firebase[^/]*\.json$|\.github\/workflows\/|tests\/(lancer-tout\.js|lancer-serie\.js|series\.js|series\.json|niveau-de-test\.js|ports\.js|playwright\.config\.js|package-lock\.json|e2e\/outils\.js|e2e\/serveur\.js)$)/;
 // Documentation seule : non publiée par Hosting (hosting.ignore de firebase.json) ou hors de tout déploiement.
 export const DOCS = /^(docs\/|wiki\/|README\.md$|CLAUDE\.md$|PROMPT-CONSTRUCTION\.md$|\.github\/A-FAIRE\.md$)/;
 const SPEC = /^tests\/e2e\/[A-Za-z0-9._-]+\.spec\.js$/;

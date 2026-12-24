@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { creerMagasinPostes, cleDeListe, cleDeChose, nomAffiche } from '../js/os/postes.js';
+import { fichiersDeSerie } from './series.js';
 
 const RACINE = join(dirname(fileURLToPath(import.meta.url)), '..');
 const sansComm = (t) => t.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '').replace(/\s\/\/ .*$/gm, '');
@@ -174,7 +175,7 @@ describe('magasin de postes', () => {
     assert.equal(m.liste()[0].titre, titre);
   });
 
-  test('P4.10 statique : fichier autonome, non branché, inscrit dans test:logique', () => {
+  test('P4.10 statique : fichier autonome, non branché, joué par test:logique', () => {
     const code = sansComm(readFileSync(join(RACINE, 'js/os/postes.js'), 'utf8'));
     assert.doesNotMatch(code, /\b(import|require)\b/);
     for (const mot of ['document', 'window', 'localStorage', 'sessionStorage', 'fetch']) {
@@ -189,7 +190,8 @@ describe('magasin de postes', () => {
     const appelants = ['js/os/shell.js', 'js/os/barre-postes.js', 'js/os/postes-coque.js'].filter((f) => /creerMagasinPostes\(/.test(sansComm(readFileSync(join(RACINE, f), 'utf8'))));
     assert.deepEqual(appelants, ['js/os/shell.js']);
     const scripts = JSON.parse(readFileSync(join(RACINE, 'tests/package.json'), 'utf8')).scripts;
-    assert.match(scripts['test:logique'], /(^|\s)postes\.test\.js(\s|$)/);
+    assert.equal(scripts['test:logique'], 'node lancer-serie.js logique');
+    assert.ok(fichiersDeSerie('logique').includes('postes.test.js'));
   });
 
   test('P4.11 deux magasins ne partagent rien', () => {

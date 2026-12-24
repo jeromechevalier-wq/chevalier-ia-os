@@ -14,6 +14,18 @@ Tout tourne sur les émulateurs Firebase (jamais sur les vraies données).
 
 La session ne lance jamais la suite complète. Voir `docs/tests.md`.
 
+## Ajouter un fichier de test
+
+Rien à inscrire nulle part : le nom suffit (`series.js`).
+
+| Fichier | Joué par |
+|---|---|
+| `tests/<nom>.test.js` | `test:logique` (sans serveur) |
+| `tests/<nom>.fonctions.test.js` (ou `.porte`, `.regles`, `.statique`, `.storage`, `.automatisations`, `.outil-client`) | la série nommée |
+| `tests/e2e/<nom>.spec.js` | le navigateur |
+
+`series.json` note les fichiers d'avant cette règle : on ne l'allonge pas.
+
 ## Plusieurs sessions en même temps
 
 Chaque session choisit un numéro différent :
@@ -26,7 +38,7 @@ Tous les ports (émulateurs, serveur de test, hub) sont décalés de `1000 × nu
 
 ## Comment ça va plus vite (sans retirer un seul test)
 
-- **Séries en parallèle** (`lancer-tout.js`) : `e2e` (navigateur, format ordinateur), `noyau` (règles, logique, statique, fonctions, porte), `storage`, `outil-client`, `automatisations`. Chaque série démarre ses propres émulateurs, avec ses propres ports (`ports.js`). Les fichiers de test sont exactement ceux des scripts de `package.json`.
+- **Séries en parallèle** (`lancer-tout.js`) : `e2e` (navigateur, format ordinateur), `noyau` (règles, logique, statique, fonctions, porte), `storage`, `outil-client`, `automatisations`. Chaque série démarre ses propres émulateurs, avec ses propres ports (`ports.js`). Les fichiers de chaque série sont trouvés par `series.js` (ci-dessous).
 - **Un projet Firebase par worker** : les scénarios du navigateur tournent sur plusieurs workers (`TESTS_WORKERS`, par défaut la moitié des cœurs, 3 au plus : 3 workers vont aussi vite que 4 sur le Mac de Jérôme et se gênent moins). Le worker N utilise le projet `demo-chevalier-ia-os-wN` sur le même émulateur : ses données et ses règles ne touchent jamais celles des autres. L'appli apprend le projet et les ports par `window.__emulateurs` (posé par `e2e/outils.js`, lu seulement en mode test, voir `js/os/firebase.js`).
 - **Plus de format téléphone (décision du 01/12/2026)** : les scénarios ne tournent qu'en format ordinateur. Les étiquettes `@sans-telephone` et les branches `estTelephone` des specs restent pour l'instant, sans effet ; elles seront retirées module par module (`.github/A-FAIRE.md`).
 - Les comptes Auth ne sont vidés entre deux scénarios que s'il n'y a qu'un worker (l'émulateur Auth les range dans un projet commun à tous les workers).
