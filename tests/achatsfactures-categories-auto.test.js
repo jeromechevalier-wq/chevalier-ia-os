@@ -18,6 +18,8 @@ test('CA-1 la passe : la voie du robot, une borne, des nombres au journal ; sans
   assert.deepEqual(ok.lignes, [{ action: 'categories_auto', statut: 'ok', code: 'categories_posees', nombre: 3, dureeMs: 0 }, { action: 'categories_auto', statut: 'erreur', code: 'factures_passees', nombre: 1 }]);
   const vide = await passer((sql) => ({ rows: [sql === SQL_CATEGORIES_AUTO_INSTALLE ? { installe: true } : { r: { cases: 0, factures: 0, erreurs: 0 } }] }));
   assert.deepEqual(vide.lignes, []);
+  const long = await passer((sql) => ({ rows: [sql === SQL_CATEGORIES_AUTO_INSTALLE ? { installe: true } : { r: { cases: 0, factures: 0, erreurs: 0, limite: true } }] }));
+  assert.deepEqual(long.lignes, [{ action: 'categories_auto', statut: 'ok', code: 'limite_de_temps', nombre: 0, dureeMs: 0 }]);
   const sans = await passer(() => ({ rows: [{ installe: false }] }));
   assert.deepEqual([sans.vus.length, sans.lignes], [2, []]);
   const panne = await passer(() => { throw Object.assign(new Error('Fournisseur A : texte interne'), { code: '57014' }); });

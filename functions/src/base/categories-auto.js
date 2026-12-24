@@ -16,6 +16,7 @@ export async function passerCategoriesAuto({ acces, config, robot, journal = () 
     const erreurs = Number(r?.erreurs) || 0;
     if (cases > 0) journal({ action: 'categories_auto', statut: 'ok', code: 'categories_posees', nombre: cases, dureeMs: maintenant() - debut });
     if (erreurs > 0) journal({ action: 'categories_auto', statut: 'erreur', code: 'factures_passees', nombre: erreurs });
+    if (r?.limite === true) journal({ action: 'categories_auto', statut: 'ok', code: 'limite_de_temps', nombre: Number(r.factures) || 0, dureeMs: maintenant() - debut });
   } catch (e) {
     journal({ action: 'categories_auto', statut: 'erreur', code: `base:${String(e?.code ?? e?.name ?? 'inconnue').replace(/[^A-Za-z0-9_]/g, '_').slice(0, 30)}` });
   }

@@ -420,8 +420,23 @@ select pg_temp.cat('D3', 'L1', 'materiaux');
 select pg_temp.cat('D2', 'F', 'fournitures');
 select pg_temp.egal(split_part(pg_temp.lien('Écrou'), ' ', 1), 'materiaux', 'R8 : elle change SON choix : la règle ordinaire, une autre habitude reste');
 
+-- ------------------------------------------------------------------ R8 : « retirer puis choisir » là où le robot avait posé vaut « changer »
+select pg_temp.habitude('Scie', 'materiaux');
+select pg_temp.fa('D5', 'A', array['Scie']);
+select pg_temp.egal(pg_temp.passe() || ' ' || pg_temp.rep('D5'), '1/1/0 F:materiaux(r)', 'retirer puis choisir, facture : départ');
+select pg_temp.cat('D5', 'F', 'vide');
+select pg_temp.cat('D5', 'F', 'outils');
+select pg_temp.egal(pg_temp.dix() || ' ' || pg_temp.rep('D5') || ' | ' || pg_temp.lien('Scie'), '0/0/0 F:outils | outils manuel 0 0/1', '« À choisir » puis outils : rien de reposé, l''habitude suit');
+select pg_temp.habitude('Lime', 'materiaux');
+select pg_temp.fa('D6', 'A', array['Lime', 'Inconnu'], null, array[1, 1]);
+select pg_temp.egal(pg_temp.passe() || ' ' || pg_temp.rep('D6'), '1/1/0 B1:materiaux(r)', 'retirer puis choisir, bon : départ');
+select pg_temp.cat('D6', 'B1', 'comme');
+select pg_temp.cat('D6', 'B1', 'outils');
+select pg_temp.egal(pg_temp.dix() || ' ' || pg_temp.rep('D6') || ' | ' || pg_temp.lien('Lime'), '0/0/0 B1:outils | outils manuel 0 0/1', '« Comme au-dessus » puis outils : rien de reposé, l''habitude suit');
+
 -- ------------------------------------------------------------------ défaite puis relue : la ligne est reconnue par son article, même déplacée
 select pg_temp.habitude('Clou', 'materiaux');
+select pg_temp.habitude('Vrille', 'materiaux');
 select pg_temp.fa('D4', 'A', array['Clou', 'Inconnu']);
 select pg_temp.egal(pg_temp.passe() || ' ' || pg_temp.rep('D4'), '1/1/0 L1:materiaux(r)', 'défaite puis relue : départ');
 select pg_temp.cat('D4', 'L1', 'comme');
@@ -430,7 +445,7 @@ declare v_role text := current_user; v_d text := 'ok';
 begin
   perform pg_temp.robot('n8n');
   begin
-    perform public.remplacer_lignes_facture(pg_temp.id(p_f), '[{"designation":"Inconnu","quantite":1,"unite":"sac","prix_unitaire_ht":100,"montant_ht":100,"taux_tva":20},{"designation":"Clou","quantite":1,"unite":"sac","prix_unitaire_ht":100,"montant_ht":100,"taux_tva":20}]'::jsonb, 'n8n');
+    perform public.remplacer_lignes_facture(pg_temp.id(p_f), '[{"designation":"Inconnu","quantite":1,"unite":"sac","prix_unitaire_ht":100,"montant_ht":100,"taux_tva":20},{"designation":"Clou","quantite":1,"unite":"sac","prix_unitaire_ht":100,"montant_ht":100,"taux_tva":20},{"designation":"Vrille","quantite":1,"unite":"sac","prix_unitaire_ht":100,"montant_ht":100,"taux_tva":20}]'::jsonb, 'n8n');
   exception when others then
     get stacked diagnostics v_d = pg_exception_detail;
   end;
@@ -439,7 +454,8 @@ begin
   return v_d;
 end $$;
 select pg_temp.egal(pg_temp.permuter('D4'), 'ok', 'défaite puis relue : les lignes changent de place');
-select pg_temp.egal(pg_temp.dix(), '0/0/0', 'défaite puis relue : le robot ne repose rien sur cet article');
+select pg_temp.egal(pg_temp.passe() || ' ' || pg_temp.rep('D4'), '1/1/0 L1:comme_au_dessus L3:materiaux(r)', 'défaite puis relue : la ligne neuve est posée (témoin), l''article défait non');
+select pg_temp.egal(pg_temp.dix(), '0/0/0', 'défaite puis relue : et rien de plus');
 
 -- ------------------------------------------------------------------ p_max ; une facture que les gardes refusent ne prend pas la place
 create or replace function pg_temp.passe_max(p_max integer) returns text language plpgsql as $$
@@ -479,7 +495,8 @@ select pg_temp.egal(pg_temp.passe() || ' ' || pg_temp.rep('A1'), '1/1/0 F:materi
 
 -- ------------------------------------------------------------------ le cas d'erreur : une facture qui casse n'arrête pas les autres
 select pg_temp.habitude('Cheville', 'materiaux');
-select pg_temp.fa('R1', 'A', array['Cheville']), pg_temp.fa('R2', 'A', array['Cheville']);
+select pg_temp.fa('R1', 'A', array['Cheville']);
+select pg_temp.fa('R2', 'A', array['Cheville']);
 reset role;
 create or replace function pg_temp.casse() returns trigger language plpgsql as $$
 begin

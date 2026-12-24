@@ -68,9 +68,11 @@ begin
   if v_four is null or not public.geste_d_une_personne() then return; end if;
   perform set_config('app.categories_porte', 'geste', true);
   if p_niveau in ('bon', 'facture') then   -- 197
-    select case when a.cree_par = 'robot:regles' then a.categorie end into v_robot_avait from public.affectations_achats a   -- 197
-     where a.facture_id = p_facture_id and a.question = 'quoi' and a.niveau = p_niveau and a.bon_numero is not distinct from p_bon_numero   -- 197
-     order by a.ordre desc offset case when p_resultat = 'ecrit' then 1 else 0 end limit 1;   -- 197 : la réponse du geste vient d'être écrite, on lit celle d'avant
+    select case when x.cree_par = 'robot:regles' then x.categorie end into v_robot_avait   -- 197 : la dernière catégorie CHOISIE avant ce geste ; « retirer puis choisir » vaut « changer »
+      from (select a.reponse, a.categorie, a.cree_par, a.ordre from public.affectations_achats a   -- 197
+             where a.facture_id = p_facture_id and a.question = 'quoi' and a.niveau = p_niveau and a.bon_numero is not distinct from p_bon_numero   -- 197
+             order by a.ordre desc offset case when p_resultat = 'ecrit' then 1 else 0 end) x   -- 197 : la réponse du geste vient d'être écrite, on lit celles d'avant
+     where x.reponse = 'categorie' order by x.ordre desc limit 1;   -- 197
   end if;   -- 197
   if p_niveau = 'facture' and p_reponse = 'a_choisir' then
     -- La facture est vidée : les lignes qui n'ont plus de catégorie ne comptent plus. Une ligne ou un bon qui garde la sienne reste compté.
@@ -213,11 +215,11 @@ begin
 end $$;
 
 -- ------------------------------------------------------------------ 4. La passe de la routine : les factures des 60 derniers jours arrivées depuis qu'une étoile de leur fournisseur est automatique
--- et dont une ligne avec chantier, sans réponse à elle, ne montre pas encore son habitude ; les plus récentes d'abord, p_max au plus, 5 secondes au plus. Rend { cases, factures, erreurs }. Aucune étoile automatique : aucune facture lue.
+-- et dont une ligne avec chantier, sans réponse à elle, ne montre pas encore son habitude ; les plus récentes d'abord, p_max au plus, 5 secondes au plus (limite : vrai). Rend { cases, factures, erreurs, limite }. Aucune étoile automatique : aucune facture lue.
 create or replace function public.valider_categories_auto(p_max integer default 100) returns jsonb
 language plpgsql
 set search_path = public, pg_temp as $$
-declare v_depuis timestamptz; v_f record; v_nb integer; v_cases integer := 0; v_factures integer := 0; v_erreurs integer := 0; v_etat text; v_retenues integer := 0;
+declare v_depuis timestamptz; v_f record; v_nb integer; v_cases integer := 0; v_factures integer := 0; v_erreurs integer := 0; v_etat text; v_retenues integer := 0; v_limite boolean := false;
   v_max integer := greatest(1, least(coalesce(p_max, 100), 500));
   v_fin timestamptz := clock_timestamp() + interval '5 seconds';   -- le serveur coupe un ordre à 10 s : on s'arrête avant, le passage suivant continue
 begin
@@ -235,7 +237,8 @@ begin
        and exists (select 1 from public.carnet_categories n where n.fournisseur_id = i.four and n.mode_ia = 'auto' and n.archive_le is null and n.auto_depuis <= i.cree_le)
      order by i.cree_le desc, i.id
   loop
-    exit when v_retenues >= v_max or clock_timestamp() >= v_fin;
+    exit when v_retenues >= v_max;
+    if clock_timestamp() >= v_fin then v_limite := true; exit; end if;   -- dit au journal du serveur ; les factures posées sortent du filtre, le passage suivant va plus loin
     continue when not public.assignations_ouvertes(v_f.id) or exists (select 1 from public.factures_decisions d where d.facture_id = v_f.id and d.decision = 'rouverte');
     continue when not exists (
       with a as materialized (select x.ligne_id, x.ou, x.categorie, x.categorie_utile from public.v_affectation_lignes x where x.facture_id = v_f.id and x.rangee = 'ligne')
@@ -259,7 +262,7 @@ begin
     end;
     perform set_config('app.choix_auto', '', true);
   end loop;
-  return jsonb_build_object('cases', v_cases, 'factures', v_factures, 'erreurs', v_erreurs);
+  return jsonb_build_object('cases', v_cases, 'factures', v_factures, 'erreurs', v_erreurs, 'limite', v_limite);
 end $$;
 
 -- ------------------------------------------------------------------ 5. Le repère de l'écran : la vue n'existe qu'avec 197 (le menu de l'étoile dit alors la phrase ordinaire)
