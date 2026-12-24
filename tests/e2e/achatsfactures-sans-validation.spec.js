@@ -105,13 +105,13 @@ async function acquitterTotal(page) {
   await li.locator('[data-action="acquitter"]').click();
 }
 
-test('FS-20 FS-21 allumé, un point à vérifier : pas de « Ta décision », le nombre dans la phrase, étapes 2 à 4 grises avec leur bulle ; un clic n’y fait rien', async ({ page }) => {
+test('FS-20 FS-21 allumé, un point à vérifier : pas de « Ta décision », le nombre dans la phrase, étapes 2 et 3 grises avec leur bulle ; un clic n’y fait rien', async ({ page }) => {
   await ouvrir(page, 'af1', { factures: totalFaux(), agences: [AGENCE(SIRET)], reste: RESTE });
   await expect(nombre(page)).toHaveText(/1 à vérifier/);
   await expect(phrase(page)).toHaveText('Cette facture ne compte pas encore dans les prix ni dans les budgets : 1 point à vérifier.');
   await expect(page.locator('[data-action="accepter"], [data-champ="motif-acceptation"], [data-role="alertes-decision"]')).toHaveCount(0);
   await expect(page.locator('[data-action="rejeter"]')).toHaveCount(1); // le rejet reste
-  for (const quoi of ['bons', 'chantiers', 'categories']) {
+  for (const quoi of ['bons', 'chantiers']) {
     await expect(bouton(page, quoi)).toHaveAttribute('data-ferme', 'oui');
     await expect(bouton(page, quoi)).toHaveAttribute('aria-disabled', 'true');
     await expect(bouton(page, quoi).locator('[data-role="bulle-info"]')).toHaveText(memeTexte(PHRASE_FERMEE));

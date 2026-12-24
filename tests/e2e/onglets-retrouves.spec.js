@@ -124,7 +124,7 @@ test('OR4 les tiroirs et les replis (aide de la coque) : l’état noté est rem
 const rond = (page, nom) => page.locator(`[data-role="etape-ronds"] [data-rond="${nom}"]`);
 const factureSous = async (page, id) => { await page.evaluate((x) => { location.hash = `#/achatsfactures/fournisseur/fo1/${x}`; }, id); await expect(rond(page, 'chantiers')).toBeVisible(); };
 
-test('OR5 facture quittée à l’étape « Chantiers », « Catégories » ou sans étape : retrouvée ainsi (jamais « Contrôles » rouvert d’office) ; onglet fermé : arrivée ordinaire', async ({ page }) => {
+test('OR5 facture quittée à l’étape « Chantier », « Contrôles » ou sans étape : retrouvée ainsi (jamais « Contrôles » rouvert d’office) ; onglet fermé : arrivée ordinaire', async ({ page }) => {
   await ecrireDocument('reglages_maison/identite', { raison_sociale: 'Entreprise Exemple', siren: '987654324', adresse_ligne1: '', adresse_ligne2: '', code_postal: '', ville: '', ligne_journal: 'ligneAdmin0000001' }); // sinon les contrôles ne tournent pas
   await demarrer(page, 0, { affectation: true });
   await page.evaluate(() => { const f = window.__faux.factures.find((x) => x.id === 'a1'); f.extraction = { ...f.extraction, montant_ttc: Number(f.montant_ttc) + 50 }; f.montant_ttc = f.extraction.montant_ttc; }); // un total faux : un contrôle à vérifier
@@ -139,16 +139,16 @@ test('OR5 facture quittée à l’étape « Chantiers », « Catégories » ou s
   await expect(rond(page, 'controles')).toHaveAttribute('aria-pressed', 'false');
   await expect(page.locator('[data-bloc="etape-chantiers"]')).toBeVisible();
   // Une autre page du menu, puis retour ; une étape changée est la nouvelle retenue.
-  await rond(page, 'categories').click();
+  await rond(page, 'controles').click();
   await montrerEntree(page, 'achatsfactures/liste'); await page.locator('.menu a.menu-entree[data-chemin="achatsfactures/liste"]').click();
   await expect(page.locator('tbody tr[data-facture]').first()).toBeVisible();
   await factureSous(page, 'a1');
-  await expect(rond(page, 'categories')).toHaveAttribute('aria-pressed', 'true');
+  await expect(rond(page, 'controles')).toHaveAttribute('aria-pressed', 'true');
   // Aucune étape ouverte : retenu aussi.
-  await rond(page, 'categories').click();
+  await rond(page, 'controles').click();
   await retour();
   await page.waitForTimeout(500);
-  for (const nom of ['controles', 'chantiers', 'categories']) await expect(rond(page, nom)).toHaveAttribute('aria-pressed', 'false');
+  for (const nom of ['controles', 'chantiers']) await expect(rond(page, nom)).toHaveAttribute('aria-pressed', 'false');
   // L'onglet fermé puis rouvert : comme la première fois.
   await page.locator('[data-role="barre-postes"] [data-role="fermer-poste"], [data-role="fermer-poste"]').first().click();
   await factureSous(page, 'a1');

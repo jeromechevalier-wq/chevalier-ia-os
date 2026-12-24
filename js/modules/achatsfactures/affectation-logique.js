@@ -1,4 +1,4 @@
-// AF3b (16/12/2026) : la logique PURE de l'étape « Chantiers » (testée en Node : tests/achatsfactures-affectation-logique.test.js). AUCUNE règle d'héritage ici : ce que
+// AF3b (16/12/2026) : la logique PURE de l'étape « Chantier » (testée en Node : tests/achatsfactures-affectation-logique.test.js). AUCUNE règle d'héritage ici : ce que
 // chaque ligne reçoit vient de la vue v_affectation_lignes (migration 100) ; ce qui est posé vient de v_affectation_endroits. On ne fait que compter, grouper et nommer.
 import { correspondSaisie, exact } from '../crm/recherche-texte.js';
 import { MOTS_OU } from './affectation-mots.js';
@@ -215,19 +215,15 @@ export function caseDeLaLigne(groupes, ligneId) {
 
 /** Une ligne a son propre choix (ou un partage) : posé à son niveau, autre que « Comme au-dessus », sur une ligne encore présente. */
 export const ligneDifferente = (endroitLigne) => Boolean(endroitLigne && endroitLigne.reponse !== 'comme_au_dessus' && endroitLigne.endroit_existe !== false);
-/** Combien de lignes d'un groupe ont leur propre choix ou un partage (« N lignes différentes »). `posesLignes` : endroitsOu(...).lignes. */
-export const lignesDifferentes = (groupe, posesLignes) => (groupe?.lignes ?? []).filter((x) => x.l?.id && ligneDifferente(posesLignes?.get(String(x.l.id)))).length;
+/** Combien de lignes d'un groupe ont leur propre choix ou un partage (« N lignes différentes »). `posesLignes` : endroitsOu(...).lignes ; `posesQuoi` (24/12/2026) : endroitsQuoi(...).lignes, une réponse propre à l'une OU l'autre question compte une fois. */
+export const lignesDifferentes = (groupe, posesLignes, posesQuoi = null) => (groupe?.lignes ?? []).filter((x) => x.l?.id && (ligneDifferente(posesLignes?.get(String(x.l.id))) || ligneDifferente(posesQuoi?.get(String(x.l.id))))).length;
 /** La clé d'un groupe : 'bon:<numéro>', 'toutes' (sans bon lisible) ou 'autres' (lignes hors bon). */
 export const cleGroupe = (g) => (g.type === 'bon' ? `bon:${String(g.numero ?? '').trim()}` : g.type);
 /**
- * Un groupe montre-t-il une case par ligne ? « Autres lignes (sans bon) » : toujours (comme les dessins). Un bon (ou « Lignes de la facture ») : le choix de la personne
- * (« … » / « Replier ») s'il y en a un, sinon ouvert tout seul quand une de ses lignes est différente.
+ * Un groupe montre-t-il les deux cases sur TOUTES ses lignes ? Seulement quand la personne l'a demandé (« … » / « Replier »). 24/12/2026 : plus jamais tout seul ; une ligne différente
+ * montre sa propre liste sans ouvrir les autres, qui disent « comme le bon » (ou « comme la facture »).
  */
-export function groupeOuvert(g, nbDifferentes, choixPersonne) {
-  if (g.type === 'autres') return true;
-  const cle = cleGroupe(g);
-  return choixPersonne?.has(cle) ? Boolean(choixPersonne.get(cle)) : nbDifferentes > 0;
-}
+export const groupeOuvert = (g, choixPersonne) => choixPersonne?.get(cleGroupe(g)) === true;
 
 /**
  * La case d'une ligne. Choix propre : « ici » (un partage : « N parts », ou « À choisir » + ⓘ s'il est à refaire). Sinon la valeur LUE dans la vue (première rangée de la
@@ -404,16 +400,61 @@ export function etatCaseQuoiLigne(parts) {
   return { manque: false, sans: false, categorie: null, style: 'afaire', propre: false };
 }
 
+// ------------------------------------------------------------ 24/12/2026 : une seule étape, « 3 · Chantier » (le chantier puis la catégorie)
 /**
- * Les messages sous les ronds (Q5). `ouverte` : null | 'chantiers' | 'categories' (aucune ouverte = « Chantiers »). Rend { etat, etape } :
- * 'reste' (l'étape de travail n'est pas finie : son « Reste »), 'suite' (chantiers finis, catégories pas finies), 'retour' (catégories finies, chantiers pas finis), 'tout' (les deux
- * finis), ou null (rien à dire : aucune ligne). Les bons de livraison (rond 1) ne comptent pas.
+ * Les morceaux de la facture et ce qu'il leur manque, lus dans v_affectation_lignes :
+ *  - une ligne (toutes ses parts ensemble) : `ou` tant qu'une part est « à choisir », sinon `quoi` tant qu'elle n'a pas de catégorie (`categorie_utile` faux : aucune à choisir) ;
+ *  - le reste non réparti (`reste`) et la facture sans ligne (`toute_la_facture`) : `ou` seulement, aucune catégorie n'est demandée.
+ * `manque` : 'ou' | 'quoi' | null (fait). `montant` en centimes entiers, null si rien n'est lu.
  */
-export function etatSousRonds({ ouverte, chantiersFinis, categoriesFinies, vide = false }) {
+export function morceauxEtape(lignes) {
+  const m = new Map();
+  for (const x of lignes ?? []) {
+    const ligne = x.rangee === 'ligne';
+    const cle = ligne ? `ligne:${x.ligne_id}` : String(x.rangee);
+    let g = m.get(cle);
+    if (!g) { g = { cle, ligneId: ligne ? String(x.ligne_id) : null, position: ligne ? num(x.position) ?? Infinity : Infinity, montant: null, manque: null }; m.set(cle, g); }
+    if (x.ou === 'a_choisir') g.manque = 'ou';
+    else if (ligne && g.manque === null && !categorieFaite(x)) g.manque = 'quoi';
+    const mt = centimes(x.part_montant_ht);
+    if (mt !== null) g.montant = (g.montant ?? 0) + mt;
+  }
+  return [...m.values()];
+}
+
+/** Le rond « 3 · Chantier » : la part du montant des morceaux FAITS, avec la règle d'arrondi commune (jamais 100 tant qu'il reste quelque chose). Sans montant lu : `pct` null, raison `sans_montant`. */
+export function pourcentageEtape(lignes) {
+  const morceaux = morceauxEtape(lignes);
+  const montants = morceaux.filter((g) => g.montant !== null);
+  const somme = (liste) => liste.reduce((t, g) => t + g.montant, 0);
+  const r = pourcentDeSommes({ nombre: morceaux.length, reste: morceaux.filter((g) => g.manque).length, montants: montants.length, total: somme(montants), fait: somme(montants.filter((g) => !g.manque)) });
+  return r.pct === null ? { ...r, raison: 'sans_montant' } : r;
+}
+
+/** « Reste : N lignes à choisir » : N = morceaux pas faits ; `premiere` : la première par position ({ type: 'ligne', ligneId, question } ou { type: 'facture', question }), null si N = 0. */
+export function resteEtape(lignes) {
+  const afaire = morceauxEtape(lignes).filter((g) => g.manque);
+  if (!afaire.length) return { n: 0, premiere: null };
+  const [p] = afaire.filter((g) => g.ligneId !== null).sort((a, b) => a.position - b.position);
+  return { n: afaire.length, premiere: p ? { type: 'ligne', ligneId: p.ligneId, question: p.manque } : { type: 'facture', question: 'ou' } };
+}
+
+/**
+ * Pourquoi la case catégorie d'un endroit est grisée : 'choisir' (pas de chantier, ni ici ni au-dessus ; ligne partagée : une part à choisir), 'valider' (un chantier est proposé ici et pas
+ * encore validé), 'sans' (« Aucun chantier » : pas de catégorie), ou null (la case s'ouvre ; « Stock » compte comme choisi). `reponses` : la réponse « où » de l'endroit, ou celles des parts.
+ * Règle d'écran : la base n'interdit pas une catégorie sans chantier.
+ */
+export function griseCategorie(reponses, { aValider = false } = {}) {
+  const r = [reponses].flat();
+  if (!r.length || r.includes('a_choisir')) return aValider ? 'valider' : 'choisir';
+  return r.every((x) => x === 'aucun') ? 'sans' : null;
+}
+
+/** Une étape gardée dans un onglet : l'ancienne étape « Catégories » s'ouvre comme « Chantier ». */
+export const etapeGardee = (quelle) => (quelle === 'categories' ? 'chantiers' : quelle);
+
+/** Le message sous les ronds : 'reste' (il reste des morceaux à faire), 'tout' (tout est affecté), ou null (aucune ligne : rien à dire). Les bons de livraison (rond 2) ne comptent pas. */
+export function etatSousRonds({ reste, vide = false }) {
   if (vide) return null;
-  const travail = ouverte === 'categories' ? 'categories' : 'chantiers';
-  const finie = travail === 'chantiers' ? chantiersFinis : categoriesFinies;
-  if (!finie) return { etat: 'reste', etape: travail };
-  if (chantiersFinis && categoriesFinies) return { etat: 'tout', etape: travail };
-  return { etat: travail === 'chantiers' ? 'suite' : 'retour', etape: travail };
+  return reste > 0 ? 'reste' : 'tout';
 }
