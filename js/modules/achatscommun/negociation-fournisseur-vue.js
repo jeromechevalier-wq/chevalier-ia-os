@@ -7,6 +7,7 @@
 // (`valeurManquante`), la raison entière dans la bulle ; UNE cause = UN seul « – ⓘ » pour le groupe de cases qu'elle vide ; une information (« aucun : c'est le moins cher ») reste écrite.
 // Le cadre garde sa place : il se redessine SUR PLACE (lecture, échec avec « Réessayer », ok), la fiche n'est pas redessinée.
 import { h, iconeInfo, valeurManquante, toast } from '../../os/ui.js';
+import { retenirFocus } from './negociation-volet.js';
 import { creerBlocRepliable } from '../../os/bloc-repliable.js';
 import { garderDefilement } from '../../os/hauteur-retenue.js';
 import { feuilleCommune } from './feuille-commune.js';
@@ -73,64 +74,29 @@ function ligneMontant({ cle, libelle, montant, raison, bulle, role, suffixe = ''
     ' ', h('span', { class: 'nf-libelle' }, libelle), ' ', infoBulle(bulle, `voir-calcul-${role}`));
 }
 
-/** Un tiroir (HTML natif) qui reste ouvert quand le cadre se redessine (`etat` : { ouvert }). */
-function tiroir({ classe, role, titre, etat = {} }, ...contenu) {
-  const bloc = h('details', { class: classe, open: etat.ouvert === true, dataset: { role } }, h('summary', {}, titre), contenu);
-  bloc.addEventListener('toggle', () => { etat.ouvert = bloc.open; });
-  return bloc;
-}
-
-/**
- * « Négociations terminées » : sans aucune, une simple phrase ; sinon un tiroir replié avec les économies obtenues en tête, puis la liste. `enTete` : un contenu en plus avant les économies.
- * `terminaison` : { etat: { ouvert }, surChanger (absent en lecture seule) }.
- */
-function blocTerminees(entrees, m, { etat = {}, surChanger = null } = {}, enTete = null) {
-  // NG3 : le tiroir « Négociations terminées (N) » est TOUJOURS là, même à (0) : la phrase « Aucune négociation terminée… » est DANS le tiroir (on sait où chercher).
-  if (!entrees.length) {
-    return tiroir({ classe: 'nf-terminees', role: 'negociations-terminees', titre: `${TEXTES_TERMINEES.titre} (0)`, etat }, h('p', { class: 'nf-vide', dataset: { role: 'terminees-vide' } }, TEXTES_TERMINEES.vide));
-  }
+/** « Économies obtenues chez ce fournisseur » (au dernier prix, au prix moyen) et la phrase des articles négociés, au-dessus des négociations terminées. */
+function blocEconomies(m) {
+  if (m.nbNegociees === 0) return h('p', { class: 'nf-economies nf-vide', dataset: { role: 'economies-vide' } }, TEXTES.videNegocie);
   const economies = bullesEconomies(m.lignesNegociees, { mois: m.mois, totaux: { dernier: m.economies.brutDernier, moyen: m.economies.brutMoyen } });
-  const obtenues = m.nbNegociees === 0 ? h('p', { class: 'nf-economies nf-vide', dataset: { role: 'economies-vide' } }, TEXTES.videNegocie) : [
-    h('div', { class: 'nf-economies', dataset: { role: 'economies-fiche' } },
-      h('span', { class: 'nf-resume-tete' }, 'Économies obtenues chez ce fournisseur :'),
-      h('span', { class: 'nf-montants' },
-        ligneMontant({ cle: 'dernier', libelle: 'au dernier prix', montant: m.economies.dernier, raison: 'pas assez de données pour le calculer', bulle: economies.dernier, role: 'economies-dernier-total', suffixe: '/an' }),
-        ligneMontant({ cle: 'moyen', libelle: libelleMoyenTexte(m.mois), montant: m.economies.moyen, raison: 'pas assez de données pour le calculer', bulle: economies.moyen, role: 'economies-moyen-total', suffixe: '/an' }))),
-    h('p', { class: 'aide', dataset: { role: 'negociees-liste' } }, phraseNegociees(m))];
-  const ligne = (t) => {
-    const faits = [
-      t.contacte ? `contacté le ${t.contacte}` : t.detailLu ? null : ['contacté le ', valeurManquante(TEXTES_TERMINEES.contactNonLu, 'Date du contact')],
-      t.quand ? `résultat noté le ${t.quand}` : null,
-      t.remplaceeLe ? `remplacée le ${t.remplaceeLe}` : null,
-      t.somme ? `somme remboursée ${t.somme}` : t.detailLu || t.resultat !== 'obtenu' ? null : ['somme remboursée ', valeurManquante(TEXTES_TERMINEES.sommeNonLue, 'Somme remboursée')],
-      t.finAccord ? `accord valable jusqu’au ${t.finAccord}` : null,
-    ].filter(Boolean);
-    return h('li', { class: 'nf-terminee', dataset: { role: 'negociation-terminee', decision: t.id } },
-      h('p', {}, h('span', { class: 'nf-nom' }, t.nom), ' ', h('span', { class: 'ct-pastille ct-pastille-acceptee', dataset: { role: 'pastille-terminee' } }, NEGOCIATION_TERMINEE)),
-      h('p', { dataset: { role: 'prix-retenu' } }, h('strong', {}, t.phrase), t.manque ? [' ', valeurManquante(t.manque, 'Prix retenu')] : null,
-        t.anManque ? [' · sur un an : ', valeurManquante(t.anManque, 'Économies sur un an')] : null),
-      faits.length ? h('p', { class: 'nf-sous', dataset: { role: 'terminee-faits' } }, faits.flatMap((x, i) => [i ? ' · ' : '', x].flat())) : null,
-      t.note ? h('p', { class: 'nf-sous', dataset: { role: 'terminee-note' } }, `Note : ${t.note}`) : null,
-      surChanger && t.modifiable ? h('button', { type: 'button', class: 'ct-lien', dataset: { action: 'changer-resultat', decision: t.id }, onclick: () => surChanger(t) }, TEXTES_TERMINEES.changer) : null,
-      surChanger && t.correctionBloquee ? h('p', { class: 'nf-sous', dataset: { role: 'correction-impossible' } }, `${TEXTES_TERMINEES.changer} : `, valeurManquante(t.correctionBloquee, TEXTES_TERMINEES.changer)) : null);
-  };
-  return tiroir({ classe: 'nf-terminees', role: 'negociations-terminees', titre: `${TEXTES_TERMINEES.titre} (${entrees.length})`, etat },
-    enTete, obtenues, h('ul', { class: 'nf-terminees-liste' }, entrees.map(ligne)));
+  return [h('div', { class: 'nf-economies', dataset: { role: 'economies-fiche' } },
+    h('span', { class: 'nf-resume-tete' }, 'Économies obtenues chez ce fournisseur :'),
+    h('span', { class: 'nf-montants' },
+      ligneMontant({ cle: 'dernier', libelle: 'au dernier prix', montant: m.economies.dernier, raison: 'pas assez de données pour le calculer', bulle: economies.dernier, role: 'economies-dernier-total', suffixe: '/an' }),
+      ligneMontant({ cle: 'moyen', libelle: libelleMoyenTexte(m.mois), montant: m.economies.moyen, raison: 'pas assez de données pour le calculer', bulle: economies.moyen, role: 'economies-moyen-total', suffixe: '/an' }))),
+  h('p', { class: 'aide', dataset: { role: 'negociees-liste' } }, phraseNegociees(m))];
 }
 
-/** Le champ qui a le focus dans `racine` (note, prix, contact…) le garde, avec sa sélection, quand le cadre se redessine : rend la fonction qui le remet. */
-function retenirFocus(racine) {
-  const actif = document.activeElement;
-  if (!actif || actif === document.body || !racine.contains(actif) || !('selectionStart' in actif)) return () => {};
-  const { role, decision, champ } = actif.dataset;
-  const debut = actif.selectionStart, fin = actif.selectionEnd;
-  return () => {
-    const sel = [role ? `[data-role="${role}"]` : '', decision ? `[data-decision="${decision}"]` : '', champ ? `[data-champ="${champ}"]` : ''].join('');
-    const cible = sel ? racine.querySelector(sel) : null;
-    if (!cible || cible === document.activeElement) return;
-    cible.focus({ preventScroll: true });
-    try { cible.setSelectionRange(debut, fin); } catch { /* type sans sélection */ }
-  };
+/** Les faits d'une négociation terminée (dans le volet de l'article) : contact, résultat, remplacement, somme, accord, note. */
+function faitsTerminee(t) {
+  const faits = [
+    t.contacte ? `contacté le ${t.contacte}` : t.detailLu ? null : ['contacté le ', valeurManquante(TEXTES_TERMINEES.contactNonLu, 'Date du contact')],
+    t.quand ? `résultat noté le ${t.quand}` : null,
+    t.remplaceeLe ? `remplacée le ${t.remplaceeLe}` : null,
+    t.somme ? `somme remboursée ${t.somme}` : t.detailLu || t.resultat !== 'obtenu' ? null : ['somme remboursée ', valeurManquante(TEXTES_TERMINEES.sommeNonLue, 'Somme remboursée')],
+    t.finAccord ? `accord valable jusqu’au ${t.finAccord}` : null,
+  ].filter(Boolean);
+  return [faits.length ? h('p', { class: 'nf-sous', dataset: { role: 'terminee-faits' } }, faits.flatMap((x, i) => [i ? ' · ' : '', x].flat())) : null,
+    t.note ? h('p', { class: 'nf-sous', dataset: { role: 'terminee-note' } }, `Note : ${t.note}`) : null];
 }
 
 // ------------------------------------------------------------------ Le cadre
@@ -220,14 +186,12 @@ export const libelleDepense = (mois) => `Dépensé sur ${mois} mois`;
  * La lecture part à la création ; le cadre dit « Lecture… » puis se redessine sur place ; une réponse tardive d'un écran quitté (`vivant()` faux) ou d'une lecture dépassée est ignorée.
  * `gestes` (facultatif, negociation-fournisseur-gestes.js) : contact, suivi et résultat article par article ; sans lui le cadre est en lecture seule. `surGeste()` : l'hôte relit ses propres chiffres.
  */
-export function creerCadreNegociation({ fournisseurId, nomFournisseur = '', lire, vivant = () => true, ecran = null, ouvertParDefaut = false, gestes = null, surGeste = null, forme = 'ecran' }) {
+export function creerCadreNegociation({ fournisseurId, nomFournisseur = '', lire, vivant = () => true, ecran = null, ouvertParDefaut = false, gestes = null, surGeste = null, forme = 'ecran', onglet = null }) {
   // `forme: 'carte'` (fiche du fournisseur, 20/12/2026) : la même lecture, résumée en une carte avec le lien vers l'écran Négociations de ce fournisseur ; aucun geste.
   const bloc = forme === 'carte' ? creerCarteNegociations({ fournisseurId }) : creerBlocNegociation({ ecran, ouvertParDefaut });
   let numero = 0;
   let dernier = null; // la dernière lecture réussie
   const enCours = new Set(); // décisions dont un geste est déjà ouvert (double clic)
-  const terminees = { ouvert: false }; // « Négociations terminées » reste ouvert quand le cadre se redessine
-  const historiqueEtat = { ouvert: false }; // « Historique » aussi
   // « Dépensé sur N mois » (la dépense de CE fournisseur, avant dans la légende du cadre) : la fiche la pose dans son bloc « Détails », le cadre la remplit à chaque lecture.
   const depense = h('span', { dataset: { role: 'depense-fournisseur' } }, '…');
   // « Contacts » de la fiche (à la place du champ « E-mail », D10) : le principal en résumé ; la gestion se fait dans « Contacter le fournisseur ».
@@ -251,9 +215,9 @@ export function creerCadreNegociation({ fournisseurId, nomFournisseur = '', lire
     const libelle = depense.closest('[data-ligne="depense"]')?.querySelector('dt, [data-role="depense-libelle"]');
     if (libelle && r?.mois) libelle.textContent = libelleDepense(r.mois);
   }
-  // Le corps du cadre (contacts, message, en cours, nouvelles hausses, note d'appel, terminées, historique) : son état (brouillon de la note et des prix) vit ici, par fournisseur.
-  const corps = creerCorpsSimple({ fournisseurId, nomFournisseur, gestes, vivant, repeindre: () => { if (dernier && vivant()) dessinerLecture(); }, recharger: (o) => recharger(o), surGeste: (o = {}) => { void recompterNegociations(); if (o.recompter) void recompterHaussesATraiter(); surGeste?.(); },
-    changer: (t) => changer(t), terminees, historiqueEtat, aides: { blocTerminees, tiroir, celluleRaison, contenuBulle, estInformation } });
+  // Le corps du cadre (onglets, tableaux, fenêtres, fiche d'article) : son état (brouillon de la note et des prix, onglet) vit ici, par fournisseur.
+  const corps = creerCorpsSimple({ fournisseurId, nomFournisseur, gestes, vivant, onglet, repeindre: () => { if (dernier && vivant()) dessinerLecture(); }, recharger: (o) => recharger(o), surGeste: (o = {}) => { void recompterNegociations(); if (o.recompter) void recompterHaussesATraiter(); surGeste?.(); },
+    changer: (t) => changer(t), aides: { blocEconomies, faitsTerminee, celluleRaison, contenuBulle, estInformation } });
 
   function dessinerLecture() {
     const r = dernier;
@@ -306,11 +270,12 @@ export function creerCadreNegociation({ fournisseurId, nomFournisseur = '', lire
     const r = await fenetreResultat({ discussion: d, alarme: alarmeDeNegociation(ligne), details: ligne, factureId: d.facture_origine_id ?? '', complement: lignePrixAvant(ligne, libelle), ecrire: surveiller(gestes.noterResultat), ecrireSuivi: surveiller(gestes.noterSuivi) });
     if (!r?.ok || !vivant()) return false;
     if (r.resultat?.suivi) await apresGeste(TEXTES_NEGOCIER.noteEnregistree);
-    else { terminees.ouvert = true; await apresGeste(TEXTES_NEGOCIER.resultatEnregistre, [recompterNegociations, recompterHaussesATraiter]); }
+    else { await apresGeste(TEXTES_NEGOCIER.resultatEnregistre, [recompterNegociations, recompterHaussesATraiter]); }
     return true;
   });
   /** « Changer le prix » d'une négociation terminée : la même fenêtre, pré-remplie. Sans v_discussions (base sans 052), la négociation est reconstruite depuis v_negociations. */
   const changer = (t) => noter(t.ligne, t.discussion ?? discussionDeNegociation({ ...t.ligne, etat_discussion: etatDepuisNegociation(t.ligne), discussion: null }));
   void recharger();
-  return { element: bloc.element, depense, contacts, liberer: () => { numero += 1; bloc.liberer(); }, recharger: () => recharger() };
+  return { element: bloc.element, depense, contacts, liberer: () => { numero += 1; corps.fermerTout(); bloc.liberer(); }, recharger: () => recharger(),
+    montrerOnglet: (o) => { corps.choisirOnglet(o); if (dernier && vivant()) dessinerLecture(); } };
 }

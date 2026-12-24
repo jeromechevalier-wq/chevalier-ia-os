@@ -109,6 +109,8 @@ test('NG-13 une unité lue « C62 » s’écrit « unité » dans le cadre des n
   // 20/12/2026 : le cadre des négociations est dans l'écran Négociations du fournisseur, ouvert par le lien de la carte.
   await carte(page).locator('[data-role="ouvrir-negociations"]').click();
   await expect(negociation(page).locator('[data-role="ecran-negociation"]')).toBeVisible();
+  await negociation(page).locator('[data-onglet="en-cours"]').first().click(); // 24/12/2026 : les unités se lisent dans les tableaux des onglets
+  await expect(negociation(page).locator('[data-role="onglet-contenu"][data-onglet="en-cours"]')).toBeVisible();
   const texte = await negociation(page).innerText();
   expect(texte).not.toMatch(/C62/);
   expect(texte).toMatch(/unité/);
