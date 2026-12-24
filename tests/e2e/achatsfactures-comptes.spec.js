@@ -1,4 +1,4 @@
-// L'étape « 5 · Comptes » de la fiche d'une facture (23/12/2026, maquette validée par le propriétaire, migration 181). Un test par point (CO-E1…). Ordinateur seulement. Données et numéros de compte
+// L'étape « 4 · Comptes » de la fiche d'une facture (23/12/2026, maquette validée par le propriétaire, migration 181). Un test par point (CO-E1…). Ordinateur seulement. Données et numéros de compte
 // INVENTÉS (dépôt public). Captures (claires et sombres) seulement si CAPTURES_CO est donné (dossier hors du dépôt).
 import { test, expect, attendreCalme } from './outils.js';
 import { ouvrirFiche, ronds, ouvrirEtape } from './_faux-affectation.js';
@@ -29,7 +29,7 @@ async function capturer(page, nom, cible) {
 
 test('CO-E1 un compte proposé pour toute la facture ; la ligne qui diffère montre le sien, celle qui hésite est à choisir, les autres suivent', async ({ page }) => {
   await ouvrir(page);
-  await expect(rond(page)).toContainText('5 · Comptes 0 %');
+  await expect(rond(page)).toContainText('4 · Comptes 0 %');
   await entrer(page);
   await expect(facture(page)).toHaveAttribute('data-etat', 'propose');
   await expect(laCase(facture(page))).toContainText('601000 · Achats de matières');

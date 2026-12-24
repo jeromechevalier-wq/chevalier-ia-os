@@ -335,6 +335,7 @@ select pg_temp.entrer(null, '');
 \ir ../migrations/185_etiquette_calcul.sql
 \ir ../migrations/186_compte_du_fournisseur.sql
 \ir ../migrations/188_courrier_motif_sans_suite.sql
+\ir ../migrations/189_facture_main_compte.sql
 \ir ../migrations/192_corriger_premiere_facture.sql
 \ir aides.inc
 select pg_temp.entrer('espace-a', 'migration');

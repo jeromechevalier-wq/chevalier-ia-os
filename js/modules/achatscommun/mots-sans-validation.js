@@ -24,7 +24,7 @@ export const TEXTES_SANS_VALIDATION = Object.freeze({
   chantiersIllisibles: 'Les chantiers n’ont pas pu être lus.',
   pasDeCorrection: (libelle) => `${libelle} : pas encore modifiable sur une facture qui compte.`,
   ajoutLigne: 'Ajouter une ligne : pas encore possible sur une facture qui compte.',
-  sansChantier: 'Pas encore de chantier : il se choisit à l’étape « Chantiers », une fois les contrôles passés.',
+  sansChantier: 'Pas encore de chantier : il se choisit à l’étape « Chantier », une fois les contrôles passés.',
   pasPasses: 'Les contrôles de cette facture ne sont pas encore passés.',
   dateInconnue: 'Impossible de savoir depuis quand cette facture compte : recharge la page.',
 });
