@@ -299,7 +299,7 @@ export function phraseMemePayee(meme) {
   return meme.deux_payees ? '⚠ payée deux fois ?' : `⚠ même facture que ${autreLigne(meme)} : ne pas payer deux fois`;
 }
 const BULLE_DEUX = 'Ces deux lignes sont la même facture, et les deux sont notées payées. Regarde ton relevé de banque. Si un seul paiement est parti : ouvre la ligne en trop, puis « Remettre à payer » ou « Retirer la ligne ».';
-const REPORT_IMPOSSIBLE = 'Le report en un clic n’est pas possible : la ligne à payer est découpée ou confiée au client. Ne la paie pas deux fois.';
+const REPORT_IMPOSSIBLE = 'Le report en un clic n’est pas possible : la ligne à payer est découpée ou payée par le client. Ne la paie pas deux fois.';
 export function bulleMemePayee(meme) {
   if (meme.deux_payees) return BULLE_DEUX;
   if (meme.role === 'payee') {

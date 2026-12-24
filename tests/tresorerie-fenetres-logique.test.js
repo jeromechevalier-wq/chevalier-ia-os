@@ -186,3 +186,10 @@ describe('T-PR4.26 règles de code des fichiers de l\'écran', () => {
     for (const phrase of Object.values(TEXTES_FENETRES)) assert.doesNotMatch(phrase, /Chevalier|Jérôme|Charles|\bCRM\b/i);
   });
 });
+
+describe('200 : l’historique dit les mots du dessin validé', () => {
+  test('200 ligne gardée et ligne retirée', () => {
+    assert.equal(resumeHistorique({ action: 'reporter', apres: { ligne_source_id: 'x' } }), 'Paiement reporté depuis la facture reçue en double');
+    assert.equal(resumeHistorique({ action: 'reporter', apres: { reportee_sur_id: 'x' } }), 'Retirée : paiement reporté sur la facture gardée');
+  });
+});

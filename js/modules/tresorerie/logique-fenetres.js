@@ -311,7 +311,7 @@ export function resumeHistorique(entree) {
     case 'date_lue': return 'Échéance lue sur la facture';
     case 'reprise': return 'Reprise du classeur';
     // T2 (migration 101) : la ligne retirée porte « reliee_a_id » ; la ligne gardée (celle des Achats) reprend le paiement de la ligne saisie.
-    case 'reporter': return champ(apres, 'reportee_sur_id') ? 'Retirée : paiement reporté sur la facture gardée' : 'Paiement reporté depuis la facture en double reçue par les Achats';
+    case 'reporter': return champ(apres, 'reportee_sur_id') ? 'Retirée : paiement reporté sur la facture gardée' : 'Paiement reporté depuis la facture reçue en double';
     case 'relier': return champ(apres, 'reliee_a_id') ? 'Reliée à la facture reçue par les Achats (cette ligne est retirée)' : 'Reliée à la ligne saisie : son paiement est repris ici';
     case 'pas_doublon': return 'Marquées : ce sont deux factures';
     // H1 (17/12/2026) : deux changements sans ligne, montrés seulement par l'écran « Historique » (jamais dans la fenêtre d'une ligne).

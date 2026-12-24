@@ -272,8 +272,17 @@ end $$;
 set role porte;
 do $$ begin perform pg_temp.pay('A3'); end $$;
 reset role;
+-- « comme Cloud SQL » : le propriétaire des tables est lui aussi soumis à la sécurité par ligne (forcée) : levée le temps de cette seule écriture, sinon elle ne touche aucune ligne.
+select pg_temp.devant('espace-a', 'alice@exemple.test');
 alter table public.tresorerie_echeances disable trigger user;
+alter table public.tresorerie_echeances no force row level security;
+alter table public.tresorerie_lignes no force row level security;
 update public.tresorerie_echeances set montant_regle = 1500 where ligne_id = pg_temp.lid('A3') and remplacee_le is null;
+do $$ begin
+  perform pg_temp.egal((select montant_regle from public.tresorerie_echeances where ligne_id = pg_temp.lid('A3') and remplacee_le is null), 1500::numeric, 'B7 : mise en place (montant noté à 1 500 €)');
+end $$;
+alter table public.tresorerie_lignes force row level security;
+alter table public.tresorerie_echeances force row level security;
 alter table public.tresorerie_echeances enable trigger user;
 select pg_temp.devant('espace-a', 'alice@exemple.test');
 set role porte;
@@ -311,7 +320,7 @@ begin
   perform pg_temp.egal(pg_temp.geste('7'), 'refus:reporter_rien_a_reporter', 'B12 : rien à reporter');
 end $$;
 do $$ declare v uuid; begin
-  v := pg_temp.id_de(public.tresorerie_ajouter_mouvement('fournisseur', (select fournisseur_id from ids_a), null, null, 100, public.tresorerie_aujourdhui()));
+  v := pg_temp.id_de(public.tresorerie_ajouter_ligne(pg_temp.id_de(public.tresorerie_creer_societe('Société B', 'fournisseur')), 'S-1', public.tresorerie_aujourdhui(), 100));
   perform pg_temp.egal(pg_temp.essai(format('select public.tresorerie_reporter_paiement(%L, %L)', pg_temp.lid('M1'), v)), 'refus:reporter_pas_achats', 'B12 : une ligne saisie à la main');
 end $$;
 select pg_temp.devant('espace-a', 'zoe@exemple.test');
@@ -414,6 +423,21 @@ begin
   perform pg_temp.egal((select ecart from public.tresorerie_v_ecarts_payes where ligne_id = pg_temp.lid('M3')), 100::numeric, 'B7 : le couple est dans les écarts');
 end $$;
 
+-- ------------------------------------------------------------------ LIMITE du retour à la main quand la ligne payée était en plusieurs parts (B6) : « Remettre la ligne » puis « Remettre à payer » :
+-- la ligne gardée RESTE découpée en deux (elle ne redevient pas d'un seul tenant), l'alerte revient SANS le bouton, et le geste est refusé.
+do $$
+declare v_parts text;
+begin
+  perform public.tresorerie_remettre_ligne(pg_temp.lid('A2'));
+  perform public.tresorerie_remettre_a_payer((pg_temp.ech('M2', 1)).id);
+  perform pg_temp.egal((select count(*)::int from public.tresorerie_echeances where ligne_id = pg_temp.lid('M2') and remplacee_le is null), 2, 'limite : la ligne gardée reste en deux parts');
+  perform pg_temp.egal((select count(*)::int from public.tresorerie_echeances where ligne_id = pg_temp.lid('M2') and remplacee_le is null and regle_le is not null), 0, 'limite : plus rien de payé sur la gardée');
+  perform pg_temp.egal((pg_temp.vue('2')).report_possible, false, 'limite : l''alerte revient sans le bouton');
+  v_parts := pg_temp.parts('M2');
+  perform pg_temp.egal(pg_temp.geste('2') like 'refus:reporter\_%', true, 'limite : le geste est refusé');
+  perform pg_temp.egal(pg_temp.parts('M2'), v_parts, 'limite : le refus n''a rien changé');
+end $$;
+
 -- ------------------------------------------------------------------ B15 : rejeu (101 puis 199 puis 200), retour arrière deux fois, puis 200
 reset role;
 select pg_temp.entrer('espace-a', 'migration');
@@ -424,8 +448,15 @@ do $$
 begin
   perform pg_temp.egal(to_regclass('public.tresorerie_v_meme_payee') is null, true, 'B15 : la vue est retirée');
   perform pg_temp.egal(has_function_privilege('porte', 'public.tresorerie_reporter_paiement(uuid,uuid)', 'execute'), false, 'B15 : le geste est fermé');
+end $$;
+-- L'historique se lit comme à l'écran : « comme Cloud SQL », le propriétaire des tables ne voit aucune ligne.
+select pg_temp.devant('espace-a', 'alice@exemple.test');
+set role porte;
+do $$ begin
   perform pg_temp.egal((select count(*)::int from public.tresorerie_historique where action = 'reporter') > 0, true, 'B15 : l''historique reste');
 end $$;
+reset role;
+select pg_temp.entrer('espace-a', 'migration');
 \ir ../migrations/101_tresorerie_doublons.sql
 \ir ../migrations/199_tresorerie_montant_paye_fige.sql
 \ir ../migrations/200_tresorerie_reporter_paiement.sql

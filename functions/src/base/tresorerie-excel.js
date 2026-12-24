@@ -331,7 +331,7 @@ export const ACTIONS_EN_CLAIR = Object.freeze({
   defaire: 'changement défait', regler_depart: 'jour de départ réglé', retrait_auto: 'retirée automatiquement', remise_auto: 'remise automatiquement', date_lue: 'date lue sur la facture',
   fusionner_societes: 'sociétés réunies', modifier_repetition: 'dépense qui revient modifiée', generer_ligne: 'ligne créée à l’avance par une dépense qui revient', reprise: 'reprise du classeur',
   relier: 'reliée à la facture reçue par les Achats', pas_doublon: 'marquées : ce sont deux factures',   // T2 (migration 101)
-  reporter: 'paiement reporté d’une facture en double reçue par les Achats',   // migration 200
+  reporter: 'paiement reporté depuis la facture reçue en double',   // migration 200
   figer_montant: 'montant payé noté',   // 199
 });
 const PAR_OU_EN_CLAIR = Object.freeze({ ecran: 'à l’écran', assistant: 'par l’assistant', 'assistant:claude': 'par l’assistant', 'assistant:chatgpt': 'par l’assistant', migration: 'à l’installation', base: 'par la base' });

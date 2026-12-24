@@ -56,7 +56,7 @@ export function boutonReporter(ligne, { donnees, surFin }) {
       toast(TEXTES_MEME.fait, { type: 'succes' });
       direAvertissements(res);
     } catch (e) {
-      toast(`⚠ ${phraseReportRefuse(e, messageEcriture(e))}`, { type: 'attention', duree: 8000 });   // jaune et noir, jamais rouge
+      toast(h('span', {}, h('span', { class: 'tresorerie-signe feuille-excel-alerte' }, '⚠'), ` ${phraseReportRefuse(e, messageEcriture(e))}`), { type: 'attention', duree: 8000 });   // fond sombre, signe jaune, jamais rouge
     } finally {
       reportsEnCours.delete(ligne.ligne_id);
       surFin?.(reussi);
@@ -199,7 +199,7 @@ export async function ouvrirFenetreModifier({ donnees, echeanceId = null, societ
     if (!e?.meme_payee) return null;
     const { titre, suite } = bandeauMemePayee(e.meme_payee);
     const m = e.meme_payee;
-    return h('div', { class: 'tresorerie-ecart-bandeau feuille-excel-alerte', dataset: { role: 'bandeau-meme' } }, h('strong', {}, titre), h('p', {}, suite),
+    return h('div', { class: 'tresorerie-ecart-bandeau feuille-excel-alerte feuille-excel-fenetre', dataset: { role: 'bandeau-meme' } }, h('strong', {}, titre), h('p', {}, suite),
       m.role === 'gardee' && m.report_possible && !m.deux_payees ? boutonReporter(e, { donnees, surFin: (reussi) => {
         modifie = true;
         racine.closest('.dialogue')?.querySelector('.dialogue-tete .bouton-icone')?.click();   // la fenêtre montrait l'état d'avant : on la ferme, le tableau est relu

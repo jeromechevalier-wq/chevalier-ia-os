@@ -53,6 +53,8 @@ for (const theme of ['clair', 'sombre']) {
     expect(plat(await bandeau.locator('strong').innerText())).toBe('⚠ Même facture que la ligne payée le 12/12/2026 : ne pas payer deux fois.');
     expect(plat(await bandeau.locator('p').innerText())).toContain('(1 200,00 €, chèque)');
     await expect(bandeau.locator('[data-role="reporter-paiement"]')).toBeVisible();
+    const style = await bandeau.locator('[data-role="reporter-paiement"]').evaluate((n) => { const s = getComputedStyle(n); return [s.backgroundColor, s.borderTopStyle, s.borderTopWidth, s.borderTopColor]; });
+    expect(style, 'comme au tableau : fond blanc, bord gris').toEqual(['rgb(255, 255, 255)', 'solid', '1px', 'rgb(154, 154, 154)']);
     await page.waitForTimeout(600);   // la fenêtre apparaît en fondu
     await page.screenshot({ path: `${DOSSIER}fenetre-${theme}.png`, animations: 'disabled' });
   });
@@ -90,7 +92,9 @@ test('B17 refus : la phrase jaune et noire, le tableau relu, la page entière re
   await expect(page.locator('.toast-attention')).toHaveText('⚠ Report impossible : cette ligne a déjà un paiement. Rien n’a changé.');
   await expect.poll(() => page.evaluate(() => window.__lectures)).toBeGreaterThan(lectures);
   await expect(ligneDe(page, 'FA-M')).toBeVisible();
-  await page.screenshot({ path: `${DOSSIER}refus.png` });
+  expect(await page.locator('.toast-attention .tresorerie-signe').evaluate((n) => getComputedStyle(n).color), 'signe jaune').toBe('rgb(255, 216, 77)');
+  await page.waitForTimeout(600);   // le message apparaît en fondu
+  await page.screenshot({ path: `${DOSSIER}refus.png`, animations: 'disabled' });
 });
 
 test('B8 les deux payées : « payée deux fois ? », aucun bouton', async ({ page }) => {

@@ -142,6 +142,7 @@ html:has(.page-tresorerie) { scrollbar-gutter: stable; }
 .tresorerie-ecart-bandeau .tresorerie-reporter { display: inline-block; margin-top: var(--esp-3); padding: var(--esp-2) var(--esp-6); }
 /* Un refus de report : le signe ⚠ est dans le texte, jamais l'icône rouge. */
 .toast-attention .icone { display: none; }
+.toast-attention .tresorerie-signe { color: var(--feuille-jaune); }
 .tresorerie-echeance { display: flex; align-items: center; flex-wrap: wrap; gap: var(--esp-2) var(--esp-3); }
 .tresorerie-mot { font-weight: var(--poids-moyen); }
 .tableau-tresorerie .tresorerie-urgent { color: var(--feuille-orange); }
