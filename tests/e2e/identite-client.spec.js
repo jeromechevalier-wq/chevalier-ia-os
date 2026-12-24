@@ -111,7 +111,7 @@ test('I2 avec un logo : le logo sert d\'icône de page et d\'appli, et s\'affich
   }));
   expect(t.icone).toBe('https://images.exemple.test/logo.png');
   expect(t.touch).toBe('https://images.exemple.test/logo.png');
-  await expect(page.locator('.menu-logo-client')).toHaveAttribute('src', 'https://images.exemple.test/logo.png');
+  await expect(page.locator('.menu-marque .menu-logo-client')).toHaveAttribute('src', 'https://images.exemple.test/logo.png');
 });
 
 test('I3 accent de l\'interface = couleur de marque, contraste vérifié, dans les deux thèmes ; jamais le jaune de Jérôme', async ({ page }) => {

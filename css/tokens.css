@@ -78,7 +78,6 @@
   --h-ctrl-petit: 32px; /* petit bouton */
   --h-liste: 38px;      /* ligne de suggestions */
   --h-menu-ligne: 36px; /* entrée du menu de gauche */
-  --h-menu-ligne-serre: 32px; /* entrée du menu replié sur un écran bas (ordinateur) */
   --h-menu-compte: 42px;
   --h-barre-postes: 38px; /* barre des onglets de travail (coque, P5) : tout en haut de la zone, une seule ligne */
   --h-sous-postes: 34px; /* rangée des sous-onglets d'un onglet à deux niveaux (coque) : sous la barre du haut, une seule ligne */
@@ -88,7 +87,7 @@
   --rayon-petit: 6px;  /* petits éléments, pastilles carrées */
   --rayon: 8px;        /* boutons, champs, entrées de menu */
   --rayon-carte: 10px; /* cartes, boîtes de dialogue */
-  --menu-replie: 64px;
+  --menu-replie: 76px; /* colonne des modules : tout ce qui reste du menu quand il est masqué */
   --menu-elargi: 240px;
   --transition: 200ms ease;
 }
@@ -117,7 +116,7 @@
   --lien: var(--jaune);
   --retard: #ff8f86;
   --retard-fond: #ff8f8622;
-  --sur-retard: #29292c; /* texte sur fond --retard (pastille rouge du menu) */
+  --sur-retard: #29292c; /* texte sur fond --retard  */
   --succes: #6ddba0;
   --info: #8ab4ff; /* bleu d'information (pastille « En discussion ») : à côté des couleurs d'état --succes, --attention, --retard */
   --attention: #f2b46b; /* orange de la page Déploiement (« impossible de vérifier ») : jamais le jaune, réservé à l'action principale */

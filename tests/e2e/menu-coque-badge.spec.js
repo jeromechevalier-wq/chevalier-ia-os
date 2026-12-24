@@ -1,14 +1,14 @@
-// Pastille rouge « à valider » sur l'entrée « Automatisations » du menu (22/10/2026), dans le navigateur, sur les émulateurs.
+// Pastille jaune (rouge avant le 23/12/2026) « à valider » sur l'entrée « Automatisations » du menu (22/10/2026), dans le navigateur, sur les émulateurs.
 // Le module la DÉCLARE (registre.js, champ `badge`) et fournit l'écoute (`ecouterBadge`) ; la coque la rend sans connaître le module (shell.js).
 // Un test par point du brief (le nom commence par le numéro) ; 3 captures dans tests/e2e/captures/menu-badge/ ; données fictives (prénom Alex).
-//  1 un module sans badge ne change pas · 2 pastille ronde rouge, nombre, « 9+ », invisible à 0, texte alternatif, menu replié, téléphone
+//  1 un module sans badge ne change pas · 2 pastille ronde jaune, nombre, « 9+ », invisible à 0, texte alternatif, menu replié, téléphone
 //  3 compte en direct, périmées non comptées, lecteur, lecture refusée · 4 nombre dans l'onglet « À valider »
 //  5 arrivée au clic (À valider si > 0, sinon Historique ; signet vers l'Historique inchangé) · 6 chez un client sans le module : rien.
 // Les tests qui ouvrent l'Historique se connectent comme l'assistant (non administrateur) : l'écran n'appelle alors pas la fonction serveur des clients (comme menu-coque-modules.spec.js).
 // Cas vide : aucune proposition = pas de pastille (2a). Cas d'erreur : lecture refusée = pas de pastille, pas de message, menu intact (3d).
 import { mkdir, readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { test, expect, connecter, ecrireDocument, estTelephone, JEROME, CHARLES, PROJET, FIRESTORE, URL_APP, connecterCompte } from './outils.js';
+import { test, expect, connecter, ecrireDocument, estTelephone, JEROME, CHARLES, PROJET, FIRESTORE, URL_APP, connecterCompte, montrerModule } from './outils.js';
 
 const ALICE = 'alice@exemple.test';
 const LEA = 'lea@exemple.test';
@@ -55,8 +55,9 @@ const pastille = (page) => entree(page).locator('[data-role="badge-menu"]');
 const nombre = (page) => pastille(page).locator('.menu-badge-nombre');
 const ouvrirMenu = async (page) => {
   if (estTelephone(page)) { if (!(await page.locator('.coquille.menu-ouvert').count())) await page.getByRole('button', { name: 'Ouvrir le menu' }).click(); return; }
-  const elargir = page.getByRole('button', { name: 'Élargir le menu' });
+  const elargir = page.getByRole('button', { name: 'Afficher le menu' });
   if (await elargir.count()) await elargir.click();
+  await montrerModule(page, 'automatisations'); // un seul module à la fois dans le menu (23/12/2026)
 };
 /** Ouvre l'espace d'un client (comme modules-client.spec.js). */
 async function ouvrirChezClient(page, client, email) {
@@ -87,7 +88,7 @@ test('2a cas vide : aucune proposition à valider, la pastille est invisible et 
   await expect(entree(page)).toHaveAccessibleName('Automatisations');
 });
 
-test('2b trois propositions à valider : pastille ronde rouge « 3 » sur « Automatisations », avec le texte « 3 à valider » pour les lecteurs d\'écran', async ({ page }) => {
+test('2b trois propositions à valider : pastille ronde jaune « 3 » sur « Automatisations », avec le texte « 3 à valider » pour les lecteurs d\'écran', async ({ page }) => {
   await semer(3);
   await connecter(page, JEROME);
   await ouvrirMenu(page);
@@ -103,8 +104,8 @@ test('2b trois propositions à valider : pastille ronde rouge « 3 » sur « Aut
   });
   expect(forme.rayon).toBe('999px'); // ronde
   expect(forme.l).toBeGreaterThanOrEqual(forme.h);
-  expect(forme.fond).toBe(forme.rouge); // la variable de rouge de css/tokens.css
-  expect(forme.fond).not.toBe(forme.jaune); // jamais le jaune d'accent
+  expect(forme.fond).toBe(forme.jaune); // décision du 23/12/2026 : les nombres sont jaunes
+  expect(forme.fond).not.toBe(forme.rouge); // jamais de rouge
   await capture(page, '1-menu-badge-3');
 });
 
@@ -116,16 +117,20 @@ test('2c au-delà de 9 : « 9+ » ; le texte lu reste le vrai nombre', async ({ 
   await expect(entree(page)).toHaveAccessibleName('Automatisations 11 à valider');
 });
 
-test('2d menu replié (icônes seules) : la pastille reste visible, posée sur l\'icône de l\'entrée', { tag: '@sans-telephone' }, async ({ page }) => {
+test('2d menu masqué : le nombre reste visible dans la colonne des modules, sur l\'icône d\'« Automatisations »', { tag: '@sans-telephone' }, async ({ page }) => {
   await semer(3);
   await connecter(page, JEROME);
+  await page.getByRole('button', { name: 'Masquer le menu' }).click();
   await expect(page.locator('.coquille')).toHaveAttribute('data-menu', 'replie');
-  await expect(pastille(page)).toBeVisible();
-  await expect(nombre(page)).toHaveText('3');
-  const [b, e, i] = await Promise.all([pastille(page).boundingBox(), entree(page).boundingBox(), entree(page).locator('.icone').boundingBox()]);
-  expect(b.x).toBeGreaterThanOrEqual(e.x);
-  expect(b.x + b.width).toBeLessThanOrEqual(e.x + e.width + 1);
-  expect(b.x).toBeLessThan(i.x + i.width); // sur l'icône, pas dans le texte masqué
+  await expect(pastille(page)).toBeHidden();
+  const module = page.locator('.menu-module[data-colonne-module="automatisations"]');
+  const n = module.locator('[data-role="nombre-module"]');
+  await expect(n).toHaveText('3');
+  await expect(module).toHaveAccessibleName('Automatisations 3 à valider');
+  const [b, m, i] = await Promise.all([n.boundingBox(), module.boundingBox(), module.locator('.icone').boundingBox()]);
+  expect(b.x).toBeGreaterThanOrEqual(m.x);
+  expect(b.x + b.width).toBeLessThanOrEqual(m.x + m.width + 1);
+  expect(b.x).toBeLessThan(i.x + i.width); // sur l'icône
   await capture(page, '2-menu-replie-badge');
 });
 

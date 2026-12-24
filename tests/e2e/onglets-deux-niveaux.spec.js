@@ -2,7 +2,7 @@
 // ordinateur seulement, UNE capture par point dans captures/onglets-deux-niveaux/. Chez Jérôme seulement (le module Factures lui est réservé). Faux réseau : _faux-reseau-factures-onglets.js.
 // Noms inventés ; aucun prénom, aucune vraie donnée.
 import { fileURLToPath } from 'node:url';
-import { test, expect, connecter, ecrireDocument } from './outils.js';
+import { test, expect, connecter, ecrireDocument, montrerEntree } from './outils.js';
 import { FICHE, poserFauxReseau } from './_faux-reseau-factures-onglets.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/onglets-deux-niveaux/', import.meta.url));
@@ -35,6 +35,7 @@ async function demarrer(page, options = {}) {
 async function versLaListe(page) {
   const lien = entree(page, 'achatsfactures/liste/a-examiner');
   const href = await lien.getAttribute('href');
+  await montrerEntree(page, 'achatsfactures/liste/a-examiner');
   await lien.click();
   await expect.poll(() => hash(page)).toBe(href); // le menu = une page : aucun onglet (06/12/2026)
   await expect(lignes(page).first()).toBeVisible();

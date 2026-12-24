@@ -16,7 +16,7 @@ const largeurMenu = (page) => page.locator('.menu').evaluate((m) => Math.round(m
 const margeZone = (page) => page.locator('.zone').evaluate((z) => Math.round(parseFloat(getComputedStyle(z).marginLeft)));
 const memorisee = (page) => page.evaluate(() => localStorage.getItem('chevalier-os.menu-largeur'));
 async function deplier(page) {
-  const elargir = page.getByRole('button', { name: 'Élargir le menu' });
+  const elargir = page.getByRole('button', { name: 'Afficher le menu' });
   if (await elargir.count()) await elargir.click();
   await expect(page.locator('.coquille[data-menu="elargi"]')).toHaveCount(1);
   await attendreStable(page);
@@ -107,22 +107,22 @@ test(`2 la largeur est mémorisée (clé à part), appliquée dès le chargement
   await capture(page, '2-largeur-memorisee-290');
 });
 
-test(`3 replier (bouton et Ctrl+B) mène à 64 px puis rouvre à la largeur choisie ; pas de poignée replié ; pendant un glissement rien ne se sélectionne ${sansTelephone}`, async ({ page }) => {
+test(`3 replier (bouton et Ctrl+B) mène à la colonne des modules (76 px) puis rouvre à la largeur choisie ; pas de poignée replié ; pendant un glissement rien ne se sélectionne ${sansTelephone}`, async ({ page }) => {
   await connecter(page, JEROME);
   await deplier(page);
   await tirer(page, 350);
-  await page.getByRole('button', { name: 'Replier le menu' }).click();
+  await page.getByRole('button', { name: 'Masquer le menu' }).click();
   await expect(page.locator('.coquille[data-menu="replie"]')).toHaveCount(1);
   await expect(page.locator('.menu-poignee')).toHaveCount(0);
-  await expect.poll(() => largeurMenu(page)).toBe(64);
-  await expect.poll(() => margeZone(page)).toBe(64);
-  await capture(page, '3-replie-64');
+  await expect.poll(() => largeurMenu(page)).toBe(76);
+  await expect.poll(() => margeZone(page)).toBe(76);
+  await capture(page, '3-masque-76');
   await page.keyboard.press('Control+b');
   await expect(page.locator('.coquille[data-menu="elargi"]')).toHaveCount(1);
   await expect.poll(() => largeurMenu(page)).toBe(350);
   await page.keyboard.press('Control+b');
-  await expect.poll(() => largeurMenu(page)).toBe(64);
-  await page.getByRole('button', { name: 'Élargir le menu' }).click();
+  await expect.poll(() => largeurMenu(page)).toBe(76);
+  await page.getByRole('button', { name: 'Afficher le menu' }).click();
   await expect.poll(() => largeurMenu(page)).toBe(350);
   await capture(page, '3-rouvert-350');
   // glissement : curseur et sélection de texte cohérents, même loin de la poignée

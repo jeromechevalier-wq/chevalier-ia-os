@@ -3,7 +3,7 @@
 // ce qui ferait échouer les tests « chez Jérôme » de postes-barre.spec.js. Données inventées (exemple.test). Capture dans tests/e2e/captures/postes-barre/.
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { test, expect, ecrireDocument, PROJET, FIRESTORE, URL_APP, connecterCompte } from './outils.js';
+import { test, expect, ecrireDocument, PROJET, FIRESTORE, URL_APP, connecterCompte, montrerEntree } from './outils.js';
 
 const ALICE = 'alice@exemple.test';
 const DOSSIER = fileURLToPath(new URL('./captures/postes-barre/', import.meta.url));
@@ -42,6 +42,7 @@ test('P5.13 chez un client : le menu = une page (aucun onglet), la rangée est m
     const l = page.locator(`.menu a.menu-entree[data-chemin="${chemin}"]`);
     const href = await l.getAttribute('href');
     expect(href).toMatch(/^#\/espace\/seul\//);
+    await montrerEntree(page, chemin);
     await l.click();
     await expect.poll(() => page.evaluate(() => location.hash)).toBe(href);
     await expect(l).toHaveAttribute('aria-current', 'page');

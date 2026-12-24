@@ -2,7 +2,7 @@
 // fournisseurs dessous (texte atténué, « À valider », Accepter / Refuser) ; une suggestion d'un article interne déjà validé est rangée DANS son groupe (dessin du 06/12/2026).
 // Un test par point (le nom commence par son numéro), une capture par point. Base simulée, articles et montants inventés ; ordinateur seulement.
 import { fileURLToPath } from 'node:url';
-import { test, expect, connecter, ecrireDocument } from './outils.js';
+import { test, expect, connecter, ecrireDocument, masquerMenu } from './outils.js';
 import { FICHE, DONNEES, T0, installerFausseBase } from './_faux-base-articles.js';
 import { poserFauxPreferences } from './_faux-preferences.js';
 import { AN, coutArticle } from './_couts-hausses.js';
@@ -65,7 +65,10 @@ test('S1 le filtre « Suggestions IA à valider » montre les articles internes 
     await expect(article(page, id)).toHaveClass(/ligne-suggestion/);
     await expect(article(page, id).locator('td[data-libelle="Rapprochement"]')).toContainText('À valider');
   }
-  await page.setViewportSize({ width: 1280, height: 900 }); // deux colonnes « Coût de la hausse » (23/12/2026) : tout tient dès 1280 px ; en dessous, le cadre du tableau défile (règle du 08/12)
+  await page.setViewportSize({ width: 1400, height: 900 }); // menu affiché (au premier lancement) : tout tient dès 1400 px (24/12/2026)
+  expect(await sansDefilementLateral(page)).toBe(true);
+  await masquerMenu(page);
+  await page.setViewportSize({ width: 1280, height: 900 }); // deux colonnes « Coût de la hausse » (23/12/2026) : menu masqué, tout tient dès 1280 px ; en dessous, le cadre du tableau défile (règle du 08/12)
   expect(await sansDefilementLateral(page)).toBe(true); // la sous-ligne (pastille + 2 boutons) tient dans sa colonne
   await capturer(page, 'S1-parent-deplie');
 });

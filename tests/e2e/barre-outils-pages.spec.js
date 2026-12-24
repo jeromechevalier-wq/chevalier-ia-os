@@ -11,7 +11,7 @@ const capture = (page, nom) => page.screenshot({ path: `${DOSSIER}/${nom}${estTe
 const AVEC = ['#/crm/accueil', '#/crm/personnes', '#/crm/organisations', '#/crm/affaires', '#/projets/projets', '#/devis/liste', '#/devis/bordereau'];
 const SANS = ['#/veille/contenus', '#/automatisations/historique', '#/tableaudebord/general', '#/crm/journal', '#/mcp/infos', '#/reglages'];
 
-/** Sur ordinateur la recherche et le « + » sont dans la barre ; sur téléphone ce sont deux petits boutons de la barre du haut. */
+/** Sur ordinateur la recherche est dans la barre et « + Nouveau » en haut du menu ; sur téléphone ce sont deux petits boutons de la barre du haut. */
 async function barreVisible(page) {
   const tel = estTelephone(page);
   const recherche = tel ? page.locator('[data-role="ouvrir-recherche"]') : page.locator('[data-role="recherche-globale"]');

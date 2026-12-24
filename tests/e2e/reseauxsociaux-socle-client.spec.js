@@ -78,7 +78,7 @@ test('D2 un client dont la fiche dit modules: { reseauxsociaux: true } voit le m
   // Un autre client (module Veille seul) : pas d'entrée, et l'adresse du module est introuvable.
   await ouvrir(page, 'veilleseule');
   await ouvrirMenu(page);
-  await expect(page.locator('.menu').getByRole('link', { name: 'Réseaux sociaux', exact: true })).toHaveCount(0);
+  await expect(page.locator('.menu-nav').getByRole('link', { name: 'Réseaux sociaux', exact: true, includeHidden: true })).toHaveCount(0);
   if (estTelephone(page)) await page.keyboard.press('Escape');
   await page.evaluate(() => { location.hash = '#/espace/veilleseule/reseauxsociaux/aujourdhui'; });
   await expect(page.getByRole('heading', { name: 'Page introuvable' })).toBeVisible();

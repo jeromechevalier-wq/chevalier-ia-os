@@ -1,7 +1,7 @@
 // Gabarit A13 (recherche au-dessus des onglets, onglets collés, hauteur retenue). Un test par critère (le nom commence par son numéro), ordinateur seulement, captures dans
 // captures/gabarit-onglets/. Le critère 9 (première ligne visible) a aussi ses tests dans articles-onglets et chantiers-onglets. Faux réseau : celui de Factures. Noms inventés.
 import { fileURLToPath } from 'node:url';
-import { test, expect, connecter, ecrireDocument, creerAffaire, creerPersonne, creerOrganisation, attendreCalme, JEROME } from './outils.js';
+import { test, expect, connecter, ecrireDocument, creerAffaire, creerPersonne, creerOrganisation, attendreCalme, JEROME, montrerEntree } from './outils.js';
 import { FICHE, poserFauxReseau } from './_faux-reseau-factures-onglets.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/gabarit-onglets/', import.meta.url));
@@ -34,7 +34,7 @@ async function demarrer(page, { hauteur = 460, ...options } = {}) {
   await connecter(page, undefined, options.route ? { route: options.route } : undefined);
 }
 async function versLaListe(page) {
-  await entree(page, 'achatsfactures/liste/a-examiner').click();
+  await montrerEntree(page, 'achatsfactures/liste/a-examiner'); await entree(page, 'achatsfactures/liste/a-examiner').click();
   await expect(page.locator('tbody tr[data-facture]').first()).toBeVisible();
 }
 const attendreFacture = (page) => expect(page.locator('[data-action="rejeter"]')).toBeVisible();
@@ -92,7 +92,7 @@ test('2 après défilement : la recherche est partie, onglets et sous-onglets re
 test('3 page sans onglet : la recherche défile avec la page, aucune bande vide', async ({ page }) => {
   await demarrer(page, { hauteur: 360 });
   // 16/12/2026 (onglet principal fixe) : la liste des factures a maintenant sa rangée (onglets principaux) ; une page HORS famille (Devis) n'a toujours aucune bande.
-  await entree(page, 'devis/liste').click();
+  await montrerEntree(page, 'devis/liste'); await entree(page, 'devis/liste').click();
   await expect(entree(page, 'devis/liste')).toHaveAttribute('aria-current', 'page');
   await expect(page.locator('.coquille')).toHaveClass(/sans-postes/);
   expect((await boite(page, CADRE)).h).toBe(0);
@@ -139,7 +139,7 @@ test('BUG-1 onglet A descendu, onglet B (en haut), clic sur A : A est retrouvé 
   await page.waitForTimeout(600); // le temps qu'une hauteur soit rendue : B n'en a pas
   expect(await y(page)).toBe(0);
   await expect(recherche(page)).toBeInViewport();
-  await expect(page.locator('.barre-outils .bouton-plus')).toBeInViewport();
+  await expect(page.locator('.menu .bouton-plus')).toBeInViewport();
   await choisir(onglets(page).first());
   await attendreFacture(page);
   await proche(page, 180);

@@ -4,7 +4,7 @@
 // Le nom d'un test commence par le numéro du critère (19 à 28). Captures dans tests/e2e/captures/portail-devis/ (ordinateur ET téléphone).
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { test, expect, connecter, ecrireDocument, estTelephone, attendreCalme, JEROME, PROJET, FIRESTORE, URL_APP, connecterCompte } from './outils.js';
+import { test, expect, connecter, ecrireDocument, estTelephone, attendreCalme, JEROME, PROJET, FIRESTORE, URL_APP, connecterCompte, montrerEntree } from './outils.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/portail-devis/', import.meta.url));
 const capturer = (page, info, nom) => page.screenshot({ path: `${DOSSIER}${nom}-${info.project.name}.png`, fullPage: true, animations: 'disabled' });
@@ -89,7 +89,7 @@ test.describe('chez Jérôme', () => {
     await expect(page.locator('.menu .menu-entree[data-chemin="devis/relances"] svg :is(path, circle, line, polyline)').first()).toBeAttached(); // icône réellement dessinée
     await capturer(page, info, '19-menu-relances');
     await page.keyboard.press('Escape');
-    await page.locator('.menu .menu-entree[data-chemin="devis/liste"]').click({ force: true });
+    await montrerEntree(page, 'devis/liste'); await page.locator('.menu .menu-entree[data-chemin="devis/liste"]').click({ force: true });
     await expect(page.locator('.page-liste-devis')).toBeVisible();
     await ouvrirMenu(page);
     await expect(page.locator('.menu [aria-current="page"]')).toHaveCount(1);

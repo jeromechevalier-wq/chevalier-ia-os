@@ -25,7 +25,7 @@ test('1 en portail, la page Devis n\'a plus de bouton « Catalogue » ; le menu 
   await expect(page.locator('.page-liste-devis').getByRole('link', { name: 'Catalogue', exact: true })).toHaveCount(0);
   await capturer(page, info, '1-portail-sans-bouton');
   if (estTelephone(page)) await page.getByRole('button', { name: 'Ouvrir le menu' }).click();
-  await page.locator('.menu').getByRole('link', { name: 'Catalogue', exact: true }).click();
+  await page.locator('.menu-nav').getByRole('link', { name: 'Catalogue', exact: true }).click();
   await expect(page).toHaveURL(/#\/portail-devis\/devis\/bordereau$/);
   await expect(page.locator('[data-action="retour-devis"]')).toBeVisible();
 });

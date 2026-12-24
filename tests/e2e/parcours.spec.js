@@ -616,7 +616,7 @@ test('C16 raccourcis clavier : « / » cherche, « n » ouvre « Ajouter une per
   await expect(dialogue(page)).toHaveCount(0);
 });
 
-test('C16 le bouton « + » propose Personne, Organisation, Affaire et Projet', async ({ page }) => {
+test('C16 le bouton « + Nouveau » propose Personne, Organisation, Affaire et Projet', async ({ page }) => {
   await connecter(page);
   const plus = page.locator(estTelephone(page) ? '.bouton-plus-mobile' : '.bouton-plus:not(.bouton-plus-mobile)');
   await plus.click();
@@ -1053,16 +1053,16 @@ test('C23 menu : replié par défaut, élargi au clic, état conservé ; sur 390
     await expect(page).toHaveURL(/#\/crm\/affaires$/);
     await expect.poll(async () => (await menu.boundingBox()).x).toBeLessThan(-100);
   } else {
-    await expect(page.locator('.coquille')).toHaveAttribute('data-menu', 'replie');
-    await expect.poll(async () => Math.round((await menu.boundingBox()).width)).toBe(64);
-    await expect(menu.locator('.menu-entree[data-chemin="crm/accueil"]')).toHaveAttribute('data-infobulle', 'Accueil');
-    await page.getByRole('button', { name: 'Élargir le menu' }).click();
+    await expect(page.locator('.coquille')).toHaveAttribute('data-menu', 'elargi'); // menu montré au premier lancement (23/12/2026)
+    await page.getByRole('button', { name: 'Masquer le menu' }).click();
+    await expect.poll(async () => Math.round((await menu.boundingBox()).width)).toBe(76); // il reste la colonne des modules
+    await page.getByRole('button', { name: 'Afficher le menu' }).click();
     await expect(page.locator('.coquille')).toHaveAttribute('data-menu', 'elargi');
     await expect.poll(async () => Math.round((await menu.boundingBox()).width)).toBe(240);
     for (const libelle of ['Accueil', 'Personnes', 'Organisations', 'Affaires', 'Projets']) await expect(menu.getByRole('link', { name: libelle, exact: true })).toBeVisible();
     await page.reload();
     await expect(page.locator('.coquille')).toHaveAttribute('data-menu', 'elargi');
-    await page.getByRole('button', { name: 'Replier le menu' }).click();
+    await page.getByRole('button', { name: 'Masquer le menu' }).click();
     await page.reload();
     await expect(page.locator('.coquille')).toHaveAttribute('data-menu', 'replie');
   }
