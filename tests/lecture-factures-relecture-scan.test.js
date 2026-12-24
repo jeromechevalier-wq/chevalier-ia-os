@@ -717,7 +717,7 @@ describe('RS-14 à RS-17 : le lot', () => {
     assert.doesNotMatch(texte, new RegExp(`${NUMERO}|Exemple|BETON|Surcharge|${SIREN}|\\b(130|156|100)\\b`, 'i'));
     assert.match(texte, /Le pour de bon écrit les lectures de cet essai, rangées à côté du rapport : il ne rappelle pas l'IA/);
     assert.deepEqual([...w.lectures.keys()], [F1]);
-    assert.match(texte, /Factures acceptées : non/);
+    assert.match(texte, /Factures qui comptent : non/);
     const bon = await lotReel([F1], w, { mode: 'pour_de_bon', client: fauxClient([]), empreintes: empreintesEssai(texte) });
     assert.deepEqual([bon.totaux.ecrites, w.ecritures.remplacements.length, w.couts.length], [1, 1, 2]);
     w.monde[F1].affiche = { ...w.monde[F1].affiche, id: SCAN_NEUF, extraction: { ...w.monde[F1].affiche.extraction, ...w.ecritures.scans[0].ajout } };

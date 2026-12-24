@@ -342,10 +342,10 @@ export const dateJourFichier = (quand = new Date()) => {
 
 export const STATUTS = Object.freeze([
   { id: 'a_valider', titre: 'À valider', couleur: 'var(--attention)' },
-  { id: 'acceptee', titre: 'Acceptées', couleur: 'var(--succes)' },
+  { id: 'acceptee', titre: 'Comptées', couleur: 'var(--succes)' },
   { id: 'refusee', titre: 'Refusées', couleur: 'var(--retard)' },
 ]);
-export const LIBELLE_STATUT = Object.freeze({ a_valider: 'À valider', acceptee: 'Acceptée', refusee: 'Refusée' });
+export const LIBELLE_STATUT = Object.freeze({ a_valider: 'À valider', acceptee: 'Comptée', refusee: 'Refusée' });
 
 /**
  * « Plus de validation » (PR B3, 23/12/2026), interrupteur ALLUMÉ seulement : pose sur chaque facture `comptage` ({ le } : depuis quand elle compte ; `illisible` si la vue ne se lit pas)
@@ -536,7 +536,7 @@ export function valeursDeFiltre(factures) {
 const eurosSaisis = (texte) => eurosDeCentimes(centimesSaisis(texte));
 
 /** Les mots des pastilles, interrupteur éteint. Allumé, la liste donne ceux de achatscommun/mots-sans-validation.js (ce fichier-ci reste sans import de ce côté : il est copié à plat côté serveur). */
-const MOTS_FILTRES = Object.freeze({ etat: 'Statut', motEtat: (v) => LIBELLE_STATUT[v] ?? v, decidee: 'Décidée', malgreAlerte: 'Acceptée malgré une alerte', sansMalgreAlerte: 'Sans acceptation malgré une alerte' });
+const MOTS_FILTRES = Object.freeze({ etat: 'Statut', motEtat: (v) => LIBELLE_STATUT[v] ?? v, decidee: 'Décidée', malgreAlerte: 'Comptée malgré une alerte', sansMalgreAlerte: 'Comptée sans alerte' });
 
 /** Pastilles des filtres actifs, sous la barre (la recherche n'en a pas : elle est visible dans son champ). Dans l'ordre des colonnes. */
 export function pastillesFiltres(c, formaterDate, mots = MOTS_FILTRES) {
@@ -657,7 +657,7 @@ export function regrouper(factures) {
  */
 export function pastillesCarte(f, { documentAcquitte = false } = {}) {
   const p = [];
-  if (f.statut === 'acceptee' && f.acceptee_malgre_alerte) p.push({ libelle: 'Acceptée malgré alerte', ton: 'attention' });
+  if (f.statut === 'acceptee' && f.acceptee_malgre_alerte) p.push({ libelle: 'Comptée malgré alerte', ton: 'attention' });
   if (f.statut === 'a_valider') {
     if (lecturePasFinie(f)) { /* « Lecture en cours » / « Pas lue » : badge posé par l'écran (avec son ⓘ) */ }
     else if (f.extraction_erreur) p.push({ libelle: 'Lecture impossible', ton: 'retard' });

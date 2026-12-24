@@ -66,7 +66,7 @@ test('C8 FS-4 l’étiquette en tête de la fiche : seulement « Rejetée » (pl
   await expect(etiquette(page)).toHaveClass(/badge-retard/);
   await capturer(page, 'C8-etat-rejetee');
   // Aucun des anciens mots dans l'en-tête ni dans la décision.
-  for (const mot of ['À valider', 'Acceptée', 'Refusée', 'À traiter', 'En cours', 'Traitée']) await expect(page.locator('.page-examiner .compteur-liste, [data-bloc="decision"]').getByText(mot, { exact: true })).toHaveCount(0);
+  for (const mot of ['À valider', 'Acceptée', 'Comptée', 'Refusée', 'À traiter', 'En cours', 'Traitée']) await expect(page.locator('.page-examiner .compteur-liste, [data-bloc="decision"]').getByText(mot, { exact: true })).toHaveCount(0);
 });
 
 test('C8 repli : base sans la vue de l’état, ou lecture en panne : « Rejetée » reste, aucune autre étiquette, jamais une case vide', async ({ page }) => {

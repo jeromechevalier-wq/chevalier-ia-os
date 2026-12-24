@@ -295,7 +295,7 @@ test('P6.9 adresses : canoniques gardées ; alias dev, dev/<vue>, liste/a-contro
   expect(await hash(page)).toBe('#/achatsfactures/liste/a-examiner');
   await expect(entree(page, 'achatsfactures/liste/a-examiner')).toHaveAttribute('aria-current', 'page');
   await ouvrirAdresse('achatsfactures/liste/acceptees-malgre-alerte');
-  await expect(titre(page)).toContainText('Acceptées malgré alerte');
+  await expect(titre(page)).toContainText('Comptées malgré alerte');
   expect(await hash(page)).toBe('#/achatsfactures/liste/acceptees-malgre-alerte');
   const historique = () => page.evaluate(() => history.length);
   for (const [alias, canonique, nom] of [['achatsfactures/dev/toutes', '#/achatsfactures/liste', 'Toutes les factures'], ['achatsfactures/dev', '#/achatsfactures/liste/a-examiner', 'Factures en cours'],
@@ -348,7 +348,7 @@ test('P6.9 (course, 22/12/2026) : la lecture de l’ancienne vue qui finit entre
     window.__retenirHash = false;
     window.dispatchEvent(new HashChangeEvent('hashchange'));
   });
-  await expect(titre(page)).toContainText('Acceptées malgré alerte');
+  await expect(titre(page)).toContainText('Comptées malgré alerte');
   expect(await hash(page)).toBe('#/achatsfactures/liste/acceptees-malgre-alerte');
 });
 

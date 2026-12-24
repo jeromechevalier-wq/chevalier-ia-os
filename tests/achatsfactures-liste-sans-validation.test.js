@@ -49,7 +49,7 @@ test('FS-24 « Factures en cours » : une facture qui ne compte pas encore y res
 
 test('FS-24 mots des filtres, de la phrase et des vues : « État », « Contrôles à passer » allumé ; éteint, mot pour mot ceux d’avant', () => {
   const c = { statuts: ['a_valider', 'refusee'], decideeDu: '2026-12-01', decideeAu: '2026-12-05', malgreAlerte: 'oui' };
-  assert.deepEqual(filtresAjoutesEnListe(c).map((x) => x.texte), ['Statut = À valider', 'Statut = Refusée', 'Décidée depuis le 01/12/2026', 'Décidée jusqu’au 05/12/2026', 'Acceptée malgré une alerte']);
+  assert.deepEqual(filtresAjoutesEnListe(c).map((x) => x.texte), ['Statut = À valider', 'Statut = Refusée', 'Décidée depuis le 01/12/2026', 'Décidée jusqu’au 05/12/2026', 'Comptée malgré une alerte']);
   assert.deepEqual(filtresAjoutesEnListe(c, { mots: MOTS }).map((x) => x.texte), ['État = Contrôles à passer', 'État = Rejetée', 'Contrôles passés depuis le 01/12/2026', 'Contrôles passés jusqu’au 05/12/2026', 'Passée malgré une alerte']);
   assert.deepEqual(filtresAjoutesEnListe(c, { mots: MOTS }).map((x) => [x.cle, x.valeur]), filtresAjoutesEnListe(c).map((x) => [x.cle, x.valeur]), 'mêmes clés : les adresses et les vues enregistrées restent valables');
   assert.equal(pastillesFiltres({ ...CRITERES_VIDES, statuts: ['a_valider'] }, date)[0].libelle, 'Statut : À valider');
@@ -86,7 +86,7 @@ test('FS-24 export : mêmes colonnes et même ordre ; seuls les mots du statut e
   const [avant, apres] = [l(facturesCsv(FACTURES)), l(facturesCsv(on, { allume: true }))];
   assert.deepEqual(apres[0], avant[0]);
   const [st, da] = [ENTETES_FACTURES.indexOf('Statut'), ENTETES_FACTURES.indexOf('Date de décision')];
-  assert.deepEqual(avant.slice(1, 4).map((x) => x[st]), ['À valider', 'Acceptée', 'Refusée']);
+  assert.deepEqual(avant.slice(1, 4).map((x) => x[st]), ['À valider', 'Comptée', 'Refusée']);
   assert.deepEqual(apres.slice(1, 4).map((x) => x[st]), ['Contrôles à passer', 'Contrôles passés', 'Rejetée']);
   assert.deepEqual(apres.slice(1, 4).map((x) => x[da]), ['', '01/12/2026', '10/12/2026']);
 });
