@@ -52,7 +52,11 @@ export function creerDonneesExaminer({ client, actions }) {
     }
     const { liste: [lue] } = await marquerAttenteLecture([{ ...f, chantiers }], actions);
     // A4 : saisie sans PDF (aucune analyse, ou le seul numéro saisi à la main) : ses contrôles se font sur ce qui a été tapé. Lecture en échec : « pas encore lue ».
-    if (lue.statut === 'a_valider' && !lue.extraction_erreur && (!lue.extraction || lue.extraction.numero_saisi_a_la_main) && (await lireSansPdf(c, id))?.has(id)) lue.sans_pdf = true;
+    // `saisie_sans_pdf` : quel que soit le statut (une saisie qui compte n'a pas non plus de PDF : pas de bandeau « non analysée ») ; `sans_pdf` : à traiter seulement (les contrôles).
+    if (!lue.extraction_erreur && (!lue.extraction || lue.extraction.numero_saisi_a_la_main) && (await lireSansPdf(c, id))?.has(id)) {
+      lue.saisie_sans_pdf = true;
+      if (lue.statut === 'a_valider') lue.sans_pdf = true;
+    }
     if (lue.statut === 'a_valider' && peutAvoirRefusMeme(lue)) { const refus = refusDe(await lireRefusMeme(c, id), id); if (refus.length) lue.refus_meme = refus; }
     // Non énumérable : la facture garde la même forme qu'avant pour tous ses autres lecteurs.
     return Object.defineProperty(lue, 'etatCorrection', { value: correction, writable: true });

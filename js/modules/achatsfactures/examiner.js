@@ -218,7 +218,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   }
   /** La phrase du haut : un petit rond qui tourne pendant la lecture ; après 5 minutes, le constat et « Vérifier ». */
   function ligneDeLecture(f, probleme) {
-    if (!probleme) return null;
+    if (!probleme || f.saisie_sans_pdf === true) return null; // une saisie sans PDF n'a rien à analyser
     const enCours = lecturePasFinie(f)?.etat === 'en_cours';
     if (enCours && lectureLongue) {
       return h('p', { class: 'aide suivi-lecture', role: 'status', dataset: { role: 'probleme-lecture' } }, h('span', {}, TEXTE_LECTURE_LONGUE),

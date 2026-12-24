@@ -51,7 +51,7 @@ export const MESSAGES_PAS_COMPTEE = Object.freeze({
   meme_facture_confirmee: 'Tu as dit que c’est la même facture qu’une autre : une seule des deux compte. Pour faire compter celle-ci, rejette d’abord l’autre. Si ce sont deux factures différentes : rejette la saisie, fais compter celle-ci (choisis son agence), puis ressaisis l’autre et réponds Non.', // 191
   agence_autre_fournisseur: 'Cette agence est celle d’un autre fournisseur : choisis une agence de ce fournisseur.', // 191
   saisie_en_double: 'Tu as déjà saisi cette facture (même fournisseur, même montant, même date). Si ce sont bien deux factures, acquitte le point « Doublon » ; sinon, rejette-la.', // 191, mots d'A4
-  controles_a_passer: 'Elle comptera quand ses contrôles seront passés.', // 196 : la base ne fait plus compter une saisie toute seule
+  controles_a_passer: 'La saisie ne compte pas toute seule : quand le PDF sera lu, ouvre-la et choisis (ou confirme) son agence pour la faire compter.', // 196 : dit après un « Oui » (la base ne fait plus compter seule)
   agence_introuvable: 'Cette agence n’existe pas : choisis-en une autre, ou crée-la d’abord.',
   agence_inactive: 'Cette agence n’est plus active : choisis une autre agence.',
   iban_faux_ailleurs_non_acquitte: 'L’IBAN de cette facture a été déclaré faux pour un autre fournisseur : vérifie ce point dans l’étape « Contrôles », ou acquitte-le.',
@@ -179,7 +179,8 @@ export async function essayerDeCompter(cx, cat, { factureId, agenceId, qui }, { 
   }
   // A4 : la saisie sans PDF (et le verrou de 189) : mêmes contrôles, sur ce qui a été tapé.
   const sansPdf = lu?.ctx?.sansPdf === true && cat.fonctions.has(FONCTION_VERROU_MEME);
-  const f = sansPdf ? { ...lu.facture, sans_pdf: true } : lu?.facture ?? null;
+  // Les couples « Non, ce sont deux factures » voyagent à côté de la fiche (ctx.refusMeme) : sans eux, « Doublon » resterait allumé sans rien à acquitter (saisie comme facture reçue).
+  const f = lu?.facture ? { ...lu.facture, ...(sansPdf ? { sans_pdf: true } : {}), ...(lu.ctx?.refusMeme ? { refus_meme: lu.ctx.refusMeme } : {}) } : null;
   if (!f) return pasComptee('facture_introuvable');
   // Déjà décidée : la base répond (déjà comptée : rien d'écrit ; rejetée : refus nommé).
   if (f.statut !== 'a_valider') return compter();

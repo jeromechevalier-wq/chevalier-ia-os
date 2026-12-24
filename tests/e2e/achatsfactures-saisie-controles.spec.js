@@ -7,7 +7,7 @@ const IDENTITE = { raison_sociale: 'Entreprise Exemple', siren: '987654324', adr
 const CARTE = '[data-bloc="controles"]';
 const point = (page, id) => page.locator(`${CARTE} li[data-controle="${id}"]`);
 
-async function ouvrir(page, { jumelle = false, refus = false, route = 'achatsfactures/examiner/a1' } = {}) {
+async function ouvrir(page, { jumelle = false, refus = false, comptee = false, route = 'achatsfactures/examiner/a1' } = {}) {
   await page.setViewportSize({ width: 1440, height: 900 });
   await ecrireDocument('base_parametres/connexion', FICHE());
   await ecrireDocument('reglages_maison/identite', IDENTITE);
@@ -17,6 +17,7 @@ async function ouvrir(page, { jumelle = false, refus = false, route = 'achatsfac
     const saisie = { fournisseur: 'Fournisseur A', fournisseur_siren: null, numero: null, numero_normalise: null, date_facture: '2026-11-18', montant_ht: 100, montant_tva: 20, montant_ttc: 120, extraction: null, fichier_path: null, etablissement_id: null, iban_normalise: null };
     const a1 = faux.factures.find((y) => y.id === 'a1');
     Object.assign(a1, saisie);
+    if (o.comptee) a1.statut = 'acceptee';
     const saisies = ['a1'];
     if (o.jumelle) { faux.factures.push({ ...structuredClone(a1), id: 'b1' }); saisies.push('b1'); }
     const couples = o.refus ? [{ manuelle_id: 'a1', autre_id: 'b1' }] : [];
@@ -31,7 +32,7 @@ async function ouvrir(page, { jumelle = false, refus = false, route = 'achatsfac
       if (u.pathname === '/rest/v1/factures_meme_refus') return rep(filtre(filtre(couples, 'manuelle_id'), 'autre_id'));
       return base(url, init);
     };
-  }, { jumelle, refus });
+  }, { jumelle, refus, comptee });
   await connecter(page, undefined, { route });
 }
 const fiche = async (page, options) => {
@@ -57,6 +58,17 @@ test('A4-1 la fiche d\'une saisie : « Pas de PDF » en gris, « Doublon » vert
   for (const id of ['siret', 'destinataire', 'iban', 'lignes']) await expect(point(page, id)).toContainText('Pas de PDF');
   await expect(point(page, 'doublon')).toHaveAttribute('data-etat', 'ok');
   await capturer(page, '1-fiche-saisie');
+  await expect(page.locator('[data-role="probleme-lecture"]')).toHaveCount(0);
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await capturer(page, '0-haut-fiche-saisie', page.locator('[data-role="examiner"]'));
+});
+
+test('A4-1 une saisie qui compte : pas de bandeau « Facture non analysée »', async ({ page }) => {
+  await ouvrir(page, { comptee: true });
+  await expect(page.locator('[data-role="examiner"] [data-etat="chargement"]')).toHaveCount(0);
+  await expect(page.locator('[data-role="panneau-verifications"]')).toBeVisible();
+  await expect(page.locator('[data-role="probleme-lecture"]')).toHaveCount(0);
+  await capturer(page, '0-haut-fiche-comptee', page.locator('[data-role="examiner"]'));
 });
 
 test('A4-6 la même saisie deux fois : « Doublon » orange, à acquitter', async ({ page }) => {
