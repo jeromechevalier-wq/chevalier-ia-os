@@ -13,6 +13,7 @@ import { cleDeChose } from '../js/os/postes.js';
 import { noterOrigine, cibleDeRetour, ORIGINE_PAR_DEFAUT, ORIGINE_MANUELLE_PAR_DEFAUT } from '../js/modules/achatsarticles/origine-rapprochement.js';
 import { libelleSuivant, libelleVoirLaListe, groupesRestants, suivantOuvrable, cibleDeRapprochement, DUREE_MESSAGE_SUIVANT_MS } from '../js/modules/achatsarticles/rapprochement-logique.js';
 import { DUREE_ANNULATION_MS } from '../js/modules/achatsarticles/logique.js';
+import { fichiersDeSerie } from './series.js';
 
 const RACINE = join(dirname(fileURLToPath(import.meta.url)), '..');
 const lire = (f) => readFileSync(join(RACINE, f), 'utf8');
@@ -190,8 +191,8 @@ describe('G6 verrous de code', () => {
     const bloc = css.slice(css.indexOf('.page-rapprochement-onglet'));
     assert.doesNotMatch(bloc, /#[0-9a-fA-F]{3,8}\b|rgba?\(/);
   });
-  test('G6 la ligne test:logique de tests/package.json contient ce test, avec une espace avant et après', () => {
-    const ligne = lire('tests/package.json').split('\n').find((l) => l.includes('"test:logique"'));
-    assert.match(ligne, / a-grouper-onglets-logique\.test\.js( |")/);
+  test('G6 test:logique joue ce test', () => {
+    assert.match(lire('tests/package.json'), /"test:logique": "node lancer-serie\.js logique"/);
+    assert.ok(fichiersDeSerie('logique').includes('a-grouper-onglets-logique.test.js'));
   });
 });

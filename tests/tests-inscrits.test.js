@@ -1,6 +1,6 @@
 // Garde (22/12/2026) : tout fichier de test du dépôt est joué par GitHub, ou figure dans EXCEPTIONS avec sa raison.
-// Pourquoi : les listes de tests/package.json sont écrites à la main ; un fichier oublié ne tourne jamais et personne ne voit qu'il est rouge.
-// « Joué par GitHub » = atteint depuis une commande `run:` de tests.yml ou tests-nuit.yml, en suivant les `npm run` et lancer-tout.js.
+// Pourquoi : un fichier qu'aucune série ne prend ne tourne jamais et personne ne voit qu'il est rouge (les séries se construisent seules, voir series.js).
+// « Joué par GitHub » = atteint depuis une commande `run:` de tests.yml ou tests-nuit.yml, en suivant les `npm run`, lancer-serie.js et lancer-tout.js.
 // test:docs ne compte pas : cette voie ne tourne que pour une PR de documentation seule. Un workflow de déploiement ne compte pas non plus.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -8,13 +8,14 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { fichiersDeSerie } from './series.js';
 
 const RACINE = fileURLToPath(new URL('..', import.meta.url));
 const lire = (f) => readFileSync(join(RACINE, f), 'utf8');
 
-// Chemin depuis la racine → pourquoi GitHub ne le joue pas. Une exception se retire dès que le fichier est inscrit (TI-3 le demande).
+// Chemin depuis la racine → pourquoi GitHub ne le joue pas. Une exception se retire dès que le fichier est joué (TI-3 le demande).
 const EXCEPTIONS = {
-  'tests/instantanes.test.js': 'Rouge au 22/12/2026 : « P1.0 chaque module a SA mémoire » exige le texte exact de arreterEcrans() des Factures, qui vide maintenant plus de mémoires. Test à mettre à jour à part, puis à inscrire dans test:logique.',
+  'tests/instantanes.test.js': 'Rouge au 22/12/2026 : « P1.0 chaque module a SA mémoire » exige le texte exact de arreterEcrans() des Factures, qui vide maintenant plus de mémoires. Test à mettre à jour à part, puis à retirer de « jamais » dans tests/series.json.',
 };
 
 const WORKFLOWS = ['.github/workflows/tests.yml', '.github/workflows/tests-nuit.yml'];
@@ -23,13 +24,14 @@ const EST_UN_TEST = /\.(test|spec)\.(js|mjs|cjs|ts)$/;
 const sansCommentaires = (t, debut) => t.split('\n').filter((l) => !l.trimStart().startsWith(debut)).join('\n');
 
 /** Les fichiers joués (chemins depuis la racine) et `navigateur` : vrai si la suite Playwright entière est lancée. */
-function joues({ workflows, scripts, lanceur }) {
+function joues({ workflows, scripts, lanceur, serie = fichiersDeSerie }) {
   const fichiers = new Set();
   const vus = new Set();
   let navigateur = false;
   const suivre = (texte) => {
     if (/lancer-tout\.js[^\n]*--e2e --project=/.test(texte)) navigateur = true; // sans nom de spec : toute la suite, découpée en parties
     for (const [f] of texte.matchAll(/[\w./-]+\.test\.(?:js|mjs|cjs|ts)(?![\w.])/g)) fichiers.add(`tests/${f}`);
+    for (const [, s] of texte.matchAll(/lancer-serie\.js ([\w-]+)/g)) for (const f of serie(s)) fichiers.add(`tests/${f}`);
     // `npm run X` partout ; 'test:X' entre apostrophes : la façon dont lancer-tout.js lit les listes.
     for (const m of texte.matchAll(/npm run ([\w:-]+)|'(test:[\w-]+)'/g)) {
       const nom = m[1] ?? m[2];
@@ -62,13 +64,13 @@ test('TI-1 la lecture des listes marche : les séries connues et le navigateur s
 
 test('TI-2 aucun fichier de test oublié : chacun est joué par GitHub ou figure dans EXCEPTIONS', () => {
   const oublies = orphelins(TESTS, JOUES).filter((f) => !Object.hasOwn(EXCEPTIONS, f));
-  assert.deepEqual(oublies, [], `Jamais joués par GitHub :\n  ${oublies.join('\n  ')}\nAjouter chaque fichier à une liste de tests/package.json : test:logique (sans serveur), test:fonctions (charge functions/).`);
+  assert.deepEqual(oublies, [], `Jamais joués par GitHub :\n  ${oublies.join('\n  ')}\nPoser le fichier directement dans tests/ sous le nom <nom>.test.js (logique) ou <nom>.<série>.test.js (voir series.js) ; un parcours navigateur va dans tests/e2e/<nom>.spec.js.`);
 });
 
 test('TI-3 chaque exception est encore vraie et justifiée', () => {
   const restants = orphelins(TESTS, JOUES);
   for (const [f, raison] of Object.entries(EXCEPTIONS)) {
-    assert.ok(restants.includes(f), `${f} : inscrit dans une liste ou disparu, retirer son exception`);
+    assert.ok(restants.includes(f), `${f} : joué ou disparu, retirer son exception`);
     assert.ok(raison.trim().length >= 40, `${f} : écrire la raison de l'exception`);
   }
 });
@@ -84,4 +86,12 @@ test('TI-4 la garde attrape un oubli : hors liste, liste jamais lancée, voie do
   });
   const tests = ['a', 'oublie', 'docs', 'jamais', 'commentaire'].map((n) => `tests/${n}.test.js`).concat('tests/e2e/x.spec.js', 'tests/y.spec.js', 'tests/e2e/z.test.js', 'functions/a.test.js');
   assert.deepEqual(orphelins(tests, faux), ['tests/oublie.test.js', 'tests/docs.test.js', 'tests/jamais.test.js', 'tests/commentaire.test.js', 'tests/y.spec.js', 'tests/e2e/z.test.js', 'functions/a.test.js']);
+});
+
+test('TI-5 une série n\'est comptée que si GitHub la lance vraiment', () => {
+  const faux = joues({
+    workflows: ['run: npm run test:a'], lanceur: '', serie: (s) => [`${s}.test.js`],
+    scripts: { 'test:a': 'node lancer-serie.js jouee', 'test:b': 'node lancer-serie.js oubliee' },
+  });
+  assert.deepEqual([...faux.fichiers], ['tests/jouee.test.js']);
 });
