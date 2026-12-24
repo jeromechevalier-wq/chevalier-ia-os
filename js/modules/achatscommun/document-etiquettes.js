@@ -8,7 +8,7 @@
 import { h, icone, remplir, ouvrirMenu, valeurManquante, iconeInfo } from '../../os/ui.js';
 import {
   TEXTES, optionsConnues, etiquettesValides, propositionValide, raisonSansProposition, etatInitial, choisir, etiquetteAValider, validerPossible,
-  debutValidation, validationReussie, validationEchouee, messageErreur, lienSur, ligneProposition, etatNavigation, sensDeTouche, renduVide,
+  debutValidation, validationReussie, validationEchouee, messageErreur, lienSur, ligneProposition, etatNavigation, sensDeTouche, renduVide, champLibreValide, champLibreVisible,
 } from './document-etiquettes-logique.js';
 
 /** La feuille de style du gabarit, ajoutée au premier usage (index.html reste inchangé). */
@@ -33,6 +33,8 @@ const contenu = (v) => (v instanceof Node ? v : (v === null || v === undefined ?
  *  - etiquettes ([{ id, libelle }]) : le menu « Corriger », rien d'écrit en dur ;
  *  - rangement ({ etiquette, texte, lien }) : la pièce est déjà validée ;
  *  - valider(etiquette) : rappel (peut promettre { texte, lien: { libelle, href } }) ; une erreur s'affiche sous les boutons ;
+ *  - champLibre ({ etiquettes: [ids], libelle, precision?, longueurMax?, compteur?(n, max) }) : une phrase facultative au-dessus des boutons, seulement quand l'étiquette à valider est l'une
+ *    de celles-là ; valider(etiquette, saisie) la reçoit alors telle que tapée. Le journal ne la reçoit jamais ;
  *  - navigation ({ position, total, precedent(), suivant() }) : le navigateur « N sur M » ; absent = pas de navigateur ;
  *  - journaliser(evenement) : { type: 'ouverture' | 'choix' | 'validation', etiquette? } ;
  *  - (PR 8 du Courrier) echecRangement ({ texte }) + reessayer() : le tri est écrit mais son rangement a échoué : le texte et « Réessayer » s'affichent sous les boutons ; reessayer() se comporte comme valider() ;
@@ -53,6 +55,8 @@ export function monterDocumentEtiquettes(conteneur, options = {}) {
   let pastille = null;
   let fermerMenu = null;
   let etat = etatInitial(o.rangement, o.messageInitial);
+  const champLibre = champLibreValide(o.champLibre);
+  let saisie = ''; // le cadre est redessiné à chaque choix : la phrase tapée vit ici, pas dans le champ
   let vivant = true;
   let numeroLecture = 0;
   let ouvert = false;
@@ -200,6 +204,7 @@ export function monterDocumentEtiquettes(conteneur, options = {}) {
         raison = h('p', { class: 'de-raison', dataset: { role: 'de-raison' } }, p.raison ?? absente);
       }
     }
+    const champ = champLibreVisible(etat, proposition, champLibre) ? dessinerChampLibre() : null;
     const possible = validerPossible(etat, proposition, { rappel: rappelValider });
     const boutonValider = h('button', {
       type: 'button', class: `bouton bouton-petit ${possible ? 'bouton-principal' : 'bouton-secondaire'}`, disabled: !possible, dataset: { action: 'valider' },
@@ -225,12 +230,29 @@ export function monterDocumentEtiquettes(conteneur, options = {}) {
       o.nomDocument !== undefined && o.nomDocument !== null && o.nomDocument !== '' ? h('div', { class: 'de-nom', dataset: { role: 'de-nom' } }, contenu(o.nomDocument)) : null,
       h('p', { class: 'de-ligne', dataset: { role: 'de-ligne' } }, h('span', { class: 'de-prefixe' }, ligne.prefixe), ' ', valeur),
       raison,
+      champ,
       h('div', { class: 'de-boutons' }, boutonValider, boutonCorriger, bulleBloque),
       echec,
       erreur,
       resultat,
       o.detail !== undefined && o.detail !== null && o.detail !== '' ? h('div', { class: 'de-detail', dataset: { role: 'de-detail' } }, contenu(o.detail)) : null);
     majNavigation();
+  }
+
+  /** La phrase facultative. Taper ne redessine pas le cadre (seul le compteur change) : le curseur ne saute jamais. */
+  function dessinerChampLibre() {
+    const texteCompteur = () => String(champLibre.compteur(saisie.length, champLibre.longueurMax));
+    const compteur = h('span', { class: 'de-champ-libre-compteur', dataset: { role: 'de-champ-libre-compteur' } }, texteCompteur());
+    const zone = h('textarea', {
+      class: 'champ', rows: 2, maxlength: champLibre.longueurMax, disabled: etat.enCours, dataset: { role: 'de-champ-libre-saisie' },
+      oninput: (e) => { saisie = e.target.value; compteur.textContent = texteCompteur(); },
+    });
+    zone.value = saisie;
+    return h('div', { class: 'de-champ-libre', dataset: { role: 'de-champ-libre' } },
+      h('label', { class: 'de-champ-libre-label' },
+        h('span', {}, champLibre.libelle, champLibre.precision ? [' ', h('span', { class: 'de-champ-libre-precision' }, champLibre.precision)] : null),
+        zone),
+      compteur);
   }
 
   function ouvrirCorriger() {
@@ -252,12 +274,14 @@ export function monterDocumentEtiquettes(conteneur, options = {}) {
   async function valider() {
     if (!vivant || !validerPossible(etat, proposition, { rappel: rappelValider })) return;
     const etiquette = etiquetteAValider(etat, proposition);
+    const avecChamp = champLibreVisible(etat, proposition, champLibre);
     etat = debutValidation(etat);
     dessinerCadre();
     journal({ type: 'validation', etiquette });
     try {
-      const r = await o.valider(etiquette);
+      const r = await (avecChamp ? o.valider(etiquette, saisie) : o.valider(etiquette));
       if (!vivant) return;
+      if (avecChamp) saisie = '';
       etat = validationReussie(etat, etiquette, r);
     } catch (e) {
       if (!vivant) return;
