@@ -140,6 +140,7 @@ test('P3.7 le menu déplié par familles (23/12/2026) : 3 familles, 3 entrées s
     { libelle: 'Fournisseurs', chemin: 'achatsfournisseurs/liste', icone: 'building-2', compteur: null },
     { libelle: 'Chantiers', chemin: 'achatschantiers/liste', icone: 'folder-kanban', compteur: null },
     { libelle: 'Tableau de bord des achats', chemin: 'tableauachats/tableau', icone: 'chart-column', compteur: null },
+    { libelle: 'Rapports', chemin: 'tableauachats/rapports', icone: 'columns-3', compteur: null }, // 195
   ]);
   const avecChampEnPlus = b.sections.flat().filter((e) => e.vue).map((e) => e.libelle);
   assert.deepEqual(avecChampEnPlus, ['Factures en cours', 'Factures']);

@@ -166,10 +166,26 @@ const COPIES_ACHATS = [['logique.js', 'achats-logique.js'], ['controles.js', 'ac
   ['contact-lu.js', 'achats-contact-lu.js']];
 for (const [source, copie] of COPIES_ACHATS) {
   const texte = readFileSync(join(dossierAchats, source), 'utf8');
-  if (/^import .*from '(?!\.\/(logique|controles|affectation-mots|agences)\.js'|\.\.\/crm\/recherche-texte\.js'|\.\.\/achatscommun\/pieces-refusees\.js')/m.test(texte)) throw new Error(`js/modules/achatsfactures/${source} : import inattendu (seuls logique.js et controles.js du module sont copiés)`);
-  writeFileSync(join(destination, copie), copieRecherche(texte).replaceAll("from '../achatscommun/pieces-refusees.js'", "from './pieces-refusees.js'").replaceAll("from './logique.js'", "from './achats-logique.js'").replaceAll("from './controles.js'", "from './achats-controles.js'").replaceAll("from './affectation-mots.js'", "from './achats-affectation-mots.js'").replaceAll("from './agences.js'", "from './achats-agences.js'"));
+  if (/^import .*from '(?!\.\/(logique|controles|affectation-mots|agences)\.js'|\.\.\/crm\/recherche-texte\.js'|\.\.\/achatscommun\/(pieces-refusees|categories-achats)\.js')/m.test(texte)) throw new Error(`js/modules/achatsfactures/${source} : import inattendu (seuls logique.js et controles.js du module sont copiés)`);
+  writeFileSync(join(destination, copie), copieRecherche(texte).replaceAll("from '../achatscommun/pieces-refusees.js'", "from './pieces-refusees.js'").replaceAll("from './logique.js'", "from './achats-logique.js'").replaceAll("from './controles.js'", "from './achats-controles.js'").replaceAll("from './affectation-mots.js'", "from './achats-affectation-mots.js'").replaceAll("from './agences.js'", "from './achats-agences.js'").replaceAll("from '../achatscommun/categories-achats.js'", "from './achats-categories.js'"));
 }
 console.log('functions/partage/achats-logique.js, achats-controles.js, achats-decision.js, achats-agences.js, achats-pastilles.js, achats-upload.js, achats-affectation-mots.js, achats-etat-ia.js, achats-historique-facture.js et achats-contact-lu.js mis à jour (copies de js/modules/achatsfactures/, imports réécrits)');
+
+// 195 (24/12/2026) : le rapport des achats par catégorie. L'assistant choisit les mois, additionne et dit les phrases avec EXACTEMENT les fichiers de l'écran (purs), copiés avec leurs imports réécrits.
+// Pas vers la plateforme clients (functions/src/base/ n'y existe pas ; les Achats n'y sont pas).
+const COPIES_RAPPORT = [['achatscommun/categories-achats.js', 'achats-categories.js'], ['achatscommun/base-supabase.js', 'achats-base-supabase.js'], ['achatscommun/noms-courts.js', 'achats-noms-courts.js'],
+  ['achatscommun/csv.js', 'achats-csv.js'], ['achatscommun/formats-prix.js', 'achats-formats-prix.js'], ['tableauachats/une-page-logique.js', 'achats-une-page-logique.js'],
+  ['tableauachats/rapport-mots.js', 'achats-rapport-mots.js'], ['tableauachats/rapport-logique.js', 'achats-rapport-logique.js']];
+const IMPORTS_RAPPORT = { './base-supabase.js': './achats-base-supabase.js', '../achatscommun/noms-courts.js': './achats-noms-courts.js', '../achatscommun/categories-achats.js': './achats-categories.js',
+  '../achatscommun/formats-prix.js': './achats-formats-prix.js', '../achatscommun/csv.js': './achats-csv.js', './une-page-logique.js': './achats-une-page-logique.js', './rapport-mots.js': './achats-rapport-mots.js' };
+for (const [source, copie] of COPIES_RAPPORT) {
+  const texte = readFileSync(join(racine, 'js', 'modules', source), 'utf8').replace(/from '([^']+)'/g, (tout, chemin) => {
+    if (!IMPORTS_RAPPORT[chemin]) throw new Error(`js/modules/${source} : import inattendu (${chemin})`);
+    return `from '${IMPORTS_RAPPORT[chemin]}'`;
+  });
+  writeFileSync(join(destination, copie), texte);
+}
+console.log(`functions/partage/achats-rapport-logique.js et ses dépendances mis à jour (${COPIES_RAPPORT.length} copies, imports réécrits)`);
 
 // MCP1-B (19/12/2026) : l'adresse de l'écran pour l'assistant (`adresse_ecran` de lister_factures_achat) : le MÊME schéma et la MÊME écriture que l'écran (AM3). Deux fichiers, copiés avec leurs imports
 // réécrits (adresse-schema.js : ./logique.js et l'outil commun js/os/etat-adresse.js, qui n'importe rien). Tout autre import est refusé. Pas vers la plateforme clients (functions/src/base/ n'y existe pas).
