@@ -1447,7 +1447,6 @@ test('A75-5.1 ordinateur : la pastille est centrée sur sa ligne (désignation s
 
 test('A75-5.2 deux pastilles sur la même ligne, centres alignés (liste complète et « Rapprochés ») ; téléphone : pas de défilement de côté', async ({ page }, info) => {
   await ouvrirEcran(page, { tables: DONNEES_A75() });
-  await masquerMenu(page);
   const verifier = async (l) => {
     const p1 = await boite(l.locator('.pastille-rapprochement'));
     const p2 = await boite(l.locator('.pastille-suggestions'));
@@ -1458,6 +1457,22 @@ test('A75-5.2 deux pastilles sur la même ligne, centres alignés (liste complè
     }
     expect(await sansDefilementHorizontal(page)).toBe(true);
   };
+  if (!estTelephone(page)) {
+    // Menu affiché (au premier lancement) : dès 1600 px, côte à côte ; à 1440 px, la colonne est plus étroite (tableau entier sans défiler, 24/12/2026) : l'une sous l'autre, alignées à gauche, jamais coupées.
+    await page.setViewportSize({ width: 1600, height: 900 });
+    await verifier(parent(page, 'r1'));
+    await verifier(parent(page, 'r3'));
+    await page.setViewportSize({ width: 1440, height: 900 });
+    for (const id of ['r1', 'r3']) {
+      const l = parent(page, id);
+      const [p1, p2, cellule] = [await boite(l.locator('.pastille-rapprochement')), await boite(l.locator('.pastille-suggestions')), await boite(l.locator('td[data-libelle="Rapprochement"]'))];
+      expect(p2.y).toBeGreaterThanOrEqual(p1.y + p1.height - 1);
+      expect(Math.abs(p2.x - p1.x)).toBeLessThanOrEqual(2);
+      for (const p of [p1, p2]) expect(p.x + p.width).toBeLessThanOrEqual(cellule.x + cellule.width + 1);
+    }
+    expect(await page.locator('table.tableau-liste-unique').first().evaluate((e) => e.parentElement.scrollWidth <= e.parentElement.clientWidth + 1)).toBe(true);
+    await masquerMenu(page);
+  }
   await verifier(parent(page, 'r1'));
   await verifier(parent(page, 'r3'));
   await parent(page, 'r1').scrollIntoViewIfNeeded();

@@ -119,7 +119,7 @@ for (const route of ['tresorerie/prevision', 'tresorerie/tableau']) {
 // ————— A6 la page « Solde à venir » —————
 test('A6 « Solde à venir » : bande du solde en haut, 3 tuiles, alerte et graphique visibles sans défiler à 1280 × 800, « Voir le détail du calcul ▸ » replié', async ({ page }) => {
   await ouvrir(page);
-  await menuElargi(page, false); // la mesure se fait menu masqué, comme avant (il est montré au premier lancement depuis le 23/12/2026)
+  await menuElargi(page, true); // l'état du premier lancement ; la mesure est refaite menu masqué à la fin
   await graphiquePret(page);
   await expect(page$(page).getByRole('heading', { level: 1 })).toHaveText('Solde à venir');
   await expect(page$(page).locator('[data-role="excel"]')).toBeVisible();
@@ -159,6 +159,8 @@ test('A6 « Solde à venir » : bande du solde en haut, 3 tuiles, alerte et grap
   expect(y.voir, 'les pastilles des semaines viennent après « Voir le détail du calcul »').toBeLessThan(y.pastilles);
   expect(y.voir, 'la phrase « Part du solde calculé… » aussi').toBeLessThan(y.phrase);
   await capturer(page, 'A6-solde-a-venir-clair');
+  await menuElargi(page, false);
+  await expect.poll(() => voir.evaluate((e) => e.getBoundingClientRect().bottom), { message: 'menu masqué : « Voir le détail du calcul » visible sans défiler à 800 px de haut' }).toBeLessThanOrEqual(800);
 });
 
 // ————— A7 saisir le solde —————

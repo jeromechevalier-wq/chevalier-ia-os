@@ -95,6 +95,7 @@
 html body .examiner-bloc table.tableau-lignes thead th { padding-block: 4px; font: var(--poids-moyen) var(--fs-micro)/1.3 var(--police-texte); letter-spacing: .12em; text-transform: uppercase; color: var(--texte2); white-space: nowrap; }
 /* Au plus serré, un titre peut passer sur deux lignes : le tableau ne se coupe jamais. */
 html body .examiner-bloc .tableau-tres-serre table.tableau-lignes thead th { white-space: normal; }
+@media (min-width: 768px) and (max-width: 1599px) { html body .coquille[data-menu='elargi'] .examiner-bloc table.tableau-lignes thead th { letter-spacing: .04em; } } /* menu du module affiché (24/12/2026) : la place rendue va à la désignation, son étiquette « Article » la suit */
 html body .examiner-bloc table.tableau-lignes td[data-libelle='Réf.'] { color: var(--texte2); font-size: var(--fs-petit); }
 html body .examiner-bloc table.tableau-lignes td[data-role='prix-catalogue'] { color: var(--texte2); }
 html body .examiner-bloc table.tableau-lignes td.montant[data-libelle='Total HT'] { color: var(--texte); font-weight: var(--poids-moyen); }
@@ -385,6 +386,14 @@ button.etape-rond { cursor: pointer; }
 .tableau.tableau-etoiles .etape-col-qte { width: 64px; }
 /* Une étoile par case : la place du bouton « … » est gardée sur chaque rangée, toutes les étoiles sont l'une sous l'autre. */
 .tableau.tableau-etoiles .etape-ou-facture, .tableau.tableau-etoiles .etape-ligne-case .etape-ou .etape-ou-ligne { margin-inline-start: 0; padding-inline-end: calc(66px + var(--esp-2)); }
+/* Menu du module affiché (24/12/2026), fenêtre de moins de 1400 px : la fiche est plus étroite de 82 px ; la case du chantier reprend cette place au bouton « … » et aux colonnes de nombres. */
+@media (min-width: 768px) and (max-width: 1399px) {
+  .coquille[data-menu='elargi'] .tableau.tableau-etoiles .etape-col-ou { width: 57%; }
+  .coquille[data-menu='elargi'] .tableau.tableau-etoiles .etape-col-qte { width: 56px; }
+  .coquille[data-menu='elargi'] .tableau.tableau-etoiles .etape-col-total { width: 88px; }
+  .coquille[data-menu='elargi'] .tableau.tableau-etoiles .etape-detail { width: 52px; }
+  .coquille[data-menu='elargi'] .tableau.tableau-etoiles .etape-ou-facture, .coquille[data-menu='elargi'] .tableau.tableau-etoiles .etape-ligne-case .etape-ou .etape-ou-ligne { padding-inline-end: calc(52px + var(--esp-2)); }
+}
 .tableau-etape .etape-aide, .tableau-etape .etape-proposition { overflow-wrap: anywhere; }
 /* AF3b, relecture : le menu d'une case déborde du tableau (comme la liste « Famille » des devis) ; titres de colonnes comme le dessin ; le « – ⓘ » à côté du rond. */
 .zone-tableau:has(.etape-menu) { overflow: visible; }

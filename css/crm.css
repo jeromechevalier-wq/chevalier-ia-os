@@ -417,6 +417,13 @@ th[aria-sort='ascending'] .tri, th[aria-sort='descending'] .tri { color: var(--t
 .ligne-date .selecteur-date, .ligne-date .dates-rapides { display: contents; }
 .ligne-date .champ[type="date"] { flex: 0 0 auto; width: 170px; }
 .ligne-date .champ-court { flex: 0 0 auto; }
+/* Menu du module affiché (24/12/2026) : la colonne est plus étroite de 82 px ; les six repères de date tiennent encore sur une ligne à 1440 px. */
+@media (min-width: 768px) {
+  .coquille[data-menu='elargi'] .ligne-date .bouton-petit { padding-inline: var(--esp-2); }
+  .coquille[data-menu='elargi'] .ligne-date .champ { padding-inline: var(--esp-3); }
+  .coquille[data-menu='elargi'] .ligne-date .champ[type="date"] { width: 132px; }
+  .coquille[data-menu='elargi'] .ligne-date .champ-court { width: 104px; }
+}
 .sous-titre { font-size: var(--fs-texte); font-family: var(--police-texte); font-weight: var(--poids-moyen); letter-spacing: .06em; text-transform: uppercase; color: var(--texte2); margin-bottom: var(--esp-3); }
 .historique { display: flex; flex-direction: column; }
 .fil { list-style: none; margin: var(--esp-5) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--esp-4); }
@@ -549,6 +556,10 @@ th[aria-sort='ascending'] .tri, th[aria-sort='descending'] .tri { color: var(--t
 /* Explication d'une étape ou d'une phase : une ligne qui grandit, la case « Proposer une action » sur la même rangée (elle passe dessous quand la place manque) */
 .ligne-explication { gap: var(--esp-2) var(--esp-5); }
 .ligne-explication > textarea.champ { flex: 1 1 280px; width: auto; min-width: 0; }
+@media (min-width: 768px) { /* menu du module affiché (24/12/2026) : l'explication vide reste sur UNE ligne à côté de la case, à 1280 px */
+  .coquille[data-menu='elargi'] .ligne-explication { column-gap: var(--esp-3); font-size: var(--fs-menu); }
+  .coquille[data-menu='elargi'] .ligne-explication > textarea.champ { flex-basis: 260px; padding-inline: var(--esp-3); font-size: var(--fs-menu); }
+}
 .action-suggeree { padding-left: var(--esp-1); }
 .option-ligne { display: flex; flex-direction: column; gap: 2px; padding: var(--esp-3) 0; border-bottom: 1px solid var(--bordure); }
 .option-ligne:last-child { border-bottom: 0; }

@@ -200,6 +200,9 @@ test('B5 la bulle ⓘ de la dernière ligne et de la dernière colonne est enti�
 for (const [route, nom, largeur, titre] of [['tresorerie/societes', 'societes', 1280, 'Sociétés'], ['tresorerie/repetitions', 'repetitions', 1280, 'Dépenses qui reviennent']]) {
   test(`B6 ${titre} : le cadre défile, titres et colonne des sociétés figés`, async ({ page }) => {
     await ouvrir(page, { route, largeur });
+    // La mesure dépend de la largeur de la page : l'état du menu est dit (affiché, comme au premier lancement), et la page est en place à côté de lui.
+    await expect(page.locator('.coquille')).toHaveAttribute('data-menu', 'elargi');
+    await expect.poll(() => page.evaluate(() => Math.abs(document.querySelector('.zone').getBoundingClientRect().left - document.querySelector('.menu').getBoundingClientRect().right))).toBeLessThan(1);
     if (nom === 'repetitions') await page.locator('[data-role="filtres-etat"] [data-etat="toutes"]').first().click();
     await expect(page.locator('table.feuille-excel tbody tr')).toHaveCount(45);
     const avant = await releve(page);
@@ -218,12 +221,20 @@ for (const [route, nom, largeur, titre] of [['tresorerie/societes', 'societes', 
 
 test('B8 fenêtre étroite : la PAGE n\'a pas de barre de défilement horizontale (c\'est le cadre qui défile)', async ({ page }) => {
   await ouvrir(page, { largeur: LARGEUR_ETROITE });
-  await masquerMenu(page);
   await montrerDecembre(page);
-  expect((await releve(page)).defileEnTravers).toBe(true);
-  expect(await pasDeDefilementDePage(page)).toBe(true);
-  await defiler(page, { gauche: 'max' });
-  expect(await page.evaluate(() => window.scrollX)).toBe(0);
+  const verifier = async (etat) => {
+    await defiler(page, { gauche: 0 });
+    expect((await releve(page)).defileEnTravers, etat).toBe(true);
+    expect(await pasDeDefilementDePage(page), etat).toBe(true);
+    await defiler(page, { gauche: 'max' });
+    expect(await page.evaluate(() => window.scrollX), etat).toBe(0);
+  };
+  await verifier('menu affiché, 900 px');
+  await page.setViewportSize({ width: 800, height: 800 });   // plus étroit encore : la légende des couleurs passe à la ligne au lieu de pousser la page
+  await verifier('menu affiché, 800 px');
+  await page.setViewportSize({ width: LARGEUR_ETROITE, height: 800 });
+  await masquerMenu(page);
+  await verifier('menu masqué, 900 px');
 });
 
 test('B9 cas vide : un filtre qui vide la liste garde les titres, le texte vide du module, et rien à faire défiler', async ({ page }) => {

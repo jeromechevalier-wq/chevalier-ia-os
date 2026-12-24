@@ -2,7 +2,7 @@
 // ordinateur seulement, une capture par test dans captures/achatsfactures-etat-adresse/ (non commitées). Faux réseau : _faux-reseau-factures-onglets.js (la liste livrée = la page à vues).
 // Fournisseurs et factures inventés (tests/_donnees-achatsfactures.js). Aucune capture claire / sombre : l'écran ne change pas de couleur.
 import { fileURLToPath } from 'node:url';
-import { test, expect, connecter, ecrireDocument, cocherFiltre, masquerMenu } from './outils.js';
+import { test, expect, connecter, ecrireDocument, cocherFiltre } from './outils.js';
 import { FICHE, poserFauxReseau } from './_faux-reseau-factures-onglets.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/achatsfactures-etat-adresse/', import.meta.url));
@@ -262,13 +262,14 @@ test('22. demande venue d’une fiche chantier (Q6) : adresse nue = la demande s
 
 test('23. recherche : « q » s’écrit après la dernière frappe, à la sortie du champ et à Entrée ; un clic sur une facture juste après la frappe garde le q et s’ouvre dans le BON onglet ; un clic sur un onglet juste après la frappe n’est pas perdu', async ({ page }) => {
   await ouvrir(page);
-  await masquerMenu(page); // menu masqué, comme avant (il est montré au premier lancement depuis le 23/12/2026)
   await champ(page).pressSequentially('poi', { delay: 60 });
   expect(await hash(page)).toBe('#/achatsfactures/liste'); // pas encore : 0,4 s après la dernière frappe
   await expect.poll(() => hash(page)).toBe('#/achatsfactures/liste?tri=date&sens=desc&q=poi');
   await champ(page).fill('point q');
-  await page.locator('h1').first().click(); // sortie du champ
+  await page.locator('h1').first().click(); // sortie du champ (le titre ouvre le menu des vues)
   await expect.poll(() => hash(page), { timeout: 300 }).toContain('q=point+q');
+  await page.keyboard.press('Escape'); // le menu des vues se referme : menu du module affiché, il est au-dessus de la case « Date » cliquée plus bas
+  await expect(page.locator('#menu-vues')).toHaveCount(0);
   await champ(page).fill('point');
   await champ(page).press('Enter'); // Entrée : écriture immédiate
   expect(await hash(page)).toBe('#/achatsfactures/liste?tri=date&sens=desc&q=point');

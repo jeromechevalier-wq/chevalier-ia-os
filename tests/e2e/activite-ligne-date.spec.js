@@ -4,7 +4,6 @@ import { test, expect, attendreCalme, connecter, creerAffaire, masquerMenu } fro
 test('L1 le formulaire est replié au départ et se déplie au clic ; Demain, +3 jours, +1 semaine, +2 semaines, la date et l\'heure sont sur la même ligne du compositeur d\'activité', async ({ page }, info) => {
   await creerAffaire('a1', { titre: 'Audit des Lilas' });
   await connecter(page);
-  await masquerMenu(page);
   await page.evaluate(() => { location.hash = '#/crm/affaires/a1'; });
   await attendreCalme(page);
   const ligne = page.locator('.compositeur-corps:visible .ligne-date');
@@ -14,10 +13,15 @@ test('L1 le formulaire est replié au départ et se déplie au clic ; Demain, +3
   await page.getByLabel('Titre de l’activité').click();
   await expect(ligne).toBeVisible();
   await expect(ligne.locator('[data-date-rapide]')).toHaveCount(4);
-  const tops = await ligne.evaluate((el) => [...el.querySelectorAll('[data-date-rapide], input[type="date"], input[type="time"]')].map((e) => Math.round(e.getBoundingClientRect().top + e.getBoundingClientRect().height / 2)));
-  expect(tops).toHaveLength(6);
-  if (info.project.name === 'ordinateur') expect(Math.max(...tops) - Math.min(...tops)).toBeLessThan(6);
+  const surUneLigne = async (etat) => {
+    const tops = await ligne.evaluate((el) => [...el.querySelectorAll('[data-date-rapide], input[type="date"], input[type="time"]')].map((e) => Math.round(e.getBoundingClientRect().top + e.getBoundingClientRect().height / 2)));
+    expect(tops, etat).toHaveLength(6);
+    if (info.project.name === 'ordinateur') expect(Math.max(...tops) - Math.min(...tops), etat).toBeLessThan(6);
+  };
+  await surUneLigne('menu affiché (au premier lancement)');
   await page.screenshot({ path: `test-results/activite-ligne-date-${info.project.name}.png`, fullPage: true });
+  await masquerMenu(page);
+  await surUneLigne('menu masqué');
 });
 
 test('L2 le formulaire se replie après l\'enregistrement ; Échap le replie quand le titre est vide', async ({ page }) => {

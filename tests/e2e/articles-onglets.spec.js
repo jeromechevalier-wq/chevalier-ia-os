@@ -508,8 +508,7 @@ test('N33 fiche de l’article : les Repères et le tableau de comparaison disen
 
 test('9 (A13) après défilement, liste des articles et fiche de l’article interne : la première ligne reste entièrement visible sous les onglets collés', async ({ page }) => {
   await demarrer(page);
-  await masquerMenu(page); // menu masqué, comme avant (il est montré au premier lancement depuis le 23/12/2026)
-  await page.setViewportSize({ width: 1280, height: 360 });
+  await page.setViewportSize({ width: 1400, height: 360 }); // menu affiché (au premier lancement) : le tableau tient en largeur dès 1400 px
   await ouvrirFiche(page);
   await premiereLigneSousLesOnglets(page, page.locator(`${FICHE_AR} [data-role="tableau-comparaison"]`), 'fiche article interne');
   await capture(page, 'A13-9-fiche-article', { clip: { x: 0, y: 0, width: 900, height: 700 } });
@@ -517,4 +516,9 @@ test('9 (A13) après défilement, liste des articles et fiche de l’article int
   await attendreListe(page);
   await premiereLigneSousLesOnglets(page, page.locator('table.tableau-liste-unique:visible').first(), 'liste des articles, onglet ouvert');
   await capture(page, 'A13-9-liste-articles', { clip: { x: 0, y: 0, width: 900, height: 700 } });
+  await masquerMenu(page);
+  await page.setViewportSize({ width: 1280, height: 360 });
+  await premiereLigneSousLesOnglets(page, page.locator('table.tableau-liste-unique:visible').first(), 'liste des articles, menu masqué');
+  await ouvrirFiche(page);
+  await premiereLigneSousLesOnglets(page, page.locator(`${FICHE_AR} [data-role="tableau-comparaison"]`), 'fiche article interne, menu masqué');
 });

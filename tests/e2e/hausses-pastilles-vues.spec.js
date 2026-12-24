@@ -3,7 +3,7 @@
 // 3 la phrase dit la vue ; 4 les pastilles tiennent sur UNE ligne, le trop-plein va dans « Plus de filtres ▾ » (liste à cocher) ; 5 donnée manquante : « – ⓘ » avec sa bulle ; 6 une vue enregistrée avec l'ancienne
 // pastille « En discussion » s'ouvre sur la vue. Un test par point (le nom commence par le numéro), UNE capture par point dans captures/hausses-pastilles-vues/. Ordinateur seulement. Données inventées.
 import { fileURLToPath } from 'node:url';
-import { test, expect, connecter, jour, masquerMenu } from './outils.js';
+import { test, expect, connecter, jour } from './outils.js';
 import { poserBase, articlesEnPlus } from './_faux-reseau-hausses-vues.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/hausses-pastilles-vues/', import.meta.url));
@@ -107,7 +107,6 @@ test('3 la phrase dit la vue, sans « dont N en hausse » : « N articles fourni
 
 test('4 les pastilles tiennent sur UNE ligne : à large, tout est visible ; à étroit, les pastilles d’état passent dans « Plus de filtres ▾ » (cases à cocher, compteur) et « Hausses seulement » reste visible', async ({ page }) => {
   await ouvrir(page, { largeur: 1440 });
-  await masquerMenu(page);
   await expect(plus(page)).toBeHidden();
   const noms = await pastilles(page).locator('button.filtre-rapide:visible').evaluateAll((els) => els.map((e) => e.textContent.replace(/\s+/g, ' ').trim()));
   expect(noms.join(' | ')).toMatch(/À rapprocher.*Suggestions IA à valider.*Rapprochés.*Hausses seulement/);

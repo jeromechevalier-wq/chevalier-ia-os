@@ -4,7 +4,7 @@
 // aux dessins 4 (les deux cases) et 7 (le compte semaine par semaine). Ordinateur seulement. Aucun réseau réel : la porte est un faux réseau (tests/e2e/_tresorerie-faux.js) dont la réponse de la
 // prévision est fabriquée par le VRAI code du serveur à partir de lignes brutes inventées. Captures dans tests/e2e/captures/tresorerie-prevision/ (jamais commitées). « Aujourd'hui » = 15/12/2026.
 import { fileURLToPath } from 'node:url';
-import { test, expect, connecter, JEROME, PROJET, FIRESTORE, ECRAN_PARCOURS, masquerMenu } from './outils.js';
+import { test, expect, connecter, JEROME, PROJET, FIRESTORE, ECRAN_PARCOURS } from './outils.js';
 import { semerFicheEmulateur } from '../_fiche-emulateur.js';
 import { poserFauxTresorerie, ligne, LIGNES, previsionDe, AUJOURDHUI } from './_tresorerie-faux.js';
 
@@ -296,7 +296,6 @@ test('T-PR6.11 le graphique du dessin 7 en barres « plus bas / plus haut » : u
 
 test('T-PR6.11 une barre verte au-dessus de la ligne, rouge en dessous : les couleurs du thème sont celles du dessin (vert ça passe, rouge il manquera)', async ({ page }) => {
   await ouvrir(page);
-  await masquerMenu(page); // pixels sondés à la largeur de page d'avant (menu montré au premier lancement depuis le 23/12/2026) : plus étroite, l'étiquette rouge « plus bas … » passe sous la quatrième barre
   await graphiquePret(page);
   const sondes = await zone(page).locator('[data-role="graphique"]').evaluate(async (racine) => {
     const canvas = racine.querySelector('canvas');
@@ -307,11 +306,13 @@ test('T-PR6.11 une barre verte au-dessus de la ligne, rouge en dessous : les cou
     const lire = (x, y) => [...c.getImageData(Math.round(x * rapport), Math.round(y * rapport), 1, 1).data.slice(0, 3)];
     const colonne = (i) => 84 + (i + 0.5) * ((boite.width - 108) / 14);   // la grille du graphique : 84 px à gauche (montants), 24 à droite, 14 semaines
     const parmi = (i) => { const vus = new Set(); for (let y = 30; y < boite.height - 36; y += 1) vus.add(lire(colonne(i), y).join(',')); return [...vus]; };
+    // Le rouge d'une BARRE est une surface : à la même hauteur, 5 points sur 12 px. L'étiquette « plus bas … (le 22/12) », du même rouge, passe sous la 4e barre quand le menu est affiché : ses traits de lettres ne comptent pas.
+    const enSurface = (i, rvb) => { for (let y = 30; y < boite.height - 36; y += 1) if ([-6, -3, 0, 3, 6].every((dx) => lire(colonne(i) + dx, y).join(',') === rvb)) return true; return false; };
     const css = (nom) => { const e = document.createElement('i'); e.style.color = s.getPropertyValue(nom); document.body.append(e); const rvb = getComputedStyle(e).color.match(/\d+/g).slice(0, 3).join(','); e.remove(); return rvb; };
-    return { ok: css('--succes'), retard: css('--retard'), colonnes: [0, 1, 2, 3, 4].map(parmi) };
+    return { ok: css('--succes'), colonnes: [0, 1, 2, 3, 4].map(parmi), rouges: [0, 1, 2, 3, 4].map((i) => enSurface(i, css('--retard'))) };
   });
   const aVert = (i) => sondes.colonnes[i].includes(sondes.ok);
-  const aRouge = (i) => sondes.colonnes[i].includes(sondes.retard);
+  const aRouge = (i) => sondes.rouges[i];
   expect([0, 3, 4].map(aVert)).toEqual([true, true, true]);
   expect([0, 3, 4].map(aRouge)).toEqual([false, false, false]);
   expect(aRouge(1), 'la semaine du 21/12 descend sous zéro : sa partie sous la ligne est rouge').toBe(true);

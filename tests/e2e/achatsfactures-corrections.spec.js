@@ -1034,7 +1034,6 @@ test('LF-2 les cases de prix de ce tableau n’écrivent plus « / unité » : �
 
 test('LF-3 une désignation longue n’est jamais coupée (pas de « … », 3 lignes s’il le faut) ; l’étiquette « Article » la suit juste après le texte, sur sa dernière ligne', async ({ page }) => {
   await ouvrirLf(page);
-  await masquerMenu(page);
   const texte = rang(page, 1).locator('[data-role="designation"]');
   await expect(texte).toContainText(DESIGNATION_LONGUE);
   const mesure = await texte.evaluate((e) => {
@@ -1050,9 +1049,12 @@ test('LF-3 une désignation longue n’est jamais coupée (pas de « … », 3 l
   expect(mesure.lignes).toBeGreaterThanOrEqual(3); // à cette largeur, la désignation de test tient sur 3 lignes : rien n'est caché
   expect(mesure.apresTexte).toBe(true);
   // Désignation courte : l'étiquette suit aussi le texte, sur la même ligne.
-  const courte = await rang(page, 2).locator('[data-role="designation"]').evaluate((t) => { const p = t.querySelector('.etiquette-article').getBoundingClientRect(); const r = document.createRange(); r.selectNodeContents(t.firstChild); const x = r.getBoundingClientRect(); return p.left >= x.right - 1 && Math.abs(p.top - x.top) < x.height; });
-  expect(courte).toBe(true);
+  const suitSurLaLigne = (n) => rang(page, n).locator('[data-role="designation"]').evaluate((t) => { const p = t.querySelector('.etiquette-article').getBoundingClientRect(); const r = document.createRange(); r.selectNodeContents(t.firstChild); const x = r.getBoundingClientRect(); return p.left >= x.right - 1 && Math.abs(p.top - x.top) < x.height; });
+  expect(await suitSurLaLigne(3), 'menu affiché (au premier lancement)').toBe(true);
   await capturerLfd(page, 'LF3-designation-longue', bloc(page, 'lignes'));
+  // Menu masqué, la colonne est plus large : la désignation de la ligne 2 tient sur une ligne avec son étiquette.
+  await masquerMenu(page);
+  await expect.poll(() => suitSurLaLigne(2)).toBe(true);
 });
 
 test('LF-4 texte du tableau à 13 px, 4 px en haut et en bas des cases ; le mode serré ne descend pas sous 12 px', async ({ page }) => {
