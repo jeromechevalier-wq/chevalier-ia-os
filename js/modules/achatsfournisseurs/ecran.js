@@ -250,7 +250,7 @@ function criteresDepart(etat) {
  * Monte l'écran dans `conteneur`. Renvoie la fonction d'arrêt (la réponse tardive d'un écran quitté est ignorée).
  * `lire`, `lireCouts` (le coût des hausses de tous les fournisseurs, lireCoutsFournisseurs), `depenses` (promesse des factures acceptées pour le total dépensé, ou null), `verifier`, `fiche` (promesse des données de la fiche, A53) se remplacent dans les tests.
  */
-export function rendreEcran(conteneur, { lire = lireFournisseurs, gestesCreation = gestesFournisseur, verifier = verifierAcces, lireCouts = lireCoutsFournisseurs, negociationsLues = lireNegociationsFournisseurs, negociation = null, depenses = lireFacturesDepense, poidsADecider = lirePoidsADecider, detailsKanban = lireDetailsKanban, lireDetail = lireDetailNegociations, fiche = donneesFiche, ficheInitiale = null, aller: allerInjecte = null, poste = null, lireLesAvoirs = lireAvoirsListe, lireLesAnnuels = lireAnnuelsListe, memoire = memoireFournisseurs, etatAdresse = null, etatDansAdresse = false } = {}) {
+export function rendreEcran(conteneur, { lire = lireFournisseurs, gestesCreation = gestesFournisseur, verifier = verifierAcces, lireCouts = lireCoutsFournisseurs, negociationsLues = lireNegociationsFournisseurs, negociation = null, depenses = lireFacturesDepense, poidsADecider = lirePoidsADecider, detailsKanban = lireDetailsKanban, lireDetail = lireDetailNegociations, fiche = donneesFiche, ficheInitiale = null, ongletInitial = null, aller: allerInjecte = null, poste = null, lireLesAvoirs = lireAvoirsListe, lireLesAnnuels = lireAnnuelsListe, memoire = memoireFournisseurs, etatAdresse = null, etatDansAdresse = false } = {}) {
   // PERF1 · P1 : le dernier état lu de la liste (mémoire du module), montré tout de suite au retour dans l'onglet ; la liste est relue en arrière-plan.
   const cleMemoire = () => cleInstantane(clientBase(), 'fournisseurs-liste');
   const instantane = memoire?.retrouver(cleMemoire()) ?? null;
@@ -1049,6 +1049,7 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestesCreation
    * la fiche, inchangé, avec ses gestes. Il se lit une fois par fournisseur ouvert et se redessine sur place ; un geste relit la liste en silence.
    */
   let cadreNegociations = null; // { id, cadre }
+  let ongletVoulu = ongletInitial; // N2 : l'onglet de l'adresse (`liste/negociations/<id>/<onglet>`), null : celui par défaut
   const libererNegociations = () => { cadreNegociations?.cadre?.liberer(); cadreNegociations = null; };
   function pageNegociations(fo) {
     const id = String(fo.id);
@@ -1056,7 +1057,7 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestesCreation
       libererNegociations();
       const d = donneesDeLaFiche;
       cadreNegociations = { id, cadre: typeof d?.lireNegociation === 'function'
-        ? creerCadreNegociation({ fournisseurId: id, lire: d.lireNegociation, gestes: d.gestesNegociation ?? null, nomFournisseur: fo.nom ?? '', vivant: () => vivant, surGeste: () => { void charger(true); } }) : null };
+        ? creerCadreNegociation({ fournisseurId: id, lire: d.lireNegociation, gestes: d.gestesNegociation ?? null, nomFournisseur: fo.nom ?? '', onglet: ongletVoulu, vivant: () => vivant, surGeste: () => { void charger(true); } }) : null };
     }
     const versFiche = poste?.ouvrirOnglet && ongletsPossibles() ? posteDeFournisseur(id, fo.nom).adresse : `${ROUTE_LISTE}/${encodeURIComponent(id)}`;
     return [h('header', { class: 'ff-tete', dataset: { role: 'negociations-fournisseur-tete' } },
@@ -1096,8 +1097,10 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestesCreation
   }
 
   /** A67 : l'écran suit l'adresse. `id` null : la liste (la fiche se referme, filtres et recherche gardés) ; sinon la fiche de ce fournisseur. */
-  function montrerFiche(id) {
+  function montrerFiche(id, onglet = null) {
     ficheVoulue = id == null || id === '' ? null : String(id);
+    ongletVoulu = onglet;
+    if (ficheVoulue !== null && cadreNegociations?.id === ficheVoulue) cadreNegociations.cadre?.montrerOnglet(onglet);
     if (ficheVoulue === null) { if (ficheCle !== null) fermerFiche(); return; }
     if (ficheCle === ficheVoulue) return;
     void ouvrirFiche(ficheVoulue);

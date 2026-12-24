@@ -1,5 +1,6 @@
 // Module Achats « Fournisseurs » : règles pures (aucun réseau, aucun écran). UNE ligne par fournisseur. 12/12/2026 : l'IBAN n'est plus qu'une INFORMATION lue sur les factures
 // (plus d'état, de vérification, de saisie ni d'IBAN « faux » : les virements ne se font pas avec notre outil) ; la seule alerte IBAN est celle d'une facture (achatsfactures/controles.js).
+import { ongletValide } from '../achatscommun/negociation-onglets.js';
 import { pastilleMesFavoris } from '../achatscommun/favoris.js';
 import { correspondSaisie, exact } from '../crm/recherche-texte.js';
 import { STATUTS_FOURNISSEUR, STATUTS_EN_COURS, STATUTS_VUE_NEGOCIATIONS, LIBELLES_STATUT, articlesAuxStatuts } from '../achatscommun/statuts-fournisseurs.js';
@@ -299,13 +300,14 @@ export const lignesStatuts = (ligne) => STATUTS_FOURNISSEUR.map((s) => {
 
 /** L'entrée de menu « Négociations » : la MÊME liste, avec le filtre « Négociations en cours » (l'adresse décide du filtre). */
 export const ROUTE_NEGOCIATIONS = 'achatsfournisseurs/liste/negociations';
-/** Les segments d'une adresse du module (après `achatsfournisseurs`) : { valide, negociation, fiche }. `negociations` n'est JAMAIS pris pour un identifiant de fournisseur (un identifiant est un UUID). */
+/** Les segments d'une adresse du module (après `achatsfournisseurs`) : { valide, negociation, fiche, onglet }. `liste/negociations/<id>/<onglet>` : l'onglet de l'écran Négociations d'un fournisseur (N2 ; un onglet inconnu : null, l'onglet par défaut). `negociations` n'est JAMAIS pris pour un identifiant de fournisseur (un identifiant est un UUID). */
 export function lireAdresseFournisseurs(segs) {
   const s = Array.isArray(segs) ? segs : [];
   const negociation = s[1] === 'negociations';
   const rang = negociation ? 2 : 1;
   const fiche = s[rang] ? String(s[rang]) : null;
-  return { valide: s[0] === 'liste' && s.length <= rang + 1, negociation, fiche };
+  const onglet = negociation && fiche ? ongletValide(s[rang + 1]) : null;
+  return { valide: s[0] === 'liste' && s.length <= rang + (negociation && fiche ? 2 : 1), negociation, fiche, onglet };
 }
 
 // ------------------------------------------------------------------ tri
