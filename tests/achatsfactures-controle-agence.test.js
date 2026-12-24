@@ -149,7 +149,7 @@ describe('B1a : l’agence du fournisseur est obligatoire', () => {
     assert.equal(controleAgence(saine({ statut: 'refusee', etablissement_id: 'Agence 1' }), AGENCES), null);
   });
   test('AG-8 serveur : même point que l’écran, version 11 ; agences illisibles en calcul strict = arrêt, rien rangé', async () => {
-    assert.equal(VERSION_REGLE, 13); // 7 : AG1a, un SIRET lu à la clé fausse ne bloque plus le choix de l'agence ; 8 : points acquittés ; 9 : DBL1, rejetée jamais comparée ; 10 : AG-C, aucune agence proposée si le dépôt lu est dans une autre ville ; 11 : hors du total HT, titre « pas une facture » ; 12 : mots des totaux et des lignes
+    assert.equal(VERSION_REGLE, 14); // 14 : saisie sans PDF ; 7 : AG1a, un SIRET lu à la clé fausse ne bloque plus le choix de l'agence ; 8 : points acquittés ; 9 : DBL1, rejetée jamais comparée ; 10 : AG-C, aucune agence proposée si le dépôt lu est dans une autre ville ; 11 : hors du total HT, titre « pas une facture » ; 12 : mots des totaux et des lignes
     const client = (panne) => ({ appeler: async () => [], lire: async (table) => {
       if (table === panne) throw Object.assign(new Error('panne'), { code: 'panne' });
       return { lignes: { factures: [saine()], etablissements_fournisseur: AGENCES.map(({ fournisseur, ...a }) => a), fournisseurs: [FICHE_A], lignes_facture: [{ facture_id: 'f1', position: 1 }] }[table] ?? [], tronque: false, message: '' };
