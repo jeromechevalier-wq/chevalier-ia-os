@@ -121,7 +121,10 @@ describe('T-PR4.2 droits : la voie, la personne et la base, AVANT toute écritur
     });
     test(`T-PR4.2 ${action} : n8n, l'assistant, un robot et la routine sont refusés (voie)`, async () => {
       const p = service({ tresorerie: [ADRESSE, 'n8n', 'robot'] });
+      // M1 (24/12/2026) : les voies `assistant_claude` et `assistant_chatgpt` lisent désormais (essais M1.x, mcp-tresorerie-lecture.test.js) ; tout le reste leur reste refusé.
+      const lue = ['tresorerie_lire_prevision', 'tresorerie_lire_societes', 'tresorerie_lire_repetitions'].includes(action);
       for (const voie of ['n8n', 'assistant', 'assistant_claude', 'assistant_chatgpt', 'robot_courrier', 'robot_lecture', 'courrier_auto', 'routine', 'robot_copie']) {
+        if (lue && voie.startsWith('assistant_')) continue;
         await assert.rejects(p.s.executer({ voie, email: ADRESSE }, { action, ...demande }), refuse(403, 'voie_refusee'));
       }
       assert.equal(p.lectures(), 0);

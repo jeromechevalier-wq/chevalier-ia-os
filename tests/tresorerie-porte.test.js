@@ -101,7 +101,8 @@ describe('T-PR3.15 droits (avant la base)', () => {
     for (const email of ['', undefined, 'sans-arobase']) await assert.rejects(p.s.executer(NAV(email), DEMANDE), refuse(403, 'tresorerie_droit_refuse'));
     assert.equal(p.base.ouvertures(), 0);
   });
-  for (const voie of ['n8n', 'assistant', 'assistant_claude', 'assistant_chatgpt', 'robot_courrier', 'robot_lecture', 'courrier_auto', 'routine', 'robot_copie']) {
+  // M1 (24/12/2026) : les voies `assistant_claude` et `assistant_chatgpt` lisent désormais (essais M1.x, mcp-tresorerie-lecture.test.js) ; tout le reste leur reste refusé.
+  for (const voie of ['n8n', 'assistant', 'robot_courrier', 'robot_lecture', 'courrier_auto', 'routine', 'robot_copie']) {
     test(`T-PR3.15 droits : la voie « ${voie} » est refusée sans lire la configuration ni ouvrir la base`, async () => {
       const p = service({ tresorerie: [ADRESSE, 'n8n', 'robot'] });
       await assert.rejects(p.s.executer({ voie, email: ADRESSE }, DEMANDE), refuse(403, 'voie_refusee'));
@@ -464,7 +465,7 @@ describe('B vues de la barre : la porte', () => {
       assert.equal(p.lectures(), 0);
       assert.equal(p.base.ouvertures(), 0);
     });
-    for (const voie of ['n8n', 'assistant', 'assistant_claude', 'assistant_chatgpt']) {
+    for (const voie of ['n8n', 'assistant']) {
       test(`B13 droits : vue « ${vue} » : la voie « ${voie} » est refusée (403 voie_refusee) sans lire la configuration ni ouvrir la base`, async () => {
         const p = service({ tresorerie: [ADRESSE, 'n8n', 'robot'] });
         await assert.rejects(p.s.executer({ voie, email: ADRESSE }, { ...DEMANDE, vue }), refuse(403, 'voie_refusee'));
