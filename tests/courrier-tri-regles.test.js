@@ -15,7 +15,7 @@ import { creerServiceCourrierActions, ACTIONS_COURRIER, VOIES_COURRIER, traduire
 import { creerServiceCourrier, SQL_REGLES_ACTIVES, SQL_ETIQUETTES } from '../functions/src/base/courrier-base.js';
 import { cleVerrouRegles } from '../functions/src/base/courrier-regles.js';
 import {
-  MESSAGES_COURRIER, formeComparee, objetCompare, texteDeRegle, choisirProposition, justesse, bilanRegle, TEXTE_MIN, TEXTE_MAX,
+  MESSAGES_COURRIER, motifDeTri, formeComparee, objetCompare, texteDeRegle, choisirProposition, justesse, bilanRegle, TEXTE_MIN, TEXTE_MAX,
 } from '../functions/src/base/courrier-regles.js';
 import { creerAssistantCourrier, entreBalises, pieceRendue, regleRendue, AVERTISSEMENT_EMAIL, CORPS_MAX } from '../functions/src/base/assistant-courrier.js';
 import { OUTILS_COURRIER } from '../functions/src/mcp/outils/courrier.js';
@@ -617,5 +617,113 @@ describe('Courrier PR 3 : relecture Fable (points 2, 3, 7, 9)', () => {
     }
     await s.ajouter('Reference FA', 'facture');
     assert.equal(s.base.etatDe('espace-a').regles.length, 1);
+  });
+});
+
+describe('Courrier : le motif du « Sans suite » (188)', () => {
+  const PHRASE = 'Ce n’est pas une facture : c’est un relevé de compte.';
+  const ecran = { voie: 'navigateur', email: 'lea@exemple.test' };
+  const demande = (piece_id, etiquette, motif, tri_vu) => ({ action: 'courrier_trier', piece_id, etiquette, ...(motif === undefined ? {} : { motif }), ...(tri_vu ? { tri_vu } : {}) });
+  const ajouts = (base) => base.requetes.filter((q) => q.sql.startsWith('insert into public.courrier_tris'));
+
+  test('M.2 « Sans suite » avec une phrase : gardée avec le tri et rendue ; une correction est un tri de plus, l\'ancien garde sa phrase ; le journal ne la reçoit jamais', async () => {
+    const base = fausseBase(); const s = monterService({ base });
+    const { pieces: [p] } = base.poser('espace-a');
+    const r = await s.service.executer(ecran, demande(p, 'sans_suite', `  ${PHRASE} `));
+    assert.deepEqual(r, { ok: true, tri_id: r.tri_id, juste: null, motif: PHRASE });
+    const r2 = await s.service.executer(ecran, demande(p, 'facture', undefined, r.tri_id));
+    assert.equal(Object.hasOwn(r2, 'motif'), false);
+    assert.deepEqual(base.etatDe('espace-a').tris.map((t) => [t.etiquette, t.motif]), [['sans_suite', PHRASE], ['facture', undefined]]);
+    assert.ok(!JSON.stringify(s.evenements).includes('relevé'), 'le journal du serveur ne reçoit pas la phrase');
+  });
+
+  test('M.3 sans phrase (absente, null, vide, espaces seuls) : la requête et la réponse d\'aujourd\'hui (7 valeurs, aucune colonne motif), même sur une base sans 188', async () => {
+    for (const motif of [undefined, null, '', '  \n ']) {
+      const base = fausseBase({ sansMotif: true }); const s = monterService({ base });
+      const { pieces: [p] } = base.poser('espace-a');
+      const r = await s.service.executer(ecran, demande(p, 'sans_suite', motif));
+      assert.deepEqual(Object.keys(r).sort(), ['juste', 'ok', 'tri_id']);
+      const [q] = ajouts(base);
+      assert.equal(q.valeurs.length, 7);
+      assert.doesNotMatch(q.sql, /motif/);
+    }
+  });
+
+  test('M.4 trop longue, caractère de commande : refus 400 AVANT d\'ouvrir la base ; type faux ou plus de 2 000 : demande invalide ; 500 caractères passent', async () => {
+    const base = fausseBase(); const s = monterService({ base });
+    const { pieces: [p] } = base.poser('espace-a');
+    for (const [motif, code, message] of [['é'.repeat(501), 'motif_trop_long', 'Ce motif est trop long (500 caractères au plus).'], ['deux\nlignes', 'motif_invalide', 'Ce motif contient des caractères refusés : retire-les et réessaie.'],
+      ['x\u007fy', 'motif_invalide', MESSAGES_COURRIER.motif_invalide], [12, 'demande_invalide', 'Demande invalide.'], [['a'], 'demande_invalide', 'Demande invalide.'], [{ a: 1 }, 'demande_invalide', 'Demande invalide.'],
+      ['x'.repeat(2001), 'demande_invalide', 'Demande invalide.']]) {
+      const e = await refus(s.service.executer(ecran, demande(p, 'sans_suite', motif)));
+      assert.deepEqual([e.statut, e.code, e.message], [400, code, message]);
+    }
+    assert.equal(base.ouvertures(), 0);
+    assert.deepEqual(motifDeTri(' a '), { motif: 'a', erreur: null });
+    assert.deepEqual(motifDeTri(undefined), { motif: null, erreur: null });
+    assert.equal(motifDeTri('😀'.repeat(500)).erreur, null, 'comptés en caractères, comme la base');
+    await s.service.executer(ecran, demande(p, 'sans_suite', 'é'.repeat(500)));
+    assert.equal(ajouts(base).length, 1);
+    // Une règle n'accepte toujours pas de motif (clé inconnue).
+    assert.equal((await refus(s.service.executer(ecran, { action: 'courrier_ajouter_regle', debut_objet: 'FA-', etiquette: 'facture', motif: 'x' }))).code, 'demande_invalide');
+  });
+
+  test('M.6 une phrase avec « Facture » ou « BL » : refusée par la porte, rien d\'écrit ; les filets de la base rendent les mêmes phrases ; une autre contrainte reste un 500', async () => {
+    const base = fausseBase(); const s = monterService({ base });
+    const { pieces: [p] } = base.poser('espace-a');
+    for (const etiquette of ['facture', 'bl']) {
+      const e = await refus(s.service.executer(ecran, demande(p, etiquette, PHRASE)));
+      assert.deepEqual([e.statut, e.code, e.message], [400, 'motif_hors_sans_suite', 'Le motif ne s’écrit que pour « Sans suite ».']);
+    }
+    assert.equal(ajouts(base).length, 0);
+    for (const [refusMotif, code] of [[{ code: 'P0001', detail: 'motif_hors_sans_suite' }, 'motif_hors_sans_suite'], [{ code: '23514', constraint: 'courrier_tris_motif_liste' }, 'motif_invalide']]) {
+      const b = fausseBase({ refusMotif }); const { pieces: [q] } = b.poser('espace-a');
+      const e = await refus(monterService({ base: b }).service.executer(ecran, demande(q, 'sans_suite', PHRASE)));
+      assert.deepEqual([e.statut, e.code], [400, code]);
+      assert.equal(b.etatDe('espace-a').tris.length, 0);
+    }
+    assert.equal(traduireErreurCourrier({ code: '23514', constraint: 'courrier_tris_justesse' }).statut, 500);
+    assert.equal(traduireErreurCourrier({ code: '42703' }).statut, 500, 'une colonne inconnue ailleurs reste une erreur du serveur');
+  });
+
+  test('M.7 le classement automatique n\'envoie jamais de motif : `trierSeul` ne passe que la pièce et l\'étiquette', () => {
+    const source = readFileSync(path.join(RACINE, 'functions/src/base/courrier-actions.js'), 'utf8');
+    const seul = source.slice(source.indexOf('async function trierSeul'), source.indexOf('async function retenueAuto'));
+    assert.match(seul, /trier\(cx, config, \{ piece_id: pieceId, etiquette \}, modulesActifs, false,/);
+    assert.doesNotMatch(seul, /motif/i);
+  });
+
+  test('M.8 base sans 188 : une phrase est refusée en clair, UN seul essai, rien d\'écrit (jamais le tri sans sa phrase)', async () => {
+    const base = fausseBase({ sansMotif: true }); const s = monterService({ base });
+    const { pieces: [p] } = base.poser('espace-a');
+    const e = await refus(s.service.executer(ecran, demande(p, 'sans_suite', PHRASE)));
+    assert.deepEqual([e.statut, e.code, e.message], [400, 'motif_pas_installe', 'Le motif n’est pas encore disponible ici : valide sans motif.']);
+    assert.equal(ajouts(base).length, 1);
+    assert.equal(base.etatDe('espace-a').tris.length, 0);
+  });
+
+  test('M.8 lire_courrier rend tri_motif, hors des balises d\'e-mail ; base sans 188 : null, la colonne n\'est pas demandée ; lister_courrier ne change pas', async () => {
+    const { COLONNES_PIECE } = await import('../functions/src/base/assistant-courrier.js');
+    const lire = async (avec) => {
+      const requetes = [];
+      const colonnes = [...COLONNES_PIECE, ...(avec ? ['tri_motif'] : [])];
+      const ouvrirConnexion = async () => ({
+        async interroger(sql) {
+          requetes.push(sql);
+          if (sql === SQL_CATALOGUE_RELATIONS) return { rows: colonnes.map((colonne) => ({ relation: 'v_courrier', colonne, type: colonne === 'a_valider' ? 'boolean' : 'text' })) };
+          if (/count\(\*\)/i.test(sql)) return { rows: [{ total: 1 }] };
+          return { rows: /from .*v_courrier/s.test(sql) ? [{ piece_id: 'p', tri_etiquette: 'sans_suite', objet: 'x', ...(avec ? { tri_motif: PHRASE } : {}) }] : [] };
+        },
+        liberer() {},
+      });
+      const a = creerAssistantCourrier({ lireConfiguration: async () => CONFIG, ouvrirConnexion, estCompteAutorise: async () => true });
+      const { piece } = await a.lireCourrier({ email: 'lea@exemple.test', piece_id: '00000000-0000-4000-8000-000000000011' });
+      const demandee = requetes.some((q) => q.includes('tri_motif'));
+      const { pieces } = await a.listerCourrier({ email: 'lea@exemple.test', etat: 'tous' });
+      return { motif: piece.tri_motif, demandee, liste: Object.hasOwn(pieces[0], 'tri_motif') };
+    };
+    assert.deepEqual(await lire(true), { motif: PHRASE, demandee: true, liste: false });
+    assert.deepEqual(await lire(false), { motif: null, demandee: false, liste: false });
+    assert.match(OUTILS_COURRIER.find((o) => o.nom === 'lire_courrier').description, /motif écrit par la personne \(tri_motif\)/);
   });
 });

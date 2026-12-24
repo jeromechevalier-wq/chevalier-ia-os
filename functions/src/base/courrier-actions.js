@@ -14,7 +14,7 @@ import { ErreurPorte } from './porte-requetes.js';
 import { ErreurConnexionBase } from './cloudsql.js';
 import { etiquettesActives, SQL_REGLES_ACTIVES, SQL_ETIQUETTES } from './courrier-base.js';
 import { recevoirPieceCourrier, reponseAchatsValide, ETIQUETTE_BL } from './achats-pont-courrier.js';
-import { MESSAGES_COURRIER, choisirProposition, cleVerrouRegles, formeComparee, justesse, texteDeRegle, PLAFOND_AUTO_PAR_JOUR } from './courrier-regles.js';
+import { MESSAGES_COURRIER, choisirProposition, cleVerrouRegles, formeComparee, justesse, motifDeTri, texteDeRegle, PLAFOND_AUTO_PAR_JOUR } from './courrier-regles.js';
 
 export const MESSAGE_ACCES_REFUSE = 'Accès à la base refusé.';
 export const MESSAGE_PAS_BRANCHEE = 'La base n\'est pas encore branchée.';
@@ -31,7 +31,7 @@ const CODE_ETIQUETTE = /^[a-z][a-z0-9_]{0,40}$/;
 
 /** Les clés permises de chaque action et la forme de chacune (rien d'autre n'est accepté, jamais une identité ni un espace venus de la demande). */
 const DEFINITIONS = Object.freeze({
-  courrier_trier: Object.freeze({ cles: Object.freeze({ piece_id: 'uuid', etiquette: 'code', tri_vu: 'uuid?' }), obligatoires: Object.freeze(['piece_id', 'etiquette']) }),
+  courrier_trier: Object.freeze({ cles: Object.freeze({ piece_id: 'uuid', etiquette: 'code', tri_vu: 'uuid?', motif: 'motif?' }), obligatoires: Object.freeze(['piece_id', 'etiquette']) }),
   courrier_ajouter_regle: Object.freeze({ cles: Object.freeze({ debut_objet: 'texte', etiquette: 'code' }), obligatoires: Object.freeze(['debut_objet', 'etiquette']) }),
   courrier_retirer_regle: Object.freeze({ cles: Object.freeze({ regle_id: 'uuid' }), obligatoires: Object.freeze(['regle_id']) }),
   // PR 4 : refaire le rangement d'un tri dont le rangement a échoué, et l'export du module (lecture seule, aucun paramètre).
@@ -51,6 +51,7 @@ function valeurPermise(sorte, v) {
   if (sorte === 'uuid?') return v === undefined || v === null || (typeof v === 'string' && UUID.test(v));
   if (sorte === 'code') return typeof v === 'string' && CODE_ETIQUETTE.test(v);
   if (sorte === 'texte') return typeof v === 'string' && v.length <= 1000;   // la borne de 80 caractères est jugée APRÈS le retrait des espaces (critère 3.22)
+  if (sorte === 'motif?') return v === undefined || v === null || (typeof v === 'string' && v.length <= 2000);   // la borne de 500 caractères est jugée APRÈS le retrait des espaces (motifDeTri)
   return false;
 }
 
@@ -74,6 +75,8 @@ const SQL_EXPORT_SANS_PIECE = 'select c.id, c.recu_le, c.objet from public.courr
 const SQL_DERNIER_TRI = 'select t.id from public.courrier_tris t where t.piece_id = $1 order by t.ordre desc limit 1';
 const SQL_DERNIERE_PROPOSITION = 'select x.id, x.proposition, x.regle_id from public.courrier_propositions x where x.piece_id = $1 order by x.ordre desc limit 1';
 const SQL_TRI = 'insert into public.courrier_tris (courriel_id, piece_id, etiquette, proposition_id, etiquette_proposee, regle_id, juste) values ($1, $2, $3, $4, $5, $6, $7) returning id';
+// 188 : seulement quand il y a un motif ; sans motif, la requête ne nomme pas la colonne (une base sans 188 et le classement automatique marchent comme avant).
+const SQL_TRI_MOTIF = 'insert into public.courrier_tris (courriel_id, piece_id, etiquette, proposition_id, etiquette_proposee, regle_id, juste, motif) values ($1, $2, $3, $4, $5, $6, $7, $8) returning id';
 const SQL_REGLE_DOUBLON = 'select r.id from public.courrier_regles r where r.debut_objet_compare = $1 '
   + 'and not exists (select 1 from public.courrier_regles_journal j where j.regle_id = r.id and j.geste = \'retiree\') limit 1';
 const SQL_NUMERO = 'select coalesce(max(numero), 0) + 1 as numero from public.courrier_regles';
@@ -138,8 +141,10 @@ export function traduireErreurCourrier(e) {
     // passaient malgré le verrou, la base refuse et on rend le texte « triée par quelqu'un d'autre » (recharge).
     if (detail === 'tri_perime') return refusTexte(409, 'deja_trie');
     if (detail === 'piece_rangee' || detail === 'deja_range') return refusTexte(409, 'deja_trie');
+    if (detail === 'motif_hors_sans_suite') return refusTexte(400, 'motif_hors_sans_suite');   // 188 : filet, le service contrôle d'abord
     return new ErreurPorte(400, 'refus_base', MESSAGE_REFUS_BASE);
   }
+  if (code === '23514' && e.constraint === 'courrier_tris_motif_liste') return refusTexte(400, 'motif_invalide');   // 188 : filet ; toute autre contrainte reste une erreur du serveur
   if (code === '23505') return new ErreurPorte(409, 'conflit_numero', MESSAGE_SOUCI);   // numéro déjà pris (deux ajouts qui se croisent malgré le verrou) : « réessaie », jamais « existe déjà »
   if (code === '23503') return new ErreurPorte(400, 'demande_invalide', MESSAGE_DEMANDE_INVALIDE);
   if (code === '42501') return new ErreurPorte(403, 'acces_base', 'Accès refusé par la base.');
@@ -220,6 +225,13 @@ export function creerServiceCourrierActions({ lireConfiguration, ouvrirConnexion
       if (t.erreur) refuser(refusTexte(400, t.erreur));
       texte = t.texte;
     }
+    // Le motif d'un tri : jugé ICI aussi, avant d'ouvrir la base. Son texte n'est jamais écrit dans le journal.
+    let motif = null;
+    if (action === 'courrier_trier') {
+      const m = motifDeTri(d.motif);
+      if (m.erreur) refuser(refusTexte(400, m.erreur));
+      motif = m.motif;
+    }
 
     let config;
     try { config = await lireConfiguration(); } catch (e) {
@@ -235,7 +247,7 @@ export function creerServiceCourrierActions({ lireConfiguration, ouvrirConnexion
     let rendu;
     try {
       rendu = await acces.dansTransaction(config, { voie: appelant.voie, utilisateur: qui, ...(aBlanc ? { aBlanc: true } : {}) }, action === 'courrier_exporter', async (cx) => {
-        if (action === 'courrier_trier') return trier(cx, config, d, modulesActifs, aBlanc);
+        if (action === 'courrier_trier') return trier(cx, config, { ...d, motif }, modulesActifs, aBlanc);
         if (action === 'courrier_reessayer_rangement') return reessayer(cx, config, d, modulesActifs, aBlanc);
         if (action === 'courrier_exporter') return exporter(cx);
         if (action === 'courrier_ajouter_regle') return ajouterRegle(cx, config.espace, texte, d.etiquette, modulesActifs);
@@ -268,13 +280,17 @@ export function creerServiceCourrierActions({ lireConfiguration, ouvrirConnexion
     const e = etiquettes.find((x) => x.code === d.etiquette);
     if (!e) throw refusTexte(400, 'etiquette_non_active');
     if (!e.active) throw refusTexte(400, 'etiquette_devenue_inactive');
+    // Le motif écrit par la personne : seulement pour une étiquette qui reste dans le Courrier (« Sans suite »).
+    const motifTri = d.motif ?? null;
+    if (motifTri && e.module_cible !== 'courrier') throw refusTexte(400, 'motif_hors_sans_suite');
     // Une pièce non gardée (trop lourde, type refusé, e-mail trop lourd ou illisible) n'a pas de fichier : seule l'étiquette « Sans suite » (module cible courrier) est possible.
     if (piece.raison_non_gardee && e.module_cible !== 'courrier') throw refusTexte(400, 'piece_non_gardee');
     const prop = (await cx.interroger(SQL_DERNIERE_PROPOSITION, [d.piece_id])).rows[0] ?? null;
     const proposee = prop?.proposition ?? null;
     const juste = justesse(d.etiquette, proposee);
-    const r = await cx.interroger(SQL_TRI, [piece.courriel_id, d.piece_id, d.etiquette, prop?.id ?? null, proposee, prop?.regle_id ?? null, juste]);
-    const tri = { tri_id: r.rows[0].id, juste };
+    const valeurs = [piece.courriel_id, d.piece_id, d.etiquette, prop?.id ?? null, proposee, prop?.regle_id ?? null, juste];
+    const r = motifTri ? await ajouterTriAvecMotif(cx, [...valeurs, motifTri]) : await cx.interroger(SQL_TRI, valeurs);
+    const tri = { tri_id: r.rows[0].id, juste, ...(motifTri ? { motif: motifTri } : {}) };
     // Facture ou BL (module cible Achats) : la porte d'Achats range la pièce, sous un point de sauvegarde (un échec garde le tri). Aucune lecture automatique ici.
     if (e.module_cible === 'achats') {
       const motif = retenue ? await retenue() : null;   // classement automatique seulement
@@ -284,6 +300,16 @@ export function creerServiceCourrierActions({ lireConfiguration, ouvrirConnexion
       } else tri.rangement = await rangerDansAchats(cx, config, piece.id, tri.tri_id, d.etiquette, aBlanc);
     }
     return tri;
+  }
+
+  /**
+   * L'ajout d'un tri AVEC motif. Base sans 188 (colonne inconnue, 42703) : refus dit en clair, rien n'est écrit. Jamais de second essai sans le motif : la phrase serait perdue sans
+   * que la personne le sache. Seule la réponse de la base fait foi (le catalogue de la porte peut avoir 5 minutes de retard).
+   */
+  async function ajouterTriAvecMotif(cx, valeurs) {
+    try { return await cx.interroger(SQL_TRI_MOTIF, valeurs); } catch (err) {
+      throw err?.code === '42703' ? refusTexte(400, 'motif_pas_installe') : err;
+    }
   }
 
   /** Appelle la porte d'Achats pour UN tri et écrit son rangement (réussi ou en erreur). Un échec d'Achats garde le tri ; une connexion perdue remonte (la transaction entière tombe). */

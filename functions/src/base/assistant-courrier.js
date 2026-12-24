@@ -24,6 +24,8 @@ export const VUE_REGLES = 'v_courrier_regles_etat';
 export const COLONNES_LISTE = Object.freeze(['piece_id', 'courriel_id', 'rang', 'nom_fichier', 'type_mime', 'taille_octets', 'raison_non_gardee', 'recu_le', 'expediteur_nom', 'expediteur_brut', 'objet',
   'a_valider', 'proposition', 'proposition_regle_numero', 'tri_etiquette', 'tri_par', 'tri_le', 'tri_juste']);
 export const COLONNES_PIECE = Object.freeze([...COLONNES_LISTE, 'date_courriel', 'authentification', 'corps_texte', 'corps_coupe', 'illisible', 'trop_lourd', 'tri_etiquette_proposee']);
+/** 188 : le motif du « Sans suite », lu seulement si la base a la colonne. Tapé par une personne de la maison (comme une règle) : rendu tel quel, hors des balises d'e-mail. */
+export const COLONNE_MOTIF = 'tri_motif';
 export const COLONNES_REGLES = Object.freeze(['regle_id', 'numero', 'debut_objet', 'etiquette', 'etiquette_nom', 'module_cible', 'creee_par', 'creee_le', 'nb_triees', 'nb_justes']);
 
 /** Erreur lisible par l'assistant (le gestionnaire MCP rend son message tel quel : nom « Erreur… »). */
@@ -50,7 +52,7 @@ export function pieceRendue(l, { corps = false } = {}) {
   };
   if (corps) {
     Object.assign(r, { date_courriel: l.date_courriel ?? null, authentification: l.authentification ?? null, illisible: l.illisible === true, trop_lourd: l.trop_lourd === true,
-      tri_etiquette_proposee: l.tri_etiquette_proposee ?? null, corps: entreBalises(l.corps_texte, CORPS_MAX), corps_coupe: l.corps_coupe === true });
+      tri_etiquette_proposee: l.tri_etiquette_proposee ?? null, tri_motif: l.tri_motif ?? null, corps: entreBalises(l.corps_texte, CORPS_MAX), corps_coupe: l.corps_coupe === true });
   }
   return r;
 }
@@ -103,7 +105,8 @@ export function creerAssistantCourrier({ lireConfiguration, ouvrirConnexion, est
   /** lire_courrier : UNE pièce (objet, expéditeur, corps coupé à 5 000 caractères, proposition, tri), tout texte d'e-mail entre balises. */
   async function lireCourrier({ email, piece_id: pieceId } = {}) {
     return lecture(email, 'lire_courrier', async (lire) => {
-      const r = await lire(VUE_COURRIER, { colonnes: COLONNES_PIECE, filtres: [['piece_id', `eq.${pieceId}`]], tri: ['piece_id'], limite: 1 });
+      const colonnes = lire.aColonne(VUE_COURRIER, COLONNE_MOTIF) ? [...COLONNES_PIECE, COLONNE_MOTIF] : COLONNES_PIECE;
+      const r = await lire(VUE_COURRIER, { colonnes, filtres: [['piece_id', `eq.${pieceId}`]], tri: ['piece_id'], limite: 1 });
       if (!r.lignes.length) throw new ErreurCourrier(MESSAGE_PIECE_INTROUVABLE, 'introuvable');
       return { avertissement: AVERTISSEMENT_EMAIL, piece: pieceRendue(r.lignes[0], { corps: true }) };
     });

@@ -380,3 +380,99 @@ test('RG règle retirée : « Règle retirée depuis » et ⓘ avec la raison, a
   await expect(page.locator('[data-role="detail"]')).toContainText('Règle retirée depuis');
 });
 
+
+// ---------------------------------------------------------------- Motif du « Sans suite » (188, 24/12/2026 ; dessin 2026-12-24-motif-sans-suite)
+const PHRASE = 'Ce n’est pas une facture : c’est un relevé de compte.';
+const champMotif = (page) => page.locator('[data-role="de-champ-libre"]');
+const saisieMotif = (page) => page.locator('[data-role="de-champ-libre-saisie"]');
+const RELEVE = () => [base('r1', 'mr', { ...bleu, nom_fichier: 'releve-novembre.pdf', taille_octets: 86016, objet: 'Relevé de compte de novembre', recu_le: '2026-12-24T08:12:00Z', proposition: 'facture',
+  corps_texte: 'Bonjour,\nVeuillez trouver ci-joint votre relevé de compte\nde novembre (solde : 100,00 €).\nCordialement' }), ...PIECES()];
+const choisirEtiquette = async (page, name) => { await corriger(page).click(); await page.getByRole('menuitem', { name, exact: true }).click(); };
+
+test('M.1 M.2 M.5 « Sans suite » : le champ facultatif apparaît, garde la phrase d’un choix à l’autre, part avec « Valider » et se relit tout de suite dans « Détail »', async ({ page }) => {
+  await ouvrirTri(page, 'r1', { pieces: RELEVE() });
+  await expect(champMotif(page)).toHaveCount(0);
+  await capturer(page, 'M.1-autre-etiquette-champ-absent');
+  await choisirEtiquette(page, 'Sans suite');
+  await expect(champMotif(page).locator('label')).toContainText('Pourquoi ? (facultatif)');
+  await expect(page.locator('[data-role="de-champ-libre-compteur"]')).toHaveText('0 sur 500');
+  await saisieMotif(page).pressSequentially(PHRASE);
+  await expect(page.locator('[data-role="de-champ-libre-compteur"]')).toHaveText('53 sur 500');
+  await saisieMotif(page).press('ArrowRight'); // une flèche dans le champ ne change pas de pièce
+  await expect(page).toHaveURL(/courrier\/tri\/r1$/);
+  const [haut, bas] = [await champMotif(page).boundingBox(), await valider(page).boundingBox()];
+  expect(haut.y + haut.height).toBeLessThanOrEqual(bas.y); // au-dessus des boutons
+  await capturer(page, 'M.1-champ-visible');
+  await choisirEtiquette(page, 'BL');
+  await expect(champMotif(page)).toHaveCount(0);
+  await choisirEtiquette(page, 'Sans suite');
+  await expect(saisieMotif(page)).toHaveValue(PHRASE);
+  await valider(page).click();
+  await expect(page.locator('[data-role="de-resultat"]')).toContainText('Rangé dans Sans suite');
+  await expect(champMotif(page)).toHaveCount(0);
+  expect(await appelsVers(page, '/action/courrier_trier')).toEqual([{ piece_id: 'r1', etiquette: 'sans_suite', motif: PHRASE }]);
+  await page.locator('[data-role="detail"] summary').click();
+  const lignes = await page.locator('[data-role="detail"] li').allTextContents();
+  const i = lignes.indexOf(`Motif : « ${PHRASE} »`);
+  expect(lignes[i - 1]).toMatch(/^Dernier tri : Sans suite/);
+  expect(lignes[i + 1]).toBe('Corrigé : la proposition était Facture.');
+  // Rouverte : la phrase vient de la base.
+  await page.evaluate(() => { location.hash = location.hash.replace(/tri\/r1$/, 'tri/p1'); });
+  await expect(page.locator('[data-role="de-titre"]')).toContainText('Facture FA-2026-118');
+  await page.evaluate(() => { location.hash = location.hash.replace(/tri\/p1$/, 'tri/r1'); });
+  await expect(page.locator('[data-role="de-etat"]')).toHaveText('Rangé dans Sans suite');
+  await page.locator('[data-role="detail"] summary').click();
+  await expect(page.locator('[data-role="detail"]')).toContainText(`Motif : « ${PHRASE} »`);
+  await expect(champMotif(page)).toHaveCount(0);
+  await capturer(page, 'M.5-detail-motif');
+  // Une correction : un tri de plus, sans la phrase d'avant.
+  await choisirEtiquette(page, 'BL');
+  await valider(page).click();
+  await expect(page.locator('[data-role="de-resultat"]')).toContainText('Rangé comme BL');
+  await expect(page.locator('[data-role="detail"]')).not.toContainText('Motif');
+});
+
+test('M.3 M.5 « Sans suite » validé sans phrase (ou espaces seuls) : l’appel d’aujourd’hui, aucune ligne « Motif »', async ({ page }) => {
+  await ouvrirTri(page, 'p5');
+  await choisirEtiquette(page, 'Sans suite');
+  await saisieMotif(page).fill('  \n ');
+  await valider(page).click();
+  await expect(page.locator('[data-role="de-resultat"]')).toContainText('Rangé dans Sans suite');
+  expect(await appelsVers(page, '/action/courrier_trier')).toEqual([{ piece_id: 'p5', etiquette: 'sans_suite' }]);
+  await expect(page.locator('[data-role="detail"]')).not.toContainText('Motif');
+});
+
+test('M.4 refus de la porte : sa phrase sous les boutons, la saisie reste et « Valider » redevient possible', async ({ page }) => {
+  test.info().annotations.push(ATTENDUES);
+  await ouvrirTri(page, 'r1', { pieces: RELEVE(), refusTri: { statut: 400, code: 'motif_invalide', message: 'Ce motif contient des caractères refusés : retire-les et réessaie.' } });
+  await choisirEtiquette(page, 'Sans suite');
+  await saisieMotif(page).fill(PHRASE);
+  await valider(page).click();
+  await expect(page.locator('[data-role="de-erreur"]')).toHaveText('Ce motif contient des caractères refusés : retire-les et réessaie.');
+  await expect(saisieMotif(page)).toHaveValue(PHRASE);
+  await expect(saisieMotif(page)).toBeEnabled();
+  await expect(valider(page)).toBeEnabled();
+  await capturer(page, 'M.4-refus-saisie-gardee');
+});
+
+test('M.8 base sans la migration 188 : l’écran d’aujourd’hui, sans champ, et « Sans suite » se valide', async ({ page }) => {
+  test.info().annotations.push(ATTENDUES);
+  await ouvrirTri(page, 'r1', { pieces: RELEVE(), sansMotif: true });
+  await choisirEtiquette(page, 'Sans suite');
+  await expect(champMotif(page)).toHaveCount(0);
+  await capturer(page, 'M.8-base-sans-188');
+  await valider(page).click();
+  await expect(page.locator('[data-role="de-resultat"]')).toContainText('Rangé dans Sans suite');
+  expect(await appelsVers(page, '/action/courrier_trier')).toEqual([{ piece_id: 'r1', etiquette: 'sans_suite' }]);
+});
+
+test('M.9 cas vide (sans proposition) et cas d’erreur (lecture en panne) : comme avant', async ({ page }) => {
+  test.info().annotations.push(ATTENDUES);
+  await ouvrirTri(page, 'p5');
+  await expect(page.locator('[data-role="de-sans-proposition"]')).toHaveText('Pas de proposition');
+  await expect(champMotif(page)).toHaveCount(0);
+  await capturer(page, 'M.9-cas-vide');
+  await page.evaluate(() => { window.__faux.opts.lectureEnPanne = true; location.hash = location.hash.replace(/tri\/p5$/, 'tri/p4'); });
+  await expect(page.getByText('Impossible de charger le courrier.')).toBeVisible();
+  await capturer(page, 'M.9-cas-erreur');
+});

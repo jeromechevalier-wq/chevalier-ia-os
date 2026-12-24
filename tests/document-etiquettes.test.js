@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   TEXTES, OPTIONS_GABARIT, optionsConnues, etiquettesValides, propositionValide, raisonSansProposition, etatInitial, choisir, etiquetteAValider, validerPossible,
-  debutValidation, validationReussie, validationEchouee, messageErreur, lienSur, resultatValide, ligneProposition, etatNavigation, sensDeTouche, renduVide,
+  debutValidation, validationReussie, validationEchouee, messageErreur, lienSur, resultatValide, ligneProposition, etatNavigation, sensDeTouche, renduVide, champLibreValide, champLibreVisible,
 } from '../js/modules/achatscommun/document-etiquettes-logique.js';
 
 const RACINE = fileURLToPath(new URL('../', import.meta.url));
@@ -199,4 +199,29 @@ test('G.13 aucun prénom, aucun vouvoiement dans les textes fixes ; aucune règl
   }
   assert.doesNotMatch(lire('css/document-etiquettes.css'), /@media/);
   assert.ok(!readdirSync(join(RACINE, 'tests/e2e')).filter((f) => f.startsWith('document-etiquettes')).some((f) => /telephone/.test(lire(`tests/e2e/${f}`).replace(/\/\/.*$/gm, ''))));
+});
+
+test('M.1 champ libre : visible seulement quand l’étiquette à valider est l’une des siennes (proposée ou choisie) ; absent si autre étiquette, rien à valider, ou déjà rangée', () => {
+  const champ = champLibreValide({ etiquettes: ['sans_suite'], libelle: 'Pourquoi ?' });
+  const vu = (etat, proposition) => champLibreVisible(etat, proposition, champ);
+  const depart = etatInitial();
+  assert.equal(vu(depart, { etiquette: 'sans_suite' }), true);
+  assert.equal(vu(depart, PROPOSITION), false);
+  assert.equal(vu(depart, SANS), false);
+  const choisi = choisir(depart, 'sans_suite', PROPOSITION);
+  assert.equal(vu(choisi, PROPOSITION), true);
+  assert.equal(vu(debutValidation(choisi), PROPOSITION), true, 'pendant la validation : là, grisé');
+  assert.equal(vu(choisir(choisi, 'bl', PROPOSITION), PROPOSITION), false);
+  assert.equal(vu(validationReussie(choisi, 'sans_suite', {}), PROPOSITION), false);
+  const rangee = etatInitial({ etiquette: 'facture', texte: 'Rangé' });
+  assert.equal(vu(rangee, { etiquette: 'sans_suite' }), false);
+  assert.equal(vu(choisir(rangee, 'sans_suite', PROPOSITION), PROPOSITION), true);
+  assert.equal(champLibreVisible(choisi, PROPOSITION, null), false);
+});
+
+test('M.1 option « champLibre » : facultative, mal formée = rien ; longueur 500 par défaut, de 1 à 2 000', () => {
+  assert.ok(OPTIONS_GABARIT.includes('champLibre'));
+  const c = champLibreValide({ etiquettes: ['sans_suite', null, ' '], libelle: 'Pourquoi ?', precision: '(facultatif)' });
+  assert.deepEqual([c.etiquettes, c.libelle, c.precision, c.longueurMax, c.compteur(53, 500)], [['sans_suite'], 'Pourquoi ?', '(facultatif)', 500, '53 sur 500']);
+  for (const mal of [undefined, null, 'x', {}, { etiquettes: [], libelle: 'x' }, { etiquettes: ['a'] }, { etiquettes: ['a'], libelle: ' ' }, ...[0, -1, 1.5, 2001, '500'].map((longueurMax) => ({ etiquettes: ['a'], libelle: 'x', longueurMax }))]) assert.equal(champLibreValide(mal), null);
 });
