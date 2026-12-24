@@ -191,8 +191,7 @@ test('EC-E8 le mot « tâche » n’est nulle part dans l’étape : ni texte, n
 });
 
 test('EC-E9 dans la fenêtre du dessin (1 401 px) : nom de la ligne 127 px au moins, PDF 516 px, « Qté » 56 px, « Total HT » 86 px, cases 250 px ; rien ne glisse quand un texte change', async ({ page }) => {
-  const grosses = { ...LIGNES, af1: LIGNES.af1.map((l, i) => (i === 0 ? { ...l, montant_ht: 123456.78, quantite: 1250 } : l)) };
-  await ouvrir(page, 'af1', { lignes: grosses, propositions: PROPOSES });
+  await ouvrir(page, 'af1', { propositions: PROPOSES });
   // La fenêtre du dessin : 1 401 px, menu ouvert. Le PDF se règle aussi sur la HAUTEUR (« --pdf-utile ») : 988 px donnent ses 516 px. Une fenêtre plus haute agrandit le PDF et ramène le
   // tableau à son plancher d'avant (507 px) : le nom garde alors 115 px, exactement comme avant le 24/12/2026 (218 + 78 + 96 = 250 + 56 + 86).
   await page.getByRole('button', { name: 'Élargir le menu' }).click();
@@ -215,10 +214,6 @@ test('EC-E9 dans la fenêtre du dessin (1 401 px) : nom de la ligne 127 px au mo
   expect(new Set(xs).size).toBe(1);
   const etoiles = await etape(page).locator('[data-role="etoile-lien"], [data-role="etoile-categorie"]').evaluateAll((l) => l.map((e) => Math.round(e.getBoundingClientRect().right)));
   expect(new Set(etoiles).size).toBe(1);
-  // Un montant à six chiffres tient dans sa colonne.
-  const montant = await etape(page).locator('tr[data-etape-cle="ligne:af1-l1"] > td').nth(2).evaluate((td) => [td.scrollWidth, td.clientWidth]);
-  expect(montant[0]).toBeLessThanOrEqual(montant[1]);
-  await capturer(page, '10-six-chiffres', { haut: bon });
   await page.setViewportSize({ width: 1401, height: 988 });
   await attendreCalme(page, 300, 4000);
   await choisir(page, caseBon(page, '8812'), 'Stock');
@@ -227,6 +222,16 @@ test('EC-E9 dans la fenêtre du dessin (1 401 px) : nom de la ligne 127 px au mo
   await page.setViewportSize({ width: 1401, height: 1300 });
   await attendreCalme(page, 300, 4000);
   expect((await mesures()).nom).toBeGreaterThanOrEqual(115);
+});
+
+test('EC-E9b un montant à six chiffres et une grande quantité tiennent dans leurs colonnes, sur une seule ligne', async ({ page }) => {
+  await ouvrir(page, 'af2', { lignes: { ...LIGNES, af2: LIGNES.af2.map((l, i) => (i === 0 ? { ...l, montant_ht: 123456.78, quantite: 1250 } : l)) } });
+  const cases = etape(page).locator('tr[data-etape-cle="ligne:af2-l1"] > td.montant');
+  await expect(cases.nth(1)).toHaveText(/123\s?456,78/);
+  // Le texte lui-même, mesuré : dans la case, et sur une seule ligne.
+  const mesures = await cases.evaluateAll((l) => l.map((td) => { const t = document.createRange(); t.selectNodeContents(td); const [a, b] = [t.getBoundingClientRect(), td.getBoundingClientRect()]; return { deborde: a.left < b.left - 0.5 || a.right > b.right + 0.5, lignes: new Set([...t.getClientRects()].map((x) => Math.round(x.top))).size }; }));
+  await capturer(page, '10-six-chiffres', { haut: etape(page) });
+  expect(mesures).toEqual([{ deborde: false, lignes: 1 }, { deborde: false, lignes: 1 }]);
 });
 
 test('EC-E10 le rond : 0 % sans rien, toujours 0 % avec le chantier partout sans catégorie, puis « 100 % ✓ » ; « Aucun chantier » compte comme fait ; pas de montant : « – ⓘ »', async ({ page }) => {
