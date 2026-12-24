@@ -335,6 +335,18 @@ export const cout_hausses_fournisseurs_achat = {
   executer: (contexte) => service(contexte).listerCoutHaussesFournisseurs({ ...(contexte.args ?? {}), email: contexte.email }),
 };
 
+/** 195 (24/12/2026) : le rapport des achats par catégorie, les mêmes chiffres que l'écran « Rapports ». */
+export const rapport_categories_achat = {
+  nom: 'rapport_categories_achat',
+  profils: [...PROFILS_LECTURE_ACHATS],
+  stricte: true,
+  description: `Le rapport des achats par catégorie de dépense pour un mois : les mêmes chiffres que l'écran « Rapports » des Achats. Montants hors taxes, les avoirs comptent en moins ; les factures rejetées et de test ne sont pas comptées ; un achat compte dans le mois de la date de sa facture. Entrée : mois (AAAA-MM, facultatif ; sans lui, ou pour un mois futur, le dernier mois terminé). Réponse : mois, moisPrecedent, annee (de janvier au mois), lignes (les huit catégories, « Aucun chantier, sans catégorie » et « Catégorie à choisir ») avec pour chacune mois, moisPrecedent et annee (null = aucun achat, à dire « – », jamais 0), total, dontAControler (la part de factures encore à contrôler), facturesSansMontant (factures du mois sans HT, non comptées), phrases (à répéter à la personne) ; message quand le rapport ne peut pas être calculé. N'additionne pas toi-même : le total est donné. Lecture seule. ${CONSIGNE}`,
+  schema: {
+    mois: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Un mois attendu (AAAA-MM).').optional().describe('Le mois voulu (AAAA-MM). Sans lui : le dernier mois terminé.'),
+  },
+  executer: (contexte) => service(contexte).rapportCategories({ ...(contexte.args ?? {}), email: contexte.email }),
+};
+
 export const decider_hausse_achat = {
   nom: 'decider_hausse_achat',
   profils: [...PROFILS_ECRITURE_ACHATS],
@@ -1287,7 +1299,7 @@ export const OUTILS_ACHATS = [rechercher_achats, // H5 : la recherche commune à
   lister_negociations_achat, mettre_a_negocier_facture_achat, noter_contact_negociation_achat, noter_suivi_negociation_achat, noter_resultat_negociation_achat, // 048 + 052 + 053 (note de suivi) : « À négocier » (PR 3b : remplace les trois outils de contestation)
   accepter_prix_facture_achat, // 051 : accepter le nouveau prix depuis une facture
   surcout_fournisseurs_achat, // 049 (idée 33) : le surcoût sur un an par fournisseur
-  cout_hausses_fournisseurs_achat, regler_reference_negociation_achat, // 137 et 156 (machine à calculer les hausses, PR 2b) : le coût des hausses par fournisseur, la référence d'une négociation
+  cout_hausses_fournisseurs_achat, regler_reference_negociation_achat, rapport_categories_achat, // 195 : le rapport par catégorie ; 137 et 156 (machine à calculer les hausses, PR 2b) : le coût des hausses par fournisseur, la référence d'une négociation
   corriger_facture_achat, corriger_ligne_facture_achat, ajouter_ligne_facture_achat, remettre_valeur_lue_facture_achat, lire_corrections_achat, // 074 et 075 (M16) : corriger ce qui a été lu
   choisir_nature_article_achat, // 090 (SIA) : « C'est un article »
   lire_suggestions_articles_achat, lancer_suggestions_articles_achat, // 090 (SIA) : les suggestions de l'IA par le serveur, une vague par appel

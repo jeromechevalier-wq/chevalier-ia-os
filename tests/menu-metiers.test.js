@@ -50,7 +50,7 @@ test('LA-2 « Factures en cours » : la vue ouverte par le menu porte le même n
 test('LA-3 plus aucune entrée « à venir » (« Rapprochement BL », « Factures », « Comptes » retirées du menu le 23/12/2026) : chaque entrée a une adresse', () => {
   assert.ok(toutes().every((e) => typeof e.chemin === 'string' && e.chemin !== '' && e.bientot === undefined));
   assert.ok(!toutes().some((e) => /^Rapprochement/.test(e.libelle)));
-  assert.equal(toutes().length, 10);
+  assert.equal(toutes().length, 11); // 195 : + « Rapports »
 });
 
 test('3 C8-3 « Prix en hausse » : le nombre de hausses À TRAITER (compté par la base), le nombre seul dans le badge ; ouvre Prix et hausses (pastille « À traiter »)', () => {
@@ -107,7 +107,7 @@ test('5 menu déplié par familles (23/12/2026) : Factures, Prix, Articles, puis
     [['En cours', 'achatsfactures/liste/a-examiner'], ['Toutes', 'achatsfactures/liste'], ['Historique', 'achatsfactures/historique']],
     [['Prix en hausse', 'tableauachats/prix-en-hausse'], ['Négociations', 'achatsfournisseurs/liste/negociations']],
     [['Liste', 'achatsarticles/liste'], ['À rapprocher', 'achatsarticles/liste/suggestions']],
-    [['Fournisseurs', 'achatsfournisseurs/liste'], ['Chantiers', 'achatschantiers/liste'], ['Tableau de bord des achats', 'tableauachats/tableau']],
+    [['Fournisseurs', 'achatsfournisseurs/liste'], ['Chantiers', 'achatschantiers/liste'], ['Tableau de bord des achats', 'tableauachats/tableau'], ['Rapports', 'tableauachats/rapports']], // 195 : + « Rapports »
   ]);
   // Le nom complet reste dans `libelle` : c'est lui que prennent les onglets de travail (« Factures », jamais « Toutes »).
   assert.deepEqual(['achatsfactures/liste', 'achatsarticles/liste'].map((c) => toutes().find((e) => e.chemin === c).libelle), ['Factures', 'Articles']);

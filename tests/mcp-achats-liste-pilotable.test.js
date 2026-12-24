@@ -440,7 +440,7 @@ describe('MCP1-B · lister_factures_achat pilotable', () => {
       if (o.nom === 'lister_factures_achat') continue;
       for (const c of NOUVEAUX) assert.ok(o.nom === 'lister_articles_achat' && ARTICLES.includes(c) ? (o.schema && c in o.schema) : !(o.schema && c in o.schema), `${o.nom} ${c}`);
     }
-    assert.equal(OUTILS_ACHATS.length, 83, 'aucun outil de plus ni de moins'); // 198 (R9d) : + defaire_meme_facture_achat ; 23/12/2026 : - valider_facture_achat ; 145 (PR B2) : + choisir_agence_facture_achat ; 137 (PR 2b) : + cout_hausses_fournisseurs_achat, regler_reference_negociation_achat ; 159 (AG1b) : + completer_siren_fournisseur_achat ; 143 : + changer_agence_facture_achat
+    assert.equal(OUTILS_ACHATS.length, 84, 'aucun outil de plus ni de moins'); // 198 (R9d) : + defaire_meme_facture_achat ; 195 : + rapport_categories_achat ; 23/12/2026 : - valider_facture_achat ; 145 (PR B2) : + choisir_agence_facture_achat ; 137 (PR 2b) : + cout_hausses_fournisseurs_achat, regler_reference_negociation_achat ; 159 (AG1b) : + completer_siren_fournisseur_achat ; 143 : + changer_agence_facture_achat
   });
 
   test('B15 garde du socle : une liste sans socle doit figurer dans LISTES_SANS_SOCLE', () => {

@@ -306,6 +306,8 @@ describe('051 + 052 : le prix de référence et « À négocier » depuis une fa
       'accepter_prix_facture_achat', 'surcout_fournisseurs_achat',
       // 137 et 156 (PR 2b, 22/12/2026) : le coût des hausses par fournisseur et la référence d'une négociation, juste après.
       'cout_hausses_fournisseurs_achat', 'regler_reference_negociation_achat',
+      // 195 : le rapport des achats par catégorie (lecture seule), après les outils des négociations.
+      'rapport_categories_achat',
       // M16 (074 et 075) : corriger ce qui a été lu, ajoutés à la fin.
       'corriger_facture_achat', 'corriger_ligne_facture_achat', 'ajouter_ligne_facture_achat', 'remettre_valeur_lue_facture_achat', 'lire_corrections_achat',
       // 088 (R0), 090 (SIA : PR A, puis PR B) : l'état des réglages de l'IA, les suggestions par le serveur et « C'est un article ».
