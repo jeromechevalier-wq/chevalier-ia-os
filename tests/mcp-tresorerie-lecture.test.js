@@ -339,7 +339,7 @@ describe('Contenu', () => {
     const un = await lireAssistant(p, TABLEAU);
     assert.deepEqual([un.lignes.length, un.limite, un.page, un.total_lignes, un.tronque], [100, 100, 1, 130, true]);
     const deux = await lireAssistant(p, TABLEAU, { page: 2 });
-    assert.deepEqual([deux.lignes.length, deux.total_lignes, deux.tronque], [30, 130, true]);
+    assert.deepEqual([deux.lignes.length, deux.total_lignes, deux.tronque], [30, 130, false]);
     const tout = await lireAssistant(p, TABLEAU, { limite: 200 });
     assert.deepEqual([tout.lignes.length, tout.tronque], [130, false]);
     for (const args of [{ limite: 201 }, { limite: 0 }, { page: 0 }, { limite: 1.5 }, { recherche: 'x'.repeat(201) }]) await assert.rejects(lireAssistant(p, TABLEAU, args), (e) => e.code === 'demande_invalide');
