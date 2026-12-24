@@ -12,9 +12,11 @@
 --   5. factures_confirmer_meme (128) : une saisie qui compte n'est plus refusée (saisie_decidee : seulement une saisie REJETÉE) ; une saisie qui attendait la réponse compte dans la même
 --      transaction, AVANT de recevoir son scan. Un comptage impossible n'annule jamais le « Oui ». Réponse : deux clés de plus, compte et raison.
 --   6. annuler_rejet_facture (113) : la facture ne revient pas compter à côté d'une autre (question ouverte, ou saisie refaite) : elle reste « à traiter », la raison est dite.
+--      facture_meme_confirmee (neuve) : après un « Oui », une seule des deux compte. annuler_rejet_facture et factures_compter refusent la facture reçue tant que la saisie n'est pas rejetée, et
+--      la saisie si la facture reçue compte de nouveau : raison neuve meme_facture_confirmee.
 --   7. scan_du_oui_a_lire(scan) : LA phrase « saisie à la main, qui compte, scan du Oui, pas encore lu », seule exception au « on ne lit pas une facture décidée » ; lue par la routine.
 --   8. saisie_main_poser_lignes (rôle de lecture) : les lignes de ce PDF, une seule fois, jamais un effacement ; relier_lignes_saisies_main (routine) : leurs liens d'articles, repris au
---      passage suivant s'ils échouent.
+--      plus une fois par jour s'ils échouent.
 --
 -- EN-TÊTE DE MISE EN SERVICE (à relire avant d'installer) :
 --   (1) Après 113, 114, 121, 128, 140, 145, 175 et 189 (garde ci-dessous).

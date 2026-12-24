@@ -89,6 +89,8 @@ export const SQL_A_RECLAMER = 'select a_reclamer from public.v_factures_a_reclam
 export const SQL_MEME_A_TRANCHER = `select public.${FONCTION_VERROU_MEME}($1::uuid) as oui`;
 export const FONCTION_SAISIE_EN_DOUBLE = 'facture_saisie_en_double'; // 191
 export const SQL_SAISIE_EN_DOUBLE = `select public.${FONCTION_SAISIE_EN_DOUBLE}($1::uuid) as oui`;
+export const FONCTION_MEME_CONFIRMEE = 'facture_meme_confirmee'; // 191
+export const SQL_MEME_CONFIRMEE = `select public.${FONCTION_MEME_CONFIRMEE}($1::uuid) as oui`;
 const POINT_AIDE = 'comptage_aide';
 /**
  * Une aide de 189 ou 191 qui répond oui ou non, sous un point de reprise : juste après un retour arrière, le catalogue (gardé quelques minutes) la dit encore là.
@@ -111,6 +113,8 @@ async function aideDitOui(cx, sql, factureId) {
 export async function pourquoiSansControles(cx, cat, factureId, { aReclamer = false } = {}) {
   if (!cat?.fonctions?.has?.(FONCTION_VERROU_MEME)) return null;
   if (await aideDitOui(cx, SQL_MEME_A_TRANCHER, factureId)) return MESSAGES_PAS_COMPTEE.meme_facture_a_trancher;
+  // 191 : une personne a déjà répondu « Oui » : l'autre facture garde la place, dit dès l'ouverture (et pas seulement au refus du comptage).
+  if (cat.fonctions.has(FONCTION_MEME_CONFIRMEE) && await aideDitOui(cx, SQL_MEME_CONFIRMEE, factureId)) return MESSAGES_PAS_COMPTEE.meme_facture_confirmee;
   if (!aReclamer) return null;
   // 191 : la même facture déjà saisie à la main (elle a peut-être déjà son agence : la choisir de nouveau dit « ce sont deux factures »).
   if (cat.fonctions.has(FONCTION_SAISIE_EN_DOUBLE) && await aideDitOui(cx, SQL_SAISIE_EN_DOUBLE, factureId)) return MESSAGES_PAS_COMPTEE.saisie_en_double;

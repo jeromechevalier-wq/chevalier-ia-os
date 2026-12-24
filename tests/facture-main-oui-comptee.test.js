@@ -3,7 +3,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { MESSAGES_PAS_COMPTEE, pourquoiSansControles, SQL_SAISIE_EN_DOUBLE } from '../functions/src/base/compter-facture.js';
+import { MESSAGES_PAS_COMPTEE, pourquoiSansControles, SQL_SAISIE_EN_DOUBLE, SQL_MEME_CONFIRMEE } from '../functions/src/base/compter-facture.js';
 import { reponseMemeOui, comptageSaisie, REFUS_MEME_OUI, MESSAGE_SAISIE_PAS_ALLUME } from '../functions/src/base/achats-base.js';
 import { RPC_INTERDITES_N8N, RPC_PERMISES_N8N } from '../functions/src/base/porte-base.js';
 import { confirmer_meme_facture_achat, ajouter_facture_achat_a_la_main } from '../functions/src/mcp/outils/achats.js';
@@ -43,6 +43,17 @@ describe('191 la porte : le « Oui » dit si la facture compte', () => {
     assert.equal(await pourquoiSansControles(cx(true), cat, F, { aReclamer: true }), MESSAGES_PAS_COMPTEE.saisie_en_double);
     assert.equal(await pourquoiSansControles(cx(false), cat, F, { aReclamer: true }), MESSAGES_PAS_COMPTEE.agence_a_choisir);
     assert.equal(await pourquoiSansControles(cx(true), cat, F), null);
+  });
+  test('après un « Oui », la fiche dit dès l\'ouverture que l\'autre facture garde la place (reçue ou saisie) ; base sans la fonction : jamais demandé', async () => {
+    const vus = [];
+    const cx = (oui) => ({ interroger: async (sql) => { vus.push(sql); return { rows: [{ oui: sql === SQL_MEME_CONFIRMEE && oui }] }; } });
+    const cat = { fonctions: new Map([['facture_meme_a_trancher', [{}]], ['facture_meme_confirmee', [{}]]]) };
+    assert.equal(await pourquoiSansControles(cx(true), cat, F), MESSAGES_PAS_COMPTEE.meme_facture_confirmee);
+    assert.equal(await pourquoiSansControles(cx(true), cat, F, { aReclamer: true }), MESSAGES_PAS_COMPTEE.meme_facture_confirmee);
+    assert.equal(await pourquoiSansControles(cx(false), cat, F), null);
+    vus.length = 0;
+    assert.equal(await pourquoiSansControles(cx(true), { fonctions: new Map([['facture_meme_a_trancher', [{}]]]) }, F), null);
+    assert.ok(!vus.includes(SQL_MEME_CONFIRMEE));
   });
   test('juste après le retour arrière (catalogue encore en mémoire) : la fiche s\'ouvre, sous un point de reprise ; une autre erreur remonte', async () => {
     const vus = [];
