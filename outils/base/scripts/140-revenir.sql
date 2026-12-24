@@ -6,7 +6,7 @@
 --   GARDE : si une migration plus récente que 140 redéfinit l'un des deux corps, le script s'arrête avant toute écriture (la rejouer à la place). Exception : 151 (relecture du
 --   dépôt), dont le retour arrière scripts/151-revenir.sql remet le corps de 140 : si 151 est installée (repère relecture_depot()), le script s'arrête : jouer 151-revenir d'abord.
 --   Pour tout remettre : migrations/140_relecture_code_toute_facture.sql (rejouable).
-\set autres `d=""; for x in ../migrations outils/base/migrations migrations; do [ -f "$x/140_relecture_code_toute_facture.sql" ] && d="$x" && break; done; [ -n "$d" ] && grep -lE "function public.(factures_scans_cadenas|lignes_facture_lues_verrou)" "$d"/*.sql | sed 's#.*/##' | awk -F_ '$1+0 > 140 && $1+0 != 151 && $1+0 != 194' | wc -l || echo 1`
+\set autres `d=""; for x in ../migrations outils/base/migrations migrations; do [ -f "$x/140_relecture_code_toute_facture.sql" ] && d="$x" && break; done; [ -n "$d" ] && grep -lE "function public.(factures_scans_cadenas|lignes_facture_lues_verrou)" "$d"/*.sql | sed 's#.*/##' | awk -F_ '$1+0 > 140 && $1+0 != 151 && $1+0 != 194 && $1+0 != 198' | wc -l || echo 1`
 select ((:'autres')::int > 0) as stop \gset
 \if :stop
   \echo ARRÊT : une migration plus récente que 140 redéfinit le cadenas des scans ou le verrou des lignes (ou le dossier des migrations est introuvable). Rien n est fait.
@@ -19,6 +19,15 @@ select (to_regprocedure('public.relecture_depot()') is not null) as stop151 \gse
   select 1/0;
 \endif
 do $$ begin perform set_config('app.utilisateur', 'migration', false); end $$;
+-- 198 (« Ce sont deux factures différentes ») redéfinit aussi le verrou des lignes : ce retour arrière FERME d'abord sa porte (plus aucun droit d'écriture de la porte, cadenas « reflet »
+-- de 012 remis en entier). Le bouton refuse alors ; rejouer migrations/198_deux_factures_differentes.sql après une réinstallation de 140.
+do $$ begin
+  if to_regprocedure('public.factures_defaire_meme(uuid, uuid)') is not null then
+    revoke update (archive_le) on public.lignes_facture_lues from porte;
+    drop trigger if exists ab_reflet_robot_seulement on public.lignes_facture_lues;
+    create trigger ab_reflet_robot_seulement before insert or update on public.lignes_facture_lues for each row execute function public.reflet_robot_seulement();
+  end if;
+end $$;
 
 -- (1) Le cadenas des scans : le corps de 128.
 create or replace function public.factures_scans_cadenas() returns trigger

@@ -395,6 +395,25 @@ export function creerDonneesExaminer({ client, actions }) {
       return { etat: 'panne' };
     }
   }
+  /**
+   * 198 (R9d) : le « Oui, c'est la même facture » qui empêche CETTE facture reçue de compter (vue `v_factures_meme_confirmees`, `a_defaire`), ou null : aucun, base sans 198,
+   * base Supabase, lecture en panne (pas de bandeau). Ne lève jamais.
+   */
+  async function lireMemeConfirmee(id) {
+    try {
+      const c = valeur(client);
+      if (estBaseSupabase(c)) return null;
+      const r = await c.lire('v_factures_meme_confirmees', { colonnes: ['manuelle_id', 'autre_id', 'confirme_le', 'a_defaire', 'date_facture', 'montant_ht', 'montant_ttc'], filtres: [['autre_id', 'eq', id]], tri: ['manuelle_id'] });
+      return (r.lignes ?? []).find((l) => l.a_defaire === true) ?? null;
+    } catch (e) {
+      if (!vueAbsente(e)) console.warn('Facture : « même facture » illisible', e?.code ?? e?.message);
+      return null;
+    }
+  }
+  /** 198 : « Ce sont deux factures différentes » (porte `defaire_meme_facture`) ; le refus de la porte (phrase en français) est levé tel quel. */
+  async function defaireMeme(manuelleId, autreId) {
+    return valeur(actions).appelerActionMetier('defaire_meme', { manuelle_id: manuelleId, autre_id: autreId });
+  }
   /** 175 : qui a posé l'agence actuelle : { etat: 'ok', ligne: { etablissement_id, pose_par, pose_le } | null } ; { etat: 'absente' } (Supabase, base sans 175) ; { etat: 'panne' }. Ne lève jamais. */
   async function lireAgencePosee(id) {
     try {
@@ -458,7 +477,7 @@ export function creerDonneesExaminer({ client, actions }) {
   /** 178 : l'étoile d'un lien (« auto », « manuel », « sans_ia ») ; `modeVu` : celle affichée. */
   const reglerModeLien = (id, mode, modeVu) => valeur(actions).appelerActionMetier('regler_mode_choix_ia', { id, mode, mode_vu: modeVu });
 
-  return { choisirAgence, lireLiensAgence, reglerModeLien, poserAgence, retirerAgence, lireAgencePosee, lireAgenceLue, reconnaitreIban, retirerIbanReconnu, lirePointsAcquittes, lireBonsDejaFactures, acquitterPoint, annulerAcquittement, lireFacture, listerMemeSaisie, listerMemeFournisseur, listerMemeCleDoublon, listerMemeNumero, listerMemeTvaUe, listerMemeNom, lireLignesContenu, listerChantiers, listerAgences, lireNomsCourts, listerLignes, lireNaturesLignes, lireReperes, choisirNatureArticle, lireReprise, listerEssais, listerIbansReconnus, lireIbansReconnusAvecEtat, lireTestFacture, lienPdf, decider, creerAgence, creerChantier, rouvrir, relier,
+  return { lireMemeConfirmee, defaireMeme, choisirAgence, lireLiensAgence, reglerModeLien, poserAgence, retirerAgence, lireAgencePosee, lireAgenceLue, reconnaitreIban, retirerIbanReconnu, lirePointsAcquittes, lireBonsDejaFactures, acquitterPoint, annulerAcquittement, lireFacture, listerMemeSaisie, listerMemeFournisseur, listerMemeCleDoublon, listerMemeNumero, listerMemeTvaUe, listerMemeNom, lireLignesContenu, listerChantiers, listerAgences, lireNomsCourts, listerLignes, lireNaturesLignes, lireReperes, choisirNatureArticle, lireReprise, listerEssais, listerIbansReconnus, lireIbansReconnusAvecEtat, lireTestFacture, lienPdf, decider, creerAgence, creerChantier, rouvrir, relier,
     changerChantier, estSupabase, rejeter, annulerRejet, lireNumeroOriginalDe, lireEtatIa, lireRejet, lireComptage, changerAgence, lireCorrectionsFacture, gestesDeCorrection, lireDepassements, lireDiscussions, lireDiscussionsDeFacture, lireNegociations, lireAvoirs, lireLettres, mettreANegocier, accepterPrix, noterResultat, noterSuivi };
 }
 

@@ -106,6 +106,8 @@ export const ACTIONS_PAR_LA_PORTE = Object.freeze({
   regler_mode_categorie: 'regler_mode_categorie', supprimer_lien_categorie: 'supprimer_lien_categorie', // 190 : la mémoire des catégories (l'étoile d'un article, « Supprimer » dans les Réglages)
   // 113 (spec 10, écran PR 10c) : rejeter une facture (4 motifs) et annuler le rejet (porte seulement, voir ACTIONS_PORTE_SEULEMENT ; une base Supabase garde l'ancien refus, donnees-examiner.js).
   rejeter: 'rejeter_facture', annuler_rejet: 'annuler_rejet_facture',
+  // 198 (R9d) : « Ce sont deux factures différentes » : annuler un « Oui, c'est la même facture » (porte seulement).
+  defaire_meme: 'defaire_meme_facture',
   // 142 (Acquitter 1) : acquitter un point des contrôles d'une facture, et la fenêtre « Annuler » (porte seulement, voir ACTIONS_PORTE_SEULEMENT ; l'écran arrive avec « Acquitter 2 »).
   acquitter_point: 'acquitter_point_facture', annuler_acquittement: 'annuler_acquittement_point',
   // 157 : le rapprochement des BL scannés et des factures (porte seulement, voir ACTIONS_PORTE_SEULEMENT ; rien ne les appelle encore : l'écran arrive avec sa PR).
@@ -136,7 +138,7 @@ export const ACTIONS_PORTE_SEULEMENT = Object.freeze(['modifier_fournisseur', 'm
   'corriger_champ', 'corriger_ligne', 'ajouter_ligne', 'revenir_valeur_lue', 'lignes_semblables',
   'ajouter_contact_fournisseur', 'modifier_contact_fournisseur', 'retirer_contact_fournisseur', 'remettre_contact_fournisseur',
   'noter_appel_fournisseur', 'noter_contacts_groupes', 'annuler_contacts_groupes', 'reconnaitre_iban', 'retirer_iban_reconnu',
-  'ajouter_note_article_reference', 'changer_unite_reference', 'affecter_facture', 'retirer_nom_chantier_lu', 'regler_mode_choix_ia', 'affecter_compte', 'regler_mode_compte', 'supprimer_lien_compte', 'regler_mode_categorie', 'supprimer_lien_categorie', 'rejeter', 'annuler_rejet',
+  'ajouter_note_article_reference', 'changer_unite_reference', 'affecter_facture', 'retirer_nom_chantier_lu', 'regler_mode_choix_ia', 'affecter_compte', 'regler_mode_compte', 'supprimer_lien_compte', 'regler_mode_categorie', 'supprimer_lien_categorie', 'rejeter', 'annuler_rejet', 'defaire_meme',
   'acquitter_point', 'annuler_acquittement', 'choisir_agence', 'compter_essai', 'changer_agence', 'poser_agence', 'retirer_agence',
   'suggerer_negociation', 'ouvrir_negociation', 'regler_reference_negociation', 'regles_lire', 'regles_regler', 'regles_cases_fiabilite', 'regles_exporter',
   'valider_lien_bl', 'refuser_lien_bl', 'reprendre_lien_bl', 'defaire_lien_bl', 'corriger_numero_bl',

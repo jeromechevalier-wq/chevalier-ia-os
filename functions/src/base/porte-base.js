@@ -218,6 +218,8 @@ export const LECTURES_NAVIGATEUR = Object.freeze([
   'v_factures_a_reclamer', 'v_factures_meme_possible', 'v_factures_meme_montants' /* 193 */,
   // 128 (A1b) : les écarts entre la saisie à la main et le PDF lu (le ⓘ de l'écran). Lecture de secours : base sans 128, aucun écart.
   'v_factures_saisie_ecarts', 'factures_meme_confirmes',
+  // 198 (R9d) : les « Oui » en vigueur et la condition du bouton « Ce sont deux factures différentes ». Lecture de secours : base sans 198, aucun bandeau.
+  'v_factures_meme_confirmees',
   // 121 : les « Non, ce sont deux factures » : le couple n'allume plus « Doublon » (décision du 24/12/2026). Lecture seule.
   'factures_meme_refus',
   // Brique A (15/12/2026, migration 105) : l'« Historique » d'une facture (arrivée, lectures de l'IA, modèle, coût) et son total. Lecture de secours : base sans 105, l'écran dit
@@ -313,6 +315,8 @@ export const LECTURES_ASSISTANT = Object.freeze(['factures', 'chantiers', 'etabl
   'v_factures_a_reclamer', 'v_factures_meme_possible', 'v_factures_meme_montants' /* 193 */,
   // 128 (A1b) : les mêmes écarts, pour lire_facture_achat.
   'v_factures_saisie_ecarts', 'factures_meme_confirmes',
+  // 198 (R9d) : les « Oui » en vigueur et la condition du bouton « Ce sont deux factures différentes ». Lecture de secours : base sans 198, aucun bandeau.
+  'v_factures_meme_confirmees',
   'factures_meme_refus', // « Non, ce sont deux factures » : le « Doublon » comme à l'écran
   // Brique A (15/12/2026, migration 105) : l'historique d'une facture, pour lire_facture_achat (mêmes vues et mêmes phrases que l'écran).
   'v_historique_facture', 'v_historique_facture_total',
@@ -381,7 +385,7 @@ export const RPC_INTERDITES_N8N = Object.freeze(['poser_socle', 'poser_reflet', 
   'factures_saisir_main', 'factures_refuser_meme', 'saisir_facture_main', 'refuser_meme_facture', // 121 (A1a) : saisir une facture à la main, refuser un rapprochement : gestes d'une personne
   'facture_main_faire_compter', 'facture_meme_a_trancher', // 189 (A3) : faire compter une saisie sans PDF, le verrou « même facture » : jamais n8n ; fermées aussi par la base (revoke, voie, personne)
   'facture_meme_verrou', 'facture_meme_confirmee', 'facture_saisie_en_double', 'agence_du_fournisseur_saisi', 'scan_du_oui_a_lire', 'saisie_main_poser_lignes', 'relier_lignes_saisies_main', // 191 (A3, lot 2) : les aides du comptage, la lecture du PDF du « Oui » et ses lignes : la porte, la routine ou le rôle de lecture ; jamais n8n
-  'factures_joindre_pdf', 'factures_joindre_pdf_refus', 'scans_rattaches_aux_saisies', 'factures_confirmer_meme', 'factures_trancher_ecart_saisie', 'confirmer_meme_facture', 'trancher_ecart_saisie_facture', // 128 (A1b) : « Oui, c'est la même facture » et l'écart saisie / PDF : gestes d'une personne
+  'factures_joindre_pdf', 'factures_joindre_pdf_refus', 'scans_rattaches_aux_saisies', 'factures_confirmer_meme', 'factures_trancher_ecart_saisie', 'confirmer_meme_facture', 'trancher_ecart_saisie_facture', 'factures_defaire_meme', 'defaire_meme_facture', // 128 (A1b) + 198 : « Oui, c'est la même facture » et l'écart saisie / PDF : gestes d'une personne
   'factures_acquitter_point', 'factures_annuler_acquittement', 'acquitter_point_facture', 'annuler_acquittement_point', // 142 (Acquitter 1) : acquitter un point, l'annuler : gestes d'une personne ; fermés aussi à n8n par la base (revoke, voie, garde)
   'valider_lien_bl', 'refuser_lien_bl', 'reprendre_lien_bl', 'defaire_lien_bl', 'corriger_numero_bl', // 157 (rapprochement des BL) : gestes d'une personne ; fermés aussi à n8n par la base (revoke, voie, garde)
   // 145 (« plus de validation ») : faire compter une facture (choisir son agence), l'essai chiffré, la règle d'ordre et l'interrupteur : jamais n8n ; fermés aussi par la base (revoke, voie, personne)
@@ -412,7 +416,7 @@ export const MARQUE_N8N_FERMEE = 'porte_n8n_fermee';
  * n8n n'atteint la base que par cette porte : il reste donc hors des vues d'affectation. La lecture par la porte ne nomme qu'une relation (aucune jointure, « select »
  * ne prend que des colonnes de cette relation, porte-requetes.js) : aucune autre route ne permet de nommer ces vues.
  */
-export const LECTURES_INTERDITES_N8N = Object.freeze(['factures_pdf_joints', 'factures_rejets', 'v_factures_a_reclamer', 'v_factures_meme_possible', 'v_factures_meme_montants', 'v_factures_saisie_ecarts', 'factures_meme_confirmes', 'factures_meme_refus', 'factures_saisie_ecarts_gardes', 'v_affectation_lignes', 'v_affectation_endroits', 'v_factures_destinations', 'v_factures_affectees', 'affectations_reparties', 'v_affectations_reparties_ecarts', 'v_factures_avancement',
+export const LECTURES_INTERDITES_N8N = Object.freeze(['factures_pdf_joints', 'factures_rejets', 'v_factures_a_reclamer', 'v_factures_meme_possible', 'v_factures_meme_montants', 'v_factures_saisie_ecarts', 'factures_meme_confirmes', 'factures_meme_refus', 'v_factures_meme_confirmees', 'factures_saisie_ecarts_gardes', 'v_affectation_lignes', 'v_affectation_endroits', 'v_factures_destinations', 'v_factures_affectees', 'affectations_reparties', 'v_affectations_reparties_ecarts', 'v_factures_avancement',
   'v_chantiers_lus_bons', 'v_noms_chantiers_lus', 'noms_chantiers_lus', // 136 (AF5a) : propositions et écritures retenues, jamais n8n
   'v_chantiers_lus_factures', // 166 : le chantier lu en tête d'une facture sans bon
   'v_chantiers_vendu', 'v_chantiers_vendus_historique', 'v_rentabilite_chantiers', 'chantiers_vendus', 'rentabilite_modes', // 187 (rentabilité) : vues et tables, jamais n8n

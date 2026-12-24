@@ -125,6 +125,19 @@ export async function poserFauxReseau(page, options = {}) {
         Object.assign(fr, { statut: avant, motif_refus: null, date_decision: avant === 'acceptee' ? maintenant() : null, decide_par: avant === 'acceptee' ? 'test@exemple.example' : null });
         return rep({ ok: true, retour: avant === 'acceptee' ? 'acceptee' : 'a_traiter', raison: faux.raisonAnnulation ?? null }) // `faux.raisonAnnulation` : l'agence ou le chantier d'avant a disparu (C11);
       }
+      // 198 (R9d) : « Ce sont deux factures différentes ». `faux.memeConfirmees` : les lignes de la vue (absente par défaut : 404, base sans 198) ; `faux.defaire` : la réponse de la porte ;
+      // `faux.refusDefaire` = { code, message } : la porte refuse ; `faux.defaireEnPanne` : 500 sans phrase. Après un clic réussi, la ligne n'est plus rendue.
+      if (u.pathname === '/rest/v1/v_factures_meme_confirmees') return faux.memeConfirmees ? liste(filtre(faux.memeConfirmees, u, ['autre_id'])) : rep({ code: 'relation_inconnue', message: 'Table ou vue inconnue.' }, 404);
+      if (u.pathname === '/action/defaire_meme_facture' && init.method === 'POST' && !init.interne) {
+        for (const a of [...faux.attentes]) if (a.chemin === u.pathname) await a.promesse;
+        if (faux.defaireEnPanne) return rep({}, 500);
+        if (faux.refusDefaire) return rep({ ok: false, ...faux.refusDefaire }, 409);
+        (faux.defairesRecus ??= []).push(structuredClone(corps));
+        faux.memeConfirmees = (faux.memeConfirmees ?? []).filter((x) => x.autre_id !== corps.autre_id);
+        const fr = faux.factures.find((x) => x.id === corps.autre_id);
+        if (fr?.statut === 'refusee') { Object.assign(fr, { statut: faux.defaire?.recue_retour === 'acceptee' ? 'acceptee' : 'a_valider', motif_refus: null, date_decision: null, decide_par: null }); faux.rejets = (faux.rejets ?? []).filter((x) => x.facture_id !== fr.id); }
+        return rep({ ok: true, deja_fait: false, lignes_archivees: 0, champs_remis: [], ...(faux.defaire ?? {}) });
+      }
       if (u.pathname === '/rest/v1/factures_rejets') return liste(filtre(faux.rejets ?? [], u, ['facture_id']));
       // Spec 10, PR 10d : la vue de l'état calculé (104). Absente par défaut (base sans 104 : l'étiquette prend le mot de repli) ; `faux.etatsIa` = { idFacture: { cases_attendues, cases_decidees, marquee_traitee } } :
       // une ligne par facture connue (2 cases attendues, aucune décidée, sauf indication), avec le statut du moment ; `faux.etatIaEnPanne` : la lecture échoue (500).
