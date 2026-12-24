@@ -5,6 +5,12 @@
    dessinés par chaque module (css/tresorerie.css). Ce qui n'est pas la feuille (boutons-filtres, bandeaux, onglets, bulles ⓘ, liste « PAR ») garde les couleurs du thème.
    Les couleurs d'état ont été choisies pour le fond blanc : contraste d'au moins 4,5:1 pour le texte (mesuré par tests/e2e/tresorerie-mode-clair.spec.js), et la couleur ne porte jamais seule le sens
    (le mot est toujours écrit). Ordinateur seulement. Toutes les classes commencent par « feuille-excel » : rien ne change sur les autres écrans. */
+/* Une alerte « à regarder » (Trésorerie : montant payé différent de la facture), dans la feuille comme dans une fenêtre : jaune, jamais rouge, texte sombre quel que soit le thème. */
+.feuille-excel-cadre, .feuille-excel, .feuille-excel-fenetre, .feuille-excel-alerte {
+  --feuille-jaune: #ffd84d;
+  --feuille-jaune-trait: #b38600;
+}
+.feuille-excel-alerte { --feuille-texte: #1b1b1b; }
 .feuille-excel-cadre, .feuille-excel, .feuille-excel-fenetre {
   --feuille-fond: #ffffff;
   --feuille-texte: #1b1b1b;

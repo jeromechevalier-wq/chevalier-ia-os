@@ -172,6 +172,15 @@ function feuilleXml({ lignes, largeurs, gel = null, filtre = null, actif = false
 // ————— Un onglet de mois : le tableau de l'écran —————
 const FOND_DE_L_ETAT = Object.freeze({ impaye: 'impaye', paye: 'paye', recu: 'paye', a_recevoir: 'a_recevoir', delegation: 'delegation', delegation_reglee: 'delegation' });
 
+// 199 : les phrases de l'écart entre le montant payé et la facture, les MÊMES qu'à l'écran (js/modules/tresorerie/logique.js ; un test les compare).
+const eurosExacts = (c) => `${(Math.abs(c) / 100).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).replace(/[\u202f\u00a0 ]/g, '\u00a0')}\u00a0€`;
+export function phraseEcartPaye(e, montantSigne) {
+  if (e.facture === null) return '⚠ la facture n’a plus de montant dans les Achats';
+  if (e.sens_change) return montantSigne > 0 ? '⚠ la facture est devenue une facture dans les Achats' : '⚠ la facture est devenue un avoir dans les Achats';
+  if (e.parts > 1) return `⚠ parts : ${eurosExacts(e.total)} · facture à ${eurosExacts(e.facture)} : écart de ${eurosExacts(e.ecart)}`;
+  return `⚠ facture à ${eurosExacts(e.facture)} : écart de ${eurosExacts(e.ecart)}`;
+}
+
 function remarquesDe(l) {
   const r = [];
   if (!l.nom) r.push(bulleManquante(l, 'nom'));
@@ -187,6 +196,7 @@ function remarquesDe(l) {
   if (l.urgent) r.push('urgent');
   if (l.a_confirmer) r.push(`montant à confirmer : ${BULLES.montantAConfirmer}`);
   if (l.date_a_verifier) r.push(BULLES.dateAVerifier);
+  if (l.ecart_paye) r.push(phraseEcartPaye(l.ecart_paye, l.montant));
   if (l.nb_parts > 1) r.push(`${l.rang} sur ${l.nb_parts}`);
   if (l.report) r.push('reportée d’un mois précédent');
   const illisible = (v) => v !== null && v !== undefined && v !== '' && !JOUR.test(String(v));
@@ -312,6 +322,7 @@ export const ACTIONS_EN_CLAIR = Object.freeze({
   defaire: 'changement défait', regler_depart: 'jour de départ réglé', retrait_auto: 'retirée automatiquement', remise_auto: 'remise automatiquement', date_lue: 'date lue sur la facture',
   fusionner_societes: 'sociétés réunies', modifier_repetition: 'dépense qui revient modifiée', generer_ligne: 'ligne créée à l’avance par une dépense qui revient', reprise: 'reprise du classeur',
   relier: 'reliée à la facture reçue par les Achats', pas_doublon: 'marquées : ce sont deux factures',   // T2 (migration 101)
+  figer_montant: 'montant payé noté',   // 199
 });
 const PAR_OU_EN_CLAIR = Object.freeze({ ecran: 'à l’écran', assistant: 'par l’assistant', 'assistant:claude': 'par l’assistant', 'assistant:chatgpt': 'par l’assistant', migration: 'à l’installation', base: 'par la base' });
 /** « ecran » → « à l’écran » ; « robot:… » et « n8n… » → « automatique » ; inconnu : écrit tel quel. */
@@ -328,6 +339,7 @@ export const NOMS_CHAMPS_EN_CLAIR = Object.freeze({
   societe: 'société', nom: 'nom', sens: 'sens', famille: 'famille', salaires: 'salaires', avoir: 'avoir', date_echeance: 'échéance', date_saisie: 'date à payer',
   date_lue: 'date lue', regle_le: 'payée le', moyen: 'moyen', urgent: 'urgent', a_confirmer: 'montant à confirmer', delegation: 'délégation', delegation_payee_le: 'payée par le client le',
   commentaire_retrait: 'raison du retrait', retrait_auto: 'retirée automatiquement', pont_fige: 'figée par une personne', periodicite: 'revient', jour: 'jour', prochaine_le: 'prochaine ligne le',
+  montant_regle: 'montant payé', avoir_regle: 'avoir au paiement', corrigee_apres: 'facture corrigée après le paiement',
   arretee_le: 'arrêtée le', archive_le: 'archivée le', depart_le: 'jour de départ', date_solde: 'date du solde', rang: 'part', archive: 'archivée', coche_le: 'cochée le', coche_par: 'cochée par', ligne: 'ligne', origine: 'origine', lot: 'lot',
 });
 /** Les identifiants techniques (« id », « …_id ») ne disent rien à une personne : ils ne sont pas écrits dans « Avant / Après ». */
@@ -338,7 +350,7 @@ const MOYENS_EN_CLAIR = Object.freeze({ virement: 'virement', prelevement: 'pré
 const SENS_EN_CLAIR = Object.freeze({ client: 'client', fournisseur: 'fournisseur' });
 const FAMILLES_EN_CLAIR = Object.freeze({ normal: 'normale', cotisations: 'cotisations', tva: 'TVA' });
 const PERIODICITES_EN_CLAIR = Object.freeze({ mois: 'chaque mois', trimestre: 'chaque trimestre', annee: 'chaque année' });
-const CLES_MONTANT = new Set(['montant', 'montant_ttc', 'montant_prochain', 'montant_piece', 'montant_signe']);
+const CLES_MONTANT = new Set(['montant', 'montant_ttc', 'montant_prochain', 'montant_piece', 'montant_signe', 'montant_regle']);
 const enClair = (dico, v) => (typeof v === 'string' && Object.hasOwn(dico, v) ? dico[v] : v);
 const dateLongue = (d) => { const x = JOUR.exec(String(d ?? '')); return x ? `${x[3]}/${x[2]}/${x[1]}` : ''; };
 const QUAND = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}:\d{2})$/;

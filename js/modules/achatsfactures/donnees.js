@@ -23,7 +23,7 @@ export { TABLE_FACTURES, TABLE_CHANTIERS, TABLE_AGENCES, TABLE_LIGNES, COLONNES_
 /** Colonnes légères de la liste : pas le texte brut du PDF ni l'analyse (`extraction`, lourde : lue à part, seulement pour les factures « à valider »). */
 export const COLONNES_FACTURES = ['id', 'fournisseur', 'numero', 'date_facture', 'montant_ht', 'montant_tva', 'montant_ttc', 'statut', 'motif_refus', 'date_decision', 'decide_par', 'created_at',
   'extraction_erreur', 'acceptee_malgre_alerte', 'type_document', 'fournisseur_siren', 'numero_normalise', 'iban_normalise', 'lignes_etat', 'lignes_somme_ht',
-  'chantier_id', 'etablissement_id']; // PR A d'Achats (03/12/2026) : plus de lecture de l'e-mail d'origine côté Factures (D36, D37, D38)
+  'chantier_id', 'etablissement_id', 'fichier_path' /* A4 : une facture avec son PDF n'est jamais « saisie sans PDF » */]; // PR A d'Achats (03/12/2026) : plus de lecture de l'e-mail d'origine côté Factures (D36, D37, D38)
 export const COLONNES_ANALYSES = ['id', 'extraction'];
 /** Colonnes des factures à valider : juste de quoi ordonner les factures à valider. */
 export const COLONNES_PILE = ['id', 'statut', 'created_at'];
@@ -157,8 +157,8 @@ export function creerDonnees({ client, actions }) {
       for (const l of a.lignes) par[l.id] = l.extraction;
       // M16 : un SIREN ou un SIRET saisi à la main remplace la lecture, comme sur la fiche (pastilles de contrôle, agence proposée).
       let corrigee = fusionnerExtractions(liste, par).map((f) => (sirens.has(f.id) ? avecSirenAffiche(f, sirens.get(f.id)) : f));
-      // A4 : une saisie sans PDF n'a aucune analyse. La vue n'est lue que s'il y a une facture à traiter sans analyse ni erreur de lecture.
-      const muettes = new Set(liste.filter((f) => f.statut === 'a_valider' && !par[f.id] && !f.extraction_erreur).map((f) => f.id));
+      // A4 : une saisie sans PDF n'a aucune analyse. La vue n'est lue que s'il y a une facture à traiter sans PDF, sans analyse ni erreur de lecture.
+      const muettes = new Set(liste.filter((f) => f.statut === 'a_valider' && !f.fichier_path && !par[f.id] && !f.extraction_erreur).map((f) => f.id));
       const sansPdf = muettes.size ? await lireSansPdf(c) : new Set();
       if (sansPdf?.size) corrigee = corrigee.map((f) => (muettes.has(f.id) && sansPdf.has(f.id) ? { ...f, sans_pdf: true } : f));
       // Les « Non, ce sont deux factures » ne sont lus que s'il y a une facture à traiter sans numéro.

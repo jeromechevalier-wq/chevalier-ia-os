@@ -27,7 +27,7 @@ import { estIdDeVuePerso } from '../achatscommun/preferences-listes.js';
 import { lireEtat, poserEtat } from './etat.js';
 import { dessinerAcces, zoneChargement, zoneErreur } from './acces.js';
 import {
-  ROUTE_TABLEAU, BULLES, BULLE_MONTANT_VUE, BULLE_VUE_ILLISIBLE, COLONNES_FILTRE, LEGENDE, OPTIONS_TRI, critereDuTri, texteTrie, triDuCritere, MOT_ETAT, TEXTES, TOTAUX_AFFICHES, TOUT_EFFACER, VUES_TABLEAU, VUE_DELEGATION, VUE_DEPART, bulleManquante, cleNom,
+  ROUTE_TABLEAU, BULLES, BULLE_MONTANT_VUE, BULLE_VUE_ILLISIBLE, COLONNES_FILTRE, LEGENDE, OPTIONS_TRI, critereDuTri, texteTrie, triDuCritere, MOT_ETAT, TEXTES, TOTAUX_AFFICHES, TOUT_EFFACER, VUES_TABLEAU, VUE_DELEGATION, VUE_DEPART, bulleManquante, cleNom, TEXTES_ECART, bulleEcartPaye, phraseEcartPaye,
   dateCourte, entreesVues, etatEtReglement, etatVueValide, etiquetteEcheance, eurosTotal, filtrerRecherche, libelleMoyen, libelleOnglet, mentionEtat, messageErreur, montantCase, nomVue, sousTitre,
   nbFacturesAffichees, texteFiltresGroupes, texteNbLignes, texteRetardImpression, texteVide, totauxAffiches, vueTableau,
 } from './logique.js';
@@ -53,6 +53,9 @@ export { TEXTES_AJOUTER, TEXTE_ATTENTE_BASE };
 const LARGEURS = Object.freeze({ nom: '170px', numero: '18%', date: '11%', montant: '14%', echeance: '22%', etatRegle: '22%', etat: '14%', regleLe: '8%', par: '13%' });
 /** Largeur minimale lisible de chaque colonne, en pixels : au-dessous, le cadre défile en travers (la colonne des noms et les numéros restent figés à gauche). */
 const MINIMUMS = Object.freeze({ nom: 170, numero: 120, date: 76, montant: 104, echeance: 150, etatRegle: 140, etat: 110, regleLe: 76, par: 76 });
+/** 199 : quand l'onglet montre une alerte « montant payé différent de la facture », la colonne du montant s'élargit pour que la phrase se lise (dessin du 24/12). Sans alerte : rien ne change. */
+const MINIMUM_MONTANT_AVEC_ECART = 188;   // au-delà, la somme des minimums dépasse la feuille d'un écran de 1280 et elle défile en travers
+const LARGEURS_AVEC_ECART = Object.freeze({ ...LARGEURS, numero: '13%', date: '10%', montant: '28%', echeance: '17%', etatRegle: '19%' });   // toujours 100 % avec « PAR » : la feuille ne s'élargit pas
 /** Marge gardée sous la fenêtre de la feuille (pixels) quand sa hauteur est calculée pour que les onglets et la barre d'état restent visibles. Hauteur minimale du cadre : quelques lignes. */
 const MARGE_BAS = 16;
 /** PR D2 : le premier dessin attend les colonnes choisies au plus ce temps (millisecondes) ; au-delà, colonnes par défaut puis redessin quand elles arrivent. */
@@ -286,7 +289,10 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
   function celluleMontant(l) {
     if (l.montant === null) return h('td', { class: 'tresorerie-montant', dataset: { libelle: TEXTES.colonnes.montant, role: 'montant' } }, valeurManquante(bulleManquante(l, 'montant'), TEXTES.colonnes.montant));
     return h('td', { class: 'tresorerie-montant', dataset: { libelle: TEXTES.colonnes.montant, role: 'montant' } }, montantCase(l.montant),
-      l.a_confirmer ? h('small', { class: 'tresorerie-a-confirmer', dataset: { role: 'a-confirmer' } }, 'montant à confirmer ', iconeInfo(BULLES.montantAConfirmer, 'Montant à confirmer')) : null);
+      l.a_confirmer ? h('small', { class: 'tresorerie-a-confirmer', dataset: { role: 'a-confirmer' } }, 'montant à confirmer ', iconeInfo(BULLES.montantAConfirmer, 'Montant à confirmer')) : null,
+      // 199 : payée, et la facture des Achats dit autre chose (jaune, jamais rouge). Sans écart : rien de plus dans la case.
+      l.ecart_paye ? h('div', { class: 'tresorerie-ecart-zone' }, h('span', { class: 'tresorerie-ecart', dataset: { role: 'ecart-paye' } }, phraseEcartPaye(l.ecart_paye, l.montant)),
+        h('span', { class: 'tresorerie-ecran-seulement' }, iconeInfo(bulleEcartPaye(l.ecart_paye, l.montant, l.regle_le), TEXTES_ECART.bulle, { roleTexte: 'bulle-ecart-paye' }))) : null);
   }
 
   function celluleEcheance(l) {
@@ -364,7 +370,8 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
     const vide = lignes.length ? null : h('div', { class: 'etat-vide carte-section', role: 'status', dataset: { etat: 'vide' } }, h('p', {}, texteVide(filtreActif && !(reponse.vue === 'mois' && !reponse.lignes.length))));   // D1 : un mois sans aucune facture n'accuse pas le filtre
     if (vide && !filtreActif) return zoneFeuille(null, vide);   // un mois sans aucune facture : pas de tableau
     // Un filtre qui vide la liste garde l'en-tête (et ses ▾) : on peut toujours retirer le filtre.
-    const ecran = (id) => ({ id, largeur: LARGEURS[id], min: MINIMUMS[id], th: enteteColonne(DEF_COLONNE[id]) });
+    const avecEcart = reponse.lignes.some((l) => l.ecart_paye);
+    const ecran = (id) => ({ id, largeur: (avecEcart ? LARGEURS_AVEC_ECART : LARGEURS)[id], min: id === 'montant' && avecEcart ? MINIMUM_MONTANT_AVEC_ECART : MINIMUMS[id], th: enteteColonne(DEF_COLONNE[id]) });
     // PR D2 : seulement les colonnes affichées, dans l'ordre choisi. Une colonne cachée l'est aussi à l'impression (ÉTAT cachée = ÉTAT et RÉGLÉ LE cachées) ; l'export Excel (serveur) les garde.
     const ids = colonnesAffichees();
     const colonnes = ids.flatMap((id) => (id !== 'etatRegle' ? [ecran(id)] : [{ ...ecran('etatRegle'), impression: 'jamais' },

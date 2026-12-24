@@ -318,6 +318,7 @@ select 'R|neuf_vue|' || count(*) || '|' || coalesce(string_agg(v.nom || '|' || v
   exiger(psql('base_rev', ['-1', '-f', path.join(ICI, 'scripts', '122-revenir.sql')]), 'retour arrière rejoué');
   jouer('base_rev', f122);
   jouer('base_rev', path.join(dossierNeuf, n129));
+  jouer('base_rev', path.join(dossierNeuf, neuves.find((f) => f.startsWith('199'))));   // APRÈS 122 et 129 : rejouer 199
   verifier('T1-17 rejouer la 122 après le retour arrière remet la vue et le droit ; le mouvement se lit de nouveau', () => {
     egal(md5Vue('base_rev'), md5Neuve, 'texte de la vue de la 122');
     egal(peutExecuter('base_rev', 'porte'), 't', 'porte exécute de nouveau la fonction');
@@ -327,6 +328,7 @@ select 'R|neuf_vue|' || count(*) || '|' || coalesce(string_agg(v.nom || '|' || v
   jouer('base_007', path.join(dossierNeuf, n007));
   jouer('base_007', f122);
   jouer('base_007', path.join(dossierNeuf, n129));
+  jouer('base_007', path.join(dossierNeuf, neuves.find((f) => f.startsWith('199'))));
   verifier('T1-17 après un rejeu de 007 seul, rejouer la 122 referme l\'exécution des quatre robots et laisse porte', () => {
     for (const ro of ROBOTS) egal(peutExecuter('base_007', ro), 'f', `${ro} après 007 puis 122`);
     egal(peutExecuter('base_007', 'porte'), 't', 'porte');
@@ -334,6 +336,54 @@ select 'R|neuf_vue|' || count(*) || '|' || coalesce(string_agg(v.nom || '|' || v
   verifier('T1-1 la 082 d\'avant et celle d\'aujourd\'hui ne diffèrent que par la reprise R7 (une ligne retirée, sept ajoutées)', () => {
     const d = spawnSync('diff', [path.join(ANCIEN, 'migrations', n082), path.join(dossierNeuf, n082)], { encoding: 'utf8' }).stdout.split('\n');
     egal([d.filter((l) => l.startsWith('< ')).length, d.filter((l) => l.startsWith('> ')).length], [1, 7], 'lignes retirées / ajoutées');
+  });
+  // ———— T60 (199) : payer AVANT d'installer 199, installer, puis défaire et laisser la routine noter les montants (C6 sans clé, C12, C13 à l'installation, C15).
+  const f199 = path.join(dossierNeuf, neuves.find((f) => f.startsWith('199')));
+  sql('postgres', 'create database base_199');
+  for (const f of neuves.filter((x) => !x.startsWith('199'))) jouer('base_199', path.join(dossierNeuf, f));
+  sql('base_199', `grant porte, ${ROBOTS.join(', ')} to current_user with set true, inherit false`);
+  const E = ESPACES[0];
+  jouer('base_199', ecrireScript('semis199.sql', `${ENTETE(E, 'migration')}\n${SEMIS(E, 'T60')}`));
+  const ECH = (num) => `(select v.echeance_id from public.tresorerie_v_echeances v where v.numero = '${num}')`;
+  jouerEnPorte('base_199', E, 'alice@exemple.test', `
+do $$ begin
+  perform public.tresorerie_regler(${ECH('F-1')}, public.tresorerie_aujourdhui(), 'virement');
+  perform public.tresorerie_regler(${ECH('F-2')}, public.tresorerie_aujourdhui(), 'cheque');
+  perform public.tresorerie_remettre_a_payer(${ECH('F-2')});
+  perform public.tresorerie_regler(${ECH('FA-T60')}, public.tresorerie_aujourdhui(), 'virement');   -- payée avant 199 : non figée à l'installation
+end $$;`, 'payer.sql');
+  const avant199 = lire('base_199');
+  const colonnes199 = colonnesVue('base_199');
+  jouer('base_199', f199);
+  verifier('C12 (199) avant / après la migration sur une base avec des données : mêmes lignes, mêmes montants, mêmes colonnes de la vue', () => {
+    egal(lire('base_199'), avant199, 'lecture');
+    egal(colonnesVue('base_199'), colonnes199, 'colonnes');
+  });
+  const ETAT = (num) => `select 'R|' || (e.regle_le is not null) || '|' || coalesce(e.montant_regle::text, '-') from public.tresorerie_echeances e where e.id = ${ECH(num)};`;
+  verifier('C6 (199, sans clé) défaire un « Remettre à payer » écrit AVANT 199 : la ligne redevient payée, sans montant inventé', () => {
+    const r = jouerEnPorte('base_199', E, 'alice@exemple.test', `
+do $$ begin
+  perform public.tresorerie_defaire((select h.id from public.tresorerie_historique h where h.action = 'remettre_a_payer' order by h.ordre desc limit 1));
+end $$;
+${ETAT('F-2')}`, 'defaire199.sql');
+    egal(r, ['R|true|-'], 'payée ; ligne saisie à la main : aucun montant noté');
+  });
+  const ROUTINE = `
+select set_config('app.utilisateur', 'robot:routine', false), set_config('app.par_ou', 'robot:routine', false);
+select 'R|liste|' || count(*) from public.tresorerie_pont_a_figer();
+do $$ declare r record; begin for r in select cible_id from public.tresorerie_pont_a_figer() loop perform public.tresorerie_pont_figer(r.cible_id); end loop; end $$;
+select 'R|apres|' || count(*) from public.tresorerie_pont_a_figer();
+`;
+  verifier('C13 (199, installation) une ligne des Achats payée et non notée est notée par la routine, une seule fois', () => {
+    egal(jouerEnPorte('base_199', E, 'alice@exemple.test', ROUTINE, 'routine.sql'), ['R|liste|1', 'R|apres|0'], 'liste avant / après');
+    egal(jouerEnPorte('base_199', E, 'alice@exemple.test', ETAT('FA-T60'), 'etat.sql'), ['R|true|90.00'], 'montant noté');
+  });
+  const figes199 = () => jouerEnPorte('base_199', E, 'alice@exemple.test', "select 'R|' || coalesce(string_agg(e.id || ':' || e.montant_regle, ',' order by e.id), '') from public.tresorerie_echeances e where e.montant_regle is not null;", 'figes.sql');
+  const avantRejeu199 = figes199();
+  for (const prefixe of ['082', '122', '129', '199']) jouer('base_199', path.join(dossierNeuf, neuves.find((f) => f.startsWith(prefixe))));
+  verifier('C15 (199) rejeu de 082, 122, 129 puis 199 : aucune erreur, montants notés intacts, vue de 199', () => {
+    egal(figes199(), avantRejeu199, 'montants notés');
+    egal(md5Vue('base_199'), md5Vue('base_b'), 'texte de la vue');
   });
   console.log(`Durée totale de l'essai : ${Math.round((Date.now() - debutTotal) / 1000)} s.`);
 }

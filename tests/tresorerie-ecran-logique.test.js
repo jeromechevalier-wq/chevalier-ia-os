@@ -8,6 +8,8 @@ import {
 } from '../js/modules/tresorerie/logique.js';
 import { numerosDeLignes, largeurMinimale, LARGEUR_NUMEROS } from '../js/os/feuille-excel.js';
 import { creerDonnees } from '../js/modules/tresorerie/donnees.js';
+import { phraseEcartPaye, bulleEcartPaye, bandeauEcartPaye } from '../js/modules/tresorerie/logique.js';
+import { phraseEcartPaye as phraseEcartExcel } from '../functions/src/base/tresorerie-excel.js';
 
 const DOSSIER = new URL('../js/modules/tresorerie/', import.meta.url);
 const sansComm = (t) => t.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '').replace(/\s\/\/ .*$/gm, '');
@@ -165,5 +167,32 @@ describe('L look façon Excel : logique pure', () => {
     assert.equal(texteNbLignes(3, 8), '3 sur 8 factures');
     assert.equal(texteRetardImpression(0, 0), '');
     assert.match(texteRetardImpression(2, 20000), /^2 factures en retard, 200,00\s€\.$/);
+  });
+});
+
+describe('T60 (199) les phrases de l\'écart', () => {
+  const E = { paye: 120000, total: 120000, facture: 110000, ecart: 10000, parts: 1, sens_change: false };
+  const plat = (s) => s.replace(/[\u202f\u00a0]/g, ' ');
+  const CAS = [
+    ['C3 une part', E, -120000, '⚠ facture à 1 100,00 € : écart de 100,00 €'],
+    ['C3 écart négatif : toujours écrit sans signe', { ...E, facture: 130000, ecart: -10000 }, -120000, '⚠ facture à 1 300,00 € : écart de 100,00 €'],
+    ['C8 plusieurs parts', { ...E, parts: 2, total: 100000, facture: 115000, ecart: 15000 }, -50000, '⚠ parts : 1 000,00 € · facture à 1 150,00 € : écart de 150,00 €'],
+    ['C9 devenue un avoir', { ...E, sens_change: true }, -120000, '⚠ la facture est devenue un avoir dans les Achats'],
+    ['C9 devenue une facture', { ...E, sens_change: true }, 120000, '⚠ la facture est devenue une facture dans les Achats'],
+    ['C10 plus de montant', { ...E, facture: null, ecart: null }, -120000, '⚠ la facture n’a plus de montant dans les Achats'],
+  ];
+  for (const [nom, e, signe, attendu] of CAS) {
+    test(`${nom} : la phrase de l'écran, et la même dans le fichier Excel`, () => {
+      assert.equal(plat(phraseEcartPaye(e, signe)), attendu);
+      assert.equal(plat(phraseEcartExcel(e, signe)), plat(phraseEcartPaye(e, signe)));
+    });
+  }
+  test('C3 la bulle et le bandeau disent le montant payé, la date, la facture d\'aujourd\'hui, et que le montant payé ne change pas', () => {
+    assert.equal(plat(bulleEcartPaye(E, -120000, '2026-11-12')), 'Tu as payé 1 200,00 € le 12/11/2026. Depuis, la facture a été corrigée dans les Achats : elle est à 1 100,00 €. Le montant payé ne change pas.');
+    assert.ok(!/ le /.test(bulleEcartPaye({ ...E, parts: 2 }, -120000, '2026-11-12').split('.')[0]), 'plusieurs parts : pas de date unique');
+    const b = bandeauEcartPaye(E, -120000);
+    assert.equal(plat(b.titre), '⚠ Payé 1 200,00 €, facture à 1 100,00 € : écart de 100,00 €.');
+    assert.match(b.suite, /Le montant payé ne change pas\.$/);
+    assert.match(bandeauEcartPaye({ ...E, facture: null, ecart: null }, -120000).titre, /n’a plus de montant/);
   });
 });
