@@ -2755,8 +2755,8 @@ export function creerAssistantAchats({
       phrase = n === 0 ? 'Essai : aucune facture restante ne passerait « Traitée ». Rien n\'a été écrit.'
         : `Essai : ${n} facture(s) restante(s) (${r.acceptees} comptée(s), ${r.a_valider} à valider) passeraient « Traitée ». Exclues : ${exclues.sansAgence} sans agence, ${exclues.refusees} refusée(s), ${exclues.test} de test, ${exclues.dejaTraitees} déjà traitée(s). Rien n'a été écrit.`;
     } else {
-      phrase = n === 0 ? `Essai : aucune facture qui compte depuis avant le ${accepteeAvant} ne passerait « Traitée ». Rien n'a été écrit.`
-        : `Essai : ${n} facture(s) qui compte(nt) depuis avant le ${accepteeAvant} passeraient « Traitée ». Rien n'a été écrit.`;
+      phrase = n === 0 ? `Essai : aucune facture comptée avant le ${accepteeAvant} ne passerait « Traitée ». Rien n'a été écrit.`
+        : `Essai : ${n} facture(s) comptée(s) avant le ${accepteeAvant} passeraient « Traitée ». Rien n'a été écrit.`;
     }
     return {
       filtre, fournisseurId: fournisseurId ?? null, nombre: n,

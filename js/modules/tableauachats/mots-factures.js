@@ -10,7 +10,7 @@ export const MOTS_AVANT = Object.freeze({
   aDecider: 'À décider', aideADecider: 'Factures en attente de décision (hors taxes).',
   voirADecider: (n) => `Voir les ${n} ${s(n, 'facture', 'factures')} à décider`,
   resumeAucune: 'Aucune facture à décider.', resumeADecider: (n) => s(n, 'facture à décider', 'factures à décider'),
-  aideAchatsDuMois: 'Factures qui comptent du mois en cours, hors taxes, comparées au mois précédent.',
+  aideAchatsDuMois: 'Factures comptées du mois en cours, hors taxes, comparées au mois précédent.',
   aideTop3: 'Part des achats comptés qui revient aux trois premiers fournisseurs.',
   achatsParMois: 'Achats comptés par mois', aideAchatsParMois: 'Douze mois glissants, factures qui comptent, hors taxes (les avoirs comptent en négatif).',
   colonneAccepte: 'Compté',

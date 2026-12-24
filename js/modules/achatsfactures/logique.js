@@ -536,7 +536,7 @@ export function valeursDeFiltre(factures) {
 const eurosSaisis = (texte) => eurosDeCentimes(centimesSaisis(texte));
 
 /** Les mots des pastilles, interrupteur éteint. Allumé, la liste donne ceux de achatscommun/mots-sans-validation.js (ce fichier-ci reste sans import de ce côté : il est copié à plat côté serveur). */
-const MOTS_FILTRES = Object.freeze({ etat: 'Statut', motEtat: (v) => LIBELLE_STATUT[v] ?? v, decidee: 'Décidée', malgreAlerte: 'Comptée malgré une alerte', sansMalgreAlerte: 'Pas comptée malgré une alerte' });
+const MOTS_FILTRES = Object.freeze({ etat: 'Statut', motEtat: (v) => LIBELLE_STATUT[v] ?? v, decidee: 'Décidée', malgreAlerte: 'Comptée malgré une alerte', sansMalgreAlerte: 'Comptée sans alerte' });
 
 /** Pastilles des filtres actifs, sous la barre (la recherche n'en a pas : elle est visible dans son champ). Dans l'ordre des colonnes. */
 export function pastillesFiltres(c, formaterDate, mots = MOTS_FILTRES) {

@@ -53,7 +53,7 @@ export function resteSiAccepte(ch) {
   if (!ch || !ch.budget_renseigne || !nombre(ch.reste_ht) || !nombre(ch.en_attente_ht) || ch.en_attente_ht === 0) return null;
   return arrondi(ch.reste_ht - ch.en_attente_ht);
 }
-export const texteResteSiAccepte = (ch) => { const v = resteSiAccepte(ch); return v === null ? null : `${euros(v)} si l’attente compte`; };
+export const texteResteSiAccepte = (ch) => { const v = resteSiAccepte(ch); return v === null ? null : `${euros(v)} si l’attente est comptée`; };
 
 /** Une facture lue dans v_td_factures, remise en forme (montant en nombre, statut connu) ; null si elle n'a pas d'identifiant. */
 export function factureDeLigne(l) {

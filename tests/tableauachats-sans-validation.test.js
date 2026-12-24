@@ -51,3 +51,12 @@ test('TB-d filtre de la liste : « Voir les N factures » et « N à contrôler 
   for (const n of [1, 2]) assert.equal(MOTS_AVANT.horsPeriode(n), texteHorsPeriode(n));
   assert.equal(MOTS_AVANT.statuts.a_valider, STATUT_A_VALIDER);
 });
+
+test('T30 interrupteur éteint : « Acceptée » de la base devient « Comptée » dans la liste, le filtre et l’export', async () => {
+  const { motCompte } = await import('../js/modules/tableauachats/colonnes.js');
+  const l = [{ facture_id: '1', statut: 'acceptee', statut_fr: 'Acceptée' }, { facture_id: '2', statut: 'refusee', statut_fr: 'Refusée' }].map(motCompte);
+  assert.deepEqual(l.map((f) => f.statut_fr), ['Comptée', 'Refusée']);
+  assert.deepEqual(filtrerFactures(l, { statut: { type: 'liste', choix: ['Comptée'] } }).map((f) => f.facture_id), ['1']);
+  const { fichierFactures } = await import('../js/modules/tableauachats/csv.js');
+  assert.equal(fichierFactures(l).lignes[0][4], 'Comptée');
+});

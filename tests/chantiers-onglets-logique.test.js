@@ -47,7 +47,7 @@ describe('Chantiers sur les onglets', () => {
     assert.deepEqual(['ok', 'a_surveiller', 'depasse', 'budget_non_renseigne', null].map(F.niveauMauvais), [false, true, true, false, false]);
   });
 
-  test('A4 l’exemple à 100 € : accepté 60, en attente 10, reste 40, part 60 %, « 30 € si l’attente compte »', () => {
+  test('A4 l’exemple à 100 € : accepté 60, en attente 10, reste 40, part 60 %, « 30 € si l’attente est comptée »', () => {
     const l = F.lignesResume(CHIFFRES_100);
     const v = Object.fromEntries(l.map((x) => [x.id, nbsp(x.valeur)]));
     assert.equal(v.budget, '100,00 €');
@@ -57,7 +57,7 @@ describe('Chantiers sur les onglets', () => {
     assert.match(v.pct, /^60(,0)? ?%$/);
     assert.ok(l.every((x) => !x.manque));
     assert.equal(F.resteSiAccepte(CHIFFRES_100), 30);
-    assert.equal(nbsp(F.texteResteSiAccepte(CHIFFRES_100)), '30,00 € si l’attente compte');
+    assert.equal(nbsp(F.texteResteSiAccepte(CHIFFRES_100)), '30,00 € si l’attente est comptée');
     assert.equal(F.resteSiAccepte({ ...CHIFFRES_100, en_attente_ht: 0 }), null);
     assert.equal(F.resteSiAccepte({ ...CHIFFRES_100, budget_renseigne: false }), null);
     assert.equal(F.resteSiAccepte(null), null);

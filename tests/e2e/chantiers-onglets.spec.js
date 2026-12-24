@@ -302,7 +302,7 @@ test('A4 les chiffres de la fiche suivent la formule de la liste (exemple à 100
   expect(texte).toMatch(/Compté[\s\S]*60,00 €/);
   expect(texte).toMatch(/En attente[\s\S]*10,00 €/);
   expect(texte).toMatch(/Reste[\s\S]*40,00 €/);
-  expect(texte).toMatch(/30,00 € si l’attente compte/); // 40 − 10
+  expect(texte).toMatch(/30,00 € si l’attente est comptée/); // 40 − 10
   expect(texte).toMatch(/60 ?%/);
   await expect(page.locator(`${FICHE_CH} [data-role="bloc-factures-reliees"] [data-role="bloc-resume"]`)).toContainText(/3 · dont 1 à valider \(10,00\s€\)/);
   await capture(page, 'A4-chiffres-exemple-ordinateur', { clip: { x: 0, y: 0, width: 1280, height: 520 } });

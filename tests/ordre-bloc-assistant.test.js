@@ -99,7 +99,7 @@ describe('OBA.1 à OBA.6 l’ordre par l’assistant de Jérôme', () => {
     const r = await essayer_ordre_traitee_achat.executer(contexte(e.s, 'essayer_ordre_traitee_achat', { args: { filtre: 'acceptees_avant', accepteeAvant: '2026-01-01' } }));
     const nul = { valeur: null, raison: 'filtre_par_date', message: 'Non compté pour le filtre par date.' };
     assert.deepEqual([r.nombre, r.acceptees, r.aValider, r.exclues], [2, nul, nul, nul]);
-    assert.equal(r.phrase, 'Essai : 2 facture(s) qui compte(nt) depuis avant le 2026-01-01 passeraient « Traitée ». Rien n\'a été écrit.');
+    assert.equal(r.phrase, 'Essai : 2 facture(s) comptée(s) avant le 2026-01-01 passeraient « Traitée ». Rien n\'a été écrit.');
     assert.equal(e.base.sqls().includes(SQL_EXCLUES), false, 'le compte des exclues ne sert qu’à « toutes restantes »');
     const vide = essai({ nombre: 0, lots: [] });
     const v = await essayer_ordre_traitee_achat.executer(contexte(vide.s, 'essayer_ordre_traitee_achat'));
