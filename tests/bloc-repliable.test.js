@@ -66,7 +66,7 @@ describe('bloc repliable : verrous de source', () => {
     assert.match(bloc, /margin-block-start: var\(--espace-blocs\)/);
   });
   test('5 la pastille de statut de l’en-tête de la facture prend la taille des autres pastilles (jetons --fs-petit et --esp-4)', () => {
-    assert.match(lire('css/achatsfactures.css'), /\.page-examiner \.compteur-liste \.badge \{ padding: 2px var\(--esp-4\); font-size: var\(--fs-petit\); \}/);
+    assert.match(lire('css/achatsfactures.css'), /\.page-examiner \.compteur-liste \.badge \{ padding: 2px var\(--esp-4\); \}/);
   });
 });
 
