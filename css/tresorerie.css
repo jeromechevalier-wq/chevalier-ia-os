@@ -134,12 +134,12 @@ html:has(.page-tresorerie) { scrollbar-gutter: stable; }
 .tresorerie-ecart-bandeau { padding: var(--esp-4) var(--esp-5); border: 1px solid var(--feuille-jaune-trait); border-radius: var(--rayon); background: var(--feuille-jaune); color: var(--feuille-texte); }
 .tresorerie-ecart-bandeau p { margin: var(--esp-1) 0 0; }
 /* 200 : la même facture sur deux lignes (colonne État : la phrase jaune, son ⓘ, le bouton blanc). */
-.tresorerie-meme-zone { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; margin-top: 3px; white-space: normal; }
+.tresorerie-meme-zone { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; margin-top: var(--esp-1); white-space: normal; }
 .tresorerie-meme-ligne { display: flex; align-items: center; gap: var(--esp-2); }
-.tresorerie-reporter { margin: 3px 0 2px; padding: 3px 10px; border: 1px solid var(--feuille-trait-fort); border-radius: 6px; background: #fff; color: var(--feuille-texte); font: 600 12.5px var(--feuille-police); white-space: nowrap; cursor: pointer; }
-.tresorerie-reporter:hover { background: #f2f2f2; }
+.tresorerie-reporter { margin: var(--esp-1) 0 2px; padding: var(--esp-1) var(--esp-5); border: 1px solid var(--feuille-trait-fort); border-radius: var(--rayon-petit); background: var(--feuille-fond); color: var(--feuille-texte); font: var(--poids-moyen) var(--fs-petit) var(--feuille-police); white-space: nowrap; cursor: pointer; }
+.tresorerie-reporter:hover { background: var(--feuille-survol); }
 .tresorerie-reporter:disabled { color: var(--feuille-texte2); cursor: default; }
-.tresorerie-ecart-bandeau .tresorerie-reporter { display: inline-block; margin-top: var(--esp-3); padding: 5px 12px; font-size: 13px; }
+.tresorerie-ecart-bandeau .tresorerie-reporter { display: inline-block; margin-top: var(--esp-3); padding: var(--esp-2) var(--esp-6); }
 /* Un refus de report : le signe ⚠ est dans le texte, jamais l'icône rouge. */
 .toast-attention .icone { display: none; }
 .tresorerie-echeance { display: flex; align-items: center; flex-wrap: wrap; gap: var(--esp-2) var(--esp-3); }

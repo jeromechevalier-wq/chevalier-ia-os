@@ -205,6 +205,8 @@ try {
 
   // ———— T60 lot B (200) : la même facture sur deux lignes, dont celle en trop est payée (B2, B13).
   await verifier('B2/B13 (200) la routine ne touche à rien ; contrôle de nuit : (e) 1 puis 0 après le report ; rien à remettre ni à retirer', async () => {
+    const rejeu200 = psql('plan', ['-f', path.join(dossier, fs.readdirSync(dossier).find((f) => f.startsWith('200_')))]);   // C16 a rejoué 199 : 200 se rejoue après
+    if (rejeu200.status) throw new Error(rejeu200.stderr);
     admin(`select set_config('app.espace_id', 'esp-a', false), set_config('app.utilisateur', 'n8n', false);
       set role robot_reflets;
       insert into public.factures (fournisseur, numero, date_facture, montant_ht, montant_tva, montant_ttc, type_document, extraction)
@@ -220,7 +222,9 @@ try {
       alter table public.factures_decisions disable trigger user;
       update public.factures_decisions set motif_type = 'doublon', original_id = '${m}' where facture_id = '${a}';
       alter table public.factures_decisions enable trigger user;
-      insert into public.factures_meme_confirmes (manuelle_id, autre_id, scan_id) select '${m}', '${a}', s.id from public.factures_scans s where s.facture_id = '${a}' limit 1`);
+      alter table public.factures_meme_confirmes disable trigger user;
+      insert into public.factures_meme_confirmes (espace_id, manuelle_id, autre_id, scan_id) select 'esp-a', '${m}', '${a}', s.id from public.factures_scans s where s.facture_id = '${a}' limit 1;
+      alter table public.factures_meme_confirmes enable trigger user`);
     const photo = () => admin(`select set_config('app.espace_id', 'esp-a', false), set_config('app.utilisateur', 'migration', false);
       select (select jsonb_agg(to_jsonb(l) - 'modifie_le' order by l.id)::text from public.tresorerie_lignes l where l.facture_id in ('${m}', '${a}'))
           || (select jsonb_agg(to_jsonb(e) - 'modifie_le' - 'date_lue' order by e.id)::text from public.tresorerie_echeances e where e.ligne_id in (select id from public.tresorerie_lignes where facture_id in ('${m}', '${a}')))
@@ -233,7 +237,7 @@ try {
     await service().passage();
     const apres = await service().controleDeNuit({ reparer: async () => ({}) });
     assert.deepEqual([eAvant, apres.controle.e], [eAvant, eAvant - 1], 'B13 : (e) baisse d\'un');
-    const cibles = (fn) => admin(`select set_config('app.espace_id', 'esp-a', false), set_config('app.utilisateur', 'robot:routine', false), set_config('app.par_ou', 'robot:routine', false);
+    const cibles = (fn) => admin(`set role porte; select set_config('app.espace_id', 'esp-a', false), set_config('app.utilisateur', 'robot:routine', false), set_config('app.par_ou', 'robot:routine', false);
       select count(*) from public.${fn}(null, null, 500) where cible_id in ('${ligneDe(m)}', '${ligneDe(a)}')`);
     assert.deepEqual([cibles('tresorerie_pont_a_remettre'), cibles('tresorerie_pont_a_retirer')], ['0', '0']);
   });
