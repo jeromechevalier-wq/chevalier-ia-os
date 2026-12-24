@@ -125,7 +125,7 @@ function vueEcran(d) {
 
 describe('C5-1 : les articles des Achats lus par l’assistant', () => {
   test('C1 trois outils après lancer_suggestions_articles_achat, puis les neuf écritures de C5-2 et les deux de C5-3, puis lire_reglages_ia ; stricts ; profils de lecture ; arguments inconnus refusés', () => {
-    assert.equal(OUTILS_ACHATS.length, 82); // 23/12/2026 : - valider_facture_achat ; 145 (PR B2) : + choisir_agence_facture_achat ; 137 (PR 2b) : + cout_hausses_fournisseurs_achat, regler_reference_negociation_achat ; 159 (AG1b) : + completer_siren_fournisseur_achat ; 143 : + changer_agence_facture_achat ; 140 (B6b) : + les trois outils de la relecture par le code ; B6a : + essayer_refaire_cadres_achat, lancer_refaire_cadres_achat ; // 118 (NG1) : + accepter_hausses_achat ; 117 (18/12/2026) : − archiver_facture_achat ; C5-2 : + les neuf écritures des articles ; 113 (spec 10) : + rejeter_facture_achat, annuler_rejet_facture_achat ; // 112 : + les trois outils de l'ordre en bloc ; C5-3 : + deux outils ; 66 + 2 = 68 : AF6
+    assert.equal(OUTILS_ACHATS.length, 83); // 195 : + rapport_categories_achat ; 23/12/2026 : - valider_facture_achat ; 145 (PR B2) : + choisir_agence_facture_achat ; 137 (PR 2b) : + cout_hausses_fournisseurs_achat, regler_reference_negociation_achat ; 159 (AG1b) : + completer_siren_fournisseur_achat ; 143 : + changer_agence_facture_achat ; 140 (B6b) : + les trois outils de la relecture par le code ; B6a : + essayer_refaire_cadres_achat, lancer_refaire_cadres_achat ; // 118 (NG1) : + accepter_hausses_achat ; 117 (18/12/2026) : − archiver_facture_achat ; C5-2 : + les neuf écritures des articles ; 113 (spec 10) : + rejeter_facture_achat, annuler_rejet_facture_achat ; // 112 : + les trois outils de l'ordre en bloc ; C5-3 : + deux outils ; 66 + 2 = 68 : AF6
     const i = OUTILS_ACHATS.indexOf(lancer_suggestions_articles_achat);
     assert.deepEqual(OUTILS_ACHATS.slice(i + 1, i + 4), [lister_articles_achat, lire_lignes_article_achat, lire_article_interne_achat]);
     assert.equal(OUTILS_ACHATS[i + 4].nom, 'rapprocher_articles_achat'); // C5-2 : les neuf écritures suivent les trois lectures
@@ -179,7 +179,7 @@ describe('C5-1 : les articles des Achats lus par l’assistant', () => {
   test('C4 cinq relations ouvertes à l’assistant, toujours un sous-ensemble de l’écran ; RPC_ASSISTANT = ticket puis liste_unites ; aucun outil ne prend un nom de fonction', () => {
     for (const t of ['articles_reference', 'rapprochements_articles', 'v_td_articles_poids', 'v_refus_rapprochements', 'v_suggestions_ia_raisons', 'notes_articles_reference']) assert.ok(LECTURES_ASSISTANT.includes(t), t); // C5-3 : + les notes
     for (const t of LECTURES_ASSISTANT) assert.ok(LECTURES_NAVIGATEUR.includes(t), t);
-    assert.deepEqual([...RPC_ASSISTANT], ['demander_ticket_n8n', 'liste_unites']);
+    assert.deepEqual([...RPC_ASSISTANT], ['demander_ticket_n8n', 'liste_unites', 'rapport_categories_achat']); // 195 : + le rapport par catégorie (lecture seule)
     for (const o of OUTILS_ACHATS) for (const k of Object.keys(o.schema ?? {})) assert.doesNotMatch(k, /^(fonction|rpc|table|sql)/i, `${o.nom}.${k}`);
   });
 
