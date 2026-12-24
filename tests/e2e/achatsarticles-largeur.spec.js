@@ -55,3 +55,39 @@ test('LARGEUR-1400-elargi menu affiché : le tableau tient sans défiler, chaque
   expect(await page.locator('.tableau-articles thead').evaluate((e) => e.getBoundingClientRect().height)).toBeLessThanOrEqual(75);
   await page.screenshot({ path: `${DOSSIER}LARGEUR-1400-elargi-${info.project.name}.png`, animations: 'disabled' });
 });
+
+// 24/12/2026 : dès 1600 px, les parts en % (81 % + cases et poids) ne laissaient à « Article » que le reste, quelques pixels : une lettre par ligne, lignes hautes de milliers de pixels.
+const COLONNES_EN_PLUS = { base: [], toutes: ['negociation', 'nouvelles', 'recent', 'avoir'] };
+for (const largeur of [1600, 1728, 1920, 2560]) {
+  for (const [choix, enPlus] of Object.entries(COLONNES_EN_PLUS)) {
+    test(`LARGEUR-GRAND-${largeur}-${choix} « Article » garde 220 px au moins dans chaque vue, la ligne reste basse, la page ne défile pas en travers`, async ({ page }, info) => {
+      await page.setViewportSize({ width: largeur, height: 900 });
+      const tables = DONNEES();
+      for (const id of ['a3', 'a5', 'a7']) Object.assign(tables.articles_fournisseur.find((a) => a.id === id), { designation: LIBELLE, nom_court: null });
+      await ecrireDocument('base_parametres/connexion', FICHE());
+      await installerFausseBase(page, { tables });
+      await connecter(page, undefined, { route: 'achatsarticles/liste' });
+      await expect(page.locator('tr[data-article="a3"]')).toBeVisible();
+      if (enPlus.length) {
+        await page.getByRole('button', { name: 'Colonnes', exact: true }).click();
+        for (const c of enPlus) await page.locator(`.dialogue-colonnes input[data-colonne="${c}"]`).check();
+        await page.locator('.dialogue-colonnes').getByRole('button', { name: 'Appliquer' }).click();
+        for (const c of enPlus) await expect(page.locator(`th[data-colonne="${c}"]`)).toBeVisible();
+      }
+      const vues = [['liste', null, 'a3'], ['a-rapprocher', /^À rapprocher/, 'a3'], ['suggestions', /^Suggestions IA à valider/, null], ['rapproches', /^Rapprochés/, null]];
+      for (const [vue, bouton, id] of vues) {
+        if (bouton) await page.locator('.barre-filtres-ligne').getByRole('button', { name: bouton }).click();
+        const ligne = id ? page.locator(`tr[data-article="${id}"]`) : page.locator('.tableau-articles tbody tr').first();
+        await expect(ligne, vue).toBeVisible();
+        await expect.poll(() => page.locator('th[data-colonne="article"]').evaluate((e) => e.getBoundingClientRect().width), { message: vue }).toBeGreaterThanOrEqual(220);
+        expect(await ligne.evaluate((e) => e.getBoundingClientRect().height), vue).toBeLessThanOrEqual(150);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1), vue).toBe(true);
+        if (!enPlus.length) expect(await page.locator('.tableau-articles').evaluate((t) => t.parentElement.scrollWidth - t.parentElement.clientWidth), vue).toBeLessThanOrEqual(1);
+        for (const theme of ['clair', 'sombre']) {
+          await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
+          await page.screenshot({ path: `${DOSSIER}LARGEUR-GRAND-${largeur}-${choix}-${vue}-${theme}-${info.project.name}.png`, animations: 'disabled' });
+        }
+      }
+    });
+  }
+}
