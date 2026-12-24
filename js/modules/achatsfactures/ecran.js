@@ -96,7 +96,7 @@ export function dessinerEtatAcces(zone, etat, relancer) {
  * Renvoie les nouveaux critères, ou null si on ferme sans choisir. Les étoiles se mettent à jour pendant que la fenêtre est ouverte (le magasin des favoris prévient).
  */
 async function fenetreFiltres(criteres, valeurs, listes, magasin, groupe = null, proposerTests = false, allume = false) {
-  const mots = allume ? { etat: TEXTES_SANS_VALIDATION.etat, noms: ETATS_FACTURE, le: TEXTES_SANS_VALIDATION.passesLe, malgre: TEXTES_SANS_VALIDATION.malgreAlerte } : { etat: 'Statut', noms: LIBELLE_STATUT, le: 'Décidée le', malgre: 'Acceptée malgré une alerte' };
+  const mots = allume ? { etat: TEXTES_SANS_VALIDATION.etat, noms: ETATS_FACTURE, le: TEXTES_SANS_VALIDATION.passesLe, malgre: TEXTES_SANS_VALIDATION.malgreAlerte } : { etat: 'Statut', noms: LIBELLE_STATUT, le: 'Décidée le', malgre: 'Comptée malgré une alerte' };
   let brouillon = { ...CRITERES_VIDES, ...criteres, fournisseurs: [...criteres.fournisseurs], chantiers: [...criteres.chantiers], statuts: [...(criteres.statuts ?? [])] };
   const erreurFavori = h('p', { class: 'erreur favori-erreur', role: 'alert', hidden: true });
   // Règle du 29/11/2026 (A38) : aucune boîte qui défile dans la fenêtre. 3 valeurs ou moins : cases en ligne ; plus de 3 : liste déroulante à cases avec « Rechercher » (js/os/liste-a-cases.js).
@@ -436,7 +436,7 @@ export function rendreEcran(conteneur, { vues = {}, memoire = memoireFactures } 
       date: h('td', { dataset: { libelle: 'Date', role: 'date' } }, ouManque(dateFr(f.date_facture), bulleNonLue(f), 'Date')),
       chantier: h('td', { dataset: { libelle: 'Chantier', role: 'chantier' } }, ouManque(f.chantiers?.nom, bulleChantier(f, allume ? MOTS_LISTE_SANS_VALIDATION : null), 'Chantier')),
       montant: h('td', { class: 'montant', dataset: { libelle: 'Montant TTC', role: 'montant' } }, ouManque(eurosFacture(f.montant_ttc, f), bulleNonLue(f), 'Montant TTC')),
-      statut: h('td', { dataset: { libelle: 'Statut' } }, h('span', { class: `badge ${CLASSE_STATUT[f.statut] ?? ''}` }, `${LIBELLE_STATUT[f.statut] ?? f.statut}${f.statut === 'acceptee' && f.acceptee_malgre_alerte ? ' malgré alerte' : ''}`)),
+      statut: h('td', { dataset: { libelle: 'Statut' } }, h('span', { class: `badge ${CLASSE_STATUT[f.statut] ?? ''}` }, `${(allume ? ETATS_FACTURE[f.statut] : LIBELLE_STATUT[f.statut]) ?? f.statut}${f.statut === 'acceptee' && f.acceptee_malgre_alerte ? ' malgré alerte' : ''}`)),
       decision: allume ? caseControlesPasses(f) : h('td', { dataset: { libelle: 'Décidée le/par', role: 'decision' } }, f.date_decision ? [dateHeureFr(f.date_decision), f.decide_par ? h('span', { class: 'aide' }, ` par ${f.decide_par}`) : null] : ouManque(null, bulleDecision(f), 'Décidée le/par')),
       controles: h('td', { class: 'col-pastille', dataset: { libelle: 'Contrôles', role: 'controles' } }, p.texte === PASTILLE_INCONNUE.texte
         ? h('span', { class: 'controles-inconnus' }, pastilleDe(f), h('span', { class: 'aide' }, MOT_CONTROLES_INCONNUS), iconeInfo(BULLES_CASES.controles, 'Contrôles'))

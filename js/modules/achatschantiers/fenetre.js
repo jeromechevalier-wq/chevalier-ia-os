@@ -26,7 +26,7 @@ export function blocChiffres({ chiffres, disponible }) {
   const largeur = largeurBarre(chiffres);
   return h('section', { class: 'chantier-chiffres', dataset: { role: 'chantier-chiffres', etat: 'ok', niveau: chiffres.niveau ?? '' }, 'aria-label': 'Chiffres du budget' },
     h('dl', { class: 'chantier-chiffres-liste' }, lignes.map(dd)),
-    largeur === null ? null : h('div', { class: 'chantier-barre', role: 'img', 'aria-label': `${lignes.find((l) => l.id === 'pct').valeur} du budget accepté` }, h('span', { class: `chantier-barre-remplie niveau-${chiffres.niveau ?? 'ok'}`, style: { width: `${largeur}%` } })),
+    largeur === null ? null : h('div', { class: 'chantier-barre', role: 'img', 'aria-label': `${lignes.find((l) => l.id === 'pct').valeur} du budget compté` }, h('span', { class: `chantier-barre-remplie niveau-${chiffres.niveau ?? 'ok'}`, style: { width: `${largeur}%` } })),
     // Q65 (relecture Fable de la PR 894) : l'absence de budget n'est dite qu'une fois, sur la ligne « Budget HT » ; pas de phrase de niveau qui la répète.
     libelleNiveau(chiffres.niveau) && chiffres.niveau !== 'budget_non_renseigne' && chiffres.budget_renseigne ? h('p', { class: 'aide', dataset: { role: 'niveau-budget' } }, libelleNiveau(chiffres.niveau)) : null);
 }

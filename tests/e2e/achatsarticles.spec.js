@@ -69,7 +69,7 @@ test('E1 la liste : compteur, filtres en un clic avec leur nombre, une ligne par
 
 test('E2 cas vide : aucun article dans la base : la phrase qui dit comment ils arrivent', async ({ page }, info) => {
   await ouvrirEcran(page, { tables: { ...DONNEES(), articles_fournisseur: [], rapprochements_articles: [], suggestions_refusees: [], lignes_facture: [] } });
-  await expect(page.locator('[data-etat="vide"]')).toContainText('Aucun article pour l’instant : ils apparaissent quand tu acceptes des factures avec leurs lignes.');
+  await expect(page.locator('[data-etat="vide"]')).toContainText('Aucun article pour l’instant : ils apparaissent quand des factures avec leurs lignes comptent.');
   await expect(page.locator('[data-action="exporter-articles"]')).toBeDisabled();
   await expect(page.locator('[data-action="demander-suggestions"]')).toBeEnabled();
   expect(await sansDefilementHorizontal(page)).toBe(true);

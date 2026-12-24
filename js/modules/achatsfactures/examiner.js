@@ -19,7 +19,7 @@ import { creerZonePdf } from './pdf-lecteur.js';
 import { colonnesUtiles, bonsDe, intertitres, aDesBonsLisibles, BULLE_BL_NON_RELEVE, prixImprime, fraisImprime, aDeuxPrix, lectureQuiColle } from './lignes-facture.js';
 import { TEXTES_REPERES, indexerReperes, rangeeReperable, etatReperes, rangeesCliquables, cadresDeLignesPermis, cadresDeChamp, sansCadreDeLigne, estEcoContribution, CHAMPS_REPERABLES, cadresDeLigne, cadresDeBon, cadresAPoser, cadresDeLigneEtDeSonBon, premiereLigneDuBon, ligneDuBon, autresLignesDuBon, statutReperes, bulleReperes, etiquetteLigne, etiquetteBon, phraseReperes } from './reperes-facture.js';
 import { chargement as chargementListe, etatErreur, etatVide } from './composants.js';
-import { controlerFacture, problemeLecture, synthese, sirenDe, tvaUeDe, numeroFournisseurAffiche, controlesApresDecision, factureDeFournisseurEssai, acquittable, EXPLICATION_OBLIGATOIRE, constatDe, normaliserRaison } from './controles.js';
+import { controlerFacture, problemeLecture, synthese, sirenDe, tvaUeDe, numeroFournisseurAffiche, controlesApresDecision, factureDeFournisseurEssai, acquittable, EXPLICATION_OBLIGATOIRE, constatDe, normaliserRaison, saisieSansNumero } from './controles.js';
 import { etiquetteTest } from '../achatscommun/essai.js';
 import { chargerIdentiteEspace } from '../achatscommun/identite-espace.js';
 import { enDepassement, enDiscussion, petitsBandeaux, bandeauxFacture, depassementsParLigne, mentionLigne, confirmationAccepter, messagePrixAccepte, corpsLigne, TITRE_ACCEPTER_PRIX, MESSAGE_A_NEGOCIER, MESSAGE_DEJA_A_NEGOCIER, TEXTES as TEXTES_NEGOCIER, discussionEnCours, negociationEnCoursOuverte, discussionTerminee, sansNouvelleNegociation, prixConvenuDuBandeau, articleAvecReference, PHRASE_CLOTURE, TITRE_CLORE } from '../achatscommun/a-negocier.js';
@@ -222,7 +222,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   }
   /** La phrase du haut : un petit rond qui tourne pendant la lecture ; après 5 minutes, le constat et « Vérifier ». */
   function ligneDeLecture(f, probleme) {
-    if (!probleme) return null;
+    if (!probleme || f.saisie_sans_pdf === true) return null; // une saisie sans PDF n'a rien à analyser
     const enCours = lecturePasFinie(f)?.etat === 'en_cours';
     if (enCours && lectureLongue) {
       return h('p', { class: 'aide suivi-lecture', role: 'status', dataset: { role: 'probleme-lecture' } }, h('span', {}, TEXTE_LECTURE_LONGUE),
@@ -532,7 +532,8 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     const contenu = await lireContenuFiche(typeof dn.lireTestFacture === 'function' ? { ...dn, lireTestFacture: (id) => (id === null ? lireTestsTous() : dn.lireTestFacture(id)) } : dn, f, voisinesLues, me.status === 'rejected');
     // Contrôles 0 : fournisseur de 500 factures ou plus (voisines null, lecture réussie) : le « Doublon » lit seulement les factures de même numéro (ou même TTC et même date) ;
     // lecture en échec ou encore coupée : null (contrôle non fait, comme avant). Absente de l'accès : undefined (comme avant).
-    const memesDoublon = me.status === 'fulfilled' && me.value === null && typeof dn.listerMemeCleDoublon === 'function' ? await dn.listerMemeCleDoublon(f).catch((e) => { console.warn('Facture : lecture ciblée du doublon impossible', e?.code ?? e?.message); return null; }) : undefined;
+    // A4 : une saisie sans PDF et sans numéro compare le TTC et la date, avec ou sans SIREN.
+    const memesDoublon = saisieSansNumero(f) ? await dn.listerMemeSaisie(f).catch((e) => { console.warn('Facture : lecture des saisies semblables impossible', e?.code ?? e?.message); return null; }) : me.status === 'fulfilled' && me.value === null && typeof dn.listerMemeCleDoublon === 'function' ? await dn.listerMemeCleDoublon(f).catch((e) => { console.warn('Facture : lecture ciblée du doublon impossible', e?.code ?? e?.message); return null; }) : undefined;
     const interrupteur = await interrupteurLu;
     if (!vivant || n !== numeroLecture) return;
     d = { f, memeConfirmee: val(mm), sansValidation: interrupteur.allume, etatIa: val(ei), rejet: val(rj), comptage: interrupteur.panne ? { etat: 'panne' } : val(cpt), contenu, correction, toutesLignes, natures: val(nl)?.parLigne instanceof Map ? val(nl) : { etat: 'absente', parLigne: new Map() }, lignes: correction?.lignes ? correction.lignes.filter((l) => !l.ligne_vide) : val(li), meme: voisinesLues, ...(memesDoublon !== undefined ? { memesDoublon } : {}), memesNumeroSansSiren: val(mn), pointsAcquittes: pointsAvant() ?? val(pa) ?? { liste: [], lisible: false }, bonsAilleurs: val(ba), essais: val(es), tests: val(te), agencePosee: val(ap), agenceLue: val(al), chantiers: val(ch), agences: val(ag), memeEnEchec: me.status === 'rejected', identite: val(qui), nomsCourts: val(nc), ibansReconnus: Array.isArray(val(ir)?.liste) ? val(ir).liste : [], reconnaissanceLisible: val(ir)?.lisible === true, reperes: Array.isArray(val(rpr)) ? indexerReperes(val(rpr), toutesLignes) : null };   // CAD : null = la lecture des cadres a échoué (jamais confondu avec « aucun cadre »)

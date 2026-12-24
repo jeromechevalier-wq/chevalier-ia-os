@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { ErreurConnexionBase } from '../functions/src/base/cloudsql.js';
 import { SQL_CATALOGUE_RELATIONS, SQL_CATALOGUE_FONCTIONS } from '../functions/src/base/porte-requetes.js';
 import {
-  creerServiceTresorerie, ACTIONS_TRESORERIE, ACTIONS_LECTURE_TRESORERIE, SQL_ACCES, SQL_DOUBLONS_INSTALLES, SQL_SOCIETES, SQL_FENETRE_ECHEANCES, SQL_TYPES_DES_LIGNES, SQL_HISTORIQUE, SQL_RETIREES, SQL_DOUBLON, REFUS_BASE, entreesDeHistorique,
+  creerServiceTresorerie, ACTIONS_TRESORERIE, ACTIONS_LECTURE_TRESORERIE, SQL_ACCES, SQL_DOUBLONS_INSTALLES, SQL_SOCIETES, SQL_ECARTS_INSTALLES, SQL_ECARTS_PAYES, SQL_FENETRE_ECHEANCES, SQL_TYPES_DES_LIGNES, SQL_HISTORIQUE, SQL_RETIREES, SQL_DOUBLON, REFUS_BASE, entreesDeHistorique,
 } from '../functions/src/base/tresorerie-base.js';
 import { ECRITURES, ACTIONS_ECRITURE, centimesEnTexte } from '../functions/src/base/tresorerie-ecritures.js';
 import { ACTIONS_REPRISE, ACTIONS_REPRISE_ECRITURE } from '../functions/src/base/tresorerie-reprise-porte.js';
@@ -576,4 +576,32 @@ describe('T-PR5.33 les refus « fournisseur_pris » et « repetition_existe » s
       await assert.rejects(p.s.executer(NAV(), { action, ...demande }), refuse(409, code));
     });
   }
+});
+
+describe('T60 (199) le montant payé et la facture d\'aujourd\'hui : la fenêtre', () => {
+  const commun = { nom: 'Société A', sens: 'fournisseur', famille: 'normal', montant: '1200.00', montant_piece: '1100.00', montant_signe: '-1200.00', rang: 1, nb_parts: 1, date_echeance: '2026-12-10' };
+  const rows = [{ ...commun, echeance_id: 'e1', ligne_id: 'l1', regle_le: '2026-12-10' }, { ...commun, echeance_id: 'e2', ligne_id: 'l2', regle_le: null }];
+  const ecarts = ['l1', 'l2'].map((l) => ({ ligne_id: l, nb_parts: 1, montant_paye: '1200.00', total_ligne: '1200.00', montant_facture: '1100.00', ecart: '100.00', sens_change: false }));
+  const ouvrirFenetre = async (installee) => {
+    const base = fausseBase({ reponses: (sql) => {
+      if (sql === SQL_SOCIETES) return { rows: [] };
+      if (sql === SQL_FENETRE_ECHEANCES) return { rows };
+      if (sql === SQL_TYPES_DES_LIGNES) return { rows: [] };
+      if (sql === SQL_ECARTS_INSTALLES) return { rows: [{ installee }] };
+      return sql === SQL_ECARTS_PAYES ? { rows: ecarts } : null;
+    } });
+    const r = await service({ base }).s.executer(NAV(), { action: 'tresorerie_lire_fenetre', echeance_id: U1 });
+    return { base, par: Object.fromEntries(r.echeances.map((e) => [e.echeance_id, e])) };
+  };
+  test('C3 échéance payée en écart : `ecart_paye` et `montant_paye` (le montant noté) ; rien sur une échéance non payée', async () => {
+    const { par } = await ouvrirFenetre(true);
+    assert.deepEqual(par.e1.ecart_paye, { paye: 120000, total: 120000, facture: 110000, ecart: 10000, parts: 1, sens_change: false });
+    assert.equal(par.e1.montant_paye, 120000);
+    assert.ok(!par.e2.ecart_paye && par.e2.montant_paye === undefined);
+  });
+  test('C17 vue des écarts absente : la fenêtre répond sans alerte et ne lit pas la vue', async () => {
+    const { par, base } = await ouvrirFenetre(false);
+    assert.ok(!par.e1.ecart_paye && par.e1.montant_paye === undefined);
+    assert.ok(!base.sqls().includes(SQL_ECARTS_PAYES));
+  });
 });

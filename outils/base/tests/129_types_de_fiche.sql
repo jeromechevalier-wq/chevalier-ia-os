@@ -163,6 +163,8 @@ rollback;
 
 -- La réinstallation : mêmes lignes qu'avant (aucune), même empreinte du schéma qu'au départ (la base neuve).
 \ir ../migrations/129_types_de_fiche.sql
+-- La 199 reprend la vue des échéances de la 129 : après la réinstallation de la 129, la rejouer (sinon la vue reste celle d'avant le montant payé figé).
+\ir ../migrations/199_tresorerie_montant_paye_fige.sql
 \ir aides.inc
 select pg_temp.entrer(null, '');
 \o :d129/apres.txt
@@ -179,6 +181,7 @@ select pg_temp.egal(pg_temp.droits_fonctions(), (select d from droits129), 'TD.1
 -- Le rejeu de la 129 (TD.9) : deux fois de suite, rien ne change.
 \ir ../migrations/129_types_de_fiche.sql
 \ir ../migrations/129_types_de_fiche.sql
+\ir ../migrations/199_tresorerie_montant_paye_fige.sql
 \ir aides.inc
 select pg_temp.egal(pg_temp.droits_fonctions(), (select d from droits129), 'TD.9 TD.10 129 rejouée : mêmes droits');
 select pg_temp.egal((select count(*)::int from pg_trigger g where g.tgname = 'ac_crmsql_type_genre' and not g.tgisinternal), 2, 'TD.9 129 rejouée : deux déclencheurs, pas quatre');

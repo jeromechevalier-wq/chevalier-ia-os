@@ -137,3 +137,18 @@ describe('H1-16 / H1-23 erreurs de lecture', () => {
     assert.equal(erreurHistorique({ code: 'reseau', message: 'Failed to fetch' }, messageErreur), null);
   });
 });
+
+describe('T60 (199) le montant payé dans l\'historique', () => {
+  const plat = (s) => s.replace(/[\u202f\u00a0]/g, ' ');
+  test('C13 « Marquée payée » dit le montant quand il est noté ; sinon la phrase d\'avant', () => {
+    assert.equal(plat(resumeHistorique({ action: 'regler', apres: { regle_le: '2026-12-10', moyen: null, montant_regle: 1200 } })), 'Marquée payée le 10/12/26 : 1 200,00 €');
+    assert.equal(resumeHistorique({ action: 'regler', apres: { regle_le: '2026-12-10' } }), 'Marquée payée le 10/12/26');
+  });
+  test('C13 « Montant payé noté » : type Paiements et Automatique ; « corrigée après » se trouve par la recherche', () => {
+    const e = ligne({ action: 'figer_montant', qui: 'robot:routine', par_ou: 'robot:routine', apres: { montant_regle: 1100, avoir_regle: false, corrigee_apres: true } });
+    assert.equal(plat(motsHistorique(e).phrase), 'Montant payé noté : 1 100,00 € ⚠ facture corrigée après le paiement');
+    assert.deepEqual(typesDe(e), ['paiements', 'automatique']);
+    assert.ok(texteRechercheHistorique(e).includes('corrigée après'));
+    assert.ok(!texteRechercheHistorique({ ...e, apres: { montant_regle: 1100, corrigee_apres: false } }).includes('corrigée après'));
+  });
+});

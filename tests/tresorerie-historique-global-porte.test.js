@@ -61,10 +61,10 @@ const DEMANDE = { du: '2026-12-17', au: '2026-12-17' };
 describe('H1-5 « Défaire » : une seule règle, la même que la base (migration 083)', () => {
   test('H1-5 la liste des 8 gestes et des entrées sans effet est exportée et figée', () => {
     assert.deepEqual([...ACTIONS_DEFAISABLES].sort(), ['changer_date', 'corriger', 'delegation', 'regler', 'remettre', 'remettre_a_payer', 'retirer', 'urgent']);
-    assert.deepEqual([...ACTIONS_SANS_EFFET_SUR_DEFAIRE], ['defaire', 'date_lue']);
+    assert.deepEqual([...ACTIONS_SANS_EFFET_SUR_DEFAIRE], ['defaire', 'date_lue', 'figer_montant']);
     assert.ok(Object.isFrozen(ACTIONS_DEFAISABLES) && Object.isFrozen(ACTIONS_SANS_EFFET_SUR_DEFAIRE));
   });
-  test('H1-5 verrou contre la base : le corps de tresorerie_defaire (083) a les mêmes 8 gestes et saute « defaire » et « date_lue » ; aucune migration plus récente ne la redéfinit', () => {
+  test('H1-5 verrou contre la base : le corps de tresorerie_defaire (083) a les mêmes 8 gestes et saute « defaire » et « date_lue » ; seule la 199 la redéfinit, avec les mêmes gestes', () => {
     const texte = readFileSync(new URL('083_tresorerie_pont.sql', MIGRATIONS), 'utf8');
     const debut = texte.indexOf('create or replace function public.tresorerie_defaire(');
     assert.ok(debut >= 0, 'tresorerie_defaire est dans 083');
@@ -77,10 +77,25 @@ describe('H1-5 « Défaire » : une seule règle, la même que la base (migratio
     assert.ok(corps.includes('x.ligne_id = v_h.ligne_id and x.ordre > v_h.ordre'), '083 cherche un changement PLUS RÉCENT de la MÊME ligne');
     assert.ok(corps.includes('d.annule_id = v_h.id'), '083 refuse une entrée déjà défaite');
     const plusRecentes = readdirSync(MIGRATIONS).filter((f) => /^\d{3}_.*\.sql$/.test(f) && Number(f.slice(0, 3)) > 83);
-    for (const f of plusRecentes) {
+    for (const f of plusRecentes.filter((x) => !x.startsWith('199_'))) {
       assert.ok(!/function\s+public\.tresorerie_defaire\s*\(/.test(readFileSync(new URL(f, MIGRATIONS), 'utf8')),
         `${f} redéfinit tresorerie_defaire : relire la nouvelle définition et aligner etatsDefaire (functions/src/base/tresorerie-base.js)`);
     }
+  });
+  test('H1-5 (199) la définition en vigueur de tresorerie_defaire (199) a les mêmes 8 gestes et saute aussi « figer_montant »', () => {
+    const texte = readFileSync(new URL('199_tresorerie_montant_paye_fige.sql', MIGRATIONS), 'utf8');
+    const debut = texte.indexOf('create or replace function public.tresorerie_defaire(');
+    assert.ok(debut >= 0, 'tresorerie_defaire est dans 199');
+    const corps = texte.slice(debut, texte.indexOf('end $$;', debut));
+    const actions = /array\[([^\]]+)\]/.exec(corps)[1].split(',').map((x) => x.trim().replace(/^'|'$/g, ''));
+    assert.deepEqual([...actions].sort(), [...ACTIONS_DEFAISABLES].sort());
+    assert.ok(corps.includes("x.action not in ('defaire', 'date_lue', 'figer_montant')"), '199 saute les trois');
+    assert.ok(corps.includes('x.ligne_id = v_h.ligne_id and x.ordre > v_h.ordre') && corps.includes('d.annule_id = v_h.id'));
+  });
+  test('C6 (199) un montant noté par la routine après le paiement laisse le paiement défaisable', () => {
+    const etats = etatsDefaire([{ id: 'h2', action: 'figer_montant', annule_id: null }, { id: 'h1', action: 'regler', annule_id: null }]);
+    assert.equal(etats.get('h1').defaisable, true);
+    assert.equal(etats.get('h2').defaisable, false);
   });
   test('H1-5 seul le dernier changement non défait se défait ; une date lue plus récente ne l\'enlève pas ; un geste hors des 8 ne se défait jamais', () => {
     const rows = [
@@ -301,5 +316,15 @@ describe('H1-20 la fenêtre « Modifier une facture » : la lecture d\'une ligne
       { id: 'h2', action: 'regler', qui: ADRESSE, par_ou: null, quand: '2026-12-16 09:00', avant: null, apres: null, defait: false, defaisable: true },
       { id: 'h1', action: 'creer_ligne', qui: ADRESSE, par_ou: 'ecran', quand: '2026-12-15 09:00', avant: null, apres: null, defait: false, defaisable: false },
     ]);
+  });
+});
+
+describe('T60 (199) « Historique » : le montant noté par la routine', () => {
+  test('C13 l\'entrée figer_montant est rendue avec son `apres`, non défaisable ; le paiement d\'avant reste défaisable', () => {
+    const apres = { montant_regle: 1100, avoir_regle: false, corrigee_apres: true };
+    const lignes = [{ ligne_id: 'L1', id: 'h2', action: 'figer_montant', annule_id: null }, { ligne_id: 'L1', id: 'h1', action: 'regler', annule_id: null }];
+    const r = construireHistoriqueGlobal({ aujourdhui: '2026-12-17', rows: [{ ...brute('h2', 2, 'figer_montant', 'L1'), apres }, brute('h1', 1, 'regler', 'L1')], lignes });
+    assert.deepEqual(r.entrees.map((e) => [e.action, e.defaisable]), [['figer_montant', false], ['regler', true]]);
+    assert.deepEqual(r.entrees[0].apres, apres);
   });
 });

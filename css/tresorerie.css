@@ -128,6 +128,11 @@ html:has(.page-tresorerie) { scrollbar-gutter: stable; }
 .tableau-tresorerie .tresorerie-etat-delegation .tresorerie-nom-repete .tresorerie-nom-texte, .tableau-tresorerie .tresorerie-etat-delegation_reglee .tresorerie-nom-repete .tresorerie-nom-texte { color: var(--feuille-texte); }
 .tresorerie-montant { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .tresorerie-montant small, .tresorerie-parts, .tresorerie-mention { display: block; color: var(--feuille-texte2); font-size: var(--fs-petit); }
+/* 199 : le montant payé diffère de la facture des Achats. Jaune (jamais rouge), le signe ⚠ et les mots disent le sens ; la phrase peut passer à la ligne. */
+.tresorerie-ecart-zone { display: flex; align-items: center; justify-content: flex-end; gap: var(--esp-2); margin-top: 2px; white-space: normal; }
+.tresorerie-ecart { display: inline-block; padding: 1px var(--esp-3); border: 1px solid var(--feuille-jaune-trait); border-radius: var(--rayon); background: var(--feuille-jaune); color: var(--feuille-texte); font-size: var(--fs-petit); font-weight: var(--poids-moyen); }
+.tresorerie-ecart-bandeau { padding: var(--esp-4) var(--esp-5); border: 1px solid var(--feuille-jaune-trait); border-radius: var(--rayon); background: var(--feuille-jaune); color: var(--feuille-texte); }
+.tresorerie-ecart-bandeau p { margin: var(--esp-1) 0 0; }
 .tresorerie-echeance { display: flex; align-items: center; flex-wrap: wrap; gap: var(--esp-2) var(--esp-3); }
 .tresorerie-mot { font-weight: var(--poids-moyen); }
 .tableau-tresorerie .tresorerie-urgent { color: var(--feuille-orange); }
@@ -380,6 +385,7 @@ div.tresorerie-tuile .tresorerie-tuile-montant { text-decoration: none; }
   body.impression-tresorerie .tresorerie-barre, body.impression-tresorerie .tresorerie-zone-pastilles, body.impression-tresorerie .tresorerie-onglets-barre, body.impression-tresorerie .tresorerie-legende, body.impression-tresorerie .tresorerie-nb-lignes,
   body.impression-tresorerie .feuille-excel-fenetre-colonne, body.impression-tresorerie .tresorerie-compte, body.impression-tresorerie .tresorerie-ecran-seulement { display: none !important; }
   body.impression-tresorerie .tresorerie-impression-seulement { display: inline !important; }
+  body.impression-tresorerie .tresorerie-ecart { padding: 0; border: 0; background: none; }
   body.impression-tresorerie .tresorerie-titre-impression { display: block; margin: 0 0 var(--esp-4); font-size: var(--fs-section); font-weight: var(--poids-moyen); }
   body.impression-tresorerie .tresorerie-entonnoir .icone { display: none !important; }   /* le mot « RÉGLÉ PAR » reste, seul le bouton ▾ / entonnoir (un outil) disparaît */
   body.impression-tresorerie .tresorerie-retard-impression { display: block; margin: 0 0 var(--esp-3); font-weight: var(--poids-moyen); }

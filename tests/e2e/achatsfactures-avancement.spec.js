@@ -84,7 +84,7 @@ test('L3 une facture rejetée reste dans « Toutes les factures » : ligne grise
   }
   await expect(ligne(page, 'a1')).not.toHaveClass(/ligne-rejetee/);
   await expect(ligne(page, 'a1').locator('[data-role="rejetee"]')).toHaveCount(0);
-  await expect(page.locator('table.tableau-factures')).not.toContainText(/À valider|Acceptée malgré|Refusée/);
+  await expect(page.locator('table.tableau-factures')).not.toContainText(/À valider|Comptée malgré|Refusée/);
 });
 
 test('L4 trois vues : « Toutes les factures », « Factures en cours » (pas rejetée, une colonne mesurable sous 100 %), « Rejetées » ; le menu compte pareil ; les anciennes adresses s’ouvrent', async ({ page }) => {

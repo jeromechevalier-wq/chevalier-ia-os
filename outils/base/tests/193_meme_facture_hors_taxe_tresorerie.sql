@@ -261,10 +261,10 @@ begin
   perform pg_temp.egal((apres ->> 'lignes')::int, 1, 'R9b-B13 : une seule ligne de trésorerie pour la saisie payée');
   perform pg_temp.egal(regle, (select v::jsonb from p193t where nom = 'REGLE'), 'R9b-B13 : le règlement noté (date, montant écrit sur l''échéance) n''est pas réécrit');
   perform pg_temp.egal((select count(*)::int from public.tresorerie_lignes where facture_id = n), 1, 'R9b-B13 : une seule ligne pour la saisie non payée');
-  -- CONSTAT, à trancher par le propriétaire (brief R9b § 5, preuve 2) : la ligne ne garde pas de montant, elle suit la facture. Après « Prendre la valeur du PDF »,
-  -- une ligne DÉJÀ PAYÉE affiche 1 100 € au lieu de 1 200 € (date de règlement inchangée, aucune seconde ligne). Rien n'est changé ici.
+  -- Le constat du brief R9b § 5 (preuve 2) est tranché par la migration 199 (T60) : une ligne DÉJÀ PAYÉE garde les 1 200 € payés après « Prendre la valeur du PDF », et l'écart est signalé.
   perform pg_temp.egal(((select v::jsonb from p193t where nom = 'AVANT') ->> 'montant')::numeric, 1200::numeric, 'R9b-B13 : montant de la ligne payée avant');
-  perform pg_temp.egal((apres ->> 'montant')::numeric, 1100::numeric, 'R9b-B13 : constat : la ligne payée suit le TTC du PDF');
+  perform pg_temp.egal((apres ->> 'montant')::numeric, 1200::numeric, 'R9b-B13 : la ligne payée garde le montant payé (199)');
+  perform pg_temp.egal((select x.ecart from public.tresorerie_v_ecarts_payes x where x.facture_id = m), 100::numeric, 'R9b-B13 : et l''écart de 100 € avec la facture est signalé (199)');
   perform pg_temp.egal(pg_temp.montant_de(n), 2300::numeric, 'R9b-B13 : la ligne non payée suit aussi le TTC du PDF');
 end $$;
 reset role;

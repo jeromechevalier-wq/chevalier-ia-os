@@ -39,7 +39,7 @@ export { MESSAGE_UNITE_INCONNUE };
 import { ErreurConnexionBase } from './cloudsql.js';
 import { preparerReconnaissance, lecteurPreparation } from './ibans-reconnus.js';
 import {
-  essayerDeCompter, compterEssai, reponseComptage, reponseEssaiComptage, nombresEssaiPourJournal, identiteAttendueEssai, sansValidationActif, comptageInstalle, RefusComptage,
+  essayerDeCompter, compterApresSaisie, compterEssai, reponseComptage, reponseEssaiComptage, nombresEssaiPourJournal, identiteAttendueEssai, sansValidationActif, comptageInstalle, RefusComptage,
   MESSAGES_PAS_COMPTEE, MESSAGE_PAS_COMPTEE, MESSAGE_COMPTAGE_PAS_INSTALLE, MESSAGE_COMPTAGE_PAS_BRANCHE, MESSAGE_REOUVERTURE_RETIREE, MESSAGE_ESSAI_COMPTAGE_RESERVE, MESSAGE_ESSAI_LECTURE_PARTIELLE,
 } from './compter-facture.js';
 import { MESSAGES_CASES } from './regles-ia-cases.js';
@@ -1686,6 +1686,8 @@ export function comptageSaisie(rendu) {
   if (rendu.compte) return { compte: true, raison: null };
   const raison = typeof rendu.raison === 'string' && /^[a-z_]{1,60}$/.test(rendu.raison) ? rendu.raison : null;
   if (raison === 'pas_allume') return { compte: false, raison, message: MESSAGE_SAISIE_PAS_ALLUME };
+  // A4 : des points à vérifier : la phrase et les points du comptage (mis en liste blanche par reponseComptage).
+  if (raison === 'controles') return { compte: false, raison, message: typeof rendu.message === 'string' && rendu.message ? rendu.message.slice(0, 500) : MESSAGE_PAS_COMPTEE, points: reponseComptage({ comptee: false, raison, points: rendu.points }).points };
   const message = (raison && Object.hasOwn(MESSAGES_PAS_COMPTEE, raison) && MESSAGES_PAS_COMPTEE[raison]) || (raison && Object.hasOwn(REFUS_SAISIE_MAIN, raison) && REFUS_SAISIE_MAIN[raison][1]) || MESSAGE_PAS_COMPTEE;
   return { compte: false, raison, message };
 }
@@ -1845,7 +1847,7 @@ const MESSAGES_RAISON_REMISE = Object.freeze({
   // 191 : elle ne revient pas compter à côté d'une autre.
   meme_facture_a_trancher: [409, `La facture est revenue « à traiter ». ${MESSAGES_PAS_COMPTEE.meme_facture_a_trancher}`],
   meme_facture_confirmee: [409, `La facture est revenue « à traiter ». ${MESSAGES_PAS_COMPTEE.meme_facture_confirmee}`],
-  saisie_en_double: [409, 'La facture est revenue « à traiter » : la même saisie (même fournisseur, même montant, même date) compte déjà. Si ce sont bien deux factures, choisis son agence ; sinon, rejette-la.'],
+  saisie_en_double: [409, 'La facture est revenue « à traiter » : la même saisie (même fournisseur, même montant, même date) compte déjà. Si ce sont bien deux factures, acquitte le point « Doublon » ; sinon, rejette-la.'],
   refus_base: [409, MESSAGE_REMISE_IMPOSSIBLE],
 });
 
@@ -2013,7 +2015,12 @@ export function creerServiceAchatsBase({ lireConfiguration, ouvrirConnexion, est
           ? sqlRpc(def.avecEnPlus.fonction, { ...def.args(d, prepare), [def.avecEnPlus.arg]: plus, ...parQui }, cat)
           : sqlRpc(def.fonction, { ...def.args(d, prepare), ...parQui }, cat);
         const res = await cx.interroger(r.sql, r.valeurs);
-        return def.rend || def.rendVendu || def.rendCorrection || def.rendAppel || def.rendHausses || def.rendNegociation || def.rendAffectation || def.rendRejet || def.rendChangementAgence || def.rendAgencePosee || def.rendAnnulationRejet || def.rendSaisieMain || def.rendMemeNon || def.rendMemeOui || def.rendTrancherEcart || def.rendDefaireMeme || def.rendPointAcquitte || def.rendAnnulationAcquittement || def.rendLienBl ? resultatRpc(r.forme, res?.rows ?? []) : null;
+        const rendu = def.rend || def.rendVendu || def.rendCorrection || def.rendAppel || def.rendHausses || def.rendNegociation || def.rendAffectation || def.rendRejet || def.rendChangementAgence || def.rendAgencePosee || def.rendAnnulationRejet || def.rendSaisieMain || def.rendMemeNon || def.rendMemeOui || def.rendTrancherEcart || def.rendDefaireMeme || def.rendPointAcquitte || def.rendAnnulationAcquittement || def.rendLienBl ? resultatRpc(r.forme, res?.rows ?? []) : null;
+        // A4 (196) : une saisie ou un « Non » : la base ne compte plus seule ; les contrôles tournent ici, dans la même transaction (jamais sur une base sans 196 : raison inconnue d'elle).
+        if ((def.rendSaisieMain || def.rendMemeNon) && rendu?.raison === 'controles_a_passer' && controlesFacture?.contexte) {
+          return compterApresSaisie(cx, cat, rendu, { factureId: def.rendSaisieMain ? rendu.facture_id : d.manuelle_id, qui }, { contexte: controlesFacture.contexte });
+        }
+        return rendu;
     });
     try {
       // 156 (`reessai`) : un interblocage (40P01 : deux gestes sur le même article au même moment) est rejoué UNE fois, dans une transaction neuve ; le second échec est l'erreur habituelle.

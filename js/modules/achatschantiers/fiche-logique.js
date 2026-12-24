@@ -26,15 +26,15 @@ export const BULLES_FICHE = Object.freeze({
   niveau: 'Niveau non calculable sans budget : saisis le budget avec « Modifier ».',
   factures: 'Les factures de ce chantier n’ont pas pu être lues. Réessaie plus tard.',
   aucuneFacture: 'Aucune facture reliée à ce chantier : relie une facture depuis sa page « Examiner ».',
-  aucuneDepense: 'Aucune facture acceptée sur ce chantier : rien à répartir par mois.',
+  aucuneDepense: 'Aucune facture qui compte sur ce chantier : rien à répartir par mois.',
   finReelle: 'Fin réelle non renseignée : elle se remplit toute seule quand le chantier passe à « Terminé ».',
   date: BULLES_CHANTIER.date,
   code: BULLES_CHANTIER.code,
 });
 /** La note sous « Résumé » : de quel budget et de quel « accepté » on parle (dessin D2). */
-export const NOTE_RESUME = 'Budget d’achats (accepté = factures d’achat acceptées).';
+export const NOTE_RESUME = 'Budget d’achats (compté = factures d’achat qui comptent).';
 export const TEXTE_AUCUNE_FACTURE = 'Aucune facture reliée à ce chantier';
-export const TEXTE_AUCUNE_DEPENSE = 'Aucune dépense acceptée sur ce chantier';
+export const TEXTE_AUCUNE_DEPENSE = 'Aucune dépense comptée sur ce chantier';
 export const TEXTE_FACTURES_ILLISIBLES = 'Les factures n’ont pas pu être lues.';
 
 const nombre = (n) => typeof n === 'number' && Number.isFinite(n);
@@ -53,7 +53,7 @@ export function resteSiAccepte(ch) {
   if (!ch || !ch.budget_renseigne || !nombre(ch.reste_ht) || !nombre(ch.en_attente_ht) || ch.en_attente_ht === 0) return null;
   return arrondi(ch.reste_ht - ch.en_attente_ht);
 }
-export const texteResteSiAccepte = (ch) => { const v = resteSiAccepte(ch); return v === null ? null : `${euros(v)} si l’attente est acceptée`; };
+export const texteResteSiAccepte = (ch) => { const v = resteSiAccepte(ch); return v === null ? null : `${euros(v)} si l’attente est comptée`; };
 
 /** Une facture lue dans v_td_factures, remise en forme (montant en nombre, statut connu) ; null si elle n'a pas d'identifiant. */
 export function factureDeLigne(l) {

@@ -793,7 +793,7 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
     blocCourbe.mettre({ info: iconeInfo(texteInfoCourbeArticle(chiffres.unite), 'Évolution des prix'), corps: melange ? sansPrix('courbe-unites-melangees') : courbe.racine });
     const ouvrable = sousOngletsPossibles();
     const factures = creerBlocRepliable({ ecran: ECRAN_ARTICLE_LU, cle: 'factures', titre: 'Factures où il apparaît', ouvertParDefaut: true, role: 'bloc-factures-lu', classe: 'ff-bloc' });
-    const infoFactures = iconeInfo(`Les achats de cet article sur les factures acceptées, du plus récent au plus ancien.${ouvrable ? ' Un clic ouvre la facture dans un sous-onglet.' : ''}`, 'Factures où il apparaît');
+    const infoFactures = iconeInfo(`Les achats de cet article sur les factures qui comptent, du plus récent au plus ancien.${ouvrable ? ' Un clic ouvre la facture dans un sous-onglet.' : ''}`, 'Factures où il apparaît');
     if (lu.lignes === null) {
       factures.mettre({ info: infoFactures, resume: valeurManquante(BULLES.achatsNonLus, 'Factures'), corps: h('p', { class: 'aide', role: 'status', dataset: { role: 'achats-non-lus' } }, 'Les achats n’ont pas pu être lus. ',
         h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', dataset: { action: 'reessayer' }, onclick: () => charger(true) }, 'Réessayer')) });

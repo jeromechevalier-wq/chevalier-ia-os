@@ -164,6 +164,45 @@ try {
       (e) => e.code === '25006' || /read-only|lecture seule/i.test(String(e.message)));
   });
 
+  // ———— T60 (199) : la vraie routine note le montant d'une échéance payée sans montant connu (C13), et passe sans rien faire après le retour arrière (C16).
+  const porteAlice = (sql) => { const x = psql('plan', ['-At'], `set role porte; select set_config('app.espace_id', 'esp-a', false), set_config('app.utilisateur', 'alice@exemple.test', false), set_config('app.par_ou', 'ecran', false);\n${sql}`); if (x.status) throw new Error(x.stderr); return x.stdout.trim().split('\n').pop(); };
+  const payerSansMontant = async (numero) => {
+    admin(`select set_config('app.espace_id', 'esp-a', false), set_config('app.utilisateur', 'n8n', false);
+      set role robot_reflets;
+      insert into public.factures (fournisseur, numero, date_facture, type_document, extraction) values ('Fournisseur A', '${numero}', date '2026-11-02', 'facture', jsonb_build_object('numero', '${numero}'));`);
+    await service().passage();
+    const ou = `from public.tresorerie_echeances e join public.tresorerie_lignes l on l.id = e.ligne_id join public.factures f on f.id = l.facture_id where f.numero = '${numero}' and e.remplacee_le is null`;
+    porteAlice(`select public.tresorerie_regler((select e.id ${ou}), (now() at time zone 'Europe/Paris')::date, 'virement')`);
+    return ou;
+  };
+  const donnerMontant = (numero) => admin(`select set_config('app.espace_id', 'esp-a', false), set_config('app.utilisateur', 'migration', false); update public.factures set montant_ht = 100, montant_tva = 0, montant_ttc = 100 where numero = '${numero}'`);
+  await verifier('C13 (199) payée sans montant : rien à noter ; le montant arrive : la routine le note une seule fois (`figees` puis 0)', async () => {
+    const ou = await payerSansMontant('FA-199');
+    assert.equal((await service().passage()).figees, 0);
+    donnerMontant('FA-199');
+    const b = await service().passage();
+    assert.deepEqual([b.figees, b.erreurs], [1, 0]);
+    assert.equal(compter(`select e.montant_regle::int ${ou}`), 100);
+    const histo = compter("select count(*) from public.tresorerie_historique where action = 'figer_montant'");
+    assert.equal((await service().passage()).figees, 0);
+    assert.equal(compter("select count(*) from public.tresorerie_historique where action = 'figer_montant'"), histo);
+  });
+  await verifier('C16 (199) après 199-revenir.sql : la routine passe sans rien noter ni erreur ; 199 rejouée : le montant en attente est noté, les autres intacts', async () => {
+    const ou = await payerSansMontant('FB-199');
+    donnerMontant('FB-199');
+    const script = path.join(RACINE_DEPOT, 'outils/base/scripts/199-revenir.sql');
+    for (let n = 0; n < 2; n += 1) { const x = psql('plan', ['-1', '-f', script]); if (x.status) throw new Error(x.stderr); }
+    const avant = journal.length;
+    const b = await service().passage();
+    assert.deepEqual([b.figees, b.erreurs], [0, 0]);
+    assert.ok(journal.slice(avant).every((e) => e.severity !== 'ERROR'), JSON.stringify(journal.slice(avant)));
+    const x = psql('plan', ['-f', path.join(dossier, fs.readdirSync(dossier).find((f) => f.startsWith('199_')))]);
+    if (x.status) throw new Error(x.stderr);
+    assert.equal((await service().passage()).figees, 1);
+    assert.equal(compter(`select e.montant_regle::int ${ou}`), 100);
+    assert.equal(compter('select count(*) from public.tresorerie_echeances where montant_regle = 100'), 2);
+  });
+
   await pool.end();
 } catch (e) {
   echecs += 1;

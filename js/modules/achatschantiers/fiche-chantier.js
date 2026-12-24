@@ -116,12 +116,12 @@ export function rendreFicheChantier(conteneur, { chantierId, poste = null } = {}
     return h('section', { class: 'fc-bandeau', 'aria-label': 'Chiffres clés du budget', dataset: { role: 'chiffres-cles', niveau: ligneChiffres?.niveau ?? '' } },
       h('p', { class: 'fc-chiffres' },
         h('span', { dataset: { chiffre: 'budget' } }, h('b', {}, 'Budget'), ' ', val(parId.budget)), ' · ',
-        h('span', { dataset: { chiffre: 'accepte' } }, h('b', {}, 'Accepté'), ' ', val(parId.accepte)), ' · ',
+        h('span', { dataset: { chiffre: 'accepte' } }, h('b', {}, 'Compté'), ' ', val(parId.accepte)), ' · ',
         h('span', { dataset: { chiffre: 'attente' } }, h('b', {}, 'En attente'), ' ', val(parId.attente)), ' · ',
         h('span', { dataset: { chiffre: 'reste' } }, h('b', {}, 'Reste'), ' ', val(parId.reste), reste ? h('span', { class: 'aide' }, ` (${reste})`) : null), ' · ',
         h('span', { dataset: { chiffre: 'pct' } }, h('b', {}, val(parId.pct)))),
       h('div', { class: 'fc-niveau-ligne' }, pastilleNiveau),
-      largeur === null ? null : h('div', { class: 'chantier-barre', role: 'img', 'aria-label': `${parId.pct.valeur} du budget accepté` },
+      largeur === null ? null : h('div', { class: 'chantier-barre', role: 'img', 'aria-label': `${parId.pct.valeur} du budget compté` },
         h('span', { class: `chantier-barre-remplie niveau-${ligneChiffres.niveau ?? 'ok'}`, style: { width: `${largeur}%` } })));
   }
 
@@ -158,7 +158,7 @@ export function rendreFicheChantier(conteneur, { chantierId, poste = null } = {}
         h('td', {}, lettre(f.fournisseur)),
         h('td', {}, f.date ? dateFr(f.date) : valeurManquante('Date non lue sur la facture : ouvre-la pour la vérifier.', 'Date')),
         h('td', { class: 'montant' }, euros(f.montant)),
-        h('td', {}, h('span', { class: 'pastille-statut', style: { '--couleur': f.statut === STATUT_A_VALIDER ? 'var(--accent)' : 'var(--succes)' } }, f.statut === STATUT_A_VALIDER ? 'À valider' : 'Acceptée'))))))),
+        h('td', {}, h('span', { class: 'pastille-statut', style: { '--couleur': f.statut === STATUT_A_VALIDER ? 'var(--accent)' : 'var(--succes)' } }, f.statut === STATUT_A_VALIDER ? 'À valider' : 'Comptée'))))))),
       h('p', { class: 'aide' }, '« À valider » en premier.', ouvrable ? ' Un clic ouvre la facture dans un sous-onglet.' : ''),
     ];
   }
@@ -174,7 +174,7 @@ export function rendreFicheChantier(conteneur, { chantierId, poste = null } = {}
 
   function blocFactures() {
     const bloc = creerBlocRepliable({ ecran: ECRAN_FICHE_CHANTIER, cle: 'factures', titre: 'Factures reliées', ouvertParDefaut: true, role: 'bloc-factures-reliees', classe: 'ff-bloc' });
-    const info = iconeInfo(`Les factures « à valider » et « acceptées » reliées à ce chantier, « à valider » d’abord.${sousOngletsPossibles() ? ' Un clic ouvre la facture dans un sous-onglet.' : ''}`, 'Factures reliées');
+    const info = iconeInfo(`Les factures « à valider » et « comptées » reliées à ce chantier, « à valider » d’abord.${sousOngletsPossibles() ? ' Un clic ouvre la facture dans un sous-onglet.' : ''}`, 'Factures reliées');
     if (factures === null) {
       bloc.mettre({ info, resume: valeurManquante(BULLES_FICHE.factures, 'Factures reliées'), corps: [
         h('p', { class: 'aide', role: 'status', dataset: { role: 'factures-illisibles' } }, TEXTE_FACTURES_ILLISIBLES),
@@ -194,7 +194,7 @@ export function rendreFicheChantier(conteneur, { chantierId, poste = null } = {}
 
   function blocDepenses() {
     const bloc = creerBlocRepliable({ ecran: ECRAN_FICHE_CHANTIER, cle: 'depenses', titre: TITRE_DEPENSES, ouvertParDefaut: false, role: 'bloc-depenses-par-mois', classe: 'ff-bloc' });
-    const info = iconeInfo('Les factures acceptées, hors taxes, par mois de facture. Une facture à valider n’est pas comptée. Les avoirs comptent en négatif.', TITRE_DEPENSES);
+    const info = iconeInfo('Les factures qui comptent, hors taxes, par mois de facture. Une facture à valider n’est pas comptée. Les avoirs comptent en négatif.', TITRE_DEPENSES);
     if (factures === null) {
       bloc.mettre({ info, resume: ligneTotal(valeurManquante(BULLES_FICHE.factures, TITRE_DEPENSES)), corps: h('p', { class: 'aide', role: 'status' }, TEXTE_FACTURES_ILLISIBLES) });
       return bloc.element;
@@ -211,7 +211,7 @@ export function rendreFicheChantier(conteneur, { chantierId, poste = null } = {}
         h('div', { class: 'fc-barre-colonne' }, h('span', { class: 'fc-barre-haut', style: { height: `${hauteurBarre(m.total, maximum)}%` } })),
         h('span', { class: 'fc-barre-mois-nom' }, libelleMois(m.mois, deuxAnnees)),
         h('span', { class: 'fc-barre-montant aide' }, m.vide ? '–' : euros(m.total))))),
-      h('p', { class: 'aide' }, 'Factures acceptées, HT, par mois de facture.')] });
+      h('p', { class: 'aide' }, 'Factures qui comptent, HT, par mois de facture.')] });
     return bloc.element;
   }
 

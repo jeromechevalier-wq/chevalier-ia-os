@@ -5,7 +5,7 @@ import { h, icone, dialogue, confirmer, toast, valeurManquante, vider, ouvrirMen
 import { lien } from '../../os/router.js';
 import { moduleRetireAuCompte } from '../../os/comptes-maison.js';
 import { fenetreAction } from '../achatscommun/fenetre-action.js';
-import { BULLES, bulleManquante, cleNom, dateCourte, estMouvementSaisi } from './logique.js';
+import { BULLES, bulleManquante, cleNom, dateCourte, estMouvementSaisi, TEXTES_ECART, bandeauEcartPaye, jourLongEcart } from './logique.js';
 import {
   MOYENS_CHOIX, libelleMoyen, TEXTES_FENETRES as T, TEXTES_AJOUT as TA, actionsPossibles, comparerParts, dateHeure, datesDesParts, eurosChamp, eurosTexte, facturesDeSociete, libelleFacture, libellePar,
   messageEcriture, montantRetiree, parseEuros, partsEgales, phraseConfirmation, phrasesAvertissements, resumeHistorique, societesDuChoix, gestesBarres, estEncaissement,
@@ -155,8 +155,19 @@ export async function ouvrirFenetreModifier({ donnees, echeanceId = null, societ
       h('span', { class: 'tresorerie-facture-montant' }, Number.isInteger(e.montant) ? eurosTexte(e.montant) : valeurManquante(bulleManquante(e, 'montant'), 'Montant')))));
   };
 
+  // 199 : une échéance payée dont la facture dit autre chose : ce qui a été payé, puis la facture d'aujourd'hui (jamais le montant de la pièce à la place du montant payé).
+  const montantsDeLApercu = (e) => (e.ecart_paye
+    ? [h('dt', {}, TEXTES_ECART.montantPaye), h('dd', { dataset: { role: 'montant-paye' } }, h('strong', {}, eurosTexte(e.montant_paye)), ` le ${jourLongEcart(e.regle_le)}${e.moyen ? ` (${libelleMoyen(e.moyen).toLowerCase()})` : ''}`),
+      h('dt', {}, TEXTES_ECART.factureAujourdhui), h('dd', { dataset: { role: 'facture-aujourdhui' } }, e.ecart_paye.facture === null ? TEXTES_ECART.sansMontant : eurosTexte(e.ecart_paye.facture),
+        ...(!moduleRetireAuCompte('achatsfactures') ? [' ', h('a', { href: lien('achatsfactures/liste'), dataset: { role: 'lien-achats-ecart' } }, TEXTES_ECART.voir)] : []))]
+    : [h('dt', {}, 'Montant'), h('dd', {}, Number.isInteger(e.montant) ? eurosTexte(e.montant) : valeurManquante(bulleManquante(e, 'montant'), 'Montant'))]);
+  const bandeauEcart = (e) => {
+    if (!e?.ecart_paye) return null;
+    const { titre, suite } = bandeauEcartPaye(e.ecart_paye, e.montant_signe);
+    return h('div', { class: 'tresorerie-ecart-bandeau feuille-excel-alerte', dataset: { role: 'bandeau-ecart' } }, h('strong', {}, titre), h('p', {}, suite));
+  };
   const apercuFacture = (e) => h('dl', { class: 'tresorerie-apercu', dataset: { role: 'apercu' } },
-    h('dt', {}, 'Montant'), h('dd', {}, Number.isInteger(e.montant) ? eurosTexte(e.montant) : valeurManquante(bulleManquante(e, 'montant'), 'Montant')),
+    ...montantsDeLApercu(e),
     h('dt', {}, 'Facture du'), h('dd', {}, e.date_piece ? dateCourte(e.date_piece) : valeurManquante(bulleManquante(e, 'date'), 'Date')),
     h('dt', {}, 'À payer le'), h('dd', {}, e.date_echeance ? dateCourte(e.date_echeance) : valeurManquante(BULLES.echeance, 'Échéance')),
     h('dt', {}, 'Payée par'), h('dd', {}, e.moyen ? libelleMoyen(e.moyen) : valeurManquante(BULLES.moyen, 'Moyen')));
@@ -253,6 +264,8 @@ export async function ouvrirFenetreModifier({ donnees, echeanceId = null, societ
   function dessiner() {
     const e = courante();
     vider(racine);
+    const bandeau = bandeauEcart(e);
+    if (bandeau) racine.append(bandeau);
     if (e && estMouvementSaisi(e)) {
       // D2b (dessin 15) : un mouvement saisi à la main n'a ni société ni facture : la personne en face est montrée verrouillée (cadre gris, cadenas), le N° et la date de facture sont grisés
       // avec leur « – ⓘ ». La liste des factures n'apparaît que s'il y en a plusieurs à payer pour ce nom.

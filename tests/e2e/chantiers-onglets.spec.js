@@ -260,7 +260,7 @@ test('A3 données manquantes : « – ⓘ » avec la bulle, les blocs gardent le
   await expect(factures.locator('[data-role="aucune-facture"]')).toContainText('Aucune facture reliée à ce chantier');
   await expect(factures.locator('[data-role="bloc-resume"] [data-role="donnee-manquante"]')).toBeVisible();
   await ouvrirBloc(page, 'bloc-depenses-par-mois');
-  await expect(fiche.locator('[data-role="aucune-depense"]')).toContainText('Aucune dépense acceptée sur ce chantier');
+  await expect(fiche.locator('[data-role="aucune-depense"]')).toContainText('Aucune dépense comptée sur ce chantier');
   // détails : client, adresse, dates manquants -> « — » et la bulle (la ligne reste)
   await expect(fiche.locator('[data-role="fiche-bloc-details"]')).toContainText('Client');
   await expect(fiche.locator('[data-role="fiche-bloc-details"] [data-role="donnee-manquante"]').first()).toBeVisible();
@@ -299,10 +299,10 @@ test('A4 les chiffres de la fiche suivent la formule de la liste (exemple à 100
   await attendreFiche(page);
   const resume = page.locator(`${FICHE_CH} [data-role="fiche-bloc-resume"]`);
   const texte = (await resume.innerText()).replace(/[  ]/g, ' ');
-  expect(texte).toMatch(/Accepté[\s\S]*60,00 €/);
+  expect(texte).toMatch(/Compté[\s\S]*60,00 €/);
   expect(texte).toMatch(/En attente[\s\S]*10,00 €/);
   expect(texte).toMatch(/Reste[\s\S]*40,00 €/);
-  expect(texte).toMatch(/30,00 € si l’attente est acceptée/); // 40 − 10
+  expect(texte).toMatch(/30,00 € si l’attente est comptée/); // 40 − 10
   expect(texte).toMatch(/60 ?%/);
   await expect(page.locator(`${FICHE_CH} [data-role="bloc-factures-reliees"] [data-role="bloc-resume"]`)).toContainText(/3 · dont 1 à valider \(10,00\s€\)/);
   await capture(page, 'A4-chiffres-exemple-ordinateur', { clip: { x: 0, y: 0, width: 1280, height: 520 } });
@@ -608,7 +608,7 @@ test('AF2.19 fiche d’un chantier : une facture partagée montre la part du cha
   await expect(factures.locator('tbody tr[data-facture]')).toHaveCount(3);
   await expect(factures.locator('tbody tr[data-facture="p4"]')).toContainText(/58,00\s€/);
   const texte = (await fiche.locator('[data-role="fiche-bloc-resume"]').innerText()).replace(/[\u00a0\u202f]/g, ' ');
-  expect(texte).toMatch(/Accepté[\s\S]*98,00 €/);
+  expect(texte).toMatch(/Compté[\s\S]*98,00 €/);
   const depenses = fiche.locator('[data-role="bloc-depenses-par-mois"]');
   await expect(depenses.locator('[data-role="total-depense"]')).toHaveText(/^Total dépensé : 98,00\s€$/);
   await ouvrirBloc(page, 'bloc-depenses-par-mois');

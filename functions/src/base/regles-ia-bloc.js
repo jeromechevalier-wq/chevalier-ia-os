@@ -44,7 +44,7 @@ export const MESSAGES_BLOC = Object.freeze({
   reserve_jerome: 'Cet ordre est réservé au responsable de l\'application.',
   demande_invalide: 'Demande invalide.',
   filtre_invalide: 'Le filtre doit avoir une date passée, ou « toutes les factures restantes » (et, si tu veux, un fournisseur).',
-  filtres_exclusifs: 'Un seul filtre à la fois : une date (acceptée avant) OU toutes les factures restantes.',
+  filtres_exclusifs: 'Un seul filtre à la fois : une date (comptée avant) OU toutes les factures restantes.',
   essai_obligatoire: 'Fais d\'abord l\'essai, puis lance l\'ordre avec son empreinte.',
   essai_perime: 'L\'essai ne correspond plus : refais-le.',
   non_installe: 'L\'état des factures n\'est pas encore installé dans cette base.',

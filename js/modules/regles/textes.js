@@ -140,8 +140,8 @@ export const MOTS_LIEN_COMPTE_FACTURE = Object.freeze({
 });
 
 /**
- * Le lien « cet article → cette catégorie » (24/12/2026, migration 190). « Valider automatiquement » se range déjà, mais rien ne remplit encore la case sans clic : la phrase le dit. La migration de
- * l'automatique des catégories remettra ici la phrase commune (TEXTES_LIEN_IA.choix.auto).
+ * Le lien « cet article → cette catégorie » (24/12/2026, migration 190). Sur une base sans l'automatique des catégories (197), « Valider automatiquement » se range mais rien ne remplit la case sans
+ * clic : la phrase le dit. Avec 197, les phrases communes (MOTS_LIEN_CATEGORIE_ARTICLE_AUTO).
  */
 export const MOTS_LIEN_CATEGORIE_ARTICLE = Object.freeze({
   menuTitre: 'Pour cet article, la catégorie…',
@@ -152,6 +152,7 @@ export const MOTS_LIEN_CATEGORIE_ARTICLE = Object.freeze({
   autreNom: () => 'Une autre catégorie est déjà retenue pour cet article : ton choix vaut pour cette facture seulement.',
   aria: (texte, mode) => `Catégorie de « ${texte} ». Réglage de l’IA : ${modeDecrit(mode).court}. Modifier le réglage`,
 });
+export const MOTS_LIEN_CATEGORIE_ARTICLE_AUTO = Object.freeze({ ...MOTS_LIEN_CATEGORIE_ARTICLE, choix: TEXTES_LIEN_IA.choix });
 
 /** 23/12/2026 : en plus de la coche de chaque case, un bouton en bas valide toutes les propositions d'un coup. Même libellé avec 1 proposition (décision prise seul). */
 export const TEXTES_VALIDER = Object.freeze({

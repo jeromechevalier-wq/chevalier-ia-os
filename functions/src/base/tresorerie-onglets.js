@@ -198,6 +198,7 @@ function ligneDeSortie(l, q, plan, aujourdhui, extra) {
     moyen: l.moyen ?? null,
     rang: l.rang ?? 1, nb_parts: l.nb_parts ?? 1,
     urgent: l.urgent === true, famille: l.famille ?? 'normal', a_confirmer: l.a_confirmer === true,
+    ecart_paye: l.regle_le ? l.ecart_paye ?? null : null,   // 199 : la facture dit autre chose que ce qui a été payé (échéance payée seulement)
     sans_date: q.sansDate, sans_montant: !Number.isInteger(l.montant_signe),
     date_a_verifier: dateAVerifier(l, q, aujourdhui, apresPlafond),
     boutons: boutonsDe(l, q, etat, aujourdhui),
