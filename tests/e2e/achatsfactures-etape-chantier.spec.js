@@ -195,7 +195,7 @@ test('EC-E9 dans la fenêtre du dessin (1 401 px) : nom de la ligne 127 px au mo
   // La fenêtre du dessin : 1 401 px, menu ouvert, PDF de 516 px. Le PDF se règle aussi sur la HAUTEUR libre (« --pdf-utile »), qui peut changer un peu d'une machine à l'autre :
   // 988 px sur le Mac, quelques pixels d'écart ailleurs. La hauteur est donc ajustée jusqu'à la feuille du dessin (jamais de plus de 40 px), puis TOUT est mesuré là. Une fenêtre plus haute
   // agrandit le PDF et ramène le tableau à son plancher d'avant (507 px) : le nom garde alors 115 px, exactement comme avant le 24/12/2026 (218 + 78 + 96 = 250 + 56 + 86).
-  await page.getByRole('button', { name: 'Élargir le menu' }).click();
+  await expect(page.locator('.coquille')).toHaveAttribute('data-menu', 'elargi'); // le menu du module est affiché d'office
   const pdf = page.locator('.pdf-zone canvas').first();
   // La feuille et, si la machine en dessine une, la barre de défilement qui prend sa place à côté.
   const largeurPdf = async () => (await pdf.boundingBox()).width + await page.locator('[data-role="pdf-defilement"]').first().evaluate((e) => e.offsetWidth - e.clientWidth - 2 * e.clientLeft);
