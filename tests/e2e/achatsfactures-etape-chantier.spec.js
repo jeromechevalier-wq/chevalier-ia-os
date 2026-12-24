@@ -192,19 +192,29 @@ test('EC-E8 le mot « tâche » n’est nulle part dans l’étape : ni texte, n
 
 test('EC-E9 dans la fenêtre du dessin (1 401 px) : nom de la ligne 127 px au moins, PDF 516 px, « Qté » 56 px, « Total HT » 86 px, cases 250 px ; rien ne glisse quand un texte change', async ({ page }) => {
   await ouvrir(page, 'af1', { propositions: PROPOSES });
-  // La fenêtre du dessin : 1 401 px, menu ouvert. Le PDF se règle aussi sur la HAUTEUR (« --pdf-utile ») : 988 px donnent ses 516 px. Une fenêtre plus haute agrandit le PDF et ramène le
-  // tableau à son plancher d'avant (507 px) : le nom garde alors 115 px, exactement comme avant le 24/12/2026 (218 + 78 + 96 = 250 + 56 + 86).
+  // La fenêtre du dessin : 1 401 px, menu ouvert, PDF de 516 px. Le PDF se règle aussi sur la HAUTEUR libre (« --pdf-utile »), qui peut changer un peu d'une machine à l'autre :
+  // 988 px sur le Mac, quelques pixels d'écart ailleurs. La hauteur est donc ajustée jusqu'à la feuille du dessin (jamais de plus de 40 px), puis TOUT est mesuré là. Une fenêtre plus haute
+  // agrandit le PDF et ramène le tableau à son plancher d'avant (507 px) : le nom garde alors 115 px, exactement comme avant le 24/12/2026 (218 + 78 + 96 = 250 + 56 + 86).
   await page.getByRole('button', { name: 'Élargir le menu' }).click();
-  await page.setViewportSize({ width: 1401, height: 988 });
-  await attendreCalme(page, 300, 4000);
+  const pdf = page.locator('.pdf-zone canvas').first();
+  // La feuille et, si la machine en dessine une, la barre de défilement qui prend sa place à côté.
+  const largeurPdf = async () => (await pdf.boundingBox()).width + await page.locator('[data-role="pdf-defilement"]').first().evaluate((e) => e.offsetWidth - e.clientWidth - 2 * e.clientLeft);
+  const colonnePdf = () => page.locator('.examiner-pdf').evaluate((e) => e.getBoundingClientRect().width);
+  let hauteur = 988;
+  for (let essai = 0; essai < 4; essai += 1) {
+    await page.setViewportSize({ width: 1401, height: hauteur });
+    await attendreCalme(page, 300, 4000);
+    await expect(pdf).toBeVisible();
+    const reste = 572 - await colonnePdf(); // la colonne qui porte cette feuille dans le dessin : 572 px, jamais plus large (1 px de hauteur = 0,71 px de largeur)
+    if (reste >= 0 && reste < 0.72) break;
+    hauteur += Math.floor(reste * 1.4142);
+  }
+  expect(Math.abs(hauteur - 988), `hauteur retenue : ${hauteur} px`).toBeLessThanOrEqual(40);
   const mesures = () => etape(page).evaluate((bloc) => { const w = (e) => Math.round(e.getBoundingClientRect().width); const [nom, qte, total, cases] = [...bloc.querySelectorAll('tr[data-etape-cle="ligne:af1-l1"] > td')].map(w); return { nom, qte, total, cases }; });
   const m = await mesures();
   expect(m).toMatchObject({ qte: 56, total: 86, cases: 250 });
   expect(m.nom).toBeGreaterThanOrEqual(127);
-  const pdf = page.locator('.pdf-zone canvas').first();
-  await expect(pdf).toBeVisible();
-  const largeurPdf = Math.round((await pdf.boundingBox()).width);
-  expect(Math.abs(largeurPdf - 516)).toBeLessThanOrEqual(1); // au pixel d'arrondi près
+  expect(Math.abs(Math.round(await largeurPdf()) - 516), JSON.stringify({ hauteur, colonne: await colonnePdf(), feuille: (await pdf.boundingBox()).width, avecBarre: await largeurPdf() })).toBeLessThanOrEqual(1); // au pixel d'arrondi près
   // Dans la zone des cases : liste 162, coche 32, étoile 34 ; les bords gauches et les étoiles alignés, avec les cases des lignes.
   const bon = rangBon(page, '8812');
   const [liste, coche, etoile] = [await caseBon(page, '8812').boundingBox(), await bon.locator('.coche-valider').boundingBox(), await bon.locator('[data-role="etoile-lien"]').boundingBox()];
@@ -214,7 +224,7 @@ test('EC-E9 dans la fenêtre du dessin (1 401 px) : nom de la ligne 127 px au mo
   expect(new Set(xs).size).toBe(1);
   const etoiles = await etape(page).locator('[data-role="etoile-lien"], [data-role="etoile-categorie"]').evaluateAll((l) => l.map((e) => Math.round(e.getBoundingClientRect().right)));
   expect(new Set(etoiles).size).toBe(1);
-  await page.setViewportSize({ width: 1401, height: 988 });
+  await page.setViewportSize({ width: 1401, height: hauteur });
   await attendreCalme(page, 300, 4000);
   await choisir(page, caseBon(page, '8812'), 'Stock');
   expect(await mesures()).toEqual(m);

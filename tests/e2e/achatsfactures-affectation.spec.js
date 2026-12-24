@@ -847,7 +847,7 @@ test('AF4.11 AF4.12 facture rejetée : catégories grisées, aucune écriture ; 
   await ouvrirEtape(page);
   await expect(etape(page).locator('[data-role="affectation-bloquee"]')).toContainText('Cette facture est rejetée : son affectation ne se change plus.');
   const cases = etape(page).locator('[data-role="case-quoi"]');
-  expect(await cases.count()).toBeGreaterThan(0);
+  await expect(cases).toHaveCount(6); // la facture et ses 5 bons, aucun détail ouvert
   for (const c of await cases.all()) await expect(c).toBeDisabled();
   expect(await posees(page)).toEqual([]);
   // Sans ligne lue : la phrase de l'étape, « Toute la facture » active.
