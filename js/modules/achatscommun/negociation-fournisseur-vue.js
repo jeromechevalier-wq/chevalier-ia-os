@@ -139,7 +139,7 @@ export function creerBlocNegociation({ ecran = null, ouvertParDefaut = false } =
     }
     // NG3 : le cadre n'est plus replié d'office quand il est vide (« rien à négocier » se lit d'un coup d'œil dans l'écran lui-même) ; la personne garde la main sur le repli.
     const { enfants, resume } = p.rendreSimple();
-    poser(info, enfants, resume);
+    poser(info, enfants, repliable ? resume : null); // 24/12/2026 : le cadre ouvert ne répète pas le compte, la phrase au-dessus des onglets le dit
   }
   return { element, dessiner, liberer };
 }

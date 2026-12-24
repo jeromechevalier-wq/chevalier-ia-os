@@ -356,9 +356,26 @@ test('N3-05 le texte copié ne contient aucun chiffre de « Pour toi seulement �
   expect(message).toContain(NOM_CIM);
   expect(message).not.toMatch(/surcoût|moins cher|dépense/i);
   expect(message).toMatch(/Pouvez-vous établir un avoir correspondant à l’écart facturé depuis la hausse \?/); // un article (le ciment) n'a aucun calcul d'avoir : demande sans montant, aucun total
-  const interne = await fen(page).locator('[data-role="pour-toi"]').innerHTML();
-  for (const chiffre of interne.match(/\d[\d  ]*(,\d+)?\s?€/g) ?? []) expect(message.includes(chiffre.trim())).toBe(false);
   await rogner(page, info, 'N3-05-message-sans-interne');
+});
+
+test('N3-05 (montants) avec les carnets : aucun montant de « Pour toi seulement » dans le texte envoyé (texte réel, espaces insécables comprises)', async ({ page }) => {
+  // Sans carnets (test au-dessus), « Pour toi » ne porte aucun montant : le contrôle des montants se fait ici, avec les carnets et les autres fournisseurs.
+  await poserFauxCarnets(page, CARNETS_POUR_TOI());
+  const j = jeu(); // avec l’état de chaque négociation en cours, sans quoi le message ne se prépare pas
+  await poserBase(page, { ...j, discussions: j.negociations.filter((n) => n.etat === 'a_negocier').map((n) => discussion({ decision_id: n.decision_id, article_fournisseur_id: n.article_fournisseur_id, etat: 'a_negocier', contacte_le: null, contacte_par: null, decide_le: `${jour(-9)}T09:00:00Z`, prix_decision: n.prix_avant })), journal: [] });
+  await ouvrirFiche(page, NOM_A);
+  await ouvrirEncart(page);
+  const plat = (t) => t.replace(/[\u00a0\u202f]/g, ' ');
+  const envoye = plat(await fen(page).locator('[data-role="texte-contact"]').inputValue());
+  // L’avoir demandé est dans le message par décision ; le reste de « Pour toi » (moins cher ailleurs, dépense, déjà négocié) ne doit jamais y être.
+  const internes = await fen(page).locator('[data-role="pour-toi"]').evaluate((e) => { const c = e.cloneNode(true); c.querySelectorAll('[data-role="pour-toi-avoir"], button').forEach((x) => x.remove()); return c.textContent; });
+  const montants = plat(internes).match(/\d[\d ]*(,\d+)?\s?€/g) ?? [];
+  expect(montants.length).toBeGreaterThan(3);
+  // Les lignes « Prix de référence » du message portent le prix du fournisseur lui-même (il peut valoir celui d’un concurrent, par hasard) : elles sont mises à part.
+  const hors = envoye.split('\n').filter((l) => !l.startsWith('Prix de référence')).join('\n');
+  for (const chiffre of montants) expect(hors.includes(chiffre.trim()), chiffre).toBe(false);
+  expect(envoye).not.toContain(NOM_B);
 });
 
 test('N3-06 « Copier » note le contact des articles cochés et dit « C’est noté » ; « Annuler » les remet « pas encore contacté » (avec l’appel_id)', async ({ page }, info) => {
@@ -750,7 +767,7 @@ test('B4-2 « Négociations terminées » (repliées) : les économies obtenues 
 test('B4-3 cas vide : un fournisseur sans hausse ni négociation dit une seule phrase, bloc replié, sans montant inventé', async ({ page }, info) => {
   await poserBase(page);
   await ouvrirFiche(page, NOM_B);
-  await expect(cadre(page).locator('[data-role="bloc-resume"]')).toContainText('aucune négociation');
+  await expect(cadre(page).locator('[data-role="bloc-resume"]')).toHaveCount(0); // 24/12/2026 : pas de second compteur au-dessus de la phrase
   // NG3 : le cadre n'est plus replié d'office (la phrase se lit tout de suite) ; « 0 € / an » est un vrai zéro, aucun montant n'est inventé.
   await expect(cadre(page).locator('[data-role="negociation-vide"]')).toHaveText('Aucune hausse à décider ni négociation chez ce fournisseur.');
   expect(await cadre(page).innerText()).not.toMatch(/[1-9]\d*\s*€/);
@@ -853,9 +870,12 @@ test('B5-4 ⓘ des économies au prix moyen ; les ⓘ de calcul sont de vrais <d
   const bulle = await ouvrirBulle(page, 'voir-calcul-economies-moyen-total');
   await expect(bulle.locator('[data-role="voir-calcul-economies-moyen-total-titre"]')).toContainText(/Économies au prix moyen sur 12 mois ≈\s*720\s*€\/an/);
   await expect(bulle.locator('[data-role="ligne-bulle"]').first()).toContainText(/Ciment CEM II 35 kg : \(101,00\s*€ − 95,00\s*€ obtenu le 02\/12\) × 120 palettes × 12 ÷ 12 = 720\s*€/);
-  expect(await cadre(page).locator('details.cs-calcul[data-role^="voir-calcul-"]').count()).toBeGreaterThanOrEqual(2);
+  // Au moins trois ⓘ de calcul, comme avant : les deux économies (onglet « Terminées ») et l’avoir demandé (fenêtre « Contacter », 24/12/2026).
+  await expect(cadre(page).locator('details.cs-calcul[data-role^="voir-calcul-"]')).toHaveCount(2);
   await bulle.scrollIntoViewIfNeeded();
   await rogner(page, info, 'B5-4-bulle-economies-moyen');
+  await ouvrirEncart(page);
+  await expect(fen(page).locator('details.cs-calcul[data-role="voir-calcul-avoir"]')).toHaveCount(1);
 });
 
 const ev = (x) => ({ id: 'j0', decision_id: 'd-par', article_fournisseur_id: 'art-par', type: 'contact', ecrit_le: '2026-12-04T09:00:00Z', auteur: 'compta@exemple.test', texte: null, prix_obtenu: null, somme_remboursee: null, date_fin: null, appel_id: null, annule_id: null, annule: false, ...x });
@@ -950,8 +970,8 @@ test('2 sans nouvelles : « ⚠ à relancer » à partir de 7 jours (N2-11), la 
 
 test('F2 le titre résume « 2 en cours · 1 à relancer · 2 à décider » ; dans l’écran Négociations du fournisseur le cadre est toujours ouvert (20/12/2026 : plus de bloc à replier)', async ({ page }, info) => {
   await ouvrirN3(page);
-  const resume = cadre(page).locator('[data-role="bloc-resume"]');
-  await expect(resume).toContainText('2 en cours · 1 à relancer · 2 à décider');
+  await expect(cadre(page).locator('[data-role="compteur-negociations"]')).toHaveText('2 hausses à décider · 2 négociations en cours, dont 1 à relancer');
+  await expect(cadre(page).locator('[data-role="bloc-resume"]')).toHaveCount(0); // 24/12/2026 : pas de second compteur
   await expect(cadre(page).locator('[data-action="basculer-bloc"]')).toHaveCount(0);
   await expect(cadre(page).locator('[data-role="ecran-negociation"]')).toBeVisible();
   await rogner(page, info, 'F2-replie');
@@ -1081,7 +1101,7 @@ test('N3-11b le dernier prix noté : le cadre reste ouvert, dit « aucune en cou
   await fen(page).locator('[data-action="enregistrer-appel"]').click();
   await expect(cadre(page).locator('[data-role="resume-appel"]')).toContainText(`${NOM_PAR} : fermé à 28,00 €.`);
   await expect(cadre(page).locator('[data-role="plus-rien"]')).toBeVisible();
-  await expect(cadre(page).locator('[data-role="bloc-resume"]')).toContainText('aucune en cours · 1 terminée');
+  await expect(cadre(page).locator('[data-role="compteur-negociations"]')).toContainText('1 terminée');
   await expect(cadre(page).locator('[data-role="ecran-negociation"], [data-role="plus-rien"]').first()).toBeVisible(); // 20/12/2026 : le cadre de l'écran Négociations ne se replie pas
   await rogner(page, info, 'N3-11b-plus-rien');
 });

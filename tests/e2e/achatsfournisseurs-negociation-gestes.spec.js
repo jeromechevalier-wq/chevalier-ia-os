@@ -298,6 +298,15 @@ test('N23-curseur (24/12/2026) la note et le message sont dans deux fenêtres : 
   const note = cadre(page).locator('[data-role="note-appel"]');
   await note.click();
   await note.pressSequentially('Rappeler');
+  // Le cadre se redessine pendant qu’on écrit (ici un tri, fait par le script : le focus reste dans la note) : le curseur ne bouge pas, aucune frappe n’est perdue.
+  await page.keyboard.press('ArrowLeft');
+  await page.evaluate(() => document.querySelector('[data-role="negociation-fiche"] [data-action="trier"]').click());
+  await expect(cadre(page).locator('[data-role="negociation-fiche"] th[aria-sort], .nf-tableau th[aria-sort]').first()).toBeAttached();
+  await expect(note).toBeFocused();
+  await page.keyboard.type('X');
+  await expect(note).toHaveValue('RappeleXr');
+  await page.keyboard.press('Backspace');
+  await page.keyboard.press('ArrowRight');
   await page.keyboard.press('Escape');
   await cadre(page).locator('[data-action="contacter-groupe"]').click();
   await cadre(page).locator('[data-action="copier-texte"]').click();
@@ -343,6 +352,7 @@ test('N26-noter-resultat-prix (ancien-refus) : un refus ancien sans prix dit « 
   await expect(ligne).toContainText('Prix retenu : –');
   await ligne.locator('button').first().click();
   await expect(ligne.locator('[role="tooltip"]').first()).toBeVisible();
+  await expect(ligne.getByRole('tooltip', { name: 'Prix de la décision non lu : négociation ancienne.' }).or(ligne.locator('[role="tooltip"]')).first()).toHaveText('Prix de la décision non lu : négociation ancienne.');
   await photo(page, 'N26-ancien-refus');
 });
 

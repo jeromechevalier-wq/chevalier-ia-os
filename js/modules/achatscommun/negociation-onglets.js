@@ -1,6 +1,8 @@
 // Module Achats (commun) : la PARTIE PURE de l'écran « Négociations d'un fournisseur » en liste à onglets (N2, spec validée le 24/12/2026) : les quatre onglets, l'onglet ouvert par défaut et LE
 // bouton jaune (la même règle que l'ancien bandeau : `actionDuMoment`), la phrase de compteur, la recherche, les choix de « En cours » et le tri des tableaux. Aucun DOM, aucun réseau, aucun calcul métier.
 // Testé par node (tests/achatscommun-negociation-onglets.test.js).
+import { correspondSaisie } from '../crm/recherche-texte.js';
+
 
 export const ONGLETS_NEGOCIATION = Object.freeze(['a-decider', 'en-cours', 'terminees', 'historique']);
 
@@ -51,9 +53,8 @@ export function dansChoix(etat, choix) {
   return true;
 }
 
-const simple = (t) => String(t ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
-/** La recherche porte sur le nom de l'article, sans accents ni majuscules ; vide : tout. */
-export const correspond = (nom, recherche) => simple(nom).includes(simple(recherche));
+/** La recherche porte sur le nom de l'article, comme partout (correspondSaisie : accents, majuscules, sigles) ; vide : tout. */
+export const correspond = (nom, recherche) => correspondSaisie(recherche, [nom]);
 
 /**
  * Trie par une colonne : `valeurDe(ligne)` rend un nombre, un texte ou null. Une valeur inconnue (null) est TOUJOURS en bas, dans les deux sens. Sans tri : l'ordre de départ est gardé.

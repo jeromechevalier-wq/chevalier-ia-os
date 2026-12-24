@@ -157,6 +157,8 @@ test('NG-6 « En cours » : la ligne (nom, prix, %, avoir demandé, enjeu par an
   await ouvrir(page);
   const c = cadre(page);
   await allerOnglet(page, 'en-cours');
+  await expect(c.locator('[data-onglet="en-cours"]').first()).toContainText('En cours (1)'); // avant : le titre « En négociation (1) »
+  await expect(c.locator('[data-role="en-cours"] th')).toContainText(['Article', 'Prix avant', '%', 'Avoir demandé', 'Enjeu par an (estimation)']); // les libellés sont en tête de colonne
   const l = c.locator('[data-role="ligne-en-cours"]');
   await expect(l).toContainText('Ciment 35 kg');
   await expect(l.locator('[data-role="pourcent"]')).toHaveText(/\+12 %/);
@@ -168,6 +170,8 @@ test('NG-6 « En cours » : la ligne (nom, prix, %, avoir demandé, enjeu par an
   const fil = volet.locator('[data-role="fil-ligne"]');
   expect(await fil.count()).toBeGreaterThanOrEqual(4);
   await expect(fil.last()).toContainText('auj.');
+  await expect(fil.last()).toContainText('En attente de sa réponse');
+  await expect(fil.last()).toContainText('5 jours');
   await expect(volet.locator('[data-type="note"]')).toContainText('Il doit rappeler');
   await expect(volet.locator('[data-type="contact"]')).toContainText('Fournisseur contacté');
   await expect(volet.locator('[data-role="volet-detail"]')).toBeVisible();

@@ -66,7 +66,8 @@ function flechePrix({ ancien, nouveau, unite, bulleAncien = TEXTES_SIMPLE.bulleA
  */
 export function creerCorpsSimple(ctx) {
   const { fournisseurId, nomFournisseur: nomDonne = '', gestes, vivant, repeindre, recharger, surGeste, aides } = ctx;
-  const brouillon = { note: '', prix: new Map() }; // gardé par fournisseur jusqu'à un enregistrement réussi
+  const brouillon = { notes: new Map(), prix: new Map() }; // gardé par fournisseur jusqu'à un enregistrement réussi ; une note PAR FENÊTRE (un article, ou « Noter un appel »), jamais reportée sur un autre article
+  const lireNote = (cle, rangees) => { const n = brouillon.notes.get(cle); return n && n.ids.some((id) => rangees.some((x) => x.id === id)) ? n.texte : ''; };
   const ui = {
     onglet: ongletValide(ctx.onglet), defaut: null, // l'onglet de l'adresse (null : l'onglet par défaut, figé au premier dessin)
     recherche: '', choix: 'tout', tri: {}, // la liste de l'onglet : recherche, choix de « En cours », tri par onglet
@@ -98,14 +99,14 @@ export function creerCorpsSimple(ctx) {
     try { return await faire(); } finally { ui.envoi[cle] = false; if (vivant()) repeindre(); }
   }
 
-  async function enregistrerAppel(rangees, nomFournisseur) {
-    const corps = corpsAppel({ fournisseurId, note: brouillon.note, rangees, saisies: brouillon.prix });
+  async function enregistrerAppel(rangees, nomFournisseur, cle) {
+    const corps = corpsAppel({ fournisseurId, note: lireNote(cle, rangees), rangees, saisies: brouillon.prix });
     const rep = await ecrire('appel', async () => {
       ui.erreurAppel = '';
       try { return await gestes.noterAppel(corps); } catch (e) { ui.erreurAppel = e?.message || 'L’appel n’a pas pu être enregistré.'; return null; } // la phrase de la porte reste au-dessus du bouton ; note et prix restent remplis
     });
     if (!rep || !vivant()) return;
-    brouillon.note = ''; for (const x of rangees) brouillon.prix.delete(x.id); // le prix tapé pour un autre article (hors de cette fenêtre) reste
+    brouillon.notes.delete(cle); for (const x of rangees) brouillon.prix.delete(x.id); // le prix tapé pour un autre article (hors de cette fenêtre) reste
     ui.copie = null; ui.copieImpossible = false; ui.erreurAppel = '';
     ui.resume = resumeAppel(rep, rangees, nomFournisseur);
     const ferme = (rep.articles ?? []).some((a) => a.ferme);
@@ -219,7 +220,7 @@ export function creerCorpsSimple(ctx) {
             surEnregistrer: async (s) => {
               const champs = champsModifContact(c, s);
               if (!champs) { ui.edition = null; ui.saisieEdition = null; repeindre(); return; }
-              if (await ecrireContact(() => gestes.modifierContact({ id: c.id, champs }), 'Contact enregistré.')) { ui.edition = null; ui.saisieEdition = null; }
+              if (await ecrireContact(() => gestes.modifierContact({ id: c.id, champs }), 'Contact enregistré.')) { ui.edition = null; ui.saisieEdition = null; repeindre(); } // le formulaire se ferme dans la fenêtre
             } }));
       }
       const tel = c.telephone ? (lienTel(c.telephone) ? h('a', { class: 'ct-lien', href: lienTel(c.telephone), dataset: { role: 'contact-tel' } }, c.telephone) : h('span', { dataset: { role: 'contact-tel' } }, c.telephone)) : null;
@@ -245,7 +246,7 @@ export function creerCorpsSimple(ctx) {
           surEnregistrer: async (s) => {
             const corps = corpsAjoutContact(fournisseurId, s);
             if (!corps) { ui.erreurContact = 'Donne au moins un nom, un téléphone ou un e-mail.'; repeindre(); return; }
-            if (await ecrireContact(() => gestes.ajouterContact(corps), 'Contact ajouté.')) { ui.ajout = false; ui.saisie = { nom: '', telephone: '', email: '', principal: false }; }
+            if (await ecrireContact(() => gestes.ajouterContact(corps), 'Contact ajouté.')) { ui.ajout = false; ui.saisie = { nom: '', telephone: '', email: '', principal: false }; repeindre(); }
           } })
         : bouton('bouton-secondaire', 'contact-ajouter', TEXTES_SIMPLE.ajouterContact, () => { ui.ajout = true; ui.edition = null; ui.erreurContact = ''; repeindre(); })) : null);
   }
@@ -533,12 +534,12 @@ export function creerCorpsSimple(ctx) {
     return h('div', { class: 'nf-fil', dataset: { role: 'fil', decision: String(decisionId) } }, anciennes, h('ul', { class: 'nf-fil-liste' }, fil.visibles.map(item)));
   }
   // ---------------------------------------------------------------- la note d'appel, le score
-  function blocNote(r, enCours, appelDisponible, nomFournisseur, { details }) {
+  function blocNote(r, enCours, appelDisponible, nomFournisseur, { details, cle }) {
     const rangees = enCours.map((x) => ({ id: x.id, nom: x.nom }));
     const un = enCours.length === 1;
     const note = h('textarea', { class: 'champ', rows: 3, 'aria-label': TEXTES_SIMPLE.noteQuestion, dataset: { role: 'note-appel' } });
-    note.value = brouillon.note;
-    const valider = bouton('bouton-principal', 'enregistrer-appel', libelleBouton(rangees, brouillon.prix), () => { void enregistrerAppel(rangees, nomFournisseur); });
+    note.value = lireNote(cle, rangees);
+    const valider = bouton('bouton-principal', 'enregistrer-appel', libelleBouton(rangees, brouillon.prix), () => { void enregistrerAppel(rangees, nomFournisseur, cle); });
     const raison = h('p', { class: 'cs-note', role: 'status', dataset: { role: 'raison-enregistrer' } });
     const zoneAvert = h('div', { dataset: { role: 'avertissements-appel' } });
     const zoneScore = h('div', { class: 'nf-score-zone', dataset: { role: 'score-zone' } });
@@ -556,7 +557,7 @@ export function creerCorpsSimple(ctx) {
             h('span', { class: 'nf-sous', dataset: { role: 'score-gagne' } }, gagne ?? valeurManquante(s.raisonGagne, 'Gagné par an'), gagne ? [' ', iconeInfo(s.bulleGagne, 'Gagné par an')] : null))));
     };
     const majEtat = () => {
-      const e = etatEnregistrer({ note: brouillon.note, rangees, saisies: brouillon.prix, envoi: ui.envoi.appel, disponible: Boolean(gestes) && appelDisponible });
+      const e = etatEnregistrer({ note: lireNote(cle, rangees), rangees, saisies: brouillon.prix, envoi: ui.envoi.appel, disponible: Boolean(gestes) && appelDisponible });
       valider.disabled = !e.actif || ui.envoi.appel;
       valider.title = e.raison || '';
       valider.textContent = libelleBouton(rangees, brouillon.prix);
@@ -565,7 +566,7 @@ export function creerCorpsSimple(ctx) {
         '⚠ En enregistrant, la négociation du ', h('strong', {}, a.nom), ' sera fermée à ', h('strong', {}, a.prixTexte), '. Il ne sera plus dans tes négociations.')));
       zoneScore.replaceChildren(...enCours.flatMap((x) => { const p = lirePrixSaisi(brouillon.prix.get(x.id) ?? ''); return p.prix === undefined ? [] : [scoreHtml(x, p.prix)]; }));
     };
-    note.addEventListener('input', () => { brouillon.note = note.value; majEtat(); });
+    note.addEventListener('input', () => { brouillon.notes.set(cle, { texte: note.value, ids: rangees.map((x) => x.id) }); majEtat(); });
     const ligne = (x) => {
       const champ = h('input', { class: 'champ nf-prix-champ', type: 'text', inputMode: 'decimal', 'aria-label': `Prix pour ${x.nom}`, dataset: { role: 'prix-article', decision: x.id } });
       champ.value = brouillon.prix.get(x.id) ?? '';
@@ -812,7 +813,7 @@ export function creerCorpsSimple(ctx) {
     ouvrirFenetre('noter', seul ? `Sa réponse : ${seul.nom}` : TEXTES_ONGLETS.noterAppel, () => {
       const { r, enCours, nom } = vue;
       const choisis = enCours.filter((x) => !ids || ids.includes(x.id));
-      return choisis.length ? blocNote(r, choisis, r.journal?.appelDisponible === true, nom, { details: r.hausse?.details ?? null }) : h('p', { class: 'nf-vide' }, TEXTES_ECRAN.aucunArticleCadre);
+      return choisis.length ? blocNote(r, choisis, r.journal?.appelDisponible === true, nom, { details: r.hausse?.details ?? null, cle: ids?.length === 1 ? String(ids[0]) : '*' }) : h('p', { class: 'nf-vide' }, TEXTES_ECRAN.aucunArticleCadre);
     });
   }
   function fermerTout() { for (const f of Object.values(ui.fenetres)) f.fermer(); ui.volet?.v.fermer({ rendreFocus: false }); }
