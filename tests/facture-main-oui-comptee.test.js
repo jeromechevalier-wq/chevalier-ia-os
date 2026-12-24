@@ -29,11 +29,11 @@ describe('191 la porte : le « Oui » dit si la facture compte', () => {
     assert.doesNotMatch(MESSAGE_SAISIE_PAS_ALLUME, /ne compte pas/);
   });
   test('chaque raison neuve a sa phrase et existe dans la migration ; aucune phrase ne parle de rouvrir', () => {
-    for (const r of ['saisie_en_double', 'agence_autre_fournisseur']) { assert.ok(MESSAGES_PAS_COMPTEE[r], r); assert.match(MIGRATION, new RegExp(`'${r}'`)); }
+    for (const r of ['saisie_en_double', 'agence_autre_fournisseur', 'meme_facture_confirmee']) { assert.ok(MESSAGES_PAS_COMPTEE[r], r); assert.match(MIGRATION, new RegExp(`'${r}'`)); }
     for (const [code, [, phrase]] of Object.entries(REFUS_MEME_OUI)) assert.doesNotMatch(phrase, /rouvre/i, code);
   });
   test('A3-12 : aucune fonction neuve n\'est ouverte à n8n', () => {
-    for (const f of ['facture_meme_verrou', 'facture_saisie_en_double', 'agence_du_fournisseur_saisi', 'scan_du_oui_a_lire', 'saisie_main_poser_lignes', 'relier_lignes_saisies_main']) {
+    for (const f of ['facture_meme_verrou', 'facture_meme_confirmee', 'facture_saisie_en_double', 'agence_du_fournisseur_saisi', 'scan_du_oui_a_lire', 'saisie_main_poser_lignes', 'relier_lignes_saisies_main']) {
       assert.ok(RPC_INTERDITES_N8N.includes(f) && !RPC_PERMISES_N8N.includes(f), f); assert.match(MIGRATION, new RegExp(`function public\\.${f}\\(`));
     }
   });
@@ -43,6 +43,14 @@ describe('191 la porte : le « Oui » dit si la facture compte', () => {
     assert.equal(await pourquoiSansControles(cx(true), cat, F, { aReclamer: true }), MESSAGES_PAS_COMPTEE.saisie_en_double);
     assert.equal(await pourquoiSansControles(cx(false), cat, F, { aReclamer: true }), MESSAGES_PAS_COMPTEE.agence_a_choisir);
     assert.equal(await pourquoiSansControles(cx(true), cat, F), null);
+  });
+  test('juste après le retour arrière (catalogue encore en mémoire) : la fiche s\'ouvre, sous un point de reprise ; une autre erreur remonte', async () => {
+    const vus = [];
+    const cx = (code) => ({ interroger: async (sql) => { vus.push(sql); if (sql === SQL_SAISIE_EN_DOUBLE) throw Object.assign(new Error('essai'), { code }); return { rows: [{ oui: false }] }; } });
+    const cat = { fonctions: new Map([['facture_meme_a_trancher', [{}]], ['facture_saisie_en_double', [{}]]]) };
+    assert.equal(await pourquoiSansControles(cx('42883'), cat, F, { aReclamer: true }), MESSAGES_PAS_COMPTEE.agence_a_choisir);
+    assert.match(vus[vus.indexOf(SQL_SAISIE_EN_DOUBLE) + 1], /^rollback to savepoint /);
+    await assert.rejects(pourquoiSansControles(cx('40P01'), cat, F, { aReclamer: true }), { code: '40P01' });
   });
 });
 

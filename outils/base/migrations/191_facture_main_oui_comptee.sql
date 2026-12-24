@@ -110,6 +110,15 @@ set search_path = public, pg_temp as $$
 $$;
 comment on function public.agence_du_fournisseur_saisi(uuid, uuid) is 'Faux si cette agence (ou la cible de sa fusion) est celle d''un autre fournisseur que celui de la facture saisie à la main (191).';
 
+-- Après un « Oui », UNE SEULE des deux compte : la facture reçue tant que la saisie n'est pas rejetée ; et la saisie, si la facture reçue compte de nouveau (saisie rejetée entre-temps).
+create or replace function public.facture_meme_confirmee(p_facture_id uuid) returns boolean
+language sql stable
+set search_path = public, pg_temp as $$
+  select exists (select 1 from public.factures_meme_confirmes c where c.autre_id = p_facture_id and public.statut_de_facture(c.manuelle_id) <> 'refusee')
+      or exists (select 1 from public.factures_meme_confirmes c where c.manuelle_id = p_facture_id and public.statut_de_facture(c.autre_id) = 'acceptee')
+$$;
+comment on function public.facture_meme_confirmee(uuid) is 'Vrai si une personne a dit « Oui, c''est la même facture » et que l''autre facture du couple garde la place : celle-ci ne peut pas compter à côté (191).';
+
 -- ------------------------------------------------------------------ 3. Faire compter une saisie sans PDF (corps de 189, une branche bornée)
 create or replace function public.facture_main_faire_compter(p_facture_id uuid) returns text
 language plpgsql
@@ -154,7 +163,7 @@ begin
   select d.id into v_decision from public.factures_decisions d
    where d.facture_id = p_facture_id and d.decision = 'accepter' order by d.rang desc limit 1;
   perform public.journaliser_modification('factures', p_facture_id, 'modification', v_qui, public.personne_id(v_qui), null,
-    jsonb_build_object('quoi', 'comptage', 'origine', 'saisie_main', 'decision_id', v_decision));
+    jsonb_build_object('quoi', 'comptage', 'origine', case when current_setting('app.oui_meme_en_cours', true) = p_facture_id::text then 'oui_meme_facture' else 'saisie_main' end, 'decision_id', v_decision));   -- 191 : l'origine dit le « Oui »
   return null;
 end $$;
 
@@ -367,6 +376,11 @@ begin
     return jsonb_build_object('comptee', false, 'deja', false, 'raison', 'meme_facture_a_trancher');
   end if;
   -- 189 : fin de la branche
+  -- 191 : début de la branche (une personne a déjà répondu « Oui » : l'autre facture garde la place)
+  if public.facture_meme_confirmee(p_facture_id) then
+    return jsonb_build_object('comptee', false, 'deja', false, 'raison', 'meme_facture_confirmee');
+  end if;
+  -- 191 : fin de la branche
   if p_etablissement_id is null then
     return jsonb_build_object('comptee', false, 'deja', false, 'raison', 'agence_a_choisir');
   end if;
@@ -602,6 +616,9 @@ begin
     if public.facture_meme_a_trancher(p_facture_id) then
       raise exception 'Une question « C''est la même facture ? » attend' using errcode = 'P0001', detail = 'meme_facture_a_trancher';
     end if;
+    if public.facture_meme_confirmee(p_facture_id) then
+      raise exception 'Une personne a dit que c''est la même facture' using errcode = 'P0001', detail = 'meme_facture_confirmee';
+    end if;
     if public.facture_saisie_en_double(p_facture_id) then
       raise exception 'Cette facture a été saisie une autre fois' using errcode = 'P0001', detail = 'saisie_en_double';
     end if;
@@ -647,7 +664,7 @@ comment on function public.scan_du_oui_a_lire(uuid) is 'Vrai pour le scan du « 
 create or replace function public.saisie_main_poser_lignes(p_facture_id uuid, p_lignes jsonb, p_qui text) returns integer
 language plpgsql
 set search_path = public, pg_temp as $$
-declare v_dec record; v_scan record; v_n integer;
+declare v_scan record; v_n integer;
 begin
   if current_user <> 'robot_lecture' or coalesce(current_setting('app.par_ou', true), '') <> 'robot:lecture' then
     raise exception 'Lignes d''une saisie à la main : seulement par le rôle de lecture' using errcode = 'P0001', detail = 'appel_refuse';
@@ -669,12 +686,8 @@ begin
      or exists (select 1 from public.factures_corrections c where c.facture_id = p_facture_id and c.genre = 'ajout_ligne' and c.archive_le is null) then
     raise exception 'Lignes d''une saisie à la main : elle a déjà des lignes' using errcode = 'P0001', detail = 'lignes_deja_la';
   end if;
-  -- Le scan affiché (même choix que scan_affiche_facture, 074) est la lecture du scan du « Oui », sans erreur.
-  select d.decision, d.decide_le into v_dec from public.factures_decisions d where d.facture_id = p_facture_id order by d.rang desc limit 1;
-  select s.id, s.source_nom, s.source_ref, s.extraction_erreur into v_scan from public.factures_scans s
-   where s.facture_id = p_facture_id
-   order by (s.copie_le <= v_dec.decide_le) desc, s.rang desc
-   limit 1;
+  -- Le scan affiché (scan_affiche_facture, 074) est la lecture du scan du « Oui », sans erreur.
+  select s.id, s.source_nom, s.source_ref, s.extraction_erreur into v_scan from public.scan_affiche_facture(p_facture_id) s;
   if v_scan.source_nom is distinct from 'lecture:courrier' or v_scan.extraction_erreur is not null
      or not exists (select 1 from public.factures_meme_confirmes c where c.manuelle_id = p_facture_id and c.scan_id::text = left(v_scan.source_ref, 36)) then
     raise exception 'Lignes d''une saisie à la main : le PDF affiché n''est pas celui du « Oui »' using errcode = 'P0001', detail = 'scan_refuse';
@@ -700,8 +713,8 @@ begin
 end $$;
 comment on function public.saisie_main_poser_lignes(uuid, jsonb, text) is 'Pose, une seule fois, les lignes lues dans le PDF rattaché par « Oui » à une saisie à la main qui compte (191). Rôle de lecture seul ; ne remplace ni n''archive jamais une ligne.';
 
--- Les liens d'articles de ces lignes : relier_lignes_relues (140), facture par facture. LA condition « à relier » est ici et nulle part ailleurs. Une erreur n'arrête pas les autres et sera
--- reprise au passage suivant ; un article introuvable est noté au journal et repris au plus une fois par jour (règle de 114).
+-- Les liens d'articles de ces lignes : relier_lignes_relues (140), facture par facture. LA condition « à relier » est ici et nulle part ailleurs. Une erreur n'arrête pas les autres.
+-- Un article introuvable ou un lien en erreur est noté au journal et repris au plus une fois par jour (règle de 114) : jamais un essai toutes les deux minutes.
 create or replace function public.relier_lignes_saisies_main(p_limite integer default 50) returns jsonb
 language plpgsql
 set search_path = public, pg_temp as $$
@@ -719,7 +732,7 @@ begin
                       and not exists (select 1 from public.lignes_facture_articles a where a.ligne_id = l.id and a.archive_le is null))
        and public.statut_de_facture(c.manuelle_id) = 'acceptee'
        and not exists (select 1 from (select public.liens_arrivee_dernier(c.manuelle_id) as d) y
-                        where y.d ->> 'raison' = 'article_introuvable' and (y.d ->> 'quand')::timestamptz > now() - interval '1 day')
+                        where y.d ->> 'raison' in ('article_introuvable', 'lien_en_erreur') and (y.d ->> 'quand')::timestamptz > now() - interval '1 day')
      order by c.cree_le, c.manuelle_id
      limit greatest(1, least(coalesce(p_limite, 50), 200))
   loop
@@ -737,6 +750,11 @@ begin
       get stacked diagnostics v_etat = returned_sqlstate;
       if v_etat in ('40001', '40P01', '57014', '55P03', '25P02') then raise; end if;
       v_erreurs := v_erreurs + 1;
+      select count(*)::int into v_non from public.lignes_facture_lues l
+       where l.facture_id = v_id and l.archive_le is null and not public.designation_est_vide(l.designation)
+         and not exists (select 1 from public.lignes_facture_articles a where a.ligne_id = l.id and a.archive_le is null);
+      perform public.journaliser_modification('lignes_facture', v_id, 'modification', v_qui, null, null,
+        jsonb_build_object('quoi', 'rattachement a l''arrivee', 'reliees', 0, 'non_reliees', v_non, 'raison', 'lien_en_erreur'));
     end;
   end loop;
   return jsonb_build_object('factures', v_factures, 'erreurs', v_erreurs);
@@ -747,7 +765,7 @@ comment on function public.relier_lignes_saisies_main(integer) is 'La passe de l
 do $$
 declare f text;
 begin
-  foreach f in array array['facture_meme_a_trancher(uuid)', 'facture_meme_verrou(uuid[])', 'facture_saisie_en_double(uuid)', 'agence_du_fournisseur_saisi(uuid, uuid)',
+  foreach f in array array['facture_meme_a_trancher(uuid)', 'facture_meme_verrou(uuid[])', 'facture_meme_confirmee(uuid)', 'facture_saisie_en_double(uuid)', 'agence_du_fournisseur_saisi(uuid, uuid)',
                            'facture_main_faire_compter(uuid)', 'factures_saisir_main(uuid, numeric, date, uuid, numeric, uuid, uuid)', 'factures_compter(uuid, uuid, text, uuid)',
                            'factures_confirmer_meme(uuid, uuid)', 'annuler_rejet_facture(uuid, text, text, uuid)', 'scan_du_oui_a_lire(uuid)',
                            'saisie_main_poser_lignes(uuid, jsonb, text)', 'relier_lignes_saisies_main(integer)'] loop

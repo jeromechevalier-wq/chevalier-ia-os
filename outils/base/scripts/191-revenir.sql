@@ -462,6 +462,7 @@ drop function if exists public.relier_lignes_saisies_main(integer);
 drop function if exists public.saisie_main_poser_lignes(uuid, jsonb, text);
 drop function if exists public.scan_du_oui_a_lire(uuid);
 drop function if exists public.agence_du_fournisseur_saisi(uuid, uuid);
+drop function if exists public.facture_meme_confirmee(uuid);
 drop function if exists public.facture_saisie_en_double(uuid);
 drop function if exists public.facture_meme_verrou(uuid[]);
 revoke select (espace_id, manuelle_id, scan_id) on public.factures_meme_confirmes from robot_lecture;

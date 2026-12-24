@@ -1754,6 +1754,7 @@ const MESSAGES_RAISON_REMISE = Object.freeze({
   remise_impossible: [409, MESSAGE_REMISE_IMPOSSIBLE],
   // 191 : elle ne revient pas compter à côté d'une autre.
   meme_facture_a_trancher: [409, `La facture est revenue « à traiter ». ${MESSAGES_PAS_COMPTEE.meme_facture_a_trancher}`],
+  meme_facture_confirmee: [409, `La facture est revenue « à traiter ». ${MESSAGES_PAS_COMPTEE.meme_facture_confirmee}`],
   saisie_en_double: [409, 'La facture est revenue « à traiter » : la même saisie (même fournisseur, même montant, même date) compte déjà. Si ce sont bien deux factures, choisis son agence ; sinon, rejette-la.'],
   refus_base: [409, MESSAGE_REMISE_IMPOSSIBLE],
 });

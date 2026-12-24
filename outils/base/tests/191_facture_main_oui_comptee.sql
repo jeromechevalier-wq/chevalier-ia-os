@@ -260,7 +260,7 @@ begin
   perform pg_temp.egal(public.scan_du_oui_a_lire(pg_temp.scan_du_oui(m))::text || pg_temp.lignes(m) || (select montant_ht from public.factures where id = m)::text, 'falsescan_refuse80.00', 'A3-15 : lue en erreur : fermée, sans ligne, le montant saisi reste');
 end $$;
 
--- ------------------------------------------------------------------ A3-15 : un lien impossible est noté une fois, une erreur est reprise à la passe suivante
+-- ------------------------------------------------------------------ A3-15 : un lien impossible ou en erreur est noté, et repris au plus une fois par jour
 do $$
 declare m uuid; a uuid; s text := pg_temp.siren('7190001'); v_n int; r jsonb; v_corps text;
 begin
@@ -278,7 +278,16 @@ begin
   perform pg_temp.egal((r ->> 'erreurs')::int >= 1 and (r ->> 'factures')::int = 0, true, 'A3-15 : liens en échec : comptés, rien n''est perdu : ' || r::text);
   perform pg_temp.egal((select count(*)::int from public.lignes_facture_lues where facture_id = m and archive_le is null), 2, 'A3-15 : les lignes restent');
   r := pg_temp.relier();
-  perform pg_temp.egal((r ->> 'erreurs')::int = 0 and (r ->> 'factures')::int >= 1, true, 'A3-15 : reprise à la passe suivante : ' || r::text);
+  perform pg_temp.egal((r ->> 'erreurs')::int, 0, 'A3-15 : le même jour, elle n''est pas retentée toutes les deux minutes');
+  perform pg_temp.egal(public.liens_arrivee_dernier(m) ->> 'raison' || (public.liens_arrivee_dernier(m) ->> 'non_reliees'), 'lien_en_erreur2', 'A3-15 : l''échec est au journal');
+  perform pg_temp.egal((select count(*)::int from public.lignes_facture_articles la join public.lignes_facture_lues l on l.id = la.ligne_id where l.facture_id = m and la.archive_le is null), 0, 'A3-15 : pas encore de lien');
+  reset role;   -- un jour plus tard
+  alter table public.journal_modifications disable trigger user;
+  update public.journal_modifications set quand = quand - interval '25 hours' where enregistrement_id = m and apres ->> 'raison' = 'lien_en_erreur';
+  alter table public.journal_modifications enable trigger user;
+  set role porte;
+  r := pg_temp.relier();
+  perform pg_temp.egal((r ->> 'erreurs')::int = 0 and (r ->> 'factures')::int >= 1, true, 'A3-15 : reprise le lendemain : ' || r::text);
   perform pg_temp.egal((select count(*)::int from public.lignes_facture_articles la join public.lignes_facture_lues l on l.id = la.ligne_id where l.facture_id = m and la.archive_le is null), 2, 'A3-15 : les deux liens sont là');
 end $$;
 
@@ -305,6 +314,35 @@ begin
   perform pg_temp.egal(pg_temp.statut(m), 'acceptee', 'R2 a : la saisie compte (l''arrivée est rejetée)');
   perform pg_temp.egal(public.annuler_rejet_facture(a, 'Essai du test', q) ->> 'raison', 'meme_facture_a_trancher', 'R2 a : l''arrivée revient « à traiter »');
   perform pg_temp.egal(pg_temp.statut(a), 'a_valider', 'R2 a : une seule compte');
+end $$;
+
+-- ------------------------------------------------------------------ R2 a bis : après un « Oui », annuler le rejet de la facture reçue, puis celui de la saisie : une seule compte
+do $$
+declare m uuid; a uuid; ch uuid := pg_temp.id('CH2'); s text := pg_temp.siren('7190001'); q text := 'alice-marqa@exemple.test'; r jsonb; e0 numeric;
+begin
+  perform pg_temp.devant('espace-a');
+  e0 := pg_temp.engage(ch);
+  -- L'arrivée comptait, « Oui » : la saisie prend la place. Le journal dit d'où vient ce comptage.
+  a := pg_temp.arrivee(s, 1440, 1200, 'FA-1440'); update public.factures set chantier_id = ch where id = a;
+  perform public.factures_compter(a, pg_temp.id('AG1'), q);
+  m := (pg_temp.saisir(pg_temp.id('F1'), 1440, 1200, ch) ->> 'facture_id')::uuid;
+  perform pg_temp.egal((public.factures_confirmer_meme(m, a) ->> 'compte')::boolean, true, 'R2 a bis : « Oui »');
+  perform pg_temp.egal((select j.apres ->> 'origine' from public.journal_modifications j where j.enregistrement_id = m and j.apres ->> 'quoi' = 'comptage'), 'oui_meme_facture', 'R2 a bis : le journal dit que c''est le « Oui »');
+  r := public.annuler_rejet_facture(a, 'Essai du test', q);
+  perform pg_temp.egal(r, '{"retour": "a_traiter", "raison": "meme_facture_confirmee"}'::jsonb, 'R2 a bis : la facture reçue ne revient pas compter à côté de la saisie');
+  perform pg_temp.egal(public.factures_compter(a, pg_temp.id('AG1'), q), '{"comptee": false, "deja": false, "raison": "meme_facture_confirmee"}'::jsonb, 'R2 a bis : ni par son agence');
+  perform pg_temp.egal(pg_temp.engage(ch) - e0, 1200::numeric, 'R2 a bis : une seule fois le montant');
+  -- La saisie rejetée laisse la place ; puis son rejet annulé ne la fait pas revenir à côté.
+  perform public.rejeter_facture(m, 'erreur', 'Essai du test', null, 'acceptee', q, null);
+  perform pg_temp.egal((public.factures_compter(a, pg_temp.id('AG1'), q) ->> 'comptee')::boolean, true, 'R2 a bis : la saisie rejetée, la facture reçue peut compter');
+  perform pg_temp.egal(public.annuler_rejet_facture(m, 'Essai du test', q) ->> 'raison', 'meme_facture_confirmee', 'R2 a bis : la saisie ne revient pas compter à côté');
+  perform pg_temp.egal(public.factures_compter(m, pg_temp.id('AG1'), q) ->> 'raison', 'meme_facture_confirmee', 'R2 a bis : ni par son agence');
+  perform pg_temp.egal(pg_temp.engage(ch) - e0, 1200::numeric, 'R2 a bis : toujours une seule fois');
+  -- Une arrivée qui n'avait jamais compté : son rejet annulé, elle revient « à traiter », et ne peut pas compter.
+  m := (pg_temp.saisir(pg_temp.id('F1'), 1560, 1300) ->> 'facture_id')::uuid; a := pg_temp.arrivee(s, 1560, 1300, 'FA-1560');
+  perform public.factures_confirmer_meme(m, a);
+  perform pg_temp.egal(public.annuler_rejet_facture(a, 'Essai du test', q) ->> 'retour', 'a_traiter', 'R2 a bis : à traiter');
+  perform pg_temp.egal(public.factures_compter(a, pg_temp.id('AG1'), q) ->> 'raison', 'meme_facture_confirmee', 'R2 a bis : elle ne compte pas');
 end $$;
 
 -- ------------------------------------------------------------------ R2 b : le TTC corrigé après coup : la question naît, « Oui » remet un seul comptage
@@ -424,7 +462,7 @@ reset role;
 do $$
 declare r text; f text;
 begin
-  foreach f in array array['facture_meme_a_trancher(uuid)', 'facture_meme_verrou(uuid[])', 'facture_saisie_en_double(uuid)', 'agence_du_fournisseur_saisi(uuid, uuid)', 'facture_main_faire_compter(uuid)',
+  foreach f in array array['facture_meme_a_trancher(uuid)', 'facture_meme_verrou(uuid[])', 'facture_meme_confirmee(uuid)', 'facture_saisie_en_double(uuid)', 'agence_du_fournisseur_saisi(uuid, uuid)', 'facture_main_faire_compter(uuid)',
                            'factures_saisir_main(uuid, numeric, date, uuid, numeric, uuid, uuid)', 'factures_compter(uuid, uuid, text, uuid)', 'factures_confirmer_meme(uuid, uuid)',
                            'annuler_rejet_facture(uuid, text, text, uuid)', 'relier_lignes_saisies_main(integer)', 'scan_du_oui_a_lire(uuid)', 'saisie_main_poser_lignes(uuid, jsonb, text)'] loop
     foreach r in array array['robot_reflets', 'indicateurs', 'robot_courrier', 'robot_lecture'] loop
@@ -515,7 +553,7 @@ do $$
 declare x record;
 begin
   select * into x from comptes191;
-  perform pg_temp.egal((select count(*)::int from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('facture_meme_verrou', 'facture_saisie_en_double', 'agence_du_fournisseur_saisi', 'scan_du_oui_a_lire', 'saisie_main_poser_lignes', 'relier_lignes_saisies_main')), 0, 'A3-13 : retour arrière : fonctions neuves retirées');
+  perform pg_temp.egal((select count(*)::int from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('facture_meme_verrou', 'facture_meme_confirmee', 'facture_saisie_en_double', 'agence_du_fournisseur_saisi', 'scan_du_oui_a_lire', 'saisie_main_poser_lignes', 'relier_lignes_saisies_main')), 0, 'A3-13 : retour arrière : fonctions neuves retirées');
   perform pg_temp.egal(has_any_column_privilege('robot_lecture', 'public.factures_meme_confirmes', 'select'), false, 'A3-13 : retour arrière : droit de lecture retiré');
   perform pg_temp.egal((select count(*) from public.factures_decisions) = x.d and (select count(*) from public.factures_scans) = x.s and (select count(*) from public.lignes_facture_lues) = x.l and (select count(*) from public.factures_meme_confirmes) = x.c, true, 'A3-13 : retour arrière : aucune ligne touchée');
   perform pg_temp.egal(pg_temp.statut(pg_temp.id('M1')), 'acceptee', 'A3-13 : retour arrière : une saisie qui compte le reste');

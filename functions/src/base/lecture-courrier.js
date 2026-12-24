@@ -98,7 +98,24 @@ const CODES_PAS_INSTALLE = new Set(['42P01', '42704', '22023', '42501', '3F000']
 const SQL_OUI_INSTALLE = 'select to_regprocedure(\'public.scan_du_oui_a_lire(uuid)\') is not null as installe';
 const SQL_OUI = 'select public.scan_du_oui_a_lire($1::uuid) as oui';
 const ouiInstalle = async (cx) => (await cx.interroger(SQL_OUI_INSTALLE)).rows[0]?.installe === true;
-const scanDuOui = async (cx, scanId) => await ouiInstalle(cx) && (await cx.interroger(SQL_OUI, [scanId])).rows[0]?.oui === true;
+/**
+ * Fait `faire(oui)` avec l'exception du « Oui » si la base la connaît. Un droit manquant sur scan_du_oui_a_lire (ou la table qu'elle lit) n'éteint JAMAIS la lecture des autres factures :
+ * le point de reprise est repris, `refuse` est appelé (journal) et le même travail est refait sans l'exception, comme sur une base sans 191. Un 42501 venu d'ailleurs revient alors tel quel.
+ */
+async function avecLeOui(cx, refuse, faire) {
+  if (!(await ouiInstalle(cx))) return faire(false);
+  await cx.interroger('savepoint lecture_du_oui');
+  let r;
+  try { r = await faire(true); } catch (e) {
+    if (e?.code !== '42501') throw e;
+    await cx.interroger('rollback to savepoint lecture_du_oui');
+    await cx.interroger('release savepoint lecture_du_oui');
+    refuse();
+    return faire(false);
+  }
+  await cx.interroger('release savepoint lecture_du_oui');
+  return r;
+}
 const seLit = (oui) => (oui ? '(public.statut_de_facture(s.facture_id) = \'a_valider\' or public.scan_du_oui_a_lire(s.id))' : 'public.statut_de_facture(s.facture_id) = \'a_valider\'');
 const sqlALire = (oui) => 'select s.id, s.facture_id, s.fichier_path, s.piece_jointe from public.factures_scans s '
   + 'where s.source_nom = \'courriel:courrier\' and s.facture_id is not null and s.fichier_path is not null '
@@ -280,6 +297,9 @@ export function creerServiceLecture({
     const fraiche = marque !== null && maintenant() - marque.le < DELAI_ESSAI_MINUTES * 60_000;
     return { dernier, marque, rendu, attend: fraiche || (!rendu && Boolean(dernier?.recent)) };
   }
+
+  const ouiRefuse = () => journal({ action: 'lecture_planifiee', statut: 'erreur', code: 'oui_droit_manquant', message: 'le PDF rattaché par « Oui » n’est pas lu : droit manquant sur scan_du_oui_a_lire (191) ; les autres factures se lisent' });
+  const scanDuOui = (cx, scanId) => avecLeOui(cx, ouiRefuse, async (oui) => oui && (await cx.interroger(SQL_OUI, [scanId])).rows[0]?.oui === true);
 
   /** Étape 1 (transaction courte) : réserver le prochain essai. Rend { etat, essai } ; états : reserve, passe, deja_lue, en_cours, decidee, plafond, limite. `limite` null : lecture sans IA, non comptée. */
   async function reserver(config, scan, limite = null) {
@@ -699,13 +719,10 @@ export function creerServiceLecture({
     if (vusLimite.cle !== cleLimite) vusLimite = { cle: cleLimite, ids: new Set() };
     let scans;
     try {
-      const lues = await acces.dansTransaction(config, ROBOT, true, async (cx) => {
-        const oui = await ouiInstalle(cx);
-        return {
-          aLire: (await cx.interroger(sqlALire(oui), [LECTURES_PAR_PASSAGE, [...vusLimite.ids]])).rows,
-          longs: (await cx.interroger(sqlAttenteLongue(oui), [LECTURES_PAR_PASSAGE])).rows,
-        };
-      });
+      const lues = await acces.dansTransaction(config, ROBOT, true, (cx) => avecLeOui(cx, ouiRefuse, async (oui) => ({
+        aLire: (await cx.interroger(sqlALire(oui), [LECTURES_PAR_PASSAGE, [...vusLimite.ids]])).rows,
+        longs: (await cx.interroger(sqlAttenteLongue(oui), [LECTURES_PAR_PASSAGE])).rows,
+      })));
       const rendus = [];
       for (const s of lues.longs) if ((await lireMarque(config, s, Number(s.essai)))?.etat === 'rendu') rendus.push(s);
       scans = [...rendus, ...lues.aLire].slice(0, LECTURES_PAR_PASSAGE);
@@ -796,7 +813,7 @@ export function creerServiceLecture({
       try {
         r = await acces.dansTransaction(config, ROBOT, true, async (cx) => ({
           limite_atteinte: await atteinte(cx, '', limite),
-          en_attente: (await cx.interroger(sqlEnAttente(await ouiInstalle(cx)))).rows.map((l) => l.facture_id),
+          en_attente: await avecLeOui(cx, ouiRefuse, async (oui) => (await cx.interroger(sqlEnAttente(oui))).rows.map((l) => l.facture_id)),
         }));
       } catch (e) { refuser(traduire(e)); }
       noter('ok', 'etat');

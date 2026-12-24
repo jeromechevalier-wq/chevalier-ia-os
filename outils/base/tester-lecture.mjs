@@ -1497,7 +1497,7 @@ try {
     assert.equal((await service.routine()).rien, true); assert.equal(ia.appels, 0);
   }));
 
-  await verifier('191 A3-15 un lien d\'article qui échoue n\'annule ni la lecture ni les lignes : il est repris au passage suivant, sans relire le PDF', () => oui191('esp-ouic', async ({ rattacher }) => {
+  await verifier('191 A3-15 un lien d\'article qui échoue n\'annule ni la lecture ni les lignes : il est repris au plus une fois par jour, sans relire le PDF', () => oui191('esp-ouic', async ({ rattacher }) => {
     const { saisie, scan } = await rattacher('OUI-5');
     const corps = Buffer.from(admin("select encode(convert_to(pg_get_functiondef('public.lier_ligne_article(uuid, uuid)'::regprocedure), 'UTF8'), 'hex')"), 'hex').toString();
     const liens = () => nb(`select count(*) from public.lignes_facture_articles la join public.lignes_facture_lues l on l.id = la.ligne_id where l.facture_id = '${saisie}' and la.archive_le is null`);
@@ -1506,8 +1506,81 @@ try {
     try { await service.routine(); } finally { admin(`${corps}; select 1`); }
     assert.deepEqual([lecturesDe(scan), lignesDe(saisie), liens(), ia.appels], [1, 2, 0, 1]);
     assert.ok(journal.some((e) => e.action === 'liens_articles_saisies' && e.code === 'liens_a_refaire'), 'l\'échec est au journal');
+    const echecsNotes = () => nb(`select count(*) from public.journal_modifications where enregistrement_id = '${saisie}' and apres ->> 'raison' = 'lien_en_erreur'`);
+    assert.equal(echecsNotes(), 1);
     await service.routine();
-    assert.deepEqual([liens(), ia.appels, lecturesDe(scan)], [2, 1, 1], 'repris, sans relire');
+    assert.deepEqual([liens(), echecsNotes()], [0, 1], 'le même jour : pas de nouvel essai toutes les deux minutes');
+    admin(`alter table public.journal_modifications disable trigger user; update public.journal_modifications set quand = quand - interval '25 hours' where enregistrement_id = '${saisie}' and apres ->> 'raison' = 'lien_en_erreur'; alter table public.journal_modifications enable trigger user; select 1`);
+    await service.routine();
+    assert.deepEqual([liens(), ia.appels, lecturesDe(scan)], [2, 1, 1], 'le lendemain : repris, sans relire');
+  }));
+
+  await verifier('191 un droit manquant sur scan_du_oui_a_lire n\'éteint pas la lecture : code clair au journal, les autres factures sont lues, le PDF du « Oui » attend ; droit rendu, il est lu', () => oui191('esp-ouid', async ({ rattacher }) => {
+    const { saisie, scan } = await rattacher('OUI-6');
+    const dits = () => journal.filter((e) => e.code === 'oui_droit_manquant').length;
+    admin('revoke execute on function public.scan_du_oui_a_lire(uuid) from robot_lecture; select 1');
+    try {
+      ia.reponse = reponseRf('OUI-7', true, L1);
+      const autre = nouveauScan();
+      const n = dits();
+      const bilan = await service.routine();
+      assert.equal(bilan.lus, 1, JSON.stringify(bilan));
+      assert.deepEqual([lecturesDe(autre.id), lecturesDe(scan)], [1, 0]);
+      assert.ok(dits() > n, 'le journal nomme le droit manquant');
+      const etat = await service.executer(ECRAN, { action: lc.ACTION ?? 'achats_lancer_lecture_courrier', etat: true });
+      assert.deepEqual(etat.en_attente, []);
+      // Le bouton de l'écran, sur la saisie elle-même : le scan passe par scanDuOui, sans erreur brute ni lecture.
+      ia.appels = 0;
+      assert.equal((await service.executer(ECRAN, { action: lc.ACTION ?? 'achats_lancer_lecture_courrier', fiche_id: saisie })).ok, true);
+      assert.deepEqual([ia.appels, lecturesDe(scan), lignesDe(saisie)], [0, 0, 0]);
+    } finally { admin('grant execute on function public.scan_du_oui_a_lire(uuid) to robot_lecture; select 1'); }
+    // Pendant la panne, ce scan a été traité comme celui de toute facture décidée (un essai sans IA, 069) : droit rendu, il est lu à l'essai suivant, passé le délai habituel.
+    assert.equal(commencees(scan), 1);
+    admin(`alter table public.factures_lectures_courrier disable trigger user; update public.factures_lectures_courrier set le = le - interval '1 day' where scan_id = '${scan}'; alter table public.factures_lectures_courrier enable trigger user; select 1`);
+    ia.reponse = reponseRf('OUI-6', true, L1);
+    await service.routine();
+    assert.deepEqual([lecturesDe(scan), lignesDe(saisie), ia.appels], [1, 2, 1], 'droit rendu : lu');
+  }));
+
+  // 191 R1 : deux connexions réelles. La seconde ATTEND la première (verrou du fournisseur), et une seule des deux factures compte, dans les deux ordres.
+  await verifier('191 R1 saisie à la main et comptage de la facture reçue au même instant, deux connexions, deux ordres : la seconde attend, une seule compte', () => oui191('esp-ouie', async ({ personne }) => {
+    const four = personne("select id from public.fournisseurs where siren = '123456782'");
+    const agence = personne(`select id from public.etablissements_fournisseur where fournisseur_id = '${four}'`);
+    const ouvrirPorte = async () => {
+      const c = await pool.connect();
+      await c.query('begin'); await c.query('set local role porte');
+      await c.query("select set_config('app.espace_id', 'esp-ouie', true), set_config('app.utilisateur', 'jerome@exemple.test', true), set_config('app.par_ou', 'ecran', true)");
+      return c;
+    };
+    const attend = async (c) => { for (let i = 0; i < 100; i += 1) { if (nb(`select count(*) from pg_locks where pid = ${c.processID} and not granted`) > 0) return true; await new Promise((f) => setTimeout(f, 50)); } return false; };
+    for (const [ordre, ttc, jour] of [['saisie d\'abord', 240, 21], ['comptage d\'abord', 360, 22]]) {
+      // La facture reçue ne dit pas son SIREN : seule son agence, choisie au comptage, dit le fournisseur. Sans verrou, chaque transaction ignorerait l'autre et les DEUX compteraient.
+      const ht = ttc / 1.2;
+      ia.reponse = JSON.stringify({ ...JSON.parse(reponseRf(`R1-${ttc}`, false, [{ designation: 'Tube (inventé)', quantite: 1, unite: 'u', prix_unitaire_ht: ht, total_ht: ht }], { nom: 'Nom jamais vu' })), total_ht: ht, total_tva: ttc - ht, total_ttc: ttc });
+      const recue = nouveauScan();
+      await service.routine();
+      assert.equal(Number(personne(`select montant_ttc from public.factures where id = '${recue.fiche}'`)), ttc);
+      const un = await ouvrirPorte(); const deux = await ouvrirPorte();
+      try {
+        const saisir = (c) => c.query('select public.factures_saisir_main($1, $2, $3::date, null, $4) as r', [four, ttc, `2026-11-${jour}`, ttc / 1.2]).then((x) => x.rows[0].r);
+        const compter = (c) => c.query('select public.factures_compter($1, $2, $3) as r', [recue.fiche, agence, 'jerome@exemple.test']).then((x) => x.rows[0].r);
+        const [premier, second] = ordre.startsWith('saisie') ? [saisir, compter] : [compter, saisir];
+        const r1 = await premier(un);
+        let fini = false;
+        const p2 = second(deux).then((x) => { fini = true; return x; });
+        p2.catch(() => {});
+        assert.equal(await attend(deux), true, `${ordre} : la seconde attend`);
+        assert.equal(fini, false);
+        await un.query('commit');
+        const r2 = await p2;
+        await deux.query('commit');
+        const [s, k] = ordre.startsWith('saisie') ? [r1, r2] : [r2, r1];
+        const comptent = personne(`select count(*) from public.factures where montant_ttc = ${ttc} and statut = 'acceptee'`);
+        assert.equal(Number(comptent), 1, `${ordre} : une seule compte`);
+        const saisieDabord = ordre.startsWith('saisie');
+        assert.deepEqual([s.compte, k.comptee, (saisieDabord ? k : s).raison], [saisieDabord, !saisieDabord, 'meme_facture_a_trancher'], `${ordre} : ${JSON.stringify([s, k])}`);
+      } finally { for (const c of [un, deux]) { await c.query('rollback').catch(() => {}); await c.query('reset role').catch(() => {}); c.release(true); } }
+    }
   }));
 
   await verifier('7b.11 la connexion revient propre après la lecture', async () => {
