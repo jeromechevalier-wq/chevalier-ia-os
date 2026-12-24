@@ -10,7 +10,7 @@ import { moduleDeLaRoute } from '../../os/maison-modules.js';
 import { monterDocumentEtiquettes } from '../achatscommun/document-etiquettes.js';
 import {
   TEXTES, ROUTE_TRI, ROUTE_LISTE, CLE_COMPTEUR_COURRIER, etiquettesActives, etiquettesPourPiece, texteCorrigerBloque, rangementDePiece, resultatDeReponse, actionSuivante,
-  messageValidation, navigationCourrier, navigationApresTri, lignesDetail, pieceDeLigne, mentionPiece, regleDeProposition,
+  messageValidation, navigationCourrier, navigationApresTri, lignesDetail, pieceDeLigne, mentionPiece, regleDeProposition, motifAEnvoyer, MOTIF_MAX, TEXTES_MOTIF,
 } from './logique.js';
 import { lireEtat, journaliserEvenement } from './etat.js';
 import { lecteurEmail, nomDePiece } from './lecteur.js';
@@ -75,7 +75,11 @@ export function rendreTri(conteneur, pieceId, { donnees, modulesActifs = null, c
 
   function monter(piece, pieces, etiquettes, boites, regles, messageInitial) {
     const actives = etiquettesActives(etiquettes, modulesActifs, carte);
-    const menu = etiquettesPourPiece(actives, piece.ligne).map((e) => ({ id: e.code, libelle: e.libelle }));
+    const possibles = etiquettesPourPiece(actives, piece.ligne);
+    const menu = possibles.map((e) => ({ id: e.code, libelle: e.libelle }));
+    // Le motif ne s'écrit que pour une étiquette qui reste dans le Courrier (« Sans suite »), jamais d'après son code.
+    const resteAuCourrier = (code) => etiquettes.find((e) => e.code === code)?.module === 'courrier';
+    const avecMotif = piece.motifPossible ? possibles.filter((e) => resteAuCourrier(e.code)).map((e) => e.code) : [];
     const libelleDe = (code) => etiquettes.find((e) => e.code === code)?.libelle ?? code;
     const adresseReception = boites.find((b) => b.boite_id && b.boite_id === piece.boiteId)?.adresse ?? null;
     const { recherche, tri } = lireEtat();
@@ -101,7 +105,7 @@ export function rendreTri(conteneur, pieceId, { donnees, modulesActifs = null, c
         gabarit?.actualiserNavigation(objetNavigation());
       }
       const synth = pieceDeLigne({ ...piece.ligne, tri_id: reponse?.tri_id ?? piece.triId ?? 'tri', tri_etiquette: etiquette, tri_le: maintenant().toISOString(), tri_par: null,
-        tri_juste: typeof reponse?.juste === 'boolean' ? reponse.juste : null, tri_etiquette_proposee: piece.ligne.proposition ?? null, rangement_erreur: null }, etiquettes);
+        tri_juste: typeof reponse?.juste === 'boolean' ? reponse.juste : null, tri_etiquette_proposee: piece.ligne.proposition ?? null, tri_motif: reponse?.motif ?? null, rangement_erreur: null }, etiquettes);
       detail.mettreAJour(lignesDetail(synth, etiquettes, regles));
       // La pastille du haut suit : « Rangé dans … » (texte court rendu par Achats, sinon « Rangé dans <étiquette> »).
       gabarit?.actualiserEtat({ libelle: reponse?.rangement?.texte_court ?? `Rangé dans ${libelleDe(etiquette)}`, classe: 'badge-succes' });
@@ -120,9 +124,10 @@ export function rendreTri(conteneur, pieceId, { donnees, modulesActifs = null, c
       return Object.assign(new Error(message), { affichee: true });
     }
 
-    async function valider(etiquette) {
+    async function valider(etiquette, saisie) {
+      const motif = resteAuCourrier(etiquette) ? motifAEnvoyer(saisie) : null;
       let reponse;
-      try { reponse = await donnees.trierPiece(piece.id, etiquette, triVu); } catch (e) { throw erreurDe(e); }
+      try { reponse = await donnees.trierPiece(piece.id, etiquette, triVu, motif); } catch (e) { throw erreurDe(e); }
       triVu = reponse?.tri_id ?? triVu;
       let resultat;
       try { resultat = resultatDeReponse(reponse, { etiquette, libelleEtiquette: libelleDe(etiquette) }); } catch (e) {
@@ -166,6 +171,7 @@ export function rendreTri(conteneur, pieceId, { donnees, modulesActifs = null, c
       messageInitial,
       detail: detail.element,
       valider,
+      ...(avecMotif.length ? { champLibre: { etiquettes: avecMotif, ...TEXTES_MOTIF, longueurMax: MOTIF_MAX } } : {}),
       navigation: objetNavigation(),
       journaliser: journaliserEvenement,
     });

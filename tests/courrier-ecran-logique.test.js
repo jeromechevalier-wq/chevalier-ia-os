@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import {
   TEXTES, dateCourte, heureCourte, dateLongue, depuisTexte, adresseDe, deLecteur, nomExpediteur, texteNonGardee, modeOuverture, cheminPiece, pieceDeLigne,
   resultatDeReponse, actionSuivante, messageValidation, compter, filtrer, trier, triApresClic, sousTitre, texteListeVide, navigationCourrier, navigationApresTri,
-  bandeauxBoites, routeInterne, lienDeRangement, corpsAffiche, mentionPiece, TRI_DEFAUT, apercuPiece, regleDeProposition,
+  bandeauxBoites, routeInterne, lienDeRangement, corpsAffiche, mentionPiece, TRI_DEFAUT, apercuPiece, regleDeProposition, lignesDetail, motifAEnvoyer, MOTIF_MAX, TEXTES_MOTIF,
 } from '../js/modules/courrier/logique.js';
 import { etatNavigation } from '../js/modules/achatscommun/document-etiquettes-logique.js';
 import { idsAValider, navigationAutour } from '../js/modules/achatsfactures/navigateur.js';
@@ -214,4 +214,26 @@ test('RG une règle en mots (ceux des Réglages) ; retirée, non lue ou inconnue
     assert.equal(r.mots, undefined);
     assert.ok(r.manque);
   }
+});
+
+test('M.5 « Détail » : la ligne « Motif » juste après « Dernier tri » et avant « Corrigé » ; sans phrase, aucune ligne', () => {
+  const trie = { tri_id: 't', tri_etiquette: 'sans_suite', tri_par: 'lea@exemple.test', tri_le: '2026-12-24T09:32:00Z', tri_juste: false, tri_etiquette_proposee: 'facture', proposition: 'facture' };
+  const lignes = lignesDetail(p('a', { ...trie, tri_motif: 'Relevé de compte.' }), ETIQ);
+  const i = lignes.indexOf('Motif : « Relevé de compte. »');
+  assert.match(lignes[i - 1], /^Dernier tri : Sans suite/);
+  assert.equal(lignes[i + 1], 'Corrigé : la proposition était Facture.');
+  for (const x of [{}, { tri_motif: null }, { tri_motif: '' }]) assert.ok(!lignesDetail(p('a', { ...trie, ...x }), ETIQ).some((l) => /Motif/.test(l)));
+});
+
+test('M.7 tri automatique : jamais de ligne « Motif », même si la base en rendait un', () => {
+  const lignes = lignesDetail(p('a', { tri_id: 't', tri_etiquette: 'sans_suite', tri_par: 'robot:courrier', tri_le: '2026-12-24T09:32:00Z', tri_juste: true, tri_motif: 'x' }), ETIQ);
+  assert.ok(!lignes.some((l) => /Motif/.test(l)));
+});
+
+test('M.3/M.4 la phrase tapée : sauts de ligne et tabulations en espace, bords retirés, vide = pas de motif ; compteur « N sur 500 »', () => {
+  assert.equal(motifAEnvoyer('  un\n\ndeux\ttrois '), 'un deux trois');
+  for (const vide of ['', '  ', '\n\t', null, undefined]) assert.equal(motifAEnvoyer(vide), null);
+  assert.equal(TEXTES_MOTIF.compteur(53, MOTIF_MAX), '53 sur 500');
+  assert.equal(p('a').motifPossible, false);
+  assert.equal(p('a', { motif_possible: true, tri_motif: 'x' }).triMotif, 'x');
 });

@@ -34,6 +34,8 @@ export const OPTIONS_GABARIT = Object.freeze([
   // Ajoutées par la PR 8 du Courrier (comblent les écarts du « contrat réel du gabarit », spec §5.2) : rangement en échec avec « Réessayer », « Corriger » bloqué avec sa bulle,
   // zone « Détail » sous le cadre, message affiché d'entrée sous les boutons (pièce rechargée après un refus du serveur).
   'echecRangement', 'reessayer', 'corrigerBloque', 'detail', 'messageInitial',
+  // Une phrase facultative, pour certaines étiquettes seulement (Courrier, motif du « Sans suite », 24/12/2026).
+  'champLibre',
 ]);
 
 /** Ne garde que les options connues (une option inconnue, comme une note chiffrée, n'atteint jamais le rendu). */
@@ -97,6 +99,27 @@ export function etiquetteAValider(etat, proposition) {
   if (etat.choix) return etat.choix;
   if (etat.rangee) return null;
   return propositionValide(proposition)?.etiquette ?? null;
+}
+
+/** Longueur du champ libre : par défaut, et la plus grande acceptée. */
+export const CHAMP_LIBRE_DEFAUT = 500;
+export const CHAMP_LIBRE_MAX = 2000;
+
+/** L'option `champLibre` : { etiquettes: [ids], libelle, precision?, longueurMax?, compteur?(n, max) } ; null si elle est mal formée (alors rien ne s'affiche). */
+export function champLibreValide(c) {
+  if (!c || typeof c !== 'object' || !Array.isArray(c.etiquettes)) return null;
+  const etiquettes = c.etiquettes.filter((id) => (typeof id === 'string' || typeof id === 'number') && String(id).trim() !== '').map(String);
+  const libelle = texteOuNull(c.libelle);
+  const longueurMax = c.longueurMax ?? CHAMP_LIBRE_DEFAUT;
+  if (!etiquettes.length || !libelle || !Number.isInteger(longueurMax) || longueurMax < 1 || longueurMax > CHAMP_LIBRE_MAX) return null;
+  return Object.freeze({ etiquettes: Object.freeze(etiquettes), libelle, precision: texteOuNull(c.precision), longueurMax,
+    compteur: typeof c.compteur === 'function' ? c.compteur : (n, max) => `${n} sur ${max}` });
+}
+
+/** Le champ libre se montre seulement si l'étiquette que « Valider » enverrait est l'une des siennes. */
+export function champLibreVisible(etat, proposition, champ) {
+  const cible = etiquetteAValider(etat, proposition);
+  return Boolean(champ) && cible !== null && champ.etiquettes.includes(cible);
 }
 
 /**

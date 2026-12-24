@@ -20,6 +20,8 @@ export const COLONNES_LISTE = ['piece_id', 'courriel_id', 'boite_id', 'rang', 'n
   'tri_id', 'tri_etiquette', 'tri_par', 'tri_le', 'tri_juste', 'tri_etiquette_proposee'];
 /** Colonnes d'une pièce OUVERTE : celles de la liste, plus le corps (texte, 2 000 caractères au plus) et ce qui dit de qui il vient. */
 export const COLONNES_OUVERTE = [...COLONNES_LISTE, 'authentification', 'corps_texte', 'corps_coupe', 'illisible', 'trop_lourd'];
+/** Le motif du « Sans suite » (migration 188), lu seulement pour la pièce ouverte. */
+export const COLONNE_MOTIF = 'tri_motif';
 /** Ajoutées à la vue par la PR 4 (rangements). Une base qui ne les a pas encore ne bloque pas l'écran : on relit sans elles (la pièce est alors seulement « à valider » ou « rangée »). */
 export const COLONNES_RANGEMENT = ['rangement_cible_module', 'rangement_cible_id', 'rangement_texte', 'rangement_texte_court', 'rangement_lien_libelle', 'rangement_lien_cible', 'rangement_erreur'];
 export const COLONNES_REGLES = ['regle_id', 'numero', 'debut_objet', 'etiquette', 'etiquette_nom', 'module_cible', 'nb_triees', 'nb_justes'];
@@ -58,10 +60,18 @@ export function creerDonnees({ client }) {
     return { pieces: r.lignes.map(enPiece(await lireInconnus(), etiquettes)), tronque: Boolean(r.tronque) };
   }
 
-  /** Une pièce ouverte, avec le corps de son e-mail ; null si elle n'existe pas (ou plus). */
+  /** Une pièce ouverte, avec le corps de son e-mail ; null si elle n'existe pas (ou plus). `motifPossible` : la base a la colonne du motif (188) ; sinon la lecture d'avant. */
   async function lirePiece(id, etiquettes) {
-    const r = await lireAvecRangement(COLONNES_OUVERTE, { filtres: [['piece_id', 'eq', id]], tri: ['piece_id'] });
-    return r.lignes[0] ? enPiece(await lireInconnus({ filtres: [['piece_id', 'eq', id]] }), etiquettes)(r.lignes[0]) : null;
+    const options = { filtres: [['piece_id', 'eq', id]], tri: ['piece_id'] };
+    let r; let motifPossible = true;
+    try {
+      r = await c().lire(VUE_PIECES, { colonnes: [...COLONNES_OUVERTE, ...COLONNES_RANGEMENT, COLONNE_MOTIF], ...options });
+    } catch (e) {
+      if (e?.statut !== 400) throw e; // seule une colonne inconnue (400) fait relire comme avant ; une panne reste une panne
+      motifPossible = false;
+      r = await lireAvecRangement(COLONNES_OUVERTE, options);
+    }
+    return r.lignes[0] ? enPiece(await lireInconnus({ filtres: options.filtres }), etiquettes)({ ...r.lignes[0], motif_possible: motifPossible }) : null;
   }
 
   async function lireEtiquettes() {
@@ -85,8 +95,8 @@ export function creerDonnees({ client }) {
     return r.lignes;
   }
 
-  /** « Valider » : écrit le tri de CETTE pièce (la porte décide du rangement). `triVu` : le tri que l'écran a sous les yeux (refus si quelqu'un d'autre est passé entre-temps). Rend la réponse entière. */
-  const trierPiece = (pieceId, etiquette, triVu = null) => c().action('courrier_trier', { piece_id: pieceId, etiquette, ...(triVu ? { tri_vu: triVu } : {}) });
+  /** « Valider » : écrit le tri de CETTE pièce (la porte décide du rangement). `triVu` : le tri que l'écran a sous les yeux (refus si quelqu'un d'autre est passé entre-temps). `motif` : la phrase du « Sans suite », envoyée seulement s'il y en a une. Rend la réponse entière. */
+  const trierPiece = (pieceId, etiquette, triVu = null, motif = null) => c().action('courrier_trier', { piece_id: pieceId, etiquette, ...(triVu ? { tri_vu: triVu } : {}), ...(motif ? { motif } : {}) });
   /** « Réessayer » : refait le rangement du dernier tri d'une pièce. */
   const reessayerRangement = (triId) => c().action('courrier_reessayer_rangement', { tri_id: triId });
   /** La seconde action (lecture de la facture rangée) : donnée par Achats, lancée sans attendre sa fin ; une erreur ne s'affiche jamais. */
