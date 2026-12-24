@@ -1,4 +1,4 @@
-// L'étape « 5 · Comptes » de la fiche d'une facture (maquette « Comptes » validée le 23/12/2026) : un compte pour toute la facture, un autre sur une ligne seulement si elle diffère. Chaque case est la
+// L'étape « 4 · Comptes » de la fiche d'une facture (maquette « Comptes » validée le 23/12/2026) : un compte pour toute la facture, un autre sur une ligne seulement si elle diffère. Chaque case est la
 // liste de choix unique (../regles/liste-choix.js) ; chaque ligne porte l'étoile de son article (../regles/etoile-lien.js), la même que « Agence » et « Chantiers ». Toute la facture porte celle du
 // lien « ce fournisseur → ce compte » (24/12/2026, migration 186 ; grise et sans menu sans elle). Quel compte est proposé se décide dans la base (181) ; ici on montre et on envoie le geste d'une personne, un par un. Choisir vaut validation.
 // Montée par affectation-etape.js, qui garde la barre des étapes. Lue à part : une panne ici ne touche aucune autre étape.

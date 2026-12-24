@@ -3,7 +3,7 @@
 import { test, expect, attendreCalme, connecter, ecrireDocument } from './outils.js';
 import { FICHE, DONNEES, installerFausseBase } from './_faux-base-articles.js';
 import { poserFauxPreferences } from './_faux-preferences.js';
-import { CHANTIERS, ouvrirFiche, ouvrirEtape, etape, ronds, choisir, caseBon } from './_faux-affectation.js';
+import { CHANTIERS, ouvrirFiche, ouvrirEtape, etape, choisir, caseBon } from './_faux-affectation.js';
 
 const haut = (page) => page.evaluate(() => Math.round(window.scrollY));
 const detailler = (page, n) => etape(page).locator(`tr[data-bon="${n}"] [data-role="detailler"]`);
@@ -33,13 +33,13 @@ const LUS = { af1: [
   { bon_numero: '8813', chantier_lu: 'Résidence inconnue du bout de la très longue rue', chantier_propose_id: null, source: null, raison: 'inconnu' }] };
 /** Bord gauche et largeur de tout ce qui se clique, et des titres de colonnes. */
 const colonnes = (page, bloc) => page.locator(`[data-bloc="${bloc}"] .tableau-etape`).evaluate((t) => Object.fromEntries([
-  ...[...t.querySelectorAll('thead th')].map((e, i) => [`titre ${i}`, e]),
+  ...[...t.querySelectorAll('[data-role="titres-colonnes"] th')].map((e, i) => [`titre ${i}`, e]),
   ...[...t.querySelectorAll('[data-role="case-ou"], [data-role="case-quoi"]')].map((e) => [`case ${e.dataset.cle}`, e]),
   ...[...t.querySelectorAll('[data-role="detailler"]')].map((e) => [`détail ${e.closest('tr').dataset.bon ?? ''}`, e]),
 ].map(([n, e]) => { const r = e.getBoundingClientRect(); return [n, [Math.round(r.left), Math.round(r.width)]]; })));
 
 for (const largeur of [1240, 1600]) {
-  test(`DG2 étape « Chantiers » (${largeur} px) : le texte lu reste sous la case dans tous les états et rien ne glisse sur le côté`, async ({ page }) => {
+  test(`DG2 étape « Chantiers » (${largeur} px) : le texte lu reste à côté de la case dans tous les états et rien ne glisse sur le côté`, async ({ page }) => {
     await ouvrirFiche(page, 'af1', { propositions: LUS });
     await page.setViewportSize({ width: largeur, height: 900 });
     await ouvrirEtape(page);
@@ -70,13 +70,12 @@ for (const largeur of [1240, 1600]) {
   });
 }
 
-test('DG3 étape « Catégories » : un choix ne déplace ni les colonnes ni les listes, et la page reste en place', async ({ page }) => {
-  await ouvrirFiche(page, 'af1');
-  await ronds(page).locator('[data-rond="categories"]').click();
-  const bloc = page.locator('[data-bloc="etape-categories"]');
-  await expect(bloc).toBeVisible();
+test('DG3 étape « Chantier », la catégorie : un choix ne déplace ni les colonnes ni les listes, et la page reste en place', async ({ page }) => {
+  await ouvrirFiche(page, 'af1', { endroits: [{ facture_id: 'af1', question: 'ou', niveau: 'facture', bon_numero: null, ligne_id: null, ordre: 1, reponse: 'chantier', chantier_id: CHANTIERS[0].id, origine: 'personne' }] });
+  await ouvrirEtape(page);
+  const bloc = etape(page);
   await attendreCalme(page, 300, 4000);
-  const avant = await colonnes(page, 'etape-categories');
+  const avant = await colonnes(page, 'etape-chantiers');
   const cible = bloc.locator('tr[data-bon="8820"] [data-role="case-quoi"]');
   await cible.evaluate((e) => e.scrollIntoView({ block: 'center' }));
   await attendreCalme(page, 200, 3000);
@@ -89,7 +88,7 @@ test('DG3 étape « Catégories » : un choix ne déplace ni les colonnes ni les
   await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
   await expect(cible).toHaveAttribute('data-style', 'ici');
   await attendreCalme(page, 300, 4000);
-  expect(await colonnes(page, 'etape-categories')).toEqual(avant);
+  expect(await colonnes(page, 'etape-chantiers')).toEqual(avant);
   memePlace({ avant: y, apres: await haut(page) });
   // Après la mesure : une capture d'élément fait défiler la page.
   if (process.env.CAPTURES_DG) await bloc.screenshot({ path: `${process.env.CAPTURES_DG}/categories-apres.png` });

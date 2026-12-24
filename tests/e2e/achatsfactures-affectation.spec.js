@@ -4,12 +4,14 @@
 // « Fournisseur A », « chantier A » à « chantier E », 100 € par ligne. Le faux réseau rend les deux vues à partir de ce qui est posé (petite règle du jeu d'essai seulement :
 // la ligne, sinon son bon, sinon la facture, sinon le cadre ; un partage de ligne coupé au centime, la dernière part prend le reste), comme le ferait la vue
 // v_affectation_lignes de la base.
+// 24/12/2026 (dessin validé) : les étapes « Chantiers » et « Catégories » n'en font plus qu'une, « 3 · Chantier ». Les tests ci-dessous gardent leur numéro ; ce qui a changé suit les règles A1 à A14
+// de cette étape unique (tests EC-… : achatsfactures-etape-chantier.spec.js).
 // Captures dans tests/e2e/captures/achatsfactures-affectation/ (non commitées), 900 px de large, la barre latérale rognée.
 import { fileURLToPath } from 'node:url';
 import { mkdirSync } from 'node:fs';
 import { test, expect, ecrireDocument, attendreCalme } from './outils.js';
 import { listeComplete } from '../_donnees-achatsfactures.js';
-import { factures, CHANTIERS, A, B, BONS, LIGNES, AGENCE, ouvrirFiche, ronds, etape, caseFacture, caseBon, ouvrirEtape, choisir, affectations, grisDe } from './_faux-affectation.js';
+import { factures, CHANTIERS, A, B, BONS, LIGNES, AGENCE, ouvrirFiche, ronds, etape, caseFacture, caseBon, quoiBon, quoiFacture, ouvrirEtape, choisir, affectations, grisDe } from './_faux-affectation.js';
 import { validerLAgence, attendreComptee, agencesChoisies, sansAccepter } from './_compter.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/achatsfactures-affectation/', import.meta.url));
@@ -25,11 +27,11 @@ async function capturer(page, nom, cible = null, bloc = 'start') {
 
 test('AF3b.1 quatre ronds sous l’en-tête ; « Chantiers » ouvre l’étape, un second clic rend le tableau des lignes d’aujourd’hui ; le PDF reste à côté', async ({ page }) => {
   await ouvrirFiche(page, 'af1');
-  await expect(ronds(page).locator('[data-rond]')).toHaveCount(5); // A4 : « 1 · Contrôles » devant
+  await expect(ronds(page).locator('[data-rond]')).toHaveCount(4); // « 1 · Contrôles » devant ; plus de « Catégories » (24/12/2026)
   await expect(ronds(page).locator('[data-rond="bons"]')).toContainText('2 · Bons de livraison');
   await expect(ronds(page).locator('[data-rond="bons"] [data-role="donnee-manquante"]')).toHaveCount(1);
-  await expect(ronds(page).locator('[data-rond="chantiers"]')).toContainText('3 · Chantiers 0 %');
-  await expect(ronds(page).locator('[data-rond="categories"]')).toContainText('4 · Catégories 0 %');
+  await expect(ronds(page).locator('[data-rond="chantiers"]')).toContainText('3 · Chantier 0 %');
+  await expect(ronds(page).locator('[data-rond="categories"]')).toHaveCount(0);
   await expect(ronds(page).locator('[data-rond="comptes"]')).toContainText('Comptes plus tard');
   const avant = await page.locator('[data-bloc="lignes"] thead th').allTextContents(); // LF-d : titres en petites capitales par le CSS seulement (le texte du DOM ne change pas)
   await ouvrirEtape(page);
@@ -44,7 +46,7 @@ test('AF3b.1 quatre ronds sous l’en-tête ; « Chantiers » ouvre l’étape, 
 // Le cadre du numéro de la facture (20/12/2026, migration 133). Décision du propriétaire du 22/12/2026 (9 h 40) : surligné PAR DÉFAUT à toutes les étapes tant que rien n'est choisi ;
 // une rangée d'étape choisie le remplace (seul le choix est surligné). Test N7 de nouveau celui d'avant A9, avec ce dernier point en plus.
 // Captures (900 px, barre latérale rognée) seulement si la variable CAPTURES_NUMERO donne un dossier (jamais écrites dans le dépôt).
-test('N7 le cadre du numéro de la facture est affiché par défaut à TOUTES les étapes : tableau des lignes (bons de livraison), étape « Chantiers », étape « Catégories », et au retour ; une rangée choisie le remplace', async ({ page }) => {
+test('N7 le cadre du numéro de la facture est affiché par défaut à TOUTES les étapes : tableau des lignes (bons de livraison), étape « Chantiers », et au retour ; une rangée choisie le remplace', async ({ page }) => {
   const NUMERO = { ligne_id: 'af1-l1', nature: 'facture', page: 1, x: '0.550000', y: '0.060000', largeur: '0.300000', hauteur: '0.035000' };
   await ouvrirFiche(page, 'af1', { reperes: { af1: [NUMERO] } });
   const cadres = page.locator('[data-role="colonne-pdf"] .pdf-repere');
@@ -70,10 +72,8 @@ test('N7 le cadre du numéro de la facture est affiché par défaut à TOUTES le
   await expect(cadres).toHaveCount(1);
   await expect(cadres).toHaveAttribute('aria-label', 'Numéro de la facture');
   await photo('2-etape-chantiers');
-  // L'étape « Catégories », puis le retour au tableau des lignes : toujours là.
-  await ronds(page).locator('[data-rond="categories"]').click();
-  await expect(cadres).toHaveCount(1);
-  await ronds(page).locator('[data-rond="categories"]').click();
+  // Le retour au tableau des lignes : toujours là.
+  await ronds(page).locator('[data-rond="chantiers"]').click();
   await expect(page.locator('[data-bloc="lignes"]')).toHaveCount(1);
   await expect(cadres).toHaveCount(1);
   // Une rangée choisie à l'étape « Chantiers » : seul son cadre (ici aucun : la ligne n'en a pas), et plus celui du numéro.
@@ -83,22 +83,23 @@ test('N7 le cadre du numéro de la facture est affiché par défaut à TOUTES le
   await expect(cadres).toHaveCount(0);
 });
 
-test('AF3b.2 AF3b.3 le même tableau groupé par bon, 4 colonnes ; une case sur « Toute la facture » et sur chaque bon, les lignes en petit gris ; clair et sombre (AF3b.24)', async ({ page }) => {
+test('AF3b.2 AF3b.3 le même tableau groupé par bon, 4 colonnes ; les deux cases sur « Toute la facture » et sur chaque bon, les lignes en petit gris ; clair et sombre (AF3b.24)', async ({ page }) => {
   await ouvrirFiche(page, 'af1');
   await ouvrirEtape(page);
-  await expect(etape(page).locator('thead th')).toHaveText(['Ligne', 'Qté', 'Total HT', 'Où']);
+  await expect(etape(page).locator('[data-role="titres-colonnes"] th')).toHaveText(['Ligne', 'Qté', 'Total HT', 'Chantier · Catégorie']);
   const premier = etape(page).locator('tbody tr').first();
   await expect(premier).toContainText('Toute la facture');
   await expect(premier).toContainText('la réponse descend sur tous les bons et lignes ; ce qui est posé plus bas reste');
   await expect(etape(page).locator('tr[data-role="bon"]')).toHaveCount(5);
   await expect(etape(page).locator('tr[data-role="bon"]').first()).toContainText('BL n° 8812 · 02/12');
-  await expect(etape(page).locator('tr[data-role="autres-lignes"]')).toHaveText('Autres lignes (sans bon)');
-  // AF3b-2 (dessins -9a-, -9b-) : la ligne hors bon (« Autres lignes ») a toujours sa case ; les lignes des bons repliés n'en ont pas.
-  await expect(etape(page).locator('[data-role="case-ou"]')).toHaveCount(7);
+  await expect(etape(page).locator('tr[data-role="autres-lignes"]')).toContainText('Autres lignes (sans bon)');
+  // 24/12/2026 (A3, A4) : les deux cases sur toute la facture et chaque bon ; aucune ligne n'en montre, « Autres lignes » comprises, tant qu'elle suit.
+  await expect(etape(page).locator('[data-role="case-ou"]')).toHaveCount(6);
+  await expect(etape(page).locator('[data-role="case-quoi"]')).toHaveCount(6);
   await expect(etape(page).locator('tr.etape-ligne')).toHaveCount(13);
-  await expect(etape(page).locator('tr.etape-ligne [data-role="case-ou"]')).toHaveCount(1);
-  await expect(etape(page).locator('tr[data-etape-cle="ligne:af1-l13"] [data-role="case-ou"]')).toHaveCount(1);
-  await expect(grisDe(page, 'af1-l1')).toHaveText('à choisir');
+  await expect(etape(page).locator('tr.etape-ligne [data-role="case-ou"], tr.etape-ligne [data-role="case-quoi"]')).toHaveCount(0);
+  await expect(grisDe(page, 'af1-l13')).toHaveText('comme la facture');
+  await expect(grisDe(page, 'af1-l1')).toHaveText('comme le bon');
   await expect(caseFacture(page)).toHaveAttribute('data-style', 'afaire');
   await expect(caseFacture(page)).toContainText('À choisir');
   await capturer(page, 'AF3b-2-etape-depart', etape(page));
@@ -119,13 +120,13 @@ test('B5 livraison sans numéro imprimé : l’étape « Chantiers » titre chaq
   await capturer(page, 'B5-etape-chantiers-livraisons', etape(page));
 });
 
-test('AF3b.4 le menu d’une case : chercher, « ↺ Comme au-dessus », « Aucun chantier » en premier, « Stock », les chantiers ouverts ; « À choisir » et « Créer un chantier » sur toute la facture', async ({ page }) => {
+test('AF3b.4 le menu d’une case : chercher, « Comme la facture (…) », « Aucun chantier » en premier, « Stock », les chantiers ouverts ; « À choisir » et « Créer un chantier » sur toute la facture', async ({ page }) => {
   await ouvrirFiche(page, 'af1');
   await ouvrirEtape(page);
   await caseBon(page, '8812').click();
   const menu = page.locator('[data-role="menu-case"]');
   await expect(menu.locator('[data-role="chercher-chantier"]')).toHaveAttribute('placeholder', 'Chercher un chantier');
-  await expect(menu.getByRole('option')).toHaveText(['↺ Comme au-dessus : à choisir', 'Aucun chantier', 'Stock', 'chantier A', 'chantier B', 'chantier C', 'chantier D', 'chantier E fermé']); // AF5a : un chantier fermé est listé à la fin, barré, non choisissable
+  await expect(menu.getByRole('option')).toHaveText(['Comme la facture (à choisir)', 'Aucun chantier', 'Stock', 'chantier A', 'chantier B', 'chantier C', 'chantier D', 'chantier E terminé']); // AF5a : un chantier fermé est listé à la fin, barré, non choisissable
   await expect(menu).not.toContainText('null'); // relecture Fable : `replaceChildren` écrivait « null » à la place des absents
   await expect(menu.locator('[data-role="creer-chantier"]')).toHaveCount(0);
   // Clavier : flèche bas depuis la recherche, puis entre les entrées ; flèche haut revient à la recherche.
@@ -146,7 +147,7 @@ test('AF3b.4 le menu d’une case : chercher, « ↺ Comme au-dessus », « Aucu
   await page.keyboard.press('Escape');
   await expect(menu).toHaveCount(0);
   await caseFacture(page).click();
-  await expect(page.locator('[data-role="menu-case"]').getByRole('option')).toHaveText(['À choisir', 'Aucun chantier', 'Stock', 'chantier A', 'chantier B', 'chantier C', 'chantier D', 'chantier E fermé']);
+  await expect(page.locator('[data-role="menu-case"]').getByRole('option')).toHaveText(['À choisir', 'Aucun chantier', 'Stock', 'chantier A', 'chantier B', 'chantier C', 'chantier D', 'chantier E terminé']);
   await expect(page.locator('[data-role="menu-case"] [data-role="creer-chantier"]')).toHaveText('+ Créer un chantier');
   await expect(page.locator('[data-role="menu-case"]')).not.toContainText('null');
   expect(await affectations(page)).toEqual([]); // ouvrir un menu n'écrit rien
@@ -161,15 +162,14 @@ test('AF3b.5 AF3b.8 un chantier sur « Toute la facture » : bons et lignes l’
   await expect(caseFacture(page)).toHaveAttribute('data-style', 'ici');
   await expect(caseBon(page, '8812')).toHaveAttribute('data-style', 'dessus');
   await expect(caseBon(page, '8812')).toContainText('↳ chantier A');
-  // AF3b-2 : la ligne hors bon a sa case (dessins -9a-, -9b-), « comme au-dessus ».
-  await expect(grisDe(page, 'af1-l13').locator('[data-role="case-ou"]')).toHaveAttribute('data-style', 'dessus');
-  await expect(grisDe(page, 'af1-l13').locator('[data-role="case-ou"]')).toContainText('chantier A');
-  await expect(ronds(page).locator('[data-rond="chantiers"]')).toContainText('100 % ✓');
+  // 24/12/2026 (A4) : la ligne hors bon suit la facture ; (A9) les catégories manquent encore : 0 %.
+  await expect(grisDe(page, 'af1-l13')).toHaveText('comme la facture : chantier A');
+  await expect(ronds(page).locator('[data-rond="chantiers"]')).toContainText('3 · Chantier 0 %');
   await page.reload();
   await expect(page.locator('[data-role="examiner"] [data-etat="chargement"]')).toHaveCount(0);
   await ouvrirEtape(page);
   await expect(caseBon(page, '8824')).toHaveAttribute('data-style', 'dessus');
-  await expect(grisDe(page, 'af1-l2')).toHaveText('chantier A');
+  await expect(grisDe(page, 'af1-l1')).toHaveText('comme le bon : chantier A');
 });
 
 // A4 « fiche sans Rouvrir » (FS-4) : plus d'étiquette « À traiter » / « En cours » en tête ; l'état calculé est toujours relu après un geste (il sert ailleurs).
@@ -190,8 +190,8 @@ test('AF3b.6 AF3b.7 un autre chantier sur un bon : ses lignes le suivent, « 1 c
   await ouvrirEtape(page);
   await choisir(page, caseFacture(page), 'chantier A');
   await choisir(page, caseBon(page, '8813'), 'chantier B');
-  await expect(grisDe(page, 'af1-l4')).toHaveText('chantier B');
-  await expect(grisDe(page, 'af1-l1')).toHaveText('chantier A');
+  await expect(grisDe(page, 'af1-l4')).toHaveText('comme le bon : chantier B');
+  await expect(grisDe(page, 'af1-l1')).toHaveText('comme le bon : chantier A');
   const plusBas = etape(page).locator('[data-role="choix-plus-bas"]');
   await expect(plusBas).toHaveText('1 choix fait plus bas, gardé');
   await plusBas.click();
@@ -199,18 +199,20 @@ test('AF3b.6 AF3b.7 un autre chantier sur un bon : ses lignes le suivent, « 1 c
   await capturer(page, 'AF3b-6-choix-plus-bas', etape(page));
   await choisir(page, caseFacture(page), 'Stock');
   await expect(caseBon(page, '8813')).toContainText('chantier B');
-  await expect(grisDe(page, 'af1-l1')).toHaveText('Stock');
+  await expect(grisDe(page, 'af1-l1')).toHaveText('comme le bon : Stock');
   // AF3b.7 : la même valeur qu'au-dessus sur un bon : la porte rend « comme_au_dessus », la case reste « comme au-dessus ».
   await choisir(page, caseBon(page, '8812'), 'Stock');
   await expect(caseBon(page, '8812')).toHaveAttribute('data-style', 'dessus');
   expect(await page.evaluate(() => window.__faux.endroits.filter((e) => e.bon_numero === '8812').length)).toBe(0);
 });
 
-test('AF3b.9 AF3b.10 le rond « Chantiers » en pourcentage du montant (99 % au plus) ; « Reste : N lignes à choisir » défile jusqu’à la case qui porte la première et la surligne', async ({ page }) => {
+test('AF3b.9 AF3b.10 le rond « Chantier » en pourcentage du montant (chantier et catégorie faits) (99 % au plus) ; « Reste : N lignes à choisir » défile jusqu’à la case qui porte la première et la surligne', async ({ page }) => {
   await ouvrirFiche(page, 'af1');
   await expect(ronds(page).locator('[data-role="reste"]')).toHaveText('Reste : 13 lignes à choisir');
   await ouvrirEtape(page);
   await choisir(page, caseBon(page, '8812'), 'chantier B');
+  await expect(ronds(page).locator('[data-role="reste"]')).toHaveText('Reste : 13 lignes à choisir'); // A9 : la catégorie manque encore
+  await choisir(page, quoiBon(page, '8812'), 'Matériaux');
   await expect(ronds(page).locator('[data-rond="chantiers"]')).toContainText('23 %'); // 300 € sur 1 300 €
   await expect(ronds(page).locator('[data-role="reste"]')).toHaveText('Reste : 10 lignes à choisir');
   await page.evaluate(() => window.scrollTo(0, 0));
@@ -223,11 +225,12 @@ test('AF3b.9 AF3b.10 le rond « Chantiers » en pourcentage du montant (99 % au 
   await capturer(page, 'AF3b-10-reste-surligne', bon, 'center');
   for (const n of ['8813', '8817', '8820', '8824']) await choisir(page, caseBon(page, n), 'Aucun chantier');
   await expect(ronds(page).locator('[data-rond="chantiers"]')).toContainText('92 %'); // la ligne hors bon (100 €) reste à choisir
-  // Elle n'a pas de bon : AF3b-2, sa case est visible (« Autres lignes ») : « Reste » surligne la ligne elle-même.
+  // Elle n'a pas de bon et suit la facture (A4, A10) : la première case à faire est celle de « Toute la facture ».
   await ronds(page).locator('[data-role="reste"]').click();
-  await expect(etape(page).locator('tr[data-etape-cle="ligne:af1-l13"]')).toHaveClass(/etape-surligne/);
+  await expect(etape(page).locator('[data-role="toute-la-facture"]')).toHaveClass(/etape-surligne/);
   await choisir(page, caseFacture(page), 'Stock');
-  await expect(ronds(page).locator('[data-rond="chantiers"]')).toContainText('3 · Chantiers 100 % ✓');
+  await choisir(page, quoiFacture(page), 'Autres');
+  await expect(ronds(page).locator('[data-rond="chantiers"]')).toContainText('3 · Chantier 100 % ✓');
   await expect(ronds(page).locator('[data-role="reste"]')).toHaveCount(0);
 });
 
@@ -271,6 +274,7 @@ for (const [id, cas] of [['af1', 'avec des bons'], ['af3', 'sans aucune ligne']]
     }
     expect((await affectations(page)).map((c) => c.chantier_id_vu ?? null), 'le chantier vu est relu après chaque choix').toEqual([null, A, B, null, A, null]);
     expect(await page.evaluate(() => window.__appels.filter((a) => /relier_chantier|changer_chantier/.test(a.chemin)).length)).toBe(0);
+    await choisir(page, quoiFacture(page), 'Matériaux'); // A9 : le rond compte le chantier et la catégorie
     await expect(ronds(page).locator('[data-rond="chantiers"]')).toContainText('100 %');
     await capturer(page, `RL-1-${id}-apres`);
   });
@@ -306,7 +310,7 @@ test('RL.4 base sans les listes (sans la migration 100) : « Relier » et « Cha
 test('AF3b.12 cas vide : sans bon lisible, un seul groupe « Lignes de la facture » ; sans ligne, la phrase et « Toute la facture » seule', async ({ page }) => {
   await ouvrirFiche(page, 'af2');
   await ouvrirEtape(page);
-  await expect(etape(page).locator('tr[data-role="lignes-facture"] th')).toHaveText('Lignes de la facture');
+  await expect(etape(page).locator('tr[data-role="lignes-facture"]')).toContainText('Lignes de la facture');
   await expect(etape(page).locator('[data-role="case-ou"]')).toHaveCount(1);
   await page.evaluate(() => { location.hash = '#/achatsfactures/examiner/af3'; });
   await expect(ronds(page).locator('[data-role="reste"]')).toHaveText('Reste : 1 ligne à choisir');
@@ -393,8 +397,7 @@ test('AF3b.9b sans montant lu : le « – ⓘ » est À CÔTÉ du rond (un clic 
   await ouvrirFiche(page, 'af6');
   const bouton = ronds(page).locator('[data-rond="chantiers"]');
   await expect(bouton.locator('[data-role="info"]')).toHaveCount(0); // jamais un bouton dans un bouton
-  // AF4 : le rond « Catégories » dit aussi « – ⓘ » (une fois par étape) ; ici, celui des chantiers.
-  await expect(ronds(page).locator('.etape-rond-manque [data-role="info"]')).toHaveCount(2);
+  await expect(ronds(page).locator('.etape-rond-manque [data-role="info"]')).toHaveCount(1); // un seul rond en pourcentage (A1)
   const info = ronds(page).locator('.etape-rond-groupe').nth(1).locator('.etape-rond-manque [data-role="info"]'); // A4 : le premier groupe est « 1 · Contrôles »
   await expect(info).toHaveAttribute('aria-label', /Pas de montant lu sur cette facture/);
   await info.click();
@@ -471,7 +474,7 @@ const detailler = (page, n) => etape(page).locator(`tr[data-bon="${n}"] [data-ro
 const posee = (o) => ({ facture_id: 'af1', question: 'ou', bon_numero: null, ligne_id: null, ligne_position: null, chantier_id: null, parts: null, origine: 'personne', ...o });
 const PARTAGE_3_3_4 = [{ ou: 'chantier', chantier_id: '00000001-0000-4000-8000-00000000000c', quantite: 3 }, { ou: 'chantier', chantier_id: '00000002-0000-4000-8000-00000000000c', quantite: 3 }, { ou: 'stock', quantite: 4 }];
 
-test('AF3b.14 « … » (Détailler par ligne) ouvre une case par ligne de CE bon ; il devient « Replier » ; replier ne perd rien', async ({ page }) => {
+test('AF3b.14 « … » (Détailler par ligne) ouvre les deux cases de chaque ligne de CE bon ; il devient « Replier » ; replier ne perd rien', async ({ page }) => {
   await ouvrirFiche(page, 'af1');
   await ouvrirEtape(page);
   await expect(detailler(page, '8812')).toHaveText('…');
@@ -487,23 +490,28 @@ test('AF3b.14 « … » (Détailler par ligne) ouvre une case par ligne de CE bo
   await expect(caseLigne(page, 'af1-l1')).toHaveAttribute('data-style', 'afaire');
   await capturer(page, 'AF3b-14-bon-detaille', etape(page).locator('tr[data-bon="8812"]'));
   await detailler(page, '8812').click();
-  await expect(caseLigne(page, 'af1-l2')).toHaveCount(0);
-  await expect(grisDe(page, 'af1-l2')).toHaveText('chantier B'); // replié : rien n'est perdu
+  // Replié : rien n'est perdu ; la ligne différente garde sa liste (A4), les autres disent « comme le bon ».
+  await expect(caseLigne(page, 'af1-l1')).toHaveCount(0);
+  await expect(caseLigne(page, 'af1-l2')).toContainText('chantier B');
+  await expect(grisDe(page, 'af1-l1')).toHaveText('comme le bon');
   await expect(detailler(page, '8812')).toHaveText('…');
 });
 
-test('AF3b.15 un bon dont une ligne a son propre choix s’ouvre tout seul et dit « 1 ligne différente » ; replié, il le dit encore', async ({ page }) => {
+test('AF3b.15 un bon dont une ligne a son propre choix dit « 1 ligne différente » et ne montre que la liste de cette ligne (24/12/2026, A4) ; détaillé puis replié, il le dit encore', async ({ page }) => {
   await ouvrirFiche(page, 'af1', { endroits: [posee({ niveau: 'ligne', ligne_id: 'af1-l8', ligne_position: 8, ordre: 3, reponse: 'chantier', chantier_id: A })] });
   await ouvrirEtape(page);
   const bon = etape(page).locator('tr[data-bon="8820"]');
   await expect(bon.locator('[data-role="lignes-differentes"]')).toContainText('1 ligne différente');
-  await expect(caseLigne(page, 'af1-l8')).toHaveCount(1); // ouvert tout seul
-  await expect(detailler(page, '8820')).toHaveText('Replier');
+  await expect(caseLigne(page, 'af1-l8')).toHaveCount(1); // sa liste, sans ouvrir le bon
+  await expect(caseLigne(page, 'af1-l9')).toHaveCount(0);
+  await expect(detailler(page, '8820')).toHaveText('…');
   await expect(etape(page).locator('tr[data-bon="8817"] [data-role="lignes-differentes"]')).toHaveCount(0);
   await detailler(page, '8820').click();
-  await expect(caseLigne(page, 'af1-l8')).toHaveCount(0);
+  await expect(caseLigne(page, 'af1-l9')).toHaveCount(1);
+  await detailler(page, '8820').click();
+  await expect(caseLigne(page, 'af1-l9')).toHaveCount(0);
   await expect(bon.locator('[data-role="lignes-differentes"]')).toContainText('1 ligne différente');
-  await expect(grisDe(page, 'af1-l8')).toHaveText('chantier A');
+  await expect(caseLigne(page, 'af1-l8')).toContainText('chantier A');
   await capturer(page, 'AF3b-15-bon-replie-ligne-differente', bon);
 });
 
@@ -519,13 +527,13 @@ test('AF3b.16 dernière entrée du menu d’une LIGNE : « Partager cette ligne 
   await page.keyboard.press('Escape');
   await detailler(page, '8812').click();
   await caseLigne(page, 'af1-l1').click();
-  await expect(menu.getByRole('option')).toHaveText(['↺ Comme au-dessus : à choisir', 'Aucun chantier', 'Stock', 'chantier A', 'chantier B', 'chantier C', 'chantier D', 'chantier E fermé']); // AF5a : un chantier fermé est listé à la fin, barré, non choisissable
+  await expect(menu.getByRole('option')).toHaveText(['Comme le bon (à choisir)', 'Aucun chantier', 'Stock', 'chantier A', 'chantier B', 'chantier C', 'chantier D', 'chantier E terminé']); // AF5a : un chantier fermé est listé à la fin, barré, non choisissable
   await expect(menu.locator('[data-role="partager-ligne"]')).toHaveText('Partager cette ligne en quantités…');
   await expect(menu.locator('[data-role="partager-ligne"]')).toBeEnabled();
   await expect(menu).not.toContainText('null');
   await capturer(page, 'AF3b-16-menu-ligne', etape(page).locator('tr[data-etape-cle="ligne:af1-l1"]'));
   await page.keyboard.press('Escape');
-  await caseLigne(page, 'af1-l4').click(); // déjà partagée (bon 8813 ouvert tout seul)
+  await caseLigne(page, 'af1-l4').click(); // déjà partagée (elle a son propre choix : sa liste se voit)
   await expect(menu.locator('[data-role="partager-ligne"]')).toHaveText('Modifier le partage (3 parts)…');
   await page.keyboard.press('Escape');
   // Une ligne sans quantité : l'entrée est grisée, le ⓘ dit pourquoi.
@@ -631,12 +639,13 @@ test('AF3b.19 une seule valeur sur une ligne partagée retire le partage : bande
   await expect(bandeau).toHaveCount(0);
   await expect(etape(page).locator('tr[data-role="part-ligne"]')).toHaveCount(3);
   expect((await affectations(page)).at(-1)).toMatchObject({ niveau: 'ligne', ligne_id: 'af1-l1', reponse: 'partage', parts: PARTAGE_3_3_4 });
-  // « ↺ Comme au-dessus » retire aussi le partage ; le geste suivant fait partir le bandeau (un seul niveau).
+  // « Comme le bon » retire aussi le partage ; le geste suivant fait partir le bandeau (un seul niveau).
   await caseLigne(page, 'af1-l1').click();
   await page.locator('[data-role="menu-case"] [data-role="entree-comme_au_dessus"]').click();
   await expect(bandeau).toBeVisible();
   await choisir(page, caseBon(page, '8813'), 'chantier C');
   await expect(bandeau).toHaveCount(0);
+  await detailler(page, '8812').click(); // la ligne suit de nouveau son bon : « … » remontre sa liste (A4)
   // Il part tout seul après 6 secondes.
   await choisir(page, caseLigne(page, 'af1-l1'), 'chantier D');
   await caseLigne(page, 'af1-l1').click();
@@ -691,19 +700,16 @@ test('AF3b.20 un partage qui ne fait plus la quantité : « à choisir » avec �
   // 3 + 3 + 2 = 8 sur une ligne de 10 : la vue dit partage_a_revoir.
   const faux = PARTAGE_3_3_4.map((p, i) => (i === 2 ? { ...p, quantite: 2 } : p));
   await ouvrirFiche(page, 'af1', { endroits: [posee({ niveau: 'facture', ordre: 2, reponse: 'stock' }), posee({ niveau: 'ligne', ligne_id: 'af1-l1', ligne_position: 1, ordre: 3, reponse: 'partage', parts: faux })] });
-  await expect(ronds(page).locator('[data-role="reste"]')).toHaveText('Reste : 1 ligne à choisir');
+  await expect(ronds(page).locator('[data-role="reste"]')).toHaveText('Reste : 13 lignes à choisir'); // A9 : les catégories manquent aussi
   await ouvrirEtape(page);
+  await choisir(page, quoiFacture(page), 'Autres');
+  await expect(ronds(page).locator('[data-role="reste"]')).toHaveText('Reste : 1 ligne à choisir');
   await expect(caseLigne(page, 'af1-l1')).toHaveAttribute('data-style', 'afaire');
   await expect(caseLigne(page, 'af1-l1')).toContainText('À choisir');
   const info = etape(page).locator('tr[data-etape-cle="ligne:af1-l1"] [data-role="donnee-manquante"] [data-role="info"]');
   await expect(info).toHaveAttribute('aria-label', /La quantité de cette ligne a changé : son partage est à refaire\./);
   await capturer(page, 'AF3b-20-partage-a-revoir', etape(page).locator('tr[data-bon="8812"]'));
-  // Replié : le texte gris du Lot 1 (« à choisir » + « – ⓘ »).
-  await detailler(page, '8812').click();
-  await expect(grisDe(page, 'af1-l1')).toContainText('à choisir');
-  await expect(grisDe(page, 'af1-l1').locator('[data-role="donnee-manquante"]')).toHaveCount(1);
   // « Modifier le partage » rouvre les parts posées ; la dernière suit le reste (4).
-  await detailler(page, '8812').click();
   await caseLigne(page, 'af1-l1').click();
   await expect(page.locator('[data-role="menu-case"] [data-role="partager-ligne"]')).toHaveText('Modifier le partage (3 parts)…');
   await page.locator('[data-role="menu-case"] [data-role="partager-ligne"]').click();
@@ -716,104 +722,80 @@ test('AF3b.20 un partage qui ne fait plus la quantité : « à choisir » avec �
   await expect(bandeau.locator('[data-action="annuler-retrait-partage"]')).toHaveCount(0);
 });
 
-// ------------------------------------------------------------ AF4 (18/12/2026) : l'étape « Catégories » (la question « Quoi ? »)
-// Captures (non commitées) : C1 (Q1), C2a et C2b (Q2), C3 (Q3), C4a à C4c (Q4), C5a à C5d (Q5), dans tests/e2e/captures/achatsfactures-affectation/.
-const categories = (page) => page.locator('[data-bloc="etape-categories"]');
-const caseQuoi = (page, cle) => categories(page).locator(`[data-role="case-quoi"][data-cle="${cle}"]`);
+// ------------------------------------------------------------ AF4 (18/12/2026) : la question « Quoi ? » (la catégorie). 24/12/2026 : elle se règle dans l'étape « 3 · Chantier », sous le chantier
+// du même endroit (règles A1 à A10). Chaque test AF4 d'avant est gardé, sur l'étape unique.
+const caseQuoi = (page, cle) => etape(page).locator(`[data-role="case-quoi"][data-cle="quoi:${cle}"]`);
+const ligneEtape = (page, id) => etape(page).locator(`tr[data-etape-cle="ligne:${id}"]`);
 const rond = (page, nom) => ronds(page).locator(`[data-rond="${nom}"]`);
-async function ouvrirCategories(page) {
-  await rond(page, 'categories').click();
-  await expect(categories(page)).toBeVisible();
-}
-async function choisirQuoi(page, laCase, texte) {
-  await laCase.click();
-  const menu = page.locator('[data-role="menu-case"]');
-  await expect(menu).toBeVisible();
-  await menu.getByRole('option', { name: texte }).click();
-  await expect(page.locator('[data-role="case-quoi"].en-cours')).toHaveCount(0);
-}
 const posees = (page) => affectations(page);
-const quoiPose = (o) => posee({ question: 'quoi', chantier_id: null, ...o });
+const FACTURE_SUR_A = posee({ niveau: 'facture', ordre: 2, reponse: 'chantier', chantier_id: A });
 /** Le jeu de Q1 : la dernière ligne (« Port ») va sur « Aucun chantier » ; la ligne 8 est partagée entre un chantier et « Aucun chantier » ; la ligne 1 est sur un chantier. */
 const DEPART_Q1 = [posee({ niveau: 'ligne', ligne_id: 'af1-l13', ligne_position: 13, ordre: 4, reponse: 'aucun' }), posee({ niveau: 'ligne', ligne_id: 'af1-l1', ligne_position: 1, ordre: 5, reponse: 'chantier', chantier_id: A }),
   posee({ niveau: 'ligne', ligne_id: 'af1-l8', ligne_position: 8, ordre: 6, reponse: 'partage', parts: [{ ou: 'chantier', chantier_id: B, quantite: 5 }, { ou: 'aucun', quantite: 5 }] })];
 
-test('AF4.2 AF4.3 AF4.10 Q1 : un clic sur « Catégories » remplace le tableau ; ni ✨, ni coche, ni « Valider » ; une case « À choisir » partout ; « Où : … » en petit gris ; « – ⓘ » sur la ligne « Aucun chantier » ; « Reste » défile', async ({ page }) => {
+test('AF4.2 AF4.3 AF4.10 Q1 : la catégorie est sous le chantier ; une case « À choisir » par endroit ; « – ⓘ » sur la ligne « Aucun chantier » ; une ligne partagée n’a qu’une case ; « Reste » défile', async ({ page }) => {
   await ouvrirFiche(page, 'af1', { endroits: DEPART_Q1 });
-  await expect(rond(page, 'categories')).toContainText('4 · Catégories 7 %'); // 100 € sur 1 300 € sont faits (« Aucun chantier » n'a pas de catégorie à choisir), arrondis en dessous : 7 %
-  await expect(rond(page, 'categories').locator('b')).toHaveText(/%/);
-  await expect(rond(page, 'categories')).toBeEnabled();
-  await ouvrirCategories(page);
+  await expect(rond(page, 'chantiers')).toContainText('3 · Chantier 7 %'); // 100 € sur 1 300 € sont faits (« Aucun chantier » n'a pas de catégorie à choisir), arrondis en dessous : 7 %
+  await ouvrirEtape(page);
   await expect(page.locator('[data-bloc="lignes"]')).toHaveCount(0);
-  await expect(etape(page)).toHaveCount(0);
-  await expect(rond(page, 'categories')).toHaveAttribute('aria-pressed', 'true');
-  await expect(rond(page, 'chantiers')).toHaveAttribute('aria-pressed', 'false');
-  await expect(categories(page).locator('thead th')).toHaveText(['Ligne', 'Qté', 'Total HT', 'Quoi']);
-  await expect(categories(page).locator('tr[data-role="toute-la-facture"]')).toContainText('la réponse descend sur les lignes');
-  // Une case « À choisir » sur toute la facture, sur chaque bon (5) et sur chaque ligne (12 : « Port » n'en a pas).
-  await expect(categories(page).locator('[data-role="case-quoi"]')).toHaveCount(1 + 5 + 12);
-  for (const c of await categories(page).locator('[data-role="case-quoi"]').all()) { await expect(c).toHaveAttribute('data-style', 'afaire'); await expect(c).toContainText('À choisir'); }
-  const corpsEtape = await categories(page).innerText();
-  expect(corpsEtape).not.toMatch(/✨|✓ Valider|Valider les propositions/);
-  await expect(categories(page).locator('tr[data-etape-cle="ligne:af1-l1"] [data-role="ou-ligne"]')).toHaveText('Où : chantier A');
-  await expect(categories(page).locator('tr[data-etape-cle="ligne:af1-l2"] [data-role="ou-ligne"]')).toHaveText('Où : à choisir');
-  await expect(categories(page).locator('tr[data-etape-cle="ligne:af1-l13"] [data-role="ou-ligne"]')).toHaveText('Où : Aucun chantier');
-  await expect(categories(page).locator('tr[data-etape-cle="ligne:af1-l8"] [data-role="ou-ligne"]')).toHaveText('Où : 5 u chantier B · 5 u Aucun chantier');
-  // La ligne « Aucun chantier » : « – ⓘ », aucune case (Q3).
-  const port = categories(page).locator('tr[data-etape-cle="ligne:af1-l13"]');
+  await expect(rond(page, 'chantiers')).toHaveAttribute('aria-pressed', 'true');
+  for (const n of ['8812', '8820']) await detailler(page, n).click();
+  // Une case sur toute la facture, sur chaque bon (5) et sur chaque ligne des deux bons détaillés (3 et 3).
+  await expect(etape(page).locator('[data-role="case-quoi"]')).toHaveCount(1 + 5 + await etape(page).locator('tr.etape-ligne [data-role="case-ou"]').count() - 1); // « Port » a son chantier, pas de catégorie
+  for (const c of await etape(page).locator('[data-role="case-quoi"]').all()) await expect(c).toContainText('À choisir');
+  expect((await etape(page).locator('[data-role="case-quoi"]').allInnerTexts()).join(' ')).not.toMatch(/✨/);
+  await expect(etape(page).locator('[data-action="valider-case"], [data-action="valider-propositions"]')).toHaveCount(0); // l'IA ne propose rien ici
+  await expect(caseLigne(page, 'af1-l1')).toContainText('chantier A');
+  // La ligne « Aucun chantier » : « – ⓘ », aucune case catégorie (Q3).
+  const port = ligneEtape(page, 'af1-l13');
   await expect(port.locator('[data-role="case-quoi"]')).toHaveCount(0);
   await expect(port.locator('[data-role="donnee-manquante"]')).toHaveCount(1);
-  // Une ligne dont une part va sur un chantier garde sa case, unique.
-  await expect(categories(page).locator('tr[data-etape-cle="ligne:af1-l8"] [data-role="case-quoi"]')).toHaveCount(1);
-  // Capture C1 (Q1), avant le clic sur « Reste » : les ronds en haut de l'image, clair puis sombre.
-  await page.evaluate(() => { document.documentElement.dataset.theme = 'clair'; });
-  await capturer(page, 'AF4-C1-depart', ronds(page), 'start');
-  await capturer(page, 'AF4-C1b-depart-tableau', categories(page), 'start');
+  // Une ligne dont une part va sur un chantier garde sa case, unique, ouverte ; ses parts disent où.
+  await expect(ligneEtape(page, 'af1-l8').locator('[data-role="case-quoi"]')).toHaveCount(1);
+  await expect(ligneEtape(page, 'af1-l8').locator('[data-role="case-quoi"]')).toBeEnabled();
+  await expect(etape(page).locator('tr[data-role="part-ligne"][data-ligne-id="af1-l8"] td:nth-child(4)')).toHaveText(['chantier B', 'Aucun chantier']);
   await page.evaluate(() => { document.documentElement.dataset.theme = 'sombre'; });
   await capturer(page, 'AF4-C1-depart-sombre', ronds(page), 'start');
-  await capturer(page, 'AF4-C1b-depart-tableau-sombre', categories(page), 'start');
   await page.evaluate(() => { document.documentElement.dataset.theme = 'clair'; });
-  // « Reste : 12 lignes à choisir » (12 lignes sans catégorie ; « Port » n'en a pas besoin) défile jusqu'à la première ligne concernée et la surligne.
+  // « Reste : 12 lignes » (« Port » est fait) : la première case à faire est la catégorie de la ligne 1 (son chantier est déjà le sien, celui de son bon non).
   await expect(ronds(page).locator('[data-role="reste"]')).toHaveText('Reste : 12 lignes à choisir');
   await page.evaluate(() => window.scrollTo(0, 0));
   await ronds(page).locator('[data-role="reste"]').click();
-  await expect(categories(page).locator('tr[data-etape-cle="ligne:af1-l1"]')).toHaveClass(/etape-surligne/);
-  await expect(categories(page).locator('tr[data-etape-cle="ligne:af1-l1"]')).toBeInViewport();
-  await expect(categories(page)).toBeVisible(); // « Reste » ne change pas d'étape
+  await expect(ligneEtape(page, 'af1-l1')).toHaveClass(/etape-surligne/);
+  await expect(ligneEtape(page, 'af1-l1')).toBeInViewport();
   // Le « – ⓘ » du « Port » dit pourquoi, mot pour mot (Q3), sans nom d'outil.
   await port.evaluate((el) => { el.style.scrollMarginTop = '300px'; el.scrollIntoView({ block: 'end' }); });
   await port.locator('[data-role="info"]').hover();
   await expect(port.locator('[data-role="bulle-info"]')).toHaveText('Sans catégorie : cette ligne va sur « Aucun chantier ». Elle n\'a pas de catégorie à choisir.');
-  await capturer(page, 'AF4-C3-sans-categorie', null);
   // Un second clic sur le rond remet le tableau « Les lignes » d'aujourd'hui (AF4.14).
-  await rond(page, 'categories').click();
-  await expect(categories(page)).toHaveCount(0);
+  await rond(page, 'chantiers').click();
+  await expect(etape(page)).toHaveCount(0);
   await expect(page.locator('[data-bloc="lignes"]')).toBeVisible();
 });
 
-test('AF4.4 AF4.5 AF4.6 Q2 : le menu d’une case (« Comme au-dessus » puis les huit mots, rien d’autre) ; écrire par `affecter_facture` ; « ↳ Matériaux » descend sur les lignes sans choix propre', async ({ page }) => {
-  await ouvrirFiche(page, 'af1');
-  await ouvrirCategories(page);
-  // Menu d'une ligne : « ↺ Comme au-dessus : à choisir », les huit mots dans l'ordre, ni recherche ni partage ni « Aucun chantier ».
+test('AF4.4 AF4.5 AF4.6 Q2 : le menu d’une catégorie (la première entrée puis les huit mots, rien d’autre) ; écrire par `affecter_facture` ; « ↳ Matériaux » descend sur les lignes sans choix propre', async ({ page }) => {
+  await ouvrirFiche(page, 'af1', { endroits: [FACTURE_SUR_A] });
+  await ouvrirEtape(page);
+  await detailler(page, '8812').click();
+  const HUIT = ['Matériaux', 'Fournitures', 'Outils', 'Équipements', 'Engins', 'Locations', 'Sous-traitants', 'Autres'];
+  // Menu d'une ligne : « Comme le bon (à choisir) », les huit mots dans l'ordre, ni recherche ni partage ni « Aucun chantier ».
   await caseQuoi(page, 'ligne:af1-l1').click();
   const menu = page.locator('[data-role="menu-case"]');
-  await expect(menu.getByRole('option')).toHaveText(['↺ Comme au-dessus : à choisir', 'Matériaux', 'Fournitures', 'Outils', 'Équipements', 'Engins', 'Locations', 'Sous-traitants', 'Autres']);
+  await expect(menu.getByRole('option')).toHaveText(['Comme le bon (à choisir)', ...HUIT]);
   await expect(menu.locator('input')).toHaveCount(0);
   await expect(menu).not.toContainText('Partager');
   await expect(menu).not.toContainText('Aucun chantier');
   await expect(menu.locator('.etape-radio')).toHaveCount(8);
-  await capturer(page, 'AF4-C2a-menu-ligne', caseQuoi(page, 'ligne:af1-l1'), 'start');
   await page.keyboard.press('Escape');
   await expect(menu).toHaveCount(0);
   // Un clic ailleurs ferme aussi.
   await caseQuoi(page, 'ligne:af1-l1').click();
   await expect(menu).toBeVisible();
-  await categories(page).locator('h2').click();
+  await etape(page).locator('h2').click();
   await expect(menu).toHaveCount(0);
-  // Toute la facture : les huit mots seuls.
+  // Toute la facture : « À choisir », puis les huit mots (A7).
   await caseQuoi(page, 'facture').click();
-  await expect(menu.getByRole('option')).toHaveText(['Matériaux', 'Fournitures', 'Outils', 'Équipements', 'Engins', 'Locations', 'Sous-traitants', 'Autres']);
-  await capturer(page, 'AF4-C2b-menu-facture', caseQuoi(page, 'facture'), 'start');
+  await expect(menu.getByRole('option')).toHaveText(['À choisir', ...HUIT]);
   await menu.getByRole('option', { name: 'Matériaux' }).click();
   await expect(page.locator('[data-role="case-quoi"].en-cours')).toHaveCount(0);
   expect((await posees(page)).at(-1)).toEqual({ facture_id: 'af1', question: 'quoi', niveau: 'facture', reponse: 'categorie', ordre_vu: null, categorie: 'materiaux' });
@@ -823,24 +805,20 @@ test('AF4.4 AF4.5 AF4.6 Q2 : le menu d’une case (« Comme au-dessus » puis le
   await expect(caseQuoi(page, 'bon:8812')).toContainText('↳ Matériaux');
   await expect(caseQuoi(page, 'ligne:af1-l1')).toHaveAttribute('data-style', 'dessus');
   await expect(caseQuoi(page, 'ligne:af1-l1')).toContainText('↳ Matériaux');
-  await expect(ronds(page).locator('[data-role="etat-sous-ronds"]')).toHaveAttribute('data-etat', 'retour'); // catégories finies, chantiers pas finis (Q5, état 3)
-  await expect(ronds(page).locator('[data-role="etat-sous-ronds"]')).toContainText('Catégories 100 % ✓');
-  await expect(ronds(page).locator('[data-role="retour"]')).toHaveText("← Reste l'étape Chantiers");
-  await capturer(page, 'AF4-C5c-retour', ronds(page), 'start');
-  await expect(rond(page, 'categories')).toContainText('4 · Catégories 100 % ✓');
+  await expect(rond(page, 'chantiers')).toContainText('3 · Chantier 100 % ✓');
   // Un bon : son choix propre (niveau « bon », son numéro) ; ses lignes le suivent.
-  await choisirQuoi(page, caseQuoi(page, 'bon:8812'), 'Engins');
+  await choisir(page, caseQuoi(page, 'bon:8812'), 'Engins');
   expect((await posees(page)).at(-1)).toMatchObject({ question: 'quoi', niveau: 'bon', bon_numero: '8812', reponse: 'categorie', categorie: 'engins', ordre_vu: null });
   await expect(caseQuoi(page, 'bon:8812')).toHaveAttribute('data-style', 'ici');
   await expect(caseQuoi(page, 'ligne:af1-l2')).toContainText('↳ Engins');
   await expect(caseQuoi(page, 'bon:8813')).toContainText('↳ Matériaux');
-  // Une ligne : son propre choix (niveau « ligne », identifiant et position), `ordre_vu` vide ; « Comme au-dessus » la remet sous le bon.
-  await choisirQuoi(page, caseQuoi(page, 'ligne:af1-l2'), 'Locations');
+  // Une ligne : son propre choix (niveau « ligne », identifiant et position), `ordre_vu` vide ; « Comme le bon » la remet sous le bon.
+  await choisir(page, caseQuoi(page, 'ligne:af1-l2'), 'Locations');
   expect((await posees(page)).at(-1)).toMatchObject({ question: 'quoi', niveau: 'ligne', ligne_id: 'af1-l2', ligne_position: 2, reponse: 'categorie', categorie: 'locations', ordre_vu: null });
   await expect(caseQuoi(page, 'ligne:af1-l2')).toHaveAttribute('data-style', 'ici');
   await expect(caseQuoi(page, 'ligne:af1-l2')).toContainText('Locations');
   await caseQuoi(page, 'ligne:af1-l2').click();
-  await expect(menu.getByRole('option').first()).toHaveText('↺ Comme au-dessus : Engins');
+  await expect(menu.getByRole('option').first()).toHaveText('Comme le bon (Engins)');
   await expect(menu.getByRole('option', { name: 'Locations' }).locator('.etape-radio')).toHaveClass(/coche/);
   await menu.getByRole('option').first().click();
   await expect(page.locator('[data-role="case-quoi"].en-cours')).toHaveCount(0);
@@ -848,174 +826,119 @@ test('AF4.4 AF4.5 AF4.6 Q2 : le menu d’une case (« Comme au-dessus » puis le
   await expect(caseQuoi(page, 'ligne:af1-l2')).toContainText('↳ Engins');
   // Même après un rechargement de la page, les catégories sont celles de la vue.
   await page.reload();
-  await expect(rond(page, 'categories')).toBeVisible();
-  await ouvrirCategories(page);
-  await expect(caseQuoi(page, 'ligne:af1-l2')).toContainText('↳ Engins');
-  await expect(caseQuoi(page, 'bon:8813')).toContainText('↳ Matériaux');
+  await expect(rond(page, 'chantiers')).toBeVisible();
+  await ouvrirEtape(page);
+  await expect(quoiBon(page, '8812')).toContainText('Engins');
+  await expect(quoiBon(page, '8813')).toContainText('↳ Matériaux');
 });
 
-test('AF4.7 AF4.8 Q4 : une ligne « Aucun chantier » compte comme faite ; une ligne au chantier « à choisir » garde sa case active et compte « à choisir » tant qu’elle n’a pas de catégorie', async ({ page }) => {
+test('AF4.7 AF4.8 Q4 : une ligne « Aucun chantier » compte comme faite ; une ligne au chantier « à choisir » compte « à choisir », sa catégorie est grisée (24/12/2026, A5)', async ({ page }) => {
   await ouvrirFiche(page, 'af1', { endroits: [posee({ niveau: 'ligne', ligne_id: 'af1-l13', ligne_position: 13, ordre: 4, reponse: 'aucun' })] });
-  await ouvrirCategories(page);
-  // Exemple 2 : les quatre premiers bons ont une catégorie ; le dernier bon (3 lignes, chantier encore « à choisir ») n'en a pas ; « Port » (« – ⓘ ») ne compte pas.
-  for (const n of ['8812', '8813', '8817', '8820']) await choisirQuoi(page, caseQuoi(page, `bon:${n}`), 'Matériaux');
+  await ouvrirEtape(page);
+  // Exemple 2 : les quatre premiers bons ont leur chantier et leur catégorie ; le dernier bon (3 lignes) n'a rien ; « Port » (« – ⓘ ») est fait.
+  for (const n of ['8812', '8813', '8817', '8820']) { await choisir(page, caseBon(page, n), 'chantier A'); await choisir(page, quoiBon(page, n), 'Matériaux'); }
   await expect(ronds(page).locator('[data-role="reste"]')).toHaveText('Reste : 3 lignes à choisir');
-  await expect(rond(page, 'categories')).toContainText('4 · Catégories 76 %'); // 1 000 € sur 1 300 € (les 9 premières lignes et « Port »)
-  await expect(caseQuoi(page, 'ligne:af1-l10')).toBeEnabled();
-  await expect(caseQuoi(page, 'ligne:af1-l10')).toHaveAttribute('data-style', 'afaire');
-  await expect(categories(page).locator('tr[data-etape-cle="ligne:af1-l10"] [data-role="ou-ligne"]')).toHaveText('Où : à choisir');
-  await capturer(page, 'AF4-C4b-reste-1', categories(page).locator('tr[data-etape-cle="ligne:af1-l10"]'), 'center');
-  // Exemple 1 et 3 : une catégorie sur toute la facture : plus rien à choisir, le rond dit « 100 % ✓ » ; « Port » (« – ⓘ ») reste sans case.
-  await choisirQuoi(page, caseQuoi(page, 'facture'), 'Matériaux');
+  await expect(rond(page, 'chantiers')).toContainText('3 · Chantier 76 %'); // 1 000 € sur 1 300 € (les 9 premières lignes et « Port »)
+  await detailler(page, '8824').click();
+  await expect(caseQuoi(page, 'ligne:af1-l10')).toBeDisabled();
+  await expect(caseLigne(page, 'af1-l10')).toHaveAttribute('data-style', 'afaire');
+  // Exemple 1 et 3 : un chantier et une catégorie sur toute la facture : plus rien à choisir, le rond dit « 100 % ✓ » ; « Port » (« – ⓘ ») reste sans case.
+  await choisir(page, caseFacture(page), 'chantier A');
+  await choisir(page, quoiFacture(page), 'Matériaux');
   await expect(caseQuoi(page, 'ligne:af1-l10')).toHaveAttribute('data-style', 'dessus');
   await expect(caseQuoi(page, 'ligne:af1-l10')).toContainText('↳ Matériaux');
-  await expect(rond(page, 'categories')).toContainText('4 · Catégories 100 % ✓');
+  await expect(rond(page, 'chantiers')).toContainText('3 · Chantier 100 % ✓');
   await expect(ronds(page).locator('[data-role="reste"]')).toHaveCount(0);
-  await expect(categories(page).locator('tr[data-etape-cle="ligne:af1-l13"] [data-role="case-quoi"]')).toHaveCount(0);
-  await expect(categories(page).locator('tr[data-etape-cle="ligne:af1-l13"] [data-role="donnee-manquante"]')).toHaveCount(1);
-  await expect(categories(page).locator('tr[data-etape-cle^="ligne:"]')).toHaveCount(13); // aucune ligne ne disparaît
-  await capturer(page, 'AF4-C4a-cent-pour-cent', ronds(page), 'start');
+  await expect(ligneEtape(page, 'af1-l13').locator('[data-role="case-quoi"]')).toHaveCount(0);
+  await expect(ligneEtape(page, 'af1-l13').locator('[data-role="donnee-manquante"]')).toHaveCount(1);
+  await expect(etape(page).locator('tr[data-etape-cle^="ligne:"]')).toHaveCount(13); // aucune ligne ne disparaît
 });
 
-test('AF4.9 AF4.14 Q5 : les quatre états sous les ronds ; « Suite » et « Retour » passent d’une étape à l’autre ; les bons de livraison ne comptent pas', async ({ page }) => {
+test('AF4.9 AF4.14 Q5 : sous les ronds, « Reste » puis « Tout est affecté ✓ » ; plus de « Suite » ni de « Retour » (24/12/2026, A10) ; les bons de livraison ne comptent pas', async ({ page }) => {
   await ouvrirFiche(page, 'af1');
   await expect(rond(page, 'bons')).toContainText('2 · Bons de livraison'); // rond sans pourcentage : il ne compte pas
-  // État 1 : on commence (étape Chantiers ouverte, rien de fait) : « Reste ».
   await ouvrirEtape(page);
   await expect(ronds(page).locator('[data-role="reste"]')).toHaveText('Reste : 13 lignes à choisir');
   await expect(ronds(page).locator('[data-role="etat-sous-ronds"]')).toHaveCount(0);
-  await capturer(page, 'AF4-C5a-reste', ronds(page), 'start');
-  // État 2 : chantiers finis, catégories pas finies : « Chantiers 100 % ✓ » et « Suite : Catégories → ».
+  // Les chantiers finis, pas les catégories : toujours « Reste », la même étape continue.
   await choisir(page, caseFacture(page), 'chantier A');
-  await expect(rond(page, 'chantiers')).toContainText('100 % ✓');
-  const etat = ronds(page).locator('[data-role="etat-sous-ronds"]');
-  await expect(etat).toHaveAttribute('data-etat', 'suite');
-  await expect(etat.locator('.etape-fini')).toHaveText('Chantiers 100 % ✓');
-  await expect(etat.locator('button')).toHaveText('Suite : Catégories →');
-  await capturer(page, 'AF4-C5b-suite', ronds(page), 'start');
-  await etat.locator('button').click();
-  await expect(categories(page)).toBeVisible();
-  await expect(etape(page)).toHaveCount(0);
-  // Étape Catégories ouverte, pas finie : son « Reste » (même si l'autre étape est finie).
   await expect(ronds(page).locator('[data-role="reste"]')).toHaveText('Reste : 13 lignes à choisir');
   await expect(ronds(page).locator('[data-role="etat-sous-ronds"]')).toHaveCount(0);
-  // État 4 : tout est affecté, sans bouton.
-  await choisirQuoi(page, caseQuoi(page, 'facture'), 'Outils');
+  await choisir(page, quoiFacture(page), 'Outils');
   const tout = ronds(page).locator('[data-role="etat-sous-ronds"]');
   await expect(tout).toHaveAttribute('data-etat', 'tout');
   await expect(tout).toHaveText('Tout est affecté ✓');
   await expect(tout.locator('button')).toHaveCount(0);
-  await capturer(page, 'AF4-C5d-tout', ronds(page), 'start');
-  // Ouvrir l'étape Chantiers puis l'étape Catégories puis tout refermer remet le tableau « Les lignes » tel quel.
+  // Refermer l'étape remet le tableau « Les lignes » tel quel.
   await rond(page, 'chantiers').click();
-  await expect(etape(page)).toBeVisible();
-  await expect(categories(page)).toHaveCount(0);
-  await rond(page, 'categories').click();
-  await expect(categories(page)).toBeVisible();
   await expect(etape(page)).toHaveCount(0);
-  await rond(page, 'categories').click();
   await expect(page.locator('[data-bloc="lignes"]')).toBeVisible();
 });
 
-test('AF4.11 AF4.12 facture rejetée : cases « Quoi » grisées, aucune écriture ; sans ligne : « Toute la facture » seule ; sans montant : « – ⓘ » sur le rond, « Reste » juste', async ({ page }) => {
+test('AF4.11 AF4.12 facture rejetée : catégories grisées, aucune écriture ; sans ligne : « Toute la facture » seule ; sans montant : « – ⓘ » sur le rond, « Reste » juste', async ({ page }) => {
   await ouvrirFiche(page, 'af4');
-  await ouvrirCategories(page);
-  await expect(categories(page).locator('[data-role="affectation-bloquee"]')).toContainText('Cette facture est rejetée : son affectation ne se change plus.');
-  const cases = categories(page).locator('[data-role="case-quoi"]');
-  await expect(cases).toHaveCount(1 + 5 + 13);
+  await ouvrirEtape(page);
+  await expect(etape(page).locator('[data-role="affectation-bloquee"]')).toContainText('Cette facture est rejetée : son affectation ne se change plus.');
+  const cases = etape(page).locator('[data-role="case-quoi"]');
+  await expect(cases).toHaveCount(6); // la facture et ses 5 bons, aucun détail ouvert
   for (const c of await cases.all()) await expect(c).toBeDisabled();
   expect(await posees(page)).toEqual([]);
   // Sans ligne lue : la phrase de l'étape, « Toute la facture » active.
   await page.evaluate(() => { location.hash = '#/achatsfactures/examiner/af3'; });
-  await expect(rond(page, 'categories')).toBeVisible();
-  await ouvrirCategories(page);
-  await expect(categories(page).locator('[data-etat="lignes-vides"]')).toContainText('Cette facture n\'a pas encore de lignes lues');
-  await expect(categories(page).locator('[data-role="case-quoi"]')).toHaveCount(1);
-  await expect(caseQuoi(page, 'facture')).toBeEnabled();
+  await ouvrirEtape(page);
+  await expect(etape(page).locator('[data-etat="lignes-vides"]')).toContainText('Cette facture n\'a pas encore de lignes lues');
+  await expect(etape(page).locator('[data-role="case-quoi"]')).toHaveCount(1);
   await expect(ronds(page).locator('[data-role="reste"]')).toHaveText('Reste : 1 ligne à choisir');
-  await choisirQuoi(page, caseQuoi(page, 'facture'), 'Autres');
-  // AF4c (18/12/2026) : sans ligne lue, le rond « Catégories » dit « – ⓘ » (plus « 100 % ✓ ») ; le « Reste » tombe à zéro.
-  await expect(rond(page, 'categories')).not.toContainText('%');
+  await choisir(page, caseFacture(page), 'Stock');
+  await expect(quoiFacture(page)).toBeEnabled();
+  await choisir(page, quoiFacture(page), 'Autres');
   await expect(ronds(page).locator('[data-role="reste"]')).toHaveCount(0);
   // Aucun montant lu : « – ⓘ » À CÔTÉ du rond (un clic donne la raison, il n'ouvre pas l'étape) ; le nombre de lignes reste juste.
   await page.evaluate(() => { location.hash = '#/achatsfactures/examiner/af6'; });
-  await expect(rond(page, 'categories')).toBeVisible();
-  await expect(rond(page, 'categories')).not.toContainText('%');
-  await expect(ronds(page).locator('.etape-rond-groupe').nth(2).locator('[data-role="donnee-manquante"]')).toHaveCount(1);
-  await ouvrirCategories(page);
   await expect(ronds(page).locator('[data-role="reste"]')).toHaveText('Reste : 2 lignes à choisir');
+  await expect(rond(page, 'chantiers')).not.toContainText('%');
+  await expect(ronds(page).locator('.etape-rond-groupe', { has: page.locator('[data-rond="chantiers"]') }).locator('[data-role="donnee-manquante"]')).toHaveCount(1);
 });
 
-test('AF4c.1 à 7 : sans ligne lue, le rond « Catégories » dit « – ⓘ » (jamais « 0 % »), avec ou sans montant d\u2019en-tête ; avec des lignes, le pourcentage est inchangé ; le rond reste un bouton ; facture rejetée aussi ; clair et sombre', async ({ page }) => {
-  const bulle = 'Aucune ligne lue : il n\'y a pas encore de catégorie à choisir.';
-  const groupe = () => ronds(page).locator('.etape-rond-groupe').nth(2); // « 4 · Catégories » (A4 : « 1 · Contrôles », puis « 3 · Chantiers »)
-  // AF4c.1 : sans ligne lue, avec le montant d'en-tête.
+test('AF4c.1 à 7 : sans ligne lue, le rond unique suit le chantier de toute la facture (24/12/2026, A9 : « 0 % » puis « 100 % ✓ », plus de « Aucune ligne lue ») ; sans montant : « – ⓘ » ; avec des lignes, un pourcentage', async ({ page }) => {
+  const groupe = () => ronds(page).locator('.etape-rond-groupe', { has: page.locator('[data-rond="chantiers"]') });
   await ouvrirFiche(page, 'af3');
-  await expect(rond(page, 'categories')).toBeVisible();
-  await expect(rond(page, 'categories')).not.toContainText('%');
-  await expect(rond(page, 'categories')).toContainText('4 · Catégories');
-  await expect(groupe().locator('[data-role="donnee-manquante"]')).toHaveCount(1);
-  await expect(rond(page, 'chantiers')).toContainText('3 · Chantiers 0 %'); // le rond « Chantiers » ne change pas (écart voulu : la décision ne portait que sur « Catégories »)
-  // AF4c.3 : le clic sur le ⓘ ouvre la bulle, mot pour mot ; AF4c.6 : le rond reste un bouton qui ouvre l'étape, « Toute la facture » garde sa case.
-  const info = groupe().locator('[data-role="info"]');
-  await expect(info).toHaveAttribute('aria-label', new RegExp(bulle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
-  await info.click();
-  await expect(groupe().locator('[data-role="bulle-info"]')).toHaveText(bulle);
-  await capturer(page, 'AF4c-1-sans-ligne-avec-montant-clair', ronds(page), 'start');
-  await page.evaluate(() => { document.documentElement.dataset.theme = 'sombre'; });
-  await capturer(page, 'AF4c-1-sans-ligne-avec-montant-sombre', ronds(page), 'start');
-  await page.evaluate(() => { document.documentElement.dataset.theme = 'clair'; });
-  await expect(rond(page, 'categories')).toBeEnabled();
-  await ouvrirCategories(page);
-  await expect(categories(page).locator('[data-role="case-quoi"]')).toHaveCount(1);
-  await expect(caseQuoi(page, 'facture')).toBeEnabled();
-  // AF4c.2 : sans ligne ET sans montant d'en-tête : la même bulle « Aucune ligne lue », jamais « Pas de montant lu ».
+  await expect(rond(page, 'chantiers')).toContainText('3 · Chantier 0 %');
+  await expect(groupe().locator('[data-role="donnee-manquante"]')).toHaveCount(0);
+  await expect(rond(page, 'chantiers')).toBeEnabled();
+  await ouvrirEtape(page);
+  await expect(caseQuoi(page, 'facture')).toHaveCount(1);
+  await choisir(page, caseFacture(page), 'chantier A');
+  await expect(rond(page, 'chantiers')).toContainText('100 % ✓');
+  // AF4c.2 : sans ligne ET sans montant d'en-tête : « Pas de montant lu », jamais un faux pourcentage.
   await page.evaluate(() => { for (const f of window.__faux.factures) if (f.id === 'af3') { f.montant_ht = null; f.montant_tva = null; f.montant_ttc = null; f.extraction = { ...f.extraction, montant_ht: null, montant_tva: null, montant_ttc: null }; } location.hash = '#/achatsfactures/examiner/af1'; });
-  await expect(rond(page, 'categories')).toContainText('4 · Catégories 0 %'); // AF4c.5 : avec des lignes et des montants, le pourcentage est celui d'avant
+  await expect(rond(page, 'chantiers')).toContainText('3 · Chantier 0 %'); // AF4c.5 : avec des lignes et des montants, un pourcentage
   await page.evaluate(() => { location.hash = '#/achatsfactures/examiner/af3'; });
-  await expect(rond(page, 'categories')).toBeVisible();
-  await expect(rond(page, 'categories')).not.toContainText('%');
-  await groupe().locator('[data-role="info"]').click();
-  await expect(groupe().locator('[data-role="bulle-info"]')).toHaveText(bulle);
-  await capturer(page, 'AF4c-2-sans-ligne-sans-montant-clair', ronds(page), 'start');
-  await page.evaluate(() => { document.documentElement.dataset.theme = 'sombre'; });
-  await capturer(page, 'AF4c-2-sans-ligne-sans-montant-sombre', ronds(page), 'start');
-  await page.evaluate(() => { document.documentElement.dataset.theme = 'clair'; });
-  // AF4c.4 : des lignes mais aucun montant lu : la bulle « Pas de montant lu » (inchangée).
-  await page.evaluate(() => { location.hash = '#/achatsfactures/examiner/af6'; });
-  await expect(rond(page, 'categories')).toBeVisible();
   await expect(groupe().locator('[data-role="info"]')).toHaveAttribute('aria-label', /Pas de montant lu sur cette facture/);
-  // AF4c.5 (capture de non-régression) : une facture avec des lignes garde son pourcentage.
-  await page.evaluate(() => { location.hash = '#/achatsfactures/examiner/af1'; });
-  await expect(rond(page, 'categories')).toContainText('%');
-  await capturer(page, 'AF4c-3-avec-lignes-clair', ronds(page), 'start');
-  await page.evaluate(() => { document.documentElement.dataset.theme = 'sombre'; });
-  await capturer(page, 'AF4c-3-avec-lignes-sombre', ronds(page), 'start');
-  await page.evaluate(() => { document.documentElement.dataset.theme = 'clair'; });
+  await expect(rond(page, 'chantiers')).not.toContainText('%');
+  // AF4c.4 : des lignes mais aucun montant lu : la même bulle.
+  await page.evaluate(() => { location.hash = '#/achatsfactures/examiner/af6'; });
+  await expect(ronds(page).locator('[data-role="reste"]')).toHaveText('Reste : 2 lignes à choisir');
+  await expect(groupe().locator('[data-role="info"]')).toHaveAttribute('aria-label', /Pas de montant lu sur cette facture/);
 });
 
-test('AF4c.7 facture rejetée sans ligne lue : le rond « Catégories » dit « – ⓘ » avec la même bulle, la case « Toute la facture » est grisée', async ({ page }) => {
+test('AF4c.7 facture rejetée sans ligne lue : le rond reste un bouton, les deux cases de « Toute la facture » sont grisées', async ({ page }) => {
   await ouvrirFiche(page, 'af4');
   await page.evaluate(() => { window.__faux.lignes.af4 = []; location.hash = '#/achatsfactures/examiner/af1'; });
-  await expect(rond(page, 'categories')).toBeVisible();
+  await expect(ronds(page).locator('[data-role="reste"]')).toHaveText('Reste : 13 lignes à choisir');
   await page.evaluate(() => { location.hash = '#/achatsfactures/examiner/af4'; });
-  await expect(rond(page, 'categories')).toBeVisible();
-  await expect(rond(page, 'categories')).not.toContainText('%');
-  await expect(ronds(page).locator('.etape-rond-groupe').nth(2).locator('[data-role="info"]')).toHaveAttribute('aria-label', /Aucune ligne lue : il n'y a pas encore de catégorie à choisir\./);
-  await ouvrirCategories(page);
-  for (const c of await categories(page).locator('[data-role="case-quoi"]').all()) await expect(c).toBeDisabled();
-  await capturer(page, 'AF4c-4-rejetee-sans-ligne-clair', ronds(page), 'start');
-  await page.evaluate(() => { document.documentElement.dataset.theme = 'sombre'; });
-  await capturer(page, 'AF4c-4-rejetee-sans-ligne-sombre', ronds(page), 'start');
-  await page.evaluate(() => { document.documentElement.dataset.theme = 'clair'; });
+  await expect(ronds(page).locator('[data-role="reste"]')).toHaveText('Reste : 1 ligne à choisir');
+  await ouvrirEtape(page);
+  await expect(etape(page).locator('[data-role="case-quoi"]')).toHaveCount(1);
+  await expect(quoiFacture(page)).toBeDisabled();
+  await expect(caseFacture(page)).toBeDisabled();
 });
 
-test('AF4.12b liste des chantiers illisible : « Où : – ⓘ » avec sa raison', async ({ page }) => {
-  await ouvrirFiche(page, 'af1', { endroits: [posee({ niveau: 'ligne', ligne_id: 'af1-l1', ligne_position: 1, ordre: 5, reponse: 'chantier', chantier_id: A })], chantiersEnPanne: true });
-  await ouvrirCategories(page);
-  const ou = categories(page).locator('tr[data-etape-cle="ligne:af1-l1"] [data-role="ou-ligne"]');
-  await expect(ou).toContainText('Où :');
-  await expect(ou.locator('[data-role="donnee-manquante"]')).toHaveCount(1);
+test('AF4.12b liste des chantiers illisible : la ligne dit « – ⓘ » avec sa raison, jamais un nom inventé', async ({ page }) => {
+  await ouvrirFiche(page, 'af1', { endroits: [posee({ niveau: 'bon', bon_numero: '8812', ordre: 5, reponse: 'chantier', chantier_id: A })], chantiersEnPanne: true });
+  await ouvrirEtape(page);
+  await expect(grisDe(page, 'af1-l1')).toContainText('comme le bon :');
+  await expect(grisDe(page, 'af1-l1').locator('[data-role="donnee-manquante"]')).toHaveCount(1);
 });
 
 // ---------------------------------------------------------------------------------------------------------------------------------------------------------------------
@@ -1060,6 +983,9 @@ test('C13 cas A : le chantier lu sur le bon est proposé (« ✨ chantier A » e
   expect(gestes).toHaveLength(2); // le geste ordinaire de l'étape, un par bon : même porte que l'assistant
   expect(gestes[0]).toMatchObject({ facture_id: 'af1', niveau: 'bon', bon_numero: '8812', reponse: 'chantier', chantier_id: CHANTIERS[0].id });
   expect(gestes[1]).toMatchObject({ facture_id: 'af1', niveau: 'bon', bon_numero: '8820', reponse: 'chantier', chantier_id: CHANTIERS[1].id });
+  // 24/12/2026 (A9) : ces 5 lignes ont leur chantier ; elles sont faites une fois leur catégorie choisie.
+  await expect(ronds(page).locator('[data-role="reste"]')).toHaveText('Reste : 13 lignes à choisir');
+  for (const n of ['8812', '8820']) await choisir(page, quoiBon(page, n), 'Matériaux');
   await expect(ronds(page).locator('[data-role="reste"]')).toHaveText('Reste : 8 lignes à choisir');
 });
 
@@ -1079,7 +1005,7 @@ test('C14 cas B : un autre choix est fait ; la case montre ce choix et, dessous,
   expect((await affectations(page)).map((g) => [g.niveau, g.bon_numero, g.reponse, g.chantier_id])).toEqual([['bon', '8820', 'chantier', CHANTIERS[2].id], ['bon', '8820', 'chantier', CHANTIERS[1].id]]);
 });
 
-test('C15 cas C : la liste ouverte ; la proposition en premier des chantiers, marquée « (lu sur le bon) » ; un chantier fermé est barré, « fermé », non choisissable', async ({ page }) => {
+test('C15 cas C : la liste ouverte ; la proposition en premier des chantiers, marquée « (lu sur le bon) » ; un chantier fermé est barré, « terminé », non choisissable', async ({ page }) => {
   await ouvrirFiche(page, 'af1', { propositions: LUS });
   await ouvrirEtape(page);
   await caseBon(page, '8812').click();
@@ -1097,7 +1023,7 @@ test('C15 cas C : la liste ouverte ; la proposition en premier des chantiers, ma
   await expect(fermee).toHaveCount(1);
   await expect(fermee).toBeDisabled();
   await expect(fermee.locator('s')).toHaveText('chantier E');
-  await expect(fermee).toContainText('fermé');
+  await expect(fermee).toContainText('terminé');
   expect(rangDe(/chantier E/)).toBe(noms.length - 1); // les fermés à la fin
   await capturer(page, 'AF5a-cas-C-liste', rangBon(page, '8812'));
   await proposee.click();
@@ -1190,15 +1116,15 @@ const boutonControles = (page) => ronds(page).locator('[data-rond="controles"]')
 const carteControles = (page) => page.locator('[data-bloc="controles"]');
 const caseAgence = (page) => page.locator('[data-bloc="champs"] [data-champ="agence"]');
 
-test('FS-1 la barre : « 1 · Contrôles » devant, puis « 2 · Bons de livraison », « 3 · Chantiers », « 4 · Catégories »', async ({ page }) => {
+test('FS-1 la barre : « 1 · Contrôles » devant, puis « 2 · Bons de livraison », « 3 · Chantier »', async ({ page }) => {
   await ouvrirFiche(page, 'af1');
-  await expect(ronds(page).locator('[data-rond="categories"]')).toBeVisible(); // la barre est dessinée
+  await expect(ronds(page).locator('[data-rond="chantiers"]')).toBeVisible(); // la barre est dessinée
   const noms = await ronds(page).locator('[data-rond]').evaluateAll((els) => els.map((e) => e.dataset.rond));
-  expect(noms.slice(0, 4)).toEqual(['controles', 'bons', 'chantiers', 'categories']);
+  expect(noms.slice(0, 3)).toEqual(['controles', 'bons', 'chantiers']);
   await expect(boutonControles(page)).toContainText('1 · Contrôles');
   await expect(ronds(page).locator('[data-rond="bons"]')).toContainText('2 · Bons de livraison');
-  await expect(ronds(page).locator('[data-rond="chantiers"]')).toContainText('3 · Chantiers');
-  await expect(ronds(page).locator('[data-rond="categories"]')).toContainText('4 · Catégories');
+  await expect(ronds(page).locator('[data-rond="chantiers"]')).toContainText('3 · Chantier');
+  await expect(ronds(page)).not.toContainText('Catégories');
   await capturer(page, 'FS-1-barre-controles', ronds(page));
 });
 

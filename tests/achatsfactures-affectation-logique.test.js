@@ -5,8 +5,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { endroitsOu, valeurFacture, etatCaseFacture, etatCaseBon, groupesEtape, partsDeLigne, pourcentageChantiers, resteAChoisir, choixPlusBas, choixOrphelins,
   libelleDestination, destinationsFacture, chantiersOuverts, entreesFixes, corpsAffectation, blocageAffectation, caseDeLaLigne, ligneDifferente, lignesDifferentes, cleGroupe, groupeOuvert,
-  etatCaseLigne, cibleReste, endroitsQuoi, pourcentageCategories, resteACategoriser, etatCaseQuoiFacture, etatCaseQuoiBon, etatCaseQuoiLigne, etatSousRonds, categorieFaite, lireQuantite, codeDestination, remplirDerniere, partsDeDepart, ajouterPart, retirerPart, verifierPartage, partsPourLaPorte } from '../js/modules/achatsfactures/affectation-logique.js';
-import { MOTS_ETAPE, MESSAGES_AFFECTATION, MOTS_OU, CATEGORIES_AFFECTATION, motCategorie, phraseReste, phraseChoixPlusBas, phraseChoixARevoir, phraseLignesDifferentes, phraseParts, phraseModifierPartage, phraseTitrePartage,
+  etatCaseLigne, cibleReste, endroitsQuoi, pourcentageCategories, resteACategoriser, etatCaseQuoiFacture, etatCaseQuoiBon, etatCaseQuoiLigne, etatSousRonds, morceauxEtape, pourcentageEtape, resteEtape, griseCategorie, etapeGardee, categorieFaite, lireQuantite, codeDestination, remplirDerniere, partsDeDepart, ajouterPart, retirerPart, verifierPartage, partsPourLaPorte } from '../js/modules/achatsfactures/affectation-logique.js';
+import { MOTS_ETAPE, phraseMemeEndroit, phraseComme, MESSAGES_AFFECTATION, MOTS_OU, CATEGORIES_AFFECTATION, motCategorie, phraseReste, phraseChoixPlusBas, phraseChoixARevoir, phraseLignesDifferentes, phraseParts, phraseModifierPartage, phraseTitrePartage,
   phraseTotalPartage, phraseManquePartage, phraseTropPartage, phraseBandeauPartage } from '../js/modules/achatsfactures/affectation-mots.js';
 
 const lire = (chemin) => readFileSync(new URL(`../${chemin}`, import.meta.url), 'utf8');
@@ -172,7 +172,7 @@ describe('AF3b la logique de l’étape « Chantiers »', () => {
   });
 
   // ---------------------------------------------------------------- Lot 2 (AF3b-2)
-  test('AF3b.14 AF3b.15 une ligne différente (choix propre ou partage, ligne présente) ; un bon s’ouvre tout seul s’il en a, sinon le choix de la personne ; « Autres lignes » toujours ouvert', () => {
+  test('AF3b.14 AF3b.15 une ligne différente (choix propre ou partage, ligne présente) ; un groupe ne se détaille que si la personne le demande (24/12/2026) ; une réponse propre à l’une ou l’autre question compte une fois', () => {
     assert.equal(ligneDifferente({ reponse: 'chantier' }), true);
     assert.equal(ligneDifferente({ reponse: 'partage' }), true);
     assert.equal(ligneDifferente({ reponse: 'comme_au_dessus' }), false);
@@ -182,11 +182,15 @@ describe('AF3b la logique de l’étape « Chantiers »', () => {
     const poses = endroitsOu([{ question: 'ou', niveau: 'ligne', ligne_id: 'l2', reponse: 'stock' }, { question: 'ou', niveau: 'ligne', ligne_id: 'l3', reponse: 'comme_au_dessus' }]).lignes;
     assert.equal(lignesDifferentes(g, poses), 1);
     assert.equal(cleGroupe(g), 'bon:8812');
-    assert.equal(groupeOuvert(g, 1, new Map()), true);
-    assert.equal(groupeOuvert(g, 0, new Map()), false);
-    assert.equal(groupeOuvert(g, 1, new Map([['bon:8812', false]])), false); // replié par la personne : rien n'est perdu, l'en-tête le dit
-    assert.equal(groupeOuvert({ type: 'autres', lignes: [] }, 0, new Map([['autres', false]])), true);
-    assert.equal(groupeOuvert({ type: 'toutes', lignes: [] }, 0, new Map([['toutes', true]])), true);
+    // 24/12/2026 (A4) : la catégorie compte aussi, et une ligne différente aux deux questions compte une seule fois.
+    const quoi = endroitsQuoi([{ question: 'quoi', niveau: 'ligne', ligne_id: 'l1', reponse: 'categorie', categorie: 'autres' }, { question: 'quoi', niveau: 'ligne', ligne_id: 'l2', reponse: 'categorie', categorie: 'autres' }]).lignes;
+    assert.equal(lignesDifferentes(g, poses, quoi), 2);
+    // Plus jamais ouvert tout seul : la ligne différente montre sa propre liste, les autres disent « comme le bon ».
+    assert.equal(groupeOuvert(g, new Map()), false);
+    assert.equal(groupeOuvert(g, new Map([['bon:8812', true]])), true);
+    assert.equal(groupeOuvert(g, new Map([['bon:8812', false]])), false); // replié par la personne : rien n'est perdu, l'en-tête le dit
+    assert.equal(groupeOuvert({ type: 'autres', lignes: [] }, new Map()), false);
+    assert.equal(groupeOuvert({ type: 'toutes', lignes: [] }, new Map([['toutes', true]])), true);
     assert.equal(phraseLignesDifferentes(1), '1 ligne différente');
     assert.equal(phraseLignesDifferentes(3), '3 lignes différentes');
     assert.equal(phraseLignesDifferentes(0), '');
@@ -369,35 +373,89 @@ describe('AF4 la logique de l’étape « Catégories »', () => {
     assert.equal(pourcentageCategories(jeu).pct, pourcentageChantiers(jeu).pct);
   });
 
-  test('AF4.9 les quatre états sous les ronds ; les bons de livraison ne comptent pas ; aucune étape ouverte = étape Chantiers ; rien à dire sans ligne', () => {
-    const etat = (ouverte, chantiersFinis, categoriesFinies, vide = false) => etatSousRonds({ ouverte, chantiersFinis, categoriesFinies, vide });
-    assert.deepEqual(etat('chantiers', false, false), { etat: 'reste', etape: 'chantiers' });
-    assert.deepEqual(etat(null, false, true), { etat: 'reste', etape: 'chantiers' });
-    assert.deepEqual(etat('chantiers', true, false), { etat: 'suite', etape: 'chantiers' });
-    assert.deepEqual(etat(null, true, false), { etat: 'suite', etape: 'chantiers' });
-    assert.deepEqual(etat('categories', false, true), { etat: 'retour', etape: 'categories' });
-    assert.deepEqual(etat('categories', true, false), { etat: 'reste', etape: 'categories' });
-    assert.equal(etat('categories', true, true).etat, 'tout');
-    assert.equal(etat('chantiers', true, true).etat, 'tout');
-    assert.equal(etat('chantiers', true, true, true), null);
+  test('AF4.9 sous les ronds, une seule étape de travail (24/12/2026) : « Reste » tant qu’il reste un morceau, sinon « Tout est affecté » ; rien à dire sans ligne', () => {
+    assert.equal(etatSousRonds({ reste: 3 }), 'reste');
+    assert.equal(etatSousRonds({ reste: 0 }), 'tout');
+    assert.equal(etatSousRonds({ reste: 0, vide: true }), null);
   });
 
-  test('AF4.15 les huit mots viennent de la liste commune (même ordre que la base) ; les mots de l’étape Catégories sont écrits une fois', () => {
+  // ------------------------------------------------------------ 24/12/2026 : une seule étape « 3 · Chantier »
+  const ou = (o) => rq({ part_montant_ht: 100, ou: 'chantier', chantier_id: A, ...o });
+  test('EC-1 le pourcentage unique : un morceau est fait quand il a son chantier ET sa catégorie ; « Aucun chantier », le reste non réparti et la facture sans ligne n’en demandent pas', () => {
+    const l = (n, o = {}) => ou({ ligne_id: `l${n}`, position: n, ...o });
+    const cat = { categorie: 'autres', categorie_vient_de: 'ligne' };
+    const pct = (rangs) => pourcentageEtape(rangs);
+    // Rien ; le chantier partout sans catégorie : toujours 0 % ; tout fait : 100 %.
+    assert.deepEqual(pct([l(1, { ou: 'a_choisir', chantier_id: null }), l(2, { ou: 'a_choisir', chantier_id: null })]), { pct: 0, complet: false });
+    assert.deepEqual(pct([l(1), l(2)]), { pct: 0, complet: false });
+    assert.deepEqual(pct([l(1, cat), l(2, cat)]), { pct: 100, complet: true });
+    // Une ligne sur « Aucun chantier » est faite ; une catégorie sans chantier ne l'est pas ; « Stock » demande une catégorie.
+    assert.deepEqual(pct([l(1, { ou: 'aucun', chantier_id: null, categorie_utile: false }), l(2)]), { pct: 50, complet: false });
+    assert.deepEqual(pct([l(1, { ...cat, ou: 'a_choisir', chantier_id: null }), l(2, cat)]), { pct: 50, complet: false });
+    assert.equal(pct([l(1, { ou: 'stock', chantier_id: null })]).pct, 0);
+    // Ligne partagée : toutes ses parts ensemble ; une part à choisir, dans n'importe quel ordre, et la ligne n'est pas faite.
+    const partagee = (o1, o2) => [l(1, { ...cat, part_montant_ht: 40, ...o1 }), l(1, { ...cat, part_montant_ht: 60, ...o2 })];
+    assert.equal(pct(partagee({}, { ou: 'aucun', chantier_id: null })).pct, 100);
+    assert.equal(pct(partagee({}, { ou: 'a_choisir', chantier_id: null })).pct, 0);
+    assert.equal(pct(partagee({ ou: 'a_choisir', chantier_id: null }, {})).pct, 0);
+    assert.equal(morceauxEtape(partagee({}, {})).length, 1);
+    assert.equal(morceauxEtape(partagee({}, {}))[0].montant, 10000); // en centimes entiers
+    // Le reste non réparti et la facture sans ligne : faits dès que le chantier est choisi, même si la vue dit la catégorie « utile ».
+    const reste = (o) => ({ rangee: 'reste', ligne_id: null, position: null, part_montant_ht: 100, ou: 'chantier', chantier_id: A, categorie: null, categorie_utile: true, ...o });
+    assert.deepEqual(pct([l(1, cat), reste()]), { pct: 100, complet: true });
+    assert.deepEqual(pct([l(1, cat), reste({ ou: 'a_choisir', chantier_id: null })]), { pct: 50, complet: false });
+    assert.deepEqual(pct([reste({ rangee: 'toute_la_facture' })]), { pct: 100, complet: true });
+    assert.deepEqual(pct([reste({ rangee: 'toute_la_facture', ou: 'a_choisir', chantier_id: null })]), { pct: 0, complet: false }); // plus de raison « sans_ligne »
+    // Jamais 100 tant qu'il reste quelque chose ; pas de montant lu : « – ⓘ » et sa raison.
+    assert.deepEqual(pct([l(1, { ...cat, part_montant_ht: 99999 }), l(2, { part_montant_ht: 0.01 })]), { pct: 99, complet: false });
+    assert.deepEqual(pct([l(1, { ...cat, part_montant_ht: null })]), { pct: null, complet: true, raison: 'sans_montant' });
+    assert.equal(pct([]).pct, null);
+  });
+  test('EC-2 « Reste » : le nombre de morceaux pas faits et la première case à faire, le chantier s’il manque, sinon la catégorie', () => {
+    const l = (n, o = {}) => ou({ ligne_id: `l${n}`, position: n, ...o });
+    const cat = { categorie: 'autres', categorie_vient_de: 'ligne' };
+    const vide = { ou: 'a_choisir', chantier_id: null };
+    assert.deepEqual(resteEtape([l(3, vide), l(2), l(1, cat)]), { n: 2, premiere: { type: 'ligne', ligneId: 'l2', question: 'quoi' } });
+    assert.deepEqual(resteEtape([l(2), l(1, vide)]), { n: 2, premiere: { type: 'ligne', ligneId: 'l1', question: 'ou' } });
+    assert.deepEqual(resteEtape([l(1, cat), l(1, { ...cat, ...vide })]), { n: 1, premiere: { type: 'ligne', ligneId: 'l1', question: 'ou' } });
+    assert.deepEqual(resteEtape([l(1, cat), { rangee: 'reste', part_montant_ht: 5, ...vide }]), { n: 1, premiere: { type: 'facture', question: 'ou' } });
+    assert.deepEqual(resteEtape([l(1, cat)]), { n: 0, premiere: null });
+    assert.deepEqual(resteEtape(null), { n: 0, premiere: null });
+  });
+  test('EC-3 une étape « categories » gardée dans un onglet s’ouvre comme « chantiers » ; les autres ne changent pas', () => {
+    assert.equal(etapeGardee('categories'), 'chantiers');
+    for (const e of ['controles', 'bons', 'chantiers', 'comptes', null]) assert.equal(etapeGardee(e), e);
+  });
+  test('EC-3b la case catégorie grisée : pas de chantier, un chantier proposé, « Aucun chantier », une part à choisir ; « Stock » compte comme choisi', () => {
+    assert.equal(griseCategorie('a_choisir'), 'choisir');
+    assert.equal(griseCategorie('a_choisir', { aValider: true }), 'valider');
+    assert.equal(griseCategorie('aucun'), 'sans');
+    assert.equal(griseCategorie('stock'), null);
+    assert.equal(griseCategorie('chantier'), null);
+    assert.equal(griseCategorie(['chantier', 'a_choisir']), 'choisir');
+    assert.equal(griseCategorie(['chantier', 'aucun']), null);
+    assert.equal(griseCategorie(['aucun', 'aucun']), 'sans');
+  });
+
+  test('AF4.15 les huit mots viennent de la liste commune (même ordre que la base) ; les mots de l’étape Chantier sont écrits une fois', () => {
     assert.deepEqual(CATEGORIES_AFFECTATION.map((c) => c.mot), ['Matériaux', 'Fournitures', 'Outils', 'Équipements', 'Engins', 'Locations', 'Sous-traitants', 'Autres']);
     assert.equal(motCategorie('sous_traitants'), 'Sous-traitants');
     assert.equal(motCategorie('inconnu'), null);
     assert.equal(MOTS_ETAPE.sansCategorie, 'Sans catégorie : cette ligne va sur « Aucun chantier ». Elle n\'a pas de catégorie à choisir.');
-    assert.equal(MOTS_ETAPE.suiteCategories, 'Suite : Catégories →');
-    assert.equal(MOTS_ETAPE.resteChantiers, '← Reste l\'étape Chantiers');
+    // 24/12/2026 : une seule étape. Les mots de l'ancienne étape « Catégories » (son rond, son titre, « Suite », « Retour ») ont disparu.
+    for (const cle of ['titreCategories', 'rondCategories', 'suiteCategories', 'resteChantiers', 'chantiersComplet', 'categoriesComplet', 'colQuoi']) assert.equal(MOTS_ETAPE[cle], undefined, cle);
+    assert.equal(MOTS_ETAPE.titre, 'Les lignes · étape Chantier');
+    assert.equal(MOTS_ETAPE.colOu, 'Chantier · Catégorie');
+    assert.equal(phraseMemeEndroit(5), 'Chantier et catégorie au même endroit · 5 bons');
+    assert.equal(phraseMemeEndroit(1), 'Chantier et catégorie au même endroit · 1 bon');
+    assert.equal(phraseMemeEndroit(0), '');
+    assert.equal(phraseComme(MOTS_ETAPE.commeLeBon, 'Matériaux'), 'Comme le bon (Matériaux)');
+    assert.equal(phraseComme(MOTS_ETAPE.commeLaFacture, 'à choisir'), 'Comme la facture (à choisir)');
     assert.equal(MOTS_ETAPE.toutAffecte, 'Tout est affecté ✓');
-    assert.equal(MOTS_ETAPE.chantiersComplet, 'Chantiers 100 % ✓');
-    assert.equal(MOTS_ETAPE.categoriesComplet, 'Catégories 100 % ✓');
     // A4 (22/12/2026, FS-1) : « 1 · Contrôles » devant, les autres étapes renumérotées.
     assert.equal(MOTS_ETAPE.rondControles, '1 · Contrôles');
     assert.equal(MOTS_ETAPE.rondBons, '2 · Bons de livraison');
-    assert.equal(MOTS_ETAPE.rondChantiers, '3 · Chantiers');
-    assert.equal(MOTS_ETAPE.rondCategories, '4 · Catégories');
-    assert.equal(MOTS_ETAPE.colQuoi, 'Quoi');
+    assert.equal(MOTS_ETAPE.rondChantiers, '3 · Chantier');
     assert.equal(phraseReste(11), 'Reste : 11 lignes à choisir');
   });
 
