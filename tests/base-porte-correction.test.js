@@ -205,9 +205,9 @@ describe('M16 : les portes de la correction à la main', () => {
       const p = monter({ base: fausseBase(refusBase(detail)) });
       await assert.rejects(p.service.executer(ECRAN, { action: 'corriger_champ', ...DEMANDES.corriger_champ }), (e) => e.code === 'pas_installe' && e.statut === 503 && e.message === phrase, detail);
     }
-    // Acceptation refusée à cause d'une ligne sans nom : la phrase dit laquelle.
+    // Décision refusée à cause d'une ligne sans nom : la phrase dit laquelle.
     const p = monter({ base: fausseBase(refusBase('ligne_sans_designation', '3')) });
-    await assert.rejects(p.service.executer(ECRAN, { action: 'accepter_facture', facture_id: F, etablissement_id: LOT }), (e) => e.code === 'ligne_sans_designation' && /La ligne 3 n'a pas de nom/.test(e.message));
+    await assert.rejects(p.service.executer(ECRAN, { action: 'refuser_facture', facture_id: F, motif: 'Doublon.' }), (e) => e.code === 'ligne_sans_designation' && /La ligne 3 n'a pas de nom/.test(e.message));
     // Base sans la migration : aucune des fonctions.
     for (const [action, corps] of Object.entries(DEMANDES)) {
       const sans = monter({ base: fausseBase(undefined, []) });

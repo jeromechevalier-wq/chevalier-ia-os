@@ -3,7 +3,7 @@
 // et l'appel du service (`contexte.achats()`, injecté depuis index.js : functions/src/base/assistant-achats.js) : AUCUN import de `base/` ni de `partage/achats-…`
 // (le dossier mcp/ est copié chez les clients, où ils n'existent pas : là, `achats()` rend null et chaque outil répond « pas branché »).
 // Le compte est celui de la connexion Google de l'assistant (`contexte.email`) ; un jeton fixe « cia_… » n'a pas d'e-mail : refusé par le service.
-// Ces écritures (accepter, refuser, relier, créer une agence) passent par le service des Achats, le même que l'écran (PR A6 du 28/11/2026,
+// Ces écritures (refuser, relier, créer une agence) passent par le service des Achats, le même que l'écran (PR A6 du 28/11/2026,
 // PR A1 du 29/11/2026 pour les autres, « une porte par action »), avec la voie de l'assistant (voieDeLAssistant, d'après l'acteur du jeton vérifié) ; la base note
 // la personne et « par où » (assistant:claude, assistant:chatgpt, assistant). Pas par le journal Firestore : restaurer_depuis_audit ne les annule pas (dit dans
 // chaque description). L'ajout d'une facture (lien d'envoi) passe par notre code quand l'interrupteur de lecture de l'espace le dit (base/ajout-facture.js), sinon par n8n.
@@ -100,7 +100,7 @@ export const lister_agences_achat = {
   nom: 'lister_agences_achat',
   profils: [...PROFILS_LECTURE_ACHATS],
   stricte: true,
-  description: `Liste les agences des fournisseurs (établissements, avec leur entreprise) : il en faut une pour accepter une facture (valider_facture_achat). Par défaut, seulement celles qu'on peut choisir (actives et non fusionnées) ; toutes : vrai pour les voir toutes. siren : 9 chiffres ; recherche : texte cherché dans le nom de l'entreprise, de l'agence, la ville ou le SIRET. Si le fournisseur n'a pas d'agence, crée-la avec creer_agence_achat (après accord de la personne). Fiche sans SIREN (entreprise.siren vide) : completer_siren_fournisseur_achat, avant de créer une agence avec ce SIREN (sinon une deuxième fiche serait créée). Pour les contacts d'un fournisseur (nom, téléphone, e-mail) : lister_contacts_fournisseur_achat. ${MODE_EMPLOI} Lecture seule. ${CONSIGNE}`,
+  description: `Liste les agences des fournisseurs (établissements, avec leur entreprise) : il en faut une pour qu'une facture compte (choisir_agence_facture_achat). Par défaut, seulement celles qu'on peut choisir (actives et non fusionnées) ; toutes : vrai pour les voir toutes. siren : 9 chiffres ; recherche : texte cherché dans le nom de l'entreprise, de l'agence, la ville ou le SIRET. Si le fournisseur n'a pas d'agence, crée-la avec creer_agence_achat (après accord de la personne). Fiche sans SIREN (entreprise.siren vide) : completer_siren_fournisseur_achat, avant de créer une agence avec ce SIREN (sinon une deuxième fiche serait créée). Pour les contacts d'un fournisseur (nom, téléphone, e-mail) : lister_contacts_fournisseur_achat. ${MODE_EMPLOI} Lecture seule. ${CONSIGNE}`,
   schema: {
     recherche: z.string().min(1).max(80).optional().describe('Texte cherché dans le nom de l\'entreprise, de l\'agence, la ville ou le SIRET.'),
     siren: z.string().regex(/^\d{9}$/, 'SIREN : 9 chiffres.').optional().describe('SIREN de l\'entreprise (9 chiffres).'),
@@ -109,25 +109,8 @@ export const lister_agences_achat = {
   executer: (contexte) => service(contexte).listerAgences({ ...(contexte.args ?? {}), email: contexte.email }),
 };
 
-export const valider_facture_achat = {
-  nom: 'valider_facture_achat',
-  profils: [...PROFILS_ECRITURE_ACHATS],
-  stricte: true,
-  description: `ACCEPTE une facture d'achat « à valider ». agenceId est obligatoire (lister_agences_achat) ; chantierId facultatif (un chantier ouvert : lister_chantiers_achat ; sans chantier, la facture se relie plus tard avec relier_facture_achat_chantier). Le serveur recalcule lui-même les vérifications, comme l'écran : s'il y a des alertes, il refuse et les liste ; montre-les à la personne et, seulement si elle confirme, rappelle l'outil avec un motif (3 à 500 caractères) qui explique pourquoi elle accepte quand même. Le SIRET du fournisseur est seulement relu sur la facture (présent, valide). Demande toujours l'accord de la personne avant d'accepter. ${PHRASE_ETAT_FINAL} ${NON_ANNULABLE}`,
-  schema: {
-    factureId: uuid.describe('Identifiant de la facture.'),
-    agenceId: uuid.describe('Agence du fournisseur (obligatoire, voir lister_agences_achat).'),
-    chantierId: uuid.optional().describe('Chantier ouvert (facultatif).'),
-    motif: z.string().min(1).max(500).optional().describe('Pourquoi accepter malgré les alertes (3 à 500 caractères) : seulement après avoir montré les alertes à la personne.'),
-  },
-  executer: (contexte) => {
-    const { factureId, agenceId, chantierId, motif } = contexte.args;
-    return service(contexte).validerFacture({ email: contexte.email, voie: voieDeLAssistant(contexte.acteur), factureId, agenceId, chantierId: chantierId ?? null, motif, reserver: reserver(contexte) });
-  },
-};
-
-// 145 (« plus de validation », PR B2) : le geste qui remplace valider_facture_achat quand l'interrupteur de l'espace est allumé. Tant que tous les espaces ne l'ont pas, les deux outils
-// existent : éteint, valider_facture_achat marche comme avant (motif compris) ; allumé, la porte le refuse (« validation_retiree »). Il sera retiré à l'allumage (critères M1 et M7).
+// 145 (« plus de validation ») : le seul geste de l'assistant qui fait compter une facture ; valider_facture_achat (« accepter ») est retiré (23/12/2026, décision du propriétaire).
+// Interrupteur de l'espace éteint : cet outil refuse (`pas_allume`) : rien d'autre ne fait compter une facture.
 export const choisir_agence_facture_achat = {
   nom: 'choisir_agence_facture_achat',
   profils: [...PROFILS_ECRITURE_ACHATS],
@@ -506,7 +489,7 @@ export const relier_facture_achat_chantier = {
   nom: 'relier_facture_achat_chantier',
   profils: [...PROFILS_ECRITURE_ACHATS],
   stricte: true,
-  description: `Relie à un chantier une facture d'achat ACCEPTÉE qui n'en a pas. Le chantier doit accepter des factures (en préparation ou en cours, non archivé : lister_chantiers_achat). Pour affecter par bon de livraison, par ligne, au Stock ou à Aucun chantier, ou donner une catégorie : lire_affectation_facture_achat puis affecter_lignes_facture_achat. ${PHRASE_ETAT_FINAL} ${NON_ANNULABLE}`,
+  description: `Relie à un chantier une facture d'achat qui compte et n'en a pas. Le chantier doit accepter des factures (en préparation ou en cours, non archivé : lister_chantiers_achat). Pour affecter par bon de livraison, par ligne, au Stock ou à Aucun chantier, ou donner une catégorie : lire_affectation_facture_achat puis affecter_lignes_facture_achat. ${PHRASE_ETAT_FINAL} ${NON_ANNULABLE}`,
   schema: {
     factureId: uuid.describe('Identifiant de la facture.'),
     chantierId: uuid.describe('Identifiant du chantier (voir lister_chantiers_achat).'),
@@ -561,7 +544,7 @@ export const creer_agence_achat = {
   nom: 'creer_agence_achat',
   profils: [...PROFILS_ECRITURE_ACHATS],
   stricte: true,
-  description: `Crée l'agence d'un fournisseur (et son entreprise si elle est nouvelle), comme l'écran : il faut une agence pour accepter une facture (valider_facture_achat). Cherche d'abord avec lister_agences_achat ; seulement si elle n'existe pas, crée-la. nomFournisseur (nom de l'entreprise) est obligatoire ; siret (14 chiffres) est facultatif ; sans SIRET, il faut le nom de l'agence (nomAgence, par exemple « Agence Nord ») ET le siren (9 chiffres) ou la ville. codePostal (5 chiffres) est facultatif. Le logiciel ne crée jamais une agence tout seul : c'est toujours la personne qui le demande. Si une agence a déjà ce SIRET, rien n'est créé : la réponse rend l'agence existante (existait: vrai) ; si elle est inactive ou fusionnée, le message le dit (à réactiver à l'écran). Sinon la réponse rend agenceId et l'agence relue. Si la base interdit la création, l'outil refuse avec la phrase de la base. Demande toujours l'accord de la personne avant de créer. ${NON_ANNULABLE} ${CONSIGNE}`,
+  description: `Crée l'agence d'un fournisseur (et son entreprise si elle est nouvelle), comme l'écran : il faut une agence pour qu'une facture compte (choisir_agence_facture_achat). Cherche d'abord avec lister_agences_achat ; seulement si elle n'existe pas, crée-la. nomFournisseur (nom de l'entreprise) est obligatoire ; siret (14 chiffres) est facultatif ; sans SIRET, il faut le nom de l'agence (nomAgence, par exemple « Agence Nord ») ET le siren (9 chiffres) ou la ville. codePostal (5 chiffres) est facultatif. Le logiciel ne crée jamais une agence tout seul : c'est toujours la personne qui le demande. Si une agence a déjà ce SIRET, rien n'est créé : la réponse rend l'agence existante (existait: vrai) ; si elle est inactive ou fusionnée, le message le dit (à réactiver à l'écran). Sinon la réponse rend agenceId et l'agence relue. Si la base interdit la création, l'outil refuse avec la phrase de la base. Demande toujours l'accord de la personne avant de créer. ${NON_ANNULABLE} ${CONSIGNE}`,
   schema: {
     nomFournisseur: z.string().min(1).max(200).describe('Nom de l\'entreprise (obligatoire), par exemple tel qu\'il est lu sur la facture.'),
     siret: z.string().min(1).max(30).optional().describe('SIRET de l\'agence (14 chiffres, espaces acceptés). Facultatif : sans SIRET, il faut nomAgence et (siren ou ville).'),
@@ -1279,7 +1262,7 @@ export const choisir_nature_article_achat = {
 };
 
 export const OUTILS_ACHATS = [rechercher_achats, // H5 : la recherche commune à l'écran et à l'assistant
-  lister_factures_achat, lire_facture_achat, lister_chantiers_achat, lister_agences_achat, valider_facture_achat, choisir_agence_facture_achat, refuser_facture_achat, rejeter_facture_achat, annuler_rejet_facture_achat, changer_agence_facture_achat, relier_facture_achat_chantier, creer_agence_achat,
+  lister_factures_achat, lire_facture_achat, lister_chantiers_achat, lister_agences_achat, choisir_agence_facture_achat, refuser_facture_achat, rejeter_facture_achat, annuler_rejet_facture_achat, changer_agence_facture_achat, relier_facture_achat_chantier, creer_agence_achat,
   completer_siren_fournisseur_achat, // 159 (AG1b) : remplir le SIREN vide d'une fiche (jamais à la fin : des tests lisent les derniers outils)
   ajouter_facture_achat,
   ajouter_facture_achat_a_la_main, lister_meme_facture_possible_achat, refuser_meme_facture_achat, confirmer_meme_facture_achat, trancher_ecart_saisie_facture_achat, // 121 (A1a) + 128 (A1b) : une facture saisie à la main et le rapprochement avec le PDF reçu

@@ -3,6 +3,8 @@
 -- « node outils/base/tester.js » puis « --comme-cloudsql ». Un espace À PART : l'ordre prend toutes les factures restantes de l'espace (les autres fichiers de test en laissent).
 \ir aides.inc
 set lock_timeout = '20s';
+reset role;
+\ir interrupteur-eteint.inc
 set statement_timeout = '180s';
 
 -- Le test COMMENCE par rejouer 007, 104 puis 109 : 007 redonne des droits à n8n et aux indicateurs sur TOUT ; 104 puis 109 doivent les reprendre (OB.4).

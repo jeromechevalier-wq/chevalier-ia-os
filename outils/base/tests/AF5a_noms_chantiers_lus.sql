@@ -3,6 +3,8 @@
 -- Ces tests ne font PAS partie de la coche GitHub « Tests » : « node outils/base/tester.js » puis « --comme-cloudsql ».
 \ir aides.inc
 set lock_timeout = '20s';
+reset role;
+\ir interrupteur-eteint.inc
 set statement_timeout = '180s';
 
 -- Le test COMMENCE par rejouer 007 (qui redonne des droits à tous les rôles), puis 136 une seconde fois et 158 derrière (C10 : rejouable, et ses « revoke » reprennent ce que 007 redonne).

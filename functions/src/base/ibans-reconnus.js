@@ -1,5 +1,5 @@
 // Les IBAN reconnus par une personne : la partie SERVEUR (A2-2, 15/12/2026 ; migration 093). Deux morceaux, sans aucun écran ni appel à une IA :
-//  1. `lireIbansReconnus(lire, f)` : les reconnaissances valables du fournisseur d'une facture, pour les contrôles de l'assistant (`lire_facture_achat`, `valider_facture_achat`) ;
+//  1. `lireIbansReconnus(lire, f)` : les reconnaissances valables du fournisseur d'une facture, pour les contrôles de l'assistant (`lire_facture_achat`, `choisir_agence_facture_achat`) ;
 //     la MÊME règle que l'écran (js/modules/achatsfactures/donnees.js) : clé = SIREN affiché, sinon n° de TVA de l'UE ; une reconnaissance dont la facture
 //     d'origine est refusée ou de test est ignorée ; vue absente (093 pas installée) = liste vide, REGARDÉE dans le catalogue avant toute requête (jamais un try/catch autour
 //     d'une requête : dans une transaction, une requête en erreur fait échouer toutes les suivantes) ;

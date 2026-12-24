@@ -25,7 +25,7 @@ export const TEXTES = Object.freeze({
   avoirDemande: 'Avoir demandé',
   controleEnCours: 'Contrôle du prix en cours…',
   controleImpossible: 'Le contrôle du prix de référence n’a pas pu être fait : recharge la page.',
-  pasBloquee: 'La facture n’est pas bloquée : tu peux l’accepter ou la refuser comme d’habitude.',
+  pasBloquee: 'La facture n’est pas bloquée : tu peux la traiter ou la rejeter comme d’habitude.',
   lettreUtilisee: 'Lettre utilisée :',
   accepterPrix: '✓ Accepter la hausse du prix',
   aNegocier: 'À négocier',

@@ -5,6 +5,8 @@
 -- juste ; CL-9 droits, rejeu, retour arrière, comptage, rattrapage (essai puis écriture).
 \ir aides.inc
 set lock_timeout = '20s';
+reset role;
+\ir interrupteur-eteint.inc
 set statement_timeout = '180s';
 reset role;
 create or replace function pg_temp.devant(p_espace text, p_qui text, p_par_ou text default 'ecran') returns void language plpgsql as $$
