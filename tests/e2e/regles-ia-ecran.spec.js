@@ -41,9 +41,9 @@ test('S1 trois aspects de l’étoile : pointillés par défaut (je valide moi-m
   await ouvrir(page);
   await ouvrirEtape(page);
   await expect(ligneReglage(page)).toContainText('Réglage de Fournisseur A pour : Chantier · je valide moi-même');
-  // Variante B page 4 : titre en gras, réglage en petit gris, l'étoile à DROITE, puis « N bons · M propositions ».
+  // Variante B page 4 : titre en gras, réglage en petit gris, l'étoile à DROITE. 24/12/2026 (A2) : « Chantier et catégorie au même endroit · N bons » remplace « N bons · M propositions ».
   await expect(ligneReglage(page).locator('strong')).toHaveText('Réglage de Fournisseur A pour : Chantier');
-  await expect(ligneReglage(page).locator('[data-role="resume-propositions"]')).toHaveText('5 bons · 3 propositions');
+  await expect(etape(page).locator('[data-role="meme-endroit"]')).toHaveText('Chantier et catégorie au même endroit · 5 bons');
   const [boiteTexte, boiteEtoile, boiteLigne] = await Promise.all([ligneReglage(page).locator('strong').boundingBox(), etoile(page).boundingBox(), ligneReglage(page).boundingBox()]);
   expect(boiteEtoile.x).toBeGreaterThan(boiteTexte.x + boiteTexte.width);
   expect(boiteLigne.x + boiteLigne.width - (boiteEtoile.x + boiteEtoile.width)).toBeLessThan(8);
@@ -214,9 +214,8 @@ test('S10 BL sans étoile ni bouton : hors de la case « Agence », seule l’é
   await expect(ligneReglage(page)).toBeVisible();
   const hors = await page.evaluate(() => [...document.querySelectorAll('.etoile-ia, [data-action="valider-propositions"]')].filter((e) => !e.closest('[data-bloc="etape-chantiers"]') && !(e.matches('.etoile-ia') && e.closest('[data-champ="agence"]'))).length);
   expect(hors).toBe(0);
-  await ronds(page).locator('[data-rond="categories"]').click();
-  await expect(page.locator('[data-bloc="etape-categories"]')).toBeVisible();
-  await expect(page.locator('[data-bloc="etape-categories"] .etoile-ia, [data-bloc="etape-categories"] [data-action="valider-propositions"]')).toHaveCount(0);
+  // 24/12/2026 : la catégorie est dans la même étape ; l'IA n'y propose rien, donc pas d'étoile à régler sur ses cases sans la base des étoiles.
+  await expect(etape(page).locator('[data-role="rangee-quoi"] .etoile-ia, [data-role="rangee-quoi"] [data-action="valider-propositions"]')).toHaveCount(0);
   await expect(ronds(page).locator('[data-rond="bons"] .etoile-ia')).toHaveCount(0);
 });
 

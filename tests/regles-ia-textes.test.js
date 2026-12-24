@@ -111,7 +111,7 @@ describe('S17 un seul bouton Valider (statique)', () => {
     assert.equal((code('js/modules/regles/liste-choix.js').match(/action: 'valider-case'/g) ?? []).length, 1, 'la coche verte : le gabarit seulement');
     assert.ok(!/coche-valider/.test(etape));
     assert.ok(!lire('js/modules/achatsfactures/affectation-mots.js').includes("'✓ Valider'"));
-    // Les autres étapes (Catégories) et la fiche fournisseur : aucun bouton « Valider ».
+    // La fiche fournisseur : aucun bouton « Valider ».
     assert.equal((etape.match(/TEXTES_VALIDER\.bouton/g) ?? []).length, 1);
     assert.ok(!/Valider/.test(code('js/modules/achatscommun/fiche-fournisseur.js')));
   });

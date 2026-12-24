@@ -192,6 +192,8 @@ export async function poserFauxReseau(page, options = {}) {
       if (u.pathname === '/action/affecter_facture' && init.method === 'POST') {
         // A10 : `window.__faux.refuserBons` = numéros de bons dont le geste est refusé (« a changé »), pour l'échec partiel du bouton « Valider les propositions ».
         if ((faux.refuserBons ?? []).includes(corps.bon_numero)) return rep({ code: 'a_change', message: 'Cette facture vient de changer : recharge la page.' }, 409);
+        // 24/12/2026 : `window.__faux.refusAffectation` = la phrase d'un refus de la porte, pour les deux questions (EC-E14).
+        if (faux.refusAffectation) return rep({ code: 'a_change', message: faux.refusAffectation }, 409);
         const f = faux.factures.find((x) => x.id === corps.facture_id);
         if (f.statut === 'refusee') return rep({ code: 'facture_refusee', message: 'Cette facture est rejetée : son affectation ne se change plus.' }, 409);
         const question = corps.question ?? 'ou';
@@ -299,6 +301,8 @@ export async function ouvrirFiche(page, id, options) {
 export const ronds = (page) => page.locator('[data-role="etape-ronds"]');
 export const etape = (page) => page.locator('[data-bloc="etape-chantiers"]');
 export const caseFacture = (page) => etape(page).locator('[data-role="toute-la-facture"] [data-role="case-ou"]');
+export const quoiFacture = (page) => etape(page).locator('[data-role="toute-la-facture"] [data-role="case-quoi"]');
+export const quoiBon = (page, n) => etape(page).locator(`tr[data-bon="${n}"] [data-role="case-quoi"]`);
 export const caseBon = (page, n) => etape(page).locator(`tr[data-bon="${n}"] [data-role="case-ou"]`);
 export async function ouvrirEtape(page) {
   await ronds(page).locator('[data-rond="chantiers"]').click();
@@ -309,7 +313,7 @@ export async function choisir(page, caseOu, texte) {
   const menu = page.locator('[data-role="menu-case"]');
   await expect(menu).toBeVisible();
   await menu.getByRole('option', { name: texte, exact: true }).click();
-  await expect(page.locator('[data-role="case-ou"].en-cours')).toHaveCount(0);
+  await expect(page.locator('[data-role="case-ou"].en-cours, [data-role="case-quoi"].en-cours')).toHaveCount(0);
 }
 export const affectations = (page) => page.evaluate(() => window.__appels.filter((a) => a.chemin === '/action/affecter_facture').map((a) => a.corps));
 export const grisDe = (page, ligneId) => etape(page).locator(`tr[data-etape-cle="ligne:${ligneId}"] .etape-ou`);

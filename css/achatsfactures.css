@@ -348,13 +348,10 @@ button.etape-rond { cursor: pointer; }
 .etape-legende { display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-1); margin: 0; color: var(--texte2); font-size: var(--fs-menu); }
 /* AF5a : le chantier lu sur le bon, proposé : pointillés (rien n'est enregistré), « ✓ Valider » à côté, la phrase dessous ; un chantier fermé est barré dans la liste. */
 .etape-proposition { display: block; margin-top: var(--esp-1); }
-.tableau-etape .etape-rang-facture th, .tableau-etape .etape-rang-bon th { text-align: start; }
-.tableau-etape .etape-rang-facture, .tableau-etape .etape-rang-facture > th, .tableau-etape .etape-rang-facture > td { background: color-mix(in srgb, var(--attention) 8%, var(--panneau)); }
-.tableau-etape .etape-rang-bon, .tableau-etape .etape-rang-bon > th, .tableau-etape .etape-rang-bon > td { background: var(--panneau2); }
+.tableau-etape .etape-rang-facture, .tableau-etape .etape-rang-facture > td { background: color-mix(in srgb, var(--attention) 8%, var(--panneau)); }
+.tableau-etape .etape-rang-bon, .tableau-etape .etape-rang-bon > td { background: var(--panneau2); }
 .tableau-etape .etape-ou { white-space: normal; }
-.tableau-etape .etape-ligne td:first-child { padding-inline-start: var(--esp-5); }
 .etape-titre-facture { font-weight: var(--poids-moyen); }
-.etape-aide { display: block; font-weight: var(--poids-normal); }
 .etape-plus-bas { padding: 0 var(--esp-2); border: 1px solid var(--attention); border-radius: 999px; background: none; color: var(--texte); font: inherit; font-size: var(--fs-micro); cursor: pointer; }
 .etape-gris { color: var(--texte2); font-size: var(--fs-menu); }
 .etape-gris-afaire { font-style: normal; }
@@ -370,29 +367,45 @@ button.etape-rond { cursor: pointer; }
 .tableau-etape .etape-case { white-space: nowrap; }
 /* Largeurs fixes (23/12/2026) : ni le choix d'une case, ni son texte d'aide, ni « … » / « Replier » ne déplacent une colonne ou un bouton. L'aide passe à la ligne ; un nom trop long finit par « … » (menu : nom entier). */
 .tableau.tableau-etape { table-layout: fixed; width: 100%; }
-.tableau.tableau-etape .etape-col-qte { width: 78px; }
-.tableau.tableau-etape .etape-col-total { width: 96px; }
-.tableau.tableau-etape .etape-col-ou { width: 42%; }
+.tableau.tableau-etape .etape-col-qte { width: 56px; }
+.tableau.tableau-etape .etape-col-total { width: 86px; }
+.tableau.tableau-etape .etape-col-ou { width: 250px; }
 .tableau.tableau-etape .etape-case-zone { display: block; flex: 1 1 0; min-width: 0; }
 .tableau.tableau-etape .etape-case { width: 100%; box-sizing: border-box; }
 .tableau.tableau-etape .case-et-coche { flex: 1 1 0; }
 .tableau.tableau-etape .etape-case-texte { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.tableau.tableau-etape .etape-ou-bon, .tableau.tableau-etape .etape-ligne-case .etape-ou .etape-ou-ligne { display: flex; }
+.tableau.tableau-etape .etape-ou-ligne { display: flex; align-items: center; gap: var(--esp-1); border-radius: var(--rayon); }
 .tableau.tableau-etape .etape-detail { flex: none; width: 66px; padding-inline: 0; margin-inline-start: auto; justify-content: center; }
-.tableau.tableau-etoiles .etape-ou-facture { display: flex; }
-/* La coche et l'étoile prennent de la place : la colonne « Où » est plus large, le chantier proposé se lit avant d'être validé. */
-.tableau.tableau-etoiles .etape-col-ou { width: 53%; }
-.tableau.tableau-etoiles .etape-col-qte { width: 64px; }
-/* Une étoile par case : la place du bouton « … » est gardée sur chaque rangée, toutes les étoiles sont l'une sous l'autre. */
-.tableau.tableau-etoiles .etape-ou-facture, .tableau.tableau-etoiles .etape-ligne-case .etape-ou .etape-ou-ligne { margin-inline-start: 0; padding-inline-end: calc(66px + var(--esp-2)); }
-.tableau-etape .etape-aide, .tableau-etape .etape-proposition { overflow-wrap: anywhere; }
+/* 24/12/2026 (une seule étape « Chantier », dessin validé) : un endroit (toute la facture, un bon) prend toute la largeur : son titre, puis « Chantier » et « Catégorie », les mots à gauche, les cases à
+   droite, juste au-dessus de celles des lignes (250 px : liste 162, coche 32, étoile 34). */
+.tableau.tableau-etape .etape-endroit { white-space: normal; padding-block: var(--esp-2); }
+.etape-endroit-titre { display: flex; align-items: center; justify-content: space-between; gap: var(--esp-2); min-height: var(--h-ctrl); }
+.etape-endroit-nom { font-weight: var(--poids-moyen); min-width: 0; overflow-wrap: anywhere; }
+.etape-rangee { display: grid; grid-template-columns: minmax(0, 1fr) calc(250px - 2 * var(--esp-2)); column-gap: calc(2 * var(--esp-2)); align-items: start; margin-top: var(--esp-2); border-radius: var(--rayon); }
+.etape-rangee-mots { display: flex; flex-direction: column; align-items: flex-end; justify-content: center; min-height: var(--h-ctrl); text-align: end; }
+.etape-rangee-mots .etape-proposition, .etape-rangee-mots .sous-case-ia, .etape-rangee-mots .etape-reprise { margin-top: 0; }
+.etape-rangee-case { min-width: 0; }
+.tableau.tableau-etape .case-ia, .tableau.tableau-etape .case-et-coche { gap: 6px; }
+.tableau.tableau-etape .case-ia { flex: 1 1 auto; }
+.tableau.tableau-etape .etoile-lien { width: 34px; }
+.tableau.tableau-etape .coche-valider { width: 32px; }
+.tableau.tableau-etape .etape-ou { vertical-align: top; }
+.tableau.tableau-etape .etape-ou-ligne + .etape-ou-ligne, .tableau.tableau-etape .etape-propre + .etape-ou-ligne { margin-top: var(--esp-2); }
+.etape-garde { display: block; overflow-wrap: anywhere; }
+.etape-propre { display: block; }
+.etape-propre .etiquette-etat-ia { display: inline; }
+.etape-case-grisee { border: 1px solid var(--bordure-forte); }
+.etape-zone-grisee { cursor: not-allowed; }
+.etape-zone-grisee > .etape-case { pointer-events: none; }
+.etape-surligne-case { outline: 2px solid var(--attention); outline-offset: 2px; }
+.tableau.tableau-etape .etape-entetes th { position: static; padding-block: 4px; font: var(--poids-moyen) var(--fs-micro)/1.3 var(--police-texte); letter-spacing: .06em; text-transform: uppercase; text-align: start; color: var(--texte2); white-space: nowrap; }
+.tableau.tableau-etape .etape-entetes th.montant { text-align: end; }
+.tableau-etape .etape-proposition { overflow-wrap: anywhere; }
 /* AF3b, relecture : le menu d'une case déborde du tableau (comme la liste « Famille » des devis) ; titres de colonnes comme le dessin ; le « – ⓘ » à côté du rond. */
 .zone-tableau:has(.etape-menu) { overflow: visible; }
-.tableau-etape thead th { text-transform: uppercase; font-size: var(--fs-micro); letter-spacing: .04em; }
-/* AF4 : étape « Catégories » : messages sous les ronds, « Où : … » sous le nom d'une ligne, menu des huit mots avec sa case ronde. */
+/* AF4 : messages sous les ronds. */
 .etape-etat { display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-3); }
 .etape-fini { color: var(--succes); font-weight: var(--poids-moyen); font-size: var(--fs-menu); }
-.etape-ou-sous { display: block; color: var(--texte2); font-size: var(--fs-menu); }
 .etape-rond-groupe { display: inline-flex; align-items: center; gap: var(--esp-1); }
 .etape-rond-manque { color: var(--texte2); font-size: var(--fs-menu); }
 /* A4 (22/12/2026, dessin page 02) : le nombre du bouton « 1 · Contrôles » : orange avec un triangle s'il reste des points, vert avec la coche sinon (le mot dit toujours le sens). */
@@ -404,10 +417,8 @@ button.etape-rond { cursor: pointer; }
 .phrase-comptage { margin: var(--esp-2) 0; }
 .etape-destination .etape-reprise { display: block; }
 /* AF3b-2 (16/12/2026) : ligne par ligne (« … » / « Replier »), parts en retrait, fenêtre de partage, bandeau « Partage retiré · Annuler ». Couleurs du thème seulement. */
-.etape-ou-bon { display: inline-flex; align-items: center; gap: var(--esp-2); flex-wrap: nowrap; max-width: 100%; }
 .etape-detail { white-space: nowrap; }
 .etape-diff { font-weight: var(--poids-moyen); }
-.tableau-etape .etape-ligne-case .etape-ou .etape-ou-ligne { display: inline-flex; align-items: center; gap: var(--esp-1); margin-inline-start: 14px; }
 .tableau-etape .etape-part-rang td { padding-block: 2px; }
 .tableau-etape .etape-part-rang td:first-child { padding-inline-start: calc(var(--esp-5) + 28px); color: var(--texte2); font-size: var(--fs-menu); }
 .tableau-etape .etape-part-rang .etape-part-ou { display: inline-block; margin-inline-start: 28px; }
