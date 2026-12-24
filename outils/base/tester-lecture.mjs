@@ -1433,6 +1433,8 @@ try {
       const rattacher = async (numero) => {
         jour += 1;
         const saisie = personne(`select public.factures_saisir_main('${four}', 120, date '2026-11-${jour}', null, 90) ->> 'facture_id'`);
+        // 196 : la base ne fait plus compter une saisie toute seule ; le serveur le fait quand les contrôles passent. Ce geste joue son rôle.
+        assert.equal(personne(`select public.factures_compter('${saisie}', (select id from public.etablissements_fournisseur where fournisseur_id = '${four}'), 'jerome@exemple.test') ->> 'comptee'`), 'true', 'le serveur fait compter');
         assert.equal(personne(`select public.statut_de_facture('${saisie}')`), 'acceptee', 'la saisie compte');
         ia.reponse = reponseRf(numero, true, L1);
         const recue = nouveauScan();
@@ -1562,7 +1564,12 @@ try {
       assert.equal(Number(personne(`select montant_ttc from public.factures where id = '${recue.fiche}'`)), ttc);
       const un = await ouvrirPorte(); const deux = await ouvrirPorte();
       try {
-        const saisir = (c) => c.query('select public.factures_saisir_main($1, $2, $3::date, null, $4) as r', [four, ttc, `2026-11-${jour}`, ttc / 1.2]).then((x) => x.rows[0].r);
+        const saisir = async (c) => {   // 196 : la saisie puis, comme le serveur, son comptage dans la même transaction
+          const r = (await c.query('select public.factures_saisir_main($1, $2, $3::date, null, $4) as r', [four, ttc, `2026-11-${jour}`, ttc / 1.2])).rows[0].r;
+          if (r.raison !== 'controles_a_passer') return r;
+          const k = (await c.query('select public.factures_compter($1, $2, $3) as r', [r.facture_id, agence, 'jerome@exemple.test'])).rows[0].r;
+          return { ...r, compte: k.comptee };
+        };
         const compter = (c) => c.query('select public.factures_compter($1, $2, $3) as r', [recue.fiche, agence, 'jerome@exemple.test']).then((x) => x.rows[0].r);
         const [premier, second] = ordre.startsWith('saisie') ? [saisir, compter] : [compter, saisir];
         const r1 = await premier(un);
