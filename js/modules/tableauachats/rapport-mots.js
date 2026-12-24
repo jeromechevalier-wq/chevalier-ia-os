@@ -28,8 +28,10 @@ export const deMois = (mois, { annee = false } = {}) => { const n = nomMois(mois
 export const phraseArrete = (arreteAu) => `Dernier mois terminé, arrêté au ${jourEnClair(arreteAu, { annee: true })}.`;
 export const phraseMoisEnCours = (mois) => `${nomMois(mois, { majuscule: true })} n’est pas terminé : des factures vont encore arriver.`;
 export const phraseAucuneFacture = (mois) => `Aucune facture datée ${deMois(mois, { annee: true })}.`;
+/** Un montant en euros entiers ; jamais « -0 € » (entre -0,50 et 0, on écrit « 0 € »). */
+export const euros0 = (n) => formater(Math.abs(n) < 0.5 ? 0 : n, 'euros0');
 /** La part du total du mois encore à contrôler : { avant, montant, apres } (le montant est sur fond jaune à l'écran). */
-export const phraseAControler = (mois, montant) => ({ avant: `Dans le total ${deMois(mois)} : `, montant: `${formater(montant, 'euros0')} de factures encore à contrôler`, apres: '.' });
+export const phraseAControler = (mois, montant) => ({ avant: `Dans le total ${deMois(mois)} : `, montant: `${euros0(montant)} de factures encore à contrôler`, apres: '.' });
 export const phraseSansMontant = (mois, n) => (n === 1
   ? `1 facture ${deMois(mois)} n’a pas de montant hors taxes : elle n’est pas comptée.`
   : `${n} factures ${deMois(mois)} n’ont pas de montant hors taxes : elles ne sont pas comptées.`);

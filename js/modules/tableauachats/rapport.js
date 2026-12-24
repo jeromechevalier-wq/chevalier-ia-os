@@ -4,7 +4,6 @@
 import { h, icone, remplir, vider, iconeInfo } from '../../os/ui.js';
 import { adresseAvecRequete, remplacerAdresse, requeteCourante } from '../../os/router.js';
 import { verifierAcces } from '../../os/acces-base.js';
-import { formater } from './formats.js';
 import { aujourdhui as aujourdhuiParis } from './filtrage.js';
 import { carteAcces, chargement, blocErreur } from './ecran.js';
 import { telechargerCsv } from '../achatscommun/telecharger-csv.js';
@@ -15,7 +14,7 @@ import {
 import { lireRapport } from './rapport-donnees.js';
 import * as M from './rapport-mots.js';
 
-const euros = (n) => (n === null ? '–' : formater(n, 'euros0'));
+const euros = (n) => (n === null ? '–' : M.euros0(n));
 const maj = (mois) => nomMois(mois, { majuscule: true });
 
 /** Monte l'écran dans `conteneur` et rend la fonction d'arrêt. `lire`, `verifier`, `aujourdhui` et `telecharger` se remplacent dans les tests. */

@@ -103,6 +103,15 @@ describe('R5 logique du rapport par catégorie', () => {
     assert.equal(FONCTION_RAPPORT, 'rapport_categories_achat');
   });
 
+  test('R5-5 jamais « -0 € » : entre -0,50 et 0 on écrit « 0 € », à l’écran comme dans la phrase « à contrôler »', () => {
+    for (const n of [0, -0, -0.01, -0.3, -0.49]) {
+      assert.equal(M.euros0(n), M.euros0(0));
+      assert.equal(M.phraseAControler('2026-11-01', n).montant, M.phraseAControler('2026-11-01', 0).montant);
+    }
+    assert.match(M.euros0(-0.6), /^-1/);
+    assert.match(M.euros0(-100), /^-100/);
+    assert.match(readFileSync(new URL('../js/modules/tableauachats/rapport.js', import.meta.url), 'utf8'), /const euros = .*M\.euros0\(n\)/);
+  });
   test('R5-5 les phrases du rapport', () => {
     assert.equal(M.phraseArrete('2026-12-10'), 'Dernier mois terminé, arrêté au 10 décembre 2026.');
     assert.equal(M.phraseMoisEnCours('2026-12-01'), 'Décembre 2026 n’est pas terminé : des factures vont encore arriver.');
