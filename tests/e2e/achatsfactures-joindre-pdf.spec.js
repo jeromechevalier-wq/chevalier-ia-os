@@ -1,0 +1,140 @@
+// R13 (194, « Joindre le PDF ») : la fiche d'une facture saisie à la main sans PDF. Faux réseau : _faux-reseau-factures-onglets.js, plus ici la vue « à réclamer » et le geste de la porte.
+// Données INVENTÉES (dépôt public). Ordinateur seulement. Captures (claires et sombres) écrites seulement si CAPTURES_R13 est donné (dossier hors du dépôt).
+import { test, expect, connecter, ecrireDocument } from './outils.js';
+import { FICHE, poserFauxReseau } from './_faux-reseau-factures-onglets.js';
+
+const IDENTITE = { raison_sociale: 'Entreprise Exemple', siren: '987654324', adresse_ligne1: '', adresse_ligne2: '', code_postal: '', ville: '', ligne_journal: 'ligneAdmin0000001' };
+const PDF = Buffer.concat([Buffer.from('%PDF-1.4\n'), Buffer.alloc(300, 0x20), Buffer.from('\n%%EOF\n')]);
+const UUID_AUTRE = '00000000-0000-4000-8000-000000000002';
+
+async function ouvrir(page, { comptee = true, sansSaisie = false, lecteur = false } = {}) {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await ecrireDocument('base_parametres/connexion', FICHE());
+  await ecrireDocument('reglages_maison/identite', IDENTITE);
+  await poserFauxReseau(page, { toutesAValider: true });
+  await page.addInitScript((o) => {
+    const faux = window.__faux;
+    const a1 = faux.factures.find((y) => y.id === 'a1');
+    Object.assign(a1, { fournisseur: 'Fournisseur A', fournisseur_siren: null, numero: null, numero_normalise: null, date_facture: '2026-11-18', montant_ht: 100, montant_tva: 20, montant_ttc: 120, extraction: null, extraction_erreur: null, fichier_path: null, etablissement_id: null, iban_normalise: null });
+    if (o.comptee) a1.statut = 'acceptee';
+    window.__geste = { envois: [], refus: null, reseau: false, lent: null };
+    const base = window.__accesBase.fetchImpl;
+    const rep = (l, statut = 200) => new Response(JSON.stringify(l), { status: statut, headers: { 'Content-Type': 'application/json', 'Content-Range': Array.isArray(l) && l.length ? `0-${l.length - 1}/${l.length}` : '*/0' } });
+    window.__accesBase.fetchImpl = async (url, init = {}) => {
+      const u = new URL(url);
+      if (u.pathname === '/action/achats_ajouter_pdf_a_facture') {
+        const corps = JSON.parse(init.body);
+        const g = window.__geste;
+        g.envois.push(Object.keys(corps).sort().join(','));
+        if (g.reseau) throw new TypeError('Failed to fetch');
+        if (g.refus) return rep({ ok: false, ...g.refus.corps }, g.refus.statut);
+        if (!corps.contenu) return rep({ ok: true, moteur: 'notre_code' });
+        if (g.lent) await new Promise((r) => { g.lent = r; });
+        Object.assign(a1, { fichier_path: 'courrier/essai/essai', extraction_erreur: 'lecture non branchée' });
+        return rep({ ok: true, facture_id: 'a1', lecture: 'en_attente', compte: o.comptee });
+      }
+      if (u.pathname === '/rest/v1/lignes_facture' && !o.sansSaisie && u.searchParams.get('facture_id') === 'eq.a1') return rep([]);
+      // Le serveur dit que la saisie est dans la file de lecture tant que son PDF joint n'est pas lu (scan_du_oui_a_lire).
+      if (u.pathname === '/action/achats_lancer_lecture_courrier') return rep({ ok: true, en_attente: a1.fichier_path ? ['a1'] : [], limite_atteinte: false });
+      if (u.pathname === '/rest/v1/v_factures_a_reclamer' && !o.sansSaisie) {
+        // Le rôle du compte est noté par l'écran en s'affichant ; on le passe à « lecteur » pendant le chargement de la fiche.
+        if (o.lecteur) (await import('/js/modules/achatscommun/compte-lecteur.js')).noterCompte({ role: 'lecteur' });
+        const l = [{ facture_id: 'a1', a_reclamer: !a1.fichier_path }];
+        return rep(l.filter((x) => (u.searchParams.get('a_reclamer') === 'eq.true' ? x.a_reclamer : true) && (!u.searchParams.get('facture_id') || u.searchParams.get('facture_id') === `eq.${x.facture_id}`)));
+      }
+      return base(url, init);
+    };
+  }, { comptee, sansSaisie, lecteur });
+  await connecter(page, undefined, { route: 'achatsfactures/examiner/a1' });
+  await expect(page.locator('[data-role="examiner"] [data-etat="chargement"]')).toHaveCount(0);
+  await expect(page.locator('[data-role="panneau-verifications"]')).toBeVisible();
+}
+
+const cadre = (page) => page.locator('[data-role="joindre-pdf"]');
+const etiquette = (page) => page.locator('[data-role="facture-a-reclamer"]');
+const choisir = async (page, fichiers = [{ name: 'facture.pdf', mimeType: 'application/pdf', buffer: PDF }]) => page.locator('[data-role="choix-pdf-joint"]').setInputFiles(fichiers);
+const deposer = (page, type, noms) => page.evaluate(([evenement, liste, octets]) => {
+  const dt = new DataTransfer();
+  for (const nom of liste) dt.items.add(new File([new Uint8Array(octets)], nom, { type: 'application/pdf' }));
+  document.querySelector('[data-role="joindre-pdf"]').dispatchEvent(new DragEvent(evenement, { bubbles: true, cancelable: true, dataTransfer: dt }));
+}, [type, noms, [...PDF]]);
+async function capturer(page, nom) {
+  if (!process.env.CAPTURES_R13) return;
+  await page.mouse.move(0, 0);
+  await page.evaluate(() => window.scrollTo(0, 0));
+  for (const theme of ['clair', 'sombre']) {
+    await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
+    await page.screenshot({ path: `${process.env.CAPTURES_R13}/${nom}-${theme}.png`, animations: 'disabled' });
+  }
+}
+
+test('R13-E1 la fiche à réclamer : le cadre à la place du PDF, le bouton, l\'étiquette', async ({ page }) => {
+  await ouvrir(page);
+  await expect(cadre(page)).toContainText('Pas encore de PDF. Glisse-le ici ou');
+  await expect(cadre(page).getByRole('button', { name: 'Joindre le PDF' })).toBeVisible();
+  await expect(etiquette(page)).toHaveText('Facture à réclamer');
+  await expect(page.getByText('Aucun PDF pour cette facture.')).toHaveCount(0);
+  await capturer(page, '1-cadre-vide');
+  await deposer(page, 'dragover', ['a.pdf']);
+  await expect(cadre(page)).toHaveAttribute('data-survol', '');
+  await capturer(page, '2-survol');
+});
+
+for (const [voie, comptee] of [['bouton', true], ['glisser-déposer', false]]) {
+  test(`R13-E2 joindre par ${voie}, saisie ${comptee ? 'qui compte' : 'à traiter'} : envoi en cours, puis le PDF et « Lecture en cours… »`, async ({ page }) => {
+    await ouvrir(page, { comptee });
+    await page.evaluate(() => { window.__geste.lent = true; });
+    if (voie === 'bouton') await choisir(page); else await deposer(page, 'drop', ['facture.pdf']);
+    await expect(cadre(page).getByRole('button', { name: 'Envoi en cours…' })).toBeDisabled();
+    await expect.poll(() => page.evaluate(() => window.__geste.envois.length)).toBe(2);
+    await deposer(page, 'drop', ['encore.pdf']);   // un second dépôt est ignoré
+    await capturer(page, `3-envoi-${comptee ? 'compte' : 'a-traiter'}`);
+    await page.evaluate(() => window.__geste.lent());
+    await expect(cadre(page)).toHaveCount(0);
+    await expect(etiquette(page)).toHaveCount(0);
+    await expect(page.locator('[data-role="zone-pdf"]')).toHaveCount(1);
+    await expect(page.locator('[data-role="probleme-lecture"]')).toContainText('Lecture en cours');
+    expect(await page.evaluate(() => window.__geste.envois)).toEqual(['empreinte,facture_id,taille', 'contenu,facture_id,nom']);
+    await capturer(page, `4-pdf-lecture-${comptee ? 'compte' : 'a-traiter'}`);
+  });
+}
+
+test('R13-E3 les refus s\'écrivent dans le cadre, qui reste', async ({ page }) => {
+  await ouvrir(page);
+  const refus = cadre(page).locator('[data-role="refus-pdf-joint"]');
+  await deposer(page, 'drop', ['a.pdf', 'b.pdf']);
+  await expect(refus).toHaveText('Un seul PDF par facture.');
+  await choisir(page, [{ name: 'faux.pdf', mimeType: 'application/pdf', buffer: Buffer.alloc(500, 0x41) }]);
+  await expect(refus).toContainText('n’est pas un vrai PDF');
+  await page.evaluate(() => { window.__geste.reseau = true; });
+  await choisir(page);
+  await expect(refus).toContainText('Réessaie');
+  await page.evaluate((id) => { Object.assign(window.__geste, { reseau: false, refus: { statut: 409, corps: { code: 'pdf_deja_connu', message: 'Ce PDF est déjà dans tes factures.', details: id } } }); }, UUID_AUTRE);
+  await choisir(page);
+  await expect(refus).toContainText('Ce PDF est déjà dans tes factures.');
+  await expect(refus.locator('[data-action="voir-facture-du-pdf"]')).toHaveAttribute('href', new RegExp(UUID_AUTRE));
+  await capturer(page, '5-refus');
+  await page.evaluate(() => { window.__geste.refus = { statut: 409, corps: { code: 'meme_facture_a_trancher', message: 'Réponds d’abord à la question "C’est la même facture ?".' } }; });
+  await choisir(page);
+  await expect(refus).toHaveText('Réponds d’abord à la question "C’est la même facture ?".');
+  await page.evaluate(() => { window.__geste.refus = { statut: 409, corps: { code: 'lecture_n8n', message: 'Cette maison ne lit pas encore ses factures elle-même : le PDF ne peut pas être joint ici.' } }; });
+  await choisir(page);
+  await expect(cadre(page)).toContainText('ne lit pas encore ses factures elle-même');
+  await expect(cadre(page).getByRole('button')).toHaveCount(0);
+});
+
+test('R13-E4 compte lecteur : « Pas encore de PDF. », sans bouton ni dépôt', async ({ page }) => {
+  await ouvrir(page, { lecteur: true });
+  await deposer(page, 'drop', ['a.pdf']);
+  expect(await page.evaluate(() => window.__geste.envois.length)).toBe(0);
+  await expect(cadre(page).getByRole('button')).toHaveCount(0);
+  await expect(cadre(page)).toContainText('Pas encore de PDF.');
+  await capturer(page, '6-lecteur');
+});
+
+test('R13-E5 une facture arrivée sans fichier garde « Aucun PDF pour cette facture. »', async ({ page }) => {
+  await ouvrir(page, { sansSaisie: true });
+  await expect(page.getByText('Aucun PDF pour cette facture.')).toBeVisible();
+  await expect(cadre(page)).toHaveCount(0);
+  await expect(etiquette(page)).toHaveCount(0);
+});

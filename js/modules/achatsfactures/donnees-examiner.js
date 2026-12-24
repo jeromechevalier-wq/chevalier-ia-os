@@ -5,10 +5,10 @@
 import { lireLiensFacture } from './affectation-donnees.js';
 import { LIMITE_HISTORIQUE, reunirMemesNumero } from './pastilles.js';
 import { attendreNomsCourts } from '../achatscommun/noms-courts.js';
-import { lireIbansReconnusDuFournisseur, lireIbansReconnusEtat, lirePointsAcquittesEspace, lireBonsAilleurs, lireSansPdf, lireRefusMeme, TABLE_FACTURES, TABLE_CHANTIERS, TABLE_AGENCES, COLONNES_LIGNES_CONTENU, PAQUET_LIGNES } from './donnees.js';
+import { lireIbansReconnusDuFournisseur, lireIbansReconnusEtat, lirePointsAcquittesEspace, lireBonsAilleurs, lireSansPdf, lireEstSaisie, lireRefusMeme, TABLE_FACTURES, TABLE_CHANTIERS, TABLE_AGENCES, COLONNES_LIGNES_CONTENU, PAQUET_LIGNES } from './donnees.js';
 import { corpsCreationAgence } from './agences.js';
 import { cleNomFournisseur, candidatsContenu, sirenDe, tvaUeDe, memesSaisie, peutAvoirRefusMeme, refusDe } from './controles.js';
-import { marquerAttenteLecture } from './logique.js';
+import { marquerAttenteLecture, MARQUE_LECTURE_DIFFEREE } from './logique.js';
 import { corpsCreationChantier } from './logique-appli.js';
 import { lireEssais, lireFacturesTest } from '../achatscommun/essai.js';
 import { corpsLiaison, corpsRouverture, construireCorps, corpsChangementChantier, MOTIF_MAX } from './decision.js';

@@ -61,7 +61,7 @@ export function clientBase() {
 }
 
 /** Les gestes de actions-metier.js qui écrivent (ou font écrire n8n ou la porte). Verrou : tests/supabase-acces.test.js (P4.10). */
-const GESTES_QUI_ECRIVENT = Object.freeze(['appelerWebhook', 'appelerActionMetier', 'validerFacture', 'demanderSuggestions', 'suggestionsParLaPorte', 'choisirNature', 'ajouterFacture', 'deposerFacture']);
+const GESTES_QUI_ECRIVENT = Object.freeze(['appelerWebhook', 'appelerActionMetier', 'validerFacture', 'demanderSuggestions', 'suggestionsParLaPorte', 'choisirNature', 'ajouterFacture', 'deposerFacture', 'joindrePdfFacture']);
 
 /** Actions métier : webhooks (chaque appel prend un ticket neuf à usage unique, jamais le badge) ; les actions de la porte (PR A6) derrière une base Cloud SQL. */
 export function actionsBase() {

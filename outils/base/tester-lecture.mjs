@@ -1613,6 +1613,51 @@ try {
     assert.equal((await lire(m)).controles.some((c) => c.autreFactureId === recue.fiche), false, 'la saisie n\'a aucun point qui désigne la facture reçue');
   }));
 
+  // ————— 194 (brief R13) : « Joindre le PDF » à une saisie à la main qui compte, lu par la VRAIE routine. 151 (rejouée plus haut) retire la branche du cadenas : 194 est rejouée.
+  { const x = psql('plan', ['-f', path.join(RACINE_DEPOT, 'outils/base/migrations/194_joindre_pdf_facture_main.sql')]); if (x.status) throw new Error(x.stderr); }
+  const joindre194 = (personne, jour) => {
+    const four = personne(`select fournisseur_id from public.etablissements_fournisseur order by cree_le desc, id limit 1`);
+    const saisie = personne(`select public.factures_saisir_main('${four}', 120, date '2026-11-${jour}', null, 100) ->> 'facture_id'`);
+    assert.equal(personne(`select public.factures_compter('${saisie}', (select id from public.etablissements_fournisseur where fournisseur_id = '${four}'), 'jerome@exemple.test') ->> 'comptee'`), 'true');
+    const ref = `${saisie}/${randomUUID()}`;
+    fichiers.set(`reserve-essai/factures/courrier/${ref}`, PDF_TEXTE);
+    const r = JSON.parse(personne(`select public.factures_joindre_pdf('${saisie}', '${ref}', 'facture.pdf')`));
+    assert.deepEqual([r.ok, r.compte, r.lecture], [true, true, 'en_attente']);
+    return { saisie, scan: personne(`select scan_id from public.factures_pdf_joints where facture_id = '${saisie}'`) };
+  };
+
+  await verifier('R13-L1 le PDF joint à une saisie qui compte est lu une fois : lignes et liens posés, décision et montant saisis intacts ; une seconde passe n\'écrit ni ne paie rien ; une autre facture décidée n\'est pas lue', () => oui191('esp-r13', async ({ personne }) => {
+    const { saisie, scan } = joindre194(personne, 11);
+    const decision = () => admin(`select string_agg(to_jsonb(d)::text, ',' order by rang) from public.factures_decisions d where facture_id = '${saisie}'`);
+    const avant = decision();
+    const autre = nouveauScan();
+    insererAncienne(autre.id, 1, 5000);
+    personne(`insert into public.factures_decisions (facture_id, decision, decide_par, decide_par_id, motif_refus) values ('${autre.fiche}', 'refuser', 'jerome@exemple.test', gen_random_uuid(), 'essai')`);
+    ia.reponse = reponseRf('R13-1', true, L1);
+    ia.appels = 0;
+    const etat = await service.executer(ECRAN, { action: lc.ACTION ?? 'achats_lancer_lecture_courrier', etat: true });
+    assert.deepEqual(etat.en_attente, [saisie], 'l\'écran sait que ce PDF attend sa lecture');
+    const bilan = await service.routine();
+    assert.deepEqual([bilan.lus, ia.appels], [1, 1], JSON.stringify(bilan));
+    assert.deepEqual([lecturesDe(scan), lecturesDe(autre.id), lignesDe(saisie), coutsDe(saisie)], [1, 0, 2, 1]);
+    assert.equal(nb(`select count(*) from public.lignes_facture_articles la join public.lignes_facture_lues l on l.id = la.ligne_id where l.facture_id = '${saisie}' and la.archive_le is null`), 2);
+    assert.equal(decision(), avant);
+    assert.equal(personne(`select statut::text || ' ' || montant_ht || ' ' || montant_ttc from public.factures where id = '${saisie}'`), 'acceptee 100.00 120.00');
+    const second = await service.routine();
+    assert.equal(second.rien, true, JSON.stringify(second));
+    assert.deepEqual([ia.appels, lignesDe(saisie), coutsDe(saisie)], [1, 2, 1]);
+  }));
+
+  await verifier('R13-L2 le PDF joint illisible : la saisie compte toujours, rien n\'est posé, on ne recommence pas', () => oui191('esp-r13b', async ({ personne }) => {
+    const { saisie, scan } = joindre194(personne, 12);
+    ia.mode = 'illisible'; ia.appels = 0;
+    await service.routine();
+    assert.deepEqual([lecturesDe(scan), lignesDe(saisie)], [1, 0]);
+    assert.equal(personne(`select statut::text || ' ' || montant_ttc from public.factures where id = '${saisie}'`), 'acceptee 120.00');
+    ia.mode = 'ok'; ia.appels = 0;
+    assert.equal((await service.routine()).rien, true); assert.equal(ia.appels, 0);
+  }));
+
   // 191 R1 : deux connexions réelles. La seconde ATTEND la première (verrou du fournisseur), et une seule des deux factures compte, dans les deux ordres.
   await verifier('191 R1 saisie à la main et comptage de la facture reçue au même instant, deux connexions, deux ordres : la seconde attend, une seule compte', () => oui191('esp-ouie', async ({ personne }) => {
     const four = personne("select id from public.fournisseurs where siren = '123456782'");

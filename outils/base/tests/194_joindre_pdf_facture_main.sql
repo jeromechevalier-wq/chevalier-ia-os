@@ -322,6 +322,21 @@ begin
   perform pg_temp.devant('espace-a');
 end $$;
 
+-- ------------------------------------------------------------------ R13-B9 : après « Ce sont deux factures différentes » (198), la saisie redevient à réclamer et reçoit SON PDF
+do $$
+declare m uuid; a uuid;
+begin
+  perform pg_temp.devant('espace-a');
+  m := pg_temp.qui_compte(437.4, 364.5, null, date '2026-12-09');
+  a := pg_temp.arrivee((select siren from public.fournisseurs where id = pg_temp.id('F1')), 437.4, 364.5, 'B9-1');
+  perform public.factures_confirmer_meme(m, a);
+  perform pg_temp.egal(pg_temp.joindre(m), 'deja_rattachee', 'R13-B9 : tant que le « Oui » tient, la saisie a son PDF');
+  perform public.factures_defaire_meme(m, a);
+  perform pg_temp.egal(pg_temp.joindre(m), 'ok', 'R13-B9 : le « Oui » annulé, la saisie reçoit le sien');
+  perform pg_temp.egal((select a_reclamer from public.v_factures_a_reclamer where facture_id = m), false, 'R13-B9 : elle n''est plus à réclamer');
+  perform pg_temp.egal(public.scan_du_oui_a_lire(pg_temp.scan_joint(m)), true, 'R13-B9 : son PDF est à lire');
+end $$;
+
 -- ------------------------------------------------------------------ R13-B7 : les droits
 reset role;
 do $$
