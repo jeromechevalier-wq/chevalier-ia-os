@@ -32,7 +32,7 @@ export const REFUS_RELECTURE = Object.freeze({
   decidee: [409, 'facture_decidee', 'Seule une facture « À valider » peut être relue.'],
   corrigee: [409, 'facture_corrigee', 'Facture corrigée à la main : annule les corrections pour la relire.'],
   // AF1 (migration 100) : des lignes affectées une par une, ou un bon qui a son propre chantier ou sa propre catégorie (D-AF-10), ne se remplacent plus.
-  affectee: [409, 'lignes_affectees_a_la_main', 'Une ligne ou un bon de cette facture a son propre chantier (ou sa propre catégorie) : remets-le sur « Comme au-dessus » pour relire.'],
+  affectee: [409, 'lignes_affectees_a_la_main', 'Une ligne ou un bon de cette facture a son propre chantier (ou sa catégorie, ou son compte) : remets-le sur « Comme au-dessus » pour relire.'],
   ligne_ajoutee: [409, 'facture_corrigee', 'Cette facture a une ligne ajoutée à la main : elle ne peut plus être relue par l\'IA.'],
   // Base sans la migration 074 : rien ne permet d'annuler une correction.
   corrigee_ancienne: [409, 'facture_corrigee', 'Facture corrigée à la main : elle n\'est pas relue.'],
@@ -335,8 +335,8 @@ export function raisonEntete(scan, affiche) {
 // ------------------------------------------------------------------ B6c (migration 141) : le MÉLANGE. Une ligne touchée par une personne est gardée, les autres sont remplacées.
 /** Les précisions d'une ligne touchée qui ne se retrouve pas à coup sûr (liste fermée, dans l'ordre des six conditions ; les mêmes mots que le hint de la base). */
 export const PRECISIONS_MELANGE = Object.freeze(['nombre_de_lignes', 'montant', 'produit', 'jumelle', 'bon', 'total_apres_melange']);
-/** Les raisons d'une ligne touchée (liste fermée de ligne_lue_touchee, 141). */
-export const RAISONS_LIGNE_TOUCHEE = Object.freeze(['correction', 'reponse_ligne', 'reponse_bon', 'hausse']);
+/** Les raisons d'une ligne touchée (liste fermée de ligne_lue_touchee, 141 ; « compte » : 181). */
+export const RAISONS_LIGNE_TOUCHEE = Object.freeze(['correction', 'reponse_ligne', 'reponse_bon', 'hausse', 'compte']);
 /** Les refus de la base PENDANT l'écriture qui deviennent « gardée » (toute la transaction est annulée) : un geste posé entre l'essai et l'écriture, ou une garde rejouée sans 141. */
 export const REFUS_BASE_GARDEE = Object.freeze(['ligne_touchee_introuvable', 'ligne_touchee', 'lignes_affectees_a_la_main', 'lignes_corrigees_a_la_main']);
 const COLONNES_COMPARABLES = Object.freeze({ reference: 'reference_fournisseur', designation: 'designation', quantite: 'quantite', unite: 'unite', prix: 'prix_unitaire_ht', remise: 'remise_pct',

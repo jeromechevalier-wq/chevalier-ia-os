@@ -52,7 +52,7 @@ describe('Les six conditions (fonction pure jugerMelange) : la ligne touchée se
   test('toutes vraies : la ligne 2 est gardée, avec sa raison', () => {
     assert.deepEqual(juger(), { ok: true, gardees: [{ ligne_id: 'ligne-2', position: 2, raison: 'reponse_ligne' }] });
     assert.deepEqual([...PRECISIONS_MELANGE], ['nombre_de_lignes', 'montant', 'produit', 'jumelle', 'bon', 'total_apres_melange']);
-    assert.deepEqual([...RAISONS_LIGNE_TOUCHEE], ['correction', 'reponse_ligne', 'reponse_bon', 'hausse']);
+    assert.deepEqual([...RAISONS_LIGNE_TOUCHEE], ['correction', 'reponse_ligne', 'reponse_bon', 'hausse', 'compte']);
   });
   test('(1) nombre_de_lignes : 4 lignes relues au lieu de 3 ; positions d\'avant qui ne vont pas de 1 à n', () => {
     assert.deepEqual(juger({ lignes: [ligne(1), ligne(2), ligne(3, { prix: 50 }), ligne(4, { prix: 50 })] }), { ok: false, precision: 'nombre_de_lignes', position: 2 });
