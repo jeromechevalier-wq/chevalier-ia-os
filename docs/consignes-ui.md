@@ -206,6 +206,7 @@ Constat qui a fait naître la règle : dans l'espace pilote, la page Fournisseur
   - **Chaque choix et chaque coche s'enregistrent tout de suite** : ni « Enregistrer », ni « Annuler », ni crayon. Refus de la base : sa phrase sous la case, et la case reprend son état d'avant.
   - **La liste** : recherche en haut (sans loupe), la proposition en premier, puis « À choisir », puis les favoris, puis le reste, « + Créer … » en bas ; **« À choisir » vide la case** (option `aChoisir` du gabarit, jamais une entrée faite par l'écran, jamais une croix ; absente quand la case ne peut pas être vidée) ; une seule liste ouverte dans la page ; Échap la ferme.
 - **L'étoile par texte lu** (23/12/2026, `js/modules/regles/etoile-lien.js`, option `etoile` du gabarit) : chaque case où un texte lu fait proposer un choix suit l'ordre **case, coche, étoile** ; bords gauches et étoiles alignés ; sans coche, la case s'allonge jusqu'à l'étoile. L'étoile ouvre un menu de trois choix pour ce texte ; rien de lu : étoile grise et « rien de lu sur la facture ». Plus d'encart sur la fiche fournisseur. Case remplie sans clic : bord plein, « validée automatiquement », sans coche. La ligne suivante ne vaut que pour une base sans la migration 178.
+- **Une question à la fois** (23/12/2026, étape « Comptes ») : quand beaucoup de lignes portent une étoile, « Toujours automatiquement ? » ne se montre que sous la première ; la suivante vient après la réponse.
 - Le réglage se montre en tête de l'étape (« Réglage de <fournisseur> pour : <case> · <réglage> », l'étoile ouvre le cadre) ; lecture seule : 🔒 et « Tu peux voir ce réglage, pas le changer. ». Sur une case seule (« Agence »), l'étoile est à côté du titre de la case. L'étape des bons de livraison et celle des catégories n'ont ni étoile ni coche : l'IA n'y propose rien.
 
 ## Contrôles d'une facture : obligatoire ou non (Contrôles 1, 22/12/2026)
@@ -240,6 +241,10 @@ Les virements ne se font pas avec l'outil : l'IBAN n'est plus vérifié. Il s'af
 - **Pastilles ou liste déroulante (règle de Jérôme du 01/12/2026)** : des pastilles seulement si elles tiennent sur une ligne, sinon une liste déroulante à cases à cocher.
 - **Taille des boutons (règle de Jérôme du 01/12/2026)** : la taille des boutons d'un nouvel écran reprend celle du reste de l'application.
 - Les textes que l'assistant lit ou dit : « hors taxes » en toutes lettres (jamais « HT »), « TTC » reste « TTC ». Les écrans gardent « HT ».
+
+## Étiquettes : 26 px de haut, texte de 13 px (décision de Jérôme, 24/12/2026)
+- Les étiquettes (`.badge`, `css/os.css`) font **26 px de haut** (`min-height`, pour qu'un texte à la ligne ne soit pas coupé) avec un texte de **13 px** (`--fs-menu`). Les boutons ne changent pas.
+- Un écran ne redéfinit ni la taille du texte ni la hauteur d'un `.badge`. Les compteurs ronds du menu (`.menu-badge`, `.menu-compteur`) ne sont pas des étiquettes.
 
 ## Boutons (cinq styles, 2026-10-22, complété le 22/11/2026)
 - **Les cinq styles de boutons (décision de Jérôme, 22/11/2026)** : ajouter (ligne « + Ajouter » en texte d'accent), plein (l'action principale), contour (les autres actions), discret (sans cadre, texte gris) et danger (contour rouge, jamais plein). `bouton-icone` et `bouton-petit` restent des variantes de forme, pas des styles.

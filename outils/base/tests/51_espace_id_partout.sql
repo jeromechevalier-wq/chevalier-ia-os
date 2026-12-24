@@ -509,6 +509,7 @@ select pg_temp.entrer(null, null);
 \ir ../migrations/178_etoile_par_lien.sql
 \ir ../migrations/179_bons_deja_factures.sql
 \ir ../migrations/180_bl_ecritures_main.sql
+\ir ../migrations/181_comptes_achats.sql
 \ir ../migrations/183_nom_chantier_pas_une_personne.sql
 \ir ../migrations/184_un_passage_ou_rejeu.sql
 \ir aides.inc
