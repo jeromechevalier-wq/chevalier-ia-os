@@ -138,6 +138,8 @@ export const MESSAGE_ESSAI_RESERVE = 'Seul l’administrateur peut marquer un fo
 // 058 (Courrier PR 7b) : le moteur de lecture des factures (n8n ou notre code) ne se change que par l'écran et par le compte de Jérôme (liste `comptesEssai`, même règle que la case ci-dessus).
 /** 177 : l'étoile d'un lien « texte lu → choix » se règle par le titulaire seul, à l'écran. */
 export const MESSAGE_LIEN_IA_PAR_ECRAN = 'Ce réglage se change à l’écran.';
+export const MESSAGE_COMPTES_PAS_INSTALLES = 'Les comptes des factures ne sont pas encore installés dans la base de cette maison.';
+export const MESSAGE_COMPTES_PAR_ECRAN = 'Un compte se choisit à l’écran, par une personne.';
 export const MESSAGE_LIENS_IA_PAS_INSTALLES = 'Le réglage de l’IA par texte lu n’est pas encore installé dans la base de cette maison.';
 export const MESSAGE_MOTEUR_LECTURE_RESERVE = 'Seul l’administrateur peut changer le moteur de lecture des factures.';
 export const MESSAGE_MOTEUR_INCONNU = 'Moteur inconnu : n8n ou notre_code.';
@@ -814,6 +816,21 @@ const DEFINITIONS = Object.freeze({
     fonction: 'regler_mode_choix_ia', personne: true, ecranSeulement: true, messageEcran: MESSAGE_LIEN_IA_PAR_ECRAN, sansQui: true, rend: 'lien_id', pasInstalle: MESSAGE_LIENS_IA_PAS_INSTALLES,
     cles: Object.freeze({ id: 'uuid', mode: 'court', mode_vu: 'court' }), args: (d) => ({ p_id: d.id, p_mode: d.mode, p_mode_vu: d.mode_vu }),
   }),
+  // 181 (23/12/2026) : l'étape « Comptes » : choisir le compte de toute la facture ou d'une ligne, l'étoile d'un lien du carnet, retirer un lien du carnet. Une personne, à l'écran seulement (pas encore
+  // l'assistant, jamais n8n) ; la base refait tout. L'étoile est partagée : tout compte qui écrit peut la changer (décision du propriétaire du 23/12/2026).
+  affecter_compte: Object.freeze({
+    fonction: 'affecter_compte', personne: true, ecranSeulement: true, messageEcran: MESSAGE_COMPTES_PAR_ECRAN, rendAffectation: true, pasInstalle: MESSAGE_COMPTES_PAS_INSTALLES,
+    cles: Object.freeze({ facture_id: 'uuid', niveau: 'court', ligne_id: 'uuid?', reponse: 'court', compte_id: 'uuid?', ordre_vu: 'entier_positif?' }),
+    args: (d) => ({ p_facture_id: d.facture_id, p_niveau: d.niveau, p_ligne_id: d.ligne_id ?? null, p_reponse: d.reponse, p_compte_id: d.compte_id ?? null, p_ordre_vu: d.ordre_vu ?? null }),
+  }),
+  regler_mode_compte: Object.freeze({
+    fonction: 'regler_mode_compte', personne: true, ecranSeulement: true, messageEcran: MESSAGE_COMPTES_PAR_ECRAN, sansQui: true, rend: 'lien_id', pasInstalle: MESSAGE_COMPTES_PAS_INSTALLES,
+    cles: Object.freeze({ id: 'uuid', mode: 'court', mode_vu: 'court' }), args: (d) => ({ p_id: d.id, p_mode: d.mode, p_mode_vu: d.mode_vu }),
+  }),
+  supprimer_lien_compte: Object.freeze({
+    fonction: 'supprimer_lien_compte', personne: true, ecranSeulement: true, messageEcran: MESSAGE_COMPTES_PAR_ECRAN, sansQui: true, rend: 'lien_id', pasInstalle: MESSAGE_COMPTES_PAS_INSTALLES,
+    cles: Object.freeze({ id: 'uuid' }), args: (d) => ({ p_id: d.id }),
+  }),
   // 100 (AF1, 15/12/2026) : affecter une facture (« Où ? » et « Quoi ? » sur toute la facture, un bon de livraison ou une ligne). Une personne seulement (écran ou assistant),
   // jamais n8n (refusé ICI avant la base ; la base le refait). La base contrôle tout (endroit, chantiers, partage, « a changé ») ; la porte ne vérifie que la forme.
   // Base sans 100 : la fonction repère affectation_achats() est cherchée par to_regprocedure (jamais par le catalogue de la porte) : absente, « pas encore installée ».
@@ -1041,6 +1058,7 @@ export const ACTIONS_ACHATSBASE_A_BLANC = Object.freeze([
   'affecter_facture', // 100 (AF1)
   'retirer_nom_chantier_lu', // 136 (AF5a)
   'regler_mode_choix_ia', // 177
+  'affecter_compte', 'regler_mode_compte', 'supprimer_lien_compte', // 181
   'rejeter_facture', 'annuler_rejet_facture', // 113 (spec 10)
   'changer_agence', // 143 (corriger sans rouvrir)
   'poser_agence', 'retirer_agence', // 175 (liste de choix unique)
@@ -1190,7 +1208,23 @@ export const REFUS_LIEN_IA = Object.freeze({
   mode_invalide: [400, 'Ce réglage n’existe pas.'],
   voie_refusee: [403, MESSAGE_LIEN_IA_PAR_ECRAN],
 });
+/** 181 : les refus des trois gestes des comptes. */
+export const REFUS_COMPTES = Object.freeze({
+  a_change: [409, 'Ce choix vient de changer. Recharge la page.'],
+  compte_inconnu: [409, 'Ce compte n’est plus dans la liste. Recharge la page et choisis-en un autre.'],
+  ligne_inconnue: [409, 'Cette ligne n’existe plus : la facture a été relue. Recharge la page.'],
+  reponse_interdite: [400, 'Ce choix n’est pas possible à cet endroit.'],
+  facture_refusee: [409, MESSAGES_AFFECTATION.facture_refusee],
+  facture_archivee: [409, MESSAGES_AFFECTATION.facture_archivee],
+  controles_d_abord: [409, MESSAGES_CASES.controles_d_abord],
+  nom_introuvable: [404, 'Ce lien n’est plus dans le carnet. Recharge la page.'],
+  mode_invalide: [400, 'Ce réglage n’existe pas.'],
+  compte_par_la_fiche: [403, MESSAGE_COMPTES_PAR_ECRAN],
+  voie_refusee: [403, MESSAGE_COMPTES_PAR_ECRAN],
+  personne_obligatoire: [403, MESSAGE_COMPTES_PAR_ECRAN],
+});
 const DETAILS_PAR_ACTION = Object.freeze({
+  affecter_compte: REFUS_COMPTES, regler_mode_compte: REFUS_COMPTES, supprimer_lien_compte: REFUS_COMPTES, // 181
   regler_mode_choix_ia: REFUS_LIEN_IA, // 177
   affecter_facture: REFUS_AFFECTATION,
   retirer_nom_chantier_lu: REFUS_NOM_CHANTIER_LU, // 136

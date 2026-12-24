@@ -1,6 +1,7 @@
 // Le faux réseau de l'étape « Chantiers » de la fiche d'une facture (AF3b, AF4, AF5a), partagé par achatsfactures-affectation.spec.js et regles-ia-ecran.spec.js (A10, 22/12/2026).
 // Aucun réseau réel : la base et la porte sont un faux réseau posé par le crochet de test `window.__accesBase` (émulateurs seulement). Données inventées (dépôt public).
 import { expect, connecter, ecrireDocument } from './outils.js';
+import { poserFauxComptes } from './_faux-comptes.js';
 import { listeComplete } from '../_donnees-achatsfactures.js';
 
 
@@ -51,6 +52,7 @@ export const AGENCE = (siret) => ({ id: 'ag1', fournisseur_id: null, siret, nom_
 
 /** Faux réseau posé AVANT le chargement. `options` : { vuesAbsentes, vuesEnPanne, endroits, reprises, agences, etatIa }. Pendant le test : `window.__faux.chantiersEnPanne`. */
 export async function poserFauxReseau(page, options = {}) {
+  if (options.comptes) await page.addInitScript(poserFauxComptes, options.comptes);
   await page.addInitScript(({ factures, chantiers, lignes, bons, vuesAbsentes, vuesEnPanne, endroits, reprises, agences, chantiersEnPanne, etatIa, reperes, propositions, propositionFacture, comptage, fiches, reglesIa, agencesPosees, agencesLues, liensIa }) => {
     // Ce qui est posé survit à un rechargement de la page (comme dans la base).
     const garde = JSON.parse(sessionStorage.getItem('af3b-endroits') ?? 'null');
@@ -119,6 +121,9 @@ export async function poserFauxReseau(page, options = {}) {
       const u = new URL(url);
       const corps = init.body ? JSON.parse(init.body) : null;
       window.__appels.push({ methode: init.method, chemin: u.pathname, corps });
+      // 181 : les comptes, seulement avec l'option `comptes` (_faux-comptes.js) ; sinon les vues sont absentes (404).
+      const rc = window.__fauxComptes?.(u, corps, faux.lignes);
+      if (rc) return Array.isArray(rc.corps) ? liste(rc.corps) : rep(rc.corps, rc.statut);
       if (u.pathname === '/rest/v1/factures') {
         const id = eq(u, 'id');
         const select = u.searchParams.get('select') ?? '';

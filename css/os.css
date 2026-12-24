@@ -538,6 +538,9 @@ html.avec-bandeau-serveur-test :is(.coquille, .zone) { min-height: calc(100dvh -
 .liens-ia-table th, .liens-ia-table td { padding-inline: var(--esp-2); }
 .liens-ia-table [data-role='nom-lu-ecrit'] { overflow-wrap: anywhere; min-width: 130px; }
 .noms-lus-table .lien-choix { display: inline-flex; align-items: center; gap: var(--esp-2); }
+.carnet-comptes .lien-choix { display: flex; justify-content: space-between; } /* 181 : les étoiles du carnet des comptes l'une sous l'autre */
+.comptes-periode { align-items: end; }
+.comptes-periode > .bouton { min-height: 0; height: auto; align-self: end; }
 .noms-lus-table .nombre { white-space: nowrap; }
 .noms-lus-table + .aide { margin-top: var(--esp-3); }
 .noms-lus-table .lien-contredit td { background: color-mix(in srgb, var(--attention) 18%, var(--panneau)); }

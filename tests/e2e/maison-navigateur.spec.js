@@ -21,6 +21,13 @@ async function chargerRegles(fichier) {
 }
 
 test('MN1 Jérôme connecté : son nom vient de reglages_maison/ecran, la Console est à lui seul', async ({ page }, info) => {
+  // Pas d'émulateur de fonctions ici : les deux lectures de la Console ont une réponse simulée (comme console.spec.js), sinon elles partent vers une adresse qui n'existe pas et la console du navigateur le note.
+  await page.route(/\/(consoleEtat|consoleVersions)$/, (route) => {
+    const entetes = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST, OPTIONS' };
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: entetes });
+    const result = route.request().url().endsWith('consoleEtat') ? { version: '9.9.9', serveur: 'ok', plateforme: 'chevalier-ia-os' } : { version_reference: '9.9.9', modules_reference: {}, batiments: [] };
+    return route.fulfill({ status: 200, headers: entetes, contentType: 'application/json', body: JSON.stringify({ result }) });
+  });
   await connecter(page, JEROME);
   await expect(page.locator('.menu-compte .compte-nom')).toHaveText('Jérôme');
   await ouvrirMenuUtilisateur(page);
