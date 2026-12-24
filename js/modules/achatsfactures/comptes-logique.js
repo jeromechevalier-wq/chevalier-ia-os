@@ -8,7 +8,7 @@ import { ETIQUETTES_ETAT, MOTS_LIEN_COMPTE_FACTURE } from '../regles/textes.js';
 import { parQui } from '../achatscommun/qui-quand.js';
 
 export const MOTS_COMPTES = Object.freeze({
-  rond: '5 · Comptes',
+  rond: '4 · Comptes',
   rondEteint: 'Comptes',
   pasCharges: 'La liste des comptes n’est pas encore chargée dans cet espace.',
   sansMontant: 'Pas de montant lu sur cette facture : le pourcentage ne se calcule pas.',
