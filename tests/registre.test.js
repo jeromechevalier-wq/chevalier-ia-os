@@ -23,7 +23,7 @@ describe('registre : déclarations', () => {
     for (const m of MODULES_DECLARES) {
       assert.match(m.id, /^[a-z]+$/);
       assert.ok(m.nom && m.libelleMenu && m.iconeMenu && m.prefixe, m.id);
-      assert.ok(m.ecrans.length > 0 && (m.collections.length > 0 || ['mcp', 'devisbase', 'courrier', 'tresorerie', 'previsionnel', ...ACHATS].includes(m.id)) && (m.outilsMcp.length > 0 || ['automatisations', 'veille', 'reseauxsociaux', 'rdv', 'pilotage', 'tableaudebord', 'mcp', 'console', 'devisbase', 'courrier', 'tresorerie', 'previsionnel', ...ACHATS].includes(m.id)), m.id); // « devisbase » (Devis 0.2.0, 28/11/2026) : catalogue dans la base de l'espace, aucun outil d'assistant avant la PR 4 ; « mcp » n'a ni données ni outil à lui : il allume le lien du client ; les cinq modules Achats (24/11/2026) n'ont aucune donnée dans Firebase (elles vivent dans la base de l'espace) ni outil d'assistant
+      assert.ok(m.ecrans.length > 0 && (m.collections.length > 0 || ['mcp', 'devisbase', 'courrier', 'tresorerie', 'previsionnel', 'rentabilite', ...ACHATS].includes(m.id)) && (m.outilsMcp.length > 0 || ['automatisations', 'veille', 'reseauxsociaux', 'rdv', 'pilotage', 'tableaudebord', 'mcp', 'console', 'devisbase', 'courrier', 'tresorerie', 'previsionnel', 'rentabilite', ...ACHATS].includes(m.id)), m.id); // « devisbase » (Devis 0.2.0, 28/11/2026) : catalogue dans la base de l'espace, aucun outil d'assistant avant la PR 4 ; « mcp » n'a ni données ni outil à lui : il allume le lien du client ; les cinq modules Achats (24/11/2026) n'ont aucune donnée dans Firebase (elles vivent dans la base de l'espace) ni outil d'assistant
       for (const e of m.ecrans) {
         assert.ok(e.route.startsWith(`${m.prefixe}/`) && e.libelle && e.icone, `${m.id} ${e.route}`);
       }
@@ -261,6 +261,8 @@ describe('registre : le menu de Jérôme (modules, routes, écrans ; Archives et
     { id: 'achatsarticles', libelle: 'Articles', icone: 'tag', prefixe: 'achatsarticles', seulJerome: true, entrees: [{ chemin: 'achatsarticles/liste', libelle: 'Articles', icone: 'tag' }] },
     { id: 'achatsfactures', libelle: 'Factures', icone: 'file-text', prefixe: 'achatsfactures', seulJerome: true, entrees: [{ chemin: 'achatsfactures/liste', libelle: 'Factures', icone: 'file-text' }, { chemin: 'achatsfactures/historique', libelle: 'Historique', icone: 'history' }] },   // H2 (18/12/2026)
     { id: 'tableauachats', libelle: 'Tableau de bord des achats', icone: 'chart-column', prefixe: 'tableauachats', seulJerome: true, entrees: [{ chemin: 'tableauachats/tableau', libelle: 'Tableau de bord des achats', icone: 'chart-column' }] },
+    // Ajout voulu (24/12/2026) : Rentabilité chantier (la fiche d'un chantier, hors menu), monté seulement dans une maison qui le liste.
+    { id: 'rentabilite', libelle: 'Rentabilité chantier', icone: 'chart-column', prefixe: 'rentabilite', surReglage: true, seulJerome: true, entrees: [{ chemin: 'rentabilite/chantier', libelle: 'Rentabilité chantier', icone: 'chart-column' }] },
     // Ajout voulu (PR B, 18/10/2026) : « Connecter mon ChatGPT » est chez Jérôme aussi (il s'ouvre depuis le menu utilisateur, pas depuis le menu principal).
     { id: 'mcp', libelle: 'Connecter mon ChatGPT', icone: 'link', prefixe: 'mcp', entrees: [
       { chemin: 'mcp/infos', libelle: 'Connexion', icone: 'link' },

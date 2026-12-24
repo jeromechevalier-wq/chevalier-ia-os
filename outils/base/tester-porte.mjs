@@ -813,10 +813,10 @@ try {
     [a1.f1, a1.f2, a1.f3, a1.f4] = r.json.map((l) => l.id);
     assert.match(a1.ag, /^[0-9a-f-]{36}$/);
   });
-  await verifier('A1-1 « Accepter » n’existe plus : la porte répond 409 validation_retiree même éteint (écran et assistants), rien ne change ; la décision posée par la base garde qui et par où ; deux fois → deja_traitee', async () => {
+  await verifier('T29-1 (ancien A1-1) « Accepter » n’existe plus : la porte répond 404 action_inconnue (écran et assistants), rien ne change ; la décision posée par la base garde qui et par où ; deux fois → deja_traitee', async () => {
     const r = await appel('POST', '/action/accepter_facture', NAV('lea'), { facture_id: a1.f1, etablissement_id: a1.ag, chantier_id: idA });
-    assert.deepEqual([r.statut, r.json.code], [409, 'validation_retiree'], JSON.stringify(r.json));
-    await assert.rejects(achats.executer({ voie: 'assistant_claude', email: 'lea@exemple.fr' }, { action: 'accepter_facture', facture_id: a1.f1, etablissement_id: a1.ag, alertes: [] }), (e) => e.statut === 409 && e.code === 'validation_retiree');
+    assert.deepEqual([r.statut, r.json.code], [404, 'action_inconnue'], JSON.stringify(r.json));
+    await assert.rejects(achats.executer({ voie: 'assistant_claude', email: 'lea@exemple.fr' }, { action: 'accepter_facture', facture_id: a1.f1, etablissement_id: a1.ag, alertes: [] }), (e) => e.statut === 404 && e.code === 'action_inconnue');
     assert.equal(facture(a1.f1).split('|')[0], 'a_valider');
     await poserDecision({ facture_id: a1.f1, etablissement_id: a1.ag, chantier_id: idA });
     assert.equal(facture(a1.f1), `acceptee|lea@exemple.fr|${idA}|true`);
@@ -1520,7 +1520,7 @@ try {
     await propre();
   });
   await verifier('A1-6 n8n : les gestes d’une personne refusés par /action (403 personne_obligatoire), rien n’est écrit ; decider_facture refusée par /rpc', async () => {
-    for (const [action, corps] of [['accepter_facture', { facture_id: a1.f2, etablissement_id: a1.ag }], ['refuser_facture', { facture_id: a1.f2, motif: 'Refus par n8n' }],
+    for (const [action, corps] of [['refuser_facture', { facture_id: a1.f2, motif: 'Refus par n8n' }],
       ['rouvrir_facture', { facture_id: a1.f1, motif: 'Rouvrir par n8n' }], ['relier_chantier', { facture_id: a1.f1, chantier_id: idA }],
       ['valider_rapprochement', { article_fournisseur_id: a1.art, article_reference_id: refV5, coefficient: 1 }], ['refuser_suggestion', { article_fournisseur_id: a1.art }],
       ['reprendre_suggestion', { article_fournisseur_id: a1.art }], ['dissocier_rapprochement', { article_fournisseur_id: a1.art }],

@@ -68,6 +68,7 @@ begin
    where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p') and not a.attisdropped and a.attname in ('origine', 'source', 'provenance')
      and c.relname not in ('achats_bl_lectures',          -- 139 : « les deux » (ia, personne), à trancher
                            'affectations_achats',         -- 100 : une réponse posée par une personne, ou reprise du chantier qu'elle a choisi
+                           'chantiers_vendus',            -- 187 : le vendu tapé par une personne, ou repris une fois de notre ancien champ ; jamais une copie du logiciel de chantier
                            'comptes_factures',            -- 181 : le compte choisi par une personne, ou par le mode automatique qu'elle a réglé (comme validations_ia)
                            'erreurs_connues_ecarts',      -- 092 : un lien posé à la main ou proposé, chez nous seulement
                            'ibans_saisis',                -- 028 : deux écrans, toujours une personne
