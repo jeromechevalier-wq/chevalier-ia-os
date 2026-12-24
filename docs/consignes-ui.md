@@ -241,6 +241,10 @@ Les virements ne se font pas avec l'outil : l'IBAN n'est plus vérifié. Il s'af
 - **Taille des boutons (règle de Jérôme du 01/12/2026)** : la taille des boutons d'un nouvel écran reprend celle du reste de l'application.
 - Les textes que l'assistant lit ou dit : « hors taxes » en toutes lettres (jamais « HT »), « TTC » reste « TTC ». Les écrans gardent « HT ».
 
+## Étiquettes : 26 px de haut, texte de 13 px (décision de Jérôme, 24/12/2026)
+- Les étiquettes (`.badge`, `css/os.css`) font **26 px de haut** (`min-height`, pour qu'un texte à la ligne ne soit pas coupé) avec un texte de **13 px** (`--fs-menu`). Les boutons ne changent pas.
+- Un écran ne redéfinit ni la taille du texte ni la hauteur d'un `.badge`. Les compteurs ronds du menu (`.menu-badge`, `.menu-compteur`) ne sont pas des étiquettes.
+
 ## Boutons (cinq styles, 2026-10-22, complété le 22/11/2026)
 - **Les cinq styles de boutons (décision de Jérôme, 22/11/2026)** : ajouter (ligne « + Ajouter » en texte d'accent), plein (l'action principale), contour (les autres actions), discret (sans cadre, texte gris) et danger (contour rouge, jamais plein). `bouton-icone` et `bouton-petit` restent des variantes de forme, pas des styles.
 - **Boutons de décision d’une hausse (décision de Jérôme, 02/12/2026, mise à jour le 03/12/2026)** : « ✓ Accepter le nouveau prix » et « À négocier » (le même mot partout : bouton, état de la ligne, bandeau d’une facture, cartes et table). Le second met l’article de côté dans la table des négociations ; la pastille après le clic est « À négocier ». « Prévoir une négociation », « Contester », « Contestée » et « Avoir obtenu » n’existent plus à l’écran.
