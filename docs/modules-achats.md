@@ -908,6 +908,16 @@ Allumé seulement (`allume`, rendu par `chargerFactures`) : filtre « État » (
 
 Tests : `tests/achatsfactures-liste-sans-validation.test.js`, `tests/e2e/achatsfactures-liste-sans-validation.spec.js`.
 
+## Rentabilité d'un chantier : le socle (24/12/2026, migration 187 PAS ENCORE INSTALLÉE), sans écran
+
+- **Quatre chiffres par chantier** (`v_rentabilite_chantiers`) : Vendu HT, Achats HT, Main-d'œuvre HT (0 pour l'instant), Marge (euros et %). Les achats sont ceux de l'écran Chantiers (`v_td_chantiers.accepte_ht`), jamais recalculés. `marge_etat` : `vendu_absent`, `aucun_cout` ou `ok`.
+- **Le vendu** : chaque changement ajoute une ligne, la dernière fait foi ; 0 = non renseigné. Rien n'est repris de `chantiers.budget_ht`, qui est un budget d'achats. Un chantier terminé accepte un nouveau vendu, un chantier archivé non.
+- **Le mode de l'espace** : `autonome` (défaut) ou `relie` au logiciel de chantier, à partir d'une date. Relié : le vendu ne se change plus ici.
+- **Le détail des achats** : `rentabilite_factures_chantier(chantier)` rend les factures d'un chantier, avec leurs catégories et la part de sous-traitance (négative pour un avoir). Un chantier à la fois : elle lit la vue lente des affectations.
+- **Porte** : actions `changer_vendu_chantier` (une personne) et `regler_mode_rentabilite` (écran, administrateur de l'appli seul). Jamais n8n ; aucun outil de l'assistant ; absent chez les clients.
+
+Tests : `outils/base/tests/187_rentabilite_socle.sql`, `tests/rentabilite-porte.test.js`.
+
 ## Rapport des achats par catégorie de dépense (24/12/2026, migration 195 pas installée)
 
 Écran « Rapports », sous « Tableau de bord des achats » (module `tableauachats`, adresse `tableauachats/rapports?mois=AAAA-MM`), en lecture seule. Dix lignes (les huit catégories, « Aucun chantier, sans catégorie », « Catégorie à choisir »), trois colonnes (le mois choisi, le mois précédent, l'année de janvier à ce mois), montants HT : avoirs en moins, factures rejetées et d'essai non comptées, un achat compte dans le mois de la date de sa facture. Le total du mois est celui d'« Achats HT » du tableau de bord. La ligne jaune « Catégorie à choisir » mène à la liste des factures du mois à ranger ; cette liste ne compte pas l'écart entre l'en-tête et les lignes, son montant peut donc porter sur plus de factures qu'elle n'en montre. « Télécharger le tableau » : CSV au centime. L'assistant a le même calcul par l'outil `rapport_categories_achat`. La base fait la somme (`rapport_categories_achat`, `outils/base/`). **Absent chez les clients de la plateforme (pas de base SQL).**
