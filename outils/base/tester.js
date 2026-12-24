@@ -39,6 +39,7 @@ if (i_seul >= 0 && (!SEUL || SEUL.startsWith('--'))) {
   process.exit(1);
 }
 const { duSocle, repartir } = require('./choisir-tests.js');   // le socle et la répartition : un seul endroit
+const { scriptDuRejeu } = require('./liste-migrations.js');   // le rejeu complet joué par les tests (\i :toutes_migrations)
 // --liste "a.sql b.sql" : seulement ces fichiers (choisis par choisir-tests.js sur une PR). --partie 2/5 : la 2e part sur 5 (de la liste, ou de tous).
 const valeur = (nom) => { const i = process.argv.indexOf(nom); return i >= 0 ? (process.argv[i + 1] || '') : null; };
 const LISTE = valeur('--liste') === null ? null : valeur('--liste').split(/\s+/).filter(Boolean);
@@ -105,6 +106,7 @@ async function principal() {
   const racine = fs.mkdtempSync(path.join(os.tmpdir(), 'pb-'));   // chemin court : la prise locale ne dépasse pas 103 caractères
   const donnees = path.join(racine, 'd');
   const journal = path.join(racine, 'serveur.log');
+  const rejeu = path.join(racine, 'toutes_migrations.sql');
   let demarre = false;
   let code = 0;
   let nettoye = false;
@@ -157,7 +159,7 @@ async function principal() {
     console.log(`Base jetable démarrée (PostgreSQL ${BIN.includes('/17/') ? '17' : '?'}, prise locale ${racine}, port ${port}).`);
 
     const psql = (base, fichier) => lancer('psql', ['-X', '-q', '-v', 'ON_ERROR_STOP=1', '-h', racine, '-p', String(port),
-      '-U', ADMIN, '-d', base, '-f', fichier], { PGOPTIONS: '-c client_min_messages=warning' });
+      '-U', ADMIN, '-d', base, '-v', `toutes_migrations=${rejeu}`, '-f', fichier], { PGOPTIONS: '-c client_min_messages=warning' });
     const commandeEn = (qui, base, sql) => lancer('psql', ['-X', '-q', '-t', '-A', '-v', 'ON_ERROR_STOP=1', '-h', racine, '-p', String(port),
       '-U', qui, '-d', base, '-c', sql]);
     const commande = (base, sql) => commandeEn(ADMIN, base, sql);
@@ -210,6 +212,7 @@ async function principal() {
     const PARTIEL = SEUL || LISTE || PARTIE;
     if (SEUL && !tousLesTests.some((f) => path.basename(f).includes(SEUL))) throw new Error(`--seul ${SEUL} : aucun fichier de tests ne porte ce motif`);
     if (migrations.length === 0) throw new Error('Aucune migration trouvée');
+    fs.writeFileSync(rejeu, scriptDuRejeu(migrations));
 
     let r = commande('postgres', 'create database plan');
     if (r.status !== 0) throw new Error(r.stderr);
