@@ -131,8 +131,8 @@ input[type='number']::-webkit-outer-spin-button, input[type='number']::-webkit-i
 .champ-avec-icone .champ { padding-left: 36px; }
 
 .badge {
-  display: inline-flex; align-items: center; gap: var(--esp-1);
-  padding: 2px var(--esp-3); border-radius: 999px; font-size: var(--fs-micro); font-weight: var(--poids-moyen);
+  display: inline-flex; align-items: center; gap: var(--esp-1); min-height: 26px;
+  padding: 2px var(--esp-3); border-radius: 999px; font-size: var(--fs-menu); font-weight: var(--poids-moyen);
   background: var(--survol); color: var(--texte2); white-space: nowrap;
 }
 .badge-retard { background: var(--retard-fond); color: var(--retard); }

@@ -446,9 +446,15 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     const siren = f.fournisseur_siren ?? sirenDe(f.extraction);
     const gestesAvant = gestesAcquittement;
     const pointsAvant = () => (d?.f?.id === f.id && gestesAvant !== gestesAcquittement ? d.pointsAcquittes : null);
+    // La liste des factures de test : lue UNE fois par chargement (« IBAN connu » et « Même contenu » s'en servent). Mêmes conditions et mêmes replis qu'avant.
+    let testsTousLus = null;
+    const lireTestsTous = () => (testsTousLus ??= dn.lireTestFacture(null));
+    const aMarquer = (voisines) => Array.isArray(voisines) && typeof dn.lireTestFacture === 'function' && voisines.some((a) => a.statut === 'acceptee');
+    const lectureLignes = dn.listerLignes(f.id);
+    const lectureVoisines = siren ? dn.listerMemeFournisseur(siren, f.id) : tvaUeDe(f.extraction) && typeof dn.listerMemeTvaUe === 'function' ? dn.listerMemeTvaUe(tvaUeDe(f.extraction), f.fournisseur, f.id) : Promise.resolve([]);
     const essentielles = Promise.allSettled([
-      dn.listerLignes(f.id),
-      siren ? dn.listerMemeFournisseur(siren, f.id) : tvaUeDe(f.extraction) && typeof dn.listerMemeTvaUe === 'function' ? dn.listerMemeTvaUe(tvaUeDe(f.extraction), f.fournisseur, f.id) : Promise.resolve([]),
+      lectureLignes,
+      lectureVoisines,
       dn.listerChantiers(), dn.listerAgences(),
       typeof dn.listerEssais === 'function' ? dn.listerEssais() : Promise.resolve(null),
       typeof dn.lireTestFacture === 'function' ? dn.lireTestFacture(f.id) : Promise.resolve(null),
@@ -479,12 +485,16 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
       f.statut !== 'refusee' && typeof dn.lireLiensAgence === 'function' ? dn.lireLiensAgence(f.id) : Promise.resolve(null),
       // 179 : les bons déjà sur une autre facture ; undefined (vue absente) : pas de contrôle ; null (panne) : contrôle non fait.
       typeof dn.lireBonsDejaFactures === 'function' ? dn.lireBonsDejaFactures(f.id) : Promise.resolve(undefined)]);
-    void etape.charger(f, { silencieux });
     // La file ne laisse partir que 3 lectures à la fois, dans l'ordre des demandes : le contrôle du prix se range donc derrière les lectures ci-dessus, mais SANS attendre leurs réponses (R4 :
     // une seule lecture lente ne doit pas retarder l'alerte de prix). Historique et bons de livraison passent APRÈS tout ce que la page attend ; tout de suite si les réponses sont déjà en
     // réserve (appel unique, retour immédiat : aucun réseau), ou si l'appelant attend le contrôle du prix.
     const controle = lirePrixSur(dn, f);
     if (!attendrePrix) void controle.then((prixLu) => appliquerPrix(prixLu, c));
+    // Dès que les voisines sont là : la liste des factures de test (la page l'attend) prend sa place dans la file DEVANT l'étape « Chantiers » (5 lectures ou plus, que la page n'attend pas).
+    // Réponses déjà en réserve : l'étape part tout de suite, comme avant.
+    const lancerEtape = () => { if (vivant) void etape.charger(f, { silencieux }); };
+    if (rapide.servie()) lancerEtape();
+    else void lectureVoisines.then((voisines) => { if (aMarquer(voisines)) lireTestsTous().catch(() => {}); }, () => {}).then(lancerEtape); // chaque lecteur garde son propre repli, plus bas
     let suiteLancee = false;
     const lancerLaSuite = () => {
       if (suiteLancee) return;
@@ -506,14 +516,14 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     const toutesLignes = correction?.lignes ?? val(li);
     // « IBAN connu » ne compte pas les factures de test : on les marque sur les voisines acceptées (lecture en échec : voisines inchangées).
     let voisinesLues = val(me);
-    if (Array.isArray(voisinesLues) && typeof dn.lireTestFacture === 'function' && voisinesLues.some((a) => a.statut === 'acceptee')) {
-      const testsEnLecture = dn.lireTestFacture(null).catch(() => null);
+    if (aMarquer(voisinesLues)) {
+      const testsEnLecture = lireTestsTous().catch(() => null);
       lancerLaSuite();
       const testsTous = await testsEnLecture;
       if (testsTous?.has) voisinesLues = voisinesLues.map((a) => (testsTous.has(a.id) ? { ...a, test: true } : a));
     }
     lancerLaSuite();
-    const contenu = await lireContenuFiche(dn, f, voisinesLues, me.status === 'rejected');
+    const contenu = await lireContenuFiche(typeof dn.lireTestFacture === 'function' ? { ...dn, lireTestFacture: (id) => (id === null ? lireTestsTous() : dn.lireTestFacture(id)) } : dn, f, voisinesLues, me.status === 'rejected');
     // Contrôles 0 : fournisseur de 500 factures ou plus (voisines null, lecture réussie) : le « Doublon » lit seulement les factures de même numéro (ou même TTC et même date) ;
     // lecture en échec ou encore coupée : null (contrôle non fait, comme avant). Absente de l'accès : undefined (comme avant).
     const memesDoublon = me.status === 'fulfilled' && me.value === null && typeof dn.listerMemeCleDoublon === 'function' ? await dn.listerMemeCleDoublon(f).catch((e) => { console.warn('Facture : lecture ciblée du doublon impossible', e?.code ?? e?.message); return null; }) : undefined;
