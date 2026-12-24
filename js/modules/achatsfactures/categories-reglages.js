@@ -46,11 +46,12 @@ export function reglagesCategories(page, { lecture = false } = {}, { acces = acc
   let liens = [];
   let courts = null;
   let porte = null;
+  let automatique = false; // 197
   const dire = (texte) => { erreur.textContent = texte ?? ''; erreur.hidden = !texte; };
 
   const etoiles = creerEtoilesLiens({ regler: async (id, mode, modeVu) => { await porte.reglerModeCategorie(id, mode, modeVu); liens = liens.map((n) => (n.id === id ? { ...n, mode_ia: mode } : n)); }, redessiner: () => rangs(), lecture: () => lecture });
   // Aucune question ici (elle se pose sur la facture) : la suite n'est pas donnée à l'étoile.
-  const lirePourEtoile = () => etoiles.mettre(liensDesCategories(liens.map((n) => ({ endroit: n.id, ligne_id: n.id, cle: n.id, designation: n.designation, lien_id: n.id, lien_categorie: null, mode_ia: n.mode_ia, validations_de_suite: 0, retenable: true }))));
+  const lirePourEtoile = () => etoiles.mettre(liensDesCategories(liens.map((n) => ({ endroit: n.id, ligne_id: n.id, cle: n.id, designation: n.designation, lien_id: n.id, lien_categorie: null, mode_ia: n.mode_ia, validations_de_suite: 0, retenable: true })), { automatique }));
   const fournisseur = (n) => libelleAvecSurvol(nomCourtFournisseur(n.fournisseur_id, courts), n.fournisseur_nom);
   const mot = (n) => motCategorie(n.categorie) ?? n.categorie;
   async function supprimer(n) {
@@ -88,8 +89,9 @@ export function reglagesCategories(page, { lecture = false } = {}, { acces = acc
   async function lire() {
     try {
       porte = await acces();
-      const [lus, noms] = await Promise.all([porte.lireCategoriesRetenues(), porte.lireNomsCourts?.() ?? null]);
+      const [lus, noms, auto] = await Promise.all([porte.lireCategoriesRetenues(), porte.lireNomsCourts?.() ?? null, porte.lireAutomatique?.() ?? false]);
       if (lus === null) { carte.remove(); return; }
+      automatique = auto === true;
       feuilleCommune(); // l'étoile et son menu
       liens = lus; courts = noms;
       dessiner();
