@@ -20,6 +20,11 @@ begin
   perform pg_temp.entrer(p_espace, p_qui);
   perform set_config('app.par_ou', coalesce(p_par_ou, ''), false);
 end $$;
+create or replace function pg_temp.etat_de(p_sql text) returns text language plpgsql as $$
+begin
+  begin execute p_sql; exception when others then return sqlstate; end;
+  return 'ok';
+end $$;
 create or replace function pg_temp.detail_de(p_sql text) returns text language plpgsql as $$
 declare v_d text;
 begin
@@ -230,14 +235,14 @@ end $$;
 select pg_temp.egal(pg_temp.id('FA2') = pg_temp.id('FA'), true, 'CF-B11 : le même fournisseur, deux agences');
 select pg_temp.fa('A2', 'A', array['Conseil'], array['C-1']);
 select pg_temp.egal(public.fournisseur_lu_facture(pg_temp.id('A2')) = pg_temp.id('FA'), true, 'CF-B11 : avant l''agence');
-select pg_temp.hors('factures_identite', format('update public.factures_identite set agence_id = %L where id = %L', pg_temp.id('agence2'), pg_temp.id('A2')));
-select pg_temp.egal((select i.agence_id = pg_temp.id('agence2') from public.factures_identite i where i.id = pg_temp.id('A2'))::text || ' ' || pg_temp.co('A2'), 'true propose 606400 fournisseur', 'CF-B11 : la deuxième agence choisie : la même règle');
+select public.poser_agence_facture(pg_temp.id('A2'), null, pg_temp.id('agence2'), 'alice@exemple.test');
+select pg_temp.egal((select i.etablissement_id = pg_temp.id('agence2') from public.factures_identite i where i.id = pg_temp.id('A2'))::text || ' ' || pg_temp.co('A2'), 'true propose 606400 fournisseur', 'CF-B11 : la deuxième agence choisie : la même règle');
 
 -- ------------------------------------------------------------------ CF-B5, CF-B6, CF-B7 : L'AUTOMATIQUE
 select pg_temp.fa('V0', 'A', array['Conseil'], array['C-1']);
 select pg_temp.egal(pg_temp.passe(), '0/0/0', 'CF-B7 : aucune étoile automatique');
 select pg_temp.regler('auto');
-select pg_temp.fa('V1', 'A', array['Conseil', 'Greffe', 'Réunion'], array['C-1', 'G-1', 'R-1']);
+select pg_temp.fa('V1', 'A', array['Conseil', 'Greffe', 'Relevé'], array['C-1', 'G-1', 'L-1']);
 select pg_temp.fa('V2', 'A', array['Conseil'], array['C-1']), pg_temp.fa('V3', 'A', array['Conseil'], array['C-1']), pg_temp.fa('V4', 'A', array['Conseil', 'Réunion'], array['C-1', 'R-1']);
 select pg_temp.fa('V5', 'A', array['Greffe', 'Tampon'], array['G-1', 'T-1']);
 select pg_temp.choisir('V2', null, '613500'), pg_temp.choisir('V3', null, '613500'), pg_temp.choisir('V4', 2, '606300');
@@ -265,7 +270,7 @@ select pg_temp.egal(split_part(pg_temp.regle(), ' ', 5) || ' ' || pg_temp.passe(
 -- ------------------------------------------------------------------ CF-B8 : l'étoile grise : rien pour la facture, les lignes comme sans règle, rien de compté
 select pg_temp.regler('sans_ia');
 create temp table gris as select pg_temp.regle() as r, (select count(*) from public.carnet_comptes_verdicts) as v;
-select pg_temp.fa('X1', 'A', array['Conseil', 'Réunion', 'Greffe'], array['C-1', 'R-1', 'G-1']);
+select pg_temp.fa('X1', 'A', array['Conseil', 'Relevé', 'Greffe'], array['C-1', 'L-1', 'G-1']);
 select pg_temp.cat('X1', null, 'materiaux'), pg_temp.cat('X1', 2, 'outils');
 select pg_temp.egal(concat_ws(' / ', pg_temp.co('X1'), pg_temp.co('X1', 1), pg_temp.co('X1', 2), pg_temp.co('X1', 3)), 'a_choisir sans_ia / herite / propose 606300 habituel / propose 613500 carnet', 'CF-B8 : comme sans règle');
 select pg_temp.choisir('X1', null, '606400');
@@ -317,16 +322,18 @@ select pg_temp.egal(pg_temp.detail_de(format('insert into public.carnet_comptes 
 select pg_temp.egal(pg_temp.detail_de(format('select public.carnet_noter_facture(%L, %L, %L, %L, %L)', pg_temp.id('FA'), pg_temp.id('U1'), 'compte', pg_temp.cpt('613500'), 'valide')), 'compte_par_la_fiche', 'CF-B15 : la fonction interne ne contourne pas la porte');
 select pg_temp.devant('espace-a', 'robot:regles', 'robot:regles');
 select pg_temp.egal(pg_temp.detail_de(format('select public.regler_mode_compte(%L, %L, %L)', pg_temp.regle_id(), 'auto', 'manuel')), 'voie_refusee', 'CF-B15 : jamais un robot');
-select pg_temp.devant('espace-a', 'alice@exemple.test', 'assistant');
-select pg_temp.egal(pg_temp.detail_de(format('select public.affecter_compte(%L, %L, null, %L, null, 1, %L)', pg_temp.id('U1'), 'facture', 'a_choisir', 'alice@exemple.test')), 'voie_refusee', 'CF-B15 : jamais l''assistant');
+select pg_temp.devant('espace-a', 'alice@exemple.test', 'n8n');   -- l'assistant d'une personne : refusé par le serveur (CO-6), comme avec 181
+select pg_temp.egal(pg_temp.detail_de(format('select public.affecter_compte(%L, %L, null, %L, null, 1, %L)', pg_temp.id('U1'), 'facture', 'a_choisir', 'alice@exemple.test')), 'voie_refusee', 'CF-B15 : jamais n8n');
 select pg_temp.devant('espace-a', 'alice@exemple.test');
 reset role;
-select pg_temp.egal(pg_temp.detail_de(format('set app.comptes_porte = ''personne''; insert into public.carnet_comptes (fournisseur_id, cle, designation, compte_id) values (%L, %L, %L, %L)', pg_temp.id('FA'), 'f:', 'Toute la facture', pg_temp.cpt('601000'))), 'sqlstate:23505', 'CF-B15 : une seule règle en vigueur par fournisseur');
-select pg_temp.egal(pg_temp.detail_de(format('set app.comptes_porte = ''personne''; insert into public.carnet_comptes (fournisseur_id, cle, designation, compte_id) values (%L, %L, %L, %L)', pg_temp.id('FA'), 'f:autre', 'X', pg_temp.cpt('601000'))), 'sqlstate:23514', 'CF-B15 : pas d''autre clé');
+select pg_temp.egal(pg_temp.etat_de(format('set app.comptes_porte = ''personne''; insert into public.carnet_comptes (fournisseur_id, cle, designation, compte_id) values (%L, %L, %L, %L)', pg_temp.id('FA'), 'f:', 'Toute la facture', pg_temp.cpt('601000'))), '23505', 'CF-B15 : une seule règle en vigueur par fournisseur');
+select pg_temp.egal(pg_temp.etat_de(format('set app.comptes_porte = ''personne''; insert into public.carnet_comptes (fournisseur_id, cle, designation, compte_id) values (%L, %L, %L, %L)', pg_temp.id('FA'), 'f:autre', 'X', pg_temp.cpt('601000'))), '23514', 'CF-B15 : pas d''autre clé');
 reset app.comptes_porte;
 select pg_temp.egal(bool_or(has_function_privilege(r, 'public.carnet_noter_facture(uuid, uuid, text, uuid, text)', 'execute') or has_table_privilege(r, 'public.v_carnet_comptes', 'select')), false, 'CF-B15 : n8n et les robots : rien')
   from unnest(array['robot_reflets', 'robot_courrier', 'robot_lecture', 'indicateurs']) r;
 select pg_temp.egal((select count(*)::int from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prosecdef and p.proname in ('carnet_noter_facture', 'cle_facture_compte', 'comptes_de_facture', 'affecter_compte', 'valider_comptes_auto')), 0, 'CF-B15 : droits de l''appelant');
+select public.preparer_espaces();
+select pg_temp.devant('espace-a', 'alice@exemple.test');
 select pg_temp.egal((select count(*)::int from public.mode_emploi_champs m where m.espace_id = 'espace-a' and m.objet = 'carnet_comptes' and m.phrase_cadenas like '%supprime le lien dans les Réglages%'), 6, 'CF-B15 : le mode d''emploi dit vrai');
 
 -- ------------------------------------------------------------------ CF-B16 : retour arrière (deux fois), rejeu de 181, puis réinstallation : rien de perdu

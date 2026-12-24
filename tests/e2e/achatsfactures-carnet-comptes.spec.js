@@ -125,8 +125,9 @@ test('CF-C1 « Toute la facture » en tête de son fournisseur, « — » en cod
     await carnet(page).locator('[data-role="chercher-carnet"]').fill(mot);
     await expect(rangs(page)).toHaveCount(1);
   }
-  await carnet(page).locator('[data-role="chercher-carnet"]').fill('fournisseur a');
-  await expect(rangs(page)).toHaveCount(3);
+  await carnet(page).locator('[data-role="chercher-carnet"]').fill('fournisseur b');
+  await expect(rangs(page)).toHaveCount(1);
+  await expect(rangs(page).locator('.carnet-toute-facture')).toHaveCount(0);
 });
 
 test('CF-C2 « Supprimer » : la phrase du fournisseur, puis la rangée disparaît ; son étoile se règle comme les autres', async ({ page }) => {

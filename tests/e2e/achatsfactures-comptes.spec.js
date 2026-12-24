@@ -48,7 +48,7 @@ test('CO-E1 un compte proposé pour toute la facture ; la ligne qui diffère mon
 });
 
 test('CO-E2 « Valider les propositions » : la facture d’abord, puis la ligne ; le rond compte seulement ce qui est choisi', async ({ page }) => {
-  await ouvrir(page);
+  await ouvrir(page, { facture: { categorie: 'materiaux', habituel: MATIERES, retenable: false } }); // sans lien du fournisseur (186) : la ligne d'une autre catégorie reste à choisir ; avec : CF-E3b
   await entrer(page);
   await etape(page).locator('[data-action="valider-comptes"]').click();
   await expect(facture(page)).toContainText('choisi par toi');
@@ -196,6 +196,16 @@ test('CF-E3 facture suivante : le compte de la règle est proposé, la ligne d�
   await expect(etape(page).locator('[data-action="valider-comptes"]')).toHaveText('✓ Valider les propositions (2)');
   await laCase(facture(page)).click();
   await expect(menu(page).getByRole('option').first()).toHaveText(/613500 · Locations\s*\(toujours pour ce fournisseur\)/);
+});
+
+test('CF-E3b le lien qui vient de naître vaut tout de suite : la ligne d’une autre catégorie suit la facture, plus rien à choisir', async ({ page }) => {
+  await ouvrir(page);
+  await entrer(page);
+  await expect(ligne(page, 8)).toHaveAttribute('data-etat', 'a_choisir');
+  await etape(page).locator('[data-action="valider-comptes"]').click();
+  await expect(facture(page).locator('[data-role="compte-etat"]')).toHaveText('choisi par toi · retenu pour ce fournisseur');
+  await expect(ligne(page, 8)).toHaveAttribute('data-etat', 'herite');
+  await expect(rond(page)).toContainText('100 % ✓');
 });
 
 test('CF-E4 trois validations de suite : la question sous la facture, une seule dans l’étape ; « Oui » passe le lien en automatique', async ({ page }) => {

@@ -111,7 +111,7 @@ describe('la porte', () => {
   test('CO-7 les vues se lisent à l’écran seulement ; les tables jamais ; les fonctions du serveur ne s’appellent pas par n8n', () => {
     for (const v of ['v_comptes_facture', 'v_comptes_comptables', 'v_carnet_comptes', 'v_comptes_montants']) assert.ok(LECTURES_NAVIGATEUR.includes(v) && LECTURES_INTERDITES_N8N.includes(v) && !LECTURES_ASSISTANT.includes(v), v);
     for (const t of ['comptes_comptables', 'carnet_comptes', 'carnet_comptes_verdicts', 'comptes_factures']) assert.ok(LECTURES_INTERDITES_N8N.includes(t) && !LECTURES_NAVIGATEUR.includes(t), t);
-    for (const f of ['affecter_compte', 'regler_mode_compte', 'supprimer_lien_compte', 'charger_comptes', 'valider_comptes_auto']) assert.ok(RPC_INTERDITES_N8N.includes(f) && !RPC_PERMISES_N8N.includes(f), f);
+    for (const f of ['affecter_compte', 'regler_mode_compte', 'supprimer_lien_compte', 'charger_comptes', 'valider_comptes_auto', 'carnet_noter_facture']) assert.ok(RPC_INTERDITES_N8N.includes(f) && !RPC_PERMISES_N8N.includes(f), f);
   });
 });
 
