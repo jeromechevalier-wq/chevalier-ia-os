@@ -176,13 +176,13 @@ test('R10 article sans lien : bloc « Prix d’achat réels » replié, cas vide
   verifierActions(appels);
 });
 
-test('R10 article lié sans facture : « Pas encore de facture acceptée… » et « — » ; article interne désactivé dans les Achats : mention discrète', async ({ page }, info) => {
+test('R10 article lié sans facture : « Pas encore de facture qui compte… » et « — » ; article interne désactivé dans les Achats : mention discrète', async ({ page }, info) => {
   const { appels } = await simulerServeur(page, { liens: { a1: [{ referenceId: 'r-ciment', quantite: 25 }, { referenceId: 'r-vieux', quantite: 25 }] } });
   await poserBadge(page);
   await ouvrirCatalogue(page);
   await ouvrirFiche(page, 'Ciment gris');
   await expect(bloc(page)).toHaveAttribute('open', '');
-  await expect(bloc(page).locator('[data-etat="sans-facture"]')).toHaveText('Pas encore de facture acceptée pour cet article.');
+  await expect(bloc(page).locator('[data-etat="sans-facture"]')).toHaveText('Pas encore de facture qui compte pour cet article.');
   await expect(bloc(page).locator('[data-valeur="dernier-prix"]')).toHaveText('—');
   await expect(ligneLien(page, 'r-vieux')).toContainText('(désactivé dans les Achats)');
   await expect(ligneLien(page, 'r-ciment')).not.toContainText('désactivé');

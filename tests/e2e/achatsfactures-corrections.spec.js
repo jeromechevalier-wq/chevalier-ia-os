@@ -441,7 +441,7 @@ test('5 effacer la désignation et mettre les montants à 0 : la ligne reste vis
   await enregistrer(page);
   await expect(rang(page, 6)).toHaveClass(/ligne-vide/);
   await expect(rang(page, 6).locator('[data-role="ligne-ignoree"]')).toContainText('ligne ignorée');
-  await expect(rang(page, 6).locator('[data-role="ligne-ignoree"] [role="tooltip"]')).toHaveText('Cette ligne est vide : elle sera ignorée à l’acceptation et dans les hausses.');
+  await expect(rang(page, 6).locator('[data-role="ligne-ignoree"] [role="tooltip"]')).toHaveText('Cette ligne est vide : elle sera ignorée dans les prix et dans les hausses.');
   await expect(bloc(page, 'lignes').getByRole('button', { name: /retirer|supprimer/i })).toHaveCount(0);
   await expect(rang(page, 6).locator('[data-role="donnee-manquante"]')).toHaveCount(0);
   await rang(page, 6).locator('[data-role="ligne-ignoree"] button').click();

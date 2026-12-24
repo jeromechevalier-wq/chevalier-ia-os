@@ -209,7 +209,7 @@ test('L5 les trois colonnes se trient, se filtrent et s’exportent (en nombre) 
   const c = { ...CRITERES_VIDES, avChantiers: 'a_faire', avCategories: 'fini', malgreAlerte: 'oui' };
   assert.equal(nombreFiltres(c), 3); assert.equal(colonneFiltree(c, 'avchantiers'), true); assert.equal(colonneFiltree(c, 'avbl'), false);
   const p = pastillesFiltres(c, (d) => d);
-  assert.deepEqual(p.map((x) => x.libelle), ['Chantiers : sous 100 %', 'Catégories : 100 %', 'Acceptée malgré une alerte']);
+  assert.deepEqual(p.map((x) => x.libelle), ['Chantiers : sous 100 %', 'Catégories : 100 %', 'Comptée malgré une alerte']);
   assert.equal(nombreFiltres(p.reduce((acc, x) => retirerCritere(acc, x), c)), 0);
   // Export : trois colonnes en nombre (vide sans nombre ou pour une facture rejetée).
   assert.deepEqual(ENTETES_FACTURES.slice(-4), ['BL (%)', 'Chantiers (%)', 'Catégories (%)', 'Test']);

@@ -153,7 +153,7 @@ export const prixRamene = (dernierPrix, coefficient) =>
 
 /** Phrase d'aperçu sous le coefficient. */
 export function phraseApercu(dernierPrix, coefficient, uniteReference) {
-  if (dernierPrix === null) return 'Pas encore de prix pour cet article (aucune ligne de facture acceptée) : l’aperçu viendra avec le prochain achat.'
+  if (dernierPrix === null) return 'Pas encore de prix pour cet article (aucune ligne de facture qui compte) : l’aperçu viendra avec le prochain achat.'
   const p = prixRamene(dernierPrix, coefficient)
   if (p === null) return `Dernier prix : ${euros(dernierPrix)} HT par unité du fournisseur.`
   return `Au dernier prix de ${euros(dernierPrix)} HT, ça fait ${euros(p)} HT par unité de référence${uniteReference.trim() ? ` (${uniteReference.trim()})` : ''}.`
@@ -288,8 +288,8 @@ export function construireListe(articles, rapprochements, references, stats, poi
  */
 export const BULLES_ARTICLES = Object.freeze({
   acheteErreur: 'Pas disponible pour l’instant : le « Poids » n’a pas pu être lu.',
-  prix: 'Pas encore de prix : aucune ligne de facture acceptée pour cet article.',
-  prixGroupe: 'Pas encore de prix : aucune ligne de facture acceptée pour les articles fournisseurs de cet article interne.',
+  prix: 'Pas encore de prix : aucune ligne de facture qui compte pour cet article.',
+  prixGroupe: 'Pas encore de prix : aucune ligne de facture qui compte pour les articles fournisseurs de cet article interne.',
 })
 /**
  * « Acheté (12 mois) » sans montant, selon l'état du « Poids € » : { attente: true } pendant la lecture (l'écran écrit « … ») ; sinon { bulle } : sur une base où le
@@ -660,7 +660,7 @@ export function phraseComparaison(noms, c, uniteReference) {
   if (sansPrix > 0 && c.nbCompares > 0) queue.push({ t: ` ${sansPrix} ligne${sansPrix > 1 ? 's' : ''} sans prix connu : pas de comparaison pour ${sansPrix > 1 ? 'elles' : 'elle'}.` })
   if (aVerifier > 0) queue.push({ t: ` ${aVerifier} ligne${aVerifier > 1 ? 's' : ''} avec un prix à vérifier (zéro ou négatif) : pas de comparaison pour ${aVerifier > 1 ? 'elles' : 'elle'}.` })
   if (c.nbCompares === 0 || c.min === null || c.max === null) {
-    return aVerifier > 0 ? [{ t: 'Aucun prix comparable pour l’instant : rien à comparer.' }, ...queue] : [{ t: 'Aucun prix connu pour l’instant (aucune ligne de facture acceptée) : rien à comparer.' }]
+    return aVerifier > 0 ? [{ t: 'Aucun prix comparable pour l’instant : rien à comparer.' }, ...queue] : [{ t: 'Aucun prix connu pour l’instant (aucune ligne de facture qui compte) : rien à comparer.' }]
   }
   const prix = (n) => eurosPrix(n, c.decimales)
   if (c.nbCompares === 1) return [{ t: 'Un seul prix connu : ' }, { t: prix(c.min), fort: true }, { t: `${par}. Rien à comparer pour l’instant.` }, ...queue]
@@ -921,7 +921,7 @@ export const messageGroupeValide = (n) => (n > 1 ? `${n} rapprochements validés
 
 // ------------------------------------------------------------------ messages
 
-export const TEXTE_VIDE = 'Aucun article pour l’instant : ils apparaissent quand tu acceptes des factures avec leurs lignes.'
+export const TEXTE_VIDE = 'Aucun article pour l’instant : ils apparaissent quand des factures avec leurs lignes comptent.'
 export const TEXTE_ERREUR_LECTURE = 'Impossible de charger les articles. Vérifie ta connexion, puis réessaie.'
 /** Le rond qui tourne, après la vérification de l'accès (« Vérification de l’accès à la base… ») : la lecture des articles eux-mêmes. */
 export const TEXTE_CHARGEMENT_ARTICLES = 'Chargement des articles…'
