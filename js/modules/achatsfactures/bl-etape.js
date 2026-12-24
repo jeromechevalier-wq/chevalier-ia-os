@@ -9,7 +9,7 @@ import { bonsDe, lectureQuiColle } from './lignes-facture.js';
 import { euros } from './logique.js';
 import { adresseFacture } from './onglets-liens.js';
 import { TEXTES_REPERES } from './reperes-facture.js';
-import { MOTS_BL, GROUPES_BL, rangerBons, etatDuBouton, phraseResteBons, phraseValiderTous, phraseValides, phraseEchecPartiel, detailDuBon, corpsPaire, corpsValider, corpsCorriger, trierSansFacture, dateDuBl } from './bl-logique.js';
+import { MOTS_BL, GROUPES_BL, rangerBons, etatDuBouton, phraseResteBons, phraseValiderTous, phraseValides, phraseEchecPartiel, detailDuBon, corpsPaire, corpsValider, corpsCorriger, trierSansFacture, dateDuBl, devantLigne } from './bl-logique.js';
 
 const DUREE_ANNULER = 8000;
 
@@ -209,6 +209,9 @@ export function creerEtapeBons({ donnees, redessiner, lecture = () => false, rep
   }
   const groupeSansAvis = (r) => !r.alerte && (r.sens === 'cite_sans_recu' ? r.raison === 'pas_encore_recu' : !r.raison);
 
+  /** T57 : ce qui est écrit au stylo sur le BL (une ligne par texte). Le chantier se choisit à l'étape « Chantiers ». */
+  const ecrits = (r) => (r.ecritures ?? []).map((e) => h('small', { class: 'aide bl-detail', dataset: { role: 'ecrit-a-la-main' } }, icone('pencil', { taille: 12 }), ` ${MOTS_BL.ecrit} : « ${e.texte} »${devantLigne(e) ? ` · ${devantLigne(e)}` : ''}`));
+
   /** Un bon : une rangée du tableau. Un clic (hors boutons) surligne son numéro sur la facture ; si un BL est montré, la facture revient d'abord. */
   function rang(d, x, groupe) {
     const R = repere();
@@ -221,7 +224,7 @@ export function creerEtapeBons({ donnees, redessiner, lecture = () => false, rep
     h('td', {}, h('div', { class: 'bl-rang' },
       h('div', {}, h('b', {}, x.titre), x.rangee.bon_cite === false ? null : [' · ', ouManque(x.montant === null ? '—' : euros(x.montant), MOTS_BL.montantNonLu, 'Montant du bon')],
         groupe === 'regarder' && x.rangee.sens === 'lie' ? [' ', h('span', { class: 'bl-pastille bl-ok' }, icone('check', { taille: 12 }), MOTS_BL.valide)] : null,
-        h('small', { class: 'aide bl-detail' }, detailDuBon(x))),
+        h('small', { class: 'aide bl-detail' }, detailDuBon(x)), ecrits(x.rangee)),
       h('div', { class: 'bl-actions' }, enCours === x.cle ? h('small', { class: 'aide', role: 'status' }, MOTS_BL.enCours) : null, actionsDuBon(d, x, groupe))),
     avertissement(d, x), blocRecherche(d, x), phraseErreur(x.cle)));
   }
@@ -248,7 +251,7 @@ export function creerEtapeBons({ donnees, redessiner, lecture = () => false, rep
       h('div', { class: 'zone-tableau' }, h('table', { class: 'tableau tableau-bons' }, GROUPES_BL.map((nom) => groupe(d, nom, g[nom])))),
       repere()?.phrase?.() ?? null,
       vu ? h('div', { class: 'bl-lu', dataset: { role: 'lu-sur-le-bl' } }, h('h3', {}, MOTS_BL.lu), h('dl', {},
-        [[MOTS_BL.luNumero, vu.numero], [MOTS_BL.luFournisseur, vu.fournisseur], [MOTS_BL.luDate, dateDuBl(vu.date_bon)], [MOTS_BL.luType, MOTS_BL.types[vu.type_bl]]].map(([nom, v]) => h('div', {}, h('dt', {}, nom), h('dd', {}, v || valeurManquante((nom !== MOTS_BL.luType && vu.raison_texte) || MOTS_BL.nonLu, nom)))))) : null,
+        [[MOTS_BL.luNumero, vu.numero], [MOTS_BL.luFournisseur, vu.fournisseur], [MOTS_BL.luDate, dateDuBl(vu.date_bon)], [MOTS_BL.luType, MOTS_BL.types[vu.type_bl]]].map(([nom, v]) => h('div', {}, h('dt', {}, nom), h('dd', {}, v || valeurManquante((nom !== MOTS_BL.luType && vu.raison_texte) || MOTS_BL.nonLu, nom))))), ecrits(vu)) : null,
     ].filter(Boolean));
     return zone;
   }
@@ -259,6 +262,8 @@ export function creerEtapeBons({ donnees, redessiner, lecture = () => false, rep
     /** L'étape peut s'ouvrir : lue, et la facture cite au moins un bon. */
     ouvrable: () => etat === 'ok' && Number(compte?.cites) > 0,
     phraseReste: (d) => (etat === 'ok' && Number(compte?.cites) > 0 ? phraseResteBons(groupes(d)) : null),
+    /** T57 : les textes au stylo du BL LIÉ à ce bon (une personne a validé le lien) ; sinon rien : un BL seulement proposé n'indique encore aucun chantier. */
+    ecrituresDuBon: (numeroBon) => (etat === 'ok' ? rangees.filter((r) => r.sens === 'lie' && String(r.bon_numero) === String(numeroBon)).flatMap((r) => r.ecritures ?? []) : []),
     arreter: () => { numero += 1; factureLue = null; },
   };
 }

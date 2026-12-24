@@ -249,6 +249,7 @@ insert into avant158 select n.espace_id, n.id, n.fournisseur_id from public.noms
 select pg_temp.hors('noms_chantiers_lus', format('update public.noms_chantiers_lus set archive_le = now(), archive_par = ''alice@exemple.test'' where espace_id = ''espace-a'' and fournisseur_id = %L', pg_temp.id('FB')));
 select pg_temp.hors('noms_chantiers_lus', 'update public.noms_chantiers_lus set fournisseur_id = null where espace_id = ''espace-a''');
 -- Le comportement d'avant 158 (propositions communes), pour que l'essai du comptage compare vraiment 136 et 158 : 9 bons proposés par une écriture avant, 4 perdent leur proposition, 5 après.
+\ir ../scripts/180-revenir.sql
 \ir ../scripts/158-revenir.sql
 set role porte;   -- la sécurité par ligne s'applique : un superutilisateur verrait aussi les écritures de l'espace B
 select pg_temp.entrer('espace-a', 'alice@exemple.test');

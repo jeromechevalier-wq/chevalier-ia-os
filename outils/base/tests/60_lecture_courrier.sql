@@ -242,6 +242,7 @@ create or replace function pg_temp.droits_lecture_attendus() returns text langua
       'prix_unitaire_ht', 'remise_pct', 'montant_ht', 'taux_tva']) c
     -- 139 : la lecture d'un BL scanné et ses essais, colonne par colonne
     union all select 'colonne:achats_bl_lectures.' || c || ':INSERT' from unnest(array['bl_recu_id', 'origine', 'geste', 'numero', 'fournisseur', 'siren', 'date_bon', 'etat', 'raison', 'essai', 'modele', 'lecture_ref', 'type_bon' /* 179 */]) c
+    union all select 'colonne:achats_bl_ecritures_main.' || c || ':INSERT' from unnest(array['bl_recu_id', 'rang', 'texte', 'sur', 'ligne_reference', 'ligne_designation', 'lecture_ref']) c   -- 180
     union all select 'colonne:achats_bl_lectures_commencees.' || c || ':INSERT' from unnest(array['bl_recu_id', 'essai', 'geste']) c
     union all select 'fonction:' || f from unnest(array[
       -- le socle (comme robot_courrier, 054)
@@ -302,7 +303,7 @@ declare r record; v_essais int := 0; v_etat text;
   -- 100 (AF1) : affectations_achats lue par la garde des lignes lues (lecture seulement).
   v_lit text[] := array['factures_scans', 'factures_lectures_courrier', 'factures_identite', 'factures_decisions', 'factures_corrections', 'lignes_facture', 'lignes_facture_lues', 'lignes_facture_articles', 'contestations', 'decisions_hausses', 'lignes_facture_detail', 'lignes_facture_corrigees', 'affectations_achats', 'couts_ia', 'factures_reperes',  -- les deux derniers : 072, quelques colonnes
                      'v_factures_affectees', 'v_affectation_lignes', 'factures', 'affectations_reparties', 'achats_bl_lectures', 'achats_bl_lectures_commencees', 'factures_a_la_main'];  -- 140 : la marque « saisie à la main » (lecture seule)  -- 139 : lectures des BL  -- 108 : la répartition rangée ; 127 : factures_reperes (lue et ajoutée, voie robot:lecture)
-  v_ajoute text[] := array['factures_scans', 'factures_lectures_courrier', 'couts_ia', 'lignes_facture_lues', 'journal_modifications', 'factures_identite', 'lignes_facture_articles', 'affectations_reparties', 'factures_reperes', 'achats_bl_lectures', 'achats_bl_lectures_commencees', 'factures_controles_a_refaire'];  -- 138 : la file (la garde refuse l'ajout direct)  -- 139 : par colonnes, garde de voie  -- factures_identite : 069 ; lignes_facture_articles : 072 ; affectations_reparties : 108 (le cadenas refuse)
+  v_ajoute text[] := array['factures_scans', 'factures_lectures_courrier', 'couts_ia', 'lignes_facture_lues', 'journal_modifications', 'factures_identite', 'lignes_facture_articles', 'affectations_reparties', 'factures_reperes', 'achats_bl_lectures', 'achats_bl_lectures_commencees', 'achats_bl_ecritures_main' /* 180 */, 'factures_controles_a_refaire'];  -- 138 : la file (la garde refuse l'ajout direct)  -- 139 : par colonnes, garde de voie  -- factures_identite : 069 ; lignes_facture_articles : 072 ; affectations_reparties : 108 (le cadenas refuse)
 begin
   for r in select c.relname, c.relkind from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p', 'v', 'm') order by 1 loop
     begin

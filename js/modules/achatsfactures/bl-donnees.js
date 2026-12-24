@@ -13,13 +13,22 @@ export const COLONNES_RAPPROCHEMENT = ['sens', 'facture_id', 'bon_numero', 'bl_r
   'alerte', 'alerte_texte', 'autre_facture_id', 'autre_facture_numero'];
 export const COLONNES_BL_RECU = ['bl_recu_id', 'nom_fichier', 'type_mime', 'fichier_path', 'numero', 'fournisseur', 'date_bon', 'raison_texte', 'ordre_vu'];
 
-/** 179 : les lectures du type des BL de ces rangées (80 BL par lecture) ; aucune s'il n'y a pas de BL. Les mêmes pour la page et pour son plan de lectures (lectures-page.js). */
-export function lecturesTypes(rangees) {
+// 180 (T57) : ce qui est écrit au stylo sur un BL, et le chantier proposé par la base.
+export const VUE_ECRITURES_BL = 'v_bl_ecritures_main';
+export const COLONNES_ECRITURES_BL = ['bl_recu_id', 'rang', 'texte', 'ligne_reference', 'ligne_designation', 'chantier_propose_id', 'raison'];
+const PAR_LOT = 50;
+
+/** Les BL de ces rangées, sans doublon, par paquets. */
+function parPaquets(rangees, taille) {
   const ids = [...new Set(rangees.map((r) => r.bl_recu_id).filter(Boolean))];
-  const lots = [];
-  for (let i = 0; i < ids.length; i += PAQUET_TYPES) lots.push({ colonnes: ['bl_recu_id', 'type_bon'], filtres: [['bl_recu_id', 'in', ids.slice(i, i + PAQUET_TYPES)]], tri: ['bl_recu_id'] });
-  return lots;
+  const paquets = [];
+  for (let i = 0; i < ids.length; i += taille) paquets.push(ids.slice(i, i + taille));
+  return paquets;
 }
+/** 179 : les lectures du type des BL de ces rangées (80 BL par lecture) ; aucune s'il n'y a pas de BL. Les mêmes pour la page et pour son plan de lectures (lectures-page.js). */
+export const lecturesTypes = (rangees) => parPaquets(rangees, PAQUET_TYPES).map((ids) => ({ colonnes: ['bl_recu_id', 'type_bon'], filtres: [['bl_recu_id', 'in', ids]], tri: ['bl_recu_id'] }));
+/** 180 : les lectures de l'écriture à la main des BL de ces rangées (50 BL par lecture) : comme `lecturesTypes`, les mêmes pour la page et pour son plan. */
+export const lecturesEcritures = (rangees) => parPaquets(rangees, PAR_LOT).map((ids) => ({ colonnes: COLONNES_ECRITURES_BL, filtres: [['bl_recu_id', 'in', ids]], tri: ['bl_recu_id', 'rang'] }));
 
 const valeur = (x) => (typeof x === 'function' ? x() : x);
 
@@ -44,6 +53,19 @@ export function creerDonneesBl({ client, clientPage = client, actions }) {
     } catch (e) { if (!vueAbsente(e)) console.warn('Facture : type des BL illisible', e?.code ?? e?.message); }
     return rangees.map((r) => (r.bl_recu_id ? { ...r, type_bl: types.get(r.bl_recu_id) ?? null } : r));
   }
+  /** Pose `ecritures` (dans l'ordre du bon) sur chaque rangée qui a un BL. Un indice seulement : base sans 180, ou lecture en échec, l'étape reste celle d'avant. */
+  async function avecEcritures(rangees, source = client) {
+    const lots = lecturesEcritures(rangees);
+    if (!lots.length) return rangees;
+    const parBl = new Map();
+    try {
+      for (const lot of lots) for (const e of await lireTout(VUE_ECRITURES_BL, lot, source)) parBl.set(e.bl_recu_id, [...(parBl.get(e.bl_recu_id) ?? []), e]);
+    } catch (err) {
+      if (!vueAbsente(err)) console.warn('Facture : écriture à la main illisible', err?.code ?? err?.message);
+      return rangees;
+    }
+    return rangees.map((r) => (parBl.has(r.bl_recu_id) ? { ...r, ecritures: parBl.get(r.bl_recu_id) } : r));
+  }
   /** Les bons d'UNE facture : { absente, compte (null : facture rejetée, archivée ou de test), rangees }. */
   async function lireBons(factureId) {
     const filtres = [['facture_id', 'eq', factureId]];
@@ -52,7 +74,7 @@ export function creerDonneesBl({ client, clientPage = client, actions }) {
         lireTout(VUE_COMPTE_BL, { colonnes: COLONNES_COMPTE_BL, filtres, tri: ['facture_id'] }, clientPage),
         lireTout(VUE_RAPPROCHEMENT, { colonnes: COLONNES_RAPPROCHEMENT, filtres, tri: ['bon_numero'] }, clientPage),
       ]);
-      return { absente: false, compte: compte[0] ?? null, rangees: await avecTypes(rangees, clientPage) };
+      return { absente: false, compte: compte[0] ?? null, rangees: await avecEcritures(await avecTypes(rangees, clientPage), clientPage) };
     } catch (err) {
       if (vueAbsente(err)) return { absente: true, compte: null, rangees: [] };
       throw err;
@@ -61,7 +83,7 @@ export function creerDonneesBl({ client, clientPage = client, actions }) {
   /** Les BL reçus qui ne sont sur aucune facture. La base relit tous les bons : lent sur un gros espace, donc lu seulement au clic sur « Chercher… ». */
   const lireSansFacture = async () => avecTypes(await lireTout(VUE_RAPPROCHEMENT, { colonnes: COLONNES_RAPPROCHEMENT, filtres: [['sens', 'eq', 'recu_sans_cite']], tri: ['recu_le', 'bl_recu_id'] }));
   /** Un BL reçu (son fichier, ce qui a été lu), ou null. */
-  const lireBl = async (id) => (await avecTypes(await lireTout(VUE_BL_RECUS, { colonnes: COLONNES_BL_RECU, filtres: [['bl_recu_id', 'eq', id]], tri: ['bl_recu_id'] })))[0] ?? null;
+  const lireBl = async (id) => (await avecEcritures(await avecTypes(await lireTout(VUE_BL_RECUS, { colonnes: COLONNES_BL_RECU, filtres: [['bl_recu_id', 'eq', id]], tri: ['bl_recu_id'] }))))[0] ?? null;
   const geste = (nom) => (corps) => valeur(actions).appelerActionMetier(nom, corps);
   return { lireBons, lireSansFacture, lireBl, valider: geste('valider_lien_bl'), refuser: geste('refuser_lien_bl'), reprendre: geste('reprendre_lien_bl'), defaire: geste('defaire_lien_bl'), corrigerNumero: geste('corriger_numero_bl') };
 }

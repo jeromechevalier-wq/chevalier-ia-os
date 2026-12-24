@@ -35,6 +35,7 @@ export const MOTS_BL = Object.freeze({
   geste: 'Le geste n’a pas pu être enregistré. Réessaie.',
   lectureIa: 'Ce que l’IA avait lu reste gardé.',
   lu: 'Ce qui a été lu sur le BL', luNumero: 'Numéro', luFournisseur: 'Fournisseur', luDate: 'Date', nonLu: 'Pas lu sur ce BL.',
+  ecrit: 'Écrit à la main', ecritSurBl: 'Écrit à la main sur le BL', choisir: 'Choisir',
   revenir: '← Retour à la facture', facture: 'Facture', telecharger: 'Télécharger', nAffichePas: 'Ce fichier ne s’affiche pas ici.',
   blIllisible: 'Ce BL n’a pas pu être ouvert. Réessaie.', numeroCorrige: 'Le numéro du BL est corrigé, mais le lien n’est pas fait.',
 });
@@ -143,6 +144,29 @@ export function trierSansFacture(rangees, nomsFournisseur) {
   const noms = new Set((nomsFournisseur ?? []).map(propre).filter(Boolean));
   const meme = (r) => (noms.has(propre(r.fournisseur_bl)) ? 0 : 1);
   return [...(rangees ?? [])].sort((a, b) => meme(a) - meme(b) || String(b.recu_le ?? '').localeCompare(String(a.recu_le ?? '')));
+}
+
+// ------------------------------------------------------------------ T57 (23/12/2026, migration 180) : ce qui est écrit au stylo sur le BL
+// AUCUNE règle de chantier ici : la base dit le chantier proposé, ou pourquoi il n'y en a pas. Un indice : seule la personne choisit.
+/** Pourquoi un texte au stylo ne propose aucun chantier (codes de v_bl_ecritures_main) ; code inconnu : rien n'est ajouté. */
+export const RAISONS_ECRITURE = Object.freeze({ inconnu: 'aucun chantier de ce nom', ambigu: 'plusieurs chantiers de ce nom', ferme: 'chantier fermé', depot: 'pas un chantier', incertain: 'lecture incertaine' });
+/** « devant R-12 · Sac de colle », ou null quand le texte vaut pour tout le bon. */
+export const devantLigne = (e) => { const l = [e.ligne_reference, e.ligne_designation].filter(Boolean).join(' · '); return l ? `devant ${l}` : null; };
+/**
+ * Les textes d'un BL rangés sur les lignes de SON bon : { bon: [texte…], parLigne: Map(identifiant de ligne → [texte…]) }. Une ligne visée est retrouvée par sa référence exacte, sinon par sa
+ * désignation exacte (sans casse, accents ni ponctuation), et seulement si UNE ligne du bon colle ; sinon le texte reste sous le bon, `horsLigne` : il ne vaut pas pour tout le bon.
+ */
+export function rangerEcritures(ecritures, lignes) {
+  const bon = [];
+  const parLigne = new Map();
+  const seule = (champ, v) => { const t = propre(v); const l = t ? (lignes ?? []).filter((x) => x.id && propre(x[champ]) === t) : []; return l.length === 1 ? l[0] : null; };
+  for (const e of ecritures ?? []) {
+    if (!devantLigne(e)) { bon.push(e); continue; }
+    const l = seule('reference_fournisseur', e.ligne_reference) ?? seule('designation', e.ligne_designation);
+    if (l) parLigne.set(String(l.id), [...(parLigne.get(String(l.id)) ?? []), e]);
+    else bon.push({ ...e, horsLigne: true });
+  }
+  return { bon, parLigne };
 }
 
 /** Le lecteur de la fiche affiche les PDF ; le reste (photo…) se télécharge. Sans type connu, on se fie à la fin du nom. */
