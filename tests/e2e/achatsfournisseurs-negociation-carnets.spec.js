@@ -4,13 +4,15 @@
 import { fileURLToPath } from 'node:url';
 import { mkdirSync } from 'node:fs';
 import { test, expect, jour } from './outils.js';
-import { neg, jeu, poserBase, ouvrirFiche, cadre, discussion, etatHausse, NOM_A, NOM_B, calc } from './_faux-reseau-fiche-negociation.js';
+import { neg, jeu, poserBase, ouvrirFiche, discussion, etatHausse, NOM_A, NOM_B, calc } from './_faux-reseau-fiche-negociation.js';
+// 24/12/2026 (N2, liste à onglets) : « Contacter » et « Noter un appel » s’ouvrent dans une fenêtre, la fiche d’un article sur le côté. `cadre` cherche dans les trois.
+const cadre = (page) => page.locator('[data-role="negociation-fiche"], .nf-dialogue, [data-role="volet-article"]');
 import { poserFauxCarnets, ACHATS_ENDUIT_4, ACHATS_PANNEAU_4, ACHATS_MORTIER_4 } from './_faux-carnets.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/achatsfournisseurs-negociation-carnets/', import.meta.url));
 mkdirSync(DOSSIER, { recursive: true });
 const esp = (s) => String(s).replace(/[\u202f\u00a0]/g, ' ');
-const capturer = async (page, nom) => { await page.waitForTimeout(400); await cadre(page).screenshot({ path: `${DOSSIER}${nom}.png`, animations: 'disabled' }); };
+const capturer = async (page, nom) => { await page.waitForTimeout(400); await page.screenshot({ path: `${DOSSIER}${nom}.png`, animations: 'disabled' }); };
 const deuxThemes = async (page, nom) => {
   await page.evaluate(() => { document.documentElement.dataset.theme = 'clair'; });
   await capturer(page, `${nom}-clair`);
@@ -87,7 +89,7 @@ test('EN-5 le même total en haut, dans « Pour toi seulement » et dans le mess
   expect(await lire(role(page, 'pour-toi-avoir'))).toContain('Avoir demandé : 500,00 €');
   expect(await texte(page)).toContain('Total de l’avoir demandé : 500,00 € HT');
   const ligne = cadre(page).locator('[data-role="ligne-en-cours"][data-decision="d-enduit"]');
-  expect(await lire(ligne.locator('[data-role="avoir-article"]'))).toBe('Avoir demandé : 200,00 €');
+  expect(await lire(ligne.locator('[data-role="avoir-article"]'))).toBe('200,00 €') // 24/12/2026 : dans le tableau, l'intitulé est la colonne;
   expect(await lire(cadre(page).locator('li[data-decision="d-enduit"] [data-role="detail-message-article"]'))).toBe('· Réf. EF-2504 · Avoir 200,00 €');
   await role(page, 'voir-calcul-avoir').locator('summary').click();
   await expect(role(page, 'ligne-avoir')).toHaveCount(5);
@@ -262,12 +264,16 @@ test('EN-13c lecture en panne : « – ⓘ », « Réessayer », le reste de l�
   await expect(role(page, 'carnets-panne')).toContainText('n\'a pas pu être lu');
   await expect(manque(role(page, 'chiffre-en-cours')).first()).toContainText('n\'a pas pu être lu');
   await expect(champ(page, 'enduit', 'date')).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await cadre(page).locator('[data-action="noter-appel"]').click(); // 24/12/2026 : la note est dans sa fenêtre
   await expect(role(page, 'note-appel')).toBeVisible();
+  await page.keyboard.press('Escape');
   await capturer(page, 'EN-13c-panne');
   await page.evaluate(() => { window.__modeCarnets.panneDe = null; });
   await cadre(page).locator('[data-action="reessayer-carnets"]').click();
   await expect.poll(() => lire(role(page, 'chiffre-en-cours'))).toContain('500,00 €');
   await expect(role(page, 'carnets-panne')).toHaveCount(0);
+  await contacter(page);
   await expect(champ(page, 'enduit', 'date')).toBeEnabled();
 });
 
@@ -284,26 +290,25 @@ test('EN-14 un avoir négatif (−60 €) : « Pas d’avoir demandé », le tot
   await capturer(page, 'EN-14-avoir-negatif');
 });
 
-test('EN-17 en haut : 500,00 € et ≈ 1 260 € ; sur la ligne : 200,00 € et ≈ 660 € ; trois étapes, sans « Gagné »', async ({ page }) => {
+test('EN-17 en haut : 500,00 € et ≈ 1 260 € ; sur la ligne : 200,00 € et ≈ 660 € ; (24/12/2026) des onglets à la place des étapes, le détail dans la fiche de l’article', async ({ page }) => {
   await ouvrir(page, { message: false });
   const g = await lire(role(page, 'chiffre-en-cours'));
-  expect(g).toContain('En négociation : avoir demandé 500,00 €');
+  expect(g).toMatch(/En négociation : avoir demandé ?:? 500,00 €/);
   expect(g).toContain('Enjeu par an (estimation) : ≈ 1 260 €');
   expect(g).toContain('2 articles');
-  const d = await lire(role(page, 'chiffre-a-decider'));
-  expect(d).toContain('À décider : coût de la hausse récente 0 €');
-  expect(d).toContain('Enjeu par an (estimation) : 0 €');
-  expect(d).toContain('aucune hausse à décider');
   const ligne = cadre(page).locator('[data-role="ligne-en-cours"][data-decision="d-enduit"]');
-  expect(await lire(ligne.locator('[data-role="enjeu-article"]'))).toContain('Enjeu par an (estimation) : ≈ 660 €');
+  expect(await lire(ligne.locator('[data-role="enjeu-article"]'))).toContain('≈ 660 €');
   await expect(ligne.locator('[data-role="enjeu-article"] .bulle-info')).toContainText(/Prix de référence : 100,00\s€ \/ unité \(facture FA-2026-0488 du 05\/05\/26\)[^]*4,00\s€ × 165 = 660,00\s€ de plus par an/);
-  await expect(role(page, 'etape')).toHaveCount(3);
-  await expect(role(page, 'etapes')).not.toContainText('Gagné');
+  await expect(role(page, 'etapes')).toHaveCount(0);
   await deuxThemes(page, 'EN-17-haut');
-  await ligne.locator('[data-role="voir-detail-article"] summary').click();
-  await expect(ligne.locator('[data-role="voir-detail-article"]')).toContainText('Facture n° FA-2026-0811 · Ouvrir la facture'); // la facture du carnet
-  await expect(ligne.locator('[data-role="ouvrir-facture"]')).toHaveAttribute('href', /fc-e1$/);
+  await ligne.locator('[data-action="ouvrir-fiche-article"]').click();
+  const volet = page.locator('[data-role="volet-article"]');
+  await expect(volet.locator('[data-role="volet-detail"]')).toContainText('Facture n° FA-2026-0811 · Ouvrir la facture'); // la facture du carnet
+  await expect(volet.locator('[data-role="ouvrir-facture"]')).toHaveAttribute('href', /fc-e1$/);
   await capturer(page, 'EN-17-bulle');
+  await page.keyboard.press('Escape');
+  await cadre(page).locator('[data-onglet="a-decider"]').first().click();
+  await expect(role(page, 'aucune-hausse')).toBeVisible();
 });
 
 test('EN-17b « À décider » : la case de droite additionne les carnets de l’année, la colonne « Enjeu par an (estimation) » vient de la base et range le tableau', async ({ page }) => {
@@ -312,10 +317,11 @@ test('EN-17b « À décider » : la case de droite additionne les carnets de l�
   donnees.haussesEtat.push(...h.map(([id, , a, b]) => etatHausse(id, { prix_premier: a, prix_dernier: b })));
   donnees.cartes.push(...h.map(([id]) => ({ article_fournisseur_id: id, quantite_periode: 10 })));
   await ouvrir(page, { donnees, c: carnets({}, { annuels: { h1: { total: 120, enjeu: 300, quantite: 150, unite: 'palette' }, h2: { total: 80.5, enjeu: 700, quantite: 350, unite: 'sac' } } }), message: false });
+  await cadre(page).locator('[data-onglet="a-decider"]').first().click();
   const d = await lire(role(page, 'chiffre-a-decider'));
   expect(d).toContain('200,50 € · 1 sans calcul');
   expect(d).toContain('≈ 1 000 €');
-  await expect(role(page, 'titre-a-decider')).toHaveText('À décider (3) · triées par enjeu par an');
+  await expect(cadre(page).locator('[data-onglet="a-decider"]').first()).toContainText('(3)'); // 24/12/2026 : le nombre est dans l'onglet
   await expect(cadre(page).locator('[data-role="tableau-a-decider"] th.nf-col-perdu')).toHaveText('Enjeu par an (estimation)');
   const lignes = role(page, 'ligne-nouvelle-hausse');
   expect(await lignes.locator('.nf-nom').allInnerTexts()).toEqual(['Mortier colle', 'Brique rouge', 'Vis inox']);
@@ -355,8 +361,12 @@ test('EN-18 l’enjeu n’est jamais dans le message copié ; « Copier pour moi
 test('EN-20 « Moins cher ailleurs » avec sa date dans « Pour toi seulement », absent de la bulle et du message', async ({ page }) => {
   await ouvrir(page);
   expect(await lire(cadre(page).locator('[data-role="pour-toi-moins-cher"][data-decision="d-enduit"]'))).toBe(`Enduit de façade : moins cher ailleurs : 98,00 € chez ${NOM_B}, le 14/10/26`);
-  const bulle = cadre(page).locator('[data-role="ligne-en-cours"][data-decision="d-enduit"] [data-role="voir-detail-article"]');
+  await page.keyboard.press('Escape');
+  await cadre(page).locator('[data-role="ligne-en-cours"][data-decision="d-enduit"] [data-action="ouvrir-fiche-article"]').click();
+  const bulle = page.locator('[data-role="volet-detail"]');
   await expect(bulle).not.toContainText(/oins cher|98,00/);
+  await page.keyboard.press('Escape');
+  await contacter(page);
   expect(await texte(page)).not.toMatch(/oins cher|98,00/);
   expect(await texte(page)).not.toContain(NOM_B);
 });

@@ -359,13 +359,18 @@ test('H1 : « Coût de la hausse récente » : le même montant sur la carte, da
   const fiche = page.locator('[data-role="negociation-fiche"]').filter({ visible: true });
   // La fiche « négociation simplifiée » (N3) dit le même montant dans sa phrase (plus de cartes par article) ; l'avoir est dans « Pour toi seulement ».
   // NG3 : le même montant dans le chiffre « En jeu dans les négociations en cours » (les deux chiffres remplacent la phrase) ; la hausse de chaque article s'écrit « 100 € / an » comme dans le dessin validé (avec « ≈ », comme les autres écrans).
+  await fiche.locator('[data-onglet="en-cours"]').first().click();
   const enCours = Number((await fiche.locator('[data-role="chiffre-en-cours"] .nf-chiffre-enjeu strong').innerText()).replace(/[^\d]/g, ''));
+  await fiche.locator('[data-onglet="a-decider"]').first().click(); // 24/12/2026 : chaque chiffre est dans son onglet
   const aDecider = Number((await fiche.locator('[data-role="chiffre-a-decider"] .nf-chiffre-enjeu strong').innerText()).replace(/[^\d]/g, ''));
+  await fiche.locator('[data-onglet="en-cours"]').first().click();
   expect(enCours + aDecider).toBe(400); // les deux chiffres se partagent l'ancien total
   await expect(fiche.locator('[data-role="chiffre-en-cours"]')).toContainText(/150,00\s€/);
-  await expect(fiche.locator('[data-role="chiffre-a-decider"]')).toContainText(/À décider : coût de la hausse récente\s*50,00\s€/);
+  await fiche.locator('[data-onglet="a-decider"]').first().click();
+  await expect(fiche.locator('[data-role="chiffre-a-decider"]')).toContainText(/À décider : coût de la hausse récente\s*:?\s*50,00\s€/);
+  await fiche.locator('[data-onglet="en-cours"]').first().click();
   await expect(fiche.locator('[data-role="enjeu-article"][data-decision="d1"] strong')).toHaveText(/^≈ 100\s€$/);
   await fiche.locator('[data-action="contacter-groupe"]').click();
-  await expect(fiche.locator('[data-role="pour-toi-avoir"]')).toBeVisible();
-  await fiche.screenshot({ path: `${DOSSIER}H1-fiche.png`, animations: 'disabled' });
+  await expect(page.locator('.nf-dialogue [data-role="pour-toi-avoir"]')).toBeVisible();
+  await page.screenshot({ path: `${DOSSIER}H1-fiche.png`, animations: 'disabled' });
 });

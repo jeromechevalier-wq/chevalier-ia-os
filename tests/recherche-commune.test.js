@@ -16,6 +16,7 @@ import { chantiersOuverts } from '../js/modules/achatsfactures/affectation-logiq
 import * as Fournisseurs from '../js/modules/achatsfournisseurs/logique.js';
 import * as Articles from '../js/modules/achatsarticles/logique.js';
 import { filtrerNegociations } from '../js/modules/tableauachats/negociations-logique.js';
+import { correspond as articleNegocie } from '../js/modules/achatscommun/negociation-onglets.js';
 import { correspond as prix } from '../js/modules/tableauachats/prix.js';
 import { chercherFournisseurs } from '../js/modules/tableauachats/fournisseurs.js';
 import { clientsSuggeres } from '../js/modules/achatscommun/clients-chantiers.js';
@@ -109,6 +110,7 @@ const LISTES = [
   ['Fournisseurs par article', (n, s) => Fournisseurs.articleTrouve({ nom: 'Tiers', ibans: [] }, s, [{ designation: n }]) === n],
   ['Articles', (n, s) => Articles.filtrerArticles([articleAchat(n)], { ...Articles.CRITERES_ARTICLES_VIDES, recherche: s }).length === 1],
   ['Articles, filtre Article', (n, s) => Articles.filtrerArticles([{ ...articleAchat('Tiers'), article: { designation: n } }], { ...Articles.CRITERES_ARTICLES_VIDES, article: s }).length === 1],
+  ['Négociations d’un fournisseur', (n, s) => articleNegocie(n, s)],
   ['Négociations', (n, s) => filtrerNegociations([{ fournisseur: n, fournisseur_id: 'f', designation: 'Sable' }], { recherche: s }).length === 1],
   ['Prix et lignes', (n, s) => prix({ designation: 'Sable', reference_fournisseur: '', fournisseur: n }, s)],
   ['Tableau de bord, fournisseurs', (n, s) => chercherFournisseurs([{ nom: n, siren: '' }], s).length === 1],
@@ -234,6 +236,7 @@ const CHAMPS = {
   'js/modules/achatschantiers/ecran.js': 'Chantiers',
   'js/modules/achatschantiers/fenetre.js': 'Clients proposés',
   'js/modules/achatscommun/fiche.js': 'Clients proposés',
+  'js/modules/achatscommun/negociation-fournisseur-simple-vue.js': 'Négociations d’un fournisseur',
   'js/modules/achatsfactures/affectation-etape.js': 'Affectation : chantiers',
   'js/modules/achatsfactures/categories-reglages.js': '= correspondSaisie',
   'js/modules/achatsfactures/comptes-etape.js': 'Comptes d’une facture',
