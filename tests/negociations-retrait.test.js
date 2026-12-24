@@ -10,7 +10,7 @@ import { TEXTES } from '../js/modules/achatscommun/a-negocier.js';
 import { bilanEnvois } from '../js/modules/achatscommun/negociation-fournisseur-contact.js';
 import { VUES_HAUSSES, vueParId, vueDeSegments, AVIS_VUE_RETIREE, estVueRetiree } from '../js/modules/tableauachats/vues-hausses.js';
 import { etatDepartDuPoste, etatInitial } from '../js/modules/tableauachats/etat-hausses.js';
-import { demanderEvidence, appliquerEvidence, oublierEvidence, poserAvisListe, prendreAvisListe, AVIS_DECISION_INTROUVABLE } from '../js/modules/achatscommun/negociation-evidence.js';
+import { demanderEvidence, appliquerEvidence, evidenceDemandee, oublierEvidence, poserAvisListe, prendreAvisListe, AVIS_DECISION_INTROUVABLE } from '../js/modules/achatscommun/negociation-evidence.js';
 import { decisionDuLien } from '../js/modules/tableauachats/negociations-logique.js';
 
 const racine = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -116,12 +116,13 @@ test('N5-11 un état gardé depuis l\u2019ancienne vue « Négociations » de Pr
   assert.equal(etatDepartDuPoste(garde, 'a-traiter')?.vue, 'a-traiter');
 });
 
-test('N5-12 la mise en évidence marche aussi sur une négociation terminée et ouvre son tiroir', () => {
-  const detail = { open: false, parentElement: null, closest: () => null };
-  const ligne = { dataset: { decision: 'd9' }, setAttribute() {}, scrollIntoView() {}, closest: (s) => (s === 'details' ? detail : null) };
+// 24/12/2026 (liste à onglets) : plus de tiroir des négociations terminées ; l'écran lit la décision demandée, ouvre son onglet, puis la ligne est mise en évidence.
+test('N5-12 la mise en évidence marche aussi sur une négociation terminée : la demande est lisible avant (pour ouvrir son onglet), puis la ligne est marquée', () => {
+  const ligne = { dataset: { decision: 'd9' }, setAttribute() {}, scrollIntoView() {} };
   const racine = { querySelector() {}, querySelectorAll: (sel) => (sel.includes('negociation-terminee') ? [ligne] : []) };
   demanderEvidence('d9');
+  assert.equal(evidenceDemandee(), 'd9', 'l’écran sait quel onglet ouvrir');
   assert.equal(appliquerEvidence(racine), true);
   assert.equal(ligne.dataset.evidence, '1');
-  assert.equal(detail.open, true, 'le tiroir des négociations terminées est ouvert');
+  assert.equal(evidenceDemandee(), null, 'la demande est oubliée');
 });

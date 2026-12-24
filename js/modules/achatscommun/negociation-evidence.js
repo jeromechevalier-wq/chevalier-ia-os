@@ -10,6 +10,8 @@ let avis = null;
 
 /** Demande la mise en évidence de la ligne d'une décision sur la prochaine fiche de fournisseur dessinée. */
 export function demanderEvidence(id, maintenant = Date.now()) { decision = id ? { id: String(id), avant: maintenant + DELAI_EVIDENCE_MS } : null; }
+/** La décision dont la ligne attend d'être mise en évidence (null : aucune, ou demande trop vieille) : l'écran ouvre d'abord son onglet. */
+export const evidenceDemandee = (maintenant = Date.now()) => (decision && maintenant <= decision.avant ? decision.id : null);
 /** Met la ligne demandée en évidence dans `racine` (data-decision, ligne « en cours » ou « nouvelle hausse »), la fait défiler, et oublie la demande. Rend vrai si la ligne a été trouvée. */
 export function appliquerEvidence(racine, maintenant = Date.now()) {
   if (!decision || !racine?.querySelector) return false;
@@ -17,7 +19,6 @@ export function appliquerEvidence(racine, maintenant = Date.now()) {
   const ligne = [...racine.querySelectorAll('[data-role="ligne-en-cours"][data-decision], [data-role="negociation-terminee"][data-decision]')].find((l) => l.dataset.decision === decision.id);
   if (!ligne) return false;
   decision = null;
-  for (let d = ligne.closest?.('details'); d; d = d.parentElement?.closest?.('details')) d.open = true; // une négociation terminée est dans un tiroir : on l'ouvre
   ligne.dataset.evidence = '1';
   ligne.setAttribute('aria-current', 'true');
   try { ligne.scrollIntoView({ block: 'center' }); } catch { /* pas de défilement possible : la ligne reste en évidence */ }

@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { creerGestionnaireBasePorte, validerConfiguration, LECTURES_NAVIGATEUR, LECTURES_ASSISTANT, LECTURES_INTERDITES_N8N, RPC_INTERDITES_N8N, RPC_PERMISES_N8N, RPC_NAVIGATEUR } from '../functions/src/base/porte-base.js';
 import { SQL_CATALOGUE_RELATIONS, SQL_CATALOGUE_FONCTIONS } from '../functions/src/base/porte-requetes.js';
+import { deplierRejeu } from './_rejeu-base.js';
 
 const lire = (chemin) => readFileSync(new URL(`../${chemin}`, import.meta.url), 'utf8');
 const MIGRATION = lire('outils/base/migrations/137_carnets_hausses.sql');
@@ -150,7 +151,7 @@ describe('CH-33 le texte de 137', () => {
   });
   test('CH-33 137 est rejouée par les tests 51 et 56 ; le test 60 (droits de la lecture IA) ne nomme rien de neuf', () => {
     for (const f of ['51_espace_id_partout.sql', '56_rejeu_robot_courrier.sql']) {
-      const t = lire(`outils/base/tests/${f}`);
+      const t = deplierRejeu(lire(`outils/base/tests/${f}`));
       assert.match(t, /\\ir \.\.\/migrations\/134_reperes_archivage_autre_voie\.sql\n(\\ir \.\.\/migrations\/13[56]_[a-z_]+\.sql\n)*\\ir \.\.\/migrations\/137_carnets_hausses\.sql\n/, f);
     }
     const t60 = lire('outils/base/tests/60_lecture_courrier.sql');

@@ -98,12 +98,15 @@ describe('N10 export', () => {
 
 describe('N8 adresses', () => {
   test('N8 `negociations` n’est jamais un identifiant de fournisseur ; la fiche garde sa place ; une adresse en trop est refusée', () => {
-    assert.deepEqual(lireAdresseFournisseurs(['liste']), { valide: true, negociation: false, fiche: null });
-    assert.deepEqual(lireAdresseFournisseurs(['liste', 'f1']), { valide: true, negociation: false, fiche: 'f1' });
-    assert.deepEqual(lireAdresseFournisseurs(['liste', 'negociations']), { valide: true, negociation: true, fiche: null });
-    assert.deepEqual(lireAdresseFournisseurs(['liste', 'negociations', 'f1']), { valide: true, negociation: true, fiche: 'f1' });
+    assert.deepEqual(lireAdresseFournisseurs(['liste']), { valide: true, negociation: false, fiche: null, onglet: null });
+    assert.deepEqual(lireAdresseFournisseurs(['liste', 'f1']), { valide: true, negociation: false, fiche: 'f1', onglet: null });
+    assert.deepEqual(lireAdresseFournisseurs(['liste', 'negociations']), { valide: true, negociation: true, fiche: null, onglet: null });
+    assert.deepEqual(lireAdresseFournisseurs(['liste', 'negociations', 'f1']), { valide: true, negociation: true, fiche: 'f1', onglet: null });
+    assert.equal(lireAdresseFournisseurs(['liste', 'negociations', 'f1', 'en-cours']).onglet, 'en-cours'); // N2 (24/12/2026) : l'onglet est dans l'adresse
     assert.equal(lireAdresseFournisseurs(['liste', 'f1', 'x']).valide, false);
-    assert.equal(lireAdresseFournisseurs(['liste', 'negociations', 'f1', 'x']).valide, false);
+    // N2 (brief, 24/12/2026) : un onglet inconnu retombe sur l'onglet par défaut ; un segment de plus encore est refusé.
+    assert.deepEqual(lireAdresseFournisseurs(['liste', 'negociations', 'f1', 'x']), { valide: true, negociation: true, fiche: 'f1', onglet: null });
+    assert.equal(lireAdresseFournisseurs(['liste', 'negociations', 'f1', 'en-cours', 'x']).valide, false);
     assert.equal(lireAdresseFournisseurs([]).valide, false);
   });
 });

@@ -48,7 +48,7 @@ describe('choix des tests de la base', () => {
     assert.deepEqual(vrai(['M', 'tester-porte.mjs']).fichiers, noms.filter(duSocle));
     for (const t of [...tests, ...scripts, ...migrations]) assert.ok(!/^\s*\\(?:i|ir|include|include_relative|!)\s*\S*\.(?:mjs|sh)\b/m.test(t.sql), t.nom);
     const requis = [...readFileSync(new URL('tester.js', BASE), 'utf8').matchAll(/require\('(\.[^']+)'\)/g)].map((m) => m[1]);
-    assert.deepEqual(requis, ['./choisir-tests.js']);
+    assert.deepEqual(requis, ['./choisir-tests.js', './liste-migrations.js']);
   });
   test('une migration : les tests des objets touchés et de ce qui en dépend', () => {
     assert.deepEqual(petit('alter table t_a add column b int;').fichiers, ['01_structure.sql', '20_table.sql', '21_fonction.sql']);

@@ -327,7 +327,7 @@ describe('A1-8 mode strict : quatre pannes avalées par l’écran arrêtent le 
     assert.equal(await lireFacturesTest(client), null);
     await assert.rejects(client.lire('chantiers', {}));
     assert.equal(pannes.size, 0);
-    assert.deepEqual([...LECTURES_SURVEILLEES].sort(), ['etablissements_fournisseur', 'fournisseurs', 'v_bons_deja_factures', 'v_corrections_facture', 'v_factures_corrections_etat', 'v_factures_points_acquittes', 'v_factures_test', 'v_ibans_reconnus']);
+    assert.deepEqual([...LECTURES_SURVEILLEES].sort(), ['etablissements_fournisseur', 'factures_meme_refus', 'fournisseurs', 'v_bons_deja_factures', 'v_corrections_facture', 'v_factures_corrections_etat', 'v_factures_points_acquittes', 'v_factures_test', 'v_ibans_reconnus']);
   });
   test('A1-8 strict : dans le service, une panne avalée = 503 lecture_partielle, rien d’écrit, file non close, transaction annulée', async () => {
     // La vue des IBAN reconnus existe (catalogue) mais sa lecture tombe en panne : la lecture de l'écran rend [], le service la voit quand même.

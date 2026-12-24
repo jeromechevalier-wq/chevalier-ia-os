@@ -7,6 +7,7 @@ import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { RPC_NAVIGATEUR, RPC_INTERDITES_N8N, RPC_ASSISTANT, LECTURES_NAVIGATEUR, LECTURES_ASSISTANT, creerGestionnaireBasePorte, validerConfiguration } from '../functions/src/base/porte-base.js';
 import { SQL_CATALOGUE_RELATIONS, SQL_CATALOGUE_FONCTIONS } from '../functions/src/base/porte-requetes.js';
+import { deplierRejeu } from './_rejeu-base.js';
 
 const RACINE = new URL('..', import.meta.url).pathname;
 const lire = (chemin) => readFileSync(join(RACINE, chemin), 'utf8');
@@ -46,8 +47,8 @@ describe('P8 préférences par personne : la migration 059', () => {
   test('P8.11 059 est dans les listes de rejeu complet des tests 51 et 56 (une fois dans le 51, deux fois dans le 56), après la 057', () => {
     const ligne = '\\ir ../migrations/059_preferences_personnes.sql';
     const apres57 = (t) => t.split('\n').map((l, i, a) => (l === '\\ir ../migrations/057_pont_achats_courrier.sql' ? a[i + 1] : null)).filter((x) => x !== null);
-    const t51 = lire('outils/base/tests/51_espace_id_partout.sql');
-    const t56 = lire('outils/base/tests/56_rejeu_robot_courrier.sql');
+    const t51 = deplierRejeu(lire('outils/base/tests/51_espace_id_partout.sql'));
+    const t56 = deplierRejeu(lire('outils/base/tests/56_rejeu_robot_courrier.sql'));
     assert.equal(t51.split('\n').filter((l) => l === ligne).length, 1, 'test 51');
     assert.equal(t56.split('\n').filter((l) => l === ligne).length, 2, 'test 56 (rejeu complet et rejeu refusé avec email_jerome)');
     for (const t of [t51, t56]) for (const suivante of apres57(t)) assert.ok(suivante === ligne || suivante.startsWith('\\ir ../migrations/058_'), `la 059 suit la 057 (ou la 058) : ${suivante}`);
