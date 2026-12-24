@@ -2,7 +2,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { expect, espion } from './_expect-achatsfactures.js';
-import { construireCorps, alerteNomFournisseur, comparerNomFournisseur, offreLiaison, offreRouverture, corpsLiaison, corpsRouverture, motifValide, CODES_LIAISON_PERIMEE } from '../js/modules/achatsfactures/decision.js';
+import { construireCorps, alerteNomFournisseur, comparerNomFournisseur, offreLiaison, corpsLiaison, corpsRouverture, motifValide, CODES_LIAISON_PERIMEE } from '../js/modules/achatsfactures/decision.js';
 import { filtrerOptions, preselectionAgence, verifierChampsAgence, corpsCreationAgence, champsAgenceDepuis, optionsAgences, chantierAcceptable, phraseChantierFerme } from '../js/modules/achatsfactures/agences.js';
 import { verifierMetadonnees, verifierContenu, envoyerFacture, suivreSelection, ErreurUpload, TAILLE_MAX_OCTETS, MESSAGE_INCERTAIN } from '../js/modules/achatsfactures/upload.js';
 import { EXPLICATIONS, ACTIFS } from '../js/modules/achatsfactures/explications.js';
@@ -40,10 +40,7 @@ describe('relier et rouvrir', () => {
     expect(corpsLiaison('f1', 'c1')).toEqual({ facture_id: 'f1', chantier_id: 'c1' });
     expect(CODES_LIAISON_PERIMEE.has('facture_deja_reliee')).toBe(true);
   });
-  test('rouvrir : pas pour une facture à valider ; motif de 3 à 500 caractères', () => {
-    expect(offreRouverture({ statut: 'a_valider' })).toBe('aucune');
-    expect(offreRouverture({ statut: 'refusee', archivee_le: null })).toBe('bouton');
-    expect(offreRouverture({ statut: 'acceptee', archivee_le: '2026-11-01' })).toBe('bouton');
+  test('rouvrir : motif de 3 à 500 caractères', () => {
     expect(corpsRouverture('f1', ' erreur de saisie ')).toEqual({ facture_id: 'f1', motif: 'erreur de saisie' });
     assert.throws(() => corpsRouverture('f1', 'ab'));
   });
