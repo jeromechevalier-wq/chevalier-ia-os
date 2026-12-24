@@ -327,6 +327,7 @@ select pg_temp.entrer(null, '');
 \ir ../migrations/176_regroupement_unite_retiree.sql
 \ir ../migrations/177_memoire_choix_ia.sql
 \ir ../migrations/178_etoile_par_lien.sql
+\ir ../migrations/180_bl_ecritures_main.sql
 \ir ../migrations/181_comptes_achats.sql
 \ir ../migrations/183_nom_chantier_pas_une_personne.sql
 \ir aides.inc
