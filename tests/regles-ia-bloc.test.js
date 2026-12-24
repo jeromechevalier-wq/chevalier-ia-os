@@ -209,7 +209,7 @@ describe('OB l’ordre en bloc « toutes les factures restantes »', () => {
         refuse(400, 'filtres_exclusifs'), action);
     }
     assert.equal(base.ouvertures(), 0);
-    assert.equal(MESSAGES_BLOC.filtres_exclusifs, 'Un seul filtre à la fois : une date (acceptée avant) OU toutes les factures restantes.');
+    assert.equal(MESSAGES_BLOC.filtres_exclusifs, 'Un seul filtre à la fois : une date (comptée avant) OU toutes les factures restantes.');
   });
   test('OB.4 Jérôme seul : éditeur client, lecteur, bot, assistant d’un client, n8n refusés AVANT la base', async () => {
     const { s, base } = service();

@@ -272,7 +272,7 @@ describe('critère 7 : refuser une suggestion, corriger un validé', () => {
 
 describe('critère 8 : cas vide et cas d’erreur', () => {
   it('8 : textes du cas vide et de l’erreur de lecture', () => {
-    expect(TEXTE_VIDE).toBe('Aucun article pour l’instant : ils apparaissent quand tu acceptes des factures avec leurs lignes.')
+    expect(TEXTE_VIDE).toBe('Aucun article pour l’instant : ils apparaissent quand des factures avec leurs lignes comptent.')
     expect(TEXTE_ERREUR_LECTURE).toMatch(/Impossible de charger les articles/)
   })
   it('8 : 4xx = message du serveur ; 5xx = phrase générique ; erreur sans message = phrase générique', () => {

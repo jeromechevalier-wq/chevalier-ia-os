@@ -23,7 +23,7 @@ export const fichierFactures = (factures) => ({
 });
 export const fichierChantiers = (chantiers) => ({
   nom: 'chantiers',
-  entetes: ['Chantier', 'Client', 'Budget HT', 'Accepté HT', 'En attente HT', '% du budget'],
+  entetes: ['Chantier', 'Client', 'Budget HT', 'Compté HT', 'En attente HT', '% du budget'],
   lignes: chantiers.map((c) => [c.chantier, c.client ?? '', num(c.budget_ht), num(c.accepte_ht), num(c.en_attente_ht), num(c.pct_budget_consomme)]),
 });
 export const fichierArticles = (articles) => ({

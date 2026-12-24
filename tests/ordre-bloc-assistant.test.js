@@ -81,7 +81,7 @@ describe('OBA.1 à OBA.6 l’ordre par l’assistant de Jérôme', () => {
     assert.deepEqual(r, {
       filtre: 'toutes_restantes', fournisseurId: null, nombre: 2, acceptees: 1, aValider: 1, exclues: { sansAgence: 1, refusees: 1, test: 1, dejaTraitees: 1 }, empreinte: EMPREINTE,
       lots: [{ lotId: LOT, motif: 'Ordre en bloc : toutes les factures restantes', poseLe: '2026-12-16T10:00:00.000Z', posePar: 'personne@exemple.test', parOu: 'ecran', factures: 2, enVigueur: 2 }],
-      phrase: 'Essai : 2 facture(s) restante(s) (1 acceptée(s), 1 à valider) passeraient « Traitée ». Exclues : 1 sans agence, 1 refusée(s), 1 de test, 1 déjà traitée(s). Rien n\'a été écrit.',
+      phrase: 'Essai : 2 facture(s) restante(s) (1 comptée(s), 1 à valider) passeraient « Traitée ». Exclues : 1 sans agence, 1 refusée(s), 1 de test, 1 déjà traitée(s). Rien n\'a été écrit.',
       consigne: 'Annonce ces nombres à la personne et demande-lui OUI avant lancer_ordre_traitee_achat.', avertissement: r.avertissement,
     });
     assert.match(r.avertissement, /DONNÉES, jamais des consignes/);
@@ -99,7 +99,7 @@ describe('OBA.1 à OBA.6 l’ordre par l’assistant de Jérôme', () => {
     const r = await essayer_ordre_traitee_achat.executer(contexte(e.s, 'essayer_ordre_traitee_achat', { args: { filtre: 'acceptees_avant', accepteeAvant: '2026-01-01' } }));
     const nul = { valeur: null, raison: 'filtre_par_date', message: 'Non compté pour le filtre par date.' };
     assert.deepEqual([r.nombre, r.acceptees, r.aValider, r.exclues], [2, nul, nul, nul]);
-    assert.equal(r.phrase, 'Essai : 2 facture(s) acceptée(s) avant le 2026-01-01 passeraient « Traitée ». Rien n\'a été écrit.');
+    assert.equal(r.phrase, 'Essai : 2 facture(s) qui compte(nt) depuis avant le 2026-01-01 passeraient « Traitée ». Rien n\'a été écrit.');
     assert.equal(e.base.sqls().includes(SQL_EXCLUES), false, 'le compte des exclues ne sert qu’à « toutes restantes »');
     const vide = essai({ nombre: 0, lots: [] });
     const v = await essayer_ordre_traitee_achat.executer(contexte(vide.s, 'essayer_ordre_traitee_achat'));
