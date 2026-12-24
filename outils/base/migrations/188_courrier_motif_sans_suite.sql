@@ -27,8 +27,9 @@ end $$;
 -- ------------------------------------------------------------------ 1. La colonne et sa borne
 alter table public.courrier_tris add column if not exists motif text;
 comment on column public.courrier_tris.motif is 'Pourquoi la pièce est classée « Sans suite » : la phrase écrite par la personne au moment du tri (facultative, 500 caractères au plus). Vide pour toute autre étiquette et pour un tri automatique.';
+-- Écrite sans « between » : 010, rejouée, retire et repose les « …_liste » ; avec « between », sa définition changerait de forme (test 15).
 select public.poser_contrainte_liste('courrier_tris', 'courrier_tris_motif_liste',
-  $x$motif is null or (char_length(motif) between 1 and 500 and motif = btrim(motif) and motif !~ '[\x00-\x1f\x7f]')$x$);
+  $x$motif is null or (char_length(motif) >= 1 and char_length(motif) <= 500 and motif = btrim(motif) and motif !~ '[\x00-\x1f\x7f]')$x$);
 
 -- ------------------------------------------------------------------ 2. Le cadenas (il lit les étiquettes avec les droits de l'appelant : `porte`, seul rôle qui ajoute un tri)
 create or replace function public.courrier_tri_motif_borne() returns trigger
