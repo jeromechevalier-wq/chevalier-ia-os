@@ -1,4 +1,6 @@
 -- 181 : L'ÉTAPE « COMPTES » ET LE CARNET À UN SEUL ÉTAGE. Données INVENTÉES seulement, exemples à 100 €. Critères CO-B1 à CO-B14. Aides reprises des tests 177 et 178.
+-- Depuis 186 (24/12/2026) : un compte choisi pour TOUTE LA FACTURE ne retient plus l'article, il fait naître le lien du fournisseur (prouvé par le test 186). Ici on prouve les liens d'ARTICLES :
+-- choisir() retire donc aussitôt le lien du fournisseur, et les articles s'apprennent sur les lignes.
 -- Chaque geste est un ordre séparé quand la date compte (now() est la même dans un bloc). Ces tests ne font PAS partie de la coche GitHub « Tests ».
 \ir aides.inc
 set lock_timeout = '20s';
@@ -12,6 +14,7 @@ select pg_temp.entrer('espace-a', 'alice@exemple.test');
 \ir ../migrations/178_etoile_par_lien.sql
 \ir ../migrations/181_comptes_achats.sql
 \ir ../migrations/181_comptes_achats.sql
+\ir ../migrations/186_compte_du_fournisseur.sql
 \ir aides.inc
 
 create or replace function pg_temp.devant(p_espace text, p_qui text, p_par_ou text default 'ecran') returns void language plpgsql as $$
@@ -88,11 +91,17 @@ create or replace function pg_temp.co(p_f text, p_pos int default null) returns 
 $$;
 create or replace function pg_temp.cpt(p_numero text) returns uuid language sql as $$ select c.id from public.v_comptes_comptables c where c.numero = p_numero $$;
 -- choisir(facture, position, numéro | comme | vide)
-create or replace function pg_temp.choisir(p_f text, p_pos int, p_quoi text) returns text language sql as $$
+create or replace function pg_temp.choisir_seul(p_f text, p_pos int, p_quoi text) returns text language sql as $$
   select public.affecter_compte(v.facture_id, case when v.ligne_id is null then 'facture' else 'ligne' end, v.ligne_id,
            case p_quoi when 'comme' then 'comme_au_dessus' when 'vide' then 'a_choisir' else 'compte' end, pg_temp.cpt(p_quoi), v.ordre, current_setting('app.utilisateur')) ->> 'resultat'
     from public.v_comptes_facture v where v.facture_id = pg_temp.id(p_f) and v."position" is not distinct from p_pos and (p_pos is not null or v.ligne_id is null)
 $$;
+create or replace function pg_temp.choisir(p_f text, p_pos int, p_quoi text) returns text language plpgsql as $$
+declare v text := pg_temp.choisir_seul(p_f, p_pos, p_quoi);
+begin
+  if p_pos is null then perform public.supprimer_lien_compte(n.id) from public.carnet_comptes n where n.cle = 'f:' and n.archive_le is null; end if;
+  return v;
+end $$;
 create or replace function pg_temp.cat(p_f text, p_pos int, p_cat text) returns void language sql as $$
   select public.affecter_facture(pg_temp.id(p_f), 'quoi', case when p_pos is null then 'facture' else 'ligne' end, null, case when p_pos is not null then pg_temp.lig(p_f, p_pos) end, null, 'categorie', null, p_cat, null,
     null, (select i.chantier_id from public.factures_identite i where i.id = pg_temp.id(p_f)), current_setting('app.utilisateur'))
@@ -135,15 +144,19 @@ select pg_temp.egal((select count(*)::int from public.comptes_factures) + (selec
 select pg_temp.egal(pg_temp.choisir('F1', 2, '606300'), 'ecrit', 'CO-B2 : valider la proposition de la ligne');
 select pg_temp.egal(pg_temp.carnet('Disque'), '606300 manuel 1', 'CO-B2 : né d''une proposition validée');
 select pg_temp.egal(pg_temp.choisir('F1', null, '601000'), 'ecrit', 'CO-B2 : la facture');
-select pg_temp.egal(concat_ws(' / ', pg_temp.carnet('Ciment'), pg_temp.carnet('Sable'), coalesce(pg_temp.carnet('Mini-pelle'), 'rien'), pg_temp.carnet('Disque')), '601000 manuel 1 / 601000 manuel 1 / rien / 606300 manuel 1', 'CO-B2 : les lignes qui suivent la facture, elles seules');
+select pg_temp.egal(concat_ws(' / ', coalesce(pg_temp.carnet('Ciment'), 'rien'), coalesce(pg_temp.carnet('Sable'), 'rien'), coalesce(pg_temp.carnet('Mini-pelle'), 'rien'), pg_temp.carnet('Disque')), 'rien / rien / rien / 606300 manuel 1', 'CO-B2 : choisir pour la facture ne retient aucun article (186)');
 select pg_temp.egal(pg_temp.choisir('F1', null, '601000'), 'deja_pose', 'CO-B2 : deux clics, une ligne');
 select pg_temp.egal(pg_temp.co('F1', 1), 'herite 601000', 'CO-B2 : la ligne suit toujours');
 
 -- ------------------------------------------------------------------ CO-B3 : changer le compte de la facture ne change pas une ligne qui a son propre compte
 select pg_temp.choisir('F1', null, '606400');
 select pg_temp.egal(concat_ws(' / ', pg_temp.co('F1', 1), pg_temp.co('F1', 2)), 'herite 606400 / valide 606300', 'CO-B3 : la ligne suivie bouge, celle qui a son compte reste');
-select pg_temp.egal(concat_ws(' / ', pg_temp.carnet('Ciment'), pg_temp.carnet('Disque')), '606400 manuel 0 / 606300 manuel 1', 'CO-B3 : le lien né ici est corrigé, l''autre pas');
+select pg_temp.egal(concat_ws(' / ', coalesce(pg_temp.carnet('Ciment'), 'rien'), pg_temp.carnet('Disque')), 'rien / 606300 manuel 1', 'CO-B3 : le carnet des articles ne bouge pas');
 select pg_temp.choisir('F1', null, '601000');
+-- Les articles s'apprennent sur leur ligne.
+select pg_temp.fa('F1b', 'A', array['Ciment', 'Sable'], array['C-1', 'S-1']);
+select pg_temp.choisir('F1b', 1, '601000'), pg_temp.choisir('F1b', 2, '601000');
+select pg_temp.egal(concat_ws(' / ', pg_temp.carnet('Ciment'), pg_temp.carnet('Sable')), '601000 manuel 0 / 601000 manuel 0', 'CO-B3 : appris sur les lignes');
 
 -- ------------------------------------------------------------------ CO-B4 : l'article prime sur la facture ; un article inconnu suit ; le code compte, pas la désignation à rallonge
 select pg_temp.fa('F2', 'A', array['CIMENT gris 35 kg palette n° 12', 'Disque à tronçonner', 'Gravier'], array['c-1', 'D 1', 'G-1']);
@@ -223,7 +236,7 @@ select public.regler_mode_compte(v.id, 'auto', v.mode_ia) from public.v_carnet_c
 create temp table avant as select (select count(*) from public.carnet_comptes) as n, (select count(*) from public.carnet_comptes_verdicts) as v;
 select pg_temp.egal(pg_temp.co('G2'), 'propose 601000 carnet', 'CO-B8 : le même compte partout');
 select pg_temp.egal(pg_temp.passe(), '1/1/0', 'CO-B8 : le lien du disque vient de renaître et d''être remis en automatique : seul le sable de G1');
-select pg_temp.egal(concat_ws(' / ', pg_temp.co('G1', 1), pg_temp.co('G1', 2), pg_temp.co('G1', 3)), 'propose 601000 carnet / propose 601000 carnet / valide 601000', 'CO-B8 : ligne par ligne');
+select pg_temp.egal(concat_ws(' / ', pg_temp.co('G1', 1), pg_temp.co('G1', 2), pg_temp.co('G1', 3)), 'propose 601000 carnet / herite / valide 601000', 'CO-B8 : ligne par ligne');
 select pg_temp.fa('G4', 'A', array['Disque', 'Disque'], array['D-1', 'D-1']);
 select pg_temp.egal(pg_temp.passe(), '1/1/0', 'CO-B8 : toute la facture d''un coup');
 select pg_temp.egal(concat_ws(' / ', pg_temp.co('G4'), pg_temp.co('G4', 1)), 'valide 601000 / herite 601000', 'CO-B8 : posé');
@@ -324,11 +337,14 @@ select pg_temp.egal(bool_or(has_table_privilege(r, 'public.' || t, 'select')), f
 -- ------------------------------------------------------------------ CO-B12 : retour arrière (deux fois), puis réinstallation : rien de perdu
 create temp table reste as select (select count(*) from public.comptes_factures) as a, (select count(*) from public.carnet_comptes) as b;
 select pg_temp.entrer('espace-a', 'migration');
+\ir ../scripts/186-revenir.sql
+select pg_temp.entrer('espace-a', 'migration');
 \ir ../scripts/181-revenir.sql
 \ir ../scripts/181-revenir.sql
 select pg_temp.egal(strpos(pg_get_functiondef('public.ligne_lue_touchee(uuid)'::regprocedure), 'comptes_factures') + strpos(pg_get_functiondef('public.facture_a_lignes_affectees(uuid)'::regprocedure), 'comptes_factures'), 0, 'CO-B12 : les deux gardes de la relecture au texte d''avant');
 select pg_temp.egal(has_table_privilege('porte', 'public.v_comptes_facture', 'select') or has_function_privilege('porte', 'public.valider_comptes_auto(integer)', 'execute'), false, 'CO-B12 : fermé');
 select pg_temp.entrer('espace-a', 'migration');
 \ir ../migrations/181_comptes_achats.sql
+\ir ../migrations/186_compte_du_fournisseur.sql
 select pg_temp.entrer('espace-a', 'alice@exemple.test');
 select pg_temp.egal((select r.a = (select count(*) from public.comptes_factures) and r.b = (select count(*) from public.carnet_comptes) from reste r), true, 'CO-B12 : aucune ligne perdue');
