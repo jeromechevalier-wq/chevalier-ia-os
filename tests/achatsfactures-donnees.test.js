@@ -384,11 +384,13 @@ async function lecturesDeLaPage(client, factureId) {
     creerDonneesBl({ client, actions: {} }).lireBons(f.id), // 157 : l'étape « Bons de livraison »
     f.statut !== 'refusee' ? dn.lireLiensAgence(f.id) : Promise.resolve(null), dn.lireBonsDejaFactures(f.id)]); // 178 : l'étoile de l'agence ; 175 ; A4 (22/12/2026) : « compte depuis le … » (vue 145), sauf une facture rejetée ; spec 10, PR 10d : l'état calculé, et le rejet d'une facture rejetée ; PR 12c-2 : les repères
   let voisinesLues = me.status === 'fulfilled' ? me.value : null;
+  let testsLus = null; // comme examiner.js : la liste des factures de test, une seule lecture par chargement
+  const lireTestsTous = () => (testsLus ??= dn.lireTestFacture(null));
   if (Array.isArray(voisinesLues) && voisinesLues.some((a) => a.statut === 'acceptee')) {
-    const testsTous = await dn.lireTestFacture(null).catch(() => null);
+    const testsTous = await lireTestsTous().catch(() => null);
     if (testsTous?.has) voisinesLues = voisinesLues.map((a) => (testsTous.has(a.id) ? { ...a, test: true } : a));
   }
-  await lireContenuFiche(dn, f, voisinesLues, me.status === 'rejected');
+  await lireContenuFiche({ ...dn, lireTestFacture: (id) => (id === null ? lireTestsTous() : dn.lireTestFacture(id)) }, f, voisinesLues, me.status === 'rejected');
   // Contrôles 0 : fournisseur de 500 factures ou plus (voisines null, lecture réussie) : la lecture ciblée du « Doublon » (examiner.js).
   if (me.status === 'fulfilled' && me.value === null) await dn.listerMemeCleDoublon(f).catch(() => null);
   await dn.listerMemeNumero(f).catch(() => null); // FOU1 : facture sans SIREN, les factures de l'espace au même numéro
@@ -467,7 +469,7 @@ describe('PERF1 · P5 T-PLAN (V3) : le plan de lectures de la page d’une factu
       'articles_reference', 'liens_articles', 'historique_total', 'affectation_endroits', 'discussions_articles', 'suivis_articles', 'negociations', 'lettres', 'corr_lignes', 'corr_vigueur',
       'corr_doublons', 'corr_suivis_lignes', 'noms_courts_0', 'noms_courts_1', 'etat_ia', 'rejet', 'comptage', 'points_acquittes', 'agence_lue', 'bl_compte', 'bl_rapprochement', 'bl_types_0', 'bl_ecritures_0', 'bons_deja']) expect(noms.has(n)).toBe(true);
   });
-  test('V3 deux descripteurs identiques (v_factures_test jusqu’à 3 fois) : UNE requête par jouerPlan, rendue autant de fois que le plan la compte', async () => {
+  test('V3 deux descripteurs identiques (v_factures_test jusqu’à 2 fois) : UNE requête par jouerPlan, rendue autant de fois que le plan la compte', async () => {
     const { client, appels } = clientPlan(tablesPlan());
     const j = await jouerPlan(client, 'fa');
     const tous = cleDeLecture('v_factures_test', { colonnes: ['facture_id', 'marquee', 'par_fournisseur'], filtres: [], tri: ['facture_id'] });
