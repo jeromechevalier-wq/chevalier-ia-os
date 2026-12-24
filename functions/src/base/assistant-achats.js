@@ -45,7 +45,7 @@ import { resteACategoriser } from '../../partage/achats-affectation-logique.js';
 import { CATEGORIES_AFFECTATION, MESSAGES_AFFECTATION, MESSAGE_AFFECTATION_PAS_INSTALLEE, MOTS_ETAPE, motCategorie } from '../../partage/achats-affectation-mots.js';
 import { analyserRequete, sqlLecture, sqlCompte, sqlRpc, resultatRpc, cheminObjet, encoderChemin, LIMITE_MAX } from './porte-requetes.js';
 import { ErreurConnexionBase } from './cloudsql.js';
-import { controlerFacture, phraseHorsEcran, pointsAffiches, alertesAffichees, problemeLecture, luhnValide, sirenDe, tvaUeDe, avecSirenAffiche, synthese, candidatsContenu, cleNomFournisseur, cleDoublon, numeroNormalise, numerosDe, numerosSansSiren } from '../../partage/achats-controles.js';
+import { controlerFacture, phraseHorsEcran, pointsAffiches, alertesAffichees, problemeLecture, luhnValide, sirenDe, tvaUeDe, avecSirenAffiche, synthese, candidatsContenu, cleNomFournisseur, cleDoublon, numeroNormalise, numerosDe, numerosSansSiren, saisieSansNumero, memesSaisie, peutAvoirRefusMeme, refusDe } from '../../partage/achats-controles.js';
 import { PHRASES_AVERTISSEMENTS, MESSAGE_CORRECTION_PAS_INSTALLEE } from './achats-correction.js';
 import { construireCorps, corpsLiaison, motifValide, offreLiaison, MOTIF_MIN, MOTIF_MAX } from '../../partage/achats-decision.js';
 import { chantierAcceptable, phraseChantierFerme, agenceRetenue, agencesProposables, sirenDeAgence, agenceEffective, verifierChampsAgence, corpsCreationAgence, phrasesAgenceTrouvee, textePreuve, RAISONS_AGENCE } from '../../partage/achats-agences.js';
@@ -730,7 +730,13 @@ export function creerAssistantAchats({
   // ———————————————————— lectures
 
   /** Données des contrôles d'une facture, lues comme l'écran Examiner : les autres factures du même fournisseur (500 au plus) et les lignes ; null = incomplet (contrôle jamais vert). */
-  async function lireContexteControles(lire, f) {
+  /** A4 : la facture telle que les contrôles la reçoivent : « sans PDF » (a_reclamer) seulement si la vue le dit. */
+  const pourControles = (f, ctx) => (ctx?.sansPdf || ctx?.refusMeme ? { ...f, ...(ctx.sansPdf ? { sans_pdf: true } : {}), ...(ctx.refusMeme ? { refus_meme: ctx.refusMeme } : {}) } : f);
+
+  async function lireContexteControles(lire, facture) {
+    // A4 : une saisie sans PDF se contrôle sur ce qui a été tapé ; sans numéro, son « Doublon » compare le TTC et la date, avec ou sans SIREN.
+    const sansPdf = facture.statut === 'a_valider' && (await lireAReclamer(lire, [facture.id])).get(facture.id) === true;
+    const f = pourControles(facture, { sansPdf });
     const siren = f.fournisseur_siren ?? sirenDe(f.extraction);
     let meme = [];
     if (siren) {
@@ -750,7 +756,8 @@ export function creerAssistantAchats({
     }
     // Contrôles 0 (22/12/2026) : fournisseur de 500 factures ou plus (`meme` null) : le « Doublon » lit seulement les factures de même numéro (sinon même TTC et même date), comme la
     // fiche (lectures-page.js, lecturesDoublon) et la liste (index) ; encore 500 ou plus, ou lecture en échec : null (contrôle non fait). « IBAN » et « Doublon probable » gardent la limite.
-    const memesDoublon = meme === null ? await lireMemesDoublon(lire, f, siren, ue).catch((e) => { journal({ action: 'lecture_doublon', statut: 'erreur', code: typeof e?.code === 'string' ? e.code.slice(0, 20) : 'erreur' }); return null; }) : undefined;
+    const enEchec = (e) => { journal({ action: 'lecture_doublon', statut: 'erreur', code: typeof e?.code === 'string' ? e.code.slice(0, 20) : 'erreur' }); return null; };
+    const memesDoublon = saisieSansNumero(f) ? await lireMemesSaisie(lire, f).catch(enEchec) : meme === null ? await lireMemesDoublon(lire, f, siren, ue).catch(enEchec) : undefined;
     // FOU1 : facture sans SIREN ni n° de TVA de l'UE : les factures de tout l'espace au même numéro, comme la fiche (lectures-page.js, lecturesMemeNumero).
     const memesNumeroSansSiren = await lireMemesNumero(lire, f).catch((e) => { journal({ action: 'lecture_meme_numero', statut: 'erreur', code: typeof e?.code === 'string' ? e.code.slice(0, 20) : 'erreur' }); return null; });
     // « IBAN connu » ne compte pas les factures de test : on les marque sur les voisines acceptées (lecture en échec : voisines inchangées).
@@ -761,7 +768,8 @@ export function creerAssistantAchats({
     const lignes = (await lire('lignes_facture', { colonnes: COLONNES_LIGNE, filtres: [['facture_id', `eq.${f.id}`]], tri: ['position'] })).lignes;
     // A2-2 : les IBAN reconnus du fournisseur (SIREN affiché, sinon TVA de l'UE), comme l'écran ; vue absente (093 pas installée) : liste vide, vue regardée dans le catalogue avant toute requête.
     const ibansReconnus = await lireIbansReconnus(lire, f);
-    return { meme, ...(memesDoublon !== undefined ? { memesDoublon } : {}), ...(memesNumeroSansSiren !== undefined ? { memesNumeroSansSiren } : {}), lignes, ibansReconnus, contenu: await lireContenuVoisines(lire, f, siren || ue, meme, lignes) };
+    const refusMeme = facture.statut === 'a_valider' && peutAvoirRefusMeme(f) ? await lireRefusMeme(lire, f.id) : null;
+    return { meme, ...(refusMeme?.length ? { refusMeme } : {}), ...(sansPdf ? { sansPdf } : {}), ...(memesDoublon !== undefined ? { memesDoublon } : {}), ...(memesNumeroSansSiren !== undefined ? { memesNumeroSansSiren } : {}), lignes, ibansReconnus, contenu: await lireContenuVoisines(lire, f, siren || ue, meme, lignes) };
   }
 
   /**
@@ -797,6 +805,21 @@ export function creerAssistantAchats({
       await cx.interroger('release savepoint bons_deja');
       return null;
     }
+  }
+
+  /** Décision du 24/12/2026 : les factures dont on a dit « Non, ce sont deux factures » avec celle-ci. Table absente : aucune (le « Doublon » reste allumé). */
+  async function lireRefusMeme(lire, id) {
+    if (!aVue(lire, 'factures_meme_refus', 'manuelle_id') || !UUID.test(String(id ?? ''))) return [];
+    const couples = [];
+    for (const colonne of ['manuelle_id', 'autre_id']) couples.push(...(await lire('factures_meme_refus', { colonnes: ['manuelle_id', 'autre_id'], filtres: [[colonne, `eq.${id}`]], tri: ['manuelle_id', 'autre_id'] })).lignes);
+    return refusDe(couples, id);
+  }
+
+  /** A4 : les voisines d'une saisie sans PDF et sans numéro (même TTC, même date, même fournisseur : `memesSaisie`) ; null : lecture coupée. */
+  async function lireMemesSaisie(lire, f) {
+    if (f.montant_ttc == null || !f.date_facture) return [];
+    const r = await lire('factures', { colonnes: COLONNES_LIEES, filtres: [['montant_ttc', `eq.${f.montant_ttc}`], ['date_facture', `eq.${f.date_facture}`], ['id', `neq.${f.id}`]], tri: ['id'], limite: LIMITE_HISTORIQUE });
+    return r.lignes.length >= LIMITE_HISTORIQUE ? null : memesSaisie(f, r.lignes);
   }
 
   /** FOU1 : les autres factures de l'espace qui portent un des numéros d'une facture sans SIREN (2 lectures au plus, 500 lignes au plus). undefined : rien à chercher ; null : lecture coupée. */
@@ -1177,7 +1200,6 @@ export function creerAssistantAchats({
     const e = await controler(email, 'lire');
     const { f, chantier, agence, agences, ctx, acquittes, bonsAilleurs, config, test, depassements, etat, detail, corrections, natures, etatsIa, casesIa, rejets, historique, reclamer, ecarts, comptages, pourquoi189 } = await transaction(e, true, 'lire_facture', async (lire, cx, cat, cfg) => {
       const facture = await lireUneFacture(lire, factureId);
-      let aReclamer = null; // 121 : lu une seule fois (191)
       return {
         f: facture, config: cfg,
         chantier: facture.chantier_id ? await lireUnChantier(lire, facture.chantier_id) : null,
@@ -1195,10 +1217,10 @@ export function creerAssistantAchats({
         etatsIa: await lireEtatsIa(lire, [facture.id]), // R1 (104) : l'état calculé (null sans la vue : repli sur le mot d'aujourd'hui)
         casesIa: await lireCasesIa(lire, facture.id),
         rejets: await lireRejets(lire, [facture.id]), // 113 : le motif du rejet (vide sans la vue)
-        reclamer: (aReclamer = await lireAReclamer(lire, [facture.id])), // 121 : saisie à la main, à réclamer ou non (vide sans la vue)
+        reclamer: await lireAReclamer(lire, [facture.id]), // 121 : saisie à la main, à réclamer ou non (vide sans la vue)
         ecarts: await lireEcartsSaisie(lire, [facture.id]), // 128 : écarts saisie / PDF (vide sans la vue)
-        // 189 : la question « C'est la même facture ? » sans réponse, ou une saisie sans PDF : la raison passe avant celle des contrôles (null sans 189).
-        pourquoi189: facture.statut === 'a_valider' ? await pourquoiSansControles(cx, cat, facture.id, { aReclamer: aReclamer.get(facture.id) === true }) : null,
+        // 189 : la question « C'est la même facture ? » sans réponse : la raison passe avant celle des contrôles (null sans 189).
+        pourquoi189: facture.statut === 'a_valider' ? await pourquoiSansControles(cx, cat, facture.id) : null,
         comptages: await lireComptages(lire, cx, cat, [facture.id]), // 145 : null si l'interrupteur est éteint (la réponse reste celle d'avant)
         // 051 : lu en DERNIER (une vue absente est vue dans le catalogue, avant toute requête).
         depassements: await lireDepassementsPrix(lire, facture.id),
@@ -1207,14 +1229,15 @@ export function creerAssistantAchats({
       };
     });
     const agencesLues = agences ? (agences.tronque ? null : agences.agences) : agence ? [agence] : [];
-    const controles = controlerFacture(f, ctx.meme, ctx.lignes, await identiteAttendue(), { agences: agencesLues, agenceChoisie: agenceRetenue(f, agencesLues, ctx.meme), contenu: { ...ctx.contenu, test }, corrigee: (detail ?? []).some((l) => l.ajoutee_a_la_main || l.champs_corriges?.length > 0), ibansReconnus: ctx.ibansReconnus, ...(ctx.memesDoublon !== undefined ? { memesDoublon: ctx.memesDoublon } : {}), memesNumeroSansSiren: ctx.memesNumeroSansSiren, pointsAcquittes: acquittes, bonsAilleurs });
+    const controlee = pourControles(f, ctx);
+    const controles = controlerFacture(controlee, ctx.meme, ctx.lignes, await identiteAttendue(), { agences: agencesLues, agenceChoisie: agenceRetenue(f, agencesLues, ctx.meme), contenu: { ...ctx.contenu, test }, corrigee: (detail ?? []).some((l) => l.ajoutee_a_la_main || l.champs_corriges?.length > 0), ibansReconnus: ctx.ibansReconnus, ...(ctx.memesDoublon !== undefined ? { memesDoublon: ctx.memesDoublon } : {}), memesNumeroSansSiren: ctx.memesNumeroSansSiren, pointsAcquittes: acquittes, bonsAilleurs });
     const pdf = f.fichier_path ? await lienPdf(config, f.fichier_path) : { pdf: 'absent' };
     const cases = casesIa ? await casesRendues(casesIa) : null;
     return {
       facture: {
         ...versCamel(f), etatAffiche: motEtat(etatsIa, f), ...(motEtat(etatsIa, f) === '–' ? { etatExplication: RAISON_ETAT_INCONNU } : {}), ...(test ? { test: true } : {}),
         ...champsRejet(rejets, f.id), // 113
-        ...champsComptage(comptages, f), ...(comptages && f.statut === 'a_valider' ? { pourquoiPasEncore: pourquoi189 ?? phraseControlesDAbord(f, controles) } : {}), // 145
+        ...champsComptage(comptages, f), ...(comptages && f.statut === 'a_valider' ? { pourquoiPasEncore: pourquoi189 ?? phraseControlesDAbord(controlee, controles) } : {}), // 145
         ...champsAReclamer(reclamer, f.id), // 121
         ...champsEcartsFiche(ecarts, f.id), // 128 : liste { champ, saisie, lue } (absente hors saisie à la main ou sans écart)
         // Fournisseur d'un autre pays de l'UE (pas de SIREN) : son n° de TVA ; l'origine d'un identifiant lu ailleurs que sur un SIRET écrit (mentions légales, n° de TVA) : même lecture que l'écran.
@@ -1446,10 +1469,11 @@ export function creerAssistantAchats({
       const acquittes = await lirePointsAcquittes(cx, cat, factureId);
       const bonsAilleurs = await lireBonsAilleurs(cx, cat, factureId);
       const liste = agences.tronque ? null : agences.agences;
-      const controles = controlerFacture(lu.facture, lu.ctx.meme, lu.ctx.lignes, lu.identite, {
+      const controlee = pourControles(lu.facture, lu.ctx);
+      const controles = controlerFacture(controlee, lu.ctx.meme, lu.ctx.lignes, lu.identite, {
         agences: liste, agenceChoisie: agenceRetenue(lu.facture, liste, lu.ctx.meme), contenu: { ...lu.ctx.contenu, test: lu.test === true }, ibansReconnus: lu.ctx.ibansReconnus,
         ...(lu.ctx.memesDoublon !== undefined ? { memesDoublon: lu.ctx.memesDoublon } : {}), memesNumeroSansSiren: lu.ctx.memesNumeroSansSiren, pointsAcquittes: acquittes, bonsAilleurs });
-      return phraseControlesDAbord(lu.facture, controles);
+      return phraseControlesDAbord(controlee, controles);
     });
   }
   async function refuserAvantControles(e, factureId) {
@@ -1534,8 +1558,8 @@ export function creerAssistantAchats({
     };
   }
   // 189 : ce que la porte dit du comptage d'une saisie à la main (rien sur une base sans 189).
-  const comptageRendu = (r) => (typeof r.compte === 'boolean' ? { compte: r.compte, ...(r.raison ? { raison: r.raison } : {}) } : {});
-  const comptageADire = (r, oui) => (r.compte === true ? [oui] : r.raison === 'pas_allume' ? [r.message] : r.compte === false ? [`La facture est enregistrée mais ne compte pas encore. ${r.message ?? ''}`.trim()] : []);
+  const comptageRendu = (r) => (typeof r.compte === 'boolean' ? { compte: r.compte, ...(r.raison ? { raison: r.raison } : {}), ...(r.points?.length ? { points: r.points } : {}) } : {}); // 196 : les points à vérifier
+  const comptageADire = (r, oui) => (r.compte === true ? [oui] : r.raison === 'pas_allume' ? [r.message] : r.compte === false ? [`La facture est enregistrée mais ne compte pas encore. ${r.message ?? ''}${r.points?.length ? ` ${listeAlertes(r.points)} ${CONSEIL_CONTROLES}` : ''}`.trim()] : []);
   /**
    * 121 (A1a) : enregistrer une facture reçue sans PDF (fournisseur, date, montant TTC ; HT facultatif : la TVA est calculée par la base, jamais saisie). La facture est
    * marquée « à réclamer » tant qu'aucun PDF n'est rattaché. La base contrôle tout (fournisseur de cet espace, montants, date) ; une facture déjà connue (même fournisseur, même montant,

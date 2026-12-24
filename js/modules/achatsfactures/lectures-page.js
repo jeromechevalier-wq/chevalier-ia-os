@@ -11,10 +11,10 @@ import {
   COLONNES_FACTURE_EXAMINER, COLONNES_LIEES, COLONNES_CHANTIERS_EXAMINER, COLONNES_CHANTIER_NOM, COLONNES_AGENCES_EXAMINER, TABLE_FOURNISSEURS, COLONNES_FOURNISSEURS, TABLE_LIGNES_FACTURE,
   COLONNES_LIGNE, VUE_REPRISE, COLONNES_REPRISE, TABLE_REPERES, COLONNES_REPERES, TRI_REPERES, COLONNES_LIGNES_ARTICLES, VUE_ARTICLES_NATURE, COLONNES_ARTICLES_NATURE, TABLE_RAPPROCHEMENTS, COLONNES_RAPPROCHEMENTS,
   TABLE_ARTICLES_REFERENCE, COLONNES_ARTICLES_REFERENCE, VUE_LIENS_ARTICLES, COLONNES_LIENS_ARTICLES, VUE_ETAT_IA, COLONNES_ETAT_IA, VUE_REJETS, COLONNES_REJET, VUE_COMPTAGE, VUE_AGENCE_POSEE, COLONNES_AGENCE_POSEE, COLONNES_COMPTAGE,
-  VUE_AGENCE_LUE, COLONNES_AGENCE_LUE,
+  VUE_AGENCE_LUE, COLONNES_AGENCE_LUE, VUE_A_RECLAMER, TABLE_MEME_REFUS,
 } from './logique.js';
 import { TABLE_FOURNISSEURS_ESSAI, COLONNES_ESSAI, VUE_FACTURES_TEST, COLONNES_FACTURES_TEST } from '../achatscommun/base-supabase.js';
-import { sirenDe, tvaUeDe, cleNomFournisseur, candidatsContenu, cleDoublon, numeroNormalise, numerosDe, numerosSansSiren } from './controles.js';
+import { sirenDe, tvaUeDe, cleNomFournisseur, candidatsContenu, cleDoublon, numeroNormalise, numerosDe, numerosSansSiren, peutAvoirRefusMeme, saisieSansNumero } from './controles.js';
 import { LIMITE_HISTORIQUE } from './pastilles.js';
 import { factureAffichee, VUE_ETAT, COLONNES_ETAT, VUE_LIGNES_DETAIL, COLONNES_LIGNES_DETAIL, VUE_HISTORIQUE, COLONNES_HISTORIQUE, VUE_VIGUEUR, COLONNES_VIGUEUR, VUE_DOUBLONS, COLONNES_DOUBLONS,
   TRI_HISTORIQUE_FACTURE as TRI_CORRECTIONS } from './corrections-donnees.js';
@@ -194,6 +194,12 @@ export function etapeSuivante(factureId, resultats) {
   if (cleIban) ajouter('ibans', VUE_IBANS_RECONNUS, { colonnes: COLONNES_VUE_RECONNUS, filtres: [cleIban], tri: ['id'] });
   if (!siren && !tva && nomCle) ajouter('voisines_nom', TABLE_FACTURES, { colonnes: COLONNES_LIEES, filtres: [['fournisseur', 'ilike', String(f.fournisseur)], ['id', 'neq', fid]], tri: ['id'], ...lot });
 
+  // A4 (196) : saisie sans PDF, ses voisines de même TTC et même date ; et, pour une facture sans numéro, les « Non, ce sont deux factures » (lireFacture).
+  if (f.statut === 'a_valider' && !f.extraction_erreur && (!f.extraction || f.extraction.numero_saisi_a_la_main)) {
+    ajouter('sans_pdf', VUE_A_RECLAMER, { colonnes: ['facture_id'], filtres: [['a_reclamer', 'eq', true], ['facture_id', 'eq', fid]], tri: ['facture_id'] });
+    if (ok('sans_pdf')?.length && saisieSansNumero({ ...f, sans_pdf: true }) && f.montant_ttc != null && f.date_facture) ajouter('memes_saisies', TABLE_FACTURES, { colonnes: COLONNES_LIEES, filtres: [['montant_ttc', 'eq', f.montant_ttc], ['date_facture', 'eq', f.date_facture], ['id', 'neq', fid]], tri: ['id'], ...lot });
+  }
+  if (f.statut === 'a_valider' && peutAvoirRefusMeme(f)) for (const colonne of ['manuelle_id', 'autre_id']) ajouter(`refus_${colonne}`, TABLE_MEME_REFUS, { colonnes: ['manuelle_id', 'autre_id'], filtres: [[colonne, 'eq', fid]], tri: ['manuelle_id', 'autre_id'] });
   lecturesMemeNumero(f, fid).forEach(({ table, ...l }, i) => ajouter(`meme_numero_${i}`, table, l)); // FOU1 : « Doublon » d'une facture sans SIREN
   // 157 : l'étape « Bons de livraison » (lireBons, bl-donnees.js), en dernier : si le serveur manque de temps, c'est elle qui est omise, jamais la facture.
   ajouter('bl_compte', VUE_COMPTE_BL, { colonnes: COLONNES_COMPTE_BL, filtres: parFacture, tri: ['facture_id'] });

@@ -10,7 +10,8 @@ import { avecSirenAffiche, reconnusValables, ibanReconnuDeLigne } from './contro
 import { favorisDeReponse } from '../achatscommun/favoris.js'; // directement : ce fichier est lu au démarrage, un relais de plus y compterait
 import { filtresBaseDeLaVue, appliquerVue, VUE_A_VALIDER } from './vues.js';
 import { compterAExaminer } from './compteur-menu.js';
-import { lireAvancement, ETATS_AVANCEMENT, poserAvancement, poserComptage, VUE_COMPTAGE, COLONNES_COMPTAGE, marquerAttenteLecture, TABLE_FACTURES, TABLE_CHANTIERS, TABLE_AGENCES, TABLE_LIGNES, COLONNES_LIGNES_CONTENU, PAQUET_LIGNES, VUE_IBANS_RECONNUS, COLONNES_VUE_RECONNUS, PAQUET_ORIGINES_IBAN, COLONNES_ORIGINES_IBAN, VUE_POINTS_ACQUITTES, COLONNES_POINTS_ACQUITTES, VUE_BONS_DEJA, COLONNES_BONS_DEJA } from './logique.js';
+import { lireAvancement, ETATS_AVANCEMENT, poserAvancement, poserComptage, VUE_COMPTAGE, COLONNES_COMPTAGE, marquerAttenteLecture, TABLE_FACTURES, TABLE_CHANTIERS, TABLE_AGENCES, TABLE_LIGNES, COLONNES_LIGNES_CONTENU, PAQUET_LIGNES, VUE_IBANS_RECONNUS, COLONNES_VUE_RECONNUS, PAQUET_ORIGINES_IBAN, COLONNES_ORIGINES_IBAN, VUE_POINTS_ACQUITTES, COLONNES_POINTS_ACQUITTES, VUE_BONS_DEJA, COLONNES_BONS_DEJA, VUE_A_RECLAMER, TABLE_MEME_REFUS } from './logique.js';
+import { peutAvoirRefusMeme, refusDe } from './controles.js';
 import { MAXIMUM_FACTURES } from './pastilles.js';
 import { lireEssais, lireFacturesTest } from '../achatscommun/base-supabase.js';
 import { attendreNomsCourts, nomFournisseurParSiren, nomFournisseurParAgence } from '../achatscommun/noms-courts.js';
@@ -155,8 +156,17 @@ export function creerDonnees({ client, actions }) {
       const par = {};
       for (const l of a.lignes) par[l.id] = l.extraction;
       // M16 : un SIREN ou un SIRET saisi à la main remplace la lecture, comme sur la fiche (pastilles de contrôle, agence proposée).
-      const corrigee = fusionnerExtractions(liste, par).map((f) => (sirens.has(f.id) ? avecSirenAffiche(f, sirens.get(f.id)) : f));
-      return { liste: poser(poserAvancement(marquerTests(corrigee, tests, essais), avancement)), allume, complete, analysesLues: true, testsLus, message, fichesLues: fichesLues && agencesLues, agences: agencesDeLaListe, limiteLecture, avancementLu, avancementEnPanne };
+      let corrigee = fusionnerExtractions(liste, par).map((f) => (sirens.has(f.id) ? avecSirenAffiche(f, sirens.get(f.id)) : f));
+      // A4 : une saisie sans PDF n'a aucune analyse. La vue n'est lue que s'il y a une facture à traiter sans analyse ni erreur de lecture.
+      const muettes = new Set(liste.filter((f) => f.statut === 'a_valider' && !par[f.id] && !f.extraction_erreur).map((f) => f.id));
+      const sansPdf = muettes.size ? await lireSansPdf(c) : new Set();
+      if (sansPdf?.size) corrigee = corrigee.map((f) => (muettes.has(f.id) && sansPdf.has(f.id) ? { ...f, sans_pdf: true } : f));
+      // Les « Non, ce sont deux factures » ne sont lus que s'il y a une facture à traiter sans numéro.
+      if (corrigee.some((f) => f.statut === 'a_valider' && peutAvoirRefusMeme(f))) {
+        const couples = await lireRefusMeme(c);
+        if (couples.length) corrigee = corrigee.map((f) => { const r = refusDe(couples, f.id); return r.length ? { ...f, refus_meme: r } : f; });
+      }
+      return { sansPdfLu: sansPdf !== null, liste: poser(poserAvancement(marquerTests(corrigee, tests, essais), avancement)), allume, complete, analysesLues: true, testsLus, message, fichesLues: fichesLues && agencesLues, agences: agencesDeLaListe, limiteLecture, avancementLu, avancementEnPanne };
     } catch {
       return { liste: poser(poserAvancement(marquerTests(liste, tests, essais), avancement)), allume, complete, analysesLues: false, testsLus, message, fichesLues: fichesLues && agencesLues, agences: agencesDeLaListe, limiteLecture, avancementLu, avancementEnPanne };
     }
@@ -316,6 +326,28 @@ export async function lirePointsAcquittesEspace(c, factureId = null) {
     const r = await c.lire(VUE_POINTS_ACQUITTES, { colonnes: COLONNES_POINTS_ACQUITTES, filtres: factureId ? [['facture_id', 'eq', factureId]] : [], tri: ['id'] });
     return r.tronque ? null : r.lignes;
   } catch { return null; }
+}
+
+/**
+ * A4 : les factures saisies à la main et encore sans PDF (`factureId` : cette facture seule) : Set d'identifiants ; vide sans la vue (base sans 121) ou sur une base Supabase ;
+ * null quand la lecture a échoué ou est coupée : les saisies restent alors « pas encore lues » (grises, jamais vertes).
+ */
+export async function lireSansPdf(c, factureId = null) {
+  if (!c || estBaseSupabase(c)) return new Set();
+  try {
+    const r = await c.lire(VUE_A_RECLAMER, { colonnes: ['facture_id'], filtres: [['a_reclamer', 'eq', true], ...(factureId ? [['facture_id', 'eq', factureId]] : [])], tri: ['facture_id'] });
+    return r.tronque ? null : new Set(r.lignes.map((l) => l.facture_id));
+  } catch (e) { return e?.statut === 404 || ['relation_inconnue', 'lecture_refusee'].includes(e?.codeServeur ?? e?.code) ? new Set() : null; }
+}
+
+/** Les couples « Non, ce sont deux factures » (`factureId` : ceux d'une facture). Lecture impossible ou base sans 121 : aucun (le « Doublon » reste alors allumé, jamais caché à tort). */
+export async function lireRefusMeme(c, factureId = null) {
+  if (!c || estBaseSupabase(c)) return [];
+  const lire = async (filtres) => (await c.lire(TABLE_MEME_REFUS, { colonnes: ['manuelle_id', 'autre_id'], filtres, tri: ['manuelle_id', 'autre_id'] })).lignes;
+  try {
+    if (!factureId) return await lire([]);
+    return (await Promise.all(['manuelle_id', 'autre_id'].map((colonne) => lire([[colonne, 'eq', factureId]])))).flat();
+  } catch { return []; }
 }
 
 /** 179 : les bons déjà sur une autre facture (`factureId` : ceux d'une facture). Vue absente ou base Supabase : undefined (pas de contrôle) ; panne ou lecture coupée : null (contrôle non fait). */
