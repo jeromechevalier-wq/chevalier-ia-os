@@ -233,6 +233,8 @@ export function pieceDeLigne(ligne, etiquettes = []) {
     expediteurInconnu: aucunTri && ligne.expediteur_inconnu === true,
     triId: ligne.tri_id ?? null,
     triEtiquette: texteOuNull(ligne.tri_etiquette),
+    triMotif: texteOuNull(ligne.tri_motif),
+    motifPossible: ligne.motif_possible === true, // la base sait garder un motif (migration 188) : posé par la lecture d'une pièce ouverte
     propositionCode: propose,
     propositionLibelle: propose ? (libelleDe(etiquettes, propose) ?? propose) : null,
     regleNumero: propose ? nombre(ligne.proposition_regle_numero) : null,
@@ -440,6 +442,12 @@ export function regleDeProposition(numero, regles) {
   return String(r.debut_objet ?? '').trim() ? { mots: regleEnMots(r.debut_objet) } : { manque: 'Le texte de cette règle n’a pas été lu.' };
 }
 
+/** Le motif facultatif du « Sans suite » : ses textes et sa longueur (la porte et la base ont la même borne). */
+export const MOTIF_MAX = 500;
+export const TEXTES_MOTIF = Object.freeze({ libelle: 'Pourquoi ?', precision: '(facultatif)', compteur: (n, max) => `${n} sur ${max}` });
+/** La phrase tapée, prête pour la porte : tout blanc (saut de ligne, tabulation) devient un espace ; vide = null (pas de motif). */
+export const motifAEnvoyer = (saisie) => String(saisie ?? '').replace(/\s+/g, ' ').trim() || null;
+
 /** L'historique du tri et la règle appliquée (absent du dessin, gardé, écart V5) : des lignes de texte ; jamais le corps de l'e-mail. */
 export function lignesDetail(piece, etiquettes = [], regles = null) {
   const l = piece.ligne;
@@ -456,6 +464,7 @@ export function lignesDetail(piece, etiquettes = [], regles = null) {
     const auto = par === ROBOT_COURRIER;
     const qui = auto ? `, automatiquement${piece.regleNumero !== null ? ` par la règle n° ${piece.regleNumero}` : ''}` : par ? `, par ${par}` : '';
     lignes.push(`Dernier tri : ${libelleDe(etiquettes, piece.triEtiquette) ?? piece.triEtiquette}${quand ? `, le ${quand}` : ''}${qui}`);
+    if (!auto && piece.triMotif) lignes.push(`Motif : « ${piece.triMotif} »`);
     if (auto) lignes.push('Personne ne l’a jugé : il ne compte pas dans le bilan de la règle.');
     else if (l.tri_juste === true) lignes.push('Conforme à la proposition.');
     else if (l.tri_juste === false) lignes.push(`Corrigé : la proposition était ${libelleDe(etiquettes, l.tri_etiquette_proposee) ?? 'vide'}.`);

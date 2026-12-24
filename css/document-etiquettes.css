@@ -26,3 +26,9 @@
 .de-corriger-bloque { display: inline-flex; align-items: center; }
 .de-echec-rangement { display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-3); }
 .de-detail { color: var(--texte2); font-size: var(--fs-menu); overflow-wrap: anywhere; }
+/* La phrase facultative au-dessus des boutons (motif du « Sans suite »). */
+.de-champ-libre { display: flex; flex-direction: column; gap: var(--esp-2); }
+.de-champ-libre-label { display: flex; flex-direction: column; gap: var(--esp-3); font-weight: var(--poids-moyen); }
+.de-champ-libre-label .champ { font-weight: var(--poids-normal); }
+.de-champ-libre-precision { color: var(--texte2); font-weight: var(--poids-normal); }
+.de-champ-libre-compteur { align-self: flex-end; color: var(--texte2); font-size: var(--fs-menu); }
