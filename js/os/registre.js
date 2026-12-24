@@ -217,7 +217,7 @@ export const MODULES_DECLARES = geler([
   },
   {
     // Trésorerie (PR 3, 12/12/2026) : module d'UN SEUL client (exception à la règle « d'abord chez Jérôme » du 18/10/2026, décision de Jérôme du 11/12/2026) : le tableau par mois, en LECTURE SEULE,
-    // lu dans la base de l'espace par l'action `tresorerie_lire_tableau` de la porte (jamais n8n, jamais l'assistant : aucun outil MCP). Même régime que les modules Achats : `seulJerome` (jamais sur la
+    // lu dans la base de l'espace par l'action `tresorerie_lire_tableau` de la porte (jamais n8n ; l'assistant : 4 outils en LECTURE SEULE, à part, pour les seules personnes qui voient l'écran, M1 du 24/12/2026). Même régime que les modules Achats : `seulJerome` (jamais sur la
     // plateforme des clients) et `surReglage` (monté seulement si le champ `modules` de la maison le liste). Un compte sans le droit « salaires » ne voit pas l'entrée (js/os/comptes-maison.js).
     // Sa propre entrée de menu : il marche sans les Achats. Les fenêtres d'écriture (PR 4), l'écran Sociétés et les dépenses qui reviennent (PR 5) sont là ; la Prévision (PR 6) vient ensuite.
     id: 'tresorerie',
@@ -234,7 +234,7 @@ export const MODULES_DECLARES = geler([
     // le menu montre ces écrans en 3 rubriques titrées (GROUPES_MENU, groupe `tresorerie`).
     ecrans: [{ route: 'tresorerie/tableau', libelle: 'Échéancier', icone: 'calendar' }, { route: 'tresorerie/prevision', libelle: 'Solde à venir', icone: 'chart-column' }, { route: 'tresorerie/societes', libelle: 'Sociétés', icone: 'building-2' }, { route: 'tresorerie/repetitions', libelle: 'Dépenses qui reviennent', icone: 'refresh-cw' }, { route: 'tresorerie/historique', libelle: 'Historique', icone: 'history' }],   // `historique` : H1 (17/12/2026)
     collections: [], // données dans la base de l'espace
-    outilsMcp: [], // jamais d'outil MCP : la trésorerie contient des salaires
+    outilsMcp: [], // rien au catalogue commun : les 4 outils de lecture sont à part (mcp/outils/tresorerie.js), jamais chez les clients de la plateforme ; salaires regroupés sans nom
     dependances: [],
   },
   {

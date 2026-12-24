@@ -29,6 +29,7 @@ export class ErreurLecturePartielle extends Error {
 export async function calculerPastillesListe(d, identite, { strict = false } = {}) {
   const lue = await d.chargerFactures();
   if (strict && lue.analysesLues !== true) throw new ErreurLecturePartielle('analyses');
+  if (strict && lue.sansPdfLu === false) throw new ErreurLecturePartielle('saisies sans PDF'); // A4
   if (strict && !Array.isArray(lue.agences)) throw new ErreurLecturePartielle('agences'); // B1a : le contrôle « Agence » serait gris pour toute la liste
   const [nb, es, ct, ir, pa, ba] = await Promise.allSettled([
     d.chargerNombreLignes(lue.liste),

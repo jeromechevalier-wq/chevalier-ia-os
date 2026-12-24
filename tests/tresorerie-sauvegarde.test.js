@@ -12,7 +12,7 @@ import { colVersNum } from '../functions/src/excel-commun/formules.js';
 import { cellule } from '../functions/src/excel-commun/feuille.js';
 import { construirePrevision, SQL_PREVISION, SQL_PREVISION_SEMAINES, SQL_PREVISION_LIGNES } from '../functions/src/base/tresorerie-prevision.js';
 import {
-  enCentimes, creerServiceTresorerie, lireDonneesSauvegarde, complementsDepuis, SQL_ACCES, SQL_AUJOURDHUI, SQL_ECHEANCES, SQL_SAUVEGARDE_INSTALLEE, SQL_SAUVEGARDE_RETIREES, SQL_SAUVEGARDE_HISTORIQUE,
+  enCentimes, creerServiceTresorerie, lireDonneesSauvegarde, complementsDepuis, SQL_ACCES, SQL_AUJOURDHUI, SQL_ECARTS_INSTALLES, SQL_ECHEANCES, SQL_SAUVEGARDE_INSTALLEE, SQL_SAUVEGARDE_RETIREES, SQL_SAUVEGARDE_HISTORIQUE,
   SQL_SAUVEGARDE_SOCIETES, SQL_SAUVEGARDE_REPETITIONS, SQL_SAUVEGARDE_SOLDES, SQL_RETIREES, SQL_HISTORIQUE, SAUVEGARDE_MAX, MESSAGES_TRESORERIE, SAUVEGARDE_REGLES_ATTENDUES, fabriquerExcelDepuis,
 } from '../functions/src/base/tresorerie-base.js';
 import {
@@ -128,14 +128,15 @@ describe('T1.X1 le classeur complet', () => {
     assert.deepEqual(['A', 'B', 'C', 'D', 'E', 'F'].map((c) => h.texte(`${c}5`)), ['15/12/2026 10:30', 'alice@exemple.test', 'à l’écran', 'date de paiement changée', 'Société A', 'A-1']);
     assert.deepEqual(['C', 'D', 'E', 'G'].map((c) => h.texte(`${c}6`)), ['automatique', 'ligne créée à l’avance par une dépense qui revient', '–', '–']);
   });
-  test('T1.X1 chaque action de la liste fermée de la base (migrations 082 à 087, puis 101) a son mot en clair', () => {
-    const sql = ['082_tresorerie.sql', '083_tresorerie_pont.sql', '084_tresorerie_societes_repetitions.sql', '087_tresorerie_reprise.sql', '101_tresorerie_doublons.sql']
+  test('T1.X1 chaque action de la liste fermée de la base (migrations 082 à 087, puis 101 et 199) a son mot en clair', () => {
+    const sql = ['082_tresorerie.sql', '083_tresorerie_pont.sql', '084_tresorerie_societes_repetitions.sql', '087_tresorerie_reprise.sql', '101_tresorerie_doublons.sql', '199_tresorerie_montant_paye_fige.sql']
       .map((f) => readFileSync(new URL(`../outils/base/migrations/${f}`, import.meta.url), 'utf8')).join('\n');
     const listes = [...sql.matchAll(/tresorerie_historique_action_liste',\s*'action = any \(array\[([\s\S]*?)\]\)/g)];
     const derniere = listes.at(-1)[1];
     const actions = [...derniere.matchAll(/''([a-z_]+)''/g)].map((m) => m[1]);
     assert.ok(actions.length >= 28);
-    assert.ok(actions.includes('reprise') && actions.includes('relier') && actions.includes('pas_doublon'), 'T2 : la dernière liste (101) garde « reprise » et ajoute les deux gestes des doublons');
+    assert.ok(actions.includes('reprise') && actions.includes('relier') && actions.includes('pas_doublon'), 'T2 : la dernière liste garde « reprise » et les deux gestes des doublons');
+    assert.ok(actions.includes('figer_montant'), '199 : la dernière liste ajoute « figer_montant »');
     for (const a of actions) assert.ok(Object.hasOwn(ACTIONS_EN_CLAIR, a), a);
     assert.equal(parOuEnClair('n8n:pont#3'), 'automatique', 'n8n est une voie automatique comme les robots');
     assert.equal(parOuEnClair('assistant:claude'), 'par l’assistant');
@@ -247,6 +248,7 @@ function fausseBase({ regles = SAUVEGARDE_REGLES_ATTENDUES } = {}) {
       if (sql === SQL_SAUVEGARDE_INSTALLEE) return { rows: [{ n: regles }] };
       if (sql === SQL_AUJOURDHUI) return { rows: [{ aujourdhui: AUJ }] };
       if (sql === SQL_ECHEANCES) return { rows: [{ ...L(1), montant_signe: '-100.00' }] };
+      if (sql === SQL_ECARTS_INSTALLES) return { rows: [{ installee: false }] };   // 199 pas installée : aucune alerte
       if (sql === SQL_PREVISION) return { rows: [RESUME] };
       if (sql === SQL_PREVISION_SEMAINES) return { rows: SEMAINES };
       if (sql === SQL_PREVISION_LIGNES) return { rows: [] };
@@ -267,7 +269,7 @@ describe('T1.X6 lireDonneesSauvegarde', () => {
     await exporter(p, { complet: true });
     assert.equal(debut(p.base), 'begin isolation level repeatable read read only');
     assert.equal(p.base.journal.filter((q) => q.startsWith('begin')).length, 1);
-    assert.deepEqual(p.base.metier(), [SQL_SAUVEGARDE_INSTALLEE, SQL_AUJOURDHUI, SQL_ECHEANCES, SQL_PREVISION, SQL_PREVISION_SEMAINES, SQL_PREVISION_LIGNES,
+    assert.deepEqual(p.base.metier(), [SQL_SAUVEGARDE_INSTALLEE, SQL_AUJOURDHUI, SQL_ECHEANCES, SQL_PREVISION, SQL_PREVISION_SEMAINES, SQL_PREVISION_LIGNES, SQL_ECARTS_INSTALLES,
       SQL_SAUVEGARDE_RETIREES, SQL_SAUVEGARDE_HISTORIQUE, SQL_SAUVEGARDE_SOCIETES, SQL_SAUVEGARDE_REPETITIONS, SQL_SAUVEGARDE_SOLDES]);
   });
   for (const regles of [0, 2, 4, 5, 7]) {
@@ -310,7 +312,7 @@ describe('T1.X7 `complet` booléen strict', () => {
       const r = await exporter(p, corps);
       assert.equal(r.nom, '2026-12-15 tresorerie.xlsx');
       assert.equal(ouvrir(Buffer.from(r.contenu, 'base64')).noms.at(-1), 'Solde à venir');
-      assert.deepEqual(p.base.metier(), [SQL_AUJOURDHUI, SQL_ECHEANCES, SQL_PREVISION, SQL_PREVISION_SEMAINES, SQL_PREVISION_LIGNES]);
+      assert.deepEqual(p.base.metier(), [SQL_AUJOURDHUI, SQL_ECHEANCES, SQL_PREVISION, SQL_PREVISION_SEMAINES, SQL_PREVISION_LIGNES, SQL_ECARTS_INSTALLES]);
     });
   }
   for (const v of ['true', 1, null, 0, 'oui', {}, []]) {

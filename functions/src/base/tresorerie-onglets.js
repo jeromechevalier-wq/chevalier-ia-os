@@ -60,7 +60,7 @@ function signeDe(l) {
 }
 
 const collateur = new Intl.Collator('fr', { sensitivity: 'base' });
-const cleNom = (nom) => String(nom ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').trim().toLowerCase().replace(/\s+/g, ' ');
+export const cleNom = (nom) => String(nom ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').trim().toLowerCase().replace(/\s+/g, ' ');
 
 /** Qualités d'une ligne, calculées une fois (jamais deux règles pour la même chose). */
 function qualites(l, aujourdhui) {
@@ -198,6 +198,7 @@ function ligneDeSortie(l, q, plan, aujourdhui, extra) {
     moyen: l.moyen ?? null,
     rang: l.rang ?? 1, nb_parts: l.nb_parts ?? 1,
     urgent: l.urgent === true, famille: l.famille ?? 'normal', a_confirmer: l.a_confirmer === true,
+    ecart_paye: l.regle_le ? l.ecart_paye ?? null : null,   // 199 : la facture dit autre chose que ce qui a été payé (échéance payée seulement)
     sans_date: q.sansDate, sans_montant: !Number.isInteger(l.montant_signe),
     date_a_verifier: dateAVerifier(l, q, aujourdhui, apresPlafond),
     boutons: boutonsDe(l, q, etat, aujourdhui),
@@ -217,7 +218,7 @@ const somme = (lignes) => lignes.reduce((t, x) => t + Math.abs(x.montant), 0);
 export const sommeDelegation = (lignes) => 0 - lignes.reduce((t, x) => t + (x.sens === 'fournisseur' && Number.isInteger(x.montant) ? x.montant : 0), 0);
 
 /** Ordre du tableau : nom (français, sans accents ni casse), puis échéance (sans date en dernier). Les lignes sans nom vont à la fin. */
-function trier(lignes) {
+export function trier(lignes) {
   lignes.sort((a, b) => {
     if ((a._cle === '') !== (b._cle === '')) return a._cle === '' ? 1 : -1;
     const c = collateur.compare(a._cle, b._cle);

@@ -7,6 +7,7 @@
 -- rend les quatre fonctions d'avant (crmsql_etiquettes_valides, crmsql_doublon_nom d'UNE seule table, crmsql_assurer_etiquettes_interne, crmsql_poser_etiquettes_protegees) ; remet les CINQ anciennes
 -- étiquettes de départ (client, prospect, tiers, cotisations, tva ; avec salarie : six) dans chaque espace ; rend l'explication du registre.
 -- APRÈS un rejeu de 007, 082, 085, 099, 120 ou 122 : aller jusqu'à la 129 (jamais 120 ni 122 seules). NE JAMAIS rejouer 120 seule après 129 (elle remet la liste à six codes).
+-- APRÈS un rejeu de la 129 : rejouer aussi la 199 (elle reprend la vue tresorerie_v_echeances).
 -- Utilisation : compte propriétaire des tables, psql -X -v ON_ERROR_STOP=1, depuis outils/base, en une transaction (set local lock_timeout = '5s'). Rejouable.
 
 do $$ begin perform set_config('app.utilisateur', 'migration', false); end $$;

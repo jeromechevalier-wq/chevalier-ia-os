@@ -185,6 +185,8 @@ begin
   perform pg_temp.egal(ea.coche_le, eb.coche_le, 'T2.B2 : « cochée le » recopié tel quel (jamais maintenant)');
   perform pg_temp.egal(ea.coche_par, eb.coche_par, 'T2.B2 : « cochée par » recopié tel quel');
   perform pg_temp.egal(ea.moyen, 'cheque', 'T2.B2 : le moyen du paiement est gardé');
+  perform pg_temp.egal(ea.montant_regle, 100::numeric, 'T60 C11 : relier (une part) : le montant payé est noté sur la ligne des Achats');
+  perform pg_temp.egal(ea.avoir_regle, false, 'T60 C11 : relier (une part) : le sens du paiement est noté');
   perform pg_temp.egal((select solde_calcule from public.tresorerie_v_prevision), s_avant, 'T2.B2 : le solde calculé de la Prévision est identique avant et après relier');
 end $$;
 
@@ -213,6 +215,8 @@ begin
   end loop;
   perform pg_temp.egal(n, 3, 'T2.B3 : les trois parts se correspondent rang par rang');
   perform pg_temp.egal((select count(*)::int from public.tresorerie_echeances where ligne_id = a and remplacee_le is null and regle_le is not null), 1, 'T2.B3 : une part payée, comme sur la ligne saisie');
+  perform pg_temp.egal((select montant_regle from public.tresorerie_echeances where ligne_id = a and remplacee_le is null and regle_le is not null), 100::numeric, 'T60 C11 : relier (plusieurs parts) : la part payée a son montant noté');
+  perform pg_temp.egal((select count(*)::int from public.tresorerie_echeances where ligne_id = a and remplacee_le is null and regle_le is null and (montant_regle is not null or avoir_regle is not null)), 0, 'T60 C11 : rien sur les parts non payées');
   perform pg_temp.egal(pg_temp.nb_histo(a, 'relier'), 1, 'T2.B3 : une seule ligne « relier » sur la ligne gardée (celle du découpage)');
   perform pg_temp.egal((select a_confirmer from public.tresorerie_lignes where id = a), false, 'T2.B3 : rien à confirmer');
   -- 3 × 100 € pour une facture de 310 € : l'avertissement « total_different » remonte et la ligne gardée est « à confirmer ».
@@ -429,6 +433,7 @@ create temp table t99b_avant as
 grant select on t99b_avant to public;
 \ir ../migrations/101_tresorerie_doublons.sql
 \ir ../migrations/101_tresorerie_doublons.sql
+\ir ../migrations/199_tresorerie_montant_paye_fige.sql   -- APRÈS un rejeu de 101 : rejouer 199 (il reprend « relier » et la liste des actions)
 do $$
 declare v_espace text := current_setting('app.espace_id', true);
 begin
@@ -467,4 +472,5 @@ end $$;
 reset role;
 select pg_temp.entrer('espace-a', 'migration');
 \ir ../migrations/101_tresorerie_doublons.sql
+\ir ../migrations/199_tresorerie_montant_paye_fige.sql
 do $$ begin perform pg_temp.egal(has_function_privilege('porte', 'public.tresorerie_relier(uuid,uuid)', 'execute'), true, 'T2.B7 : rejouer 101 remet les deux gestes'); end $$;

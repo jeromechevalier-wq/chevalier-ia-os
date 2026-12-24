@@ -87,6 +87,6 @@ describe('A13 document qui n’est pas une facture', () => {
     for (const [n, t] of sources) if (n !== 'logique.js') assert.doesNotMatch(t, /function documentNonFacture|const documentNonFacture/, n);
     assert.match(lire('js/modules/achatsfactures/controles.js'), /documentNonFacture\(f, lignes\)/);
     assert.match(lire('js/modules/achatsfactures/logique.js'), /documentNonFacture\(f\)\) p\.push/);
-    assert.match(lire('functions/src/base/assistant-achats.js'), /controlerFacture\(f, ctx\.meme/);
+    assert.match(lire('functions/src/base/assistant-achats.js'), /controlerFacture\((f|controlee), ctx\.meme/);
   });
 });

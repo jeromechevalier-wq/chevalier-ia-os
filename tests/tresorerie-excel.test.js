@@ -15,6 +15,7 @@ import { enCentimes } from '../functions/src/base/tresorerie-base.js';
 import {
   fabriquerClasseurTresorerie, texteSur, nomFichierExcel, MOT_ETAT, LIBELLES_MOYENS, BULLES, COLONNES, TEXTES, etiquetteLue, mentionEtat, NOM_ONGLET_PREVISION,
 } from '../functions/src/base/tresorerie-excel.js';
+import { phraseEcartPaye } from '../functions/src/base/tresorerie-excel.js';
 import * as ecran from '../js/modules/tresorerie/logique.js';
 import { TEXTES_PREVISION, BULLES_PREVISION } from '../js/modules/tresorerie/logique-prevision.js';
 
@@ -462,5 +463,17 @@ describe('T-PR7.X9 le fabricant est pur et réutilisable', () => {
     const f = fichier(lignes);
     assert.ok(Number(process.hrtime.bigint() - debut) / 1e9 < 20, 'lent');
     assert.ok(f.octets.length > 10_000);
+  });
+});
+
+describe('T60 (199) le fichier Excel : le montant payé et la remarque', () => {
+  test('C18 la ligne payée en écart porte le montant payé et la même phrase que l\'écran', () => {
+    const e = { paye: 120000, total: 120000, facture: 110000, ecart: 10000, parts: 1, sens_change: false };
+    const l = ligne({ date_echeance: '2026-12-10', regle_le: '2026-12-10', montant_signe: -120000, ecart_paye: e });
+    const xlsx = fichier([l]).octets;
+    const zip = lireZip(xlsx);
+    const textes = zip.entrees.filter((x) => /\.xml$/.test(x.nom)).map((x) => decoderEntites(zip.lire(x.nom).toString('utf8'))).join('\n');
+    assert.ok(textes.includes(phraseEcartPaye(e, -120000)), 'la remarque');
+    assert.ok(textes.includes('-1200'), 'le montant payé');
   });
 });

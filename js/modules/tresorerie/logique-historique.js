@@ -77,7 +77,7 @@ export const texteRechercheHistorique = (e) => [e.societe, e.numero, motsHistori
 // ————— Filtres (cases de la fenêtre « Filtres ») —————
 export const TYPES_CHANGEMENT = Object.freeze([
   { valeur: 'ajouts', libelle: 'Ajouts', actions: ['creer_ligne', 'generer_ligne', 'reprise'] },
-  { valeur: 'paiements', libelle: 'Paiements', actions: ['regler', 'remettre_a_payer', 'decouper', 'redecouper', 'delegation', 'delegation_payee'] },
+  { valeur: 'paiements', libelle: 'Paiements', actions: ['regler', 'remettre_a_payer', 'decouper', 'redecouper', 'delegation', 'delegation_payee', 'figer_montant'] },
   { valeur: 'dates', libelle: 'Dates', actions: ['changer_date', 'date_lue'] },
   { valeur: 'corrections', libelle: 'Corrections', actions: ['corriger', 'urgent'] },
   { valeur: 'retraits', libelle: 'Retraits et remises', actions: ['retirer', 'remettre', 'retrait_auto', 'remise_auto', 'relier', 'pas_doublon'] },

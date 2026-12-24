@@ -22,7 +22,10 @@ const LISTES = Object.freeze([
   { nom: 'retirer', liste: 'tresorerie_pont_a_retirer', geste: 'tresorerie_pont_retirer' },
   { nom: 'remettre', liste: 'tresorerie_pont_a_remettre', geste: 'tresorerie_pont_remettre' },
   { nom: 'dater', liste: 'tresorerie_pont_a_dater', geste: 'tresorerie_pont_dater' },
+  // 199 : noter le montant payé. TOUJOURS LA DERNIÈRE : les quatre gestes d'avant ont déjà tourné. Liste absente (base sans la 199) = liste vide : le passage finit par sa sortie normale, bilan écrit.
+  { nom: 'figer', liste: 'tresorerie_pont_a_figer', geste: 'tresorerie_pont_figer' },
 ]);
+const COMPTEURS = Object.freeze({ ajouter: 'ajoutees', retirer: 'retirees', remettre: 'remises', dater: 'datees' });
 /** La création des lignes des dépenses qui reviennent (migration 084) : à part des quatre listes du pont, car elle ne dépend pas du jour J. */
 const GENERATION = Object.freeze({ liste: 'tresorerie_pont_a_generer', geste: 'tresorerie_pont_generer' });
 const SQL_DEPART = 'select public.tresorerie_pont_depart()::text as depart';
@@ -37,7 +40,7 @@ const silencieux = (e) => e instanceof ConfigurationAbsente || CODES_SILENCE.has
 /** Une ligne du journal du serveur : liste blanche, nombres et codes seulement (jamais un texte de facture ; le seul identifiant admis est l'uuid d'une facture). */
 export function ligneDeJournalPont(entree) {
   const ligne = { severity: entree?.severity === 'ERROR' ? 'ERROR' : 'INFO', message: typeof entree?.message === 'string' ? entree.message.slice(0, 120) : 'pont tresorerie' };
-  for (const c of ['action', 'code', 'motif', 'dureeMs', 'ajoutees', 'retirees', 'remises', 'datees', 'erreurs', 'restantes', 'creees', 'repetitions', 'jour_j', 'a', 'c', 'd', 'e', 'g', 'f', 'reparees']) {
+  for (const c of ['action', 'code', 'motif', 'dureeMs', 'ajoutees', 'retirees', 'remises', 'datees', 'figees', 'figees_corrigees', 'erreurs', 'restantes', 'creees', 'repetitions', 'jour_j', 'a', 'c', 'd', 'e', 'g', 'f', 'reparees']) {
     const v = entree?.[c];
     if (v === undefined || v === null) continue;
     ligne[c] = typeof v === 'string' ? v.slice(0, 40) : v;
@@ -83,10 +86,10 @@ export function creerServicePont({ lireConfiguration, ouvrirConnexion, maintenan
     throw derniere;
   }
 
-  /** Un passage : ajouter, retirer, remettre, dater, page par page. Rend le bilan (nombres). Ne lève pas pour une facture qui échoue : elle est comptée et sautée. */
+  /** Un passage : ajouter, retirer, remettre, dater, noter les montants payés, page par page. Rend le bilan (nombres). Ne lève pas pour une facture qui échoue : elle est comptée et sautée. */
   async function passage({ budgetMs = BUDGET_PASSAGE_MS, sansJournal = false } = {}) {
     const debut = maintenant();
-    const bilan = { ajoutees: 0, retirees: 0, remises: 0, datees: 0, erreurs: 0, restantes: 0 };
+    const bilan = { ajoutees: 0, retirees: 0, remises: 0, datees: 0, figees: 0, figees_corrigees: 0, erreurs: 0, restantes: 0 };
     // Les sorties « normales » de la passe de 5 minutes (pas branchée, pas installée, jour J non réglé) n'écrivent RIEN : 288 lignes par jour de bruit sinon (brief §3.3).
     const MUETS = new Set(['pas_branchee', 'pas_installe', 'jour_j_non_regle']);
     const sortie = (motif, severity = 'INFO') => { if (!MUETS.has(motif) && !sansJournal) journal({ severity, message: `pont tresorerie : ${motif}`, action: 'pont_passage', motif, dureeMs: maintenant() - debut, ...bilan }); return { ...bilan, rien: motif }; };
@@ -116,7 +119,7 @@ export function creerServicePont({ lireConfiguration, ouvrirConnexion, maintenan
         try {
           page = await avecReprises(() => acces.dansTransaction(config, ROBOT, true, async (cx) => (await cx.interroger(sqlListe(liste), [apres, apresId, TAILLE_PAGE])).rows));
         } catch (e) {
-          if (silencieux(e)) return sortie('pas_installe');
+          if (silencieux(e)) { if (nom === 'figer') break; return sortie('pas_installe'); }
           if (estRefus(e)) return sortie('acces_refuse', 'ERROR');
           bilan.erreurs += 1;
           if (!sansJournal) journal({ severity: 'ERROR', message: `pont tresorerie : liste ${nom} illisible`, action: 'pont_liste', code: String(e?.code ?? 'inconnu').slice(0, 20) });
@@ -127,7 +130,10 @@ export function creerServicePont({ lireConfiguration, ouvrirConnexion, maintenan
           if (maintenant() - debut > budgetMs) { bilan.restantes += 1; return sortie('budget_epuise'); }
           try {
             const r = await avecReprises(() => acces.dansTransaction(config, ROBOT, false, async (cx) => (await cx.interroger(sqlGeste(geste), [ligne.cible_id])).rows[0]?.resultat));
-            if (r?.fait) { if (nom === 'ajouter') bilan.ajoutees += 1; else if (nom === 'retirer') bilan.retirees += 1; else if (nom === 'remettre') bilan.remises += 1; else bilan.datees += 1; }
+            // « figer » compte des ÉCHÉANCES (une ligne peut en avoir plusieurs) ; les quatre autres comptent des lignes.
+            if (r?.fait) {
+              if (nom === 'figer') { bilan.figees += Number(r.nb) || 0; bilan.figees_corrigees += Number(r.corrigees_apres) || 0; } else bilan[COMPTEURS[nom]] += 1;
+            }
           } catch (e) {
             if (estRefus(e)) refuse = true;
             bilan.erreurs += 1;
@@ -201,7 +207,9 @@ export function creerServicePont({ lireConfiguration, ouvrirConnexion, maintenan
     }
     let reparees = 0;
     let erreursReparation = 0;
-    try { const b = await reparer(); reparees = (b?.ajoutees ?? 0) + (b?.retirees ?? 0) + (b?.remises ?? 0) + (b?.datees ?? 0); erreursReparation = Number(b?.erreurs) || 0; } catch { /* le contrôle voit alors les écarts restants */ }
+    let figees = 0;
+    let figeesCorrigees = 0;
+    try { const b = await reparer(); reparees = (b?.ajoutees ?? 0) + (b?.retirees ?? 0) + (b?.remises ?? 0) + (b?.datees ?? 0); erreursReparation = Number(b?.erreurs) || 0; figees = Number(b?.figees) || 0; figeesCorrigees = Number(b?.figees_corrigees) || 0; } catch { /* le contrôle voit alors les écarts restants */ }
     let c;
     try {
       c = await acces.dansTransaction(config, ROBOT, true, async (cx) => (await cx.interroger(SQL_CONTROLE)).rows[0]?.controle ?? null);
@@ -219,7 +227,7 @@ export function creerServicePont({ lireConfiguration, ouvrirConnexion, maintenan
     journal({
       severity: ecart ? 'ERROR' : 'INFO',
       message: ecart ? MESSAGE_ALERTE_CONTROLE : 'pont tresorerie : contrôle de nuit sans écart',
-      action: 'pont_controle', a: n(c.a), c: n(c.c), d: n(c.d), e: n(c.e), g: n(c.g), f: n(c.f), erreurs: erreursReparation, reparees, dureeMs: maintenant() - debut,
+      action: 'pont_controle', a: n(c.a), c: n(c.c), d: n(c.d), e: n(c.e), g: n(c.g), f: n(c.f), erreurs: erreursReparation, reparees, figees, figees_corrigees: figeesCorrigees, dureeMs: maintenant() - debut,
     });
     return { ecart, controle: c, reparees };
   }
