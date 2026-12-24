@@ -23,7 +23,7 @@ import { creerVerificateurIdentite } from './oauth/identite-google.js';
 import { creerGestionnairePorteCrm } from './porte.js';
 import { creerGestionnaireTableauCrm } from './tableaudebord.js';
 import { creerAppelAccorderAcces, ligneDeJournalBase, COMPTES_BASE } from './base/acces-appel.js';
-import { creerGestionnaireBasePorte, creerLecteurConfiguration, creerLecteurCleN8n, creerLecteurCleCopie, creerStockageGcs, ligneDeJournalPorte } from './base/porte-base.js';
+import { brancherApresEcriture, creerGestionnaireBasePorte, creerLecteurConfiguration, creerLecteurCleN8n, creerLecteurCleCopie, creerStockageGcs, ligneDeJournalPorte } from './base/porte-base.js';
 import { creerServiceLecture, ligneDeJournalLecture } from './base/lecture-courrier.js';
 import { creerServiceLectureBl, ligneDeJournalLectureBl } from './base/lecture-bl.js';
 import { creerRoutineFond } from './base/relecture-fond-routine.js';
@@ -46,6 +46,7 @@ import { creerServiceRechercheAchats, avecRecherche, rechercheDeLAssistant } fro
 import { creerServiceCompteursMenu } from './base/compteurs-menu.js';
 import { creerServicePageFacture } from './base/page-facture.js';
 import { creerServiceControlesFactures } from './base/controles-factures.js';
+import { creerServiceRecalculControles, ligneDeJournalRecalcul } from './base/controles-recalcul.js';
 import { creerServiceHistoriqueAchats } from './base/historique-achats.js';
 import { creerServiceInterrupteurComptage } from './base/interrupteur-comptage.js';
 import { creerServiceRattrapageReperesFactures } from './base/factures-reperes-rattrapage.js';
@@ -357,6 +358,17 @@ const serviceControlesFacturesPorte = creerServiceControlesFactures({
   comptesTitulaires: comptesJeromeSeul,
   journal: (e) => process.stdout.write(`${JSON.stringify({ evenement: 'controles_factures', action: e?.action, statut: e?.statut, code: e?.code, dureeMs: e?.dureeMs, essai: e?.essai, factures: e?.factures, creees: e?.creees, changees: e?.changees, demandes_closes: e?.demandes_closes })}\n`),
 });
+// Statut des contrôles, A1b : le statut reste à jour. Le recalcul d'après écriture n'est branché que sur basePorte (l'écran, 512 Mo) : les autres fonctions, dont celles à 256 Mo,
+// laissent la demande dans la file. L'action `recalculer_controles` est servie
+// par la porte (écran seulement) ; le contrôle de nuit est la fonction `achatsControlesNuit` (plus bas). Réservé à la maison qui a la base (RESERVEES_JEROME, .github/A-FAIRE.md).
+const serviceRecalculControles = creerServiceRecalculControles({
+  lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
+  ouvrirConnexion: ouvreurPorte,
+  lireIdentite: () => lireIdentiteAchats(donnees),
+  lireModulesActifs: lireModulesActifsCourrier,
+  journal: (e) => process.stdout.write(`${ligneDeJournalRecalcul(e)}\n`),
+});
+if (process.env.FUNCTION_TARGET === 'basePorte') brancherApresEcriture(serviceRecalculControles.apresEcriture);
 const servicePageFacturePorte = creerServicePageFacture({
   lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
   ouvrirConnexion: ouvreurPorte,
@@ -525,6 +537,12 @@ export const pontTresorerieControle = onSchedule(
   { region: 'europe-west9', schedule: '7 3 * * *', timeZone: 'Europe/Paris', timeoutSeconds: 300, memory: '256MiB', maxInstances: 1, concurrency: 1, serviceAccount: compteDeService('porte-serveur') },
   async () => { await servicePontTresorerie.controleDeNuit(); },
 );
+// Contrôle de nuit du statut des contrôles des factures (A1b) : à 3 h 43, recalcule à blanc, compare au statut rangé et SIGNALE par une ligne de journal en ERREUR (des nombres
+// seulement) ; ne range aucun statut et ne vide pas la file. Sans base, sans 138 ou module Achats éteint : finit sans erreur. Réservée à la maison qui a une base (RESERVEES_JEROME).
+export const achatsControlesNuit = onSchedule(
+  { region: 'europe-west9', schedule: '43 3 * * *', timeZone: 'Europe/Paris', timeoutSeconds: 300, memory: '512MiB', maxInstances: 1, concurrency: 1, serviceAccount: compteDeService('porte-serveur') },
+  async () => { await serviceRecalculControles.controleDeNuit(); },
+);
 // Carnets du coût des hausses (machine à calculer les hausses, PR 2a, migration 137) : LA NUIT à 0 h 40 (juste après minuit : le carnet du 1er janvier et les factures datées de la veille dans le
 // futur), carnets_passage_du_jour par lots puis lecture de la vue de contrôle ; UNE ligne de journal, en ERREUR s'il reste un écart (l'alerte par e-mail se crée maison par maison, .github/A-FAIRE.md).
 // Sans base, sans 137 ou module Achats éteint : finit sans erreur. À ne déployer dans une maison qu'APRÈS sa reprise (scripts/137-reprise.sql). Réservée à la maison qui a une base (RESERVEES_JEROME).
@@ -642,7 +660,7 @@ export const basePorte = onRequest(
     serviceAchats: serviceAchatsPorte,
     serviceCourrier: serviceCourrierPorte,
     serviceLecture: serviceLecturePorte,
-    servicesEcran: [serviceControlesFacturesPorte, serviceHistoriqueAchatsPorte, serviceInterrupteurComptagePorte, serviceRattrapageReperesFacturesPorte, serviceRepereLotPorte, serviceRefaireCadresPorte, serviceTresoreriePorte, servicePrevisionnelPorte, serviceEcartsPorte, serviceErreursPorte, serviceReglesCasesPorte, serviceReglesBlocPorte, serviceRelectureCodePorte, serviceCompteursPorte, servicePageFacturePorte, serviceAliasPorte],
+    servicesEcran: [serviceControlesFacturesPorte, serviceRecalculControles, serviceHistoriqueAchatsPorte, serviceInterrupteurComptagePorte, serviceRattrapageReperesFacturesPorte, serviceRepereLotPorte, serviceRefaireCadresPorte, serviceTresoreriePorte, servicePrevisionnelPorte, serviceEcartsPorte, serviceErreursPorte, serviceReglesCasesPorte, serviceReglesBlocPorte, serviceRelectureCodePorte, serviceCompteursPorte, servicePageFacturePorte, serviceAliasPorte],
     servicesRobot: [serviceCopieTresorerie],   // PR 8 : le robot de copie de la Trésorerie, voie `robot_copie` seule
     lireCleCopie: creerLecteurCleCopie({ lireSecret: lecteurSecretsPorte }),
     // « + Facture » (07/12/2026) : base/ajout-facture.js ; écran seulement. Réservé à la maison qui a la base, comme basePorte.

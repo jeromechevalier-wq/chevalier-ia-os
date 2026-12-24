@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict';
 import { test, describe } from 'node:test';
 import { readFileSync, readdirSync } from 'node:fs';
+import { createRequire } from 'node:module';
 
 const DOSSIER = new URL('../outils/base/migrations/', import.meta.url);
 const FICHIERS = readdirSync(DOSSIER).filter((f) => f.endsWith('.sql')).sort();
@@ -79,15 +80,27 @@ describe('050 : espace_id sur toutes les tables (contrôles de texte des migrati
     assert.equal(def(lire('050_espace_id_partout.sql')), 'modele-base');
   });
 
-  test('E-7 le test 51 rejoue TOUTES les migrations après le retour arrière (liste à compléter à chaque nouvelle migration)', () => {
-    const t51 = readFileSync(new URL('../outils/base/tests/51_espace_id_partout.sql', import.meta.url), 'utf8');
-    for (const f of FICHIERS) assert.ok(t51.includes(`\\ir ../migrations/${f}\n`), `${f} absente de la liste du test 51`);
+  // T61 : le rejeu complet n'est plus une liste écrite. Il est construit depuis le dossier (liste-migrations.js), écrit par tester.js, joué par « \i ».
+  const testSql = (nom) => readFileSync(new URL(`../outils/base/tests/${nom}`, import.meta.url), 'utf8');
+
+  test('E-7 le test 51 rejoue TOUTES les migrations après le retour arrière (050 d’abord)', () => {
+    const t51 = testSql('51_espace_id_partout.sql');
+    assert.match(t51, /^\\ir \.\.\/migrations\/050_espace_id_partout\.sql\n\\i :toutes_migrations$/m);
     for (const s of ['050-avant.sql', '050-apres.sql', '050-revenir.sql']) assert.ok(t51.includes(`\\ir ../scripts/${s}`), `${s} joué par le test 51`);
   });
 
-  test('E-7 bis le test 56 (Courrier PR 1, critère 1.8) rejoue TOUTES les migrations (liste à compléter à chaque nouvelle migration)', () => {
-    const t56 = readFileSync(new URL('../outils/base/tests/56_rejeu_robot_courrier.sql', import.meta.url), 'utf8');
-    for (const f of FICHIERS) assert.ok(t56.includes(`\\ir ../migrations/${f}\n`), `${f} absente de la liste du test 56`);
+  test('E-7 bis le test 56 (Courrier PR 1, critère 1.8) rejoue TOUTES les migrations', () => {
+    assert.match(testSql('56_rejeu_robot_courrier.sql'), /^\\i :toutes_migrations$/m);
+  });
+
+  test('E-7 ter la liste du rejeu porte chaque migration du dossier, dans l’ordre, et tester.js la donne aux tests', () => {
+    const { scriptDuRejeu } = createRequire(import.meta.url)('../outils/base/liste-migrations.js');
+    const chemins = FICHIERS.map((f) => `/depot/migrations/${f}`);
+    assert.deepEqual([...scriptDuRejeu(chemins).matchAll(/^\\i '(.*)'$/gm)].map((m) => m[1]), chemins);
+    const tester = readFileSync(new URL('../outils/base/tester.js', import.meta.url), 'utf8');
+    assert.match(tester, /const migrations = fichiersSql\(path\.join\(ICI, 'migrations'\)\);/);
+    assert.match(tester, /writeFileSync\(rejeu, scriptDuRejeu\(migrations\)\)/);
+    assert.match(tester, /'-v', `toutes_migrations=\$\{rejeu\}`/);
   });
 
   test('E-8 les trois scripts de 050 existent et ne sont pas des migrations', () => {

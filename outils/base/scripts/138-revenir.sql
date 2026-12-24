@@ -3,7 +3,9 @@
 -- Ce qu'il fait : (1) retire les déclencheurs « zy_controles_* » des tables sources (l'écriture des factures redevient exactement celle d'avant 138) ;
 -- (2) retire à la porte et aux robots tous les droits sur les tables, vues et fonctions de 138 (le serveur lit alors « pas installé » et l'écran garde son calcul).
 -- Ce qu'il ne fait PAS : il ne supprime AUCUNE ligne ni AUCUNE table (le statut, la file et le réglage restent, intacts, pour l'analyse).
--- Rejouer la migration 138 remet tout en place (déclencheurs et droits), sans rien perdre.
+-- Rejouer la migration 138 SEULE ne remet que ce qui est à elle. Elle ne remet NI le déclencheur de 142 (points acquittés), NI celui de 179 (liens avec les bons de livraison),
+-- NI celui de 196 (deux factures différentes), NI ceux de 202 (agences) : après 138, rejouer 142, 179, 196 et 202, sinon ces écritures ne redemandent plus de contrôle.
+-- Aucune ligne n'est perdue.
 -- Rejouable : chaque étape vérifie l'existence de ce qu'elle retire.
 do $$
 declare t text; f record;
@@ -17,6 +19,15 @@ begin
       execute format('drop trigger if exists zy_controles_modification on public.%I', t);
     end if;
   end loop;
+  -- 196 : son déclencheur « deux factures différentes » ajoute aussi dans la file (le rejouer après une réinstallation de 138).
+  if to_regclass('public.factures_meme_refus') is not null then
+    drop trigger if exists zy_meme_refus_recalcul on public.factures_meme_refus;
+  end if;
+  -- 202 : ses déclencheurs sur les agences ajoutent aussi dans la file.
+  if to_regclass('public.etablissements_fournisseur') is not null then
+    drop trigger if exists zy_controles_agence_ajout on public.etablissements_fournisseur;
+    drop trigger if exists zy_controles_agence on public.etablissements_fournisseur;
+  end if;
   foreach t in array array['factures_controles', 'factures_controles_a_refaire', 'factures_controles_reglage', 'factures_controles_etat', 'v_factures_controles_source'] loop
     if to_regclass('public.' || t) is not null then
       execute format('revoke all on public.%I from porte, robot_reflets, robot_lecture, robot_courrier, indicateurs', t);

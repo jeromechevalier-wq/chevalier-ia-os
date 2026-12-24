@@ -24,6 +24,7 @@ import { creerAccesMemoire } from '../functions/src/coeur/donnees.js';
 import { viderCacheConfigurationMaison } from '../functions/src/coeur/config.js';
 import { service, fausseBase, EMAIL, INTRUS, CONFIG } from './_achats-essai.js';
 import { collections as donneesEssai, MAINTENANT } from './_donnees-essai.js';
+import { deplierRejeu } from './_rejeu-base.js';
 
 process.env.GCLOUD_PROJECT = process.env.GCLOUD_PROJECT || 'demo-maison-essai';
 
@@ -417,7 +418,7 @@ describe('OBA.11 bis la migration 112 (lecture du texte, dans la coche « Tests 
       assert.match(revenir, new RegExp(`if to_regprocedure\\('public\\.${f}'\\) is not null then\\n    revoke all on function public\\.${f} from public, porte`), f);
     }
     for (const f of ['tests/51_espace_id_partout.sql', 'tests/56_rejeu_robot_courrier.sql']) {
-      const texte = lire(f);
+      const texte = deplierRejeu(lire(f));
       const i109 = texte.indexOf('\\ir ../migrations/109_ordre_bloc_restantes.sql');
       const i112 = texte.indexOf('\\ir ../migrations/112_ordre_bloc_assistant.sql');
       assert.ok(i109 >= 0 && i112 > i109, `${f} : 112 présente et rejouée après 109`);

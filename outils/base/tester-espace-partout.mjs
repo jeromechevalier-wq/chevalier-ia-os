@@ -34,6 +34,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { scriptDuRejeu } from './liste-migrations.js';
 
 if (process.env.PGHOST || process.env.PGHOSTADDR || process.env.DATABASE_URL) {
   console.error('Refus : PGHOST, PGHOSTADDR ou DATABASE_URL est défini. Ce script ne joue que sur une base jetable : retire ces variables.');
@@ -54,6 +55,7 @@ const MODELE = 'modele-base';
 const STRUCTURE = ['registre_tables', 'mode_emploi_objets', 'mode_emploi_champs'];
 
 const racine = fs.mkdtempSync(path.join(os.tmpdir(), 'pep-'));   // chemin court : la prise locale ne dépasse pas 103 caractères
+const REJEU = path.join(racine, 'toutes_migrations.sql');   // le rejeu complet du test 56 (\i :toutes_migrations), comme tester.js
 const D = path.join(racine, 'd');
 const ANCIEN = path.join(racine, 'ancien');                         // migrations, aides et empreinte d'avant, lues dans Git
 const port = 55001 + Math.floor(Math.random() * 4900);
@@ -66,7 +68,7 @@ const git = (args) => {
   if (r.status) throw new Error(`git ${args.join(' ')} : ${r.stderr}`);
   return r.stdout;
 };
-const psqlEn = (qui, base, args, plus = {}) => lancer('psql', ['-X', '-q', '-v', 'ON_ERROR_STOP=1', '-h', racine, '-p', String(port), '-U', qui, '-d', base, ...args],
+const psqlEn = (qui, base, args, plus = {}) => lancer('psql', ['-X', '-q', '-v', 'ON_ERROR_STOP=1', '-h', racine, '-p', String(port), '-U', qui, '-d', base, '-v', `toutes_migrations=${REJEU}`, ...args],
   { PGOPTIONS: '-c client_min_messages=warning', ...plus });
 const psql = (base, args, plus) => psqlEn(ADMIN, base, args, plus);
 const exiger = (r, quoi) => { if (r.status) throw new Error(`${quoi} :\n${r.stderr}${r.stdout}`); return r.stdout; };
@@ -337,6 +339,8 @@ function principal() {
   // Comme tester.js et tester-renommage.mjs : le compte qui joue les tests peut prendre les cinq rôles (robot_courrier : 054 ; robot_lecture : 058).
   sql('base_a', 'grant porte, robot_reflets, indicateurs, robot_courrier, robot_lecture to current_user with set true, inherit false');
   const dossierTests = path.join(ICI, 'tests');
+  const dossierMigrations = path.join(ICI, 'migrations');
+  fs.writeFileSync(REJEU, scriptDuRejeu(fs.readdirSync(dossierMigrations).filter((f) => f.endsWith('.sql')).sort().map((f) => path.join(dossierMigrations, f))));
   const tests = fs.readdirSync(dossierTests).filter((f) => f.endsWith('.sql') && !f.startsWith('15_') && !f.startsWith('51_')).sort();
   verifier(`E9 les ${tests.length} fichiers de tests d'aujourd'hui (sauf 15 et 51) passent sur la base A installée`, () => {
     const rates = [];
