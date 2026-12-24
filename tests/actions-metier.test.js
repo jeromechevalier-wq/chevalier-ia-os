@@ -215,6 +215,7 @@ describe('A6 les actions par la porte (Cloud SQL) ou le webhook (Supabase) ; plu
       'retirer_nom_chantier_lu', // + AF5a (136 : Réglages › Achats › « Noms de chantiers lus », porte seulement)
       'regler_mode_choix_ia', // + 177 (l'étoile d'un lien « texte lu → choix », Réglages › Achats ; porte seulement)
       'affecter_compte', 'regler_mode_compte', 'supprimer_lien_compte', // + 181 (les comptes d'une facture et leur carnet ; porte seulement)
+      'regler_mode_categorie', 'supprimer_lien_categorie', // + 190 (la mémoire des catégories ; porte seulement)
       'rejeter', 'annuler_rejet', // + 113 (spec 10, écran PR 10c : rejeter une facture, annuler le rejet ; porte seulement)
       'acquitter_point', 'annuler_acquittement', // + 142 (Acquitter 1 : acquitter un point des contrôles, l'annuler ; porte seulement, écran avec Acquitter 2)
       'valider_lien_bl', 'refuser_lien_bl', 'reprendre_lien_bl', 'defaire_lien_bl', 'corriger_numero_bl', // + 157 (rapprochement des BL ; porte seulement, écran avec sa PR)

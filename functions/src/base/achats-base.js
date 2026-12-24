@@ -139,6 +139,9 @@ export const MESSAGE_ESSAI_RESERVE = 'Seul l’administrateur peut marquer un fo
 /** 177 : l'étoile d'un lien « texte lu → choix » se règle par le titulaire seul, à l'écran. */
 export const MESSAGE_LIEN_IA_PAR_ECRAN = 'Ce réglage se change à l’écran.';
 export const MESSAGE_COMPTES_PAS_INSTALLES = 'Les comptes des factures ne sont pas encore installés dans la base de cette maison.';
+/** 190 : la mémoire des catégories. */
+export const MESSAGE_CATEGORIES_PAR_ECRAN = 'Une catégorie retenue se règle à l’écran, par une personne.';
+export const MESSAGE_CATEGORIES_PAS_INSTALLEES = 'La mémoire des catégories n’est pas encore installée dans cette base.';
 export const MESSAGE_COMPTES_PAR_ECRAN = 'Un compte se choisit à l’écran, par une personne.';
 export const MESSAGE_LIENS_IA_PAS_INSTALLES = 'Le réglage de l’IA par texte lu n’est pas encore installé dans la base de cette maison.';
 export const MESSAGE_MOTEUR_LECTURE_RESERVE = 'Seul l’administrateur peut changer le moteur de lecture des factures.';
@@ -831,6 +834,15 @@ const DEFINITIONS = Object.freeze({
     fonction: 'supprimer_lien_compte', personne: true, ecranSeulement: true, messageEcran: MESSAGE_COMPTES_PAR_ECRAN, sansQui: true, rend: 'lien_id', pasInstalle: MESSAGE_COMPTES_PAS_INSTALLES,
     cles: Object.freeze({ id: 'uuid' }), args: (d) => ({ p_id: d.id }),
   }),
+  // 190 (24/12/2026) : la mémoire des catégories : l'étoile d'un article, retirer un lien. Une personne, à l'écran seulement. CHOISIR une catégorie reste affecter_facture (elle retient l'habitude).
+  regler_mode_categorie: Object.freeze({
+    fonction: 'regler_mode_categorie', personne: true, ecranSeulement: true, messageEcran: MESSAGE_CATEGORIES_PAR_ECRAN, sansQui: true, rend: 'lien_id', pasInstalle: MESSAGE_CATEGORIES_PAS_INSTALLEES,
+    cles: Object.freeze({ id: 'uuid', mode: 'court', mode_vu: 'court' }), args: (d) => ({ p_id: d.id, p_mode: d.mode, p_mode_vu: d.mode_vu }),
+  }),
+  supprimer_lien_categorie: Object.freeze({
+    fonction: 'supprimer_lien_categorie', personne: true, ecranSeulement: true, messageEcran: MESSAGE_CATEGORIES_PAR_ECRAN, sansQui: true, rend: 'lien_id', pasInstalle: MESSAGE_CATEGORIES_PAS_INSTALLEES,
+    cles: Object.freeze({ id: 'uuid' }), args: (d) => ({ p_id: d.id }),
+  }),
   // 100 (AF1, 15/12/2026) : affecter une facture (« Où ? » et « Quoi ? » sur toute la facture, un bon de livraison ou une ligne). Une personne seulement (écran ou assistant),
   // jamais n8n (refusé ICI avant la base ; la base le refait). La base contrôle tout (endroit, chantiers, partage, « a changé ») ; la porte ne vérifie que la forme.
   // Base sans 100 : la fonction repère affectation_achats() est cherchée par to_regprocedure (jamais par le catalogue de la porte) : absente, « pas encore installée ».
@@ -1059,6 +1071,7 @@ export const ACTIONS_ACHATSBASE_A_BLANC = Object.freeze([
   'retirer_nom_chantier_lu', // 136 (AF5a)
   'regler_mode_choix_ia', // 177
   'affecter_compte', 'regler_mode_compte', 'supprimer_lien_compte', // 181
+  'regler_mode_categorie', 'supprimer_lien_categorie', // 190
   'rejeter_facture', 'annuler_rejet_facture', // 113 (spec 10)
   'changer_agence', // 143 (corriger sans rouvrir)
   'poser_agence', 'retirer_agence', // 175 (liste de choix unique)
@@ -1223,7 +1236,16 @@ export const REFUS_COMPTES = Object.freeze({
   voie_refusee: [403, MESSAGE_COMPTES_PAR_ECRAN],
   personne_obligatoire: [403, MESSAGE_COMPTES_PAR_ECRAN],
 });
+/** 190 : les refus de l'étoile d'une catégorie et de « Supprimer ». */
+export const REFUS_CATEGORIES = Object.freeze({
+  a_change: [409, 'Ce réglage vient de changer. Recharge la page.'],
+  nom_introuvable: [404, 'Ce lien n’est plus retenu. Recharge la page.'],
+  mode_invalide: [400, 'Ce réglage n’existe pas.'],
+  categorie_par_la_fiche: [403, MESSAGE_CATEGORIES_PAR_ECRAN],
+  voie_refusee: [403, MESSAGE_CATEGORIES_PAR_ECRAN],
+});
 const DETAILS_PAR_ACTION = Object.freeze({
+  regler_mode_categorie: REFUS_CATEGORIES, supprimer_lien_categorie: REFUS_CATEGORIES, // 190
   affecter_compte: REFUS_COMPTES, regler_mode_compte: REFUS_COMPTES, supprimer_lien_compte: REFUS_COMPTES, // 181
   regler_mode_choix_ia: REFUS_LIEN_IA, // 177
   affecter_facture: REFUS_AFFECTATION,

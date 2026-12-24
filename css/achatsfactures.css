@@ -394,6 +394,8 @@ button.etape-rond { cursor: pointer; }
 .etape-garde { display: block; overflow-wrap: anywhere; }
 .etape-propre { display: block; }
 .etape-propre .etiquette-etat-ia { display: inline; }
+/* 190 : sous la case d'une ligne, son habitude ; puis ce que l'étoile écrit (attente, question). */
+.etape-habitude, .etape-sous-etoile { display: block; overflow-wrap: anywhere; }
 .etape-case-grisee { border: 1px solid var(--bordure-forte); }
 .etape-zone-grisee { cursor: not-allowed; }
 .etape-zone-grisee > .etape-case { pointer-events: none; }
