@@ -40,7 +40,7 @@ import { ErreurConnexionBase } from './cloudsql.js';
 import { preparerReconnaissance, lecteurPreparation } from './ibans-reconnus.js';
 import {
   essayerDeCompter, compterEssai, reponseComptage, reponseEssaiComptage, nombresEssaiPourJournal, identiteAttendueEssai, sansValidationActif, comptageInstalle, RefusComptage,
-  MESSAGE_COMPTAGE_PAS_INSTALLE, MESSAGE_COMPTAGE_PAS_BRANCHE, MESSAGE_VALIDATION_RETIREE, MESSAGE_REOUVERTURE_RETIREE, MESSAGE_ESSAI_COMPTAGE_RESERVE, MESSAGE_ESSAI_LECTURE_PARTIELLE,
+  MESSAGES_PAS_COMPTEE, MESSAGE_PAS_COMPTEE, MESSAGE_COMPTAGE_PAS_INSTALLE, MESSAGE_COMPTAGE_PAS_BRANCHE, MESSAGE_VALIDATION_RETIREE, MESSAGE_REOUVERTURE_RETIREE, MESSAGE_ESSAI_COMPTAGE_RESERVE, MESSAGE_ESSAI_LECTURE_PARTIELLE,
 } from './compter-facture.js';
 import { MESSAGES_CASES } from './regles-ia-cases.js';
 import { ErreurLecturePartielle } from '../../partage/modules/achatsfactures/statut-controles.js';
@@ -300,6 +300,7 @@ export const REFUS_POSER_AGENCE = Object.freeze({
  */
 export const MESSAGE_SAISIE_MAIN_PAS_INSTALLEE = 'La saisie d’une facture à la main n’est pas encore installée dans la base de cette maison.';
 export const AVERTISSEMENTS_SAISIE_MAIN = Object.freeze(['doublon_probable']);
+export const MESSAGE_SAISIE_COMPTE_PAS_INSTALLEE = 'Donner le chantier ou l’agence d’une facture sans PDF n’est pas encore installé dans la base de cette maison.';
 export const REFUS_SAISIE_MAIN = Object.freeze({
   fournisseur_introuvable: [404, 'Ce fournisseur est introuvable ou archivé : choisis-en un autre.'],
   montant_invalide: [400, 'Le montant doit être supérieur à zéro, avec au plus deux décimales.'],
@@ -312,6 +313,16 @@ export const REFUS_SAISIE_MAIN = Object.freeze({
   couple_inconnu: [409, 'Ces deux factures ne vont plus ensemble : recharge la page.'],
   voie_refusee: [403, 'Une facture se saisit à l’écran ou par l’assistant d’une personne.'],
   qui_obligatoire: [403, 'Ce geste demande une personne connue de cet espace.'],
+  // 189 (A3) : le chantier et l'agence de la saisie (les phrases du chantier sont celles des autres gestes : MESSAGES_GESTES).
+  montant_ht_obligatoire: [400, 'Avec un chantier, le montant hors taxes est obligatoire : c’est lui qui compte dans le chantier.'],
+  chantier_introuvable: MESSAGES_GESTES.chantier_introuvable,
+  chantier_termine: MESSAGES_GESTES.chantier_termine,
+  chantier_suspendu: MESSAGES_GESTES.chantier_suspendu,
+  chantier_archive: MESSAGES_GESTES.chantier_archive,
+  agence_introuvable: [409, 'Cette agence n’existe pas : choisis-en une autre.'],
+  agence_inactive: [409, 'Cette agence n’est plus active : choisis une autre agence.'],
+  agence_autre_fournisseur: [409, 'Cette agence est celle d’un autre fournisseur : choisis une agence de ce fournisseur.'],
+  chantier_ou_agence_avec_pdf: [400, 'Le chantier et l’agence ne se donnent qu’à une facture saisie sans PDF.'],
 });
 /**
  * 128 (A1b) : « Oui, c'est la même facture » et la comparaison de la saisie avec le PDF. Refus de la base en français (aucun code montré).
@@ -514,13 +525,16 @@ const DEFINITIONS = Object.freeze({
   }),
   // 121 (A1a) : une facture saisie à la main (fournisseur, TTC, date ; HT facultatif) et « Non, ce sont deux factures ». Jamais n8n. Les fonctions lisent la personne dans la séance
   // (pas de p_qui). Réponses en liste blanche (reponseSaisieMain).
+  // 189 (A3) : chantier et agence facultatifs ; une saisie sans PDF compte tout de suite dans son chantier. Sans eux, l'appel est celui d'avant (5 arguments : marche avec et sans 189) ;
+  // avec l'un d'eux sur une base sans 189 (argument inconnu) : « pas encore installé » (traduireErreurAchats).
   saisir_facture_main: Object.freeze({
     fonction: 'factures_saisir_main', personne: true, sansQui: true, rendSaisieMain: true, pasInstalle: MESSAGE_SAISIE_MAIN_PAS_INSTALLEE,
-    cles: Object.freeze({ fournisseur_id: 'uuid', montant_ttc: 'montant_main', date_facture: 'date', montant_ht: 'montant_main_ht?' }),
-    args: (d) => ({ p_fournisseur_id: d.fournisseur_id, p_montant_ttc: d.montant_ttc, p_date_facture: d.date_facture, p_facture_id: null, p_montant_ht: d.montant_ht ?? null }),
+    cles: Object.freeze({ fournisseur_id: 'uuid', montant_ttc: 'montant_main', date_facture: 'date', montant_ht: 'montant_main_ht?', chantier_id: 'uuid?', agence_id: 'uuid?' }),
+    args: (d) => ({ p_fournisseur_id: d.fournisseur_id, p_montant_ttc: d.montant_ttc, p_date_facture: d.date_facture, p_facture_id: null, p_montant_ht: d.montant_ht ?? null,
+      ...(d.chantier_id ? { p_chantier_id: d.chantier_id } : {}), ...(d.agence_id ? { p_etablissement_id: d.agence_id } : {}) }),
   }),
   refuser_meme_facture: Object.freeze({
-    fonction: 'factures_refuser_meme', personne: true, sansQui: true, pasInstalle: MESSAGE_SAISIE_MAIN_PAS_INSTALLEE,
+    fonction: 'factures_refuser_meme', personne: true, sansQui: true, rendMemeNon: true, pasInstalle: MESSAGE_SAISIE_MAIN_PAS_INSTALLEE,
     cles: Object.freeze({ manuelle_id: 'uuid', autre_id: 'uuid' }), args: (d) => ({ p_manuelle_id: d.manuelle_id, p_autre_id: d.autre_id }),
   }),
   // 128 (A1b) : « Oui, c'est la même facture » (la facture reçue est rejetée comme doublon, son PDF est joint à la saisie) et les deux gestes du ⓘ d'écart. Jamais n8n.
@@ -1445,6 +1459,7 @@ export function traduireErreurAchats(e, action = null, d = null) {
     if (e.code === 'fonction_inconnue') return new ErreurPorte(503, 'pas_installe', (action && Object.hasOwn(DEFINITIONS, action) && DEFINITIONS[action].pasInstalle) || MESSAGE_REFUS_BASE);
     // 052 : une somme remboursée donnée à une base qui n'a pas encore 052 (argument inconnu de la fonction) : « pas encore installé », jamais une erreur brute.
     if (e.code === 'argument_inconnu' && action === 'noter_resultat_decision' && d && d.somme_remboursee !== undefined && d.somme_remboursee !== null) return new ErreurPorte(503, 'pas_installe', MESSAGE_SOMME_PAS_INSTALLEE);
+    if (e.code === 'argument_inconnu' && action === 'saisir_facture_main' && (d?.chantier_id || d?.agence_id)) return new ErreurPorte(503, 'pas_installe', MESSAGE_SAISIE_COMPTE_PAS_INSTALLEE); // base sans 189
     return new ErreurPorte(400, 'demande_invalide', MESSAGE_DEMANDE_INVALIDE);
   }
   if (e instanceof ErreurConnexionBase) return new ErreurPorte(503, 'base_injoignable', MESSAGE_SOUCI);
@@ -1505,6 +1520,7 @@ function reponseDe(def, rendu) {
   if (def.rendChangementAgence) return reponseChangementAgence(rendu); // 143
   if (def.rendAgencePosee) return reponseAgencePosee(rendu); // 175
   if (def.rendSaisieMain) return reponseSaisieMain(rendu); // 121
+  if (def.rendMemeNon) return { ok: true, ...comptageSaisie(rendu) }; // 189
   if (def.rendMemeOui) return reponseMemeOui(rendu); // 128
   if (def.rendTrancherEcart) return reponseTrancherEcart(rendu); // 128
   if (def.rendPointAcquitte) return reponsePointAcquitte(rendu); // 142
@@ -1594,12 +1610,28 @@ export function reponseAffectation(rendu) {
   return r;
 }
 
-/** 121 : la réponse de factures_saisir_main en LISTE BLANCHE : facture_id (uuid) et avertissements (liste fermée AVERTISSEMENTS_SAISIE_MAIN, sans doublon). */
+/**
+ * 189 : la saisie compte-t-elle ? { compte, raison, message } : raison = un code simple (null si elle compte), message = sa phrase. Rien (objet vide) si la base ne le dit pas (sans 189).
+ * Au moment du « Non », la raison peut être un refus de la base (chantier terminé depuis…) : sa phrase, ou la phrase générale.
+ */
+export function comptageSaisie(rendu) {
+  if (!objetSimple(rendu) || typeof rendu.compte !== 'boolean') return {};
+  if (rendu.compte) return { compte: true, raison: null };
+  const raison = typeof rendu.raison === 'string' && /^[a-z_]{1,60}$/.test(rendu.raison) ? rendu.raison : null;
+  const message = (raison && Object.hasOwn(MESSAGES_PAS_COMPTEE, raison) && MESSAGES_PAS_COMPTEE[raison]) || (raison && Object.hasOwn(REFUS_SAISIE_MAIN, raison) && REFUS_SAISIE_MAIN[raison][1]) || MESSAGE_PAS_COMPTEE;
+  return { compte: false, raison, message };
+}
+/**
+ * 121 : la réponse de factures_saisir_main en LISTE BLANCHE : facture_id (uuid) et avertissements (liste fermée AVERTISSEMENTS_SAISIE_MAIN, sans doublon) ; 189 : compte, raison, message
+ * et meme_possible (les factures déjà arrivées qui sont peut-être la même : uuid, 20 au plus).
+ */
 export function reponseSaisieMain(rendu) {
   const r = { ok: true };
   if (!objetSimple(rendu)) return r;
   if (typeof rendu.facture_id === 'string' && UUID.test(rendu.facture_id)) r.facture_id = rendu.facture_id.toLowerCase();
   r.avertissements = Array.isArray(rendu.avertissements) ? [...new Set(rendu.avertissements.filter((x) => AVERTISSEMENTS_SAISIE_MAIN.includes(x)))] : [];
+  const c = comptageSaisie(rendu);
+  if (Object.hasOwn(c, 'compte')) Object.assign(r, c, { meme_possible: (Array.isArray(rendu.meme_possible) ? rendu.meme_possible : []).filter((x) => typeof x === 'string' && UUID.test(x)).slice(0, 20).map((x) => x.toLowerCase()) });
   return r;
 }
 /** 128 : la réponse de factures_confirmer_meme en LISTE BLANCHE : facture_id et rejetee_id (uuid), lecture (en_attente), ancien statut de la facture reçue, suivis en cours (entier >= 0). */
@@ -1877,7 +1909,7 @@ export function creerServiceAchatsBase({ lireConfiguration, ouvrirConnexion, est
           ? sqlRpc(def.avecEnPlus.fonction, { ...def.args(d, prepare), [def.avecEnPlus.arg]: plus, ...parQui }, cat)
           : sqlRpc(def.fonction, { ...def.args(d, prepare), ...parQui }, cat);
         const res = await cx.interroger(r.sql, r.valeurs);
-        return def.rend || def.rendCorrection || def.rendAppel || def.rendHausses || def.rendNegociation || def.rendAffectation || def.rendRejet || def.rendChangementAgence || def.rendAgencePosee || def.rendAnnulationRejet || def.rendSaisieMain || def.rendMemeOui || def.rendTrancherEcart || def.rendPointAcquitte || def.rendAnnulationAcquittement || def.rendLienBl ? resultatRpc(r.forme, res?.rows ?? []) : null;
+        return def.rend || def.rendCorrection || def.rendAppel || def.rendHausses || def.rendNegociation || def.rendAffectation || def.rendRejet || def.rendChangementAgence || def.rendAgencePosee || def.rendAnnulationRejet || def.rendSaisieMain || def.rendMemeNon || def.rendMemeOui || def.rendTrancherEcart || def.rendPointAcquitte || def.rendAnnulationAcquittement || def.rendLienBl ? resultatRpc(r.forme, res?.rows ?? []) : null;
     });
     try {
       // 156 (`reessai`) : un interblocage (40P01 : deux gestes sur le même article au même moment) est rejoué UNE fois, dans une transaction neuve ; le second échec est l'erreur habituelle.

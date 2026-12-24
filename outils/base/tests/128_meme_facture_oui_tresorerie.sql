@@ -1,6 +1,9 @@
 -- 128 (A1b) : la Trésorerie après un « Oui, c'est la même facture » (critères A1b-11 et A1b-12 ; modèle : 83_tresorerie_pont.sql). Données INVENTÉES seulement.
 -- A non payée : la routine du pont (inchangée) retire la ligne de A ; la ligne de M ne bouge pas (hors date lue). A déjà payée : la routine ne retire pas la ligne engagée, le contrôle la compte (e).
 \ir aides.inc
+-- 189 : espace éteint (une saisie qui compte ne reçoit pas encore le « Oui » : lot 2).
+reset role;
+\ir interrupteur-eteint.inc
 -- Jour J = aujourd'hui et arrivées reculées de 11 minutes : jamais à cheval sur minuit (heure de Paris).
 select pg_temp.loin_de_minuit();
 create or replace function pg_temp.devant(p_espace text, p_qui text, p_par_ou text default 'ecran') returns void language plpgsql as $$
