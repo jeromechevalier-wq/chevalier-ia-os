@@ -104,14 +104,18 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
   let categories = null; // endroit → rangée de v_categories_facture
   const etoilesCat = creerEtoilesLiens({ regler: (id, mode, modeVu) => donnees().categories.reglerModeCategorie(id, mode, modeVu), redessiner: () => redessiner(), lecture: () => lecture(),
     surChangement: () => (factureLue === null ? null : charger({ id: factureLue }, { silencieux: true })) });
-  let automatique = null; // 197 : la base porte l'automatique des catégories (le menu de l'étoile le dit) ; lu une fois par session, « non » compris
-  const mettreCategories = (rangees, options) => { categories = categoriesParEndroit(rangees); etoilesCat.mettre(liensDesCategories(rangees, { automatique }), options); };
-  const lireCategories = async (id) => {
+  // 197 : la base porte-t-elle l'automatique des catégories (le menu de l'étoile le dit) ? Demandé une fois par session, « non » compris, et seulement quand une étoile se dessine (pas au chargement de la page).
+  let automatique = null;
+  let automatiqueDemandee = false;
+  let rangeesCat = null;
+  const mettreCategories = (rangees, options) => { rangeesCat = rangees; categories = categoriesParEndroit(rangees); etoilesCat.mettre(liensDesCategories(rangees, { automatique }), options); };
+  const demanderAutomatique = () => {
     const source = donnees()?.categories;
-    const [rangees, auto] = await Promise.all([source?.lireCategoriesFacture(id), automatique ?? source?.lireAutomatique?.()]);
-    automatique = auto ?? null;
-    return rangees ?? null;
+    if (automatiqueDemandee || !source?.lireAutomatique) return;
+    automatiqueDemandee = true;
+    void source.lireAutomatique().then((oui) => { automatique = oui === true; if (automatique) { etoilesCat.mettre(liensDesCategories(rangeesCat, { automatique })); redessiner(); } });
   };
+  const lireCategories = async (id) => (await donnees()?.categories?.lireCategoriesFacture(id)) ?? null;
   /** La catégorie suggérée à cet endroit (son code), ou null. */
   const suggestionQuoi = (cle) => { const r = categories?.get(cle); return r?.etat === 'propose' && !etoilesCat.eteinte(cle) ? r.categorie : null; };
   /** Le réglage par fournisseur ne parle que sur une base sans 178. */
@@ -607,7 +611,7 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
    * L'étoile de la case catégorie. 190 : sur une ligne, elle règle l'habitude de son article ; sur un bon ou toute la facture elle est grise, sans menu (un lien = un article) et le dit. Base sans 190 :
    * grise partout ; elle garde les cases et les étoiles alignées.
    */
-  const etoileDeCategorie = (cle, bloque) => { if (etoilesCat.present() && cle.startsWith('ligne:')) return etoilesCat.etoile(cle, { bloque }); const texte = etoilesCat.present() ? MOTS_HABITUDE.etoileAilleurs : MOTS_ETAPE.etoileCategorie; const e = etoileIA('sans_ia', { label: texte }); e.title = texte; return h('span', { class: 'etoile-lien', dataset: { role: 'etoile-categorie' } }, e); };
+  const etoileDeCategorie = (cle, bloque) => { if (etoilesCat.present() && cle.startsWith('ligne:')) { demanderAutomatique(); return etoilesCat.etoile(cle, { bloque }); } const texte = etoilesCat.present() ? MOTS_HABITUDE.etoileAilleurs : MOTS_ETAPE.etoileCategorie; const e = etoileIA('sans_ia', { label: texte }); e.title = texte; return h('span', { class: 'etoile-lien', dataset: { role: 'etoile-categorie' } }, e); };
   const PHRASES_GRISE = { choisir: MOTS_ETAPE.griseChoisir, valider: MOTS_ETAPE.griseValider, sans: MOTS_ETAPE.sansCategorie };
   const PHRASES_GRISE_COURTES = { choisir: MOTS_ETAPE.griseChoisirCourt, valider: MOTS_ETAPE.griseValiderCourt, sans: MOTS_ETAPE.griseSansCourt };
   /**
