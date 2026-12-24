@@ -254,3 +254,37 @@ test('MC-E13 une erreur de clic sur un bon, corrigée au même endroit : l’hab
   await expect.poll(async () => (await lien(page, MORTIER))?.categorie).toBe('materiaux');
   await expect(rangLigne(page, 1)).toContainText('comme le bon');
 });
+
+// ------------------------------------------------------------ 197 : l'automatique des catégories
+const ROBOT = { cree_par: 'robot:regles' };
+
+test('CA-E1 un bon posé par le robot : ✨, bord plein, « validée automatiquement »', async ({ page }) => {
+  await ouvrir(page, { liens: { [MORTIER]: { categorie: 'materiaux', mode_ia: 'auto' } }, endroits: [CHANTIER(), quoi('bon', '8812', 'materiaux', ROBOT)], categories: { automatique: true } });
+  await expect(quoiBon(page, '8812')).toHaveText(/✨ Matériaux/);
+  await expect(quoiBon(page, '8812')).toHaveAttribute('data-style', 'auto');
+  await expect(rangBon(page, '8812')).toContainText('validée automatiquement');
+  await expect(coche(rangBon(page, '8812'))).toHaveCount(0);
+  await capturer(page, '4-bon-pose-par-le-robot', rangBon(page, '8812'));
+});
+
+test('CA-E2 une ligne posée par le robot sous un bon d’une autre catégorie : sa case se montre seule et compte comme différente', async ({ page }) => {
+  await ouvrir(page, { liens: { [MORTIER]: { categorie: 'materiaux', mode_ia: 'auto' } }, endroits: [CHANTIER(), quoi('bon', '8812', 'fournitures'), quoi('ligne', 'af1-l1', 'materiaux', ROBOT)], categories: { automatique: true } });
+  await expect(quoiLigne(page, 1)).toHaveText(/✨ Matériaux/);
+  await expect(quoiLigne(page, 1)).toHaveAttribute('data-style', 'auto');
+  await expect(rangLigne(page, 1).locator('[data-role="categorie-propre"]')).toContainText('validée automatiquement');
+  await expect(rangBon(page, '8812').locator('[data-role="lignes-differentes"]')).toContainText('1 ligne différente');
+  await expect(quoiLigne(page, 2)).toHaveCount(0);
+  expect(await gestes(page)).toEqual([]);
+  await capturer(page, '5-ligne-posee-par-le-robot', rangBon(page, '8812'));
+});
+
+for (const [titre, automatique, phrase] of [['avec', true, 'La prochaine fois, la case est remplie et validée sans toi.'], ['sans', false, 'Sera rempli sans clic quand l’automatique des catégories sera installé.']]) {
+  test(`CA-E3 le menu de l’étoile sur une base ${titre} l’automatique`, async ({ page }) => {
+    await ouvrir(page, { liens: { [MORTIER]: { categorie: 'materiaux' } }, endroits: [CHANTIER(), quoi('bon', '8812', 'fournitures')], categories: { automatique } });
+    await rangLigne(page, 1).locator('[data-role="etoile-ia"]').last().click();
+    await expect(menu(page).locator('[data-mode="auto"]')).toContainText(phrase);
+    if (automatique) await expect(menu(page)).not.toContainText('sera installé');
+    await capturer(page, `6-menu-etoile-${titre}`, rangBon(page, '8812'));
+  });
+}
+
