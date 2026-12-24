@@ -204,7 +204,6 @@ describe('Fiche d’une facture : étiquette d’état, fiche rejetée, « Annul
     const texteDecision = lire('js/modules/achatsfactures/decision.js');
     assert.doesNotMatch(texteDecision, /'archivee'|PHRASE_ARCHIVEE|PHRASE_LIAISON_ARCHIVEE|[Ss]ors-la des archives/);
     for (const nom of ['PHRASE_ARCHIVEE', 'PHRASE_LIAISON_ARCHIVEE']) assert.equal(nom in decision, false);
-    assert.equal(decision.offreRouverture({ statut: 'acceptee' }), 'bouton');
     assert.equal(decision.offreLiaison({ statut: 'acceptee', chantier_id: null }), 'bouton');
     assert.equal(decision.offreChangementChantier({ statut: 'acceptee', chantier_id: 'c1' }), 'bouton');
     // I17 : sur une facture rejetée, la fiche n'offre plus « Rouvrir la facture » : le bloc d'une rejetée n'a que « Annuler le rejet ».

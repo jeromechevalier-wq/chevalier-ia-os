@@ -88,11 +88,6 @@ export const TEXTE_CONFIRMATION = 'La facture repasse « À valider ». L’anci
 export const MESSAGE_MOTIF = `Explique pourquoi tu rouvres la facture (de ${MOTIF_MIN} à ${MOTIF_MAX} caractères).`;
 export const MESSAGE_ROUVERTE = 'Facture rouverte : elle est de nouveau « À valider »';
 
-/** Ce que l'écran propose pour une facture : 'aucune' (à valider) ou 'bouton' (spec 10, PR 10d : plus d'état « archivée » ; sur une facture rejetée, le bouton est « Annuler le rejet »). */
-export function offreRouverture(f) {
-  return f.statut === 'a_valider' ? 'aucune' : 'bouton';
-}
-
 /** Motif rogné ; lève un message français s'il n'a pas de 3 à 500 caractères. */
 export function motifRouverture(motif) {
   const m = motif.trim();

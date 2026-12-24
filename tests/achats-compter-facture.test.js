@@ -1,6 +1,6 @@
 // 145 (« Plus de validation », PR 1 « Compter sans valider : base et porte », 22/12/2026), côté serveur et fonctions partagées. La base fait foi pour C1 à C14
 // (outils/base/tests/145_compter_sans_valider.sql) ; ici les critères C15 à C21 du brief : `passeLesControles` et `pourquoiPasEncore` (pastilles.js), `essayerDeCompter` et
-// `compterEssai` (compter-facture.js), les actions `choisir_agence_facture` et `compter_essai` de la porte, le refus de `accepter_facture` et de `rouvrir_facture` quand
+// `compterEssai` (compter-facture.js), les actions `choisir_agence_facture` et `compter_essai` de la porte, `accepter_facture` devenue inconnue (T29), le refus de `rouvrir_facture` quand
 // l'interrupteur est allumé, le journal du serveur. Faux pg, données inventées (exemple.test, factures de 100 €) ; aucun réseau.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
@@ -8,7 +8,7 @@ import { LECTURES_NAVIGATEUR, LECTURES_ASSISTANT, LECTURES_INTERDITES_N8N, RPC_I
 import { SQL_CATALOGUE_RELATIONS, SQL_CATALOGUE_FONCTIONS } from '../functions/src/base/porte-requetes.js';
 import { creerServiceAchatsBase, ACTIONS_ACHATSBASE, ACTIONS_ACHATSBASE_A_BLANC, REFUS_AFFECTATION, ligneDeJournalAchatsBase, NOMBRES_JOURNAL, traduireErreurAchats } from '../functions/src/base/achats-base.js';
 import {
-  SQL_INTERRUPTEUR, SQL_VERROU_FICHE, SQL_POINTS_ACQUITTES, MESSAGES_PAS_COMPTEE, MESSAGE_COMPTAGE_PAS_INSTALLE, MESSAGE_COMPTAGE_PAS_BRANCHE, MESSAGE_VALIDATION_RETIREE,
+  SQL_INTERRUPTEUR, SQL_VERROU_FICHE, SQL_POINTS_ACQUITTES, MESSAGES_PAS_COMPTEE, MESSAGE_COMPTAGE_PAS_INSTALLE, MESSAGE_COMPTAGE_PAS_BRANCHE,
   MESSAGE_REOUVERTURE_RETIREE, MESSAGE_ESSAI_LECTURE_PARTIELLE, MESSAGE_CONTROLE_NON_FAIT, reponseComptage, reponseEssaiComptage, regleAgence, POINT_INTERRUPTEUR,
 } from '../functions/src/base/compter-facture.js';
 import { service as serviceAssistant, fausseBase, donneesDeBase, FONCTIONS as FONCTIONS_ASSISTANT, CONFIG as CONFIG_ASSISTANT, EMAIL, F1, F2, AG_ACTIVE, id as idEssai } from './_achats-essai.js';
@@ -438,31 +438,30 @@ describe('C17 choisir_agence_facture (la porte)', () => {
   });
 });
 
-describe('C18 écran périmé ou appel fabriqué : accepter est toujours refusé, rouvrir l’est quand l’interrupteur est allumé', () => {
+describe('C18 écran périmé ou appel fabriqué : accepter n’existe plus, rouvrir est refusé quand l’interrupteur est allumé', () => {
   const ACCEPTER = { action: 'accepter_facture', facture_id: F, etablissement_id: AG, alertes: [] };
   const ROUVRIR = { action: 'rouvrir_facture', facture_id: F, motif: 'Erreur de saisie' };
-  test('C18 allumé : accepter_facture (alertes vides sur une facture rouge) → validation_retiree ; rouvrir_facture → reouverture_retiree ; rien d’écrit', async () => {
-    for (const [demande, code, message] of [[ACCEPTER, 'validation_retiree', MESSAGE_VALIDATION_RETIREE], [ROUVRIR, 'reouverture_retiree', MESSAGE_REOUVERTURE_RETIREE]]) {
-      for (const appelant of [ECRAN, CLAUDE]) {
-        const b = base({ allume: true });
-        const notes = [];
-        const e = await refus(service(b, { notes }).executer(appelant, demande));
-        assert.deepEqual([e?.statut, e?.code, e?.message], [409, code, message]);
-        assert.equal(b.anciens().length, 0, 'la fonction de la base n’est jamais appelée');
-        assert.equal(b.sqls().at(-1), 'rollback');
-        assert.deepEqual([notes.at(-1).statut, notes.at(-1).code], ['refus', code]);
-      }
-    }
-    assert.match(MESSAGE_VALIDATION_RETIREE, /Recharge la page/);
-  });
-  test('C18 accepter n’existe plus (23/12/2026) : refusé aussi éteint, sans 145 et juste après le retour arrière ; l’interrupteur n’est même pas lu', async () => {
-    for (const etat of [{ allume: false }, { installe: false }, { interrupteurEnPanne: '42883' }]) {
-      const b = base(etat);
-      const e = await refus(service(b).executer(ECRAN, ACCEPTER));
-      assert.deepEqual([e?.statut, e?.code, e?.message], [409, 'validation_retiree', MESSAGE_VALIDATION_RETIREE]);
-      assert.equal(b.anciens().length, 0);
-      assert.ok(!b.sqls().includes(SQL_INTERRUPTEUR));
+  test('C18 allumé : rouvrir_facture → reouverture_retiree ; rien d’écrit', async () => {
+    for (const appelant of [ECRAN, CLAUDE]) {
+      const b = base({ allume: true });
+      const notes = [];
+      const e = await refus(service(b, { notes }).executer(appelant, ROUVRIR));
+      assert.deepEqual([e?.statut, e?.code, e?.message], [409, 'reouverture_retiree', MESSAGE_REOUVERTURE_RETIREE]);
+      assert.equal(b.anciens().length, 0, 'la fonction de la base n’est jamais appelée');
       assert.equal(b.sqls().at(-1), 'rollback');
+      assert.deepEqual([notes.at(-1).statut, notes.at(-1).code], ['refus', 'reouverture_retiree']);
+    }
+  });
+  test('T29-1 (ancien C18) : accepter_facture → 404 action_inconnue, allumé, éteint, sans 145 : aucune requête, noté au journal', async () => {
+    for (const etat of [{ allume: true }, { allume: false }, { installe: false }, { interrupteurEnPanne: '42883' }]) {
+      for (const appelant of [ECRAN, CLAUDE]) {
+        const b = base(etat);
+        const notes = [];
+        const e = await refus(service(b, { notes }).executer(appelant, ACCEPTER));
+        assert.deepEqual([e?.statut, e?.code], [404, 'action_inconnue']);
+        assert.deepEqual(b.sqls(), []);
+        assert.deepEqual([notes.at(-1).statut, notes.at(-1).code], ['refus', 'action_inconnue']);
+      }
     }
   });
   test('C18 éteint : rouvrir marche comme aujourd’hui ; base sans 145 : aucune requête de plus', async () => {

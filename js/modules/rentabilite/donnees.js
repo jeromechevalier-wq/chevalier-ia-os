@@ -1,0 +1,54 @@
+// Données du module « Rentabilité chantier » : les LECTURES passent seulement par le client de la base (js/os/acces-base.js : vues nommées, colonnes nommées, tri obligatoire), le seul GESTE
+// (changer le vendu) seulement par la couche des actions (js/os/actions-metier.js). Aucun appel réseau n'est écrit ici ; `client` et `actions` sont donnés (les tests donnent un faux réseau).
+// Tout vient de la migration 187 : la marge, son pourcentage, les achats et le nombre de factures sont ceux de la base, jamais recalculés.
+
+export const VUE_CHIFFRES = 'v_rentabilite_chantiers';
+export const COLONNES_CHIFFRES = ['chantier_id', 'code', 'chantier', 'client', 'statut_fr', 'archive', 'mode', 'vendu_ht', 'achats_ht', 'nb_factures_comptees', 'main_oeuvre_ht', 'heures', 'marge_ht', 'marge_pct', 'marge_etat'];
+export const VUE_VENDU = 'v_chantiers_vendu';
+export const COLONNES_VENDU = ['chantier_id', 'vendu_ht', 'vendu_depuis_le', 'vendu_origine'];
+export const VUE_HISTORIQUE = 'v_chantiers_vendus_historique';
+export const COLONNES_HISTORIQUE = ['ordre', 'depuis_le', 'montant_ht', 'origine', 'en_cours'];
+/** Une FONCTION de la base (pas une vue) : les factures d'UN chantier avec leurs catégories. */
+export const FONCTION_FACTURES = 'rentabilite_factures_chantier';
+
+/**
+ * La base n'a pas encore la migration 187, ou le serveur ne l'ouvre pas encore (404, `relation_inconnue`, `lecture_refusee`).
+ * Même règle que les modules Achats, recopiée ici car un module n'en importe pas un autre.
+ */
+export function vueAbsenteDeLaBase(e) {
+  if (!e || typeof e !== 'object') return false;
+  if (e.statut === 404) return true;
+  return e.codeServeur === 'relation_inconnue' || e.codeServeur === 'lecture_refusee';
+}
+
+const valeur = (x) => (typeof x === 'function' ? x() : x);
+
+/** @param {{ client: object | (() => object), actions: object | (() => object) }} dep */
+export function creerDonnees({ client, actions }) {
+  const unChantier = (id) => [['chantier_id', 'eq', String(id)]];
+
+  /** L'en-tête et les cartes : les chiffres et le vendu en cours, lus ensemble. `chiffres` null = chantier introuvable. */
+  async function lireChiffres(id) {
+    const [chiffres, vendu] = await Promise.all([
+      valeur(client).lire(VUE_CHIFFRES, { colonnes: COLONNES_CHIFFRES, filtres: unChantier(id), tri: ['chantier_id'] }),
+      valeur(client).lire(VUE_VENDU, { colonnes: COLONNES_VENDU, filtres: unChantier(id), tri: ['chantier_id'] }),
+    ]);
+    return { chiffres: chiffres.lignes[0] ?? null, vendu: vendu.lignes[0] ?? null };
+  }
+
+  async function lireFactures(id) {
+    const r = await valeur(client).appeler(FONCTION_FACTURES, { p_chantier: String(id) });
+    if (!Array.isArray(r)) throw new Error('Réponse inattendue : les factures du chantier ne sont pas une liste.');
+    return r;
+  }
+
+  /** Les montants vendus, le plus récent d'abord. */
+  async function lireHistorique(id) {
+    return (await valeur(client).lire(VUE_HISTORIQUE, { colonnes: COLONNES_HISTORIQUE, filtres: unChantier(id), tri: [{ col: 'ordre', asc: false }] })).lignes;
+  }
+
+  /** Change le vendu : `montant` est un nombre. Réponse `{ ok, id }`, ou `{ ok, inchange: true }`. Un refus est levé avec la phrase du serveur. */
+  const changerVendu = (id, montant) => valeur(actions).appelerActionMetier('changer_vendu_chantier', { chantier_id: String(id), montant_ht: montant });
+
+  return { lireChiffres, lireFactures, lireHistorique, changerVendu };
+}
