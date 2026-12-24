@@ -907,3 +907,13 @@ Tests : `tests/achats-sans-validation-serveur.test.js`, `tests/e2e/achatsfacture
 Allumé seulement (`allume`, rendu par `chargerFactures`) : filtre « État » (« Contrôles à passer », « Contrôles passés », « Rejetée ») à la place de « Statut » ; colonne à la demande et filtre « Contrôles passés le » (la PREMIÈRE fois où la facture compte, `v_factures_comptage` ; ancienne facture : la date de sa validation) à la place de « Décidée le/par » ; coche verte dans « Contrôles » pour une facture qui compte ; « – ⓘ » avec la phrase de la fiche dans « Chantiers » et « Catégories » sinon ; bulle « Rejetée le … par … ». Mêmes identifiants de filtres et de colonnes : adresses, vues enregistrées et colonnes choisies restent valables. « Factures en cours » garde une facture qui ne compte pas encore, même rangée à 100 % (le chiffre du menu fait pareil : `compteur-menu.js`, `assignations_ouvertes`). La fiche d'un fournisseur dit les mêmes mots. Les mots : `js/modules/achatscommun/mots-sans-validation.js`.
 
 Tests : `tests/achatsfactures-liste-sans-validation.test.js`, `tests/e2e/achatsfactures-liste-sans-validation.spec.js`.
+
+## Rentabilité d'un chantier : le socle (24/12/2026, migration 187 PAS ENCORE INSTALLÉE), sans écran
+
+- **Quatre chiffres par chantier** (`v_rentabilite_chantiers`) : Vendu HT, Achats HT, Main-d'œuvre HT (0 pour l'instant), Marge (euros et %). Les achats sont ceux de l'écran Chantiers (`v_td_chantiers.accepte_ht`), jamais recalculés. `marge_etat` : `vendu_absent`, `aucun_cout` ou `ok`.
+- **Le vendu** : chaque changement ajoute une ligne, la dernière fait foi ; 0 = non renseigné. Rien n'est repris de `chantiers.budget_ht`, qui est un budget d'achats. Un chantier terminé accepte un nouveau vendu, un chantier archivé non.
+- **Le mode de l'espace** : `autonome` (défaut) ou `relie` au logiciel de chantier, à partir d'une date. Relié : le vendu ne se change plus ici.
+- **Le détail des achats** : `rentabilite_factures_chantier(chantier)` rend les factures d'un chantier, avec leurs catégories et la part de sous-traitance (négative pour un avoir). Un chantier à la fois : elle lit la vue lente des affectations.
+- **Porte** : actions `changer_vendu_chantier` (une personne) et `regler_mode_rentabilite` (écran, administrateur de l'appli seul). Jamais n8n ; aucun outil de l'assistant ; absent chez les clients.
+
+Tests : `outils/base/tests/187_rentabilite_socle.sql`, `tests/rentabilite-porte.test.js`.

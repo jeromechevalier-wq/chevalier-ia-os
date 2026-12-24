@@ -264,6 +264,7 @@ describe('A6 route /action de la porte (écran et n8n)', () => {
       'noter_contact_decision', 'noter_suivi_decision',
       'contester_prix_ligne', 'noter_resultat_contestation', 'accepter_prix_ligne', 'regler_periode_achats', 'regler_lecture_factures_moteur',
       'regler_controles_factures_source', // 138 (A1a) : achatsfactures-statut-controles.test.js
+      'changer_vendu_chantier', 'regler_mode_rentabilite', // 187 : rentabilite-porte.test.js
       'reconnaitre_iban', 'retirer_iban_reconnu', 'retirer_nom_chantier_lu' /* 136 (AF5a) : achats-affectation-porte.test.js */, 'regler_mode_choix_ia' /* 177 : achatsfactures-liste-de-choix.test.js */, 'affecter_compte', 'regler_mode_compte', 'supprimer_lien_compte' /* 181 : achatsfactures-comptes.test.js */, 'affecter_facture',
       'valider_lien_bl', 'refuser_lien_bl', 'reprendre_lien_bl', 'defaire_lien_bl', 'corriger_numero_bl', // 157 : bl-liens-porte.test.js
       'corriger_champ', 'corriger_ligne', 'ajouter_ligne', 'revenir_valeur_lue', 'lignes_semblables',
