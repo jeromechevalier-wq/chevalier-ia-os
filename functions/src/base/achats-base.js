@@ -44,7 +44,7 @@ import {
 } from './compter-facture.js';
 import { MESSAGES_CASES } from './regles-ia-cases.js';
 import { ErreurLecturePartielle } from '../../partage/modules/achatsfactures/statut-controles.js';
-import { CONTROLES_ACQUITTABLES, ETATS_CONSTATES, CONSTAT_MAX, RAISON_ACQUITTEMENT_MAX, normaliserConstat, normaliserRaison } from '../../partage/achats-controles.js';
+import { CONTROLES_ACQUITTABLES, EXPLICATION_OBLIGATOIRE, ETATS_CONSTATES, CONSTAT_MAX, RAISON_ACQUITTEMENT_MAX, normaliserConstat, normaliserRaison } from '../../partage/achats-controles.js';
 import {
   DEFINITIONS_CORRECTION, MESSAGES_CORRECTION, VOIES_CORRECTION, DETAILS_PAS_INSTALLE, phraseOuCliquer, phraseLigneSansDesignation, reponseCorrection,
 } from './achats-correction.js';
@@ -380,6 +380,7 @@ export const REFUS_POINTS_ACQUITTES = Object.freeze({
   etat_invalide: [400, 'Seul un point orange ou rouge s’acquitte.'],
   constat_invalide: [400, 'Ce point ne peut pas être lu : recharge la page.'],
   raison_trop_longue: [400, `La raison fait ${RAISON_ACQUITTEMENT_MAX} caractères au plus.`],
+  raison_obligatoire: [400, 'Dis pourquoi c’est normal : l’explication est obligatoire pour ce point.'], // 179
   raison_invalide: [400, 'La raison contient un caractère non permis.'],
   rien_a_annuler: [409, 'Ce point n’a pas d’acquittement en cours : recharge la page.'],
   acquittement_hors_fonction: [403, 'Un point s’acquitte sur la fiche de la facture (ou par l’assistant).'],
@@ -542,6 +543,7 @@ const DEFINITIONS = Object.freeze({
       if (!constat) return { statut: 400, code: 'constat_invalide', message: REFUS_POINTS_ACQUITTES.constat_invalide[1] };
       if (d.etat_constate === 'indisponible' && d.controle !== 'document') return { statut: 400, code: 'etat_invalide', message: REFUS_POINTS_ACQUITTES.etat_invalide[1] };
       const raison = normaliserRaison(d.raison);
+      if (!raison && EXPLICATION_OBLIGATOIRE.includes(d.controle)) return { statut: 400, code: 'raison_obligatoire', message: REFUS_POINTS_ACQUITTES.raison_obligatoire[1] };
       if (raison && Array.from(raison).length > RAISON_ACQUITTEMENT_MAX) return { statut: 400, code: 'raison_trop_longue', message: REFUS_POINTS_ACQUITTES.raison_trop_longue[1] };
       if (d.autre_facture_id && d.autre_facture_id.toLowerCase() === d.facture_id.toLowerCase()) return { statut: 400, code: 'constat_invalide', message: REFUS_POINTS_ACQUITTES.constat_invalide[1] };
       return null;
