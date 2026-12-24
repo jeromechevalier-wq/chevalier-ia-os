@@ -1480,7 +1480,7 @@ export function creerAssistantAchats({
     if (!motifValide(String(motif ?? ''))) throw new ErreurAchats(`Explique pourquoi tu refuses la facture (de ${MOTIF_MIN} à ${MOTIF_MAX} caractères).`, 'motif_obligatoire');
     const f = await transaction(e, true, 'refuser', (lire) => lireUneFacture(lire, factureId, ['id', 'statut']));
     if (f.statut !== 'a_valider') throw new ErreurAchats(MESSAGE_DEJA_TRAITEE, 'deja_traitee');
-    const { decision, ...corps } = construireCorps(f.id, 'refuser', motif, [], null);
+    const { decision, ...corps } = construireCorps(f.id, 'refuser', motif);
     await geste(e, voie, reserver, { action: `${decision}_facture`, ...corps }, 'refuser');
     return { ok: true, factureId: f.id, statut: (await relireStatut(e, f.id)) ?? 'refusee' };
   }

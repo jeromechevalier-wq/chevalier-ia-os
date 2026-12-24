@@ -251,7 +251,7 @@ describe('A6 route /action de la porte (écran et n8n)', () => {
     assert.deepEqual([...ACTIONS_ACHATSBASE], ['creer_fournisseur', 'chercher_entreprise',
       'modifier_fournisseur', 'completer_siren_fournisseur' /* 159 (AG1b) : SV-11, à la fin de ce fichier */, 'modifier_article_fournisseur', 'modifier_agence', 'ajouter_agence', 'creer_article_reference', 'renommer_reference',
       'ajouter_note_article_reference', 'changer_unite_reference', // 097 (C3-1) : achatsarticles-notes-unite.test.js
-      'accepter_facture', 'refuser_facture', 'rouvrir_facture',
+      'refuser_facture', 'rouvrir_facture',
       'choisir_agence_facture', 'compter_essai', // 145 : achats-compter-facture.test.js
       'rejeter_facture', 'annuler_rejet_facture', // 113 : achats-rejet-porte.test.js
       'saisir_facture_main', 'refuser_meme_facture', // 121 : facture-a-la-main.test.js
@@ -597,7 +597,6 @@ describe('A1 gestes des Achats par la porte (accepter, refuser, rouvrir, relier,
   const ARTICLE = '00000000-0000-4000-8000-0000000000d1';
   const REFERENCE = '00000000-0000-4000-8000-0000000000e1';
   const ENTREPRISE = '00000000-0000-4000-8000-0000000000f1';
-  const ALERTE = { code: 'iban-nouveau', niveau: 'orange', message: 'IBAN nouveau : appelle le fournisseur.' };
   // Une base qui rend ce qu'une création rend (ligne d'un ensemble pour creer_agence_et_fournisseur, valeur pour creer_chantier).
   const baseA1 = () => fausseBase((sql) => {
     if (sql.includes('"creer_agence_et_fournisseur"')) return { rows: [{ agence_id: AGENCE, entreprise_id: ENTREPRISE, existait: false }] };
@@ -623,15 +622,15 @@ describe('A1 gestes des Achats par la porte (accepter, refuser, rouvrir, relier,
   ];
   const appelDe = (base, fonction) => base.journal.find((j) => j.sql.includes(`"${fonction}"`));
 
-  test('A1-1 « Accepter » n’existe plus (23/12/2026) : la porte refuse par une phrase claire, interrupteur absent, avec ou sans alerte ; aucune fonction de la base n’est appelée', async () => {
-    for (const suite of [{ chantier_id: CHANTIER }, { chantier_id: null, alertes: [ALERTE], motif: 'Appel fait.' }]) {
-      const p = monter();
-      const r = await appeler(p, 'POST', '/action/accepter_facture', { entetes: NAV, corps: { facture_id: F, etablissement_id: AGENCE, ...suite } });
-      assert.deepEqual([r.statut, r.json().code], [409, 'validation_retiree'], r.corps);
-      assert.match(r.json().message, /^Recharge la page : cette facture ne se valide plus/);
-      assert.equal(appelDe(p.base, 'decider_facture'), undefined);
-      assert.ok(p.base.sqls().includes('rollback') && !p.base.sqls().includes('commit'));
-    }
+  test('T29-1 (ancien A1-1) « Accepter » : l’action n’existe plus : 404 `action_inconnue`, écran et assistant, aucune requête vers la base, aucune fonction appelée, rien de validé', async () => {
+    const corps = { facture_id: F, etablissement_id: AGENCE, chantier_id: CHANTIER };
+    const p = monter();
+    const r = await appeler(p, 'POST', '/action/accepter_facture', { entetes: NAV, corps });
+    assert.deepEqual([r.statut, r.json().code], [404, 'action_inconnue'], r.corps);
+    assert.deepEqual([p.base.ouvertures.n, p.base.sqls()], [0, []]);
+    const s = creerServiceAchatsBase({ lireConfiguration: async () => { throw new Error('jamais lue'); }, ouvrirConnexion: async () => { throw new Error('jamais ouverte'); }, estCompteAutorise: async () => true });
+    await assert.rejects(s.executer({ voie: 'assistant_claude', email: 'lea@exemple.fr' }, { action: 'accepter_facture', ...corps }), (e) => e.statut === 404 && e.code === 'action_inconnue');
+    assert.ok(!ACTIONS_ACHATSBASE.includes('accepter_facture') && !ACTIONS_ACHATSBASE_A_BLANC.includes('accepter_facture'), 'T29-3');
     assert.ok(!Object.hasOwn(MESSAGES_MOTIF, 'accepter_facture'));
   });
 
@@ -640,7 +639,7 @@ describe('A1 gestes des Achats par la porte (accepter, refuser, rouvrir, relier,
     const r = reponseAnnulationRejet({ retour: 'a_traiter', raison: 'iban_faux_ailleurs_non_confirme' });
     assert.deepEqual([r.retour, r.raison, r.raison_message], ['a_traiter', 'iban_faux_ailleurs_non_confirme', MESSAGE_IBAN_FAUX_AILLEURS]);
     // Carte fermée : message général pour les actions.
-    for (const action of ['refuser_facture', 'accepter_facture']) assert.equal(traduireErreurAchats(erreurPg('iban_faux_ailleurs_non_confirme'), action).code, 'refus_base');
+    assert.equal(traduireErreurAchats(erreurPg('iban_faux_ailleurs_non_confirme'), 'refuser_facture').code, 'refus_base');
   });
 
   test('A1-2 refuser par l’écran : motif de 3 à 500 caractères exigé avant la base ; qui = e-mail', async () => {
@@ -714,11 +713,6 @@ describe('A1 gestes des Achats par la porte (accepter, refuser, rouvrir, relier,
     }
     // Les valeurs mal formées sont refusées AVANT la base.
     const mauvais = [
-      ['accepter_facture', { facture_id: F }],
-      ['accepter_facture', { facture_id: F, etablissement_id: AGENCE, alertes: [{ code: 'x', niveau: 'vert', message: 'm' }] }],
-      ['accepter_facture', { facture_id: F, etablissement_id: AGENCE, alertes: [{ ...ALERTE, en_trop: 1 }] }],
-      ['accepter_facture', { facture_id: F, etablissement_id: AGENCE, alertes: Array.from({ length: 21 }, () => ALERTE) }],
-      ['accepter_facture', { facture_id: F, etablissement_id: AGENCE, decision: 'refuser' }],
       ['refuser_facture', { facture_id: F, motif: 'Doublon.', qui: 'pirate@exemple.test' }],
       ['creer_chantier', { nom: 'X', adresse: 'a'.repeat(301) }],
       ['creer_chantier', { nom: 'X', date_debut: '2026-02-31' }],
@@ -757,7 +751,7 @@ describe('A1 gestes des Achats par la porte (accepter, refuser, rouvrir, relier,
   });
 
   test('A1-6 n8n par /action : les gestes d’une personne refusés 403 avant la base ; créer et modifier un chantier, créer une agence acceptés, signés n8n', async () => {
-    const personnes = ['accepter_facture', 'refuser_facture', 'rouvrir_facture', 'relier_chantier', 'changer_chantier', 'valider_rapprochement', 'refuser_suggestion', 'reprendre_suggestion', 'dissocier_rapprochement', 'defaire_groupe', 'annuler_refus_suggestion', 'oublier_refus_suggestion', 'marquer_sans_equivalent'];
+    const personnes = ['refuser_facture', 'rouvrir_facture', 'relier_chantier', 'changer_chantier', 'valider_rapprochement', 'refuser_suggestion', 'reprendre_suggestion', 'dissocier_rapprochement', 'defaire_groupe', 'annuler_refus_suggestion', 'oublier_refus_suggestion', 'marquer_sans_equivalent'];
     for (const [action, corps] of GESTES) {
       const p = monter({ base: baseA1() });
       const r = await appeler(p, 'POST', `/action/${action}`, { entetes: N8N, corps });
