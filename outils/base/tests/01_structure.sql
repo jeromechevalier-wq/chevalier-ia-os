@@ -25,6 +25,63 @@ begin
     end if;
   end loop;
 
+  -- Règle 2 (185) : une table « calcul » dit d'où elle vient (des tables du registre, jamais un autre calcul : on remonte toujours à la vraie source), porte un cadenas
+  -- qui refuse toute écriture hors de sa fonction (déclencheur avant ajout ET modification, qui lit une marque app.*), et a sa vue de contrôle, nommée ici.
+  for r in select t.nom_table, t.calcule_depuis from pg_temp.registre() t where t.nature = 'calcul' loop
+    select string_agg(x, ', ') into v_liste from unnest(r.calcule_depuis) x
+     where not exists (select 1 from pg_temp.registre() s where s.nom_table = x and s.nature in ('source', 'reflet') and s.archive_le is null);
+    if v_liste is not null then raise exception 'Règle 2 : % est calculée depuis des tables inconnues ou elles-mêmes calculées : %', r.nom_table, v_liste; end if;
+    if not exists (select 1 from pg_trigger g join pg_proc p on p.oid = g.tgfoid
+                    where g.tgrelid = ('public.' || r.nom_table)::regclass and not g.tgisinternal and g.tgenabled = 'O' and (g.tgtype & 23) = 23   -- par ligne, avant, ajout, modification
+                      and p.proname ~ '_garde$' and p.prosrc ~ 'current_setting\(''app\.') then
+      raise exception 'Règle 2 : le calcul % n''a pas de cadenas « seulement par sa fonction »', r.nom_table;
+    end if;
+    if not exists (select 1 from (values ('affectations_reparties', 'v_affectations_reparties_ecarts'), ('carnets_hausses', 'v_carnets_hausses_ecarts'),
+                                         ('carnets_hausses_lignes', 'v_carnets_hausses_ecarts'), ('factures_controles', 'factures_controles_etat')) v(nom_table, vue)
+                    where v.nom_table = r.nom_table and to_regclass('public.' || v.vue) is not null) then
+      raise exception 'Règle 2 : le calcul % n''a pas de vue de contrôle (l''ajouter à la liste du test 01)', r.nom_table;
+    end if;
+  end loop;
+  -- ... et n'oublie aucune de ses tables : toute table dont un déclencheur fait refaire le calcul est citée dans calcule_depuis.
+  select string_agg(distinct x.calcul || ' <- ' || c.relname, ', ') into v_liste
+    from (values ('affectations_reparties', '^repartition_apres_'), ('carnets_hausses', '^carnets_apres_'), ('carnets_hausses_lignes', '^carnets_apres_'),
+                 ('factures_controles', '^factures_controles_apres_')) x(calcul, fonction)
+    join pg_proc p on p.pronamespace = 'public'::regnamespace and p.proname ~ x.fonction
+    join pg_trigger g on g.tgfoid = p.oid and not g.tgisinternal
+    join pg_class c on c.oid = g.tgrelid
+    join pg_temp.registre() t on t.nom_table = x.calcul
+   where t.nature = 'calcul' and c.relname::text <> all (t.calcule_depuis);
+  if v_liste is not null then raise exception 'Règle 2 : tables qui font refaire un calcul, oubliées dans calcule_depuis : %', v_liste; end if;
+  select string_agg(t.nom_table, ', ') into v_liste from pg_temp.registre() t where t.nature <> 'calcul' and t.calcule_depuis is not null;
+  if v_liste is not null then raise exception 'Règle 2 : calcule_depuis rempli sans l''étiquette « calcul » (rejouer 185) : %', v_liste; end if;
+
+  -- Règle 2 (185) : une « source » n'a pas les colonnes d'une copie (source_nom, ou source_ref avec copie_le). Exception NOMMÉE, à trancher : achats_bl_recus, la copie d'une pièce du Courrier.
+  select string_agg(t.nom_table, ', ') into v_liste from pg_temp.registre() t
+   where t.nature = 'source' and t.archive_le is null and t.nom_table <> 'achats_bl_recus'
+     and (exists (select 1 from pg_attribute a where a.attrelid = to_regclass('public.' || t.nom_table) and a.attname = 'source_nom' and not a.attisdropped)
+          or (select count(*) from pg_attribute a where a.attrelid = to_regclass('public.' || t.nom_table) and a.attname in ('source_ref', 'copie_le') and not a.attisdropped) = 2);
+  if v_liste is not null then raise exception 'Règle 2 : tables étiquetées « source » qui ont les colonnes d''une copie : %', v_liste; end if;
+
+  -- Règle 2 (185) : une colonne origine, source ou provenance peut cacher une table « les deux » (une machine ET une personne). Chaque table qui en a une est nommée ici, avec sa raison.
+  select string_agg(c.relname || '.' || a.attname, ', ') into v_liste
+    from pg_attribute a join pg_class c on c.oid = a.attrelid
+   where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p') and not a.attisdropped and a.attname in ('origine', 'source', 'provenance')
+     and c.relname not in ('achats_bl_lectures',          -- 139 : « les deux » (ia, personne), à trancher
+                           'affectations_achats',         -- 100 : une réponse posée par une personne, ou reprise du chantier qu'elle a choisi
+                           'comptes_factures',            -- 181 : le compte choisi par une personne, ou par le mode automatique qu'elle a réglé (comme validations_ia)
+                           'erreurs_connues_ecarts',      -- 092 : un lien posé à la main ou proposé, chez nous seulement
+                           'ibans_saisis',                -- 028 : deux écrans, toujours une personne
+                           'previsionnel_changements',    -- 081 : l'histoire des changements, quelle qu'en soit l'origine
+                           'tresorerie_lignes',           -- 082 : nos lignes : saisies, tirées des achats, répétées ou reprises une fois
+                           'validations_ia');             -- 104 : la décision, prise par une personne ou par le mode automatique qu'elle a réglé
+  if v_liste is not null then raise exception 'Règle 2 : colonnes d''origine à justifier (la table est-elle « les deux » ? sinon l''ajouter à la liste, avec sa raison) : %', v_liste; end if;
+
+  -- Règle 2 (185) : aucune table rangée dans un autre schéma pour échapper au registre. Seule exception : outillage.suivi_migrations (119 : la structure de la base, pas un espace).
+  select string_agg(n.nspname || '.' || c.relname, ', ') into v_liste from pg_class c join pg_namespace n on n.oid = c.relnamespace
+   where c.relkind in ('r', 'p') and n.nspname <> 'public' and n.nspname !~ '^pg_' and n.nspname <> 'information_schema'
+     and (n.nspname, c.relname::text) <> ('outillage', 'suivi_migrations');
+  if v_liste is not null then raise exception 'Règle 2 : tables hors du schéma public : %', v_liste; end if;
+
   -- Règles 1, 4, 6 : espace_id (TOUTES les tables, registre et mode d'emploi compris : 050), cree_le, cree_par, modifie_le, modifie_par, archive_le, archive_par partout.
   for r in select c.oid, c.relname from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p') loop
     select string_agg(x, ', ') into v_liste from unnest(array['espace_id', 'cree_le', 'cree_par', 'modifie_le', 'modifie_par', 'archive_le', 'archive_par']) x
