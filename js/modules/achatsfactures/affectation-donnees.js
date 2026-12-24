@@ -2,6 +2,7 @@
 // ouvertes au navigateur par la porte) ; ÉCRITURE seulement par l'action existante `affecter_facture` (une personne, par la porte). Aucune règle d'héritage ici : la vue
 // 'v_affectation_lignes' dit ce que chaque ligne reçoit ; 'v_affectation_endroits' dit ce qui est posé (toute la facture, chaque bon, chaque ligne) et l'ordre à renvoyer.
 // Base sans 100 (vue inconnue, pas ouverte, 404) : { absente: true }, sans erreur : la fiche reste celle d'avant. Une vraie panne lève une erreur (l'écran dit « Réessayer »).
+import { creerDonneesComptes } from './comptes-donnees.js';
 import { vueAbsente } from '../achatscommun/periode-base.js';
 
 export const VUE_ENDROITS = 'v_affectation_endroits';
@@ -131,5 +132,5 @@ export function creerDonneesAffectation({ client, actions }) {
   const retirerNomLu = (id) => valeur(actions).appelerActionMetier('retirer_nom_chantier_lu', { id });
   /** 177 : l'étoile d'un lien (`modeVu` : le réglage affiché). Lève ErreurAction si la porte refuse. */
   const reglerModeLien = (id, mode, modeVu) => valeur(actions).appelerActionMetier('regler_mode_choix_ia', { id, mode, mode_vu: modeVu });
-  return { lireAffectation, affecter, lireNomsLus, retirerNomLu, reglerModeLien };
+  return { lireAffectation, affecter, lireNomsLus, retirerNomLu, reglerModeLien, comptes: creerDonneesComptes({ client, actions }) /* 181 */ };
 }

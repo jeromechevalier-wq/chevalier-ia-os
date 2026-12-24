@@ -39,7 +39,7 @@ describe('A4 · le bouton « 1 · Contrôles »', () => {
     const bouton = etape.slice(etape.indexOf('function boutonControles'), etape.indexOf('function ronds'));
     assert.doesNotMatch(bouton, /lecture\(|compteLecteur/);
     // PR B2 : `ouverteMaintenant()` rend l'étape ouverte, « Contrôles » si « Chantiers » ou « Catégories » vient de se refermer (interrupteur allumé seulement).
-    assert.match(etape, /const deRangement = \(quelle\) => quelle === 'bons' \|\| quelle === 'chantiers' \|\| quelle === 'categories';/);
+    assert.match(etape, /const deRangement = \(quelle\) => quelle === 'bons' \|\| quelle === 'chantiers' \|\| quelle === 'categories' \|\| quelle === 'comptes';/);
     assert.match(etape, /ouverte: \(\) => deRangement\(ouverteMaintenant\(\)\)/);
     assert.match(etape, /etapeOuverte: \(\) => ouverteMaintenant\(\),/);
   });

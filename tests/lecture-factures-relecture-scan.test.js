@@ -451,8 +451,8 @@ describe('Relecture Fable du 23/12 : les cadres jaunes d\'un scan ne se perdent 
 });
 
 describe('RS-7, RS-8, RS-21 : le travail d\'une personne', () => {
-  test('RS-7 une ligne touchée (correction, réponse de ligne ou de bon, hausse) garde exactement sa valeur, les autres sont remplacées', async () => {
-    for (const raison of ['correction', 'reponse_ligne', 'reponse_bon', 'hausse']) {
+  test('RS-7 une ligne touchée (correction, réponse de ligne ou de bon, hausse, compte) garde exactement sa valeur, les autres sont remplacées', async () => {
+    for (const raison of ['correction', 'reponse_ligne', 'reponse_bon', 'hausse', 'compte']) {
       for (const plus of [{ quantite: 7 }, { prix_unitaire_ht: 9 }, { reference_fournisseur: 'REF-A' }, { article_fournisseur_id: 'article-1' }]) {
         const { r, w } = await pourDeBon(() => FACTURE({ touchees: { 2: raison }, corrections: { 2: { ...plus, champs_corriges: [`ligne_${Object.keys(plus)[0]}`] } } }), AVANT);
         assert.equal(r.resultat, 'lignes_remplacees', `${raison} ${JSON.stringify(plus)}`);

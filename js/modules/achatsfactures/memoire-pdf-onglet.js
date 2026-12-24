@@ -5,7 +5,7 @@
 
 export const LIMITE_VUES_PDF = 20;
 /** 23/12/2026 : l'ÉTAPE ouverte d'une facture (« retrouver l'écran tel que quitté »), rangée à part dans `etat.etapes` : une liste { id, etape }, même limite. */
-export const ETAPES_FACTURE = Object.freeze(['controles', 'bons', 'chantiers', 'categories']);
+export const ETAPES_FACTURE = Object.freeze(['controles', 'bons', 'chantiers', 'categories', 'comptes']);
 
 const estObjet = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
 const memeFacture = (v, id, chemin) => estObjet(v) && v.id === String(id) && v.chemin === chemin;
