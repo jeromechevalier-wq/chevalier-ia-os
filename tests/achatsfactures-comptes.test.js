@@ -2,8 +2,8 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { propositionsComptes, resteComptes, phraseResteComptes, pourcentageComptes, comptesDuMenu, corpsCompte, sousTitreCompte, liensDesComptes, lignesComptes, comptesCsv, phraseIncomplet, bornesPeriode, ENTETES_COMPTES } from '../js/modules/achatsfactures/comptes-logique.js';
-import { creerDonneesComptes } from '../js/modules/achatsfactures/comptes-donnees.js';
+import { propositionsComptes, resteComptes, phraseResteComptes, pourcentageComptes, comptesDuMenu, corpsCompte, sousTitreCompte, liensDesComptes, lignesComptes, comptesCsv, phraseIncomplet, bornesPeriode, ENTETES_COMPTES, motEtatCompte, phraseDHabitude, marqueProposition, carnetRange } from '../js/modules/achatsfactures/comptes-logique.js';
+import { creerDonneesComptes, COLONNES_CARNET, COLONNES_COMPTES_FACTURE } from '../js/modules/achatsfactures/comptes-donnees.js';
 import { ETAPES_FACTURE } from '../js/modules/achatsfactures/memoire-pdf-onglet.js';
 import { ACTIONS_PAR_LA_PORTE, ACTIONS_PORTE_SEULEMENT } from '../js/os/actions-metier.js';
 import { validerConfiguration, LECTURES_NAVIGATEUR, LECTURES_ASSISTANT, LECTURES_INTERDITES_N8N, RPC_INTERDITES_N8N, RPC_PERMISES_N8N } from '../functions/src/base/porte-base.js';
@@ -45,7 +45,7 @@ test('CO-3 le geste envoyé porte ce que l’écran a vu ; les mots sous la case
   assert.deepEqual(corpsCompte('f', F(), { reponse: 'a_choisir' }), { facture_id: 'f', niveau: 'facture', ligne_id: null, reponse: 'a_choisir', compte_id: null, ordre_vu: null });
   assert.equal(sousTitreCompte(F()), 'Catégorie : Matériaux · d’après la catégorie');
   assert.equal(sousTitreCompte(L(1, { etat: 'a_choisir', raison: 'aucun' })), null);
-  assert.deepEqual(liensDesComptes([F(), L(1, { lien_id: 'x', lien_compte_id: 'b', mode_ia: 'auto', retenable: true })]).map((l) => [l.endroit, l.texte_lu, l.choix_id, l.mode_ia]), [['ligne:1', 'Article 1', 'b', 'auto']]);
+  assert.deepEqual(liensDesComptes([F(), L(1, { lien_id: 'x', lien_compte_id: 'b', mode_ia: 'auto', retenable: true })]).map((l) => [l.endroit, l.texte_lu, l.choix_id, l.mode_ia]), [['facture', 'Compte de la facture', undefined, undefined], ['ligne:1', 'Article 1', 'b', 'auto']]); // 24/12/2026 (186) : la facture a son étoile
   assert.ok(ETAPES_FACTURE.includes('comptes'));
 });
 
@@ -111,7 +111,7 @@ describe('la porte', () => {
   test('CO-7 les vues se lisent à l’écran seulement ; les tables jamais ; les fonctions du serveur ne s’appellent pas par n8n', () => {
     for (const v of ['v_comptes_facture', 'v_comptes_comptables', 'v_carnet_comptes', 'v_comptes_montants']) assert.ok(LECTURES_NAVIGATEUR.includes(v) && LECTURES_INTERDITES_N8N.includes(v) && !LECTURES_ASSISTANT.includes(v), v);
     for (const t of ['comptes_comptables', 'carnet_comptes', 'carnet_comptes_verdicts', 'comptes_factures']) assert.ok(LECTURES_INTERDITES_N8N.includes(t) && !LECTURES_NAVIGATEUR.includes(t), t);
-    for (const f of ['affecter_compte', 'regler_mode_compte', 'supprimer_lien_compte', 'charger_comptes', 'valider_comptes_auto']) assert.ok(RPC_INTERDITES_N8N.includes(f) && !RPC_PERMISES_N8N.includes(f), f);
+    for (const f of ['affecter_compte', 'regler_mode_compte', 'supprimer_lien_compte', 'charger_comptes', 'valider_comptes_auto', 'carnet_noter_facture']) assert.ok(RPC_INTERDITES_N8N.includes(f) && !RPC_PERMISES_N8N.includes(f), f);
   });
 });
 
@@ -150,4 +150,47 @@ test('CO-10 aucun appel à une IA ni à un service extérieur dans le code des c
   for (const f of ['js/modules/achatsfactures/comptes-logique.js', 'js/modules/achatsfactures/comptes-donnees.js', 'js/modules/achatsfactures/comptes-etape.js', 'js/modules/achatsfactures/comptes-reglages.js', 'functions/src/base/comptes-auto.js']) {
     assert.doesNotMatch(readFileSync(new URL(`../${f}`, import.meta.url), 'utf8'), /fetch\(|openrouter|https?:/i, f);
   }
+});
+
+// ------------------------------------------------------------ le lien « ce fournisseur → ce compte pour toute la facture » (24/12/2026, migration 186)
+test('CF-1 la facture : sa clé d’attente et ses phrases ; les mots de la rangée ; « D’habitude » ; la rangée du carnet en tête', () => {
+  const lie = (o) => F({ lien_id: 'r', lien_compte_id: 'a', mode_ia: 'manuel', validations_de_suite: 4, retenable: true, ...o });
+  const [f, l] = liensDesComptes([lie(), L(1, { designation: 'toute-la-facture', retenable: true })]);
+  assert.deepEqual([f.endroit, f.lien_id, f.choix_id, f.retenable, f.cle, l.cle, l.mots], ['facture', 'r', 'a', true, 'toute-la-facture', undefined, undefined]);
+  assert.equal(f.mots.question(f.texte_lu, 4), 'Validé 4 fois de suite pour ce fournisseur. Toujours automatiquement ?');
+  const mot = (o) => motEtatCompte(lie(o), COMPTES, 'lea@exemple.fr');
+  const parLea = { etat: 'valide', confirme: true, choisi_par: 'lea@exemple.fr', origine: 'personne' };
+  assert.equal(mot({ source: 'fournisseur' }), 'proposé, à valider');
+  assert.equal(marqueProposition('fournisseur'), '(toujours pour ce fournisseur)');
+  assert.equal(sousTitreCompte(lie({ source: 'fournisseur' })), 'Catégorie : Matériaux');
+  assert.equal(mot(parLea), 'choisi par toi · retenu pour ce fournisseur');
+  assert.equal(mot({ ...parLea, choisi_par: 'marc.b@exemple.fr' }), 'choisi par Marc · retenu pour ce fournisseur');
+  assert.equal(mot({ ...parLea, compte_id: 'b' }), 'choisi par toi');
+  assert.equal(mot({ ...parLea, mode_ia: 'sans_ia' }), 'choisi par toi');
+  assert.equal(mot({ ...parLea, origine: 'automatique', choisi_par: 'robot:regles' }), 'validée automatiquement');
+  assert.equal(motEtatCompte(L(1, { etat: 'valide', origine: 'automatique' }), COMPTES), 'validée automatiquement');
+  assert.equal(phraseDHabitude(lie({ ...parLea, compte_id: 'b' }), COMPTES), 'D’habitude : 601000 · Achats de matières');
+  // Rien à rappeler : même compte, étoile grise, compte retiré, rien de choisi, pas de lien.
+  for (const o of [parLea, { ...parLea, compte_id: 'b', mode_ia: 'sans_ia' }, { ...parLea, compte_id: 'b', lien_compte_id: 'd' }, {}, { ...parLea, compte_id: 'b', lien_id: null }]) assert.equal(phraseDHabitude(lie(o), COMPTES), null);
+  const n = (id, four, designation) => ({ id, fournisseur_id: four, designation });
+  assert.deepEqual(carnetRange([n(1, 'A', 'x'), n(2, 'A', 'z'), n(3, 'A', null), n(4, 'B', null), n(5, 'B', 'y')]).map((x) => x.id), [3, 1, 2, 4, 5]);
+  assert.deepEqual(carnetRange([]), []);
+});
+
+test('CF-2 la passe automatique, facture et lignes ensemble : la voie du robot, le nombre de cases au journal', async () => {
+  const robot = { voie: 'robot_regles', utilisateur: 'robot:regles' };
+  const lignes = []; const voies = [];
+  await passerComptesAuto({ config: {}, robot, journal: (l) => lignes.push(l), acces: { dansTransaction: async (_c, qui, _l, f) => { voies.push(qui); return f({ interroger: async (sql) => ({ rows: [sql === SQL_COMPTES_AUTO_INSTALLE ? { installe: true } : { r: { cases: 2, factures: 1, erreurs: 0 } }] }) }); } } });
+  assert.deepEqual([voies, lignes.map((l) => [l.code, l.nombre])], [[robot], [['comptes_poses', 2]]]);
+});
+
+test('CF-3 base avec 181 seule : aucune colonne de 186 n’est demandée ; l’étoile de la facture n’est pas réglable, les mots restent ceux d’avant', async () => {
+  const sql = readFileSync(new URL('../outils/base/migrations/181_comptes_achats.sql', import.meta.url), 'utf8');
+  const vue = (nom) => sql.slice(sql.indexOf(`create or replace view public.${nom} `), sql.indexOf(`comment on view public.${nom} `));
+  for (const c of COLONNES_CARNET) assert.match(vue('v_carnet_comptes'), new RegExp(`\\b${c}\\b`), c);
+  for (const c of COLONNES_COMPTES_FACTURE) assert.match(vue('v_comptes_facture'), new RegExp(`\\b${c}\\b`), c);
+  const avant = F({ etat: 'valide', confirme: true, lien_id: null, lien_compte_id: null, mode_ia: null, validations_de_suite: 0, retenable: false, choisi_par: 'lea@exemple.fr', origine: 'personne' });
+  const lu = await creerDonneesComptes({ client: { lire: async (v) => ({ lignes: v === 'v_comptes_comptables' ? COMPTES : [avant] }) }, actions: {} }).lireComptesFacture('f');
+  assert.equal(liensDesComptes(lu.rangees)[0].retenable, false);
+  assert.deepEqual([motEtatCompte(avant, lu.comptes, 'lea@exemple.fr'), phraseDHabitude(avant, lu.comptes)], ['choisi par toi', null]);
 });

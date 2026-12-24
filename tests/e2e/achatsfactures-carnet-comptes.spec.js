@@ -105,3 +105,40 @@ test('CC-E4 le tableau : un mois ou l’année ; une rangée par facture et comp
   await tableau(page).locator('[data-action="telecharger-comptes"]').click();
   await expect(tableau(page).locator('[data-role="comptes-message"]')).toHaveText('Aucune facture sur cette période.');
 });
+
+// ------------------------------------------------------------ le lien « toute la facture » d'un fournisseur (24/12/2026, migration 186) : une rangée sans désignation dans la vue
+const REGLE = lien(9, { designation: null, code: null, compte_numero: '613500', compte_libelle: 'Locations', valides: 4, autres: 3 });
+const AVEC_REGLE = [CARNET[0], CARNET[1], REGLE, CARNET[2]];
+
+test('CF-C1 « Toute la facture » en tête de son fournisseur, « — » en code, mise en avant ; orange dès trois autres choix ; la recherche la trouve', async ({ page }) => {
+  await ouvrir(page, { carnet: AVEC_REGLE });
+  await expect(rangs(page)).toHaveCount(4);
+  expect(await rangs(page).evaluateAll((l) => l.map((x) => x.dataset.id))).toEqual([REGLE.id, CARNET[0].id, CARNET[1].id, CARNET[2].id]);
+  const r = rangs(page).nth(0);
+  expect((await r.locator('td').allInnerTexts()).slice(0, 3)).toEqual(['Fournisseur A', '—', 'Toute la facture']);
+  await expect(r.locator('.carnet-toute-facture')).toHaveCSS('border-top-style', 'dashed');
+  await expect(r).toHaveClass(/lien-contredit/);
+  await expect(r.locator('[data-role="etoile-ia"]')).toHaveCount(1);
+  await expect(carnet(page)).toContainText('ne change jamais tout seul');
+  await capturer(page, 'CF-C1-carnet', carnet(page));
+  for (const mot of ['toute la facture', '6135']) {
+    await carnet(page).locator('[data-role="chercher-carnet"]').fill(mot);
+    await expect(rangs(page)).toHaveCount(1);
+  }
+  await carnet(page).locator('[data-role="chercher-carnet"]').fill('fournisseur b');
+  await expect(rangs(page)).toHaveCount(1);
+  await expect(rangs(page).locator('.carnet-toute-facture')).toHaveCount(0);
+});
+
+test('CF-C2 « Supprimer » : la phrase du fournisseur, puis la rangée disparaît ; son étoile se règle comme les autres', async ({ page }) => {
+  await ouvrir(page, { carnet: AVEC_REGLE });
+  await rangs(page).nth(0).locator('[data-role="etoile-ia"]').click();
+  await expect(page.locator('.menu-etoile-titre')).toHaveText('Pour ce fournisseur, le compte de la facture…');
+  await page.locator('[data-role="choix-etoile"][data-mode="auto"]').click();
+  await expect.poll(() => appels(page, '/action/regler_mode_compte')).toEqual([{ id: REGLE.id, mode: 'auto', mode_vu: 'manuel' }]);
+  await rangs(page).nth(0).getByRole('button', { name: 'Supprimer : Toute la facture, Fournisseur A' }).click();
+  await expect(page.getByRole('dialog')).toContainText('Ce compte ne sera plus proposé pour toutes les factures de ce fournisseur. Les factures déjà faites ne changent pas. Le prochain choix sera retenu de nouveau.');
+  await page.getByRole('dialog').getByRole('button', { name: 'Supprimer' }).click();
+  await expect(rangs(page)).toHaveCount(3);
+  expect(await appels(page, '/action/supprimer_lien_compte')).toEqual([{ id: REGLE.id }]);
+});
