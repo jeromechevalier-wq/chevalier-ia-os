@@ -16,6 +16,8 @@
 /* une case : un lien entier vers son détail */
 .page-tdb .tdb-case { display: flex; flex-direction: column; min-width: 0; background: var(--panneau); border: 1px solid var(--bordure); border-radius: var(--rayon-carte); padding: var(--esp-8) var(--esp-9) var(--esp-9); color: var(--texte); text-decoration: none; cursor: pointer; transition: border-color .12s, box-shadow .12s, transform .12s; }
 .page-tdb .tdb-case:hover { border-color: var(--accent-trait); box-shadow: var(--ombre); transform: translateY(-1px); }
+/* Une case avec un ⓘ ne se soulève pas : un déplacement de la case décalerait la bulle du ⓘ (posée par rapport à l'écran). */
+.page-tdb .tdb-case:has(.bouton-info):hover { transform: none; }
 .page-tdb .tdb-case:focus-visible { outline: 2px solid var(--accent-trait); outline-offset: 2px; }
 .page-tdb .tdb-case-titre { display: flex; justify-content: space-between; align-items: baseline; margin: 0; color: var(--texte2); font-size: var(--fs-menu); font-weight: var(--poids-moyen); letter-spacing: .05em; text-transform: uppercase; }
 .page-tdb .tdb-chevron { color: var(--texte2); opacity: .6; }
@@ -41,7 +43,6 @@
 .page-tdb .tdb-taux-tete b { font-size: calc(var(--fs-chiffre) * 1.4); font-weight: var(--poids-moyen); line-height: 1.1; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .page-tdb .tdb-taux-absent .tdb-taux-tete { color: var(--texte2); }
 .page-tdb .tdb-taux-raison { color: var(--texte2); font-size: var(--fs-menu); }
-.page-tdb [data-role="tdb-compte-bientot"] .tdb-taux-tete b { font-size: var(--fs-texte); }
 
 /* la bulle d'une case (suit la souris ; au clavier : sous la case) */
 .page-tdb .tdb-bulle { position: fixed; z-index: 900; max-width: 320px; padding: var(--esp-5) var(--esp-7); border-radius: var(--rayon-carte); background: var(--texte); color: var(--fond); font-size: var(--fs-texte); line-height: 1.5; pointer-events: none; box-shadow: var(--ombre); }
