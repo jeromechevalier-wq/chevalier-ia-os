@@ -30,7 +30,7 @@ import { MOTS_OU, MOTS_ETAPE, MESSAGES_AFFECTATION, CATEGORIES_AFFECTATION, motC
   phraseBandeauPartage, MOTS_PROPOSITION, MOTS_LU_FACTURE } from './affectation-mots.js';
 import { endroitsOu, endroitsQuoi, pourcentageCategories, resteACategoriser, etatCaseQuoiFacture, etatCaseQuoiBon, etatCaseQuoiLigne, etatSousRonds, valeurFacture, etatCaseFacture, etatCaseBon, groupesEtape, partsDeLigne, pourcentageChantiers, resteAChoisir, choixPlusBas, choixOrphelins,
   libelleDestination, destinationsFacture, chantiersOuverts, entreesFixes, corpsAffectation, blocageAffectation, lignesDifferentes, cleGroupe, groupeOuvert, etatCaseLigne,
-  cibleReste, codeDestination, partsPourLaPorte, propositionsParBon, etatProposition, chantiersDuMenu } from './affectation-logique.js';
+  cibleReste, codeDestination, partsPourLaPorte, propositionsParBon, chantierPropose, etatProposition, chantiersDuMenu } from './affectation-logique.js';
 import { fenetrePartage } from './affectation-partage.js';
 import { GENRE_CHANTIER, favorisEnTete } from '../achatscommun/favoris.js';
 import { chargerFavoris, estFavori, favorisConnus, marqueFavori } from '../achatscommun/favoris-partages.js';
@@ -45,7 +45,7 @@ import { creerEtoilesLiens } from '../regles/etoile-lien.js';
 import { caseChoix, etatDeChoix, sousCase, ouvrirListe, fermerListe } from '../regles/liste-choix.js';
 import { creerDonneesRegles } from '../regles/donnees.js';
 import { TEXTES_VALIDER, TEXTES_BON, TEXTES_ETAPE_IA, LU_PAR_RAISON, AUTEUR_AUTO } from '../regles/textes.js';
-import { MOTS_BL } from './bl-logique.js';
+import { MOTS_BL, RAISONS_ECRITURE, devantLigne, rangerEcritures } from './bl-logique.js';
 
 const nombre = (n) => (n === null || n === undefined || n === '' || !Number.isFinite(Number(n)) ? '—' : Number(n).toLocaleString('fr-FR', { maximumFractionDigits: 3 }));
 const MESSAGE_GESTE = 'Le choix n’a pas pu être enregistré. Réessaie.';
@@ -205,6 +205,22 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
     const lu = lus.get(numero);
     if (iaEteinte() || !lu?.texte || proposition?.mode === 'a_valider' || (!lu.raison && reglageAttendu())) return null;
     return h('small', { class: 'aide etape-proposition', dataset: { role: 'lu-sans-proposition' } }, (LU_PAR_RAISON[lu.raison] ?? TEXTES_BON.lu)(lu.texte));
+  }
+  /**
+   * T57 (23/12/2026, migration 180) : ce qui est écrit au stylo sur le BL lié, sous la case du bon ou de la ligne visée. Un INDICE : jamais compté dans « Valider les propositions (n) » ;
+   * « Choisir » fait le geste ordinaire de la case, un seul endroit à la fois. Une case déjà choisie par une personne garde son choix : le texte seul, sans bouton. « Sans IA » : rien.
+   */
+  function mentionsStylo(d, ecritures, { etatCase, lieu, peutPoser }) {
+    if (!ecritures?.length || iaEteinte() || reglageAttendu()) return null;
+    return ecritures.map((e) => {
+      const c = chantierPropose(e.chantier_propose_id, d.chantiers);
+      const enPlace = c && etatCase.reponse === 'chantier' && String(etatCase.chantier_id) === String(c.id);
+      const raison = RAISONS_ECRITURE[e.raison];
+      return h('small', { class: 'aide etape-proposition etape-stylo', dataset: { role: 'ecrit-a-la-main' } }, icone('pencil', { taille: 12 }), ` ${MOTS_BL.ecritSurBl} : « ${e.texte} »${e.horsLigne ? ` · ${devantLigne(e)}` : ''}`,
+        c && !enPlace ? ` · ${MOTS_PROPOSITION.propose} : ${libelleChantier(c)}` : !c && raison ? ` (${raison})` : null,
+        c && !enPlace && !e.horsLigne && !etatCase.propre && peutPoser ? [' · ', h('button', { type: 'button', class: 'etape-lien', disabled: enCours !== null, dataset: { action: 'choisir-stylo' },
+          'aria-label': `${MOTS_BL.choisir} ${libelleChantier(c)}`, onclick: () => poser(d, { ...lieu, reponse: 'chantier', chantierId: c.id }) }, MOTS_BL.choisir)] : null);
+    });
   }
   /** Qui a posé un endroit : l'adresse d'une personne, ou l'auteur du moteur quand l'IA a validé seule (origine « ia_auto », écrite par la base). */
   const auteurDe = (endroit) => (endroit?.origine === 'ia_auto' ? AUTEUR_AUTO : endroit?.cree_par ?? null);
@@ -612,7 +628,7 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
    * Une ligne de l'étape (et, AF3b-2, ses parts en retrait). `ouvert` : son groupe montre une case par ligne (sinon la destination en petit gris, comme au Lot 1) ;
    * `valeurDessus` : la valeur de la case du dessus (le bon, sinon toute la facture), pour « ↺ Comme au-dessus : … ».
    */
-  function rangLigne(d, x, { ouvert = false, valeurDessus = null, bloque = null } = {}) {
+  function rangLigne(d, x, { ouvert = false, valeurDessus = null, bloque = null, stylo = null } = {}) {
     const l = x.l;
     const parts = l.id ? partsDeLigne(lignes, l.id) : [];
     const nom = nomChantierDe(d);
@@ -640,12 +656,14 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
     else ou = valeurManquante(MOTS_ETAPE.ligneSansRangee, MOTS_ETAPE.colOu);
     const cle = `ligne:${l.id ?? x.rang}`;
     const choix = choixLigne(l);
+    const auStylo = stylo?.length && !l.ligne_vide && parts.length ? mentionsStylo(d, stylo, { etatCase: etatCaseLigne(poses().lignes.get(String(l.id)), parts, valeurDessus),
+      lieu: { niveau: 'ligne', ligneId: l.id, lignePosition: l.position ?? x.rang, designation: l.designation }, peutPoser: !bloque && !lecture() }) : null;
     return [h('tr', { class: `etape-ligne${avecCase ? ' etape-ligne-case' : ''}${surligne.has(cle) ? ' etape-surligne' : ''}${classeRepere(choix)}`, dataset: { etapeCle: cle, ligne: String(x.rang), ...(choix ? { ligneId: choix.ligneId } : {}) }, ...attributsRepere(choix, TEXTES_REPERES.voirLigne) },
       h('td', { dataset: { libelle: MOTS_ETAPE.colLigne } }, l.designation ? l.designation : l.ligne_vide || l.ajoutee_a_la_main ? '—' : ouManque(null, BULLES_FACTURE.nonLu, 'Désignation')),
       h('td', { class: 'montant', dataset: { libelle: MOTS_ETAPE.colQte } }, nombre(l.quantite) !== '—' ? `${nombre(l.quantite)}${l.unite ? ` ${l.unite}` : ''}`
         : l.ligne_vide || l.ajoutee_a_la_main ? '—' : ouManque(null, MOTS_ETAPE.qteAbsente, MOTS_ETAPE.colQte)),
       h('td', { class: 'montant', dataset: { libelle: MOTS_ETAPE.colTotal } }, l.ligne_vide || l.ajoutee_a_la_main ? euros(l.montant_ht ?? null) : ouManque(l.montant_ht === null || l.montant_ht === undefined ? null : euros(Number(l.montant_ht)), BULLES_FACTURE.nonLu, 'Total HT')),
-      h('td', { class: 'etape-ou', dataset: { libelle: MOTS_ETAPE.colOu } }, ou)), ...rangsParts];
+      h('td', { class: 'etape-ou', dataset: { libelle: MOTS_ETAPE.colOu } }, ou, auStylo)), ...rangsParts];
   }
 
   function bloc(d) {
@@ -696,6 +714,7 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
           'aria-label': ouvert ? MOTS_ETAPE.replier : MOTS_ETAPE.detailler, 'aria-expanded': String(ouvert), disabled: enCours !== null, dataset: { action: 'detailler', role: 'detailler' }, onclick: () => basculerDetail(g) },
         ouvert ? MOTS_ETAPE.replier : '…');
         let valeurDessus = vF;
+        let stylo = null; // T57 : les textes au stylo du BL lié à ce bon
         if (g.type === 'bon') {
           const numero = String(g.numero ?? '').trim();
           const cle = `bon:${numero}`;
@@ -707,12 +726,14 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
           nbBons += 1;
           const proposition = etatProposition(propose, etatBon, d.chantiers);
           const peutPoser = !bloque && !lecture();
+          stylo = rangerEcritures(bons?.ecrituresDuBon?.(numero), g.lignes.map((x) => x.l));
           if (proposition?.mode === 'a_valider') aValider.push({ numero, chantierId: proposition.chantier.id, chantier: proposition.chantier, ordre: p.bons.get(numero)?.ordre ?? null });
           const choixDuBon = choixBon(g.bon);
           corps.push(h('tr', { class: `etape-rang-bon${surligne.has(cle) ? ' etape-surligne' : ''}${classeRepere(choixDuBon)}`, dataset: { etapeCle: cle, role: 'bon', bon: numero, ...(choixDuBon ? { bonLigneId: choixDuBon.ligneId } : {}) }, ...attributsRepere(choixDuBon, TEXTES_REPERES.voirBon) },
             h('th', { scope: 'colgroup', colspan: '3' }, titreBon(g.bon), diff),
             h('td', { class: 'etape-ou' }, h('span', { class: 'etape-ou-bon' }, caseOu(d, { cle, niveau: 'bon', numeroBon: numero, etatCase: etatBon, valeurDessus: vF, bloque, proposition, propose, auteur: auteurDe(p.bons.get(numero)) }), boutonDetail),
-            luSurLeBon(numero, proposition), mentionProposition(d, numero, proposition, peutPoser), sousLEndroit(p.bons.get(numero), etatBon, propose), sousLEtoile(cle, etatBon, proposition))));
+            luSurLeBon(numero, proposition), mentionProposition(d, numero, proposition, peutPoser), sousLEndroit(p.bons.get(numero), etatBon, propose), sousLEtoile(cle, etatBon, proposition),
+            mentionsStylo(d, stylo.bon, { etatCase: etatBon, lieu: { niveau: 'bon', numeroBon: numero }, peutPoser }))));
         } else if (g.type === 'toutes') {
           corps.push(h('tr', { class: 'etape-rang-bon etape-groupe', dataset: { role: 'lignes-facture' } },
             h('th', { scope: 'colgroup', colspan: '3' }, MOTS_ETAPE.lignesFacture, diff), h('td', { class: 'etape-ou' }, boutonDetail)));
@@ -720,7 +741,7 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
           corps.push(h('tr', { class: 'etape-rang-bon etape-groupe', dataset: { role: 'autres-lignes' } },
             h('th', { scope: 'colgroup', colspan: String(nbCol) }, MOTS_ETAPE.autres)));
         }
-        corps.push(...g.lignes.flatMap((x) => rangLigne(d, x, { ouvert, valeurDessus, bloque })));
+        corps.push(...g.lignes.flatMap((x) => rangLigne(d, x, { ouvert, valeurDessus, bloque, stylo: stylo?.parLigne.get(String(x.l.id)) })));
       }
     }
     // A10 (variante B page 4) : sous la ligne de réglage, « N bons · M propositions » ; l'exemple du jour du cadre = le premier chantier proposé. Le compte a pu devenir lecteur : un seul redessin.

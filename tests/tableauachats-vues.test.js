@@ -4,7 +4,6 @@ import { expect } from './_expect-tableauachats.js'
 import { enLigneAchat, depenseParMois, regrouperParFournisseurAchats, regrouperParReference, topFournisseurs, topReferences, SANS_REFERENCE } from '../js/modules/tableauachats/lignes.js'
 import { regrouperAchats } from '../js/modules/tableauachats/lignes.js'
                                        
-import * as O from '../js/modules/tableauachats/options.js'
 
 let n = 0
 const L = (o                    )            => ({ ligne_id: `v${String(++n).padStart(4, '0')}`, facture_id: 'f1', numero: 'F-1', date_prix: '2026-06-10', fournisseur: 'Aciers du Sud', etablissement_id: 'e1', nom_agence: 'Agence Nord', ville: 'Ville A',
@@ -41,8 +40,8 @@ describe('Lignes et articles : vues supplémentaires', () => {
     expect(depenseParMois(ls, null).map((x) => x.mois)).toEqual(['2026-01-01', '2026-02-01', '2026-03-01', '2026-04-01'])
     expect(depenseParMois(achats([L({ date_prix: '2025-11-30' })]), { du: '2025-11-01', au: '2026-02-28' }).map((x) => x.mois)).toEqual(['2025-11-01', '2025-12-01', '2026-01-01', '2026-02-01'])
     expect(depenseParMois([], null)).toEqual([]) // cas vide
-    const o = O.barresMensuelles(m, COULEURS)                                                  
-    expect(o.series[0].type).toBe('bar'); expect(o.series[0].data).toEqual([150, 0, 0, 30, 0]) // histogramme, mois à zéro compris
+    // 23/12/2026 : l'histogramme de l'onglet « Lignes et articles » (options.js) a disparu avec l'ancien tableau de bord ; le calcul des mois reste vérifié ci-dessus,
+    // le graphique par mois du nouveau tableau de bord l'est dans tests/tableauachats-une-page.test.js (test 9).
   })
   it('3 : par article de référence : fournisseurs, prix le plus bas et le plus haut (prix × coefficient), écart, dépense ; les achats sans référence forment une ligne « Sans référence »', () => {
     const ref = { rapproche: true, article_reference_id: 'r1', libelle_reference: 'Sac de ciment 25 kg', unite_reference: 'sac', origine_rapprochement: 'valide'          }

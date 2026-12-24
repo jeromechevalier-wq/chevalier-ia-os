@@ -4,7 +4,7 @@ import { formater, nombre, variation } from '../js/modules/tableauachats/formats
 import { sensInitial, trier, triSuivant } from '../js/modules/tableauachats/tri.js'
 import { FILTRES_PAR_ONGLET, actionNAValider, actionToutesPeriodes, actionVoirADecider, appliquerChangement, cleFournisseur, ecarteDuDefaut, filtresParDefaut, memoireParDefaut, nomFournisseur, normaliser, rappelAValider, reinitialiser, restreindre, RACCOURCIS, filtrerChantiers, filtrerFactures, libellePlage, nbFiltresActifs, texteHorsPeriode, valeursDistinctes,                                                         } from '../js/modules/tableauachats/filtrage.js'
 import * as K from '../js/modules/tableauachats/calculs.js'
-import * as O from '../js/modules/tableauachats/options.js'
+import { optionBarres, optionMois } from '../js/modules/tableauachats/une-page-graphiques.js' // 23/12/2026 : remplace options.js (ancien tableau de bord, rangé)
 
 const F = (o                  )          => ({ facture_id: 'x', fournisseur: 'A', numero: '1', chantier_id: 'c1', chantier: 'Maison', sans_chantier: false, client: 'Dupont', type_document: 'facture', statut: 'acceptee', statut_fr: 'Acceptée',
   montant_ht: 100, date_ref: '2026-11-10', mois: '2026-11-01', created_at: '2026-11-10T08:00:00Z', date_decision: '2026-11-11T08:00:00Z', nb_alertes: 0, acceptee_malgre_alerte: false, jours_attente: null, date_future: false, ...o })
@@ -101,20 +101,20 @@ describe('calculs (mêmes règles que les vues v_td_*)', () => {
 })
 
 describe('options ECharts (données, jamais du code)', () => {
-  it('14 : barres empilées : au-delà du maximum, le reste est regroupé en « Autres »', () => {
-    const lignes = ['a', 'b', 'c', 'd'].map((k, i) => ({ mois: '2026-11-01', cle: k, valeur: 10 - i }))
-    const o = O.empile(lignes, COULEURS, { format: String, max: 3 })                                                  
-    expect(o.series.map((s) => s.name)).toEqual(['a', 'b', 'Autres']); expect(o.series[2].data).toEqual([8 + 7])
+  it('14 : barres empilées : chaque morceau d’une ligne est une série empilée, dans l’ordre donné (23/12/2026 : les barres du nouveau tableau de bord ; le regroupement « Autres » de l’ancien onglet a disparu avec lui)', () => {
+    const o = optionBarres({ lignes: [{ nom: 'a', morceaux: [{ valeur: 10, sorte: 'plein' }, { valeur: 5, sorte: 'hachure' }], texte: '15' }, { nom: 'b', morceaux: [{ valeur: 8, sorte: 'plein' }], texte: '8' }], couleurs: COULEURS })
+    expect(o.series.length).toBe(2); expect(new Set(o.series.map((x) => x.stack)).size).toBe(1)
+    expect(o.series[0].data.map((d) => d.value)).toEqual([10, 8]); expect(o.series[1].data[0].value).toBe(5)
   })
   it('15 : aucune option ne contient d’adresse web, de lien ni d’image', () => {
-    const tout = JSON.stringify([O.barresMensuelles(K.achatsParMois([F({})]), COULEURS), O.budgetsOption([C({})], COULEURS), O.ligneTaux(K.tauxRefusParMois([F({})]), COULEURS)])
+    const tout = JSON.stringify([optionBarres({ lignes: [{ nom: 'a', morceaux: [{ valeur: 10, sorte: 'hachure' }], texte: '10' }], couleurs: COULEURS, repere: { valeur: 90 } }), optionMois({ serie: Array.from({ length: 12 }, (_, i) => ({ mois: `2026-${String(i + 1).padStart(2, '0')}-01`, total: 100 + i, aControler: i === 11 ? 30 : 0, avant: 90 })), nomsMois: [], couleurs: COULEURS })])
     expect(tout).not.toMatch(/https?:|image:\/\/|javascript:|<script/i)
   })
 })
 
 describe('corrections de relecture', () => {
   it('les infobulles prennent le fond du thème, pas un fond fixe', () => {
-    expect((O.barresMensuelles([], COULEURS).tooltip                               ).backgroundColor).toBe(COULEURS.panneau)
+    expect(optionMois({ serie: Array.from({ length: 12 }, (_, i) => ({ mois: `2026-${String(i + 1).padStart(2, '0')}-01`, total: 100 + i, aControler: i === 11 ? 30 : 0, avant: 90 })), nomsMois: [], couleurs: COULEURS }).tooltip.backgroundColor).toBe(COULEURS.panneau)
   })
 })
 

@@ -18,7 +18,7 @@ const lire = (f) => readFileSync(join(RACINE, f), 'utf8');
 const sansComm = (t) => t.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '').replace(/\s\/\/ .*$/gm, '');
 const ACHATS = ['achatsfournisseurs', 'achatschantiers', 'achatsarticles', 'achatsfactures', 'tableauachats'];
 const ROUTES = { achatsfournisseurs: 'achatsfournisseurs/liste', achatschantiers: 'achatschantiers/liste', achatsarticles: 'achatsarticles/liste', achatsfactures: 'achatsfactures/liste', tableauachats: 'tableauachats/tableau' };
-const LIBELLES = ['Fournisseurs', 'Chantiers', 'Articles', 'Factures', 'Tableau de bord 2'];
+const LIBELLES = ['Fournisseurs', 'Chantiers', 'Articles', 'Factures', 'Tableau de bord des achats'];
 const fichiersDe = (dossier) => readdirSync(join(RACINE, dossier)).filter((f) => f.endsWith('.js')).map((f) => `${dossier}/${f}`);
 const DOSSIERS = [...ACHATS.map((m) => `js/modules/${m}`), 'js/modules/achatscommun'];
 

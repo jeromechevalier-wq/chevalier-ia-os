@@ -282,6 +282,7 @@ revoke all on public.noms_chantiers_lus from robot_reflets;
 
 -- ------------------------------------------------------------------ C10 : le retour arrière, puis la migration rejouée
 select pg_temp.entrer('espace-a', 'migration');
+\ir ../scripts/180-revenir.sql
 \ir ../scripts/136-revenir.sql
 do $$
 begin

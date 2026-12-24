@@ -303,6 +303,7 @@ set role robot_lecture;
 insert into public.achats_bl_lectures_commencees (bl_recu_id, essai, geste) values (:'bl_139', 1, 'commencee');
 insert into public.achats_bl_lectures (bl_recu_id, origine, geste, numero, etat, essai, modele, lecture_ref)
   values (:'bl_139', 'ia', 'lecture', 'BL-100', 'lu', 1, 'exemple/modele', :'bl_139' || '/1');
+insert into public.achats_bl_ecritures_main (bl_recu_id, rang, texte, ligne_reference, ligne_designation, lecture_ref) values (:'bl_139', 1, 'Chantier essai', 'R-1', 'Sac A', :'bl_139' || '/1');   -- 180
 reset role;
 select set_config('app.par_ou', '', false);
 select set_config('app.utilisateur', 'alice-marqa@exemple.test', false);
