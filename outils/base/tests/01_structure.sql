@@ -154,7 +154,9 @@ begin
      and not (p.polname = 'tresorerie_acces_ouvert' and not p.polpermissive and c.relname in ('tresorerie_societes', 'tresorerie_repetitions', 'tresorerie_lignes',
                                                                                               'tresorerie_echeances', 'tresorerie_soldes', 'tresorerie_historique', 'tresorerie_reglages', 'tresorerie_copies', 'tresorerie_pas_doublons'))
      -- Exception NOMMÉE (081) : une seule autre règle, sur les tables `previsionnel_%` : restrictive, voie écran et rôle porte (le test 51 la lit mot pour mot).
-     and not (c.relname like 'previsionnel\_%' and p.polname = 'previsionnel_ecran_seulement' and not p.polpermissive);
+     and not (c.relname like 'previsionnel\_%' and p.polname = 'previsionnel_ecran_seulement' and not p.polpermissive)
+     -- Exceptions NOMMÉES (198) : trois règles de LECTURE restrictives (elles retirent des lignes après « Ce sont deux factures différentes », n'en ouvrent aucune).
+     and not (not p.polpermissive and p.polcmd = 'r' and (c.relname, p.polname) in (('factures_scans', 'factures_scans_defaits'), ('factures_meme_confirmes', 'factures_meme_confirmes_defaits'), ('lignes_facture_lues', 'lignes_facture_lues_defaites')));
   if v_liste is not null then raise exception 'C2 : règles en trop : %', v_liste; end if;
 
   -- C2 : toutes les vues en security_invoker.

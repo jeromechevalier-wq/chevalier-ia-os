@@ -53,7 +53,7 @@ describe('R9b l\'assistant : les couples et leurs montants', () => {
     assert.match(lister_meme_facture_possible_achat.description, /avoir/);
     assert.doesNotMatch(lister_meme_facture_possible_achat.description, /du même montant TTC au centime/);
     assert.match(confirmer_meme_facture_achat.description, /trancher_ecart_saisie_facture_achat/);
-    assert.match(MESSAGES_PAS_COMPTEE.meme_facture_confirmee, /Si ce sont deux factures différentes : rejette la saisie, fais compter celle-ci \(choisis son agence\), puis ressaisis l’autre et réponds Non\./);
+    assert.match(MESSAGES_PAS_COMPTEE.meme_facture_confirmee, /Si ce sont deux factures différentes : ouvre la facture reçue et clique « Ce sont deux factures différentes »/);
   });
 });
 

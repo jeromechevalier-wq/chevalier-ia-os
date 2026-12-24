@@ -933,6 +933,7 @@ begin
   perform pg_temp.egal((pg_temp.ca('EX26')).total_euros, 35.00, 'CH-26 : le carnet suit (20 + 15 €)');
   perform pg_temp.egal(pg_temp.ecarts(), 0, 'CH-26 : la vue de contrôle est de nouveau vide');
 end $$;
+-- 198 : la porte modifie aussi lignes_facture_lues (la colonne archive_le seule, pour « Ce sont deux factures différentes » ; le test 198 joue ce geste avec les carnets).
 -- Relevé au catalogue : qui peut écrire les tables déclencheuses (épinglé : un rôle de plus qui écrit une de ces tables fait échouer ce test, pour qu'on regarde ses droits).
 -- TOUS les rôles de la base sont regardés (aucune liste de noms) ; seuls sont écartés les rôles du système (pg_…), les superutilisateurs et le propriétaire de la table,
 -- qui peuvent tout par nature. Un rôle NOUVEAU qui écrit une de ces tables sans être dans la liste des robots apparaît donc ici.
@@ -948,7 +949,7 @@ select pg_temp.egal((select string_agg(x.ligne, ' | ' order by x.ligne) from (
   'decisions_hausses : porte ajoute modifie | factures_corrections : porte ajoute modifie, robot_reflets ajoute modifie | factures_decisions : porte ajoute modifie, robot_reflets ajoute modifie | '
   || 'factures_identite : porte ajoute modifie, robot_lecture modifie, robot_reflets ajoute modifie | fournisseurs : porte ajoute modifie, robot_reflets ajoute modifie | '
   || 'lignes_facture_articles : porte ajoute modifie, robot_lecture modifie, robot_reflets ajoute modifie | lignes_facture_corrigees : porte ajoute modifie | '
-  || 'lignes_facture_lues : robot_lecture modifie, robot_reflets ajoute modifie | resultats_decisions : porte ajoute modifie'::text, 'CH-26 : le relevé des rôles qui écrivent les tables déclencheuses');
+  || 'lignes_facture_lues : porte modifie, robot_lecture modifie, robot_reflets ajoute modifie | resultats_decisions : porte ajoute modifie'::text, 'CH-26 : le relevé des rôles qui écrivent les tables déclencheuses');
 
 -- ------------------------------------------------------------------ CH-41, CH-42, CH-43 : facture saisie à la main, « Oui, c'est la même facture », écart saisie / PDF
 -- L'espace A lit ses factures lui-même (le « Oui » le demande). M = la saisie à la main ; R = la facture reçue avec son PDF, lue par la lecture IA.
