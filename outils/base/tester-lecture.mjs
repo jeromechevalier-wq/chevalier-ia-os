@@ -1417,6 +1417,99 @@ try {
     } finally { espace = 'esp-a'; ia.reponse = null; }
   });
 
+  // ————— 191 (brief A3, lot 2) : la SEULE lecture permise sur une facture décidée, le PDF rattaché par « Oui » à une saisie à la main qui compte.
+  // Espace ALLUMÉ, le temps de ces essais (l'interrupteur est remis éteint ensuite, comme au début de ce fichier).
+  // Les essais 111 ci-dessus rejouent 111 seule, qui remet l'ancien cadenas des scans : 151, la dernière à le définir, est rejouée comme sur une vraie base.
+  { const x = psql('plan', ['-f', path.join(RACINE_DEPOT, 'outils/base/migrations/151_relecture_depot.sql')]); if (x.status) throw new Error(x.stderr); }
+  const oui191 = async (nomEspace, fn) => {
+    remettre(); admin(`select public.preparer_espace('${nomEspace}')`); espace = nomEspace;
+    admin('create or replace function public.sans_validation_actif() returns boolean language sql stable parallel safe as $$ select true $$; select 1');
+    const personne = (sql) => admin(`select set_config('app.espace_id', '${nomEspace}', false), set_config('app.utilisateur', 'jerome@exemple.test', false), set_config('app.par_ou', 'ecran', false); set role porte; ${sql}`);
+    try {
+      personne("select public.regler_lecture_factures_moteur('notre_code', 'jerome@exemple.test')");
+      const four = personne(`select fournisseur_id from public.etablissements_fournisseur where id = '${personne("select agence_id from public.creer_agence_et_fournisseur(null, '123456782', 'Fournisseur Fond SARL', 'Agence unique', null, 'jerome@exemple.test')")}'`);
+      // Une saisie qui compte, la facture arrivée et lue, « Oui » : rend la saisie et le scan du « Oui ».
+      let jour = 10;   // une autre date à chaque saisie : le même montant le même jour serait « déjà saisie »
+      const rattacher = async (numero) => {
+        jour += 1;
+        const saisie = personne(`select public.factures_saisir_main('${four}', 120, date '2026-11-${jour}', null, 90) ->> 'facture_id'`);
+        assert.equal(personne(`select public.statut_de_facture('${saisie}')`), 'acceptee', 'la saisie compte');
+        ia.reponse = reponseRf(numero, true, L1);
+        const recue = nouveauScan();
+        await service.routine();
+        assert.equal(lecturesDe(recue.id), 1);
+        const r = JSON.parse(personne(`select public.factures_confirmer_meme('${saisie}', '${recue.fiche}')`));
+        assert.deepEqual([r.ok, r.compte, r.lecture], [true, true, 'en_attente']);
+        const scan = personne(`select scan_id from public.factures_meme_confirmes where manuelle_id = '${saisie}'`);
+        fichiers.set(`reserve-essai/factures/${personne(`select fichier_path from public.factures_scans where id = '${scan}'`)}`, PDF_TEXTE);
+        return { saisie, scan, recue };
+      };
+      await fn({ rattacher, personne });
+    } finally {
+      admin('create or replace function public.sans_validation_actif() returns boolean language sql stable parallel safe as $$ select false $$; select 1');
+      espace = 'esp-a'; ia.reponse = null; ia.suite = null; ia.mode = 'ok';
+    }
+  };
+
+  await verifier('191 A3-15 le PDF du « Oui » est lu une fois sur la saisie qui compte : ses lignes et leurs liens, sans changer la décision ni le montant ; une seconde passe n\'écrit ni ne paie rien ; une autre facture décidée n\'est pas lue', () => oui191('esp-oui', async ({ rattacher, personne }) => {
+    const { saisie, scan } = await rattacher('OUI-1');
+    const decision = () => admin(`select string_agg(to_jsonb(d)::text, ',' order by rang) from public.factures_decisions d where facture_id = '${saisie}'`);
+    const avant = decision();
+    // Une AUTRE facture décidée, jamais lue : son scan ne doit pas partir à l'IA.
+    const autre = nouveauScan();
+    insererAncienne(autre.id, 1, 5000);   // déjà essayée : l'exception de la 069 (autres documents du PDF) ne joue plus
+    personne(`insert into public.factures_decisions (facture_id, decision, decide_par, decide_par_id, motif_refus) values ('${autre.fiche}', 'refuser', 'jerome@exemple.test', gen_random_uuid(), 'essai')`);
+    ia.appels = 0;
+    const etat = await service.executer(ECRAN, { action: lc.ACTION ?? 'achats_lancer_lecture_courrier', etat: true });
+    assert.deepEqual(etat.en_attente, [saisie], 'l\'écran sait que ce PDF attend sa lecture');
+    const bilan = await service.routine();
+    assert.deepEqual([bilan.lus, ia.appels], [1, 1], JSON.stringify(bilan));
+    assert.equal(lecturesDe(scan), 1); assert.equal(lecturesDe(autre.id), 0, 'l\'autre facture décidée n\'est pas lue');
+    assert.equal(lignesDe(saisie), 2);
+    assert.equal(nb(`select count(*) from public.lignes_facture_articles la join public.lignes_facture_lues l on l.id = la.ligne_id where l.facture_id = '${saisie}' and la.archive_le is null`), 2, 'les liens d\'articles, au même passage');
+    assert.equal(admin(`select l.par_ou from public.lignes_facture_lues l where l.facture_id = '${saisie}' limit 1`), 'robot:lecture');
+    assert.equal(decision(), avant, 'la décision n\'a pas bougé');
+    assert.equal(personne(`select statut::text || ' ' || montant_ht || ' ' || montant_ttc from public.factures where id = '${saisie}'`), 'acceptee 90.00 120.00', 'le montant saisi reste');
+    assert.equal(coutsDe(saisie), 1);
+    const second = await service.routine();
+    assert.equal(second.rien, true, JSON.stringify(second));
+    assert.deepEqual([ia.appels, lignesDe(saisie), coutsDe(saisie), lecturesDe(scan)], [1, 2, 1, 1], 'la seconde passe n\'écrit et ne paie rien');
+  }));
+
+  await verifier('191 A3-15 trois essais : le 2e puis le 3e se font sur la saisie qui compte ; ensuite le plafond ferme, sans appel ni ligne ; une lecture en erreur garde la saisie', () => oui191('esp-ouib', async ({ rattacher, personne }) => {
+    const x = await rattacher('OUI-2');
+    ia.appels = 0;
+    insererAncienne(x.scan, 1, 10);
+    await service.routine();
+    assert.deepEqual([commencees(x.scan), ia.appels, lignesDe(x.saisie)], [2, 1, 2], '2e essai');
+    const y = await rattacher('OUI-3');
+    ia.appels = 0;
+    for (const n of [1, 2, 3]) insererAncienne(y.scan, n, 5000 - n);
+    await service.routine();
+    assert.deepEqual([ia.appels, lignesDe(y.saisie), lecturesDe(y.scan)], [0, 0, 1], 'plafond');
+    assert.match(admin(`select extraction_erreur from public.factures_scans where source_nom = 'lecture:courrier' and facture_id = '${y.saisie}'`), /trois essais/);
+    const z = await rattacher('OUI-4');
+    ia.reponse = null; ia.mode = 'illisible';
+    await service.routine();
+    assert.deepEqual([lecturesDe(z.scan), lignesDe(z.saisie)], [1, 0], 'illisible : fermée');
+    for (const f of [y.saisie, z.saisie]) assert.equal(personne(`select statut::text || ' ' || montant_ttc from public.factures where id = '${f}'`), 'acceptee 120.00', 'la saisie compte toujours');
+    ia.mode = 'ok'; ia.appels = 0;
+    assert.equal((await service.routine()).rien, true); assert.equal(ia.appels, 0);
+  }));
+
+  await verifier('191 A3-15 un lien d\'article qui échoue n\'annule ni la lecture ni les lignes : il est repris au passage suivant, sans relire le PDF', () => oui191('esp-ouic', async ({ rattacher }) => {
+    const { saisie, scan } = await rattacher('OUI-5');
+    const corps = Buffer.from(admin("select encode(convert_to(pg_get_functiondef('public.lier_ligne_article(uuid, uuid)'::regprocedure), 'UTF8'), 'hex')"), 'hex').toString();
+    const liens = () => nb(`select count(*) from public.lignes_facture_articles la join public.lignes_facture_lues l on l.id = la.ligne_id where l.facture_id = '${saisie}' and la.archive_le is null`);
+    ia.appels = 0;
+    admin("create or replace function public.lier_ligne_article(p_ligne_id uuid, p_article_fournisseur_id uuid) returns void language plpgsql as $$ begin raise exception 'panne inventée'; end $$; select 1");
+    try { await service.routine(); } finally { admin(`${corps}; select 1`); }
+    assert.deepEqual([lecturesDe(scan), lignesDe(saisie), liens(), ia.appels], [1, 2, 0, 1]);
+    assert.ok(journal.some((e) => e.action === 'liens_articles_saisies' && e.code === 'liens_a_refaire'), 'l\'échec est au journal');
+    await service.routine();
+    assert.deepEqual([liens(), ia.appels, lecturesDe(scan)], [2, 1, 1], 'repris, sans relire');
+  }));
+
   await verifier('7b.11 la connexion revient propre après la lecture', async () => {
     const c = await pool.connect();
     try { const x = (await c.query("select current_user as u, coalesce(current_setting('app.espace_id', true), '') as e")).rows[0]; assert.deepEqual(x, { u: 'porte_fn', e: '' }); } finally { c.release(); }

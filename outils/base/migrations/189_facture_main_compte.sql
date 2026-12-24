@@ -1,6 +1,6 @@
 -- 189 : LA FACTURE SAISIE À LA MAIN SANS PDF COMPTE TOUT DE SUITE DANS SON CHANTIER, JAMAIS DEUX FOIS (spec facture-sans-pdf, brief A3, LOT 1 ; décisions 27, 31, 33 et 34).
--- PAS ENCORE INSTALLÉE. NE PAS INSTALLER AVANT LA FUSION DU LOT 2 (le « Oui » sur une saisie qui compte) : entre les deux, une saisie qui compte ne peut recevoir que « Non »
--- (le « Oui » reste refusé, « saisie_decidee »), donc compter deux fois. Installation SEULE, par son fichier : sauvegarde avant, répétition à blanc, une transaction, comptages avant / après.
+-- PAS ENCORE INSTALLÉE. NE JAMAIS L'INSTALLER SEULE : 189 PUIS 191, dans la même opération (sans 191, le « Oui » sur une saisie qui compte est refusé, « saisie_decidee » : il ne resterait
+-- que « Non », donc compter deux fois). Sauvegarde avant, répétition à blanc, une transaction par fichier, comptages avant / après.
 -- MODIFIE DES DONNÉES EXISTANTES : NON. Aucune table, aucune colonne, aucune vue ; aucune ligne lue en écriture à l'installation. Le code marche sans elle.
 --
 -- Ce que fait ce fichier :
@@ -21,8 +21,8 @@
 --
 -- EN-TÊTE DE MISE EN SERVICE (à relire avant d'installer) :
 --   (1) Après 074, 121, 128, 145 et 175 (garde ci-dessous). Dans un espace dont l'interrupteur (145) est éteint, une saisie reste « à traiter » et la réponse le dit.
---   (2) APRÈS UN REJEU DE 007, 121, 128, 145 OU 175 : REJOUER 189. 121 seule remettrait l'ancienne signature À CÔTÉ de la neuve ; 145 seule retirerait le verrou ; 007 redonne des droits aux robots.
---   (3) Retour arrière : scripts/189-revenir.sql (avant 121-revenir.sql ou 145-revenir.sql). Une saisie qui compte le reste.
+--   (2) APRÈS UN REJEU DE 007, 121, 128, 145 OU 175 : REJOUER 189, PUIS 191. 121 seule remettrait l'ancienne signature À CÔTÉ de la neuve ; 145 seule retirerait le verrou ; 007 redonne des droits aux robots.
+--   (3) Retour arrière : scripts/191-revenir.sql, puis scripts/189-revenir.sql (avant 121-revenir.sql ou 145-revenir.sql). Une saisie qui compte le reste.
 -- Rejouable. Absent chez les clients de la plateforme (pas de base de données). Prouvée par le test 189_facture_main_compte.sql.
 
 do $$ begin perform set_config('app.utilisateur', 'migration', false); end $$;

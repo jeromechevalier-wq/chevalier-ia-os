@@ -334,7 +334,7 @@ export const CHOIX_ECART_SAISIE = Object.freeze(['garder', 'pdf']);
 export const REFUS_MEME_OUI = Object.freeze({
   ...REFUS_SAISIE_MAIN,
   deja_rattachee: [409, 'Cette facture a déjà son PDF.'],
-  saisie_decidee: [409, 'Cette facture a déjà été traitée : rouvre-la avant de lui joindre le PDF.'],
+  saisie_decidee: [409, 'Cette facture est rejetée : annule d’abord son rejet pour lui joindre le PDF.'], // 191 : seulement une saisie rejetée
   a_change: [409, 'Cette facture vient d’être modifiée. Recharge la liste.'],
   pdf_introuvable: [409, 'Le PDF de la facture reçue ne peut pas être relu ici.'],
   lecture_n8n: [409, 'Cette maison ne lit pas encore ses factures elle-même : le PDF ne peut pas être joint à la saisie.'],
@@ -342,8 +342,8 @@ export const REFUS_MEME_OUI = Object.freeze({
   champ_invalide: [400, 'Ce champ ne se compare pas avec le PDF.'],
   choix_invalide: [400, 'Choisis « Garder ma saisie » ou « Prendre la valeur du PDF ».'],
   pas_d_ecart: [409, 'Il n’y a plus d’écart à trancher : recharge la page.'],
-  facture_decidee: [409, 'Cette facture a déjà été traitée : rouvre-la pour changer ce montant.'],
-  facture_decidee_rouvrir: [409, 'Cette facture a déjà été traitée : rouvre-la pour changer ce montant.'],
+  facture_decidee: [409, 'Cette facture est rejetée : annule d’abord son rejet pour changer ce montant.'],
+  facture_decidee_rouvrir: [409, 'Cette facture est rejetée : annule d’abord son rejet pour changer ce montant.'],
   facture_archivee: [409, 'Cette facture est archivée : elle ne peut plus être modifiée.'],
 });
 export const RETOURS_ANNULATION_REJET = Object.freeze(['acceptee', 'a_traiter']);
@@ -1614,10 +1614,13 @@ export function reponseAffectation(rendu) {
  * 189 : la saisie compte-t-elle ? { compte, raison, message } : raison = un code simple (null si elle compte), message = sa phrase. Rien (objet vide) si la base ne le dit pas (sans 189).
  * Au moment du « Non », la raison peut être un refus de la base (chantier terminé depuis…) : sa phrase, ou la phrase générale.
  */
+/** Maison où une facture ne compte pas encore toute seule : rien d'anormal à dire après une saisie, un « Non » ou un « Oui » (relecture Fable du lot 1, point 6). */
+export const MESSAGE_SAISIE_PAS_ALLUME = 'La facture est enregistrée, à traiter comme les autres.';
 export function comptageSaisie(rendu) {
   if (!objetSimple(rendu) || typeof rendu.compte !== 'boolean') return {};
   if (rendu.compte) return { compte: true, raison: null };
   const raison = typeof rendu.raison === 'string' && /^[a-z_]{1,60}$/.test(rendu.raison) ? rendu.raison : null;
+  if (raison === 'pas_allume') return { compte: false, raison, message: MESSAGE_SAISIE_PAS_ALLUME };
   const message = (raison && Object.hasOwn(MESSAGES_PAS_COMPTEE, raison) && MESSAGES_PAS_COMPTEE[raison]) || (raison && Object.hasOwn(REFUS_SAISIE_MAIN, raison) && REFUS_SAISIE_MAIN[raison][1]) || MESSAGE_PAS_COMPTEE;
   return { compte: false, raison, message };
 }
@@ -1634,7 +1637,7 @@ export function reponseSaisieMain(rendu) {
   if (Object.hasOwn(c, 'compte')) Object.assign(r, c, { meme_possible: (Array.isArray(rendu.meme_possible) ? rendu.meme_possible : []).filter((x) => typeof x === 'string' && UUID.test(x)).slice(0, 20).map((x) => x.toLowerCase()) });
   return r;
 }
-/** 128 : la réponse de factures_confirmer_meme en LISTE BLANCHE : facture_id et rejetee_id (uuid), lecture (en_attente), ancien statut de la facture reçue, suivis en cours (entier >= 0). */
+/** 128 : la réponse de factures_confirmer_meme en LISTE BLANCHE : facture_id et rejetee_id (uuid), lecture (en_attente), ancien statut de la facture reçue, suivis en cours (entier >= 0) ; 191 : compte, raison et message (rien sur une base sans 191). */
 export function reponseMemeOui(rendu) {
   const r = { ok: true };
   if (!objetSimple(rendu)) return r;
@@ -1642,7 +1645,7 @@ export function reponseMemeOui(rendu) {
   r.lecture = 'en_attente';
   if (['a_valider', 'acceptee'].includes(rendu.autre_ancien_statut)) r.autre_ancien_statut = rendu.autre_ancien_statut;
   r.autre_suivis_en_cours = Number.isSafeInteger(rendu.autre_suivis_en_cours) && rendu.autre_suivis_en_cours >= 0 ? rendu.autre_suivis_en_cours : 0;
-  return r;
+  return Object.assign(r, comptageSaisie(rendu));
 }
 /** 142 : la réponse de factures_acquitter_point en LISTE BLANCHE : id (uuid) et deja_acquitte (booléen ; faux si absent). Jamais le constat ni la raison. */
 export function reponsePointAcquitte(rendu) {
@@ -1749,6 +1752,9 @@ export const MESSAGE_REMISE_IMPOSSIBLE = 'La facture est revenue « à traiter �
 const MESSAGES_RAISON_REMISE = Object.freeze({
   doublon_deja_acceptee: [409, 'Une autre facture avec ce numéro a déjà son agence : celle-ci reste à traiter.'],
   remise_impossible: [409, MESSAGE_REMISE_IMPOSSIBLE],
+  // 191 : elle ne revient pas compter à côté d'une autre.
+  meme_facture_a_trancher: [409, `La facture est revenue « à traiter ». ${MESSAGES_PAS_COMPTEE.meme_facture_a_trancher}`],
+  saisie_en_double: [409, 'La facture est revenue « à traiter » : la même saisie (même fournisseur, même montant, même date) compte déjà. Si ce sont bien deux factures, choisis son agence ; sinon, rejette-la.'],
   refus_base: [409, MESSAGE_REMISE_IMPOSSIBLE],
 });
 
