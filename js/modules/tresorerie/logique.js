@@ -256,6 +256,37 @@ export const BULLES = Object.freeze({
   saisieMain: 'Ce mouvement a été saisi à la main, sans facture : il n’a ni numéro ni date de facture.',
 });
 
+// 199 : LE MONTANT PAYÉ NE CHANGE PAS. Quand la facture des Achats dit autre chose que ce qui a été payé, l'écran le dit (jaune, jamais rouge : le signe ⚠ et les mots portent le sens).
+// `ecart` : l'objet `ecart_paye` du serveur { paye, total, facture, ecart, parts, sens_change } (centimes ; `facture` nul = plus de montant). `montantSigne` : le montant de la ligne payée
+// (son sens est celui du paiement : négatif, on a payé une facture ; positif, un avoir). La phrase du tableau est aussi celle du fichier Excel (un test compare les deux écritures).
+const jourLong = (date) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(date ?? '')); return m ? `${m[3]}/${m[2]}/${m[1]}` : ''; };
+const nouveauSens = (montantSigne) => (montantSigne > 0 ? 'une facture' : 'un avoir');
+export function phraseEcartPaye(ecart, montantSigne) {
+  if (ecart.facture === null) return '⚠ la facture n’a plus de montant dans les Achats';
+  if (ecart.sens_change) return `⚠ la facture est devenue ${nouveauSens(montantSigne)} dans les Achats`;
+  const difference = eurosTotal(Math.abs(ecart.ecart));
+  if (ecart.parts > 1) return `⚠ parts : ${eurosTotal(ecart.total)} · facture à ${eurosTotal(ecart.facture)} : écart de ${difference}`;
+  return `⚠ facture à ${eurosTotal(ecart.facture)} : écart de ${difference}`;
+}
+/** La bulle ⓘ à côté de la phrase. En plusieurs parts, le total payé n'a pas une seule date : elle n'est pas écrite. */
+export function bulleEcartPaye(ecart, montantSigne, regleLe) {
+  const debut = `Tu as payé ${eurosTotal(ecart.paye)}${ecart.parts > 1 || !jourLong(regleLe) ? '' : ` le ${jourLong(regleLe)}`}.`;
+  const suite = ecart.facture === null ? 'la facture n’a plus de montant dans les Achats'
+    : ecart.sens_change ? `la facture est devenue ${nouveauSens(montantSigne)} dans les Achats`
+      : `la facture a été corrigée dans les Achats : elle est à ${eurosTotal(ecart.facture)}`;
+  return `${debut} Depuis, ${suite}. Le montant payé ne change pas.`;
+}
+/** Le bandeau en haut de la fenêtre : la première phrase (en gras) et la suite. */
+export function bandeauEcartPaye(ecart, montantSigne) {
+  const paye = `Payé ${eurosTotal(ecart.paye)}`;
+  const titre = ecart.facture === null ? `⚠ ${paye} : la facture n’a plus de montant dans les Achats.`
+    : ecart.sens_change ? `⚠ ${paye} : la facture est devenue ${nouveauSens(montantSigne)} dans les Achats.`
+      : `⚠ ${paye}, ${ecart.parts > 1 ? `parts : ${eurosTotal(ecart.total)}, ` : ''}facture à ${eurosTotal(ecart.facture)} : écart de ${eurosTotal(Math.abs(ecart.ecart))}.`;
+  return { titre, suite: 'La facture a été corrigée dans les Achats après le paiement. Le montant payé ne change pas.' };
+}
+export const TEXTES_ECART = Object.freeze({ bulle: 'Montant payé différent de la facture', montantPaye: 'Montant payé', factureAujourdhui: 'Facture aujourd’hui', voir: 'voir dans les Achats', sansMontant: 'plus de montant' });
+export { jourLong as jourLongEcart };
+
 /**
  * D2b : un mouvement du nouveau modèle (migration 122) = saisi à la main (origine « saisie ») et rattaché à une fiche en face, jamais à une société (`societe_id` nul). Une ligne saisie avec
  * l'ancienne fenêtre (société) garde ses bulles d'avant. Règle écrite ICI une seule fois (tableau, fenêtre « Modifier une facture »).

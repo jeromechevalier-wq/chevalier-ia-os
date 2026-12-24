@@ -618,3 +618,18 @@ describe('B les 9 vues de la barre (nb, nb_lignes, total, rond)', () => {
     assert.equal(nbFactures([{ ligne_id: 'a' }, { ligne_id: 'a' }, { ligne_id: null, echeance_id: 'x' }, { echeance_id: 'y' }]), 3);
   });
 });
+
+describe('T60 (199) `ecart_paye` sur les lignes du tableau', () => {
+  const E = { paye: 120000, total: 120000, facture: 110000, ecart: 10000, parts: 1, sens_change: false };
+  test('C3 une ligne payée en écart garde l\'objet ; le montant affiché reste le montant payé', () => {
+    const l = premiere([ligne({ regle_le: '2026-12-10', montant_signe: -120000, ecart_paye: E })]);
+    assert.deepEqual(l.ecart_paye, E);
+    assert.equal(l.montant, -120000);
+  });
+  test('C8 la part NON payée d\'une ligne en écart n\'a pas d\'alerte ; C19 sans écart : nul', () => {
+    const [payee, aPayer] = dans([ligne({ ligne_id: 'l-199', regle_le: '2026-12-10', ecart_paye: E, rang: 1, nb_parts: 2 }), ligne({ ligne_id: 'l-199', ecart_paye: E, rang: 2, nb_parts: 2 })], '2026-12')
+      .sort((a, b) => a.rang - b.rang);
+    assert.deepEqual([payee.ecart_paye, aPayer.ecart_paye], [E, null]);
+    assert.equal(premiere([ligne({ regle_le: '2026-12-10' })]).ecart_paye, null);
+  });
+});

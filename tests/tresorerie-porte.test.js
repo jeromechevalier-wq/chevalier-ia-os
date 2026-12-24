@@ -9,7 +9,7 @@ import { creerGestionnaireBasePorte, validerConfiguration, ConfigurationAbsente,
 import { SQL_CATALOGUE_RELATIONS, SQL_CATALOGUE_FONCTIONS } from '../functions/src/base/porte-requetes.js';
 import { ErreurConnexionBase } from '../functions/src/base/cloudsql.js';
 import {
-  creerServiceTresorerie, ACTIONS_TRESORERIE, SQL_ACCES, SQL_AUJOURDHUI, SQL_ECHEANCES, MESSAGES_TRESORERIE, enCentimes, ligneBrute, LIGNES_MAX,
+  creerServiceTresorerie, ACTIONS_TRESORERIE, SQL_ACCES, SQL_AUJOURDHUI, SQL_ECARTS_INSTALLES, SQL_ECARTS_PAYES, SQL_ECHEANCES, MESSAGES_TRESORERIE, enCentimes, ligneBrute, LIGNES_MAX,
 } from '../functions/src/base/tresorerie-base.js';
 
 const ESPACE = 'espace-essai';
@@ -33,7 +33,7 @@ const ligne = (sur = {}) => {
 };
 
 /** Faux `pg` de la trésorerie : note chaque requête ; `ouvert` = ce que répond tresorerie_acces_ouvert() ; `aujourdhui` = la date de la base. */
-function fausseBase({ lignes = [ligne()], ouvert = true, aujourdhui = '2026-12-15', erreur = null } = {}) {
+function fausseBase({ lignes = [ligne()], ecarts = null, ouvert = true, aujourdhui = '2026-12-15', erreur = null } = {}) {
   const journal = [];
   const liberes = [];
   let ouvertures = 0;
@@ -49,6 +49,8 @@ function fausseBase({ lignes = [ligne()], ouvert = true, aujourdhui = '2026-12-1
         if (sql === SQL_ACCES) return { rows: [{ ouvert }] };
         if (sql === SQL_AUJOURDHUI) return { rows: [{ aujourdhui }] };
         if (sql === SQL_ECHEANCES) return { rows: lignes };
+        if (sql === SQL_ECARTS_INSTALLES) return { rows: [{ installee: ecarts !== null }] };   // 199 : `ecarts` nul = pas installée
+        if (sql === SQL_ECARTS_PAYES && ecarts !== null) return { rows: ecarts };
         throw new Error(`requête inattendue : ${sql}`);
       },
       liberer(casse) { liberes.push(casse); },
@@ -483,4 +485,24 @@ describe('B vues de la barre : la porte', () => {
       assert.ok(!p.base.sqls().includes(SQL_ECHEANCES));
     });
   }
+});
+
+describe('T60 (199) le montant payé et la facture d\'aujourd\'hui : la porte', () => {
+  const payee = () => ligne({ ligne_id: 'L-199', regle_le: '2026-12-10', montant_signe: '-1200.00' });
+  const ECART = { ligne_id: 'L-199', nb_parts: 1, montant_paye: '1200.00', total_ligne: '1200.00', montant_facture: '1100.00', ecart: '100.00', sens_change: false };
+  const lire = async (base) => (await service({ base }).s.executer(NAV(ADRESSE), DEMANDE)).lignes;
+  test('C17 vue des écarts absente : le tableau répond, `ecart_paye` nul, la vue n\'est jamais lue', async () => {
+    const base = fausseBase({ lignes: [payee()] });
+    const lignes = await lire(base);
+    assert.deepEqual(lignes.map((l) => l.ecart_paye), [null]);
+    assert.ok(!base.sqls().includes(SQL_ECARTS_PAYES));
+  });
+  test('C3 vue présente : la ligne payée reçoit l\'écart en centimes, dans la même transaction que les échéances', async () => {
+    const base = fausseBase({ lignes: [payee()], ecarts: [ECART] });
+    const lignes = await lire(base);
+    assert.deepEqual(lignes[0].ecart_paye, { paye: 120000, total: 120000, facture: 110000, ecart: 10000, parts: 1, sens_change: false });
+    assert.equal(base.journal.filter((j) => j.sql.startsWith('begin')).length, 1);
+    assert.ok(base.sqls().indexOf(SQL_ECARTS_PAYES) > base.sqls().indexOf(SQL_ECHEANCES));
+    assert.ok(!/select\s+\*|\.\*/i.test(SQL_ECARTS_PAYES));
+  });
 });

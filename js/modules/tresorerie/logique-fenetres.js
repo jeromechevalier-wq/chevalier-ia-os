@@ -2,7 +2,7 @@
 // remplacée, la délégation, le doublon et les avertissements sont décidés par la base (fonctions de la migration 082), derrière les portes du serveur. Ici seulement : présenter, lire ce que
 // la personne tape (euros → centimes), proposer des parts égales et dire si leur total tombe juste (affichage seulement : la base compare aussi, et AVERTIT sans bloquer).
 // Logique pure : aucun import de réseau, aucune horloge (« aujourd'hui » vient du serveur dans la réponse de la fenêtre).
-import { cleNom, dateCourte, estMouvementSaisi, jourMois, libelleMoyen as moyenCourt, nombreMilliers } from './logique.js';
+import { cleNom, dateCourte, estMouvementSaisi, eurosTotal, jourMois, libelleMoyen as moyenCourt, nombreMilliers } from './logique.js';
 
 export const ACTIONS_ECRITURE = Object.freeze({
   regler: 'tresorerie_regler', remettreAPayer: 'tresorerie_remettre_a_payer', changerDate: 'tresorerie_changer_date', decouper: 'tresorerie_decouper', redecouper: 'tresorerie_redecouper_reste',
@@ -274,12 +274,16 @@ function changementCorrige(k, avant, apres) {
   if (k === 'societe_id') return nom;
   return `${nom} ${valeurCorrigee(k, avant)} → ${valeurCorrigee(k, apres)}`;
 }
+/** 199 : le montant payé d'un « avant / après » de l'historique (en euros dans la base) → « 1 200,00 € », ou '' s'il n'y est pas. */
+const montantNote = (o) => (typeof champ(o, 'montant_regle') === 'number' ? eurosTotal(Math.round(champ(o, 'montant_regle') * 100)) : '');
 /** Une ligne de l'historique, en mots : ce qui a changé (pour une correction : l'avant et l'après de chaque champ). */
 export function resumeHistorique(entree) {
   const { action, avant, apres } = entree;
   switch (action) {
     case 'creer_ligne': return 'Ligne créée';
-    case 'regler': return `Marquée payée le ${dateOuTiret(champ(apres, 'regle_le'))}${champ(apres, 'moyen') ? ` (${libelleMoyen(champ(apres, 'moyen'))})` : ''}`;
+    case 'regler': return `Marquée payée le ${dateOuTiret(champ(apres, 'regle_le'))}${champ(apres, 'moyen') ? ` (${libelleMoyen(champ(apres, 'moyen'))})` : ''}${montantNote(apres) ? ` : ${montantNote(apres)}` : ''}`;
+    // 199 : le montant payé noté par le logiciel (échéance payée avant, ou sans montant connu au paiement) ; « corrigée après » : la facture a changé entre le paiement et cette note.
+    case 'figer_montant': return `Montant payé noté : ${montantNote(apres) || '–'}${champ(apres, 'corrigee_apres') === true ? ' ⚠ facture corrigée après le paiement' : ''}`;
     case 'remettre_a_payer': return 'Remise à payer';
     case 'changer_date': return `Échéance : ${dateOuTiret(champ(avant, 'date_saisie') ?? champ(avant, 'date_lue'))} → ${dateOuTiret(champ(apres, 'date_saisie'))}`;
     case 'decouper': return `Payée en ${Array.isArray(apres) ? apres.length : '?'} fois`;
