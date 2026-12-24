@@ -272,7 +272,8 @@ function tablesPlan() {
     { id: 'vb', statut: 'acceptee', fournisseur: 'Lieferant Test', fournisseur_siren: null, montant_ht: 100, montant_ttc: 119, extraction: { fournisseur: { tva_ue: 'DE123456789' } } },
     { id: 'vc', statut: 'a_valider', fournisseur: 'Artisan Sans Numero', fournisseur_siren: null, montant_ht: 100, montant_ttc: 120, extraction: { fournisseur: {} } },
   ];
-  return { factures_meme_refus: [], // A4 : les « Non » d'une facture sans numéro
+  return { v_factures_meme_confirmees: [], // 198 : la vue installée, vide
+    factures_meme_refus: [], // A4 : les « Non » d'une facture sans numéro
    
     factures: [fa, fb, fc, fd, ...voisines],
     factures_etat_ia: [{ facture_id: 'fa', statut: 'a_valider', cases_attendues: 2, cases_decidees: 1, marquee_traitee: false }, { facture_id: 'fd', statut: 'refusee', cases_attendues: 2, cases_decidees: 0, marquee_traitee: false }],
@@ -381,6 +382,7 @@ async function lecturesDeLaPage(client, factureId) {
     dn.lireEtatIa(f.id), f.statut === 'refusee' ? dn.lireRejet(f.id) : Promise.resolve(null), dn.lireReperes(f.id),
     f.statut !== 'refusee' ? dn.lireComptage(f.id) : Promise.resolve(null), dn.lirePointsAcquittes(f.id),
     f.statut !== 'refusee' ? dn.lireAgencePosee(f.id) : Promise.resolve(null),
+    f.statut !== 'acceptee' ? dn.lireMemeConfirmee(f.id) : Promise.resolve(null), // 198 : le « Oui » en vigueur (examiner.js)
     f.statut === 'a_valider' ? dn.lireAgenceLue(f.id) : Promise.resolve(null), // 177
     creerDonneesBl({ client, actions: {} }).lireBons(f.id), // 157 : l'étape « Bons de livraison »
     f.statut !== 'refusee' ? dn.lireLiensAgence(f.id) : Promise.resolve(null), dn.lireBonsDejaFactures(f.id)]); // 178 : l'étoile de l'agence ; 175 ; A4 (22/12/2026) : « compte depuis le … » (vue 145), sauf une facture rejetée ; spec 10, PR 10d : l'état calculé, et le rejet d'une facture rejetée ; PR 12c-2 : les repères

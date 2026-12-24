@@ -175,6 +175,8 @@ export function etapeSuivante(factureId, resultats) {
   if (f.statut === 'refusee') ajouter('rejet', VUE_REJETS, { colonnes: COLONNES_REJET, filtres: parFacture, tri: ['facture_id'] });
   // A4 : « Cette facture compte … depuis le … » (vue 145) ; une facture rejetée n'a pas de phrase (la vue ne la porte pas).
   else ajouter('comptage', VUE_COMPTAGE, { colonnes: COLONNES_COMPTAGE, filtres: parFacture, tri: ['facture_id'] });
+  // 198 (R9d) : le « Oui » en vigueur (lireMemeConfirmee, donnees-examiner.js), pour une facture pas encore comptée.
+  if (f.statut !== 'acceptee') ajouter('meme_confirmee', 'v_factures_meme_confirmees', { colonnes: ['manuelle_id', 'autre_id', 'confirme_le', 'a_defaire', 'date_facture', 'montant_ht', 'montant_ttc'], filtres: [['autre_id', 'eq', fid]], tri: ['manuelle_id'] });
   if (f.statut !== 'refusee') ajouter('agence_posee', VUE_AGENCE_POSEE, { colonnes: COLONNES_AGENCE_POSEE, filtres: parFacture, tri: ['facture_id'] }); // 175 : qui a posé l'agence
   if (f.statut === 'a_valider') ajouter('agence_lue', VUE_AGENCE_LUE, { colonnes: COLONNES_AGENCE_LUE, filtres: parFacture, tri: ['facture_id'] }); // 177 : l'agence que la mémoire propose
   ajouter('points_acquittes', VUE_POINTS_ACQUITTES, { colonnes: COLONNES_POINTS_ACQUITTES, filtres: parFacture, tri: ['id'] }); // Acquitter 2 (142)

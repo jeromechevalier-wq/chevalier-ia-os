@@ -158,7 +158,7 @@ const valides = (b) => b.appels.filter((a) => a.nom === 'valider_rapprochement')
 
 describe('C5-2 : l’assistant enregistre les rapprochements d’articles', () => {
   test('E1 onze outils après lire_article_interne_achat, avant lire_reglages_ia ; stricts ; profils d’écriture ; annotés en écriture', () => {
-    assert.equal(OUTILS_ACHATS.length, 83); // 195 : + rapport_categories_achat ; 23/12/2026 : - valider_facture_achat ; 145 (PR B2) : + choisir_agence_facture_achat ; 137 (PR 2b) : + cout_hausses_fournisseurs_achat, regler_reference_negociation_achat ; 159 (AG1b) : + completer_siren_fournisseur_achat ; 143 : + changer_agence_facture_achat ; 140 (B6b) : + les trois outils de la relecture par le code ; B6a : + essayer_refaire_cadres_achat, lancer_refaire_cadres_achat ; // 118 (NG1) : + accepter_hausses_achat ; 117 (18/12/2026) : − archiver_facture_achat ; C5-2 : + les neuf écritures des articles ; C5-3 : + deux outils ; 66 + 2 = 68 : AF6
+    assert.equal(OUTILS_ACHATS.length, 84); // 198 (R9d) : + defaire_meme_facture_achat ; 195 : + rapport_categories_achat ; 23/12/2026 : - valider_facture_achat ; 145 (PR B2) : + choisir_agence_facture_achat ; 137 (PR 2b) : + cout_hausses_fournisseurs_achat, regler_reference_negociation_achat ; 159 (AG1b) : + completer_siren_fournisseur_achat ; 143 : + changer_agence_facture_achat ; 140 (B6b) : + les trois outils de la relecture par le code ; B6a : + essayer_refaire_cadres_achat, lancer_refaire_cadres_achat ; // 118 (NG1) : + accepter_hausses_achat ; 117 (18/12/2026) : − archiver_facture_achat ; C5-2 : + les neuf écritures des articles ; C5-3 : + deux outils ; 66 + 2 = 68 : AF6
     const i = OUTILS_ACHATS.indexOf(lire_article_interne_achat);
     assert.equal(OUTILS_ACHATS[i - 3], lancer_suggestions_articles_achat);
     assert.deepEqual(OUTILS_ACHATS.slice(i + 1, i + 12), ONZE);
@@ -632,7 +632,7 @@ describe('C5-2 : l’assistant enregistre les rapprochements d’articles', () =
   });
 
   test('E22 OUTILS_ACHATS compte 68 outils ; le dossier mcp/ n’importe rien de base/ ni de partage/ (outils/achats.js)', async () => {
-    assert.equal(OUTILS_ACHATS.length, 83); // 195 : + rapport_categories_achat ; 23/12/2026 : - valider_facture_achat ; 145 (PR B2) : + choisir_agence_facture_achat ; 137 (PR 2b) : + cout_hausses_fournisseurs_achat, regler_reference_negociation_achat ; 159 (AG1b) : + completer_siren_fournisseur_achat ; 143 : + changer_agence_facture_achat ; 140 (B6b) : + les trois outils de la relecture par le code ; B6a : + essayer_refaire_cadres_achat, lancer_refaire_cadres_achat ; // 66 + 2 = 68 : AF6
+    assert.equal(OUTILS_ACHATS.length, 84); // 198 (R9d) : + defaire_meme_facture_achat ; 195 : + rapport_categories_achat ; 23/12/2026 : - valider_facture_achat ; 145 (PR B2) : + choisir_agence_facture_achat ; 137 (PR 2b) : + cout_hausses_fournisseurs_achat, regler_reference_negociation_achat ; 159 (AG1b) : + completer_siren_fournisseur_achat ; 143 : + changer_agence_facture_achat ; 140 (B6b) : + les trois outils de la relecture par le code ; B6a : + essayer_refaire_cadres_achat, lancer_refaire_cadres_achat ; // 66 + 2 = 68 : AF6
     const { readFileSync } = await import('node:fs');
     const texte = readFileSync(new URL('../functions/src/mcp/outils/achats.js', import.meta.url), 'utf8');
     assert.doesNotMatch(texte, /from '\.\.\/\.\.\/base\/|from '\.\.\/\.\.\/\.\.\/partage\/|from '\.\.\/\.\.\/partage\//);
@@ -646,7 +646,7 @@ describe('C5-3 : l’assistant ajoute une note et change l’unité d’un artic
   const NBSP = '\u00a0', FINE = '\u202f';
 
   test('C5-3.1 les deux outils : juste après marquer_sans_equivalent_achat, avant lire_reglages_ia ; stricts ; profils d’écriture ; annotés en écriture ; 68 outils', () => {
-    assert.equal(OUTILS_ACHATS.length, 83); // 195 : + rapport_categories_achat ; 23/12/2026 : - valider_facture_achat ; 145 (PR B2) : + choisir_agence_facture_achat ; 137 (PR 2b) : + cout_hausses_fournisseurs_achat, regler_reference_negociation_achat ; 159 (AG1b) : + completer_siren_fournisseur_achat ; 143 : + changer_agence_facture_achat ; 140 (B6b) : + les trois outils de la relecture par le code ; B6a : + essayer_refaire_cadres_achat, lancer_refaire_cadres_achat ; // 66 + 2 = 68 : AF6
+    assert.equal(OUTILS_ACHATS.length, 84); // 198 (R9d) : + defaire_meme_facture_achat ; 195 : + rapport_categories_achat ; 23/12/2026 : - valider_facture_achat ; 145 (PR B2) : + choisir_agence_facture_achat ; 137 (PR 2b) : + cout_hausses_fournisseurs_achat, regler_reference_negociation_achat ; 159 (AG1b) : + completer_siren_fournisseur_achat ; 143 : + changer_agence_facture_achat ; 140 (B6b) : + les trois outils de la relecture par le code ; B6a : + essayer_refaire_cadres_achat, lancer_refaire_cadres_achat ; // 66 + 2 = 68 : AF6
     const i = OUTILS_ACHATS.indexOf(marquer_sans_equivalent_achat);
     assert.deepEqual(OUTILS_ACHATS.slice(i + 1, i + 3), [noter_article_interne_achat, changer_unite_article_interne_achat]);
     assert.equal(OUTILS_ACHATS[i + 3], lire_reglages_ia);
