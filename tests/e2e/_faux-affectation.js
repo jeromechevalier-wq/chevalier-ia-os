@@ -2,6 +2,7 @@
 // Aucun réseau réel : la base et la porte sont un faux réseau posé par le crochet de test `window.__accesBase` (émulateurs seulement). Données inventées (dépôt public).
 import { expect, connecter, ecrireDocument } from './outils.js';
 import { poserFauxComptes } from './_faux-comptes.js';
+import { poserFauxCategories } from './_faux-categories.js';
 import { listeComplete } from '../_donnees-achatsfactures.js';
 import { poserComptage } from './_compter.js';
 
@@ -54,6 +55,7 @@ export const AGENCE = (siret) => ({ id: 'ag1', fournisseur_id: null, siret, nom_
 /** Faux réseau posé AVANT le chargement. `options` : { vuesAbsentes, vuesEnPanne, endroits, reprises, agences, etatIa }. Pendant le test : `window.__faux.chantiersEnPanne`. */
 export async function poserFauxReseau(page, options = {}) {
   if (options.comptes) await page.addInitScript(poserFauxComptes, options.comptes);
+  if (options.categories) await page.addInitScript(poserFauxCategories, options.categories);
   await page.addInitScript(({ factures, chantiers, lignes, bons, vuesAbsentes, vuesEnPanne, endroits, reprises, agences, chantiersEnPanne, etatIa, reperes, propositions, propositionFacture, comptage, fiches, reglesIa, agencesPosees, agencesLues, liensIa }) => {
     // Ce qui est posé survit à un rechargement de la page (comme dans la base).
     const garde = JSON.parse(sessionStorage.getItem('af3b-endroits') ?? 'null');
@@ -125,6 +127,10 @@ export async function poserFauxReseau(page, options = {}) {
       // 181 : les comptes, seulement avec l'option `comptes` (_faux-comptes.js) ; sinon les vues sont absentes (404).
       const rc = window.__fauxComptes?.(u, corps, faux.lignes);
       if (rc) return Array.isArray(rc.corps) ? liste(rc.corps) : rep(rc.corps, rc.statut);
+      // 190 : la mémoire des catégories, seulement avec l'option `categories` (_faux-categories.js) ; sinon la vue est absente (404).
+      const outils = { faux, lignesAffectees, poses, bonDe, valeurFacture };
+      const rm = window.__fauxCategories?.(u, corps, outils);
+      if (rm) return Array.isArray(rm.corps) ? liste(rm.corps) : rep(rm.corps, rm.statut);
       if (u.pathname === '/rest/v1/factures') {
         const id = eq(u, 'id');
         const select = u.searchParams.get('select') ?? '';
@@ -194,19 +200,34 @@ export async function poserFauxReseau(page, options = {}) {
         const f = faux.factures.find((x) => x.id === corps.facture_id);
         if (f.statut === 'refusee') return rep({ code: 'facture_refusee', message: 'Cette facture est rejetée : son affectation ne se change plus.' }, 409);
         const question = corps.question ?? 'ou';
+        if (question === 'quoi' && faux.refusQuoi) return rep({ code: 'a_change', message: faux.refusQuoi }, 409); // 190 : un refus sur une catégorie seulement
         const ici = poses(f.id, question).find((e) => e.niveau === corps.niveau && (e.bon_numero ?? null) === (corps.bon_numero ?? null) && (e.ligne_id ?? null) === (corps.ligne_id ?? null));
         if ((ici?.ordre ?? null) !== (corps.ordre_vu ?? null) || (question === 'ou' && corps.niveau === 'facture' && (f.chantier_id ?? null) !== (corps.chantier_id_vu ?? null))) {
           return rep({ code: 'a_change', message: 'Cette facture vient de changer : recharge la page.' }, 409);
         }
         if (question === 'quoi') {
           // AF4 : « Comme au-dessus » sans choix propre : rien n'est écrit (comme la porte) ; sinon la réponse est rangée.
+          const retenue = () => window.__fauxCategories?.apprendre(f, corps, outils);
+          let ecrite = corps.reponse;
+          // 190 : la même catégorie que celle d'au-dessus n'est pas une exception (comme la porte) : rien n'est écrit, ou « Comme au-dessus » si la ligne avait sa réponse.
+          if (window.__fauxCategories && corps.niveau !== 'facture' && corps.reponse === 'categorie') {
+            const q = poses(f.id, 'quoi');
+            const bon = corps.niveau === 'ligne' ? q.find((x) => x.niveau === 'bon' && x.reponse === 'categorie' && x.bon_numero === bonDe(faux.lignes[f.id].find((l) => l.id === corps.ligne_id)?.position)) : null;
+            const dessus = bon ?? q.find((x) => x.niveau === 'facture' && x.reponse === 'categorie');
+            if (dessus?.categorie === corps.categorie) {
+              if (!(ici && ici.reponse !== 'comme_au_dessus')) { retenue(); return rep({ ok: true, resultat: 'comme_au_dessus', ordre: ici?.ordre ?? null, reponse: 'comme_au_dessus' }); }
+              ecrite = 'comme_au_dessus';
+            }
+          }
+          if (corps.reponse === 'comme_au_dessus' && !(ici && ici.reponse !== 'comme_au_dessus')) retenue();
           if (corps.reponse === 'comme_au_dessus' && !(ici && ici.reponse !== 'comme_au_dessus')) return rep({ ok: true, resultat: 'comme_au_dessus', ordre: ici?.ordre ?? null, reponse: 'comme_au_dessus' });
           faux.ordre += 1;
           const e = { facture_id: f.id, question: 'quoi', niveau: corps.niveau, bon_numero: corps.bon_numero ?? null, ligne_id: corps.ligne_id ?? null, ligne_position: corps.ligne_position ?? null, ordre: faux.ordre,
-            reponse: corps.reponse, chantier_id: null, categorie: corps.reponse === 'categorie' ? corps.categorie : null, parts: null, origine: 'personne', cree_par: 'personne@exemple.test' };
+            reponse: ecrite, chantier_id: null, categorie: ecrite === 'categorie' ? corps.categorie : null, parts: null, origine: 'personne', cree_par: 'personne@exemple.test' };
           faux.endroits = [...faux.endroits.filter((x) => x !== ici), e];
           sessionStorage.setItem('af3b-endroits', JSON.stringify({ endroits: faux.endroits, ordre: faux.ordre }));
-          return rep({ ok: true, resultat: 'ecrit', ordre: faux.ordre, reponse: corps.reponse });
+          retenue();
+          return rep({ ok: true, resultat: 'ecrit', ordre: faux.ordre, reponse: ecrite });
         }
         // « Même valeur qu'au-dessus = pas d'exception » (bon et ligne) : sans choix propre, rien n'est écrit ; avec un choix propre (un partage compris), on écrit « Comme au-dessus ».
         let ecrit = corps.reponse;

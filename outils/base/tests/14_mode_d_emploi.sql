@@ -405,6 +405,21 @@ begin
   perform set_config('app.par_ou', v_par, false);
   perform set_config('app.utilisateur', v_qui, false);
 end $$;
+-- 190 : un lien de la mémoire des catégories et ce qu'une personne en a fait (données inventées), avec la marque de la porte.
+do $$
+declare v_par text := coalesce(current_setting('app.par_ou', true), ''); v_qui text := coalesce(current_setting('app.utilisateur', true), ''); v_l record; v_n uuid;
+begin
+  perform set_config('app.par_ou', 'ecran', false);
+  perform set_config('app.utilisateur', 'alice@exemple.test', false);
+  perform set_config('app.categories_porte', 'geste', true);
+  select l.id, l.facture_id into v_l from public.lignes_facture_lues l order by l.cree_le, l.id limit 1;
+  insert into public.carnet_categories (fournisseur_id, cle, code, designation, categorie)
+    values ((select f.id from public.fournisseurs f order by f.cree_le, f.id limit 1), 'c:essai 1', 'ESSAI-1', 'Article essai', 'materiaux') returning id into v_n;
+  insert into public.carnet_categories_verdicts (lien_id, facture_id, ligne_id, verdict) values (v_n, v_l.facture_id, v_l.id, 'appris');
+  perform set_config('app.categories_porte', '', true);
+  perform set_config('app.par_ou', v_par, false);
+  perform set_config('app.utilisateur', v_qui, false);
+end $$;
 -- 142 : un point acquitté (donnée inventée), écrit sous le rôle de la porte avec la marque que pose la fonction ; l'écran et une personne le temps du bloc (la garde les exige).
 do $$
 declare v_par text := coalesce(current_setting('app.par_ou', true), ''); v_qui text := coalesce(current_setting('app.utilisateur', true), '');
