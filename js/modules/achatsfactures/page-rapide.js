@@ -290,6 +290,7 @@ export function creerPageRapide(factureId, { clientBase, sousOuvert = () => true
   let rec = null;
   let epoqueLecture;
   let cleDepart = null;
+  let reponse = null; // la réponse de l'action pour la lecture en cours, et l'époque des écritures où elle a été demandée
   let generationDepart = generationArret;
 
   /** Après un retour immédiat : relit en silence ; identique, rien ; différent, range (saisie en cours) ou dépose et redessine ; en échec, l'avis d'une relecture ratée. */
@@ -329,6 +330,7 @@ export function creerPageRapide(factureId, { clientBase, sousOuvert = () => true
     async avantLecture() {
       commencee = true;
       finie = false;
+      reponse = null;
       const c = clientBase();
       const k = cleFacture(c, factureId);
       if (!k) return;
@@ -340,6 +342,7 @@ export function creerPageRapide(factureId, { clientBase, sousOuvert = () => true
       if (tailleReserve(k)) return;
       const epoque = epoqueEcritures;
       const l = await chargerFacture(c, factureId, { continuer: sousOuvert });
+      if (l && epoque === epoqueEcritures) reponse = { lectures: l, epoque };
       if (l && vivant && epoque === epoqueEcritures && generationDepart === generationArret && !tailleReserve(k)) deposer(k, l);
     },
     /** Des réponses attendent dans la réserve de cette facture : ses lectures ne coûtent aucun réseau. */
@@ -372,10 +375,12 @@ export function creerPageRapide(factureId, { clientBase, sousOuvert = () => true
       const g = generationDepart;
       setTimeout(() => {
         if (!sousOuvert() || g !== generationArret) return;
+        // L'action a déjà répondu, mais la page n'était pas encore affichée : sa réponse sert, elle n'est pas redemandée (sauf une écriture depuis : elle serait périmée).
+        const dejaRecue = () => (reponse && reponse.epoque === epoqueEcritures ? reponse.lectures : null);
         const enCours = chargements.get(k)?.promesse ?? Promise.resolve(null);
         // La réponse de l'action (si elle est arrivée) est complétée par le plan (lectures refusées par la base) : l'instantané est celui que la page aurait rangé.
         void enCours.then((l) => {
-          if (sousOuvert() && g === generationArret && !memoire().retrouver(k)) void chargerFacture(c, factureId, { fond: true, continuer: sousOuvert, deja: l });
+          if (sousOuvert() && g === generationArret && !memoire().retrouver(k)) void chargerFacture(c, factureId, { fond: true, continuer: sousOuvert, deja: l ?? dejaRecue() });
         });
       }, 0);
     },

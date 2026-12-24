@@ -867,6 +867,22 @@ describe('PERF1 · P5 · V10 la réserve ne sert jamais deux fois ni un état p�
     page.arreter();
   });
 
+  test('V12 facture quittée APRÈS la réponse de l’action mais avant l’affichage : le chargement de fond se sert de cette réponse, l’action n’est pas redemandée ; une écriture entre-temps : elle l’est', async () => {
+    for (const ecriture of [false, true]) {
+      regler();
+      const r = reseau({ lectures: [lectureFacture([{ id: 'f1', statut: 'a_valider', source: 'action' }])] });
+      const c = clientSur(r);
+      const page = pr.creerPageRapide('f1', { clientBase: () => c });
+      await page.avantLecture(); // l'action a répondu ; la page n'est pas encore affichée (pas de `ranger`)
+      assert.equal(r.posts(), 1);
+      page.arreter();
+      if (ecriture) await c.action('archiver_facture', { facture_id: 'f1' });
+      await attendre(50);
+      assert.equal(r.posts(), ecriture ? 2 : 1, ecriture ? 'réponse périmée : redemandée' : 'une seule demande');
+      assert.ok(memoire.retrouver(pr.cleFacture(c, 'f1')), 'le chargement est mené au bout');
+    }
+  });
+
   test('V10 (Fable 2) un chargement d’une autre époque n’est jamais partagé : après une écriture, un chargement neuf part', async () => {
     regler();
     const r = reseau({ retenir: true });
