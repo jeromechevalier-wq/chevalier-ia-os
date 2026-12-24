@@ -4,6 +4,7 @@
 // Ordre fixe, avant que quoi que ce soit ne sorte : regroupement des salaires, puis recherche, puis pagination, puis liste fermée des colonnes.
 // Fonctions PURES (sauf `lire`, qui reçoit la connexion de la transaction ouverte par le service) : ni horloge, ni réseau, ni journal.
 import { ROND_DES_VUES, cleNom, moisValide, trier } from './tresorerie-onglets.js';
+import { correspondSaisie, exact } from '../../partage/recherche-texte.js';
 
 export const VOIES_ASSISTANT_TRESORERIE = Object.freeze(['assistant_claude', 'assistant_chatgpt']);
 export const ACTIONS_ASSISTANT_TRESORERIE = Object.freeze(['tresorerie_lire_tableau', 'tresorerie_lire_prevision', 'tresorerie_lire_societes', 'tresorerie_lire_repetitions']);
@@ -173,8 +174,8 @@ const chiffres = (x) => ({ nb: x.nb, total: euros(x.total) });
 export function formerEcheancier(base, demande, estSalaire) {
   const deLaVue = VUES_DU_MOIS.includes(demande.vue) && demande.vue !== 'tout' ? base.lignes.filter((l) => l.boutons.includes(demande.vue)) : base.lignes;
   let lignes = regrouperEcheancier(deLaVue, estSalaire);
-  const cherche = cleNom(demande.recherche);
-  if (cherche) lignes = lignes.filter((l) => cleNom(l.nom).includes(cherche) || cleNom(l.numero).includes(cherche));
+  // La même comparaison que toutes les recherches de l'appli (sans accents ni casse, sigles) ; une saisie vide garde tout.
+  if (demande.recherche) lignes = lignes.filter((l) => correspondSaisie(demande.recherche, [l.nom, exact(l.numero)]));
   const { limite, page } = demande;
   const rendues = lignes.slice((page - 1) * limite, page * limite);
   return {

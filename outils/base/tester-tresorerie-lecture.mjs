@@ -163,7 +163,11 @@ try {
     const fiche = (await admin.query("insert into public.factures (fournisseur, numero, date_facture, montant_ht, montant_tva, montant_ttc, extraction) values ('Fournisseur A', 'FA-1', '2026-12-01', 100, 0, 100, '{}'::jsonb) returning id")).rows[0].id;
     const acces = pb.creerAccesBase({ ouvrirConnexion: ouvrir });
     await acces.dansTransaction(await configuration(), { voie: 'navigateur', utilisateur: 'alice@exemple.test' }, false, (cx) => cx.interroger('select public.tresorerie_ajouter_ligne_facture($1::uuid)', [fiche]));
-    await service.executer(NAV('alice@exemple.test'), { action: 'tresorerie_ajouter_mouvement', sens: 'sortie', nouvelle_fiche: { nom: 'Zebulonpiege', etiquette_id: salarie }, montant: 170000, echeance: '2026-12-28' });
+    // La ligne du nouveau modèle : la fiche par sa fonction, puis la ligne et son échéance posées directement (ce fichier ne passe pas par les portes d'écriture de la Trésorerie).
+    const personne = await acces.dansTransaction(await configuration(), { voie: 'navigateur', utilisateur: 'alice@exemple.test' }, false,
+      async (cx) => (await cx.interroger("select public.crmsql_creer_personne($1, null, null, null, null, null, null, null, array[$2]::uuid[], true, 'alice@exemple.test', null) as id", ['Zebulonpiege', salarie])).rows[0].id);
+    const neuve = (await admin.query("insert into public.tresorerie_lignes (espace_id, sens, personne_id, montant_ttc, avoir, origine) values ('esp-c', 'fournisseur', $1, 1700, false, 'saisie') returning id", [personne])).rows[0].id;
+    await admin.query("insert into public.tresorerie_echeances (espace_id, ligne_id, rang, date_saisie) values ('esp-c', $1, 1, '2026-12-28')", [neuve]);
     const ecran = await service.executer(NAV('alice@exemple.test'), { action: 'tresorerie_lire_tableau', vue: 'sans_date' });
     const moisEcran = await service.executer(NAV('alice@exemple.test'), { action: 'tresorerie_lire_tableau' });
     for (const voie of ['assistant_claude', 'assistant_chatgpt']) {
