@@ -48,6 +48,9 @@ export const MESSAGES_PAS_COMPTEE = Object.freeze({
   facture_rejetee: 'Cette facture est rejetée : elle ne compte pas.',
   agence_a_choisir: 'Choisis d’abord l’agence du fournisseur.',
   meme_facture_a_trancher: 'Réponds d’abord à la question « C’est la même facture ? » sur cette facture.', // 189
+  meme_facture_confirmee: 'Tu as dit que c’est la même facture qu’une autre : une seule des deux compte. Pour faire compter celle-ci, rejette d’abord l’autre.', // 191
+  agence_autre_fournisseur: 'Cette agence est celle d’un autre fournisseur : choisis une agence de ce fournisseur.', // 191
+  saisie_en_double: 'Tu as déjà saisi cette facture (même fournisseur, même montant, même date) : elle est enregistrée mais ne compte pas. Si ce sont bien deux factures, choisis son agence ; sinon, rejette-la.', // 191
   agence_introuvable: 'Cette agence n’existe pas : choisis-en une autre, ou crée-la d’abord.',
   agence_inactive: 'Cette agence n’est plus active : choisis une autre agence.',
   iban_faux_ailleurs_non_acquitte: 'L’IBAN de cette facture a été déclaré faux pour un autre fournisseur : vérifie ce point dans l’étape « Contrôles », ou acquitte-le.',
@@ -83,11 +86,38 @@ export const lireBonsDeja = async (cx, cat, factureId) => (cat?.relations?.get?.
 export const FONCTION_VERROU_MEME = 'facture_meme_a_trancher';
 export const SQL_A_RECLAMER = 'select a_reclamer from public.v_factures_a_reclamer where facture_id = $1::uuid';
 export const SQL_MEME_A_TRANCHER = `select public.${FONCTION_VERROU_MEME}($1::uuid) as oui`;
+export const FONCTION_SAISIE_EN_DOUBLE = 'facture_saisie_en_double'; // 191
+export const SQL_SAISIE_EN_DOUBLE = `select public.${FONCTION_SAISIE_EN_DOUBLE}($1::uuid) as oui`;
+export const FONCTION_MEME_CONFIRMEE = 'facture_meme_confirmee'; // 191
+export const SQL_MEME_CONFIRMEE = `select public.${FONCTION_MEME_CONFIRMEE}($1::uuid) as oui`;
+const POINT_AIDE = 'comptage_aide';
+/**
+ * Une aide de 189 ou 191 qui répond oui ou non, sous un point de reprise : juste après un retour arrière, le catalogue (gardé quelques minutes) la dit encore là.
+ * « Fonction inconnue » (42883) veut dire ABSENTE : faux, et la fiche s'ouvre (même parade que sansValidationActif). Toute autre erreur remonte.
+ */
+async function aideDitOui(cx, sql, factureId) {
+  await cx.interroger(`savepoint ${POINT_AIDE}`, []);
+  try {
+    const res = await cx.interroger(sql, [factureId]);
+    await cx.interroger(`release savepoint ${POINT_AIDE}`, []);
+    return res?.rows?.[0]?.oui === true;
+  } catch (e) {
+    await cx.interroger(`rollback to savepoint ${POINT_AIDE}`, []);
+    await cx.interroger(`release savepoint ${POINT_AIDE}`, []);
+    if (e?.code === '42883') return false;
+    throw e;
+  }
+}
 /** 189 : la phrase « pourquoi elle ne compte pas encore » d'une facture à traiter que le verrou ou l'absence de PDF explique mieux que ses contrôles ; null sinon (ou base sans 189). */
 export async function pourquoiSansControles(cx, cat, factureId, { aReclamer = false } = {}) {
   if (!cat?.fonctions?.has?.(FONCTION_VERROU_MEME)) return null;
-  if ((await cx.interroger(SQL_MEME_A_TRANCHER, [factureId]))?.rows?.[0]?.oui === true) return MESSAGES_PAS_COMPTEE.meme_facture_a_trancher;
-  return aReclamer ? MESSAGES_PAS_COMPTEE.agence_a_choisir : null;
+  if (await aideDitOui(cx, SQL_MEME_A_TRANCHER, factureId)) return MESSAGES_PAS_COMPTEE.meme_facture_a_trancher;
+  // 191 : une personne a déjà répondu « Oui » : l'autre facture garde la place, dit dès l'ouverture (et pas seulement au refus du comptage).
+  if (cat.fonctions.has(FONCTION_MEME_CONFIRMEE) && await aideDitOui(cx, SQL_MEME_CONFIRMEE, factureId)) return MESSAGES_PAS_COMPTEE.meme_facture_confirmee;
+  if (!aReclamer) return null;
+  // 191 : la même facture déjà saisie à la main (elle a peut-être déjà son agence : la choisir de nouveau dit « ce sont deux factures »).
+  if (cat.fonctions.has(FONCTION_SAISIE_EN_DOUBLE) && await aideDitOui(cx, SQL_SAISIE_EN_DOUBLE, factureId)) return MESSAGES_PAS_COMPTEE.saisie_en_double;
+  return MESSAGES_PAS_COMPTEE.agence_a_choisir;
 }
 const saisieSansPdf = async (cx, cat, factureId) => cat?.fonctions?.has?.(FONCTION_VERROU_MEME) === true && Boolean(cat.relations?.get?.('v_factures_a_reclamer'))
   && (await cx.interroger(SQL_A_RECLAMER, [factureId]))?.rows?.[0]?.a_reclamer === true;

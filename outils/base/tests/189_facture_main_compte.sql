@@ -234,8 +234,9 @@ begin
   perform pg_temp.egal(public.factures_compter(a, null, q) ->> 'raison', 'meme_facture_a_trancher', 'A3-6 : même sans agence, la question d''abord');
   perform pg_temp.egal(pg_temp.engage(ch), e0, 'A3-6 : une seule fois le montant');
   perform pg_temp.egal((public.factures_compter(m, pg_temp.id('AG1'), q) ->> 'deja')::boolean, true, 'A3-6 : la saisie compte déjà');
-  -- « Oui » sur une saisie qui compte : refusé jusqu'au lot 2 (la raison de ne pas installer 189 seule).
-  perform pg_temp.egal(pg_temp.detail_de(format('select public.factures_confirmer_meme(%L, %L)', m, a)) in ('saisie_decidee', 'lecture_n8n'), true, 'A3-6 : le « Oui » est refusé (lot 2)');
+  -- « Oui » sur une saisie qui compte : refusé par 128 tant que 191 n'est pas là (la raison de ne pas installer 189 seule). Le moteur est réglé : ce n'est pas lui qui refuse.
+  perform public.regler_lecture_factures_moteur('notre_code', q);
+  perform pg_temp.egal(pg_temp.detail_de(format('select public.factures_confirmer_meme(%L, %L)', m, a)), 'saisie_decidee', 'A3-6 : 189 seule : le « Oui » est refusé parce que la saisie compte (191 l''ouvre)');
   r := public.factures_refuser_meme(m, a);
   perform pg_temp.egal(r, '{"ok": true, "compte": true, "raison": null}'::jsonb, 'A3-8 : « Non » : la saisie compte toujours');
   perform pg_temp.egal((public.factures_compter(a, pg_temp.id('AG1'), q) ->> 'comptee')::boolean, true, 'A3-8 : l''arrivée peut compter');
@@ -367,6 +368,7 @@ reset role;
 select pg_temp.entrer('espace-a', 'migration');
 create temp table corps189 as select p.proname, md5(p.prosrc) as def from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('factures_saisir_main', 'factures_refuser_meme', 'factures_compter');
 create temp table avant_retour as select public.statut_de_facture(pg_temp.id('M1'))::text as s, (select count(*) from public.factures_decisions) as d;
+\ir ../scripts/191-revenir.sql
 \ir ../scripts/189-revenir.sql
 \ir ../scripts/189-revenir.sql
 create temp table corps_retour as select p.oid::regprocedure::text as sig, md5(p.prosrc) as def from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('factures_saisir_main', 'factures_refuser_meme', 'factures_compter');

@@ -138,7 +138,7 @@ test('4 budgets : chantiers en cours, la plus grande part d’abord, « sans bud
   assert.deepEqual(b.sansChantier, { nb: 2, montant: 390 });
 });
 
-test('5 factures rangées : chantier et bons calculés sur le mois, « indisponible » sans la vue, compte TOUJOURS « bientôt » (jamais un pourcentage inventé)', () => {
+test('5 factures rangées : chantier et bons calculés sur le mois, « indisponible » sans la vue, compte éteint si l’espace ne l’a pas', () => {
   const factures = [f('2026-11-01', 100), f('2026-11-01', 200), f('2026-11-01', 300), f('2026-11-01', 400, 'refusee'), f('2026-10-01', 500)];
   const [a, b, c, d, e] = factures.map((x) => x.facture_id);
   const avancement = [
@@ -153,7 +153,7 @@ test('5 factures rangées : chantier et bons calculés sur le mois, « indisponi
   assert.equal(r.nbFactures, 3);
   assert.deepEqual(r.chantier, { etat: 'ok', pct: 50, mesurees: 2, restantes: { nb: 1, montant: 150 } });
   assert.deepEqual(r.bons, { etat: 'ok', pct: 50, mesurees: 2, restantes: { nb: 1, montant: 200, bons: 2 } });
-  assert.deepEqual(r.compte, { etat: 'bientot' });
+  assert.equal(r.compte.etat, 'eteint');
   const sans = L.calculerRangement(factures, '2026-11-01', {});
   assert.equal(sans.chantier.etat, 'indisponible');
   assert.equal(sans.chantier.pct, null);
@@ -252,7 +252,7 @@ test('9 graphiques : des barres ECharts, triées par l’appelant ; un budget à
   assert.doesNotMatch(JSON.stringify([o, m]), /#d6452b|#b3261e|#ff8f86|red/i);
 });
 
-test('10 verrous : aucun rouge, ECharts seulement, pas de filtre ni d’onglets, le compte dit « bientôt »', () => {
+test('10 verrous : aucun rouge, ECharts seulement, pas de filtre ni d’onglets, le compte n’est jamais « bientôt »', () => {
   const fichiers = ['js/modules/tableauachats/une-page.js', 'js/modules/tableauachats/une-page-logique.js', 'js/modules/tableauachats/une-page-graphiques.js', 'js/modules/tableauachats/une-page-donnees.js'];
   const css = sansComm(lire('css/tableauachats-une-page.css'));
   for (const t of [...fichiers.map((x) => sansComm(lire(x))), css]) {
@@ -264,9 +264,32 @@ test('10 verrous : aucun rouge, ECharts seulement, pas de filtre ni d’onglets,
   assert.match(ecran, /import \{ lireCouleurs, graphique \} from '\.\/composants\.js'/); // le graphique ECharts de l'appli (achatscommun/graphique.js)
   assert.doesNotMatch(fichiers.map((x) => lire(x)).join('\n'), /from '(https?:|\.\.\/\.\.\/\.\.\/assets\/vendor\/(?!echarts))/);
   assert.doesNotMatch(ecran, /filtresBarre|ta-onglets|type: 'periode'|<select/);
-  assert.match(ecran, /'bientôt'/);
+  assert.doesNotMatch(ecran, /bientôt/);
   // Aucun module n'importe un autre module (seul le code commun des Achats, la coque et la barre de liste commune).
   for (const x of fichiers) for (const m of lire(x).matchAll(/from '(\.\.\/[^']+)'/g)) assert.match(m[1], /^\.\.\/(\.\.\/os\/|achatscommun\/|crm\/barre-liste\.js)/, `${x} : ${m[1]}`);
+});
+
+const rc = (facture_id, etat_compte, montant_ht, ligne_id = null) => ({ facture_id, etat_compte, montant_ht, ligne_id });
+
+test('T31-1 compte : part des factures du mois dont tout le compte est choisi (une proposition ne compte pas ; rejetées et autres mois écartés)', () => {
+  const factures = [f('2026-11-01', 100), f('2026-11-01', 200), f('2026-11-01', 300), f('2026-11-01', 400, 'refusee'), f('2026-10-01', 500)];
+  const [a, b, c, d, e] = factures.map((x) => x.facture_id);
+  const comptes = [rc(a, 'valide', 60, 'l1'), rc(a, 'valide', 40, 'l2'), rc(a, 'a_choisir', 0), rc(b, 'valide', 150, 'l3'), rc(b, 'propose', 50, 'l4'), rc(c, 'valide', 300), rc(d, 'a_choisir', 400), rc(e, 'a_choisir', 500)];
+  assert.deepEqual(L.calculerRangement(factures, '2026-11-01', { comptes }).compte, { etat: 'ok', pct: 66, mesurees: 3, restantes: { nb: 1, montant: 50 } });
+});
+
+test('T31-2 compte, cas vide : aucune facture à mesurer, jamais un pourcentage', () => {
+  assert.deepEqual(L.calculerRangement([], '2026-11-01', { comptes: [] }).compte, { etat: 'vide', pct: null, mesurees: 0, restantes: { nb: 0, montant: 0 } });
+});
+
+test('T31-3 compte, lecture en panne : indisponible, jamais 0 %', () => {
+  const r = L.calculerRangement([f('2026-11-01', 100)], '2026-11-01', { comptes: null }).compte;
+  assert.equal(r.etat, 'indisponible');
+  assert.equal(r.pct, null);
+});
+
+test('T31-4 comptes éteints (false ou absent) : la ligne est marquée éteinte', () => {
+  for (const comptes of [false, undefined]) assert.equal(L.calculerRangement([f('2026-11-01', 100)], '2026-11-01', { comptes }).compte.etat, 'eteint');
 });
 
 // (le montant des achats sans chantier : vérifié à l'écran, tests/e2e/tableauachats-une-page.spec.js P1)
