@@ -399,6 +399,8 @@ select pg_temp.egal(bool_or(p.prosecdef), false, 'M4 : aucune fonction « securi
 create temp table corps as select pg_get_functiondef(p.oid) as t from pg_proc p where p.proname = 'affecter_facture';
 create temp table reste as select (select count(*) from public.affectations_achats) as a, (select md5(string_agg(n::text, '|' order by n.id)) from public.carnet_categories n) as b, (select count(*) from public.carnet_categories_verdicts) as c;
 select pg_temp.entrer('espace-a', 'migration');
+-- 197 installée : son retour arrière d'abord (l'ordre écrit dans REGLES.md ; 190-revenir le refuse sinon).
+\ir ../scripts/197-revenir.sql
 \ir ../scripts/190-revenir.sql
 \ir ../scripts/190-revenir.sql
 create temp table corps_revenu as select pg_get_functiondef(p.oid) as t from pg_proc p where p.proname = 'affecter_facture';
@@ -413,6 +415,7 @@ reset role;
 select pg_temp.entrer('espace-a', 'migration');
 \ir ../migrations/178_etoile_par_lien.sql
 \ir ../migrations/190_memoire_categories.sql
+\ir ../migrations/197_automatique_categories.sql
 select pg_temp.entrer('espace-a', 'alice@exemple.test');
 select pg_temp.egal((select r.a + 1 = (select count(*) from public.affectations_achats) and r.b = (select md5(string_agg(n::text, '|' order by n.id)) from public.carnet_categories n) and r.c = (select count(*) from public.carnet_categories_verdicts) from reste r), true, 'MC-B18 : aucune ligne perdue');
 set role porte;
