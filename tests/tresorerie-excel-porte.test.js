@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { validerConfiguration } from '../functions/src/base/porte-base.js';
 import { SQL_CATALOGUE_RELATIONS, SQL_CATALOGUE_FONCTIONS } from '../functions/src/base/porte-requetes.js';
 import {
-  creerServiceTresorerie, SQL_ACCES, SQL_AUJOURDHUI, SQL_ECHEANCES, ACTIONS_TRESORERIE, ACTIONS_LECTURE_TRESORERIE, LIGNES_MAX, LIGNES_EXCEL_MAX, OCTETS_EXCEL_MAX, lireDonneesExcel, fabriquerExcelDepuis,
+  creerServiceTresorerie, SQL_ACCES, SQL_AUJOURDHUI, SQL_ECARTS_INSTALLES, SQL_ECHEANCES, ACTIONS_TRESORERIE, ACTIONS_LECTURE_TRESORERIE, LIGNES_MAX, LIGNES_EXCEL_MAX, OCTETS_EXCEL_MAX, lireDonneesExcel, fabriquerExcelDepuis,
 } from '../functions/src/base/tresorerie-base.js';
 import { SQL_PREVISION, SQL_PREVISION_SEMAINES, SQL_PREVISION_LIGNES } from '../functions/src/base/tresorerie-prevision.js';
 import { TYPE_XLSX } from '../functions/src/base/tresorerie-excel.js';
@@ -46,6 +46,7 @@ function fausseBase({ lignes = [ligne({ montant_signe: '-1000.00' })], resume = 
       if (sql === SQL_ACCES) return { rows: [{ ouvert }] };
       if (sql === SQL_AUJOURDHUI) return { rows: [{ aujourdhui }] };
       if (sql === SQL_ECHEANCES) return { rows: lignes };
+      if (sql === SQL_ECARTS_INSTALLES) return { rows: [{ installee: false }] };   // 199 pas installée : aucune alerte
       if (sql === SQL_PREVISION) return { rows: resume ? [resume] : [] };
       if (sql === SQL_PREVISION_SEMAINES) return { rows: SEMAINES };
       if (sql === SQL_PREVISION_LIGNES) return { rows: [] };
@@ -89,7 +90,7 @@ describe('T-PR7.P1 ce que la porte rend', () => {
     const p = service();
     await lire(p);
     const metier = p.base.sqls().filter((q) => q === SQL_AUJOURDHUI || q === SQL_ECHEANCES || /tresorerie_v_/.test(q));
-    assert.deepEqual(metier, [SQL_AUJOURDHUI, SQL_ECHEANCES, SQL_PREVISION, SQL_PREVISION_SEMAINES, SQL_PREVISION_LIGNES]);
+    assert.deepEqual(metier, [SQL_AUJOURDHUI, SQL_ECHEANCES, SQL_PREVISION, SQL_PREVISION_SEMAINES, SQL_PREVISION_LIGNES, SQL_ECARTS_INSTALLES]);   // 199 : les écarts, dans la même transaction
     for (const q of metier) assert.doesNotMatch(q, /\b(insert|update|delete|truncate|drop|alter)\b/i, q);
     assert.equal(p.base.liberes.length, 1);
   });

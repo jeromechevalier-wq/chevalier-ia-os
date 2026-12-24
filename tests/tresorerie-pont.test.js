@@ -162,7 +162,7 @@ describe('PR 2 de la Trésorerie : le pont', () => {
     r = await s.controleDeNuit({ reparer: async () => ({ ajoutees: 2 }) });
     assert.equal(r.ecart, false, '(f) est une information, jamais une erreur');
     assert.equal(journal.at(-1).severity, 'INFO'); assert.equal(journal.at(-1).reparees, 2);
-    for (const e of [{ ...journal.at(-1) }]) assert.ok(Object.keys(JSON.parse(ligneDeJournalPont(e))).every((k) => ['severity', 'message', 'action', 'a', 'c', 'd', 'e', 'g', 'f', 'erreurs', 'reparees', 'dureeMs'].includes(k)));
+    for (const e of [{ ...journal.at(-1) }]) assert.ok(Object.keys(JSON.parse(ligneDeJournalPont(e))).every((k) => ['severity', 'message', 'action', 'a', 'c', 'd', 'e', 'g', 'f', 'erreurs', 'reparees', 'figees', 'figees_corrigees', 'dureeMs'].includes(k)));
   });
 
   test('C5 toute ERREUR du contrôle de nuit porte le message fixe de l\'alerte (refus, configuration illisible, réparation en échec)', async () => {
@@ -319,5 +319,36 @@ describe('C6 la routine du pont ne travaille que dans une maison qui a le module
     assert.ok(base.appels.some((a) => /tresorerie_pont_depart/.test(a.sql)));
     assert.ok(base.appels.some((a) => /tresorerie_pont_controle/.test(a.sql)));
     assert.ok(!journal.some((e) => e.motif === 'module_absent' || e.motif === 'modules_illisibles'));
+  });
+});
+
+describe('T60 (199) la routine note le montant des échéances payées', () => {
+  const CIBLE = [{ cible_id: uuid(1), arrivee: '2026-12-02T10:00:00.000000Z' }];
+  const une = (v) => (v[0] === null ? CIBLE : []);
+  const QUATRE = { tresorerie_pont_a_ajouter: une, tresorerie_pont_a_retirer: une, tresorerie_pont_a_remettre: une, tresorerie_pont_a_dater: une };
+  test('C13 `figer` est la DERNIÈRE liste ; le bilan compte des échéances (`figees`, `figees_corrigees`)', async () => {
+    const base = fausseBase({ listes: { ...QUATRE, tresorerie_pont_a_figer: une }, geste: (nom) => ({ ok: true, fait: true, nb: nom === 'tresorerie_pont_figer' ? 2 : 1, corrigees_apres: nom === 'tresorerie_pont_figer' ? 1 : 0 }) });
+    const { s } = service(base);
+    const r = await s.passage();
+    assert.deepEqual([r.ajoutees, r.retirees, r.remises, r.datees, r.figees, r.figees_corrigees], [1, 1, 1, 1, 2, 1]);
+    const listes = base.appels.map((a) => /from public\.(tresorerie_pont_a_\w+)\(/.exec(a.sql)?.[1]).filter(Boolean);
+    assert.equal(listes.at(-1), 'tresorerie_pont_a_figer');
+  });
+  test('C13 (ordre) sans 199 (liste « figer » en 42883) : les quatre autres gestes ont tourné, sortie normale avec leur bilan', async () => {
+    const absente = () => { throw Object.assign(new Error('absente'), { code: '42883' }); };
+    const base = fausseBase({ listes: { ...QUATRE, tresorerie_pont_a_figer: absente }, geste: () => ({ ok: true, fait: true }) });
+    const { s, journal } = service(base);
+    const r = await s.passage();
+    for (const g of ['ajouter', 'retirer', 'remettre', 'dater']) assert.ok(base.appels.some((a) => new RegExp(`select public\\.tresorerie_pont_${g}\\(`).test(a.sql)), g);
+    assert.ok(journal.every((e) => e.severity !== 'ERROR'), 'aucune erreur');
+    assert.deepEqual([r.rien, r.ajoutees, r.retirees, r.remises, r.datees, r.figees, r.erreurs], ['ok', 1, 1, 1, 1, 0, 0]);
+    const ligne = journal.at(-1);
+    assert.deepEqual([ligne.motif, ligne.ajoutees, ligne.datees], ['ok', 1, 1], 'le bilan du passage est écrit');
+  });
+  test('C13 le contrôle de nuit écrit `figees` et `figees_corrigees` de son passage de réparation', async () => {
+    const { s, journal } = service(fausseBase({ controle: { jour_j: true, a: 0, c: 0, d: 0, g: 0, f: 0 } }));
+    await s.controleDeNuit({ reparer: async () => ({ figees: 3, figees_corrigees: 1 }) });
+    const ligne = JSON.parse(ligneDeJournalPont(journal.at(-1)));
+    assert.deepEqual([ligne.figees, ligne.figees_corrigees], [3, 1]);
   });
 });

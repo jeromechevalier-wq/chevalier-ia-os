@@ -127,6 +127,27 @@ export const SQL_ECHEANCES = 'select echeance_id::text as echeance_id, ligne_id:
   + 'regle_le::text as regle_le, moyen, delegation, delegation_payee_le::text as delegation_payee_le, urgent, a_confirmer, rang::int as rang, nb_parts::int as nb_parts '
   + `from public.tresorerie_v_echeances limit ${LIGNES_MAX + 1}`;
 
+// 199 : les factures payées dont les Achats disent autre chose aujourd'hui (vue des écarts). Absente (migration pas installée, ou retour arrière) : aucune alerte, aucune erreur.
+export const SQL_ECARTS_INSTALLES = "select to_regclass('public.tresorerie_v_ecarts_payes') is not null as installee";
+export const SQL_ECARTS_PAYES = 'select ligne_id::text as ligne_id, nb_parts::int as nb_parts, montant_paye::text as montant_paye, total_ligne::text as total_ligne, '
+  + 'montant_facture::text as montant_facture, ecart::text as ecart, sens_change from public.tresorerie_v_ecarts_payes';
+/** Les lignes de la vue des écarts, lues dans la MÊME transaction que les échéances. */
+export async function lireEcartsPayes(cx) {
+  if ((await cx.interroger(SQL_ECARTS_INSTALLES)).rows[0]?.installee !== true) return [];
+  return (await cx.interroger(SQL_ECARTS_PAYES)).rows;
+}
+/** ligne_id → { paye, total, facture, ecart, parts, sens_change } (centimes entiers ; `facture` nul = la facture n'a plus de montant). */
+export function ecartsParLigne(rows) {
+  return new Map((rows ?? []).filter((r) => typeof r?.ligne_id === 'string').map((r) => [r.ligne_id, {
+    paye: enCentimes(r.montant_paye), total: enCentimes(r.total_ligne), facture: enCentimes(r.montant_facture), ecart: enCentimes(r.ecart), parts: Number(r.nb_parts) || 1, sens_change: r.sens_change === true,
+  }]));
+}
+/** Les lignes brutes, chacune avec l'écart de sa ligne s'il y en a un (seules les échéances PAYÉES l'affichent). */
+function lignesAvecEcarts(rows, ecarts) {
+  const parLigne = ecartsParLigne(ecarts);
+  return rows.map(ligneBrute).map((l) => (parLigne.has(l.ligne_id) ? { ...l, ecart_paye: parLigne.get(l.ligne_id) } : l));
+}
+
 /** « 123.45 » (texte de la base) → 12345 (centimes entiers), sans aucun calcul en virgule flottante. Autre forme = null (la ligne reste, sans montant). */
 export function enCentimes(texte) {
   if (typeof texte !== 'string') return null;
@@ -263,12 +284,12 @@ export const paireDeDoublon = (r) => ({ achats: coteDeDoublon(r, 'a'), autre: co
 
 /** Les 8 gestes qu'on peut défaire : la MÊME liste que `tresorerie_defaire` (migration 083, verrouillée par tests/tresorerie-historique-global-porte.test.js, H1-5). */
 export const ACTIONS_DEFAISABLES = Object.freeze(['changer_date', 'regler', 'remettre_a_payer', 'urgent', 'delegation', 'corriger', 'retirer', 'remettre']);
-/** Les entrées qui ne comptent pas comme « un changement plus récent » (083 : `x.action not in ('defaire', 'date_lue')`) : un « défaire », et la date lue posée par la base. */
-export const ACTIONS_SANS_EFFET_SUR_DEFAIRE = Object.freeze(['defaire', 'date_lue']);
+/** Les entrées qui ne comptent pas comme « un changement plus récent » (083 puis 199 : `x.action not in ('defaire', 'date_lue', 'figer_montant')`) : un « défaire », la date lue et le montant payé notés par la base. */
+export const ACTIONS_SANS_EFFET_SUR_DEFAIRE = Object.freeze(['defaire', 'date_lue', 'figer_montant']);
 /**
  * La règle « défaisable », écrite UNE fois (la même que la base, migration 083, qui la revérifie au clic). `rows` : TOUTES les entrées d'UNE ligne, du plus récent au plus ancien
  * (champs `id, action, annule_id`). Rend une Map id → { defait, defaisable } : défait = une entrée de la ligne l'annule ; défaisable = c'est le dernier changement qui n'est ni un « défaire »,
- * ni une date lue, ni déjà défait, ET son action est une des 8.
+ * ni une date lue, ni un montant noté par la routine, ni déjà défait, ET son action est une des 8.
  */
 export function etatsDefaire(rows) {
   const liste = Array.isArray(rows) ? rows : [];
@@ -433,7 +454,8 @@ export async function lireDonneesExcel(cx) {
   const resume = (await cx.interroger(SQL_PREVISION)).rows[0] ?? null;
   const semaines = (await cx.interroger(SQL_PREVISION_SEMAINES)).rows;
   const lignes = (await cx.interroger(SQL_PREVISION_LIGNES)).rows;
-  return { aujourdhui, rows, resume, semaines, lignes };
+  const ecarts = await lireEcartsPayes(cx);
+  return { aujourdhui, rows, resume, semaines, lignes, ecarts };
 }
 
 /**
@@ -482,7 +504,7 @@ export function fabriquerExcelDepuis(lu, { journalerErreur = () => {}, complet =
     const prevision = construirePrevision({ aujourdhui: lu.aujourdhui, resume: lu.resume, semaines: lu.semaines, lignes: lu.lignes }, enCentimes);
     // T1a : `complet` = la sauvegarde complète (les cinq onglets de plus) ; sinon EXACTEMENT le fichier d'avant (mêmes octets : le bouton « Excel » du tableau et la pièce jointe du lundi).
     const complements = complet ? complementsDepuis(lu.complements) : undefined;
-    fichier = fabriquerClasseurTresorerie({ lignes: lu.rows.map(ligneBrute), prevision, aujourdhui: lu.aujourdhui, lignesMax: LIGNES_EXCEL_MAX, ...(complements ? { complements } : {}) });   // le compte des lignes PLACÉES (une facture coupée en parts compte plusieurs fois) se fait avant de fabriquer
+    fichier = fabriquerClasseurTresorerie({ lignes: lignesAvecEcarts(lu.rows, lu.ecarts), prevision, aujourdhui: lu.aujourdhui, lignesMax: LIGNES_EXCEL_MAX, ...(complements ? { complements } : {}) });   // le compte des lignes PLACÉES (une facture coupée en parts compte plusieurs fois) se fait avant de fabriquer
   } catch (e) {
     if (e?.code === 'trop_de_lignes') throw refus(500, 'trop_de_lignes');
     journalerErreur(e?.name);   // le NOM de l'erreur seulement (jamais son texte : il pourrait porter un nom ou un montant)
@@ -663,12 +685,12 @@ const LECTURES = Object.freeze({
         copie = null;
         try { await cx.interroger('rollback to savepoint copie_titre'); } catch { /* la transaction est fermée par l'appelant */ }
       }
-      return { aujourdhui, rows, copie };
+      return { aujourdhui, rows, copie, ecarts: await lireEcartsPayes(cx) };
     },
     construire(lu, p) {
       if (typeof lu.aujourdhui !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(lu.aujourdhui)) throw refus(500, 'erreur_base');
       if (lu.rows.length > LIGNES_MAX) throw refus(500, 'trop_de_lignes');   // jamais une coupe silencieuse
-      return { ...construireTableau(lu.rows.map(ligneBrute), { aujourdhui: lu.aujourdhui, mois: p.mois, vue: p.vue }), copie: lu.copie === null || lu.copie === undefined ? null : copieDeLigne(lu.copie) };
+      return { ...construireTableau(lignesAvecEcarts(lu.rows, lu.ecarts), { aujourdhui: lu.aujourdhui, mois: p.mois, vue: p.vue }), copie: lu.copie === null || lu.copie === undefined ? null : copieDeLigne(lu.copie) };
     },
   },
   // La fenêtre « Modifier une facture » : les sociétés et toutes les factures pas encore payées (plus la ligne cliquée, même payée), du plus utile au plus lisible (nom puis échéance).
@@ -681,12 +703,15 @@ const LECTURES = Object.freeze({
       const rows = (await cx.interroger(SQL_FENETRE_ECHEANCES, [p.echeanceId])).rows;
       const ids = [...new Set(rows.map((r) => r.ligne_id).filter((x) => typeof x === 'string'))];
       const types = new Map((ids.length ? (await cx.interroger(SQL_TYPES_DES_LIGNES, [ids])).rows : []).map((r) => [r.ligne_id, r]));
-      return { aujourdhui, societes, rows, types };
+      return { aujourdhui, societes, rows, types, ecarts: await lireEcartsPayes(cx) };
     },
     construire(lu) {
       if (typeof lu.aujourdhui !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(lu.aujourdhui)) throw refus(500, 'erreur_base');
       if (lu.rows.length > LIMITE_FENETRE || lu.societes.length > 5000) throw refus(500, 'trop_de_lignes');
-      const echeances = lu.rows.map((r) => ({ ...echeanceDeFenetre(r), ...typeDeLigne(lu.types?.get(r.ligne_id)) })).sort((a, b) => collateurFr.compare(a.nom ?? '', b.nom ?? '')
+      // 199 : sur une échéance PAYÉE d'une ligne en écart, le même objet qu'au tableau et le montant payé de CETTE échéance (la vue rend le montant noté).
+      const ecarts = ecartsParLigne(lu.ecarts);
+      const avecEcart = (e) => (e.regle_le !== null && ecarts.has(e.ligne_id) ? { ...e, ecart_paye: ecarts.get(e.ligne_id), montant_paye: e.montant } : e);
+      const echeances = lu.rows.map((r) => ({ ...avecEcart(echeanceDeFenetre(r)), ...typeDeLigne(lu.types?.get(r.ligne_id)) })).sort((a, b) => collateurFr.compare(a.nom ?? '', b.nom ?? '')
         || (a.date_echeance === null) - (b.date_echeance === null) || String(a.date_echeance).localeCompare(String(b.date_echeance)) || a.rang - b.rang);
       const societes = lu.societes.map((x) => ({ id: x.id, nom: x.nom, sens: x.sens, famille: x.famille, salaires: x.salaires === true }));
       return { ok: true, aujourdhui: lu.aujourdhui, societes, echeances };
