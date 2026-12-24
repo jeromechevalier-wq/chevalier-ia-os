@@ -438,7 +438,7 @@ describe('C17 choisir_agence_facture (la porte)', () => {
   });
 });
 
-describe('C18 écran périmé ou appel fabriqué : accepter et rouvrir sont refusés quand l’interrupteur est allumé', () => {
+describe('C18 écran périmé ou appel fabriqué : accepter est toujours refusé, rouvrir l’est quand l’interrupteur est allumé', () => {
   const ACCEPTER = { action: 'accepter_facture', facture_id: F, etablissement_id: AG, alertes: [] };
   const ROUVRIR = { action: 'rouvrir_facture', facture_id: F, motif: 'Erreur de saisie' };
   test('C18 allumé : accepter_facture (alertes vides sur une facture rouge) → validation_retiree ; rouvrir_facture → reouverture_retiree ; rien d’écrit', async () => {
@@ -455,8 +455,18 @@ describe('C18 écran périmé ou appel fabriqué : accepter et rouvrir sont refu
     }
     assert.match(MESSAGE_VALIDATION_RETIREE, /Recharge la page/);
   });
-  test('C18 éteint : les deux marchent comme aujourd’hui ; base sans 145 : aucune requête de plus', async () => {
-    for (const demande of [ACCEPTER, ROUVRIR]) {
+  test('C18 accepter n’existe plus (23/12/2026) : refusé aussi éteint, sans 145 et juste après le retour arrière ; l’interrupteur n’est même pas lu', async () => {
+    for (const etat of [{ allume: false }, { installe: false }, { interrupteurEnPanne: '42883' }]) {
+      const b = base(etat);
+      const e = await refus(service(b).executer(ECRAN, ACCEPTER));
+      assert.deepEqual([e?.statut, e?.code, e?.message], [409, 'validation_retiree', MESSAGE_VALIDATION_RETIREE]);
+      assert.equal(b.anciens().length, 0);
+      assert.ok(!b.sqls().includes(SQL_INTERRUPTEUR));
+      assert.equal(b.sqls().at(-1), 'rollback');
+    }
+  });
+  test('C18 éteint : rouvrir marche comme aujourd’hui ; base sans 145 : aucune requête de plus', async () => {
+    for (const demande of [ROUVRIR]) {
       let b = base({ allume: false });
       assert.deepEqual(await service(b).executer(ECRAN, demande), { ok: true });
       assert.equal(b.anciens().length, 1);
@@ -467,8 +477,8 @@ describe('C18 écran périmé ou appel fabriqué : accepter et rouvrir sont refu
       assert.ok(!b.sqls().includes(SQL_INTERRUPTEUR), 'base sans 145 : l’interrupteur n’est pas interrogé');
     }
   });
-  test('C18 juste après le retour arrière (fonction encore dans le catalogue gardé en mémoire, absente de la base) : éteint, sans erreur ; accepter et rouvrir marchent', async () => {
-    for (const demande of [ACCEPTER, ROUVRIR]) {
+  test('C18 juste après le retour arrière (fonction encore dans le catalogue gardé en mémoire, absente de la base) : éteint, sans erreur ; rouvrir marche', async () => {
+    for (const demande of [ROUVRIR]) {
       const b = base({ interrupteurEnPanne: '42883' });
       assert.deepEqual(await service(b).executer(ECRAN, demande), { ok: true });
       assert.equal(b.anciens().length, 1, 'l’ancien geste est bien fait');
@@ -485,14 +495,14 @@ describe('C18 écran périmé ou appel fabriqué : accepter et rouvrir sont refu
     assert.deepEqual([r.comptee, r.raison, b.comptages().length], [false, 'pas_allume', 0]);
     // Une AUTRE erreur (délai dépassé) n'est pas prise pour « éteint » : elle remonte, rien n'est accepté à l'aveugle, aucun texte interne ne sort.
     const p = base({ interrupteurEnPanne: '57014' });
-    const e = await refus(service(p).executer(ECRAN, ACCEPTER));
+    const e = await refus(service(p).executer(ECRAN, ROUVRIR));
     assert.ok(e && e.statut >= 500, 'une erreur de la base, pas un succès');
     assert.doesNotMatch(`${e.message} ${JSON.stringify(e.details ?? null)}`, /texte interne/);
     assert.equal(p.anciens().length, 0);
     assert.equal(p.sqls().at(-1), 'rollback');
     // Éteint ou allumé sans panne : le point de reprise est relâché.
     const n = base({ allume: false });
-    await service(n).executer(ECRAN, ACCEPTER);
+    await service(n).executer(ECRAN, ROUVRIR);
     const sn = n.sqls();
     assert.deepEqual(sn.slice(sn.indexOf(SQL_INTERRUPTEUR) - 1, sn.indexOf(SQL_INTERRUPTEUR) + 2), [`savepoint ${POINT_INTERRUPTEUR}`, SQL_INTERRUPTEUR, `release savepoint ${POINT_INTERRUPTEUR}`]);
   });

@@ -50,9 +50,10 @@ async function ouvrir(page, { route = 'tresorerie/prevision', lignes = JEU_7(), 
 const graphiquePret = (page) => expect(zone(page).locator('[data-role="graphique"][data-pret="1"]')).toBeVisible();
 async function menuElargi(page, elargi = true) {
   const replie = (await page.locator('.coquille[data-menu="replie"]').count()) > 0;
-  if (elargi && replie) await page.getByRole('button', { name: 'Élargir le menu' }).click();
+  if (elargi && replie) await page.getByRole('button', { name: 'Afficher le menu' }).click();
   if (!elargi && !replie) await page.locator('[data-role="bascule-menu"]').first().click();
   await expect(page.locator('.coquille')).toHaveAttribute('data-menu', elargi ? 'elargi' : 'replie');
+  await expect.poll(() => page.evaluate(() => Math.abs(document.querySelector(".zone").getBoundingClientRect().left - document.querySelector(".menu").getBoundingClientRect().right))).toBeLessThan(1); // le glissement est fini
 }
 
 // ————— A1 menu déplié —————
@@ -70,16 +71,18 @@ test('A1 menu déplié : le bloc Trésorerie montre « Suivre l’argent » puis
   await capturer(page, 'A1-menu-deplie-clair');
 });
 
-// ————— A2 menu replié —————
-test('A2 menu replié : les 5 mêmes entrées en icônes, sans les titres, avec leur infobulle', async ({ page }) => {
+// ————— A2 menu masqué —————
+test('A2 menu masqué : survoler « Trésorerie » montre les 5 mêmes entrées, avec leurs titres, par-dessus la page', async ({ page }) => {
   await ouvrir(page);
   await menuElargi(page, false);
+  await page.mouse.move(700, 400);
+  await expect(bloc(page)).toBeHidden();
+  await page.locator('.menu-module[data-colonne-module="tresorerie"]').hover();
   const entrees = bloc(page).locator('a.menu-entree');
   await expect(entrees).toHaveCount(5);   // H1 (17/12/2026) : + « Historique »
   for (const e of await entrees.all()) await expect(e).toBeVisible();
-  expect(await entrees.evaluateAll((a) => a.map((x) => x.dataset.infobulle))).toEqual(['Échéancier', 'Historique', 'Solde à venir', 'Sociétés', 'Dépenses qui reviennent']);
-  for (const t of await bloc(page).locator('.menu-titre-rubrique').all()) await expect(t).toBeHidden();
-  await entrees.nth(2).hover();   // « Solde à venir » (H1 : « Historique » passe en 2e)
+  await expect(entrees.locator('.menu-texte')).toHaveText(['Échéancier', 'Historique', 'Solde à venir', 'Sociétés', 'Dépenses qui reviennent']);
+  for (const t of await bloc(page).locator('.menu-titre-rubrique').all()) await expect(t).toBeVisible();
   await capturer(page, 'A2-menu-replie-clair');
 });
 
@@ -116,6 +119,7 @@ for (const route of ['tresorerie/prevision', 'tresorerie/tableau']) {
 // ————— A6 la page « Solde à venir » —————
 test('A6 « Solde à venir » : bande du solde en haut, 3 tuiles, alerte et graphique visibles sans défiler à 1280 × 800, « Voir le détail du calcul ▸ » replié', async ({ page }) => {
   await ouvrir(page);
+  await menuElargi(page, true); // l'état du premier lancement ; la mesure est refaite menu masqué à la fin
   await graphiquePret(page);
   await expect(page$(page).getByRole('heading', { level: 1 })).toHaveText('Solde à venir');
   await expect(page$(page).locator('[data-role="excel"]')).toBeVisible();
@@ -155,6 +159,8 @@ test('A6 « Solde à venir » : bande du solde en haut, 3 tuiles, alerte et grap
   expect(y.voir, 'les pastilles des semaines viennent après « Voir le détail du calcul »').toBeLessThan(y.pastilles);
   expect(y.voir, 'la phrase « Part du solde calculé… » aussi').toBeLessThan(y.phrase);
   await capturer(page, 'A6-solde-a-venir-clair');
+  await menuElargi(page, false);
+  await expect.poll(() => voir.evaluate((e) => e.getBoundingClientRect().bottom), { message: 'menu masqué : « Voir le détail du calcul » visible sans défiler à 800 px de haut' }).toBeLessThanOrEqual(800);
 });
 
 // ————— A7 saisir le solde —————
@@ -294,10 +300,10 @@ test('A10 erreur de lecture : le message d’aujourd’hui et « Réessayer »',
 test('A11 sur le tableau, l’entrée allumée dit « Échéancier » ; sur la page, l’entrée allumée et le titre disent « Solde à venir »', async ({ page }) => {
   await ouvrir(page, { route: 'tresorerie/tableau' });
   const allumee = bloc(page).locator('a.menu-entree.actif');
-  await expect(allumee).toHaveAttribute('data-infobulle', 'Échéancier');
+  await expect(allumee).toHaveAttribute('data-nom', 'Échéancier');
   await page.evaluate(() => { location.hash = '#/tresorerie/prevision'; });
   await expect(page$(page)).toBeVisible();
-  await expect(allumee).toHaveAttribute('data-infobulle', 'Solde à venir');
+  await expect(allumee).toHaveAttribute('data-nom', 'Solde à venir');
   await expect(page$(page).getByRole('heading', { level: 1 })).toHaveText('Solde à venir');
 });
 

@@ -16,7 +16,7 @@ async function capture(page, nom) {
 const aller = (page, hash) => page.evaluate((h) => { location.hash = h; }, hash);
 async function ouvrirMenu(page) {
   if (estTelephone(page)) { if (!(await page.locator('.coquille.menu-ouvert').count())) await page.getByRole('button', { name: 'Ouvrir le menu' }).click(); return; }
-  const elargir = page.getByRole('button', { name: 'Élargir le menu' });
+  const elargir = page.getByRole('button', { name: 'Afficher le menu' });
   if (await elargir.count()) await elargir.click(); // ordinateur : le menu élargi montre les titres (pour la capture)
 }
 
@@ -25,8 +25,8 @@ test('1 Archives n’est plus dans le menu ; #/projets/archives affiche sa page 
   await creerProjet('pr2', { titre: 'Projet rangé', archive: true, statut: 'termine', phase: 'cloture' });
   await connecter(page);
   await ouvrirMenu(page);
-  await expect(page.locator('.menu').getByRole('link', { name: 'Projets', exact: true })).toHaveCount(1);
-  await expect(page.locator('.menu').getByRole('link', { name: 'Archives', exact: true })).toHaveCount(0);
+  await expect(page.locator('.menu-nav').getByRole('link', { name: 'Projets', exact: true, includeHidden: true })).toHaveCount(1);
+  await expect(page.locator('.menu-nav').getByRole('link', { name: 'Archives', exact: true, includeHidden: true })).toHaveCount(0);
   await expect(page.locator('.menu .menu-entree[data-chemin="projets/archives"]')).toHaveCount(0);
   await capture(page, '1-menu-sans-archives');
   // l'adresse directe (signet) marche toujours : sa page, jamais « introuvable »
@@ -73,7 +73,7 @@ test('3 plus de mot « CRM » dans Réglages, dans le menu ni dans la page Journ
   await connecter(page);
   await ouvrirMenu(page);
   await expect(page.locator('.menu')).not.toContainText('CRM');
-  await expect(page.locator('.menu').getByRole('link', { name: 'Journal des modifications', exact: true })).toHaveCount(0); // PR B : dans le menu utilisateur
+  await expect(page.locator('.menu-nav').getByRole('link', { name: 'Journal des modifications', exact: true, includeHidden: true })).toHaveCount(0); // PR B : dans le menu utilisateur
   await allerAuxReglagesCrm(page);
   const corps = page.locator('.reglages-contenu');
   await expect(corps.locator('#reglages-options h2')).toHaveText('Options');

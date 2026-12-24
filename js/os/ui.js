@@ -498,6 +498,7 @@ export function estTelephone() {
 
 /**
  * Petit menu flottant sous un élément (ou au-dessus avec `{ placement: 'haut' }`, pour un bouton placé en bas de l'écran).
+ * `alignement` : bord du bouton sur lequel le menu s'aligne, 'droite' (défaut) ou 'gauche' (« + Nouveau », en haut à gauche).
  * items : [{ libelle, icone, action, danger, desactive }] ; autres éléments possibles :
  *  - { texte } : ligne d'information, non cliquable (ex. l'adresse e-mail) ;
  *  - { separateur: true } : fine ligne de séparation ;
@@ -505,7 +506,7 @@ export function estTelephone() {
  * Se ferme au clic extérieur (souris ou toucher), à Échap et au choix d'une entrée ; le focus revient alors à `ancre`.
  * Clavier : flèches et Tab passent d'une entrée à l'autre, Entrée choisit. Renvoie la fonction de fermeture.
  */
-export function ouvrirMenu(ancre, items, { placement = 'bas', id = null } = {}) {
+export function ouvrirMenu(ancre, items, { placement = 'bas', id = null, alignement = 'droite' } = {}) {
   document.querySelector('.menu-pop')?.remove();
   const menu = h('div', { class: 'menu-pop', role: 'menu', id, dataset: { placement } });
   const fermer = () => {
@@ -543,7 +544,7 @@ export function ouvrirMenu(ancre, items, { placement = 'bas', id = null } = {}) 
     menu.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - l - 8))}px`;
   } else {
     menu.style.top = `${Math.min(r.bottom + 6, window.innerHeight - menu.offsetHeight - 8)}px`;
-    menu.style.left = `${Math.max(8, Math.min(r.right - l, window.innerWidth - l - 8))}px`;
+    menu.style.left = `${Math.max(8, Math.min(alignement === 'gauche' ? r.left : r.right - l, window.innerWidth - l - 8))}px`;
   }
   ancre.setAttribute?.('aria-expanded', 'true');
   document.addEventListener('pointerdown', surClicExterieur, true);

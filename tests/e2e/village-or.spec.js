@@ -8,6 +8,7 @@ import { test, expect, connecter, ecrireDocument, estTelephone, creerOrganisatio
 import { semerFicheEmulateur } from '../_fiche-emulateur.js';
 import { listeComplete } from '../_donnees-achatsfactures.js';
 import { rejeter } from './_rejet.js';
+import { poserComptage, validerLAgence } from './_compter.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/village-or/', import.meta.url));
 const capturer = (page, info, nom) => page.screenshot({ path: `${DOSSIER}${nom}-${info.project.name}.png`, fullPage: false, animations: 'disabled' });
@@ -82,17 +83,17 @@ async function poserFauxReseau(page) {
       if (u.pathname === '/rest/v1/rpc/demander_ticket_n8n') return rep('ticket-essai');
       if (u.pathname.startsWith('/storage/v1/object/sign/')) return rep({ signedURL: '/object/sign/factures/fichier.pdf?token=essai' });
       const f = corps ? faux.factures.find((x) => x.id === corps.facture_id) : null;
-      // PR A1 (29/11/2026) : la décision passe par la porte (POST /action/accepter_facture ou refuser_facture) ; le webhook « validation » reste pour une base Supabase.
-      const decision = { accepter: 'accepter', refuser: 'refuser', rejeter: 'refuser' }[/^\/action\/(accepter|refuser|rejeter)_facture$/.exec(u.pathname)?.[1]] ?? (u.pathname === '/validation' ? corps.decision : null); // spec 10 (PR 10c) : « Rejeter » remplace « Refuser »
+      // PR A1 (29/11/2026) : la décision passe par la porte (POST /action/refuser_facture ; une facture compte par `choisir_agence_facture`, _compter.js) ; le webhook « validation » reste pour une base Supabase.
+      const decision = { refuser: 'refuser', rejeter: 'refuser' }[/^\/action\/(refuser|rejeter)_facture$/.exec(u.pathname)?.[1]] ?? (u.pathname === '/validation' ? corps.decision : null); // spec 10 (PR 10c) : « Rejeter » remplace « Refuser »
       if (decision) {
-        if (decision === 'accepter') Object.assign(f, { statut: 'acceptee', etablissement_id: corps.etablissement_id, date_decision: '2026-11-27T10:00:00Z', decide_par: 'test@exemple.example' });
-        else Object.assign(f, { statut: 'refusee', motif_refus: corps.motif, date_decision: '2026-11-27T10:00:00Z', decide_par: 'test@exemple.example' });
+        Object.assign(f, { statut: 'refusee', motif_refus: corps.motif, date_decision: '2026-11-27T10:00:00Z', decide_par: 'test@exemple.example' });
         return rep({ ok: true });
       }
       return rep({ message: 'inconnu' }, 404);
     };
     window.__accesBase = { fetchImpl, jeton: 'jeton-fictif', claims: { role: 'authenticated', espace_base: 'espace-essai' } };
   }, { factures: lignesTable(), agences: AGENCES, fournisseurs: FOURNISSEURS, lignesA1: LIGNES_A1 });
+  await poserComptage(page);
   await page.route('**/storage/v1/object/sign/**', (route) => route.fulfill({ status: 200, contentType: 'application/pdf', headers: { 'access-control-allow-origin': '*' }, body: pdfFictif() }));
 }
 
@@ -106,15 +107,14 @@ async function ouvrirVillage(page, avant = async () => {}) {
   await expect(page.locator('[data-role="village"]')).toBeVisible();
   return uid;
 }
-/** Ouvre la page Examiner de la facture `id` et l'accepte (agence proposée d'après le SIRET, comme le test E3). */
+/** Ouvre la page Examiner de la facture `id` et valide son agence : elle compte (agence proposée d'après le SIRET, comme le test E3). */
 async function accepterFacture(page, id = 'a1') {
   await page.evaluate((x) => { location.hash = `#/achatsfactures/examiner/${x}`; }, id);
   await expect(page.locator('[data-role="examiner"] [data-etat="chargement"]')).toHaveCount(0);
   if (estTelephone(page)) await page.locator('[data-onglet="verifications"]').click();
-  const decision = page.locator('[data-bloc="decision"]');
   // A4 « fiche sans Rouvrir » (PR 1340) : l'agence est la case « Agence » de « La facture » ; une fois acceptée, plus d'étiquette « Traitée » : la case passe en lecture (crayon).
   await expect(page.locator('[data-bloc="champs"]').locator('[data-role="case-agence"]')).toContainText(/Point Q Matériaux/);
-  await decision.locator('[data-action="accepter"]').click();
+  await validerLAgence(page);
   await expect(page.locator('[data-bloc="champs"] [data-role="agence-facture"]')).toContainText('Point Q Matériaux');
   await expect(page.locator('[data-action="accepter"]')).toHaveCount(0);
 }
@@ -301,10 +301,9 @@ test.describe('accueil village : pièces d’or', () => {
     await page.evaluate(() => { location.hash = '#/achatsfactures/examiner/a1'; });
     await expect(page.locator('[data-role="examiner"] [data-etat="chargement"]')).toHaveCount(0);
     if (estTelephone(page)) await page.locator('[data-onglet="verifications"]').click();
-    const decision = page.locator('[data-bloc="decision"]');
-    await expect(page.locator('[data-bloc="champs"]').locator('[data-role="case-agence"]')).toContainText(/Point Q Matériaux/); // A4 : case « Agence » de « La facture »
+      await expect(page.locator('[data-bloc="champs"]').locator('[data-role="case-agence"]')).toContainText(/Point Q Matériaux/); // A4 : case « Agence » de « La facture »
     const debut = Date.now();
-    await decision.locator('[data-action="accepter"]').click();
+    await validerLAgence(page);
     await expect(page.locator('[data-bloc="champs"] [data-role="agence-facture"]')).toContainText('Point Q Matériaux', { timeout: 1000 }); // A4 : plus d'étiquette « Traitée »
     expect(Date.now() - debut).toBeLessThan(1000);
     await expect.poll(() => demandes.length).toBe(2);

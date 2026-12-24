@@ -2,7 +2,7 @@
 // ordinateur seulement, UNE capture par point dans captures/onglets-deux-niveaux/. Chez Jérôme seulement (le module Factures lui est réservé). Faux réseau : _faux-reseau-factures-onglets.js.
 // Noms inventés ; aucun prénom, aucune vraie donnée.
 import { fileURLToPath } from 'node:url';
-import { test, expect, connecter, ecrireDocument } from './outils.js';
+import { test, expect, connecter, ecrireDocument, montrerEntree } from './outils.js';
 import { FICHE, poserFauxReseau } from './_faux-reseau-factures-onglets.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/onglets-deux-niveaux/', import.meta.url));
@@ -35,6 +35,7 @@ async function demarrer(page, options = {}) {
 async function versLaListe(page) {
   const lien = entree(page, 'achatsfactures/liste/a-examiner');
   const href = await lien.getAttribute('href');
+  await montrerEntree(page, 'achatsfactures/liste/a-examiner');
   await lien.click();
   await expect.poll(() => hash(page)).toBe(href); // le menu = une page : aucun onglet (06/12/2026)
   await expect(lignes(page).first()).toBeVisible();
@@ -45,7 +46,7 @@ const cliquerLigne = (page, id) => ligne(page, id).locator('td[data-role="date"]
 const ongletFactures = (page) => entree(page, 'achatsfactures/liste/a-examiner');
 /** La facture est affichée en pleine page dans le sous-onglet actif (la page Examiner : ses boutons de décision sont là). */
 async function attendreFacture(page, titreSous) {
-  await expect(page.locator('[data-action="accepter"]')).toBeVisible();
+  await expect(page.locator('[data-action="rejeter"]')).toBeVisible();
   if (titreSous) await expect(sousActif(page)).toHaveText(titreSous);
 }
 
@@ -229,7 +230,7 @@ test('4 fiche créée par la page Examiner de la facture (menu de l’agence) : 
   await versLaListe(page);
   await cliquerLigne(page, 'a12');
   await attendreFacture(page, 'FQ-100');
-  await expect(page.locator('[data-bloc="decision"] [data-action="accepter"]')).toBeVisible(); // facture à traiter
+  await expect(page.locator('[data-bloc="decision"] [data-action="rejeter"]')).toBeVisible(); // facture à traiter
   const champ = page.locator('[data-bloc="champs"] [data-champ="agence"]').locator('[data-role="case-agence"]'); // A4 (PR 1340) : l'agence est la case « Agence » de « La facture » ; // 05/12/2026 : le placeholder « Chercher une agence » est devenu « Chercher » (cadres de la décision)
   await champ.click();
   await page.locator('[data-role="chercher-agence"]').fill('Ferronnerie du Verdon');

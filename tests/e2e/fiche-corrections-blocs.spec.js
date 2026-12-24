@@ -134,8 +134,8 @@ test('4 cas d’erreur : une vraie erreur de lecture dit « Le calcul n’a pas 
 // A4 « fiche sans Rouvrir » (PR 1340) : « À traiter », « En cours » et « Traitée » ne sont plus écrits dans l'en-tête ; la seule pastille d'état qui reste est « Rejetée » :
 // c'est elle qui garde la taille des autres pastilles (même mesure qu'avant) ; une facture à traiter n'en a plus aucune.
 test('5 la pastille d’état (« Rejetée », la seule qui reste) de l’en-tête de la facture a la taille des autres pastilles de l’application (12 px, comme .pastille-statut) ; à traiter : aucune pastille', async ({ page }) => {
-  await demarrer(page, {}, { route: 'achatsfactures/fournisseur/fo1/a1', attendre: '[data-action="accepter"]' });
-  await expect(page.locator('[data-action="accepter"]')).toBeVisible();
+  await demarrer(page, {}, { route: 'achatsfactures/fournisseur/fo1/a1', attendre: '[data-action="rejeter"]' });
+  await expect(page.locator('[data-action="rejeter"]')).toBeVisible();
   await expect(page.locator('[data-role="statut"]')).toHaveCount(0);
   await page.evaluate(() => { location.hash = '#/achatsfactures/examiner/h2'; });
   const badge = page.locator('[data-role="statut"]').first();

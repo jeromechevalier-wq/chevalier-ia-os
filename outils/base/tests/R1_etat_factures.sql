@@ -3,6 +3,8 @@
 -- brief (R1.1 à R1.19). Ces tests ne font PAS partie de la coche GitHub « Tests » : « node outils/base/tester.js » puis « --comme-cloudsql ».
 \ir aides.inc
 set lock_timeout = '20s';
+reset role;
+\ir interrupteur-eteint.inc
 set statement_timeout = '180s';
 
 -- Le test COMMENCE par rejouer 007 puis 104 : 007 redonne des droits à n8n et aux indicateurs sur TOUT ; 104 rejouée doit les reprendre (R1.16).

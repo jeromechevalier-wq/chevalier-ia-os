@@ -3,7 +3,7 @@
 // dans captures/onglets-familles/ (1, 1bis, 2, 3, 4, 5, 6, 7, 8-clair, 8-sombre : les captures du dessin). Faux réseau : celui de Factures (_faux-reseau-factures-onglets.js) + les chantiers
 // (même forme que chantiers-onglets.spec.js). Noms inventés ; aucun prénom, aucune vraie donnée.
 import { fileURLToPath } from 'node:url';
-import { test, expect, connecter, ecrireDocument, basculerThemeParMenu, choisirDansMenuUtilisateur } from './outils.js';
+import { test, expect, connecter, ecrireDocument, basculerThemeParMenu, choisirDansMenuUtilisateur, montrerEntree } from './outils.js';
 import { FICHE, poserFauxReseau } from './_faux-reseau-factures-onglets.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/onglets-familles/', import.meta.url));
@@ -63,6 +63,7 @@ async function demarrer(page) {
 async function clicMenu(page, chemin) {
   const lien = entree(page, chemin);
   const href = await lien.getAttribute('href');
+  await montrerEntree(page, chemin);
   await lien.click();
   await expect.poll(() => hash(page)).toBe(href);
   await expect(lien).toHaveAttribute('aria-current', 'page');
@@ -84,7 +85,7 @@ async function troisChantiers(page) {
 async function deuxFournisseurs(page) {
   await clicMenu(page, 'achatsfactures/liste/a-examiner');
   await ligneFacture(page, 'a1').click();
-  await expect(page.locator('[data-action="accepter"]')).toBeVisible();
+  await expect(page.locator('[data-action="rejeter"]')).toBeVisible();
   await clicMenu(page, 'achatsfactures/liste/a-examiner');
   await ligneFacture(page, 'a12').click();
   await expect(actif(page)).toHaveAttribute('title', 'Ferronnerie du Verdon');
@@ -155,7 +156,8 @@ test('TF « Tout fermer » dans Factures : sans confirmation propre (la garde de
   page.on('dialog', async (d) => { dialogues += 1; await d.dismiss(); });
   await troisChantiers(page);
   await deuxFournisseurs(page);
-  const champ = page.locator('#contenu input[type="text"], #contenu textarea').first(); // une saisie de la page de la facture (sans garde de sortie : perdue sans question)
+  await page.locator('#contenu [data-role="case-agence"]').click();
+  const champ = page.locator('#contenu').getByRole('searchbox', { name: 'Chercher une agence' }); // une saisie de la page de la facture (sans garde de sortie : perdue sans question)
   await champ.fill('saisie en cours');
   await expect(champ).toHaveValue('saisie en cours');
   await toutFermer(page).click();

@@ -14,15 +14,9 @@ const SIREN = IDENT.siren;
 const agence = (o = {}) => ({ id: 'ag1', fournisseur_id: 'fo1', siret: SIRET, nom_agence: 'Agence Nord', ville: 'Valmoran', actif: true, fusionne_dans: null, fournisseur: { id: 'fo1', siren: SIREN, nom: 'Point Q Matériaux' }, ...o });
 
 describe('décision : corps envoyé au serveur', () => {
-  test('accepter sans alerte : agence obligatoire, chantier null si aucun, aucun motif', () => {
-    expect(construireCorps('f1', 'accepter', '', [], { etablissement_id: 'ag1' })).toEqual({ facture_id: 'f1', decision: 'accepter', chantier_id: null, etablissement_id: 'ag1' });
-    assert.throws(() => construireCorps('f1', 'accepter', '', [], { chantier_id: 'c1' }));
-  });
-  test('accepter avec alerte : motif de 3 à 500 caractères obligatoire, alertes envoyées', () => {
-    const alertes = [{ code: 'siret', niveau: 'orange', message: 'SIRET à vérifier' }];
-    assert.throws(() => construireCorps('f1', 'accepter', 'ok', alertes, { etablissement_id: 'ag1' }));
-    expect(construireCorps('f1', 'accepter', '  vérifié par téléphone ', alertes, { etablissement_id: 'ag1', chantier_id: 'c1' })).toEqual(
-      { facture_id: 'f1', decision: 'accepter', chantier_id: 'c1', etablissement_id: 'ag1', alertes, motif: 'vérifié par téléphone' });
+  test('« accepter » n’existe plus : aucun corps n’est fabriqué, avec ou sans agence, alertes et motif', () => {
+    assert.throws(() => construireCorps('f1', 'accepter', '', [], { etablissement_id: 'ag1' }), /seul le refus existe/);
+    assert.throws(() => construireCorps('f1', 'accepter', 'vérifié par téléphone', [{ code: 'siret', niveau: 'orange', message: 'SIRET à vérifier' }], { etablissement_id: 'ag1', chantier_id: 'c1' }), /seul le refus existe/);
   });
   test('refuser : motif obligatoire, ni chantier ni agence, aucune identité', () => {
     assert.throws(() => construireCorps('f1', 'refuser', '  ', [], null));

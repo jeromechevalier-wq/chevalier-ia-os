@@ -5,6 +5,8 @@
 -- Ces tests ne font PAS partie de la coche GitHub « Tests » : « node outils/base/tester.js » puis « --comme-cloudsql ».
 \ir aides.inc
 set lock_timeout = '20s';
+reset role;
+\ir interrupteur-eteint.inc
 set statement_timeout = '180s';
 
 -- La migration se rejoue (second passage sans erreur), y compris après 140 (règle de rejeu de l'en-tête). 100 n'est pas rejouée ici : son rejeu demande d'aller jusqu'à 108

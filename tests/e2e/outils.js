@@ -312,7 +312,33 @@ const ENTREES_MENU_UTILISATEUR = { 'Réglages': 'Réglages', 'Journal des modifi
 export async function allerA(page, libelle) {
   if (ENTREES_MENU_UTILISATEUR[libelle]) { await choisirDansMenuUtilisateur(page, ENTREES_MENU_UTILISATEUR[libelle]); return; }
   await ouvrirMenuTelephone(page);
-  await page.locator('.menu').getByRole('link', { name: libelle, exact: true }).click();
+  const entree = page.locator('.menu-nav').getByRole('link', { name: libelle, exact: true, includeHidden: true });
+  await montrerModule(page, await entree.locator('xpath=ancestor::*[@data-bloc]').getAttribute('data-bloc'));
+  await entree.click();
+}
+
+/** Masque le menu du module (il est montré au premier lancement depuis le 23/12/2026) : pour une mesure faite à la largeur de page d'avant, quand le menu était replié d'office. */
+export async function masquerMenu(page) {
+  if (estTelephone(page) || await page.locator('.coquille[data-menu="replie"]').count()) return;
+  await page.getByRole('button', { name: 'Masquer le menu' }).click();
+  await expect(page.locator('.coquille')).toHaveAttribute('data-menu', 'replie');
+  await expect.poll(() => page.evaluate(() => { const m = document.querySelector('.menu').getBoundingClientRect().right; return m < 100 && Math.abs(document.querySelector('.zone').getBoundingClientRect().left - m) < 1; })).toBe(true); // le glissement est fini
+}
+
+/** Montre l'entrée d'une adresse (« crm/personnes ») : le menu de son module, s'il n'est pas déjà affiché. */
+export async function montrerEntree(page, chemin) {
+  await montrerModule(page, await page.locator(`.menu .menu-entree[data-chemin="${chemin}"]`).locator('xpath=ancestor::*[@data-bloc]').getAttribute('data-bloc'));
+}
+
+/** Montre le menu d'un module (23/12/2026 : un seul module à la fois, choisi dans la colonne de gauche) : un clic sur son bouton, ou un survol quand le menu est masqué. Rien si son menu est déjà là. */
+export async function montrerModule(page, bloc) {
+  if (estTelephone(page)) return; // tiroir : tous les modules à la suite
+  const bouton = page.locator(`.menu-module[data-colonne-module="${bloc}"]`);
+  const groupe = page.locator(`.menu-groupe[data-bloc="${bloc}"]`);
+  if (!(await groupe.count()) || await groupe.isVisible()) return; // module absent de l'espace : rien à montrer, le test le dit lui-même
+  if (await page.locator('.coquille[data-menu="replie"]').count()) await bouton.hover();
+  else await bouton.click();
+  await groupe.waitFor({ state: 'visible' });
 }
 
 /** Ouvre une section de la page Réglages par le menu de gauche (« Mon espace », « CRM »…). Sur téléphone, le menu replié s'ouvre d'abord. */

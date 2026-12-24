@@ -174,7 +174,7 @@ body:has(.avec-barre) .toasts { bottom: 7.5em; }
 @media (min-width: 768px) and (max-width: 1599px) {
   .page-rapprochements .tableau-liste-unique col[data-largeur='coche'] { inline-size: 2.75rem; }
   .page-rapprochements .tableau-liste-unique col[data-largeur='article'] { inline-size: 14rem; }
-  .page-rapprochements .tableau-liste-unique col[data-largeur='fournisseur'] { inline-size: 8.5rem; }
+  .page-rapprochements .tableau-liste-unique col[data-largeur='fournisseur'] { inline-size: 8rem; }
   .page-rapprochements .tableau-liste-unique col[data-largeur='prix'] { inline-size: 7rem; }
   .page-rapprochements .tableau-liste-unique col[data-largeur='achete'] { inline-size: 7rem; }
   .page-rapprochements .tableau-liste-unique col[data-largeur='poids'] { inline-size: 6.5rem; }
@@ -187,10 +187,18 @@ body:has(.avec-barre) .toasts { bottom: 7.5em; }
   .page-rapprochements .tableau-liste-unique td { padding-inline: var(--esp-3); }
   .page-rapprochements .tableau-liste-unique .cellule-coche, .page-rapprochements .tableau-liste-unique th.col-coche { padding-inline: 0; text-align: center; }
 }
-/* Dès 1400 px, assez de place pour « Article interne · N » et « N suggestion(s) » côte à côte ; en dessous, ils passent sur deux lignes plutôt que de faire défiler le tableau. */
+/* Dès 1400 px, assez de place pour « Article interne · N » et « N suggestion(s) » côte à côte ; en dessous, ils passent sur deux lignes plutôt que de faire défiler le tableau.
+   Menu du module affiché : la page a 164 px de moins, les largeurs d'en dessous restent. */
 @media (min-width: 1400px) and (max-width: 1599px) {
-  .page-rapprochements .tableau-liste-unique col[data-largeur='rapprochement'] { inline-size: 15.5rem; }
-  .page-rapprochements .tableau-liste-unique col[data-largeur='cout'] { inline-size: 8rem; }
+  .coquille:not([data-menu='elargi']) .page-rapprochements .tableau-liste-unique col[data-largeur='rapprochement'] { inline-size: 15.5rem; }
+  .coquille:not([data-menu='elargi']) .page-rapprochements .tableau-liste-unique col[data-largeur='cout'] { inline-size: 8rem; }
+  /* Menu affiché (24/12/2026) : « Poids » et « Rapprochement » resserrées pour que le tableau tienne sans défiler ; l'ⓘ et l'entonnoir restent à côté de leur titre, qui passe à la ligne seul. */
+  .coquille[data-menu='elargi'] .page-rapprochements .tableau-liste-unique col[data-largeur='poids'] { inline-size: 6.25rem; }
+  .coquille[data-menu='elargi'] .page-rapprochements .tableau-liste-unique col[data-largeur='rapprochement'] { inline-size: 9.75rem; }
+  .coquille[data-menu='elargi'] .page-rapprochements .tableau-liste-unique.tableau-articles th .entete-colonne { flex-wrap: nowrap; }
+  .coquille[data-menu='elargi'] .page-rapprochements .tableau-liste-unique.tableau-articles th .entete-colonne > .tri { flex: 0 1 auto; padding-inline: var(--esp-3) var(--esp-1); letter-spacing: normal; }
+  .coquille[data-menu='elargi'] .page-rapprochements .tableau-liste-unique.tableau-articles th > .entete-colonne + * { white-space: nowrap; }
+  .coquille[data-menu='elargi'] .page-rapprochements .tableau-liste-unique.tableau-articles th.col-montant .entete-colonne { justify-content: flex-end; }
 }
 
 /* Téléphone : une seule colonne, boutons au doigt (44 px), aucune largeur fixe, rien ne dépasse de l'écran. */

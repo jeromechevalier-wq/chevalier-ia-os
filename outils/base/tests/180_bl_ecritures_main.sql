@@ -7,6 +7,8 @@
 --   EM6 un autre espace ne voit rien ; EM7 rejeu, retour arrière deux fois, réinstallation : les textes restent, choisir un chantier n'est jamais refusé.
 \ir aides.inc
 set lock_timeout = '20s';
+reset role;
+\ir interrupteur-eteint.inc
 set statement_timeout = '180s';
 reset role;
 select pg_temp.entrer('espace-a', 'migration');
