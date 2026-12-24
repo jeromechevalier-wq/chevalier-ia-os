@@ -1,7 +1,9 @@
 // La découverte des fichiers de test (series.js) : un fichier neuf est joué sans liste à modifier, et rien de ce qui demande le navigateur ou un autre émulateur ne glisse dans la mauvaise série.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { SERIES, fichiersDeSerie, fichiersDuDossier, lireAnciens, serieDuNom } from './series.js';
 
 const lire = (f) => readFileSync(new URL(f, import.meta.url), 'utf8');
@@ -49,4 +51,21 @@ test('SD-5 chaque script test:<série> de package.json joue sa série', () => {
   for (const s of SERIES) assert.match(scripts[`test:${s}`], new RegExp(`node lancer-serie\\.js ${s}( --test-concurrency=1)?("|$)`), s);
   for (const s of ['regles', 'porte', 'storage', 'automatisations', 'outil-client']) assert.ok(scripts[`test:${s}`].includes('--test-concurrency=1'), `${s} : un fichier à la fois`);
   assert.ok(serieDuNom('series-decouverte.test.js') === null);
+});
+
+test('SD-6 les séries et « jamais » font exactement tous les fichiers .test.js de tests/', () => {
+  const reunis = new Set([...Object.values(toutes()).flat(), ...anciens.jamais]);
+  assert.deepEqual([...reunis].sort(), [...disque].sort());
+});
+
+test('SD-7 une clé inconnue dans series.json, ou « logique », arrête tout', () => {
+  for (const cle of ['fonction', 'logique']) assert.throws(() => fichiersDeSerie('porte', { disque, anciens: { ...anciens, [cle]: [] } }), /clé inconnue/, cle);
+});
+
+test('SD-8 aucun essai caché : tout .js de tests/ (hors e2e) qui importe node:test finit par .test.js', () => {
+  const suivis = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], { cwd: fileURLToPath(new URL('.', import.meta.url)), encoding: 'utf8' })
+    .split('\0').filter((f) => /\.(js|mjs|cjs)$/.test(f) && !f.startsWith('e2e/') && existsSync(new URL(`./${f}`, import.meta.url)));
+  assert.ok(suivis.includes('series.js'), 'la liste des fichiers est vide ou fausse');
+  const importeNodeTest = /(\bfrom\s*|\brequire\(\s*|\bimport\(\s*|^import\s+)['"]node:test['"]/m;
+  assert.deepEqual(suivis.filter((f) => !f.endsWith('.test.js') && importeNodeTest.test(lire(`./${f}`))), [], 'ces essais ne sont joués par aucune série : finir leur nom par .test.js');
 });

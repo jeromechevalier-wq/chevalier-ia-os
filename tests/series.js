@@ -24,6 +24,9 @@ export function serieDuNom(fichier) {
 export function fichiersDeSerie(serie, { disque = fichiersDuDossier(), anciens = lireAnciens() } = {}) {
   if (!SERIES.includes(serie)) throw new Error(`Série inconnue : « ${serie} ». Séries possibles : ${SERIES.join(', ')}.`);
   const { logiqueAussi = [], jamais = [], ...listes } = anciens;
+  // Une clé mal écrite (ou « logique », qui se calcule) serait ignorée en silence et ses fichiers glisseraient ailleurs.
+  const inconnues = Object.keys(listes).filter((k) => k === 'logique' || !SERIES.includes(k));
+  if (inconnues.length) throw new Error(`series.json : clé inconnue « ${inconnues.join(', ')} ».`);
   const ranges = new Set(Object.values(listes).flat());
   for (const f of [...ranges, ...jamais, ...logiqueAussi]) {
     if (!disque.includes(f)) throw new Error(`series.json cite ${f}, absent de tests/ : retire sa ligne (ou rends-lui son nom).`);

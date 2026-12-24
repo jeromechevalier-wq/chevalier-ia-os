@@ -63,6 +63,13 @@ describe('3 decider : mêmes résultats que l\'ancien shell', () => {
     assert.equal(r.specs, 'e2e/a.spec.js ');
     assert.equal(r.complet, false);
   });
+  test('3 un essai des séries de la plateforme, ajouté ou modifié => plateforme', () => {
+    for (const f of ['regles-storage', 'outil-client', 'automatisations-synchro']) {
+      const fichiers = [`tests/${f}.test.js`];
+      assert.equal(decider({ ...PR, fichiers, fichiersAjoutesOuModifies: fichiers }).plateforme, 'true', f);
+    }
+    assert.equal(decider({ ...PR, fichiers: ['tests/postes.test.js'], fichiersAjoutesOuModifies: ['tests/postes.test.js'] }).plateforme, '');
+  });
   test('3 plateforme : pas en complet', () => assert.equal(decider({ ...PR, fichiers: ['functions-plateforme/x.js', 'firestore.rules'] }).plateforme, ''));
 });
 

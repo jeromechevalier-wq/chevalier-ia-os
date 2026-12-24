@@ -2,12 +2,12 @@
 // Les séries (chacune avec ses propres émulateurs, donc ses propres ports) tournent en même temps ; le code de sortie est non nul si UNE échoue.
 // Les commandes viennent de package.json (scripts test:regles, test:logique, test:storage…) ; les fichiers de chaque série, de series.js.
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync, rmSync, createWriteStream } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync, rmSync, createWriteStream } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { decalage, ports, RANGS, portsPris } from './ports.js';
-import { fichiersDeSerie } from './series.js';
+import { fichiersDeSerie, SERIES } from './series.js';
 
 const TESTS = fileURLToPath(new URL('.', import.meta.url));
 const RACINE = resolve(TESTS, '..');
@@ -183,6 +183,11 @@ async function principal() {
   for (const r of resultats) {
     const somme = r.etapes.reduce((a, e) => a + e.secondes, 0);
     console.log(`  ${r.nom} (${duree(r.duree)}, démarrage des émulateurs ≈ ${Math.max(0, Math.round(r.duree / 1000 - somme))} s) : ${r.etapes.map((e) => `${e.nom} ${e.secondes} s${e.code ? ' ✖' : ''}`).join(', ')}`);
+  }
+  if (ARGS_E2E === null && MODULE === null) {
+    const compte = `Fichiers de test par série : ${SERIES.map((s) => `${s} ${fichiersDeSerie(s).length}`).join(', ')}.`;
+    console.log(compte);
+    if (env.GITHUB_STEP_SUMMARY) appendFileSync(env.GITHUB_STEP_SUMMARY, `${compte}\n`);
   }
   const echecs = resultats.filter((r) => !r.ok);
   for (const r of echecs) {

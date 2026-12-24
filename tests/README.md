@@ -24,6 +24,8 @@ Rien à inscrire nulle part : le nom suffit (`series.js`).
 | `tests/<nom>.fonctions.test.js` (ou `.porte`, `.regles`, `.statique`, `.storage`, `.automatisations`, `.outil-client`) | la série nommée |
 | `tests/e2e/<nom>.spec.js` | le navigateur |
 
+Le suffixe se sépare par un **point** : `x.porte.test.js` va dans `porte`, mais `x-porte.test.js` (tiret) reste dans `logique`, comme beaucoup d'anciens noms.
+
 `series.json` note les fichiers d'avant cette règle : on ne l'allonge pas.
 
 ## Plusieurs sessions en même temps
