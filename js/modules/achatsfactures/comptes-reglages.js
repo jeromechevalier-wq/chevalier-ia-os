@@ -1,4 +1,4 @@
-// Réglages › Achats (23/12/2026, migration 181) : LE CARNET DES COMPTES (chez ce fournisseur, cet article va dans ce compte ; l'étoile de chaque lien ; « Supprimer »), et LE TABLEAU À TÉLÉCHARGER pour le
+// Réglages › Achats (23/12/2026, migration 181) : LE CARNET DES COMPTES (chez ce fournisseur, cet article, ou toute la facture (186, 24/12/2026), va dans ce compte ; l'étoile de chaque lien ; « Supprimer »), et LE TABLEAU À TÉLÉCHARGER pour le
 // comptable. Le carnet se remplit tout seul quand une personne choisit un compte sur une facture : pas d'ajout ici. Même forme que « Textes lus et choix proposés » : tous les comptes le voient ;
 // ceux qui écrivent suppriment un lien et règlent son étoile (elle vaut pour tout l'espace). Base sans 181, ou aucun compte chargé : rien ne s'affiche. Ce fichier ne fait que MONTRER.
 import { h, icone, confirmer, toast, valeurManquante } from '../../os/ui.js';
@@ -7,14 +7,14 @@ import { feuilleCommune } from '../achatscommun/feuille-commune.js';
 import { correspondSaisie, exact } from '../crm/recherche-texte.js';
 import { creerEtoilesLiens } from '../regles/etoile-lien.js';
 import { creerDonneesComptes } from './comptes-donnees.js';
-import { comptesCsv, lignesComptes, phraseIncomplet } from './comptes-logique.js';
+import { comptesCsv, lignesComptes, phraseIncomplet, carnetRange, LIEN_FACTURE, MOTS_COMPTES } from './comptes-logique.js';
 import { telechargerTexte } from './composants.js';
 
 export const ID_CARNET = 'reglages-carnet-comptes';
 export const ID_TABLEAU_COMPTES = 'reglages-tableau-comptes';
 export const TEXTES_CARNET = Object.freeze({
   titre: 'Carnet des comptes',
-  aide: 'Chez un fournisseur, chaque article et le compte proposé quand il revient. Le carnet se remplit quand tu choisis un compte sur une facture ; le dernier choix prend la place du précédent.',
+  aide: 'Chez un fournisseur, chaque article et le compte proposé quand il revient. Le carnet se remplit quand tu choisis un compte sur une facture ; pour un article, le dernier choix prend la place du précédent. Le lien « Toute la facture » d’un fournisseur ne change jamais tout seul : supprime-le, ton prochain choix sera retenu.',
   vide: 'Le carnet est vide pour l’instant. Il se remplit quand un compte est choisi sur une facture.',
   illisible: 'Le carnet n’a pas pu être lu. Recharge la page dans un instant.',
   chercher: 'Chercher un article, un fournisseur ou un compte',
@@ -22,6 +22,7 @@ export const TEXTES_CARNET = Object.freeze({
   supprimer: 'Supprimer',
   titreConfirmation: 'Supprimer ce lien du carnet ?',
   confirmation: 'Ce compte ne sera plus proposé pour cet article. Les factures déjà faites ne changent pas. Le prochain choix sera retenu de nouveau.',
+  confirmationFacture: 'Ce compte ne sera plus proposé pour toutes les factures de ce fournisseur. Les factures déjà faites ne changent pas. Le prochain choix sera retenu de nouveau.',
   echec: 'Le lien n’a pas pu être supprimé. Réessaie.',
   retire: '(retiré de la liste)',
   colonnes: Object.freeze(['Fournisseur', 'Code', 'Article', 'Compte', 'Validé', 'Autre choix']),
@@ -35,6 +36,10 @@ const MOIS = ['Janvier', 'Février', 'Mars', 'Avril', 'Mai', 'Juin', 'Juillet', 
 /** À partir de ce nombre d'autres choix, le lien se voit en orange (comme « Textes lus et choix proposés »). */
 const CONTREDIT = 3;
 export const nomFichierComptes = (annee, mois) => `comptes-achats-${annee}${mois ? `-${String(mois).padStart(2, '0')}` : ''}.csv`;
+
+/** Un lien sans désignation est celui de toute la facture (vue v_carnet_comptes, 186) : un article en a toujours une. */
+const touteLaFacture = (n) => n.designation === null;
+const nomArticle = (n) => (touteLaFacture(n) ? MOTS_COMPTES.toute : n.designation);
 
 async function accesParDefaut() {
   const a = await import('../../os/acces-base.js');
@@ -59,10 +64,10 @@ export function reglagesComptes(page, { lecture = false } = {}, { acces = accesP
 
   // ------------------------------------------------------------ le carnet
   const etoiles = creerEtoilesLiens({ regler: (id, mode, modeVu) => porte.reglerModeCompte(id, mode, modeVu), redessiner: () => rangs(), lecture: () => lecture });
-  const lirePourEtoile = () => etoiles.mettre(liens.map((n) => ({ endroit: n.id, texte_lu: n.designation, lien_id: n.id, choix_id: null, mode_ia: n.mode_ia, validations_de_suite: 0, retenable: true })));
+  const lirePourEtoile = () => etoiles.mettre(liens.map((n) => ({ endroit: n.id, ...(touteLaFacture(n) ? LIEN_FACTURE : { texte_lu: n.designation }), lien_id: n.id, choix_id: null, mode_ia: n.mode_ia, validations_de_suite: 0, retenable: true })));
   const fournisseur = (n) => libelleAvecSurvol(nomCourtFournisseur(n.fournisseur_id, courts), n.fournisseur_nom);
   async function supprimer(n) {
-    if (!(await demander(TEXTES_CARNET.titreConfirmation, TEXTES_CARNET.confirmation, { libelleOk: TEXTES_CARNET.supprimer, danger: true }))) return;
+    if (!(await demander(TEXTES_CARNET.titreConfirmation, touteLaFacture(n) ? TEXTES_CARNET.confirmationFacture : TEXTES_CARNET.confirmation, { libelleOk: TEXTES_CARNET.supprimer, danger: true }))) return;
     dire(null);
     try { await porte.supprimerLien(n.id); } catch (e) {
       console.warn('Achats : lien du carnet non supprimé', e?.code ?? e?.message);
@@ -75,15 +80,15 @@ export function reglagesComptes(page, { lecture = false } = {}, { acces = accesP
   const champ = h('input', { type: 'search', class: 'champ', placeholder: TEXTES_CARNET.chercher, 'aria-label': TEXTES_CARNET.chercher, dataset: { role: 'chercher-carnet' }, oninput: () => rangs() });
   const lignes = h('tbody', {});
   function rangs() {
-    const vus = liens.filter((n) => correspondSaisie(champ.value, [exact(n.code), n.designation, n.fournisseur_nom, fournisseur(n).texte, exact(n.compte_numero), n.compte_libelle]));
+    const vus = liens.filter((n) => correspondSaisie(champ.value, [exact(n.code), nomArticle(n), n.fournisseur_nom, fournisseur(n).texte, exact(n.compte_numero), n.compte_libelle]));
     lignes.replaceChildren(...(vus.length ? vus.map((n) => {
       const f = fournisseur(n);
-      return h('tr', { class: Number(n.autres) >= CONTREDIT ? 'lien-contredit' : null, dataset: { role: 'lien-carnet', id: n.id } }, h('td', f.titre ? { title: f.titre } : {}, f.texte), h('td', {}, n.code ?? '—'), h('td', {}, n.designation),
+      return h('tr', { class: Number(n.autres) >= CONTREDIT ? 'lien-contredit' : null, dataset: { role: 'lien-carnet', id: n.id } }, h('td', f.titre ? { title: f.titre } : {}, f.texte), h('td', {}, n.code ?? '—'), h('td', {}, touteLaFacture(n) ? h('b', { class: 'carnet-toute-facture' }, nomArticle(n)) : n.designation),
         h('td', {}, h('span', { class: 'lien-choix' }, h('span', {}, `${n.compte_numero} · ${n.compte_libelle}`, n.compte_archive ? ` ${TEXTES_CARNET.retire}` : null), etoiles.etoile(n.id)),
           // Un refus de l'étoile s'écrit sous elle ; aucune question ici (elle se pose sur la facture).
           ...etoiles.sous(n.id, { bloque: true })),
         h('td', { class: 'nombre' }, String(n.valides ?? 0)), h('td', { class: 'nombre' }, String(n.autres ?? 0)),
-        lecture ? null : h('td', {}, h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', 'aria-label': `${TEXTES_CARNET.supprimer} : ${n.designation}, ${f.texte}`,
+        lecture ? null : h('td', {}, h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', 'aria-label': `${TEXTES_CARNET.supprimer} : ${nomArticle(n)}, ${f.texte}`,
           dataset: { action: 'supprimer-lien-compte' }, onclick: () => supprimer(n) }, TEXTES_CARNET.supprimer)));
     }) : [h('tr', {}, h('td', { colspan: '7', class: 'aide' }, TEXTES_CARNET.aucun))]));
   }
@@ -126,7 +131,7 @@ export function reglagesComptes(page, { lecture = false } = {}, { acces = accesP
       const [lus, noms] = await Promise.all([porte.lireCarnet(), porte.lireNomsCourts?.() ?? null]);
       if (lus === null) { carnet.remove(); tableau.remove(); return; }
       feuilleCommune(); // l'étoile et son menu
-      liens = lus; courts = noms;
+      liens = carnetRange(lus); courts = noms;
       dessiner();
       dessinerTableau();
     } catch (e) {
