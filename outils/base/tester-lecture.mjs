@@ -43,6 +43,15 @@ try {
     r = psql('plan', ['-f', path.join(dossier, f)]);
     if (r.status) throw new Error(`${f} : ${r.stderr}`);
   }
+  // « plan_139 » : la même base arrêtée AVANT la migration 140 (relire par le code toute facture). Le serveur y garde le comportement d'avant : les essais 070, 072 et M16-11 le jouent là.
+  r = psql('postgres', ['-c', 'create database plan_139']);
+  if (r.status) throw new Error(r.stderr);
+  for (const f of fs.readdirSync(dossier).filter((x) => x.endsWith('.sql') && x.slice(0, 3) < '140').sort()) {
+    r = psql('plan_139', ['-f', path.join(dossier, f)]);
+    if (r.status) throw new Error(`plan_139, ${f} : ${r.stderr}`);
+  }
+  r = psql('plan_139', ['-c', "select public.preparer_espace('esp-a'); select public.preparer_espace('esp-m');"]);
+  if (r.status) throw new Error(r.stderr);
   r = psql('plan', ['-c', 'create role porte_fn login noinherit in role porte, robot_reflets, robot_courrier, robot_lecture']);
   if (r.status) throw new Error(r.stderr);
   r = psql('plan', ['-c', "select public.preparer_espace('esp-a'); select public.preparer_espace('esp-b'); select public.preparer_espace('esp-c'); select public.preparer_espace('esp-d'); select public.preparer_espace('esp-e'); select public.preparer_espace('esp-f'); select public.preparer_espace('esp-g'); select public.preparer_espace('esp-h'); select public.preparer_espace('esp-i'); select public.preparer_espace('esp-j'); select public.preparer_espace('esp-m');"]);
@@ -56,14 +65,18 @@ try {
   const lc = await import(pathToFileURL(path.join(RACINE_DEPOT, 'functions/src/base/lecture-courrier.js')));
   const { pdf } = await import(pathToFileURL(path.join(RACINE_DEPOT, 'tests/_pdf-essai.js')));
   const pool = new pg.Pool({ host: racine, port, user: 'porte_fn', database: 'plan', max: 6, types: creerTypes(pg.types) });
-  const ouvrir = async () => { const c = await pool.connect(); return { interroger: (s, v) => (v?.length ? c.query(s, v) : c.query(s)), liberer: (x) => c.release(x ? true : undefined) }; };
+  const pool139 = new pg.Pool({ host: racine, port, user: 'porte_fn', database: 'plan_139', max: 6, types: creerTypes(pg.types) });
+  let base = 'plan';
+  /** Joue un essai sur la base d'avant la migration 140. */
+  const avant140 = (fn) => async () => { base = 'plan_139'; try { await fn(); } finally { base = 'plan'; } };
+  const ouvrir = async () => { const c = await (base === 'plan' ? pool : pool139).connect(); return { interroger: (s, v) => (v?.length ? c.query(s, v) : c.query(s)), liberer: (x) => c.release(x ? true : undefined) }; };
   let espace = 'esp-a';
   let configurationAbsente = false;
   const configuration = async () => {
     if (configurationAbsente) throw new pb.ConfigurationAbsente('absente (essai)');
-    return pb.validerConfiguration(JSON.stringify({ instance: 'projet-essai:europe-west9:base', base: 'plan', utilisateur: 'porte_fn', mot_de_passe: 'x', espace, bucket: 'reserve-essai', cle_liens: 'k'.repeat(48), origines: [] }));
+    return pb.validerConfiguration(JSON.stringify({ instance: 'projet-essai:europe-west9:base', base, utilisateur: 'porte_fn', mot_de_passe: 'x', espace, bucket: 'reserve-essai', cle_liens: 'k'.repeat(48), origines: [] }));
   };
-  const admin = (sql) => { const x = psql('plan', ['-At'], sql); if (x.status) throw new Error(x.stderr); return x.stdout.trim().split('\n').pop(); };
+  const admin = (sql) => { const x = psql(base, ['-At'], sql); if (x.status) throw new Error(x.stderr); return x.stdout.trim().split('\n').pop(); };
 
   // ————— Les doubles : stockage, IA, secret, journal (jamais le vrai service).
   const fichiers = new Map();
@@ -208,7 +221,7 @@ try {
   });
 
   // ————— 070 : relire une facture « À valider » lue par un moteur plus ancien (sans BL ni prix imprimés).
-  await verifier('070 relecture : les BL sont ajoutés par un scan de plus, rien d\'autre ne change ; refus (identité, décidée, archivée, corrigée, lecture différente) sans rien écrire', async () => {
+  await verifier('070 relecture (base d\'avant 140) : les BL sont ajoutés par un scan de plus, rien d\'autre ne change ; refus (identité, décidée, archivée, corrigée, lecture différente) sans rien écrire', avant140(async () => {
     remettre();
     const SIREN = (await import(pathToFileURL(path.join(RACINE_DEPOT, 'functions/src/base/lecture-factures/fournisseurs/simc.js')))).default.sirens[0];
     const relecteur = lc.creerServiceLecture({ lireConfiguration: configuration, ouvrirConnexion: ouvrir, stockage, lireSecret: async () => { throw new Error('aucune clé ne doit être lue'); }, creerClient,
@@ -258,7 +271,7 @@ try {
     const archivee = ancienne('900000105');
     admin(`select set_config('app.espace_id', '${espace}', false), set_config('app.utilisateur', 'lea@exemple.test', false), set_config('app.par_ou', 'ecran', false);
       insert into public.factures_decisions (facture_id, decision, decide_par, decide_par_id, motif_refus) values ('${archivee}', 'refuser', 'lea@exemple.test', gen_random_uuid(), 'essai');
-      update public.factures_identite set archive_le = now() where id = '${archivee}'; select 1`);
+      set session_replication_role = replica; update public.factures_identite set archive_le = now(), archive_par = 'lea@exemple.test' where id = '${archivee}'; select 1`);   // une archivée d'avant la 117, qui refuse tout nouvel archivage
     await refuse(archivee, 'facture_archivee');
     const corrigee = ancienne('900000106');
     admin(`select set_config('app.espace_id', '${espace}', false), set_config('app.utilisateur', 'lea@exemple.test', false), set_config('app.par_ou', 'ecran', false);
@@ -268,7 +281,7 @@ try {
 
     // Le cadenas seul, sous robot_lecture : chaque écart est refusé ; la copie exacte est acceptée.
     const COLONNES = ['source_ref', 'facture_id', 'courriel_id', 'email_message_id', 'email_expediteur', 'piece_jointe', 'fichier_path', 'fournisseur', 'numero', 'date_facture', 'montant_ht', 'montant_tva', 'montant_ttc', 'type_document', 'extraction'];
-    const forcer = (fiche, change = {}, { premier = false, role = 'robot_lecture' } = {}) => psql('plan', ['-At'], `select set_config('app.espace_id', '${espace}', false), set_config('app.utilisateur', 'robot:lecture', false), set_config('app.par_ou', 'robot:lecture', false); set role ${role};
+    const forcer = (fiche, change = {}, { premier = false, role = 'robot_lecture' } = {}) => psql(base, ['-At'], `select set_config('app.espace_id', '${espace}', false), set_config('app.utilisateur', 'robot:lecture', false), set_config('app.par_ou', 'robot:lecture', false); set role ${role};
       insert into public.factures_scans (source_nom, ${COLONNES.join(', ')})
       select 'relecture:facture', ${COLONNES.map((c) => change[c] ?? (c === 'source_ref' ? "s.facture_id || '/' || s.id" : `s.${c}`)).join(', ')}
         from public.factures_scans s where s.facture_id = '${fiche}' order by s.rang ${premier ? 'asc' : 'desc'} limit 1;`);
@@ -287,7 +300,7 @@ try {
     refusee(forcer(h), 'facture archivée');
     refusee(forcer(corrigee), 'facture corrigée');
     for (const role of ['porte', 'robot_reflets']) {
-      const r = psql('plan', ['-At'], `select set_config('app.espace_id', '${espace}', false), set_config('app.utilisateur', 'lea@exemple.test', false), set_config('app.par_ou', 'ecran', false); set role ${role};
+      const r = psql(base, ['-At'], `select set_config('app.espace_id', '${espace}', false), set_config('app.utilisateur', 'lea@exemple.test', false), set_config('app.par_ou', 'ecran', false); set role ${role};
         insert into public.factures_scans (source_nom, source_ref) values ('relecture:facture', '${g}/${g}');`);
       assert.match(r.stderr, /ne s'écrit que par le rôle de lecture/, role);
     }
@@ -297,10 +310,10 @@ try {
     assert.equal(scans(g), 2, 'la copie exacte est acceptée');
     refusee(forcer(g, {}, { premier: true }), 'copie d\'un scan qui n\'est pas le dernier');
     assert.equal(scans(g), 2);
-  });
+  }));
 
   // ————— 072 : une ligne oubliée par l'ancienne lecture.
-  await verifier('072 relecture : les lignes sont remplacées quand les anciennes ne font pas le HT ; associations reportées, journal ; chaque refus n\'écrit rien', async () => {
+  await verifier('072 relecture (base d\'avant 140) : les lignes sont remplacées quand les anciennes ne font pas le HT ; associations reportées (jamais au hasard), journal ; chaque refus n\'écrit rien', avant140(async () => {
     remettre();
     const SIREN = (await import(pathToFileURL(path.join(RACINE_DEPOT, 'functions/src/base/lecture-factures/fournisseurs/simc.js')))).default.sirens[0];
     const relecteur = lc.creerServiceLecture({ lireConfiguration: configuration, ouvrirConnexion: ouvrir, stockage, lireSecret: async () => { throw new Error('aucune clé'); }, creerClient,
@@ -344,8 +357,11 @@ try {
 
     await refuse(ancienne('900000202', [{ ...l1, montant_ht: 100 }]), 'lecture_differente');
     const g = ancienne('900000203', [{ ...l1, designation: 'Libellé que la nouvelle lecture ne donne pas' }]);
-    lier(g);
-    await refuse(g, 'association_non_reportable');
+    const perdu = lier(g);
+    // Depuis 114, plus de refus « association_non_reportable » : les lignes sont remplacées, et le lien n'est JAMAIS posé sur une ligne qui n'a pas le même contenu.
+    assert.deepEqual((await relire(g)).lignes_remplacees, { avant: 1, apres: 2 });
+    assert.equal(lignesDe(g), 2);
+    assert.equal(nb(`select count(*) from public.lignes_facture where facture_id = '${g}' and article_fournisseur_id = '${perdu}'`), 0, 'association non reportable : pas reportée au hasard');
     const forcee = (sql) => admin(`set session_replication_role = replica; ${sql}; select 1`);
     const h = ancienne('900000204');
     forcee(`insert into public.decisions_hausses (espace_id, article_fournisseur_id, decision, prix_decision, date_vue, decide_par, facture_origine_id, cree_par, modifie_par)
@@ -360,8 +376,8 @@ try {
       insert into public.factures_decisions (facture_id, decision, decide_par, decide_par_id, motif_refus) values ('${d}', 'refuser', 'lea@exemple.test', gen_random_uuid(), 'essai'); select 1`);
     await refuse(d, 'facture_decidee');
     // La fonction seule, sous robot_lecture : elle refait chaque contrôle en base.
-    const appeler = (fiche, lignes) => psql('plan', ['-At'], `${contexte('robot_lecture')} select public.relecture_remplacer_lignes('${fiche}', '${JSON.stringify(lignes).replaceAll("'", "''")}'::jsonb, 'admin@exemple.test');`);
-    const scanRelu = (fiche) => { const x = psql('plan', ['-At'], `${contexte('robot_lecture')} insert into public.factures_scans (source_nom, source_ref, facture_id, courriel_id, email_message_id, email_expediteur, piece_jointe, fichier_path, fournisseur, numero, date_facture, montant_ht, montant_tva, montant_ttc, type_document, extraction, extraction_erreur)
+    const appeler = (fiche, lignes) => psql(base, ['-At'], `${contexte('robot_lecture')} select public.relecture_remplacer_lignes('${fiche}', '${JSON.stringify(lignes).replaceAll("'", "''")}'::jsonb, 'admin@exemple.test');`);
+    const scanRelu = (fiche) => { const x = psql(base, ['-At'], `${contexte('robot_lecture')} insert into public.factures_scans (source_nom, source_ref, facture_id, courriel_id, email_message_id, email_expediteur, piece_jointe, fichier_path, fournisseur, numero, date_facture, montant_ht, montant_tva, montant_ttc, type_document, extraction, extraction_erreur)
       select 'relecture:facture', s.facture_id || '/' || s.id, s.facture_id, s.courriel_id, s.email_message_id, s.email_expediteur, s.piece_jointe, s.fichier_path, s.fournisseur, s.numero, s.date_facture, s.montant_ht, s.montant_tva, s.montant_ttc, s.type_document, s.extraction, s.extraction_erreur from public.factures_scans s where s.facture_id = '${fiche}';`); assert.equal(x.status, 0, `${admin(`select numero from public.factures where id = '${fiche}'`)} ${x.stderr}`); };
     const non = (fiche, lignes, motif, quoi) => { const n = etat(fiche); assert.match(appeler(fiche, lignes).stderr, motif, quoi); assert.equal(etat(fiche), n, `${quoi} : rien d'écrit`); };
     const j = ancienne('900000206');
@@ -383,6 +399,56 @@ try {
     }
     assert.equal(appeler(j, [l1, l2]).status, 0, 'conditions réunies : accepté');
     assert.equal(lignesDe(j), 2);
+  }));
+
+  // ————— 140 : la même demande sur la base d'aujourd'hui (relire par le code toute facture).
+  await verifier('140 relecture depuis l\'écran : BL ajoutés sans toucher aux lignes ; ligne oubliée retrouvée, association reportée ; en-tête différent = gardée, aucun scan écrit', async () => {
+    remettre();
+    const SIREN = (await import(pathToFileURL(path.join(RACINE_DEPOT, 'functions/src/base/lecture-factures/fournisseurs/simc.js')))).default.sirens[0];
+    const { lireFacture } = await import(pathToFileURL(path.join(RACINE_DEPOT, 'functions/src/base/lecture-factures/moteur.js')));
+    const relecteur = lc.creerServiceLecture({ lireConfiguration: configuration, ouvrirConnexion: ouvrir, stockage, lireSecret: async () => { throw new Error('aucune clé'); }, creerClient,
+      comptesRelecture: ['admin@exemple.test'], journal: (e) => journal.push(e) });
+    const doc = (numero) => Buffer.from(pdf({ rangees: [['SAS MATERIAUX | FOURNISSEUR INVENTE', `RCS VILLE | ${SIREN} 00011`, `11111 | ${numero} | 30 AVRIL | 2026 | 31/05/26 | 1`, 'Ref.art. | Designation | Quantite | UF | Prix net Montant HT Tva',
+      '02/04 BL No | 5550-001 (0001) V/commande essai | Chantier : exemple', '1001 SAC INVENTE | 10 U | 9,00 | 90,00 | 1', '1002 VIS INVENTEE | 1 U | 10,00 | 10,00 | 1', 'TOTAL HT = 100,00', '11111 | (1) TVA | 20.00%x | 100,00= | 20,00 TVA=20,00', `${numero} | 120,00 EUR`]] }));
+    const lu = await lireFacture({ fichier: { nom: 'f.pdf', octets: new Uint8Array(doc('900000300')) }, modele: 'aucun', modeleSecours: 'aucun', client: {}, espace: null });
+    const [l1, l2] = lu.lignes;
+    const contexte = `select set_config('app.espace_id', '${espace}', false), set_config('app.utilisateur', 'n8n', false), set_config('app.par_ou', 'n8n', false); set role robot_reflets;`;
+    const ancienne = (numero, lignes, { ht = 100, fournisseur = lu.scan.fournisseur, analyse = { fournisseur: lu.scan.extraction.fournisseur } } = {}) => {
+      const chemin = `ancien/${randomUUID()}.pdf`;
+      fichiers.set(`reserve-essai/factures/${chemin}`, doc(numero));
+      const extraction = JSON.stringify({ ...analyse, garde: 'oui' });
+      const fiche = admin(`${contexte}
+        insert into public.factures_scans (source_nom, source_ref, fichier_path, fournisseur, numero, date_facture, montant_ht, montant_tva, montant_ttc, extraction)
+        values ('courriel', '${chemin}', '${chemin}', '${fournisseur.replaceAll("'", "''")}', '${numero}', '${lu.scan.date_facture}', ${ht}, 20, 120, '${extraction.replaceAll("'", "''")}') returning facture_id;`);
+      admin(`${contexte} select public.remplacer_lignes_facture('${fiche}', '${JSON.stringify(lignes).replaceAll("'", "''")}'::jsonb, 'n8n');`);
+      return fiche;
+    };
+    const relire = (fiche) => relecteur.executer({ voie: 'navigateur', email: 'admin@exemple.test' }, { action: 'achats_lancer_lecture_courrier', fiche_id: fiche, relire: true });
+    const scans = (fiche) => nb(`select count(*) from public.factures_scans where facture_id = '${fiche}'`);
+    const lignes = (fiche) => admin(`select string_agg(to_jsonb(l)::text, ',' order by l."position") from public.lignes_facture_lues l where facture_id = '${fiche}'`);
+    const garde = async (fiche, code, phrase) => { const avant = [scans(fiche), lignes(fiche)]; await assert.rejects(relire(fiche), (e) => e.code === code && phrase.test(e.message), code); assert.deepEqual([scans(fiche), lignes(fiche)], avant, `${code} : rien d'écrit`); };
+
+    const f = ancienne('900000301', [l1, l2]);
+    const avant = lignes(f);
+    assert.deepEqual(await relire(f), { ok: true, bons: 1, resultat: 'completee', raisons: [], signalements: [] });
+    assert.equal(scans(f), 2, 'un scan de plus');
+    assert.equal(lignes(f), avant, 'les lignes ne sont pas touchées');
+    assert.equal(admin(`select (extraction -> 'bons' -> 0 ->> 'numero') || '|' || (extraction ->> 'garde') || '|' || par_ou from public.factures_scans where facture_id = '${f}' and source_nom = 'relecture:facture'`), '5550-001|oui|robot:lecture');
+    await garde(f, 'rien_a_ajouter', /./);
+
+    const g = ancienne('900000302', [l1]);
+    const article = admin(`select set_config('app.espace_id', '${espace}', false), set_config('app.utilisateur', 'lea@exemple.test', false), set_config('app.par_ou', 'ecran', false);
+      with f as (insert into public.fournisseurs (nom) values ('Fournisseur ' || gen_random_uuid()) returning id),
+           a as (insert into public.articles_fournisseur (fournisseur_id, designation, unite) select id, 'Article inventé', 'U' from f returning id)
+      select public.lier_ligne_article((select l.id from public.lignes_facture_lues l where l.facture_id = '${g}' and l."position" = 1 and l.archive_le is null), a.id) from a;
+      select article_fournisseur_id from public.lignes_facture where facture_id = '${g}' and "position" = 1`);
+    assert.deepEqual(await relire(g), { ok: true, bons: 1, lignes_remplacees: { avant: 1, apres: 2 }, resultat: 'lignes_remplacees', raisons: [], signalements: [] });
+    assert.equal(lignesDe(g), 2);
+    assert.equal(admin(`select article_fournisseur_id from public.lignes_facture where facture_id = '${g}' and "position" = 1`), article, 'association reportée');
+
+    await garde(ancienne('900000303', [l1, l2], { ht: 99 }), 'relecture_gardee', /les totaux, la date ou le fournisseur lus diffèrent/);
+    await garde(ancienne('900000304', [l1, l2], { fournisseur: 'Un Autre Fournisseur (inventé)', analyse: {} }), 'relecture_gardee', /les totaux, la date ou le fournisseur lus diffèrent/);
+    assert.equal(ia.appels, 0, 'aucune IA');
   });
 
   // ————— 7b.13 : l'écran lance la lecture sans attendre la routine
@@ -575,15 +641,17 @@ try {
     assert.equal(coutsDe(autre.fiche) >= 2, true);
   });
 
-  await verifier('7b.15 bis : un 401 arrête le passage, un seul essai consommé', async () => {
-    remettre(); ia.mode = 'refus401';
-    const a = nouveauScan(); const b = nouveauScan();
-    const bilan = await service.routine();
-    ia.mode = 'ok';
-    assert.equal(ia.appels, 1, 'un seul appel : le passage s\'arrête au refus');
-    assert.equal(bilan.a_reessayer, 1, JSON.stringify(bilan));
-    assert.equal(bilan.restants, 1, JSON.stringify(bilan));
-    assert.equal(commencees(a.id) + commencees(b.id), 1, 'un seul essai consommé');
+  await verifier('7b.15 bis : un 401 arrête le passage : les lectures déjà parties (10 à la fois) finissent, aucune autre ne part, un seul essai consommé chacune', async () => {
+    remettre(); admin("select public.preparer_espace('esp-401')"); espace = 'esp-401'; ia.mode = 'refus401';
+    try {
+      const tous = Array.from({ length: lc.LECTURES_EN_PARALLELE + 2 }, () => nouveauScan());
+      const bilan = await service.routine();
+      assert.equal(ia.appels, lc.LECTURES_EN_PARALLELE, 'un seul appel par lecture déjà partie, sans modèle de secours : le passage s\'arrête au refus');
+      assert.equal(bilan.a_reessayer, lc.LECTURES_EN_PARALLELE, JSON.stringify(bilan));
+      assert.equal(bilan.restants, 2, JSON.stringify(bilan));
+      const essais = tous.map((x) => commencees(x.id));
+      assert.deepEqual([essais.filter((n) => n === 1).length, essais.filter((n) => n === 0).length], [lc.LECTURES_EN_PARALLELE, 2], 'un seul essai consommé par lecture partie, aucun pour les autres');
+    } finally { espace = 'esp-a'; ia.mode = 'ok'; }
   });
 
   // ————— 7b.16 : routine inerte, une transaction par scan
@@ -756,7 +824,35 @@ try {
     assert.equal((await assistant.lireCorrections({ email: ECRAN.email, fournisseur: 'inconnu' })).total, 0);
     assert.equal((await assistant.lireCorrections({ email: ECRAN.email, jusqua: '2001-01-01' })).message, aa.MESSAGE_AUCUNE_CORRECTION);
 
-    // M16-11 : pas de relecture tant qu'une correction est en vigueur ; annulée, la facture se relit de nouveau.
+    // M16-11 sur la base d'aujourd'hui (le refus « facture corrigée » d'avant 140 est l'essai suivant).
+    const relecteur = lc.creerServiceLecture({ lireConfiguration: configuration, ouvrirConnexion: ouvrir, stockage, lireSecret: async () => 'cle-fausse-de-test', creerClient, comptesRelecture: ['admin@exemple.test'], journal: (e) => journal.push(e) });
+    const relire = () => relecteur.executer({ voie: 'navigateur', email: 'admin@exemple.test' }, { action: 'achats_lancer_lecture_courrier', fiche_id: s1.fiche, relire: true });
+    // Depuis 140, une facture corrigée peut être demandée : ici seule une IA saurait lire le PDF, elle est gardée telle quelle, corrections comprises.
+    const gardee = async () => {
+      const photo = () => admin(`select set_config('app.espace_id', 'esp-m', false); select (select count(*) from public.factures_scans where facture_id = '${s1.fiche}') || '|' || (select to_jsonb(f)::text from public.factures f where id = '${s1.fiche}') || '|' || (select string_agg(to_jsonb(d)::text, ',' order by d."position") from public.lignes_facture_detail d where d.facture_id = '${s1.fiche}')`);
+      const avant = photo();
+      await assert.rejects(relire(), (e) => e.code === 'relecture_gardee' && /seule une IA saurait lire ce PDF/.test(e.message));
+      assert.equal(photo(), avant, 'rien ne change, corrections comprises');
+    };
+    await gardee();
+    await ecran({ action: 'revenir_valeur_lue', facture_id: s1.fiche, lot_id: lot.lot_id });
+    await ecran({ action: 'revenir_valeur_lue', facture_id: s1.fiche, ligne_id: l2, champ: 'ligne_reference' }).catch((e) => assert.equal(e.code, 'rien_a_annuler'));
+    await gardee();
+    for (const champ of ['montant_ht', 'fournisseur', 'siret']) await ecran({ action: 'revenir_valeur_lue', facture_id: s1.fiche, champ: champ === 'siret' ? 'siret' : champ });
+    await relire().then(() => {}, (e) => assert.notEqual(e.code, 'facture_corrigee', e.message));
+  });
+
+  await verifier('M16-11 (base d\'avant 140) pas de relecture tant qu\'une correction est en vigueur ; annulée, la facture se relit de nouveau', avant140(async () => {
+    espace = 'esp-m'; remettre();
+    const s1 = nouveauScan();
+    assert.equal((await service.routine()).lus, 1);
+    await ecran({ action: 'corriger_champ', facture_id: s1.fiche, champ: 'montant_ht', valeur: '110' });
+    await ecran({ action: 'corriger_champ', facture_id: s1.fiche, champ: 'fournisseur', valeur: 'Fournisseur Corrigé (inventé)' });
+    await ecran({ action: 'corriger_champ', facture_id: s1.fiche, champ: 'siret', valeur: '732 829 320 00074' });
+    const [l1, l2] = idLignes(s1.fiche);
+    await ecran({ action: 'corriger_ligne', ligne_id: l2, champ: 'ligne_reference', valeur: 'TC16' });
+    const lot = await ecran({ action: 'corriger_ligne', ligne_id: l1, champ: 'ligne_designation', valeur: 'Tube cuivre corrigé (inventé)', appliquer_meme_code: true });
+    assert.equal(lot.lignes_touchees, 2, JSON.stringify(lot));
     const relecteur = lc.creerServiceLecture({ lireConfiguration: configuration, ouvrirConnexion: ouvrir, stockage, lireSecret: async () => 'cle-fausse-de-test', creerClient, comptesRelecture: ['admin@exemple.test'], journal: (e) => journal.push(e) });
     const relire = () => relecteur.executer({ voie: 'navigateur', email: 'admin@exemple.test' }, { action: 'achats_lancer_lecture_courrier', fiche_id: s1.fiche, relire: true });
     await assert.rejects(relire(), (e) => e.code === 'facture_corrigee' && e.message === 'Facture corrigée à la main : annule les corrections pour la relire.');
@@ -765,7 +861,7 @@ try {
     await assert.rejects(relire(), (e) => e.code === 'facture_corrigee', 'les corrections d\'en-tête restent');
     for (const champ of ['montant_ht', 'fournisseur', 'siret']) await ecran({ action: 'revenir_valeur_lue', facture_id: s1.fiche, champ: champ === 'siret' ? 'siret' : champ });
     await relire().then(() => {}, (e) => assert.notEqual(e.code, 'facture_corrigee', e.message));
-  });
+  }));
 
   await verifier('M16-9, M16-10 des lignes corrigées à la main : la lecture garde son scan sans les remplacer, passe à la facture suivante et ne recommence pas ; l\'appel de n8n est refusé avec son code', async () => {
     espace = 'esp-m'; remettre();
@@ -1324,6 +1420,7 @@ try {
   });
 
   await pool.end();
+  await pool139.end();
 } catch (e) {
   echecs += 1;
   console.error(`ÉCHEC de préparation : ${e.stack ?? e.message}`);

@@ -120,7 +120,7 @@ describe('P1 mémoire des instantanés', () => {
     for (const [mod, nom] of [['achatsarticles', 'memoireArticles'], ['achatsfactures', 'memoireFactures'], ['achatschantiers', 'memoireChantiers'], ['achatsfournisseurs', 'memoireFournisseurs'], ['tableauachats', 'memoireTableau']]) {
       assert.match(lire(`js/modules/${mod}/memoire.js`), new RegExp(`export const ${nom} = creerMemoire\\(\\)`), mod);
       // PERF1 · P5 : les Factures oublient aussi la réserve, les enregistreurs et les chargements de la page d'une facture (oublierPageRapide), au même arrêt.
-      const fin = mod === 'achatsfactures' ? ' oublierPageRapide\\(\\);' : mod === 'tableauachats' ? ' oublierTableauDeBord\\(\\);' : ''; // 23/12/2026 : le tableau de bord en une page oublie aussi sa lecture gardée
+      const fin = mod === 'achatsfactures' ? ' oublierPageRapide\\(\\); oublierOrdre\\(\\); oublierCriteresHistorique\\(\\); oublierMemoirePdf\\(\\); oublierComparaisons\\(\\);' : mod === 'tableauachats' ? ' oublierTableauDeBord\\(\\);' : ''; // 23/12/2026 : le tableau de bord en une page oublie aussi sa lecture gardée
       assert.match(lire(`js/modules/${mod}/ecrans.js`), new RegExp(`export function arreterEcrans\\(\\) \\{ quitter\\(\\); ${nom}\\.vider\\(\\);${fin} \\}`), mod);
     }
     assert.doesNotMatch(lire('js/modules/achatscommun/instantanes.js'), /^(export )?(const|let) [a-z]+ = creerMemoire/m);
