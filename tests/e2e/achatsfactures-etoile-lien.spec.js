@@ -78,7 +78,7 @@ test('EL-E2 plus de réglage par fournisseur sur la fiche : ni ligne en tête de
   await ouvrir(page);
   await ouvrirEtape(page);
   await expect(page.locator('[data-role="reglage-ia"], .reglage-ia-ligne, .reglage-ia-case-titre')).toHaveCount(0);
-  await expect(etape(page).locator('[data-role="resume-propositions"]')).toHaveText('5 bons · 2 propositions');
+  await expect(etape(page).locator('[data-role="meme-endroit"]')).toHaveText('Chantier et catégorie au même endroit · 5 bons');
   await expect(caseBon(page, '8812')).toContainText('✨');
   await expect(laCase(page)).toContainText('✨');
   await expect(zone(page).locator('[data-role="texte-lu"]')).toContainText('lu : « 04100 Valmoran »');

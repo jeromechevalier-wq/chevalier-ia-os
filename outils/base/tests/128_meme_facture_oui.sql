@@ -6,7 +6,9 @@ set lock_timeout = '20s';
 set statement_timeout = '180s';
 
 -- ------------------------------------------------------------------ A1b-24 : la migration se rejoue (second passage sans erreur) ; les prérequis sont là
+-- 189 : ce fichier prouve le « Oui » sur une saisie qui ne compte pas encore (espace éteint) ; sur une saisie qui compte, il reste refusé jusqu'au lot 2 (A1b-4).
 reset role;
+\ir interrupteur-eteint.inc
 select pg_temp.entrer('espace-a', 'migration');
 \ir ../migrations/128_meme_facture_oui.sql
 \ir aides.inc
@@ -591,6 +593,7 @@ begin
   perform pg_temp.egal((select count(*) from public.factures_scans), x.s + 2, 'A1b-24 : aucun scan retiré (les deux de la nouvelle arrivée et de sa lecture seulement)');
 end $$;
 -- A1b-15 d : après 121-revenir, un scan de Courrier entre encore (la porte garde ses cinq colonnes d'ajout)
+\ir ../scripts/189-revenir.sql
 \ir ../scripts/121-revenir.sql
 do $$
 declare a record;
@@ -599,9 +602,10 @@ begin
   select * into a from pg_temp.arrivee('7121001', 1700, date '2026-12-04', 'FA-1700', 'facture', null, false);
   perform pg_temp.egal(a.scan_id is not null, true, 'A1b-15 d : après 121-revenir, un scan de Courrier entre encore');
 end $$;
--- remise en état pour la suite : 121 puis 128
+-- remise en état pour la suite : 121 puis 128 (et 189)
 \ir ../migrations/121_facture_a_la_main.sql
 \ir ../migrations/128_meme_facture_oui.sql
+\ir ../migrations/189_facture_main_compte.sql
 select pg_temp.devant('espace-a');
 select pg_temp.egal(has_function_privilege('porte', 'public.factures_confirmer_meme(uuid, uuid)', 'execute'), true, 'A1b-24 : rejouer 128 rend le « Oui » à la porte');
 select pg_temp.egal(strpos(pg_get_functiondef('public.factures_scans_cadenas()'::regprocedure), '128 : début de la branche') > 0, true, 'A1b-24 : rejouer 128 remet la branche du cadenas');

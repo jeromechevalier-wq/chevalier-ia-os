@@ -188,16 +188,18 @@ export const ajouter_facture_achat_a_la_main = {
   nom: 'ajouter_facture_achat_a_la_main',
   profils: [...PROFILS_ECRITURE_ACHATS],
   stricte: true,
-  description: `ENREGISTRE une facture fournisseur reçue SANS PDF (par exemple lue au téléphone ou sur papier) : fournisseurId (lister_agences_achat donne l'entreprise : champ entreprise.id ; un fournisseur sans agence n'y figure pas), dateFacture (AAAA-MM-JJ), montantTtc (obligatoire, supérieur à zéro, deux décimales au plus) et, facultatif, montantHt (la TVA est calculée par le serveur, jamais saisie). La facture reste « à valider » et marquée « à réclamer » (aReclamer) tant qu'aucun PDF n'est rattaché ; elle n'a ni numéro ni agence ni chantier : ils se complètent ensuite. Si la réponse dit doublonProbable, dis-le à la personne (une facture du même fournisseur, du même montant et de la même date existe déjà). Demande toujours l'accord de la personne avant d'enregistrer.`,
+  description: `ENREGISTRE une facture fournisseur SANS PDF (lue au téléphone, sur papier, ou saisie d'avance) : fournisseurId (lister_agences_achat donne l'entreprise : champ entreprise.id ; un fournisseur sans agence n'y figure pas), dateFacture (AAAA-MM-JJ), montantTtc (obligatoire, supérieur à zéro, deux décimales au plus) et, facultatif, montantHt (la TVA est calculée par le serveur, jamais saisie), chantierId (lister_chantiers_achat ; le montant HT devient alors obligatoire : c'est lui qui compte dans le chantier) et agenceId (inutile si le fournisseur n'a qu'une agence). La facture COMPTE TOUT DE SUITE dans son chantier (compte : true) et reste marquée « à réclamer » (aReclamer) tant qu'aucun PDF n'est rattaché ; elle n'a pas de numéro. Si compte vaut false, dis à la personne la phrase aDire : l'agence reste à choisir (choisir_agence_facture_achat), ou une facture déjà reçue est peut-être la même (memeFacturePossible, voir lister_meme_facture_possible_achat). Si la réponse dit doublonProbable, dis-le aussi. Demande toujours l'accord de la personne avant d'enregistrer.`,
   schema: {
     fournisseurId: uuid.describe('Identifiant du fournisseur (l\'entreprise de cet espace, non archivée).'),
     dateFacture: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date : AAAA-MM-JJ.').describe('Date de la facture (AAAA-MM-JJ).'),
     montantTtc: z.number().positive().max(9_999_999_999).describe('Montant toutes taxes comprises, supérieur à zéro, deux décimales au plus.'),
-    montantHt: z.number().min(0).max(9_999_999_999).optional().describe('Facultatif : montant hors taxes (zéro ou plus, jamais plus que le TTC). La TVA est calculée.'),
+    montantHt: z.number().min(0).max(9_999_999_999).optional().describe('Facultatif : montant hors taxes (zéro ou plus, jamais plus que le TTC). La TVA est calculée. Obligatoire avec un chantier.'),
+    chantierId: uuid.optional().describe('Facultatif : le chantier de la facture (voir lister_chantiers_achat), ni terminé, ni suspendu, ni archivé.'),
+    agenceId: uuid.optional().describe('Facultatif : l\'agence de ce fournisseur (voir lister_agences_achat) ; à donner s\'il en a plusieurs.'),
   },
   executer: (contexte) => {
-    const { fournisseurId, dateFacture, montantTtc, montantHt } = contexte.args;
-    return service(contexte).saisirFactureMain({ email: contexte.email, voie: voieDeLAssistant(contexte.acteur), fournisseurId, dateFacture, montantTtc, montantHt, reserver: reserver(contexte) });
+    const { fournisseurId, dateFacture, montantTtc, montantHt, chantierId, agenceId } = contexte.args;
+    return service(contexte).saisirFactureMain({ email: contexte.email, voie: voieDeLAssistant(contexte.acteur), fournisseurId, dateFacture, montantTtc, montantHt, chantierId, agenceId, reserver: reserver(contexte) });
   },
 };
 
@@ -214,7 +216,7 @@ export const refuser_meme_facture_achat = {
   nom: 'refuser_meme_facture_achat',
   profils: [...PROFILS_ECRITURE_ACHATS],
   stricte: true,
-  description: `Note « Non, ce sont deux factures » pour un couple de lister_meme_facture_possible_achat : le couple n'est plus proposé. Rien d'autre ne change. Demande l'accord de la personne.`,
+  description: `Note « Non, ce sont deux factures » pour un couple de lister_meme_facture_possible_achat : le couple n'est plus proposé, et les deux factures peuvent compter. Si la facture saisie à la main attendait cette réponse, elle compte aussitôt (compte ; sinon aDire dit pourquoi). Demande l'accord de la personne.`,
   schema: {
     factureSaisieId: uuid.describe('La facture saisie à la main (factureSaisieId du couple).'),
     factureRecueId: uuid.describe('La facture reçue avec son PDF (factureRecueId du couple).'),

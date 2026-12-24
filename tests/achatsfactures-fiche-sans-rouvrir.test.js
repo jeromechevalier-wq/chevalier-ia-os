@@ -18,7 +18,7 @@ const lue = { statut: 'a_valider', extraction: { numero: 'F-1' }, extraction_err
 describe('A4 · le bouton « 1 · Contrôles »', () => {
   test('FS-1 les mots : « 1 · Contrôles » devant, les autres étapes renumérotées ; « N à vérifier »', () => {
     assert.equal(MOTS_ETAPE.rondControles, '1 · Contrôles');
-    assert.deepEqual([MOTS_ETAPE.rondBons, MOTS_ETAPE.rondChantiers, MOTS_ETAPE.rondCategories], ['2 · Bons de livraison', '3 · Chantiers', '4 · Catégories']);
+    assert.deepEqual([MOTS_ETAPE.rondBons, MOTS_ETAPE.rondChantiers], ['2 · Bons de livraison', '3 · Chantier']);
     assert.equal(phraseAVerifier(3), '3 à vérifier');
     assert.equal(phraseAVerifier(0), '0 à vérifier');
     assert.equal(MOTS_ETAPE.controlesNonFaits, 'Contrôles non faits : recharge la page.');
@@ -38,8 +38,8 @@ describe('A4 · le bouton « 1 · Contrôles »', () => {
     const etape = lire('../js/modules/achatsfactures/affectation-etape.js');
     const bouton = etape.slice(etape.indexOf('function boutonControles'), etape.indexOf('function ronds'));
     assert.doesNotMatch(bouton, /lecture\(|compteLecteur/);
-    // PR B2 : `ouverteMaintenant()` rend l'étape ouverte, « Contrôles » si « Chantiers » ou « Catégories » vient de se refermer (interrupteur allumé seulement).
-    assert.match(etape, /const deRangement = \(quelle\) => quelle === 'bons' \|\| quelle === 'chantiers' \|\| quelle === 'categories' \|\| quelle === 'comptes';/);
+    // PR B2 : `ouverteMaintenant()` rend l'étape ouverte, « Contrôles » si « Chantier » vient de se refermer (interrupteur allumé seulement).
+    assert.match(etape, /const deRangement = \(quelle\) => quelle === 'bons' \|\| quelle === 'chantiers' \|\| quelle === 'comptes';/);
     assert.match(etape, /ouverte: \(\) => deRangement\(ouverteMaintenant\(\)\)/);
     assert.match(etape, /etapeOuverte: \(\) => ouverteMaintenant\(\),/);
   });

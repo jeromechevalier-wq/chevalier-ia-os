@@ -57,7 +57,7 @@ import { etatFinalDe, MESSAGE_ETAT_FINAL_ILLISIBLE, MESSAGE_ETAT_FINAL_ILLISIBLE
 import { identiteDestinataire, IDENTITE_ILLISIBLE } from '../../partage/achats-identite.js';
 import { creerServiceAchatsBase, VOIES_ASSISTANT, MESSAGE_CONTACTS_PAS_INSTALLES, MOTIFS_REJET, REFUS_COMPLETER_SIREN } from './achats-base.js';
 import { lireIbansReconnus } from './ibans-reconnus.js';
-import { SQL_POINTS_ACQUITTES, VUE_POINTS_ACQUITTES, sansValidationActif, lireBonsDeja, VUE_BONS_DEJA } from './compter-facture.js';
+import { SQL_POINTS_ACQUITTES, VUE_POINTS_ACQUITTES, sansValidationActif, lireBonsDeja, VUE_BONS_DEJA, pourquoiSansControles } from './compter-facture.js';
 import { ErreurPorte } from './porte-requetes.js';
 import { LIMITE_HISTORIQUE, reunirMemesNumero, pourquoiPasEncore, passeLesControles } from '../../partage/achats-pastilles.js';
 import { etatAffiche, etiquetteCase, RAISON_ETAT_INCONNU } from '../../partage/achats-etat-ia.js';
@@ -1171,7 +1171,7 @@ export function creerAssistantAchats({
 
   async function lireFacture({ email, factureId }) {
     const e = await controler(email, 'lire');
-    const { f, chantier, agence, agences, ctx, acquittes, bonsAilleurs, config, test, depassements, etat, detail, corrections, natures, etatsIa, casesIa, rejets, historique, reclamer, ecarts, comptages } = await transaction(e, true, 'lire_facture', async (lire, cx, cat, cfg) => {
+    const { f, chantier, agence, agences, ctx, acquittes, bonsAilleurs, config, test, depassements, etat, detail, corrections, natures, etatsIa, casesIa, rejets, historique, reclamer, ecarts, comptages, pourquoi189 } = await transaction(e, true, 'lire_facture', async (lire, cx, cat, cfg) => {
       const facture = await lireUneFacture(lire, factureId);
       return {
         f: facture, config: cfg,
@@ -1192,6 +1192,8 @@ export function creerAssistantAchats({
         rejets: await lireRejets(lire, [facture.id]), // 113 : le motif du rejet (vide sans la vue)
         reclamer: await lireAReclamer(lire, [facture.id]), // 121 : saisie à la main, à réclamer ou non (vide sans la vue)
         ecarts: await lireEcartsSaisie(lire, [facture.id]), // 128 : écarts saisie / PDF (vide sans la vue)
+        // 189 : la question « C'est la même facture ? » sans réponse, ou une saisie sans PDF : la raison passe avant celle des contrôles (null sans 189).
+        pourquoi189: facture.statut === 'a_valider' ? await pourquoiSansControles(cx, cat, facture.id, { aReclamer: (await lireAReclamer(lire, [facture.id])).get(facture.id) === true }) : null,
         comptages: await lireComptages(lire, cx, cat, [facture.id]), // 145 : null si l'interrupteur est éteint (la réponse reste celle d'avant)
         // 051 : lu en DERNIER (une vue absente est vue dans le catalogue, avant toute requête).
         depassements: await lireDepassementsPrix(lire, facture.id),
@@ -1207,7 +1209,7 @@ export function creerAssistantAchats({
       facture: {
         ...versCamel(f), etatAffiche: motEtat(etatsIa, f), ...(motEtat(etatsIa, f) === '–' ? { etatExplication: RAISON_ETAT_INCONNU } : {}), ...(test ? { test: true } : {}),
         ...champsRejet(rejets, f.id), // 113
-        ...champsComptage(comptages, f), ...(comptages && f.statut === 'a_valider' ? { pourquoiPasEncore: phraseControlesDAbord(f, controles) } : {}), // 145
+        ...champsComptage(comptages, f), ...(comptages && f.statut === 'a_valider' ? { pourquoiPasEncore: pourquoi189 ?? phraseControlesDAbord(f, controles) } : {}), // 145
         ...champsAReclamer(reclamer, f.id), // 121
         ...champsEcartsFiche(ecarts, f.id), // 128 : liste { champ, saisie, lue } (absente hors saisie à la main ou sans écart)
         // Fournisseur d'un autre pays de l'UE (pas de SIREN) : son n° de TVA ; l'origine d'un identifiant lu ailleurs que sur un SIRET écrit (mentions légales, n° de TVA) : même lecture que l'écran.
@@ -1526,20 +1528,31 @@ export function creerAssistantAchats({
       avertissement: AVERTISSEMENT,
     };
   }
+  // 189 : ce que la porte dit du comptage d'une saisie à la main (rien sur une base sans 189).
+  const comptageRendu = (r) => (typeof r.compte === 'boolean' ? { compte: r.compte, ...(r.raison ? { raison: r.raison } : {}) } : {});
+  const comptageADire = (r, oui) => (r.compte === true ? [oui] : r.compte === false ? [`La facture est enregistrée mais ne compte pas encore. ${r.message ?? ''}`.trim()] : []);
   /**
-   * 121 (A1a) : enregistrer une facture reçue sans PDF (fournisseur, date, montant TTC ; HT facultatif : la TVA est calculée par la base, jamais saisie). La facture reste « À valider »,
+   * 121 (A1a) : enregistrer une facture reçue sans PDF (fournisseur, date, montant TTC ; HT facultatif : la TVA est calculée par la base, jamais saisie). La facture est
    * marquée « à réclamer » tant qu'aucun PDF n'est rattaché. La base contrôle tout (fournisseur de cet espace, montants, date) ; une facture déjà connue (même fournisseur, même montant,
    * même date) est enregistrée aussi, avec l'avertissement « doublonProbable » à dire à la personne.
+   * 189 (A3) : chantier et agence facultatifs ; la facture compte tout de suite, et la réponse dit `compte` (absent sur une base sans 189), sinon pourquoi (`raison`, `aDire`).
    */
-  async function saisirFactureMain({ email, fournisseurId, montantTtc, dateFacture, montantHt, voie = 'assistant', reserver = async () => {} }) {
+  async function saisirFactureMain({ email, fournisseurId, montantTtc, dateFacture, montantHt, chantierId, agenceId, voie = 'assistant', reserver = async () => {} }) {
     const e = await controler(email, 'ecrire');
     const r = await geste(e, voie, reserver, {
       action: 'saisir_facture_main', fournisseur_id: fournisseurId, montant_ttc: montantTtc, date_facture: dateFacture,
       ...(montantHt === undefined || montantHt === null ? {} : { montant_ht: montantHt }),
+      ...(chantierId ? { chantier_id: chantierId } : {}), ...(agenceId ? { agence_id: agenceId } : {}),
     }, 'saisir_facture_main');
+    const doublon = (r.avertissements ?? []).includes('doublon_probable');
+    const dire = [
+      ...(doublon ? ['Une facture du même fournisseur, du même montant et de la même date existe déjà : vérifie qu’il ne s’agit pas d’un doublon.'] : []),
+      ...comptageADire(r, chantierId ? 'La facture compte dès maintenant dans son chantier.' : 'La facture compte dès maintenant.'),
+    ];
     return {
-      ok: true, factureId: r.facture_id ?? null, aReclamer: true,
-      ...((r.avertissements ?? []).includes('doublon_probable') ? { doublonProbable: true, aDire: 'Une facture du même fournisseur, du même montant et de la même date existe déjà : vérifie qu’il ne s’agit pas d’un doublon.' } : {}),
+      ok: true, factureId: r.facture_id ?? null, aReclamer: true, ...comptageRendu(r),
+      ...(r.meme_possible?.length ? { memeFacturePossible: r.meme_possible } : {}),
+      ...(doublon ? { doublonProbable: true } : {}), ...(dire.length ? { aDire: dire.join(' ') } : {}),
     };
   }
   /** 121 : les couples « C'est la même facture ? » à examiner (une facture saisie à la main et une facture arrivée avec son PDF : même fournisseur, même montant TTC). Liste vide sans la vue. */
@@ -1562,8 +1575,9 @@ export function creerAssistantAchats({
   async function refuserMemeFacture({ email, factureSaisieId, factureRecueId, voie = 'assistant', reserver = async () => {} }) {
     const e = await controler(email, 'ecrire');
     if (!UUID.test(String(factureSaisieId ?? '')) || !UUID.test(String(factureRecueId ?? ''))) throw new ErreurAchats(MESSAGE_INTROUVABLE, 'introuvable');
-    await geste(e, voie, reserver, { action: 'refuser_meme_facture', manuelle_id: factureSaisieId, autre_id: factureRecueId }, 'refuser_meme_facture');
-    return { ok: true, factureSaisieId, factureRecueId };
+    const r = await geste(e, voie, reserver, { action: 'refuser_meme_facture', manuelle_id: factureSaisieId, autre_id: factureRecueId }, 'refuser_meme_facture');
+    const dire = comptageADire(r, 'La facture saisie à la main compte.'); // 189
+    return { ok: true, factureSaisieId, factureRecueId, ...comptageRendu(r), ...(dire.length ? { aDire: dire.join(' ') } : {}) };
   }
   /**
    * 128 (A1b) : « Oui, c'est la même facture » : la facture reçue est rejetée comme doublon (annulable par annuler_rejet_facture) et son PDF est joint à la facture saisie à la main

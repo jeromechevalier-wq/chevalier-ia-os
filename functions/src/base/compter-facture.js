@@ -47,6 +47,7 @@ export const MESSAGES_PAS_COMPTEE = Object.freeze({
   facture_introuvable: 'Facture introuvable : recharge la page.',
   facture_rejetee: 'Cette facture est rejetée : elle ne compte pas.',
   agence_a_choisir: 'Choisis d’abord l’agence du fournisseur.',
+  meme_facture_a_trancher: 'Réponds d’abord à la question « C’est la même facture ? » sur cette facture.', // 189
   agence_introuvable: 'Cette agence n’existe pas : choisis-en une autre, ou crée-la d’abord.',
   agence_inactive: 'Cette agence n’est plus active : choisis une autre agence.',
   iban_faux_ailleurs_non_acquitte: 'L’IBAN de cette facture a été déclaré faux pour un autre fournisseur : vérifie ce point dans l’étape « Contrôles », ou acquitte-le.',
@@ -74,6 +75,22 @@ export const SQL_POINTS_ACQUITTES = `select id, controle, etat_constate, constat
 export const VUE_BONS_DEJA = 'v_bons_deja_factures';
 export const SQL_BONS_DEJA = `select bon_numero, autre_facture_id, autre_facture_numero from public.${VUE_BONS_DEJA} where facture_id = $1::uuid order by bon_numero, bl_recu_id`;
 export const lireBonsDeja = async (cx, cat, factureId) => (cat?.relations?.get?.(VUE_BONS_DEJA) ? (await cx.interroger(SQL_BONS_DEJA, [factureId]))?.rows ?? null : undefined);
+
+/**
+ * 189 : une facture saisie à la main et encore SANS PDF (« à réclamer ») n'a rien à contrôler (décision 31) : elle compte avec son agence. LA condition est ici et nulle part ailleurs.
+ * Elle demande le verrou de 189 (facture_meme_a_trancher, dans factures_compter) : une base qui ne l'a pas garde la règle d'avant, sinon la saisie et la vraie facture compteraient toutes deux.
+ */
+export const FONCTION_VERROU_MEME = 'facture_meme_a_trancher';
+export const SQL_A_RECLAMER = 'select a_reclamer from public.v_factures_a_reclamer where facture_id = $1::uuid';
+export const SQL_MEME_A_TRANCHER = `select public.${FONCTION_VERROU_MEME}($1::uuid) as oui`;
+/** 189 : la phrase « pourquoi elle ne compte pas encore » d'une facture à traiter que le verrou ou l'absence de PDF explique mieux que ses contrôles ; null sinon (ou base sans 189). */
+export async function pourquoiSansControles(cx, cat, factureId, { aReclamer = false } = {}) {
+  if (!cat?.fonctions?.has?.(FONCTION_VERROU_MEME)) return null;
+  if ((await cx.interroger(SQL_MEME_A_TRANCHER, [factureId]))?.rows?.[0]?.oui === true) return MESSAGES_PAS_COMPTEE.meme_facture_a_trancher;
+  return aReclamer ? MESSAGES_PAS_COMPTEE.agence_a_choisir : null;
+}
+const saisieSansPdf = async (cx, cat, factureId) => cat?.fonctions?.has?.(FONCTION_VERROU_MEME) === true && Boolean(cat.relations?.get?.('v_factures_a_reclamer'))
+  && (await cx.interroger(SQL_A_RECLAMER, [factureId]))?.rows?.[0]?.a_reclamer === true;
 
 /** 145 est-elle installée (fonctions vues dans le catalogue du rôle, avant toute requête : une requête en échec ferait échouer les suivantes) ? */
 export const comptageInstalle = (cat) => cat?.fonctions?.has?.(FONCTION_COMPTER) === true && cat.fonctions.has(FONCTION_INTERRUPTEUR);
@@ -121,11 +138,13 @@ export async function essayerDeCompter(cx, cat, { factureId, agenceId, qui }, { 
   let lu = null;
   let acquittes = null;
   let bonsAilleurs;
+  let sansPdf = false;
   await cx.interroger('savepoint comptage_lectures');
   try {
     lu = await contexte(cx, cat, factureId, agenceId);
     acquittes = (await cx.interroger(SQL_POINTS_ACQUITTES, [factureId]))?.rows ?? null;
     bonsAilleurs = await lireBonsDeja(cx, cat, factureId);
+    sansPdf = await saisieSansPdf(cx, cat, factureId);
     await cx.interroger('release savepoint comptage_lectures');
   } catch {
     await cx.interroger('rollback to savepoint comptage_lectures');
@@ -136,13 +155,13 @@ export async function essayerDeCompter(cx, cat, { factureId, agenceId, qui }, { 
   if (!f) return pasComptee('facture_introuvable');
   // Déjà décidée : la base répond (déjà comptée : rien d'écrit ; rejetée : refus nommé).
   if (f.statut !== 'a_valider') return compter();
-  if (!lu.ctx || !Array.isArray(acquittes)) return pasComptee('controle_non_fait');
+  if (!sansPdf && (!lu.ctx || !Array.isArray(acquittes))) return pasComptee('controle_non_fait');
 
   // B1a : l'agence est un contrôle comme les autres ; ici, c'est celle que la personne vient de choisir (sa fiche seule est lue). Une agence inconnue garde son refus nommé.
   if (agenceId && lu.agence === null) return pasComptee('agence_introuvable');
   const agences = lu.agence ? [lu.agence] : agenceId ? null : [];
   let controles;
-  try {
+  if (!sansPdf) try {
     // Les MÊMES options que la fiche (lireFacture) ; `pointsAcquittes` : les acquittements en vigueur (142) : un point acquitté est passé (controles.js, appliquerAcquittements).
     controles = controlerFacture(f, lu.ctx.meme, lu.ctx.lignes, lu.identite === undefined ? IDENTITE_ILLISIBLE : lu.identite, {
       contenu: { ...lu.ctx.contenu, test: lu.test === true }, ibansReconnus: lu.ctx.ibansReconnus,
@@ -150,7 +169,7 @@ export async function essayerDeCompter(cx, cat, { factureId, agenceId, qui }, { 
       pointsAcquittes: acquittes, bonsAilleurs, agences, agenceChoisie: agenceId ?? null,
     });
   } catch { return pasComptee('controle_non_fait'); }
-  if (!passeLesControles(controles, f)) {
+  if (!sansPdf && !passeLesControles(controles, f)) {
     const pourquoi = pourquoiPasEncore(f, controles);
     if (pourquoi?.code === 'points') {
       let points = [];
