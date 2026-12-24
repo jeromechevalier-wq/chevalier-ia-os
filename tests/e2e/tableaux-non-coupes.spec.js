@@ -1,7 +1,7 @@
 // Aucun tableau coupé à droite (07/12/2026). Un test par point ; ordinateur seulement ; fenêtres de 1000x700 et 1280x800 ; valeurs longues inventées (dépôt public).
 //  1 fiche d'une facture (onglet d'un fournisseur) : les 7 colonnes des lignes se lisent sans défiler ; 2 listes ; 3 secours : un tableau impossible à loger défile avec une barre visible.
 import { fileURLToPath } from 'node:url';
-import { test, expect, connecter, ecrireDocument, attendreCalme, creerPersonne, creerOrganisation, creerAffaire, creerProjet } from './outils.js';
+import { test, expect, connecter, ecrireDocument, attendreCalme, creerPersonne, creerOrganisation, creerAffaire, creerProjet, masquerMenu } from './outils.js';
 import { FICHE, poserFauxReseau } from './_faux-reseau-factures-onglets.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/tableaux-non-coupes/', import.meta.url));
@@ -24,6 +24,18 @@ async function aucunTableauCoupe(page) {
     if (droite > document.documentElement.clientWidth + 1) fautes.push(`${nom} dépasse la fenêtre`);
     return fautes;
   }))).toEqual([]);
+}
+
+/** Le tableau défile dans son cadre : la dernière colonne se montre en entier en défilant, la page ne bouge pas. */
+async function derniereColonneAtteinte(page) {
+  const r = await page.locator('#contenu table:visible').first().evaluate((table) => {
+    const cadre = table.closest('.zone-tableau');
+    cadre.scrollLeft = cadre.scrollWidth;
+    return { titre: table.querySelector('thead tr:last-child th:last-child').getBoundingClientRect().right, cadre: cadre.getBoundingClientRect().right, page: document.documentElement.scrollWidth, fenetre: window.innerWidth };
+  });
+  expect(r.titre).toBeLessThanOrEqual(r.cadre + 1);
+  expect(r.cadre).toBeLessThanOrEqual(r.fenetre);
+  expect(r.page).toBeLessThanOrEqual(r.fenetre);
 }
 
 for (const taille of TAILLES) {
@@ -60,15 +72,21 @@ for (const taille of TAILLES) {
     await creerAffaire('a1', { titre: LONG, montant: 12345678, organisationId: 'o1', personneId: 'p1' });
     await creerProjet('pr1', { titre: LONG, organisationId: 'o1', personneId: 'p1' });
     await connecter(page);
-    for (const [route, nom] of [['crm/affaires', 'affaires'], ['projets/projets', 'projets'], ['crm/personnes', 'personnes'], ['crm/organisations', 'organisations'], ['achatsfactures/liste', 'factures']]) {
-      await page.evaluate((r) => { location.hash = `#/${r}`; }, route);
-      await attendreCalme(page);
-      const enListe = page.locator('#contenu .bascule-vue[data-vue="liste"]');
-      if (await enListe.count()) await enListe.first().click();
-      await expect(page.locator('#contenu table tbody tr').first(), nom).toBeVisible();
-      await attendreCalme(page);
-      await capture(page, `2-${nom}-${taille.width}`);
-      await aucunTableauCoupe(page);
+    for (const menu of ['elargi', 'replie']) {
+      if (menu === 'replie') await masquerMenu(page);
+      await expect(page.locator('.coquille')).toHaveAttribute('data-menu', menu);
+      for (const [route, nom] of [['crm/affaires', 'affaires'], ['projets/projets', 'projets'], ['crm/personnes', 'personnes'], ['crm/organisations', 'organisations'], ['achatsfactures/liste', 'factures']]) {
+        await page.evaluate((r) => { location.hash = `#/${r}`; }, route);
+        await attendreCalme(page);
+        const enListe = page.locator('#contenu .bascule-vue[data-vue="liste"]');
+        if (await enListe.count()) await enListe.first().click();
+        await expect(page.locator('#contenu table tbody tr').first(), nom).toBeVisible();
+        await attendreCalme(page);
+        await capture(page, `2-${nom}-${taille.width}-${menu}`);
+        // Fenêtre de 1000 px, menu affiché : les affaires (8 colonnes) et les factures ne tiennent plus ; le cadre du tableau défile jusqu'à la dernière colonne, jamais la page (règle du 08/12/2026).
+        if (menu === 'elargi' && taille.width < 1280) await derniereColonneAtteinte(page);
+        else await aucunTableauCoupe(page);
+      }
     }
   });
 }

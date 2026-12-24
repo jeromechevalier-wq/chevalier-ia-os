@@ -4,7 +4,7 @@
 // chiffres (vue v_td_chantiers) et leurs factures (vue v_td_factures) servis ici. Noms inventés ; aucun prénom, aucune vraie donnée. L'exemple chiffré est celui de 100 € : budget 100 €, 60 € acceptés,
 // une facture de 10 € à valider (reste 40 €, part 60 %).
 import { fileURLToPath } from 'node:url';
-import { test, expect, connecter, ecrireDocument } from './outils.js';
+import { test, expect, connecter, ecrireDocument, montrerEntree } from './outils.js';
 import { FICHE, poserFauxReseau } from './_faux-reseau-factures-onglets.js';
 import { premiereLigneVisible, premiereLigneSousLesOnglets } from './_premiere-ligne.js';
 
@@ -114,6 +114,7 @@ async function demarrer(page, { ancienne = false, route, chiffresEnPanne = false
 async function versLaListe(page) {
   const lien = entree(page, 'achatschantiers/liste');
   const href = await lien.getAttribute('href');
+  await montrerEntree(page, 'achatschantiers/liste');
   await lien.click();
   await expect.poll(() => hash(page)).toBe(href); // le menu = une page : aucun onglet (06/12/2026)
   await expect(actif(page)).toHaveCount(0);
@@ -151,13 +152,13 @@ test('A1 clic de ligne ou de carte ouvre l’onglet du chantier, un seul par cha
   await expect(page.locator('.page-chantiers')).toHaveCount(0); // la liste n'est plus montée derrière
   await capturerHaut(page, 'A1-onglet-chantier-ordinateur');
   // un clic sur une ligne (Liste), depuis l'autre vue : pas de doublon
-  await ongletListe(page).click();
+  await montrerEntree(page, 'achatschantiers/liste'); await ongletListe(page).click();
   await enVueListe(page);
   await ligne(page, 'c1').locator('td').nth(3).click();
   await attendreFiche(page);
   expect(await noms(page)).toEqual([TITRE_CHANTIER]);
   // Entrée sur la ligne ; le menu « … » et l'étoile de la ligne n'ouvrent rien
-  await ongletListe(page).click();
+  await montrerEntree(page, 'achatschantiers/liste'); await ongletListe(page).click();
   await expect(ligne(page, 'c2')).toBeVisible();
   await ligne(page, 'c2').locator('[data-action="basculer-favori"]').click();
   await expect(ligne(page, 'c2').locator('[data-action="basculer-favori"]')).toHaveClass(/est-favori/); // l'étoile a fini (elle reprend le focus après sa relecture)
@@ -167,7 +168,7 @@ test('A1 clic de ligne ou de carte ouvre l’onglet du chantier, un seul par cha
   await expect(actif(page)).toHaveAttribute('title', 'Atelier Sans Budget');
   expect(await noms(page)).toEqual([TITRE_CHANTIER, 'Atelier Sans…']);
   // un chantier archivé ouvre sa fiche en lecture seule (Q5, 06/12/2026 : avant, il n'ouvrait rien) ; le détail est dans le test Q5
-  await ongletListe(page).click();
+  await montrerEntree(page, 'achatschantiers/liste'); await ongletListe(page).click();
   await page.locator('[data-vue="archives"]').click();
   await ligne(page, 'c4').locator('td').nth(3).click();
   await expect(actif(page)).toHaveAttribute('title', 'Ancien hangar');
@@ -394,7 +395,7 @@ test('A8 le lien des factures sans chantier ouvre les factures', async ({ page }
   await expect(actif(page)).toHaveCount(0); // une page : aucun onglet de liste
   expect(await hash(page)).toBe('#/achatsfactures/liste?tri=date&sens=desc&chantier=Chantier+non+affect%C3%A9'); // AM3 : le filtre demandé (Q6) s'écrit dans l'adresse de la liste
   expect(await noms(page)).toEqual([]); // la barre de la famille Fournisseurs : l'onglet du chantier y est CACHÉ, pas perdu
-  await ongletListe(page).click();
+  await montrerEntree(page, 'achatschantiers/liste'); await ongletListe(page).click();
   await expect.poll(() => noms(page)).toContain('Atelier Sans…'); // de retour dans Chantiers : l'onglet du chantier est toujours là
 });
 
@@ -436,7 +437,7 @@ test('Q5 un chantier ARCHIVÉ s\'ouvre depuis les Archives : sa fiche dans l\'on
   await page.keyboard.press('Escape');
   await capture(page, 'Q5-chantier-archive-ordinateur', { clip: { x: 0, y: 0, width: 1280, height: 640 } });
   // Entrée sur la ligne d'une carte de la liste ouvre aussi (clavier)
-  await ongletListe(page).click();
+  await montrerEntree(page, 'achatschantiers/liste'); await ongletListe(page).click();
   await page.locator('[data-vue="archives"]').click();
   await ligne(page, 'c4').focus();
   await page.keyboard.press('Enter');
@@ -492,7 +493,7 @@ test('A9 (suite) l’adresse du village (liste/<id>) montre le seul chantier ; n
   await attendreFiche(page);
   expect(await noms(page)).toEqual([TITRE_CHANTIER]);
   // le clic sur l'entrée de la liste au menu : la liste, pas la fiche
-  await ongletListe(page).click();
+  await montrerEntree(page, 'achatschantiers/liste'); await ongletListe(page).click();
   await expect(page.locator('[data-chantier="c1"]').first()).toBeVisible();
   expect(await hash(page)).toMatch(/^#\/achatschantiers\/liste/);
   await onglets(page).filter({ hasText: TITRE_CHANTIER }).click();
@@ -513,7 +514,7 @@ test('A9 (suite) état de la liste gardé : retour sur la liste, recherche et vu
   const avant = await lectures(page, 'chantiers');
   await ligne(page, 'c1').locator('td').nth(3).click();
   await attendreFiche(page);
-  await ongletListe(page).click();
+  await montrerEntree(page, 'achatschantiers/liste'); await ongletListe(page).click();
   await expect(ligne(page, 'c1')).toBeVisible();
   await expect(page.getByLabel('Rechercher un chantier')).toHaveValue('Villa'); // la recherche est gardée
   await expect(ligne(page, 'c3')).toHaveCount(0);

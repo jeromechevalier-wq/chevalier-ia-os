@@ -1,7 +1,7 @@
 // Menu « Prix en hausse » (08/12/2026) : la liste des articles au gabarit à vues, lignes à déplier, un clic ouvre l'article en onglet (courbe, factures, décision).
 // Un test par critère (PH1…), ordinateur seulement. Données inventées (dépôt public).
 import { fileURLToPath } from 'node:url';
-import { test, expect, connecter, jour } from './outils.js';
+import { test, expect, connecter, jour, montrerEntree } from './outils.js';
 import { poserBase, modesDeLaPageAVues, ARTICLE_UNE_DATE } from './_faux-reseau-hausses-vues.js';
 import { ligneNeg, discussionDe } from './_faux-reseau-negociations.js';
 import { jeuTableauAchats } from '../fixtures/achats/tableauachats.js';
@@ -39,7 +39,7 @@ async function demarrer(page, { modes = {}, largeur = 1280, route } = {}) {
   await page.setViewportSize({ width: largeur, height: 800 });
   await poserBase(page, modes);
   await connecter(page, undefined, route ? { route } : undefined);
-  if (!route) await entree(page).click();
+  if (!route) { await montrerEntree(page, MENU); await entree(page).click(); }
   await expect(liste(page)).toBeVisible();
   await expect(page.locator('[data-etat="chargement"]')).toHaveCount(0);
 }

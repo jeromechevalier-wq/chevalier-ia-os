@@ -70,7 +70,7 @@ const TELEPHONE = '(max-width: 767px)';
 // Tailles des étiquettes en unités du dessin (le dessin est agrandi d'environ 1,3 fois sur un écran d'ordinateur 1440 x 900 depuis le damier 12 x 12, mesuré le 27/11/2026 : nom de 22 px (1,8 fois
 // avec l'ancien 8 x 8 : ORDI a grandi d'environ 1,5 fois pour garder un nom de 20 à 28 px) ; sur un téléphone de 390 px,
 // il fait 240 % de la largeur de l'écran depuis le damier 12 x 12 (160 % avec l'ancien 8 x 8), soit environ 0,95 fois : maisons et noms gardent leur taille).
-const ORDI = Object.freeze({ nom: 17, hauteur: 28, rx: 10, largeurMax: 205, carNom: 0.62, marge: 20 });
+const ORDI = Object.freeze({ nom: 18, hauteur: 29, rx: 10, largeurMax: 205, carNom: 0.62, marge: 20 });
 const TEL = Object.freeze({ nom: 15, hauteur: 24, rx: 9, largeurMax: 140, carNom: 0.62, marge: 14 });
 
 function el(nom, attrs = {}) {

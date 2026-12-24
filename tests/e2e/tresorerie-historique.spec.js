@@ -55,7 +55,7 @@ async function ouvrirJeu(page, plus = {}, mise = {}) {
 
 test('H1-1 le menu montre « Historique » dans « Suivre l’argent », juste sous « Échéancier » ; l’adresse allume « Historique »', async ({ page }) => {
   await ouvrirJeu(page);
-  if ((await page.locator('.coquille[data-menu="replie"]').count()) > 0) await page.getByRole('button', { name: 'Élargir le menu' }).click();
+  if ((await page.locator('.coquille[data-menu="replie"]').count()) > 0) await page.getByRole('button', { name: 'Afficher le menu' }).click();
   const ordre = await bloc(page).locator('.menu-section').evaluateAll((s) => s.map((x) => [x.dataset.rubrique, [...x.querySelectorAll('.menu-entree')].map((a) => a.dataset.chemin)]));
   expect(ordre[0]).toEqual(['Suivre l’argent', ['tresorerie/tableau', 'tresorerie/historique']]);
   await expect.poll(() => bloc(page).locator('a.menu-entree.actif').evaluateAll((a) => a.map((x) => x.dataset.chemin))).toEqual(['tresorerie/historique']);
