@@ -22,7 +22,7 @@ const LISTES = Object.freeze([
   { nom: 'retirer', liste: 'tresorerie_pont_a_retirer', geste: 'tresorerie_pont_retirer' },
   { nom: 'remettre', liste: 'tresorerie_pont_a_remettre', geste: 'tresorerie_pont_remettre' },
   { nom: 'dater', liste: 'tresorerie_pont_a_dater', geste: 'tresorerie_pont_dater' },
-  // 199 : noter le montant payé. TOUJOURS LA DERNIÈRE : une fonction absente (base sans la 199) ou refusée termine le passage, les quatre gestes d'avant ont alors déjà tourné.
+  // 199 : noter le montant payé. TOUJOURS LA DERNIÈRE : les quatre gestes d'avant ont déjà tourné. Liste absente (base sans la 199) = liste vide : le passage finit par sa sortie normale, bilan écrit.
   { nom: 'figer', liste: 'tresorerie_pont_a_figer', geste: 'tresorerie_pont_figer' },
 ]);
 const COMPTEURS = Object.freeze({ ajouter: 'ajoutees', retirer: 'retirees', remettre: 'remises', dater: 'datees' });
@@ -119,7 +119,7 @@ export function creerServicePont({ lireConfiguration, ouvrirConnexion, maintenan
         try {
           page = await avecReprises(() => acces.dansTransaction(config, ROBOT, true, async (cx) => (await cx.interroger(sqlListe(liste), [apres, apresId, TAILLE_PAGE])).rows));
         } catch (e) {
-          if (silencieux(e)) return sortie('pas_installe');
+          if (silencieux(e)) { if (nom === 'figer') break; return sortie('pas_installe'); }
           if (estRefus(e)) return sortie('acces_refuse', 'ERROR');
           bilan.erreurs += 1;
           if (!sansJournal) journal({ severity: 'ERROR', message: `pont tresorerie : liste ${nom} illisible`, action: 'pont_liste', code: String(e?.code ?? 'inconnu').slice(0, 20) });
