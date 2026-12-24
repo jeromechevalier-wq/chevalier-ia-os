@@ -1,12 +1,13 @@
 // Module Achats « Tableau de bord » : tout ce qui DESSINE (étape 4B du temps de chargement, 05/12/2026). Chargé à l'ouverture d'un écran du module ou de ses réglages :
 // index.js (léger) le fait venir par js/os/ecrans-differes.js. Tout est LU dans la base de l'espace.
 // 23/12/2026 : le tableau de bord est UNE page (une-page.js) ; l'ancien tableau de bord à six onglets est supprimé. « Prix et hausses » garde ses adresses.
-// Routes : tableauachats/tableau (la page), tableauachats/tableau/detail/<case> (le détail d'une case), tableauachats/tableau/prix et tableauachats/tableau/hausses… (« Prix et hausses »),
+// Routes : tableauachats/rapports (le rapport par catégorie, rapport.js), tableauachats/tableau (la page), tableauachats/tableau/detail/<case> (le détail d'une case), tableauachats/tableau/prix et tableauachats/tableau/hausses… (« Prix et hausses »),
 // tableauachats/prix-en-hausse… (menu « Prix en hausse »), tableauachats/negociations[…] (anciennes adresses). Réglages : la section « Sauvegarde » (cinq exports).
 import { h, vider } from '../../os/ui.js';
 import { naviguer, remplacerAdresse, lien, requeteCourante } from '../../os/router.js';
 import { rendreEcran } from './ecran.js';
 import { rendreTableauDeBord, oublierTableauDeBord } from './une-page.js';
+import { rendreRapport } from './rapport.js';
 import { caseDeSegments, ROUTE_TABLEAU } from './une-page-logique.js';
 import { memoireTableau } from './memoire.js';
 import { reglagesExportTableauAchats, fichierSauvegarde, fichierSauvegardeDecisions, fichierSauvegardeResultats, fichierSauvegardeContestations, fichierSauvegardeResultatsContestations } from './export.js';
@@ -171,6 +172,14 @@ export function afficher(conteneur, segs, ctx = {}) {
     return () => { ouverture += 1; quitter(); };
   }
   if (segs[0] === 'prix-en-hausse') return afficherPrixEnHausse(conteneur, segs.slice(1), poste);
+  // 195 : le rapport des achats par catégorie, en lecture seule (menu « Rapports »).
+  if (segs[0] === 'rapports') {
+    quitter();
+    ajouterFeuille();
+    montee = rendreRapport(conteneur);
+    conteneur.scrollTop = 0;
+    return quitter;
+  }
   if (segs[0] !== 'tableau') {
     naviguer(ROUTE_TABLEAU, { remplacer: true });
     return quitter;

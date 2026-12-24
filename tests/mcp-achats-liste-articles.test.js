@@ -332,7 +332,7 @@ describe('MCP1-C · lister_articles_achat pilotable', () => {
 
   test('C11 garde de périmètre : lister_articles_achat prend le socle et sort du tableau ; module commun pur ; aucun outil de plus', () => {
     assert.ok(lister_articles_achat.liste && Array.isArray(lister_articles_achat.liste.tris) && Number.isInteger(lister_articles_achat.liste.limiteMax));
-    assert.equal(OUTILS_ACHATS.length, 82, 'aucun outil de plus ni de moins'); // 23/12/2026 : - valider_facture_achat ; 145 (PR B2) : + choisir_agence_facture_achat ; 137 (PR 2b) : + cout_hausses_fournisseurs_achat, regler_reference_negociation_achat ; 159 (AG1b) : + completer_siren_fournisseur_achat ; 143 : + changer_agence_facture_achat
+    assert.equal(OUTILS_ACHATS.length, 83, 'aucun outil de plus ni de moins'); // 195 : + rapport_categories_achat ; 23/12/2026 : - valider_facture_achat ; 145 (PR B2) : + choisir_agence_facture_achat ; 137 (PR 2b) : + cout_hausses_fournisseurs_achat, regler_reference_negociation_achat ; 159 (AG1b) : + completer_siren_fournisseur_achat ; 143 : + changer_agence_facture_achat
     for (const fichier of ['liste-articles.js']) {
       const t = readFileSync(new URL(`../functions/src/mcp/outils/${fichier}`, import.meta.url), 'utf8');
       for (const m of t.matchAll(/^import .* from '([^']+)'/gm)) assert.ok(m[1] === 'zod' || m[1] === './parametres-liste.js', `${fichier} importe ${m[1]}`);

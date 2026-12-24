@@ -336,3 +336,25 @@
 .page-tableauachats .ta-arbre-nom small { display: block; }
 /* « Prix en hausse » : une variation ou un écart ne se coupe jamais en deux (fenêtre de 900 px). */
 .ta-liste-prix .ta-prix-table td.ta-droite:not(.ta-prix-cellule) { white-space: nowrap; }
+
+/* Rapport des achats par catégorie (24/12/2026, dessin « rapport par catégorie ») : ordinateur seulement ; jaune pour ce qui attend, jamais de rouge. */
+.page-rapport { max-width: 1120px; }
+.page-rapport .rap-explication { margin: var(--esp-2) 0 var(--esp-8); }
+.page-rapport .rap-barre { display: flex; align-items: center; gap: var(--esp-5); margin-bottom: var(--esp-7); }
+.page-rapport .rap-choix { width: auto; }
+.page-rapport .rap-pousse { flex: 1; }
+.page-rapport .rap-corps { display: flex; flex-direction: column; gap: var(--esp-5); }
+.page-rapport .rap-tableau { width: 100%; border-collapse: collapse; font-size: var(--fs-texte); font-variant-numeric: tabular-nums; }
+.page-rapport .rap-tableau th, .page-rapport .rap-tableau td { padding: var(--esp-4) var(--esp-6); border-bottom: 1px solid var(--bordure); text-align: right; }
+.page-rapport .rap-tableau th:first-child { text-align: left; font-weight: var(--poids-normal); }
+.page-rapport .rap-tableau thead th { color: var(--texte2); font-size: var(--fs-menu); font-weight: var(--poids-moyen); }
+.page-rapport .rap-tableau thead small { display: block; font-weight: var(--poids-normal); }
+.page-rapport .rap-tableau .rap-mois { font-weight: var(--poids-moyen); }
+.page-rapport .rap-apart th, .page-rapport .rap-apart td { color: var(--texte2); }
+.page-rapport .rap-achoisir th, .page-rapport .rap-achoisir td { background: var(--accent-a1f); }
+.page-rapport .rap-achoisir th:first-child { border-left: 4px solid var(--accent-trait); }
+.page-rapport .rap-achoisir a { color: var(--texte); }
+.page-rapport .rap-total th:first-child, .page-rapport .rap-total th, .page-rapport .rap-total td { font-size: var(--fs-section); font-weight: var(--poids-moyen); border-top: 2px solid var(--texte); border-bottom: 0; }
+.page-rapport .rap-bandeau { margin: 0; padding: var(--esp-4) var(--esp-6); background: var(--accent-a1f); border-left: 4px solid var(--accent-trait); border-radius: var(--rayon-petit); }
+.page-rapport .rap-pied p { margin: var(--esp-2) 0 0; }
+.page-rapport .rap-jaune { background: var(--accent-a33); color: var(--texte); border-radius: var(--rayon-petit); padding: var(--esp-1) var(--esp-3); }
