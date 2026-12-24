@@ -1,7 +1,7 @@
 // Module Achats « Factures » (25/11/2026, PR 8b) : la page EXAMINER et « + Facture ». Un test par critère (le nom commence par son numéro). Aucun réseau réel : la base, le stockage et les webhooks sont un faux réseau
 // posé par le crochet de test `window.__accesBase` (émulateurs seulement), plus une route qui sert un PDF fictif fabriqué ici. Fausses données : tests/_donnees-achatsfactures.js (aucune vraie identité).
-//  E1 ouverture depuis la liste : PDF, champs, lignes, contrôles (PR A d'Achats : plus de score ni de message d'e-mail) ; E2 « Nos contrôles anti-arnaque » ; E3 accepter (agence proposée par le SIRET) ; E4 refuser un doublon, le refus du
-//  serveur garde la fenêtre ouverte ; E5 accepter malgré une alerte exige un motif ; E6 relier et rouvrir une facture décidée ; E7 cas vides et cas d'erreur (introuvable, lecture en panne, PDF illisible, sans courriel) ;
+//  E1 ouverture depuis la liste : PDF, champs, lignes, contrôles (PR A d'Achats : plus de score ni de message d'e-mail) ; E2 « Nos contrôles anti-arnaque » ; E3 l'agence validée fait compter la facture ; E4 refuser un doublon, le refus du
+//  serveur garde la fenêtre ouverte ; E5 un point à vérifier : rien ne passe outre ; E6 relier et rouvrir une facture décidée ; E7 cas vides et cas d'erreur (introuvable, lecture en panne, PDF illisible, sans courriel) ;
 //  E8 « + Facture » ; 2a/2b facture déjà ajoutée (message daté, lien vers la fiche existante, rien en double) ; 2c nouveau scan d'une facture « à valider » (succès « déjà connue », liste rechargée) ; E9 téléphone (une page à la fois) et thème sombre, sans défilement horizontal ; E10 séparateur au clavier.
 // Captures dans tests/e2e/captures/achatsfactures/ (non commitées), une par état, nommée avec le projet : ordinateur ou telephone.
 import { fileURLToPath } from 'node:url';
@@ -10,6 +10,7 @@ import { test, expect, connecter, ecrireDocument, estTelephone, PROJET, FIRESTOR
 import { semerFicheEmulateur } from '../_fiche-emulateur.js';
 import { listeComplete, IBAN_D, IBAN_E } from '../_donnees-achatsfactures.js';
 import { rejeter } from './_rejet.js';
+import { poserComptage, validerLAgence, attendreComptee, agencesChoisies, sansAccepter } from './_compter.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/achatsfactures/', import.meta.url));
 async function capturer(page, info, nom) {
@@ -51,8 +52,8 @@ const lignesTable = () => listeComplete().map((f) => { const { chantiers, etabli
 
 /** Faux réseau posé AVANT le chargement : lectures filtrées comme le ferait la base, stockage, tickets et webhooks. `options` : { lectureEnPanne, refusValidation, pdfIllisible, listesEnPanne }. */
 async function poserFauxReseau(page, options = {}) {
-  await page.addInitScript(({ factures, chantiers, agences, fournisseurs, courriel, lignesA1, lectureEnPanne, refusValidation, listesEnPanne, reponseAjout, porteAjout, retardEcriture, refusChangement, marquageTest, ibansFaux, fauxApresClic, ibansFauxEnPanne, reprises, repriseEnPanne, remplacements }) => {
-    const faux = { reprises, repriseEnPanne, factures: structuredClone(factures), chantiers: structuredClone(chantiers), agences: structuredClone(agences), fournisseurs, refusValidation, lectureEnPanne, listesEnPanne, retardEcriture, refusChangement, ibansFaux, fauxApresClic, ibansFauxEnPanne };
+  await page.addInitScript(({ factures, chantiers, agences, fournisseurs, courriel, lignesA1, lectureEnPanne, refusValidation, listesEnPanne, reponseAjout, porteAjout, retardEcriture, refusChangement, marquageTest, ibansFaux, ibansFauxEnPanne, reprises, repriseEnPanne, remplacements }) => {
+    const faux = { reprises, repriseEnPanne, factures: structuredClone(factures), chantiers: structuredClone(chantiers), agences: structuredClone(agences), fournisseurs, refusValidation, lectureEnPanne, listesEnPanne, retardEcriture, refusChangement, ibansFaux, ibansFauxEnPanne };
     // `remplacements` : champs changés dans des factures du jeu de départ ({ id: { champ: valeur } }).
     for (const [id, champs] of Object.entries(remplacements ?? {})) Object.assign(faux.factures.find((x) => x.id === id), champs);
     // A30 : `retardEcriture` (ms) = le service répond « ok » tout de suite, mais la base ne montre le changement qu'après ce délai (une relecture immédiate voit l'ancienne facture).
@@ -79,20 +80,10 @@ async function poserFauxReseau(page, options = {}) {
       if (/ibans_confirmes|ibans_faux|ibans_saisis|v_ibans_saisis_etat|v_factures_ibans_arrivee|\/action\/(iban_|saisir_iban)/.test(u.pathname)) { (window.__appelsRetires ??= []).push(u.pathname); return rep({ message: 'endpoint retiré (12/12/2026)' }, 500); }
       // PR A1 (29/11/2026) : les gestes des Achats passent par la porte (POST /action/<nom>, sans ticket ni webhook). Le faux réseau leur applique la règle de
       // l'ancien webhook (appel interne, jamais noté dans __appels) et rend un refus sous la forme de la porte ({ code, message }).
-      // A80 (041) : la règle de la base. `fauxApresClic` = une déclaration « faux » faite par quelqu'un d'autre entre l'affichage et le clic : elle arrive au 1er
-      // « accepter », puis la base refuse toute acceptation sans l'alerte « iban-partage » rouge (iban_faux_ailleurs_non_confirme).
-      if (u.pathname === '/action/accepter_facture' && init.method === 'POST' && !init.interne && faux.ibansFaux) {
-        if (faux.fauxApresClic) { faux.ibansFaux.push(faux.fauxApresClic); faux.fauxApresClic = null; }
-        const fc = faux.factures.find((x) => x.id === corps.facture_id);
-        const exige = fc && fc.iban_normalise && faux.ibansFaux.some((d) => d.iban === fc.iban_normalise && (!fc.fournisseur_siren || d.siren !== fc.fournisseur_siren));
-        if (exige && !(corps.alertes ?? []).some((a) => a.code === 'iban-partage' && a.niveau === 'rouge')) {
-          return rep({ code: 'iban_faux_ailleurs_non_confirme', message: 'Cet IBAN a été déclaré faux pour un autre fournisseur : relis la facture, lis son avertissement et réponds-y avant d’accepter.' }, 409);
-        }
-      }
-      const geste = /^\/action\/(accepter_facture|refuser_facture|rejeter_facture|annuler_rejet_facture|rouvrir_facture|relier_chantier|creer_agence|creer_chantier|modifier_chantier|valider_rapprochement|refuser_suggestion|reprendre_suggestion|dissocier_rapprochement)$/.exec(u.pathname);
+      const geste = /^\/action\/(refuser_facture|rejeter_facture|annuler_rejet_facture|rouvrir_facture|relier_chantier|creer_agence|creer_chantier|modifier_chantier|valider_rapprochement|refuser_suggestion|reprendre_suggestion|dissocier_rapprochement)$/.exec(u.pathname);
       if (geste && init.method === 'POST' && !init.interne) {
         if (faux.latenceAction) await new Promise((r) => { setTimeout(r, faux.latenceAction); }); // AM2 : un faux réseau lent, réglé après le chargement (`window.__faux.latenceAction`, en ms)
-        const decision = { accepter_facture: 'accepter', refuser_facture: 'refuser', rejeter_facture: 'refuser' }[geste[1]]; // spec 10 (PR 10c) : le rejet joue l'ancien refus ; son annulation, la réouverture
+        const decision = { refuser_facture: 'refuser', rejeter_facture: 'refuser' }[geste[1]]; // spec 10 (PR 10c) : le rejet joue l'ancien refus ; son annulation, la réouverture
         const ancien = decision ? ['/validation', geste[1] === 'rejeter_facture' ? { facture_id: corps.facture_id, decision, motif: corps.phrase || corps.motif_type } : { ...corps, decision }]
           : ['/actions', geste[1] === 'annuler_rejet_facture' ? { facture_id: corps.facture_id, motif: corps.phrase, action: 'rouvrir' } : { ...corps, action: geste[1] === 'rouvrir_facture' ? 'rouvrir' : geste[1] }];
         const r = await fetchImpl(`${u.origin}${ancien[0]}`, { method: 'POST', body: JSON.stringify(ancien[1]), interne: true });
@@ -148,8 +139,7 @@ async function poserFauxReseau(page, options = {}) {
       const f = corps ? faux.factures.find((x) => x.id === corps.facture_id) : null;
       if (u.pathname === '/validation') {
         if (faux.refusValidation) return rep({ ok: false, erreur: faux.refusValidation }, 400);
-        if (corps.decision === 'accepter') ecrire(() => Object.assign(f, { statut: 'acceptee', chantier_id: corps.chantier_id, etablissement_id: corps.etablissement_id, date_decision: '2026-11-25T10:00:00Z', decide_par: 'test@exemple.example', acceptee_malgre_alerte: !!corps.alertes, motif_acceptation: corps.motif ?? null }));
-        else ecrire(() => Object.assign(f, { statut: 'refusee', motif_refus: corps.motif, date_decision: '2026-11-25T10:00:00Z', decide_par: 'test@exemple.example' }));
+        ecrire(() => Object.assign(f, { statut: 'refusee', motif_refus: corps.motif, date_decision: '2026-11-25T10:00:00Z', decide_par: 'test@exemple.example' }));
         return rep({ ok: true });
       }
       if (u.pathname === '/actions') {
@@ -167,20 +157,21 @@ async function poserFauxReseau(page, options = {}) {
       return rep({ message: 'inconnu' }, 404);
     };
     window.__accesBase = { fetchImpl, jeton: 'jeton-fictif', claims: { role: 'authenticated', espace_base: 'espace-essai' } };
-  }, { factures: lignesTable(), chantiers: CHANTIERS, agences: AGENCES, fournisseurs: FOURNISSEURS, courriel: COURRIEL, lignesA1: LIGNES_A1, lectureEnPanne: false, refusValidation: '', listesEnPanne: false, reponseAjout: null, porteAjout: null, retardEcriture: 0, refusChangement: null, marquageTest: null, ibansFaux: null, fauxApresClic: null, ibansFauxEnPanne: false, ...options });
+  }, { factures: lignesTable(), chantiers: CHANTIERS, agences: AGENCES, fournisseurs: FOURNISSEURS, courriel: COURRIEL, lignesA1: LIGNES_A1, lectureEnPanne: false, refusValidation: '', listesEnPanne: false, reponseAjout: null, porteAjout: null, retardEcriture: 0, refusChangement: null, marquageTest: null, ibansFaux: null, ibansFauxEnPanne: false, ...options });
   // Le PDF fictif (ou un contenu illisible) est servi comme le ferait le stockage signé ; l'en-tête CORS laisse le lecteur le lire.
   await page.route('**/storage/v1/object/sign/**', (route) => route.fulfill({ status: 200, contentType: 'application/pdf',
     headers: { 'access-control-allow-origin': '*' }, body: options.pdfIllisible ? Buffer.from('ceci n’est pas un PDF') : pdfFictif(options.pagesPdf) }));
 }
 const appelsVers = (page, chemin) => page.evaluate((c) => window.__appels.filter((a) => a.chemin === c).map((a) => a.corps), chemin);
 /** PR A1 : les gestes partis par la porte (POST /action/<nom>), remis sous la forme de l'ancien webhook (`decision` ou `action` ajouté) pour comparer aux corps d'avant. */
-const decisionsPorte = (page) => page.evaluate(() => window.__appels.filter((a) => /^\/action\/(accepter|refuser)_facture$/.test(a.chemin)).map((a) => ({ ...a.corps, decision: a.chemin.includes('accepter') ? 'accepter' : 'refuser' })));
+const decisionsPorte = (page) => page.evaluate(() => window.__appels.filter((a) => /^\/action\/refuser_facture$/.test(a.chemin)).map((a) => ({ ...a.corps, decision: 'refuser' })));
 const gestesPorte = (page) => page.evaluate(() => window.__appels.filter((a) => /^\/action\/(rouvrir_facture|relier_chantier|creer_agence|creer_chantier|modifier_chantier|valider_rapprochement|refuser_suggestion|reprendre_suggestion|dissocier_rapprochement)$/.test(a.chemin))
   .map((a) => ({ ...a.corps, action: a.chemin === '/action/rouvrir_facture' ? 'rouvrir' : a.chemin.slice('/action/'.length) })));
 
 async function ouvrirListe(page, options) {
   await ecrireDocument('base_parametres/connexion', FICHE(options?.adresseBase)); // `options.adresseBase` : une autre adresse de base (A1-12 : .supabase.co inventée)
   await poserFauxReseau(page, options);
+  if (options?.allume) await poserComptage(page); // espace où les « contrôles passés » sont allumés (tout espace neuf)
   await connecter(page, undefined, { route: 'achatsfactures/liste' });
   await expect(page.getByRole('heading', { name: 'Factures', level: 1 })).toBeVisible();
   await expect(page.locator('[data-etat="chargement"]')).toHaveCount(0);
@@ -241,7 +232,7 @@ test('SIA-7 (LF-a A-2) lignes reliées à aucun article, ou vue des étiquettes 
 test('E1 un clic sur une carte ouvre l\'Examiner : PDF dessiné, champs, trois lignes et contrôles (ni score, ni message d\'e-mail)', async ({ page }, info) => {
   await ouvrirExaminer(page, 'a1');
   await expect(page.getByRole('heading', { name: 'Point Q Matériaux', level: 1 })).toBeVisible();
-  await expect(page.locator('[data-bloc="decision"] [data-action="accepter"]')).toHaveCount(1) /* A4 : plus d'étiquette « À traiter » */;
+  await sansAccepter(page);
   await expect(page.locator('canvas.pdf-page').first()).toBeVisible({ timeout: 15000 });
   await capturer(page, info, 'E1-examiner-pdf');
   await versVerifications(page);
@@ -302,7 +293,7 @@ const photo = async (page, nom) => { if (process.env.CAPTURES_LECTURE) await pag
 const enLecture = () => ({ a2: { extraction_erreur: 'lecture non branchée', created_at: new Date().toISOString() } });
 const finirLecture = (page) => page.evaluate(() => Object.assign(window.__faux.factures.find((x) => x.id === 'a2'), { extraction_erreur: null, numero: 'FA-LUE-0001' }));
 
-test('1 lecture en cours : un rond qui tourne, la fiche se met à jour toute seule sans perdre le chantier ni l’agence choisis', async ({ page }) => {
+test('1 lecture en cours : un rond qui tourne, la fiche se met à jour toute seule sans perdre l’agence choisie', async ({ page }) => {
   await page.clock.install();
   await ouvrirExaminer(page, 'a2', { remplacements: enLecture() });
   await page.evaluate(() => { window.__marqueLecture = 'meme-page'; });
@@ -310,13 +301,11 @@ test('1 lecture en cours : un rond qui tourne, la fiche se met à jour toute seu
   await expect(mot).toContainText('Lecture en cours');
   await expect(mot).not.toContainText(/[Rr]echarge/);
   await expect(mot.locator('[data-role="rond-lecture"]')).toHaveCSS('animation-name', 'rond-lecture');
-  const decision = bloc(page, 'decision');
   const numero = bloc(page, 'champs').locator('[data-champ="numero"]');
-  await decision.getByRole('combobox', { name: /Chantier/ }).click();
-  await page.getByRole('option', { name: /Villa Orvaline/ }).click();
+  await validerLAgence(page, /Point Q/);
   const agence = await bloc(page, 'champs').locator('[data-role="case-agence"]').innerText();
   await photo(page, '1-lecture-en-cours');
-  await decision.getByRole('combobox', { name: /Chantier/ }).focus();
+  await bloc(page, 'champs').locator('[data-role="case-agence"]').click(); // le curseur est dans la recherche de la liste ouverte
   await finirLecture(page);
   await page.clock.fastForward(11_000); // le curseur est dans un champ : la page n'est pas redessinée sous les doigts
   await expect(mot).toContainText('Lecture en cours');
@@ -324,7 +313,6 @@ test('1 lecture en cours : un rond qui tourne, la fiche se met à jour toute seu
   await page.clock.fastForward(11_000);
   await expect(numero).toContainText('FA-LUE-0001');
   await expect(mot).toHaveCount(0);
-  await expect(decision.getByRole('combobox', { name: /Chantier/ })).toHaveValue(/Villa Orvaline/);
   await expect(bloc(page, 'champs').locator('[data-role="case-agence"]')).toContainText(agence);
   expect(await page.evaluate(() => window.__marqueLecture)).toBe('meme-page');
   await photo(page, '2-lecture-finie');
@@ -402,30 +390,30 @@ test('B9 facture sans numéro : la case vide montre « – » + ⓘ avec sa bull
   await capturer(page, info, 'B9-facture-champs-tiret-info');
 });
 
-test('A1-11 E3 accepter (par la porte, zéro webhook) : l\'agence est proposée d\'après le SIRET, le corps envoyé n\'a ni identité ni champ en trop', async ({ page }, info) => {
-  await ouvrirExaminer(page, 'a1');
+test('A1-11 E3 l\'agence proposée d\'après le SIRET, validée par sa coche : la facture compte (par la porte, zéro webhook), le corps envoyé n\'a ni identité ni champ en trop, aucun bouton « Accepter »', async ({ page }, info) => {
+  await ouvrirExaminer(page, 'a1', { allume: true });
   await versVerifications(page);
   await expect(bloc(page, 'champs').locator('[data-role="case-agence"][data-style="proposee"]')).toBeVisible();
   await expect(bloc(page, 'champs').locator('[data-role="case-agence"]')).toContainText(/Point Q Matériaux/);
+  await sansAccepter(page);
   await capturer(page, info, 'E3-decision');
-  await bloc(page, 'decision').locator('[data-action="accepter"]').click();
-  await expect(page.locator('[data-bloc="decision"] [data-action="accepter"]')).toHaveCount(0) /* A4 : plus d'étiquette « Traitée » */;
-  const corps = await decisionsPorte(page);
-  expect(corps).toHaveLength(1);
-  expect(corps[0]).toEqual({ facture_id: 'a1', decision: 'accepter', chantier_id: null, etablissement_id: 'ag1' });
+  await validerLAgence(page);
+  await attendreComptee(page, 'a1');
+  expect(await agencesChoisies(page)).toEqual([{ facture_id: 'a1', agence_id: 'ag1' }]);
   expect([...await appelsVers(page, '/validation'), ...await appelsVers(page, '/actions')], 'A1-11 : zéro webhook').toEqual([]);
+  await sansAccepter(page);
   await expect(bloc(page, 'decision').locator('[data-role=\"decision-prise\"]')).toHaveCount(0); // A4 : la carte « Décision » est retirée
 });
 
-test('A21-3 après une décision dans l\'Examiner, le nombre jaune « Factures en cours » du menu baisse tout de suite', async ({ page }) => {
-  await ouvrirExaminer(page, 'a1');
+test('A21-3 quand une facture compte dans l\'Examiner, le nombre jaune « Factures en cours » du menu baisse tout de suite', async ({ page }) => {
+  await ouvrirExaminer(page, 'a1', { allume: true });
   const entreeMenu = page.locator('.menu .menu-entree[data-chemin="achatsfactures/liste/a-examiner"]');
   await expect(entreeMenu).not.toHaveAttribute('data-compteur', '');
   const avant = Number(await entreeMenu.getAttribute('data-compteur'));
   expect(avant).toBeGreaterThan(0);
   await versVerifications(page);
-  await bloc(page, 'decision').locator('[data-action="accepter"]').click();
-  await expect(page.locator('[data-bloc="decision"] [data-action="accepter"]')).toHaveCount(0) /* A4 : plus d'étiquette « Traitée » */;
+  await validerLAgence(page);
+  await attendreComptee(page, 'a1');
   await expect(entreeMenu).toHaveAttribute('data-compteur', String(avant - 1));
 });
 
@@ -450,26 +438,20 @@ test('A1-13 E4 rejeter un doublon (spec 10, PR 10c) : si le serveur refuse, la f
 /** a2 avec un numéro relu sur l'image de la facture : seule alerte « orange » qui reste côté SIRET depuis que l'annuaire n'est plus consulté (12/12/2026). */
 const A2_RELU_SUR_IMAGE = () => ({ ...listeComplete().find((f) => f.id === 'a2').extraction, avertissements: ['identite_completee_par_image'] });
 
-test('E5 accepter malgré une alerte : le bouton attend un motif d\'au moins 3 caractères, qui part avec les alertes', async ({ page }) => {
-  await ouvrirExaminer(page, 'a2', { remplacements: { a2: { extraction: A2_RELU_SUR_IMAGE() } } }); // numéro relu sur l'image : alerte orange (12/12/2026 : l'annuaire n'en donne plus)
+test('E5 un point reste à vérifier : l\'agence validée ne fait pas compter la facture ; aucun motif n\'est demandé, aucun bouton ne passe outre', async ({ page }) => {
+  await ouvrirExaminer(page, 'a2', { allume: true, remplacements: { a2: { extraction: A2_RELU_SUR_IMAGE() } } }); // numéro relu sur l'image : alerte orange (12/12/2026 : l'annuaire n'en donne plus)
   await versVerifications(page);
-  const decision = bloc(page, 'decision');
-  await expect(decision.locator('[data-role="alertes-decision"]')).toBeVisible();
+  await page.evaluate(() => { window.__faux.resteAVerifier = true; });
   await expect(bloc(page, 'champs').locator('[data-role="case-agence"]')).toContainText(/Loxbel Location/); // proposée d'après le SIRET
-  await expect(decision.locator('[data-action="accepter"]')).toBeDisabled();
-  await decision.locator('[data-champ="motif-acceptation"]').fill('ok');
-  await expect(decision.locator('[data-action="accepter"]')).toBeDisabled();
-  await decision.locator('[data-champ="motif-acceptation"]').fill('Vérifié avec le fournisseur par téléphone');
-  await expect(decision.locator('[data-action="accepter"]')).toBeEnabled();
-  await decision.locator('[data-action="accepter"]').click();
-  await expect(page.locator('[data-bloc="decision"] [data-action="accepter"]')).toHaveCount(0) /* A4 : plus d'étiquette « Traitée » */;
-  const corps = (await decisionsPorte(page))[0];
-  expect(corps.etablissement_id).toBe('ag2');
-  expect(corps.motif).toBe('Vérifié avec le fournisseur par téléphone');
-  expect(corps.alertes.length).toBeGreaterThan(0);
+  await sansAccepter(page);
+  await validerLAgence(page);
+  await expect(bloc(page, 'champs').locator('[data-erreur="agence"]')).toContainText('D’abord les contrôles');
+  expect(await agencesChoisies(page)).toEqual([{ facture_id: 'a2', agence_id: 'ag2' }]);
+  expect(await page.evaluate(() => window.__faux.factures.find((f) => f.id === 'a2').statut)).toBe('a_valider');
+  await sansAccepter(page);
 });
 
-test('C2-1 IBAN différent de celui des factures acceptées : UNE ligne orange, « Accepter » simple (pas « malgré les alertes »), aucun champ motif, l’envoi ne porte ni alerte IBAN ni motif', async ({ page }, info) => {
+test('C2-1 IBAN différent de celui des factures acceptées : UNE ligne orange, aucun bouton « Accepter » ni champ motif', async ({ page }, info) => {
   await ouvrirExaminer(page, 'a1', { remplacements: { a1: { iban_normalise: IBAN_E }, h9: { iban_normalise: IBAN_D } } }); // la facture h9, acceptée, du même fournisseur porte un autre IBAN
   await versVerifications(page);
   const controle = bloc(page, 'controles').locator('li.controle', { hasText: 'IBAN' }).first();
@@ -477,21 +459,13 @@ test('C2-1 IBAN différent de celui des factures acceptées : UNE ligne orange, 
   await expect(controle).toHaveAttribute('data-etat', 'alerte');
   await expect(controle).toContainText('IBAN différent de celui que ce fournisseur utilisait');
   await expect(bloc(page, 'controles').locator('[data-role="synthese"]')).toContainText('1 point à vérifier'); // Contrôles 1 (22/12/2026) : plus de partie « avertissement » à part, l'IBAN compte comme un point (toujours sans motif)
-  const decision = bloc(page, 'decision');
-  await expect(decision.locator('[data-action="accepter"]')).toHaveText(/^\s*Accepter\s*$/);
-  await expect(decision.locator('[data-champ="motif-acceptation"]')).toHaveCount(0);
-  await expect(decision.locator('[data-action="accepter"]')).toBeEnabled();
+  await sansAccepter(page);
   await bloc(page, 'controles').scrollIntoViewIfNeeded();
   await photoControles(page, { path: `${DOSSIER}C2-1-iban-different-${info.project.name}.png` });
-  await decision.locator('[data-action="accepter"]').click();
-  await expect(page.locator('[data-bloc="decision"] [data-action="accepter"]')).toHaveCount(0) /* A4 : plus d'étiquette « Traitée » */;
-  const corps = (await decisionsPorte(page))[0];
-  expect(corps.motif ?? null).toBeNull();
-  expect((corps.alertes ?? []).some((a) => /iban/i.test(a.code ?? ''))).toBe(false);
   expect(await page.evaluate(() => window.__appelsRetires ?? [])).toEqual([]); // plus rien n'appelle les endpoints IBAN retirés
 });
 
-test('C2-3 clé de contrôle incorrecte (clé fausse, souvent mal lu) : UNE ligne orange en information, « Accepter » simple, aucun champ motif, l’envoi ne porte ni alerte IBAN ni motif (décision du 12/12/2026)', async ({ page }, info) => {
+test('C2-3 clé de contrôle incorrecte (clé fausse, souvent mal lu) : UNE ligne orange en information, aucun bouton « Accepter » ni champ motif (décision du 12/12/2026)', async ({ page }, info) => {
   await ouvrirExaminer(page, 'a1', { remplacements: { a1: { iban_normalise: 'FR7630006000011234567890188' }, h9: { iban_normalise: IBAN_D } } });
   await versVerifications(page);
   const controle = bloc(page, 'controles').locator('li.controle', { hasText: 'IBAN' }).first();
@@ -499,16 +473,9 @@ test('C2-3 clé de contrôle incorrecte (clé fausse, souvent mal lu) : UNE lign
   await expect(controle).toHaveAttribute('data-etat', 'alerte');
   await expect(controle).toContainText('Clé de contrôle de l’IBAN incorrecte : comparer avec le PDF');
   await expect(bloc(page, 'controles').locator('[data-role="synthese"]')).toContainText('1 point à vérifier'); // Contrôles 1 (22/12/2026) : plus de partie « avertissement » à part, l'IBAN compte comme un point (toujours sans motif)
-  const decision = bloc(page, 'decision');
-  await expect(decision.locator('[data-action="accepter"]')).toHaveText(/^\s*Accepter\s*$/);
-  await expect(decision.locator('[data-champ="motif-acceptation"]')).toHaveCount(0);
+  await sansAccepter(page);
   await bloc(page, 'controles').scrollIntoViewIfNeeded();
   await photoControles(page, { path: `${DOSSIER}C2-3-iban-invalide-${info.project.name}.png` });
-  await decision.locator('[data-action="accepter"]').click();
-  await expect(page.locator('[data-bloc="decision"] [data-action="accepter"]')).toHaveCount(0) /* A4 : plus d'étiquette « Traitée » */;
-  const corps = (await decisionsPorte(page))[0];
-  expect(corps.motif ?? null).toBeNull();
-  expect((corps.alertes ?? []).some((a) => /iban/i.test(a.code ?? ''))).toBe(false);
 });
 
 test('C2-2 premier IBAN d’un fournisseur (aucune facture acceptée avec IBAN) : ligne grise « rien à comparer », aucun avertissement, aucun motif', async ({ page }, info) => {
@@ -518,10 +485,9 @@ test('C2-2 premier IBAN d’un fournisseur (aucune facture acceptée avec IBAN) 
   await expect(controle).toHaveAttribute('data-etat', 'indisponible');
   await expect(controle).toContainText('Aucun IBAN sur ses factures qui comptent : rien à comparer'); // Contrôles 1 : « qui comptent »
   await expect(bloc(page, 'controles').locator('[data-role="synthese"]')).not.toContainText('avertissement');
-  // Contrôles 1 (décision prise seul n° 12) : a13 a ses lignes non lues, qui demandent désormais un motif ; l'IBAN, lui, n'en demande toujours aucun.
-  const motifs = bloc(page, 'decision').locator('[data-role="alertes-decision"]');
-  await expect(motifs).toContainText('Lignes non lues : obligatoire');
-  await expect(motifs).not.toContainText('IBAN');
+  // Contrôles 1 (décision prise seul n° 12) : a13 a ses lignes non lues, un point à passer ; l'IBAN, lui, n'en est pas un. 23/12/2026 : plus aucun motif.
+  await expect(bloc(page, 'controles')).toContainText('Lignes non lues : obligatoire');
+  await sansAccepter(page);
   await bloc(page, 'controles').scrollIntoViewIfNeeded();
   await photoControles(page, { path: `${DOSSIER}C2-2-premier-iban-${info.project.name}.png` });
 });
@@ -581,7 +547,7 @@ test('E7b PDF illisible : message clair et « Réessayer » (le reste de la page
   await expect(bloc(page, 'lignes').locator('[data-etat="lignes-vides"]')).toBeVisible();
 });
 
-test('E7c chantiers et agences illisibles : refuser reste possible, accepter non, « Réessayer » relit', async ({ page }) => {
+test('E7c chantiers et agences illisibles : rejeter reste possible, choisir l\'agence non, « Réessayer » relit', async ({ page }) => {
   await ouvrirListe(page);
   await page.evaluate(() => { window.__faux.listesEnPanne = true; });
   await page.locator('tr[data-facture="a1"], tr[data-facture="a1"]').first().click();
@@ -589,7 +555,7 @@ test('E7c chantiers et agences illisibles : refuser reste possible, accepter non
   await versVerifications(page);
   const decision = bloc(page, 'decision');
   await expect(decision.locator('[data-etat="listes-illisibles"]')).toBeVisible();
-  await expect(decision.locator('[data-action="accepter"]')).toBeDisabled();
+  await expect(bloc(page, 'champs').locator('[data-role="case-agence"]')).toHaveCount(0);
   await expect(decision.locator('[data-action="rejeter"]')).toBeEnabled();
 });
 
@@ -716,7 +682,7 @@ test('E10 le séparateur se déplace au clavier et reste borné (ordinateur) @sa
   expect(Number(await sep.getAttribute('aria-valuenow'))).toBe(30);
 });
 
-test('C2-4 IBAN masqué sur le document (lu tronqué) : ligne grise « non lisible en entier », ⓘ qui explique, synthèse sans avertissement, « Accepter » simple (13/12/2026)', async ({ page }, info) => {
+test('C2-4 IBAN masqué sur le document (lu tronqué) : ligne grise « non lisible en entier », ⓘ qui explique, synthèse sans avertissement, aucun motif (13/12/2026)', async ({ page }, info) => {
   await ouvrirExaminer(page, 'a1', { remplacements: { a1: { iban_normalise: 'FR763000370866' } } });
   await versVerifications(page);
   const controle = bloc(page, 'controles').locator('li.controle', { hasText: 'IBAN' }).first();
@@ -729,19 +695,17 @@ test('C2-4 IBAN masqué sur le document (lu tronqué) : ligne grise « non lisib
   await expect(controle.locator('.bulle-info')).toContainText('rien à comparer');
   await bloc(page, 'controles').scrollIntoViewIfNeeded();
   await photoControles(page, { path: `${DOSSIER}C2-4-iban-masque-${info.project.name}.png` });
-  await expect(bloc(page, 'decision').locator('[data-action="accepter"]')).toHaveText(/^\s*Accepter\s*$/);
+  await sansAccepter(page);
 });
 
-test('T2 facture acceptée (essai réel du 28/11/2026) : « Nos contrôles » ne dit plus « avant d\'accepter », les états restent', async ({ page }, info) => {
-  await ouvrirExaminer(page, 'a2', { remplacements: { a2: { extraction: A2_RELU_SUR_IMAGE() } } }); // alerte orange (numéro relu sur l'image) : il faut un motif pour accepter
+test('T2 facture qui compte (essai réel du 28/11/2026) : « Nos contrôles » ne dit plus « avant d\'accepter », les états restent', async ({ page }, info) => {
+  await ouvrirExaminer(page, 'a2', { allume: true, remplacements: { a2: { extraction: A2_RELU_SUR_IMAGE() } } }); // alerte orange (numéro relu sur l'image)
   await versVerifications(page);
   const controles = bloc(page, 'controles');
   await expect(controles.locator('[data-role="synthese"]')).toContainText('à vérifier');
   const etatsAvant = await controles.locator('[data-controle]').evaluateAll((l) => l.map((e) => e.dataset.etat ?? ''));
-  const decision = bloc(page, 'decision');
-  await decision.locator('[data-champ="motif-acceptation"]').fill('Vérifié avec le fournisseur par téléphone');
-  await decision.locator('[data-action="accepter"]').click();
-  await expect(page.locator('[data-bloc="decision"] [data-action="accepter"]')).toHaveCount(0) /* A4 : plus d'étiquette « Traitée » */;
+  await validerLAgence(page); // le serveur (faux) trouve ses contrôles passés
+  await attendreComptee(page, 'a2');
   await expect(controles.locator('[data-role="synthese"]')).toContainText('relevé');
   await expect(controles.locator('[data-role="synthese"]')).not.toContainText('à vérifier'); // la synthèse seulement : la phrase du SIRET relu sur l'image contient « à vérifier »
   expect(await controles.locator('[data-controle]').evaluateAll((l) => l.map((e) => e.dataset.etat ?? ''))).toEqual(etatsAvant);
@@ -769,16 +733,17 @@ const SUPABASE = () => ({ adresseBase: https('abcdefghijklmnop.supabase.co') });
 const appelsPorte = (page) => page.evaluate(() => window.__appels.filter((a) => a.chemin.startsWith('/action/')));
 const authsVers = (page, chemin) => page.evaluate((c) => window.__appels.filter((a) => a.chemin === c).map((a) => a.auth), chemin);
 
-test('A1-12 base Supabase : « Accepter » part par le webhook « validation » avec un ticket neuf, corps inchangé ; zéro appel à la porte /action', async ({ page }, info) => {
-  await ouvrirExaminer(page, 'a1', SUPABASE());
+test('A1-12 base Supabase : aucun bouton pour faire compter une facture, la fiche dit pourquoi ; choisir l’agence n’envoie rien (ni webhook, ni porte)', async ({ page }, info) => {
+  await ouvrirExaminer(page, 'a1', { ...SUPABASE(), allume: true }); // même si la porte savait le faire : une base Supabase est toujours éteinte
   await versVerifications(page);
-  await bloc(page, 'decision').locator('[data-action="accepter"]').click();
-  await expect(page.locator('[data-bloc="decision"] [data-action="accepter"]')).toHaveCount(0) /* A4 : plus d'étiquette « Traitée » */;
-  expect(await appelsVers(page, '/validation')).toEqual([{ facture_id: 'a1', decision: 'accepter', chantier_id: null, etablissement_id: 'ag1' }]);
-  expect(await authsVers(page, '/validation')).toEqual(['Bearer ticket-essai']);
-  expect((await appelsVers(page, '/rest/v1/rpc/demander_ticket_n8n')).length).toBeGreaterThanOrEqual(1);
+  await sansAccepter(page);
+  await expect(bloc(page, 'decision').locator('[data-role="pas-allume"]')).toHaveText('Cette facture ne peut pas encore compter : les « contrôles passés » ne sont pas allumés dans cet espace.');
+  await expect(bloc(page, 'decision').locator('[data-action="rejeter"]')).toBeEnabled();
+  await validerLAgence(page);
+  await expect(bloc(page, 'champs').locator('[data-role="agence-en-attente"]')).toBeVisible();
+  expect(await appelsVers(page, '/validation')).toEqual([]);
   expect(await appelsPorte(page), 'A1-12 : aucun appel à la porte').toEqual([]);
-  await capturer(page, info, 'A1-12-supabase-acceptee');
+  await capturer(page, info, 'A1-12-supabase-sans-bouton');
 });
 
 test('A1-12 base Supabase : « Rejeter » (spec 10) part en ancien refus par le webhook « validation » avec un ticket, motif écrit en texte ; zéro appel à la porte /action', async ({ page }) => {
@@ -799,7 +764,7 @@ test('A1-12 base Supabase : « Rejeter » (spec 10) part en ancien refus par le 
 // Le faux service répond « ok » tout de suite mais la base ne montre le changement qu'après `retardEcriture` : la page doit se mettre à jour SANS rechargement.
 test('3 (relecture Fable) base Supabase : une facture dont l’agence est choisie n’a pas « ✕ Rejeter » (l’ancien refus ne vaut que pour une facture à valider)', async ({ page }) => {
   await ouvrirExaminer(page, 'h1', SUPABASE());
-  await expect(page.locator('[data-bloc="decision"] [data-action="accepter"]')).toHaveCount(0) /* A4 : plus d'étiquette « Traitée » */;
+  await sansAccepter(page);
   await expect(bloc(page, 'decision').locator('[data-action="rejeter"]')).toHaveCount(0);
   await expect(bloc(page, 'decision').locator('[data-action="rouvrir"]')).toHaveCount(0); // A4 : plus de « Rouvrir la facture »
 });
@@ -854,18 +819,19 @@ for (const [mode, options] of [['porte (Cloud SQL)', RETARD], ['Supabase (webhoo
   });
 }
 
-test('A30 accepter (page Examiner seule, service en retard) : statut et décision à jour sans rechargement', async ({ page }) => {
-  await ouvrirExaminer(page, 'a1', RETARD);
+test('A30 l’agence validée, la facture compte (page Examiner seule, service en retard) : statut et décision à jour sans rechargement', async ({ page }) => {
+  await ouvrirExaminer(page, 'a1', { ...RETARD, allume: true });
   await versVerifications(page);
   await poserMarque(page);
   const decision = bloc(page, 'decision');
-  await decision.locator('[data-action="accepter"]').click();
-  await expect(page.locator('[data-bloc="decision"] [data-action="accepter"]')).toHaveCount(0, { timeout: 500 }) /* A4 : plus d'étiquette « Traitée » */;
+  await validerLAgence(page);
+  await expect(decision.locator('[data-action="relier"]')).toBeVisible({ timeout: 1000 }); // tout de suite : avant même que la base montre le changement
   await expect(decision.locator('[data-role=\"decision-prise\"]')).toHaveCount(0); // A4 : la carte « Décision » est retirée
-  await expect(decision.locator('[data-action="accepter"]')).toHaveCount(0);
-  await expect(decision.locator('[data-action="relier"]')).toBeVisible(); // acceptée sans chantier : le bouton est proposé
+  await sansAccepter(page);
+  await expect(decision.locator('[data-action="relier"]')).toBeVisible(); // comptée sans chantier : le bouton est proposé
   await page.waitForTimeout(1300);
-  await expect(page.locator('[data-bloc="decision"] [data-action="accepter"]')).toHaveCount(0) /* A4 : plus d'étiquette « Traitée » */;
+  await expect(decision.locator('[data-action="relier"]')).toBeVisible();
+  await expect(bloc(page, 'champs').locator('[data-role="case-agence"][data-style="proposee"]')).toHaveCount(0);
   await sansRechargement(page);
 });
 
@@ -953,7 +919,7 @@ test('A32-2 « Changer de chantier » : même choix que pour relier, confirmatio
   await expect(ligneChantier(decision)).toContainText('Maison Brévent');
   await expect(page.locator('.toast')).toContainText('Chantier de la facture changé');
   // L'état de la facture ne change pas : toujours acceptée, même décision (date, personne).
-  await expect(page.locator('[data-bloc="decision"] [data-action="accepter"]')).toHaveCount(0) /* A4 : plus d'étiquette « Traitée » */;
+  await sansAccepter(page);
   // A4 : plus de carte « Décision » à comparer : la décision et l'agence de la facture n'ont pas bougé dans la base ; plus de « Rouvrir la facture ».
   expect(await page.evaluate(() => JSON.stringify(window.__faux.factures.map((f) => [f.id, f.statut, f.etablissement_id])))).toBe(facturesAvant);
   await expect(decision.locator('[data-action="rouvrir"]')).toHaveCount(0);
@@ -1131,7 +1097,7 @@ test('8.17 Examiner : navigateur « N sur M » sur une facture à valider (flèc
   // Une facture déjà décidée n'a pas de navigateur.
   await page.goto(page.url().replace(/examiner\/[^/]+$/, 'examiner/h9'));
   await expect(page.locator('[data-bloc="champs"] [data-champ="agence"]')).toBeVisible(); // A4 : la facture qui compte est dessinée (case « Agence » de « La facture »)
-  await expect(page.locator('[data-bloc="decision"] [data-action="accepter"]')).toHaveCount(0) /* A4 : plus d'étiquette « Traitée » */;
+  await sansAccepter(page);
   await expect(page.locator('[data-role="de-navigation"]')).toHaveCount(0);
 });
 
@@ -1147,12 +1113,12 @@ test('8.17 la poignée de largeur garde les flèches : ← → sur le séparateu
 
 test('8.17 après une décision le navigateur se relit : la facture décidée n’en a plus, une autre facture à valider voit son total baisser', async ({ page }) => {
   const autre = lignesTable().find((f) => f.statut === 'a_valider' && !f.archivee_le && f.id !== 'a1').id;
-  await ouvrirExaminer(page, 'a1');
+  await ouvrirExaminer(page, 'a1', { allume: true });
   const nav = page.locator('[data-role="de-navigation"] [data-role="de-nav-texte"]');
   const total = Number((await nav.innerText()).trim().split(' ')[2]);
   await versVerifications(page);
-  await bloc(page, 'decision').locator('[data-action="accepter"]').click();
-  await expect(page.locator('[data-bloc="decision"] [data-action="accepter"]')).toHaveCount(0) /* A4 : plus d'étiquette « Traitée » */;
+  await validerLAgence(page);
+  await attendreComptee(page, 'a1');
   await expect(page.locator('[data-role="de-navigation"]')).toHaveCount(0); // décidée : plus de navigateur
   await page.evaluate((id) => { location.hash = `#/achatsfactures/examiner/${id}`; }, autre);
   await expect(page.locator('[data-role="de-navigation"] [data-role="de-nav-texte"]')).toHaveText(new RegExp(`^\\d+ sur ${total - 1}$`));
@@ -1176,98 +1142,64 @@ async function capturerCadres(page, info, nom) {
 const motsVisibles = (zone) => zone.evaluate((el) => [el.innerText, ...[...el.querySelectorAll('[aria-label],[title],[placeholder]')].map((n) => `${n.getAttribute('aria-label') ?? ''} ${n.getAttribute('title') ?? ''} ${n.getAttribute('placeholder') ?? ''}`),
   ...[...el.querySelectorAll('[role="tooltip"]')].map((n) => n.textContent)].join(' \n '));
 const couleurDe = (page, variable) => page.evaluate((v) => { const t = document.createElement('i'); t.style.color = getComputedStyle(document.documentElement).getPropertyValue(v); document.body.append(t); const c = getComputedStyle(t).color; t.remove(); return c; }, variable);
-const BULLE_M1 = 'Aucun chantier relié : choisis-en un dans la liste, ou crée-le tout en bas de la liste.';
-const BULLE_M2 = 'Agence non reconnue sur la facture : choisis-la dans la liste, ou crée-la tout en bas de la liste. Obligatoire pour accepter.';
+const BULLE_M2 = 'Agence non reconnue sur la facture : choisis-la dans la liste, ou crée-la tout en bas de la liste. Obligatoire pour que la facture compte.';
 
-test('5.1 FS-5 deux cadres, dans l’ordre Ta décision, Chantier ; l’agence est la case « Agence » de « La facture »', async ({ page }, info) => {
+test('5.1 FS-5 plus aucun cadre « Ta décision » ni « Chantier » (23/12/2026) ; l’agence est la case « Agence » de « La facture », « Rejeter » reste', async ({ page }, info) => {
   test.skip(estTelephone(page), 'ordinateur seulement (décision de Jérôme du 01/12/2026)');
   await ouvrirExaminer(page, 'a2');
-  const cadres = bloc(page, 'decision').locator('[data-cadre]');
-  await expect(cadres).toHaveCount(2);
-  expect(await cadres.evaluateAll((l) => l.map((e) => e.dataset.cadre))).toEqual(['decision', 'chantier']);
-  expect(await cadres.evaluateAll((l) => l.map((e) => e.querySelector('h2').firstChild.textContent))).toEqual(['Ta décision', 'Chantier']);
+  await expect(page.locator('[data-cadre]')).toHaveCount(0);
+  await expect(page.locator('[data-role="examiner"]')).not.toContainText(/Ta décision|Compter la facture/);
+  await sansAccepter(page);
   await expect(cadre(page, 'agence').locator('.etiquette').first()).toHaveText('Agence obligatoire');
   await expect(cadre(page, 'agence').locator('[data-role="case-agence"]')).toBeVisible();
-  await expect(bloc(page, 'decision').locator('[data-action="accepter"]')).toHaveCount(1); // les boutons restent lus par la pile : [data-bloc="decision"] [data-action]
-  await capturerCadres(page, info, '5-1-trois-cadres');
+  await expect(bloc(page, 'decision').locator('[data-action="rejeter"]')).toHaveCount(1);
+  await capturerCadres(page, info, '5-1-sans-cadre');
 });
 
-test('LA-1 « Ta décision » tout en haut de la colonne de droite : boutons sous le titre, puis points d’attention, puis motif ; comptée, le reste de la décision passe sous « La facture »', async ({ page }) => {
+test('LA-1 à contrôler : « Rejeter » en haut de la colonne de droite ; comptée, le reste passe sous « La facture »', async ({ page }) => {
   test.skip(estTelephone(page), 'ordinateur seulement');
-  await ouvrirExaminer(page, 'a14'); // doublon : une alerte
+  await ouvrirExaminer(page, 'a14', { allume: true }); // doublon : une alerte
   const panneau = page.locator('[data-role="panneau-verifications"]');
-  // A4 (FS-2) : avec une alerte, la carte « Nos contrôles » s'ouvre d'office sous la barre ; « Ta décision » est le premier bloc après elle.
+  // A4 (FS-2) : avec une alerte, la carte « Nos contrôles » s'ouvre d'office sous la barre ; la zone des gestes est le premier bloc après elle.
   const blocs = () => panneau.locator(':scope > [data-bloc]:not([data-bloc="controles"])');
   await expect(blocs().first()).toHaveAttribute('data-bloc', 'decision');
   await expect(cadre(page, 'agence').locator('[data-role="case-agence"][data-style="proposee"]')).toBeVisible();
-  const haut = async (s) => (await cadre(page, 'decision').locator(s).first().boundingBox()).y;
-  const y = [await haut('h2'), await haut('[data-action="accepter"]'), await haut('[data-role="alertes-decision"]'), await haut('[data-champ="motif-acceptation"]')];
-  expect(y).toEqual([...y].sort((a, b) => a - b));
-  await expect(cadre(page, 'decision').locator('[data-action="accepter"]')).toBeDisabled();
-  await cadre(page, 'decision').locator('[data-champ="motif-acceptation"]').fill('Vérifié au téléphone');
-  await cadre(page, 'decision').locator('[data-action="accepter"]').click();
-  await expect(page.locator('[data-bloc="decision"] [data-action="accepter"]')).toHaveCount(0) /* A4 : plus d'étiquette « Traitée » */;
-  // A4 (brief §3.6) : une fois la facture comptée, ce qui reste de la décision (« Chantier : », « Relier », « Changer de chantier ») passe sous « La facture ».
+  await sansAccepter(page);
+  await validerLAgence(page);
+  await attendreComptee(page, 'a14');
+  // A4 (brief §3.6) : une fois la facture comptée, ce qui reste (« Chantier : », « Relier », « Changer de chantier ») passe sous « La facture ».
   await expect(blocs().first()).toHaveAttribute('data-bloc', 'champs');
   expect(await blocs().evaluateAll((l) => l.map((e) => e.dataset.bloc).slice(0, 2))).toEqual(['champs', 'decision']);
 });
 
-test('LA-1b chantier fermé : « Accepter » grisé, sa raison est dite sous les boutons dans « Ta décision »', async ({ page }) => {
+test('LA-1d refus du serveur : le message est sous la case « Agence », la facture ne compte pas', async ({ page }) => {
   test.skip(estTelephone(page), 'ordinateur seulement');
-  await ouvrirExaminer(page, 'a1');
-  await expect(cadre(page, 'agence').locator('[data-role="case-agence"][data-style="proposee"]')).toBeVisible();
-  await expect(cadre(page, 'decision').locator('[data-role="aide-chantier-ferme"]')).toHaveCount(0);
-  await cadre(page, 'chantier').getByRole('combobox').click();
-  await cadre(page, 'chantier').getByRole('option', { name: /Atelier Lorvan/ }).click(); // chantier terminé
-  await expect(cadre(page, 'decision').locator('[data-action="accepter"]')).toBeDisabled();
-  await expect(cadre(page, 'decision').locator('[data-role="aide-chantier-ferme"]')).toHaveText('« Accepter » est grisé. Ce chantier est terminé : choisis un autre chantier.');
-});
-
-test('LA-1c agence proposée : une ligne sous les boutons la nomme ; choisie à la main, la ligne disparaît', async ({ page }) => {
-  test.skip(estTelephone(page), 'ordinateur seulement');
-  await ouvrirExaminer(page, 'a1');
-  const ligne = cadre(page, 'decision').locator('[data-role="agence-a-verifier"]');
-  await expect(ligne).toHaveText(/^Agence proposée : Point Q Matériaux.*, vérifie-la plus bas$/);
-  await cadre(page, 'agence').locator('[data-role="case-agence"]').click();
-  await cadre(page, 'agence').getByRole('option', { name: /Loxbel Location/ }).click();
-  await expect(ligne).toHaveCount(0);
-});
-
-test('LA-1d refus du serveur : le message est sous les boutons, avant les points d’attention', async ({ page }) => {
-  test.skip(estTelephone(page), 'ordinateur seulement');
-  await ouvrirExaminer(page, 'a14');
+  await ouvrirExaminer(page, 'a14', { allume: true });
   await expect(cadre(page, 'agence').locator('[data-role="case-agence"][data-style="proposee"]')).toBeVisible();
   await page.evaluate(() => { window.__faux.refusValidation = 'Refusé pour l’essai.'; });
-  await cadre(page, 'decision').locator('[data-champ="motif-acceptation"]').fill('Vérifié au téléphone');
-  await cadre(page, 'decision').locator('[data-action="accepter"]').click();
-  const erreur = cadre(page, 'decision').locator('[data-erreur="decision"]');
+  await validerLAgence(page);
+  const erreur = cadre(page, 'agence').locator('[data-erreur="agence"]');
   await expect(erreur).toContainText('Refusé pour l’essai.');
   const y = async (l) => (await l.boundingBox()).y;
-  expect(await y(cadre(page, 'decision').locator('[data-action="accepter"]'))).toBeLessThan(await y(erreur));
-  expect(await y(erreur)).toBeLessThan(await y(cadre(page, 'decision').locator('[data-role="alertes-decision"]')));
-  // la phrase grise du motif tient dans le champ
-  await cadre(page, 'decision').locator('[data-champ="motif-acceptation"]').fill('');
-  expect(await cadre(page, 'decision').locator('[data-champ="motif-acceptation"]').evaluate((e) => e.scrollHeight <= e.clientHeight + 1)).toBe(true);
+  expect(await y(cadre(page, 'agence').locator('[data-role="case-agence"]'))).toBeLessThan(await y(erreur));
+  expect(await page.evaluate(() => window.__faux.factures.find((f) => f.id === 'a14').statut)).toBe('a_valider');
 });
 
-test('5.2 le cadre Chantier porte le badge « facultatif » ; on peut accepter sans chantier', async ({ page }) => {
+test('5.2 le chantier est facultatif : la facture compte sans chantier, et se relie ensuite', async ({ page }) => {
   test.skip(estTelephone(page), 'ordinateur seulement');
-  await ouvrirExaminer(page, 'a1');
-  const c = cadre(page, 'chantier');
-  await expect(c.locator('[data-role="badge-cadre"]')).toHaveText('facultatif');
-  await expect(c).toContainText('Tu peux accepter sans chantier et relier la facture plus tard, depuis cet écran.');
-  await expect(bloc(page, 'decision').locator('[data-action="accepter"]')).toBeEnabled();
-  await bloc(page, 'decision').locator('[data-action="accepter"]').click();
-  await expect(page.locator('[data-bloc="decision"] [data-action="accepter"]')).toHaveCount(0) /* A4 : plus d'étiquette « Traitée » */;
-  expect((await decisionsPorte(page))[0].chantier_id).toBeNull();
+  await ouvrirExaminer(page, 'a1', { allume: true });
+  await validerLAgence(page);
+  await attendreComptee(page, 'a1');
+  expect(Object.keys((await agencesChoisies(page))[0]).sort()).toEqual(['agence_id', 'facture_id']);
+  await expect(bloc(page, 'decision').locator('[data-action="relier"]')).toBeVisible();
 });
 
-test('5.3 sans agence choisie, « Accepter » est éteint et la bulle explique pourquoi', async ({ page }, info) => {
+test('5.3 sans agence choisie, rien ne fait compter la facture et la bulle explique pourquoi', async ({ page }, info) => {
   test.skip(estTelephone(page), 'ordinateur seulement');
   await ouvrirExaminer(page, 'a3'); // aucune agence devinée
   const c = cadre(page, 'agence');
   await expect(c.locator('[data-role="badge-cadre"]')).toHaveText('obligatoire');
-  await expect(bloc(page, 'decision').locator('[data-action="accepter"]')).toBeDisabled();
+  await sansAccepter(page);
   // 23/12/2026 (liste de choix unique) : « À choisir » à la place de « – », le même ⓘ à côté.
   await expect(c.locator('[data-role="case-agence"]')).toContainText('À choisir');
   const bulle = c.locator('.case-agence-ligne [data-role="bulle-info"]');
@@ -1275,35 +1207,6 @@ test('5.3 sans agence choisie, « Accepter » est éteint et la bulle explique p
   await c.locator('.case-agence-ligne button[data-role="info"]').hover();
   await expect(bulle).toBeVisible();
   await capturerCadres(page, info, '5-3-agence-obligatoire');
-});
-
-test('5.4 la dernière ligne de chaque liste ouverte est « Créer … » ; aucun bouton à côté du champ ; la création choisit aussitôt la valeur créée', async ({ page }, info) => {
-  test.skip(estTelephone(page), 'ordinateur seulement');
-  await ouvrirExaminer(page, 'a1');
-  await expect(cadre(page, 'agence').locator('[data-role="case-agence"][data-style="proposee"]')).toBeVisible(); // l'agence proposée arrive après l'ouverture : attendre avant d'ouvrir une liste (elle redessine les cadres)
-  // aucun bouton « Chantier » ou « Agence » à côté des champs
-  await expect(cadre(page, 'chantier').locator('button:not([data-role="info"]):not(.champ-intelligent-effacer)')).toHaveCount(0);
-  await expect(cadre(page, 'agence').locator('button:not([data-role="info"])')).toHaveCount(2); // la case et sa coche verte (aucun bouton « Créer » à côté)
-  const champCh = cadre(page, 'chantier').getByRole('combobox', { name: 'Chantier' });
-  await champCh.click();
-  const optionsCh = cadre(page, 'chantier').getByRole('option');
-  await expect(optionsCh.last()).toHaveText('Créer un chantier');
-  await page.evaluate(() => { document.documentElement.dataset.theme = 'sombre'; });
-  await capturerCadres(page, info, '5-4-liste-chantier-creer-sombre');
-  await optionsCh.last().click();
-  const fenetre = page.getByRole('dialog');
-  await expect(fenetre.getByRole('heading', { name: 'Nouveau chantier' })).toBeVisible();
-  await fenetre.getByRole('button', { name: 'Créer le chantier' }).click(); // nom vide : refus de forme, la fenêtre reste
-  await expect(fenetre.locator('[data-erreur="fenetre"]')).toContainText('Le nom du chantier est obligatoire.');
-  await fenetre.locator('[data-champ="nom"]').fill('École des essais');
-  await fenetre.getByRole('button', { name: 'Créer le chantier' }).click();
-  await expect(page.getByRole('dialog')).toHaveCount(0);
-  await expect(champCh).toHaveValue(/École des essais/);
-  await expect(page.locator('.toast')).toContainText('Chantier ajouté : École des essais'); // comme le « + Chantier » du volet
-  expect((await gestesPorte(page)).filter((g) => g.action === 'creer_chantier')).toEqual([{ nom: 'École des essais', statut: 'en_preparation', action: 'creer_chantier' }]);
-  await bloc(page, 'decision').locator('[data-action="accepter"]').click();
-  await expect(page.locator('[data-bloc="decision"] [data-action="accepter"]')).toHaveCount(0) /* A4 : plus d'étiquette « Traitée » */;
-  expect((await decisionsPorte(page))[0].chantier_id).toBe('ch-neuf'); // la valeur créée était bien choisie
 });
 
 test('5.4b agence : la dernière ligne de la liste est « Créer une agence » (texte fixe) ; elle reste seule quand la recherche ne trouve rien', async ({ page }, info) => {
@@ -1355,7 +1258,6 @@ test('5.5c chercher filtre sans effacer le choix : la liste reste ouverte ; quit
   await expect(options).toHaveCount(1);
   await expect(options.first().locator('b')).toHaveText('Lox'); // ce qui est tapé ressort
   await expect(champ).toContainText('Point Q Matériaux'); // le choix n'a pas été effacé
-  await expect(bloc(page, 'decision').locator('[data-action="accepter"]')).toBeEnabled();
   await page.locator('h1').click(); // quitter la liste sans choisir
   await expect(page.locator('[data-role="menu-case"]')).toHaveCount(0);
   await expect(champ).toContainText('Point Q Matériaux');
@@ -1385,78 +1287,33 @@ test('5.9 options de champIntelligent sans effet par défaut (comportement) : ni
   expect(r.sansCreation.creer).toEqual([]);
 });
 
-test('5.10 refus du serveur à la création d’un chantier : la fenêtre reste ouverte avec le message, rien n’est choisi ni annoncé', async ({ page }) => {
-  test.skip(estTelephone(page), 'ordinateur seulement');
-  await ouvrirExaminer(page, 'a1');
-  await expect(cadre(page, 'agence').locator('[data-role="case-agence"][data-style="proposee"]')).toBeVisible();
-  await page.evaluate(() => { window.__faux.refusCreationChantier = 'Création refusée : chantier en double.'; });
-  await cadre(page, 'chantier').getByRole('combobox').click();
-  await cadre(page, 'chantier').getByRole('option').last().click();
-  const fenetre = page.getByRole('dialog');
-  await fenetre.locator('[data-champ="nom"]').fill('Chantier refusé');
-  await fenetre.getByRole('button', { name: 'Créer le chantier' }).click();
-  await expect(fenetre.locator('[data-erreur="fenetre"]')).toContainText('Création refusée : chantier en double.');
-  await expect(fenetre).toBeVisible();
-  await expect(fenetre.locator('[data-champ="nom"]')).toHaveValue('Chantier refusé'); // la saisie est gardée
-  await expect(page.locator('.toast')).toHaveCount(0);
-  await fenetre.getByRole('button', { name: 'Annuler' }).click();
-  await expect(cadre(page, 'chantier').locator('[data-role="donnee-manquante"]')).toHaveCount(1); // toujours aucun chantier
-});
-
-test('5.11 au clavier : flèches bas puis Entrée sur « Créer un chantier » ouvre la fenêtre ; clients déjà connus proposés dans « Client »', async ({ page }) => {
-  test.skip(estTelephone(page), 'ordinateur seulement');
-  await ouvrirExaminer(page, 'a1');
-  await expect(cadre(page, 'agence').locator('[data-role="case-agence"][data-style="proposee"]')).toBeVisible();
-  const champ = cadre(page, 'chantier').getByRole('combobox', { name: 'Chantier' });
-  await champ.click();
-  await page.keyboard.press('ArrowDown', { delay: 20 }); await page.keyboard.press('ArrowDown'); await page.keyboard.press('ArrowDown'); // 2 chantiers, puis la ligne « Créer »
-  await expect(cadre(page, 'chantier').locator('.suggestion-creer.actif')).toHaveText('Créer un chantier');
-  await page.keyboard.press('Enter');
-  const fenetre = page.getByRole('dialog');
-  await expect(fenetre.getByRole('heading', { name: 'Nouveau chantier' })).toBeVisible();
-  await fenetre.locator('[data-champ="client"]').fill('Client fic');
-  await expect(fenetre.getByRole('option', { name: 'Client fictif' })).toBeVisible(); // client d'un chantier existant
-});
-
-test('5.12 listes illisibles : les champs sont éteints, pas de « – ⓘ » trompeur, message et « Réessayer » inchangés', async ({ page }) => {
+test('5.12 listes illisibles : la case est éteinte, pas de « – ⓘ » trompeur, message et « Réessayer » inchangés', async ({ page }) => {
   test.skip(estTelephone(page), 'ordinateur seulement');
   await ouvrirListe(page);
   await page.evaluate(() => { window.__faux.listesEnPanne = true; });
   await page.locator('tr[data-facture="a1"], tr[data-facture="a1"]').first().click();
   await expect(page.locator('[data-role="examiner"] [data-etat="chargement"]')).toHaveCount(0);
   await expect(bloc(page, 'decision').locator('[data-etat="listes-illisibles"]')).toBeVisible();
-  await expect(cadre(page, 'chantier').getByRole('combobox')).toBeDisabled();
   await expect(cadre(page, 'agence').locator('[data-role="case-agence"]')).toHaveCount(0); // liste de choix unique : rien à ouvrir, « – ⓘ » dit pourquoi
   await expect(cadre(page, 'agence').locator('[data-role="agence-facture"] [data-role="donnee-manquante"]')).toHaveCount(1);
   await expect(bloc(page, 'decision').locator('[data-role="donnee-manquante"]')).toHaveCount(0);
-  await expect(bloc(page, 'decision').locator('[data-action="accepter"]')).toBeDisabled();
+  await sansAccepter(page);
 });
 
-test('5.6 avec des alertes : bloc gris à barre jaune, sans orange, « N points d’attention », jamais le mot « avertissement »', async ({ page }, info) => {
+test('5.6 avec des alertes : ni bloc d’alertes à justifier, ni motif, ni orange dans la zone des gestes, jamais le mot « avertissement »', async ({ page }, info) => {
   test.skip(estTelephone(page), 'ordinateur seulement');
-  await ouvrirExaminer(page, 'a14'); // doublon, et lignes non lues (Contrôles 1 : « Lignes non lues : obligatoire » demande un motif) : deux alertes
+  await ouvrirExaminer(page, 'a14'); // doublon, et lignes non lues : deux points à vérifier
+  await expect(bloc(page, 'controles').locator('[data-role="synthese"]')).toContainText('points à vérifier'); // les alertes se lisent dans « Nos contrôles »
+  await sansAccepter(page);
   const decision = bloc(page, 'decision');
-  const alertes = decision.locator('[data-role="alertes-decision"]');
-  await expect(alertes).toBeVisible();
-  await expect(alertes.locator('b')).toHaveText('2 points d’attention');
-  await expect(cadre(page, 'agence').locator('[data-role="case-agence"][data-style="proposee"]')).toBeVisible();
-  await cadre(page, 'agence').locator('[data-role="case-agence"]').click(); // une autre agence : l'alerte « nom du fournisseur différent » s'ajoute
-  await cadre(page, 'agence').getByRole('option', { name: /Loxbel Location/ }).click();
-  await expect(alertes.locator('b')).toHaveText('3 points d’attention');
-  await expect(alertes).toContainText('pour accepter quand même, explique pourquoi (au moins 3 caractères).');
-  const style = await alertes.evaluate((e) => { const c = getComputedStyle(e); return { barre: c.borderLeftWidth, couleurBarre: c.borderLeftColor }; });
-  expect(style.barre).toBe('3px');
-  expect(style.couleurBarre).toBe(await couleurDe(page, '--accent-trait'));
   const orange = await couleurDe(page, '--attention');
-  const couleursDuCadre = await decision.evaluate((e) => [e, ...e.querySelectorAll('*')].flatMap((n) => { const c = getComputedStyle(n); return [c.color, c.backgroundColor, c.borderLeftColor, c.borderTopColor]; }));
-  expect(couleursDuCadre).not.toContain(orange);
+  const couleurs = await decision.evaluate((e) => [e, ...e.querySelectorAll('*')].flatMap((n) => { const c = getComputedStyle(n); return [c.color, c.backgroundColor, c.borderLeftColor, c.borderTopColor]; }));
+  expect(couleurs).not.toContain(orange);
   expect((await motsVisibles(decision)).toLowerCase()).not.toMatch(/avertiss|averti/);
-  await capturerCadres(page, info, '5-6-points-d-attention');
-  await page.evaluate(() => { document.documentElement.dataset.theme = 'clair'; });
-  await capturerCadres(page, info, '5-6-points-d-attention-clair');
+  await capturerCadres(page, info, '5-6-sans-motif');
 });
 
-test('5.7 « Refuser » n’est pas rouge ; « Accepter » éteint est gris plein et la phrase d’aide s’affiche', async ({ page }, info) => {
+test('5.7 « Rejeter » n’est pas rouge ; aucun bouton « Accepter » ; la fiche dit pourquoi la facture ne compte pas encore (espace éteint)', async ({ page }, info) => {
   test.skip(estTelephone(page), 'ordinateur seulement');
   await ouvrirExaminer(page, 'a3');
   const decision = bloc(page, 'decision');
@@ -1464,52 +1321,29 @@ test('5.7 « Refuser » n’est pas rouge ; « Accepter » éteint est gris plei
   await expect(refuser).toHaveClass(/bouton-secondaire/);
   await expect(refuser).not.toHaveClass(/bouton-danger/);
   expect(await refuser.evaluate((e) => getComputedStyle(e).color)).not.toBe(await couleurDe(page, '--retard'));
-  const accepter = decision.locator('[data-action="accepter"]');
-  await expect(accepter).toBeDisabled();
-  expect(await accepter.evaluate((e) => { const c = getComputedStyle(e); return [c.backgroundColor, c.opacity]; })).toEqual([await couleurDe(page, '--gris'), '1']); // gris plein
-  await expect(decision.locator('[data-role="aide-accepter"]')).toHaveText('« Accepter » est grisé tant que l’agence n’est pas choisie.');
+  await sansAccepter(page);
+  await expect(decision.locator('[data-role="pas-allume"]')).toBeVisible();
   await capturerCadres(page, info, '5-7-boutons');
-  await expect(cadre(page, 'decision').locator('[data-role="alertes-decision"]')).toHaveCount(1); // cette facture a des alertes : le bloc est dans le cadre Ta décision (pas dans les deux autres)
-  await expect(cadre(page, 'chantier').locator('[data-role="alertes-decision"]')).toHaveCount(0);
 });
 
-test('5.8 sans chantier ni agence : « – ⓘ » dans les deux champs, la bulle dit pourquoi ; la ligne reste visible', async ({ page }, info) => {
+test('5.8 sans agence : « À choisir » et son ⓘ, la bulle dit pourquoi', async ({ page }, info) => {
   test.skip(estTelephone(page), 'ordinateur seulement');
   await ouvrirExaminer(page, 'a3');
-  for (const [nom, texte] of [['chantier', BULLE_M1], ['agence', BULLE_M2]]) {
-    const c = cadre(page, nom);
-    if (nom === 'agence') { // 23/12/2026 (liste de choix unique) : « À choisir » et son ⓘ
-      await expect(c.locator('[data-role="case-agence"]')).toHaveAttribute('data-style', 'afaire');
-      await expect(c.locator('.case-agence-ligne [data-role="bulle-info"]')).toHaveText(texte);
-      continue;
-    }
-    const manque = c.locator('[data-role="donnee-manquante"]');
-    await expect(manque).toHaveCount(1);
-    await expect(manque.locator('[aria-hidden="true"]').first()).toHaveText('–');
-    await expect(manque.locator('[data-role="bulle-info"]')).toHaveText(texte);
-    await expect(c.getByRole('combobox')).toBeVisible(); // le champ reste là
-  }
-  await cadre(page, 'chantier').locator('button[data-role="info"]').click();
-  await expect(cadre(page, 'chantier').locator('[data-role="bulle-info"]')).toBeVisible();
+  const c = cadre(page, 'agence'); // 23/12/2026 (liste de choix unique)
+  await expect(c.locator('[data-role="case-agence"]')).toHaveAttribute('data-style', 'afaire');
+  await expect(c.locator('.case-agence-ligne [data-role="bulle-info"]')).toHaveText(BULLE_M2);
   await capturerCadres(page, info, '5-8-donnee-manquante');
-  // un chantier choisi : plus de « – ⓘ » dans le champ
-  await cadre(page, 'chantier').getByRole('combobox').click();
-  await cadre(page, 'chantier').getByRole('option', { name: /Villa Orvaline/ }).click();
-  await expect(cadre(page, 'chantier').locator('[data-role="donnee-manquante"]')).toHaveCount(0);
 });
 
 // ---------------------------------------------------------------------------------------------------------------------------------------------------------------
-// 07/12/2026 : après « Rouvrir la facture », l'agence et le chantier d'avant sont PROPOSÉS (vue v_reprise_reouverture, 068). Un test par critère (RP1 à RP7), ordinateur seulement.
+// 07/12/2026 : après « Rouvrir la facture », l'agence d'avant est PROPOSÉE (vue v_reprise_reouverture, 068 ; le chantier d'avant se propose dans l'étape « Chantiers »). Un test par critère (RP1 à RP7), ordinateur seulement.
 const MENTION = 'Repris de la décision précédente : vérifie que c’est bon';
 const champAgenceDe = (page) => page.locator('[data-role="case-agence"]');
-const champChantierDe = (page) => page.getByRole('combobox', { name: 'Chantier' });
 const mentionAgence = (page) => bloc(page, 'champs').locator('[data-role="agence-reprise"]'); // A4 : la case « Agence » de « La facture »
-const mentionChantier = (page) => bloc(page, 'decision').locator('[data-role="chantier-repris"]');
 const H1_ACCEPTEE = { h1: { etablissement_id: 'ag2', chantier_id: 'c1' } };
 /**
  * A4 « fiche sans Rouvrir » (22/12/2026) : le bouton « Rouvrir la facture » de la carte « Décision » est retiré ; la réouverture reste une porte (assistant ; crayon du code ou
- * de l'unité d'une ligne jusqu'à B1b). Ces tests de reprise (RP) la jouent donc par la porte du faux réseau, puis rouvrent la fiche : ce qu'ils vérifient (l'agence et le
- * chantier d'avant proposés) ne change pas.
+ * de l'unité d'une ligne jusqu'à B1b). Ces tests de reprise (RP) la jouent donc par la porte du faux réseau, puis rouvrent la fiche : ce qu'ils vérifient (l'agence d'avant proposée) ne change pas.
  */
 async function rouvrirIci(page) {
   const id = page.url().split('/').pop();
@@ -1520,18 +1354,16 @@ async function rouvrirIci(page) {
   await expect(page).not.toHaveURL(/examiner/);
   await page.evaluate((fid) => { location.hash = `#/achatsfactures/examiner/${fid}`; }, id);
   await expect(page.locator('[data-role="examiner"] [data-etat="chargement"]')).toHaveCount(0);
-  await expect(page.locator('[data-bloc="decision"] [data-action="accepter"]')).toHaveCount(1);
-  await expect(bloc(page, 'decision').locator('[data-cadre]')).toHaveCount(2); // A4 : « Ta décision » et « Chantier » ; l'agence est dans « La facture »
+  await expect(page.locator('[data-role="case-agence"]')).toBeVisible();
+  await sansAccepter(page);
 }
 
-test('RP1 RP2 RP3 après « Rouvrir », l’agence et le chantier d’avant sont préremplis, avec la mention ; rien n’est enregistré', async ({ page }, info) => {
+test('RP1 RP2 RP3 après « Rouvrir », l’agence d’avant est préremplie, avec la mention ; rien n’est enregistré', async ({ page }, info) => {
   test.skip(estTelephone(page), 'ordinateur seulement');
   await ouvrirExaminer(page, 'h1', { remplacements: H1_ACCEPTEE });
   await rouvrirIci(page);
   await expect(champAgenceDe(page)).toContainText(/Agence Centre/);
-  await expect(champChantierDe(page)).toHaveValue(/Villa Orvaline/);
   await expect(mentionAgence(page)).toHaveText(MENTION);
-  await expect(mentionChantier(page)).toHaveText(MENTION);
   expect((await gestesPorte(page)).map((g) => g.action)).toEqual(['rouvrir']);
   expect(await decisionsPorte(page)).toHaveLength(0);
   await capturerCadres(page, info, 'RP1-repris');
@@ -1540,43 +1372,34 @@ test('RP1 RP2 RP3 après « Rouvrir », l’agence et le chantier d’avant sont
   await page.getByRole('option', { name: /Agence Nord/ }).click();
   await expect(champAgenceDe(page)).toContainText(/Agence Nord/);
   await expect(mentionAgence(page)).toHaveCount(0);
-  await expect(mentionChantier(page)).toHaveText(MENTION);
 });
 
-test('RP4 ancienne agence ou ancien chantier plus proposable : champs comme d’habitude, sans erreur', async ({ page }, info) => {
+test('RP4 ancienne agence plus proposable : case comme d’habitude, sans erreur', async ({ page }, info) => {
   test.skip(estTelephone(page), 'ordinateur seulement');
   await ouvrirExaminer(page, 'a2', { reprises: { a2: { facture_id: 'a2', chantier_id: 'c2', etablissement_id: 'ag-disparue' } } }); // c2 est terminé
-  await expect(champChantierDe(page)).toHaveValue('');
   await expect(mentionAgence(page)).toHaveCount(0);
-  await expect(mentionChantier(page)).toHaveCount(0);
   await expect(bloc(page, 'decision').locator('[role="alert"]')).toHaveCount(0);
   await capturerCadres(page, info, 'RP4-plus-proposable');
 });
 
-test('RP5 facture jamais rouverte : agence proposée d’après la facture et chantier vide, comme avant', async ({ page }, info) => {
+test('RP5 facture jamais rouverte : agence proposée d’après la facture, comme avant', async ({ page }, info) => {
   test.skip(estTelephone(page), 'ordinateur seulement');
   await ouvrirExaminer(page, 'a1');
   await expect(champAgenceDe(page)).toContainText(/Agence Nord/);
   await expect(bloc(page, 'champs').locator('[data-role="case-agence"][data-style="proposee"]')).toBeVisible();
-  await expect(champChantierDe(page)).toHaveValue('');
   await expect(mentionAgence(page)).toHaveCount(0);
-  await expect(mentionChantier(page)).toHaveCount(0);
   await capturerCadres(page, info, 'RP5-jamais-rouverte');
 });
 
 test('RP6 deux réouvertures : la dernière décision est reprise', async ({ page }, info) => {
   test.skip(estTelephone(page), 'ordinateur seulement');
-  await ouvrirExaminer(page, 'h1', { remplacements: H1_ACCEPTEE });
+  await ouvrirExaminer(page, 'h1', { allume: true, remplacements: H1_ACCEPTEE });
   await rouvrirIci(page);
   await champAgenceDe(page).click();
   await page.getByRole('option', { name: /Agence Nord/ }).click();
-  const motif = bloc(page, 'decision').locator('[data-champ="motif-acceptation"]');
-  if (await motif.count()) await motif.fill('Vérifié avec le fournisseur');
-  await bloc(page, 'decision').locator('[data-action="accepter"]').click();
-  await expect(page.locator('[data-bloc="decision"] [data-action="accepter"]')).toHaveCount(0) /* A4 */;
+  await attendreComptee(page, 'h1');
   await rouvrirIci(page);
   await expect(champAgenceDe(page)).toContainText(/Agence Nord/);
-  await expect(champChantierDe(page)).toHaveValue(/Villa Orvaline/);
   await expect(mentionAgence(page)).toHaveText(MENTION);
   await capturerCadres(page, info, 'RP6-derniere');
 });
@@ -1585,11 +1408,9 @@ for (const [cas, code] of [['panne', 500], ['refus 403 de la porte', 403]]) test
   test.skip(estTelephone(page), 'ordinateur seulement');
   await ouvrirExaminer(page, 'a1', { repriseEnPanne: code, reprises: { a1: { facture_id: 'a1', chantier_id: 'c1', etablissement_id: 'ag2' } } });
   await expect(champAgenceDe(page)).toContainText(/Agence Nord/);
-  await expect(champChantierDe(page)).toHaveValue('');
   await expect(mentionAgence(page)).toHaveCount(0);
-  await expect(bloc(page, 'decision').locator('[data-action="accepter"]')).toBeEnabled();
   await expect(bloc(page, 'decision').locator('[role="alert"]')).toHaveCount(0);
-  await expect(page.locator('[data-bloc="decision"] [data-action="accepter"]')).toHaveCount(1) /* A4 : plus d'étiquette « À traiter » */;
+  await sansAccepter(page);
   await capturerCadres(page, info, `RP7-lecture-en-echec-${code}`);
 });
 
@@ -1598,15 +1419,14 @@ test('RP8 facture refusée puis rouverte (ni agence ni chantier à la décision)
   await ouvrirExaminer(page, 'a1', { reprises: { a1: { facture_id: 'a1', chantier_id: null, etablissement_id: null } } });
   await expect(champAgenceDe(page)).toContainText(/Agence Nord/);
   await expect(bloc(page, 'champs').locator('[data-role="case-agence"][data-style="proposee"]')).toBeVisible();
-  await expect(champChantierDe(page)).toHaveValue('');
   await expect(mentionAgence(page)).toHaveCount(0);
   await capturerCadres(page, info, 'RP8-refusee-rouverte');
 });
 
-test('RP9 un chantier repris n’éteint pas les flèches « N sur M » (rien n’a été saisi)', async ({ page }) => {
+test('RP9 une agence reprise n’éteint pas les flèches « N sur M » (rien n’a été saisi)', async ({ page }) => {
   test.skip(estTelephone(page), 'ordinateur seulement');
   await ouvrirExaminer(page, 'a1', { reprises: { a1: { facture_id: 'a1', chantier_id: 'c1', etablissement_id: 'ag1' } } });
-  await expect(mentionChantier(page)).toHaveText(MENTION);
+  await expect(mentionAgence(page)).toHaveText(MENTION);
   const nav = page.locator('[data-role="de-navigation"]');
   const texte = (await nav.locator('[data-role="de-nav-texte"]').innerText()).trim();
   await page.locator('[data-role="de-navigation"] button:not([disabled])').first().click();
@@ -1621,17 +1441,14 @@ test('RP11 listes illisibles à l’ouverture : la reprise est posée après « 
   await expect(bloc(page, 'decision').locator('[data-etat="listes-illisibles"]')).toBeVisible();
   await page.evaluate(() => { window.__faux.listesEnPanne = false; });
   await bloc(page, 'decision').getByRole('button', { name: 'Réessayer' }).click();
-  await expect(champChantierDe(page)).toHaveValue(/Villa Orvaline/);
-  await expect(mentionChantier(page)).toHaveText(MENTION);
   await expect(mentionAgence(page)).toHaveText(MENTION);
 });
 
-test('RP12 le SIRET lu désigne une autre agence connue : l’ancienne agence n’est pas reprise, le chantier si', async ({ page }) => {
+test('RP12 le SIRET lu désigne une autre agence connue : l’ancienne agence n’est pas reprise', async ({ page }) => {
   test.skip(estTelephone(page), 'ordinateur seulement');
   await ouvrirExaminer(page, 'a1', { reprises: { a1: { facture_id: 'a1', chantier_id: 'c1', etablissement_id: 'ag2' } } });
   await expect(champAgenceDe(page)).toContainText(/Agence Nord/);
   await expect(mentionAgence(page)).toHaveCount(0);
-  await expect(mentionChantier(page)).toHaveText(MENTION);
 });
 
 // Factures lues par notre moteur depuis le Courrier : extraction réduite (inventée).
@@ -2144,65 +1961,45 @@ async function capturerAm2(page, nom) {
   await page.emulateMedia({ colorScheme: 'light' });
   await page.evaluate(() => { document.documentElement.dataset.theme = 'clair'; });
 }
-const zoneOccupe = (page) => page.locator('[data-role="etat-occupe"]');
 
-test('AM2-12 « Accepter » occupé : gris, rond, même mot, même largeur, voisin grisé, aucun texte ajouté, zone invisible « … en cours… », puis boutons rallumés et « Facture acceptée »', async ({ page }) => {
+test('AM2-12 agence validée, serveur lent : la case et « Rejeter » sont éteints, aucun double envoi, puis tout se rallume et « Contrôles passés : la facture compte »', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await ouvrirExaminer(page, 'a1');
+  await ouvrirExaminer(page, 'a1', { allume: true });
   await versVerifications(page);
-  const accepter = bloc(page, 'decision').locator('[data-action="accepter"]');
-  const rejeter = bloc(page, 'decision').locator('[data-action="rejeter"]');
-  await expect(accepter).toBeEnabled();
-  const largeurRepos = (await accepter.boundingBox()).width;
-  const texteRepos = (await accepter.innerText()).trim();
+  await expect(bloc(page, 'decision').locator('[data-action="rejeter"]')).toBeEnabled();
   await capturerAm2(page, 'AM2-a-repos');
   await page.evaluate(() => { window.__faux.latenceAction = 2500; });
-  await accepter.click();
-  const occupe = bloc(page, 'decision').locator('[data-action="accepter"]');
-  await expect(occupe).toHaveAttribute('aria-busy', 'true');
-  await expect(occupe).toHaveAttribute('data-etat', 'occupe');
-  await expect(occupe).toBeDisabled();
+  await validerLAgence(page);
   await expect(bloc(page, 'decision').locator('[data-action="rejeter"]')).toBeDisabled();
-  expect((await occupe.innerText()).trim()).toBe(texteRepos);   // aucun texte ajouté, le mot « Accepter » est gardé
-  expect(Math.abs((await occupe.boundingBox()).width - largeurRepos), 'même largeur qu\'au repos (la place de l\'icône est réservée)').toBeLessThanOrEqual(1);
-  expect(await occupe.evaluate((b) => getComputedStyle(b, '::before').animationName)).toBe('tourne');
-  await expect(zoneOccupe(page)).toHaveText(/^Accepter la facture .+ : en cours…$/);
-  await expect(zoneOccupe(page)).toHaveAttribute('role', 'status');
+  await expect(bloc(page, 'champs').locator('[data-role="case-agence"]')).toBeDisabled();
   await capturerAm2(page, 'AM2-b-occupe');
-  await expect(page.locator('[data-bloc="decision"] [data-action="accepter"]')).toHaveCount(0) /* A4 : plus d'étiquette « Traitée » */;
-  await expect(zoneOccupe(page)).toHaveText('');
-  await expect(page.locator('.toast').filter({ hasText: 'Facture acceptée' })).toBeVisible();
+  await expect(page.locator('.toast').filter({ hasText: 'Contrôles passés : la facture compte' })).toBeVisible();
   await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
+  expect(await agencesChoisies(page)).toHaveLength(1);
   await capturerAm2(page, 'AM2-c-termine');
-  void rejeter;
 });
 
-test('AM2-13 le serveur refuse : boutons rallumés, message « ⚠ … » visible (role="alert"), on peut réessayer', async ({ page }) => {
+test('AM2-13 le serveur refuse : boutons rallumés, message visible (role="alert") sous la case, on peut réessayer', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await ouvrirExaminer(page, 'a1');
+  await ouvrirExaminer(page, 'a1', { allume: true });
   await versVerifications(page);
-  await page.evaluate(() => { window.__faux.refusValidation = 'Impossible d’accepter. Réessaie.'; window.__faux.latenceAction = 600; });
-  await bloc(page, 'decision').locator('[data-action="accepter"]').click();
-  const erreur = bloc(page, 'decision').locator('[data-erreur="decision"]');
-  await expect(erreur).toBeVisible();
+  await page.evaluate(() => { window.__faux.refusValidation = 'Impossible d’enregistrer. Réessaie.'; window.__faux.latenceAction = 600; });
+  await validerLAgence(page);
+  const erreur = bloc(page, 'champs').locator('[data-erreur="agence"]');
   await expect(erreur).toHaveAttribute('role', 'alert');
-  await expect(erreur).toContainText('⚠ ');
-  await expect(erreur).toContainText('Impossible d’accepter. Réessaie.');
-  const accepter = bloc(page, 'decision').locator('[data-action="accepter"]');
-  await expect(accepter).toBeEnabled();
-  await expect(accepter).not.toHaveAttribute('aria-busy', 'true');
+  await expect(erreur).toContainText('Impossible d’enregistrer. Réessaie.');
+  await expect(bloc(page, 'champs').locator('[data-role="case-agence"]')).toBeEnabled();
   await expect(bloc(page, 'decision').locator('[data-action="rejeter"]')).toBeEnabled();
-  await expect(zoneOccupe(page)).toHaveText('');
+  await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
   await capturerAm2(page, 'AM2-d-echec');
   await page.evaluate(() => { window.__faux.refusValidation = ''; });   // on peut réessayer
-  await accepter.click();
-  await expect(page.locator('[data-bloc="decision"] [data-action="accepter"]')).toHaveCount(0) /* A4 : plus d'étiquette « Traitée » */;
+  await validerLAgence(page, /Point Q/);
+  await attendreComptee(page, 'a1');
 });
 
-test('AM2-14 les boutons de « Ta décision » portent un nom complet qui commence par leur texte visible', async ({ page }) => {
+test('AM2-14 « Rejeter » porte un nom complet qui commence par son texte visible', async ({ page }) => {
   await ouvrirExaminer(page, 'a1');
   await versVerifications(page);
-  await expect(bloc(page, 'decision').locator('[data-action="accepter"]')).toHaveAttribute('aria-label', /^Accepter la facture \S+/);
   await expect(bloc(page, 'decision').locator('[data-action="rejeter"]')).toHaveAttribute('aria-label', /^Rejeter la facture \S+/);
 });
 
@@ -2218,7 +2015,7 @@ test('AM2-16 un bouton qui ouvre une fenêtre n\'est jamais gris pendant que la 
 
 const rect = async (loc) => { const b = await loc.boundingBox(); return { x: b.x, y: b.y, w: b.width, h: b.height }; };
 
-test('AM2-17 aucun bouton ne bouge d\'un pixel (x, y, largeur, hauteur) entre repos, occupé et fin : « Accepter », « Rejeter » et un bouton frère libre', async ({ page }) => {
+test('AM2-17 aucun bouton ne bouge d\'un pixel (x, y, largeur, hauteur) entre repos, occupé et fin : deux boutons exclusifs et un bouton frère libre', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await ouvrirExaminer(page, 'a1');
   await page.evaluate(async () => {
@@ -2270,15 +2067,15 @@ test('AM2-17 aucun bouton ne bouge d\'un pixel (x, y, largeur, hauteur) entre re
   void mesures;
 });
 
-test('AM2-18 six boutons RÉELS (les plus serrés : barre du lecteur PDF, « Accepter », « Rejeter ») : rien ne bouge, le mot reste lisible ; mesures et captures avant / pendant', async ({ page }) => {
+test('AM2-18 les boutons RÉELS les plus serrés (barre du lecteur PDF, « Rejeter ») : rien ne bouge, le mot reste lisible ; mesures et captures avant / pendant', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await ouvrirExaminer(page, 'a1');
   await expect(page.locator('[data-action="zoom-plus"]')).toBeVisible();
-  await expect(bloc(page, 'decision').locator('[data-action="accepter"]')).toBeVisible();
-  const SEL = '[data-action^="zoom"], [data-bloc="decision"] [data-action="accepter"], [data-bloc="decision"] [data-action="rejeter"]';
+  await expect(bloc(page, 'decision').locator('[data-action="rejeter"]')).toBeVisible();
+  const SEL = '[data-action^="zoom"], [data-bloc="decision"] [data-action="rejeter"]';
   const cibles = page.locator(SEL);
   const n = await cibles.count();
-  expect(n).toBeGreaterThanOrEqual(5);
+  expect(n).toBeGreaterThanOrEqual(4);
   const six = Array.from({ length: Math.min(n, 6) }, (_, i) => i);
   const avant = [];
   for (const i of six) avant.push({ rect: await rect(cibles.nth(i)), texte: (await cibles.nth(i).innerText()).trim(), pad: await cibles.nth(i).evaluate((b) => getComputedStyle(b).paddingLeft) });

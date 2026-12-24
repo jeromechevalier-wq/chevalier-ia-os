@@ -400,7 +400,7 @@ test('B9 (suite) article lu ouvert à froid : sous-onglets Fiche + « A · … �
 test('B9 (suite) facture ouverte à froid depuis un article : sous-onglets Fiche + facture ; sans facture, la fiche', async ({ page }) => {
   await demarrer(page, { route: 'achatsfactures/article/r1/a1' });
   await expect.poll(() => sousNoms(page)).toEqual(['Fiche de l’article interne', 'FA-2026-0412']);
-  await expect(page.locator('[data-action="accepter"]')).toBeVisible();
+  await expect(page.locator('[data-action="rejeter"]')).toBeVisible();
   await expect(actif(page)).toHaveAttribute('title', ARTICLE); // Fable 1 : le nom de l'article interne est lu AVANT tout clic (pas « Article » en attendant d'ouvrir la fiche)
   expect(await noms(page)).toEqual([TA]);
   await page.locator(`${SOUS} [role="tab"]`).first().click(); // « Fiche de l'article » : la fiche, pas un onglet piégé

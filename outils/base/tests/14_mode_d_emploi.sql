@@ -4,6 +4,8 @@
 -- 3. Un ESSAI RÉEL sous le rôle de la porte, pour chaque champ (annulé ensuite) : un champ « oui » prend la valeur demandée ;
 --    un champ « non » (ou « avant la décision » sur une facture décidée) la refuse ou la remplace. Données INVENTÉES.
 \ir aides.inc
+reset role;
+\ir interrupteur-eteint.inc
 
 -- 1 et 2 : complet, et d'accord avec les droits et les déclencheurs.
 do $$

@@ -139,7 +139,7 @@ test('14. Retour : liste filtrée et triée → clic sur une facture → Retour 
   const avant = await ids(page);
   expect(avant.length).toBe(3);
   await lignes(page).first().locator('td[data-role="date"]').click();
-  await expect(page.locator('[data-action="accepter"]')).toBeVisible();
+  await expect(page.locator('[data-action="rejeter"]')).toBeVisible();
   expect(await hash(page)).toContain('/achatsfactures/fournisseur/');
   await page.goBack();
   await expect(lignes(page).first()).toBeVisible();
@@ -273,7 +273,7 @@ test('23. recherche : « q » s’écrit après la dernière frappe, à la sorti
   expect(await hash(page)).toBe('#/achatsfactures/liste?tri=date&sens=desc&q=point');
   await champ(page).fill('point');
   await lignes(page).first().locator('td[data-role="date"]').click(); // clic juste après la frappe : l'écriture en attente part AVANT l'ouverture
-  await expect(page.locator('[data-action="accepter"]')).toBeVisible();
+  await expect(page.locator('[data-action="rejeter"]')).toBeVisible();
   await expect(actifPoste(page)).toHaveText('Point Q Maté…'); // la facture s'est ouverte dans le bon onglet (celui du fournisseur)
   await page.goBack();
   await expect(lignes(page).first()).toBeVisible();
@@ -283,7 +283,7 @@ test('23. recherche : « q » s’écrit après la dernière frappe, à la sorti
   await champ(page).fill('');
   await champ(page).pressSequentially('po', { delay: 30 });
   await page.locator('[data-role="barre-postes"] [role="tab"]').filter({ hasText: 'Point Q Maté…' }).click();
-  await expect(page.locator('[data-action="accepter"]')).toBeVisible();
+  await expect(page.locator('[data-action="rejeter"]')).toBeVisible();
   await expect(actifPoste(page)).toHaveText('Point Q Maté…');
 });
 

@@ -510,7 +510,7 @@ describe('I9 Achats par l’assistant : l’IBAN, une information (12/12/2026)',
     for (const t of ['ibans_confirmes', 'ibans_faux']) assert.ok(!lues.includes(t), t);
   });
 
-  test('I9-5 valider_facture_achat avec un IBAN différent : accepté sans motif (l’IBAN ne demande rien)', async () => {
+  test('I9-5 un IBAN différent n’est pas une alerte (l’IBAN ne demande rien)', async () => {
     const e = service({ base: fausseBase({ donnees: donnees(IBAN_AUTRE) }) });
     const rap = await e.s.lireFacture({ email: EMAIL, factureId: F1 });
     assert.ok(!JSON.stringify(rap.alertes).includes('IBAN'));
@@ -576,19 +576,16 @@ describe('J5 : « Destinataire » par l’assistant lit la fiche Identité léga
     assert.equal((await parLectures(null, panne)).phrase, GRIS);
     assert.equal((await parLectures(panne, panne)).phrase, GRIS);
   });
-  test('J5 bon SIREN : vert ; autre SIREN : rouge, refusé sans motif, accepté avec motif', async () => {
+  test('J5 bon SIREN : vert ; autre SIREN : rouge, et l’alerte rouge est dite', async () => {
     viderCacheConfigurationMaison();
     const bon = avec('500000021');
     const lue = await bon.s.lireFacture({ email: EMAIL, factureId: F1 });
     assert.equal(lue.controles.find((c) => c.id === 'destinataire').etat, 'ok');
     assert.match(lue.avertissement, /simple information : le titulaire du compte n'est pas vérifié/);
     const mauvais = avec('987654324');
-    assert.equal((await mauvais.s.lireFacture({ email: EMAIL, factureId: F1 })).controles.find((c) => c.id === 'destinataire').etat, 'anomalie');
-    const err = await mauvais.s.validerFacture({ email: EMAIL, factureId: F1, agenceId: AG_ACTIVE }).catch((x) => x);
-    assert.equal(err.code, 'motif_obligatoire');
-    assert.equal(err.alertes.find((a) => a.code === 'destinataire').niveau, 'rouge');
-    const r = await mauvais.s.validerFacture({ email: EMAIL, factureId: F1, agenceId: AG_ACTIVE, motif: 'Vérifié avec le fournisseur' });
-    assert.equal(r.statut, 'acceptee');
+    const autre = await mauvais.s.lireFacture({ email: EMAIL, factureId: F1 });
+    assert.equal(autre.controles.find((c) => c.id === 'destinataire').etat, 'anomalie');
+    assert.equal(autre.alertes.find((a) => a.code === 'destinataire').niveau, 'rouge');
   });
   const lu = async (identite) => (await service({ identite }).s.lireFacture({ email: EMAIL, factureId: F1 })).controles.find((c) => c.id === 'destinataire');
   test('J5 sans identité : gris, dit où la remplir ; lecture en échec : gris « illisible » (rien ne bloque)', async () => {

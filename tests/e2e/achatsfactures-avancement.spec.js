@@ -158,7 +158,7 @@ test('L6b panne de la vue 135 (21/12/2026, « la liste reste ouverte ») : la li
   expect((await idsAffiches(page)).sort()).toEqual(['a1', 'a12', 'a13', 'a14', 'a2', 'a3', 'a4', 'a5', 'h1', 'h8', 'h9']);
 });
 
-test('L7 la fiche : « Rejeter la facture », bouton normal à droite de la ligne des étapes, ouvre la même fenêtre ; il n’est plus dans la carte « Ta décision »', async ({ page }) => {
+test('L7 la fiche : « Rejeter la facture », bouton normal à droite de la ligne des étapes, ouvre la même fenêtre ; aucune carte « Ta décision »', async ({ page }) => {
   await ouvrir(page);
   await aller(page, 'achatsfactures/examiner/a1');
   await expect(page.locator('[data-role="examiner-grille"]')).toBeVisible();
