@@ -300,10 +300,10 @@ test('D1 l\'ordre des colonnes : ÉCHÉANCE montée avant DATE change l\'ordre d
   await echeance.locator('[data-action="monter-colonne"]').click();
   await echeance.locator('[data-action="monter-colonne"]').click();
   await dialogue(page).getByRole('button', { name: 'Appliquer' }).click();
-  const titres = await ecran(page).locator('thead th[data-colonne]').evaluateAll((els) => els.filter((e) => getComputedStyle(e).display !== 'none').map((e) => e.dataset.colonne));
-  expect(titres).toEqual(['nom', 'numero', 'echeance', 'date', 'montant', 'etatRegle', 'par']);
-  const cases = await ecran(page).locator('tr[data-echeance]').first().evaluate((tr) => [...tr.cells].filter((c) => getComputedStyle(c).display !== 'none' && c.dataset.role !== 'numero-ligne').map((c) => c.dataset.role));
-  expect(cases).toEqual(['nom', 'numero', 'echeance', 'date', 'montant', 'etat', 'par']);
+  const titres = () => ecran(page).locator('thead th[data-colonne]').evaluateAll((els) => els.filter((e) => getComputedStyle(e).display !== 'none').map((e) => e.dataset.colonne));
+  await expect.poll(titres).toEqual(['nom', 'numero', 'echeance', 'date', 'montant', 'etatRegle', 'par']);
+  const cases = () => ecran(page).locator('tr[data-echeance]').first().evaluate((tr) => [...tr.cells].filter((c) => getComputedStyle(c).display !== 'none' && c.dataset.role !== 'numero-ligne').map((c) => c.dataset.role));
+  await expect.poll(cases).toEqual(['nom', 'numero', 'echeance', 'date', 'montant', 'etat', 'par']);
 });
 
 test('D1 cas vide : une vue sans ligne garde « Colonnes » et « Trier par » utilisables', async ({ page }) => {

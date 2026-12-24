@@ -205,10 +205,12 @@ for (const [route, nom, largeur, titre] of [['tresorerie/societes', 'societes', 
     await expect.poll(() => page.evaluate(() => Math.abs(document.querySelector('.zone').getBoundingClientRect().left - document.querySelector('.menu').getBoundingClientRect().right))).toBeLessThan(1);
     if (nom === 'repetitions') await page.locator('[data-role="filtres-etat"] [data-etat="toutes"]').first().click();
     await expect(page.locator('table.feuille-excel tbody tr')).toHaveCount(45);
+    await attendreCalme(page);   // la feuille se recale en hauteur après « Toutes » : on ne mesure qu'une page posée
     const avant = await releve(page);
     expect(avant.defileEnTravers, `${nom} : défile en travers`).toBe(true);
     expect(avant.defileEnHaut, `${nom} : défile vers le bas`).toBe(true);
     await defiler(page, { gauche: 'max', haut: 300 });
+    await attendreCalme(page);
     const r = await releve(page);
     expect(Math.abs(r.nom.gauche - r.cadre.gauche - r.decalage), `${nom} : colonne des sociétés figée`).toBeLessThanOrEqual(2);
     expect(r.numero.gauche, `${nom} : les autres colonnes ont glissé`).toBeLessThan(avant.numero.gauche - 5);
