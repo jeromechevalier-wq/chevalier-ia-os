@@ -22,7 +22,7 @@ const entree = (page, chemin) => page.locator(`.menu a.menu-entree[data-chemin="
 const hash = (page) => page.evaluate(() => decodeURIComponent(location.hash));
 const aller = (page, route) => page.evaluate((r) => { location.hash = `#/${r}`; }, route);
 const toutFermer = (page) => page.locator('[data-role="tout-fermer-postes"]');
-const attendreFacture = (page) => expect(page.locator('[data-action="accepter"]')).toBeVisible();
+const attendreFacture = (page) => expect(page.locator('[data-action="rejeter"]')).toBeVisible();
 
 async function demarrer(page, { largeur = 1280, hauteur = 800 } = {}) {
   await page.setViewportSize({ width: largeur, height: hauteur });

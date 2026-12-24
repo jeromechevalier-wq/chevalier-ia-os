@@ -2,7 +2,7 @@
 // Faux `pg` en mémoire (tests/_achats-essai.js) ; fournisseurs, numéros, références et montants INVENTÉS.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { fausseBase, donneesDeBase, service, EMAIL, id, AG_ACTIVE, COLONNES_VUE_TEST } from './_achats-essai.js';
+import { fausseBase, donneesDeBase, service, EMAIL, id, COLONNES_VUE_TEST } from './_achats-essai.js';
 import { PAGES_LIGNES_CONTENU } from '../functions/src/base/assistant-achats.js';
 import { LIMITE_MAX } from '../functions/src/base/porte-requetes.js';
 
@@ -70,12 +70,11 @@ describe('assistant : le 7e contrôle « même contenu »', () => {
     const r = await lire(e, FB);
     assert.equal(doublon(r).etat, 'indisponible'); assert.match(doublon(r).phrase, /lignes non lues/);
   });
-  test('M7 refuser ou accepter ne lit pas les lignes des voisines (le signe n’a pas de motif à exiger)', async () => {
+  test('M7 refuser ne lit pas les lignes des voisines (le signe n’a pas de motif à exiger)', async () => {
     const e = base([A(), B()], [...LIGNES(FA), ...LIGNES(FB, 'K417 ')]);
     e.b.journal.length = 0;
-    const retour = await e.s.validerFacture({ email: EMAIL, factureId: FB, agenceId: AG_ACTIVE, motif: 'Essai' }).catch((x) => x);
+    const retour = await e.s.refuserFacture({ email: EMAIL, factureId: FB, motif: 'Essai' }).catch((x) => x);
     assert.ok(retour, 'la décision a été essayée');
-    assert.ok(e.b.journal.some((j) => /from public\."lignes_facture"/.test(j.sql)), 'les lignes de la facture elle-même sont lues');
     const lecturesVoisines = e.b.journal.filter((j) => /from public\."lignes_facture"/.test(j.sql) && /= any/.test(j.sql));
     assert.equal(lecturesVoisines.length, 0);
   });

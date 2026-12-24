@@ -3,6 +3,8 @@
 -- du critère du brief (A1 à A15). Ces tests ne font PAS partie de la coche GitHub « Tests » : « node outils/base/tester.js » puis « --comme-cloudsql ».
 \ir aides.inc
 set lock_timeout = '20s';
+reset role;
+\ir interrupteur-eteint.inc
 set statement_timeout = '180s';
 
 -- A15 : la migration se rejoue (second passage sans erreur).

@@ -5,6 +5,8 @@
 -- (4) droits : porte seulement ; (5) le retour arrière puis la migration rejouée. Aides recopiées du test AF2 (fa, lg, aff, accepter, refuser).
 \ir aides.inc
 set lock_timeout = '20s';
+reset role;
+\ir interrupteur-eteint.inc
 set statement_timeout = '180s';
 
 create or replace function pg_temp.devant(p_espace text, p_qui text, p_par_ou text default 'ecran') returns void language plpgsql as $$

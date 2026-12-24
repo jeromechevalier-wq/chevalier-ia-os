@@ -5,6 +5,7 @@
 //  - Après 3 validations de suite : « Toujours automatiquement pour « … » ? Oui · Non ». Un lien ne change JAMAIS tout seul ; « Non » remet la suite à zéro (la base, migration 178).
 //  - Rien de lu, ou un texte qui ne peut pas être retenu : étoile grise, sans menu.
 // Une étoile par lien, pour tout l'espace. « Automatique » : le serveur remplit la case des factures arrivées ensuite (valider_choix_auto, 178) ; ici on ne fait que montrer et régler.
+// Un lien qui ne vient pas d'un texte lu (24/12/2026 : le compte de toute la facture) donne ses propres phrases (`mots`, à la place de celles de TEXTES_LIEN_IA) et sa clé d'attente (`cle`).
 // Un contrôleur par écran et par case. Il ne lit rien : l'écran lui donne les liens (vue v_liens_ia_facture) ; null = base sans 178, l'écran garde le réglage par fournisseur.
 import { h } from '../../os/ui.js';
 import { etoileIA } from './etoile.js';
@@ -16,6 +17,10 @@ export const SUITE_POUR_DEMANDER = 3;
 
 const memeTexte = (t) => String(t ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
 const egal = (a, b) => a !== null && a !== undefined && b !== null && b !== undefined && String(a) === String(b);
+
+/** La clé des réglages en attente et des messages : le texte lu, ou la clé propre du lien. Un texte lu ne commence jamais par une espace : les deux ne se confondent pas. */
+const cleDe = (l) => (l?.cle ? ` ${l.cle}` : memeTexte(l?.texte_lu));
+const motsDe = (l) => (l?.mots ? { ...T, ...l.mots } : T);
 
 /** Faut-il demander « Toujours automatiquement ? » pour ce lien, quand la case montre `valeurId` ? */
 export const doitDemander = (lien, valeurId) => Boolean(lien?.lien_id) && lien.mode_ia === 'manuel' && Number(lien.validations_de_suite) >= SUITE_POUR_DEMANDER && egal(lien.choix_id, valeurId);
@@ -30,19 +35,19 @@ export function creerEtoilesLiens({ regler, surChangement = () => {}, redessiner
   let enCours = false;
 
   const a = (endroit) => liens?.find((l) => l.endroit === endroit) ?? null;
-  const attenteDe = (l) => (l && !l.lien_id ? attentes.get(memeTexte(l.texte_lu)) ?? null : null);
+  const attenteDe = (l) => (l && !l.lien_id ? attentes.get(cleDe(l)) ?? null : null);
   const modeDe = (l) => (!l || !l.retenable ? 'sans_ia' : l.lien_id ? l.mode_ia : attenteDe(l) ?? 'manuel');
 
   async function enregistrer(l, mode) {
     if (enCours) return false;
-    enCours = true; messages.delete(memeTexte(l.texte_lu)); redessiner();
+    enCours = true; messages.delete(cleDe(l)); redessiner();
     try {
       await regler(l.lien_id, mode, l.mode_ia);
       liens = liens?.map((x) => (x.lien_id === l.lien_id ? { ...x, mode_ia: mode, ...(mode === 'manuel' ? { validations_de_suite: 0 } : {}) } : x)) ?? null;
       return true;
     } catch (e) {
       console.warn('Étoile non enregistrée', e?.code ?? e?.message);
-      messages.set(memeTexte(l.texte_lu), e?.message || TEXTES_ETOILE.echec);
+      messages.set(cleDe(l), e?.message || TEXTES_ETOILE.echec);
       return false;
     } finally { enCours = false; }
   }
@@ -55,7 +60,7 @@ export function creerEtoilesLiens({ regler, surChangement = () => {}, redessiner
       await surChangement();
       return;
     }
-    const cle = memeTexte(l.texte_lu);
+    const cle = cleDe(l);
     if (mode === 'manuel') attentes.delete(cle); else attentes.set(cle, mode);
     messages.delete(cle);
     redessiner();
@@ -70,7 +75,7 @@ export function creerEtoilesLiens({ regler, surChangement = () => {}, redessiner
 
   function ouvrirMenu(zone, l) {
     const actuel = modeDe(l);
-    ouvrirListe(zone, { libelle: T.menuTitre, classe: 'menu-etoile', tete: h('div', { class: 'menu-etoile-titre' }, T.menuTitre), entrees: () => MODES_ETOILE.map((m) => ({
+    ouvrirListe(zone, { libelle: motsDe(l).menuTitre, classe: 'menu-etoile', tete: h('div', { class: 'menu-etoile-titre' }, motsDe(l).menuTitre), entrees: () => MODES_ETOILE.map((m) => ({
       texte: h('b', {}, m.long), signe: etoileIA(m.mode), role: 'choix-etoile', mode: m.mode, coche: m.mode === actuel,
       sousTitre: T.choix[m.mode], choisir: () => choisir(l, m.mode) })) });
   }
@@ -92,8 +97,8 @@ export function creerEtoilesLiens({ regler, surChangement = () => {}, redessiner
       const mode = modeDe(l);
       const reglable = Boolean(l?.retenable) && !bloque && !lecture();
       const zone = h('span', { class: 'etoile-lien', dataset: { role: 'etoile-lien', endroit } });
-      const signe = etoileIA(mode, reglable ? { label: T.aria(l.texte_lu, mode), desactive: enCours, onclick: () => (listeOuverte(zone) ? fermerListe() : ouvrirMenu(zone, l)) } : { label: l ? null : T.rienLu });
-      signe.title = !l ? T.rienLu : !l.retenable ? T.nonRetenable : MODES_ETOILE.find((m) => m.mode === mode).long;
+      const signe = etoileIA(mode, reglable ? { label: motsDe(l).aria(l.texte_lu, mode), desactive: enCours, onclick: () => (listeOuverte(zone) ? fermerListe() : ouvrirMenu(zone, l)) } : { label: l ? null : T.rienLu });
+      signe.title = !l ? T.rienLu : !l.retenable ? motsDe(l).nonRetenable : MODES_ETOILE.find((m) => m.mode === mode).long;
       zone.append(signe);
       return zone;
     },
@@ -107,12 +112,12 @@ export function creerEtoilesLiens({ regler, surChangement = () => {}, redessiner
       const petit = (role, texte) => h('small', { class: 'aide sous-case-ia', dataset: { role } }, texte);
       if (!l) return [petit('rien-de-lu', T.rienLu)];
       const attente = attenteDe(l);
-      const message = messages.get(memeTexte(l.texte_lu));
+      const message = messages.get(cleDe(l));
       const demander = !bloque && !lecture() && doitDemander(l, valeurId) && !deja.has(l.lien_id);
       if (demander) deja.add(l.lien_id);
       const reponse = (role, texte, mode) => h('button', { type: 'button', class: 'etape-lien', disabled: enCours, dataset: { action: role }, onclick: () => repondre(l, mode) }, texte);
-      return [attente ? petit('etoile-en-attente', T.attente[attente]) : null,
-        demander ? h('p', { class: 'question-auto', dataset: { role: 'question-auto' } }, T.question(l.texte_lu), ' ', reponse('auto-oui', T.oui, 'auto'), ' · ', reponse('auto-non', T.non, 'manuel')) : null,
+      return [attente ? petit('etoile-en-attente', motsDe(l).attente[attente]) : null,
+        demander ? h('p', { class: 'question-auto', dataset: { role: 'question-auto' } }, motsDe(l).question(l.texte_lu, Number(l.validations_de_suite)), ' ', reponse('auto-oui', T.oui, 'auto'), ' · ', reponse('auto-non', T.non, 'manuel')) : null,
         message ? h('p', { class: 'erreur', role: 'alert', dataset: { role: 'erreur-etoile' } }, message) : null].filter(Boolean);
     },
     /**
@@ -123,12 +128,12 @@ export function creerEtoilesLiens({ regler, surChangement = () => {}, redessiner
       let traite = false;
       for (const { endroit, choixId } of choisis) {
         const l = a(endroit);
-        const cle = memeTexte(l?.texte_lu);
+        const cle = cleDe(l);
         const mode = l ? attentes.get(cle) : null;
         if (!mode) continue;
         attentes.delete(cle); traite = true;
         if (!l.lien_id) { messages.set(cle, T.nonRetenu); continue; }
-        if (!egal(l.choix_id, choixId)) { messages.set(cle, T.autreNom(l.texte_lu)); continue; }
+        if (!egal(l.choix_id, choixId)) { messages.set(cle, motsDe(l).autreNom(l.texte_lu)); continue; }
         if (l.mode_ia !== mode) await enregistrer(l, mode);
       }
       return traite;

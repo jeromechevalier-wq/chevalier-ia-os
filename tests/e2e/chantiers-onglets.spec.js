@@ -315,7 +315,7 @@ test('A5 une facture reliée s’ouvre en sous-onglet partagé', async ({ page }
   await attendreFiche(page);
   const ligneFacture = page.locator(`${FICHE_CH} tbody tr[data-facture="a1"]`);
   await ligneFacture.locator('td').nth(2).click();
-  await expect(page.locator('[data-action="accepter"]')).toBeVisible(); // la page Examiner du module Factures
+  await expect(page.locator('[data-action="rejeter"]')).toBeVisible(); // la page Examiner du module Factures
   expect(await sousNoms(page)).toEqual(['Fiche chantier', 'FA-2026-0412']);
   expect(await noms(page)).toEqual([TITRE_CHANTIER]); // pas de second onglet
   expect(await hash(page)).toBe('#/achatsfactures/chantier/c1/a1');
@@ -324,7 +324,7 @@ test('A5 une facture reliée s’ouvre en sous-onglet partagé', async ({ page }
   await page.locator(`${SOUS} [role="tab"]`).first().click();
   await expect(page.locator(`${FICHE_CH} [data-role="fiche"]`)).toBeVisible();
   await page.locator(`${FICHE_CH} tbody tr[data-facture="a1"]`).locator('td').nth(2).click();
-  await expect(page.locator('[data-action="accepter"]')).toBeVisible();
+  await expect(page.locator('[data-action="rejeter"]')).toBeVisible();
   expect(await sousNoms(page)).toEqual(['Fiche chantier', 'FA-2026-0412']);
   // une seconde facture : deux sous-onglets ; la croix de l'un ramène à la fiche
   await page.locator(`${SOUS} [role="tab"]`).first().click();
@@ -525,7 +525,7 @@ test('A9 (suite) état de la liste gardé : retour sur la liste, recherche et vu
 test('A9 (suite) adresse de facture ouverte à froid : sous-onglets Fiche chantier + facture, onglet nommé d’après le chantier, la fiche s’ouvre, la croix ferme pour de bon', async ({ page }) => {
   await demarrer(page, { route: 'achatsfactures/chantier/c1/a1', a1Reliee: true });
   await expect.poll(() => sousNoms(page)).toEqual(['Fiche chantier', 'FA-2026-0412']);
-  await expect(page.locator('[data-action="accepter"]')).toBeVisible(); // la page Examiner de la facture
+  await expect(page.locator('[data-action="rejeter"]')).toBeVisible(); // la page Examiner de la facture
   await expect(actif(page)).toHaveAttribute('title', CHANTIER); // plus « Chantier » : le nom lu sur la facture
   expect(await hash(page)).toBe('#/achatsfactures/chantier/c1/a1');
   await page.locator(`${SOUS} [role="tab"]`).first().click(); // « Fiche chantier » : la fiche, pas un onglet piégé
@@ -574,7 +574,7 @@ test('M2 l’onglet d’un chantier allume « Chantiers » au menu ; une facture
   await expect(entree(page, 'achatschantiers/liste')).toHaveAttribute('aria-current', 'page');
   await expect(page.locator('.menu a.menu-entree[aria-current="page"]')).toHaveCount(1);
   await page.evaluate(() => { location.hash = '#/achatsfactures/chantier/c1/a1'; });
-  await expect(page.locator('[data-action="accepter"], [data-role="facture"]').first()).toBeVisible();
+  await expect(page.locator('[data-action="rejeter"], [data-role="facture"]').first()).toBeVisible();
   await expect(entree(page, 'achatsfactures/liste')).toHaveAttribute('aria-current', 'page');
   await expect(entree(page, 'achatschantiers/liste')).not.toHaveAttribute('aria-current', 'page');
 });

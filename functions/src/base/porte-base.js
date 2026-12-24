@@ -288,7 +288,7 @@ export const LECTURES_ASSISTANT = Object.freeze(['factures', 'chantiers', 'etabl
   'v_articles_nature',
   // 114 (spec 10, E) : les articles des seules factures rejetées, cachés de lister_articles comme de l'écran.
   'v_articles_rejetes_seulement',
-  // A2-2 (15/12/2026, migration 093) : les IBAN reconnus, pour que lire_facture_achat et valider_facture_achat jugent l'IBAN comme l'écran (sinon : vert à l'écran, orange chez l'assistant).
+  // A2-2 (15/12/2026, migration 093) : les IBAN reconnus, pour que lire_facture_achat et choisir_agence_facture_achat jugent l'IBAN comme l'écran (sinon : vert à l'écran, orange chez l'assistant).
   'v_ibans_reconnus',
   // 145 (« plus de validation ») : comptee, compteeLe et assignationsOuvertes (lire_facture_achat, lister_factures_achat), la vue de la fiche ; lue seulement interrupteur allumé.
   'v_factures_comptage',
@@ -361,7 +361,7 @@ export const RPC_INTERDITES_N8N = Object.freeze(['poser_socle', 'poser_reflet', 
   'reconnaitre_iban', 'retirer_iban_reconnu', // 093 (A2-2) : reconnaître ou retirer un IBAN, geste d'une personne depuis l'écran seulement ; les fonctions SQL sont aussi fermées à n8n par la base (revoke)
   'affecter_facture', // 100 (AF1) : affecter une facture (chantier, Stock, catégorie), geste d'une personne ; la base le refuse aussi à n8n (revoke, voie et personne)
   'regler_mode_choix_ia', 'poser_agence_facture_proposee', 'retenir_choix_ia', 'noter_verdict_choix', // 177 : la mémoire des propositions, gestes d'une personne ; fermées aussi à n8n par la base
-  'affecter_compte', 'regler_mode_compte', 'supprimer_lien_compte', 'charger_comptes', 'valider_comptes_auto', 'carnet_retenir', 'carnet_noter_verdict', // 181 : les comptes, gestes d'une personne ou passe du serveur ; fermées aussi à n8n par la base
+  'affecter_compte', 'regler_mode_compte', 'supprimer_lien_compte', 'charger_comptes', 'valider_comptes_auto', 'carnet_retenir', 'carnet_noter_verdict', 'carnet_noter_facture', // 181 et 186 : les comptes, gestes d'une personne ou passe du serveur ; fermées aussi à n8n par la base
   'retirer_nom_chantier_lu', // 136 (AF5a) : supprimer une écriture de chantier retenue, geste d'une personne ; la base le refuse aussi à n8n (revoke, voie et personne)
   'factures_saisir_main', 'factures_refuser_meme', 'saisir_facture_main', 'refuser_meme_facture', // 121 (A1a) : saisir une facture à la main, refuser un rapprochement : gestes d'une personne
   'factures_confirmer_meme', 'factures_trancher_ecart_saisie', 'confirmer_meme_facture', 'trancher_ecart_saisie_facture', // 128 (A1b) : « Oui, c'est la même facture » et l'écart saisie / PDF : gestes d'une personne

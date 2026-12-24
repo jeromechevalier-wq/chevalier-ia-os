@@ -136,16 +136,7 @@
    "schemaSha": "69893f557b7927d914f1b642886ecf735b049f1da49d8bdbaf7e0fb8821cbf34"
   }
  },
- "quatre": {
-  "valider_facture_achat": {
-   "longueurAvant": 812,
-   "cles": [
-    "factureId",
-    "agenceId",
-    "chantierId",
-    "motif"
-   ]
-  },
+ "trois": {
   "relier_facture_achat_chantier": {
    "longueurAvant": 506,
    "cles": [

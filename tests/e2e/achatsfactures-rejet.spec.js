@@ -5,6 +5,7 @@ import { mkdirSync } from 'node:fs';
 import { test, expect, connecter, ecrireDocument } from './outils.js';
 import { FICHE, poserFauxReseau } from './_faux-reseau-factures-onglets.js';
 import { rejeter } from './_rejet.js';
+import { sansAccepter } from './_compter.js';
 
 const DOSSIER = process.env.DOSSIER_CAPTURES ? `${process.env.DOSSIER_CAPTURES.replace(/\/$/, '')}/` : fileURLToPath(new URL('./captures/achatsfactures-rejet/', import.meta.url));
 mkdirSync(DOSSIER, { recursive: true });
@@ -31,13 +32,13 @@ async function attendreFiche(page, id) {
 const faux = (page, f) => page.evaluate(f);
 const statut = (page, id) => page.evaluate((i) => window.__faux.factures.find((f) => f.id === i).statut, id);
 
-test('C1 « ✕ Rejeter » remplace « Refuser » et « Refuser : c’est un doublon » ; il est aussi sur une facture dont l’agence est choisie ; « Accepter » reste jusqu’à R2', async ({ page }) => {
+test('C1 « ✕ Rejeter » remplace « Refuser » et « Refuser : c’est un doublon » ; il est aussi sur une facture dont l’agence est choisie ; « Accepter » n’existe plus (23/12/2026)', async ({ page }) => {
   await demarrer(page, { route: 'achatsfactures/examiner/a14' }); // a14 : doublon de h9 (même fournisseur, même numéro)
   await attendreFiche(page, 'a14');
   await expect(decision(page).locator('[data-action="rejeter"]')).toHaveText('Rejeter');
   await expect(decision(page).locator('[data-action="refuser"], [data-action="refuser-doublon"]')).toHaveCount(0);
   await expect(decision(page).getByText('Refuser : c’est un doublon')).toHaveCount(0);
-  await expect(decision(page).locator('[data-action="accepter"]')).toBeVisible(); // écart connu avec le dessin 2 (R2 le remplacera)
+  await sansAccepter(page);
   await capturer(page, 'C1-fiche-a-traiter');
   await aller(page, 'achatsfactures/examiner/h1'); // agence choisie
   await attendreFiche(page, 'h1');

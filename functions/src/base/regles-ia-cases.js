@@ -33,7 +33,7 @@ export const MESSAGES_CASES = Object.freeze({
   facture_deja_decidee: 'Cette facture est déjà décidée : rouvre-la pour changer ses cases.',
   facture_rejetee: 'Cette facture est rejetée : ses cases ne se changent plus.',
   facture_archivee: 'La facture est encore marquée archivée (ancien archivage) : la mise à jour de la base n\'est pas faite.',
-  agence_par_acceptation: 'L\'agence se choisit en acceptant la facture.',
+  agence_par_acceptation: 'L\'agence se choisit sur la fiche de la facture.',
   // 145 (« d'abord les contrôles, ensuite les assignations ») : la même phrase que le refus d'affecter (achats-base.js, REFUS_AFFECTATION).
   // Vraie dans les deux cas du refus (un point des contrôles reste à vérifier, OU tout est vert et il manque seulement l'agence). Phrase définitive : à choisir avec le propriétaire.
   controles_d_abord: 'D’abord les contrôles : des points sont à vérifier dans l’étape « Contrôles ».', // PR B2 : la phrase unique (décision du 22/12, 10 h 07), sans le nombre (la base ne le dit pas)

@@ -150,7 +150,7 @@ test('P4 une facture du fournisseur s’ouvre en sous-onglet à côté de la fic
   await attendreFiche(page);
   await versFactures(page);
   await page.locator('tbody tr[data-facture="a1"] td[data-role="date"]').click();
-  await expect(page.locator('[data-action="accepter"]')).toBeVisible();
+  await expect(page.locator('[data-action="rejeter"]')).toBeVisible();
   expect(await sousNoms(page)).toEqual(['Fiche fournisseur', 'FA-2026-0412']);
   await capturerHaut(page, 'P4-sous-onglet-facture-ordinateur');
   await page.locator(`${SOUS} [data-role="fermer-sous-poste"]`).click(); // la croix ramène à la fiche

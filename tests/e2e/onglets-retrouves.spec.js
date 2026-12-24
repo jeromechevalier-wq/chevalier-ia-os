@@ -8,7 +8,7 @@ const principal = (page) => page.locator('[data-role="onglets-principaux"] [role
 const y = (page) => page.evaluate(() => Math.round(window.scrollY));
 const defiler = async (page, cible) => { await page.evaluate((c) => window.scrollTo(0, c), cible); await expect.poll(() => y(page)).toBe(cible); };
 const proche = (page, cible) => expect.poll(async () => Math.abs((await y(page)) - cible), { timeout: 8000 }).toBeLessThanOrEqual(5);
-const attendreFacture = (page) => expect(page.locator('[data-action="accepter"]')).toBeVisible();
+const attendreFacture = (page) => expect(page.locator('[data-action="rejeter"]')).toBeVisible();
 const lignesFiche = (page) => page.locator('[data-role="factures-fournisseur"] tr[data-facture]');
 
 /** `enPlus` factures inventées du fournisseur de la fiche, pour que « Voir toutes » existe et que la page défile. */

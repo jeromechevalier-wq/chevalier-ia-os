@@ -2,6 +2,8 @@
 -- Le fichier montre d'abord le défaut (183 retirée par son retour arrière), puis le même cas avec 183.
 \ir aides.inc
 set lock_timeout = '20s';
+reset role;
+\ir interrupteur-eteint.inc
 set statement_timeout = '180s';
 reset role;
 select pg_temp.entrer('espace-a', 'migration');
