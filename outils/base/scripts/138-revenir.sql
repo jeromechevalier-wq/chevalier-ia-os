@@ -17,6 +17,10 @@ begin
       execute format('drop trigger if exists zy_controles_modification on public.%I', t);
     end if;
   end loop;
+  -- 196 : son déclencheur « deux factures différentes » ajoute aussi dans la file (le rejouer après une réinstallation de 138).
+  if to_regclass('public.factures_meme_refus') is not null then
+    drop trigger if exists zy_meme_refus_recalcul on public.factures_meme_refus;
+  end if;
   -- 202 : ses déclencheurs sur les agences ajoutent aussi dans la file.
   if to_regclass('public.etablissements_fournisseur') is not null then
     drop trigger if exists zy_controles_agence_ajout on public.etablissements_fournisseur;

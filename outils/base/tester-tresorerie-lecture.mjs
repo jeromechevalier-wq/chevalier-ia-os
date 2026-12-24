@@ -149,6 +149,54 @@ try {
     assert.equal(c.historique.length, 1, 'le robot lit l\'historique (099)');
   });
 
+  // M1 (migration 201) : les 4 lectures par la voie d'un assistant, sur un espace à part : une ligne des Achats (nom lu dans la facture), une ligne du nouveau modèle sur une fiche « Salarié »
+  // et une société marquée « Salaires ». Mêmes chiffres que par l'écran, les deux salaires regroupés, aucun de leurs noms. La vue des écarts (199) se lit sans lever.
+  await verifier('M1 l\'assistant lit les mêmes lignes que l\'écran, salaires regroupés sans nom, en lecture seule', async () => {
+    r = psql('plan', ['-c', "select public.preparer_espace('esp-c')"]);
+    assert.equal(r.status, 0, r.stderr);
+    espace = 'esp-c';
+    await semer('esp-c', 'Société A', 1);
+    await semer('esp-c', 'Piegesalaire SARL', 1, { montant: '1500.00' });
+    await admin.query("update public.tresorerie_societes set salaires = true where espace_id = 'esp-c' and nom = 'Piegesalaire SARL'");
+    await admin.query('select public.crmsql_poser_etiquettes_protegees()');
+    const salarie = (await admin.query("select id from public.crmsql_etiquettes where code = 'salarie' and espace_id = 'esp-c'")).rows[0].id;
+    const fiche = (await admin.query("insert into public.factures (fournisseur, numero, date_facture, montant_ht, montant_tva, montant_ttc, extraction) values ('Fournisseur A', 'FA-1', '2026-12-01', 100, 0, 100, '{}'::jsonb) returning id")).rows[0].id;
+    const acces = pb.creerAccesBase({ ouvrirConnexion: ouvrir });
+    await acces.dansTransaction(await configuration(), { voie: 'navigateur', utilisateur: 'alice@exemple.test' }, false, (cx) => cx.interroger('select public.tresorerie_ajouter_ligne_facture($1::uuid)', [fiche]));
+    // La ligne du nouveau modèle : la fiche par sa fonction, puis la ligne et son échéance posées directement (ce fichier ne passe pas par les portes d'écriture de la Trésorerie).
+    const personne = await acces.dansTransaction(await configuration(), { voie: 'navigateur', utilisateur: 'alice@exemple.test' }, false,
+      async (cx) => (await cx.interroger("select public.crmsql_creer_personne($1, null, null, null, null, null, null, null, array[$2]::uuid[], true, 'alice@exemple.test', null) as id", ['Zebulonpiege', salarie])).rows[0].id);
+    const neuve = (await admin.query("insert into public.tresorerie_lignes (espace_id, sens, personne_id, montant_ttc, avoir, origine) values ('esp-c', 'fournisseur', $1, 1700, false, 'saisie') returning id", [personne])).rows[0].id;
+    await admin.query("insert into public.tresorerie_echeances (espace_id, ligne_id, rang, date_saisie) values ('esp-c', $1, 1, '2026-12-28')", [neuve]);
+    const ecran = await service.executer(NAV('alice@exemple.test'), { action: 'tresorerie_lire_tableau', vue: 'sans_date' });
+    const moisEcran = await service.executer(NAV('alice@exemple.test'), { action: 'tresorerie_lire_tableau' });
+    for (const voie of ['assistant_claude', 'assistant_chatgpt']) {
+      const A = (action, d = {}) => service.executer({ voie, email: 'alice@exemple.test' }, { action, ...d });
+      const t = await A('tresorerie_lire_tableau');
+      const enTexte = (c) => (c / 100).toFixed(2);
+      assert.equal(t.totaux.a_payer, enTexte(moisEcran.totaux.a_payer));
+      assert.equal(t.vues.sans_date.nb, ecran.vues.sans_date.nb);
+      assert.equal(t.vues.tout.nb_lignes, moisEcran.vues.tout.nb_lignes);
+      assert.ok(t.lignes.some((l) => l.nom === 'Fournisseur A'), 'la ligne des Achats est lue');
+      const tout = [t, await A('tresorerie_lire_prevision', { detail: true }), await A('tresorerie_lire_societes'), await A('tresorerie_lire_repetitions')];
+      for (const v of ['a_payer', 'en_retard', 'sans_date', 'a_payer_7j', 'lettres_30j']) tout.push(await A('tresorerie_lire_tableau', { vue: v }));
+      const texte = JSON.stringify(tout);
+      for (const piege of ['Piegesalaire', 'Zebulonpiege']) assert.ok(!texte.includes(piege), `${voie} : ${piege}`);
+      assert.ok(t.lignes.some((l) => l.nom === 'Salaires'), 'une ligne « Salaires »');
+    }
+    await assert.rejects(service.executer({ voie: 'assistant_claude', email: 'bob@exemple.test' }, { action: 'tresorerie_lire_societes' }), (e) => e.code === 'tresorerie_droit_refuse');
+    espace = 'esp-a';
+  });
+  await verifier('M1.33 sans les tables de trésorerie, la 201 s\'arrête avec sa phrase et ne crée rien', async () => {
+    r = psql('postgres', ['-c', 'create database vide']);
+    assert.equal(r.status, 0, r.stderr);
+    r = psql('vide', ['-f', path.join(dossier, '201_tresorerie_assistant.sql')]);
+    assert.notEqual(r.status, 0);
+    assert.match(r.stderr, /201 demande les migrations/);
+    r = psql('vide', ['-At', '-c', "select count(*) from pg_proc where proname like 'tresorerie%'"]);
+    assert.equal(r.stdout.trim(), '0');
+  });
+
   // Temps de lecture : 500 puis 2 000 lignes (un seul appel, une seule transaction).
   for (const total of [500, 2000]) {
     espace = `esp-t${total}`;   // un espace neuf par taille : rien à effacer

@@ -26,7 +26,7 @@ const euros = (n) => n.toLocaleString('fr-FR', { style: 'currency', currency: 'E
 // 11 : taxe ou débours hors du total HT acceptés, titre « pas une facture », ligne en cause nommée, montants recalculés (23/12/2026).
 // 12 : mots du total de la facture et des lignes lues (23/12/2026) ; aucun état ne change, les textes rangés se recalculent.
 // 13 : « Bons de livraison », un bon déjà sur une autre facture (179).
-export const VERSION_REGLE = 13;
+export const VERSION_REGLE = 14;
 // « libellé valeur » pour l'empreinte d'un acquittement (detailConstat, voir constatDe) ; valeur vide : rien.
 const detailDe = (libelle, valeur) => { const v = String(valeur ?? '').replace(/\s+/g, ' ').trim(); return v ? `${libelle} ${v}` : ''; };
 
@@ -512,6 +512,8 @@ const ordreAutreFacture = (a, b) => Number(b.statut === 'acceptee') - Number(a.s
  *  `memesNumeroSansSiren` (FOU1) : voir `controlerFacture` ; ne sert que sans SIREN ni n° de TVA de l'UE. Orange : même numéro et même total qu'une autre facture de l'espace.
  *  Acquitter 2 : `memeNumero` marque les deux sorties « même fournisseur et même numéro » (jamais acquittables : la base interdit que les deux comptent). */
 export function controleDoublon(f, autres, memesNumeroSansSiren = undefined) {
+  // A4 (24/12/2026) : une saisie sans PDF se compare aussi sans identifiant du fournisseur, et « rien trouvé » est alors un vrai « Aucun » (elle n'a pas de numéro à lire).
+  const sansPdf = f.sans_pdf === true;
   const base = { id: 'doublon', titre: 'Doublon' };
   const siren = f.fournisseur_siren ?? sirenDe(f.extraction);
   const ue = siren ? null : tvaUeDe(f.extraction);
@@ -524,7 +526,7 @@ export function controleDoublon(f, autres, memesNumeroSansSiren = undefined) {
     if (m) return { ...base, etat: 'alerte', phrase: `Doublon possible : même numéro et même total ${nom ? `que la facture de ${nom}` : 'qu’une autre facture'}`, autreId: m.id };
   }
   // Sans SIREN : le point est sur la ligne « SIRET du fournisseur » (un seul point pour une seule cause).
-  if (!siren && !ue) return { ...base, etat: 'indisponible', suit: 'siret', phrase: 'Non contrôlé : voir la ligne « SIRET du fournisseur »', phraseSeule: 'Non contrôlé : SIRET du fournisseur non lu ou invalide' };
+  if (!siren && !ue && !sansPdf) return { ...base, etat: 'indisponible', suit: 'siret', phrase: 'Non contrôlé : voir la ligne « SIRET du fournisseur »', phraseSeule: 'Non contrôlé : SIRET du fournisseur non lu ou invalide' };
   if (autres === null) return { ...base, etat: 'indisponible', nonFait: 'panne', phrase: PHRASE_PRECEDENTES_ILLISIBLES };
   const numeros = numerosDe(f, f.extraction);
   const numero = numeros[0] ?? null;
@@ -547,9 +549,11 @@ export function controleDoublon(f, autres, memesNumeroSansSiren = undefined) {
     return { ...base, etat: 'ok', phrase: 'Aucun' };
   }
   if (f.montant_ttc != null && f.date_facture) {
-    const m = candidates.filter((a) => a.montant_ttc != null && Math.round(a.montant_ttc * 100) === Math.round(f.montant_ttc * 100) && a.date_facture === f.date_facture).sort(ordreAutreFacture)[0];
+    // Décision du 24/12/2026 : « Non, ce sont deux factures » suffit : le couple refusé n'allume plus ce point (rien à acquitter).
+    const m = candidates.filter((a) => !f.refus_meme?.includes(a.id) && a.montant_ttc != null && Math.round(a.montant_ttc * 100) === Math.round(f.montant_ttc * 100) && a.date_facture === f.date_facture).sort(ordreAutreFacture)[0];
     if (m) return { ...base, etat: 'alerte', phrase: `Doublon possible : même TTC et même date que le n° ${m.numero ?? 'sans numéro'}`, autreId: m.id };
   }
+  if (sansPdf) return { ...base, etat: 'ok', phrase: 'Aucun' };
   return { ...base, etat: 'indisponible', suit: 'numero_date', phrase: 'Non contrôlé : voir la ligne « Numéro et date »', phraseSeule: 'Non contrôlé : n° de facture non lu' };
 }
 
@@ -1068,20 +1072,56 @@ export function problemeLecture(f) {
  *  `corrigee` : des lignes ont été corrigées ou ajoutées à la main, quand `lignes` ne le porte pas (assistant) : seuls les mots changent.
  *  `pointsAcquittes` (Acquitter 2) : les acquittements EN VIGUEUR de cette facture (lignes de v_factures_points_acquittes) ; absente, null ou vide : aucun point acquitté. Voir `appliquerAcquittements`.
  *  `bonsAilleurs` (179) : voir `controleBonsAilleurs`. */
+// ---------- Saisie sans PDF (A4, 24/12/2026) ----------
+// « Saisie sans PDF » = `a_reclamer` vrai dans v_factures_a_reclamer (121) et rien d'autre : l'appelant pose `sans_pdf: true` sur la facture. Sans ce champ : comportement d'avant
+// (gris « pas encore lue », jamais vert).
+export const PHRASE_SANS_PDF = 'Pas de PDF';
+export const BULLE_SANS_PDF = 'Ce contrôle a besoin du PDF. Il se fera quand le PDF sera joint.';
+/** Gris SANS marque (ni `manque`, ni `nonFait`, ni `suit`) : n'empêche pas le vert et ne s'acquitte pas. */
+const pasDePdf = (id, titre) => ({ id, titre, etat: 'indisponible', phrase: PHRASE_SANS_PDF, bulle: BULLE_SANS_PDF });
+
+/** La saisie sans PDF qui n'a pas de numéro : son « Doublon » compare le TTC et la date (`memesSaisie`). Avec un numéro (tapé à la main) : la comparaison de toute facture. */
+export const saisieSansNumero = (f) => f?.sans_pdf === true && !(f.numero_normalise ?? numeroNormalise(f.numero));
+/**
+ * Les voisines d'une saisie sans PDF : parmi des factures de même TTC et de même date, celles du même fournisseur (même nom, ou même SIREN quand la fiche en a un).
+ * LA règle, pour la liste, la fiche et l'assistant : une saisie n'a souvent pas de SIREN, et sa jumelle peut en avoir un.
+ */
+export function memesSaisie(f, autres) {
+  const nom = cleNomFournisseur(f.fournisseur);
+  return (autres ?? []).filter((a) => a.id !== f.id && ((nom && cleNomFournisseur(a.fournisseur) === nom) || (f.fournisseur_siren && a.fournisseur_siren === f.fournisseur_siren)));
+}
+
+/** Le « Non, ce sont deux factures » ne joue que sur la comparaison TTC et date : une facture sans aucun numéro. */
+export const peutAvoirRefusMeme = (f) => f.montant_ttc != null && numerosDe(f, f.extraction_erreur ? null : f.extraction).length === 0;
+/** Les factures que `id` a été dite différente d'elle (couples `factures_meme_refus`, dans les deux sens). */
+export const refusDe = (couples, id) => (couples ?? []).flatMap((c) => (c.manuelle_id === id ? [c.autre_id] : c.autre_id === id ? [c.manuelle_id] : []));
+
+/** Les contrôles « à lire sur le PDF » d'une saisie, à partir de ce qui a été tapé. */
+function controlesSansPdf(f, x, identite) {
+  const { montant_ht: ht, montant_tva: tva, montant_ttc: ttc } = f;
+  const totaux = ht != null && tva != null && ttc != null ? { ...controleTotaux({ montant_ht: ht, montant_tva: tva, montant_ttc: ttc }, f.type_document === 'avoir'), titre: NOM_TOTAUX } : pasDePdf('totaux', NOM_TOTAUX);
+  const propre = sirenPropreEntreprise(f.fournisseur_siren ?? sirenDe(x), identite);
+  const siret = propre ? { id: 'siret', titre: 'SIRET du fournisseur', etat: 'alerte', phrase: PHRASE_PROPRE_ENTREPRISE, detailConstat: detailDe('SIREN', propre) } : pasDePdf('siret', 'SIRET du fournisseur');
+  const saisi = controleNumeroDate(f);
+  const numeroDate = saisi.etat === 'ok' || !f.date_facture ? saisi : pasDePdf('numero_date', saisi.titre);
+  return [totaux, siret, pasDePdf('destinataire', 'Destinataire'), numeroDate];
+}
+
 export function controlerFacture(f, memeFournisseur, lignes, identite = null, { fournisseurEssai = false, contenu = undefined, corrigee = false, ibansReconnus = [], memesDoublon = undefined, memesNumeroSansSiren = undefined, agences = undefined, agenceChoisie = undefined, pointsAcquittes = undefined, bonsAilleurs = undefined } = {}) {
   // 14/12/2026 (A13) : un document que la lecture reconnaît clairement comme NON facture n'a qu'UNE ligne grise (ni SIRET, ni totaux, ni destinataire en alerte) ; dans le doute (voir `documentNonFacture`), c'est une facture.
   // Acquitter 2 : « C'est bien une facture » (point « document » acquitté) : les contrôles d'une facture se font, précédés de la ligne verte ; la facture n'est pas verte pour autant.
   const document = documentNonFacture(f, lignes) ? appliquerAcquittements([controleNonFacture(f)], pointsAcquittes) : [];
   if (document.length && !document[0].acquitte) return document;
   const x = f.extraction_erreur ? null : f.extraction;
-  const probleme = problemeLecture(f);
-  const lues = [controleTotaux(x, f.type_document === 'avoir', lignes, totauxCorriges(f, x)), controleSiret(x, fournisseurEssai, f.fournisseur, { identite, siren: f.fournisseur_siren }), controleDestinataireFacture(f, x, identite), controleNumeroDate(f)];
-  const doublon = controleDoublon({ id: f.id, numero: f.numero ?? null, montant_ht: f.montant_ht ?? null, montant_ttc: f.montant_ttc ?? null, date_facture: f.date_facture ?? null, fournisseur_siren: f.fournisseur_siren, numero_normalise: f.numero_normalise, extraction: x }, memesDoublon === undefined ? memeFournisseur : memesDoublon, memesNumeroSansSiren);
+  const sansPdf = f.sans_pdf === true;
+  const probleme = sansPdf ? null : problemeLecture(f);
+  const lues = sansPdf ? controlesSansPdf(f, x, identite) : [controleTotaux(x, f.type_document === 'avoir', lignes, totauxCorriges(f, x)), controleSiret(x, fournisseurEssai, f.fournisseur, { identite, siren: f.fournisseur_siren }), controleDestinataireFacture(f, x, identite), controleNumeroDate(f)];
+  const doublon = controleDoublon({ id: f.id, numero: f.numero ?? null, montant_ht: f.montant_ht ?? null, montant_ttc: f.montant_ttc ?? null, date_facture: f.date_facture ?? null, fournisseur_siren: f.fournisseur_siren, numero_normalise: f.numero_normalise, extraction: x, sans_pdf: sansPdf, fournisseur: f.fournisseur, refus_meme: f.refus_meme }, memesDoublon === undefined ? memeFournisseur : memesDoublon, memesNumeroSansSiren);
   const e = { id: f.id, statut: f.statut, type_document: f.type_document, test: f.test, fournisseur_siren: f.fournisseur_siren, iban_normalise: f.iban_normalise, extraction: x };
-  const iban = controleIban(e, memeFournisseur, { ibansReconnus });
+  const iban = sansPdf ? pasDePdf('iban', 'IBAN') : controleIban(e, memeFournisseur, { ibansReconnus });
   const contenuCtl = contenu === undefined ? [] : [controleDoublonContenu({ id: f.id, type_document: f.type_document ?? null, montant_ht: f.montant_ht ?? null, montant_ttc: f.montant_ttc ?? null, date_facture: f.date_facture ?? null, statut: f.statut ?? null, test: (contenu?.test ?? f.test) === true }, contenu?.voisines !== undefined ? contenu.voisines : memeFournisseur, contenu, lignes)];
   const agence = agences === undefined ? null : controleAgence(f, agences, agenceChoisie);
-  const tous = [...lues, ...(agence ? [agence] : []), doublon, ...contenuCtl, ...controleBonsAilleurs(bonsAilleurs), iban, controleLignes(f, lignes, corrigee)];
+  const tous = [...lues, ...(agence ? [agence] : []), doublon, ...contenuCtl, ...controleBonsAilleurs(bonsAilleurs), iban, sansPdf ? pasDePdf('lignes', NOM_LIGNES) : controleLignes(f, lignes, corrigee)];
   // Facture pas encore lue (ou lecture en échec) : les contrôles sont gris « non fait », avec la phrase du problème ; aucun point (Contrôles 1, ligne 14).
   // SAUF un « Doublon » (ou « même contenu ») orange ou rouge, qui garde son résultat comme avant Contrôles 1 : il ne dépend pas de la lecture du PDF
   // (une facture saisie à la main sans PDF n'a aucune analyse et garde ainsi son « Doublon possible : même TTC et même date »).

@@ -1433,6 +1433,8 @@ try {
       const rattacher = async (numero) => {
         jour += 1;
         const saisie = personne(`select public.factures_saisir_main('${four}', 120, date '2026-11-${jour}', null, 90) ->> 'facture_id'`);
+        // 196 : la base ne fait plus compter une saisie toute seule ; le serveur le fait quand les contrôles passent. Ce geste joue son rôle.
+        assert.equal(personne(`select public.factures_compter('${saisie}', (select id from public.etablissements_fournisseur where fournisseur_id = '${four}'), 'jerome@exemple.test') ->> 'comptee'`), 'true', 'le serveur fait compter');
         assert.equal(personne(`select public.statut_de_facture('${saisie}')`), 'acceptee', 'la saisie compte');
         ia.reponse = reponseRf(numero, true, L1);
         const recue = nouveauScan();
@@ -1562,7 +1564,12 @@ try {
       assert.equal(Number(personne(`select montant_ttc from public.factures where id = '${recue.fiche}'`)), ttc);
       const un = await ouvrirPorte(); const deux = await ouvrirPorte();
       try {
-        const saisir = (c) => c.query('select public.factures_saisir_main($1, $2, $3::date, null, $4) as r', [four, ttc, `2026-11-${jour}`, ttc / 1.2]).then((x) => x.rows[0].r);
+        const saisir = async (c) => {   // 196 : la saisie puis, comme le serveur, son comptage dans la même transaction
+          const r = (await c.query('select public.factures_saisir_main($1, $2, $3::date, null, $4) as r', [four, ttc, `2026-11-${jour}`, ttc / 1.2])).rows[0].r;
+          if (r.raison !== 'controles_a_passer') return r;
+          const k = (await c.query('select public.factures_compter($1, $2, $3) as r', [r.facture_id, agence, 'jerome@exemple.test'])).rows[0].r;
+          return { ...r, compte: k.comptee };
+        };
         const compter = (c) => c.query('select public.factures_compter($1, $2, $3) as r', [recue.fiche, agence, 'jerome@exemple.test']).then((x) => x.rows[0].r);
         const [premier, second] = ordre.startsWith('saisie') ? [saisir, compter] : [compter, saisir];
         const r1 = await premier(un);
@@ -1581,6 +1588,28 @@ try {
         assert.deepEqual([s.compte, k.comptee, (saisieDabord ? k : s).raison], [saisieDabord, !saisieDabord, 'meme_facture_a_trancher'], `${ordre} : ${JSON.stringify([s, k])}`);
       } finally { for (const c of [un, deux]) { await c.query('rollback').catch(() => {}); await c.query('reset role').catch(() => {}); c.release(true); } }
     }
+  }));
+
+  // ————— 196 (brief A4) : le VRAI serveur (porte des Achats + contexte de l'assistant, comme index.js). Le « Non » doit éteindre « Doublon » AU COMPTAGE aussi (relecture de la PR 1484).
+  await verifier('196 après « Non, ce sont deux factures », par le vrai serveur : la saisie compte dans la même transaction, et la facture reçue sans numéro n\'a plus de « Doublon »', () => oui191('esp-oui196', async ({ personne }) => {
+    const aa = await import(pathToFileURL(path.join(RACINE_DEPOT, 'functions/src/base/assistant-achats.js')));
+    const acces = { lireConfiguration: configuration, ouvrirConnexion: ouvrir, estCompteAutorise: async () => true, journal: (e) => journal.push(e) };
+    const assistant = aa.creerAssistantAchats({ ...acces, lireConnexion: async () => null, lireAdresseN8n: async () => '' });
+    const portes = ab.creerServiceAchatsBase({ ...acces, controlesFacture: { contexte: (...a) => assistant.contexteComptage(...a), lireIdentite: async () => null } });
+    const ecran = (demande) => portes.executer({ voie: 'navigateur', email: 'jerome@exemple.test' }, demande);
+    const four = personne("select id from public.fournisseurs where siren = '123456782'");
+    const agence = personne(`select id from public.etablissements_fournisseur where fournisseur_id = '${four}'`);
+    ia.reponse = reponseRf(null, true, L1);   // la facture reçue : sans numéro, 120 € TTC, le 15/11
+    const recue = nouveauScan();
+    await service.routine();
+    const saisie = await ecran({ action: 'saisir_facture_main', fournisseur_id: four, montant_ttc: 120, montant_ht: 100, date_facture: '2026-11-15' });
+    assert.equal(saisie.raison, 'meme_facture_a_trancher', JSON.stringify(saisie));
+    const non = await ecran({ action: 'refuser_meme_facture', manuelle_id: saisie.facture_id, autre_id: recue.fiche });
+    assert.deepEqual([non.compte, non.raison], [true, null], JSON.stringify(non));
+    assert.equal(personne(`select public.statut_de_facture('${saisie.facture_id}')`), 'acceptee');
+    const r = await ecran({ action: 'choisir_agence_facture', facture_id: recue.fiche, agence_id: agence });
+    assert.ok([null, 'controles'].includes(r.raison), `les contrôles ont tourné : ${JSON.stringify(r)}`);
+    assert.deepEqual((r.points ?? []).filter((p) => p.code === 'doublon'), [], JSON.stringify(r));
   }));
 
   await verifier('7b.11 la connexion revient propre après la lecture', async () => {
