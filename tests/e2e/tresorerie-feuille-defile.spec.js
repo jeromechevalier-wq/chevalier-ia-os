@@ -230,6 +230,9 @@ test('B8 fenêtre étroite : la PAGE n\'a pas de barre de défilement horizontal
     expect(await page.evaluate(() => window.scrollX), etat).toBe(0);
   };
   await verifier('menu affiché, 900 px');
+  // Le tri ne recouvre pas « Colonnes » (il passe sous la recherche).
+  const [colonnes, tri] = [await page.locator('.tresorerie-barre').getByRole('button', { name: /^Colonnes/ }).first().boundingBox(), await page.locator('.tresorerie-barre > .selecteur-tri').boundingBox()];
+  expect(tri.x >= colonnes.x + colonnes.width || tri.y >= colonnes.y + colonnes.height, 'le tri à côté ou en dessous de « Colonnes »').toBe(true);
   await page.setViewportSize({ width: 800, height: 800 });   // plus étroit encore : la légende des couleurs passe à la ligne au lieu de pousser la page
   await verifier('menu affiché, 800 px');
   await page.setViewportSize({ width: LARGEUR_ETROITE, height: 800 });

@@ -60,6 +60,11 @@ html:has(.page-tresorerie) { scrollbar-gutter: stable; }
 .tresorerie-zone-pastilles > .tresorerie-legende { flex: none; flex-wrap: nowrap; white-space: nowrap; }
 .tresorerie-zone-pastilles > .tresorerie-pastilles + .tresorerie-legende { margin-left: auto; }
 @media (max-width: 1100px) { .tresorerie-zone-pastilles > .tresorerie-legende { flex: 0 1 auto; flex-wrap: wrap; min-width: 0; } }   /* fenêtre étroite (24/12/2026) : la légende passe à la ligne, la page ne défile jamais en travers */
+@media (min-width: 768px) and (max-width: 1020px) {   /* menu du module affiché (24/12/2026), fenêtre très étroite : le tri passe sous la recherche au lieu de recouvrir « Colonnes » */
+  .coquille[data-menu='elargi'] .tresorerie-barre .barre-filtres-ligne { grid-column: 1 / -1; }
+  .coquille[data-menu='elargi'] .tresorerie-barre > .selecteur-tri { grid-column: 1 / -1; grid-row: 2; justify-self: start; margin-top: var(--esp-3); }
+  .coquille[data-menu='elargi'] .tresorerie-barre .tresorerie-zone-pastilles { grid-row: 3; }
+}
 /* Onglets des mois : le mot réserve la largeur de sa version en gras (copie invisible, sans hauteur) : l'onglet choisi, en gras, ne s'élargit jamais. */
 .tresorerie-mot-fixe { display: inline-flex; flex-direction: column; align-items: flex-start; }
 .tresorerie-mot-fixe::after { content: attr(data-texte); font-weight: var(--poids-fort, 700); height: 0; overflow: hidden; visibility: hidden; pointer-events: none; user-select: none; white-space: nowrap; }
