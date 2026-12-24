@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { readFileSync } from 'node:fs';
 import {
   test, expect, connecter, attendreCalme, estTelephone, ecrireDocument, lireDocument, listerDocuments, allerA, ouvrirSectionReglages,
-  JEROME, CHARLES, PROJET, FIRESTORE, ECRAN_PARCOURS,
+  JEROME, CHARLES, PROJET, FIRESTORE, ECRAN_PARCOURS, montrerEntree,
 } from './outils.js';
 import { semerFicheEmulateur } from '../_fiche-emulateur.js';
 
@@ -213,6 +213,7 @@ test('SC8 fiche « comme l\'espace pilote » (5 modules Achats + devis, maison n
   const entree = page.locator('.menu .menu-entree[data-chemin="devis/liste"]');
   await expect(entree).toHaveCount(1);
   await expect(page.locator('.menu .menu-entree[data-chemin^="devisbase"]')).toHaveCount(0);
+  await montrerEntree(page, 'devis/liste');
   await entree.click();
   await fermerMenu(page);
   await expect(page).toHaveURL(/#\/devis\/liste$/);

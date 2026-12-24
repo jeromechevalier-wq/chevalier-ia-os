@@ -138,6 +138,11 @@ button[data-lecture="verrou"][aria-disabled="true"], select[data-lecture="verrou
 .barre-devis-droite { display: flex; align-items: center; gap: var(--esp-4); flex-wrap: wrap; }
 .titre-compact { display: none; font-weight: var(--poids-moyen); color: var(--texte); white-space: nowrap; }
 .barre-devis.epinglee .titre-compact { display: inline; } /* titre, montré seulement quand l'en-tête complet est parti */
+@media (min-width: 1240px) and (max-width: 1599px) { /* menu du module affiché (24/12/2026) : la barre collée reste sur une ligne, le titre finit par « … » s'il est long (la page ne saute pas quand elle se colle) */
+  .coquille[data-menu='elargi'] .barre-devis.epinglee, .coquille[data-menu='elargi'] .barre-devis.epinglee .barre-devis-gauche { flex-wrap: nowrap; gap: var(--esp-3); }
+  .coquille[data-menu='elargi'] .barre-devis.epinglee .barre-devis-gauche { flex: 1 1 0; }
+  .coquille[data-menu='elargi'] .barre-devis.epinglee .titre-compact { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+}
 .bouton-plus-actions { display: inline-grid; place-items: center; min-height: 44px; min-width: 44px; }
 .onglets-editeur { display: flex; gap: var(--esp-2); }
 .onglets-editeur[hidden] { display: none; }

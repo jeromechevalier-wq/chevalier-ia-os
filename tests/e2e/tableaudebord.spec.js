@@ -4,7 +4,7 @@
 // Les indicateurs d'essai sont fabriqués ici (jamais lus dans la vraie base). Les captures vont dans tests/e2e/captures/tableaudebord/.
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { test, expect, connecter, ecrireDocument, lireDocument, estTelephone, allerA, PROJET, FIRESTORE, jour, JEROME, cocherFiltre } from './outils.js';
+import { test, expect, connecter, ecrireDocument, lireDocument, estTelephone, allerA, PROJET, FIRESTORE, jour, JEROME, cocherFiltre, montrerEntree } from './outils.js';
 
 // Ce que fait le vrai serveur (scripts/porte/saisie-tableaudebord.js, testé à part) : Playwright ne charge pas ce fichier, les valeurs sont donc répétées ici.
 const RAPPEL = 'Prochaine vérification conseillée dans 100 jours';
@@ -99,6 +99,7 @@ test('R1 le menu contient UNE entrée « Maintenance » chez Jérôme ; elle ouv
   await expect(bloc.locator('.menu-groupe-titre')).toHaveCount(0); // PR B : plus de titres de groupes
   await expect(bloc.locator('.menu-entree')).toHaveText(['Maintenance']);
   await capturer(page, info, 'R1-menu');
+  await montrerEntree(page, 'tableaudebord/general');
   await bloc.getByRole('link', { name: 'Maintenance', exact: true }).click();
   await expect(page).toHaveURL(/#\/tableaudebord\/general$/);
   await expect(page.getByRole('heading', { name: 'Maintenance', level: 1 })).toBeVisible();
@@ -708,7 +709,7 @@ test('S7 Historique des saisies : bloc replié en bas de page (fermé par défau
   await capturerRecette(page, info, '3-historique-ouvert');
   // Un bloc de l'écran seulement : aucune entrée de menu pour l'historique
   if (estTelephone(page)) await page.getByRole('button', { name: 'Ouvrir le menu' }).click();
-  await expect(page.locator('.menu').getByRole('link', { name: 'Historique des saisies' })).toHaveCount(0);
+  await expect(page.locator('.menu-nav').getByRole('link', { name: 'Historique des saisies', includeHidden: true })).toHaveCount(0);
   if (estTelephone(page)) { // on referme le tiroir : son voile intercepterait les clics suivants
     await page.keyboard.press('Escape');
     await expect(page.locator('.voile-menu')).toBeHidden();

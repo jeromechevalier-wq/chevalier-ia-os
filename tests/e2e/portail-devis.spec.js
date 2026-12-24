@@ -70,7 +70,7 @@ test.describe('chez Jérôme', () => {
     await ouvrirMenu(page);
     expect(await entreesMenu(page)).toEqual(['Devis', 'Clients', 'Catalogue', 'Relances', 'Statistiques']);
     await expect(page.locator('.menu [data-role="retour-espace"], .menu [data-action="exporter-devis"]')).toHaveCount(0); // « Espace complet » et l'export ont quitté le menu latéral (10/11/2026)
-    for (const lib of ['Accueil', 'Personnes', 'Organisations', 'Affaires', 'Projets', 'Veille', 'Automatisations', 'Maintenance', 'Console']) await expect(page.locator('.menu').getByRole('link', { name: lib, exact: true })).toHaveCount(0);
+    for (const lib of ['Accueil', 'Personnes', 'Organisations', 'Affaires', 'Projets', 'Veille', 'Automatisations', 'Maintenance', 'Console']) await expect(page.locator('.menu-nav').getByRole('link', { name: lib, exact: true, includeHidden: true })).toHaveCount(0);
     await capturer(page, info, '6-menu');
     await ouvrirMenuUtilisateur(page);
     await expect(page.locator('.menu-pop').getByRole('menuitem')).toHaveText(['Réglages', 'Exporter mes données', 'Espace complet', 'Voir le journal des modifications', /Thème (clair|sombre)/, 'Se déconnecter']);
@@ -89,7 +89,7 @@ test.describe('chez Jérôme', () => {
   test('7 les adresses restent sous #/portail-devis ; le brouillon créé est sans affaire et se retrouve dans #/devis/liste', async ({ page }) => {
     await ouvrirPortail(page);
     await ouvrirMenu(page);
-    await page.locator('.menu').getByRole('link', { name: 'Catalogue', exact: true }).click(); // le bouton « Catalogue » de la page Devis n'existe plus en portail : on passe par le menu
+    await page.locator('.menu-nav').getByRole('link', { name: 'Catalogue', exact: true }).click(); // le bouton « Catalogue » de la page Devis n'existe plus en portail : on passe par le menu
     await expect(page).toHaveURL(/#\/portail-devis\/devis\/bordereau$/);
     await page.locator('[data-action="retour-devis"]').click();
     await expect(page).toHaveURL(/#\/portail-devis\/devis\/liste$/);

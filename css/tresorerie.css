@@ -59,6 +59,12 @@ html:has(.page-tresorerie) { scrollbar-gutter: stable; }
 .tresorerie-zone-pastilles > .tresorerie-pastilles { flex: 0 1 auto; }
 .tresorerie-zone-pastilles > .tresorerie-legende { flex: none; flex-wrap: nowrap; white-space: nowrap; }
 .tresorerie-zone-pastilles > .tresorerie-pastilles + .tresorerie-legende { margin-left: auto; }
+@media (max-width: 1100px) { .tresorerie-zone-pastilles > .tresorerie-legende { flex: 0 1 auto; flex-wrap: wrap; min-width: 0; } }   /* fenêtre étroite (24/12/2026) : la légende passe à la ligne, la page ne défile jamais en travers */
+@media (min-width: 768px) and (max-width: 1020px) {   /* menu du module affiché (24/12/2026), fenêtre très étroite : le tri passe sous la recherche au lieu de recouvrir « Colonnes » */
+  .coquille[data-menu='elargi'] .tresorerie-barre .barre-filtres-ligne { grid-column: 1 / -1; }
+  .coquille[data-menu='elargi'] .tresorerie-barre > .selecteur-tri { grid-column: 1 / -1; grid-row: 2; justify-self: start; margin-top: var(--esp-3); }
+  .coquille[data-menu='elargi'] .tresorerie-barre .tresorerie-zone-pastilles { grid-row: 3; }
+}
 /* Onglets des mois : le mot réserve la largeur de sa version en gras (copie invisible, sans hauteur) : l'onglet choisi, en gras, ne s'élargit jamais. */
 .tresorerie-mot-fixe { display: inline-flex; flex-direction: column; align-items: flex-start; }
 .tresorerie-mot-fixe::after { content: attr(data-texte); font-weight: var(--poids-fort, 700); height: 0; overflow: hidden; visibility: hidden; pointer-events: none; user-select: none; white-space: nowrap; }
@@ -168,6 +174,10 @@ html:has(.page-tresorerie) { scrollbar-gutter: stable; }
 
 /* Totaux de l'onglet (à droite de la barre d'état) : trois totaux, et « Délégation » cliquable. */
 .tresorerie-pied { display: flex; flex: none; flex-wrap: nowrap; align-items: baseline; gap: var(--esp-2) var(--esp-6); margin-left: auto; }
+@media (min-width: 768px) and (max-width: 1100px) {   /* le pied de la feuille aussi : sans « Arial Narrow » sur l'ordinateur, la police de l'application est plus large et ses totaux poussaient la page */
+  .tresorerie-barre-etat, .tresorerie-barre-etat-gauche, .tresorerie-pied { flex-wrap: wrap; }
+  .tresorerie-pied { flex: 0 1 auto; min-width: 0; }
+}
 .tresorerie-pied-titre { color: var(--feuille-texte2); }
 .tresorerie-total { background: none; border: 0; padding: 0; color: var(--feuille-texte); font: inherit; white-space: nowrap; }
 .tresorerie-total-delegation { cursor: pointer; text-decoration: underline; text-decoration-color: var(--feuille-lien-trait); text-underline-offset: 3px; }
@@ -397,6 +407,15 @@ div.tresorerie-tuile .tresorerie-tuile-montant { text-decoration: none; }
   body.impression-tresorerie .tresorerie-lien { color: inherit; text-decoration: none; }
 }
 .page-tresorerie-solde .tresorerie-bloc-semaines { gap: var(--esp-3); }   /* graphique « plus bas / plus haut » : le cadre tient à 1280 × 800 avec « Voir le détail du calcul » (critère A6) */
+@media (min-width: 768px) and (max-width: 1365px) {   /* menu du module affiché (24/12/2026) : les notes sous le graphique prennent une ligne de plus ; espaces resserrés, A6 tient toujours à 1280 × 800 */
+  .coquille[data-menu='elargi'] .page-tresorerie-solde .tresorerie-prevision { gap: var(--esp-3); }
+  .coquille[data-menu='elargi'] .page-tresorerie-solde .tresorerie-bloc-semaines { padding-block: var(--esp-4); }
+  .coquille[data-menu='elargi'] .page-tresorerie-solde .tresorerie-bloc-semaines > .tresorerie-bandeau { padding-block: var(--esp-3); }
+  .coquille[data-menu='elargi'] .page-tresorerie-solde .tresorerie-bande { padding-block: var(--esp-3); }
+  .coquille[data-menu='elargi'] .page-tresorerie-solde .tresorerie-tuile { padding: var(--esp-3) var(--esp-3); }   /* « Fin du mois » et sa pastille restent sur une ligne */
+  .coquille[data-menu='elargi'] .page-tresorerie-solde .tresorerie-tuile-tete { gap: var(--esp-2); }
+  .coquille[data-menu='elargi'] .page-tresorerie-solde .tresorerie-tuile-mot { padding-inline: var(--esp-2); font-size: var(--fs-micro); }
+}
 
 /* 17/12/2026 : fenêtre d'ajout plus simple. Une ligne cachée (numéro et date de la pièce d'une dépense qui revient) disparaît vraiment (la grille l'emporterait sur [hidden]) ;
    l'étoile des champs obligatoires et la ligne « * obligatoire » prennent les couleurs du thème (clair et sombre). */
