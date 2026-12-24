@@ -29,7 +29,6 @@ export const VUE_POINTS_ACQUITTES = 'v_factures_points_acquittes';
 
 export const MESSAGE_COMPTAGE_PAS_INSTALLE = 'Ce geste n’est pas encore installé dans la base (migration 145).';
 export const MESSAGE_COMPTAGE_PAS_BRANCHE = 'Ce geste n’est pas encore branché sur ce serveur.';
-export const MESSAGE_VALIDATION_RETIREE = 'Recharge la page : cette facture ne se valide plus, elle compte quand ses contrôles sont passés.';
 export const MESSAGE_REOUVERTURE_RETIREE = 'Recharge la page : une facture ne se rouvre plus. Corrige-la directement, ou rejette-la.';
 export const MESSAGE_ESSAI_COMPTAGE_RESERVE = 'Seul l’administrateur peut lancer cet essai.';
 export const MESSAGE_ESSAI_LECTURE_PARTIELLE = 'Une lecture a échoué : l’essai n’a rien compté, réessaie dans un instant.';

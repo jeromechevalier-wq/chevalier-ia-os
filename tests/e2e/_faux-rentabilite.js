@@ -1,0 +1,62 @@
+// Faux réseau de la fiche « Rentabilité » d'un chantier (24/12/2026) : les trois vues, la fonction des factures et l'action `changer_vendu_chantier`, posés par le crochet de test `window.__accesBase`
+// (émulateurs seulement). Aucune vraie base ; données inventées. À poser AVANT `connecter`. `window.__appels` garde les appels reçus ; `window.__faux` l'état (les options se changent en cours de test).
+import { ecrireDocument } from './outils.js';
+
+export const ID = '00000000-0000-4000-8000-000000000001';
+const https = (hote) => `${['https', ''].join(':')}//${hote}`;
+const FICHE = () => ({ adresseBase: https('base.exemple.test'), clePublique: 'cle-publique-fictive', espace: 'espace-essai', webhooks: {} });
+
+export const CHANTIER = { chantier_id: ID, code: 'CH-0012', chantier: 'Chantier A', client: 'Client 1', statut: 'en_cours', statut_fr: 'En cours', archive: false, mode: 'autonome' };
+export const facture = (n, x = {}) => ({
+  facture_id: `00000000-0000-4000-8000-0000000001${String(n).padStart(2, '0')}`, numero: `F-2612-${n}`, fournisseur_affiche: `Fournisseur ${n}`, date_facture: `2026-12-${String(n).padStart(2, '0')}`, date_ref: `2026-12-${String(n).padStart(2, '0')}`,
+  type_document: 'facture', montant_ht: 100, compte: true, categories: ['materiaux'], sous_traitance_ht: 0, ...x,
+});
+/** Le cas C1 : deux factures qui comptent (300,00 € dont 100,00 € de sous-traitance), la plus récente d'abord comme la base les rend. */
+export const FACTURES = () => [facture(9, { montant_ht: 200 }), facture(5, { categories: ['sous_traitants'], sous_traitance_ht: 100 })];
+export const venduLe = (ordre, montant_ht, depuis_le = '2026-12-01', origine = 'saisie') => ({ ordre, montant_ht, depuis_le, origine });
+
+/**
+ * `options` : { chantier (champs changés, ou null = introuvable), factures, vendus (le plus ancien d'abord), chiffres (valeurs imposées, pour prouver que l'écran ne recalcule rien),
+ *   panne: ['chiffres' | 'factures' | 'historique'], sansMigration, refus: { statut, code, message } }.
+ */
+export async function poserFauxRentabilite(page, options = {}) {
+  await ecrireDocument('base_parametres/connexion', FICHE());
+  await page.addInitScript(({ o, ID }) => {
+    window.__faux = o;
+    window.__appels = [];
+    const rep = (corps, statut = 200) => new Response(JSON.stringify(corps), { status: statut, headers: { 'Content-Type': 'application/json', ...(Array.isArray(corps) ? { 'Content-Range': `0-${Math.max(0, corps.length - 1)}/${corps.length}` } : {}) } });
+    const enCours = () => o.vendus.at(-1) ?? null;
+    const vendu = () => enCours()?.montant_ht || null;
+    // La même règle que la vue de la base.
+    const chiffres = () => {
+      const comptees = o.factures.filter((f) => f.compte);
+      const achats = comptees.reduce((s, f) => s + f.montant_ht, 0);
+      const v = vendu();
+      return { ...o.chantier, vendu_ht: v, achats_ht: achats, nb_factures_comptees: comptees.length, main_oeuvre_ht: 0, heures: 0, marge_ht: v === null ? null : v - achats, marge_pct: v === null ? null : Math.round(((v - achats) / v) * 1000) / 10,
+        marge_etat: v === null ? 'vendu_absent' : achats === 0 ? 'aucun_cout' : 'ok', ...o.chiffres };
+    };
+    const panne = (quoi) => o.panne.includes(quoi);
+    const fetchImpl = async (url, init = {}) => {
+      const u = new URL(url);
+      const corps = init.body ? JSON.parse(init.body) : null;
+      window.__appels.push({ methode: init.method, chemin: u.pathname, requete: u.search, corps });
+      const vue = /^\/rest\/v1\/(?:rpc\/)?(v_rentabilite_chantiers|v_chantiers_vendu|v_chantiers_vendus_historique|rentabilite_factures_chantier)$/.exec(u.pathname)?.[1];
+      if (vue && o.sansMigration) return rep({ code: 'relation_inconnue', message: 'Relation inconnue.' }, 404);
+      if (vue && vue !== 'rentabilite_factures_chantier' && u.searchParams.get('chantier_id') !== `eq.${ID}`) return rep([]);
+      if (vue === 'v_rentabilite_chantiers') return panne('chiffres') ? rep({ message: 'panne' }, 500) : rep(o.chantier ? [chiffres()] : []);
+      if (vue === 'v_chantiers_vendu') return rep(o.chantier ? [{ chantier_id: ID, vendu_ht: vendu(), vendu_depuis_le: enCours()?.depuis_le ?? null, vendu_origine: enCours()?.origine ?? null }] : []);
+      if (vue === 'v_chantiers_vendus_historique') return panne('historique') ? rep({ message: 'panne' }, 500) : rep([...o.vendus].reverse().map((v, i) => ({ ...v, en_cours: i === 0 })));
+      if (vue === 'rentabilite_factures_chantier') return panne('factures') ? rep({ message: 'panne' }, 500) : rep(corps.p_chantier === ID ? o.factures : []);
+      if (u.pathname === '/action/changer_vendu_chantier') {
+        if (o.refus) return rep({ code: o.refus.code, message: o.refus.message }, o.refus.statut);
+        if (typeof corps.montant_ht !== 'number') return rep({ code: 'vendu_invalide', message: 'Le vendu doit être un nombre positif ou nul.' }, 400);
+        if (corps.montant_ht === (enCours()?.montant_ht ?? 0)) return rep({ ok: true, inchange: true });
+        o.vendus.push({ ordre: o.vendus.length + 1, montant_ht: corps.montant_ht, depuis_le: '2026-12-24', origine: 'saisie' });
+        return rep({ ok: true, id: ID });
+      }
+      if (u.pathname === '/rest/v1/rpc/lister_favoris_os') return rep([]);
+      return rep({ message: 'inconnu' }, 404);
+    };
+    window.__accesBase = { fetchImpl, jeton: 'jeton-fictif', claims: { role: 'authenticated', espace_base: 'espace-essai' } };
+  }, { ID, o: { factures: FACTURES(), vendus: [venduLe(1, 1000)], chiffres: {}, panne: [], sansMigration: false, refus: null, ...options, chantier: options.chantier === null ? null : { ...CHANTIER, ...options.chantier } } });
+}

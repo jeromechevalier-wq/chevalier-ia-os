@@ -145,7 +145,7 @@ const BULLE_PRIX = 'Cette ligne n’a pas de prix lu : clique ✎ pour le saisir
 /**
  * Monte la page dans `conteneur` pour la facture `factureId`. Renvoie la fonction d'arrêt.
  * `options` (vue « Valider à la suite », pile.js) : `actionsTete` = éléments ajoutés à droite de l'en-tête (compteur, « Passer ») ;
- * `surDecision()` = appelée après une acceptation ou un refus RÉUSSI, à la place de la relecture de la page (la pile montre alors la facture suivante).
+ * `surDecision()` = appelée après un refus (rejet) RÉUSSI, à la place de la relecture de la page (la pile montre alors la facture suivante).
  * Un échec garde la page telle quelle, avec son message, comme sans `options`.
  * `surOccupation(vrai/faux)` = prévenue quand une écriture commence ou finit (la pile désactive alors « Passer » : quitter la page en pleine décision perdrait le résultat).
  * `surPerimee()` = la facture n'est plus à valider ici (déjà traitée par quelqu'un d'autre) : le message est montré en toast, puis la pile relit sa liste.
@@ -1090,7 +1090,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   }
 
   function blocControles(tous) {
-    // Facture déjà acceptée ou refusée : les mêmes contrôles, sans les conseils « avant d’accepter » (correction du 28/11/2026).
+    // Facture qui compte déjà ou refusée : les mêmes contrôles, sans les conseils d'avant la décision (correction du 28/11/2026).
     const decidee = d.f.statut !== 'a_valider';
     const controles = decidee ? controlesApresDecision(tous) : tous;
     const ligne = (c, i) => {
