@@ -15,6 +15,7 @@ import { service as serviceAssistant, fausseBase, donneesDeBase, FONCTIONS, EMAI
 
 const lire = (chemin) => readFileSync(new URL(`../${chemin}`, import.meta.url), 'utf8');
 const MIGRATION = lire('outils/base/migrations/121_facture_a_la_main.sql');
+const MIGRATION_189 = lire('outils/base/migrations/189_facture_main_compte.sql'); // les refus du chantier et de l'agence de la saisie
 
 const F = '00000000-0000-4000-8000-000000000001';
 const FOUR = '00000000-0000-4000-8000-0000000000f1';
@@ -122,7 +123,7 @@ describe('121 la porte : saisir une facture à la main, refuser « c\'est la mê
         assert.ok(!e.message.includes('pg'), code);
       }
     }
-    for (const code of Object.keys(REFUS_SAISIE_MAIN)) assert.match(MIGRATION, new RegExp(`'${code}'`), `le code ${code} existe dans la migration`);
+    for (const code of Object.keys(REFUS_SAISIE_MAIN)) assert.match(MIGRATION + MIGRATION_189, new RegExp(`'${code}'`), `le code ${code} existe dans la migration`);
   });
 
   test('base sans 121 : « pas encore installé », sans appel', async () => {
@@ -229,7 +230,7 @@ describe('121 l\'assistant : trois outils neufs', () => {
     assert.deepEqual(ajouter_facture_achat_a_la_main.profils, [...PROFILS_ECRITURE_ACHATS]);
     assert.deepEqual(refuser_meme_facture_achat.profils, [...PROFILS_ECRITURE_ACHATS]);
     assert.deepEqual(lister_meme_facture_possible_achat.profils, [...PROFILS_LECTURE_ACHATS]);
-    assert.deepEqual(Object.keys(ajouter_facture_achat_a_la_main.schema), ['fournisseurId', 'dateFacture', 'montantTtc', 'montantHt']);
+    assert.deepEqual(Object.keys(ajouter_facture_achat_a_la_main.schema), ['fournisseurId', 'dateFacture', 'montantTtc', 'montantHt', 'chantierId', 'agenceId']);
     assert.ok(ajouter_facture_achat_a_la_main.schema.montantHt.isOptional());
     assert.match(ajouter_facture_achat_a_la_main.description, /TVA est calculée/);
   });
