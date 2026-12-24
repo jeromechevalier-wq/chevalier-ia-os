@@ -1,4 +1,4 @@
-// L'étape « 5 · Comptes » de la fiche d'une facture (23/12/2026, maquette validée par le propriétaire, migration 181). Un test par point (CO-E1…). Ordinateur seulement. Données et numéros de compte
+// L'étape « 4 · Comptes » de la fiche d'une facture (23/12/2026, maquette validée par le propriétaire, migration 181). Un test par point (CO-E1…). Ordinateur seulement. Données et numéros de compte
 // INVENTÉS (dépôt public). Captures (claires et sombres) seulement si CAPTURES_CO est donné (dossier hors du dépôt).
 import { test, expect, attendreCalme } from './outils.js';
 import { ouvrirFiche, ronds, ouvrirEtape } from './_faux-affectation.js';
@@ -29,7 +29,7 @@ async function capturer(page, nom, cible) {
 
 test('CO-E1 un compte proposé pour toute la facture ; la ligne qui diffère montre le sien, celle qui hésite est à choisir, les autres suivent', async ({ page }) => {
   await ouvrir(page);
-  await expect(rond(page)).toContainText('5 · Comptes 0 %');
+  await expect(rond(page)).toContainText('4 · Comptes 0 %');
   await entrer(page);
   await expect(facture(page)).toHaveAttribute('data-etat', 'propose');
   await expect(laCase(facture(page))).toContainText('601000 · Achats de matières');
@@ -43,12 +43,12 @@ test('CO-E1 un compte proposé pour toute la facture ; la ligne qui diffère mon
   await expect(etape(page).locator('[data-role="reste-comptes"]')).toHaveText('Reste : 1 ligne à choisir');
   await expect(etape(page).locator('[data-action="valider-comptes"]')).toHaveText('✓ Valider les propositions (2)');
   expect(await envois(page)).toEqual([]); // rien n'est enregistré tant que personne ne valide
-  await expect(facture(page).locator('[data-role="etoile-lien"]')).toHaveCount(0); // le carnet a un seul étage : l'article
+  await expect(facture(page).locator('[data-role="etoile-lien"] [data-role="etoile-ia"]')).toHaveCount(1); // 24/12/2026 (186) : l'étoile du fournisseur
   await capturer(page, 'CO-E1-etape', etape(page));
 });
 
 test('CO-E2 « Valider les propositions » : la facture d’abord, puis la ligne ; le rond compte seulement ce qui est choisi', async ({ page }) => {
-  await ouvrir(page);
+  await ouvrir(page, { facture: { categorie: 'materiaux', habituel: MATIERES, retenable: false } }); // sans lien du fournisseur (186) : la ligne d'une autre catégorie reste à choisir ; avec : CF-E3b
   await entrer(page);
   await etape(page).locator('[data-action="valider-comptes"]').click();
   await expect(facture(page)).toContainText('choisi par toi');
@@ -147,4 +147,152 @@ test('CO-E8 une facture rejetée : les comptes se lisent, rien ne se change', as
   await entrer(page);
   await expect(laCase(facture(page))).toBeDisabled();
   await expect(etape(page).locator('[data-action="valider-comptes"], [data-action="valider-case"]')).toHaveCount(0);
+});
+
+// ------------------------------------------------------------ l'étoile de « Compte de la facture » (24/12/2026, migration 186) : le lien « ce fournisseur → ce compte »
+const etoile = (carte) => carte.locator('[data-role="etoile-lien"] [data-role="etoile-ia"]');
+const question = (page) => etape(page).locator('[data-role="question-auto"]');
+const REGLE = { compte_id: LOCATIONS, validations_de_suite: 0 };
+const avecRegle = (plus = {}, facturePlus = {}) => ({ facture: { categorie: 'materiaux', habituel: MATIERES, lien: { ...REGLE, ...plus }, ...facturePlus } });
+
+test('CF-E1 aucun lien : l’étoile de la facture est en pointillés, alignée avec celles des lignes ; son menu parle du fournisseur, celui d’une ligne du texte lu', async ({ page }) => {
+  await ouvrir(page, { facture: { categorie: null } });
+  await entrer(page);
+  await expect(laCase(facture(page))).toHaveText(/À choisir/);
+  await expect(etoile(facture(page))).toHaveClass(/etoile-ia-pointilles/);
+  const boites = [await etoile(facture(page)).boundingBox(), await etoile(ligne(page, 9)).boundingBox()];
+  expect(Math.abs(boites[0].x - boites[1].x)).toBeLessThan(2);
+  await capturer(page, 'CF-E1-aucun-lien', etape(page));
+  await etoile(facture(page)).click();
+  await expect(page.locator('.menu-etoile-titre')).toHaveText('Pour ce fournisseur, le compte de la facture…');
+  await expect(page.locator('[data-role="choix-etoile"]')).toHaveCount(3);
+  await capturer(page, 'CF-E1-menu', etape(page));
+  await page.keyboard.press('Escape');
+  await etoile(ligne(page, 9)).click();
+  await expect(page.locator('.menu-etoile-titre')).toHaveText('Pour ce texte lu, l’IA…');
+});
+
+test('CF-E2 le premier choix est retenu pour le fournisseur, et le dit', async ({ page }) => {
+  await ouvrir(page, { facture: { categorie: null } });
+  await entrer(page);
+  await laCase(facture(page)).click();
+  await menu(page).getByRole('option', { name: '613500 · Locations' }).click();
+  await expect(facture(page).locator('[data-role="compte-etat"]')).toHaveText('choisi par toi · retenu pour ce fournisseur');
+  await expect(facture(page).locator('[data-role="compte-habitude"]')).toHaveCount(0);
+  await expect(facture(page).locator('[data-action="valider-case"]')).toHaveCount(0);
+  await expect(question(page)).toHaveCount(0);
+  await capturer(page, 'CF-E2-retenu', etape(page));
+});
+
+test('CF-E3 facture suivante : le compte de la règle est proposé, la ligne d’une autre catégorie suit, l’article qui a son lien garde le sien', async ({ page }) => {
+  await ouvrir(page, avecRegle());
+  await entrer(page);
+  await expect(facture(page)).toHaveAttribute('data-etat', 'propose');
+  await expect(laCase(facture(page))).toContainText('613500');
+  await expect(facture(page).locator('[data-role="compte-etat"]')).toHaveText('proposé, à valider');
+  await expect(facture(page).locator('[data-action="valider-case"]')).toHaveCount(1);
+  await expect(ligne(page, 8)).toHaveAttribute('data-etat', 'herite');
+  await expect(laCase(ligne(page, 9))).toContainText('606300');
+  await expect(etape(page).locator('[data-action="valider-comptes"]')).toHaveText('✓ Valider les propositions (2)');
+  await laCase(facture(page)).click();
+  await expect(menu(page).getByRole('option').first()).toHaveText(/613500 · Locations\s*\(toujours pour ce fournisseur\)/);
+});
+
+test('CF-E3b le lien qui vient de naître vaut tout de suite : la ligne d’une autre catégorie suit la facture, plus rien à choisir', async ({ page }) => {
+  await ouvrir(page);
+  await entrer(page);
+  await expect(ligne(page, 8)).toHaveAttribute('data-etat', 'a_choisir');
+  await etape(page).locator('[data-action="valider-comptes"]').click();
+  await expect(facture(page).locator('[data-role="compte-etat"]')).toHaveText('choisi par toi · retenu pour ce fournisseur');
+  await expect(ligne(page, 8)).toHaveAttribute('data-etat', 'herite');
+  await expect(rond(page)).toContainText('100 % ✓');
+});
+
+test('CF-E4 trois validations de suite : la question sous la facture, une seule dans l’étape ; « Oui » passe le lien en automatique', async ({ page }) => {
+  await ouvrir(page, { ...avecRegle({ validations_de_suite: 2 }) });
+  await entrer(page);
+  await expect(question(page)).toHaveCount(0);
+  await etape(page).locator('[data-action="valider-comptes"]').click();
+  await expect(facture(page).locator('[data-role="question-auto"]')).toHaveText('Validé 3 fois de suite pour ce fournisseur. Toujours automatiquement ? Oui · Non');
+  await expect(question(page)).toHaveCount(1); // la ligne 9 en est aussi à trois : elle attend son tour
+  await facture(page).locator('[data-action="auto-oui"]').click();
+  await expect.poll(() => envois(page, '/action/regler_mode_compte')).toEqual([{ id: 'lien-facture', mode: 'auto', mode_vu: 'manuel' }]);
+  await expect(etoile(facture(page))).not.toHaveClass(/etoile-ia-pointilles/);
+  await expect(question(page)).toContainText('Disque 125');
+});
+test('CF-E4b la question se pose aussi quand le compte est seulement proposé (dessin, page 3) ; « Non » remet la suite à zéro', async ({ page }) => {
+  await ouvrir(page, avecRegle({ validations_de_suite: 3 }));
+  await entrer(page);
+  await expect(facture(page)).toHaveAttribute('data-etat', 'propose');
+  await expect(facture(page).locator('[data-role="question-auto"]')).toBeVisible();
+  await capturer(page, 'CF-E4-question', etape(page));
+  await facture(page).locator('[data-action="auto-non"]').click();
+  await expect.poll(() => envois(page, '/action/regler_mode_compte')).toEqual([{ id: 'lien-facture', mode: 'manuel', mode_vu: 'manuel' }]);
+});
+
+test('CF-E5 un autre compte vaut pour cette facture : « choisi par toi », et « D’habitude : … » sous la liste', async ({ page }) => {
+  await ouvrir(page, avecRegle({ validations_de_suite: 3 }));
+  await entrer(page);
+  await laCase(facture(page)).click();
+  await menu(page).getByRole('option', { name: '606300 · Petit équipement' }).click();
+  await expect(facture(page).locator('[data-role="compte-etat"]')).toHaveText('choisi par toi');
+  await expect(facture(page).locator('[data-role="compte-habitude"]')).toHaveText('D’habitude : 613500 · Locations');
+  await expect(facture(page).locator('[data-role="question-auto"]')).toHaveCount(0);
+  await capturer(page, 'CF-E5-habitude', etape(page));
+});
+
+test('CF-E6 étoile grise : rien de proposé pour la facture, les lignes comme sans règle ; un choix n’est ni retenu ni rappelé', async ({ page }) => {
+  await ouvrir(page, avecRegle({ mode_ia: 'sans_ia' }));
+  await entrer(page);
+  await expect(laCase(facture(page))).toHaveText(/À choisir/);
+  await expect(facture(page)).toContainText('sans IA');
+  await expect(ligne(page, 8)).toContainText('plusieurs comptes possibles');
+  await capturer(page, 'CF-E6-grise', etape(page));
+  await laCase(facture(page)).click();
+  await menu(page).getByRole('option', { name: '606300 · Petit équipement' }).click();
+  await expect(facture(page).locator('[data-role="compte-etat"]')).toHaveText('choisi par toi');
+  await expect(facture(page).locator('[data-role="compte-habitude"]')).toHaveCount(0);
+});
+
+for (const [nom, geste] of [['la liste', async (page) => { await laCase(facture(page)).click(); await menu(page).getByRole('option', { name: '601000 · Achats de matières' }).click(); }],
+  ['« Valider les propositions »', async (page) => { await etape(page).locator('[data-action="valider-comptes"]').click(); }]]) {
+  test(`CF-E7 étoile pleine avant le premier choix : elle attend, puis le lien naît en automatique (par ${nom})`, async ({ page }) => {
+    await ouvrir(page);
+    await entrer(page);
+    await etoile(facture(page)).click();
+    await page.locator('[data-role="choix-etoile"][data-mode="auto"]').click();
+    await expect(facture(page).locator('[data-role="etoile-en-attente"]')).toHaveText('Ton prochain choix sera retenu en automatique.');
+    await expect(etape(page).locator('[data-role="etoile-en-attente"]')).toHaveCount(1); // aucune ligne ne le prend pour elle
+    expect(await envois(page, '/action/regler_mode_compte')).toEqual([]);
+    await geste(page);
+    await expect.poll(() => envois(page, '/action/regler_mode_compte')).toEqual([{ id: 'lien-facture-neuf', mode: 'auto', mode_vu: 'manuel' }]);
+    await expect(etape(page).locator('[data-role="etoile-en-attente"]')).toHaveCount(0);
+  });
+}
+test('CF-E7b posé par l’automatique : « validée automatiquement », étoile pleine, la ligne garde sa proposition', async ({ page }) => {
+  await ouvrir(page, { ...avecRegle({ mode_ia: 'auto' }), choix: { facture: { reponse: 'compte', compte: LOCATIONS, ordre: 1, origine: 'automatique', par: 'robot:regles' } }, ordre: 1 });
+  await entrer(page);
+  await expect(facture(page).locator('[data-role="compte-etat"]')).toHaveText('validée automatiquement');
+  await expect(ligne(page, 1)).toHaveAttribute('data-etat', 'herite');
+  await expect(ligne(page, 9)).toHaveAttribute('data-etat', 'propose');
+  await capturer(page, 'CF-E7-automatique', etape(page));
+});
+
+test('CF-E8 une facture rejetée : l’étoile se voit, sans menu ni question', async ({ page }) => {
+  await ouvrirFiche(page, 'af4', { comptes: { ...DEPART, ...avecRegle({ validations_de_suite: 3 }) }, agencesPosees: true });
+  await entrer(page);
+  await expect(etoile(facture(page))).toHaveCount(1);
+  await expect(facture(page).locator('[data-role="etoile-lien"] button')).toHaveCount(0);
+  await expect(question(page)).toHaveCount(0);
+});
+
+test('CF-E9 fournisseur non reconnu, ou base avec 181 seule : étoile grise sans menu ; choisir marche comme avant', async ({ page }) => {
+  await ouvrir(page, { facture: { categorie: 'materiaux', habituel: MATIERES, retenable: false } });
+  await entrer(page);
+  await expect(etoile(facture(page))).toHaveCount(1);
+  await expect(etoile(facture(page))).not.toHaveClass(/etoile-ia-pointilles/);
+  await expect(facture(page).locator('[data-role="etoile-lien"] button')).toHaveCount(0);
+  await facture(page).locator('[data-action="valider-case"]').click();
+  await expect(facture(page).locator('[data-role="compte-etat"]')).toHaveText('choisi par toi');
+  await expect(etape(page).locator('[data-role="erreur-compte"]')).toHaveCount(0);
 });

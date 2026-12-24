@@ -3,6 +3,8 @@
 -- « --comme-cloudsql ». Un espace À PART : l'ordre prend toutes les factures restantes de l'espace.
 \ir aides.inc
 set lock_timeout = '20s';
+reset role;
+\ir interrupteur-eteint.inc
 set statement_timeout = '180s';
 
 -- Le test COMMENCE par rejouer 007, 104, 109 puis 112 : 007 redonne des droits à n8n et aux indicateurs sur TOUT ; 104 et 109 remettent le cadenas « écran seul » ; 112 en dernier.

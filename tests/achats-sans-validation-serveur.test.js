@@ -9,7 +9,7 @@ import { creerVerificateurAchat } from '../functions/src/base/village-achats.js'
 import { SQL_INTERRUPTEUR, SQL_POINTS_ACQUITTES, SQL_VERROU_FICHE } from '../functions/src/base/compter-facture.js';
 import { phraseControlesDAbord } from '../functions/src/base/assistant-achats.js';
 import { ErreurPorte } from '../functions/src/base/porte-requetes.js';
-import { choisir_agence_facture_achat, changer_agence_facture_achat, valider_facture_achat, OUTILS_ACHATS } from '../functions/src/mcp/outils/achats.js';
+import { choisir_agence_facture_achat, changer_agence_facture_achat, OUTILS_ACHATS } from '../functions/src/mcp/outils/achats.js';
 import { service, fausseBase, donneesDeBase, FONCTIONS, CONFIG, EMAIL, F1, F2, AG_ACTIVE, CH_OUVERT } from './_achats-essai.js';
 import { controlerFacture, pointsAffiches } from '../js/modules/achatsfactures/controles.js';
 
@@ -114,7 +114,7 @@ describe('Assistant (M2 à M6)', () => {
       const reserves = [];
       const e = await refus(x.s.choisirAgenceFacture({ email: EMAIL, factureId, agenceId: AG_ACTIVE, reserver: async (...a) => { reserves.push(a); } }));
       assert.equal(e.code, 'pas_allume');
-      assert.match(e.message, /pas encore en service.*rien n'a été écrit/);
+      assert.match(e.message, /pas encore en service.*rien n'a été écrit.*« contrôles passés » ne sont pas allumés/);
       assert.deepEqual(b.journal.filter((j) => /"(decider_facture|factures_compter)"/.test(j.sql)), []);
       assert.deepEqual(reserves, []);
     }
@@ -156,13 +156,13 @@ describe('Assistant (M2 à M6)', () => {
     assert.deepEqual(await eteint.listerFactures({ email: EMAIL }), await avant.listerFactures({ email: EMAIL }));
   });
 
-  test('M6 mêmes profils que changer_agence (éditeur permis, lecteur refusé), strict, ni motif ni chantier ; l’ancien outil reste tant que l’interrupteur est éteint', () => {
+  test('M6 mêmes profils que changer_agence (éditeur permis, lecteur refusé), strict, ni motif ni chantier ; l’ancien outil (accepter) n’existe plus', () => {
     assert.deepEqual(choisir_agence_facture_achat.profils, changer_agence_facture_achat.profils);
     assert.ok(!choisir_agence_facture_achat.profils.includes('lecture'));
     assert.equal(choisir_agence_facture_achat.stricte, true);
     assert.deepEqual(Object.keys(choisir_agence_facture_achat.schema), ['factureId', 'agenceId']);
     assert.doesNotMatch(choisir_agence_facture_achat.description, /ACCEPTE|à valider|malgré les alertes/); // M7, pour l'outil neuf
-    assert.ok(OUTILS_ACHATS.includes(valider_facture_achat) && OUTILS_ACHATS.includes(choisir_agence_facture_achat));
+    assert.ok(OUTILS_ACHATS.includes(choisir_agence_facture_achat) && !OUTILS_ACHATS.some((o) => o.nom === 'valider_facture_achat'));
   });
 
   test('La phrase des outils : tout vert mais agence pas enregistrée ; facture pas encore lue', () => {

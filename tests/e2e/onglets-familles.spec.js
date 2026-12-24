@@ -84,7 +84,7 @@ async function troisChantiers(page) {
 async function deuxFournisseurs(page) {
   await clicMenu(page, 'achatsfactures/liste/a-examiner');
   await ligneFacture(page, 'a1').click();
-  await expect(page.locator('[data-action="accepter"]')).toBeVisible();
+  await expect(page.locator('[data-action="rejeter"]')).toBeVisible();
   await clicMenu(page, 'achatsfactures/liste/a-examiner');
   await ligneFacture(page, 'a12').click();
   await expect(actif(page)).toHaveAttribute('title', 'Ferronnerie du Verdon');
@@ -155,7 +155,8 @@ test('TF « Tout fermer » dans Factures : sans confirmation propre (la garde de
   page.on('dialog', async (d) => { dialogues += 1; await d.dismiss(); });
   await troisChantiers(page);
   await deuxFournisseurs(page);
-  const champ = page.locator('#contenu input[type="text"], #contenu textarea').first(); // une saisie de la page de la facture (sans garde de sortie : perdue sans question)
+  await page.locator('#contenu [data-role="case-agence"]').click();
+  const champ = page.locator('#contenu').getByRole('searchbox', { name: 'Chercher une agence' }); // une saisie de la page de la facture (sans garde de sortie : perdue sans question)
   await champ.fill('saisie en cours');
   await expect(champ).toHaveValue('saisie en cours');
   await toutFermer(page).click();

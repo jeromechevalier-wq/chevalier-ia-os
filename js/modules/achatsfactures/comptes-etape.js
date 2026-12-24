@@ -1,15 +1,14 @@
-// L'étape « 5 · Comptes » de la fiche d'une facture (maquette « Comptes » validée le 23/12/2026) : un compte pour toute la facture, un autre sur une ligne seulement si elle diffère. Chaque case est la
-// liste de choix unique (../regles/liste-choix.js) ; chaque ligne porte l'étoile de son article (../regles/etoile-lien.js), la même que « Agence » et « Chantiers ». Toute la facture n'a pas d'étoile :
-// le carnet a un seul étage, l'article. Quel compte est proposé se décide dans la base (181) ; ici on montre et on envoie le geste d'une personne, un par un. Choisir vaut validation.
+// L'étape « 4 · Comptes » de la fiche d'une facture (maquette « Comptes » validée le 23/12/2026) : un compte pour toute la facture, un autre sur une ligne seulement si elle diffère. Chaque case est la
+// liste de choix unique (../regles/liste-choix.js) ; chaque ligne porte l'étoile de son article (../regles/etoile-lien.js), la même que « Agence » et « Chantiers ». Toute la facture porte celle du
+// lien « ce fournisseur → ce compte » (24/12/2026, migration 186 ; grise et sans menu sans elle). Quel compte est proposé se décide dans la base (181) ; ici on montre et on envoie le geste d'une personne, un par un. Choisir vaut validation.
 // Montée par affectation-etape.js, qui garde la barre des étapes. Lue à part : une panne ici ne touche aucune autre étape.
 import { h } from '../../os/ui.js';
 import { creerEtoilesLiens } from '../regles/etoile-lien.js';
 import { caseChoix, etatDeChoix, ouvrirListe, fermerListe } from '../regles/liste-choix.js';
 import { AUTEUR_AUTO } from '../regles/textes.js';
-import { parQui } from '../achatscommun/qui-quand.js';
 import { euros } from './logique.js';
 import { MOTS_COMPTES as M, libelleCompte, sousTitreCompte, marqueProposition, rangeeFacture, rangeesLignes, propositionsComptes, resteComptes, phraseResteComptes, liensDesComptes, comptesDuMenu,
-  corpsCompte } from './comptes-logique.js';
+  corpsCompte, motEtatCompte, phraseDHabitude } from './comptes-logique.js';
 
 /** `donnees()` : creerDonneesComptes ; `redessiner()` ; `lecture()` : compte lecteur ; `moi()` : l'adresse de la personne ; `repere(ligne lue)` : { classe, attributs } pour surligner la ligne sur le PDF. */
 export function creerEtapeComptes({ donnees, redessiner, lecture = () => false, moi = () => '', repere = () => ({ classe: '', attributs: {} }) }) {
@@ -63,15 +62,20 @@ export function creerEtapeComptes({ donnees, redessiner, lecture = () => false, 
     const ok = await envoyer(r, choix);
     enCours = null;
     await relire();
-    if (ok && r.ligne_id && choix.compteId && await etoiles.apresChoix([{ endroit: r.endroit, choixId: choix.compteId }])) await relire();
+    if (ok && choix.compteId && await etoiles.apresChoix([{ endroit: r.endroit, choixId: choix.compteId }])) await relire();
   }
   /** Toutes les propositions, la facture d'abord ; le premier refus arrête la suite (ce qui est enregistré le reste, et se voit). */
   async function validerTout() {
     if (enCours !== null || lecture()) return;
     enCours = 'propositions'; erreur = ''; redessiner();
-    for (const r of propositionsComptes(rangees)) if (!(await envoyer(r, { reponse: 'compte', compteId: r.compte_id }))) break;
+    const faits = [];
+    for (const r of propositionsComptes(rangees)) {
+      if (!(await envoyer(r, { reponse: 'compte', compteId: r.compte_id }))) break;
+      faits.push({ endroit: r.endroit, choixId: r.compte_id });
+    }
     enCours = null;
     await relire();
+    if (await etoiles.apresChoix(faits)) await relire(); // une étoile réglée avant ce premier choix
   }
 
   // ------------------------------------------------------------ la liste d'une case
@@ -95,15 +99,6 @@ export function creerEtapeComptes({ donnees, redessiner, lecture = () => false, 
     });
   }
 
-  /** Le petit mot à droite : « proposé, à valider », « à choisir », « comme toute la facture », « choisi par toi », « posé automatiquement ». */
-  function motEtat(r) {
-    if (r.etat === 'propose') return 'proposé, à valider';
-    if (r.etat === 'a_choisir') return 'à choisir';
-    if (r.etat === 'herite') return 'comme toute la facture';
-    if (r.etat !== 'valide') return '';
-    return r.origine === 'automatique' ? 'posé automatiquement' : `choisi ${parQui(r.choisi_par, moi())}`;
-  }
-
   function carte(r, { bloque, questions }) {
     const ligne = Boolean(r.ligne_id);
     const c = compte(r.compte_id);
@@ -112,15 +107,18 @@ export function creerEtapeComptes({ donnees, redessiner, lecture = () => false, 
     const texte = r.etat === 'par_ligne' ? M.parLigne : r.compte_id ? libelleCompte(c) : r.etat === 'herite' ? M.commeFacture : M.aChoisir;
     const fige = bloque || lecture();
     const R = ligne ? repere(lignesDeLaFiche.find((l) => String(l.id) === String(r.ligne_id)) ?? null) : { classe: '', attributs: {} };
-    // Une question à la fois dans l'étape : sur une longue facture, elles ne s'empilent pas.
-    const dessous = ligne ? etoiles.sous(r.endroit, { valeurId: r.confirme ? r.compte_id : null, bloque: fige || questions.size > 0, deja: questions }) : [];
+    // Une question à la fois dans l'étape (celle de la facture, dessinée d'abord, passe devant) : sur une longue facture, elles ne s'empilent pas. Une ligne attend d'être choisie ; la facture
+    // demande dès que la case montre le compte du lien, proposé ou choisi (dessin du 24/12).
+    const dessous = etoiles.sous(r.endroit, { valeurId: r.confirme || (!ligne && r.etat === 'propose') ? r.compte_id : null, bloque: fige || questions.size > 0, deja: questions });
+    const habitude = phraseDHabitude(r, comptes);
     return h('div', { class: `compte-carte${R.classe}`, dataset: { role: ligne ? 'compte-ligne' : 'compte-facture', etat: r.etat, endroit: r.endroit }, ...R.attributs },
       h('div', { class: 'compte-tete' }, h('b', {}, ligne ? r.designation || M.sansNom : M.compteFacture), ligne ? h('span', {}, r.montant_ht === null ? '—' : euros(Number(r.montant_ht))) : null),
-      h('div', { class: 'compte-tete aide' }, h('span', { dataset: { role: 'compte-categorie' } }, sousTitreCompte(r) ?? ''), h('span', { dataset: { role: 'compte-etat' } }, motEtat(r))),
+      h('div', { class: 'compte-tete aide' }, h('span', { dataset: { role: 'compte-categorie' } }, sousTitreCompte(r) ?? ''), h('span', { dataset: { role: 'compte-etat' } }, motEtatCompte(r, comptes, moi()))),
       h('div', { class: 'compte-choix' }, caseChoix({ ...(suit ? { style: 'dessus' } : { etat: etatCase }), texte, role: 'case-compte', cle: r.endroit, nom: ligne ? r.designation || M.sansNom : M.compteFacture,
         desactive: fige || enCours !== null, enCours: enCours === r.endroit, surOuvrir: (zone) => ouvrir(zone, r),
         coche: r.etat === 'propose' && !fige ? { valeur: texte, desactive: enCours !== null, enCours: enCours === r.endroit, onclick: () => poser(r, { reponse: 'compte', compteId: r.compte_id }) } : null,
-        etoile: ligne ? etoiles.etoile(r.endroit, { bloque: fige }) : h('span', { class: 'etoile-lien', 'aria-hidden': 'true' }) })),
+        etoile: etoiles.etoile(r.endroit, { bloque: fige }) })),
+      habitude ? h('small', { class: 'aide sous-case-ia', dataset: { role: 'compte-habitude' } }, habitude) : null,
       ...dessous);
   }
 

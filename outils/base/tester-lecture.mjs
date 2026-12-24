@@ -43,6 +43,9 @@ try {
     r = psql('plan', ['-f', path.join(dossier, f)]);
     if (r.status) throw new Error(`${f} : ${r.stderr}`);
   }
+  // Depuis 182 une base neuve naît allumée ; ces essais prouvent le comportement d'une base existante éteinte (ranger avant les contrôles).
+  r = psql('plan', ['-f', path.join(RACINE_DEPOT, 'outils/base/tests/interrupteur-eteint.inc')]);
+  if (r.status) throw new Error(r.stderr);
   // « plan_139 » : la même base arrêtée AVANT la migration 140 (relire par le code toute facture). Le serveur y garde le comportement d'avant : les essais 070, 072 et M16-11 le jouent là.
   r = psql('postgres', ['-c', 'create database plan_139']);
   if (r.status) throw new Error(r.stderr);

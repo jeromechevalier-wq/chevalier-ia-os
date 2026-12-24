@@ -5,6 +5,7 @@
 import { fileURLToPath } from 'node:url';
 import { test, expect, connecter, ecrireDocument, cocherFiltre } from './outils.js';
 import { FICHE, poserFauxReseau } from './_faux-reseau-factures-onglets.js';
+import { poserComptage, validerLAgence, attendreComptee, sansAccepter } from './_compter.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/factures-onglets/', import.meta.url));
 const capture = (page, nom, options = {}) => page.screenshot({ path: `${DOSSIER}${nom}.png`, animations: 'disabled', ...options });
@@ -43,6 +44,7 @@ async function demarrer(page, { options = {}, avant = null, route } = {}) {
   await page.setViewportSize({ width: 1280, height: 800 });
   await ecrireDocument('base_parametres/connexion', FICHE());
   await poserFauxReseau(page, { toutesAValider: true, ...options });
+  if (options.comptage) await poserComptage(page); // espace où les « contrôles passés » sont allumés
   if (avant) await page.addInitScript(avant);
   await connecter(page, undefined, route ? { route } : undefined);
 }
@@ -61,7 +63,7 @@ const cliquerLigne = (page, id) => ligne(page, id).locator('td[data-role="date"]
 // la fiche du fournisseur est dans le sous-onglet « Fiche fournisseur » (`attendreFiche`).
 async function attendreFournisseur(page, nom = TITRE_FOURNISSEUR) {
   await expect(actif(page)).toHaveText(nom);
-  await expect(page.locator('[data-action="accepter"]')).toBeVisible();
+  await expect(page.locator('[data-action="rejeter"]')).toBeVisible();
 }
 async function attendreFiche(page, nom = TITRE_FOURNISSEUR) {
   await expect(actif(page)).toHaveText(nom);
@@ -83,7 +85,6 @@ test('P6.1 clic sur une ligne d’une facture d’un fournisseur reconnu : l’o
   const contenu = await page.locator('#contenu').boundingBox();
   const grille = await page.locator('[data-role="examiner-grille"]').boundingBox();
   expect(grille.width).toBeGreaterThanOrEqual(contenu.width * 0.85); // la facture a TOUTE la page
-  await expect(page.locator('[data-action="accepter"]')).toBeVisible();
   await expect(page.locator('[data-action="rejeter"]')).toBeVisible();
   await expect(page.locator('[data-role="fiche"]')).toHaveCount(0); // plus de fiche écrasée au-dessus de la facture
   await expect(page.locator('tbody tr[data-facture]')).toHaveCount(0); // aucune liste de fournisseurs ni de factures derrière
@@ -94,7 +95,7 @@ test('P6.1 clic sur une ligne d’une facture d’un fournisseur reconnu : l’o
   await expect(page.locator('[data-role="fiche-titre"]')).toContainText(FOURNISSEUR);
   const fiche = await page.locator('[data-role="onglet-fournisseur-fiche"]').boundingBox();
   expect(fiche.width).toBeGreaterThanOrEqual(contenu.width * 0.9); // la fiche en pleine largeur
-  await expect(page.locator('[data-action="accepter"]')).toHaveCount(0);
+  await expect(page.locator('[data-action="rejeter"]')).toHaveCount(0);
   await page.emulateMedia({ colorScheme: 'dark' });
   await capture(page, 'P6.1-onglet-fournisseur-sombre');
 });
@@ -136,7 +137,7 @@ test('P6.3 la croix d’un sous-onglet remplace « Fermer la facture » : retour
 });
 
 test('P6.4 retour sur Factures : l’état gardé (vue, filtre, recherche, tri) ET les données relues : 2 factures puis 1, le chiffre du menu 8 puis 7', async ({ page }) => {
-  await demarrer(page);
+  await demarrer(page, { options: { comptage: true } });
   await versLaListe(page);
   await expect(compteurMenu(page)).toHaveText(/^8/);
   await page.getByLabel('Rechercher une facture').fill('FA-2026');
@@ -150,12 +151,13 @@ test('P6.4 retour sur Factures : l’état gardé (vue, filtre, recherche, tri) 
   expect(avant).toContain('trié par Montant');
   await cliquerLigne(page, 'a1');
   await attendreFournisseur(page);
-  await page.locator('[data-action="accepter"]').click();
-  await expect(page.locator('[data-bloc="decision"] [data-action="accepter"]')).toHaveCount(0) /* A4 : plus d'étiquette « Traitée » */;
+  await validerLAgence(page);
+  await attendreComptee(page, 'a1');
+  await sansAccepter(page);
   const lectures = await lecturesFactures(page);
   await ongletFactures(page).click();
   await expect(titre(page)).toContainText('Factures en cours');
-  await expect(lignes(page)).toHaveCount(1); // la facture acceptée a quitté la vue : les données ont été relues
+  await expect(lignes(page)).toHaveCount(1); // la facture qui compte a quitté la vue : les données ont été relues
   const apres = await texteDe(phrase(page));
   expect(apres).toMatch(/^1 facture /);
   expect(apres).toContain('trié par Montant'); // le tri est gardé
@@ -174,7 +176,7 @@ test('P6.5 facture sans fournisseur reconnu : l’onglet du NOM LU sur la factur
   await expect(actif(page)).toHaveAttribute('title', 'Ferronnerie du Verdon');
   await expect(actif(page)).toContainText('Ferronnerie');
   await expect(actif(page).locator('[data-role="poste-etiquette"]')).toHaveText('fiche à créer');
-  await expect(page.locator('[data-action="accepter"]')).toBeVisible();
+  await expect(page.locator('[data-action="rejeter"]')).toBeVisible();
   expect(await hash(page)).toBe('#/achatsfactures/fournisseur-sans-fiche/Ferronnerie%20du%20Verdon/a12');
   expect(await sousNoms(page)).toEqual(['Fiche fournisseur', 'FQ-100']);
   await expect(page.locator('[data-action="retour-liste"]')).toHaveCount(0); // ni flèche de retour ni « N sur M » : ils mèneraient hors de l'onglet
@@ -267,7 +269,7 @@ test('P6.8 rechargement (O12) : un seul onglet, « Fournisseur » au départ pui
   await page.evaluate(() => window.__lacherFiches());
   await expect(actif(page)).toHaveText(TITRE_FOURNISSEUR);
   await expect(onglets(page)).toHaveCount(1);
-  await expect(page.locator('[data-action="accepter"]')).toBeVisible(); // la facture de l'adresse (sous-onglet actif)
+  await expect(page.locator('[data-action="rejeter"]')).toBeVisible(); // la facture de l'adresse (sous-onglet actif)
   await expect(sousOnglet(page, 'Fiche fournisseur')).toBeVisible();
   const gardes = await page.evaluate(() => [...Object.keys(localStorage), ...Object.keys(sessionStorage)]);
   expect(gardes.filter((k) => /poste|onglet/i.test(k))).toEqual([]);
@@ -477,7 +479,7 @@ test('2 extraction réduite : l’onglet d’un fournisseur sans fiche ouvre la 
   await demarrer(page, { options: { retouches: { a12: { extraction, fournisseur_siren: null } } } });
   await versLaListe(page);
   await cliquerLigne(page, 'a12');
-  await expect(page.locator('[data-action="accepter"]')).toBeVisible();
+  await expect(page.locator('[data-action="rejeter"]')).toBeVisible();
   await sousOnglet(page, 'Fiche fournisseur').click();
   await page.locator('[data-action="creer-fiche"]').click();
   await expect(page.getByRole('dialog')).toBeVisible();

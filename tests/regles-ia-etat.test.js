@@ -132,7 +132,7 @@ describe('R1.14 et R1.15 : lister_factures_achat et lire_facture_achat rendent e
     assert.equal(lue.facture.etatAffiche, 'En cours');
     assert.equal(lue.facture.statut, 'a_valider');
     assert.deepEqual(lue.cases.map((c) => [c.case, c.valeur, c.etiquette]), [['agence', '–', 'à valider'], ['chantier', 'Aucun chantier', 'validée par –']]);
-    assert.equal(lue.cases[0].valeurExplication, 'À choisir : l\'agence se choisit en acceptant la facture', 'une case vide dit pourquoi');
+    assert.equal(lue.cases[0].valeurExplication, 'À choisir : l\'agence se choisit sur la fiche de la facture', 'une case vide dit pourquoi');
     assert.equal(lue.cases[1].explication, 'Cette personne n\'est plus dans l\'espace');
   });
   test('R1.14 une case rend le NOM de l’agence ou du chantier (jamais l’identifiant) ; auteur sans adresse : « ancien circuit » ; identifiant introuvable : « – » et pourquoi', async () => {
@@ -221,7 +221,7 @@ describe('AD3 : l’assistant lit l’agence trouvée par le logiciel', () => {
   test('AD3-9 bis assistant sans 152 : la vue n’est pas lue, réponse d’aujourd’hui mot pour mot', async () => {
     const s = avec({ colonnes: COLONNES_IA });
     const lue = await s.s.lireFacture({ email: EMAIL, factureId: F1 });
-    assert.deepEqual(lue.cases.map((c) => [c.case, c.valeur, c.valeurExplication]), [['agence', '–', 'À choisir : l\'agence se choisit en acceptant la facture'], ['chantier', '–', 'À relier : aucun chantier choisi']]);
+    assert.deepEqual(lue.cases.map((c) => [c.case, c.valeur, c.valeurExplication]), [['agence', '–', 'À choisir : l\'agence se choisit sur la fiche de la facture'], ['chantier', '–', 'À relier : aucun chantier choisi']]);
     assert.ok(lue.cases.every((c) => !('agenceTrouvee' in c)));
     assert.ok(!s.base.tablesLues().includes('factures_agence_trouvee'));
     // 152 installée mais aucune proposition rangée : même réponse.

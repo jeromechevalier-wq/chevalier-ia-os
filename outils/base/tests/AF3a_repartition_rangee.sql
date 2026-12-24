@@ -5,6 +5,8 @@
 -- « Écarts vides » = v_affectations_reparties_ecarts rend zéro rangée (lue sous le rôle porte, espace par espace).
 \ir aides.inc
 set lock_timeout = '20s';
+reset role;
+\ir interrupteur-eteint.inc
 set statement_timeout = '180s';
 
 -- ------------------------------------------------------------------ Aides (modèle AF2)

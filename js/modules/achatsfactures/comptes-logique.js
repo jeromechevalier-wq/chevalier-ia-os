@@ -4,9 +4,11 @@ import { correspondSaisie, exact } from '../crm/recherche-texte.js';
 import { construireCsv } from './export-csv.js';
 import { motCategorie } from './affectation-mots.js';
 import { dateFr } from './logique.js';
+import { ETIQUETTES_ETAT, MOTS_LIEN_COMPTE_FACTURE } from '../regles/textes.js';
+import { parQui } from '../achatscommun/qui-quand.js';
 
 export const MOTS_COMPTES = Object.freeze({
-  rond: '5 · Comptes',
+  rond: '4 · Comptes',
   rondEteint: 'Comptes',
   pasCharges: 'La liste des comptes n’est pas encore chargée dans cet espace.',
   sansMontant: 'Pas de montant lu sur cette facture : le pourcentage ne se calcule pas.',
@@ -26,6 +28,8 @@ export const MOTS_COMPTES = Object.freeze({
   complet: 'Toutes les lignes ont un compte',
   sansNom: 'Ligne sans désignation',
   compteInconnu: 'Compte retiré de la liste',
+  retenu: 'retenu pour ce fournisseur',
+  dHabitude: (compte) => `D’habitude : ${compte}`,
   echec: 'Le compte n’a pas pu être enregistré. Réessaie.',
   valider: (n) => `✓ Valider les propositions (${n})`,
   enCours: 'Enregistrement…',
@@ -34,7 +38,7 @@ export const MOTS_COMPTES = Object.freeze({
   legendeValide: 'Bord fin : choisi. Rouvre la liste pour changer.',
   legendeHerite: 'Texte gris : la ligne suit le compte de toute la facture.',
 });
-const SOURCES = Object.freeze({ carnet: 'retenu du dernier choix', habituel: 'd’après la catégorie', suggestion: 'suggéré' });
+const SOURCES = Object.freeze({ carnet: 'retenu du dernier choix', habituel: 'd’après la catégorie', suggestion: 'suggéré', fournisseur: 'toujours pour ce fournisseur' });
 const RAISONS = Object.freeze({ plusieurs: 'plusieurs comptes possibles', sans_ia: 'sans IA' });
 export const marqueProposition = (source) => (SOURCES[source] ? `(${SOURCES[source]})` : null);
 
@@ -43,7 +47,7 @@ export const libelleCompte = (c) => (c ? `${c.numero} · ${c.libelle}` : MOTS_CO
 /** « Catégorie : Matériaux · retenu du dernier choix » ; sans catégorie : la raison seule ; rien à dire : null. */
 export function sousTitreCompte(r) {
   const cat = r.categorie ? `Catégorie : ${motCategorie(r.categorie) ?? 'inconnue'}` : null;
-  const suite = r.etat === 'propose' ? SOURCES[r.source] : r.etat === 'a_choisir' ? RAISONS[r.raison] : null;
+  const suite = r.etat === 'propose' && r.source !== 'fournisseur' ? SOURCES[r.source] : r.etat === 'a_choisir' ? RAISONS[r.raison] : null;
   return [cat, suite].filter(Boolean).join(' · ') || null;
 }
 
@@ -76,9 +80,36 @@ export function pourcentageComptes(rangees) {
   return { pct: complet ? 100 : Math.min(99, Math.floor((fait / total) * 100)), complet };
 }
 
-/** Ce que l'étoile demande (etoile-lien.js) : une rangée par ligne ; le « texte lu » est l'article. */
-export const liensDesComptes = (rangees) => rangeesLignes(rangees).map((r) => ({ endroit: r.endroit, texte_lu: r.designation || MOTS_COMPTES.sansNom, lien_id: r.lien_id, choix_id: r.lien_compte_id,
-  mode_ia: r.mode_ia, validations_de_suite: r.validations_de_suite, retenable: r.retenable }));
+/** Le lien du compte de toute la facture, pour l'étoile : ses phrases et sa clé d'attente (jamais celle d'un article). */
+export const LIEN_FACTURE = Object.freeze({ cle: 'toute-la-facture', texte_lu: MOTS_COMPTES.compteFacture, mots: MOTS_LIEN_COMPTE_FACTURE });
+/**
+ * Ce que l'étoile demande (etoile-lien.js) : toute la facture (le lien du fournisseur, migration 186), puis une rangée par ligne, où le « texte lu » est l'article. Base avec 181 seule : la facture n'est
+ * jamais « retenable », son étoile est grise et sans menu.
+ */
+export const liensDesComptes = (rangees) => [rangeeFacture(rangees), ...rangeesLignes(rangees)].filter(Boolean).map((r) => ({ endroit: r.endroit,
+  ...(r.endroit === 'facture' ? LIEN_FACTURE : { texte_lu: r.designation || MOTS_COMPTES.sansNom }), lien_id: r.lien_id, choix_id: r.lien_compte_id, mode_ia: r.mode_ia,
+  validations_de_suite: r.validations_de_suite, retenable: r.retenable }));
+
+/** Le compte que la règle du fournisseur propose ; null : pas de lien, étoile grise, ou compte retiré de la liste. */
+export function compteDuFournisseur(r, comptes) {
+  if (r?.endroit !== 'facture' || !r.lien_id || r.mode_ia === 'sans_ia') return null;
+  return comptes.find((c) => c.id === r.lien_compte_id && !c.archive) ?? null;
+}
+/** Le petit mot à droite du titre. `moi` : l'adresse de la personne connectée. */
+export function motEtatCompte(r, comptes, moi = '') {
+  if (r.etat === 'propose') return 'proposé, à valider';
+  if (r.etat === 'a_choisir') return 'à choisir';
+  if (r.etat === 'herite') return 'comme toute la facture';
+  if (r.etat !== 'valide') return '';
+  if (r.origine === 'automatique') return ETIQUETTES_ETAT.auto;
+  const retenu = compteDuFournisseur(r, comptes)?.id === r.compte_id;
+  return `choisi ${parQui(r.choisi_par, moi)}${retenu ? ` · ${MOTS_COMPTES.retenu}` : ''}`;
+}
+/** Sous la liste de la facture, quand une personne a choisi autre chose que la règle du fournisseur : « D’habitude : … » ; sinon null. */
+export function phraseDHabitude(r, comptes) {
+  const c = r.etat === 'valide' && r.origine !== 'automatique' ? compteDuFournisseur(r, comptes) : null;
+  return c && c.id !== r.compte_id ? MOTS_COMPTES.dHabitude(libelleCompte(c)) : null;
+}
 
 /** La liste d'une case : la proposition, puis les comptes utiles, puis (demandés, ou pendant une recherche) les autres. Un compte retiré ne se choisit plus. */
 export function comptesDuMenu(comptes, { saisie = '', proposeId = null, tous = false } = {}) {
@@ -91,6 +122,13 @@ export function comptesDuMenu(comptes, { saisie = '', proposeId = null, tous = f
 /** Le corps de l'action affecter_compte pour une rangée de l'étape. */
 export const corpsCompte = (factureId, r, { reponse, compteId = null }) => ({ facture_id: factureId, niveau: r.ligne_id ? 'ligne' : 'facture', ligne_id: r.ligne_id ?? null, reponse, compte_id: compteId,
   ordre_vu: Number(r.ordre) > 0 ? Number(r.ordre) : null });
+
+/** Le carnet des Réglages, fournisseur par fournisseur dans l'ordre lu ; le lien « toute la facture » (sans désignation) en tête des articles de son fournisseur. */
+export function carnetRange(liens) {
+  const parFournisseur = new Map();
+  for (const n of liens) { if (!parFournisseur.has(n.fournisseur_id)) parFournisseur.set(n.fournisseur_id, []); parFournisseur.get(n.fournisseur_id)[n.designation === null ? 'unshift' : 'push'](n); }
+  return [...parFournisseur.values()].flat();
+}
 
 // ------------------------------------------------------------ le tableau à télécharger (Réglages › Achats)
 export const ENTETES_COMPTES = ['Mois', 'Date', 'Facture', 'Type', 'Fournisseur', 'Compte', 'Nom du compte', 'Montant HT', 'Chantier', 'Catégorie', 'État du compte'];
