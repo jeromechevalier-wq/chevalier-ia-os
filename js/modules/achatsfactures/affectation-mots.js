@@ -59,7 +59,7 @@ export const MESSAGES_AFFECTATION = Object.freeze({
   repartition_non_rangee: 'L\'affectation n\'a pas pu être enregistrée : la répartition de cette facture est en panne. Réessaie plus tard.',
   // AF6 (18/12/2026) : l'ancien archivage n'existe plus ; une facture encore marquée archivée ne s'affecte pas (la carte de la correction disait « corrigée »).
   facture_archivee: 'Cette facture est marquée « archivée » : elle ne peut pas être affectée pour l\'instant.',
-  lignes_affectees_a_la_main: 'Une ligne ou un bon de cette facture a son propre chantier (ou sa propre catégorie) : remets-le sur « Comme au-dessus » pour relire.',
+  lignes_affectees_a_la_main: 'Une ligne ou un bon de cette facture a son propre chantier (ou sa catégorie, ou son compte) : remets-le sur « Comme au-dessus » pour relire.',
 });
 export const MESSAGE_AFFECTATION_PAS_INSTALLEE = 'L\'affectation par ligne n\'est pas encore installée dans cette base.';
 
@@ -73,7 +73,7 @@ export const MOTS_ETAPE = Object.freeze({
   rondChantiers: '3 · Chantiers',
   rondCategories: '4 · Catégories',
   controlesNonFaits: 'Contrôles non faits : recharge la page.',
-  rondComptes: 'Comptes',
+  rondComptes: 'Comptes', // les mots de l'étape elle-même : comptes-logique.js
   plusTard: 'plus tard',
   bulleBons: 'À venir : les bons reçus ne sont pas encore suivis.',
   bulleSansLigneCategories: 'Aucune ligne lue : il n\'y a pas encore de catégorie à choisir.',

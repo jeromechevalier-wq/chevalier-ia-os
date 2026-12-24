@@ -479,3 +479,16 @@ button.etape-rond { cursor: pointer; }
 .bl-colonne-tete { display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-3); padding: var(--esp-2); }
 .bl-colonne > .pdf-zone { flex: 1; min-height: 0; height: auto; }
 .bl-facture-cachee[hidden] { display: none; }
+/* 181 (23/12/2026) : l'étape « Comptes » : une carte par endroit (toute la facture, puis chaque ligne), la case et son étoile en dessous. */
+.etape-comptes h3 { margin: var(--esp-4) 0 var(--esp-2); font-size: var(--fs-petit); font-weight: var(--poids-moyen); color: var(--texte2); }
+.compte-barre { display: flex; align-items: center; justify-content: space-between; gap: var(--esp-3); min-height: var(--h-ctrl); }
+.compte-carte { padding: var(--esp-3); border: 1px solid var(--bordure); border-radius: var(--rayon); }
+.compte-carte + .compte-carte { margin-top: var(--esp-2); }
+.compte-tete { display: flex; justify-content: space-between; gap: var(--esp-3); }
+.compte-tete > :first-child { min-width: 0; overflow-wrap: anywhere; }
+.compte-tete > :last-child { flex: none; font-variant-numeric: tabular-nums; }
+.compte-choix { display: flex; margin-top: var(--esp-2); }
+.compte-choix > .case-ia { flex: 1 1 auto; min-width: 0; }
+.compte-legende { margin-top: var(--esp-4); }
+.compte-legende p { display: flex; align-items: center; gap: var(--esp-2); margin: var(--esp-1) 0; }
+.compte-tous { color: var(--texte2); text-decoration: underline; }

@@ -22,6 +22,7 @@
 // Jamais : `courrier_trier` ni `achats_recevoir_piece_courrier` n'appellent la lecture (7b.13) ; aucun secret ni texte de facture dans le journal.
 import { creerAccesBase, ConfigurationAbsente, UTILISATEUR_ROBOT_LECTURE, UTILISATEUR_ROBOT_REGLES, UTILISATEUR_ROUTINE, refusEssaiABlancImpossible } from './porte-base.js';
 import { SQL_CASES_INSTALLEES, SQL_RATTRAPER_CASES, SQL_CHOIX_AUTO_INSTALLE, SQL_VALIDER_CHOIX_AUTO } from './cases-arrivee.js';
+import { passerComptesAuto } from './comptes-auto.js';
 import { creerPasseAgences } from './agence-depot.js';
 import { nomPourNommer } from '../securite/nom-espace.js';
 import { ErreurPorte } from './porte-requetes.js';
@@ -658,6 +659,8 @@ export function creerServiceLecture({
     await proposerAgences(config);
     await relierLignes(config, debut);
     await validerChoixAuto(config, debut);
+    // 181 : l'étoile « automatique » du carnet des comptes (rien sans la migration, ni sans étoile automatique).
+    await passerComptesAuto({ acces, config, robot: { voie: 'robot_regles', utilisateur: UTILISATEUR_ROBOT_REGLES }, journal, maintenant });
     if (!modeleChoisi()) return rien('modele_non_choisi');
     const cleLimite = `${jourDeParis(maintenant())}-${await limiteDuJour()}`;
     if (vusLimite.cle !== cleLimite) vusLimite = { cle: cleLimite, ids: new Set() };
