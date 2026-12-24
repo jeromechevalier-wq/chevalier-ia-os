@@ -514,6 +514,7 @@ select pg_temp.entrer(null, null);
 \ir ../migrations/183_nom_chantier_pas_une_personne.sql
 \ir ../migrations/185_etiquette_calcul.sql
 \ir ../migrations/186_compte_du_fournisseur.sql
+\ir ../migrations/187_rentabilite_socle.sql
 \ir ../migrations/188_courrier_motif_sans_suite.sql
 \ir ../migrations/189_facture_main_compte.sql
 \ir aides.inc
