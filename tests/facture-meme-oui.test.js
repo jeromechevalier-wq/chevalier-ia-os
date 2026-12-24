@@ -16,6 +16,7 @@ import { service as serviceAssistant, fausseBase, donneesDeBase, FONCTIONS, EMAI
 
 const lire = (chemin) => readFileSync(new URL(`../${chemin}`, import.meta.url), 'utf8');
 const MIGRATION = lire('outils/base/migrations/128_meme_facture_oui.sql');
+const MIGRATION_189 = lire('outils/base/migrations/189_facture_main_compte.sql'); // les refus du chantier et de l'agence de la saisie, hérités de REFUS_SAISIE_MAIN
 const M111 = lire('outils/base/migrations/111_relecture_identite.sql');
 
 const F = '00000000-0000-4000-8000-000000000001';
@@ -114,7 +115,7 @@ describe('128 la porte : « Oui, c\'est la même facture » et l\'écart saisie 
     }
     const des074 = ['facture_decidee', 'facture_decidee_rouvrir', 'facture_archivee', // codes de 074 (la reprise du PDF)
       'fournisseur_introuvable', 'montant_invalide', 'montant_ht_invalide', 'montant_ht_superieur_ttc', 'date_obligatoire', 'date_invalide', 'deja_a_la_main']; // hérités de la saisie (121), jamais levés ici
-    for (const code of Object.keys(REFUS_MEME_OUI)) if (!des074.includes(code)) assert.match(MIGRATION, new RegExp(`'${code}'`), `le code ${code} existe dans la migration`);
+    for (const code of Object.keys(REFUS_MEME_OUI)) if (!des074.includes(code)) assert.match(MIGRATION + MIGRATION_189, new RegExp(`'${code}'`), `le code ${code} existe dans la migration`);
     for (const code of ['deja_rattachee', 'saisie_decidee', 'pdf_introuvable', 'lecture_n8n', 'autre_pas_facture', 'champ_invalide', 'choix_invalide', 'pas_d_ecart', 'a_change']) assert.ok(REFUS_MEME_OUI[code], code);
   });
 
