@@ -340,6 +340,7 @@ select pg_temp.entrer(null, '');
 \ir ../migrations/190_memoire_categories.sql
 \ir ../migrations/191_facture_main_oui_comptee.sql
 \ir ../migrations/192_corriger_premiere_facture.sql
+\ir ../migrations/193_meme_facture_hors_taxe.sql
 \ir ../migrations/197_automatique_categories.sql
 \ir aides.inc
 select pg_temp.entrer('espace-a', 'migration');
