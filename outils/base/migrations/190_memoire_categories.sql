@@ -4,7 +4,7 @@
 -- Modifie des données existantes : NON (deux tables neuves, vides). Aucune fonction « security definer ». AUCUN APPEL À UNE IA : la mémoire est apprise des choix des personnes, à partir de
 -- l'installation (pas de reprise des anciennes factures).
 --
--- APRÈS UN REJEU DE 100 : REJOUER 178 PUIS 190 DANS LA MÊME TRANSACTION (sinon la mémoire des catégories n'apprend plus rien ; rien d'autre ne casse).
+-- APRÈS UN REJEU DE 100 : REJOUER 178 PUIS 190 PUIS 197 DANS LA MÊME TRANSACTION (sinon la mémoire des catégories n'apprend plus rien ; rien d'autre ne casse).
 -- MIGRATIONS QUI REDÉFINISSENT affecter_facture, DANS L'ORDRE DE REJEU : 100, puis 190. Une migration suivante qui la redéfinit part du corps de 190 et s'ajoute à cette liste.
 --
 -- CE QUI S'APPREND (retenir_categorie_du_geste ; le geste d'une personne sur la question « Quoi ? », par l'écran ou son assistant)

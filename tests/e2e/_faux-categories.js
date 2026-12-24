@@ -1,7 +1,7 @@
 // Le faux réseau de la mémoire des catégories (migration 190), pour la fiche d'une facture (_faux-affectation.js, option `categories`) et pour Réglages › Achats. Données INVENTÉES (dépôt public).
 // La petite règle du jeu d'essai refait celle de la base en miniature (categories_de_facture, retenir_categorie_du_geste) ; la vraie est prouvée par outils/base/tests/190_memoire_categories.sql.
 
-/** `depart` : { liens: { <désignation> : { categorie, mode_ia, suite } }, fournisseurInconnu, sansCle: [désignations], retenues: [rangées de v_carnet_categories], refusEtoile, refus, panne }. */
+/** `depart` : { liens: { <désignation> : { categorie, mode_ia, suite } }, fournisseurInconnu, sansCle: [désignations], retenues: [rangées de v_carnet_categories], refusEtoile, refus, panne, automatique }. */
 export function poserFauxCategories(depart) {
   const e = { liens: {}, sansCle: [], archives: [], comptes: new Set(), nes: new Set(), n: 0, ...depart };
   for (const [nom, l] of Object.entries(e.liens)) e.liens[nom] = { id: `cat-${nom}`, mode_ia: 'manuel', suite: 0, ...l };
@@ -52,6 +52,7 @@ export function poserFauxCategories(depart) {
       const f = o?.faux.factures.find((x) => x.id === u.searchParams.get('facture_id')?.replace(/^eq\./, ''));
       return ok(f ? rangees(f, o) : []);
     }
+    if (u.pathname === '/rest/v1/v_categories_auto' && e.automatique) return ok([{ installee: true }]); // base avec 197
     if (u.pathname === '/rest/v1/v_carnet_categories') return e.panne ? ok({ message: 'panne' }, 500) : ok(e.retenues ?? []);
     if (u.pathname === '/action/regler_mode_categorie') {
       if (e.refusEtoile) return ok(e.refusEtoile, 409);
