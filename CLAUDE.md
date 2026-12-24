@@ -47,6 +47,12 @@ Obligatoire : serveur et MCP, données et migrations, règles, workflows, sécur
 
 ## Nuit (« GO NUIT », message de Jérôme seulement)
 Aucune question avant le matin (« Décision prise seul »). Avant qu'il dorme : tableau de tout ce qui part ou non, et tous les accords demandés en une fois. Un sujet = une branche depuis `main` = une PR ; auto-merge (par la session principale) sauf liste d'arrêt (les cas « Demander » ci-dessus, hors exceptions écrites dans le socle commun, plus déploiement clients et dépôt inaccessible ; étiquette `a-fusionner-par-jerome`). Version et wiki : une seule PR. « Bloqué » seulement après un essai noté. Coche rouge : lire le journal, corriger une fois ; sinon la PR reste en brouillon avec le journal cité. Rapport dans `docs/reprise-prochaine-session.md`. Contrôle toutes les 20 minutes tant qu'un travail tourne. Détail numéroté : `docs/decisions-detaillees.md`, « Protocole de nuit » ; en cas d'écart, ce fichier fait foi.
+**Aucune demande d'autorisation la nuit** (le 24/12, une seule a arrêté la session plus de 5 h) :
+1. Ne jamais faire `cd` dans le second cerveau (ni dans un autre dépôt) : le mettre à jour à distance avec `git -C "<dossier>" …`.
+2. Avant chaque lancement de codeur, se remettre à la racine de ce projet.
+3. Les copies de travail (3 ateliers) sont créées avant le coucher, puis réutilisées : la nuit, pas de `isolation: worktree` ; le brief nomme l'atelier.
+4. Avant le coucher, un lancement d'essai d'un codeur et de tout geste inhabituel, pour que les demandes d'autorisation sortent devant Jérôme.
+
 **Avant une nuit, une PR sensible ou des sessions parallèles : lire `docs/lecons-des-nuits.md`.** Pièges : « Tests de nuit » teste `main` (étiquette `tests-complets` avant la mise à jour de branche) ; un push annule « Tests » (un seul push) ; une PR en conflit ne teste rien ; écran changé : `grep tests/e2e/` ; CSS : `test:module look-compact` ; après fusion d'écran ou serveur : « Tests de nuit » ; ne pas commiter les captures.
 
 ## Démarrage
