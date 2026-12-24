@@ -500,6 +500,26 @@ export const MODULES_DECLARES = geler([
     dependances: [],
   },
   {
+    // Rentabilité chantier (24/12/2026) : la fiche d'un chantier (vendu, achats, main-d'œuvre, marge), lue dans la base de l'espace (migration 187). HORS MENU tant que la liste des chantiers n'existe pas :
+    // l'écran s'ouvre par son adresse, rentabilite/chantier/<identifiant>. Éteint par défaut, même régime que Courrier et Trésorerie : `seulJerome` (jamais sur la plateforme des clients) et `surReglage`
+    // (monté seulement si le champ `modules` de la maison le liste). Dépend en pratique des données des Achats, sans exiger un de leurs modules.
+    // Déclaré APRÈS les Achats, et à lister après eux dans `modules` : le premier module d'une maison est son accueil, et cet écran n'a rien à montrer sans identifiant de chantier.
+    id: 'rentabilite',
+    nom: 'Rentabilité chantier',
+    version: '0.1.0',
+    libelleMenu: 'Rentabilité chantier',
+    iconeMenu: 'chart-column',
+    prefixe: 'rentabilite',
+    seulJerome: true,
+    surReglage: true,
+    horsMenu: true,
+    reglages: { sections: [], resume: 'Ce module n’a pas de réglage pour l’instant.' },
+    ecrans: [{ route: 'rentabilite/chantier', libelle: 'Rentabilité chantier', icone: 'chart-column' }],
+    collections: [], // données dans la base de l'espace
+    outilsMcp: [], // absent de l'assistant dans cette version
+    dependances: [],
+  },
+  {
     // Accès MCP (chantier 9 et 11) : un assistant (Claude, ChatGPT) se connecte à l'espace du client par un lien (…/mcp/<client>) et ses outils sont ceux des
     // modules actifs. Allumé ou éteint par client comme les autres modules ; éteint = le lien ne répond plus. Le module n'a qu'une page d'information
     // (lien à copier, mode d'emploi, membres et rôles, lien vers le Journal des modifications) : aucun réglage, aucune donnée à lui. Chez Jérôme (racine) la page

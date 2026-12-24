@@ -357,11 +357,11 @@ describe('3 ce que chaque voie peut faire', () => {
     assert.ok(!LECTURES_NAVIGATEUR.includes('resultats_decisions') && !LECTURES_ASSISTANT.includes('resultats_decisions'), '048 : la table des résultats, jamais lue en direct');
     assert.ok(LECTURES_NAVIGATEUR.includes('v_negociations_etats') && !LECTURES_ASSISTANT.includes('v_negociations_etats'), '106 : la vue légère des négociations, lue par l’écran, jamais par l’assistant');
   });
-  test('3.1c chaque table de la liste blanche est bien lue par un écran (nom écrit entre guillemets dans js/modules/achats… ou tableauachats)', async () => {
+  test('3.1c chaque table de la liste blanche est bien lue par un écran (nom écrit entre guillemets dans js/modules/achats…, tableauachats, courrier ou rentabilite)', async () => {
     const { readdirSync } = await import('node:fs');
     const racine = new URL('../js/modules/', import.meta.url);
     let texte = '';
-    for (const d of readdirSync(racine).filter((n) => n.startsWith('achats') || n === 'tableauachats' || n === 'courrier')) {
+    for (const d of readdirSync(racine).filter((n) => n.startsWith('achats') || n === 'tableauachats' || n === 'courrier' || n === 'rentabilite')) {
       for (const f of readdirSync(new URL(`${d}/`, racine)).filter((n) => n.endsWith('.js'))) texte += readFileSync(new URL(`${d}/${f}`, racine), 'utf8');
     }
     // 053 (note de suivi) : v_discussions_suivi est lue par l'écran (a-negocier-donnees.js, PR B) : plus aucune exception, comme les autres vues.
@@ -378,8 +378,7 @@ describe('3 ce que chaque voie peut faire', () => {
       'factures_agence_trouvee' /* AD3 (152) : ouverte avant l'écran, que la PR AD4 branchera */,
       // 137 (machine à calculer les hausses, PR 2a) : ouvertes avant l'écran (PR 3), qui vide cette liste d'attente.
       'v_carnets_hausses', 'v_carnets_hausses_fournisseurs', 'v_carnets_hausses_mois', 'v_carnets_negociations', 'carnets_hausses_lignes',
-      'v_bl_recus', 'v_bons_facture', 'v_bl_rapprochement', 'v_bl_facture' /* 157 (rapprochement des BL) : ouvertes avant l'écran, PR D1 */, 'v_bl_ecritures_main' /* 180 : lue par bl-donnees.js */,
-      'v_chantiers_vendu', 'v_chantiers_vendus_historique', 'v_rentabilite_chantiers' /* 187 : ouvertes avant l'écran, que la tranche suivante branchera */];
+      'v_bl_recus', 'v_bons_facture', 'v_bl_rapprochement', 'v_bl_facture' /* 157 (rapprochement des BL) : ouvertes avant l'écran, PR D1 */, 'v_bl_ecritures_main' /* 180 : lue par bl-donnees.js */];
     for (const nom of LECTURES_NAVIGATEUR.filter((n) => !SANS_ECRAN_PAR_DECISION.includes(n) && !ATTENDENT_L_ECRAN.includes(n))) assert.match(texte, new RegExp(`['"]${nom}['"]|\\b${nom}:`), nom);
   });
   test('170 l’enjeu par an d’une hausse : lu par l’écran et par l’assistant, jamais par n8n', () => {
