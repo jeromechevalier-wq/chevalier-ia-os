@@ -29,7 +29,7 @@ export function etatApresChangementDeVue(etat, vueId) {
 }
 
 /** Filtres ajoutés le 20/12/2026 (liste des factures) : absents d'un état plus ancien. */
-export const CLES_FILTRES_RECENTES = Object.freeze(['avBl', 'avChantiers', 'avCategories', 'malgreAlerte']);
+export const CLES_FILTRES_RECENTES = Object.freeze(['avBl', 'avChantiers', 'avCategories', 'malgreAlerte', 'avEtape']);
 const estTexte = (v) => typeof v === 'string';
 const estListeDeTextes = (v) => Array.isArray(v) && v.every(estTexte);
 

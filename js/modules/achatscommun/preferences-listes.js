@@ -43,19 +43,23 @@ export const idsParDefaut = (colonnes) => colonnes.map((c) => c.id);
  * Les colonnes à afficher, dans l'ordre (nouvelle liste d'identifiants). `choix` : { colonnes: [ids visibles, dans l'ordre], connues: [ids connus au moment du choix] } ou null.
  * Règles : sans choix lisible, toutes les colonnes ; un identifiant disparu est ignoré ; la première colonne est toujours là, en tête ; une colonne ajoutée à la liste APRÈS le choix
  * (absente de `connues`) est montrée à sa place de départ ; jamais une liste vide. Ne lève jamais.
+ * Colonne `remplace` (identifiant d'une ancienne colonne) : un choix enregistré qui cite l'ancienne montre la nouvelle à la même place (ou la garde cachée).
  * Colonne `surDemande` : elle n'apparaît d'elle-même que dans la vue fournie qui la déclare (`vue.colonnes`), jamais ailleurs.
  */
 export function colonnesVisibles(colonnes, choix, vue = null) {
   const toutes = idsParDefaut(colonnes);
   if (toutes.length === 0) return [];
-  const voulues = estObjet(choix) && Array.isArray(choix.colonnes) ? choix.colonnes.filter(estTexte) : null;
+  const nouvelle = new Map(colonnes.filter((c) => c.remplace).map((c) => [c.remplace, c.id]));
+  const suivre = (ids) => ids.map((id) => nouvelle.get(id) ?? id);
+  const voulues = estObjet(choix) && Array.isArray(choix.colonnes) ? suivre(choix.colonnes.filter(estTexte)) : null;
   if (!voulues) return [...toutes];
   const premiere = toutes[0];
   const ordre = [premiere];
   for (const id of voulues) if (toutes.includes(id) && !ordre.includes(id)) ordre.push(id);
   if (Array.isArray(choix.connues)) {
+    const connues = suivre(choix.connues);
     for (const id of toutes) {
-      if (ordre.includes(id) || choix.connues.includes(id)) continue;
+      if (ordre.includes(id) || connues.includes(id)) continue;
       if (colonnes[toutes.indexOf(id)].surDemande && !vue?.colonnes?.includes(id)) continue;
       // colonne nouvelle : juste après la colonne affichée qui la précède dans l'ordre de départ
       const avant = toutes.slice(0, toutes.indexOf(id)).reverse().find((x) => ordre.includes(x));
@@ -116,7 +120,7 @@ export function lignesFenetreColonnes(colonnes, ids) {
   const parId = new Map(colonnes.map((c) => [c.id, c]));
   const cachees = idsParDefaut(colonnes).filter((id) => !visibles.includes(id));
   return [...visibles.map((id) => ({ id, visible: true })), ...cachees.map((id) => ({ id, visible: false }))]
-    .map((l, i) => ({ ...l, libelle: parId.get(l.id).libelle, fixe: i === 0 }));
+    .map((l, i) => ({ ...l, libelle: parId.get(l.id).libelleListe ?? parId.get(l.id).libelle, fixe: i === 0 }));
 }
 
 /** Déplace la ligne `id` d'un cran (`sens` : -1 monte, +1 descend) sans jamais passer au-dessus de la première (fixe). Nouvelle liste ; la liste reçue n'est pas modifiée. */

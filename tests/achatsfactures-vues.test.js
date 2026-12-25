@@ -87,6 +87,7 @@ test('P2.4 la phrase sous le titre : mots exacts, singulier, ↑ ↓, test, filt
   assert.doesNotMatch(cherche, /€|ton filtre|loxbel/);
   // les mots des filtres : « : » devient « = » pour 5 filtres, les autres gardent leurs mots
   assert.equal(texteFiltreAjoute({ libelle: 'Chantier : Villa' }), 'Chantier = Villa');
+  assert.equal(texteFiltreAjoute({ libelle: 'Nom du chantier : Villa' }), 'Nom du chantier = Villa');
   assert.equal(texteFiltreAjoute({ libelle: 'Statut : Acceptée' }), 'Statut = Acceptée');
   assert.equal(texteFiltreAjoute({ libelle: 'Contrôles : un point à vérifier' }), 'Contrôles = un point à vérifier');
   assert.equal(texteFiltreAjoute({ libelle: 'Tests : Sans les tests' }), 'Tests = Sans les tests');
