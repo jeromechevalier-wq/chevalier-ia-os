@@ -3,7 +3,7 @@
 // Une fenêtre qui écrit reste OUVERTE si le serveur refuse (fenetreAction) : la saisie est gardée. Les cases à écrire sont jaune clair avec un crayon.
 import { h, icone, dialogue } from '../../os/ui.js';
 import { fenetreAction } from '../achatscommun/fenetre-action.js';
-import { FAMILLES_CHOIX, MOYENS_CHOIX, messageEcriture, parseEuros, eurosChamp } from './logique-fenetres.js';
+import { MOYENS_CHOIX, messageEcriture, parseEuros, eurosChamp } from './logique-fenetres.js';
 import { champEcrire, choix, direAvertissements, ligneChamp, pastilles } from './fenetres.js';
 import {
   BULLES_SOCIETES, PERIODICITES, SENS_CHOIX, TEXTES_REPETITIONS as TR, TEXTES_SOCIETES as TS, nomSimple, phraseLignesCreees, phrasesFusion, societeProche,
@@ -15,7 +15,7 @@ const classeFenetre = 'dialogue-formulaire dialogue-tresorerie';
 /** Nouvelle société (bouton « + Société ») ou fiche d'une société existante (`societe` donnée). `liste` : toutes les sociétés (pour prévenir d'un nom proche) ; `fournisseursLibres` : ceux qu'on peut relier. */
 export async function ouvrirFicheSociete({ donnees, societe = null, liste = [], fournisseursLibres = [], surFait }) {
   const f = {
-    nom: societe?.nom ?? '', sens: societe?.sens ?? 'fournisseur', famille: societe?.famille ?? 'normal', salaires: societe?.salaires === true, fournisseurId: societe?.fournisseur_id ?? '',
+    nom: societe?.nom ?? '', sens: societe?.sens ?? 'fournisseur', salaires: societe?.salaires === true, fournisseurId: societe?.fournisseur_id ?? '',
   };
   let majBouton = () => {};
   const proche = h('p', { class: 'tresorerie-aide tresorerie-aide-attention', role: 'status', hidden: true, dataset: { role: 'nom-proche' } }, icone('triangle-alert', { taille: 14 }), ' ', TS.nomProche);
@@ -26,19 +26,18 @@ export async function ouvrirFicheSociete({ donnees, societe = null, liste = [], 
   const racine = h('div', { class: 'tresorerie-fenetre pile', dataset: { role: societe ? 'fiche-societe' : 'nouvelle-societe' } },
     ligneChamp(TS.nom, champNom), proche,
     h('section', { class: 'tresorerie-question' }, h('h3', {}, TS.sens), pastilles({ nom: 'tresorerie-fiche-sens', options: SENS_CHOIX, valeur: f.sens, role: 'sens', surChoix: (v) => { f.sens = v; majBouton(); } })),
-    h('section', { class: 'tresorerie-question' }, h('h3', {}, TS.famille), pastilles({ nom: 'tresorerie-fiche-famille', options: FAMILLES_CHOIX, valeur: f.famille, role: 'famille', surChoix: (v) => { f.famille = v; majBouton(); } }),
+    h('section', { class: 'tresorerie-question' },
       h('label', { class: 'tresorerie-case-a-cocher' }, h('input', { type: 'checkbox', checked: f.salaires, dataset: { role: 'saisie-salaires' }, onchange: (e) => { f.salaires = e.target.checked; majBouton(); } }), TS.salaires)),
     h('section', { class: 'tresorerie-question' }, ligneChamp(TS.fournisseur, selectFournisseur), h('p', { class: 'tresorerie-aide' }, TS.fournisseurAide)));
   majProche();
-  const avant = { nom: f.nom, sens: f.sens, famille: f.famille, salaires: f.salaires, fournisseurId: f.fournisseurId };
-  const change = () => f.nom.trim() !== avant.nom || f.sens !== avant.sens || f.famille !== avant.famille || f.salaires !== avant.salaires || f.fournisseurId !== avant.fournisseurId;
+  const avant = { nom: f.nom, sens: f.sens, salaires: f.salaires, fournisseurId: f.fournisseurId };
+  const change = () => f.nom.trim() !== avant.nom || f.sens !== avant.sens || f.salaires !== avant.salaires || f.fournisseurId !== avant.fournisseurId;
   const pret = () => nomSimple(f.nom) !== '' && (!societe || change());
   async function executer() {
-    if (!societe) return donnees.creerSociete({ nom: f.nom.trim(), sens: f.sens, famille: f.famille, salaires: f.salaires, fournisseurId: f.fournisseurId || null });
+    if (!societe) return donnees.creerSociete({ nom: f.nom.trim(), sens: f.sens, salaires: f.salaires, fournisseurId: f.fournisseurId || null });
     const champs = {};
     if (f.nom.trim() !== avant.nom) champs.nom = f.nom.trim();
     if (f.sens !== avant.sens) champs.sens = f.sens;
-    if (f.famille !== avant.famille) champs.famille = f.famille;
     if (f.salaires !== avant.salaires) champs.salaires = f.salaires;
     if (f.fournisseurId !== avant.fournisseurId) champs.fournisseur_id = f.fournisseurId || null;
     return donnees.modifierSociete(societe.id, champs);
@@ -50,7 +49,7 @@ export async function ouvrirFicheSociete({ donnees, societe = null, liste = [], 
   if (r?.resultat) { direAvertissements(r.resultat); surFait?.(r.resultat); }
 }
 
-/** Réunir deux sociétés : la personne choisit l'AUTRE société et laquelle des deux noms est gardé. La base déplace tout, archive l'absorbée, avertit (sens, famille) sans bloquer. */
+/** Réunir deux sociétés : la personne choisit l'AUTRE société et laquelle des deux noms est gardé. La base déplace tout, archive l'absorbée, avertit (sens) sans bloquer. */
 export async function ouvrirReunir({ donnees, societe, liste, surFait }) {
   const autres = liste.filter((s) => s.id !== societe.id);
   const e = { autreId: '', gardeId: societe.id };

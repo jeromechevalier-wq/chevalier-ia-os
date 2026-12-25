@@ -387,7 +387,7 @@ test('A.1 thème sombre : les cases du tableau des mois sont blanches et le text
 test('A.2 thème sombre : Sociétés et Dépenses qui reviennent sont aussi sur la feuille blanche', async ({ page }) => {
   await ouvrir(page, 'sombre', { route: 'tresorerie/societes', societes: SOCIETES_A, fournisseursLibres: [{ id: 'f2', nom: 'Fournisseur B' }], repetitions: REPETITIONS_A });
   await expect(page.locator('table.feuille-excel tr[data-societe]')).toHaveCount(3);
-  await expect(page.locator('table.feuille-excel colgroup col')).toHaveCount(8);
+  await expect(page.locator('table.feuille-excel colgroup col')).toHaveCount(7);
   casesBlanchesEtTexteFonce(await casesDeLaFeuille(page));
   // Le bouton « Réunir… » posé dans une case se lit sur le blanc ; la marque « Salaires » aussi (mot écrit).
   expect.soft(await texteSousLeSeuil(page, 'table.feuille-excel'), 'Sociétés, sombre').toEqual([]);

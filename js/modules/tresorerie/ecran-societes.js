@@ -8,14 +8,14 @@ import { feuilleExcel } from '../../os/feuille-excel.js';
 import { barreListe, enteteListe } from '../crm/barre-liste.js';
 import { dessinerAcces, zoneChargement, zoneErreur } from './acces.js';
 import { messageErreur, dateCourte } from './logique.js';
-import { BULLES_SOCIETES, FILTRES_SENS, MOT_FAMILLE, MOT_SENS, ROUTE_SOCIETES, TEXTES_SOCIETES as T, filtrerSocietes } from './logique-societes.js';
+import { BULLES_SOCIETES, FILTRES_SENS, MOT_SENS, ROUTE_SOCIETES, TEXTES_SOCIETES as T, filtrerSocietes } from './logique-societes.js';
 import { ouvrirFicheSociete, ouvrirReunir } from './fenetres-societes.js';
 import { ROUTE_TABLEAU } from './logique.js';
 
 /** Largeur de chaque colonne de la feuille (colgroup, feuille façon Excel du 15/12/2026). */
-const LARGEURS = Object.freeze({ nom: '22%', sens: '11%', famille: '11%', salaires: '10%', fournisseur: '18%', lignes: '8%', activite: '12%', actions: '8%' });
+const LARGEURS = Object.freeze({ nom: '27%', sens: '12%', salaires: '11%', fournisseur: '22%', lignes: '8%', activite: '12%', actions: '8%' });
 /** Largeur minimale lisible de chaque colonne, en pixels (étape B) : au-dessous, le cadre défile en travers, la colonne des sociétés reste figée à gauche. */
-const MINIMUMS = Object.freeze({ nom: 240, sens: 130, famille: 130, salaires: 100, fournisseur: 220, lignes: 100, activite: 150, actions: 130 });
+const MINIMUMS = Object.freeze({ nom: 240, sens: 130, salaires: 100, fournisseur: 220, lignes: 100, activite: 150, actions: 130 });
 
 /** Monte l'écran. `donnees` (donnees.js), `verifier` (l'accès à la base). Rend la fonction d'arrêt. */
 export function rendreSocietes(conteneur, { donnees, verifier = verifierAcces }) {
@@ -39,7 +39,6 @@ export function rendreSocietes(conteneur, { donnees, verifier = verifierAcces })
     return h('tr', { class: 'tresorerie-ligne tresorerie-clic', onclick: ouvrir, dataset: { societe: s.id } },
       h('td', { class: 'tresorerie-nom', dataset: { libelle: T.colonnes.nom, role: 'nom' } }, h('button', { type: 'button', class: 'tresorerie-lien tresorerie-nom-texte', title: s.nom, onclick: (e) => { e.stopPropagation(); ouvrir(); } }, s.nom)),
       h('td', { dataset: { libelle: T.colonnes.sens, role: 'sens' } }, MOT_SENS[s.sens] ?? ''),
-      h('td', { dataset: { libelle: T.colonnes.famille, role: 'famille' } }, MOT_FAMILLE[s.famille] ?? ''),
       h('td', { dataset: { libelle: T.colonnes.salaires, role: 'salaires' } }, s.salaires ? h('span', { class: 'tresorerie-pastille-salaires', dataset: { role: 'marque-salaires' } }, 'Salaires') : ''),
       h('td', { dataset: { libelle: T.colonnes.fournisseur, role: 'fournisseur' } }, s.fournisseur_nom ? s.fournisseur_nom : valeurManquante(BULLES_SOCIETES.fournisseur, T.colonnes.fournisseur)),
       h('td', { class: 'tresorerie-montant', dataset: { libelle: T.colonnes.lignes, role: 'nb-lignes' } }, String(s.nb_lignes)),

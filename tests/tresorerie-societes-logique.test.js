@@ -33,11 +33,11 @@ describe('T-PR5.40 la liste des sociétés', () => {
     assert.equal(societeProche('Société D', S), null);
     assert.equal(societeProche('   ', S), null);
   });
-  test('les phrases de la fusion : déplacé, quitte la liste, sens et famille différents, marque Salaires gardée', () => {
+  test('les phrases de la fusion : déplacé, quitte la liste, sens différent, rien sur la famille, marque Salaires gardée', () => {
     const p = phrasesFusion(S[0], S[2]);
     assert.match(p[0], /0 facture \(plus les retirées\) et 2 dépenses qui reviennent de « Société C » passent à « Société A »/);
     assert.match(p[1], /ne se défait pas/);
-    assert.ok(p.some((x) => /famille/.test(x)));
+    assert.ok(!p.some((x) => /famille/i.test(x)), 'SF-4 : la famille n’est plus dite');
     assert.ok(p.some((x) => /Salaires/.test(x)));
     assert.ok(phrasesFusion(S[0], S[1]).some((x) => /client et l’autre un fournisseur/.test(x)));
     assert.deepEqual(phrasesFusion(null, S[0]), []);
