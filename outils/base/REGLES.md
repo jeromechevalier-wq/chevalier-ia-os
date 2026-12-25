@@ -762,3 +762,7 @@ Pour les tests automatiques qui ne doivent laisser **aucune trace** dans une bas
 | Les ~50 fichiers de tests du dépôt BTP | **Pas recopiés** (ils utilisent les rôles et les jetons de Supabase). Ce qu'ils vérifient est en partie couvert par `02`, `04`, `07` et `08`. À reprendre un par un. |
 
 Aucune vue ni aucun test n'a été vidé pour passer au vert.
+
+## Plus de validation : le lexique
+
+Le statut interne `acceptee` veut dire : la facture compte. Mots affichés : "Comptée", "qui compte". L'assistant comprend aussi `comptee` en filtre. On ne renomme pas ce statut dans la base (décision du 25/12/2026).
