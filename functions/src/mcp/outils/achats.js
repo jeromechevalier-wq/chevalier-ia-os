@@ -283,6 +283,41 @@ export const demarquer_test_facture_achat = {
   executer: (contexte) => service(contexte).demarquerTestFacture({ email: contexte.email, voie: voieDeLAssistant(contexte.acteur), factureId: contexte.args.factureId, reserver: reserver(contexte) }),
 };
 
+// 206 (25/12/2026) : « Supprimer » une facture ou un bon de livraison, avec une trace, par la même porte que l'écran. Rien n'est effacé.
+const PIECE = z.enum(['facture', 'bon_de_livraison']).describe('facture ou bon_de_livraison.');
+
+export const supprimer_piece_achat = {
+  nom: 'supprimer_piece_achat',
+  profils: [...PROFILS_ECRITURE_ACHATS],
+  stricte: true,
+  description: `SUPPRIME une facture d'achat ou un bon de livraison, avec une trace (qui, quand, pourquoi). Rien n'est effacé : la pièce disparaît des listes, des totaux, des hausses et des rapprochements ; on la remet avec remettre_piece_achat. Une facture supprimée est d'abord rejetée ; un bon de livraison supprimé perd ses liens validés. Seulement si la personne le demande : montre-lui la pièce et demande son accord avant. ${NON_ANNULABLE}`,
+  schema: {
+    piece: PIECE,
+    id: uuid.describe('Identifiant de la facture, ou du bon de livraison scanné.'),
+    raison: z.string().max(200).optional().describe('Pourquoi (facultatif, 200 caractères au plus).'),
+  },
+  executer: (contexte) => service(contexte).supprimerPiece({ email: contexte.email, voie: voieDeLAssistant(contexte.acteur), piece: contexte.args.piece, id: contexte.args.id,
+    raison: contexte.args.raison, reserver: reserver(contexte) }),
+};
+
+export const remettre_piece_achat = {
+  nom: 'remettre_piece_achat',
+  profils: [...PROFILS_ECRITURE_ACHATS],
+  stricte: true,
+  description: `REMET une facture ou un bon de livraison supprimé (voir lister_supprimes_achat). Une facture revient comme avant la suppression ; les liens d'un bon de livraison sont à valider de nouveau. ${NON_ANNULABLE}`,
+  schema: { piece: PIECE, id: uuid.describe('Identifiant rendu par lister_supprimes_achat.') },
+  executer: (contexte) => service(contexte).remettrePiece({ email: contexte.email, voie: voieDeLAssistant(contexte.acteur), piece: contexte.args.piece, id: contexte.args.id, reserver: reserver(contexte) }),
+};
+
+export const lister_supprimes_achat = {
+  nom: 'lister_supprimes_achat',
+  profils: [...PROFILS_LECTURE_ACHATS],
+  stricte: true,
+  description: 'Les factures d\'achat et les bons de livraison supprimés, du plus récent au plus ancien : qui, quand, pourquoi.',
+  schema: {},
+  executer: (contexte) => service(contexte).listerSupprimes({ email: contexte.email }),
+};
+
 /** 043 (idée 13) : les hausses de prix traitées. Mots communs aux deux outils. */
 const DECISIONS_HAUSSE_MOTS = 'acceptee (« Acceptée » : la hausse est acceptée telle quelle), a_negocier (« À négocier » : la personne va en parler au fournisseur)';
 const HAUSSE_REGLES = 'Une hausse = un article acheté à au moins 2 dates sur la période de l\'espace (24 mois par défaut, 12 ou 24 : réglée dans l\'écran Réglages des Achats ; l\'assistant la lit, ne la règle pas), dont le dernier prix est plus cher que le prix d\'avant, c\'est-à-dire le prix du dernier jour d\'achat dont le prix DIFFÈRE du dernier prix (prixAvant et dateAvant : 10 puis 12 puis 12 = prix d\'avant 10, la hausse reste visible tant qu\'elle n\'est pas décidée), aussi petite que soit la hausse : aucun seuil en pourcentage, seul le bruit d\'arrondi (écart × quantité du dernier jour sous 0,01 €) est écarté (prix en unité de référence quand l\'article est rapproché ; la variation variationPct, elle, va du premier au dernier prix et peut être négative pour une hausse après une baisse). « acceptee » ne se décide que sur une hausse (un prix en baisse ou stable est refusé) ; Par l\'assistant, a_negocier se décide sur les articles rendus par lister_hausses_achat (en hausse) ; pour un article stable ou en baisse, la personne clique « À négocier » dans Prix et hausses. Une décision vaut pour le prix vu : si le prix remonte, si le rapprochement change ou si la fenêtre de la période glisse (ou si la période change), l\'article redevient « à décider ». On change d\'avis en décidant de nouveau : l\'ancienne décision est gardée dans l\'historique.';
@@ -1294,6 +1329,7 @@ export const OUTILS_ACHATS = [rechercher_achats, // H5 : la recherche commune à
   ajouter_facture_achat,
   ajouter_facture_achat_a_la_main, lister_meme_facture_possible_achat, refuser_meme_facture_achat, confirmer_meme_facture_achat, trancher_ecart_saisie_facture_achat, defaire_meme_facture_achat, // 121 (A1a) + 128 (A1b) + 198 : une facture saisie à la main et le rapprochement avec le PDF reçu
   marquer_test_facture_achat, demarquer_test_facture_achat, // A64 (036) : les factures de test
+  supprimer_piece_achat, remettre_piece_achat, lister_supprimes_achat, // 206 : supprimer avec une trace, remettre, voir les supprimés
   lister_hausses_achat, decider_hausse_achat, // 043 (idée 13) : les hausses de prix traitées
   accepter_hausses_achat, // 118 (NG1) : accepter les N hausses d'un coup (juste après decider_hausse_achat : un test lit les deux derniers outils de la liste)
   lister_negociations_achat, mettre_a_negocier_facture_achat, noter_contact_negociation_achat, noter_suivi_negociation_achat, noter_resultat_negociation_achat, // 048 + 052 + 053 (note de suivi) : « À négocier » (PR 3b : remplace les trois outils de contestation)

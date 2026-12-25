@@ -216,7 +216,7 @@ describe('A6 route /action de la porte (écran et n8n)', () => {
 
   test('A6-7 refusés AVANT d’ouvrir la base : action hors liste, GET, demande sans facture_id ou mal formée, clé en trop (p_qui, qui, espace_id), corps tableau, porte sans service, compte non autorisé, jeton d’un autre espace', async () => {
     const cas = [
-      ['POST', '/action/supprimer_facture', NAV, { facture_id: F }, 404],
+      ['POST', '/action/effacer_facture', NAV, { facture_id: F }, 404],
       ['POST', '/action/poser_socle', N8N, {}, 404],
       ['GET', '/action/demarquer_test_facture', NAV, undefined, 405],
       ['PATCH', '/action/demarquer_test_facture', N8N, { facture_id: F }, 405],
@@ -253,7 +253,7 @@ describe('A6 route /action de la porte (écran et n8n)', () => {
       'ajouter_note_article_reference', 'changer_unite_reference', // 097 (C3-1) : achatsarticles-notes-unite.test.js
       'refuser_facture', 'rouvrir_facture',
       'choisir_agence_facture', 'compter_essai', // 145 : achats-compter-facture.test.js
-      'rejeter_facture', 'annuler_rejet_facture', // 113 : achats-rejet-porte.test.js
+      'rejeter_facture', 'annuler_rejet_facture', 'supprimer_facture', 'remettre_facture', 'supprimer_bl', 'remettre_bl', /* 206 */ // 113 : achats-rejet-porte.test.js
       'saisir_facture_main', 'refuser_meme_facture', // 121 : facture-a-la-main.test.js
       'confirmer_meme_facture', 'trancher_ecart_saisie_facture', // 128 : facture-meme-oui.test.js
       'defaire_meme_facture', // 198 (R9d) : facture-deux-differentes.test.js

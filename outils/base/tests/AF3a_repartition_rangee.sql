@@ -295,6 +295,9 @@ select pg_temp.entrer('espace-a', 'migration');
 \ir ../scripts/108-apres.sql
 select pg_temp.entrer('espace-b', 'migration');
 \ir ../scripts/108-apres.sql
+-- 206 : un retour à 108 a retiré la fonction de rangement ; on rejoue 206 après 108 (procédure écrite en tête de 206) pour son déclencheur D8.
+reset role;
+\ir ../migrations/206_supprimer_avec_trace.sql
 do $$
 begin
   -- La table : les sept colonnes de données attendues (plus le socle), aux types de la vue.
@@ -553,7 +556,7 @@ begin
   union
   select c.relname::text from fonctions f join pg_class c on c.relkind in ('r', 'p') and c.relnamespace = 'public'::regnamespace and f.prosrc ~ ('\m' || c.relname || '\M');
   select string_agg(nom, ',' order by nom) into v_tables from dependances;
-  perform pg_temp.egal(v_tables, 'affectations_achats,factures_corrections,factures_decisions,factures_identite,factures_scans,lignes_facture_articles,lignes_facture_corrigees,lignes_facture_lues',
+  perform pg_temp.egal(v_tables, 'achats_suppressions,affectations_achats,factures_corrections,factures_decisions,factures_identite,factures_scans,lignes_facture_articles,lignes_facture_corrigees,lignes_facture_lues',
                        'AF3a.6 : les tables dont dépend v_affectation_lignes (vues et fonctions) sont celles que 108 connaît');
   -- Les événements couverts par un déclencheur de rangement (APRÈS, PAR INSTRUCTION).
   create temp table couverts on commit drop as
@@ -565,9 +568,9 @@ begin
                          where p.proname in ('repartition_apres_ajout', 'repartition_apres_modification', 'repartition_apres_identite')
                            and ((t.tgtype & 1) <> 0 or (t.tgtype & 2) <> 0 or (t.tgtype & 64) <> 0)), 0, 'AF3a.6 : tous les déclencheurs de rangement sont APRÈS, PAR INSTRUCTION');
   select string_agg(cle, ',' order by cle) into v_couvert from couverts;
-  perform pg_temp.egal(v_couvert, 'affectations_achats:insert,factures_corrections:insert,factures_decisions:insert,factures_identite:update,factures_scans:insert,'
+  perform pg_temp.egal(v_couvert, 'achats_suppressions:insert,affectations_achats:insert,factures_corrections:insert,factures_decisions:insert,factures_identite:update,factures_scans:insert,'
                        || 'lignes_facture_corrigees:insert,lignes_facture_corrigees:update,lignes_facture_lues:insert,lignes_facture_lues:update',
-                       'AF3a.6 : D1 à D7, un déclencheur par table et par événement');
+                       'AF3a.6 : D1 à D7 et D8 (206), un déclencheur par table et par événement');
   -- Chaque table trouvée : un déclencheur de rangement, ou une exception écrite ici avec sa raison.
   --   lignes_facture_articles : jointure seule (aucune colonne reprise), au plus un lien en cours par ligne (index unique lignes_facture_articles_un_en_cours, 004).
   select string_agg(nom, ',') into v_manque from dependances d

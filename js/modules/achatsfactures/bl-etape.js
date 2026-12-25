@@ -7,6 +7,7 @@ import { lien } from '../../os/router.js';
 import { ouManque } from '../achatscommun/donnee-manquante.js';
 import { bonsDe, lectureQuiColle } from './lignes-facture.js';
 import { euros } from './logique.js';
+import { MOTS_SUPPRESSION, demanderSuppression, direSupprime } from './suppression.js';
 import { adresseFacture } from './onglets-liens.js';
 import { TEXTES_REPERES } from './reperes-facture.js';
 import { MOTS_BL, GROUPES_BL, rangerBons, etatDuBouton, phraseResteBons, phraseValiderTous, phraseValides, phraseEchecPartiel, detailDuBon, corpsPaire, corpsValider, corpsCorriger, trierSansFacture, dateDuBl, devantLigne } from './bl-logique.js';
@@ -144,7 +145,23 @@ export function creerEtapeBons({ donnees, redessiner, lecture = () => false, rep
     try { bl = await donnees().lireBl(blId); } catch (e) { console.warn('Facture : BL illisible', e?.code ?? e?.message); }
     if (factureLue !== pour) return;
     ouvertureBl = null;
-    if (bl) voirBl(bl); else { erreur = { cle, texte: MOTS_BL.blIllisible }; redessiner(); }
+    const supprimable = bl && !lecture() ? (await donnees().suppressionPossible?.()) === true : false;
+    if (factureLue !== pour) return;
+    if (bl) voirBl({ ...bl, supprimable }); else { erreur = { cle, texte: MOTS_BL.blIllisible }; redessiner(); }
+  }
+
+  /** 206 : supprimer le BL montré (avec une trace) ; ses liens validés sont défaits par la base. */
+  async function supprimerBl(d, bl) {
+    if (enCours !== null || lecture()) return;
+    const corps = await demanderSuppression('bl', bl.numero ? `BL ${bl.numero}` : bl.nom_fichier || 'Bon de livraison');
+    if (!corps || factureLue !== d.f.id) return;
+    enCours = 'groupe'; erreur = null; redessiner();
+    try { await donnees().supprimer(bl.bl_recu_id, corps); } catch (e) {
+      erreur = { cle: 'groupe', texte: e?.message || MOTS_BL.geste }; enCours = null; await relire(d); return;
+    }
+    enCours = null; recherche = null; voirBl(null);
+    await relire(d);
+    direSupprime('bl', async () => { await donnees().remettre(bl.bl_recu_id); await relire(d); });
   }
 
   // ------------------------------------------------------------ le dessin
@@ -251,7 +268,8 @@ export function creerEtapeBons({ donnees, redessiner, lecture = () => false, rep
       h('div', { class: 'zone-tableau' }, h('table', { class: 'tableau tableau-bons' }, GROUPES_BL.map((nom) => groupe(d, nom, g[nom])))),
       repere()?.phrase?.() ?? null,
       vu ? h('div', { class: 'bl-lu', dataset: { role: 'lu-sur-le-bl' } }, h('h3', {}, MOTS_BL.lu), h('dl', {},
-        [[MOTS_BL.luNumero, vu.numero], [MOTS_BL.luFournisseur, vu.fournisseur], [MOTS_BL.luDate, dateDuBl(vu.date_bon)], [MOTS_BL.luType, MOTS_BL.types[vu.type_bl]]].map(([nom, v]) => h('div', {}, h('dt', {}, nom), h('dd', {}, v || valeurManquante((nom !== MOTS_BL.luType && vu.raison_texte) || MOTS_BL.nonLu, nom))))), ecrits(vu)) : null,
+        [[MOTS_BL.luNumero, vu.numero], [MOTS_BL.luFournisseur, vu.fournisseur], [MOTS_BL.luDate, dateDuBl(vu.date_bon)], [MOTS_BL.luType, MOTS_BL.types[vu.type_bl]]].map(([nom, v]) => h('div', {}, h('dt', {}, nom), h('dd', {}, v || valeurManquante((nom !== MOTS_BL.luType && vu.raison_texte) || MOTS_BL.nonLu, nom))))), ecrits(vu),
+        vu.supprimable ? h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', disabled: occupe(), dataset: { action: 'supprimer-bl' }, onclick: () => supprimerBl(d, vu) }, icone('trash-2', { taille: 14 }), MOTS_SUPPRESSION.supprimer) : null) : null,
     ].filter(Boolean));
     return zone;
   }

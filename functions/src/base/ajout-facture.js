@@ -35,7 +35,7 @@ export const MESSAGES_AJOUT = Object.freeze({
 });
 
 const SQL_MOTEUR = 'select public.moteur_lecture_factures() as moteur';
-const SQL_EXISTANT = 'select s.id, s.facture_id, s.cree_le from public.factures_scans s where s.source_nom = $1 and s.source_ref = $2 limit 1';
+const SQL_EXISTANT = 'select s.id, s.facture_id, s.cree_le, s.facture_id is not null and not exists (select 1 from public.factures f where f.id = s.facture_id) as supprimee from public.factures_scans s where s.source_nom = $1 and s.source_ref = $2 limit 1';
 const SQL_SAISIE_MAIN = 'select public.factures_saisir_main($1::uuid, $2::numeric, $3::date, $4::uuid, $5::numeric) as r';
 const SQL_AJOUT = 'insert into public.factures_scans (source_nom, source_ref, fichier_path, piece_jointe, extraction_erreur) values ($1, $2, $3, $4, $5) returning id, facture_id';
 
@@ -106,7 +106,8 @@ export function creerServiceAjout({ lireConfiguration, ouvrirConnexion, stockage
     return limiteValide(v) ? Math.max(v, AJOUTS_PAR_ESPACE_ET_PAR_JOUR) : AJOUTS_PAR_ESPACE_ET_PAR_JOUR;
   }
 
-  const doublonDe = (s) => ({ etat: 'doublon', factureId: s.facture_id, creeLe: dateIso(s.cree_le) });
+  // 206 : une facture supprimée n'est plus dans la vue factures : on le dit, pour proposer de la remettre.
+  const doublonDe = (s) => ({ etat: 'doublon', factureId: s.facture_id, creeLe: dateIso(s.cree_le), ...(s.supprimee === true ? { supprimee: true } : {}) });
   const chercheur = (config, ref, fichier) => async (cx) => (await cx.interroger(SQL_EXISTANT, [SOURCE_NOM_COURRIER, ref])).rows[0]
     ?? await factureDuMemeFichier(cx, { stockage, bucket: config.bucket, ...fichier });
 
@@ -221,7 +222,7 @@ export function creerServiceAjout({ lireConfiguration, ouvrirConnexion, stockage
       }
       noter('ok', r.etat);
       if (r.etat === 'n8n') return { ok: true, moteur: 'n8n' };
-      if (r.etat === 'doublon') return { ok: true, doublon: true, facture_id: r.factureId, cree_le: r.creeLe };
+      if (r.etat === 'doublon') return { ok: true, doublon: true, facture_id: r.factureId, cree_le: r.creeLe, ...(r.supprimee ? { supprimee: true } : {}) };
       return { ok: true, moteur: 'notre_code', facture_id: r.factureId, lecture: 'en_attente', ...(saisie ? { a_la_main: true, avertissements: r.avertissements ?? [] } : {}) };
     } catch (e) {
       const erreur = e instanceof ErreurPorte ? e

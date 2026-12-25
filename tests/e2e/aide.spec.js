@@ -30,7 +30,7 @@ test('@smoke aide : le bouton « Aide » ouvre la partie de l’écran, un artic
   await page.screenshot({ path: `${DOSSIER}article-echeancier.png` });
 });
 
-test('aide : sommaire des trois parties, article des Achats, « Supprimer » absent tant que la fonction n’est pas là, partie d’un module absent invisible', async ({ page }) => {
+test('aide : sommaire des trois parties, article des Achats, l’article « Supprimer » présent avec sa fonction, partie d’un module absent invisible', async ({ page }) => {
   test.info().annotations.push({ type: 'erreurs-reseau-attendues' }); // les Achats n'ont pas de base dans les émulateurs
   await semerModules(['achatsfactures', 'achatschantiers', 'tresorerie', 'previsionnel']);
   await connecter(page, JEROME, { route: 'aide' });
@@ -43,7 +43,8 @@ test('aide : sommaire des trois parties, article des Achats, « Supprimer » abs
   await expect(aide(page).getByRole('heading', { name: 'Choisir l’agence du fournisseur' })).toBeFocused();
   await expect.poll(() => aide(page).locator('img').nth(1).evaluate((i) => i.complete && i.naturalWidth > 0)).toBe(true);
   await page.screenshot({ path: `${DOSSIER}article-facture.png` });
-  await expect(page.locator('body')).not.toContainText('Supprimer une facture ou un bon');
+  await page.evaluate(() => { location.hash = '#/aide'; });
+  await expect(aide(page).getByRole('link', { name: 'Supprimer une facture ou un bon de livraison' })).toBeVisible();
   await page.evaluate(() => { location.hash = '#/aide/previsionnel'; });
   await expect(aide(page).locator('[data-section]')).toHaveCount(1);
 });

@@ -255,6 +255,33 @@ describe('7. Le format lu par l\'écran et le MCP (G, H, I)', () => {
     await lireParLaRoutine(async (n, o) => { options.push(o); return { disponible: false }; });
     assert.deepEqual(options, [undefined]);
   });
+  // 206 : un document d'un PDF dont la fiche est supprimée n'est pas sauté en silence ; une nouvelle lecture d'un numéro supprimé est signalée.
+  const lireAvecSupprimees = async ({ deja = null, numeroSupprime = false }) => {
+    const ecrits = [];
+    const cx = { interroger: async (sql, v) => {
+      if (/pg_try_advisory/.test(sql)) return { rows: [{ pris: true }] };
+      if (/as lue/.test(sql)) return { rows: [{ lue: false }] };
+      if (/statut_de_facture\(\$1\)/.test(sql)) return { rows: [{ statut: 'a_valider' }] };
+      if (/lecture_plusieurs_documents/.test(sql)) return { rows: [{ ok: true }] };
+      if (/as supprimee/.test(sql)) return { rows: deja ? [deja] : [] };
+      if (/as supprime$|as supprime\b/.test(sql)) return { rows: [{ supprime: numeroSupprime }] };
+      if (/insert into public\.factures_scans/.test(sql)) ecrits.push(v);
+      return { rows: [] };
+    }, liberer() {} };
+    const octets = pdf({ rangees: [...FACTURE_1, ...AVOIR] });
+    const s = creerServiceLecture({ lireConfiguration: async () => ({ espace: 'esp-a', bucket: 'b' }), ouvrirConnexion: async () => cx, stockage: { lire: async () => ({ contenu: Buffer.from(octets) }) }, lireSecret: async () => 'x', chercherEntreprise: null });
+    await s.traiter({ espace: 'esp-a', bucket: 'b' }, { id: 's1', facture_id: 'f1', fichier_path: 'courrier/x', piece_jointe: 'x' }, { completer: async () => assert.fail('aucun appel') }, 'planifie');
+    return ecrits.filter((v) => v.length > 11).map((v) => JSON.parse(v[11]));
+  };
+  test('7.6 206 : le 2e document déjà saisi mais supprimé est listé « non saisi », avec sa raison', async () => {
+    const x = (await lireAvecSupprimees({ deja: { id: 'f9', supprimee: true } })).at(-1);
+    assert.deepEqual(x.documents_non_saisis.map((d) => [d.numero, d.raison]), [['900000002', 'supprimee']]);
+    assert.ok(x.avertissements.includes('documents_non_saisis'));
+  });
+  test('7.7 206 : un numéro porté par une facture supprimée est signalé sur la nouvelle lecture', async () => {
+    assert.ok((await lireAvecSupprimees({ numeroSupprime: true })).at(-1).avertissements.includes('meme_numero_supprime'));
+    assert.ok(!(await lireAvecSupprimees({})).at(-1).avertissements.includes('meme_numero_supprime'));
+  });
   test('7.4 H : annuaire en panne : la lecture est écrite quand même, la lecture n\'en dépend plus', async () => {
     const { r, extraction } = await lireParLaRoutine(async () => { throw new Error('panne'); });
     assert.deepEqual([r.resultat, extraction.annuaire], ['lue', { interroge: true, disponible: false }]);
