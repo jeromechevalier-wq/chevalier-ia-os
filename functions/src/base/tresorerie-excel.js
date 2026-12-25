@@ -181,6 +181,14 @@ export function phraseEcartPaye(e, montantSigne) {
   return `⚠ facture à ${eurosExacts(e.facture)} : écart de ${eurosExacts(e.ecart)}`;
 }
 
+// 200 : la même facture sur deux lignes, les MÊMES phrases qu'à l'écran (js/modules/tresorerie/logique.js ; un test les compare).
+const jourFr = (date) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(date ?? '')); return m ? `${m[3]}/${m[2]}/${m[1]}` : ''; };
+export function phraseMemePayee(m) {
+  if (m.deux_payees) return '⚠ payée deux fois ?';
+  const quand = m.role === 'gardee' ? jourFr(m.payee_le) : jourFr(m.echeance_gardee);
+  return `⚠ même facture que la ligne ${m.role === 'gardee' ? 'payée' : 'à payer'}${quand ? ` le ${quand}` : ''} : ne pas payer deux fois`;
+}
+
 function remarquesDe(l) {
   const r = [];
   if (!l.nom) r.push(bulleManquante(l, 'nom'));
@@ -197,6 +205,7 @@ function remarquesDe(l) {
   if (l.a_confirmer) r.push(`montant à confirmer : ${BULLES.montantAConfirmer}`);
   if (l.date_a_verifier) r.push(BULLES.dateAVerifier);
   if (l.ecart_paye) r.push(phraseEcartPaye(l.ecart_paye, l.montant));
+  if (l.meme_payee) r.push(phraseMemePayee(l.meme_payee));
   if (l.nb_parts > 1) r.push(`${l.rang} sur ${l.nb_parts}`);
   if (l.report) r.push('reportée d’un mois précédent');
   const illisible = (v) => v !== null && v !== undefined && v !== '' && !JOUR.test(String(v));
@@ -322,6 +331,7 @@ export const ACTIONS_EN_CLAIR = Object.freeze({
   defaire: 'changement défait', regler_depart: 'jour de départ réglé', retrait_auto: 'retirée automatiquement', remise_auto: 'remise automatiquement', date_lue: 'date lue sur la facture',
   fusionner_societes: 'sociétés réunies', modifier_repetition: 'dépense qui revient modifiée', generer_ligne: 'ligne créée à l’avance par une dépense qui revient', reprise: 'reprise du classeur',
   relier: 'reliée à la facture reçue par les Achats', pas_doublon: 'marquées : ce sont deux factures',   // T2 (migration 101)
+  reporter: 'paiement reporté depuis la facture reçue en double',   // migration 200
   figer_montant: 'montant payé noté',   // 199
 });
 const PAR_OU_EN_CLAIR = Object.freeze({ ecran: 'à l’écran', assistant: 'par l’assistant', 'assistant:claude': 'par l’assistant', 'assistant:chatgpt': 'par l’assistant', migration: 'à l’installation', base: 'par la base' });

@@ -109,8 +109,8 @@ const FICHIERS = [
 ];
 /** Le code sans ses commentaires (« /* … *\/ » et « // » en début de ligne ou après un blanc ; « https:// » n'est pas un commentaire). */
 const sansCommentaires = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|\s)\/\/.*$/gm, '$1');
-/** Les anciens mots, tels que l'utilisateur les lisait. Liste blanche : « reçue par les Achats » (une facture REÇUE par courrier, pas un encaissement). */
-const INTERDITS = [/[àÀ] recevoir/, /REÇU\b/, /Reçu depuis/, /\breçue\b(?! par les Achats)/i, /Prévision(?!nel)/, /PRÉVISION/, /refusée dans les Achats/, /Elle est reçue/];
+/** Les anciens mots, tels que l'utilisateur les lisait. Liste blanche : « reçue par les Achats » (une facture REÇUE par courrier, pas un encaissement) et « reçue en double » (mots du dessin validé « Reporter le paiement », lot B). */
+const INTERDITS = [/[àÀ] recevoir/, /REÇU\b/, /Reçu depuis/, /\breçue\b(?! par les Achats| en double)/i, /Prévision(?!nel)/, /PRÉVISION/, /refusée dans les Achats/, /Elle est reçue/];
 
 describe('E6 le garde-fou des anciens mots', () => {
   test('E6 aucun fichier de la Trésorerie n’écrit « à recevoir », « REÇU », « Prévision » ni « refusée dans les Achats » hors commentaire', () => {

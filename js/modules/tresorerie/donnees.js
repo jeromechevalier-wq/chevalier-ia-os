@@ -59,6 +59,8 @@ export function creerDonnees({ client }) {
     annulerReprise: (lot, raison, confirmation) => appeler(ACTION_REPRISE_ANNULER, { lot, raison, confirmation }),
     // T2 : les doublons possibles (bandeau du tableau) : la lecture, « C'est la même (relier) » et « Ce sont deux factures »
     lireDoublons: () => appeler(ACTIONS_DOUBLONS.lire),
+    // 200 : « Reporter le paiement ici » (la même facture sur deux lignes)
+    reporterPaiement: (ligneGardeeId, lignePayeeId) => appeler(W.reporter, { ligne_gardee_id: ligneGardeeId, ligne_payee_id: lignePayeeId }),
     relier: (ligneAchatsId, ligneAutreId) => appeler(ACTIONS_DOUBLONS.relier, { ligne_achats_id: ligneAchatsId, ligne_autre_id: ligneAutreId }),
     pasDoublon: (ligneAId, ligneBId) => appeler(ACTIONS_DOUBLONS.pasDoublon, { ligne_a_id: ligneAId, ligne_b_id: ligneBId }),
     // PR 5 : l'écran « Sociétés » et les dépenses qui reviennent

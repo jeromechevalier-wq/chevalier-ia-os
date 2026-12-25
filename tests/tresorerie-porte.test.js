@@ -9,7 +9,7 @@ import { creerGestionnaireBasePorte, validerConfiguration, ConfigurationAbsente,
 import { SQL_CATALOGUE_RELATIONS, SQL_CATALOGUE_FONCTIONS } from '../functions/src/base/porte-requetes.js';
 import { ErreurConnexionBase } from '../functions/src/base/cloudsql.js';
 import {
-  creerServiceTresorerie, ACTIONS_TRESORERIE, SQL_ACCES, SQL_AUJOURDHUI, SQL_ECARTS_INSTALLES, SQL_ECARTS_PAYES, SQL_ECHEANCES, MESSAGES_TRESORERIE, enCentimes, ligneBrute, LIGNES_MAX,
+  creerServiceTresorerie, ACTIONS_TRESORERIE, SQL_ACCES, SQL_AUJOURDHUI, SQL_ECARTS_INSTALLES, SQL_ECARTS_PAYES, SQL_MEME_PAYEE_INSTALLEE, SQL_MEME_PAYEE, SQL_ECHEANCES, MESSAGES_TRESORERIE, enCentimes, ligneBrute, LIGNES_MAX,
 } from '../functions/src/base/tresorerie-base.js';
 
 const ESPACE = 'espace-essai';
@@ -33,7 +33,7 @@ const ligne = (sur = {}) => {
 };
 
 /** Faux `pg` de la trésorerie : note chaque requête ; `ouvert` = ce que répond tresorerie_acces_ouvert() ; `aujourdhui` = la date de la base. */
-function fausseBase({ lignes = [ligne()], ecarts = null, ouvert = true, aujourdhui = '2026-12-15', erreur = null } = {}) {
+function fausseBase({ lignes = [ligne()], ecarts = null, memes = null, ouvert = true, aujourdhui = '2026-12-15', erreur = null } = {}) {
   const journal = [];
   const liberes = [];
   let ouvertures = 0;
@@ -51,6 +51,8 @@ function fausseBase({ lignes = [ligne()], ecarts = null, ouvert = true, aujourdh
         if (sql === SQL_ECHEANCES) return { rows: lignes };
         if (sql === SQL_ECARTS_INSTALLES) return { rows: [{ installee: ecarts !== null }] };   // 199 : `ecarts` nul = pas installée
         if (sql === SQL_ECARTS_PAYES && ecarts !== null) return { rows: ecarts };
+        if (sql === SQL_MEME_PAYEE_INSTALLEE) return { rows: [{ installee: memes !== null }] };   // 200 : `memes` nul = pas installée
+        if (sql === SQL_MEME_PAYEE && memes !== null) return { rows: memes };
         throw new Error(`requête inattendue : ${sql}`);
       },
       liberer(casse) { liberes.push(casse); },
@@ -236,6 +238,7 @@ describe('T-PR3.18 demandes', () => {
       'tresorerie_creer_societe', 'tresorerie_modifier_societe', 'tresorerie_fusionner_societes', 'tresorerie_creer_repetition', 'tresorerie_modifier_repetition', 'tresorerie_arreter_repetition',
       'tresorerie_saisir_solde', 'tresorerie_exporter_excel', 'tresorerie_lire_copie', 'tresorerie_lire_courriel', 'tresorerie_apercu_courriel',
       'tresorerie_lire_doublons', 'tresorerie_relier', 'tresorerie_pas_doublon',
+      'tresorerie_reporter_paiement',   // migration 200
       'tresorerie_lire_historique_global',   // H1 (17/12/2026) : l'écran « Historique »
       'tresorerie_ajouter_mouvement',   // D2a (19/12/2026) : « Ajouter un décaissement / un encaissement » (nouveau modèle, migration 122)
       'tresorerie_reprise_apercu', 'tresorerie_reprise_lire', 'tresorerie_reprise_appliquer', 'tresorerie_reprise_annuler']);
@@ -505,5 +508,28 @@ describe('T60 (199) le montant payé et la facture d\'aujourd\'hui : la porte', 
     assert.equal(base.journal.filter((j) => j.sql.startsWith('begin')).length, 1);
     assert.ok(base.sqls().indexOf(SQL_ECARTS_PAYES) > base.sqls().indexOf(SQL_ECHEANCES));
     assert.ok(!/select\s+\*|\.\*/i.test(SQL_ECARTS_PAYES));
+  });
+});
+
+describe('T60 lot B (200) « même facture sur deux lignes » : la porte', () => {
+  const lignes = () => [ligne({ ligne_id: 'L-M' }), ligne({ echeance_id: 'e-a', ligne_id: 'L-A', regle_le: '2026-12-10' })];
+  const COUPLE = { ligne_gardee_id: 'L-M', ligne_payee_id: 'L-A', payee_le: '2026-12-10', deux_payees: false, report_possible: true, gardee_echeance: '2026-12-20', payee_montant: '1200.00', payee_moyen: 'cheque' };
+  const lire = async (base) => (await service({ base }).s.executer(NAV(ADRESSE), DEMANDE)).lignes;
+  test('B14 vue ou geste absents : le tableau répond, `meme_payee` nul, la vue n\'est jamais lue', async () => {
+    const base = fausseBase({ lignes: lignes() });
+    assert.ok((await lire(base)).every((l) => l.meme_payee === null));
+    assert.ok(!base.sqls().includes(SQL_MEME_PAYEE));
+  });
+  test('B1 vue présente : les deux lignes portent le couple, dans la même transaction', async () => {
+    const base = fausseBase({ lignes: lignes(), memes: [COUPLE] });
+    const par = Object.fromEntries((await lire(base)).map((l) => [l.ligne_id, l.meme_payee]));
+    const commun = { payee_le: '2026-12-10', deux_payees: false, report_possible: true, echeance_gardee: '2026-12-20', montant: 120000, moyen: 'cheque' };
+    assert.deepEqual(par['L-M'], { role: 'gardee', autre_ligne_id: 'L-A', ...commun });
+    assert.deepEqual(par['L-A'], { role: 'payee', autre_ligne_id: 'L-M', ...commun });
+    assert.equal(base.journal.filter((j) => j.sql.startsWith('begin')).length, 1);
+    assert.ok(!/select\s+\*|\.\*/i.test(SQL_MEME_PAYEE));
+  });
+  test('B14 « installée » demande aussi le droit d\'exécuter le geste', () => {
+    assert.ok(SQL_MEME_PAYEE_INSTALLEE.includes("coalesce(has_function_privilege('porte', to_regprocedure('public.tresorerie_reporter_paiement(uuid,uuid)'), 'execute'), false)"));
   });
 });

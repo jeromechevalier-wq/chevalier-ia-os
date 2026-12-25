@@ -103,7 +103,8 @@ begin
   insert into public.couts_ia (courriel_id, workflow, etape, execution_id, declencheur, modele, cout_eur, taux_usd_eur, date_taux, cle_fiche)
   values (v_c, 'lecture', 'extraction', 'ex-' || p_marque, 'courriel', 'modele-' || p_marque, 0.01, 0.9, date '2026-11-01', v_f::text);
   insert into public.n8n_executions (workflow_id, workflow_nom, execution_id, resultat) values ('wf-' || p_marque, 'Lecture ' || p_marque, 'ex-' || p_marque, 'ok');
-  insert into public.openrouter_cles_releves (cle_nom, depense_jour_eur) values ('cle-' || p_marque, 1);
+  -- releve_le = maintenant : le défaut (l'heure ronde) ferait changer heures_depuis_releve si l'heure tournait pendant un essai.
+  insert into public.openrouter_cles_releves (cle_nom, depense_jour_eur, releve_le) values ('cle-' || p_marque, 1, clock_timestamp());
   perform pg_temp.redevenir(v_role, v_qui);
   return query select v_four, v_ag, v_ch, v_f, v_f2, v_art, v_ref, v_c;
 end $$;

@@ -319,6 +319,7 @@ select 'R|neuf_vue|' || count(*) || '|' || coalesce(string_agg(v.nom || '|' || v
   jouer('base_rev', f122);
   jouer('base_rev', path.join(dossierNeuf, n129));
   jouer('base_rev', path.join(dossierNeuf, neuves.find((f) => f.startsWith('199'))));   // APRÈS 122 et 129 : rejouer 199
+  jouer('base_rev', path.join(dossierNeuf, neuves.find((f) => f.startsWith('200'))));   // puis 200 (il reprend le découpage de 199)
   verifier('T1-17 rejouer la 122 après le retour arrière remet la vue et le droit ; le mouvement se lit de nouveau', () => {
     egal(md5Vue('base_rev'), md5Neuve, 'texte de la vue de la 122');
     egal(peutExecuter('base_rev', 'porte'), 't', 'porte exécute de nouveau la fonction');
@@ -329,6 +330,7 @@ select 'R|neuf_vue|' || count(*) || '|' || coalesce(string_agg(v.nom || '|' || v
   jouer('base_007', f122);
   jouer('base_007', path.join(dossierNeuf, n129));
   jouer('base_007', path.join(dossierNeuf, neuves.find((f) => f.startsWith('199'))));
+  jouer('base_007', path.join(dossierNeuf, neuves.find((f) => f.startsWith('200'))));
   verifier('T1-17 après un rejeu de 007 seul, rejouer la 122 referme l\'exécution des quatre robots et laisse porte', () => {
     for (const ro of ROBOTS) egal(peutExecuter('base_007', ro), 'f', `${ro} après 007 puis 122`);
     egal(peutExecuter('base_007', 'porte'), 't', 'porte');
@@ -340,7 +342,7 @@ select 'R|neuf_vue|' || count(*) || '|' || coalesce(string_agg(v.nom || '|' || v
   // ———— T60 (199) : payer AVANT d'installer 199, installer, puis défaire et laisser la routine noter les montants (C6 sans clé, C12, C13 à l'installation, C15).
   const f199 = path.join(dossierNeuf, neuves.find((f) => f.startsWith('199')));
   sql('postgres', 'create database base_199');
-  for (const f of neuves.filter((x) => !x.startsWith('199'))) jouer('base_199', path.join(dossierNeuf, f));
+  for (const f of neuves.filter((x) => !x.startsWith('199') && !x.startsWith('200'))) jouer('base_199', path.join(dossierNeuf, f));
   sql('base_199', `grant porte, ${ROBOTS.join(', ')} to current_user with set true, inherit false`);
   const E = ESPACES[0];
   jouer('base_199', ecrireScript('semis199.sql', `${ENTETE(E, 'migration')}\n${SEMIS(E, 'T60')}`));
@@ -384,6 +386,23 @@ select 'R|apres|' || count(*) from public.tresorerie_pont_a_figer();
   verifier('C15 (199) rejeu de 082, 122, 129 puis 199 : aucune erreur, montants notés intacts, vue de 199', () => {
     egal(figes199(), avantRejeu199, 'montants notés');
     egal(md5Vue('base_199'), md5Vue('base_b'), 'texte de la vue');
+  });
+  // ———— T60 lot B (200) : rejeu de 101 et 199 puis 200, et retour arrière joué deux fois puis 200 (B15).
+  const f200 = path.join(dossierNeuf, neuves.find((f) => f.startsWith('200')));
+  const corps200 = () => sql('base_199', "select md5(string_agg(pg_get_functiondef(p.oid), '' order by p.proname)) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('tresorerie_decouper_interne', 'tresorerie_reporter_paiement')")
+    + sql('base_199', "select md5(pg_get_viewdef('public.tresorerie_v_meme_payee'::regclass)) || has_function_privilege('porte', 'public.tresorerie_reporter_paiement(uuid,uuid)', 'execute')");
+  jouer('base_199', f200);
+  const avant200 = corps200();
+  for (const prefixe of ['101', '199', '200']) jouer('base_199', path.join(dossierNeuf, neuves.find((f) => f.startsWith(prefixe))));
+  for (let n = 0; n < 2; n += 1) exiger(psql('base_199', ['-1', '-f', path.join(ICI, 'scripts', '200-revenir.sql')]), `retour arrière 200, passage ${n + 1}`);
+  verifier('B15 (200) après 200-revenir.sql : la vue n\'existe plus, les montants notés restent intacts', () => {
+    egal(sql('base_199', "select to_regclass('public.tresorerie_v_meme_payee') is null"), 't', 'vue');
+    egal(figes199(), avantRejeu199, 'montants notés');
+  });
+  jouer('base_199', f200);
+  verifier('B15 (200) rejeu de 101, 199 puis 200, et 200 après son retour arrière : mêmes fonctions, même vue, même droit', () => {
+    egal(corps200(), avant200, 'fonctions, vue et droit');
+    egal(figes199(), avantRejeu199, 'montants notés');
   });
   console.log(`Durée totale de l'essai : ${Math.round((Date.now() - debutTotal) / 1000)} s.`);
 }

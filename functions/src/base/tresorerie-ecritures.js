@@ -161,6 +161,7 @@ const SQL = Object.freeze({
   creerRepetition: 'select public.tresorerie_creer_repetition($1::uuid, $2::text, $3::integer, $4::numeric, $5::text, $6::boolean) as r',
   relier: 'select public.tresorerie_relier($1::uuid, $2::uuid) as r',   // T2 (migration 101)
   pasDoublon: 'select public.tresorerie_pas_doublon($1::uuid, $2::uuid) as r',   // T2 (migration 101)
+  reporter: 'select public.tresorerie_reporter_paiement($1::uuid, $2::uuid) as r',   // migration 200
 });
 /** T2 : deux lignes DIFFÉRENTES (la base refuse aussi « meme_ligne »). */
 function deuxLignes(a, b) {
@@ -329,6 +330,13 @@ export const ECRITURES = Object.freeze({
     cles: ['ligne_a_id', 'ligne_b_id'],
     valider: (d) => { const [a, b] = deuxLignes(d.ligne_a_id, d.ligne_b_id); return { a, b }; },
     executer: (cx, p) => appeler(cx, SQL.pasDoublon, [p.a, p.b]),
+  },
+  // « Reporter le paiement ici » : la même facture sur deux lignes ; le paiement de la ligne en trop passe sur la ligne gardée, la ligne en trop est retirée (règle dans la base, migration 200).
+  // Migration absente : la base répond 42883 (ou 42501 après 200-revenir), traduit comme pour tout geste.
+  tresorerie_reporter_paiement: {
+    cles: ['ligne_gardee_id', 'ligne_payee_id'],
+    valider: (d) => { const [a, b] = deuxLignes(d.ligne_gardee_id, d.ligne_payee_id); return { gardee: a, payee: b }; },
+    executer: (cx, p) => appeler(cx, SQL.reporter, [p.gardee, p.payee]),
   },
   // ————— PR 5 : l'écran « Sociétés » et les dépenses qui reviennent —————
   tresorerie_creer_societe: {

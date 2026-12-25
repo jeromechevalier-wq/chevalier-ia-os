@@ -633,3 +633,13 @@ describe('T60 (199) `ecart_paye` sur les lignes du tableau', () => {
     assert.equal(premiere([ligne({ regle_le: '2026-12-10' })]).ecart_paye, null);
   });
 });
+
+describe('T60 lot B : le couple « même facture » suit la ligne', () => {
+  test('B1 `meme_payee` est rendu des deux côtés, nul ailleurs', () => {
+    const base = { societe_id: null, origine: 'achats', nom: 'Société A', sens: 'fournisseur', famille: 'normal', numero: null, date_piece: null, montant_signe: -10000, avoir: false, date_lue: null, date_saisie: '2026-12-20', date_echeance: '2026-12-20', regle_le: null, moyen: null, delegation: false, delegation_payee_le: null, urgent: false, a_confirmer: false, rang: 1, nb_parts: 1 };
+    const meme = { role: 'gardee', autre_ligne_id: 'l2', payee_le: '2026-12-10', deux_payees: false, report_possible: true, echeance_gardee: '2026-12-20', montant: 10000, moyen: 'cheque' };
+    const lignes = [{ ...base, echeance_id: 'e1', ligne_id: 'l1', meme_payee: meme }, { ...base, echeance_id: 'e2', ligne_id: 'l2' }];
+    const r = construireTableau(lignes, { aujourdhui: '2026-12-15', mois: '2026-12' });
+    assert.deepEqual(Object.fromEntries(r.lignes.map((l) => [l.ligne_id, l.meme_payee])), { l1: meme, l2: null });
+  });
+});

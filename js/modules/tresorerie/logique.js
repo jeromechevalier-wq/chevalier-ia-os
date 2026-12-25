@@ -287,6 +287,42 @@ export function bandeauEcartPaye(ecart, montantSigne) {
 export const TEXTES_ECART = Object.freeze({ bulle: 'Montant payé différent de la facture', montantPaye: 'Montant payé', factureAujourdhui: 'Facture aujourd’hui', voir: 'voir dans les Achats', sansMontant: 'plus de montant' });
 export { jourLong as jourLongEcart };
 
+// 200 : LA MÊME FACTURE SUR DEUX LIGNES, dont celle en trop est payée (jaune, jamais rouge). `meme` : l'objet `meme_payee` du serveur { role: 'gardee' | 'payee', payee_le, echeance_gardee,
+// deux_payees, report_possible, montant (centimes), moyen }. La phrase du tableau est aussi celle du fichier Excel (un test compare les deux écritures).
+export const TEXTES_MEME = Object.freeze({ bouton: 'Reporter le paiement ici', enCours: 'Report en cours…', fait: 'Paiement reporté.', bulle: 'La même facture est sur deux lignes' });
+const MOYEN_EN_MOTS = Object.freeze({ virement: 'virement', prelevement: 'prélèvement', cb: 'carte', cheque: 'chèque', traite: 'traite' });
+const autreLigne = (meme) => {
+  const quand = jourLong(meme.role === 'gardee' ? meme.payee_le : meme.echeance_gardee);
+  return `la ligne ${meme.role === 'gardee' ? 'payée' : 'à payer'}${quand ? ` le ${quand}` : ''}`;
+};
+export function phraseMemePayee(meme) {
+  return meme.deux_payees ? '⚠ payée deux fois ?' : `⚠ même facture que ${autreLigne(meme)} : ne pas payer deux fois`;
+}
+const BULLE_DEUX = 'Ces deux lignes sont la même facture, et les deux sont notées payées. Regarde ton relevé de banque. Si un seul paiement est parti : ouvre la ligne en trop, puis « Remettre à payer » ou « Retirer la ligne ».';
+const REPORT_IMPOSSIBLE = 'Le report en un clic n’est pas possible : la ligne à payer est découpée ou payée par le client. Ne la paie pas deux fois.';
+export function bulleMemePayee(meme) {
+  if (meme.deux_payees) return BULLE_DEUX;
+  if (meme.role === 'payee') {
+    const suite = meme.report_possible ? 'Pour ranger : va sur la ligne à payer et clique sur « Reporter le paiement ici ».' : REPORT_IMPOSSIBLE;
+    return `Dans les Achats, cette facture a été reconnue comme la même que celle de ${autreLigne(meme)}, et c’est l’autre qui est gardée. ${suite}`;
+  }
+  const suite = meme.report_possible ? 'Clique sur « Reporter le paiement ici » : le paiement passe sur cette ligne, et l’autre ligne est retirée (jamais supprimée).' : REPORT_IMPOSSIBLE;
+  return `Dans les Achats, cette facture et celle de ${autreLigne(meme)} ont été reconnues comme la même. Elle est donc déjà payée. ${suite}`;
+}
+/** Le bandeau en haut de la fenêtre : la première phrase (en gras) et la suite. */
+export function bandeauMemePayee(meme) {
+  if (meme.deux_payees) return { titre: '⚠ Payée deux fois ?', suite: BULLE_DEUX };
+  const titre = `⚠ Même facture que ${autreLigne(meme)} : ne pas payer deux fois.`;
+  if (meme.role === 'payee') {
+    return { titre, suite: `Cette facture est aussi sur l’autre ligne, qui est gardée. ${meme.report_possible ? 'Le paiement se reporte depuis la ligne à payer : cette ligne-ci sera alors retirée, jamais supprimée.' : REPORT_IMPOSSIBLE}` };
+  }
+  const details = [Number.isInteger(meme.montant) ? eurosTotal(meme.montant) : null, MOYEN_EN_MOTS[meme.moyen] ?? null].filter(Boolean).join(', ');
+  const paye = `Cette facture est déjà payée sur l’autre ligne${details ? ` (${details})` : ''}.`;
+  return { titre, suite: `${paye} ${meme.report_possible ? 'Reporte le paiement ici : l’autre ligne sera retirée, jamais supprimée.' : REPORT_IMPOSSIBLE}` };
+}
+/** Le message d'un report refusé : la phrase du serveur (elle dit déjà que rien n'a changé) ; toute autre panne, la phrase habituelle. */
+export const phraseReportRefuse = (erreur, sinon) => (String(erreur?.codeServeur ?? '').startsWith('reporter_') && erreur.message ? erreur.message : sinon);
+
 /**
  * D2b : un mouvement du nouveau modèle (migration 122) = saisi à la main (origine « saisie ») et rattaché à une fiche en face, jamais à une société (`societe_id` nul). Une ligne saisie avec
  * l'ancienne fenêtre (société) garde ses bulles d'avant. Règle écrite ICI une seule fois (tableau, fenêtre « Modifier une facture »).
