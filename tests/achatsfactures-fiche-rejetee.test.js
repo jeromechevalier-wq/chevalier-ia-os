@@ -20,7 +20,7 @@ describe('Fiche d’une facture : étiquette d’état, fiche rejetée, « Annul
       [{ statut: 'a_valider' }, ligne('a_valider', 2, 0), 'À traiter', 'badge-attention'],
       [{ statut: 'a_valider' }, ligne('a_valider', 2, 1), 'En cours', 'badge-info'],
       [{ statut: 'acceptee' }, ligne('acceptee', 2, 2), 'Traitée', 'badge-succes'],
-      [{ statut: 'refusee' }, ligne('refusee', 2, 1), 'Rejetée', 'badge-retard'],
+      [{ statut: 'refusee' }, ligne('refusee', 2, 1), 'Rejetée', 'badge-attention'],
     ];
     for (const [f, etat, mot, classe] of cas) {
       assert.deepEqual(etatDeFiche(f, { installe: true, etat }), { mot, classe });

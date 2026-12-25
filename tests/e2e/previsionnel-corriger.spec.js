@@ -90,6 +90,24 @@ test('7.1 saisie : Entrée enregistre le montant en centimes ; des lettres donne
 /** Le crayon d'une autre ligne du mois choisi. */
 const autreCrayon = (page) => tout(page).locator('tr.previsionnel-ligne').filter({ hasNotText: 'Produit 1' }).locator('td[data-mois="1"] [data-action="corriger"]').last(); // loin de la case en saisie (sa fenêtre couvre la ligne d'en dessous)
 // 22/12/2026 (relecture Fable de la PR 1311, même course que la fiche facture) : pendant la relecture qui suit « Entrée », un crayon ouvert ne montre jamais l'ancien montant.
+test('7.1 saisie (25/12) : un clic ailleurs enregistre comme Entrée ; rien de changé : la case se ferme sans rien écrire', async ({ page }) => {
+  await ouvrir(page);
+  const cellule = caseDe(page, 'Produit 1');
+  const champ = cellule.locator('input[data-saisie="montant"]');
+  await cellule.locator('[data-action="corriger"]').click();
+  await page.getByRole('heading', { level: 1 }).click();
+  await expect(champ).toHaveCount(0);
+  expect((await appels(page, 'previsionnel_changer_montant')).length).toBe(0);
+  await cellule.locator('[data-action="corriger"]').click();
+  await champ.fill('1 500');
+  await cellule.locator('[data-role="valeur-lue"]').click(); // un clic dans la bulle de la case n’enregistre pas
+  await expect(champ).toHaveCount(1);
+  await page.getByRole('heading', { level: 1 }).click();
+  await expect(champ).toHaveCount(0);
+  expect((await appels(page, 'previsionnel_changer_montant')).map((a) => a.montant)).toEqual([150000]);
+  await expect.poll(async () => sansEspaces(await cellule.innerText())).toContain('1500');
+});
+
 test('7.1 relecture lente après « Entrée » : crayons grisés le temps de la relecture ; le crayon rouvert montre le montant enregistré', async ({ page }) => {
   await ouvrir(page);
   await page.evaluate(() => { window.__lenteurLecture = 1500; });

@@ -48,7 +48,7 @@ export function quantiteUnite(q, unite) {
   if (!Number.isFinite(q)) return u ?? '';
   if (!u) return nombreSimple(q);
   const pluriel = q >= 2 && /^[a-zà-ÿ]{3,}$/i.test(u) && !/[sxz]$/i.test(u);
-  return `${nombreSimple(q)} ${u}${pluriel ? 's' : ''}`;
+  return `${nombreSimple(q)} ${u}${pluriel ? (/(au|eu)$/i.test(u) ? 'x' : 's') : ''}`;
 }
 
 // ------------------------------------------------------------------ Une alarme par ARTICLE

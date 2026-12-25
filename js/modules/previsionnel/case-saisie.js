@@ -41,7 +41,28 @@ export function remplirSaisie(td, { libelle, mois, c, edition, enregistrer, annu
   td.dataset.etat = 'saisie';
   td.append(entree, h('div', { class: 'previsionnel-popover', role: 'group', 'aria-label': `Corriger : ${nom}`, dataset: { role: 'saisie-popover' } }, zoneLue, erreur, h('p', { class: 'aide previsionnel-touches' }, TEXTES.entreeEnregistre), lien));
   td.addEventListener('keydown', (e) => gererTouches(e, { enregistrer, annuler }));
+  enregistrerAuClicAilleurs(td, { enregistrer, annuler, change: () => edition.texte !== montantSaisie(edition.initial) });
   return entree;
+}
+
+/**
+ * Un clic ailleurs enregistre, comme Entrée (25/12/2026) ; rien de changé : la saisie se ferme. Les clics dans une fenêtre (« mois déjà validé ») ou une vignette ne comptent pas, ni un texte
+ * sélectionné dans le champ et relâché dehors. Un clic sur le crayon d'une AUTRE case avec un montant changé enregistre seulement (sinon son ouverture jetterait l'enregistrement en cours).
+ */
+function enregistrerAuClicAilleurs(td, { enregistrer, annuler, change }) {
+  let parti = null;   // là où le bouton de la souris a été enfoncé
+  const retirer = () => { document.removeEventListener('pointerdown', enfonce, true); document.removeEventListener('click', clic, true); };
+  const enfonce = (e) => { parti = e.target; };
+  const clic = (e) => {
+    if (!td.isConnected) { retirer(); return; }   // la feuille a été redessinée : la case suivante a ses propres écoutes
+    const depart = parti; parti = null;
+    if (td.contains(e.target) || (depart && td.contains(depart)) || e.target.closest?.('.voile-dialogue, .toast')) return;
+    if (!change()) { annuler(); return; }
+    if (e.target.closest?.('[data-action="corriger"]')) { e.preventDefault(); e.stopPropagation(); }
+    void enregistrer();
+  };
+  document.addEventListener('pointerdown', enfonce, true);
+  document.addEventListener('click', clic, true);
 }
 
 /**

@@ -7,7 +7,7 @@ import { prenomDe } from '../achatscommun/qui-quand.js';
 
 // ------------------------------------------------------------------ C8 : l'étiquette d'état (À traiter · En cours · Traitée · Rejetée)
 /** La couleur de chaque mot d'état (toujours écrite AVEC le mot, jamais seule) : classes communes des badges. */
-export const CLASSE_ETAT = Object.freeze({ 'À traiter': 'badge-attention', 'En cours': 'badge-info', 'Traitée': 'badge-succes', 'Rejetée': 'badge-retard' });
+export const CLASSE_ETAT = Object.freeze({ 'À traiter': 'badge-attention', 'En cours': 'badge-info', 'Traitée': 'badge-succes', 'Rejetée': 'badge-attention' });
 
 /**
  * Le mot d'état de la facture ouverte. `f` : la facture lue (son statut fait foi : c'est lui que la page vient de lire ou que le serveur vient de confirmer) ;

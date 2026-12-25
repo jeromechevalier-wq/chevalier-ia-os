@@ -1199,7 +1199,13 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
       return [tete ? entree(tete, { role: 'entree-proposee', marque: agenceReprise ? T.avantReouverture : T.lueSurLaFacture, roleMarque: 'marque-proposee' }) : null,
         tete && autres.length ? { separation: true } : null,
         ...autres.flatMap((o) => [entree(o), o.finFavoris ? { separation: true, role: 'fin-favoris' } : null]),
-        { creer: true, texte: T.creerAgence, role: 'creer-agence', choisir: async () => { const a = await creerUneAgence(); if (a) await choisir(a); } }];
+        { creer: true, texte: T.creerAgence, role: 'creer-agence', choisir: async () => {
+          const a = await creerUneAgence();
+          if (!a) return;
+          await choisir(a);
+          // APRÈS le choix : ce crochet remplace la page (l'onglet d'un fournisseur sans fiche devient celui de la fiche). Avant, il coupait l'enregistrement en route (essais du 25/12).
+          if (surAgenceCreee) { try { surAgenceCreee({ agenceId: a.id }); } catch (e) { console.warn('Examiner : suite de la création de l’agence', e?.message); } }
+        } }];
     } });
   }
   // ------------------------------------------------------------ « plus de validation » (PR B2), interrupteur de l'espace allumé seulement
@@ -1396,8 +1402,9 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     }
     const proposee = agenceProposee() ? montree : null;
     const etat = etatDeChoix({ valeur: proposee ? null : montree, auteur, proposition: proposee });
-    // Agence posée par l'automatique, contrôles passés, « plus de validation » allumé : faire compter la facture reste le geste d'une personne (145) ; la coche le porte.
-    const aCompter = etat === 'auto' && allume() && !pasEncore();
+    // Agence déjà enregistrée (par l'automatique, ou par une personne sans que la facture ait compté), contrôles passés, « plus de validation » allumé : faire compter
+    // la facture reste le geste d'une personne (145) ; la coche le porte (la phrase des étapes fermées la demande).
+    const aCompter = (etat === 'auto' || (etat === 'valide' && !agenceLocale)) && allume() && !pasEncore();
     const laCase = caseChoix({ etat, texte: montree?.libelle ?? T.aChoisir, role: 'case-agence', roleTexte: 'agence-facture', nom: T.agence, desactive: occupe || lecteur, enCours: agenceEnCours,
       surOuvrir: (zone) => ouvrirListeAgences(zone, { choisir: (a) => validerAgence(a), aChoisir: agenceVidable() ? () => remettreAgenceAChoisir() : null, proposee, actuelle: proposee ? null : montree?.id ?? null }),
       coche: (proposee || aCompter) && !lecteur ? { valeur: montree.libelle, toujours: aCompter, desactive: occupe, enCours: agenceEnCours, onclick: () => validerAgence(montree) } : null, etoile });
@@ -1474,7 +1481,6 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     if (!r?.ok) return null;
     const id = r.resultat?.agence_id;
     if (!id) return null;
-    if (surAgenceCreee) { try { surAgenceCreee({ agenceId: id }); } catch (e) { console.warn('Examiner : suite de la création de l’agence', e?.message); } } // l'onglet d'un fournisseur sans fiche devient celui de la fiche
     try { d.agences = await donnees().listerAgences(); } catch { /* la liste sera relue à la prochaine lecture */ }
     // La fiche qui vient d'être créée nomme la facture tout de suite (titre et cadre), après que le champ « Agence » a pris son choix.
     const avant = nomFournisseurAffiche(d.f);

@@ -63,7 +63,7 @@ test('C8 FS-4 l’étiquette en tête de la fiche : seulement « Rejetée » (pl
   await aller(page, 'achatsfactures/examiner/h2');
   await attendreFiche(page, 'h2');
   await expect(etiquette(page)).toHaveText('Rejetée');
-  await expect(etiquette(page)).toHaveClass(/badge-retard/);
+  await expect(etiquette(page)).toHaveClass(/badge-attention/);
   await capturer(page, 'C8-etat-rejetee');
   // Aucun des anciens mots dans l'en-tête ni dans la décision.
   for (const mot of ['À valider', 'Acceptée', 'Comptée', 'Refusée', 'À traiter', 'En cours', 'Traitée']) await expect(page.locator('.page-examiner .compteur-liste, [data-bloc="decision"]').getByText(mot, { exact: true })).toHaveCount(0);
