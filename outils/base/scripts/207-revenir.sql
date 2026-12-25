@@ -2,6 +2,12 @@
 -- l'accord du propriétaire et une sauvegarde avant. Rejouable. N'ÉCRIT NI NE RETIRE AUCUNE LIGNE : miroirs, liens et historique de connexion restent dans leurs tables, avec leurs cadenas,
 -- que plus aucun rôle ne lit ni n'écrit. Il remet les deux vues de 187 MOT POUR MOT, retire le refus de créer un chantier en mode relié, les vues et les fonctions de 207.
 -- Le rôle robot_tiers et les listes fermées (robot:tiers) restent : des lignes les citent. ORDRE : AVANT 187-revenir (qui le joue tout seul). Pour tout remettre : migrations/207_logiciel_chantier.sql.
+-- Depuis 208 : si 208 est installée, son retour arrière est joué D'ABORD, dans la même transaction (ses vues lisent les vues et le mode de 207).
+select (to_regclass('public.v_heures_saisies') is not null) as revenir_208_d_abord \gset
+\if :revenir_208_d_abord
+do $$ begin raise notice '208 est installée : jouer scripts/208-revenir.sql d''abord (fait ici, dans la même transaction).'; end $$;
+\ir 208-revenir.sql
+\endif
 do $$ begin perform set_config('app.utilisateur', 'migration', false); end $$;
 do $$ begin
   if to_regclass('public.chantiers_tiers') is null then raise exception '207-revenir : la migration 207 n''est pas installée'; end if;
