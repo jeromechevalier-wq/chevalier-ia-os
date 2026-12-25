@@ -11,7 +11,7 @@ export const IMAGES = Object.freeze({
   controles: [1000, 633], 'courrier-bl': [1000, 383], decaissement: [712, 658], echeancier: [1000, 667], encaissement: [712, 658], 'facture-bouton': [1000, 158],
   'facture-choix': [572, 181], 'facture-doublon': [572, 330], 'facture-fenetre': [572, 280], 'facture-fichier': [572, 280], 'facture-lue': [1000, 217], ligne: [712, 719],
   'main-remplie': [632, 348], payee: [712, 810], 'previ-documents': [672, 252], 'previ-saisie': [760, 210], 'previ-tableau': [1000, 367], 'previ-valider': [492, 179],
-  'previ-vide': [1000, 150], 'rejet-fenetre': [572, 557], 'rejet-fiche': [1000, 467], repetitions: [1000, 183], 'solde-calcule': [1000, 600], 'solde-vide': [1000, 350], 'test-menu': [1000, 167],
+  'previ-vide': [1000, 150], 'rejet-fenetre': [572, 557], 'rejet-fiche': [1000, 467], repetitions: [1000, 183], 'solde-calcule': [1000, 600], 'solde-vide': [1000, 350], 'test-menu': [209, 80],
 });
 
 export const SECTIONS = Object.freeze([
@@ -23,9 +23,15 @@ export const SECTIONS = Object.freeze([
 /** « Supprimer » avec une trace : présent quand le code de la fonction l'est (sinon son article ne se montre pas). */
 export const suppressionPresente = (actions = ACTIONS_PAR_LA_PORTE) => 'supprimer_facture' in actions;
 
+/** La saisie à la main d'une facture (sans PDF) : même principe. */
+export const saisieMainPresente = (actions = ACTIONS_PAR_LA_PORTE) => 'saisir_facture_main' in actions;
+const sansSaisieMain = () => !saisieMainPresente();
+const avecCourrier = (modules) => modules.includes('courrier');
+
 /**
  * section : l'identifiant d'une section ; module : le module qu'il faut avoir pour voir l'article ; si : condition de plus (la fonction existe).
- * parties : { titre, texte?, etapes? : [phrase, image?][], savoir? }. Les mots entre ** sont en gras (les mots exacts de l'écran).
+ * parties : { titre, si?, etapes : [phrase, image?, si?][], savoir? }. Les mots entre ** sont en gras (les mots exacts de l'écran).
+ * si(modules) : sur un article, une partie ou une étape. intro : un texte, ou une fonction des modules.
  */
 export const ARTICLES = Object.freeze([
   {
@@ -34,7 +40,7 @@ export const ARTICLES = Object.freeze([
     parties: [
       { titre: 'Envoyer le PDF', etapes: [
         ['Dans le menu **Achats**, clique sur **Toutes**, puis sur le bouton **+ Facture**.', 'facture-bouton'],
-        ['Choisis **J’ai le PDF**.', 'facture-choix'],
+        ['Choisis **J’ai le PDF**.', 'facture-choix', saisieMainPresente],
         ['La fenêtre te demande le fichier. Il doit faire 10 Mo au plus.', 'facture-fenetre'],
         ['Choisis le fichier. Son nom et sa taille s’affichent. Clique sur **Envoyer**.', 'facture-fichier'],
         ['La facture arrive dans la liste après sa lecture.', 'facture-lue'],
@@ -48,7 +54,7 @@ export const ARTICLES = Object.freeze([
     lies: ['verifier-une-facture', 'saisir-une-facture'],
   },
   {
-    id: 'saisir-une-facture', section: 'achats', module: 'achatsfactures', titre: 'Saisir une facture à la main',
+    id: 'saisir-une-facture', section: 'achats', module: 'achatsfactures', si: saisieMainPresente, titre: 'Saisir une facture à la main',
     intro: 'Pour noter une facture que tu n’as pas encore.',
     parties: [{ titre: 'La saisie', etapes: [
       ['Clique sur **+ Facture**, puis sur **Je la saisis à la main**.', 'facture-choix'],
@@ -66,15 +72,15 @@ export const ARTICLES = Object.freeze([
         ['Dans le cadre **La facture**, ouvre la case **Agence**.', 'agence-liste'],
         ['Choisis ton agence. Si elle n’existe pas, clique sur **+ Créer une agence**, remplis, puis **Créer l’agence**.', 'agence-fenetre'],
         ['La case dit « validée par toi ». Les étapes 2 et 3 s’ouvrent.', 'agence-choisie'],
-      ], savoir: 'Si la case dit « validée par toi » mais que les étapes 2 et 3 restent fermées, rouvre la facture et choisis de nouveau la même agence.' },
+      ] },
     ],
     lies: ['bons-de-livraison', 'mettre-sur-un-chantier', 'rejeter-une-facture'],
   },
   {
     id: 'bons-de-livraison', section: 'achats', module: 'achatsfactures', titre: 'Retrouver les bons de livraison',
-    intro: 'Un bon arrive par e-mail dans le Courrier. La facture le retrouve, et tu le valides.',
+    intro: (modules) => (avecCourrier(modules) ? 'Un bon arrive par e-mail dans le Courrier. La facture le retrouve, et tu le valides.' : 'La facture retrouve ses bons de livraison, et tu les valides.'),
     parties: [
-      { titre: 'Ranger un bon reçu', etapes: [['Dans **Courrier**, clique sur la pièce. Avec **Corriger**, choisis **BL**, puis clique sur **Valider**.', 'courrier-bl']] },
+      { titre: 'Ranger un bon reçu', si: avecCourrier, etapes: [['Dans **Courrier**, clique sur la pièce. Avec **Corriger**, choisis **BL**, puis clique sur **Valider**.', 'courrier-bl']] },
       { titre: 'Valider sur la facture', etapes: [
         ['Ouvre la facture, puis le rond **2 · Bons de livraison**. **Voir le BL** montre le bon à la place de la facture.', 'bl-etape'],
         ['Clique sur **Valider** (ou **Refuser**). Les bons qui manquent sont dans **Pas encore reçus**.', 'bl-valide'],
@@ -99,7 +105,7 @@ export const ARTICLES = Object.freeze([
       { titre: 'Créer', etapes: [
         ['Dans **Achats**, clique sur **Chantiers**, puis sur **+ Chantier**.', 'chantiers-bouton'],
         ['Donne un nom, et un budget HT si tu veux (par exemple 5 000 €). Clique sur **Créer le chantier**.', 'chantiers-nouveau'],
-      ], savoir: 'Le code du chantier est donné tout seul. Il ne pourra plus être changé.' },
+      ], savoir: 'Le code du chantier est facultatif : sans code, il est donné tout seul. Il ne pourra plus être changé.' },
       { titre: 'Archiver', etapes: [['Sur la carte du chantier, ouvre le menu **…**, puis **Archiver**.', 'chantiers-menu']] },
     ],
     lies: ['mettre-sur-un-chantier'],
@@ -201,4 +207,11 @@ export const ARTICLES = Object.freeze([
 ]);
 
 /** Les articles que cette personne peut voir : ceux de ses modules, et seulement si la fonction existe. */
-export const articlesVisibles = (modules, liste = ARTICLES) => liste.filter((a) => modules.includes(a.module) && (!a.si || a.si()));
+export const articlesVisibles = (modules, liste = ARTICLES) => {
+  const oui = (si) => !si || si(modules);
+  return liste.filter((a) => modules.includes(a.module) && oui(a.si)).map((a) => ({
+    ...a,
+    intro: typeof a.intro === 'function' ? a.intro(modules) : a.intro,
+    parties: a.parties.filter((p) => oui(p.si)).map((p) => ({ ...p, etapes: p.etapes.filter(([, , si]) => oui(si)) })),
+  }));
+};
