@@ -537,6 +537,16 @@ describe('C19 l’alerte « nom différent » ne bloque pas', () => {
   });
 });
 
+describe('F1 (26/12/2026) une agence d’un autre fournisseur est refusée par le serveur', () => {
+  test('F1 SIREN de la facture et de l’agence différents, noms différents : rien n’est compté', async () => {
+    const b = base();
+    const agence = { id: AG, fournisseur: { nom: 'Un tout autre fournisseur inventé', siren: '987654332' } };
+    const r = await service(b, { contexte: contexteDe('a12', { plus: { fournisseur_siren: '987654324' }, agence }) }).executer(ECRAN, CHOISIR);
+    assert.deepEqual([r.comptee, r.raison, r.message], [false, 'agence_autre_fournisseur', MESSAGES_PAS_COMPTEE.agence_autre_fournisseur]);
+    assert.equal(b.comptages().length, 0);
+  });
+});
+
 describe('C20 compter_essai : des nombres, rien d’écrit, compte titulaire seul', () => {
   const ESSAI = { action: 'compter_essai' };
   const TIT = { voie: 'navigateur', email: TITULAIRE };
