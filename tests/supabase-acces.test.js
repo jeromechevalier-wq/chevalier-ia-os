@@ -312,6 +312,10 @@ describe('verrou réseau : un appel au réseau n’existe que dans les deux fich
     assert.match(s, /const DOSSIER_LIBHEIF = '\.\.\/\.\.\/assets\/vendor\/libheif\/';/);
     assert.match(s, /const dossier = new URL\(DOSSIER_LIBHEIF, import\.meta\.url\);/);
     assert.match(s, /fetch\(new URL\('libheif\.wasm', dossier\)\)/);
+    assert.equal([...s.matchAll(/\bchargerScript\s*\(/g)].length, 1);
+    assert.equal([...s.matchAll(/createElement\s*\(/g)].length, 1);
+    assert.match(s, /createElement\('script'\)/);
+    assert.doesNotMatch(s, /['"`]\/\//);
     assert.doesNotMatch(s, /XMLHttpRequest|sendBeacon|\bWebSocket\b|\bEventSource\b|http/i);
   });
   test('les deux fichiers de la couche ne contiennent aucune adresse en dur (ni http, ni https)', () => {
