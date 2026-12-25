@@ -460,4 +460,14 @@ describe('OBA.12 le catalogue', () => {
     for (const o of TROIS.slice(1)) assert.match(o.description, /restaurer_depuis_audit ne l'annule pas ; seul annuler_ordre_traitee_achat le défait, lot par lot\.$/, o.nom);
     for (const o of TROIS) await assert.rejects(async () => o.executer({ email: JEROME, args: ARGS[o.nom], achats: () => null }), (x) => x.message === MESSAGE_ACHATS_PAS_BRANCHES);
   });
+  test('C-6 les deux ordres en bloc disent « comptées » ; les noms d’arguments et la valeur acceptees_avant ne changent pas', () => {
+    for (const o of [essayer_ordre_traitee_achat, lancer_ordre_traitee_achat]) {
+      const textes = [o.description, ...Object.values(o.schema).map((c) => c.description ?? '')].join(' ');
+      assert.doesNotMatch(textes, /acceptée/i, o.nom);
+      for (const nom of ['filtre', 'accepteeAvant']) assert.ok(nom in o.schema, `${o.nom} ${nom}`);
+    }
+    assert.match(essayer_ordre_traitee_achat.description, /comptées ou à valider/);
+    assert.match(essayer_ordre_traitee_achat.schema.filtre.description, /les factures comptées avant une date/);
+    assert.equal(essayer_ordre_traitee_achat.schema.filtre.safeParse('acceptees_avant').success, true);
+  });
 });

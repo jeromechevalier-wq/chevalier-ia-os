@@ -158,6 +158,11 @@ describe('C5-1 : les articles des Achats lus par l’assistant', () => {
     }
   });
 
+  test('C-7 lire_lignes_article_achat dit « les factures qui comptent »', () => {
+    assert.match(lire_lignes_article_achat.description, /seulement les factures qui comptent, sans les avoirs/);
+    assert.doesNotMatch(lire_lignes_article_achat.description, /factures acceptées/);
+  });
+
   test('C3 seulement des relations de LECTURES_ASSISTANT, en lecture seule, rôle porte, espace du secret ; le lecteur refuse les tables fermées', async () => {
     const e = service({ base: base() });
     await e.s.listerArticlesAchat({ email: EMAIL, nature: 'toutes' });
