@@ -113,6 +113,8 @@ export const MESSAGE_CLE_FIGEE = 'Ce champ ne change plus après sa création.';
 // A40 (décision de Jérôme du 29/11/2026) : le code d'un chantier (CH-0001…) est donné par la base et ne change jamais. La porte refuse la clé `code` de
 // modifier_chantier AVANT la base (toutes les voies : écran, assistants, n8n) ; la base le refuse aussi (migration 025, cle_metier_figee, même phrase ici).
 export const MESSAGE_CODE_CHANTIER_FIGE = 'Le code d’un chantier ne change jamais : il est donné à sa création.';
+// 210 : en mode relié, le statut d'un chantier relié est celui du logiciel de chantier (toutes les voies ; la base le refuse).
+export const MESSAGE_CHANTIER_STATUT_RELIE = 'Le statut vient du logiciel de chantier : il se change là-bas.';
 // 12/12/2026 : les gestes IBAN (« L'IBAN est exact », « L'IBAN est faux », « a changé d'IBAN », saisie à la main) sont RETIRÉS (l'IBAN n'est plus qu'une information) :
 // leurs fonctions SQL (migrations 005, 019, 024, 028, 033, 037) restent installées, jamais appelées. Seuls restent les refus communs ci-dessous.
 export const MESSAGES_IBAN = Object.freeze({
@@ -1362,7 +1364,8 @@ const DETAILS_PAR_ACTION = Object.freeze({
     liaison_facture_non_acceptee: [409, 'Seule une facture qui compte change de chantier.'],
   }),
   // A40 : le seul champ cadenassé d'un chantier est son code (migration 025).
-  modifier_chantier: Object.freeze({ cle_metier_figee: [409, MESSAGE_CODE_CHANTIER_FIGE] }),
+  modifier_chantier: Object.freeze({ cle_metier_figee: [409, MESSAGE_CODE_CHANTIER_FIGE],
+    chantier_statut_relie: [409, MESSAGE_CHANTIER_STATUT_RELIE] }), // 210
   // A49 : un SIRET tapé a une clé de contrôle.
   creer_fournisseur: Object.freeze({ siret_invalide: [400, 'Ce SIRET n\'est pas valide : vérifie-le chiffre par chiffre.'] }),
   reprendre_suggestion: Object.freeze({
