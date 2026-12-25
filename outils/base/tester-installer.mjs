@@ -94,7 +94,7 @@ try {
     }
     assert.equal(sqlT('postgres', "select count(*) from pg_tables where schemaname = 'public'"), '0', 'postgres (voisine) : aucune table');
     assert.equal(sqlT('postgres', "select count(*) from pg_database where datname ~ 'essai_db$'"), '0', 'aucune base d\'essai créée dans l\'instance voisine');
-    assert.equal(sqlT('postgres', "select count(*) from pg_roles where rolname in ('porte', 'robot_reflets', 'indicateurs', 'robot_courrier', 'robot_lecture')"), '0', 'aucun rôle créé dans l\'instance voisine');
+    assert.equal(sqlT('postgres', "select count(*) from pg_roles where rolname in ('porte', 'robot_reflets', 'indicateurs', 'robot_courrier', 'robot_lecture', 'robot_tiers')"), '0', 'aucun rôle créé dans l\'instance voisine');
     assert.equal(sqlT('postgres', `select count(*) from pg_auth_members m join pg_roles r on r.oid = m.member where r.rolname = '${COMPTE}'`), '0', 'le compte n\'est membre de rien dans l\'instance voisine');
   };
   const ENV_VOISINE = { ...ENV, PG_BIN: BIN, INSTALLER_HOTE: racineT, INSTALLER_PORT: String(portT), INSTALLER_UTILISATEUR: ADMIN, INSTALLER_MOT_DE_PASSE: FAUX_SECRET };
@@ -180,7 +180,7 @@ try {
     assert.equal(x.status, 0, x.stdout + x.stderr);
     assert.match(x.stdout, /Répétition à blanc réussie : RIEN n'a été écrit/);
     assert.equal(nbTables(BASE), '0');
-    for (const role of ['porte', 'robot_reflets', 'indicateurs', 'robot_courrier', 'robot_lecture']) assert.equal(roleExiste(role), false, `rôle ${role} resté`);
+    for (const role of ['porte', 'robot_reflets', 'indicateurs', 'robot_courrier', 'robot_lecture', 'robot_tiers']) assert.equal(roleExiste(role), false, `rôle ${role} resté`);
   });
 
   verifier('I-6 répétition qui échoue (compte de connexion inconnu) + --pour-de-bon : rien n\'est installé', () => {
@@ -250,11 +250,11 @@ try {
     assert.ok(Number(lire('registre_tables')) > 0, 'registre de l\'espace');
     assert.ok(Number(lire('mode_emploi_champs')) > 0, 'mode d\'emploi de l\'espace');
     assert.equal(lire('courrier_etiquettes'), '3', 'étiquettes de départ du Courrier');
-    for (const role of ['porte', 'robot_reflets', 'robot_courrier', 'robot_lecture']) assert.equal(membre(role), true, `membre de ${role}`);
+    for (const role of ['porte', 'robot_reflets', 'robot_courrier', 'robot_lecture', 'robot_tiers']) assert.equal(membre(role), true, `membre de ${role}`);
     assert.equal(membre('indicateurs'), false, 'pas membre de indicateurs');
     // « with inherit false, set true » : le compte (créé SANS noinherit) n'hérite d'aucun droit ; sans « set role », il ne lit rien.
     assert.equal(sql('postgres', `select rolinherit from pg_roles where rolname = '${COMPTE}'`), 't', 'le compte lui-même hérite par défaut (la preuve porte sur le grant)');
-    for (const role of ['porte', 'robot_reflets', 'robot_courrier', 'robot_lecture']) {
+    for (const role of ['porte', 'robot_reflets', 'robot_courrier', 'robot_lecture', 'robot_tiers']) {
       assert.equal(sql('postgres', `select pg_has_role('${COMPTE}', '${role}', 'usage')::text || pg_has_role('${COMPTE}', '${role}', 'set')::text`), 'falsetrue', `${role} : inherit false, set true`);
     }
     for (const lecture of ['select count(*) from public.registre_tables', 'select count(*) from public.fournisseurs', 'select count(*) from public.journal_modifications']) {
@@ -323,7 +323,7 @@ try {
     assert.equal(x.status, 0, x.stdout + x.stderr);
     assert.equal(sql(BASE, "select count(*) from pg_tables where tablename = 'temoin_essai'"), '0', 'le témoin a disparu avec l\'ancienne base');
     memeEmpreinte(empreinte(BASE), empreinteInstallee, 'après remise à zéro');
-    for (const role of ['porte', 'robot_reflets', 'robot_courrier', 'robot_lecture']) {
+    for (const role of ['porte', 'robot_reflets', 'robot_courrier', 'robot_lecture', 'robot_tiers']) {
       assert.equal(sql('postgres', `select pg_has_role('${COMPTE}', '${role}', 'usage')::text || pg_has_role('${COMPTE}', '${role}', 'set')::text`), 'falsetrue', `${role} : inherit false, set true`);
     }
     temoinsIntacts();
@@ -497,13 +497,13 @@ try {
     voisineIntacte('après 058 rejouée');
   });
 
-  verifier('I-19 --voisine-reelle sur l\'état RÉEL de la vraie porte : le compte hérite déjà de porte et robot_reflets (inherit true) : ces appartenances ne sont pas touchées, les deux manquantes sont créées', () => {
+  verifier('I-19 --voisine-reelle sur l\'état RÉEL de la vraie porte : le compte hérite déjà de porte et robot_reflets (inherit true) : ces appartenances ne sont pas touchées, les trois manquantes sont créées', () => {
     const ligne = (role) => sql('postgres', `select coalesce(string_agg(admin_option::text || inherit_option::text || set_option::text, ','), 'absent') from pg_auth_members m join pg_roles r on r.oid = m.roleid join pg_roles c on c.oid = m.member where r.rolname = '${role}' and c.rolname = '${COMPTE}'`);
     // L'état mesuré sur l'instance partagée : porte et robot_reflets avec inherit true, set true ; ni robot_courrier ni robot_lecture ; robot_lecture vers robot_reflets sans héritage ni set.
-    for (const role of ['porte', 'robot_reflets', 'robot_courrier', 'robot_lecture']) sql('postgres', `revoke ${role} from ${COMPTE}`);
+    for (const role of ['porte', 'robot_reflets', 'robot_courrier', 'robot_lecture', 'robot_tiers']) sql('postgres', `revoke ${role} from ${COMPTE}`);
     for (const role of ['porte', 'robot_reflets']) sql('postgres', `grant ${role} to ${COMPTE} with inherit true, set true`);
     sql('postgres', 'revoke robot_reflets from robot_lecture; grant robot_reflets to robot_lecture with inherit false, set false');
-    assert.deepEqual(['porte', 'robot_reflets', 'robot_courrier', 'robot_lecture'].map(ligne), ['falsetruetrue', 'falsetruetrue', 'absent', 'absent']);
+    assert.deepEqual(['porte', 'robot_reflets', 'robot_courrier', 'robot_lecture', 'robot_tiers'].map(ligne), ['falsetruetrue', 'falsetruetrue', 'absent', 'absent', 'absent']);
     const lectureRobot = () => sql('postgres', "select inherit_option::text || set_option::text from pg_auth_members m join pg_roles r on r.oid = m.roleid join pg_roles c on c.oid = m.member where r.rolname = 'robot_reflets' and c.rolname = 'robot_lecture'");
     const avant = appartenances();
     const a = installer([...COMMUN, '--voisine-reelle', 'achats']);
@@ -512,7 +512,7 @@ try {
     const x = installer([...COMMUN, '--voisine-reelle', 'achats', '--pour-de-bon']);
     assert.equal(x.status, 0, x.stdout + x.stderr);
     assert.deepEqual(['porte', 'robot_reflets'].map(ligne), ['falsetruetrue', 'falsetruetrue'], 'les options préexistantes sont inchangées (inherit reste true)');
-    assert.deepEqual(['robot_courrier', 'robot_lecture'].map(ligne), ['falsefalsetrue', 'falsefalsetrue'], 'les deux manquantes sont créées : inherit false, set true');
+    assert.deepEqual(['robot_courrier', 'robot_lecture', 'robot_tiers'].map(ligne), ['falsefalsetrue', 'falsefalsetrue', 'falsefalsetrue'], 'les trois manquantes sont créées : inherit false, set true');
     assert.equal(lectureRobot(), 'falsefalse', 'robot_lecture vers robot_reflets : inchangé');
     voisineIntacte('après l\'état réel');
     // Un rejeu ne change plus rien.
@@ -608,7 +608,7 @@ try {
   });
 
   verifier('I-24 DROITS : aucun droit pour porte, robot_reflets, robot_courrier, robot_lecture, indicateurs ni le compte de connexion ; le propriétaire seul écrit', () => {
-    for (const q of ['porte', 'robot_reflets', 'robot_courrier', 'robot_lecture', 'indicateurs', COMPTE]) {
+    for (const q of ['porte', 'robot_reflets', 'robot_courrier', 'robot_lecture', 'robot_tiers', 'indicateurs', COMPTE]) {
       for (const p of ['select', 'insert', 'update', 'delete', 'truncate']) assert.equal(sql(BASE, `select has_table_privilege('${q}', '${SUIVI}', '${p}')`), 'f', `${q} ${p}`);
       assert.equal(sql(BASE, `select has_schema_privilege('${q}', 'outillage', 'usage')`), 'f', `${q} usage du schéma`);
       for (const fn of ['suivi_enregistrer(integer, text, text, timestamptz, text, text)', 'suivi_rattraper(integer, text, text, text)']) {
@@ -616,7 +616,7 @@ try {
       }
     }
     // Pour de vrai : le rôle de la porte, une fois endossé, ne voit même pas le schéma.
-    for (const role of ['porte', 'robot_reflets', 'robot_courrier', 'robot_lecture']) {
+    for (const role of ['porte', 'robot_reflets', 'robot_courrier', 'robot_lecture', 'robot_tiers']) {
       const x = psqlEn(COMPTE, BASE, ['-c', `set role ${role}; select count(*) from ${SUIVI}`]);
       assert.notEqual(x.status, 0, role); assert.match(x.stderr, /permission denied for schema outillage/, role);
     }

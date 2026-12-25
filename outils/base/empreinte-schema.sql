@@ -11,7 +11,7 @@
 -- La sécurité par ligne forcée vaut aussi pour le compte qui lit : l'espace modèle est posé pour la séance (aucune ligne de sortie).
 do $$ begin perform set_config('app.espace_id', public.espace_modele(), false); end $$;
 with
-roles(r) as (values ('porte'), ('robot_reflets'), ('indicateurs'), ('robot_courrier')),   -- robot_courrier : 054 (Courrier PR 1)
+roles(r) as (values ('porte'), ('robot_reflets'), ('indicateurs'), ('robot_courrier'), ('robot_tiers')),   -- robot_courrier : 054 (Courrier PR 1) ; robot_tiers : 207
 privs(p) as (values ('SELECT'), ('INSERT'), ('UPDATE'), ('DELETE'), ('TRUNCATE')),
 lignes(l) as (
   select format('table|%s|%s|rls=%s|force=%s', c.relname, c.relkind, c.relrowsecurity, c.relforcerowsecurity)
