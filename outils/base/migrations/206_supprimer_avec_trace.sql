@@ -12,7 +12,7 @@
 --
 -- Installation : APRÈS 113, 139, 157, 179 et 205 ; sauvegarde, répétition à blanc, une transaction. Rejouable.
 -- APRÈS UN REJEU DE 004, 011, 074, 075, 108, 139, 185, 205 (les vues reprennent leur forme d'avant) ou de 007 (droits) : REJOUER 206.
--- Retour arrière : pas de script ; rejouer 205 et 139 remet les vues (les lignes d'achats_suppressions restent, les rejets aussi).
+-- Retour arrière : scripts/206-revenir.sql (les pièces supprimées réapparaissent, les factures restent rejetées ; la trace est gardée).
 -- Absent chez les clients : functions-plateforme/ n'a pas les Achats.
 
 do $$ begin perform set_config('app.utilisateur', 'migration', false); end $$;
@@ -35,10 +35,11 @@ create table if not exists public.achats_suppressions (
   facture_id uuid,                                           -- la facture, ou
   bl_recu_id uuid,                                           -- le bon de livraison (un seul des deux)
   geste text not null,
-  raison text check (raison is null or char_length(raison) between 1 and 400),
+  raison text check (raison is null or char_length(raison) between 1 and 200),
   rejet_pose boolean not null default false,                 -- la suppression a rejeté la facture : « Remettre » annule ce rejet
   -- De quoi reconnaître la pièce dans la liste des supprimées (copié au moment du geste).
   fournisseur text, numero text, date_piece date, montant_ttc numeric(12,2), nom_fichier text,
+  type_document text check (type_document is null or type_document in ('facture', 'avoir')),
   constraint achats_suppressions_une_piece check ((facture_id is null) <> (bl_recu_id is null))
 );
 select public.poser_socle('achats_suppressions');
@@ -58,7 +59,7 @@ create or replace function public.achats_suppressions_garde() returns trigger
 language plpgsql
 set search_path = public, pg_temp as $$
 begin
-  if coalesce(current_setting('app.suppression_par_fonction', true), '') <> 'oui' then
+  if coalesce(current_setting('app.suppression_par_fonction', true), '') <> 'oui' or not public.facture_main_voie_permise() then
     raise exception 'Une pièce se supprime par son bouton' using errcode = 'P0001', detail = 'voie_refusee';
   end if;
   return new;
@@ -67,7 +68,7 @@ drop trigger if exists achats_suppressions_garde on public.achats_suppressions;
 create trigger achats_suppressions_garde before insert on public.achats_suppressions for each row execute function public.achats_suppressions_garde();
 
 create or replace view public.v_achats_supprimes with (security_invoker = true) as
-select case when s.facture_id is not null then 'facture' else 'bl' end as objet_type, coalesce(s.facture_id, s.bl_recu_id) as objet_id, s.facture_id, s.bl_recu_id, s.cree_le as supprime_le, s.cree_par as supprime_par, s.raison, s.rejet_pose, s.fournisseur, s.numero, s.date_piece, s.montant_ttc, s.nom_fichier
+select case when s.facture_id is not null then 'facture' else 'bl' end as objet_type, coalesce(s.facture_id, s.bl_recu_id) as objet_id, s.facture_id, s.bl_recu_id, s.cree_le as supprime_le, s.cree_par as supprime_par, s.raison, s.rejet_pose, s.fournisseur, s.numero, s.date_piece, s.montant_ttc, s.nom_fichier, s.type_document
   from public.achats_suppressions s
  where s.geste = 'supprimer'
    and not exists (select 1 from public.achats_suppressions r where r.espace_id = s.espace_id and r.facture_id = s.facture_id and r.ordre > s.ordre)
@@ -77,24 +78,26 @@ select case when s.facture_id is not null then 'facture' else 'bl' end as objet_
 create or replace function public.suppression_exiger_personne(p_qui text) returns void
 language plpgsql
 set search_path = public, pg_temp as $$
+declare v_moi text := public.utilisateur_courant();   -- la personne de la séance (posée par le serveur)
 begin
   if not public.facture_main_voie_permise() then
     raise exception 'Supprimer ou remettre se fait à l''écran ou par l''assistant d''une personne' using errcode = 'P0001', detail = 'voie_refusee';
   end if;
-  if not coalesce(public.est_personne_valide(btrim(coalesce(p_qui, ''))), false) then
+  if not coalesce(public.est_personne_valide(v_moi), false) or btrim(coalesce(p_qui, '')) is distinct from v_moi then
     raise exception 'Supprimer ou remettre demande une personne (son adresse e-mail)' using errcode = 'P0001', detail = 'personne_obligatoire';
   end if;
   perform public.espace_obligatoire();
 end $$;
 
 create or replace function public.suppression_ecrire(p_type text, p_id uuid, p_geste text, p_raison text, p_rejet boolean,
-                                                     p_fournisseur text, p_numero text, p_date date, p_ttc numeric, p_fichier text) returns void
+                                                     p_fournisseur text, p_numero text, p_date date, p_ttc numeric, p_fichier text, p_type_document text) returns void
 language plpgsql
 set search_path = public, pg_temp as $$
 begin
+  perform public.suppression_exiger_personne(public.utilisateur_courant());   -- appelée en direct : la même voie et la même personne
   perform set_config('app.suppression_par_fonction', 'oui', true);
-  insert into public.achats_suppressions (facture_id, bl_recu_id, geste, raison, rejet_pose, fournisseur, numero, date_piece, montant_ttc, nom_fichier)
-  values (case when p_type = 'facture' then p_id end, case when p_type = 'bl' then p_id end, p_geste, p_raison, p_rejet, p_fournisseur, p_numero, p_date, p_ttc, p_fichier);
+  insert into public.achats_suppressions (facture_id, bl_recu_id, geste, raison, rejet_pose, fournisseur, numero, date_piece, montant_ttc, nom_fichier, type_document)
+  values (case when p_type = 'facture' then p_id end, case when p_type = 'bl' then p_id end, p_geste, p_raison, p_rejet, p_fournisseur, p_numero, p_date, p_ttc, p_fichier, p_type_document);
   perform set_config('app.suppression_par_fonction', '', true);
 end $$;
 
@@ -104,8 +107,8 @@ set search_path = public, pg_temp as $$
 declare v_raison text := nullif(btrim(coalesce(p_raison, '')), ''); v_statut text; v_f record; v_rejet jsonb;
 begin
   perform public.suppression_exiger_personne(p_qui);
-  if char_length(v_raison) > 400 then
-    raise exception 'La raison fait 400 caractères au plus' using errcode = 'P0001', detail = 'phrase_invalide';
+  if char_length(v_raison) > 200 then
+    raise exception 'La raison fait 200 caractères au plus' using errcode = 'P0001', detail = 'phrase_invalide';
   end if;
   perform 1 from public.factures_identite where id = p_facture_id for update;
   if not found then
@@ -114,12 +117,12 @@ begin
   if exists (select 1 from public.v_achats_supprimes z where z.facture_id = p_facture_id) then
     raise exception 'Cette facture est déjà supprimée' using errcode = 'P0001', detail = 'deja_supprimee';
   end if;
-  select f.statut::text as statut, f.fournisseur, f.numero, f.date_facture, f.montant_ttc into v_f from public.factures f where f.id = p_facture_id;
+  select f.statut::text as statut, f.fournisseur, f.numero, f.date_facture, f.montant_ttc, f.type_document into v_f from public.factures f where f.id = p_facture_id;
   v_statut := public.statut_de_facture(p_facture_id)::text;
   if v_statut <> 'refusee' then
     v_rejet := public.rejeter_facture(p_facture_id, 'erreur', 'Facture supprimée' || coalesce(' : ' || v_raison, ''), null, v_statut, p_qui, p_qui_id);
   end if;
-  perform public.suppression_ecrire('facture', p_facture_id, 'supprimer', v_raison, v_statut <> 'refusee', v_f.fournisseur, v_f.numero, v_f.date_facture, v_f.montant_ttc, null);
+  perform public.suppression_ecrire('facture', p_facture_id, 'supprimer', v_raison, v_statut <> 'refusee', v_f.fournisseur, v_f.numero, v_f.date_facture, v_f.montant_ttc, null, v_f.type_document);
   perform public.journaliser_modification('factures', p_facture_id, 'modification', p_qui, p_qui_id,
     jsonb_build_object('supprimee', false), jsonb_build_object('supprimee', true, 'raison', v_raison));
   return jsonb_build_object('resultat', 'supprimee', 'suivis_en_cours', coalesce((v_rejet ->> 'suivis_en_cours')::integer, 0));
@@ -136,7 +139,7 @@ begin
   if not found then
     raise exception 'Cette facture n''est pas supprimée' using errcode = 'P0001', detail = 'pas_supprimee';
   end if;
-  perform public.suppression_ecrire('facture', p_facture_id, 'remettre', null, false, v_s.fournisseur, v_s.numero, v_s.date_piece, v_s.montant_ttc, null);
+  perform public.suppression_ecrire('facture', p_facture_id, 'remettre', null, false, v_s.fournisseur, v_s.numero, v_s.date_piece, v_s.montant_ttc, null, v_s.type_document);
   if v_s.rejet_pose and public.statut_de_facture(p_facture_id) = 'refusee' then
     v_retour := public.annuler_rejet_facture(p_facture_id, 'Facture remise après suppression', p_qui, p_qui_id) ->> 'retour';
   end if;
@@ -152,8 +155,8 @@ declare v_raison text := nullif(btrim(coalesce(p_raison, '')), ''); v_b record; 
 begin
   perform public.suppression_exiger_personne(p_qui);
   perform public.bl_exiger_personne();
-  if char_length(v_raison) > 400 then
-    raise exception 'La raison fait 400 caractères au plus' using errcode = 'P0001', detail = 'phrase_invalide';
+  if char_length(v_raison) > 200 then
+    raise exception 'La raison fait 200 caractères au plus' using errcode = 'P0001', detail = 'phrase_invalide';
   end if;
   perform public.bl_verrouiller(p_bl_recu_id);
   if not exists (select 1 from public.achats_bl_recus b where b.id = p_bl_recu_id) then
@@ -168,7 +171,7 @@ begin
     perform public.bl_lien_ecrire(l.facture_id, l.bon_numero, p_bl_recu_id, 'defait', false, null);
     v_n := v_n + 1;
   end loop;
-  perform public.suppression_ecrire('bl', p_bl_recu_id, 'supprimer', v_raison, false, v_b.fournisseur, v_b.numero, v_b.date_bon, null, v_b.nom_fichier);
+  perform public.suppression_ecrire('bl', p_bl_recu_id, 'supprimer', v_raison, false, v_b.fournisseur, v_b.numero, v_b.date_bon, null, v_b.nom_fichier, null);
   perform public.journaliser_modification('achats_bl_recus', p_bl_recu_id, 'modification', p_qui, p_qui_id,
     jsonb_build_object('supprime', false), jsonb_build_object('supprime', true, 'raison', v_raison, 'liens_defaits', v_n));
   return jsonb_build_object('resultat', 'supprime', 'liens_defaits', v_n);
@@ -185,7 +188,7 @@ begin
   if not found then
     raise exception 'Ce bon de livraison n''est pas supprimé' using errcode = 'P0001', detail = 'pas_supprimee';
   end if;
-  perform public.suppression_ecrire('bl', p_bl_recu_id, 'remettre', null, false, v_s.fournisseur, v_s.numero, v_s.date_piece, null, v_s.nom_fichier);
+  perform public.suppression_ecrire('bl', p_bl_recu_id, 'remettre', null, false, v_s.fournisseur, v_s.numero, v_s.date_piece, null, v_s.nom_fichier, null);
   perform public.journaliser_modification('achats_bl_recus', p_bl_recu_id, 'modification', p_qui, p_qui_id,
     jsonb_build_object('supprime', true), jsonb_build_object('supprime', false));
   return jsonb_build_object('resultat', 'remis');
@@ -355,7 +358,7 @@ select public.remplir_mode_emploi();
 update public.mode_emploi_objets set creer = false, phrase_sans_creer = 'Une pièce se supprime et se remet par ses boutons, pas dans un tableau de données.'
  where objet = 'achats_suppressions';
 update public.mode_emploi_champs set modifiable = 'non', ecrit_a_la_main = true, phrase_cadenas = 'Une trace ne change jamais : le geste suivant est une ligne de plus.'
- where objet = 'achats_suppressions' and champ in ('facture_id', 'bl_recu_id', 'geste', 'raison', 'rejet_pose', 'fournisseur', 'numero', 'date_piece', 'montant_ttc', 'nom_fichier');
+ where objet = 'achats_suppressions' and champ in ('facture_id', 'bl_recu_id', 'geste', 'raison', 'rejet_pose', 'fournisseur', 'numero', 'date_piece', 'montant_ttc', 'nom_fichier', 'type_document');
 select public.structure_fin();
 
 do $$ begin perform set_config('app.utilisateur', '', false); end $$;

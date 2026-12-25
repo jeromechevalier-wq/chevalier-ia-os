@@ -1311,9 +1311,14 @@ export const REFUS_CATEGORIES = Object.freeze({
 });
 /** 206 : les refus des quatre gestes « Supprimer » et « Remettre ». */
 const REFUS_SUPPRESSION = Object.freeze({
+  // Supprimer rejette la facture, remettre annule ce rejet : leurs refus sont dits aussi.
+  ...REFUS_REJET,
+  facture_non_rejetee: [409, 'Cette facture n’est plus rejetée : recharge la page.'],
+  decideur_manquant: [403, 'Ce geste demande une personne connue de cet espace.'],
+  qui_obligatoire: [403, 'Ce geste demande une personne connue de cet espace.'],
   voie_refusee: [403, 'Supprimer ou remettre se fait à l’écran ou par l’assistant d’une personne.'],
   personne_obligatoire: [403, 'Ce geste demande une personne connue de cet espace.'],
-  phrase_invalide: [400, 'La raison fait 400 caractères au plus.'],
+  phrase_invalide: [400, 'La raison fait 200 caractères au plus.'],
   bl_inconnu: [404, 'Ce bon de livraison n’existe pas : recharge la page.'],
 });
 const DETAILS_PAR_ACTION = Object.freeze({

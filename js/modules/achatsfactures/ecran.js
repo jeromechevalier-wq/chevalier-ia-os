@@ -346,7 +346,7 @@ export function rendreEcran(conteneur, { vues = {}, memoire = memoireFactures } 
     const reconnus = indexerIbansReconnus(reconnusValables(ir.status === 'fulfilled' ? ir.value : [], originesDeLaListe(toutes)));
     pastilles = calculerPastilles(toutes, nb.status === 'fulfilled' ? nb.value : null, complete, analysesLues, qui.status === 'fulfilled' ? qui.value : null, essais, ct.status === 'fulfilled' ? ct.value : null, reconnus, lue.agences ?? null, agenceRetenue, indexerPointsAcquittes(pa.status === 'fulfilled' ? pa.value : null), indexerBonsAilleurs(ba.status === 'fulfilled' ? ba.value : null));
     if (allume) pastilles = Object.fromEntries(toutes.map((f) => [f.id, pastilleSansValidation(f, pastilles[f.id])]).filter(([, p]) => p));
-    supprimes = su.status === 'fulfilled' ? su.value : null;
+    supprimes = su.status === 'fulfilled' ? su.value : supprimes; // une panne ne fait pas disparaître les boutons
     majBoutonSupprimes();
     favorisDispo = fa.status === 'fulfilled';
     favorisLus = favorisDispo ? fa.value : null;
@@ -377,7 +377,7 @@ export function rendreEcran(conteneur, { vues = {}, memoire = memoireFactures } 
         ouvrirMenu(e.currentTarget, [
           { libelle: 'Examiner', icone: 'file-text', action: () => ouvrirExaminer(f) },
           ...entreesTest(f),
-          ...(supprimes === null ? [] : [{ libelle: MOTS_SUPPRESSION.supprimer, icone: 'trash-2', danger: true, action: () => supprimerLigne(f) }]),
+          ...(supprimes === null ? [] : [{ libelle: MOTS_SUPPRESSION.supprimer, icone: 'trash-2', action: () => supprimerLigne(f) }]),
         ]);
       },
       onkeydown: (e) => e.stopPropagation(),

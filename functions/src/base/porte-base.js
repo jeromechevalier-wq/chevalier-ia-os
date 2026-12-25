@@ -363,7 +363,7 @@ export const RPC_INTERDITES_N8N = Object.freeze(['poser_socle', 'poser_reflet', 
   'changer_chantier_facture', // A32 (026) : changer de chantier, jamais par n8n
   'annuler_refus_suggestion', // A57 (030) : revenir en arrière après un refus, geste d'une personne
   'marquer_test_facture', // A64 (036) : marquer une facture de test, geste d'une personne
-  'supprimer_facture', 'remettre_facture', 'supprimer_bl', 'remettre_bl', 'v_achats_supprimes', 'achats_suppressions', // 206 : jamais n8n
+  'supprimer_facture', 'remettre_facture', 'supprimer_bl', 'remettre_bl', // 206 : jamais n8n
   'marquer_sans_equivalent', // A75 (035) : « Sans équivalent », geste d'une personne
   'choisir_nature_article', // 090 (SIA) : « C'est un article », geste d'une personne
   'oublier_refus_suggestion', // 040 : « Oublier ce refus », geste d'une personne
@@ -422,7 +422,7 @@ export const MARQUE_N8N_FERMEE = 'porte_n8n_fermee';
  * n8n n'atteint la base que par cette porte : il reste donc hors des vues d'affectation. La lecture par la porte ne nomme qu'une relation (aucune jointure, « select »
  * ne prend que des colonnes de cette relation, porte-requetes.js) : aucune autre route ne permet de nommer ces vues.
  */
-export const LECTURES_INTERDITES_N8N = Object.freeze(['factures_rejets', 'v_factures_a_reclamer', 'v_factures_meme_possible', 'v_factures_meme_montants', 'v_factures_saisie_ecarts', 'factures_meme_confirmes', 'factures_meme_refus', 'v_factures_meme_confirmees', 'factures_saisie_ecarts_gardes', 'v_affectation_lignes', 'v_affectation_endroits', 'v_factures_destinations', 'v_factures_affectees', 'affectations_reparties', 'v_affectations_reparties_ecarts', 'v_factures_avancement',
+export const LECTURES_INTERDITES_N8N = Object.freeze(['v_achats_supprimes', 'achats_suppressions', /* 206 */ 'factures_rejets', 'v_factures_a_reclamer', 'v_factures_meme_possible', 'v_factures_meme_montants', 'v_factures_saisie_ecarts', 'factures_meme_confirmes', 'factures_meme_refus', 'v_factures_meme_confirmees', 'factures_saisie_ecarts_gardes', 'v_affectation_lignes', 'v_affectation_endroits', 'v_factures_destinations', 'v_factures_affectees', 'affectations_reparties', 'v_affectations_reparties_ecarts', 'v_factures_avancement',
   'v_chantiers_lus_bons', 'v_noms_chantiers_lus', 'noms_chantiers_lus', // 136 (AF5a) : propositions et écritures retenues, jamais n8n
   'v_chantiers_lus_factures', // 166 : le chantier lu en tête d'une facture sans bon
   'v_chantiers_vendu', 'v_chantiers_vendus_historique', 'v_rentabilite_chantiers', 'chantiers_vendus', 'rentabilite_modes', // 187 (rentabilité) : vues et tables, jamais n8n

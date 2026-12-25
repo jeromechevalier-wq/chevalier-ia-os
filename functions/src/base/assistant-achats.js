@@ -56,7 +56,7 @@ import { PARAMETRES_FACTURES } from '../mcp/outils/liste-factures.js';
 import { decouperPage, resumer, garderChamps, PLAFOND_LECTURE } from '../mcp/outils/parametres-liste.js';
 import { etatFinalDe, MESSAGE_ETAT_FINAL_ILLISIBLE, MESSAGE_ETAT_FINAL_ILLISIBLE_SANS_GARANTIE } from '../mcp/outils/etat-final.js';
 import { identiteDestinataire, IDENTITE_ILLISIBLE } from '../../partage/achats-identite.js';
-import { creerServiceAchatsBase, VOIES_ASSISTANT, MESSAGE_CONTACTS_PAS_INSTALLES, MOTIFS_REJET, REFUS_COMPLETER_SIREN } from './achats-base.js';
+import { creerServiceAchatsBase, VOIES_ASSISTANT, MESSAGE_CONTACTS_PAS_INSTALLES, MOTIFS_REJET, REFUS_COMPLETER_SIREN, MESSAGE_SUPPRESSION_PAS_INSTALLEE } from './achats-base.js';
 import { lireIbansReconnus } from './ibans-reconnus.js';
 import { SQL_POINTS_ACQUITTES, VUE_POINTS_ACQUITTES, sansValidationActif, lireBonsDeja, VUE_BONS_DEJA, pourquoiSansControles } from './compter-facture.js';
 import { ErreurPorte } from './porte-requetes.js';
@@ -1695,10 +1695,14 @@ export function creerAssistantAchats({
   const remettrePiece = (d) => gesteSuppression({ ...d, remettre: true });
   async function listerSupprimes({ email }) {
     const e = await controler(email, 'lire');
-    const { lignes } = await transaction(e, true, 'lister_supprimes', (lire) => lire('v_achats_supprimes', {
-      colonnes: ['objet_type', 'objet_id', 'supprime_le', 'supprime_par', 'raison', 'fournisseur', 'numero', 'date_piece', 'montant_ttc', 'nom_fichier'], tri: ['supprime_le.desc', 'objet_id'] }));
+    // Sans la migration 206, la vue n'est pas au catalogue : le dire en clair, jamais « la base a un souci ».
+    const lignes = await transaction(e, true, 'lister_supprimes', async (lire) => {
+      if (!aVue(lire, 'v_achats_supprimes', 'objet_id')) return null;
+      return (await lire('v_achats_supprimes', { colonnes: ['objet_type', 'objet_id', 'supprime_le', 'supprime_par', 'raison', 'fournisseur', 'numero', 'date_piece', 'montant_ttc', 'nom_fichier', 'type_document'], tri: ['supprime_le.desc', 'objet_id'] })).lignes;
+    });
+    if (!lignes) throw new ErreurAchats(MESSAGE_SUPPRESSION_PAS_INSTALLEE, 'pas_installe');
     return { supprimes: lignes.map((l) => ({ piece: l.objet_type === 'bl' ? 'bon_de_livraison' : 'facture', id: l.objet_id, supprimeLe: l.supprime_le, supprimePar: l.supprime_par, raison: l.raison ?? null,
-      fournisseur: l.fournisseur ?? null, numero: l.numero ?? null, date: l.date_piece ?? null, montantTtc: l.montant_ttc ?? null, nomFichier: l.nom_fichier ?? null })), incomplet: lignes.length >= LIMITE_MAX, avertissement: AVERTISSEMENT };
+      fournisseur: l.fournisseur ?? null, numero: l.numero ?? null, date: l.date_piece ?? null, type: l.type_document ?? null, montantTtc: l.montant_ttc ?? null, nomFichier: l.nom_fichier ?? null })), incomplet: lignes.length >= LIMITE_MAX, avertissement: AVERTISSEMENT };
   }
 
   async function marquerTest({ email, factureId, test, voie = 'assistant', reserver = async () => {} }) {

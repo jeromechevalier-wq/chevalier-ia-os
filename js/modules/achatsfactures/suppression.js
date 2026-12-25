@@ -21,7 +21,7 @@ export async function demanderSuppression(quoi, nom) {
   const ok = await dialogue({
     titre: m.titre, classe: 'dialogue-formulaire',
     contenu: h('div', {}, h('p', {}, h('b', {}, nom)), h('p', {}, m.phrase), h('label', { class: 'raison-suppression' }, MOTS_SUPPRESSION.pourquoi, champ)),
-    boutons: [{ libelle: MOTS_SUPPRESSION.annuler, valeur: false }, { libelle: MOTS_SUPPRESSION.supprimer, valeur: true, style: 'danger' }],
+    boutons: [{ libelle: MOTS_SUPPRESSION.annuler, valeur: false }, { libelle: MOTS_SUPPRESSION.supprimer, valeur: true, style: 'principal' }],
   });
   if (ok !== true) return null;
   const raison = champ.value.trim();
@@ -43,7 +43,7 @@ export function ouvrirSupprimes(lignes, remettre) {
   const liste = h('ul', { class: 'liste-supprimes', dataset: { role: 'liste-supprimes' } }, lignes.map((l) => {
     const rang = h('li', { dataset: { role: 'piece-supprimee', piece: l.objet_type, id: l.objet_id } },
       h('div', {}, h('b', {}, nomDe(l)),
-        l.montant_ttc === null || l.montant_ttc === undefined ? null : ` · ${eurosFacture(Number(l.montant_ttc))}`,
+        l.montant_ttc === null || l.montant_ttc === undefined ? null : ` · ${eurosFacture(Number(l.montant_ttc), l)}`,
         h('small', { class: 'aide' }, [`Supprimé le ${dateFr(l.supprime_le)} par ${l.supprime_par}`, l.raison].filter(Boolean).join(' · '))),
       h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', dataset: { action: 'remettre' }, onclick: async () => {
         erreur.hidden = true;
