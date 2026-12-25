@@ -14,10 +14,12 @@
 //      copie exacte, lue sous le rôle porte ; déclencheurs actifs, sécurité par ligne forcée partout ;
 //   5. empreinte du schéma (empreinte-schema.sql) de la base A installée = celle d'une base B neuve, à UNE différence connue près : la place
 //      de la colonne espace_id dans les trois tables converties (ajoutée en dernier ; sur une base neuve elle vient avant les colonnes
-//      ajoutées par les migrations suivantes). Le rang des colonnes de ces trois tables est mis de côté, rien d'autre ;
+//      ajoutées par les migrations suivantes). Sont mis de côté : le rang des colonnes de ces trois tables, et le corps (md5) des quatre fonctions de
+//      CORPS_PROPRE_A_LA_BASE, différent exprès d'une base à l'autre (la forme des trois fonctions de date est contrôlée à la place) ;
 //   6. le flux rejoué sur la base A installée ne change rien ;
 //   6 bis. les migrations d'APRÈS 050, par le flux d'une installation suivante (rejeu complet 001 … dernière, une transaction) : aucune ligne
-//      d'avant perdue ni changée, journal en ajout seul, les lignes d'avant du modèle gardent leur identifiant ; rejoué : rien ne change ;
+//      d'avant perdue ni changée, journal en ajout seul, les lignes d'avant du modèle gardent leur identifiant ; rejoué : rien ne change, à UNE exception
+//      près : chaque rejeu de 120 repose cinq anciennes étiquettes que 129 retire aussitôt, soit exactement cinq lignes de journal par espace ;
 //   7. les fichiers de tests d'aujourd'hui passent sur une copie de la base A installée (sauf 15, qui rejoue 010 à sa façon, et 51, qui part
 //      d'une base sans aucun espace) ;
 //   8. RETOUR ARRIÈRE sur une copie de la base A juste après 050 (avant les migrations suivantes : 050-revenir ne défait que 050) :
@@ -125,7 +127,30 @@ const ids = (lignes) => lignes.map((l) => l.split('|').slice(0, 3).join('|')).so
 const attendu = (lignes) => lignes
   .filter((l) => !(l.startsWith('mode_emploi_champs|') && STRUCTURE.some((t) => l.startsWith(`mode_emploi_champs|${t}.espace_id|`))))
   .map((l) => (STRUCTURE.some((t) => l.startsWith(`registre_tables|${t}|`)) ? l.replace(/"explication": "[^"]*"/, '"explication": "…"') : l));
-// Le rang des colonnes des trois tables converties, seule différence d'empreinte admise entre une base convertie et une base neuve.
+// Les fonctions dont le CORPS est propre à chaque base, exprès. sans_validation_actif (182) : l'interrupteur « contrôles passés », allumé sur une base
+// neuve, éteint sur une base qui avait déjà des factures. Les trois autres (104, 114, 139) : créées une seule fois avec l'heure d'installation de leur base.
+const DATES_D_INSTALLATION = ['r1_installee_le', 'liens_arrivee_installee_le', 'bl_lecture_depuis'];
+const CORPS_PROPRE_A_LA_BASE = ['sans_validation_actif', ...DATES_D_INSTALLATION];
+// Seul leur md5 est masqué : le reste de leur ligne (retour, definer, volatilité, réglages, langue) reste comparé.
+const sansCorpsPropre = (empreinte) => empreinte.replace(new RegExp(`^(fonction\\|(?:${CORPS_PROPRE_A_LA_BASE.join('|')})\\(\\)\\|.*?\\|md5=)[0-9a-f]+`, 'gm'), '$1---');
+// Ce que leur md5 ne dit plus : le corps des trois fonctions de date est « select '<date et heure>'::timestamptz », et rien d'autre.
+const datesMalFormees = (base) => DATES_D_INSTALLATION.filter((f) => sql(base,
+  `select count(*) from pg_proc where pronamespace = 'public'::regnamespace and proname = '${f}' and prosrc ~ $x$^\\s*select\\s+'\\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d:\\d\\d(\\.\\d+)?[+-]\\d\\d(:\\d\\d)?'::timestamptz\\s*;?\\s*$$x$`) !== '1');
+// L'installation suivante rejouée (E12) : la seule différence de données admise, par espace. 120 repose cinq anciennes étiquettes, 129 les retire aussitôt.
+function egalAuxCinqEtiquettesPres(apres, avant, espace) {
+  const la = new Set(apres); const ici = new Set(avant);
+  const compteJournal = (x) => Number(x.find((l) => l.startsWith('table|journal_modifications|'))?.split('|')[2]);
+  egal(avant.filter((l) => !la.has(l) && !l.startsWith('table|journal_modifications|')), [], `${espace} : lignes perdues ou changées`);
+  const plus = apres.filter((l) => !ici.has(l) && !l.startsWith('table|journal_modifications|'));
+  const forme = new RegExp(`^journal\\|\\d+\\|crmsql_etiquettes\\|insert\\|migration\\|\\|${espace}$`);
+  egal(plus.filter((l) => !forme.test(l)), [], `${espace} : lignes en plus d'une autre forme`);
+  egal(plus.length, 5, `${espace} : nombre de lignes de journal en plus`);
+  egal(compteJournal(apres) - compteJournal(avant), 5, `${espace} : compte du journal`);
+  const etiquettes = (x) => x.filter((l) => l.startsWith('table|crmsql_etiquettes|'));
+  egal(etiquettes(avant).length, 1, `${espace} : ligne de compte des étiquettes`);
+  egal(etiquettes(apres), etiquettes(avant), `${espace} : aucune ancienne étiquette ne reste`);
+}
+// Le rang des colonnes des trois tables converties, seule autre différence d'empreinte admise entre une base convertie et une base neuve.
 const sansRang = (empreinte) => empreinte.split('\n').map((l) => l.replace(/^(colonne\|(?:registre_tables|mode_emploi_objets|mode_emploi_champs)\|)\d{3}\|/, '$1---|')).sort();
 
 function principal() {
@@ -303,13 +328,12 @@ function principal() {
 
   // ———— Même schéma par les deux chemins : la base A à jour (050, puis les migrations d'après) et la base B neuve (au rang des colonnes des trois tables converties près).
   const empreinteA = exiger(psql('base_a', ['-At', '-f', path.join(ICI, 'empreinte-schema.sql')]), 'empreinte A');
-  // 182 : seconde différence voulue, le corps de l'interrupteur « contrôles passés » : allumé sur une base neuve, éteint sur une base qui avait déjà des factures. Le reste de sa ligne est comparé.
-  const sansInterrupteur = (e) => e.replace(/^(fonction\|sans_validation_actif\(\)\|.*?\|md5=)[0-9a-f]+/gm, '$1---');
-  verifier(`E7 empreinte du schéma : base A installée par le flux = base B neuve (${empreinteB.split('\n').length - 1} lignes), au rang des colonnes des trois tables converties près`, () => {
-    const neuves = new Set(sansInterrupteur(empreinteB).split('\n'));
-    const brut = sansInterrupteur(empreinteA).split('\n').filter((l) => !neuves.has(l));
+  verifier(`E7 empreinte du schéma : base A installée par le flux = base B neuve (${empreinteB.split('\n').length - 1} lignes), au rang des colonnes des trois tables converties et au corps des quatre fonctions propres à la base près`, () => {
+    for (const base of ['base_a', 'base_b']) egal(datesMalFormees(base), [], `${base} : fonctions de date d'une autre forme`);
+    const neuves = new Set(sansCorpsPropre(empreinteB).split('\n'));
+    const brut = sansCorpsPropre(empreinteA).split('\n').filter((l) => !neuves.has(l));
     for (const l of brut) if (!/^colonne\|(registre_tables|mode_emploi_objets|mode_emploi_champs)\|\d{3}\|/.test(l)) throw new Error(`différence inattendue : ${l}`);
-    const a = sansRang(sansInterrupteur(empreinteA)); const b = sansRang(sansInterrupteur(empreinteB));
+    const a = sansRang(sansCorpsPropre(empreinteA)); const b = sansRang(sansCorpsPropre(empreinteB));
     if (JSON.stringify(a) === JSON.stringify(b)) { console.log(`     (${brut.length} lignes « colonne » diffèrent seulement par leur rang)`); return; }
     const sa = new Set(a); const sb = new Set(b);
     throw new Error(`différences\n  seulement dans A : ${a.filter((l) => !sb.has(l)).slice(0, 15).join('\n    ')}\n  seulement dans B : ${b.filter((l) => !sa.has(l)).slice(0, 15).join('\n    ')}`);
@@ -326,12 +350,12 @@ function principal() {
     console.log(`Empreinte avant → base à jour : lignes disparues : ${compte([...av].filter((l) => l && !ap.has(l)))} ; lignes nouvelles : ${compte([...ap].filter((l) => l && !av.has(l)))}`);
   }
 
-  verifier('E12 l\'installation suivante rejouée sur la base A à jour : même schéma, mêmes données, mêmes lignes de structure (modèle et espaces)', () => {
+  verifier('E12 l\'installation suivante rejouée sur la base A à jour : même schéma, mêmes lignes de structure (modèle et espaces), mêmes données sauf cinq lignes de journal par espace (étiquettes de 120 reposées puis retirées par 129)', () => {
     if (!apresSuite) throw new Error('E11 n\'a pas abouti');
     const copieAvant = Object.fromEntries(ESPACES.map((e) => [e, ids(structure('base_a', e))]));
     exiger(psql('base_a', ['-At', '-f', piloteSuite()], OPTIONS), 'second rejeu complet');
     egal(exiger(psql('base_a', ['-At', '-f', path.join(ICI, 'empreinte-schema.sql')]), 'empreinte A ter'), empreinteA, 'schéma');
-    for (const e of ESPACES) { egal(releve('base_a', e), apresSuite[e], `${e} : données`); egal(ids(structure('base_a', e)), copieAvant[e], `${e} : mêmes lignes de structure`); }
+    for (const e of ESPACES) { egalAuxCinqEtiquettesPres(releve('base_a', e), apresSuite[e], e); egal(ids(structure('base_a', e)), copieAvant[e], `${e} : mêmes lignes de structure`); }
     egal(structure('base_a', MODELE), modeleSuite, 'modèle');
   });
 
