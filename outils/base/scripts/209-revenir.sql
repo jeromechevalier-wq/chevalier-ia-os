@@ -17,3 +17,4 @@ drop function if exists public.envois_verrouiller();
 revoke all on public.envois_lots, public.envois_tiers, public.envois_tiers_parts, public.envois_evenements, public.rentabilite_reglages
   from public, porte, robot_reflets, indicateurs, robot_courrier, robot_lecture, robot_tiers;
 revoke execute on function public.tiers_detail_propre(jsonb) from porte;
+revoke execute on function public.rentabilite_mode_au(date) from robot_tiers;

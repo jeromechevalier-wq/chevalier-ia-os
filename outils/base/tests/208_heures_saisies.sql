@@ -5,6 +5,8 @@ reset role;
 \ir interrupteur-eteint.inc
 -- 210 (parts et statut) donne à n8n des colonnes que les rejeux de 187 et 207 reprennent : on l'enlève d'abord, les photos de L2-A19 comparent la base de 208.
 \ir ../scripts/210-revenir.sql
+-- 209 (envois) perd des droits au rejeu de 187 et 207 (« rejouer 209 ») : même raison, on l'enlève d'abord ; 209 a son propre test de rejeu.
+\ir ../scripts/209-revenir.sql
 set lock_timeout = '20s';
 set statement_timeout = '180s';
 
