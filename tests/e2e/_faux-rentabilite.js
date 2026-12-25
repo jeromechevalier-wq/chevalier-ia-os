@@ -20,6 +20,7 @@ export const venduLe = (ordre, montant_ht, depuis_le = '2026-12-01', origine = '
 /**
  * `options` : { chantier (champs changés, ou null = introuvable), factures, vendus (le plus ancien d'abord), chiffres (valeurs imposées, pour prouver que l'écran ne recalcule rien),
  *   panne: ['chiffres' | 'factures' | 'historique'], sansMigration, refus: { statut, code, message },
+ *   mode ('autonome' | 'relie' ; `panne: ['mode']`), refusMode: { statut, code, message } (Réglages),
  *   chantiers (la LISTE : des rangées de la vue, voir `ligne` ; sans elle, la liste rend le seul chantier ci-dessus), refusCreation, tronque (la liste n'est jamais finie), sansAcces }.
  */
 export async function poserFauxRentabilite(page, options = {}) {
@@ -46,6 +47,17 @@ export async function poserFauxRentabilite(page, options = {}) {
       window.__appels.push({ methode: init.method, chemin: u.pathname, requete: u.search, corps });
       const vue = /^\/rest\/v1\/(?:rpc\/)?(v_rentabilite_chantiers|v_chantiers_vendu|v_chantiers_vendus_historique|rentabilite_factures_chantier)$/.exec(u.pathname)?.[1];
       if (vue && o.sansMigration) return rep({ code: 'relation_inconnue', message: 'Relation inconnue.' }, 404);
+      // Les Réglages : le mode en service (fonction sans argument) et le geste de l'administrateur.
+      if (u.pathname === '/rest/v1/rpc/rentabilite_mode') {
+        if (o.sansMigration) return rep({ code: 'fonction_inconnue', message: 'Fonction inconnue.' }, 404);
+        return panne('mode') ? rep({ message: 'panne' }, 500) : rep(o.mode);
+      }
+      if (u.pathname === '/action/regler_mode_rentabilite') {
+        if (o.refusMode) return rep({ code: o.refusMode.code, message: o.refusMode.message }, o.refusMode.statut);
+        if (o.modeInchange) return rep({ ok: true, inchange: true });
+        if (corps.depuis_le <= new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris' }).format(new Date())) o.mode = corps.mode;
+        return rep({ ok: true, id: ID });
+      }
       const demande = u.searchParams.get('chantier_id')?.replace(/^eq\./, '') ?? null;
       // La LISTE : la vue des chiffres sans filtre.
       if (vue === 'v_rentabilite_chantiers' && demande === null) {
@@ -87,5 +99,5 @@ export async function poserFauxRentabilite(page, options = {}) {
       return rep({ message: 'inconnu' }, 404);
     };
     window.__accesBase = { fetchImpl, jeton: 'jeton-fictif', claims: o.sansAcces ? {} : { role: 'authenticated', espace_base: 'espace-essai' } };
-  }, { ID, o: { factures: FACTURES(), vendus: [venduLe(1, 1000)], chiffres: {}, panne: [], sansMigration: false, refus: null, ...options, chantier: options.chantier === null ? null : { ...CHANTIER, ...options.chantier } } });
+  }, { ID, o: { factures: FACTURES(), vendus: [venduLe(1, 1000)], chiffres: {}, panne: [], sansMigration: false, refus: null, mode: 'autonome', refusMode: null, modeInchange: false, ...options, chantier: options.chantier === null ? null : { ...CHANTIER, ...options.chantier } } });
 }

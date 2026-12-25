@@ -506,13 +506,13 @@ export const MODULES_DECLARES = geler([
     // Déclaré APRÈS les Achats, et à lister après eux dans `modules` : le premier module d'une maison est son accueil.
     id: 'rentabilite',
     nom: 'Rentabilité chantier',
-    version: '0.2.0',
+    version: '0.3.0',
     libelleMenu: 'Rentabilité chantier',
     iconeMenu: 'chart-column',
     prefixe: 'rentabilite',
     seulJerome: true,
     surReglage: true,
-    reglages: { sections: [], resume: 'Ce module n’a pas de réglage pour l’instant.' },
+    reglages: { sections: [{ id: 'reglages-rentabilite-mode', libelle: 'D’où viennent les chiffres' }] },
     entreeMenu: 'rentabilite/liste',
     ecrans: [
       { route: 'rentabilite/liste', libelle: 'Rentabilité chantier', icone: 'chart-column' },
