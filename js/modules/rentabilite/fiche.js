@@ -2,7 +2,7 @@
 // avec le bouton « Modifier le vendu ». Route : rentabilite/chantier/<identifiant>. Mode autonome seulement : un espace relié à un logiciel de chantier ne voit que l'en-tête et une phrase.
 // Trois lectures séparées (donnees.js) : les chiffres d'abord (sans eux, tout l'écran dit pourquoi), puis les factures et l'historique, chacun en panne tout seul.
 import { h, icone, iconeInfo, remplir, toast, valeurManquante } from '../../os/ui.js';
-import { naviguer } from '../../os/router.js';
+import { naviguer, lien } from '../../os/router.js';
 import { clientBase, actionsBase, verifierAcces } from '../../os/acces-base.js';
 import { titreOnglet } from '../../os/serveur.js';
 import { texteAcces, TEXTE_CHARGEMENT } from '../achatscommun/etat.js';
@@ -11,7 +11,7 @@ import { DUREE_MESSAGE } from '../achatscommun/dates.js';
 import { adresseFactureDeChantier } from '../achatscommun/onglet-chantier-liens.js';
 import { creerDonnees, vueAbsenteDeLaBase } from './donnees.js';
 import { fenetreVendu } from './fenetre.js';
-import { BULLES, TEXTES, cartes, euros, identifiantPossible, lignesFactures, lignesHistorique, nomChantier, nombre, sousTitre, totalQuiCompte } from './fiche-logique.js';
+import { BULLES, MAIN_OEUVRE_COMPTEE, TEXTES, cartes, euros, identifiantPossible, lignesFactures, lignesHistorique, nomChantier, nombre, sousTitre, totalQuiCompte } from './fiche-logique.js';
 
 /** Monte la fiche dans `conteneur` ; rend la fonction d'arrêt (une réponse tardive d'une fiche quittée est ignorée). */
 export function rendreFiche(conteneur, { chantierId }) {
@@ -91,9 +91,12 @@ export function rendreFiche(conteneur, { chantierId }) {
   // ------------------------------------------------------------ dessin
   const boutonReessayer = (action, onclick) => h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action }, onclick }, icone('refresh-cw', { taille: 16 }), TEXTES.reessayer);
 
+  const retour = () => h('a', { class: 'lien-retour rentabilite-retour', href: lien('rentabilite/liste'), dataset: { action: 'retour-liste' } }, icone('chevron-left', { taille: 16 }), 'Rentabilité chantier');
+
   function entete(c) {
     const sous = sousTitre(c);
     return h('header', { class: 'rentabilite-tete', dataset: { role: 'entete' } },
+      retour(),
       h('h1', { dataset: { role: 'nom-chantier' } }, nomChantier(c)),
       c.statut_fr ? h('span', { class: 'rentabilite-pastille', dataset: { role: 'statut' } }, c.statut_fr) : null,
       sous ? h('span', { class: 'rentabilite-gris', dataset: { role: 'code-client' } }, sous) : null,
@@ -171,6 +174,7 @@ export function rendreFiche(conteneur, { chantierId }) {
     document.title = titreOnglet(nomChantier(chiffres));
     if (chiffres.mode === 'relie') { remplir(corps, entete(chiffres), h('p', { class: 'carte-section', role: 'status', dataset: { role: 'mode-relie' } }, TEXTES.relie)); return; }
     remplir(corps, entete(chiffres), blocCartes(),
+      MAIN_OEUVRE_COMPTEE ? null : h('p', { class: 'rentabilite-avis', dataset: { role: 'avis-main-oeuvre' } }, TEXTES.mainOeuvreNonComptee),
       bloc('factures', TEXTES.factures, selonEtat(factures, relireFactures, tableauFactures)),
       h('div', { class: 'rentabilite-deux' },
         bloc('main-oeuvre', TEXTES.mainOeuvre, tableau('main-oeuvre', [{ titre: 'Personne' }, { titre: 'Heures', montant: true }, { titre: 'Coût', montant: true }], [], TEXTES.aucuneHeure)),
