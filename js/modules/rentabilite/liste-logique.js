@@ -3,6 +3,7 @@
 // sera comptée), marge des seuls chantiers dont la marge se calcule (marge_etat « ok »), et le pourcentage de cette marge sur le vendu de ces mêmes chantiers.
 import { BULLES, MAIN_OEUVRE_COMPTEE, MARGE_CACHEE_SANS_COUT, euros, nombre, nomChantier, pourcent, sousTitre } from './fiche-logique.js';
 import { construireCsv } from '../achatscommun/csv.js';
+import { chantierCorrespond, clientCorrespond } from '../achatscommun/clients-chantiers.js';
 
 export const STATUTS = Object.freeze([
   Object.freeze({ id: 'en_preparation', libelle: 'En préparation' }),
@@ -40,7 +41,6 @@ export const TEXTES_LISTE = Object.freeze({
 export const bulleMargeTotal = (n, m) => `La marge du total compte seulement les chantiers dont la marge se calcule (${n} sur ${m}).`;
 
 const texte = (v) => (typeof v === 'string' ? v.trim() : '');
-const sansAccents = (s) => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/œ/gi, 'oe').replace(/æ/gi, 'ae').toLowerCase().replace(/\s+/g, ' ').trim();
 
 /** La valeur d'un montant de la base : { n } ou { manque: la bulle du « – ⓘ » }. */
 const lu = (n) => (n === null ? { n: null, manque: BULLES.pasDisponible } : { n, manque: null });
@@ -76,11 +76,9 @@ export const compteursOnglets = (lignes) => Object.fromEntries(ONGLETS.map((o) =
 export const ongletValide = (v) => (ONGLETS.some((o) => o.id === v) ? v : 'en-cours');
 
 export function filtrer(rangees, { recherche = '', statuts = [], client = '' } = {}) {
-  const q = sansAccents(recherche);
-  const cl = sansAccents(client);
-  return rangees.filter((r) => (!q || [r.nom, r.code, r.client].some((x) => sansAccents(x).includes(q)))
+  return rangees.filter((r) => chantierCorrespond(recherche, r)
     && (!statuts.length || statuts.includes(r.statut))
-    && (!cl || sansAccents(r.client).includes(cl)));
+    && clientCorrespond(client, r.client));
 }
 
 const CLES_TRI = { marge: (r) => r.marge.n, marge_pct: (r) => r.margePct.n, vendu: (r) => r.vendu.n, achats: (r) => r.achats.n, chantier: (r) => r.nom, code: (r) => r.code || null };

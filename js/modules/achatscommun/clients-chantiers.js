@@ -36,3 +36,9 @@ export function clientsSuggeres(chantiers, saisie) {
 
 /** Ce que le champ intelligent attend (`fournir`) : une ligne par client proposé. */
 export const fournirClients = (chantiers) => (saisie) => ({ resultats: clientsSuggeres(typeof chantiers === 'function' ? chantiers() : chantiers, saisie).map((nom) => ({ id: nom, libelle: nom })) });
+
+/** La recherche d'une liste de chantiers (Rentabilité chantier) : nom, code (comparé comme il est écrit) et client. La saisie d’un seul tenant : « chantier a » ne trouve pas « Chantier B ». */
+export const chantierCorrespond = (saisie, { nom, code, client }) => correspondSaisie(saisie, [nom, { exact: code }, client], { phrase: true });
+
+/** Le filtre « Client » d'une liste de chantiers. */
+export const clientCorrespond = (saisie, client) => correspondSaisie(saisie, [client], { phrase: true });
