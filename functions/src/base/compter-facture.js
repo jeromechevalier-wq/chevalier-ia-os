@@ -16,7 +16,7 @@ import { ErreurPorte, sqlRpc, resultatRpc } from './porte-requetes.js';
 import { clientServeur } from './compteurs-menu.js';
 import { calculerParDefaut, surveillerLectures } from './controles-factures.js';
 import { ErreurLecturePartielle } from '../../partage/modules/achatsfactures/statut-controles.js';
-import { controlerFacture, pointsAffiches, sirenDe } from '../../partage/achats-controles.js';
+import { avecSirenAffiche, controlerFacture, pointsAffiches, sirenDe } from '../../partage/achats-controles.js';
 import { passeLesControles, pourquoiPasEncore } from '../../partage/achats-pastilles.js';
 import { alerteNomFournisseur } from '../../partage/achats-decision.js';
 import { agenceDUnAutreFournisseur, preselectionAgenceAvecRegle } from '../../partage/achats-agences.js';
@@ -91,15 +91,18 @@ export const SQL_MEME_CONFIRMEE = `select public.${FONCTION_MEME_CONFIRMEE}($1::
 export const FONCTION_AGENCE_SAISIE = 'agence_du_fournisseur_saisi'; // 191
 export const SQL_AGENCE_SAISIE = `select public.${FONCTION_AGENCE_SAISIE}($1::uuid, $2::uuid) as oui`;
 const POINT_AIDE = 'comptage_aide';
-// F1 : avant `poser_agence` (qui n'a pas les contrôles du comptage), le fournisseur de la facture et celui de l'agence (cible d'une fusion comprise).
-export const SQL_FOURNISSEUR_DE_L_AGENCE = `select f.fournisseur, f.fournisseur_siren, f.etablissement_id, fo.nom, fo.siren, e.siret
+// F1 : une SEULE règle pour les deux portes (`poser_agence`, `choisir_agence_facture`) : la facture avec le SIREN AFFICHÉ (comme l'écran), l'agence FINALE (cible d'une fusion).
+export const SQL_FOURNISSEUR_DE_L_AGENCE = `select f.fournisseur, f.fournisseur_siren, f.etablissement_id, f.extraction, fo.nom, fo.siren, e.siret
   from public.factures f, public.etablissements_fournisseur a
   join public.etablissements_fournisseur e on e.id = coalesce(a.fusionne_dans, a.id)
   left join public.fournisseurs fo on fo.id = e.fournisseur_id
  where f.id = $1::uuid and a.id = $2::uuid`;
-export async function agenceRefusee(cx, factureId, agenceId) {
+export const SQL_SIREN_AFFICHE = 'select siren_saisi_a_la_main, fournisseur_siren_affiche, fournisseur_siret_affiche from public.v_factures_corrections_etat where facture_id = $1::uuid';
+export async function agenceRefusee(cx, cat, factureId, agenceId) {
   const r = (await cx.interroger(SQL_FOURNISSEUR_DE_L_AGENCE, [factureId, agenceId]))?.rows?.[0];
-  return Boolean(r) && agenceDUnAutreFournisseur(r, { id: agenceId, siret: r.siret, fournisseur: { nom: r.nom, siren: r.siren } });
+  if (!r) return false; // facture ou agence introuvable : la base a son propre refus nommé
+  const etat = cat?.relations?.get?.('v_factures_corrections_etat') ? (await cx.interroger(SQL_SIREN_AFFICHE, [factureId]))?.rows?.[0] : null;
+  return agenceDUnAutreFournisseur(avecSirenAffiche(r, etat), { id: agenceId, siret: r.siret, fournisseur: { nom: r.nom, siren: r.siren } });
 }
 /**
  * Une aide de 189 ou 191 qui répond oui ou non, sous un point de reprise : juste après un retour arrière, le catalogue (gardé quelques minutes) la dit encore là.
@@ -205,7 +208,7 @@ export async function essayerDeCompter(cx, cat, { factureId, agenceId, qui }, { 
 
   // B1a : l'agence est un contrôle comme les autres ; ici, c'est celle que la personne vient de choisir (sa fiche seule est lue). Une agence inconnue garde son refus nommé.
   if (agenceId && lu.agence === null) return pasComptee('agence_introuvable');
-  if (lu.agence && agenceDUnAutreFournisseur(f, lu.agence)) return pasComptee('agence_autre_fournisseur'); // F1
+  if (agenceId && await agenceRefusee(cx, cat, factureId, agenceId)) return pasComptee('agence_autre_fournisseur'); // F1
   const agences = lu.agence ? [lu.agence] : agenceId ? null : [];
   let controles;
   try {
