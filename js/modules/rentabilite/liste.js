@@ -54,6 +54,7 @@ export function rendreListe(conteneur) {
   let modeLu = false;
   let connexion = null; // l'état de la connexion (tiers.js lireEtat) ; null tant qu'il n'est pas lu
   let relies = null; // mode relié : les chantiers reliés
+  let heuresLa = true; // mode autonome : false = base sans la migration 208, la main-d'œuvre n'est pas comptée
   let refusCopie = '';
   let numeroLecture = 0;
   let onglet = ongletValide(lirePreference(PREF_ONGLET, ''));
@@ -108,7 +109,9 @@ export function rendreListe(conteneur) {
     if (modeRecu === 'relie' || r.lignes.some((c) => c.mode === 'relie')) {
       try { reliesRecus = new Set((await donnees.lireHeures()).map((x) => String(x.chantier_id))); } catch (e) { console.warn('Rentabilité : chantiers reliés non lus', e?.code ?? e?.message); }
     }
+    const installees = modeRecu === 'autonome' ? await donnees.heuresInstallees() : true;
     if (perimee()) return;
+    heuresLa = installees;
     lignes = r.lignes;
     incomplete = r.tronque ? r.message : '';
     mode = modeRecu;
@@ -151,7 +154,7 @@ export function rendreListe(conteneur) {
   }
 
   function tableau(rangees) {
-    const t = total(rangees, estRelie() ? { comptee: true } : {});
+    const t = total(rangees, { comptee: estRelie() || heuresLa });
     const colonnes = [['Chantier'], ['Statut'], ['Vendu', true], ['Achats', true], ['Main-d\'œuvre', true], ['Marge', true], ['Marge %', true]];
     return h('div', { class: 'zone-tableau' }, h('table', { class: 'tableau rentabilite-tableau rentabilite-liste', dataset: { role: 'chantiers' } },
       h('thead', {}, h('tr', {}, colonnes.map(([mot, m]) => h('th', { scope: 'col', class: m ? 'montant' : '' }, mot)))),
@@ -195,7 +198,7 @@ export function rendreListe(conteneur) {
     // « + Chantier » : jamais en mode relié, ni tant que le mode n'est pas connu.
     boutonNouveau.hidden = compteLecteur() || relie || (pret && modeLu && mode === null) || (pret && !modeLu);
     boutonNouveau.disabled = !pret;
-    affiches = avecChantiers ? trier(filtrer(chantiersDeLOnglet(lignes, onglet).map((c) => rangee(c, { relies })), criteres), tri) : [];
+    affiches = avecChantiers ? trier(filtrer(chantiersDeLOnglet(lignes, onglet).map((c) => rangee(c, { relies, comptee: heuresLa })), criteres), tri) : [];
     dessinerBandeau(zoneBandeau, { etat: pret ? connexion : null, relie, lecteur: compteLecteur(), donnees, refus: refusCopie,
       surRefus: (m) => { refusCopie = m; dessiner(); }, apresCopie: () => charger(true), reessayer: () => lireConnexionTiers() });
     boutonExport.disabled = affiches.length === 0;
@@ -212,6 +215,7 @@ export function rendreListe(conteneur) {
     remplir(zone,
       avisMode,
       incomplete ? h('p', { class: 'rentabilite-avis', role: 'status', dataset: { role: 'liste-incomplete' } }, `${TEXTES_LISTE.incomplete}${incomplete}`) : null,
+      heuresLa || relie ? null : h('p', { class: 'rentabilite-avis', dataset: { role: 'avis-main-oeuvre' } }, BULLES.mainOeuvre),
       affiches.length ? tableau(affiches) : sansRien());
   }
 

@@ -34,7 +34,7 @@ export const TEXTES_TAUX = Object.freeze({
 /** Le taux tapé : virgule ou point, plus grand que 0, plus petit que 1 000, au centime ; sinon null. */
 export function lireTaux(saisie) {
   const t = String(saisie ?? '').replace(/\s/g, '').replace(',', '.');
-  if (!/^\d+(\.\d{1,2})?$/.test(t)) return null;
+  if (!/^\d+(\.\d{0,2})?$/.test(t)) return null; // « 38, » et « 38. » comme dans la grille
   const n = Number(t);
   return n > 0 && n < 1000 ? n : null;
 }

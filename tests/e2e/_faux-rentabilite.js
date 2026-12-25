@@ -22,7 +22,7 @@ export const venduLe = (ordre, montant_ht, depuis_le = '2026-12-01', origine = '
  *   panne: ['chiffres' | 'factures' | 'historique'], sansMigration, refus: { statut, code, message },
  *   mode ('autonome' | 'relie' ; `panne: ['mode']`), refusLecture: { statut, code } (la lecture du mode refusée), refusMode: { statut, code, message } (Réglages),
  *   chantiers (la LISTE : des rangées de la vue, voir `ligne` ; sans elle, la liste rend le seul chantier ci-dessus), refusCreation, tronque (la liste n'est jamais finie), sansAcces,
- *   L2 (heures saisies) : ouvriers (`v_ouvriers`), heures (les cases en vigueur), refusTaux, refusHeures ; panne 'ouvriers' | 'heures' ; sansHeures (base sans la migration 208),
+ *   L2 (heures saisies) : ouvriers (`v_ouvriers`), heures (les cases en vigueur), refusTaux, refusHeures, attenteHeures (ms) ; panne 'ouvriers' | 'heures' ; sansHeures (base sans la migration 208),
  *   L3 (logiciel de chantier) : tiers { cle_posee, connexion, echanges, heures, aRelier, relies, refusMaj, panne } (sans lui : aucune clé, comme un espace non relié). }.
  */
 export async function poserFauxRentabilite(page, options = {}) {
@@ -129,6 +129,7 @@ export async function poserFauxRentabilite(page, options = {}) {
         return rep({ ok: true, id: ID });
       }
       if (u.pathname === '/action/enregistrer_heures_semaine') {
+        await new Promise((r) => setTimeout(r, o.attenteHeures ?? 0));
         if (o.refusHeures) return rep({ code: o.refusHeures.code, message: o.refusHeures.message }, o.refusHeures.statut);
         for (const c of corps.cases) {
           const p = o.ouvriers.find((x) => x.personne_id === c.personne_id);

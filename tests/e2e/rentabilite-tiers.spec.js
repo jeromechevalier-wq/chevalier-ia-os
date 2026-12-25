@@ -177,7 +177,8 @@ for (const [action, vues] of [['action_inconnue', 'lecture_refusee'], ['pas_inst
     await expect(page.locator('#reglages-rentabilite-connexion')).toContainText('n\'est pas encore installée dans cet espace');
     await expect(page.locator('#reglages-rentabilite-relier')).toBeHidden();
     await expect(page.locator('#reglages-rentabilite-historique')).toBeHidden();
-    await expect(page.locator('.reglages-raccourcis')).toBeHidden();
+    // L2 : en autonome, la carte des taux est là aussi. Aucun raccourci vers une carte du logiciel de chantier cachée.
+    await expect(page.locator('.reglages-raccourci')).toHaveText(['D’où viennent les chiffres', 'Personnes et taux horaires', 'Connexion au logiciel de chantier']);
     await capturer(page, `l3c-pas-installe-${action}`);
   });
 }

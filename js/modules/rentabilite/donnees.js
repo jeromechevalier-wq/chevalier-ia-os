@@ -109,9 +109,14 @@ export function creerDonnees({ client, actions }) {
   }
   const lirePersonnesDuChantier = async (id) => (await valeur(client).lire(VUE_HEURES_PERSONNES, { colonnes: COLONNES_HEURES_PERSONNES, filtres: unChantier(id), tri: ['personne', 'personne_id'] })).lignes;
   const lireJoursDePersonne = async (id, personne) => (await valeur(client).lire(VUE_HEURES_SAISIES, { colonnes: COLONNES_HEURES_SAISIES, filtres: [...unChantier(id), ['personne_id', 'eq', String(personne)]], tri: [{ col: 'jour', asc: false }] })).lignes;
+  /** La migration 208 est-elle là ? Seule une vue ABSENTE répond non : une panne passagère ne change rien aux chiffres affichés. */
+  async function heuresInstallees() {
+    try { await lireOuvriers(); } catch (e) { return !vueAbsenteDeLaBase(e); }
+    return true;
+  }
   const poserTaux = (personneId, taux) => valeur(actions).appelerActionMetier('poser_taux_personne', { personne_id: String(personneId), taux_ht: taux });
   const enregistrerSemaine = (lundi, cases) => valeur(actions).appelerActionMetier('enregistrer_heures_semaine', { lundi, cases });
 
-  return { lireOuvriers, lireSemaine, lirePersonnesDuChantier, lireJoursDePersonne, poserTaux, enregistrerSemaine, lireChantiers, lireChiffres, lireFactures, lireHistorique, changerVendu, creerChantier, lireMode, reglerMode,
+  return { heuresInstallees, lireOuvriers, lireSemaine, lirePersonnesDuChantier, lireJoursDePersonne, poserTaux, enregistrerSemaine, lireChantiers, lireChiffres, lireFactures, lireHistorique, changerVendu, creerChantier, lireMode, reglerMode,
     lireHeures, lireARelier, lireChantiersTiers, lireEtatTiers, lireEchanges, testerConnexion, mettreAJourTiers, relierChantier, creerEtRelier, delierChantier };
 }

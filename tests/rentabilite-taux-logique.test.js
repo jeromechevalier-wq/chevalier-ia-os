@@ -16,7 +16,7 @@ test('L2-B3 la ligne d’une personne : le taux, « depuis le » et « avant …
 });
 
 test('L2-B4 le taux tapé : virgule ou point, plus grand que 0, plus petit que 1 000, au centime', () => {
-  assert.deepEqual(['38', '38,5', '38.25'].map(L.lireTaux), [38, 38.5, 38.25]);
+  assert.deepEqual(['38', '38,5', '38.25', '38,', '38.'].map(L.lireTaux), [38, 38.5, 38.25, 38, 38]);
   for (const v of ['', '0', '-1', '1000', '38,255', 'abc']) assert.equal(L.lireTaux(v), null, v);
 });
 

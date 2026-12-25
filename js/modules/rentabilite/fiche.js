@@ -136,7 +136,7 @@ export function rendreFiche(conteneur, { chantierId }) {
   }
 
   const blocCartes = () => h('section', { class: 'rentabilite-cartes', 'aria-label': 'Chiffres du chantier', dataset: { role: 'cartes' } },
-    cartes({ chiffres, vendu, factures: factures.lignes, recues }).map((k) => h('div', { class: `rentabilite-carte${k.id === 'marge' ? ' rentabilite-carte-marge' : ''}`, dataset: { chiffre: k.id, alerte: k.alerte ? 'oui' : 'non' } },
+    cartes({ chiffres, vendu, factures: factures.lignes, recues, comptee: personnes.etat !== 'absent' }).map((k) => h('div', { class: `rentabilite-carte${k.id === 'marge' ? ' rentabilite-carte-marge' : ''}`, dataset: { chiffre: k.id, alerte: k.alerte ? 'oui' : 'non' } },
       h('h2', { class: 'rentabilite-mot' }, k.mot),
       h('p', { class: 'rentabilite-valeur', dataset: { role: 'valeur' } }, k.manque ? valeurManquante(k.manque, k.mot) : h('span', { class: k.alerte ? 'rentabilite-surligne' : '' }, k.valeur)),
       k.detail ? h('p', { class: 'rentabilite-detail', dataset: { role: 'detail' } }, h('span', { class: k.alerte ? 'rentabilite-surligne' : '' }, k.detail)) : null,

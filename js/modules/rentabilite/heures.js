@@ -105,14 +105,15 @@ export function rendreHeures(conteneur) {
     if (enCours || aUneErreur(lignes, jours)) return false;
     const cases = casesChangees(lignes, jours);
     if (!cases.length) return true;
-    enCours = true; refus = ''; note = ''; majChiffres();
+    // Pendant l'envoi et la relecture, l'écran est figé : rien de tapé ne peut se perdre.
+    enCours = true; zone.inert = true; refus = ''; note = ''; majChiffres();
+    const liberer = () => { enCours = false; zone.inert = false; dessiner(); };
     try {
       await donnees.enregistrerSemaine(lundi, cases);
     } catch (e) {
-      enCours = false;
       if (!vivant) return false;
       refus = e instanceof Error && e.message ? e.message : T.erreur;
-      dessiner();
+      liberer();
       return false;
     }
     if (!vivant) return true;
@@ -120,8 +121,7 @@ export function rendreHeures(conteneur) {
     for (const l of lignes) for (const j of jours) { const c = etatCase(l, j, tauxDe(l.personne_id)); if (c.changee) l.enregistre[j] = { heures: c.valeur, cout: c.cout }; }
     enregistreA = heureDeParis();
     await charger(true);
-    enCours = false;
-    if (vivant) majChiffres();
+    if (vivant) liberer();
     return true;
   }
 
@@ -188,6 +188,7 @@ export function rendreHeures(conteneur) {
     const coutsLigne = [];
     const totauxLigne = [];
     const champs = [];
+    const figes = []; // champs en lecture quoi qu'il arrive (compte lecteur, ligne fermée)
     const corps = h('tbody', {}, lignes.map((l, i) => {
       const lecture = mention(l);
       const premiere = i === 0 || lignes[i - 1].personne_id !== l.personne_id;
@@ -213,6 +214,7 @@ export function rendreHeures(conteneur) {
             },
             onfocus: () => champ.select() });
           champs.push(champ);
+          figes.push(lecteur || Boolean(lecture));
           return h('td', { class: `rentabilite-jour-case${estFinDeSemaine(j) ? ' rentabilite-fin' : ''}` }, champ);
         }),
         totauxLigne[i], coutsLigne[i]);
@@ -239,7 +241,10 @@ export function rendreHeures(conteneur) {
       jours.forEach((j, i) => { totauxJour[i].textContent = heuresFr(t.parJour[j]); });
       totalHeures.textContent = heuresFr(t.heures);
       totalCout.textContent = euros(t.cout);
-      for (const champ of champs) champ.classList.toggle('rentabilite-case-refusee', lireSaisie(champ.value) === null);
+      champs.forEach((champ, i) => {
+        champ.readOnly = figes[i] || enCours;
+        champ.classList.toggle('rentabilite-case-refusee', lireSaisie(champ.value) === null);
+      });
       const erreur = aUneErreur(lignes, jours);
       erreurSaisie.hidden = !erreur;
       barre.maj(erreur);

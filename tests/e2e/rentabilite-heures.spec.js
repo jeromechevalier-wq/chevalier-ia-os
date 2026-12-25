@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { readFileSync } from 'node:fs';
 import { test, expect, connecter, attendreCalme, JEROME, PROJET, FIRESTORE, ECRAN_PARCOURS, jour } from './outils.js';
 import { semerFicheEmulateur } from '../_fiche-emulateur.js';
-import { poserFauxRentabilite, CHANTIERS, OUVRIERS, SEMAINE, saisie, idDe, idPersonne } from './_faux-rentabilite.js';
+import { poserFauxRentabilite, ID, venduLe, facture, CHANTIERS, OUVRIERS, SEMAINE, saisie, idDe, idPersonne } from './_faux-rentabilite.js';
 
 const DOSSIER = process.env.CAPTURES_RENTABILITE || fileURLToPath(new URL('./captures/rentabilite/', import.meta.url));
 const capturer = async (page, nom) => { await attendreCalme(page); await page.screenshot({ path: join(DOSSIER, `${nom}.png`), fullPage: true, animations: 'disabled' }); };
@@ -99,6 +99,30 @@ test('L2-B9 et B14 R8 à l’écran : 8 h à 38,00 € font 304,00 € avant et 
   await bouton(page).click();
   await expect(bouton(page)).toBeDisabled();
   expect((await envois(page)).at(-1).cases.map((c) => [c.jour, c.heures])).toEqual([[decaler(LUNDI, 1), 0], [decaler(LUNDI, 2), 8]]);
+});
+
+test('L2-B14 enregistrer puis retaper : la grille redevient saisissable', async ({ page }) => {
+  await ouvrir(page);
+  await caseDe(page, 1, 1, 4).fill('6');
+  await bouton(page).click();
+  await expect(r(page, 'enregistre-a')).toContainText('Enregistré à ');
+  await expect(caseDe(page, 1, 1, 4)).toBeEditable();
+  await caseDe(page, 1, 1, 4).fill('7');
+  await expect(bouton(page)).toBeEnabled();
+  await bouton(page).click();
+  await expect.poll(async () => (await envois(page)).length).toBe(2);
+  await expect(caseDe(page, 1, 1, 4)).toHaveValue('7');
+});
+
+test('L2-B14 pendant l’envoi la grille est figée : rien de tapé ne peut se perdre', async ({ page }) => {
+  await ouvrir(page, { attenteHeures: 1500 });
+  await caseDe(page, 1, 1, 4).fill('6');
+  await bouton(page).click();
+  await expect(caseDe(page, 1, 1, 5)).not.toBeEditable();
+  await expect(page.locator('[data-role="rentabilite-heures-zone"]')).toHaveAttribute('inert', '');
+  await expect(r(page, 'enregistre-a')).toContainText('Enregistré à ');
+  await expect(caseDe(page, 1, 1, 5)).toBeEditable();
+  await expect(page.locator('[data-role="rentabilite-heures-zone"]')).not.toHaveAttribute('inert', '');
 });
 
 test('L2-B13 « 7,5 » et « 7.25 » acceptés ; « 25 », « 7,1 », « abc » entourés de jaune et « Enregistrer » grisé ; Entrée passe à la case suivante', async ({ page }) => {
@@ -221,9 +245,30 @@ test('L2-B24 export : ce qui est enregistré, une ligne par case, fichier daté'
   expect(readFileSync(await fichier.path(), 'utf8').trim().split('\r\n')).toHaveLength(1 + SEMAINE(LUNDI).length);
 });
 
+test('L2-B21 base sans la migration 208 : liste et fiche disent « – ⓘ », jamais 0,00 € comme compté', ATTENDUES, async ({ page }) => {
+  const phrase = 'Les heures ne se saisissent pas encore ici : la main-d\'œuvre n\'est pas comptée.';
+  await ouvrir(page, { sansHeures: true }, { route: 'rentabilite/liste' });
+  await expect(r(page, 'avis-main-oeuvre')).toHaveText(phrase);
+  for (const role of ['main-oeuvre', 'total-main-oeuvre']) {
+    const cases = page.locator(`[data-role="chantiers"] td[data-role="${role}"]`);
+    await expect(cases.first().locator('[data-role="donnee-manquante"]')).toHaveCount(1);
+    await expect(cases.filter({ hasText: '0,00' })).toHaveCount(0);
+  }
+  await page.evaluate((id) => { window.location.hash = `#/rentabilite/chantier/${id}`; }, idDe(1));
+  const carte = page.locator('[data-chiffre="main-oeuvre"]');
+  await expect(carte.locator('.bulle-info')).toHaveText(phrase);
+  await expect(carte).not.toContainText('0,00');
+});
+
 test('L2-B18 R10 la fiche : une ligne par personne ; le clic montre ses jours, même de plus de trois mois', async ({ page }) => {
   const vieux = decaler(LUNDI, -140);
-  await ouvrir(page, { heures: [saisie(1, 1, vieux, 7.5, 38), saisie(1, 1, LUNDI, 8, 38), saisie(2, 1, LUNDI, 4, 38)] }, { route: `rentabilite/chantier/${idDe(1)}` });
+  // Des chiffres qui s'accordent : 19,5 h à 38,00 € = 741,00 € ; marge = 48 000 − 14 250 − 741.
+  const ici = { chantier_id: ID };
+  await ouvrir(page, {
+    heures: [saisie(1, 1, vieux, 7.5, 38, ici), saisie(1, 1, LUNDI, 8, 38, ici), saisie(2, 1, LUNDI, 4, 38, ici)], chantiers: null, vendus: [venduLe(1, 48000)],
+    factures: [facture(9, { montant_ht: 9500 }), facture(5, { montant_ht: 4750, categories: ['sous_traitants'], sous_traitance_ht: 4750 })],
+    chiffres: { main_oeuvre_ht: 741, heures: 19.5, marge_ht: 33009, marge_pct: 68.8 },
+  }, { route: `rentabilite/chantier/${ID}` });
   const bloc = r(page, 'bloc-main-oeuvre');
   await expect(bloc.locator('tr[data-personne]')).toHaveCount(2);
   const a = bloc.locator(`tr[data-personne="${idPersonne(1)}"]`);
@@ -232,6 +277,8 @@ test('L2-B18 R10 la fiche : une ligne par personne ; le clic montre ses jours, m
   await a.click();
   await expect(bloc.locator('tr[data-jour]')).toHaveCount(2);
   await expect(bloc.locator('tr[data-jour]').last()).toContainText(vieux.split('-').reverse().join('/'));
+  await expect(page.locator('[data-chiffre="main-oeuvre"]')).toContainText('741,00');
+  await expect(page.locator('[data-chiffre="marge"]')).toContainText('33 009,00'.replace(' ', '\u202f'));
   await bloc.scrollIntoViewIfNeeded();
   await capturer(page, '7-fiche-personne-depliee');
   await a.click();
