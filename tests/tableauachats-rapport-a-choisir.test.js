@@ -53,7 +53,7 @@ describe('R5b la liste « Catégorie à choisir »', () => {
     assert.ok(RPC_INTERDITES_N8N.includes(FONCTION_LISTE));
     assert.ok(!RPC_PERMISES_N8N.includes(FONCTION_LISTE));
     assert.ok(!RPC_ASSISTANT.includes(FONCTION_LISTE));
-    assert.equal(OUTILS_ACHATS.length, 84);
+    assert.equal(OUTILS_ACHATS.length, 87);
     assert.equal(estEcriture(`/rest/v1/rpc/${FONCTION_LISTE}`, {}), false);
   });
 

@@ -485,7 +485,7 @@ describe('AF6 affecter_lignes_facture_achat', () => {
   });
 
   test('AF6.13 catalogue : 68 outils, les deux noms avant lister_contacts_fournisseur_achat, profils, stricts, noms uniques, annotations', () => {
-    assert.equal(OUTILS_ACHATS.length, 84); // 198 (R9d) : + defaire_meme_facture_achat ; 195 : + rapport_categories_achat ; 23/12/2026 : - valider_facture_achat ; 145 (PR B2) : + choisir_agence_facture_achat ; 137 (PR 2b) : + cout_hausses_fournisseurs_achat, regler_reference_negociation_achat ; 159 (AG1b) : + completer_siren_fournisseur_achat ; 143 : + changer_agence_facture_achat ; 140 (B6b) : + les trois outils de la relecture par le code ; B6a : + essayer_refaire_cadres_achat, lancer_refaire_cadres_achat ;
+    assert.equal(OUTILS_ACHATS.length, 87); // 206 : + supprimer_piece_achat, remettre_piece_achat, lister_supprimes_achat ; 198 (R9d) : + defaire_meme_facture_achat ; 195 : + rapport_categories_achat ; 23/12/2026 : - valider_facture_achat ; 145 (PR B2) : + choisir_agence_facture_achat ; 137 (PR 2b) : + cout_hausses_fournisseurs_achat, regler_reference_negociation_achat ; 159 (AG1b) : + completer_siren_fournisseur_achat ; 143 : + changer_agence_facture_achat ; 140 (B6b) : + les trois outils de la relecture par le code ; B6a : + essayer_refaire_cadres_achat, lancer_refaire_cadres_achat ;
     const noms = OUTILS_ACHATS.map((o) => o.nom);
     const i = noms.indexOf('lire_affectation_facture_achat');
     assert.deepEqual(noms.slice(i, i + 3), ['lire_affectation_facture_achat', 'affecter_lignes_facture_achat', 'lister_contacts_fournisseur_achat']);

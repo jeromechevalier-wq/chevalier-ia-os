@@ -245,6 +245,12 @@ export function creerDonnees({ client, actions }) {
   }
 
   /** A64 : marquer (`test` vrai) ou démarquer une facture de test, par la porte (actions-metier : marquer_test_facture / demarquer_test_facture). */
+  /** 206 : les pièces supprimées (null : pas installé), « Supprimer » et « Remettre », par la porte. */
+  const chargerSupprimes = () => lireSupprimes(valeur(client));
+  const supprimerFacture = (id, corps = {}) => valeur(actions).appelerActionMetier('supprimer_facture', { facture_id: id, ...corps });
+  const remettrePiece = (piece) => (piece.objet_type === 'bl'
+    ? valeur(actions).appelerActionMetier('remettre_bl', { bl_recu_id: piece.objet_id })
+    : valeur(actions).appelerActionMetier('remettre_facture', { facture_id: piece.objet_id }));
   const marquerTest = (id, test) => valeur(actions).appelerActionMetier(test ? 'marquer_test_facture' : 'demarquer_test_facture', { facture_id: id });
   /** A2-3 : « Je reconnais ce nouvel IBAN » (la facture seule : aucun IBAN dans le corps, la base le lit elle-même) et son retrait (l'identifiant de la reconnaissance). */
   const reconnaitreIban = (id) => valeur(actions).appelerActionMetier('reconnaitre_iban', { facture_id: id });
@@ -261,7 +267,7 @@ export function creerDonnees({ client, actions }) {
 
   /** H2 (18/12/2026) : une page de l'écran « Historique » des Achats, par la porte `historique_achats` (lecture seule). `avant` : le curseur rendu par la page d'avant. Le serveur décide « défaisable ». */
   const lireHistorique = ({ du, au, avant = null, limite = 100 }) => valeur(client).action('historique_achats', { du, au, ...(avant ? { avant } : {}), limite });
-  return { saisirFactureMain, lireHistorique, listerAValider, chargerFactures, chargerNombreLignes, chargerLignesContenu, chargerEssais, chargerIbansReconnus, chargerPointsAcquittes, chargerBonsAilleurs, chargerFavoris, basculerFavori, compterFacturesAValider, lireFicheAjoutee, marquerTest, reconnaitreIban, retirerIbanReconnu };
+  return { saisirFactureMain, lireHistorique, listerAValider, chargerFactures, chargerNombreLignes, chargerLignesContenu, chargerEssais, chargerIbansReconnus, chargerPointsAcquittes, chargerBonsAilleurs, chargerFavoris, basculerFavori, compterFacturesAValider, lireFicheAjoutee, marquerTest, chargerSupprimes, supprimerFacture, remettrePiece, reconnaitreIban, retirerIbanReconnu };
 }
 
 // ——— Les IBAN reconnus par une personne (A2-2, 15/12/2026) : la LECTURE, pour l'écran Examiner et la liste (migration 093, vue v_ibans_reconnus). Aucun bouton, aucun texte : l'écran fait
@@ -353,6 +359,20 @@ export async function lireRefusMeme(c, factureId = null) {
     if (!factureId) return await lire([]);
     return (await Promise.all(['manuelle_id', 'autre_id'].map((colonne) => lire([[colonne, 'eq', factureId]])))).flat();
   } catch { return []; }
+}
+
+/** 206 : la trace des pièces supprimées. */
+export const COLONNES_SUPPRIMES = Object.freeze(['objet_type', 'objet_id', 'supprime_le', 'supprime_par', 'raison', 'fournisseur', 'numero', 'date_piece', 'montant_ttc', 'nom_fichier', 'type_document']);
+
+/** Les pièces supprimées, la plus récente d'abord ; null = pas encore installé (aucun bouton n'est montré) ; une autre panne remonte. */
+export async function lireSupprimes(client) {
+  try {
+    const r = await client.lire('v_achats_supprimes', { colonnes: COLONNES_SUPPRIMES, tri: [{ col: 'supprime_le', asc: false }, 'objet_id'] });
+    return r.lignes ?? [];
+  } catch (e) {
+    if ((e?.statut === 404 || e?.codeServeur === 'relation_inconnue' || e?.codeServeur === 'lecture_refusee') /* vue absente (206 pas installée) */) return null;
+    throw e;
+  }
 }
 
 /** 179 : les bons déjà sur une autre facture (`factureId` : ceux d'une facture). Vue absente ou base Supabase : undefined (pas de contrôle) ; panne ou lecture coupée : null (contrôle non fait). */

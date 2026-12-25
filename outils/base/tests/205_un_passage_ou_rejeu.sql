@@ -48,6 +48,7 @@ begin
 end $$;
 \ir ../migrations/205_un_passage_ou_rejeu.sql
 select pg_temp.droits_205('PR-2');
+\ir ../migrations/206_supprimer_avec_trace.sql
 select pg_temp.egal(pg_get_viewdef('public.factures'::regclass), texte, 'PR-2 : même texte de vue, malgré la colonne ajoutée') from avant_205;
 select pg_temp.egal(pg_temp.lignes_205(), lignes, 'PR-2 : mêmes lignes dans les deux espaces') from avant_205;
 
@@ -83,5 +84,6 @@ reset role;
 
 -- PR-4 : 205 rejouée ne change rien ; la vue garde sa sécurité par espace.
 \ir ../migrations/205_un_passage_ou_rejeu.sql
+\ir ../migrations/206_supprimer_avec_trace.sql
 select pg_temp.egal(pg_get_viewdef('public.factures'::regclass), texte, 'PR-4 : même texte de vue') from avant_205;
 select pg_temp.egal('security_invoker=true' = any (reloptions), true, 'PR-4 : security_invoker') from pg_class where oid = 'public.factures'::regclass;

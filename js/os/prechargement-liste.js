@@ -339,6 +339,7 @@ export const PRECHARGEMENT = {
     'js/modules/achatsfactures/separateur.js',
     'js/modules/achatsfactures/suite-factures.js',
     'js/modules/achatsfactures/suivi-lecture.js',
+    'js/modules/achatsfactures/suppression.js',
     'js/modules/achatsfactures/upload.js',
     'js/modules/regles/donnees.js',
     'js/modules/regles/etoile-lien.js',

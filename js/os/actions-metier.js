@@ -62,6 +62,8 @@ export const ACTIONS_PAR_LA_PORTE = Object.freeze({
   annuler_refus_suggestion: 'annuler_refus_suggestion',
   // A64 (036) : marquer ou démarquer une facture de test (porte seulement : la base Supabase ne le sait pas).
   marquer_test_facture: 'marquer_test_facture', demarquer_test_facture: 'demarquer_test_facture',
+  // 206 : « Supprimer » avec une trace, et « Remettre » (porte seulement).
+  supprimer_facture: 'supprimer_facture', remettre_facture: 'remettre_facture', supprimer_bl: 'supprimer_bl', remettre_bl: 'remettre_bl',
   // PR A75 : « Sans équivalent » (n'existe que par la porte, voir ACTIONS_PORTE_SEULEMENT).
   marquer_sans_equivalent: 'marquer_sans_equivalent',
   // 040 : « Autoriser l’IA à le reproposer » (n'existe que par la porte, voir ACTIONS_PORTE_SEULEMENT).
@@ -135,7 +137,7 @@ const CHAMPS_POUR_LA_PORTE = Object.freeze({
 });
 /** Actions qui n'existent QUE par la porte : jamais envoyées au webhook d'une base Supabase (son n8n ne les connaît pas). */
 export const ACTIONS_PORTE_SEULEMENT = Object.freeze(['modifier_fournisseur', 'modifier_article_fournisseur', 'modifier_agence', 'ajouter_agence', 'changer_chantier', 'defaire_groupe', 'creer_fournisseur', 'chercher_entreprise',
-  'marquer_test_facture', 'demarquer_test_facture', 'marquer_sans_equivalent', 'oublier_refus_suggestion', 'decider_hausse', 'accepter_hausses', 'regler_periode_achats', 'regler_lecture_factures_moteur', 'noter_resultat_decision',
+  'marquer_test_facture', 'demarquer_test_facture', 'supprimer_facture', 'remettre_facture', 'supprimer_bl', 'remettre_bl', 'marquer_sans_equivalent', 'oublier_refus_suggestion', 'decider_hausse', 'accepter_hausses', 'regler_periode_achats', 'regler_lecture_factures_moteur', 'noter_resultat_decision',
   'contester_prix_ligne', 'noter_resultat_contestation', 'accepter_prix_ligne', 'mettre_a_negocier_ligne', 'noter_contact_decision', 'noter_suivi_decision',
   'corriger_champ', 'corriger_ligne', 'ajouter_ligne', 'revenir_valeur_lue', 'lignes_semblables',
   'ajouter_contact_fournisseur', 'modifier_contact_fournisseur', 'retirer_contact_fournisseur', 'remettre_contact_fournisseur',
