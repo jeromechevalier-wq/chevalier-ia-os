@@ -12,7 +12,7 @@ import baseJetable from './base-jetable.js';
 
 if (process.env.PGHOST || process.env.PGHOSTADDR || process.env.DATABASE_URL) { console.error('Refus : une vraie base est configurée.'); process.exit(2); }
 const RACINE_DEPOT = process.argv[2] ?? path.resolve(path.dirname(new URL(import.meta.url).pathname), '../..');
-const BIN = path.join(os.homedir(), 'Applications/Postgres.app/Contents/Versions/17/bin');
+const BIN = process.env.PG_BIN || path.join(os.homedir(), 'Applications/Postgres.app/Contents/Versions/17/bin');
 const ENV = { PATH: process.env.PATH || '/usr/bin:/bin', HOME: os.homedir(), TMPDIR: os.tmpdir(), LC_ALL: 'C' };
 const lancer = (n, a) => spawnSync(path.join(BIN, n), a, { encoding: 'utf8', env: ENV, maxBuffer: 64 * 1024 * 1024 });
 const jetable = baseJetable.creer('h2-', { bin: BIN });

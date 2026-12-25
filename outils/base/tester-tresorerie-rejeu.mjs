@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Essai « BASE D'AVANT » de la 122 (PR T1, 19/12/2026), sur un PostgreSQL 17 JETABLE, comme Cloud SQL (compte d'administration NI superutilisateur NI BYPASSRLS).
-//   1. base A = les migrations d'AVANT (origine/main : 082 D'ORIGINE, sans la 122), jouées deux fois, puis des lignes d'essai de l'ancien modèle dans DEUX espaces
+//   1. base A = les migrations d'AVANT (dernier commit d'avant la 122 : 082 D'ORIGINE, sans la 122), jouées deux fois, puis des lignes d'essai de l'ancien modèle dans DEUX espaces
 //      (une société cliente, une société fournisseur, une ligne facture des Achats, une ligne à la main « société ET facture ») ;
 //   2. T1-2  : avant la 122 la règle « société OU facture » existe, après elle n'existe plus ; la 122 se joue sur la base A sans erreur ;
 //   3. T1-9  : lecture avant / après des lignes d'avant IDENTIQUE (vue, prévision, semaines, comptes), la ligne « société ET facture » n'empêche rien ;
@@ -29,7 +29,7 @@ if (process.env.PGHOST || process.env.PGHOSTADDR || process.env.DATABASE_URL) {
 const ICI = path.dirname(fileURLToPath(import.meta.url));
 const RACINE_DEPOT = path.join(ICI, '..', '..');
 const iDepuis = process.argv.indexOf('--depuis');
-const DEPUIS = iDepuis > 0 ? process.argv[iDepuis + 1] : 'origin/main';
+const DEPUIS = iDepuis > 0 ? process.argv[iDepuis + 1] : '21f609cef';   // dernier commit AVANT la 122 (« origin/main » la contient depuis sa fusion)
 if (!/^[0-9a-zA-Z/._-]{2,80}$/.test(DEPUIS ?? '')) { console.error('--depuis attend un commit ou une référence Git.'); process.exit(2); }
 const GARDER = process.argv.includes('--garder');
 const BIN = process.env.PG_BIN || path.join(os.homedir(), 'Applications/Postgres.app/Contents/Versions/17/bin');

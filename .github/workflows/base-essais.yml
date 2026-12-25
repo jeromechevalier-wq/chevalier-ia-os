@@ -1,0 +1,160 @@
+# Essais de la base (outils/base/tester-*.mjs) : le VRAI code du serveur devant une base PostgreSQL 17 JETABLE, créée sur la machine de GitHub par
+# chaque essai puis arrêtée. Jusqu'au 26/12/2026, ces essais ne tournaient que sur le Mac, à la main (décision du propriétaire : ne plus le charger).
+# Aucun secret, aucune vraie base : chaque essai refuse PGHOST / DATABASE_URL et ne parle qu'à la base qu'il vient de créer, par une prise locale.
+# Quand :
+#   - sur une PR : appelé par tests.yml (job « Essais base »), seulement les essais que la modification concerne (outils/base/choisir-essais.js), et
+#     la coche « Tests » l'attend ;
+#   - chaque nuit avec les tests de nuit (tests-nuit.yml) : tous, plus tester-installer.mjs (long : une fois par nuit, jamais sur une PR) ;
+#   - à la main (bouton « Run workflow ») : tous ; la case « installation » ajoute tester-installer.mjs.
+name: Essais base
+on:
+  workflow_dispatch:
+    inputs:
+      installation:
+        description: Jouer aussi l'essai d'installation (long)
+        type: boolean
+        default: false
+  workflow_call:
+    inputs:
+      depuis:
+        description: Sur une PR, le commit de départ - seuls les essais concernés sont joués (vide = tous)
+        type: string
+        required: false
+        default: ''
+      ref:
+        description: Branche ou commit à essayer (vide = celui du lancement)
+        type: string
+        required: false
+        default: ''
+      installation:
+        description: Jouer aussi tester-installer.mjs (la nuit seulement)
+        type: boolean
+        required: false
+        default: false
+permissions:
+  contents: read
+jobs:
+  choix:
+    name: Choix des essais de la base
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      matrice: ${{ steps.choix.outputs.matrice }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+          fetch-depth: 0
+      - id: choix
+        env:
+          DEPUIS: ${{ inputs.depuis }}
+        run: node outils/base/choisir-essais.js "$DEPUIS"
+
+  essais:
+    name: Essais (${{ matrix.partie }})
+    needs: choix
+    if: needs.choix.outputs.matrice != '[]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.choix.outputs.matrice) }}
+    env:
+      PG_BIN: /usr/lib/postgresql/17/bin
+    steps:
+      # Tout l'historique : les essais « ancienne base » relisent les migrations d'avant dans Git.
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: functions/package-lock.json
+      - name: Installer les dépendances du serveur (versions figées)
+        run: npm ci --prefix functions
+      - name: Installer PostgreSQL 17 (programmes seulement, aucun serveur démarré)
+        run: |
+          sudo apt-get update -qq
+          if ! apt-cache show postgresql-17 > /dev/null 2>&1; then
+            sudo apt-get install -y -qq postgresql-common ca-certificates
+            sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          fi
+          sudo mkdir -p /etc/postgresql-common/createcluster.d
+          echo "create_main_cluster = false" | sudo tee /etc/postgresql-common/createcluster.d/pas-de-serveur.conf
+          sudo apt-get install -y -qq postgresql-17
+          "$PG_BIN/postgres" --version
+      # Chaque essai de la part est joué, même après un rouge ; un seul rouge (ou trop long) rend le job rouge.
+      - name: Essais (part ${{ matrix.partie }})
+        env:
+          ESSAIS: ${{ matrix.essais }}
+        run: |
+          rouges=""
+          for e in $ESSAIS; do
+            echo "::group::$e"
+            debut=$SECONDS
+            code=0
+            timeout 1500 node "outils/base/$e" || code=$?
+            echo "::endgroup::"
+            if [ "$code" = "0" ]; then
+              echo "- vert : $e ($((SECONDS - debut)) s)" >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "::error title=Essai de la base rouge::$e (code $code)"
+              echo "- ROUGE : $e (code $code, $((SECONDS - debut)) s)" >> "$GITHUB_STEP_SUMMARY"
+              rouges="$rouges $e"
+            fi
+          done
+          if [ -n "$rouges" ]; then echo "Essais rouges :$rouges"; exit 1; fi
+
+  installation:
+    name: Essai d'installation
+    if: inputs.installation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      PG_BIN: /usr/lib/postgresql/17/bin
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Installer PostgreSQL 17 (programmes seulement, aucun serveur démarré)
+        run: |
+          sudo apt-get update -qq
+          if ! apt-cache show postgresql-17 > /dev/null 2>&1; then
+            sudo apt-get install -y -qq postgresql-common ca-certificates
+            sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          fi
+          sudo mkdir -p /etc/postgresql-common/createcluster.d
+          echo "create_main_cluster = false" | sudo tee /etc/postgresql-common/createcluster.d/pas-de-serveur.conf
+          sudo apt-get install -y -qq postgresql-17
+          "$PG_BIN/postgres" --version
+      - name: Essai d'installation
+        run: node outils/base/tester-installer.mjs
+
+  # Un seul résultat : c'est lui que tests.yml et tests-nuit.yml lisent.
+  bilan:
+    name: Essais base
+    needs: [choix, essais, installation]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Réunir les essais
+        env:
+          CHOIX: ${{ needs.choix.result }}
+          MATRICE: ${{ needs.choix.outputs.matrice }}
+          ESSAIS: ${{ needs.essais.result }}
+          DEMANDEE: ${{ inputs.installation }}
+          INSTALLATION: ${{ needs.installation.result }}
+        run: |
+          echo "choix=$CHOIX essais=$ESSAIS installation=$INSTALLATION"
+          if [ "$CHOIX" != "success" ]; then echo "Le choix des essais n'a pas réussi : ÉCHEC."; exit 1; fi
+          if [ "$ESSAIS" != "success" ] && ! { [ "$ESSAIS" = "skipped" ] && [ "$MATRICE" = "[]" ]; }; then echo "Un essai de la base a échoué, a été annulé ou n'a pas tourné : ÉCHEC."; exit 1; fi
+          if [ "$DEMANDEE" = "true" ] && [ "$INSTALLATION" != "success" ]; then echo "L'essai d'installation a échoué, a été annulé ou n'a pas tourné : ÉCHEC."; exit 1; fi
+          echo "Tout est vert."
