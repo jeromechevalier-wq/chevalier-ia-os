@@ -1,6 +1,9 @@
 -- 207 : LA COPIE DU LOGICIEL DE CHANTIER, CÔTÉ BASE : miroirs, heures remplacées jour par jour, liens, historique de connexion, voie du robot, vues. Critères L3-A1 à L3-A23.
 -- Données INVENTÉES seulement, montants à partir de 100 €.
 \ir aides.inc
+-- 207 se teste sans 209 (les droits exacts du robot et la remise à l'identique) : le test 209 vérifie les droits que 209 ajoute.
+reset role;
+\ir ../scripts/209-revenir.sql
 set lock_timeout = '20s';
 set statement_timeout = '180s';
 

@@ -1,0 +1,86 @@
+// « Envoyer les achats » (L5-A). Aucun réseau réel : tests/e2e/_faux-envoi.js, données inventées. Captures dans CAPTURES_RENTABILITE, sinon tests/e2e/captures/rentabilite/ (jamais commitées).
+import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
+import { test, expect, connecter, attendreCalme, JEROME, PROJET, FIRESTORE, ECRAN_PARCOURS } from './outils.js';
+import { semerFicheEmulateur } from '../_fiche-emulateur.js';
+import { poserFauxEnvoi, envoi, uid } from './_faux-envoi.js';
+
+const DOSSIER = process.env.CAPTURES_RENTABILITE || fileURLToPath(new URL('./captures/rentabilite/', import.meta.url));
+const capturer = async (page, nom) => { await attendreCalme(page); await page.screenshot({ path: join(DOSSIER, `${nom}.png`), fullPage: true, animations: 'disabled' }); };
+test.use({ viewport: { width: 1400, height: 900 } });
+
+async function ouvrir(page, options = {}, { theme = 'clair' } = {}) {
+  await semerFicheEmulateur({ projet: PROJET, hote: new URL(FIRESTORE).host, document: 'ecran', fiche: { ...ECRAN_PARCOURS, modules: ['achatsfactures', 'rentabilite'] } });
+  await poserFauxEnvoi(page, options);
+  await connecter(page, JEROME, { route: 'rentabilite/envoyer', attendreAccueil: false });
+  await expect(page.locator('[data-role="envoyer-achats"]')).toBeVisible();
+  await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
+}
+const appels = (page, action) => page.evaluate((a) => window.__appels.filter((x) => x.chemin === `/action/${a}`), action);
+const bouton = (page) => page.locator('[data-action="envoyer"]');
+
+test('L5-02 tout est coché, cases à trois états à tous les étages, compte en bas', async ({ page }) => {
+  await ouvrir(page, { lu: { pas_proposees: [{ raison: 'controles', objet_id: uid(7), numero: 'F-7', fournisseur_nom: 'Fournisseur 7' }], a_verifier: [envoi(8, 'a_verifier', 500, { sans_reponse: true })] } });
+  await expect(bouton(page)).toHaveText('Envoyer les achats cochés · 4 lignes');
+  await page.locator('[data-action="tout-deplier"]').click();
+  await page.getByRole('checkbox', { name: 'Article b' }).uncheck();
+  await expect(page.getByRole('checkbox', { name: 'Chantier A' })).toHaveAttribute('data-etat', 'partie');
+  await expect(bouton(page)).toHaveText('Envoyer les achats cochés · 3 lignes');
+  await expect(page.locator('[data-role="bilan"]')).toContainText('3 factures cochées, dont 1 en partie · 3 lignes sur 4');
+  await expect(page.locator('[data-role="pas-proposees"]')).toContainText('Contrôles à finir');
+  await capturer(page, 'e1-liste');
+  await page.locator('[data-action="tout-cocher"]').click(); // « Tout décocher »
+  await expect(bouton(page)).toBeDisabled();
+  await page.locator('[data-action="tout-cocher"]').click(); // « Tout cocher »
+  await expect(bouton(page)).toHaveText('Envoyer les achats cochés · 4 lignes');
+});
+
+test('L5-03 et L5-13 récapitulatif, envoi, puis le résultat avec les problèmes en haut', async ({ page }) => {
+  const lot = { lot_id: uid(30), termine: true, envois: [
+    envoi(1, 'envoye_verifie', 1940), envoi(2, 'refuse', 620, { message: 'Ce chantier est terminé dans le logiciel de chantier : l’envoi est refusé.' }),
+    envoi(3, 'a_verifier', 1870, { ecart: 'Montant : attendu 1 870,00 €, trouvé 1 780,00 €.' })] };
+  await ouvrir(page, { etats: [{ lot_id: uid(30), termine: false, envois: [envoi(1, 'en_cours', 1940, { parti: false }), envoi(2, 'prepare', 620, { parti: false }), envoi(3, 'prepare', 1870, { parti: false })] }, lot] });
+  await bouton(page).click();
+  const recap = page.getByRole('dialog');
+  await expect(recap).toContainText('Rien n’est encore parti');
+  await capturer(page, 'e4-recapitulatif');
+  expect(await appels(page, 'envois_lancer')).toHaveLength(0);
+  await recap.getByRole('button', { name: 'Oui, envoyer ces 4 lignes' }).click();
+  await expect(page.locator('[data-etape="1"]')).toContainText('factures sur 3');
+  await capturer(page, 'e5-avancement');
+  await expect(page.locator('[data-role="envoi-titre"]')).toHaveText('Envoi terminé : 1 envoyée · 1 refusée · 1 à vérifier');
+  const rangees = page.locator('[data-role="resultat"] tbody tr');
+  await expect(rangees.first()).toContainText('Envoi refusé');
+  await expect(rangees.nth(1)).toContainText('Ne la renvoie pas : elle serait comptée deux fois.');
+  expect((await appels(page, 'envois_lancer'))[0].corps).toMatchObject({ empreinte: 'e1', mots: 'Oui, envoyer ces 4 lignes' });
+  await capturer(page, 'e6-resultat');
+});
+
+test('L5-23 pas branché : bandeau jaune, bouton grisé ; thème sombre', async ({ page }) => {
+  await ouvrir(page, { lu: { branche: false } }, { theme: 'sombre' });
+  await expect(page.locator('[data-role="pas-branche"]')).toContainText('n’est pas branché');
+  await expect(bouton(page)).toBeDisabled();
+  await capturer(page, 'e11-pas-branche-sombre');
+});
+
+test('L5-11 vide, et historique', async ({ page }) => {
+  await ouvrir(page, { lu: { parts: [] }, historique: [envoi(1, 'envoye_verifie', 1940)] });
+  await expect(page.locator('[data-etat="vide"]')).toHaveText('Aucun achat à envoyer');
+  await page.locator('[data-action="historique"]').click();
+  await expect(page.locator('[data-role="historique"]')).toContainText('F-2612-1');
+});
+
+test('L5-11 lecture en panne : la phrase et Réessayer', { annotation: { type: 'erreurs-reseau-attendues', description: 'le faux serveur répond une erreur' } }, async ({ page }) => {
+  await ouvrir(page, { panne: ['envois_lire'] });
+  await expect(page.locator('[data-etat="erreur"]')).toContainText('Les achats n’ont pas pu être lus.');
+  await page.evaluate(() => { window.__envoi.panne = []; });
+  await page.locator('[data-action="relire"]').click();
+  await expect(bouton(page)).toBeVisible();
+});
+
+test('L5-21 mode autonome : l’écran n’existe pas', async ({ page }) => {
+  await semerFicheEmulateur({ projet: PROJET, hote: new URL(FIRESTORE).host, document: 'ecran', fiche: { ...ECRAN_PARCOURS, modules: ['achatsfactures', 'rentabilite'] } });
+  await poserFauxEnvoi(page, { lu: { mode: 'autonome' } });
+  await connecter(page, JEROME, { route: 'rentabilite/envoyer', attendreAccueil: false });
+  await expect(page).toHaveURL(/rentabilite\/liste/);
+});

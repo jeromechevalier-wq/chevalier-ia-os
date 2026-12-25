@@ -127,6 +127,8 @@ export const ACTIONS_PAR_LA_PORTE = Object.freeze({
   regles_lire: 'regles_lire', regles_regler: 'regles_regler', regles_cases_fiabilite: 'regles_cases_fiabilite', regles_exporter: 'regles_exporter',
   // 187 (rentabilité d'un chantier) : changer le vendu, régler le mode (porte seulement ; sans bouton avant l'écran).
   changer_vendu_chantier: 'changer_vendu_chantier', regler_mode_rentabilite: 'regler_mode_rentabilite',
+  // 209 : « Envoyer les achats » (porte seulement, écran seulement).
+  envois_lire: 'envois_lire', envois_recapitulatif: 'envois_recapitulatif', envois_lancer: 'envois_lancer', envois_etat: 'envois_etat', envois_verifier: 'envois_verifier', envois_historique: 'envois_historique', envois_noter: 'envois_noter', envois_regler_depart: 'envois_regler_depart',
 });
 /** Champs renommés pour la porte (le corps du webhook de Supabase, lui, ne change pas). */
 const CHAMPS_POUR_LA_PORTE = Object.freeze({
@@ -144,7 +146,8 @@ export const ACTIONS_PORTE_SEULEMENT = Object.freeze(['modifier_fournisseur', 'm
   'acquitter_point', 'annuler_acquittement', 'choisir_agence', 'compter_essai', 'changer_agence', 'poser_agence', 'retirer_agence',
   'suggerer_negociation', 'ouvrir_negociation', 'regler_reference_negociation', 'regles_lire', 'regles_regler', 'regles_cases_fiabilite', 'regles_exporter',
   'valider_lien_bl', 'refuser_lien_bl', 'reprendre_lien_bl', 'defaire_lien_bl', 'corriger_numero_bl',
-  'changer_vendu_chantier', 'regler_mode_rentabilite']);
+  'changer_vendu_chantier', 'regler_mode_rentabilite',
+  'envois_lire', 'envois_recapitulatif', 'envois_lancer', 'envois_etat', 'envois_verifier', 'envois_historique', 'envois_noter', 'envois_regler_depart']);
 /**
  * PR A57 : action de la porte qui a, pour une base Supabase (la maison de Jérôme), une action d'avant qui fait le même geste. Son n8n ne connaît pas
  * annuler_refus_suggestion, mais sa base garde encore le refus : « reprendre_suggestion » remet la même suggestion (même référence, même coefficient).
