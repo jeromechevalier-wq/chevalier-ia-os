@@ -6,7 +6,6 @@
 // Écart avec l'appli d'origine : elle lisait les factures AVEC leurs jointures (`chantiers(nom)`, `etablissements_fournisseur(siret)`) ; le client de la base ne lit que des colonnes nommées
 // d'une seule table : les chantiers et les agences sont lus à part, puis rattachés ici (même résultat : `f.chantiers = { nom }`, `f.etablissements_fournisseur = { siret }`).
 // De même, « combien de lignes par facture à valider » se lit sur `lignes_facture` filtrée par identifiants (par paquets), sans la jointure `factures!inner(statut)`.
-import { vueAbsente } from '../achatscommun/periode-base.js';
 import { avecSirenAffiche, reconnusValables, ibanReconnuDeLigne } from './controles.js';
 import { favorisDeReponse } from '../achatscommun/favoris.js'; // directement : ce fichier est lu au démarrage, un relais de plus y compterait
 import { filtresBaseDeLaVue, appliquerVue, VUE_A_VALIDER } from './vues.js';
@@ -366,7 +365,7 @@ export async function lireSupprimes(client) {
     const r = await client.lire('v_achats_supprimes', { colonnes: COLONNES_SUPPRIMES, tri: [{ col: 'supprime_le', asc: false }, 'objet_id'] });
     return r.lignes ?? [];
   } catch (e) {
-    if (vueAbsente(e)) return null;
+    if ((e?.statut === 404 || e?.codeServeur === 'relation_inconnue' || e?.codeServeur === 'lecture_refusee') /* vue absente (206 pas installée) */) return null;
     throw e;
   }
 }

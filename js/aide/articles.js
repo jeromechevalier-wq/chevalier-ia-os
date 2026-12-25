@@ -26,6 +26,9 @@ export const suppressionPresente = (actions = ACTIONS_PAR_LA_PORTE) => 'supprime
 /** La saisie à la main d'une facture (sans PDF) : même principe. */
 export const saisieMainPresente = (actions = ACTIONS_PAR_LA_PORTE) => 'saisir_facture_main' in actions;
 const sansSaisieMain = () => !saisieMainPresente();
+// Pour les `si` des articles : ils reçoivent les modules de la personne, à ne pas prendre pour la liste des actions.
+const avecSaisieMain = () => saisieMainPresente();
+const avecSuppression = () => suppressionPresente();
 const avecCourrier = (modules) => modules.includes('courrier');
 
 /**
@@ -40,7 +43,7 @@ export const ARTICLES = Object.freeze([
     parties: [
       { titre: 'Envoyer le PDF', etapes: [
         ['Dans le menu **Achats**, clique sur **Toutes**, puis sur le bouton **+ Facture**.', 'facture-bouton'],
-        ['Choisis **J’ai le PDF**.', 'facture-choix', saisieMainPresente],
+        ['Choisis **J’ai le PDF**.', 'facture-choix', avecSaisieMain],
         ['La fenêtre te demande le fichier. Il doit faire 10 Mo au plus.', 'facture-fenetre'],
         ['Choisis le fichier. Son nom et sa taille s’affichent. Clique sur **Envoyer**.', 'facture-fichier'],
         ['La facture arrive dans la liste après sa lecture.', 'facture-lue'],
@@ -54,7 +57,7 @@ export const ARTICLES = Object.freeze([
     lies: ['verifier-une-facture', 'saisir-une-facture'],
   },
   {
-    id: 'saisir-une-facture', section: 'achats', module: 'achatsfactures', si: saisieMainPresente, titre: 'Saisir une facture à la main',
+    id: 'saisir-une-facture', section: 'achats', module: 'achatsfactures', si: avecSaisieMain, titre: 'Saisir une facture à la main',
     intro: 'Pour noter une facture que tu n’as pas encore.',
     parties: [{ titre: 'La saisie', etapes: [
       ['Clique sur **+ Facture**, puis sur **Je la saisis à la main**.', 'facture-choix'],
@@ -126,7 +129,7 @@ export const ARTICLES = Object.freeze([
     lies: ['rejeter-une-facture'],
   },
   {
-    id: 'supprimer-une-piece', section: 'achats', module: 'achatsfactures', si: suppressionPresente, titre: 'Supprimer une facture ou un bon de livraison',
+    id: 'supprimer-une-piece', section: 'achats', module: 'achatsfactures', si: avecSuppression, titre: 'Supprimer une facture ou un bon de livraison',
     intro: 'Rien n’est effacé : la pièce est cachée, avec une trace. Tu peux la remettre.',
     parties: [{ titre: 'Supprimer et remettre', etapes: [
       ['Pour une facture, ouvre le menu **…** de sa ligne, puis **Supprimer**. Pour un bon, clique sur **Supprimer** à l’étape **Bons de livraison**.'],

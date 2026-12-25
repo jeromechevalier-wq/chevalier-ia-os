@@ -35,6 +35,7 @@ test('aide : on ne voit que les articles de ses modules ; « Supprimer » seulem
   assert.equal(suppressionPresente({ supprimer_facture: 'supprimer_facture' }), true);
   const la = articlesVisibles(['achatsfactures']).some((a) => a.id === 'supprimer-une-piece');
   assert.equal(la, suppressionPresente());
+  assert.equal(la, true, 'la fonction est là : son article s’affiche');
 });
 
 test('aide : la saisie à la main seulement si la fonction est là ; le Courrier seulement avec son module', () => {
