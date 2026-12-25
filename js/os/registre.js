@@ -228,10 +228,10 @@ export const MODULES_DECLARES = geler([
     prefixe: 'tresorerie',
     seulJerome: true,
     surReglage: true,
-    reglages: { sections: [{ id: 'reglages-export-tresorerie', libelle: 'Sauvegarde' }, { id: 'reglages-courriel-tresorerie', libelle: 'E-mail hebdomadaire' }, { id: 'reglages-reprise-tresorerie', libelle: 'Reprise du classeur' }], resume: 'Le tableau se lit dans la base de l’espace.' }, // PR 7 : l'export Excel est dans Réglages > Trésorerie > Sauvegarde
+    reglages: { icone: 'calendar', sections: [{ id: 'reglages-export-tresorerie', libelle: 'Sauvegarde' }, { id: 'reglages-courriel-tresorerie', libelle: 'E-mail hebdomadaire' }, { id: 'reglages-reprise-tresorerie', libelle: 'Reprise du classeur' }], resume: 'Le tableau se lit dans la base de l’espace.' }, // PR 7 : l'export Excel est dans Réglages > Trésorerie > Sauvegarde
     entreeMenu: 'tresorerie/tableau',
     // 16/12/2026 (PR « Trésorerie A », décision de Jérôme) : le tableau s'appelle « Échéancier » et la Prévision devient une page à elle, « Solde à venir » (adresse `tresorerie/prevision` gardée) ;
-    // le menu montre ces écrans en 3 rubriques titrées (GROUPES_MENU, groupe `tresorerie`).
+    // le menu montre ces écrans en 3 rubriques titrées (GROUPES_MENU, groupe `comptabilite`).
     ecrans: [{ route: 'tresorerie/tableau', libelle: 'Échéancier', icone: 'calendar' }, { route: 'tresorerie/prevision', libelle: 'Solde à venir', icone: 'chart-column' }, { route: 'tresorerie/societes', libelle: 'Sociétés', icone: 'building-2' }, { route: 'tresorerie/repetitions', libelle: 'Dépenses qui reviennent', icone: 'refresh-cw' }, { route: 'tresorerie/historique', libelle: 'Historique', icone: 'history' }],   // `historique` : H1 (17/12/2026)
     collections: [], // données dans la base de l'espace
     outilsMcp: [], // rien au catalogue commun : les 4 outils de lecture sont à part (mcp/outils/tresorerie.js), jamais chez les clients de la plateforme ; salaires regroupés sans nom
@@ -241,7 +241,7 @@ export const MODULES_DECLARES = geler([
     // Prévisionnel (PR 6, 12/12/2026) : le tableau Excel du prévisionnel d'une entreprise (une ligne par poste, une colonne par mois), affiché avec SES couleurs ; PR 7 : corriger au crayon, valider, exporter (les documents
     // en PR 8). Module d'UN SEUL client (exception à la règle « d'abord chez Jérôme » du 18/10/2026, décision de Jérôme du 10/12/2026) : ÉTEINT par défaut (jamais monté sans le champ `modules` d'une maison qui le liste).
     // Lu par les actions `previsionnel_*` de la porte (jamais n8n, jamais l'assistant : aucun outil MCP, les chiffres contiennent des salaires). Même régime que la Trésorerie : `seulJerome` (jamais sur la plateforme
-    // des clients) et `surReglage`. Sa PROPRE entrée de menu, dans son propre bloc (décision du 11/12/2026, écart au dessin 1-menu-apres qui la montrait sous « Pilotage ») : il marche sans les Achats.
+    // des clients) et `surReglage`. Au menu : la fiche « Prévisionnel » du module « Comptabilité » (25/12/2026, GROUPES_MENU) : il marche sans les Achats ni la Trésorerie.
     // La personne est contrôlée par le serveur à chaque appel (comptes_previsionnel ou comptes_jerome_seul) ; l'entrée du menu est cachée aux comptes non listés (js/os/comptes-maison.js, affichage seulement).
     id: 'previsionnel',
     nom: 'Prévisionnel',
@@ -483,7 +483,7 @@ export const MODULES_DECLARES = geler([
   {
     id: 'tableauachats',
     nom: 'Tableau de bord des achats', // 23/12/2026 : le tableau de bord en une page remplace l'ancien « Tableau de bord 2 » à onglets
-    version: '2.1.0', // 2.1.0 (24/12/2026) : le rapport des achats par catégorie de dépense (« Rapports »)
+    version: '2.2.0', // 2.2.0 (25/12/2026) : la ligne « Catégorie à choisir » du rapport ouvre la liste exacte de ses factures. 2.1.0 (24/12/2026) : le rapport par catégorie de dépense (« Rapports »)
     libelleMenu: 'Tableau de bord des achats',
     iconeMenu: 'chart-column',
     prefixe: 'tableauachats',
@@ -586,7 +586,7 @@ export function versionsDesModules() {
 export const COMPTEURS_SUIVIS = geler(['courrier.pieces-a-valider', 'achats.factures-a-examiner']);
 
 /** Colonne des modules (23/12/2026, disposition « façon Gmail ») : l'ordre du dessin validé ; un module qui n'y est pas vient après, dans l'ordre du registre. */
-export const ORDRE_COLONNE = geler(['crm', 'achats', 'devis', 'devisbase', 'tresorerie', 'previsionnel', 'courrier']);
+export const ORDRE_COLONNE = geler(['crm', 'achats', 'devis', 'devisbase', 'comptabilite', 'courrier']);
 
 export const GROUPES_MENU = geler([
   {
@@ -655,29 +655,32 @@ export const GROUPES_MENU = geler([
     ordreReglages: [],
   },
   {
-    // Trésorerie (16/12/2026, dessin « écran complet » validé par Jérôme, point 1) : UN seul module, montré en 3 rubriques titrées comme le bloc Achats (2e exception à « pas de titres
-    // de groupes », docs/consignes-ui.md). L'identifiant du groupe = celui du module : « Modules actifs », Réglages › Trésorerie et le masquage par compte (comptes-maison.js) ne changent pas.
-    // CHAQUE entrée porte `module: 'tresorerie'` (blocsDuMenu ne garde une entrée de rubrique que si son module est actif). « Échéancier » est la seule à porter le préfixe : une adresse
-    // inconnue du module l'allume ; les trois autres s'allument par leur chemin exact (entreesAllumees).
-    id: 'tresorerie',
-    nom: 'Trésorerie',
-    libelleMenu: 'Trésorerie',
-    iconeMenu: 'calendar', // 23/12/2026 : l'euro est celui d'Achats, juste au-dessus dans la colonne des modules
-    modules: ['tresorerie'],
+    // Comptabilité (25/12/2026, demande de Jérôme) : UN bouton dans la colonne des modules, deux « fiches » dans son menu : Trésorerie (ses 3 rubriques titrées du 16/12/2026, inchangées)
+    // puis Prévisionnel. `menuSeul` : le groupe ne range que le MENU ; « Modules actifs », Réglages › Trésorerie et Réglages › Prévisionnel restent ceux de chaque module (groupeDuModule
+    // l'ignore). CHAQUE entrée porte son `module` (blocsDuMenu ne garde que les entrées des modules actifs, donc jamais ceux que le compte n'a pas le droit de voir) ; `fiche` = le titre
+    // du bloc dans le menu. « Échéancier » porte le préfixe : une adresse inconnue du module l'allume ; les autres s'allument par leur chemin exact (entreesAllumees).
+    id: 'comptabilite',
+    nom: 'Comptabilité',
+    libelleMenu: 'Comptabilité',
+    iconeMenu: 'briefcase', // ni l'euro (Achats) ni un écran précis
+    menuSeul: true,
+    modules: ['tresorerie', 'previsionnel'],
     rubriques: [
-      { titre: 'Suivre l’argent', entrees: [
+      { fiche: 'Trésorerie', titre: 'Suivre l’argent', entrees: [
         { module: 'tresorerie', chemin: 'tresorerie/tableau', libelle: 'Échéancier', icone: 'calendar', prefixe: 'tresorerie' },
         { module: 'tresorerie', chemin: 'tresorerie/historique', libelle: 'Historique', icone: 'history' },   // H1 (17/12/2026) : tous les changements, juste sous « Échéancier »
       ] },
-      { titre: 'Prévoir', entrees: [
+      { fiche: 'Trésorerie', titre: 'Prévoir', entrees: [
         { module: 'tresorerie', chemin: 'tresorerie/prevision', libelle: 'Solde à venir', icone: 'chart-column' },
       ] },
-      { titre: 'Références', entrees: [
+      { fiche: 'Trésorerie', titre: 'Références', entrees: [
         { module: 'tresorerie', chemin: 'tresorerie/societes', libelle: 'Sociétés', icone: 'building-2' },
         { module: 'tresorerie', chemin: 'tresorerie/repetitions', libelle: 'Dépenses qui reviennent', icone: 'refresh-cw' },
       ] },
+      { fiche: 'Prévisionnel', titre: null, entrees: [
+        { module: 'previsionnel', chemin: 'previsionnel/tableau', libelle: 'Tableau', nomPage: 'Prévisionnel', icone: 'columns-3', prefixe: 'previsionnel' },
+      ] },
     ],
-    ordreReglages: [],
   },
 ]);
 
@@ -693,9 +696,9 @@ export function modulesDeNom(nom) {
   return Object.prototype.hasOwnProperty.call(INTERRUPTEURS, nom) ? [...INTERRUPTEURS[nom]] : [identifiantActuel(nom)];
 }
 
-/** Groupe de menu d'un module technique (objet de GROUPES_MENU), ou null s'il forme son propre bloc. */
+/** Groupe d'un module technique (objet de GROUPES_MENU : un seul bloc au menu, aux Réglages et dans « Modules actifs »), ou null s'il forme son propre bloc. Les groupes `menuSeul` ne comptent pas. */
 export function groupeDuModule(idModule) {
-  const g = GROUPES_MENU.find((x) => x.modules.includes(idModule));
+  const g = GROUPES_MENU.find((x) => !x.menuSeul && x.modules.includes(idModule));
   return g ?? null;
 }
 
@@ -852,12 +855,12 @@ export function devisSansAffaires(actifs) {
  * `entrees` contient tous les écrans du bloc (une entrée « horsMenu » porte l'indicateur) ; `sections` ne contient que ce que le menu principal montre. Un bloc sans section n'a pas de place dans le menu.
  * Les modules d'un même groupe (GROUPES_MENU) ne forment qu'un bloc ; les autres ont chacun le leur. Un bloc sans module actif n'existe pas.
  */
-export function blocsDuMenu(actifs, { visibles = [], supplements = [] } = {}) {
+export function blocsDuMenu(actifs, { visibles = [], supplements = [], sansMenuSeul = false } = {}) {
   const blocs = [];
   for (const m of MODULES_DECLARES) {
     if (!actifs.includes(m.id)) continue;
     if (!m.ecrans.length && !m.entreeMenu) continue; // module sans écran : ni bloc ni entrée dans le menu
-    const groupe = groupeDuModule(m.id);
+    const groupe = sansMenuSeul ? groupeDuModule(m.id) : (GROUPES_MENU.find((g) => g.modules.includes(m.id)) ?? null);
     const id = groupe ? groupe.id : m.id;
     let bloc = blocs.find((b) => b.id === id);
     if (!bloc) {
@@ -903,9 +906,11 @@ export function blocsDuMenu(actifs, { visibles = [], supplements = [] } = {}) {
     bloc.titres = bloc.sections.map(() => null);
     // Menu rangé par métiers (A21) : les rubriques remplacent les sections ; `titres` (même ordre que `sections`) porte le titre de chaque rubrique.
     if (groupe?.rubriques) {
-      const rubriques = groupe.rubriques.map((r) => ({ titre: r.titre, entrees: r.entrees.filter((e) => bloc.modules.includes(e.module)).map((e) => ({ ...e })) })).filter((r) => r.entrees.length);
+      const rubriques = groupe.rubriques.map((r) => ({ fiche: r.fiche ?? null, titre: r.titre, entrees: r.entrees.filter((e) => bloc.modules.includes(e.module)).map((e) => ({ ...e })) })).filter((r) => r.entrees.length);
       bloc.sections = rubriques.map((r) => r.entrees);
       bloc.titres = rubriques.map((r) => r.titre);
+      // Fiches (Comptabilité) : le titre de fiche est posé sur la première rubrique montrée de chacune, null sur les suivantes.
+      if (rubriques.some((r) => r.fiche)) bloc.fiches = rubriques.map((r, i) => (r.fiche !== rubriques[i - 1]?.fiche ? r.fiche : null));
       if (groupe.familles) bloc.familles = true; // noms de familles, vues décalées (Achats)
     }
   }
@@ -923,12 +928,12 @@ function rangOu(liste, valeur) {
  * `masques` (A51, 29/11/2026) : modules cachés (reglages_maison/ecran.modules_masques) : leur bloc sort de la liste, comme du menu.
  */
 export function reglagesDesModules(actifs, { masques = [] } = {}) {
-  return blocsDuMenu(actifs.filter((id) => !masques.includes(id))).map((bloc) => {
+  return blocsDuMenu(actifs.filter((id) => !masques.includes(id)), { sansMenuSeul: true }).map((bloc) => {
     const groupe = GROUPES_MENU.find((g) => g.id === bloc.id);
     const sections = bloc.modules.flatMap((idModule) => (moduleDeclare(idModule).reglages?.sections ?? []).map((s) => ({ ...s, module: idModule })));
     if (groupe?.ordreReglages) sections.sort((a, b) => rangOu(groupe.ordreReglages, a.id) - rangOu(groupe.ordreReglages, b.id));
     const resume = bloc.modules.map((id) => moduleDeclare(id).reglages?.resume).find(Boolean) ?? '';
-    return { id: bloc.id, libelle: bloc.libelle, icone: bloc.icone, modules: bloc.modules, resume, sections, ouvrir: bloc.entrees[0]?.chemin ?? null };
+    return { id: bloc.id, libelle: bloc.libelle, icone: moduleDeclare(bloc.id)?.reglages?.icone ?? bloc.icone, modules: bloc.modules, resume, sections, ouvrir: bloc.entrees[0]?.chemin ?? null };
   });
 }
 

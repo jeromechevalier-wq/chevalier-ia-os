@@ -117,9 +117,9 @@ describe('T1.X1 le classeur complet', () => {
     assert.equal(s.texte('A1'), 'Trésorerie : Sociétés');
     assert.equal(s.texte('A4'), 'SOCIÉTÉ');
     assert.deepEqual([s.texte('A5'), s.texte('A6')], ['Société A', 'Société B']);
-    assert.deepEqual([s.texte('B5'), s.texte('C5'), s.texte('D5'), s.texte('E5')], ['fournisseur', 'TVA', 'oui', 'Fournisseur A']);
-    assert.equal(jourDeSerie(s.nombre('F5')), '2026-12-01');
-    assert.equal(s.texte('F6'), '–');
+    assert.deepEqual([s.texte('B5'), s.texte('C5'), s.texte('D5')], ['fournisseur', 'oui', 'Fournisseur A']);
+    assert.equal(jourDeSerie(s.nombre('E5')), '2026-12-01');
+    assert.equal(s.texte('E6'), '–');
     const d = o.feuille('Dépenses qui reviennent');
     assert.deepEqual([d.texte('A5'), d.texte('C5'), d.texte('D5'), d.nombre('E5'), d.texte('F5'), d.texte('G5')], ['Société A', 'chaque mois', '15', 100, '–', 'prélèvement']);
     const so = o.feuille('Soldes saisis');
@@ -127,6 +127,19 @@ describe('T1.X1 le classeur complet', () => {
     const h = o.feuille('Historique');
     assert.deepEqual(['A', 'B', 'C', 'D', 'E', 'F'].map((c) => h.texte(`${c}5`)), ['15/12/2026 10:30', 'alice@exemple.test', 'à l’écran', 'date de paiement changée', 'Société A', 'A-1']);
     assert.deepEqual(['C', 'D', 'E', 'G'].map((c) => h.texte(`${c}6`)), ['automatique', 'ligne créée à l’avance par une dépense qui revient', '–', '–']);
+  });
+  test('SF-3 la feuille Sociétés n’a plus la colonne FAMILLE, les autres restent alignées', () => {
+    const s = ouvrir(complet().octets).feuille('Sociétés');
+    assert.deepEqual(['A', 'B', 'C', 'D', 'E'].map((c) => s.texte(`${c}4`)), ['SOCIÉTÉ', 'SENS', 'SALAIRES', 'FOURNISSEUR DES ACHATS', 'ARCHIVÉE LE']);
+    assert.doesNotMatch(s.brut, /FAMILLE|>TVA<|>cotisations</);
+    assert.ok(!s.texte('F4'));
+  });
+  test('SF-3 l’historique lisible ne dit plus la famille, même dans un objet imbriqué ; seule la famille changée : « – »', () => {
+    assert.equal(texteChangement({ famille: 'tva' }), '–');
+    assert.equal(texteChangement({ nom: 'Société A', famille: 'normal' }), 'nom : Société A');
+    const fusion = texteChangement({ gardee: { nom: 'Société A', famille: 'tva' }, absorbee: { nom: 'Société B', famille: 'cotisations' } });
+    assert.match(fusion, /Société A.*Société B/);
+    assert.doesNotMatch(fusion, /famille|TVA|cotisations/i);
   });
   test('T1.X1 chaque action de la liste fermée de la base (migrations 082 à 087, puis 101, 199 et 200) a son mot en clair', () => {
     const sql = ['082_tresorerie.sql', '083_tresorerie_pont.sql', '084_tresorerie_societes_repetitions.sql', '087_tresorerie_reprise.sql', '101_tresorerie_doublons.sql', '199_tresorerie_montant_paye_fige.sql', '200_tresorerie_reporter_paiement.sql']

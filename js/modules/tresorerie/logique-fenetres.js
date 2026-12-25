@@ -111,7 +111,6 @@ export const MOYENS_CHOIX = Object.freeze([
 ]);
 /** Le moyen en toutes lettres (« Virement »), pour les phrases ; le tableau garde l'abréviation. */
 export const libelleMoyen = (m) => MOYENS_CHOIX.find((x) => x.valeur === m)?.libelle ?? moyenCourt(m);
-export const FAMILLES_CHOIX = Object.freeze([{ valeur: 'normal', libelle: 'Normal' }, { valeur: 'cotisations', libelle: 'Cotisations' }, { valeur: 'tva', libelle: 'TVA' }]);
 
 // ————— Euros tapés ↔ centimes —————
 /** « 1 234,56 », « 100 », « 100,5 », « 100.50 » → centimes entiers ; null si ce n'est pas un montant (ou négatif : le signe vient de la société et de l'avoir, jamais de la saisie). */

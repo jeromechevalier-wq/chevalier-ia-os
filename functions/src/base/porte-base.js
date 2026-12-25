@@ -109,6 +109,8 @@ export const RPC_NAVIGATEUR = Object.freeze(['lister_favoris_os', 'basculer_favo
   'unite_reference_impact',
   // 195 (24/12/2026) : le rapport des achats par catégorie (lecture seule, fonction stable) : écran « Rapports » ; aussi à l'assistant, jamais à n8n.
   'rapport_categories_achat',
+  // 203 (25/12/2026) : les factures comptées dans la ligne « Catégorie à choisir » du rapport (lecture seule) : l'écran seulement, pas l'assistant, jamais n8n.
+  'rapport_categories_factures',
   // 187 (rentabilité) : les factures d'UN chantier avec leurs catégories (le détail du chiffre « Achats »). Lecture seule (fonction stable) ; ouverte AVANT l'écran.
   'rentabilite_factures_chantier',
   // 187 (rentabilité) : le mode en service (autonome ou relie), lu par les Réglages du module. Lecture seule (fonction stable) ; écran seulement (ni n8n ni assistant).
@@ -405,6 +407,7 @@ export const RPC_INTERDITES_N8N = Object.freeze(['poser_socle', 'poser_reflet', 
   // 156 et 137 (machine à calculer les hausses, PR 2a) : proposer, ouvrir et régler une négociation (gestes d'une personne) ; refaire les carnets (la routine du jour) : jamais par /rpc pour n8n.
   'suggerer_negociation', 'ouvrir_negociation', 'regler_reference_negociation', 'carnets_passage_du_jour', 'refaire_carnets_article', 'carnets_refaire_tout',
   'rapport_categories_achat', // 195 : le rapport des achats par catégorie : l'écran et l'assistant seulement ; fermé aussi à n8n par la base (revoke)
+  'rapport_categories_factures', // 203 (25/12/2026) : les factures de sa ligne jaune : l'écran seulement ; fermé aussi à n8n par la base (revoke)
 ]); // 097 (C3-1) : notes et unité d'un article interne, gestes d'une personne ; fermées aussi à n8n par la base (revoke)
 /**
  * A1 (29/11/2026) : la voie de n8n FERMÉE. La marque est une fonction de la base (porte_n8n_fermee, créée par fermer_voie_n8n() de 023, retirée par

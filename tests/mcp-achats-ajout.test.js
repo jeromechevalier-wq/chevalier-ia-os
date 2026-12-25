@@ -67,6 +67,7 @@ describe('Achats par l’assistant : ajouter une facture en PDF (lien d’envoi)
     assert.equal(r.usageUnique, true);
     assert.match(r.commandeAvecTerminal, /curl .*-X PUT .*application\/pdf.*facture%20fournisseur\.pdf/);
     assert.ok(r.etapeSuivante.includes('lister_factures_achat'));
+    assert.match(r.etapeSuivante, /une facture déjà comptée ou refusée|sur une facture déjà comptée ou refusée/); // C-9
     assert.equal(s.reservees(), 1, 'un lien compte comme une écriture');
     // le lien garde le compte vérifié (minuscules) et PAS de fiche cible ; rien d'autre n'est créé tant qu'aucun fichier n'arrive
     const [l] = liens(s);

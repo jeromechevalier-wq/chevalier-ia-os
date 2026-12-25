@@ -126,8 +126,8 @@ let generationEcritures = 0;
 const RPC_DE_LECTURE = new Set(['lister_preferences_personnes', 'lister_favoris_os', 'liste_unites', 'demander_ticket_n8n',
   // C3-2a (097) : ce que touche un changement d'unité d'un article interne (fonction stable, lue à chaque ouverture de la fiche : elle ne doit pas vider les instantanés).
   'unite_reference_impact',
-  // 195 : le rapport des achats par catégorie (fonction stable, lecture seule).
-  'rapport_categories_achat',
+  // 195 : le rapport des achats par catégorie (fonction stable, lecture seule), et 203 : les factures de sa ligne jaune.
+  'rapport_categories_achat', 'rapport_categories_factures',
   // 187 : le mode de la rentabilité (fonction stable, lecture seule, lue à chaque ouverture des Réglages).
   'rentabilite_mode',
   // Préférences d'affichage de la personne (colonnes, vues) : elles ne changent aucune donnée lue par les écrans.
@@ -136,7 +136,10 @@ const RPC_DE_LECTURE = new Set(['lister_preferences_personnes', 'lister_favoris_
 // PERF1 · P2 : `compteurs_menu` (les chiffres du menu, lecture seule) : relu chaque minute, il ne doit pas vider les instantanés des écrans.
 // PERF1 · P5 : `page_facture` (toutes les lectures de la page d'une facture, lecture seule) : chaque ouverture d'une facture ne doit pas vider les instantanés ni la réserve.
 // H2 (18/12/2026) : `historique_achats` (l'écran « Historique » des Achats, lecture seule) : même règle. PR 12d-2 : `achats_reperes_lot_etat` (l'état de la section temporaire « Outils », lecture seule) : même règle.
-const ACTION_DE_LECTURE = (nom, corps) => nom === 'rechercher_achats' || nom === 'compteurs_menu' || nom === 'page_facture' || nom === 'historique_achats' || nom === 'comptage_interrupteur' || nom === 'achats_reperes_lot_etat'
+// A2a (25/12/2026) : `recalculer_controles` (demandée à chaque ouverture de la liste des Factures) n'écrit que le statut RANGÉ des contrôles, qu'aucun écran ne lit tant que
+// l'interrupteur `controles_factures_source` est sur « ecran » : comptée comme une écriture, chaque ouverture viderait les instantanés de tous les écrans.
+// À REVOIR le jour où un écran lira le statut rangé.
+const ACTION_DE_LECTURE = (nom, corps) => nom === 'recalculer_controles' || nom === 'rechercher_achats' || nom === 'compteurs_menu' || nom === 'page_facture' || nom === 'historique_achats' || nom === 'comptage_interrupteur' || nom === 'achats_reperes_lot_etat'
   || (nom === 'suggestions_articles' && corps?.etape === 'etat') || (nom === 'achats_lancer_lecture_courrier' && corps?.etat === true);
 export function estEcriture(chemin, corps) {
   const c = String(chemin).split('?')[0];

@@ -115,11 +115,13 @@ const estMouvementNeuf = async (cx, ids) => (await cx.interroger(SQL.lignesNeuve
 /** Les champs d'une correction qui n'ont pas de sens pour un mouvement du nouveau modèle (personne en face, avoir, pièce) : refusés par le service. */
 const CHAMPS_REFUSES_SUR_MOUVEMENT = Object.freeze(['societe_id', 'avoir', 'numero', 'date_piece']);
 
+// La « Famille » d'une société n'est plus montrée (25/12/2026) : la base avertit encore à la fusion (migration 084), l'avertissement s'arrête ici.
+const AVERTISSEMENTS_CACHES = new Set(['famille_differente']);
 /** Une ligne de la fonction → { id, echeance_id?, avertissements } (jamais le texte brut d'une erreur). */
 function lireResultat(rows) {
   const r = rows?.[0]?.r;
   if (!objet(r) || r.ok !== true) throw new Error('résultat inattendu de la base');
-  const sortie = { id: typeof r.id === 'string' ? r.id : null, avertissements: Array.isArray(r.avertissements) ? r.avertissements.filter((a) => objet(a) && typeof a.code === 'string' && typeof a.message === 'string').map((a) => ({ code: a.code, message: a.message })) : [] };
+  const sortie = { id: typeof r.id === 'string' ? r.id : null, avertissements: Array.isArray(r.avertissements) ? r.avertissements.filter((a) => objet(a) && typeof a.code === 'string' && typeof a.message === 'string' && !AVERTISSEMENTS_CACHES.has(a.code)).map((a) => ({ code: a.code, message: a.message })) : [] };
   if (typeof r.echeance_id === 'string') sortie.echeance_id = r.echeance_id;
   for (const c of ['lignes', 'repetitions', 'creees']) if (Number.isInteger(r[c])) sortie[c] = r[c];
   if (typeof r.deja === 'boolean') sortie.deja = r.deja;   // T2 : « Ce sont deux factures » déjà notée

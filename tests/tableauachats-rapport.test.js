@@ -73,7 +73,7 @@ describe('R5 logique du rapport par catégorie', () => {
     assert.throws(() => construireRapport([r('2026-11-01', 'materiaux', null)], '2026-11-01', AUJOURDHUI), /reponse_illisible/);
   });
 
-  test('R5-4 (C17) la ligne jaune mène aux factures avec le schéma de la liste ; ?mois lu et écrit ; futur ou invalide : dernier mois complet', () => {
+  test('R5-4 (C17) l’ancienne liste (repli sans 203) suit le schéma de la liste ; ?mois lu et écrit ; futur ou invalide : dernier mois complet', () => {
     const defauts = Object.fromEntries(SCHEMA_FACTURES.map((c) => [c.cle, c.defaut]));
     const a = adresseACategoriser('2026-11-01');
     assert.equal(a.chemin, 'achatsfactures/liste');

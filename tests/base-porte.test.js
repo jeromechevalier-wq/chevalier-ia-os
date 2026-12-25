@@ -4,6 +4,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { EventEmitter } from 'node:events';
 import {
   creerGestionnaireBasePorte, validerConfiguration, creerLecteurConfiguration, creerLecteurCleN8n, ConfigurationAbsente, jetonLien, jetonLienValide,
   egalTempsConstant, ligneDeJournalPorte, RPC_NAVIGATEUR, NOM_SECRET_PORTE, NOM_SECRET_N8N, LECTURES_NAVIGATEUR, LECTURES_INTERDITES_N8N, DELAI_TRANSACTION_INACTIVE_MS, PAR_OU, creerAccesBase,
@@ -405,8 +406,8 @@ describe('3 ce que chaque voie peut faire', () => {
     }
     assert.ok(!LECTURES_ASSISTANT.includes('v_hausses_surcout_lignes'), '049 ne change pas la décision Q4 de C12');
   });
-  test('3.2, C2.6 et C3-1.8 navigateur : seulement les fonctions de la liste (les 3 d\'origine, les 3 des préférences, 059, liste_unites, C2, unite_reference_impact, C3-1, rentabilite_factures_chantier et rentabilite_mode, 187, et rapport_categories_achat, 195) ; toute autre → 403', async () => {
-    assert.deepEqual([...RPC_NAVIGATEUR].sort(), ['basculer_favori_os', 'demander_ticket_n8n', 'enregistrer_preference_personne', 'liste_unites', 'lister_favoris_os', 'lister_preferences_personnes', 'rapport_categories_achat' /* 195 */, 'rentabilite_factures_chantier' /* 187 */, 'rentabilite_mode' /* 187, Réglages */, 'retirer_preference_personne', 'unite_reference_impact']);
+  test('3.2, C2.6 et C3-1.8 navigateur : seulement les fonctions de la liste (les 3 d\'origine, les 3 des préférences, 059, liste_unites, C2, unite_reference_impact, C3-1, rentabilite_factures_chantier et rentabilite_mode, 187, rapport_categories_achat, 195, et rapport_categories_factures, 203) ; toute autre → 403', async () => {
+    assert.deepEqual([...RPC_NAVIGATEUR].sort(), ['basculer_favori_os', 'demander_ticket_n8n', 'enregistrer_preference_personne', 'liste_unites', 'lister_favoris_os', 'lister_preferences_personnes', 'rapport_categories_achat' /* 195 */, 'rapport_categories_factures' /* 203 */, 'rentabilite_factures_chantier' /* 187 */, 'rentabilite_mode' /* 187 */, 'retirer_preference_personne', 'unite_reference_impact']);
     const p = porte();
     const r = await appeler(p, 'POST', '/rest/v1/rpc/rouvrir_facture', { entetes: NAV, corps: { p_id: 'u1' } });
     assert.equal(r.statut, 403);
@@ -609,7 +610,7 @@ describe('7 configuration, journal, connecteur', () => {
     class FauxPool {
       constructor(o) { this.o = o; pools.push(this); }
       on() {}
-      async connect() { return { query: async (sql, v) => ({ rows: [{ sql, v }] }), release: (casse) => { this.casse = casse; } }; }
+      async connect() { return { on() {}, removeListener() {}, query: async (sql, v) => ({ rows: [{ sql, v }] }), release: (casse) => { this.casse = casse; } }; }
       async end() { this.fini = true; }
     }
     const ouvrir = creerOuvreurCloudSql({ pg: async () => ({ Pool: FauxPool, types: { getTypeParser: () => (x) => x } }), connecteur: async () => FauxConnecteur });
@@ -627,6 +628,30 @@ describe('7 configuration, journal, connecteur', () => {
     assert.equal(pools.length, 1, 'même configuration : même pool');
     await ouvrir({ ...CONFIG, mot_de_passe: 'nouveau' });
     assert.equal(pools.length, 2);
+  });
+  test('7.5 connexion empruntée qui tombe entre deux requêtes (25P03) : erreur attrapée, connexion détruite ; saine : rendue sans écouteur en plus', async () => {
+    const clients = [];
+    class FauxConnecteur { async getOptions() { return {}; } close() {} }
+    class FauxPool {
+      on() {}
+      async connect() {
+        const client = Object.assign(new EventEmitter(), { query: async () => ({ rows: [] }), release(casse) { this.casse = casse; } });
+        clients.push(client);
+        return client;
+      }
+      async end() {}
+    }
+    const ouvrir = creerOuvreurCloudSql({ pg: async () => ({ Pool: FauxPool, types: { getTypeParser: () => (x) => x } }), connecteur: async () => FauxConnecteur });
+    const coupure = () => Object.assign(new Error('terminating connection due to idle-in-transaction timeout'), { code: '25P03' });
+    const tombee = await ouvrir(CONFIG);
+    assert.doesNotThrow(() => clients[0].emit('error', coupure()));
+    tombee.liberer();
+    assert.equal(clients[0].casse, true);
+    assert.doesNotThrow(() => clients[0].emit('error', coupure()), 'erreur tardive après destruction');
+    const saine = await ouvrir(CONFIG);
+    saine.liberer();
+    assert.equal(clients[1].casse, undefined);
+    assert.equal(clients[1].listenerCount('error'), 0);
   });
 });
 
