@@ -145,6 +145,15 @@ test('C2 vue Liste : le tableau, la recherche sans accents, le tri par budget et
   await capturer(page, info, 'C2-liste-filtree');
 });
 
+test('C3 bis « + Chantier » : fenêtre ouverte, le bouton ne reste pas « occupé » (pas de faux « Pas de réponse »)', async ({ page }) => {
+  await ouvrir(page);
+  const bouton = page.locator('[data-action="nouveau-chantier"]');
+  await bouton.click();
+  await expect(champ(page, 'nom')).toBeVisible();
+  await expect(bouton).not.toHaveAttribute('aria-busy', 'true');
+  await expect(bouton).toBeEnabled();
+});
+
 test('A1-11 C3 « + Chantier » : le formulaire envoie les champs remplis à l\'action « creer_chantier », puis la liste est relue', async ({ page }, info) => {
   await ouvrir(page);
   await page.locator('[data-action="nouveau-chantier"]').click();

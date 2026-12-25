@@ -11,8 +11,6 @@ const DOSSIER = process.env.CAPTURES_RENTABILITE || fileURLToPath(new URL('./cap
 const capturer = async (page, nom) => { await attendreCalme(page); await page.screenshot({ path: join(DOSSIER, `${nom}.png`), fullPage: true, animations: 'disabled' }); };
 const ATTENDUES = { annotation: { type: 'erreurs-reseau-attendues', description: 'le faux serveur répond une erreur' } };
 const LISTE = 'rentabilite/liste';
-const HEURES = 'Les heures ne se saisissent pas encore ici : la main-d\'œuvre n\'est pas comptée.';
-const AVIS = 'La main-d\'œuvre n\'est pas encore comptée : la marge affichée est le vendu moins les achats.';
 test.use({ viewport: { width: 1400, height: 900 } });
 
 async function ouvrir(page, options = {}, { route = LISTE, theme = 'clair' } = {}) {
@@ -38,7 +36,7 @@ test('RC3-E1 l’entrée du menu ouvre la liste et reste allumée sur une fiche 
   await expect(entree).toHaveAttribute('aria-current', 'page');
   // Le libellé passe sur deux lignes au lieu d'être coupé par « … » (une fois le menu élargi : l'ouverture est animée).
   await expect.poll(() => entree.locator('.menu-texte').evaluate((e) => e.clientWidth > 0 && e.scrollWidth <= e.clientWidth)).toBe(true);
-  await expect(page.getByRole('heading', { name: 'Rentabilité chantier', level: 1 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Chantier', exact: true, level: 1 })).toBeVisible();
   await expect(page.locator('.page-rentabilite')).toContainText('Tous les montants sont hors taxes');
   await expect(page.locator('[data-role="chantiers"] thead th')).toHaveText(['Chantier', 'Statut', 'Vendu', 'Achats', 'Main-d\'œuvre', 'Marge', 'Marge %']);
   await expect(page.locator('.page-rentabilite')).not.toContainText('envoyer');
@@ -99,19 +97,21 @@ test('RC3-E3 valeurs manquantes et marge négative : bulles mot pour mot, surlig
   await capturer(page, '11-theme-sombre');
 });
 
-test('RC3-E4 main-d’œuvre : « – ⓘ » partout, jamais « 0,00 € », phrase jaune ; la fiche de même, et son retour ramène à la liste', async ({ page }) => {
-  await ouvrir(page);
-  await expect(r(page, 'avis-main-oeuvre')).toHaveText(AVIS);
-  for (const n of [1, 2, 3, 4, 5]) await expect(bulle(cas(rangee(page, n), 'main-oeuvre'))).toHaveText(HEURES);
-  await expect(bulle(r(page, 'total-main-oeuvre'))).toHaveText(HEURES);
-  await expect(page.locator('td[data-role$="main-oeuvre"]').filter({ hasText: '0,00' })).toHaveCount(0);
-  await r(page, 'total-main-oeuvre').locator('.bouton-info').click();
-  await page.screenshot({ path: join(DOSSIER, '3-bulle-main-oeuvre.png') });
+test('L2-B19, B20 et RC3-E4 (L2-B19, L2-B20) main-d’œuvre : les montants de la base, plus de phrase « pas encore comptée » ; la fiche de même, et son retour ramène à la liste', async ({ page }) => {
+  // Marge volontairement « fausse » : l'écran la montre telle quelle, il ne recalcule rien.
+  const chantiers = CHANTIERS().map((c) => (c.chantier === 'Chantier A' ? { ...c, main_oeuvre_ht: 9844, heures: 246, marge_ht: 111 } : c));
+  await ouvrir(page, { chantiers });
+  await expect(cas(rangee(page, 1), 'main-oeuvre')).toHaveText('9 844,00 €');
+  await expect(cas(rangee(page, 1), 'marge')).toHaveText('111,00 €');
+  await expect(r(page, 'total-main-oeuvre')).toHaveText('9 844,00 €');
+  await expect(r(page, 'avis-main-oeuvre')).toHaveCount(0);
+  await expect(page.getByText('pas encore comptée')).toHaveCount(0);
+  await capturer(page, '3-main-oeuvre');
   await rangee(page, 1).click();
   const carte = page.locator('[data-chiffre="main-oeuvre"]');
-  await expect(bulle(carte)).toHaveText(HEURES);
-  await expect(carte).not.toContainText('0,00');
-  await expect(r(page, 'avis-main-oeuvre')).toHaveText(AVIS);
+  await expect(carte.locator('[data-role="valeur"]')).toHaveText('9 844,00 €');
+  await expect(carte.locator('[data-role="detail"]')).toHaveText('246 h · saisies ici');
+  await expect(page.getByText('pas encore comptée')).toHaveCount(0);
   await expect(r(page, 'main-oeuvre-vide')).toHaveText('Aucune heure saisie pour ce chantier.');
   await page.locator('[data-action="retour-liste"]').click();
   await expect(page).toHaveURL(/#\/rentabilite\/liste$/);
@@ -224,13 +224,14 @@ test('RC3-E9 compte lecteur : pas de « + Chantier », « Exporter » reste ; es
   await expect(page.locator('[data-etat="vide"]')).toHaveText('Aucun chantier pour l\'instant.');
   await page.evaluate((gardes) => { window.__faux.chantiers = gardes; }, tous);
   await page.evaluate(async () => {
+    window.__faux.mode = 'relie';
     window.__faux.chantiers.forEach((c) => { c.mode = 'relie'; });
     const zone = document.querySelector('.page-rentabilite').parentElement;
     (await import('/js/modules/rentabilite/ecrans.js')).afficher(zone, ['liste'], {});
   });
-  await expect(r(page, 'mode-relie')).toHaveText('Les chantiers viennent du logiciel de chantier. Cette liste arrive bientôt pour ce mode.');
-  await expect(page.getByRole('heading', { name: 'Rentabilité chantier', level: 1 })).toBeVisible();
-  await expect(page.locator('.page-rentabilite button:visible, .page-rentabilite table, .page-rentabilite input:visible')).toHaveCount(0);
+  await expect(r(page, 'chantiers')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Chantier', exact: true, level: 1 })).toBeVisible();
+  await expect(page.locator('[data-action="nouveau-chantier"]')).toBeHidden();
 });
 
 test('RC3-E10 export : les chantiers affichés, dans l’ordre affiché ; rien à exporter : bouton grisé', async ({ page }) => {
@@ -239,7 +240,7 @@ test('RC3-E10 export : les chantiers affichés, dans l’ordre affiché ; rien �
   expect(fichier.suggestedFilename()).toMatch(/^rentabilite-chantiers-\d{4}-\d{2}-\d{2}\.csv$/);
   const lignes = readFileSync(await fichier.path(), 'utf8').replace(/^\ufeff/, '').trimEnd().split('\r\n');
   expect(lignes).toHaveLength(6);
-  expect(lignes[1]).toBe('CH-0004;Chantier D;Client 4;En cours;21000,00;22750,00;;-1750,00;-8,3');
+  expect(lignes[1]).toBe('CH-0004;Chantier D;Client 4;En cours;21000,00;22750,00;0,00;-1750,00;-8,3');
   await page.getByRole('searchbox').fill('zzz');
   await expect(r(page, 'rentabilite-zone')).toContainText('Aucun chantier ne correspond.');
   await expect(page.locator('[data-action="exporter-chantiers"]')).toBeDisabled();

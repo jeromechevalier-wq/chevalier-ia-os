@@ -6,7 +6,7 @@ export const ID_SECTION = 'reglages-rentabilite-mode';
 export const TEXTES_MODE = Object.freeze({
   titre: 'D\'où viennent les chiffres',
   autonome: 'Autonome',
-  autonomeDetail: 'Tout se saisit ici : les chantiers et le vendu. Les heures de chaque personne arrivent bientôt.',
+  autonomeDetail: 'Tout se saisit ici : les chantiers, le vendu, les heures de chaque personne.',
   relie: 'Relié à un logiciel de chantier',
   relieDetail: 'Les chantiers, le vendu, les tâches et les heures arrivent du logiciel de chantier. Les achats partent d\'ici.',
   enService: 'En service',
@@ -27,26 +27,31 @@ export const TEXTES_MODE = Object.freeze({
   pasInstalle: 'La rentabilité n\'est pas encore installée dans cet espace.',
   reessayer: 'Réessayer',
   enAutonome: 'Mode autonome en service.',
+  enRelie: 'Mode relié en service.',
+  fenetreTitreRelie: 'Passer en mode relié ?',
+  aideRelie: 'Les heures reçues comptent à partir de cette date.',
+  confirmerRelie: 'Oui, passer en relié',
   inchange: 'Rien n\'a changé : c\'était déjà ce réglage.',
 });
 
 /** Les deux blocs, dans l'ordre des dessins. `grise` : le mode relié quand il n'est pas en service (on ne peut pas y passer). */
-export function blocsMode(mode) {
+export function blocsMode(mode, { possible = false } = {}) {
   return [
     { id: 'autonome', titre: TEXTES_MODE.autonome, detail: TEXTES_MODE.autonomeDetail, actif: mode === 'autonome', grise: false },
-    { id: 'relie', titre: TEXTES_MODE.relie, detail: TEXTES_MODE.relieDetail, actif: mode === 'relie', grise: mode !== 'relie' },
+    { id: 'relie', titre: TEXTES_MODE.relie, detail: TEXTES_MODE.relieDetail, actif: mode === 'relie', grise: mode !== 'relie' && !possible },
   ];
 }
 
-/** Le bouton « Changer de mode… » : l'administrateur seulement, et seulement pour sortir du mode relié. Affichage seulement : le serveur contrôle la personne. */
-export const peutChangerMode = ({ mode, administrateur, lecteur }) => mode === 'relie' && administrateur === true && lecteur !== true;
+/** Le bouton « Changer de mode… » : l'administrateur seulement ; vers le mode relié seulement quand la connexion a déjà réussi (`possible`). Affichage seulement : le serveur contrôle la personne. */
+export const peutChangerMode = ({ mode, administrateur, lecteur, possible = false }) => (mode === 'relie' || (mode === 'autonome' && possible)) && administrateur === true && lecteur !== true;
 
 /** La phrase sous les deux blocs. */
-export const phraseSousLesBlocs = ({ mode, administrateur }) => (mode === 'autonome' && administrateur === true ? TEXTES_MODE.relieImpossible : TEXTES_MODE.reserve);
+export const phraseSousLesBlocs = ({ mode, administrateur, possible = false }) => (mode === 'autonome' && administrateur === true ? (possible ? TEXTES_MODE.aideDate : TEXTES_MODE.relieImpossible) : TEXTES_MODE.reserve);
 
 /** La phrase après le geste : `mode` est celui RELU dans la base, jamais supposé. */
-export function messageApresChangement({ reponse, mode, depuisLe }) {
+export function messageApresChangement({ reponse, mode, depuisLe, vers = 'autonome' }) {
   if (reponse?.inchange === true) return TEXTES_MODE.inchange;
+  if (vers === 'relie') return mode === 'relie' ? TEXTES_MODE.enRelie : `Le mode relié vaudra à partir du ${dateFr(depuisLe)}.`;
   if (mode === 'autonome') return TEXTES_MODE.enAutonome;
   return `Le mode autonome vaudra à partir du ${dateFr(depuisLe)}.`;
 }

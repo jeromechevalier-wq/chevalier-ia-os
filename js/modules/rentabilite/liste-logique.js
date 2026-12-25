@@ -23,7 +23,7 @@ export const TRIS = Object.freeze([
 export const CRITERES_VIDES = Object.freeze({ recherche: '', statuts: Object.freeze([]), client: '' });
 
 export const TEXTES_LISTE = Object.freeze({
-  titre: 'Rentabilité chantier',
+  titre: 'Chantier',
   sousTitre: 'Tous les montants sont hors taxes',
   recherche: 'Rechercher un chantier, un client…',
   chargement: 'Chargement des chantiers…',
@@ -33,7 +33,7 @@ export const TEXTES_LISTE = Object.freeze({
   videOnglet: Object.freeze({ 'en-cours': 'Aucun chantier en cours.', termines: 'Aucun chantier terminé.' }), // sans recherche ni filtre
   aucunResultat: 'Aucun chantier ne correspond.',
   incomplete: 'Liste incomplète : ',
-  relie: 'Les chantiers viennent du logiciel de chantier. Cette liste arrive bientôt pour ce mode.', // provisoire : aucun espace n'est encore dans ce mode
+  videRelie: 'Aucun chantier pour l\'instant. Ils viennent du logiciel de chantier : relie-les dans les Réglages.',
   aideCreation: 'Le chantier sera créé « En préparation ». Tu saisis ensuite son vendu dans sa fiche.',
   cree: 'Chantier créé',
   rienAExporter: 'Rien à exporter',
@@ -49,10 +49,14 @@ const lu = (n) => (n === null ? { n: null, manque: BULLES.pasDisponible } : { n,
 const absent = (manque) => ({ n: null, manque });
 
 /** Un chantier prêt à afficher, trier et exporter. */
-export function rangee(c, { comptee = MAIN_OEUVRE_COMPTEE } = {}) {
+export function rangee(c, { comptee = MAIN_OEUVRE_COMPTEE, relies = null } = {}) {
+  const relie = c.mode === 'relie';
+  // `relies` : les identifiants des chantiers reliés (mode relié) ; null = pas lu, on ne dit rien.
+  const nonRelie = relie && relies !== null && !relies.has(String(c.chantier_id));
   const sansVendu = c.marge_etat === 'vendu_absent';
   const sansCout = c.marge_etat === 'aucun_cout' && MARGE_CACHEE_SANS_COUT;
-  const bulleMarge = sansVendu ? BULLES.venduAbsent : sansCout ? BULLES.aucunCout : null;
+  const bulleVendu = nonRelie ? BULLES.nonRelie : relie ? BULLES.venduAbsentRelie : BULLES.venduAbsent;
+  const bulleMarge = sansVendu ? bulleVendu : sansCout ? BULLES.aucunCout : null;
   const marge = bulleMarge ? absent(bulleMarge) : lu(nombre(c.marge_ht));
   return {
     id: String(c.chantier_id),
@@ -63,9 +67,9 @@ export function rangee(c, { comptee = MAIN_OEUVRE_COMPTEE } = {}) {
     statut: c.statut,
     statutFr: texte(c.statut_fr),
     etat: c.marge_etat,
-    vendu: sansVendu ? absent(BULLES.venduAbsent) : lu(nombre(c.vendu_ht)),
+    vendu: sansVendu ? absent(bulleVendu) : lu(nombre(c.vendu_ht)),
     achats: lu(nombre(c.achats_ht)),
-    mainOeuvre: comptee ? lu(nombre(c.main_oeuvre_ht)) : absent(BULLES.mainOeuvre),
+    mainOeuvre: nonRelie ? absent(BULLES.nonRelie) : comptee || relie ? lu(nombre(c.main_oeuvre_ht)) : absent(BULLES.mainOeuvre),
     marge,
     margePct: bulleMarge ? absent(bulleMarge) : lu(nombre(c.marge_pct)),
     alerte: marge.n !== null && marge.n < 0,

@@ -30,7 +30,7 @@ const oui = (fenetre) => fenetre.getByRole('button', { name: 'Oui, passer en aut
 
 test('RC4-C1 module allumé : la section et sa carte, feuille du module chargée en arrivant par les Réglages', async ({ page }) => {
   await ouvrir(page);
-  await expect(page.getByRole('heading', { name: 'Rentabilité chantier', level: 2 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Chantier', exact: true, level: 2 })).toBeVisible();
   await expect(carte(page).getByRole('heading', { level: 2 })).toHaveText('D\'où viennent les chiffres');
   await expect(page.locator('link[data-rentabilite]')).toHaveCount(1);
   await expect(page.locator('[data-role="aucun-reglage"]')).toHaveCount(0);
@@ -47,7 +47,7 @@ test('RC4-C2, C3, C4 et C5 mode autonome, administrateur : « Autonome » en ser
   await ouvrir(page);
   await expect(bloc(page, 'autonome')).toHaveAttribute('aria-current', 'true');
   await expect(bloc(page, 'relie')).not.toHaveAttribute('aria-current', /.*/);
-  await expect(bloc(page, 'autonome')).toContainText('Tout se saisit ici : les chantiers et le vendu. Les heures de chaque personne arrivent bientôt.');
+  await expect(bloc(page, 'autonome')).toContainText('Tout se saisit ici : les chantiers, le vendu, les heures de chaque personne.');
   await expect(bloc(page, 'relie')).toContainText('Les chantiers, le vendu, les tâches et les heures arrivent du logiciel de chantier. Les achats partent d\'ici.');
   await expect(bloc(page, 'relie').locator('[data-role="pas-possible"]')).toHaveText('Pas encore possible');
   await expect(carte(page).locator('[data-role="mode-reserve"]')).toHaveText(PAS_POSSIBLE);
