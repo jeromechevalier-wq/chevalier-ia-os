@@ -1,10 +1,28 @@
 -- 212 : RETOUR ARRIÈRE (pas une migration ; joué par le test 212). Compte propriétaire, EN UNE TRANSACTION (psql -X -1 -v ON_ERROR_STOP=1, set local lock_timeout = '5s'), avec l'accord du
--- propriétaire et une sauvegarde avant. Rejouable. N'ÉCRIT NI NE RETIRE AUCUNE LIGNE. Il remet les trois vues (207, 187, 208) et le geste de 187 MOT POUR MOT.
+-- propriétaire et une sauvegarde avant. Rejouable. N'ÉCRIT NI NE RETIRE AUCUNE LIGNE. Il remet les quatre vues (207, 187, 208) et le geste de 187 MOT POUR MOT.
 -- ORDRE : AVANT 208-revenir (qui le joue tout seul).
 do $$ begin perform set_config('app.utilisateur', 'migration', false); end $$;
 do $$ begin
   if to_regclass('public.v_heures_saisies') is null then raise exception '212-revenir : les migrations 208 et 212 ne sont pas installées'; end if;
 end $$;
+create or replace view public.v_heures with (security_invoker = true) as
+select h.espace_id, h.jour, l.chantier_id, h.personne_ref, h.heures, h.cout_ht, h.lignes_cout_zero, 'tiers'::text as origine
+  from (
+    -- Les lignes sont additionnées AVANT le lien avec nos chantiers : sinon PostgreSQL relit les lignes d'un jour une fois par chantier relié (mesuré à 100 000 lignes).
+    select e.espace_id, e.jour, e.chantier_ref, e.personne_ref,
+           sum(e.heures)::numeric(12,2) as heures, sum(e.cout_ht)::numeric(12,2) as cout_ht,
+           (count(*) filter (where e.heures > 0 and e.cout_ht = 0))::integer as lignes_cout_zero
+      from public.heures_tiers e
+      -- Le mode se regarde UNE fois par jour (sur les versions des jours), jamais à chaque ligne d'heures.
+      join (select d.espace_id, d.jour, d.version
+              from (select j.espace_id, j.jour, max(j.version) as version from public.heures_tiers_jours j group by j.espace_id, j.jour) d
+             where public.rentabilite_mode_au(d.jour) = 'relie') j
+        on j.espace_id = e.espace_id and j.jour = e.jour and j.version = e.version
+     group by e.espace_id, e.jour, e.chantier_ref, e.personne_ref
+  ) h
+  join public.v_chantiers_liens l on l.espace_id = h.espace_id and l.chantier_ref = h.chantier_ref;
+comment on view public.v_heures is 'Les heures par jour, chantier d''ici et personne (origine « tiers » : reçues du logiciel de chantier).';
+
 create or replace view public.v_chantiers_vendu with (security_invoker = true) as
 select c.espace_id, c.id as chantier_id,
        (case when r.chantier_id is null then case when m.mode = 'relie' then null else nullif(d.montant_ht, 0) end else r.vendu_ht end)::numeric(12,2) as vendu_ht,
@@ -97,5 +115,5 @@ begin
   return v_id::text;
 end $$;
 
-drop function if exists public.rentabilite_retour_autonome();
+drop function if exists public.rentabilite_moment_retour();
 do $$ begin perform set_config('app.utilisateur', '', false); end $$;

@@ -1,11 +1,12 @@
 -- 212 : APRÈS UN RETOUR DE « RELIÉ » À « AUTONOME », LES HEURES ET LE VENDU REÇUS RESTENT DANS LA MARGE (décision du propriétaire du 25/12/2026).
 -- PAS ENCORE INSTALLÉE. À installer APRÈS 208 (garde en tête) : sauvegarde, répétition à blanc, UNE transaction (psql -X -1 -v ON_ERROR_STOP=1, set local lock_timeout = '5s').
 -- Le code marche sans elle. Rejouable.
--- Modifie des données existantes : NON. Elle redéfinit trois vues et un geste SANS changer leurs colonnes, et ajoute une fonction de lecture.
+-- Modifie des données existantes : NON. Elle redéfinit quatre vues et un geste SANS changer leurs colonnes, et ajoute une fonction de lecture.
 --
 -- LES RÈGLES :
 --   - heures : les heures reçues des jours « reliés » comptent toujours ; les heures saisies des jours « autonomes » aussi. Un jour n'a qu'une origine : jamais de double compte ;
---   - vendu : le reçu reste utilisé ; une saisie faite à partir du jour du retour le remplace (le bouton « Modifier le vendu ») ; les copies d'après ce jour ne le changent plus ;
+--   - vendu : le reçu reste utilisé ; une saisie faite à partir de ce moment le remplace (le bouton « Modifier le vendu ») ;
+--   - vendu et heures reçus sont FIGÉS au moment du retour : les copies suivantes, même le jour même, ne les changent plus ;
 --   - sans vendu reçu renseigné, ou chantier sans lien : le vendu saisi, comme avant.
 -- Un espace qui n'a jamais été relié : rien ne change.
 --
@@ -14,26 +15,57 @@
 do $$ begin perform set_config('app.utilisateur', 'migration', false); perform set_config('app.par_ou', 'migration', false); end $$;
 
 do $$ begin
-  if to_regclass('public.v_heures_saisies') is null or to_regclass('public.v_rentabilite_heures') is null then
+  if to_regclass('public.v_heures') is null or to_regclass('public.v_heures_saisies') is null or to_regclass('public.v_rentabilite_heures') is null then
     raise exception '212 demande les migrations 207 et 208';
   end if;
   perform set_config('lock_timeout', '5s', true);
 end $$;
 
--- ------------------------------------------------------------------ 1. Depuis quel jour est-on revenu en autonome ?
--- Vide : jamais relié, ou encore relié aujourd'hui. Sinon le premier jour autonome après le dernier jour relié (même règle que rentabilite_mode_au).
-create or replace function public.rentabilite_retour_autonome() returns date
+-- ------------------------------------------------------------------ 1. À quel moment est-on revenu en autonome ?
+-- Vide : jamais relié, ou encore relié aujourd'hui. Sinon : le moment du geste « repasser en autonome » qui a suivi la dernière période reliée (le premier, si on l'a répété),
+-- ou le début du jour choisi s'il était posé à l'avance. Les jours se lisent avec la même règle que rentabilite_mode_au.
+create or replace function public.rentabilite_moment_retour() returns timestamptz
 language sql stable as $$
   with j as (
     select b.jour, public.rentabilite_mode_au(b.jour) as mode
       from (select distinct m.depuis_le as jour from public.rentabilite_modes m
              where m.espace_id = public.espace_courant() and m.depuis_le <= (now() at time zone 'Europe/Paris')::date) b
+  ), relie as (
+    select max(j.jour) as dernier from j where j.mode = 'relie'
+  ), retour as (
+    select min(j.jour) as jour from j, relie where j.jour > relie.dernier
   )
-  select min(j.jour) from j where j.jour > (select max(r.jour) from j r where r.mode = 'relie')
+  select greatest(retour.jour::timestamp at time zone 'Europe/Paris',
+                  (select min(a.cree_le) from public.rentabilite_modes a
+                    where a.espace_id = public.espace_courant() and a.mode = 'autonome'
+                      and a.ordre > (select m.ordre from public.rentabilite_modes m, relie
+                                      where m.espace_id = public.espace_courant() and m.depuis_le <= relie.dernier order by m.ordre desc limit 1)))
+    from retour where retour.jour is not null
 $$;
-comment on function public.rentabilite_retour_autonome() is 'Le premier jour autonome après la dernière période reliée (vide : jamais relié, ou relié aujourd''hui).';
+comment on function public.rentabilite_moment_retour() is 'Le moment du retour en autonome après la dernière période reliée : ce qui a été reçu après ne compte plus (vide : jamais relié, ou relié aujourd''hui).';
 
 -- ------------------------------------------------------------------ 2. Les vues
+create or replace view public.v_heures with (security_invoker = true) as
+select h.espace_id, h.jour, l.chantier_id, h.personne_ref, h.heures, h.cout_ht, h.lignes_cout_zero, 'tiers'::text as origine
+  from (
+    -- Les lignes sont additionnées AVANT le lien avec nos chantiers : sinon PostgreSQL relit les lignes d'un jour une fois par chantier relié (mesuré à 100 000 lignes).
+    select e.espace_id, e.jour, e.chantier_ref, e.personne_ref,
+           sum(e.heures)::numeric(12,2) as heures, sum(e.cout_ht)::numeric(12,2) as cout_ht,
+           (count(*) filter (where e.heures > 0 and e.cout_ht = 0))::integer as lignes_cout_zero
+      from public.heures_tiers e
+      -- Le mode se regarde UNE fois par jour (sur les versions des jours), jamais à chaque ligne d'heures.
+      join (select d.espace_id, d.jour, d.version
+              from (select j.espace_id, j.jour, max(j.version) as version from public.heures_tiers_jours j
+                     -- 212 : figées au moment du retour en autonome : une version copiée après ne compte pas.
+                     where j.copie_le <= coalesce((select public.rentabilite_moment_retour()), 'infinity'::timestamptz)
+                     group by j.espace_id, j.jour) d
+             where public.rentabilite_mode_au(d.jour) = 'relie') j
+        on j.espace_id = e.espace_id and j.jour = e.jour and j.version = e.version
+     group by e.espace_id, e.jour, e.chantier_ref, e.personne_ref
+  ) h
+  join public.v_chantiers_liens l on l.espace_id = h.espace_id and l.chantier_ref = h.chantier_ref;
+comment on view public.v_heures is 'Les heures par jour, chantier d''ici et personne (origine « tiers » : reçues du logiciel de chantier).';
+
 create or replace view public.v_chantiers_vendu with (security_invoker = true) as
 select c.espace_id, c.id as chantier_id,
        (case when u.recu then r.vendu_ht else nullif(d.montant_ht, 0) end)::numeric(12,2) as vendu_ht,
@@ -41,8 +73,8 @@ select c.espace_id, c.id as chantier_id,
        case when u.recu then case when r.chantier_id is null then null else 'tiers' end else d.origine end as vendu_origine,
        case when u.recu then coalesce(r.nb, 0) else coalesce(n.nb, 0) end as nb_changements
   from public.chantiers c
-  cross join (select (select public.rentabilite_mode()) as mode, (select public.rentabilite_retour_autonome()) as retour offset 0) m
-  left join lateral (select v.montant_ht, v.depuis_le, v.origine from public.chantiers_vendus v where v.espace_id = c.espace_id and v.chantier_id = c.id order by v.ordre desc limit 1) d on true
+  cross join (select (select public.rentabilite_mode()) as mode, (select public.rentabilite_moment_retour()) as moment offset 0) m
+  left join lateral (select v.montant_ht, v.depuis_le, v.origine, v.cree_le from public.chantiers_vendus v where v.espace_id = c.espace_id and v.chantier_id = c.id order by v.ordre desc limit 1) d on true
   left join lateral (select count(*)::integer as nb from public.chantiers_vendus v where v.espace_id = c.espace_id and v.chantier_id = c.id) n on true
   left join lateral (
     select l.chantier_id, t.vendu_ht, t.observe_le, t.nb
@@ -52,17 +84,17 @@ select c.espace_id, c.id as chantier_id,
                (count(*) filter (where e.vendu_ht is distinct from e.avant))::integer as nb
           from (select x.version, x.vendu_ht, x.copie_le, lag(x.vendu_ht) over (order by x.version) as avant
                   from public.chantiers_tiers x where x.espace_id = l.espace_id and x.chantier_ref = l.chantier_ref
-                   -- Après le retour, on garde ce qui était reçu : les copies faites après ce jour-là ne le changent plus.
-                   and (m.retour is null or (x.copie_le at time zone 'Europe/Paris')::date <= m.retour)) e) t
-     where (m.mode = 'relie' or m.retour is not null) and l.espace_id = c.espace_id and l.chantier_id = c.id) r on true
-  -- Le reçu vaut en mode relié ; après un retour en autonome, tant qu'il est renseigné et que rien n'a été saisi depuis le jour du retour.
-  cross join lateral (select m.mode = 'relie' or (m.retour is not null and r.vendu_ht is not null and (d.depuis_le is null or d.depuis_le < m.retour)) as recu) u;
+                   -- Figé au moment du retour : les copies faites après, même le jour même, ne le changent plus.
+                   and (m.moment is null or x.copie_le <= m.moment)) e) t
+     where (m.mode = 'relie' or m.moment is not null) and l.espace_id = c.espace_id and l.chantier_id = c.id) r on true
+  -- Le reçu vaut en mode relié ; après un retour en autonome, tant qu'il est renseigné et que rien n'a été saisi depuis le moment du retour.
+  cross join lateral (select m.mode = 'relie' or (m.moment is not null and r.vendu_ht is not null and (d.cree_le is null or d.cree_le < m.moment)) as recu) u;
 comment on view public.v_chantiers_vendu is 'Le vendu en cours de chaque chantier (une rangée par chantier). En mode relié : celui du logiciel de chantier (origine « tiers »). Après un retour en autonome : le vendu reçu reste, jusqu''à une nouvelle saisie. vendu_ht est vide s''il n''est pas renseigné ou vaut 0.';
 
 create or replace view public.v_chantiers_vendus_historique with (security_invoker = true) as
 select v.espace_id, v.chantier_id, v.ordre, v.depuis_le, v.montant_ht, v.origine,
        not exists (select 1 from public.chantiers_vendus p where p.espace_id = v.espace_id and p.chantier_id = v.chantier_id and p.ordre > v.ordre)
-       and ((select public.rentabilite_retour_autonome()) is null
+       and ((select public.rentabilite_moment_retour()) is null
             or not exists (select 1 from public.v_chantiers_vendu w where w.espace_id = v.espace_id and w.chantier_id = v.chantier_id and w.vendu_origine = 'tiers')) as en_cours
   from public.chantiers_vendus v
  order by v.chantier_id, v.ordre desc;
@@ -137,7 +169,7 @@ begin
 end $$;
 
 -- ------------------------------------------------------------------ 4. Les droits (à CHAQUE passage)
-revoke all on function public.rentabilite_retour_autonome() from public, porte, indicateurs, robot_reflets, robot_courrier, robot_lecture, robot_tiers;
-grant execute on function public.rentabilite_retour_autonome() to porte;
+revoke all on function public.rentabilite_moment_retour() from public, porte, indicateurs, robot_reflets, robot_courrier, robot_lecture, robot_tiers;
+grant execute on function public.rentabilite_moment_retour() to porte;
 
 do $$ begin perform set_config('app.utilisateur', '', false); perform set_config('app.par_ou', '', false); end $$;

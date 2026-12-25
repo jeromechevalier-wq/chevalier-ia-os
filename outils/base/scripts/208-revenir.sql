@@ -8,7 +8,7 @@ do $$ begin
   if to_regclass('public.heures_saisies') is null then raise exception '208-revenir : la migration 208 n''est pas installée'; end if;
 end $$;
 -- 212 (reçu gardé après un retour en autonome) s'appuie sur 208 : on l'enlève d'abord.
-select (to_regprocedure('public.rentabilite_retour_autonome()') is not null) as revenir_212_d_abord \gset
+select (to_regprocedure('public.rentabilite_moment_retour()') is not null) as revenir_212_d_abord \gset
 \if :revenir_212_d_abord
 \ir 212-revenir.sql
 do $$ begin perform set_config('app.utilisateur', 'migration', false); end $$;
