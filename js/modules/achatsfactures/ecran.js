@@ -17,6 +17,7 @@ import { annoncerCompteur } from '../../os/badges.js';
 import { CLE_COMPTEUR_FACTURES, nombreAExaminer } from './compteur-menu.js';
 import { clientBase, actionsBase, verifierAcces } from '../../os/acces-base.js';
 import { memoireFactures } from './memoire.js';
+import { demanderRecalculControles } from './recalcul-ouverture.js';
 import { cleInstantane, memesDonnees, texteRelectureImpossible } from '../achatscommun/instantanes.js';
 import { enteteListe, barreListe, boutonVue, phraseListe } from '../crm/barre-liste.js';
 import { texteAcces } from '../achatscommun/etat.js';
@@ -280,6 +281,7 @@ export function rendreEcran(conteneur, { vues = {}, memoire = memoireFactures } 
   const majChampRecherche = () => { if (barre.champ.value !== criteres.recherche) barre.champ.value = criteres.recherche; };
 
   // ------------------------------------------------------------ lecture
+  let recalculDemande = false; // A2a : une seule demande de recalcul des contrôles par ouverture de l'écran
   async function verifier(forcer = false, enArrierePlan = false) {
     // PERF1 · P1 : avec un instantané, la liste est déjà affichée : ni rond ni texte de chargement, la lecture se fait en arrière-plan.
     if (!enArrierePlan) { etatAcces = 'chargement'; lecture = 'chargement'; rendre(); }
@@ -287,7 +289,11 @@ export function rendreEcran(conteneur, { vues = {}, memoire = memoireFactures } 
     try { etat = (await verifierAcces(forcer)).etat; } catch (e) { console.warn('Accès à la base : vérification impossible', e?.code ?? e?.message); }
     if (!vivant) return;
     etatAcces = etat;
-    if (etat === 'connecte') { void prefs.charger(); await charger(enArrierePlan, enArrierePlan); } else { memoire?.oublier(cleMemoire()); relectureRatee = false; rendre(); }
+    if (etat === 'connecte') {
+      void prefs.charger();
+      if (!recalculDemande) { recalculDemande = true; void demanderRecalculControles(clientBase()); } // sans attendre : la liste ne dépend pas de la réponse
+      await charger(enArrierePlan, enArrierePlan);
+    } else { memoire?.oublier(cleMemoire()); relectureRatee = false; rendre(); }
   }
 
   /** Range le dernier état lu de la liste dans la mémoire du module (PERF1 · P1). */

@@ -25,7 +25,7 @@ export async function poserFauxReseau(page, options = {}) {
   const { preferences = {}, ...reste } = options;
   options = reste;
   await poserFauxPreferences(page, preferences);
-  await page.addInitScript(({ factures, chantiers, nbLignes, favoris, lectureEnPanne, analysesEnPanne, refus, tronque, agences, fiches, testsFactures, refusTest, ibansFaux, pageFacture, avancement }) => {
+  await page.addInitScript(({ factures, chantiers, nbLignes, favoris, lectureEnPanne, analysesEnPanne, refus, tronque, agences, fiches, testsFactures, refusTest, ibansFaux, pageFacture, avancement, recalculControles }) => {
     const faux = { avancement: avancement ? structuredClone(avancement) : null, factures: structuredClone(factures), chantiers, favoris: [...favoris], lectureEnPanne, analysesEnPanne, refus, tests: testsFactures ? structuredClone(testsFactures) : null, refusTest, ibansFaux, pageFacture };
     window.__faux = faux;
     window.__appels = [];
@@ -55,6 +55,8 @@ export async function poserFauxReseau(page, options = {}) {
         window.__faux.pageFactureRendues = (window.__faux.pageFactureRendues ?? 0) + j.rendues;
         return rep({ ok: true, lectures: j.lectures });
       }
+      // A2a : la demande de recalcul des contrôles (`recalculControles: true` ouvre le garde ; 'muet' : la porte ne répond jamais).
+      if (u.pathname === '/action/recalculer_controles' && init.method === 'POST') return recalculControles === 'muet' ? new Promise(() => {}) : rep({ ok: true, traitees: 0, restantes: 0 });
       if (u.pathname === '/rest/v1/factures') {
         const analyses = (u.searchParams.get('select') ?? '') === 'id,extraction';
         if (analyses) {
@@ -104,8 +106,8 @@ export async function poserFauxReseau(page, options = {}) {
       if (u.pathname === '/rest/v1/ibans_faux') return rep({ code: 'relation_inconnue', message: 'Table ou vue inconnue.' }, 404);
       return rep({ message: 'inconnu' }, 404);
     };
-    window.__accesBase = { fetchImpl, jeton: 'jeton-fictif', claims: { role: 'authenticated', espace_base: 'espace-essai' }, ...(pageFacture === undefined ? {} : { pageFacture: true }) };
-  }, { factures: LIGNES_TABLE(), chantiers: CHANTIERS, nbLignes: NB_LIGNES, favoris: [], lectureEnPanne: false, analysesEnPanne: false, refus: '', tronque: false, agences: [], fiches: null, testsFactures: null, refusTest: '', ibansFaux: null, pageFacture: undefined, avancement: null, ...options });
+    window.__accesBase = { fetchImpl, jeton: 'jeton-fictif', claims: { role: 'authenticated', espace_base: 'espace-essai' }, ...(pageFacture === undefined ? {} : { pageFacture: true }), ...(recalculControles ? { recalculControles: true } : {}) };
+  }, { factures: LIGNES_TABLE(), chantiers: CHANTIERS, nbLignes: NB_LIGNES, favoris: [], lectureEnPanne: false, analysesEnPanne: false, refus: '', tronque: false, agences: [], fiches: null, testsFactures: null, refusTest: '', ibansFaux: null, pageFacture: undefined, avancement: null, recalculControles: false, ...options });
 }
 export const appels = (page) => page.evaluate(() => window.__appels);
 export const appelsActions = async (page) => (await appels(page)).filter((a) => a.chemin === '/actions').map((a) => a.corps);

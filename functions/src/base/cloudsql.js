@@ -83,13 +83,20 @@ export function creerOuvreurCloudSql({ pg = chargerPg, connecteur = chargerConne
     } catch (e) {
       throw new ErreurConnexionBase(e?.code);
     }
+    // Connexion EMPRUNTÉE : le pool n'écoute plus ses erreurs. Sans écouteur, une coupure entre deux requêtes (25P03, inactivité en transaction
+    // pendant un calcul) est une erreur non attrapée qui fait tomber l'instance. Ici la connexion est seulement notée perdue ; la requête suivante échoue.
     let libere = false;
+    let perdue = false;
+    const surErreur = () => { perdue = true; };
+    client.on('error', surErreur);
     return {
       interroger: (sql, valeurs) => (valeurs?.length ? client.query(sql, valeurs) : client.query(sql)),
       liberer(casse = false) {
         if (libere) return;
         libere = true;
-        client.release(casse ? true : undefined); // casse : la connexion est détruite, jamais rendue au pool
+        const detruire = casse || perdue;
+        if (!detruire) client.removeListener('error', surErreur); // détruite : l'écouteur reste, une erreur tardive ne doit rien faire tomber
+        client.release(detruire ? true : undefined); // cassée ou perdue : la connexion est détruite, jamais rendue au pool
       },
     };
   };
