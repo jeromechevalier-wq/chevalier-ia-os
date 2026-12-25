@@ -9,6 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import baseJetable from './base-jetable.js';
 
 if (process.env.PGHOST || process.env.PGHOSTADDR || process.env.DATABASE_URL) {
   console.error('Refus : PGHOST, PGHOSTADDR ou DATABASE_URL est défini. Ce script ne joue que sur une base jetable : retire ces variables.');
@@ -19,10 +20,10 @@ const BIN = process.env.PG_BIN || path.join(os.homedir(), 'Applications/Postgres
 for (const n of ['initdb', 'pg_ctl', 'psql']) if (!fs.existsSync(path.join(BIN, n))) { console.error(`Introuvable : ${path.join(BIN, n)}`); process.exit(2); }
 const ENV = { PATH: process.env.PATH || '/usr/bin:/bin', HOME: os.homedir(), TMPDIR: os.tmpdir(), LC_ALL: 'C' };
 const lancer = (n, a, entree) => spawnSync(path.join(BIN, n), a, { encoding: 'utf8', env: ENV, ...(entree ? { input: entree } : {}) });
-const racine = fs.mkdtempSync(path.join(os.tmpdir(), 'pc-'));
+const jetable = baseJetable.creer('pc-', { bin: BIN });
+const racine = jetable.dossier;
 const D = path.join(racine, 'd');
 const port = 55001 + Math.floor(Math.random() * 4900);
-let demarre = false;
 let echecs = 0;
 const verifier = (nom, fn) => Promise.resolve().then(fn).then(() => console.log(`ok   ${nom}`), (e) => { echecs += 1; console.log(`ÉCHEC ${nom} : ${e.message}`); });
 
@@ -31,7 +32,6 @@ try {
   if (r.status) throw new Error(r.stderr);
   r = lancer('pg_ctl', ['start', '-D', D, '-w', '-l', path.join(racine, 'log'), '-o', `-k "${racine}" -p ${port} -c listen_addresses='' -c fsync=off`]);
   if (r.status) throw new Error(r.stderr);
-  demarre = true;
   const psql = (base, args, entree) => lancer('psql', ['-X', '-q', '-v', 'ON_ERROR_STOP=1', '-h', racine, '-p', String(port), '-U', 'plan_admin', '-d', base, ...args], entree);
   const jouer = (args, entree, base = 'plan') => { const x = psql(base, args, entree); if (x.status) throw new Error(x.stderr); return x.stdout.trim().split('\n').pop(); };
   jouer(['-c', 'create database plan'], null, 'postgres');
@@ -257,8 +257,7 @@ try {
   echecs += 1;
   console.error(e.stack ?? e.message);
 } finally {
-  if (demarre) lancer('pg_ctl', ['stop', '-D', D, '-m', 'immediate']);
-  if (path.basename(racine).startsWith('pc-')) fs.rmSync(racine, { recursive: true, force: true });
+  jetable.ranger();
 }
 console.log(echecs ? `${echecs} échec(s)` : 'Tout passe.');
 process.exit(echecs ? 1 : 0);

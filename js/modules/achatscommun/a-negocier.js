@@ -6,7 +6,6 @@ import { formater, nombre } from './formats-prix.js';
 import { jjmm, jjmmaa, parQui, jourParis } from './qui-quand.js';
 import { alarmesParArticle, nomArticle, articleAvecReference, numeroFacture, quantiteUnite, articleUnite, depassementsParLigne, enDepassement } from './contestations.js';
 import { ETATS_DISCUSSION, LIBELLES_ETAT_DISCUSSION, NEGOCIATION_TERMINEE } from './negociations.js';
-import { arrondiSurcout } from './ecarts.js';
 import { libelleUniteAchat } from './unite-achat.js';
 
 export { alarmesParArticle, nomArticle, articleAvecReference, numeroFacture, quantiteUnite, depassementsParLigne, enDepassement };
@@ -171,18 +170,17 @@ export const phraseSuivie = (a, { lettre = '' } = {}) => `${nomArticle(a)} : pri
 
 /**
  * Ce qu'a donné une négociation terminée, en une phrase (les mêmes mots sur la fiche, la carte et le bandeau d'une facture). `prixAvant` : le dernier prix au moment de la décision.
- * Prix plus bas : « Négocié à 3,90 € / kg (−0,44 € par kg, environ 880 € sur un an) » (le montant annuel vient de la base, jamais recalculé ici) ; sinon « Prix retenu : … ».
+ * Prix plus bas : « Négocié à 3,90 € / kg (−0,44 € par kg) » (sans montant annuel, décision du propriétaire) ; sinon « Prix retenu : … ».
  * Rend { texte, baisse, manque } : `manque` vrai quand aucun prix ne peut être dit (ancien refus sans prix de décision).
  */
-export function phraseResultat({ resultat, prixObtenu = null, prixAvant = null, unite = '', economiesAn = null } = {}) {
-  const obtenu = nombre(prixObtenu), avant = nombre(prixAvant), annuel = nombre(economiesAn);
+export function phraseResultat({ resultat, prixObtenu = null, prixAvant = null, unite = '' } = {}) {
+  const obtenu = nombre(prixObtenu), avant = nombre(prixAvant);
   const u = texte(unite)?.trim() ?? '';
   const retenu = resultat === 'obtenu' ? obtenu : avant;
   if (retenu === null) return { texte: 'Prix retenu : –', baisse: false, manque: true };
   const montant = `${prix(retenu)}${u ? ` / ${u}` : ''}`;
   if (resultat !== 'obtenu' || avant === null || !(arrondi4(retenu) < arrondi4(avant))) return { texte: `Prix retenu : ${montant}`, baisse: false, manque: false };
-  const an = annuel !== null && annuel > 0 && arrondiSurcout(annuel) > 0 ? `, environ ${formater(arrondiSurcout(annuel), 'euros0')} sur un an` : '';
-  return { texte: `Négocié à ${montant} (−${prix(arrondi4(avant - retenu))} par ${u || 'unité'}${an})`, baisse: true, manque: false };
+  return { texte: `Négocié à ${montant} (−${prix(arrondi4(avant - retenu))} par ${u || 'unité'})`, baisse: true, manque: false };
 }
 
 const suite = (par, le, moi) => { const q = par ? parQui(par, moi) : ''; const d = jjmm(le); return `${q}${d ? ` le ${d}` : ''}`.trim(); };
@@ -190,12 +188,12 @@ const suite = (par, le, moi) => { const q = par ? parQui(par, moi) : ''; const d
  * La pastille de l'état d'une négociation : { etat, classe, libelle, detail }. La pastille ne dit que le statut (« À négocier », « En négociation », « Terminé ») pour les trois fins ;
  * pour À négocier elle garde « · par toi le 04/12 ». `detail` (écrit à côté de la pastille, jamais dedans quand la négociation est ouverte ou finie) : « contacté par toi le 05/12 »,
  * « Négocié à 97,00 € (−3,00 € par unité) · remboursé 50,00 € · depuis la facture n° FA-0987 ». `moi` : l'adresse de la personne connectée.
- * `options` : { unite, economiesAn, prixAvant } quand la page les connaît.
+ * `options` : { unite, prixAvant } quand la page les connaît.
  */
-export function pastilleEtat(d, moi = '', factureId = '', { unite = '', economiesAn = null, prixAvant = null } = {}) {
+export function pastilleEtat(d, moi = '', factureId = '', { unite = '', prixAvant = null } = {}) {
   // Un résultat né d'une AUTRE facture le dit : « depuis la facture n° FA-0987 » (factureId = la facture de la page ; vide : rien n'est ajouté).
   const depuis = factureId && d.facture_origine_id && d.facture_origine_id !== factureId ? `depuis la facture n° ${numeroFacture(d.facture_origine_numero)}` : '';
-  const phrase = () => phraseResultat({ resultat: d.etat === 'accord' ? 'obtenu' : 'refuse', prixObtenu: d.prix_obtenu, prixAvant: prixAvant ?? d.prix_decision, unite, economiesAn }).texte;
+  const phrase = () => phraseResultat({ resultat: d.etat === 'accord' ? 'obtenu' : 'refuse', prixObtenu: d.prix_obtenu, prixAvant: prixAvant ?? d.prix_decision, unite }).texte;
   const joindre = (...t) => t.filter(Boolean).join(' · ');
   const fini = (detail) => ({ etat: d.etat, classe: 'acceptee', libelle: NEGOCIATION_TERMINEE, detail });
   if (d.etat === 'accord') return fini(joindre(phrase(), d.somme_remboursee ? `remboursé ${prix(d.somme_remboursee)}` : '', depuis));

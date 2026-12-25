@@ -12,6 +12,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import baseJetable from './base-jetable.js';
 
 if (process.env.PGHOST || process.env.PGHOSTADDR || process.env.DATABASE_URL) {
   console.error('Refus : PGHOST, PGHOSTADDR ou DATABASE_URL est défini. Ce script ne joue que sur une base jetable : retire ces variables.');
@@ -23,10 +24,10 @@ for (const n of ['initdb', 'pg_ctl', 'psql']) if (!fs.existsSync(path.join(BIN, 
 const ENV = { PATH: process.env.PATH || '/usr/bin:/bin', HOME: os.homedir(), TMPDIR: os.tmpdir(), LC_ALL: 'C' };
 const lancer = (n, a, entree) => spawnSync(path.join(BIN, n), a, { encoding: 'utf8', env: ENV, ...(entree ? { input: entree } : {}) });
 
-const racine = fs.mkdtempSync(path.join(os.tmpdir(), 'pr-'));
+const jetable = baseJetable.creer('pr-', { bin: BIN });
+const racine = jetable.dossier;
 const D = path.join(racine, 'd');
 const port = 55001 + Math.floor(Math.random() * 4900);
-let demarre = false;
 let echecs = 0;
 const verifier = (nom, fn) => Promise.resolve().then(fn).then(() => console.log(`ok   ${nom}`), (e) => { echecs += 1; console.log(`ÉCHEC ${nom} : ${e.message}`); });
 const attendre = (ms) => new Promise((r) => { setTimeout(r, ms); });
@@ -36,7 +37,6 @@ try {
   if (r.status) throw new Error(r.stderr);
   r = lancer('pg_ctl', ['start', '-D', D, '-w', '-l', path.join(racine, 'log'), '-o', `-k "${racine}" -p ${port} -c listen_addresses='' -c fsync=off -c deadlock_timeout=200ms`]);
   if (r.status) throw new Error(r.stderr);
-  demarre = true;
   const psql = (base, args, entree) => lancer('psql', ['-X', '-q', '-v', 'ON_ERROR_STOP=1', '-h', racine, '-p', String(port), '-U', 'plan_admin', '-d', base, ...args], entree);
   r = psql('postgres', ['-c', 'create database plan']);
   if (r.status) throw new Error(r.stderr);
@@ -161,8 +161,7 @@ try {
   echecs += 1;
   console.error(`ÉCHEC de préparation : ${e.stack ?? e.message}`);
 } finally {
-  if (demarre) lancer('pg_ctl', ['stop', '-D', D, '-m', 'fast', '-w']);
-  fs.rmSync(racine, { recursive: true, force: true }); // seulement le dossier temporaire créé ci-dessus
+  jetable.ranger();
 }
 console.log(echecs ? `\n${echecs} échec(s).` : '\nTout est vert.');
 process.exit(echecs ? 1 : 0);

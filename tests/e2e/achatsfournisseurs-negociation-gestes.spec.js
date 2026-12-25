@@ -365,7 +365,7 @@ test('N27-negociations-terminees : cadre replié, puis article, prix obtenu, dat
   const c = terminee(page, 'd-cim');
   await expect(c).toContainText('Ciment 35 kg');
   await c.locator('[data-action="ouvrir-fiche-article"]').click();
-  await expect(volet(page).locator('[data-role="prix-retenu"]')).toContainText(/Négocié à 95,00\s€ \/ palette/);
+  await expect(volet(page).locator('[data-role="prix-retenu"]')).toHaveText(/^Négocié à 95,00\s€ \/ palette \(−10,00\s€ par palette\)$/);
   await expect(volet(page).locator('[data-role="terminee-faits"]')).toContainText(/contacté le 10\/11\/2026 · résultat noté le 18\/11\/2026 · somme remboursée 50,00\s€ · accord valable jusqu’au 31\/03\/2027/);
   await expect(volet(page).locator('[data-role="terminee-note"]')).toHaveText('Note : Accord par téléphone');
   await photo(page, 'N27-terminees');

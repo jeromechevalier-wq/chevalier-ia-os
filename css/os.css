@@ -786,6 +786,7 @@ html.avec-bandeau-serveur-test :is(.coquille, .zone) { min-height: calc(100dvh -
   border-bottom: 1px solid var(--bordure);
 }
 .recherche-globale { flex: 0 1 460px; }
+.bouton-aide { margin-left: auto; flex: none; justify-self: end; }
 .bouton-plus-mobile, .bouton-recherche-mobile { display: none; }
 @media (max-width: 767px) {
   .barre-outils { display: none; padding: var(--esp-3) var(--esp-5); height: auto; }
