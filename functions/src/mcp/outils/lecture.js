@@ -249,7 +249,7 @@ export const diagnostiquer_fichiers = {
       file_id: z.string(),
       mime_type: z.string().optional(),
       file_name: z.string().optional(),
-    })).max(20).optional().describe('Les fichiers joints à la conversation (photos, PDF).'),
+    })).optional().describe('Les fichiers joints à la conversation (photos, PDF).'),
     note: z.string().max(500).optional().describe('Remarque libre et courte (facultatif).'),
   },
   executer: ({ args, acteur }) => {
