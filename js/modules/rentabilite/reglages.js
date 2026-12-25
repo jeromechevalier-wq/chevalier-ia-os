@@ -8,7 +8,7 @@ import { fenetreAction } from '../achatscommun/fenetre-action.js';
 import { DUREE_MESSAGE } from '../achatscommun/dates.js';
 import { creerDonnees, vueAbsenteDeLaBase } from './donnees.js';
 import { abonner, lireEtat } from './tiers.js';
-import { compterARelier, TEXTES_TIERS } from './tiers-logique.js';
+import { compterARelier, phraseARelier, TEXTES_TIERS } from './tiers-logique.js';
 import { ID_SECTION, TEXTES_MODE as T, blocsMode, messageApresChangement, peutChangerMode, phraseSousLesBlocs } from './reglages-logique.js';
 
 /** Le jour d'aujourd'hui à Paris, « AAAA-MM-JJ ». */
@@ -89,7 +89,9 @@ export function carteMode(page, { compte = null, lecture = false } = {}, { surMo
     }
     if (!vivant) return;
     const champ = h('input', { class: 'champ', type: 'date', required: true, value: aujourdhui(), dataset: { champ: 'depuis-le' } });
-    const reste = aRelier === null ? null : aRelier.labas + aRelier.ici === 0 ? TEXTES_TIERS.tousRelies : `Encore à relier : ${aRelier.labas} du logiciel de chantier, ${aRelier.ici} d'ici sans équivalent.`;
+    const rien = aRelier !== null && aRelier.labas + aRelier.ici === 0;
+    const reste = aRelier === null ? TEXTES_TIERS.lectureRelier : rien ? phraseARelier(aRelier, Boolean(connexion?.connexion?.derniere_copie_le))
+      : `Encore à relier : ${aRelier.labas} du logiciel de chantier, ${aRelier.ici} d'ici sans équivalent.`;
     const r = await fenetreAction({
       titre: vers === 'relie' ? T.fenetreTitreRelie : T.fenetreTitre,
       classe: 'dialogue-formulaire rentabilite-fenetre-mode', // le refus du serveur en jaune, jamais en rouge (css/rentabilite.css)
@@ -99,7 +101,7 @@ export function carteMode(page, { compte = null, lecture = false } = {}, { surMo
       contenu: (majBouton) => {
         champ.addEventListener('input', majBouton);
         return [h('label', { class: 'bloc-champ' }, h('span', { class: 'etiquette' }, T.champDate), champ),
-          vers === 'relie' && reste ? h('p', { class: 'rentabilite-avis', dataset: { role: 'reste-a-relier' } }, reste) : null,
+          vers === 'relie' ? h('p', { class: 'rentabilite-avis', dataset: { role: 'reste-a-relier' } }, reste) : null,
           h('p', { class: 'aide' }, vers === 'relie' ? `${T.aideRelie} ${T.aideDate}` : T.aideDate)].filter(Boolean);
       },
       executer: () => donnees.reglerMode(champ.value, vers),

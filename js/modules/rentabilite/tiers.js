@@ -70,7 +70,7 @@ export function dessinerBandeau(zone, { etat, relie, lecteur, donnees, refus = '
   }
   if (!etat.cle && !etat.illisible) { remplir(zone); return; }
   const probleme = problemeDernier(etat.connexion);
-  const alerte = etat.illisible ? T.illisible : probleme ? phraseProbleme(probleme, etat.probleme) : '';
+  const alerte = etat.illisible ? T.illisible : probleme ? phraseProbleme(probleme, etat.probleme, etat.connexion?.dernier_echange_genre) : '';
   const bouton = !etat.cle || lecteur ? null : h('button', { type: 'button', class: 'bouton bouton-secondaire', delaiOccupe: 130000, dataset: { action: 'mettre-a-jour' }, onclick: async () => {
     const r = await mettreAJour(donnees);
     if (!r.ok) { surRefus(r.message); return; }

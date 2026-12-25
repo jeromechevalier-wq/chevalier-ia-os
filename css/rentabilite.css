@@ -103,3 +103,5 @@
 .rentabilite-taux-pied { display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-5); }
 .rentabilite-jour td { background: var(--panneau2); color: var(--texte2); }
 .rentabilite-jour td:first-child { padding-left: var(--esp-7); }
+
+.rentabilite-reglages .champ-avec-icone { flex: none; max-width: 420px; }

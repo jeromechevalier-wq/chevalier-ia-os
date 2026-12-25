@@ -65,3 +65,14 @@ test('L3-C9 aucun nom de logiciel ni d’outil dans les textes du module (R22)',
   const dossier = new URL('../js/modules/rentabilite/', import.meta.url);
   for (const f of readdirSync(dossier)) assert.doesNotMatch(readFileSync(new URL(f, dossier), 'utf8'), /n8n|\bERP\b|\bEBP\b/i, f);
 });
+
+test('L3-C3 un test de connexion raté n’est pas une copie ratée', () => {
+  assert.equal(T.phraseProbleme('echec', { phrase: 'Refus.' }, 'connexion'), 'Le dernier test de connexion a échoué. Refus.');
+  assert.equal(T.phraseProbleme('echec', null, 'envoi'), 'Le dernier échange avec le logiciel de chantier a échoué.');
+  assert.equal(T.phraseProbleme('echec', null, 'copie_nuit'), 'La dernière copie a échoué.');
+});
+
+test('L3-C7 « Tous les chantiers sont reliés. » seulement après une copie réussie', () => {
+  assert.equal(T.phraseARelier({ labas: 0, ici: 0 }, false), 'Aucune copie pour l\'instant.');
+  assert.equal(T.phraseARelier({ labas: 0, ici: 0 }, true), 'Tous les chantiers sont reliés.');
+});
