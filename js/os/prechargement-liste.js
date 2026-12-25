@@ -336,6 +336,8 @@ export const PRECHARGEMENT = {
     'js/modules/achatsfactures/recalcul-ouverture.js',
     'js/modules/achatsfactures/rejet-logique.js',
     'js/modules/achatsfactures/reperes-facture.js',
+    'js/modules/achatsfactures/saisie-main-logique.js',
+    'js/modules/achatsfactures/saisie-main.js',
     'js/modules/achatsfactures/separateur.js',
     'js/modules/achatsfactures/suite-factures.js',
     'js/modules/achatsfactures/suivi-lecture.js',

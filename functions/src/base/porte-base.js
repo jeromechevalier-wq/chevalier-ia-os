@@ -118,6 +118,8 @@ export const RPC_NAVIGATEUR = Object.freeze(['lister_favoris_os', 'basculer_favo
   'rapport_categories_factures',
   // 187 (rentabilité) : les factures d'UN chantier avec leurs catégories (le détail du chiffre « Achats »). Lecture seule (fonction stable) ; ouverte AVANT l'écran.
   'rentabilite_factures_chantier',
+  // 189 (saisie sans PDF) : lue par « + Facture » pour savoir si la base sait faire compter une saisie (fonction stable, lecture seule, déjà permise au rôle porte ; jamais n8n).
+  'facture_meme_a_trancher',
   // 187 (rentabilité) : le mode en service (autonome ou relie), lu par les Réglages du module. Lecture seule (fonction stable) ; écran seulement (ni n8n ni assistant).
   'rentabilite_mode',
   // 210 (rentabilité) : les parts de factures d'un chantier (la part et le total). Lecture seule ; ouverte AVANT l'écran.

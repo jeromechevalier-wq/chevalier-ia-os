@@ -189,6 +189,22 @@ html body .examiner-bloc table.tableau-lignes tr.rang-bandeau-prix > td { paddin
 .cadre-decision .bloc-champ { margin: 0; }
 .cadre-decision .aide, .cadre-decision .erreur { margin: 0; }
 .dialogue-formulaire textarea.champ { width: 100%; box-sizing: border-box; }
+/* « Ajouter une facture » : les deux choix et la saisie à la main (dessins du 24/12/2026). Jamais de rouge : alertes et refus en orange d'attention. */
+.dialogue-choix-facture .dialogue-pied { display: none; }
+.carte-choix { display: flex; flex-direction: column; align-items: flex-start; gap: var(--esp-3); padding: var(--esp-6); text-align: left; background: var(--panneau2); color: var(--texte); border: 1px solid var(--bordure-forte); border-radius: var(--rayon-carte); cursor: pointer; font: inherit; }
+.carte-choix span { color: var(--texte2); }
+.carte-choix:hover { background: var(--survol); }
+.carte-choix:focus-visible { outline: 2px solid var(--accent-trait); outline-offset: 2px; }
+.dialogue-saisie-main { width: min(600px, 100%); }
+.saisie-grille { align-items: start; }
+.saisie-grille > [data-bloc='agence'] { grid-column: 1; }
+.saisie-grille > [data-bloc='ttc'] { grid-column: 1; }
+.saisie-grille > [hidden] { display: none; }
+.saisie-facultatif { color: var(--texte2); font-weight: var(--poids-normal); }
+.saisie-alerte { margin: 0; color: var(--attention); font-size: var(--fs-petit); }
+.saisie-alerte .icone { vertical-align: -2px; }
+.dialogue-saisie-main .champ.saisie-a-voir { border-color: var(--attention); }
+.dialogue-saisie-main .erreur { color: var(--attention); }
 /* A80 : fenêtre rouge « IBAN déclaré faux ailleurs » (proposition A du dessin du 30/11/2026). */
 
 /* Lecteur de PDF (pdf-lecteur.js) : la feuille défile dans sa zone, jamais la page. */
