@@ -945,7 +945,8 @@ function avecLecture(x, c) {
   const sommeVerte = c.etat === 'ok';
   // Chaque point : sa phrase d'alerte (mots d'avant), et sa mention en petit quand il n'allume plus le contrôle (null = toujours une alerte).
   const points = [];
-  if (a.includes('documents_non_saisis')) points.push({ phrase: `PDF à plusieurs documents : n° ${(x.documents_non_saisis ?? []).map((d) => d.numero).join(', ')} à saisir` });
+  if (a.includes('documents_non_saisis')) points.push({ phrase: `PDF à plusieurs documents : n° ${(x.documents_non_saisis ?? []).map((d) => (d.raison === 'supprimee' ? `${d.numero} (facture supprimée : « Supprimés » pour la remettre)` : d.numero)).join(', ')} à saisir` });
+  if (a.includes('meme_numero_supprime')) points.push({ phrase: 'une facture supprimée porte ce numéro : regarde « Supprimés »' });
   // Lue par l'IA, puis ses lignes REMPLACÉES par une relecture de notre code : l'échec de la première lecture n'est plus vrai (la base garde l'analyse d'origine, `lecture: 'ia'` et ses avertissements).
   const relueParCode = x?.lecture === 'ia' && (Boolean(x.relecture?.lignes_remplacees) || x.relecture?.lignes_par_code === true);
   if (!relueParCode && (a.includes('lecture_par_code_incomplete') || a.includes('lecture_par_code_impossible'))) points.push({ phrase: PHRASE_ECHEC_CODE, mention: sommeVerte && x?.lecture === 'ia' ? MENTION_ECHEC_CODE : null });

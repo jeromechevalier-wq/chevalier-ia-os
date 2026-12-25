@@ -25,8 +25,8 @@ export async function poserFauxReseau(page, options = {}) {
   const { preferences = {}, ...reste } = options;
   options = reste;
   await poserFauxPreferences(page, preferences);
-  await page.addInitScript(({ factures, chantiers, nbLignes, favoris, lectureEnPanne, analysesEnPanne, refus, tronque, agences, fiches, testsFactures, refusTest, ibansFaux, pageFacture, avancement, recalculControles }) => {
-    const faux = { avancement: avancement ? structuredClone(avancement) : null, factures: structuredClone(factures), chantiers, favoris: [...favoris], lectureEnPanne, analysesEnPanne, refus, tests: testsFactures ? structuredClone(testsFactures) : null, refusTest, ibansFaux, pageFacture };
+  await page.addInitScript(({ factures, chantiers, nbLignes, favoris, lectureEnPanne, analysesEnPanne, refus, tronque, agences, fiches, testsFactures, refusTest, ibansFaux, pageFacture, avancement, recalculControles, supprimes }) => {
+    const faux = { avancement: avancement ? structuredClone(avancement) : null, factures: structuredClone(factures), chantiers, favoris: [...favoris], lectureEnPanne, analysesEnPanne, refus, tests: testsFactures ? structuredClone(testsFactures) : null, refusTest, ibansFaux, pageFacture, supprimes: supprimes ? structuredClone(supprimes) : null, cachees: {} };
     window.__faux = faux;
     window.__appels = [];
     const rep = (corps, statut = 200, entetes = {}) => new Response(JSON.stringify(corps), { status: statut, headers: { 'Content-Type': 'application/json', ...entetes } });
@@ -85,6 +85,21 @@ export async function poserFauxReseau(page, options = {}) {
         faux.tests = faux.tests.filter((x) => x.marquee || x.par_fournisseur);
         return rep({ ok: true });
       }
+      // 206 : « Supprimer » avec une trace ; `supprimes: null` (par défaut) = une base sans 206.
+      if (u.pathname === '/rest/v1/v_achats_supprimes') return faux.supprimes ? liste(faux.supprimes) : rep({ code: 'relation_inconnue', message: 'Table ou vue inconnue.' }, 404);
+      if (u.pathname === '/action/supprimer_facture' && faux.supprimes) {
+        const f = faux.factures.find((x) => x.id === corps.facture_id);
+        faux.cachees[f.id] = f;
+        faux.factures = faux.factures.filter((x) => x.id !== f.id);
+        faux.supprimes.unshift({ objet_type: 'facture', objet_id: f.id, supprime_le: '2026-12-25T09:00:00Z', supprime_par: 'alice@exemple.test', raison: corps.raison ?? null,
+          fournisseur: f.fournisseur, numero: f.numero, date_piece: f.date_facture, montant_ttc: f.montant_ttc, nom_fichier: null });
+        return rep({ ok: true });
+      }
+      if (u.pathname === '/action/remettre_facture' && faux.supprimes) {
+        faux.factures.push(faux.cachees[corps.facture_id]);
+        faux.supprimes = faux.supprimes.filter((x) => x.objet_id !== corps.facture_id);
+        return rep({ ok: true });
+      }
       if (u.pathname === '/rest/v1/etablissements_fournisseur') return liste(agences ?? []);
       if (u.pathname === '/rest/v1/fournisseurs') return liste(fiches ?? []); // aucune fiche : le filtre garde le nom lu sur chaque facture (A38)
       if (u.pathname === '/rest/v1/ibans_confirmes') return liste([]);
@@ -106,7 +121,7 @@ export async function poserFauxReseau(page, options = {}) {
       return rep({ message: 'inconnu' }, 404);
     };
     window.__accesBase = { fetchImpl, jeton: 'jeton-fictif', claims: { role: 'authenticated', espace_base: 'espace-essai' }, ...(pageFacture === undefined ? {} : { pageFacture: true }), ...(recalculControles ? { recalculControles: true } : {}) };
-  }, { factures: LIGNES_TABLE(), chantiers: CHANTIERS, nbLignes: NB_LIGNES, favoris: [], lectureEnPanne: false, analysesEnPanne: false, refus: '', tronque: false, agences: [], fiches: null, testsFactures: null, refusTest: '', ibansFaux: null, pageFacture: undefined, avancement: null, recalculControles: false, ...options });
+  }, { factures: LIGNES_TABLE(), chantiers: CHANTIERS, nbLignes: NB_LIGNES, favoris: [], lectureEnPanne: false, analysesEnPanne: false, refus: '', tronque: false, agences: [], fiches: null, testsFactures: null, refusTest: '', ibansFaux: null, pageFacture: undefined, avancement: null, recalculControles: false, supprimes: null, ...options });
 }
 export const appels = (page) => page.evaluate(() => window.__appels);
 export const appelsActions = async (page) => (await appels(page)).filter((a) => a.chemin === '/actions').map((a) => a.corps);

@@ -13,6 +13,7 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import baseJetable from './base-jetable.js';
 
 if (process.env.PGHOST || process.env.PGHOSTADDR || process.env.DATABASE_URL) {
   console.error('Refus : PGHOST, PGHOSTADDR ou DATABASE_URL est défini. Ce script ne joue que sur une base jetable : retire ces variables.');
@@ -23,14 +24,16 @@ const INSTALLER = path.join(ICI, 'installer.js');
 const BIN = process.env.PG_BIN || path.join(os.homedir(), 'Applications/Postgres.app/Contents/Versions/17/bin');
 for (const n of ['initdb', 'pg_ctl', 'psql']) if (!fs.existsSync(path.join(BIN, n))) { console.error(`Introuvable : ${path.join(BIN, n)}`); process.exit(2); }
 const ENV = { PATH: process.env.PATH || '/usr/bin:/bin', HOME: os.homedir(), TMPDIR: os.tmpdir(), LC_ALL: 'C' };
-const lancer = (n, a) => spawnSync(path.join(BIN, n), a, { encoding: 'utf8', env: ENV });
+const lancer = (n, a) => baseJetable.siInterrompu(spawnSync(path.join(BIN, n), a, { encoding: 'utf8', env: ENV }));
 
 // DEUX serveurs jetables : l'instance d'ESSAI (elle ne contient que des bases d'essai, comme l'exige installer.js) et une instance « VOISINE » qui porte
 // des bases témoins qui ne sont PAS des bases d'essai (« achats », « chevalier_ia_demo_db »…) : rien ne doit jamais y être touché.
-const racine = fs.mkdtempSync(path.join(os.tmpdir(), 'pi-'));
+const jetable = baseJetable.creer('pi-', { bin: BIN });
+const racine = jetable.dossier;
 const D = path.join(racine, 'd');
 const port = 55001 + Math.floor(Math.random() * 2400);
-const racineT = fs.mkdtempSync(path.join(os.tmpdir(), 'pt-'));
+const jetableT = baseJetable.creer('pt-', { bin: BIN });
+const racineT = jetableT.dossier;
 const portT = port + 2450;
 const { ecrireScript } = createRequire(import.meta.url)('./installer.js');
 const ADMIN = 'admin_cloudsql';
@@ -39,8 +42,6 @@ const ESPACE = 'demoessai';
 const COMPTE = 'porte_fn';
 // Un faux mot de passe, reconnaissable : il ne doit apparaître dans AUCUNE sortie (l'authentification locale est « trust », il n'ouvre rien).
 const FAUX_SECRET = 'FAUX-mot-de-passe-7f3a9c1e';
-let demarre = false;
-let demarreT = false;
 let echecs = 0;
 const sorties = [];
 
@@ -53,12 +54,10 @@ try {
   if (r.status) throw new Error(r.stderr);
   r = lancer('pg_ctl', ['start', '-D', D, '-w', '-l', path.join(racine, 'log'), '-o', `-k "${racine}" -p ${port} -c listen_addresses='' -c fsync=off -c log_connections=on`]);
   if (r.status) throw new Error(r.stderr);
-  demarre = true;
   r = lancer('initdb', ['-D', path.join(racineT, 'd'), '-U', 'plan_admin', '--auth=trust', '-E', 'UTF8', '--locale=C', '--no-instructions']);
   if (r.status) throw new Error(r.stderr);
   r = lancer('pg_ctl', ['start', '-D', path.join(racineT, 'd'), '-w', '-l', path.join(racineT, 'log'), '-o', `-k "${racineT}" -p ${portT} -c listen_addresses='' -c fsync=off`]);
   if (r.status) throw new Error(r.stderr);
-  demarreT = true;
   const psqlSur = (ou, p) => (qui, base, args) => lancer('psql', ['-X', '-q', '-t', '-A', '-v', 'ON_ERROR_STOP=1', '-h', ou, '-p', String(p), '-U', qui, '-d', base, ...args]);
   const psqlEn = psqlSur(racine, port);
   const psqlEnT = psqlSur(racineT, portT);
@@ -102,7 +101,7 @@ try {
 
   const ENV_INSTALLER = { ...ENV, PG_BIN: BIN, INSTALLER_HOTE: racine, INSTALLER_PORT: String(port), INSTALLER_UTILISATEUR: ADMIN, INSTALLER_MOT_DE_PASSE: FAUX_SECRET };
   const installer = (args, env = ENV_INSTALLER) => {
-    const x = spawnSync(process.execPath, [INSTALLER, ...args], { encoding: 'utf8', env });
+    const x = baseJetable.siInterrompu(spawnSync(process.execPath, [INSTALLER, ...args], { encoding: 'utf8', env }));
     sorties.push(x.stdout, x.stderr);
     return x;
   };
@@ -529,7 +528,7 @@ try {
   const ETAT = path.join(ICI, 'etat-migrations.js');
   const RATTRAPAGE = path.join(ICI, 'rattrapage-suivi-migrations.js');
   const lancerNode = (script, args, env = ENV_INSTALLER) => {
-    const x = spawnSync(process.execPath, [script, ...args], { encoding: 'utf8', env });
+    const x = baseJetable.siInterrompu(spawnSync(process.execPath, [script, ...args], { encoding: 'utf8', env }));
     sorties.push(x.stdout, x.stderr);
     return x;
   };
@@ -767,10 +766,7 @@ create function public.courrier_preparer_espace(text) returns void language sql 
   console.error(`\n${e.stack || e.message}`);
 } finally {
   // Arrêt des DEUX serveurs jetables (pg_ctl stop -D, jamais de kill) puis effacement des seuls dossiers temporaires créés ci-dessus.
-  for (const [ou, vivant] of [[racine, demarre], [racineT, demarreT]]) {
-    const a = vivant ? lancer('pg_ctl', ['stop', '-D', path.join(ou, 'd'), '-m', 'fast', '-w']) : { status: 0 };
-    if (a.status !== 0) { console.error(`Arrêt difficile : ${a.stderr}`); echecs += 1; console.log(`Dossier gardé : ${ou}`); } else fs.rmSync(ou, { recursive: true, force: true });
-  }
+  for (const j of [jetable, jetableT]) if (!j.ranger()) echecs += 1;
 }
 console.log(echecs ? `\n${echecs} ÉCHEC(S)` : '\nTout est vert : installer.js (base d\'essai) sur base jetable, comme Cloud SQL.');
 process.exit(echecs ? 1 : 0);

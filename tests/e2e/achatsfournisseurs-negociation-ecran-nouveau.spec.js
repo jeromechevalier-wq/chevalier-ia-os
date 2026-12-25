@@ -209,7 +209,7 @@ test('NG-8 « Accepter » sur une hausse de moins de 50 € : une seule hausse p
   await capturer(page, 'NG-8-apres-accepter');
 });
 
-test('NG-9 le score : « Avant / Il voulait / Tu obtiens » et « Fermer la négociation à 104,00 € »', async ({ page }) => {
+test('EO-E5 (NG-9) le score : « Avant / Il voulait / Tu obtiens », sans gain annoncé, et « Fermer la négociation à 104,00 € »', async ({ page }) => {
   await ouvrir(page);
   await noter(page);
   const c = fen(page);
@@ -220,19 +220,23 @@ test('NG-9 le score : « Avant / Il voulait / Tu obtiens » et « Fermer la nég
   expect(esp(await c.locator('[data-role="score-avant"]').innerText())).toContain('100,00 €');
   expect(esp(await c.locator('[data-role="score-voulait"]').innerText())).toContain('112,00 €');
   expect(esp(await c.locator('[data-role="score-obtient"]').innerText())).toContain('104,00 €');
-  expect(esp(await c.locator('[data-role="score-gagne"]').innerText())).toMatch(/≈ 880 € gagnés par an/);
+  await expect(c.locator('.nf-score-case')).toHaveCount(3);
+  await expect(c.locator('[data-role="score-gagne"]')).toHaveCount(0);
+  await expect(c.locator('[data-role="score-ligne"]')).not.toContainText(/gagné|par an/);
   await expect(c.locator('[data-role="prix-article"]')).toBeFocused();
   await capturer(page, 'NG-9-score');
   await c.locator('[data-role="prix-article"]').fill('');
   await expect(c.locator('[data-role="score-ligne"]')).toHaveCount(0);
 });
 
-test('NG-10 un prix pas plus bas que ce qu’il voulait : accepté sans blocage, 0 € gagné', async ({ page }) => {
+test('EO-E5 (NG-10) un prix pas plus bas que ce qu’il voulait : accepté sans blocage, sans gain annoncé', async ({ page }) => {
   await ouvrir(page);
   await noter(page);
   const c = fen(page);
   await c.locator('[data-role="prix-article"]').fill('120');
-  expect(esp(await c.locator('[data-role="score-gagne"]').innerText())).toContain('0 € gagné par an');
+  await expect(c.locator('.nf-score-case')).toHaveCount(3);
+  await expect(c.locator('[data-role="score-gagne"]')).toHaveCount(0);
+  await expect(c.locator('[data-action="enregistrer-appel"]')).toHaveText(/Fermer la négociation à 120,00\s*€/);
   await expect(c.locator('[data-action="enregistrer-appel"]')).toBeEnabled();
 });
 

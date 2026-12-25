@@ -412,7 +412,7 @@ export const MODULES_DECLARES = geler([
   {
     id: 'achatsfournisseurs',
     nom: 'Fournisseurs',
-    version: '1.0.0',
+    version: '1.0.1', // 1.0.1 (25/12/2026) : plus d'« Économies obtenues » ni de « Gagné par an » sur l'écran de négociation
     libelleMenu: 'Fournisseurs',
     iconeMenu: 'building-2',
     prefixe: 'achatsfournisseurs',

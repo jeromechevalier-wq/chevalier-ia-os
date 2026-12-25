@@ -154,7 +154,7 @@ export function fausseBase({ sansMotif = false, refusMotif = null } = {}) {
           ajouter(e.rangements, { id: uuidSuivant(), ordre: ++e.ordre, tri_id: v[0], cible_id: v[1], texte: v[2], texte_court: v[3], lien_libelle: v[4], lien_cible: v[5], erreur: v[6], par: cx.utilisateur, par_ou: cx.parOu });
           return { rows: [] };
         }
-        if (sql.startsWith('select s.id, s.facture_id from public.factures_scans s')) {
+        if (sql.startsWith('select s.id, s.facture_id, ') && sql.includes(' from public.factures_scans s where s.source_nom = $1 and s.source_ref = $2')) {
           const s = e.scans.find((x) => x.source_nom === v[0] && x.source_ref === v[1]); return { rows: s ? [{ id: s.id, facture_id: s.facture_id }] : [] };
         }
         if (sql.startsWith('insert into public.factures_scans')) {

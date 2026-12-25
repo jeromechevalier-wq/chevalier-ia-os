@@ -117,19 +117,14 @@
 .sf-an-moyen { color: var(--texte2); }
 
 /* ---- Négociation des hausses : le cadre « Négociations chez ce fournisseur » de la fiche commune (et du détail du Tableau de bord) : trois chiffres, une carte par article (dessin validé
-   le 09/12/2026), les tiroirs « Négociations terminées » et « Historique », et la case « Économies obtenues » du Dirigeant. Que des jetons : aucune taille, aucun poids écrits en dur. */
+   le 09/12/2026), les tiroirs « Négociations terminées » et « Historique ». Que des jetons : aucune taille, aucun poids écrits en dur. */
 .nf-cadre { display: flex; flex-direction: column; gap: var(--esp-6); min-width: 0; padding: var(--esp-7); border: 1px solid var(--bordure); border-radius: var(--rayon-carte); background: var(--panneau); }
 .page-tableauachats .ta-negociation { grid-column: 1 / -1; min-width: 0; }
 .nf-entete { display: block; }
 .nf-titre { display: inline; margin: 0 var(--esp-2) 0 0; font-size: var(--fs-section); font-weight: var(--poids-moyen); }
 .page-tableauachats .nf-titre { font-size: var(--fs-menu); } /* dans le Tableau de bord : la taille des titres des cartes voisines */
 .nf-lecture, .nf-vide { margin: 0; color: var(--texte2); }
-.nf-resume, .nf-economies { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--esp-3) var(--esp-6); }
-.nf-resume-tete { font-weight: var(--poids-moyen); }
-.nf-montants { display: flex; flex-direction: column; gap: var(--esp-2); min-width: 0; }
-.nf-montant { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--esp-2); }
-.nf-chiffre { font-weight: var(--poids-moyen); font-variant-numeric: tabular-nums; }
-.nf-economies .nf-chiffre { color: var(--succes); }
+.nf-resume { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--esp-3) var(--esp-6); }
 .nf-historique-liste { margin: var(--esp-1) 0 0; padding-left: var(--esp-5); color: var(--texte2); overflow-wrap: anywhere; }
 .nf-fait { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .nf-fait [data-role="hausse-montant"] { white-space: nowrap; }
