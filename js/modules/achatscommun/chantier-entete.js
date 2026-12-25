@@ -32,14 +32,15 @@ const STYLOS = { nom: 'Nom du chantier', statut: 'Statut' };
 
 /**
  * Les stylos de l'en-tête (nom et statut). La saisie en cours est gardée ici : elle survit à un nouveau dessin de l'en-tête. `enregistrer(saisie)` reçoit { nom } ou { statut } et lève un refus
- * (message sous le champ). L'écran garde un seul objet pendant toute sa vie.
+ * (message sous le champ). L'écran garde un seul objet pendant toute sa vie. `autreSaisie()` : une autre saisie est ouverte sur l'écran (les stylos du titre et « … » sont grisés) ;
+ * `surSaisie()` : appelé après chaque dessin du titre, pour que l'écran grise ses autres stylos.
  */
-export function creerStylosEntete(enregistrer) {
+export function creerStylosEntete(enregistrer, { autreSaisie = () => false, surSaisie = () => {} } = {}) {
   let saisie = null; // { champ, valeur, erreur, occupe }
   let repeindre = () => {};
 
   /** Le contenu du titre `h2` : le nom et le statut, chacun en lecture avec son stylo, ou en saisie. */
-  function monter(h2, c) {
+  function monter(h2, c, { menu = null, occupe = false } = {}) {
     const viser = (selecteur) => { h2.querySelector(selecteur)?.focus(); };
     const ouvrir = (champ) => {
       saisie = { champ, valeur: champ === 'nom' ? c.nom ?? '' : c.statut, erreur: null, occupe: false };
@@ -65,7 +66,7 @@ export function creerStylosEntete(enregistrer) {
     const touches = (e) => {
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); fermer(); } else if (e.key === 'Enter' && !e.isComposing && e.target.tagName !== 'BUTTON') { e.preventDefault(); void envoyer(); }
     };
-    const stylo = (champ) => h('button', { type: 'button', class: 'af-crayon af-stylo', 'aria-label': `Modifier : ${STYLOS[champ]}`, title: 'Modifier', disabled: saisie !== null, dataset: { action: 'modifier-champ', champ }, onclick: () => ouvrir(champ) }, icone('pencil', { taille: 14 }));
+    const stylo = (champ) => h('button', { type: 'button', class: 'af-crayon af-stylo', 'aria-label': `Modifier : ${STYLOS[champ]}`, title: 'Modifier', disabled: occupe || saisie !== null || autreSaisie(), dataset: { action: 'modifier-champ', champ }, onclick: () => ouvrir(champ) }, icone('pencil', { taille: 14 }));
     const editeur = () => {
       const s = saisie;
       const attrs = { class: 'champ', disabled: s.occupe, 'aria-label': STYLOS[s.champ], dataset: { champ: s.champ }, onkeydown: touches };
@@ -85,11 +86,13 @@ export function creerStylosEntete(enregistrer) {
           c.vient_de === 'logiciel' // le statut vient du logiciel : stylo grisé, avec la bulle
             ? crayonGrise(c.archive_la_bas ? BULLE_ARCHIVE_LA_BAS : BULLE_STATUT_LOGICIEL, `Modifier : ${STYLOS.statut}`, { champ: 'statut' })
             : stylo('statut')]);
+      if (menu) menu.disabled = occupe || saisie !== null || autreSaisie();
+      surSaisie();
     }
     repeindre = peindre;
     peindre();
   }
-  return { monter };
+  return { monter, repeindre: () => repeindre(), enSaisie: () => saisie !== null };
 }
 
 /**
@@ -100,7 +103,7 @@ export function enteteChantier(c, { sousTitre, barre, occupe = false, lecteur = 
   const menu = lecteur ? null : h('button', { type: 'button', class: 'bouton-icone', 'aria-label': 'Plus d’actions', 'aria-haspopup': 'menu', disabled: occupe, dataset: { action: 'menu-fiche' },
     onclick: (e) => { ouvrirMenu(e.currentTarget, [{ libelle: a.libelle, icone: 'archive', action: surArchiver }]); } }, icone('ellipsis', { taille: 20 }));
   const h2 = h('h2', { tabIndex: -1, dataset: { role: 'fiche-titre' } });
-  if (stylos && !lecteur && !estArchive(c)) stylos.monter(h2, c);
+  if (stylos && !lecteur && !estArchive(c)) stylos.monter(h2, c, { menu, occupe });
   else remplir(h2, nomDeChantier(c), ' ',
     h('span', { class: 'pastille-statut', style: { '--couleur': COULEUR_STATUT_CHANTIER[c.statut] ?? 'var(--texte2)' }, dataset: { role: 'statut-chantier' } }, libelleStatutChantier(c.statut)),
     infoStatut(c) ? [' ', infoStatut(c)] : null,

@@ -16,7 +16,6 @@ import { noterFavori } from '../achatscommun/favoris-partages.js';
 import { creerMagasinFavoris, GENRE_CHANTIER } from '../achatscommun/favoris.js';
 import { enteteChantier, creerStylosEntete, boutonFavori, majBoutonFavori, nomDeChantier } from '../achatscommun/chantier-entete.js';
 import { enregistrerChampChantier, basculerArchive, ajouterFeuillesChantier } from '../achatscommun/chantier-gestes.js';
-import { estArchive } from '../achatscommun/chantiers-logique.js';
 import { creerDonnees, vueAbsenteDeLaBase } from './donnees.js';
 import { fenetreVendu } from './fenetre.js';
 import { BULLES, TEXTES, cartes, euros, heures, identifiantPossible, lignesFactures, lignesHistorique, nomChantier, nombre, sousTitre, totalQuiCompte } from './fiche-logique.js';

@@ -5,7 +5,7 @@
 // LECTURES : seulement par donnees.js (chantiers, chiffres de la vue v_td_chantiers, factures de la vue v_td_factures, favoris) ; ÉCRITURES : seulement par les actions métier qui existent (modifier,
 // archiver, désarchiver), jamais de table ni de porte nouvelle. Les chiffres sont ceux de la base, jamais recalculés ici (voir fiche-logique.js pour la formule). Aucun appel réseau écrit ici.
 // Les cas de l'écran : chargement, accès à la base à renouveler, lecture impossible (« Réessayer »), chantier introuvable (retiré), et la fiche. Une donnée manquante : « – » et le ⓘ qui dit pourquoi.
-import { h, icone, iconeInfo, remplir, toast, valeurManquante } from '../../os/ui.js';
+import { h, icone, iconeInfo, remplir, valeurManquante } from '../../os/ui.js';
 import { creerBlocRepliable } from '../../os/bloc-repliable.js';
 import { lien, naviguer } from '../../os/router.js';
 import { clientBase, actionsBase, verifierAcces } from '../../os/acces-base.js';
@@ -26,10 +26,10 @@ import { champsDepuis } from '../achatscommun/chantiers-logique.js';
 import { enteteChantier, creerStylosEntete, boutonFavori as creerBoutonFavori, majBoutonFavori, MENTION_ARCHIVE } from '../achatscommun/chantier-entete.js';
 import { noterFavori } from '../achatscommun/favoris-partages.js';
 import { creerMagasinFavoris, GENRE_CHANTIER } from './favoris.js';
-import { dateFr, estArchive, euros, largeurBarre, DUREE_MESSAGE } from './logique.js';
+import { dateFr, estArchive, euros, largeurBarre } from './logique.js';
 import {
   BULLES_FICHE, TEXTE_AUCUNE_FACTURE, TEXTE_AUCUNE_DEPENSE, TEXTE_FACTURES_ILLISIBLES, STATUT_A_VALIDER, depensesParMois, facturesReliees, hauteurBarre, legendeFournisseurs, libelleMois, lignesDetails,
-  lignesResume, NOTE_RESUME, motNiveau, niveauMauvais, nomChantier, phraseNiveau, resumeFactures, texteResteSiAccepte, totalDepenses,
+  lignesResume, NOTE_RESUME, motNiveau, nomChantier, phraseNiveau, resumeFactures, texteResteSiAccepte, totalDepenses,
 } from './fiche-logique.js';
 
 const TITRE_FACTURES = 'Parts de factures de ce chantier';
@@ -253,7 +253,9 @@ export function rendreFicheChantier(conteneur, { chantierId, poste = null } = {}
     const ligneChiffres = chiffres?.get(c.id) ?? null;
     const modifiable = !estArchive(c) && !compteLecteur();
     const lignes = [...lignesDuResume(ligneChiffres), ...lignesDetails(c).map((l) => (l.cle === 'code' && c.code ? { ...l, valeur: h('span', {}, c.code, ' ', bulleCadenas(PHRASE_CODE_CHANTIER, 'Code', 'code')) } : l))]; // le code est gelé : cadenas, comme dans la fenêtre
+    ficheMontree = null;
     const fiche = creerFiche({
+      surDessin: () => stylos.repeindre(),
       lignes: modifiable ? lignes.map((l) => avecStylo(l, c)) : lignes,
       stylos: true,
       surEnregistrer: modifiable ? async (valeurs) => {
@@ -276,6 +278,8 @@ export function rendreFicheChantier(conteneur, { chantierId, poste = null } = {}
       },
     });
     remplir(corps, fiche.element);
+    ficheMontree = fiche;
+    stylos.repeindre();
   }
 
   // ------------------------------------------------------------ actions
@@ -287,7 +291,12 @@ export function rendreFicheChantier(conteneur, { chantierId, poste = null } = {}
     await charger(true);
     if (vivant && refus) montrerErreurAction(refus);
   }
-  const stylos = creerStylosEntete(enregistrerChamp);
+  // Une seule saisie à la fois : tant qu'une ligne est en saisie, les stylos du titre et « … » sont grisés, et inversement (un autre geste redessinerait l'écran et jetterait la saisie).
+  let ficheMontree = null;
+  const griserLignes = () => {
+    for (const b of corps.querySelectorAll('.af-fiche-ligne button.af-stylo')) b.disabled = occupe || stylos.enSaisie() || Boolean(ficheMontree?.enModification());
+  };
+  const stylos = creerStylosEntete(enregistrerChamp, { autreSaisie: () => Boolean(ficheMontree?.enModification()), surSaisie: griserLignes });
 
   /** La ligne avec son stylo ; la saisie part de la valeur du chantier. Une valeur manquante garde « – ⓘ » à côté de son stylo. */
   function avecStylo(l, c) {

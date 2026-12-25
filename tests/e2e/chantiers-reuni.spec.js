@@ -446,6 +446,21 @@ test('CL1 CL2 CL3 un stylo par information : plus de « Modifier », chaque cham
   await capturer(page, 'cl1-rentabilite-stylo-nom');
 });
 
+test('CL2b une seule saisie à la fois : ligne en saisie = stylos du titre et « … » grisés, et inversement', async ({ page }) => {
+  await ouvrir(page);
+  await ouvrirChantier(page);
+  const stylo = (champ) => visible(page, `[data-action="modifier-champ"][data-champ="${champ}"]`).first();
+  await stylo('adresse').click();
+  for (const b of [stylo('nom'), stylo('statut'), bouton(page, 'menu-fiche')]) await expect(b).toBeDisabled();
+  await capturer(page, 'cl2b-ligne-en-saisie');
+  await visible(page, '[data-action="annuler-fiche"]').click();
+  for (const b of [stylo('nom'), stylo('statut'), bouton(page, 'menu-fiche'), stylo('adresse')]) await expect(b).toBeEnabled();
+  await stylo('nom').click();
+  for (const b of [stylo('adresse'), stylo('budget'), stylo('debut'), stylo('statut'), bouton(page, 'menu-fiche')]) await expect(b).toBeDisabled();
+  await visible(page, '[data-action="annuler-fiche"]').click();
+  for (const b of [stylo('adresse'), stylo('budget'), stylo('statut'), bouton(page, 'menu-fiche')]) await expect(b).toBeEnabled();
+});
+
 test('CL12 statut venu du logiciel : stylo grisé ; compte relié : les autres stylos restent', async ({ page }) => {
   await ouvrir(page, { statuts: [{ chantier_id: ID, statut: 'termine', statut_fr: 'Terminé', vient_de: 'logiciel', archive_la_bas: false }] });
   await ouvrirChantier(page);

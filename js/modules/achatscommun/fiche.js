@@ -35,10 +35,11 @@ const MESSAGE_PAR_DEFAUT = 'Une erreur est survenue, réessaie dans un instant.'
  * `stylos: true` (règle commune de modification des fiches, validée par Jérôme le 20/12/2026 ; fiche fournisseur) : plus de gros bouton « Modifier » en haut à droite. Chaque ligne modifiable porte
  *   un petit stylo ; le clic met CETTE ligne seule en saisie, sur place, avec « Annuler » et « Enregistrer » sous le champ (Entrée enregistre, Échap annule) ; `surEnregistrer` ne reçoit que
  *   le champ saisi. `modifierBloque` (ou `desactive` d'une ligne) : le stylo est grisé, avec la bulle qui dit pourquoi. Des champs liés gardent chacun leur stylo et sont contrôlés ensemble par `surEnregistrer` (fiche chantier : début et fin prévue).
+ *   `surDessin` : appelé après chaque dessin (entrée et sortie de saisie comprises).
  *   `type: 'date'` sur une ligne : la saisie est un champ de date (`saisie` au format AAAA-MM-JJ).
  * Renvoie { element, modifier(), enModification() }.
  */
-export function creerFiche({ lignes, surEnregistrer = null, surAnnuler = null, mode = 'lecture', note = null, libelleEnregistrer = 'Enregistrer', actionsLecture = [], modifierBloque = null, disposition = null, stylos = false }) {
+export function creerFiche({ lignes, surEnregistrer = null, surAnnuler = null, mode = 'lecture', note = null, libelleEnregistrer = 'Enregistrer', actionsLecture = [], modifierBloque = null, disposition = null, stylos = false, surDessin = null }) {
   const creation = mode === 'creation';
   let modification = creation;
   let enEdition = null; // `stylos` : la clé de la ligne en saisie (null : toute la fiche est en lecture)
@@ -168,6 +169,7 @@ export function creerFiche({ lignes, surEnregistrer = null, surAnnuler = null, m
         ? h('button', { type: 'button', class: 'bouton bouton-principal', dataset: { action: 'modifier-fiche' }, onclick: modifier }, icone('pencil', { taille: 16 }), 'Modifier')
         : null));
     }
+    surDessin?.();
   }
 
   /** Stylos : met la ligne `cle` seule en saisie (une ligne à la fois). */

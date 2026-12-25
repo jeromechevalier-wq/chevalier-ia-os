@@ -79,6 +79,6 @@ describe('Q5 chantier archivé', () => {
     assert.match(entete, /MENTION_ARCHIVE = 'Chantier archivé : lecture seule/);
     assert.match(entete, /estArchive\(c\) \? h\('span', \{ dataset: \{ role: 'mention-archive' \} \}/);
     assert.match(fiche, /const modifiable = !estArchive\(c\) && !compteLecteur\(\);/);
-    assert.match(entete, /if \(stylos && !lecteur && !estArchive\(c\)\) stylos\.monter\(h2, c\);/);
+    assert.match(entete, /if \(stylos && !lecteur && !estArchive\(c\)\) stylos\.monter\(h2, c, \{ menu, occupe \}\);/);
   });
 });
