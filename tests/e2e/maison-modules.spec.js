@@ -10,7 +10,7 @@ const DOSSIER = fileURLToPath(new URL('./captures/maison-modules/', import.meta.
 const capturer = (page, info, nom) => page.screenshot({ path: `${DOSSIER}${nom}-${info.project.name}.png`, fullPage: false, animations: 'disabled' });
 const HOTE = new URL(FIRESTORE).host;
 const ACHATS_MAISON = ['achatsfactures', 'tableauachats', 'achatschantiers', 'achatsfournisseurs', 'achatsarticles'];
-const TITRES_ACHATS = ['En cours', 'Toutes', 'Historique', 'Prix en hausse', 'Négociations', 'Liste', 'À rapprocher', 'Fournisseurs', 'Chantiers', 'Tableau de bord des achats', 'Rapports']; // ordre du bloc « Achats » du menu
+const TITRES_ACHATS = ['En cours', 'Toutes', 'Historique', 'Prix en hausse', 'Négociations', 'Liste', 'À rapprocher', 'Fournisseurs', 'Tableau de bord des achats', 'Rapports']; // ordre du bloc « Achats » du menu
 const semerModules = (modules) => semerFicheEmulateur({ projet: PROJET, hote: HOTE, document: 'ecran', fiche: { ...ECRAN_PARCOURS, modules } });
 
 const blocs = (page) => page.locator('.menu .menu-groupe').evaluateAll((els) => els.map((e) => e.dataset.bloc));
@@ -50,7 +50,8 @@ test('2 réglage = 5 modules Achats, compte NON titulaire : menu = les 5 modules
   await expect(page).toHaveURL(/#\/achatsfactures\/liste$/);
   await expect(page.getByRole('heading', { name: 'Factures', level: 1 })).toBeVisible();
   await ouvrirMenu(page);
-  expect(await blocs(page)).toEqual(['achats']);
+  expect(await blocs(page)).toEqual(['achats', 'chantier']); // L6 (25/12/2026) : « Chantiers » est passé au module « Chantier », juste après les Achats
+  await expect(page.locator('.menu .menu-groupe[data-bloc="chantier"] .menu-entree')).toHaveText(['Chantiers']);
   await expect(page.locator('.menu .menu-groupe[data-bloc="achats"] .menu-entree')).toHaveText(TITRES_ACHATS);
   await expect(page.locator('.menu .menu-entree[data-chemin^="console"]')).toHaveCount(0);
   await capturer(page, info, '2-achats-autre-compte-factures');
@@ -75,7 +76,7 @@ test('3 même réglage, compte titulaire : les 5 modules Achats ET la Console ; 
   await ouvrir(page, JEROME);
   await expect(page).toHaveURL(/#\/achatsfactures\/liste$/);
   await ouvrirMenu(page);
-  expect(await blocs(page)).toEqual(['achats', 'console']);
+  expect(await blocs(page)).toEqual(['achats', 'chantier', 'console']);
   await expect(page.locator('.menu .menu-groupe[data-bloc="achats"] .menu-entree')).toHaveText(TITRES_ACHATS);
   await capturer(page, info, '3-achats-titulaire-console');
 });

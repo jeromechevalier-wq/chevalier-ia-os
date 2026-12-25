@@ -24,10 +24,10 @@ test('RC2-L1 les quatre cartes : les chiffres de la base, tels quels, et d’où
   const c = cartes();
   assert.deepEqual([c.vendu.valeur, c.vendu.detail], ['1 000,00 €', 'saisi ici · depuis le 01/12/2026']);
   assert.deepEqual([c.achats.valeur, c.achats.detail], ['300,00 €', '2 factures · dont sous-traitance 100,00 €']);
-  // RC3 : les heures ne se saisissent pas encore : « – ⓘ » ; à la livraison des heures, les chiffres de la base reviennent.
-  assert.deepEqual([c['main-oeuvre'].valeur, c['main-oeuvre'].manque, c['main-oeuvre'].detail], [null, L.BULLES.mainOeuvre, '']);
-  const comptee = L.cartes({ chiffres: CHIFFRES, vendu: VENDU, factures: [], comptee: true })[2];
-  assert.deepEqual([simple(comptee.valeur), simple(comptee.detail)], ['0,00 €', '0 h']);
+  // L2 : la main-d'œuvre est comptée ; « – ⓘ » seulement si on dit qu'elle ne l'est pas.
+  assert.deepEqual([simple(c['main-oeuvre'].valeur), c['main-oeuvre'].manque, simple(c['main-oeuvre'].detail)], ['0,00 €', null, '0 h · saisies ici']);
+  const pasComptee = L.cartes({ chiffres: CHIFFRES, vendu: VENDU, factures: [], comptee: false })[2];
+  assert.deepEqual([pasComptee.valeur, pasComptee.manque, pasComptee.detail], [null, L.BULLES.mainOeuvre, '']);
   assert.deepEqual([c.marge.valeur, c.marge.detail, c.marge.alerte], ['700,00 €', '70,0 % du vendu', false]);
   // Rien n'est recalculé : des chiffres incohérents entre eux restent ceux de la base (rendus aussi en texte par certains serveurs).
   const t = cartes({ vendu_ht: '1000.00', achats_ht: '1.00', marge_ht: '5.55', marge_pct: '12.3', nb_factures_comptees: 1 });
@@ -54,7 +54,7 @@ test('RC2-L3 aucun coût arrivé : la marge est cachée, jamais « 100 % »', ()
 
 test('RC2-L4 une facture qui ne compte pas est marquée ; le total est celui de la base, jamais une somme des rangées', () => {
   const l = L.lignesFactures([facture({ facture_id: 'a', compte: true }), facture({ facture_id: 'b', numero: 'F-2', compte: false })]);
-  assert.deepEqual(l.map((f) => f.compte), [true, false]);
+  assert.deepEqual(l.map((f) => f.compte), [false, true]); // L6 (D2) : « à valider » d'abord
   const t = L.totalQuiCompte({ achats_ht: 123.45, nb_factures_comptees: 7 });
   assert.deepEqual(t, { libelle: 'Total qui compte · 7 factures', montant: 123.45 });
   assert.equal(L.totalQuiCompte({ achats_ht: 100, nb_factures_comptees: 1 }).libelle, 'Total qui compte · 1 facture');
@@ -91,16 +91,16 @@ test('RC2-L7 les textes : ni nom d’outil, ni « CRM », ni vouvoiement ; base 
   const textes = [...Object.values(L.TEXTES), ...Object.values(L.BULLES), ...Object.values(L.MOTS_ORIGINE)].join('\n');
   assert.doesNotMatch(textes, /\bCRM\b|n8n|Cloud SQL|Supabase|Firebase|OpenRouter|\bvous\b|\bvotre\b|\bvos\b/i);
   const dossier = new URL('../js/modules/rentabilite/', import.meta.url);
-  // RC3 : la barre de liste commune (une seule dans l'appli) est la seule autre chose prise hors de la coque et du code commun.
+  // RC3 : la barre de liste commune (une seule dans l'appli) ; L2 : la liste de choix unique (aucun écran ne refait la sienne). Rien d'autre hors de la coque et du code commun.
   for (const f of readdirSync(dossier)) {
     const imports = [...readFileSync(new URL(f, dossier), 'utf8').matchAll(/from '(\.\.\/[^']+)'/g)].map((m) => m[1]);
-    for (const i of imports) assert.match(i, /^\.\.\/(achatscommun\/|\.\.\/os\/|crm\/barre-liste\.js$)/, `${f} : ${i}`);
+    for (const i of imports) assert.match(i, /^\.\.\/(achatscommun\/|\.\.\/os\/|crm\/barre-liste\.js$|crm\/recherche-texte\.js$|regles\/liste-choix\.js$)/, `${f} : ${i}`);
   }
   for (const e of [{ statut: 404 }, { codeServeur: 'relation_inconnue' }, { statut: 403, codeServeur: 'lecture_refusee' }]) assert.equal(vueAbsenteDeLaBase(e), true);
   for (const e of [null, {}, { statut: 500 }, { statut: 403, codeServeur: 'acces_refuse' }]) assert.equal(vueAbsenteDeLaBase(e), false);
 });
 
-test('RC2-L8 en-tête sans « · » orphelin ; tri du plus ancien au plus récent ; sous-traitance des seules factures qui comptent ; avoir en négatif', () => {
+test('RC2-L8 en-tête sans « · » orphelin ; tri du plus récent au plus ancien (L6, D2) ; sous-traitance des seules factures qui comptent ; avoir en négatif', () => {
   assert.equal(L.sousTitre(CHIFFRES), 'CH-0012 · Client 1');
   assert.equal(L.sousTitre({ code: null, client: 'Client 1' }), 'Client 1');
   assert.equal(L.sousTitre({ code: 'CH-0012', client: ' ' }), 'CH-0012');
@@ -109,8 +109,8 @@ test('RC2-L8 en-tête sans « · » orphelin ; tri du plus ancien au plus récen
     facture({ facture_id: 'recente', date_ref: '2026-12-20' }), facture({ facture_id: 'sans', date_ref: null, date_facture: null }), facture({ facture_id: 'n10', numero: 'F-10', date_ref: '2026-12-05' }),
     facture({ facture_id: 'n9', numero: 'F-9', date_ref: '2026-12-05' }), facture({ facture_id: 'avoir', date_ref: '2026-11-01', date_facture: null, type_document: 'avoir', montant_ht: -100 }),
   ]);
-  assert.deepEqual(l.map((f) => f.id), ['avoir', 'n9', 'n10', 'recente', 'sans']);
-  assert.deepEqual([l[0].date, simple(l[0].montant)], ['01/11/2026', '-100,00 €']);
+  assert.deepEqual(l.map((f) => f.id), ['recente', 'n10', 'n9', 'avoir', 'sans']); // à date égale : l'identifiant
+  assert.deepEqual([l[3].date, simple(l[3].montant)], ['01/11/2026', '-100,00 €']);
   assert.equal(l[4].date, '');
   const st = [facture({ sous_traitance_ht: 100.1 }), facture({ sous_traitance_ht: 200.2 }), facture({ sous_traitance_ht: 5000, compte: false }), facture({ sous_traitance_ht: -50, type_document: 'avoir' })];
   assert.equal(L.sousTraitance(st), 250.3);
@@ -123,11 +123,11 @@ const monte = (options) => modulesDeLaMaison(TOUS, options).modules.some((m) => 
 
 test('RC2-M1 le module est déclaré réservé, sur réglage, sans outil ni dépendance ; allumé, il a une seule entrée de menu (la liste)', () => {
   const m = moduleDeclare('rentabilite');
-  assert.deepEqual([m.nom, m.version, m.prefixe, m.horsMenu, m.surReglage, m.seulJerome, m.entreeMenu, m.reglages.sections.length], ['Chantier', '0.4.0', 'rentabilite', undefined, true, true, 'rentabilite/liste', 4]); // Réglages : le mode, la connexion, les chantiers à relier, l’historique
-  assert.deepEqual([m.ecrans.map((e) => e.route), m.outilsMcp, m.dependances, m.collections], [['rentabilite/liste', 'rentabilite/chantier'], [], [], []]);
-  assert.equal(versionsDesModules().rentabilite, '0.4.0');
+  assert.deepEqual([m.nom, m.version, m.prefixe, m.horsMenu, m.surReglage, m.seulJerome, m.entreeMenu, m.reglages.sections.length], ['Chantier : rentabilité', '0.6.0', 'rentabilite', undefined, true, true, 'rentabilite/liste', 5]); // Réglages : le mode, les taux (L2), la connexion, les chantiers à relier, l’historique
+  assert.deepEqual([m.ecrans.map((e) => e.route), m.outilsMcp, m.dependances, m.collections], [['rentabilite/liste', 'rentabilite/chantier', 'rentabilite/heures'], [], [], []]);
+  assert.equal(versionsDesModules().rentabilite, '0.6.0');
   const blocs = blocsDuMenu(['rentabilite', 'achatsfactures', 'achatschantiers']);
-  assert.deepEqual(blocs.flatMap((b) => b.sections.flat()).filter((e) => e.chemin.startsWith('rentabilite')).map((e) => [e.chemin, e.libelle]), [['rentabilite/liste', 'Chantier']]);
+  assert.deepEqual(blocs.flatMap((b) => b.sections.flat()).filter((e) => e.chemin.startsWith('rentabilite')).map((e) => [e.chemin, e.libelle]), [['rentabilite/heures', 'Heures de la semaine']]); // L6 : avec les Chantiers, la liste n'a qu'une ligne (« Chantiers ») ; reste la ligne des heures
 });
 
 test('RC2-M2 monté seulement si la maison le liste, même pour le titulaire ; sa ligne éteinte est dans le catalogue du titulaire seul', () => {
@@ -137,7 +137,7 @@ test('RC2-M2 monté seulement si la maison le liste, même pour le titulaire ; s
     assert.equal(monte({ titulaire, brut: ['achatsfactures', 'rentabilite'] }), true);
   }
   const ligne = interrupteursDeLaMaison(['achatsfactures'], { catalogue: true }).find((l) => l.id === 'rentabilite');
-  assert.deepEqual([ligne.libelle, ligne.actif], ['Chantier', false]);
+  assert.deepEqual([ligne.libelle, ligne.actif], ['Chantier : rentabilité', false]);
   assert.equal(interrupteursDeLaMaison(['achatsfactures']).some((l) => l.id === 'rentabilite'), false);
   assert.equal(interrupteursDuClient([]).some((l) => l.id === 'rentabilite'), false, 'jamais sur la plateforme des clients');
 });

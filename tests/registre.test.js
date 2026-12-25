@@ -262,7 +262,7 @@ describe('registre : le menu de Jérôme (modules, routes, écrans ; Archives et
     { id: 'achatsfactures', libelle: 'Factures', icone: 'file-text', prefixe: 'achatsfactures', seulJerome: true, entrees: [{ chemin: 'achatsfactures/liste', libelle: 'Factures', icone: 'file-text' }, { chemin: 'achatsfactures/historique', libelle: 'Historique', icone: 'history' }] },   // H2 (18/12/2026)
     { id: 'tableauachats', libelle: 'Tableau de bord des achats', icone: 'chart-column', prefixe: 'tableauachats', seulJerome: true, entrees: [{ chemin: 'tableauachats/tableau', libelle: 'Tableau de bord des achats', icone: 'chart-column' }, { chemin: 'tableauachats/rapports', libelle: 'Rapports', icone: 'columns-3' }] },   // 195 : + « Rapports »
     // Ajout voulu (24/12/2026, liste 25/12/2026) : Rentabilité chantier (l'entrée du menu est la liste, la fiche s'ouvre depuis elle), monté seulement dans une maison qui le liste.
-    { id: 'rentabilite', libelle: 'Chantier', icone: 'chart-column', prefixe: 'rentabilite', surReglage: true, seulJerome: true, entrees: [{ chemin: 'rentabilite/liste', libelle: 'Chantier', icone: 'chart-column' }, { chemin: 'rentabilite/chantier', libelle: 'Chantier', icone: 'chart-column' }] },
+    { id: 'rentabilite', libelle: 'Chantier', icone: 'chart-column', prefixe: 'rentabilite', surReglage: true, seulJerome: true, entrees: [{ chemin: 'rentabilite/liste', libelle: 'Chantier', icone: 'chart-column' }, { chemin: 'rentabilite/chantier', libelle: 'Chantier', icone: 'chart-column' }, { chemin: 'rentabilite/heures', libelle: 'Heures de la semaine', icone: 'clock' }] },
     // Ajout voulu (PR B, 18/10/2026) : « Connecter mon ChatGPT » est chez Jérôme aussi (il s'ouvre depuis le menu utilisateur, pas depuis le menu principal).
     { id: 'mcp', libelle: 'Connecter mon ChatGPT', icone: 'link', prefixe: 'mcp', entrees: [
       { chemin: 'mcp/infos', libelle: 'Connexion', icone: 'link' },
@@ -393,7 +393,7 @@ describe('renommage « journal » -> « automatisations » : compatibilité des 
 describe('menu CRM unique (méthode A, 2.6.0) : un seul groupe « CRM », deux modules techniques', () => {
   const LIBELLES = (b) => b.entrees.map((e) => e.libelle);
   test('affaires et projets restent deux modules techniques, réunis dans le groupe « crm » ; les autres modules ont leur propre bloc', () => {
-    assert.deepEqual(GROUPES_MENU.map((g) => g.id), ['crm', 'achats', 'comptabilite']);   // 25/12/2026 : « comptabilite » range la Trésorerie et le Prévisionnel dans le MENU seulement
+    assert.deepEqual(GROUPES_MENU.map((g) => g.id), ['crm', 'chantier', 'achats', 'comptabilite']); // L6 (25/12/2026) : « chantier » range les Chantiers et la Rentabilité dans le MENU seulement   // 25/12/2026 : « comptabilite » range la Trésorerie et le Prévisionnel dans le MENU seulement
     assert.deepEqual(GROUPES_MENU[0].modules, ['affaires', 'projets']);
     assert.equal(moduleDeclare('affaires').groupe, 'crm');
     assert.equal(moduleDeclare('projets').groupe, 'crm');

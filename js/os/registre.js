@@ -429,8 +429,8 @@ export const MODULES_DECLARES = geler([
   },
   {
     id: 'achatschantiers',
-    nom: 'Chantiers',
-    version: '1.0.0',
+    nom: 'Chantier',
+    version: '1.1.0',
     libelleMenu: 'Chantiers',
     iconeMenu: 'folder-kanban',
     prefixe: 'achatschantiers',
@@ -505,19 +505,20 @@ export const MODULES_DECLARES = geler([
     // (monté seulement si le champ `modules` de la maison le liste). Dépend en pratique des données des Achats, sans exiger un de leurs modules.
     // Déclaré APRÈS les Achats, et à lister après eux dans `modules` : le premier module d'une maison est son accueil.
     id: 'rentabilite',
-    nom: 'Chantier',
-    version: '0.4.0',
+    nom: 'Chantier : rentabilité',
+    version: '0.6.0',
     libelleMenu: 'Chantier',
     iconeMenu: 'chart-column',
     prefixe: 'rentabilite',
     seulJerome: true,
     surReglage: true,
-    reglages: { sections: [{ id: 'reglages-rentabilite-mode', libelle: 'D’où viennent les chiffres' }, { id: 'reglages-rentabilite-connexion', libelle: 'Connexion au logiciel de chantier' },
+    reglages: { sections: [{ id: 'reglages-rentabilite-mode', libelle: 'D’où viennent les chiffres' }, { id: 'reglages-rentabilite-taux', libelle: 'Personnes et taux horaires' }, { id: 'reglages-rentabilite-connexion', libelle: 'Connexion au logiciel de chantier' },
       { id: 'reglages-rentabilite-relier', libelle: 'Chantiers à relier' }, { id: 'reglages-rentabilite-historique', libelle: 'Historique de connexion' }] },
     entreeMenu: 'rentabilite/liste',
     ecrans: [
       { route: 'rentabilite/liste', libelle: 'Chantier', icone: 'chart-column' },
       { route: 'rentabilite/chantier', libelle: 'Chantier', icone: 'chart-column' },
+      { route: 'rentabilite/heures', libelle: 'Heures de la semaine', icone: 'clock' },
     ],
     collections: [], // données dans la base de l'espace
     outilsMcp: [], // absent de l'assistant dans cette version
@@ -587,7 +588,7 @@ export function versionsDesModules() {
 export const COMPTEURS_SUIVIS = geler(['courrier.pieces-a-valider', 'achats.factures-a-examiner']);
 
 /** Colonne des modules (23/12/2026, disposition « façon Gmail ») : l'ordre du dessin validé ; un module qui n'y est pas vient après, dans l'ordre du registre. */
-export const ORDRE_COLONNE = geler(['crm', 'achats', 'devis', 'devisbase', 'comptabilite', 'courrier']);
+export const ORDRE_COLONNE = geler(['crm', 'achats', 'chantier', 'devis', 'devisbase', 'comptabilite', 'courrier']);
 
 export const GROUPES_MENU = geler([
   {
@@ -604,6 +605,26 @@ export const GROUPES_MENU = geler([
     ordreReglages: [
       'reglages-etapes', 'reglages-phases', 'reglages-options', 'reglages-modeles-affaire', 'reglages-modeles-projets', 'reglages-objectifs',
       'reglages-offres', 'reglages-secteurs', 'reglages-sources', 'reglages-etiquettes', 'reglages-filtres', 'reglages-debut', 'reglages-projets', 'reglages-fichiers', 'reglages-export-projets', 'reglages-export',
+    ],
+  },
+  {
+    // Le module « Chantier » réuni (L6, 25/12/2026) : sa propre ligne dans la colonne, pour les modules « Chantiers » (le suivi) et « Rentabilité chantier ». `menuSeul` : le groupe ne range que le
+    // MENU ; « Modules actifs » et les Réglages restent ceux d'avant. Placé avant « Achats » : un module appartient au premier groupe qui le nomme au menu.
+    //  aussi     : un second début d'adresse couvert par l'entrée (la vue « Rentabilité » de la même liste) ;
+    //  siAbsent  : l'entrée n'existe que si ce module n'est pas actif (la rentabilité seule garde sa ligne « Chantiers ») ;
+    //  selonModule : l'entrée ne se montre que si son module le dit (`lireVisibiliteMenu(cle)`, js/os/badges.js) ; cachée tant qu'il ne l'a pas dit.
+    id: 'chantier',
+    nom: 'Chantier',
+    libelleMenu: 'Chantier',
+    iconeMenu: 'chart-column',
+    menuSeul: true,
+    modules: ['achatschantiers', 'rentabilite'],
+    rubriques: [
+      { titre: null, entrees: [
+        { module: 'achatschantiers', chemin: 'achatschantiers/liste', libelle: 'Chantiers', icone: 'folder-kanban', prefixe: 'achatschantiers', aussi: 'rentabilite' },
+        { module: 'rentabilite', chemin: 'rentabilite/liste', libelle: 'Chantiers', icone: 'folder-kanban', prefixe: 'rentabilite', siAbsent: 'achatschantiers' },
+        { module: 'rentabilite', chemin: 'rentabilite/heures', libelle: 'Heures de la semaine', icone: 'clock', selonModule: 'heures-semaine' },
+      ] },
     ],
   },
   {
@@ -647,7 +668,6 @@ export const GROUPES_MENU = geler([
       ] },
       { titre: null, entrees: [
         { module: 'achatsfournisseurs', chemin: 'achatsfournisseurs/liste', libelle: 'Fournisseurs', icone: 'building-2', prefixe: 'achatsfournisseurs' },
-        { module: 'achatschantiers', chemin: 'achatschantiers/liste', libelle: 'Chantiers', icone: 'folder-kanban', prefixe: 'achatschantiers' },
         { module: 'tableauachats', chemin: 'tableauachats/tableau', libelle: 'Tableau de bord des achats', icone: 'chart-column', prefixe: 'tableauachats' },
         // 195 (24/12/2026) : le rapport par catégorie ; sans `prefixe` : il s'allume par son chemin exact, seul.
         { module: 'tableauachats', chemin: 'tableauachats/rapports', libelle: 'Rapports', icone: 'columns-3' },
@@ -907,7 +927,7 @@ export function blocsDuMenu(actifs, { visibles = [], supplements = [], sansMenuS
     bloc.titres = bloc.sections.map(() => null);
     // Menu rangé par métiers (A21) : les rubriques remplacent les sections ; `titres` (même ordre que `sections`) porte le titre de chaque rubrique.
     if (groupe?.rubriques) {
-      const rubriques = groupe.rubriques.map((r) => ({ fiche: r.fiche ?? null, titre: r.titre, entrees: r.entrees.filter((e) => bloc.modules.includes(e.module)).map((e) => ({ ...e })) })).filter((r) => r.entrees.length);
+      const rubriques = groupe.rubriques.map((r) => ({ fiche: r.fiche ?? null, titre: r.titre, entrees: r.entrees.filter((e) => bloc.modules.includes(e.module) && !(e.siAbsent && bloc.modules.includes(e.siAbsent))).map((e) => ({ ...e })) })).filter((r) => r.entrees.length);
       bloc.sections = rubriques.map((r) => r.entrees);
       bloc.titres = rubriques.map((r) => r.titre);
       // Fiches (Comptabilité) : le titre de fiche est posé sur la première rubrique montrée de chacune, null sur les suivantes.

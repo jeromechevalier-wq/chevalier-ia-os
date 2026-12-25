@@ -12,6 +12,8 @@ export const VUE_HISTORIQUE = 'v_chantiers_vendus_historique';
 export const COLONNES_HISTORIQUE = ['ordre', 'depuis_le', 'montant_ht', 'origine', 'en_cours'];
 /** Une FONCTION de la base (pas une vue) : les factures d'UN chantier avec leurs catégories. */
 export const FONCTION_FACTURES = 'rentabilite_factures_chantier';
+/** Migration 210 (L6) : les mêmes factures, avec en plus le total HT de la facture. Absente ou fermée : on relit par l'ancienne fonction. */
+export const FONCTION_PARTS = 'rentabilite_parts_chantier';
 /** Une FONCTION de la base : le mode en service, « autonome » ou « relie » (aucune ligne = autonome). */
 export const FONCTION_MODE = 'rentabilite_mode';
 /** Migration 207 (L3) : heures reçues par chantier relié, chantiers à relier, derniers états des chantiers du logiciel relié. */
@@ -22,6 +24,14 @@ export const COLONNES_A_RELIER = ['cote', 'chantier_ref', 'chantier_id', 'code',
 export const VUE_CHANTIERS_TIERS = 'v_chantiers_tiers';
 export const COLONNES_CHANTIERS_TIERS = ['chantier_ref', 'etat', 'nom', 'client', 'chantier_id', 'chantier_code', 'chantier_nom'];
 
+/** Migration 208 (L2) : les salariés et leur taux, les heures saisies case par case, et leur somme par chantier et personne. */
+export const VUE_OUVRIERS = 'v_ouvriers';
+export const COLONNES_OUVRIERS = ['personne_id', 'nom', 'taux_ht', 'taux_depuis_le', 'taux_avant_ht', 'taux_avant_jusqu_au', 'nb_taux'];
+export const VUE_HEURES_SAISIES = 'v_heures_saisies';
+export const COLONNES_HEURES_SAISIES = ['jour', 'chantier_id', 'personne_id', 'personne', 'heures', 'taux_ht', 'cout_ht', 'compte'];
+export const VUE_HEURES_PERSONNES = 'v_heures_saisies_personnes';
+export const COLONNES_HEURES_PERSONNES = ['chantier_id', 'personne_id', 'personne', 'heures', 'cout_ht', 'premier_jour', 'dernier_jour'];
+
 /**
  * La base n'a pas encore la migration 187, ou le serveur ne l'ouvre pas encore (404, `relation_inconnue`, `lecture_refusee`).
  * Même règle que les modules Achats, recopiée ici car un module n'en importe pas un autre.
@@ -31,6 +41,9 @@ export function vueAbsenteDeLaBase(e) {
   if (e.statut === 404) return true;
   return e.codeServeur === 'relation_inconnue' || e.codeServeur === 'lecture_refusee';
 }
+
+/** La fonction des parts n'est pas là : base sans la migration 210, ou serveur qui ne l'ouvre pas encore (une panne ordinaire n'en est pas une). */
+export const fonctionAbsente = (e) => vueAbsenteDeLaBase(e) || e?.codeServeur === 'fonction_inconnue' || e?.codeServeur === 'fonction_refusee';
 
 const valeur = (x) => (typeof x === 'function' ? x() : x);
 
@@ -50,10 +63,17 @@ export function creerDonnees({ client, actions }) {
   /** Tous les chantiers (archivés compris), une seule lecture : `{ lignes, tronque, message }`. */
   const lireChantiers = () => valeur(client).lire(VUE_CHIFFRES, { colonnes: COLONNES_LISTE, tri: ['code', 'chantier_id'] });
 
+  /** Les factures du chantier ; `sansTotal` sur la liste quand la base ne sait pas donner le total de chaque facture. */
   async function lireFactures(id) {
-    const r = await valeur(client).appeler(FONCTION_FACTURES, { p_chantier: String(id) });
-    if (!Array.isArray(r)) throw new Error('Réponse inattendue : les factures du chantier ne sont pas une liste.');
-    return r;
+    const demander = async (fonction) => {
+      const r = await valeur(client).appeler(fonction, { p_chantier: String(id) });
+      if (!Array.isArray(r)) throw new Error('Réponse inattendue : les factures du chantier ne sont pas une liste.');
+      return r;
+    };
+    try { return await demander(FONCTION_PARTS); } catch (e) {
+      if (!fonctionAbsente(e)) throw e;
+      return Object.assign(await demander(FONCTION_FACTURES), { sansTotal: true });
+    }
   }
 
   /** Les montants vendus, le plus récent d'abord. */
@@ -91,6 +111,24 @@ export function creerDonnees({ client, actions }) {
   const creerEtRelier = (ref) => porte('tiers_relier_chantier', { ref, creer: true });
   const delierChantier = (ref) => porte('tiers_delier_chantier', { ref });
 
-  return { lireChantiers, lireChiffres, lireFactures, lireHistorique, changerVendu, creerChantier, lireMode, reglerMode,
+  // L2 : les heures saisies ici. Les deux gestes passent par la couche des actions.
+  const lireOuvriers = async () => (await valeur(client).lire(VUE_OUVRIERS, { colonnes: COLONNES_OUVRIERS, tri: ['nom', 'personne_id'] })).lignes;
+  /** Les cases du `debut` au `fin` compris. */
+  async function lireSemaine(debut, fin) {
+    const r = await valeur(client).lire(VUE_HEURES_SAISIES, { colonnes: COLONNES_HEURES_SAISIES, filtres: [['jour', 'gte', debut], ['jour', 'lte', fin]], tri: ['jour', 'chantier_id', 'personne_id'] });
+    if (r.tronque) throw new Error(r.message || 'Lecture incomplète des heures.');
+    return r.lignes;
+  }
+  const lirePersonnesDuChantier = async (id) => (await valeur(client).lire(VUE_HEURES_PERSONNES, { colonnes: COLONNES_HEURES_PERSONNES, filtres: unChantier(id), tri: ['personne', 'personne_id'] })).lignes;
+  const lireJoursDePersonne = async (id, personne) => (await valeur(client).lire(VUE_HEURES_SAISIES, { colonnes: COLONNES_HEURES_SAISIES, filtres: [...unChantier(id), ['personne_id', 'eq', String(personne)]], tri: [{ col: 'jour', asc: false }] })).lignes;
+  /** La migration 208 est-elle là ? Seule une vue ABSENTE répond non : une panne passagère ne change rien aux chiffres affichés. */
+  async function heuresInstallees() {
+    try { await lireOuvriers(); } catch (e) { return !vueAbsenteDeLaBase(e); }
+    return true;
+  }
+  const poserTaux = (personneId, taux) => valeur(actions).appelerActionMetier('poser_taux_personne', { personne_id: String(personneId), taux_ht: taux });
+  const enregistrerSemaine = (lundi, cases) => valeur(actions).appelerActionMetier('enregistrer_heures_semaine', { lundi, cases });
+
+  return { heuresInstallees, lireOuvriers, lireSemaine, lirePersonnesDuChantier, lireJoursDePersonne, poserTaux, enregistrerSemaine, lireChantiers, lireChiffres, lireFactures, lireHistorique, changerVendu, creerChantier, lireMode, reglerMode,
     lireHeures, lireARelier, lireChantiersTiers, lireEtatTiers, lireEchanges, testerConnexion, mettreAJourTiers, relierChantier, creerEtRelier, delierChantier };
 }

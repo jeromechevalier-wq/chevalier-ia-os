@@ -2,7 +2,7 @@
 import { h, icone, vider, remplir, lirePreference, ecrirePreference, estTelephone, champIntelligent, ouvrirMenu } from './ui.js';
 import { MODULES } from './modules.js';
 import { blocsDuMenu, routeArriveeMenu, moduleDeRoute, COMPTEURS_SUIVIS } from './registre.js';
-import { badgeDe, definirBadge, surBadge, texteBadge, phraseBadge, compteurDe, compteurValide, annoncerCompteur, surCompteur, texteCompteur, suivreCompteurs, promessesCompteurs, oublierCompteursServeur } from './badges.js';
+import { badgeDe, definirBadge, surBadge, texteBadge, phraseBadge, compteurDe, compteurValide, annoncerCompteur, surCompteur, texteCompteur, suivreCompteurs, promessesCompteurs, oublierCompteursServeur, noterModulesMontes, surVisibiliteMenu } from './badges.js';
 import { naviguer, lien, routeCourante as routeDeLAdresse, requeteCourante, surAdresseRemplacee, surNavigationAnnulee, estUnRemplacement } from './router.js';
 import { rendreHauteur, noterReplis, rendreReplis, groupeOnglet } from './hauteur-retenue.js';
 import { blocsDeLaColonne, blocDeLaRoute, boutonModule, creationsDuBloc } from './menu-modules.js';
@@ -20,7 +20,7 @@ import { moyensSurLEcran } from './connexion-ecrans.js';
 import { saisieAssezLongue, limiterGroupes, fusionnerStatuts, texteErreurModule, iconeDuType, routeResultats, texteAucunResultat, ordonnerGroupes, EVENEMENT_RECHERCHE } from './recherche-logique.js';
 
 /** Les parties de l'aide : identifiant de section, et les modules (ou préfixes de route) qui y mènent. */
-const SECTIONS_AIDE = [['achats', /^achats(factures|chantiers)$/], ['tresorerie', /^tresorerie$/], ['previsionnel', /^previsionnel$/]];
+const SECTIONS_AIDE = [['achats', /^(achats(factures|chantiers)|rentabilite)$/], ['tresorerie', /^tresorerie$/], ['previsionnel', /^previsionnel$/]];
 const segmentCourant = () => routeDeLAdresse().split('/')[0];
 
 // Routes sans entrée de menu -> entrée allumée à leur place (l'écran principal de leur module).
@@ -178,6 +178,7 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
 
   const entrees = [];
   const entreesBadge = []; // [{ a, entree, pastille, lu }] : les entrées dont le module déclare une pastille (registre.js, champ `badge`) ; la coque ne connaît aucun module en particulier
+  const entreesSelonModule = []; // [{ a, entree }] : entrées montrées ou cachées par leur module (registre.js, `selonModule` ; js/os/badges.js)
   const entreesCompteur = []; // [{ a, entree, compteur }] : entrées du menu par métiers qui portent un compteur (A21, registre.js `rubriques`)
   const resterSurPlace = (ev, chemin) => { if (ev.button === 0 && !ev.ctrlKey && !ev.metaKey && !ev.shiftKey && !ev.altKey && requeteCourante() !== '' && routeDeLAdresse() === chemin) ev.preventDefault(); };
   const nav = h('nav', { class: 'menu-nav', 'aria-label': 'Navigation' });
@@ -195,7 +196,7 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
         fiche ? h('div', { class: 'menu-titre-fiche menu-texte', dataset: { fiche } }, fiche) : null,
         titre ? h('div', { class: 'menu-titre-rubrique menu-texte', 'aria-hidden': 'true' }, titre) : null);
       for (const e of liste) {
-        const a = h('a', { class: 'menu-entree', href: lien(e.chemin), dataset: { nom: e.nomPage ?? e.libelle, chemin: e.chemin, ...(e.prefixe ? { prefixe: e.prefixe } : {}) } },
+        const a = h('a', { class: 'menu-entree', href: lien(e.chemin), dataset: { nom: e.nomPage ?? e.libelle, chemin: e.chemin, ...(e.prefixe ? { prefixe: e.prefixe } : {}), ...(e.aussi ? { aussi: e.aussi } : {}) } },
           icone(e.icone), h('span', { class: 'menu-texte' }, e.court ?? e.libelle));
         // AM3 : l'adresse d'une liste porte maintenant son état (?tri=…). Cliquer l'entrée de la page où l'on est déjà ne fait rien, comme avant (sinon l'adresse « nue » du lien diffère de l'adresse actuelle et l'écran se remonte).
         a.addEventListener('click', (ev) => resterSurPlace(ev, e.chemin));
@@ -212,6 +213,7 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
           a.append(pastille);
           entreesBadge.push({ a, entree: e, pastille });
         }
+        if (e.selonModule) { a.hidden = true; entreesSelonModule.push({ a, entree: e }); } // cachée tant que son module n'a rien dit
         entrees.push(a);
         section.append(a);
       }
@@ -284,6 +286,19 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
   entreesBadge.forEach(majBadgeEntree);
   const arretAffichageBadges = surBadge((id) => { entreesBadge.filter((x) => x.entree.module === id).forEach(majBadgeEntree); majColonne(); });
   majColonne();
+  noterModulesMontes(idsModules); // « le module voisin est-il là ? » (L6) : les écrans et les onglets le demandent ici, jamais au menu
+  let routeAllumee = '';
+  const montrerEntree = (cle, visible) => {
+    let change = false;
+    for (const { a, entree } of entreesSelonModule) if (entree.selonModule === cle && a.hidden === visible) { a.hidden = !visible; change = true; }
+    if (change && routeAllumee) allumerMenu(routeAllumee);
+  };
+  const arretVisibiliteMenu = surVisibiliteMenu(montrerEntree);
+  for (const { entree } of entreesSelonModule) {
+    Promise.resolve(apis.get(entree.module)?.lireVisibiliteMenu?.(entree.selonModule, { compte }))
+      .then((v) => { if (typeof v === 'boolean') montrerEntree(entree.selonModule, v); })
+      .catch((e) => console.warn('menu : visibilité non lue', e?.code ?? e?.message));
+  }
   // Écoute permanente tant que la coque existe : chaque module à pastille fournit `ecouterBadge(rappel)` dans son API (le rappel reçoit un nombre) ; arrêtée avec la coque.
   const arretsEcoutes = entreesBadge.map(({ entree }) => {
     try { return apis.get(entree.module)?.ecouterBadge?.((n) => definirBadge(entree.module, n)) ?? null; } catch (e) { console.warn('badge indisponible', e?.code); return null; }
@@ -770,15 +785,10 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
     // L'entrée d'où l'onglet a été ouvert reste notée (oubliée à sa fermeture) pour l'onglet principal de la barre des onglets seulement (16/12/2026).
     const cleChose = cleDeChoseDeRoute(route);
     if (cleChose && !magasinPostes.trouver(cleChose)) originesOnglets.set(cleChose, origineSuivie);
-    const allumees = entreesAllumees(route, descriptionsEntrees(), ROUTES_SOUS_ENTREE);
-    const entreeAllumee = entrees.find((_, i) => allumees[i])?.dataset.chemin ?? null;
+    const entreeAllumee = allumerMenu(route);
     // L'origine suivie d'onglet en onglet (comme avant le 20/12) : celle de la chose affichée si le menu l'a, sinon l'entrée allumée.
     const origineChose = cleChose ? (originesOnglets.get(cleChose) ?? null) : null;
     origineSuivie = origineChose && entrees.some((a) => a.dataset.chemin === origineChose) ? origineChose : entreeAllumee;
-    entrees.forEach((a, i) => {
-      a.classList.toggle('actif', allumees[i]);
-      if (allumees[i]) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
-    });
     // Colonne des modules : le module où l'on est s'allume et son menu s'affiche ; une page hors module garde le dernier menu, sans rien allumer.
     const ici = blocDeLaRoute(blocs, route, entreeAllumee);
     if (ici) blocCourant = ici;
@@ -795,7 +805,19 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
     if (retenue?.replis) replisEnCours = rendreReplis(retenue.replis, contenu);
     if (retenue?.y > 0) restauration = rendreHauteur(retenue.y, zone);
   }
-  const descriptionsEntrees = () => entrees.map((a) => ({ chemin: a.dataset.chemin, prefixe: a.dataset.prefixe, libelle: a.dataset.nom }));
+  const descriptionsEntrees = () => entrees.filter((a) => !a.hidden).map((a) => ({ chemin: a.dataset.chemin, prefixe: a.dataset.prefixe, aussi: a.dataset.aussi, libelle: a.dataset.nom }));
+  /** Allume l'entrée de cette route (les entrées cachées ne comptent pas) et rend son chemin, ou null. */
+  function allumerMenu(route) {
+    routeAllumee = route;
+    const montrees = entrees.filter((a) => !a.hidden);
+    const allumees = entreesAllumees(route, descriptionsEntrees(), ROUTES_SOUS_ENTREE);
+    for (const a of entrees) {
+      const allumee = allumees[montrees.indexOf(a)] === true;
+      a.classList.toggle('actif', allumee);
+      if (allumee) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+    }
+    return montrees.find((_, i) => allumees[i])?.dataset.chemin ?? null;
+  }
   const contexteDePostes = (laDemande) => ({
     entrees: descriptionsEntrees(), sousEntree: ROUTES_SOUS_ENTREE, accueil: accueil || null, lienDe: (x) => lien(x), demande: laDemande,
     nomDeModule: (segment) => moduleDeRoute(segment)?.nom ?? null,
@@ -826,5 +848,5 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
   }
   // Un écran qui éteint le filtre de son adresse (remplacerAdresse, A21) ne recharge rien : le menu rallume quand même l'entrée de la nouvelle adresse.
   const arretRemplacement = surAdresseRemplacee((route) => activer(route));
-  return { contenu, activer, posteDeEcran: (route) => postesDeEcran.posteDeEcran(route), rechercherTout: (saisie) => chercher(saisie, { tout: true }), ouvrirDansOnglet, majClient, arreter: () => { clearTimeout(minuteurSurvol); window.removeEventListener('hashchange', surDepart); restauration?.arreter(); history.scrollRestoration = reglageDefilement; arretRemplacement(); arretAnnulation(); arretAnnulationDemande(); arretAnnulationSous(); arretAnnulationHaut(); barrePostes.arreter(); barreSousPostes.arreter(); arretsEcoutes.forEach((f) => { try { f?.(); } catch { /* déjà arrêtée */ } }); arretAffichageBadges(); for (const { entree } of entreesBadge) definirBadge(entree.module, 0); compteursVivants = false; clearTimeout(minuteurCompteurs); arretSuiviCompteurs(); oublierCompteursServeur(); arretAffichageCompteurs(); for (const { entree } of entreesCompteur) annoncerCompteur(entree.compteur.cle, null); document.removeEventListener('keydown', surTouche); document.removeEventListener('keydown', surToucheTiroir); document.removeEventListener('keydown', surToucheRepli); window.removeEventListener('resize', surRedimension); surBascule.removeEventListener?.('change', majRepli); } };
+  return { contenu, activer, posteDeEcran: (route) => postesDeEcran.posteDeEcran(route), rechercherTout: (saisie) => chercher(saisie, { tout: true }), ouvrirDansOnglet, majClient, arreter: () => { clearTimeout(minuteurSurvol); window.removeEventListener('hashchange', surDepart); restauration?.arreter(); history.scrollRestoration = reglageDefilement; arretRemplacement(); arretAnnulation(); arretAnnulationDemande(); arretAnnulationSous(); arretAnnulationHaut(); barrePostes.arreter(); barreSousPostes.arreter(); arretsEcoutes.forEach((f) => { try { f?.(); } catch { /* déjà arrêtée */ } }); arretAffichageBadges(); arretVisibiliteMenu(); noterModulesMontes(null); for (const { entree } of entreesBadge) definirBadge(entree.module, 0); compteursVivants = false; clearTimeout(minuteurCompteurs); arretSuiviCompteurs(); oublierCompteursServeur(); arretAffichageCompteurs(); for (const { entree } of entreesCompteur) annoncerCompteur(entree.compteur.cle, null); document.removeEventListener('keydown', surTouche); document.removeEventListener('keydown', surToucheTiroir); document.removeEventListener('keydown', surToucheRepli); window.removeEventListener('resize', surRedimension); surBascule.removeEventListener?.('change', majRepli); } };
 }

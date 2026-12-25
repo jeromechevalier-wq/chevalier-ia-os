@@ -1,4 +1,4 @@
-/* Module « Rentabilité chantier » : la liste des chantiers et la fiche d'un chantier. Seulement des variables de tokens.css (thèmes clair et sombre). Jaune pour ce qui demande l'attention, jamais de rouge. */
+/* Module « Rentabilité chantier » : la liste des chantiers et la fiche d'un chantier. Seulement des variables de tokens.css (thèmes clair et sombre). Charte (25/12/2026) : rouge (--retard) pour erreur, échec, refus, retard et marge négative ; orange (--attention) pour ce qui reste à faire ; le jaune est pour les boutons d'action. */
 .rentabilite-corps { display: flex; flex-direction: column; gap: var(--esp-7); }
 .rentabilite-corps p, .rentabilite-formulaire p { margin: 0; }
 .rentabilite-tete { display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-3) var(--esp-5); }
@@ -13,7 +13,7 @@
 .rentabilite-carte .rentabilite-mot { margin: 0; font: var(--poids-moyen) var(--fs-petit)/1.4 var(--police-texte); letter-spacing: .05em; text-transform: uppercase; color: var(--texte2); }
 .rentabilite-valeur { font: var(--poids-moyen) var(--fs-chiffre)/1.3 var(--police-titre); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .rentabilite-detail { font-size: var(--fs-petit); color: var(--texte2); }
-.rentabilite-surligne { padding: 1px var(--esp-3); border-radius: var(--rayon-petit); background: var(--jaune-clair); color: var(--ink); }
+.rentabilite-surligne { padding: 1px var(--esp-3); border-radius: var(--rayon-petit); background: var(--retard-fond); color: var(--retard); } /* marge négative, échec */
 
 .rentabilite-bloc { display: flex; flex-direction: column; gap: var(--esp-4); min-width: 0; }
 .rentabilite-bloc > h2 { margin: 0; }
@@ -30,6 +30,13 @@
 
 .rentabilite-formulaire { display: flex; flex-direction: column; gap: var(--esp-4); }
 .rentabilite-avis { padding: var(--esp-3) var(--esp-4); border-radius: var(--rayon-petit); background: var(--jaune-clair); color: var(--ink); font-size: var(--fs-petit); }
+.rentabilite-avis.rentabilite-erreur { background: var(--retard-fond); color: var(--retard); }
+.rentabilite-a-faire, .rentabilite-avis.rentabilite-a-faire { padding: 1px var(--esp-3); border-radius: var(--rayon-petit); background: color-mix(in srgb, var(--attention) 14%, transparent); color: var(--attention); }
+.rentabilite-avis.rentabilite-a-faire { padding: var(--esp-3) var(--esp-4); }
+.rentabilite-retard-copie { color: var(--retard); }
+/* Une lecture en panne (bloc ou page entière). */
+.rentabilite-panne[data-etat='erreur'] { border-color: var(--retard); background: var(--retard-fond); }
+.rentabilite-panne[data-etat='erreur'] p, .page-rentabilite .etat-vide[data-etat='erreur'] p { color: var(--retard); }
 
 /* La liste des chantiers. */
 .rentabilite-sous-titre { color: var(--texte2); }
@@ -53,17 +60,20 @@
 .rentabilite-mode-titre { display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-3); }
 .rentabilite-mode-detail { font-size: var(--fs-menu); color: var(--texte2); }
 .rentabilite-mode-grise .rentabilite-pastille { border: 1px solid var(--bordure-forte); background: var(--panneau); }
-.rentabilite-fenetre-mode .erreur { margin: 0; padding: var(--esp-3) var(--esp-4); border-radius: var(--rayon-petit); background: var(--jaune-clair); color: var(--ink); font-size: var(--fs-petit); }
+.rentabilite-fenetre-mode .erreur { margin: 0; padding: var(--esp-3) var(--esp-4); border-radius: var(--rayon-petit); background: var(--retard-fond); color: var(--retard); font-size: var(--fs-petit); }
 
-/* Logiciel de chantier relié (L3-C) : le bandeau de la liste, la carte « Connexion », l'historique. Jaune pour l'attention, jamais de rouge. */
+/* Logiciel de chantier relié (L3-C) : le bandeau de la liste, la carte « Connexion », l'historique. Échec et retard en rouge, à relier et partiel en orange. */
 .rentabilite-zone-bandeau:empty { display: none; }
 .rentabilite-bandeau { display: flex; flex-direction: column; gap: var(--esp-4); padding: var(--esp-4) var(--esp-6); border: 1px solid var(--bordure); border-left: 4px solid var(--accent); border-radius: var(--rayon-carte); background: var(--panneau); }
 .rentabilite-bandeau p { margin: 0; }
-.rentabilite-bandeau .rentabilite-avis a { color: var(--ink); text-decoration: underline; }
+.rentabilite-bandeau:has(.rentabilite-a-faire) { border-left-color: var(--attention); }
+.rentabilite-bandeau:has(.rentabilite-erreur, .rentabilite-retard-copie) { border-left-color: var(--retard); }
+.rentabilite-bandeau .rentabilite-avis a { color: inherit; text-decoration: underline; }
 .rentabilite-bandeau-ligne { display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-3) var(--esp-6); }
 .rentabilite-bandeau-texte { flex: 1; min-width: 0; }
 .rentabilite-pastille-relie { background: color-mix(in srgb, var(--succes) 14%, transparent); color: var(--succes); }
-.rentabilite-pastille-attente { background: var(--jaune-clair); color: var(--ink); white-space: normal; }
+.rentabilite-pastille-attente { background: color-mix(in srgb, var(--attention) 14%, transparent); color: var(--attention); white-space: normal; }
+.rentabilite-pastille-refusee { background: var(--retard-fond); color: var(--retard); white-space: normal; }
 .rentabilite-rangee { display: grid; grid-template-columns: 180px minmax(0, 1fr) auto; align-items: center; gap: var(--esp-5); min-height: 38px; }
 .rentabilite-rangee-mot { color: var(--texte2); }
 .rentabilite-rangee-valeur { display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-3) var(--esp-5); }
@@ -75,4 +85,40 @@
 .rentabilite-visee td { background: var(--accent-a1f); }
 .rentabilite-detail-echange pre { margin: var(--esp-3) 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fs-petit); color: var(--texte2); }
 .rentabilite-liste td[data-role="resultat"] { white-space: nowrap; }
+
+/* L2-B : « Heures de la semaine » (grille à largeurs fixes : un clic ne déplace rien) et la carte des taux. */
+.rentabilite-barre-semaine { display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-4); }
+.rentabilite-semaine { min-width: 340px; text-align: center; }
+.rentabilite-pousse { flex: 1; }
+.rentabilite-grille { table-layout: fixed; width: 100%; }
+.rentabilite-col-personne { width: 16%; }
+.rentabilite-col-chantier { width: 20%; }
+.rentabilite-col-jour { width: 6.2%; }
+.rentabilite-col-total { width: 8%; }
+.rentabilite-col-cout { width: 12.6%; }
+.rentabilite-grille td { padding: var(--esp-3); border-bottom: 1px solid var(--bordure); vertical-align: middle; overflow: hidden; }
+.rentabilite-grille td[data-role="chantier"] { overflow: visible; overflow-wrap: anywhere; }
+.rentabilite-grille td.rentabilite-jour-case, .rentabilite-grille th.rentabilite-jour-case { text-align: center; padding-left: var(--esp-2); padding-right: var(--esp-2); }
+.rentabilite-grille .rentabilite-fin { background: var(--panneau2); }
+.rentabilite-grille .rentabilite-nom { overflow-wrap: anywhere; }
+.rentabilite-grille .etape-case { max-width: 100%; }
+.rentabilite-case { box-sizing: border-box; width: 100%; max-width: 64px; padding: var(--esp-3) 0; border: 1px solid var(--bordure-forte); border-radius: var(--rayon-petit); background: var(--panneau); color: var(--texte); font: inherit; text-align: center; font-variant-numeric: tabular-nums; }
+.rentabilite-case:read-only { background: var(--panneau2); color: var(--texte2); }
+.rentabilite-case.rentabilite-case-refusee { border-color: var(--retard); box-shadow: 0 0 0 2px var(--retard); background: var(--retard-fond); color: var(--texte); }
+.rentabilite-ajouts { display: flex; flex-wrap: wrap; gap: var(--esp-4); align-items: center; }
+.rentabilite-ajouts .etape-case-zone { display: inline-block; }
+.rentabilite-sans-taux { padding: var(--esp-3) var(--esp-4); font-size: var(--fs-petit); }
+.rentabilite-sans-taux a { color: var(--texte); text-decoration: underline; }
+.rentabilite-taux td { padding: var(--esp-4) var(--esp-5); border-bottom: 1px solid var(--bordure); vertical-align: middle; }
+.rentabilite-taux-pied { display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-5); }
+.rentabilite-jour td { background: var(--panneau2); color: var(--texte2); }
+.rentabilite-jour td:first-child { padding-left: var(--esp-7); }
+
 .rentabilite-reglages .champ-avec-icone { flex: none; max-width: 420px; }
+
+/* L6 : le stylo de la carte « Vendu HT », à droite du mot. */
+.rentabilite-carte-tete { display: flex; align-items: center; justify-content: space-between; gap: var(--esp-3); }
+.rentabilite-stylo { flex: none; margin: -8px -6px -8px 0; } /* le stylo ne pousse pas le montant : les quatre cartes restent alignées */
+
+/* Réglages, « Personnes et taux horaires » : le stylo juste après le taux. */
+.rentabilite-taux .rentabilite-stylo { margin: -6px 0 -6px var(--esp-2); vertical-align: middle; }

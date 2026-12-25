@@ -131,11 +131,11 @@ describe('AF2.19 fiche d\'un chantier', () => {
     const r = await creerDonnees({ client: c, actions: {} }).chargerFacturesChantier('c1');
     assert.equal(c.appels.length, 1);
     assert.equal(c.appels[0].vue, 'v_td_factures_chantiers');
-    assert.deepEqual(c.appels[0].demande.colonnes, ['facture_id', 'numero', 'fournisseur_affiche', 'statut', 'montant_ht', 'date_facture', 'date_ref', 'mois']);
+    assert.deepEqual(c.appels[0].demande.colonnes, ['facture_id', 'numero', 'fournisseur_affiche', 'statut', 'montant_ht', 'date_facture', 'date_ref', 'mois', 'montant_facture_ht']); // L6 : + le total de la facture
     assert.deepEqual(c.appels[0].demande.filtres, [['chantier_id', 'eq', 'c1'], ['statut', 'in', ['a_valider', 'acceptee']]]);
     assert.deepEqual(c.appels[0].demande.tri, [{ col: 'date_ref', asc: false }, 'facture_id']);
     assert.equal(r.lignes.length, 1);
-    assert.deepEqual(COLONNES_FACTURES_CHANTIER, c.appels[0].demande.colonnes);
+    assert.deepEqual([...COLONNES_FACTURES_CHANTIER, 'montant_facture_ht'], c.appels[0].demande.colonnes);
   });
   test('AF2.19 repli : vue absente (404, relation_inconnue) ou fermée (lecture_refusee) → v_td_factures, sans erreur', async () => {
     for (const absente of [{ statut: 404 }, { codeServeur: 'relation_inconnue' }, { codeServeur: 'lecture_refusee' }]) {
@@ -143,7 +143,9 @@ describe('AF2.19 fiche d\'un chantier', () => {
       const r = await creerDonnees({ client: c, actions: {} }).chargerFacturesChantier('c1');
       assert.deepEqual(c.appels.map((a) => a.vue), ['v_td_factures_chantiers', 'v_td_factures']);
       assert.equal(REPLI_VUE_FACTURES_CHANTIER, 'v_td_factures');
-      assert.deepEqual(c.appels[1].demande, c.appels[0].demande);
+      // L6 (B-P5) : le repli ne demande pas la colonne qu'il n'a pas ; le total y est le montant.
+      assert.deepEqual(c.appels[1].demande, { ...c.appels[0].demande, colonnes: COLONNES_FACTURES_CHANTIER });
+      assert.equal(r.lignes[0].montant_facture_ht, r.lignes[0].montant_ht);
       assert.equal(r.lignes.length, 1);
     }
   });

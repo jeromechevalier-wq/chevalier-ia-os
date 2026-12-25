@@ -13,7 +13,7 @@ const bouton = (mode, administrateur, lecteur = false) => R.peutChangerMode({ mo
 test('RC4-C2 et C3 : deux blocs, le mode en service marqué ; « relié » grisé tant qu’il n’est pas en service', () => {
   const [a, r] = R.blocsMode('autonome');
   assert.deepEqual([a.id, a.actif, a.grise, r.id, r.actif, r.grise], ['autonome', true, false, 'relie', false, true]);
-  assert.equal(a.detail, 'Tout se saisit ici : les chantiers et le vendu. Les heures de chaque personne arrivent bientôt.');
+  assert.equal(a.detail, 'Tout se saisit ici : les chantiers, le vendu, les heures de chaque personne.');
   assert.equal(r.detail, 'Les chantiers, le vendu, les tâches et les heures arrivent du logiciel de chantier. Les achats partent d\'ici.');
   assert.deepEqual(R.blocsMode('relie').map((b) => [b.actif, b.grise]), [[false, false], [true, false]]);
 });
@@ -59,10 +59,10 @@ test('RC4-C12 textes : aucun nom d’outil, pas « CRM »', () => {
   assert.doesNotMatch(Object.values(R.TEXTES_MODE).join(' '), /suivi ?chantier|\bCRM\b/i);
 });
 
-test('RC4-C13 registre : la section est déclarée, module réservé et allumé sur réglage, version 0.4.0, aucun outil d’assistant', () => {
+test('RC4-C13 registre : la section est déclarée, module réservé et allumé sur réglage, version 0.6.0, aucun outil d’assistant', () => {
   const m = moduleDeclare('rentabilite');
-  assert.deepEqual([m.version, m.seulJerome, m.surReglage, m.outilsMcp], ['0.4.0', true, true, []]);
-  assert.deepEqual(m.reglages, { sections: [{ id: R.ID_SECTION, libelle: 'D’où viennent les chiffres' }, { id: 'reglages-rentabilite-connexion', libelle: 'Connexion au logiciel de chantier' },
+  assert.deepEqual([m.version, m.seulJerome, m.surReglage, m.outilsMcp], ['0.6.0', true, true, []]);
+  assert.deepEqual(m.reglages, { sections: [{ id: R.ID_SECTION, libelle: 'D’où viennent les chiffres' }, { id: 'reglages-rentabilite-taux', libelle: 'Personnes et taux horaires' }, { id: 'reglages-rentabilite-connexion', libelle: 'Connexion au logiciel de chantier' },
     { id: 'reglages-rentabilite-relier', libelle: 'Chantiers à relier' }, { id: 'reglages-rentabilite-historique', libelle: 'Historique de connexion' }] });
 });
 

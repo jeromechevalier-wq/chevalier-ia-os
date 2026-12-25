@@ -7,7 +7,7 @@ import { ACTIONS_PAR_LA_PORTE } from '../os/actions-metier.js';
 /** Largeur et hauteur de chaque image (évite que la page saute pendant le chargement). */
 export const IMAGES = Object.freeze({
   'agence-choisie': [1000, 400], 'agence-fenetre': [572, 602], 'agence-liste': [690, 330], 'ajouter-menu': [540, 150], 'bl-etape': [690, 210], 'bl-valide': [690, 200],
-  'chantier-bon': [690, 590], 'chantier-fiche': [1000, 450], 'chantier-liste': [690, 620], 'chantiers-bouton': [1000, 550], 'chantiers-menu': [720, 240], 'chantiers-nouveau': [572, 554],
+  'chantier-bon': [690, 590], 'chantier-fiche-factures': [1000, 469], 'chantier-liste': [690, 620], 'chantiers-liste-bouton': [1000, 547], 'chantiers-menu': [720, 240], 'chantiers-nouveau': [572, 554],
   controles: [1000, 633], 'courrier-bl': [1000, 383], decaissement: [712, 658], echeancier: [1000, 667], encaissement: [712, 658], 'facture-bouton': [1000, 158],
   'facture-choix': [572, 181], 'facture-doublon': [572, 330], 'facture-fenetre': [572, 280], 'facture-fichier': [572, 280], 'facture-lue': [1000, 217], ligne: [712, 719],
   'main-remplie': [632, 348], payee: [712, 810], 'previ-documents': [672, 252], 'previ-saisie': [760, 210], 'previ-tableau': [1000, 367], 'previ-valider': [492, 179],
@@ -97,7 +97,7 @@ export const ARTICLES = Object.freeze([
     parties: [{ titre: 'Choisir le chantier', etapes: [
       ['Ouvre la facture, puis le rond **3 · Chantier**. Ouvre la case **Chantier** (toute la facture, ou un seul bon).', 'chantier-liste'],
       ['Choisis le chantier, puis la **Catégorie**. Les lignes du bon suivent.', 'chantier-bon'],
-      ['Sur la fiche du chantier, le montant HT apparaît dans **Compté HT**.', 'chantier-fiche'],
+      ['Sur la fiche du chantier, le montant HT apparaît dans **Compté HT**.', 'chantier-fiche-factures'],
     ], savoir: 'Tu peux aussi choisir **Stock** ou **Aucun chantier**.' }],
     lies: ['creer-un-chantier', 'bons-de-livraison'],
   },
@@ -106,12 +106,22 @@ export const ARTICLES = Object.freeze([
     intro: 'Un chantier rassemble les achats et les compare à son budget.',
     parties: [
       { titre: 'Créer', etapes: [
-        ['Dans **Achats**, clique sur **Chantiers**, puis sur **+ Chantier**.', 'chantiers-bouton'],
+        ['Dans le menu **Chantier**, clique sur **Chantiers**, puis sur **+ Chantier**.', 'chantiers-liste-bouton'],
         ['Donne un nom, et un budget HT si tu veux (par exemple 5 000 €). Clique sur **Créer le chantier**.', 'chantiers-nouveau'],
       ], savoir: 'Le code du chantier est facultatif : sans code, il est donné tout seul. Il ne pourra plus être changé.' },
       { titre: 'Archiver', etapes: [['Sur la carte du chantier, ouvre le menu **…**, puis **Archiver**.', 'chantiers-menu']] },
     ],
     lies: ['mettre-sur-un-chantier'],
+  },
+  {
+    id: 'voir-la-rentabilite', section: 'achats', module: 'rentabilite', titre: 'Voir la rentabilité d’un chantier',
+    intro: 'Ce que le chantier a vendu, ce qu’il a coûté, et ce qui reste.',
+    parties: [{ titre: 'Ouvrir la rentabilité', etapes: [
+      ['Dans le menu **Chantier**, clique sur **Chantiers**. Si tu as les deux vues, clique sur le titre et choisis **Rentabilité des chantiers**.'],
+      ['Clique sur un chantier. Depuis la fiche de suivi, clique sur **Rentabilité** dans la barre du chantier.'],
+      ['Pour changer le montant vendu, clique sur le stylo de la carte **Vendu HT**, ou sur **Modifier**.'],
+    ], savoir: 'Quand le vendu vient de ton logiciel de chantier, il ne se change pas ici.' }],
+    lies: ['creer-un-chantier'],
   },
   {
     id: 'rejeter-une-facture', section: 'achats', module: 'achatsfactures', titre: 'Rejeter une facture',

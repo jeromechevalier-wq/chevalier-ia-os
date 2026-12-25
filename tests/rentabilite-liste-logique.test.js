@@ -29,14 +29,14 @@ test('RC3-L1 rangées et valeurs manquantes : vendu absent, aucun coût, illisib
   assert.deepEqual([x.marge.n, x.margePct.n], [5.55, 12.3]);
 });
 
-test('RC3-L2 main-d’œuvre : « – ⓘ » tant que la constante est fausse, les montants de la base quand elle est vraie', () => {
-  assert.equal(MAIN_OEUVRE_COMPTEE, false);
-  for (const r of rangees()) assert.deepEqual(r.mainOeuvre, { n: null, manque: BULLES.mainOeuvre });
-  assert.deepEqual(L.total(enCours()).mainOeuvre, { n: null, manque: BULLES.mainOeuvre });
-  const vraies = [L.rangee(ligne(1, { main_oeuvre_ht: 400 }), { comptee: true }), L.rangee(ligne(2, { main_oeuvre_ht: 100.5 }), { comptee: true })];
+test('RC3-L2 main-d’œuvre : les montants de la base sont montrés et additionnés ; « – ⓘ » seulement si on dit qu’elle n’est pas comptée (L2-B20)', () => {
+  assert.equal(MAIN_OEUVRE_COMPTEE, true);
+  const vraies = [L.rangee(ligne(1, { main_oeuvre_ht: 400 })), L.rangee(ligne(2, { main_oeuvre_ht: 100.5 }))];
   assert.deepEqual(vraies.map((r) => r.mainOeuvre.n), [400, 100.5]);
-  assert.equal(L.total(vraies, { comptee: true }).mainOeuvre.n, 500.5);
-  assert.equal(TEXTES.mainOeuvreNonComptee, 'La main-d\'œuvre n\'est pas encore comptée : la marge affichée est le vendu moins les achats.');
+  assert.equal(L.total(vraies).mainOeuvre.n, 500.5);
+  for (const r of rangees()) assert.deepEqual(L.rangee(ligne(1), { comptee: false }).mainOeuvre, { n: null, manque: BULLES.mainOeuvre }, r.nom);
+  assert.deepEqual(L.total(enCours(), { comptee: false }).mainOeuvre, { n: null, manque: BULLES.mainOeuvre });
+  assert.equal(TEXTES.mainOeuvreNonComptee, undefined, 'la phrase « pas encore comptée » n’existe plus');
 });
 
 test('RC3-L3 total : vendu et achats des affichés ; marge et % des seuls calculables, au centime', () => {
@@ -86,23 +86,23 @@ test('RC3-L6 export : les colonnes, cellule vide pour chaque « – », virgule 
   const l = csv.replace(/^\ufeff/, '').trimEnd().split('\r\n');
   assert.equal(csv.charCodeAt(0), 0xfeff);
   assert.equal(l[0], 'Code;Chantier;Client;Statut;Vendu HT;Achats HT;Main-d\'œuvre HT;Marge HT;Marge %');
-  assert.equal(l[1], 'CH-0003;Chantier C;Client 3;En cours;;2100,00;;;');
-  assert.equal(l[2], 'CH-0004;Chantier D;Client 4;En cours;21000,00;22750,00;;-1750,00;-8,3');
+  assert.equal(l[1], 'CH-0003;Chantier C;Client 3;En cours;;2100,00;0,00;;');
+  assert.equal(l[2], 'CH-0004;Chantier D;Client 4;En cours;21000,00;22750,00;0,00;-1750,00;-8,3');
   assert.match(l[3], /^CH-0009;'=1\+1;/);
   assert.equal(l.length, 4, 'pas de ligne de total');
   assert.equal(L.nomFichierCsv('2026-12-25'), 'rentabilite-chantiers-2026-12-25.csv');
 });
 
 test('RC3-L7 textes : tutoiement, ni « CRM », ni nom d’outil', () => {
-  const t = [...Object.values(L.TEXTES_LISTE), L.bulleMargeTotal(1, 2), BULLES.mainOeuvre, TEXTES.mainOeuvreNonComptee, ...L.STATUTS.map((s) => s.libelle)].join('\n');
+  const t = [...Object.values(L.TEXTES_LISTE), L.bulleMargeTotal(1, 2), BULLES.mainOeuvre, ...L.STATUTS.map((s) => s.libelle)].join('\n');
   assert.doesNotMatch(t, /\bCRM\b|n8n|Cloud SQL|Supabase|Firebase|OpenRouter|\bvous\b|\bvotre\b|\bvos\b/i);
 });
 
 test('RC3-M1 registre : une entrée de menu (la liste) quand le module est allumé, aucune quand il est éteint', () => {
   const m = moduleDeclare('rentabilite');
-  assert.deepEqual([m.entreeMenu, m.horsMenu, m.surReglage, m.seulJerome, m.version], ['rentabilite/liste', undefined, true, true, '0.4.0']);
+  assert.deepEqual([m.entreeMenu, m.horsMenu, m.surReglage, m.seulJerome, m.version], ['rentabilite/liste', undefined, true, true, '0.6.0']);
   const entrees = (actifs) => blocsDuMenu(actifs).flatMap((b) => b.sections.flat()).filter((e) => e.chemin.startsWith('rentabilite'));
-  assert.deepEqual(entrees(['achatsfactures', 'rentabilite']).map((e) => [e.chemin, e.libelle, e.prefixe]), [['rentabilite/liste', 'Chantier', 'rentabilite']]);
+  assert.deepEqual(entrees(['achatsfactures', 'rentabilite']).map((e) => [e.chemin, e.libelle, e.prefixe]), [['rentabilite/liste', 'Chantiers', 'rentabilite'], ['rentabilite/heures', 'Heures de la semaine', undefined]]); // L6 : la ligne « Chantiers » du module « Chantier », et les heures (montrée selon le mode)
   assert.deepEqual(entrees(['achatsfactures']), []);
   const TOUS = MODULES_DECLARES.map((d) => ({ id: d.id, ...(d.seulJerome ? { seulJerome: true } : {}), ...(d.surReglage ? { surReglage: true } : {}) }));
   for (const titulaire of [true, false]) assert.equal(modulesDeLaMaison(TOUS, { titulaire, brut: undefined }).modules.some((x) => x.id === 'rentabilite'), false);
