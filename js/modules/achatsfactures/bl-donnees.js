@@ -1,6 +1,7 @@
 // Rapprochement des bons de livraison, lot 1 (23/12/2026) : les lectures et les gestes de l'étape « Bons de livraison ». LECTURES par les vues de la migration 157, déjà ouvertes au
 // navigateur ; ÉCRITURES par les portes existantes (une personne, contrôlée par la base). Base sans 157 : { absente: true }, sans erreur (le bouton reste « à venir »).
 import { vueAbsente } from '../achatscommun/periode-base.js';
+import { lireSupprimes } from './donnees.js';
 
 export const VUE_COMPTE_BL = 'v_bl_facture';
 export const VUE_RAPPROCHEMENT = 'v_bl_rapprochement';
@@ -85,5 +86,11 @@ export function creerDonneesBl({ client, clientPage = client, actions }) {
   /** Un BL reçu (son fichier, ce qui a été lu), ou null. */
   const lireBl = async (id) => (await avecEcritures(await avecTypes(await lireTout(VUE_BL_RECUS, { colonnes: COLONNES_BL_RECU, filtres: [['bl_recu_id', 'eq', id]], tri: ['bl_recu_id'] }))))[0] ?? null;
   const geste = (nom) => (corps) => valeur(actions).appelerActionMetier(nom, corps);
-  return { lireBons, lireSansFacture, lireBl, valider: geste('valider_lien_bl'), refuser: geste('refuser_lien_bl'), reprendre: geste('reprendre_lien_bl'), defaire: geste('defaire_lien_bl'), corrigerNumero: geste('corriger_numero_bl') };
+  /** 206 : « Supprimer » un BL est proposé seulement si la base le sait (lu à l'ouverture d'un BL, jamais avec la page). */
+  const suppressionPossible = async () => {
+    try { return (await lireSupprimes(valeur(client))) !== null; } catch (e) { console.warn('Facture : pièces supprimées illisibles', e?.code ?? e?.message); return false; }
+  };
+  const supprimer = (id, corps = {}) => valeur(actions).appelerActionMetier('supprimer_bl', { bl_recu_id: id, ...corps });
+  const remettre = (id) => valeur(actions).appelerActionMetier('remettre_bl', { bl_recu_id: id });
+  return { suppressionPossible, supprimer, remettre, lireBons, lireSansFacture, lireBl, valider: geste('valider_lien_bl'), refuser: geste('refuser_lien_bl'), reprendre: geste('reprendre_lien_bl'), defaire: geste('defaire_lien_bl'), corrigerNumero: geste('corriger_numero_bl') };
 }

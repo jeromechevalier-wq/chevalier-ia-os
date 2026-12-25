@@ -516,3 +516,10 @@ html body .coquille[data-menu='elargi'] .examiner-bloc table.tableau-etape td.et
 .bandeau-meme-titre { font-weight: var(--poids-moyen); }
 .bandeau-meme-action { display: flex; flex-direction: column; align-items: center; gap: var(--esp-2); }
 .bandeau-meme-refus { font-weight: var(--poids-moyen); }
+
+/* 206 (25/12/2026) : la fenêtre « Supprimés » : une pièce par ligne, « Remettre » à droite. */
+.raison-suppression { display: grid; gap: var(--esp-2); }
+.liste-supprimes { list-style: none; margin: 0; padding: 0; max-height: 50vh; overflow: auto; }
+.liste-supprimes li { display: flex; align-items: center; justify-content: space-between; gap: var(--esp-4); padding-block: var(--esp-3); border-block-end: 1px solid var(--bordure); }
+.liste-supprimes small { display: block; }
+.bl-lu > button { margin-block-start: var(--esp-3); }

@@ -26,6 +26,10 @@ drop trigger if exists zz_repartition_d4_modification on public.lignes_facture_c
 drop trigger if exists zz_repartition_d5_ajout on public.factures_scans;
 drop trigger if exists zz_repartition_d6_ajout on public.factures_decisions;
 drop trigger if exists zz_repartition_d7_ajout on public.factures_corrections;
+-- 206 (s'il est installé) : son déclencheur utilise la même fonction ; après un retour à 108, rejouer 206.
+do $$ begin
+  if to_regclass('public.achats_suppressions') is not null then drop trigger if exists zz_repartition_d8_ajout on public.achats_suppressions; end if;
+end $$;
 drop function if exists public.repartition_apres_ajout();
 drop function if exists public.repartition_apres_modification();
 drop function if exists public.repartition_apres_identite();

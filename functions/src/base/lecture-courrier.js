@@ -150,7 +150,11 @@ const SQL_SCAN_LECTURE = 'insert into public.factures_scans (source_nom, source_
   + 'values (\'lecture:courrier\', $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::jsonb, $13)';
 // Plusieurs documents dans un même PDF (migration 069) : sans elle, rien n'est tenté et la fiche du PDF le signale.
 const SQL_PLUSIEURS = 'select to_regprocedure(\'public.lecture_plusieurs_documents()\') is not null as ok';
-const SQL_DEJA_LA = 'select i.id from public.factures_identite i, public.cles_facture($1::jsonb, $2) k where i.fournisseur_siren = k.siren and i.numero_normalise = k.numero_normalise limit 1';
+// 206 : `supprimee` = la fiche existe mais n'est plus dans la vue factures (supprimée avec une trace) ; une fiche visible passe devant.
+const SQL_DEJA_LA = 'select i.id, not exists (select 1 from public.factures f where f.id = i.id) as supprimee from public.factures_identite i, public.cles_facture($1::jsonb, $2) k where i.fournisseur_siren = k.siren and i.numero_normalise = k.numero_normalise order by 2 limit 1';
+// 206 : le numéro lu est celui d'une AUTRE fiche, supprimée (elle garde sa clé : la nouvelle ne la reçoit pas, on le dit).
+const SQL_NUMERO_SUPPRIME = 'select exists (select 1 from public.factures_identite i, public.cles_facture($1::jsonb, $2) k where i.fournisseur_siren = k.siren and i.numero_normalise = k.numero_normalise and i.id is distinct from $3::uuid '
+  + 'and not exists (select 1 from public.factures f where f.id = i.id)) as supprime';
 // 194 : un PDF joint à une saisie (« Joindre le PDF ») ne crée jamais d'autres fiches. Sans la table (base sans 194), aucun scan n'est joint.
 const SQL_JOINTS_EXISTENT = 'select to_regclass(\'public.factures_pdf_joints\') is not null as installe';
 const SQL_SCAN_JOINT = 'select exists (select 1 from public.factures_pdf_joints j where j.scan_id = $1::uuid) as joint';
@@ -421,7 +425,16 @@ export function creerServiceLecture({
     }
     for (const [i, { scan: d, lignes }] of lu.autres.entries()) {
       const extraction = JSON.stringify(d.extraction);
-      if ((await cx.interroger(SQL_DEJA_LA, [extraction, d.numero])).rows.length) continue;
+      const deja = (await cx.interroger(SQL_DEJA_LA, [extraction, d.numero])).rows[0];
+      if (deja) {
+        // 206 : un document dont la fiche est SUPPRIMÉE n'est pas recréé, mais jamais passé sous silence.
+        if (deja.supprimee === true) {
+          const x = lu.scan.extraction;
+          x.avertissements = [...new Set([...(x.avertissements ?? []), 'documents_non_saisis'])];
+          x.documents_non_saisis = [...(x.documents_non_saisis ?? []), { ...nonSaisi(d), raison: 'supprimee' }];
+        }
+        continue;
+      }
       // Un point de reprise par document : son échec ne perd ni le premier ni les essais ; il est listé « non saisi ».
       await cx.interroger('savepoint document_suivant');
       try {
@@ -502,6 +515,9 @@ export function creerServiceLecture({
         return 'decidee';
       }
       const s = lu.ok ? lu.scan : null;
+      if (s?.numero && (await cx.interroger(SQL_NUMERO_SUPPRIME, [JSON.stringify(s.extraction), s.numero, scan.facture_id])).rows[0]?.supprime === true) {
+        s.extraction.avertissements = [...new Set([...(s.extraction.avertissements ?? []), 'meme_numero_supprime'])];
+      }
       if (lu.ok && lu.autres?.length) await ecrireSuivants(cx, scan, essai, lu);
       await cx.interroger(SQL_SCAN_LECTURE, [`${scan.id}/${essai}`, scan.facture_id, scan.fichier_path, scan.piece_jointe,
         s?.fournisseur ?? null, s?.numero ?? null, s?.date_facture ?? null, s?.montant_ht ?? null, s?.montant_tva ?? null, s?.montant_ttc ?? null, s?.type_document ?? 'facture',

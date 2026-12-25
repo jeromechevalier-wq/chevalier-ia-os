@@ -461,6 +461,16 @@ begin
   perform set_config('app.par_ou', v_par, false);
   perform set_config('app.utilisateur', v_qui, false);
 end $$;
+-- 206 : la trace d'une suppression (donnée inventée), avec la marque que posent ses fonctions. Un « remettre » : la pièce reste visible pour la suite du test.
+do $$
+begin
+  perform set_config('app.suppression_par_fonction', 'oui', true);
+  perform set_config('app.par_ou', 'ecran', true);   -- la garde n'accepte que l'écran ou l'assistant
+  insert into public.achats_suppressions (bl_recu_id, geste, raison)
+    select b.id, 'remettre', 'Essai du mode d''emploi' from public.achats_bl_recus b order by b.cree_le, b.id limit 1;
+  perform set_config('app.par_ou', '', true);
+  perform set_config('app.suppression_par_fonction', '', true);
+end $$;
 -- La trésorerie (082) : une ligne dans chaque table, écrites PAR LES FONCTIONS du module (seule façon d'y écrire), sous le rôle de la porte, voie « écran » le temps du bloc
 -- (la règle de sécurité par ligne ne montre rien aux autres voies). Données inventées.
 do $$
