@@ -22,6 +22,12 @@ test('RC4-C4 la phrase de réserve est celle du serveur, mot pour mot', () => {
   assert.equal(R.TEXTES_MODE.reserve, MESSAGE_MODE_RENTABILITE_RESERVE);
 });
 
+test('RC4-C2 à C5 la phrase sous les blocs : l’administrateur en autonome lit que le relié n’est pas possible ; sinon la réserve', () => {
+  const phrase = (mode, administrateur) => R.phraseSousLesBlocs({ mode, administrateur });
+  assert.equal(phrase('autonome', true), 'Le mode relié n\'est pas encore possible.');
+  for (const [mode, administrateur] of [['autonome', false], ['relie', true], ['relie', false]]) assert.equal(phrase(mode, administrateur), R.TEXTES_MODE.reserve);
+});
+
 test('RC4-C5, C6 et C7 le bouton : l’administrateur seul, en mode relié seulement ; jamais un lecteur', () => {
   assert.equal(bouton('autonome', true), false);
   assert.equal(bouton('autonome', false), false);

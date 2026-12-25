@@ -7,7 +7,7 @@ import { texteAcces, TEXTE_CHARGEMENT } from '../achatscommun/etat.js';
 import { fenetreAction } from '../achatscommun/fenetre-action.js';
 import { DUREE_MESSAGE } from '../achatscommun/dates.js';
 import { creerDonnees, vueAbsenteDeLaBase } from './donnees.js';
-import { ID_SECTION, TEXTES_MODE as T, blocsMode, messageApresChangement, peutChangerMode } from './reglages-logique.js';
+import { ID_SECTION, TEXTES_MODE as T, blocsMode, messageApresChangement, peutChangerMode, phraseSousLesBlocs } from './reglages-logique.js';
 
 /** Le jour d'aujourd'hui à Paris, « AAAA-MM-JJ ». */
 const aujourdhui = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
@@ -33,10 +33,11 @@ export function carteMode(page, { compte = null, lecture = false } = {}) {
       h('p', { class: 'rentabilite-mode-detail' }, b.detail)));
 
   function dessiner() {
-    const bouton = peutChangerMode({ mode, administrateur: estCompteTitulaire(compte?.email), lecteur: lecture || compte?.role === 'lecteur' });
+    const administrateur = estCompteTitulaire(compte?.email);
+    const bouton = peutChangerMode({ mode, administrateur, lecteur: lecture || compte?.role === 'lecteur' });
     remplir(corps, blocsMode(mode).map(bloc),
       mode === 'relie' ? h('p', { class: 'rentabilite-avis', role: 'status', dataset: { role: 'relie-sans-connexion' } }, T.relieSansConnexion) : null,
-      h('p', { class: 'aide', dataset: { role: 'mode-reserve' } }, T.reserve),
+      h('p', { class: 'aide', dataset: { role: 'mode-reserve' } }, phraseSousLesBlocs({ mode, administrateur })),
       // occupe: false : le bouton ouvre une fenêtre et attend la personne (c'est la fenêtre qui travaille)
       bouton ? h('div', {}, h('button', { occupe: false, type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'changer-mode' }, onclick: changer }, T.changer)) : null);
   }
@@ -52,7 +53,9 @@ export function carteMode(page, { compte = null, lecture = false } = {}) {
     if (acces !== 'connecte') { etatPlein('acces', texteAcces(acces), true); return null; }
     try { mode = await donnees.lireMode(); } catch (e) {
       if (perimee()) return null;
-      if (vueAbsenteDeLaBase(e)) { etatPlein('pas-installe', T.pasInstalle); return null; }
+      // `fonction_refusee` : le serveur en ligne n'ouvre pas encore la fonction (un 403, donc aussi « reconnexion » : à tester d'abord).
+      if (vueAbsenteDeLaBase(e) || e?.codeServeur === 'fonction_refusee') { etatPlein('pas-installe', T.pasInstalle); return null; }
+      if (e?.code === 'reconnexion') { etatPlein('acces', texteAcces('reconnexion'), true); return null; }
       console.warn('Rentabilité : mode non lu', e?.code ?? e?.message);
       etatPlein('erreur', T.erreur, true);
       return null;

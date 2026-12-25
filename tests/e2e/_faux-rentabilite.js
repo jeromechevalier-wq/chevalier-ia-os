@@ -20,7 +20,7 @@ export const venduLe = (ordre, montant_ht, depuis_le = '2026-12-01', origine = '
 /**
  * `options` : { chantier (champs changés, ou null = introuvable), factures, vendus (le plus ancien d'abord), chiffres (valeurs imposées, pour prouver que l'écran ne recalcule rien),
  *   panne: ['chiffres' | 'factures' | 'historique'], sansMigration, refus: { statut, code, message },
- *   mode ('autonome' | 'relie' ; `panne: ['mode']`), refusMode: { statut, code, message } (Réglages),
+ *   mode ('autonome' | 'relie' ; `panne: ['mode']`), refusLecture: { statut, code } (la lecture du mode refusée), refusMode: { statut, code, message } (Réglages),
  *   chantiers (la LISTE : des rangées de la vue, voir `ligne` ; sans elle, la liste rend le seul chantier ci-dessus), refusCreation, tronque (la liste n'est jamais finie), sansAcces }.
  */
 export async function poserFauxRentabilite(page, options = {}) {
@@ -50,6 +50,7 @@ export async function poserFauxRentabilite(page, options = {}) {
       // Les Réglages : le mode en service (fonction sans argument) et le geste de l'administrateur.
       if (u.pathname === '/rest/v1/rpc/rentabilite_mode') {
         if (o.sansMigration) return rep({ code: 'fonction_inconnue', message: 'Fonction inconnue.' }, 404);
+        if (o.refusLecture) return rep({ code: o.refusLecture.code, message: 'Refusé.' }, o.refusLecture.statut);
         return panne('mode') ? rep({ message: 'panne' }, 500) : rep(o.mode);
       }
       if (u.pathname === '/action/regler_mode_rentabilite') {

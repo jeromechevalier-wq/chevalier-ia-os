@@ -10,6 +10,7 @@ const DOSSIER = process.env.CAPTURES_RENTABILITE || fileURLToPath(new URL('./cap
 const capturer = async (page, nom) => { await attendreCalme(page); await page.screenshot({ path: join(DOSSIER, `${nom}.png`), fullPage: true, animations: 'disabled' }); };
 const ATTENDUES = { annotation: { type: 'erreurs-reseau-attendues', description: 'le faux serveur répond une erreur' } };
 const RESERVE = 'Seul l’administrateur de l’appli change le mode.';
+const PAS_POSSIBLE = 'Le mode relié n\'est pas encore possible.';
 const SANS_CONNEXION = 'Le mode relié est noté dans cet espace, mais la connexion au logiciel de chantier n\'est pas encore faite : les chiffres ne peuvent pas arriver.';
 test.use({ viewport: { width: 1400, height: 900 } });
 
@@ -49,7 +50,7 @@ test('RC4-C2, C3, C4 et C5 mode autonome, administrateur : « Autonome » en ser
   await expect(bloc(page, 'autonome')).toContainText('Tout se saisit ici : les chantiers et le vendu. Les heures de chaque personne arrivent bientôt.');
   await expect(bloc(page, 'relie')).toContainText('Les chantiers, le vendu, les tâches et les heures arrivent du logiciel de chantier. Les achats partent d\'ici.');
   await expect(bloc(page, 'relie').locator('[data-role="pas-possible"]')).toHaveText('Pas encore possible');
-  await expect(carte(page).locator('[data-role="mode-reserve"]')).toHaveText(RESERVE);
+  await expect(carte(page).locator('[data-role="mode-reserve"]')).toHaveText(PAS_POSSIBLE);
   await expect(carte(page).locator('input')).toHaveCount(0);
   await expect(bouton(page)).toHaveCount(0);
   await capturer(page, 'r1-autonome-administrateur');
@@ -143,6 +144,20 @@ test('RC4-C11 lecture en panne : la phrase et « Réessayer »', ATTENDUES, asyn
   await page.evaluate(() => { window.__faux.panne = []; });
   await carte(page).getByRole('button', { name: 'Réessayer' }).click();
   await expect(bloc(page, 'autonome')).toHaveAttribute('aria-current', 'true');
+});
+
+test('RC4-C11 accès à renouveler pendant la lecture du mode : « Reconnecte-toi » et « Réessayer »', ATTENDUES, async ({ page }) => {
+  await ouvrir(page, { refusLecture: { statut: 401, code: 'jeton_refuse' } });
+  await expect(carte(page).locator('[data-etat="acces"]')).toContainText('Reconnecte-toi');
+  await page.evaluate(() => { window.__faux.refusLecture = null; });
+  await carte(page).getByRole('button', { name: 'Réessayer' }).click();
+  await expect(bloc(page, 'autonome')).toHaveAttribute('aria-current', 'true');
+});
+
+test('RC4-C11 serveur pas encore en ligne (fonction refusée) : « pas encore installée », jamais « Reconnecte-toi »', ATTENDUES, async ({ page }) => {
+  await ouvrir(page, { refusLecture: { statut: 403, code: 'fonction_refusee' } });
+  await expect(carte(page).locator('[data-etat="pas-installe"]')).toHaveText('La rentabilité n\'est pas encore installée dans cet espace.');
+  await expect(carte(page)).not.toContainText('Reconnecte-toi');
 });
 
 test('RC4-C11 base sans la migration 187 : la phrase, sans erreur dans la console', ATTENDUES, async ({ page }) => {

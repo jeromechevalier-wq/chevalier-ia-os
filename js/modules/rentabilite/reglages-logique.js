@@ -14,6 +14,7 @@ export const TEXTES_MODE = Object.freeze({
   bullePasPossible: 'La connexion au logiciel de chantier n\'est pas encore faite.',
   // Mot pour mot la phrase du serveur (MESSAGE_MODE_RENTABILITE_RESERVE, functions/src/base/achats-base.js) : un test compare les deux.
   reserve: 'Seul l’administrateur de l’appli change le mode.',
+  relieImpossible: 'Le mode relié n\'est pas encore possible.', // l'administrateur, en mode autonome : la phrase de réserve ne le concerne pas
   relieSansConnexion: 'Le mode relié est noté dans cet espace, mais la connexion au logiciel de chantier n\'est pas encore faite : les chiffres ne peuvent pas arriver.',
   changer: 'Changer de mode…',
   fenetreTitre: 'Revenir au mode autonome ?',
@@ -39,6 +40,9 @@ export function blocsMode(mode) {
 
 /** Le bouton « Changer de mode… » : l'administrateur seulement, et seulement pour sortir du mode relié. Affichage seulement : le serveur contrôle la personne. */
 export const peutChangerMode = ({ mode, administrateur, lecteur }) => mode === 'relie' && administrateur === true && lecteur !== true;
+
+/** La phrase sous les deux blocs. */
+export const phraseSousLesBlocs = ({ mode, administrateur }) => (mode === 'autonome' && administrateur === true ? TEXTES_MODE.relieImpossible : TEXTES_MODE.reserve);
 
 /** La phrase après le geste : `mode` est celui RELU dans la base, jamais supposé. */
 export function messageApresChangement({ reponse, mode, depuisLe }) {
