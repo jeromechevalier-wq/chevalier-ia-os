@@ -593,7 +593,7 @@ export const GROUPES_MENU = geler([
     id: 'crm',
     nom: 'Affaires et projets',
     libelleMenu: 'Affaires et projets',
-    nomColonne: 'Relations', // le mot du dessin validé le 23/12/2026 : court, il tient dans la colonne des modules ; les Réglages gardent « Affaires et projets »
+    nomColonne: 'Prospection', // demande de Jérôme du 25/12/2026 : court, il tient dans la colonne des modules ; les Réglages gardent « Affaires et projets »
     iconeMenu: 'users',
     modules: ['affaires', 'projets'],
     ordreMenu: ['crm/accueil', 'crm/personnes', 'crm/organisations', 'crm/affaires', 'projets/projets', 'projets/paiements'],

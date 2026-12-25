@@ -17,11 +17,11 @@ test('1 la colonne suit l’ordre du dessin, puis celui du registre ; aucun modu
   assert.deepEqual(reste, visibles().map((b) => b.id).filter((id) => !ORDRE_COLONNE.includes(id)));
 });
 
-test('2 chaque icône de la colonne est différente pour les modules du dessin, et « Relations » n’est que le nom de la colonne', () => {
+test('2 chaque icône de la colonne est différente pour les modules du dessin, et « Prospection » n’est que le nom de la colonne', () => {
   const dessin = blocsDeLaColonne(blocs()).filter((b) => ['crm', 'achats', 'devis', 'comptabilite', 'courrier'].includes(b.id));
   assert.equal(new Set(dessin.map((b) => b.icone)).size, dessin.length);
   const crm = dessin.find((b) => b.id === 'crm');
-  assert.deepEqual([crm.nomColonne, crm.libelle], ['Relations', 'Affaires et projets']);
+  assert.deepEqual([crm.nomColonne, crm.libelle], ['Prospection', 'Affaires et projets']);
 });
 
 test('3 le module d’une adresse : par l’entrée allumée, sinon par le module de l’adresse, sinon aucun (Réglages, Journal, adresse inconnue)', () => {
