@@ -422,7 +422,7 @@ export const MARQUE_N8N_FERMEE = 'porte_n8n_fermee';
  * n8n n'atteint la base que par cette porte : il reste donc hors des vues d'affectation. La lecture par la porte ne nomme qu'une relation (aucune jointure, « select »
  * ne prend que des colonnes de cette relation, porte-requetes.js) : aucune autre route ne permet de nommer ces vues.
  */
-export const LECTURES_INTERDITES_N8N = Object.freeze(['v_achats_supprimes', 'achats_suppressions', /* 206 */ 'factures_rejets', 'v_factures_a_reclamer', 'v_factures_meme_possible', 'v_factures_meme_montants', 'v_factures_saisie_ecarts', 'factures_meme_confirmes', 'factures_meme_refus', 'v_factures_meme_confirmees', 'factures_saisie_ecarts_gardes', 'v_affectation_lignes', 'v_affectation_endroits', 'v_factures_destinations', 'v_factures_affectees', 'affectations_reparties', 'v_affectations_reparties_ecarts', 'v_factures_avancement',
+export const LECTURES_INTERDITES_N8N = Object.freeze(['factures_rejets', 'v_factures_a_reclamer', 'v_factures_meme_possible', 'v_factures_meme_montants', 'v_factures_saisie_ecarts', 'factures_meme_confirmes', 'factures_meme_refus', 'v_factures_meme_confirmees', 'factures_saisie_ecarts_gardes', 'v_affectation_lignes', 'v_affectation_endroits', 'v_factures_destinations', 'v_factures_affectees', 'affectations_reparties', 'v_affectations_reparties_ecarts', 'v_factures_avancement',
   'v_chantiers_lus_bons', 'v_noms_chantiers_lus', 'noms_chantiers_lus', // 136 (AF5a) : propositions et écritures retenues, jamais n8n
   'v_chantiers_lus_factures', // 166 : le chantier lu en tête d'une facture sans bon
   'v_chantiers_vendu', 'v_chantiers_vendus_historique', 'v_rentabilite_chantiers', 'chantiers_vendus', 'rentabilite_modes', // 187 (rentabilité) : vues et tables, jamais n8n
@@ -446,7 +446,9 @@ export const LECTURES_INTERDITES_N8N = Object.freeze(['v_achats_supprimes', 'ach
   'factures_agence_trouvee',
   // 157 : le rapprochement des BL (quatre vues, deux tables), jamais n8n.
   'v_bl_recus', 'v_bons_facture', 'v_bl_rapprochement', 'v_bl_facture', 'achats_bl_liens', 'achats_bl_lectures', 'v_bl_types', 'v_bons_deja_factures' /* 179 */,
-  'v_bl_ecritures_main', 'achats_bl_ecritures_main' /* 180 */]);
+  'v_bl_ecritures_main', 'achats_bl_ecritures_main' /* 180 */,
+  'v_achats_supprimes', 'achats_suppressions', // 206 : la trace des suppressions
+]);
 export const RPC_PERMISES_N8N = Object.freeze(['consommer_ticket_porte', 'remplacer_lignes_facture', 'catalogue_a_rapprocher', 'references_pour_suggestion', 'suggerer_groupe_rapprochement']);
 export const TABLES_ECRITES_PAR_N8N = Object.freeze(['factures', 'n8n_executions', 'couts_ia', 'courriels_recus', 'openrouter_cles_releves']);
 /** Colonnes de décision d'une facture : jamais écrites par n8n une fois la voie fermée (POST : `statut` permis seulement s'il vaut a_valider, l'ajout l'envoie). */
