@@ -247,6 +247,8 @@ select pg_temp.entrer('espace-a', 'migration');
 select pg_temp.egal(public.relecture_depot(), true, 'rejeu : 151 rejouée deux fois');
 create temp table avant151 as select (select count(*) from public.factures_scans) as s, (select count(*) from public.couts_ia) as c;
 grant select on avant151 to public;
+-- 194 redéfinit aussi le cadenas : son retour arrière d'abord (151-revenir s'arrête si 194 est installée) ; elle est remise après la remise de 151.
+\ir ../scripts/194-revenir.sql
 \ir ../scripts/151-revenir.sql
 \ir aides.inc
 do $$
@@ -270,6 +272,7 @@ reset role;
 select pg_temp.entrer('espace-a', 'migration');
 \ir ../scripts/151-revenir.sql
 \ir ../migrations/151_relecture_depot.sql
+\ir ../migrations/194_joindre_pdf_facture_main.sql
 \ir aides.inc
 select pg_temp.egal(public.relecture_depot(), true, 'réinstallation : le repère est là');
 select pg_temp.egal(position('relecture:depot' in pg_get_viewdef('public.v_historique_facture'::regclass)) > 0, true, 'réinstallation : la vue connaît la relecture du dépôt');

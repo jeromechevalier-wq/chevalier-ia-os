@@ -31,6 +31,16 @@ const erreur = (code) => Object.assign(new Error('lecture'), { code });
 const resultat = (promesse) => promesse.then(() => 'ok', (e) => e.code);
 
 describe('lecture de la liste', () => {
+  test('les saisies sans PDF sont lues pour la liste, jamais pour le seul ordre du navigateur (mêmes factures, même ordre)', async () => {
+    const reponses = () => ({ factures: ok([fact({ id: 'f1', statut: 'a_valider', fichier_path: 'a.pdf', extraction_erreur: 'illisible' }), fact({ id: 'f2', statut: 'a_valider', fichier_path: null })]) });
+    const lues = async (options) => {
+      const { client, appels } = fauxClient(reponses());
+      const r = await creerDonnees({ client, actions: {} }).chargerFactures(options);
+      return { ids: r.liste.map((f) => f.id), saisies: appels.filter((a) => a.table === 'v_factures_a_reclamer').length };
+    };
+    expect(await lues()).toEqual({ ids: ['f1', 'f2'], saisies: 2 });
+    expect(await lues({ ordreSeul: true })).toEqual({ ids: ['f1', 'f2'], saisies: 0 });
+  });
   test('lit les factures, les chantiers et les agences par colonnes nommées, avec un tri, puis rattache le nom du chantier et le SIRET de l’agence', async () => {
     const { client, appels } = fauxClient({
       factures: ok([fact({ id: 'f1', chantier_id: 'c1', etablissement_id: 'e1' }), fact({ id: 'f2' })]),
@@ -42,29 +52,36 @@ describe('lecture de la liste', () => {
     expect(r.liste.map((f) => f.id)).toEqual(['f1', 'f2'])
     expect(r.liste[0].chantiers).toEqual({ nom: 'Villa' }); expect(r.liste[0].etablissements_fournisseur).toEqual({ siret: '50000000500008' })
     expect(r.liste[1].chantiers).toBeNull(); expect(r.liste[1].extraction).toBeNull()
-    // 20/12/2026 : l'avancement (vue 135) est lu en même temps que les factures ; les factures restent la première lecture de table.
+    // 20/12/2026 : l'avancement (vue 204 depuis le 25/12/2026) est lu en même temps que les factures ; les factures restent la première lecture de table.
     const lectureFactures = appels.find((a) => a.table === TABLE_FACTURES);
     expect(lectureFactures.colonnes).toEqual(COLONNES_FACTURES); expect(lectureFactures.tri).toBeTruthy()
     expect(COLONNES_FACTURES).not.toContain('extraction'); expect(COLONNES_FACTURES).not.toContain('texte_brut')
-    expect(appels.map((a) => a.table).filter((t) => t !== 'v_factures_avancement')).toEqual([TABLE_FACTURES, TABLE_CHANTIERS, TABLE_AGENCES, TABLE_FICHES_FOURNISSEURS, 'fournisseurs', 'articles_fournisseur', 'v_factures_test', 'v_corrections_facture', TABLE_FACTURES]) // 062 : le dictionnaire des noms courts (lecture tolérante) ; A64 : la vue des factures de test (036) ; M16 : les SIREN saisis à la main (lecture tolérante)
+    expect(appels.map((a) => a.table).filter((t) => t !== 'v_factures_avancement_etape')).toEqual([TABLE_FACTURES, TABLE_CHANTIERS, TABLE_AGENCES, TABLE_FICHES_FOURNISSEURS, 'fournisseurs', 'articles_fournisseur', 'v_factures_test', 'v_corrections_facture', TABLE_FACTURES]) // 062 : le dictionnaire des noms courts (lecture tolérante) ; A64 : la vue des factures de test (036) ; M16 : les SIREN saisis à la main (lecture tolérante)
     expect(appels.every((a) => Array.isArray(a.tri) && a.tri.length > 0)).toBe(true)
     expect(appels.find((a) => a.table === TABLE_CHANTIERS).colonnes).toEqual(COLONNES_CHANTIERS); expect(appels.find((a) => a.table === TABLE_AGENCES).colonnes).toEqual(COLONNES_AGENCES)
-    expect(appels.filter((a) => a.table === 'v_factures_avancement')).toHaveLength(1)
+    expect(appels.filter((a) => a.table === 'v_factures_avancement_etape')).toHaveLength(1)
+    expect(appels.filter((a) => a.table === 'v_factures_avancement')).toHaveLength(0) // une seule lecture de l'avancement
   })
   test('avancement (vue 135) : LA règle du chiffre du menu ; vue absente ou fermée (404, 403) : repli sans erreur ; panne ou lecture coupée : la liste reste ouverte, « – ⓘ » (raison panne)', async () => {
     for (const codeServeur of ['relation_inconnue', 'lecture_refusee']) {
-      const { client } = fauxClient({ factures: ok([fact()]), v_factures_avancement: Object.assign(new Error('refus'), { codeServeur }) });
+      const refus = Object.assign(new Error('refus'), { codeServeur });
+      const { client } = fauxClient({ factures: ok([fact()]), v_factures_avancement_etape: refus, v_factures_avancement: refus });
       const r = await creerDonnees({ client, actions: {} }).chargerFactures();
       expect(r.avancementLu).toBe(false); expect(r.avancementEnPanne).toBe(false); expect(r.liste.map((f) => f.id)).toEqual(['f1']); expect(r.liste[0].avancement).toBeUndefined()
     }
     // Décision du 21/12/2026 : « la liste reste ouverte ».
-    const panne = fauxClient({ factures: ok([fact({ id: 'f1' }), fact({ id: 'f2', statut: 'refusee' })]), v_factures_avancement: Object.assign(new Error('délai'), { code: 'refus', codeServeur: 'delai_depasse' }) });
-    const coupee = fauxClient({ factures: ok([fact()]), v_factures_avancement: ok([], { tronque: true }) });
+    const panne = fauxClient({ factures: ok([fact({ id: 'f1' }), fact({ id: 'f2', statut: 'refusee' })]), v_factures_avancement_etape: Object.assign(new Error('délai'), { code: 'refus', codeServeur: 'delai_depasse' }) });
+    const coupee = fauxClient({ factures: ok([fact()]), v_factures_avancement_etape: ok([], { tronque: true }) });
     for (const { client } of [panne, coupee]) {
       const r = await creerDonnees({ client, actions: {} }).chargerFactures();
       expect(r.avancementEnPanne).toBe(true); expect(r.avancementLu).toBe(false); expect(r.liste.length > 0).toBe(true)
       expect(r.liste[0].avancement.chantiers).toEqual({ pct: null, complet: false, raison: 'panne' }); expect(r.liste[0].avancement.categories).toEqual({ pct: null, complet: false, raison: 'panne' })
+      expect(r.liste[0].avancement.etape).toEqual({ pct: null, complet: false, raison: 'panne' })
     }
+    // Base sans 204 : les sommes de 135, sans clé `etape` (la colonne « Chantier » dit « pas encore disponible »).
+    const sans204 = fauxClient({ factures: ok([fact()]), v_factures_avancement_etape: Object.assign(new Error('absente'), { statut: 404 }), v_factures_avancement: ok([{ facture_id: 'f1' }]) });
+    const r = await creerDonnees({ client: sans204.client, actions: {} }).chargerFactures();
+    expect(r.avancementLu).toBe(true); expect(r.liste[0].avancement.etape).toBeUndefined(); expect(r.liste[0].avancement.bl.raison).toBe('bons')
   })
   test('les analyses ne sont lues que pour les factures à valider, et rangées par identifiant', async () => {
     const { client, appels } = fauxClient({

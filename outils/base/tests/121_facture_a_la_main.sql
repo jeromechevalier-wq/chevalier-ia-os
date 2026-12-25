@@ -377,6 +377,7 @@ reset role;
 select pg_temp.entrer('espace-a', 'migration');
 drop table avant121;
 create temp table avant121 as select (select count(*) from public.factures_a_la_main) as a, (select count(*) from public.factures_meme_refus) as r;
+\ir ../scripts/194-revenir.sql   -- 194 s'appuie sur 191 : le retour de 191 s'arrête tant qu'elle est en place
 \ir ../scripts/191-revenir.sql
 \ir ../scripts/189-revenir.sql
 \ir ../scripts/121-revenir.sql

@@ -282,7 +282,7 @@ test('F9 export : le fichier part avec le nom du jour, ne contient que ce qui es
   expect(texte).toContain('Point Q Matériaux');
   expect(texte).not.toMatch(/FR76|FR14/);
   expect(texte).toContain(';-20,00;Avoir;'.replace(';-20,00;', ';-16,67;-3,33;-20,00;')); // l'avoir sort en négatif
-  expect(texte.split('\r\n')[0]).toBe('﻿Numéro;Fournisseur;SIREN;Date de la facture;HT;TVA;TTC;Type;Statut;Décideur;Date de décision;Motif de refus;Chantier;BL (%);Chantiers (%);Catégories (%);Test');
+  expect(texte.split('\r\n')[0]).toBe('﻿Numéro;Fournisseur;SIREN;Date de la facture;HT;TVA;TTC;Type;Statut;Décideur;Date de décision;Motif de refus;Nom du chantier;BL (%);Chantier (%);Test');
 });
 
 test('F10 connexion non réglée : l\'écran le dit avec le lien vers Réglages (aucune lecture tentée)', async ({ page }, info) => {
@@ -452,9 +452,9 @@ test('A39-1 la fenêtre « Filtres » a un groupe par colonne, dans l\'ordre des
   await enListe(page);
   await page.locator('[data-action="filtres"]').click();
   const groupes = await fenetre(page).locator('[data-groupe]').evaluateAll((els) => els.map((e) => `${e.dataset.groupe}:${e.dataset.type}`));
-  expect(groupes).toEqual(['fournisseur:valeurs', 'numero:contient', 'date:date', 'chantier:valeurs', 'montant:montant', 'statut:valeurs', 'decision:date', 'avbl:undefined', 'avchantiers:undefined', 'avcategories:undefined', 'malgreAlerte:ouinon', 'controles:ouinon']);
+  expect(groupes).toEqual(['fournisseur:valeurs', 'numero:contient', 'date:date', 'chantier:valeurs', 'montant:montant', 'statut:valeurs', 'decision:date', 'avbl:undefined', 'avetape:undefined', 'malgreAlerte:ouinon', 'controles:ouinon']);
   const colonnes = await page.locator('thead th[data-colonne]').evaluateAll((els) => els.map((e) => e.dataset.colonne));
-  expect(colonnes).toEqual(['fournisseur', 'numero', 'date', 'chantier', 'montant', 'avbl', 'avchantiers', 'avcategories', 'controles']); // « Statut » n'est plus une colonne (20/12/2026), « Décidée le/par » est cachée au départ : leurs filtres restent dans la fenêtre
+  expect(colonnes).toEqual(['fournisseur', 'numero', 'date', 'chantier', 'montant', 'avbl', 'avetape', 'controles']); // « Statut » n'est plus une colonne (20/12/2026), « Décidée le/par » est cachée au départ : leurs filtres restent dans la fenêtre
   await expect(fenetre(page).locator('[data-groupe="statut"] .cases input[type="checkbox"]')).toHaveCount(3); // 3 valeurs : cases en ligne
   await expect(fenetre(page).locator('[data-groupe="controles"]').getByRole('radio')).toHaveCount(4); // Tous / Un point à vérifier / Aucun point / Avec un point acquitté
   expect(await boitesQuiDefilent(page)).toEqual([]);
@@ -767,7 +767,7 @@ test('A64-10 export : colonne « Test » en dernier, « Oui » pour les factures
     return (await import('node:fs/promises')).readFile(await fichier.path(), 'utf8');
   };
   const tout = (await lireExport()).split('\r\n');
-  expect(tout[0].endsWith(';Chantier;BL (%);Chantiers (%);Catégories (%);Test')).toBe(true);   // 20/12/2026 : trois colonnes d'avancement avant « Test »
+  expect(tout[0].endsWith(';Nom du chantier;BL (%);Chantier (%);Test')).toBe(true);   // 25/12/2026 : les colonnes d'avancement avant « Test »
   expect(tout.filter((l) => l.endsWith(';Oui'))).toHaveLength(2);
   await page.locator('[data-action="filtres"]').click();
   await fenetre(page).locator('[data-groupe="tests"] select').selectOption('exclure');

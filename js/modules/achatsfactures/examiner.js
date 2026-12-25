@@ -16,6 +16,7 @@ import { creerDonnees, ficheDeFacture, nomCourtDeFacture } from './donnees.js';
 import { enteteListe } from '../crm/barre-liste.js';
 import { creerDonneesExaminer, lireContenuFiche } from './donnees-examiner.js';
 import { creerZonePdf } from './pdf-lecteur.js';
+import { creerCadreJoindre } from './joindre-pdf.js';
 import { colonnesUtiles, bonsDe, intertitres, aDesBonsLisibles, BULLE_BL_NON_RELEVE, prixImprime, fraisImprime, aDeuxPrix, lectureQuiColle } from './lignes-facture.js';
 import { TEXTES_REPERES, indexerReperes, rangeeReperable, etatReperes, rangeesCliquables, cadresDeLignesPermis, cadresDeChamp, sansCadreDeLigne, estEcoContribution, CHAMPS_REPERABLES, cadresDeLigne, cadresDeBon, cadresAPoser, cadresDeLigneEtDeSonBon, premiereLigneDuBon, ligneDuBon, autresLignesDuBon, statutReperes, bulleReperes, etiquetteLigne, etiquetteBon, phraseReperes } from './reperes-facture.js';
 import { chargement as chargementListe, etatErreur, etatVide } from './composants.js';
@@ -222,6 +223,14 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   }
   /** La phrase du haut : un petit rond qui tourne pendant la lecture ; après 5 minutes, le constat et « Vérifier ». */
   function ligneDeLecture(f, probleme) {
+    // « L'humain a le dernier mot » : sur une saisie à la main, un PDF joint douteux ne bloque rien ; bandeau jaune (celui de R9d), jamais rouge, et la personne décide.
+    if (f.saisie_pdf_douteux === true) {
+      if (f.statut === 'refusee') return null;
+      return h('div', { class: 'bandeau-meme bandeau-meme-a-defaire', role: 'status', dataset: { role: 'probleme-lecture' } },
+        h('p', {}, h('b', {}, `${probleme ?? 'Ce PDF ne ressemble pas à une facture'}.`), ' ',
+          f.statut === 'acceptee' ? 'Cette facture compte avec ce que tu as tapé. À toi de voir : garde-la ou rejette-la.'
+            : 'Elle n’est pas bloquée : elle peut compter avec ce que tu as tapé. À toi de voir : compte-la ou rejette-la.'));
+    }
     if (!probleme || f.saisie_sans_pdf === true) return null; // une saisie sans PDF n'a rien à analyser
     const enCours = lecturePasFinie(f)?.etat === 'en_cours';
     if (enCours && lectureLongue) {
@@ -234,6 +243,8 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   }
   let zonePdf = null;
   let cheminPdf = undefined;
+  let cadreJoindre = null;   // 194 : « Joindre le PDF » (saisie à la main sans PDF)
+  const sansSonPdf = (f) => f.saisie_sans_pdf === true && !f.fichier_path;
   // « À négocier » (051 et 052) : l'alarme « plus cher que le prix de référence » de cette facture. `prix` : { depassements, discussions, lecture, panne } ou null (rien lu) ;
   // `lettres` : Map fournisseur → { lettre, depense } (vide si les dépenses n'ont pas pu être lues) ; `moi` : l'adresse de la personne connectée (« par toi »).
   let prix = null;
@@ -1875,6 +1886,11 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
 
   // ------------------------------------------------------------ dessin de la page
   function barrePdf(f) {
+    if (sansSonPdf(f)) {   // 194 : pas de lecteur, le cadre « Joindre le PDF » à sa place
+      zonePdf?.arreter(); zonePdf = null; cheminPdf = undefined;
+      if (cadreJoindre?.factureId !== f.id) cadreJoindre = creerCadreJoindre({ factureId: f.id, actions: () => actionsBase(), surJoint: () => charger(true) });
+      return cadreJoindre.dessiner(!compteLecteur() && f.statut !== 'refusee');
+    }
     if (cheminPdf !== f.fichier_path || !zonePdf) {
       zonePdf?.arreter();
       cheminPdf = f.fichier_path;
@@ -2002,7 +2018,8 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     const titre = d ? nomFournisseurAffiche(d.f) : 'Facture';
     const tete = enteteListe({ titre: h('h1', options.focusTitre ? { tabIndex: -1, dataset: { role: 'titre-facture' } } : {}, d && titreTete ? titreTete(d.f) : titre), retour, actions: [...actionsTete, ...(navFactures ? [navFactures.element] : [])],
       // A4 : une seule étiquette reste en haut de la fiche, « Rejetée » (plus de « À traiter », « En cours » ni « Traitée »).
-      compteur: d ? h('span', { class: 'compteur-liste' }, etiquetteDuTitre(d.f) ? badgeEtat('statut') : null, d.f.numero ? `${etiquetteDuTitre(d.f) ? ' ' : ''}N° ${d.f.numero}` : '') : null });
+      compteur: d ? h('span', { class: 'compteur-liste' }, etiquetteDuTitre(d.f) ? badgeEtat('statut') : null, d.f.numero ? `${etiquetteDuTitre(d.f) ? ' ' : ''}N° ${d.f.numero}` : '',
+        sansSonPdf(d.f) ? h('span', { class: 'badge badge-a-reclamer', dataset: { role: 'facture-a-reclamer' } }, 'Facture à réclamer') : null) : null });
     if (etatAcces === 'chargement' || (etatAcces === 'connecte' && lecture === 'chargement')) { remplir(racine, tete, chargementListe()); return; }
     if (etatAcces !== 'connecte') { const z = h('div', {}); dessinerEtatAcces(z, etatAcces, (forcer) => verifier(forcer)); remplir(racine, tete, z); return; }
     if (lecture === 'erreur') { remplir(racine, tete, etatErreur(messageErreur, () => charger(false))); return; }

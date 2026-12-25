@@ -14,6 +14,10 @@ export const VUE_AVANCEMENT = 'v_factures_avancement';
 export const COLONNES_AVANCEMENT = ['facture_id', 'rangees', 'chantiers_reste', 'chantiers_montants', 'chantiers_total_ht', 'chantiers_fait_ht',
   'lignes', 'categories_morceaux', 'categories_reste', 'categories_montants', 'categories_total_ht', 'categories_fait_ht'];
 export const TRI_AVANCEMENT = ['facture_id'];
+// Une seule colonne « Chantier » (25/12/2026, migration 204) : la LISTE lit la vue qui reprend toutes les colonnes de 135 et ajoute les sommes du rond « 3 · Chantier ».
+// Le chiffre du menu continue de lire 135.
+export const VUE_AVANCEMENT_ETAPE = 'v_factures_avancement_etape';
+export const COLONNES_ETAPE = ['etape_morceaux', 'etape_reste', 'etape_montants', 'etape_total_ht', 'etape_fait_ht'];
 
 /**
  * LA règle de lecture de l'avancement, la MÊME pour le chiffre du menu (écran et serveur, compteur-menu.js) et pour la liste (donnees.js). Trois issues, nommées ici :
@@ -22,16 +26,28 @@ export const TRI_AVANCEMENT = ['facture_id'];
  *     porte plus ancienne). Menu et liste reviennent à la règle d'avant (« à valider »), sans message. Même test que `vueAbsente` des autres écrans Achats
  *     (achatscommun/periode-base.js), recopié ici (ce fichier n'importe rien) ;
  *   - `panne` : toute autre erreur (délai dépassé, droit, réseau, panne) ou une lecture coupée. Le menu ne montre AUCUN chiffre (l'erreur est levée par compteur-menu.js) ;
- *     la liste RESTE affichée (décision du 21/12/2026, « la liste reste ouverte ») : Chantiers et Catégories disent « – ⓘ » (raison `panne`), et « Factures en cours »
+ *     la liste RESTE affichée (décision du 21/12/2026, « la liste reste ouverte ») : l’avancement dit « – ⓘ » (raison `panne`), et « Factures en cours »
  *     montre toutes les factures non rejetées (rien de mesurable : en cours). Jamais un repli silencieux sur « à valider », qui donnerait un autre nombre.
  */
 export const ETATS_AVANCEMENT = Object.freeze({ lue: 'lue', absente: 'absente', panne: 'panne' });
 export const avancementAbsent = (e) => Boolean(e && typeof e === 'object' && (e.statut === 404 || e.codeServeur === 'relation_inconnue' || e.codeServeur === 'lecture_refusee'));
 
 /** Lit l'avancement de toutes les factures : { etat: 'lue', lignes } | { etat: 'absente' } | { etat: 'panne', erreur }. Ne lève jamais. */
-export async function lireAvancement(client) {
+export const lireAvancement = (client) => lireVueAvancement(client, VUE_AVANCEMENT, COLONNES_AVANCEMENT);
+
+/**
+ * La lecture de la LISTE : la vue 204 (une seule lecture). Vue 204 absente ou fermée : la vue 135, comme avant, et `etape: false` (la colonne « Chantier » dit
+ * « – ⓘ » « pas encore disponible sur cette base »). Panne : `panne`, sans seconde lecture. Ne lève jamais.
+ */
+export async function lireAvancementListe(client) {
+  const r = await lireVueAvancement(client, VUE_AVANCEMENT_ETAPE, [...COLONNES_AVANCEMENT, ...COLONNES_ETAPE]);
+  if (r.etat !== ETATS_AVANCEMENT.absente) return { ...r, etape: r.etat === ETATS_AVANCEMENT.lue };
+  return { ...(await lireAvancement(client)), etape: false };
+}
+
+async function lireVueAvancement(client, vue, colonnes) {
   let a;
-  try { a = await client.lire(VUE_AVANCEMENT, { colonnes: COLONNES_AVANCEMENT, filtres: [], tri: [...TRI_AVANCEMENT] }); } catch (e) {
+  try { a = await client.lire(vue, { colonnes, filtres: [], tri: [...TRI_AVANCEMENT] }); } catch (e) {
     return avancementAbsent(e) ? { etat: ETATS_AVANCEMENT.absente } : { etat: ETATS_AVANCEMENT.panne, erreur: e };
   }
   if (a?.tronque || !Array.isArray(a?.lignes)) return { etat: ETATS_AVANCEMENT.panne, erreur: new Error('Lecture de l\u2019avancement des factures incomplète.') };
@@ -68,6 +84,14 @@ export function categoriesDeSommes(s) {
   return r.pct === null ? { ...r, raison: 'sans_montant' } : r;
 }
 
+/** Le rond « 3 · Chantier » d'une rangée de v_factures_avancement_etape : même résultat que `pourcentageEtape` sur les rangées de la facture (raison `sans_montant` comprise). */
+export function etapeDeSommes(s) {
+  const r = pourcentDeSommes({
+    nombre: entier(s.etape_morceaux), reste: entier(s.etape_reste), montants: entier(s.etape_montants), total: centimes(s.etape_total_ht) ?? 0, fait: centimes(s.etape_fait_ht) ?? 0,
+  });
+  return r.pct === null ? { ...r, raison: 'sans_montant' } : r;
+}
+
 /** Statut de la base d'une facture rejetée (le mot affiché est « Rejetée » ; le statut en base ne change pas). */
 export const estRejetee = (f) => f?.statut === 'refusee';
 
@@ -78,24 +102,25 @@ const NON_LU = Object.freeze({ pct: null, complet: false, raison: 'non_lu' });
 const EN_PANNE = Object.freeze({ pct: null, complet: false, raison: 'panne' });
 
 /**
- * Les trois colonnes d'une facture : { bl, chantiers, categories }, chacune { pct, complet, raison? }, comme les trois ronds de la fiche (le rond « Bons de livraison »
+ * L’avancement d’une facture : { bl, chantiers, categories, etape }, chacune { pct, complet, raison? }, comme les trois ronds de la fiche (le rond « Bons de livraison »
  * de la fiche est « – ⓘ » aujourd'hui : la colonne « BL » aussi). `sommes` : la rangée de v_factures_avancement de la facture, ou rien (facture absente de la lecture).
  */
-export function avancementDeSommes(sommes) {
-  if (!sommes) return { bl: BL_A_VENIR, chantiers: NON_LU, categories: NON_LU };
+export function avancementDeSommes(sommes, { etape = false } = {}) {
+  if (!sommes) return { bl: BL_A_VENIR, chantiers: NON_LU, categories: NON_LU, ...(etape ? { etape: NON_LU } : {}) };
   const ch = chantiersDeSommes(sommes);
-  return { bl: BL_A_VENIR, chantiers: ch.pct === null ? { ...ch, raison: 'sans_montant' } : ch, categories: categoriesDeSommes(sommes) };
+  return { bl: BL_A_VENIR, chantiers: ch.pct === null ? { ...ch, raison: 'sans_montant' } : ch, categories: categoriesDeSommes(sommes), ...(etape ? { etape: etapeDeSommes(sommes) } : {}) };
 }
 
 /**
- * Pose `avancement` sur chaque facture. `rangees` : les rangées lues de la vue ; null (vue absente) : les factures restent telles quelles (règle d'avant) ;
- * ETATS_AVANCEMENT.panne : « – ⓘ » (raison `panne`) dans Chantiers et Catégories de chaque facture, qui reste donc « en cours » si elle n'est pas rejetée.
+ * Pose `avancement` sur chaque facture. `etape` : les rangées viennent de la vue 204 (la clé `etape` existe alors ; sinon la colonne « Chantier » dit « pas encore disponible »).
+ * `rangees` : les rangées lues de la vue ; null (vue absente) : les factures restent telles quelles (règle d'avant) ;
+ * ETATS_AVANCEMENT.panne : « – ⓘ » (raison `panne`) dans les colonnes d’avancement de chaque facture, qui reste donc « en cours » si elle n'est pas rejetée.
  */
-export function poserAvancement(factures, rangees) {
-  if (rangees === ETATS_AVANCEMENT.panne) return factures.map((f) => ({ ...f, avancement: { bl: BL_A_VENIR, chantiers: EN_PANNE, categories: EN_PANNE } }));
+export function poserAvancement(factures, rangees, { etape = false } = {}) {
+  if (rangees === ETATS_AVANCEMENT.panne) return factures.map((f) => ({ ...f, avancement: { bl: BL_A_VENIR, chantiers: EN_PANNE, categories: EN_PANNE, etape: EN_PANNE } }));
   if (!Array.isArray(rangees)) return factures;
   const parFacture = new Map(rangees.map((s) => [String(s.facture_id), s]));
-  return factures.map((f) => ({ ...f, avancement: avancementDeSommes(parFacture.get(String(f.id))) }));
+  return factures.map((f) => ({ ...f, avancement: avancementDeSommes(parFacture.get(String(f.id)), { etape }) }));
 }
 
 export const COLONNES_AVANCEMENT_LISTE = Object.freeze(['bl', 'chantiers', 'categories']);
@@ -192,7 +217,8 @@ export const TEXTES_LECTURE_DIFFEREE = Object.freeze({
 export const texteLimiteDuJour = (limite) => `En attente : la limite du jour est atteinte (${limite} factures lues par l’IA). Sa lecture reprend toute seule demain.`;
 export const texteBandeauLimite = (limite, nombre) => `Limite du jour atteinte (${limite} factures lues par l’IA) : ${nombre > 1 ? `${nombre} factures attendent, leur lecture reprend` : '1 facture attend, sa lecture reprend'} toute seule demain.`;
 
-const attendSaLecture = (f) => f?.extraction_erreur === MARQUE_LECTURE_DIFFEREE && f.statut === 'a_valider';
+// 194 : une saisie à la main qui a reçu son PDF (`pdf_rattache`) se lit même décidée (elle compte déjà).
+const attendSaLecture = (f) => f?.extraction_erreur === MARQUE_LECTURE_DIFFEREE && (f.statut === 'a_valider' || f.pdf_rattache === true);
 
 /**
  * Dit pourquoi des factures attendent : demande au serveur (`actions.etatLecture`) SEULEMENT s'il y en a, et pose `lecture_attente` sur elles ({ limite } si la limite du jour est atteinte,
@@ -222,17 +248,21 @@ export async function marquerAttenteLecture(liste, actions) {
 export function lecturePasFinie(f, maintenant = Date.now()) {
   if (!f || f.extraction_erreur !== MARQUE_LECTURE_DIFFEREE) return null;
   const T = TEXTES_LECTURE_DIFFEREE;
-  const decidee = f.statut !== 'a_valider';
+  const decidee = f.statut !== 'a_valider' && f.pdf_rattache !== true;
   const attente = decidee ? null : f.lecture_attente;
   if (attente && attente.limite !== null) { const t = texteLimiteDuJour(attente.limite); return { etat: 'en_attente', libelle: T.enAttente, bulle: t, phrase: t }; }
   const arrivee = Date.parse(f.created_at ?? '');
   // Le serveur dit qu'elle est encore dans la file : jamais « Pas lue », même arrivée depuis longtemps (gros import).
   const enCours = !decidee && (!!attente || (Number.isFinite(arrivee) && maintenant - arrivee < DELAI_LECTURE_DIFFEREE_MS));
-  if (enCours && !(maintenant - arrivee < DELAI_LECTURE_RETARDEE_MS)) return { etat: 'en_cours', libelle: T.enCours, bulle: T.bulleRetardee, phrase: T.phraseRetardee };
+  // 194 : un PDF joint après coup : la date d'arrivée de la facture ne dit rien de l'attente de sa lecture ; le serveur la dit dans la file, on ne la dit pas « retardée ».
+  if (enCours && !(f.pdf_rattache === true && attente) && !(maintenant - arrivee < DELAI_LECTURE_RETARDEE_MS)) return { etat: 'en_cours', libelle: T.enCours, bulle: T.bulleRetardee, phrase: T.phraseRetardee };
   return enCours
     ? { etat: 'en_cours', libelle: T.enCours, bulle: T.bulleEnCours, phrase: T.phraseEnCours }
     : { etat: 'pas_lue', libelle: T.pasLue, bulle: decidee ? T.bullePasLueDecidee : T.bullePasLue, phrase: T.phrasePasLue };
 }
+
+/** La lecture du PDF a ÉCHOUÉ (pas seulement « pas finie » : la marque de lecture différée reste une attente). */
+export const lectureEnEchec = (f) => Boolean(f?.extraction_erreur) && f.extraction_erreur !== MARQUE_LECTURE_DIFFEREE;
 
 // ---------------------------------------------------------------- hors du total HT (le même texte que functions/src/base/lecture-factures/completer-papier.js, gardé égal par un test)
 
@@ -418,12 +448,13 @@ export function texteTete(t) {
 // ---------------------------------------------------------------- filtres
 
 // Vue table (A39, règles validées le 29/11/2026) : chaque colonne se filtre selon son type, dans la fenêtre « Filtres », un groupe par colonne, dans l'ordre des colonnes :
-// Fournisseur et Chantier (valeurs), N° (contient), Date (du … au …), Montant TTC (de … à …), Statut (valeurs), Décidée le (du … au …), Contrôles (Tous / Oui / Non).
+// Fournisseur et Nom du chantier (valeurs), N° (contient), Date (du … au …), Montant TTC (de … à …), Statut (valeurs), Décidée le (du … au …), Contrôles (Tous / Oui / Non).
 export const CRITERES_VIDES = Object.freeze({
   recherche: '', fournisseurs: [], chantiers: [], du: '', au: '',
   numero: '', montantDe: '', montantA: '', statuts: [], decideeDu: '', decideeAu: '', controles: '',
-  // Liste des factures (20/12/2026) : filtre des trois colonnes d'avancement ('' = tout, a_faire, fini, sans) et « acceptée malgré une alerte » ('' = tout, oui, non).
+  // Liste des factures (20/12/2026) : filtre des colonnes d’avancement ('' = tout, a_faire, fini, sans) et « acceptée malgré une alerte » ('' = tout, oui, non).
   avBl: '', avChantiers: '', avCategories: '', malgreAlerte: '',
+  avEtape: '', // la colonne « Chantier » (25/12/2026) ; avChantiers et avCategories ne sont plus proposés mais restent valides (adresses, vues enregistrées, tableau de bord, rapport)
   tests: '', // A64 : filtre « Tests » (vide ou « inclure » = Tout ; « exclure » = Sans les tests ; « seulement » = Seulement les tests)
 });
 /** A64 : le filtre « Tests » est-il posé ? (« Tout » ne compte pas.) */
@@ -435,7 +466,7 @@ const plein = (v) => typeof v === 'string' && v.trim() !== '';
 
 /** Nombre de filtres actifs de la fenêtre « Filtres » (la recherche a son propre champ, elle ne compte pas). Un critère absent (ancienne forme) compte pour rien. */
 export const nombreFiltres = (c) => (c.fournisseurs?.length ?? 0) + (c.chantiers?.length ?? 0) + (c.statuts?.length ?? 0)
-  + [c.du, c.au, c.numero, c.decideeDu, c.decideeAu, c.controles, c.avBl, c.avChantiers, c.avCategories, c.malgreAlerte].filter(plein).length
+  + [c.du, c.au, c.numero, c.decideeDu, c.decideeAu, c.controles, c.avBl, c.avEtape, c.avChantiers, c.avCategories, c.malgreAlerte].filter(plein).length
   + [c.montantDe, c.montantA].filter((v) => centimesSaisis(v) !== null).length
   + (filtreTestsPose(c) ? 1 : 0);
 export const criteresActifs = (c) => nombreFiltres(c) > 0 || normaliser(c.recherche) !== '';
@@ -463,12 +494,20 @@ export function correspondRecherche(f, recherche) {
   return correspondSaisie(recherche, [f.fournisseur, f.fiche_fournisseur?.nom, f.nom_court_fournisseur, exact(f.numero), f.chantiers?.nom]);
 }
 
-/** Les trois colonnes d'avancement de la liste (20/12/2026) : identifiant de colonne (tri, en-tête), clé du filtre, colonne de `f.avancement`, libellé (les mots des étapes de la fiche). */
+/**
+ * Les colonnes d'avancement de la liste : identifiant de colonne (tri, en-tête), clé du filtre, colonne de `f.avancement`, libellé (les mots des étapes de la fiche).
+ * `libelleListe` : le nom dans les listes (fenêtre « Colonnes »), « (avancement) » la distingue de la colonne « Nom du chantier » ; `remplace` : l'ancienne colonne enregistrée.
+ */
 export const COLONNES_AVANCEMENT_FILTRE = Object.freeze([
   { id: 'avbl', cle: 'avBl', colonne: 'bl', libelle: 'BL' },
+  { id: 'avetape', cle: 'avEtape', colonne: 'etape', libelle: 'Chantier', libelleListe: 'Chantier (avancement)', remplace: 'avchantiers' },
+]);
+/** Les anciennes colonnes « Chantiers » et « Catégories » : plus affichées ni proposées, mais leurs filtres et tris restent compris, avec leur règle. */
+export const ANCIENS_FILTRES_AVANCEMENT = Object.freeze([
   { id: 'avchantiers', cle: 'avChantiers', colonne: 'chantiers', libelle: 'Chantiers' },
   { id: 'avcategories', cle: 'avCategories', colonne: 'categories', libelle: 'Catégories' },
 ]);
+const TOUS_FILTRES_AVANCEMENT = [...COLONNES_AVANCEMENT_FILTRE, ...ANCIENS_FILTRES_AVANCEMENT];
 const MOTS_FILTRE_AVANCEMENT = { a_faire: 'sous 100 %', fini: '100 %', sans: 'sans nombre' };
 
 /** `contexte.pastilles` : pastille des contrôles de chaque facture (filtre « Contrôles ») ; sans elle, aucune facture n'a de point à vérifier. */
@@ -499,7 +538,7 @@ export function filtrer(factures, c, contexte = {}) {
       if (point !== (c.controles === 'oui')) return false;
     } else if (c.controles === 'acquitte' && !(contexte.pastilles?.[f.id]?.acquittes > 0)) return false;
     if (filtreTestsPose(c) && !testsCorrespond(c.tests, f)) return false;
-    for (const col of COLONNES_AVANCEMENT_FILTRE) if (plein(c[col.cle]) && !avancementCorrespond(f, col.colonne, c[col.cle])) return false;
+    for (const col of TOUS_FILTRES_AVANCEMENT) if (plein(c[col.cle]) && !avancementCorrespond(f, col.colonne, c[col.cle])) return false;
     if ((c.malgreAlerte === 'oui' || c.malgreAlerte === 'non') && (f.statut === 'acceptee' && f.acceptee_malgre_alerte === true) !== (c.malgreAlerte === 'oui')) return false;
     return true;
   });
@@ -519,7 +558,7 @@ export function colonneFiltree(c, colonne) {
     case 'statut': return (c.statuts?.length ?? 0) > 0;
     case 'decision': return plein(c.decideeDu) || plein(c.decideeAu);
     case 'controles': return ['oui', 'non', 'acquitte'].includes(c.controles);
-    case 'avbl': case 'avchantiers': case 'avcategories': return plein(c[COLONNES_AVANCEMENT_FILTRE.find((x) => x.id === colonne).cle]);
+    case 'avbl': case 'avetape': case 'avchantiers': case 'avcategories': return plein(c[TOUS_FILTRES_AVANCEMENT.find((x) => x.id === colonne).cle]);
     default: return false;
   }
 }
@@ -545,7 +584,7 @@ export function pastillesFiltres(c, formaterDate, mots = MOTS_FILTRES) {
     ...(plein(c.numero) ? [{ cle: 'numero', valeur: c.numero, libelle: `N° contient « ${c.numero.trim()} »` }] : []),
     ...(c.du ? [{ cle: 'du', valeur: c.du, libelle: `Depuis le ${formaterDate(c.du)}` }] : []),
     ...(c.au ? [{ cle: 'au', valeur: c.au, libelle: `Jusqu’au ${formaterDate(c.au)}` }] : []),
-    ...(c.chantiers ?? []).map((v) => ({ cle: 'chantier', valeur: v, libelle: `Chantier : ${v}` })),
+    ...(c.chantiers ?? []).map((v) => ({ cle: 'chantier', valeur: v, libelle: `Nom du chantier : ${v}` })),
     ...(centimesSaisis(c.montantDe) !== null ? [{ cle: 'montantDe', valeur: c.montantDe, libelle: `Montant à partir de ${eurosSaisis(c.montantDe)}` }] : []),
     ...(centimesSaisis(c.montantA) !== null ? [{ cle: 'montantA', valeur: c.montantA, libelle: `Montant jusqu’à ${eurosSaisis(c.montantA)}` }] : []),
     ...(c.statuts ?? []).map((v) => ({ cle: 'statut', valeur: v, libelle: `${mots.etat} : ${mots.motEtat(v)}` })),
@@ -554,7 +593,7 @@ export function pastillesFiltres(c, formaterDate, mots = MOTS_FILTRES) {
     ...(c.controles === 'oui' ? [{ cle: 'controles', valeur: 'oui', libelle: 'Contrôles : un point à vérifier' }] : []),
     ...(c.controles === 'non' ? [{ cle: 'controles', valeur: 'non', libelle: 'Contrôles : aucun point signalé' }] : []),
     ...(c.controles === 'acquitte' ? [{ cle: 'controles', valeur: 'acquitte', libelle: 'Contrôles : avec un point acquitté' }] : []),
-    ...COLONNES_AVANCEMENT_FILTRE.filter((x) => MOTS_FILTRE_AVANCEMENT[c[x.cle]]).map((x) => ({ cle: x.cle, valeur: c[x.cle], libelle: `${x.libelle} : ${MOTS_FILTRE_AVANCEMENT[c[x.cle]]}` })),
+    ...TOUS_FILTRES_AVANCEMENT.filter((x) => MOTS_FILTRE_AVANCEMENT[c[x.cle]]).map((x) => ({ cle: x.cle, valeur: c[x.cle], libelle: `${x.libelle} : ${MOTS_FILTRE_AVANCEMENT[c[x.cle]]}` })),
     ...(c.malgreAlerte === 'oui' ? [{ cle: 'malgreAlerte', valeur: 'oui', libelle: mots.malgreAlerte }] : []),
     ...(c.malgreAlerte === 'non' ? [{ cle: 'malgreAlerte', valeur: 'non', libelle: mots.sansMalgreAlerte }] : []),
     ...(filtreTestsPose(c) ? [{ cle: 'tests', valeur: c.tests, libelle: `Tests : ${libelleFiltreTests(c.tests)}` }] : []),
@@ -566,7 +605,7 @@ export function retirerCritere(c, p) {
     case 'chantier': return { ...c, chantiers: c.chantiers.filter((v) => v !== p.valeur) };
     case 'statut': return { ...c, statuts: (c.statuts ?? []).filter((v) => v !== p.valeur) };
     case 'du': case 'au': case 'numero': case 'montantDe': case 'montantA': case 'decideeDu': case 'decideeAu': case 'controles': case 'tests':
-    case 'avBl': case 'avChantiers': case 'avCategories': case 'malgreAlerte': return { ...c, [p.cle]: '' };
+    case 'avBl': case 'avEtape': case 'avChantiers': case 'avCategories': case 'malgreAlerte': return { ...c, [p.cle]: '' };
     default: return c;
   }
 }
@@ -579,9 +618,10 @@ export const CRITERES_TRI = Object.freeze([
   { id: 'fournisseur', libelle: 'Fournisseur', sens: 'asc' },
   { id: 'montant', libelle: 'Montant', sens: 'desc' },
   { id: 'numero', libelle: 'Numéro', sens: 'asc' },
-  { id: 'chantier', libelle: 'Chantier', sens: 'asc', menu: false },
+  { id: 'chantier', libelle: 'Nom du chantier', sens: 'asc', menu: false },
   { id: 'statut', libelle: 'Statut', sens: 'asc', menu: false },
   { id: 'avbl', libelle: 'BL', sens: 'asc', menu: false },
+  { id: 'avetape', libelle: 'Chantier (avancement)', sens: 'asc', menu: false },
   { id: 'avchantiers', libelle: 'Chantiers (avancement)', sens: 'asc', menu: false },
   { id: 'avcategories', libelle: 'Catégories (avancement)', sens: 'asc', menu: false },
   { id: 'decision', libelle: 'Décidée le', sens: 'desc', menu: false },
@@ -604,6 +644,7 @@ function cleDeTri(f, critere, contexte) {
     case 'montant': return f.montant_ttc === null || f.montant_ttc === undefined ? null : centimesSignes(f);
     case 'statut': return ORDRE_STATUT[f.statut];
     case 'avbl': return nombreAvancement(f, 'bl');
+    case 'avetape': return nombreAvancement(f, 'etape');
     case 'avchantiers': return nombreAvancement(f, 'chantiers');
     case 'avcategories': return nombreAvancement(f, 'categories');
     case 'controles': return rangControles(contexte.pastilles?.[f.id]);

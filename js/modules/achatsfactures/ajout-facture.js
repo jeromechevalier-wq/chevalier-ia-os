@@ -6,6 +6,8 @@ import { lireInterrupteur } from '../achatscommun/sans-validation.js';
 import { creerDonnees } from './donnees.js';
 import { fenetreAjout } from './fenetres.js';
 import { messageAjout } from './ajout-messages.js';
+import { saisiePossible, fenetreChoixAjout, fenetreSaisieMain } from './saisie-main.js';
+import { messageSaisie } from './saisie-main-logique.js';
 import { DUREE_MESSAGE } from './logique.js';
 
 let ecouteurs = [];
@@ -15,14 +17,32 @@ export function surFactureAjoutee(f) {
   return () => { ecouteurs = ecouteurs.filter((x) => x !== f); };
 }
 
-let ouverte = false; // jamais deux fenêtres d'envoi en même temps
-/** Ouvre la fenêtre d'envoi d'un PDF, là où l'on est. Le message du serveur reste dans la fenêtre si l'envoi échoue. */
+let ouverte = false; // jamais deux fenêtres d'ajout en même temps
+/** La fenêtre « Je la saisis à la main » : même règle « test » que pour un PDF (A64), même relecture des listes. */
+async function saisirALaMain(donnees) {
+  const r = await fenetreSaisieMain({ client: clientBase(), donnees: donnees() });
+  if (!r?.ok) return;
+  const { reponse, chantier } = r.resultat;
+  let test = null;
+  if (modeTestAllume() && reponse?.facture_id) {
+    try { await donnees().marquerTest(reponse.facture_id, true); test = true; } catch (e) { console.warn('Facture de test : marquage impossible', e?.code ?? e?.message); test = false; }
+  }
+  toast(messageSaisie(reponse, { chantier, test }), { duree: DUREE_MESSAGE });
+  for (const f of ecouteurs) f();
+}
+
+/** Ouvre l'ajout d'une facture, là où l'on est : les deux choix (PDF, ou saisie à la main), ou directement l'envoi du PDF si la base ne sait pas saisir. Le message du serveur reste dans la fenêtre si l'envoi échoue. */
 export async function ouvrirAjoutFacture() {
   if (ouverte) return;
   ouverte = true;
   try {
     try { await connexionPrete(); } catch { toast('Impossible de joindre la base de l’espace. Réessaie.', { type: 'erreur' }); return; }
     const donnees = () => creerDonnees({ client: clientBase(), actions: actionsBase() });
+    if (await saisiePossible(clientBase())) {
+      const choix = await fenetreChoixAjout();
+      if (choix === 'main') await saisirALaMain(donnees);
+      if (choix !== 'pdf') return;
+    }
     const { allume } = await lireInterrupteur(clientBase());
     const r = await fenetreAjout({ actions: actionsBase(), lireFiche: (id) => donnees().lireFicheAjoutee(id), allume });
     if (!r?.ok) return;
