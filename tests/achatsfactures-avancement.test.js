@@ -122,7 +122,7 @@ test('L2 « – ⓘ » quand la fiche montre « – ⓘ » : la raison suit (bon
   for (const f of AVEC) for (const c of ['bl', 'chantiers', 'categories']) assert.ok(f.avancement[c].pct !== null || f.avancement[c].raison, `${f.id} ${c} : un nombre ou une raison`);
   // L'écran : chaque raison a sa bulle (les mots de la fiche), et la case d'une colonne sans nombre passe par le composant « – ⓘ » commun.
   const ecran = lire('js/modules/achatsfactures/ecran.js');
-  assert.match(ecran, /bons: MOTS_ETAPE\.bulleBons, sans_montant: MOTS_ETAPE\.bulleSansMontant, sans_ligne: MOTS_ETAPE\.bulleSansLigneCategories, non_lu: BULLE_AVANCEMENT_NON_LU/);
+  assert.match(ecran, /bons: BULLE_BL_PAS_DANS_LA_LISTE, sans_montant: MOTS_ETAPE\.bulleSansMontant, sans_ligne: MOTS_ETAPE\.bulleSansLigneCategories, non_lu: BULLE_AVANCEMENT_NON_LU/);
   assert.match(ecran, /valeurManquante\(BULLES_AVANCEMENT\[a\.raison\]/);
 });
 

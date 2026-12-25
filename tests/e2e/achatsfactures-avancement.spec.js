@@ -67,9 +67,9 @@ test('L1 la colonne « Statut » a disparu ; « BL » et « Chantier » suivent 
   await capturer(page, 'L1-toutes-les-factures', 1180);   // plus haute : la liste entière, factures rejetées comprises
 });
 
-test('L2 « – ⓘ » quand la fiche montre « – ⓘ » (bons à venir, aucun montant, facture non rendue) : la bulle dit pourquoi, jamais de case vide', async ({ page }) => {
+test('L2 « – ⓘ » quand la fiche montre « – ⓘ » ; bug 3 (25/12) : la case « BL » ne dit plus « pas encore suivis » (bons, aucun montant, facture non rendue) : la bulle dit pourquoi, jamais de case vide', async ({ page }) => {
   await ouvrir(page);
-  for (const id of ['a1', 'h1', 'a5']) expect(await bulles(caseDe(page, id, 'bl'))).toEqual(['À venir : les bons reçus ne sont pas encore suivis.']);
+  for (const id of ['a1', 'h1', 'a5']) expect(await bulles(caseDe(page, id, 'bl'))).toEqual(['La liste n’affiche pas encore l’avancement des bons.']);
   expect((await bulles(caseDe(page, 'a5', 'etape')))[0]).toMatch(/montant/i);
   expect((await bulles(caseDe(page, 'a14', 'etape'))).length).toBe(1);
   for (const id of await idsAffiches(page)) for (const c of ['bl', 'etape']) expect((await texteDe(caseDe(page, id, c))).length, `${id} ${c}`).toBeGreaterThan(0);

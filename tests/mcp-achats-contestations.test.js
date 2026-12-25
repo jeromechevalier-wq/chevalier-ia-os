@@ -302,6 +302,7 @@ describe('051 + 052 : le prix de référence et « À négocier » depuis une fa
   test('S11 les outils d’avant gardent leur nom (rien de perdu) : 21 − 3 + 2 + 1 = 21 outils, plus rechercher_achats en tête, puis les 5 de M16, dans l’ordre', () => {
     assert.deepEqual(OUTILS_ACHATS.map((o) => o.nom), ['rechercher_achats', 'lister_factures_achat', 'lire_facture_achat', 'lister_chantiers_achat', 'lister_agences_achat', 'choisir_agence_facture_achat', 'refuser_facture_achat', 'rejeter_facture_achat', 'annuler_rejet_facture_achat', 'changer_agence_facture_achat',
       'relier_facture_achat_chantier', 'creer_agence_achat', 'completer_siren_fournisseur_achat', 'ajouter_facture_achat', 'ajouter_facture_achat_a_la_main', 'lister_meme_facture_possible_achat', 'refuser_meme_facture_achat', 'confirmer_meme_facture_achat', 'trancher_ecart_saisie_facture_achat', 'defaire_meme_facture_achat' /* 198 (R9d) */, 'marquer_test_facture_achat', 'demarquer_test_facture_achat',
+      'supprimer_piece_achat', 'remettre_piece_achat', 'lister_supprimes_achat', // 206
       'lister_hausses_achat', 'decider_hausse_achat', 'accepter_hausses_achat', 'lister_negociations_achat', 'mettre_a_negocier_facture_achat', 'noter_contact_negociation_achat', 'noter_suivi_negociation_achat', 'noter_resultat_negociation_achat',
       'accepter_prix_facture_achat', 'surcout_fournisseurs_achat',
       // 137 et 156 (PR 2b, 22/12/2026) : le coût des hausses par fournisseur et la référence d'une négociation, juste après.

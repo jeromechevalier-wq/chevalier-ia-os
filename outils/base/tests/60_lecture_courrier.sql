@@ -218,6 +218,7 @@ create or replace function pg_temp.droits_lecture_attendus() returns text langua
       -- elle lit les vues de la répartition (aucune information nouvelle : elle lit déjà les tables de dessous) et range dans affectations_reparties (le cadenas refuse
       -- toute écriture hors de la fonction de rangement).
       ('v_factures_affectees', 'SELECT'), ('v_affectation_lignes', 'SELECT'), ('factures', 'SELECT'),
+      ('achats_suppressions', 'SELECT'), ('v_achats_supprimes', 'SELECT'),   -- 206 : la vue factures cache les factures supprimées
       ('affectations_reparties', 'SELECT'), ('affectations_reparties', 'INSERT'),
       -- 139 (rapprochement des BL, PR A) : la lecture des BL scannés lit ses lectures et ses essais (l'ajout est par colonnes, plus bas).
       ('achats_bl_lectures', 'SELECT'), ('achats_bl_lectures_commencees', 'SELECT'),
@@ -308,7 +309,7 @@ do $$
 declare r record; v_essais int := 0; v_etat text;
   -- 100 (AF1) : affectations_achats lue par la garde des lignes lues (lecture seulement).
   v_lit text[] := array['factures_scans', 'factures_lectures_courrier', 'factures_identite', 'factures_decisions', 'factures_corrections', 'lignes_facture', 'lignes_facture_lues', 'lignes_facture_articles', 'contestations', 'decisions_hausses', 'lignes_facture_detail', 'lignes_facture_corrigees', 'affectations_achats', 'comptes_factures', 'couts_ia', 'factures_reperes',  -- les deux derniers : 072, quelques colonnes
-                     'v_factures_affectees', 'v_affectation_lignes', 'factures', 'affectations_reparties', 'achats_bl_lectures', 'achats_bl_lectures_commencees', 'factures_a_la_main', 'factures_meme_defaits' /* 198 : cinq colonnes */, 'factures_meme_confirmes' /* 191 : trois colonnes, vérifié plus bas */];  -- 140 : la marque « saisie à la main » (lecture seule)  -- 139 : lectures des BL  -- 108 : la répartition rangée ; 127 : factures_reperes (lue et ajoutée, voie robot:lecture)
+                     'v_factures_affectees', 'v_affectation_lignes', 'factures', 'affectations_reparties', 'achats_bl_lectures', 'achats_bl_lectures_commencees', 'factures_a_la_main', 'factures_meme_defaits' /* 198 : cinq colonnes */, 'factures_meme_confirmes' /* 191 : trois colonnes, vérifié plus bas */, 'achats_suppressions', 'v_achats_supprimes' /* 206 */];  -- 140 : la marque « saisie à la main » (lecture seule)  -- 139 : lectures des BL  -- 108 : la répartition rangée ; 127 : factures_reperes (lue et ajoutée, voie robot:lecture)
   v_ajoute text[] := array['factures_scans', 'factures_lectures_courrier', 'couts_ia', 'lignes_facture_lues', 'journal_modifications', 'factures_identite', 'lignes_facture_articles', 'affectations_reparties', 'factures_reperes', 'achats_bl_lectures', 'achats_bl_lectures_commencees', 'achats_bl_ecritures_main' /* 180 */, 'factures_controles_a_refaire'];  -- 138 : la file (la garde refuse l'ajout direct)  -- 139 : par colonnes, garde de voie  -- factures_identite : 069 ; lignes_facture_articles : 072 ; affectations_reparties : 108 (le cadenas refuse)
 begin
   for r in select c.relname, c.relkind from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p', 'v', 'm') order by 1 loop

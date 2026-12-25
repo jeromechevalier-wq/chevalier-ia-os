@@ -30,7 +30,9 @@ export const MESSAGES_ACHATS_COURRIER = Object.freeze({
   facture_rangee_court: 'Rangé dans Factures',
   facture_lien: 'Voir la facture →',
   facture_deja_la: 'Déjà dans Factures : rien n\'a été créé en double',
+  facture_supprimee: 'Cette facture a été supprimée des Factures : remets-la avec le bouton « Supprimés » de la liste',
   bl_range: 'Rangé comme BL',
+  bl_supprime: 'Ce bon de livraison a été supprimé : remets-le avec le bouton « Supprimés » de la liste',
 });
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -43,16 +45,19 @@ const commencePdf = (contenu) => Buffer.isBuffer(contenu) && contenu.length >= 5
 const typeSimple = (t) => String(t ?? '').split(';')[0].trim().toLowerCase();
 const refus = (statut, code) => new ErreurPorte(statut, code, MESSAGES_ACHATS_COURRIER[code]);
 
-const SQL_SCAN_EXISTANT = 'select s.id, s.facture_id from public.factures_scans s where s.source_nom = $1 and s.source_ref = $2 limit 1';
+const SQL_SCAN_EXISTANT = 'select s.id, s.facture_id, s.facture_id is not null and not exists (select 1 from public.factures f where f.id = s.facture_id) as supprimee from public.factures_scans s where s.source_nom = $1 and s.source_ref = $2 limit 1';
 const SQL_SCAN_AJOUT = 'insert into public.factures_scans (source_nom, source_ref, fichier_path, piece_jointe, extraction_erreur) values ($1, $2, $3, $4, $5) returning id, facture_id';
 const SQL_BL_EXISTANT = 'select b.id from public.achats_bl_recus b where b.source_nom = $1 and b.source_ref = $2 limit 1';
+// 206 : demandé seulement pour un BL DÉJÀ rangé ; une base sans 206 n'a pas la vue (aucun BL n'y est supprimé).
+const SQL_BL_SUPPRIME_INSTALLE = 'select to_regclass(\'public.v_achats_supprimes\') is not null as ok';
+const SQL_BL_SUPPRIME = 'select exists (select 1 from public.v_achats_supprimes z where z.bl_recu_id = $1) as supprime';
 const SQL_BL_AJOUT = 'insert into public.achats_bl_recus (source_nom, source_ref, origine_module, origine_courriel_id, origine_piece_id, fichier_path, nom_fichier, type_mime, recu_le) '
   + 'values ($1, $2, \'courrier\', $3, $4, $5, $6, $7, $8) returning id';
 
 /** Insère, ou rend la ligne déjà là : cherche, insère sous point de sauvegarde, rattrape le doublon d'un appel simultané (23505) et cherche de nouveau. */
 async function trouverOuInserer(cx, sqlChercher, sqlInserer, valeursChercher, valeursInserer) {
   const deja = (await cx.interroger(sqlChercher, valeursChercher)).rows[0];
-  if (deja) return deja;
+  if (deja) return { ...deja, deja: true };
   await cx.interroger('savepoint achats_pont');
   try {
     const r = (await cx.interroger(sqlInserer, valeursInserer)).rows[0];
@@ -64,7 +69,7 @@ async function trouverOuInserer(cx, sqlChercher, sqlInserer, valeursChercher, va
     await cx.interroger('release savepoint achats_pont');
     const apres = (await cx.interroger(sqlChercher, valeursChercher)).rows[0];
     if (!apres) throw e;
-    return apres;
+    return { ...apres, deja: true };
   }
 }
 
@@ -106,11 +111,17 @@ export async function recevoirPieceCourrier(cx, { stockage, bucket, piece, etiqu
   if (bl) {
     const l = await trouverOuInserer(cx, SQL_BL_EXISTANT, SQL_BL_AJOUT, [SOURCE_NOM_COURRIER, ref],
       [SOURCE_NOM_COURRIER, ref, p.courriel_id, p.id, relatif, p.nom_fichier ?? null, contentType, p.recu_le]);
+    if (l.deja && (await cx.interroger(SQL_BL_SUPPRIME_INSTALLE)).rows[0]?.ok === true && (await cx.interroger(SQL_BL_SUPPRIME, [l.id])).rows[0]?.supprime === true) {
+      return { id: l.id, fiche_id: null, texte: MESSAGES_ACHATS_COURRIER.bl_supprime, texte_court: MESSAGES_ACHATS_COURRIER.bl_supprime, lien_libelle: null, lien_cible: null, action_suivante: null };
+    }
     return { id: l.id, fiche_id: null, texte: MESSAGES_ACHATS_COURRIER.bl_range, texte_court: MESSAGES_ACHATS_COURRIER.bl_range, lien_libelle: null, lien_cible: null, action_suivante: null };
   }
   // Le MÊME FICHIER est déjà dans Achats (ajout direct, autre courrier…) : aucune seconde fiche, on désigne celle qui existe. La pièce déjà rangée par ce courrier garde sa fiche.
   const deja = (await cx.interroger(SQL_SCAN_EXISTANT, [SOURCE_NOM_COURRIER, ref])).rows[0]
     ? null : await factureDuMemeFichier(cx, { stockage, bucket, contenu: source.contenu });
+  if (deja?.supprimee === true) {   // 206 : jamais de lien vers une fiche cachée
+    return { id: deja.id, fiche_id: deja.facture_id, texte: MESSAGES_ACHATS_COURRIER.facture_supprimee, texte_court: MESSAGES_ACHATS_COURRIER.facture_supprimee, lien_libelle: null, lien_cible: null, action_suivante: null };
+  }
   if (deja && lienInterneValide(`achatsfactures/examiner/${deja.facture_id}`)) {
     return {
       id: deja.id, fiche_id: deja.facture_id, texte: MESSAGES_ACHATS_COURRIER.facture_deja_la, texte_court: MESSAGES_ACHATS_COURRIER.facture_rangee_court,
@@ -119,6 +130,9 @@ export async function recevoirPieceCourrier(cx, { stockage, bucket, piece, etiqu
   }
   const s = await trouverOuInserer(cx, SQL_SCAN_EXISTANT, SQL_SCAN_AJOUT, [SOURCE_NOM_COURRIER, ref],
     [SOURCE_NOM_COURRIER, ref, relatif, ref, 'lecture non branchée']);
+  if (s.supprimee === true) {   // 206 : la pièce déjà rangée dont la fiche est supprimée
+    return { id: s.id, fiche_id: s.facture_id, texte: MESSAGES_ACHATS_COURRIER.facture_supprimee, texte_court: MESSAGES_ACHATS_COURRIER.facture_supprimee, lien_libelle: null, lien_cible: null, action_suivante: null };
+  }
   const lien = `achatsfactures/examiner/${s.facture_id}`;
   if (!s.facture_id || !lienInterneValide(lien)) throw refus(500, 'piece_refusee');
   // R1 (migration 104) : les cases attendues de la facture, dans la même transaction ; l'arrivée n'échoue jamais pour cela (rattrapage par la routine de lecture).
