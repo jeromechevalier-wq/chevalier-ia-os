@@ -490,6 +490,30 @@ begin
   perform set_config('app.par_ou', '', true);
   perform set_config('app.suppression_par_fonction', '', true);
 end $$;
+-- 211 : une ligne dans chacune des onze tables des Échéances (données inventées), écrites PAR LES FONCTIONS du module ; la dernière (l'envoi) par la voie de la routine.
+do $$
+declare v_par text := coalesce(current_setting('app.par_ou', true), ''); v_qui text := coalesce(current_setting('app.utilisateur', true), ''); v_p uuid; v_o uuid; v_f uuid; v_d uuid;
+begin
+  perform set_config('app.par_ou', 'ecran', false);
+  perform set_config('app.utilisateur', 'alice@exemple.test', false);
+  perform public.crmsql_poser_etiquettes_protegees();
+  v_p := public.crmsql_creer_personne('Salarié A', null, null, null, null, null, null, null, array[(select e.id from public.crmsql_etiquettes e where e.code = 'salarie')], false, 'alice@exemple.test');
+  perform public.echeances_poser_listes_de_depart();
+  v_o := (public.echeances_creer_objet('Utilitaire 1', 'vehicule') ->> 'id')::uuid;
+  v_d := (select d.id from public.echeances_documents d where d.code = 'ct_utilitaire_leger');
+  v_f := (public.echeances_ajouter(v_d, v_o, public.echeances_jour() + 100) ->> 'id')::uuid;
+  perform public.echeances_modifier(v_f, '{"rappel_jours": 15}');
+  v_f := (public.echeances_ajouter_fichier(v_f, 'echeances/' || v_f || '/' || repeat('a', 64) || '.pdf', 'controle.pdf', 100, repeat('a', 64)) ->> 'id')::uuid;
+  perform public.echeances_noter_ouverture(v_f);
+  perform public.echeances_poser_non_concerne((select d.id from public.echeances_documents d where d.code = 'mutuelle'), v_p);
+  perform public.echeances_regler_dossier(v_p, '{"poste": "Maçon"}');
+  perform public.echeances_regler_courriel(true, array['bureau@exemple.fr']);
+  perform set_config('app.par_ou', 'robot:routine', false);
+  perform set_config('app.utilisateur', 'robot:routine', false);
+  perform public.echeances_noter_envoi(date '2026-12-21', 1, 1);
+  perform set_config('app.par_ou', v_par, false);
+  perform set_config('app.utilisateur', v_qui, false);
+end $$;
 -- La trésorerie (082) : une ligne dans chaque table, écrites PAR LES FONCTIONS du module (seule façon d'y écrire), sous le rôle de la porte, voie « écran » le temps du bloc
 -- (la règle de sécurité par ligne ne montre rien aux autres voies). Données inventées.
 do $$
