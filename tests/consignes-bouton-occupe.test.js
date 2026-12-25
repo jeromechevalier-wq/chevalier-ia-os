@@ -321,3 +321,60 @@ test('AM2-5 fenêtre ouverte dès le clic : bouton au repos, second clic ignoré
   assert.equal(a.dataset.etat, 'repos');
   assert.equal(a.disabled, false);
 });
+
+/** Fausse fenêtre : minuteurs simulés, et de quoi ouvrir des dialogue() à la suite puis les refermer. */
+async function fenetres(contexte) {
+  const { dialogue } = await import('../js/os/ui.js');
+  Object.assign(document, { addEventListener() {}, removeEventListener() {} });
+  globalThis.requestAnimationFrame = () => {};
+  contexte.mock.timers.enable({ apis: ['setTimeout'] });
+  const fermetures = [];
+  return {
+    ouvrir: () => dialogue({ boutons: [], auMontage: (m) => fermetures.push(m.fermer) }),
+    fermer: () => fermetures.shift()(true),
+    vider: () => new Promise((r) => { setImmediate(r); }),
+  };
+}
+
+test('AM2-5 deux fenêtres à la suite : pas de faux « Pas de réponse » ; clic ignoré pendant la fermeture ; occupé après la dernière', async (contexte) => {
+  const f = await fenetres(contexte);
+  const ecriture = reglerPlusTard();
+  let appels = 0;
+  const { a } = groupe(async () => { appels += 1; await f.ouvrir(); await f.ouvrir(); await ecriture.p; }, { delaiOccupe: 1000 });
+  a.clic();
+  f.fermer();
+  a.clic();   // fermeture en cours : le bouton n'est pas encore marqué
+  assert.equal(appels, 1);
+  await f.vider();
+  contexte.mock.timers.tick(0);
+  assert.equal(a.getAttribute('aria-busy'), null);
+  contexte.mock.timers.tick(60000);
+  assert.equal(document.body.children.find((e) => e.dataset.role === 'erreur-occupe'), undefined);
+  f.fermer();
+  a.clic();
+  assert.equal(appels, 1);
+  await f.vider();
+  contexte.mock.timers.tick(0);
+  assert.equal(a.dataset.etat, 'occupe');
+  ecriture.ok();
+  await f.vider();
+  assert.equal(a.dataset.etat, 'repos');
+});
+
+test('AM2-5 rejet juste après la fermeture : « Impossible de terminer » et le rejet n\'est pas avalé', async (contexte) => {
+  const f = await fenetres(contexte);
+  const vus = [];
+  const ecoute = (e) => vus.push(e?.message);
+  const anciens = process.listeners('unhandledRejection');
+  process.removeAllListeners('unhandledRejection');
+  process.on('unhandledRejection', ecoute);
+  const { a } = groupe(async () => { await f.ouvrir(); throw new Error(''); });
+  a.clic();
+  f.fermer();
+  await f.vider(); await f.vider();
+  process.off('unhandledRejection', ecoute);
+  for (const l of anciens) process.on('unhandledRejection', l);
+  assert.deepEqual(vus, ['']);
+  assert.match(document.body.children.filter((e) => e.className === 'toasts').map((e) => e.textContent).join(' '), /Impossible de terminer/);
+  assert.equal(a.disabled, false);
+});

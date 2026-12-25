@@ -194,7 +194,10 @@ export function annoncerResultat(bouton, ok, texte) {
 /** Un toast est émis pendant qu'un bouton est occupé : l'écran a déjà dit le résultat, pas de doublon (appelé par toast()). */
 function noterToast() {
   for (const e of boutonsOccupes.values()) e.aParle = true;
+  for (const a of attentes.values()) a.aParle = true;
 }
+
+const messageDErreur = (e) => (typeof e?.message === 'string' && e.message ? e.message : 'Impossible de terminer. Réessaie.');
 
 /** Le bouton garde EXACTEMENT sa taille et sa position (un outil qui capture l'écran puis clique aux coordonnées ne doit rien voir bouger). */
 function figerTaille(el, restes) {
@@ -265,12 +268,24 @@ function retirerOccupe(el, fin = null) {
   annoncerOccupe(fin?.sansReponse ? `${nomDuBouton(el)} : ${TEXTE_SANS_REPONSE}` : null);
   if (!fin || !etat) return;
   if (fin.sansReponse) annoncerResultat(el, false, TEXTE_SANS_REPONSE);
-  else if (fin.erreur !== undefined && !etat.aParle) annoncerResultat(el, false, typeof fin.erreur?.message === 'string' && fin.erreur.message ? fin.erreur.message : 'Impossible de terminer. Réessaie.');   // rejet sans message d'écran : jamais un échec muet
+  else if (fin.erreur !== undefined && !etat.aParle) annoncerResultat(el, false, messageDErreur(fin.erreur));   // rejet sans message d'écran : jamais un échec muet
 }
 
 // Fenêtres ouvertes PENDANT le clic (avant que le gestionnaire ait rendu sa promesse) : le bouton n'est pas marqué « occupé » tant qu'elles sont là.
-let fenetresDuClic = null;   // [{ voile, fermee }] le temps de l'appel du gestionnaire
-const attendentUneFenetre = new WeakMap();   // bouton -> ses voiles : un second clic est ignoré tant que l'un d'eux est dans la page
+let clicEnCours = null;   // le temps de l'appel du gestionnaire
+const attentes = new Map();   // bouton -> { voiles, ouvertes, fermeture, aParle, reprendre } : un second clic est ignoré tant qu'une fenêtre est là ou se referme
+
+/** Rattache une fenêtre au clic qui l'ouvre (ou à celui dont la fenêtre précédente vient de se refermer). Rend la fonction à appeler à sa fermeture. */
+function suivreFenetre(voile) {
+  const suivis = clicEnCours ? [clicEnCours] : [...attentes.values()].filter((a) => a.fermeture);
+  for (const a of suivis) { a.voiles.push(voile); a.ouvertes += 1; a.fermeture = false; }
+  return () => {
+    for (const a of suivis.splice(0)) {
+      a.ouvertes -= 1;
+      if (!a.ouvertes) { a.fermeture = true; setTimeout(a.reprendre, 0); }   // le temps qu'une fenêtre suivante s'ouvre
+    }
+  };
+}
 
 /** Une fenêtre s'ouvre : c'est elle qui travaille, plus le bouton qui l'a ouverte (un bouton ne reste pas gris pendant qu'on remplit une fenêtre). Appelée par dialogue(). */
 export function relacherLesBoutonsOccupes() {
@@ -279,27 +294,38 @@ export function relacherLesBoutonsOccupes() {
 
 function enveloppeOccupe(el, gestionnaire, sansOccupe, delai) {
   return function (evenement) {
-    if (!sansOccupe && (el.dataset.etat === 'occupe' || attendentUneFenetre.get(el)?.some((v) => v.isConnected))) return undefined;   // un clic pendant l'attente ne rappelle pas le gestionnaire
-    const avant = fenetresDuClic;
-    const fenetres = [];
-    fenetresDuClic = fenetres;
+    const enAttente = attentes.get(el);
+    if (!sansOccupe && (el.dataset.etat === 'occupe' || enAttente?.fermeture || enAttente?.voiles.some((v) => v.isConnected))) return undefined;   // un clic pendant l'attente ne rappelle pas le gestionnaire
+    const avant = clicEnCours;
+    const attente = { voiles: [], ouvertes: 0, fermeture: false, aParle: false, reprendre: null };
+    clicEnCours = attente;
     let r;
-    try { r = gestionnaire.call(this, evenement); } finally { fenetresDuClic = avant; }
+    try { r = gestionnaire.call(this, evenement); } finally { clicEnCours = avant; }
     if (sansOccupe || !r || typeof r.then !== 'function') return r;
     let reglee = false;
+    let marque = false;
+    const fin = () => { reglee = true; if (attentes.get(el) === attente) attentes.delete(el); };
     // La copie renvoie le rejet (`throw`) : il reste un rejet non géré, comme avant.
-    const suivre = () => Promise.resolve(r).then(() => { reglee = true; retirerOccupe(el, { ok: true }); }, (e) => { reglee = true; retirerOccupe(el, { erreur: e }); throw e; });
-    if (!fenetres.length) {
-      if (marquerOccupe(el, delai)) suivre();
+    const suivre = () => Promise.resolve(r).then(() => { fin(); if (marque) retirerOccupe(el, { ok: true }); }, (e) => {
+      fin();
+      if (marque) { retirerOccupe(el, { erreur: e }); throw e; }
+      if (!attente.aParle) annoncerResultat(el, false, messageDErreur(e));   // rejet fenêtre ouverte ou à peine refermée : jamais un échec muet
+      throw e;
+    });
+    if (!attente.voiles.length) {
+      marque = marquerOccupe(el, delai);
+      if (marque) suivre();
       return r;
     }
-    // Une fenêtre attend l'utilisateur : bouton au repos ; une fois refermée, si l'action continue (écriture), il devient occupé.
-    attendentUneFenetre.set(el, fenetres.map((f) => f.voile));
-    Promise.resolve(r).then(() => { reglee = true; }, () => { reglee = true; });
-    Promise.all(fenetres.map((f) => f.fermee)).then(() => setTimeout(() => {
-      attendentUneFenetre.delete(el);
-      if (!reglee && marquerOccupe(el, delai)) suivre();
-    }, 0));
+    // Une fenêtre attend l'utilisateur : bouton au repos ; la dernière refermée, si l'action continue (écriture), il devient occupé.
+    attentes.set(el, attente);
+    attente.reprendre = () => {
+      if (attente.ouvertes || !attente.fermeture) return;   // une autre fenêtre a pris la suite, ou déjà repris
+      attente.fermeture = false;
+      if (attentes.get(el) === attente) attentes.delete(el);
+      if (!reglee) marque = marquerOccupe(el, delai);
+    };
+    suivre();
     return r;
   };
 }
@@ -394,8 +420,7 @@ export function dialogue({ titre, contenu, boutons = [{ libelle: 'OK', valeur: t
     relacherLesBoutonsOccupes();   // AM2 : le bouton qui a ouvert la fenêtre ne reste pas « occupé » pendant qu'elle est ouverte
     const precedent = document.activeElement;
     const voile = h('div', { class: 'voile-dialogue' });
-    let direFermee = null;
-    fenetresDuClic?.push({ voile, fermee: new Promise((r) => { direFermee = r; }) });
+    const fenetreRefermee = suivreFenetre(voile);
     const idTitre = `dlg-${Math.random().toString(36).slice(2, 8)}`;
     const pied = h('div', { class: 'dialogue-pied' });
     const boite = h('div', { class: `dialogue ${classe}`, role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': idTitre },
@@ -439,7 +464,7 @@ export function dialogue({ titre, contenu, boutons = [{ libelle: 'OK', valeur: t
       document.removeEventListener('keydown', surTouche);
       voile.remove();
       if (precedent && precedent.isConnected) precedent.focus?.();
-      direFermee?.();
+      fenetreRefermee();
       resoudre(valeur);
     }
     auMontage?.({ boite, boutons: elementsBoutons, fermer });
