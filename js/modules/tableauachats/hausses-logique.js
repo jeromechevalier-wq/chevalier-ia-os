@@ -240,7 +240,7 @@ export function pastilleResultat(l, moi = '') {
   }
   if (!CLASSES_RESULTAT[e]) return null;
   // Les mots et les montants sont ceux du bandeau d'une facture (pastilleEtat commune) ; la carte garde en plus la fin « · par toi le 02/12 » de l'accord et du refus (spec § 10).
-  const libelle = libelleCarte(discussionDeNegociation(l), moi, '', { unite: l.unite_prix, economiesAn: l.economies_an, prixAvant: l.prix_avant });
+  const libelle = libelleCarte(discussionDeNegociation(l), moi, '', { unite: l.unite_prix, prixAvant: l.prix_avant });
   const qui = l.saisi_par ? parQui(l.saisi_par, moi) : '';
   const quand = jjmm(l.saisi_le);
   const suite = e === 'en_discussion' ? '' : `${qui}${quand ? ` le ${quand}` : ''}`.trim();

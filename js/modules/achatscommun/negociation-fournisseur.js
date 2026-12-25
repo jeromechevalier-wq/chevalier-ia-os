@@ -430,14 +430,13 @@ export const TEXTES_TERMINEES = Object.freeze({
   vide: 'Aucune négociation terminée chez ce fournisseur.',
   changer: 'Changer le prix',
   sansResultat: 'Décision remplacée sans qu’un résultat ait été noté.',
-  anNonCompte: 'Pas assez de données pour le calculer.',
   contactNonLu: 'Date du contact non lue : le détail des négociations n’a pas pu être lu.',
   sommeNonLue: 'Somme remboursée non lue : le détail des négociations n’a pas pu être lu.',
 });
 
 /**
  * Une entrée par négociation finie (v_negociations : negociee, refusee, terminee), la plus récente en tête. `discussions` : { lecture, lignes } (v_discussions brute) : le contact et la somme
- * remboursée. `manque` : pourquoi le prix retenu ne peut pas être dit ; `anManque` : pourquoi le montant sur un an manque.
+ * remboursée. `manque` : pourquoi le prix retenu ne peut pas être dit.
  */
 export function modeleTerminees(lignes, discussions = null) {
   const detailLu = discussions?.lecture === 'ok';
@@ -448,13 +447,12 @@ export function modeleTerminees(lignes, discussions = null) {
     .map((l) => {
       const d = parDecision.get(l.decision_id) ?? null;
       const resultat = l.resultat === 'obtenu' || l.resultat === 'refuse' ? l.resultat : null;
-      const p = phraseResultat({ resultat, prixObtenu: l.prix_obtenu, prixAvant: l.prix_avant ?? d?.prix_decision ?? null, unite: l.unite_prix, economiesAn: l.economies_an });
+      const p = phraseResultat({ resultat, prixObtenu: l.prix_obtenu, prixAvant: l.prix_avant ?? d?.prix_decision ?? null, unite: l.unite_prix });
       const manque = !resultat ? TEXTES_TERMINEES.sansResultat : p.manque ? TEXTES_NEGOCIER.prixDecisionNonLu : null;
       const remplacee = l.etat === 'terminee' || Boolean(l.decision_archivee_le);
       return {
         id: l.decision_id, nom: nomArticle(l), ligne: l, discussion: d, detailLu, resultat,
         phrase: manque ? 'Prix retenu :' : p.texte, manque,
-        anManque: p.baisse && !(l.economies_an > 0) && !remplacee ? TEXTES_TERMINEES.anNonCompte : null,
         quand: jjmmaaaa(l.saisi_le), contacte: jjmmaaaa(d?.contacte_le), note: l.note, somme: d?.somme_remboursee ? prix(d.somme_remboursee) : null,
         finAccord: jjmmaaaa(l.date_fin ?? ''), remplaceeLe: remplacee ? jjmmaaaa(l.fin_le ?? '') : null,
         modifiable: !remplacee && resultat !== null && d !== null,

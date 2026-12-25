@@ -322,9 +322,9 @@ describe('B9 : lecture', () => {
 });
 
 // ------------------------------------------------------------------ PR 2c : résultat par le prix, « Négociations terminées »
-test('N26 phraseResultat : plus bas (par unité et sur un an), inchangé, plus haut, ancien refus sans prix', () => {
+test('N26 phraseResultat : plus bas (par unité, sans montant annuel), inchangé, plus haut, ancien refus sans prix', () => {
   const p = (o) => { const r = phraseResultat(o); return [esp(esp(r.texte)), r.manque]; };
-  assert.deepEqual(p({ resultat: 'obtenu', prixObtenu: 3.9, prixAvant: 4.34, unite: 'kg', economiesAn: 880 }), ['Négocié à 3,90 € / kg (−0,44 € par kg, environ 880 € sur un an)', false]);
+  assert.deepEqual(p({ resultat: 'obtenu', prixObtenu: 3.9, prixAvant: 4.34, unite: 'kg', economiesAn: 880 }), ['Négocié à 3,90 € / kg (−0,44 € par kg)', false]);
   assert.deepEqual(p({ resultat: 'obtenu', prixObtenu: 4.34, prixAvant: 4.34, unite: 'kg' }), ['Prix retenu : 4,34 € / kg', false]);
   assert.deepEqual(p({ resultat: 'obtenu', prixObtenu: 5, prixAvant: 4.34, unite: 'kg', economiesAn: 10 }), ['Prix retenu : 5,00 € / kg', false]);
   assert.deepEqual(p({ resultat: 'refuse', prixAvant: null, unite: 'kg' }), ['Prix retenu : –', true]);
