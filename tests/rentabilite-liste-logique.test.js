@@ -100,7 +100,7 @@ test('RC3-L7 textes : tutoiement, ni « CRM », ni nom d’outil', () => {
 
 test('RC3-M1 registre : une entrée de menu (la liste) quand le module est allumé, aucune quand il est éteint', () => {
   const m = moduleDeclare('rentabilite');
-  assert.deepEqual([m.entreeMenu, m.horsMenu, m.surReglage, m.seulJerome, m.version], ['rentabilite/liste', undefined, true, true, '0.2.0']);
+  assert.deepEqual([m.entreeMenu, m.horsMenu, m.surReglage, m.seulJerome, m.version], ['rentabilite/liste', undefined, true, true, '0.3.0']);
   const entrees = (actifs) => blocsDuMenu(actifs).flatMap((b) => b.sections.flat()).filter((e) => e.chemin.startsWith('rentabilite'));
   assert.deepEqual(entrees(['achatsfactures', 'rentabilite']).map((e) => [e.chemin, e.libelle, e.prefixe]), [['rentabilite/liste', 'Rentabilité chantier', 'rentabilite']]);
   assert.deepEqual(entrees(['achatsfactures']), []);

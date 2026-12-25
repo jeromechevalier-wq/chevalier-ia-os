@@ -123,9 +123,9 @@ const monte = (options) => modulesDeLaMaison(TOUS, options).modules.some((m) => 
 
 test('RC2-M1 le module est déclaré réservé, sur réglage, sans outil ni dépendance ; allumé, il a une seule entrée de menu (la liste)', () => {
   const m = moduleDeclare('rentabilite');
-  assert.deepEqual([m.nom, m.version, m.prefixe, m.horsMenu, m.surReglage, m.seulJerome, m.entreeMenu, m.reglages.sections.length], ['Rentabilité chantier', '0.2.0', 'rentabilite', undefined, true, true, 'rentabilite/liste', 0]);
+  assert.deepEqual([m.nom, m.version, m.prefixe, m.horsMenu, m.surReglage, m.seulJerome, m.entreeMenu, m.reglages.sections.length], ['Rentabilité chantier', '0.3.0', 'rentabilite', undefined, true, true, 'rentabilite/liste', 1]); // Réglages (25/12/2026) : une section, « D’où viennent les chiffres »
   assert.deepEqual([m.ecrans.map((e) => e.route), m.outilsMcp, m.dependances, m.collections], [['rentabilite/liste', 'rentabilite/chantier'], [], [], []]);
-  assert.equal(versionsDesModules().rentabilite, '0.2.0');
+  assert.equal(versionsDesModules().rentabilite, '0.3.0');
   const blocs = blocsDuMenu(['rentabilite', 'achatsfactures', 'achatschantiers']);
   assert.deepEqual(blocs.flatMap((b) => b.sections.flat()).filter((e) => e.chemin.startsWith('rentabilite')).map((e) => [e.chemin, e.libelle]), [['rentabilite/liste', 'Rentabilité chantier']]);
 });

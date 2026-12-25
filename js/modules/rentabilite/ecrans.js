@@ -2,6 +2,7 @@
 // Deux écrans : rentabilite/liste (la liste des chantiers) et rentabilite/chantier/<identifiant> (la fiche d'un chantier). Toute autre adresse du module renvoie à la liste.
 import { rendreFiche } from './fiche.js';
 import { rendreListe } from './liste.js';
+import { carteMode } from './reglages.js';
 import { noterCompte } from '../achatscommun/compte-lecteur.js';
 import { naviguer } from '../../os/router.js';
 
@@ -36,6 +37,12 @@ export function afficher(conteneur, segs, ctx = {}) {
   }
   conteneur.scrollTop = 0;
   return quitter;
+}
+
+/** La section du module dans la page Réglages (elle peut s'ouvrir sans qu'aucun écran du module n'ait été affiché : la feuille est ajoutée ici aussi). */
+export function reglages(page, ctx = {}) {
+  ajouterFeuille();
+  return carteMode(page, ctx);
 }
 
 /** Arrêt du module (index.js, `arreter`) : l'écran monté. */
