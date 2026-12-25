@@ -92,11 +92,14 @@ describe('règles d\'écran', () => {
   test('B0 le mot « papier » n\'est nulle part dans le module', () => {
     for (const [f, t] of [...fichiers, ['echeances.css', readFileSync(new URL('../css/echeances.css', import.meta.url), 'utf8')]]) assert.doesNotMatch(t, /papier/i, f);
   });
-  test('B9 le rouge ne sert qu’à ce qui manque (décision du 25/12/2026)', () => {
+  test('B9 rouge : expiré et manquant ; orange : bientôt ; jamais de pastille jaune (décision du 25/12/2026)', () => {
     const css = readFileSync(new URL('../css/echeances.css', import.meta.url), 'utf8').replace(/\/\*.*?\*\//gs, '');
-    const regles = /^\.ech-(pastille\.ech-manque|texte-manque) \{[^}]*\}$/gm;
-    assert.deepEqual(css.match(regles), ['.ech-pastille.ech-manque { background: var(--retard-fond); color: var(--retard); }', '.ech-texte-manque { color: var(--retard); }']);
+    const regles = /^\.ech-(pastille\.ech-expire|pastille\.ech-manque|texte-manque) \{[^}]*\}$/gm;
+    assert.deepEqual(css.match(regles), ['.ech-pastille.ech-expire { background: var(--retard-fond); color: var(--retard); font-weight: var(--poids-moyen); }', '.ech-pastille.ech-manque { background: var(--retard-fond); color: var(--retard); }', '.ech-texte-manque { color: var(--retard); }']);
     assert.doesNotMatch(css.replace(regles, ''), /red\b|--retard|--corail|--danger|#f[0-9a-f]0{2}/i);
+    const bientot = css.match(/^\.ech-pastille\.ech-bientot \{[^}]*\}$/m)[0];
+    assert.match(bientot, /color: var\(--attention\)/);
+    assert.doesNotMatch(bientot, /--jaune/);
     assert.deepEqual(aFaire({ etat: 'manquant' }), { genre: 'manque', texte: 'Manque' });
   });
   test('les refus 403 des actions « echeances_ » disent « réservé », pas « reconnecte-toi »', () => {
