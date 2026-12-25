@@ -63,7 +63,7 @@ const FORME_BASE_ESSAI = /^chevalier_ia_([a-z0-9]{3,11}essai)_db$/;
 // La même, relue par la base elle-même (POSIX), en tête de la transaction.
 const FORME_BASE_ESSAI_SQL = '^chevalier_ia_[a-z0-9]{3,11}essai_db$';
 // Les rôles que la porte endosse (ROLES de functions/src/base/porte-base.js) : le compte de connexion doit en être membre (geste hors migration).
-const ROLES_DU_COMPTE = ['porte', 'robot_reflets', 'robot_courrier', 'robot_lecture'];
+const ROLES_DU_COMPTE = ['porte', 'robot_reflets', 'robot_courrier', 'robot_lecture', 'robot_tiers'];
 const SSLMODES = ['disable', 'allow', 'prefer', 'require', 'verify-ca', 'verify-full'];
 const SSLMODES_CHIFFRES = ['require', 'verify-ca', 'verify-full'];
 

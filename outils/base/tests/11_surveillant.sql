@@ -38,6 +38,8 @@ create or replace function pg_temp.colonnes_libres() returns table(colonne text)
     ('marques_traitee_ia', 'motif', 'action')),  -- 104 : le pourquoi d'une marque (écrit par le serveur), son geste est la liste fermée poser / annuler
   -- (d) exceptions écrites, avec leur raison.
   exceptions(table_nom, col, raison) as (values
+    ('chantiers_tiers', 'statut_origine', 'le mot du logiciel de chantier, recopié tel quel (liste ouverte) ; sa traduction « statut » est fermée (207)'),
+    ('taches_tiers', 'statut_origine', 'le mot du logiciel de chantier, recopié tel quel (liste ouverte, 207)'),
     ('lignes_facture_lues', 'unite', 'lue sur la facture'),
     ('lignes_facture_lues', 'unite_normalisee', 'calculée à partir de l''unité lue'),
     ('lignes_facture_corrigees', 'unite', 'l''unité lue sur la facture, corrigée par une personne (075) : libre comme l''unité lue'),
