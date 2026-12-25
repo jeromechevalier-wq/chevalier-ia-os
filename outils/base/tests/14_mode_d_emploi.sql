@@ -419,6 +419,27 @@ begin
   perform set_config('app.par_ou', v_par, false);
   perform set_config('app.utilisateur', v_qui, false);
 end $$;
+-- 207 : la copie du logiciel de chantier (données inventées) : les miroirs et l'historique par la voie du robot, le lien par une personne à l'écran.
+do $$
+declare v_role text := current_user; v_par text := coalesce(current_setting('app.par_ou', true), ''); v_qui text := coalesce(current_setting('app.utilisateur', true), ''); v_lot uuid;
+begin
+  set role robot_tiers;
+  perform set_config('app.par_ou', 'robot:tiers', false);
+  perform set_config('app.utilisateur', 'robot:tiers', false);
+  perform public.tiers_entrer_copie();
+  v_lot := public.tiers_commencer_echange('essai', 'copie_nuit', 'nuit');
+  perform public.tiers_ranger_objets(v_lot, 'chantiers', null, '[{"ref":"c1","nom":"Chantier essai","statut":"en_cours","vendu_ht":100}]', true);
+  perform public.tiers_ranger_objets(v_lot, 'taches', 'c1', '[{"ref":"t1","chantier_ref":"c1","nom":"Tâche essai"}]', true);
+  perform public.tiers_ranger_heures(v_lot, date '2026-12-01', date '2026-12-01', '[{"jour":"2026-12-01","chantier_ref":"c1","personne_ref":"p1","personne_nom":"Personne essai","heures":1,"cout_ht":100}]');
+  perform public.tiers_finir_echange(v_lot, 'reussi');
+  perform set_config('app.tiers_copie', '', false);
+  execute format('set role %I', v_role);
+  perform set_config('app.par_ou', 'ecran', false);
+  perform set_config('app.utilisateur', 'alice@exemple.test', false);
+  perform public.relier_chantier_tiers('c1', (select c.id::text from public.chantiers c where not c.archive order by c.cree_le, c.id limit 1), 'alice@exemple.test');
+  perform set_config('app.par_ou', v_par, false);
+  perform set_config('app.utilisateur', v_qui, false);
+end $$;
 -- 190 : un lien de la mémoire des catégories et ce qu'une personne en a fait (données inventées), avec la marque de la porte.
 do $$
 declare v_par text := coalesce(current_setting('app.par_ou', true), ''); v_qui text := coalesce(current_setting('app.utilisateur', true), ''); v_l record; v_n uuid;

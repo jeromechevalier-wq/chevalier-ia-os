@@ -378,9 +378,9 @@ function principal() {
   const ALLUMAGE = 'create or replace function public.sans_validation_actif() returns boolean language sql stable parallel safe as $f$ select true $f$';
   exiger(psql('base_vide', ['-At', '-f', pilote('commit', [])], OPTIONS), 'flux de 050 sur la base sans données');
   exiger(psql('base_vide', ['-At', '-f', piloteSuite()], OPTIONS), 'migrations d\'après 050 sur la base sans données');
-  sql('base_vide', 'grant porte, robot_reflets, indicateurs, robot_courrier, robot_lecture to current_user with set true, inherit false');
+  sql('base_vide', 'grant porte, robot_reflets, indicateurs, robot_courrier, robot_lecture, robot_tiers to current_user with set true, inherit false');
   // Comme tester.js et tester-renommage.mjs : le compte qui joue les tests peut prendre les cinq rôles (robot_courrier : 054 ; robot_lecture : 058).
-  sql('base_a', 'grant porte, robot_reflets, indicateurs, robot_courrier, robot_lecture to current_user with set true, inherit false');
+  sql('base_a', 'grant porte, robot_reflets, indicateurs, robot_courrier, robot_lecture, robot_tiers to current_user with set true, inherit false');
   const dossierTests = path.join(ICI, 'tests');
   const dossierMigrations = path.join(ICI, 'migrations');
   fs.writeFileSync(REJEU, scriptDuRejeu(fs.readdirSync(dossierMigrations).filter((f) => f.endsWith('.sql')).sort().map((f) => path.join(dossierMigrations, f))));
