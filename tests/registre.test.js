@@ -393,7 +393,7 @@ describe('renommage « journal » -> « automatisations » : compatibilité des 
 describe('menu CRM unique (méthode A, 2.6.0) : un seul groupe « CRM », deux modules techniques', () => {
   const LIBELLES = (b) => b.entrees.map((e) => e.libelle);
   test('affaires et projets restent deux modules techniques, réunis dans le groupe « crm » ; les autres modules ont leur propre bloc', () => {
-    assert.deepEqual(GROUPES_MENU.map((g) => g.id), ['crm', 'achats', 'comptabilite']);   // 25/12/2026 : « comptabilite » range la Trésorerie et le Prévisionnel dans le MENU seulement
+    assert.deepEqual(GROUPES_MENU.map((g) => g.id), ['crm', 'chantier', 'achats', 'comptabilite']); // L6 (25/12/2026) : « chantier » range les Chantiers et la Rentabilité dans le MENU seulement   // 25/12/2026 : « comptabilite » range la Trésorerie et le Prévisionnel dans le MENU seulement
     assert.deepEqual(GROUPES_MENU[0].modules, ['affaires', 'projets']);
     assert.equal(moduleDeclare('affaires').groupe, 'crm');
     assert.equal(moduleDeclare('projets').groupe, 'crm');

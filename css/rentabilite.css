@@ -105,3 +105,7 @@
 .rentabilite-jour td:first-child { padding-left: var(--esp-7); }
 
 .rentabilite-reglages .champ-avec-icone { flex: none; max-width: 420px; }
+
+/* L6 : le stylo de la carte « Vendu HT », à droite du mot. */
+.rentabilite-carte-tete { display: flex; align-items: center; justify-content: space-between; gap: var(--esp-3); }
+.rentabilite-stylo { flex: none; margin: -8px -6px -8px 0; } /* le stylo ne pousse pas le montant : les quatre cartes restent alignées */

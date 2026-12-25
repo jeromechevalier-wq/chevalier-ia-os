@@ -176,17 +176,16 @@ test('RC3-E7 une rangée s’ouvre avec Entrée ; « rentabilite », « chantier
   await expect(page.locator('[data-etat="introuvable"]')).toHaveText('Ce chantier est introuvable : il a peut-être été retiré.');
 });
 
-test('RC3-E8 « + Chantier » : la fenêtre courte, les seuls champs remplis, refus gardé dans la fenêtre, puis la fiche du nouveau chantier', ATTENDUES, async ({ page }) => {
+test('RC3-E8 « + Chantier » : la grande fenêtre (L6), les seuls champs remplis, refus gardé dans la fenêtre, puis la fiche du nouveau chantier', ATTENDUES, async ({ page }) => {
   await ouvrir(page);
   await page.locator('[data-action="nouveau-chantier"]').click();
   const fenetre = page.getByRole('dialog', { name: 'Nouveau chantier' });
-  await expect(fenetre).toContainText('Le chantier sera créé « En préparation ». Tu saisis ensuite son vendu dans sa fiche.');
-  await expect(fenetre.locator('[data-champ]')).toHaveCount(4);
-  await expect(fenetre).not.toContainText(/budget|Vendu HT/i);
+  await expect(fenetre.locator('[data-champ="nom"]')).toBeVisible();
+  await expect(fenetre.locator('[data-champ="budget_ht"]')).toBeVisible();
+  await expect(fenetre.locator('[data-champ="vendu_ht"]')).toBeVisible();
   await capturer(page, '6-nouveau-chantier');
   const creer = fenetre.getByRole('button', { name: 'Créer le chantier' });
-  await creer.click();
-  await expect(fenetre).toContainText('Le nom du chantier est obligatoire.');
+  await expect(creer).toBeDisabled(); // sans nom, rien ne part
   expect(await appels(page, 'creer_chantier')).toHaveLength(0);
   await fenetre.locator('[data-champ="nom"]').fill(' Chantier neuf ');
   await page.evaluate(() => { window.__faux.refusCreation = { statut: 409, code: 'code_pris', message: 'Ce code est déjà utilisé.' }; });

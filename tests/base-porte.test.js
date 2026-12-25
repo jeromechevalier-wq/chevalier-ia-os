@@ -377,7 +377,6 @@ describe('3 ce que chaque voie peut faire', () => {
     // 121 (A1a, 18/12/2026) : les deux vues de la facture saisie à la main sont ouvertes AVANT l'écran (A2), qui vide cette liste d'attente.
     const ATTENDENT_L_ECRAN = ['notes_articles_reference', 'factures_etat_ia', 'factures_cases_ia', 'factures_rejets', 'v_factures_a_reclamer', 'v_factures_meme_possible', 'v_factures_meme_montants' /* 193 */, 'v_factures_saisie_ecarts', 'factures_meme_confirmes',
       'factures_agence_trouvee' /* AD3 (152) : ouverte avant l'écran, que la PR AD4 branchera */,
-      'v_chantiers_statut' /* 210 : ouverte avant l'écran (L6-B), qui vide cette ligne */,
       // 137 (machine à calculer les hausses, PR 2a) : ouvertes avant l'écran (PR 3), qui vide cette liste d'attente.
       'v_carnets_hausses', 'v_carnets_hausses_fournisseurs', 'v_carnets_hausses_mois', 'v_carnets_negociations', 'carnets_hausses_lignes',
       'v_bl_recus', 'v_bons_facture', 'v_bl_rapprochement', 'v_bl_facture' /* 157 (rapprochement des BL) : ouvertes avant l'écran, PR D1 */, 'v_bl_ecritures_main' /* 180 : lue par bl-donnees.js */,

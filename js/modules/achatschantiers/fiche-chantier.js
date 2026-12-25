@@ -5,39 +5,38 @@
 // LECTURES : seulement par donnees.js (chantiers, chiffres de la vue v_td_chantiers, factures de la vue v_td_factures, favoris) ; ÉCRITURES : seulement par les actions métier qui existent (modifier,
 // archiver, désarchiver), jamais de table ni de porte nouvelle. Les chiffres sont ceux de la base, jamais recalculés ici (voir fiche-logique.js pour la formule). Aucun appel réseau écrit ici.
 // Les cas de l'écran : chargement, accès à la base à renouveler, lecture impossible (« Réessayer »), chantier introuvable (retiré), et la fiche. Une donnée manquante : « – » et le ⓘ qui dit pourquoi.
-import { h, icone, iconeInfo, remplir, toast, confirmer, ouvrirMenu, valeurManquante } from '../../os/ui.js';
+import { h, icone, iconeInfo, remplir, toast, valeurManquante } from '../../os/ui.js';
 import { creerBlocRepliable } from '../../os/bloc-repliable.js';
 import { lien, naviguer } from '../../os/router.js';
 import { clientBase, actionsBase, verifierAcces } from '../../os/acces-base.js';
-import { CODES_A_RECHARGER } from '../../os/actions-metier.js';
 import { creerFiche } from '../achatscommun/fiche.js';
 import { bulleCadenas } from '../achatscommun/cadenas.js';
 import { PHRASE_CODE_CHANTIER } from '../achatscommun/cles-metier.js';
-import { initiales } from '../achatscommun/fiche-fournisseur-logique.js';
 import { texteAcces, TEXTE_CHARGEMENT } from '../achatscommun/etat.js';
 import { varCouleur } from '../achatscommun/courbe-groupe.js';
 import { posteDeChantier } from '../achatscommun/onglet-chantier-liens.js';
 import { ongletsPossibles } from '../achatscommun/onglets-possibles.js';
 import { demanderFiltreFactures, FILTRE_SANS_CHANTIER } from '../achatscommun/filtre-factures-demande.js';
-import { creerDonnees } from './donnees.js';
+import { creerDonnees, avecStatutEnVigueur } from './donnees.js';
+import { compteLecteur } from '../achatscommun/compte-lecteur.js';
+import { rentabiliteMontee } from '../achatscommun/module-voisin.js';
+import { ouvrirFenetreChantier, basculerArchive } from '../achatscommun/chantier-gestes.js';
+import { enteteChantier, boutonFavori as creerBoutonFavori, majBoutonFavori, MENTION_ARCHIVE } from '../achatscommun/chantier-entete.js';
 import { noterFavori } from '../achatscommun/favoris-partages.js';
-import { creerMagasinFavoris, GENRE_CHANTIER, LIBELLE_METTRE_FAVORI, LIBELLE_RETIRER_FAVORI } from './favoris.js';
-import { fenetreChantier } from './fenetre.js';
-import {
-  actionArchivageChantier, annulerArchivage, archiverPuisRelire, dateFr, estArchive, euros, largeurBarre, libelleStatutChantier, textesArchivage, COULEUR_STATUT_CHANTIER,
-  DUREE_ANNULATION, DUREE_MESSAGE, MESSAGE_REMIS,
-} from './logique.js';
+import { creerMagasinFavoris, GENRE_CHANTIER } from './favoris.js';
+import { dateFr, estArchive, euros, largeurBarre, DUREE_MESSAGE } from './logique.js';
 import {
   BULLES_FICHE, TEXTE_AUCUNE_FACTURE, TEXTE_AUCUNE_DEPENSE, TEXTE_FACTURES_ILLISIBLES, STATUT_A_VALIDER, depensesParMois, facturesReliees, hauteurBarre, legendeFournisseurs, libelleMois, lignesDetails,
   lignesResume, NOTE_RESUME, motNiveau, niveauMauvais, nomChantier, phraseNiveau, resumeFactures, texteResteSiAccepte, totalDepenses,
 } from './fiche-logique.js';
 
+const TITRE_FACTURES = 'Parts de factures de ce chantier';
 const TITRE_DEPENSES = 'Dépenses, mois par mois';
 export const ECRAN_FICHE_CHANTIER = 'fiche-chantier';
 export const TEXTE_INTROUVABLE = 'Ce chantier est introuvable : il a peut-être été retiré.';
 export const TEXTE_LECTURE_IMPOSSIBLE = 'Impossible de charger ce chantier. Vérifie ta connexion, puis réessaie.';
 export const TEXTE_CHARGEMENT_FICHE = 'Chargement du chantier…';
-export const MENTION_ARCHIVE = 'Chantier archivé : lecture seule, désarchive-le pour le modifier.'; // Q5 (06/12/2026)
+export { MENTION_ARCHIVE };
 const ROUTE_FACTURES = 'achatsfactures/liste';
 
 /**
@@ -84,7 +83,8 @@ export function rendreFicheChantier(conteneur, { chantierId, poste = null } = {}
     etatAcces = acces;
     if (acces !== 'connecte') { etat = 'acces'; dessiner(); return; }
     const d = donnees();
-    const [c, ch, fa, fv] = await Promise.allSettled([d.chargerChantiers(), d.chargerChiffres(), d.chargerFacturesChantier(id), d.chargerFavoris()]);
+    // Le statut en vigueur (mode relié) n'est lu que si la rentabilité est montée ; illisible : notre statut reste, sans message.
+    const [c, ch, fa, fv, st] = await Promise.allSettled([d.chargerChantiers(), d.chargerChiffres(), d.chargerFacturesChantier(id), d.chargerFavoris(), rentabiliteMontee() ? d.chargerStatuts() : Promise.resolve(null)]);
     if (!vivant || numero !== numeroLecture) return;
     if (c.status !== 'fulfilled') {
       if (c.reason?.code === 'reconnexion') { etatAcces = 'reconnexion'; etat = 'acces'; dessiner(); return; }
@@ -92,7 +92,7 @@ export function rendreFicheChantier(conteneur, { chantierId, poste = null } = {}
       if (!silencieux || chantier === null) { etat = 'erreur'; dessiner(); }
       return;
     }
-    chantiers = c.value.chantiers;
+    chantiers = avecStatutEnVigueur(c.value.chantiers, st.status === 'fulfilled' ? st.value : null);
     chantier = chantiers.find((x) => String(x.id) === id) ?? null;
     // Relecture silencieuse : ce qui échoue garde ce qui était déjà affiché.
     if (ch.status === 'fulfilled') chiffres = ch.value.chiffres; else if (!silencieux) chiffres = null;
@@ -149,7 +149,7 @@ export function rendreFicheChantier(conteneur, { chantierId, poste = null } = {}
     return [
       h('ul', { class: 'fc-legende', dataset: { role: 'legende-fournisseurs' } }, legende.map((l) => h('li', {}, lettre(l.nom), h('span', {}, l.nom), h('span', { class: 'aide' }, `· ${euros(l.depense)}`)))),
       h('div', { class: 'zone-tableau' }, h('table', { class: 'tableau fc-table', dataset: { role: 'factures-reliees' } },
-        h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, 'N°'), h('th', { scope: 'col' }, 'Fourn.'), h('th', { scope: 'col' }, 'Date'), h('th', { scope: 'col', class: 'montant' }, 'HT'), h('th', { scope: 'col' }, 'Statut'))),
+        h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, 'N°'), h('th', { scope: 'col' }, 'Fourn.'), h('th', { scope: 'col' }, 'Date'), h('th', { scope: 'col', class: 'montant' }, 'Part sur ce chantier'), h('th', { scope: 'col' }, 'Statut'))),
         h('tbody', {}, liste.map((f) => h('tr', {
           class: 'ligne-liste', dataset: { facture: f.id, statut: f.statut },
           ...(ouvrable ? { tabIndex: 0, 'aria-label': `Ouvrir la facture ${f.numero || ''}`.trim(), onclick: surLigne(f), onkeydown: surLigne(f) } : {}),
@@ -157,9 +157,9 @@ export function rendreFicheChantier(conteneur, { chantierId, poste = null } = {}
         h('td', {}, f.numero || valeurManquante('Numéro non lu sur la facture : ouvre-la pour le vérifier.', 'Numéro')),
         h('td', {}, lettre(f.fournisseur)),
         h('td', {}, f.date ? dateFr(f.date) : valeurManquante('Date non lue sur la facture : ouvre-la pour la vérifier.', 'Date')),
-        h('td', { class: 'montant' }, euros(f.montant)),
+        h('td', { class: 'montant' }, euros(f.montant), h('span', { class: 'aide fc-sous', dataset: { role: 'total-facture' } }, 'sur ', f.total === null ? valeurManquante('Total de la facture non lu : ouvre-la pour le vérifier.', 'Total de la facture') : euros(f.total))),
         h('td', {}, h('span', { class: 'pastille-statut', style: { '--couleur': f.statut === STATUT_A_VALIDER ? 'var(--accent)' : 'var(--succes)' } }, f.statut === STATUT_A_VALIDER ? 'À valider' : 'Comptée'))))))),
-      h('p', { class: 'aide' }, '« À valider » en premier.', ouvrable ? ' Un clic ouvre la facture dans un sous-onglet.' : ''),
+      h('p', { class: 'aide' }, 'Sous chaque part : le total HT de la facture. « À valider » en premier.', ouvrable ? ' Un clic ouvre la facture dans un sous-onglet.' : ''),
     ];
   }
 
@@ -173,15 +173,15 @@ export function rendreFicheChantier(conteneur, { chantierId, poste = null } = {}
   }
 
   function blocFactures() {
-    const bloc = creerBlocRepliable({ ecran: ECRAN_FICHE_CHANTIER, cle: 'factures', titre: 'Factures reliées', ouvertParDefaut: true, role: 'bloc-factures-reliees', classe: 'ff-bloc' });
-    const info = iconeInfo(`Les factures « à valider » et « comptées » reliées à ce chantier, « à valider » d’abord.${sousOngletsPossibles() ? ' Un clic ouvre la facture dans un sous-onglet.' : ''}`, 'Factures reliées');
+    const bloc = creerBlocRepliable({ ecran: ECRAN_FICHE_CHANTIER, cle: 'factures', titre: TITRE_FACTURES, ouvertParDefaut: true, role: 'bloc-factures-reliees', classe: 'ff-bloc' });
+    const info = iconeInfo(`Les factures « à valider » et « comptées » reliées à ce chantier, « à valider » d’abord.${sousOngletsPossibles() ? ' Un clic ouvre la facture dans un sous-onglet.' : ''}`, TITRE_FACTURES);
     if (factures === null) {
-      bloc.mettre({ info, resume: valeurManquante(BULLES_FICHE.factures, 'Factures reliées'), corps: [
+      bloc.mettre({ info, resume: valeurManquante(BULLES_FICHE.factures, TITRE_FACTURES), corps: [
         h('p', { class: 'aide', role: 'status', dataset: { role: 'factures-illisibles' } }, TEXTE_FACTURES_ILLISIBLES),
         h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', dataset: { action: 'reessayer-factures' }, onclick: () => charger(true) }, icone('refresh-cw', { taille: 14 }), 'Réessayer')] });
     } else if (factures.length === 0) {
-      bloc.mettre({ info, resume: valeurManquante(BULLES_FICHE.aucuneFacture, 'Factures reliées'), corps: [
-        h('p', { class: 'aide', dataset: { role: 'aucune-facture' } }, valeurManquante(BULLES_FICHE.aucuneFacture, 'Factures reliées'), ` ${TEXTE_AUCUNE_FACTURE}.`),
+      bloc.mettre({ info, resume: valeurManquante(BULLES_FICHE.aucuneFacture, TITRE_FACTURES), corps: [
+        h('p', { class: 'aide', dataset: { role: 'aucune-facture' } }, valeurManquante(BULLES_FICHE.aucuneFacture, TITRE_FACTURES), ` ${TEXTE_AUCUNE_FACTURE}.`),
         lienSansChantier()] });
     } else {
       bloc.mettre({ info, resume: resumeFactures(factures), corps: tableauFactures(factures) });
@@ -215,37 +215,17 @@ export function rendreFicheChantier(conteneur, { chantierId, poste = null } = {}
     return bloc.element;
   }
 
-  function entete(c, barre) {
-    const entrees = [];
-    const a = actionArchivageChantier(c);
-    entrees.push({ libelle: a.libelle, icone: 'archive', action: () => { void archiver(); } });
-    const menu = h('button', { type: 'button', class: 'bouton-icone', 'aria-label': 'Plus d’actions', 'aria-haspopup': 'menu', disabled: occupe, dataset: { action: 'menu-fiche' },
-      onclick: (e) => { ouvrirMenu(e.currentTarget, entrees); } }, icone('ellipsis', { taille: 20 }));
-    return h('header', { class: 'ff-tete' },
-      h('span', { class: 'avatar-initiales avatar-organisation ff-avatar', style: { '--taille': '52px' }, 'aria-hidden': 'true' }, initiales(nomChantier(c))),
-      h('div', { class: 'ff-titre' },
-        h('h2', { tabIndex: -1, dataset: { role: 'fiche-titre' } }, nomChantier(c), ' ',
-          h('span', { class: 'pastille-statut', style: { '--couleur': COULEUR_STATUT_CHANTIER[c.statut] ?? 'var(--texte2)' }, dataset: { role: 'statut-chantier' } }, libelleStatutChantier(c.statut)),
-          estArchive(c) ? [' ', h('span', { class: 'pastille-etiquette', dataset: { role: 'chantier-archive' } }, 'Archivé')] : null),
-        h('p', { class: 'aide' }, 'Fiche chantier', estArchive(c) ? h('span', { dataset: { role: 'mention-archive' } }, ` · ${MENTION_ARCHIVE}`) : null)),
-      h('div', { class: 'ff-actions' }, barre, menu));
-  }
+  const entete = (c, barre) => enteteChantier(c, { sousTitre: 'Fiche chantier', barre, occupe, lecteur: compteLecteur(), surArchiver: () => { void archiver(); } });
 
   function boutonsLecture(c) {
-    const favori = h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'basculer-favori' }, onclick: () => favoris.basculer(GENRE_CHANTIER, c.id) });
+    const favori = creerBoutonFavori(favoris.est(GENRE_CHANTIER, c.id), () => favoris.basculer(GENRE_CHANTIER, c.id));
     boutonFavori = favori;
-    majFavori();
     // occupe: false : ouvre une fenêtre et attend l'utilisateur (la fenêtre travaille, pas ce bouton)
-    const modifier = estArchive(c) ? null : h('button', { occupe: false, type: 'button', class: 'bouton bouton-principal', dataset: { action: 'modifier-chantier' }, disabled: occupe, onclick: () => ouvrirFenetre(c) }, icone('pencil', { taille: 16 }), 'Modifier');
+    const modifier = estArchive(c) || compteLecteur() ? null : h('button', { occupe: false, type: 'button', class: 'bouton bouton-principal', dataset: { action: 'modifier-chantier' }, disabled: occupe, onclick: () => ouvrirFenetre(c) }, icone('pencil', { taille: 16 }), 'Modifier');
     return [favorisDispo ? favori : null, modifier].filter(Boolean);
   }
   function majFavori() {
-    if (!boutonFavori || !chantier) return;
-    const actif = favoris.est(GENRE_CHANTIER, chantier.id);
-    boutonFavori.classList.toggle('est-favori', actif);
-    boutonFavori.setAttribute('aria-pressed', actif ? 'true' : 'false');
-    boutonFavori.title = actif ? LIBELLE_RETIRER_FAVORI : LIBELLE_METTRE_FAVORI;
-    remplir(boutonFavori, icone('star', { taille: 16 }), 'Favori');
+    if (boutonFavori && chantier) majBoutonFavori(boutonFavori, favoris.est(GENRE_CHANTIER, chantier.id));
   }
 
   function dessiner() {
@@ -291,47 +271,23 @@ export function rendreFicheChantier(conteneur, { chantierId, poste = null } = {}
   // ------------------------------------------------------------ actions
   async function ouvrirFenetre(c) {
     if (occupe) return;
+    occupe = true;
     montrerErreurAction(null);
-    let message = '';
-    const ok = await fenetreChantier({
-      chantier: c, chiffres: chiffres?.get(c.id) ?? null, chiffresDisponibles: chiffres !== null, chantiers, sansChiffres: true, // les chiffres sont sur la fiche (dessin validé)
-      enregistrer: async (champs) => {
-        try { message = (await donnees().enregistrerChantier(c, champs)) ? 'Chantier modifié' : 'Aucune modification'; } catch (e) {
-          if (CODES_A_RECHARGER.has(e?.code)) void charger(true);
-          throw e;
-        }
-      },
-    });
-    if (!ok || !vivant) return;
-    toast(message, { duree: DUREE_MESSAGE });
-    await charger(true);
+    let r;
+    try {
+      r = await ouvrirFenetreChantier({ client: clientBase, actions: actionsBase, chantier: c, chiffres: chiffres?.get(c.id) ?? null, chiffresDisponibles: chiffres !== null, chantiers, sansChiffres: true, // les chiffres sont sur la fiche (dessin validé)
+        surRefus: () => { void charger(true); } });
+    } finally { occupe = false; }
+    if (!vivant) return;
+    if (r.message) toast(r.message, { duree: DUREE_MESSAGE });
+    if (r.ecrit) await charger(true);
   }
 
-  /** Archiver (confirmation, puis « Annuler » pendant 8 s) ou désarchiver (direct) ; la fiche est relue après. */
+  /** Archiver ou désarchiver ; la fiche est relue après. */
   async function archiver() {
     if (occupe || !chantier) return;
-    const c = chantier;
-    const t = textesArchivage(nomChantier(c));
-    montrerErreurAction(null);
-    const relire = () => charger(true);
-    if (!actionArchivageChantier(c).archive) {
-      occupe = true; dessiner();
-      try { await donnees().desarchiver(c.id); } catch (e) { montrerErreurAction(e instanceof Error && e.message ? e.message : 'Une erreur est survenue, réessaie dans un instant.'); occupe = false; await relire(); return; }
-      occupe = false; await relire();
-      if (vivant) toast(t.desarchive, { duree: DUREE_MESSAGE });
-      return;
-    }
-    if (!(await confirmer(t.titre, t.message, { libelleOk: t.libelleOk }))) return;
-    occupe = true; dessiner();
-    const res = await archiverPuisRelire(() => donnees().archiver(c.id), relire);
-    occupe = false;
-    if (!vivant) return;
-    dessiner();
-    if (!res.ok) { montrerErreurAction(res.message); return; }
-    toast(t.fait, { duree: DUREE_ANNULATION, action: { libelle: 'Annuler', surClic: async () => {
-      const r = await annulerArchivage(() => donnees().desarchiver(c.id), relire);
-      if (vivant) toast(r.ok ? MESSAGE_REMIS : r.message, { type: r.ok ? 'info' : 'erreur', duree: r.ok ? DUREE_MESSAGE : 6000 });
-    } } });
+    await basculerArchive(chantier, { client: clientBase, actions: actionsBase, vivant: () => vivant, relire: () => charger(true), erreur: montrerErreurAction,
+      occuper: (v) => { occupe = v; if (v) dessiner(); }, redessiner: dessiner }); // libéré : la relecture redessine (jamais le menu d’avant, encore à jour de rien)
   }
 
   const arreterFavoris = favoris.abonner(() => { const e = favoris.lireErreur(); if (e) montrerErreurAction(e.message); majFavori(); });

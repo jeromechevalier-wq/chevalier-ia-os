@@ -12,6 +12,8 @@ export const VUE_HISTORIQUE = 'v_chantiers_vendus_historique';
 export const COLONNES_HISTORIQUE = ['ordre', 'depuis_le', 'montant_ht', 'origine', 'en_cours'];
 /** Une FONCTION de la base (pas une vue) : les factures d'UN chantier avec leurs catégories. */
 export const FONCTION_FACTURES = 'rentabilite_factures_chantier';
+/** Migration 210 (L6) : les mêmes factures, avec en plus le total HT de la facture. Absente ou fermée : on relit par l'ancienne fonction. */
+export const FONCTION_PARTS = 'rentabilite_parts_chantier';
 /** Une FONCTION de la base : le mode en service, « autonome » ou « relie » (aucune ligne = autonome). */
 export const FONCTION_MODE = 'rentabilite_mode';
 /** Migration 207 (L3) : heures reçues par chantier relié, chantiers à relier, derniers états des chantiers du logiciel relié. */
@@ -40,6 +42,9 @@ export function vueAbsenteDeLaBase(e) {
   return e.codeServeur === 'relation_inconnue' || e.codeServeur === 'lecture_refusee';
 }
 
+/** La fonction des parts n'est pas là : base sans la migration 210, ou serveur qui ne l'ouvre pas encore (une panne ordinaire n'en est pas une). */
+export const fonctionAbsente = (e) => vueAbsenteDeLaBase(e) || e?.codeServeur === 'fonction_inconnue' || e?.codeServeur === 'fonction_refusee';
+
 const valeur = (x) => (typeof x === 'function' ? x() : x);
 
 /** @param {{ client: object | (() => object), actions: object | (() => object) }} dep */
@@ -58,10 +63,17 @@ export function creerDonnees({ client, actions }) {
   /** Tous les chantiers (archivés compris), une seule lecture : `{ lignes, tronque, message }`. */
   const lireChantiers = () => valeur(client).lire(VUE_CHIFFRES, { colonnes: COLONNES_LISTE, tri: ['code', 'chantier_id'] });
 
+  /** Les factures du chantier ; `sansTotal` sur la liste quand la base ne sait pas donner le total de chaque facture. */
   async function lireFactures(id) {
-    const r = await valeur(client).appeler(FONCTION_FACTURES, { p_chantier: String(id) });
-    if (!Array.isArray(r)) throw new Error('Réponse inattendue : les factures du chantier ne sont pas une liste.');
-    return r;
+    const demander = async (fonction) => {
+      const r = await valeur(client).appeler(fonction, { p_chantier: String(id) });
+      if (!Array.isArray(r)) throw new Error('Réponse inattendue : les factures du chantier ne sont pas une liste.');
+      return r;
+    };
+    try { return await demander(FONCTION_PARTS); } catch (e) {
+      if (!fonctionAbsente(e)) throw e;
+      return Object.assign(await demander(FONCTION_FACTURES), { sansTotal: true });
+    }
   }
 
   /** Les montants vendus, le plus récent d'abord. */

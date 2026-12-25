@@ -100,9 +100,9 @@ test('RC3-L7 textes : tutoiement, ni « CRM », ni nom d’outil', () => {
 
 test('RC3-M1 registre : une entrée de menu (la liste) quand le module est allumé, aucune quand il est éteint', () => {
   const m = moduleDeclare('rentabilite');
-  assert.deepEqual([m.entreeMenu, m.horsMenu, m.surReglage, m.seulJerome, m.version], ['rentabilite/liste', undefined, true, true, '0.5.0']);
+  assert.deepEqual([m.entreeMenu, m.horsMenu, m.surReglage, m.seulJerome, m.version], ['rentabilite/liste', undefined, true, true, '0.6.0']);
   const entrees = (actifs) => blocsDuMenu(actifs).flatMap((b) => b.sections.flat()).filter((e) => e.chemin.startsWith('rentabilite'));
-  assert.deepEqual(entrees(['achatsfactures', 'rentabilite']).map((e) => [e.chemin, e.libelle, e.prefixe]), [['rentabilite/liste', 'Chantier', 'rentabilite']]);
+  assert.deepEqual(entrees(['achatsfactures', 'rentabilite']).map((e) => [e.chemin, e.libelle, e.prefixe]), [['rentabilite/liste', 'Chantiers', 'rentabilite'], ['rentabilite/heures', 'Heures de la semaine', undefined]]); // L6 : la ligne « Chantiers » du module « Chantier », et les heures (montrée selon le mode)
   assert.deepEqual(entrees(['achatsfactures']), []);
   const TOUS = MODULES_DECLARES.map((d) => ({ id: d.id, ...(d.seulJerome ? { seulJerome: true } : {}), ...(d.surReglage ? { surReglage: true } : {}) }));
   for (const titulaire of [true, false]) assert.equal(modulesDeLaMaison(TOUS, { titulaire, brut: undefined }).modules.some((x) => x.id === 'rentabilite'), false);

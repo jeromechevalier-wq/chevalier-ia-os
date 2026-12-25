@@ -195,8 +195,8 @@ const PORTE = 'la traduction de l’opérateur, pas une recherche';
 const MOTIF = 'le motif d’avant, passé à filtreTexte (base/filtre-texte.js)';
 const RANG = 'classement des résultats, sur les mêmes formesDeSaisie et sansPoints';
 const PERMIS = [
-  ['js/modules/achatschantiers/logique.js', "includes(norm(ville))", VILLE],
-  ['js/modules/achatschantiers/logique.js', "normaliser(x.code ?? '').includes(code)", NUMERO],
+  ['js/modules/achatscommun/chantiers-logique.js', "includes(norm(ville))", VILLE],
+  ['js/modules/achatscommun/chantiers-logique.js', "normaliser(x.code ?? '').includes(code)", NUMERO],
   ['js/modules/achatsfactures/agences.js', "includes(norm(ville))", VILLE],
   ['js/modules/tableauachats/fournisseurs.js', 'includes(normaliser(a.ville))', VILLE],
   ['js/modules/tableauachats/prix.js', 'includes(normaliser(v))', VILLE],
@@ -237,7 +237,7 @@ const MOTIF_SEUL = /'[\w]+', motifContient\(/;
 const CHAMPS = {
   'js/modules/achatsarticles/ecran.js': 'Articles',
   'js/modules/achatschantiers/ecran.js': 'Chantiers',
-  'js/modules/achatschantiers/fenetre.js': 'Clients proposés',
+  'js/modules/achatscommun/fenetre-chantier.js': 'Clients proposés',
   'js/modules/achatscommun/fiche.js': 'Clients proposés',
   'js/modules/achatscommun/negociation-fournisseur-simple-vue.js': 'Négociations d’un fournisseur',
   'js/modules/achatscommun/nouveau-chantier.js': 'Clients proposés',

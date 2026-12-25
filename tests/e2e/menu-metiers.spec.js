@@ -115,13 +115,13 @@ test('5 le bloc « Achats » est déplié par familles, dans l\'ordre du dessin 
     expect(await page.evaluate(() => document.querySelector('.menu-compte').getBoundingClientRect().bottom)).toBeLessThanOrEqual(900);
     // Les noms de familles restent lisibles ; les icônes sont toutes différentes, et alignées dans une famille.
     await expect(menu(page).locator('.menu-titre-rubrique').first()).toBeVisible();
-    expect(new Set(await menu(page).locator('.menu-entree').evaluateAll((a) => a.map((x) => x.querySelector('.icone').innerHTML))).size).toBe(11); // 195 : + « Rapports »
+    expect(new Set(await menu(page).locator('.menu-entree').evaluateAll((a) => a.map((x) => x.querySelector('.icone').innerHTML))).size).toBe(10); // 195 : + « Rapports » ; L6 : « Chantiers » a son module
     expect(new Set(await menu(page).locator('.menu-section-titree .menu-entree .icone').evaluateAll((a) => a.map((x) => Math.round(x.getBoundingClientRect().left)))).size).toBe(1);
     await capturer(page, info, '5-menu-replie');
     await ouvrirMenu(page);
   }
   await expect(menu(page).locator('.menu-titre-rubrique')).toHaveText(['Factures', 'Prix', 'Articles']);
-  await expect(menu(page).locator('.menu-entree > .menu-texte')).toHaveText(['En cours', 'Toutes', 'Historique', 'Prix en hausse', 'Négociations', 'Liste', 'À rapprocher', 'Fournisseurs', 'Chantiers', 'Tableau de bord des achats', 'Rapports']);
+  await expect(menu(page).locator('.menu-entree > .menu-texte')).toHaveText(['En cours', 'Toutes', 'Historique', 'Prix en hausse', 'Négociations', 'Liste', 'À rapprocher', 'Fournisseurs', 'Tableau de bord des achats', 'Rapports']);
   // Toujours déplié : les 10 vues sont visibles sans rien ouvrir ; celles d'une famille sont décalées, les entrées seules ne le sont pas.
   for (const e of await menu(page).locator('.menu-entree').all()) await expect(e).toBeVisible();
   const gauche = (chemin) => entree(page, chemin).locator('.icone').evaluate((x) => Math.round(x.getBoundingClientRect().left));
@@ -190,7 +190,7 @@ test('LA-3 plus aucune entrée « à venir » (« Rapprochement BL », « Factur
   await poserBase(page);
   await ouvrir(page);
   await expect(menu(page)).not.toContainText(/à venir|Rapprochement/);
-  expect(await menu(page).locator('.menu-entree').evaluateAll((l) => l.map((e) => e.tagName))).toEqual(Array(11).fill('A')); // 195 : + « Rapports »
+  expect(await menu(page).locator('.menu-entree').evaluateAll((l) => l.map((e) => e.tagName))).toEqual(Array(10).fill('A')); // 195 : + « Rapports » ; L6 : « Chantiers » a son module
   await expect(compteur(page, 'achatsarticles/liste/suggestions')).toBeVisible(); // avec les nombres, qui prennent de la place à droite
   // aucun nom coupé : chaque mot, mesuré à sa vraie largeur, tient dans la place du nom (une fois le menu élargi : l'ouverture est animée)
   await expect.poll(() => menu(page).locator('.menu-entree > .menu-texte').evaluateAll((l) => l.filter((e) => {
@@ -337,7 +337,7 @@ test('11 menu masqué puis survolé = les mêmes entrées que le menu montré (d
   await ouvrir(page);
   const lire = () => menu(page).locator('.menu-entree:visible').evaluateAll((l) => l.map((e) => e.dataset.chemin));
   const montre = await lire();
-  expect(montre).toHaveLength(11); // 195 : + « Rapports »
+  expect(montre).toHaveLength(10); // 195 : + « Rapports » ; L6 : « Chantiers » a son module
   expect(montre).toContain('achatsarticles/liste');
   await page.getByRole('button', { name: 'Masquer le menu' }).click();
   await page.mouse.move(900, 500);

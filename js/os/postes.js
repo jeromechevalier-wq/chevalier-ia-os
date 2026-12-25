@@ -55,6 +55,7 @@ function copierPoste(p) {
   if (p.fiche) {
     copie.fiche = { titre: p.fiche.titre, adresse: p.fiche.adresse, ...(p.fiche.icone ? { icone: p.fiche.icone } : {}) };
     copie.sous = p.sous.map(copierSous);
+    if (p.volets?.length) copie.volets = p.volets.map(copierSous);
     copie.sousActif = p.sousActif;
     copie.etiquette = p.etiquette;
   }
@@ -280,6 +281,17 @@ export function creerMagasinPostes() {
     return copierPoste(p);
   }
 
+  // Les VOLETS fixes d'une chose (L6, 25/12/2026) : des sous-onglets toujours là à côté de la fiche, sans croix, rangés avant les éléments. Ils ne se ferment pas et ne sont jamais
+  // repris comme des éléments. `volets` : [{ cle, titre, adresse, icone? }] (liste vide : aucun volet, la copie du poste est celle d'avant).
+  function poserVolets(cle, volets = []) {
+    for (const v of volets) { texteNonVide(v?.cle, 'la clé du volet'); texte(v.titre, 'le titre du volet'); texteNonVide(v.adresse, 'l\'adresse du volet'); }
+    const p = posteDeuxNiveaux(cle);
+    if (!p.fiche) throw erreur('ce poste n\'a pas de sous-onglets');
+    p.volets = volets.map(copierSous);
+    return copierPoste(p);
+  }
+  const volet = (p, cleSous) => p.volets?.find((x) => x.cle === cleSous);
+
   // Affiche la fiche : le sous-onglet actif devient la fiche, l'adresse du poste (celle qu'ouvre son onglet du haut) aussi.
   function activerFiche(cle) {
     const p = posteDeuxNiveaux(cle);
@@ -306,7 +318,7 @@ export function creerMagasinPostes() {
   // Active un sous-onglet DÉJÀ ouvert sans toucher à son titre (retour du navigateur, clic sur une facture déjà ouverte). Rend false s'il n'existe pas.
   function activerSous(cle, cleSous) {
     const p = posteDeuxNiveaux(cle);
-    const s = p.sous?.find((x) => x.cle === cleSous);
+    const s = volet(p, cleSous) ?? p.sous?.find((x) => x.cle === cleSous);
     if (!s) return false;
     p.sousActif = cleSous;
     p.adresse = s.adresse;
@@ -350,7 +362,7 @@ export function creerMagasinPostes() {
     for (const p of postes) {
       if (!p.fiche) continue;
       if (p.fiche.adresse === adresse) return { cle: p.cle, cleSous: null };
-      const s = p.sous.find((x) => x.adresse === adresse);
+      const s = p.volets?.find((x) => x.adresse === adresse) ?? p.sous.find((x) => x.adresse === adresse);
       if (s) return { cle: p.cle, cleSous: s.cle };
     }
     return null;
@@ -374,5 +386,5 @@ export function creerMagasinPostes() {
     return { resultat: 'ferme', retourAccueil: false, actif: actif() };
   }
 
-  return { ouvrir, aucunActif, fermerFamille, garderPage, lirePage, noterPage, dernierePage, remplacerActif, remplacerEnPlace, trouver, trouverParAdresse, actif, liste, activer, garderEtat, renommer, fermer, poserFiche, activerFiche, ouvrirSous, activerSous, renommerSous, cibleFermetureSous, fermerSous, trouverSousParAdresse, noterHauteur, lireHauteur, lireReplis };
+  return { ouvrir, aucunActif, fermerFamille, garderPage, lirePage, noterPage, dernierePage, remplacerActif, remplacerEnPlace, trouver, trouverParAdresse, actif, liste, activer, garderEtat, renommer, fermer, poserFiche, poserVolets, activerFiche, ouvrirSous, activerSous, renommerSous, cibleFermetureSous, fermerSous, trouverSousParAdresse, noterHauteur, lireHauteur, lireReplis };
 }

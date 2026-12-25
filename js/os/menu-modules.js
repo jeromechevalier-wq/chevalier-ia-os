@@ -27,7 +27,8 @@ export const phraseTotal = (nombres) => nombres.filter((x) => Number.isInteger(x
 
 /** Le « + Nouveau » du module affiché : ses propres créations s'il en déclare (`creationsDuModule` dans son index.js), sinon toutes celles de l'espace (l'ancien « + »). */
 export function creationsDuBloc(bloc, apis, toutes) {
-  const propres = (bloc?.modules ?? []).flatMap((id) => apis.get(id)?.creationsDuModule ?? []);
+  // Deux modules d'un même bloc qui proposent la même création (même `id`) : une seule entrée, la première.
+  const propres = (bloc?.modules ?? []).flatMap((id) => apis.get(id)?.creationsDuModule ?? []).filter((c, i, t) => c.id === undefined || t.findIndex((x) => x.id === c.id) === i);
   return propres.length ? propres : toutes;
 }
 

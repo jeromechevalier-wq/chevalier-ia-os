@@ -37,7 +37,7 @@ async function changer(page, montant) {
   await expect(page.getByRole('dialog')).toHaveCount(0);
 }
 
-test('RC2-E1 les quatre cartes, l’en-tête, les factures de la plus ancienne à la plus récente ; un clic ouvre la facture', async ({ page }) => {
+test('RC2-E1 les quatre cartes, l’en-tête, les factures de la plus récente à la plus ancienne (L6) ; un clic ouvre la facture', async ({ page }) => {
   await ouvrir(page);
   await expect(page.getByRole('heading', { name: 'Chantier A', level: 1 })).toBeVisible();
   await expect(r(page, 'statut')).toHaveText('En cours');
@@ -53,8 +53,8 @@ test('RC2-E1 les quatre cartes, l’en-tête, les factures de la plus ancienne �
   await expect(detail(page, 'main-oeuvre')).toHaveText('0 h · saisies ici');
   await expect(valeur(page, 'marge')).toHaveText('700,00 €');
   await expect(detail(page, 'marge')).toHaveText('70,0 % du vendu');
-  await expect(page.locator('[data-role="factures"] thead th')).toHaveText(['Date', 'Fournisseur', 'Catégorie', 'Montant sur ce chantier', 'Remarque']);
-  await expect(page.locator('tr[data-facture] td:first-child')).toHaveText(['05/12/2026', '09/12/2026']);
+  await expect(page.locator('[data-role="factures"] thead th')).toHaveText(['Date', 'Fournisseur', 'Catégorie', 'Part sur ce chantier', 'Total de la facture', 'Remarque']);
+  await expect(page.locator('tr[data-facture] td:first-child')).toHaveText(['09/12/2026', '05/12/2026']); // L6 (D2) : la plus récente d'abord
   await expect(r(page, 'main-oeuvre-vide')).toHaveText('Aucune heure saisie pour ce chantier.');
   // Les quatre cartes sur une ligne, les deux blocs du bas côte à côte, sans défilement horizontal.
   const hauts = await page.locator('[data-chiffre]').evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top)));
@@ -135,13 +135,13 @@ test('RC2-E6 une facture aux contrôles à finir : grisée, mention et bulle, ho
   await ouvrir(page, { factures: [enAttente, facture(10, { categories: [] }), ...FACTURES()] });
   const ligne = rangee(page, enAttente);
   await expect(ligne).toHaveAttribute('data-compte', 'non');
-  await expect(ligne.locator('[data-role="remarque"]')).toContainText('Ne compte pas encore : contrôles à finir');
-  await expect(bulle(ligne)).toHaveText('Les contrôles de cette facture ne sont pas finis : elle ne compte pas.');
+  await expect(ligne.locator('[data-role="remarque"]')).toContainText('À valider'); // L6 : la pastille « À valider » (l'explication est dans le ⓘ)
+  await expect(bulle(ligne.locator('[data-role="remarque"]'))).toHaveText('Les contrôles de cette facture ne sont pas finis : elle ne compte pas.');
   const couleur = (l) => l.locator('[data-role="montant"]').evaluate((e) => getComputedStyle(e).color);
   expect(await couleur(ligne)).not.toBe(await couleur(rangee(page, facture(9))));
   await expect(valeur(page, 'achats')).toHaveText('400,00 €');
   await expect(detail(page, 'achats')).toHaveText('3 factures · dont sous-traitance 100,00 €');
-  await expect(r(page, 'total-qui-compte').locator('td')).toHaveText(['Total qui compte · 3 factures', '400,00 €', '']);
+  await expect(r(page, 'total-qui-compte').locator('td')).toHaveText(['Total qui compte · 3 factures', '400,00 €', '', '']); // L6 : + la colonne « Total de la facture », sans somme
   await capturer(page, '7-ne-compte-pas-et-sans-categorie');
 });
 
@@ -150,9 +150,9 @@ test('RC2-E7 les catégories : une, plusieurs, aucune (« – ⓘ » et sa bulle
   await ouvrir(page, { factures: [aucune, deux, une] });
   await expect(rangee(page, une).locator('[data-role="categorie"]')).toHaveText('Matériaux');
   await expect(rangee(page, deux).locator('[data-role="categorie"]')).toHaveText('Matériaux, Sous-traitants');
-  await expect(bulle(rangee(page, aucune))).toHaveText('Une ligne de cette facture n\'a pas de catégorie : choisis-la dans la fiche de la facture.');
+  await expect(bulle(rangee(page, aucune).locator('td').nth(2))).toHaveText('Une ligne de cette facture n\'a pas de catégorie : choisis-la dans la fiche de la facture.');
   await expect(rangee(page, aucune).locator('[data-role="montant"]')).toHaveText('-100,00 €');
-  await rangee(page, aucune).locator('.bouton-info').click();
+  await rangee(page, aucune).locator('td').nth(2).locator('.bouton-info').click();
   await expect(page).toHaveURL(new RegExp(`#/${ROUTE}$`));
 });
 
@@ -275,7 +275,7 @@ test('RC2-E13 allumé : une entrée « Chantier » au menu principal, aucune dan
   await ouvrir(page);
   await expect(valeur(page, 'marge')).toBeVisible();
   await expect(page.locator('.menu .menu-entree[data-chemin="achatsfactures/liste"]')).toHaveCount(1);
-  await expect(page.locator('.menu .menu-entree[data-chemin="rentabilite/liste"]')).toHaveText('Chantier');
+  await expect(page.locator('.menu .menu-entree[data-chemin="rentabilite/liste"]')).toHaveText('Chantiers');
   await ouvrirMenuUtilisateur(page);
   await expect(page.locator('.menu-pop [data-chemin^="rentabilite"], .menu-pop a[href*="#/rentabilite"]')).toHaveCount(0);
   await expect(page.getByRole('menuitem', { name: /Rentabilité|^Chantier$/ })).toHaveCount(0);
