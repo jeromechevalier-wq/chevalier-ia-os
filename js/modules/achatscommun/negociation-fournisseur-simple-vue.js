@@ -758,7 +758,7 @@ export function creerCorpsSimple(ctx) {
     const passe = historiqueParAppel(evenementsDeDecision(r.journal?.evenements, t.id), r.lignes);
     return { titre: t.nom, enfants: [
       h('p', {}, h('span', { class: 'ct-pastille ct-pastille-acceptee' }, NEGOCIATION_TERMINEE)),
-      h('p', { dataset: { role: 'prix-retenu' } }, h('strong', {}, t.phrase), t.manque ? [' ', valeurManquante(t.manque, 'Prix retenu')] : null, t.anManque ? [' · sur un an : ', valeurManquante(t.anManque, 'Économies sur un an')] : null),
+      h('p', { dataset: { role: 'prix-retenu' } }, h('strong', {}, t.phrase), t.manque ? [' ', valeurManquante(t.manque, 'Prix retenu')] : null),
       h('div', { class: 'nf-volet-chiffres' }, chiffreVolet(TEXTES_ECRAN.voulait, c.voulait.n, 'volet-voulait'), chiffreVolet('Tu as obtenu', c.obtenu.n, 'volet-obtenu')),
       aFaire(gestesTerminee(t)),
       sectionVolet('Ce qui s’est passé', 'volet-fil', !r.journal?.lu ? h('p', {}, valeurManquante(TEXTES_ECRAN.historiqueNonLu, TEXTES_SIMPLE.historique))
