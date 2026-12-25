@@ -94,7 +94,7 @@ export function carteMode(page, { compte = null, lecture = false } = {}, { surMo
       : `Encore à relier : ${aRelier.labas} du logiciel de chantier, ${aRelier.ici} d'ici sans équivalent.`;
     const r = await fenetreAction({
       titre: vers === 'relie' ? T.fenetreTitreRelie : T.fenetreTitre,
-      classe: 'dialogue-formulaire rentabilite-fenetre-mode', // le refus du serveur en jaune, jamais en rouge (css/rentabilite.css)
+      classe: 'dialogue-formulaire rentabilite-fenetre-mode', // le refus du serveur en rouge (css/rentabilite.css)
       libelle: vers === 'relie' ? T.confirmerRelie : T.confirmer,
       libelleRetour: T.annuler,
       pret: () => champ.value !== '',

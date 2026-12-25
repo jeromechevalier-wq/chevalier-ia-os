@@ -8,7 +8,7 @@ import { clientBase, actionsBase, verifierAcces } from '../../os/acces-base.js';
 import { texteAcces, TEXTE_CHARGEMENT } from '../achatscommun/etat.js';
 import { DUREE_MESSAGE } from '../achatscommun/dates.js';
 import { creerDonnees, vueAbsenteDeLaBase } from './donnees.js';
-import { ID_CONNEXION, ID_HISTORIQUE, ID_RELIER, abonner, derniereCopie, lireEtat, mettreAJour, prendreCible, prevenir, tiersAbsent } from './tiers.js';
+import { ID_CONNEXION, ID_HISTORIQUE, ID_RELIER, abonner, derniereCopie, lireEtat, mettreAJour, prendreCible, prevenir, tiersAbsent, classeProbleme } from './tiers.js';
 import {
   COLONNES_HISTO, GENRES, PAGE_HISTORIQUE_TIERS, RESULTATS, TEXTES_TIERS as T, compterARelier, dureeFr, enProbleme, lanceParFr, lignesDetail, nbLignes, phraseARelier, problemeDernier, phraseProbleme, quandFr, texteDepannage,
 } from './tiers-logique.js';
@@ -41,7 +41,7 @@ export function cartesTiers(page, { compte = null, lecture = false } = {}) {
   const histo = carte(page, ID_HISTORIQUE, T.histoTitre, 'clock');
 
   // ------------------------------------------------------------ la connexion
-  let messageTest = null; // { alerte, texte } : le résultat du dernier geste de cette carte
+  let messageTest = null; // { alerte, partiel, texte } : le résultat du dernier geste de cette carte
   let numeroConnexion = 0;
   async function chargerConnexion(silencieux = false) {
     const numero = ++numeroConnexion;
@@ -71,19 +71,19 @@ export function cartesTiers(page, { compte = null, lecture = false } = {}) {
     } }, T.tester) : null;
     const maj = etat.cle && !lecteur ? h('button', { type: 'button', class: 'bouton bouton-principal', delaiOccupe: 130000, dataset: { action: 'mettre-a-jour' }, onclick: async () => {
       const r = await mettreAJour(donnees);
-      messageTest = { alerte: !r.ok || !r.reussi, texte: r.message };
+      messageTest = { alerte: !r.ok || !r.reussi, partiel: r.partiel === true, texte: r.message };
       if (r.ok) prevenir('connexion');
       await Promise.all([chargerConnexion(true), chargerRelier(true), chargerHistorique()]);
     } }, T.majMaintenant) : null;
     remplir(connexion,
-      rangee(T.etat, [h('span', { class: `rentabilite-pastille${etat.cle ? ' rentabilite-pastille-relie' : ''}`, dataset: { role: 'etat-cle' } }, etat.cle ? T.clePosee : etat.illisible ? T.illisible : T.aucuneCle),
+      rangee(T.etat, [h('span', { class: `rentabilite-pastille${etat.cle ? ' rentabilite-pastille-relie' : etat.illisible ? ' rentabilite-pastille-refusee' : ''}`, dataset: { role: 'etat-cle' } }, etat.cle ? T.clePosee : etat.illisible ? T.illisible : T.aucuneCle),
         etat.cle || etat.illisible ? null : h('span', { class: 'aide' }, T.aideCle)], tester),
       etat.cle || c?.derniere_copie_le ? rangee(T.derniereTitre, [derniereCopie(c, { prefixe: '' }), c?.derniere_copie_le && c.nb_lus !== null && c.nb_lus !== undefined ? h('span', { class: 'aide' }, nbLignes(c.nb_lus)) : null], maj) : null,
       etat.cle ? rangee(T.auto, T.chaqueNuit) : null,
       etat.cle && aRelier ? rangee(T.relierTitre, h('span', { class: `rentabilite-pastille${compterARelier(aRelier).labas || compterARelier(aRelier).ici ? ' rentabilite-pastille-attente' : ''}`, dataset: { role: 'a-relier' } }, phraseARelier(compterARelier(aRelier), Boolean(c?.derniere_copie_le))),
         h('button', { occupe: false, type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'aller-relier' }, onclick: () => document.getElementById(ID_RELIER)?.scrollIntoView({ block: 'start' }) }, T.relierBouton)) : null,
-      probleme && !messageTest ? h('p', { class: 'rentabilite-avis', role: 'alert', dataset: { role: 'connexion-probleme' } }, phraseProbleme(probleme, etat.probleme, c?.dernier_echange_genre)) : null,
-      messageTest ? h('p', { class: messageTest.alerte ? 'rentabilite-avis' : 'aide', role: messageTest.alerte ? 'alert' : 'status', dataset: { role: 'connexion-message' } }, messageTest.texte) : null,
+      probleme && !messageTest ? h('p', { class: `rentabilite-avis ${classeProbleme(probleme, etat.probleme)}`, role: 'alert', dataset: { role: 'connexion-probleme' } }, phraseProbleme(probleme, etat.probleme, c?.dernier_echange_genre)) : null,
+      messageTest ? h('p', { class: messageTest.alerte ? `rentabilite-avis ${messageTest.partiel ? 'rentabilite-a-faire' : 'rentabilite-erreur'}` : 'aide', role: messageTest.alerte ? 'alert' : 'status', dataset: { role: 'connexion-message' } }, messageTest.texte) : null,
       h('p', { class: 'aide' }, T.seulesValidees));
   }
 
@@ -155,7 +155,7 @@ export function cartesTiers(page, { compte = null, lecture = false } = {}) {
           ici.length ? tableau('ici', ['Chantier', 'Client', 'Statut'], ici.map((c) => suivie(h('tr', { dataset: { chantier: c.chantier_id } }, h('td', {}, nomIci(c)), h('td', {}, c.client || ''), statut(c)), c)))
             : h('p', { class: 'aide' }, copie ? T.aucunIci : T.aucune)];
     remplir(relier,
-      refusRelier ? h('p', { class: 'rentabilite-avis', role: 'alert', dataset: { role: 'relier-refus' } }, refusRelier) : null,
+      refusRelier ? h('p', { class: 'rentabilite-avis rentabilite-erreur', role: 'alert', dataset: { role: 'relier-refus' } }, refusRelier) : null,
       corps,
       relies.length ? h('details', { dataset: { role: 'relies' } }, h('summary', {}, `${T.relies} (${relies.length})`),
         tableau('relies', ['Chantier du logiciel de chantier', 'Chantier d\'ici', ''], relies.map((l) => h('tr', { dataset: { ref: l.chantier_ref } },
@@ -214,7 +214,7 @@ export function cartesTiers(page, { compte = null, lecture = false } = {}) {
       h('td', { class: 'rentabilite-date' }, quandFr(l.quand)),
       h('td', {}, GENRES[l.genre] ?? l.genre),
       h('td', {}, lanceParFr(l)),
-      h('td', { dataset: { role: 'resultat' } }, h('span', { class: probleme ? 'rentabilite-surligne' : '' }, RESULTATS[l.resultat] ?? l.resultat),
+      h('td', { dataset: { role: 'resultat' } }, h('span', { class: l.resultat === 'partiel' ? 'rentabilite-a-faire' : probleme ? 'rentabilite-surligne' : '' }, RESULTATS[l.resultat] ?? l.resultat),
         probleme ? [' ', h('button', { occupe: false, type: 'button', class: 'bouton bouton-discret bouton-petit', 'aria-expanded': String(ouvert), dataset: { action: 'deplier' }, onclick: basculer }, icone(ouvert ? 'chevron-up' : 'chevron-down', { taille: 14 }), 'Détail')] : null),
       h('td', { class: 'montant' }, dureeFr(l.duree_ms)),
       h('td', { class: 'montant' }, l.nb_lus === null || l.nb_lus === undefined ? '' : Number(l.nb_lus).toLocaleString('fr-FR')));

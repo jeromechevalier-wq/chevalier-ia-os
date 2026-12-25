@@ -129,7 +129,7 @@ describe('Chantiers sur les onglets', () => {
     assert.match(ecran, /poste\.ouvrirOnglet\(posteDeChantier\(c\.id, c\.nom\)\); return;/);
     assert.match(ecran, /void ouvrirFenetre\(c\)/); // erreur de la coque ou pas d'onglet : l'ancienne fenêtre
     assert.match(ecran, /sansChiffres: ongletsActifs\(\)/);
-    const fenetre = sansComm(lire('js/modules/achatschantiers/fenetre.js'));
+    const fenetre = sansComm(lire('js/modules/achatscommun/fenetre-chantier.js'));
     assert.match(fenetre, /creation \|\| sansChiffres \? null : blocChiffres/);
     assert.match(fenetre, /sansChiffres = false/);
     const ecrans = sansComm(lire('js/modules/achatschantiers/ecrans.js'));
@@ -153,7 +153,7 @@ describe('Chantiers sur les onglets', () => {
     }
     const fiche = sansComm(lire('js/modules/achatschantiers/fiche-chantier.js'));
     assert.doesNotMatch(fiche, /fetch\(|appelerActionMetier|\.lire\(/); // aucun appel réseau écrit ici
-    const donnees = sansComm(lire('js/modules/achatschantiers/donnees.js'));
+    const donnees = sansComm(lire('js/modules/achatscommun/chantiers-donnees.js'));
     assert.match(donnees, /VUE_FACTURES_CHANTIER = 'v_td_factures'/);
     assert.match(donnees, /\['statut', 'in', \['a_valider', 'acceptee'\]\]/);
     assert.doesNotMatch(donnees, /creer_\w+_chantier_facture|nouvelle_action/);
