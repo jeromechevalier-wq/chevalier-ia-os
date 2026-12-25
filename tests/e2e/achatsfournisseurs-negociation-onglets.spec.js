@@ -228,7 +228,7 @@ test('N2-12, N2-13, N2-15 « Terminées », « Historique », recherche sans ré
   await aller(page, 'terminees');
   const ligne = cadre(page).locator('[data-role="negociation-terminee"]');
   await expect(ligne).toContainText('120,00');
-  await expect(cadre(page).locator('[data-role="economies-fiche"]')).toBeVisible();
+  await expect(cadre(page).locator('[data-role="economies-fiche"]')).toHaveCount(0);
   await expect(ligne.locator('[data-action="changer-resultat"]')).toBeVisible();
   await capturer(page, 'n2-12-terminees');
   await aller(page, 'historique');
@@ -395,4 +395,65 @@ test('N2-22 aucun tableau coupé à 1280 de large, dans les quatre onglets, en c
     await aller(page, 'a-decider');
     await capturer(page, `n2-22-largeur-1280-${t}`);
   }
+});
+
+// A2h (25/12/2026) : plus d'« Économies obtenues » ni de « Gagné par an » sur cet écran.
+const deuxTerminees = () => {
+  const j = complet();
+  j.negociations.push({ ...terminee(), decision_id: 'd-fin2', article_fournisseur_id: 'art-fin2', designation: 'Agglo creux', prix_avant: 220, prix_obtenu: 210, saisi_le: `${jour(-10)}T09:00:00Z` });
+  j.discussions.push(discussion({ decision_id: 'd-fin2', article_fournisseur_id: 'art-fin2', etat: 'negociee', contacte_le: `${jour(-14)}T09:00:00Z`, decide_le: `${jour(-30)}T09:00:00Z`, prix_decision: 220, prix_reference_garde: 200 }));
+  return j;
+};
+const lignesTerminees = (page) => cadre(page).locator('[data-role="negociation-terminee"]');
+const ordre = (page) => lignesTerminees(page).evaluateAll((l) => l.map((x) => x.dataset.decision));
+
+test('EO-E2 « Terminées » : les cinq colonnes et les gestes, aucun « Gagné par an », chaque en-tête trie', async ({ page }) => {
+  await ouvrir(page, deuxTerminees());
+  await aller(page, 'terminees');
+  const table = cadre(page).locator('[data-role="negociations-terminees"] table');
+  await expect(table.locator('thead th')).toHaveText([/^Article/, /^Avant/, /^Il voulait/, /^Tu as obtenu/, /^Terminée le/, /^Gestes/]);
+  await expect(table).not.toContainText('Gagné');
+  expect(await ordre(page)).toEqual(['d-fin', 'd-fin2']); // la plus récente en haut
+  for (const col of ['nom', 'avant', 'voulait', 'obtenu', 'date']) {
+    const bouton = table.locator(`[data-action="trier"][data-col="${col}"]`);
+    await bouton.click();
+    const premier = await ordre(page);
+    await bouton.click();
+    expect(await ordre(page), col).toEqual([...premier].reverse());
+  }
+  await capturer(page, 'eo-e2-terminees');
+});
+
+test('EO-E3 le volet d’une négociation terminée : « Il voulait » et « Tu as obtenu » seulement', async ({ page }) => {
+  await ouvrir(page, complet());
+  await aller(page, 'terminees');
+  await lignesTerminees(page).locator('[data-action="ouvrir-fiche-article"]').click();
+  const volet = page.locator('[data-role="volet-article"]');
+  await expect(volet.locator('.nf-volet-chiffre')).toHaveCount(2);
+  await expect(volet.locator('[data-role="volet-voulait"]')).toContainText('130,00');
+  await expect(volet.locator('[data-role="volet-obtenu"]')).toContainText('120,00');
+  await expect(volet.locator('[data-role="volet-gagne"]')).toHaveCount(0);
+  await expect(volet).not.toContainText('Gagné par an');
+  await capturer(page, 'eo-e3-volet');
+});
+
+test('EO-E4 le titre de l’onglet « Terminées (1) » : le nombre seul', async ({ page }) => {
+  await ouvrir(page, complet());
+  const onglet = cadre(page).locator('[data-onglet="terminees"]').first();
+  await expect(onglet).toHaveText(/^\s*Terminées\s*\(1\)\s*$/);
+  await expect(onglet).not.toContainText('gagné');
+});
+
+test('EO-E7 cas vide : la phrase d’aujourd’hui ; lecture en panne : le message d’aujourd’hui, aucun montant', async ({ page }) => {
+  await ouvrir(page);
+  await aller(page, 'terminees');
+  await expect(cadre(page).locator('[data-role="terminees-vide"]')).toBeVisible();
+  await expect(page.locator('body')).not.toContainText('Économies obtenues');
+});
+
+test('EO-E7 bis cas d’erreur : la lecture des négociations échoue', async ({ page }) => {
+  await poserBase(page, complet(), { negociations: 'panne' });
+  await ouvrirFiche(page, NOM_A);
+  await expect(cadre(page).locator('[data-role="negociation-erreur"]')).toContainText('Les négociations n’ont pas pu être lues.');
+  expect(await cadre(page).innerText()).not.toMatch(/\d\s*€|gagné|Économies/);
 });
