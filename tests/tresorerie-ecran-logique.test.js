@@ -8,8 +8,8 @@ import {
 } from '../js/modules/tresorerie/logique.js';
 import { numerosDeLignes, largeurMinimale, LARGEUR_NUMEROS } from '../js/os/feuille-excel.js';
 import { creerDonnees } from '../js/modules/tresorerie/donnees.js';
-import { phraseEcartPaye, bulleEcartPaye, bandeauEcartPaye } from '../js/modules/tresorerie/logique.js';
-import { phraseEcartPaye as phraseEcartExcel } from '../functions/src/base/tresorerie-excel.js';
+import { phraseEcartPaye, bulleEcartPaye, bandeauEcartPaye, phraseMemePayee, bulleMemePayee, bandeauMemePayee, phraseReportRefuse } from '../js/modules/tresorerie/logique.js';
+import { phraseEcartPaye as phraseEcartExcel, phraseMemePayee as phraseMemeExcel } from '../functions/src/base/tresorerie-excel.js';
 
 const DOSSIER = new URL('../js/modules/tresorerie/', import.meta.url);
 const sansComm = (t) => t.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '').replace(/\s\/\/ .*$/gm, '');
@@ -194,5 +194,32 @@ describe('T60 (199) les phrases de l\'écart', () => {
     assert.equal(plat(b.titre), '⚠ Payé 1 200,00 €, facture à 1 100,00 € : écart de 100,00 €.');
     assert.match(b.suite, /Le montant payé ne change pas\.$/);
     assert.match(bandeauEcartPaye({ ...E, facture: null, ecart: null }, -120000).titre, /n’a plus de montant/);
+  });
+});
+
+describe('T60 lot B : la même facture sur deux lignes (textes)', () => {
+  const plat2 = (t) => t.replace(/[\u00a0\u202f]/g, ' ');
+  const M = { role: 'gardee', payee_le: '2026-11-12', echeance_gardee: '2026-11-30', deux_payees: false, report_possible: true, montant: 120000, moyen: 'cheque' };
+  const A = { ...M, role: 'payee' };
+  test('B17 les phrases du tableau sont celles du dessin, et les mêmes dans le fichier Excel', () => {
+    assert.equal(phraseMemePayee(M), '⚠ même facture que la ligne payée le 12/11/2026 : ne pas payer deux fois');
+    assert.equal(phraseMemePayee(A), '⚠ même facture que la ligne à payer le 30/11/2026 : ne pas payer deux fois');
+    assert.equal(phraseMemePayee({ ...A, echeance_gardee: null }), '⚠ même facture que la ligne à payer : ne pas payer deux fois');
+    for (const m of [M, A, { ...M, deux_payees: true }, { ...A, echeance_gardee: null }]) assert.equal(phraseMemeExcel(m), phraseMemePayee(m));
+  });
+  test('B8 les deux payées : « payée deux fois ? » et la bulle qui renvoie au relevé', () => {
+    const d = { ...M, deux_payees: true, report_possible: false };
+    assert.equal(phraseMemePayee(d), '⚠ payée deux fois ?');
+    assert.match(bulleMemePayee(d), /relevé de banque/);
+    assert.match(bandeauMemePayee(d).titre, /Payée deux fois/);
+  });
+  test('B17 le bandeau dit le montant et le moyen ; sans report possible, aucune invitation au bouton', () => {
+    assert.equal(plat2(bandeauMemePayee(M).suite), 'Cette facture est déjà payée sur l’autre ligne (1 200,00 €, chèque). Reporte le paiement ici : l’autre ligne sera retirée, jamais supprimée.');
+    assert.doesNotMatch(bulleMemePayee({ ...M, report_possible: false }), /Clique sur/);
+    assert.doesNotMatch(bandeauMemePayee({ ...M, report_possible: false }).suite, /Reporte le paiement ici/);
+  });
+  test('B17 refus : la phrase du serveur telle quelle ; autre panne : la phrase habituelle', () => {
+    assert.equal(phraseReportRefuse({ codeServeur: 'reporter_deja_engagee', message: 'Report impossible.' }, 'autre'), 'Report impossible.');
+    assert.equal(phraseReportRefuse({ codeServeur: 'erreur_base', message: 'x' }, 'autre'), 'autre');
   });
 });

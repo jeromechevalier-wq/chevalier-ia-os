@@ -7,7 +7,7 @@ import { cleNom, dateCourte, estMouvementSaisi, eurosTotal, jourMois, libelleMoy
 export const ACTIONS_ECRITURE = Object.freeze({
   regler: 'tresorerie_regler', remettreAPayer: 'tresorerie_remettre_a_payer', changerDate: 'tresorerie_changer_date', decouper: 'tresorerie_decouper', redecouper: 'tresorerie_redecouper_reste',
   urgent: 'tresorerie_marquer_urgent', corriger: 'tresorerie_corriger_ligne', delegation: 'tresorerie_delegation', delegationPayee: 'tresorerie_delegation_payee',
-  retirer: 'tresorerie_retirer_ligne', remettre: 'tresorerie_remettre_ligne', ajouterMouvement: 'tresorerie_ajouter_mouvement',   // D2b : « + Ajouter ▾ » (nouveau modèle)
+  retirer: 'tresorerie_retirer_ligne', remettre: 'tresorerie_remettre_ligne', reporter: 'tresorerie_reporter_paiement', ajouterMouvement: 'tresorerie_ajouter_mouvement',   // D2b : « + Ajouter ▾ » (nouveau modèle)
 });
 export const ACTIONS_LECTURE = Object.freeze({
   fenetre: 'tresorerie_lire_fenetre', historique: 'tresorerie_lire_historique', retirees: 'tresorerie_lire_retirees',
@@ -311,6 +311,7 @@ export function resumeHistorique(entree) {
     case 'date_lue': return 'Échéance lue sur la facture';
     case 'reprise': return 'Reprise du classeur';
     // T2 (migration 101) : la ligne retirée porte « reliee_a_id » ; la ligne gardée (celle des Achats) reprend le paiement de la ligne saisie.
+    case 'reporter': return champ(apres, 'reportee_sur_id') ? 'Retirée : paiement reporté sur la facture gardée' : 'Paiement reporté depuis la facture reçue en double';
     case 'relier': return champ(apres, 'reliee_a_id') ? 'Reliée à la facture reçue par les Achats (cette ligne est retirée)' : 'Reliée à la ligne saisie : son paiement est repris ici';
     case 'pas_doublon': return 'Marquées : ce sont deux factures';
     // H1 (17/12/2026) : deux changements sans ligne, montrés seulement par l'écran « Historique » (jamais dans la fenêtre d'une ligne).

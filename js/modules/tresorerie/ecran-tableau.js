@@ -29,9 +29,9 @@ import { dessinerAcces, zoneChargement, zoneErreur } from './acces.js';
 import {
   ROUTE_TABLEAU, BULLES, BULLE_MONTANT_VUE, BULLE_VUE_ILLISIBLE, COLONNES_FILTRE, LEGENDE, OPTIONS_TRI, critereDuTri, texteTrie, triDuCritere, MOT_ETAT, TEXTES, TOTAUX_AFFICHES, TOUT_EFFACER, VUES_TABLEAU, VUE_DELEGATION, VUE_DEPART, bulleManquante, cleNom, TEXTES_ECART, bulleEcartPaye, phraseEcartPaye,
   dateCourte, entreesVues, etatEtReglement, etatVueValide, etiquetteEcheance, eurosTotal, filtrerRecherche, libelleMoyen, libelleOnglet, mentionEtat, messageErreur, montantCase, nomVue, sousTitre,
-  nbFacturesAffichees, texteFiltresGroupes, texteNbLignes, texteRetardImpression, texteVide, totauxAffiches, vueTableau,
+  nbFacturesAffichees, texteFiltresGroupes, texteNbLignes, texteRetardImpression, texteVide, totauxAffiches, vueTableau, TEXTES_MEME, phraseMemePayee, bulleMemePayee,
 } from './logique.js';
-import { boutonAjouter, ouvrirDoublons, ouvrirFenetreModifier, ouvrirRetirees, TEXTES_AJOUTER, TEXTE_ATTENTE_BASE } from './fenetres.js';
+import { boutonAjouter, boutonReporter, ouvrirDoublons, ouvrirFenetreModifier, ouvrirRetirees, TEXTES_AJOUTER, TEXTE_ATTENTE_BASE } from './fenetres.js';
 import { TEXTES_DOUBLONS, etatBandeauDoublons } from './logique-doublons.js';
 import { boutonFichierExcel, surveillerImpression } from './export-excel.js';
 import { TEXTES_EXCEL, titreImpression, texteCopie } from './logique-excel.js';
@@ -309,7 +309,17 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
     const { mot, date } = etatEtReglement(l);
     return h('td', { class: CLASSE_ECRAN_SEULEMENT, dataset: { libelle: TEXTES.colonnes.etat, role: 'etat' } }, h('span', { class: 'tresorerie-mot', dataset: { role: 'mot-etat' } }, mot),
       date ? h('span', { class: 'tresorerie-regle-le', dataset: { role: 'regle-le' } }, ` ${date}`) : null,
-      mention ? h('small', { class: 'tresorerie-mention', dataset: { role: 'mention-etat' } }, mention) : null);
+      mention ? h('small', { class: 'tresorerie-mention', dataset: { role: 'mention-etat' } }, mention) : null,
+      zoneMeme(l));
+  }
+  // 200 : la même facture sur deux lignes, dont celle en trop est payée : l'alerte jaune des deux côtés, le bouton sur la ligne gardée. Sinon : rien de plus dans la case.
+  function zoneMeme(l) {
+    const m = l.meme_payee;
+    if (!m) return null;
+    return h('div', { class: 'tresorerie-meme-zone' },
+      h('div', { class: 'tresorerie-meme-ligne' }, h('span', { class: 'tresorerie-ecart', dataset: { role: 'meme-payee' } }, phraseMemePayee(m)),
+        iconeInfo(bulleMemePayee(m), TEXTES_MEME.bulle, { roleTexte: 'bulle-meme-payee' })),
+      m.role === 'gardee' && m.report_possible && !m.deux_payees ? boutonReporter(l, { donnees, surFin: () => rechargerApresEcriture() }) : null);
   }
   function cellulesImpression(l) {
     const mention = mentionEtat(l);

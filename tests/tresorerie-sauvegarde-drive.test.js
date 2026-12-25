@@ -11,7 +11,7 @@ import { validerConfiguration, ConfigurationAbsente } from '../functions/src/bas
 import { SQL_CATALOGUE_RELATIONS, SQL_CATALOGUE_FONCTIONS } from '../functions/src/base/porte-requetes.js';
 import { ErreurConnexionBase } from '../functions/src/base/cloudsql.js';
 import {
-  creerServiceTresorerie, SQL_ACCES, SQL_AUJOURDHUI, SQL_ECARTS_INSTALLES, SQL_ECHEANCES, SQL_COPIE, SQL_SAUVEGARDE_INSTALLEE, LECTURES_SAUVEGARDE, CODES_ECHEC_COPIE,
+  creerServiceTresorerie, SQL_ACCES, SQL_AUJOURDHUI, SQL_ECARTS_INSTALLES, SQL_MEME_PAYEE_INSTALLEE, SQL_ECHEANCES, SQL_COPIE, SQL_SAUVEGARDE_INSTALLEE, LECTURES_SAUVEGARDE, CODES_ECHEC_COPIE,
 } from '../functions/src/base/tresorerie-base.js';
 import { SQL_PREVISION, SQL_PREVISION_SEMAINES, SQL_PREVISION_LIGNES } from '../functions/src/base/tresorerie-prevision.js';
 import { SQL_ENTRER_COPIE, SQL_NOTER_COPIE, SQL_REMISE, MESSAGE_ALERTE_COPIE_ECHEC, ligneDeJournalCopie } from '../functions/src/base/tresorerie-copie.js';
@@ -65,6 +65,7 @@ function fausseBase({ aujourdhui = '2026-12-15', installees = 6, erreurSur = nul
         if (sql === SQL_AUJOURDHUI) return { rows: [{ aujourdhui }] };
         if (sql === SQL_ECHEANCES) return { rows: [ligne(1), ligne(2, { nom: 'Société B', montant_signe: '-100.00' })] };
         if (sql === SQL_ECARTS_INSTALLES) return { rows: [{ installee: false }] };   // 199 pas installée : aucune alerte
+        if (sql === SQL_MEME_PAYEE_INSTALLEE) return { rows: [{ installee: false }] };   // 200 pas installée : aucune alerte
         if (sql === SQL_PREVISION) return { rows: sansPrevision ? [] : [RESUME] };
         if (sql === SQL_PREVISION_SEMAINES) return { rows: SEMAINES };
         if (sql === SQL_PREVISION_LIGNES) return { rows: [] };

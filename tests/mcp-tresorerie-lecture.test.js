@@ -9,7 +9,7 @@ import { creerGestionnaire } from '../functions/src/mcp/gestionnaire.js';
 import { outilsDeLaMaison } from '../functions/src/mcp/outils-maison.js';
 import { OUTILS } from '../functions/src/mcp/outils/index.js';
 import { OUTILS_TRESORERIE, MESSAGE_TRESORERIE_SOUCI, lire_echeancier_tresorerie } from '../functions/src/mcp/outils/tresorerie.js';
-import { creerServiceTresorerie, ACTIONS_TRESORERIE, SQL_ACCES, SQL_AUJOURDHUI, SQL_ECHEANCES, SQL_COPIE, SQL_ECARTS_INSTALLES, SQL_ECARTS_PAYES, SQL_SOCIETES, SQL_SOCIETES_ECRAN, SQL_FOURNISSEURS_LIBRES, SQL_REPETITIONS, ligneBrute } from '../functions/src/base/tresorerie-base.js';
+import { creerServiceTresorerie, ACTIONS_TRESORERIE, SQL_ACCES, SQL_AUJOURDHUI, SQL_ECHEANCES, SQL_COPIE, SQL_ECARTS_INSTALLES, SQL_ECARTS_PAYES, SQL_MEME_PAYEE_INSTALLEE, SQL_MEME_PAYEE, SQL_SOCIETES, SQL_SOCIETES_ECRAN, SQL_FOURNISSEURS_LIBRES, SQL_REPETITIONS, ligneBrute } from '../functions/src/base/tresorerie-base.js';
 import { ACTIONS_ASSISTANT_TRESORERIE, VOIES_ASSISTANT_TRESORERIE, VUES_ASSISTANT, SQL_ASSISTANT_INSTALLE, SQL_ENTRER_ASSISTANT, SQL_MARQUES_ECHEANCES, SQL_MARQUES_SOCIETES, euros } from '../functions/src/base/tresorerie-assistant.js';
 import { construireTableau } from '../functions/src/base/tresorerie-onglets.js';
 import { construirePrevision, SQL_PREVISION, SQL_PREVISION_SEMAINES, SQL_PREVISION_LIGNES } from '../functions/src/base/tresorerie-prevision.js';
@@ -82,6 +82,7 @@ function fausseBase({ donnees = DONNEES, installe = { tresorerie: true, assistan
         if (sql === SQL_ACCES) return { rows: [{ ouvert: listee }] };
         const lues = {
           [SQL_AUJOURDHUI]: [{ aujourdhui: JOUR }], [SQL_ECHEANCES]: donnees.lignes, [SQL_COPIE]: [{}], [SQL_ECARTS_INSTALLES]: [{ installee: (donnees.ecarts ?? null) !== null }], [SQL_ECARTS_PAYES]: donnees.ecarts ?? [],
+          [SQL_MEME_PAYEE_INSTALLEE]: [{ installee: (donnees.memes ?? null) !== null }], [SQL_MEME_PAYEE]: donnees.memes ?? [],
           [SQL_MARQUES_ECHEANCES]: marques ?? marquesEcheances(donnees.lignes), [SQL_MARQUES_SOCIETES]: marques ?? donnees.societes.map((s) => ({ id: s.id, salaires: s.salaires })),
           [SQL_PREVISION]: donnees.resume ? [donnees.resume] : [], [SQL_PREVISION_SEMAINES]: donnees.semaines, [SQL_PREVISION_LIGNES]: donnees.previsionLignes,
           [SQL_SOCIETES_ECRAN]: donnees.societes, [SQL_FOURNISSEURS_LIBRES]: [{ id: 'f9', nom: 'Libre' }], [SQL_REPETITIONS]: donnees.repetitions, [SQL_SOCIETES]: donnees.societes,
@@ -307,7 +308,7 @@ describe('Contenu', () => {
     const cles = (o) => Object.keys(o).sort();
     const t = await lireAssistant(p, TABLEAU);
     assert.deepEqual(cles(t), ['aujourdhui', 'bandeau', 'lignes', 'limite', 'mois', 'mois_courant', 'onglets', 'page', 'total_lignes', 'totaux', 'tronque', 'vue', 'vues']);
-    for (const l of t.lignes) assert.deepEqual(cles(l), ['a_confirmer', 'date_a_verifier', 'date_piece', 'ecart_paye', 'echeance', 'echeance_id', 'etat', 'etiquette', 'famille', 'ligne_id', 'montant', 'moyen', 'nb_parts', 'nom', 'numero', 'origine', 'paye_en', 'rang', 'regle_le', 'report', 'sans_date', 'sans_montant', 'sens', 'urgent']);
+    for (const l of t.lignes) assert.deepEqual(cles(l), ['a_confirmer', 'date_a_verifier', 'date_piece', 'ecart_paye', 'echeance', 'echeance_id', 'etat', 'etiquette', 'famille', 'ligne_id', 'meme_payee', 'montant', 'moyen', 'nb_parts', 'nom', 'numero', 'origine', 'paye_en', 'rang', 'regle_le', 'report', 'sans_date', 'sans_montant', 'sens', 'urgent']);
     const pr = await lireAssistant(p, PREVISION, { detail: true });
     assert.deepEqual(cles(pr), ['a_payer_fin_mois', 'a_recevoir_fin_mois', 'aujourdhui', 'dont_en_retard', 'fin_mois', 'fin_repetitions', 'lignes', 'nb_a_recevoir_sans_date', 'nb_sans_date', 'paye_depuis', 'recu_depuis', 'rubriques', 'saisie', 'semaines', 'solde_calcule', 'va_rester']);
     for (const l of Object.values(pr.lignes)) assert.deepEqual(cles(l), ['a_confirmer', 'date_echeance', 'echeance_id', 'en_retard', 'montant', 'nom', 'numero', 'regle', 'urgent']);
@@ -326,6 +327,14 @@ describe('Contenu', () => {
     const r = await lireAssistant(service({ base: fausseBase({ donnees: { ...DONNEES, lignes: payees, ecarts } }) }), TABLEAU);
     assert.deepEqual(r.lignes.find((l) => l.ligne_id === 'l1').ecart_paye, { paye: '100.00', total: '100.00', facture: '90.00', ecart: '10.00', parts: 1, sens_change: false });
     assert.equal(r.lignes.find((l) => l.nom === 'Salaires').ecart_paye, null);
+  });
+  test('B14 « même facture payée » : liste de colonnes fermée, montant en euros ; absente : nul (200)', async () => {
+    const memes = [{ ligne_gardee_id: 'l1', ligne_payee_id: 'l-sal-1', payee_le: '2026-12-10', deux_payees: false, report_possible: true, gardee_echeance: '2026-12-20', payee_montant: '100.00', payee_moyen: 'cheque' }];
+    const r = await lireAssistant(service({ base: fausseBase({ donnees: { ...DONNEES, memes } }) }), TABLEAU);
+    assert.deepEqual(r.lignes.find((l) => l.ligne_id === 'l1').meme_payee, { role: 'gardee', autre_ligne_id: 'l-sal-1', payee_le: '2026-12-10', deux_payees: false, report_possible: true, echeance_gardee: '2026-12-20', montant: '100.00', moyen: 'cheque' });
+    assert.equal(r.lignes.find((l) => l.nom === 'Salaires').meme_payee, null);
+    const sans = await lireAssistant(service(), TABLEAU);
+    assert.ok(sans.lignes.every((l) => l.meme_payee === null));
   });
   test('M1.23 montants en texte à 2 décimales avec le signe ; absent = null, jamais zéro', async () => {
     assert.deepEqual([euros(-10000), euros(25050), euros(5), euros(-5), euros(0), euros(null), euros(undefined)], ['-100.00', '250.50', '0.05', '-0.05', '0.00', null, null]);

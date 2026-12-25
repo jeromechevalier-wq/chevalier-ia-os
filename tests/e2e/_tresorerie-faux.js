@@ -110,6 +110,8 @@ export function fenetreDe(lignes, aujourdhui) {
     type: l.type ?? null, type_raison: l.type ? null : (l.societe_id === null ? 'sans_type' : 'ancien_modele'),
     // 199 : une ligne payée en écart (`ecart_paye` posé par l'essai) : comme le serveur, l'écart et le montant noté au paiement.
     ...(l.ecart_paye && l.regle_le ? { ecart_paye: l.ecart_paye, montant_paye: Math.abs(l.montant_signe) } : {}),
+    // 200 : la même facture sur deux lignes (`meme_payee` posé par l'essai), comme le serveur.
+    ...(l.meme_payee ? { meme_payee: l.meme_payee } : {}),
   })).sort((a, b) => (a.nom ?? '').localeCompare(b.nom ?? '', 'fr') || String(a.date_echeance).localeCompare(String(b.date_echeance)));
   const vus = new Map();
   for (const e of echeances) if (e.societe_id && !vus.has(e.societe_id)) vus.set(e.societe_id, { id: e.societe_id, nom: e.nom, sens: e.sens, famille: e.famille, salaires: false });
@@ -226,6 +228,8 @@ export async function poserFauxTresorerie(page, options = {}) {
         const vue = corps?.vue ?? 'mois';
         const r = pre[`${vue === 'mois' ? (corps?.mois ?? '') : ''}|${vue}`];   // une vue « tous les mois » ignore le mois, comme le serveur
         // T60 : `window.__sansCleEcart` = la réponse d'un serveur d'avant la 199 (aucune clé `ecart_paye` sur les lignes).
+        // 200 : après « Reporter le paiement ici », la ligne en trop n'est plus au tableau et le couple a disparu (comme une vraie relecture).
+        if (r && window.__reporte) return rep({ ...r, lignes: r.lignes.filter((l) => l.meme_payee?.role !== 'payee').map((l) => ({ ...l, meme_payee: null })), copie: opts.copie, ok: true });
         if (r && window.__sansCleEcart) return rep({ ...r, lignes: r.lignes.map(({ ecart_paye, ...l }) => l), copie: opts.copie, ok: true });
         return r ? rep({ ...r, copie: opts.copieTableau === undefined ? opts.copie : opts.copieTableau, ok: true }) : rep({ code: 'demande_invalide', message: 'Demande invalide.' }, 400);
       }
@@ -308,6 +312,7 @@ export async function poserFauxTresorerie(page, options = {}) {
         // `refusEcriture.unefois` (D2b) : seule la PREMIÈRE écriture est refusée (« Créer quand même » passe ensuite) ; `details` : le détail du refus (fiche déjà existante).
         if (opts.refusEcriture && !(opts.refusEcriture.unefois && window.__refusFait)) { window.__refusFait = true; const re = opts.refusEcriture; return rep({ code: re.code, message: re.message, ...(re.details ? { details: re.details } : {}) }, re.statut); }
         if (nom === 'tresorerie_delegation' && opts.refusDelegation) { window.__ecritures = [...(window.__ecritures ?? []), { nom, corps, refusee: true }]; return rep({ code: 'refus', message: 'Refusé.' }, 409); }   // AD5 : la délégation échoue après la création
+        if (nom === 'tresorerie_reporter_paiement') window.__reporte = true;
         if (nom === 'tresorerie_relier') window.__doublonsRetirees = [...(window.__doublonsRetirees ?? []), corps.ligne_autre_id];
         if (nom === 'tresorerie_pas_doublon') window.__doublonsFaits = [...(window.__doublonsFaits ?? []), `${corps.ligne_a_id}|${corps.ligne_b_id}`];
         window.__previsionApresSaisie = true;   // une écriture du tableau : la prévision relue est la version « après » du jeu d'essai
