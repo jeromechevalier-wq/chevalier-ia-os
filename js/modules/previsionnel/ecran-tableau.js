@@ -242,7 +242,8 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
   }
 
   // ————— Les gestes —————
-  function choisirMois(m) {
+  async function choisirMois(m) {
+    if (!(await quitterSaisie())) return;
     edition = null; historique = null; fermerPanneau(false);
     poserEtat({ mois: m });
     lire();
@@ -297,6 +298,7 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
     return panneau;
   }
   async function ouvrirPanneauCase(l, m) {
+    if (!(await quitterSaisie())) return;
     edition = null; historique = null;
     const p = assurerPanneau('case', { ligneId: l.ligne_id, mois: m, docId: null, origine: null, reperage: null });
     const jeton = ++p.jeton;
@@ -312,7 +314,8 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
     lancerReperage(p);
     rafraichirPanneau(); dessiner();
   }
-  function ouvrirPanneauDocument(docId) {
+  async function ouvrirPanneauDocument(docId) {
+    if (!(await quitterSaisie())) return;
     edition = null; historique = null;
     const p = assurerPanneau('document', { ligneId: null, mois: null, docId, origine: null, reperage: null });
     p.jeton += 1;
@@ -372,6 +375,7 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
 
   // La fenêtre « Documents du mois » : sur un mois validé, ajouter ou retirer demande d'abord « Rouvrir le mois ».
   async function ouvrirFenetreDocuments() {
+    if (!(await quitterSaisie())) return;
     if (!reponse || reponse.aucun_fichier) return;
     const assurerOuvert = async () => {
       if (reponse.mois_etat?.etat !== 'valide') return true;
@@ -444,7 +448,47 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
   }
 
   // ————— Corriger une case au crayon (PR 7) : le geste des Factures. Tout est écrit par les actions de la porte ; l'écran ne calcule rien. —————
-  function ouvrirSaisie(l, c, m) {
+  /**
+   * La saisie en cours, avant tout autre geste de l'écran (25/12/2026) : le montant tapé est enregistré comme avec « Entrée ». Faux : elle reste ouverte (nombre illisible,
+   * enregistrement refusé, « mois déjà validé » annulé) et le geste demandé ne se fait pas, pour ne rien perdre.
+   */
+  async function quitterSaisie() {
+    const ed = edition;
+    if (!ed || ed.occupe) return true;   // rien en saisie, ou déjà en route
+    const l = reponse?.lignes.find((x) => x.ligne_id === ed.ligneId);
+    if (!l) return true;
+    await enregistrer(l, l.cases?.[ed.mois]);
+    return edition !== ed;
+  }
+
+  /** Un clic ailleurs enregistre. Les boutons et les liens ne passent pas par ici : chaque geste de l'écran appelle `quitterSaisie` lui-même (un redessin pendant le clic le ferait perdre). */
+  let appuiDansSaisie = false;   // un texte sélectionné dans le champ et relâché dehors n'est pas un clic ailleurs
+  const dansSaisie = (cible) => !!cible?.closest?.('td.previsionnel-en-saisie');
+  const appui = (e) => { appuiDansSaisie = dansSaisie(e.target); };
+  const clicAilleurs = (e) => {
+    const depuisSaisie = appuiDansSaisie; appuiDansSaisie = false;
+    if (!edition || depuisSaisie || dansSaisie(e.target) || e.target.closest?.('button, a, input, select, textarea, label, summary, [role="button"], [role="menu"], .voile-dialogue, .toast')) return;
+    void quitterSaisie();
+  };
+  document.addEventListener('pointerdown', appui, true);
+  document.addEventListener('click', clicAilleurs, true);
+
+  /** L'écran est quitté (menu, onglet) avec un montant tapé : il part quand même ; ce qui n'a pas pu s'écrire est dit. */
+  function enregistrerEnPartant() {
+    const ed = edition;
+    if (!ed || ed.occupe) return;
+    const lu = lireMontantSaisi(ed.texte);
+    const nouveau = lu.vide ? null : lu.centimes;
+    if (!lu.erreur && nouveau === ed.initial) return;
+    const perdu = () => toast('Prévisionnel : le montant tapé n’a pas été enregistré.', { type: 'erreur' });
+    if (lu.erreur) { perdu(); return; }
+    donnees.changerMontant({ ligneId: ed.ligneId, mois: ed.mois, montant: nouveau, ancienneVue: ed.initial, confirme: false }).then((r) => { if (r?.confirmation_requise) perdu(); }, perdu);
+  }
+
+  async function ouvrirSaisie(ligne, avant, m) {
+    if (!(await quitterSaisie())) return;
+    const l = reponse?.lignes.find((x) => x.ligne_id === ligne.ligne_id) ?? ligne;   // relue après l'enregistrement
+    const c = l.cases?.[m] ?? avant;
     historique = null;
     edition = { ligneId: l.ligne_id, mois: m, texte: montantSaisie(c?.valeur), initial: Number.isInteger(c?.valeur) ? c.valeur : null, erreur: '', occupe: false };
     dessiner();
@@ -519,6 +563,7 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
   }
 
   async function ouvrirHistorique(l, m, c) {
+    if (!(await quitterSaisie())) return;
     edition = null;
     const h_ = { ligneId: l.ligne_id, mois: m, etat: 'charge', changements: [] };
     historique = h_;
@@ -531,6 +576,7 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
   // ————— Valider, rouvrir (PR 7) : on avertit, on ne bloque jamais —————
   async function valider() {
     if (occupe || !reponse || reponse.aucun_fichier) return;
+    if (!(await quitterSaisie()) || occupe) return;
     const avert = avertissementsValidation({ aSaisir: compterASaisir(reponse), questions: nbQuestionsAffichees(reponse), nonRange: reponse.non_range });
     if (avert.length && !(await confirmer(`Valider ${titreMois(reponse.annee, reponse.mois)} ?`, avert.join(' '), { libelleOk: TEXTES.validerQuandMeme }))) return;
     occupe = true; dessiner();
@@ -549,6 +595,7 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
   }
   async function rouvrir() {
     if (occupe || !reponse || reponse.aucun_fichier) return;
+    if (!(await quitterSaisie()) || occupe) return;
     occupe = true; dessiner();
     try { await donnees.rouvrirMois({ annee: reponse.annee, mois: reponse.mois }); } catch (e) {
       occupe = false;
@@ -560,7 +607,8 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
     await lire(true);
   }
 
-  function telecharger() {
+  async function telecharger() {
+    if (!(await quitterSaisie())) return;
     donnees.telecharger({ annee: reponse.annee }).then((r) => {
       if (r?.aucun_fichier || !r?.contenu) { toast('Aucun fichier à télécharger.', { type: 'erreur' }); return; }
       enregistrerFichier(r);
@@ -577,6 +625,7 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
   }
 
   async function deposer() {
+    if (!(await quitterSaisie())) return;
     const fait = await ouvrirDepot({ donnees });
     if (!fait || !vivant) return;
     if (fait.ancien) {
@@ -641,5 +690,5 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
   }
 
   demarrer(false);
-  return () => { vivant = false; panneau?.ctl.arreter(); panneau = null; };
+  return () => { document.removeEventListener('pointerdown', appui, true); document.removeEventListener('click', clicAilleurs, true); enregistrerEnPartant(); vivant = false; panneau?.ctl.arreter(); panneau = null; };
 }

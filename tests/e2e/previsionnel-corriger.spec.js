@@ -90,6 +90,40 @@ test('7.1 saisie : Entrée enregistre le montant en centimes ; des lettres donne
 /** Le crayon d'une autre ligne du mois choisi. */
 const autreCrayon = (page) => tout(page).locator('tr.previsionnel-ligne').filter({ hasNotText: 'Produit 1' }).locator('td[data-mois="1"] [data-action="corriger"]').last(); // loin de la case en saisie (sa fenêtre couvre la ligne d'en dessous)
 // 22/12/2026 (relecture Fable de la PR 1311, même course que la fiche facture) : pendant la relecture qui suit « Entrée », un crayon ouvert ne montre jamais l'ancien montant.
+test('7.1 saisie (B2, 25/12) : sans « Entrée », un clic ailleurs ou un autre bouton de l\'écran enregistre ; rien de changé : rien n\'est écrit ; nombre illisible : le bouton attend', async ({ page }) => {
+  await ouvrir(page);
+  const cellule = caseDe(page, 'Produit 1');
+  const champ = cellule.locator('input[data-saisie="montant"]');
+  const saisir = async (texte) => { await cellule.locator('[data-action="corriger"]').click(); await champ.fill(texte); };
+  const ailleurs = () => page.getByRole('heading', { level: 1 }).click();
+  const montants = async () => (await appels(page, 'previsionnel_changer_montant')).map((a) => a.montant);
+  await cellule.locator('[data-action="corriger"]').click();
+  await ailleurs();
+  await expect(champ).toHaveCount(0);
+  expect(await montants()).toEqual([]);
+  await saisir('1 500');
+  await cellule.locator('[data-role="valeur-lue"]').click(); // un clic dans la bulle de la case n'enregistre pas
+  await expect(champ).toHaveCount(1);
+  await ailleurs();
+  await expect(champ).toHaveCount(0);
+  await expect.poll(() => montants()).toEqual([150000]);
+  // Un autre crayon : la première case est enregistrée, puis l'autre s'ouvre.
+  await saisir('1 600');
+  await autreCrayon(page).click();
+  await expect.poll(() => montants()).toEqual([150000, 160000]);
+  await expect(champ).toHaveCount(0);
+  await expect(tout(page).locator('input[data-saisie="montant"]')).toHaveCount(1);
+  await tout(page).locator('input[data-saisie="montant"]').press('Escape');
+  // « Valider le mois » : le montant tapé part avant la validation.
+  await saisir('abc');
+  await tout(page).locator('[data-action="valider-mois"]').click();
+  await expect(cellule.locator('[data-erreur="montant"]')).toContainText('écris un nombre');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await champ.fill('1 700');
+  await tout(page).locator('[data-action="valider-mois"]').click();
+  await expect.poll(() => montants()).toEqual([150000, 160000, 170000]);
+});
+
 test('7.1 relecture lente après « Entrée » : crayons grisés le temps de la relecture ; le crayon rouvert montre le montant enregistré', async ({ page }) => {
   await ouvrir(page);
   await page.evaluate(() => { window.__lenteurLecture = 1500; });

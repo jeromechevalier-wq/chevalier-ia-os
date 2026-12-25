@@ -82,3 +82,13 @@ test('MC-6 dans controles.js, « ≠ » ne reste que dans `phraseConstat` (jamai
   assert.equal(code.length, 2);
   for (const l of code) assert.match(l, /phraseConstat: `[^`]*≠/);
 });
+
+test('B4 (essais du 25/12) : facture lue sans IA (code, Factur-X, relue par le code) : « Nos contrôles » ne parle pas de l’IA', () => {
+  const sans = [{ lecture: 'code' }, { lecture: 'xml' }, { lecture: 'ia', relecture: { lignes_remplacees: { avant: 1, apres: 1 } } }];
+  for (const extraction of sans) {
+    const j = controleLignes({ lignes_etat: 'lues', lignes_somme_ht: 100, montant_ht: 100, extraction }, lignes);
+    assert.deepEqual([j.titre, eu(j.phrase)], ['Toute la facture est lue', 'L’addition des lignes lues donne bien le total hors taxe écrit en bas : 100,00 €.']);
+    for (const c of [fausse(90, 100, extraction), fausse(110, 100, extraction), controleTotaux({ ...extraction, montant_ht: 100, montant_tva: 20, montant_ttc: 130 })]) assert.doesNotMatch(`${c.titre} ${c.phrase}`, /l’IA/i);
+  }
+  assert.equal(controleLignes({ lignes_etat: 'lues', lignes_somme_ht: 100, montant_ht: 100, extraction: { lecture: 'ia' } }, lignes).titre, 'L’IA a lu toute la facture');
+});

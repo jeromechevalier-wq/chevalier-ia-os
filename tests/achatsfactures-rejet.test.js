@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { MOTIFS_REJET, TEXTES_REJET, raisonRejetGrise, avertissementsRejet, corpsRejet, motifEnTexte, messageErreurRejet, factureApresRejet, nomFactureRejetee,
   texteVignetteRejet, texteOuvrir, texteRemise } from '../js/modules/achatsfactures/rejet-logique.js';
 import { creerDonneesExaminer } from '../js/modules/achatsfactures/donnees-examiner.js';
-import { noterOrdre, ordreAutour, ouvrirParLaListe, retirerDeOrdre, oublierOrdre, surFactureRemise, annoncerFactureRemise } from '../js/modules/achatsfactures/suite-factures.js';
+import { noterOrdre, ordreAutour, encoreATraiter, ouvrirParLaListe, retirerDeOrdre, oublierOrdre, surFactureRemise, annoncerFactureRemise } from '../js/modules/achatsfactures/suite-factures.js';
 import { DUREE_ANNULATION, MESSAGE_REMIS } from '../js/modules/achatsfactures/logique.js';
 import { controleDoublon } from '../js/modules/achatsfactures/controles.js';
 import { navigationAutour } from '../js/modules/achatsfactures/navigateur.js';
@@ -153,6 +153,15 @@ describe('Rejeter une facture (spec 10, PR 10c)', () => {
     surFactureRemise(() => { throw new Error('écouteur en panne'); });
     annoncerFactureRemise('f1'); sans(); annoncerFactureRemise('f2');
     assert.deepEqual(recus, ['f1']);
+  });
+
+  test('B3 (essais du 25/12) : après un rejet, une facture finie ou rejetée n’est pas ouverte ; plus rien à traiter : la liste', () => {
+    const fini = { statut: 'acceptee', avancement: { chantiers: { pct: 100 } } };
+    noterOrdre([{ id: 'a', statut: 'a_valider' }, { id: 'b', ...fini }, { id: 'c', statut: 'refusee' }, { id: 'd', statut: 'a_valider' }], () => {});
+    assert.equal(factureApresRejet(encoreATraiter(ordreAutour('a').ids, 'a'), 'a'), 'd');
+    noterOrdre([{ id: 'a', statut: 'a_valider' }, { id: 'b', ...fini }], () => {});
+    assert.equal(factureApresRejet(encoreATraiter(ordreAutour('a').ids, 'a'), 'a'), null);
+    oublierOrdre();
   });
 
   test('2 et 15 (relecture Fable) : base Cloud SQL sans la migration 113 (pas_installe) : ancien refus pour une facture à valider, réouverture pour l’annulation ; Supabase de même, motif coupé à 500', async () => {
