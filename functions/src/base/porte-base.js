@@ -231,6 +231,9 @@ export const LECTURES_NAVIGATEUR = Object.freeze([
   // Liste des factures (20/12/2026, migration 135) : l'avancement de chaque facture (sommes par facture de v_affectation_lignes), lu par la liste et par le chiffre
   // « Factures en cours » du menu (compteurs_menu). Lecture seule ; pas ouverte à l'assistant ; jamais n8n (LECTURES_INTERDITES_N8N). Sans la vue : l'écran se replie seul.
   'v_factures_avancement',
+  // Une seule colonne « Chantier » (25/12/2026, migration 204) : la même chose que 135, plus les sommes du rond « 3 · Chantier » de la fiche ; lue par la liste seulement.
+  // Lecture seule ; pas ouverte à l'assistant ; jamais n8n. Sans la vue : la liste lit 135, la colonne « Chantier » dit « – ⓘ ».
+  'v_factures_avancement_etape',
   // AF5a (20/12/2026, migration 136) : le chantier lu sur chaque bon et sa proposition (étape « Chantiers »), et la table Réglages › Achats › « Noms de chantiers lus ».
   // Lecture de secours : base sans 136, aucune proposition et la section dit « pas encore installé ». La table noms_chantiers_lus n'est jamais ouverte en direct.
   'v_chantiers_lus_bons', 'v_noms_chantiers_lus',
@@ -416,7 +419,7 @@ export const MARQUE_N8N_FERMEE = 'porte_n8n_fermee';
  * n8n n'atteint la base que par cette porte : il reste donc hors des vues d'affectation. La lecture par la porte ne nomme qu'une relation (aucune jointure, « select »
  * ne prend que des colonnes de cette relation, porte-requetes.js) : aucune autre route ne permet de nommer ces vues.
  */
-export const LECTURES_INTERDITES_N8N = Object.freeze(['factures_rejets', 'v_factures_a_reclamer', 'v_factures_meme_possible', 'v_factures_meme_montants', 'v_factures_saisie_ecarts', 'factures_meme_confirmes', 'factures_meme_refus', 'v_factures_meme_confirmees', 'factures_saisie_ecarts_gardes', 'v_affectation_lignes', 'v_affectation_endroits', 'v_factures_destinations', 'v_factures_affectees', 'affectations_reparties', 'v_affectations_reparties_ecarts', 'v_factures_avancement',
+export const LECTURES_INTERDITES_N8N = Object.freeze(['factures_rejets', 'v_factures_a_reclamer', 'v_factures_meme_possible', 'v_factures_meme_montants', 'v_factures_saisie_ecarts', 'factures_meme_confirmes', 'factures_meme_refus', 'v_factures_meme_confirmees', 'factures_saisie_ecarts_gardes', 'v_affectation_lignes', 'v_affectation_endroits', 'v_factures_destinations', 'v_factures_affectees', 'affectations_reparties', 'v_affectations_reparties_ecarts', 'v_factures_avancement', 'v_factures_avancement_etape' /* 204 */,
   'v_chantiers_lus_bons', 'v_noms_chantiers_lus', 'noms_chantiers_lus', // 136 (AF5a) : propositions et écritures retenues, jamais n8n
   'v_chantiers_lus_factures', // 166 : le chantier lu en tête d'une facture sans bon
   'v_chantiers_vendu', 'v_chantiers_vendus_historique', 'v_rentabilite_chantiers', 'chantiers_vendus', 'rentabilite_modes', // 187 (rentabilité) : vues et tables, jamais n8n

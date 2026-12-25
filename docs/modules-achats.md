@@ -369,6 +369,12 @@ Sur la ligne « IBAN » de « Nos contrôles » d'une facture (`js/modules/achat
 - **Fiche d'une facture** : « Rejeter la facture » (ou « Annuler le rejet ») est un bouton normal à droite de la ligne des étapes ; même fenêtre et même porte qu'avant.
 - Tri, filtre et export (« BL (%) », « Chantiers (%) », « Catégories (%) », en nombre) sur les trois colonnes.
 
+## Liste des factures : une seule colonne « Chantier » (25/12/2026, migration 204 pas installée)
+
+- Les colonnes « Chantiers » et « Catégories » deviennent UNE colonne « Chantier » (« Chantier (avancement) » dans « Colonnes » et « Filtres ») : le pourcentage du rond « 3 · Chantier » de la fiche (une ligne est faite quand son chantier est choisi et sa catégorie posée ou inutile).
+- La liste lit la vue `v_factures_avancement_etape` (204) ; base sans elle : la vue 135, et la colonne dit « – ⓘ ». Le chiffre du menu, « Factures en cours », le tableau de bord et le rapport gardent leur règle (135).
+- Les anciens filtres (`chantiers_faits`, `categories_faites`) et tris restent compris (adresses, vues enregistrées) sans être proposés. Export : « Chantier (%) ».
+
 ## Comparer deux factures de même numéro (A21, 22/12/2026, aucune migration)
 
 - **Où** : seulement sous l'alerte « Attention : Une facture de ce fournisseur porte déjà ce numéro. Ouvrir l'autre facture » du cadre « La facture » de la fiche (vue `v_factures_doublons_possibles`). Trois petits boutons : « ⇄ Comparer les deux factures » (jaune), « Garder celle-ci » et « Rejeter celle-ci ». Jamais dans « Nos contrôles », ni dans la liste, ni dans la fiche de l'autre facture ouverte par « Comparer » (décision du 22/12/2026). Compte en lecture seule : les deux gestes d'écriture sont grisés (« Comparer » reste).

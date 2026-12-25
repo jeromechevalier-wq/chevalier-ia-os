@@ -3,15 +3,19 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { pourcentageChantiers, pourcentageCategories } from '../js/modules/achatsfactures/affectation-logique.js';
+import { pourcentageChantiers, pourcentageCategories, pourcentageEtape } from '../js/modules/achatsfactures/affectation-logique.js';
 import {
   pourcentDeSommes, chantiersDeSommes, categoriesDeSommes, avancementDeSommes, poserAvancement, estEnCours, estRejetee, nombreAvancement, textePourcent, avancementCorrespond,
-  VUE_AVANCEMENT, COLONNES_AVANCEMENT,
+  VUE_AVANCEMENT, COLONNES_AVANCEMENT, VUE_AVANCEMENT_ETAPE, lireAvancementListe, etapeDeSommes,
 } from '../js/modules/achatsfactures/logique.js';
 import { VUES_FACTURES, VUES_RETIREES, vueParId, appliquerVue, vueLisible, vueDeSegments, adresseDeVue, TEXTES_VIDE_VUE, VUE_A_VALIDER, filtresBaseDeLaVue } from '../js/modules/achatsfactures/vues.js';
 import { compterAExaminer, nombreAExaminer } from '../js/modules/achatsfactures/compteur-menu.js';
 import { CRITERES_VIDES, filtrer, trier, pastillesFiltres, retirerCritere, nombreFiltres, colonneFiltree, COLONNES_AVANCEMENT_FILTRE, MOT_REJETEE, avancementAbsent, lireAvancement, ETATS_AVANCEMENT } from '../js/modules/achatsfactures/logique.js';
 import { etatValide, etatInitial, CLES_FILTRES_RECENTES } from '../js/modules/achatsfactures/etat-vues.js';
+import { colonnesVisibles } from '../js/modules/achatscommun/preferences-listes.js';
+import { etatDeRequete, requeteDeEtat } from '../js/modules/achatsfactures/adresse-etat.js';
+import { adresseACategoriser } from '../js/modules/tableauachats/rapport-logique.js';
+import { adresseFactures } from '../js/modules/tableauachats/une-page-logique.js';
 import { facturesCsv, ENTETES_FACTURES } from '../js/modules/achatsfactures/export-csv.js';
 import { LECTURES_NAVIGATEUR, LECTURES_ASSISTANT, LECTURES_INTERDITES_N8N } from '../functions/src/base/porte-base.js';
 
@@ -190,8 +194,8 @@ test('L4b panne de la vue 135 (21/12/2026, « la liste reste ouverte ») : toute
   assert.match(lire('js/modules/achatsfactures/ecran.js'), /panne: BULLE_AVANCEMENT_PANNE/);
 });
 
-test('L5 les trois colonnes se trient, se filtrent et s’exportent (en nombre) ; « Décidée le/par » cachée par défaut ; « acceptée malgré une alerte » reste un filtre', () => {
-  assert.deepEqual(COLONNES_AVANCEMENT_FILTRE.map((c) => c.libelle), ['BL', 'Chantiers', 'Catégories']);
+test('L5 les colonnes (anciennes comprises) se trient, se filtrent et s’exportent (en nombre) ; « Décidée le/par » cachée par défaut ; « acceptée malgré une alerte » reste un filtre', () => {
+  assert.deepEqual(COLONNES_AVANCEMENT_FILTRE.map((c) => c.libelle), ['BL', 'Chantier']);
   // Tri : par nombre ; « – » et rejetée toujours en dernier, dans les deux sens.
   assert.deepEqual(ids(trier(AVEC, { critere: 'avchantiers', sens: 'asc' })).slice(0, 4), ['f-zero', 'f-moitie', 'f-fini', 'f-sans-ligne']);
   assert.deepEqual(ids(trier(AVEC, { critere: 'avchantiers', sens: 'desc' })).slice(0, 4), ['f-fini', 'f-sans-ligne', 'f-moitie', 'f-zero']);
@@ -211,11 +215,9 @@ test('L5 les trois colonnes se trient, se filtrent et s’exportent (en nombre) 
   const p = pastillesFiltres(c, (d) => d);
   assert.deepEqual(p.map((x) => x.libelle), ['Chantiers : sous 100 %', 'Catégories : 100 %', 'Comptée malgré une alerte']);
   assert.equal(nombreFiltres(p.reduce((acc, x) => retirerCritere(acc, x), c)), 0);
-  // Export : trois colonnes en nombre (vide sans nombre ou pour une facture rejetée).
-  assert.deepEqual(ENTETES_FACTURES.slice(-4), ['BL (%)', 'Chantiers (%)', 'Catégories (%)', 'Test']);
-  const lignes = facturesCsv(AVEC).split('\r\n').slice(1, -1).map((l) => l.split(';').slice(-4, -1));
-  assert.deepEqual(lignes, [['', '0,00', '0,00'], ['', '50,00', '55,00'], ['', '100,00', '100,00'], ['', '100,00', ''], ['', '', ''], ['', '', ''], ['', '', '']]);
-  // Colonnes de la page : plus de « Statut » ; BL, Chantiers, Catégories après « Montant TTC » ; « Décidée le/par » sur demande.
+  // Export : les colonnes en nombre (vide sans nombre ou pour une facture rejetée).
+  assert.deepEqual(ENTETES_FACTURES.slice(-3), ['BL (%)', 'Chantier (%)', 'Test']);
+  // Colonnes de la page : plus de « Statut » ; BL, Chantier après « Montant TTC » ; « Décidée le/par » sur demande.
   const ecran = lire('js/modules/achatsfactures/ecran.js');
   const bloc = ecran.slice(ecran.indexOf('const COLONNES_VUES = ['), ecran.indexOf('];', ecran.indexOf('const COLONNES_VUES = [')));
   assert.doesNotMatch(bloc, /id: 'statut'/);
@@ -238,4 +240,121 @@ test('L6 base sans la vue 135 : aucune erreur ; « Factures en cours » redevien
   assert.match(migration, /grant select on public\.v_factures_avancement to porte;/);
   assert.match(migration, /with \(security_invoker = true\)/);
   assert.doesNotMatch(migration.replace(/--.*$/gm, ''), /\b(insert|update|delete|alter table|create table|drop)\b/i, 'vue additive : aucune donnée modifiée');
+});
+
+// ---------------------------------------------------------------- une seule colonne « Chantier » (25/12/2026, migration 204)
+// LES MÊMES cas que outils/base/tests/204_factures_avancement_etape.sql (E1 à E8) : `rangees` = ce que la fiche lit ; `attendu` = « morceaux:reste:montants:total:fait » de la vue.
+const partE = (ligne, m, ou, cat, utile = true) => ({ rangee: 'ligne', ligne_id: ligne, part_montant_ht: m, ou, categorie: cat, categorie_utile: utile });
+const autreE = (rangee, m, ou, utile = true) => ({ rangee, ligne_id: null, part_montant_ht: m, ou, categorie: null, categorie_utile: utile });
+const CAS_ETAPE = [
+  { nom: 'E1 faite, et chantier sans catégorie', attendu: '2:1:2:100.00:58.00', pct: 58, rangees: [partE(1, '58.00', 'chantier', 'materiaux'), partE(2, '42.00', 'chantier', null)] },
+  { nom: 'E2 catégorie sans chantier', attendu: '1:1:1:100.00:-', pct: 0, rangees: [partE(1, '100.00', 'a_choisir', 'materiaux')] },
+  { nom: 'E3 aucun chantier sans catégorie', attendu: '2:0:2:100.00:100.00', pct: 100, rangees: [partE(1, '60.00', 'aucun', null, false), partE(2, '40.00', 'aucun', null, false)] },
+  { nom: 'E4 partage, une part à choisir', attendu: '1:1:1:100.00:-', pct: 0, rangees: [partE(1, '30.00', 'chantier', 'materiaux'), partE(1, '70.00', 'a_choisir', 'materiaux')] },
+  { nom: 'E5 reste non réparti', attendu: '3:2:3:100.00:50.00', pct: 50, rangees: [partE(1, '50.00', 'chantier', 'materiaux'), partE(2, '40.00', 'a_choisir', null), autreE('reste', '10.00', 'a_choisir')] },
+  { nom: 'E6 facture sans ligne', attendu: '1:1:1:100.00:-', pct: 0, rangees: [autreE('toute_la_facture', '100.00', 'a_choisir')] },
+  { nom: 'E6b sans ligne, chantier choisi', attendu: '1:0:1:100.00:100.00', pct: 100, rangees: [autreE('toute_la_facture', '100.00', 'chantier')] },
+  { nom: 'E7 aucun montant', attendu: '2:2:0:-:-', pct: null, rangees: [partE(1, null, 'a_choisir', null), partE(2, null, 'a_choisir', null)] },
+  { nom: 'E8 ligne sans montant à faire', attendu: '2:1:1:100.00:100.00', pct: 99, rangees: [partE(1, '100.00', 'chantier', 'materiaux'), partE(2, null, 'a_choisir', null)] },
+];
+const sommesEtape = (attendu) => {
+  const [n, r, m, t, f] = attendu.split(':').map((v) => (v === '-' ? null : v));
+  return { etape_morceaux: Number(n), etape_reste: Number(r), etape_montants: Number(m), etape_total_ht: t, etape_fait_ht: f };
+};
+const facture = (id) => ({ id, statut: 'a_valider' });
+
+test('A1-1 etapeDeSommes rend le même résultat que pourcentageEtape, cas par cas (jamais 100 tant qu’il reste un morceau)', () => {
+  for (const cas of CAS_ETAPE) {
+    const liste = etapeDeSommes(sommesEtape(cas.attendu));
+    assert.deepEqual(liste, pourcentageEtape(cas.rangees), cas.nom);
+    assert.equal(liste.pct, cas.pct, cas.nom);
+    if (cas.pct === null) assert.equal(liste.raison, 'sans_montant', cas.nom);
+  }
+  const sansEtape = poserAvancement([facture('a')], [{ facture_id: 'a' }]);
+  assert.equal(sansEtape[0].avancement.etape, undefined, 'base sans 204 : pas de clé, la colonne dit « pas encore disponible »');
+  assert.equal(poserAvancement([facture('a')], [], { etape: true })[0].avancement.etape.raison, 'non_lu');
+});
+
+test('A1-2 filtre, tri, pastille et adresse de la colonne « Chantier »', () => {
+  const liste = poserAvancement(['a', 'b', 'c'].map(facture), [
+    { facture_id: 'a', ...sommesEtape('2:0:2:100.00:100.00') }, { facture_id: 'b', ...sommesEtape('2:1:2:100.00:58.00') }, { facture_id: 'c', ...sommesEtape('2:2:0:-:-') },
+  ], { etape: true });
+  const f = (avEtape) => filtrer(liste, { ...CRITERES_VIDES, avEtape }).map((x) => x.id);
+  assert.deepEqual([f('a_faire'), f('fini'), f('sans')], [['b'], ['a'], ['c']]);
+  assert.deepEqual(trier(liste, { critere: 'avetape', sens: 'asc' }).map((x) => x.id), ['b', 'a', 'c']);
+  assert.deepEqual(trier(liste, { critere: 'avetape', sens: 'desc' }).map((x) => x.id), ['a', 'b', 'c']);
+  const c = { ...CRITERES_VIDES, avEtape: 'a_faire' };
+  const p = pastillesFiltres(c, (d) => d);
+  assert.deepEqual(p.map((x) => x.libelle), ['Chantier : sous 100 %']);
+  assert.equal(colonneFiltree(c, 'avetape'), true); assert.equal(colonneFiltree(c, 'chantier'), false); assert.equal(nombreFiltres(retirerCritere(c, p[0])), 0);
+  const { etat } = etatDeRequete('etape_chantier=a_faire&tri=avetape', 'toutes');
+  assert.equal(etat.filtresAjoutes.avEtape, 'a_faire'); assert.equal(etat.tri.critere, 'avetape');
+  assert.equal(requeteDeEtat(etat), 'tri=avetape&sens=asc&etape_chantier=a_faire');
+});
+
+test('A1-3 anciennes adresses et liens du tableau de bord et du rapport : mêmes factures qu’avant, pastille retirable', () => {
+  const liste = poserAvancement(FACTURES, SOMMES, { etape: true });
+  for (const [requete, cle, attendu, libelle] of [['chantiers_faits=a_faire', 'avChantiers', ['f-zero', 'f-moitie'], 'Chantiers : sous 100 %'], ['categories_faites=fini', 'avCategories', ['f-fini'], 'Catégories : 100 %']]) {
+    const { etat, reconnus } = etatDeRequete(requete, 'toutes');
+    assert.equal(reconnus, true);
+    const criteres = { ...CRITERES_VIDES, ...etat.filtresAjoutes };
+    assert.deepEqual(filtrer(liste, criteres).map((x) => x.id), attendu);
+    const p = pastillesFiltres(criteres, (d) => d);
+    assert.deepEqual(p.map((x) => x.libelle), [libelle]);
+    assert.equal(retirerCritere(criteres, p[0])[cle], '');
+  }
+  const { etat } = etatDeRequete('tri=avchantiers&sens=asc', 'toutes');
+  assert.equal(etat.tri.critere, 'avchantiers');
+  assert.deepEqual(trier(liste, etat.tri).map((x) => x.id).slice(0, 2), ['f-zero', 'f-moitie']);
+  assert.match(adresseACategoriser({ mois: '2026-11-01' }).requete, /categories_faites=a_faire$/);
+  assert.match(adresseFactures({ tri: 'date', sens: 'desc', du: '2026-11-01', au: '2026-11-30', chantiersFaits: 'a_faire' }).requete, /chantiers_faits=a_faire$/);
+});
+
+test('A1-4 un état enregistré d’avant reste valide ; les colonnes enregistrées suivent', () => {
+  const e = etatInitial('toutes');
+  const { avEtape, ...anciens } = e.filtresAjoutes;
+  const ancien = { ...e, filtresAjoutes: { ...anciens, avChantiers: 'a_faire', avCategories: 'fini' }, tri: { critere: 'avcategories', sens: 'asc' } };
+  assert.equal(etatValide(ancien), true);
+  const colonnes = [{ id: 'fournisseur' }, { id: 'montant' }, ...COLONNES_AVANCEMENT_FILTRE.map((c) => ({ id: c.id, remplace: c.remplace })), { id: 'controles' }];
+  const connues = ['fournisseur', 'montant', 'avbl', 'avchantiers', 'avcategories', 'controles'];
+  assert.deepEqual(colonnesVisibles(colonnes, { colonnes: ['fournisseur', 'avchantiers', 'montant', 'avcategories', 'controles'], connues }), ['fournisseur', 'avetape', 'montant', 'controles']);
+  assert.deepEqual(colonnesVisibles(colonnes, { colonnes: ['fournisseur', 'montant', 'avcategories'], connues }), ['fournisseur', 'montant'], 'colonne « Chantiers » cachée : « Chantier » reste cachée');
+  assert.deepEqual(colonnesVisibles(colonnes, { colonnes: ['fournisseur', 'avetape', 'avchantiers'], connues }), ['fournisseur', 'avetape'], 'sans doublon');
+});
+
+test('A1-5 « Factures en cours » et le chiffre du menu : même règle qu’avant ; le menu ne lit que 135', async () => {
+  const avant = poserAvancement(FACTURES, SOMMES);
+  const apres = poserAvancement(FACTURES, SOMMES.map((s) => ({ ...s, ...sommesEtape('2:2:2:100.00:-') })), { etape: true });
+  assert.deepEqual(appliquerVue(apres, vueParId('a-controler')).map((x) => x.id), appliquerVue(avant, vueParId('a-controler')).map((x) => x.id));
+  const lues = [];
+  const client = { lire: async (table) => { lues.push(table); return { lignes: table === 'factures' ? FACTURES : [], tronque: false }; } };
+  await compterAExaminer(client);
+  assert.ok(lues.includes(VUE_AVANCEMENT)); assert.ok(!lues.includes(VUE_AVANCEMENT_ETAPE));
+});
+
+test('A1-5b la liste lit la vue 204 seule ; absente : 135 et `etape: false` ; panne : pas de seconde lecture', async () => {
+  const faux = (reponses) => { const lues = []; return { lues, lire: async (table) => { lues.push(table); const r = reponses[table]; if (r instanceof Error) throw r; return { lignes: r ?? [], tronque: false }; } }; };
+  const refus = (statut, codeServeur) => Object.assign(new Error(codeServeur), { statut, codeServeur });
+  let c = faux({ [VUE_AVANCEMENT_ETAPE]: [] });
+  assert.deepEqual(await lireAvancementListe(c), { etat: 'lue', lignes: [], etape: true }); assert.deepEqual(c.lues, [VUE_AVANCEMENT_ETAPE]);
+  for (const e of [refus(404, 'relation_inconnue'), refus(403, 'lecture_refusee')]) {
+    c = faux({ [VUE_AVANCEMENT_ETAPE]: e, [VUE_AVANCEMENT]: [] });
+    assert.deepEqual(await lireAvancementListe(c), { etat: 'lue', lignes: [], etape: false }); assert.deepEqual(c.lues, [VUE_AVANCEMENT_ETAPE, VUE_AVANCEMENT]);
+  }
+  c = faux({ [VUE_AVANCEMENT_ETAPE]: refus(500, 'delai_depasse') });
+  assert.equal((await lireAvancementListe(c)).etat, 'panne'); assert.deepEqual(c.lues, [VUE_AVANCEMENT_ETAPE]);
+});
+
+test('A1-6 export : une seule colonne « Chantier (%) », vide sans nombre', () => {
+  const liste = poserAvancement(['a', 'b'].map(facture), [{ facture_id: 'a', ...sommesEtape('2:1:2:100.00:58.00') }, { facture_id: 'b', ...sommesEtape('2:2:0:-:-') }], { etape: true });
+  assert.deepEqual(ENTETES_FACTURES.slice(-4), ['Chantier', 'BL (%)', 'Chantier (%)', 'Test']);
+  assert.deepEqual(facturesCsv(liste).split('\r\n').slice(1, -1).map((l) => l.split(';').slice(-3, -1)), [['', '58,00'], ['', '']]);
+});
+
+test('A1-7 la porte : 204 aux mêmes listes que 135 ; migration en lecture seule', () => {
+  for (const liste of [LECTURES_NAVIGATEUR, LECTURES_ASSISTANT, LECTURES_INTERDITES_N8N]) assert.equal(liste.includes(VUE_AVANCEMENT_ETAPE), liste.includes(VUE_AVANCEMENT));
+  const migration = lire('outils/base/migrations/204_factures_avancement_etape.sql');
+  assert.match(migration, /grant select on public\.v_factures_avancement_etape to porte;/);
+  assert.match(migration, /with \(security_invoker = true\)/);
+  assert.doesNotMatch(migration.replace(/--.*$/gm, ''), /\b(insert|update|delete|alter table|create table|drop)\b/i);
 });

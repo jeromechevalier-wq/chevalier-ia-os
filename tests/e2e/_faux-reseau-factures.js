@@ -68,6 +68,7 @@ export async function poserFauxReseau(page, options = {}) {
       }
       if (u.pathname === '/rest/v1/chantiers') return liste(faux.chantiers);
       // Liste des factures (20/12/2026) : la vue de l'avancement (migration 135) ; absente (null) = « relation inconnue », comme une base sans 135 (l'écran se replie).
+      if (u.pathname === '/rest/v1/v_factures_avancement_etape') return faux.avancement ? liste(faux.avancement) : rep({ code: 'relation_inconnue', message: 'Table ou vue inconnue.' }, 404);
       if (u.pathname === '/rest/v1/v_factures_avancement') return faux.avancement ? liste(faux.avancement) : rep({ code: 'relation_inconnue', message: 'Table ou vue inconnue.' }, 404);
       // A64 : la vue des factures de test (036) ; absente (null) = la base répond « relation inconnue », comme une base sans 036.
       if (u.pathname === '/rest/v1/v_factures_test') return faux.tests ? liste(faux.tests) : rep({ code: 'relation_inconnue', message: 'Table ou vue inconnue.' }, 404);
