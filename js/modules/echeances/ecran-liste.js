@@ -3,7 +3,6 @@ import { h, icone, remplir, iconeInfo, valeurManquante } from '../../os/ui.js';
 import { naviguer, remplacerAdresse, lien } from '../../os/router.js';
 import { verifierAcces } from '../../os/acces-base.js';
 import { annoncerCompteur } from '../../os/badges.js';
-import { entonnoirColonne } from '../../os/filtres-colonnes.js';
 import { creerBlocRepliable } from '../../os/bloc-repliable.js';
 import { enteteListe, barreListe, boutonVue, phraseListe, boutonFiltres, selecteurTri } from '../crm/barre-liste.js';
 import { creerPreferencesListe } from '../achatscommun/preferences-listes-ecran.js';
@@ -17,7 +16,7 @@ import { COLONNES, FILTRES_VIDES, TRI_DEPART, dateFr, dureeTexte, fichiersTexte,
 import { requeteDeEtat, etatDeRequete } from './adresse.js';
 import { fenetreFiltres } from './filtres.js';
 import { fenetreEcheance } from './fenetres.js';
-import { pastille, marqueTest, chargement, carteErreur, carteAcces, toastAnnuler, direErreur } from './commun.js';
+import { entetesListe, optionsTri, avecInfoColonnes, pastille, marqueTest, chargement, carteErreur, carteAcces, toastAnnuler, direErreur } from './commun.js';
 
 export const routeDeVue = (vue) => (vue === VUE_DEPART ? 'echeances/liste' : `echeances/liste/${vue}`);
 const EXPLICATION = 'Ce que ton entreprise doit renouveler, avec sa date de fin et ses PDF.';
@@ -50,10 +49,10 @@ export function rendreListe(conteneur, { vue = VUE_DEPART, requete = '' } = {}) 
   const boutonExport = h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'exporter' }, onclick: () => exporter() }, icone('download', { taille: 16 }), 'Exporter');
   const boutonPlus = () => (compteLecteur() ? null : h('button', { occupe: false, type: 'button', class: 'bouton bouton-principal', dataset: { action: 'ajouter-echeance' }, onclick: () => ajouter() }, icone('plus', { taille: 16 }), 'Échéance'));
   const filtresBouton = boutonFiltres({ auClic: () => { void ouvrirFiltres(); } });
-  const choixTri = selecteurTri({ options: COLONNES.map((c) => ({ id: c.id, libelle: c.libelle.toLowerCase() })), valeur: tri.critere, sens: tri.sens, surChangement: ({ critere, sens }) => { tri = { critere, sens }; changer(); } });
+  const choixTri = selecteurTri({ options: optionsTri(COLONNES), valeur: tri.critere, sens: tri.sens, surChangement: ({ critere, sens }) => { tri = { critere, sens }; changer(); } });
   const barre = barreListe({
     recherche: { placeholder: 'Rechercher une échéance', valeur: recherche, surSaisie: (v) => { recherche = v; changer(); } },
-    elements: { filtres: filtresBouton.element, colonnes: prefs.bouton },
+    elements: { filtres: filtresBouton.element, colonnes: avecInfoColonnes(prefs.bouton) },
   });
   const ligneTri = h('div', { class: 'ech-ligne-tri' }, choixTri.element);
 
@@ -88,7 +87,7 @@ export function rendreListe(conteneur, { vue = VUE_DEPART, requete = '' } = {}) 
     prefs.activer(perso);
     vueCourante = fournie.id;
     if (perso) { filtres = { ...FILTRES_VIDES, ...perso.etat.filtresAjoutes }; tri = { ...perso.etat.tri }; } else { filtres = { ...FILTRES_VIDES }; tri = { ...TRI_DEPART }; }
-    choixTri.maj(COLONNES.map((c) => ({ id: c.id, libelle: c.libelle.toLowerCase() })), tri.critere, tri.sens);
+    choixTri.maj(optionsTri(COLONNES), tri.critere, tri.sens);
     requeteEcrite = requeteDeEtat({ filtres, tri, recherche });
     dessiner();
     naviguer(routeDeVue(vueCourante), { remplacer: true, requete: requeteEcrite });
@@ -121,22 +120,17 @@ export function rendreListe(conteneur, { vue = VUE_DEPART, requete = '' } = {}) 
     const colonne = COLONNES.find((c) => c.id === tri.critere);
     const mot = vueCourante === 'manquantes' ? 'ligne' : 'échéance';
     const manquent = lu?.manquants?.length ?? 0;
-    const p = phraseListe({ parties: [{ texte: `${n} ${mot}${n > 1 ? 's' : ''} · trié par ${colonne.libelle.toLowerCase()} ${tri.sens === 'asc' ? '↑' : '↓'} · vue : ${vueParId(vueCourante).phrase}` }] });
+    const p = phraseListe({ parties: [{ texte: String(n), gras: true }, { texte: ` ${mot}${n > 1 ? 's' : ''} · trié par ` }, { texte: colonne.libelle.toLowerCase(), gras: true }, { texte: ` ${tri.sens === 'asc' ? '↑' : '↓'} · vue : ${vueParId(vueCourante).phrase}` }] });
     if (manquent && vueCourante !== 'manquantes') p.append(' · ', h('a', { href: lien('echeances/liste/manquantes'), dataset: { role: 'manquent' } }, `${manquent} manque${manquent > 1 ? 'nt' : ''}`));
     if (lu?.tronque) p.append(' · la liste est coupée : seules les 2000 premières échéances sont là.');
     remplir(phrase, p);
   }
 
-  function entetes(colonnes) {
-    return colonnes.map((c) => h('th', { scope: 'col', dataset: { colonne: c.id }, 'aria-sort': tri.critere === c.id ? (tri.sens === 'asc' ? 'ascending' : 'descending') : 'none' },
-      h('div', { class: 'entete-colonne' },
-        h('button', { type: 'button', class: 'tri', dataset: { tri: c.id }, onclick: () => {
-          tri = { critere: c.id, sens: tri.critere === c.id && tri.sens === 'asc' ? 'desc' : 'asc' };
-          choixTri.maj(COLONNES.map((x) => ({ id: x.id, libelle: x.libelle.toLowerCase() })), tri.critere, tri.sens);
-          changer();
-        } }, c.libelle, tri.critere === c.id ? icone(tri.sens === 'asc' ? 'arrow-up' : 'arrow-down', { taille: 12 }) : null),
-        entonnoirColonne({ colonne: c.id, libelle: c.libelle, filtree: colonnesFiltrees(filtres).includes(c.id), auClic: (col) => { void ouvrirFiltres(col); } }))));
-  }
+  const entetes = (colonnes) => entetesListe({ colonnes, tri, filtrees: colonnesFiltrees(filtres), surFiltre: (col) => { void ouvrirFiltres(col); }, surTri: (critere) => {
+    tri = { critere, sens: tri.critere === critere && tri.sens === 'asc' ? 'desc' : 'asc' };
+    choixTri.maj(optionsTri(COLONNES), tri.critere, tri.sens);
+    changer();
+  } });
 
   const cellules = {
     echeance: (l) => [l.document.nom, marqueTest(l), l.document.duree_mois ? h('span', { class: 'aide ech-sous' }, dureeTexte(l.document.duree_mois)) : null],
@@ -166,10 +160,10 @@ export function rendreListe(conteneur, { vue = VUE_DEPART, requete = '' } = {}) 
       const docs = f.documents.filter((d) => d.actif);
       if (!docs.length) return null;
       const bloc = creerBlocRepliable({ ecran: 'echeances-depart', cle: f.id, titre: f.nom, ouvertParDefaut: true, role: 'famille-depart', classe: 'carte-section' });
-      bloc.mettre({ corps: h('ul', { class: 'ech-depart' }, docs.map((d) => h('li', { dataset: { document: d.id } }, h('span', {}, d.nom),
+      bloc.mettre({ corps: h('ul', { class: 'ech-depart' }, docs.map((d) => h('li', { dataset: { document: d.id } }, h('span', {}, d.nom, d.duree_mois ? h('span', { class: 'aide ech-sous' }, dureeTexte(d.duree_mois)) : null),
         compteLecteur() ? null : h('span', { class: 'ech-depart-gestes' },
-          h('button', { type: 'button', occupe: false, class: 'bouton bouton-secondaire bouton-petit', dataset: { action: 'ajouter-depart' }, onclick: () => ajouter({ documentId: d.id }) }, '+ Ajouter'),
-          h('button', { type: 'button', class: 'ech-lien', dataset: { action: 'pas-concerne' }, onclick: () => pasConcerne(d) }, 'Pas concerné'))))) });
+          h('button', { type: 'button', occupe: false, class: 'ech-lien ech-lien-or', dataset: { action: 'ajouter-depart' }, onclick: () => ajouter({ documentId: d.id }) }, '+ Ajouter'),
+          h('button', { type: 'button', class: 'ech-lien ech-lien-or', dataset: { action: 'pas-concerne' }, onclick: () => pasConcerne(d) }, 'Pas concerné'))))) });
       return bloc.element;
     }).filter(Boolean);
     return h('div', { class: 'pile', dataset: { role: 'premier-jour' } },
@@ -254,7 +248,7 @@ export function rendreListe(conteneur, { vue = VUE_DEPART, requete = '' } = {}) 
       const e = etatDeRequete(nouvelleRequete);
       filtres = e.filtres; tri = e.tri; recherche = e.recherche; barre.champ.value = recherche; requeteEcrite = nouvelleRequete;
       prefs.activer(null);
-      choixTri.maj(COLONNES.map((c) => ({ id: c.id, libelle: c.libelle.toLowerCase() })), tri.critere, tri.sens);
+      choixTri.maj(optionsTri(COLONNES), tri.critere, tri.sens);
       dessiner();
     },
   };

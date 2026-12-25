@@ -662,10 +662,13 @@ export const PRECHARGEMENT = {
     'js/modules/echeances/index.js',
   ], ecrans: [
     'js/modules/achatscommun/cadenas.js',
+    'js/modules/achatscommun/cles-metier.js',
     'js/modules/achatscommun/compte-lecteur.js',
+    'js/modules/achatscommun/crayon.js',
     'js/modules/achatscommun/csv.js',
     'js/modules/achatscommun/essai.js',
     'js/modules/achatscommun/etat.js',
+    'js/modules/achatscommun/fiche.js',
     'js/modules/achatscommun/pdf-deplacement.js',
     'js/modules/achatscommun/pdf-lecteur.js',
     'js/modules/achatscommun/preferences-listes-ecran.js',

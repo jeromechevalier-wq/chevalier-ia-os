@@ -32,6 +32,8 @@ export const REFUS_RESERVES = Object.freeze(['moteur_lecture_reserve', 'alias_re
  */
 export const REFUS_RESERVES_PAR_ACTION = Object.freeze([
   Object.freeze({ prefixes: Object.freeze(['ecarts_', 'erreurs_']), codes: Object.freeze(['voie_refusee', 'profil_insuffisant']) }),
+  // Échéances : module éteint ou réservé au titulaire, accès en lecture seule, geste réservé à une personne.
+  Object.freeze({ prefixes: Object.freeze(['echeances_']), codes: Object.freeze(['module_eteint', 'lecture_seule', 'personne_obligatoire']) }),
 ]);
 /** Ce refus 403 de l'action `nom` dit-il « réservé » ? */
 export const refusReserve = (nom, code) => REFUS_RESERVES.includes(code)

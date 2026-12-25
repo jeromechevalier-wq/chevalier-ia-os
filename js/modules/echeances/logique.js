@@ -2,7 +2,7 @@
 import { correspondSaisie } from '../crm/recherche-texte.js';
 
 export const SORTES = Object.freeze({ salarie: 'Salarié', vehicule_engin: 'Véhicule ou engin', materiel_local: 'Matériel ou local', sous_traitant: 'Sous-traitant', entreprise: 'Entreprise' });
-export const TYPES_OBJETS = Object.freeze({ vehicule: 'Véhicule', engin: 'Engin', materiel: 'Matériel', local: 'Local' });
+export const TYPES_OBJETS = Object.freeze({ vehicule: 'Véhicule', engin: 'Engin', equipement: 'Matériel', local: 'Local' });
 export const COLONNES = Object.freeze([
   { id: 'echeance', libelle: 'Échéance' }, { id: 'famille', libelle: 'Famille' }, { id: 'concerne', libelle: 'Concerne' },
   { id: 'date_fin', libelle: 'Date de fin' }, { id: 'afaire', libelle: 'À faire' }, { id: 'fichiers', libelle: 'Fichiers' },
@@ -100,4 +100,37 @@ export function lignesExport(lignes) {
     lignes: lignes.map((l) => [l.document.nom, l.famille.nom, nomConcerne(l.concerne), l.sans_fin ? 'Sans fin' : dateFr(l.date_fin), aFaire(l).texte.replace('⚠ ', ''), l.nb_fichiers,
       l.date_fin || l.sans_fin ? '' : l.manquant ? 'Aucune échéance enregistrée' : 'Date de fin non renseignée', l.test ? 'Oui' : 'Non']),
   };
+}
+
+// ———————————————————— Véhicules et matériel
+export const COLONNES_MATERIEL = Object.freeze([
+  { id: 'nom', libelle: 'Nom' }, { id: 'type', libelle: 'Type' }, { id: 'plaque', libelle: 'Plaque' }, { id: 'prochaine', libelle: 'Prochaine échéance' }, { id: 'afaire', libelle: 'À faire' },
+]);
+export const FILTRES_MATERIEL_VIDES = Object.freeze({ nom: '', type: [], plaque: '', dateDe: '', dateA: '', aFaire: [] });
+export const TRI_MATERIEL = Object.freeze({ critere: 'prochaine', sens: 'asc' });
+const genreObjet = (o) => (o.a_traiter.some((x) => x.etat === 'expire') ? 'expire' : o.a_traiter.length ? 'bientot' : 'rien');
+export const texteAFaireObjet = (o) => (o.a_traiter.length ? o.a_traiter.map((x) => `${x.etat === 'expire' ? '⚠ ' : ''}${x.document}`).join(', ') : 'Rien');
+
+export function filtrerObjets(objets, filtres = FILTRES_MATERIEL_VIDES, recherche = '') {
+  const f = { ...FILTRES_MATERIEL_VIDES, ...filtres };
+  return objets.filter((o) => correspondSaisie(recherche, [o.nom, o.plaque, TYPES_OBJETS[o.type]])
+    && correspondSaisie(f.nom, [o.nom])
+    && correspondSaisie(f.plaque, [o.plaque])
+    && (!f.type.length || f.type.includes(o.type))
+    && (!f.dateDe || Boolean(o.prochaine) && o.prochaine.date_fin >= f.dateDe)
+    && (!f.dateA || Boolean(o.prochaine) && o.prochaine.date_fin <= f.dateA)
+    && (!f.aFaire.length || f.aFaire.includes(genreObjet(o))));
+}
+export function colonnesFiltreesMateriel(filtres) {
+  const f = { ...FILTRES_MATERIEL_VIDES, ...filtres };
+  return [f.nom && 'nom', f.type.length && 'type', f.plaque && 'plaque', (f.dateDe || f.dateA) && 'prochaine', f.aFaire.length && 'afaire'].filter(Boolean);
+}
+const CLES_MATERIEL = {
+  nom: (o) => o.nom, type: (o) => TYPES_OBJETS[o.type], plaque: (o) => o.plaque ?? '', prochaine: (o) => o.prochaine?.date_fin ?? '9999',
+  afaire: (o) => String({ expire: 0, bientot: 1, rien: 2 }[genreObjet(o)]),
+};
+export function trierObjets(objets, tri = TRI_MATERIEL) {
+  const cle = CLES_MATERIEL[tri.critere] ?? CLES_MATERIEL.prochaine;
+  const sens = tri.sens === 'desc' ? -1 : 1;
+  return [...objets].sort((a, b) => sens * texte(cle(a), cle(b)) || texte(a.nom, b.nom));
 }

@@ -13,6 +13,14 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 let montee = null; // { genre, page, arreter, regler?, recharger? }
 
 function ajouterFeuille() {
+  // La fiche d'une échéance est la fiche commune (classes af-… et ff-… dans css/achatsfactures-appli.css), chargée ici aussi.
+  if (!document.querySelector('link[data-echeances-fiche]')) {
+    const f = document.createElement('link');
+    f.rel = 'stylesheet';
+    f.href = new URL('../../../css/achatsfactures-appli.css', import.meta.url).href;
+    f.dataset.echeancesFiche = '1';
+    document.head.append(f);
+  }
   if (document.querySelector('link[data-echeances]')) return;
   const l = document.createElement('link');
   l.rel = 'stylesheet';
@@ -35,7 +43,7 @@ export function afficher(conteneur, segs = [], ctx = {}) {
     if (montee?.genre === page && conteneur.firstChild === montee.page) { montee.regler(vue, requeteCourante()); return quitter; }
     quitter();
     vider(conteneur);
-    montee = { genre: page, ...(page === 'liste' ? rendreListe(conteneur, { vue, requete: requeteCourante() }) : rendreMateriel(conteneur, { vue })) };
+    montee = { genre: page, ...(page === 'liste' ? rendreListe(conteneur, { vue, requete: requeteCourante() }) : rendreMateriel(conteneur, { vue, requete: requeteCourante() })) };
     conteneur.scrollTop = 0;
     return quitter;
   }

@@ -90,7 +90,10 @@ export const FAMILLES_DE_TRAVAIL = Object.freeze([
     principaux: Object.freeze([principal('factures', 'achatsfactures/liste', ['achatsfactures'], 'Factures'), principal('fournisseurs', 'achatsfournisseurs/liste', ['achatsfournisseurs'], 'Fournisseurs')]),
   }),
   Object.freeze({ id: 'articles', prefixes: Object.freeze(['achatsarticles']), defaut: 'achatsarticles/liste', principaux: Object.freeze([principal('articles', 'achatsarticles/liste', ['achatsarticles'], 'Articles')]) }),
-  Object.freeze({ id: 'echeances', prefixes: Object.freeze(['echeances/liste', 'echeances/fiche']), defaut: 'echeances/liste', principaux: Object.freeze([principal('echeances', 'echeances/liste', ['echeances/liste', 'echeances/fiche'], 'Échéances')]) }),
+  Object.freeze({
+    id: 'echeances', prefixes: Object.freeze(['echeances/liste', 'echeances/fiche', 'echeances/materiel']), defaut: 'echeances/liste',
+    principaux: Object.freeze([principal('echeances', 'echeances/liste', ['echeances/liste', 'echeances/fiche'], 'Échéances'), principal('materiel', 'echeances/materiel', ['echeances/materiel'], 'Véhicules et matériel')]),
+  }),
   Object.freeze({ id: FAMILLE_RECHERCHE, prefixes: Object.freeze([]), defaut: null, principaux: Object.freeze([]) }),
 ]);
 

@@ -103,7 +103,13 @@ test('B4 B5 B6 le champ Document : recherche, famille écrite, désactivés à p
   await expect(page.getByRole('listbox')).toContainText('Aucun résultat');
   await expect(page.getByRole('listbox').getByRole('option').last()).toContainText('Créer « zzz »');
   await capturer(page, 'B6-aucun-resultat');
+  await page.getByRole('option', { name: /Créer « zzz »/ }).click();
+  await expect(fenetre(page).getByRole('heading', { name: 'Créer un nouveau document' })).toBeVisible();
+  await expect(fenetre(page).getByLabel('Nom', { exact: true })).toHaveValue('zzz');
+  await capturer(page, 'B6-creer-document');
+  await fenetre(page).getByRole('button', { name: 'Annuler' }).click();
   await choisirDocument(page, 'Registre', 'Registre C');
+  await fenetre(page).getByLabel('Date de fin', { exact: true }).fill('31/12/2030');
   await enregistrer(page).click();
   await expect(page.locator('.tableau-echeances')).toContainText('Registre C');
 });
@@ -115,12 +121,14 @@ test('B7 B20 « Enregistrer » gris sans document ; sans PDF puis avec trois PDF
   await expect(fenetre(page).getByRole('button', { name: 'Choisir des fichiers' })).toBeVisible();
   await expect(fenetre(page).locator('input[type="date"]')).toHaveCount(0);
   await sansAnglais(page);
-  await choisirDocument(page, 'Assurance', 'Assurance B');
+  await choisirDocument(page, 'Registre', 'Registre C');
   await fenetre(page).getByLabel('Date de fin', { exact: true }).fill('31/12/2030');
   await enregistrer(page).click();
   await expect(page.locator('.voile-dialogue')).toHaveCount(0);
   await ouvrirAjout(page);
-  await choisirDocument(page, 'Attestation A', 'Attestation A');
+  await choisirDocument(page, 'Attestation F', 'Attestation F');
+  await fenetre(page).locator('[data-champ="concerne"] input[role="combobox"]').click();
+  await page.getByRole('option', { name: /Sous-traitant B/ }).click();
   await fenetre(page).locator('input[type="file"]').setInputFiles([PDF('un.pdf'), PDF('deux.pdf'), PDF('trois.pdf')]);
   await fenetre(page).getByLabel('Date de fin', { exact: true }).fill('31/12/2031');
   await capturer(page, 'B7-trois-fichiers');
@@ -161,16 +169,16 @@ test('B10 B11 la fiche ; renouveler propose une date modifiable et garde l’anc
   await capturer(page, 'B11-renouveler');
   await enregistrer(page).click();
   await expect(page.locator('[data-bloc="resume"]')).toContainText('15/06/2031');
-  await expect(page.locator('[data-bloc="historique"] h2')).toHaveText('Historique (2)');
+  await expect(page.locator('[data-bloc="historique"] h3')).toHaveText('Historique (2)');
   await capturer(page, 'B11-historique');
 });
 
 test('B12 retirer l’échéance et un fichier, avec « Annuler » ; la vue « Retirées »', async ({ page }) => {
   await ouvrir(page, `echeances/fiche/${uid(401)}`);
   await page.locator('[data-action="retirer-fichier"]').click();
-  await expect(page.locator('[data-bloc="fichiers"] h2')).toHaveText('Fichiers (0)');
+  await expect(page.locator('[data-bloc="fichiers"] h3')).toHaveText('Fichiers (0)');
   await page.getByRole('button', { name: 'Annuler' }).last().click();
-  await expect(page.locator('[data-bloc="fichiers"] h2')).toHaveText('Fichiers (1)');
+  await expect(page.locator('[data-bloc="fichiers"] h3')).toHaveText('Fichiers (1)');
   await page.locator('[data-action="retirer"]').click();
   await fenetre(page).getByRole('button', { name: 'Retirer' }).click();
   await expect(page.locator('[data-action="remettre"]')).toBeVisible();
@@ -262,6 +270,7 @@ test('B19 un véhicule créé depuis « Concerne » apparaît dans la page ; on 
   await expect(fenetre(page).getByRole('heading', { name: 'Créer un véhicule ou un matériel' })).toBeVisible();
   await capturer(page, 'B19-creer');
   await fenetre(page).getByRole('button', { name: 'Créer', exact: true }).click();
+  await fenetre(page).getByLabel('Date de fin', { exact: true }).fill('31/12/2030');
   await enregistrer(page).click();
   await expect(page.locator('.voile-dialogue')).toHaveCount(0);
   await page.evaluate(() => { location.hash = '#/echeances/materiel'; });
@@ -277,7 +286,8 @@ test('B19 un véhicule créé depuis « Concerne » apparaît dans la page ; on 
 test('B21 fichier refusé et envoi en échec : un message, l’échéance reste', ATTENDUES, async ({ page }) => {
   await ouvrir(page, 'echeances/liste/toutes', { refus: { joindre_fichier: { statut: 500, code: 'panne', message: 'Panne.' } } });
   await ouvrirAjout(page);
-  await choisirDocument(page, 'Assurance', 'Assurance B');
+  await choisirDocument(page, 'Registre', 'Registre C');
+  await fenetre(page).getByLabel('Date de fin', { exact: true }).fill('31/12/2030');
   await fenetre(page).locator('input[type="file"]').setInputFiles([{ name: 'photo.png', mimeType: 'image/png', buffer: Buffer.from('x') }, PDF('un.pdf')]);
   await enregistrer(page).click();
   await expect(page.getByText('Ce fichier n’est pas accepté : PDF seulement, 10 Mo au plus.')).toBeVisible();
@@ -320,6 +330,8 @@ test('B24 B25 le premier jour ; « Pas concerné » désactive, avec « Annuler 
   await ouvrir(page, 'echeances/liste', { fiches: [] });
   const depart = page.locator('[data-role="premier-jour"]');
   await expect(depart).toContainText('Voici les documents que la loi demande à ton entreprise');
+  await expect(depart.locator('li', { hasText: 'Assurance B' }).locator('.ech-sous')).toHaveText('Tous les 12 mois');
+  await expect(depart.locator('li', { hasText: 'Assurance B' }).locator('.ech-lien-or')).toHaveText(['+ Ajouter', 'Pas concerné']);
   await expect(page.locator('.menu-entree[data-chemin="echeances/liste"]')).not.toContainText(/[\d✓]/);
   await capturer(page, 'B24-premier-jour');
   const ligne = depart.locator('li', { hasText: 'Assurance B' });
@@ -367,4 +379,66 @@ test('B28 les vues « Sous-traitants » et « Entreprise » sont dans l’adress
   await page.evaluate(() => { location.hash = '#/echeances/liste/entreprise'; });
   await expect(lignes(page)).toHaveCount(2);
   await capturer(page, 'B28-entreprise');
+});
+
+test('B10 la fiche au gabarit : Résumé et Détails côte à côte, cadenas, liens, 2 fichiers et 2 lignes d’historique', async ({ page }) => {
+  const pdf = (n, nom) => ({ id: uid(n), nom, ajoute_le: '2025-02-03', retire: false });
+  const fiches = [echeance(2, 'Contrôle technique', { jours: 39, cible: uid(301), rappel_jours: 60, test: true, note: 'Prendre rendez-vous en janvier',
+    fichiers: [pdf(601, 'proces-verbal.pdf'), pdf(602, 'facture-du-centre.pdf')],
+    historique: [{ id: uid(701), jours: -691, nb_fichiers: 1, remplace_le: '2025-02-03' }, { id: uid(702), jours: -1419, nb_fichiers: 1, remplace_le: '2023-02-02' }] })];
+  await page.setViewportSize({ width: 1280, height: 1100 });
+  await ouvrir(page, `echeances/fiche/${uid(402)}`, { fiches });
+  const resume = await page.locator('[data-bloc="resume"]').boundingBox();
+  const details = await page.locator('[data-bloc="details"]').boundingBox();
+  expect(Math.abs(resume.y - details.y)).toBeLessThan(2);
+  expect(details.x).toBeGreaterThan(resume.x + resume.width);
+  await expect(page.locator('[data-bloc="details"] .af-cadenas')).toHaveCount(2);
+  await expect(page.locator('[data-bloc="resume"] .ech-lien-or')).toHaveText(['Renouveler', 'Retirer']);
+  await expect(page.locator('[data-bloc="fichiers"] tbody tr')).toHaveCount(2);
+  await expect(page.locator('[data-bloc="historique"] tbody tr')).toHaveCount(2);
+  await theme(page, 'clair');
+  await page.screenshot({ path: join(DOSSIER, 'B10-fiche-pleine-clair.png'), fullPage: true, animations: 'disabled' });
+  await theme(page, 'sombre');
+  await page.screenshot({ path: join(DOSSIER, 'B10-fiche-pleine-sombre.png'), fullPage: true, animations: 'disabled' });
+});
+
+test('B19 « Véhicules et matériel » au gabarit des listes : onglet principal, filtres, colonnes, tri par en-tête, adresse', async ({ page }) => {
+  await ouvrir(page, 'echeances/materiel');
+  await expect(page.locator('[data-principal="materiel"]')).toBeVisible();
+  await expect(page.locator('[data-role="phrase-liste"] strong')).toHaveText(['2', 'prochaine échéance']);
+  await expect(page.getByRole('button', { name: 'Colonnes', exact: true })).toBeVisible();
+  await theme(page, 'clair');
+  await capturer(page, 'B19-liste-materiel');
+  const tableau = page.locator('.tableau-materiel tbody tr');
+  await page.locator('.tableau-materiel th[data-colonne="nom"] button.tri').click();
+  await expect(tableau.first()).toContainText('Dépôt 1');
+  await expect(page).toHaveURL(/tri=nom/);
+  await page.locator('.tableau-materiel th[data-colonne="type"] .entete-colonne button').last().click();
+  await fenetre(page).getByRole('checkbox', { name: 'Véhicule' }).check();
+  await fenetre(page).getByRole('button', { name: /Appliquer/ }).click();
+  await expect(tableau).toHaveCount(1);
+  await expect(page).toHaveURL(/type=vehicule/);
+  await page.reload();
+  await page.waitForFunction(() => !!window.__chevalierTest);
+  await expect(tableau).toHaveCount(1);
+});
+
+test('B7 les refus du serveur se lisent sous le champ : date manquante, échéance déjà en cours', ATTENDUES, async ({ page }) => {
+  await ouvrir(page, 'echeances/liste/toutes');
+  await ouvrirAjout(page);
+  await choisirDocument(page, 'Assurance', 'Assurance B');
+  await enregistrer(page).click();
+  await expect(fenetre(page).locator('[data-erreur="date"]')).toHaveText('Donne une date de fin, ou coche « sans fin ».');
+  await capturer(page, 'B7-date-obligatoire');
+  await fenetre(page).getByLabel('Date de fin', { exact: true }).fill('31/12/2030');
+  await enregistrer(page).click();
+  await expect(fenetre(page).locator('[data-erreur="document"]')).toHaveText('Une échéance est déjà en cours pour ce document : corrige-la ou renouvelle-la.');
+  await capturer(page, 'B7-deja-en-cours');
+  expect(await page.evaluate(() => window.__refus.map((r) => r.code))).toEqual(['date_fin_obligatoire', 'deja_en_cours']);
+});
+
+test('B16 module éteint ou réservé : la phrase du serveur, jamais « Reconnecte-toi »', ATTENDUES, async ({ page }) => {
+  await ouvrir(page, 'echeances/liste', { refus: { lire_liste: { statut: 403, code: 'module_eteint', message: 'Le module Échéances n’est pas allumé dans cet espace.' } } });
+  await expect(page.locator('[data-etat="refus"]')).toHaveText('Le module Échéances n’est pas allumé dans cet espace.');
+  await expect(page.locator('body')).not.toContainText('Reconnecte-toi');
 });

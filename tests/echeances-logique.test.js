@@ -102,3 +102,9 @@ describe('règles d\'écran', () => {
     }
   });
 });
+
+test('les codes des types de matériel sont ceux de la base ; à l’écran, « equipement » se dit « Matériel »', async () => {
+  const { TYPES_OBJETS } = await import('../js/modules/echeances/logique.js');
+  assert.deepEqual(Object.keys(TYPES_OBJETS), ['vehicule', 'engin', 'equipement', 'local']);
+  assert.equal(TYPES_OBJETS.equipement, 'Matériel');
+});

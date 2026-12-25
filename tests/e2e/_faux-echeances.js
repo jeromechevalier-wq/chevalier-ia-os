@@ -38,6 +38,7 @@ export async function poserFauxEcheances(page, options = {}) {
   await page.addInitScript(({ o }) => {
     window.__faux = o;
     window.__appels = [];
+    window.__refus = [];
     let suite = 900;
     const neuf = () => `00000000-0000-4000-8000-${String(suite++).padStart(12, '0')}`;
     const rep = (corps, statut = 200) => new Response(JSON.stringify(corps), { status: statut, headers: { 'Content-Type': 'application/json' } });
@@ -60,6 +61,67 @@ export async function poserFauxEcheances(page, options = {}) {
     };
     const trouver = (id) => o.fiches.find((x) => x.id === id);
     const jourDe = (date) => Math.round((Date.parse(date) - Date.parse(jour(0))) / 86400000);
+    // Aussi strict que le serveur : liste fermée de clés et de types, mêmes refus (mêmes codes, mêmes phrases), rien n'est écrit sans « confirme ».
+    const R = {
+      demande_invalide: [400, 'Demande invalide.'], fiche_introuvable: [404, 'Cette échéance n’existe pas.'], document_introuvable: [404, 'Ce document n’existe pas.'],
+      cible_invalide: [400, 'Ce document ne concerne pas ce que tu as choisi.'], cible_inactive: [409, 'Ce que concerne cette échéance est archivé ou désactivé : réactive-le d’abord.'],
+      date_fin_obligatoire: [400, 'Donne une date de fin, ou coche « sans fin ».'], date_invalide: [400, 'Cette date n’est pas valide.'], rappel_invalide: [400, 'Le rappel doit être entre 0 et 730 jours.'],
+      note_interdite: [400, 'Pas de note sur un document de santé.'], note_trop_longue: [400, 'La note est trop longue (300 caractères au plus).'],
+      deja_en_cours: [409, 'Une échéance est déjà en cours pour ce document : corrige-la ou renouvelle-la.'], fiche_pas_en_cours: [409, 'Cette échéance a été remplacée : ouvre celle qui est en cours.'],
+      fiche_retiree: [409, 'Cette échéance est retirée : remets-la d’abord.'], nom_obligatoire: [400, 'Donne un nom (assez court).'], famille_existe: [409, 'Une famille porte déjà ce nom : utilise-la.'],
+      document_existe: [409, 'Un document porte déjà ce nom dans la famille : utilise-le.'], objet_existe: [409, 'Un élément du même type porte déjà ce nom : utilise-le.'],
+      derniere_famille: [409, 'Garde au moins une famille active.'], plaque_sans_vehicule: [400, 'La plaque est réservée aux véhicules.'], fichier_refuse: [400, 'Ce fichier n’est pas un PDF lisible.'],
+    };
+    class Refus extends Error { constructor(code) { super(code); this.code = code; } }
+    const non = (code) => { throw new Refus(code); };
+    const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    const TYPES = {
+      uuid: (v) => typeof v === 'string' && UUID.test(v), bool: (v) => typeof v === 'boolean', entier: (v) => Number.isInteger(v) && v >= 0 && v <= 100000,
+      date: (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v), texte: (v) => typeof v === 'string' && v.length <= 1000, champs: (v) => v && typeof v === 'object' && Object.keys(v).length >= 1,
+    };
+    // « ! » : obligatoire.
+    const FORMES = {
+      lire_liste: { retirees: 'bool' }, lire_fiche: { fiche_id: 'uuid!' }, lire_catalogue: {}, chercher_cible: { sorte: 'texte!', texte: 'texte' }, lire_objets: {}, compteur: {}, exporter: {}, lire_fichier: { fichier_id: 'uuid!' },
+      ajouter: { document_id: 'uuid!', cible_id: 'uuid', date_fin: 'date', sans_fin: 'bool', rappel_jours: 'entier', note: 'texte', test: 'bool' }, modifier: { fiche_id: 'uuid!', champs: 'champs!' },
+      renouveler: { fiche_id: 'uuid!', date_fin: 'date', sans_fin: 'bool', rappel_jours: 'entier', note: 'texte' }, retirer: { fiche_id: 'uuid!' }, remettre: { fiche_id: 'uuid!' },
+      joindre_fichier: { fiche_id: 'uuid!', nom: 'texte!', contenu: 'contenu!' }, retirer_fichier: { fichier_id: 'uuid!' }, remettre_fichier: { fichier_id: 'uuid!' }, creer_famille: { nom: 'texte!' },
+      creer_document: { famille_id: 'uuid!', nom: 'texte!', sorte: 'texte!', rappel_jours: 'entier', duree_mois: 'entier', attendu_pour_tous: 'bool' }, activer: { genre: 'texte!', id: 'uuid!', actif: 'bool!' },
+      creer_objet: { nom: 'texte!', type: 'texte!', plaque: 'texte' }, regler_objet: { objet_id: 'uuid!', champs: 'champs!' },
+    };
+    const LECTURES = ['lire_liste', 'lire_fiche', 'lire_catalogue', 'chercher_cible', 'lire_objets', 'compteur', 'exporter', 'lire_fichier'];
+    const verifier = (nom, c) => {
+      const forme = FORMES[nom];
+      const ecrit = !LECTURES.includes(nom);
+      if (Object.keys(c).some((k) => !(ecrit && k === 'confirme') && !(k in forme))) non('demande_invalide');
+      for (const [cle, regle] of Object.entries(forme)) {
+        const [type, obligatoire] = [regle.replace('!', ''), regle.endsWith('!')];
+        const v = c[cle];
+        if (v === undefined || v === null) { if (obligatoire) non('demande_invalide'); continue; }
+        if (type === 'contenu' ? !(typeof v === 'string' && v.length) : !TYPES[type](v)) non('demande_invalide');
+      }
+      if (ecrit && c.confirme !== true) non('demande_invalide'); // l'écran confirme toujours
+    };
+    const propre = (t) => String(t ?? '').trim().replace(/\s+/g, ' ');
+    const meme = (a, b) => propre(a).localeCompare(propre(b), 'fr', { sensitivity: 'base' }) === 0;
+    const controler = (d, f, c, rappel, note) => {
+      if (c.sans_fin && c.date_fin) non('date_invalide');
+      if (!c.sans_fin && !c.date_fin) non('date_fin_obligatoire');
+      if (!(rappel >= 0 && rappel <= 730)) non('rappel_invalide');
+      if (note && f.sans_note) non('note_interdite');
+      if (note && note.length > 300) non('note_trop_longue');
+    };
+    const enCours = (documentNom, cibleId, sauf = null) => o.fiches.some((x) => x !== sauf && x.documentNom === documentNom && (x.cible ?? null) === (cibleId ?? null) && !x.retiree && !x.remplacee);
+    const agissable = (id) => {
+      const x = trouver(id);
+      if (!x) non('fiche_introuvable');
+      return x;
+    };
+    const verifierObjet = (b, sauf = null) => {
+      if (!propre(b.nom) || propre(b.nom).length > 120) non('nom_obligatoire');
+      if (!['vehicule', 'engin', 'equipement', 'local'].includes(b.type)) non('demande_invalide');
+      if (b.plaque && b.type !== 'vehicule') non('plaque_sans_vehicule');
+      if (o.objets.some((x) => x !== sauf && x.type === b.type && meme(x.nom, b.nom))) non('objet_existe');
+    };
     const actions = {
       lire_liste: () => ({ aucune_fiche: !o.fiches.length, fiches: o.fiches.filter((x) => !x.remplacee).map(ligne), manquants: o.fiches.length ? manquants() : [], tronque: false }),
       lire_fiche: (c) => {
@@ -76,36 +138,99 @@ export async function poserFauxEcheances(page, options = {}) {
       }) }),
       compteur: () => ({ aucune_fiche: !o.fiches.length, a_traiter: o.fiches.filter((x) => !x.remplacee).map(ligne).filter((x) => x.a_traiter).length }),
       ajouter: (c) => {
-        const { d } = docs().find((y) => y.d.id === c.document_id);
+        const trouve = docs().find((y) => y.d.id === c.document_id) ?? non('document_introuvable');
+        const { d, f } = trouve;
+        if (d.sorte === 'entreprise' ? c.cible_id : !(o.cibles[d.sorte] ?? []).some((x) => x.id === c.cible_id)) non('cible_invalide');
+        if (d.sorte !== 'entreprise' && o.objets.some((b) => b.id === c.cible_id && !b.actif)) non('cible_inactive');
+        const rappel = c.rappel_jours ?? d.rappel_jours;
+        controler(d, f, c, rappel, propre(c.note) || null);
+        if (enCours(d.nom, c.cible_id)) non('deja_en_cours');
         d.actif = true;
-        const x = { id: neuf(), documentNom: d.nom, cible: c.cible_id, jours: c.date_fin ? jourDe(c.date_fin) : null, date_fin: c.date_fin ?? undefined, sans_fin: c.sans_fin, rappel_jours: c.rappel_jours ?? d.rappel_jours, test: c.test, note: c.note, fichiers: [], historique: [], retiree: false, remplacee: false };
+        f.active = true;
+        const x = { id: neuf(), documentNom: d.nom, cible: c.cible_id ?? null, jours: c.date_fin ? jourDe(c.date_fin) : null, date_fin: c.date_fin ?? undefined, sans_fin: c.sans_fin, rappel_jours: rappel, test: c.test === true, note: propre(c.note) || null, fichiers: [], historique: [], retiree: false, remplacee: false };
         o.fiches.push(x);
         return { ecrit: true, id: x.id };
       },
       modifier: (c) => {
-        const x = trouver(c.fiche_id);
+        const x = agissable(c.fiche_id);
+        if (Object.keys(c.champs).some((k) => !['date_fin', 'sans_fin', 'rappel_jours', 'note'].includes(k))) non('demande_invalide');
+        if (x.retiree) non('fiche_retiree');
+        if (x.remplacee) non('fiche_pas_en_cours');
+        const { d, f } = docs().find((y) => y.d.nom === x.documentNom);
+        const apres = { sans_fin: c.champs.sans_fin ?? x.sans_fin, date_fin: 'date_fin' in c.champs ? c.champs.date_fin : (x.date_fin ?? (x.jours === null ? null : jour(x.jours))) };
+        if (apres.sans_fin) apres.date_fin = null;
+        controler(d, f, apres, c.champs.rappel_jours ?? x.rappel_jours, 'note' in c.champs ? c.champs.note : null);
         Object.assign(x, c.champs);
-        if ('date_fin' in c.champs) x.jours = c.champs.date_fin ? jourDe(c.champs.date_fin) : null;
+        if ('date_fin' in c.champs) { x.date_fin = c.champs.date_fin ?? undefined; x.jours = c.champs.date_fin ? jourDe(c.champs.date_fin) : null; }
         return { ecrit: true, id: x.id };
       },
       renouveler: (c) => {
-        const x = trouver(c.fiche_id);
+        const x = agissable(c.fiche_id);
+        if (x.retiree || x.remplacee) non('fiche_pas_en_cours');
+        const { d, f } = docs().find((y) => y.d.nom === x.documentNom);
+        const rappel = c.rappel_jours ?? x.rappel_jours;
+        controler(d, f, c, rappel, propre(c.note) || null);
         x.remplacee = true;
-        const y = { ...x, id: neuf(), remplacee: false, jours: c.date_fin ? jourDe(c.date_fin) : null, date_fin: c.date_fin ?? undefined, sans_fin: c.sans_fin, rappel_jours: c.rappel_jours ?? x.rappel_jours, note: c.note, fichiers: [],
-          historique: [{ id: x.id, jours: x.jours, nb_fichiers: x.fichiers.length, remplace_le: jour(0) }, ...x.historique] };
+        const y = { ...x, id: neuf(), remplacee: false, jours: c.date_fin ? jourDe(c.date_fin) : null, date_fin: c.date_fin ?? undefined, sans_fin: c.sans_fin, rappel_jours: rappel, note: propre(c.note) || null, fichiers: [],
+          historique: [{ id: x.id, jours: x.jours, nb_fichiers: x.fichiers.filter((z) => !z.retire).length, remplace_le: jour(0) }, ...x.historique] };
         o.fiches.push(y);
         return { ecrit: true, id: y.id };
       },
-      retirer: (c) => { trouver(c.fiche_id).retiree = true; return { ecrit: true, id: c.fiche_id }; },
-      remettre: (c) => { trouver(c.fiche_id).retiree = false; return { ecrit: true, id: c.fiche_id }; },
-      joindre_fichier: (c) => { const f = { id: neuf(), nom: c.nom, ajoute_le: jour(0), retire: false }; trouver(c.fiche_id).fichiers.push(f); return { ecrit: true, fichier_id: f.id }; },
+      retirer: (c) => { agissable(c.fiche_id).retiree = true; return { ecrit: true, id: c.fiche_id }; },
+      remettre: (c) => {
+        const x = agissable(c.fiche_id);
+        if (x.retiree && enCours(x.documentNom, x.cible, x)) non('deja_en_cours');
+        x.retiree = false;
+        return { ecrit: true, id: c.fiche_id };
+      },
+      joindre_fichier: (c) => {
+        const x = agissable(c.fiche_id);
+        if (!atob(c.contenu.slice(0, 8)).startsWith('%PDF-')) non('fichier_refuse');
+        const f = { id: neuf(), nom: c.nom, ajoute_le: jour(0), retire: false };
+        x.fichiers.push(f);
+        return { ecrit: true, fichier_id: f.id };
+      },
       retirer_fichier: (c) => { o.fiches.flatMap((x) => x.fichiers).find((f) => f.id === c.fichier_id).retire = true; return { ecrit: true, fichier_id: c.fichier_id }; },
       remettre_fichier: (c) => { o.fiches.flatMap((x) => x.fichiers).find((f) => f.id === c.fichier_id).retire = false; return { ecrit: true, fichier_id: c.fichier_id }; },
-      creer_famille: (c) => { const id = neuf(); o.catalogue.push({ id, nom: c.nom, active: true, fournie: false, sans_note: false, documents: [] }); return { ecrit: true, id }; },
-      creer_document: (c) => { const id = neuf(); const { famille_id, ...d } = c; delete d.confirme; o.catalogue.find((f) => f.id === famille_id).documents.push({ id, ...d, actif: true, fourni: false, nb_usages: 0 }); return { ecrit: true, id }; },
-      activer: (c) => { if (c.genre === 'famille') o.catalogue.find((f) => f.id === c.id).active = c.actif; else docs().find((y) => y.d.id === c.id).d.actif = c.actif; return { ecrit: true, id: c.id }; },
-      creer_objet: (c) => { const id = neuf(); o.objets.push({ id, nom: c.nom, type: c.type, plaque: c.plaque, actif: true }); o.cibles[['vehicule', 'engin'].includes(c.type) ? 'vehicule_engin' : 'materiel_local'].push({ id, nom: c.nom }); return { ecrit: true, id }; },
-      regler_objet: (c) => { Object.assign(o.objets.find((b) => b.id === c.objet_id), c.champs); return { ecrit: true, id: c.objet_id }; },
+      creer_famille: (c) => {
+        if (!propre(c.nom) || propre(c.nom).length > 120) non('nom_obligatoire');
+        if (o.catalogue.some((f) => meme(f.nom, c.nom))) non('famille_existe');
+        const id = neuf();
+        o.catalogue.push({ id, nom: propre(c.nom), active: true, fournie: false, sans_note: false, documents: [] });
+        return { ecrit: true, id };
+      },
+      creer_document: (c) => {
+        const f = o.catalogue.find((x) => x.id === c.famille_id) ?? non('demande_invalide');
+        if (!propre(c.nom) || propre(c.nom).length > 200) non('nom_obligatoire');
+        if (!['salarie', 'vehicule_engin', 'materiel_local', 'sous_traitant', 'entreprise'].includes(c.sorte)) non('demande_invalide');
+        if (f.documents.some((d) => meme(d.nom, c.nom))) non('document_existe');
+        const id = neuf();
+        f.active = true;
+        f.documents.push({ id, nom: propre(c.nom), sorte: c.sorte, rappel_jours: c.rappel_jours ?? 30, duree_mois: c.duree_mois, attendu_pour_tous: c.attendu_pour_tous === true, actif: true, fourni: false, nb_usages: 0 });
+        return { ecrit: true, id };
+      },
+      activer: (c) => {
+        if (!['famille', 'document'].includes(c.genre)) non('demande_invalide');
+        if (c.genre === 'famille') {
+          if (!c.actif && !o.catalogue.some((f) => f.active && f.id !== c.id)) non('derniere_famille');
+          o.catalogue.find((f) => f.id === c.id).active = c.actif;
+        } else docs().find((y) => y.d.id === c.id).d.actif = c.actif;
+        return { ecrit: true, id: c.id };
+      },
+      creer_objet: (c) => {
+        verifierObjet(c);
+        const id = neuf();
+        o.objets.push({ id, nom: propre(c.nom), type: c.type, plaque: c.plaque ?? null, actif: true });
+        o.cibles[['vehicule', 'engin'].includes(c.type) ? 'vehicule_engin' : 'materiel_local'].push({ id, nom: propre(c.nom) });
+        return { ecrit: true, id };
+      },
+      regler_objet: (c) => {
+        const b = o.objets.find((x) => x.id === c.objet_id) ?? non('demande_invalide');
+        if (Object.keys(c.champs).some((k) => !['nom', 'type', 'plaque', 'actif'].includes(k))) non('demande_invalide');
+        verifierObjet({ ...b, ...c.champs }, b);
+        Object.assign(b, c.champs);
+        return { ecrit: true, id: c.objet_id };
+      },
       exporter: () => ({ ok: true, familles: o.catalogue, echeances: o.fiches.map(ligne) }),
     };
     const fetchImpl = async (url, init = {}) => {
@@ -117,8 +242,13 @@ export async function poserFauxEcheances(page, options = {}) {
         if (o.sansInstall) return refus(503, 'non_installe', 'Pas installé.');
         if (o.panne.includes(nom)) return refus(500, 'panne', 'Panne.');
         if (o.refus[nom]) return refus(o.refus[nom].statut, o.refus[nom].code, o.refus[nom].message);
-        const r = actions[nom]?.(corps);
-        if (r === undefined) return refus(404, 'action_inconnue', 'Action inconnue.');
+        if (!actions[nom]) return refus(404, 'action_inconnue', 'Action inconnue.');
+        let r;
+        try { verifier(nom, corps ?? {}); r = actions[nom](corps); } catch (e) {
+          if (!(e instanceof Refus)) throw e;
+          window.__refus.push({ action: nom, code: e.code });
+          return refus(R[e.code][0], e.code, R[e.code][1]);
+        }
         return r instanceof Response ? r : rep({ ok: true, ...r });
       }
       if (u.pathname === '/rest/v1/rpc/lister_favoris_os') return rep([]);

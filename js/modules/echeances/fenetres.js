@@ -66,8 +66,8 @@ export async function envoyerFichiers(ficheId, fichiers) {
 
 /** Véhicule ou matériel neuf, depuis « Concerne » ou la page. Rend { id, libelle } ou null. */
 export async function fenetreObjetNeuf({ sorte = null, nom = '' } = {}) {
-  const types = sorte === 'vehicule_engin' ? ['vehicule', 'engin'] : sorte === 'materiel_local' ? ['materiel', 'local'] : Object.keys(TYPES_OBJETS);
-  const nomEntree = h('input', { type: 'text', class: 'champ', maxlength: '200', value: nom, 'aria-label': 'Nom', autocomplete: 'off', dataset: { cle: 'nom' } });
+  const types = sorte === 'vehicule_engin' ? ['vehicule', 'engin'] : sorte === 'materiel_local' ? ['equipement', 'local'] : Object.keys(TYPES_OBJETS);
+  const nomEntree = h('input', { type: 'text', class: 'champ', maxlength: '120', value: nom, 'aria-label': 'Nom', autocomplete: 'off', dataset: { cle: 'nom' } });
   const type = h('select', { class: 'champ', 'aria-label': 'Type', dataset: { cle: 'type' } }, types.map((t) => h('option', { value: t }, TYPES_OBJETS[t])));
   const plaque = h('input', { type: 'text', class: 'champ', maxlength: '20', 'aria-label': 'Plaque', autocomplete: 'off', dataset: { cle: 'plaque' } });
   const cNom = champ('Nom', nomEntree, { role: 'nom' });
