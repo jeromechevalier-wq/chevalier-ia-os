@@ -26,7 +26,7 @@ export function ajouterFeuillesChantier() {
 const phrase = (e) => (e instanceof Error && e.message ? e.message : MESSAGE_ERREUR_PAR_DEFAUT);
 
 /**
- * La grande fenêtre d'un chantier. `chantier` null = création. Rend { ecrit, message, id, cree } : `ecrit` vrai dès qu'une écriture est passée (même si la fenêtre est ensuite
+ * La grande fenêtre d'un chantier. `chantier` null = création. Rend { ecrit, message, id, cree } (plus `nom` à la création et `venduRefuse` si le vendu a été refusé) : `ecrit` vrai dès qu'une écriture est passée (même si la fenêtre est ensuite
  * fermée après un refus partiel : l'écran se relit). `surRefus` : appelé quand un refus dit que le chantier a changé ailleurs.
  */
 export async function ouvrirFenetreChantier({ client, actions, chantier = null, chantiers = [], chiffres = null, chiffresDisponibles = false, sansChiffres = false, surRefus = null }) {
@@ -53,10 +53,10 @@ export async function ouvrirFenetreChantier({ client, actions, chantier = null, 
     try {
       if (creation) {
         const r = await d().creerChantier(champs);
-        Object.assign(res, { ecrit: true, cree: true, id: r?.chantier_id ?? null, message: 'Chantier créé' });
+        Object.assign(res, { ecrit: true, cree: true, id: r?.chantier_id ?? null, nom: champs.nom, message: 'Chantier créé' });
         // Le vendu en second : s'il échoue, le chantier existe (jamais créé deux fois) et on le dit.
         if (montant > 0 && res.id !== null) {
-          try { await changerVenduChantier(a, res.id, montant); } catch (e) { res.message = `Chantier créé. Le vendu n’a pas pu être enregistré : ${phrase(e)}`; }
+          try { await changerVenduChantier(a, res.id, montant); } catch (e) { Object.assign(res, { venduRefuse: true, message: `Chantier créé. Le vendu n’a pas pu être enregistré : ${phrase(e)}` }); }
         }
         return;
       }
@@ -90,9 +90,9 @@ export async function basculerArchive(c, { client, actions, occuper, relire, err
   erreur(null);
   if (!actionArchivageChantier(c).archive) {
     occuper(true);
-    try { await d().desarchiver(c.id); } catch (e) { erreur(phrase(e)); occuper(false); await relire(); return; }
+    try { await d().desarchiver(c.id); } catch (e) { erreur(phrase(e)); occuper(false); await relire(); if (vivant()) redessiner(); return; }
     occuper(false); await relire();
-    if (vivant()) toast(t.desarchive, { duree: DUREE_MESSAGE });
+    if (vivant()) { redessiner(); toast(t.desarchive, { duree: DUREE_MESSAGE }); } // même si la relecture a raté, aucun bouton ne reste grisé
     return;
   }
   if (!(await confirmer(t.titre, t.message, { libelleOk: t.libelleOk }))) return;

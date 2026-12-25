@@ -51,6 +51,7 @@ export function rendreFiche(conteneur, { chantierId, poste = null }) {
   let favorisDispo = false;
   let boutonEtoile = null;
   let occupe = false;
+  let fenetreOuverte = false; // la fenêtre est modale : elle ne grise pas les boutons de l'écran (ils le resteraient après « Annuler »)
   let nomPose = null;
   const erreurAction = h('p', { class: 'erreur', role: 'alert', hidden: true, dataset: { erreur: 'action' } });
   // La phrase n'est posée dans la page que s'il y a un refus à dire (aucun élément rouge dans l'écran le reste du temps).
@@ -306,13 +307,13 @@ export function rendreFiche(conteneur, { chantierId, poste = null }) {
 
   // ------------------------------------------------------------ geste
   async function modifierChantier() {
-    if (occupe || !chantier) return;
-    occupe = true;
+    if (occupe || fenetreOuverte || !chantier) return;
+    fenetreOuverte = true;
     montrerErreurAction(null);
     let r;
     try {
       r = await ouvrirFenetreChantier({ client: clientBase, actions: actionsBase, chantier, chantiers, sansChiffres: true, surRefus: () => { void charger(true); } });
-    } finally { occupe = false; }
+    } finally { fenetreOuverte = false; }
     if (!vivant) return;
     if (r.message) toast(r.message, { duree: DUREE_MESSAGE });
     if (r.ecrit) await charger(true);

@@ -18,14 +18,14 @@ import { texteAcces } from '../achatscommun/etat.js';
 import { creerDonnees, avecStatutEnVigueur } from './donnees.js';
 import { ouvrirFenetreChantier } from '../achatscommun/chantier-gestes.js';
 import { infoStatut } from '../achatscommun/chantier-entete.js';
-import { titreDesVues } from '../achatscommun/chantiers-vues.js';
+import { titreDesVues, prendreChangementDeVue } from '../achatscommun/chantiers-vues.js';
 import { lesDeuxMontes, rentabiliteMontee } from '../achatscommun/module-voisin.js';
 import { compteLecteur } from '../achatscommun/compte-lecteur.js';
 import { lireModeChantier, PHRASE_RELIE_CHANTIERS } from '../achatscommun/vendu-chantier.js';
 import { EVENEMENT_CHANTIERS } from '../achatscommun/chantier-creation.js';
 import { groupeMesFavoris, noterFavori } from '../achatscommun/favoris-partages.js';
 import { creerMagasinFavoris, GENRE_CHANTIER } from './favoris.js';
-import { posteDeChantier } from '../achatscommun/onglet-chantier-liens.js';
+import { posteDeChantier, adresseRentabiliteChantier } from '../achatscommun/onglet-chantier-liens.js';
 import { ongletsPossibles } from '../achatscommun/onglets-possibles.js';
 import { motNiveau, niveauMauvais } from './fiche-logique.js';
 import { chantiersCsv, nomFichierExport, TEXTE_RIEN_A_EXPORTER } from './export-csv.js';
@@ -141,9 +141,11 @@ export function rendreEcran(conteneur, { seul = null, poste = null, memoire = me
   let avertissement = '';
   let mode = null; // mode de la rentabilité (« relie » : les chantiers viennent du logiciel de chantier) ; null : pas lu, rien n'est caché
   let occupe = false;
+  let fenetreOuverte = false; // la fenêtre est modale : elle ne grise pas les boutons de l'écran (ils le resteraient après « Annuler »)
   let numeroLecture = 0;
   // Onglets à deux niveaux : la recherche, les filtres et la vue sont gardés dans l'onglet de la liste (`poste.garder`) et repris au retour ; un état illisible = critères vides.
-  let criteres = seul === null ? criteresDepart(poste?.etat) : { ...CRITERES_CHANTIERS_VIDES };
+  const autreVue = prendreChangementDeVue();
+  let criteres = seul === null ? criteresDepart(autreVue ? null : poste?.etat) : { ...CRITERES_CHANTIERS_VIDES };
   let vue = ['kanban', 'liste', 'archives'].includes(poste?.etat?.vue) && seul === null ? poste.etat.vue : lireVueChantiers(lirePreference('vue.achatschantiers', ''));
   let defilementRepris = false;
   let dernierDefilement = Number.isFinite(poste?.etat?.defilement) ? poste.etat.defilement : 0; // la DERNIÈRE position vue : garderEtat ne réécrit jamais celle du montage
@@ -274,6 +276,14 @@ export function rendreEcran(conteneur, { seul = null, poste = null, memoire = me
     return niveauMauvais(niveau) ? [pct, ' · ', h('span', { class: `fc-niveau niveau-${niveau}`, dataset: { role: 'niveau-budget', niveau } }, motNiveau(niveau))] : pct;
   };
   const dateOuManque = (v, libelle) => (v ? dateFr(v) : manque(BULLES_CHANTIER.date, libelle));
+
+  function ouvrirRentabilite(id, nom) {
+    const adresse = adresseRentabiliteChantier(id);
+    if (ongletsActifs()) {
+      try { garderEtat(true); poste.ouvrirOnglet({ ...posteDeChantier(id, nom), adresse }); return; } catch (e) { console.warn('Chantiers : onglet non ouvert', e?.message); }
+    }
+    naviguer(adresse);
+  }
 
   /** Ouvre la fiche (la fenêtre « Modifier ») au clic, ou avec Entrée sur l'élément qui a le focus ; même chemin pour la carte du Kanban et la ligne de la Liste.
    *  Un clic sur un bouton ou un lien de l'élément (étoile, menu « … ») ne l'ouvre pas. */
@@ -414,8 +424,8 @@ export function rendreEcran(conteneur, { seul = null, poste = null, memoire = me
 
   // ------------------------------------------------------------ actions
   async function ouvrirFenetre(c) {
-    if (occupe) return;
-    occupe = true;
+    if (occupe || fenetreOuverte) return;
+    fenetreOuverte = true;
     montrerErreurAction(null);
     let r;
     try {
@@ -424,10 +434,12 @@ export function rendreEcran(conteneur, { seul = null, poste = null, memoire = me
         sansChiffres: ongletsActifs(), // avec les onglets, les chiffres sont sur la fiche du chantier (dessin D1) ; sans, la fenêtre garde son bloc
         surRefus: () => { void charger(true); }, // un autre a pu fermer ou archiver le chantier : on relit la liste, la fenêtre garde le message du serveur
       });
-    } finally { occupe = false; }
+    } finally { fenetreOuverte = false; }
     if (!vivant) return;
     if (!r.ecrit && !r.message) return;
-    toast(r.message, { duree: DUREE_MESSAGE });
+    if (r.message) toast(r.message, { duree: DUREE_MESSAGE });
+    // Créé mais vendu refusé (B-D4) : le chantier s'ouvre sur son volet « Rentabilité » pour le ressaisir.
+    if (r.venduRefuse && r.id !== null) { ouvrirRentabilite(r.id, r.nom); return; }
     if (!c && seul !== null) { naviguer(ROUTE); return; } // créé depuis la vue d'un seul chantier : la liste complète, pour le voir
     await charger(true);
     if (c) refocaliser(c.id, 'menu-chantier');

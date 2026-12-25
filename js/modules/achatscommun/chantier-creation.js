@@ -28,7 +28,7 @@ export async function creerDepuisLeMenu() {
     if (!r.ecrit) return;
     toast(r.message, { duree: DUREE_MESSAGE });
     const route = String(routeCourante() ?? '').split('?')[0];
-    if (route.startsWith('rentabilite') && r.id !== null) naviguer(adresseRentabiliteChantier(r.id));
+    if ((route.startsWith('rentabilite') || r.venduRefuse) && r.id !== null) naviguer(adresseRentabiliteChantier(r.id));
     else if (route.startsWith('achatschantiers/liste')) window.dispatchEvent(new CustomEvent(EVENEMENT_CHANTIERS));
     else naviguer('achatschantiers/liste');
   } finally { enCours = false; }

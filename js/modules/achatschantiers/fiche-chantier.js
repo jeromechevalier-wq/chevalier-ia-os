@@ -56,6 +56,7 @@ export function rendreFicheChantier(conteneur, { chantierId, poste = null } = {}
   let numeroLecture = 0;
   let nomPose = null;
   let occupe = false;
+  let fenetreOuverte = false; // la fenêtre est modale : elle ne grise pas les boutons de l'écran (ils le resteraient après « Annuler »)
   let boutonFavori = null;
   const donnees = () => creerDonnees({ client: clientBase(), actions: actionsBase() });
   const favoris = creerMagasinFavoris(async (genre, cle) => noterFavori(genre, cle, await donnees().basculerFavori(genre, cle)));
@@ -270,14 +271,14 @@ export function rendreFicheChantier(conteneur, { chantierId, poste = null } = {}
 
   // ------------------------------------------------------------ actions
   async function ouvrirFenetre(c) {
-    if (occupe) return;
-    occupe = true;
+    if (occupe || fenetreOuverte) return;
+    fenetreOuverte = true;
     montrerErreurAction(null);
     let r;
     try {
       r = await ouvrirFenetreChantier({ client: clientBase, actions: actionsBase, chantier: c, chiffres: chiffres?.get(c.id) ?? null, chiffresDisponibles: chiffres !== null, chantiers, sansChiffres: true, // les chiffres sont sur la fiche (dessin validé)
         surRefus: () => { void charger(true); } });
-    } finally { occupe = false; }
+    } finally { fenetreOuverte = false; }
     if (!vivant) return;
     if (r.message) toast(r.message, { duree: DUREE_MESSAGE });
     if (r.ecrit) await charger(true);
