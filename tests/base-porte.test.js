@@ -266,7 +266,7 @@ describe('2 transaction', () => {
     assert.equal(base.journal[2].valeurs[4], 'n8n', 'par où = n8n');
   });
   test('2.2b par où : écran, n8n, assistant ; jamais lu dans la requête (en-tête ou paramètre)', async () => {
-    assert.deepEqual({ ...PAR_OU }, { navigateur: 'ecran', n8n: 'n8n', assistant: 'assistant', assistant_claude: 'assistant:claude', assistant_chatgpt: 'assistant:chatgpt', robot_courrier: 'robot:courrier', robot_lecture: 'robot:lecture', courrier_auto: 'robot:courrier', routine: 'robot:routine', robot_copie: 'robot:copie', robot_regles: 'robot:regles' }); // classement automatique du Courrier (071) ; Courrier PR 7b : voie de la lecture ; Devis 0.2.0, PR 4 : deux voies d'assistant nommées ; Courrier PR 1 : la voie du robot (sans entrée HTTP)
+    assert.deepEqual({ ...PAR_OU }, { navigateur: 'ecran', n8n: 'n8n', assistant: 'assistant', assistant_claude: 'assistant:claude', assistant_chatgpt: 'assistant:chatgpt', robot_courrier: 'robot:courrier', robot_lecture: 'robot:lecture', courrier_auto: 'robot:courrier', routine: 'robot:routine', robot_copie: 'robot:copie', robot_regles: 'robot:regles', robot_tiers: 'robot:tiers' }); // 207 (L3) : la voie de la copie du logiciel relié ; classement automatique du Courrier (071) ; Courrier PR 7b : voie de la lecture ; Devis 0.2.0, PR 4 : deux voies d'assistant nommées ; Courrier PR 1 : la voie du robot (sans entrée HTTP)
     assert.ok(Object.isFrozen(PAR_OU));
     const base = fausseBase();
     await appeler(porte({ base }), 'GET', '/rest/v1/chantiers?select=id&par_ou=eq.assistant', { entetes: { ...NAV, 'x-par-ou': 'n8n' } });
@@ -379,7 +379,9 @@ describe('3 ce que chaque voie peut faire', () => {
       'factures_agence_trouvee' /* AD3 (152) : ouverte avant l'écran, que la PR AD4 branchera */,
       // 137 (machine à calculer les hausses, PR 2a) : ouvertes avant l'écran (PR 3), qui vide cette liste d'attente.
       'v_carnets_hausses', 'v_carnets_hausses_fournisseurs', 'v_carnets_hausses_mois', 'v_carnets_negociations', 'carnets_hausses_lignes',
-      'v_bl_recus', 'v_bons_facture', 'v_bl_rapprochement', 'v_bl_facture' /* 157 (rapprochement des BL) : ouvertes avant l'écran, PR D1 */, 'v_bl_ecritures_main' /* 180 : lue par bl-donnees.js */];
+      'v_bl_recus', 'v_bons_facture', 'v_bl_rapprochement', 'v_bl_facture' /* 157 (rapprochement des BL) : ouvertes avant l'écran, PR D1 */, 'v_bl_ecritures_main' /* 180 : lue par bl-donnees.js */,
+      // 207 (L3-B) : ouvertes avant l'écran (PR L3-C), qui vide cette liste d'attente.
+      'v_chantiers_a_relier', 'v_chantiers_tiers', 'v_rentabilite_heures'];
     for (const nom of LECTURES_NAVIGATEUR.filter((n) => !SANS_ECRAN_PAR_DECISION.includes(n) && !ATTENDENT_L_ECRAN.includes(n))) assert.match(texte, new RegExp(`['"]${nom}['"]|\\b${nom}:`), nom);
   });
   test('170 l’enjeu par an d’une hausse : lu par l’écran et par l’assistant, jamais par n8n', () => {
@@ -785,7 +787,7 @@ describe('Courrier PR 1 : voie du robot, dossier courrier, téléchargement', ()
   });
 
   test('1.5 les voies d\'avant ne changent pas (rôles, dossier factures premier, types de factures)', () => {
-    assert.deepEqual({ ...ROLES }, { navigateur: 'porte', n8n: 'robot_reflets', assistant: 'porte', assistant_claude: 'porte', assistant_chatgpt: 'porte', robot_courrier: 'robot_courrier', robot_lecture: 'robot_lecture', courrier_auto: 'porte', routine: 'porte', robot_copie: 'porte', robot_regles: 'porte' });
+    assert.deepEqual({ ...ROLES }, { navigateur: 'porte', n8n: 'robot_reflets', assistant: 'porte', assistant_claude: 'porte', assistant_chatgpt: 'porte', robot_courrier: 'robot_courrier', robot_lecture: 'robot_lecture', courrier_auto: 'porte', routine: 'porte', robot_copie: 'porte', robot_regles: 'porte', robot_tiers: 'robot_tiers' });
     assert.equal(DOSSIERS[0], 'factures'); // l'assistant lit DOSSIERS[0]
     assert.equal(TYPES_PAR_DOSSIER.factures, TYPES_FICHIER);
     assert.equal(String(TYPES_FICHIER), String(/^(application\/pdf|application\/octet-stream|image\/(png|jpeg|webp|gif|tiff|heic))$/));
