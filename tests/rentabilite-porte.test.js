@@ -5,7 +5,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { LECTURES_NAVIGATEUR, LECTURES_ASSISTANT, LECTURES_INTERDITES_N8N, RPC_NAVIGATEUR, RPC_INTERDITES_N8N, RPC_PERMISES_N8N, validerConfiguration } from '../functions/src/base/porte-base.js';
 import { SQL_CATALOGUE_RELATIONS, SQL_CATALOGUE_FONCTIONS } from '../functions/src/base/porte-requetes.js';
-import { creerServiceAchatsBase, ACTIONS_ACHATSBASE_A_BLANC, MESSAGE_RENTABILITE_PAS_INSTALLEE, MESSAGE_MODE_RENTABILITE_RESERVE } from '../functions/src/base/achats-base.js';
+import { creerServiceAchatsBase, ACTIONS_ACHATSBASE_A_BLANC, MESSAGE_RENTABILITE_PAS_INSTALLEE, MESSAGE_MODE_RENTABILITE_RESERVE,
+  MESSAGE_CHANTIER_STATUT_RELIE, traduireErreurAchats } from '../functions/src/base/achats-base.js';
 import { ACTIONS_PORTE_SEULEMENT } from '../js/os/actions-metier.js';
 
 const MIGRATION = readFileSync(new URL('../outils/base/migrations/187_rentabilite_socle.sql', import.meta.url), 'utf8');
@@ -122,5 +123,18 @@ describe('187 la porte de la rentabilité', () => {
     assert.ok(RPC_NAVIGATEUR.includes('rentabilite_factures_chantier'));
     for (const f of ['rentabilite_factures_chantier', 'changer_vendu_chantier', 'regler_mode_rentabilite']) assert.ok(RPC_INTERDITES_N8N.includes(f) && !RPC_PERMISES_N8N.includes(f), f);
     for (const a of ['changer_vendu_chantier', 'regler_mode_rentabilite']) assert.ok(!RPC_NAVIGATEUR.includes(a) && ACTIONS_ACHATSBASE_A_BLANC.includes(a) && ACTIONS_PORTE_SEULEMENT.includes(a), a);
+  });
+});
+
+describe('210 les parts et le statut d’un chantier', () => {
+  test('A-9 la fonction des parts et la vue du statut : ouvertes à l’écran, jamais à n8n ni à l’assistant', () => {
+    assert.ok(RPC_NAVIGATEUR.includes('rentabilite_parts_chantier') && RPC_INTERDITES_N8N.includes('rentabilite_parts_chantier') && !RPC_PERMISES_N8N.includes('rentabilite_parts_chantier'));
+    assert.ok(LECTURES_NAVIGATEUR.includes('v_chantiers_statut') && LECTURES_INTERDITES_N8N.includes('v_chantiers_statut') && !LECTURES_ASSISTANT.includes('v_chantiers_statut'));
+  });
+  test('A-14 modifier_chantier : le refus du statut rend 409 et la même phrase, par l’écran, les assistants et n8n', () => {
+    assert.equal(MESSAGE_CHANTIER_STATUT_RELIE, 'Le statut vient du logiciel de chantier : il se change là-bas.');
+    const e = traduireErreurAchats(Object.assign(new Error('texte interne de pg'), { code: 'P0001', detail: 'chantier_statut_relie' }), 'modifier_chantier');
+    assert.deepEqual([e.statut, e.code, e.message], [409, 'chantier_statut_relie', MESSAGE_CHANTIER_STATUT_RELIE]);
+    assert.ok(readFileSync(new URL('../outils/base/migrations/210_parts_et_statut_chantier.sql', import.meta.url), 'utf8').includes("detail = 'chantier_statut_relie'"), 'la base le lève');
   });
 });

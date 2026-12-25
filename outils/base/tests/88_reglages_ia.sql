@@ -55,8 +55,8 @@ begin
   perform pg_temp.egal(public.est_par_ou_valide('robot:copie') and public.est_par_ou_valide('robot:routine') and public.est_par_ou_valide('robot:courrier') and public.est_par_ou_valide('robot:lecture')
     and public.est_par_ou_valide('ecran') and public.est_par_ou_valide('n8n:wf_1#12') and public.est_par_ou_valide('assistant:claude') and public.est_par_ou_valide('migration') and public.est_par_ou_valide('base'),
     true, 'R0.12 : tous les « par où » d''avant (dont robot:copie) restent valides');
-  perform pg_temp.egal(public.acteurs_sans_personne(), array['n8n', 'migration', 'base', 'robot:courrier', 'robot:lecture', 'robot:routine', 'robot:copie', 'robot:regles'],
-    'R0.12 : la liste des acteurs sans personne = celle de 085 plus robot:regles, personne retiré');
+  perform pg_temp.egal(public.acteurs_sans_personne(), array['n8n', 'migration', 'base', 'robot:courrier', 'robot:lecture', 'robot:routine', 'robot:copie', 'robot:regles', 'robot:tiers'],
+    'R0.12 : la liste des acteurs sans personne = celle de 085 plus robot:regles (et robot:tiers, 207), personne retiré');
   perform pg_temp.egal(public.est_qui_valide('robot:regles'), true, 'R0.12 : robot:regles est un « qui » valide');
   perform pg_temp.egal(public.est_personne_valide('robot:regles'), false, 'R0.12 : il n''est jamais une personne (il ne décide pas)');
   perform pg_temp.egal(exists (select 1 from pg_roles where rolname in ('robot_regles', 'regles')), false, 'R0.12 : aucun rôle Postgres propre (la voie utilise le rôle porte)');
@@ -139,7 +139,7 @@ do $$ begin perform pg_temp.egal(pg_temp.detail_de($q$select pg_temp.regler('cha
 do $$
 declare v text;
 begin
-  foreach v in array array['n8n', 'migration', 'base', 'robot:courrier', 'robot:lecture', 'robot:routine', 'robot:copie', 'robot:regles'] loop
+  foreach v in array array['n8n', 'migration', 'base', 'robot:courrier', 'robot:lecture', 'robot:routine', 'robot:copie', 'robot:regles', 'robot:tiers'] loop
     perform set_config('app.par_ou', v, false);
     perform pg_temp.egal(pg_temp.detail_de($q$select pg_temp.regler('agence', 'fournisseur-4', 'manuel')$q$), 'reglage_voie_refusee', 'R0.7 / R0.12 : « par où » ' || v || ' n''écrit aucun réglage');
   end loop;

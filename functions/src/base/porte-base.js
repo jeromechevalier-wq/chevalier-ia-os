@@ -119,7 +119,9 @@ export const RPC_NAVIGATEUR = Object.freeze(['lister_favoris_os', 'basculer_favo
   // 187 (rentabilité) : les factures d'UN chantier avec leurs catégories (le détail du chiffre « Achats »). Lecture seule (fonction stable) ; ouverte AVANT l'écran.
   'rentabilite_factures_chantier',
   // 187 (rentabilité) : le mode en service (autonome ou relie), lu par les Réglages du module. Lecture seule (fonction stable) ; écran seulement (ni n8n ni assistant).
-  'rentabilite_mode']);
+  'rentabilite_mode',
+  // 210 (rentabilité) : les parts de factures d'un chantier (la part et le total). Lecture seule ; ouverte AVANT l'écran.
+  'rentabilite_parts_chantier']);
 /**
  * Tables et vues que le NAVIGATEUR peut lire (relecture Fable du 26/11/2026 : sans cette liste, il lisait tout ce que le rôle `porte` voit, par exemple
  * les favoris ou les tickets d'un autre compte). Relevé exact des lectures des écrans (grep de `.lire(` dans les dossiers js/modules/achats… et js/modules/tableauachats/,
@@ -276,6 +278,8 @@ export const LECTURES_NAVIGATEUR = Object.freeze([
   'v_bl_types', 'v_bons_deja_factures',
   // 187 (rentabilité) : le vendu en cours, son historique, les quatre chiffres de chaque chantier. Ouvertes AVANT l'écran ; pas ouvertes à l'assistant ; jamais n8n. Les tables ne s'ouvrent pas.
   'v_chantiers_vendu', 'v_chantiers_vendus_historique', 'v_rentabilite_chantiers',
+  // 210 (rentabilité) : le statut en vigueur de chaque chantier. Ouverte AVANT l'écran ; pas à l'assistant, jamais n8n.
+  'v_chantiers_statut',
   // 207 (L3) : les chantiers du logiciel relié, ceux qui restent à relier et les heures par chantier. `v_tiers_*` ne se lit que par les actions `tiers_` ; `v_heures` et `v_taches_tiers` : pas encore d'écran.
   'v_chantiers_a_relier', 'v_chantiers_tiers', 'v_rentabilite_heures',
   'v_bl_ecritures_main', // 180 (T57) : ce qui est écrit au stylo sur un BL, et le chantier proposé. Base sans 180 : rien n'est montré.
@@ -414,6 +418,7 @@ export const RPC_INTERDITES_N8N = Object.freeze(['relier_chantier_tiers', 'delie
   'completer_siren_fournisseur', // 159 (AG1b) : remplir le SIREN vide d'une fiche, geste définitif d'une personne ; fermée aussi à n8n par la base (revoke)
   'fiches_reclamant_cle', 'rendre_cle_facture_rejetee', 'rattraper_cles_rejetees', 'factures_decisions_cle_numero', // 160 (DBL1) : la clé du numéro passe à la fiche gardée : appelées par la base seule
   'changer_vendu_chantier', 'regler_mode_rentabilite', 'rentabilite_factures_chantier', 'rentabilite_mode', // 187 (rentabilité) : gestes d'une personne et lecture de l'écran
+  'rentabilite_parts_chantier', // 210 : les parts de factures, lecture de l'écran
   'accepter_hausses', // 118 (NG1) : accepter les N hausses d'un coup, geste d'une personne ; fermé aussi à n8n par la base (revoke de robot_reflets)
   'ajouter_note_article_reference', 'changer_unite_reference', 'unite_reference_impact',
   // 149 et AD3 (152) : créer une agence (un clic d'une personne) et ranger l'agence trouvée (le robot des règles seulement) : jamais par /rpc pour n8n.
@@ -439,6 +444,7 @@ export const LECTURES_INTERDITES_N8N = Object.freeze(['factures_rejets', 'v_fact
   'v_chantiers_lus_bons', 'v_noms_chantiers_lus', 'noms_chantiers_lus', // 136 (AF5a) : propositions et écritures retenues, jamais n8n
   'v_chantiers_lus_factures', // 166 : le chantier lu en tête d'une facture sans bon
   'v_chantiers_vendu', 'v_chantiers_vendus_historique', 'v_rentabilite_chantiers', 'chantiers_vendus', 'rentabilite_modes', // 187 (rentabilité) : vues et tables, jamais n8n
+  'v_chantiers_statut', // 210 : le statut en vigueur, jamais n8n
   'v_chantiers_a_relier', 'v_chantiers_tiers', 'v_rentabilite_heures', 'v_heures', 'v_taches_tiers', 'chantiers_tiers', 'taches_tiers', 'heures_tiers', 'heures_tiers_jours', 'ouvriers_tiers', 'chantiers_correspondances', // 207 (L3) : jamais n8n
   'v_agences_posees', // 175 : qui a posé l'agence d'une facture
   'v_choix_ia_retenus', 'v_agences_lues_factures', 'choix_ia_verdicts', 'v_liens_ia_facture', // 177, 178 : la mémoire des propositions, ses compteurs, ses verdicts et les liens d'une facture
