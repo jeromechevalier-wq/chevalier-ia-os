@@ -1,9 +1,11 @@
 // ÉCRANS du module « Rentabilité chantier » : ce fichier est chargé à la demande par index.js (js/os/ecrans-differes.js), au premier affichage.
-// Deux écrans : rentabilite/liste (la liste des chantiers) et rentabilite/chantier/<identifiant> (la fiche d'un chantier). Toute autre adresse du module renvoie à la liste.
+// Écrans : rentabilite/liste (la liste des chantiers), rentabilite/heures (les heures de la semaine, mode autonome) et rentabilite/chantier/<identifiant> (la fiche d'un chantier). Toute autre adresse du module renvoie à la liste.
 import { rendreFiche } from './fiche.js';
 import { rendreListe } from './liste.js';
 import { carteMode } from './reglages.js';
 import { cartesTiers } from './reglages-tiers.js';
+import { carteTaux } from './taux.js';
+import { rendreHeures } from './heures.js';
 import { noterCompte } from '../achatscommun/compte-lecteur.js';
 import { naviguer } from '../../os/router.js';
 
@@ -30,6 +32,7 @@ export function afficher(conteneur, segs, ctx = {}) {
   noterCompte(ctx?.compte); // un compte lecteur ne voit ni « + Chantier » ni le bouton du vendu
   if (segs[0] === 'chantier' && segs.length === 2 && segs[1]) montee = rendreFiche(conteneur, { chantierId: segs[1] });
   else if (segs[0] === 'liste' && segs.length === 1) montee = rendreListe(conteneur);
+  else if (segs[0] === 'heures' && segs.length === 1) montee = rendreHeures(conteneur);
   else {
     // Au tour suivant : le routeur finit d'abord d'afficher l'adresse demandée. Rien si la personne est partie entre-temps.
     let parti = false;
@@ -43,9 +46,11 @@ export function afficher(conteneur, segs, ctx = {}) {
 /** La section du module dans la page Réglages (elle peut s'ouvrir sans qu'aucun écran du module n'ait été affiché : la feuille est ajoutée ici aussi). */
 export function reglages(page, ctx = {}) {
   ajouterFeuille();
-  const arretMode = carteMode(page, ctx);
+  let taux = null;
+  const arretMode = carteMode(page, ctx, { surMode: (mode) => taux?.surMode(mode) });
+  taux = carteTaux(page, ctx);
   const arretTiers = cartesTiers(page, ctx);
-  return () => { arretMode(); arretTiers(); };
+  return () => { arretMode(); taux.arreter(); arretTiers(); };
 }
 
 /** Arrêt du module (index.js, `arreter`) : l'écran monté. */

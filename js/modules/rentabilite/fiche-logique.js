@@ -19,8 +19,8 @@ export const MOTS_ORIGINE = Object.freeze({ saisie: 'saisi ici', reprise: 'repri
 /** Sans aucun coût, la base rend « 100 % » : on montre « – ⓘ » à la place. Mettre `false` pour montrer la marge telle que la base la rend. */
 export const MARGE_CACHEE_SANS_COUT = true;
 
-/** Les heures ne se saisissent pas encore : la base rend 0 pour la main-d'œuvre, on montre « – ⓘ », jamais « 0,00 € ». Mettre `true` à la livraison des heures. */
-export const MAIN_OEUVRE_COMPTEE = false;
+/** La main-d'œuvre entre dans la marge (heures saisies, L2). `false` : « – ⓘ » à la place du montant. */
+export const MAIN_OEUVRE_COMPTEE = true;
 
 export const BULLES = Object.freeze({
   venduAbsent: 'Vendu non renseigné : saisis-le dans la fiche du chantier.',
@@ -54,7 +54,9 @@ export const TEXTES = Object.freeze({
   aucuneFacture: 'Aucune facture sur ce chantier pour l\'instant.',
   neComptePas: 'Ne compte pas encore : contrôles à finir',
   mainOeuvre: 'Main-d\'œuvre',
-  mainOeuvreNonComptee: 'La main-d\'œuvre n\'est pas encore comptée : la marge affichée est le vendu moins les achats.',
+  saisiIci: 'saisies ici',
+  clicPersonne: 'Un clic sur une personne montre ses heures jour par jour.',
+  heuresPasInstallees: 'Les heures ne sont pas encore installées dans cet espace.',
   aucuneHeure: 'Aucune heure saisie pour ce chantier.',
   vendu: 'Vendu',
   aucunVendu: 'Aucun vendu saisi pour l\'instant.',
@@ -121,7 +123,7 @@ export function cartes({ chiffres, vendu, factures, recues, comptee = MAIN_OEUVR
     carteMain = carte('main-oeuvre', 'Main-d\'œuvre', nombre(chiffres.main_oeuvre_ht), `${heures(nombre(chiffres.heures) ?? 0)} · ${TEXTES.recu}`);
     if (zero > 0 && carteMain.valeur !== null) carteMain = { ...carteMain, note: sansCout(zero), bulle: BULLES.coutZero };
   } else {
-    carteMain = comptee ? carte('main-oeuvre', 'Main-d\'œuvre', nombre(chiffres.main_oeuvre_ht), heures(nombre(chiffres.heures) ?? 0))
+    carteMain = comptee ? carte('main-oeuvre', 'Main-d\'œuvre', nombre(chiffres.main_oeuvre_ht), `${heures(nombre(chiffres.heures) ?? 0)} · ${TEXTES.saisiIci}`)
       : manquante('main-oeuvre', 'Main-d\'œuvre', BULLES.mainOeuvre);
   }
   return [

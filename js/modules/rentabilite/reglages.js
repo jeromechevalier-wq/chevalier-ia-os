@@ -15,7 +15,7 @@ import { ID_SECTION, TEXTES_MODE as T, blocsMode, messageApresChangement, peutCh
 const aujourdhui = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 
 /** Ajoute la carte à `page`. `compte`, `lecture` : ceux que donne la page Réglages. Renvoie la fonction d'arrêt. */
-export function carteMode(page, { compte = null, lecture = false } = {}) {
+export function carteMode(page, { compte = null, lecture = false } = {}, { surMode = () => {} } = {}) {
   const donnees = creerDonnees({ client: clientBase, actions: actionsBase });
   const corps = h('div', { class: 'rentabilite-mode-corps' });
   page.append(h('section', { class: 'carte-section rentabilite-reglages', id: ID_SECTION }, h('h2', {}, icone('chart-column', { taille: 18 }), T.titre), corps));
@@ -77,6 +77,7 @@ export function carteMode(page, { compte = null, lecture = false } = {}) {
     if (perimee()) return null;
     ({ etat: connexion, prouvee: possible } = lue);
     dessiner();
+    surMode(mode); // la carte des taux n'existe qu'en mode autonome
     return mode;
   }
 

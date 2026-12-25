@@ -22,6 +22,14 @@ export const COLONNES_A_RELIER = ['cote', 'chantier_ref', 'chantier_id', 'code',
 export const VUE_CHANTIERS_TIERS = 'v_chantiers_tiers';
 export const COLONNES_CHANTIERS_TIERS = ['chantier_ref', 'etat', 'nom', 'client', 'chantier_id', 'chantier_code', 'chantier_nom'];
 
+/** Migration 208 (L2) : les salariés et leur taux, les heures saisies case par case, et leur somme par chantier et personne. */
+export const VUE_OUVRIERS = 'v_ouvriers';
+export const COLONNES_OUVRIERS = ['personne_id', 'nom', 'taux_ht', 'taux_depuis_le', 'taux_avant_ht', 'taux_avant_jusqu_au', 'nb_taux'];
+export const VUE_HEURES_SAISIES = 'v_heures_saisies';
+export const COLONNES_HEURES_SAISIES = ['jour', 'chantier_id', 'personne_id', 'personne', 'heures', 'taux_ht', 'cout_ht', 'compte'];
+export const VUE_HEURES_PERSONNES = 'v_heures_saisies_personnes';
+export const COLONNES_HEURES_PERSONNES = ['chantier_id', 'personne_id', 'personne', 'heures', 'cout_ht', 'premier_jour', 'dernier_jour'];
+
 /**
  * La base n'a pas encore la migration 187, ou le serveur ne l'ouvre pas encore (404, `relation_inconnue`, `lecture_refusee`).
  * Même règle que les modules Achats, recopiée ici car un module n'en importe pas un autre.
@@ -91,6 +99,24 @@ export function creerDonnees({ client, actions }) {
   const creerEtRelier = (ref) => porte('tiers_relier_chantier', { ref, creer: true });
   const delierChantier = (ref) => porte('tiers_delier_chantier', { ref });
 
-  return { lireChantiers, lireChiffres, lireFactures, lireHistorique, changerVendu, creerChantier, lireMode, reglerMode,
+  // L2 : les heures saisies ici. Les deux gestes passent par la couche des actions.
+  const lireOuvriers = async () => (await valeur(client).lire(VUE_OUVRIERS, { colonnes: COLONNES_OUVRIERS, tri: ['nom', 'personne_id'] })).lignes;
+  /** Les cases du `debut` au `fin` compris. */
+  async function lireSemaine(debut, fin) {
+    const r = await valeur(client).lire(VUE_HEURES_SAISIES, { colonnes: COLONNES_HEURES_SAISIES, filtres: [['jour', 'gte', debut], ['jour', 'lte', fin]], tri: ['jour', 'chantier_id', 'personne_id'] });
+    if (r.tronque) throw new Error(r.message || 'Lecture incomplète des heures.');
+    return r.lignes;
+  }
+  const lirePersonnesDuChantier = async (id) => (await valeur(client).lire(VUE_HEURES_PERSONNES, { colonnes: COLONNES_HEURES_PERSONNES, filtres: unChantier(id), tri: ['personne', 'personne_id'] })).lignes;
+  const lireJoursDePersonne = async (id, personne) => (await valeur(client).lire(VUE_HEURES_SAISIES, { colonnes: COLONNES_HEURES_SAISIES, filtres: [...unChantier(id), ['personne_id', 'eq', String(personne)]], tri: [{ col: 'jour', asc: false }] })).lignes;
+  /** La migration 208 est-elle là ? Seule une vue ABSENTE répond non : une panne passagère ne change rien aux chiffres affichés. */
+  async function heuresInstallees() {
+    try { await lireOuvriers(); } catch (e) { return !vueAbsenteDeLaBase(e); }
+    return true;
+  }
+  const poserTaux = (personneId, taux) => valeur(actions).appelerActionMetier('poser_taux_personne', { personne_id: String(personneId), taux_ht: taux });
+  const enregistrerSemaine = (lundi, cases) => valeur(actions).appelerActionMetier('enregistrer_heures_semaine', { lundi, cases });
+
+  return { heuresInstallees, lireOuvriers, lireSemaine, lirePersonnesDuChantier, lireJoursDePersonne, poserTaux, enregistrerSemaine, lireChantiers, lireChiffres, lireFactures, lireHistorique, changerVendu, creerChantier, lireMode, reglerMode,
     lireHeures, lireARelier, lireChantiersTiers, lireEtatTiers, lireEchanges, testerConnexion, mettreAJourTiers, relierChantier, creerEtRelier, delierChantier };
 }

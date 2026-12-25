@@ -75,4 +75,33 @@
 .rentabilite-visee td { background: var(--accent-a1f); }
 .rentabilite-detail-echange pre { margin: var(--esp-3) 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fs-petit); color: var(--texte2); }
 .rentabilite-liste td[data-role="resultat"] { white-space: nowrap; }
+
+/* L2-B : « Heures de la semaine » (grille à largeurs fixes : un clic ne déplace rien) et la carte des taux. */
+.rentabilite-barre-semaine { display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-4); }
+.rentabilite-semaine { min-width: 340px; text-align: center; }
+.rentabilite-pousse { flex: 1; }
+.rentabilite-grille { table-layout: fixed; width: 100%; }
+.rentabilite-col-personne { width: 16%; }
+.rentabilite-col-chantier { width: 20%; }
+.rentabilite-col-jour { width: 6.2%; }
+.rentabilite-col-total { width: 8%; }
+.rentabilite-col-cout { width: 12.6%; }
+.rentabilite-grille td { padding: var(--esp-3); border-bottom: 1px solid var(--bordure); vertical-align: middle; overflow: hidden; }
+.rentabilite-grille td[data-role="chantier"] { overflow: visible; overflow-wrap: anywhere; }
+.rentabilite-grille td.rentabilite-jour-case, .rentabilite-grille th.rentabilite-jour-case { text-align: center; padding-left: var(--esp-2); padding-right: var(--esp-2); }
+.rentabilite-grille .rentabilite-fin { background: var(--panneau2); }
+.rentabilite-grille .rentabilite-nom { overflow-wrap: anywhere; }
+.rentabilite-grille .etape-case { max-width: 100%; }
+.rentabilite-case { box-sizing: border-box; width: 100%; max-width: 64px; padding: var(--esp-3) 0; border: 1px solid var(--bordure-forte); border-radius: var(--rayon-petit); background: var(--panneau); color: var(--texte); font: inherit; text-align: center; font-variant-numeric: tabular-nums; }
+.rentabilite-case:read-only { background: var(--panneau2); color: var(--texte2); }
+.rentabilite-case.rentabilite-case-refusee { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); background: var(--jaune-clair); color: var(--ink); }
+.rentabilite-ajouts { display: flex; flex-wrap: wrap; gap: var(--esp-4); align-items: center; }
+.rentabilite-ajouts .etape-case-zone { display: inline-block; }
+.rentabilite-sans-taux { padding: var(--esp-3) var(--esp-4); font-size: var(--fs-petit); }
+.rentabilite-sans-taux a { color: var(--texte); text-decoration: underline; }
+.rentabilite-taux td { padding: var(--esp-4) var(--esp-5); border-bottom: 1px solid var(--bordure); vertical-align: middle; }
+.rentabilite-taux-pied { display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-5); }
+.rentabilite-jour td { background: var(--panneau2); color: var(--texte2); }
+.rentabilite-jour td:first-child { padding-left: var(--esp-7); }
+
 .rentabilite-reglages .champ-avec-icone { flex: none; max-width: 420px; }

@@ -47,7 +47,7 @@ test('RC4-C2, C3, C4 et C5 mode autonome, administrateur : « Autonome » en ser
   await ouvrir(page);
   await expect(bloc(page, 'autonome')).toHaveAttribute('aria-current', 'true');
   await expect(bloc(page, 'relie')).not.toHaveAttribute('aria-current', /.*/);
-  await expect(bloc(page, 'autonome')).toContainText('Tout se saisit ici : les chantiers et le vendu. Les heures de chaque personne arrivent bientôt.');
+  await expect(bloc(page, 'autonome')).toContainText('Tout se saisit ici : les chantiers, le vendu, les heures de chaque personne.');
   await expect(bloc(page, 'relie')).toContainText('Les chantiers, le vendu, les tâches et les heures arrivent du logiciel de chantier. Les achats partent d\'ici.');
   await expect(bloc(page, 'relie').locator('[data-role="pas-possible"]')).toHaveText('Pas encore possible');
   await expect(carte(page).locator('[data-role="mode-reserve"]')).toHaveText(PAS_POSSIBLE);
