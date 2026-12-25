@@ -5,6 +5,8 @@ set lock_timeout = '20s';
 set statement_timeout = '180s';
 -- 207 se teste sans 210 (droits exacts et remise à l'identique) : le test 210 vérifie ce que 210 ajoute, avec ses rejeux et son retour arrière.
 \ir ../scripts/210-revenir.sql
+-- 212 change le mode autonome après un retour (vendu et heures reçus gardés) : ses règles sont prouvées par son test ; ici on prouve la base d'avant.
+\ir ../scripts/212-revenir.sql
 
 create or replace function pg_temp.devant(p_espace text, p_qui text, p_par_ou text default 'ecran') returns void language plpgsql as $$
 begin
