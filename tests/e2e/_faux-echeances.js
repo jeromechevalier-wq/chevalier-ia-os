@@ -14,7 +14,7 @@ export const CATALOGUE = () => [
   { id: uid(4), nom: 'Sous-traitance', active: true, fournie: true, sans_note: false, documents: [doc(7, 'Attestation F', 'sous_traitant', { duree_mois: 6 })] },
 ];
 export const CIBLES = () => ({
-  salarie: [{ id: uid(201), nom: 'Salarié A' }], sous_traitant: [{ id: uid(202), nom: 'Sous-traitant A' }, { id: uid(203), nom: 'Sous-traitant B' }],
+  salarie: [{ id: uid(201), nom: 'Salarié A' }], sous_traitant: [{ id: uid(202), nom: 'Sous-traitant A', sous_traitant: true }, { id: uid(203), nom: 'Sous-traitant B', sous_traitant: true }, { id: uid(204), nom: 'Fournisseur C', sous_traitant: false }],
   vehicule_engin: [{ id: uid(301), nom: 'Utilitaire 1' }], materiel_local: [{ id: uid(302), nom: 'Dépôt 1' }],
 });
 export const OBJETS = () => [
@@ -96,7 +96,7 @@ export async function poserFauxEcheances(page, options = {}) {
     };
     // « ! » : obligatoire.
     const FORMES = {
-      lire_liste: { retirees: 'bool' }, lire_fiche: { fiche_id: 'uuid!' }, lire_catalogue: {}, chercher_cible: { sorte: 'texte!', texte: 'texte' }, lire_objets: {}, compteur: {}, exporter: {}, lire_fichier: { fichier_id: 'uuid!' },
+      lire_liste: { retirees: 'bool' }, lire_fiche: { fiche_id: 'uuid!' }, lire_catalogue: {}, chercher_cible: { sorte: 'texte!', texte: 'texte' }, lire_objets: {}, compteur: {}, exporter: {}, lire_fichier: { fichier_id: 'uuid!' }, alerte_fournisseur: { fournisseur_id: 'uuid!' },
       ajouter: { document_id: 'uuid!', cible_id: 'uuid', date_fin: 'date', sans_fin: 'bool', rappel_jours: 'entier', note: 'texte', test: 'bool' }, modifier: { fiche_id: 'uuid!', champs: 'champs!' },
       renouveler: { fiche_id: 'uuid!', date_fin: 'date', sans_fin: 'bool', rappel_jours: 'entier', note: 'texte' }, retirer: { fiche_id: 'uuid!' }, remettre: { fiche_id: 'uuid!' },
       joindre_fichier: { fiche_id: 'uuid!', nom: 'texte!', contenu: 'contenu!' }, retirer_fichier: { fichier_id: 'uuid!' }, remettre_fichier: { fichier_id: 'uuid!' }, creer_famille: { nom: 'texte!' },
@@ -105,7 +105,7 @@ export async function poserFauxEcheances(page, options = {}) {
       lire_salaries: {}, lire_dossier_salarie: { personne_id: 'uuid!' }, poser_non_concerne: { document_id: 'uuid!', cible_id: 'uuid!' }, remettre_concerne: { document_id: 'uuid!', cible_id: 'uuid!' },
       regler_dossier: { personne_id: 'uuid!', poste: 'texte', dossier: 'texte' },
     };
-    const LECTURES = ['lire_liste', 'lire_fiche', 'lire_catalogue', 'chercher_cible', 'lire_objets', 'compteur', 'exporter', 'lire_fichier', 'lire_salaries', 'lire_dossier_salarie'];
+    const LECTURES = ['lire_liste', 'lire_fiche', 'lire_catalogue', 'chercher_cible', 'lire_objets', 'compteur', 'exporter', 'lire_fichier', 'lire_salaries', 'lire_dossier_salarie', 'alerte_fournisseur'];
     const verifier = (nom, c) => {
       const forme = FORMES[nom];
       const ecrit = !LECTURES.includes(nom);
@@ -153,6 +153,13 @@ export async function poserFauxEcheances(page, options = {}) {
         const p = [...l].filter((x) => x.date_fin).sort((a, z) => a.date_fin.localeCompare(z.date_fin))[0];
         return { ...b, prochaine: p ? { date_fin: p.date_fin, document: p.document.nom } : null, a_traiter: l.filter((x) => x.a_traiter).map((x) => ({ document: x.document.nom, etat: x.etat })) };
       }) }),
+      alerte_fournisseur: (c) => {
+        const f = (o.cibles.sous_traitant ?? []).find((x) => x.id === c.fournisseur_id);
+        if (!f) return refus(404, 'fournisseur_introuvable', 'Ce fournisseur n’existe pas.');
+        const expires = f.sous_traitant ? o.fiches.filter((x) => x.cible === f.id && !x.retiree && !x.remplacee).map(ligne).filter((x) => x.etat === 'expire')
+          .map((x) => ({ document: x.document.nom, date_fin: x.date_fin, fiche_id: x.id, jours: x.jours })) : [];
+        return { sous_traitant: f.sous_traitant === true, expires };
+      },
       compteur: () => ({ aucune_fiche: !o.fiches.length, a_traiter: o.fiches.filter((x) => !x.remplacee).map(ligne).filter((x) => x.a_traiter).length }),
       ajouter: (c) => {
         const trouve = docs().find((y) => y.d.id === c.document_id) ?? non('document_introuvable');
@@ -290,6 +297,19 @@ export async function poserFauxEcheances(page, options = {}) {
         return r instanceof Response ? r : rep({ ok: true, ...r });
       }
       if (u.pathname === '/rest/v1/rpc/lister_favoris_os') return rep([]);
+      // Les deux gestes d'un fournisseur (portes des Achats) : la case « Sous-traitant » et la création.
+      if (u.pathname === '/action/modifier_fournisseur') {
+        const f = o.cibles.sous_traitant.find((x) => x.id === corps.id);
+        if (!f || o.refus.modifier_fournisseur) return refus(403, 'sous_traitant_reserve', 'Refusé.');
+        Object.assign(f, corps.champs);
+        return rep({ ok: true });
+      }
+      if (u.pathname === '/action/chercher_entreprise') return rep({ disponible: false });
+      if (u.pathname === '/action/creer_fournisseur') {
+        const id = neuf();
+        o.cibles.sous_traitant.push({ id, nom: corps.nom, sous_traitant: false });
+        return rep({ ok: true, fournisseur_id: id });
+      }
       const p = window.__fauxPreferences?.traiter(u, init);
       if (p) return p;
       return rep({ message: 'inconnu' }, 404);

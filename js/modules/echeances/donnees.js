@@ -1,4 +1,4 @@
-// Module Échéances : TOUT passe par les actions `echeances_*` de la porte (jamais une table ni une vue en direct). Aucun appel réseau écrit ici.
+// Module Échéances : TOUT passe par les actions `echeances_*` de la porte (jamais une table ni une vue en direct ; seule exception : la case « Sous-traitant » d'un fournisseur). Aucun appel réseau écrit ici.
 import { clientBase } from '../../os/acces-base.js';
 
 const action = (nom, corps = {}) => clientBase().action(`echeances_${nom}`, corps);
@@ -11,6 +11,9 @@ export const donnees = Object.freeze({
   cibles: (sorte, texte = '') => action('chercher_cible', { sorte, texte }),
   objets: () => action('lire_objets'),
   compteur: () => action('compteur'),
+  alerteFournisseur: (fournisseur_id) => action('alerte_fournisseur', { fournisseur_id }),
+  // La case « Sous-traitant » est une colonne du fournisseur : elle passe par la porte des fiches fournisseur, la seule exception au préfixe.
+  cocherSousTraitant: (id, oui) => clientBase().action('modifier_fournisseur', { id, champs: { sous_traitant: oui === true } }),
   ajouter: (c) => ecrire('ajouter', c),
   modifier: (fiche_id, champs) => ecrire('modifier', { fiche_id, champs }),
   renouveler: (c) => ecrire('renouveler', c),

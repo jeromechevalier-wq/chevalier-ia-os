@@ -241,7 +241,7 @@ export const MODULES_DECLARES = geler([
     // Échéances (25/12/2026, E1-B) : les documents à renouveler. Ouvert à tous les utilisateurs de l'espace qui l'allume ; bloc à part au menu, avec ses pages « Salariés » et « Véhicules et matériel ».
     id: 'echeances',
     nom: 'Échéances',
-    version: '0.2.0',
+    version: '0.3.0',
     libelleMenu: 'Échéances',
     iconeMenu: 'calendar-check',
     prefixe: 'echeances',

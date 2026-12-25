@@ -38,3 +38,10 @@
 .ech-dossier { overflow-wrap: anywhere; }
 .ech-dossier-chemin { display: inline-flex; flex-direction: column; align-items: flex-start; gap: var(--esp-3); }
 .page-salarie .bloc-repliable-resume { color: var(--texte2); font-weight: normal; }
+/* E3 : l'alerte d'une facture de sous-traitant (orange : à faire) et la ligne de la fiche fournisseur. */
+.ech-alerte { display: flex; gap: var(--esp-4); align-items: flex-start; margin-bottom: var(--esp-5); padding: var(--esp-4) var(--esp-5); border: 1px solid var(--attention); border-left-width: 4px; border-radius: var(--rayon-carte); background: color-mix(in srgb, var(--attention) 12%, transparent); overflow-wrap: anywhere; }
+.ech-alerte-signe { color: var(--attention); font-size: 1.2rem; }
+.ech-alerte p, .ech-alerte ul { margin: 0; }
+.ech-alerte ul { padding-left: var(--esp-6); }
+.ech-alerte-titre { font-weight: var(--poids-moyen); color: var(--attention); }
+.ech-sous-traitant { display: flex; align-items: center; gap: var(--esp-3); }

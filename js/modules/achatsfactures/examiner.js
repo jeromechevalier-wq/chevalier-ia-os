@@ -63,6 +63,7 @@ import { compteLecteur } from '../achatscommun/compte-lecteur.js';
 import { lireContactsFournisseur } from '../achatscommun/negociation-fournisseur-donnees.js';
 import { creerGestesNegociation } from '../achatscommun/negociation-fournisseur-gestes.js';
 import { dessinIban, messageRefusIban } from './iban-reconnu.js';
+import { emplacementEcheances } from '../achatscommun/echeances-liees.js';
 import { dessinAjoutNom, messageRefusNom, montreNomLu, BULLE_TITRE_DESTINATAIRE } from './nom-entreprise.js';
 import { remplacerAliasEcran } from '../../os/comptes-maison.js';
 import { BULLE_SIREN, BULLE_LIGNE_VIDE, BULLE_AJOUTEE, correctionEnVigueur } from './corrections-logique.js';
@@ -1925,6 +1926,17 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     h('div', { class: 'bl-facture-cachee', hidden: true }, facture)];
   }
 
+  // E3 : l'alerte d'un sous-traitant dont un document est expiré. Information seule (ni contrôle, ni statut, ni compteur), lue une fois par facture ouverte.
+  let alerteEcheances = { cle: null, element: null };
+  function alerteSousTraitant(f) {
+    const agence = d.agences?.find((a) => a.id === f.etablissement_id);
+    const fournisseurId = agence?.fournisseur_id ?? (f.fournisseur_siren ? d.agences?.fiches?.find((x) => x.siren === f.fournisseur_siren)?.id : null);
+    if (!fournisseurId) return null;
+    const cle = `${f.id}|${fournisseurId}`;
+    if (alerteEcheances.cle !== cle) alerteEcheances = { cle, element: emplacementEcheances('alerte-echeances', (m, element) => m.poserAlerte(element, fournisseurId)) };
+    return alerteEcheances.element;
+  }
+
   function panneau(f) {
     const controles = controlesDe();
     const probleme = problemeLecture(f);
@@ -1935,7 +1947,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     const enTete = etape.etapeOuverte() === 'controles' ? blocControles(controles) : null;
     const decision = f.statut === 'acceptee' ? [blocChamps(f), blocDecision()] : [blocDecision(), blocChamps(f)];
     return h('div', { class: 'examiner-panneau', dataset: { role: 'panneau-verifications' } },
-      ligneDeLecture(f, probleme), enTete,
+      ligneDeLecture(f, probleme), alerteSousTraitant(f), enTete,
       ...decision, lignes, sansBarre ? blocControles(controles) : null, corrections.historique(), historique.element);
   }
 

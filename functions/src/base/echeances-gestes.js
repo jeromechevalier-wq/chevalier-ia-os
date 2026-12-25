@@ -5,6 +5,7 @@ import { refus } from './echeances-erreurs.js';
 
 export const MAX_FICHES = 2000;
 const MAX_CIBLES = 100;
+const MAX_FOURNISSEURS = 2000; // l'écran filtre lui-même les fournisseurs : une liste coupée en cacherait et ferait créer des doublons
 
 const une = async (cx, sql, valeurs = []) => (await cx.interroger(sql, valeurs)).rows[0] ?? null;
 const toutes = async (cx, sql, valeurs = []) => (await cx.interroger(sql, valeurs)).rows;
@@ -91,7 +92,7 @@ export async function chercherCible(cx, { sorte, texte }) {
     lignes = await toutes(cx, 'select f.id, f.nom, f.siren as detail, f.sous_traitant from public.fournisseurs f where f.archive_le is null order by f.nom, f.id');
   }
   const trouves = lignes.filter((l) => correspondSaisie(texte, [l.nom, l.detail]));
-  return { cibles: trouves.slice(0, MAX_CIBLES).map((l) => ({ id: l.id, nom: l.nom, detail: l.detail ?? null, ...(sorte === 'sous_traitant' ? { sous_traitant: l.sous_traitant === true } : {}) })) };
+  return { cibles: trouves.slice(0, sorte === 'sous_traitant' ? MAX_FOURNISSEURS : MAX_CIBLES).map((l) => ({ id: l.id, nom: l.nom, detail: l.detail ?? null, ...(sorte === 'sous_traitant' ? { sous_traitant: l.sous_traitant === true } : {}) })) };
 }
 
 export async function lireObjets(cx) {
@@ -142,8 +143,9 @@ export async function lireDossierSalarie(cx, { personne_id }) {
 export async function alerteFournisseur(cx, { fournisseur_id }) {
   const f = await une(cx, 'select f.sous_traitant from public.fournisseurs f where f.id = $1::uuid', [fournisseur_id]);
   if (!f) throw refus('fournisseur_introuvable');
-  const lignes = await toutes(cx, 'select v.document_nom, v.date_fin::text as date_fin from public.v_echeances_sous_traitants v where v.fournisseur_id = $1::uuid order by v.date_fin, v.document_nom', [fournisseur_id]);
-  return { sous_traitant: f.sous_traitant === true, expires: lignes.map((l) => ({ document: l.document_nom, date_fin: l.date_fin })) };
+  const lignes = await toutes(cx, 'select v.document_nom, v.date_fin::text as date_fin, e.id as fiche_id, e.jours from public.v_echeances_sous_traitants v'
+    + ' join public.v_echeances_etats e on e.fournisseur_id = v.fournisseur_id and e.document_id = v.document_id and e.en_cours where v.fournisseur_id = $1::uuid order by v.date_fin, v.document_nom', [fournisseur_id]);
+  return { sous_traitant: f.sous_traitant === true, expires: lignes.map((l) => ({ document: l.document_nom, date_fin: l.date_fin, fiche_id: l.fiche_id, jours: l.jours })) };
 }
 
 export async function lireReglages(cx) {
