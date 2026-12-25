@@ -4,7 +4,7 @@
 //     dans une 2e transaction, voie « routine », AVANT de répondre (rien ne continue après la réponse : ni verrou ni transaction). Pour que l'écriture n'attende pas :
 //     rien au-delà de SEUIL_APRES_ECRITURE factures (la demande reste pour l'ouverture), au plus un calcul par PAUSE_MS (un lot ne paie pas à chaque fois), on passe son tour
 //     si un autre calcule, et un échec met le calcul en pause (doublée à chaque échec, PAUSE_MAX_MS au plus). L'échec est avalé : la réponse de l'écriture ne change pas.
-//  2. À L'OUVERTURE : action `recalculer_controles` de la porte (écran seulement, tout membre de l'espace, lecteur compris : elle ne choisit rien). Aucun écran ne l'appelle encore (A2).
+//  2. À L'OUVERTURE : action `recalculer_controles` de la porte (écran seulement, tout membre de l'espace, lecteur compris : elle ne choisit rien). La liste des Factures le demande à son ouverture (A2a), sans lire le statut.
 //  3. LA NUIT : `controleDeNuit` recalcule à blanc, COMPARE au statut rangé et SIGNALE (journal en erreur, des nombres seulement). Il ne range aucun statut et ne vide pas la file :
 //     réparer en silence cacherait un événement oublié. Pas d'e-mail : l'envoi du serveur est réservé à celui du lundi de la Trésorerie (tresorerie-courriel-envoi.js).
 // Une facture est ÉCRITE si sa pastille, son état, sa clé ou la version des règles change (LIMITE_ECRITURES par passage) ; une demande n'est close que si tout ce qu'elle touche
