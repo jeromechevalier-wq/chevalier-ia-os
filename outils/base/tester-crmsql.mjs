@@ -14,6 +14,7 @@ import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import baseJetable from './base-jetable.js';
 
 if (process.env.PGHOST || process.env.PGHOSTADDR || process.env.DATABASE_URL) {
   console.error('Refus : PGHOST, PGHOSTADDR ou DATABASE_URL est défini. Ce script ne joue que sur une base jetable : retire ces variables.');
@@ -25,10 +26,10 @@ for (const n of ['initdb', 'pg_ctl', 'psql']) if (!fs.existsSync(path.join(BIN, 
 const ENV = { PATH: process.env.PATH || '/usr/bin:/bin', HOME: os.homedir(), TMPDIR: os.tmpdir(), LC_ALL: 'C' };
 const lancer = (n, a) => spawnSync(path.join(BIN, n), a, { encoding: 'utf8', env: ENV });
 
-const racine = fs.mkdtempSync(path.join(os.tmpdir(), 'pdb-'));
+const jetable = baseJetable.creer('pdb-', { bin: BIN });
+const racine = jetable.dossier;
 const D = path.join(racine, 'd');
 const port = 55001 + Math.floor(Math.random() * 4900);
-let demarre = false;
 let echecs = 0;
 let verts = 0;
 const debutTotal = performance.now();
@@ -53,7 +54,6 @@ try {
   if (r.status) throw new Error(r.stderr);
   r = lancer('pg_ctl', ['start', '-D', D, '-w', '-l', path.join(racine, 'log'), '-o', `-k "${racine}" -p ${port} -c listen_addresses='' -c fsync=off`]);
   if (r.status) throw new Error(r.stderr);
-  demarre = true;
   const psql = (base, args) => lancer('psql', ['-X', '-q', '-v', 'ON_ERROR_STOP=1', '-h', racine, '-p', String(port), '-U', 'plan_admin', '-d', base, ...args]);
   r = psql('postgres', ['-c', 'create database plan']);
   if (r.status) throw new Error(r.stderr);
@@ -598,8 +598,7 @@ try {
   echecs += 1;
   console.error(`ÉCHEC de préparation : ${e.message}`);
 } finally {
-  if (demarre) lancer('pg_ctl', ['stop', '-D', D, '-m', 'fast', '-w']);
-  fs.rmSync(racine, { recursive: true, force: true }); // seulement le dossier temporaire créé ci-dessus
+  jetable.ranger();
 }
 console.log(`\n${verts} critère(s) vert(s), ${echecs} échec(s), ${((performance.now() - debutTotal) / 1000).toFixed(1)} s.`);
 console.log(echecs ? 'Des échecs.' : 'Tout est vert.');

@@ -20,6 +20,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import baseJetable from './base-jetable.js';
 
 if (process.env.PGHOST || process.env.PGHOSTADDR || process.env.DATABASE_URL) {
   console.error('Refus : PGHOST, PGHOSTADDR ou DATABASE_URL est défini. Ce script ne joue que sur une base jetable : retire ces variables.');
@@ -43,14 +44,15 @@ const TABLES_DE_STRUCTURE = ['registre_tables', 'mode_emploi_objets', 'mode_empl
 // ÉCART CONNU des droits au rejeu (voir tester-renommage.mjs) : deux lignes de l'empreinte, comparées à part dans cet essai-là ; ici, base A et base B ont toutes deux
 // été rejouées, donc elles doivent être égales sans exception : on les laisse comparer comme le reste.
 
-const racine = fs.mkdtempSync(path.join(os.tmpdir(), 'ptr-'));
+// Sans --garder, le dossier est effacé même après un échec (base-jetable.js).
+const jetable = baseJetable.creer('ptr-', { bin: BIN, garder: GARDER });
+const racine = jetable.dossier;
 const D = path.join(racine, 'd');
 const ANCIEN = path.join(racine, 'ancien');
 const port = 55001 + Math.floor(Math.random() * 4900);
-let demarre = false;
 let echecs = 0;
 
-const lancer = (n, a, plus = {}) => spawnSync(path.join(BIN, n), a, { encoding: 'utf8', env: { ...ENV, ...plus }, maxBuffer: 64 * 1024 * 1024 });
+const lancer = (n, a, plus = {}) => baseJetable.siInterrompu(spawnSync(path.join(BIN, n), a, { encoding: 'utf8', env: { ...ENV, ...plus }, maxBuffer: 64 * 1024 * 1024 }));
 const git = (args) => {
   const r = spawnSync('git', args, { cwd: RACINE_DEPOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
   if (r.status) throw new Error(`git ${args.join(' ')} : ${r.stderr}`);
@@ -59,7 +61,7 @@ const git = (args) => {
 const psqlEn = (qui, base, args, plus = {}) => lancer('psql', ['-X', '-q', '-v', 'ON_ERROR_STOP=1', '-h', racine, '-p', String(port), '-U', qui, '-d', base, ...args],
   { PGOPTIONS: '-c client_min_messages=warning', ...plus });
 const psql = (base, args, plus) => psqlEn(ADMIN, base, args, plus);
-const exiger = (r, quoi) => { if (r.status) throw new Error(`${quoi} :\n${r.stderr}${r.stdout}`); return r.stdout; };
+const exiger = (r, quoi) => { if (r.status !== 0) throw new Error(`${quoi} :\n${r.stderr}${r.stdout}`); return r.stdout; };
 const sql = (base, texte) => exiger(psql(base, ['-At', '-c', texte]), texte.slice(0, 80)).trim();
 const jouer = (base, fichier) => exiger(psql(base, ['-f', fichier]), `${base} ${path.basename(fichier)}`);
 const copier = (modele, nom) => sql('postgres', `create database ${nom} template ${modele}`);
@@ -191,7 +193,6 @@ function principal() {
   let r = lancer('initdb', ['-D', D, '-U', 'plan_admin', '--auth=trust', '-E', 'UTF8', '--locale=C', '--no-instructions']);
   exiger(r, 'initdb');
   exiger(lancer('pg_ctl', ['start', '-D', D, '-w', '-t', '60', '-l', path.join(racine, 'log'), '-o', `-k "${racine}" -p ${port} -c listen_addresses='' -c fsync=off -c log_min_messages=warning`]), 'démarrage');
-  demarre = true;
   exiger(psqlEn('plan_admin', 'postgres', ['-c', `create role ${ADMIN} login createrole createdb nosuperuser nobypassrls noreplication`]), 'compte');
   egal(sql('postgres', 'select rolsuper::text || rolbypassrls::text from pg_roles where rolname = current_user'), 'falsefalse', 'compte ni superutilisateur ni BYPASSRLS');
 
@@ -413,12 +414,7 @@ try {
   echecs += 1;
   console.error(`\n${e.message}`);
 } finally {
-  if (demarre) {
-    const a = lancer('pg_ctl', ['stop', '-D', D, '-m', 'fast', '-w']);
-    if (a.status) { console.error(`Arrêt difficile : ${a.stderr}`); echecs += 1; }
-  }
-  if (GARDER || echecs) console.log(`Dossier gardé : ${racine}`);
-  else fs.rmSync(racine, { recursive: true, force: true });   // seulement le dossier temporaire créé ci-dessus
+  if (!jetable.ranger()) echecs += 1;
 }
 console.log(echecs ? `\n${echecs} échec(s).` : '\nTout est vert : essai « base d\'avant » de la 122 (T1-1, T1-2, T1-9, T1-12, T1-17, T1-18).');
 process.exit(echecs ? 1 : 0);
