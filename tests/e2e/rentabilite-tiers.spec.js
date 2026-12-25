@@ -1,0 +1,164 @@
+// Logiciel de chantier relié, les écrans (L3-C). Aucun réseau réel : tests/e2e/_faux-rentabilite.js, données inventées.
+// Captures dans CAPTURES_RENTABILITE, sinon tests/e2e/captures/rentabilite/ (jamais commitées).
+import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
+import { test, expect, connecter, attendreCalme, JEROME, CHARLES, PROJET, FIRESTORE, ECRAN_PARCOURS } from './outils.js';
+import { semerFicheEmulateur } from '../_fiche-emulateur.js';
+import { poserFauxRentabilite, CHANTIERS, idDe, ID } from './_faux-rentabilite.js';
+
+const DOSSIER = process.env.CAPTURES_RENTABILITE || fileURLToPath(new URL('./captures/rentabilite/', import.meta.url));
+const capturer = async (page, nom) => { await attendreCalme(page); await page.screenshot({ path: join(DOSSIER, `${nom}.png`), fullPage: true, animations: 'disabled' }); };
+const ATTENDUES = { annotation: { type: 'erreurs-reseau-attendues', description: 'le faux serveur répond une erreur' } };
+test.use({ viewport: { width: 1400, height: 900 } });
+
+const ilYA = (jours) => new Date(Date.now() - jours * 86_400_000).toISOString();
+const copie = (jours, x = {}) => ({ etat: 'a_jour', derniere_copie_le: ilYA(jours), nb_lus: 1571, dernier_echange_resultat: 'reussi', ...x });
+const echange = (ordre, resultat, x = {}) => ({ echange_id: `e${ordre}`, ordre, quand: ilYA((100 - ordre) / 100), genre: 'copie_nuit', lance_par: 'nuit', qui: null, resultat, raison: null, phrase: null, duree_ms: 4200, nb_lus: 120, detail: {}, ...x });
+const ECHANGES = () => [
+  echange(30, 'echec', { raison: 'injoignable', phrase: 'Le logiciel de chantier ne répond pas.', detail: { appels: [{ appel: 'chantiers', parametres: { page: 1 }, code: null, message: 'clé […] refusée', essais: 3 }] } }),
+  echange(20, 'partiel', { raison: 'delai_depasse', phrase: 'Le logiciel de chantier a été trop long à répondre.' }),
+  echange(10, 'reussi', { genre: 'connexion', lance_par: 'personne', qui: 'essai@exemple.test' }),
+];
+const RELIE = () => ({ mode: 'relie', chantiers: CHANTIERS().map((c) => ({ ...c, mode: 'relie' })) });
+const tiers = (x = {}) => ({ cle_posee: true, connexion: copie(0), echanges: ECHANGES(), heures: [1, 2, 3, 4, 5, 6].map((n) => ({ chantier_id: idDe(n), heures: 10, main_oeuvre_ht: 100, heures_cout_zero: 0 })), aRelier: [], relies: [], ...x });
+
+async function ouvrir(page, options = {}, { route = 'rentabilite/liste', compte = JEROME } = {}) {
+  await semerFicheEmulateur({ projet: PROJET, hote: new URL(FIRESTORE).host, document: 'ecran', fiche: { ...ECRAN_PARCOURS, modules: ['achatsfactures', 'rentabilite'] } });
+  await poserFauxRentabilite(page, options);
+  await connecter(page, compte, { route, attendreAccueil: false });
+  await expect(page.locator('.coquille')).toBeVisible();
+  await page.evaluate(() => { document.documentElement.dataset.theme = 'clair'; });
+}
+const role = (page, r) => page.locator(`[data-role="${r}"]`);
+const action = (page, a) => page.locator(`[data-action="${a}"]`);
+
+test('L3-C1 aucune clé : ni bandeau ni bouton de mise à jour ; les Réglages disent « Aucune clé »', async ({ page }) => {
+  await ouvrir(page, { chantiers: CHANTIERS() });
+  await expect(role(page, 'chantiers')).toBeVisible();
+  await expect(role(page, 'bandeau')).toHaveCount(0);
+  await expect(action(page, 'nouveau-chantier')).toBeVisible();
+  await capturer(page, 'l3c1-liste-sans-cle');
+  await page.evaluate(() => { location.hash = '#/reglages/rentabilite'; });
+  await expect(role(page, 'etat-cle')).toHaveText('Aucune clé');
+  await expect(action(page, 'tester-connexion')).toHaveCount(0);
+  await capturer(page, 'l3c1-reglages-sans-cle');
+});
+
+test('L3-C2 bandeau : copie du jour, puis copie vieille de trois jours', async ({ page }) => {
+  await ouvrir(page, { ...RELIE(), tiers: tiers() });
+  await expect(role(page, 'derniere-copie')).toContainText('aujourd\'hui à');
+  await expect(role(page, 'chantiers')).toBeVisible();
+  await expect(action(page, 'nouveau-chantier')).toBeHidden();
+  await capturer(page, 'l3c2-bandeau-du-jour');
+  await page.evaluate((v) => { window.__faux.tiers.connexion.derniere_copie_le = v; }, ilYA(3));
+  await page.evaluate(() => { location.hash = '#/reglages/rentabilite'; });
+  await page.evaluate(() => { location.hash = '#/rentabilite/liste'; });
+  await expect(role(page, 'derniere-copie')).toHaveText('Dernière copie : il y a 3 jours. Les chiffres reçus peuvent être en retard.');
+  await capturer(page, 'l3c2-bandeau-retard');
+});
+
+test('L3-C3 dernier échange en échec : bandeau jaune avec la raison, le lien ouvre la bonne ligne, les chiffres restent', async ({ page }) => {
+  await ouvrir(page, { ...RELIE(), tiers: tiers({ connexion: copie(1, { etat: 'en_panne', dernier_echange_resultat: 'echec', dernier_probleme_id: 'e30' }) }) });
+  await expect(role(page, 'bandeau-probleme')).toContainText('La dernière copie a échoué. Le logiciel de chantier ne répond pas.');
+  await expect(role(page, 'chantiers')).toBeVisible();
+  await capturer(page, 'l3c3-bandeau-echec');
+  await action(page, 'voir-historique').click();
+  await expect(page.locator('[data-detail="e30"] [data-role="raison"]')).toHaveText('Le logiciel de chantier ne répond pas.');
+  await expect(page.locator('tr[data-echange="e30"]')).toBeInViewport();
+  await capturer(page, 'l3c3-historique-vise');
+});
+
+test('L3-C4 « Mettre à jour maintenant » : bouton occupé puis date à jour ; refus « déjà en cours » en jaune', ATTENDUES, async ({ page }) => {
+  await ouvrir(page, { ...RELIE(), tiers: tiers({ connexion: copie(3), attente: 1500 }) });
+  await expect(role(page, 'derniere-copie')).toContainText('il y a 3 jours');
+  await action(page, 'mettre-a-jour').click();
+  await expect(action(page, 'mettre-a-jour')).toBeDisabled();
+  await expect(role(page, 'derniere-copie')).toContainText('aujourd\'hui à');
+  await page.evaluate(() => { window.__faux.tiers.refusMaj = true; });
+  await action(page, 'mettre-a-jour').click();
+  await expect(role(page, 'bandeau-refus')).toHaveText('Une copie est déjà en cours.');
+  await capturer(page, 'l3c4-refus');
+});
+
+test('L3-C5 et C6 historique : trois échanges, détail, « Problèmes seulement », copie pour le dépannage', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await ouvrir(page, { ...RELIE(), tiers: tiers() }, { route: 'reglages/rentabilite' });
+  const lignes = page.locator('[data-role="echanges"] tr[data-echange]');
+  await expect(lignes).toHaveCount(3);
+  await page.locator('tr[data-echange="e30"] [data-action="deplier"]').click();
+  await expect(page.locator('[data-detail="e30"] [data-role="technique"]')).toContainText('3 essais');
+  await expect(action(page, 'copier-depannage')).toBeDisabled();
+  await page.locator('tr[data-echange="e30"] input[type="checkbox"]').check();
+  await action(page, 'copier-depannage').click();
+  const copie = await page.evaluate(() => navigator.clipboard.readText());
+  expect(copie).toContain('clé […] refusée');
+  expect(copie).not.toContain('essai@exemple.test');
+  await page.locator('#reglages-rentabilite-historique').screenshot({ path: join(DOSSIER, 'l3c5-historique.png') });
+  await page.locator('[data-role="problemes-seulement"]').check();
+  await expect(lignes).toHaveCount(2);
+});
+
+test('L3-C7 chantiers à relier : rien de coché d’avance ; relier et « Créer ici » sortent des deux listes', async ({ page }) => {
+  const aRelier = [
+    { cote: 'tiers', chantier_ref: 'r1', chantier_id: null, code: null, nom: 'Chantier là-bas 1', client: 'Client 1', statut: 'en_cours' },
+    { cote: 'tiers', chantier_ref: 'r2', chantier_id: null, code: null, nom: 'Chantier là-bas 2', client: null, statut: 'en_cours' },
+    { cote: 'ici', chantier_ref: null, chantier_id: ID, code: 'CH-0012', nom: 'Chantier A', client: 'Client 1', statut: 'en_cours' },
+    { cote: 'ici', chantier_ref: null, chantier_id: idDe(2), code: 'CH-0002', nom: 'Chantier B', client: 'Client 2', statut: 'en_cours' },
+  ];
+  await ouvrir(page, { ...RELIE(), tiers: tiers({ aRelier }) }, { route: 'reglages/rentabilite' });
+  const labas = role(page, 'labas').locator('tr[data-ref]');
+  await expect(labas).toHaveCount(2);
+  await expect(role(page, 'a-relier')).toHaveText('2 du logiciel de chantier à relier · 2 d\'ici sans équivalent');
+  for (const b of await action(page, 'relier').all()) await expect(b).toBeDisabled();
+  await capturer(page, 'l3c7-reglages-relie');
+  const champ = page.locator('tr[data-ref="r1"] input[role="combobox"]');
+  await champ.click();
+  await page.locator('tr[data-ref="r1"]').getByRole('option', { name: /CH-0012/ }).click();
+  await page.locator('tr[data-ref="r1"] [data-action="relier"]').click();
+  await expect(labas).toHaveCount(1);
+  await expect(role(page, 'ici').locator('tr[data-chantier]')).toHaveCount(1);
+  await page.locator('tr[data-ref="r2"] [data-action="creer-ici"]').click();
+  await expect(role(page, 'labas')).toHaveCount(0);
+});
+
+test('L3-C8 « Changer de mode… » vers relié après un essai réussi, pour le titulaire seul', async ({ page }) => {
+  await ouvrir(page, { tiers: tiers({ echanges: [], connexion: { etat: 'jamais' } }) }, { route: 'reglages/rentabilite' });
+  await expect(action(page, 'changer-mode')).toHaveCount(0);
+  await action(page, 'tester-connexion').click();
+  await expect(role(page, 'connexion-message')).toHaveText('La connexion fonctionne.');
+  await action(page, 'changer-mode').click();
+  const fenetre = page.getByRole('dialog', { name: 'Passer en mode relié ?' });
+  await expect(fenetre).toContainText('Les heures reçues comptent à partir de cette date.');
+  await expect(fenetre).toContainText('Tous les chantiers sont reliés.');
+  await capturer(page, 'l3c8-fenetre-relie');
+});
+
+test('L3-C8 un autre compte ne voit pas « Changer de mode… »', async ({ page }) => {
+  await ouvrir(page, { tiers: tiers() }, { route: 'reglages/rentabilite', compte: CHARLES });
+  await expect(role(page, 'etat-cle')).toHaveText('Clé posée');
+  await expect(role(page, 'echanges')).toBeVisible();
+  await expect(action(page, 'changer-mode')).toHaveCount(0);
+});
+
+test('L3-C10 liste vide en mode relié : « + Chantier » reste caché', async ({ page }) => {
+  await ouvrir(page, { mode: 'relie', chantiers: [], tiers: tiers() });
+  await expect(page.locator('[data-etat="vide"]')).toContainText('Ils viennent du logiciel de chantier');
+  await expect(action(page, 'nouveau-chantier')).toBeHidden();
+  await capturer(page, 'l3c10-liste-vide-relie');
+});
+
+test('L3-C10 et C11 fiche reliée : origine des chiffres, heures sans coût avec sa bulle', async ({ page }) => {
+  await ouvrir(page, { chantier: { mode: 'relie' }, chiffres: { main_oeuvre_ht: 320, heures: 16, vendu_ht: 1000, marge_ht: 380, marge_pct: 38, marge_etat: 'ok' }, tiers: tiers({ origine: 'tiers', heures: [{ chantier_id: ID, heures: 16, main_oeuvre_ht: 320, heures_cout_zero: 2 }] }), vendus: [] }, { route: `rentabilite/chantier/${ID}` });
+  await expect(role(page, 'sans-cout')).toContainText('2 lignes d\'heures sans coût');
+  await expect(action(page, 'modifier-vendu')).toHaveCount(0);
+  await capturer(page, 'l3c11-fiche-reliee');
+  await role(page, 'sans-cout').locator('.bouton-info').click();
+  await expect(role(page, 'sans-cout').locator('.bulle-info')).toBeVisible();
+});
+
+test('L3-C lecture du mode en panne : « + Chantier » caché, l’écran le dit', ATTENDUES, async ({ page }) => {
+  await ouvrir(page, { chantiers: CHANTIERS(), panne: ['mode'] });
+  await expect(role(page, 'mode-illisible')).toBeVisible();
+  await expect(action(page, 'nouveau-chantier')).toBeHidden();
+  await capturer(page, 'l3c-mode-illisible');
+});

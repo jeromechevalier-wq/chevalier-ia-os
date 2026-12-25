@@ -59,10 +59,11 @@ test('RC4-C12 textes : aucun nom d’outil, pas « CRM »', () => {
   assert.doesNotMatch(Object.values(R.TEXTES_MODE).join(' '), /suivi ?chantier|\bCRM\b/i);
 });
 
-test('RC4-C13 registre : la section est déclarée, module réservé et allumé sur réglage, version 0.3.0, aucun outil d’assistant', () => {
+test('RC4-C13 registre : la section est déclarée, module réservé et allumé sur réglage, version 0.4.0, aucun outil d’assistant', () => {
   const m = moduleDeclare('rentabilite');
-  assert.deepEqual([m.version, m.seulJerome, m.surReglage, m.outilsMcp], ['0.3.0', true, true, []]);
-  assert.deepEqual(m.reglages, { sections: [{ id: R.ID_SECTION, libelle: 'D’où viennent les chiffres' }] });
+  assert.deepEqual([m.version, m.seulJerome, m.surReglage, m.outilsMcp], ['0.4.0', true, true, []]);
+  assert.deepEqual(m.reglages, { sections: [{ id: R.ID_SECTION, libelle: 'D’où viennent les chiffres' }, { id: 'reglages-rentabilite-connexion', libelle: 'Connexion au logiciel de chantier' },
+    { id: 'reglages-rentabilite-relier', libelle: 'Chantiers à relier' }, { id: 'reglages-rentabilite-historique', libelle: 'Historique de connexion' }] });
 });
 
 test('RC4-C14 `rentabilite_mode` : lecture ouverte à l’écran seulement, ni à n8n ni à l’assistant', () => {

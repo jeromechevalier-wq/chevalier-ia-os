@@ -1,4 +1,4 @@
-// Réglages « Rentabilité chantier » : la carte « D'où viennent les chiffres ». Les deux blocs sont des repères, pas des boutons ; le seul geste (revenir en autonome depuis le mode relié)
+// Réglages « Rentabilité chantier » : la carte « D'où viennent les chiffres ». Les deux blocs sont des repères, pas des boutons ; le seul geste (changer de mode)
 // est réservé à l'administrateur de l'appli, et le serveur le contrôle à chaque appel.
 import { h, icone, iconeInfo, remplir, toast } from '../../os/ui.js';
 import { clientBase, actionsBase, verifierAcces } from '../../os/acces-base.js';
@@ -7,6 +7,8 @@ import { texteAcces, TEXTE_CHARGEMENT } from '../achatscommun/etat.js';
 import { fenetreAction } from '../achatscommun/fenetre-action.js';
 import { DUREE_MESSAGE } from '../achatscommun/dates.js';
 import { creerDonnees, vueAbsenteDeLaBase } from './donnees.js';
+import { abonner, lireEtat } from './tiers.js';
+import { compterARelier, TEXTES_TIERS } from './tiers-logique.js';
 import { ID_SECTION, TEXTES_MODE as T, blocsMode, messageApresChangement, peutChangerMode, phraseSousLesBlocs } from './reglages-logique.js';
 
 /** Le jour d'aujourd'hui à Paris, « AAAA-MM-JJ ». */
@@ -20,6 +22,17 @@ export function carteMode(page, { compte = null, lecture = false } = {}) {
   let vivant = true;
   let numeroLecture = 0;
   let mode = null;
+  let connexion = null; // l'état de la connexion (tiers.js)
+  let possible = false; // le mode relié est ouvert : clé posée et connexion déjà réussie
+
+  async function lireConnexion() {
+    const etat = await lireEtat(donnees);
+    let prouvee = Boolean(etat.cle && etat.connexion?.derniere_copie_le);
+    if (etat.cle && !prouvee) {
+      try { prouvee = (await donnees.lireEchanges()).lignes.some((l) => l.genre === 'connexion' && l.resultat === 'reussi'); } catch (e) { console.warn('Rentabilité : historique non lu', e?.code ?? e?.message); }
+    }
+    return { etat, prouvee };
+  }
 
   const etatPlein = (role, message, reessayer = false) => remplir(corps, h('div', { class: 'rentabilite-panne', role: reessayer ? 'alert' : 'status', dataset: { etat: role } }, h('p', {}, message),
     // occupe: false : le bloc est remplacé aussitôt par le chargement
@@ -34,10 +47,10 @@ export function carteMode(page, { compte = null, lecture = false } = {}) {
 
   function dessiner() {
     const administrateur = estCompteTitulaire(compte?.email);
-    const bouton = peutChangerMode({ mode, administrateur, lecteur: lecture || compte?.role === 'lecteur' });
-    remplir(corps, blocsMode(mode).map(bloc),
-      mode === 'relie' ? h('p', { class: 'rentabilite-avis', role: 'status', dataset: { role: 'relie-sans-connexion' } }, T.relieSansConnexion) : null,
-      h('p', { class: 'aide', dataset: { role: 'mode-reserve' } }, phraseSousLesBlocs({ mode, administrateur })),
+    const bouton = peutChangerMode({ mode, administrateur, possible, lecteur: lecture || compte?.role === 'lecteur' });
+    remplir(corps, blocsMode(mode, { possible }).map(bloc),
+      mode === 'relie' && connexion?.cle !== true ? h('p', { class: 'rentabilite-avis', role: 'status', dataset: { role: 'relie-sans-connexion' } }, T.relieSansConnexion) : null,
+      h('p', { class: 'aide', dataset: { role: 'mode-reserve' } }, phraseSousLesBlocs({ mode, administrateur, possible })),
       // occupe: false : le bouton ouvre une fenêtre et attend la personne (c'est la fenêtre qui travaille)
       bouton ? h('div', {}, h('button', { occupe: false, type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'changer-mode' }, onclick: changer }, T.changer)) : null);
   }
@@ -60,31 +73,43 @@ export function carteMode(page, { compte = null, lecture = false } = {}) {
       etatPlein('erreur', T.erreur, true);
       return null;
     }
+    const lue = await lireConnexion();
     if (perimee()) return null;
+    ({ etat: connexion, prouvee: possible } = lue);
     dessiner();
     return mode;
   }
 
   async function changer() {
+    const vers = mode === 'relie' ? 'autonome' : 'relie';
+    let aRelier = null;
+    if (vers === 'relie') {
+      try { aRelier = compterARelier(await donnees.lireARelier()); } catch (e) { console.warn('Rentabilité : chantiers à relier non lus', e?.code ?? e?.message); }
+    }
+    if (!vivant) return;
     const champ = h('input', { class: 'champ', type: 'date', required: true, value: aujourdhui(), dataset: { champ: 'depuis-le' } });
+    const reste = aRelier === null ? null : aRelier.labas + aRelier.ici === 0 ? TEXTES_TIERS.tousRelies : `Encore à relier : ${aRelier.labas} du logiciel de chantier, ${aRelier.ici} d'ici sans équivalent.`;
     const r = await fenetreAction({
-      titre: T.fenetreTitre,
+      titre: vers === 'relie' ? T.fenetreTitreRelie : T.fenetreTitre,
       classe: 'dialogue-formulaire rentabilite-fenetre-mode', // le refus du serveur en jaune, jamais en rouge (css/rentabilite.css)
-      libelle: T.confirmer,
+      libelle: vers === 'relie' ? T.confirmerRelie : T.confirmer,
       libelleRetour: T.annuler,
       pret: () => champ.value !== '',
       contenu: (majBouton) => {
         champ.addEventListener('input', majBouton);
-        return [h('label', { class: 'bloc-champ' }, h('span', { class: 'etiquette' }, T.champDate), champ), h('p', { class: 'aide' }, T.aideDate)];
+        return [h('label', { class: 'bloc-champ' }, h('span', { class: 'etiquette' }, T.champDate), champ),
+          vers === 'relie' && reste ? h('p', { class: 'rentabilite-avis', dataset: { role: 'reste-a-relier' } }, reste) : null,
+          h('p', { class: 'aide' }, vers === 'relie' ? `${T.aideRelie} ${T.aideDate}` : T.aideDate)].filter(Boolean);
       },
-      executer: () => donnees.reglerMode(champ.value),
+      executer: () => donnees.reglerMode(champ.value, vers),
     });
     if (!r || !vivant) return;
     const depuisLe = champ.value;
     const relu = await charger(true);
-    if (relu && vivant) toast(messageApresChangement({ reponse: r.resultat, mode: relu, depuisLe }), { duree: DUREE_MESSAGE });
+    if (relu && vivant) toast(messageApresChangement({ reponse: r.resultat, mode: relu, depuisLe, vers }), { duree: DUREE_MESSAGE });
   }
 
+  const desabonner = abonner((source) => { if (source === 'connexion' && mode !== null) void charger(true); });
   void charger();
-  return () => { vivant = false; };
+  return () => { vivant = false; desabonner(); };
 }

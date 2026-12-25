@@ -505,18 +505,19 @@ export const MODULES_DECLARES = geler([
     // (monté seulement si le champ `modules` de la maison le liste). Dépend en pratique des données des Achats, sans exiger un de leurs modules.
     // Déclaré APRÈS les Achats, et à lister après eux dans `modules` : le premier module d'une maison est son accueil.
     id: 'rentabilite',
-    nom: 'Rentabilité chantier',
-    version: '0.3.0',
-    libelleMenu: 'Rentabilité chantier',
+    nom: 'Chantier',
+    version: '0.4.0',
+    libelleMenu: 'Chantier',
     iconeMenu: 'chart-column',
     prefixe: 'rentabilite',
     seulJerome: true,
     surReglage: true,
-    reglages: { sections: [{ id: 'reglages-rentabilite-mode', libelle: 'D’où viennent les chiffres' }] },
+    reglages: { sections: [{ id: 'reglages-rentabilite-mode', libelle: 'D’où viennent les chiffres' }, { id: 'reglages-rentabilite-connexion', libelle: 'Connexion au logiciel de chantier' },
+      { id: 'reglages-rentabilite-relier', libelle: 'Chantiers à relier' }, { id: 'reglages-rentabilite-historique', libelle: 'Historique de connexion' }] },
     entreeMenu: 'rentabilite/liste',
     ecrans: [
-      { route: 'rentabilite/liste', libelle: 'Rentabilité chantier', icone: 'chart-column' },
-      { route: 'rentabilite/chantier', libelle: 'Rentabilité chantier', icone: 'chart-column' },
+      { route: 'rentabilite/liste', libelle: 'Chantier', icone: 'chart-column' },
+      { route: 'rentabilite/chantier', libelle: 'Chantier', icone: 'chart-column' },
     ],
     collections: [], // données dans la base de l'espace
     outilsMcp: [], // absent de l'assistant dans cette version

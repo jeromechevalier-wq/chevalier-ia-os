@@ -54,3 +54,24 @@
 .rentabilite-mode-detail { font-size: var(--fs-menu); color: var(--texte2); }
 .rentabilite-mode-grise .rentabilite-pastille { border: 1px solid var(--bordure-forte); background: var(--panneau); }
 .rentabilite-fenetre-mode .erreur { margin: 0; padding: var(--esp-3) var(--esp-4); border-radius: var(--rayon-petit); background: var(--jaune-clair); color: var(--ink); font-size: var(--fs-petit); }
+
+/* Logiciel de chantier relié (L3-C) : le bandeau de la liste, la carte « Connexion », l'historique. Jaune pour l'attention, jamais de rouge. */
+.rentabilite-zone-bandeau:empty { display: none; }
+.rentabilite-bandeau { display: flex; flex-direction: column; gap: var(--esp-4); padding: var(--esp-4) var(--esp-6); border: 1px solid var(--bordure); border-left: 4px solid var(--accent); border-radius: var(--rayon-carte); background: var(--panneau); }
+.rentabilite-bandeau p { margin: 0; }
+.rentabilite-bandeau .rentabilite-avis a { color: var(--ink); text-decoration: underline; }
+.rentabilite-bandeau-ligne { display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-3) var(--esp-6); }
+.rentabilite-bandeau-texte { flex: 1; min-width: 0; }
+.rentabilite-pastille-relie { background: color-mix(in srgb, var(--succes) 14%, transparent); color: var(--succes); }
+.rentabilite-pastille-attente { background: var(--jaune-clair); color: var(--ink); white-space: normal; }
+.rentabilite-rangee { display: grid; grid-template-columns: 180px minmax(0, 1fr) auto; align-items: center; gap: var(--esp-5); min-height: 38px; }
+.rentabilite-rangee-mot { color: var(--texte2); }
+.rentabilite-rangee-valeur { display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-3) var(--esp-5); }
+.rentabilite-reglages h3 { margin: var(--esp-3) 0 0; font-size: var(--fs-menu); }
+.rentabilite-choix { min-width: 240px; }
+.rentabilite-gestes { white-space: nowrap; text-align: right; }
+.rentabilite-gestes .bouton + .bouton { margin-left: var(--esp-3); }
+.rentabilite-histo-barre { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--esp-4); }
+.rentabilite-visee td { background: var(--accent-a1f); }
+.rentabilite-detail-echange pre { margin: var(--esp-3) 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fs-petit); color: var(--texte2); }
+.rentabilite-liste td[data-role="resultat"] { white-space: nowrap; }
