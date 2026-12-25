@@ -288,3 +288,36 @@ test('AM2-6 garde : aucun bouton existant ne remplace son libellé pendant l\'at
   ];
   for (const [f, re] of interdits) assert.doesNotMatch(sansComm(lire(f)), re, `${f} : le libellé ne change pas pendant l'attente (docs/consignes-ui.md, Bouton occupé)`);
 });
+
+test('AM2-5 fenêtre ouverte dès le clic : bouton au repos, second clic ignoré, pas de « Pas de réponse » ; refermée et écriture en cours : occupé', async (contexte) => {
+  const { dialogue } = await import('../js/os/ui.js');
+  Object.assign(document, { addEventListener() {}, removeEventListener() {} });
+  globalThis.requestAnimationFrame = () => {};
+  contexte.mock.timers.enable({ apis: ['setTimeout'] });
+  const vider = async () => { for (let i = 0; i < 10; i += 1) await null; };
+  const ecriture = reglerPlusTard();
+  let appels = 0;
+  let fermer;
+  const { a } = groupe(async () => {
+    appels += 1;
+    await dialogue({ titre: 'Nouveau chantier', boutons: [], auMontage: (m) => { fermer = m.fermer; } });
+    await ecriture.p;
+  }, { delaiOccupe: 1000 });
+  a.clic();
+  assert.equal(a.getAttribute('aria-busy'), null);
+  assert.equal(a.disabled, false);
+  a.clic();
+  assert.equal(appels, 1);
+  contexte.mock.timers.tick(60000);
+  assert.equal(document.body.children.find((e) => e.dataset.role === 'erreur-occupe'), undefined);
+  fermer(true);
+  await vider();
+  contexte.mock.timers.tick(0);
+  assert.equal(a.dataset.etat, 'occupe');
+  a.clic();
+  assert.equal(appels, 1);
+  ecriture.ok();
+  await vider();
+  assert.equal(a.dataset.etat, 'repos');
+  assert.equal(a.disabled, false);
+});
