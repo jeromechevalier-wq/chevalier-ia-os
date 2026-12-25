@@ -35,7 +35,7 @@ test('1-pourquoi : la colonne « Détail des contrôles » est absente par défa
 test('2-pourquoi : elle devient visible par « Colonnes », sans tri ni entonnoir', async ({ page }) => {
   await ouvrir(page);
   await montrerPourquoi(page);
-  expect(await colonnes(page)).toEqual(['fournisseur', 'numero', 'date', 'chantier', 'montant', 'avbl', 'avchantiers', 'avcategories', 'controles', 'pourquoi']);   // 20/12/2026 : avancement à la place de « Statut » ; « Décidée le/par » masquée
+  expect(await colonnes(page)).toEqual(['fournisseur', 'numero', 'date', 'chantier', 'montant', 'avbl', 'avetape', 'controles', 'pourquoi']);   // 20/12/2026 : avancement à la place de « Statut » ; « Décidée le/par » masquée
   await expect(page.locator('th[data-colonne="pourquoi"] button')).toHaveCount(0);
   await capturer(page, '2-visible-apres-colonnes');
 });

@@ -5,7 +5,8 @@ import { test, expect, connecter, ecrireDocument, URL_APP } from './outils.js';
 import { FICHE, poserFauxReseau } from './_faux-reseau-factures-onglets.js';
 
 const fait = (id, pct) => ({ facture_id: id, rangees: 1, chantiers_reste: pct === 100 ? 0 : 1, chantiers_montants: 1, chantiers_total_ht: '100.00', chantiers_fait_ht: pct.toFixed(2),
-  lignes: 1, categories_morceaux: 1, categories_reste: pct === 100 ? 0 : 1, categories_montants: 1, categories_total_ht: '100.00', categories_fait_ht: pct.toFixed(2) });
+  lignes: 1, categories_morceaux: 1, categories_reste: pct === 100 ? 0 : 1, categories_montants: 1, categories_total_ht: '100.00', categories_fait_ht: pct.toFixed(2),
+  etape_morceaux: 1, etape_reste: pct === 100 ? 0 : 1, etape_montants: 1, etape_total_ht: '100.00', etape_fait_ht: pct.toFixed(2) });
 // a4 : pas encore de contrôles passés, mais déjà rangée à 100 % avant l'allumage. h1, h9 : finies ; h8 : à ranger. h2, h11, h12 : rejetées.
 const AVANCEMENT = [fait('a1', 0), fait('a2', 0), fait('a3', 0), fait('a4', 100), fait('a5', 0), fait('a12', 0), fait('a13', 0), fait('a14', 0), fait('h1', 100), fait('h8', 40), fait('h9', 100)];
 const EN_ATTENTE = ['a1', 'a12', 'a13', 'a14', 'a2', 'a3', 'a4', 'a5'];
@@ -53,13 +54,13 @@ async function capturer(page, nom) {
   await page.emulateMedia({ colorScheme: 'light' });
 }
 
-test('FS-24 allumé : coche verte pour une facture qui compte, « – ⓘ » dans Chantiers et Catégories sinon, « Rejetée » près du nom ; aucun mot de la validation', async ({ page }) => {
+test('FS-24 allumé : coche verte pour une facture qui compte, « – ⓘ » dans « Chantier » sinon, « Rejetée » près du nom ; aucun mot de la validation', async ({ page }) => {
   await ouvrir(page);
   await expect(ligne(page, 'h1').locator('.pastille-controles')).toHaveAttribute('data-niveau', 'ok');
   await expect(ligne(page, 'h1').locator('.pastille-controles')).toHaveAttribute('aria-label', 'Contrôles passés : rien à vérifier');
   await expect(ligne(page, 'h2').locator('.pastille-controles')).toHaveAttribute('data-niveau', 'neutre');
   await expect(ligne(page, 'h2').locator('[data-role="rejetee"]')).toContainText('Rejetée');
-  for (const c of ['chantiers', 'categories']) {
+  for (const c of ['etape']) {
     const case_ = ligne(page, 'a4').locator(`[data-role="avancement-${c}"]`);
     await expect(case_).toHaveAttribute('data-ferme', 'oui');
     await expect(case_.locator('[data-role="donnee-manquante"]')).toHaveCount(1);

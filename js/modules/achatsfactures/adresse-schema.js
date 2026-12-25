@@ -21,8 +21,10 @@ export const SCHEMA_FACTURES = Object.freeze([
   { cle: 'decideeDu', param: 'decidee_du', type: 'date', defaut: '' },
   { cle: 'decideeAu', param: 'decidee_au', type: 'date', defaut: '' },
   { cle: 'controles', param: 'controles', type: 'choix', choix: ['oui', 'non', 'acquitte'], defaut: '' }, // « acquitte » (Acquitter 2) : avec un point acquitté
-  // Liste des factures (20/12/2026) : les trois colonnes d'avancement et « acceptée malgré une alerte ».
+  // Liste des factures (20/12/2026) : les colonnes d'avancement et « acceptée malgré une alerte ». 25/12/2026 : « etape_chantier » (colonne « Chantier ») ; les deux
+  // anciens paramètres restent compris.
   { cle: 'avBl', param: 'bl', type: 'choix', choix: ['a_faire', 'fini', 'sans'], defaut: '' },
+  { cle: 'avEtape', param: 'etape_chantier', type: 'choix', choix: ['a_faire', 'fini', 'sans'], defaut: '' },
   { cle: 'avChantiers', param: 'chantiers_faits', type: 'choix', choix: ['a_faire', 'fini', 'sans'], defaut: '' },
   { cle: 'avCategories', param: 'categories_faites', type: 'choix', choix: ['a_faire', 'fini', 'sans'], defaut: '' },
   { cle: 'malgreAlerte', param: 'malgre_alerte', type: 'choix', choix: ['oui', 'non'], defaut: '' },

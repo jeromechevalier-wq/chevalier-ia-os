@@ -92,11 +92,11 @@ describe('A64-6 têtes de colonnes du Kanban', () => {
 });
 
 describe('A64-10 export', () => {
-  test('A64-10 colonne « Test » en dernier : « Oui » pour une facture de test, vide sinon (17 colonnes)', () => {
-    expect(ENTETES_FACTURES).toHaveLength(17);
-    expect(ENTETES_FACTURES[16]).toBe('Test');
+  test('A64-10 colonne « Test » en dernier : « Oui » pour une facture de test, vide sinon (16 colonnes)', () => {
+    expect(ENTETES_FACTURES).toHaveLength(16);
+    expect(ENTETES_FACTURES[15]).toBe('Test');
     const lignes = facturesCsv([fact({ id: 'r' }), fact({ id: 't', test: true }), fact({ id: 'p', test: true, testParFournisseur: true })]).split('\r\n');
-    expect(lignes[1].split(';')).toHaveLength(17);
+    expect(lignes[1].split(';')).toHaveLength(16);
     expect(lignes[1].endsWith(';')).toBe(true);
     expect(lignes[2].endsWith(';Oui')).toBe(true);
     expect(lignes[3].endsWith(';Oui')).toBe(true);

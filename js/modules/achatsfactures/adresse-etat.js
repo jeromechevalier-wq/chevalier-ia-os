@@ -17,7 +17,7 @@ export function etatVersValeurs(etat) {
     statuts: [...(f.statuts ?? [])], fournisseurs: [...(f.fournisseurs ?? [])], chantiers: [...(f.chantiers ?? [])],
     numero: f.numero ?? '', du: f.du ?? '', au: f.au ?? '', montantDe: f.montantDe ?? '', montantA: f.montantA ?? '',
     decideeDu: f.decideeDu ?? '', decideeAu: f.decideeAu ?? '', controles: f.controles ?? '', tests: f.tests === 'inclure' ? '' : (f.tests ?? ''),
-    avBl: f.avBl ?? '', avChantiers: f.avChantiers ?? '', avCategories: f.avCategories ?? '', malgreAlerte: f.malgreAlerte ?? '',
+    avBl: f.avBl ?? '', avEtape: f.avEtape ?? '', avChantiers: f.avChantiers ?? '', avCategories: f.avCategories ?? '', malgreAlerte: f.malgreAlerte ?? '',
     recherche: etat?.recherche ?? '',
   };
 }
@@ -33,7 +33,7 @@ export function valeursVersEtat(valeurs, vueId) {
       statuts: [...(v.statuts ?? [])], fournisseurs: [...(v.fournisseurs ?? [])], chantiers: [...(v.chantiers ?? [])],
       numero: v.numero ?? '', du: v.du ?? '', au: v.au ?? '', montantDe: v.montantDe ?? '', montantA: v.montantA ?? '',
       decideeDu: v.decideeDu ?? '', decideeAu: v.decideeAu ?? '', controles: v.controles ?? '', tests: v.tests ?? '',
-      avBl: v.avBl ?? '', avChantiers: v.avChantiers ?? '', avCategories: v.avCategories ?? '', malgreAlerte: v.malgreAlerte ?? '',
+      avBl: v.avBl ?? '', avEtape: v.avEtape ?? '', avChantiers: v.avChantiers ?? '', avCategories: v.avCategories ?? '', malgreAlerte: v.malgreAlerte ?? '',
     },
     recherche: v.recherche ?? '',
     tri: { critere: v.tri ?? TRI_DEFAUT.critere, sens: v.sens ?? TRI_DEFAUT.sens },

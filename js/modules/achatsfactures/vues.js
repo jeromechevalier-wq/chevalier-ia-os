@@ -108,8 +108,8 @@ export const bulleChantier = (f, mots = null) => (f.avancement?.chantiers?.pct >
 /** Bulle de la case « Décidée le/par » sans date : M4 pour une facture à valider ; une facture décidée sans date de décision est un cas anormal : « Non lu sur la facture. ». */
 export const bulleDecision = (f, mots = null) => (mots && f.comptage ? (f.statut === 'a_valider' ? mots.textes.pasPasses : f.comptage.illisible ? mots.textes.dateInconnue : BULLES_FACTURE.nonLu) : f.statut === 'a_valider' ? BULLES_CASES.decision : BULLES_FACTURE.nonLu);
 
-/** Un filtre ajouté en toutes lettres : le libellé des pastilles où « : » devient « = » (Fournisseur, Chantier, Statut, Contrôles, Tests) ; les autres gardent leurs mots. */
-export const texteFiltreAjoute = (p) => (/^(Fournisseur|Chantier|Statut|État|Contrôles|Tests|BL|Chantiers|Catégories) : /.test(p.libelle) ? p.libelle.replace(' : ', ' = ') : p.libelle);
+/** Un filtre ajouté en toutes lettres : le libellé des pastilles où « : » devient « = » (Fournisseur, Nom du chantier, Statut, Contrôles, Tests) ; les autres gardent leurs mots. */
+export const texteFiltreAjoute = (p) => (/^(Fournisseur|Nom du chantier|Chantier|Statut|État|Contrôles|Tests|BL|Chantiers|Catégories) : /.test(p.libelle) ? p.libelle.replace(' : ', ' = ') : p.libelle);
 /** Les filtres ajoutés (forme de CRITERES_VIDES) en liste [{ texte, cle, valeur }] : chacun se retire avec `retirerCritere`. */
 export const filtresAjoutesEnListe = (filtresAjoutes, { mots = null } = {}) => pastillesFiltres({ ...CRITERES_VIDES, ...filtresAjoutes, recherche: '' }, dateFr, mots?.filtres).map((p) => ({ texte: texteFiltreAjoute(p), cle: p.cle, valeur: p.valeur }));
 
