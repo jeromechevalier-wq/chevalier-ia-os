@@ -260,9 +260,9 @@ body.page-connexion {
   /* Le menu du module est étroit (la colonne prend sa part) : retraits et espaces serrés, un mot long va à la ligne au lieu d'être coupé. */
   .menu-panneau .menu-nav { padding: var(--esp-4) var(--esp-1) var(--esp-4) var(--esp-3); }
   .menu-panneau .menu-groupe.menu-groupe { border-top: 0; margin-top: 0; padding-top: 0; }
-  .menu-panneau .menu-entree { gap: var(--esp-3); padding-left: var(--esp-4); padding-right: var(--esp-3); font-size: var(--fs-menu); }
+  .menu-panneau .menu-entree { gap: var(--esp-3); height: auto; min-height: var(--h-menu-ligne); padding: var(--esp-2) var(--esp-3) var(--esp-2) var(--esp-4); font-size: var(--fs-menu); white-space: normal; }
   .menu-panneau .menu-entree.actif::before { left: calc(-1 * var(--esp-3)); }
-  .menu-panneau .menu-entree .menu-texte { overflow-wrap: anywhere; }
+  .menu-panneau .menu-entree .menu-texte { overflow-wrap: anywhere; white-space: normal; text-overflow: clip; }
   .menu-panneau .menu-entree:has(> .menu-badge:not([hidden]), > .menu-compteur) { gap: var(--esp-2); padding-right: var(--esp-1); letter-spacing: -.02em; } /* un mot (« rapprocher ») tient entier à côté de son nombre */
   .menu-panneau .menu-compteur-gris:not(.menu-compteur-ok) { padding: 0 var(--esp-1); }
   .menu-panneau .menu-compteur.menu-compteur-ok { min-width: 0; padding: 0 var(--esp-1); }
