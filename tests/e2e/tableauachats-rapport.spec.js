@@ -34,11 +34,25 @@ function rangees() {
   ];
 }
 
-/** `modes` : panne | absente (base sans 195) | illisible | vide (aucun achat). */
+/** Ce que rend 203 pour la ligne « à choisir » du mois : les quatre sortes de rangées du dessin ; le total (1 180 €) est celui de la ligne jaune. */
+function factures() {
+  const f = (id, fournisseur, jour, ht, ligne, plus = {}) => ({ facture_id: id, numero: id, fournisseur_affiche: fournisseur, date_facture: jour, date_ref: jour, type_document: 'facture',
+    statut: 'a_valider', montant_ht: ht, montant_ligne: ligne, montant_reste: null, sans_ligne: false, ...plus });
+  const j = (n) => `${MOIS.slice(0, 8)}${n}`;
+  return [
+    f('f1', 'Fournisseur Bleu', j('18'), 640, 640),
+    f('f2', 'Fournisseur Vert', j('12'), 300, 300, { sans_ligne: true }),
+    f('f3', 'Fournisseur Jaune', j('07'), 950, 140, { montant_reste: 140 }),
+    f('f4', 'Fournisseur Gris', j('03'), 100, 100, { date_facture: null }),
+  ];
+}
+
+/** `modes` : panne | absente (base sans 195) | illisible | vide (aucun achat) ; pour la liste (203) : listePanne | listeAbsente | listeIllisible | listeVide. */
 async function poserBase(page, modes = {}) {
   await ecrireDocument('base_parametres/connexion', FICHE());
-  await page.addInitScript(([donnees, m]) => {
+  await page.addInitScript(([donnees, m, liste]) => {
     window.__lectures = [];
+    window.__listes = [];
     window.__mode = { ...m };
     const rep = (statut, data) => new Response(JSON.stringify(data), { status: statut, headers: { 'Content-Type': 'application/json' } });
     window.__accesBase = {
@@ -46,6 +60,13 @@ async function poserBase(page, modes = {}) {
       claims: { role: 'authenticated', espace_base: 'espace-essai', email: 'gestion@exemple.fr' },
       fetchImpl: async (url, init = {}) => {
         const u = new URL(url);
+        if (u.pathname === '/rest/v1/rpc/rapport_categories_factures') {
+          window.__listes.push(JSON.parse(init.body || '{}'));
+          if (window.__mode.listePanne) return rep(500, { message: 'panne simulée' });
+          if (window.__mode.listeAbsente) return rep(404, { code: 'fonction_inconnue', message: 'Fonction inconnue' });
+          if (window.__mode.listeIllisible) return rep(200, [{ facture_id: 'x', montant_ligne: 100 }]);
+          return rep(200, window.__mode.listeVide ? [] : liste);
+        }
         if (u.pathname !== '/rest/v1/rpc/rapport_categories_achat') return rep(200, []);
         const corps = JSON.parse(init.body || '{}');
         window.__lectures.push(corps);
@@ -56,7 +77,7 @@ async function poserBase(page, modes = {}) {
         return rep(200, lignes);
       },
     };
-  }, [rangees(), modes]);
+  }, [rangees(), modes, factures()]);
 }
 const ouvrir = async (page, route = ROUTE) => {
   await connecter(page, undefined, { route });
@@ -148,16 +169,89 @@ for (const [mode, texte, nom] of [
   });
 }
 
-test('R5-E6 un clic sur « Catégorie à choisir » ouvre les factures du mois à ranger ; les autres lignes ne mènent nulle part', async ({ page }) => {
+test('R5-E6 un clic sur « Catégorie à choisir » ouvre la liste des factures comptées ; les autres lignes ne mènent nulle part', async ({ page }) => {
   await poserBase(page);
   await ouvrir(page);
   await expect(tableau(page).locator('a')).toHaveCount(1);
   await tableau(page).locator('[data-action="a-categoriser"]').click();
-  await expect(page).toHaveURL(/achatsfactures\/liste\?/);
-  const adresse = new URL(page.url()).hash;
-  expect(adresse).toContain(`date_du=${MOIS}`);
-  expect(adresse).toContain('categories_faites=a_faire');
+  await expect(page).toHaveURL(new RegExp(`tableauachats/rapports/a-choisir\\?mois=${MOIS.slice(0, 7)}`));
 });
+
+const ecranListe = (page) => page.locator('[data-role="rapport-a-choisir"]');
+const liste = (page) => page.locator('[data-role="a-choisir-tableau"]');
+const ROUTE_LISTE = `${ROUTE}/a-choisir?mois=${MOIS.slice(0, 7)}`;
+const ouvrirListe = async (page) => {
+  await connecter(page, undefined, { route: ROUTE_LISTE });
+  await expect(page.locator('[data-role="a-choisir-pastille"]')).toBeVisible();
+};
+
+test('R5b-E1 l’écran du dessin : pastille, quatre colonnes, les quatre sortes de rangées, case jaune, total de la ligne jaune, sans rouge', async ({ page }, info) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await poserBase(page);
+  await ouvrirListe(page);
+  await expect(page.locator('[data-role="a-choisir-pastille"] > span').first()).toHaveText(`Catégorie à choisir · ${majuscule(nomMois(MOIS))}`);
+  await expect(page.getByRole('button', { name: 'Revenir au rapport' })).toBeVisible();
+  await expect(liste(page).locator('thead th')).toHaveText(['Date', 'Fournisseur', 'Montant HT', 'À choisir']);
+  const rangees_ = liste(page).locator('tr[data-facture]');
+  await expect(rangees_).toHaveCount(4);
+  await expect(rangees_.nth(0).locator('td').first()).toHaveText(`18/${MOIS.slice(5, 7)}`);
+  await expect(rangees_.nth(0).locator('[data-raison]')).toHaveCount(0);
+  await expect(rangees_.nth(1).locator('[data-raison]')).toHaveText('Aucune ligne lue sur la facture');
+  await expect(rangees_.nth(2).locator('[data-raison]')).toHaveText('Les lignes sont rangées, mais il reste un écart avec le total');
+  await expect(rangees_.nth(2).locator('td').nth(2)).toHaveText(/^950\s€$/);
+  await expect(rangees_.nth(2).locator('td').nth(3)).toHaveText(/^140\s€$/);
+  await expect(rangees_.nth(3).locator('td').first()).toHaveText('sans date');
+  await expect(rangees_.nth(3).locator('[data-raison]')).toHaveText('Comptée au jour où elle est arrivée');
+  await expect(liste(page).locator('[data-role="a-choisir-total"] th')).toHaveText('Total (le même que dans le rapport)');
+  await expect(liste(page).locator('[data-role="a-choisir-total"] td')).toHaveText(/^1\s180\s€$/); // le montant de la ligne jaune (R5-E2)
+  const fond = (sel) => liste(page).locator(sel).first().evaluate((e) => getComputedStyle(e).backgroundColor);
+  expect(await fond('td.rap-case')).not.toBe(await fond('tr[data-facture] td:first-child'));
+  expect(await page.evaluate(() => window.__listes)).toEqual([{ p_mois: MOIS, p_ligne: 'a_choisir' }]);
+  await capturer(page, info, 'R5b-E1-liste-sombre');
+  await page.evaluate(() => { document.documentElement.dataset.theme = 'clair'; });
+  await capturer(page, info, 'R5b-E1-liste-clair');
+});
+
+test('R5b-E2 ligne jaune → la liste ; ✕ → le rapport du même mois ; clic sur une rangée → la fiche ; « Rapports » seule allumée', async ({ page }, info) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await poserBase(page);
+  await ouvrir(page, `${ROUTE}?mois=${MOIS.slice(0, 7)}`);
+  await capturer(page, info, 'R5b-E2-1-rapport');
+  await tableau(page).locator('[data-action="a-categoriser"]').click();
+  await expect(liste(page)).toBeVisible();
+  if (!estTelephone(page) && (await page.locator('.coquille[data-menu="replie"]').count())) await page.getByRole('button', { name: 'Afficher le menu' }).click();
+  await expect(page.locator('.menu .menu-entree[aria-current="page"]')).toHaveCount(1);
+  await expect(page.locator('.menu .menu-entree[data-chemin="tableauachats/rapports"]')).toHaveAttribute('aria-current', 'page');
+  await capturer(page, info, 'R5b-E2-2-liste');
+  await page.getByRole('button', { name: 'Revenir au rapport' }).click();
+  await expect(tableau(page)).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`tableauachats/rapports\\?mois=${MOIS.slice(0, 7)}`));
+  await tableau(page).locator('[data-action="a-categoriser"]').click();
+  await liste(page).locator('tr[data-facture="f2"] td').nth(2).click();
+  await expect(page).toHaveURL(/achatsfactures\/examiner\/f2/);
+});
+
+for (const [mode, texte, nom] of [
+  ['listeVide', null, 'R5b-E3-vide'],
+  ['listePanne', 'Le rapport n’a pas pu être calculé. Réessaie dans un moment.', 'R5b-E3-panne'],
+  ['listeIllisible', 'Le rapport n’a pas pu être calculé. Réessaie dans un moment.', 'R5b-E3-illisible'],
+  ['listeAbsente', 'Cette liste n’est pas encore installée dans cette base.', 'R5b-E3-absente'],
+]) {
+  test(`R5b-E3 ${mode} : la bonne phrase, aucun tableau, aucun chiffre`, async ({ page }, info) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await poserBase(page, { [mode]: true });
+    await ouvrirListe(page);
+    await expect(page.getByText(texte ?? `Aucune catégorie à choisir pour ${nomMois(MOIS)}.`)).toBeVisible();
+    await expect(liste(page)).toHaveCount(0);
+    await expect(ecranListe(page)).not.toContainText('€');
+    if (mode === 'listeAbsente') {
+      await expect(ecranListe(page)).toContainText('(cette liste peut en oublier)');
+      await capturer(page, info, nom);
+      await page.getByRole('link', { name: 'Voir les factures du mois dont les catégories restent à faire' }).click();
+      await expect(page).toHaveURL(new RegExp(`achatsfactures/liste\\?.*date_du=${MOIS}.*categories_faites=a_faire`));
+    } else await capturer(page, info, nom);
+  });
+}
 
 test('R5-E7 « Télécharger le tableau » : le nom du fichier et les montants au centime', async ({ page }) => {
   await poserBase(page);

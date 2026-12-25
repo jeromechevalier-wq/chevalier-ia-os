@@ -859,6 +859,7 @@ export const PRECHARGEMENT = {
     'js/modules/tableauachats/memoire.js',
     'js/modules/tableauachats/mots-factures.js',
     'js/modules/tableauachats/onglet-prix.js',
+    'js/modules/tableauachats/rapport-a-choisir.js',
     'js/modules/tableauachats/rapport-donnees.js',
     'js/modules/tableauachats/rapport-logique.js',
     'js/modules/tableauachats/rapport-mots.js',

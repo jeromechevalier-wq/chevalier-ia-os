@@ -483,7 +483,7 @@ export const MODULES_DECLARES = geler([
   {
     id: 'tableauachats',
     nom: 'Tableau de bord des achats', // 23/12/2026 : le tableau de bord en une page remplace l'ancien « Tableau de bord 2 » à onglets
-    version: '2.1.0', // 2.1.0 (24/12/2026) : le rapport des achats par catégorie de dépense (« Rapports »)
+    version: '2.2.0', // 2.2.0 (25/12/2026) : la ligne « Catégorie à choisir » du rapport ouvre la liste exacte de ses factures. 2.1.0 (24/12/2026) : le rapport par catégorie de dépense (« Rapports »)
     libelleMenu: 'Tableau de bord des achats',
     iconeMenu: 'chart-column',
     prefixe: 'tableauachats',

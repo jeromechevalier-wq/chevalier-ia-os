@@ -358,3 +358,17 @@
 .page-rapport .rap-bandeau { margin: 0; padding: var(--esp-4) var(--esp-6); background: var(--accent-a1f); border-left: 4px solid var(--accent-trait); border-radius: var(--rayon-petit); }
 .page-rapport .rap-pied p { margin: var(--esp-2) 0 0; }
 .page-rapport .rap-jaune { background: var(--accent-a33); color: var(--texte); border-radius: var(--rayon-petit); padding: var(--esp-1) var(--esp-3); }
+/* Les factures de la ligne jaune (25/12/2026, dessin « liste incomplète ») : la case à choisir sur fond jaune, les raisons en petit. */
+.page-rapport .rap-puce { align-self: flex-start; display: inline-flex; align-items: center; gap: var(--esp-4); margin: 0 0 var(--esp-6); padding: var(--esp-2) var(--esp-5); border: 1px solid var(--accent-trait); border-radius: 999px; background: var(--accent-a33); color: var(--texte); font-size: var(--fs-petit); }
+.page-rapport .rap-puce-fermer { border: 0; background: none; padding: 0 var(--esp-2); color: inherit; font: inherit; cursor: pointer; }
+.page-rapport .rap-factures { width: 100%; border-collapse: collapse; font-size: var(--fs-texte); font-variant-numeric: tabular-nums; }
+.page-rapport .rap-factures th, .page-rapport .rap-factures td { padding: var(--esp-4) var(--esp-6); border-bottom: 1px solid var(--bordure); text-align: left; vertical-align: top; }
+.page-rapport .rap-factures thead th { color: var(--texte2); font-size: var(--fs-menu); font-weight: var(--poids-moyen); }
+.page-rapport .rap-factures .rap-nombre { text-align: right; white-space: nowrap; }
+.page-rapport .rap-factures .rap-case { background: var(--accent-a33); }
+.page-rapport .rap-factures .rap-facture { cursor: pointer; }
+.page-rapport .rap-factures .rap-facture:hover td:not(.rap-case) { background: var(--survol); }
+.page-rapport .rap-factures a { color: var(--texte); }
+.page-rapport .rap-raison { display: block; color: var(--texte2); font-size: var(--fs-petit); }
+.page-rapport .rap-factures .rap-total th, .page-rapport .rap-factures .rap-total td { font-weight: var(--poids-moyen); border-top: 2px solid var(--texte); border-bottom: 0; }
+.page-rapport .rap-bandeau p { margin: var(--esp-2) 0; }
