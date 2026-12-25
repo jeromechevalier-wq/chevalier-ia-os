@@ -12,7 +12,7 @@ const HOTE = new URL(FIRESTORE).host;
 const ATTENDUES = { annotation: { type: 'erreurs-reseau-attendues', description: 'le faux serveur répond une erreur' } };
 const page$ = (page) => page.locator('[data-module="tresorerie"][data-ecran="solde"]');
 const zone = (page) => page$(page).locator('[data-role="prevision"]');
-const bloc = (page) => page.locator('.menu .menu-groupe[data-bloc="tresorerie"]');
+const bloc = (page) => page.locator('.menu .menu-groupe[data-bloc="comptabilite"]');
 const n = (texte) => String(texte).replace(/[  ]/g, ' ').replace(/\s+/g, ' ').trim();
 
 const SAISIE = (montant = 10000000) => ({ montant, date: '2026-12-08', saisi_jour: '2026-12-08' });
@@ -72,12 +72,12 @@ test('A1 menu déplié : le bloc Trésorerie montre « Suivre l’argent » puis
 });
 
 // ————— A2 menu masqué —————
-test('A2 menu masqué : survoler « Trésorerie » montre les 5 mêmes entrées, avec leurs titres, par-dessus la page', async ({ page }) => {
+test('A2 menu masqué : survoler « Comptabilité » montre les 5 mêmes entrées, avec leurs titres, par-dessus la page', async ({ page }) => {
   await ouvrir(page);
   await menuElargi(page, false);
   await page.mouse.move(700, 400);
   await expect(bloc(page)).toBeHidden();
-  await page.locator('.menu-module[data-colonne-module="tresorerie"]').hover();
+  await page.locator('.menu-module[data-colonne-module="comptabilite"]').hover();
   const entrees = bloc(page).locator('a.menu-entree');
   await expect(entrees).toHaveCount(5);   // H1 (17/12/2026) : + « Historique »
   for (const e of await entrees.all()) await expect(e).toBeVisible();
