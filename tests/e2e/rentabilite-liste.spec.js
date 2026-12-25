@@ -38,7 +38,7 @@ test('RC3-E1 l’entrée du menu ouvre la liste et reste allumée sur une fiche 
   await expect(entree).toHaveAttribute('aria-current', 'page');
   // Le libellé passe sur deux lignes au lieu d'être coupé par « … » (une fois le menu élargi : l'ouverture est animée).
   await expect.poll(() => entree.locator('.menu-texte').evaluate((e) => e.clientWidth > 0 && e.scrollWidth <= e.clientWidth)).toBe(true);
-  await expect(page.getByRole('heading', { name: 'Rentabilité chantier', level: 1 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Chantier', exact: true, level: 1 })).toBeVisible();
   await expect(page.locator('.page-rentabilite')).toContainText('Tous les montants sont hors taxes');
   await expect(page.locator('[data-role="chantiers"] thead th')).toHaveText(['Chantier', 'Statut', 'Vendu', 'Achats', 'Main-d\'œuvre', 'Marge', 'Marge %']);
   await expect(page.locator('.page-rentabilite')).not.toContainText('envoyer');
@@ -224,13 +224,14 @@ test('RC3-E9 compte lecteur : pas de « + Chantier », « Exporter » reste ; es
   await expect(page.locator('[data-etat="vide"]')).toHaveText('Aucun chantier pour l\'instant.');
   await page.evaluate((gardes) => { window.__faux.chantiers = gardes; }, tous);
   await page.evaluate(async () => {
+    window.__faux.mode = 'relie';
     window.__faux.chantiers.forEach((c) => { c.mode = 'relie'; });
     const zone = document.querySelector('.page-rentabilite').parentElement;
     (await import('/js/modules/rentabilite/ecrans.js')).afficher(zone, ['liste'], {});
   });
-  await expect(r(page, 'mode-relie')).toHaveText('Les chantiers viennent du logiciel de chantier. Cette liste arrive bientôt pour ce mode.');
-  await expect(page.getByRole('heading', { name: 'Rentabilité chantier', level: 1 })).toBeVisible();
-  await expect(page.locator('.page-rentabilite button:visible, .page-rentabilite table, .page-rentabilite input:visible')).toHaveCount(0);
+  await expect(r(page, 'chantiers')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Chantier', exact: true, level: 1 })).toBeVisible();
+  await expect(page.locator('[data-action="nouveau-chantier"]')).toBeHidden();
 });
 
 test('RC3-E10 export : les chantiers affichés, dans l’ordre affiché ; rien à exporter : bouton grisé', async ({ page }) => {

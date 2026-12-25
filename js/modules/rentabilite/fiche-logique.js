@@ -14,7 +14,7 @@ export const CATEGORIES = Object.freeze([
   Object.freeze({ code: 'autres', mot: 'Autres' }),
 ]);
 
-export const MOTS_ORIGINE = Object.freeze({ saisie: 'saisi ici', reprise: 'repris du budget', logiciel_chantier: 'logiciel de chantier' });
+export const MOTS_ORIGINE = Object.freeze({ saisie: 'saisi ici', reprise: 'repris du budget', logiciel_chantier: 'logiciel de chantier', tiers: 'reçu du logiciel de chantier' });
 
 /** Sans aucun coût, la base rend « 100 % » : on montre « – ⓘ » à la place. Mettre `false` pour montrer la marge telle que la base la rend. */
 export const MARGE_CACHEE_SANS_COUT = true;
@@ -26,6 +26,9 @@ export const BULLES = Object.freeze({
   venduAbsent: 'Vendu non renseigné : saisis-le dans la fiche du chantier.',
   aucunCout: 'Aucun coût arrivé pour l\'instant : la marge ne se calcule pas encore.',
   pasDisponible: 'Pas disponible pour l\'instant : ce chiffre n\'a pas pu être lu.',
+  venduAbsentRelie: 'Vendu non renseigné dans le logiciel de chantier : saisis-le là-bas, il arrivera à la prochaine copie.',
+  nonRelie: 'Ce chantier n\'est pas relié à un chantier du logiciel de chantier : relie-le dans les Réglages.',
+  coutZero: 'Ces heures n\'ont pas de coût dans le logiciel de chantier : la main-d\'œuvre est sans doute plus haute.',
   sansCategorie: 'Une ligne de cette facture n\'a pas de catégorie : choisis-la dans la fiche de la facture.',
   mainOeuvre: 'Les heures ne se saisissent pas encore ici : la main-d\'œuvre n\'est pas comptée.',
   neComptePas: 'Les contrôles de cette facture ne sont pas finis : elle ne compte pas.',
@@ -40,7 +43,10 @@ export const TEXTES = Object.freeze({
   erreur: 'Les chiffres n\'ont pas pu être lus.',
   introuvable: 'Ce chantier est introuvable : il a peut-être été retiré.',
   pasInstalle: 'La rentabilité n\'est pas encore installée dans cet espace.',
-  relie: 'Les chantiers viennent du logiciel de chantier. Cette fiche arrive bientôt pour ce mode.', // provisoire : aucun espace n'est encore dans ce mode
+  recu: 'reçu du logiciel de chantier',
+  detailPersonnes: 'Le détail par personne n\'est pas encore affiché ici.',
+  venduRelie: 'Le vendu vient du logiciel de chantier : il se change là-bas.',
+  venduAvant: 'Montants saisis ici avant (ils ne comptent plus) :',
   blocEnPanne: 'Pas disponible pour l\'instant',
   reessayer: 'Réessayer',
   archive: 'Chantier archivé : lecture seule.',
@@ -73,6 +79,7 @@ export function nombre(v) {
 export const euros = (n) => n.toLocaleString('fr-FR', { style: 'currency', currency: 'EUR' });
 export const pourcent = (n) => `${n.toLocaleString('fr-FR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}\u00a0%`;
 export const heures = (n) => `${n.toLocaleString('fr-FR', { maximumFractionDigits: 2 })}\u00a0h`;
+export const sansCout = (n) => `${n} ligne${n > 1 ? 's' : ''} d'heures sans coût`;
 export const nbFactures = (n) => `${n} facture${n > 1 ? 's' : ''}`;
 
 const texte = (v) => (typeof v === 'string' ? v.trim() : '');
@@ -87,28 +94,41 @@ export function sousTraitance(factures) {
   return factures.filter((f) => f.compte === true).reduce((s, f) => s + Math.round((nombre(f.sous_traitance_ht) ?? 0) * 100), 0) / 100;
 }
 
-/** Les quatre cartes, dans l'ordre : { id, mot, valeur, manque, detail, alerte }. `manque` = la bulle du « – ⓘ » (alors ni valeur ni détail). */
-export function cartes({ chiffres, vendu, factures, comptee = MAIN_OEUVRE_COMPTEE }) {
+/** Les quatre cartes, dans l'ordre : { id, mot, valeur, manque, detail, alerte }. `manque` = la bulle du « – ⓘ » (alors ni valeur ni détail).
+ *  Mode relié (`chiffres.mode`) : la main-d'œuvre est reçue ; `recues` = la rangée de `v_rentabilite_heures`, null si le chantier n'est pas relié, undefined si elle n'a pas pu être lue. */
+export function cartes({ chiffres, vendu, factures, recues, comptee = MAIN_OEUVRE_COMPTEE }) {
+  const relie = chiffres.mode === 'relie';
+  const nonRelie = relie && recues === null;
   const carte = (id, mot, montant, detail = '') => (montant === null
     ? { id, mot, valeur: null, manque: BULLES.pasDisponible, detail: '', alerte: false }
     : { id, mot, valeur: euros(montant), manque: null, detail, alerte: false });
   const manquante = (id, mot, manque) => ({ id, mot, valeur: null, manque, detail: '', alerte: false });
 
   const sansVendu = chiffres.marge_etat === 'vendu_absent';
+  const bulleVendu = nonRelie ? BULLES.nonRelie : relie ? BULLES.venduAbsentRelie : BULLES.venduAbsent;
   const depuis = vendu?.vendu_depuis_le ? `depuis le ${dateFr(vendu.vendu_depuis_le)}` : '';
   const st = sousTraitance(factures);
   const marge = nombre(chiffres.marge_ht);
   const pct = nombre(chiffres.marge_pct);
   let carteMarge;
-  if (sansVendu) carteMarge = manquante('marge', 'Marge', BULLES.venduAbsent);
+  if (sansVendu) carteMarge = manquante('marge', 'Marge', bulleVendu);
   else if (chiffres.marge_etat === 'aucun_cout' && MARGE_CACHEE_SANS_COUT) carteMarge = manquante('marge', 'Marge', BULLES.aucunCout);
   else carteMarge = { ...carte('marge', 'Marge', marge, pct === null ? '' : `${pourcent(pct)} du vendu`), alerte: marge !== null && marge < 0 };
+  let carteMain;
+  if (nonRelie) carteMain = manquante('main-oeuvre', 'Main-d\'œuvre', BULLES.nonRelie);
+  else if (relie) {
+    const zero = nombre(recues?.heures_cout_zero) ?? 0;
+    carteMain = carte('main-oeuvre', 'Main-d\'œuvre', nombre(chiffres.main_oeuvre_ht), `${heures(nombre(chiffres.heures) ?? 0)} · ${TEXTES.recu}`);
+    if (zero > 0 && carteMain.valeur !== null) carteMain = { ...carteMain, note: sansCout(zero), bulle: BULLES.coutZero };
+  } else {
+    carteMain = comptee ? carte('main-oeuvre', 'Main-d\'œuvre', nombre(chiffres.main_oeuvre_ht), heures(nombre(chiffres.heures) ?? 0))
+      : manquante('main-oeuvre', 'Main-d\'œuvre', BULLES.mainOeuvre);
+  }
   return [
-    sansVendu ? manquante('vendu', 'Vendu HT', BULLES.venduAbsent)
+    sansVendu ? manquante('vendu', 'Vendu HT', bulleVendu)
       : carte('vendu', 'Vendu HT', nombre(chiffres.vendu_ht), [MOTS_ORIGINE[vendu?.vendu_origine], depuis].filter(Boolean).join(' · ')),
     carte('achats', 'Achats', nombre(chiffres.achats_ht), [nbFactures(nombre(chiffres.nb_factures_comptees) ?? 0), st ? `dont sous-traitance ${euros(st)}` : ''].filter(Boolean).join(' · ')),
-    comptee ? carte('main-oeuvre', 'Main-d\'œuvre', nombre(chiffres.main_oeuvre_ht), heures(nombre(chiffres.heures) ?? 0))
-      : manquante('main-oeuvre', 'Main-d\'œuvre', BULLES.mainOeuvre),
+    carteMain,
     carteMarge,
   ];
 }

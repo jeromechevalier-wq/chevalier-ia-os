@@ -775,7 +775,10 @@ export const PRECHARGEMENT = {
     'js/modules/rentabilite/liste-logique.js',
     'js/modules/rentabilite/liste.js',
     'js/modules/rentabilite/reglages-logique.js',
+    'js/modules/rentabilite/reglages-tiers.js',
     'js/modules/rentabilite/reglages.js',
+    'js/modules/rentabilite/tiers-logique.js',
+    'js/modules/rentabilite/tiers.js',
   ] },
   reseauxsociaux: { modules: [
     'js/modules/reseauxsociaux/donnees.js',
