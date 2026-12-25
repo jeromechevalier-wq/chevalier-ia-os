@@ -4,6 +4,10 @@ Tenue à jour à chaque discussion sur l'évolution de l'appli. Dernière mise �
 
 Légende : **décidé** = validé par Jérôme ; **piste** = à trancher avant le cahier des charges.
 
+## Module « Chantier » réuni (25/12/2026, L6) : **écrans écrits (L6-B)**
+
+Menu « Chantier », une liste à deux vues (suivi, rentabilité), une fiche à deux volets, « Vendu HT » dans la fenêtre. Sans la migration 210, l'écran garde son repli. Absent chez les clients.
+
 ## Vues des listes et onglets de travail (02/12/2026) : **décidé, étape 1 faite**
 Spec validée par Jérôme le 02/12/2026 : `docs/spec-vues-listes-onglets.md` (un bouton « Vue ▾ » par liste, le chiffre du menu = le nombre de lignes, une barre d'onglets de travail ; 10 PR, P1 à P10). **P1 faite** (identifiant d'espace sur toutes les tables, PR 904, migration 050 installée dans l'espace pilote le 02/12/2026). Dessins des étapes P2, P5, P6 et P9 : prêts, **à valider par Jérôme** ; rien d'autre n'est codé.
 

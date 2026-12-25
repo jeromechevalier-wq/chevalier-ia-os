@@ -64,6 +64,7 @@ export function factureDeLigne(l) {
     fournisseur: typeof l.fournisseur_affiche === 'string' && l.fournisseur_affiche.trim() ? l.fournisseur_affiche.trim() : 'Fournisseur inconnu',
     statut: l.statut === STATUT_A_VALIDER ? STATUT_A_VALIDER : STATUT_ACCEPTEE,
     montant: arrondi(montant(l.montant_ht)),
+    total: l.montant_facture_ht === null || l.montant_facture_ht === undefined || l.montant_facture_ht === '' || !Number.isFinite(Number(l.montant_facture_ht)) ? null : arrondi(Number(l.montant_facture_ht)),
     date: typeof l.date_ref === 'string' ? l.date_ref.slice(0, 10) : (typeof l.date_facture === 'string' ? l.date_facture.slice(0, 10) : ''),
     mois: typeof l.mois === 'string' && l.mois ? l.mois.slice(0, 7) : (typeof l.date_ref === 'string' ? l.date_ref.slice(0, 7) : ''),
   };
