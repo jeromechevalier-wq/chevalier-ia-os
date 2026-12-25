@@ -39,6 +39,7 @@ import { creerServiceAliasClient } from './base/alias-client.js';
 import { creerServiceErreurs } from './base/erreurs-connues.js';
 import { creerServiceSuggestions } from './base/suggestions-articles.js';
 import { creerServicePrevisionnel } from './base/previsionnel-base.js';
+import { creerServiceEcheances } from './base/echeances-base.js';
 import { creerOuvreurCloudSql } from './base/cloudsql.js';
 import { creerAssistantAchats } from './base/assistant-achats.js';
 import { creerServiceAchatsBase, ligneDeJournalAchatsBase } from './base/achats-base.js';
@@ -651,6 +652,17 @@ const serviceTiersPorte = creerServiceTiers({
   estCompteAutorise: (email) => emailDans(comptesAutorises, email, 'minuscules'),
   journal: (e) => process.stdout.write(`${ligneDeJournalTiers(e)}\n`),
 });
+// Échéances (E1-A, 25/12/2026) : les portes `echeances_*`, servies par le mécanisme des services d'écran (écran seulement par HTTP : ni n8n ni robot). Le service vérifie lui-même que le
+// module est allumé avant d'ouvrir la base. Les fichiers sont rangés dans `echeances/` par ce service seul. Réservé à la maison qui a la base et la migration 211 ; absent des autres plateformes.
+const serviceEcheancesPorte = creerServiceEcheances({
+  lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
+  ouvrirConnexion: ouvreurPorte,
+  stockage: creerStockageGcs(),
+  estCompteAutorise: (email) => emailDans(comptesAutorises, email, 'minuscules'),
+  lireReglageModules: () => lireReglageMaisonEcran(donnees),   // avec les modules réservés au titulaire, comme les compteurs du menu
+  comptesTitulaires: comptesJeromeSeul,
+  journal: (e) => process.stdout.write(`${JSON.stringify(e)}\n`),
+});
 // CHAQUE NUIT à 1 h 23 (Europe/Paris : hors du trou du changement d'heure). Réservée à la maison qui a la base (RESERVEES_JEROME, .github/A-FAIRE.md).
 export const rentabiliteCopieNuit = onSchedule(
   { region: 'europe-west9', schedule: '23 1 * * *', timeZone: 'Europe/Paris', timeoutSeconds: 540, memory: '512MiB', maxInstances: 1, concurrency: 1, serviceAccount: compteDeService('porte-serveur') },
@@ -676,7 +688,7 @@ export const basePorte = onRequest(
     serviceAchats: serviceAchatsPorte,
     serviceCourrier: serviceCourrierPorte,
     serviceLecture: serviceLecturePorte,
-    servicesEcran: [serviceControlesFacturesPorte, serviceRecalculControles, serviceHistoriqueAchatsPorte, serviceInterrupteurComptagePorte, serviceRattrapageReperesFacturesPorte, serviceRepereLotPorte, serviceRefaireCadresPorte, serviceTresoreriePorte, servicePrevisionnelPorte, serviceEcartsPorte, serviceErreursPorte, serviceReglesCasesPorte, serviceReglesBlocPorte, serviceRelectureCodePorte, serviceTiersPorte, serviceCompteursPorte, servicePageFacturePorte, serviceAliasPorte],
+    servicesEcran: [serviceControlesFacturesPorte, serviceRecalculControles, serviceHistoriqueAchatsPorte, serviceInterrupteurComptagePorte, serviceRattrapageReperesFacturesPorte, serviceRepereLotPorte, serviceRefaireCadresPorte, serviceTresoreriePorte, servicePrevisionnelPorte, serviceEcheancesPorte, serviceEcartsPorte, serviceErreursPorte, serviceReglesCasesPorte, serviceReglesBlocPorte, serviceRelectureCodePorte, serviceTiersPorte, serviceCompteursPorte, servicePageFacturePorte, serviceAliasPorte],
     servicesRobot: [serviceCopieTresorerie],   // PR 8 : le robot de copie de la Trésorerie, voie `robot_copie` seule
     lireCleCopie: creerLecteurCleCopie({ lireSecret: lecteurSecretsPorte }),
     // « + Facture » (07/12/2026) : base/ajout-facture.js ; écran seulement. Réservé à la maison qui a la base, comme basePorte.

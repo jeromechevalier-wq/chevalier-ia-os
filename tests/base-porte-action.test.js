@@ -266,6 +266,7 @@ describe('A6 route /action de la porte (écran et n8n)', () => {
       'contester_prix_ligne', 'noter_resultat_contestation', 'accepter_prix_ligne', 'regler_periode_achats', 'regler_lecture_factures_moteur',
       'regler_controles_factures_source', // 138 (A1a) : achatsfactures-statut-controles.test.js
       'changer_vendu_chantier', 'regler_mode_rentabilite', // 187 : rentabilite-porte.test.js
+      'poser_taux_personne', 'enregistrer_heures_semaine', // 208 : rentabilite-heures-porte.test.js
       'reconnaitre_iban', 'retirer_iban_reconnu', 'retirer_nom_chantier_lu' /* 136 (AF5a) : achats-affectation-porte.test.js */, 'regler_mode_choix_ia' /* 177 : achatsfactures-liste-de-choix.test.js */, 'affecter_compte', 'regler_mode_compte', 'supprimer_lien_compte' /* 181 : achatsfactures-comptes.test.js */, 'regler_mode_categorie', 'supprimer_lien_categorie' /* 190 : achatsfactures-categories-memoire.test.js */, 'affecter_facture',
       'valider_lien_bl', 'refuser_lien_bl', 'reprendre_lien_bl', 'defaire_lien_bl', 'corriger_numero_bl', // 157 : bl-liens-porte.test.js
       'corriger_champ', 'corriger_ligne', 'ajouter_ligne', 'revenir_valeur_lue', 'lignes_semblables',
@@ -364,6 +365,19 @@ describe('13a-11 « vend » par la porte d’action', () => {
     assert.equal((await appeler(avecNom, 'POST', '/action/modifier_fournisseur', { entetes: N8N, corps: { id: ID, champs: { nom: 'Nom', vend: 'materiaux' } } })).statut, 403, 'avec le nom dans la même demande : refusé aussi');
     assert.equal(avecNom.base.ouvertures.n, 0);
     assert.equal((await appeler(monter(), 'POST', '/action/modifier_fournisseur', { entetes: N8N, corps: { id: ID, champs: { nom: 'Nom' } } })).statut, 200, 'n8n garde le nom (fonctionnalité gardée)');
+  });
+  test('211 « sous_traitant » : booléen seulement ; n8n : 403 avant la base ; écran : passe tel quel à la fonction', async () => {
+    const p = monter();
+    const r = await appeler(p, 'POST', '/action/modifier_fournisseur', { entetes: NAV, corps: { id: ID, champs: { sous_traitant: true } } });
+    assert.equal(r.statut, 200, r.corps);
+    assert.equal(p.base.journal.find((j) => j.sql.includes('"modifier_fournisseur"')).valeurs[1], JSON.stringify({ sous_traitant: true }));
+    const n = monter();
+    const refuse = await appeler(n, 'POST', '/action/modifier_fournisseur', { entetes: N8N, corps: { id: ID, champs: { sous_traitant: true } } });
+    assert.deepEqual([refuse.statut, refuse.json().code], [403, 'personne_obligatoire']);
+    assert.equal(n.base.ouvertures.n, 0);
+    const texte = monter();
+    assert.equal((await appeler(texte, 'POST', '/action/modifier_fournisseur', { entetes: NAV, corps: { id: ID, champs: { sous_traitant: 'oui' } } })).statut, 400);
+    assert.equal(texte.base.ouvertures.n, 0);
   });
   test('13a-11 le refus « personne_obligatoire » de la base (cadenas de 090) est traduit pour cette action (403, plus « refus_base »)', () => {
     const e = traduireErreurAchats(erreurPg('personne_obligatoire'), 'modifier_fournisseur');

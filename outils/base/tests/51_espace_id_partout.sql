@@ -79,6 +79,13 @@ begin
                                             and p.polroles = '{0}'::oid[]
                                             and pg_get_expr(p.polqual, p.polrelid) = '((CURRENT_USER = ''porte''::name) AND (COALESCE(current_setting(''app.par_ou''::text, true), ''''::text) = ''ecran''::text))'
                                             and pg_get_expr(p.polwithcheck, p.polrelid) = '((CURRENT_USER = ''porte''::name) AND (COALESCE(current_setting(''app.par_ou''::text, true), ''''::text) = ''ecran''::text))')
+                        -- 211 : les tables `echeances_%` en ont exactement deux, espace_courant (inchangée) et echeances_voies (restrictive, pour tous les rôles).
+                        when c.relname like 'echeances\_%'
+                        then (select count(*) from pg_policy p where p.polrelid = c.oid) = 2
+                             and exists (select 1 from pg_policy p where p.polrelid = c.oid and p.polname = 'echeances_voies' and p.polcmd = '*' and not p.polpermissive
+                                            and p.polroles = '{0}'::oid[]
+                                            and pg_get_expr(p.polqual, p.polrelid) ~ 'echeances_acces_(personne|courriel)\(\)'
+                                            and pg_get_expr(p.polwithcheck, p.polrelid) ~ '^echeances_acces_(personne|envoi)\(\)$')
                         -- 207 : les heures et les personnes du logiciel de chantier en ont exactement deux, espace_courant (inchangée) et tiers_lecture_reservee
                         --       (restrictive, pour tous les rôles : porte et robot_tiers seulement, lue mot pour mot).
                         when c.relname in ('heures_tiers_jours', 'heures_tiers', 'ouvriers_tiers')
@@ -87,6 +94,13 @@ begin
                                             and p.polroles = '{0}'::oid[]
                                             and pg_get_expr(p.polqual, p.polrelid) = '(CURRENT_USER = ANY (ARRAY[''porte''::name, ''robot_tiers''::name]))'
                                             and pg_get_expr(p.polwithcheck, p.polrelid) = '(CURRENT_USER = ANY (ARRAY[''porte''::name, ''robot_tiers''::name]))')
+                        -- 208 : les taux horaires et les heures saisies, exactement deux règles : espace_courant et heures_lecture_reservee (porte seulement, lue mot pour mot).
+                        when c.relname in ('ouvriers_taux', 'heures_saisies')
+                        then (select count(*) from pg_policy p where p.polrelid = c.oid) = 2
+                             and exists (select 1 from pg_policy p where p.polrelid = c.oid and p.polname = 'heures_lecture_reservee' and p.polcmd = '*' and not p.polpermissive
+                                            and p.polroles = '{0}'::oid[]
+                                            and pg_get_expr(p.polqual, p.polrelid) = '(CURRENT_USER = ''porte''::name)'
+                                            and pg_get_expr(p.polwithcheck, p.polrelid) = '(CURRENT_USER = ''porte''::name)')
                         -- 198 : une règle RESTRICTIVE de LECTURE de plus, la sienne seulement (elle retire des lignes, n'en ouvre aucune).
                         when c.relname in ('factures_scans', 'factures_meme_confirmes', 'lignes_facture_lues')
                         then (select count(*) from pg_policy p where p.polrelid = c.oid) = 2

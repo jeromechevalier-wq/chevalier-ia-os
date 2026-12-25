@@ -372,6 +372,7 @@ function principal() {
   //   - SANS_FACTURE : ils demandent une base où aucune facture n'a été rangée (182 : « CP-1 : base neuve » ; 146 compte les articles repris de TOUS les
   //     espaces, ceux des données d'essai compris). Ils sont joués sur la base d'avant SANS données, passée par le même flux 050 puis les suivantes.
   const ALLUMES = ['137_carnets_hausses.sql', '189_facture_main_compte.sql', '191_facture_main_oui_comptee.sql', '193_meme_facture_hors_taxe.sql',
+    '194_joindre_pdf_facture_main.sql', '194_joindre_pdf_tresorerie.sql',
     '196_facture_main_controles.sql', '198_deux_factures_differentes.sql'];
   const SANS_FACTURE = ['146_carnets_reprise_par_espace.sql', '182_controles_passes_base_neuve.sql'];
   const ALLUMAGE = 'create or replace function public.sans_validation_actif() returns boolean language sql stable parallel safe as $f$ select true $f$';
