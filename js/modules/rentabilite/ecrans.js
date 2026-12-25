@@ -3,6 +3,7 @@
 import { rendreFiche } from './fiche.js';
 import { rendreListe } from './liste.js';
 import { carteMode } from './reglages.js';
+import { cartesTiers } from './reglages-tiers.js';
 import { noterCompte } from '../achatscommun/compte-lecteur.js';
 import { naviguer } from '../../os/router.js';
 
@@ -42,7 +43,9 @@ export function afficher(conteneur, segs, ctx = {}) {
 /** La section du module dans la page Réglages (elle peut s'ouvrir sans qu'aucun écran du module n'ait été affiché : la feuille est ajoutée ici aussi). */
 export function reglages(page, ctx = {}) {
   ajouterFeuille();
-  return carteMode(page, ctx);
+  const arretMode = carteMode(page, ctx);
+  const arretTiers = cartesTiers(page, ctx);
+  return () => { arretMode(); arretTiers(); };
 }
 
 /** Arrêt du module (index.js, `arreter`) : l'écran monté. */

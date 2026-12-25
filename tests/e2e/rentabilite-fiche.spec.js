@@ -193,11 +193,12 @@ test('RC2-E8 la fenêtre : montants acceptés et refusés, un nombre envoyé, 0 
   await expect(detail(page, 'vendu')).toHaveCount(0);
 });
 
-test('RC2-E9 espace relié : l’en-tête et la phrase, rien d’autre, aucun bouton', async ({ page }) => {
+test('RC2-E9 espace relié : les chiffres reçus avec leur origine, aucun bouton « Modifier le vendu » (L3-C10)', async ({ page }) => {
   await ouvrir(page, { chantier: { mode: 'relie' } });
   await expect(page.getByRole('heading', { name: 'Chantier A', level: 1 })).toBeVisible();
-  await expect(r(page, 'mode-relie')).toHaveText('Les chantiers viennent du logiciel de chantier. Cette fiche arrive bientôt pour ce mode.');
-  await expect(page.locator('.page-rentabilite button, .page-rentabilite table, [data-chiffre]')).toHaveCount(0);
+  await expect(page.locator('[data-chiffre]')).toHaveCount(4);
+  await expect(page.locator('[data-action="modifier-vendu"]')).toHaveCount(0);
+  await expect(r(page, 'vendu-relie')).toHaveText('Le vendu vient du logiciel de chantier : il se change là-bas.');
 });
 
 test('RC2-E10 cas vide : ni facture, ni vendu, ni heure ; chantier introuvable ; adresse sans identifiant', async ({ page }) => {
@@ -270,14 +271,14 @@ test('RC2-E12 chantier archivé : la mention, pas de bouton ; compte lecteur : p
 });
 
 // Listé après les Achats, comme le demande docs/activer-desactiver-modules.md : le premier module de la liste est l'accueil de la maison (le logo y mène).
-test('RC2-E13 allumé : une entrée « Rentabilité chantier » au menu principal, aucune dans le menu de l’utilisateur', async ({ page }) => {
+test('RC2-E13 allumé : une entrée « Chantier » au menu principal, aucune dans le menu de l’utilisateur', async ({ page }) => {
   await ouvrir(page);
   await expect(valeur(page, 'marge')).toBeVisible();
   await expect(page.locator('.menu .menu-entree[data-chemin="achatsfactures/liste"]')).toHaveCount(1);
-  await expect(page.locator('.menu .menu-entree[data-chemin="rentabilite/liste"]')).toHaveCount(1);
+  await expect(page.locator('.menu .menu-entree[data-chemin="rentabilite/liste"]')).toHaveText('Chantier');
   await ouvrirMenuUtilisateur(page);
   await expect(page.locator('.menu-pop [data-chemin^="rentabilite"], .menu-pop a[href*="#/rentabilite"]')).toHaveCount(0);
-  await expect(page.getByRole('menuitem', { name: /Rentabilité/ })).toHaveCount(0);
+  await expect(page.getByRole('menuitem', { name: /Rentabilité|^Chantier$/ })).toHaveCount(0);
 });
 
 test('RC2-E13 éteint : l’adresse n’ouvre rien du module et ne casse rien (maison sans le module ; titulaire sans champ « modules »)', async ({ page }) => {

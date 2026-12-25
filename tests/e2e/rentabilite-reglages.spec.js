@@ -30,7 +30,7 @@ const oui = (fenetre) => fenetre.getByRole('button', { name: 'Oui, passer en aut
 
 test('RC4-C1 module allumé : la section et sa carte, feuille du module chargée en arrivant par les Réglages', async ({ page }) => {
   await ouvrir(page);
-  await expect(page.getByRole('heading', { name: 'Rentabilité chantier', level: 2 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Chantier', exact: true, level: 2 })).toBeVisible();
   await expect(carte(page).getByRole('heading', { level: 2 })).toHaveText('D\'où viennent les chiffres');
   await expect(page.locator('link[data-rentabilite]')).toHaveCount(1);
   await expect(page.locator('[data-role="aucun-reglage"]')).toHaveCount(0);

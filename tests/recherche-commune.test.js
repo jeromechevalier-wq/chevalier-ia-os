@@ -275,6 +275,7 @@ const CHAMPS = {
   'js/modules/regles/etoile-lien.js': '=un menu de trois réglages, sans recherche', // 23/12/2026 : l'étoile par texte lu
   'js/modules/regles/liste-choix.js': '=le composant, sans comparaison', // la liste de choix unique : chaque écran qui l'ouvre (`ouvrirListe(zone, …)`) compare, et reste vérifié ci-dessous
   'js/modules/rentabilite/liste.js': 'Rentabilité chantier',
+  'js/modules/rentabilite/reglages-tiers.js': 'Rentabilité chantier',
   'js/modules/reseauxsociaux/idees-ecran.js': 'Idées de posts',
   'js/modules/reseauxsociaux/inspirations-ecran.js': 'Inspirations',
   'js/modules/reseauxsociaux/posts-ecran.js': 'Posts',

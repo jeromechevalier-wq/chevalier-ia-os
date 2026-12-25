@@ -14,6 +14,13 @@ export const COLONNES_HISTORIQUE = ['ordre', 'depuis_le', 'montant_ht', 'origine
 export const FONCTION_FACTURES = 'rentabilite_factures_chantier';
 /** Une FONCTION de la base : le mode en service, « autonome » ou « relie » (aucune ligne = autonome). */
 export const FONCTION_MODE = 'rentabilite_mode';
+/** Migration 207 (L3) : heures reçues par chantier relié, chantiers à relier, derniers états des chantiers du logiciel relié. */
+export const VUE_HEURES = 'v_rentabilite_heures';
+export const COLONNES_HEURES = ['chantier_id', 'heures', 'main_oeuvre_ht', 'heures_cout_zero', 'dernier_jour'];
+export const VUE_A_RELIER = 'v_chantiers_a_relier';
+export const COLONNES_A_RELIER = ['cote', 'chantier_ref', 'chantier_id', 'code', 'nom', 'client', 'statut'];
+export const VUE_CHANTIERS_TIERS = 'v_chantiers_tiers';
+export const COLONNES_CHANTIERS_TIERS = ['chantier_ref', 'etat', 'nom', 'client', 'chantier_id', 'chantier_code', 'chantier_nom'];
 
 /**
  * La base n'a pas encore la migration 187, ou le serveur ne l'ouvre pas encore (404, `relation_inconnue`, `lecture_refusee`).
@@ -66,8 +73,24 @@ export function creerDonnees({ client, actions }) {
     return r;
   }
 
-  /** Revient au mode autonome à partir d'une date (AAAA-MM-JJ) : seul sens ouvert à l'écran. Le serveur refuse tout autre compte que l'administrateur. */
-  const reglerMode = (depuisLe) => valeur(actions).appelerActionMetier('regler_mode_rentabilite', { mode: 'autonome', depuis_le: depuisLe });
+  /** Change de mode à partir d'une date (AAAA-MM-JJ). Le serveur refuse tout autre compte que l'administrateur. */
+  const reglerMode = (depuisLe, mode = 'autonome') => valeur(actions).appelerActionMetier('regler_mode_rentabilite', { mode, depuis_le: depuisLe });
 
-  return { lireChantiers, lireChiffres, lireFactures, lireHistorique, changerVendu, creerChantier, lireMode, reglerMode };
+  /** Les heures reçues : un chantier (`id`) ou tous. Une rangée par chantier RELIÉ. */
+  const lireHeures = async (id = null) => (await valeur(client).lire(VUE_HEURES, { colonnes: COLONNES_HEURES, ...(id === null ? {} : { filtres: unChantier(id) }), tri: ['chantier_id'] })).lignes;
+  const lireARelier = async () => (await valeur(client).lire(VUE_A_RELIER, { colonnes: COLONNES_A_RELIER, tri: ['cote', 'nom', 'chantier_ref', 'chantier_id'] })).lignes;
+  const lireChantiersTiers = async () => (await valeur(client).lire(VUE_CHANTIERS_TIERS, { colonnes: COLONNES_CHANTIERS_TIERS, tri: ['nom', 'chantier_ref'] })).lignes;
+
+  // L'état et l'historique de connexion ne se lisent pas comme des tables : ce sont des actions `tiers_` (le secret ne sort jamais du serveur).
+  const porte = (nom, corps = {}) => valeur(client).action(nom, corps);
+  const lireEtatTiers = () => porte('tiers_etat');
+  const lireEchanges = async ({ avant = null, problemes = false } = {}) => porte('tiers_historique', { ...(avant === null || avant === undefined ? {} : { avant }), ...(problemes ? { problemes: true } : {}) });
+  const testerConnexion = () => porte('tiers_tester_connexion');
+  const mettreAJourTiers = () => porte('tiers_mettre_a_jour');
+  const relierChantier = (ref, chantierId) => porte('tiers_relier_chantier', { ref, chantier_id: chantierId });
+  const creerEtRelier = (ref) => porte('tiers_relier_chantier', { ref, creer: true });
+  const delierChantier = (ref) => porte('tiers_delier_chantier', { ref });
+
+  return { lireChantiers, lireChiffres, lireFactures, lireHistorique, changerVendu, creerChantier, lireMode, reglerMode,
+    lireHeures, lireARelier, lireChantiersTiers, lireEtatTiers, lireEchanges, testerConnexion, mettreAJourTiers, relierChantier, creerEtRelier, delierChantier };
 }

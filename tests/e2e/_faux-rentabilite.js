@@ -21,7 +21,8 @@ export const venduLe = (ordre, montant_ht, depuis_le = '2026-12-01', origine = '
  * `options` : { chantier (champs changés, ou null = introuvable), factures, vendus (le plus ancien d'abord), chiffres (valeurs imposées, pour prouver que l'écran ne recalcule rien),
  *   panne: ['chiffres' | 'factures' | 'historique'], sansMigration, refus: { statut, code, message },
  *   mode ('autonome' | 'relie' ; `panne: ['mode']`), refusLecture: { statut, code } (la lecture du mode refusée), refusMode: { statut, code, message } (Réglages),
- *   chantiers (la LISTE : des rangées de la vue, voir `ligne` ; sans elle, la liste rend le seul chantier ci-dessus), refusCreation, tronque (la liste n'est jamais finie), sansAcces }.
+ *   chantiers (la LISTE : des rangées de la vue, voir `ligne` ; sans elle, la liste rend le seul chantier ci-dessus), refusCreation, tronque (la liste n'est jamais finie), sansAcces,
+ *   L3 (logiciel de chantier) : tiers { cle_posee, connexion, echanges, heures, aRelier, relies, refusMaj, panne } (sans lui : aucune clé, comme un espace non relié). }.
  */
 export async function poserFauxRentabilite(page, options = {}) {
   await ecrireDocument('base_parametres/connexion', FICHE());
@@ -60,6 +61,39 @@ export async function poserFauxRentabilite(page, options = {}) {
         return rep({ ok: true, id: ID });
       }
       const demande = u.searchParams.get('chantier_id')?.replace(/^eq\./, '') ?? null;
+      // L3 : les actions `tiers_` (mêmes réponses que la porte : toujours `ok: true`) et les trois vues de 207.
+      const t = o.tiers ?? {};
+      // Pas encore en ligne (`absent`, code des actions) ou pas installé (`vues`, code des trois lectures de 207).
+      if (u.pathname.startsWith('/action/tiers_') && t.absent) return rep({ code: t.absent, message: 'Pas disponible.' }, t.absent === 'pas_installe' ? 503 : 404);
+      if (/^\/rest\/v1\/(v_rentabilite_heures|v_chantiers_a_relier|v_chantiers_tiers)$/.test(u.pathname) && t.vues) return rep({ code: t.vues, message: 'Pas disponible.' }, t.vues === 'lecture_refusee' ? 403 : 404);
+      if (u.pathname === '/rest/v1/v_chantiers_a_relier' && t.aRelierEnPanne) return rep({ code: 'base', message: 'La base a un souci.' }, 500);
+      if (u.pathname.startsWith('/action/tiers_')) {
+        const nom = u.pathname.slice('/action/'.length);
+        if (t.panne) return rep({ code: 'base', message: 'La base a un souci, réessaie dans un instant.' }, 500);
+        if (nom === 'tiers_etat') return rep({ ok: true, cle_posee: t.cle_posee === true, connecteur: t.cle_posee ? 'factice' : null, reglage_illisible: false, connexion: t.connexion ?? { etat: 'jamais' } });
+        if (nom === 'tiers_historique') {
+          const lignes = (t.echanges ?? []).filter((l) => !corps.problemes || l.resultat === 'echec' || l.resultat === 'partiel').filter((l) => corps.avant === undefined || l.ordre < corps.avant);
+          return rep({ ok: true, lignes: lignes.slice(0, 50) });
+        }
+        if (nom === 'tiers_tester_connexion') {
+          t.echanges = [{ echange_id: 'test-1', ordre: 100, quand: new Date().toISOString(), genre: 'connexion', lance_par: 'personne', qui: 'essai@exemple.test', resultat: 'reussi', duree_ms: 800, nb_lus: null, detail: {} }, ...(t.echanges ?? [])];
+          return rep({ ok: true, reussi: true, raison: null, phrase: null });
+        }
+        if (nom === 'tiers_mettre_a_jour') {
+          if (t.refusMaj) return rep({ code: 'copie_en_cours', message: 'Une copie est déjà en cours.' }, 409);
+          await new Promise((r) => setTimeout(r, t.attente ?? 0));
+          t.connexion = { ...t.connexion, etat: 'a_jour', derniere_copie_le: new Date().toISOString(), dernier_echange_resultat: 'reussi' };
+          return rep({ ok: true, resultat: 'reussi', raison: null, phrase: null });
+        }
+        if (nom === 'tiers_relier_chantier' || nom === 'tiers_delier_chantier') {
+          if (nom === 'tiers_relier_chantier') t.aRelier = t.aRelier.filter((l) => l.chantier_ref !== corps.ref && (corps.creer || l.chantier_id !== corps.chantier_id));
+          else t.relies = t.relies.filter((l) => l.chantier_ref !== corps.ref);
+          return rep({ ok: true, resultat: 'relie' });
+        }
+      }
+      if (u.pathname === '/rest/v1/v_rentabilite_heures') return rep((t.heures ?? []).filter((x) => !u.searchParams.get('chantier_id') || u.searchParams.get('chantier_id') === `eq.${x.chantier_id}`));
+      if (u.pathname === '/rest/v1/v_chantiers_a_relier') return rep(t.aRelier ?? []);
+      if (u.pathname === '/rest/v1/v_chantiers_tiers') return rep(t.relies ?? []);
       // La LISTE : la vue des chiffres sans filtre.
       if (vue === 'v_rentabilite_chantiers' && demande === null) {
         if (panne('chiffres')) return rep({ message: 'panne' }, 500);
@@ -86,7 +120,7 @@ export async function poserFauxRentabilite(page, options = {}) {
         return rep({ ok: true, chantier_id: id });
       }
       if (vue === 'v_rentabilite_chantiers') return panne('chiffres') ? rep({ message: 'panne' }, 500) : rep(o.chantier ? [chiffres()] : []);
-      if (vue === 'v_chantiers_vendu') return rep(o.chantier ? [{ chantier_id: ID, vendu_ht: vendu(), vendu_depuis_le: enCours()?.depuis_le ?? null, vendu_origine: enCours()?.origine ?? null }] : []);
+      if (vue === 'v_chantiers_vendu') return rep(o.chantier ? [{ chantier_id: ID, vendu_ht: vendu(), vendu_depuis_le: enCours()?.depuis_le ?? null, vendu_origine: o.tiers?.origine ?? enCours()?.origine ?? null }] : []);
       if (vue === 'v_chantiers_vendus_historique') return panne('historique') ? rep({ message: 'panne' }, 500) : rep([...o.vendus].reverse().map((v, i) => ({ ...v, en_cours: i === 0 })));
       if (vue === 'rentabilite_factures_chantier') return panne('factures') ? rep({ message: 'panne' }, 500) : rep(corps.p_chantier === ID ? o.factures : []);
       if (u.pathname === '/action/changer_vendu_chantier') {

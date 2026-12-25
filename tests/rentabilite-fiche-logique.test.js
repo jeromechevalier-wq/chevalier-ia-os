@@ -123,11 +123,11 @@ const monte = (options) => modulesDeLaMaison(TOUS, options).modules.some((m) => 
 
 test('RC2-M1 le module est déclaré réservé, sur réglage, sans outil ni dépendance ; allumé, il a une seule entrée de menu (la liste)', () => {
   const m = moduleDeclare('rentabilite');
-  assert.deepEqual([m.nom, m.version, m.prefixe, m.horsMenu, m.surReglage, m.seulJerome, m.entreeMenu, m.reglages.sections.length], ['Rentabilité chantier', '0.3.0', 'rentabilite', undefined, true, true, 'rentabilite/liste', 1]); // Réglages (25/12/2026) : une section, « D’où viennent les chiffres »
+  assert.deepEqual([m.nom, m.version, m.prefixe, m.horsMenu, m.surReglage, m.seulJerome, m.entreeMenu, m.reglages.sections.length], ['Chantier', '0.4.0', 'rentabilite', undefined, true, true, 'rentabilite/liste', 4]); // Réglages : le mode, la connexion, les chantiers à relier, l’historique
   assert.deepEqual([m.ecrans.map((e) => e.route), m.outilsMcp, m.dependances, m.collections], [['rentabilite/liste', 'rentabilite/chantier'], [], [], []]);
-  assert.equal(versionsDesModules().rentabilite, '0.3.0');
+  assert.equal(versionsDesModules().rentabilite, '0.4.0');
   const blocs = blocsDuMenu(['rentabilite', 'achatsfactures', 'achatschantiers']);
-  assert.deepEqual(blocs.flatMap((b) => b.sections.flat()).filter((e) => e.chemin.startsWith('rentabilite')).map((e) => [e.chemin, e.libelle]), [['rentabilite/liste', 'Rentabilité chantier']]);
+  assert.deepEqual(blocs.flatMap((b) => b.sections.flat()).filter((e) => e.chemin.startsWith('rentabilite')).map((e) => [e.chemin, e.libelle]), [['rentabilite/liste', 'Chantier']]);
 });
 
 test('RC2-M2 monté seulement si la maison le liste, même pour le titulaire ; sa ligne éteinte est dans le catalogue du titulaire seul', () => {
@@ -137,7 +137,7 @@ test('RC2-M2 monté seulement si la maison le liste, même pour le titulaire ; s
     assert.equal(monte({ titulaire, brut: ['achatsfactures', 'rentabilite'] }), true);
   }
   const ligne = interrupteursDeLaMaison(['achatsfactures'], { catalogue: true }).find((l) => l.id === 'rentabilite');
-  assert.deepEqual([ligne.libelle, ligne.actif], ['Rentabilité chantier', false]);
+  assert.deepEqual([ligne.libelle, ligne.actif], ['Chantier', false]);
   assert.equal(interrupteursDeLaMaison(['achatsfactures']).some((l) => l.id === 'rentabilite'), false);
   assert.equal(interrupteursDuClient([]).some((l) => l.id === 'rentabilite'), false, 'jamais sur la plateforme des clients');
 });
