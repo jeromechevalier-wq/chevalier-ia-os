@@ -1,9 +1,11 @@
-// Données du module « Rentabilité chantier » : les LECTURES passent seulement par le client de la base (js/os/acces-base.js : vues nommées, colonnes nommées, tri obligatoire), le seul GESTE
-// (changer le vendu) seulement par la couche des actions (js/os/actions-metier.js). Aucun appel réseau n'est écrit ici ; `client` et `actions` sont donnés (les tests donnent un faux réseau).
+// Données du module « Rentabilité chantier » : les LECTURES passent seulement par le client de la base (js/os/acces-base.js : vues nommées, colonnes nommées, tri obligatoire), les deux GESTES
+// (changer le vendu, créer un chantier) seulement par la couche des actions (js/os/actions-metier.js). Aucun appel réseau n'est écrit ici ; `client` et `actions` sont donnés (les tests donnent un faux réseau).
 // Tout vient de la migration 187 : la marge, son pourcentage, les achats et le nombre de factures sont ceux de la base, jamais recalculés.
 
 export const VUE_CHIFFRES = 'v_rentabilite_chantiers';
 export const COLONNES_CHIFFRES = ['chantier_id', 'code', 'chantier', 'client', 'statut_fr', 'archive', 'mode', 'vendu_ht', 'achats_ht', 'nb_factures_comptees', 'main_oeuvre_ht', 'heures', 'marge_ht', 'marge_pct', 'marge_etat'];
+/** La liste : les mêmes, plus `statut` (les onglets « En cours » et « Terminés »). */
+export const COLONNES_LISTE = [...COLONNES_CHIFFRES, 'statut'];
 export const VUE_VENDU = 'v_chantiers_vendu';
 export const COLONNES_VENDU = ['chantier_id', 'vendu_ht', 'vendu_depuis_le', 'vendu_origine'];
 export const VUE_HISTORIQUE = 'v_chantiers_vendus_historique';
@@ -36,6 +38,9 @@ export function creerDonnees({ client, actions }) {
     return { chiffres: chiffres.lignes[0] ?? null, vendu: vendu.lignes[0] ?? null };
   }
 
+  /** Tous les chantiers (archivés compris), une seule lecture : `{ lignes, tronque, message }`. */
+  const lireChantiers = () => valeur(client).lire(VUE_CHIFFRES, { colonnes: COLONNES_LISTE, tri: ['code', 'chantier_id'] });
+
   async function lireFactures(id) {
     const r = await valeur(client).appeler(FONCTION_FACTURES, { p_chantier: String(id) });
     if (!Array.isArray(r)) throw new Error('Réponse inattendue : les factures du chantier ne sont pas une liste.');
@@ -50,5 +55,8 @@ export function creerDonnees({ client, actions }) {
   /** Change le vendu : `montant` est un nombre. Réponse `{ ok, id }`, ou `{ ok, inchange: true }`. Un refus est levé avec la phrase du serveur. */
   const changerVendu = (id, montant) => valeur(actions).appelerActionMetier('changer_vendu_chantier', { chantier_id: String(id), montant_ht: montant });
 
-  return { lireChiffres, lireFactures, lireHistorique, changerVendu };
+  /** « + Chantier » : la porte unique `creer_chantier` ; `corps` est celui de achatscommun/nouveau-chantier.js. Rend `{ chantier_id }`. */
+  const creerChantier = (corps) => valeur(actions).appelerActionMetier('creer_chantier', corps);
+
+  return { lireChantiers, lireChiffres, lireFactures, lireHistorique, changerVendu, creerChantier };
 }
