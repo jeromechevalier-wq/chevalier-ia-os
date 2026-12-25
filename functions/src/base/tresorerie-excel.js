@@ -319,7 +319,7 @@ export const TEXTES_SAUVEGARDE = Object.freeze({
 export const COLONNES_SAUVEGARDE = Object.freeze({
   retirees: Object.freeze(['FOURN. / CLIENT', 'N° FACTURE', 'DATE', 'MONTANT TTC', 'RETIRÉE LE', 'RAISON', 'RETIRÉE AUTOMATIQUEMENT']),
   historique: Object.freeze(['QUAND', 'QUI', 'PAR OÙ', 'ACTION', 'SOCIÉTÉ', 'N° FACTURE', 'AVANT', 'APRÈS']),
-  societes: Object.freeze(['SOCIÉTÉ', 'SENS', 'FAMILLE', 'SALAIRES', 'FOURNISSEUR DES ACHATS', 'ARCHIVÉE LE']),
+  societes: Object.freeze(['SOCIÉTÉ', 'SENS', 'SALAIRES', 'FOURNISSEUR DES ACHATS', 'ARCHIVÉE LE']),
   repetitions: Object.freeze(['SOCIÉTÉ', 'SENS', 'REVIENT', 'JOUR', 'MONTANT', 'PROCHAIN MONTANT', 'MOYEN', 'AVOIR', 'PROCHAINE LIGNE LE', 'ARRÊTÉE LE', 'ARCHIVÉE LE']),
   soldes: Object.freeze(['DATE DU SOLDE', 'MONTANT', 'QUI', 'SAISI LE']),
 });
@@ -346,19 +346,20 @@ export function parOuEnClair(p) {
 export const actionEnClair = (a) => (a && Object.hasOwn(ACTIONS_EN_CLAIR, a) ? ACTIONS_EN_CLAIR[a] : String(a ?? ''));
 export const NOMS_CHAMPS_EN_CLAIR = Object.freeze({
   montant_ttc: 'montant', montant: 'montant', montant_prochain: 'prochain montant', montant_piece: 'montant de la facture', numero: 'numéro', date_piece: 'date de la facture',
-  societe: 'société', nom: 'nom', sens: 'sens', famille: 'famille', salaires: 'salaires', avoir: 'avoir', date_echeance: 'échéance', date_saisie: 'date à payer',
+  societe: 'société', nom: 'nom', sens: 'sens', salaires: 'salaires', avoir: 'avoir', date_echeance: 'échéance', date_saisie: 'date à payer',
   date_lue: 'date lue', regle_le: 'payée le', moyen: 'moyen', urgent: 'urgent', a_confirmer: 'montant à confirmer', delegation: 'délégation', delegation_payee_le: 'payée par le client le',
   commentaire_retrait: 'raison du retrait', retrait_auto: 'retirée automatiquement', pont_fige: 'figée par une personne', periodicite: 'revient', jour: 'jour', prochaine_le: 'prochaine ligne le',
   montant_regle: 'montant payé', avoir_regle: 'avoir au paiement', corrigee_apres: 'facture corrigée après le paiement',
   arretee_le: 'arrêtée le', archive_le: 'archivée le', depart_le: 'jour de départ', date_solde: 'date du solde', rang: 'part', archive: 'archivée', coche_le: 'cochée le', coche_par: 'cochée par', ligne: 'ligne', origine: 'origine', lot: 'lot',
 });
+/** La « Famille » d'une société (Normal / Cotisations / TVA) n'est plus montrée nulle part (25/12/2026) : la base la garde, le fichier ne l'écrit plus. */
+const CHAMPS_CACHES = new Set(['famille']);
 /** Les identifiants techniques (« id », « …_id ») ne disent rien à une personne : ils ne sont pas écrits dans « Avant / Après ». */
 const estIdentifiant = (k) => k === 'id' || k.endsWith('_id');
 /** Seules les clés de DATE voient « AAAA-MM-JJ » écrit en JJ/MM/AAAA (un numéro de facture qui ressemble à une date reste tel quel). */
 const estCleDate = (k) => k.startsWith('date') || k.endsWith('_le');
 const MOYENS_EN_CLAIR = Object.freeze({ virement: 'virement', prelevement: 'prélèvement', cb: 'carte bancaire', cheque: 'chèque', traite: 'lettre de change' });
 const SENS_EN_CLAIR = Object.freeze({ client: 'client', fournisseur: 'fournisseur' });
-const FAMILLES_EN_CLAIR = Object.freeze({ normal: 'normale', cotisations: 'cotisations', tva: 'TVA' });
 const PERIODICITES_EN_CLAIR = Object.freeze({ mois: 'chaque mois', trimestre: 'chaque trimestre', annee: 'chaque année' });
 const CLES_MONTANT = new Set(['montant', 'montant_ttc', 'montant_prochain', 'montant_piece', 'montant_signe', 'montant_regle']);
 const enClair = (dico, v) => (typeof v === 'string' && Object.hasOwn(dico, v) ? dico[v] : v);
@@ -396,7 +397,6 @@ function valeurEnClair(cle, v) {
     if (h) return h;
     if (cle === 'moyen') return enClair(MOYENS_EN_CLAIR, v);
     if (cle === 'sens') return enClair(SENS_EN_CLAIR, v);
-    if (cle === 'famille') return enClair(FAMILLES_EN_CLAIR, v);
     if (cle === 'periodicite') return enClair(PERIODICITES_EN_CLAIR, v);
     return v;
   }
@@ -410,7 +410,7 @@ export function texteChangement(json) {
   if (json === null || json === undefined) return '–';
   if (Array.isArray(json)) return json.length ? json.map((x, i) => `${i + 1}) ${x !== null && typeof x === 'object' && !Array.isArray(x) ? texteChangement(x) : valeurEnClair('', x)}`).join(' | ') : '–';
   if (typeof json !== 'object') return valeurEnClair('', json);
-  const champs = Object.keys(json).filter((k) => !estIdentifiant(k));
+  const champs = Object.keys(json).filter((k) => !estIdentifiant(k) && !CHAMPS_CACHES.has(k));
   if (!champs.length) return '–';
   return champs.map((k) => `${Object.hasOwn(NOMS_CHAMPS_EN_CLAIR, k) ? NOMS_CHAMPS_EN_CLAIR[k] : k} : ${valeurEnClair(k, json[k])}`).join(' ; ');
 }
@@ -451,8 +451,8 @@ function ongletsSauvegarde(c, ctx) {
     ongletSauvegarde('historique', b('historique'), { ...ctx, largeurs: [17, 26, 15, 26, 26, 16, 50, 50],
       cases: (l, o) => [o.texte(quandLong(l.quand) || l.quand), o.texte(l.qui), o.texte(parOuEnClair(l.par_ou)), o.texte(actionEnClair(l.action)), o.texte(l.societe), o.texte(l.numero),
         o.long(texteChangement(l.avant)), o.long(texteChangement(l.apres))] }),
-    ongletSauvegarde('societes', trie('societes', parNom('nom')), { ...ctx, largeurs: [30, 12, 14, 10, 30, 12],
-      cases: (l, o) => [o.texte(l.nom), o.texte(enClair(SENS_EN_CLAIR, l.sens)), o.texte(enClair(FAMILLES_EN_CLAIR, l.famille)), o.ouiNon(l.salaires), o.texte(l.fournisseur), o.date(l.archivee_le)] }),
+    ongletSauvegarde('societes', trie('societes', parNom('nom')), { ...ctx, largeurs: [30, 12, 10, 30, 12],
+      cases: (l, o) => [o.texte(l.nom), o.texte(enClair(SENS_EN_CLAIR, l.sens)), o.ouiNon(l.salaires), o.texte(l.fournisseur), o.date(l.archivee_le)] }),
     ongletSauvegarde('repetitions', trie('repetitions', parNom('societe')), { ...ctx, largeurs: [30, 12, 16, 7, 14, 16, 16, 8, 14, 12, 12],
       cases: (l, o) => [o.texte(l.societe), o.texte(enClair(SENS_EN_CLAIR, l.sens)), o.texte(enClair(PERIODICITES_EN_CLAIR, l.periodicite)), o.texte(Number.isInteger(l.jour) ? String(l.jour) : null),
         o.montant(l.montant), l.montant_prochain === null ? o.texte(null) : o.montant(l.montant_prochain), o.texte(l.moyen ? enClair(MOYENS_EN_CLAIR, l.moyen) : null), o.ouiNon(l.avoir),

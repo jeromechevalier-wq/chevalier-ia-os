@@ -279,6 +279,18 @@ describe('T-PR4.6 « + Facture » : société nouvelle ou existante, retenues, d
     assert.equal(p.base.sqls().filter((x) => x === 'begin').length, 1);
     assert.equal(p.base.sqls().filter((x) => x === 'commit').length, 1);
   });
+  test('SF-4 « + Facture » avec une société nouvelle, sans famille envoyée : créée « normal » comme avant', async () => {
+    const p = service({ base: fausseBase({ reponses }) });
+    const r = await p.s.executer(NAV(), { action: 'tresorerie_ajouter_ligne', societe: { nom: 'Société A', sens: 'client' }, montant: 10000 });
+    assert.deepEqual(p.base.appelsMetier()[0].valeurs, ['Société A', 'client', 'normal', false]);
+    assert.equal(r.societe_id, U2);
+  });
+  test('SF-4 réunir deux sociétés : l’avertissement « familles différentes » de la base ne sort pas, les autres si', async () => {
+    const avertissements = [{ code: 'sens_different', message: 'L\'une est un client et l\'autre un fournisseur' }, { code: 'famille_differente', message: 'Les deux familles étaient différentes' }];
+    const p = service({ base: fausseBase({ reponses: (sql) => (sql.includes('fusionner') ? { rows: [{ r: { ok: true, id: U1, lignes: 2, repetitions: 1, avertissements } }] } : null) }) });
+    const r = await p.s.executer(NAV(), { action: 'tresorerie_fusionner_societes', garder_id: U1, absorber_id: U2 });
+    assert.deepEqual(r.avertissements.map((a) => a.code), ['sens_different']);
+  });
   test('T-PR4.6 société existante, retenues différentes : la fiche est mise à jour avant la ligne ; identiques : pas de mise à jour', async () => {
     const p = service({ base: fausseBase({ reponses }) });
     await p.s.executer(NAV(), { action: 'tresorerie_ajouter_ligne', societe_id: U1, famille: 'cotisations', salaires: true, montant: 5000 });

@@ -36,6 +36,11 @@ export const pageFacturePermis = () => !MODE_EMULATEURS || crochet()?.pageFactur
  * En mode émulateurs, seulement si le faux réseau du test l'accepte (`window.__accesBase.interrupteurComptage === true`) ; les autres parcours sont ceux d'un espace éteint.
  */
 export const interrupteurComptagePermis = () => !MODE_EMULATEURS || crochet()?.interrupteurComptage === true;
+/**
+ * Statut des contrôles, A2a (25/12/2026) : la demande de recalcul à l'ouverture de la liste des Factures (action `recalculer_controles`, js/modules/achatsfactures/recalcul-ouverture.js) :
+ * même règle. En mode émulateurs, seulement si le faux réseau du test l'accepte (`window.__accesBase.recalculControles === true`) : les faux réseaux d'avant ne voient aucun appel nouveau.
+ */
+export const recalculControlesPermis = () => !MODE_EMULATEURS || crochet()?.recalculControles === true;
 
 /** Badge de la session : { jeton, claims }. `forcer` = true demande un badge neuf au serveur de connexion (après avoir reçu l'accès). Lève une erreur lisible sans session. */
 export async function obtenirBadge(forcer = false) {
@@ -57,7 +62,8 @@ export function connexionPrete() {
 /** Client de la base (lire, appeler, lien de PDF, ticket) : construit à chaque appel, il relit donc toujours les réglages en mémoire. */
 export function clientBase() {
   const client = creerClient({ lireConnexion, obtenirBadge, fetchImpl: reseauSimule(), modeEmulateurs: MODE_EMULATEURS });
-  return interrupteurComptagePermis() ? client : { ...client, interrupteurComptage: false };
+  const ferme = { ...(interrupteurComptagePermis() ? {} : { interrupteurComptage: false }), ...(recalculControlesPermis() ? {} : { recalculControles: false }) };
+  return Object.keys(ferme).length ? { ...client, ...ferme } : client;
 }
 
 /** Les gestes de actions-metier.js qui écrivent (ou font écrire n8n ou la porte). Verrou : tests/supabase-acces.test.js (P4.10). */

@@ -29,7 +29,7 @@ import { nomPourNommer } from '../securite/nom-espace.js';
 import { ErreurPorte } from './porte-requetes.js';
 import { ErreurConnexionBase } from './cloudsql.js';
 import { ACTION_LANCER_LECTURE } from './achats-pont-courrier.js';
-import { lireFacture, ErreurIaTransitoire, MODELE_LECTURE_FACTURES, MODELE_SECOURS_FACTURES } from './lecture-factures/moteur.js';
+import { lireFacture, compterDocumentsParCode, ErreurIaTransitoire, MODELE_LECTURE_FACTURES, MODELE_SECOURS_FACTURES } from './lecture-factures/moteur.js';
 import { creerClientIA, STATUTS_REFUS } from './lecture-factures/client-ia.js';
 import { dollarsEnEuros, TAUX_DOLLAR_EN_EURO, TAUX_DOLLAR_EN_EURO_DATE } from './lecture-factures/conversion.js';
 import { relireFacture } from './relecture-facture.js';
@@ -39,6 +39,9 @@ import { identiteDestinataire } from '../../partage/achats-identite.js';
 import { avecIbansConnus } from './ibans-regles-lecture.js';
 import { randomUUID } from 'node:crypto';
 import { lienCoutsInstalle, ajouterCout } from './historique-facture.js';
+
+/** R13 : le nombre de factures que la lecture par code sépare dans un PDF (ni IA ni base). Le moteur n'est appelé que d'ici : « Joindre le PDF » (ajout-facture.js) passe par le service de lecture. */
+export const compterDocumentsDuPdf = ({ octets }) => compterDocumentsParCode({ octets });
 
 export const MESSAGE_ACCES_REFUSE = 'Accès à la base refusé.';
 export const MESSAGE_PAS_BRANCHEE = 'La base n\'est pas encore branchée.';

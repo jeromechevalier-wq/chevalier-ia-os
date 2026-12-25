@@ -111,7 +111,7 @@ describe('MCP1-B · lister_factures_achat pilotable', () => {
       [{ limite: 0 }, /« limite » refusé/],
       [{ limite: 101 }, /« limite » refusé/],
       [{ page: 0 }, /« page » refusé/],
-      [{ statut: 'brouillon' }, /« statut » refusé.*a_valider, acceptee, refusee/s],
+      [{ statut: 'brouillon' }, /« statut » refusé.*a_valider, comptee, acceptee, refusee/s],
     ];
     const PAR_OUTIL_SEULEMENT = [[{ fournisseur: 'b' }, /« fournisseur » refusé.*2 à 80/s]]; // le service reste large comme avant (un test d'avant lui envoie « % »)
     for (const [args, motif] of PAR_OUTIL_SEULEMENT) {
@@ -162,6 +162,31 @@ describe('MCP1-B · lister_factures_achat pilotable', () => {
     assert.equal(r.factures.find((f) => f.id === idF(7)).test, true);
     assert.equal(r.factures.find((f) => f.id === idF(5)).corrigee, true);
     assert.equal(r.factures.find((f) => f.id === idF(4)).motifType, 'doublon');
+  });
+
+  test('C-1 « comptee » rend la même réponse que « acceptee » (liste, comptage, adresse) ; la base ne reçoit que statut eq.acceptee', async () => {
+    for (const args of [{}, { compter: true }, { tri: 'montant', limite: 5 }]) {
+      const a = e12(); const b = e12();
+      const attendu = await parOutil(a, { ...args, statut: 'acceptee' });
+      const r = await parOutil(b, { ...args, statut: 'comptee' });
+      assert.deepEqual(r, attendu);
+      assert.ok(!/comptee/.test(r.adresse_ecran ?? ''), r.adresse_ecran);
+      assert.deepEqual(b.base.journal.map((j) => [j.sql, j.valeurs]), a.base.journal.map((j) => [j.sql, j.valeurs]), 'mêmes requêtes');
+      assert.ok(b.base.journal.some((j) => j.valeurs?.includes('acceptee')), 'le filtre part avec le statut de la base');
+      assert.ok(b.base.journal.every((j) => !/comptee/.test(j.sql) && !j.valeurs?.includes('comptee')));
+    }
+    assert.deepEqual(await lister(e12(), { statut: 'comptee' }), await lister(e12(), { statut: 'acceptee' }), 'par le service aussi');
+    assert.ok((await lister(e12(), { statut: 'comptee' })).factures.every((f) => f.statut === 'acceptee'), 'la réponse garde « acceptee »');
+  });
+
+  test('C-3 « comptee » passe le schéma de l’outil ; un autre mot est refusé', () => {
+    const schema = z.strictObject(lister_factures_achat.schema);
+    for (const statut of ['a_valider', 'comptee', 'acceptee', 'refusee']) assert.equal(schema.safeParse({ statut }).success, true, statut);
+    for (const statut of ['comptée', 'brouillon']) assert.equal(schema.safeParse({ statut }).success, false, statut);
+  });
+
+  test('C-4 la description dit ce que « comptee » veut dire et que l’ancien nom reste compris', () => {
+    assert.match(lister_factures_achat.description, /comptee : compte dans prix et budgets, ancien nom acceptee compris/);
   });
 
   test('B5 période : bornes incluses, facture sans date écartée ET comptée', async () => {

@@ -73,7 +73,7 @@
    "schemaSha": "35d9b28287af6288760c2aac980a2b21b54c3b02c47f884e98439f56922a0255"
   },
   "mettre_a_negocier_facture_achat": {
-   "sha": "19c614ac133d570a89d7defb38c3f053293cb65a259686dbdd4971f2531bc2b0",
+   "sha": "5fc46c4108a814e79c1230dc154e99c7692b24a7aa66977d364f430abddabef9",
    "cles": [
     "ligneId",
     "prixFacture"
@@ -85,7 +85,7 @@
    "schemaSha": "d6579924bf42dc217207174223f675fb00a7e99b3eec714521db5f9d137e41e8"
   },
   "accepter_prix_facture_achat": {
-   "sha": "6f803c2bd4861b5d406d46ab6bb1d46d2271140cc1867c292b0adeb95360ba00",
+   "sha": "11d5aad18471e1d5130e42764cb16a96b26d6abf3c9a9327778b16b1cee6eed4",
    "cles": [
     "ligneId",
     "prixFacture"

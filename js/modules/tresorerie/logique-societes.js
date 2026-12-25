@@ -23,14 +23,13 @@ export const TEXTES_SOCIETES = Object.freeze({
   reessayer: 'Réessayer',
   aucune: 'Aucune société pour l’instant. Elles se créent avec « + Société », ou avec « + Facture » dans la Trésorerie.',
   aucuneTrouvee: 'Aucune société ne correspond.',
-  colonnes: { nom: 'SOCIÉTÉ', sens: 'C’EST UN…', famille: 'FAMILLE', salaires: 'SALAIRES', fournisseur: 'FOURNISSEUR', lignes: 'FACTURES', activite: 'DERNIÈRE ACTIVITÉ', actions: '' },
+  colonnes: { nom: 'SOCIÉTÉ', sens: 'C’EST UN…', salaires: 'SALAIRES', fournisseur: 'FOURNISSEUR', lignes: 'FACTURES', activite: 'DERNIÈRE ACTIVITÉ', actions: '' },
   tout: 'Tous',
   titreCreer: 'Nouvelle société',
   titreFiche: 'Fiche de la société',
   titreReunir: 'Réunir deux sociétés',
   nom: 'Nom de la société',
   sens: 'C’est un…',
-  famille: 'Famille',
   salaires: 'Salaires (visibles seulement des personnes autorisées)',
   fournisseur: 'Fournisseur des Achats (facultatif)',
   aucunFournisseur: 'Aucun',
@@ -50,12 +49,10 @@ export const TEXTES_SOCIETES = Object.freeze({
 export const BULLES_SOCIETES = Object.freeze({
   fournisseur: 'Pas reliée à un fournisseur des Achats. C’est facultatif : relie-la depuis la fiche de la société.',
   activite: 'Aucune facture pour cette société : la date apparaîtra avec la première.',
-  famille: 'Famille normale : ni cotisations ni TVA.',
 });
 
 export const SENS_CHOIX = Object.freeze([{ valeur: 'fournisseur', libelle: 'Fournisseur (on le paie)' }, { valeur: 'client', libelle: 'Client (il nous paie)' }]);
 export const MOT_SENS = Object.freeze({ fournisseur: 'Fournisseur', client: 'Client' });
-export const MOT_FAMILLE = Object.freeze({ normal: 'Normale', cotisations: 'Cotisations', tva: 'TVA' });
 
 /** Les pastilles de filtre de l'écran Sociétés : une seule ligne (sens), jamais une liste déroulante. */
 export const FILTRES_SENS = Object.freeze([{ id: 'tous', libelle: 'Toutes' }, { id: 'fournisseur', libelle: 'Fournisseurs' }, { id: 'client', libelle: 'Clients' }]);
@@ -85,7 +82,6 @@ export function phrasesFusion(garder, absorber) {
   sortie.push(`${factures} ${factures > 1 ? 'factures' : 'facture'} (plus les retirées) et ${reps} ${reps > 1 ? 'dépenses qui reviennent' : 'dépense qui revient'} de « ${absorber.nom} » passent à « ${garder.nom} ».`);
   sortie.push(`« ${absorber.nom} » quitte la liste. Elle reste dans l’historique de chaque ligne, mais la fusion ne se défait pas d’un clic.`);
   if (garder.sens !== absorber.sens) sortie.push('Attention : l’une est un client et l’autre un fournisseur. La société gardée garde son sens.');
-  if (garder.famille !== absorber.famille) sortie.push('Attention : les deux familles sont différentes. La société gardée garde la sienne.');
   if (garder.fournisseur_nom && absorber.fournisseur_nom) sortie.push(`Le lien avec le fournisseur « ${absorber.fournisseur_nom} » est retiré : la société gardée garde le sien (« ${garder.fournisseur_nom} »).`);
   if (absorber.salaires && !garder.salaires) sortie.push('La marque Salaires de l’autre société est gardée.');
   return sortie;

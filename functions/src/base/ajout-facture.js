@@ -10,8 +10,7 @@ import { ErreurPorte } from './porte-requetes.js';
 import { ErreurConnexionBase } from './cloudsql.js';
 import { SOURCE_NOM_COURRIER } from './achats-pont-courrier.js';
 import { factureDuMemeFichier } from './facture-meme-fichier.js';
-import { nomSecretLecture } from './lecture-courrier.js';
-import { compterDocumentsParCode } from './lecture-factures/moteur.js';
+import { nomSecretLecture, compterDocumentsDuPdf } from './lecture-courrier.js';
 import { limiteValide } from './lecture-limite.js';
 import { assurerCasesFacture } from './cases-arrivee.js';
 import { REFUS_SAISIE_MAIN, dateExiste } from './achats-base.js';
@@ -102,7 +101,7 @@ const nomPropre = (nom) => (String(nom ?? '').replace(/[^\p{L}\p{N}._ -]/gu, '')
  * Rend `{ actions, executer(appelant, demande) (route /action, écran seulement), moteur(appelant), ajouter({ appelant, octets, nom }) }`. `appelant` = { voie, utilisateur }.
  * `ajouter` rend { etat: 'n8n' } | { etat: 'doublon', factureId, creeLe } | { etat: 'ajoutee', factureId }.
  */
-export function creerServiceAjout({ lireConfiguration, ouvrirConnexion, stockage, lireSecret, maintenant = Date.now, journal = () => {}, lireLimiteJour = null, compterDocuments = compterDocumentsParCode }) {
+export function creerServiceAjout({ lireConfiguration, ouvrirConnexion, stockage, lireSecret, maintenant = Date.now, journal = () => {}, lireLimiteJour = null, compterDocuments = compterDocumentsDuPdf }) {
   const acces = creerAccesBase({ ouvrirConnexion, maintenant });
 
   /**

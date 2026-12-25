@@ -8,16 +8,17 @@ import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
+import baseJetable from './base-jetable.js';
 
 if (process.env.PGHOST || process.env.PGHOSTADDR || process.env.DATABASE_URL) { console.error('Refus : une vraie base est configurée.'); process.exit(2); }
 const RACINE_DEPOT = process.argv[2] ?? path.resolve(path.dirname(new URL(import.meta.url).pathname), '../..');
 const BIN = path.join(os.homedir(), 'Applications/Postgres.app/Contents/Versions/17/bin');
 const ENV = { PATH: process.env.PATH || '/usr/bin:/bin', HOME: os.homedir(), TMPDIR: os.tmpdir(), LC_ALL: 'C' };
 const lancer = (n, a) => spawnSync(path.join(BIN, n), a, { encoding: 'utf8', env: ENV, maxBuffer: 64 * 1024 * 1024 });
-const racine = fs.mkdtempSync(path.join(os.tmpdir(), 'h2-'));
+const jetable = baseJetable.creer('h2-', { bin: BIN });
+const racine = jetable.dossier;
 const D = path.join(racine, 'd');
 const port = 55001 + 17 * 100 + Math.floor(Math.random() * 90);
-let demarre = false;
 let echecs = 0;
 const verifier = (nom, fn) => Promise.resolve().then(fn).then(() => console.log(`ok   ${nom}`), (e) => { echecs += 1; console.log(`ÉCHEC ${nom} : ${String(e.message).slice(0, 900)}`); });
 
@@ -26,7 +27,6 @@ try {
   if (r.status) throw new Error(r.stderr);
   r = lancer('pg_ctl', ['start', '-D', D, '-w', '-l', path.join(racine, 'log'), '-o', `-k "${racine}" -p ${port} -c listen_addresses='' -c fsync=off`]);
   if (r.status) throw new Error(r.stderr);
-  demarre = true;
   const psql = (base, args) => lancer('psql', ['-X', '-q', '-v', 'ON_ERROR_STOP=1', '-h', racine, '-p', String(port), '-U', 'plan_admin', '-d', base, ...args]);
   const lire = (sql) => { const x = psql('plan', ['-At', '-c', sql]); if (x.status) throw new Error(x.stderr); return x.stdout.trim(); };
   r = psql('postgres', ['-c', 'create database plan']);
@@ -330,8 +330,7 @@ select pg_temp.semer('esp-b', 'B', 'bob@exemple.test');
   echecs += 1;
   console.log(`ARRÊT : ${String(e.message).slice(0, 1500)}`);
 } finally {
-  if (demarre) lancer('pg_ctl', ['stop', '-D', D, '-m', 'fast', '-w']);
-  fs.rmSync(racine, { recursive: true, force: true });
+  jetable.ranger();
   console.log(echecs ? `${echecs} ÉCHEC(S)` : 'TOUT EST BON');
   process.exit(echecs ? 1 : 0);
 }

@@ -186,10 +186,12 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
     m.sections.forEach((liste, i) => {
       // Menu rangé par métiers (A21, registre.js `rubriques`) : une rubrique a un titre (petites capitales grises, ou nom de famille : `familles`) ; les autres sections gardent leur fine ligne, sans titre.
       const titre = m.titres?.[i] ?? null;
-      const section = h('div', { class: `menu-section${titre ? ' menu-section-titree' : ''}${m.familles ? ' menu-section-famille' : ''}`, ...(titre ? { role: 'group', 'aria-label': titre, dataset: { rubrique: titre } } : {}) },
+      const fiche = m.fiches?.[i] ?? null; // « Comptabilité » : le titre d'une fiche (Trésorerie, Prévisionnel), au-dessus de sa première rubrique
+      const section = h('div', { class: `menu-section${titre ? ' menu-section-titree' : ''}${m.familles ? ' menu-section-famille' : ''}${fiche ? ' menu-section-fiche' : ''}`, ...(titre ? { role: 'group', 'aria-label': titre, dataset: { rubrique: titre } } : {}) },
+        fiche ? h('div', { class: 'menu-titre-fiche menu-texte', dataset: { fiche } }, fiche) : null,
         titre ? h('div', { class: 'menu-titre-rubrique menu-texte', 'aria-hidden': 'true' }, titre) : null);
       for (const e of liste) {
-        const a = h('a', { class: 'menu-entree', href: lien(e.chemin), dataset: { nom: e.libelle, chemin: e.chemin, ...(e.prefixe ? { prefixe: e.prefixe } : {}) } },
+        const a = h('a', { class: 'menu-entree', href: lien(e.chemin), dataset: { nom: e.nomPage ?? e.libelle, chemin: e.chemin, ...(e.prefixe ? { prefixe: e.prefixe } : {}) } },
           icone(e.icone), h('span', { class: 'menu-texte' }, e.court ?? e.libelle));
         // AM3 : l'adresse d'une liste porte maintenant son état (?tri=…). Cliquer l'entrée de la page où l'on est déjà ne fait rien, comme avant (sinon l'adresse « nue » du lien diffère de l'adresse actuelle et l'écran se remonte).
         a.addEventListener('click', (ev) => resterSurPlace(ev, e.chemin));

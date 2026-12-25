@@ -359,7 +359,7 @@ describe('les garde-fous et la liste des outils', () => {
     for (const f of ['assistant-achats.js', 'assistant-articles.js', 'cout-hausses-assistant.js']) assert.doesNotMatch(lire(`functions/src/base/${f}`), /carnets_hausses_lignes/, f);
   });
   test('NA-20 mettre_a_negocier_facture_achat : ni sa description, ni son schéma, ni son action ne changent', async () => {
-    assert.equal(createHash('sha256').update(mettre_a_negocier_facture_achat.description).digest('hex'), '19c614ac133d570a89d7defb38c3f053293cb65a259686dbdd4971f2531bc2b0');
+    assert.equal(createHash('sha256').update(mettre_a_negocier_facture_achat.description).digest('hex'), '5fc46c4108a814e79c1230dc154e99c7692b24a7aa66977d364f430abddabef9');
     assert.deepEqual(Object.keys(mettre_a_negocier_facture_achat.schema), ['ligneId', 'prixFacture']);
     const b = base({ actions: { mettre_a_negocier_ligne: D1 } });
     const r = await mettre_a_negocier_facture_achat.executer(contexte(service({ base: b }).s, { ligneId: id(401), prixFacture: 104 }));
