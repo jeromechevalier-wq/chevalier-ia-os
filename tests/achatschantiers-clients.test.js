@@ -43,7 +43,7 @@ test('A42-2 : le texte déjà tapé à l\'identique n\'est pas reproposé ; 8 su
 });
 
 test('A42-3 : un nouveau nom se tape librement (champ intelligent en texte libre), sans nouvelle lecture du serveur', () => {
-  const fenetre = readFileSync(new URL('../js/modules/achatschantiers/fenetre.js', import.meta.url), 'utf8');
+  const fenetre = readFileSync(new URL('../js/modules/achatscommun/fenetre-chantier.js', import.meta.url), 'utf8');
   const fiche = readFileSync(new URL('../js/modules/achatscommun/fiche.js', import.meta.url), 'utf8'); // A53 : la fiche commune est déplacée dans achatscommun
   assert.match(fenetre, /champIntelligent\(\{ etiquette: 'Client', libre: true/);
   assert.match(fiche, /champIntelligent\(\{[^}]*libre: true/);

@@ -181,3 +181,9 @@ export async function poserFauxRentabilite(page, options = {}) {
     window.__accesBase = { fetchImpl, jeton: 'jeton-fictif', claims: o.sansAcces ? {} : { role: 'authenticated', espace_base: 'espace-essai' } };
   }, { ID, o: { factures: FACTURES(), vendus: [venduLe(1, 1000)], chiffres: {}, panne: [], sansMigration: false, refus: null, mode: 'autonome', refusMode: null, modeInchange: false, ouvriers: [], heures: [], ...options, chantier: options.chantier === null ? null : { ...CHANTIER, ...options.chantier } } });
 }
+
+/** La couleur réelle d'une variable du thème affiché (ex. `--retard`), au format « rgb(…) » des styles calculés. */
+export const couleurTheme = (page, variable) => page.evaluate((v) => {
+  const e = document.createElement('i'); e.style.color = `var(${v})`; document.body.append(e);
+  const c = getComputedStyle(e).color; e.remove(); return c;
+}, variable);

@@ -2,6 +2,7 @@
 // Éteint par défaut (`surReglage`, `seulJerome`, js/os/registre.js) : monté seulement si le champ `modules` de la maison le liste. Les données vivent dans la base de l'espace.
 import { creerEcransDifferes } from '../../os/ecrans-differes.js';
 import { ETAPES_DEPLOIEMENT_RENTABILITE } from './deploiement.js';
+import { noterCompte, compteLecteur } from '../achatscommun/compte-lecteur.js';
 
 const E = creerEcransDifferes(() => import('./ecrans.js'));
 export const afficher = E.afficher;
@@ -13,10 +14,18 @@ export function controlesDeploiement() {
   return { etapes: ETAPES_DEPLOIEMENT_RENTABILITE, verifier: null };
 }
 
-export const actionsRapides = []; // rien à créer depuis le « + »
+export const actionsRapides = []; // rien dans la liste commune à l'espace
+/** « + Nouveau » du menu « Chantier » (L6) : la même grande fenêtre que « + Chantier ». Le module Chantiers propose la même (même `id` : une seule entrée). */
+export const creationsDuModule = [{
+  id: 'chantier', libelle: 'Chantier', icone: 'folder-kanban', get desactive() { return compteLecteur(); },
+  action: () => import('../achatscommun/chantier-creation.js').then((m) => m.creerDepuisLeMenu()),
+}];
 
-/** Aucune donnée Firebase à écouter : tout se lit dans la base de l'espace, à l'ouverture de l'écran. */
-export function demarrer() {}
+/** La ligne de menu « Heures de la semaine » (K16) : en mode autonome seulement (visibilite-heures.js, chargé après le menu). */
+export function lireVisibiliteMenu() { return import('./visibilite-heures.js').then((m) => m.lireHeuresVisibles()); }
+
+/** Aucune donnée Firebase à écouter : tout se lit dans la base de l'espace, à l'ouverture de l'écran. Le compte est retenu (lecteur ou non). */
+export function demarrer({ compte = null } = {}) { noterCompte(compte); }
 
 export function arreter() {
   E.charges()?.arreterEcrans(); // l'écran monté ; rien à arrêter si aucun écran n'a été ouvert

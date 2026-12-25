@@ -199,7 +199,7 @@ test('A2 la fiche chantier montre chiffres clés, niveau, Résumé, Détails, fa
   await expect(fiche.locator('[data-role="fiche-bloc-details"]')).toContainText('1 rue des essais');
   await expect(fiche.locator('[data-role="fiche-bloc-details"]')).toContainText('CH-0001');
   const factures = fiche.locator('[data-role="bloc-factures-reliees"]');
-  await expect(factures).toContainText('Factures reliées');
+  await expect(factures).toContainText('Parts de factures de ce chantier'); // L6 : nouveau titre du bloc
   await expect(factures.locator('[data-role="bloc-resume"]')).toContainText(/3 · dont 1 à valider \(10,00\s€\)/);
   const lignes = factures.locator('tbody tr[data-facture]');
   await expect(lignes).toHaveCount(3);

@@ -8,6 +8,7 @@ import { naviguer } from '../../os/router.js';
 import { MODE_EMULATEURS } from '../../os/firebase.js';
 import { rendreEcran } from './ecran.js';
 import { memoireChantiers } from './memoire.js';
+import { noterCompte } from '../achatscommun/compte-lecteur.js';
 import { rendreFicheChantier } from './fiche-chantier.js';
 import { reglagesExportChantiers, fichierChantiers } from './export.js';
 import { zoneSauvegardesAchats } from '../achatscommun/sauvegarde.js';
@@ -41,6 +42,7 @@ function quitter() {
 }
 
 export function afficher(conteneur, segs, ctx = {}) {
+  noterCompte(ctx?.compte); // un compte lecteur ne voit ni « + Chantier » ni « Modifier »
   // Crochet de test (émulateurs seulement, comme window.__fournisseursAncienne) : `window.__chantiersAncienne = true` rejoue l'ANCIENNE façon (un clic de ligne ouvre la fenêtre « Modifier ») pour ses tests.
   const poste = MODE_EMULATEURS && window.__chantiersAncienne === true ? null : (ctx?.poste ?? null);
   // La fiche d'un chantier : achatschantiers/chantier/<id> (un identifiant, rien d'autre ; plus long ou segment vide = adresse inconnue : la liste).

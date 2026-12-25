@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import { test, expect, connecter, attendreCalme, JEROME, CHARLES, PROJET, FIRESTORE, ECRAN_PARCOURS, jour } from './outils.js';
 import { semerFicheEmulateur } from '../_fiche-emulateur.js';
-import { poserFauxRentabilite } from './_faux-rentabilite.js';
+import { poserFauxRentabilite, couleurTheme } from './_faux-rentabilite.js';
 
 const DOSSIER = process.env.CAPTURES_RENTABILITE || fileURLToPath(new URL('./captures/rentabilite/', import.meta.url));
 const capturer = async (page, nom) => { await attendreCalme(page); await page.screenshot({ path: join(DOSSIER, `${nom}.png`), fullPage: true, animations: 'disabled' }); };
@@ -130,7 +130,7 @@ test('RC4-C10 refus du serveur : sa phrase dans la fenêtre, qui reste ouverte ;
   await oui(fenetre).click();
   await expect(fenetre.getByRole('alert')).toHaveText(RESERVE);
   await expect(oui(fenetre)).toBeEnabled();
-  await expect(fenetre.getByRole('alert')).toHaveCSS('background-color', 'rgb(255, 229, 108)');
+  await expect(fenetre.getByRole('alert')).toHaveCSS('color', await couleurTheme(page, '--retard'));
   await capturer(page, 'r6-refus');
   await fenetre.getByRole('button', { name: 'Annuler' }).click();
   await expect(bloc(page, 'relie')).toHaveAttribute('aria-current', 'true');

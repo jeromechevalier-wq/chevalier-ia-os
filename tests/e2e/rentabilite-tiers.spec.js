@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import { test, expect, connecter, attendreCalme, JEROME, CHARLES, PROJET, FIRESTORE, ECRAN_PARCOURS } from './outils.js';
 import { semerFicheEmulateur } from '../_fiche-emulateur.js';
-import { poserFauxRentabilite, CHANTIERS, idDe, ID } from './_faux-rentabilite.js';
+import { poserFauxRentabilite, CHANTIERS, idDe, ID, couleurTheme } from './_faux-rentabilite.js';
 
 const DOSSIER = process.env.CAPTURES_RENTABILITE || fileURLToPath(new URL('./captures/rentabilite/', import.meta.url));
 const capturer = async (page, nom) => { await attendreCalme(page); await page.screenshot({ path: join(DOSSIER, `${nom}.png`), fullPage: true, animations: 'disabled' }); };
@@ -55,21 +55,24 @@ test('L3-C2 bandeau : copie du jour, puis copie vieille de trois jours', async (
   await page.evaluate(() => { location.hash = '#/reglages/rentabilite'; });
   await page.evaluate(() => { location.hash = '#/rentabilite/liste'; });
   await expect(role(page, 'derniere-copie')).toHaveText('Dernière copie : il y a 3 jours. Les chiffres reçus peuvent être en retard.');
+  await expect(role(page, 'derniere-copie').locator('.rentabilite-retard-copie')).toHaveCSS('color', await couleurTheme(page, '--retard'));
   await capturer(page, 'l3c2-bandeau-retard');
 });
 
-test('L3-C3 dernier échange en échec : bandeau jaune avec la raison, le lien ouvre la bonne ligne, les chiffres restent', async ({ page }) => {
+test('L3-C3 dernier échange en échec : bandeau rouge avec la raison, le lien ouvre la bonne ligne, les chiffres restent', async ({ page }) => {
   await ouvrir(page, { ...RELIE(), tiers: tiers({ connexion: copie(1, { etat: 'en_panne', dernier_echange_resultat: 'echec', dernier_probleme_id: 'e30' }) }) });
   await expect(role(page, 'bandeau-probleme')).toContainText('La dernière copie a échoué. Le logiciel de chantier ne répond pas.');
   await expect(role(page, 'chantiers')).toBeVisible();
+  await expect(role(page, 'bandeau-probleme')).toHaveCSS('color', await couleurTheme(page, '--retard'));
   await capturer(page, 'l3c3-bandeau-echec');
   await action(page, 'voir-historique').click();
   await expect(page.locator('[data-detail="e30"] [data-role="raison"]')).toHaveText('Le logiciel de chantier ne répond pas.');
   await expect(page.locator('tr[data-echange="e30"]')).toBeInViewport();
+  await expect(page.locator('tr[data-echange="e30"] [data-role="resultat"] span')).toHaveCSS('color', await couleurTheme(page, '--retard'));
   await capturer(page, 'l3c3-historique-vise');
 });
 
-test('L3-C4 « Mettre à jour maintenant » : bouton occupé puis date à jour ; refus « déjà en cours » en jaune', ATTENDUES, async ({ page }) => {
+test('L3-C4 « Mettre à jour maintenant » : bouton occupé puis date à jour ; refus « déjà en cours » en rouge', ATTENDUES, async ({ page }) => {
   await ouvrir(page, { ...RELIE(), tiers: tiers({ connexion: copie(3), attente: 1500 }) });
   await expect(role(page, 'derniere-copie')).toContainText('il y a 3 jours');
   await action(page, 'mettre-a-jour').click();
@@ -78,6 +81,7 @@ test('L3-C4 « Mettre à jour maintenant » : bouton occupé puis date à jour ;
   await page.evaluate(() => { window.__faux.tiers.refusMaj = true; });
   await action(page, 'mettre-a-jour').click();
   await expect(role(page, 'bandeau-refus')).toHaveText('Une copie est déjà en cours.');
+  await expect(role(page, 'bandeau-refus')).toHaveCSS('color', await couleurTheme(page, '--retard'));
   await capturer(page, 'l3c4-refus');
 });
 
@@ -226,4 +230,18 @@ test('L3-C7 chantiers à relier : statut montré et recherche des deux côtés',
   await expect(role(page, 'relier-aucun-trouve')).toBeVisible();
   await chercher.fill('');
   await expect(page.locator('tr[data-ref="r2"]')).toBeVisible();
+});
+
+test('L3-C couleurs : « Échec » et clé refusée en rouge, « Partiel » et chantiers à relier en orange', async ({ page }) => {
+  const refusee = echange(40, 'echec', { raison: 'cle_refusee_ou_introuvable' });
+  const aRelier = [{ cote: 'tiers', chantier_ref: 'r1', chantier_id: null, code: null, nom: 'Chantier là-bas 1', client: null, statut: 'en_cours' }];
+  await ouvrir(page, { ...RELIE(), tiers: tiers({ aRelier, echanges: [refusee, ...ECHANGES()], connexion: copie(0, { dernier_echange_resultat: 'echec', dernier_probleme_id: 'e40' }) }) }, { route: 'reglages/rentabilite' });
+  const rouge = await couleurTheme(page, '--retard');
+  const orange = await couleurTheme(page, '--attention');
+  const resultat = (id) => page.locator(`tr[data-echange="${id}"] [data-role="resultat"] span`);
+  await expect(resultat('e30')).toHaveCSS('color', rouge);
+  await expect(resultat('e20')).toHaveCSS('color', orange);
+  await expect(role(page, 'connexion-probleme')).toHaveCSS('color', rouge);
+  await expect(role(page, 'a-relier')).toHaveCSS('color', orange);
+  await capturer(page, 'couleurs-reglages-connexion');
 });

@@ -11,10 +11,16 @@ import { enteteListe, barreListe, boutonFiltres, selecteurTri } from '../crm/bar
 import { texteAcces, TEXTE_CHARGEMENT } from '../achatscommun/etat.js';
 import { compteLecteur } from '../achatscommun/compte-lecteur.js';
 import { DUREE_MESSAGE } from '../achatscommun/dates.js';
-import { fournirClients } from '../achatscommun/clients-chantiers.js';
-import { fenetreNouveauChantier, corpsCreationChantier } from '../achatscommun/nouveau-chantier.js';
+import { ouvrirFenetreChantier } from '../achatscommun/chantier-gestes.js';
+import { titreDesVues } from '../achatscommun/chantiers-vues.js';
+import { lesDeuxMontes } from '../achatscommun/module-voisin.js';
+import { ongletsPossibles } from '../achatscommun/onglets-possibles.js';
+import { adresseRentabiliteChantier, posteDeChantier } from '../achatscommun/onglet-chantier-liens.js';
+import { EVENEMENT_CHANTIERS } from '../achatscommun/chantier-creation.js';
+import { PHRASE_RELIE_CHANTIERS } from '../achatscommun/vendu-chantier.js';
 import { telechargerCsv } from '../achatscommun/telecharger-csv.js';
 import { creerDonnees, vueAbsenteDeLaBase } from './donnees.js';
+import { annoncerHeures } from './visibilite-heures.js';
 import { dessinerBandeau, lireEtat } from './tiers.js';
 import { TEXTES_TIERS } from './tiers-logique.js';
 import { BULLES, TEXTES } from './fiche-logique.js';
@@ -44,7 +50,15 @@ async function fenetreFiltres(criteres) {
 }
 
 /** Monte la liste dans `conteneur` ; rend la fonction d'arrêt (une réponse tardive d'un écran quitté est ignorée). */
-export function rendreListe(conteneur) {
+export function rendreListe(conteneur, { poste = null } = {}) {
+  const onglets = () => Boolean(poste?.ouvrirOnglet) && lesDeuxMontes() && ongletsPossibles();
+  /** Ouvre un chantier : le volet « Rentabilité » de son onglet, sinon la page d'avant. */
+  const ouvrirChantier = (id, nom) => {
+    if (onglets()) {
+      try { poste.ouvrirOnglet({ ...posteDeChantier(id, nom), adresse: adresseRentabiliteChantier(id) }); return; } catch (e) { console.warn('Rentabilité : onglet non ouvert', e?.message); }
+    }
+    naviguer(adresseRentabiliteChantier(id));
+  };
   let vivant = true;
   let etat = 'chargement'; // chargement | acces | erreur | pas-installe | ok
   let etatAcces = 'chargement';
@@ -75,10 +89,12 @@ export function rendreListe(conteneur) {
   });
   const boutonNouveau = h('button', { occupe: false, type: 'button', class: 'bouton bouton-principal', dataset: { action: 'nouveau-chantier' }, onclick: () => { void creer(); } }, icone('plus', { taille: 16 }), 'Chantier');
   const boutonExport = h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'exporter-chantiers' }, onclick: () => exporter() }, icone('download', { taille: 16 }), 'Exporter');
-  const titre = h('div', { class: 'rentabilite-titre' }, h('h1', {}, TEXTES_LISTE.titre), h('span', { class: 'rentabilite-sous-titre' }, TEXTES_LISTE.sousTitre));
-  const tete = enteteListe({ titre, actions: [boutonNouveau, boutonExport] });
+  // Les deux modules montés : le titre est le bouton « Vue » ; la rentabilité seule garde son titre.
+  const titre = h('div', { class: 'rentabilite-titre' }, lesDeuxMontes() ? titreDesVues('rentabilite') : h('h1', {}, TEXTES_LISTE.titre), h('span', { class: 'rentabilite-sous-titre' }, TEXTES_LISTE.sousTitre));
+  const tete = enteteListe({ titre, actions: [boutonExport, boutonNouveau] });
+  const phraseRelie = h('p', { class: 'aide', hidden: true, dataset: { role: 'chantiers-relie' } }, PHRASE_RELIE_CHANTIERS);
   const actions = tete.querySelector('.page-actions');
-  conteneur.replaceChildren(h('div', { class: 'page page-liste page-rentabilite', dataset: { role: 'rentabilite-liste' } }, tete, zoneBandeau, zoneOnglets, barre.element, zone));
+  conteneur.replaceChildren(h('div', { class: 'page page-liste page-rentabilite', dataset: { role: 'rentabilite-liste' } }, tete, phraseRelie, zoneBandeau, zoneOnglets, barre.element, zone));
 
   // ------------------------------------------------------------ lecture
   async function charger(silencieux = false) {
@@ -118,6 +134,7 @@ export function rendreListe(conteneur) {
     modeLu = true;
     relies = reliesRecus;
     finir('ok');
+    void annoncerHeures(mode, estRelie()); // la ligne de menu « Heures de la semaine » suit ce que la liste vient de lire
     await lireConnexionTiers(numero);
   }
 
@@ -141,7 +158,7 @@ export function rendreListe(conteneur) {
   function ligne(r) {
     const ouvrir = (e) => {
       if (e.type === 'click' ? e.target.closest('a, button') : (e.key !== 'Enter' || e.target !== e.currentTarget)) return;
-      naviguer(`rentabilite/chantier/${r.id}`);
+      ouvrirChantier(r.id, r.nom);
     };
     return h('tr', { class: 'ligne-liste', tabIndex: 0, 'aria-label': `Ouvrir le chantier ${r.nom}`, dataset: { chantier: r.id }, onclick: ouvrir, onkeydown: ouvrir },
       h('td', { dataset: { role: 'chantier' } }, h('strong', { class: 'rentabilite-nom' }, r.nom), r.sous ? h('span', { class: 'rentabilite-numero' }, r.sous) : null),
@@ -198,6 +215,7 @@ export function rendreListe(conteneur) {
     // « + Chantier » : jamais en mode relié, ni tant que le mode n'est pas connu.
     boutonNouveau.hidden = compteLecteur() || relie || (pret && modeLu && mode === null) || (pret && !modeLu);
     boutonNouveau.disabled = !pret;
+    phraseRelie.hidden = !relie;
     affiches = avecChantiers ? trier(filtrer(chantiersDeLOnglet(lignes, onglet).map((c) => rangee(c, { relies, comptee: heuresLa })), criteres), tri) : [];
     dessinerBandeau(zoneBandeau, { etat: pret ? connexion : null, relie, lecteur: compteLecteur(), donnees, refus: refusCopie,
       surRefus: (m) => { refusCopie = m; dessiner(); }, apresCopie: () => charger(true), reessayer: () => lireConnexionTiers() });
@@ -208,7 +226,7 @@ export function rendreListe(conteneur) {
     if (etat === 'acces') { remplir(zone, etatPlein('acces', texteAcces(etatAcces), boutonReessayer())); return; }
     if (etat === 'erreur') { remplir(zone, etatPlein('erreur', TEXTES_LISTE.erreur, boutonReessayer())); return; }
     if (etat === 'pas-installe') { remplir(zone, etatPlein('pas-installe', TEXTES.pasInstalle)); return; }
-    const avisMode = modeLu && mode === null && !relie ? h('p', { class: 'rentabilite-avis', role: 'status', dataset: { role: 'mode-illisible' } }, TEXTES_TIERS.modeIllisible) : null;
+    const avisMode = modeLu && mode === null && !relie ? h('p', { class: 'rentabilite-avis rentabilite-erreur', role: 'status', dataset: { role: 'mode-illisible' } }, TEXTES_TIERS.modeIllisible) : null;
     if (!avecChantiers) { remplir(zone, avisMode, etatPlein('vide', relie ? TEXTES_LISTE.videRelie : compteLecteur() ? TEXTES_LISTE.videLecteur : TEXTES_LISTE.vide)); return; }
     dessinerOnglets();
     dessinerPastilles();
@@ -227,15 +245,10 @@ export function rendreListe(conteneur) {
 
   // ------------------------------------------------------------ gestes
   async function creer() {
-    const r = await fenetreNouveauChantier({
-      aide: TEXTES_LISTE.aideCreation,
-      fournirClient: fournirClients(() => lignes),
-      executer: (champs) => donnees.creerChantier(corpsCreationChantier(champs)),
-    });
-    if (!r?.ok || !vivant) return;
-    toast(TEXTES_LISTE.cree, { duree: DUREE_MESSAGE });
-    const id = r.resultat?.chantier_id;
-    if (id !== undefined && id !== null) naviguer(`rentabilite/chantier/${id}`);
+    const r = await ouvrirFenetreChantier({ client: clientBase, actions: actionsBase, chantiers: lignes.map((c) => ({ id: c.chantier_id, code: c.code, nom: c.chantier, client: c.client })) });
+    if (!r.ecrit || !vivant) return;
+    toast(r.message, { duree: DUREE_MESSAGE });
+    if (r.id !== null && r.id !== undefined) ouvrirChantier(r.id, null);
     else await charger();
   }
 
@@ -245,6 +258,8 @@ export function rendreListe(conteneur) {
     toast(TEXTES_LISTE.exporte, { duree: DUREE_MESSAGE });
   }
 
+  const surCreation = () => { if (vivant) void charger(true); }; // créé par « + Nouveau » du menu
+  window.addEventListener(EVENEMENT_CHANTIERS, surCreation);
   void charger();
-  return () => { vivant = false; };
+  return () => { vivant = false; window.removeEventListener(EVENEMENT_CHANTIERS, surCreation); };
 }

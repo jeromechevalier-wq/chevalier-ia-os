@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { readFileSync } from 'node:fs';
 import { test, expect, connecter, attendreCalme, JEROME, PROJET, FIRESTORE, ECRAN_PARCOURS, jour } from './outils.js';
 import { semerFicheEmulateur } from '../_fiche-emulateur.js';
-import { poserFauxRentabilite, ID, venduLe, facture, CHANTIERS, OUVRIERS, SEMAINE, saisie, idDe, idPersonne } from './_faux-rentabilite.js';
+import { poserFauxRentabilite, ID, venduLe, facture, CHANTIERS, OUVRIERS, SEMAINE, saisie, idDe, idPersonne, couleurTheme } from './_faux-rentabilite.js';
 
 const DOSSIER = process.env.CAPTURES_RENTABILITE || fileURLToPath(new URL('./captures/rentabilite/', import.meta.url));
 const capturer = async (page, nom) => { await attendreCalme(page); await page.screenshot({ path: join(DOSSIER, `${nom}.png`), fullPage: true, animations: 'disabled' }); };
@@ -59,7 +59,7 @@ test('L2-B7, B8, B10 et B22 l’onglet, la semaine, la grille du dessin (98 h, 3
   await caseDe(page, 1, 1, 4).fill('');
   await page.mouse.click(5, 5);
   await capturer(page, '3-grille');
-  const rouges = await page.locator('.page-rentabilite, .page-rentabilite *').evaluateAll((els) => els.flatMap((e) => {
+  const rouges = await page.locator('.page-rentabilite, .page-rentabilite *').evaluateAll((els) => els.filter((e) => e.checkVisibility()).flatMap((e) => { // sans erreur à l'écran : rien de visible en rouge
     const s = getComputedStyle(e);
     return ['color', 'backgroundColor', 'borderTopColor'].map((p) => s[p]).filter((c) => { const m = /^rgba?\((\d+), (\d+), (\d+)/.exec(c); return m && Number(m[1]) > 140 && Number(m[2]) < 160 && Number(m[3]) < 160 && Number(m[1]) - Number(m[2]) > 60 && Number(m[1]) - Number(m[3]) > 60; });
   }));
@@ -125,7 +125,7 @@ test('L2-B14 pendant l’envoi la grille est figée : rien de tapé ne peut se p
   await expect(page.locator('[data-role="rentabilite-heures-zone"]')).not.toHaveAttribute('inert', '');
 });
 
-test('L2-B13 « 7,5 » et « 7.25 » acceptés ; « 25 », « 7,1 », « abc » entourés de jaune et « Enregistrer » grisé ; Entrée passe à la case suivante', async ({ page }) => {
+test('L2-B13 « 7,5 » et « 7.25 » acceptés ; « 25 », « 7,1 », « abc » entourés de rouge et « Enregistrer » grisé ; Entrée passe à la case suivante', async ({ page }) => {
   await ouvrir(page);
   for (const v of ['7,5', '7.25']) {
     await caseDe(page, 1, 1, 4).fill(v);
@@ -135,6 +135,8 @@ test('L2-B13 « 7,5 » et « 7.25 » acceptés ; « 25 », « 7,1 », « abc » 
   for (const v of ['25', '7,1', 'abc']) {
     await caseDe(page, 1, 1, 4).fill(v);
     await expect(caseDe(page, 1, 1, 4)).toHaveClass(/rentabilite-case-refusee/);
+    await expect(caseDe(page, 1, 1, 4)).toHaveCSS('border-top-color', await couleurTheme(page, '--retard'));
+    await expect(r(page, 'saisie-invalide')).toHaveCSS('color', await couleurTheme(page, '--retard'));
     await expect(r(page, 'saisie-invalide')).toHaveText('Les heures d\'un jour vont de 0 à 24, par quart d\'heure.');
     await expect(bouton(page)).toBeDisabled();
   }
@@ -169,13 +171,13 @@ test('L2-B12 chantiers fermés jamais proposés ; une ligne sur un chantier term
   await expect(ligne(page, 1, 4)).toBeVisible();
 });
 
-test('L2-B15 refus du serveur : la phrase en jaune, la saisie reste à l’écran', ATTENDUES, async ({ page }) => {
+test('L2-B15 refus du serveur : la phrase en rouge, la saisie reste à l’écran', ATTENDUES, async ({ page }) => {
   const message = 'Ce chantier est terminé : il ne reçoit plus d\'heures.';
   await ouvrir(page, { refusHeures: { statut: 409, code: 'chantier_termine', message } });
   await caseDe(page, 1, 1, 4).fill('6');
   await bouton(page).click();
   await expect(r(page, 'refus')).toHaveText(message);
-  await expect(r(page, 'refus')).toHaveCSS('background-color', 'rgb(255, 229, 108)');
+  await expect(r(page, 'refus')).toHaveCSS('color', await couleurTheme(page, '--retard'));
   await expect(caseDe(page, 1, 1, 4)).toHaveValue('6');
   await expect(bouton(page)).toBeEnabled();
   await capturer(page, '6-refus-serveur');
