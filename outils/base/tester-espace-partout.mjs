@@ -37,6 +37,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { scriptDuRejeu } from './liste-migrations.js';
+import baseJetable from './base-jetable.js';
 
 if (process.env.PGHOST || process.env.PGHOSTADDR || process.env.DATABASE_URL) {
   console.error('Refus : PGHOST, PGHOSTADDR ou DATABASE_URL est défini. Ce script ne joue que sur une base jetable : retire ces variables.');
@@ -56,15 +57,16 @@ const ESPACES = ['espace-e1', 'espace-e2'];
 const MODELE = 'modele-base';
 const STRUCTURE = ['registre_tables', 'mode_emploi_objets', 'mode_emploi_champs'];
 
-const racine = fs.mkdtempSync(path.join(os.tmpdir(), 'pep-'));   // chemin court : la prise locale ne dépasse pas 103 caractères
+// Sans --garder, le dossier est effacé même après un échec (base-jetable.js).
+const jetable = baseJetable.creer('pep-', { bin: BIN, garder: GARDER });
+const racine = jetable.dossier;
 const REJEU = path.join(racine, 'toutes_migrations.sql');   // le rejeu complet du test 56 (\i :toutes_migrations), comme tester.js
 const D = path.join(racine, 'd');
 const ANCIEN = path.join(racine, 'ancien');                         // migrations, aides et empreinte d'avant, lues dans Git
 const port = 55001 + Math.floor(Math.random() * 4900);
-let demarre = false;
 let echecs = 0;
 
-const lancer = (n, a, plus = {}) => spawnSync(path.join(BIN, n), a, { encoding: 'utf8', env: { ...ENV, ...plus }, maxBuffer: 64 * 1024 * 1024 });
+const lancer = (n, a, plus = {}) => baseJetable.siInterrompu(spawnSync(path.join(BIN, n), a, { encoding: 'utf8', env: { ...ENV, ...plus }, maxBuffer: 64 * 1024 * 1024 }));
 const git = (args) => {
   const r = spawnSync('git', args, { cwd: RACINE_DEPOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
   if (r.status) throw new Error(`git ${args.join(' ')} : ${r.stderr}`);
@@ -73,7 +75,7 @@ const git = (args) => {
 const psqlEn = (qui, base, args, plus = {}) => lancer('psql', ['-X', '-q', '-v', 'ON_ERROR_STOP=1', '-h', racine, '-p', String(port), '-U', qui, '-d', base, '-v', `toutes_migrations=${REJEU}`, ...args],
   { PGOPTIONS: '-c client_min_messages=warning', ...plus });
 const psql = (base, args, plus) => psqlEn(ADMIN, base, args, plus);
-const exiger = (r, quoi) => { if (r.status) throw new Error(`${quoi} :\n${r.stderr}${r.stdout}`); return r.stdout; };
+const exiger = (r, quoi) => { if (r.status !== 0) throw new Error(`${quoi} :\n${r.stderr}${r.stdout}`); return r.stdout; };
 const sql = (base, texte) => exiger(psql(base, ['-At', '-c', texte]), texte.slice(0, 80)).trim();
 const jouer = (base, fichier) => exiger(psql(base, ['-f', fichier]), `${base} ${path.basename(fichier)}`);
 const copier = (modele, nom) => sql('postgres', `create database ${nom} template ${modele}`);
@@ -177,7 +179,6 @@ function principal() {
   // ———— Serveur jetable et compte d'administration « comme Cloud SQL ».
   exiger(lancer('initdb', ['-D', D, '-U', 'plan_admin', '--auth=trust', '-E', 'UTF8', '--locale=C', '--no-instructions']), 'initdb');
   exiger(lancer('pg_ctl', ['start', '-D', D, '-w', '-t', '60', '-l', path.join(racine, 'log'), '-o', `-k "${racine}" -p ${port} -c listen_addresses='' -c fsync=off -c log_min_messages=warning`]), 'démarrage');
-  demarre = true;
   exiger(psqlEn('plan_admin', 'postgres', ['-c', `create role ${ADMIN} login createrole createdb nosuperuser nobypassrls noreplication`]), 'compte');
   egal(sql('postgres', 'select rolsuper::text || rolbypassrls::text from pg_roles where rolname = current_user'), 'falsefalse', 'compte ni superutilisateur ni BYPASSRLS');
 
@@ -406,12 +407,7 @@ try {
   echecs += 1;
   console.error(`\n${e.message}`);
 } finally {
-  if (demarre) {
-    const a = lancer('pg_ctl', ['stop', '-D', D, '-m', 'fast', '-w']);
-    if (a.status) { console.error(`Arrêt difficile : ${a.stderr}`); echecs += 1; }
-  }
-  if (GARDER || echecs) console.log(`Dossier gardé : ${racine}`);
-  else fs.rmSync(racine, { recursive: true, force: true });   // seulement le dossier temporaire créé ci-dessus
+  if (!jetable.ranger()) echecs += 1;
 }
 console.log(echecs ? `\n${echecs} échec(s).` : '\nTout est vert : essai « ancienne base » de 050 (installation, comparaison avant / après, retour arrière).');
 process.exit(echecs ? 1 : 0);

@@ -12,6 +12,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import baseJetable from './base-jetable.js';
 
 if (process.env.PGHOST || process.env.PGHOSTADDR || process.env.DATABASE_URL) {
   console.error('Refus : PGHOST, PGHOSTADDR ou DATABASE_URL est défini. Ce script ne joue que sur une base jetable : retire ces variables.');
@@ -29,10 +30,10 @@ const ANCIENNE_LECTURE = 'select h.apres ->> \'lot\' as lot, count(*)::int as nb
   + 'where a.action = \'retirer\' and a.apres ->> \'reprise_annulee\' = h.apres ->> \'lot\' and x.archive_le is not null) as retirees '
   + 'from public.tresorerie_historique h where h.action = \'reprise\' group by h.apres ->> \'lot\' order by min(h.quand) desc limit 200';
 
-const racine = fs.mkdtempSync(path.join(os.tmpdir(), 'tr-'));
+const jetable = baseJetable.creer('tr-', { bin: BIN });
+const racine = jetable.dossier;
 const D = path.join(racine, 'd');
 const port = 55001 + Math.floor(Math.random() * 4900);
-let demarre = false;
 let echecs = 0;
 const verifier = (nom, fn) => Promise.resolve().then(fn).then(() => console.log(`ok   ${nom}`), (e) => { echecs += 1; console.log(`ÉCHEC ${nom} : ${e.message}`); });
 
@@ -41,7 +42,6 @@ try {
   if (r.status) throw new Error(r.stderr);
   r = lancer('pg_ctl', ['start', '-D', D, '-w', '-l', path.join(racine, 'log'), '-o', `-k "${racine}" -p ${port} -c listen_addresses='' -c fsync=off`]);
   if (r.status) throw new Error(r.stderr);
-  demarre = true;
   const psql = (base, args) => lancer('psql', ['-X', '-q', '-v', 'ON_ERROR_STOP=1', '-h', racine, '-p', String(port), '-U', 'plan_admin', '-d', base, ...args]);
   r = psql('postgres', ['-c', 'create database plan']);
   if (r.status) throw new Error(r.stderr);
@@ -119,8 +119,7 @@ try {
   echecs += 1;
   console.error(e.message);
 } finally {
-  if (demarre) lancer('pg_ctl', ['stop', '-D', D, '-m', 'fast']);
-  fs.rmSync(racine, { recursive: true, force: true });
+  jetable.ranger();
 }
 console.log(echecs ? `${echecs} échec(s)` : 'Tout est bon.');
 process.exit(echecs ? 1 : 0);
