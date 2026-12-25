@@ -7,6 +7,10 @@ import { compterDocumentsParCode } from '../functions/src/base/lecture-factures/
 import { REGLES_FOURNISSEURS } from '../functions/src/base/lecture-factures/fournisseurs/index.js';
 import { pdf } from './_pdf-essai.js';
 import { validerConfiguration, creerGestionnaireBasePorte, RPC_INTERDITES_N8N, LECTURES_INTERDITES_N8N } from '../functions/src/base/porte-base.js';
+import { construireCatalogue } from '../functions/src/base/porte-requetes.js';
+import { essayerDeCompter, SQL_INTERRUPTEUR, SQL_VERROU_FICHE, SQL_POINTS_ACQUITTES, SQL_MEME_A_TRANCHER, SQL_AGENCE_SAISIE } from '../functions/src/base/compter-facture.js';
+import { MARQUE_LECTURE_DIFFEREE } from '../js/modules/achatsfactures/logique.js';
+import { service as serviceAssistant, fausseBase, donneesDeBase, RELATIONS, F1, AG_ACTIVE } from './_achats-essai.js';
 
 const CONFIG = validerConfiguration(JSON.stringify({ instance: 'projet-essai:europe-west9:base', base: 'plan', utilisateur: 'porte_fn', mot_de_passe: 'x', espace: 'esp-a', bucket: 'reserve-essai', cle_liens: 'k'.repeat(48), origines: [] }));
 const F = '00000000-0000-4000-8000-000000000001';
@@ -175,5 +179,46 @@ describe('R13 une seule facture par PDF joint', () => {
     assert.equal((await envoyer(m, PDF)).ok, true);
     assert.equal(m.joints.length, 1);
     assert.ok(codes.includes('documents_non_comptes'), codes.join());
+  });
+});
+
+// R13-E1 (relecture) : le PDF joint à une saisie « à traiter » est illisible. Sa lecture en échec ne bloque pas : la saisie se compte avec les valeurs saisies.
+describe('R13-E1 lecture en échec d\'un PDF joint : la saisie « à traiter » se compte', () => {
+  const COLONNES_SAISIE = { v_factures_a_reclamer: ['facture_id', 'a_reclamer'] };
+  const lancer = async ({ erreur, saisie = true, agenceDuFournisseur = true }) => {
+    const donnees = donneesDeBase();
+    Object.assign(donnees.factures.find((f) => f.id === F1), { numero: null, numero_normalise: null, fournisseur_siren: null, iban_normalise: null, etablissement_id: null, extraction: null, extraction_erreur: erreur });
+    donnees.v_factures_a_reclamer = saisie ? [{ facture_id: F1, a_reclamer: false }] : [];
+    const base = fausseBase({ donnees, colonnesEnPlus: COLONNES_SAISIE });
+    const lecteur = await base.ouvrir();
+    const appels = [];
+    const cx = { async interroger(sql, v) {
+      if (sql === SQL_INTERRUPTEUR) return { rows: [{ actif: true }] };
+      if (sql === SQL_VERROU_FICHE) return { rows: [{ la: 1 }] };
+      if (sql === SQL_POINTS_ACQUITTES) return { rows: [] };
+      if (sql === SQL_AGENCE_SAISIE) return { rows: [{ oui: agenceDuFournisseur }] };
+      if (sql === SQL_MEME_A_TRANCHER) return { rows: [{ oui: false }] };
+      if (/"factures_compter"/.test(sql)) { appels.push(sql); return { rows: [{ valeur: { comptee: true, deja: false, raison: null } }] }; }
+      return lecteur.interroger(sql, v);
+    } };
+    const cat = construireCatalogue([...RELATIONS, ...COLONNES_SAISIE.v_factures_a_reclamer.map((colonne) => ({ relation: 'v_factures_a_reclamer', colonne, type: 'text' })), { relation: 'v_factures_points_acquittes', colonne: 'facture_id', type: 'uuid' }],
+      [...['factures_compter', 'sans_validation_actif', 'facture_meme_a_trancher', 'agence_du_fournisseur_saisi'].map((nom) => ({ nom, ensemble: false, composite: false, vide: false, noms: nom === 'factures_compter' ? ['p_facture_id', 'p_etablissement_id', 'p_qui', 'p_qui_id'] : [], modes: [], types: nom === 'factures_compter' ? ['uuid', 'uuid', 'text', 'uuid'] : [] }))]);
+    const { s } = serviceAssistant({ base });
+    const r = await essayerDeCompter(cx, cat, { factureId: F1, agenceId: AG_ACTIVE, qui: 'lea@exemple.test' }, { contexte: s.contexteComptage });
+    return { r, appels: appels.length };
+  };
+  test('R13-E1 lecture en échec : elle compte, avec les valeurs saisies', async () => {
+    const { r, appels } = await lancer({ erreur: 'Lecture automatique : réponse illisible' });
+    assert.deepEqual([r.comptee, r.raison, appels], [true, null, 1]);
+  });
+  test('R13-E1 lecture pas finie, ou facture arrivée (pas une saisie) : toujours « pas encore lue »', async () => {
+    for (const cas of [{ erreur: MARQUE_LECTURE_DIFFEREE }, { erreur: 'erreur de lecture', saisie: false }]) {
+      const { r, appels } = await lancer(cas);
+      assert.deepEqual([r.comptee, r.raison, appels], [false, 'pas_lue', 0]);
+    }
+  });
+  test('R13-E1 lecture en échec : l\'agence reste celle du fournisseur saisi', async () => {
+    const { r, appels } = await lancer({ erreur: 'erreur de lecture', agenceDuFournisseur: false });
+    assert.deepEqual([r.comptee, r.raison, appels], [false, 'agence_autre_fournisseur', 0]);
   });
 });

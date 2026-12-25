@@ -183,3 +183,14 @@ test('R13-E7 le PDF d\'un autre fournisseur sur une saisie qui compte : le SIREN
   await expect(panneau.locator('[data-etat="alerte"]')).toHaveCount(1);
   await expect(panneau.locator('[data-etat="alerte"]')).toContainText('Lignes de la facture');
 });
+
+test('R13-E1 lecture en échec d\'un PDF joint, saisie « à traiter » : les contrôles gris disent l\'échec, ils ne bloquent pas', async ({ page }) => {
+  await ouvrir(page, { comptee: false, lu: { extraction_erreur: 'erreur de lecture' } });
+  const panneau = page.locator('[data-role="panneau-verifications"]');
+  await expect(page.locator('[data-role="probleme-lecture"]')).toContainText('Lecture automatique en échec');
+  await expect(panneau).toContainText('Lignes de la facture');
+  await expect(panneau).not.toContainText('Pas de PDF');
+  await expect(panneau).not.toContainText('pas encore lue');
+  await expect(page.locator('[data-role="zone-pdf"]')).toHaveCount(1);
+  await capturer(page, '10-lecture-en-echec');
+});

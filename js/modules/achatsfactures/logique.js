@@ -236,6 +236,9 @@ export function lecturePasFinie(f, maintenant = Date.now()) {
     : { etat: 'pas_lue', libelle: T.pasLue, bulle: decidee ? T.bullePasLueDecidee : T.bullePasLue, phrase: T.phrasePasLue };
 }
 
+/** La lecture du PDF a ÉCHOUÉ (pas seulement « pas finie » : la marque de lecture différée reste une attente). */
+export const lectureEnEchec = (f) => Boolean(f?.extraction_erreur) && f.extraction_erreur !== MARQUE_LECTURE_DIFFEREE;
+
 // ---------------------------------------------------------------- hors du total HT (le même texte que functions/src/base/lecture-factures/completer-papier.js, gardé égal par un test)
 
 /**

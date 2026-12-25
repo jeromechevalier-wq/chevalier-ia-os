@@ -1,7 +1,7 @@
 -- 194 : « JOINDRE LE PDF » À UNE FACTURE SAISIE À LA MAIN (spec facture-sans-pdf, brief A2 « Joindre le PDF » ; décisions 14, 20, 21 et 36).
 -- PAS ENCORE INSTALLÉE. S'installe après 121, 128, 151, 189 et 191 (gardes ci-dessous) : sauvegarde avant, répétition à blanc, une transaction, comptages avant / après.
 -- MODIFIE DES DONNÉES EXISTANTES : NON (une table neuve, vide). Le code du serveur marche sans elle (« Joindre le PDF » répond « pas encore installé »).
--- Son numéro est plus petit que des migrations déjà fusionnées (195 à 201) : aucune d'elles ne touche les fonctions redéfinies ici, l'ordre entre elles est indifférent.
+-- Son numéro est plus petit que des migrations déjà fusionnées (195 à 202) : aucune d'elles ne touche les fonctions redéfinies ici, l'ordre entre elles est indifférent.
 --
 -- Ce qu'elle fait :
 --   1. factures_pdf_joints (SOURCE, ajout seul) : quelle saisie a reçu quel scan par « Joindre le PDF » (qui, quand, par où : le socle). Une ligne par facture.

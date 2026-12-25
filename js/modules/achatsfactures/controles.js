@@ -3,7 +3,7 @@
 // Recopié de l'appli d'origine : les règles et les messages ne changent pas. UNE différence voulue : l'identité du destinataire attendu (nom, SIREN, SIRET, mots de l'adresse)
 // n'est PAS écrite dans ce fichier (dépôt public, aucune donnée d'un client) : elle est donnée par l'appelant (`identite`). Sans elle, le contrôle « Destinataire »
 // est « indisponible » (gris, jamais vert) avec une phrase qui le dit.
-import { dateFr, lecturePasFinie, documentNonFacture, TEXTES_NON_FACTURE, bulleNonFacture, horsTotalHt, produitDifferent, libelleAgence } from './logique.js';
+import { dateFr, lecturePasFinie, documentNonFacture, TEXTES_NON_FACTURE, bulleNonFacture, horsTotalHt, produitDifferent, libelleAgence, lectureEnEchec } from './logique.js';
 
 const euros = (n) => n.toLocaleString('fr-FR', { style: 'currency', currency: 'EUR' });
 
@@ -1126,7 +1126,9 @@ export function controlerFacture(f, memeFournisseur, lignes, identite = null, { 
   // SAUF un « Doublon » (ou « même contenu ») orange ou rouge, qui garde son résultat comme avant Contrôles 1 : il ne dépend pas de la lecture du PDF
   // (une facture saisie à la main sans PDF n'a aucune analyse et garde ainsi son « Doublon possible : même TTC et même date »).
   const finals = probleme ? tous.map((c) => (gardeSansLecture(c) ? c : sansMarques({ ...c, etat: 'indisponible', nonFait: 'pas_lue', phrase: probleme }))) : fusionnerMemeCause(tous).map(avecPhrasePanne);
-  return [...document, ...appliquerAcquittements(finals, pointsAcquittes)];
+  // R13 (194) : saisie à la main dont le PDF joint est illisible : contrôlée sur ce qui a été tapé, et les lignes grises disent l'échec (pas « Pas de PDF »).
+  const rendus = sansPdf && lectureEnEchec(f) ? finals.map((c) => (c.phrase === PHRASE_SANS_PDF ? { ...c, phrase: problemeLecture(f), bulle: undefined } : c)) : finals;
+  return [...document, ...appliquerAcquittements(rendus, pointsAcquittes)];
 }
 
 /** Un des trois montants du bas affichés n'est plus celui qui a été lu (corrigé à la main) : valeurs absolues, un avoir peut être lu en négatif. */
