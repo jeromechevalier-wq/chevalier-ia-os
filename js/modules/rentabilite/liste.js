@@ -1,0 +1,210 @@
+// La liste « Rentabilité chantier » (rentabilite/liste) : onglets « En cours » et « Terminés », barre commune (recherche, Filtres, Trier par), tableau avec sa ligne « Total »,
+// « + Chantier » (la fenêtre courte commune, action `creer_chantier`) et « Exporter ». Mode autonome seulement : un espace relié à un logiciel de chantier ne voit que le titre et une phrase.
+// Une seule lecture (donnees.js). Les trois cas : chargement, cas vide, cas d'erreur (lecture en panne, accès à renouveler ou non réglé, base sans la migration).
+import { h, icone, iconeInfo, remplir, dialogue, toast, valeurManquante, lirePreference, ecrirePreference } from '../../os/ui.js';
+import { naviguer } from '../../os/router.js';
+import { groupeContient } from '../../os/filtres-colonnes.js';
+import { listeACases } from '../../os/liste-a-cases.js';
+import { clientBase, actionsBase, verifierAcces } from '../../os/acces-base.js';
+import { enteteListe, barreListe, boutonFiltres, selecteurTri } from '../crm/barre-liste.js';
+import { texteAcces, TEXTE_CHARGEMENT } from '../achatscommun/etat.js';
+import { compteLecteur } from '../achatscommun/compte-lecteur.js';
+import { DUREE_MESSAGE } from '../achatscommun/dates.js';
+import { fournirClients } from '../achatscommun/clients-chantiers.js';
+import { fenetreNouveauChantier, corpsCreationChantier } from '../achatscommun/nouveau-chantier.js';
+import { telechargerCsv } from '../achatscommun/telecharger-csv.js';
+import { creerDonnees, vueAbsenteDeLaBase } from './donnees.js';
+import { BULLES, MAIN_OEUVRE_COMPTEE, TEXTES } from './fiche-logique.js';
+import {
+  CRITERES_VIDES, ONGLETS, STATUTS, TEXTES_LISTE, TRIS, chantiersCsv, chantiersDeLOnglet, compteursOnglets, filtrer, lireTri, montant, nomFichierCsv, ongletValide, part, rangee, total, trier,
+} from './liste-logique.js';
+
+const PREF_ONGLET = 'onglet.rentabilite';
+const PREF_TRI = 'tri.rentabilite';
+const jourDeParis = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+
+/** La fenêtre « Filtres » : Statut (cases) et Client (contient). Rend les nouveaux critères, ou null si on ferme sans choisir. */
+async function fenetreFiltres(criteres) {
+  let brouillon = { ...criteres, statuts: [...criteres.statuts] };
+  const statuts = listeACases({ libelle: 'Statut', cle: 'statuts', options: STATUTS.map((s) => ({ valeur: s.id, libelle: s.libelle })), choisis: brouillon.statuts, libelleTout: 'Tous', surChange: (v) => { brouillon = { ...brouillon, statuts: [...v] }; } });
+  const corps = h('div', { class: 'pile filtres-corps' },
+    h('fieldset', { class: 'bloc-champ groupe-cases', dataset: { groupe: 'statut', type: 'valeurs' } }, h('legend', { class: 'etiquette' }, 'Statut'), statuts.element),
+    groupeContient({ cle: 'client', libelle: 'Client', valeur: brouillon.client, surChange: (v) => { brouillon = { ...brouillon, client: v }; } }));
+  const r = await dialogue({
+    titre: 'Filtres', classe: 'dialogue-formulaire dialogue-filtres', contenu: corps,
+    boutons: [{ libelle: 'Tout effacer', valeur: 'effacer' }, { libelle: 'Appliquer', valeur: 'appliquer', style: 'principal' }],
+  });
+  if (r === 'effacer') return { ...CRITERES_VIDES, statuts: [], recherche: criteres.recherche };
+  if (r === 'appliquer') return { ...brouillon, statuts: STATUTS.map((s) => s.id).filter((id) => brouillon.statuts.includes(id)) };
+  return null;
+}
+
+/** Monte la liste dans `conteneur` ; rend la fonction d'arrêt (une réponse tardive d'un écran quitté est ignorée). */
+export function rendreListe(conteneur) {
+  let vivant = true;
+  let etat = 'chargement'; // chargement | acces | erreur | pas-installe | ok
+  let etatAcces = 'chargement';
+  let lignes = [];
+  let incomplete = '';
+  let numeroLecture = 0;
+  let onglet = ongletValide(lirePreference(PREF_ONGLET, ''));
+  let tri = lireTri(lirePreference(PREF_TRI, ''));
+  let criteres = { ...CRITERES_VIDES, statuts: [] };
+  let affiches = [];
+  const donnees = creerDonnees({ client: clientBase, actions: actionsBase });
+
+  const zoneOnglets = h('div', { class: 'onglets', role: 'tablist', 'aria-label': 'Chantiers en cours ou terminés' });
+  const zonePastilles = h('div', { class: 'pastilles-actives' });
+  const zone = h('div', { class: 'rentabilite-liste-zone', dataset: { role: 'rentabilite-zone' } });
+  const filtres = boutonFiltres({ auClic: async () => { const r = await fenetreFiltres(criteres); if (r && vivant) { criteres = r; dessiner(); } } });
+  const choixTri = selecteurTri({ options: TRIS, valeur: tri.critere, sens: tri.sens, surChangement: (t) => { tri = t; choixTri.maj(TRIS, t.critere, t.sens); ecrirePreference(PREF_TRI, `${t.critere}:${t.sens}`); dessiner(); } });
+  const barre = barreListe({
+    recherche: { placeholder: TEXTES_LISTE.recherche, libelleAria: TEXTES_LISTE.recherche, valeur: '', surSaisie: (v) => { criteres = { ...criteres, recherche: v }; dessiner(); } },
+    elements: { filtres: filtres.element, pastilles: zonePastilles }, tri: choixTri.element,
+  });
+  const boutonNouveau = h('button', { occupe: false, type: 'button', class: 'bouton bouton-principal', dataset: { action: 'nouveau-chantier' }, onclick: () => { void creer(); } }, icone('plus', { taille: 16 }), 'Chantier');
+  const boutonExport = h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'exporter-chantiers' }, onclick: () => exporter() }, icone('download', { taille: 16 }), 'Exporter');
+  const titre = h('div', { class: 'rentabilite-titre' }, h('h1', {}, TEXTES_LISTE.titre), h('span', { class: 'rentabilite-sous-titre' }, TEXTES_LISTE.sousTitre));
+  const tete = enteteListe({ titre, actions: [boutonNouveau, boutonExport] });
+  const actions = tete.querySelector('.page-actions');
+  conteneur.replaceChildren(h('div', { class: 'page page-liste page-rentabilite', dataset: { role: 'rentabilite-liste' } }, tete, zoneOnglets, barre.element, zone));
+
+  // ------------------------------------------------------------ lecture
+  async function charger() {
+    const numero = ++numeroLecture; // une lecture plus récente rend celle-ci caduque
+    const perimee = () => !vivant || numero !== numeroLecture;
+    const finir = (e) => { etat = e; dessiner(); };
+    finir('chargement');
+    let acces = 'illisible';
+    try { acces = (await verifierAcces(false)).etat; } catch (e) { console.warn('Accès à la base : vérification impossible', e?.code ?? e?.message); }
+    if (perimee()) return;
+    etatAcces = acces;
+    if (acces !== 'connecte') { finir('acces'); return; }
+    let r;
+    try { r = await donnees.lireChantiers(); } catch (e) {
+      if (perimee()) return;
+      if (vueAbsenteDeLaBase(e)) { finir('pas-installe'); return; }
+      if (e?.code === 'reconnexion') { etatAcces = 'reconnexion'; finir('acces'); return; }
+      console.warn('Rentabilité : chantiers non lus', e?.code ?? e?.message);
+      finir('erreur');
+      return;
+    }
+    if (perimee()) return;
+    lignes = r.lignes;
+    incomplete = r.tronque ? r.message : '';
+    finir('ok');
+  }
+
+  // ------------------------------------------------------------ dessin
+  const boutonReessayer = () => h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'reessayer' }, onclick: () => charger() }, icone('refresh-cw', { taille: 16 }), TEXTES.reessayer);
+  const etatPlein = (role, message, action = null) => h('div', { class: 'etat-vide carte-section', role: action ? 'alert' : 'status', dataset: { etat: role } }, h('p', {}, message), action);
+  const surligne = (texte, alerte) => h('span', { class: alerte ? 'rentabilite-surligne' : '' }, texte);
+  /** Une case de montant : la valeur, ou « – ⓘ ». */
+  const cellule = (role, v, texte, libelle, { alerte = false, classe = '', apres = null } = {}) => h('td', { class: `montant ${classe}`.trim(), dataset: { role } },
+    v.n === null ? valeurManquante(v.manque, libelle) : surligne(texte, alerte), apres);
+
+  function ligne(r) {
+    const ouvrir = (e) => {
+      if (e.type === 'click' ? e.target.closest('a, button') : (e.key !== 'Enter' || e.target !== e.currentTarget)) return;
+      naviguer(`rentabilite/chantier/${r.id}`);
+    };
+    return h('tr', { class: 'ligne-liste', tabIndex: 0, 'aria-label': `Ouvrir le chantier ${r.nom}`, dataset: { chantier: r.id }, onclick: ouvrir, onkeydown: ouvrir },
+      h('td', { dataset: { role: 'chantier' } }, h('strong', { class: 'rentabilite-nom' }, r.nom), r.sous ? h('span', { class: 'rentabilite-numero' }, r.sous) : null),
+      h('td', { dataset: { role: 'statut' } }, r.statutFr ? h('span', { class: 'rentabilite-pastille' }, r.statutFr) : valeurManquante(BULLES.pasDisponible, 'Statut')),
+      cellule('vendu', r.vendu, montant(r.vendu), 'Vendu'),
+      cellule('achats', r.achats, montant(r.achats), 'Achats'),
+      cellule('main-oeuvre', r.mainOeuvre, montant(r.mainOeuvre), 'Main-d\'œuvre'),
+      cellule('marge', r.marge, montant(r.marge), 'Marge', { alerte: r.alerte, classe: 'rentabilite-fort' }),
+      cellule('marge-pct', r.margePct, part(r.margePct), 'Marge %', { alerte: r.alerte }));
+  }
+
+  function tableau(rangees) {
+    const t = total(rangees);
+    const colonnes = [['Chantier'], ['Statut'], ['Vendu', true], ['Achats', true], ['Main-d\'œuvre', true], ['Marge', true], ['Marge %', true]];
+    return h('div', { class: 'zone-tableau' }, h('table', { class: 'tableau rentabilite-tableau rentabilite-liste', dataset: { role: 'chantiers' } },
+      h('thead', {}, h('tr', {}, colonnes.map(([mot, m]) => h('th', { scope: 'col', class: m ? 'montant' : '' }, mot)))),
+      h('tbody', {}, rangees.map(ligne)),
+      h('tfoot', {}, h('tr', { dataset: { role: 'total' } },
+        h('td', { colSpan: 2 }, t.libelle),
+        cellule('total-vendu', t.vendu, montant(t.vendu), 'Total vendu'),
+        cellule('total-achats', t.achats, montant(t.achats), 'Total achats'),
+        cellule('total-main-oeuvre', t.mainOeuvre, montant(t.mainOeuvre), 'Total main-d\'œuvre'),
+        cellule('total-marge', t.marge, montant(t.marge), 'Total marge', { alerte: t.alerte, apres: t.note && t.marge.n !== null ? [' ', iconeInfo(t.note, 'Total marge')] : null }),
+        cellule('total-marge-pct', t.margePct, part(t.margePct), 'Total marge %', { alerte: t.alerte })))));
+  }
+
+  function dessinerOnglets() {
+    const n = compteursOnglets(lignes);
+    remplir(zoneOnglets, ONGLETS.map((o) => h('button', { type: 'button', role: 'tab', class: `onglet rentabilite-onglet${o.id === onglet ? ' actif' : ''}`, 'aria-selected': String(o.id === onglet), dataset: { onglet: o.id },
+      onclick: () => { onglet = o.id; ecrirePreference(PREF_ONGLET, o.id); dessiner(); } }, o.libelle, ' ', h('span', { class: 'compteur' }, String(n[o.id])))));
+  }
+
+  function pastille(libelle, retirer) {
+    return h('span', { class: 'pastille-filtre' }, libelle, h('button', { type: 'button', class: 'pastille-retrait', 'aria-label': `Retirer le filtre : ${libelle}`, onclick: () => { retirer(); dessiner(); } }, icone('x', { taille: 12 })));
+  }
+  function dessinerPastilles() {
+    const n = (criteres.statuts.length ? 1 : 0) + (criteres.client.trim() ? 1 : 0);
+    filtres.majCompte(n);
+    remplir(zonePastilles,
+      criteres.statuts.length ? pastille(`Statut : ${STATUTS.filter((s) => criteres.statuts.includes(s.id)).map((s) => s.libelle).join(', ')}`, () => { criteres = { ...criteres, statuts: [] }; }) : null,
+      criteres.client.trim() ? pastille(`Client : ${criteres.client.trim()}`, () => { criteres = { ...criteres, client: '' }; }) : null,
+      n > 1 || (n && criteres.recherche) ? h('button', { type: 'button', class: 'bouton bouton-discret bouton-petit', dataset: { action: 'tout-effacer' }, onclick: () => { criteres = { ...CRITERES_VIDES, statuts: [] }; barre.champ.value = ''; dessiner(); } }, 'Tout effacer') : null);
+  }
+
+  function dessiner() {
+    if (!vivant) return;
+    const relie = etat === 'ok' && lignes.some((c) => c.mode === 'relie');
+    const pret = etat === 'ok' && !relie;
+    const avecChantiers = pret && lignes.length > 0;
+    zoneOnglets.hidden = !avecChantiers;
+    barre.element.hidden = !avecChantiers;
+    actions.hidden = relie;
+    boutonNouveau.hidden = compteLecteur();
+    boutonNouveau.disabled = !pret;
+    affiches = avecChantiers ? trier(filtrer(chantiersDeLOnglet(lignes, onglet).map((c) => rangee(c)), criteres), tri) : [];
+    boutonExport.disabled = affiches.length === 0;
+    boutonExport.title = affiches.length === 0 ? TEXTES_LISTE.rienAExporter : 'Télécharger ce qui est affiché (fichier pour tableur)';
+
+    if (etat === 'chargement') { remplir(zone, h('div', { class: 'chargement-bloc', role: 'status', dataset: { etat } }, h('span', { class: 'rond-chargement' }), h('span', { class: 'aide' }, etatAcces === 'chargement' ? TEXTE_CHARGEMENT : TEXTES_LISTE.chargement))); return; }
+    if (etat === 'acces') { remplir(zone, etatPlein('acces', texteAcces(etatAcces), boutonReessayer())); return; }
+    if (etat === 'erreur') { remplir(zone, etatPlein('erreur', TEXTES_LISTE.erreur, boutonReessayer())); return; }
+    if (etat === 'pas-installe') { remplir(zone, etatPlein('pas-installe', TEXTES.pasInstalle)); return; }
+    if (relie) { remplir(zone, h('p', { class: 'carte-section', role: 'status', dataset: { role: 'mode-relie' } }, TEXTES_LISTE.relie)); return; }
+    if (!avecChantiers) { remplir(zone, etatPlein('vide', compteLecteur() ? TEXTES_LISTE.videLecteur : TEXTES_LISTE.vide)); return; }
+    dessinerOnglets();
+    dessinerPastilles();
+    remplir(zone,
+      incomplete ? h('p', { class: 'rentabilite-avis', role: 'status', dataset: { role: 'liste-incomplete' } }, `${TEXTES_LISTE.incomplete}${incomplete}`) : null,
+      MAIN_OEUVRE_COMPTEE ? null : h('p', { class: 'rentabilite-avis', dataset: { role: 'avis-main-oeuvre' } }, TEXTES.mainOeuvreNonComptee),
+      affiches.length ? tableau(affiches) : sansRien());
+  }
+
+  /** Rien à montrer dans l'onglet : sans recherche ni filtre, c'est l'onglet qui est vide. */
+  function sansRien() {
+    const cherche = criteres.recherche.trim() || criteres.client.trim() || criteres.statuts.length;
+    return cherche ? etatPlein('aucun-resultat', TEXTES_LISTE.aucunResultat) : etatPlein('onglet-vide', TEXTES_LISTE.videOnglet[onglet]);
+  }
+
+  // ------------------------------------------------------------ gestes
+  async function creer() {
+    const r = await fenetreNouveauChantier({
+      aide: TEXTES_LISTE.aideCreation,
+      fournirClient: fournirClients(() => lignes),
+      executer: (champs) => donnees.creerChantier(corpsCreationChantier(champs)),
+    });
+    if (!r?.ok || !vivant) return;
+    toast(TEXTES_LISTE.cree, { duree: DUREE_MESSAGE });
+    const id = r.resultat?.chantier_id;
+    if (id !== undefined && id !== null) naviguer(`rentabilite/chantier/${id}`);
+    else await charger();
+  }
+
+  function exporter() {
+    if (!affiches.length) return;
+    telechargerCsv(nomFichierCsv(jourDeParis()), chantiersCsv(affiches));
+    toast(TEXTES_LISTE.exporte, { duree: DUREE_MESSAGE });
+  }
+
+  void charger();
+  return () => { vivant = false; };
+}

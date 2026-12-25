@@ -24,7 +24,7 @@ export const MESSAGE_RECONNEXION = 'Reconnecte-toi : ton accès à la base n’e
 export const MESSAGE_MODE_TEST = 'Mode test : aucun appel réseau réel.';
 
 /** Les refus 403 d'une action qui disent « réservé » (et non « reconnecte-toi »). `alias_reserve` (PR AL, 15/12/2026) : les autres noms du client, titulaire seul. */
-export const REFUS_RESERVES = Object.freeze(['moteur_lecture_reserve', 'alias_reserve']);
+export const REFUS_RESERVES = Object.freeze(['moteur_lecture_reserve', 'alias_reserve', 'mode_rentabilite_reserve']); // 187 : le mode de la rentabilité, administrateur seul
 /**
  * Lecture IA (PR R-C2, 16/12/2026) : les actions `ecarts_*` et `erreurs_*` sont contrôlées par le serveur à chaque appel (titulaire seul, sauf `ecarts_changer_cause`
  * qui reste ouverte aux membres de l'espace) ; quand le serveur les refuse en 403 (`voie_refusee`, `profil_insuffisant`), l'écran dit « réservé », jamais « badge
@@ -128,6 +128,8 @@ const RPC_DE_LECTURE = new Set(['lister_preferences_personnes', 'lister_favoris_
   'unite_reference_impact',
   // 195 : le rapport des achats par catégorie (fonction stable, lecture seule), et 203 : les factures de sa ligne jaune.
   'rapport_categories_achat', 'rapport_categories_factures',
+  // 187 : le mode de la rentabilité (fonction stable, lecture seule, lue à chaque ouverture des Réglages).
+  'rentabilite_mode',
   // Préférences d'affichage de la personne (colonnes, vues) : elles ne changent aucune donnée lue par les écrans.
   'enregistrer_preference_personne', 'retirer_preference_personne']);
 // Relecture Fable (PR 1158) : sur la porte, seulement les deux lectures connues (la recherche des achats ; la demande d'« état », sur les deux actions qui en ont une).

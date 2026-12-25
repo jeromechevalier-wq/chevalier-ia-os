@@ -33,7 +33,7 @@
 // Ce fichier n'importe ni `pg` ni le connecteur Cloud SQL (seul base/cloudsql.js les charge). Absent chez les clients (pas de Cloud SQL), comme basePorte.
 import { creerAccesBase, ConfigurationAbsente, UTILISATEUR_N8N, exigerEssaiABlanc, refusEssaiABlancImpossible } from './porte-base.js';
 import { HAUSSES_LOT_MAX } from '../coeur/hausses-lot.js';
-import { ErreurPorte, sqlRpc, resultatRpc, estUniteInconnue, MESSAGE_UNITE_INCONNUE } from './porte-requetes.js';
+import { ErreurPorte, sqlRpc, resultatRpc, estUniteInconnue, MESSAGE_UNITE_INCONNUE, MESSAGE_CHANTIER_MODE_RELIE } from './porte-requetes.js';
 /** C2 : la phrase d'une unité hors liste (écrite dans porte-requetes.js, la même sur la voie /rpc). */
 export { MESSAGE_UNITE_INCONNUE };
 import { ErreurConnexionBase } from './cloudsql.js';
@@ -1322,6 +1322,7 @@ const REFUS_SUPPRESSION = Object.freeze({
   bl_inconnu: [404, 'Ce bon de livraison n’existe pas : recharge la page.'],
 });
 const DETAILS_PAR_ACTION = Object.freeze({
+  creer_chantier: Object.freeze({ chantier_mode_relie: [409, MESSAGE_CHANTIER_MODE_RELIE] }), // 207
   supprimer_facture: REFUS_SUPPRESSION, remettre_facture: REFUS_SUPPRESSION, supprimer_bl: REFUS_SUPPRESSION, remettre_bl: REFUS_SUPPRESSION, // 206
   regler_mode_categorie: REFUS_CATEGORIES, supprimer_lien_categorie: REFUS_CATEGORIES, // 190
   affecter_compte: REFUS_COMPTES, regler_mode_compte: REFUS_COMPTES, supprimer_lien_compte: REFUS_COMPTES, // 181

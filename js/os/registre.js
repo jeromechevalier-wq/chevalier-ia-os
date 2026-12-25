@@ -500,21 +500,24 @@ export const MODULES_DECLARES = geler([
     dependances: [],
   },
   {
-    // Rentabilité chantier (24/12/2026) : la fiche d'un chantier (vendu, achats, main-d'œuvre, marge), lue dans la base de l'espace (migration 187). HORS MENU tant que la liste des chantiers n'existe pas :
-    // l'écran s'ouvre par son adresse, rentabilite/chantier/<identifiant>. Éteint par défaut, même régime que Courrier et Trésorerie : `seulJerome` (jamais sur la plateforme des clients) et `surReglage`
+    // Rentabilité chantier (24/12/2026, liste 25/12/2026) : la liste des chantiers (rentabilite/liste, l'entrée du menu) et la fiche d'un chantier (vendu, achats, main-d'œuvre, marge), lues dans la
+    // base de l'espace (migration 187). Éteint par défaut, même régime que Courrier et Trésorerie : `seulJerome` (jamais sur la plateforme des clients) et `surReglage`
     // (monté seulement si le champ `modules` de la maison le liste). Dépend en pratique des données des Achats, sans exiger un de leurs modules.
-    // Déclaré APRÈS les Achats, et à lister après eux dans `modules` : le premier module d'une maison est son accueil, et cet écran n'a rien à montrer sans identifiant de chantier.
+    // Déclaré APRÈS les Achats, et à lister après eux dans `modules` : le premier module d'une maison est son accueil.
     id: 'rentabilite',
     nom: 'Rentabilité chantier',
-    version: '0.1.0',
+    version: '0.3.0',
     libelleMenu: 'Rentabilité chantier',
     iconeMenu: 'chart-column',
     prefixe: 'rentabilite',
     seulJerome: true,
     surReglage: true,
-    horsMenu: true,
-    reglages: { sections: [], resume: 'Ce module n’a pas de réglage pour l’instant.' },
-    ecrans: [{ route: 'rentabilite/chantier', libelle: 'Rentabilité chantier', icone: 'chart-column' }],
+    reglages: { sections: [{ id: 'reglages-rentabilite-mode', libelle: 'D’où viennent les chiffres' }] },
+    entreeMenu: 'rentabilite/liste',
+    ecrans: [
+      { route: 'rentabilite/liste', libelle: 'Rentabilité chantier', icone: 'chart-column' },
+      { route: 'rentabilite/chantier', libelle: 'Rentabilité chantier', icone: 'chart-column' },
+    ],
     collections: [], // données dans la base de l'espace
     outilsMcp: [], // absent de l'assistant dans cette version
     dependances: [],
