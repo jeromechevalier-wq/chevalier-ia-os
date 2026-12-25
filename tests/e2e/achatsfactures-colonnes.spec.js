@@ -31,7 +31,7 @@ const boutonVue = (page) => page.locator('[data-action="ouvrir-vues"]');
 const boutonColonnes = (page) => page.locator('[data-action="colonnes"]');
 const fenetre = (page) => page.getByRole('dialog');
 // La case d'une colonne, par son identifiant (« Chantier » et « Chantiers » sont deux colonnes depuis le 20/12/2026 : le nom seul ne suffit plus).
-const ID_DE = { Fournisseur: 'fournisseur', 'N°': 'numero', Date: 'date', Chantier: 'chantier', 'Montant TTC': 'montant', BL: 'avbl', 'Chantier (avancement)': 'avetape', 'Décidée le/par': 'decision', 'Détail des contrôles': 'pourquoi' };
+const ID_DE = { Fournisseur: 'fournisseur', 'N°': 'numero', Date: 'date', 'Nom du chantier': 'chantier', 'Montant TTC': 'montant', BL: 'avbl', 'Chantier (avancement)': 'avetape', 'Décidée le/par': 'decision', 'Détail des contrôles': 'pourquoi' };
 const caseDe = (page, nom) => fenetre(page).locator(`input[type="checkbox"][data-colonne="${typeof nom === 'string' ? ID_DE[nom] : 'controles'}"]`);
 const appliquer = (page) => fenetre(page).getByRole('button', { name: 'Appliquer' }).click();
 const attendreEcriture = (page, fonction, n = 1) => expect.poll(async () => (await appelsPreferences(page)).filter((a) => a.fonction === fonction).length).toBe(n);
@@ -56,11 +56,11 @@ test('P8.8 « Colonnes » : une case par colonne, la première ne se décoche pa
   await boutonColonnes(page).click();
   await expect(fenetre(page).getByRole('heading', { name: 'Colonnes' })).toBeVisible();
   await expect(fenetre(page).getByRole('checkbox')).toHaveCount(10);
-  for (const nom of ['Fournisseur', 'N°', 'Date', 'Chantier', 'Montant TTC', 'BL', 'Chantier (avancement)', /^Contrôles/]) await expect(caseDe(page, nom)).toBeChecked();
+  for (const nom of ['Fournisseur', 'N°', 'Date', 'Nom du chantier', 'Montant TTC', 'BL', 'Chantier (avancement)', /^Contrôles/]) await expect(caseDe(page, nom)).toBeChecked();
   await expect(caseDe(page, 'Décidée le/par')).not.toBeChecked(); // masquée par défaut depuis le 20/12/2026
   await expect(caseDe(page, 'Détail des contrôles')).not.toBeChecked(); // la colonne « Détail des contrôles » est masquée par défaut
   await expect(caseDe(page, 'Fournisseur')).toBeDisabled(); // la première colonne (le nom de la chose) ne se décoche pas
-  await caseDe(page, 'Chantier').uncheck();
+  await caseDe(page, 'Nom du chantier').uncheck();
   await caseDe(page, /^Contrôles/).uncheck();
   await capturer(page, 'P8.8-fenetre-colonnes');
   await appliquer(page);
@@ -113,23 +113,23 @@ test('P8.9 l’ordre : les flèches montent et descendent une colonne (jamais au
 test('P8.10 une colonne cachée reste filtrable par « Filtres » et reste dans l’export ; fermer la fenêtre sans appliquer ne change rien', async ({ page }) => {
   await ouvrir(page);
   await boutonColonnes(page).click();
-  await caseDe(page, 'Chantier').uncheck();
+  await caseDe(page, 'Nom du chantier').uncheck();
   await page.keyboard.press('Escape');
   expect(await colonnes(page)).toEqual(TOUTES); // fermée sans appliquer
   expect(await appelsPreferences(page)).toEqual([{ fonction: 'lister_preferences_personnes', corps: { p_type_liste: 'facture' } }]);
   await boutonColonnes(page).click();
-  await caseDe(page, 'Chantier').uncheck();
+  await caseDe(page, 'Nom du chantier').uncheck();
   await appliquer(page);
   expect(await colonnes(page)).not.toContain('chantier');
   await page.locator('[data-action="filtres"]').click();
   await expect(fenetre(page).locator('[data-groupe="chantier"]')).toBeVisible();
   await cocherFiltre(fenetre(page).getByRole('checkbox', { name: 'Villa Orvaline' }));
   await appliquer(page);
-  expect(await texteDe(phrase(page))).toContain('+ ton filtre : Chantier = Villa Orvaline');
+  expect(await texteDe(phrase(page))).toContain('+ ton filtre : Nom du chantier = Villa Orvaline');
   await capturer(page, 'P8.10-colonne-cachee-filtree');
   const [fichier] = await Promise.all([page.waitForEvent('download'), page.locator('[data-action="exporter-factures"]').click()]);
   const csv = (await readFile(await fichier.path(), 'utf8')).split('\r\n').filter(Boolean);
-  expect(csv[0]).toContain('Chantier');
+  expect(csv[0]).toContain('Nom du chantier');
   expect(csv.slice(1).every((l) => l.includes('Villa Orvaline'))).toBe(true);
 });
 

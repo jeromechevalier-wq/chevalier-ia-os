@@ -114,7 +114,7 @@ test('L5 les colonnes se trient et se filtrent ; « Décidée le/par » est cach
   await page.locator('[data-action="colonnes"]').click();
   const boite = page.getByRole('dialog');
   await expect(boite.getByRole('checkbox', { name: 'Décidée le/par' })).not.toBeChecked();
-  for (const nom of ['BL', 'Chantier (avancement)', 'Chantier']) await expect(boite.getByRole('checkbox', { name: nom, exact: true })).toBeChecked();
+  for (const nom of ['BL', 'Chantier (avancement)', 'Nom du chantier']) await expect(boite.getByRole('checkbox', { name: nom, exact: true })).toBeChecked();
   await boite.getByRole('checkbox', { name: 'Décidée le/par' }).check();
   await boite.getByRole('button', { name: 'Appliquer' }).click();
   expect(await colonnes(page)).toContain('decision');
@@ -185,10 +185,11 @@ test('L8 la fiche d’une facture rejetée : « Annuler le rejet » sur la ligne
 test('A1-E1 colonnes par défaut : un seul en-tête d’avancement « Chantier », plus d’en-tête « Chantiers » ni « Catégories » ; liste vide : le message d’aujourd’hui', async ({ page }) => {
   await ouvrir(page);
   expect(await colonnes(page)).toEqual(['fournisseur', 'numero', 'date', 'chantier', 'montant', 'avbl', 'avetape', 'controles']);
-  expect((await page.locator('thead th[data-colonne]').allTextContents()).map((x) => x.trim())).toEqual(['Fournisseur', 'N°', 'Date', 'Chantier', 'Montant TTC', 'BL', 'Chantier', 'Contrôles']);
+  expect((await page.locator('thead th[data-colonne]').allTextContents()).map((x) => x.trim())).toEqual(['Fournisseur', 'N°', 'Date', 'Nom du chantier', 'Montant TTC', 'BL', 'Chantier', 'Contrôles']);
   await capturer(page, 'A1-E1-liste');
   await page.locator('[data-action="filtres"]').click();
   await expect(page.getByRole('dialog').locator('[data-groupe="avetape"]')).toContainText('Chantier (avancement)');
+  await expect(page.getByRole('dialog').locator('[data-groupe="chantier"] legend')).toHaveText('Nom du chantier');
   await expect(page.getByRole('dialog').locator('[data-groupe="avchantiers"], [data-groupe="avcategories"]')).toHaveCount(0);
   await page.getByRole('dialog').locator('[data-groupe="avetape"]').scrollIntoViewIfNeeded();
   await page.screenshot({ path: `${DOSSIER}A1-fenetre-filtres.png`, animations: 'disabled' });

@@ -443,7 +443,7 @@ export function texteTete(t) {
 // ---------------------------------------------------------------- filtres
 
 // Vue table (A39, règles validées le 29/11/2026) : chaque colonne se filtre selon son type, dans la fenêtre « Filtres », un groupe par colonne, dans l'ordre des colonnes :
-// Fournisseur et Chantier (valeurs), N° (contient), Date (du … au …), Montant TTC (de … à …), Statut (valeurs), Décidée le (du … au …), Contrôles (Tous / Oui / Non).
+// Fournisseur et Nom du chantier (valeurs), N° (contient), Date (du … au …), Montant TTC (de … à …), Statut (valeurs), Décidée le (du … au …), Contrôles (Tous / Oui / Non).
 export const CRITERES_VIDES = Object.freeze({
   recherche: '', fournisseurs: [], chantiers: [], du: '', au: '',
   numero: '', montantDe: '', montantA: '', statuts: [], decideeDu: '', decideeAu: '', controles: '',
@@ -491,7 +491,7 @@ export function correspondRecherche(f, recherche) {
 
 /**
  * Les colonnes d'avancement de la liste : identifiant de colonne (tri, en-tête), clé du filtre, colonne de `f.avancement`, libellé (les mots des étapes de la fiche).
- * `libelleListe` : le nom dans les listes (fenêtre « Colonnes »), « Chantier » étant aussi la colonne du nom du chantier ; `remplace` : l'ancienne colonne enregistrée.
+ * `libelleListe` : le nom dans les listes (fenêtre « Colonnes »), « (avancement) » la distingue de la colonne « Nom du chantier » ; `remplace` : l'ancienne colonne enregistrée.
  */
 export const COLONNES_AVANCEMENT_FILTRE = Object.freeze([
   { id: 'avbl', cle: 'avBl', colonne: 'bl', libelle: 'BL' },
@@ -579,7 +579,7 @@ export function pastillesFiltres(c, formaterDate, mots = MOTS_FILTRES) {
     ...(plein(c.numero) ? [{ cle: 'numero', valeur: c.numero, libelle: `N° contient « ${c.numero.trim()} »` }] : []),
     ...(c.du ? [{ cle: 'du', valeur: c.du, libelle: `Depuis le ${formaterDate(c.du)}` }] : []),
     ...(c.au ? [{ cle: 'au', valeur: c.au, libelle: `Jusqu’au ${formaterDate(c.au)}` }] : []),
-    ...(c.chantiers ?? []).map((v) => ({ cle: 'chantier', valeur: v, libelle: `Chantier : ${v}` })),
+    ...(c.chantiers ?? []).map((v) => ({ cle: 'chantier', valeur: v, libelle: `Nom du chantier : ${v}` })),
     ...(centimesSaisis(c.montantDe) !== null ? [{ cle: 'montantDe', valeur: c.montantDe, libelle: `Montant à partir de ${eurosSaisis(c.montantDe)}` }] : []),
     ...(centimesSaisis(c.montantA) !== null ? [{ cle: 'montantA', valeur: c.montantA, libelle: `Montant jusqu’à ${eurosSaisis(c.montantA)}` }] : []),
     ...(c.statuts ?? []).map((v) => ({ cle: 'statut', valeur: v, libelle: `${mots.etat} : ${mots.motEtat(v)}` })),
@@ -613,7 +613,7 @@ export const CRITERES_TRI = Object.freeze([
   { id: 'fournisseur', libelle: 'Fournisseur', sens: 'asc' },
   { id: 'montant', libelle: 'Montant', sens: 'desc' },
   { id: 'numero', libelle: 'Numéro', sens: 'asc' },
-  { id: 'chantier', libelle: 'Chantier', sens: 'asc', menu: false },
+  { id: 'chantier', libelle: 'Nom du chantier', sens: 'asc', menu: false },
   { id: 'statut', libelle: 'Statut', sens: 'asc', menu: false },
   { id: 'avbl', libelle: 'BL', sens: 'asc', menu: false },
   { id: 'avetape', libelle: 'Chantier (avancement)', sens: 'asc', menu: false },

@@ -373,6 +373,7 @@ Sur la ligne « IBAN » de « Nos contrôles » d'une facture (`js/modules/achat
 
 - Les colonnes « Chantiers » et « Catégories » deviennent UNE colonne « Chantier » (« Chantier (avancement) » dans « Colonnes » et « Filtres ») : le pourcentage du rond « 3 · Chantier » de la fiche (une ligne est faite quand son chantier est choisi et sa catégorie posée ou inutile).
 - La liste lit la vue `v_factures_avancement_etape` (204) ; base sans elle : la vue 135, et la colonne dit « – ⓘ ». Le chiffre du menu, « Factures en cours », le tableau de bord et le rapport gardent leur règle (135).
+- La colonne qui donne le nom du chantier s'appelle « Nom du chantier » (en-tête, filtre, tri, « Colonnes », export) : « Chantier » seul est le pourcentage.
 - Les anciens filtres (`chantiers_faits`, `categories_faites`) et tris restent compris (adresses, vues enregistrées) sans être proposés. Export : « Chantier (%) ».
 
 ## Comparer deux factures de même numéro (A21, 22/12/2026, aucune migration)

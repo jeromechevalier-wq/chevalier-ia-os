@@ -255,7 +255,7 @@ describe('5 : fichier', () => {
     const csv = facturesCsv([f()])
     expect(csv.split('\r\n')[1]).toBe('F-1;Point Q;123456789;05/11/2026;100,00;20,00;120,00;Facture;Comptée;a@b.fr;06/11/2026;;Villa;;;')
     expect(csv).not.toMatch(/FR76|iban|IBAN|alerte|agence/i)
-    expect(ENTETES_FACTURES).toEqual(['Numéro', 'Fournisseur', 'SIREN', 'Date de la facture', 'HT', 'TVA', 'TTC', 'Type', 'Statut', 'Décideur', 'Date de décision', 'Motif de refus', 'Chantier', 'BL (%)', 'Chantier (%)', 'Test'])
+    expect(ENTETES_FACTURES).toEqual(['Numéro', 'Fournisseur', 'SIREN', 'Date de la facture', 'HT', 'TVA', 'TTC', 'Type', 'Statut', 'Décideur', 'Date de décision', 'Motif de refus', 'Nom du chantier', 'BL (%)', 'Chantier (%)', 'Test'])
   })
   test('5 : un avoir sort en négatif, comme à l’écran', () => {
     const l = facturesCsv([f({ type_document: 'avoir' })]).split('\r\n')[1]

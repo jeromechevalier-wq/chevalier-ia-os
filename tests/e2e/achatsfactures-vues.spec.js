@@ -286,7 +286,7 @@ test('P2.17 recherche, filtres et tri conservés : 13 groupes de filtres dans l�
   // 20/12/2026 : plus de colonne « Statut » ; « BL », « Chantier » après le montant ; « Décidée le/par » cachée par défaut (bouton « Colonnes »).
   await expect(page.locator('thead th[data-colonne]')).toHaveCount(8);
   expect(await page.locator('thead th[data-colonne]').evaluateAll((l) => l.map((x) => x.textContent.replace(/\s+/g, ' ').trim()))).toEqual(
-    ['Fournisseur', 'N°', 'Date', 'Chantier', 'Montant TTC', 'BL', 'Chantier', 'Contrôles']);
+    ['Fournisseur', 'N°', 'Date', 'Nom du chantier', 'Montant TTC', 'BL', 'Chantier', 'Contrôles']);
   await page.locator('[data-action="filtres"]').click();
   const dialogue = page.getByRole('dialog');
   expect(await dialogue.locator('.filtres-corps [data-groupe]').evaluateAll((l) => l.map((x) => x.dataset.groupe))).toEqual(

@@ -67,7 +67,7 @@ const BULLE_POURQUOI_NON_FAITS = 'Contrôles non faits dans la liste : ouvre la 
 // le rond « 3 · Chantier » de la fiche) ;
 // « Décidée le/par » est cachée par défaut (bouton « Colonnes »).
 const COLONNES_VUES = [
-  { id: 'fournisseur', libelle: 'Fournisseur' }, { id: 'numero', libelle: 'N°' }, { id: 'date', libelle: 'Date' }, { id: 'chantier', libelle: 'Chantier' },
+  { id: 'fournisseur', libelle: 'Fournisseur' }, { id: 'numero', libelle: 'N°' }, { id: 'date', libelle: 'Date' }, { id: 'chantier', libelle: 'Nom du chantier' },
   { id: 'montant', libelle: 'Montant TTC', classe: 'col-montant' },
   ...COLONNES_AVANCEMENT_FILTRE.map((c) => ({ id: c.id, libelle: c.libelle, libelleListe: c.libelleListe, remplace: c.remplace, classe: 'col-avancement' })),
   { id: 'decision', libelle: 'Décidée le/par', surDemande: true },
@@ -92,7 +92,7 @@ export function dessinerEtatAcces(zone, etat, relancer) {
 }
 
 /**
- * Fenêtre « Filtres » (vue table, A39) : un groupe par colonne, dans l'ordre des colonnes du tableau. Fournisseur et Chantier : valeurs (plusieurs possibles, favoris en haut
+ * Fenêtre « Filtres » (vue table, A39) : un groupe par colonne, dans l'ordre des colonnes du tableau. Fournisseur et Nom du chantier : valeurs (plusieurs possibles, favoris en haut
  * avec leur étoile) ; N° : contient ; Date : du … au … ; Montant TTC : de … à … ; Statut : valeurs ; Décidée le : du … au … ; Contrôles : Tous / Oui / Non.
  * `groupe` : colonne sur laquelle ouvrir la fenêtre (clic sur l'entonnoir de son en-tête). La recherche garde son propre champ.
  * Renvoie les nouveaux critères, ou null si on ferme sans choisir. Les étoiles se mettent à jour pendant que la fenêtre est ouverte (le magasin des favoris prévient).
@@ -135,7 +135,7 @@ async function fenetreFiltres(criteres, valeurs, listes, magasin, groupe = null,
     return { element: h('fieldset', { class: 'bloc-champ groupe-cases', dataset: { genre, filtre: cle, groupe: colonne, type: 'valeurs' } }, h('legend', { class: 'etiquette' }, titre), corps), dessiner };
   };
   const fournisseurs = groupeFavoris('fournisseur', 'fournisseurs', 'Fournisseur', valeurs.fournisseurs, listes.fournisseur, GENRE_ENTREPRISE);
-  const chantiers = groupeFavoris('chantier', 'chantiers', 'Chantier', valeurs.chantiers, listes.chantier, GENRE_CHANTIER);
+  const chantiers = groupeFavoris('chantier', 'chantiers', 'Nom du chantier', valeurs.chantiers, listes.chantier, GENRE_CHANTIER);
   // Statut : trois valeurs (3 au plus) : cases en ligne.
   const statuts = h('fieldset', { class: 'bloc-champ groupe-cases', dataset: { filtre: 'statuts', groupe: 'statut', type: 'valeurs' } }, h('legend', { class: 'etiquette' }, mots.etat),
     h('div', { class: 'cases' }, STATUTS.map((st) => h('label', { class: 'case' },
@@ -441,7 +441,7 @@ export function rendreEcran(conteneur, { vues = {}, memoire = memoireFactures } 
       ...Object.fromEntries(COLONNES_AVANCEMENT_FILTRE.map((c) => [c.id, caseAvancement(f, c)])),
       numero: h('td', { dataset: { libelle: 'N°', role: 'numero' } }, ouManque(f.numero, lecturePasFinie(f)?.bulle ?? BULLES_CASES.numero, 'N°'), etiquetteAvoir(f)),
       date: h('td', { dataset: { libelle: 'Date', role: 'date' } }, ouManque(dateFr(f.date_facture), bulleNonLue(f), 'Date')),
-      chantier: h('td', { dataset: { libelle: 'Chantier', role: 'chantier' } }, ouManque(f.chantiers?.nom, bulleChantier(f, allume ? MOTS_LISTE_SANS_VALIDATION : null), 'Chantier')),
+      chantier: h('td', { dataset: { libelle: 'Nom du chantier', role: 'chantier' } }, ouManque(f.chantiers?.nom, bulleChantier(f, allume ? MOTS_LISTE_SANS_VALIDATION : null), 'Nom du chantier')),
       montant: h('td', { class: 'montant', dataset: { libelle: 'Montant TTC', role: 'montant' } }, ouManque(eurosFacture(f.montant_ttc, f), bulleNonLue(f), 'Montant TTC')),
       statut: h('td', { dataset: { libelle: 'Statut' } }, h('span', { class: `badge ${CLASSE_STATUT[f.statut] ?? ''}` }, `${(allume ? ETATS_FACTURE[f.statut] : LIBELLE_STATUT[f.statut]) ?? f.statut}${f.statut === 'acceptee' && f.acceptee_malgre_alerte ? ' malgré alerte' : ''}`)),
       decision: allume ? caseControlesPasses(f) : h('td', { dataset: { libelle: 'Décidée le/par', role: 'decision' } }, f.date_decision ? [dateHeureFr(f.date_decision), f.decide_par ? h('span', { class: 'aide' }, ` par ${f.decide_par}`) : null] : ouManque(null, bulleDecision(f), 'Décidée le/par')),

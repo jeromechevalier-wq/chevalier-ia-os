@@ -30,7 +30,7 @@ export function construireCsv(entetes, lignes) {
 
 const date = (v) => (v ? dateFr(v) : '');
 
-export const ENTETES_FACTURES = ['Numéro', 'Fournisseur', 'SIREN', 'Date de la facture', 'HT', 'TVA', 'TTC', 'Type', 'Statut', 'Décideur', 'Date de décision', 'Motif de refus', 'Chantier', 'BL (%)', 'Chantier (%)', 'Test'];
+export const ENTETES_FACTURES = ['Numéro', 'Fournisseur', 'SIREN', 'Date de la facture', 'HT', 'TVA', 'TTC', 'Type', 'Statut', 'Décideur', 'Date de décision', 'Motif de refus', 'Nom du chantier', 'BL (%)', 'Chantier (%)', 'Test'];
 
 /** Un avoir sort en négatif (montantSigne), comme à l'écran. */
 /** `allume` (« plus de validation ») : les mots de l'État et la date « Contrôles passés le » ; les colonnes et leur ordre ne changent pas (un tableur déjà branché continue de marcher). */

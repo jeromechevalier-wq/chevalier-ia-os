@@ -223,7 +223,7 @@ test('L5 les colonnes (anciennes comprises) se trient, se filtrent et s’export
   assert.doesNotMatch(bloc, /id: 'statut'/);
   assert.match(bloc, /id: 'montant'[^\n]*\n\s*\.\.\.COLONNES_AVANCEMENT_FILTRE\.map/);
   assert.match(bloc, /\{ id: 'decision', libelle: 'Décidée le\/par', surDemande: true \}/);
-  assert.match(bloc, /id: 'chantier', libelle: 'Chantier'/); assert.match(bloc, /id: 'controles', libelle: 'Contrôles'/);
+  assert.match(bloc, /id: 'chantier', libelle: 'Nom du chantier'/); assert.match(bloc, /id: 'controles', libelle: 'Contrôles'/);
 });
 
 test('L6 base sans la vue 135 : aucune erreur ; « Factures en cours » redevient « à valider » (liste et chiffre du menu) ; la porte ouvre la vue à l’écran seulement', async () => {
@@ -347,7 +347,7 @@ test('A1-5b la liste lit la vue 204 seule ; absente : 135 et `etape: false` ; pa
 
 test('A1-6 export : une seule colonne « Chantier (%) », vide sans nombre', () => {
   const liste = poserAvancement(['a', 'b'].map(facture), [{ facture_id: 'a', ...sommesEtape('2:1:2:100.00:58.00') }, { facture_id: 'b', ...sommesEtape('2:2:0:-:-') }], { etape: true });
-  assert.deepEqual(ENTETES_FACTURES.slice(-4), ['Chantier', 'BL (%)', 'Chantier (%)', 'Test']);
+  assert.deepEqual(ENTETES_FACTURES.slice(-4), ['Nom du chantier', 'BL (%)', 'Chantier (%)', 'Test']);
   assert.deepEqual(facturesCsv(liste).split('\r\n').slice(1, -1).map((l) => l.split(';').slice(-3, -1)), [['', '58,00'], ['', '']]);
 });
 
