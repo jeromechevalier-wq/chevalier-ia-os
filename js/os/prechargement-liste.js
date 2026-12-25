@@ -355,6 +355,7 @@ export const PRECHARGEMENT = {
     'js/os/etat-adresse.js',
     'js/os/historique-gabarit-logique.js',
     'js/os/historique-gabarit.js',
+    'js/os/libheif-chargement.js',
     'js/os/onglets.js',
     'js/os/zip.js',
   ] },

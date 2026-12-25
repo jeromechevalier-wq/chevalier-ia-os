@@ -27,6 +27,7 @@ export function fenetreDepot({ actions, lireFiche = null, allume = false, saisie
   let fermer = () => {};
   let pied = null;
   let file = Promise.resolve(); // les ajouts et les préparations, l'un après l'autre
+  let enFile = 0;
 
   const entree = h('input', { type: 'file', multiple: true, hidden: true, accept: '.pdf,application/pdf,image/jpeg,image/png,.jpg,.jpeg,.png,.heic,.heif', 'aria-label': 'Choisir des factures', dataset: { champ: 'fichier-facture' },
     onchange: () => { const f = [...entree.files]; entree.value = ''; ajouter(f); } });
@@ -55,11 +56,11 @@ export function fenetreDepot({ actions, lireFiche = null, allume = false, saisie
     return unites;
   }
 
-  async function savoirLeMoteur(f) {
+  /** La question porte sur une empreinte qu'aucun fichier ne peut avoir : avec un vrai fichier déjà ajouté, la porte répondrait « doublon » sans dire le moteur (limite de 5 contournée). */
+  async function savoirLeMoteur() {
     if (moteurDemande || typeof actions?.deposerFacture !== 'function') return;
     try {
-      const r = await actions.deposerFacture({ taille: f.size, empreinte: await empreinte(f) });
-      if (r?.doublon === true) return;
+      const r = await actions.deposerFacture({ taille: 1000, empreinte: '0'.repeat(64) });
       moteurDemande = true;
       if (r?.moteur !== 'notre_code') maximum = FICHIERS_MAX_N8N;
     } catch { /* on ne sait pas : 20 */ }
@@ -67,9 +68,11 @@ export function fenetreDepot({ actions, lireFiche = null, allume = false, saisie
 
   function ajouter(fichiers) {
     if (phase !== 'choix' || !fichiers.length) return;
+    enFile += 1; // « Envoyer » reste éteint tant qu'un ajout attend ou se fait
+    rendre();
     file = file.then(async () => {
       if (ferme || phase !== 'choix') return;
-      if (lignes.length + fichiers.length > FICHIERS_MAX_N8N) await savoirLeMoteur(fichiers[0]);
+      if (lignes.length + fichiers.length > FICHIERS_MAX_N8N) await savoirLeMoteur();
       if (lignes.length > maximum) { ecartes += lignes.length - maximum; lignes.splice(maximum).forEach(oublier); }
       const nouvelles = [];
       for (const f of fichiers) {
@@ -82,7 +85,7 @@ export function fenetreDepot({ actions, lireFiche = null, allume = false, saisie
       }
       rendre();
       for (const l of nouvelles) { if (ferme) return; await preparer(l); rendre(); }
-    }).catch((e) => console.error(e));
+    }).catch((e) => console.error(e)).finally(() => { enFile -= 1; rendre(); });
   }
 
   async function preparer(l) {
@@ -201,7 +204,7 @@ export function fenetreDepot({ actions, lireFiche = null, allume = false, saisie
     const aRefaire = lignes.filter((l) => l.etat === 'refus' && l.reessayable);
     if (phase === 'choix') {
       remplir(pied, bouton('Annuler', 'annuler', () => fermer(null)),
-        bouton(n > 1 ? `Envoyer ${n} factures` : 'Envoyer', 'envoyer', () => lancer(lignes.filter((l) => l.etat === 'pret')), { principal: true, eteint: !n || lignes.some((l) => l.etat === 'preparation') }));
+        bouton(n > 1 ? `Envoyer ${n} factures` : 'Envoyer', 'envoyer', () => lancer(lignes.filter((l) => l.etat === 'pret')), { principal: true, eteint: !n || enFile > 0 || lignes.some((l) => l.etat === 'preparation') }));
     } else if (phase === 'envoi') {
       remplir(pied, bouton('Annuler', 'annuler', null, { eteint: true }),
         bouton('Arrêter après ce fichier', 'arreter', () => { arretDemande = true; rendre(); }, { eteint: arretDemande }));

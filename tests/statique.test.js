@@ -39,7 +39,8 @@ const FICHIERS_PDFJS_WASM = {
 
 /** Même exception pour libheif (photos HEIC, LGPL 3, 25/12/2026) : fichier d'un tiers copié sans modification du paquet npm « libheif-js@1.23.7 », figé par empreinte. */
 const FICHIER_LIBHEIF = 'assets/vendor/libheif/libheif.js';
-const EMPREINTE_LIBHEIF = '14edb3c35672a4d535e53ec0335863d83f206fe7ed32ce10fdd73c397ab5fec0';
+const EMPREINTE_LIBHEIF = 'ec22b8b60ac056c354d476168e5e27e8f7db92250a0b6f607a96e52ff11db926';
+const EMPREINTE_LIBHEIF_WASM = '9bf5bc3831018db9c8a44772afe4bdd4580d958564284178de141985606e3ede';
 
 /** Fichiers de l'appli publiée (hors tests, docs, ressources, dépôt). */
 function fichiersAppli(dossier = '', liste = []) {
@@ -183,6 +184,8 @@ describe('D2e exception libheif figée', () => {
   test('D2e le fichier libheif est exactement celui verrouillé par son empreinte, seul fichier JavaScript de son dossier, avec ses licences et sa note de version', () => {
     assert.equal(createHash('sha256').update(readFileSync(join(RACINE, FICHIER_LIBHEIF))).digest('hex'), EMPREINTE_LIBHEIF);
     assert.ok(lire('assets/vendor/libheif/LISEZMOI.txt').includes(EMPREINTE_LIBHEIF), 'LISEZMOI.txt doit citer la même empreinte');
+    assert.equal(createHash('sha256').update(readFileSync(join(RACINE, 'assets/vendor/libheif/libheif.wasm'))).digest('hex'), EMPREINTE_LIBHEIF_WASM);
+    assert.ok(lire('assets/vendor/libheif/LISEZMOI.txt').includes(EMPREINTE_LIBHEIF_WASM), 'LISEZMOI.txt doit citer l’empreinte du WebAssembly');
     assert.match(lire('assets/vendor/libheif/LISEZMOI.txt'), /libheif-js@1\.23\.7/);
     assert.deepEqual(readdirSync(join(RACINE, 'assets/vendor/libheif')).filter((n) => /\.m?js$/.test(n)), ['libheif.js']);
     for (const f of ['LICENSE', 'LICENSE-libheif-js']) assert.ok(existsSync(join(RACINE, 'assets/vendor/libheif', f)), f);

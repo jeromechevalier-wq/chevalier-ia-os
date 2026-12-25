@@ -2,6 +2,7 @@
 // Un JPG qui tient dans la limite est posé TEL QUEL (mêmes octets que functions/src/base/lecture-factures/photo-en-pdf.js pour une page : un test compare) ; son sens de prise de vue devient la rotation de la page.
 // HEIC, PNG et JPG trop lourds sont redessinés en JPEG. Aucune date ni nombre au hasard dans le PDF. L'original n'est pas gardé.
 import { TAILLE_MAX_PDF } from '../achatscommun/pieces-refusees.js';
+import { chargerLibheif } from '../../os/libheif-chargement.js';
 
 export const COTE_MAX_PHOTO = 2576;
 export const POINTS_MAX_PHOTO = 64_000_000;
@@ -10,7 +11,6 @@ export const PALIERS = Object.freeze([{ cote: COTE_MAX_PHOTO, qualite: 0.9 }, { 
 export const PHRASE_PHOTO_ILLISIBLE = 'Cette photo ne s’ouvre pas. Reprends-la ou choisis-en une autre.';
 export const PHRASE_PHOTO_TROP_GRANDE = 'Cette photo est trop grande. Reprends-la en qualité normale.';
 export const PHRASE_TROP_DE_PAGES = 'Trop de pages pour une seule facture : envoie-la en deux fois ou en PDF.';
-const DOSSIER_LIBHEIF = '../../../assets/vendor/libheif/libheif.js';
 const ROTATIONS = Object.freeze({ 3: 180, 6: 90, 8: 270 });
 const COTE_PAGE = 842; // le grand côté de la page, en points (A4)
 const MARQUES_HEIC = new Set(['heic', 'heix', 'heim', 'heis', 'hevc', 'hevx', 'mif1', 'msf1']);
@@ -98,15 +98,6 @@ export function pdfDesPhotos(pages) {
   let p = 0;
   for (const m of morceaux) { sortie.set(m, p); p += m.length; }
   return sortie;
-}
-
-let libheif = null;
-async function chargerLibheif() {
-  libheif ??= (async () => {
-    const lib = (await import(new URL(DOSSIER_LIBHEIF, import.meta.url).href)).default();
-    return lib.ready ? lib.ready : lib;
-  })();
-  try { return await libheif; } catch (e) { libheif = null; throw e; }
 }
 
 /** Ouvre une photo HEIC avec la bibliothèque : l'image principale seulement. Rend une toile. */

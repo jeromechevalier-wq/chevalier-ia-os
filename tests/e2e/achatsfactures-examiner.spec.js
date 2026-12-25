@@ -5,6 +5,7 @@
 //  E8 « + Facture » ; 2a/2b facture déjà ajoutée (message daté, lien vers la fiche existante, rien en double) ; 2c nouveau scan d'une facture « à valider » (succès « déjà connue », liste rechargée) ; E9 téléphone (une page à la fois) et thème sombre, sans défilement horizontal ; E10 séparateur au clavier.
 // Captures dans tests/e2e/captures/achatsfactures/ (non commitées), une par état, nommée avec le projet : ordinateur ou telephone.
 import { fileURLToPath } from 'node:url';
+import { createHash } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { test, expect, connecter, ecrireDocument, estTelephone, PROJET, FIRESTORE, ECRAN_PARCOURS } from './outils.js';
 import { semerFicheEmulateur } from '../_fiche-emulateur.js';
@@ -152,7 +153,12 @@ async function poserFauxReseau(page, options = {}) {
       // A64 : marquer une facture de test (porte, 036). `marquageTest` : 'ok' (la base sait le faire) ; absent = action inconnue (base sans 036).
       if (u.pathname === '/action/marquer_test_facture' && init.method === 'POST') return marquageTest === 'ok' ? rep({ ok: true }) : rep({ code: 'action_inconnue', message: 'Action inconnue.' }, 404);
       // 07/12/2026 : « + Facture » passe d'abord par la porte ; sans réglage (`porteAjout`), l'espace garde n8n (webhook ci-dessous).
-      if (u.pathname === '/action/achats_ajouter_facture') return rep(porteAjout ?? { ok: true, moteur: 'n8n' });
+      if (u.pathname === '/action/achats_ajouter_facture') {
+        // `window.__latencePorte` (ms) ; `window.__empreinteDoublon` : ce fichier-là est déjà ajouté.
+        if (window.__latencePorte) await new Promise((r) => { setTimeout(r, window.__latencePorte); });
+        if (window.__empreinteDoublon && corps.empreinte === window.__empreinteDoublon) return rep({ ok: true, doublon: true, facture_id: 'x' });
+        return rep(porteAjout ?? { ok: true, moteur: 'n8n' });
+      }
       if (u.pathname === '/ajout') {
         // Plusieurs factures (25/12/2026) : `window.__suiteAjout` = les réponses dans l'ordre (`coupe` : réseau coupé) ; `window.__latenceAjout` en ms.
         if (window.__latenceAjout) await new Promise((r) => { setTimeout(r, window.__latenceAjout); });
@@ -2266,6 +2272,25 @@ test('DEP-7b un espace qui lit par n8n : 5 fichiers au plus', async ({ page }) =
   await choisirFichiers(fenetre, beaucoupDePdf(7));
   await expect(lignesDepot(fenetre)).toHaveCount(5);
   await expect(fenetre.locator('[data-role="trop-de-fichiers"]')).toHaveText('5 fichiers au plus par envoi : 2 fichiers n’ont pas été pris.');
+});
+
+test('DEP-7c le premier fichier est un doublon : la limite de 5 tient quand même', async ({ page }) => {
+  const fenetre = await ouvrirDepot(page);
+  const fichiers = beaucoupDePdf(7);
+  await page.evaluate((e) => { window.__empreinteDoublon = e; }, createHash('sha256').update(fichiers[0].buffer).digest('hex'));
+  await choisirFichiers(fenetre, fichiers);
+  await expect(lignesDepot(fenetre)).toHaveCount(5);
+});
+
+test('DEP-11 « Envoyer » reste éteint tant qu’un ajout de fichiers est en file', async ({ page }) => {
+  const fenetre = await ouvrirDepot(page);
+  await choisirFichiers(fenetre, beaucoupDePdf(1));
+  await expect(envoyer(fenetre)).toBeEnabled();
+  await page.evaluate(() => { window.__latencePorte = 1500; });
+  await choisirFichiers(fenetre, beaucoupDePdf(7)); // plus de 5 : la porte est interrogée, l'ajout attend
+  await expect(envoyer(fenetre)).toBeDisabled();
+  await expect(lignesDepot(fenetre)).toHaveCount(5);
+  await expect(envoyer(fenetre)).toBeEnabled();
 });
 
 test('DEP-9 mode test : chaque facture nouvelle est marquée « test » avant la suivante', async ({ page }) => {
