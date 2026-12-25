@@ -1,0 +1,21 @@
+/* L'aide de l'appli (js/aide/) : chargée seulement à l'ouverture. Couleur d'accent et échelle de css/tokens.css. */
+.aide-page { max-width: 820px; }
+.aide-page h1 { font-size: var(--fs-page); margin-bottom: var(--esp-4); }
+.aide-page h2 { font-size: var(--fs-section); margin: var(--esp-7) 0 var(--esp-4); scroll-margin-top: 120px; }
+.aide-page p, .aide-page li { line-height: var(--interligne); }
+.aide-page ul, .aide-page ol { padding-left: var(--esp-6); }
+.aide-sections { display: grid; gap: var(--esp-5); margin-top: var(--esp-5); }
+.aide-section, .aide-dans, .aide-lies { border: 1px solid var(--bordure); border-radius: var(--rayon-carte); padding: var(--esp-4) var(--esp-5); }
+.aide-section h2, .aide-lies h2 { margin-top: 0; }
+.aide-section li, .aide-lies li { margin: var(--esp-2) 0; }
+.aide-page a { color: var(--texte); text-decoration: underline; text-decoration-color: var(--accent); text-decoration-thickness: 2px; }
+.aide-chemin { margin-bottom: var(--esp-4); }
+.aide-dans { margin-top: var(--esp-5); }
+.aide-dans > p { font-weight: var(--poids-moyen); }
+.aide-dans button { border: 0; background: transparent; color: var(--texte); font: inherit; cursor: pointer; padding: var(--esp-1) 0; text-align: left; text-decoration: underline; text-decoration-color: var(--accent); text-decoration-thickness: 2px; }
+.aide-partie { border-top: 1px solid var(--bordure); margin-top: var(--esp-7); }
+.aide-partie ol > li { margin-bottom: var(--esp-6); }
+.aide-image { display: block; max-width: 100%; height: auto; margin-top: var(--esp-3); border: 1px solid var(--bordure); border-radius: var(--rayon-carte); }
+.aide-savoir { display: flex; gap: var(--esp-4); align-items: flex-start; border-left: 4px solid var(--accent); background: var(--survol); border-radius: var(--rayon); padding: var(--esp-3) var(--esp-4); }
+.aide-savoir p { margin: 0; }
+.aide-lies { margin-top: var(--esp-7); }

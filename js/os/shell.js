@@ -19,6 +19,10 @@ import { ajouterPhotosConnexion } from './connexion-photos.js';
 import { moyensSurLEcran } from './connexion-ecrans.js';
 import { saisieAssezLongue, limiterGroupes, fusionnerStatuts, texteErreurModule, iconeDuType, routeResultats, texteAucunResultat, ordonnerGroupes, EVENEMENT_RECHERCHE } from './recherche-logique.js';
 
+/** Les parties de l'aide : identifiant de section, et les modules (ou préfixes de route) qui y mènent. */
+const SECTIONS_AIDE = [['achats', /^achats(factures|chantiers)$/], ['tresorerie', /^tresorerie$/], ['previsionnel', /^previsionnel$/]];
+const segmentCourant = () => routeDeLAdresse().split('/')[0];
+
 // Routes sans entrée de menu -> entrée allumée à leur place (l'écran principal de leur module).
 /** Écrans d'une « application de module » (règle générale du 27/11/2026, docs/consignes-ui.md) : pas de menu à gauche ni de barre du haut de la coque ; l'écran porte son propre en-tête
  *  (maison › nom de l'appli à gauche, statistiques puis roue dentée à droite). La maison de l'en-tête ramène à l'accueil de l'espace, où le menu revient. */
@@ -543,7 +547,14 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
     if (e.key !== 'Enter' || recherche.entree.getAttribute('aria-activedescendant')) return;
     recherche.element.querySelector('.suggestion')?.click();
   });
-  const barreOutils = h('div', { class: 'barre-outils' }, recherche.element);
+  // L'aide (25/12/2026, js/aide/) : un bouton seulement si la personne a un module qui a des articles ; il ouvre la partie de l'écran où l'on est. Rien n'est chargé avant le clic.
+  const boutonAide = idsModules.some((id) => SECTIONS_AIDE.some(([, re]) => re.test(id)))
+    ? h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-aide', dataset: { role: 'ouvrir-aide' }, onclick: () => {
+      const section = SECTIONS_AIDE.find(([, re]) => re.test(segmentCourant()))?.[0];
+      naviguer(section ? `aide/${section}` : 'aide');
+    } }, icone('circle-help', { taille: 16 }), 'Aide')
+    : null;
+  const barreOutils = h('div', { class: 'barre-outils' }, recherche.element, boutonAide);
 
   const marqueHaut = h('a', { class: 'barre-haut-marque', href: lien(accueil) });
   const remplirMarqueHaut = () => { remplir(marqueHaut, logoEspace(client.logo, 22, 'barre-haut-logo'), h('span', {}, ...nomEspace(client))); marqueHaut.setAttribute('aria-label', libelleAccueil()); };

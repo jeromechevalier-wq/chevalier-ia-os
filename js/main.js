@@ -352,6 +352,18 @@ function afficherRoute(route) {
       });
       return null;
     };
+  } else if (segs[0] === 'aide') { // L'aide (25/12/2026) : écran de la coque, chargé à la demande (rien de plus au démarrage) ; elle ne montre que les articles des modules de la personne
+    cle = `aide:${segs[1] ?? ''}`;
+    afficher = () => {
+      import('./aide/ecran.js').then((mod) => {
+        if (!session || session.vue?.cle !== cle) return; // l'utilisateur est déjà ailleurs
+        mod.monterAide(coquille.contenu, { cible: segs[1] ?? '', modules: MODULES.filter((m) => !modulesCachesSession.includes(m.id)).map((m) => m.id) });
+      }).catch((e) => {
+        console.warn(e);
+        if (session?.vue?.cle === cle) { vider(coquille.contenu); coquille.contenu.append(h('p', { class: 'erreur', role: 'alert' }, 'Impossible d’ouvrir cet écran pour le moment. Réessaie.')); }
+      });
+      return null;
+    };
   } else if (segs[0] === 'journal' && segs.length === 1) { // Journal des modifications : écran de la coque, servi même sans le module Affaires
     cle = 'journal';
     afficher = () => rendreJournal(coquille.contenu);
