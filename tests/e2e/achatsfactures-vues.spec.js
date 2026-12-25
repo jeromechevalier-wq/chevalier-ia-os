@@ -281,16 +281,16 @@ test('P2.16 boutons conservés : « Exporter » exporte ce qui est affiché (vue
   await expect(page.getByRole('link', { name: 'Valider à la suite' })).toHaveCount(0);
 });
 
-test('P2.17 recherche, filtres et tri conservés : 13 groupes de filtres dans l’ordre, étoiles, entonnoirs, « Trier par », 9 en-têtes ; le tri est rangé dans tri.achatsfactures, jamais dans vue.achatsfactures', async ({ page }) => {
+test('P2.17 recherche, filtres et tri conservés : 13 groupes de filtres dans l’ordre, étoiles, entonnoirs, « Trier par », 8 en-têtes ; le tri est rangé dans tri.achatsfactures, jamais dans vue.achatsfactures', async ({ page }) => {
   await ouvrir(page);
-  // 20/12/2026 : plus de colonne « Statut » ; « BL », « Chantiers », « Catégories » après le montant ; « Décidée le/par » cachée par défaut (bouton « Colonnes »).
-  await expect(page.locator('thead th[data-colonne]')).toHaveCount(9);
+  // 20/12/2026 : plus de colonne « Statut » ; « BL », « Chantier » après le montant ; « Décidée le/par » cachée par défaut (bouton « Colonnes »).
+  await expect(page.locator('thead th[data-colonne]')).toHaveCount(8);
   expect(await page.locator('thead th[data-colonne]').evaluateAll((l) => l.map((x) => x.textContent.replace(/\s+/g, ' ').trim()))).toEqual(
-    ['Fournisseur', 'N°', 'Date', 'Chantier', 'Montant TTC', 'BL', 'Chantiers', 'Catégories', 'Contrôles']);
+    ['Fournisseur', 'N°', 'Date', 'Nom du chantier', 'Montant TTC', 'BL', 'Chantier', 'Contrôles']);
   await page.locator('[data-action="filtres"]').click();
   const dialogue = page.getByRole('dialog');
   expect(await dialogue.locator('.filtres-corps [data-groupe]').evaluateAll((l) => l.map((x) => x.dataset.groupe))).toEqual(
-    ['fournisseur', 'numero', 'date', 'chantier', 'montant', 'statut', 'decision', 'avbl', 'avchantiers', 'avcategories', 'malgreAlerte', 'controles', 'tests']);   // 20/12/2026 : + les trois colonnes d'avancement et « acceptée malgré une alerte »
+    ['fournisseur', 'numero', 'date', 'chantier', 'montant', 'statut', 'decision', 'avbl', 'avetape', 'malgreAlerte', 'controles', 'tests']);   // 20/12/2026 : + les colonnes d'avancement et « acceptée malgré une alerte »
   expect(await dialogue.locator('[data-action="basculer-favori"]').count()).toBeGreaterThan(0); // les étoiles des favoris
   await capturer(page, 'P2.17-fenetre-filtres');
   await dialogue.getByRole('button', { name: 'Appliquer' }).click();
@@ -299,10 +299,10 @@ test('P2.17 recherche, filtres et tri conservés : 13 groupes de filtres dans l�
   await expect(page.getByRole('dialog')).toBeVisible();
   await expect(page.getByRole('dialog').locator('[data-groupe="montant"]')).toBeInViewport();
   await page.keyboard.press('Escape');
-  // « Trier par » : 4 critères ; le clic sur chacun des 9 en-têtes trie
+  // « Trier par » : 4 critères ; le clic sur chacun des 8 en-têtes trie
   expect(await page.locator('select[aria-label="Trier par"] option').allTextContents()).toEqual(
     ['Trier par : Date de la facture', 'Trier par : Fournisseur', 'Trier par : Montant', 'Trier par : Numéro']);
-  for (const c of ['fournisseur', 'numero', 'date', 'chantier', 'montant', 'avbl', 'avchantiers', 'avcategories', 'controles']) {
+  for (const c of ['fournisseur', 'numero', 'date', 'chantier', 'montant', 'avbl', 'avetape', 'controles']) {
     await page.locator(`[data-tri="${c}"]`).click();
     await expect(page.locator(`th[data-colonne="${c}"]`)).not.toHaveAttribute('aria-sort', 'none');
   }

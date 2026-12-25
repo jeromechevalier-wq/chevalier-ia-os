@@ -80,7 +80,7 @@ test('4. l’ancien « inclure » de l’état de l’écran est écrit comme st
 });
 
 test('les noms de paramètres sont ceux du brief (jamais renommés)', () => {
-  assert.deepEqual(SCHEMA_FACTURES.map((c) => c.param), ['tri', 'sens', 'statut', 'fournisseur', 'chantier', 'numero', 'date_du', 'date_au', 'montant_min', 'montant_max', 'decidee_du', 'decidee_au', 'controles', 'bl', 'chantiers_faits', 'categories_faites', 'malgre_alerte', 'tests', 'q']);
+  assert.deepEqual(SCHEMA_FACTURES.map((c) => c.param), ['tri', 'sens', 'statut', 'fournisseur', 'chantier', 'numero', 'date_du', 'date_au', 'montant_min', 'montant_max', 'decidee_du', 'decidee_au', 'controles', 'bl', 'etape_chantier', 'chantiers_faits', 'categories_faites', 'malgre_alerte', 'tests', 'q']);
 });
 
 test('2. une seule lecture d’un montant : celle des filtres de l’écran (« 1e3 », « .5 », « 100. » comme à l’écran) ; au-delà de 12 chiffres, ignoré', () => {
