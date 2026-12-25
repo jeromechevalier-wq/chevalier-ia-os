@@ -128,6 +128,8 @@ const RPC_DE_LECTURE = new Set(['lister_preferences_personnes', 'lister_favoris_
   'unite_reference_impact',
   // 195 : le rapport des achats par catégorie (fonction stable, lecture seule), et 203 : les factures de sa ligne jaune.
   'rapport_categories_achat', 'rapport_categories_factures',
+  // 189 : « la base sait-elle faire compter une saisie sans PDF ? » (fonction stable, lue à chaque « + Facture »).
+  'facture_meme_a_trancher',
   // Préférences d'affichage de la personne (colonnes, vues) : elles ne changent aucune donnée lue par les écrans.
   'enregistrer_preference_personne', 'retirer_preference_personne']);
 // Relecture Fable (PR 1158) : sur la porte, seulement les deux lectures connues (la recherche des achats ; la demande d'« état », sur les deux actions qui en ont une).

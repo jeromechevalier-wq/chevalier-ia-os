@@ -8,7 +8,7 @@ const fenetre = (page) => page.locator('.voile-dialogue .dialogue');
 const enregistrer = (page) => fenetre(page).getByRole('button', { name: 'Enregistrer' });
 const appels = (page) => page.evaluate(() => window.__saisies);
 
-/** `o` : { vue (false : base sans 121), reponse, refus, listesEnPanne, sansFournisseur, supabase, modeTest, theme } */
+/** `o` : { vue (false : base sans 121), sans189 (refus du serveur à la sonde), reponse, refus, listesEnPanne, sansFournisseur, supabase, modeTest, theme } */
 async function ouvrir(page, o = {}) {
   await page.setViewportSize({ width: 1400, height: 900 });
   await ecrireDocument('base_parametres/connexion', o.supabase ? FICHE(https('essai.supabase.co')) : FICHE());
@@ -29,6 +29,7 @@ async function ouvrir(page, o = {}) {
     window.__accesBase.fetchImpl = async (url, init = {}) => {
       const u = new URL(url);
       if (u.pathname === '/rest/v1/v_factures_a_reclamer') return window.__opt.vue === false ? rep({ code: 'relation_inconnue', message: 'Table ou vue inconnue.' }, 404) : rep([]);
+      if (u.pathname === '/rest/v1/rpc/facture_meme_a_trancher') return window.__opt.sans189 ? rep({ code: window.__opt.sans189, message: 'Fonction.' }, window.__opt.sans189 === 'fonction_inconnue' ? 404 : 403) : rep(false);
       if (window.__opt.listesEnPanne && u.pathname === '/rest/v1/fournisseurs' && u.searchParams.get('archive_le')) return rep({ message: 'panne' }, 500);
       if (u.pathname === '/action/saisir_facture_main') {
         window.__saisies.push(JSON.parse(init.body));
@@ -96,7 +97,7 @@ test('SM-C3 « J’ai le PDF » au clavier : la fenêtre PDF d’aujourd’hui',
   await expect(fenetre(page).getByRole('button', { name: 'Envoyer' })).toBeDisabled();
 });
 
-for (const [nom, o] of [['base sans la saisie à la main', { vue: false }], ['connexion Supabase', { supabase: true }]]) {
+for (const [nom, o] of [['base sans la saisie à la main', { vue: false }], ['base sans la 189', { sans189: 'fonction_inconnue' }], ['serveur pas encore à jour', { sans189: 'fonction_refusee' }], ['connexion Supabase', { supabase: true }]]) {
   test(`SM-C4 ${nom} : la fenêtre PDF s’ouvre directement`, async ({ page }) => {
     await ouvrir(page, o);
     await page.locator('[data-action="ajouter-facture"]').click();

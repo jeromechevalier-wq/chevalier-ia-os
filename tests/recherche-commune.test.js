@@ -103,6 +103,7 @@ const LISTES = [
   ['Chantiers, filtre Nom', (n, s) => Chantiers.filtrerChantiers([{ ...chantier(null), nom: n }], { nom: s }).length === 1],
   ['Factures', (n, s) => Factures.filtrer([facture(n)], { recherche: s }).length === 1],
   ['Agences et chantiers d’une facture', (n, s) => filtrerOptions([{ id: 'x', libelle: n }], s).options.length === 1],
+  ['Saisie à la main : fournisseur sous son nom court', (n, s) => filtrerOptions([{ id: 'x', libelle: 'Tiers', recherche: n }], s).options.length === 1],
   ['Affectation : chantiers', (n, s) => chantiersOuverts([chantier(n)], s).length === 1],
   ['Comptes d’une facture', (n, s) => comptesDuMenu([{ id: 'c', numero: '601000', libelle: n, utile: true, archive: false }], { saisie: s }).utiles.length === 1],
   ['Clients proposés', (n, s) => clientsSuggeres([{ client: n }], s).length === 1 || n === s],
@@ -244,6 +245,7 @@ const CHAMPS = {
   'js/modules/achatsfactures/ecran.js': 'Factures',
   'js/modules/achatsfactures/examiner.js': 'Agences et chantiers d’une facture',
   'js/modules/achatsfactures/fenetres.js': 'Agences et chantiers d’une facture',
+  'js/modules/achatsfactures/saisie-main.js': 'Saisie à la main : fournisseur sous son nom court', // fournisseur, agence et chantier : tous par filtrerOptions
   'js/modules/achatsfournisseurs/ecran.js': 'Fournisseurs',
   'js/modules/courrier/ecran-liste.js': 'Courrier',
   'js/modules/crm/barre-liste.js': '=le composant, sans comparaison',

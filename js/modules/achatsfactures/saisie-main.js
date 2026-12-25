@@ -9,15 +9,23 @@ import { GENRE_CHANTIER, favorisEnTete } from '../achatscommun/favoris.js';
 import { chargerFavoris, estFavori } from '../achatscommun/favoris-partages.js';
 import { filtrerOptions, optionsChantiers, chantierAcceptable, decouperSurligne } from './agences.js';
 import { TABLE_CHANTIERS, TABLE_AGENCES, COLONNES_CHANTIERS_EXAMINER, COLONNES_AGENCES_EXAMINER, VUE_A_RECLAMER } from './logique.js';
-import { TABLE_FICHES_FOURNISSEURS, COLONNES_FICHES_FOURNISSEURS } from './donnees.js';
+import { TABLE_FICHES_FOURNISSEURS, COLONNES_FICHES_FOURNISSEURS, sonderSaisieQuiCompte } from './donnees.js';
 import { PHRASES_SERVEUR, PHRASE_HT_CHANTIER, agencesDuFournisseur, corpsSaisie, examinerSaisie, montantAffiche, nomAgence } from './saisie-main-logique.js';
 
 export const PHRASE_LISTES_ILLISIBLES = 'Impossible de lire les fournisseurs et les chantiers. Rien n’est enregistré.';
 
-/** La base sait-elle enregistrer une facture à la main ? Non : connexion Supabase, ou base sans la vue « à réclamer » (121). Une panne passagère ne cache pas le choix. */
+/**
+ * La base sait-elle enregistrer une facture à la main ET la faire compter ? Non : connexion Supabase, base sans la vue « à réclamer » (121) ou sans la migration 189
+ * (ou serveur qui n'ouvre pas encore sa fonction à l'écran). Une panne passagère ne cache pas le choix.
+ */
 export async function saisiePossible(client) {
   if (!client || estBaseSupabase(client)) return false;
-  try { await client.lire(VUE_A_RECLAMER, { colonnes: ['facture_id'], tri: ['facture_id'], pagesMax: 1 }); return true; } catch (e) { return !vueAbsente(e); }
+  const absent = (e) => vueAbsente(e) || ['fonction_inconnue', 'fonction_refusee'].includes(e?.codeServeur);
+  try {
+    await client.lire(VUE_A_RECLAMER, { colonnes: ['facture_id'], tri: ['facture_id'], pagesMax: 1 });
+    await sonderSaisieQuiCompte(client);
+    return true;
+  } catch (e) { return !absent(e); }
 }
 
 /** Les deux choix. Rend 'pdf', 'main' ou null (croix, Échap). */
@@ -59,10 +67,10 @@ function chantiersProposes(chantiers, saisie) {
 }
 
 /**
- * La fenêtre « Ajouter une facture fournisseur ». `client` : lectures ; `actions` : couche des actions métier.
+ * La fenêtre « Ajouter une facture fournisseur ». `client` : lectures ; `donnees` : les données des factures (l'écriture y est).
  * Rend { ok: true, resultat: { reponse, chantier } } après un enregistrement, sinon null.
  */
-export function fenetreSaisieMain({ client, actions }) {
+export function fenetreSaisieMain({ client, donnees }) {
   const v = { fournisseurId: null, date: '', ttc: '', ht: '', chantierId: null, agenceId: null, agenceObligatoire: false };
   const touches = new Set(); // on ne reproche une case vide ou fausse qu'après l'avoir quittée
   let listes = null;
@@ -149,7 +157,7 @@ export function fenetreSaisieMain({ client, actions }) {
     try { listes = await lireListes(client); } catch (e) {
       console.warn('Saisie à la main : listes illisibles', e?.code ?? e?.message);
       remplir(zone, h('p', { class: 'saisie-alerte', role: 'alert', dataset: { etat: 'listes-illisibles' } }, PHRASE_LISTES_ILLISIBLES),
-        h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'reessayer' }, onclick: () => { void charger(); } }, 'Réessayer'));
+        h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'reessayer' }, onclick: () => charger() }, 'Réessayer'));
       return;
     }
     formulaire();
@@ -159,6 +167,6 @@ export function fenetreSaisieMain({ client, actions }) {
     titre: 'Ajouter une facture fournisseur', libelle: 'Enregistrer', classe: 'dialogue-formulaire dialogue-saisie-main',
     contenu: (maj) => { majBouton = maj; void charger(); return [zone]; },
     pret: () => !!listes && examinerSaisie(v).complet,
-    executer: async () => ({ reponse: await actions.appelerActionMetier('saisir_facture_main', corpsSaisie(v)), chantier: !!v.chantierId }),
+    executer: async () => ({ reponse: await donnees.saisirFactureMain(corpsSaisie(v)), chantier: !!v.chantierId }),
   });
 }

@@ -112,7 +112,9 @@ export const RPC_NAVIGATEUR = Object.freeze(['lister_favoris_os', 'basculer_favo
   // 203 (25/12/2026) : les factures comptées dans la ligne « Catégorie à choisir » du rapport (lecture seule) : l'écran seulement, pas l'assistant, jamais n8n.
   'rapport_categories_factures',
   // 187 (rentabilité) : les factures d'UN chantier avec leurs catégories (le détail du chiffre « Achats »). Lecture seule (fonction stable) ; ouverte AVANT l'écran.
-  'rentabilite_factures_chantier']);
+  'rentabilite_factures_chantier',
+  // 189 (saisie sans PDF) : lue par « + Facture » pour savoir si la base sait faire compter une saisie (fonction stable, lecture seule, déjà permise au rôle porte ; jamais n8n).
+  'facture_meme_a_trancher']);
 /**
  * Tables et vues que le NAVIGATEUR peut lire (relecture Fable du 26/11/2026 : sans cette liste, il lisait tout ce que le rôle `porte` voit, par exemple
  * les favoris ou les tickets d'un autre compte). Relevé exact des lectures des écrans (grep de `.lire(` dans les dossiers js/modules/achats… et js/modules/tableauachats/,

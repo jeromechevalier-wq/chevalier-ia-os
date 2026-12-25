@@ -20,7 +20,7 @@ export function surFactureAjoutee(f) {
 let ouverte = false; // jamais deux fenêtres d'ajout en même temps
 /** La fenêtre « Je la saisis à la main » : même règle « test » que pour un PDF (A64), même relecture des listes. */
 async function saisirALaMain(donnees) {
-  const r = await fenetreSaisieMain({ client: clientBase(), actions: actionsBase() });
+  const r = await fenetreSaisieMain({ client: clientBase(), donnees: donnees() });
   if (!r?.ok) return;
   const { reponse, chantier } = r.resultat;
   let test = null;
