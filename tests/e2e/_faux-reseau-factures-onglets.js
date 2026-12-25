@@ -280,6 +280,8 @@ export async function poserFauxReseau(page, options = {}) {
       // AF3b : les deux vues de l'affectation (migration 100), seulement avec `affectation: true` (sinon 404 : base sans 100, la fiche d'avant). Rien n'est posé :
       // chaque ligne de a1 est « à choisir » (venue de rien), les autres factures ont une rangée « toute la facture ».
       // Liste des factures (20/12/2026, migration 135) : l'avancement par facture. Sans `window.__faux.avancement` : 404 (base sans 135, la liste se replie) ; 'panne' : 500.
+      // Une seule colonne « Chantier » (25/12/2026, migration 204) : la même rangée, avec les colonnes `etape_*`. `window.__faux.sans204` : 404 (base sans 204, la liste lit 135).
+      if (u.pathname === '/rest/v1/v_factures_avancement_etape') return faux.avancement === 'panne' ? rep({ message: 'panne' }, 500) : faux.avancement && !faux.sans204 ? liste(faux.avancement) : rep({ code: 'relation_inconnue', message: 'Table ou vue inconnue.' }, 404);
       if (u.pathname === '/rest/v1/v_factures_avancement') return faux.avancement === 'panne' ? rep({ message: 'panne' }, 500) : faux.avancement ? liste(faux.avancement) : rep({ code: 'relation_inconnue', message: 'Table ou vue inconnue.' }, 404);
       if (affectation && u.pathname === '/rest/v1/v_affectation_endroits') return liste([]);
       if (affectation && u.pathname === '/rest/v1/v_affectation_lignes') {

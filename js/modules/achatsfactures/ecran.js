@@ -64,12 +64,13 @@ const CLASSE_STATUT = { a_valider: 'badge-attention', acceptee: 'badge-succes', 
 const BULLE_POURQUOI_AUCUNE = 'Aucune alerte.';
 const BULLE_POURQUOI_DECIDEE = 'Facture déjà décidée : plus de contrôle.';
 const BULLE_POURQUOI_NON_FAITS = 'Contrôles non faits dans la liste : ouvre la facture.';
-// Liste des factures (20/12/2026, page à vues) : la colonne « Statut » a disparu ; après « Montant TTC », les trois colonnes d'avancement (ordre et mots des étapes de la fiche) ;
+// Liste des factures (20/12/2026, page à vues) : la colonne « Statut » a disparu ; après « Montant TTC », les colonnes d'avancement « BL » et « Chantier » (25/12/2026 : une seule,
+// le rond « 3 · Chantier » de la fiche) ;
 // « Décidée le/par » est cachée par défaut (bouton « Colonnes »).
 const COLONNES_VUES = [
-  { id: 'fournisseur', libelle: 'Fournisseur' }, { id: 'numero', libelle: 'N°' }, { id: 'date', libelle: 'Date' }, { id: 'chantier', libelle: 'Chantier' },
+  { id: 'fournisseur', libelle: 'Fournisseur' }, { id: 'numero', libelle: 'N°' }, { id: 'date', libelle: 'Date' }, { id: 'chantier', libelle: 'Nom du chantier' },
   { id: 'montant', libelle: 'Montant TTC', classe: 'col-montant' },
-  ...COLONNES_AVANCEMENT_FILTRE.map((c) => ({ id: c.id, libelle: c.libelle, classe: 'col-avancement' })),
+  ...COLONNES_AVANCEMENT_FILTRE.map((c) => ({ id: c.id, libelle: c.libelle, libelleListe: c.libelleListe, remplace: c.remplace, classe: 'col-avancement' })),
   { id: 'decision', libelle: 'Décidée le/par', surDemande: true },
   { id: 'controles', libelle: 'Contrôles', classe: 'col-pastille' },
   { id: 'pourquoi', libelle: 'Détail des contrôles', classe: 'col-pourquoi', surDemande: true, sansTri: true },
@@ -93,7 +94,7 @@ export function dessinerEtatAcces(zone, etat, relancer) {
 }
 
 /**
- * Fenêtre « Filtres » (vue table, A39) : un groupe par colonne, dans l'ordre des colonnes du tableau. Fournisseur et Chantier : valeurs (plusieurs possibles, favoris en haut
+ * Fenêtre « Filtres » (vue table, A39) : un groupe par colonne, dans l'ordre des colonnes du tableau. Fournisseur et Nom du chantier : valeurs (plusieurs possibles, favoris en haut
  * avec leur étoile) ; N° : contient ; Date : du … au … ; Montant TTC : de … à … ; Statut : valeurs ; Décidée le : du … au … ; Contrôles : Tous / Oui / Non.
  * `groupe` : colonne sur laquelle ouvrir la fenêtre (clic sur l'entonnoir de son en-tête). La recherche garde son propre champ.
  * Renvoie les nouveaux critères, ou null si on ferme sans choisir. Les étoiles se mettent à jour pendant que la fenêtre est ouverte (le magasin des favoris prévient).
@@ -136,7 +137,7 @@ async function fenetreFiltres(criteres, valeurs, listes, magasin, groupe = null,
     return { element: h('fieldset', { class: 'bloc-champ groupe-cases', dataset: { genre, filtre: cle, groupe: colonne, type: 'valeurs' } }, h('legend', { class: 'etiquette' }, titre), corps), dessiner };
   };
   const fournisseurs = groupeFavoris('fournisseur', 'fournisseurs', 'Fournisseur', valeurs.fournisseurs, listes.fournisseur, GENRE_ENTREPRISE);
-  const chantiers = groupeFavoris('chantier', 'chantiers', 'Chantier', valeurs.chantiers, listes.chantier, GENRE_CHANTIER);
+  const chantiers = groupeFavoris('chantier', 'chantiers', 'Nom du chantier', valeurs.chantiers, listes.chantier, GENRE_CHANTIER);
   // Statut : trois valeurs (3 au plus) : cases en ligne.
   const statuts = h('fieldset', { class: 'bloc-champ groupe-cases', dataset: { filtre: 'statuts', groupe: 'statut', type: 'valeurs' } }, h('legend', { class: 'etiquette' }, mots.etat),
     h('div', { class: 'cases' }, STATUTS.map((st) => h('label', { class: 'case' },
@@ -153,7 +154,7 @@ async function fenetreFiltres(criteres, valeurs, listes, magasin, groupe = null,
     groupeIntervalle({ type: 'montant', cle: 'montant', libelle: 'Montant TTC', de: brouillon.montantDe, a: brouillon.montantA, cles: { de: 'montantDe', a: 'montantA' }, surChange: ({ de, a }) => { brouillon = { ...brouillon, montantDe: de, montantA: a }; } }),
     statuts,
     groupeIntervalle({ type: 'date', cle: 'decision', libelle: mots.le, de: brouillon.decideeDu, a: brouillon.decideeAu, cles: { de: 'decideeDu', a: 'decideeAu' }, surChange: ({ de, a }) => { brouillon = { ...brouillon, decideeDu: de, decideeAu: a }; } }),
-    // Liste des factures (20/12/2026) : les trois colonnes d'avancement, puis « acceptée malgré une alerte » (l'ancienne vue fournie est devenue un filtre).
+    // Liste des factures (20/12/2026) : les colonnes d'avancement, puis « acceptée malgré une alerte » (l'ancienne vue fournie est devenue un filtre).
     ...COLONNES_AVANCEMENT_FILTRE.map((c) => h('label', { class: 'bloc-champ', dataset: { groupe: c.id, filtre: c.cle } }, h('span', { class: 'etiquette' }, `${c.libelle} (avancement)`),
       h('select', { class: 'champ', dataset: { cle: c.cle }, onchange: (e) => { brouillon = { ...brouillon, [c.cle]: e.target.value }; } },
         CHOIX_FILTRE_AVANCEMENT.map(([v, texte]) => h('option', { value: v, selected: (brouillon[c.cle] || '') === v }, texte))))),
@@ -418,7 +419,7 @@ export function rendreEcran(conteneur, { vues = {}, memoire = memoireFactures } 
   }
 
   /**
-   * Une case d'avancement (BL, Chantiers, Catégories) : la pastille « 50 % » ou « 100 % ✓ » de la fiche ; « – ⓘ » quand la fiche montre « – ⓘ » (même bulle) ;
+   * Une case d'avancement (BL, Chantier) : la pastille « 50 % » ou « 100 % ✓ » de la fiche ; « – ⓘ » quand la fiche montre « – ⓘ » (même bulle) ;
    * un tiret simple pour une facture rejetée. Jamais une case vide.
    */
   function caseAvancement(f, c) {
@@ -448,7 +449,7 @@ export function rendreEcran(conteneur, { vues = {}, memoire = memoireFactures } 
       ...Object.fromEntries(COLONNES_AVANCEMENT_FILTRE.map((c) => [c.id, caseAvancement(f, c)])),
       numero: h('td', { dataset: { libelle: 'N°', role: 'numero' } }, ouManque(f.numero, lecturePasFinie(f)?.bulle ?? BULLES_CASES.numero, 'N°'), etiquetteAvoir(f)),
       date: h('td', { dataset: { libelle: 'Date', role: 'date' } }, ouManque(dateFr(f.date_facture), bulleNonLue(f), 'Date')),
-      chantier: h('td', { dataset: { libelle: 'Chantier', role: 'chantier' } }, ouManque(f.chantiers?.nom, bulleChantier(f, allume ? MOTS_LISTE_SANS_VALIDATION : null), 'Chantier')),
+      chantier: h('td', { dataset: { libelle: 'Nom du chantier', role: 'chantier' } }, ouManque(f.chantiers?.nom, bulleChantier(f, allume ? MOTS_LISTE_SANS_VALIDATION : null), 'Nom du chantier')),
       montant: h('td', { class: 'montant', dataset: { libelle: 'Montant TTC', role: 'montant' } }, ouManque(eurosFacture(f.montant_ttc, f), bulleNonLue(f), 'Montant TTC')),
       statut: h('td', { dataset: { libelle: 'Statut' } }, h('span', { class: `badge ${CLASSE_STATUT[f.statut] ?? ''}` }, `${(allume ? ETATS_FACTURE[f.statut] : LIBELLE_STATUT[f.statut]) ?? f.statut}${f.statut === 'acceptee' && f.acceptee_malgre_alerte ? ' malgré alerte' : ''}`)),
       decision: allume ? caseControlesPasses(f) : h('td', { dataset: { libelle: 'Décidée le/par', role: 'decision' } }, f.date_decision ? [dateHeureFr(f.date_decision), f.decide_par ? h('span', { class: 'aide' }, ` par ${f.decide_par}`) : null] : ouManque(null, bulleDecision(f), 'Décidée le/par')),
@@ -471,7 +472,7 @@ export function rendreEcran(conteneur, { vues = {}, memoire = memoireFactures } 
       h('div', { class: 'entete-colonne' },
         h('button', { type: 'button', class: 'tri', dataset: { tri: c.id }, onclick: () => changerTri(triApresClicColonne(tri, c.id)) },
           c.libelle, tri.critere === c.id ? icone(tri.sens === 'asc' ? 'arrow-up' : 'arrow-down', { taille: 12 }) : null),
-        entonnoirColonne({ colonne: c.id, libelle: c.libelle, filtree: colonneFiltree(criteres, c.id), auClic: (colonne) => ouvrirFiltres(colonne) }))));
+        entonnoirColonne({ colonne: c.id, libelle: c.libelleListe ?? c.libelle, filtree: colonneFiltree(criteres, c.id), auClic: (colonne) => ouvrirFiltres(colonne) }))));
     return h('div', { class: 'zone-tableau' }, h('table', { class: 'tableau tableau-factures' },
       h('thead', {}, h('tr', {}, entetes,
         h('th', { scope: 'col', class: 'col-actions' }, h('span', { class: 'sr-only' }, 'Actions')))),

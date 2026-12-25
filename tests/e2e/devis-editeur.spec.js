@@ -722,7 +722,7 @@ test('ED8 quitter l’éditeur par le menu de gauche (« Affaires ») avec un ch
     champ.value = 'Terrasse';
     champ.dispatchEvent(new Event('input', { bubbles: true }));
   });
-  await page.locator('.menu-module[data-colonne-module="crm"]').click(); // depuis le 23/12/2026, « Affaires » est dans le menu du module Relations : c'est ce premier clic qui quitte l'éditeur
+  await page.locator('.menu-module[data-colonne-module="crm"]').click(); // depuis le 23/12/2026, « Affaires » est dans le menu du module Prospection : c'est ce premier clic qui quitte l'éditeur
   await expect(dialogue(page)).toContainText('Quitter sans enregistrer ?');
   await dialogue(page).getByRole('button', { name: 'Rester' }).click();
   await expect(page.locator('.page-editeur-devis[data-devis]')).toBeVisible();

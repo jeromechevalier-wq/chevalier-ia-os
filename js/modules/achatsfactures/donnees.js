@@ -10,7 +10,7 @@ import { avecSirenAffiche, reconnusValables, ibanReconnuDeLigne } from './contro
 import { favorisDeReponse } from '../achatscommun/favoris.js'; // directement : ce fichier est lu au démarrage, un relais de plus y compterait
 import { filtresBaseDeLaVue, appliquerVue, VUE_A_VALIDER } from './vues.js';
 import { compterAExaminer } from './compteur-menu.js';
-import { lireAvancement, ETATS_AVANCEMENT, poserAvancement, poserComptage, VUE_COMPTAGE, COLONNES_COMPTAGE, marquerAttenteLecture, TABLE_FACTURES, TABLE_CHANTIERS, TABLE_AGENCES, TABLE_LIGNES, COLONNES_LIGNES_CONTENU, PAQUET_LIGNES, VUE_IBANS_RECONNUS, COLONNES_VUE_RECONNUS, PAQUET_ORIGINES_IBAN, COLONNES_ORIGINES_IBAN, VUE_POINTS_ACQUITTES, COLONNES_POINTS_ACQUITTES, VUE_BONS_DEJA, COLONNES_BONS_DEJA, VUE_A_RECLAMER, TABLE_MEME_REFUS, lectureEnEchec } from './logique.js';
+import { lireAvancement, lireAvancementListe, ETATS_AVANCEMENT, poserAvancement, poserComptage, VUE_COMPTAGE, COLONNES_COMPTAGE, marquerAttenteLecture, TABLE_FACTURES, TABLE_CHANTIERS, TABLE_AGENCES, TABLE_LIGNES, COLONNES_LIGNES_CONTENU, PAQUET_LIGNES, VUE_IBANS_RECONNUS, COLONNES_VUE_RECONNUS, PAQUET_ORIGINES_IBAN, COLONNES_ORIGINES_IBAN, VUE_POINTS_ACQUITTES, COLONNES_POINTS_ACQUITTES, VUE_BONS_DEJA, COLONNES_BONS_DEJA, VUE_A_RECLAMER, TABLE_MEME_REFUS, lectureEnEchec } from './logique.js';
 import { peutAvoirRefusMeme, refusDe } from './controles.js';
 import { MAXIMUM_FACTURES } from './pastilles.js';
 import { lireEssais, lireFacturesTest } from '../achatscommun/base-supabase.js';
@@ -119,12 +119,13 @@ export function creerDonnees({ client, actions }) {
    * Une lecture des tests en échec ne casse jamais la liste.
    */
   // `ordreSeul` (25/12/2026) : l'appelant ne veut que les factures et leur ordre (navigateur « ‹ N sur M › ») : les saisies sans PDF, qui ne changent que les contrôles, ne sont pas lues.
-  async function chargerFactures({ interrupteur = null, ordreSeul = false } = {}) {
+  async function chargerFactures({ interrupteur = null, etape = true, ordreSeul = false } = {}) {
     const c = valeur(client);
-    // Liste des factures (20/12/2026) : l'avancement de chaque facture (vue 135), lu EN MÊME TEMPS que les factures. LA règle du chiffre du menu (logique.js, lireAvancement) :
+    // Liste des factures (20/12/2026) : l'avancement de chaque facture (vue 204, à défaut 135), lu EN MÊME TEMPS que les factures. LA règle du chiffre du menu (logique.js, lireAvancement) :
     // vue absente ou fermée par la porte : sans message (colonnes « – ⓘ », « Factures en cours » redevient « à valider ») ; panne ou lecture coupée : la liste RESTE ouverte
-    // (21/12/2026), Chantiers et Catégories disent « – ⓘ » « Avancement indisponible pour l'instant » ; le menu, lui, ne montre pas de chiffre.
-    const avancementEnCours = lireAvancement(c); // ne lève jamais
+    // (21/12/2026), les colonnes d'avancement disent « – ⓘ » « Avancement indisponible pour l'instant » ; le menu, lui, ne montre pas de chiffre.
+    // ne lèvent jamais ; vue 204 (25/12/2026), à défaut 135. `etape: false` (navigateur « ‹ N sur M › » qui ne trie pas sur la colonne « Chantier ») : 135 seule, une lecture.
+    const avancementEnCours = etape ? lireAvancementListe(c) : lireAvancement(c);
     const lue = await c.lire(TABLE_FACTURES, { colonnes: COLONNES_FACTURES, tri: [{ col: 'created_at', asc: false }, 'id'] });
     const chantiers = await c.lire(TABLE_CHANTIERS, { colonnes: COLONNES_CHANTIERS, tri: ['id'] }); // une erreur ici est celle de la liste : on ne montre pas des factures sans leur chantier
     let agences = [];
@@ -176,9 +177,9 @@ export function creerDonnees({ client, actions }) {
         const couples = await lireRefusMeme(c);
         if (couples.length) corrigee = corrigee.map((f) => { const r = refusDe(couples, f.id); return r.length ? { ...f, refus_meme: r } : f; });
       }
-      return { sansPdfLu: sansPdf !== null && illisibles !== null, liste: poser(poserAvancement(marquerTests(corrigee, tests, essais), avancement)), allume, complete, analysesLues: true, testsLus, message, fichesLues: fichesLues && agencesLues, agences: agencesDeLaListe, limiteLecture, avancementLu, avancementEnPanne };
+      return { sansPdfLu: sansPdf !== null && illisibles !== null, liste: poser(poserAvancement(marquerTests(corrigee, tests, essais), avancement, { etape: av.etape })), allume, complete, analysesLues: true, testsLus, message, fichesLues: fichesLues && agencesLues, agences: agencesDeLaListe, limiteLecture, avancementLu, avancementEnPanne };
     } catch {
-      return { liste: poser(poserAvancement(marquerTests(liste, tests, essais), avancement)), allume, complete, analysesLues: false, testsLus, message, fichesLues: fichesLues && agencesLues, agences: agencesDeLaListe, limiteLecture, avancementLu, avancementEnPanne };
+      return { liste: poser(poserAvancement(marquerTests(liste, tests, essais), avancement, { etape: av.etape })), allume, complete, analysesLues: false, testsLus, message, fichesLues: fichesLues && agencesLues, agences: agencesDeLaListe, limiteLecture, avancementLu, avancementEnPanne };
     }
   }
 

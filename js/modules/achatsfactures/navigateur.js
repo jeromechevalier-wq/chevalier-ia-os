@@ -3,7 +3,7 @@
 // Une facture qui n'est pas « à valider » (déjà décidée) n'a pas de navigateur. Rien n'est écrit ici.
 import { naviguer } from '../../os/router.js';
 import { lirePreference } from '../../os/ui.js';
-import { trier, lireTri, TRI_DEFAUT } from './logique.js';
+import { trier, lireTri, estEnCours, TRI_DEFAUT } from './logique.js';
 
 export const CLE_TRI_FACTURES = 'tri.achatsfactures';
 
@@ -28,8 +28,12 @@ export function navigationAutour(ids, id, aller) {
 /** Lit la liste (la même lecture que l'écran Factures) puis rend le navigateur ; null si rien à montrer. Une lecture en échec ne bloque jamais la page : pas de navigateur. */
 export async function lireNavigationFactures(id, { donnees, aller = (cible) => naviguer(`achatsfactures/examiner/${encodeURIComponent(cible)}`) }) {
   try {
-    const lue = await donnees().chargerFactures({ ordreSeul: true });
-    return navigationAutour(idsAValider(lue.liste, lirePreference(CLE_TRI_FACTURES, '')), id, aller);
+    const tri = lirePreference(CLE_TRI_FACTURES, '');
+    // La vue 204 n'est lue que si l'ordre en dépend : sinon la page d'une facture garde une seule lecture d'avancement.
+    const lue = await donnees().chargerFactures({ ordreSeul: true, etape: lireTri(tri).critere === 'avetape' });
+    const n = navigationAutour(idsAValider(lue.liste, tri), id, aller);
+    // `finies` : « à valider » mais plus rien à faire dessus : « ‹ n sur N › » les parcourt toujours, un rejet ne les ouvre pas.
+    return n && { ...n, finies: new Set(lue.liste.filter((f) => !estEnCours(f)).map((f) => f.id)) };
   } catch (e) {
     console.warn('Navigateur des factures : liste illisible', e?.code ?? e?.message);
     return null;
