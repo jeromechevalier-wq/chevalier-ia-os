@@ -5,10 +5,16 @@
 --   (3) retire le repère relecture_depot() : le serveur répond alors « pas_installee » sans rien lire.
 --   GARDE : si une migration plus récente que 151 redéfinit le cadenas des scans ou la vue d'historique, le script s'arrête avant toute écriture (la rejouer à la place).
 --   Pour tout remettre : migrations/151_relecture_depot.sql (rejouable).
-\set autres `d=""; for x in ../migrations outils/base/migrations migrations; do [ -f "$x/151_relecture_depot.sql" ] && d="$x" && break; done; [ -n "$d" ] && grep -lE "function public.factures_scans_cadenas|view public.v_historique_facture" "$d"/*.sql | sed 's#.*/##' | awk -F_ '$1+0 > 151' | wc -l || echo 1`
+\set autres `d=""; for x in ../migrations outils/base/migrations migrations; do [ -f "$x/151_relecture_depot.sql" ] && d="$x" && break; done; [ -n "$d" ] && grep -lE "function public.factures_scans_cadenas|view public.v_historique_facture" "$d"/*.sql | sed 's#.*/##' | awk -F_ '$1+0 > 151 && $1+0 != 194' | wc -l || echo 1`
 select ((:'autres')::int > 0) as stop \gset
 \if :stop
   \echo ARRÊT : une migration plus récente que 151 redéfinit le cadenas des scans ou la vue d historique (ou le dossier des migrations est introuvable). Rien n est fait.
+  select 1/0;
+\endif
+-- 194 (« Joindre le PDF ») redéfinit aussi le cadenas (sa propre branche) : si sa branche est en place, jouer D'ABORD scripts/194-revenir.sql (il remet le corps de 151) ; arrêt avant toute écriture.
+select (position('194 : début' in (select prosrc from pg_proc where oid = to_regprocedure('public.factures_scans_cadenas()'))) > 0) as stop194 \gset
+\if :stop194
+  \echo ARRÊT : la migration 194 est installée : joue d abord scripts/194-revenir.sql. Rien n est fait.
   select 1/0;
 \endif
 do $$ begin perform set_config('app.utilisateur', 'migration', false); end $$;
