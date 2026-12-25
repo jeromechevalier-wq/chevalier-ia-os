@@ -21,12 +21,15 @@
 //      d'avant perdue ni changée, journal en ajout seul, les lignes d'avant du modèle gardent leur identifiant ; rejoué : rien ne change, à UNE exception
 //      près : chaque rejeu de 120 repose cinq anciennes étiquettes que 129 retire aussitôt, soit exactement cinq lignes de journal par espace ;
 //   7. les fichiers de tests d'aujourd'hui passent sur une copie de la base A installée (sauf 15, qui rejoue 010 à sa façon, et 51, qui part
-//      d'une base sans aucun espace) ;
+//      d'une base sans aucun espace). Les tests écrits pour une base neuve (listes ALLUMES et SANS_FACTURE de E9) reçoivent l'état qu'ils
+//      demandent : interrupteur « contrôles passés » allumé sur leur copie, ou base A sans aucune facture, installée par le même flux ;
 //   8. RETOUR ARRIÈRE sur une copie de la base A juste après 050 (avant les migrations suivantes : 050-revenir ne défait que 050) :
 //      050-revenir puis les migrations d'avant, en une transaction : empreinte du schéma (script d'avant)
 //      IDENTIQUE à celle de la base A d'origine, mêmes données, mêmes lignes de structure (mêmes identifiants).
 // Lit l'historique Git : PAS dans la coche des tests (lancé à la main, comme tester-renommage.mjs et tester-porte.mjs) :
 //   node outils/base/tester-espace-partout.mjs [--depuis <sha>] [--garder]
+// Par la file d'attente du Mac : ajouter « --blocage 0 » (la durée maximale reste) : le serveur jetable est détaché par pg_ctl, la file ne voit pas
+// son travail et arrête à tort l'essai pendant E9 (tous les fichiers de tests, plusieurs dizaines de minutes).
 // <sha> : le commit d'AVANT 050 (défaut 9803be45 : main avant la PR, migrations 001 à 049). Avec --garder, les empreintes avant / après sont
 // écrites dans le dossier temporaire (empreinte-avant.txt, empreinte-apres.txt).
 // Prudence : refuse PGHOST / PGHOSTADDR / DATABASE_URL ; prise locale seulement (listen_addresses vide) ; arrêt par « pg_ctl stop -D » ;
@@ -191,6 +194,7 @@ function principal() {
   sql('postgres', 'create database base_a');
   for (let passe = 0; passe < 2; passe += 1) for (const f of anciennes) jouer('base_a', path.join(ANCIEN, 'migrations', f));
   sql('base_a', 'grant porte, robot_reflets, indicateurs to current_user with set true, inherit false');
+  copier('base_a', 'base_vide');   // la même base d'avant SANS aucune ligne d'essai, pour les tests de E9 qui demandent une base sans facture
   jouer('base_a', path.join(ANCIEN, 'tests', 'semis.sql'));
   const empreinteAvant = exiger(psql('base_a', ['-At', '-f', path.join(ANCIEN, 'empreinte-schema.sql')]), 'empreinte A avant');
   const avant = Object.fromEntries(ESPACES.map((e) => [e, releve('base_a', e)]));
@@ -217,16 +221,16 @@ function principal() {
   });
 
   // ———— Le flux d'installation (fichier pilote), chronométré, verrous relevés juste avant la fin.
-  const pilote = (fin) => {
+  const pilote = (fin, espaces = ESPACES) => {
     const lignes = ['\\set ON_ERROR_STOP on', 'begin;',
       `\\i ${path.join(ICI, 'scripts', '050-avant.sql')}`,
       `\\i ${path.join(dossierNeuf, n050)}`, ...jusqua050.map((f) => `\\i ${path.join(dossierNeuf, f)}`),
-      ...[MODELE, ...ESPACES].flatMap((e) => [`select set_config('app.espace_id', '${e}', true);`, `\\i ${path.join(ICI, 'scripts', '050-apres.sql')}`]),
+      ...[MODELE, ...espaces].flatMap((e) => [`select set_config('app.espace_id', '${e}', true);`, `\\i ${path.join(ICI, 'scripts', '050-apres.sql')}`]),
       "select set_config('app.espace_id', '', true);",
       "select 'VERROU|' || mode || '|' || count(*) from pg_locks where pid = pg_backend_pid() and locktype = 'relation' group by mode order by mode;",
       "select 'VERROU_EXCLUSIF_TABLES|' || count(*) from pg_locks l join pg_class c on c.oid = l.relation where l.pid = pg_backend_pid() and l.mode = 'AccessExclusiveLock' and c.relkind in ('r', 'p');",
       `${fin};`];
-    const p = path.join(racine, `pilote-${fin}.sql`);
+    const p = path.join(racine, `pilote-${fin}-${espaces.length}.sql`);
     fs.writeFileSync(p, `${lignes.join('\n')}\n`);
     return p;
   };
@@ -361,6 +365,19 @@ function principal() {
   });
 
   // ———— Les tests d'aujourd'hui sur une copie de la base A installée.
+  // Ces tests sont écrits pour une base NEUVE (tester.js) ; la base A est une base qui avait déjà des factures, et deux de ses états leur manquent :
+  //   - ALLUMES : ils demandent l'interrupteur « contrôles passés » allumé. 182 l'allume d'office sur une base neuve et le laisse ÉTEINT, exprès, sur une
+  //     base qui a des factures. Leur copie de la base A (avec ses données) est donc allumée par la commande écrite dans l'en-tête de 145, le geste prévu
+  //     pour un espace existant ;
+  //   - SANS_FACTURE : ils demandent une base où aucune facture n'a été rangée (182 : « CP-1 : base neuve » ; 146 compte les articles repris de TOUS les
+  //     espaces, ceux des données d'essai compris). Ils sont joués sur la base d'avant SANS données, passée par le même flux 050 puis les suivantes.
+  const ALLUMES = ['137_carnets_hausses.sql', '189_facture_main_compte.sql', '191_facture_main_oui_comptee.sql', '193_meme_facture_hors_taxe.sql',
+    '196_facture_main_controles.sql', '198_deux_factures_differentes.sql'];
+  const SANS_FACTURE = ['146_carnets_reprise_par_espace.sql', '182_controles_passes_base_neuve.sql'];
+  const ALLUMAGE = 'create or replace function public.sans_validation_actif() returns boolean language sql stable parallel safe as $f$ select true $f$';
+  exiger(psql('base_vide', ['-At', '-f', pilote('commit', [])], OPTIONS), 'flux de 050 sur la base sans données');
+  exiger(psql('base_vide', ['-At', '-f', piloteSuite()], OPTIONS), 'migrations d\'après 050 sur la base sans données');
+  sql('base_vide', 'grant porte, robot_reflets, indicateurs, robot_courrier, robot_lecture to current_user with set true, inherit false');
   // Comme tester.js et tester-renommage.mjs : le compte qui joue les tests peut prendre les cinq rôles (robot_courrier : 054 ; robot_lecture : 058).
   sql('base_a', 'grant porte, robot_reflets, indicateurs, robot_courrier, robot_lecture to current_user with set true, inherit false');
   const dossierTests = path.join(ICI, 'tests');
@@ -369,9 +386,14 @@ function principal() {
   const tests = fs.readdirSync(dossierTests).filter((f) => f.endsWith('.sql') && !f.startsWith('15_') && !f.startsWith('51_')).sort();
   verifier(`E9 les ${tests.length} fichiers de tests d'aujourd'hui (sauf 15 et 51) passent sur la base A installée`, () => {
     const rates = [];
+    for (const f of [...ALLUMES, ...SANS_FACTURE]) if (!tests.includes(f)) rates.push(`${f} : cité dans ALLUMES ou SANS_FACTURE mais introuvable`);
+    egal(sql('base_a', 'select public.sans_validation_actif()'), 'f', 'base A (qui avait des factures) : interrupteur éteint');
+    egal(sql('base_vide', 'select public.sans_validation_actif()'), 't', 'base sans données : interrupteur allumé par 182');
     tests.forEach((f, i) => {
       const nom = `essai_t${i}`;
-      copier('base_a', nom);
+      copier(SANS_FACTURE.includes(f) ? 'base_vide' : 'base_a', nom);
+      if (ALLUMES.includes(f)) sql(nom, ALLUMAGE);
+      if (i && i % 20 === 0) console.log(`     (E9 : ${i} fichiers joués sur ${tests.length})`);   // où en est-on : E9 est long
       const t = psql(nom, ['-f', path.join(dossierTests, f)]);
       if (t.status) rates.push(`${f} : ${(t.stderr || t.stdout).split('\n').find((l) => /ERROR|ERREUR/.test(l)) ?? t.stderr.slice(0, 200)}`);
       sql('postgres', `drop database ${nom}`);
