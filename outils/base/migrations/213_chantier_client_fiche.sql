@@ -8,12 +8,19 @@
 --   - le client est UNE organisation ou UNE personne, jamais les deux ; le contact n'existe qu'avec une organisation, et c'est une de ses personnes ;
 --   - `chantiers.client` reste : c'est la copie du nom de la fiche, posée par la base et tenue à jour quand la fiche est renommée ;
 --   - sur un chantier relié, le nom ne s'écrit pas à la main (« chantier_client_relie ») ; une fiche archivée ne se pose pas ;
---   - aucun ancien chantier n'est relié tout seul.
+--   - aucun ancien chantier n'est relié tout seul ;
+--   - poser, changer ou retirer une fiche ou un contact est un geste de personne : n8n et les robots sont refusés par la base (« personne_obligatoire »).
 --
 -- EN-TÊTE DE MISE EN SERVICE :
 --   (1) APRÈS TOUT REJEU DE 005 : REJOUER 213 (005 remet l'ancien corps de modifier_chantier, qui refuse les trois clés neuves ; les déclencheurs restent).
---   (2) APRÈS TOUT REJEU DE 007 : REJOUER 213 (007 redonne des droits larges ; la partie 6 les retire).
+--   (2) APRÈS TOUT REJEU DE 007 : REJOUER 120 (jusqu'à 129, jamais 120 seule : voir 129), PUIS 213 (007 redonne des droits larges ; la partie 6 les retire).
 --   (3) Retour arrière : scripts/213-revenir.sql (aucune colonne ni ligne effacée).
+--   (4) APRÈS UNE RÉINSTALLATION (213-revenir puis 213) : COMPTER, espace par espace (set app.espace_id), les noms qui ont divergé entre-temps ; rien n'est corrigé tout seul :
+--         select count(*) from public.chantiers c
+--           left join public.crmsql_organisations o on o.espace_id = c.espace_id and o.id = c.organisation_id
+--           left join public.crmsql_personnes p on p.espace_id = c.espace_id and p.id = c.personne_id
+--          where c.espace_id = public.espace_courant() and (c.organisation_id is not null or c.personne_id is not null) and c.client is distinct from coalesce(o.nom, p.nom);
+--       Un résultat autre que 0 : arrêt et question avant de toucher aux données.
 
 do $$ begin perform set_config('app.utilisateur', 'migration', false); perform set_config('app.par_ou', 'migration', false); end $$;
 
@@ -54,6 +61,15 @@ begin
   else
     v_lien := new.organisation_id is distinct from old.organisation_id or new.personne_id is distinct from old.personne_id;
     v_contact := v_lien or new.contact_personne_id is distinct from old.contact_personne_id;
+  end if;
+  -- Geste de personne (comme geste_d_une_personne, 177, mais le propriétaire qui installe ou répare reste permis) : ni n8n ni un robot, même en SQL direct.
+  if v_contact and (tg_op = 'UPDATE' or new.organisation_id is not null or new.personne_id is not null or new.contact_personne_id is not null)
+     and (coalesce(public.par_ou_courant(), '') like 'n8n%'
+          or current_user::text = any (array['robot_reflets', 'indicateurs', 'robot_lecture', 'robot_courrier', 'robot_tiers'])
+          or (not coalesce((select r.rolsuper from pg_roles r where r.rolname = current_user), false)
+              and exists (select 1 from pg_roles r where r.rolname = any (array['robot_reflets', 'indicateurs', 'robot_lecture', 'robot_courrier'])
+                                                     and pg_has_role(current_user, r.oid, 'USAGE')))) then
+    raise exception 'Chantier : la fiche du client se choisit par une personne' using errcode = 'P0001', detail = 'personne_obligatoire';
   end if;
   if new.organisation_id is not null and new.personne_id is not null then
     raise exception 'Chantier : le client est une seule fiche' using errcode = 'P0001', detail = 'chantier_client_deux_fiches';

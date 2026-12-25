@@ -677,7 +677,8 @@ const DEFINITIONS = Object.freeze({
   }),
   // A40 : `champsFiges` = les clés de `champs` refusées avant la base (le code ne change jamais).
   modifier_chantier: Object.freeze({
-    fonction: 'modifier_chantier', cles: Object.freeze({ id: 'uuid', champs: 'champs_libres' }), args: (d) => ({ p_id: d.id, p_champs: d.champs }),
+    // reessai (213) : un renommage de la fiche au même moment peut faire un interblocage : rejoué une fois.
+    fonction: 'modifier_chantier', reessai: true, cles: Object.freeze({ id: 'uuid', champs: 'champs_libres' }), args: (d) => ({ p_id: d.id, p_champs: d.champs }),
     champsFiges: Object.freeze(['code']),
   }),
   valider_rapprochement: Object.freeze({

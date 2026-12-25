@@ -90,6 +90,20 @@ do $$ begin insert into t213 values ('chb', public.creer_chantier('Chantier B', 
 select pg_temp.refus(jsonb_build_object('personne_id', pg_temp.id('per1')), 'fiche_introuvable', 'chb');
 reset role;
 
+-- n8n et les robots : refusés par la base elle-même (voie « n8n » ou rôle robot), même en SQL direct ; le reste de leurs écritures passe.
+select pg_temp.entrer('espace-a', 'alice@exemple.test');
+set app.par_ou = 'n8n';
+set role porte;
+select pg_temp.refus('{"organisation_id": null}', 'personne_obligatoire', 'ch2');
+select pg_temp.doit_echouer(format('select public.modifier_chantier(%L, %L::jsonb, %L)', pg_temp.id('ch1'), jsonb_build_object('personne_id', pg_temp.id('per1')), 'n8n'), 'personne_obligatoire');
+reset role;
+set app.par_ou = '';
+set role robot_reflets;
+set app.utilisateur = 'n8n';
+select pg_temp.doit_echouer(format('update public.chantiers set personne_id = %L where id = %L', pg_temp.id('per1'), pg_temp.id('ch1')), 'personne_obligatoire');
+update public.chantiers set adresse = 'Adresse inventée' where id = pg_temp.id('ch1');
+reset role;
+
 -- Droits, retour arrière (rien d'effacé), puis retour.
 select pg_temp.egal(has_table_privilege('robot_reflets', 'public.v_chantiers_fiche_client', 'select'), false, 'n8n sans la vue');
 \ir ../scripts/213-revenir.sql
@@ -102,3 +116,26 @@ reset role;
 select pg_temp.egal((select count(*)::int from public.chantiers where organisation_id is not null), 1, 'lien gardé');
 \ir ../migrations/213_chantier_client_fiche.sql
 \ir ../migrations/213_chantier_client_fiche.sql
+
+-- Rejeu de 005 puis 007 (ancien modifier_chantier, droits larges), puis 213 : les trois clés reviennent et les droits sont retirés.
+select pg_temp.egal(has_table_privilege('porte', 'public.v_chantiers_fiche_client', 'select'), true, 'porte lit la vue');
+\ir ../migrations/005_fonctions_metier.sql
+\ir ../migrations/007_droits_et_registre.sql
+\ir ../migrations/213_chantier_client_fiche.sql
+select pg_temp.egal((select string_agg(r || ' ' || o, ', ') from unnest(array['robot_reflets', 'indicateurs', 'robot_courrier', 'robot_lecture', 'robot_tiers']) r,
+    unnest(array['public.v_chantiers_fiche_client']) o where has_table_privilege(r, o, 'select, insert, update, delete')), null, 'après rejeu : aucun robot sur la vue');
+select pg_temp.egal((select string_agg(r || ' ' || f, ', ') from unnest(array['porte', 'robot_reflets', 'indicateurs', 'robot_courrier', 'robot_lecture', 'robot_tiers']) r,
+    unnest(array['public.chantier_client_fiche()', 'public.chantier_client_renomme()']) f where has_function_privilege(r, f, 'execute')), null, 'après rejeu : fonctions fermées');
+select pg_temp.egal(has_table_privilege('porte', 'public.v_chantiers_fiche_client', 'select') and not has_table_privilege('porte', 'public.v_chantiers_fiche_client', 'insert, update, delete'),
+  true, 'après rejeu : porte lit seulement');
+select pg_temp.entrer('espace-a', 'alice@exemple.test');
+set app.par_ou = 'ecran';
+set role porte;
+select pg_temp.modifier('ch1', jsonb_build_object('personne_id', pg_temp.id('per1')));
+select pg_temp.egal(pg_temp.etat('ch1'), 'Camille Test|-|per1|-', 'après rejeu : les clés sont acceptées');
+reset role;
+set role robot_reflets;
+set app.utilisateur = 'n8n';
+set app.par_ou = '';
+select pg_temp.doit_echouer(format('update public.chantiers set personne_id = null where id = %L', pg_temp.id('ch1')), 'personne_obligatoire');
+reset role;
