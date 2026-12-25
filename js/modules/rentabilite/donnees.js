@@ -1,5 +1,5 @@
 // Données du module « Rentabilité chantier » : les LECTURES passent seulement par le client de la base (js/os/acces-base.js : vues nommées, colonnes nommées, tri obligatoire), les deux GESTES
-// (changer le vendu, créer un chantier) seulement par la couche des actions (js/os/actions-metier.js). Aucun appel réseau n'est écrit ici ; `client` et `actions` sont donnés (les tests donnent un faux réseau).
+// (changer le vendu, créer un chantier, changer de mode) seulement par la couche des actions (js/os/actions-metier.js). Aucun appel réseau n'est écrit ici ; `client` et `actions` sont donnés (les tests donnent un faux réseau).
 // Tout vient de la migration 187 : la marge, son pourcentage, les achats et le nombre de factures sont ceux de la base, jamais recalculés.
 
 export const VUE_CHIFFRES = 'v_rentabilite_chantiers';
@@ -12,6 +12,8 @@ export const VUE_HISTORIQUE = 'v_chantiers_vendus_historique';
 export const COLONNES_HISTORIQUE = ['ordre', 'depuis_le', 'montant_ht', 'origine', 'en_cours'];
 /** Une FONCTION de la base (pas une vue) : les factures d'UN chantier avec leurs catégories. */
 export const FONCTION_FACTURES = 'rentabilite_factures_chantier';
+/** Une FONCTION de la base : le mode en service, « autonome » ou « relie » (aucune ligne = autonome). */
+export const FONCTION_MODE = 'rentabilite_mode';
 
 /**
  * La base n'a pas encore la migration 187, ou le serveur ne l'ouvre pas encore (404, `relation_inconnue`, `lecture_refusee`).
@@ -58,5 +60,14 @@ export function creerDonnees({ client, actions }) {
   /** « + Chantier » : la porte unique `creer_chantier` ; `corps` est celui de achatscommun/nouveau-chantier.js. Rend `{ chantier_id }`. */
   const creerChantier = (corps) => valeur(actions).appelerActionMetier('creer_chantier', corps);
 
-  return { lireChantiers, lireChiffres, lireFactures, lireHistorique, changerVendu, creerChantier };
+  async function lireMode() {
+    const r = await valeur(client).appeler(FONCTION_MODE, {});
+    if (r !== 'autonome' && r !== 'relie') throw new Error('Réponse inattendue : le mode n\'est pas connu.');
+    return r;
+  }
+
+  /** Revient au mode autonome à partir d'une date (AAAA-MM-JJ) : seul sens ouvert à l'écran. Le serveur refuse tout autre compte que l'administrateur. */
+  const reglerMode = (depuisLe) => valeur(actions).appelerActionMetier('regler_mode_rentabilite', { mode: 'autonome', depuis_le: depuisLe });
+
+  return { lireChantiers, lireChiffres, lireFactures, lireHistorique, changerVendu, creerChantier, lireMode, reglerMode };
 }
