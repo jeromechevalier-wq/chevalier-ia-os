@@ -640,6 +640,7 @@ end $$;
 reset role;
 select pg_temp.entrer('espace-a', 'migration');
 -- 151 redéfinit aussi le cadenas : son retour arrière d'abord (140-revenir s'arrête si 151 est installée) ; 151 est remise après 140.
+\ir ../scripts/194-revenir.sql
 \ir ../scripts/151-revenir.sql
 \ir ../scripts/140-revenir.sql
 \ir aides.inc
@@ -652,6 +653,7 @@ begin
 end $$;
 \ir ../migrations/140_relecture_code_toute_facture.sql
 \ir ../migrations/151_relecture_depot.sql
+\ir ../migrations/194_joindre_pdf_facture_main.sql
 \ir aides.inc
 do $$
 begin

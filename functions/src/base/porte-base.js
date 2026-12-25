@@ -118,6 +118,8 @@ export const RPC_NAVIGATEUR = Object.freeze(['lister_favoris_os', 'basculer_favo
   'rapport_categories_factures',
   // 187 (rentabilité) : les factures d'UN chantier avec leurs catégories (le détail du chiffre « Achats »). Lecture seule (fonction stable) ; ouverte AVANT l'écran.
   'rentabilite_factures_chantier',
+  // 189 (saisie sans PDF) : lue par « + Facture » pour savoir si la base sait faire compter une saisie (fonction stable, lecture seule, déjà permise au rôle porte ; jamais n8n).
+  'facture_meme_a_trancher',
   // 187 (rentabilité) : le mode en service (autonome ou relie), lu par les Réglages du module. Lecture seule (fonction stable) ; écran seulement (ni n8n ni assistant).
   'rentabilite_mode',
   // 210 (rentabilité) : les parts de factures d'un chantier (la part et le total). Lecture seule ; ouverte AVANT l'écran.
@@ -279,6 +281,8 @@ export const LECTURES_NAVIGATEUR = Object.freeze([
   'v_chantiers_statut',
   // 207 (L3) : les chantiers du logiciel relié, ceux qui restent à relier et les heures par chantier. `v_tiers_*` ne se lit que par les actions `tiers_` ; `v_heures` et `v_taches_tiers` : pas encore d'écran.
   'v_chantiers_a_relier', 'v_chantiers_tiers', 'v_rentabilite_heures',
+  // 208 (mode autonome) : les salariés et leur taux, les heures saisies. Ouvertes AVANT l'écran (L2-B) ; pas à l'assistant, jamais n8n. Les tables ne s'ouvrent pas.
+  'v_ouvriers', 'v_heures_saisies', 'v_heures_saisies_personnes',
   'v_bl_ecritures_main', // 180 (T57) : ce qui est écrit au stylo sur un BL, et le chantier proposé. Base sans 180 : rien n'est montré.
 ]);
 /**
@@ -404,7 +408,7 @@ export const RPC_INTERDITES_N8N = Object.freeze(['relier_chantier_tiers', 'delie
   'factures_saisir_main', 'factures_refuser_meme', 'saisir_facture_main', 'refuser_meme_facture', // 121 (A1a) : saisir une facture à la main, refuser un rapprochement : gestes d'une personne
   'facture_main_faire_compter', 'facture_meme_a_trancher', // 189 (A3) : faire compter une saisie sans PDF, le verrou « même facture » : jamais n8n ; fermées aussi par la base (revoke, voie, personne)
   'facture_meme_verrou', 'facture_meme_confirmee', 'facture_saisie_en_double', 'agence_du_fournisseur_saisi', 'scan_du_oui_a_lire', 'saisie_main_poser_lignes', 'relier_lignes_saisies_main', // 191 (A3, lot 2) : les aides du comptage, la lecture du PDF du « Oui » et ses lignes : la porte, la routine ou le rôle de lecture ; jamais n8n
-  'factures_confirmer_meme', 'factures_trancher_ecart_saisie', 'confirmer_meme_facture', 'trancher_ecart_saisie_facture', 'factures_defaire_meme', 'defaire_meme_facture', // 128 (A1b) + 198 : « Oui, c'est la même facture » et l'écart saisie / PDF : gestes d'une personne
+  'factures_joindre_pdf', 'factures_joindre_pdf_refus', 'scans_rattaches_aux_saisies', 'factures_confirmer_meme', 'factures_trancher_ecart_saisie', 'confirmer_meme_facture', 'trancher_ecart_saisie_facture', 'factures_defaire_meme', 'defaire_meme_facture', // 128 (A1b) + 198 : « Oui, c'est la même facture » et l'écart saisie / PDF : gestes d'une personne
   'factures_acquitter_point', 'factures_annuler_acquittement', 'acquitter_point_facture', 'annuler_acquittement_point', // 142 (Acquitter 1) : acquitter un point, l'annuler : gestes d'une personne ; fermés aussi à n8n par la base (revoke, voie, garde)
   'valider_lien_bl', 'refuser_lien_bl', 'reprendre_lien_bl', 'defaire_lien_bl', 'corriger_numero_bl', // 157 (rapprochement des BL) : gestes d'une personne ; fermés aussi à n8n par la base (revoke, voie, garde)
   // 145 (« plus de validation ») : faire compter une facture (choisir son agence), l'essai chiffré, la règle d'ordre et l'interrupteur : jamais n8n ; fermés aussi par la base (revoke, voie, personne)
@@ -415,6 +419,7 @@ export const RPC_INTERDITES_N8N = Object.freeze(['relier_chantier_tiers', 'delie
   'completer_siren_fournisseur', // 159 (AG1b) : remplir le SIREN vide d'une fiche, geste définitif d'une personne ; fermée aussi à n8n par la base (revoke)
   'fiches_reclamant_cle', 'rendre_cle_facture_rejetee', 'rattraper_cles_rejetees', 'factures_decisions_cle_numero', // 160 (DBL1) : la clé du numéro passe à la fiche gardée : appelées par la base seule
   'changer_vendu_chantier', 'regler_mode_rentabilite', 'rentabilite_factures_chantier', 'rentabilite_mode', // 187 (rentabilité) : gestes d'une personne et lecture de l'écran
+  'poser_taux_personne', 'enregistrer_heures_semaine', // 208 : taux et heures (sensibles), gestes d'une personne ; fermées aussi à n8n par la base
   'rentabilite_parts_chantier', // 210 : les parts de factures, lecture de l'écran
   'accepter_hausses', // 118 (NG1) : accepter les N hausses d'un coup, geste d'une personne ; fermé aussi à n8n par la base (revoke de robot_reflets)
   'ajouter_note_article_reference', 'changer_unite_reference', 'unite_reference_impact',
@@ -437,12 +442,13 @@ export const MARQUE_N8N_FERMEE = 'porte_n8n_fermee';
  * n8n n'atteint la base que par cette porte : il reste donc hors des vues d'affectation. La lecture par la porte ne nomme qu'une relation (aucune jointure, « select »
  * ne prend que des colonnes de cette relation, porte-requetes.js) : aucune autre route ne permet de nommer ces vues.
  */
-export const LECTURES_INTERDITES_N8N = Object.freeze(['factures_rejets', 'v_factures_a_reclamer', 'v_factures_meme_possible', 'v_factures_meme_montants', 'v_factures_saisie_ecarts', 'factures_meme_confirmes', 'factures_meme_refus', 'v_factures_meme_confirmees', 'factures_saisie_ecarts_gardes', 'v_affectation_lignes', 'v_affectation_endroits', 'v_factures_destinations', 'v_factures_affectees', 'affectations_reparties', 'v_affectations_reparties_ecarts', 'v_factures_avancement',
+export const LECTURES_INTERDITES_N8N = Object.freeze(['factures_pdf_joints', 'factures_rejets', 'v_factures_a_reclamer', 'v_factures_meme_possible', 'v_factures_meme_montants', 'v_factures_saisie_ecarts', 'factures_meme_confirmes', 'factures_meme_refus', 'v_factures_meme_confirmees', 'factures_saisie_ecarts_gardes', 'v_affectation_lignes', 'v_affectation_endroits', 'v_factures_destinations', 'v_factures_affectees', 'affectations_reparties', 'v_affectations_reparties_ecarts', 'v_factures_avancement',
   'v_chantiers_lus_bons', 'v_noms_chantiers_lus', 'noms_chantiers_lus', // 136 (AF5a) : propositions et écritures retenues, jamais n8n
   'v_chantiers_lus_factures', // 166 : le chantier lu en tête d'une facture sans bon
   'v_chantiers_vendu', 'v_chantiers_vendus_historique', 'v_rentabilite_chantiers', 'chantiers_vendus', 'rentabilite_modes', // 187 (rentabilité) : vues et tables, jamais n8n
   'v_chantiers_statut', // 210 : le statut en vigueur, jamais n8n
   'v_chantiers_a_relier', 'v_chantiers_tiers', 'v_rentabilite_heures', 'v_heures', 'v_taches_tiers', 'chantiers_tiers', 'taches_tiers', 'heures_tiers', 'heures_tiers_jours', 'ouvriers_tiers', 'chantiers_correspondances', // 207 (L3) : jamais n8n
+  'v_ouvriers', 'v_heures_saisies', 'v_heures_saisies_personnes', 'ouvriers_taux', 'heures_saisies', // 208 : taux, heures et coûts, jamais n8n
   'v_agences_posees', // 175 : qui a posé l'agence d'une facture
   'v_choix_ia_retenus', 'v_agences_lues_factures', 'choix_ia_verdicts', 'v_liens_ia_facture', // 177, 178 : la mémoire des propositions, ses compteurs, ses verdicts et les liens d'une facture
   'v_comptes_facture', 'v_comptes_comptables', 'v_carnet_comptes', 'v_comptes_montants', 'comptes_comptables', 'carnet_comptes', 'carnet_comptes_verdicts', 'comptes_factures', // 181 : les comptes et leur carnet

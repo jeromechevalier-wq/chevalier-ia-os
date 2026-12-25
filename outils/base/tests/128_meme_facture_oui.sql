@@ -556,6 +556,8 @@ create temp table avant_revenir as select (select count(*) from public.factures_
 grant select on avant_revenir to public;
 -- 140 redéfinit aussi le cadenas : son retour arrière d'abord (128-revenir s'arrête si 140 est installée) ; 140 est remise à la fin de ce fichier.
 -- 151 aussi (140-revenir s'arrête si 151 est installée) : 151 est remise à la fin de ce fichier, après 140.
+-- 194 aussi (151-revenir s'arrête si 194 est installée) : remise à la fin de ce fichier.
+\ir ../scripts/194-revenir.sql
 \ir ../scripts/191-revenir.sql
 \ir ../scripts/151-revenir.sql
 \ir ../scripts/140-revenir.sql
@@ -641,3 +643,4 @@ select pg_temp.entrer('espace-a', 'migration');
 \ir ../migrations/140_relecture_code_toute_facture.sql
 \ir ../migrations/151_relecture_depot.sql
 \ir ../migrations/191_facture_main_oui_comptee.sql
+\ir ../migrations/194_joindre_pdf_facture_main.sql

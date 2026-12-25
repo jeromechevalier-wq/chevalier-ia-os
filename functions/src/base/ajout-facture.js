@@ -10,7 +10,7 @@ import { ErreurPorte } from './porte-requetes.js';
 import { ErreurConnexionBase } from './cloudsql.js';
 import { SOURCE_NOM_COURRIER } from './achats-pont-courrier.js';
 import { factureDuMemeFichier } from './facture-meme-fichier.js';
-import { nomSecretLecture } from './lecture-courrier.js';
+import { nomSecretLecture, compterDocumentsDuPdf } from './lecture-courrier.js';
 import { limiteValide } from './lecture-limite.js';
 import { assurerCasesFacture } from './cases-arrivee.js';
 import { REFUS_SAISIE_MAIN, dateExiste } from './achats-base.js';
@@ -19,6 +19,8 @@ import { TAILLE_MAX_PDF, tropGros, messagePdfTropGros } from '../../partage/piec
 export const ACTION_AJOUTER_FACTURE = 'achats_ajouter_facture';
 /** 121 (A1a) : « + Facture » avec les valeurs saisies À LA MAIN et le PDF joint : le fichier est rangé comme un ajout, puis la saisie s'enregistre dans la MÊME transaction. */
 export const ACTION_AJOUTER_FACTURE_MAIN = 'achats_ajouter_facture_main';
+/** 194 : « Joindre le PDF » depuis la fiche d'une facture saisie à la main (écran seulement). Même forme en deux temps que « + Facture », avec `facture_id`. */
+export const ACTION_JOINDRE_PDF = 'achats_ajouter_pdf_a_facture';
 export const ORIGINE_AJOUT_DIRECT = '00000000-0000-0000-0000-000000000000';
 /** Les mêmes bornes que « + Facture » à l'écran (la limite, le filtre et la phrase : partage/pieces-refusees.js, T58). */
 export { TAILLE_MAX_PDF };
@@ -34,6 +36,24 @@ export const MESSAGES_AJOUT = Object.freeze({
   enregistrement_impossible: 'Le fichier est rangé mais la fiche n’a pas pu être créée. Réessaie : il ne sera pas dupliqué.',
 });
 
+/** 194 : chaque refus de « Joindre le PDF » a sa phrase : [statut HTTP, phrase]. Les codes viennent de factures_joindre_pdf_refus (base) ; aucun code n'est montré. */
+export const REFUS_JOINDRE = Object.freeze({
+  lecture_n8n: [409, 'Cette maison ne lit pas encore ses factures elle-même : le PDF ne peut pas être joint ici.'],
+  deja_rattachee: [409, 'Cette facture a déjà son PDF. Recharge la page.'],
+  meme_facture_a_trancher: [409, 'Réponds d’abord à la question "C’est la même facture ?".'],
+  saisie_decidee: [409, 'Cette facture est rejetée : annule d’abord le rejet.'],
+  facture_introuvable: REFUS_SAISIE_MAIN.facture_introuvable,
+  facture_archivee: REFUS_SAISIE_MAIN.facture_archivee ?? [409, 'Facture archivée : sors-la d’abord des archives.'],
+  voie_refusee: REFUS_SAISIE_MAIN.voie_refusee,
+  qui_obligatoire: REFUS_SAISIE_MAIN.qui_obligatoire,
+  demande_invalide: [400, 'Demande invalide.'],
+  pdf_deja_connu: [409, 'Ce PDF est déjà dans tes factures.'],
+  plusieurs_factures: [422, 'Ce PDF contient plusieurs factures. Joins le PDF de cette facture seule.'],
+  pdf_joint_pas_installe: [503, 'Joindre le PDF n’est pas encore installé dans la base de cette maison.'],
+});
+const refusJoindre = (code, details = null) => new ErreurPorte(REFUS_JOINDRE[code][0], code, REFUS_JOINDRE[code][1], details);
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SQL_MOTEUR = 'select public.moteur_lecture_factures() as moteur';
 const SQL_EXISTANT = 'select s.id, s.facture_id, s.cree_le, s.facture_id is not null and not exists (select 1 from public.factures f where f.id = s.facture_id) as supprimee from public.factures_scans s where s.source_nom = $1 and s.source_ref = $2 limit 1';
 const SQL_SAISIE_MAIN = 'select public.factures_saisir_main($1::uuid, $2::numeric, $3::date, $4::uuid, $5::numeric) as r';
@@ -44,16 +64,24 @@ export const AJOUTS_PAR_COMPTE_ET_PAR_HEURE = 60;
 export const AJOUTS_PAR_ESPACE_ET_PAR_JOUR = 200;
 const SQL_COMPTE = 'select count(*) filter (where s.cree_par = $2 and s.cree_le > now() - interval \'1 hour\') as heure, count(*) as jour from public.factures_scans s '
   + 'where s.source_nom = \'courriel:courrier\' and left(s.source_ref, 36) = $1 and s.cree_le > now() - interval \'24 hours\'';
+// 194 : les plafonds sont COMMUNS : un PDF joint compte comme un ajout direct. Sans la table (base sans 194) : la requête d'avant, mot pour mot.
+const SQL_JOINTS_INSTALLE = 'select to_regclass(\'public.factures_pdf_joints\') is not null as installe';
+const SQL_COMPTE_AVEC_JOINTS = SQL_COMPTE.replace('left(s.source_ref, 36) = $1', '(left(s.source_ref, 36) = $1 or exists (select 1 from public.factures_pdf_joints j where j.scan_id = s.id))');
+const SQL_JOINDRE_INSTALLE = 'select case when to_regprocedure(\'public.factures_joindre_pdf(uuid, text, text)\') is null then false '
+  + 'else has_function_privilege(current_user, \'public.factures_joindre_pdf(uuid, text, text)\', \'execute\') end as installe';
+const SQL_JOINDRE_REFUS = 'select public.factures_joindre_pdf_refus($1::uuid) as refus';
+const SQL_JOINDRE = 'select public.factures_joindre_pdf($1::uuid, $2::text, $3::text) as r';
 
 const refus = (statut, code, message = MESSAGES_AJOUT[code]) => new ErreurPorte(statut, code, message);
 const dateIso = (v) => { const d = new Date(v ?? NaN); return Number.isNaN(d.getTime()) ? null : d.toISOString(); };
 
+const uuidDEmpreinte = (h) => `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20, 32)}`;
 /** La référence d'un ajout direct : elle ne dépend que du contenu du fichier. */
 export function referenceAjout(octets) {
   return referenceDEmpreinte(createHash('sha256').update(octets).digest('hex'));
 }
 function referenceDEmpreinte(h) {
-  return `${ORIGINE_AJOUT_DIRECT}/${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20, 32)}`;
+  return `${ORIGINE_AJOUT_DIRECT}/${uuidDEmpreinte(h)}`;
 }
 
 /** Les contrôles du fichier (les mêmes qu'à l'écran), refaits par le serveur. */
@@ -73,7 +101,7 @@ const nomPropre = (nom) => (String(nom ?? '').replace(/[^\p{L}\p{N}._ -]/gu, '')
  * Rend `{ actions, executer(appelant, demande) (route /action, écran seulement), moteur(appelant), ajouter({ appelant, octets, nom }) }`. `appelant` = { voie, utilisateur }.
  * `ajouter` rend { etat: 'n8n' } | { etat: 'doublon', factureId, creeLe } | { etat: 'ajoutee', factureId }.
  */
-export function creerServiceAjout({ lireConfiguration, ouvrirConnexion, stockage, lireSecret, maintenant = Date.now, journal = () => {}, lireLimiteJour = null }) {
+export function creerServiceAjout({ lireConfiguration, ouvrirConnexion, stockage, lireSecret, maintenant = Date.now, journal = () => {}, lireLimiteJour = null, compterDocuments = compterDocumentsDuPdf }) {
   const acces = creerAccesBase({ ouvrirConnexion, maintenant });
 
   /**
@@ -104,6 +132,13 @@ export function creerServiceAjout({ lireConfiguration, ouvrirConnexion, stockage
     let v = null;
     try { v = typeof lireLimiteJour === 'function' ? await lireLimiteJour() : null; } catch { /* plafond normal */ }
     return limiteValide(v) ? Math.max(v, AJOUTS_PAR_ESPACE_ET_PAR_JOUR) : AJOUTS_PAR_ESPACE_ET_PAR_JOUR;
+  }
+
+  /** Les ajouts de l'heure (de la personne) et du jour (de l'espace) ; lève « trop de factures » au plafond. */
+  async function verifierPlafonds(cx, utilisateur, plafond) {
+    const joints = (await cx.interroger(SQL_JOINTS_INSTALLE)).rows[0]?.installe === true;
+    const c = (await cx.interroger(joints ? SQL_COMPTE_AVEC_JOINTS : SQL_COMPTE, [ORIGINE_AJOUT_DIRECT, utilisateur])).rows[0] ?? {};
+    if (Number(c.heure ?? 0) >= AJOUTS_PAR_COMPTE_ET_PAR_HEURE || Number(c.jour ?? 0) >= plafond) throw refus(429, 'trop_d_ajouts', MESSAGES_AJOUT.trop_d_ajouts.replace(`${AJOUTS_PAR_ESPACE_ET_PAR_JOUR} par jour`, `${plafond} par jour`));
   }
 
   // 206 : une facture supprimée n'est plus dans la vue factures : on le dit, pour proposer de la remettre.
@@ -142,8 +177,7 @@ export function creerServiceAjout({ lireConfiguration, ouvrirConnexion, stockage
     const bloque = await acces.dansTransaction(config, appelant, true, async (cx) => {
       const deja = await chercher(cx);
       if (deja) return doublon(deja);
-      const c = (await cx.interroger(SQL_COMPTE, [ORIGINE_AJOUT_DIRECT, appelant.utilisateur])).rows[0] ?? {};
-      if (Number(c.heure ?? 0) >= AJOUTS_PAR_COMPTE_ET_PAR_HEURE || Number(c.jour ?? 0) >= plafond) throw refus(429, 'trop_d_ajouts', MESSAGES_AJOUT.trop_d_ajouts.replace(`${AJOUTS_PAR_ESPACE_ET_PAR_JOUR} par jour`, `${plafond} par jour`));
+      await verifierPlafonds(cx, appelant.utilisateur, plafond);
       return null;
     });
     if (bloque) return bloque;
@@ -185,11 +219,94 @@ export function creerServiceAjout({ lireConfiguration, ouvrirConnexion, stockage
     }
   }
 
+  /**
+   * 194 : ce qui peut refuser « Joindre le PDF » AVANT de ranger le fichier. Rend { dejaJoint } (le même fichier est déjà joint à CETTE facture : rien à refaire) ou lève le refus.
+   * `fichier` : { contenu } ou { taille, empreinte } (la question sans le contenu).
+   */
+  const controlerJonction = (config, appelant, factureId, ref, fichier, plafond) => async (cx) => {
+    if ((await cx.interroger(SQL_JOINDRE_INSTALLE)).rows[0]?.installe !== true) throw refusJoindre('pdf_joint_pas_installe');
+    const ici = (await cx.interroger(SQL_EXISTANT, [SOURCE_NOM_COURRIER, ref])).rows[0];
+    if (ici?.facture_id === factureId) return { dejaJoint: true };
+    const code = (await cx.interroger(SQL_JOINDRE_REFUS, [factureId])).rows[0]?.refus;
+    if (code) throw refusJoindre(Object.hasOwn(REFUS_JOINDRE, code) ? code : 'facture_introuvable');
+    // Le même fichier déjà sur une AUTRE facture : ajouté directement (référence « que des zéros »), arrivé par une autre voie, ou joint à une autre saisie.
+    const empreinte = ref.slice(ref.indexOf('/') + 1);
+    const ailleurs = (await cx.interroger(SQL_EXISTANT, [SOURCE_NOM_COURRIER, `${ORIGINE_AJOUT_DIRECT}/${empreinte}`])).rows[0]
+      ?? await factureDuMemeFichier(cx, { stockage, bucket: config.bucket, ...fichier });
+    if (ailleurs && ailleurs.facture_id !== factureId) throw refusJoindre('pdf_deja_connu', ailleurs.facture_id);
+    if (ailleurs) return { dejaJoint: true };
+    await verifierPlafonds(cx, appelant.utilisateur, plafond);
+    return null;
+  };
+
+  /** R13 (25/12/2026) : un PDF joint ne contient qu'UNE facture. Seule la lecture par code sait les séparer (sans IA) ; ce qu'elle ne sait pas lire, ou une panne du comptage, ne bloque jamais l'envoi. */
+  async function refuserPlusieurs(octets) {
+    let n = 0;
+    try { n = await compterDocuments({ octets: new Uint8Array(octets) }); } catch { journal({ action: ACTION_JOINDRE_PDF, statut: 'erreur', code: 'documents_non_comptes' }); }
+    if (n > 1) throw refusJoindre('plusieurs_factures');
+  }
+
+  const reponseJointe = async (cx, factureId) => ({ ok: true, facture_id: factureId, lecture: 'en_attente', compte: (await cx.interroger('select public.statut_de_facture($1) = \'acceptee\' as compte', [factureId])).rows[0]?.compte === true });
+
+  /** 194 : « Joindre le PDF » : la question `{ action, facture_id, taille, empreinte }` puis l'envoi `{ action, facture_id, nom, contenu }`. */
+  async function joindre(appelant, d) {
+    const cles = Object.keys(d);
+    const envoi = d.contenu !== undefined;
+    const permises = envoi ? ['action', 'facture_id', 'nom', 'contenu'] : ['action', 'facture_id', 'taille', 'empreinte'];
+    if (cles.some((k) => !permises.includes(k)) || typeof d.facture_id !== 'string' || !UUID.test(d.facture_id)) throw refusJoindre('demande_invalide');
+    const factureId = d.facture_id.toLowerCase();
+    let octets = null; let empreinteHex = d.empreinte;
+    if (envoi) {
+      if (typeof d.contenu !== 'string') throw refusJoindre('demande_invalide');
+      if (d.contenu.length > Math.ceil(TAILLE_MAX_PDF / 3) * 4) throw refus(413, 'trop_gros');
+      octets = Buffer.from(d.contenu, 'base64');
+      verifierPdf(octets);
+      empreinteHex = createHash('sha256').update(octets).digest('hex');
+    } else {
+      if (!Number.isInteger(d.taille) || d.taille < 1 || !/^[0-9a-f]{64}$/.test(d.empreinte ?? '')) throw refusJoindre('demande_invalide');
+      if (tropGros(d.taille)) throw refus(413, 'trop_gros', messagePdfTropGros(d.taille));
+    }
+    const config = await lireConfiguration();
+    if (await moteur(config, appelant) !== 'notre_code') throw refusJoindre('lecture_n8n');
+    const ref = `${factureId}/${uuidDEmpreinte(empreinteHex)}`;
+    const fichier = envoi ? { contenu: octets } : { taille: d.taille, empreinte: d.empreinte };
+    const plafond = await plafondDuJour();
+    const controler = controlerJonction(config, appelant, factureId, ref, fichier, plafond);
+    const avant = await acces.dansTransaction(config, appelant, true, async (cx) => ((await controler(cx))?.dejaJoint ? reponseJointe(cx, factureId) : null));
+    if (avant) return avant;
+    if (!envoi) return { ok: true, moteur: 'notre_code' };
+    await refuserPlusieurs(octets);   // AVANT de ranger le fichier : rien n'est enregistré
+    // Le fichier d'abord, sans remplacer : « existe déjà » = un essai précédent l'avait rangé sans rien rattacher.
+    const relatif = `courrier/${ref}`;
+    try {
+      await stockage.ecrire(config.bucket, `factures/${relatif}`, octets, { contentType: 'application/pdf', remplacer: false });
+    } catch (e) {
+      if (!(e instanceof ErreurPorte && e.statut === 409)) throw refus(503, 'stockage_impossible');
+    }
+    try {
+      return await acces.dansTransaction(config, appelant, false, async (cx) => {
+        if ((await controler(cx))?.dejaJoint) return reponseJointe(cx, factureId);
+        const r = (await cx.interroger(SQL_JOINDRE, [factureId, ref, nomPropre(d.nom)])).rows[0]?.r;
+        await assurerCasesFacture(cx, factureId, 'arrivee');
+        return { ok: true, facture_id: factureId, lecture: 'en_attente', compte: r?.compte === true };
+      });
+    } catch (e) {
+      if (e instanceof ErreurPorte || e instanceof ErreurConnexionBase) throw e;
+      if (e?.code === 'P0001' && Object.hasOwn(REFUS_JOINDRE, e.detail ?? '')) {
+        // Un double envoi au même instant : le premier a déjà joint ce fichier à cette facture.
+        const s = e.detail === 'deja_rattachee' ? await acces.dansTransaction(config, appelant, true, async (cx) => ((await cx.interroger(SQL_EXISTANT, [SOURCE_NOM_COURRIER, ref])).rows[0]?.facture_id === factureId ? reponseJointe(cx, factureId) : null)) : null;
+        if (s) return s;
+        throw refusJoindre(e.detail);
+      }
+      throw refus(500, 'enregistrement_impossible');
+    }
+  }
+
   /** Route /action de la porte : { action, nom, contenu (le PDF en base64) }. La porte a déjà reconnu la personne (jeton vérifié, compte autorisé). */
   async function executer(appelant, demande) {
     const debut = maintenant();
     const d0 = demande && typeof demande === 'object' ? demande : {};
-    const noter = (statut, code) => journal({ action: d0?.action === ACTION_AJOUTER_FACTURE_MAIN ? ACTION_AJOUTER_FACTURE_MAIN : ACTION_AJOUTER_FACTURE, statut, ...(code ? { code } : {}), dureeMs: maintenant() - debut });
+    const noter = (statut, code) => journal({ action: [ACTION_AJOUTER_FACTURE_MAIN, ACTION_JOINDRE_PDF].includes(d0?.action) ? d0.action : ACTION_AJOUTER_FACTURE, statut, ...(code ? { code } : {}), dureeMs: maintenant() - debut });
     try {
       if (appelant?.voie !== 'navigateur') throw refus(403, 'voie_refusee', 'Accès à la base refusé.');
       if (appelant.aBlanc === true) throw refus(400, 'essai_a_blanc_impossible', 'Cette action ne se fait pas à blanc : elle écrit un fichier. Rien n’a été fait.');
@@ -199,6 +316,11 @@ export function creerServiceAjout({ lireConfiguration, ouvrirConnexion, stockage
       const cles = Object.keys(d);
       const invalide = () => refus(400, 'demande_invalide', 'Demande invalide.');
       const qui2 = { voie: appelant.voie, utilisateur: qui };
+      if (d.action === ACTION_JOINDRE_PDF) {
+        const rep = await joindre(qui2, d);
+        noter('ok', rep.facture_id ? 'jointe' : 'question');
+        return rep;
+      }
       if (d.action !== ACTION_AJOUTER_FACTURE && d.action !== ACTION_AJOUTER_FACTURE_MAIN) throw invalide();
       let r; let saisie = null;
       if (d.action === ACTION_AJOUTER_FACTURE_MAIN) {   // 121 : toujours avec le contenu ; les valeurs saisies sont contrôlées ICI (forme) et par la base (règles)
@@ -233,5 +355,5 @@ export function creerServiceAjout({ lireConfiguration, ouvrirConnexion, stockage
     }
   }
 
-  return { actions: Object.freeze([ACTION_AJOUTER_FACTURE, ACTION_AJOUTER_FACTURE_MAIN]), executer, ajouter, moteur };
+  return { actions: Object.freeze([ACTION_AJOUTER_FACTURE, ACTION_AJOUTER_FACTURE_MAIN, ACTION_JOINDRE_PDF]), executer, ajouter, moteur };
 }
