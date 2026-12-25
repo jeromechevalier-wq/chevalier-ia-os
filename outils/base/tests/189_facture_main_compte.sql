@@ -368,6 +368,7 @@ reset role;
 select pg_temp.entrer('espace-a', 'migration');
 create temp table corps189 as select p.proname, md5(p.prosrc) as def from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('factures_saisir_main', 'factures_refuser_meme', 'factures_compter');
 create temp table avant_retour as select public.statut_de_facture(pg_temp.id('M1'))::text as s, (select count(*) from public.factures_decisions) as d;
+\ir ../scripts/194-revenir.sql   -- 194 s'appuie sur 191 : le retour de 191 s'arrête tant qu'elle est en place
 \ir ../scripts/191-revenir.sql
 \ir ../scripts/189-revenir.sql
 \ir ../scripts/189-revenir.sql

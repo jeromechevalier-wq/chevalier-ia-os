@@ -10,7 +10,7 @@ import { avecSirenAffiche, reconnusValables, ibanReconnuDeLigne } from './contro
 import { favorisDeReponse } from '../achatscommun/favoris.js'; // directement : ce fichier est lu au démarrage, un relais de plus y compterait
 import { filtresBaseDeLaVue, appliquerVue, VUE_A_VALIDER } from './vues.js';
 import { compterAExaminer } from './compteur-menu.js';
-import { lireAvancement, ETATS_AVANCEMENT, poserAvancement, poserComptage, VUE_COMPTAGE, COLONNES_COMPTAGE, marquerAttenteLecture, TABLE_FACTURES, TABLE_CHANTIERS, TABLE_AGENCES, TABLE_LIGNES, COLONNES_LIGNES_CONTENU, PAQUET_LIGNES, VUE_IBANS_RECONNUS, COLONNES_VUE_RECONNUS, PAQUET_ORIGINES_IBAN, COLONNES_ORIGINES_IBAN, VUE_POINTS_ACQUITTES, COLONNES_POINTS_ACQUITTES, VUE_BONS_DEJA, COLONNES_BONS_DEJA, VUE_A_RECLAMER, TABLE_MEME_REFUS } from './logique.js';
+import { lireAvancement, ETATS_AVANCEMENT, poserAvancement, poserComptage, VUE_COMPTAGE, COLONNES_COMPTAGE, marquerAttenteLecture, TABLE_FACTURES, TABLE_CHANTIERS, TABLE_AGENCES, TABLE_LIGNES, COLONNES_LIGNES_CONTENU, PAQUET_LIGNES, VUE_IBANS_RECONNUS, COLONNES_VUE_RECONNUS, PAQUET_ORIGINES_IBAN, COLONNES_ORIGINES_IBAN, VUE_POINTS_ACQUITTES, COLONNES_POINTS_ACQUITTES, VUE_BONS_DEJA, COLONNES_BONS_DEJA, VUE_A_RECLAMER, TABLE_MEME_REFUS, lectureEnEchec } from './logique.js';
 import { peutAvoirRefusMeme, refusDe } from './controles.js';
 import { MAXIMUM_FACTURES } from './pastilles.js';
 import { lireEssais, lireFacturesTest } from '../achatscommun/base-supabase.js';
@@ -161,12 +161,16 @@ export function creerDonnees({ client, actions }) {
       const muettes = new Set(liste.filter((f) => f.statut === 'a_valider' && !f.fichier_path && !par[f.id] && !f.extraction_erreur).map((f) => f.id));
       const sansPdf = muettes.size ? await lireSansPdf(c) : new Set();
       if (sansPdf?.size) corrigee = corrigee.map((f) => (muettes.has(f.id) && sansPdf.has(f.id) ? { ...f, sans_pdf: true } : f));
+      // R13 (194) : une saisie à la main dont le PDF joint est illisible se contrôle aussi sur ce qui a été tapé. Lue seulement s'il y a un échec de lecture à traiter.
+      const echecs = new Set(liste.filter((f) => f.statut === 'a_valider' && f.fichier_path && lectureEnEchec(f)).map((f) => f.id));
+      const illisibles = echecs.size ? await lireSansPdf(c, null, false) : new Set();
+      if (illisibles?.size) corrigee = corrigee.map((f) => (echecs.has(f.id) && illisibles.has(f.id) ? { ...f, sans_pdf: true } : f));
       // Les « Non, ce sont deux factures » ne sont lus que s'il y a une facture à traiter sans numéro.
       if (corrigee.some((f) => f.statut === 'a_valider' && peutAvoirRefusMeme(f))) {
         const couples = await lireRefusMeme(c);
         if (couples.length) corrigee = corrigee.map((f) => { const r = refusDe(couples, f.id); return r.length ? { ...f, refus_meme: r } : f; });
       }
-      return { sansPdfLu: sansPdf !== null, liste: poser(poserAvancement(marquerTests(corrigee, tests, essais), avancement)), allume, complete, analysesLues: true, testsLus, message, fichesLues: fichesLues && agencesLues, agences: agencesDeLaListe, limiteLecture, avancementLu, avancementEnPanne };
+      return { sansPdfLu: sansPdf !== null && illisibles !== null, liste: poser(poserAvancement(marquerTests(corrigee, tests, essais), avancement)), allume, complete, analysesLues: true, testsLus, message, fichesLues: fichesLues && agencesLues, agences: agencesDeLaListe, limiteLecture, avancementLu, avancementEnPanne };
     } catch {
       return { liste: poser(poserAvancement(marquerTests(liste, tests, essais), avancement)), allume, complete, analysesLues: false, testsLus, message, fichesLues: fichesLues && agencesLues, agences: agencesDeLaListe, limiteLecture, avancementLu, avancementEnPanne };
     }
@@ -338,12 +342,18 @@ export async function lirePointsAcquittesEspace(c, factureId = null) {
  * A4 : les factures saisies à la main et encore sans PDF (`factureId` : cette facture seule) : Set d'identifiants ; vide sans la vue (base sans 121) ou sur une base Supabase ;
  * null quand la lecture a échoué ou est coupée : les saisies restent alors « pas encore lues » (grises, jamais vertes).
  */
-export async function lireSansPdf(c, factureId = null) {
+export async function lireSansPdf(c, factureId = null, aReclamer = true) {
   if (!c || estBaseSupabase(c)) return new Set();
   try {
-    const r = await c.lire(VUE_A_RECLAMER, { colonnes: ['facture_id'], filtres: [['a_reclamer', 'eq', true], ...(factureId ? [['facture_id', 'eq', factureId]] : [])], tri: ['facture_id'] });
+    const r = await c.lire(VUE_A_RECLAMER, { colonnes: ['facture_id'], filtres: [['a_reclamer', 'eq', aReclamer], ...(factureId ? [['facture_id', 'eq', factureId]] : [])], tri: ['facture_id'] });
     return r.tronque ? null : new Set(r.lignes.map((l) => l.facture_id));
   } catch (e) { return e?.statut === 404 || ['relation_inconnue', 'lecture_refusee'].includes(e?.codeServeur ?? e?.code) ? new Set() : null; }
+}
+
+/** 194 : cette facture est-elle une saisie à la main (avec ou sans son PDF) ? Lecture impossible ou base sans 121 : non (la fiche reste celle d'avant). */
+export async function lireEstSaisie(c, factureId) {
+  if (!c || estBaseSupabase(c)) return false;
+  try { return (await c.lire(VUE_A_RECLAMER, { colonnes: ['facture_id'], filtres: [['facture_id', 'eq', factureId]], tri: ['facture_id'] })).lignes.length > 0; } catch { return false; }
 }
 
 /** Les couples « Non, ce sont deux factures » (`factureId` : ceux d'une facture). Lecture impossible ou base sans 121 : aucun (le « Doublon » reste alors allumé, jamais caché à tort). */

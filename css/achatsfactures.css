@@ -499,6 +499,13 @@ html body .coquille[data-menu='elargi'] .examiner-bloc table.tableau-etape td.et
 .compte-legende p { display: flex; align-items: center; gap: var(--esp-2); margin: var(--esp-1) 0; }
 .compte-tous { color: var(--texte2); text-decoration: underline; }
 
+/* 194 : « Joindre le PDF », à la place du lecteur sur une saisie à la main sans PDF. */
+.page-achats-factures .joindre-pdf { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--esp-4); min-height: 320px; padding: var(--esp-6); border: 2px dashed var(--bordure-forte); border-radius: var(--rayon); color: var(--texte2); text-align: center; }
+.page-achats-factures .joindre-pdf[data-survol] { border-color: var(--accent-trait); background: color-mix(in srgb, var(--jaune) 14%, transparent); }
+.page-achats-factures .joindre-pdf p { margin: 0; }
+.page-achats-factures .joindre-pdf-refus { color: var(--texte); max-width: 40ch; }
+.page-achats-factures .badge-a-reclamer { background: color-mix(in srgb, var(--jaune) 28%, transparent); color: var(--texte); }
+
 /* 198 (R9d) : « Ce sont deux factures différentes » : jaune tant que la facture reçue ne compte pas, vert après le clic (jamais de rouge). */
 .bandeau-meme { display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-4); padding: var(--esp-4) var(--esp-5); border: 1px solid; border-radius: var(--rayon); color: var(--texte); min-width: 0; }
 .bandeau-meme p { margin: 0; }
