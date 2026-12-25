@@ -751,17 +751,16 @@ test('B4-1 « Pour toi seulement » : l’avoir demandé (« Surcoût sur un an 
   await rogner(page, info, 'B4-1-pour-toi');
 });
 
-test('B4-2 « Négociations terminées » (repliées) : les économies obtenues aux deux prix et l’article négocié', async ({ page }, info) => {
+test('EO-E1 (B4-2) « Terminées » : plus d’économies obtenues ni de phrase des articles, le tableau et « Changer le prix » sont là', async ({ page }, info) => {
   await poserBase(page);
   await ouvrirFiche(page, NOM_A);
   await expect(cadre(page).locator('button[data-action="preparer-appel"]')).toHaveCount(0); // « Préparer l'appel » est remplacé par « Contacter le fournisseur »
   await allerOnglet(page, 'terminees');
-  const eco = cadre(page).locator('[data-role="economies-fiche"]');
-  await expect(eco).toContainText('Économies obtenues chez ce fournisseur :');
-  await expect(eco.locator('[data-role="economies-dernier-total"]')).toContainText(/≈\s*1\s*200\s*€\/an\s*au dernier prix/);
-  await expect(eco.locator('[data-role="economies-moyen-total"]')).toContainText(/≈\s*720\s*€\/an\s*au prix moyen sur 12 mois/);
-  await expect(cadre(page).locator('[data-role="negociees-liste"]')).toContainText(/1 article négocié : Ciment CEM II 35 kg, 105,00\s*€ → 95,00\s*€ le 02\/12\./);
-  await rogner(page, info, 'B4-2-economies');
+  await expect(cadre(page).locator('[data-role="economies-fiche"], [data-role="economies-vide"], [data-role="negociees-liste"]')).toHaveCount(0);
+  await expect(page.locator('body')).not.toContainText('Économies obtenues');
+  await expect(cadre(page).locator('[data-role="negociation-terminee"]')).toContainText('Ciment CEM II 35 kg');
+  await expect(cadre(page).locator('[data-role="negociation-terminee"]')).toContainText('Changer le prix'); // le geste, ou « correction impossible » avec sa raison (ce jeu)
+  await rogner(page, info, 'B4-2-terminees-sans-economies');
 });
 
 test('B4-3 cas vide : un fournisseur sans hausse ni négociation dit une seule phrase, bloc replié, sans montant inventé', async ({ page }, info) => {
@@ -850,30 +849,19 @@ test('B5-2 ⓘ de l’avoir demandé : un achat moins cher que la référence es
   await rogner(page, info, 'B5-2-bulle-achat-moins-cher');
 });
 
-test('B5-3 ⓘ des économies au dernier prix : (dernier prix au moment de la décision − prix convenu) × quantité, avec les dates, total de la base', async ({ page }, info) => {
+test('EO-E6 (B5-3) plus de bulle « voir le calcul » des économies', async ({ page }, info) => {
   await poserBase(page);
   await ouvrirFiche(page, NOM_A);
   await allerOnglet(page, 'terminees');
-  const bulle = await ouvrirBulle(page, 'voir-calcul-economies-dernier-total');
-  await expect(bulle.locator('[data-role="voir-calcul-economies-dernier-total-titre"]')).toContainText(/Économies au dernier prix ≈\s*1\s*200\s*€\/an/);
-  await expect(bulle.locator('[data-role="ligne-bulle"]').first()).toContainText(/Ciment CEM II 35 kg : \(105,00\s*€ le 18\/11 − 95,00\s*€ obtenu le 02\/12\) × 120 palettes × 12 ÷ 12 = 1\s*200\s*€/);
-  await expect(bulle.locator('[data-role="total-bulle"]')).toContainText(/Total : 1\s*200\s*€\./);
-  await bulle.scrollIntoViewIfNeeded();
-  await rogner(page, info, 'B5-3-bulle-economies-dernier');
+  await expect(cadre(page).locator('[data-role^="voir-calcul-economies"]')).toHaveCount(0);
+  await expect(cadre(page).locator('details.cs-calcul[data-role^="voir-calcul-"]')).toHaveCount(0);
+  await rogner(page, info, 'B5-3-sans-bulle-economies');
 });
 
-test('B5-4 ⓘ des économies au prix moyen ; les ⓘ de calcul sont de vrais <details> (HTML natif, sans JavaScript)', async ({ page }, info) => {
+test('EO-E6 (B5-4) le ⓘ de l’avoir demandé reste un vrai <details> (HTML natif, sans JavaScript)', async ({ page }) => {
   await poserFauxCarnets(page, CARNETS_POUR_TOI());
   await poserBase(page);
   await ouvrirFiche(page, NOM_A);
-  await allerOnglet(page, 'terminees');
-  const bulle = await ouvrirBulle(page, 'voir-calcul-economies-moyen-total');
-  await expect(bulle.locator('[data-role="voir-calcul-economies-moyen-total-titre"]')).toContainText(/Économies au prix moyen sur 12 mois ≈\s*720\s*€\/an/);
-  await expect(bulle.locator('[data-role="ligne-bulle"]').first()).toContainText(/Ciment CEM II 35 kg : \(101,00\s*€ − 95,00\s*€ obtenu le 02\/12\) × 120 palettes × 12 ÷ 12 = 720\s*€/);
-  // Au moins trois ⓘ de calcul, comme avant : les deux économies (onglet « Terminées ») et l’avoir demandé (fenêtre « Contacter », 24/12/2026).
-  await expect(cadre(page).locator('details.cs-calcul[data-role^="voir-calcul-"]')).toHaveCount(2);
-  await bulle.scrollIntoViewIfNeeded();
-  await rogner(page, info, 'B5-4-bulle-economies-moyen');
   await ouvrirEncart(page);
   await expect(fen(page).locator('details.cs-calcul[data-role="voir-calcul-avoir"]')).toHaveCount(1);
 });
@@ -891,7 +879,7 @@ test('N32-journal-absent la fiche se dessine comme avant sans la table du journa
   await expect(cadre(page).locator('[data-role="historique-non-lu"] [data-role="donnee-manquante"]')).toHaveCount(1);
   await expect(cadre(page).locator('[data-role="negociation-erreur"]')).toHaveCount(0);
   await allerOnglet(page, 'terminees');
-  await expect(cadre(page).locator('[data-role="economies-fiche"]')).toHaveCount(1);
+  await expect(cadre(page).locator('[data-role="negociation-terminee"]')).toHaveCount(1);
   await cadre(page).scrollIntoViewIfNeeded();
   await page.waitForTimeout(400);
   await page.screenshot({ path: `${DOSSIER}N32-fiche-sans-journal.png`, animations: 'disabled' });
@@ -1018,14 +1006,13 @@ test('F17 aucune négociation terminée : une seule phrase, ni « Aucun prix con
   await rogner(page, info, 'F17-aucune-terminee');
 });
 
-test('F18 « Terminées (1) » est un onglet (24/12/2026, avant : un tiroir replié) : les économies obtenues puis la liste avec « Changer le prix »', async ({ page }, info) => {
+test('EO-E1 (F18) « Terminées (1) » est un onglet : directement la liste avec « Changer le prix »', async ({ page }, info) => {
   await page.setViewportSize({ width: 1280, height: 1100 });
   await poserBase(page);
   await ouvrirFiche(page, NOM_A);
   await expect(cadre(page).locator('[data-onglet="terminees"]').first()).toContainText('Terminées (1)');
-  await expect(cadre(page).locator('[data-role="economies-fiche"]')).toHaveCount(0);
   await allerOnglet(page, 'terminees');
-  await expect(cadre(page).locator('[data-role="economies-fiche"]')).toContainText(/≈\s*1\s*200\s*€\/an/);
+  await expect(cadre(page).locator('[data-role="economies-fiche"]')).toHaveCount(0);
   await expect(cadre(page).locator('[data-role="negociation-terminee"]')).toHaveCount(1);
   await rogner(page, info, 'F18-terminees');
 });

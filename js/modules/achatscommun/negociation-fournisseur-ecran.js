@@ -58,9 +58,6 @@ export const TEXTES_ECRAN = Object.freeze({
   avant: 'Avant',
   voulait: 'Il voulait',
   obtient: 'Tu obtiens',
-  bulleScore: '(Il voulait − tu obtiens) × ce que tu achètes en un an. Le chiffre définitif est calculé à l’enregistrement.',
-  bullePasPlusBas: 'Le prix noté n’est pas plus bas que ce qu’il voulait : il est accepté, sans économie.',
-  quantiteInconnue: 'Quantité annuelle inconnue : pas d’achat sur la période.',
   fermer: (prix) => `Fermer la négociation à ${prix}`,
   fermerPlusieurs: (n) => `Enregistrer et fermer ${n} négociations`,
   historiqueNonLu: 'Pas disponible pour l’instant : l’historique n’a pas pu être lu.',
@@ -258,7 +255,7 @@ export function actionDuMoment({ articles = [], decider = null } = {}) {
   return { cle: 'rien', etape: null, phrase: TEXTES_ECRAN.rienAFaire, ligne: '', bouton: null };
 }
 
-// ------------------------------------------------------------------ La barre des 3 étapes (« Gagné » retiré le 22/12/2026 : ces économies restent dans « Négociations terminées »)
+// ------------------------------------------------------------------ La barre des 3 étapes (« Gagné » retiré le 22/12/2026)
 /**
  * Les 3 étapes { numero, titre, ligne, manque (bulle quand la donnée manque), etat ('jaune' | 'vert' | 'gris'), mot ('à faire' | 'fait' | '') }.
  * `decider` : le partage des hausses à décider (ou null : non lu) ; `action` : `actionDuMoment`.
@@ -348,26 +345,12 @@ export function filArticle({ a, decideLe, facture = null, evenements = null, pri
 
 // ------------------------------------------------------------------ Le score d'une négociation (§5.4)
 /**
- * « Avant / Il voulait / Tu obtiens » d'un article dont un prix est tapé : un APERÇU (le chiffre définitif est calculé par la base à l'enregistrement). `avant`, `voulait`, `tape` : des prix
- * (ou null) ; `quantite` : { q } ou { raison } (`quantiteAn` de hausse-an.js, la même que « Hausse sur un an »). Gagné par an = (il voulait − tu obtiens) × quantité d'un an, arrondi à l'euro,
- * JAMAIS négatif (un prix pas plus bas est accepté sans économie : 0 €) et jamais un blocage.
- * Rend { avant, voulait, obtient, gagne (entier ou null), raisonGagne (ou null), bulleGagne, pasPlusBas }.
+ * « Avant / Il voulait / Tu obtiens » d'un article dont un prix est tapé : `avant`, `voulait`, `tape` sont des prix (ou null). Un prix pas plus bas est accepté, jamais un blocage.
+ * Aucun gain calculé ici : l'écran n'annonce pas d'économie (on ne la connaît pas). Rend { avant, voulait, obtient, pasPlusBas }.
  */
-export function scoreNegociation({ avant = null, voulait = null, tape = null, quantite = null } = {}) {
+export function scoreNegociation({ avant = null, voulait = null, tape = null } = {}) {
   const a = nombre(avant), v = nombre(voulait), t = nombre(tape);
-  const pasPlusBas = v !== null && t !== null && t >= v;
-  let gagne = null, raisonGagne = null;
-  if (pasPlusBas) gagne = 0;
-  else if (v === null) raisonGagne = 'Prix actuel inconnu : aucun achat de cet article n’a été retrouvé.';
-  else if (quantite?.q !== undefined && t !== null) gagne = Math.round((v - t) * quantite.q);
-  else raisonGagne = quantite?.raison ? `${quantite.raison}.` : TEXTES_ECRAN.quantiteInconnue;
-  if (gagne !== null && gagne < 0) gagne = 0;
-  return { avant: a, voulait: v, obtient: t, gagne, raisonGagne, bulleGagne: pasPlusBas ? TEXTES_ECRAN.bullePasPlusBas : TEXTES_ECRAN.bulleScore, pasPlusBas };
-}
-/** « ≈ 880 € gagnés par an » ; « 0 € gagné par an » ; null quand le montant manque (la vue écrit « – ⓘ »). */
-export function texteGagne(score) {
-  if (score.gagne === null) return null;
-  return score.gagne > 0 ? `≈ ${eur0(score.gagne)} ${score.gagne > 1 ? 'gagnés' : 'gagné'} par an` : '0 € gagné par an';
+  return { avant: a, voulait: v, obtient: t, pasPlusBas: v !== null && t !== null && t >= v };
 }
 
 /** Le libellé du bouton de la note d'appel : « Enregistrer », « Fermer la négociation à 104,00 € » (un prix) ou « Enregistrer et fermer 2 négociations » (plusieurs). */

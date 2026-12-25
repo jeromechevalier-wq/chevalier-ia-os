@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
   TEXTES_ECRAN, deuxChiffres, ligneChiffreCours, ligneChiffreAutres, resumerADecider, trierADecider, actionDuMoment, etapesNegociation, filArticle,
-  scoreNegociation, texteGagne, libelleBouton, textePourcent, pourcentHausse, etatArticle,
+  scoreNegociation, libelleBouton, textePourcent, pourcentHausse, etatArticle,
   TEXTES_CARTE_FICHE, resumeCarteFiche,
 } from '../js/modules/achatscommun/negociation-fournisseur-ecran.js';
 import { sommeHausse } from '../js/modules/achatscommun/hausse-an.js';
@@ -95,13 +95,12 @@ test('NG-8 le fil : une ligne par événement, même jour et même type fusionn�
   assert.equal(beaucoup.visibles.length, 6); assert.ok(beaucoup.anciennes.length > 0);
 });
 
-test('NG-9 le score : (il voulait − tu obtiens) × quantité, jamais négatif, jamais bloquant', () => {
-  const s = scoreNegociation({ avant: 100, voulait: 112, tape: 104, quantite: { q: 110 } });
-  assert.equal(s.gagne, 880); assert.equal(ns(texteGagne(s)), '≈ 880 € gagnés par an');
-  const plus = scoreNegociation({ avant: 100, voulait: 112, tape: 120, quantite: { q: 110 } });
-  assert.equal(plus.gagne, 0); assert.equal(plus.pasPlusBas, true); assert.equal(texteGagne(plus), '0 € gagné par an');
-  const sansQ = scoreNegociation({ avant: 100, voulait: 112, tape: 104, quantite: { raison: 'Pas d’achat sur la période' } });
-  assert.equal(sansQ.gagne, null); assert.equal(texteGagne(sansQ), null); assert.match(sansQ.raisonGagne, /Pas d’achat/);
+test('EO-1 (NG-9) le score : les trois prix et « pas plus bas », aucun gain calculé, jamais bloquant', async () => {
+  const s = scoreNegociation({ avant: 100, voulait: 112, tape: 104 });
+  assert.deepEqual(s, { avant: 100, voulait: 112, obtient: 104, pasPlusBas: false });
+  const plus = scoreNegociation({ avant: 100, voulait: 112, tape: 120 });
+  assert.equal(plus.pasPlusBas, true); assert.equal('gagne' in plus, false);
+  assert.equal('texteGagne' in await import('../js/modules/achatscommun/negociation-fournisseur-ecran.js'), false);
 });
 
 test('NG-10 le bouton de la note', () => {
