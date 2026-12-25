@@ -43,11 +43,11 @@ export const rappelTexte = (n) => (n === 0 ? 'Le jour de la fin' : `${jours(n)} 
 export const fichiersTexte = (n) => (n > 0 ? `${n} fichier${n > 1 ? 's' : ''}` : 'Aucun');
 export const nomConcerne = (c) => (c?.sorte === 'entreprise' ? 'Entreprise' : c?.nom ?? '');
 
-/** La pastille « À faire » : { genre: 'expire' | 'bientot' | 'rien' | 'autre', texte }. L'état et les jours viennent du serveur. */
+/** La pastille « À faire » : { genre: 'expire' | 'bientot' | 'manque' | 'rien' | 'autre', texte }. L'état et les jours viennent du serveur. */
 export function aFaire(l) {
   if (l.etat === 'expire') { const n = Math.abs(l.jours ?? 0); return { genre: 'expire', texte: `⚠ Expiré depuis ${jours(n)}` }; }
   if (l.etat === 'bientot') return { genre: 'bientot', texte: l.jours === 0 ? 'Aujourd’hui' : `Dans ${jours(l.jours)}` };
-  if (l.etat === 'manquant') return { genre: 'autre', texte: 'Manque' };
+  if (l.etat === 'manquant') return { genre: 'manque', texte: 'Manque' };
   if (l.etat === 'retiree') return { genre: 'autre', texte: 'Retirée' };
   if (l.etat === 'remplacee') return { genre: 'autre', texte: 'Remplacée' };
   return { genre: 'rien', texte: 'Rien' };

@@ -1,5 +1,5 @@
 // Liste des factures : avancement, trois vues, bouton « Rejeter la facture » (brief du 20/12/2026, lignes 72 et 66). Un test par point (L1 à L9), ordinateur seulement.
-// Faux réseau : _faux-reseau-factures-onglets.js (la vue v_factures_avancement de la migration 135 y est servie depuis window.__faux.avancement). Données inventées, exemples à 100 €.
+// Faux réseau : _faux-reseau-factures-onglets.js (les vues des migrations 135 et 204 y sont servies depuis window.__faux.avancement). Données inventées, exemples à 100 €.
 // Captures (non commitées) : 900 px de large, barre latérale rognée, dans captures/achatsfactures-avancement/ ou le dossier DOSSIER_CAPTURES.
 import { fileURLToPath } from 'node:url';
 import { mkdirSync } from 'node:fs';
@@ -17,26 +17,28 @@ async function capturer(page, nom, hauteur = 860) {
   await page.setViewportSize({ width: 1440, height: 900 });
 }
 
-/** Les sommes d'une facture comme la vue 135 les rend : `ch` et `cat` sont les montants faits sur 100 € (null : aucun montant ; 'sans_ligne' : facture sans ligne). */
-function sommes(id, ch, cat) {
+/** Les sommes d'une facture comme la vue 204 les rend : `ch`, `cat` et `et` (rond « 3 · Chantier ») sont les montants faits sur 100 € (null : aucun montant ; 'sans_ligne' : facture sans ligne). */
+function sommes(id, ch, cat, et = ch) {
   const sansLigne = cat === 'sans_ligne';
   return { facture_id: id, rangees: 2, chantiers_reste: ch === 100 ? 0 : 1, chantiers_montants: ch === null ? 0 : 2, chantiers_total_ht: ch === null ? null : '100.00', chantiers_fait_ht: ch === null ? null : ch.toFixed(2),
     lignes: sansLigne ? 0 : 2, categories_morceaux: sansLigne ? 0 : 2, categories_reste: sansLigne || cat === 100 ? 0 : 1, categories_montants: sansLigne || cat === null ? 0 : 2,
-    categories_total_ht: sansLigne || cat === null ? null : '100.00', categories_fait_ht: sansLigne || cat === null ? null : cat.toFixed(2) };
+    categories_total_ht: sansLigne || cat === null ? null : '100.00', categories_fait_ht: sansLigne || cat === null ? null : cat.toFixed(2),
+    etape_morceaux: 2, etape_reste: et === 100 ? 0 : 1, etape_montants: et === null ? 0 : 2, etape_total_ht: et === null ? null : '100.00', etape_fait_ht: et === null ? null : et.toFixed(2) };
 }
 // 14 factures : 8 à valider (a…), 3 acceptées (h1, h8, h9), 3 rejetées (h2, h11, h12). h1 et h9 sont finies ; h8 : chantiers finis, pas de ligne à catégoriser (ne compte pas) : pas en cours.
-const AVANCEMENT = [sommes('a1', 58, 42), sommes('a2', 0, 0), sommes('a3', 50, 100), sommes('a4', 100, 99.5), sommes('a5', null, null), sommes('a12', 0, 0), sommes('a13', 33.33, 0), /* a14 : pas rendue par la base */
+const AVANCEMENT = [sommes('a1', 58, 42), sommes('a2', 0, 0), sommes('a3', 50, 100), sommes('a4', 100, 99.5, 99.5), sommes('a5', null, null), sommes('a12', 0, 0), sommes('a13', 33.33, 0), /* a14 : pas rendue par la base */
   sommes('h1', 100, 100), sommes('h8', 100, 'sans_ligne'), sommes('h9', 100, 100), sommes('h2', 0, 0), sommes('h11', 0, 0), sommes('h12', 100, 100)];
 
-async function ouvrir(page, { route = 'achatsfactures/liste', avancement = AVANCEMENT, options = {} } = {}) {
+async function ouvrir(page, { route = 'achatsfactures/liste', avancement = AVANCEMENT, options = {}, sans204 = false, fiches = null } = {}) {
   await page.setViewportSize({ width: 1440, height: 900 });
   await ecrireDocument('base_parametres/connexion', FICHE());
   await poserFauxReseau(page, { toutesAValider: true, affectation: true, ...options });
-  await page.addInitScript((a) => { window.__faux.avancement = a; }, avancement);
+  await page.addInitScript((o) => { window.__faux.avancement = o.avancement; window.__faux.sans204 = o.sans204; if (o.fiches) window.__faux.affectationDe = o.fiches; }, { avancement, sans204, fiches });
   await connecter(page, undefined, { route });
   await expect(page.locator('h1').first()).toBeVisible();
   await expect(page.locator('[data-etat="chargement"]')).toHaveCount(0);
 }
+const ABSENT = 'Avancement pas encore disponible sur cette base : ouvre la facture pour le voir.';
 const aller = (page, route) => page.evaluate((r) => { location.hash = `#/${r}`; }, route);
 const titre = (page) => page.getByRole('heading', { level: 1 });
 const lignes = (page) => page.locator('tbody tr[data-facture]');
@@ -47,40 +49,38 @@ const idsAffiches = (page) => lignes(page).evaluateAll((trs) => trs.map((tr) => 
 const texteDe = async (loc) => (await loc.innerText()).replace(/\s+/g, ' ').trim();
 const bulles = (loc) => loc.locator('[role="tooltip"]').allTextContents();
 
-test('L1 la colonne « Statut » a disparu ; « BL », « Chantiers », « Catégories » suivent « Montant TTC » ; la pastille dit le même nombre que la fiche (58 %, 99 %, 100 % ✓)', async ({ page }) => {
+test('L1 la colonne « Statut » a disparu ; « BL » et « Chantier » suivent « Montant TTC » ; la pastille dit le même nombre que la fiche (58 %, 99 %, 100 % ✓)', async ({ page }) => {
   await ouvrir(page);
   await expect(titre(page)).toContainText('Toutes les factures');
-  expect(await colonnes(page)).toEqual(['fournisseur', 'numero', 'date', 'chantier', 'montant', 'avbl', 'avchantiers', 'avcategories', 'controles']);
+  expect(await colonnes(page)).toEqual(['fournisseur', 'numero', 'date', 'chantier', 'montant', 'avbl', 'avetape', 'controles']);
   await expect(page.locator('thead th[data-colonne="avbl"]')).toContainText('BL');
-  await expect(page.locator('thead th[data-colonne="avchantiers"]')).toContainText('Chantiers');
-  await expect(page.locator('thead th[data-colonne="avcategories"]')).toContainText('Catégories');
+  await expect(page.locator('thead th[data-colonne="avetape"]')).toContainText('Chantier');
+  await expect(page.locator('thead')).not.toContainText(/Chantiers|Catégories/);
   await expect(lignes(page)).toHaveCount(14);
-  expect(await texteDe(caseDe(page, 'a1', 'chantiers'))).toBe('58 %');
-  expect(await texteDe(caseDe(page, 'a1', 'categories'))).toBe('42 %');
-  expect(await texteDe(caseDe(page, 'a2', 'chantiers'))).toBe('0 %');
-  expect(await texteDe(caseDe(page, 'a13', 'chantiers'))).toBe('33 %');
-  expect(await texteDe(caseDe(page, 'a4', 'categories'))).toBe('99 %');   // 99,50 sur 100 : arrondi en dessous, jamais 100 tant qu'il reste quelque chose
-  expect(await texteDe(caseDe(page, 'h1', 'chantiers'))).toBe('100 % ✓');
-  await expect(caseDe(page, 'h1', 'chantiers').locator('.badge-succes')).toBeVisible();
-  await expect(caseDe(page, 'a1', 'chantiers').locator('.badge-succes')).toHaveCount(0);
+  expect(await texteDe(caseDe(page, 'a1', 'etape'))).toBe('58 %');
+  expect(await texteDe(caseDe(page, 'a2', 'etape'))).toBe('0 %');
+  expect(await texteDe(caseDe(page, 'a13', 'etape'))).toBe('33 %');
+  expect(await texteDe(caseDe(page, 'a4', 'etape'))).toBe('99 %');   // 99,50 sur 100 : arrondi en dessous, jamais 100 tant qu'il reste quelque chose
+  expect(await texteDe(caseDe(page, 'h1', 'etape'))).toBe('100 % ✓');
+  await expect(caseDe(page, 'h1', 'etape').locator('.badge-succes')).toBeVisible();
+  await expect(caseDe(page, 'a1', 'etape').locator('.badge-succes')).toHaveCount(0);
   await capturer(page, 'L1-toutes-les-factures', 1180);   // plus haute : la liste entière, factures rejetées comprises
 });
 
-test('L2 « – ⓘ » quand la fiche montre « – ⓘ » ; bug 3 (25/12) : la case « BL » ne dit plus « pas encore suivis » (bons, aucun montant, aucune ligne, facture non rendue) : la bulle dit pourquoi, jamais de case vide', async ({ page }) => {
+test('L2 « – ⓘ » quand la fiche montre « – ⓘ » ; bug 3 (25/12) : la case « BL » ne dit plus « pas encore suivis » (bons, aucun montant, facture non rendue) : la bulle dit pourquoi, jamais de case vide', async ({ page }) => {
   await ouvrir(page);
   for (const id of ['a1', 'h1', 'a5']) expect(await bulles(caseDe(page, id, 'bl'))).toEqual(['La liste n’affiche pas encore l’avancement des bons.']);
-  expect((await bulles(caseDe(page, 'a5', 'chantiers')))[0]).toMatch(/montant/i);
-  expect((await bulles(caseDe(page, 'h8', 'categories')))[0]).toMatch(/ligne/i);
-  expect((await bulles(caseDe(page, 'a14', 'chantiers'))).length).toBe(1);
-  for (const id of await idsAffiches(page)) for (const c of ['bl', 'chantiers', 'categories']) expect((await texteDe(caseDe(page, id, c))).length, `${id} ${c}`).toBeGreaterThan(0);
+  expect((await bulles(caseDe(page, 'a5', 'etape')))[0]).toMatch(/montant/i);
+  expect((await bulles(caseDe(page, 'a14', 'etape'))).length).toBe(1);
+  for (const id of await idsAffiches(page)) for (const c of ['bl', 'etape']) expect((await texteDe(caseDe(page, id, c))).length, `${id} ${c}`).toBeGreaterThan(0);
 });
 
-test('L3 une facture rejetée reste dans « Toutes les factures » : ligne grise, pastille « Rejetée » près du fournisseur, tirets dans les trois colonnes', async ({ page }) => {
+test('L3 une facture rejetée reste dans « Toutes les factures » : ligne grise, pastille « Rejetée » près du fournisseur, tirets dans les colonnes d’avancement', async ({ page }) => {
   await ouvrir(page);
   for (const id of ['h2', 'h11', 'h12']) {
     await expect(ligne(page, id)).toHaveClass(/ligne-rejetee/);
     await expect(ligne(page, id).locator('[data-role="rejetee"]')).toHaveText('Rejetée');
-    for (const c of ['bl', 'chantiers', 'categories']) { expect(await texteDe(caseDe(page, id, c))).toBe('–'); await expect(caseDe(page, id, c).locator('[role="tooltip"]')).toHaveCount(0); }
+    for (const c of ['bl', 'etape']) { expect(await texteDe(caseDe(page, id, c))).toBe('–'); await expect(caseDe(page, id, c).locator('[role="tooltip"]')).toHaveCount(0); }
   }
   await expect(ligne(page, 'a1')).not.toHaveClass(/ligne-rejetee/);
   await expect(ligne(page, 'a1').locator('[data-role="rejetee"]')).toHaveCount(0);
@@ -107,19 +107,14 @@ test('L4 trois vues : « Toutes les factures », « Factures en cours » (pas re
   await expect(titre(page)).toBeVisible();
 });
 
-test('L5 les trois colonnes se trient et se filtrent ; « Décidée le/par » est cachée par défaut et revient par « Colonnes »', async ({ page }) => {
-  await ouvrir(page, { route: 'achatsfactures/liste?chantiers_faits=fini' });
-  expect((await idsAffiches(page)).sort()).toEqual(['a4', 'h1', 'h8', 'h9']);
-  await expect(page.locator('[data-role="phrase-liste"]')).toContainText('+ ton filtre : Chantiers = 100 %');
-  await aller(page, 'achatsfactures/liste?tri=avchantiers&sens=asc');
-  await expect(lignes(page)).toHaveCount(14);
-  expect((await idsAffiches(page)).slice(0, 2).sort()).toEqual(['a12', 'a2']);
-  expect((await idsAffiches(page)).slice(2, 5)).toEqual(['a13', 'a3', 'a1']);
+test('L5 les colonnes se trient et se filtrent ; « Décidée le/par » est cachée par défaut et revient par « Colonnes »', async ({ page }) => {
+  await ouvrir(page, { route: 'achatsfactures/liste?etape_chantier=fini' });
+  expect((await idsAffiches(page)).sort()).toEqual(['h1', 'h8', 'h9']);
   expect(await colonnes(page)).not.toContain('decision');
   await page.locator('[data-action="colonnes"]').click();
   const boite = page.getByRole('dialog');
   await expect(boite.getByRole('checkbox', { name: 'Décidée le/par' })).not.toBeChecked();
-  for (const nom of ['BL', 'Chantiers', 'Catégories']) await expect(boite.getByRole('checkbox', { name: nom, exact: true })).toBeChecked();
+  for (const nom of ['BL', 'Chantier (avancement)', 'Nom du chantier']) await expect(boite.getByRole('checkbox', { name: nom, exact: true })).toBeChecked();
   await boite.getByRole('checkbox', { name: 'Décidée le/par' }).check();
   await boite.getByRole('button', { name: 'Appliquer' }).click();
   expect(await colonnes(page)).toContain('decision');
@@ -138,17 +133,17 @@ test('L6 (suite) base sans la migration 135 (la vue répond 404) : la liste s’
   await ouvrir(page, { avancement: null });
   await expect(lignes(page)).toHaveCount(14);
   await expect(page.locator('[data-etat="erreur"]')).toHaveCount(0);
-  expect((await bulles(caseDe(page, 'a1', 'chantiers'))).length).toBe(1);
+  expect(await bulles(caseDe(page, 'a1', 'etape'))).toEqual([ABSENT]);
   await aller(page, 'achatsfactures/liste/a-examiner');
   await expect(titre(page)).toContainText('Factures en cours');
   expect((await idsAffiches(page)).sort()).toEqual(['a1', 'a12', 'a13', 'a14', 'a2', 'a3', 'a4', 'a5']);
 });
 
-test('L6b panne de la vue 135 (21/12/2026, « la liste reste ouverte ») : la liste reste, Chantiers et Catégories « – ⓘ » « Avancement indisponible pour l’instant », « Factures en cours » = toutes les non rejetées', async ({ page }) => {
+test('L6b panne de la vue 135 (21/12/2026, « la liste reste ouverte ») : la liste reste, « Chantier » « – ⓘ » « Avancement indisponible pour l’instant », « Factures en cours » = toutes les non rejetées', async ({ page }) => {
   await ouvrir(page, { avancement: 'panne' });
   await expect(lignes(page)).toHaveCount(14);
   await expect(page.getByText('Impossible de charger les factures')).toHaveCount(0);
-  for (const id of ['a1', 'h1', 'a14']) for (const c of ['chantiers', 'categories']) {
+  for (const id of ['a1', 'h1', 'a14']) for (const c of ['etape']) {
     expect(await texteDe(caseDe(page, id, c)), `${id} ${c}`).toMatch(/^–/);
     expect(await bulles(caseDe(page, id, c)), `${id} ${c}`).toEqual(['Avancement indisponible pour l’instant']);
   }
@@ -184,4 +179,88 @@ test('L8 la fiche d’une facture rejetée : « Annuler le rejet » sur la ligne
   await expect(page.locator('[data-action="rejeter"]')).toHaveCount(0);
   await bouton.click();
   await expect(page.getByRole('dialog')).toContainText('Annuler le rejet');
+});
+
+// ---------------------------------------------------------------- une seule colonne « Chantier » (25/12/2026)
+test('A1-E1 colonnes par défaut : un seul en-tête d’avancement « Chantier », plus d’en-tête « Chantiers » ni « Catégories » ; liste vide : le message d’aujourd’hui', async ({ page }) => {
+  await ouvrir(page);
+  expect(await colonnes(page)).toEqual(['fournisseur', 'numero', 'date', 'chantier', 'montant', 'avbl', 'avetape', 'controles']);
+  expect((await page.locator('thead th[data-colonne]').allTextContents()).map((x) => x.trim())).toEqual(['Fournisseur', 'N°', 'Date', 'Nom du chantier', 'Montant TTC', 'BL', 'Chantier', 'Contrôles']);
+  await capturer(page, 'A1-E1-liste');
+  await page.locator('[data-action="filtres"]').click();
+  await expect(page.getByRole('dialog').locator('[data-groupe="avetape"]')).toContainText('Chantier (avancement)');
+  await expect(page.getByRole('dialog').locator('[data-groupe="chantier"] legend')).toHaveText('Nom du chantier');
+  await expect(page.getByRole('dialog').locator('[data-groupe="avchantiers"], [data-groupe="avcategories"]')).toHaveCount(0);
+  await page.getByRole('dialog').locator('[data-groupe="avetape"]').scrollIntoViewIfNeeded();
+  await page.screenshot({ path: `${DOSSIER}A1-fenetre-filtres.png`, animations: 'disabled' });
+  // V1 : aucune facture (la page est rechargée avec une base vide).
+  await page.addInitScript(() => { window.__faux.factures.length = 0; });
+  await page.reload();
+  await aller(page, 'achatsfactures/liste');
+  await expect(page.locator('[data-role="phrase-liste"]')).toContainText('Aucune facture pour l’instant');
+  await expect(lignes(page)).toHaveCount(0);
+  await expect(page.locator('thead')).toHaveCount(0); // comme avant : une liste sans aucune facture n’a pas de tableau
+});
+
+test('A1-E2 la case de la liste dit comme le rond « 3 · Chantier » de la fiche (50 %, 100 % ✓, « – ⓘ »)', async ({ page }) => {
+  const rangee = (facture, n, m, fait) => ({ facture_id: facture, rangee: 'ligne', ligne_id: `${facture}-l${n}`, position: n, montant_ht: m, quantite: 1, ou: fait ? 'stock' : 'a_choisir', chantier_id: null,
+    part_quantite: 1, part_montant_ht: m, ou_vient_de: fait ? 'ligne' : 'rien', ou_ordre: null, partage_a_revoir: false, categorie: fait ? 'materiaux' : null, categorie_vient_de: fait ? 'ligne' : 'rien', categorie_utile: true });
+  const fiches = { a1: [rangee('a1', 1, 50, true), rangee('a1', 2, 50, false)], a2: [rangee('a2', 1, 100, true)], a3: [rangee('a3', 1, null, false)] };
+  const liste = [sommes('a1', 50, 100, 50), sommes('a2', 100, 100, 100), sommes('a3', null, null, null)];
+  await ouvrir(page, { avancement: liste, fiches });
+  const attendus = { a1: '50 %', a2: '100 % ✓', a3: '–' };
+  const dansLaListe = {};
+  for (const id of ['a1', 'a2', 'a3']) dansLaListe[id] = await texteDe(caseDe(page, id, 'etape'));
+  await capturer(page, 'A1-E2-liste', 620);
+  for (const id of ['a1', 'a2', 'a3']) {
+    await aller(page, `achatsfactures/examiner/${id}`);
+    const rond = page.locator('[data-role="etape-ronds"] [data-rond="chantiers"]');
+    await expect(rond, id).toContainText(`3 · Chantier`);
+    if (attendus[id] === '–') { // sans montant, la fiche montre le rond sans nombre et un « – ⓘ » à côté
+      await expect(rond, id).not.toContainText('%');
+      await expect(page.locator('.etape-rond-groupe', { has: page.locator('[data-rond="chantiers"]') }).locator('.etape-rond-manque'), id).toContainText('–');
+    } else await expect(rond, id).toContainText(attendus[id]);
+    expect(dansLaListe[id].startsWith(attendus[id]), `${id} : ${dansLaListe[id]}`).toBe(true);
+    await capturer(page, `A1-E2-fiche-${id}`, 620);
+  }
+});
+
+test('A1-E3 filtre et tri de la colonne « Chantier » : fenêtre « Filtres », adresse etape_chantier, phrase, tri par l’en-tête', async ({ page }) => {
+  await ouvrir(page);
+  await page.locator('[data-action="filtres"]').click();
+  await page.getByRole('dialog').locator('[data-groupe="avetape"] select').selectOption('a_faire');
+  await page.getByRole('dialog').getByRole('button', { name: 'Appliquer' }).click();
+  await expect(page).toHaveURL(/etape_chantier=a_faire/);
+  await expect(page.locator('[data-role="phrase-liste"]')).toContainText('+ ton filtre : Chantier = sous 100 %');
+  expect((await idsAffiches(page)).sort()).toEqual(['a1', 'a12', 'a13', 'a2', 'a3', 'a4']);
+  await page.locator('[data-tri="avetape"]').click();
+  await expect(page.locator('th[data-colonne="avetape"]')).toHaveAttribute('aria-sort', 'ascending');
+  expect((await idsAffiches(page)).slice(2)).toEqual(['a13', 'a3', 'a1', 'a4']);
+  await page.locator('.phrase-retrait').click();
+  await expect(lignes(page)).toHaveCount(14);
+});
+
+test('A1-E4 anciennes adresses (chantiers_faits, categories_faites, tri=avchantiers) : mêmes factures qu’avant, filtre visible et retirable, aucune erreur', async ({ page }) => {
+  await ouvrir(page, { route: 'achatsfactures/liste?chantiers_faits=fini' });
+  expect((await idsAffiches(page)).sort()).toEqual(['a4', 'h1', 'h8', 'h9']);
+  await expect(page.locator('[data-role="phrase-liste"]')).toContainText('+ ton filtre : Chantiers = 100 %');
+  await page.locator('.phrase-retrait').click();
+  await expect(lignes(page)).toHaveCount(14);
+  await aller(page, 'achatsfactures/liste?categories_faites=fini');
+  await expect(page.locator('[data-role="phrase-liste"]')).toContainText('Catégories = 100 %');
+  expect((await idsAffiches(page)).sort()).toEqual(['a3', 'h1', 'h9']);
+  await aller(page, 'achatsfactures/liste?tri=avchantiers&sens=asc');
+  await expect(lignes(page)).toHaveCount(14);
+  expect((await idsAffiches(page)).slice(0, 2).sort()).toEqual(['a12', 'a2']);
+  expect((await idsAffiches(page)).slice(2, 5)).toEqual(['a13', 'a3', 'a1']);
+  await expect(page.locator('[data-etat="erreur"]')).toHaveCount(0);
+});
+
+test('A1-E5 base sans 204 : « Chantier » dit « – ⓘ » « pas encore disponible », le reste comme avant ; panne : « indisponible », la liste reste affichée', async ({ page }) => {
+  await ouvrir(page, { sans204: true });
+  await expect(lignes(page)).toHaveCount(14);
+  await expect(page.locator('[data-etat="erreur"]')).toHaveCount(0);
+  await expect.poll(() => bulles(caseDe(page, 'a1', 'etape'))).toEqual([ABSENT]);
+  await capturer(page, 'A1-X1-base-sans-204');
+  expect(await colonnes(page)).toEqual(['fournisseur', 'numero', 'date', 'chantier', 'montant', 'avbl', 'avetape', 'controles']);
 });

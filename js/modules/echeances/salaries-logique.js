@@ -64,21 +64,21 @@ export const lignesExportSalaries = (lignes) => ({
   lignes: lignes.map((l) => [l.nom, l.poste, texteAJour(l), l.manquants.join(', ') || 'Rien', l.renouveler.map(texteRenouveler).join(', ') || 'Rien', l.poste ? '' : 'Poste non renseigné']),
 });
 
-/** Le « Dossier » : '' (vide), 'lien' (adresse web), 'chemin' (chemin d'ordinateur), ou null (refusé). Seule une adresse http(s) devient un lien. */
+/** Le « Dossier » : '' (vide), 'lien' (adresse web), 'chemin' (chemin d'ordinateur), ou null (refusé). Seule une adresse https devient un lien ; « http » est refusé. */
 export function genreDossier(valeur) {
   const t = String(valeur ?? '').trim();
   if (!t) return '';
-  if (/^https?:\/\/[^\s/]+\S*$/i.test(t)) return 'lien';
+  if (/^https:\/\/[^\s/]+\S*$/i.test(t)) return 'lien';
   if (/^([a-z]:[\\/]|\\\\[^\\]|\/|~[\\/])/i.test(t)) return 'chemin';
   return null;
 }
 
 /** Une ligne d'un bloc de famille : 'fiche' (enregistrée), 'pas-concerne', 'manque' (attendu), ou 'libre'. */
 export const etatDocument = (d) => (d.fiche ? 'fiche' : d.non_concerne ? 'pas-concerne' : d.attendu ? 'manque' : 'libre');
-export function resumeFamille(famille) {
+export function partiesResume(famille) {
   const manque = famille.documents.filter((d) => etatDocument(d) === 'manque').length;
   const renouveler = famille.documents.filter((d) => d.fiche?.a_traiter).length;
-  const parties = [manque ? `${manque} manque${manque > 1 ? 'nt' : ''}` : null, renouveler ? `${renouveler} à renouveler` : null].filter(Boolean);
-  return parties.join(' · ') || 'à jour';
+  return [manque ? { texte: `${manque} manque${manque > 1 ? 'nt' : ''}`, manque: true } : null, renouveler ? { texte: `${renouveler} à renouveler` } : null].filter(Boolean);
 }
+export const resumeFamille = (famille) => partiesResume(famille).map((p) => p.texte).join(' · ') || 'à jour';
 export const initiales = (nom) => String(nom ?? '').trim().split(/[\s-]+/).filter(Boolean).slice(0, 2).map((m) => m[0].toUpperCase()).join('');

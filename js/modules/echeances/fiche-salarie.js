@@ -7,7 +7,7 @@ import { creerFiche } from '../achatscommun/fiche.js';
 import { creerBlocRepliable } from '../../os/bloc-repliable.js';
 import { donnees, messageRefus } from './donnees.js';
 import { dateFr } from './logique.js';
-import { genreDossier, etatDocument, resumeFamille, initiales } from './salaries-logique.js';
+import { genreDossier, etatDocument, resumeFamille, partiesResume, initiales } from './salaries-logique.js';
 import { chargement, carteErreur, carteAcces, champ, toastAnnuler, direErreur } from './commun.js';
 import { fenetreEcheance } from './fenetres.js';
 
@@ -75,6 +75,7 @@ export function rendreFicheSalarie(conteneur, { id, poste: onglet = null }) {
     const d = salarie.dossier;
     const genre = genreDossier(d);
     if (genre === '') return rien('Aucun');
+    if (genre === null) return h('span', { class: 'ech-dossier' }, d); // ni chemin ni https : montré tel quel, sans lien
     if (genre === 'lien') return h('a', { href: d, target: '_blank', rel: 'noopener noreferrer', class: 'ech-dossier' }, d);
     return h('span', { class: 'ech-dossier-chemin' }, h('span', { class: 'ech-dossier' }, d), lienOr('copier-chemin', 'copy', 'Copier le chemin', async () => {
       try { await navigator.clipboard.writeText(d); toast('Chemin copié.'); } catch { toast('La copie n’a pas marché : sélectionne le chemin et copie-le.', { type: 'erreur' }); }
@@ -100,7 +101,8 @@ export function rendreFicheSalarie(conteneur, { id, poste: onglet = null }) {
 
   function blocFamille(f, lecteur) {
     const b = creerBlocRepliable({ ecran: 'fiche-salarie', cle: f.id, titre: `${f.nom} (${f.documents.length})`, ouvertParDefaut: resumeFamille(f) !== 'à jour', role: 'famille-salarie', classe: 'ff-bloc' });
-    b.mettre({ resume: resumeFamille(f), corps: h('table', { class: 'tableau tableau-famille-salarie' },
+    const parties = partiesResume(f).flatMap((p, i) => [i ? ' · ' : '', p.manque ? h('span', { class: 'ech-texte-manque' }, p.texte) : p.texte]);
+    b.mettre({ resume: parties.length ? parties : resumeFamille(f), corps: h('table', { class: 'tableau tableau-famille-salarie' },
       h('thead', {}, h('tr', {}, h('th', {}, h('span', { class: 'ech-th' }, 'Document')), h('th', {}, h('span', { class: 'ech-th' }, 'Date de fin')), h('th', {}, h('span', { class: 'sr-only' }, 'Geste')))),
       h('tbody', {}, f.documents.map((d) => ligneDocument(d, lecteur)))) });
     return b.element;
@@ -114,7 +116,7 @@ export function rendreFicheSalarie(conteneur, { id, poste: onglet = null }) {
     const lignes = [
       { cle: 'poste', libelle: 'Poste', valeur: avecCrayon(salarie.poste || rien('Aucun'), lecteur ? null : crayon('poste', 'Poste', () => modifier('poste', 'Poste', 80))) },
       { cle: 'dossier', libelle: 'Dossier', valeur: avecCrayon(valeurDossier(), lecteur ? null : crayon('dossier', 'Dossier', () => modifier('dossier', 'Dossier', 500, controlerDossier))) },
-      { cle: 'manque', libelle: 'Il manque', valeur: manque ? documents(manque) : 'Rien' },
+      { cle: 'manque', libelle: 'Il manque', valeur: manque ? h('span', { class: 'ech-pastille ech-manque' }, documents(manque)) : 'Rien' },
       { cle: 'renouveler', libelle: 'À renouveler', valeur: renouveler ? h('span', { class: 'ech-pastille ech-bientot' }, documents(renouveler)) : 'Rien' },
     ];
     const entete = () => h('header', { class: 'ff-tete' }, h('span', { class: 'ech-fiche-icone ech-initiales', 'aria-hidden': 'true' }, initiales(salarie.nom)),

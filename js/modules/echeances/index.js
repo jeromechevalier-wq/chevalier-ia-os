@@ -1,4 +1,4 @@
-// Module « Échéances » : montage LÉGER (les écrans sont dans ecrans.js, chargé quand on les ouvre : js/os/ecrans-differes.js). Réservé au titulaire (`seulJerome`, js/os/registre.js).
+// Module « Échéances » : montage LÉGER (les écrans sont dans ecrans.js, chargé quand on les ouvre : js/os/ecrans-differes.js). Ouvert à tous les utilisateurs de l'espace qui l'allume (js/os/maison-modules.js).
 // Routes : echeances/liste[/<vue>], echeances/fiche/<id>, echeances/salaries[/<vue>], echeances/salarie/<id>, echeances/materiel[/<vue>].
 import { creerEcransDifferes } from '../../os/ecrans-differes.js';
 import { clientBase } from '../../os/acces-base.js';

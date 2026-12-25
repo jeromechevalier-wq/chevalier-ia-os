@@ -17,6 +17,7 @@ export function rendreFiche(conteneur, { id, poste = null }) {
   let vivant = true;
   let numero = 0;
   let zonePdf = null;
+  let adressePdf = null; // l'adresse temporaire du PDF ouvert
   let fiche = null;
   let sante = false;
   const page = h('div', { class: 'page page-echeance', dataset: { module: 'echeances' } });
@@ -37,7 +38,8 @@ export function rendreFiche(conteneur, { id, poste = null }) {
     }
     if (!vivant || n !== numero) return;
     fiche = lue;
-    sante = Boolean(catalogue?.familles.find((f) => f.id === lue.famille.id)?.sans_note);
+    const famille = catalogue?.familles.find((f) => f.id === lue.famille.id);
+    sante = !famille || Boolean(famille.sans_note); // catalogue illisible : on ne sait pas si c'est de la santé, la note est cachée
     poste?.nommer?.(lue.document.nom);
     dessiner();
   }
@@ -74,18 +76,25 @@ export function rendreFiche(conteneur, { id, poste = null }) {
     void modifier('Note', t, () => ({ note: t.value.trim() || null }));
   }
 
+  /** Ferme le lecteur et rend l'adresse temporaire du PDF (aussi quand l'écran est quitté). */
+  function libererPdf() {
+    zonePdf?.arreter();
+    zonePdf = null;
+    if (adressePdf) URL.revokeObjectURL(adressePdf);
+    adressePdf = null;
+  }
+
   async function ouvrirPdf(f) {
     let url = null;
     try {
       const r = await donnees.lireFichier(f.id);
-      url = URL.createObjectURL(new Blob([octetsDeBase64(r.contenu)], { type: 'application/pdf' }));
+      if (!vivant) return;
+      libererPdf();
+      url = adressePdf = URL.createObjectURL(new Blob([octetsDeBase64(r.contenu)], { type: 'application/pdf' }));
     } catch (e) { direErreur(e); return; }
-    if (!vivant) return;
     zonePdf = creerZonePdf({ chemin: f.id, lienPdf: async () => url, nom: { zone: 'Document en PDF', page: 'du document' }, pageEntiere: true });
     await dialogue({ titre: f.nom, classe: 'dialogue-formulaire dialogue-pdf-echeance', contenu: zonePdf.element, boutons: [{ libelle: 'Fermer', valeur: null }] });
-    zonePdf.arreter();
-    zonePdf = null;
-    URL.revokeObjectURL(url);
+    if (adressePdf === url) libererPdf();
   }
 
   async function retirer() {
@@ -165,5 +174,5 @@ export function rendreFiche(conteneur, { id, poste = null }) {
   }
 
   void charger();
-  return () => { vivant = false; zonePdf?.arreter(); };
+  return () => { vivant = false; libererPdf(); };
 }

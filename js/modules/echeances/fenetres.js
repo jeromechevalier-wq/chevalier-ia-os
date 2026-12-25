@@ -133,7 +133,7 @@ export async function fenetreDocument({ catalogue, nom = '', familleId = null })
         if (idFamille === NOUVELLE) { idFamille = (await donnees.creerFamille(nomFamille.value.trim())).id; nomDeFamille = nomFamille.value.trim(); }
         const jours = Number(rappel.value);
         const rep = await donnees.creerDocument({ famille_id: idFamille, nom: nomEntree.value.trim(), sorte, rappel_jours: jours, duree_mois: null, attendu_pour_tous: false });
-        cree = { id: rep.id, nom: nomEntree.value.trim(), sorte, rappel_jours: jours, duree_mois: null, actif: true, famille: { id: idFamille, nom: nomDeFamille, active: true, sans_note: false } };
+        cree = { id: rep.id, nom: nomEntree.value.trim(), sorte, rappel_jours: jours, duree_mois: null, actif: true, famille: { id: idFamille, nom: nomDeFamille, active: true, sans_note: Boolean(familles.find((f) => f.id === idFamille)?.sans_note) } };
       } catch (e) { (e?.codeServeur === 'famille_existe' ? cNouv : cNom).dire(messageRefus(e)); return false; }
       return true;
     } }],
@@ -225,7 +225,7 @@ export async function fenetreEcheance({ prerempli = {}, renouveler = null } = {}
     famille.textContent = `Famille : ${renouveler.famille.nom}`;
     remplir(zoneCible, h('span', { class: 'etiquette' }, SORTES[renouveler.concerne.sorte]), h('p', { class: 'ech-fige', dataset: { role: 'concerne-fige' } }, icone('lock', { taille: 14 }), nomConcerne(renouveler.concerne)));
     cCible.element.hidden = renouveler.concerne.sorte === 'entreprise';
-    const sante = Boolean(doc?.famille?.sans_note);
+    const sante = !doc || Boolean(doc.famille?.sans_note); // document introuvable au catalogue : la note est cachée
     fichiers.direSante(sante);
     cNote.element.hidden = sante;
     if (!renouveler.sans_fin && renouveler.document.duree_mois) dateEntree.value = dateFr(ajouterMois(renouveler.date_fin, renouveler.document.duree_mois));
@@ -249,8 +249,11 @@ export async function fenetreEcheance({ prerempli = {}, renouveler = null } = {}
       surCreation: async (texte) => {
         const neuf = await fenetreDocument({ catalogue, nom: texte === '…' ? '' : texte });
         if (!neuf) return null;
-        try { catalogue = await donnees.catalogue(); } catch { /* le document créé est déjà connu */ }
-        return { id: neuf.id, libelle: neuf.nom, doc: tous().find((d) => d.id === neuf.id) ?? neuf };
+        let relu = true;
+        try { catalogue = await donnees.catalogue(); } catch { relu = false; } // le document créé est déjà connu
+        const d = tous().find((x) => x.id === neuf.id) ?? neuf;
+        // Catalogue non relu : on ne sait pas si c'est de la santé, la note est cachée.
+        return { id: neuf.id, libelle: neuf.nom, doc: relu ? d : { ...d, famille: { ...d.famille, sans_note: true } } };
       },
       messageVide: () => 'Aucun résultat',
       surChoix: (c) => choisirDocument(c?.doc ?? null),

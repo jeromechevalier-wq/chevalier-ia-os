@@ -34,7 +34,7 @@ test('E2-6 le « Dossier » : chemin, adresse web, ou refusé', () => {
   for (const v of ['C:\\Dossiers\\A', '\\\\serveur\\partage', '/Users/x/Dossiers', '~/Dossiers']) assert.equal(genreDossier(v), 'chemin', v);
   assert.equal(genreDossier(['https', '://exemple.test/a'].join('')), 'lien');
   assert.equal(genreDossier('  '), '');
-  for (const v of ['javascript:alert(1)', 'data:text/html,x', 'dossier de A', 'file:///x']) assert.equal(genreDossier(v), null, v);
+  for (const v of ['javascript:alert(1)', 'data:text/html,x', 'dossier de A', 'file:///x', ['http', '://exemple.test/a'].join('')]) assert.equal(genreDossier(v), null, v);
 });
 test('le résumé d’un bloc et les initiales', () => {
   assert.equal(resumeFamille({ documents: [{ attendu: true, fiche: null }, { attendu: true, non_concerne: true, fiche: null }, { fiche: { a_traiter: true } }] }), '1 manque · 1 à renouveler');

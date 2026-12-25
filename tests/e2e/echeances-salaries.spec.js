@@ -75,15 +75,33 @@ test('E2-1 la liste « Salariés » : menu, colonnes, tri « ce qui manque », �
   await expect(lignes(page).nth(1).locator('[data-colonne="ajour"]')).toHaveText('2 sur 5');
   await expect(lignes(page).nth(1).locator('[data-colonne="renouveler"]')).toContainText('Conduite d’engin · ');
   await expect(lignes(page).nth(2).locator('[data-colonne="manque"]')).toHaveText('Rien');
+  const pastille = lignes(page).first().locator('.ech-manque').first();
   await theme(page, 'clair');
+  await expect(pastille).toHaveCSS('color', 'rgb(179, 38, 30)');
   await capturer(page, 'E2-1-salaries-clair');
   await theme(page, 'sombre');
+  await expect(pastille).toHaveCSS('color', 'rgb(255, 143, 134)');
+  await expect(lignes(page).nth(2).locator('[data-colonne="manque"] .ech-rien')).not.toHaveCSS('color', 'rgb(255, 143, 134)');
   await capturer(page, 'E2-1-salaries-sombre');
   await page.getByPlaceholder('Rechercher un salarié').fill('cariste');
   await expect(lignes(page)).toHaveCount(1);
   await expect(page).toHaveURL(/q=cariste/);
   await aller(page, 'echeances/salaries/renouveler');
   await expect(lignes(page)).toHaveCount(1);
+});
+
+test('une vue enregistrée des salariés ne range ni la recherche, ni le filtre « Salarié », ni « Poste »', async ({ page }) => {
+  await ouvrir(page);
+  await aller(page, 'echeances/salaries?salarie=Nomprive&poste=Posteprive&q=Motprive');
+  await expect(page).toHaveURL(/salarie=Nomprive/);
+  await page.locator('[data-action="ouvrir-vues"]').click();
+  await page.locator('[data-action="enregistrer-vue"]').click();
+  await page.locator('[data-role="nom-vue"]').fill('Ma vue');
+  await page.getByRole('button', { name: 'Enregistrer', exact: true }).click();
+  const ecrits = () => page.evaluate(() => window.__appelsPreferences.filter((a) => a.fonction === 'enregistrer_preference_personne').map((a) => a.corps.p_contenu));
+  await expect.poll(async () => (await ecrits()).length).toBe(1);
+  const [contenu] = await ecrits();
+  expect(JSON.stringify(contenu)).not.toMatch(/Nomprive|Posteprive|Motprive/);
 });
 
 test('E2-1 « + Salarié » : le nom va au répertoire avec le type « Salarié », le poste au module ; même nom : « Créer quand même »', ATTENDUES, async ({ page }) => {
@@ -124,6 +142,13 @@ test('E2-2 compte lecteur : aucun bouton d’écriture, ni sur la liste ni sur l
   await capturer(page, 'E2-2-lecteur');
 });
 
+/** Ce qui manque est en rouge (--retard) ; « Rien » reste gris. */
+async function verifierRouge(page) {
+  const couleur = (variable) => page.evaluate((v) => { const s = document.body.appendChild(document.createElement('span')); s.style.color = `var(${v})`; const c = getComputedStyle(s).color; s.remove(); return c; }, variable);
+  const rouge = await couleur('--retard');
+  for (const e of [ligneDoc(page, 'Titre de séjour').locator('.ech-manque'), page.locator('[data-bloc="resume"] .ech-manque'), page.locator('[data-role="bloc-resume"] .ech-texte-manque').first()]) await expect(e).toHaveCSS('color', rouge);
+}
+
 test('E2-5 E2-8 la fiche : blocs par famille, « Manque », « Pas concerné » (sort du total), « Remettre »', async ({ page }) => {
   await ouvrir(page, `echeances/salarie/${B}`);
   await expect(page.locator('[data-role="fiche-titre"]')).toHaveText('Salarié B');
@@ -131,8 +156,10 @@ test('E2-5 E2-8 la fiche : blocs par famille, « Manque », « Pas concerné » 
   await expect(page.locator('[data-role="famille-salarie"]').first().locator('[data-role="bloc-resume"]')).toContainText('2 manquent');
   await expect(page.locator('.menu-entree[aria-current]')).toHaveAttribute('data-chemin', 'echeances/salaries');
   await expect(ligneDoc(page, 'Contrat de travail')).toContainText('Sans fin');
+  await verifierRouge(page);
   await capturer(page, 'E2-5-fiche-sombre');
   await theme(page, 'clair');
+  await verifierRouge(page);
   await capturer(page, 'E2-5-fiche-clair');
   await ligneDoc(page, 'Titre de séjour').locator('[data-action="pas-concerne"]').click();
   await expect(ligneDoc(page, 'Titre de séjour')).toContainText('Pas concerné');

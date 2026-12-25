@@ -29,7 +29,7 @@ export const boutonReessayer = (surClic) => h('button', { type: 'button', class:
 
 /** Lecture en échec : pas installé, ou le message demandé et « Réessayer ». */
 export function carteErreur(e, message, relancer) {
-  // Module éteint (ou réservé au titulaire) : la phrase du serveur, telle quelle ; réessayer n'y changerait rien.
+  // Module éteint pour ce compte : la phrase du serveur, telle quelle ; réessayer n'y changerait rien.
   if (e?.codeServeur === 'module_eteint') return h('div', { class: 'etat-vide carte-section', role: 'status', dataset: { etat: 'refus' } }, h('p', {}, e.message));
   const absent = estPasInstalle(e);
   return h('div', { class: 'etat-vide carte-section', role: absent ? 'status' : 'alert', dataset: { etat: absent ? 'pas-installe' : 'erreur' } },

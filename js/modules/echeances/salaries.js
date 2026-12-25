@@ -55,7 +55,8 @@ export function rendreSalaries(conteneur, { vue = 'tous', requete = '' } = {}) {
   const prefs = creerPreferencesListe({
     typeListe: 'echeances-salaries', colonnes: [...COLONNES_SALARIES], nomsFournis: VUES_SALARIES.map((v) => v.nom), raisonIllisible: BULLE_VUE_ILLISIBLE, colonneTriee: () => tri.critere, colonnesFiltrees: () => colonnesFiltreesSalaries(filtres),
     etatValide: (e) => e?.typeListe === 'echeances-salaries' && Boolean(vueSalariesParId(e.vue)), vueFournie: () => ({ id: vueCourante }),
-    lireEtat: () => ({ typeListe: 'echeances-salaries', vue: vueCourante, filtresAjoutes: { ...filtres }, recherche, tri: { ...tri }, page: null }),
+    // Une vue enregistrée ne garde ni la recherche ni les filtres « Salarié » et « Poste » : les préférences sont recopiées dans un journal que les automatisations peuvent lire.
+    lireEtat: () => ({ typeListe: 'echeances-salaries', vue: vueCourante, filtresAjoutes: { ...filtres, salarie: '', poste: '' }, recherche: '', tri: { ...tri }, page: null }),
   });
   prefs.ecouter(() => { if (vivant) dessiner(); });
 
