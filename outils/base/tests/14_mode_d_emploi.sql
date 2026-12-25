@@ -538,6 +538,8 @@ begin
   v_p := public.crmsql_creer_personne('Personne du mode d''emploi', v_o, null, null, null, null, null, null, array[v_f], false, 'personne-a@exemple.test');
   perform set_config('app.par_ou', v_avant, false);
 end $$;
+select current_user as role_208 \gset
+set role porte;
 -- 208 : un taux et une case d'heures, écrits par leurs fonctions (le cadenas refuse tout insert direct), sur un salarié inventé ; voie « écran », puis la voie et la personne d'avant.
 do $$
 declare v_par text := coalesce(current_setting('app.par_ou', true), ''); v_qui text := coalesce(current_setting('app.utilisateur', true), ''); v_p uuid; v_s uuid; v_lundi date := date_trunc('week', (now() at time zone 'Europe/Paris'))::date;
@@ -552,6 +554,7 @@ begin
   perform set_config('app.par_ou', v_par, false);
   perform set_config('app.utilisateur', v_qui, false);
 end $$;
+set role :"role_208";
 -- 088 : le réglage de l'IA (reglages_ia) : une ligne, écrite par une PERSONNE à l'écran (donnée inventée), puis la voie et la personne d'avant sont remises.
 do $$
 declare v_par text := coalesce(current_setting('app.par_ou', true), ''); v_qui text := coalesce(current_setting('app.utilisateur', true), '');

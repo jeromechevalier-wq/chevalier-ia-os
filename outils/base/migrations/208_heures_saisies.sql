@@ -67,6 +67,17 @@ select public.poser_contrainte_liste('heures_saisies', 'heures_saisies_cout_regl
 create index if not exists ouvriers_taux_personne_idx on public.ouvriers_taux (espace_id, personne_id, ordre desc);
 create index if not exists heures_saisies_case_idx on public.heures_saisies (espace_id, chantier_id, personne_id, jour, ordre desc);
 create index if not exists heures_saisies_jour_idx on public.heures_saisies (espace_id, jour, personne_id);
+-- Les taux et les coûts : une règle de sécurité par ligne EN PLUS de celle de l'espace (modèle : 207). Seul porte (l'écran, par les vues et les fonctions) voit ou écrit ces lignes,
+-- même si un rejeu de 007 redonne la lecture des tables aux autres rôles.
+do $$
+declare t text;
+begin
+  foreach t in array array['ouvriers_taux', 'heures_saisies'] loop
+    execute format('drop policy if exists heures_lecture_reservee on public.%I', t);
+    execute format($p$create policy heures_lecture_reservee on public.%I as restrictive for all to public using (current_user = 'porte') with check (current_user = 'porte')$p$, t);
+  end loop;
+end $$;
+
 drop trigger if exists ouvriers_taux_ajout_seul on public.ouvriers_taux;
 create trigger ouvriers_taux_ajout_seul before update on public.ouvriers_taux for each row execute function public.ajout_seul();
 drop trigger if exists heures_saisies_ajout_seul on public.heures_saisies;

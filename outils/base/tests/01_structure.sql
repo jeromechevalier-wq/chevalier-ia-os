@@ -170,6 +170,8 @@ begin
      and not (c.relname like 'previsionnel\_%' and p.polname = 'previsionnel_ecran_seulement' and not p.polpermissive)
      -- Exception NOMMÉE (207) : les heures et les personnes du logiciel de chantier, réservées à porte et robot_tiers.
      and not (c.relname in ('heures_tiers_jours', 'heures_tiers', 'ouvriers_tiers') and p.polname = 'tiers_lecture_reservee' and not p.polpermissive)
+     -- Exception NOMMÉE (208) : les taux horaires et les heures saisies, réservés à porte.
+     and not (c.relname in ('ouvriers_taux', 'heures_saisies') and p.polname = 'heures_lecture_reservee' and not p.polpermissive)
      -- Exceptions NOMMÉES (198) : trois règles de LECTURE restrictives (elles retirent des lignes après « Ce sont deux factures différentes », n'en ouvrent aucune).
      and not (not p.polpermissive and p.polcmd = 'r' and (c.relname, p.polname) in (('factures_scans', 'factures_scans_defaits'), ('factures_meme_confirmes', 'factures_meme_confirmes_defaits'), ('lignes_facture_lues', 'lignes_facture_lues_defaites')));
   if v_liste is not null then raise exception 'C2 : règles en trop : %', v_liste; end if;
@@ -180,6 +182,12 @@ begin
      and not exists (select 1 from pg_policy p where p.polrelid = to_regclass('public.' || t) and p.polname = 'tiers_lecture_reservee' and not p.polpermissive
                         and pg_get_expr(p.polqual, p.polrelid) like '%porte%' and pg_get_expr(p.polqual, p.polrelid) like '%robot_tiers%');
   if v_liste is not null then raise exception 'C2 : règle tiers_lecture_reservee absente : %', v_liste; end if;
+  -- 208 : la règle « porte seulement » est bien là, restrictive, sur les deux tables.
+  select string_agg(t, ', ') into v_liste from unnest(array['ouvriers_taux', 'heures_saisies']) t
+   where to_regclass('public.' || t) is not null
+     and not exists (select 1 from pg_policy p where p.polrelid = to_regclass('public.' || t) and p.polname = 'heures_lecture_reservee' and not p.polpermissive
+                        and pg_get_expr(p.polqual, p.polrelid) ~ 'porte' and pg_get_expr(p.polwithcheck, p.polrelid) ~ 'porte');
+  if v_liste is not null then raise exception 'C2 : règle heures_lecture_reservee absente : %', v_liste; end if;
 
   -- C2 : toutes les vues en security_invoker.
   select string_agg(c.relname, ', ') into v_liste from pg_class c

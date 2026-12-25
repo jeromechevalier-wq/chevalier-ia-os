@@ -3,6 +3,8 @@
 -- L2-A13 range une facture sur un chantier avant ses contrôles (comme le test 187) : base éteinte.
 reset role;
 \ir interrupteur-eteint.inc
+-- 210 (parts et statut) donne à n8n des colonnes que les rejeux de 187 et 207 reprennent : on l'enlève d'abord, les photos de L2-A19 comparent la base de 208.
+\ir ../scripts/210-revenir.sql
 set lock_timeout = '20s';
 set statement_timeout = '180s';
 
@@ -311,20 +313,46 @@ begin
   perform pg_temp.egal(pg_temp.detail_de(format('insert into public.heures_saisies (personne_id, chantier_id, jour, heures, taux_ht, cout_ht) values (%L, %L, current_date, 1, 100, 100)', pg_temp.id('A'), pg_temp.id('UN'))),
                        'rentabilite_par_fonction', 'L2-A15 : porte : insert direct des heures');
 end $$;
+create or replace function pg_temp.contenu_208() returns text language sql as $$
+  select coalesce((select md5(string_agg(to_jsonb(t)::text, E'\n' order by t.ordre)) from public.ouvriers_taux t), '-') || coalesce((select md5(string_agg(to_jsonb(h)::text, E'\n' order by h.ordre)) from public.heures_saisies h), '-')
+$$;
+grant execute on function pg_temp.contenu_208() to public;
+-- Le propriétaire : avec un compte qui passe outre la règle par ligne, le déclencheur refuse ; sans (comme Cloud SQL), la règle « porte seulement » ne lui montre aucune ligne.
+-- Dans les deux cas, rien ne change (contenu lu sous porte, avant et après).
+set role porte;
+select pg_temp.devant('espace-a', 'alice@exemple.test');
+select pg_temp.contenu_208() as avant_proprietaire \gset
 reset role;
 select pg_temp.devant('espace-a', 'alice@exemple.test');
-do $$
-declare v_t text; v_role text;
+create or replace function pg_temp.tente(p_sql text) returns text language plpgsql as $$
+declare v_n bigint;
 begin
+  begin
+    execute p_sql;
+    get diagnostics v_n = row_count;
+  exception when others then
+    return 'refuse';
+  end;
+  return case when v_n = 0 then 'aucune ligne' else 'ECRIT' end;
+end $$;
+do $$
+declare v_t text; v_role text; v_attendu text;
+begin
+  select case when r.rolsuper or r.rolbypassrls then 'refuse' else 'aucune ligne' end into v_attendu from pg_roles r where r.rolname = current_user;
   foreach v_t in array array['ouvriers_taux', 'heures_saisies'] loop
-    perform pg_temp.egal(pg_temp.detail_de(format('update public.%I set taux_ht = 1', v_t)) <> 'ok', true, 'L2-A15 : propriétaire : update ' || v_t);
-    perform pg_temp.egal(pg_temp.detail_de(format('delete from public.%I', v_t)) <> 'ok', true, 'L2-A15 : propriétaire : delete ' || v_t);
+    perform pg_temp.egal(pg_temp.tente(format('update public.%I set taux_ht = 1', v_t)), v_attendu, 'L2-A15 : propriétaire : update ' || v_t);
+    perform pg_temp.egal(pg_temp.tente(format('delete from public.%I', v_t)), 'refuse', 'L2-A15 : propriétaire : delete ' || v_t);
+    perform pg_temp.egal(exists (select 1 from pg_trigger g where g.tgrelid = ('public.' || v_t)::regclass and g.tgname = v_t || '_ajout_seul' and g.tgenabled = 'O'), true, 'L2-A15 : ajout seul posé sur ' || v_t);
     foreach v_role in array array['robot_reflets', 'indicateurs', 'robot_courrier', 'robot_lecture', 'robot_tiers'] loop
       perform pg_temp.egal(has_table_privilege(v_role, ('public.' || v_t)::regclass, 'select, insert, update, delete, truncate'), false, 'L2-A15 : ' || v_role || ' : rien sur ' || v_t);
     end loop;
   end loop;
   perform pg_temp.egal(pg_temp.detail_de(format('insert into public.ouvriers_taux (personne_id, taux_ht) values (%L, 100)', pg_temp.id('A'))), 'rentabilite_par_fonction', 'L2-A15 : propriétaire : insert direct');
 end $$;
+set role porte;
+select pg_temp.devant('espace-a', 'alice@exemple.test');
+select pg_temp.egal(pg_temp.contenu_208(), :'avant_proprietaire', 'L2-A15 : propriétaire : rien n''a changé');
+reset role;
 
 -- ------------------------------------------------------------------ L2-A21 : rien dans le journal ; qui, quand, par où sur chaque ligne
 set role porte;
@@ -338,13 +366,16 @@ begin
 end $$;
 reset role;
 select pg_temp.devant('espace-a', 'alice@exemple.test');
+select pg_temp.egal((select count(*)::int from pg_policy p where p.polname = 'heures_lecture_reservee' and not p.polpermissive and p.polrelid in ('public.ouvriers_taux'::regclass, 'public.heures_saisies'::regclass)), 2, 'la règle « porte seulement » est posée');
 select pg_temp.egal((select count(*)::int from public.journal_modifications where table_nom in ('ouvriers_taux', 'heures_saisies')), 0, 'L2-A21 : aucune ligne du journal');
 select pg_temp.egal((select count(*)::int from public.journal_modifications j where coalesce(j.avant::text, '') || coalesce(j.apres::text, '') ~ '(777\.77|2333\.31|3111\.08)'), 0,
                     'L2-A21 : ni le taux ni les coûts nulle part');
+set role porte;
 select pg_temp.egal((select count(*)::int from public.heures_saisies where taux_ht = 777.77), 3, 'les trois gestes sont bien écrits');
 select pg_temp.egal((select count(*)::int from pg_trigger g where g.tgname = 'zz_socle_journal' and g.tgrelid in ('public.ouvriers_taux'::regclass, 'public.heures_saisies'::regclass)), 0, 'L2-A21 : pas de déclencheur');
 select pg_temp.egal((select count(*)::int from (select cree_par, cree_le, par_ou from public.ouvriers_taux union all select cree_par, cree_le, par_ou from public.heures_saisies) x
                       where x.cree_par is null or x.cree_le is null or x.par_ou <> 'ecran'), 0, 'L2-A21 : qui, quand, par où');
+reset role;
 
 -- ------------------------------------------------------------------ L2-A20 : deux personnes en même temps (dblink, si le compte des tests peut l'installer)
 create temp table deux (possible boolean);
@@ -414,6 +445,7 @@ create or replace function pg_temp.schema_208() returns text language sql as $$
      where c.relnamespace = 'public'::regnamespace and a.attnum > 0 and not a.attisdropped
     union all select format('con|%s|%s|%s', c.relname, k.conname, pg_get_constraintdef(k.oid)) from pg_constraint k join pg_class c on c.oid = k.conrelid where c.relnamespace = 'public'::regnamespace
     union all select format('dec|%s|%s', c.relname, pg_get_triggerdef(g.oid)) from pg_trigger g join pg_class c on c.oid = g.tgrelid where c.relnamespace = 'public'::regnamespace and not g.tgisinternal
+    union all select format('regle|%s|%s|%s|%s|%s', tablename, policyname, permissive, qual, with_check) from pg_policies where schemaname = 'public'
     union all select format('fn|%s|%s', p.oid::regprocedure, md5(p.prosrc)) from pg_proc p where p.pronamespace = 'public'::regnamespace
     union all select format('droit|%s|%s|%s', c.relname, r.r, p.p) from pg_class c cross join (values ('porte'), ('robot_reflets'), ('indicateurs'), ('robot_courrier'), ('robot_lecture'), ('robot_tiers')) r(r)
       cross join (values ('SELECT'), ('INSERT'), ('UPDATE'), ('DELETE')) p(p) where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'v') and has_table_privilege(r.r, c.oid, p.p)
@@ -431,7 +463,14 @@ create or replace function pg_temp.droits_208() returns text language sql as $$
      where p.pronamespace = 'public'::regnamespace and p.proname in ('poser_taux_personne', 'enregistrer_heures_semaine') and has_function_privilege(r.r, p.oid, 'execute')) s
 $$;
 \ir ../migrations/208_heures_saisies.sql
-create temp table avant208 as select pg_temp.schema_208() as s, pg_temp.droits_208() as d, (select count(*) from public.ouvriers_taux) as nt, (select count(*) from public.heures_saisies) as nh;
+set role porte;
+select pg_temp.devant('espace-a', 'alice@exemple.test');
+select count(*) as nt from public.ouvriers_taux \gset
+select count(*) as nh from public.heures_saisies \gset
+reset role;
+select pg_temp.egal(:nt > 0 and :nh > 0, true, 'des lignes à garder');
+create temp table avant208 as select pg_temp.schema_208() as s, pg_temp.droits_208() as d, :nt::bigint as nt, :nh::bigint as nh;
+grant select on avant208 to public;
 select pg_temp.egal((select d from avant208),
   'porte:enregistrer_heures_semaine porte:heures_saisies:INSERT porte:heures_saisies:SELECT porte:ouvriers_taux:INSERT porte:ouvriers_taux:SELECT porte:poser_taux_personne porte:v_heures_saisies:SELECT porte:v_heures_saisies_personnes:SELECT porte:v_ouvriers:SELECT',
   'L2-A16 : les droits exacts');
@@ -457,7 +496,23 @@ select pg_temp.egal(pg_temp.schema_208() = (select s from avant208), true, 'L2-A
 \ir ../migrations/208_heures_saisies.sql
 select pg_temp.egal(pg_temp.droits_208(), (select d from avant208), 'L2-A16 : après un rejeu de 007, 187, 207, 208');
 select pg_temp.egal((select count(*)::int from pg_trigger g where g.tgname = 'zz_socle_journal' and g.tgrelid in ('public.ouvriers_taux'::regclass, 'public.heures_saisies'::regclass)), 0, 'L2-A21 : après les rejeux : pas de journal');
+set role porte;
 select pg_temp.devant('espace-a', 'alice@exemple.test');
 select pg_temp.egal((select count(*) from public.ouvriers_taux), (select nt from avant208), 'L2-A19 : les taux restent');
 select pg_temp.egal((select count(*) from public.heures_saisies), (select nh from avant208), 'L2-A19 : les heures restent');
+reset role;
+-- Après 007 SEUL (droits larges redonnés), la règle par ligne tient : n8n lit 0 ligne des deux tables ; porte lit toujours les siennes.
+\ir ../migrations/007_droits_et_registre.sql
+set role robot_reflets;
+select pg_temp.devant('espace-a', 'n8n', 'n8n');
+select pg_temp.egal(has_table_privilege('public.heures_saisies', 'select') and has_table_privilege('public.ouvriers_taux', 'select'), true, 'après 007 seul : le droit de lire est bien redonné');
+select pg_temp.egal((select count(*)::int from public.ouvriers_taux) + (select count(*)::int from public.heures_saisies), 0, 'après 007 seul : n8n lit 0 ligne');
+reset role;
+set role porte;
+select pg_temp.devant('espace-a', 'alice@exemple.test');
+select pg_temp.egal((select count(*) from public.heures_saisies), (select nh from avant208), 'après 007 seul : porte lit toujours');
+reset role;
+\ir ../migrations/187_rentabilite_socle.sql
+\ir ../migrations/207_logiciel_chantier.sql
+\ir ../migrations/208_heures_saisies.sql
 \echo 208 : L2-A1 à L2-A22 : vert
