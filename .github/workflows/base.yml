@@ -117,6 +117,10 @@ jobs:
           "$PG_BIN/postgres" --version
           for p in initdb pg_ctl psql; do test -x "$PG_BIN/$p" || { echo "Introuvable : $PG_BIN/$p"; exit 1; }; done
           for e in pg_trgm dblink; do test -f "/usr/share/postgresql/17/extension/$e.control" || { echo "Extension absente : $e"; exit 1; }; done
+      # Les essais ne laissent rien derrière eux (outils/base/base-jetable.js) : sauté par la coche « rapide », faute de PostgreSQL, joué ici une fois.
+      - name: Essai du rangement des bases jetables
+        if: startsWith(matrix.partie, '1/')
+        run: node --test tests/base-jetable.test.js
       - name: Tests de la base (${{ matrix.nom }}, part ${{ matrix.partie }})
         env:
           OPTIONS: ${{ matrix.options }}
