@@ -226,7 +226,7 @@ export function rendreListe(conteneur, { poste = null } = {}) {
     if (etat === 'acces') { remplir(zone, etatPlein('acces', texteAcces(etatAcces), boutonReessayer())); return; }
     if (etat === 'erreur') { remplir(zone, etatPlein('erreur', TEXTES_LISTE.erreur, boutonReessayer())); return; }
     if (etat === 'pas-installe') { remplir(zone, etatPlein('pas-installe', TEXTES.pasInstalle)); return; }
-    const avisMode = modeLu && mode === null && !relie ? h('p', { class: 'rentabilite-avis', role: 'status', dataset: { role: 'mode-illisible' } }, TEXTES_TIERS.modeIllisible) : null;
+    const avisMode = modeLu && mode === null && !relie ? h('p', { class: 'rentabilite-avis rentabilite-erreur', role: 'status', dataset: { role: 'mode-illisible' } }, TEXTES_TIERS.modeIllisible) : null;
     if (!avecChantiers) { remplir(zone, avisMode, etatPlein('vide', relie ? TEXTES_LISTE.videRelie : compteLecteur() ? TEXTES_LISTE.videLecteur : TEXTES_LISTE.vide)); return; }
     dessinerOnglets();
     dessinerPastilles();

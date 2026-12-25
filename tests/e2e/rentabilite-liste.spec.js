@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { readFileSync } from 'node:fs';
 import { test, expect, connecter, attendreCalme, JEROME, PROJET, FIRESTORE, ECRAN_PARCOURS } from './outils.js';
 import { semerFicheEmulateur } from '../_fiche-emulateur.js';
-import { poserFauxRentabilite, CHANTIERS, idDe, ligne } from './_faux-rentabilite.js';
+import { poserFauxRentabilite, CHANTIERS, idDe, ligne, couleurTheme } from './_faux-rentabilite.js';
 
 const DOSSIER = process.env.CAPTURES_RENTABILITE || fileURLToPath(new URL('./captures/rentabilite/', import.meta.url));
 const capturer = async (page, nom) => { await attendreCalme(page); await page.screenshot({ path: join(DOSSIER, `${nom}.png`), fullPage: true, animations: 'disabled' }); };
@@ -71,7 +71,7 @@ test('RC3-E2 onglets : « En cours 5 », « Terminés 1 » ; suspendu dans « En
   await capturer(page, '5-termines');
 });
 
-test('RC3-E3 valeurs manquantes et marge négative : bulles mot pour mot, surlignage jaune, aucun rouge', async ({ page }) => {
+test('RC3-E3 valeurs manquantes et marge négative : bulles mot pour mot, la marge négative en rouge et rien d’autre', async ({ page }) => {
   await ouvrir(page);
   for (const role of ['vendu', 'marge', 'marge-pct']) await expect(bulle(cas(rangee(page, 3), role))).toHaveText('Vendu non renseigné : saisis-le dans la fiche du chantier.');
   await expect(cas(rangee(page, 3), 'achats')).toHaveText('2 100,00 €');
@@ -79,7 +79,7 @@ test('RC3-E3 valeurs manquantes et marge négative : bulles mot pour mot, surlig
   await expect(rangee(page, 5)).not.toContainText('100');
   await expect(cas(rangee(page, 4), 'marge')).toHaveText('-1 750,00 €');
   await expect(cas(rangee(page, 4), 'marge-pct')).toHaveText('-8,3 %');
-  for (const role of ['marge', 'marge-pct']) await expect(cas(rangee(page, 4), role).locator('.rentabilite-surligne')).toHaveCSS('background-color', 'rgb(255, 229, 108)');
+  for (const role of ['marge', 'marge-pct']) await expect(cas(rangee(page, 4), role).locator('.rentabilite-surligne')).toHaveCSS('color', await couleurTheme(page, '--retard'));
   await capturer(page, '4-marge-negative-et-total');
   await cas(rangee(page, 3), 'vendu').locator('.bouton-info').click();
   await expect(bulle(cas(rangee(page, 3), 'vendu'))).toBeVisible();
@@ -87,11 +87,12 @@ test('RC3-E3 valeurs manquantes et marge négative : bulles mot pour mot, surlig
   await page.screenshot({ path: join(DOSSIER, '2-bulle-vendu.png') });
   for (const theme of ['clair', 'sombre']) {
     await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
-    const rouges = await page.locator('.page-rentabilite, .page-rentabilite *').evaluateAll((els) => els.flatMap((e) => {
+    const rouges = await page.locator('.page-rentabilite, .page-rentabilite *').evaluateAll((els) => els.filter((e) => !e.matches('.rentabilite-surligne')).flatMap((e) => {
       const s = getComputedStyle(e);
       return ['color', 'backgroundColor', 'borderTopColor'].map((p) => s[p]).filter((c) => { const m = /^rgba?\((\d+), (\d+), (\d+)/.exec(c); return m && Number(m[1]) > 140 && Number(m[2]) < 160 && Number(m[3]) < 160 && Number(m[1]) - Number(m[2]) > 60 && Number(m[1]) - Number(m[3]) > 60; });
     }));
     expect(rouges, theme).toEqual([]);
+    for (const role of ['marge', 'marge-pct']) await expect(cas(rangee(page, 4), role).locator('.rentabilite-surligne')).toHaveCSS('color', await couleurTheme(page, '--retard'));
   }
   await page.mouse.click(5, 5);
   await capturer(page, '11-theme-sombre');

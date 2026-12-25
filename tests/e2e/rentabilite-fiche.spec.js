@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import { test, expect, connecter, attendreCalme, ouvrirMenuUtilisateur, JEROME, CHARLES, PROJET, FIRESTORE, ECRAN_PARCOURS } from './outils.js';
 import { semerFicheEmulateur } from '../_fiche-emulateur.js';
-import { poserFauxRentabilite, facture, FACTURES, ID } from './_faux-rentabilite.js';
+import { poserFauxRentabilite, facture, FACTURES, ID, couleurTheme } from './_faux-rentabilite.js';
 
 const DOSSIER = process.env.CAPTURES_RENTABILITE || fileURLToPath(new URL('./captures/rentabilite/', import.meta.url));
 const capturer = async (page, nom) => { await attendreCalme(page); await page.screenshot({ path: join(DOSSIER, `${nom}.png`), fullPage: true, animations: 'disabled' }); };
@@ -96,19 +96,20 @@ test('RC2-E3 aucun coût arrivé : Marge en « – ⓘ » ; « 100 » n’appara
   await capturer(page, '3-aucun-cout');
 });
 
-test('RC2-E4 marge négative : signe moins, surlignage jaune, aucune couleur rouge dans l’écran', async ({ page }) => {
+test('RC2-E4 marge négative : signe moins, en rouge, et rien d’autre en rouge dans l’écran', async ({ page }) => {
   await ouvrir(page, { factures: [facture(3, { montant_ht: 1250 }), facture(4, { compte: false })] });
   await expect(valeur(page, 'marge')).toHaveText('-250,00 €');
   await expect(detail(page, 'marge')).toHaveText('-25,0 % du vendu');
-  for (const zone of [valeur(page, 'marge'), detail(page, 'marge')]) await expect(zone.locator('.rentabilite-surligne')).toHaveCSS('background-color', 'rgb(255, 229, 108)');
+  for (const zone of [valeur(page, 'marge'), detail(page, 'marge')]) await expect(zone.locator('.rentabilite-surligne')).toHaveCSS('color', await couleurTheme(page, '--retard'));
   await capturer(page, '4-marge-negative');
   for (const theme of ['clair', 'sombre']) {
     await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
-    const rouges = await page.locator('.page-rentabilite, .page-rentabilite *').evaluateAll((els) => els.flatMap((e) => {
+    const rouges = await page.locator('.page-rentabilite, .page-rentabilite *').evaluateAll((els) => els.filter((e) => !e.matches('.rentabilite-surligne')).flatMap((e) => {
       const s = getComputedStyle(e);
       return ['color', 'backgroundColor', 'borderTopColor'].map((p) => s[p]).filter((c) => { const m = /^rgba?\((\d+), (\d+), (\d+)/.exec(c); return m && Number(m[1]) > 140 && Number(m[2]) < 160 && Number(m[3]) < 160 && Number(m[1]) - Number(m[2]) > 60 && Number(m[1]) - Number(m[3]) > 60; });
     }));
     expect(rouges, theme).toEqual([]);
+    for (const zone of [valeur(page, 'marge'), detail(page, 'marge')]) await expect(zone.locator('.rentabilite-surligne')).toHaveCSS('color', await couleurTheme(page, '--retard'));
   }
 });
 

@@ -38,15 +38,17 @@ export function carteTaux(page, { compte = null, lecture = false } = {}) {
 
   const manque = (nom) => valeurManquante(T.sansTaux, nom);
   function rangee(r) {
+    // Un stylo par information : il suit le taux. Sans taux, « Donner un taux » reste en bouton jaune.
     // occupe: false : le bouton ouvre une fenêtre et attend la personne
-    const bouton = lecteur ? null : h('button', { occupe: false, type: 'button', class: `bouton ${r.taux === null ? 'bouton-principal' : 'bouton-secondaire'}`, dataset: { action: r.taux === null ? 'donner-taux' : 'changer-taux' }, onclick: () => { void changer(r); } },
-      r.taux === null ? T.donner : T.changer);
+    const nom = `Modifier : ${T.taux.toLowerCase()} de ${r.nom}`;
+    const stylo = lecteur || r.taux === null ? null : h('button', { occupe: false, type: 'button', class: 'bouton-icone rentabilite-stylo', 'aria-label': nom, title: T.changer, dataset: { action: 'changer-taux' }, onclick: () => { void changer(r); } }, icone('pencil', { taille: 14 }));
+    const donner = lecteur || r.taux !== null ? null : h('button', { occupe: false, type: 'button', class: 'bouton bouton-principal', dataset: { action: 'donner-taux' }, onclick: () => { void changer(r); } }, T.donner);
     return h('tr', { dataset: { personne: r.id } },
       h('td', { class: 'rentabilite-fort' }, r.nom),
-      h('td', { class: 'montant', dataset: { role: 'taux' } }, r.tauxFr || manque(T.taux)),
+      h('td', { class: 'montant' }, h('span', { dataset: { role: 'taux' } }, r.tauxFr || manque(T.taux)), stylo),
       h('td', { dataset: { role: 'depuis' } }, r.depuis || manque(T.depuis)),
       h('td', { class: 'rentabilite-gris', dataset: { role: 'avant' } }, r.avant || '–'),
-      h('td', { class: 'rentabilite-gestes' }, bouton));
+      h('td', { class: 'rentabilite-gestes' }, donner));
   }
 
   function dessiner(rangees) {
@@ -64,7 +66,7 @@ export function carteTaux(page, { compte = null, lecture = false } = {}) {
     const champ = h('input', { class: 'champ', type: 'text', inputMode: 'decimal', autocomplete: 'off', value: r.taux === null ? '' : r.taux.toFixed(2).replace('.', ','), dataset: { champ: 'taux' } });
     const fait = await fenetreAction({
       titre: r.taux === null ? T.donner : T.changer,
-      classe: 'dialogue-formulaire rentabilite-fenetre-mode', // le refus du serveur en jaune (css/rentabilite.css)
+      classe: 'dialogue-formulaire rentabilite-fenetre-mode', // le refus du serveur en rouge (css/rentabilite.css)
       libelle: T.enregistrer,
       pret: () => lireTaux(champ.value) !== null,
       contenu: (majBouton) => {
