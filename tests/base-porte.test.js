@@ -4,6 +4,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { EventEmitter } from 'node:events';
 import {
   creerGestionnaireBasePorte, validerConfiguration, creerLecteurConfiguration, creerLecteurCleN8n, ConfigurationAbsente, jetonLien, jetonLienValide,
   egalTempsConstant, ligneDeJournalPorte, RPC_NAVIGATEUR, NOM_SECRET_PORTE, NOM_SECRET_N8N, LECTURES_NAVIGATEUR, LECTURES_INTERDITES_N8N, DELAI_TRANSACTION_INACTIVE_MS, PAR_OU, creerAccesBase,
@@ -604,7 +605,7 @@ describe('7 configuration, journal, connecteur', () => {
     class FauxPool {
       constructor(o) { this.o = o; pools.push(this); }
       on() {}
-      async connect() { return { query: async (sql, v) => ({ rows: [{ sql, v }] }), release: (casse) => { this.casse = casse; } }; }
+      async connect() { return { on() {}, removeListener() {}, query: async (sql, v) => ({ rows: [{ sql, v }] }), release: (casse) => { this.casse = casse; } }; }
       async end() { this.fini = true; }
     }
     const ouvrir = creerOuvreurCloudSql({ pg: async () => ({ Pool: FauxPool, types: { getTypeParser: () => (x) => x } }), connecteur: async () => FauxConnecteur });
@@ -622,6 +623,30 @@ describe('7 configuration, journal, connecteur', () => {
     assert.equal(pools.length, 1, 'même configuration : même pool');
     await ouvrir({ ...CONFIG, mot_de_passe: 'nouveau' });
     assert.equal(pools.length, 2);
+  });
+  test('7.5 connexion empruntée qui tombe entre deux requêtes (25P03) : erreur attrapée, connexion détruite ; saine : rendue sans écouteur en plus', async () => {
+    const clients = [];
+    class FauxConnecteur { async getOptions() { return {}; } close() {} }
+    class FauxPool {
+      on() {}
+      async connect() {
+        const client = Object.assign(new EventEmitter(), { query: async () => ({ rows: [] }), release(casse) { this.casse = casse; } });
+        clients.push(client);
+        return client;
+      }
+      async end() {}
+    }
+    const ouvrir = creerOuvreurCloudSql({ pg: async () => ({ Pool: FauxPool, types: { getTypeParser: () => (x) => x } }), connecteur: async () => FauxConnecteur });
+    const coupure = () => Object.assign(new Error('terminating connection due to idle-in-transaction timeout'), { code: '25P03' });
+    const tombee = await ouvrir(CONFIG);
+    assert.doesNotThrow(() => clients[0].emit('error', coupure()));
+    tombee.liberer();
+    assert.equal(clients[0].casse, true);
+    assert.doesNotThrow(() => clients[0].emit('error', coupure()), 'erreur tardive après destruction');
+    const saine = await ouvrir(CONFIG);
+    saine.liberer();
+    assert.equal(clients[1].casse, undefined);
+    assert.equal(clients[1].listenerCount('error'), 0);
   });
 });
 
