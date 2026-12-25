@@ -1,0 +1,8 @@
+libheif (lecture des photos HEIC des iPhone), bibliothèque libre, compilée pour le navigateur par le paquet « libheif-js ».
+Origine : paquet npm officiel « libheif-js@1.23.7 » (libheif 1.23), fichier libheif-wasm/libheif-bundle.mjs copié sous le nom libheif.js. Contenu copié SANS MODIFICATION ; seul le nom change (.mjs devient .js). Le WebAssembly est dans le fichier.
+Sources : https://github.com/strukturag/libheif (la bibliothèque) et https://github.com/catdad-experiments/libheif-js (la compilation).
+Licence : LGPL version 3 (fichiers LICENSE et LICENSE-libheif-js, copiés du paquet). La bibliothèque est un fichier à part, remplaçable.
+Date de l'ajout : 25/12/2026. Paquet pris par « npm pack », intégrité vérifiée contre le registre npm (sha512-jX25Uc3WYfIG3w3FJAMOIsW+H1mbnjcTA9S0E+a272o4WKQNgUBXMhWpPFijvwzHU2D0nKVuNx0zJY4qYk0dwg==).
+Empreinte SHA-256 de libheif.js : 14edb3c35672a4d535e53ec0335863d83f206fe7ed32ce10fdd73c397ab5fec0
+Chargée à la demande, depuis ce dossier seulement (jamais un CDN), par js/modules/achatsfactures/photos-factures.js, et seulement si le navigateur ne sait pas ouvrir la photo lui-même (Chrome : non ; Safari : oui).
+Un test (tests/statique.test.js, D2e) verrouille ce fichier par son empreinte : pour le mettre à jour, changer l'empreinte dans le test ET ici.

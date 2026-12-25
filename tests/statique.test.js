@@ -37,11 +37,15 @@ const FICHIERS_PDFJS_WASM = {
   'assets/vendor/pdfjs/wasm/qcms_bg.wasm': '663d86126d5f5fcb1c61490f94353e2a8375660b8c5498ab3ebab5a34b08800e',
 };
 
+/** Même exception pour libheif (photos HEIC, LGPL 3, 25/12/2026) : fichier d'un tiers copié sans modification du paquet npm « libheif-js@1.23.7 », figé par empreinte. */
+const FICHIER_LIBHEIF = 'assets/vendor/libheif/libheif.js';
+const EMPREINTE_LIBHEIF = '14edb3c35672a4d535e53ec0335863d83f206fe7ed32ce10fdd73c397ab5fec0';
+
 /** Fichiers de l'appli publiée (hors tests, docs, ressources, dépôt). */
 function fichiersAppli(dossier = '', liste = []) {
   for (const nom of readdirSync(join(RACINE, dossier))) {
     const rel = join(dossier, nom);
-    if (rel.split(sep).join('/') === FICHIER_ECHARTS || Object.hasOwn(FICHIERS_PDFJS, rel.split(sep).join('/'))) continue;
+    if (rel.split(sep).join('/') === FICHIER_ECHARTS || rel.split(sep).join('/') === FICHIER_LIBHEIF || Object.hasOwn(FICHIERS_PDFJS, rel.split(sep).join('/'))) continue;
     if (/^(\.|node_modules$|tests$|docs$|wiki$|ressources$|outils$|scripts$|functions$|functions-plateforme$)/.test(nom)) continue;
     if (statSync(join(RACINE, rel)).isDirectory()) fichiersAppli(rel, liste);
     else liste.push(rel);
@@ -172,6 +176,17 @@ describe('D2d exception pdf.js figée', () => {
     // Le lecteur les indique à pdf.js : sans wasmUrl, les scans CCITT / JBIG2 s'ouvrent en page blanche.
     assert.match(lire('js/modules/achatscommun/pdf-lecteur.js'), /getDocument\(\{ url, wasmUrl: DOSSIER_WASM \}\)/);
     assert.match(lire('js/modules/achatscommun/pdf-lecteur.js'), /new URL\('\.\.\/\.\.\/\.\.\/assets\/vendor\/pdfjs\/wasm\/', import\.meta\.url\)/);
+  });
+});
+
+describe('D2e exception libheif figée', () => {
+  test('D2e le fichier libheif est exactement celui verrouillé par son empreinte, seul fichier JavaScript de son dossier, avec ses licences et sa note de version', () => {
+    assert.equal(createHash('sha256').update(readFileSync(join(RACINE, FICHIER_LIBHEIF))).digest('hex'), EMPREINTE_LIBHEIF);
+    assert.ok(lire('assets/vendor/libheif/LISEZMOI.txt').includes(EMPREINTE_LIBHEIF), 'LISEZMOI.txt doit citer la même empreinte');
+    assert.match(lire('assets/vendor/libheif/LISEZMOI.txt'), /libheif-js@1\.23\.7/);
+    assert.deepEqual(readdirSync(join(RACINE, 'assets/vendor/libheif')).filter((n) => /\.m?js$/.test(n)), ['libheif.js']);
+    for (const f of ['LICENSE', 'LICENSE-libheif-js']) assert.ok(existsSync(join(RACINE, 'assets/vendor/libheif', f)), f);
+    assert.ok(!fichiersAppli().includes(FICHIER_LIBHEIF));
   });
 });
 

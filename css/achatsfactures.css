@@ -190,11 +190,28 @@ html body .examiner-bloc table.tableau-lignes tr.rang-bandeau-prix > td { paddin
 .cadre-decision .aide, .cadre-decision .erreur { margin: 0; }
 .dialogue-formulaire textarea.champ { width: 100%; box-sizing: border-box; }
 /* « Ajouter une facture » : les deux choix et la saisie à la main (dessins du 24/12/2026). Jamais de rouge : alertes et refus en orange d'attention. */
-.dialogue-choix-facture .dialogue-pied { display: none; }
-.carte-choix { display: flex; flex-direction: column; align-items: flex-start; gap: var(--esp-3); padding: var(--esp-6); text-align: left; background: var(--panneau2); color: var(--texte); border: 1px solid var(--bordure-forte); border-radius: var(--rayon-carte); cursor: pointer; font: inherit; }
-.carte-choix span { color: var(--texte2); }
-.carte-choix:hover { background: var(--survol); }
-.carte-choix:focus-visible { outline: 2px solid var(--accent-trait); outline-offset: 2px; }
+/* « Ajouter des factures » (25/12/2026) */
+.dialogue-depot { width: min(620px, 100%); }
+.dialogue-depot .depot { gap: var(--esp-4); }
+.dialogue-depot .depot p { margin: 0; }
+.depot-zone { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--esp-2); width: 100%; min-height: 160px; padding: var(--esp-6); border: 2px dashed var(--bordure-forte); border-radius: var(--rayon); background: transparent; color: var(--texte2); font: inherit; text-align: center; cursor: pointer; }
+.depot-zone strong { color: var(--texte); }
+.depot-zone-reduite { min-height: 64px; padding: var(--esp-4); }
+.depot-zone:hover, .depot-zone[data-survol] { border-color: var(--accent-trait); background: color-mix(in srgb, var(--jaune) 14%, transparent); }
+.depot-zone:focus-visible, .depot-vignette:focus-visible, .depot-lien:focus-visible { outline: 2px solid var(--accent-trait); outline-offset: 2px; }
+.depot-lien { align-self: flex-start; padding: 0; border: 0; background: none; color: var(--texte); font: inherit; text-decoration: underline; cursor: pointer; }
+.depot-liste { list-style: none; margin: 0; padding: 0; max-height: 40vh; overflow-y: auto; }
+.depot-ligne { display: flex; align-items: center; gap: var(--esp-4); padding: var(--esp-3) 0; border-bottom: 1px solid var(--bordure); }
+.depot-nom { flex: 1; min-width: 8em; overflow-wrap: anywhere; }
+.depot-etat { color: var(--texte2); text-align: right; }
+.depot-vert { color: var(--succes); }
+.depot-orange { color: var(--attention); }
+.depot-rouge { color: var(--retard); }
+.depot-etat svg { vertical-align: -2px; }
+.depot-vignette { flex: none; width: 36px; height: 46px; padding: 0; border: 1px solid var(--bordure-forte); border-radius: var(--rayon-petit); background: var(--panneau2); overflow: hidden; cursor: pointer; }
+.depot-vignette img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.dialogue-photo { width: min(720px, 100%); }
+.depot-grande { display: block; max-width: 100%; max-height: 70vh; margin: 0 auto; }
 .dialogue-saisie-main { width: min(600px, 100%); }
 .saisie-grille { align-items: start; }
 .saisie-grille > [data-bloc='agence'] { grid-column: 1; }

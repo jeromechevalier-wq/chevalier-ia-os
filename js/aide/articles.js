@@ -9,7 +9,7 @@ export const IMAGES = Object.freeze({
   'agence-choisie': [1000, 400], 'agence-fenetre': [572, 602], 'agence-liste': [690, 330], 'ajouter-menu': [540, 150], 'bl-etape': [690, 210], 'bl-valide': [690, 200],
   'chantier-bon': [690, 590], 'chantier-fiche': [1000, 450], 'chantier-liste': [690, 620], 'chantiers-bouton': [1000, 550], 'chantiers-menu': [720, 240], 'chantiers-nouveau': [572, 554],
   controles: [1000, 633], 'courrier-bl': [1000, 383], decaissement: [712, 658], echeancier: [1000, 667], encaissement: [712, 658], 'facture-bouton': [1000, 158],
-  'facture-choix': [572, 181], 'facture-doublon': [572, 330], 'facture-fenetre': [572, 280], 'facture-fichier': [572, 280], 'facture-lue': [1000, 217], ligne: [712, 719],
+  'facture-cadre': [620, 316], 'facture-lien': [620, 346], 'facture-liste': [620, 404], 'facture-refus': [620, 290], 'facture-lue': [1000, 217], ligne: [712, 719],
   'main-remplie': [632, 348], payee: [712, 810], 'previ-documents': [672, 252], 'previ-saisie': [760, 210], 'previ-tableau': [1000, 367], 'previ-valider': [492, 179],
   'previ-vide': [1000, 150], 'rejet-fenetre': [572, 557], 'rejet-fiche': [1000, 467], repetitions: [1000, 183], 'solde-calcule': [1000, 600], 'solde-vide': [1000, 350], 'test-menu': [209, 80],
 });
@@ -38,19 +38,22 @@ const avecCourrier = (modules) => modules.includes('courrier');
  */
 export const ARTICLES = Object.freeze([
   {
-    id: 'ajouter-une-facture', section: 'achats', module: 'achatsfactures', titre: 'Ajouter une facture d’achat',
-    intro: 'Tu envoies le PDF. La facture est lue toute seule, puis tu la vérifies.',
+    id: 'ajouter-une-facture', section: 'achats', module: 'achatsfactures', titre: 'Ajouter des factures d’achat',
+    intro: 'Tu envoies des PDF ou des photos. Chaque facture est lue toute seule, puis tu la vérifies.',
     parties: [
-      { titre: 'Envoyer le PDF', etapes: [
+      { titre: 'Envoyer des PDF ou des photos', etapes: [
         ['Dans le menu **Achats**, clique sur **Toutes**, puis sur le bouton **+ Facture**.', 'facture-bouton'],
-        ['Choisis **J’ai le PDF**.', 'facture-choix', avecSaisieMain],
-        ['La fenêtre te demande le fichier. Il doit faire 10 Mo au plus.', 'facture-fenetre'],
-        ['Choisis le fichier. Son nom et sa taille s’affichent. Clique sur **Envoyer**.', 'facture-fichier'],
-        ['La facture arrive dans la liste après sa lecture.', 'facture-lue'],
+        ['**Glisse tes factures ici** : pose les fichiers sur le cadre, ou clique dessus. 20 fichiers au plus, 10 Mo par PDF.', 'facture-cadre'],
+        ['Vérifie la liste : la croix retire un fichier, un clic sur la petite image l’agrandit. Puis clique sur **Envoyer**.', 'facture-liste'],
+        ['Garde la fenêtre ouverte pendant l’envoi. Les factures arrivent dans la liste après leur lecture.', 'facture-lue'],
       ], savoir: 'La lecture peut prendre quelques minutes. Une case « – » avec un ⓘ veut dire que l’information manque : clique sur le ⓘ pour savoir pourquoi.' },
+      { titre: 'Les photos', etapes: [
+        ['Depuis un iPhone : envoie-toi la photo sur l’ordinateur (AirDrop ou e-mail), puis glisse-la sur le cadre. Rien à régler sur le téléphone : JPG, PNG et HEIC passent.'],
+        ['Une facture de plusieurs pages : choisis toutes ses photos et coche **Les photos sont les pages d’une seule facture**. Les pages suivent l’ordre des noms. Une seule facture par envoi dans ce cas.'],
+      ] },
       { titre: 'Si ça ne marche pas', etapes: [
-        ['« Cette facture a déjà été ajoutée » : clique sur **Ouvrir la facture existante**. Rien n’a été créé en double.', 'facture-doublon'],
-        ['Seuls les PDF sont acceptés. Pour une facture papier, scanne-la en PDF.'],
+        ['La fenêtre reste ouverte et dit ce qui s’est passé, fichier par fichier. Pour une facture déjà ajoutée, **Ouvrir** montre la fiche dans un nouvel onglet.', 'facture-refus'],
+        ['Réseau coupé : regarde la liste des factures, puis clique sur **Réessayer**.'],
         ['Un PDF trop gros (plus de 10 Mo) ne part pas : réduis-le.'],
       ] },
     ],
@@ -60,7 +63,7 @@ export const ARTICLES = Object.freeze([
     id: 'saisir-une-facture', section: 'achats', module: 'achatsfactures', si: avecSaisieMain, titre: 'Saisir une facture à la main',
     intro: 'Pour noter une facture que tu n’as pas encore.',
     parties: [{ titre: 'La saisie', etapes: [
-      ['Clique sur **+ Facture**, puis sur **Je la saisis à la main**.', 'facture-choix'],
+      ['Clique sur **+ Facture**, puis sur **Je n’ai pas encore la facture : la saisir à la main**.', 'facture-lien'],
       ['Remplis le fournisseur, la date et le montant TTC. Avec un chantier, le montant HT est obligatoire.', 'main-remplie'],
       ['Clique sur **Enregistrer**.'],
     ], savoir: 'Tant qu’un champ obligatoire manque, **Enregistrer** reste gris.' }],

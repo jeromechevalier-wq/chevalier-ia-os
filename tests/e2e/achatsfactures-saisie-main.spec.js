@@ -49,7 +49,7 @@ async function ouvrir(page, o = {}) {
 const aLaMain = async (page, o) => {
   await ouvrir(page, o);
   await page.locator('[data-action="ajouter-facture"]').click();
-  await fenetre(page).locator('[data-choix="main"]').click();
+  await fenetre(page).locator('[data-action="saisir-a-la-main"]').click();
   await expect(page.locator('[data-role="saisie-main"] [data-etat="chargement"]')).toHaveCount(0);
 };
 async function choisir(page, cle, nom) {
@@ -69,40 +69,42 @@ async function capturer(page, nom) {
 }
 const cases = (page) => page.locator('.saisie-grille > [data-bloc]:visible').evaluateAll((l) => l.map((x) => x.dataset.bloc));
 
-test('SM-C1 « + Facture » : les deux choix, les mots exacts ; Échap ferme sans rien faire', async ({ page }) => {
+test('SM-C1 « + Facture » : le cadre s’ouvre directement, avec le lien de saisie à la main (mots exacts) ; Échap ferme sans rien faire', async ({ page }) => {
   await ouvrir(page);
   await page.locator('[data-action="ajouter-facture"]').click();
-  await expect(fenetre(page).locator('h2')).toHaveText('Ajouter une facture');
-  await expect(fenetre(page).locator('[data-choix="pdf"]')).toHaveText('J’ai le PDFTu envoies le PDF, il est lu.');
-  await expect(fenetre(page).locator('[data-choix="main"]')).toHaveText('Je la saisis à la mainTu n’as pas encore la facture.');
-  await capturer(page, '1-deux-choix');
+  await expect(fenetre(page).locator('h2')).toHaveText('Ajouter des factures');
+  await expect(fenetre(page).locator('[data-role="zone-depot"]')).toBeVisible();
+  await expect(fenetre(page).locator('[data-action="saisir-a-la-main"]')).toHaveText('Je n’ai pas encore la facture : la saisir à la main');
+  await capturer(page, '1-cadre');
+  if (process.env.CAPTURES_AIDE) await fenetre(page).screenshot({ path: `${process.env.CAPTURES_AIDE}/facture-lien.png`, animations: 'disabled' });
   await page.keyboard.press('Escape');
   await expect(page.locator('.voile-dialogue')).toHaveCount(0);
   expect(await appels(page)).toEqual([]);
 });
 
-test('SM-C2 « + Nouveau › Facture » ouvre la même fenêtre aux deux choix', async ({ page }) => {
+test('SM-C2 « + Nouveau › Facture » ouvre la même fenêtre au cadre', async ({ page }) => {
   await ouvrir(page);
   await page.getByRole('button', { name: 'Nouveau', exact: true }).click();
   await page.locator('.menu-pop').getByRole('menuitem', { name: 'Facture', exact: true }).click();
-  await expect(fenetre(page).locator('[data-choix]')).toHaveCount(2);
+  await expect(fenetre(page).locator('[data-role="zone-depot"]')).toBeVisible();
 });
 
-test('SM-C3 « J’ai le PDF » au clavier : la fenêtre PDF d’aujourd’hui', async ({ page }) => {
+test('SM-C3 le cadre est un bouton : il a le focus à l’ouverture et « Envoyer » est éteint', async ({ page }) => {
   await ouvrir(page);
   await page.locator('[data-action="ajouter-facture"]').click();
-  await expect(fenetre(page).locator('[data-choix="pdf"]')).toBeFocused();
+  await expect(fenetre(page).locator('[data-role="zone-depot"]')).toBeFocused();
+  const choix = page.waitForEvent('filechooser');
   await page.keyboard.press('Enter');
-  await expect(fenetre(page).locator('[data-champ="fichier-facture"]')).toBeVisible();
+  await choix;
   await expect(fenetre(page).getByRole('button', { name: 'Envoyer' })).toBeDisabled();
 });
 
 for (const [nom, o] of [['base sans la saisie à la main', { vue: false }], ['base sans la 189', { sans189: 'fonction_inconnue' }], ['serveur pas encore à jour', { sans189: 'fonction_refusee' }], ['connexion Supabase', { supabase: true }]]) {
-  test(`SM-C4 ${nom} : la fenêtre PDF s’ouvre directement`, async ({ page }) => {
+  test(`SM-C4 ${nom} : le cadre sans le lien de saisie`, async ({ page }) => {
     await ouvrir(page, o);
     await page.locator('[data-action="ajouter-facture"]').click();
-    await expect(fenetre(page).locator('[data-champ="fichier-facture"]')).toBeVisible();
-    await expect(page.locator('[data-choix]')).toHaveCount(0);
+    await expect(fenetre(page).locator('[data-role="zone-depot"]')).toBeVisible();
+    await expect(page.locator('[data-action="saisir-a-la-main"]')).toHaveCount(0);
   });
 }
 
