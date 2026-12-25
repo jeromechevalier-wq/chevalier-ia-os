@@ -31,6 +31,16 @@ const erreur = (code) => Object.assign(new Error('lecture'), { code });
 const resultat = (promesse) => promesse.then(() => 'ok', (e) => e.code);
 
 describe('lecture de la liste', () => {
+  test('les saisies sans PDF sont lues pour la liste, jamais pour le seul ordre du navigateur (mêmes factures, même ordre)', async () => {
+    const reponses = () => ({ factures: ok([fact({ id: 'f1', statut: 'a_valider', fichier_path: 'a.pdf', extraction_erreur: 'illisible' }), fact({ id: 'f2', statut: 'a_valider', fichier_path: null })]) });
+    const lues = async (options) => {
+      const { client, appels } = fauxClient(reponses());
+      const r = await creerDonnees({ client, actions: {} }).chargerFactures(options);
+      return { ids: r.liste.map((f) => f.id), saisies: appels.filter((a) => a.table === 'v_factures_a_reclamer').length };
+    };
+    expect(await lues()).toEqual({ ids: ['f1', 'f2'], saisies: 2 });
+    expect(await lues({ ordreSeul: true })).toEqual({ ids: ['f1', 'f2'], saisies: 0 });
+  });
   test('lit les factures, les chantiers et les agences par colonnes nommées, avec un tri, puis rattache le nom du chantier et le SIRET de l’agence', async () => {
     const { client, appels } = fauxClient({
       factures: ok([fact({ id: 'f1', chantier_id: 'c1', etablissement_id: 'e1' }), fact({ id: 'f2' })]),

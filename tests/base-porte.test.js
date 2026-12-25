@@ -382,7 +382,9 @@ describe('3 ce que chaque voie peut faire', () => {
       'v_carnets_hausses', 'v_carnets_hausses_fournisseurs', 'v_carnets_hausses_mois', 'v_carnets_negociations', 'carnets_hausses_lignes',
       'v_bl_recus', 'v_bons_facture', 'v_bl_rapprochement', 'v_bl_facture' /* 157 (rapprochement des BL) : ouvertes avant l'écran, PR D1 */, 'v_bl_ecritures_main' /* 180 : lue par bl-donnees.js */,
       // 207 (L3-B) : ouvertes avant l'écran (PR L3-C), qui vide cette liste d'attente.
-      'v_chantiers_a_relier', 'v_chantiers_tiers', 'v_rentabilite_heures'];
+      'v_chantiers_a_relier', 'v_chantiers_tiers', 'v_rentabilite_heures',
+      // 208 : ouvertes avant l'écran (L2-B)
+      'v_ouvriers', 'v_heures_saisies', 'v_heures_saisies_personnes'];
     for (const nom of LECTURES_NAVIGATEUR.filter((n) => !SANS_ECRAN_PAR_DECISION.includes(n) && !ATTENDENT_L_ECRAN.includes(n))) assert.match(texte, new RegExp(`['"]${nom}['"]|\\b${nom}:`), nom);
   });
   test('170 l’enjeu par an d’une hausse : lu par l’écran et par l’assistant, jamais par n8n', () => {

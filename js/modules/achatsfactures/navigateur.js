@@ -28,7 +28,7 @@ export function navigationAutour(ids, id, aller) {
 /** Lit la liste (la même lecture que l'écran Factures) puis rend le navigateur ; null si rien à montrer. Une lecture en échec ne bloque jamais la page : pas de navigateur. */
 export async function lireNavigationFactures(id, { donnees, aller = (cible) => naviguer(`achatsfactures/examiner/${encodeURIComponent(cible)}`) }) {
   try {
-    const lue = await donnees().chargerFactures();
+    const lue = await donnees().chargerFactures({ ordreSeul: true });
     const n = navigationAutour(idsAValider(lue.liste, lirePreference(CLE_TRI_FACTURES, '')), id, aller);
     // `finies` : « à valider » mais plus rien à faire dessus : « ‹ n sur N › » les parcourt toujours, un rejet ne les ouvre pas.
     return n && { ...n, finies: new Set(lue.liste.filter((f) => !estEnCours(f)).map((f) => f.id)) };

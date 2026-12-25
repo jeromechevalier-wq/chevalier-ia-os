@@ -118,7 +118,8 @@ export function creerDonnees({ client, actions }) {
    * A64 : `testsLus` = true si la vue des factures de test (036) a été lue : le menu « Marquer comme test » et le filtre « Tests » n'existent qu'alors.
    * Une lecture des tests en échec ne casse jamais la liste.
    */
-  async function chargerFactures({ interrupteur = null } = {}) {
+  // `ordreSeul` (25/12/2026) : l'appelant ne veut que les factures et leur ordre (navigateur « ‹ N sur M › ») : les saisies sans PDF, qui ne changent que les contrôles, ne sont pas lues.
+  async function chargerFactures({ interrupteur = null, ordreSeul = false } = {}) {
     const c = valeur(client);
     // Liste des factures (20/12/2026) : l'avancement de chaque facture (vue 135), lu EN MÊME TEMPS que les factures. LA règle du chiffre du menu (logique.js, lireAvancement) :
     // vue absente ou fermée par la porte : sans message (colonnes « – ⓘ », « Factures en cours » redevient « à valider ») ; panne ou lecture coupée : la liste RESTE ouverte
@@ -163,11 +164,11 @@ export function creerDonnees({ client, actions }) {
       // M16 : un SIREN ou un SIRET saisi à la main remplace la lecture, comme sur la fiche (pastilles de contrôle, agence proposée).
       let corrigee = fusionnerExtractions(liste, par).map((f) => (sirens.has(f.id) ? avecSirenAffiche(f, sirens.get(f.id)) : f));
       // A4 : une saisie sans PDF n'a aucune analyse. La vue n'est lue que s'il y a une facture à traiter sans PDF, sans analyse ni erreur de lecture.
-      const muettes = new Set(liste.filter((f) => f.statut === 'a_valider' && !f.fichier_path && !par[f.id] && !f.extraction_erreur).map((f) => f.id));
+      const muettes = new Set(liste.filter((f) => !ordreSeul && f.statut === 'a_valider' && !f.fichier_path && !par[f.id] && !f.extraction_erreur).map((f) => f.id));
       const sansPdf = muettes.size ? await lireSansPdf(c) : new Set();
       if (sansPdf?.size) corrigee = corrigee.map((f) => (muettes.has(f.id) && sansPdf.has(f.id) ? { ...f, sans_pdf: true } : f));
       // R13 (194) : une saisie à la main dont le PDF joint est illisible se contrôle aussi sur ce qui a été tapé. Lue seulement s'il y a un échec de lecture à traiter.
-      const echecs = new Set(liste.filter((f) => f.statut === 'a_valider' && f.fichier_path && lectureEnEchec(f)).map((f) => f.id));
+      const echecs = new Set(liste.filter((f) => !ordreSeul && f.statut === 'a_valider' && f.fichier_path && lectureEnEchec(f)).map((f) => f.id));
       const illisibles = echecs.size ? await lireSansPdf(c, null, false) : new Set();
       if (illisibles?.size) corrigee = corrigee.map((f) => (echecs.has(f.id) && illisibles.has(f.id) ? { ...f, sans_pdf: true } : f));
       // Les « Non, ce sont deux factures » ne sont lus que s'il y a une facture à traiter sans numéro.

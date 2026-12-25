@@ -154,6 +154,13 @@ export const MESSAGE_MOTEUR_INCONNU = 'Moteur inconnu : n8n ou notre_code.';
 export const MESSAGE_RENTABILITE_PAS_INSTALLEE = 'Ce geste n’est pas encore installé dans la base (migration 187).';
 export const MESSAGE_MODE_RENTABILITE_RESERVE = 'Seul l’administrateur de l’appli change le mode.';
 export const MODES_RENTABILITE = Object.freeze(['autonome', 'relie']);
+/** 208 (mode autonome) : taux horaires et heures de la semaine. */
+export const MESSAGE_HEURES_PAS_INSTALLEES = 'Ce geste n’est pas encore installé dans la base (migration 208).';
+export const MESSAGE_HEURES_PAR_ECRAN = 'Les heures et les taux se saisissent à l’écran, par une personne.';
+/** 208 : bornes d'un envoi d'heures et d'un taux (la base refait tout). */
+export const HEURES_CASES_MAX = 700;
+const TAUX_MAX = 1000; // exclu
+const CLES_CASE_HEURES = Object.freeze(['personne_id', 'chantier_id', 'jour', 'heures']);
 const VENDU_MAX = 10_000_000_000; // exclu : la colonne garde 10 chiffres avant la virgule
 export const MESSAGE_CONTROLES_SOURCE_RESERVE = 'Seul l’administrateur peut changer la source des contrôles des factures.';
 export const MESSAGE_CONTROLES_SOURCE_INCONNUE = 'Source inconnue : ecran ou statut.';
@@ -859,6 +866,20 @@ const DEFINITIONS = Object.freeze({
     cles: Object.freeze({ mode: 'mode_rentabilite', depuis_le: 'date' }), refusValeur: Object.freeze({ mode: 'mode_inconnu', depuis_le: 'date_mode_obligatoire' }),
     args: (d) => ({ p_mode: d.mode, p_depuis_le: d.depuis_le }),
   }),
+  // 208 (mode autonome) : poser le taux horaire d'un salarié, enregistrer les heures d'une semaine. Une personne, à l'écran SEULEMENT (donnée sensible : ni assistant, ni n8n,
+  // ni robot ; la base le refait). Ni nom, ni taux, ni coût au journal du serveur. La base contrôle tout : mode, chantier, personne, taux, 24 h par jour.
+  poser_taux_personne: Object.freeze({
+    fonction: 'poser_taux_personne', personne: true, ecranSeulement: true, messageEcran: MESSAGE_HEURES_PAR_ECRAN, rendVendu: true, pasInstalle: MESSAGE_HEURES_PAS_INSTALLEES,
+    cles: Object.freeze({ personne_id: 'uuid', taux_ht: 'taux_horaire' }), refusValeur: Object.freeze({ taux_ht: 'taux_invalide' }),
+    args: (d) => ({ p_personne: d.personne_id, p_taux_ht: d.taux_ht }),
+  }),
+  enregistrer_heures_semaine: Object.freeze({
+    fonction: 'enregistrer_heures_semaine', personne: true, ecranSeulement: true, messageEcran: MESSAGE_HEURES_PAR_ECRAN, rendHeures: true, pasInstalle: MESSAGE_HEURES_PAS_INSTALLEES,
+    cles: Object.freeze({ lundi: 'date', cases: 'cases_heures' }), refusValeur: Object.freeze({ lundi: 'semaine_invalide' }),
+    controle: (d) => (d.cases.every((c) => c.heures >= 0 && c.heures <= 24 && Number.isInteger(c.heures * 4)) ? null
+      : { statut: REFUS_HEURES.heures_invalides[0], code: 'heures_invalides', message: REFUS_HEURES.heures_invalides[1] }),
+    args: (d) => ({ p_lundi: d.lundi, p_cases: d.cases.map((c) => ({ ...c })) }),
+  }),
   // 093 (A2-2, 15/12/2026) : « Je reconnais ce nouvel IBAN » et son retrait. Écran SEULEMENT (`ecranSeulement` : n8n, assistants, robots refusés AVANT la base ; la base le refait :
   // app.par_ou = 'ecran' et la personne de la session). Aucun IBAN ni SIREN dans la demande (une clé inconnue du corps est refusée, 400 demande_invalide) : l'étape `preparer`
   // (ibans-reconnus.js) lit la facture, vérifie que l'IBAN est complet (clé modulo 97 comprise) et calcule la clé du fournisseur dans la MÊME transaction ; la base relit l'IBAN
@@ -1079,6 +1100,11 @@ const valeurPermise = (sorte, v) => {
   if (sorte === 'periode') return Number.isInteger(v) && PERIODES_ACHATS.includes(v);
   // 187 : un vendu HT : un NOMBRE (jamais un texte), positif ou nul, au centime ; et le mode de la rentabilité (liste fermée).
   if (sorte === 'montant_vendu') return typeof v === 'number' && Number.isFinite(v) && v >= 0 && v < VENDU_MAX && Math.round(v * 100) / 100 === v;
+  // 208 : un taux horaire (un NOMBRE, plus grand que 0, plus petit que 1 000, au centime) ; les cases d'une semaine : la FORME seulement (les heures elles-mêmes : `controle`).
+  if (sorte === 'taux_horaire') return typeof v === 'number' && Number.isFinite(v) && v > 0 && v < TAUX_MAX && Math.round(v * 100) / 100 === v;
+  if (sorte === 'cases_heures') return Array.isArray(v) && v.length >= 1 && v.length <= HEURES_CASES_MAX
+    && v.every((x) => objetSimple(x) && Object.keys(x).length === CLES_CASE_HEURES.length && CLES_CASE_HEURES.every((k) => Object.hasOwn(x, k))
+      && valeurPermise('uuid', x.personne_id) && valeurPermise('uuid', x.chantier_id) && dateExiste(x.jour) && typeof x.heures === 'number' && Number.isFinite(x.heures));
   if (sorte === 'mode_rentabilite') return typeof v === 'string' && MODES_RENTABILITE.includes(v);
   if (sorte === 'moteur_lecture') return typeof v === 'string' && MOTEURS_LECTURE.includes(v);   // 058
   if (sorte === 'source_controles') return typeof v === 'string' && SOURCES_CONTROLES.includes(v);   // 138
@@ -1128,6 +1154,7 @@ export const ACTIONS_ACHATSBASE_A_BLANC = Object.freeze([
   'noter_resultat_contestation', 'accepter_prix_ligne', 'regler_periode_achats', 'regler_lecture_factures_moteur',
   'regler_controles_factures_source', // 138 (A1a)
   'changer_vendu_chantier', 'regler_mode_rentabilite', // 187 (rentabilité)
+  'poser_taux_personne', 'enregistrer_heures_semaine', // 208
   'completer_siren_fournisseur', // 159 (AG1b)
   'corriger_champ', 'corriger_ligne', 'ajouter_ligne', 'revenir_valeur_lue', 'lignes_semblables',
   'ajouter_contact_fournisseur', 'modifier_contact_fournisseur', 'retirer_contact_fournisseur', 'remettre_contact_fournisseur', // 078
@@ -1326,7 +1353,27 @@ const REFUS_SUPPRESSION = Object.freeze({
   phrase_invalide: [400, 'La raison fait 200 caractères au plus.'],
   bl_inconnu: [404, 'Ce bon de livraison n’existe pas : recharge la page.'],
 });
+// 208 : les refus des taux et des heures. Aucune phrase ne porte un nom, un taux ni un identifiant ; « chantier terminé » a la sienne ici (celle des factures ne change pas).
+const REFUS_HEURES = Object.freeze({
+  personne_obligatoire: [403, MESSAGE_PERSONNE],
+  heures_par_ecran: [403, MESSAGE_HEURES_PAR_ECRAN],
+  heures_mode_relie: [409, 'Les heures viennent du logiciel de chantier : elles ne se saisissent pas ici.'],
+  heures_jour_relie: [409, 'Ce jour-là, les heures venaient du logiciel de chantier.'],
+  semaine_invalide: [400, 'Cette semaine n’a pas pu être lue : recharge la page.'],
+  heures_invalides: [400, 'Les heures d’un jour vont de 0 à 24, par quart d’heure.'],
+  heures_jour_trop: [409, 'Plus de 24 heures le même jour pour une personne : vérifie la semaine.'],
+  chantier_introuvable: [409, 'Ce chantier est introuvable.'],
+  chantier_termine: [409, 'Ce chantier est terminé : il ne reçoit plus d’heures.'],
+  chantier_suspendu: [409, 'Ce chantier est suspendu : il ne reçoit pas d’heures.'],
+  chantier_archive: [409, 'Ce chantier est archivé : il ne reçoit plus d’heures.'],
+  personne_introuvable: [409, 'Cette personne est introuvable dans le répertoire.'],
+  personne_archivee: [409, 'Cette personne est archivée dans le répertoire.'],
+  personne_pas_salarie: [409, 'Cette personne n’a plus l’étiquette « salarié » dans le répertoire.'],
+  personne_sans_taux: [409, 'Cette personne n’a pas de taux horaire : donne-lui un taux dans les Réglages.'],
+  taux_invalide: [400, 'Le taux horaire est un nombre plus grand que 0, au centime.'],
+});
 const DETAILS_PAR_ACTION = Object.freeze({
+  poser_taux_personne: REFUS_HEURES, enregistrer_heures_semaine: REFUS_HEURES, // 208
   creer_chantier: Object.freeze({ chantier_mode_relie: [409, MESSAGE_CHANTIER_MODE_RELIE] }), // 207
   supprimer_facture: REFUS_SUPPRESSION, remettre_facture: REFUS_SUPPRESSION, supprimer_bl: REFUS_SUPPRESSION, remettre_bl: REFUS_SUPPRESSION, // 206
   regler_mode_categorie: REFUS_CATEGORIES, supprimer_lien_categorie: REFUS_CATEGORIES, // 190
@@ -1621,6 +1668,7 @@ export function traduireErreurAchats(e, action = null, d = null) {
 function reponseDe(def, rendu) {
   if (def.comptage === 'choisir') return reponseComptage(rendu); // 145
   if (def.comptage === 'essai') return reponseEssaiComptage(rendu); // 145
+  if (def.rendHeures) return reponseHeures(rendu); // 208
   if (def.rendVendu) return typeof rendu === 'string' && UUID.test(rendu) ? { ok: true, id: rendu } : { ok: true, ...(rendu === 'inchange' ? { inchange: true } : {}) }; // 187
   if (def.rendCorrection) return reponseCorrection(rendu, def.rendCorrection); // M16 : la base rend un objet (jsonb)
   if (def.rendAppel) return reponseAppel(rendu); // 079 : la base rend un objet (jsonb)
@@ -1673,6 +1721,13 @@ export function reponseAppel(rendu) {
  * 118 : la réponse de « accepter plusieurs hausses » (jsonb de la base) en LISTE BLANCHE : decision_ids (25 uuid au plus, chaque valeur vérifiée) et nb (entier >= 0 : le nombre
  * d'articles du lot, pas le nombre de lignes écrites). Une valeur mal formée n'est pas rendue (jsonb mal formé : { ok: true, decision_ids: [], nb: 0 }).
  */
+export function reponseHeures(rendu) {
+  const n = (v) => (Number.isSafeInteger(v) && v >= 0 ? v : null);
+  const ecrites = objetSimple(rendu) ? n(rendu.ecrites) : null;
+  const inchangees = objetSimple(rendu) ? n(rendu.inchangees) : null;
+  return ecrites === null || inchangees === null ? { ok: true, ecrites: 0, inchangees: 0 } : { ok: true, ecrites, inchangees };
+}
+
 export function reponseHausses(rendu) {
   const r = { ok: true, decision_ids: [], nb: 0 };
   if (!objetSimple(rendu)) return r;
@@ -2062,7 +2117,7 @@ export function creerServiceAchatsBase({ lireConfiguration, ouvrirConnexion, est
           ? sqlRpc(def.avecEnPlus.fonction, { ...def.args(d, prepare), [def.avecEnPlus.arg]: plus, ...parQui }, cat)
           : sqlRpc(def.fonction, { ...def.args(d, prepare), ...parQui }, cat);
         const res = await cx.interroger(r.sql, r.valeurs);
-        const rendu = def.rend || def.rendVendu || def.rendCorrection || def.rendAppel || def.rendHausses || def.rendNegociation || def.rendAffectation || def.rendRejet || def.rendChangementAgence || def.rendAgencePosee || def.rendAnnulationRejet || def.rendSaisieMain || def.rendMemeNon || def.rendMemeOui || def.rendTrancherEcart || def.rendDefaireMeme || def.rendPointAcquitte || def.rendAnnulationAcquittement || def.rendLienBl ? resultatRpc(r.forme, res?.rows ?? []) : null;
+        const rendu = def.rend || def.rendVendu || def.rendHeures || def.rendCorrection || def.rendAppel || def.rendHausses || def.rendNegociation || def.rendAffectation || def.rendRejet || def.rendChangementAgence || def.rendAgencePosee || def.rendAnnulationRejet || def.rendSaisieMain || def.rendMemeNon || def.rendMemeOui || def.rendTrancherEcart || def.rendDefaireMeme || def.rendPointAcquitte || def.rendAnnulationAcquittement || def.rendLienBl ? resultatRpc(r.forme, res?.rows ?? []) : null;
         // A4 (196) : une saisie ou un « Non » : la base ne compte plus seule ; les contrôles tournent ici, dans la même transaction (jamais sur une base sans 196 : raison inconnue d'elle).
         if ((def.rendSaisieMain || def.rendMemeNon) && rendu?.raison === 'controles_a_passer' && controlesFacture?.contexte) {
           return compterApresSaisie(cx, cat, rendu, { factureId: def.rendSaisieMain ? rendu.facture_id : d.manuelle_id, qui }, { contexte: controlesFacture.contexte });
