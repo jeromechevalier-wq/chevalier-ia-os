@@ -48,7 +48,7 @@ export const DELAI_TRANSACTION_INACTIVE_MS = 60_000;
  * `assistant` (26/11/2026) : le serveur MCP d'une maison ouvre la base DANS SON PROPRE PROCESSUS (base/assistant-achats.js, par creerAccesBase), avec le rôle du navigateur
  * (lecture, plus la fonction demander_ticket_n8n) : aucune nouvelle entrée publique. L'utilisateur est l'e-mail VÉRIFIÉ de la connexion Google de l'assistant.
  */
-export const ROLES = Object.freeze({ navigateur: 'porte', n8n: 'robot_reflets', assistant: 'porte', assistant_claude: 'porte', assistant_chatgpt: 'porte', robot_courrier: 'robot_courrier', robot_lecture: 'robot_lecture', courrier_auto: 'porte', routine: 'porte', robot_copie: 'porte', robot_regles: 'porte' });
+export const ROLES = Object.freeze({ navigateur: 'porte', n8n: 'robot_reflets', assistant: 'porte', assistant_claude: 'porte', assistant_chatgpt: 'porte', robot_courrier: 'robot_courrier', robot_lecture: 'robot_lecture', courrier_auto: 'porte', routine: 'porte', robot_copie: 'porte', robot_regles: 'porte', robot_tiers: 'robot_tiers' });
 export const UTILISATEUR_N8N = 'n8n';
 /**
  * Voie `robot_courrier` (module Courrier V1, PR 1, migration 054) : le robot qui lit les boîtes de l'assistant (PR 5) ouvre la base DANS SON PROCESSUS
@@ -90,13 +90,18 @@ export const NOM_SECRET_COPIE = nomsSecretsPorte('production').copie;
  */
 export const UTILISATEUR_ROBOT_REGLES = 'robot:regles';
 /**
+ * Voie `robot_tiers` (rentabilité, L3, migration 207) : le robot qui copie un logiciel de chantier relié (base/tiers-copie.js) ouvre la base DANS SON PROCESSUS, avec le rôle Postgres `robot_tiers`
+ * et la personne « robot:tiers ». AUCUNE entrée HTTP : `identifier` ne rend jamais cette voie. Les actions de l'écran « tester » et « mettre à jour » sont contrôlées sous la voie de l'écran, puis écrivent sous celle-ci.
+ */
+export const UTILISATEUR_ROBOT_TIERS = 'robot:tiers';
+/**
  * « Par où » de chaque voie (règle 4 de outils/base/REGLES.md, 27/11/2026) : posé dans app.par_ou, la base le recopie dans la colonne par_ou de
  * chaque ligne écrite (migration 012). Valeur écrite ici d'après la voie reconnue, jamais lue dans la requête. n8n : ni workflow ni n° d'exécution (ils viendraient de la requête).
  * Assistant : `assistant_claude` / `assistant_chatgpt` (Devis 0.2.0, PR 4, 28/11/2026) : le nom de l'assistant vient de l'acteur du jeton OAuth VÉRIFIÉ (acteurDuCompte,
  * oauth/magasin.js, d'après l'adresse de retour validée à l'autorisation), choisi côté serveur par la présentation MCP, jamais lu dans une requête HTTP ;
  * `assistant` sans nom quand il n'est pas reconnu (et pour les Achats de l'assistant, inchangés).
  */
-export const PAR_OU = Object.freeze({ navigateur: 'ecran', n8n: 'n8n', assistant: 'assistant', assistant_claude: 'assistant:claude', assistant_chatgpt: 'assistant:chatgpt', robot_courrier: 'robot:courrier', robot_lecture: 'robot:lecture', courrier_auto: 'robot:courrier', routine: 'robot:routine', robot_copie: 'robot:copie', robot_regles: 'robot:regles' });
+export const PAR_OU = Object.freeze({ navigateur: 'ecran', n8n: 'n8n', assistant: 'assistant', assistant_claude: 'assistant:claude', assistant_chatgpt: 'assistant:chatgpt', robot_courrier: 'robot:courrier', robot_lecture: 'robot:lecture', courrier_auto: 'robot:courrier', routine: 'robot:routine', robot_copie: 'robot:copie', robot_regles: 'robot:regles', robot_tiers: 'robot:tiers' });
 /** Les seules fonctions de la base que le navigateur peut appeler (relevé des écrans Achats, plan du 26/11/2026). */
 export const RPC_NAVIGATEUR = Object.freeze(['lister_favoris_os', 'basculer_favori_os', 'demander_ticket_n8n',
   // 059 (vues et onglets, P8, 03/12/2026) : les préférences d'une personne pour ses listes (colonnes choisies, vues nommées), comme les favoris : par fonction, jamais par la table.
@@ -268,6 +273,8 @@ export const LECTURES_NAVIGATEUR = Object.freeze([
   'v_bl_types', 'v_bons_deja_factures',
   // 187 (rentabilité) : le vendu en cours, son historique, les quatre chiffres de chaque chantier. Ouvertes AVANT l'écran ; pas ouvertes à l'assistant ; jamais n8n. Les tables ne s'ouvrent pas.
   'v_chantiers_vendu', 'v_chantiers_vendus_historique', 'v_rentabilite_chantiers',
+  // 207 (L3) : les chantiers du logiciel relié, ceux qui restent à relier et les heures par chantier. `v_tiers_*` ne se lit que par les actions `tiers_` ; `v_heures` et `v_taches_tiers` : pas encore d'écran.
+  'v_chantiers_a_relier', 'v_chantiers_tiers', 'v_rentabilite_heures',
   'v_bl_ecritures_main', // 180 (T57) : ce qui est écrit au stylo sur un BL, et le chantier proposé. Base sans 180 : rien n'est montré.
 ]);
 /**
@@ -358,7 +365,8 @@ export const RPC_ASSISTANT = Object.freeze(['demander_ticket_n8n', 'liste_unites
 // A1 (022, 023) : decider_facture et personne_id ne sont jamais pour n8n (une personne décide) ; fermer_voie_n8n et rouvrir_voie_n8n sont des fonctions d'installation.
 // A31 (024) : confirmer_iban_alerte (fonction SQL restée installée, plus appelée depuis le 12/12/2026) : jamais pour n8n.
 // A57 (030) : annuler_refus_suggestion (le retour en arrière juste après un refus) est un geste d'une personne, jamais pour n8n.
-export const RPC_INTERDITES_N8N = Object.freeze(['poser_socle', 'poser_reflet', 'confirmer_iban', 'revoquer_iban', 'revoquer_iban_type', 'declarer_iban_faux', 'modifier_fournisseur', 'modifier_article_fournisseur', 'modifier_agence', 'ajouter_agence',
+export const RPC_INTERDITES_N8N = Object.freeze(['relier_chantier_tiers', 'delier_chantier_tiers', // 207 : des gestes d'une personne, à l'écran
+  'poser_socle', 'poser_reflet', 'confirmer_iban', 'revoquer_iban', 'revoquer_iban_type', 'declarer_iban_faux', 'modifier_fournisseur', 'modifier_article_fournisseur', 'modifier_agence', 'ajouter_agence',
   'decider_facture', 'personne_id', 'fermer_voie_n8n', 'rouvrir_voie_n8n', 'confirmer_iban_alerte',
   // A48 et A49 (028) : saisir un IBAN à la main et créer un fournisseur : des gestes d'une personne, jamais par /rpc pour n8n.
   'saisir_iban', 'creer_fournisseur', 'enregistrer_iban_saisi', 'defaire_groupe',
@@ -428,6 +436,7 @@ export const LECTURES_INTERDITES_N8N = Object.freeze(['factures_pdf_joints', 'fa
   'v_chantiers_lus_bons', 'v_noms_chantiers_lus', 'noms_chantiers_lus', // 136 (AF5a) : propositions et écritures retenues, jamais n8n
   'v_chantiers_lus_factures', // 166 : le chantier lu en tête d'une facture sans bon
   'v_chantiers_vendu', 'v_chantiers_vendus_historique', 'v_rentabilite_chantiers', 'chantiers_vendus', 'rentabilite_modes', // 187 (rentabilité) : vues et tables, jamais n8n
+  'v_chantiers_a_relier', 'v_chantiers_tiers', 'v_rentabilite_heures', 'v_heures', 'v_taches_tiers', 'chantiers_tiers', 'taches_tiers', 'heures_tiers', 'heures_tiers_jours', 'ouvriers_tiers', 'chantiers_correspondances', // 207 (L3) : jamais n8n
   'v_agences_posees', // 175 : qui a posé l'agence d'une facture
   'v_choix_ia_retenus', 'v_agences_lues_factures', 'choix_ia_verdicts', 'v_liens_ia_facture', // 177, 178 : la mémoire des propositions, ses compteurs, ses verdicts et les liens d'une facture
   'v_comptes_facture', 'v_comptes_comptables', 'v_carnet_comptes', 'v_comptes_montants', 'comptes_comptables', 'carnet_comptes', 'carnet_comptes_verdicts', 'comptes_factures', // 181 : les comptes et leur carnet

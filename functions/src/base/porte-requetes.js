@@ -438,6 +438,8 @@ export function resultatRpc(forme, lignes) {
 
 /** C2 (15/12/2026) : une unité hors de la liste fermée liste_unites() (009, 095), refusée par la contrainte de l'article interne. Même phrase sur la voie /rpc (n8n)
  *  et sur la voie /action (l'écran, achats-base.js qui la ré-exporte). La traduction se fait sur le NOM de la contrainte, jamais sur le texte de `pg`. */
+/** 207 (L3) : en mode relié, la base refuse de créer un chantier à la main (toutes les voies). */
+export const MESSAGE_CHANTIER_MODE_RELIE = 'Les chantiers viennent du logiciel de chantier : crée-le là-bas.';
 export const MESSAGE_UNITE_INCONNUE = 'Unité inconnue : choisis-la dans la liste.';
 export const CONTRAINTE_UNITE_REFERENCE = 'articles_reference_unite_liste';
 /** Vrai pour le refus « unité inconnue » d'un article interne (23514 de la contrainte articles_reference_unite_liste). */
@@ -450,6 +452,7 @@ export const estUniteInconnue = (e) => e?.code === '23514' && e?.constraint === 
 export function reponseErreur(e) {
   if (e instanceof ErreurPorte) return { statut: e.statut, corps: { code: e.code, message: e.message, details: e.details, hint: null } };
   const code = typeof e?.code === 'string' ? e.code : '';
+  if (code === 'P0001' && e.detail === 'chantier_mode_relie') return { statut: 409, corps: { code: 'chantier_mode_relie', message: MESSAGE_CHANTIER_MODE_RELIE, details: e.detail, hint: null } };
   if (code === 'P0001') return { statut: 400, corps: { code, message: String(e.message ?? '').slice(0, 500), details: typeof e.detail === 'string' ? e.detail.slice(0, 200) : null, hint: null } };
   if (code === '23505') return { statut: 409, corps: { code, message: 'Doublon refusé par la base.', details: null, hint: null } };
   if (code === '42501') return { statut: 403, corps: { code, message: 'Accès refusé par la base.', details: null, hint: null } };
