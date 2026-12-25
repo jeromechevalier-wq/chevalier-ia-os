@@ -123,7 +123,7 @@ describe('diagnostiquer_fichiers : jamais l\'adresse complète ni le jeton', () 
 });
 
 describe('diagnostiquer_fichiers : par le vrai serveur MCP', () => {
-  test('appel complet : le schéma accepte tout, _meta est annoncé, la réponse ne contient pas l\'adresse', async () => {
+  test('appel complet : le champ est annoncé comme une liste de fichiers, _meta est annoncé, la réponse ne contient pas l\'adresse', async () => {
     const jeton = `cia_${'D'.repeat(43)}`;
     const secret = JSON.stringify([{ jeton: 'lecteur-essai', acteur: 'lecteur-essai', profil: 'lecteur', empreinte: empreinte(jeton), actif: true }]);
     const magasin = creerMagasin({ lire: async () => secret, dureeCacheMs: 0 });
@@ -140,13 +140,21 @@ describe('diagnostiquer_fichiers : par le vrai serveur MCP', () => {
       const outil = (await c.listTools()).tools.find((t) => t.name === 'diagnostiquer_fichiers');
       assert.deepEqual(outil._meta, { 'openai/fileParams': ['fichiers'] });
       assert.equal(outil.annotations.readOnlyHint, true);
+      const champ = outil.inputSchema.properties.fichiers;
+      assert.equal(champ.type, 'array');
+      assert.equal(champ.items.type, 'object');
+      assert.deepEqual([...champ.items.required].sort(), ['download_url', 'file_id']);
       const sortie = ecrireSilencieux();
       try {
-      for (const fichiers of [[{ download_url: URL_SECRETE, mime_type: 'image/png' }], ['chat_upload'], undefined, 12, 'texte', [null, {}]]) {
+      for (const fichiers of [[{ download_url: URL_SECRETE, file_id: 'file_1', mime_type: 'image/png' }], [{ download_url: URL_SECRETE, file_id: 'file_2' }, { download_url: URL_SECRETE, file_id: 'file_3' }], [], undefined]) {
         const r = await c.callTool({ name: 'diagnostiquer_fichiers', arguments: fichiers === undefined ? {} : { fichiers } });
         assert.ok(!r.isError, JSON.stringify(fichiers));
         assert.ok(!JSON.stringify(r).includes('secret-xyz'));
         assert.equal(typeof r.structuredContent.message, 'string');
+      }
+      for (const fichiers of [['chat_upload'], 12, 'texte']) {
+        const r = await c.callTool({ name: 'diagnostiquer_fichiers', arguments: { fichiers } });
+        assert.ok(r.isError, JSON.stringify(fichiers));
       }
       } finally { sortie.fin(); }
     } finally { await c.close(); serveur.close(); }
