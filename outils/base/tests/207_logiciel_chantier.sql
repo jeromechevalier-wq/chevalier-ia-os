@@ -149,7 +149,7 @@ create or replace function pg_temp.droits_tiers() returns text language sql as $
      where c.relnamespace = 'public'::regnamespace and a.attacl is not null and x.grantee = 'robot_tiers'::regrole) s
 $$;
 create temp table droits_207 as select 'chantiers_correspondances:SELECT chantiers_tiers:INSERT chantiers_tiers:SELECT heures_tiers:INSERT heures_tiers:SELECT heures_tiers_jours:INSERT heures_tiers_jours:SELECT '
-  || 'journal_modifications:INSERT ouvriers_tiers:INSERT ouvriers_tiers:SELECT rentabilite_modes:SELECT taches_tiers:INSERT taches_tiers:SELECT tiers_echanges:INSERT tiers_echanges:SELECT' as attendu;
+  || 'ouvriers_tiers:INSERT ouvriers_tiers:SELECT rentabilite_modes:SELECT taches_tiers:INSERT taches_tiers:SELECT tiers_echanges:INSERT tiers_echanges:SELECT' as attendu;
 select pg_temp.egal(pg_temp.droits_tiers(), (select attendu from droits_207), 'L3-A21 : les droits du robot');
 select pg_temp.egal(has_function_privilege('robot_tiers', 'public.relier_chantier_tiers(text, text, text, uuid)', 'execute')
   or has_function_privilege('robot_tiers', 'public.delier_chantier_tiers(text, text, uuid)', 'execute')
@@ -369,7 +369,7 @@ begin
   perform pg_temp.voie_personne();
   perform pg_temp.egal((select etat from public.v_tiers_connexion), 'en_panne', 'L3-A14 : le dernier échange a échoué');
   perform pg_temp.voie_robot('espace-a');
-  foreach v_cle in array array['{"api_token":"x"}', '{"appels":[{"cle":"x"}]}', '{"a":{"b":{"Authorization":"x"}}}', '{"mot_de_passe":1}', '{"token":1}', '{"jeton":1}', '{"password":1}', '[1]'] loop
+  foreach v_cle in array array['{"api_token":"x"}', '{"appels":[{"cle":"x"}]}', '{"a":{"b":{"Authorization":"x"}}}', '{"mot_de_passe":1}', '{"token":1}', '{"jeton":1}', '{"password":1}', '{"api_key":1}', '{"apikey":1}', '{"a":[{"secret":1}]}', '{"Key":1}', '{"bearer":1}', '[1]'] loop
     perform pg_temp.egal(pg_temp.detail_de(format('select public.tiers_finir_echange(%L, ''reussi'', null, ''{}'', %L)', v_lot, v_cle)), 'detail_secret', 'L3-A12 : ' || v_cle);
     perform pg_temp.egal(pg_temp.detail_de(format('insert into public.tiers_echanges (echange_id, moment, systeme, genre, lance_par, resultat, detail) values (%L, ''fin'', ''essai'', ''connexion'', ''nuit'', ''reussi'', %L)', v_lot, v_cle)),
                          'sqlstate:23514', 'L3-A12 : la contrainte : ' || v_cle);
@@ -440,6 +440,31 @@ begin
 end $$;
 reset role;
 
+-- ------------------------------------------------------------------ Les heures, les coûts et les noms ne sortent pas : ni par le journal, ni par une lecture de n8n
+select pg_temp.devant('espace-a', 'alice@exemple.test');
+select pg_temp.egal((select count(*)::int from public.journal_modifications
+                      where table_nom in ('chantiers_tiers', 'taches_tiers', 'heures_tiers_jours', 'heures_tiers', 'ouvriers_tiers', 'tiers_echanges')), 0, 'aucune ligne de la copie au journal');
+select pg_temp.egal((select count(*) > 0 from public.journal_modifications where table_nom = 'chantiers_correspondances'), true, 'les liens restent journalisés');
+grant select on public.heures_tiers, public.heures_tiers_jours, public.ouvriers_tiers to robot_reflets, indicateurs;   -- comme un rejeu de 007 ; retiré juste après
+do $$
+declare v_role text; v_t text; v_n bigint;
+begin
+  foreach v_role in array array['robot_reflets', 'indicateurs'] loop
+    execute format('set role %I', v_role);
+    perform pg_temp.devant('espace-a', 'n8n', 'n8n');
+    foreach v_t in array array['heures_tiers', 'heures_tiers_jours', 'ouvriers_tiers'] loop
+      execute format('select count(*) from public.%I', v_t) into v_n;
+      perform pg_temp.egal(v_n, 0::bigint, v_role || ' ne voit aucune ligne de ' || v_t);
+    end loop;
+    reset role;
+  end loop;
+end $$;
+revoke select on public.heures_tiers, public.heures_tiers_jours, public.ouvriers_tiers from robot_reflets, indicateurs;
+set role porte;
+select pg_temp.devant('espace-a', 'alice@exemple.test');
+select pg_temp.egal((select count(*) > 0 from public.heures_tiers) and (select count(*) > 0 from public.ouvriers_tiers), true, 'porte les lit');
+reset role;
+
 -- ------------------------------------------------------------------ L3-A16, L3-A21 : rejeux : la même base
 create or replace function pg_temp.schema_207() returns text language sql as $$
   select string_agg(x, E'\n' order by x) from (
@@ -448,6 +473,7 @@ create or replace function pg_temp.schema_207() returns text language sql as $$
      where c.relnamespace = 'public'::regnamespace and a.attnum > 0 and not a.attisdropped
     union all select format('con|%s|%s|%s|%s', c.relname, k.conname, pg_get_constraintdef(k.oid), k.convalidated) from pg_constraint k join pg_class c on c.oid = k.conrelid where c.relnamespace = 'public'::regnamespace
     union all select format('dec|%s|%s', c.relname, pg_get_triggerdef(g.oid)) from pg_trigger g join pg_class c on c.oid = g.tgrelid where c.relnamespace = 'public'::regnamespace and not g.tgisinternal
+    union all select format('rls|%s|%s|%s|%s', c.relname, p.polname, p.polpermissive, pg_get_expr(p.polqual, p.polrelid)) from pg_policy p join pg_class c on c.oid = p.polrelid where c.relnamespace = 'public'::regnamespace
     union all select format('fn|%s|%s', p.oid::regprocedure, md5(p.prosrc)) from pg_proc p where p.pronamespace = 'public'::regnamespace
     union all select format('droit|%s|%s|%s', c.relname, r.r, p.p) from pg_class c cross join (values ('porte'), ('robot_reflets'), ('indicateurs'), ('robot_courrier'), ('robot_lecture'), ('robot_tiers')) r(r)
       cross join (values ('SELECT'), ('INSERT'), ('UPDATE'), ('DELETE')) p(p) where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'v') and has_table_privilege(r.r, c.oid, p.p)
@@ -462,6 +488,11 @@ create temp table schema_avant as select pg_temp.schema_207() as s;
 \ir ../migrations/207_logiciel_chantier.sql
 select pg_temp.egal(pg_temp.schema_207() = (select s from schema_avant), true, 'L3-A16 : rejouer 207 deux fois : même base');
 \ir ../migrations/187_rentabilite_socle.sql
+-- 187 rejouée SEULE (207 oubliée) : n8n crée encore un chantier.
+set role robot_reflets;
+select pg_temp.devant('espace-b', 'n8n', 'n8n');
+select pg_temp.egal(pg_temp.detail_de('select public.creer_chantier(''Après 187 seule'', null, null, null, null, null, null, null, ''alice@exemple.test'')'), 'aucun refus', '187 rejouée seule : n8n crée encore un chantier');
+reset role;
 \ir ../migrations/207_logiciel_chantier.sql
 select pg_temp.egal(pg_temp.schema_207() = (select s from schema_avant), true, 'L3-A16 : 187 puis 207 : même base');
 \ir ../scripts/207-revenir.sql

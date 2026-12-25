@@ -115,6 +115,8 @@ begin
        -- changement ne doit pas écrire au journal) ; factures_controles_a_refaire non plus (registre technique : chaque écriture de facture est déjà au journal).
        and r.relname not in ('factures_controles', 'factures_controles_a_refaire')
        and r.relname not like 'previsionnel\_%'
+       -- 207 (exception nommée) : les miroirs et l'historique du logiciel de chantier (ajout seul) n'ont PAS de journal automatique : des heures, des coûts et des noms s'y verraient.
+       and r.relname not in ('chantiers_tiers', 'taches_tiers', 'heures_tiers_jours', 'heures_tiers', 'ouvriers_tiers', 'tiers_echanges')
        and not exists (select 1 from pg_trigger g where g.tgrelid = r.oid and g.tgname = 'zz_socle_journal') then
       raise exception 'Règle 7 : % n''a pas le déclencheur du journal', r.relname;
     end if;
@@ -122,6 +124,11 @@ begin
     if r.relname like 'previsionnel\_%'
        and exists (select 1 from pg_trigger g where g.tgrelid = r.oid and g.tgname = 'zz_socle_journal') then
       raise exception 'Règle 7 (exception 081) : % ne doit PAS avoir de journal automatique', r.relname;
+    end if;
+    -- Même chose, dans les DEUX sens, pour la copie du logiciel de chantier.
+    if r.relname in ('chantiers_tiers', 'taches_tiers', 'heures_tiers_jours', 'heures_tiers', 'ouvriers_tiers', 'tiers_echanges')
+       and exists (select 1 from pg_trigger g where g.tgrelid = r.oid and g.tgname = 'zz_socle_journal') then
+      raise exception 'Règle 7 (exception 207) : % ne doit PAS avoir de journal automatique', r.relname;
     end if;
   end loop;
 
@@ -155,9 +162,18 @@ begin
                                                                                               'tresorerie_echeances', 'tresorerie_soldes', 'tresorerie_historique', 'tresorerie_reglages', 'tresorerie_copies', 'tresorerie_pas_doublons'))
      -- Exception NOMMÉE (081) : une seule autre règle, sur les tables `previsionnel_%` : restrictive, voie écran et rôle porte (le test 51 la lit mot pour mot).
      and not (c.relname like 'previsionnel\_%' and p.polname = 'previsionnel_ecran_seulement' and not p.polpermissive)
+     -- Exception NOMMÉE (207) : les heures et les personnes du logiciel de chantier, réservées à porte et robot_tiers.
+     and not (c.relname in ('heures_tiers_jours', 'heures_tiers', 'ouvriers_tiers') and p.polname = 'tiers_lecture_reservee' and not p.polpermissive)
      -- Exceptions NOMMÉES (198) : trois règles de LECTURE restrictives (elles retirent des lignes après « Ce sont deux factures différentes », n'en ouvrent aucune).
      and not (not p.polpermissive and p.polcmd = 'r' and (c.relname, p.polname) in (('factures_scans', 'factures_scans_defaits'), ('factures_meme_confirmes', 'factures_meme_confirmes_defaits'), ('lignes_facture_lues', 'lignes_facture_lues_defaites')));
   if v_liste is not null then raise exception 'C2 : règles en trop : %', v_liste; end if;
+
+  -- 207 : la réserve est bien là, restrictive, sur les trois tables.
+  select string_agg(t, ', ') into v_liste from unnest(array['heures_tiers_jours', 'heures_tiers', 'ouvriers_tiers']) t
+   where to_regclass('public.' || t) is not null
+     and not exists (select 1 from pg_policy p where p.polrelid = to_regclass('public.' || t) and p.polname = 'tiers_lecture_reservee' and not p.polpermissive
+                        and pg_get_expr(p.polqual, p.polrelid) like '%porte%' and pg_get_expr(p.polqual, p.polrelid) like '%robot_tiers%');
+  if v_liste is not null then raise exception 'C2 : règle tiers_lecture_reservee absente : %', v_liste; end if;
 
   -- C2 : toutes les vues en security_invoker.
   select string_agg(c.relname, ', ') into v_liste from pg_class c

@@ -169,7 +169,29 @@ create table if not exists public.chantiers_correspondances (
   qui text not null
 );
 
-select public.poser_socle(t) from unnest(array['chantiers_tiers', 'taches_tiers', 'heures_tiers_jours', 'heures_tiers', 'ouvriers_tiers', 'tiers_echanges', 'chantiers_correspondances']) t;
+-- PAS DE JOURNAL AUTOMATIQUE sur les miroirs et l'historique (exception NOMMÉE à la règle 7, test 01) : journal_modifications est lu par d'autres rôles (dont n8n) et y
+-- copierait les heures, les coûts et les noms. Ces six tables sont en ajout seul : elles sont leur propre histoire. Les liens, posés par une personne, restent journalisés.
+select public.poser_socle(t, true, false) from unnest(array['chantiers_tiers', 'taches_tiers', 'heures_tiers_jours', 'heures_tiers', 'ouvriers_tiers', 'tiers_echanges']) t;
+select public.poser_socle('chantiers_correspondances');
+do $$
+declare t text;
+begin
+  foreach t in array array['chantiers_tiers', 'taches_tiers', 'heures_tiers_jours', 'heures_tiers', 'ouvriers_tiers', 'tiers_echanges'] loop
+    execute format('drop trigger if exists zz_socle_journal on public.%I', t);
+  end loop;
+end $$;
+
+-- Les heures, leurs coûts et les noms : une règle de sécurité par ligne EN PLUS de celle de l'espace (modèle : 081). Seuls porte (l'écran, par les vues) et robot_tiers (la copie)
+-- voient ou écrivent ces lignes, même si un rejeu de 007 redonne la lecture des tables aux autres rôles.
+do $$
+declare t text;
+begin
+  foreach t in array array['heures_tiers_jours', 'heures_tiers', 'ouvriers_tiers'] loop
+    execute format('drop policy if exists tiers_lecture_reservee on public.%I', t);
+    execute format($p$create policy tiers_lecture_reservee on public.%I as restrictive for all to public
+      using (current_user in ('porte', 'robot_tiers')) with check (current_user in ('porte', 'robot_tiers'))$p$, t);
+  end loop;
+end $$;
 select public.poser_reflet(t) from unnest(array['chantiers_tiers', 'taches_tiers', 'heures_tiers_jours', 'heures_tiers', 'ouvriers_tiers']) t;
 
 create unique index if not exists chantiers_tiers_source_unique on public.chantiers_tiers (espace_id, source_nom, source_ref);
@@ -202,7 +224,7 @@ alter table public.chantiers_correspondances add constraint chantiers_correspond
 create or replace function public.tiers_detail_propre(p jsonb) returns boolean
 language sql immutable parallel safe as
 $$ select p is not null and jsonb_typeof(p) = 'object'
-      and not jsonb_path_exists(p, '$.** ? (@.type() == "object").keyvalue() ? (@.key like_regex "^(api_token|cle|token|jeton|mot_de_passe|authorization|password)$" flag "i")') $$;
+      and not jsonb_path_exists(p, '$.** ? (@.type() == "object").keyvalue() ? (@.key like_regex "^(api_token|api_key|apikey|cle|key|token|jeton|bearer|secret|mot_de_passe|authorization|password)$" flag "i")') $$;
 
 select public.poser_contrainte_liste(t, t || '_etat_liste', 'etat = any (array[''present'', ''retire''])') from unnest(array['chantiers_tiers', 'taches_tiers']) t;
 select public.poser_contrainte_liste('chantiers_tiers', 'chantiers_tiers_statut_liste', 'statut = any (array[''en_preparation'', ''en_cours'', ''termine'', ''archive'', ''inconnu''])');
@@ -668,10 +690,17 @@ create or replace function public.tiers_refus_chantier_relie() returns trigger
 language plpgsql
 set search_path = public, pg_temp as $$
 begin
-  if coalesce(current_setting('app.tiers_creer', true), '') <> '1' and coalesce(public.utilisateur_courant(), '') <> 'migration'
-     and public.rentabilite_mode_au((now() at time zone 'Europe/Paris')::date) = 'relie' then
-    raise exception 'Les chantiers viennent du logiciel de chantier' using errcode = 'P0001', detail = 'chantier_mode_relie';
+  if coalesce(current_setting('app.tiers_creer', true), '') = '1' or coalesce(public.utilisateur_courant(), '') = 'migration' then
+    return new;
   end if;
+  begin
+    if public.rentabilite_mode_au((now() at time zone 'Europe/Paris')::date) = 'relie' then
+      raise exception 'Les chantiers viennent du logiciel de chantier' using errcode = 'P0001', detail = 'chantier_mode_relie';
+    end if;
+  exception when insufficient_privilege then
+    -- 187 rejouée SEULE reprend à n8n la lecture du mode : la création reste possible (comme avant 207) jusqu'au rejeu de 207, au lieu de tomber en panne.
+    null;
+  end;
   return new;
 end $$;
 drop trigger if exists ac_tiers_refus_chantier_relie on public.chantiers;
@@ -714,16 +743,21 @@ comment on view public.v_taches_tiers is 'Les tâches présentes du logiciel de 
 
 -- Une ligne par jour, chantier d'ici et personne : la DERNIÈRE version de chaque jour, et seulement les jours où le mode en vigueur était « relie ».
 create or replace view public.v_heures with (security_invoker = true) as
-select h.espace_id, h.jour, l.chantier_id, h.personne_ref,
-       sum(h.heures)::numeric(12,2) as heures, sum(h.cout_ht)::numeric(12,2) as cout_ht,
-       (count(*) filter (where h.heures > 0 and h.cout_ht = 0))::integer as lignes_cout_zero,
-       'tiers'::text as origine
-  from public.heures_tiers h
-  join (select j.espace_id, j.jour, max(j.version) as version from public.heures_tiers_jours j group by j.espace_id, j.jour) j
-    on j.espace_id = h.espace_id and j.jour = h.jour and j.version = h.version
-  join public.v_chantiers_liens l on l.espace_id = h.espace_id and l.chantier_ref = h.chantier_ref
- where public.rentabilite_mode_au(h.jour) = 'relie'
- group by h.espace_id, h.jour, l.chantier_id, h.personne_ref;
+select h.espace_id, h.jour, l.chantier_id, h.personne_ref, h.heures, h.cout_ht, h.lignes_cout_zero, 'tiers'::text as origine
+  from (
+    -- Les lignes sont additionnées AVANT le lien avec nos chantiers : sinon PostgreSQL relit les lignes d'un jour une fois par chantier relié (mesuré à 100 000 lignes).
+    select e.espace_id, e.jour, e.chantier_ref, e.personne_ref,
+           sum(e.heures)::numeric(12,2) as heures, sum(e.cout_ht)::numeric(12,2) as cout_ht,
+           (count(*) filter (where e.heures > 0 and e.cout_ht = 0))::integer as lignes_cout_zero
+      from public.heures_tiers e
+      -- Le mode se regarde UNE fois par jour (sur les versions des jours), jamais à chaque ligne d'heures.
+      join (select d.espace_id, d.jour, d.version
+              from (select j.espace_id, j.jour, max(j.version) as version from public.heures_tiers_jours j group by j.espace_id, j.jour) d
+             where public.rentabilite_mode_au(d.jour) = 'relie') j
+        on j.espace_id = e.espace_id and j.jour = e.jour and j.version = e.version
+     group by e.espace_id, e.jour, e.chantier_ref, e.personne_ref
+  ) h
+  join public.v_chantiers_liens l on l.espace_id = h.espace_id and l.chantier_ref = h.chantier_ref;
 comment on view public.v_heures is 'Les heures par jour, chantier d''ici et personne (origine « tiers » : reçues du logiciel de chantier).';
 
 create or replace view public.v_rentabilite_heures with (security_invoker = true) as
@@ -832,7 +866,8 @@ grant insert on public.chantiers_correspondances to porte;
 -- Le robot : lecture et ajout sur ses miroirs et son historique, et rien d'autre.
 grant select, insert on public.chantiers_tiers, public.taches_tiers, public.heures_tiers_jours, public.heures_tiers, public.ouvriers_tiers, public.tiers_echanges to robot_tiers;
 grant select on public.chantiers_correspondances, public.rentabilite_modes to robot_tiers;
-grant insert on public.journal_modifications to robot_tiers;
+-- Aucune écriture au journal : ses tables ne sont pas journalisées.
+revoke all on public.journal_modifications from robot_tiers;
 -- Le refus de 6 lit le mode sous la voie de celui qui crée : n8n ne reçoit QUE ces quatre colonnes (jamais la table ni rentabilite_mode()).
 grant select (espace_id, ordre, mode, depuis_le) on public.rentabilite_modes to robot_reflets;
 
