@@ -256,14 +256,11 @@ with depart as (
                sum(a.part_montant_ht)::numeric(12,2) as montant_ht, sum(a.part_quantite) as quantite, min(a."position") as rang_ligne
           from (select * from public.v_affectation_lignes v where v.facture_id = f.objet_id offset 0) a
          group by a.ligne_id, a.rangee, a.ou, a.chantier_id
-      ), changees as (
-        -- Une part déjà envoyée qui n'a plus la même clé ou le même montant : la ligne a changé depuis l'envoi.
-        select split_part(g.cle, ':', 1) as ligne from deja g
-         where g.espace_id = f.espace_id and g.objet_id = f.objet_id and not exists (select 1 from actuel a where a.cle = g.cle and a.montant_ht = g.montant_ht)
       )
-      -- Ligne changée : elle ne repart pas. Ligne disparue (relue autrement) : toute la facture attend.
-      select a.*, exists (select 1 from changees c where c.ligne = split_part(a.cle, ':', 1)
-                            or not exists (select 1 from actuel a2 where split_part(a2.cle, ':', 1) = c.ligne)) as changee
+      -- R-1 : dès qu'UNE part déjà envoyée ne se retrouve pas à l'identique (même clé, même montant), TOUTE la facture attend : son argent a pu passer sur une autre clé
+      -- (autre ligne, « reste:<chantier> »), et le filet du total ne le voit pas quand une part « aucun chantier » laisse de la place.
+      select a.*, exists (select 1 from deja g where g.espace_id = f.espace_id and g.objet_id = f.objet_id
+                            and not exists (select 1 from actuel a2 where a2.cle = g.cle and a2.montant_ht = g.montant_ht)) as changee
         from actuel a
     ) x
     left join public.lignes_facture_detail l on l.id = x.ligne_id and l.facture_id = f.objet_id
@@ -380,18 +377,6 @@ begin
     raise exception 'Un envoi de cette facture est en cours ou à vérifier' using errcode = 'P0001', detail = 'envoi_a_verifier';
   end if;
 
-  if v_remplace is null then
-    -- B2 et B7 : chaque part est revérifiée contre ce qui peut partir maintenant.
-    for p in select value from jsonb_array_elements(v -> 'parts') loop
-      select * into a from public.v_envois_a_envoyer s where s.espace_id = v_espace and s.objet_id = v_objet and s.cle = p ->> 'cle';
-      if not found or a.raison is not null or a.montant_ht is distinct from (p ->> 'montant_ht')::numeric or a.cible_ref is distinct from (p ->> 'cible_ref')
-         or a.cible_id is distinct from (p ->> 'cible_id')::uuid or a.categorie is distinct from (p ->> 'categorie')
-         or a.numero <> v_origine or a.fournisseur_id <> v_four then
-        raise exception 'Les achats ont changé depuis le récapitulatif : relis-le.' using errcode = 'P0001', detail = 'contenu_change';
-      end if;
-    end loop;
-  end if;
-
   -- B2, sur les deux chemins : une part déjà envoyée ne repart pas, et une ligne qui a changé depuis son envoi non plus.
   if exists (
        select 1 from public.v_envois_tiers t join public.envois_tiers_parts o on o.espace_id = t.espace_id and o.envoi_id = t.envoi_id
@@ -403,6 +388,17 @@ begin
                                   where z.facture_id = v_objet and coalesce(z.ligne_id::text, z.rangee) || ':' || coalesce(z.chantier_id::text, z.ou) = o.cle)))) then
     raise exception 'Cette ligne a déjà été envoyée' using errcode = 'P0001', detail = 'deja_envoyee';
   end if;
+
+  -- B2 et B7, sur les deux chemins (R-2) : chaque part est revérifiée contre ce qui peut partir MAINTENANT. Un réessai aussi : « refusé » n'est plus un envoi vivant et
+  -- « à vérifier » vient d'être clos par « remplace » (annulé avec la transaction si on refuse ici), donc la vue dit l'affectation du jour.
+  for p in select value from jsonb_array_elements(v -> 'parts') loop
+    select * into a from public.v_envois_a_envoyer s where s.espace_id = v_espace and s.objet_id = v_objet and s.cle = p ->> 'cle';
+    if not found or a.raison is not null or a.montant_ht is distinct from (p ->> 'montant_ht')::numeric or a.cible_ref is distinct from (p ->> 'cible_ref')
+       or a.cible_id is distinct from (p ->> 'cible_id')::uuid or a.categorie is distinct from (p ->> 'categorie')
+       or a.numero <> v_origine or a.fournisseur_id <> v_four then
+      raise exception 'Les achats ont changé depuis le récapitulatif : relis-le.' using errcode = 'P0001', detail = 'contenu_change';
+    end if;
+  end loop;
 
   -- B1 : le rang d'essai. Un envoi de ce numéro qui existe encore (ou a réussi) interdit le numéro.
   if exists (select 1 from public.v_envois_tiers t where t.espace_id = v_espace and t.connecteur = p_connecteur and t.fournisseur_id = v_four and t.numero_envoye = v_numero

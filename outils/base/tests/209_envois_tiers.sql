@@ -238,7 +238,7 @@ do $$ declare v_lot uuid; e uuid; begin
   perform pg_temp.egal(pg_temp.detail_de($q$select pg_temp.lancer(jsonb_build_array(pg_temp.envoi('F-1')))$q$), 'numero_deja_servi', 'B1 : le numéro ne resert pas');
   -- B2 : la part partie, redemandée de force, est refusée.
   perform pg_temp.egal(pg_temp.detail_de(format('select pg_temp.lancer(%L)', jsonb_build_array(jsonb_set(pg_temp.envoi('F-1', 'F-1-2'), '{parts}',
-    (select jsonb_agg(to_jsonb(p)) from (select cle, ligne_id, cible_id, cible_ref, categorie, designation, quantite, montant_ht from public.envois_tiers_parts) p))))), 'contenu_change', 'B2');
+    (select jsonb_agg(to_jsonb(p)) from (select cle, ligne_id, cible_id, cible_ref, categorie, designation, quantite, montant_ht from public.envois_tiers_parts) p))))), 'deja_envoyee', 'B2');
   v_lot := pg_temp.lancer(jsonb_build_array(pg_temp.envoi('F-1', 'F-1-2', null, 1)));
   e := pg_temp.envoi_de(v_lot);
   perform pg_temp.ev(e, 'appel_lance'); perform pg_temp.ev(e, 'envoye_verifie');
@@ -335,12 +335,12 @@ do $$ declare v_lot uuid; e uuid; v jsonb; v_force jsonb; begin
   e := pg_temp.envoi_de(v_lot);
   perform pg_temp.ev(e, 'appel_lance'); perform pg_temp.ev(e, 'envoye_verifie');
   perform pg_temp.egal(pg_temp.raisons('F-8'), 'ok:200.00', 'avant le changement');
+  v := pg_temp.envoi('F-8', 'F-8-2');   -- le récapitulatif d'avant le changement
   perform pg_temp.ranger('F-8', 1, 'chantier', pg_temp.id('B'));
-  perform pg_temp.egal(pg_temp.raisons('F-8'), 'modifiee:100.00,ok:200.00', 'B-1 : la ligne déplacée ne repart pas');
+  perform pg_temp.egal(pg_temp.raisons('F-8'), 'modifiee:100.00,modifiee:200.00', 'B-1 / R-1 : la ligne déplacée ne repart pas, ni le reste de la facture');
   -- Forcée : par le chemin ordinaire, puis le contrôle par ligne lui-même.
-  v := pg_temp.envoi('F-8', 'F-8-2');
   select jsonb_set(v, '{parts}', jsonb_build_array(to_jsonb(p))) into v_force from (select a.cle, a.ligne_id, a.cible_id, a.cible_ref, a.categorie, a.designation, a.quantite, a.montant_ht
-    from public.v_envois_a_envoyer a where a.objet_id = pg_temp.id('F-8') and a.raison = 'modifiee') p;
+    from public.v_envois_a_envoyer a where a.objet_id = pg_temp.id('F-8') and a.raison = 'modifiee' and a.montant_ht = 200) p;   -- la ligne restée intacte
   perform pg_temp.egal(pg_temp.detail_de(format('select pg_temp.lancer(%L)', jsonb_build_array(v_force))), 'contenu_change', 'B-1 : refusée au clic');
   perform pg_temp.egal(pg_temp.detail_de(format('select public.envois_noter(%L, %L, %L)', 'factice', v_force, 'alice@exemple.test')), 'contenu_change', 'B-1 : ni notée');
 end $$;
@@ -367,6 +367,39 @@ do $$ declare v_lot uuid; e uuid; e2 uuid; begin
   e2 := pg_temp.envoi_de(v_lot);
   perform pg_temp.ev(e2, 'appel_lance'); perform pg_temp.ev(e2, 'envoye_verifie');
   perform pg_temp.egal(pg_temp.detail_de(format('select pg_temp.lancer(%L)', jsonb_build_array(pg_temp.retenter(e)))), 'deja_envoyee', 'B2 : sur « remplace »');
+end $$;
+
+-- ------------------------------------------------------------------ R-1 : le montant d'une part envoyée passe sur une autre clé (« reste ») ; la part « aucun chantier » masque le filet global
+reset role; select pg_temp.facture('F-11', array[100, 200, 300], pg_temp.id('A'));
+select pg_temp.voie_personne();
+do $$ declare v_lot uuid; e uuid; begin
+  perform pg_temp.ranger('F-11', 3, 'aucun');
+  v_lot := pg_temp.lancer(jsonb_build_array(pg_temp.envoi('F-11', null, null, 1)));
+  e := pg_temp.envoi_de(v_lot);
+  perform pg_temp.ev(e, 'appel_lance'); perform pg_temp.ev(e, 'envoye_verifie');
+  perform public.corriger_ligne(pg_temp.ligne('F-11', 1), 'ligne_montant_ht', '50', false, 'erreur_de_lecture', 'alice@exemple.test');
+  perform pg_temp.egal(pg_temp.raisons('F-11'), 'modifiee:200.00,modifiee:50.00', 'R-1 : rien ne repart, ni l''autre ligne ni le reste');
+  perform pg_temp.egal(pg_temp.envoi('F-11', 'F-11-2'), null::jsonb, 'R-1 : rien à envoyer');
+end $$;
+
+-- ------------------------------------------------------------------ R-2 : un réessai (refusé ou introuvable) revérifie l'affectation du jour
+reset role; select pg_temp.facture('F-12', array[140, 150], pg_temp.id('A'));
+reset role; select pg_temp.facture('F-13', array[160, 170], pg_temp.id('A'));
+select pg_temp.voie_personne();
+do $$ declare v_lot uuid; e uuid; begin
+  v_lot := pg_temp.lancer(jsonb_build_array(pg_temp.envoi('F-12')));
+  e := pg_temp.envoi_de(v_lot);
+  perform pg_temp.ev(e, 'appel_lance'); perform pg_temp.ev(e, 'refuse');
+  perform pg_temp.ranger('F-12', 1, 'chantier', pg_temp.id('B'));
+  perform pg_temp.egal(pg_temp.detail_de(format('select pg_temp.lancer(%L)', jsonb_build_array(pg_temp.retenter(e)))), 'contenu_change', 'R-2 : refusé, ligne changée de chantier');
+  v_lot := pg_temp.lancer(jsonb_build_array(pg_temp.envoi('F-13')));
+  e := pg_temp.envoi_de(v_lot);
+  perform pg_temp.ev(e, 'appel_lance'); perform pg_temp.ev(e, 'relu_introuvable');
+  perform pg_temp.vieillir('envois_evenements', 6);
+  perform pg_temp.ev(e, 'relu_introuvable');
+  perform pg_temp.ranger('F-13', 1, 'chantier', pg_temp.id('B'));
+  perform pg_temp.egal(pg_temp.detail_de(format('select pg_temp.lancer(%L)', jsonb_build_array(pg_temp.retenter(e)))), 'contenu_change', 'R-2 : introuvable, ligne changée de chantier');
+  perform pg_temp.egal(pg_temp.etat(e), 'a_verifier', 'R-2 : l''ancien n''est pas clos');
 end $$;
 
 -- ------------------------------------------------------------------ L5-01 : jamais un avoir, une facture de test, rejetée ou sans numéro
