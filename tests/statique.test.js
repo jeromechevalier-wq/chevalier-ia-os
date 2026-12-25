@@ -191,6 +191,15 @@ describe('D2e exception libheif figée', () => {
     for (const f of ['LICENSE', 'LICENSE-libheif-js']) assert.ok(existsSync(join(RACINE, 'assets/vendor/libheif', f)), f);
     assert.ok(!fichiersAppli().includes(FICHIER_LIBHEIF));
   });
+  test('D2e le chargement de libheif ne vise que les fichiers de l’appli : un seul fetch, adresse depuis import.meta.url et DOSSIER_LIBHEIF, aucun « http »', () => {
+    const s = lire('js/os/libheif-chargement.js');
+    assert.match(s, /const DOSSIER_LIBHEIF = '\.\.\/\.\.\/assets\/vendor\/libheif\/';/);
+    assert.match(s, /const dossier = new URL\(DOSSIER_LIBHEIF, import\.meta\.url\);/);
+    assert.equal(s.match(/\bfetch\s*\(/g).length, 1);
+    assert.match(s, /fetch\(new URL\('libheif\.wasm', dossier\)\)/);
+    assert.match(s, /chargerScript\(new URL\('libheif\.js', dossier\)\.href\)/);
+    assert.doesNotMatch(s, /http/i);
+  });
 });
 
 describe('D2 Aucune ressource externe hors Google', () => {
