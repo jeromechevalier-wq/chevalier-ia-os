@@ -1,5 +1,5 @@
 /* Module Échéances. Jamais de rouge : « Bientôt » en jaune pâle, « Expiré » en orange avec un signe. */
-.page-echeances .ech-ligne-tri, .page-echeances-materiel .ech-ligne-tri { display: flex; justify-content: flex-start; }
+.page-echeances .ech-ligne-tri, .page-echeances-materiel .ech-ligne-tri, .page-echeances-salaries .ech-ligne-tri { display: flex; justify-content: flex-start; }
 .ech-colonnes { display: inline-flex; align-items: center; gap: var(--esp-2); }
 .ech-pastille { display: inline-block; padding: 2px var(--esp-4); border-radius: 999px; font-size: var(--fs-menu); white-space: nowrap; margin-right: var(--esp-2); }
 .ech-pastille.ech-bientot { background: color-mix(in srgb, var(--jaune) 24%, transparent); color: var(--texte); }
@@ -10,7 +10,7 @@
 .tableau .col-action { text-align: right; white-space: nowrap; }
 .ech-lien { background: none; border: 0; padding: 0; color: var(--texte); font: inherit; cursor: pointer; text-align: left; }
 .ech-lien:hover { text-decoration: underline; }
-.ech-lien-or { color: var(--lien); }
+.ech-lien-or, .tableau a.ech-lien-or { color: var(--lien); }
 .ech-zero { font-size: 2rem; }
 .ech-depart { list-style: none; margin: 0; padding: 0; }
 .ech-depart li { display: flex; justify-content: space-between; align-items: center; gap: var(--esp-5); padding: var(--esp-3) 0; border-bottom: 1px solid var(--bordure); }
@@ -27,6 +27,13 @@
 .ech-famille-gestes { display: flex; justify-content: space-between; align-items: center; gap: var(--esp-5); margin: var(--esp-4) 0; }
 .ech-interrupteur { display: inline-flex; align-items: center; gap: var(--esp-4); }
 .ech-eteint td:not(:last-child) { color: var(--texte2); }
-.page-echeances .cellule-nom, .page-echeances-materiel .cellule-nom { display: block; overflow-wrap: anywhere; }
+.page-echeances .cellule-nom, .page-echeances-materiel .cellule-nom, .page-echeances-salaries .cellule-nom { display: block; overflow-wrap: anywhere; }
 .dialogue-pdf-echeance { width: min(760px, 100%); }
-.page-echeances .titre-avec-aide, .page-echeances-materiel .titre-avec-aide { display: flex; align-items: center; gap: var(--esp-2); }
+.page-echeances .titre-avec-aide, .page-echeances-materiel .titre-avec-aide, .page-echeances-salaries .titre-avec-aide { display: flex; align-items: center; gap: var(--esp-2); }
+.ech-pastille.ech-manque { background: color-mix(in srgb, var(--texte2) 14%, transparent); color: var(--texte2); }
+.tableau-salaries .ech-pastille { margin-bottom: var(--esp-2); }
+.tableau-famille-salarie { table-layout: fixed; width: 100%; }
+.ech-initiales { align-items: center; justify-content: center; min-width: 52px; min-height: 52px; font-size: 1.2rem; font-weight: var(--poids-moyen); box-sizing: border-box; }
+.ech-dossier { overflow-wrap: anywhere; }
+.ech-dossier-chemin { display: inline-flex; flex-direction: column; align-items: flex-start; gap: var(--esp-3); }
+.page-salarie .bloc-repliable-resume { color: var(--texte2); font-weight: normal; }

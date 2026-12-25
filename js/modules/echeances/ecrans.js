@@ -7,6 +7,9 @@ import { rendreFiche } from './fiche.js';
 import { rendreMateriel, VUES_MATERIEL } from './ecran-materiel.js';
 import { sectionsReglages } from './reglages.js';
 import { fenetreEcheance } from './fenetres.js';
+import { rendreSalaries } from './salaries.js';
+import { rendreFicheSalarie } from './fiche-salarie.js';
+import { vueSalariesParId } from './salaries-logique.js';
 import { vueParId, VUE_DEPART } from './vues-regles.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -36,14 +39,15 @@ export function afficher(conteneur, segs = [], ctx = {}) {
   ajouterFeuille();
   const [page = 'liste', suite] = segs;
   if (page === 'liste' && suite && UUID.test(suite)) { naviguer(`echeances/fiche/${suite}`, { remplacer: true }); return quitter; }
-  if (page === 'liste' || page === 'materiel') {
-    const vue = page === 'liste' ? (suite ?? VUE_DEPART) : (suite ?? 'tout');
-    const connue = page === 'liste' ? Boolean(vueParId(vue)) : VUES_MATERIEL.some((v) => v.id === vue);
+  if (page === 'liste' || page === 'materiel' || page === 'salaries') {
+    const vue = suite ?? { liste: VUE_DEPART, materiel: 'tout', salaries: 'tous' }[page];
+    const connue = page === 'liste' ? Boolean(vueParId(vue)) : page === 'salaries' ? Boolean(vueSalariesParId(vue)) : VUES_MATERIEL.some((v) => v.id === vue);
     if (!connue) { naviguer(`echeances/${page}`, { remplacer: true }); return quitter; }
     if (montee?.genre === page && conteneur.firstChild === montee.page) { montee.regler(vue, requeteCourante()); return quitter; }
     quitter();
     vider(conteneur);
-    montee = { genre: page, ...(page === 'liste' ? rendreListe(conteneur, { vue, requete: requeteCourante() }) : rendreMateriel(conteneur, { vue, requete: requeteCourante() })) };
+    const rendre = { liste: rendreListe, materiel: rendreMateriel, salaries: rendreSalaries }[page];
+    montee = { genre: page, ...rendre(conteneur, { vue, requete: requeteCourante() }) };
     conteneur.scrollTop = 0;
     return quitter;
   }
@@ -52,6 +56,14 @@ export function afficher(conteneur, segs = [], ctx = {}) {
     vider(conteneur);
     const arret = rendreFiche(conteneur, { id: suite, poste: ctx.poste ?? null });
     montee = { genre: 'fiche', arreter: arret };
+    conteneur.scrollTop = 0;
+    return quitter;
+  }
+  if (page === 'salarie' && suite && UUID.test(suite)) {
+    quitter();
+    vider(conteneur);
+    const arret = rendreFicheSalarie(conteneur, { id: suite, poste: ctx.poste ?? null });
+    montee = { genre: 'salarie', arreter: arret };
     conteneur.scrollTop = 0;
     return quitter;
   }

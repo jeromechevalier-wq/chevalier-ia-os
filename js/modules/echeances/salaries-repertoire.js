@@ -1,0 +1,19 @@
+// Module Échéances (E2) : le SEUL fichier du module qui appelle le répertoire (« + Salarié »). Liste fermée d'actions ; le nom va au répertoire, le poste reste dans le module.
+import { appelerCrmsql } from '../../os/crmsql-appel.js';
+
+export const ACTIONS_REPERTOIRE = Object.freeze(['choix_avec_qui', 'creer_personne']);
+export const TYPE_SALARIE = 'salarie';
+
+async function appeler(demande) {
+  if (!ACTIONS_REPERTOIRE.includes(demande?.action)) throw new Error('Action refusée par l’écran.');
+  return appelerCrmsql(demande);
+}
+
+/** Crée la personne avec le type « Salarié ». Rend son identifiant. Le refus « même nom » remonte tel quel (`details.code` = doublon_nom). */
+export async function creerSalarieAuRepertoire(nom, { confirmerDoublon = false } = {}) {
+  const liste = await appeler({ action: 'choix_avec_qui', etiquette_code: TYPE_SALARIE, limite: 1 });
+  const type = (liste?.etiquettes ?? []).find((e) => e.code === TYPE_SALARIE);
+  if (!type) throw new Error('Le type « Salarié » n’existe pas dans le répertoire.');
+  return (await appeler({ action: 'creer_personne', nom, etiquettes: [type.id], ...(confirmerDoublon ? { confirmer_doublon: true } : {}) })).id;
+}
+export const estDoublon = (e) => e?.details?.code === 'doublon_nom';

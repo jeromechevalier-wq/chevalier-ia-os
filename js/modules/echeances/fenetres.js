@@ -7,6 +7,7 @@ import { correspondSaisie } from '../crm/recherche-texte.js';
 import { donnees, messageRefus } from './donnees.js';
 import { SORTES, TYPES_OBJETS, RAPPELS, lireDateFr, dateFr, ajouterMois, rappelTexte, nomConcerne } from './logique.js';
 import { champ, direErreur } from './commun.js';
+import { fenetreSalarieNeuf } from './salaries-creer.js';
 
 const TEXTE_DATE = 'Cette date n’est pas valide (jj/mm/aaaa).';
 const CHAMP_DU_REFUS = { date_fin_obligatoire: 'date', date_invalide: 'date', rappel_invalide: 'rappel', note_interdite: 'note', note_trop_longue: 'note',
@@ -147,7 +148,7 @@ export async function fenetreDocument({ catalogue, nom = '', familleId = null })
 export async function fenetreEcheance({ prerempli = {}, renouveler = null } = {}) {
   let catalogue;
   try { await verifierAcces(); catalogue = await donnees.catalogue(); } catch (e) { direErreur(e); return null; } // « + Nouveau » depuis un autre écran : la connexion d'abord
-  const tous = () => aplatir(catalogue);
+  const tous = () => aplatir(catalogue).filter((d) => !prerempli.cible?.sorte || d.sorte === prerempli.cible.sorte);
   let doc = null;
   let cible = null;
   let boutonOk = null;
@@ -192,7 +193,7 @@ export async function fenetreEcheance({ prerempli = {}, renouveler = null } = {}
     cCible.element.hidden = !doc || doc.sorte === 'entreprise';
     if (!doc || doc.sorte === 'entreprise') { pret(); return; }
     const sorte = doc.sorte;
-    const creable = sorte === 'vehicule_engin' || sorte === 'materiel_local';
+    const creable = sorte === 'vehicule_engin' || sorte === 'materiel_local' || sorte === 'salarie';
     let cibles = [];
     try { cibles = (await donnees.cibles(sorte)).cibles; } catch (e) { cCible.dire(messageRefus(e)); }
     if (doc?.sorte !== sorte) return;
@@ -200,7 +201,8 @@ export async function fenetreEcheance({ prerempli = {}, renouveler = null } = {}
       etiquette: SORTES[sorte], placeholder: 'Tape son nom…', ouvrirAuFocus: true,
       fournir: (saisie) => ({ resultats: cibles.filter((c) => correspondSaisie(saisie, [c.nom, c.detail])).map((c) => ({ id: c.id, libelle: c.nom, sousTitre: c.detail ?? undefined })), creer: creable ? (saisie.trim() || '…') : undefined }),
       surCreation: creable ? async (texte) => {
-        const neuf = await fenetreObjetNeuf({ sorte, nom: texte === '…' ? '' : texte });
+        const nom = texte === '…' ? '' : texte;
+        const neuf = sorte === 'salarie' ? await fenetreSalarieNeuf({ nom }) : await fenetreObjetNeuf({ sorte, nom });
         if (neuf) cibles = [...cibles, { id: neuf.id, nom: neuf.libelle, detail: null }];
         return neuf;
       } : null,
@@ -208,8 +210,8 @@ export async function fenetreEcheance({ prerempli = {}, renouveler = null } = {}
       surChoix: (c) => { cible = c; pret(); },
     });
     remplir(zoneCible, h('span', { class: 'etiquette' }, SORTES[sorte]), champCible.element,
-      creable ? null : h('p', { class: 'aide', dataset: { role: 'creation-fermee' } }, h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', disabled: true }, '+ Créer'), ' Arrive avec la page Salariés.'));
-    if (prerempli.cible && !cible) champCible.definir({ id: prerempli.cible.id, libelle: prerempli.cible.nom });
+      creable ? null : h('p', { class: 'aide', dataset: { role: 'creation-fermee' } }, h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', disabled: true }, '+ Créer'), ' La création d’un sous-traitant arrive bientôt.'));
+    if (prerempli.cible && !cible && (prerempli.cible.sorte ?? sorte) === sorte) champCible.definir({ id: prerempli.cible.id, libelle: prerempli.cible.nom });
     pret();
   }
 
@@ -284,7 +286,11 @@ export async function fenetreEcheance({ prerempli = {}, renouveler = null } = {}
       boutonOk = boutons[1];
       if (!renouveler && prerempli.documentId) {
         const d = tous().find((x) => x.id === prerempli.documentId);
-        if (d) champDoc.definir({ id: d.id, libelle: d.nom, doc: d });
+        if (d) {
+          champDoc.definir({ id: d.id, libelle: d.nom, doc: d });
+          // Document déjà choisi : sa liste ne doit pas s'ouvrir par-dessus la fenêtre ; on passe à la date.
+          setTimeout(() => { champDoc.fermer(); dateEntree.focus(); }, 0);
+        }
       }
       pret();
     },

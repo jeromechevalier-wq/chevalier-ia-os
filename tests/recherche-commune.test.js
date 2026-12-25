@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { correspondSaisie, exact } from '../js/modules/crm/recherche-texte.js';
 import * as Echeances from '../js/modules/echeances/logique.js';
+import { filtrerSalaries } from '../js/modules/echeances/salaries-logique.js';
 import * as CRM from '../js/modules/crm/logique.js';
 import { filtrerEntrees } from '../js/os/historique-gabarit-logique.js';
 import * as Chantiers from '../js/modules/achatschantiers/logique.js';
@@ -98,6 +99,7 @@ const LISTES = [
   ['Journal', (n, s) => CRM.filtrerJournal([{ acteur: n, lignes: [] }], { texte: s }).length === 1],
   ['Champs à suggestions', (n, s) => CRM.rechercherSuggestions(s, [{ id: 'x', libelle: n }]).resultats.length === 1],
   ['Échéances', (n, s) => Echeances.filtrer([{ document: { nom: 'Attestation' }, famille: { nom: 'Famille' }, concerne: { sorte: 'sous_traitant', nom: n }, date_fin: null, nb_fichiers: 0 }], Echeances.FILTRES_VIDES, s).length === 1],
+  ['Salariés', (n, s) => filtrerSalaries([{ nom: n, poste: '', manquants: [], renouveler: [] }], {}, s).length === 1],
   ['Véhicules et matériel', (n, s) => Echeances.filtrerObjets([{ nom: n, plaque: null, type: 'engin', a_traiter: [] }], Echeances.FILTRES_MATERIEL_VIDES, s).length === 1],
   ['Projets', (n, s) => filtrerProjets([{ id: 'p', titre: n }], { recherche: s }).length === 1],
   ['Historiques', (n, s) => filtrerEntrees([{ n }], { recherche: s }, { texteRecherche: (e) => e.n }).length === 1],
@@ -274,6 +276,7 @@ const CHAMPS = {
   'js/modules/echeances/ecran-liste.js': 'Échéances',
   'js/modules/echeances/ecran-materiel.js': 'Véhicules et matériel',
   'js/modules/echeances/fenetres.js': '=correspondSaisie dans le fichier',
+  'js/modules/echeances/salaries.js': 'Salariés',
   'js/modules/pilotage/filtres-ecran.js': '=correspondSaisie dans le fichier',
   'js/modules/projets/projets.js': 'Projets',
   'js/modules/rdv/creation.js': 'Champs à suggestions',
