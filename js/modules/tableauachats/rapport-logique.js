@@ -3,11 +3,13 @@
 // sommes par mois et par ligne (rapport_categories_achat) ; ici on ne fait qu'additionner des mois (colonne « Année ») et des lignes (Total), en centimes.
 import { construireCsv } from '../achatscommun/csv.js';
 import { dernierMoisComplet, decalerMois, nomMois, finDeMois } from './une-page-logique.js';
-import { LIGNES_RAPPORT, MOT_TOTAL } from './rapport-mots.js';
+import { LIGNES_RAPPORT, LIGNE_A_CHOISIR, MOT_TOTAL } from './rapport-mots.js';
 
 export const FONCTION_RAPPORT = 'rapport_categories_achat';
 export const ROUTE_RAPPORTS = 'tableauachats/rapports';
 export const PARAM_MOIS = 'mois';
+export const FONCTION_LISTE = 'rapport_categories_factures'; // 203 : les factures comptées dans la ligne jaune
+export const ROUTE_A_CHOISIR = 'tableauachats/rapports/a-choisir';
 
 const moisDe = (jour) => `${String(jour).slice(0, 7)}-01`;
 
@@ -101,4 +103,39 @@ export function csvRapport(r) {
   const rangee = (mot, c) => [mot, c.mois, c.precedent, c.annee];
   return construireCsv(['Catégorie', nom(r.mois), nom(r.moisPrecedent), `Année ${r.mois.slice(0, 4)}`],
     [...r.lignes.map((l) => rangee(l.mot, l)), rangee(MOT_TOTAL, r.total), rangee('dont à contrôler', r.aControler)]);
+}
+
+/** La liste ouverte par la ligne jaune (203), et le retour au rapport du même mois. */
+export const adresseAChoisir = (mois) => ({ chemin: ROUTE_A_CHOISIR, requete: requeteDuMois(mois) });
+export const adresseRapport = (mois) => ({ chemin: ROUTE_RAPPORTS, requete: requeteDuMois(mois) });
+export const parametresAChoisir = (mois) => ({ p_mois: mois, p_ligne: LIGNE_A_CHOISIR });
+
+const jourDe = (v) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v) ? v.slice(0, 10) : null);
+
+/**
+ * La liste « Catégorie à choisir » à partir des rangées de la base (une par facture) : triée par date de référence, la plus récente d'abord ; le total est la somme au centime
+ * de la colonne « À choisir ». `raisons` : sans_ligne, ecart (TOUT le montant vient de l'écart avec le total), sans_date. Lève une erreur sur une réponse illisible.
+ */
+export function construireAChoisir(rangees) {
+  if (!Array.isArray(rangees)) throw new Error('reponse_illisible');
+  const vues = new Set();
+  let total = 0;
+  const lignes = rangees.map((r) => {
+    const ref = jourDe(r?.date_ref);
+    const date = r?.date_facture ? jourDe(r.date_facture) : null;
+    const id = typeof r?.facture_id === 'string' ? r.facture_id : '';
+    const ht = centimes(r?.montant_ht);
+    const aChoisir = centimes(r?.montant_ligne);
+    const reste = centimes(r?.montant_reste);
+    if (!id || vues.has(id) || !ref || (r.date_facture && !date) || ht === null || aChoisir === null || typeof r.fournisseur_affiche !== 'string') throw new Error('reponse_illisible');
+    vues.add(id);
+    total += aChoisir;
+    const raisons = [];
+    if (r.sans_ligne === true) raisons.push('sans_ligne');
+    else if (reste !== null && reste === aChoisir) raisons.push('ecart');
+    if (date === null) raisons.push('sans_date');
+    return { id, numero: String(r.numero ?? ''), fournisseur: r.fournisseur_affiche, date, dateRef: ref, montantHt: euros(ht), aChoisir: euros(aChoisir), raisons };
+  });
+  lignes.sort((a, b) => b.dateRef.localeCompare(a.dateRef) || a.fournisseur.localeCompare(b.fournisseur, 'fr') || a.numero.localeCompare(b.numero, 'fr') || a.id.localeCompare(b.id));
+  return { lignes, total: euros(total) };
 }
