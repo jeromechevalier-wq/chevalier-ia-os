@@ -30,7 +30,7 @@ export async function lireNavigationFactures(id, { donnees, aller = (cible) => n
   try {
     const tri = lirePreference(CLE_TRI_FACTURES, '');
     // La vue 204 n'est lue que si l'ordre en dépend : sinon la page d'une facture garde une seule lecture d'avancement.
-    const lue = await donnees().chargerFactures({ etape: lireTri(tri).critere === 'avetape' });
+    const lue = await donnees().chargerFactures({ ordreSeul: true, etape: lireTri(tri).critere === 'avetape' });
     return navigationAutour(idsAValider(lue.liste, tri), id, aller);
   } catch (e) {
     console.warn('Navigateur des factures : liste illisible', e?.code ?? e?.message);
