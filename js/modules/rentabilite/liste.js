@@ -170,13 +170,19 @@ export function rendreListe(conteneur) {
     if (etat === 'erreur') { remplir(zone, etatPlein('erreur', TEXTES_LISTE.erreur, boutonReessayer())); return; }
     if (etat === 'pas-installe') { remplir(zone, etatPlein('pas-installe', TEXTES.pasInstalle)); return; }
     if (relie) { remplir(zone, h('p', { class: 'carte-section', role: 'status', dataset: { role: 'mode-relie' } }, TEXTES_LISTE.relie)); return; }
-    if (!avecChantiers) { remplir(zone, etatPlein('vide', TEXTES_LISTE.vide)); return; }
+    if (!avecChantiers) { remplir(zone, etatPlein('vide', compteLecteur() ? TEXTES_LISTE.videLecteur : TEXTES_LISTE.vide)); return; }
     dessinerOnglets();
     dessinerPastilles();
     remplir(zone,
       incomplete ? h('p', { class: 'rentabilite-avis', role: 'status', dataset: { role: 'liste-incomplete' } }, `${TEXTES_LISTE.incomplete}${incomplete}`) : null,
       MAIN_OEUVRE_COMPTEE ? null : h('p', { class: 'rentabilite-avis', dataset: { role: 'avis-main-oeuvre' } }, TEXTES.mainOeuvreNonComptee),
-      affiches.length ? tableau(affiches) : etatPlein('aucun-resultat', TEXTES_LISTE.aucunResultat));
+      affiches.length ? tableau(affiches) : sansRien());
+  }
+
+  /** Rien à montrer dans l'onglet : sans recherche ni filtre, c'est l'onglet qui est vide. */
+  function sansRien() {
+    const cherche = criteres.recherche.trim() || criteres.client.trim() || criteres.statuts.length;
+    return cherche ? etatPlein('aucun-resultat', TEXTES_LISTE.aucunResultat) : etatPlein('onglet-vide', TEXTES_LISTE.videOnglet[onglet]);
   }
 
   // ------------------------------------------------------------ gestes

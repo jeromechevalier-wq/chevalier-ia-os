@@ -36,6 +36,8 @@ test('RC3-E1 l’entrée du menu ouvre la liste et reste allumée sur une fiche 
   const entree = page.locator('.menu .menu-entree[data-chemin="rentabilite/liste"]');
   await expect(entree).toHaveCount(1);
   await expect(entree).toHaveAttribute('aria-current', 'page');
+  // Le libellé passe sur deux lignes au lieu d'être coupé par « … » (une fois le menu élargi : l'ouverture est animée).
+  await expect.poll(() => entree.locator('.menu-texte').evaluate((e) => e.clientWidth > 0 && e.scrollWidth <= e.clientWidth)).toBe(true);
   await expect(page.getByRole('heading', { name: 'Rentabilité chantier', level: 1 })).toBeVisible();
   await expect(page.locator('.page-rentabilite')).toContainText('Tous les montants sont hors taxes');
   await expect(page.locator('[data-role="chantiers"] thead th')).toHaveText(['Chantier', 'Statut', 'Vendu', 'Achats', 'Main-d\'œuvre', 'Marge', 'Marge %']);
@@ -212,6 +214,15 @@ test('RC3-E9 compte lecteur : pas de « + Chantier », « Exporter » reste ; es
   await expect(rangees(page)).toHaveCount(5);
   await expect(page.locator('[data-action="nouveau-chantier"]')).toBeHidden();
   await expect(page.locator('[data-action="exporter-chantiers"]')).toBeEnabled();
+  const tous = await page.evaluate(async () => {
+    const gardes = window.__faux.chantiers;
+    window.__faux.chantiers = [];
+    const zone = document.querySelector('.page-rentabilite').parentElement;
+    (await import('/js/modules/rentabilite/ecrans.js')).afficher(zone, ['liste'], { compte: { role: 'lecteur' } });
+    return gardes;
+  });
+  await expect(page.locator('[data-etat="vide"]')).toHaveText('Aucun chantier pour l\'instant.');
+  await page.evaluate((gardes) => { window.__faux.chantiers = gardes; }, tous);
   await page.evaluate(async () => {
     window.__faux.chantiers.forEach((c) => { c.mode = 'relie'; });
     const zone = document.querySelector('.page-rentabilite').parentElement;
@@ -244,7 +255,17 @@ test('RC3-E11 cas vide : aucun chantier, onglet vide', async ({ page }) => {
   await page.evaluate((x) => { window.__faux.chantiers = [x]; location.hash = '#/rentabilite/chantier/abc'; }, ligne(1));
   await page.locator('.menu .menu-entree[data-chemin="rentabilite/liste"]').click();
   await onglet(page, 'termines').click();
+  await expect(page.locator('[data-etat="onglet-vide"]')).toHaveText('Aucun chantier terminé.');
+  await page.getByRole('searchbox').fill('zzz');
   await expect(page.locator('[data-etat="aucun-resultat"]')).toHaveText('Aucun chantier ne correspond.');
+  await page.getByRole('searchbox').fill('');
+  await page.evaluate((x) => { window.__faux.chantiers = [x]; }, { ...ligne(1), statut: 'termine', statut_fr: 'Terminé' });
+  await page.evaluate(async () => {
+    const zone = document.querySelector('.page-rentabilite').parentElement;
+    (await import('/js/modules/rentabilite/ecrans.js')).afficher(zone, ['liste'], {});
+  });
+  await onglet(page, 'en-cours').click();
+  await expect(page.locator('[data-etat="onglet-vide"]')).toHaveText('Aucun chantier en cours.');
 });
 
 test('RC3-E12 lecture en panne : « Réessayer » relit', ATTENDUES, async ({ page }) => {
