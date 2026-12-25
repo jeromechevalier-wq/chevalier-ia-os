@@ -13,7 +13,7 @@ export const TEXTE_AUCUNE_FACTURE_FOURNISSEUR = 'Aucune facture de ce fournisseu
 export const TEXTE_FACTURES_FOURNISSEUR_ILLISIBLES = 'Les factures de ce fournisseur n’ont pas pu être lues. Vérifie ta connexion, puis réessaie.';
 export const TEXTE_FACTURES_FOURNISSEUR_INCOMPLETES = 'Liste incomplète : trop de factures pour être toutes lues.';
 export const FACTURES_VISIBLES = 10;
-const CLASSE_STATUT = { a_valider: 'badge-attention', acceptee: 'badge-succes', refusee: 'badge-attention' };
+const CLASSE_STATUT = { a_valider: 'badge-attention', acceptee: 'badge-succes', refusee: 'badge-retard' };
 const jour = (f) => String(f.date_facture ?? f.created_at ?? '');
 
 /** { element, liberer } ; `lire()` : { liste, complete } (lève en cas d'échec) ; `ouvrir(facture)` : ouvre la facture en sous-onglet. */

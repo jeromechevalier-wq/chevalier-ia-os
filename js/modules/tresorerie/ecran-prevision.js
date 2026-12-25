@@ -24,7 +24,7 @@ const echapper = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<
 function couleursTheme() {
   const s = typeof getComputedStyle === 'function' ? getComputedStyle(document.documentElement) : null;
   const v = (nom) => (s ? (s.getPropertyValue(nom) || '').trim() : '');
-  const c = { ok: v('--succes'), retard: v('--attention'), texte: v('--texte'), texte2: v('--texte2'), bordure: v('--bordure'), fond: v('--panneau') };
+  const c = { ok: v('--succes'), retard: v('--retard'), texte: v('--texte'), texte2: v('--texte2'), bordure: v('--bordure'), fond: v('--panneau') };
   return Object.values(c).every(Boolean) ? c : null;
 }
 

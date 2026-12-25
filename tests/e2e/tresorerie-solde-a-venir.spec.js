@@ -137,7 +137,7 @@ test('A6 « Solde à venir » : bande du solde en haut, 3 tuiles, alerte et grap
     n(`Solde aujourd’hui ${mot(prev.solde_calcule)} ${eur(prev.solde_calcule)}`), n(`Encore à payer d’ici fin du mois ${eur(-prev.a_payer_fin_mois)}`), n(`Fin du mois ⚠ passe à −20 000,00 € le 22/12 ${eur(prev.va_rester)}`)]);
   await expect(zone(page).locator('[data-tuile] .tresorerie-tuile-clic')).toHaveText(Array(3).fill('Clic : voir les lignes'));
   await expect(zone(page).locator('[data-role="phrase-trou"]')).toHaveText('Semaine du 21/12 : le compte passe à −20 000,00 €');
-  await expect(zone(page).locator('[data-role="legende-barres"]')).toContainText('Vert au-dessus de 0 €, jaune en dessous. Clique sur une barre');
+  await expect(zone(page).locator('[data-role="legende-barres"]')).toContainText('Vert au-dessus de 0 €, rouge en dessous. Clique sur une barre');
   const voir = zone(page).locator('[data-role="voir-calcul"]');
   await expect(voir).toHaveText('Voir le détail du calcul');   // la flèche ▸ / ▾ est celle du bloc repliable commun (js/os/bloc-repliable.js)
   await expect(voir).toHaveAttribute('aria-expanded', 'false');
@@ -451,7 +451,7 @@ test('G1 « Barres : Jour · Semaine · Mois », « Semaine » choisie à l’ou
   await capturerG(page, 'G1-mois');
 });
 
-test('G2 chaque barre va du plus bas au plus haut, petits traits début / fin ; jaune sous 0 €, vert au-dessus ; la règle du pire et la légende sont écrites sous le graphique', async ({ page }) => {
+test('G2 chaque barre va du plus bas au plus haut, petits traits début / fin ; rouge sous 0 €, vert au-dessus ; la règle du pire et la légende sont écrites sous le graphique', async ({ page }) => {
   await ouvrir(page, { lignes: JEU_G() });
   await graphiquePret(page);
   await expect(zone(page).locator('[data-role="regle-calcul"]')).toContainText('Règle de calcul. Dans une même journée, on ne connaît pas l’heure des mouvements.');
@@ -459,7 +459,7 @@ test('G2 chaque barre va du plus bas au plus haut, petits traits début / fin ; 
   // L'aide « Une barre = … » et la longue légende sont dans le ⓘ commun près des boutons (relecture du 16/12) ; la légende courte reste sous le graphique.
   await expect(zone(page).locator('[data-role="choix-barres"] [data-role="aide-barres"]')).toContainText('Une barre = un jour, une semaine ou un mois. Par défaut : Semaine.');
   await expect(zone(page).locator('[data-role="choix-barres"] [data-role="aide-barres"]')).toContainText('Petit trait à gauche : solde au début. Petit trait à droite : solde à la fin.');
-  await expect(zone(page).locator('[data-role="legende-barres"]')).toHaveText('Vert au-dessus de 0 €, jaune en dessous. Clique sur une barre pour voir ses factures.');
+  await expect(zone(page).locator('[data-role="legende-barres"]')).toHaveText('Vert au-dessus de 0 €, rouge en dessous. Clique sur une barre pour voir ses factures.');
   const couleurs = await zone(page).locator('[data-role="graphique"]').evaluate((racine) => {
     const canvas = racine.querySelector('canvas');
     const boite = canvas.getBoundingClientRect();
@@ -470,7 +470,7 @@ test('G2 chaque barre va du plus bas au plus haut, petits traits début / fin ; 
     const vus = new Set();
     const x = 84 + 1.5 * ((boite.width - 108) / 14);   // la semaine du 21/12 : de −20 000,00 € à 30 000,00 €
     for (let y = 30; y < boite.height - 36; y += 1) vus.add([...c.getImageData(Math.round(x * r), Math.round(y * r), 1, 1).data.slice(0, 3)].join(','));
-    return { ok: css('--succes'), retard: css('--attention'), vus: [...vus] };
+    return { ok: css('--succes'), retard: css('--retard'), vus: [...vus] };
   });
   expect(couleurs.vus).toContain(couleurs.ok);
   expect(couleurs.vus).toContain(couleurs.retard);
@@ -563,11 +563,11 @@ for (const sombre of [false, true]) {
       const s = getComputedStyle(document.documentElement);
       const css = (nom) => { const e = document.createElement('i'); e.style.color = s.getPropertyValue(nom); document.body.append(e); const v = getComputedStyle(e).color.match(/\d+/g).slice(0, 3).join(','); e.remove(); return v; };
       const vus = new Set(); for (let i = 0; i < d.length; i += 4 * 7) vus.add(`${d[i]},${d[i + 1]},${d[i + 2]}`);
-      return { pixels: p, vert: vus.has(css('--succes')), rouge: vus.has(css('--attention')) };
+      return { pixels: p, vert: vus.has(css('--succes')), rouge: vus.has(css('--retard')) };
     });
     expect(lu.pixels).toBeGreaterThan(2000);
     expect(lu.vert, 'barres vertes imprimées').toBe(true);
-    expect(lu.rouge, 'barres jaunes imprimées').toBe(true);
+    expect(lu.rouge, 'barres rouges imprimées').toBe(true);
     await page.emulateMedia({ media: 'print', colorScheme: 'light' });
     await expect(zone(page).locator('[data-role="choix-barres"]')).toBeHidden();
     await expect(zone(page).locator('[data-role="duree"]')).toBeVisible();

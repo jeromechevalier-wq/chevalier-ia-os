@@ -38,8 +38,6 @@ img { max-width: 100%; }
 .aide { color: var(--texte2); font-size: var(--fs-menu); }
 .erreur { color: var(--retard); font-size: var(--fs-menu); min-height: 0; }
 .erreur:empty { display: none; }
-/* Fenêtres d'ajout d'un fichier : le refus en jaune, jamais en rouge (25/12/2026). */
-.dialogue:has(input[type="file"]) .erreur { color: var(--attention); }
 .obligatoire { color: var(--retard); }
 
 /* ---------------------------------------------------------------- boutons */

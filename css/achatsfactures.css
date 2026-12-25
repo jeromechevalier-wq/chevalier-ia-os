@@ -442,11 +442,11 @@ html body .coquille[data-menu='elargi'] .examiner-bloc table.tableau-etape td.et
 .dialogue-rejet .rejet-avertissements:empty { display: none; }
 .dialogue-rejet .rejet-avertissement { margin: 0; }
 .dialogue-rejet .rejet-avertissement svg { vertical-align: -3px; color: var(--attention); }
-/* Spec 10, PR 10d : étiquette d'état « En cours » (bleu, toujours avec son mot), fiche d'une facture rejetée (dessin 3 du 15/12/2026) : bandeau jaune (25/12) puis cases grisées. Variables du thème seulement. */
+/* Spec 10, PR 10d : étiquette d'état « En cours » (bleu, toujours avec son mot), fiche d'une facture rejetée (dessin 3 du 15/12/2026) : bandeau rouge puis cases grisées. Variables du thème seulement. */
 .page-achats-factures .badge-info { background: color-mix(in srgb, var(--info) 20%, transparent); color: var(--info); }
-.bandeau-rejet { display: flex; flex-direction: column; gap: var(--esp-3); border-color: var(--attention); background: color-mix(in srgb, var(--attention) 10%, var(--panneau)); }
+.bandeau-rejet { display: flex; flex-direction: column; gap: var(--esp-3); border-color: var(--retard); background: var(--retard-fond); }
 .bandeau-rejet p { margin: 0; }
-.bandeau-rejet .bandeau-rejet-titre { color: var(--attention); }
+.bandeau-rejet .bandeau-rejet-titre { color: var(--retard); }
 .bandeau-rejet .bandeau-rejet-titre svg { vertical-align: -3px; margin-right: var(--esp-2); }
 .bandeau-rejet a svg { vertical-align: -2px; }
 .bandeau-rejet .actions-decision { margin-top: var(--esp-2); }
@@ -460,7 +460,7 @@ html body .coquille[data-menu='elargi'] .examiner-bloc table.tableau-etape td.et
 .tableau-bons td, .tableau-bons th { white-space: normal; text-align: start; }
 .tableau-bons .bl-groupe > th { padding: var(--esp-2) var(--esp-3); background: var(--panneau2); }
 .bl-groupe-regarder > th { color: var(--attention); }
-.bl-groupe-attendus > th { color: var(--attention); }
+.bl-groupe-attendus > th { color: var(--retard); }
 .bl-groupe-valides > th { color: var(--succes); }
 .bl-rang { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--esp-2) var(--esp-4); }
 .bl-rang > div:first-child { min-width: 0; overflow-wrap: anywhere; }
@@ -468,7 +468,7 @@ html body .coquille[data-menu='elargi'] .examiner-bloc table.tableau-etape td.et
 .bl-detail { display: block; }
 .bl-replier { display: inline-flex; align-items: center; gap: var(--esp-2); padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
 .bl-pastille { display: inline-flex; align-items: center; gap: var(--esp-1); padding: 0 var(--esp-2); border: 1px solid currentColor; border-radius: 999px; font-size: var(--fs-menu); font-weight: var(--poids-normal); white-space: nowrap; }
-.bl-manque { color: var(--attention); }
+.bl-manque { color: var(--retard); }
 .bl-ok { color: var(--succes); }
 .bl-bon.bl-vu { outline: 2px solid var(--attention); outline-offset: -2px; }
 .bl-avertissement, .bl-confirmation, .bl-recherche { margin-top: var(--esp-2); padding: var(--esp-3); border: 1px solid var(--bordure-forte); border-radius: var(--rayon); }

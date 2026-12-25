@@ -10,9 +10,6 @@
 /* Bandeau rouge : l'icône ET les mots. */
 .tresorerie-bandeau { display: flex; align-items: center; gap: var(--esp-4); padding: var(--esp-5) var(--esp-7); border: 1px solid var(--retard); border-radius: var(--rayon); background: var(--retard-fond); color: var(--texte); }
 .tresorerie-bandeau .icone { flex: none; color: var(--retard); }
-/* 25/12 : la phrase « le compte passe à … » du Solde à venir est jaune, comme les barres sous 0 € (jamais de rouge). */
-.tresorerie-bandeau[data-role="phrase-trou"] { border-color: var(--attention); background: color-mix(in srgb, var(--attention) 10%, var(--panneau)); }
-.tresorerie-bandeau[data-role="phrase-trou"] .icone { color: var(--attention); }
 /* T2 : le bandeau des doublons possibles : neutre (pas une alerte), au-dessus de celui des retards ; ses couleurs viennent des variables du thème (clair et sombre). */
 .tresorerie-bandeau--doublons { border-color: var(--bordure); background: var(--panneau2); }
 .tresorerie-bandeau--doublons .icone { color: var(--texte2); }
@@ -333,7 +330,7 @@ html:has(.page-tresorerie) { scrollbar-gutter: stable; }
 .tresorerie-detail-nom { font-weight: var(--poids-moyen); overflow-wrap: anywhere; }
 .tresorerie-detail-montant { text-align: right; font-variant-numeric: tabular-nums; font-weight: var(--poids-moyen); }
 .tresorerie-detail-mot { color: var(--texte2); font-weight: var(--poids-normal); }
-.tresorerie-detail-retard { color: var(--attention); font-weight: var(--poids-moyen); }
+.tresorerie-detail-retard { color: var(--retard); font-weight: var(--poids-moyen); }
 .tresorerie-detail-ligne .valeur-manquante, .tresorerie-detail-ligne .valeur-manquante .bouton-info { color: inherit; }
 
 /* 16/12/2026 (PR « Trésorerie A ») : page « Solde à venir », mise en page « graphique d'abord » (dessins 2 et 3 validés par Jérôme). Pas de style Excel : la page suit le thème clair ou sombre.
@@ -350,15 +347,15 @@ button.tresorerie-tuile { cursor: pointer; }
 button.tresorerie-tuile:hover { background: var(--survol); }
 button.tresorerie-tuile:focus-visible { outline: 2px solid var(--accent-trait); outline-offset: 2px; }
 .tresorerie-tuile.actif { border-color: var(--accent-trait); box-shadow: 0 0 0 1px var(--accent-trait); }
-.tresorerie-tuile-manque { border-color: var(--attention); background: color-mix(in srgb, var(--attention) 10%, var(--panneau)); }
-button.tresorerie-tuile-manque:hover { background: color-mix(in srgb, var(--attention) 14%, var(--panneau)); }
+.tresorerie-tuile-manque { border-color: var(--retard); background: var(--retard-fond); }
+button.tresorerie-tuile-manque:hover { background: var(--retard-fond); }
 .tresorerie-tuile-tete { display: flex; align-items: center; gap: var(--esp-3); flex-wrap: wrap; color: var(--texte2); font-size: var(--fs-menu); }
 .tresorerie-tuile-mot { padding: 0 var(--esp-3); border-radius: 999px; background: color-mix(in srgb, var(--succes) 18%, var(--panneau)); color: var(--texte); font-size: var(--fs-petit); font-weight: var(--poids-moyen); }
-.tresorerie-tuile-mot-manque { background: color-mix(in srgb, var(--attention) 22%, var(--panneau)); }
+.tresorerie-tuile-mot-manque { background: color-mix(in srgb, var(--retard) 22%, var(--panneau)); }
 .tresorerie-tuile-montant { font-size: var(--fs-page); font-weight: var(--poids-moyen); font-variant-numeric: tabular-nums; text-decoration: underline dotted; text-underline-offset: 4px; text-decoration-thickness: 1px; }
 div.tresorerie-tuile .tresorerie-tuile-montant { text-decoration: none; }
 .tresorerie-tuile-ok .tresorerie-tuile-montant { color: color-mix(in srgb, var(--succes) 75%, var(--texte)); }
-.tresorerie-tuile-manque .tresorerie-tuile-montant { color: color-mix(in srgb, var(--attention) 75%, var(--texte)); }
+.tresorerie-tuile-manque .tresorerie-tuile-montant { color: color-mix(in srgb, var(--retard) 75%, var(--texte)); }
 .tresorerie-tuile-clic { color: var(--texte2); font-size: var(--fs-petit); }
 .tresorerie-prevision > .tresorerie-calcul-repli { margin-block-start: 0; }   /* « Voir le détail du calcul » : le bloc repliable commun (os.css) ; l'espace entre les cartes vient de la zone */
 .tresorerie-calcul-zone { display: flex; flex-direction: column; gap: var(--esp-4); min-width: 0; }

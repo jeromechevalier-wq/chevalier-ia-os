@@ -294,7 +294,7 @@ test('T-PR6.11 le graphique du dessin 7 en barres « plus bas / plus haut » : u
   await capturerBloc(page, 'P11-graphique-clair');
 });
 
-test('T-PR6.11 une barre verte au-dessus de la ligne, jaune en dessous : les couleurs du thème (vert ça passe, jaune il manquera ; jamais de rouge, 25/12)', async ({ page }) => {
+test('T-PR6.11 une barre verte au-dessus de la ligne, rouge en dessous : les couleurs du thème sont celles du dessin (vert ça passe, rouge il manquera)', async ({ page }) => {
   await ouvrir(page);
   await graphiquePret(page);
   const sondes = await zone(page).locator('[data-role="graphique"]').evaluate(async (racine) => {
@@ -309,13 +309,13 @@ test('T-PR6.11 une barre verte au-dessus de la ligne, jaune en dessous : les cou
     // Le rouge d'une BARRE est une surface : à la même hauteur, 5 points sur 12 px. L'étiquette « plus bas … (le 22/12) », du même rouge, passe sous la 4e barre quand le menu est affiché : ses traits de lettres ne comptent pas.
     const enSurface = (i, rvb) => { for (let y = 30; y < boite.height - 36; y += 1) if ([-6, -3, 0, 3, 6].every((dx) => lire(colonne(i) + dx, y).join(',') === rvb)) return true; return false; };
     const css = (nom) => { const e = document.createElement('i'); e.style.color = s.getPropertyValue(nom); document.body.append(e); const rvb = getComputedStyle(e).color.match(/\d+/g).slice(0, 3).join(','); e.remove(); return rvb; };
-    return { ok: css('--succes'), colonnes: [0, 1, 2, 3, 4].map(parmi), rouges: [0, 1, 2, 3, 4].map((i) => enSurface(i, css('--attention'))) };
+    return { ok: css('--succes'), colonnes: [0, 1, 2, 3, 4].map(parmi), rouges: [0, 1, 2, 3, 4].map((i) => enSurface(i, css('--retard'))) };
   });
   const aVert = (i) => sondes.colonnes[i].includes(sondes.ok);
   const aRouge = (i) => sondes.rouges[i];
   expect([0, 3, 4].map(aVert)).toEqual([true, true, true]);
   expect([0, 3, 4].map(aRouge)).toEqual([false, false, false]);
-  expect(aRouge(1), 'la semaine du 21/12 descend sous zéro : sa partie sous la ligne est jaune').toBe(true);
+  expect(aRouge(1), 'la semaine du 21/12 descend sous zéro : sa partie sous la ligne est rouge').toBe(true);
   expect(aVert(1), 'et sa partie au-dessus est verte').toBe(true);
 });
 

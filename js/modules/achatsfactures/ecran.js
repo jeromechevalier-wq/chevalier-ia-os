@@ -59,7 +59,7 @@ export const PHRASE_TEST_PAR_FOURNISSEUR = 'Facture d’un fournisseur de test :
 export const TEXTE_CONFIRMER_TEST = 'Cette facture ne comptera plus dans les chiffres : tableau de bord, prix des articles, budget du chantier.';
 export const TEXTE_CONFIRMER_PLUS_TEST = 'Cette facture comptera de nouveau dans les chiffres : tableau de bord, prix des articles, budget du chantier.';
 const ICONES_ETAT = { 'non-regle': 'link', reconnexion: 'triangle-alert', illisible: 'triangle-alert' };
-const CLASSE_STATUT = { a_valider: 'badge-attention', acceptee: 'badge-succes', refusee: 'badge-attention' };
+const CLASSE_STATUT = { a_valider: 'badge-attention', acceptee: 'badge-succes', refusee: 'badge-retard' };
 const BULLE_POURQUOI_AUCUNE = 'Aucune alerte.';
 const BULLE_POURQUOI_DECIDEE = 'Facture déjà décidée : plus de contrôle.';
 const BULLE_POURQUOI_NON_FAITS = 'Contrôles non faits dans la liste : ouvre la facture.';
@@ -76,7 +76,7 @@ const COLONNES_VUES = [
 export const BULLE_AVANCEMENT_NON_LU = 'Avancement pas encore calculé pour cette facture : ouvre-la pour le voir.';
 export const BULLE_AVANCEMENT_ABSENT = 'Avancement pas encore disponible sur cette base : ouvre la facture pour le voir.';
 export const BULLE_AVANCEMENT_PANNE = 'Avancement indisponible pour l\u2019instant';
-export const BULLE_BL_PAS_DANS_LA_LISTE = 'La liste n’affiche pas encore l’avancement des bons : ouvre la facture pour le voir.';
+export const BULLE_BL_PAS_DANS_LA_LISTE = 'La liste n’affiche pas encore l’avancement des bons.';
 const BULLES_AVANCEMENT = { bons: BULLE_BL_PAS_DANS_LA_LISTE, sans_montant: MOTS_ETAPE.bulleSansMontant, sans_ligne: MOTS_ETAPE.bulleSansLigneCategories, non_lu: BULLE_AVANCEMENT_NON_LU, panne: BULLE_AVANCEMENT_PANNE };
 
 /** Montre l'état de l'accès quand il n'est pas bon (connexion non réglée, badge à renouveler, réglages illisibles), avec le bouton qui convient. */
@@ -437,7 +437,7 @@ export function rendreEcran(conteneur, { vues = {}, memoire = memoireFactures } 
     // PR P8 : une case par colonne (clé = identifiant de COLONNES) ; la ligne montre les colonnes choisies, dans l'ordre choisi.
     const cases = {
       fournisseur: h('td', { title: titreNomFournisseur(f) }, nom !== SANS_FOURNISSEUR ? ouManque(nom, BULLES_CASES.fournisseur, 'Fournisseur') : (badgeLecture(f) ?? ouManque(null, BULLES_CASES.fournisseur, 'Fournisseur')), essaiDe(f),
-        rejetee ? [' ', allume && bulleRejetee(f, dateFr) ? h('span', { class: 'badge badge-attention', title: bulleRejetee(f, dateFr), dataset: { role: 'rejetee' } }, MOT_REJETEE, ' ', iconeInfo(bulleRejetee(f, dateFr), MOT_REJETEE)) : h('span', { class: 'badge badge-attention', dataset: { role: 'rejetee' } }, MOT_REJETEE)] : null),
+        rejetee ? [' ', allume && bulleRejetee(f, dateFr) ? h('span', { class: 'badge badge-retard', title: bulleRejetee(f, dateFr), dataset: { role: 'rejetee' } }, MOT_REJETEE, ' ', iconeInfo(bulleRejetee(f, dateFr), MOT_REJETEE)) : h('span', { class: 'badge badge-retard', dataset: { role: 'rejetee' } }, MOT_REJETEE)] : null),
       ...Object.fromEntries(COLONNES_AVANCEMENT_FILTRE.map((c) => [c.id, caseAvancement(f, c)])),
       numero: h('td', { dataset: { libelle: 'N°', role: 'numero' } }, ouManque(f.numero, lecturePasFinie(f)?.bulle ?? BULLES_CASES.numero, 'N°'), etiquetteAvoir(f)),
       date: h('td', { dataset: { libelle: 'Date', role: 'date' } }, ouManque(dateFr(f.date_facture), bulleNonLue(f), 'Date')),
