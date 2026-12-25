@@ -33,6 +33,8 @@ const enregistrerFichier = ({ nom, contenu }) => enregistrerOctets(nom, octetsDe
 /**
  * Monte l'écran dans `conteneur`. `donnees` (donnees.js), `verifier` (l'accès à la base). Rend la fonction d'arrêt (la réponse tardive d'un écran quitté est ignorée).
  */
+const TEXTE_NON_ENREGISTRE = 'Prévisionnel : le montant tapé n’a pas été enregistré.';
+
 export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) {
   const page = h('div', { class: 'page page-previsionnel', dataset: { module: 'previsionnel', ecran: 'tableau' } });
   vider(conteneur);
@@ -116,7 +118,7 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
     const peut = choisi && !l.calculee && !!l.ligne_id;
     if (peut && edition?.ligneId === l.ligne_id && edition.mois === m) {
       td.removeAttribute('style');   // la case en saisie n'a plus l'habillage du fichier (fond, police) : le champ se lit partout
-      remplirSaisie(td, { libelle: l.libelle, mois: m, c, edition, enregistrer: () => enregistrer(l, c), annuler: fermerSaisie, remettre: () => revenir(l, c), historique: () => ouvrirHistorique(l, m, c) });
+      remplirSaisie(td, { libelle: l.libelle, mois: m, c, edition, enregistrer: () => suivre(() => enregistrer(l, c)), annuler: fermerSaisie, remettre: () => suivre(() => revenir(l, c)), historique: () => ouvrirHistorique(l, m, c) });
       return td;
     }
     const crayon = peut ? boutonCrayon(nomCase(l.libelle, m), () => ouvrirSaisie(l, c, m), { ligne: String(l.ligne) }, { occupe }) : null;
@@ -454,11 +456,19 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
    */
   async function quitterSaisie() {
     const ed = edition;
-    if (!ed || ed.occupe) return true;   // rien en saisie, ou déjà en route
+    if (!ed) return true;
     const l = reponse?.lignes.find((x) => x.ligne_id === ed.ligneId);
-    if (!l) return true;
-    await enregistrer(l, l.cases?.[ed.mois]);
-    return edition !== ed;
+    if (!ed.enCours && !l) return true;
+    await (ed.enCours ?? suivre(() => enregistrer(l, l.cases?.[ed.mois])));   // déjà en route : on attend sa réponse, un refus ne se perd pas
+    return edition !== ed && !!reponse;   // feuille illisible après l'écriture : le geste ne se fait pas
+  }
+
+  /** L'écriture de la case en saisie, gardée dans la saisie tant qu'elle dure (une seule à la fois). */
+  function suivre(ecrire) {
+    const ed = edition;
+    if (!ed) return ecrire();
+    ed.enCours ??= ecrire().finally(() => { ed.enCours = null; });
+    return ed.enCours;
   }
 
   /** Un clic ailleurs enregistre. Les boutons et les liens ne passent pas par ici : chaque geste de l'écran appelle `quitterSaisie` lui-même (un redessin pendant le clic le ferait perdre). */
@@ -480,7 +490,7 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
     const lu = lireMontantSaisi(ed.texte);
     const nouveau = lu.vide ? null : lu.centimes;
     if (!lu.erreur && nouveau === ed.initial) return;
-    const perdu = () => toast('Prévisionnel : le montant tapé n’a pas été enregistré.', { type: 'erreur' });
+    const perdu = () => toast(TEXTE_NON_ENREGISTRE, { type: 'erreur' });
     if (lu.erreur) { perdu(); return; }
     donnees.changerMontant({ ligneId: ed.ligneId, mois: ed.mois, montant: nouveau, ancienneVue: ed.initial, confirme: false }).then((r) => { if (r?.confirmation_requise) perdu(); }, perdu);
   }
@@ -509,6 +519,7 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
     ed.occupe = true; ed.erreur = ''; dessiner();
     let r;
     try { r = await donnees.changerMontant({ ligneId: ed.ligneId, mois: ed.mois, montant: nouveau, ancienneVue: ed.initial, confirme }); } catch (e) {
+      if (!vivant) toast(TEXTE_NON_ENREGISTRE, { type: 'erreur' });
       if (!vivant || edition !== ed) return;
       ed.occupe = false; ed.erreur = messageGeste(e); dessiner();   // la saisie reste dans le champ
       return;

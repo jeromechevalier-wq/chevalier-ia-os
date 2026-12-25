@@ -1686,7 +1686,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   async function suiteDuRejet(f, code, phrase) {
     if (surDecision) { await decisionFaite('Facture rejetée', 'refusee', ecritRefusee(motifEnTexte(code, phrase))); return; }
     // Relecture Fable (11) : l'ordre est lu APRÈS la fenêtre (il a pu arriver pendant qu'elle était ouverte) ; d'abord celui de la vue d'où l'on a ouvert la ligne (suite-factures.js), sinon « ‹ n sur N › ».
-    const ids = ordreAutour(f.id)?.ids ?? navInfo?.ids ?? null;
+    const ids = ordreAutour(f.id)?.ids ?? navInfo?.ids.filter((x) => x === f.id || !navInfo.finies?.has(x)) ?? null;
     const suivante = factureApresRejet(ids && encoreATraiter(ids, f.id), f.id);
     retirerDeOrdre(f.id);
     relireCompteurMenu();

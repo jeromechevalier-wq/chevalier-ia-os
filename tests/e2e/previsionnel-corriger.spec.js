@@ -124,6 +124,30 @@ test('7.1 saisie (B2, 25/12) : sans « Entrée », un clic ailleurs ou un autre 
   await expect.poll(() => montants()).toEqual([150000, 160000, 170000]);
 });
 
+test('7.1 saisie (B2) : un geste pendant un enregistrement en cours attend sa réponse ; refusé : la case reste, avec la phrase, et le mois ne change pas', async ({ page }) => {
+  await ouvrir(page);
+  const champ = caseDe(page, 'Produit 1').locator('input[data-saisie="montant"]');
+  await page.evaluate(() => { window.__refusMontant = { code: 'refus', message: 'Refusé pour l’essai.' }; });
+  await corriger(page, 'Produit 1', '1 500');
+  await tout(page).locator('[data-action="ouvrir-vues"]').click();
+  await page.locator('#menu-vues').getByText(/^Février/).click();
+  await expect(caseDe(page, 'Produit 1').locator('[data-erreur="montant"]')).toBeVisible();
+  await expect(champ).toHaveValue('1 500');
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('Janvier');
+});
+test('7.1 saisie (B2) : la feuille ne se relit pas après l’écriture : « Télécharger » ne plante pas', async ({ page }) => {
+  const erreurs = [];
+  page.on('pageerror', (e) => erreurs.push(e.message));
+  await ouvrir(page);
+  await caseDe(page, 'Produit 1').locator('[data-action="corriger"]').click();
+  await caseDe(page, 'Produit 1').locator('input[data-saisie="montant"]').fill('1 500');
+  await page.evaluate(() => { window.__panneLecture = true; });
+  await tout(page).locator('[data-action="telecharger"]').click();
+  await expect(tout(page).locator('table[data-role="feuille"]')).toHaveCount(0);
+  expect((await appels(page, 'previsionnel_changer_montant')).length).toBe(1);
+  expect(erreurs).toEqual([]);
+});
+
 test('7.1 relecture lente après « Entrée » : crayons grisés le temps de la relecture ; le crayon rouvert montre le montant enregistré', async ({ page }) => {
   await ouvrir(page);
   await page.evaluate(() => { window.__lenteurLecture = 1500; });
