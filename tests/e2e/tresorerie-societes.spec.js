@@ -33,6 +33,7 @@ async function ouvrir(page, route, options = {}, { sombre = false } = {}) {
   await connecter(page, JEROME, { route });
   await expect(page.locator('.coquille')).toBeVisible();
 }
+const poserTheme = (page, theme) => page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
 const ecritures = (page) => page.evaluate(() => window.__ecritures ?? []);
 const ligneS = (page, nom) => page.locator('tr[data-societe]', { hasText: nom });
 
@@ -56,6 +57,36 @@ test('T-PR5.11 (sombre) la liste lisible aussi en thème sombre', async ({ page 
   await expect(page.locator('tr[data-societe]')).toHaveCount(4);
   await capturer(page, 'S1-liste-societes-sombre');
 });
+
+for (const sombre of [false, true]) {
+  const theme = sombre ? 'sombre' : 'clair';
+  test(`SF-1 (${theme}) la fiche, nouvelle ou existante, n’a plus le bloc « Famille » ; enregistrer n’envoie pas la famille`, async ({ page }) => {
+    await ouvrir(page, 'tresorerie/societes', {}, { sombre });
+    await poserTheme(page, theme);
+    await page.locator('[data-role="ajouter-societe"]').click();
+    await expect(fenetre(page).locator('[data-role="saisie-salaires"]')).toBeVisible();
+    await expect(fenetre(page)).not.toContainText(/famille|cotisations/i);
+    await capturer(page, `SF1-nouvelle-societe-${theme}`);
+    await fenetre(page).getByRole('button', { name: 'Annuler' }).click();
+    await ligneS(page, 'Société C').locator('[data-role="nom"] button').click();   // en base : famille « cotisations »
+    await expect(fenetre(page)).not.toContainText(/famille|cotisations/i);
+    await expect(fenetre(page).locator('[data-role="famille"]')).toHaveCount(0);
+    await capturer(page, `SF1-fiche-societe-${theme}`);
+    await fenetre(page).locator('[data-role="saisie-salaires"]').uncheck();
+    await fenetre(page).getByRole('button', { name: 'Enregistrer' }).click();
+    await expect(fenetre(page)).toBeHidden();
+    expect((await ecritures(page)).at(-1).corps).toEqual({ societe_id: 's3', champs: { salaires: false } });
+  });
+  test(`SF-2 (${theme}) la liste n’a plus la colonne FAMILLE`, async ({ page }) => {
+    await ouvrir(page, 'tresorerie/societes', {}, { sombre });
+    await poserTheme(page, theme);
+    await expect(page.locator('tr[data-societe]')).toHaveCount(4);
+    await expect(page.locator('.tableau-tresorerie th', { hasText: /famille/i })).toHaveCount(0);
+    await expect(page.locator('[data-role="famille"]')).toHaveCount(0);
+    await expect(page.locator('tr[data-societe]').first().locator('td')).toHaveCount(7);
+    await capturer(page, `SF2-liste-${theme}`);
+  });
+}
 
 test('T-PR5.12 filtres et recherche ; cas vide ; aucune société ne correspond', async ({ page }) => {
   await ouvrir(page, 'tresorerie/societes');
@@ -113,10 +144,10 @@ test('T-PR5.14 nouvelle société : le bouton reste grisé sans nom, puis écrit
   await capturer(page, 'S4-nouvelle-societe-ordinateur');
   await creer.click();
   await expect(fenetre(page)).toBeHidden();
-  expect((await ecritures(page)).at(-1)).toEqual({ nom: 'tresorerie_creer_societe', corps: { nom: 'Société D', sens: 'fournisseur', famille: 'normal', salaires: true, fournisseur_id: null } });
+  expect((await ecritures(page)).at(-1)).toEqual({ nom: 'tresorerie_creer_societe', corps: { nom: 'Société D', sens: 'fournisseur', salaires: true, fournisseur_id: null } });
 });
 
-test('T-PR5.15 réunir deux sociétés : phrases (déplacé, archivé, sens ou famille différents), nom gardé au choix, puis écrit', async ({ page }) => {
+test('T-PR5.15 réunir deux sociétés : phrases (déplacé, archivé, sens différent), nom gardé au choix, puis écrit', async ({ page }) => {
   await ouvrir(page, 'tresorerie/societes');
   await ligneS(page, 'Société B').locator('[data-role="reunir"]').click();
   const fen = fenetre(page);
@@ -125,6 +156,7 @@ test('T-PR5.15 réunir deux sociétés : phrases (déplacé, archivé, sens ou f
   await fen.locator('[data-role="choix-autre-societe"]').selectOption('s1');
   await expect(fen.locator('[data-role="phrases-fusion"]')).toContainText('passent à « Société B »');
   await expect(fen.locator('[data-role="phrases-fusion"]')).toContainText('l’une est un client et l’autre un fournisseur');
+  await expect(fen.locator('[data-role="phrases-fusion"]')).not.toContainText(/famille/i);
   await capturer(page, 'S5-reunir-ordinateur');
   await fen.locator('[data-role="garde"] label', { hasText: 'Société A' }).click();
   await expect(fen.locator('[data-role="phrases-fusion"]')).toContainText('passent à « Société A »');

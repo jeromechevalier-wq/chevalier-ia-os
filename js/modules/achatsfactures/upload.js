@@ -41,8 +41,12 @@ export function messageDoublon(creeLe, { parNumero = false } = {}) {
   return `Cette facture a déjà été ajoutée${quand ? ` le ${quand}` : ''}. Rien n’a été créé en double.`;
 }
 
+/** Le même fichier qu'une facture supprimée (206) : pas de lien vers une fiche cachée, on dit comment la remettre. */
+export const MESSAGE_SUPPRIMEE = 'Cette facture a été supprimée. Remets-la avec le bouton « Supprimés » de la liste des factures.';
+
 /** Erreur « doublon » prête à afficher : message clair, identifiant de la fiche existante (si sa forme est bonne) et sa date d'ajout. `parNumero` : voir messageDoublon. */
-export function erreurDoublon(factureId, creeLe, { parNumero = false } = {}) {
+export function erreurDoublon(factureId, creeLe, { parNumero = false, supprimee = false } = {}) {
+  if (supprimee) return new ErreurUpload(MESSAGE_SUPPRIMEE, 'doublon', { factureId: null, creeLe: dateValide(creeLe) ? creeLe : null });
   const id = typeof factureId === 'string' && UUID.test(factureId) ? factureId : null;
   const quand = dateValide(creeLe) ? creeLe : null;
   return new ErreurUpload(messageDoublon(quand, { parNumero }), 'doublon', { factureId: id, creeLe: quand });
@@ -175,7 +179,7 @@ export async function envoyerFacture(f, { delaiQuestionMs = 15_000, actions, del
     // La porte d'abord, SANS le contenu : même fichier déjà là ? notre moteur ou non ? Toute erreur ou lenteur de cette question : l'ancien chemin.
     if (typeof actions.deposerFacture === 'function') porte = await Promise.race([questionPorte(f, actions, delaiQuestionMs), coupure]);
     if (porte && porte.doublon !== true && porte.moteur === 'notre_code') porte = await Promise.race([enBase64(f).then((contenu) => actions.deposerFacture({ nom: f.name, contenu })), coupure]);
-    if (porte?.doublon === true) throw erreurDoublon(porte.facture_id, porte.cree_le);
+    if (porte?.doublon === true) throw erreurDoublon(porte.facture_id, porte.cree_le, { supprimee: porte.supprimee === true });
     if (porte && porte.moteur === 'notre_code' && typeof porte.facture_id === 'string') {
       return { factureId: porte.facture_id, lectureReussie: true, lectureEnAttente: true, lignesEcrites: false, dejaConnue: false };
     }

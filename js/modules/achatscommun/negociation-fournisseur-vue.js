@@ -14,7 +14,7 @@ import { feuilleCommune } from './feuille-commune.js';
 import { phraseBulle } from './donnee-manquante.js';
 import { boutonVoirCalcul } from './calcul-surcout-vue.js';
 import { periodeAchats } from './periode.js';
-import { TEXTES, modeleFournisseur, bullesEconomies, phraseNegociees, libelleMoyenTexte, legendeLettres, modeleTerminees, TEXTES_TERMINEES } from './negociation-fournisseur.js';
+import { TEXTES, modeleFournisseur, libelleMoyenTexte, legendeLettres, modeleTerminees, TEXTES_TERMINEES } from './negociation-fournisseur.js';
 import { modeleAvoirs } from './negociation-fournisseur-avoir.js';
 import { creerCorpsSimple } from './negociation-fournisseur-simple-vue.js';
 import { modeleContacts } from './negociation-fournisseur-simple.js';
@@ -64,28 +64,6 @@ function contenuBulle(b, role) {
     b.legende ? h('p', { class: 'cs-note nf-legende-texte', dataset: { role: 'legende-bulle' } }, b.legende) : null,
   ];
 }
-/** Un ⓘ (HTML natif : s'ouvre sans JavaScript) qui montre une bulle de negociation-fournisseur.js. */
-export const infoBulle = (b, role) => boutonVoirCalcul({ role, contenu: contenuBulle(b, role) });
-
-/** Un montant des économies (« ≈ 700 € au dernier prix ⓘ ») : le montant ou, sinon, « – ⓘ » (sa raison dans la bulle) ; le ⓘ du calcul suit toujours (il montre le calcul ligne par ligne). */
-function ligneMontant({ cle, libelle, montant, raison, bulle, role, suffixe = '' }) {
-  return h('span', { class: `nf-montant nf-montant-${cle}`, dataset: { role, raison: montant ? '' : '1' } },
-    montant ? h('span', { class: 'nf-chiffre' }, `${montant}${suffixe}`) : celluleRaison(raison ?? 'pas assez de données pour le calculer', `${role}-raison`, `Total ${libelle}`),
-    ' ', h('span', { class: 'nf-libelle' }, libelle), ' ', infoBulle(bulle, `voir-calcul-${role}`));
-}
-
-/** « Économies obtenues chez ce fournisseur » (au dernier prix, au prix moyen) et la phrase des articles négociés, au-dessus des négociations terminées. */
-function blocEconomies(m) {
-  if (m.nbNegociees === 0) return h('p', { class: 'nf-economies nf-vide', dataset: { role: 'economies-vide' } }, TEXTES.videNegocie);
-  const economies = bullesEconomies(m.lignesNegociees, { mois: m.mois, totaux: { dernier: m.economies.brutDernier, moyen: m.economies.brutMoyen } });
-  return [h('div', { class: 'nf-economies', dataset: { role: 'economies-fiche' } },
-    h('span', { class: 'nf-resume-tete' }, 'Économies obtenues chez ce fournisseur :'),
-    h('span', { class: 'nf-montants' },
-      ligneMontant({ cle: 'dernier', libelle: 'au dernier prix', montant: m.economies.dernier, raison: 'pas assez de données pour le calculer', bulle: economies.dernier, role: 'economies-dernier-total', suffixe: '/an' }),
-      ligneMontant({ cle: 'moyen', libelle: libelleMoyenTexte(m.mois), montant: m.economies.moyen, raison: 'pas assez de données pour le calculer', bulle: economies.moyen, role: 'economies-moyen-total', suffixe: '/an' }))),
-  h('p', { class: 'aide', dataset: { role: 'negociees-liste' } }, phraseNegociees(m))];
-}
-
 /** Les faits d'une négociation terminée (dans le volet de l'article) : contact, résultat, remplacement, somme, accord, note. */
 function faitsTerminee(t) {
   const faits = [
@@ -217,7 +195,7 @@ export function creerCadreNegociation({ fournisseurId, nomFournisseur = '', lire
   }
   // Le corps du cadre (onglets, tableaux, fenêtres, fiche d'article) : son état (brouillon de la note et des prix, onglet) vit ici, par fournisseur.
   const corps = creerCorpsSimple({ fournisseurId, nomFournisseur, gestes, vivant, onglet, repeindre: () => { if (dernier && vivant()) dessinerLecture(); }, recharger: (o) => recharger(o), surGeste: (o = {}) => { void recompterNegociations(); if (o.recompter) void recompterHaussesATraiter(); surGeste?.(); },
-    changer: (t) => changer(t), aides: { blocEconomies, faitsTerminee, celluleRaison, contenuBulle, estInformation } });
+    changer: (t) => changer(t), aides: { faitsTerminee, celluleRaison, contenuBulle, estInformation } });
 
   function dessinerLecture() {
     const r = dernier;

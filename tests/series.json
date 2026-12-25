@@ -305,6 +305,7 @@
     "achatsfactures-cadres-scans-reception.test.js",
     "rentabilite-porte.test.js",
     "tableauachats-rapport-serveur.test.js",
+    "tableauachats-rapport-a-choisir.test.js",
     "facture-deux-differentes.test.js"
   ]
 }

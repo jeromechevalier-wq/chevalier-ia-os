@@ -90,7 +90,7 @@ export function regrouperEcheancier(lignes, estSalaire) {
   const groupees = grouper(salaires, cleEcheancier).map((membres) => ({
     echeance_id: null, ligne_id: null, nom: NOM_SALAIRES, sens: commun(membres, 'sens'), numero: null, date_piece: null, montant: somme(membres.map((x) => x.montant)),
     echeance: commun(membres, 'echeance'), etat: commun(membres, 'etat'), etiquette: commun(membres, 'etiquette'), regle_le: commun(membres, 'regle_le'), paye_en: commun(membres, 'paye_en'),
-    moyen: commun(membres, 'moyen'), rang: 1, nb_parts: membres.length, urgent: unAuMoins(membres, 'urgent'), famille: 'normal', a_confirmer: unAuMoins(membres, 'a_confirmer'),
+    moyen: commun(membres, 'moyen'), rang: 1, nb_parts: membres.length, urgent: unAuMoins(membres, 'urgent'), a_confirmer: unAuMoins(membres, 'a_confirmer'),
     sans_date: unAuMoins(membres, 'sans_date'), sans_montant: unAuMoins(membres, 'sans_montant'), date_a_verifier: unAuMoins(membres, 'date_a_verifier'), report: unAuMoins(membres, 'report'),
     origine: null, ecart_paye: null, meme_payee: null,
   }));
@@ -134,7 +134,7 @@ export function regrouperSocietes(societes, estSalaire) {
   const sortie = autres.map((s) => ({ ...s, nb_societes: 1 }));
   if (salaires.length) {
     glisser(sortie, {
-      id: null, nom: NOM_SALAIRES, sens: commun(salaires, 'sens'), famille: 'normal', fournisseur_nom: null,
+      id: null, nom: NOM_SALAIRES, sens: commun(salaires, 'sens'), fournisseur_nom: null,
       nb_lignes: somme(salaires.map((x) => x.nb_lignes)), nb_repetitions: somme(salaires.map((x) => x.nb_repetitions)),
       derniere_activite: plusRecente(salaires.map((x) => x.derniere_activite)), nb_societes: salaires.length,
     }, (x) => x.nom);
@@ -169,7 +169,7 @@ const memePayee = (m) => (m ? { role: m.role, autre_ligne_id: m.autre_ligne_id, 
   echeance_gardee: m.echeance_gardee, montant: euros(m.montant), moyen: m.moyen } : null);
 const ligneEcheancier = (l) => ({
   echeance_id: l.echeance_id, ligne_id: l.ligne_id, nom: l.nom, sens: l.sens, numero: l.numero, date_piece: l.date_piece, montant: euros(l.montant), echeance: l.echeance, etat: l.etat,
-  etiquette: etiquette(l.etiquette), regle_le: l.regle_le, paye_en: l.paye_en, moyen: l.moyen, rang: l.rang, nb_parts: l.nb_parts, urgent: l.urgent, famille: l.famille, a_confirmer: l.a_confirmer,
+  etiquette: etiquette(l.etiquette), regle_le: l.regle_le, paye_en: l.paye_en, moyen: l.moyen, rang: l.rang, nb_parts: l.nb_parts, urgent: l.urgent, a_confirmer: l.a_confirmer,
   sans_date: l.sans_date, sans_montant: l.sans_montant, date_a_verifier: l.date_a_verifier, report: l.report, origine: l.origine, ecart_paye: ecartPaye(l.ecart_paye), meme_payee: memePayee(l.meme_payee),
 });
 const chiffres = (x) => ({ nb: x.nb, total: euros(x.total) });
@@ -213,7 +213,7 @@ export function formerPrevision(base, demande, estSalaire) {
 export function formerSocietes(base, estSalaire) {
   return {
     societes: regrouperSocietes(base.societes, estSalaire).map((s) => ({
-      id: s.id, nom: s.nom, sens: s.sens, famille: s.famille, fournisseur_nom: s.fournisseur_nom, nb_lignes: s.nb_lignes, nb_repetitions: s.nb_repetitions,
+      id: s.id, nom: s.nom, sens: s.sens, fournisseur_nom: s.fournisseur_nom, nb_lignes: s.nb_lignes, nb_repetitions: s.nb_repetitions,
       derniere_activite: s.derniere_activite, nb_societes: s.nb_societes,
     })),
   };

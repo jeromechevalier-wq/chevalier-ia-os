@@ -103,7 +103,8 @@ export const BULLE_SANS_CHANTIER_DECIDEE = 'Aucun chantier sur cette facture.';
 export const MOT_CONTROLES_INCONNUS = 'inconnu';
 
 /** Bulle de la case Chantier sans valeur : le choix se fait à l'acceptation (M2) seulement tant que la facture est à valider. */
-export const bulleChantier = (f, mots = null) => (mots && f.controlesDAbord ? mots.textes.sansChantier : f.statut === 'a_valider' ? BULLES_CASES.chantier : BULLE_SANS_CHANTIER_DECIDEE);
+export const BULLE_CHANTIERS_PAR_BON = 'Chantiers choisis bon par bon ou ligne par ligne : ouvre la facture pour les voir.';
+export const bulleChantier = (f, mots = null) => (f.avancement?.chantiers?.pct > 0 ? BULLE_CHANTIERS_PAR_BON : mots && f.controlesDAbord ? mots.textes.sansChantier : f.statut === 'a_valider' ? BULLES_CASES.chantier : BULLE_SANS_CHANTIER_DECIDEE);
 /** Bulle de la case « Décidée le/par » sans date : M4 pour une facture à valider ; une facture décidée sans date de décision est un cas anormal : « Non lu sur la facture. ». */
 export const bulleDecision = (f, mots = null) => (mots && f.comptage ? (f.statut === 'a_valider' ? mots.textes.pasPasses : f.comptage.illisible ? mots.textes.dateInconnue : BULLES_FACTURE.nonLu) : f.statut === 'a_valider' ? BULLES_CASES.decision : BULLES_FACTURE.nonLu);
 

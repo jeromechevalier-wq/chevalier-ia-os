@@ -393,13 +393,24 @@ describe('renommage « journal » -> « automatisations » : compatibilité des 
 describe('menu CRM unique (méthode A, 2.6.0) : un seul groupe « CRM », deux modules techniques', () => {
   const LIBELLES = (b) => b.entrees.map((e) => e.libelle);
   test('affaires et projets restent deux modules techniques, réunis dans le groupe « crm » ; les autres modules ont leur propre bloc', () => {
-    assert.deepEqual(GROUPES_MENU.map((g) => g.id), ['crm', 'achats', 'tresorerie']);   // 16/12/2026 : le groupe « tresorerie » (UN module, 3 rubriques titrées)
+    assert.deepEqual(GROUPES_MENU.map((g) => g.id), ['crm', 'achats', 'comptabilite']);   // 25/12/2026 : « comptabilite » range la Trésorerie et le Prévisionnel dans le MENU seulement
     assert.deepEqual(GROUPES_MENU[0].modules, ['affaires', 'projets']);
     assert.equal(moduleDeclare('affaires').groupe, 'crm');
     assert.equal(moduleDeclare('projets').groupe, 'crm');
     assert.equal(groupeDuModule('affaires').id, 'crm');
     assert.equal(groupeDuModule('veille'), null);
     for (const m of MODULES_DECLARES.filter((x) => x.groupe)) assert.ok(GROUPES_MENU.some((g) => g.id === m.groupe && g.modules.includes(m.id)), m.id);
+  });
+  test('Comptabilité (25/12/2026) : un seul bloc au menu, la fiche Trésorerie puis la fiche Prévisionnel, chacune seulement si son module est actif ; Réglages et « Modules actifs » gardent les deux modules', () => {
+    const vu = (actifs) => blocsDuMenu(actifs).map((b) => [b.id, b.libelle, b.fiches, b.sections.map((s) => s.map((e) => e.chemin))]);
+    const TRESO = [['tresorerie/tableau', 'tresorerie/historique'], ['tresorerie/prevision'], ['tresorerie/societes', 'tresorerie/repetitions']];
+    assert.deepEqual(vu(['previsionnel', 'tresorerie']), [['comptabilite', 'Comptabilité', ['Trésorerie', null, null, 'Prévisionnel'], [...TRESO, ['previsionnel/tableau']]]]);
+    assert.deepEqual(vu(['tresorerie']), [['comptabilite', 'Comptabilité', ['Trésorerie', null, null], TRESO]]);
+    assert.deepEqual(vu(['previsionnel']), [['comptabilite', 'Comptabilité', ['Prévisionnel'], [['previsionnel/tableau']]]]);
+    assert.ok(!blocsDuMenu(['affaires']).some((b) => b.id === 'comptabilite'), 'aucun des deux : aucun bloc');
+    assert.deepEqual(reglagesDesModules(['tresorerie', 'previsionnel']).map((i) => [i.id, i.libelle]), [['tresorerie', 'Trésorerie'], ['previsionnel', 'Prévisionnel']]);
+    assert.equal(groupeDuModule('tresorerie'), null);
+    assert.equal(groupeDuModule('previsionnel'), null);
   });
   test('menu du CRM : Accueil | Personnes, Organisations | Affaires, Projets, dans cet ordre, dans UN seul bloc « Affaires et projets » (ni Archives ni Journal au menu)', () => {
     const blocs = blocsDuMenu(['affaires', 'projets']);

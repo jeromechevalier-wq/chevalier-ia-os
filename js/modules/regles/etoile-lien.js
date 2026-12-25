@@ -15,6 +15,9 @@ import { MODES_ETOILE, TEXTES_LIEN_IA as T, TEXTES_ETOILE } from './textes.js';
 /** À partir de combien de validations de suite la question est posée (décision du 23/12/2026). */
 export const SUITE_POUR_DEMANDER = 3;
 
+/** Le texte lu à MONTRER : « … 04999 VILLE 04999 VILLE » (l'adresse du dépôt porte déjà le code postal et la ville, la base les recolle) n'écrit le lieu qu'une fois.
+ *  Affichage seulement : la clé du lien reste le texte de la base. */
+export const sansLieuRepete = (t) => (typeof t === 'string' ? t.replace(/(\b\d{5} [^\d]+?) \1$/i, '$1') : t);
 const memeTexte = (t) => String(t ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
 const egal = (a, b) => a !== null && a !== undefined && b !== null && b !== undefined && String(a) === String(b);
 
@@ -87,7 +90,7 @@ export function creerEtoilesLiens({ regler, surChangement = () => {}, redessiner
       if (nouvelle) { attentes = new Map(); messages = new Map(); }
     },
     present: () => liens !== null,
-    texte: (endroit) => a(endroit)?.texte_lu ?? null,
+    texte: (endroit) => sansLieuRepete(a(endroit)?.texte_lu ?? null),
     /** L'IA est éteinte pour ce texte (ou le sera pour le lien à naître) : aucune proposition à montrer. */
     eteinte: (endroit) => { const l = a(endroit); return Boolean(l?.retenable) && modeDe(l) === 'sans_ia'; },
     enAttente: (endroit) => attenteDe(a(endroit)) !== null,
@@ -97,7 +100,7 @@ export function creerEtoilesLiens({ regler, surChangement = () => {}, redessiner
       const mode = modeDe(l);
       const reglable = Boolean(l?.retenable) && !bloque && !lecture();
       const zone = h('span', { class: 'etoile-lien', dataset: { role: 'etoile-lien', endroit } });
-      const signe = etoileIA(mode, reglable ? { label: motsDe(l).aria(l.texte_lu, mode), desactive: enCours, onclick: () => (listeOuverte(zone) ? fermerListe() : ouvrirMenu(zone, l)) } : { label: l ? null : T.rienLu });
+      const signe = etoileIA(mode, reglable ? { label: motsDe(l).aria(sansLieuRepete(l.texte_lu), mode), desactive: enCours, onclick: () => (listeOuverte(zone) ? fermerListe() : ouvrirMenu(zone, l)) } : { label: l ? null : T.rienLu });
       signe.title = !l ? T.rienLu : !l.retenable ? motsDe(l).nonRetenable : MODES_ETOILE.find((m) => m.mode === mode).long;
       zone.append(signe);
       return zone;
@@ -117,7 +120,7 @@ export function creerEtoilesLiens({ regler, surChangement = () => {}, redessiner
       if (demander) deja.add(l.lien_id);
       const reponse = (role, texte, mode) => h('button', { type: 'button', class: 'etape-lien', disabled: enCours, dataset: { action: role }, onclick: () => repondre(l, mode) }, texte);
       return [attente ? petit('etoile-en-attente', motsDe(l).attente[attente]) : null,
-        demander ? h('p', { class: 'question-auto', dataset: { role: 'question-auto' } }, motsDe(l).question(l.texte_lu, Number(l.validations_de_suite)), ' ', reponse('auto-oui', T.oui, 'auto'), ' · ', reponse('auto-non', T.non, 'manuel')) : null,
+        demander ? h('p', { class: 'question-auto', dataset: { role: 'question-auto' } }, motsDe(l).question(sansLieuRepete(l.texte_lu), Number(l.validations_de_suite)), ' ', reponse('auto-oui', T.oui, 'auto'), ' · ', reponse('auto-non', T.non, 'manuel')) : null,
         message ? h('p', { class: 'erreur', role: 'alert', dataset: { role: 'erreur-etoile' } }, message) : null].filter(Boolean);
     },
     /**

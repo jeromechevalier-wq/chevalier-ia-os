@@ -111,7 +111,7 @@ describe('MCP1-B · lister_factures_achat pilotable', () => {
       [{ limite: 0 }, /« limite » refusé/],
       [{ limite: 101 }, /« limite » refusé/],
       [{ page: 0 }, /« page » refusé/],
-      [{ statut: 'brouillon' }, /« statut » refusé.*a_valider, acceptee, refusee/s],
+      [{ statut: 'brouillon' }, /« statut » refusé.*a_valider, comptee, acceptee, refusee/s],
     ];
     const PAR_OUTIL_SEULEMENT = [[{ fournisseur: 'b' }, /« fournisseur » refusé.*2 à 80/s]]; // le service reste large comme avant (un test d'avant lui envoie « % »)
     for (const [args, motif] of PAR_OUTIL_SEULEMENT) {
@@ -162,6 +162,31 @@ describe('MCP1-B · lister_factures_achat pilotable', () => {
     assert.equal(r.factures.find((f) => f.id === idF(7)).test, true);
     assert.equal(r.factures.find((f) => f.id === idF(5)).corrigee, true);
     assert.equal(r.factures.find((f) => f.id === idF(4)).motifType, 'doublon');
+  });
+
+  test('C-1 « comptee » rend la même réponse que « acceptee » (liste, comptage, adresse) ; la base ne reçoit que statut eq.acceptee', async () => {
+    for (const args of [{}, { compter: true }, { tri: 'montant', limite: 5 }]) {
+      const a = e12(); const b = e12();
+      const attendu = await parOutil(a, { ...args, statut: 'acceptee' });
+      const r = await parOutil(b, { ...args, statut: 'comptee' });
+      assert.deepEqual(r, attendu);
+      assert.ok(!/comptee/.test(r.adresse_ecran ?? ''), r.adresse_ecran);
+      assert.deepEqual(b.base.journal.map((j) => [j.sql, j.valeurs]), a.base.journal.map((j) => [j.sql, j.valeurs]), 'mêmes requêtes');
+      assert.ok(b.base.journal.some((j) => j.valeurs?.includes('acceptee')), 'le filtre part avec le statut de la base');
+      assert.ok(b.base.journal.every((j) => !/comptee/.test(j.sql) && !j.valeurs?.includes('comptee')));
+    }
+    assert.deepEqual(await lister(e12(), { statut: 'comptee' }), await lister(e12(), { statut: 'acceptee' }), 'par le service aussi');
+    assert.ok((await lister(e12(), { statut: 'comptee' })).factures.every((f) => f.statut === 'acceptee'), 'la réponse garde « acceptee »');
+  });
+
+  test('C-3 « comptee » passe le schéma de l’outil ; un autre mot est refusé', () => {
+    const schema = z.strictObject(lister_factures_achat.schema);
+    for (const statut of ['a_valider', 'comptee', 'acceptee', 'refusee']) assert.equal(schema.safeParse({ statut }).success, true, statut);
+    for (const statut of ['comptée', 'brouillon']) assert.equal(schema.safeParse({ statut }).success, false, statut);
+  });
+
+  test('C-4 la description dit ce que « comptee » veut dire et que l’ancien nom reste compris', () => {
+    assert.match(lister_factures_achat.description, /comptee : compte dans prix et budgets, ancien nom acceptee compris/);
   });
 
   test('B5 période : bornes incluses, facture sans date écartée ET comptée', async () => {
@@ -440,14 +465,14 @@ describe('MCP1-B · lister_factures_achat pilotable', () => {
       if (o.nom === 'lister_factures_achat') continue;
       for (const c of NOUVEAUX) assert.ok(o.nom === 'lister_articles_achat' && ARTICLES.includes(c) ? (o.schema && c in o.schema) : !(o.schema && c in o.schema), `${o.nom} ${c}`);
     }
-    assert.equal(OUTILS_ACHATS.length, 84, 'aucun outil de plus ni de moins'); // 198 (R9d) : + defaire_meme_facture_achat ; 195 : + rapport_categories_achat ; 23/12/2026 : - valider_facture_achat ; 145 (PR B2) : + choisir_agence_facture_achat ; 137 (PR 2b) : + cout_hausses_fournisseurs_achat, regler_reference_negociation_achat ; 159 (AG1b) : + completer_siren_fournisseur_achat ; 143 : + changer_agence_facture_achat
+    assert.equal(OUTILS_ACHATS.length, 87, 'aucun outil de plus ni de moins'); // 206 : + supprimer_piece_achat, remettre_piece_achat, lister_supprimes_achat ; 198 (R9d) : + defaire_meme_facture_achat ; 195 : + rapport_categories_achat ; 23/12/2026 : - valider_facture_achat ; 145 (PR B2) : + choisir_agence_facture_achat ; 137 (PR 2b) : + cout_hausses_fournisseurs_achat, regler_reference_negociation_achat ; 159 (AG1b) : + completer_siren_fournisseur_achat ; 143 : + changer_agence_facture_achat
   });
 
   test('B15 garde du socle : une liste sans socle doit figurer dans LISTES_SANS_SOCLE', () => {
     // Les listes qui n'ont PAS encore le socle (MCP8 les reprendra une à une). Tiré du catalogue réel le 19/12/2026 (mis à jour après A1a : + lister_meme_facture_possible_achat) ; lister_factures_achat (MCP1-B) et lister_articles_achat (MCP1-C) n'y sont pas (ils ont le socle).
     const LISTES_SANS_SOCLE = ['lister_activites', 'lister_affaires', 'lister_agences_achat', 'lister_articles', 'lister_articles_internes_vente', 'lister_articles_vente', 'lister_automatisations',
       'lister_chantiers_achat', 'lister_classements_posts', 'lister_contacts_fournisseur_achat', 'lister_courrier', 'lister_devis', 'lister_documents', 'lister_familles_vente', 'lister_hausses_achat', 'lister_idees',
-      'lister_liens_vente', 'lister_meme_facture_possible_achat', 'lister_modeles_projet', 'lister_negociations_achat', 'lister_pistes', 'lister_projets', 'lister_propositions', 'lister_sources_inspiration', 'lister_tableau_de_bord', 'lister_unites_vente'];
+      'lister_liens_vente', 'lister_meme_facture_possible_achat', 'lister_modeles_projet', 'lister_negociations_achat', 'lister_pistes', 'lister_projets', 'lister_propositions', 'lister_sources_inspiration', 'lister_supprimes_achat', 'lister_tableau_de_bord', 'lister_unites_vente'];
     const catalogue = () => [...OUTILS, ...OUTILS_ACHATS, ...OUTILS_COURRIER, ...OUTILS_DEVISBASE];
     const sansSocle = (outils) => [...new Set(outils.filter((o) => (/^lister_/.test(o.nom) || o.liste !== undefined) && !(o.liste && typeof o.liste === 'object' && Array.isArray(o.liste.tris) && Number.isInteger(o.liste.limiteMax) && ['limite', 'page', 'tri', 'sens', 'compter', 'champs'].every((c) => o.schema && c in o.schema))).map((o) => o.nom))].filter((nom) => !LISTES_SANS_SOCLE.includes(nom));
     assert.deepEqual(sansSocle(catalogue()), [], 'chaque outil de liste a le socle OU figure dans le tableau');

@@ -40,6 +40,7 @@ if (i_seul >= 0 && (!SEUL || SEUL.startsWith('--'))) {
 }
 const { duSocle, repartir } = require('./choisir-tests.js');   // le socle et la répartition : un seul endroit
 const { scriptDuRejeu } = require('./liste-migrations.js');   // le rejeu complet joué par les tests (\i :toutes_migrations)
+const baseJetable = require('./base-jetable.js');
 // --liste "a.sql b.sql" : seulement ces fichiers (choisis par choisir-tests.js sur une PR). --partie 2/5 : la 2e part sur 5 (de la liste, ou de tous).
 const valeur = (nom) => { const i = process.argv.indexOf(nom); return i >= 0 ? (process.argv[i + 1] || '') : null; };
 const LISTE = valeur('--liste') === null ? null : valeur('--liste').split(/\s+/).filter(Boolean);
@@ -103,13 +104,12 @@ function fichiersSql(dossier) {
 }
 
 async function principal() {
-  const racine = fs.mkdtempSync(path.join(os.tmpdir(), 'pb-'));   // chemin court : la prise locale ne dépasse pas 103 caractères
+  const jetable = baseJetable.creer('pb-', { bin: BIN, garder: process.argv.includes('--garder') });
+  const racine = jetable.dossier;
   const donnees = path.join(racine, 'd');
   const journal = path.join(racine, 'serveur.log');
   const rejeu = path.join(racine, 'toutes_migrations.sql');
-  let demarre = false;
   let code = 0;
-  let nettoye = false;
   // Les fichiers de tests rouges notés par --tout-jouer, et leur bilan (lu par le workflow GitHub : tout ce qui suit la ligne « BILAN »
   // est recopié dans le résumé du lancement). Écrit en fin de passage, ou depuis le « catch » si une erreur dure arrête le passage avant.
   const echecs = [];
@@ -120,34 +120,6 @@ async function principal() {
       console.error(`- ${x.lent ? `LENT (chronomètre dépassé, ${x.essais} essai(s))` : 'ROUGE'} : ${x.fichier}\n    ${lignes.slice(1, 4).join('\n    ')}`);
     }
   };
-  // Arrêt de LA base jetable (pg_ctl stop -D, jamais de kill) puis effacement de CE seul dossier temporaire.
-  const nettoyer = () => {
-    if (nettoye) return;
-    nettoye = true;
-    let arrete = true;
-    if (demarre) {
-      const arret = lancer('pg_ctl', ['stop', '-D', donnees, '-m', 'fast', '-w']);
-      if (arret.status !== 0) {
-        console.error(`Arrêt difficile : ${arret.stderr}`);
-        arrete = false;
-        code = code || 1;
-      }
-    }
-    if (process.argv.includes('--garder') || !arrete) {
-      console.log(`Dossier gardé : ${racine}`);
-    } else {
-      fs.rmSync(racine, { recursive: true, force: true });   // seulement le dossier temporaire créé ci-dessus
-    }
-  };
-  // Ctrl-C ou arrêt demandé : on nettoie avant de sortir.
-  for (const signal of ['SIGINT', 'SIGTERM']) {
-    process.on(signal, () => {
-      console.error(`\nInterrompu (${signal}) : arrêt de la base jetable.`);
-      code = 130;
-      nettoyer();
-      process.exit(130);
-    });
-  }
   try {
     const init = lancer('initdb', ['-D', donnees, '-U', 'plan_admin', '--auth=trust', '-E', 'UTF8', '--locale=C', '--no-instructions']);
     if (init.status !== 0) throw new Error(`initdb a échoué :\n${init.stderr}`);
@@ -155,7 +127,6 @@ async function principal() {
     const opts = `-k "${racine}" -p ${port} -c listen_addresses='' -c fsync=off -c log_min_messages=warning`;
     const dem = lancer('pg_ctl', ['start', '-D', donnees, '-w', '-t', '60', '-l', journal, '-o', opts]);
     if (dem.status !== 0) throw new Error(`Démarrage refusé :\n${dem.stderr}\n${fs.existsSync(journal) ? fs.readFileSync(journal, 'utf8') : ''}`);
-    demarre = true;
     console.log(`Base jetable démarrée (PostgreSQL ${BIN.includes('/17/') ? '17' : '?'}, prise locale ${racine}, port ${port}).`);
 
     const psql = (base, fichier) => lancer('psql', ['-X', '-q', '-v', 'ON_ERROR_STOP=1', '-h', racine, '-p', String(port),
@@ -182,7 +153,7 @@ async function principal() {
       console.log(`Mode « comme Cloud SQL » : tout est joué par ${ADMIN} (ni superutilisateur, ni BYPASSRLS).`);
     }
 
-    // Entre deux fichiers, on laisse passer un tour : un Ctrl-C (SIGINT) est alors traité tout de suite (arrêt propre).
+    // Entre deux fichiers, on laisse passer un tour : un Ctrl-C (SIGINT) est alors traité tout de suite (base rangée par base-jetable.js).
     const jouer = async (base, fichiers, etiquette) => {
       for (const f of fichiers) {
         await new Promise((ok) => setImmediate(ok));
@@ -287,7 +258,8 @@ async function principal() {
     if (echecs.length > 0) ecrireBilan(`avant l'arrêt du passage par l'erreur ci-dessus${COMME_CLOUDSQL ? ' (comme Cloud SQL)' : ''} : le passage n'est PAS allé au bout.`);
     code = 1;
   } finally {
-    nettoyer();
+    // Arrêt et effacement (aussi sur process.exit et signaux) : base-jetable.js.
+    if (!jetable.ranger()) code = code || 1;
   }
   process.exit(code);
 }

@@ -332,6 +332,8 @@ a.menu-marque-nom:focus-visible { outline-offset: -2px; } /* contour commun (:fo
    compteur à droite de la ligne : jaune (couleur d'accent), gris, ou coche verte à 0.
    Téléphone : un titre long passe sur deux lignes. */
 .menu-section-titree + .menu-section-titree { border-top: 0; margin-top: var(--esp-2); padding-top: 0; }
+/* « Comptabilité » (25/12/2026) : le titre d'une fiche (Trésorerie, Prévisionnel), en texte normal au-dessus de ses rubriques en petites capitales. */
+.menu-titre-fiche { padding: var(--esp-2) var(--esp-5) 0; font-size: var(--fs-texte); font-weight: var(--poids-moyen); color: var(--texte); }
 .menu-titre-rubrique { padding: var(--esp-4) var(--esp-5) var(--esp-1); font-size: var(--fs-micro); font-weight: var(--poids-moyen); letter-spacing: .1em; text-transform: uppercase; color: var(--texte2); white-space: normal; }
 /* Menu « Achats » déplié par familles (proposition C validée le 23/12/2026) : le nom de la famille en texte normal, ses vues décalées dessous, toujours visibles ; aucune ligne dans le bloc. */
 .menu-section + .menu-section-famille { border-top: 0; margin-top: var(--esp-2); padding-top: 0; }
@@ -784,6 +786,7 @@ html.avec-bandeau-serveur-test :is(.coquille, .zone) { min-height: calc(100dvh -
   border-bottom: 1px solid var(--bordure);
 }
 .recherche-globale { flex: 0 1 460px; }
+.bouton-aide { margin-left: auto; flex: none; justify-self: end; }
 .bouton-plus-mobile, .bouton-recherche-mobile { display: none; }
 @media (max-width: 767px) {
   .barre-outils { display: none; padding: var(--esp-3) var(--esp-5); height: auto; }

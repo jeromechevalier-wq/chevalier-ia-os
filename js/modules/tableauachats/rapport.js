@@ -9,7 +9,7 @@ import { carteAcces, chargement, blocErreur } from './ecran.js';
 import { telechargerCsv } from '../achatscommun/telecharger-csv.js';
 import { nomMois } from './une-page-logique.js';
 import {
-  ROUTE_RAPPORTS, PARAM_MOIS, moisChoisi, requeteDuMois, construireRapport, moisProposes, periodeAnnee, adresseACategoriser, csvRapport, nomCsv,
+  ROUTE_RAPPORTS, PARAM_MOIS, moisChoisi, requeteDuMois, construireRapport, moisProposes, periodeAnnee, adresseAChoisir, csvRapport, nomCsv,
 } from './rapport-logique.js';
 import { lireRapport } from './rapport-donnees.js';
 import * as M from './rapport-mots.js';
@@ -69,7 +69,7 @@ export function rendreRapport(conteneur, { lire = lireRapport, verifier = verifi
     let nom = l.mot;
     if (aucun) nom = [l.mot, ' ', iconeInfo(M.AIDE_AUCUN, l.mot)];
     if (aChoisir && l.mois !== null) {
-      const a = adresseACategoriser(r.mois);
+      const a = adresseAChoisir(r.mois);
       nom = h('a', { href: adresseAvecRequete(a.chemin, a.requete), dataset: { action: 'a-categoriser' } }, `${l.mot} →`);
     }
     return h('tr', { class: aChoisir ? 'rap-achoisir' : aucun ? 'rap-apart' : '', dataset: { ligne: l.code } },

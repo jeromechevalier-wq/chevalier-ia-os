@@ -4,7 +4,7 @@
 import { createHash } from 'node:crypto';
 
 const SQL_VERROU = 'select pg_advisory_xact_lock(hashtextextended(\'facture_fichier:\' || coalesce(current_setting(\'app.espace_id\', true), \'\') || \':\' || $1, 0))';
-const SQL_SCAN = 'select s.id, s.facture_id, s.cree_le from public.factures_scans s where s.fichier_path = any($1::text[]) and s.facture_id is not null order by s.rang limit 1';
+const SQL_SCAN = 'select s.id, s.facture_id, s.cree_le, not exists (select 1 from public.factures f where f.id = s.facture_id) as supprimee from public.factures_scans s where s.fichier_path = any($1::text[]) and s.facture_id is not null order by s.rang limit 1';
 
 const signaler = (e) => process.stderr.write(`${JSON.stringify({ severity: 'ERROR', evenement: 'facture_meme_fichier', code: 'stockage_illisible', cause: String(e?.code ?? e?.name ?? 'inconnue').slice(0, 30) })}\n`);
 

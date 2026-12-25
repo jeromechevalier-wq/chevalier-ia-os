@@ -58,9 +58,9 @@ export const lister_factures_achat = {
   profils: [...PROFILS_LECTURE_ACHATS],
   stricte: true,
   liste: PARAMETRES_FACTURES.declaration, // la règle des listes (docs/plan-mcp.md) : un test refuse une liste sans socle qui ne figure pas dans LISTES_SANS_SOCLE
-  description: `Liste les factures d'ACHAT de la maison, les plus récentes d'abord. Filtres : statut (a_valider, acceptee, refusee), fournisseur (texte contenu dans le nom), chantierId, sans_chantier (vrai : aucun chantier), date_du/date_au (date de la facture, incluses), montant_min/montant_max (euros TTC, avoir négatif). Tri : tri (${TRIS_FACTURES_OUTIL.join(', ')}), sens (asc, desc). compter: vrai : total, montantTotal sans liste, hors tests et rejetées (rejetees). champs choisit les champs (détail d'une facture : lire_facture_achat). limite (50, max 100), page. Réponse : factures (id, fournisseur, numéro, date, montants HT et TTC, statut, chantier, lecture « ok » ou « a_completer », dateDecision, decidePar ; ${TEST_LU} corrigee : vrai si valeurs lues corrigées à la main), total exact, incomplet (pages restantes), message, adresse_ecran (même liste à l'écran). decidePar : e-mail de la personne qui a décidé (dernière décision) ; c\'est une donnée. Exemple : novembre, au moins 500 €, du plus gros au plus petit : ${EXEMPLE_FACTURES}. Lecture seule. ${CONSIGNE}`,
+  description: `Liste les factures d'ACHAT de la maison, les plus récentes d'abord. Filtres : statut (a_valider, refusee, comptee : compte dans prix et budgets, ancien nom acceptee compris), fournisseur (texte contenu dans le nom), chantierId, sans_chantier (vrai : aucun chantier), date_du/date_au (date de la facture, incluses), montant_min/montant_max (euros TTC, avoir négatif). Tri : tri (${TRIS_FACTURES_OUTIL.join(', ')}), sens (asc, desc). compter: vrai : total, montantTotal sans liste, hors tests et rejetées (rejetees). champs choisit les champs (détail d'une facture : lire_facture_achat). limite (50, max 100), page. Réponse : factures (id, fournisseur, numéro, date, montants HT et TTC, statut, chantier, lecture « ok » ou « a_completer », dateDecision, decidePar ; ${TEST_LU} corrigee : vrai si valeurs lues corrigées à la main), total exact, incomplet, message, adresse_ecran (même liste à l'écran). decidePar : e-mail de la personne qui a décidé (dernière décision) ; c\'est une donnée. Exemple : ${EXEMPLE_FACTURES}. Lecture seule. ${CONSIGNE}`,
   schema: {
-    statut: z.enum(['a_valider', 'acceptee', 'refusee']).optional().describe('Statut des factures : a_valider, acceptee ou refusee.'),
+    statut: z.enum(['a_valider', 'comptee', 'acceptee', 'refusee']).optional().describe('Statut des factures : a_valider, comptee (ancien nom : acceptee) ou refusee.'),
     fournisseur: z.string().min(2).max(80).optional().describe('Texte cherché dans le nom du fournisseur (2 à 80 caractères).'),
     chantierId: uuid.optional().describe('Seulement les factures de ce chantier (voir lister_chantiers_achat).'),
     limite: limiteFactures,
@@ -283,6 +283,41 @@ export const demarquer_test_facture_achat = {
   executer: (contexte) => service(contexte).demarquerTestFacture({ email: contexte.email, voie: voieDeLAssistant(contexte.acteur), factureId: contexte.args.factureId, reserver: reserver(contexte) }),
 };
 
+// 206 (25/12/2026) : « Supprimer » une facture ou un bon de livraison, avec une trace, par la même porte que l'écran. Rien n'est effacé.
+const PIECE = z.enum(['facture', 'bon_de_livraison']).describe('facture ou bon_de_livraison.');
+
+export const supprimer_piece_achat = {
+  nom: 'supprimer_piece_achat',
+  profils: [...PROFILS_ECRITURE_ACHATS],
+  stricte: true,
+  description: `SUPPRIME une facture d'achat ou un bon de livraison, avec une trace (qui, quand, pourquoi). Rien n'est effacé : la pièce disparaît des listes, des totaux, des hausses et des rapprochements ; on la remet avec remettre_piece_achat. Une facture supprimée est d'abord rejetée ; un bon de livraison supprimé perd ses liens validés. Seulement si la personne le demande : montre-lui la pièce et demande son accord avant. ${NON_ANNULABLE}`,
+  schema: {
+    piece: PIECE,
+    id: uuid.describe('Identifiant de la facture, ou du bon de livraison scanné.'),
+    raison: z.string().max(200).optional().describe('Pourquoi (facultatif, 200 caractères au plus).'),
+  },
+  executer: (contexte) => service(contexte).supprimerPiece({ email: contexte.email, voie: voieDeLAssistant(contexte.acteur), piece: contexte.args.piece, id: contexte.args.id,
+    raison: contexte.args.raison, reserver: reserver(contexte) }),
+};
+
+export const remettre_piece_achat = {
+  nom: 'remettre_piece_achat',
+  profils: [...PROFILS_ECRITURE_ACHATS],
+  stricte: true,
+  description: `REMET une facture ou un bon de livraison supprimé (voir lister_supprimes_achat). Une facture revient comme avant la suppression ; les liens d'un bon de livraison sont à valider de nouveau. ${NON_ANNULABLE}`,
+  schema: { piece: PIECE, id: uuid.describe('Identifiant rendu par lister_supprimes_achat.') },
+  executer: (contexte) => service(contexte).remettrePiece({ email: contexte.email, voie: voieDeLAssistant(contexte.acteur), piece: contexte.args.piece, id: contexte.args.id, reserver: reserver(contexte) }),
+};
+
+export const lister_supprimes_achat = {
+  nom: 'lister_supprimes_achat',
+  profils: [...PROFILS_LECTURE_ACHATS],
+  stricte: true,
+  description: 'Les factures d\'achat et les bons de livraison supprimés, du plus récent au plus ancien : qui, quand, pourquoi.',
+  schema: {},
+  executer: (contexte) => service(contexte).listerSupprimes({ email: contexte.email }),
+};
+
 /** 043 (idée 13) : les hausses de prix traitées. Mots communs aux deux outils. */
 const DECISIONS_HAUSSE_MOTS = 'acceptee (« Acceptée » : la hausse est acceptée telle quelle), a_negocier (« À négocier » : la personne va en parler au fournisseur)';
 const HAUSSE_REGLES = 'Une hausse = un article acheté à au moins 2 dates sur la période de l\'espace (24 mois par défaut, 12 ou 24 : réglée dans l\'écran Réglages des Achats ; l\'assistant la lit, ne la règle pas), dont le dernier prix est plus cher que le prix d\'avant, c\'est-à-dire le prix du dernier jour d\'achat dont le prix DIFFÈRE du dernier prix (prixAvant et dateAvant : 10 puis 12 puis 12 = prix d\'avant 10, la hausse reste visible tant qu\'elle n\'est pas décidée), aussi petite que soit la hausse : aucun seuil en pourcentage, seul le bruit d\'arrondi (écart × quantité du dernier jour sous 0,01 €) est écarté (prix en unité de référence quand l\'article est rapproché ; la variation variationPct, elle, va du premier au dernier prix et peut être négative pour une hausse après une baisse). « acceptee » ne se décide que sur une hausse (un prix en baisse ou stable est refusé) ; Par l\'assistant, a_negocier se décide sur les articles rendus par lister_hausses_achat (en hausse) ; pour un article stable ou en baisse, la personne clique « À négocier » dans Prix et hausses. Une décision vaut pour le prix vu : si le prix remonte, si le rapprochement change ou si la fenêtre de la période glisse (ou si la période change), l\'article redevient « à décider ». On change d\'avis en décidant de nouveau : l\'ancienne décision est gardée dans l\'historique.';
@@ -408,7 +443,7 @@ export const mettre_a_negocier_facture_achat = {
   nom: 'mettre_a_negocier_facture_achat',
   profils: [...PROFILS_ECRITURE_ACHATS],
   stricte: true,
-  description: `Met « À négocier » une ligne de facture d'achat plus chère que le prix de référence de son article (une ligne « À négocier » est ouverte, la facture n'est pas touchée : elle s'accepte ou se refuse comme d'habitude). AVANT d'appeler : lis la facture (lire_facture_achat), montre à la personne l'article, le prix de référence, le prix facturé et l'écart (depassementsPrix), demande son accord ; ne mets jamais à négocier seul. ligneId et prixFacture : exactement ceux de depassementsPrix ; si le prix ou la ligne a changé entre-temps, la base refuse (relis la facture). Exemple : prix de référence 95 €, facturé 100 € pour 10 unités → l'écart demandé est 50 €. Avant, regarde lister_negociations_achat (même articleFournisseurId) : si l'article est déjà à négocier ou en négociation, dis-le à la personne (un 2e appel rend alors la ligne déjà ouverte) ; s'il a déjà une négociation terminée venue d'une autre facture ou d'une hausse, préviens que la nouvelle ligne le remplace (il passe « Terminé », ses économies ne sont plus comptées). Rend decisionId (pour noter_contact_negociation_achat puis noter_appel_negociation_achat ou noter_resultat_negociation_achat). Pour une hausse sans facture, utilise decider_hausse_achat. ${NEGOCIATION_REGLES} ${NON_ANNULABLE}`,
+  description: `Met « À négocier » une ligne de facture d'achat plus chère que le prix de référence de son article (une ligne « À négocier » est ouverte, la facture n'est pas touchée : elle se traite ou se rejette comme d'habitude). AVANT d'appeler : lis la facture (lire_facture_achat), montre à la personne l'article, le prix de référence, le prix facturé et l'écart (depassementsPrix), demande son accord ; ne mets jamais à négocier seul. ligneId et prixFacture : exactement ceux de depassementsPrix ; si le prix ou la ligne a changé entre-temps, la base refuse (relis la facture). Exemple : prix de référence 95 €, facturé 100 € pour 10 unités → l'écart demandé est 50 €. Avant, regarde lister_negociations_achat (même articleFournisseurId) : si l'article est déjà à négocier ou en négociation, dis-le à la personne (un 2e appel rend alors la ligne déjà ouverte) ; s'il a déjà une négociation terminée venue d'une autre facture ou d'une hausse, préviens que la nouvelle ligne le remplace (il passe « Terminé », ses économies ne sont plus comptées). Rend decisionId (pour noter_contact_negociation_achat puis noter_appel_negociation_achat ou noter_resultat_negociation_achat). Pour une hausse sans facture, utilise decider_hausse_achat. ${NEGOCIATION_REGLES} ${NON_ANNULABLE}`,
   schema: {
     ligneId: uuid.describe('Identifiant de la ligne de facture (ligneId de depassementsPrix, lire_facture_achat).'),
     prixFacture: z.number().positive().describe('Le prix facturé vu (prixFacture de depassementsPrix, dans l\'unité du prix).'),
@@ -503,7 +538,7 @@ export const accepter_prix_facture_achat = {
   nom: 'accepter_prix_facture_achat',
   profils: [...PROFILS_ECRITURE_ACHATS],
   stricte: true,
-  description: `« Accepter le nouveau prix » depuis une facture d'achat : le prix facturé d'une ligne devient le prix de référence de l'article, à la place du prix de référence qu'il dépasse (une nouvelle décision « Acceptée » remplace la décision en cours ; une négociation en cours est alors CLOSE, sans retour possible : elle devient « Terminé » ; dis-le à la personne). La facture elle-même n'est ni acceptée ni refusée par ce geste. AVANT d'appeler : lis la facture (lire_facture_achat), montre à la personne l'article, le prix de référence, le prix facturé et l'écart (depassementsPrix), dis-lui que le nouveau prix remplacera l'ancien, demande son accord ; n'accepte jamais seul. ligneId et prixFacture : exactement ceux de depassementsPrix ; si le prix ou la ligne a changé entre-temps, la base refuse (relis la facture). Exemple : prix de référence 95 €, facturé 100 € → 100 € devient le prix de référence. ${NEGOCIATION_REGLES} ${NON_ANNULABLE}`,
+  description: `« Accepter le nouveau prix » depuis une facture d'achat : le prix facturé d'une ligne devient le prix de référence de l'article, à la place du prix de référence qu'il dépasse (une nouvelle décision « Acceptée » remplace la décision en cours ; une négociation en cours est alors CLOSE, sans retour possible : elle devient « Terminé » ; dis-le à la personne). La facture elle-même n'est ni comptée ni rejetée par ce geste. AVANT d'appeler : lis la facture (lire_facture_achat), montre à la personne l'article, le prix de référence, le prix facturé et l'écart (depassementsPrix), dis-lui que le nouveau prix remplacera l'ancien, demande son accord ; n'accepte jamais seul. ligneId et prixFacture : exactement ceux de depassementsPrix ; si le prix ou la ligne a changé entre-temps, la base refuse (relis la facture). Exemple : prix de référence 95 €, facturé 100 € → 100 € devient le prix de référence. ${NEGOCIATION_REGLES} ${NON_ANNULABLE}`,
   schema: {
     ligneId: uuid.describe('Identifiant de la ligne de facture (ligneId de depassementsPrix, lire_facture_achat).'),
     prixFacture: z.number().positive().describe('Le prix facturé vu (prixFacture de depassementsPrix, dans l\'unité du prix).'),
@@ -618,7 +653,7 @@ export const ajouter_facture_achat = {
     return {
       lien, valableMinutes: DUREE_DEPOT_MS / 60_000, tailleMaxMo: TAILLE_DEPOT_MAX_OCTETS / 1024 / 1024, usageUnique: true,
       commandeAvecTerminal: `curl -sS -X PUT -H "Content-Type: application/pdf" --data-binary @"CHEMIN_DU_PDF" "${lien}?nom=${encodeURIComponent(nom)}"`,
-      etapeSuivante: 'Avec un terminal : remplace CHEMIN_DU_PDF par le chemin réel du PDF et lance la commande ; la réponse est {"ok":true,…} ou une erreur à lire à la personne. PDF de plus de 10 Mo : ne l\'envoie pas, dis à la personne : « ' + MESSAGE_PDF_TROP_GROS + ' ». Sans terminal : donne l\'adresse (lien) à la personne, qui l\'ouvre et choisit le PDF. Puis vérifie avec lister_factures_achat (statut a_valider). Si la réponse est un refus 409 « doublon », la facture existe déjà (même fichier, ou même fournisseur et même numéro sur une facture déjà acceptée ou refusée) : rien n\'a été créé, ouvre la fiche indiquée (factureId) avec lire_facture_achat. Si la réponse dit « Facture déjà connue » (dejaConnue), le nouveau document a mis à jour la lecture d\'une facture encore à valider. Le lien est un secret qui ne sert qu\'une fois.',
+      etapeSuivante: 'Avec un terminal : remplace CHEMIN_DU_PDF par le chemin réel du PDF et lance la commande ; la réponse est {"ok":true,…} ou une erreur à lire à la personne. PDF de plus de 10 Mo : ne l\'envoie pas, dis à la personne : « ' + MESSAGE_PDF_TROP_GROS + ' ». Sans terminal : donne l\'adresse (lien) à la personne, qui l\'ouvre et choisit le PDF. Puis vérifie avec lister_factures_achat (statut a_valider). Si la réponse est un refus 409 « doublon », la facture existe déjà (même fichier, ou même fournisseur et même numéro sur une facture déjà comptée ou refusée) : rien n\'a été créé, ouvre la fiche indiquée (factureId) avec lire_facture_achat. Si la réponse dit « Facture déjà connue » (dejaConnue), le nouveau document a mis à jour la lecture d\'une facture encore à valider. Le lien est un secret qui ne sert qu\'une fois.',
     };
   },
 };
@@ -934,7 +969,7 @@ export const prendre_en_compte_erreur = {
  */
 const ORDRE_NON_ANNULABLE = 'Écrit dans la base des achats de la maison (avec ton e-mail et « par où »), pas dans le journal du CRM : restaurer_depuis_audit ne l\'annule pas ; seul annuler_ordre_traitee_achat le défait, lot par lot.';
 const ORDRE_FILTRE = {
-  filtre: z.enum(['toutes_restantes', 'acceptees_avant']).describe('toutes_restantes (toutes les factures non refusées, hors test, pas déjà « Traitée », dont l\'agence est connue) ou acceptees_avant (les factures acceptées avant une date, sans cases).'),
+  filtre: z.enum(['toutes_restantes', 'acceptees_avant']).describe('toutes_restantes (toutes les factures non refusées, hors test, pas déjà « Traitée », dont l\'agence est connue) ou acceptees_avant (les factures comptées avant une date, sans cases).'),
   accepteeAvant: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe('Obligatoire avec acceptees_avant (AAAA-MM-JJ, date passée) ; refusé avec toutes_restantes.'),
   fournisseurId: uuid.optional().describe('Facultatif : seulement les factures de ce fournisseur (son identifiant).'),
 };
@@ -942,7 +977,7 @@ export const essayer_ordre_traitee_achat = {
   nom: 'essayer_ordre_traitee_achat',
   profils: [...PROFILS_LECTURE_ACHATS],
   stricte: true,
-  description: `L'ESSAI de l'ordre en bloc « Traitée » : compte, sans rien écrire, les factures qui passeraient « Traitée ». ${RESERVE_JEROME} filtre = toutes_restantes (fin du test d'une migration : toutes les factures non refusées, acceptées ou à valider, même sans BL ni chantier, SEULEMENT si leur agence est connue) ou acceptees_avant (avec accepteeAvant). Réponse : nombre, acceptees, aValider, exclues (sansAgence, refusees, test, dejaTraitees : jamais passées « Traitée »), empreinte (à redonner à lancer_ordre_traitee_achat), lots (les 5 derniers lots, pour retrouver un lotId), phrase et consigne. Avec acceptees_avant, ce qui n'est pas compté est rendu { valeur: null, raison, message } : redis le message. Annonce ces nombres à la personne et demande-lui OUI avant de lancer. Lecture seule. ${CONSIGNE}`,
+  description: `L'ESSAI de l'ordre en bloc « Traitée » : compte, sans rien écrire, les factures qui passeraient « Traitée ». ${RESERVE_JEROME} filtre = toutes_restantes (fin du test d'une migration : toutes les factures non refusées, comptées ou à valider, même sans BL ni chantier, SEULEMENT si leur agence est connue) ou acceptees_avant (avec accepteeAvant). Réponse : nombre, acceptees, aValider, exclues (sansAgence, refusees, test, dejaTraitees : jamais passées « Traitée »), empreinte (à redonner à lancer_ordre_traitee_achat), lots (les 5 derniers lots, pour retrouver un lotId), phrase et consigne. Avec acceptees_avant, ce qui n'est pas compté est rendu { valeur: null, raison, message } : redis le message. Annonce ces nombres à la personne et demande-lui OUI avant de lancer. Lecture seule. ${CONSIGNE}`,
   schema: { ...ORDRE_FILTRE },
   executer: (contexte) => service(contexte).essayerOrdreTraitee({ ...(contexte.args ?? {}), email: contexte.email, voie: voieDeLAssistant(contexte.acteur), profil: contexte.profil }),
 };
@@ -1112,7 +1147,7 @@ export const lire_lignes_article_achat = {
   nom: 'lire_lignes_article_achat',
   profils: [...PROFILS_LECTURE_ACHATS],
   stricte: true,
-  description: `Lit les lignes de facture d'UN article de fournisseur (articleFournisseurId, donné par lister_articles_achat) : seulement les factures acceptées, sans les avoirs ni les factures de test, sur les 24 derniers mois, 50 lignes au plus (les plus récentes d'abord). Par ligne : facture (numéro, date), agence et ville, désignation et référence lues sur CETTE ligne, quantité, unité facturée, prix unitaire, remise, montant HT et prixNet (montant ÷ quantité). Sert à comprendre ce qu'on achète avant de proposer un contenu : regarde l'unité ET les quantités de plusieurs lignes (exemple : une quantité de 0,6 à 100 € l'unité est sans doute un prix au cent) ; une hypothèse non prouvée se dit comme une hypothèse. total : lignes dans la fenêtre ; incomplet : vrai s'il y en a plus que rendues. Valeur absente : null avec sa raison. ${CONTENU_ARTICLES} ${LECTURE_SEULE_ARTICLES} ${CONSIGNE}`,
+  description: `Lit les lignes de facture d'UN article de fournisseur (articleFournisseurId, donné par lister_articles_achat) : seulement les factures qui comptent, sans les avoirs ni les factures de test, sur les 24 derniers mois, 50 lignes au plus (les plus récentes d'abord). Par ligne : facture (numéro, date), agence et ville, désignation et référence lues sur CETTE ligne, quantité, unité facturée, prix unitaire, remise, montant HT et prixNet (montant ÷ quantité). Sert à comprendre ce qu'on achète avant de proposer un contenu : regarde l'unité ET les quantités de plusieurs lignes (exemple : une quantité de 0,6 à 100 € l'unité est sans doute un prix au cent) ; une hypothèse non prouvée se dit comme une hypothèse. total : lignes dans la fenêtre ; incomplet : vrai s'il y en a plus que rendues. Valeur absente : null avec sa raison. ${CONTENU_ARTICLES} ${LECTURE_SEULE_ARTICLES} ${CONSIGNE}`,
   schema: {
     articleFournisseurId: uuid.describe('Identifiant de l\'article de fournisseur (voir lister_articles_achat).'),
     limite: z.number().int().min(1).max(50).optional().describe('Lignes rendues (1 à 50, défaut 50).'),
@@ -1294,6 +1329,7 @@ export const OUTILS_ACHATS = [rechercher_achats, // H5 : la recherche commune à
   ajouter_facture_achat,
   ajouter_facture_achat_a_la_main, lister_meme_facture_possible_achat, refuser_meme_facture_achat, confirmer_meme_facture_achat, trancher_ecart_saisie_facture_achat, defaire_meme_facture_achat, // 121 (A1a) + 128 (A1b) + 198 : une facture saisie à la main et le rapprochement avec le PDF reçu
   marquer_test_facture_achat, demarquer_test_facture_achat, // A64 (036) : les factures de test
+  supprimer_piece_achat, remettre_piece_achat, lister_supprimes_achat, // 206 : supprimer avec une trace, remettre, voir les supprimés
   lister_hausses_achat, decider_hausse_achat, // 043 (idée 13) : les hausses de prix traitées
   accepter_hausses_achat, // 118 (NG1) : accepter les N hausses d'un coup (juste après decider_hausse_achat : un test lit les deux derniers outils de la liste)
   lister_negociations_achat, mettre_a_negocier_facture_achat, noter_contact_negociation_achat, noter_suivi_negociation_achat, noter_resultat_negociation_achat, // 048 + 052 + 053 (note de suivi) : « À négocier » (PR 3b : remplace les trois outils de contestation)

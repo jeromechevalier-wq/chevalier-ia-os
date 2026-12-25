@@ -28,7 +28,7 @@ async function ouvrir(page, options = {}) {
 test('1 la colonne aligne les modules actifs avec leur nom, dans l’ordre du dessin ; un seul menu de module est montré, celui où l’on est ; un clic change de module', async ({ page }) => {
   await ouvrir(page);
   const noms = await colonne(page).locator('.menu-module-nom').allTextContents();
-  expect(noms.slice(0, 5)).toEqual(['Relations', 'Achats', 'Devis', 'Trésorerie', 'Prévisionnel']); // un module que le dessin ne montre pas vient après
+  expect(noms.slice(0, 4)).toEqual(['Relations', 'Achats', 'Devis', 'Comptabilité']); // un module que le dessin ne montre pas vient après
   expect(noms).toContain('Courrier');
   // chaque bloc du menu a son bouton, et l'inverse : aucune entrée n'est perdue
   const ids = (s, cle) => page.locator(s).evaluateAll((l, c) => l.map((x) => x.dataset[c]).sort(), cle);
@@ -104,8 +104,8 @@ test('4 menu masqué : survoler un module montre son menu par-dessus la page, sa
   await expect(moduleDe(page, 'crm')).toHaveClass(/actif/); // on n'a pas changé de page
   await annoncer(page, 'achats.factures-a-examiner', 12);
   await capture(page, '4-survol');
-  await moduleDe(page, 'tresorerie').hover();
-  await expect(page.locator('[data-role="titre-module"]')).toHaveText('Trésorerie');
+  await moduleDe(page, 'comptabilite').hover();
+  await expect(page.locator('[data-role="titre-module"]')).toHaveText('Comptabilité');
   await page.mouse.move(900, 500);
   await expect(panneau(page)).toBeHidden();
   await moduleDe(page, 'crm').hover();

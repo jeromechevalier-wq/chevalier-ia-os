@@ -109,6 +109,8 @@ export const RPC_NAVIGATEUR = Object.freeze(['lister_favoris_os', 'basculer_favo
   'unite_reference_impact',
   // 195 (24/12/2026) : le rapport des achats par catégorie (lecture seule, fonction stable) : écran « Rapports » ; aussi à l'assistant, jamais à n8n.
   'rapport_categories_achat',
+  // 203 (25/12/2026) : les factures comptées dans la ligne « Catégorie à choisir » du rapport (lecture seule) : l'écran seulement, pas l'assistant, jamais n8n.
+  'rapport_categories_factures',
   // 187 (rentabilité) : les factures d'UN chantier avec leurs catégories (le détail du chiffre « Achats »). Lecture seule (fonction stable) ; ouverte AVANT l'écran.
   'rentabilite_factures_chantier']);
 /**
@@ -259,6 +261,7 @@ export const LECTURES_NAVIGATEUR = Object.freeze([
   // 157 (rapprochement des BL) : chaque BL scanné et sa valeur courante, les bons cités, les deux listes, les comptes par facture. Ouvertes AVANT l'écran (qui arrive avec sa PR) ;
   // pas ouvertes à l'assistant ; jamais n8n. Les tables achats_bl_* ne s'ouvrent pas ; les écritures passent par valider_lien_bl et les quatre autres actions.
   'v_bl_recus', 'v_bons_facture', 'v_bl_rapprochement', 'v_bl_facture',
+  'v_achats_supprimes', // 206 : les factures et les BL supprimés (« Supprimés »)
   // 179 : le type de chaque BL scanné, et les bons déjà sur une autre facture (contrôle « Bons de livraison »). Base sans 179 : ni type, ni contrôle.
   'v_bl_types', 'v_bons_deja_factures',
   // 187 (rentabilité) : le vendu en cours, son historique, les quatre chiffres de chaque chantier. Ouvertes AVANT l'écran ; pas ouvertes à l'assistant ; jamais n8n. Les tables ne s'ouvrent pas.
@@ -311,6 +314,7 @@ export const LECTURES_ASSISTANT = Object.freeze(['factures', 'chantiers', 'etabl
   'factures_agence_trouvee',
   // 113 (spec 10) : le motif du rejet et l'original d'un doublon, rendus par lister_facture_achat et lire_facture_achat.
   'factures_rejets',
+  'v_achats_supprimes', // 206 : lister_supprimes_achat
   // 121 (A1a) : mêmes vues que l'écran (a_reclamer, couples), pour lister_factures_achat, lire_facture_achat et lister_meme_facture_possible_achat.
   'v_factures_a_reclamer', 'v_factures_meme_possible', 'v_factures_meme_montants' /* 193 */,
   // 128 (A1b) : les mêmes écarts, pour lire_facture_achat.
@@ -359,6 +363,7 @@ export const RPC_INTERDITES_N8N = Object.freeze(['poser_socle', 'poser_reflet', 
   'changer_chantier_facture', // A32 (026) : changer de chantier, jamais par n8n
   'annuler_refus_suggestion', // A57 (030) : revenir en arrière après un refus, geste d'une personne
   'marquer_test_facture', // A64 (036) : marquer une facture de test, geste d'une personne
+  'supprimer_facture', 'remettre_facture', 'supprimer_bl', 'remettre_bl', // 206 : jamais n8n
   'marquer_sans_equivalent', // A75 (035) : « Sans équivalent », geste d'une personne
   'choisir_nature_article', // 090 (SIA) : « C'est un article », geste d'une personne
   'oublier_refus_suggestion', // 040 : « Oublier ce refus », geste d'une personne
@@ -403,6 +408,7 @@ export const RPC_INTERDITES_N8N = Object.freeze(['poser_socle', 'poser_reflet', 
   // 156 et 137 (machine à calculer les hausses, PR 2a) : proposer, ouvrir et régler une négociation (gestes d'une personne) ; refaire les carnets (la routine du jour) : jamais par /rpc pour n8n.
   'suggerer_negociation', 'ouvrir_negociation', 'regler_reference_negociation', 'carnets_passage_du_jour', 'refaire_carnets_article', 'carnets_refaire_tout',
   'rapport_categories_achat', // 195 : le rapport des achats par catégorie : l'écran et l'assistant seulement ; fermé aussi à n8n par la base (revoke)
+  'rapport_categories_factures', // 203 (25/12/2026) : les factures de sa ligne jaune : l'écran seulement ; fermé aussi à n8n par la base (revoke)
 ]); // 097 (C3-1) : notes et unité d'un article interne, gestes d'une personne ; fermées aussi à n8n par la base (revoke)
 /**
  * A1 (29/11/2026) : la voie de n8n FERMÉE. La marque est une fonction de la base (porte_n8n_fermee, créée par fermer_voie_n8n() de 023, retirée par
@@ -440,7 +446,9 @@ export const LECTURES_INTERDITES_N8N = Object.freeze(['factures_rejets', 'v_fact
   'factures_agence_trouvee',
   // 157 : le rapprochement des BL (quatre vues, deux tables), jamais n8n.
   'v_bl_recus', 'v_bons_facture', 'v_bl_rapprochement', 'v_bl_facture', 'achats_bl_liens', 'achats_bl_lectures', 'v_bl_types', 'v_bons_deja_factures' /* 179 */,
-  'v_bl_ecritures_main', 'achats_bl_ecritures_main' /* 180 */]);
+  'v_bl_ecritures_main', 'achats_bl_ecritures_main' /* 180 */,
+  'v_achats_supprimes', 'achats_suppressions', // 206 : la trace des suppressions
+]);
 export const RPC_PERMISES_N8N = Object.freeze(['consommer_ticket_porte', 'remplacer_lignes_facture', 'catalogue_a_rapprocher', 'references_pour_suggestion', 'suggerer_groupe_rapprochement']);
 export const TABLES_ECRITES_PAR_N8N = Object.freeze(['factures', 'n8n_executions', 'couts_ia', 'courriels_recus', 'openrouter_cles_releves']);
 /** Colonnes de décision d'une facture : jamais écrites par n8n une fois la voie fermée (POST : `statut` permis seulement s'il vaut a_valider, l'ajout l'envoie). */

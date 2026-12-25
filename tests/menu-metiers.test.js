@@ -179,7 +179,7 @@ test('3 après une décision, le nombre « Factures en cours » est relu (lectur
 });
 
 // ————— Trésorerie A (16/12/2026, dessin « écran complet » validé par Jérôme, point 1) : le bloc Trésorerie en 3 rubriques titrées —————
-const TRESO = () => blocsDuMenu(['tresorerie']).find((b) => b.id === 'tresorerie');
+const TRESO = () => blocsDuMenu(['tresorerie']).find((b) => b.id === 'comptabilite');
 const resumeTreso = (b) => b.sections.map((l, i) => [b.titres[i], l.map((e) => [e.libelle, e.chemin])]);
 const ATTENDU_TRESO = [
   ['Suivre l’argent', [['Échéancier', 'tresorerie/tableau'], ['Historique', 'tresorerie/historique']]],   // H1 (17/12/2026) : « Historique » juste sous « Échéancier »
@@ -191,11 +191,11 @@ test('A1 le bloc Trésorerie : « Suivre l’argent » (Échéancier), « Prévo
   const b = TRESO();
   assert.ok(b, 'le bloc existe');
   assert.deepEqual(resumeTreso(b), ATTENDU_TRESO);
-  const g = GROUPES_MENU.find((x) => x.id === 'tresorerie');
-  assert.deepEqual(g.modules, ['tresorerie']);
-  assert.ok(g.rubriques.flatMap((r) => r.entrees).every((e) => e.module === 'tresorerie'));
-  assert.deepEqual([g.nom, g.libelleMenu, g.iconeMenu], ['Trésorerie', 'Trésorerie', 'calendar']);
-  assert.deepEqual([b.libelle, b.icone], ['Trésorerie', 'calendar']);
+  const g = GROUPES_MENU.find((x) => x.id === 'comptabilite');
+  assert.deepEqual(g.modules, ['tresorerie', 'previsionnel']);
+  assert.ok(g.rubriques.filter((r) => r.fiche === 'Trésorerie').flatMap((r) => r.entrees).every((e) => e.module === 'tresorerie'));
+  assert.deepEqual([g.nom, g.libelleMenu, g.iconeMenu], ['Comptabilité', 'Comptabilité', 'briefcase']);
+  assert.deepEqual([b.libelle, b.icone], ['Comptabilité', 'briefcase']);
   // Une seule entrée « de référence » porte le préfixe du module : « Échéancier ».
   assert.deepEqual(b.sections.flat().filter((e) => e.prefixe).map((e) => [e.libelle, e.prefixe]), [['Échéancier', 'tresorerie']]);
 });
@@ -222,7 +222,7 @@ test('A4 un compte sans le droit : ni le bloc, ni une entrée, ni un titre de ru
   assert.deepEqual(sans.modules.map((m) => m.id), ['achatsfactures']);
   assert.equal(sans.accueil, 'achatsfactures/liste', 'l’accueil « Solde à venir » passe au premier module visible');
   const blocs = blocsDuMenu(sans.modules.map((m) => m.id));
-  assert.equal(blocs.some((b) => b.id === 'tresorerie'), false);
+  assert.equal(blocs.some((b) => b.id === 'comptabilite'), false);
   assert.equal(blocs.flatMap((b) => b.sections.flat()).some((e) => String(e.chemin ?? '').startsWith('tresorerie/')), false);
   // L’identifiant du groupe = celui du module : une seule ligne « Trésorerie » dans « Modules actifs », les 3 sections de Réglages dans le même ordre.
   assert.deepEqual(interrupteursDeLaMaison(['tresorerie']).map((l) => [l.id, l.libelle, l.modules]), [['tresorerie', 'Trésorerie', ['tresorerie']]]);
@@ -235,10 +235,10 @@ test('A4 un compte sans le droit : ni le bloc, ni une entrée, ni un titre de ru
 test('A5 seule la Trésorerie allumée : le même menu à 3 rubriques ; avec les Achats : le menu Achats ne change pas et la Trésorerie garde ses « Références »', () => {
   assert.deepEqual(resumeTreso(TRESO()), ATTENDU_TRESO);
   const blocs = blocsDuMenu([...ACHATS, 'tresorerie']);
-  assert.deepEqual(blocs.map((b) => b.id).sort(), ['achats', 'tresorerie']);   // l’ordre des blocs reste celui des modules déclarés (inchangé)
+  assert.deepEqual(blocs.map((b) => b.id).sort(), ['achats', 'comptabilite']);   // l’ordre des blocs reste celui des modules déclarés (inchangé)
   const achats = blocs.find((b) => b.id === 'achats');
   assert.deepEqual(achats.titres, ['Factures', 'Prix', 'Articles', null]);
   assert.equal(TRESO().familles, undefined, 'la Trésorerie garde ses rubriques en petites capitales');
   assert.deepEqual(achats.sections, blocsDuMenu(ACHATS)[0].sections);
-  assert.deepEqual(resumeTreso(blocs.find((b) => b.id === 'tresorerie')), ATTENDU_TRESO);
+  assert.deepEqual(resumeTreso(blocs.find((b) => b.id === 'comptabilite')), ATTENDU_TRESO);
 });

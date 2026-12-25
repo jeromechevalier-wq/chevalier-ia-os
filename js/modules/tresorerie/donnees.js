@@ -66,7 +66,7 @@ export function creerDonnees({ client }) {
     // PR 5 : l'écran « Sociétés » et les dépenses qui reviennent
     lireSocietes: () => appeler(R5.societes),
     lireRepetitions: () => appeler(R5.repetitions),
-    creerSociete: ({ nom, sens, famille = 'normal', salaires = false, fournisseurId = null }) => appeler(W5.creerSociete, { nom, sens, famille, salaires, fournisseur_id: fournisseurId }),
+    creerSociete: ({ nom, sens, salaires = false, fournisseurId = null }) => appeler(W5.creerSociete, { nom, sens, salaires, fournisseur_id: fournisseurId }),
     modifierSociete: (societeId, champs) => appeler(W5.modifierSociete, { societe_id: societeId, champs }),
     fusionnerSocietes: (garderId, absorberId) => appeler(W5.fusionnerSocietes, { garder_id: garderId, absorber_id: absorberId }),
     creerRepetition: ({ societeId, periodicite, jour, montant, moyen = null, avoir = false }) => appeler(W5.creerRepetition, { societe_id: societeId, periodicite, jour, montant, ...(moyen ? { moyen } : {}), avoir }),

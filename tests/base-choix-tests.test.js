@@ -24,7 +24,7 @@ const petit = (sql, changements = [{ statut: 'A', fichier: 'outils/base/migratio
 
 describe('choix des tests de la base', () => {
   test('dans le doute, tout', () => {
-    for (const c of [['M', 'tester.js'], ['M', 'choisir-tests.js'], ['M', 'installer.js'], ['M', '.github/workflows/base.yml'], ['M', 'tests/aides.inc'], ['M', 'tests/00_aides.sql'],
+    for (const c of [['M', 'tester.js'], ['M', 'choisir-tests.js'], ['M', 'installer.js'], ['A', 'base-jetable.js'], ['M', '.github/workflows/base.yml'], ['M', 'tests/aides.inc'], ['M', 'tests/00_aides.sql'],
       ['M', 'migrations/004_factures.sql'], ['D', 'migrations/004_factures.sql'], ['D', 'tests/10_listes_fermees.sql'], ['M', 'tests/a-activer/03_qui_verifie.sql'], ['M', 'a-activer/003_qui_verifie.sql'], ['A', 'inconnu.txt'], ['A', 'migrations/999_absente.sql']]) {
       assert.equal(vrai(c).tout, true, c.join(' '));
       assert.equal(vrai(['M', 'tests/97_notes_unite_reference.sql'], c).tout, true, `même mêlé à un test : ${c.join(' ')}`);
@@ -48,7 +48,7 @@ describe('choix des tests de la base', () => {
     assert.deepEqual(vrai(['M', 'tester-porte.mjs']).fichiers, noms.filter(duSocle));
     for (const t of [...tests, ...scripts, ...migrations]) assert.ok(!/^\s*\\(?:i|ir|include|include_relative|!)\s*\S*\.(?:mjs|sh)\b/m.test(t.sql), t.nom);
     const requis = [...readFileSync(new URL('tester.js', BASE), 'utf8').matchAll(/require\('(\.[^']+)'\)/g)].map((m) => m[1]);
-    assert.deepEqual(requis, ['./choisir-tests.js', './liste-migrations.js']);
+    assert.deepEqual(requis, ['./choisir-tests.js', './liste-migrations.js', './base-jetable.js']);
   });
   test('une migration : les tests des objets touchés et de ce qui en dépend', () => {
     assert.deepEqual(petit('alter table t_a add column b int;').fichiers, ['01_structure.sql', '20_table.sql', '21_fonction.sql']);

@@ -51,7 +51,7 @@ export const lister_societes_tresorerie = {
   nom: 'lister_societes_tresorerie',
   profils: [...PROFILS_LECTURE_TRESORERIE],
   stricte: true,
-  description: `Liste les Sociétés de la Trésorerie (l'écran du même nom) : nom, sens (client ou fournisseur), famille, nombre de lignes et de dépenses qui reviennent. ${LECTURE_SEULE}`,
+  description: `Liste les Sociétés de la Trésorerie (l'écran du même nom) : nom, sens (client ou fournisseur), nombre de lignes et de dépenses qui reviennent. ${LECTURE_SEULE}`,
   schema: {},
   executer: (contexte) => lire(contexte, 'tresorerie_lire_societes'),
 };

@@ -430,7 +430,7 @@ describe('OBA.11 bis la migration 112 (lecture du texte, dans la coche « Tests 
 
 describe('OBA.12 le catalogue', () => {
   test('OBA.12 OUTILS_ACHATS compte 68 outils (112, puis 113, puis C5-2) ; les trois suivent prendre_en_compte_erreur dans l’ordre ; stricts ; profils ; schémas exacts', () => {
-    assert.equal(OUTILS_ACHATS.length, 84); // 198 (R9d) : + defaire_meme_facture_achat ; 195 : + rapport_categories_achat ; 23/12/2026 : - valider_facture_achat ; 145 (PR B2) : + choisir_agence_facture_achat ; 137 (PR 2b) : + cout_hausses_fournisseurs_achat, regler_reference_negociation_achat ; 159 (AG1b) : + completer_siren_fournisseur_achat ; 143 : + changer_agence_facture_achat ; 140 (B6b) : + les trois outils de la relecture par le code ; B6a : + essayer_refaire_cadres_achat, lancer_refaire_cadres_achat ; // 118 (NG1) : + accepter_hausses_achat ; 117 (18/12/2026) : − archiver_facture_achat ; C5-2 : + les neuf écritures des articles ; 113 : + rejeter_facture_achat, annuler_rejet_facture_achat ; C5-3 : + deux outils ; 66 + 2 = 68 : AF6
+    assert.equal(OUTILS_ACHATS.length, 87); // 206 : + supprimer_piece_achat, remettre_piece_achat, lister_supprimes_achat ; 198 (R9d) : + defaire_meme_facture_achat ; 195 : + rapport_categories_achat ; 23/12/2026 : - valider_facture_achat ; 145 (PR B2) : + choisir_agence_facture_achat ; 137 (PR 2b) : + cout_hausses_fournisseurs_achat, regler_reference_negociation_achat ; 159 (AG1b) : + completer_siren_fournisseur_achat ; 143 : + changer_agence_facture_achat ; 140 (B6b) : + les trois outils de la relecture par le code ; B6a : + essayer_refaire_cadres_achat, lancer_refaire_cadres_achat ; // 118 (NG1) : + accepter_hausses_achat ; 117 (18/12/2026) : − archiver_facture_achat ; C5-2 : + les neuf écritures des articles ; 113 : + rejeter_facture_achat, annuler_rejet_facture_achat ; C5-3 : + deux outils ; 66 + 2 = 68 : AF6
     const i = OUTILS_ACHATS.indexOf(prendre_en_compte_erreur);
     assert.deepEqual(OUTILS_ACHATS.slice(i + 1, i + 4), TROIS);
     for (const o of TROIS) assert.equal(o.stricte, true, o.nom);
@@ -459,5 +459,15 @@ describe('OBA.12 le catalogue', () => {
     assert.match(annuler_ordre_traitee_achat.description, /enVigueur/);
     for (const o of TROIS.slice(1)) assert.match(o.description, /restaurer_depuis_audit ne l'annule pas ; seul annuler_ordre_traitee_achat le défait, lot par lot\.$/, o.nom);
     for (const o of TROIS) await assert.rejects(async () => o.executer({ email: JEROME, args: ARGS[o.nom], achats: () => null }), (x) => x.message === MESSAGE_ACHATS_PAS_BRANCHES);
+  });
+  test('C-6 les deux ordres en bloc disent « comptées » ; les noms d’arguments et la valeur acceptees_avant ne changent pas', () => {
+    for (const o of [essayer_ordre_traitee_achat, lancer_ordre_traitee_achat]) {
+      const textes = [o.description, ...Object.values(o.schema).map((c) => c.description ?? '')].join(' ');
+      assert.doesNotMatch(textes, /acceptée/i, o.nom);
+      for (const nom of ['filtre', 'accepteeAvant']) assert.ok(nom in o.schema, `${o.nom} ${nom}`);
+    }
+    assert.match(essayer_ordre_traitee_achat.description, /comptées ou à valider/);
+    assert.match(essayer_ordre_traitee_achat.schema.filtre.description, /les factures comptées avant une date/);
+    assert.equal(essayer_ordre_traitee_achat.schema.filtre.safeParse('acceptees_avant').success, true);
   });
 });

@@ -308,14 +308,14 @@ describe('Contenu', () => {
     const cles = (o) => Object.keys(o).sort();
     const t = await lireAssistant(p, TABLEAU);
     assert.deepEqual(cles(t), ['aujourdhui', 'bandeau', 'lignes', 'limite', 'mois', 'mois_courant', 'onglets', 'page', 'total_lignes', 'totaux', 'tronque', 'vue', 'vues']);
-    for (const l of t.lignes) assert.deepEqual(cles(l), ['a_confirmer', 'date_a_verifier', 'date_piece', 'ecart_paye', 'echeance', 'echeance_id', 'etat', 'etiquette', 'famille', 'ligne_id', 'meme_payee', 'montant', 'moyen', 'nb_parts', 'nom', 'numero', 'origine', 'paye_en', 'rang', 'regle_le', 'report', 'sans_date', 'sans_montant', 'sens', 'urgent']);
+    for (const l of t.lignes) assert.deepEqual(cles(l), ['a_confirmer', 'date_a_verifier', 'date_piece', 'ecart_paye', 'echeance', 'echeance_id', 'etat', 'etiquette', 'ligne_id', 'meme_payee', 'montant', 'moyen', 'nb_parts', 'nom', 'numero', 'origine', 'paye_en', 'rang', 'regle_le', 'report', 'sans_date', 'sans_montant', 'sens', 'urgent']);
     const pr = await lireAssistant(p, PREVISION, { detail: true });
     assert.deepEqual(cles(pr), ['a_payer_fin_mois', 'a_recevoir_fin_mois', 'aujourdhui', 'dont_en_retard', 'fin_mois', 'fin_repetitions', 'lignes', 'nb_a_recevoir_sans_date', 'nb_sans_date', 'paye_depuis', 'recu_depuis', 'rubriques', 'saisie', 'semaines', 'solde_calcule', 'va_rester']);
     for (const l of Object.values(pr.lignes)) assert.deepEqual(cles(l), ['a_confirmer', 'date_echeance', 'echeance_id', 'en_retard', 'montant', 'nom', 'numero', 'regle', 'urgent']);
     for (const s of pr.semaines) assert.deepEqual(cles(s), ['a_payer', 'a_recevoir', 'debut', 'fin', 'rang', 'solde_fin']);
     const so = await lireAssistant(p, SOC);
     assert.deepEqual(cles(so), ['societes']);
-    for (const s of so.societes) assert.deepEqual(cles(s), ['derniere_activite', 'famille', 'fournisseur_nom', 'id', 'nb_lignes', 'nb_repetitions', 'nb_societes', 'nom', 'sens']);
+    for (const s of so.societes) assert.deepEqual(cles(s), ['derniere_activite', 'fournisseur_nom', 'id', 'nb_lignes', 'nb_repetitions', 'nb_societes', 'nom', 'sens']);
     const re = await lireAssistant(p, REP);
     assert.deepEqual(cles(re), ['aujourdhui', 'repetitions']);
     for (const r of re.repetitions) assert.deepEqual(cles(r), ['arretee', 'avoir', 'id', 'jour', 'montant', 'montant_prochain', 'moyen', 'nb_lignes', 'periodicite', 'prochaine_le', 'prochaine_ligne', 'sens', 'societe_nom']);
@@ -377,10 +377,18 @@ describe('Contenu', () => {
     const vide = await lireAssistant(service({ base: fausseBase({ donnees: { ...DONNEES, resume: { fin_mois: '2026-12-31', nb_sans_date: 0 }, semaines: [], previsionLignes: [] } }) }), PREVISION);
     assert.deepEqual([vide.saisie, vide.va_rester, vide.solde_calcule, vide.a_payer_fin_mois], [null, null, null, null]);
   });
+  test('SF-5 l’assistant ne rend plus la famille (sociétés et échéancier), ni dans la description de l’outil', async () => {
+    const societes = SOCIETES.map((s) => ({ ...s, famille: 'cotisations' }));
+    const p = service({ base: fausseBase({ donnees: { ...DONNEES, societes, lignes: LIGNES.map((l) => ({ ...l, famille: 'tva' })) } }) });
+    const reponses = [await lireAssistant(p, SOC), await lireAssistant(p, TABLEAU)];
+    assert.doesNotMatch(JSON.stringify(reponses), /famille|cotisations|"tva"/i);
+    const { lister_societes_tresorerie: outil } = await import('../functions/src/mcp/outils/tresorerie.js');
+    assert.doesNotMatch(outil.description, /famille/i);
+  });
   test('M1.27 sociétés et dépenses qui reviennent : les lignes de la porte, les salaires regroupés', async () => {
     const so = (await lireAssistant(service(), SOC)).societes;
     assert.deepEqual(so.map((s) => s.nom), ['Salaires', 'Société A', 'Zèbre SARL']);
-    assert.deepEqual(so[0], { id: null, nom: 'Salaires', sens: 'fournisseur', famille: 'normal', fournisseur_nom: null, nb_lignes: 5, nb_repetitions: 1, derniere_activite: '2026-12-02', nb_societes: 2 });
+    assert.deepEqual(so[0], { id: null, nom: 'Salaires', sens: 'fournisseur', fournisseur_nom: null, nb_lignes: 5, nb_repetitions: 1, derniere_activite: '2026-12-02', nb_societes: 2 });
     assert.equal(so[1].nb_societes, 1);
     const re = (await lireAssistant(service(), REP)).repetitions;
     assert.deepEqual(re.map((r) => r.societe_nom), ['Salaires', 'Société A']);
@@ -399,7 +407,7 @@ describe('Contenu', () => {
     for (const piege of [...PIEGES, 'Piège']) assert.ok(!texte.includes(piege), piege);
     const t = await lireAssistant(service(), TABLEAU);
     const s = t.lignes.find((l) => l.nom === 'Salaires');
-    assert.deepEqual([s.montant, s.nb_parts, s.numero, s.date_piece, s.echeance_id, s.ligne_id, s.origine, s.rang, s.famille, s.urgent], ['-3200.00', 2, null, null, null, null, null, 1, 'normal', true]);
+    assert.deepEqual([s.montant, s.nb_parts, s.numero, s.date_piece, s.echeance_id, s.ligne_id, s.origine, s.rang, s.urgent], ['-3200.00', 2, null, null, null, null, null, 1, true]);
     assert.equal(t.totaux.a_payer, '3300.00');
     assert.deepEqual(t.lignes.map((l) => l.nom), ['Salaires', 'Société A', 'Société B', 'Zèbre SARL'], 'rangée d\'après « Salaires », pas à la place d\'un membre');
     const p = await lireAssistant(service(), PREVISION, { detail: true });

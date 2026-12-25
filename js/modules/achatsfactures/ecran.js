@@ -17,6 +17,7 @@ import { annoncerCompteur } from '../../os/badges.js';
 import { CLE_COMPTEUR_FACTURES, nombreAExaminer } from './compteur-menu.js';
 import { clientBase, actionsBase, verifierAcces } from '../../os/acces-base.js';
 import { memoireFactures } from './memoire.js';
+import { demanderRecalculControles } from './recalcul-ouverture.js';
 import { cleInstantane, memesDonnees, texteRelectureImpossible } from '../achatscommun/instantanes.js';
 import { enteteListe, barreListe, boutonVue, phraseListe } from '../crm/barre-liste.js';
 import { texteAcces } from '../achatscommun/etat.js';
@@ -31,6 +32,7 @@ import { estIdDeVuePerso } from '../achatscommun/preferences-listes.js';
 import { MOTS_ETAPE } from './affectation-mots.js';
 import { estRejetee, dateDecision, textePourcent, CHOIX_FILTRE_AVANCEMENT, CHOIX_FILTRE_CONTROLES, CRITERES_TRI, CRITERES_VIDES, LIBELLE_STATUT, MOT_REJETEE, COLONNES_AVANCEMENT_FILTRE, SANS_FOURNISSEUR, STATUTS, colonneFiltree, dateFr, dateHeureFr, dateJourFichier, eurosFacture, filtrer, lireTri, nomChantier, nomFournisseurAffiche, titreNomFournisseur, nomFiltreFournisseur, nombreFiltres, retirerCritere, texteTri, OPTIONS_FILTRE_TESTS, proposerFiltreTests, trier, triApresClicColonne, valeursDeFiltre, DUREE_MESSAGE, MESSAGE_ANALYSES_NON_LUES, MESSAGE_PEUT_ETRE_ANCIENNE, MESSAGE_LISTE_INCOMPLETE, MESSAGE_ERREUR_PAR_DEFAUT, BULLES_FACTURE, lecturePasFinie, texteBandeauLimite } from './logique.js';
 import { ouvrirAjoutFacture, surFactureAjoutee } from './ajout-facture.js';
+import { MOTS_SUPPRESSION, demanderSuppression, direSupprime, ouvrirSupprimes } from './suppression.js';
 import { listeACases, enListeDeroulante } from '../../os/liste-a-cases.js';
 import { groupeContient, groupeIntervalle, groupeOuiNon, amenerGroupe, entonnoirColonne } from '../../os/filtres-colonnes.js';
 import { noterFavori } from '../achatscommun/favoris-partages.js';
@@ -75,7 +77,8 @@ const COLONNES_VUES = [
 export const BULLE_AVANCEMENT_NON_LU = 'Avancement pas encore calculé pour cette facture : ouvre-la pour le voir.';
 export const BULLE_AVANCEMENT_ABSENT = 'Avancement pas encore disponible sur cette base : ouvre la facture pour le voir.';
 export const BULLE_AVANCEMENT_PANNE = 'Avancement indisponible pour l\u2019instant';
-const BULLES_AVANCEMENT = { bons: MOTS_ETAPE.bulleBons, sans_montant: MOTS_ETAPE.bulleSansMontant, sans_ligne: MOTS_ETAPE.bulleSansLigneCategories, non_lu: BULLE_AVANCEMENT_NON_LU, panne: BULLE_AVANCEMENT_PANNE };
+export const BULLE_BL_PAS_DANS_LA_LISTE = 'La liste n’affiche pas encore l’avancement des bons.';
+const BULLES_AVANCEMENT = { bons: BULLE_BL_PAS_DANS_LA_LISTE, sans_montant: MOTS_ETAPE.bulleSansMontant, sans_ligne: MOTS_ETAPE.bulleSansLigneCategories, non_lu: BULLE_AVANCEMENT_NON_LU, panne: BULLE_AVANCEMENT_PANNE };
 
 /** Montre l'état de l'accès quand il n'est pas bon (connexion non réglée, badge à renouveler, réglages illisibles), avec le bouton qui convient. */
 export function dessinerEtatAcces(zone, etat, relancer) {
@@ -201,6 +204,7 @@ export function rendreEcran(conteneur, { vues = {}, memoire = memoireFactures } 
   let fichesLues = false; // P6 : les fiches fournisseurs ont été lues en entier (sinon un clic de ligne ne sait pas dans quel onglet ranger la facture)
   let testsLus = false; // A64 : la vue des factures de test (036) a été lue : menu « Marquer comme test » et filtre « Tests »
   let favorisDispo = false;
+  let supprimes = null; // 206 : les pièces supprimées ; null = pas installé : ni « Supprimer » ni « Supprimés »
   let lecture = 'chargement'; // chargement | ok | erreur
   let messageLecture = '';
   let numeroLecture = 0; // chaque lecture prend un numéro ; une lecture plus récente rend la précédente caduque (sa réponse tardive est ignorée)
@@ -259,6 +263,7 @@ export function rendreEcran(conteneur, { vues = {}, memoire = memoireFactures } 
   const filtres = boutonFiltres({ auClic: ouvrirFiltres });
   const choixTri = selecteurTri({ options: criteresTri, valeur: tri.critere, sens: tri.sens, surChangement: (t) => changerTri({ critere: t.critere, sens: t.sens }) });
   const boutonExport = h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'exporter-factures' }, onclick: () => exporter() }, icone('download', { taille: 16 }), 'Exporter');
+  const boutonSupprimes = h('button', { type: 'button', class: 'bouton bouton-secondaire', hidden: true, dataset: { action: 'voir-supprimes' }, onclick: () => { voirSupprimes(); } }, icone('trash-2', { taille: 16 }), MOTS_SUPPRESSION.supprimes);
   const boutonAjout = h('button', { type: 'button', class: 'bouton bouton-principal', dataset: { action: 'ajouter-facture' }, onclick: () => (occupe ? null : ouvrirAjoutFacture()) }, icone('plus', { taille: 16 }), 'Facture');
   const barre = barreListe({
     recherche: { placeholder: 'Rechercher une facture', libelleAria: 'Rechercher une facture', valeur: criteres.recherche, surSaisie: (v) => { criteres = { ...criteres, recherche: v }; rendre(); } },
@@ -272,13 +277,14 @@ export function rendreEcran(conteneur, { vues = {}, memoire = memoireFactures } 
   }
 
   conteneur.replaceChildren(h('div', { class: 'page page-liste page-affaires page-achats-factures', dataset: { module: 'achats' } },
-    enteteListe({ titre: zoneTitre, compteur, actions: [boutonExport, boutonAjout] }),
+    enteteListe({ titre: zoneTitre, compteur, actions: [boutonSupprimes, boutonExport, boutonAjout] }),
     avisVue, barre.element, alerteListe, avis, erreurAction, zone));
 
   const montrerErreurAction = (message) => { erreurAction.textContent = message ?? ''; erreurAction.hidden = !message; };
   const majChampRecherche = () => { if (barre.champ.value !== criteres.recherche) barre.champ.value = criteres.recherche; };
 
   // ------------------------------------------------------------ lecture
+  let recalculDemande = false; // A2a : une seule demande de recalcul des contrôles par ouverture de l'écran
   async function verifier(forcer = false, enArrierePlan = false) {
     // PERF1 · P1 : avec un instantané, la liste est déjà affichée : ni rond ni texte de chargement, la lecture se fait en arrière-plan.
     if (!enArrierePlan) { etatAcces = 'chargement'; lecture = 'chargement'; rendre(); }
@@ -286,14 +292,18 @@ export function rendreEcran(conteneur, { vues = {}, memoire = memoireFactures } 
     try { etat = (await verifierAcces(forcer)).etat; } catch (e) { console.warn('Accès à la base : vérification impossible', e?.code ?? e?.message); }
     if (!vivant) return;
     etatAcces = etat;
-    if (etat === 'connecte') { void prefs.charger(); await charger(enArrierePlan, enArrierePlan); } else { memoire?.oublier(cleMemoire()); relectureRatee = false; rendre(); }
+    if (etat === 'connecte') {
+      void prefs.charger();
+      if (!recalculDemande) { recalculDemande = true; void demanderRecalculControles(clientBase()); } // sans attendre : la liste ne dépend pas de la réponse
+      await charger(enArrierePlan, enArrierePlan);
+    } else { memoire?.oublier(cleMemoire()); relectureRatee = false; rendre(); }
   }
 
   /** Range le dernier état lu de la liste dans la mémoire du module (PERF1 · P1). */
   let epoqueLecture; // l'époque des écritures au départ de la lecture (relecture Fable : une lecture partie avant une écriture n'est jamais rangée)
   function garderInstantane() {
     if (lecture !== 'ok' || etatAcces !== 'connecte') return;
-    memoire?.garder(cleMemoire(), { toutes, complete, analysesLues, messageLecture, testsLus, limiteLecture, fichesLues, essais, pastilles, favorisDispo, favorisLus, allume,
+    memoire?.garder(cleMemoire(), { toutes, complete, analysesLues, messageLecture, testsLus, limiteLecture, fichesLues, essais, pastilles, favorisDispo, favorisLus, allume, supprimes,
       prefs: prefs.instantane() ?? instantane?.valeur?.prefs ?? null }, { epoque: epoqueLecture, lueA: luA });
   }
 
@@ -315,14 +325,15 @@ export function rendreEcran(conteneur, { vues = {}, memoire = memoireFactures } 
     }
     if (!vivant || numero !== numeroLecture) return;
     // « Même contenu » : les lignes de quelques factures seulement (celles qui ont une voisine de même total), lues en même temps que le reste ; absent ou en échec : contrôle gris, jamais vert.
-    const [nb, fa, es, qui, ct, ir, pa, ba] = await Promise.allSettled([d.chargerNombreLignes(lue.liste), d.chargerFavoris(),
+    const [nb, fa, es, qui, ct, ir, pa, ba, su] = await Promise.allSettled([d.chargerNombreLignes(lue.liste), d.chargerFavoris(),
       typeof d.chargerEssais === 'function' ? d.chargerEssais() : Promise.resolve(null), chargerIdentiteEspace(),
       lignesContenuDeLaListe(d, lue.liste, { analysesLues: lue.analysesLues, complete: lue.complete }),
       typeof d.chargerIbansReconnus === 'function' ? d.chargerIbansReconnus() : Promise.resolve([]),
       typeof d.chargerPointsAcquittes === 'function' ? d.chargerPointsAcquittes() : Promise.resolve(null), // Acquitter 2 : lecture en échec, les points restent allumés
-      typeof d.chargerBonsAilleurs === 'function' ? d.chargerBonsAilleurs() : Promise.resolve(undefined)]); // 179 : vue absente = pas de contrôle ; panne = contrôle non fait
+      typeof d.chargerBonsAilleurs === 'function' ? d.chargerBonsAilleurs() : Promise.resolve(undefined), // 179 : vue absente = pas de contrôle ; panne = contrôle non fait
+      typeof d.chargerSupprimes === 'function' ? d.chargerSupprimes() : Promise.resolve(null)]); // 206
     if (!vivant || numero !== numeroLecture) return;
-    const avant = arrierePlan ? [toutes, complete, analysesLues, testsLus, limiteLecture, fichesLues, essais, pastilles, favorisDispo, favorisLus, allume] : null;
+    const avant = arrierePlan ? [toutes, complete, analysesLues, testsLus, limiteLecture, fichesLues, essais, pastilles, favorisDispo, favorisLus, allume, supprimes] : null;
     toutes = lue.liste; complete = lue.complete; analysesLues = lue.analysesLues; messageLecture = lue.complete ? '' : lue.message;
     testsLus = lue.testsLus === true;
     allume = lue.allume === true;
@@ -336,6 +347,8 @@ export function rendreEcran(conteneur, { vues = {}, memoire = memoireFactures } 
     const reconnus = indexerIbansReconnus(reconnusValables(ir.status === 'fulfilled' ? ir.value : [], originesDeLaListe(toutes)));
     pastilles = calculerPastilles(toutes, nb.status === 'fulfilled' ? nb.value : null, complete, analysesLues, qui.status === 'fulfilled' ? qui.value : null, essais, ct.status === 'fulfilled' ? ct.value : null, reconnus, lue.agences ?? null, agenceRetenue, indexerPointsAcquittes(pa.status === 'fulfilled' ? pa.value : null), indexerBonsAilleurs(ba.status === 'fulfilled' ? ba.value : null));
     if (allume) pastilles = Object.fromEntries(toutes.map((f) => [f.id, pastilleSansValidation(f, pastilles[f.id])]).filter(([, p]) => p));
+    supprimes = su.status === 'fulfilled' ? su.value : supprimes; // une panne ne fait pas disparaître les boutons
+    majBoutonSupprimes();
     favorisDispo = fa.status === 'fulfilled';
     favorisLus = favorisDispo ? fa.value : null;
     if (favorisDispo) favoris.charger(fa.value);
@@ -345,7 +358,7 @@ export function rendreEcran(conteneur, { vues = {}, memoire = memoireFactures } 
     const aExaminer = nombreAExaminer(toutes, complete);
     if (aExaminer !== null) annoncerCompteur(CLE_COMPTEUR_FACTURES, aExaminer); // le compteur du menu suit la liste lue (A21), sans nouvelle lecture
     // PERF1 · P1 : une relecture d'arrière-plan qui rend les mêmes données ne redessine rien (aucun clignotement).
-    if (!etaitRatee && avant !== null && memesDonnees(avant, [toutes, complete, analysesLues, testsLus, limiteLecture, fichesLues, essais, pastilles, favorisDispo, favorisLus, allume])) return;
+    if (!etaitRatee && avant !== null && memesDonnees(avant, [toutes, complete, analysesLues, testsLus, limiteLecture, fichesLues, essais, pastilles, favorisDispo, favorisLus, allume, supprimes])) return;
     rendre();
   }
 
@@ -365,6 +378,7 @@ export function rendreEcran(conteneur, { vues = {}, memoire = memoireFactures } 
         ouvrirMenu(e.currentTarget, [
           { libelle: 'Examiner', icone: 'file-text', action: () => ouvrirExaminer(f) },
           ...entreesTest(f),
+          ...(supprimes === null ? [] : [{ libelle: MOTS_SUPPRESSION.supprimer, icone: 'trash-2', action: () => supprimerLigne(f) }]),
         ]);
       },
       onkeydown: (e) => e.stopPropagation(),
@@ -590,6 +604,28 @@ export function rendreEcran(conteneur, { vues = {}, memoire = memoireFactures } 
     if (vivant) { toast(voulu ? 'Facture marquée « test »' : 'Ce n’est plus une facture de test', { duree: DUREE_MESSAGE }); refocaliser(f.id, 'menu-facture'); }
   }
 
+  // ------------------------------------------------------------ 206 : supprimer avec une trace, remettre
+  function majBoutonSupprimes() { boutonSupprimes.hidden = !supprimes?.length; }
+
+  async function supprimerLigne(f) {
+    if (occupe) return;
+    montrerErreurAction(null);
+    const corps = await demanderSuppression('facture', [nomFournisseurAffiche(f), f.numero].filter(Boolean).join(' · '));
+    if (!corps || !vivant) return;
+    occupe = true; rendre();
+    try { await donnees().supprimerFacture(f.id, corps); } catch (e) {
+      montrerErreurAction(e instanceof Error && e.message ? e.message : MESSAGE_ERREUR_PAR_DEFAUT); occupe = false; await charger(true); return;
+    }
+    occupe = false; await charger(true);
+    direSupprime('facture', async () => { await donnees().remettrePiece({ objet_type: 'facture', objet_id: f.id }); if (vivant) await charger(true); });
+  }
+
+  async function voirSupprimes() {
+    let change = false;
+    await ouvrirSupprimes(supprimes ?? [], async (piece) => { await donnees().remettrePiece(piece); change = true; });
+    if (change && vivant) await charger(true);
+  }
+
   function exporter() {
     if (dernier.affiches.length === 0) return;
     telechargerTexte(nomFichierExport(dateJourFichier()), facturesCsv(dernier.affiches, { allume }));
@@ -605,7 +641,8 @@ export function rendreEcran(conteneur, { vues = {}, memoire = memoireFactures } 
   if (instantane?.valeur) {
     const v = instantane.valeur;
     toutes = v.toutes ?? []; complete = v.complete !== false; analysesLues = v.analysesLues !== false; messageLecture = v.messageLecture ?? ''; testsLus = v.testsLus === true;
-    limiteLecture = v.limiteLecture ?? null; fichesLues = v.fichesLues === true; essais = v.essais ?? null; pastilles = v.pastilles ?? {}; favorisDispo = v.favorisDispo === true; favorisLus = v.favorisLus ?? null; allume = v.allume === true;
+    limiteLecture = v.limiteLecture ?? null; fichesLues = v.fichesLues === true; essais = v.essais ?? null; pastilles = v.pastilles ?? {}; favorisDispo = v.favorisDispo === true; favorisLus = v.favorisLus ?? null; allume = v.allume === true; supprimes = v.supprimes ?? null;
+    majBoutonSupprimes();
     if (favorisDispo && favorisLus) favoris.charger(favorisLus);
     if (!testsLus && criteres.tests) criteres = { ...criteres, tests: '' };
     etatAcces = 'connecte'; lecture = 'ok'; luA = instantane.quand; epoqueLecture = memoire.epoque();
