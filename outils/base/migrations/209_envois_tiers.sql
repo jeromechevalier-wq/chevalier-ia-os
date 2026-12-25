@@ -205,12 +205,16 @@ select e.espace_id, e.id as envoi_id, e.ordre, e.lot_id, l.ordre as lot_ordre, l
            min(x.quand) filter (where x.type = 'appel_lance') as appel_le,
            bool_or(x.type = 'parti') as parti,
            count(*) filter (where x.type = 'relu_introuvable')::integer as nb_introuvables,
-           -- B9 : deux relectures qui ne retrouvent rien, séparées d'au moins 5 minutes.
-           coalesce(max(x.quand) filter (where x.type = 'relu_introuvable') - min(x.quand) filter (where x.type = 'relu_introuvable') >= interval '5 minutes', false) as introuvables_ecartes,
+           -- B9 : deux relectures qui ne retrouvent rien, séparées d'au moins 5 minutes, SANS relecture « trouvé » (avec un écart) entre elles : celles d'avant ne comptent plus.
+           coalesce(max(x.quand) filter (where x.type = 'relu_introuvable' and x.ordre > t.dernier_trouve)
+                    - min(x.quand) filter (where x.type = 'relu_introuvable' and x.ordre > t.dernier_trouve) >= interval '5 minutes', false) as introuvables_ecartes,
            (array_agg(x.detail order by x.ordre desc) filter (where x.type = 'parti'))[1] as detail_parti,
            (array_agg(x.detail order by x.ordre desc) filter (where x.type in ('refuse', 'a_verifier', 'relu_introuvable', 'envoye_verifie')))[1] as detail_dernier,
            (array_agg(x.type order by x.ordre desc) filter (where x.type in ('refuse', 'a_verifier', 'relu_introuvable', 'envoye_verifie')))[1] as dernier_type
-      from public.envois_evenements x where x.espace_id = e.espace_id and x.envoi_id = e.id
+      from public.envois_evenements x
+     cross join (select coalesce(max(y.ordre), 0) as dernier_trouve from public.envois_evenements y
+                  where y.espace_id = e.espace_id and y.envoi_id = e.id and y.type = 'a_verifier' and y.detail ? 'ecart') t
+     where x.espace_id = e.espace_id and x.envoi_id = e.id
   ) ev on true;
 comment on view public.v_envois_tiers is 'Chaque envoi avec son état calculé : prepare, non_parti, en_cours, a_verifier, refuse, envoye_verifie ou remplace.';
 
@@ -242,19 +246,29 @@ with depart as (
 ), parts as (
   select f.*, x.cle, x.ligne_id, coalesce(x.bon_numero, b.numero) as bon, x.ou, x.cible_id, x.categorie, x.sans_categorie, x.illisible, x.montant_ht, x.rang_ligne,
          coalesce(l.designation, case x.rangee when 'reste' then 'Reste non réparti' else 'Facture entière' end) as designation,
-         coalesce(x.quantite, l.quantite, 1) as quantite
+         coalesce(x.quantite, l.quantite, 1) as quantite, x.changee
     from f
     cross join lateral (
-      select coalesce(a.ligne_id::text, a.rangee) || ':' || coalesce(a.chantier_id::text, a.ou) as cle, a.ligne_id, a.rangee, max(a.bon_numero) as bon_numero, a.ou,
-             a.chantier_id as cible_id, min(a.categorie) as categorie, bool_or(a.categorie is null) as sans_categorie, bool_or(a.part_montant_ht is null) as illisible,
-             sum(a.part_montant_ht)::numeric(12,2) as montant_ht, sum(a.part_quantite) as quantite, min(a."position") as rang_ligne
-        from (select * from public.v_affectation_lignes v where v.facture_id = f.objet_id offset 0) a
-       where a.ou <> 'aucun'
-       group by a.ligne_id, a.rangee, a.ou, a.chantier_id
+      -- Toutes les parts d'aujourd'hui de la facture (« aucun » compris), lues une fois.
+      with actuel as materialized (
+        select coalesce(a.ligne_id::text, a.rangee) || ':' || coalesce(a.chantier_id::text, a.ou) as cle, a.ligne_id, a.rangee, max(a.bon_numero) as bon_numero, a.ou,
+               a.chantier_id as cible_id, min(a.categorie) as categorie, bool_or(a.categorie is null) as sans_categorie, bool_or(a.part_montant_ht is null) as illisible,
+               sum(a.part_montant_ht)::numeric(12,2) as montant_ht, sum(a.part_quantite) as quantite, min(a."position") as rang_ligne
+          from (select * from public.v_affectation_lignes v where v.facture_id = f.objet_id offset 0) a
+         group by a.ligne_id, a.rangee, a.ou, a.chantier_id
+      ), changees as (
+        -- Une part déjà envoyée qui n'a plus la même clé ou le même montant : la ligne a changé depuis l'envoi.
+        select split_part(g.cle, ':', 1) as ligne from deja g
+         where g.espace_id = f.espace_id and g.objet_id = f.objet_id and not exists (select 1 from actuel a where a.cle = g.cle and a.montant_ht = g.montant_ht)
+      )
+      -- Ligne changée : elle ne repart pas. Ligne disparue (relue autrement) : toute la facture attend.
+      select a.*, exists (select 1 from changees c where c.ligne = split_part(a.cle, ':', 1)
+                            or not exists (select 1 from actuel a2 where split_part(a2.cle, ':', 1) = c.ligne)) as changee
+        from actuel a
     ) x
     left join public.lignes_facture_detail l on l.id = x.ligne_id and l.facture_id = f.objet_id
     left join lateral (select bl.numero from public.bons_de_facture(f.objet_id) bl where l."position" between bl.premiere_ligne and bl.derniere_ligne order by bl.rang limit 1) b on true
-   where f.statut = 'acceptee' and (x.illisible or x.montant_ht <> 0)
+   where f.statut = 'acceptee' and x.ou <> 'aucun' and (x.illisible or x.montant_ht <> 0)
      and not exists (select 1 from deja g where g.espace_id = f.espace_id and g.objet_id = f.objet_id and g.cle = x.cle)
 ), tout as (
   select p.*,
@@ -264,7 +278,7 @@ with depart as (
          bool_or(p.illisible) over w as un_illisible
     from parts p window w as (partition by p.espace_id, p.objet_id)
   union all
-  select f.*, null::text, null::uuid, null::text, null::text, null::uuid, null::text, false, false, f.montant_objet::numeric(12,2), null::integer, null::text, null::numeric,
+  select f.*, null::text, null::uuid, null::text, null::text, null::uuid, null::text, false, false, f.montant_objet::numeric(12,2), null::integer, null::text, null::numeric, false,
          coalesce(f.montant_objet, 0), false, false, false
     from f where f.statut = 'a_valider'
 )
@@ -282,6 +296,7 @@ select t.espace_id, t.objet_id, t.numero, t.date_objet, t.fournisseur_id, t.four
          -- Ce qui est déjà parti plus ce qui reste dépasse la facture : elle a changé depuis l'envoi. Rien n'est renvoyé.
          when coalesce((select sum(g.montant_ht) from deja g where g.espace_id = t.espace_id and g.objet_id = t.objet_id), 0) > 0
               and coalesce((select sum(g.montant_ht) from deja g where g.espace_id = t.espace_id and g.objet_id = t.objet_id), 0) + t.reste_ht > t.montant_objet + 0.005 then 'modifiee'
+         when t.changee then 'modifiee'
          when t.a_choisir then 'chantier_a_choisir'
          when t.sans_cat then 'categorie'
          when t.ou = 'stock' then 'stock'
@@ -375,6 +390,18 @@ begin
         raise exception 'Les achats ont changé depuis le récapitulatif : relis-le.' using errcode = 'P0001', detail = 'contenu_change';
       end if;
     end loop;
+  end if;
+
+  -- B2, sur les deux chemins : une part déjà envoyée ne repart pas, et une ligne qui a changé depuis son envoi non plus.
+  if exists (
+       select 1 from public.v_envois_tiers t join public.envois_tiers_parts o on o.espace_id = t.espace_id and o.envoi_id = t.envoi_id
+        where t.espace_id = v_espace and t.objet_id = v_objet and t.etat = 'envoye_verifie'
+          and exists (select 1 from jsonb_array_elements(v -> 'parts') x
+                       where split_part(x ->> 'cle', ':', 1) = split_part(o.cle, ':', 1)
+                         and (x ->> 'cle' = o.cle or o.montant_ht is distinct from
+                                (select sum(z.part_montant_ht) from public.v_affectation_lignes z
+                                  where z.facture_id = v_objet and coalesce(z.ligne_id::text, z.rangee) || ':' || coalesce(z.chantier_id::text, z.ou) = o.cle)))) then
+    raise exception 'Cette ligne a déjà été envoyée' using errcode = 'P0001', detail = 'deja_envoyee';
   end if;
 
   -- B1 : le rang d'essai. Un envoi de ce numéro qui existe encore (ou a réussi) interdit le numéro.

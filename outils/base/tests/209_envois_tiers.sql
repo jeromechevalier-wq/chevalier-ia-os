@@ -315,6 +315,94 @@ do $$ declare e uuid; begin
 end $$;
 reset role;
 
+-- ------------------------------------------------------------------ B-1 (relecture) : une ligne envoyée qui change de destination ne repart jamais
+reset role; select pg_temp.facture('F-8', array[100, 200, 300], pg_temp.id('A'));
+select pg_temp.voie_personne();
+create or replace function pg_temp.ligne(p_nom text, p_pos int) returns uuid language sql as $$
+  select l.id from public.lignes_facture_lues l where l.facture_id = pg_temp.id(p_nom) and l.position = p_pos and l.archive_le is null
+$$;
+create or replace function pg_temp.ranger(p_nom text, p_pos int, p_reponse text, p_chantier uuid default null) returns void language plpgsql as $$
+declare v_f uuid := pg_temp.id(p_nom); v_l uuid := pg_temp.ligne(p_nom, p_pos);
+begin
+  perform public.affecter_facture(v_f, 'ou', 'ligne', null, v_l, p_pos, p_reponse, p_chantier, null, null,
+    (select e.ordre from public.v_affectation_endroits e where e.facture_id = v_f and e.question = 'ou' and e.niveau = 'ligne' and e.bon_numero is null and e.ligne_id = v_l),
+    (select i.chantier_id from public.factures_identite i where i.id = v_f), 'alice@exemple.test');
+end $$;
+grant execute on function pg_temp.ligne(text, int), pg_temp.ranger(text, int, text, uuid) to public;
+do $$ declare v_lot uuid; e uuid; v jsonb; v_force jsonb; begin
+  perform pg_temp.ranger('F-8', 3, 'aucun');
+  v_lot := pg_temp.lancer(jsonb_build_array(pg_temp.envoi('F-8', null, null, 1)));
+  e := pg_temp.envoi_de(v_lot);
+  perform pg_temp.ev(e, 'appel_lance'); perform pg_temp.ev(e, 'envoye_verifie');
+  perform pg_temp.egal(pg_temp.raisons('F-8'), 'ok:200.00', 'avant le changement');
+  perform pg_temp.ranger('F-8', 1, 'chantier', pg_temp.id('B'));
+  perform pg_temp.egal(pg_temp.raisons('F-8'), 'modifiee:100.00,ok:200.00', 'B-1 : la ligne déplacée ne repart pas');
+  -- Forcée : par le chemin ordinaire, puis le contrôle par ligne lui-même.
+  v := pg_temp.envoi('F-8', 'F-8-2');
+  select jsonb_set(v, '{parts}', jsonb_build_array(to_jsonb(p))) into v_force from (select a.cle, a.ligne_id, a.cible_id, a.cible_ref, a.categorie, a.designation, a.quantite, a.montant_ht
+    from public.v_envois_a_envoyer a where a.objet_id = pg_temp.id('F-8') and a.raison = 'modifiee') p;
+  perform pg_temp.egal(pg_temp.detail_de(format('select pg_temp.lancer(%L)', jsonb_build_array(v_force))), 'contenu_change', 'B-1 : refusée au clic');
+  perform pg_temp.egal(pg_temp.detail_de(format('select public.envois_noter(%L, %L, %L)', 'factice', v_force, 'alice@exemple.test')), 'contenu_change', 'B-1 : ni notée');
+end $$;
+
+-- ------------------------------------------------------------------ B9 : une relecture « trouvé » entre deux « introuvable » remet le compte à zéro ; B2 sur « remplace »
+reset role; select pg_temp.facture('F-9', array[110], pg_temp.id('A'));
+reset role; select pg_temp.facture('F-10', array[120, 130], pg_temp.id('A'));
+select pg_temp.voie_personne();
+do $$ declare v_lot uuid; e uuid; e2 uuid; begin
+  v_lot := pg_temp.lancer(jsonb_build_array(pg_temp.envoi('F-9')));
+  e := pg_temp.envoi_de(v_lot);
+  perform pg_temp.ev(e, 'appel_lance'); perform pg_temp.ev(e, 'relu_introuvable');
+  perform pg_temp.vieillir('envois_evenements', 6);
+  perform pg_temp.voie_robot();
+  perform public.envois_evenement(e, 'a_verifier', '{"ecart": "Montant."}');
+  perform pg_temp.voie_personne();
+  perform pg_temp.ev(e, 'relu_introuvable');
+  perform pg_temp.egal(pg_temp.detail_de(format('select pg_temp.lancer(%L)', jsonb_build_array(pg_temp.retenter(e)))), 'reessai_refuse', 'B9 : un « trouvé » entre les deux');
+  -- B2 : un envoi refusé, puis ses parts parties autrement (autre numéro) : le réessai de l'ancien est refusé.
+  v_lot := pg_temp.lancer(jsonb_build_array(pg_temp.envoi('F-10')));
+  e := pg_temp.envoi_de(v_lot);
+  perform pg_temp.ev(e, 'appel_lance'); perform pg_temp.ev(e, 'refuse');
+  v_lot := pg_temp.lancer(jsonb_build_array(pg_temp.envoi('F-10', 'F-10-9')));
+  e2 := pg_temp.envoi_de(v_lot);
+  perform pg_temp.ev(e2, 'appel_lance'); perform pg_temp.ev(e2, 'envoye_verifie');
+  perform pg_temp.egal(pg_temp.detail_de(format('select pg_temp.lancer(%L)', jsonb_build_array(pg_temp.retenter(e)))), 'deja_envoyee', 'B2 : sur « remplace »');
+end $$;
+
+-- ------------------------------------------------------------------ L5-01 : jamais un avoir, une facture de test, rejetée ou sans numéro
+reset role;
+create or replace function pg_temp.autre(p_nom text, p_numero text, p_montant numeric, p_type text default 'facture') returns uuid language plpgsql as $$
+declare v_f uuid;
+begin
+  set role porte;
+  perform pg_temp.devant('espace-a', 'alice@exemple.test', '');
+  perform pg_temp.robot('n8n');
+  insert into public.factures (fournisseur, numero, date_facture, montant_ht, montant_tva, montant_ttc, type_document, extraction)
+  values ('Fournisseur A', p_numero, current_date - 3, p_montant, 0, p_montant, p_type, jsonb_build_object('numero', p_numero, 'fournisseur', jsonb_build_object('siren', pg_temp.siren('7200031'))))
+  returning id into v_f;
+  perform public.remplacer_lignes_facture(v_f, jsonb_build_array(jsonb_build_object('reference_fournisseur', 'Z' || p_nom, 'designation', 'Article ' || p_nom, 'quantite', 1, 'unite', 'u',
+    'prix_unitaire_ht', p_montant, 'montant_ht', p_montant, 'taux_tva', 20)), 'n8n');
+  perform pg_temp.redevenir('porte', 'alice@exemple.test');
+  perform pg_temp.devant('espace-a', 'alice@exemple.test', 'ecran');
+  return pg_temp.garder(p_nom, v_f);
+end $$;
+grant execute on function pg_temp.autre(text, text, numeric, text) to public;
+select pg_temp.autre('AVOIR', 'AV-1', 140, 'avoir');
+reset role; select pg_temp.autre('SANSNUM', null, 150);
+reset role; select pg_temp.autre('REJET', 'RJ-1', 160);
+reset role; select pg_temp.facture('TEST-1', array[170], pg_temp.id('A'));
+select pg_temp.voie_personne();
+do $$ begin
+  update public.factures set statut = 'acceptee', etablissement_id = pg_temp.id('AG'), chantier_id = pg_temp.id('A'), decide_par = 'alice@exemple.test', decide_par_id = gen_random_uuid()
+   where id in (pg_temp.id('AVOIR'), pg_temp.id('SANSNUM'));
+  perform public.rejeter_facture(pg_temp.id('REJET'), 'erreur', 'Pas pour nous', null, 'a_valider', 'alice@exemple.test');
+  perform pg_temp.egal((select count(*)::int from public.v_envois_a_envoyer where objet_id = pg_temp.id('TEST-1')) > 0, true, 'témoin : avant la marque test');
+  perform public.marquer_test_facture(pg_temp.id('TEST-1'), true, 'alice@exemple.test');
+  perform pg_temp.egal((select string_agg(coalesce(numero, 'sans'), ',') from public.v_envois_a_envoyer
+    where objet_id in (pg_temp.id('AVOIR'), pg_temp.id('SANSNUM'), pg_temp.id('REJET'), pg_temp.id('TEST-1'))), null::text, 'L5-01');
+end $$;
+reset role;
+
 -- ------------------------------------------------------------------ Rejeu, retour arrière, remise en place
 select pg_temp.devant('', 'migration', 'migration');
 \ir ../migrations/209_envois_tiers.sql
