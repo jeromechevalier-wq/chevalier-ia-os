@@ -1,0 +1,35 @@
+/* Module Échéances. Jamais de rouge : « Bientôt » en jaune pâle, « Expiré » en orange avec un signe. */
+.page-echeances .ech-ligne-tri { display: flex; justify-content: flex-start; }
+.ech-pastille { display: inline-block; padding: 2px var(--esp-4); border-radius: 999px; font-size: var(--fs-menu); white-space: nowrap; margin-right: var(--esp-2); }
+.ech-pastille.ech-bientot { background: color-mix(in srgb, var(--jaune) 24%, transparent); color: var(--texte); }
+.ech-pastille.ech-expire { background: color-mix(in srgb, var(--attention) 20%, transparent); color: var(--attention); font-weight: var(--poids-moyen); }
+.ech-pastille.ech-rien, .ech-pastille.ech-autre { padding-left: 0; color: var(--texte2); }
+.ech-sous { display: block; }
+.ech-th { display: block; padding: var(--esp-3) var(--esp-5); }
+.tableau .col-action { text-align: right; white-space: nowrap; }
+.ech-lien { background: none; border: 0; padding: 0; color: var(--texte); font: inherit; cursor: pointer; text-align: left; }
+.ech-lien:hover { text-decoration: underline; }
+.ech-lien-or { color: var(--lien); }
+.ech-zero { font-size: 2rem; }
+.ech-depart { list-style: none; margin: 0; padding: 0; }
+.ech-depart li { display: flex; justify-content: space-between; align-items: center; gap: var(--esp-5); padding: var(--esp-3) 0; border-bottom: 1px solid var(--bordure); }
+.ech-depart-gestes { display: flex; align-items: center; gap: var(--esp-5); }
+.ech-formulaire { min-height: 0; }
+.dialogue-echeance .dialogue-corps { max-height: 70vh; overflow-y: auto; }
+.ech-fige { display: flex; align-items: center; gap: var(--esp-3); }
+.ech-fichiers-choix { display: flex; align-items: center; gap: var(--esp-5); flex-wrap: wrap; }
+.ech-fichiers-choisis, .ech-liens { list-style: none; margin: 0; padding: 0; }
+.ech-fichiers-choisis li { display: flex; align-items: center; justify-content: space-between; gap: var(--esp-4); overflow-wrap: anywhere; }
+.ech-fiche-tete { display: flex; align-items: center; gap: var(--esp-5); }
+.ech-fiche-tete h1 { overflow-wrap: anywhere; }
+.ech-fiche-icone { display: inline-flex; padding: var(--esp-4); border: 1px solid var(--bordure); border-radius: var(--rayon-carte); }
+.ech-ligne { display: flex; align-items: center; gap: var(--esp-5); padding: var(--esp-3) 0; border-bottom: 1px solid var(--bordure); }
+.ech-ligne > .etiquette { flex: 0 0 140px; margin: 0; }
+.ech-valeur { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.ech-actions { display: flex; gap: var(--esp-4); margin-top: var(--esp-5); }
+.ech-famille-gestes { display: flex; justify-content: space-between; align-items: center; gap: var(--esp-5); margin: var(--esp-4) 0; }
+.ech-interrupteur { display: inline-flex; align-items: center; gap: var(--esp-4); }
+.ech-eteint td:not(:last-child) { color: var(--texte2); }
+.page-echeances .cellule-nom { display: block; overflow-wrap: anywhere; }
+.dialogue-pdf-echeance { width: min(760px, 100%); }
+.page-echeances .titre-avec-aide, .page-echeances-materiel .titre-avec-aide { display: flex; align-items: center; gap: var(--esp-2); }

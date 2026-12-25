@@ -44,6 +44,11 @@ export const POSTES_DE_CHOSE = Object.freeze([
     fiche: Object.freeze({ titre: 'Fiche chantier', icone: 'folder-kanban' }),
     element: Object.freeze({ type: 'facture', titreProvisoire: 'Facture', icone: 'file-text', entreeMenu: 'achatsfactures/liste', segments: Object.freeze(['achatsfactures', 'chantier']), rangs: Object.freeze([2]) }),
   }),
+  // Une échéance (module Échéances) : sa fiche s'ouvre dans son onglet.
+  Object.freeze({
+    segments: Object.freeze(['echeances', 'fiche']), type: 'echeance', titreProvisoire: 'Échéance', rangs: Object.freeze([1]), famille: 'echeances',
+    fiche: Object.freeze({ titre: 'Fiche échéance', icone: 'file-text' }),
+  }),
   // Un rapprochement d'articles vers un article interne QUI N'EXISTE PAS ENCORE (« Nouvel article », étiquette « à créer ») : un seul sous-onglet fixe, « Rapprochement » ; à l'enregistrement, l'onglet est
   // remplacé par celui de l'article (`remplacerParCelui`). Quand l'article interne existe déjà, le rapprochement est un sous-onglet de SON onglet (élément `rapprochement` de la ligne `article`, plus bas).
   // Placée AVANT la ligne `article` : les deux partagent le début d'adresse `achatsarticles/rapprochement`, mais pas le nombre de segments (1 contre 2 après lui).
@@ -85,6 +90,7 @@ export const FAMILLES_DE_TRAVAIL = Object.freeze([
     principaux: Object.freeze([principal('factures', 'achatsfactures/liste', ['achatsfactures'], 'Factures'), principal('fournisseurs', 'achatsfournisseurs/liste', ['achatsfournisseurs'], 'Fournisseurs')]),
   }),
   Object.freeze({ id: 'articles', prefixes: Object.freeze(['achatsarticles']), defaut: 'achatsarticles/liste', principaux: Object.freeze([principal('articles', 'achatsarticles/liste', ['achatsarticles'], 'Articles')]) }),
+  Object.freeze({ id: 'echeances', prefixes: Object.freeze(['echeances/liste', 'echeances/fiche']), defaut: 'echeances/liste', principaux: Object.freeze([principal('echeances', 'echeances/liste', ['echeances/liste', 'echeances/fiche'], 'Échéances')]) }),
   Object.freeze({ id: FAMILLE_RECHERCHE, prefixes: Object.freeze([]), defaut: null, principaux: Object.freeze([]) }),
 ]);
 
