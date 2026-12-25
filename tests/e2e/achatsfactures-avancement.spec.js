@@ -182,7 +182,7 @@ test('L8 la fiche d’une facture rejetée : « Annuler le rejet » sur la ligne
 });
 
 // ---------------------------------------------------------------- une seule colonne « Chantier » (25/12/2026)
-test('A1-E1 colonnes par défaut : un seul en-tête d’avancement « Chantier », plus d’en-tête « Chantiers » ni « Catégories » ; liste vide : les mêmes en-têtes', async ({ page }) => {
+test('A1-E1 colonnes par défaut : un seul en-tête d’avancement « Chantier », plus d’en-tête « Chantiers » ni « Catégories » ; liste vide : le message d’aujourd’hui', async ({ page }) => {
   await ouvrir(page);
   expect(await colonnes(page)).toEqual(['fournisseur', 'numero', 'date', 'chantier', 'montant', 'avbl', 'avetape', 'controles']);
   expect((await page.locator('thead th[data-colonne]').allTextContents()).map((x) => x.trim())).toEqual(['Fournisseur', 'N°', 'Date', 'Chantier', 'Montant TTC', 'BL', 'Chantier', 'Contrôles']);
@@ -192,6 +192,13 @@ test('A1-E1 colonnes par défaut : un seul en-tête d’avancement « Chantier �
   await expect(page.getByRole('dialog').locator('[data-groupe="avchantiers"], [data-groupe="avcategories"]')).toHaveCount(0);
   await page.getByRole('dialog').locator('[data-groupe="avetape"]').scrollIntoViewIfNeeded();
   await page.screenshot({ path: `${DOSSIER}A1-fenetre-filtres.png`, animations: 'disabled' });
+  // V1 : aucune facture (la page est rechargée avec une base vide).
+  await page.addInitScript(() => { window.__faux.factures.length = 0; });
+  await page.reload();
+  await aller(page, 'achatsfactures/liste');
+  await expect(page.locator('[data-role="phrase-liste"]')).toContainText('Aucune facture pour l’instant');
+  await expect(lignes(page)).toHaveCount(0);
+  await expect(page.locator('thead')).toHaveCount(0); // comme avant : une liste sans aucune facture n’a pas de tableau
 });
 
 test('A1-E2 la case de la liste dit comme le rond « 3 · Chantier » de la fiche (50 %, 100 % ✓, « – ⓘ »)', async ({ page }) => {
