@@ -21,7 +21,6 @@ import { TEXTES_TERMINEES } from './negociation-fournisseur.js';
 import { BULLE_SANS_NOUVELLES_ILLISIBLE } from './negociations.js';
 import { prixParUnite, libelleUniteAchat } from './unite-achat.js';
 import { formater, nombre } from './formats-prix.js';
-import { RAISONS_MONTANT, quantiteAn, negociationDArticle } from './hausse-an.js';
 import { phraseNegociees } from './negociation-fournisseur.js';
 import { texteContactGroupe, texteAppel } from './negociation-fournisseur-contact.js';
 import { classerArticle, detailEcran } from './negociation-message.js';
@@ -47,7 +46,7 @@ import {
 } from './negociation-fournisseur-simple.js';
 import {
   TEXTES_ECRAN, ligneChiffreCours, ligneChiffreAutres, etatArticle, pourcentHausse, textePourcent, resumerADecider,
-  actionDuMoment, filArticle, scoreNegociation, texteGagne, libelleBouton, jjmm,
+  actionDuMoment, filArticle, scoreNegociation, libelleBouton, jjmm,
 } from './negociation-fournisseur-ecran.js';
 
 const bouton = (classe, action, contenu, onclick, plus = {}) => h('button', { type: 'button', class: `bouton ${classe} bouton-petit`, dataset: { action }, onclick, ...plus }, contenu);
@@ -61,7 +60,7 @@ function flechePrix({ ancien, nouveau, unite, bulleAncien = TEXTES_SIMPLE.bulleA
 
 /**
  * Crée le corps du cadre d'UN fournisseur. `ctx` : { fournisseurId, gestes (ou null : lecture seule), vivant(), repeindre() (redessine le cadre sur place), recharger({silencieux}) (relit),
- * surGeste(), changer(t) (fenêtre « Changer le prix »), onglet (celui de l'adresse, ou null), aides: { blocEconomies, faitsTerminee, celluleRaison, contenuBulle, estInformation } }.
+ * surGeste(), changer(t) (fenêtre « Changer le prix »), onglet (celui de l'adresse, ou null), aides: { faitsTerminee, celluleRaison, contenuBulle, estInformation } }.
  * Rend { rendre(r, { modele, lignes, terminees }) → { enfants, resume, rien, carte }, choisirOnglet(o), fermerTout() }.
  */
 export function creerCorpsSimple(ctx) {
@@ -534,7 +533,7 @@ export function creerCorpsSimple(ctx) {
     return h('div', { class: 'nf-fil', dataset: { role: 'fil', decision: String(decisionId) } }, anciennes, h('ul', { class: 'nf-fil-liste' }, fil.visibles.map(item)));
   }
   // ---------------------------------------------------------------- la note d'appel, le score
-  function blocNote(r, enCours, appelDisponible, nomFournisseur, { details, cle }) {
+  function blocNote(r, enCours, appelDisponible, nomFournisseur, { cle }) {
     const rangees = enCours.map((x) => ({ id: x.id, nom: x.nom }));
     const un = enCours.length === 1;
     const note = h('textarea', { class: 'champ', rows: 3, 'aria-label': TEXTES_SIMPLE.noteQuestion, dataset: { role: 'note-appel' } });
@@ -545,16 +544,13 @@ export function creerCorpsSimple(ctx) {
     const zoneScore = h('div', { class: 'nf-score-zone', dataset: { role: 'score-zone' } });
     /** Les trois cases « Avant / Il voulait / Tu obtiens » d'un article dont un prix valide est tapé : un aperçu (le chiffre définitif est calculé à l'enregistrement). */
     const scoreHtml = (x, tape) => {
-      const quantite = details ? quantiteAn(String(x.articleId), negociationDArticle(details.negos, String(x.articleId)), details) : { raison: RAISONS_MONTANT.nonLu };
-      const s = scoreNegociation({ avant: x.ancien, voulait: x.nouveau, tape, quantite });
-      const gagne = texteGagne(s);
+      const s = scoreNegociation({ avant: x.ancien, voulait: x.nouveau, tape });
       return h('div', { class: 'nf-score', dataset: { role: 'score-ligne', decision: x.id } },
         un ? null : h('p', { class: 'nf-legende-titre' }, x.nom),
         h('div', { class: 'nf-score-cases' },
           h('div', { class: 'nf-score-case', dataset: { role: 'score-avant' } }, h('span', { class: 'nf-sous' }, TEXTES_ECRAN.avant), h('strong', {}, s.avant !== null ? prixEuro(s.avant) : valeurManquante(TEXTES_SIMPLE.bulleAncienInconnu, 'Prix d’avant'))),
           h('div', { class: 'nf-score-case', dataset: { role: 'score-voulait' } }, h('span', { class: 'nf-sous' }, TEXTES_ECRAN.voulait), h('strong', {}, s.voulait !== null ? prixEuro(s.voulait) : valeurManquante(TEXTES_SIMPLE.bulleNouveauInconnu, 'Prix actuel'))),
-          h('div', { class: 'nf-score-case nf-score-obtient', dataset: { role: 'score-obtient' } }, h('span', { class: 'nf-sous' }, TEXTES_ECRAN.obtient), h('strong', {}, prixEuro(tape)),
-            h('span', { class: 'nf-sous', dataset: { role: 'score-gagne' } }, gagne ?? valeurManquante(s.raisonGagne, 'Gagné par an'), gagne ? [' ', iconeInfo(s.bulleGagne, 'Gagné par an')] : null))));
+          h('div', { class: 'nf-score-case nf-score-obtient', dataset: { role: 'score-obtient' } }, h('span', { class: 'nf-sous' }, TEXTES_ECRAN.obtient), h('strong', {}, prixEuro(tape)))));
     };
     const majEtat = () => {
       const e = etatEnregistrer({ note: lireNote(cle, rangees), rangees, saisies: brouillon.prix, envoi: ui.envoi.appel, disponible: Boolean(gestes) && appelDisponible });
@@ -687,20 +683,19 @@ export function creerCorpsSimple(ctx) {
     }));
   }
 
-  /** Les trois prix et le gain d'une négociation terminée : ce qui n'est pas lu est « – ⓘ ». */
+  /** Les trois prix d'une négociation terminée : ce qui n'est pas lu est « – ⓘ ». */
   function chiffresTerminee(t) {
     const d = t.discussion, l = t.ligne;
     const avant = nombre(d?.prix_reference_garde), voulait = nombre(l.prix_avant) ?? nombre(d?.prix_decision);
-    const obtenu = t.resultat === 'obtenu' ? nombre(l.prix_obtenu) : null, gagne = nombre(l.economies_an);
+    const obtenu = t.resultat === 'obtenu' ? nombre(l.prix_obtenu) : null;
     return {
       avant: { v: avant, n: avant === null ? valeurManquante(TEXTES_ONGLETS.sansPrix, 'Avant') : prixEuro(avant) },
       voulait: { v: voulait, n: voulait === null ? valeurManquante(TEXTES_SIMPLE.bulleNouveauInconnu, 'Il voulait') : prixEuro(voulait) },
       obtenu: { v: obtenu, n: obtenu === null ? valeurManquante(t.manque ?? t.phrase, 'Tu as obtenu') : prixParUnite(obtenu, l.unite_prix) },
-      gagne: { v: gagne, n: gagne === null ? valeurManquante(t.anManque ?? 'Pas assez de données pour le calculer.', 'Gagné par an') : h('strong', {}, texteMontant(gagne)) },
     };
   }
   function tableTerminees() {
-    const colonnes = [['nom', TEXTES_ECRAN.colArticle, 'asc'], ['avant', TEXTES_ECRAN.avant], ['voulait', TEXTES_ECRAN.voulait], ['obtenu', 'Tu as obtenu'], ['gagne', 'Gagné par an', 'desc', 'nf-col-perdu'], ['date', 'Terminée le'], [null, 'Gestes']];
+    const colonnes = [['nom', TEXTES_ECRAN.colArticle, 'asc'], ['avant', TEXTES_ECRAN.avant], ['voulait', TEXTES_ECRAN.voulait], ['obtenu', 'Tu as obtenu'], ['date', 'Terminée le'], [null, 'Gestes']];
     const valeur = (t, col) => (col === 'nom' ? t.nom : col === 'date' ? texteOuNul(t.ligne.saisi_le ?? t.ligne.fin_le) : chiffresTerminee(t)[col].v);
     const lignes = trierLignes(vue.terminees.filter((t) => correspond(t.nom, ui.recherche)), ui.tri.terminees, valeur);
     if (!lignes.length) return rienTrouve(false);
@@ -709,7 +704,7 @@ export function creerCorpsSimple(ctx) {
       return h('tr', { class: 'nf-ligne-tableau nf-terminee', onclick: surLigne(cle), dataset: { role: 'negociation-terminee', decision: t.id } },
         celluleNom(t.nom, cle, h('span', { class: 'ct-pastille ct-pastille-acceptee', dataset: { role: 'pastille-terminee' } }, NEGOCIATION_TERMINEE)),
         h('td', {}, c.avant.n), h('td', {}, c.voulait.n), h('td', { dataset: { role: 'prix-obtenu' } }, c.obtenu.n),
-        h('td', { class: 'nf-col-perdu' }, c.gagne.n), h('td', {}, t.quand || valeurManquante('Date du résultat non lue.', 'Terminée le')),
+        h('td', {}, t.quand || valeurManquante('Date du résultat non lue.', 'Terminée le')),
         h('td', { class: 'nf-col-actions' }, gestesTerminee(t)));
     }));
   }
@@ -764,7 +759,7 @@ export function creerCorpsSimple(ctx) {
     return { titre: t.nom, enfants: [
       h('p', {}, h('span', { class: 'ct-pastille ct-pastille-acceptee' }, NEGOCIATION_TERMINEE)),
       h('p', { dataset: { role: 'prix-retenu' } }, h('strong', {}, t.phrase), t.manque ? [' ', valeurManquante(t.manque, 'Prix retenu')] : null, t.anManque ? [' · sur un an : ', valeurManquante(t.anManque, 'Économies sur un an')] : null),
-      h('div', { class: 'nf-volet-chiffres' }, chiffreVolet(TEXTES_ECRAN.voulait, c.voulait.n, 'volet-voulait'), chiffreVolet('Tu as obtenu', c.obtenu.n, 'volet-obtenu'), chiffreVolet('Gagné par an', c.gagne.n, 'volet-gagne')),
+      h('div', { class: 'nf-volet-chiffres' }, chiffreVolet(TEXTES_ECRAN.voulait, c.voulait.n, 'volet-voulait'), chiffreVolet('Tu as obtenu', c.obtenu.n, 'volet-obtenu')),
       aFaire(gestesTerminee(t)),
       sectionVolet('Ce qui s’est passé', 'volet-fil', !r.journal?.lu ? h('p', {}, valeurManquante(TEXTES_ECRAN.historiqueNonLu, TEXTES_SIMPLE.historique))
         : passe.length ? h('ul', { class: 'nf-historique-liste' }, passe.map((e) => h('li', {}, e.quand ? `${e.quand} · ` : '', e.auteur ? `${e.auteur} : ` : '', e.phrase))) : h('p', { class: 'nf-vide' }, TEXTES_ECRAN.historiqueVide)),
@@ -813,7 +808,7 @@ export function creerCorpsSimple(ctx) {
     ouvrirFenetre('noter', seul ? `Sa réponse : ${seul.nom}` : TEXTES_ONGLETS.noterAppel, () => {
       const { r, enCours, nom } = vue;
       const choisis = enCours.filter((x) => !ids || ids.includes(x.id));
-      return choisis.length ? blocNote(r, choisis, r.journal?.appelDisponible === true, nom, { details: r.hausse?.details ?? null, cle: ids?.length === 1 ? String(ids[0]) : '*' }) : h('p', { class: 'nf-vide' }, TEXTES_ECRAN.aucunArticleCadre);
+      return choisis.length ? blocNote(r, choisis, r.journal?.appelDisponible === true, nom, { cle: ids?.length === 1 ? String(ids[0]) : '*' }) : h('p', { class: 'nf-vide' }, TEXTES_ECRAN.aucunArticleCadre);
     });
   }
   function fermerTout() { for (const f of Object.values(ui.fenetres)) f.fermer(); ui.volet?.v.fermer({ rendreFocus: false }); }
@@ -903,12 +898,11 @@ export function creerCorpsSimple(ctx) {
     }
     const onglet = ui.onglet ?? ui.defaut;
     const aRelancer = etats.filter((e) => e.contacte === true && e.aRelancer === true).length;
-    const gain = modele.nbNegociees ? modele.economies.dernier : null;
     const enjeuTexte = (t) => (t.enjeu.texte === null ? null : `${t.enjeu.texte}${TEXTES_ECRAN.parAn}`);
     const infos = {
       'a-decider': { nombre: r.hausse ? nouvelles.length : null, sous: !r.hausse ? null : nouvelles.length ? enjeuTexte(totalADecider) : null },
       'en-cours': { nombre: enCours.length, sous: enCours.length ? [enjeuTexte(totalCours), aRelancer ? `${aRelancer} à relancer` : null].filter(Boolean).join(' · ') : null },
-      terminees: { nombre: terminees.length, sous: gain ? `${gain} gagnés${TEXTES_ECRAN.parAn}` : null },
+      terminees: { nombre: terminees.length, sous: null },
       historique: { nombre: r.journal?.lu ? vue.historique.length : null, sous: null },
     };
 
@@ -937,7 +931,7 @@ export function creerCorpsSimple(ctx) {
         ? [ligneChiffres({ titre: TEXTES_CARNETS_ECRAN.titreCours, t: totalCours, ligne: ligneChiffreCours(etats), phrase: TEXTES_CARNETS_ECRAN.bulleAvoir, phraseEnjeu: TEXTES_CARNETS_ECRAN.bulleEnjeuCours, role: 'chiffre-en-cours' }), tableCours()]
         : h('p', { class: 'nf-vide', dataset: { role: 'en-cours-vide' } }, TEXTES_ECRAN.aucunArticleCadre)));
     } else if (onglet === 'terminees') {
-      contenu.push(h('div', { dataset: { role: 'negociations-terminees' } }, terminees.length ? [aides.blocEconomies(modele), tableTerminees()] : h('p', { class: 'nf-vide', dataset: { role: 'terminees-vide' } }, TEXTES_TERMINEES.vide)));
+      contenu.push(h('div', { dataset: { role: 'negociations-terminees' } }, terminees.length ? tableTerminees() : h('p', { class: 'nf-vide', dataset: { role: 'terminees-vide' } }, TEXTES_TERMINEES.vide)));
     } else contenu.push(h('div', { dataset: { role: 'negociation-historique' } }, contenuHistorique()));
     enfants.push(barreDesOnglets(onglet, infos), h('div', { class: 'nf-onglet-contenu', dataset: { role: 'onglet-contenu', onglet } }, contenu));
 
