@@ -753,6 +753,7 @@ export const PRECHARGEMENT = {
     'js/modules/rdv/reglages.js',
   ] },
   rentabilite: { modules: [
+    'js/modules/rentabilite/deploiement.js',
     'js/modules/rentabilite/index.js',
   ], ecrans: [
     'js/modules/achatscommun/clients-chantiers.js',
@@ -766,6 +767,10 @@ export const PRECHARGEMENT = {
     'js/modules/achatscommun/telecharger-csv.js',
     'js/modules/rentabilite/donnees.js',
     'js/modules/rentabilite/ecrans.js',
+    'js/modules/rentabilite/envoyer-donnees.js',
+    'js/modules/rentabilite/envoyer-fenetres.js',
+    'js/modules/rentabilite/envoyer-logique.js',
+    'js/modules/rentabilite/envoyer.js',
     'js/modules/rentabilite/fenetre.js',
     'js/modules/rentabilite/fiche-logique.js',
     'js/modules/rentabilite/fiche.js',

@@ -11,6 +11,7 @@ import { filtrerEntrees } from '../js/os/historique-gabarit-logique.js';
 import * as Chantiers from '../js/modules/achatschantiers/logique.js';
 import * as Factures from '../js/modules/achatsfactures/logique.js';
 import * as Rentabilite from '../js/modules/rentabilite/liste-logique.js';
+import { chercher as chercherEnvois } from '../js/modules/rentabilite/envoyer-logique.js';
 import { filtrerOptions, decouperSurligne } from '../js/modules/achatsfactures/agences.js';
 import { comptesDuMenu } from '../js/modules/achatsfactures/comptes-logique.js';
 import { chantiersOuverts } from '../js/modules/achatsfactures/affectation-logique.js';
@@ -106,6 +107,7 @@ const LISTES = [
   ['Agences et chantiers d’une facture', (n, s) => filtrerOptions([{ id: 'x', libelle: n }], s).options.length === 1],
   ['Rentabilité chantier', (n, s) => Rentabilite.filtrer([{ nom: n, code: '', client: '', statut: 'en_cours' }], { recherche: s }).length === 1],
   ['Rentabilité chantier, filtre Client', (n, s) => Rentabilite.filtrer([{ nom: 'Villa', code: '', client: n, statut: 'en_cours' }], { client: s }).length === 1],
+  ['Envoyer les achats', (n, s) => chercherEnvois([{ fournisseur_nom: n }], s).length === 1],
   ['Affectation : chantiers', (n, s) => chantiersOuverts([chantier(n)], s).length === 1],
   ['Comptes d’une facture', (n, s) => comptesDuMenu([{ id: 'c', numero: '601000', libelle: n, utile: true, archive: false }], { saisie: s }).utiles.length === 1],
   ['Clients proposés', (n, s) => clientsSuggeres([{ client: n }], s).length === 1 || n === s],
@@ -222,6 +224,7 @@ const PERMIS = [
   ['functions/src/base/assistant-achats.js', 'const motifNomExact =', MEME_NOM],
   ['functions/src/base/assistant-achats.js', 'const motifContient =', MOTIF],
   ['functions/src/base/devis-base.js', 'const motifContient =', MOTIF],
+  ['functions/src/base/tiers-envoi.js', 'comptesTitulaires.map((c) => String(c).toLowerCase()).includes(qui)', 'pas une recherche : la personne est-elle un compte titulaire (adresse entière) ?'],
   ['js/os/supabase.js', "ilike: 'ilike'", PORTE],
   ['js/os/supabase.js', "op === 'ilike'", PORTE],
   ['functions/src/base/relecture-facture.js', 'court.every((m) => long.includes(m))', 'la même ligne de facture lue deux fois (deux libellés comparés), pas une recherche'],
@@ -272,6 +275,7 @@ const CHAMPS = {
   'js/modules/rdv/liste.js': 'Rendez-vous',
   'js/modules/regles/etoile-lien.js': '=un menu de trois réglages, sans recherche', // 23/12/2026 : l'étoile par texte lu
   'js/modules/regles/liste-choix.js': '=le composant, sans comparaison', // la liste de choix unique : chaque écran qui l'ouvre (`ouvrirListe(zone, …)`) compare, et reste vérifié ci-dessous
+  'js/modules/rentabilite/envoyer.js': 'Envoyer les achats',
   'js/modules/rentabilite/liste.js': 'Rentabilité chantier',
   'js/modules/reseauxsociaux/idees-ecran.js': 'Idées de posts',
   'js/modules/reseauxsociaux/inspirations-ecran.js': 'Inspirations',

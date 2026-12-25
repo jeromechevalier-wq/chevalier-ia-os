@@ -1,5 +1,6 @@
 // « Envoyer les achats » : la logique sans écran (arbre, cases, compteurs, phrases). Aucun appel réseau, aucun élément de page : testé seul.
 import { euros } from './fiche-logique.js';
+import { achatCorrespond } from '../achatscommun/clients-chantiers.js';
 
 export const CATEGORIES = Object.freeze({ materiaux: 'Matériaux', fournitures: 'Fournitures', outils: 'Outils', equipements: 'Équipements', engins: 'Engins', locations: 'Locations', sous_traitants: 'Sous-traitants', autres: 'Autres' });
 export const RAISONS = Object.freeze({
@@ -65,9 +66,7 @@ export function cocher(decochees, parts, oui) {
 
 /** La recherche garde les parts dont la facture, le fournisseur, le chantier ou la désignation contiennent le texte. */
 export function chercher(parts, texte) {
-  const sans = (t) => String(t ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
-  const q = sans(texte).trim();
-  return q ? parts.filter((p) => [p.numero, p.fournisseur_nom, p.cible_nom, p.cible_code, p.designation, p.bon].some((v) => sans(v).includes(q))) : parts;
+  return parts.filter((p) => achatCorrespond(texte, p));
 }
 
 export function bilan(parts, decochees) {
