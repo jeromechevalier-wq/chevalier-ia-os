@@ -155,9 +155,9 @@ begin
     perform pg_temp.ecrit(pg_temp.aff(v, 'ou', 'ligne', pg_temp.lig(v, 1), 'partage', null, null, jsonb_build_array(pg_temp.part('chantier', x, 3), pg_temp.part('stock', null, 7))), 'E4 où');
     -- La porte refuse une part « à choisir » à l'écriture : elle est posée en direct (propriétaire) pour prouver que la vue compte UN morceau, pas fait.
     reset role;
-    set local session_replication_role = replica;
+    alter table public.affectations_achats disable trigger user;
     update public.affectations_achats set parts = jsonb_set(parts, '{1,ou}', '"a_choisir"') where facture_id = v and reponse = 'partage';
-    set local session_replication_role = origin;
+    alter table public.affectations_achats enable trigger user;
     set role porte;
     perform pg_temp.ecrit(pg_temp.aff(v, 'quoi', 'ligne', pg_temp.lig(v, 1), 'categorie', null, 'materiaux'), 'E4 quoi');
     perform pg_temp.egal(pg_temp.et(v), '1:1:1:100.00:-', 'A1-B2 E4 : partage, une part à choisir');
