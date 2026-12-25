@@ -14,9 +14,6 @@ const juste = (extraction) => ({ lignes_etat: 'lues', montant_ht: 100, lignes_so
 const ecart = (extraction) => ({ lignes_etat: 'somme_ecart', montant_ht: 100, lignes_somme_ht: 98, extraction });
 const PHRASE_ECART = 'L’IA a recopié les lignes de la facture. Quand on les additionne, on trouve 98,00 €. En bas de la facture, le total hors taxe écrit est 100,00 €. Il y a 2,00 € de différence : l’IA a oublié ou mal lu des lignes, ou la facture contient une erreur. Compare avec le PDF à gauche.';
 const JUSTE = 'L’addition des lignes qu’elle a recopiées donne bien le total hors taxe écrit en bas : 100,00 €';
-// Lue sans IA (code, XML, relue par le code ; B4, 25/12/2026) : les mêmes phrases, sans parler de l'IA.
-const JUSTE_SANS_IA = JUSTE.replace('qu’elle a recopiées', 'lues');
-const PHRASE_ECART_SANS_IA = PHRASE_ECART.replace('L’IA a recopié les lignes de la facture', 'Les lignes de la facture ont été lues sans IA').replace('l’IA a oublié ou mal lu des lignes', 'des lignes sont oubliées ou mal lues');
 const eu = (s) => s.replace(/\u202f|\u00a0/g, ' ');
 
 // Les autres avertissements et leurs mots d'alerte (inchangés).
@@ -49,7 +46,7 @@ describe('Contrôle « Lignes » : vert quand l\'addition tombe juste', () => {
       const x = { lecture: 'ia', regle_fournisseur: 'exemple', avertissements: [av] };
       for (const relecture of [{ lecture: 'code', lignes_remplacees: { avant: 8, apres: 8 } }, { lecture: 'code', lignes_par_code: true }]) {
         const k = controleLignes(juste({ ...x, relecture }), huit);
-        assert.deepEqual([k.etat, eu(k.phrase)], ['ok', `${JUSTE_SANS_IA} (règle propre au fournisseur).`]);
+        assert.deepEqual([k.etat, eu(k.phrase)], ['ok', `${JUSTE} (règle propre au fournisseur).`]);
         assert.equal(controleLignes(ecart({ ...x, relecture }), huit).phrase.includes('en échec'), false);
         assert.match(controleLignes(juste({ ...x, avertissements: [av, 'bl_ambigu'], relecture }), huit).phrase, /BL ambigu/);
       }
@@ -60,7 +57,7 @@ describe('Contrôle « Lignes » : vert quand l\'addition tombe juste', () => {
     const k = controleLignes(juste({ lecture: 'code', regle_fournisseur: 'exemple', avertissements: ['lecture_par_code_incomplete'] }), huit);
     assert.equal(k.etat, 'alerte');
     assert.equal(constatDe(k).constat, `8 lignes = total HT ; ${ECHEC_CODE}`); // le constat rangé dans la base : les mots d'avant
-      assert.equal(eu(k.phrase), `${JUSTE_SANS_IA}. À vérifier aussi : ${ECHEC_CODE}.`);
+      assert.equal(eu(k.phrase), `${JUSTE}. À vérifier aussi : ${ECHEC_CODE}.`);
   });
   test('C-4 lecture absente (anciennes lectures) ou XML : alerte, comme avant', () => {
     for (const lecture of [undefined, 'xml']) {
@@ -68,22 +65,22 @@ describe('Contrôle « Lignes » : vert quand l\'addition tombe juste', () => {
         const k = controleLignes(juste({ ...(lecture ? { lecture } : {}), avertissements: [av] }), huit);
         assert.equal(k.etat, 'alerte', `${lecture} / ${av}`);
         assert.equal(constatDe(k).constat, `8 lignes = total HT ; ${ECHEC_CODE}`); // le constat rangé dans la base : les mots d'avant
-      assert.equal(eu(k.phrase), `${lecture ? JUSTE_SANS_IA : JUSTE}. À vérifier aussi : ${ECHEC_CODE}.`);
+      assert.equal(eu(k.phrase), `${JUSTE}. À vérifier aussi : ${ECHEC_CODE}.`);
       }
     }
   });
   test('C-5 lignes en TTC : somme juste = vert avec la mention ; somme en écart = alerte, mots d\'avant', () => {
     const v = controleLignes(juste({ lecture: 'code', avertissements: ['lignes_lues_en_ttc'] }), huit);
     assert.equal(v.etat, 'ok');
-    assert.equal(eu(v.phrase), `${JUSTE_SANS_IA} (${MENTION_TTC}).`);
+    assert.equal(eu(v.phrase), `${JUSTE} (${MENTION_TTC}).`);
     assert.equal(MENTION_TTC, 'lignes imprimées en TTC sur le document, converties en HT');
     const o = controleLignes(ecart({ lecture: 'code', avertissements: ['lignes_lues_en_ttc'] }), huit);
     assert.equal(o.etat, 'alerte');
-    assert.equal(eu(o.phrase), `${PHRASE_ECART_SANS_IA} À vérifier aussi : ${TTC}.`);
+    assert.equal(eu(o.phrase), `${PHRASE_ECART} À vérifier aussi : ${TTC}.`);
     assert.equal(eu(constatDe(o).constat), `Somme des lignes ≠ total HT (écart 2,00 €) ; ${TTC} · somme des lignes 98,00 € ; total HT 100,00 €`);
     // La règle du fournisseur qui a lu les lignes reste dite, à sa place (en premier).
     const r = controleLignes(juste({ lecture: 'code', regle_fournisseur: 'exemple', avertissements: ['lignes_lues_en_ttc'] }), huit);
-    assert.equal(eu(r.phrase), `${JUSTE_SANS_IA} (règle propre au fournisseur ; ${MENTION_TTC}).`);
+    assert.equal(eu(r.phrase), `${JUSTE} (règle propre au fournisseur ; ${MENTION_TTC}).`);
   });
   test('C-6 les deux ensemble, somme juste (le cas de la capture) : vert, phrase exacte, et la liste ne montre aucun point', () => {
     const x = { lecture: 'ia', regle_fournisseur: 'exemple', avertissements: ['lecture_par_code_incomplete', 'lignes_lues_en_ttc'] };

@@ -123,10 +123,8 @@ export const PHRASE_ADRESSE_AUTRE_NOM = 'Destinataire à vérifier : l’adresse
 // ---------- 1. Total de la facture ----------
 /* Mots VALIDÉS par le propriétaire le 23/12/2026 (« Totaux · Tout va bien » puis « Lignes · Somme ≠ total » se lisaient comme une contradiction). Pour « totaux » et « lignes » :
  *  `titre` dit le résultat en une phrase ; `nom` est le nom court du contrôle (liste, alertes, historique) ; `phrase` explique ; `resume` la remplace dans la liste et les alertes (place
- *  limitée : TEXTE_MAX). Facture lue SANS IA (25/12/2026, essais à la souris) : les mots ne parlent plus de l'IA (voir `lueSansIa`).
+ *  limitée : TEXTE_MAX). « L'IA » vaut aussi pour une lecture faite par notre code (son choix).
  *  `phraseConstat` : l'ANCIENNE phrase, jamais montrée. La base range la phrase d'un point acquitté et la compare (constatDe) : la garder évite de rallumer les points déjà acquittés. */
-/** Lue sans IA : par notre code ou le Factur-X, ou relue ensuite par notre code qui a remplacé ses lignes. Lecture inconnue : « l’IA », comme avant. */
-export const lueSansIa = (x) => x?.lecture === 'code' || x?.lecture === 'xml' || Boolean(x?.relecture?.lignes_remplacees) || x?.relecture?.lignes_par_code === true;
 export const NOM_TOTAUX = 'Total de la facture';
 export const NOM_LIGNES = 'Lignes de la facture';
 export const CONSEIL_PDF = 'Compare avec le PDF à gauche.';
@@ -145,8 +143,7 @@ export function controleTotaux(x, avoir = false, lignes = null, corrige = false)
   const ht = avoir && ht0 != null ? Math.abs(ht0) : ht0, tva = avoir && tva0 != null ? Math.abs(tva0) : tva0, ttc = avoir && ttc0 != null ? Math.abs(ttc0) : ttc0;
   if (ht == null || tva == null || ttc == null) return { ...base, etat: 'alerte', manque: true, phrase: `HT, TVA ou TTC non lu${OBLIGATOIRE}` };
   const ecartCentimes = Math.abs(Math.round(ht * 100) + Math.round(tva * 100) - Math.round(ttc * 100));
-  const sansIa = lueSansIa(x);
-  const montants = corrige ? `Les montants lus${sansIa ? '' : ' par l’IA'}, avant la correction à la main,` : `Les montants écrits en bas de ${avoir ? 'l’avoir' : 'la facture'}`;
+  const montants = corrige ? 'Les montants lus par l’IA, avant la correction à la main,' : `Les montants écrits en bas de ${avoir ? 'l’avoir' : 'la facture'}`;
   const dernier = avoir ? 'total de l’avoir' : 'total à payer';
   const juste = { ...base, titre: `${montants} sont cohérents`, etat: 'ok' };
   if (ecartCentimes <= 2) return { ...juste, phrase: `Total hors taxe ${euros(ht)} + TVA ${euros(tva)} = ${dernier} ${euros(ttc)}${aCentimesPres(ecartCentimes)}.` };
@@ -155,7 +152,7 @@ export function controleTotaux(x, avoir = false, lignes = null, corrige = false)
   if (hors) return { ...juste, phrase: `Total hors taxe ${euros(ht)} + TVA ${euros(tva)} + ${euros(hors.montant)} comptés à part (hors du total hors taxe) = ${dernier} ${euros(ttc)}.` };
   const [somme, ecart] = [euros((Math.round(ht * 100) + Math.round(tva * 100)) / 100), euros(ecartCentimes / 100)];
   return { ...base, titre: `${montants} ne sont pas cohérents`, etat: 'anomalie',
-    phrase: `Total hors taxe ${euros(ht)} + TVA ${euros(tva)} = ${somme}, mais le ${dernier} ${corrige ? 'lu' : 'écrit'} est ${euros(ttc)}. Il y a ${ecart} de différence : ${sansIa ? 'un montant est mal lu' : 'l’IA a mal lu un montant'}, ou ${avoir ? 'l’avoir' : 'la facture'} contient une erreur. ${CONSEIL_PDF}`,
+    phrase: `Total hors taxe ${euros(ht)} + TVA ${euros(tva)} = ${somme}, mais le ${dernier} ${corrige ? 'lu' : 'écrit'} est ${euros(ttc)}. Il y a ${ecart} de différence : l’IA a mal lu un montant, ou ${avoir ? 'l’avoir' : 'la facture'} contient une erreur. ${CONSEIL_PDF}`,
     resume: `hors taxe + TVA donnent ${somme}, mais le ${dernier} ${corrige ? 'lu' : 'écrit'} est ${euros(ttc)} (${ecart} de différence)`,
     phraseConstat: `${euros(ht)} + ${euros(tva)} ≠ ${euros(ttc)} (écart ${ecart})` };
 }
@@ -1033,9 +1030,8 @@ function controleSomme(f, lignes, corrigeAilleurs = false) {
   const [somme, ht] = [Math.abs(f.lignes_somme_ht), Math.abs(f.montant_ht)];
   const ecartCentimes = Math.abs(Math.round(somme * 100) - Math.round(ht * 100));
   const nombre = `${lignes.length} ligne${lignes.length > 1 ? 's' : ''}`;
-  const sansIa = lueSansIa(f.extraction);
-  const addition = corrigees ? 'L’addition des lignes, corrections à la main comprises,' : `L’addition des lignes ${sansIa ? 'lues' : 'qu’elle a recopiées'}`;
-  const juste = { ...base, titre: corrigees ? 'Les lignes donnent bien le total hors taxe' : sansIa ? `${avoir ? 'Tout l’avoir est lu' : 'Toute la facture est lue'}` : `L’IA a lu ${avoir ? 'tout l’avoir' : 'toute la facture'}`, etat: 'ok' };
+  const addition = corrigees ? 'L’addition des lignes, corrections à la main comprises,' : 'L’addition des lignes qu’elle a recopiées';
+  const juste = { ...base, titre: corrigees ? 'Les lignes donnent bien le total hors taxe' : `L’IA a lu ${avoir ? 'tout l’avoir' : 'toute la facture'}`, etat: 'ok' };
   if (etat === 'lues') return { ...juste, phrase: `${addition} donne bien le total hors taxe${corrigees ? '' : ' écrit en bas'} : ${euros(ht)}${aCentimesPres(ecartCentimes)}.`, phraseConstat: `${nombre} = total HT` };
   const hors = avoir ? null : horsTotalHt({ ht: f.montant_ht, tva: f.montant_tva, ttc: f.montant_ttc }, lignes);
   if (hors) return { ...juste, phrase: `${addition} donne bien le total hors taxe${corrigees ? '' : ' écrit en bas'}, ${euros(ht)}, plus ${euros(hors.montant)} comptés à part (hors du total hors taxe).`, phraseConstat: `${nombre} = total HT + ${euros(hors.montant)} hors total HT` };
@@ -1044,17 +1040,14 @@ function controleSomme(f, lignes, corrigeAilleurs = false) {
   // Même valeur mais signe contraire (la base juge « différent ») : pas de « 0,00 € de différence ».
   const difference = ecartCentimes === 0 ? 'Les montants sont les mêmes, mais l’un est positif et l’autre négatif' : `Il y a ${ecart} de différence`;
   // Trop de lignes : « oublié » serait faux.
-  const cause = sansIa
-    ? (ecartCentimes === 0 ? 'un signe est mal lu' : somme < ht ? 'des lignes sont oubliées ou mal lues' : 'des lignes sont mal lues ou comptées en trop')
-    : (ecartCentimes === 0 ? 'l’IA a mal lu un signe' : somme < ht ? 'l’IA a oublié ou mal lu des lignes' : 'l’IA a mal lu des lignes ou en a compté en trop');
+  const cause = ecartCentimes === 0 ? 'l’IA a mal lu un signe' : somme < ht ? 'l’IA a oublié ou mal lu des lignes' : 'l’IA a mal lu des lignes ou en a compté en trop';
   const causeCorrigee = ecartCentimes === 0 ? 'un signe est faux' : somme < ht ? 'il manque des lignes, ou un montant est faux' : 'il y a des lignes en trop, ou un montant est faux';
   // Le même écart peut venir d'autres montants (lignes corrigées) : la somme et le total vont dans l'empreinte d'un acquittement (constatDe).
   return { ...base, etat: 'alerte',
-    titre: corrigees ? 'Les lignes ne donnent pas le total hors taxe' : sansIa ? (somme < ht ? (avoir ? 'Tout l’avoir n’est sans doute pas lu' : 'Toute la facture n’est sans doute pas lue') : (avoir ? 'L’avoir est sans doute mal lu' : 'La facture est sans doute mal lue'))
-      : somme < ht ? `L’IA n’a sans doute pas lu ${avoir ? 'tout l’avoir' : 'toute la facture'}` : `L’IA a sans doute mal lu ${document}`,
+    titre: corrigees ? 'Les lignes ne donnent pas le total hors taxe' : somme < ht ? `L’IA n’a sans doute pas lu ${avoir ? 'tout l’avoir' : 'toute la facture'}` : `L’IA a sans doute mal lu ${document}`,
     phrase: corrigees
       ? `Quand on additionne les lignes, corrections à la main comprises, on trouve ${euros(somme)}. Le total hors taxe est ${euros(ht)}. ${difference} : ${causeCorrigee}.${phraseProduits(lignes)} ${CONSEIL_PDF}`
-      : `${sansIa ? `Les lignes de ${document} ont été lues sans IA` : `L’IA a recopié les lignes de ${document}`}. Quand on les additionne, on trouve ${euros(somme)}. En bas de ${document}, le total hors taxe écrit est ${euros(ht)}. ${difference} : ${cause}, ou ${document} contient une erreur.${phraseProduits(lignes)} ${CONSEIL_PDF}`,
+      : `L’IA a recopié les lignes de ${document}. Quand on les additionne, on trouve ${euros(somme)}. En bas de ${document}, le total hors taxe écrit est ${euros(ht)}. ${difference} : ${cause}, ou ${document} contient une erreur.${phraseProduits(lignes)} ${CONSEIL_PDF}`,
     resume: `leur addition donne ${euros(somme)}, mais le total hors taxe est ${euros(ht)} (${ecartCentimes === 0 ? 'signe contraire' : `${ecart} de différence`})`,
     phraseConstat: `Somme des lignes ≠ total HT (écart ${ecart})`, detailConstat: `somme des lignes ${euros(f.lignes_somme_ht)} ; total HT ${euros(f.montant_ht)}` };
 }
