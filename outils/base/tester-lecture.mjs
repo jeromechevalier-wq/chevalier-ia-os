@@ -67,6 +67,7 @@ try {
   const ab = await import(pathToFileURL(path.join(RACINE_DEPOT, 'functions/src/base/achats-base.js')));
   const lc = await import(pathToFileURL(path.join(RACINE_DEPOT, 'functions/src/base/lecture-courrier.js')));
   const { pdf } = await import(pathToFileURL(path.join(RACINE_DEPOT, 'tests/_pdf-essai.js')));
+  const { REGLES_FOURNISSEURS } = await import(pathToFileURL(path.join(RACINE_DEPOT, 'functions/src/base/lecture-factures/fournisseurs/index.js')));
   const pool = new pg.Pool({ host: racine, port, user: 'porte_fn', database: 'plan', max: 6, types: creerTypes(pg.types) });
   const pool139 = new pg.Pool({ host: racine, port, user: 'porte_fn', database: 'plan_139', max: 6, types: creerTypes(pg.types) });
   let base = 'plan';
@@ -1611,6 +1612,72 @@ try {
     const apres = await lire(recue.fiche);
     assert.deepEqual([apres.controles, apres.synthese, apres.alertes], [avant.controles, avant.synthese, avant.alertes]);
     assert.equal((await lire(m)).controles.some((c) => c.autreFactureId === recue.fiche), false, 'la saisie n\'a aucun point qui désigne la facture reçue');
+  }));
+
+  // ————— 194 (brief R13) : « Joindre le PDF » à une saisie à la main qui compte, lu par la VRAIE routine. 151 (rejouée plus haut) retire la branche du cadenas : 194 est rejouée.
+  { const x = psql('plan', ['-f', path.join(RACINE_DEPOT, 'outils/base/migrations/194_joindre_pdf_facture_main.sql')]); if (x.status) throw new Error(x.stderr); }
+  const joindre194 = (personne, jour) => {
+    const four = personne(`select fournisseur_id from public.etablissements_fournisseur order by cree_le desc, id limit 1`);
+    const saisie = personne(`select public.factures_saisir_main('${four}', 120, date '2026-11-${jour}', null, 100) ->> 'facture_id'`);
+    assert.equal(personne(`select public.factures_compter('${saisie}', (select id from public.etablissements_fournisseur where fournisseur_id = '${four}'), 'jerome@exemple.test') ->> 'comptee'`), 'true');
+    const ref = `${saisie}/${randomUUID()}`;
+    fichiers.set(`reserve-essai/factures/courrier/${ref}`, PDF_TEXTE);
+    const r = JSON.parse(personne(`select public.factures_joindre_pdf('${saisie}', '${ref}', 'facture.pdf')`));
+    assert.deepEqual([r.ok, r.compte, r.lecture], [true, true, 'en_attente']);
+    return { saisie, scan: personne(`select scan_id from public.factures_pdf_joints where facture_id = '${saisie}'`) };
+  };
+
+  await verifier('R13-L1 le PDF joint à une saisie qui compte est lu une fois : lignes et liens posés, décision et montant saisis intacts ; une seconde passe n\'écrit ni ne paie rien ; une autre facture décidée n\'est pas lue', () => oui191('esp-r13', async ({ personne }) => {
+    const { saisie, scan } = joindre194(personne, 11);
+    const decision = () => admin(`select string_agg(to_jsonb(d)::text, ',' order by rang) from public.factures_decisions d where facture_id = '${saisie}'`);
+    const avant = decision();
+    const autre = nouveauScan();
+    insererAncienne(autre.id, 1, 5000);
+    personne(`insert into public.factures_decisions (facture_id, decision, decide_par, decide_par_id, motif_refus) values ('${autre.fiche}', 'refuser', 'jerome@exemple.test', gen_random_uuid(), 'essai')`);
+    ia.reponse = reponseRf('R13-1', true, L1);
+    ia.appels = 0;
+    const etat = await service.executer(ECRAN, { action: lc.ACTION ?? 'achats_lancer_lecture_courrier', etat: true });
+    assert.deepEqual(etat.en_attente, [saisie], 'l\'écran sait que ce PDF attend sa lecture');
+    const bilan = await service.routine();
+    assert.deepEqual([bilan.lus, ia.appels], [1, 1], JSON.stringify(bilan));
+    assert.deepEqual([lecturesDe(scan), lecturesDe(autre.id), lignesDe(saisie), coutsDe(saisie)], [1, 0, 2, 1]);
+    assert.equal(nb(`select count(*) from public.lignes_facture_articles la join public.lignes_facture_lues l on l.id = la.ligne_id where l.facture_id = '${saisie}' and la.archive_le is null`), 2);
+    assert.equal(decision(), avant);
+    assert.equal(personne(`select statut::text || ' ' || montant_ht || ' ' || montant_ttc from public.factures where id = '${saisie}'`), 'acceptee 100.00 120.00');
+    const second = await service.routine();
+    assert.equal(second.rien, true, JSON.stringify(second));
+    assert.deepEqual([ia.appels, lignesDe(saisie), coutsDe(saisie)], [1, 2, 1]);
+  }));
+
+  await verifier('R13-L2 le PDF joint illisible : la saisie compte toujours, rien n\'est posé, on ne recommence pas', () => oui191('esp-r13b', async ({ personne }) => {
+    const { saisie, scan } = joindre194(personne, 12);
+    ia.mode = 'illisible'; ia.appels = 0;
+    await service.routine();
+    assert.deepEqual([lecturesDe(scan), lignesDe(saisie)], [1, 0]);
+    assert.equal(personne(`select statut::text || ' ' || montant_ttc from public.factures where id = '${saisie}'`), 'acceptee 120.00');
+    ia.mode = 'ok'; ia.appels = 0;
+    assert.equal((await service.routine()).rien, true); assert.equal(ia.appels, 0);
+  }));
+
+  await verifier('R13-U4 un PDF joint dont le code sépare deux documents (joint avant le contrôle d\'envoi) : lu par la VRAIE routine, aucune autre fiche', () => oui191('esp-r13c', async ({ personne }) => {
+    const { saisie, scan } = joindre194(personne, 13);
+    const doc = (numero) => ['SAS MATERIAUX | FOURNISSEUR INVENTE', `RCS VILLE | ${REGLES_FOURNISSEURS[0].sirens[0]} 00011`, `11111 | ${numero} | 30 AVRIL | 2026 | 31/05/26 | 1`, 'Ref.art. | Designation | Quantite | UF | Prix net Montant HT Tva',
+      '1001 SAC INVENTE | 1 U | 100,00 | 100,00 | 1', 'TOTAL HT = 100,00 TOTAL HT EC = 0,00', '11111 | (1) TVA | 20.00%x | 100,00= | 20,00 TVA=20,00', `${numero} | 120,00 EUR`];
+    fichiers.set(`reserve-essai/factures/${personne(`select fichier_path from public.factures_scans where id = '${scan}'`)}`, Buffer.from(pdf({ rangees: [doc('900000071'), doc('900000072')] })));
+    const fiches = () => nb('select count(*) from public.factures_identite');
+    const avant = fiches();
+    ia.appels = 0;
+    const bilan = await service.routine();
+    assert.deepEqual([bilan.lus, ia.appels, lecturesDe(scan), fiches() - avant], [1, 0, 1, 0], JSON.stringify(bilan));
+    assert.equal(personne(`select statut::text || ' ' || montant_ttc from public.factures where id = '${saisie}'`), 'acceptee 120.00');
+    assert.equal(personne(`select extraction -> 'documents_non_saisis' -> 0 ->> 'numero' from public.factures_scans where source_nom = 'lecture:courrier' and left(source_ref, 36) = '${scan}'`), '900000072');
+    // L'autre chemin : la saisie est rejetée avant la lecture (facture décidée) ; les documents suivants ne sont pas créés non plus.
+    const rejetee = joindre194(personne, 14);
+    fichiers.set(`reserve-essai/factures/${personne(`select fichier_path from public.factures_scans where id = '${rejetee.scan}'`)}`, Buffer.from(pdf({ rangees: [doc('900000073'), doc('900000074')] })));
+    personne(`select public.rejeter_facture('${rejetee.saisie}', 'erreur', 'Essai du test', null, 'acceptee', 'jerome@exemple.test', null)`);
+    const avantRejet = fiches();
+    await service.routine();
+    assert.deepEqual([ia.appels, fiches() - avantRejet], [0, 0]);
   }));
 
   // 191 R1 : deux connexions réelles. La seconde ATTEND la première (verrou du fournisseur), et une seule des deux factures compte, dans les deux ordres.

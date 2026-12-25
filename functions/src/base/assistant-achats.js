@@ -50,7 +50,7 @@ import { controlerFacture, phraseHorsEcran, pointsAffiches, alertesAffichees, pr
 import { PHRASES_AVERTISSEMENTS, MESSAGE_CORRECTION_PAS_INSTALLEE } from './achats-correction.js';
 import { construireCorps, corpsLiaison, motifValide, offreLiaison, MOTIF_MIN, MOTIF_MAX } from '../../partage/achats-decision.js';
 import { chantierAcceptable, phraseChantierFerme, agenceRetenue, agencesProposables, sirenDeAgence, agenceEffective, verifierChampsAgence, corpsCreationAgence, phrasesAgenceTrouvee, textePreuve, RAISONS_AGENCE } from '../../partage/achats-agences.js';
-import { filtrer as filtrerFactures, trier as trierFactures, centimesSignes, CRITERES_VIDES as CRITERES_VIDES_ECRAN, CRITERES_TRI, TRI_DEFAUT as TRI_DEFAUT_ECRAN, SANS_CHANTIER } from '../../partage/achats-logique.js';
+import { filtrer as filtrerFactures, trier as trierFactures, centimesSignes, CRITERES_VIDES as CRITERES_VIDES_ECRAN, CRITERES_TRI, TRI_DEFAUT as TRI_DEFAUT_ECRAN, SANS_CHANTIER, lectureEnEchec } from '../../partage/achats-logique.js';
 import { requeteDeValeurs as requeteDeValeursFactures } from '../../partage/achats-adresse-schema.js';
 import { PARAMETRES_FACTURES } from '../mcp/outils/liste-factures.js';
 import { decouperPage, resumer, garderChamps, PLAFOND_LECTURE } from '../mcp/outils/parametres-liste.js';
@@ -749,7 +749,9 @@ export function creerAssistantAchats({
 
   async function lireContexteControles(lire, facture) {
     // A4 : une saisie sans PDF se contrôle sur ce qui a été tapé ; sans numéro, son « Doublon » compare le TTC et la date, avec ou sans SIREN.
-    const sansPdf = facture.statut === 'a_valider' && (await lireAReclamer(lire, [facture.id])).get(facture.id) === true;
+    // R13 (194) : et une saisie à la main dont le PDF joint est illisible (`false` : elle a son fichier ; absente de la vue : pas une saisie).
+    const reclamer = facture.statut === 'a_valider' ? (await lireAReclamer(lire, [facture.id])).get(facture.id) : undefined;
+    const sansPdf = reclamer === true || (reclamer === false && lectureEnEchec(facture));
     const f = pourControles(facture, { sansPdf });
     const siren = f.fournisseur_siren ?? sirenDe(f.extraction);
     let meme = [];

@@ -3,6 +3,8 @@
 \ir aides.inc
 set lock_timeout = '20s';
 set statement_timeout = '180s';
+-- 207 se teste sans 210 (droits exacts et remise à l'identique) : le test 210 vérifie ce que 210 ajoute, avec ses rejeux et son retour arrière.
+\ir ../scripts/210-revenir.sql
 
 create or replace function pg_temp.devant(p_espace text, p_qui text, p_par_ou text default 'ecran') returns void language plpgsql as $$
 begin
@@ -294,6 +296,7 @@ select pg_temp.devant('espace-a', 'alice@exemple.test');
 select pg_temp.egal((select photo from avec_207), pg_temp.photo_vues(), 'L3-A7 : mode autonome : comme 187');
 select pg_temp.egal((select colonnes from avec_207), pg_temp.colonnes_vues(), 'L3-A22 : mêmes colonnes et mêmes types que 187');
 \ir ../migrations/207_logiciel_chantier.sql
+\ir ../migrations/208_heures_saisies.sql
 
 -- ------------------------------------------------------------------ L3-A8, L3-A9, L3-A10, L3-A20, L3-A22 : le mode relié
 do $$
@@ -483,9 +486,12 @@ create or replace function pg_temp.schema_207() returns text language sql as $$
      where p.pronamespace = 'public'::regnamespace and has_function_privilege(r.r, p.oid, 'execute')) s
 $$;
 \ir ../migrations/207_logiciel_chantier.sql
+\ir ../migrations/208_heures_saisies.sql
 create temp table schema_avant as select pg_temp.schema_207() as s;
 \ir ../migrations/207_logiciel_chantier.sql
+\ir ../migrations/208_heures_saisies.sql
 \ir ../migrations/207_logiciel_chantier.sql
+\ir ../migrations/208_heures_saisies.sql
 select pg_temp.egal(pg_temp.schema_207() = (select s from schema_avant), true, 'L3-A16 : rejouer 207 deux fois : même base');
 \ir ../migrations/187_rentabilite_socle.sql
 -- 187 rejouée SEULE (207 oubliée) : n8n crée encore un chantier.
@@ -494,13 +500,16 @@ select pg_temp.devant('espace-b', 'n8n', 'n8n');
 select pg_temp.egal(pg_temp.detail_de('select public.creer_chantier(''Après 187 seule'', null, null, null, null, null, null, null, ''alice@exemple.test'')'), 'aucun refus', '187 rejouée seule : n8n crée encore un chantier');
 reset role;
 \ir ../migrations/207_logiciel_chantier.sql
+\ir ../migrations/208_heures_saisies.sql
 select pg_temp.egal(pg_temp.schema_207() = (select s from schema_avant), true, 'L3-A16 : 187 puis 207 : même base');
 \ir ../scripts/207-revenir.sql
 \ir ../migrations/207_logiciel_chantier.sql
+\ir ../migrations/208_heures_saisies.sql
 select pg_temp.egal(pg_temp.schema_207() = (select s from schema_avant), true, 'L3-A16 : 207-revenir puis 207 : même base');
 \ir ../migrations/007_droits_et_registre.sql
 \ir ../migrations/187_rentabilite_socle.sql
 \ir ../migrations/207_logiciel_chantier.sql
+\ir ../migrations/208_heures_saisies.sql
 select pg_temp.egal(pg_temp.droits_tiers(), (select attendu from droits_207), 'L3-A21 : après un rejeu de 007');
 select pg_temp.egal(has_table_privilege('robot_reflets', 'public.chantiers_tiers', 'select, insert') or has_table_privilege('indicateurs', 'public.tiers_echanges', 'select')
   or has_table_privilege('robot_reflets', 'public.v_heures', 'select') or has_function_privilege('robot_reflets', 'public.relier_chantier_tiers(text, text, text, uuid)', 'execute'), false, 'L3-A21 : après un rejeu de 007 : n8n n''a rien');
@@ -512,4 +521,5 @@ select pg_temp.egal((select count(*) > 0 from public.chantiers_tiers) and (selec
 select pg_temp.egal(to_regclass('public.v_heures') is null and to_regprocedure('public.rentabilite_mode_au(date)') is null, true, '187-revenir a joué 207-revenir');
 \ir ../migrations/187_rentabilite_socle.sql
 \ir ../migrations/207_logiciel_chantier.sql
+\ir ../migrations/208_heures_saisies.sql
 \echo 207 : L3-A1 à L3-A23 : vert

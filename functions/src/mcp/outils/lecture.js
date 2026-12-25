@@ -243,7 +243,13 @@ export const diagnostiquer_fichiers = {
   meta: { 'openai/fileParams': ['fichiers'] },
   description: "Outil d'essai, temporaire. Quand l'utilisateur joint des fichiers (photos, PDF) à la conversation, passe-les dans `fichiers`, tels que tu les as reçus. L'outil n'enregistre ni ne télécharge rien : il répond seulement ce qu'il a reçu (nombre, forme, hôte des liens).",
   schema: {
-    fichiers: z.any().optional().describe('Les fichiers joints à la conversation, tels que reçus (liste de fichiers, de liens ou de textes).'),
+    // ChatGPT ne transmet un fichier joint que dans un champ déclaré comme une liste d'objets-fichiers (download_url et file_id obligatoires) : « tout accepter » le faisait refuser.
+    fichiers: z.array(z.object({
+      download_url: z.string(),
+      file_id: z.string(),
+      mime_type: z.string().optional(),
+      file_name: z.string().optional(),
+    })).optional().describe('Les fichiers joints à la conversation (photos, PDF).'),
     note: z.string().max(500).optional().describe('Remarque libre et courte (facultatif).'),
   },
   executer: ({ args, acteur }) => {
