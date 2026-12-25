@@ -7,6 +7,12 @@ select (to_regclass('public.v_envois_tiers') is not null) as revenir_209_d_abord
 \if :revenir_209_d_abord
 \ir 209-revenir.sql
 \endif
+-- Depuis 208 : si 208 est installée, son retour arrière est joué D'ABORD, dans la même transaction (ses vues lisent les vues et le mode de 207).
+select (to_regclass('public.v_heures_saisies') is not null) as revenir_208_d_abord \gset
+\if :revenir_208_d_abord
+do $$ begin raise notice '208 est installée : jouer scripts/208-revenir.sql d''abord (fait ici, dans la même transaction).'; end $$;
+\ir 208-revenir.sql
+\endif
 do $$ begin perform set_config('app.utilisateur', 'migration', false); end $$;
 do $$ begin
   if to_regclass('public.chantiers_tiers') is null then raise exception '207-revenir : la migration 207 n''est pas installée'; end if;

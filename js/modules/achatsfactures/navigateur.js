@@ -28,7 +28,7 @@ export function navigationAutour(ids, id, aller) {
 /** Lit la liste (la même lecture que l'écran Factures) puis rend le navigateur ; null si rien à montrer. Une lecture en échec ne bloque jamais la page : pas de navigateur. */
 export async function lireNavigationFactures(id, { donnees, aller = (cible) => naviguer(`achatsfactures/examiner/${encodeURIComponent(cible)}`) }) {
   try {
-    const lue = await donnees().chargerFactures();
+    const lue = await donnees().chargerFactures({ ordreSeul: true });
     return navigationAutour(idsAValider(lue.liste, lirePreference(CLE_TRI_FACTURES, '')), id, aller);
   } catch (e) {
     console.warn('Navigateur des factures : liste illisible', e?.code ?? e?.message);
