@@ -753,6 +753,19 @@ async function lireUneFacture({ fichier, modele, modeleSecours, delais, client, 
   return { ok: true, format: tri.format, ...forme, autres: [], appels, avertissements, secours, regle_fournisseur: regleLue?.id ?? null };
 }
 
+/**
+ * Le nombre de documents (numéros différents) que la lecture PAR CODE sépare dans ce PDF ; 0 quand elle ne sait pas le lire (autre fournisseur, scan, Factur-X, pages non lues).
+ * Ni IA ni base. Les pages non reconnues et les relevés ne comptent pas. Une règle de fournisseur ne lit qu'un fournisseur : le numéro suffit à distinguer les documents.
+ * Mêmes conditions que `lireUneFacture` pour appeler la lecture par code. `lireFacture` n'est pas appelé : il relirait par l'IA un document qui ne tombe pas juste.
+ */
+export async function compterDocumentsParCode({ octets, regles = REGLES_FOURNISSEURS }) {
+  const tri = await analyserFichier({ nom: 'facture.pdf', octets });
+  if (tri.format !== FORMATS.PDF_TEXTE || !tri.rangs || tri.pages > tri.rangs.length) return 0;
+  const regle = regleDuFournisseur({ texte: tri.rangs.map((p) => p.join('\n')).join('\n') }, regles);
+  if (!regle?.lire) return 0;
+  return new Set(regle.lire(tri.rangs).documents.map((d) => cleNumero(d.numero))).size;
+}
+
 /** Ce que le papier a dit en plus, rangé avec la facture : montant hors du total HT, montants de ligne recalculés, titre d'un document qui n'est pas une facture. `forme` est modifiée sur place. */
 function noterPapier(forme, { avertissements, pages }) {
   const ex = forme.scan.extraction;

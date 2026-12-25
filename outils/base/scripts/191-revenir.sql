@@ -3,6 +3,13 @@
 -- (annuler_rejet_facture), puis retire les fonctions neuves et le droit de lecture de 191. N'ÉCRIT NI NE RETIRE AUCUNE LIGNE : un PDF rattaché, ses lignes et ses liens restent.
 -- ATTENTION : 189 SEULE laisse le « Oui » refusé sur une saisie qui compte : jouer ensuite 189-revenir.sql, ou remettre 191. Un PDF rattaché à une saisie qui compte et pas encore lu ne le
 -- sera plus. À jouer AVANT 189-revenir.sql, 145-revenir.sql, 140-revenir.sql, 128-revenir.sql, 121-revenir.sql ou 113-revenir.sql. Pour tout remettre : migrations/191_facture_main_oui_comptee.sql.
+-- 194 (« Joindre le PDF ») s'appuie sur les fonctions et le droit de lecture de 191 : si une de ses branches est en place, jouer D'ABORD scripts/194-revenir.sql ; arrêt avant toute écriture.
+select exists (select 1 from pg_proc where oid in (to_regprocedure('public.factures_scans_cadenas()'), to_regprocedure('public.scan_du_oui_a_lire(uuid)'), to_regprocedure('public.saisie_main_poser_lignes(uuid, jsonb, text)'))
+                 and position('194 : début' in prosrc) > 0) as stop194 \gset
+\if :stop194
+  \echo ARRÊT : la migration 194 est installée : joue d abord scripts/194-revenir.sql. Rien n est fait.
+  select 1/0;
+\endif
 do $$ begin perform set_config('app.utilisateur', 'migration', false); end $$;
 create or replace function public.facture_meme_a_trancher(p_facture_id uuid) returns boolean
 language sql stable

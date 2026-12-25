@@ -88,6 +88,8 @@ export const FONCTION_VERROU_MEME = 'facture_meme_a_trancher';
 export const SQL_MEME_A_TRANCHER = `select public.${FONCTION_VERROU_MEME}($1::uuid) as oui`;
 export const FONCTION_MEME_CONFIRMEE = 'facture_meme_confirmee'; // 191
 export const SQL_MEME_CONFIRMEE = `select public.${FONCTION_MEME_CONFIRMEE}($1::uuid) as oui`;
+export const FONCTION_AGENCE_SAISIE = 'agence_du_fournisseur_saisi'; // 191
+export const SQL_AGENCE_SAISIE = `select public.${FONCTION_AGENCE_SAISIE}($1::uuid, $2::uuid) as oui`;
 const POINT_AIDE = 'comptage_aide';
 /**
  * Une aide de 189 ou 191 qui répond oui ou non, sous un point de reprise : juste après un retour arrière, le catalogue (gardé quelques minutes) la dit encore là.
@@ -187,6 +189,9 @@ export async function essayerDeCompter(cx, cat, { factureId, agenceId, qui }, { 
   if (!lu.ctx || !Array.isArray(acquittes)) return pasComptee('controle_non_fait');
   // A4 : sur une saisie sans PDF, la question passe avant les contrôles (jamais « 1 point à vérifier » tant qu'elle attend).
   if (sansPdf) { const raison = await raisonMeme(cx, cat, factureId); if (raison) return pasComptee(raison); }
+  // R13 (194) : PDF joint illisible : aucune lecture pour l'arrêter, l'agence reste celle du fournisseur saisi (règle de 191 pour une saisie sans PDF, que la base ne pose plus une fois le fichier rangé).
+  if (sansPdf && f.extraction_erreur && agenceId && cat.fonctions.has(FONCTION_AGENCE_SAISIE)
+    && (await cx.interroger(SQL_AGENCE_SAISIE, [factureId, agenceId]))?.rows?.[0]?.oui === false) return pasComptee('agence_autre_fournisseur');
 
   // B1a : l'agence est un contrôle comme les autres ; ici, c'est celle que la personne vient de choisir (sa fiche seule est lue). Une agence inconnue garde son refus nommé.
   if (agenceId && lu.agence === null) return pasComptee('agence_introuvable');

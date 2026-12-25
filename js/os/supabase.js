@@ -130,6 +130,8 @@ const RPC_DE_LECTURE = new Set(['lister_preferences_personnes', 'lister_favoris_
   'unite_reference_impact',
   // 195 : le rapport des achats par catégorie (fonction stable, lecture seule), et 203 : les factures de sa ligne jaune.
   'rapport_categories_achat', 'rapport_categories_factures',
+  // 189 : « la base sait-elle faire compter une saisie sans PDF ? » (fonction stable, lue à chaque « + Facture »).
+  'facture_meme_a_trancher',
   // 187 : le mode de la rentabilité (fonction stable, lecture seule, lue à chaque ouverture des Réglages).
   'rentabilite_mode',
   // Préférences d'affichage de la personne (colonnes, vues) : elles ne changent aucune donnée lue par les écrans.
