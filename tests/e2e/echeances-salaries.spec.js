@@ -146,6 +146,8 @@ test('E2-2 compte lecteur : aucun bouton d’écriture, ni sur la liste ni sur l
 async function verifierRouge(page) {
   const couleur = (variable) => page.evaluate((v) => { const s = document.body.appendChild(document.createElement('span')); s.style.color = `var(${v})`; const c = getComputedStyle(s).color; s.remove(); return c; }, variable);
   const rouge = await couleur('--retard');
+  await expect(page.locator('[data-bloc="resume"] .ech-bientot')).toHaveCSS('color', await couleur('--attention')); // « à renouveler » bientôt : orange
+  await expect(ligneDoc(page, 'Conduite d’engin').locator('.ech-bientot')).toHaveCSS('color', await couleur('--attention'));
   for (const e of [ligneDoc(page, 'Titre de séjour').locator('.ech-manque'), page.locator('[data-bloc="resume"] .ech-manque'), page.locator('[data-role="bloc-resume"] .ech-texte-manque').first()]) await expect(e).toHaveCSS('color', rouge);
 }
 

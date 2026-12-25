@@ -111,13 +111,15 @@ export function rendreFicheSalarie(conteneur, { id, poste: onglet = null }) {
   function dessiner() {
     const lecteur = compteLecteur();
     const manque = salarie.familles.flatMap((f) => f.documents).filter((d) => etatDocument(d) === 'manque').length;
-    const renouveler = salarie.familles.flatMap((f) => f.documents).filter((d) => d.fiche?.a_traiter).length;
+    const aRenouveler = salarie.familles.flatMap((f) => f.documents).filter((d) => d.fiche?.a_traiter);
+    const renouveler = aRenouveler.length;
+    const expire = aRenouveler.some((d) => d.fiche.etat === 'expire'); // un seul expiré suffit : la pastille du résumé est rouge
     const documents = (n) => `${n} document${n > 1 ? 's' : ''}`;
     const lignes = [
       { cle: 'poste', libelle: 'Poste', valeur: avecCrayon(salarie.poste || rien('Aucun'), lecteur ? null : crayon('poste', 'Poste', () => modifier('poste', 'Poste', 80))) },
       { cle: 'dossier', libelle: 'Dossier', valeur: avecCrayon(valeurDossier(), lecteur ? null : crayon('dossier', 'Dossier', () => modifier('dossier', 'Dossier', 500, controlerDossier))) },
       { cle: 'manque', libelle: 'Il manque', valeur: manque ? h('span', { class: 'ech-pastille ech-manque' }, documents(manque)) : 'Rien' },
-      { cle: 'renouveler', libelle: 'À renouveler', valeur: renouveler ? h('span', { class: 'ech-pastille ech-bientot' }, documents(renouveler)) : 'Rien' },
+      { cle: 'renouveler', libelle: 'À renouveler', valeur: renouveler ? h('span', { class: `ech-pastille ech-${expire ? 'expire' : 'bientot'}` }, documents(renouveler)) : 'Rien' },
     ];
     const entete = () => h('header', { class: 'ff-tete' }, h('span', { class: 'ech-fiche-icone ech-initiales', 'aria-hidden': 'true' }, initiales(salarie.nom)),
       h('div', { class: 'ff-titre' }, h('h2', { tabIndex: -1, dataset: { role: 'fiche-titre' } }, salarie.nom), h('p', { class: 'aide' }, 'Fiche salarié')));

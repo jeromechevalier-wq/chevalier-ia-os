@@ -58,9 +58,14 @@ test('B1 B9 « À traiter » d’abord, triée par date ; pastilles ; phrase (so
   await expect(lignes(page).nth(1).locator('[data-role="a-faire"]')).toHaveText('Dans 9 jours');
   await expect(page.locator('[data-role="phrase-liste"]')).toContainText('3 échéances · trié par date de fin ↑ · vue : le rappel a commencé ou la date est passée');
   await expect(page.getByRole('button', { name: /n’ont pas pu être lues/ })).toHaveCount(0);
+  const pastilleDe = (n) => lignes(page).nth(n).locator('[data-role="a-faire"]'); // 0 : expiré (rouge) ; 1 : bientôt (orange)
   await theme(page, 'sombre');
+  await expect(pastilleDe(0)).toHaveCSS('color', 'rgb(255, 143, 134)');
+  await expect(pastilleDe(1)).toHaveCSS('color', 'rgb(242, 180, 107)');
   await capturer(page, 'B1-a-traiter-sombre');
   await theme(page, 'clair');
+  await expect(pastilleDe(0)).toHaveCSS('color', 'rgb(179, 38, 30)');
+  await expect(pastilleDe(1)).toHaveCSS('color', 'rgb(154, 83, 0)');
   await capturer(page, 'B1-a-traiter-clair');
 });
 
