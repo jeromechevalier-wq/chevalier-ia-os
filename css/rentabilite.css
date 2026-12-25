@@ -75,3 +75,4 @@
 .rentabilite-visee td { background: var(--accent-a1f); }
 .rentabilite-detail-echange pre { margin: var(--esp-3) 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fs-petit); color: var(--texte2); }
 .rentabilite-liste td[data-role="resultat"] { white-space: nowrap; }
+.rentabilite-reglages .champ-avec-icone { flex: none; max-width: 420px; }

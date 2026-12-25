@@ -14,6 +14,8 @@ export const TEXTES_TIERS = Object.freeze({
   cleRefusee: 'La clé n\'est plus acceptée par le logiciel de chantier. Seul l\'administrateur de l\'appli peut en poser une nouvelle.',
   echec: 'La dernière copie a échoué.',
   partiel: 'La dernière copie est incomplète.',
+  testEchec: 'Le dernier test de connexion a échoué.',
+  echangeEchec: 'Le dernier échange avec le logiciel de chantier a échoué.',
   voirHistorique: 'Voir dans l\'historique',
   etatIllisible: 'L\'état de la connexion n\'a pas pu être lu.',
   modeIllisible: 'Le mode de l\'espace n\'a pas pu être lu : « + Chantier » est caché pour l\'instant.',
@@ -40,6 +42,8 @@ export const TEXTES_TIERS = Object.freeze({
   aucunLabas: 'Aucun chantier du logiciel de chantier à relier.',
   aucunIci: 'Tous les chantiers d\'ici ont un équivalent.',
   choisir: 'Choisir un chantier d\'ici',
+  chercher: 'Rechercher un chantier, un client…',
+  aucunTrouve: 'Aucun chantier ne correspond.',
   relier: 'Relier',
   creerIci: 'Créer ici',
   relies: 'Chantiers reliés',
@@ -91,10 +95,13 @@ export const enRetard = (connexion, anciennete) => connexion?.etat === 'en_retar
 /** Le problème du dernier échange terminé, ou null. */
 export const problemeDernier = (connexion) => (connexion?.dernier_echange_resultat === 'echec' || connexion?.dernier_echange_resultat === 'partiel' ? connexion.dernier_echange_resultat : null);
 
-/** La phrase du bandeau jaune : `ligne` = la ligne d'historique du problème (ou null si elle n'a pas pu être lue). */
-export function phraseProbleme(resultat, ligne) {
+const GENRES_COPIE = Object.freeze(['copie_nuit', 'mise_a_jour']);
+
+/** La phrase du bandeau jaune : `ligne` = la ligne d'historique du problème (ou null si elle n'a pas pu être lue) ; `genre` = `dernier_echange_genre` : un test raté n'est pas une copie ratée. */
+export function phraseProbleme(resultat, ligne, genre = ligne?.genre) {
   if (ligne?.raison === 'cle_refusee_ou_introuvable') return TEXTES_TIERS.cleRefusee;
-  return [resultat === 'partiel' ? TEXTES_TIERS.partiel : TEXTES_TIERS.echec, ligne?.phrase].filter(Boolean).join(' ');
+  const debut = genre && !GENRES_COPIE.includes(genre) ? (genre === 'connexion' ? TEXTES_TIERS.testEchec : TEXTES_TIERS.echangeEchec) : resultat === 'partiel' ? TEXTES_TIERS.partiel : TEXTES_TIERS.echec;
+  return [debut, ligne?.phrase].filter(Boolean).join(' ');
 }
 
 export const nbLignes = (n) => `${Number(n).toLocaleString('fr-FR')} ligne${Number(n) > 1 ? 's' : ''} lue${Number(n) > 1 ? 's' : ''}`;
@@ -135,7 +142,8 @@ export function texteDepannage(lignes) {
 
 /** Combien de chantiers attendent, de chaque côté (lignes de `v_chantiers_a_relier`). */
 export const compterARelier = (lignes) => ({ labas: lignes.filter((l) => l.cote === 'tiers').length, ici: lignes.filter((l) => l.cote === 'ici').length });
-export function phraseARelier({ labas, ici }) {
-  if (!labas && !ici) return TEXTES_TIERS.tousRelies;
+/** `copie` : une copie a déjà réussi. Sans elle, « rien à relier » ne veut rien dire : jamais « Tous les chantiers sont reliés. ». */
+export function phraseARelier({ labas, ici }, copie) {
+  if (!labas && !ici) return copie ? TEXTES_TIERS.tousRelies : TEXTES_TIERS.aucune;
   return [labas ? `${labas} du logiciel de chantier à relier` : '', ici ? `${ici} d'ici sans équivalent` : ''].filter(Boolean).join(' · ');
 }

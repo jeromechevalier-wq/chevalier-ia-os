@@ -63,6 +63,10 @@ export async function poserFauxRentabilite(page, options = {}) {
       const demande = u.searchParams.get('chantier_id')?.replace(/^eq\./, '') ?? null;
       // L3 : les actions `tiers_` (mêmes réponses que la porte : toujours `ok: true`) et les trois vues de 207.
       const t = o.tiers ?? {};
+      // Pas encore en ligne (`absent`, code des actions) ou pas installé (`vues`, code des trois lectures de 207).
+      if (u.pathname.startsWith('/action/tiers_') && t.absent) return rep({ code: t.absent, message: 'Pas disponible.' }, t.absent === 'pas_installe' ? 503 : 404);
+      if (/^\/rest\/v1\/(v_rentabilite_heures|v_chantiers_a_relier|v_chantiers_tiers)$/.test(u.pathname) && t.vues) return rep({ code: t.vues, message: 'Pas disponible.' }, t.vues === 'lecture_refusee' ? 403 : 404);
+      if (u.pathname === '/rest/v1/v_chantiers_a_relier' && t.aRelierEnPanne) return rep({ code: 'base', message: 'La base a un souci.' }, 500);
       if (u.pathname.startsWith('/action/tiers_')) {
         const nom = u.pathname.slice('/action/'.length);
         if (t.panne) return rep({ code: 'base', message: 'La base a un souci, réessaie dans un instant.' }, 500);

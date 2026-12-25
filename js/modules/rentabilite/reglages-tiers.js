@@ -2,6 +2,8 @@
 // Trois blocs lus à part, chacun en panne tout seul. Les gestes de liaison passent par les actions `tiers_` ; la personne est reconnue par le serveur.
 import { h, icone, remplir, toast, champIntelligent } from '../../os/ui.js';
 import { chantierCorrespond } from '../achatscommun/clients-chantiers.js';
+import { champRecherche } from '../crm/barre-liste.js';
+import { STATUTS } from './liste-logique.js';
 import { clientBase, actionsBase, verifierAcces } from '../../os/acces-base.js';
 import { texteAcces, TEXTE_CHARGEMENT } from '../achatscommun/etat.js';
 import { DUREE_MESSAGE } from '../achatscommun/dates.js';
@@ -48,6 +50,8 @@ export function cartesTiers(page, { compte = null, lecture = false } = {}) {
     if (!(await acces(connexion, () => chargerConnexion()))) return;
     const [etat, aRelier] = await Promise.all([lireEtat(donnees), donnees.lireARelier().catch(() => null)]);
     if (perimee()) return;
+    // Pas encore installé ou serveur pas en ligne : une seule carte le dit, les deux autres sont cachées (la barre des raccourcis les suit).
+    for (const autre of [relier, histo]) autre.parentElement.hidden = etat.absent === true;
     if (etat.absent) { panne(connexion, 'pas-installe', T.pasInstalle); return; }
     if (etat.panne) { panne(connexion, 'erreur', T.etatIllisible, () => chargerConnexion()); return; }
     dessinerConnexion(etat, aRelier);
@@ -60,7 +64,7 @@ export function cartesTiers(page, { compte = null, lecture = false } = {}) {
     const tester = etat.cle && !lecteur ? h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'tester-connexion' }, onclick: async () => {
       try {
         const r = await donnees.testerConnexion();
-        messageTest = { alerte: !r.reussi, texte: r.reussi ? T.testReussi : phraseProbleme('echec', r).replace(`${T.echec} `, '') };
+        messageTest = { alerte: !r.reussi, texte: r.reussi ? T.testReussi : (r.raison === 'cle_refusee_ou_introuvable' ? T.cleRefusee : r.phrase || T.testEchec) };
       } catch (e) { messageTest = { alerte: true, texte: e?.message || T.etatIllisible }; }
       prevenir('connexion');
       await chargerConnexion(true);
@@ -76,9 +80,9 @@ export function cartesTiers(page, { compte = null, lecture = false } = {}) {
         etat.cle || etat.illisible ? null : h('span', { class: 'aide' }, T.aideCle)], tester),
       etat.cle || c?.derniere_copie_le ? rangee(T.derniereTitre, [derniereCopie(c, { prefixe: '' }), c?.derniere_copie_le && c.nb_lus !== null && c.nb_lus !== undefined ? h('span', { class: 'aide' }, nbLignes(c.nb_lus)) : null], maj) : null,
       etat.cle ? rangee(T.auto, T.chaqueNuit) : null,
-      etat.cle && aRelier ? rangee(T.relierTitre, h('span', { class: `rentabilite-pastille${compterARelier(aRelier).labas || compterARelier(aRelier).ici ? ' rentabilite-pastille-attente' : ''}`, dataset: { role: 'a-relier' } }, phraseARelier(compterARelier(aRelier))),
+      etat.cle && aRelier ? rangee(T.relierTitre, h('span', { class: `rentabilite-pastille${compterARelier(aRelier).labas || compterARelier(aRelier).ici ? ' rentabilite-pastille-attente' : ''}`, dataset: { role: 'a-relier' } }, phraseARelier(compterARelier(aRelier), Boolean(c?.derniere_copie_le))),
         h('button', { occupe: false, type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'aller-relier' }, onclick: () => document.getElementById(ID_RELIER)?.scrollIntoView({ block: 'start' }) }, T.relierBouton)) : null,
-      probleme && !messageTest ? h('p', { class: 'rentabilite-avis', role: 'alert', dataset: { role: 'connexion-probleme' } }, phraseProbleme(probleme, etat.probleme)) : null,
+      probleme && !messageTest ? h('p', { class: 'rentabilite-avis', role: 'alert', dataset: { role: 'connexion-probleme' } }, phraseProbleme(probleme, etat.probleme, c?.dernier_echange_genre)) : null,
       messageTest ? h('p', { class: messageTest.alerte ? 'rentabilite-avis' : 'aide', role: messageTest.alerte ? 'alert' : 'status', dataset: { role: 'connexion-message' } }, messageTest.texte) : null,
       h('p', { class: 'aide' }, T.seulesValidees));
   }
@@ -86,6 +90,7 @@ export function cartesTiers(page, { compte = null, lecture = false } = {}) {
   // ------------------------------------------------------------ relier
   let numeroRelier = 0;
   let refusRelier = '';
+  let recherche = '';
   async function chargerRelier(silencieux = false) {
     const numero = ++numeroRelier;
     const perimee = () => !vivant || numero !== numeroRelier;
@@ -122,26 +127,41 @@ export function cartesTiers(page, { compte = null, lecture = false } = {}) {
       const champ = champIntelligent({ etiquette: `${T.choisir} : ${l.nom}`, placeholder: T.choisir, ouvrirAuFocus: true,
         fournir: (saisie) => ({ resultats: ici.filter((c) => chantierCorrespond(saisie, c)).map((c) => ({ id: c.chantier_id, libelle: nomIci(c), sousTitre: c.client || undefined })) }),
         surChoix: (c) => { choisi = c; bouton.disabled = !c; } });
-      return h('tr', { dataset: { ref: l.chantier_ref } },
+      return suivie(h('tr', { dataset: { ref: l.chantier_ref } },
         h('td', {}, h('strong', { class: 'rentabilite-nom' }, l.nom || l.chantier_ref), l.client ? h('span', { class: 'rentabilite-numero' }, l.client) : null),
+        statut(l),
         h('td', { class: 'rentabilite-choix' }, lecteur ? null : champ.element),
-        h('td', { class: 'rentabilite-gestes' }, lecteur ? null : [bouton, h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'creer-ici' }, onclick: () => geste(() => donnees.creerEtRelier(l.chantier_ref), T.creeFait) }, T.creerIci)]));
+        h('td', { class: 'rentabilite-gestes' }, lecteur ? null : [bouton, h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'creer-ici' }, onclick: () => geste(() => donnees.creerEtRelier(l.chantier_ref), T.creeFait) }, T.creerIci)])), l);
     };
+    const statut = (l) => h('td', { dataset: { role: 'statut' } }, h('span', { class: 'rentabilite-pastille' }, l.statut === 'archive' ? 'Archivé' : STATUTS.find((s) => s.id === l.statut)?.libelle ?? 'Statut inconnu'));
+    const filtrables = []; // [rangée, chantier] : la frappe cache des rangées sans rien redessiner (les choix en cours restent)
+    const suivie = (tr, chantier) => { filtrables.push([tr, chantier]); return tr; };
+    const aucunTrouve = h('p', { class: 'aide', role: 'status', hidden: true, dataset: { role: 'relier-aucun-trouve' } }, T.aucunTrouve);
+    const filtrer = () => {
+      let vus = 0;
+      for (const [tr, c] of filtrables) { tr.hidden = !chantierCorrespond(recherche, c); if (!tr.hidden) vus += 1; }
+      aucunTrouve.hidden = !filtrables.length || vus > 0;
+    };
+    const copie = Boolean(etat.connexion?.derniere_copie_le);
     const tableau = (role, entetes, rangees) => h('div', { class: 'zone-tableau' }, h('table', { class: 'tableau rentabilite-tableau rentabilite-liste', dataset: { role } },
       h('thead', {}, h('tr', {}, entetes.map((t) => h('th', { scope: 'col' }, t)))), h('tbody', {}, rangees)));
-    const rienDuTout = !attente.length && !relies.length && !etat.connexion?.derniere_copie_le;
+    const rienDuTout = !attente.length && !copie;
+    const corps = rienDuTout ? h('p', { class: 'aide', dataset: { role: 'relier-vide' } }, T.aucune)
+      : !attente.length ? h('p', { class: 'aide', dataset: { role: 'relier-vide' } }, T.tousRelies)
+        : [champRecherche({ placeholder: T.chercher, valeur: recherche, surSaisie: (v) => { recherche = v; filtrer(); } }).element, aucunTrouve,
+          h('h3', {}, `${T.labas} (${labas.length})`),
+          labas.length ? tableau('labas', ['Chantier', 'Statut', 'Chantier d\'ici', ''], labas.map(rangeeLabas)) : h('p', { class: 'aide' }, copie ? T.aucunLabas : T.aucune),
+          h('h3', {}, `${T.ici} (${ici.length})`),
+          ici.length ? tableau('ici', ['Chantier', 'Client', 'Statut'], ici.map((c) => suivie(h('tr', { dataset: { chantier: c.chantier_id } }, h('td', {}, nomIci(c)), h('td', {}, c.client || ''), statut(c)), c)))
+            : h('p', { class: 'aide' }, copie ? T.aucunIci : T.aucune)];
     remplir(relier,
       refusRelier ? h('p', { class: 'rentabilite-avis', role: 'alert', dataset: { role: 'relier-refus' } }, refusRelier) : null,
-      rienDuTout ? h('p', { class: 'aide', dataset: { role: 'relier-vide' } }, T.aucune)
-        : !attente.length ? h('p', { class: 'aide', dataset: { role: 'relier-vide' } }, T.tousRelies)
-          : [h('h3', {}, `${T.labas} (${labas.length})`),
-            labas.length ? tableau('labas', ['Chantier', 'Chantier d\'ici', ''], labas.map(rangeeLabas)) : h('p', { class: 'aide' }, T.aucunLabas),
-            h('h3', {}, `${T.ici} (${ici.length})`),
-            ici.length ? tableau('ici', ['Chantier', 'Client'], ici.map((c) => h('tr', { dataset: { chantier: c.chantier_id } }, h('td', {}, nomIci(c)), h('td', {}, c.client || '')))) : h('p', { class: 'aide' }, T.aucunIci)],
+      corps,
       relies.length ? h('details', { dataset: { role: 'relies' } }, h('summary', {}, `${T.relies} (${relies.length})`),
         tableau('relies', ['Chantier du logiciel de chantier', 'Chantier d\'ici', ''], relies.map((l) => h('tr', { dataset: { ref: l.chantier_ref } },
           h('td', {}, l.nom || l.chantier_ref), h('td', {}, [l.chantier_code, l.chantier_nom].filter(Boolean).join(' · ')),
           h('td', { class: 'rentabilite-gestes' }, lecteur ? null : h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'delier' }, onclick: () => geste(() => donnees.delierChantier(l.chantier_ref), T.delieFait) }, T.delier)))))) : null);
+    filtrer();
   }
 
   // ------------------------------------------------------------ l'historique
