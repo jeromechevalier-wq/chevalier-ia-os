@@ -48,8 +48,9 @@ test('RC2-E1 les quatre cartes, l’en-tête, les factures de la plus ancienne �
   await expect(detail(page, 'vendu')).toHaveText('saisi ici · depuis le 01/12/2026');
   await expect(valeur(page, 'achats')).toHaveText('300,00 €');
   await expect(detail(page, 'achats')).toHaveText('2 factures · dont sous-traitance 100,00 €');
-  await expect(valeur(page, 'main-oeuvre')).toHaveText('0,00 €');
-  await expect(detail(page, 'main-oeuvre')).toHaveText('0 h');
+  // RC3 : les heures ne se saisissent pas encore : « – ⓘ », jamais « 0,00 € · 0 h ».
+  await expect(valeur(page, 'main-oeuvre').locator('[data-role="donnee-manquante"]')).toHaveCount(1);
+  await expect(detail(page, 'main-oeuvre')).toHaveCount(0);
   await expect(valeur(page, 'marge')).toHaveText('700,00 €');
   await expect(detail(page, 'marge')).toHaveText('70,0 % du vendu');
   await expect(page.locator('[data-role="factures"] thead th')).toHaveText(['Date', 'Fournisseur', 'Catégorie', 'Montant sur ce chantier', 'Remarque']);
@@ -207,9 +208,17 @@ test('RC2-E10 cas vide : ni facture, ni vendu, ni heure ; chantier introuvable ;
   await expect(r(page, 'total-qui-compte')).toHaveCount(0);
   await expect(detail(page, 'achats')).toHaveText('0 facture');
   await capturer(page, '8-cas-vide');
-  for (const route of [ROUTE.replace(/1$/, '2'), 'rentabilite/chantier', 'rentabilite/chantier/abc', 'rentabilite']) {
+  for (const route of [ROUTE.replace(/1$/, '2'), 'rentabilite/chantier/abc']) {
     await page.evaluate((x) => { location.hash = `#/${x}`; }, route);
     await expect(page.locator('.page-rentabilite [data-etat="introuvable"]'), route).toHaveText('Ce chantier est introuvable : il a peut-être été retiré.');
+  }
+  // RC3 : une adresse sans identifiant renvoie à la liste.
+  for (const route of ['rentabilite/chantier', 'rentabilite']) {
+    await page.evaluate((x) => { location.hash = `#/${x}`; }, route);
+    await expect(page, route).toHaveURL(/#\/rentabilite\/liste$/);
+    await expect(page.locator('[data-role="rentabilite-liste"]')).toBeVisible();
+    await page.evaluate((x) => { location.hash = `#/${x}`; }, ROUTE);
+    await expect(r(page, 'factures-vide')).toBeVisible();
   }
 });
 
@@ -224,7 +233,7 @@ test('RC2-E11 en panne : un bloc seul avec « Réessayer », le reste reste ; le
   await expect(page.locator('tr[data-facture]')).toHaveCount(2);
   await expect(r(page, 'bloc-vendu').locator('[data-etat="erreur"]')).toBeVisible();
   await page.evaluate(() => { window.__faux.panne = ['chiffres']; });
-  await page.evaluate(() => { location.hash = '#/rentabilite/chantier'; });
+  await page.evaluate(() => { location.hash = '#/rentabilite/chantier/abc'; });
   await expect(page.locator('[data-etat="introuvable"]')).toBeVisible();
   await page.evaluate((x) => { location.hash = `#/${x}`; }, ROUTE);
   await expect(page.locator('.page-rentabilite [data-etat="erreur"]')).toContainText('Les chiffres n\'ont pas pu être lus.');
@@ -261,13 +270,13 @@ test('RC2-E12 chantier archivé : la mention, pas de bouton ; compte lecteur : p
 });
 
 // Listé après les Achats, comme le demande docs/activer-desactiver-modules.md : le premier module de la liste est l'accueil de la maison (le logo y mène).
-test('RC2-E13 allumé : aucune entrée « Rentabilité chantier » dans le menu principal ni dans le menu de l’utilisateur', async ({ page }) => {
+test('RC2-E13 allumé : une entrée « Rentabilité chantier » au menu principal, aucune dans le menu de l’utilisateur', async ({ page }) => {
   await ouvrir(page);
   await expect(valeur(page, 'marge')).toBeVisible();
   await expect(page.locator('.menu .menu-entree[data-chemin="achatsfactures/liste"]')).toHaveCount(1);
-  await expect(page.locator('.menu').getByText('Rentabilité chantier')).toHaveCount(0);
+  await expect(page.locator('.menu .menu-entree[data-chemin="rentabilite/liste"]')).toHaveCount(1);
   await ouvrirMenuUtilisateur(page);
-  await expect(page.locator('[data-chemin^="rentabilite"], a[href*="#/rentabilite"]')).toHaveCount(0);
+  await expect(page.locator('.menu-pop [data-chemin^="rentabilite"], .menu-pop a[href*="#/rentabilite"]')).toHaveCount(0);
   await expect(page.getByRole('menuitem', { name: /Rentabilité/ })).toHaveCount(0);
 });
 

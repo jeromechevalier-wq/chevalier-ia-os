@@ -1,7 +1,9 @@
 // ÉCRANS du module « Rentabilité chantier » : ce fichier est chargé à la demande par index.js (js/os/ecrans-differes.js), au premier affichage.
-// Un seul écran : rentabilite/chantier/<identifiant> (la fiche d'un chantier). La liste des chantiers n'existe pas encore : une adresse sans identifiant dit « chantier introuvable ».
+// Deux écrans : rentabilite/liste (la liste des chantiers) et rentabilite/chantier/<identifiant> (la fiche d'un chantier). Toute autre adresse du module renvoie à la liste.
 import { rendreFiche } from './fiche.js';
+import { rendreListe } from './liste.js';
 import { noterCompte } from '../achatscommun/compte-lecteur.js';
+import { naviguer } from '../../os/router.js';
 
 // Feuille de style propre au module, ajoutée au premier affichage (index.html reste inchangé).
 function ajouterFeuille() {
@@ -23,8 +25,15 @@ function quitter() {
 export function afficher(conteneur, segs, ctx = {}) {
   quitter();
   ajouterFeuille();
-  noterCompte(ctx?.compte); // un compte lecteur ne voit pas le bouton du vendu
-  montee = rendreFiche(conteneur, { chantierId: segs[0] === 'chantier' && segs.length === 2 ? segs[1] : '' });
+  noterCompte(ctx?.compte); // un compte lecteur ne voit ni « + Chantier » ni le bouton du vendu
+  if (segs[0] === 'chantier' && segs.length === 2 && segs[1]) montee = rendreFiche(conteneur, { chantierId: segs[1] });
+  else if (segs[0] === 'liste' && segs.length === 1) montee = rendreListe(conteneur);
+  else {
+    // Au tour suivant : le routeur finit d'abord d'afficher l'adresse demandée. Rien si la personne est partie entre-temps.
+    let parti = false;
+    queueMicrotask(() => { if (!parti) naviguer('rentabilite/liste', { remplacer: true }); });
+    montee = () => { parti = true; };
+  }
   conteneur.scrollTop = 0;
   return quitter;
 }
