@@ -2,6 +2,8 @@
 // (émulateurs seulement). Aucune vraie base ; données inventées. À poser AVANT `connecter`. `window.__appels` garde les appels reçus ; `window.__faux` l'état (les options se changent en cours de test).
 import { ecrireDocument } from './outils.js';
 
+export { CHANTIERS, idDe, ligne } from './_faux-rentabilite-donnees.js';
+
 export const ID = '00000000-0000-4000-8000-000000000001';
 const https = (hote) => `${['https', ''].join(':')}//${hote}`;
 const FICHE = () => ({ adresseBase: https('base.exemple.test'), clePublique: 'cle-publique-fictive', espace: 'espace-essai', webhooks: {} });
@@ -17,7 +19,9 @@ export const venduLe = (ordre, montant_ht, depuis_le = '2026-12-01', origine = '
 
 /**
  * `options` : { chantier (champs changés, ou null = introuvable), factures, vendus (le plus ancien d'abord), chiffres (valeurs imposées, pour prouver que l'écran ne recalcule rien),
- *   panne: ['chiffres' | 'factures' | 'historique'], sansMigration, refus: { statut, code, message } }.
+ *   panne: ['chiffres' | 'factures' | 'historique'], sansMigration, refus: { statut, code, message },
+ *   mode ('autonome' | 'relie' ; `panne: ['mode']`), refusLecture: { statut, code } (la lecture du mode refusée), refusMode: { statut, code, message } (Réglages),
+ *   chantiers (la LISTE : des rangées de la vue, voir `ligne` ; sans elle, la liste rend le seul chantier ci-dessus), refusCreation, tronque (la liste n'est jamais finie), sansAcces }.
  */
 export async function poserFauxRentabilite(page, options = {}) {
   await ecrireDocument('base_parametres/connexion', FICHE());
@@ -36,13 +40,51 @@ export async function poserFauxRentabilite(page, options = {}) {
         marge_etat: v === null ? 'vendu_absent' : achats === 0 ? 'aucun_cout' : 'ok', ...o.chiffres };
     };
     const panne = (quoi) => o.panne.includes(quoi);
+    const trouver = (id) => o.chantiers?.find((c) => c.chantier_id === id);
     const fetchImpl = async (url, init = {}) => {
       const u = new URL(url);
       const corps = init.body ? JSON.parse(init.body) : null;
       window.__appels.push({ methode: init.method, chemin: u.pathname, requete: u.search, corps });
       const vue = /^\/rest\/v1\/(?:rpc\/)?(v_rentabilite_chantiers|v_chantiers_vendu|v_chantiers_vendus_historique|rentabilite_factures_chantier)$/.exec(u.pathname)?.[1];
       if (vue && o.sansMigration) return rep({ code: 'relation_inconnue', message: 'Relation inconnue.' }, 404);
-      if (vue && vue !== 'rentabilite_factures_chantier' && u.searchParams.get('chantier_id') !== `eq.${ID}`) return rep([]);
+      // Les Réglages : le mode en service (fonction sans argument) et le geste de l'administrateur.
+      if (u.pathname === '/rest/v1/rpc/rentabilite_mode') {
+        if (o.sansMigration) return rep({ code: 'fonction_inconnue', message: 'Fonction inconnue.' }, 404);
+        if (o.refusLecture) return rep({ code: o.refusLecture.code, message: 'Refusé.' }, o.refusLecture.statut);
+        return panne('mode') ? rep({ message: 'panne' }, 500) : rep(o.mode);
+      }
+      if (u.pathname === '/action/regler_mode_rentabilite') {
+        if (o.refusMode) return rep({ code: o.refusMode.code, message: o.refusMode.message }, o.refusMode.statut);
+        if (o.modeInchange) return rep({ ok: true, inchange: true });
+        if (corps.depuis_le <= new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris' }).format(new Date())) o.mode = corps.mode;
+        return rep({ ok: true, id: ID });
+      }
+      const demande = u.searchParams.get('chantier_id')?.replace(/^eq\./, '') ?? null;
+      // La LISTE : la vue des chiffres sans filtre.
+      if (vue === 'v_rentabilite_chantiers' && demande === null) {
+        if (panne('chiffres')) return rep({ message: 'panne' }, 500);
+        const tous = o.chantiers ?? (o.chantier ? [chiffres()] : []);
+        const debut = Number(u.searchParams.get('offset') ?? 0);
+        // Jamais finie : une ligne par page sur un total annoncé de 100, jusqu'au plafond de pages du client.
+        if (o.tronque) return new Response(JSON.stringify([{ ...tous[0], chantier_id: `${tous[0].chantier_id.slice(0, -2)}${String(debut / 1000 + 40).padStart(2, '0')}` }]), { headers: { 'Content-Type': 'application/json', 'Content-Range': '0-0/100' } });
+        return rep(debut ? [] : tous);
+      }
+      // La fiche d'un chantier de la liste (ou tout juste créé).
+      const deLaListe = trouver(demande ?? corps?.p_chantier);
+      if (vue && deLaListe) {
+        if (vue === 'v_rentabilite_chantiers') return rep([deLaListe]);
+        if (vue === 'v_chantiers_vendu') return rep([{ chantier_id: deLaListe.chantier_id, vendu_ht: deLaListe.vendu_ht, vendu_depuis_le: null, vendu_origine: null }]);
+        return rep([]);
+      }
+      if (vue && vue !== 'rentabilite_factures_chantier' && demande !== ID) return rep([]);
+      if (u.pathname === '/action/creer_chantier') {
+        if (o.refusCreation) return rep({ code: o.refusCreation.code, message: o.refusCreation.message }, o.refusCreation.statut);
+        const id = '00000000-0000-4000-8000-000000000299';
+        o.chantiers ??= [];
+        o.chantiers.push({ chantier_id: id, code: corps.code ?? 'CH-0099', chantier: corps.nom, client: corps.client ?? null, statut: corps.statut, statut_fr: 'En préparation', archive: false, mode: 'autonome',
+          vendu_ht: null, achats_ht: 0, nb_factures_comptees: 0, main_oeuvre_ht: 0, heures: 0, marge_ht: null, marge_pct: null, marge_etat: 'vendu_absent' });
+        return rep({ ok: true, chantier_id: id });
+      }
       if (vue === 'v_rentabilite_chantiers') return panne('chiffres') ? rep({ message: 'panne' }, 500) : rep(o.chantier ? [chiffres()] : []);
       if (vue === 'v_chantiers_vendu') return rep(o.chantier ? [{ chantier_id: ID, vendu_ht: vendu(), vendu_depuis_le: enCours()?.depuis_le ?? null, vendu_origine: enCours()?.origine ?? null }] : []);
       if (vue === 'v_chantiers_vendus_historique') return panne('historique') ? rep({ message: 'panne' }, 500) : rep([...o.vendus].reverse().map((v, i) => ({ ...v, en_cours: i === 0 })));
@@ -57,6 +99,6 @@ export async function poserFauxRentabilite(page, options = {}) {
       if (u.pathname === '/rest/v1/rpc/lister_favoris_os') return rep([]);
       return rep({ message: 'inconnu' }, 404);
     };
-    window.__accesBase = { fetchImpl, jeton: 'jeton-fictif', claims: { role: 'authenticated', espace_base: 'espace-essai' } };
-  }, { ID, o: { factures: FACTURES(), vendus: [venduLe(1, 1000)], chiffres: {}, panne: [], sansMigration: false, refus: null, ...options, chantier: options.chantier === null ? null : { ...CHANTIER, ...options.chantier } } });
+    window.__accesBase = { fetchImpl, jeton: 'jeton-fictif', claims: o.sansAcces ? {} : { role: 'authenticated', espace_base: 'espace-essai' } };
+  }, { ID, o: { factures: FACTURES(), vendus: [venduLe(1, 1000)], chiffres: {}, panne: [], sansMigration: false, refus: null, mode: 'autonome', refusMode: null, modeInchange: false, ...options, chantier: options.chantier === null ? null : { ...CHANTIER, ...options.chantier } } });
 }

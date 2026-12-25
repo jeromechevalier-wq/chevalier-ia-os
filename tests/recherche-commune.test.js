@@ -10,6 +10,7 @@ import * as CRM from '../js/modules/crm/logique.js';
 import { filtrerEntrees } from '../js/os/historique-gabarit-logique.js';
 import * as Chantiers from '../js/modules/achatschantiers/logique.js';
 import * as Factures from '../js/modules/achatsfactures/logique.js';
+import * as Rentabilite from '../js/modules/rentabilite/liste-logique.js';
 import { filtrerOptions, decouperSurligne } from '../js/modules/achatsfactures/agences.js';
 import { comptesDuMenu } from '../js/modules/achatsfactures/comptes-logique.js';
 import { chantiersOuverts } from '../js/modules/achatsfactures/affectation-logique.js';
@@ -103,6 +104,8 @@ const LISTES = [
   ['Chantiers, filtre Nom', (n, s) => Chantiers.filtrerChantiers([{ ...chantier(null), nom: n }], { nom: s }).length === 1],
   ['Factures', (n, s) => Factures.filtrer([facture(n)], { recherche: s }).length === 1],
   ['Agences et chantiers d’une facture', (n, s) => filtrerOptions([{ id: 'x', libelle: n }], s).options.length === 1],
+  ['Rentabilité chantier', (n, s) => Rentabilite.filtrer([{ nom: n, code: '', client: '', statut: 'en_cours' }], { recherche: s }).length === 1],
+  ['Rentabilité chantier, filtre Client', (n, s) => Rentabilite.filtrer([{ nom: 'Villa', code: '', client: n, statut: 'en_cours' }], { client: s }).length === 1],
   ['Affectation : chantiers', (n, s) => chantiersOuverts([chantier(n)], s).length === 1],
   ['Comptes d’une facture', (n, s) => comptesDuMenu([{ id: 'c', numero: '601000', libelle: n, utile: true, archive: false }], { saisie: s }).utiles.length === 1],
   ['Clients proposés', (n, s) => clientsSuggeres([{ client: n }], s).length === 1 || n === s],
@@ -237,6 +240,7 @@ const CHAMPS = {
   'js/modules/achatschantiers/fenetre.js': 'Clients proposés',
   'js/modules/achatscommun/fiche.js': 'Clients proposés',
   'js/modules/achatscommun/negociation-fournisseur-simple-vue.js': 'Négociations d’un fournisseur',
+  'js/modules/achatscommun/nouveau-chantier.js': 'Clients proposés',
   'js/modules/achatsfactures/affectation-etape.js': 'Affectation : chantiers',
   'js/modules/achatsfactures/categories-reglages.js': '= correspondSaisie',
   'js/modules/achatsfactures/comptes-etape.js': 'Comptes d’une facture',
@@ -268,6 +272,7 @@ const CHAMPS = {
   'js/modules/rdv/liste.js': 'Rendez-vous',
   'js/modules/regles/etoile-lien.js': '=un menu de trois réglages, sans recherche', // 23/12/2026 : l'étoile par texte lu
   'js/modules/regles/liste-choix.js': '=le composant, sans comparaison', // la liste de choix unique : chaque écran qui l'ouvre (`ouvrirListe(zone, …)`) compare, et reste vérifié ci-dessous
+  'js/modules/rentabilite/liste.js': 'Rentabilité chantier',
   'js/modules/reseauxsociaux/idees-ecran.js': 'Idées de posts',
   'js/modules/reseauxsociaux/inspirations-ecran.js': 'Inspirations',
   'js/modules/reseauxsociaux/posts-ecran.js': 'Posts',
