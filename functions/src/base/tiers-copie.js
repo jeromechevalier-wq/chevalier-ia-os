@@ -18,6 +18,7 @@ export const MESSAGE_ALERTE_COPIE_CHANTIER = 'copie du logiciel de chantier : ec
 export const MESSAGE_COPIE_CHANTIER = 'copie du logiciel de chantier';
 export const MESSAGE_TIERS_PAS_INSTALLE = 'Ce geste n’est pas encore installé dans la base (migration 207).';
 export const MESSAGE_COPIE_EN_COURS = 'Une copie est déjà en cours.';
+export const MESSAGE_COFFRE_INDISPONIBLE = 'Le coffre des clés ne répond pas, réessaie dans un instant.';
 export const PHRASE_SUITE_CETTE_NUIT = 'La suite arrivera avec la copie de cette nuit.';
 export const PHRASE_HEURES_CETTE_NUIT = 'Les heures arriveront avec la copie de cette nuit.';
 export const PHRASES_RAISONS = Object.freeze({
@@ -54,7 +55,21 @@ const SQL_RELIER = 'select public.relier_chantier_tiers($1, $2, $3) as resultat'
 const SQL_DELIER = 'select public.delier_chantier_tiers($1, $2) as resultat';
 
 /** Erreurs de Postgres qui veulent dire « 207 n'est pas installée » (table, fonction, schéma ou rôle absent). Un droit manquant (42501) est une panne. */
-const CODES_PAS_INSTALLE = new Set(['42P01', '42883', '42704', '22023', '3F000']);
+const CODES_PAS_INSTALLE = new Set(['42P01', '42883', '42704', '3F000']);
+/** 22023 (valeur refusée) ne veut dire « pas installée » que sur `set local role` (rôle absent) : ailleurs, c'est une panne. */
+const pasInstalle = (e) => CODES_PAS_INSTALLE.has(e?.code) || (e?.code === '22023' && e.roleAbsent === true);
+const marquerRole = (ouvrir) => async (config) => {
+  const cx = await ouvrir(config);
+  return {
+    async interroger(sql, valeurs) {
+      try { return await cx.interroger(sql, valeurs); } catch (e) {
+        if (e?.code === '22023' && sql.startsWith('set local role ')) e.roleAbsent = true;
+        throw e;
+      }
+    },
+    liberer: (casse) => cx.liberer(casse),
+  };
+};
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const objetSimple = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
@@ -119,7 +134,7 @@ export function plagesDeRangement(du, au, lignes, max = LIGNES_PAR_APPEL_BASE) {
  * connecteurs (code → fabrique). Rend `{ passage(), executer(), actions, prefixe, ecranSeulement }`.
  */
 export function creerServiceTiers({ lireConfiguration, ouvrirConnexion, lireSecret, lireModulesActifs, estCompteAutorise, fetch = globalThis.fetch, attendre, maintenant = Date.now, journal = () => {}, connecteurs = CONNECTEURS }) {
-  const acces = creerAccesBase({ ouvrirConnexion, maintenant });
+  const acces = creerAccesBase({ ouvrirConnexion: marquerRole(ouvrirConnexion), maintenant });
   const derniersTests = new Map();
 
   /** UNE transaction courte sous la voie du robot, ouverte par tiers_entrer_copie(). */
@@ -162,10 +177,14 @@ export function creerServiceTiers({ lireConfiguration, ouvrirConnexion, lireSecr
       appelsRates.push({ appel: e.appel, parametres: e.params, code: e.statut, message: nettoyer(e.recu), essais: e.essais });
     };
     /** Une étape : un appel raté n'arrête pas les autres. Rend vrai si elle a réussi. */
-    const etape = async (travail) => {
+    const etape = async (travail, quoi = {}) => {
       try { await travail(); reussites += 1; return true; } catch (e) {
-        if (!(e instanceof ErreurAppel)) throw e;
-        rate(e);
+        if (e instanceof ErreurAppel) rate(e);
+        else if (e?.code === 'P0001' && e?.detail === 'lignes_invalides') {
+          // La base refuse CE rangement : les autres étapes continuent.
+          raisons.push('base');
+          appelsRates.push({ appel: 'rangement', parametres: quoi, code: e.detail, message: nettoyer(String(e.message ?? '')) });
+        } else throw e;
         return false;
       }
     };
@@ -179,13 +198,18 @@ export function creerServiceTiers({ lireConfiguration, ouvrirConnexion, lireSecr
       nombres.nb_lus += lu.lignes.length;
       const gardees = [];
       let sansChantier = 0;
+      let anormales = 0;
       for (const l of lu.lignes) {
+        // Ligne anormale (la base la refuserait) : écartée et comptée, sans bloquer la fenêtre.
+        if (!l.personne_ref || l.heures < 0 || l.cout_ht < 0) { anormales += 1; nombres.nb_ignores += 1; continue; }
         if (!l.chantier_ref && !(l.heures > 0)) { nombres.nb_ignores += 1; continue; }
         if (!l.chantier_ref) sansChantier += 1;
         gardees.push(propre(l));
       }
       if (sansChantier) notes.push(`${sansChantier} lignes avec des heures mais sans chantier, à regarder (du ${du} au ${au})`);
-      for (const p of plagesDeRangement(du, au, gardees)) {
+      if (anormales) notes.push(`${anormales} lignes anormales (sans personne, ou heures ou coût négatifs) écartées, à regarder (du ${du} au ${au})`);
+      // Du plus récent au plus ancien : une coupure entre deux paquets ne laisse jamais de trou sous le plus ancien jour rangé (la remontée reprend de là).
+      for (const p of plagesDeRangement(du, au, gardees).reverse()) {
         const c = comptes(await robot(config, (cx) => cx.interroger(SQL_RANGER_HEURES, [id, p.du, p.au, JSON.stringify(p.lignes)])));
         nombres.nb_ajoutes += Number(c.lignes_rangees ?? c.lignes) || 0;
       }
@@ -199,54 +223,61 @@ export function creerServiceTiers({ lireConfiguration, ouvrirConnexion, lireSecr
       // Clé refusée ou introuvable dès la première page : rien d'autre ne marchera.
       const refusee = lus.erreur?.raison === 'cle_refusee_ou_introuvable' && !lus.chantiers.length;
       if (!lus.erreur && !lus.chantiers.length) raisons.push('reponse_illisible'); // une liste complète mais vide : un échec, rien n'est retiré
+      if (lus.note) notes.push(lus.note);
       if (lus.chantiers.length) {
         const inconnus = [...new Set(lus.chantiers.filter((c) => c.statut === 'inconnu').map((c) => nettoyer(c.statut_origine)))];
         if (inconnus.length) notes.push(`statut inconnu : ${inconnus.join(', ')}`.slice(0, 500));
-        await ranger('chantiers', null, lus.chantiers, lus.complet);
-        reussites += 1;
+        await etape(() => ranger('chantiers', null, lus.chantiers, lus.complet), { quoi: 'chantiers' });
       }
-      // 2. Les tâches des seuls chantiers ni terminés ni archivés (les autres gardent leur dernier état).
+      // 2. Les heures récentes, AVANT les tâches (un appel par chantier) : ce sont elles qui comptent si le temps manque.
+      const aujourdhui = jourDeParis(maintenant());
+      const debutRecent = ajouterMois(aujourdhui, -2);
+      const demain = ajouterJours(aujourdhui, 1);
+      let fait = false;
+      let premier = null;
+      let recentesLues = false;
+      if (!refusee) {
+        ({ fait, premier } = await robot(config, async (cx) => ({
+          fait: (await un(cx, SQL_HISTORIQUE_FAIT, [connecteur.code], 'fait')) === true,
+          premier: (await un(cx, SQL_PREMIER_JOUR, [source], 'jour')) ?? null,
+        }), true));
+        if (mode !== 'nuit' && !fait && !premier) {
+          heuresRemises = true;
+        } else {
+          recentesLues = true;
+          for (let du = debutRecent; du <= demain; du = ajouterJours(du, connecteur.fenetreMaxJours)) {
+            const au = ajouterJours(du, connecteur.fenetreMaxJours - 1);
+            const fin = au < demain ? au : demain;
+            // Jamais un jour à moitié : une fenêtre en échec ne range rien.
+            if (!(await etape(() => rangerHeures(du, fin), { du, au: fin }))) recentesLues = false;
+          }
+        }
+      }
+      // 3. Les tâches des seuls chantiers ni terminés ni archivés (les autres gardent leur dernier état).
       for (const c of lus.chantiers.filter((x) => x.statut !== 'termine' && x.statut !== 'archive')) {
         await etape(async () => {
           const taches = await connecteur.lireTaches(c.ref);
           nombres.nb_lus += taches.length;
           if (taches.length) await ranger('taches', c.ref, taches, true);
-        });
+        }, { quoi: 'taches', chantier: c.ref });
       }
-      // 3. Les heures.
-      if (!refusee) {
-        const aujourdhui = jourDeParis(maintenant());
-        const debutRecent = ajouterMois(aujourdhui, -2);
-        const demain = ajouterJours(aujourdhui, 1);
-        const { fait, premier } = await robot(config, async (cx) => ({
-          fait: (await un(cx, SQL_HISTORIQUE_FAIT, [connecteur.code], 'fait')) === true,
-          premier: (await un(cx, SQL_PREMIER_JOUR, [source], 'jour')) ?? null,
-        }), true);
-        if (mode !== 'nuit' && !fait && !premier) {
-          heuresRemises = true;
-        } else {
-          let recentesLues = true;
-          for (let du = debutRecent; du <= demain; du = ajouterJours(du, connecteur.fenetreMaxJours)) {
-            const au = ajouterJours(du, connecteur.fenetreMaxJours - 1);
-            // Jamais un jour à moitié : une fenêtre en échec ne range rien.
-            if (!(await etape(() => rangerHeures(du, au < demain ? au : demain)))) recentesLues = false;
-          }
-          // L'historique (la nuit seulement, tant qu'il n'est pas complet) : en remontant, sans trou. Il faut la liste entière des chantiers pour savoir jusqu'où.
-          if (mode === 'nuit' && !fait && recentesLues && lus.complet && lus.chantiers.length) {
-            const plancherMax = ajouterMois(aujourdhui, -MOIS_HISTORIQUE_MAX);
-            const creations = lus.chantiers.map((c) => c.cree_le || c.date_debut).filter(Boolean).sort();
-            const plancher = creations[0] && creations[0] > plancherMax ? creations[0] : plancherMax;
-            let haut = ajouterJours(premier && premier < debutRecent ? premier : debutRecent, -1);
-            let entier = true;
-            while (entier && haut >= plancher) {
-              const bas = ajouterJours(haut, 1 - connecteur.fenetreMaxJours);
-              const du = bas > plancher ? bas : plancher;
-              entier = await etape(() => rangerHeures(du, haut));
-              haut = ajouterJours(du, -1);
-            }
-            historiqueComplet = entier;
-          }
+      // 4. L'historique (la nuit seulement, tant qu'il n'est pas complet) : en remontant, sans trou. Il faut la liste entière des chantiers pour savoir jusqu'où.
+      if (mode === 'nuit' && !fait && recentesLues && lus.complet && lus.chantiers.length) {
+        const plancherMax = ajouterMois(aujourdhui, -MOIS_HISTORIQUE_MAX);
+        // Le plus ancien jour connu d'un chantier (création OU début), moins un mois.
+        const dates = lus.chantiers.flatMap((c) => [c.cree_le, c.date_debut]).filter(Boolean).sort();
+        const avant = dates[0] ? ajouterMois(dates[0], -1) : plancherMax;
+        const plancher = avant > plancherMax ? avant : plancherMax;
+        let haut = ajouterJours(premier && premier < debutRecent ? premier : debutRecent, -1);
+        let entier = true;
+        while (entier && haut >= plancher) {
+          const bas = ajouterJours(haut, 1 - connecteur.fenetreMaxJours);
+          const du = bas > plancher ? bas : plancher;
+          const au = haut;
+          entier = await etape(() => rangerHeures(du, au), { du, au });
+          haut = ajouterJours(du, -1);
         }
+        historiqueComplet = entier;
       }
     } catch (e) {
       // Temps ou appels épuisés : arrêt propre. Toute autre erreur vient de la base ou du code.
@@ -289,6 +320,7 @@ export function creerServiceTiers({ lireConfiguration, ouvrirConnexion, lireSecr
     const lu = await reglageDe(config);
     if (lu.etat === 'absent') return dire('pas_branchee');
     if (lu.etat === 'interdit') return dire('pas_branchee', 'WARNING');
+    if (lu.etat === 'panne') return alerter('coffre_indisponible', 'autre'); // ni « aucune clé » ni réglage illisible : rien n'est écrit
     try {
       if (lu.etat !== 'ok') {
         const id = await commencer(config, 'inconnu', 'copie_nuit', 'nuit', null);
@@ -300,7 +332,7 @@ export function creerServiceTiers({ lireConfiguration, ouvrirConnexion, lireSecr
       if (r.resultat !== 'reussi') return alerter(r.resultat, r.raison, r.nombres);
       return dire('reussi', 'INFO', r.nombres);
     } catch (e) {
-      if (CODES_PAS_INSTALLE.has(e?.code)) return dire('pas_installe');
+      if (pasInstalle(e)) return dire('pas_installe');
       if (e?.code === 'P0001' && e?.detail === 'copie_en_cours') return dire('deja_en_cours');
       return alerter('echec', e instanceof ErreurConnexionBase || typeof e?.code === 'string' ? 'base' : 'autre');
     }
@@ -310,7 +342,7 @@ export function creerServiceTiers({ lireConfiguration, ouvrirConnexion, lireSecr
 
   function traduire(e) {
     if (e instanceof ErreurPorte) return e;
-    if (CODES_PAS_INSTALLE.has(e?.code)) return new ErreurPorte(503, 'pas_installe', MESSAGE_TIERS_PAS_INSTALLE);
+    if (pasInstalle(e)) return new ErreurPorte(503, 'pas_installe', MESSAGE_TIERS_PAS_INSTALLE);
     if (e?.code === 'P0001') {
       if (e.detail === 'copie_en_cours') return new ErreurPorte(409, 'copie_en_cours', MESSAGE_COPIE_EN_COURS);
       return new ErreurPorte(409, typeof e.detail === 'string' ? e.detail.slice(0, 60) : 'refus', String(e.message ?? '').slice(0, 300));
@@ -329,7 +361,7 @@ export function creerServiceTiers({ lireConfiguration, ouvrirConnexion, lireSecr
     if (action === 'tiers_etat') {
       const lu = await reglageDe(config);
       const connexion = await ecran(true, async (cx) => (await cx.interroger(SQL_ETAT)).rows[0] ?? null);
-      return { cle_posee: lu.etat === 'ok', connecteur: lu.etat === 'ok' ? lu.reglage.connecteur : null, reglage_illisible: lu.etat === 'illisible', connexion };
+      return { ...(lu.etat === 'panne' ? { coffre_indisponible: true } : {}), cle_posee: lu.etat === 'panne' ? null : lu.etat === 'ok', connecteur: lu.etat === 'ok' ? lu.reglage.connecteur : null, reglage_illisible: lu.etat === 'illisible', connexion };
     }
     if (action === 'tiers_historique') {
       const avant = d.avant === undefined || d.avant === null ? null : Number(d.avant);
@@ -350,6 +382,7 @@ export function creerServiceTiers({ lireConfiguration, ouvrirConnexion, lireSecr
     }
     // Tester et mettre à jour : écrivent par la voie du robot, avec la personne vérifiée.
     const lu = await reglageDe(config);
+    if (lu.etat === 'panne') throw new ErreurPorte(503, 'coffre_indisponible', MESSAGE_COFFRE_INDISPONIBLE);
     if (lu.etat === 'illisible') throw new ErreurPorte(409, 'reglage_illisible', PHRASES_RAISONS.reglage_illisible);
     if (lu.etat !== 'ok') throw new ErreurPorte(409, 'cle_absente', PHRASES_RAISONS.cle_absente);
     const { reglage } = lu;

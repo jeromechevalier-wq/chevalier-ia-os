@@ -7,7 +7,7 @@ import { APPELS, creerConnecteurCle, traduireStatut } from '../functions/src/bas
 import { ajouterJours } from '../functions/src/base/tiers-outils.js';
 import { nomPourNommer } from '../functions/src/securite/nom-espace.js';
 import { politiqueAttendue, filtreEchec } from '../scripts/maison/alerte-copie-chantier.js';
-import { CLE, HOTE, ADRESSE, MAINTENANT, CONFIG, fausseBase, fauxLogiciel, chantierTiers, connecteurFactice, service } from './_faux-tiers.js';
+import { CLE, HOTE, ADRESSE, MAINTENANT, CONFIG, fausseBase, fauxLogiciel, chantierTiers, connecteurFactice, service, refus, ECRAN } from './_faux-tiers.js';
 
 const tousLesJours = (du, au) => { const l = []; for (let j = du; j <= au; j = ajouterJours(j, 1)) l.push({ jour: j, chantier: 'c1', heures: 7, cout: 100 }); return l; };
 const total = (base) => [...base.jours.values()].flat().reduce((s, l) => s + l.heures, 0);
@@ -29,7 +29,7 @@ describe('L3-B1 éteint ou pas branché : rien', () => {
 describe('L3-B2 une copie réussie avec un connecteur factice', () => {
   test('une ligne de début, une de fin « reussi », les bons nombres ; chaque transaction sous robot_tiers', async () => {
     const chantiers = [{ ref: 'c1', nom: 'Un', statut: 'en_cours', cree_le: '2026-05-01' }, { ref: 'c2', nom: 'Deux', statut: 'termine', cree_le: '2026-05-02' }];
-    const lignes = [{ jour: '2026-06-10', chantier_ref: 'c1', heures: 7, cout_ht: 100 }, { jour: '2026-06-10', chantier_ref: '', heures: 0, cout_ht: 0 }];
+    const lignes = [{ jour: '2026-06-10', chantier_ref: 'c1', personne_ref: 'p1', heures: 7, cout_ht: 100 }, { jour: '2026-06-10', chantier_ref: '', personne_ref: 'p1', heures: 0, cout_ht: 0 }];
     const t = service({ secret: JSON.stringify({ connecteur: 'factice', adresse: ADRESSE, cle: CLE }), connecteurs: { factice: connecteurFactice({ chantiers, lignes }) } });
     const r = await t.s.passage();
     assert.equal(r.motif, 'reussi');
@@ -169,7 +169,14 @@ describe('L3-B12 budget de temps', () => {
     const t = service({ maintenant: () => horloge, logiciel: fauxLogiciel({ chantiers: [chantierTiers('c1'), chantierTiers('c2')], panne: (nom) => { if (nom === 'get-taches-by-chantier-id') horloge += 600_000; return null; } }) });
     await t.s.passage();
     assert.deepEqual([fin(t.base).resultat, fin(t.base).raison], ['partiel', 'delai_depasse']);
-    assert.equal(t.logiciel.appels.length, 2);
+    assert.equal(t.logiciel.appels.at(-1).nom, 'get-taches-by-chantier-id');
+    assert.equal(t.logiciel.appels.filter((a) => a.nom === 'get-taches-by-chantier-id').length, 1);
+  });
+  test('les heures récentes sont lues avant les tâches', async () => {
+    const t = service({ logiciel: fauxLogiciel({ chantiers: [chantierTiers('c1')] }) });
+    await t.s.passage();
+    const noms = t.logiciel.appels.map((a) => a.nom);
+    assert.ok(noms.indexOf('get-lignes-heures') < noms.indexOf('get-taches-by-chantier-id'));
   });
 });
 
@@ -284,6 +291,89 @@ describe('L3-B17 la première copie, puis les suivantes', () => {
   test('plus de 2 000 lignes : plusieurs rangements par jours entiers, qui couvrent toute la période', () => {
     const lignes = [...Array(1500).fill({ jour: '2026-06-01' }), ...Array(1500).fill({ jour: '2026-06-03' })];
     assert.deepEqual(plagesDeRangement('2026-06-01', '2026-06-05', lignes).map((p) => [p.du, p.au, p.lignes.length]), [['2026-06-01', '2026-06-02', 1500], ['2026-06-03', '2026-06-05', 1500]]);
+  });
+});
+
+describe('relecture : coupures, lignes anormales, refus de la base', () => {
+  const secretFactice = JSON.stringify({ connecteur: 'factice', adresse: ADRESSE, cle: CLE });
+  const ligne = (jour, plus = {}) => ({ jour, chantier_ref: 'c1', personne_ref: 'p1', heures: 1, cout_ht: 10, ...plus });
+  const ancien = [{ ref: 'c1', nom: 'Un', statut: 'en_cours', cree_le: '2026-02-01' }];
+  const refusBase = () => Object.assign(new Error('Ligne 1 : refusée'), { code: 'P0001', detail: 'lignes_invalides' });
+
+  test('une fenêtre de plus de 2 000 lignes coupée entre deux paquets : le plus récent d’abord, aucun trou après reprise', async () => {
+    const jours = [];
+    for (let j = '2026-01-01'; j < '2026-04-01'; j = ajouterJours(j, 1)) jours.push(j);
+    const lignes = jours.flatMap((j) => Array.from({ length: 150 }, () => ligne(j)));
+    let coupe = true;
+    let n = 0;
+    const base = fausseBase({ erreur: (sql, v) => (coupe && sql.includes('tiers_ranger_heures') && v[1] < '2026-04-01' && (n += 1) === 2 ? Object.assign(new Error('coupure'), { code: '08006' }) : null) });
+    const t = service({ base, secret: secretFactice, connecteurs: { factice: connecteurFactice({ chantiers: ancien, lignes }) } });
+    await t.s.passage();
+    const premier = [...base.jours.keys()].sort()[0];
+    assert.ok(premier > '2026-01-01');
+    assert.ok(jours.filter((j) => j >= premier).every((j) => base.jours.has(j)), 'rien ne manque au-dessus du plus ancien jour rangé');
+    coupe = false;
+    await t.s.passage();
+    assert.ok(jours.every((j) => base.jours.get(j)?.length === 150));
+    assert.equal(fin(base).detail.historique_complet, true);
+  });
+
+  test('ligne sans personne, heures ou coût négatifs : écartée, comptée, notée ; la fenêtre passe', async () => {
+    const lignes = [ligne('2026-06-10'), ligne('2026-06-10', { personne_ref: '' }), ligne('2026-06-10', { heures: -1 }), ligne('2026-06-10', { cout_ht: -5 })];
+    const t = service({ secret: secretFactice, connecteurs: { factice: connecteurFactice({ chantiers: ancien, lignes }) } });
+    await t.s.passage();
+    assert.equal(fin(t.base).resultat, 'reussi');
+    assert.equal(fin(t.base).nombres.nb_ignores, 3);
+    assert.equal(t.base.jours.get('2026-06-10').length, 1);
+    assert.ok(fin(t.base).detail.notes.some((x) => x.startsWith('3 lignes anormales') && x.includes('à regarder')));
+  });
+
+  for (const fonction of ['tiers_ranger_objets', 'tiers_ranger_heures']) {
+    test(`la base refuse un rangement (${fonction}) : l’étape seule échoue, les autres continuent`, async () => {
+      let n = 0;
+      const base = fausseBase({ erreur: (sql) => (sql.includes(fonction) && (n += 1) === 1 ? refusBase() : null) });
+      const t = service({ base, secret: secretFactice, connecteurs: { factice: connecteurFactice({ chantiers: ancien, lignes: [ligne('2026-04-10'), ligne('2026-06-10')] }) } });
+      await t.s.passage();
+      assert.deepEqual([fin(base).resultat, fin(base).raison], ['partiel', 'base']);
+      assert.equal(fin(base).detail.appels[0].appel, 'rangement');
+      assert.ok(base.jours.has('2026-06-10'));
+      assert.ok(base.objets.some((o) => o.quoi === 'taches'));
+    });
+  }
+
+  test('le même chantier sur deux pages : liste incomplète, rien n’est retiré ; au-delà de 2 000 chantiers : une note', async () => {
+    const liste = Array.from({ length: 201 }, (_, i) => chantierTiers(`c${i === 200 ? 0 : i}`, { statut: 'Terminé' }));
+    const t = service({ logiciel: fauxLogiciel({ chantiers: liste }) });
+    await t.s.passage();
+    assert.deepEqual([t.base.objets[0].lignes.length, t.base.objets[0].complet], [200, false]);
+    assert.ok(fin(t.base).detail.notes.some((x) => x.includes('deux fois')));
+    const u = service({ logiciel: fauxLogiciel({ chantiers: Array.from({ length: 2100 }, (_, i) => chantierTiers(`c${i}`, { statut: 'Terminé' })) }) });
+    await u.s.passage();
+    assert.equal(u.base.objets[0].complet, false);
+    assert.ok(fin(u.base).detail.notes.some((x) => x.includes('plus de 2000 chantiers')));
+  });
+
+  test('l’historique remonte un mois sous la plus ancienne des deux dates (création, début)', async () => {
+    const heures = tousLesJours('2025-12-10', '2026-06-15');
+    const t = service({ logiciel: fauxLogiciel({ chantiers: [chantierTiers('c1', { date_creation: '2026-03-01', date_debut: '2026-01-15' })], heures }) });
+    await t.s.passage();
+    assert.equal(t.base.jours.size, heures.length);
+    assert.equal(t.base.heuresAppels.map((a) => a.du).sort()[0], '2025-12-01');
+  });
+
+  test('coffre en panne : ni « aucune clé » ni réglage illisible', async () => {
+    const t = service({ lireSecret: async () => { throw Object.assign(new Error('UNAVAILABLE'), { code: 14 }); } });
+    assert.deepEqual(await t.s.passage(), { motif: 'coffre_indisponible', code: 'autre' });
+    assert.equal(t.base.journal.length, 0);
+    for (const action of ['tiers_tester_connexion', 'tiers_mettre_a_jour']) assert.equal((await refus(t.s.executer(ECRAN, { action }))).code, 'coffre_indisponible');
+    const etat = await t.s.executer(ECRAN, { action: 'tiers_etat' });
+    assert.deepEqual([etat.cle_posee, etat.coffre_indisponible], [null, true]);
+  });
+
+  test('22023 ailleurs que sur « set local role » : une panne, pas « pas installé »', async () => {
+    const base = fausseBase({ erreur: (sql) => (sql.includes('tiers_commencer_echange') ? Object.assign(new Error('x'), { code: '22023' }) : null) });
+    const t = service({ base });
+    assert.deepEqual(await t.s.passage(), { motif: 'echec', code: 'base' });
   });
 });
 

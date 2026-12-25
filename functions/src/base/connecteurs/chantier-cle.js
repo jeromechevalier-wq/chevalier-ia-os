@@ -97,9 +97,17 @@ export function creerConnecteurCle({ adresse, cle, appeler }) {
     };
   }
 
-  /** Toutes les pages ; `complet` seulement si toutes ont été lues. Une page en échec garde les précédentes (`erreur`). */
+  /** Toutes les pages ; `complet` seulement si toutes ont été lues, sans doublon. Une page en échec garde les précédentes (`erreur`) ; `note` : ce qu'il faut montrer dans l'historique. */
   async function lireChantiers() {
     const chantiers = [];
+    const rendre = (fini, erreur, coupee = false) => {
+      const liste = uniques(chantiers);
+      // Le même chantier sur deux pages : la liste a bougé pendant la lecture, un autre a pu passer entre les pages.
+      const doublon = liste.length < chantiers.length;
+      const note = coupee ? `plus de ${PAGES_MAX * CHANTIERS_PAR_PAGE} chantiers (ou juste autant) : la liste est coupée, à regarder`
+        : (doublon ? 'un même chantier reçu deux fois : liste des chantiers tenue pour incomplète' : null);
+      return { chantiers: liste, complet: fini && !doublon, erreur, note };
+    };
     for (let page = 0; page < PAGES_MAX; page += 1) {
       const params = { limit: CHANTIERS_PAR_PAGE, offset: page * CHANTIERS_PAR_PAGE };
       try {
@@ -107,13 +115,13 @@ export function creerConnecteurCle({ adresse, cle, appeler }) {
         const propres = lus.map(chantier);
         if (propres.includes(null)) throw new ErreurAppel('reponse_illisible', { appel: 'get-chantiers-list', params });
         chantiers.push(...propres);
-        if (lus.length < CHANTIERS_PAR_PAGE) return { chantiers: uniques(chantiers), complet: true, erreur: null };
+        if (lus.length < CHANTIERS_PAR_PAGE) return rendre(true, null);
       } catch (e) {
         if (!(e instanceof ErreurAppel)) throw e;
-        return { chantiers: uniques(chantiers), complet: false, erreur: e };
+        return rendre(false, e);
       }
     }
-    return { chantiers: uniques(chantiers), complet: false, erreur: null };
+    return rendre(false, null, true);
   }
 
   /** Un seul appel de lecture : une page d'UN chantier. */
@@ -151,8 +159,8 @@ export function creerConnecteurCle({ adresse, cle, appeler }) {
       if (jour < du || jour > au) continue;
       const heures = nombre(l.heures);
       const cout = nombre(l.cout);
-      // La base ne range ni ligne sans personne ni nombre négatif : la fenêtre échoue ici, les autres continuent.
-      if (heures === null || heures === undefined || cout === null || heures < 0 || cout < 0 || !texte(l.ouvrier_id)) throw illisible();
+      // Un nombre illisible fait échouer la fenêtre. Sans personne ou négative : la partie commune écarte la ligne et la compte.
+      if (heures === null || heures === undefined || cout === null) throw illisible();
       lignes.push({
         jour, chantier_ref: texte(l.chantier_id), personne_ref: texte(l.ouvrier_id), personne_nom: texte(l.ouvrier), tache_ref: texte(l.tache_id), heures, cout_ht: cout ?? 0,
       });
