@@ -93,8 +93,8 @@ describe('Chantiers sur les onglets', () => {
     const sansBudget = F.lignesResume({ chantier_id: 'c2', budget_ht: 0, budget_renseigne: false, accepte_ht: 0, en_attente_ht: 0, reste_ht: 0, pct_budget_consomme: null, niveau: 'budget_non_renseigne' });
     assert.equal(sansBudget.length, 5);
     const budget = sansBudget.find((x) => x.id === 'budget');
-    assert.equal(budget.manque, 'Budget non renseigné : saisis-le avec « Modifier ».');
-    assert.match(sansBudget.find((x) => x.id === 'pct').manque, /saisis le budget avec « Modifier »/);
+    assert.equal(budget.manque, 'Budget non renseigné : saisis-le avec son stylo.');
+    assert.match(sansBudget.find((x) => x.id === 'pct').manque, /saisis le budget avec son stylo/);
     const absente = F.lignesResume(null);
     assert.equal(absente.length, 5);
     assert.ok(absente.every((x) => x.manque), 'ligne de chiffres absente : cinq « – ⓘ »');

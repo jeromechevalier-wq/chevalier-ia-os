@@ -124,6 +124,19 @@ export function verifierChantier(c, creation) {
   return null;
 }
 
+/**
+ * Un stylo par information (CL-A, 26/12/2026) : `saisie` = le ou les champs saisis (mêmes clés que la fenêtre). Rend le chantier complet à comparer (`champs`) et la phrase de refus, ou null.
+ * Une date saisie est contrôlée avec l'autre : la fin prévue ne passe jamais avant le début.
+ */
+export function saisieChamp(chantier, saisie) {
+  const champs = { ...champsDepuis(chantier), ...saisie };
+  let probleme = verifierChantier(champs, false);
+  const touche = 'date_debut' in saisie || 'date_fin_prevue' in saisie;
+  if (!probleme && touche && champs.date_debut && champs.date_fin_prevue && champs.date_fin_prevue < champs.date_debut) probleme = MESSAGE_DATES_INVERSEES;
+  return { champs, probleme };
+}
+export const MESSAGE_DATES_INVERSEES = 'La date de fin prévue est avant la date de début.';
+
 /** Corps de `creer_chantier` : clés à plat (liste blanche du serveur), seulement les champs remplis. Jamais d'identité, jamais `date_fin_reelle`. Le code est facultatif : vide = la base l'attribue (CH-0001…) ; ensuite il ne change jamais (A40). */
 export function corpsCreationChantier(c) {
   const corps = { nom: c.nom.trim(), statut: c.statut };

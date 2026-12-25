@@ -1,6 +1,6 @@
 // Fiche d'un chantier : le sous-onglet fixe « Fiche chantier » de l'onglet d'un chantier (gabarit « onglets à deux niveaux », rang 2 sur 4, dessins validés le 05/12/2026).
-// De haut en bas : le titre et ses boutons (Favori, Modifier, « … »), la ligne des chiffres clés avec le niveau du budget en mots et la barre, puis deux colonnes : à gauche « Résumé » (l'argent) et
-// « Détails » (l'identité du chantier), à droite « Factures reliées » (celles à valider d'abord) et « Dépenses, mois par mois » (replié, le total sur sa ligne sous le titre). « Modifier » ouvre la MÊME fenêtre qu'avant (fenetre.js).
+// De haut en bas : le titre et ses boutons (Favori, « … »), la ligne des chiffres clés avec le niveau du budget en mots et la barre, puis deux colonnes : à gauche « Résumé » (l'argent) et
+// « Détails » (l'identité du chantier), à droite « Factures reliées » (celles à valider d'abord) et « Dépenses, mois par mois » (replié, le total sur sa ligne sous le titre). Plus de bouton « Modifier » : un stylo par information (nom et statut dans le titre ; budget, client, adresse et dates sur leur ligne).
 // Route : achatschantiers/chantier/<id> (ecrans.js). Les factures s'ouvrent en sous-onglets de l'onglet du chantier (route achatsfactures/chantier/<id>/<facture>, montée par le module Factures).
 // LECTURES : seulement par donnees.js (chantiers, chiffres de la vue v_td_chantiers, factures de la vue v_td_factures, favoris) ; ÉCRITURES : seulement par les actions métier qui existent (modifier,
 // archiver, désarchiver), jamais de table ni de porte nouvelle. Les chiffres sont ceux de la base, jamais recalculés ici (voir fiche-logique.js pour la formule). Aucun appel réseau écrit ici.
@@ -20,8 +20,10 @@ import { demanderFiltreFactures, FILTRE_SANS_CHANTIER } from '../achatscommun/fi
 import { creerDonnees, avecStatutEnVigueur } from './donnees.js';
 import { compteLecteur } from '../achatscommun/compte-lecteur.js';
 import { rentabiliteMontee } from '../achatscommun/module-voisin.js';
-import { ouvrirFenetreChantier, basculerArchive } from '../achatscommun/chantier-gestes.js';
-import { enteteChantier, boutonFavori as creerBoutonFavori, majBoutonFavori, MENTION_ARCHIVE } from '../achatscommun/chantier-entete.js';
+import { enregistrerChampChantier, basculerArchive } from '../achatscommun/chantier-gestes.js';
+import { fournirClients } from '../achatscommun/clients-chantiers.js';
+import { champsDepuis } from '../achatscommun/chantiers-logique.js';
+import { enteteChantier, creerStylosEntete, boutonFavori as creerBoutonFavori, majBoutonFavori, MENTION_ARCHIVE } from '../achatscommun/chantier-entete.js';
 import { noterFavori } from '../achatscommun/favoris-partages.js';
 import { creerMagasinFavoris, GENRE_CHANTIER } from './favoris.js';
 import { dateFr, estArchive, euros, largeurBarre, DUREE_MESSAGE } from './logique.js';
@@ -38,6 +40,8 @@ export const TEXTE_LECTURE_IMPOSSIBLE = 'Impossible de charger ce chantier. Vér
 export const TEXTE_CHARGEMENT_FICHE = 'Chargement du chantier…';
 export { MENTION_ARCHIVE };
 const ROUTE_FACTURES = 'achatsfactures/liste';
+/** Les lignes à stylo : clé de la ligne → champ du chantier. */
+const COLONNE_DE_LA_LIGNE = { budget: 'budget_ht', client: 'client', adresse: 'adresse', debut: 'date_debut', 'fin-prevue': 'date_fin_prevue' };
 
 /**
  * Monte la fiche dans `conteneur`. `chantierId` : l'identifiant lu dans l'adresse (déjà décodé par le routeur) ; `poste` : le contexte de l'onglet donné par la coque (ou null : la fiche marche sans,
@@ -56,7 +60,6 @@ export function rendreFicheChantier(conteneur, { chantierId, poste = null } = {}
   let numeroLecture = 0;
   let nomPose = null;
   let occupe = false;
-  let fenetreOuverte = false; // la fenêtre est modale : elle ne grise pas les boutons de l'écran (ils le resteraient après « Annuler »)
   let boutonFavori = null;
   const donnees = () => creerDonnees({ client: clientBase(), actions: actionsBase() });
   const favoris = creerMagasinFavoris(async (genre, cle) => noterFavori(genre, cle, await donnees().basculerFavori(genre, cle)));
@@ -216,14 +219,12 @@ export function rendreFicheChantier(conteneur, { chantierId, poste = null } = {}
     return bloc.element;
   }
 
-  const entete = (c, barre) => enteteChantier(c, { sousTitre: 'Fiche chantier', barre, occupe, lecteur: compteLecteur(), surArchiver: () => { void archiver(); } });
+  const entete = (c, barre) => enteteChantier(c, { sousTitre: 'Fiche chantier', barre, occupe, lecteur: compteLecteur(), surArchiver: () => { void archiver(); }, stylos });
 
   function boutonsLecture(c) {
     const favori = creerBoutonFavori(favoris.est(GENRE_CHANTIER, c.id), () => favoris.basculer(GENRE_CHANTIER, c.id));
     boutonFavori = favori;
-    // occupe: false : ouvre une fenêtre et attend l'utilisateur (la fenêtre travaille, pas ce bouton)
-    const modifier = estArchive(c) || compteLecteur() ? null : h('button', { occupe: false, type: 'button', class: 'bouton bouton-principal', dataset: { action: 'modifier-chantier' }, disabled: occupe, onclick: () => ouvrirFenetre(c) }, icone('pencil', { taille: 16 }), 'Modifier');
-    return [favorisDispo ? favori : null, modifier].filter(Boolean);
+    return favorisDispo ? [favori] : [];
   }
   function majFavori() {
     if (boutonFavori && chantier) majBoutonFavori(boutonFavori, favoris.est(GENRE_CHANTIER, chantier.id));
@@ -250,8 +251,16 @@ export function rendreFicheChantier(conteneur, { chantierId, poste = null } = {}
     const c = chantier;
     nommer(nomChantier(c));
     const ligneChiffres = chiffres?.get(c.id) ?? null;
+    const modifiable = !estArchive(c) && !compteLecteur();
+    const lignes = [...lignesDuResume(ligneChiffres), ...lignesDetails(c).map((l) => (l.cle === 'code' && c.code ? { ...l, valeur: h('span', {}, c.code, ' ', bulleCadenas(PHRASE_CODE_CHANTIER, 'Code', 'code')) } : l))]; // le code est gelé : cadenas, comme dans la fenêtre
     const fiche = creerFiche({
-      lignes: [...lignesDuResume(ligneChiffres), ...lignesDetails(c).map((l) => (l.cle === 'code' && c.code ? { ...l, valeur: h('span', {}, c.code, ' ', bulleCadenas(PHRASE_CODE_CHANTIER, 'Code', 'code')) } : l))], // le code est gelé : cadenas, comme dans la fenêtre
+      lignes: modifiable ? lignes.map((l) => avecStylo(l, c)) : lignes,
+      stylos: true,
+      surEnregistrer: modifiable ? async (valeurs) => {
+        const [[cle, texte]] = Object.entries(valeurs);
+        await enregistrerChamp({ [COLONNE_DE_LA_LIGNE[cle]]: texte });
+        corps.querySelector(`[data-action="modifier-champ"][data-champ="${cle}"]`)?.focus(); // le focus revient au stylo
+      } : null,
       note: NOTE_RESUME,
       actionsLecture: boutonsLecture(c),
       disposition: {
@@ -270,18 +279,25 @@ export function rendreFicheChantier(conteneur, { chantierId, poste = null } = {}
   }
 
   // ------------------------------------------------------------ actions
-  async function ouvrirFenetre(c) {
-    if (occupe || fenetreOuverte) return;
-    fenetreOuverte = true;
+  /** Un stylo enregistré : seul ce champ part ; la fiche est relue après. Un refus « changé ailleurs » se lit en haut de la fiche relue. */
+  async function enregistrerChamp(saisie) {
     montrerErreurAction(null);
-    let r;
-    try {
-      r = await ouvrirFenetreChantier({ client: clientBase, actions: actionsBase, chantier: c, chiffres: chiffres?.get(c.id) ?? null, chiffresDisponibles: chiffres !== null, chantiers, sansChiffres: true, // les chiffres sont sur la fiche (dessin validé)
-        surRefus: () => { void charger(true); } });
-    } finally { fenetreOuverte = false; }
+    const { refus } = await enregistrerChampChantier(chantier, saisie, { client: clientBase, actions: actionsBase });
     if (!vivant) return;
-    if (r.message) toast(r.message, { duree: DUREE_MESSAGE });
-    if (r.ecrit) await charger(true);
+    await charger(true);
+    if (vivant && refus) montrerErreurAction(refus);
+  }
+  const stylos = creerStylosEntete(enregistrerChamp);
+
+  /** La ligne avec son stylo ; la saisie part de la valeur du chantier. Une valeur manquante garde « – ⓘ » à côté de son stylo. */
+  function avecStylo(l, c) {
+    const colonne = COLONNE_DE_LA_LIGNE[l.cle];
+    if (!colonne) return l;
+    return {
+      ...l, modifiable: true, saisie: champsDepuis(c)[colonne], valeur: l.valeur === '—' && l.manque ? valeurManquante(l.manque, l.libelle) : l.valeur,
+      ...(colonne === 'client' ? { suggestions: fournirClients(chantiers) } : {}),
+      ...(colonne.startsWith('date_') ? { type: 'date' } : {}),
+    };
   }
 
   /** Archiver ou désarchiver ; la fiche est relue après. */

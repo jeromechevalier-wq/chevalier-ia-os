@@ -1,8 +1,9 @@
 // L'en-tête commun aux deux volets de l'onglet d'un chantier, « Fiche chantier » et « Rentabilité » (L6, 25/12/2026) : initiales, nom, statut en vigueur, « Archivé », « Favori »,
-// « Modifier », « … ». DOM seulement : les gestes sont donnés par l'écran (chantier-gestes.js).
+// « … », et les stylos du nom et du statut (CL-A, 26/12/2026 : plus de bouton « Modifier »). DOM seulement : les gestes sont donnés par l'écran (chantier-gestes.js).
 import { h, icone, iconeInfo, ouvrirMenu, remplir } from '../../os/ui.js';
 import { initiales } from './fiche-fournisseur-logique.js';
-import { actionArchivageChantier, estArchive, libelleStatutChantier, COULEUR_STATUT_CHANTIER } from './chantiers-logique.js';
+import { actionArchivageChantier, estArchive, libelleStatutChantier, COULEUR_STATUT_CHANTIER, STATUTS_CHANTIER, MESSAGE_ERREUR_PAR_DEFAUT } from './chantiers-logique.js';
+import { crayonGrise } from './crayon.js';
 import { LIBELLE_METTRE_FAVORI, LIBELLE_RETIRER_FAVORI } from './favoris.js';
 
 export const MENTION_ARCHIVE = 'Chantier archivé : lecture seule, désarchive-le pour le modifier.'; // Q5 (06/12/2026)
@@ -27,20 +28,87 @@ export function majBoutonFavori(b, actif) {
   remplir(b, icone('star', { taille: 16 }), 'Favori');
 }
 
+const STYLOS = { nom: 'Nom du chantier', statut: 'Statut' };
+
 /**
- * `sousTitre` : « Fiche chantier » ou « Rentabilité · … » ; `barre` : les boutons (Favori, Modifier) ; `lecteur` : ni « Modifier » ni « … » ; `surArchiver` : le geste du menu.
+ * Les stylos de l'en-tête (nom et statut). La saisie en cours est gardée ici : elle survit à un nouveau dessin de l'en-tête. `enregistrer(saisie)` reçoit { nom } ou { statut } et lève un refus
+ * (message sous le champ). L'écran garde un seul objet pendant toute sa vie.
  */
-export function enteteChantier(c, { sousTitre, barre, occupe = false, lecteur = false, surArchiver }) {
+export function creerStylosEntete(enregistrer) {
+  let saisie = null; // { champ, valeur, erreur, occupe }
+  let repeindre = () => {};
+
+  /** Le contenu du titre `h2` : le nom et le statut, chacun en lecture avec son stylo, ou en saisie. */
+  function monter(h2, c) {
+    const viser = (selecteur) => { h2.querySelector(selecteur)?.focus(); };
+    const ouvrir = (champ) => {
+      saisie = { champ, valeur: champ === 'nom' ? c.nom ?? '' : c.statut, erreur: null, occupe: false };
+      peindre();
+      viser(champ === 'nom' ? 'input' : 'select');
+      if (champ === 'nom') h2.querySelector('input')?.select();
+    };
+    const fermer = () => {
+      if (!saisie || saisie.occupe) return;
+      const { champ } = saisie;
+      saisie = null; peindre(); viser(`button[data-champ="${champ}"]`);
+    };
+    const envoyer = async () => {
+      const s = saisie;
+      if (!s || s.occupe) return; // double clic : un seul envoi
+      s.occupe = true; s.erreur = null; repeindre();
+      try { await enregistrer({ [s.champ]: s.valeur.trim() }); if (saisie === s) saisie = null; } catch (e) {
+        s.erreur = e instanceof Error && e.message ? e.message : MESSAGE_ERREUR_PAR_DEFAUT;
+      }
+      s.occupe = false;
+      repeindre();
+    };
+    const touches = (e) => {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); fermer(); } else if (e.key === 'Enter' && !e.isComposing && e.target.tagName !== 'BUTTON') { e.preventDefault(); void envoyer(); }
+    };
+    const stylo = (champ) => h('button', { type: 'button', class: 'af-crayon af-stylo', 'aria-label': `Modifier : ${STYLOS[champ]}`, title: 'Modifier', disabled: saisie !== null, dataset: { action: 'modifier-champ', champ }, onclick: () => ouvrir(champ) }, icone('pencil', { taille: 14 }));
+    const editeur = () => {
+      const s = saisie;
+      const attrs = { class: 'champ', disabled: s.occupe, 'aria-label': STYLOS[s.champ], dataset: { champ: s.champ }, onkeydown: touches };
+      const controle = s.champ === 'nom'
+        ? h('input', { ...attrs, type: 'text', autocomplete: 'off', value: s.valeur, oninput: (e) => { s.valeur = e.target.value; } })
+        : h('select', { ...attrs, onchange: (e) => { s.valeur = e.target.value; } }, STATUTS_CHANTIER.map((x) => h('option', { value: x.id, selected: x.id === s.valeur }, x.libelle)));
+      return h('span', { class: 'ff-saisie', dataset: { role: 'stylo-saisie' } }, controle,
+        h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', disabled: s.occupe, dataset: { action: 'annuler-fiche' }, onclick: fermer }, 'Annuler'),
+        h('button', { type: 'button', class: 'bouton bouton-principal bouton-petit', disabled: s.occupe, dataset: { action: 'enregistrer-fiche' }, onclick: () => { void envoyer(); } }, s.occupe ? 'Envoi…' : 'Enregistrer'),
+        s.erreur ? h('span', { class: 'erreur', role: 'alert', dataset: { erreur: s.champ } }, s.erreur) : null);
+    };
+    function peindre() {
+      const pastille = h('span', { class: 'pastille-statut', style: { '--couleur': COULEUR_STATUT_CHANTIER[c.statut] ?? 'var(--texte2)' }, dataset: { role: 'statut-chantier' } }, libelleStatutChantier(c.statut));
+      remplir(h2,
+        saisie?.champ === 'nom' ? editeur() : [nomDeChantier(c), stylo('nom')], ' ',
+        saisie?.champ === 'statut' ? editeur() : [pastille,
+          c.vient_de === 'logiciel' // le statut vient du logiciel : stylo grisé, avec la bulle
+            ? crayonGrise(c.archive_la_bas ? BULLE_ARCHIVE_LA_BAS : BULLE_STATUT_LOGICIEL, `Modifier : ${STYLOS.statut}`, { champ: 'statut' })
+            : stylo('statut')]);
+    }
+    repeindre = peindre;
+    peindre();
+  }
+  return { monter };
+}
+
+/**
+ * `sousTitre` : « Fiche chantier » ou « Rentabilité · … » ; `barre` : les boutons (Favori) ; `lecteur` : ni stylo ni « … » ; `stylos` : ceux de `creerStylosEntete` (jamais sur un chantier archivé) ; `surArchiver` : le geste du menu.
+ */
+export function enteteChantier(c, { sousTitre, barre, occupe = false, lecteur = false, surArchiver, stylos = null }) {
   const a = actionArchivageChantier(c);
   const menu = lecteur ? null : h('button', { type: 'button', class: 'bouton-icone', 'aria-label': 'Plus d’actions', 'aria-haspopup': 'menu', disabled: occupe, dataset: { action: 'menu-fiche' },
     onclick: (e) => { ouvrirMenu(e.currentTarget, [{ libelle: a.libelle, icone: 'archive', action: surArchiver }]); } }, icone('ellipsis', { taille: 20 }));
+  const h2 = h('h2', { tabIndex: -1, dataset: { role: 'fiche-titre' } });
+  if (stylos && !lecteur && !estArchive(c)) stylos.monter(h2, c);
+  else remplir(h2, nomDeChantier(c), ' ',
+    h('span', { class: 'pastille-statut', style: { '--couleur': COULEUR_STATUT_CHANTIER[c.statut] ?? 'var(--texte2)' }, dataset: { role: 'statut-chantier' } }, libelleStatutChantier(c.statut)),
+    infoStatut(c) ? [' ', infoStatut(c)] : null,
+    estArchive(c) ? [' ', h('span', { class: 'pastille-etiquette', dataset: { role: 'chantier-archive' } }, 'Archivé')] : null);
   return h('header', { class: 'ff-tete' },
     h('span', { class: 'avatar-initiales avatar-organisation ff-avatar', style: { '--taille': '52px' }, 'aria-hidden': 'true' }, initiales(nomDeChantier(c))),
     h('div', { class: 'ff-titre' },
-      h('h2', { tabIndex: -1, dataset: { role: 'fiche-titre' } }, nomDeChantier(c), ' ',
-        h('span', { class: 'pastille-statut', style: { '--couleur': COULEUR_STATUT_CHANTIER[c.statut] ?? 'var(--texte2)' }, dataset: { role: 'statut-chantier' } }, libelleStatutChantier(c.statut)),
-        infoStatut(c) ? [' ', infoStatut(c)] : null,
-        estArchive(c) ? [' ', h('span', { class: 'pastille-etiquette', dataset: { role: 'chantier-archive' } }, 'Archivé')] : null),
+      h2,
       h('p', { class: 'aide' }, sousTitre, estArchive(c) ? h('span', { dataset: { role: 'mention-archive' } }, ` · ${MENTION_ARCHIVE}`) : null)),
     h('div', { class: 'ff-actions' }, barre, menu));
 }

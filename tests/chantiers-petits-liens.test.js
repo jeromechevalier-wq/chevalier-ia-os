@@ -73,11 +73,12 @@ describe('Q5 chantier archivé', () => {
     assert.match(ecran, /\(estArchive\(c\) && !ongletsActifs\(\) \? \{\} :/);
   });
 
-  test('Q5 la fiche dit « Chantier archivé » et ne propose pas « Modifier »', () => {
+  test('Q5 la fiche dit « Chantier archivé » et ne propose aucun stylo', () => {
     const fiche = sansComm(lire('js/modules/achatschantiers/fiche-chantier.js'));
     const entete = sansComm(lire('js/modules/achatscommun/chantier-entete.js')); // L6 : l'en-tête est commun aux deux volets
     assert.match(entete, /MENTION_ARCHIVE = 'Chantier archivé : lecture seule/);
     assert.match(entete, /estArchive\(c\) \? h\('span', \{ dataset: \{ role: 'mention-archive' \} \}/);
-    assert.match(fiche, /const modifier = estArchive\(c\) \|\| compteLecteur\(\) \? null :/);
+    assert.match(fiche, /const modifiable = !estArchive\(c\) && !compteLecteur\(\);/);
+    assert.match(entete, /if \(stylos && !lecteur && !estArchive\(c\)\) stylos\.monter\(h2, c\);/);
   });
 });

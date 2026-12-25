@@ -14,8 +14,8 @@ import { lesDeuxMontes } from '../achatscommun/module-voisin.js';
 import { creerDonnees as creerDonneesChantier, avecStatutEnVigueur } from '../achatscommun/chantiers-donnees.js';
 import { noterFavori } from '../achatscommun/favoris-partages.js';
 import { creerMagasinFavoris, GENRE_CHANTIER } from '../achatscommun/favoris.js';
-import { enteteChantier, boutonFavori, majBoutonFavori, nomDeChantier } from '../achatscommun/chantier-entete.js';
-import { ouvrirFenetreChantier, basculerArchive, ajouterFeuillesChantier } from '../achatscommun/chantier-gestes.js';
+import { enteteChantier, creerStylosEntete, boutonFavori, majBoutonFavori, nomDeChantier } from '../achatscommun/chantier-entete.js';
+import { enregistrerChampChantier, basculerArchive, ajouterFeuillesChantier } from '../achatscommun/chantier-gestes.js';
 import { estArchive } from '../achatscommun/chantiers-logique.js';
 import { creerDonnees, vueAbsenteDeLaBase } from './donnees.js';
 import { fenetreVendu } from './fenetre.js';
@@ -51,7 +51,6 @@ export function rendreFiche(conteneur, { chantierId, poste = null }) {
   let favorisDispo = false;
   let boutonEtoile = null;
   let occupe = false;
-  let fenetreOuverte = false; // la fenêtre est modale : elle ne grise pas les boutons de l'écran (ils le resteraient après « Annuler »)
   let nomPose = null;
   const erreurAction = h('p', { class: 'erreur', role: 'alert', hidden: true, dataset: { erreur: 'action' } });
   // La phrase n'est posée dans la page que s'il y a un refus à dire (aucun élément rouge dans l'écran le reste du temps).
@@ -173,9 +172,7 @@ export function rendreFiche(conteneur, { chantierId, poste = null }) {
   function enteteVolet(c) {
     const lecteur = compteLecteur();
     boutonEtoile = favorisDispo ? boutonFavori(favoris.est(GENRE_CHANTIER, c.id), () => favoris.basculer(GENRE_CHANTIER, c.id)) : null;
-    // occupe: false : ouvre une fenêtre et attend la personne (la fenêtre travaille, pas ce bouton)
-    const modifier = estArchive(c) || lecteur ? null : h('button', { occupe: false, type: 'button', class: 'bouton bouton-principal', dataset: { action: 'modifier-chantier' }, disabled: occupe, onclick: () => { void modifierChantier(); } }, icone('pencil', { taille: 16 }), 'Modifier');
-    return enteteChantier(c, { sousTitre: SOUS_TITRE_VOLET, barre: [boutonEtoile, modifier], occupe, lecteur, surArchiver: () => { void archiver(); } });
+    return enteteChantier(c, { sousTitre: SOUS_TITRE_VOLET, barre: [boutonEtoile], occupe, lecteur, surArchiver: () => { void archiver(); }, stylos });
   }
 
   function entete(c) {
@@ -306,18 +303,15 @@ export function rendreFiche(conteneur, { chantierId, poste = null }) {
   }
 
   // ------------------------------------------------------------ geste
-  async function modifierChantier() {
-    if (occupe || fenetreOuverte || !chantier) return;
-    fenetreOuverte = true;
+  /** Un stylo de l'en-tête (nom, statut) : seul ce champ part ; l'écran est relu après. */
+  async function enregistrerChamp(saisie) {
     montrerErreurAction(null);
-    let r;
-    try {
-      r = await ouvrirFenetreChantier({ client: clientBase, actions: actionsBase, chantier, chantiers, sansChiffres: true, surRefus: () => { void charger(true); } });
-    } finally { fenetreOuverte = false; }
+    const { refus } = await enregistrerChampChantier(chantier, saisie, { client: clientBase, actions: actionsBase });
     if (!vivant) return;
-    if (r.message) toast(r.message, { duree: DUREE_MESSAGE });
-    if (r.ecrit) await charger(true);
+    await charger(true);
+    if (vivant && refus) montrerErreurAction(refus);
   }
+  const stylos = creerStylosEntete(enregistrerChamp);
 
   async function archiver() {
     if (occupe || !chantier) return;

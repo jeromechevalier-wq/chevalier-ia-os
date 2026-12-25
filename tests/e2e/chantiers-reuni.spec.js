@@ -82,6 +82,7 @@ const visible = (page, sel) => page.locator(`${sel}:visible`);
 const titreVue = (page) => page.locator('.chantiers-titre');
 const entreesMenu = (page) => page.locator('.menu a.menu-entree:visible').evaluateAll((els) => els.map((e) => e.dataset.chemin));
 const volet = (page, nom) => page.locator('[data-role="barre-sous-postes"] [role="tab"]:visible', { hasText: nom });
+const styloNom = (page) => visible(page, '[data-action="modifier-champ"][data-champ="nom"]').first();
 const appels = (page, chemin) => page.evaluate((c) => window.__appels.filter((a) => a.chemin === c).map((a) => a.corps), chemin);
 const ouvrirChantier = async (page) => { await visible(page, `[data-chantier="${ID}"]`).first().click(); };
 const lignes = (page) => visible(page, 'tbody tr[data-facture]');
@@ -302,9 +303,11 @@ test('annuler une fenêtre ne grise aucun bouton, même après un refus qui fait
   await ouvrirChantier(page);
   for (const nom of [/Fiche/, /Rentabilité/]) {
     await volet(page, nom).click();
-    await bouton(page, 'modifier-chantier').click();
-    await refusPuisAnnuler();
-    await expect(bouton(page, 'modifier-chantier')).toBeEnabled();
+    await styloNom(page).click();
+    await visible(page, 'input[data-champ="nom"]').fill('Chantier A ter');
+    await visible(page, '[data-action="enregistrer-fiche"]').click();
+    await expect(visible(page, '[data-erreur="action"]')).toContainText('Chantier archivé.'); // « changé ailleurs » : l'écran se relit et le dit
+    await expect(styloNom(page)).toBeEnabled();
     await expect(bouton(page, 'menu-fiche')).toBeEnabled();
   }
   await sansToastVide(page);
@@ -350,7 +353,7 @@ test('B-D5 fermer après un refus partiel : pas de message vide, la liste est re
   await sansToastVide(page);
 });
 
-test('MU6 le même en-tête sur les deux volets : « Favori », « Modifier », « Archiver » depuis les deux', async ({ page }) => {
+test('MU6 le même en-tête sur les deux volets : « Favori », le stylo du nom, « Archiver » depuis les deux', async ({ page }) => {
   await ouvrir(page);
   await ouvrirChantier(page);
   const titre = () => visible(page, '[data-role="fiche-titre"]').first();
@@ -364,9 +367,9 @@ test('MU6 le même en-tête sur les deux volets : « Favori », « Modifier », 
   await expect(bouton(page, 'basculer-favori')).toHaveAttribute('aria-pressed', 'false');
   for (const [depuis, autre, nom] of [[/Fiche/, /Rentabilité/, 'Chantier C'], [/Rentabilité/, /Fiche/, 'Chantier D']]) {
     await volet(page, depuis).click();
-    await bouton(page, 'modifier-chantier').click();
-    await page.locator('[data-champ="nom"]').fill(nom);
-    await enregistrer(page).click();
+    await styloNom(page).click();
+    await visible(page, 'input[data-champ="nom"]').fill(nom);
+    await visible(page, '[data-action="enregistrer-fiche"]').click();
     await expect(titre()).toContainText(nom);
     await volet(page, autre).click();
     await expect(titre()).toContainText(nom);
@@ -379,15 +382,76 @@ test('MU6 le même en-tête sur les deux volets : « Favori », « Modifier », 
     await expect(visible(page, '[data-role="chantier-archive"]')).toBeVisible();
     await volet(page, autre).click();
     await expect(visible(page, '[data-role="chantier-archive"]')).toBeVisible();
-    await expect(visible(page, '[data-action="modifier-chantier"]')).toHaveCount(0);
+    await expect(visible(page, '[data-action="modifier-champ"]')).toHaveCount(0);
     await bouton(page, 'menu-fiche').click();
     await page.getByRole('menuitem', { name: 'Désarchiver' }).click();
-    await expect(bouton(page, 'modifier-chantier')).toBeEnabled();
+    await expect(styloNom(page)).toBeEnabled();
     await volet(page, depuis).click();
     await expect(visible(page, '[data-role="chantier-archive"]')).toHaveCount(0);
   };
   await archiverPuisVoir(/Fiche/, /Rentabilité/);
   await archiverPuisVoir(/Rentabilité/, /Fiche/);
+});
+
+test('CL1 CL2 CL3 un stylo par information : plus de « Modifier », chaque champ se change seul, Échap annule, fin avant début refusée', async ({ page }) => {
+  await ouvrir(page);
+  await ouvrirChantier(page);
+  const stylo = (champ) => visible(page, `[data-action="modifier-champ"][data-champ="${champ}"]`).first();
+  const saisie = (champ) => visible(page, `input[data-champ="${champ}"], select[data-champ="${champ}"]`).first();
+  const envois = async () => (await appels(page, '/action/modifier_chantier')).map((c) => c.champs);
+  await expect(visible(page, '[data-action="modifier-chantier"], [data-action="modifier-fiche"]')).toHaveCount(0);
+  for (const champ of ['nom', 'statut', 'budget', 'client', 'adresse', 'debut', 'fin-prevue']) await expect(stylo(champ)).toBeEnabled();
+  await expect(visible(page, '[data-action="modifier-champ"][data-champ="code"], [data-action="modifier-champ"][data-champ="fin-reelle"], [data-action="modifier-champ"][data-champ="reste"]')).toHaveCount(0);
+  await expect(bouton(page, 'basculer-favori')).toBeVisible();
+  await expect(bouton(page, 'menu-fiche')).toBeVisible();
+  await capturer(page, 'cl1-fiche-stylos');
+
+  for (const champ of ['nom', 'statut', 'adresse', 'client']) {
+    await stylo(champ).click();
+    await saisie(champ).press('Escape');
+    if (champ === 'client' && await saisie(champ).count()) await saisie(champ).press('Escape'); // le premier Échap ferme d'abord la liste proposée
+    await expect(saisie(champ)).toHaveCount(0);
+  }
+  expect(await envois()).toEqual([]);
+
+  await stylo('adresse').click();
+  await saisie('adresse').fill('3 rue des Essais, 04100 Manosque');
+  await capturer(page, 'cl2-stylo-adresse');
+  await saisie('adresse').press('Enter');
+  await expect(visible(page, '[data-valeur="adresse"]')).toContainText('3 rue des Essais');
+  await stylo('statut').click();
+  await saisie('statut').selectOption('termine');
+  await capturer(page, 'cl2-stylo-statut');
+  await visible(page, '[data-action="enregistrer-fiche"]').click();
+  await expect(visible(page, '[data-role="statut-chantier"]').first()).toHaveText('Terminé');
+  await stylo('budget').click();
+  await saisie('budget').fill('25 000');
+  await saisie('budget').press('Enter');
+  await expect.poll(async () => (await envois()).length).toBe(3);
+  await stylo('debut').click();
+  await saisie('debut').fill('2026-12-10');
+  await saisie('debut').press('Enter');
+  await expect(visible(page, '[data-valeur="debut"]')).toHaveText('10/12/2026');
+  await stylo('fin-prevue').click();
+  await saisie('fin-prevue').fill('2026-12-01');
+  await saisie('fin-prevue').press('Enter');
+  await expect(page.getByText('La date de fin prévue est avant la date de début.')).toBeVisible();
+  await capturer(page, 'cl3-fin-avant-debut');
+  expect(await envois()).toEqual([{ adresse: '3 rue des Essais, 04100 Manosque' }, { statut: 'termine' }, { budget_ht: 25000 }, { date_debut: '2026-12-10' }]);
+
+  await volet(page, 'Rentabilité').click();
+  await expect(styloNom(page)).toBeEnabled();
+  await expect(visible(page, '[data-action="modifier-chantier"]')).toHaveCount(0);
+  await stylo('nom').click();
+  await capturer(page, 'cl1-rentabilite-stylo-nom');
+});
+
+test('CL12 statut venu du logiciel : stylo grisé ; compte relié : les autres stylos restent', async ({ page }) => {
+  await ouvrir(page, { statuts: [{ chantier_id: ID, statut: 'termine', statut_fr: 'Terminé', vient_de: 'logiciel', archive_la_bas: false }] });
+  await ouvrirChantier(page);
+  await expect(visible(page, '[data-role="crayon-grise"][data-champ="statut"]')).toHaveCount(1);
+  await expect(styloNom(page)).toBeEnabled();
+  await capturer(page, 'cl12-statut-logiciel');
 });
 
 test('MU14 « Compté » et « Achats » : le même montant', async ({ page }) => {
