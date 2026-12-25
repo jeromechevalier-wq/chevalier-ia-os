@@ -104,9 +104,10 @@ export async function fenetreSousTraitantNeuf() {
 }
 
 /** Coche « Sous-traitant » sans jamais faire échouer le geste en cours. */
-async function cocher(id) {
+async function cocher(id, dejaDits) {
   try { await donnees.cocherSousTraitant(id, true); return true; } catch {
-    toast('La case « Sous-traitant » n’a pas pu être cochée. Coche-la sur la fiche du fournisseur.', { type: 'erreur', duree: 8000 });
+    if (!dejaDits.has(id)) toast('La case « Sous-traitant » n’a pas pu être cochée. Coche-la sur la fiche du fournisseur.', { type: 'erreur', duree: 8000 });
+    dejaDits.add(id); // un échec à la création puis à l'enregistrement : un seul message
     return false;
   }
 }
@@ -172,6 +173,7 @@ export async function fenetreEcheance({ prerempli = {}, renouveler = null } = {}
   let cible = null;
   let boutonOk = null;
   let enregistree = null;
+  const caseDite = new Set(); // les fournisseurs dont on a déjà dit que la case n'a pas pu être cochée
   const test = modeTestAllume();
 
   const zoneDoc = h('div', {});
@@ -223,9 +225,14 @@ export async function fenetreEcheance({ prerempli = {}, renouveler = null } = {}
         const st = await fenetreSousTraitantNeuf();
         if (!st) return null;
         const connu = cibles.find((c) => c.id === st.id);
-        const nomChoisi = connu?.nom ?? st.nom ?? (await donnees.cibles(sorte).catch(() => ({ cibles: [] }))).cibles.find((c) => c.id === st.id)?.nom;
-        if (!nomChoisi) return null;
-        const coche = st.neuf ? await cocher(st.id) : connu?.sous_traitant === true;
+        let nomChoisi = connu?.nom ?? st.nom;
+        if (!nomChoisi) { // fiche absente de la liste lue : relue ; la liste ne contient pas les fiches archivées
+          let lues;
+          try { lues = (await donnees.cibles(sorte)).cibles; } catch (e) { toast(messageRefus(e), { type: 'erreur', duree: 8000 }); return null; }
+          nomChoisi = lues.find((c) => c.id === st.id)?.nom;
+          if (!nomChoisi) { toast('La fiche de ce fournisseur est archivée : il ne peut pas être choisi ici.', { type: 'erreur', duree: 8000 }); return null; }
+        }
+        const coche = st.neuf ? await cocher(st.id, caseDite) : connu?.sous_traitant === true;
         cibles = [...cibles.filter((c) => c.id !== st.id), { id: st.id, nom: nomChoisi, detail: connu?.detail ?? null, sous_traitant: coche }];
         return { id: st.id, libelle: nomChoisi };
       }
@@ -304,7 +311,7 @@ export async function fenetreEcheance({ prerempli = {}, renouveler = null } = {}
         ? await donnees.renouveler({ fiche_id: renouveler.id, ...commun })
         : await donnees.ajouter({ document_id: doc.id, cible_id: doc.sorte === 'entreprise' ? null : cible.id, ...commun, test });
       enregistree = r.id;
-      if (!renouveler && doc.sorte === 'sous_traitant' && !cible.sousTraitant) await cocher(cible.id);
+      if (!renouveler && doc.sorte === 'sous_traitant' && !cible.sousTraitant) await cocher(cible.id, caseDite);
     } catch (e) {
       const ou = { date: cDate, rappel: cRappel, note: cNote, concerne: cCible }[CHAMP_DU_REFUS[e?.codeServeur]] ?? cDoc;
       (ou.element.hidden ? cDate : ou).dire(messageRefus(e));

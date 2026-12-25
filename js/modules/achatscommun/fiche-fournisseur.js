@@ -395,16 +395,18 @@ export function creerFicheFournisseur({ donnees, rechargerFournisseurs, dessiner
     let s = surFiches.get(id);
     if (!s) {
       const ligne = h('div', {});
+      const lu = { ligne, bloc: null, illisible: false };
       const bloc = emplacementEcheances('echeances-sur-fiche', (m, element) => {
-        const vue = m.creerSurFiche(fo);
+        const vue = m.creerSurFiche(fo, { illisible: () => { lu.illisible = true; if (vivant() && surFiches.get(id) === lu) dessiner(); } });
         ligne.replaceChildren(vue.ligne);
         element.replaceChildren(vue.bloc);
         element.hidden = false;
       });
-      s = { ligne, bloc };
+      lu.bloc = bloc;
+      s = lu;
       surFiches.set(id, s);
     }
-    return s;
+    return s.illisible ? null : s;
   }
   /** Libère les graphiques et oublie les lectures (appelé quand la fiche se ferme : la prochaine ouverture relit des chiffres neufs). */
   function liberer() {

@@ -19,10 +19,10 @@ const fenetre = (page) => page.getByRole('dialog').last();
 
 // ---------------------------------------------------------------- « Concerne » (module seul)
 
-async function ouvrirAjout(page) {
+async function ouvrirAjout(page, options = {}) {
   await modules(['echeances']);
   await poserFauxPreferences(page);
-  await poserFauxEcheances(page);
+  await poserFauxEcheances(page, options);
   await connecter(page, JEROME, { route: 'echeances/liste', attendreAccueil: false });
   await expect(page.locator('.coquille')).toBeVisible();
   await page.locator('[data-action="ajouter-echeance"]').click();
@@ -74,6 +74,34 @@ test('E3-1 « + Créer » : la fenêtre « Nouveau fournisseur », puis la case 
   await enregistrer(page);
   expect((await appels(page, 'ajouter'))[0].cible_id).toBeTruthy();
   expect(await actions(page, 'modifier_fournisseur')).toHaveLength(1);
+});
+
+const erreursAttendues = { annotation: { type: 'erreurs-reseau-attendues', description: 'le faux serveur refuse' } };
+async function creerNeuf(page, nom) {
+  await concerne(page).fill(nom);
+  await page.getByRole('option', { name: /Créer/ }).click();
+  await fenetre(page).locator('[data-champ="numero-fournisseur"]').fill('500000005');
+  await fenetre(page).locator('[data-champ="nom-fournisseur"]').fill(nom);
+  await fenetre(page).locator('[data-action="creer-fournisseur"]').click();
+}
+
+test('E3-1 « Choisir ce fournisseur » sur une fiche archivée : le champ dit pourquoi rien n’est choisi', erreursAttendues, async ({ page }) => {
+  await ouvrirAjout(page, { existant: uid(999) }); // absente de la liste : archivée
+  await creerNeuf(page, 'Fournisseur Archivé');
+  await fenetre(page).getByRole('button', { name: 'Choisir ce fournisseur' }).click();
+  await expect(page.getByText('La fiche de ce fournisseur est archivée')).toBeVisible();
+  await expect(fenetre(page).getByRole('button', { name: 'Enregistrer', exact: true })).toBeDisabled();
+  expect(await actions(page, 'modifier_fournisseur')).toEqual([]);
+  await capturer(page, 'E3-1-archive');
+});
+
+test('E3-1 case impossible à cocher après « + Créer » : un seul message, l’échéance est enregistrée', erreursAttendues, async ({ page }) => {
+  await ouvrirAjout(page, { refus: { modifier_fournisseur: true } });
+  await creerNeuf(page, 'Sous-traitant Neuf');
+  await expect(concerne(page)).toHaveValue('Sous-traitant Neuf');
+  await enregistrer(page);
+  expect(await actions(page, 'modifier_fournisseur')).toHaveLength(2); // nouvel essai à l'enregistrement
+  await expect(page.getByText('La case « Sous-traitant » n’a pas pu être cochée')).toHaveCount(1);
 });
 
 // ---------------------------------------------------------------- Une facture
@@ -202,6 +230,15 @@ test('E3 fiche : le stylo coche « Sous-traitant », le bloc apparaît', async (
   await expect(ligneST(page)).toContainText('Oui');
   await expect(blocST(page)).toBeVisible();
   expect(await page.evaluate(() => window.__ech)).toContain('cocher:true');
+});
+
+test('E3-6 fiche, base sans 211 ou panne : ni ligne « Sous-traitant » ni bloc', erreursAttendues, async ({ page }) => {
+  await ouvrirFiche(page, null);
+  await page.locator('[data-role="fiche-bloc-resume"] [data-action="basculer-bloc"]').click();
+  await expect.poll(() => page.evaluate(() => window.__ech)).toContain('echeances_alerte_fournisseur');
+  await expect(ligneST(page)).toHaveCount(0);
+  await expect(page.getByText('Sous-traitant', { exact: true })).toHaveCount(0);
+  await expect(blocST(page)).toHaveCount(0);
 });
 
 test('E3-4 module éteint : ni ligne, ni bloc, ni appel sur la fiche fournisseur', async ({ page }) => {

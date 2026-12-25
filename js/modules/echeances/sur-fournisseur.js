@@ -55,7 +55,7 @@ async function choisirSousTraitant(fo, actuel) {
 /**
  * La ligne « Sous-traitant » et, cochée, le bloc « Échéances (n) ». `ligne` et `bloc` sont deux emplacements de la fiche ; `element` = lui-même, rempli après lecture.
  */
-export function creerSurFiche(fo) {
+export function creerSurFiche(fo, { illisible = () => {} } = {}) {
   const ligne = h('div', { class: 'ech-sous-traitant', dataset: { role: 'sous-traitant' } }, '…');
   const bloc = h('div', { dataset: { role: 'echeances-fournisseur' }, hidden: true });
   const repliable = creerBlocRepliable({ ecran: 'fiche-fournisseur', cle: 'echeances', titre: 'Échéances', ouvertParDefaut: true, role: 'bloc-echeances' });
@@ -65,7 +65,7 @@ export function creerSurFiche(fo) {
   async function lire() {
     const n = ++numero;
     let lu;
-    try { lu = await donnees.alerteFournisseur(fo.id); } catch { if (n === numero) { ligne.textContent = '–'; bloc.hidden = true; } return; }
+    try { lu = await donnees.alerteFournisseur(fo.id); } catch { if (n === numero) { bloc.hidden = true; illisible(); } return; } // base sans 211, panne : ni ligne ni bloc
     if (n !== numero) return;
     feuille();
     remplir(ligne, h('span', { dataset: { role: 'sous-traitant-valeur' } }, lu.sous_traitant ? 'Oui' : 'Non'),

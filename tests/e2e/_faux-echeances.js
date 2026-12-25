@@ -306,6 +306,7 @@ export async function poserFauxEcheances(page, options = {}) {
       }
       if (u.pathname === '/action/chercher_entreprise') return rep({ disponible: false });
       if (u.pathname === '/action/creer_fournisseur') {
+        if (o.existant) return rep({ code: 'fournisseur_existe', message: 'Un fournisseur avec ce SIREN existe déjà.', details: o.existant }, 409);
         const id = neuf();
         o.cibles.sous_traitant.push({ id, nom: corps.nom, sous_traitant: false });
         return rep({ ok: true, fournisseur_id: id });
