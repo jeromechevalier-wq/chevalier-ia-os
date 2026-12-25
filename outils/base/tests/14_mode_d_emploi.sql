@@ -538,6 +538,20 @@ begin
   v_p := public.crmsql_creer_personne('Personne du mode d''emploi', v_o, null, null, null, null, null, null, array[v_f], false, 'personne-a@exemple.test');
   perform set_config('app.par_ou', v_avant, false);
 end $$;
+-- 208 : un taux et une case d'heures, écrits par leurs fonctions (le cadenas refuse tout insert direct), sur un salarié inventé ; voie « écran », puis la voie et la personne d'avant.
+do $$
+declare v_par text := coalesce(current_setting('app.par_ou', true), ''); v_qui text := coalesce(current_setting('app.utilisateur', true), ''); v_p uuid; v_s uuid; v_lundi date := date_trunc('week', (now() at time zone 'Europe/Paris'))::date;
+begin
+  perform set_config('app.par_ou', 'ecran', false);
+  perform set_config('app.utilisateur', 'alice@exemple.test', false);
+  select e.id into v_s from public.crmsql_etiquettes e where e.code = 'salarie';
+  v_p := public.crmsql_creer_personne('Salarié du mode d''emploi', null, null, null, null, null, null, null, array[v_s], false, 'alice@exemple.test');
+  perform public.poser_taux_personne(v_p, 100, 'alice@exemple.test');
+  perform public.enregistrer_heures_semaine(v_lundi, jsonb_build_array(jsonb_build_object('personne_id', v_p,
+    'chantier_id', (select c.id from public.chantiers c where not c.archive and c.statut not in ('termine', 'suspendu') order by c.cree_le, c.id limit 1), 'jour', v_lundi, 'heures', 1)), 'alice@exemple.test');
+  perform set_config('app.par_ou', v_par, false);
+  perform set_config('app.utilisateur', v_qui, false);
+end $$;
 -- 088 : le réglage de l'IA (reglages_ia) : une ligne, écrite par une PERSONNE à l'écran (donnée inventée), puis la voie et la personne d'avant sont remises.
 do $$
 declare v_par text := coalesce(current_setting('app.par_ou', true), ''); v_qui text := coalesce(current_setting('app.utilisateur', true), '');
