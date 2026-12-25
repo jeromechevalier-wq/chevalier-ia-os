@@ -5,6 +5,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { VUES, lignesDeVue } from '../js/modules/echeances/vues-regles.js';
 import { filtrer, trier, aFaire, lireDateFr, dateFr, ajouterMois, dureeTexte, lignesExport, FILTRES_VIDES, colonnesFiltrees } from '../js/modules/echeances/logique.js';
 import { etatDeRequete, requeteDeEtat } from '../js/modules/echeances/adresse.js';
+import { refusReserve } from '../js/os/supabase.js';
 
 const ligne = (n, x = {}) => ({ id: `f${n}`, document: { id: `d${n}`, nom: `Document ${n}`, duree_mois: 12 }, famille: { id: 'fa', nom: 'Famille A' }, concerne: { sorte: 'entreprise', id: null, nom: null },
   date_fin: '2026-12-31', sans_fin: false, rappel_jours: 30, etat: 'a_jour', jours: 90, a_traiter: false, nb_fichiers: 0, test: false, ...x });
@@ -91,8 +92,19 @@ describe('règles d\'écran', () => {
   test('B0 le mot « papier » n\'est nulle part dans le module', () => {
     for (const [f, t] of [...fichiers, ['echeances.css', readFileSync(new URL('../css/echeances.css', import.meta.url), 'utf8')]]) assert.doesNotMatch(t, /papier/i, f);
   });
-  test('B9 aucun rouge dans la feuille de style', () => {
-    assert.doesNotMatch(readFileSync(new URL('../css/echeances.css', import.meta.url), 'utf8').replace(/\/\*.*?\*\//gs, ''), /red\b|--retard|--corail|--danger|#f[0-9a-f]0{2}/i);
+  test('B9 le rouge ne sert qu’à ce qui manque (décision du 25/12/2026)', () => {
+    const css = readFileSync(new URL('../css/echeances.css', import.meta.url), 'utf8').replace(/\/\*.*?\*\//gs, '');
+    const regles = /^\.ech-(pastille\.ech-manque|texte-manque) \{[^}]*\}$/gm;
+    assert.deepEqual(css.match(regles), ['.ech-pastille.ech-manque { background: var(--retard-fond); color: var(--retard); }', '.ech-texte-manque { color: var(--retard); }']);
+    assert.doesNotMatch(css.replace(regles, ''), /red\b|--retard|--corail|--danger|#f[0-9a-f]0{2}/i);
+    assert.deepEqual(aFaire({ etat: 'manquant' }), { genre: 'manque', texte: 'Manque' });
+  });
+  test('les refus 403 des actions « echeances_ » disent « réservé », pas « reconnecte-toi »', () => {
+    for (const code of ['module_eteint', 'lecture_seule', 'personne_obligatoire']) {
+      assert.equal(refusReserve('echeances_ajouter', code), true, code);
+      assert.equal(refusReserve('autre_action', code), false, code);
+    }
+    assert.equal(refusReserve('echeances_ajouter', 'badge_perime'), false);
   });
   test('B20 aucun champ date natif ; aucune écriture hors de la porte', () => {
     for (const [f, t] of fichiers) {

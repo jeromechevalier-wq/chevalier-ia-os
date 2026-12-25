@@ -351,6 +351,12 @@ test('B26 « · n manquent », « + Ajouter » sur les manquantes, et « À trai
   await capturer(page, 'B26-rien-a-traiter');
   await page.locator('[data-role="manquent"]').click();
   await expect(page.locator('[data-action="ajouter-manquante"]')).toHaveCount(1);
+  const pastille = page.locator('[data-role="a-faire"][data-genre="manque"]');
+  await theme(page, 'clair');
+  await expect(pastille).toHaveCSS('color', 'rgb(179, 38, 30)');
+  await capturer(page, 'B26-manquantes-clair');
+  await theme(page, 'sombre');
+  await expect(pastille).toHaveCSS('color', 'rgb(255, 143, 134)');
   await capturer(page, 'B26-manquantes');
   await page.locator('[data-action="ajouter-manquante"]').click();
   await expect(champDocument(page)).toHaveValue('Attestation A');
@@ -441,4 +447,53 @@ test('B16 module éteint ou réservé : la phrase du serveur, jamais « Reconnec
   await ouvrir(page, 'echeances/liste', { refus: { lire_liste: { statut: 403, code: 'module_eteint', message: 'Le module Échéances n’est pas allumé dans cet espace.' } } });
   await expect(page.locator('[data-etat="refus"]')).toHaveText('Le module Échéances n’est pas allumé dans cet espace.');
   await expect(page.locator('body')).not.toContainText('Reconnecte-toi');
+});
+
+test('une vue enregistrée ne range ni la recherche ni le filtre « Concerne » (un nom de personne)', async ({ page }) => {
+  await ouvrir(page);
+  await page.evaluate(() => { location.hash = '#/echeances/liste?concerne=Nomprive&q=Motprive'; });
+  await expect(page).toHaveURL(/concerne=Nomprive/);
+  await attendreCalme(page);
+  await page.locator('[data-action="ouvrir-vues"]').click();
+  await page.locator('[data-action="enregistrer-vue"]').click();
+  await page.locator('[data-role="nom-vue"]').fill('Ma vue');
+  await page.getByRole('button', { name: 'Enregistrer', exact: true }).click();
+  const ecrits = () => page.evaluate(() => window.__appelsPreferences.filter((a) => a.fonction === 'enregistrer_preference_personne').map((a) => a.corps.p_contenu));
+  await expect.poll(async () => (await ecrits()).length).toBe(1);
+  const [contenu] = await ecrits();
+  expect(contenu.etat.filtresAjoutes.concerne).toBe('');
+  expect(contenu.etat.recherche).toBe('');
+  expect(JSON.stringify(contenu)).not.toMatch(/Nomprive|Motprive/);
+});
+
+test('catalogue illisible : la note est cachée sur la fiche et après « Créer un nouveau document »', ATTENDUES, async ({ page }) => {
+  await ouvrir(page);
+  await ouvrirAjout(page);
+  await champDocument(page).fill('zzz');
+  await page.getByRole('option', { name: /Créer « zzz »/ }).click();
+  await page.evaluate(() => { window.__faux.panne = ['lire_catalogue']; });
+  await fenetre(page).getByRole('button', { name: 'Créer', exact: true }).click();
+  await expect(champDocument(page)).toHaveValue('zzz');
+  await expect(fenetre(page).locator('[data-champ="note"]')).toBeHidden();
+  await fenetre(page).getByRole('button', { name: 'Annuler', exact: true }).click();
+  await lignes(page).first().locator('a').first().click();
+  await expect(page.locator('[data-role="fiche-titre"]')).toBeVisible();
+  await expect(page.locator('[data-action="modifier-rappel"]')).toBeVisible();
+  await expect(page.locator('[data-action="modifier-note"]')).toHaveCount(0);
+});
+
+test('un PDF ouvert puis l’écran quitté : l’adresse temporaire est rendue', async ({ page }) => {
+  await page.addInitScript(() => {
+    window.__adresses = { crees: [], rendues: [] };
+    const creer = URL.createObjectURL.bind(URL);
+    const rendre = URL.revokeObjectURL.bind(URL);
+    URL.createObjectURL = (b) => { const u = creer(b); if (b.type === 'application/pdf') window.__adresses.crees.push(u); return u; };
+    URL.revokeObjectURL = (u) => { window.__adresses.rendues.push(u); rendre(u); };
+  });
+  await ouvrir(page);
+  await lignes(page).filter({ hasText: 'Attestation A' }).locator('a').first().click();
+  await page.locator('[data-action="ouvrir-fichier"]').first().click();
+  await expect.poll(() => page.evaluate(() => window.__adresses.crees.length)).toBe(1);
+  await page.evaluate(() => { location.hash = '#/echeances/liste'; });
+  await expect.poll(() => page.evaluate(() => window.__adresses.crees.every((u) => window.__adresses.rendues.includes(u)))).toBe(true);
 });

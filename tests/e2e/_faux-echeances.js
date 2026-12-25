@@ -190,6 +190,7 @@ export async function poserFauxEcheances(page, options = {}) {
         x.fichiers.push(f);
         return { ecrit: true, fichier_id: f.id };
       },
+      lire_fichier: () => ({ nom: 'attestation.pdf', contenu: btoa('%PDF-1.4\n%%EOF\n') }),
       retirer_fichier: (c) => { o.fiches.flatMap((x) => x.fichiers).find((f) => f.id === c.fichier_id).retire = true; return { ecrit: true, fichier_id: c.fichier_id }; },
       remettre_fichier: (c) => { o.fiches.flatMap((x) => x.fichiers).find((f) => f.id === c.fichier_id).retire = false; return { ecrit: true, fichier_id: c.fichier_id }; },
       creer_famille: (c) => {

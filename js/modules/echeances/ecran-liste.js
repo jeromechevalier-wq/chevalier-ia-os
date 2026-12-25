@@ -42,7 +42,8 @@ export function rendreListe(conteneur, { vue = VUE_DEPART, requete = '' } = {}) 
   const prefs = creerPreferencesListe({
     typeListe: 'echeances', colonnes: [...COLONNES], nomsFournis: VUES.map((v) => v.nom), raisonIllisible: BULLE_VUE_ILLISIBLE, colonneTriee: () => tri.critere, colonnesFiltrees: () => colonnesFiltrees(filtres),
     etatValide: (e) => e?.typeListe === 'echeances' && Boolean(vueParId(e.vue)), vueFournie: () => ({ id: vueCourante }),
-    lireEtat: () => ({ typeListe: 'echeances', vue: vueCourante, filtresAjoutes: { ...filtres }, recherche, tri: { ...tri }, page: null }),
+    // Une vue enregistrée ne garde jamais « Concerne » (un nom de personne) : les préférences sont recopiées dans un journal lisible par n8n. La recherche n'est gardée par aucune vue.
+    lireEtat: () => ({ typeListe: 'echeances', vue: vueCourante, filtresAjoutes: { ...filtres, concerne: '' }, recherche: '', tri: { ...tri }, page: null }),
   });
   prefs.ecouter(() => { if (vivant) dessiner(); });
 
@@ -121,7 +122,7 @@ export function rendreListe(conteneur, { vue = VUE_DEPART, requete = '' } = {}) 
     const mot = vueCourante === 'manquantes' ? 'ligne' : 'échéance';
     const manquent = lu?.manquants?.length ?? 0;
     const p = phraseListe({ parties: [{ texte: String(n), gras: true }, { texte: ` ${mot}${n > 1 ? 's' : ''} · trié par ` }, { texte: colonne.libelle.toLowerCase(), gras: true }, { texte: ` ${tri.sens === 'asc' ? '↑' : '↓'} · vue : ${vueParId(vueCourante).phrase}` }] });
-    if (manquent && vueCourante !== 'manquantes') p.append(' · ', h('a', { href: lien('echeances/liste/manquantes'), dataset: { role: 'manquent' } }, `${manquent} manque${manquent > 1 ? 'nt' : ''}`));
+    if (manquent && vueCourante !== 'manquantes') p.append(' · ', h('a', { href: lien('echeances/liste/manquantes'), class: 'ech-texte-manque', dataset: { role: 'manquent' } }, `${manquent} manque${manquent > 1 ? 'nt' : ''}`));
     if (lu?.tronque) p.append(' · la liste est coupée : seules les 2000 premières échéances sont là.');
     remplir(phrase, p);
   }
@@ -193,7 +194,7 @@ export function rendreListe(conteneur, { vue = VUE_DEPART, requete = '' } = {}) 
       if (total === 0 && vueCourante === 'a-traiter') {
         const manquent = lu.manquants.length;
         remplir(zone, vide('rien-a-traiter', h('p', { class: 'ech-zero' }, '0 ✓'), h('p', {}, manquent ? 'Rien à renouveler pour l’instant.' : 'Rien à traiter : tout est à jour.'),
-          manquent ? h('a', { href: lien('echeances/liste/manquantes') }, `${manquent} manque${manquent > 1 ? 'nt' : ''}`) : null));
+          manquent ? h('a', { href: lien('echeances/liste/manquantes'), class: 'ech-texte-manque' }, `${manquent} manque${manquent > 1 ? 'nt' : ''}`) : null));
         return;
       }
       if (total === 0) { remplir(zone, vide('vide-vue', h('p', {}, 'Aucune échéance dans cette vue.'))); return; }

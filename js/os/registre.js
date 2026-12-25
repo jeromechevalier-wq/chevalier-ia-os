@@ -238,7 +238,7 @@ export const MODULES_DECLARES = geler([
     dependances: [],
   },
   {
-    // Échéances (25/12/2026, E1-B) : les documents à renouveler. Réservé au titulaire ; bloc à part au menu, avec sa page « Véhicules et matériel ».
+    // Échéances (25/12/2026, E1-B) : les documents à renouveler. Ouvert à tous les utilisateurs de l'espace qui l'allume ; bloc à part au menu, avec sa page « Véhicules et matériel ».
     id: 'echeances',
     nom: 'Échéances',
     version: '0.1.0',
