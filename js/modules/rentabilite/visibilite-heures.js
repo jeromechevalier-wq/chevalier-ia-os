@@ -1,7 +1,7 @@
 // La ligne de menu « Heures de la semaine » (K16, 25/12/2026) : la même règle que l'onglet de la liste (liste.js) : mode « autonome » et aucun chantier relié. Mode relié,
 // illisible ou pas encore lu : pas de ligne (jamais une ligne qui mène à un refus).
 import { clientBase, actionsBase, verifierAcces } from '../../os/acces-base.js';
-import { annoncerVisibiliteMenu } from '../../os/menu-conditions.js';
+import { annoncerVisibiliteMenu } from '../../os/badges.js';
 import { creerDonnees, vueAbsenteDeLaBase } from './donnees.js';
 
 const CLE = 'heures-semaine';

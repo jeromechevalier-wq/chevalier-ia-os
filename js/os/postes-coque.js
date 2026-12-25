@@ -4,7 +4,7 @@
 // Rien n'est écrit nulle part : tout vit en mémoire, dans le magasin créé par la coque.
 import { cleDeListe, cleDeChose, normaliserIdentifiant } from './postes.js';
 import { saisieDeRoute, routeResultats, titreOnglet } from './recherche-logique.js';
-import { modulesMontes } from './modules-montes.js';
+import { modulesMontes } from './badges.js';
 
 // Deux entrées du menu qui sont deux raccourcis d'UNE MÊME liste partagent la MÊME MÉMOIRE DE PAGE (le menu ne crée plus d'onglet de chose depuis le 06/12/2026 : ce tableau ne sert plus qu'à nommer la mémoire ; la liste a son onglet principal fixe, `principaux` de FAMILLES_DE_TRAVAIL, 16/12/2026).
 export const POSTES_PARTAGES = Object.freeze({

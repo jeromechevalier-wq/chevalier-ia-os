@@ -612,7 +612,7 @@ export const GROUPES_MENU = geler([
     // MENU ; « Modules actifs » et les Réglages restent ceux d'avant. Placé avant « Achats » : un module appartient au premier groupe qui le nomme au menu.
     //  aussi     : un second début d'adresse couvert par l'entrée (la vue « Rentabilité » de la même liste) ;
     //  siAbsent  : l'entrée n'existe que si ce module n'est pas actif (la rentabilité seule garde sa ligne « Chantiers ») ;
-    //  selonModule : l'entrée ne se montre que si son module le dit (`lireVisibiliteMenu(cle)`, js/os/menu-conditions.js) ; cachée tant qu'il ne l'a pas dit.
+    //  selonModule : l'entrée ne se montre que si son module le dit (`lireVisibiliteMenu(cle)`, js/os/badges.js) ; cachée tant qu'il ne l'a pas dit.
     id: 'chantier',
     nom: 'Chantier',
     libelleMenu: 'Chantier',

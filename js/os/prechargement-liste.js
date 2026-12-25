@@ -112,7 +112,6 @@ export const PRECHARGEMENT = {
   ] },
   achatschantiers: { modules: [
     'js/modules/achatschantiers/index.js',
-    'js/modules/achatscommun/compte-lecteur.js',
     'js/modules/achatscommun/recherche-achats.js',
   ], ecrans: [
     'js/modules/achatschantiers/composants.js',
@@ -135,6 +134,7 @@ export const PRECHARGEMENT = {
     'js/modules/achatscommun/chantiers-vues.js',
     'js/modules/achatscommun/cles-metier.js',
     'js/modules/achatscommun/clients-chantiers.js',
+    'js/modules/achatscommun/compte-lecteur.js',
     'js/modules/achatscommun/courbe-groupe.js',
     'js/modules/achatscommun/courbe-prix.js',
     'js/modules/achatscommun/crayon.js',

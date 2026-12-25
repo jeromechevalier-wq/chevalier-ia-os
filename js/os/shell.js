@@ -2,9 +2,7 @@
 import { h, icone, vider, remplir, lirePreference, ecrirePreference, estTelephone, champIntelligent, ouvrirMenu } from './ui.js';
 import { MODULES } from './modules.js';
 import { blocsDuMenu, routeArriveeMenu, moduleDeRoute, COMPTEURS_SUIVIS } from './registre.js';
-import { noterModulesMontes } from './modules-montes.js';
-import { surVisibiliteMenu } from './menu-conditions.js';
-import { badgeDe, definirBadge, surBadge, texteBadge, phraseBadge, compteurDe, compteurValide, annoncerCompteur, surCompteur, texteCompteur, suivreCompteurs, promessesCompteurs, oublierCompteursServeur } from './badges.js';
+import { badgeDe, definirBadge, surBadge, texteBadge, phraseBadge, compteurDe, compteurValide, annoncerCompteur, surCompteur, texteCompteur, suivreCompteurs, promessesCompteurs, oublierCompteursServeur, noterModulesMontes, surVisibiliteMenu } from './badges.js';
 import { naviguer, lien, routeCourante as routeDeLAdresse, requeteCourante, surAdresseRemplacee, surNavigationAnnulee, estUnRemplacement } from './router.js';
 import { rendreHauteur, noterReplis, rendreReplis, groupeOnglet } from './hauteur-retenue.js';
 import { blocsDeLaColonne, blocDeLaRoute, boutonModule, creationsDuBloc } from './menu-modules.js';
@@ -180,7 +178,7 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
 
   const entrees = [];
   const entreesBadge = []; // [{ a, entree, pastille, lu }] : les entrées dont le module déclare une pastille (registre.js, champ `badge`) ; la coque ne connaît aucun module en particulier
-  const entreesSelonModule = []; // [{ a, entree }] : entrées montrées ou cachées par leur module (registre.js, `selonModule` ; js/os/menu-conditions.js)
+  const entreesSelonModule = []; // [{ a, entree }] : entrées montrées ou cachées par leur module (registre.js, `selonModule` ; js/os/badges.js)
   const entreesCompteur = []; // [{ a, entree, compteur }] : entrées du menu par métiers qui portent un compteur (A21, registre.js `rubriques`)
   const resterSurPlace = (ev, chemin) => { if (ev.button === 0 && !ev.ctrlKey && !ev.metaKey && !ev.shiftKey && !ev.altKey && requeteCourante() !== '' && routeDeLAdresse() === chemin) ev.preventDefault(); };
   const nav = h('nav', { class: 'menu-nav', 'aria-label': 'Navigation' });
