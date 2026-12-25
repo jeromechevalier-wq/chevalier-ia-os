@@ -30,6 +30,7 @@ export const MESSAGES_ACHATS_COURRIER = Object.freeze({
   facture_rangee_court: 'Rangé dans Factures',
   facture_lien: 'Voir la facture →',
   facture_deja_la: 'Déjà dans Factures : rien n\'a été créé en double',
+  facture_supprimee: 'Cette facture a été supprimée des Factures : remets-la avec le bouton « Supprimés » de la liste',
   bl_range: 'Rangé comme BL',
 });
 
@@ -111,6 +112,9 @@ export async function recevoirPieceCourrier(cx, { stockage, bucket, piece, etiqu
   // Le MÊME FICHIER est déjà dans Achats (ajout direct, autre courrier…) : aucune seconde fiche, on désigne celle qui existe. La pièce déjà rangée par ce courrier garde sa fiche.
   const deja = (await cx.interroger(SQL_SCAN_EXISTANT, [SOURCE_NOM_COURRIER, ref])).rows[0]
     ? null : await factureDuMemeFichier(cx, { stockage, bucket, contenu: source.contenu });
+  if (deja?.supprimee === true) {   // 206 : jamais de lien vers une fiche cachée
+    return { id: deja.id, fiche_id: deja.facture_id, texte: MESSAGES_ACHATS_COURRIER.facture_supprimee, texte_court: MESSAGES_ACHATS_COURRIER.facture_supprimee, lien_libelle: null, lien_cible: null, action_suivante: null };
+  }
   if (deja && lienInterneValide(`achatsfactures/examiner/${deja.facture_id}`)) {
     return {
       id: deja.id, fiche_id: deja.facture_id, texte: MESSAGES_ACHATS_COURRIER.facture_deja_la, texte_court: MESSAGES_ACHATS_COURRIER.facture_rangee_court,

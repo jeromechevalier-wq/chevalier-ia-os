@@ -465,14 +465,14 @@ describe('MCP1-B · lister_factures_achat pilotable', () => {
       if (o.nom === 'lister_factures_achat') continue;
       for (const c of NOUVEAUX) assert.ok(o.nom === 'lister_articles_achat' && ARTICLES.includes(c) ? (o.schema && c in o.schema) : !(o.schema && c in o.schema), `${o.nom} ${c}`);
     }
-    assert.equal(OUTILS_ACHATS.length, 84, 'aucun outil de plus ni de moins'); // 198 (R9d) : + defaire_meme_facture_achat ; 195 : + rapport_categories_achat ; 23/12/2026 : - valider_facture_achat ; 145 (PR B2) : + choisir_agence_facture_achat ; 137 (PR 2b) : + cout_hausses_fournisseurs_achat, regler_reference_negociation_achat ; 159 (AG1b) : + completer_siren_fournisseur_achat ; 143 : + changer_agence_facture_achat
+    assert.equal(OUTILS_ACHATS.length, 87, 'aucun outil de plus ni de moins'); // 206 : + supprimer_piece_achat, remettre_piece_achat, lister_supprimes_achat ; 198 (R9d) : + defaire_meme_facture_achat ; 195 : + rapport_categories_achat ; 23/12/2026 : - valider_facture_achat ; 145 (PR B2) : + choisir_agence_facture_achat ; 137 (PR 2b) : + cout_hausses_fournisseurs_achat, regler_reference_negociation_achat ; 159 (AG1b) : + completer_siren_fournisseur_achat ; 143 : + changer_agence_facture_achat
   });
 
   test('B15 garde du socle : une liste sans socle doit figurer dans LISTES_SANS_SOCLE', () => {
     // Les listes qui n'ont PAS encore le socle (MCP8 les reprendra une à une). Tiré du catalogue réel le 19/12/2026 (mis à jour après A1a : + lister_meme_facture_possible_achat) ; lister_factures_achat (MCP1-B) et lister_articles_achat (MCP1-C) n'y sont pas (ils ont le socle).
     const LISTES_SANS_SOCLE = ['lister_activites', 'lister_affaires', 'lister_agences_achat', 'lister_articles', 'lister_articles_internes_vente', 'lister_articles_vente', 'lister_automatisations',
       'lister_chantiers_achat', 'lister_classements_posts', 'lister_contacts_fournisseur_achat', 'lister_courrier', 'lister_devis', 'lister_documents', 'lister_familles_vente', 'lister_hausses_achat', 'lister_idees',
-      'lister_liens_vente', 'lister_meme_facture_possible_achat', 'lister_modeles_projet', 'lister_negociations_achat', 'lister_pistes', 'lister_projets', 'lister_propositions', 'lister_sources_inspiration', 'lister_tableau_de_bord', 'lister_unites_vente'];
+      'lister_liens_vente', 'lister_meme_facture_possible_achat', 'lister_modeles_projet', 'lister_negociations_achat', 'lister_pistes', 'lister_projets', 'lister_propositions', 'lister_sources_inspiration', 'lister_supprimes_achat', 'lister_tableau_de_bord', 'lister_unites_vente'];
     const catalogue = () => [...OUTILS, ...OUTILS_ACHATS, ...OUTILS_COURRIER, ...OUTILS_DEVISBASE];
     const sansSocle = (outils) => [...new Set(outils.filter((o) => (/^lister_/.test(o.nom) || o.liste !== undefined) && !(o.liste && typeof o.liste === 'object' && Array.isArray(o.liste.tris) && Number.isInteger(o.liste.limiteMax) && ['limite', 'page', 'tri', 'sens', 'compter', 'champs'].every((c) => o.schema && c in o.schema))).map((o) => o.nom))].filter((nom) => !LISTES_SANS_SOCLE.includes(nom));
     assert.deepEqual(sansSocle(catalogue()), [], 'chaque outil de liste a le socle OU figure dans le tableau');

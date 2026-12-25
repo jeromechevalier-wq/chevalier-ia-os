@@ -197,6 +197,7 @@ describe('A6 les actions par la porte (Cloud SQL) ou le webhook (Supabase) ; plu
       'creer_fournisseur', 'chercher_entreprise', // + A49 (voir A49-1)
       'annuler_refus_suggestion', // + A57
       'marquer_test_facture', 'demarquer_test_facture', // + A64 (voir A64-9)
+      'supprimer_facture', 'remettre_facture', 'supprimer_bl', 'remettre_bl', // + 206 : supprimer avec une trace
       'marquer_sans_equivalent', // + A75
       'oublier_refus_suggestion', // + 040 (voir R12)
       'decider_hausse', // + 043 (voir H-A1)

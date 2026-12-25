@@ -84,6 +84,7 @@ const enAttente = (l) => `(clock_timestamp() - ${l}.le) < case when ${l}.geste =
 export const SQL_A_LIRE_BL = 'select b.id, b.fichier_path, b.type_mime from public.achats_bl_recus b '
   + 'where (b.cree_le >= public.bl_lecture_depuis() or exists (select 1 from public.achats_bl_reprises r where r.bl_recu_id = b.id)) '
   + 'and not exists (select 1 from public.achats_bl_lectures l where l.bl_recu_id = b.id) '
+  + 'and exists (select 1 from public.v_bl_recus v where v.bl_recu_id = b.id) '
   + `and not exists (select 1 from (select w.essai, w.geste, w.le from public.achats_bl_lectures_commencees w where w.bl_recu_id = b.id order by w.ordre desc limit 1) d where ${enAttente('d')}) `
   + 'order by b.recu_le, b.id limit $1';
 export const SQL_VERROU_ESSAYE = 'select pg_try_advisory_xact_lock(hashtextextended($1, 0)) as pris';

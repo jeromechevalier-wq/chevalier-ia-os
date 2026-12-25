@@ -260,6 +260,13 @@ export const MESSAGES_MOTIF = Object.freeze({
 export const MOTIFS_REJET = Object.freeze(['fraude', 'erreur', 'pas_une_facture', 'doublon']);
 export const STATUTS_VUS_REJET = Object.freeze(['a_valider', 'acceptee', 'refusee']);
 export const MESSAGE_REJET_PAS_INSTALLE = 'Ce geste n’est pas encore installé dans la base de cette maison.';
+/** 206 : la suppression avec trace. */
+export const MESSAGE_SUPPRESSION_PAS_INSTALLEE = 'Supprimer n’est pas encore installé dans la base de cette maison.';
+export const MESSAGES_SUPPRESSION = Object.freeze({
+  deja_supprimee: [409, 'C’est déjà supprimé : recharge la page.'],
+  pas_supprimee: [409, 'Ce n’est pas (ou plus) supprimé : recharge la page.'],
+  facture_supprimee: [409, 'Cette facture est supprimée : remets-la d’abord.'],
+});
 export const REFUS_REJET = Object.freeze({
   motif_inconnu: [400, 'Choisis un motif : fraude, erreur, ce n’est pas une facture, ou doublon.'],
   motif_obligatoire: [409, 'Écris une phrase pour expliquer (de 3 à 500 caractères).'],
@@ -533,6 +540,24 @@ const DEFINITIONS = Object.freeze({
   annuler_rejet_facture: Object.freeze({
     fonction: 'annuler_rejet_facture', personne: true, rendAnnulationRejet: true, pasInstalle: MESSAGE_REJET_PAS_INSTALLE,
     cles: Object.freeze({ facture_id: 'uuid', phrase: 'texte' }), args: (d) => ({ p_facture_id: d.facture_id, p_phrase: d.phrase }),
+  }),
+  // 206 (25/12/2026) : « Supprimer » une facture ou un bon de livraison, avec une trace (rien n'est effacé), et « Remettre ». Une personne seulement (jamais n8n).
+  // Base sans 206 : « pas encore installé ». La fonction rend un bilan dont l'écran n'a pas besoin (il relit ses listes).
+  supprimer_facture: Object.freeze({
+    fonction: 'supprimer_facture', personne: true, pasInstalle: MESSAGE_SUPPRESSION_PAS_INSTALLEE,
+    cles: Object.freeze({ facture_id: 'uuid', raison: 'court?' }), args: (d) => ({ p_facture_id: d.facture_id, p_raison: d.raison ?? null }),
+  }),
+  remettre_facture: Object.freeze({
+    fonction: 'remettre_facture', personne: true, pasInstalle: MESSAGE_SUPPRESSION_PAS_INSTALLEE,
+    cles: Object.freeze({ facture_id: 'uuid' }), args: (d) => ({ p_facture_id: d.facture_id }),
+  }),
+  supprimer_bl: Object.freeze({
+    fonction: 'supprimer_bl', personne: true, pasInstalle: MESSAGE_SUPPRESSION_PAS_INSTALLEE,
+    cles: Object.freeze({ bl_recu_id: 'uuid', raison: 'court?' }), args: (d) => ({ p_bl_recu_id: d.bl_recu_id, p_raison: d.raison ?? null }),
+  }),
+  remettre_bl: Object.freeze({
+    fonction: 'remettre_bl', personne: true, pasInstalle: MESSAGE_SUPPRESSION_PAS_INSTALLEE,
+    cles: Object.freeze({ bl_recu_id: 'uuid' }), args: (d) => ({ p_bl_recu_id: d.bl_recu_id }),
   }),
   // 121 (A1a) : une facture saisie à la main (fournisseur, TTC, date ; HT facultatif) et « Non, ce sont deux factures ». Jamais n8n. Les fonctions lisent la personne dans la séance
   // (pas de p_qui). Réponses en liste blanche (reponseSaisieMain).
@@ -1110,6 +1135,7 @@ export const ACTIONS_ACHATSBASE_A_BLANC = Object.freeze([
   'affecter_compte', 'regler_mode_compte', 'supprimer_lien_compte', // 181
   'regler_mode_categorie', 'supprimer_lien_categorie', // 190
   'rejeter_facture', 'annuler_rejet_facture', // 113 (spec 10)
+  'supprimer_facture', 'remettre_facture', 'supprimer_bl', 'remettre_bl', // 206
   'changer_agence', // 143 (corriger sans rouvrir)
   'poser_agence', 'retirer_agence', // 175 (liste de choix unique)
   'saisir_facture_main', 'refuser_meme_facture', // 121 (A1a)
@@ -1136,6 +1162,7 @@ export const DETAILS_REFUS = Object.freeze({
   ...MESSAGES_CREATION,
   ...MESSAGES_TEST, // A64 (036)
   ...MESSAGES_CORRECTION, // 074 et 075 (M16) ; facture_introuvable : déjà là
+  ...MESSAGES_SUPPRESSION, // 206
 });
 /** 078 : les refus des fonctions des contacts d'un fournisseur, en français (aucun code montré). */
 export const MESSAGES_CONTACTS = Object.freeze({
@@ -1282,7 +1309,15 @@ export const REFUS_CATEGORIES = Object.freeze({
   categorie_par_la_fiche: [403, MESSAGE_CATEGORIES_PAR_ECRAN],
   voie_refusee: [403, MESSAGE_CATEGORIES_PAR_ECRAN],
 });
+/** 206 : les refus des quatre gestes « Supprimer » et « Remettre ». */
+const REFUS_SUPPRESSION = Object.freeze({
+  voie_refusee: [403, 'Supprimer ou remettre se fait à l’écran ou par l’assistant d’une personne.'],
+  personne_obligatoire: [403, 'Ce geste demande une personne connue de cet espace.'],
+  phrase_invalide: [400, 'La raison fait 400 caractères au plus.'],
+  bl_inconnu: [404, 'Ce bon de livraison n’existe pas : recharge la page.'],
+});
 const DETAILS_PAR_ACTION = Object.freeze({
+  supprimer_facture: REFUS_SUPPRESSION, remettre_facture: REFUS_SUPPRESSION, supprimer_bl: REFUS_SUPPRESSION, remettre_bl: REFUS_SUPPRESSION, // 206
   regler_mode_categorie: REFUS_CATEGORIES, supprimer_lien_categorie: REFUS_CATEGORIES, // 190
   affecter_compte: REFUS_COMPTES, regler_mode_compte: REFUS_COMPTES, supprimer_lien_compte: REFUS_COMPTES, // 181
   regler_mode_choix_ia: REFUS_LIEN_IA, // 177

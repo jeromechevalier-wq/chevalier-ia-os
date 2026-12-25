@@ -1,0 +1,86 @@
+-- 206 : SUPPRIMER UNE FACTURE OU UN BL, AVEC UNE TRACE. Données INVENTÉES seulement. Chaque message commence par SUP1 à SUP9.
+\ir aides.inc
+set lock_timeout = '20s';
+set statement_timeout = '180s';
+\ir aides_bl.inc
+
+create or replace function pg_temp.statut_de(p text) returns text language sql as $$ select public.statut_de_facture(pg_temp.id(p))::text $$;
+grant execute on function pg_temp.statut_de(text) to public;
+select public.preparer_espace('espace-a');
+select public.preparer_espace('espace-b');
+select pg_temp.devant('espace-a');
+set role porte;
+select count(*) from public.creer_fournisseur(pg_temp.siren('7100001'), 'Fournisseur 1', null, null, null, null, 'alice@exemple.test');
+
+do $$
+declare r jsonb; v_f uuid; v_g uuid;
+begin
+  v_f := pg_temp.fa('F1', pg_temp.bons('101'));
+  v_g := pg_temp.fa('F2', pg_temp.bons('102'));
+  perform pg_temp.bl('b101', '101');
+  perform pg_temp.lier('F1', '101', 'b101');
+
+  -- SUP1 : la facture disparaît des vues, rien n'est effacé, la trace dit qui et pourquoi.
+  r := public.supprimer_facture(v_f, 'Essai', 'alice@exemple.test');
+  perform pg_temp.egal(r ->> 'resultat', 'supprimee', 'SUP1 : supprimée');
+  perform pg_temp.egal((select count(*)::int from public.factures where id = v_f), 0, 'SUP1 : hors de la vue factures');
+  perform pg_temp.egal((select count(*)::int from public.factures_identite where id = v_f), 1, 'SUP1 : la fiche reste en base');
+  perform pg_temp.egal((select count(*)::int from public.lignes_facture_lues where facture_id = v_f), 2, 'SUP1 : les lignes lues restent');
+  perform pg_temp.egal((select supprime_par || '|' || raison || '|' || numero || '|' || rejet_pose::text from public.v_achats_supprimes where objet_id = v_f), 'alice@exemple.test|Essai|F1|true', 'SUP1 : la trace');
+  perform pg_temp.egal(public.statut_de_facture(v_f)::text, 'refusee', 'SUP2 : rejetée, donc hors des totaux');
+  perform pg_temp.egal((select count(*)::int from public.v_td_factures where facture_id = v_f), 0, 'SUP2 : hors des chiffres');
+  -- SUP3 : le BL qu'elle tenait redevient libre.
+  perform pg_temp.egal(pg_temp.seul('b101'), 'recu_sans_cite:-', 'SUP3 : le BL redevient libre');
+  -- SUP4 : ni deux fois, ni décidée, ni corrigée tant qu'elle est supprimée.
+  perform pg_temp.doit_echouer(format('select public.supprimer_facture(%L, null, ''alice@exemple.test'')', v_f), 'deja_supprimee');
+  perform pg_temp.doit_echouer(format('select public.annuler_rejet_facture(%L, ''Une phrase'', ''alice@exemple.test'')', v_f), 'facture_supprimee');
+
+  -- SUP5 : remettre : elle revient comme avant (à traiter), son lien avec le BL compte de nouveau.
+  r := public.remettre_facture(v_f, 'alice@exemple.test');
+  perform pg_temp.egal((r ->> 'resultat') || ':' || (r ->> 'retour'), 'remise:a_traiter', 'SUP5 : remise');
+  perform pg_temp.egal(pg_temp.statut_de('F1'), 'a_valider', 'SUP5 : à traiter comme avant');
+  perform pg_temp.egal(pg_temp.bon('F1', '101'), 'lie:-:b101', 'SUP5 : le lien compte de nouveau');
+  perform pg_temp.doit_echouer(format('select public.remettre_facture(%L, ''alice@exemple.test'')', v_f), 'pas_supprimee');
+
+  -- SUP6 : une facture DÉJÀ rejetée reste rejetée quand on la remet.
+  perform public.rejeter_facture(v_g, 'erreur', 'Une phrase', null, 'a_valider', 'alice@exemple.test');
+  perform public.supprimer_facture(v_g, null, 'alice@exemple.test');
+  r := public.remettre_facture(v_g, 'alice@exemple.test');
+  perform pg_temp.egal((r ->> 'retour') || ':' || pg_temp.statut_de('F2'), 'rejetee:refusee', 'SUP6 : le rejet d''avant reste');
+
+  -- SUP7 : le BL supprimé disparaît, son lien est défait ; remis, il se valide de nouveau.
+  r := public.supprimer_bl(pg_temp.id('b101'), 'Essai', 'alice@exemple.test');
+  perform pg_temp.egal((r ->> 'resultat') || ':' || (r ->> 'liens_defaits'), 'supprime:1', 'SUP7 : supprimé, un lien défait');
+  perform pg_temp.egal((select count(*)::int from public.v_bl_recus where bl_recu_id = pg_temp.id('b101')), 0, 'SUP7 : hors des BL reçus');
+  perform pg_temp.egal((select count(*)::int from public.v_bl_rapprochement where bl_recu_id = pg_temp.id('b101')), 0, 'SUP7 : hors du rapprochement');
+  perform pg_temp.egal(pg_temp.bon('F1', '101'), 'cite_sans_recu:pas_encore_recu:-', 'SUP7 : le bon attend de nouveau');
+  perform pg_temp.egal((select count(*)::int from public.achats_bl_recus where id = pg_temp.id('b101')), 1, 'SUP7 : la ligne reste en base');
+  perform pg_temp.doit_echouer(format('select public.supprimer_bl(%L, null, ''alice@exemple.test'')', pg_temp.id('b101')), 'deja_supprimee');
+  perform public.remettre_bl(pg_temp.id('b101'), 'alice@exemple.test');
+  perform pg_temp.egal(pg_temp.bon('F1', '101'), 'propose:-:b101', 'SUP7 : remis, à valider de nouveau');
+  perform pg_temp.egal((select count(*)::int from public.achats_suppressions), 6, 'SUP1 : six gestes gardés');
+  perform pg_temp.egal((select count(*)::int from public.v_affectations_reparties_ecarts), 0, 'SUP2 : la répartition rangée suit');
+
+  -- SUP8 : jamais n8n, jamais sans personne, jamais en écrivant la table.
+  perform set_config('app.par_ou', 'n8n', false);
+  perform pg_temp.doit_echouer(format('select public.supprimer_facture(%L, null, ''alice@exemple.test'')', v_f), 'voie_refusee');
+  perform set_config('app.par_ou', 'ecran', false);
+  perform pg_temp.doit_echouer(format('select public.supprimer_facture(%L, null, ''n8n'')', v_f), 'personne_obligatoire');
+  perform pg_temp.doit_echouer(format('insert into public.achats_suppressions (facture_id, geste) values (%L, ''supprimer'')', v_f), 'voie_refusee');
+end $$;
+
+-- SUP9 : un autre espace ne voit ni ne supprime rien ; n8n n'a aucun droit sur les fonctions.
+reset role;
+select pg_temp.devant('espace-b');
+set role porte;
+do $$ begin
+  perform pg_temp.egal((select count(*)::int from public.achats_suppressions), 0, 'SUP9 : rien de l''autre espace');
+  perform pg_temp.doit_echouer(format('select public.supprimer_facture(%L, null, ''bob@exemple.test'')', pg_temp.id('F1')), 'facture_introuvable');
+  perform pg_temp.doit_echouer(format('select public.supprimer_bl(%L, null, ''bob@exemple.test'')', pg_temp.id('b101')), 'bl_inconnu');
+end $$;
+reset role;
+do $$ begin
+  perform pg_temp.egal(has_function_privilege('robot_reflets', 'public.supprimer_facture(uuid, text, text, uuid)', 'execute'), false, 'SUP9 : n8n ne supprime pas');
+  perform pg_temp.egal(has_table_privilege('porte', 'public.achats_suppressions', 'update'), false, 'SUP9 : la trace ne se modifie pas');
+  perform pg_temp.egal(has_table_privilege('porte', 'public.achats_suppressions', 'delete'), false, 'SUP9 : la trace ne s''efface pas');
+end $$;

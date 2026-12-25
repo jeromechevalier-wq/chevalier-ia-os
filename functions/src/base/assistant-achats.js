@@ -1681,6 +1681,26 @@ export function creerAssistantAchats({
    * A64 (036) : marquer ou démarquer une facture de TEST, par le service des Achats (la même porte que l'écran, voie de l'assistant). Une facture de test ne compte dans
    * aucun chiffre. La règle est dans la base (tous les statuts ; une facture d'un fournisseur de test reste de test : test_par_fournisseur).
    */
+  // 206 : « Supprimer » avec une trace, « Remettre » et la liste des supprimés : la même porte que les boutons de l'écran.
+  async function gesteSuppression({ email, piece, id, raison, remettre = false, voie = 'assistant', reserver = async () => {} }) {
+    const e = await controler(email, 'ecrire');
+    const bl = piece === 'bon_de_livraison';
+    if (!UUID.test(String(id))) throw new ErreurAchats(MESSAGE_INTROUVABLE, 'introuvable');
+    const action = `${remettre ? 'remettre' : 'supprimer'}_${bl ? 'bl' : 'facture'}`;
+    await geste(e, voie, reserver, { action, [bl ? 'bl_recu_id' : 'facture_id']: id,
+      ...(!remettre && typeof raison === 'string' && raison.trim() ? { raison: raison.trim() } : {}) }, action);
+    return { ok: true, piece, id, supprimee: !remettre };
+  }
+  const supprimerPiece = (d) => gesteSuppression({ ...d, remettre: false });
+  const remettrePiece = (d) => gesteSuppression({ ...d, remettre: true });
+  async function listerSupprimes({ email }) {
+    const e = await controler(email, 'lire');
+    const { lignes } = await transaction(e, true, 'lister_supprimes', (lire) => lire('v_achats_supprimes', {
+      colonnes: ['objet_type', 'objet_id', 'supprime_le', 'supprime_par', 'raison', 'fournisseur', 'numero', 'date_piece', 'montant_ttc', 'nom_fichier'], tri: ['supprime_le.desc', 'objet_id'] }));
+    return { supprimes: lignes.map((l) => ({ piece: l.objet_type === 'bl' ? 'bon_de_livraison' : 'facture', id: l.objet_id, supprimeLe: l.supprime_le, supprimePar: l.supprime_par, raison: l.raison ?? null,
+      fournisseur: l.fournisseur ?? null, numero: l.numero ?? null, date: l.date_piece ?? null, montantTtc: l.montant_ttc ?? null, nomFichier: l.nom_fichier ?? null })), incomplet: lignes.length >= LIMITE_MAX, avertissement: AVERTISSEMENT };
+  }
+
   async function marquerTest({ email, factureId, test, voie = 'assistant', reserver = async () => {} }) {
     const e = await controler(email, 'ecrire');
     if (!UUID.test(String(factureId))) throw new ErreurAchats(MESSAGE_INTROUVABLE, 'introuvable');
@@ -2947,7 +2967,7 @@ export function creerAssistantAchats({
     choisirAgenceFacture, // 145 : l'outil choisir_agence_facture_achat
     contexteComptage, // 145 : le recalcul des contrôles d'une facture pour la porte des Achats (index.js le donne à serviceAchatsPorte)
     essayerRelireParCode, lancerRelireParCode, lireRelecturesParCode, // 140 : relire par le code toute facture (Jérôme seul)
-    choisirNatureArticle, suggestionsArticles, listerReglagesIa, lireEcartsLecture, changerCauseEcartLecture, lireErreursConnues, creerErreurConnue, rattacherEcartErreur, noterCorrectifErreur, classerErreurSansSuite, rouvrirErreur, acquitterEcartLecture, prendreEnCompteErreur, droitsDe, controler, listerFactures, lireFacture, listerChantiers, listerAgences, refuserFacture, rejeterFacture, changerAgence, annulerRejetFacture, saisirFactureMain, listerMemeFacturePossible, refuserMemeFacture, confirmerMemeFacture, trancherEcartSaisie, defaireMemeFacture, marquerTestFacture, demarquerTestFacture, relierChantier, lireAffectation, affecterLignes, creerAgence, completerSirenFournisseur, verifierAjout, deposerFacture, listerHausses, deciderHausse, accepterHausses, listerSurcoutFournisseurs, listerNegociations, noterResultatNegociation,
+    choisirNatureArticle, suggestionsArticles, listerReglagesIa, lireEcartsLecture, changerCauseEcartLecture, lireErreursConnues, creerErreurConnue, rattacherEcartErreur, noterCorrectifErreur, classerErreurSansSuite, rouvrirErreur, acquitterEcartLecture, prendreEnCompteErreur, droitsDe, controler, listerFactures, lireFacture, listerChantiers, listerAgences, refuserFacture, rejeterFacture, changerAgence, annulerRejetFacture, saisirFactureMain, listerMemeFacturePossible, refuserMemeFacture, confirmerMemeFacture, trancherEcartSaisie, defaireMemeFacture, marquerTestFacture, demarquerTestFacture, supprimerPiece, remettrePiece, listerSupprimes, relierChantier, lireAffectation, affecterLignes, creerAgence, completerSirenFournisseur, verifierAjout, deposerFacture, listerHausses, deciderHausse, accepterHausses, listerSurcoutFournisseurs, listerNegociations, noterResultatNegociation,
     mettreANegocierFacture, noterContactNegociation, noterSuiviNegociation, accepterPrixFacture,
     corrigerFacture, corrigerLigne, ajouterLigneFacture, remettreValeurLue, lireCorrections,
     listerContactsFournisseur, ajouterContactFournisseur, modifierContactFournisseur, retirerContactFournisseur,
