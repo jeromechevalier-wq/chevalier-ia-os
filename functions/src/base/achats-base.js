@@ -1038,6 +1038,9 @@ const toucheEssai = (action, d) => action === 'modifier_fournisseur' && objetSim
 const toucheVend = (action, d) => action === 'modifier_fournisseur' && objetSimple(d.champs) && Object.hasOwn(d.champs, 'vend');
 /** 211 : cocher « sous-traitant » est un geste de personne aussi (refusé à n8n avant la base ; la base le refuse de son côté). */
 const toucheSousTraitant = (action, d) => action === 'modifier_fournisseur' && objetSimple(d.champs) && Object.hasOwn(d.champs, 'sous_traitant');
+/** 213 : poser la fiche du client ou son contact est un geste de personne (le répertoire est fermé à n8n). */
+const CLES_FICHE_CLIENT = Object.freeze(['organisation_id', 'personne_id', 'contact_personne_id']);
+const toucheFicheClient = (action, d) => action === 'modifier_chantier' && objetSimple(d.champs) && CLES_FICHE_CLIENT.some((c) => Object.hasOwn(d.champs, c));
 /** `champs` de modifier_chantier (A1) : un objet simple, 1 à 10 clés, valeurs texte (500 caractères au plus), nombre fini, booléen ou null. La base dit quels champs sont permis. */
 const champsLibres = (v) => objetSimple(v) && Object.keys(v).length >= 1 && Object.keys(v).length <= 10
   && Object.entries(v).every(([k, x]) => /^[a-z][a-z_]{0,39}$/.test(k)
@@ -1415,7 +1418,14 @@ const DETAILS_PAR_ACTION = Object.freeze({
   }),
   // A40 : le seul champ cadenassé d'un chantier est son code (migration 025).
   modifier_chantier: Object.freeze({ cle_metier_figee: [409, MESSAGE_CODE_CHANTIER_FIGE],
-    chantier_statut_relie: [409, MESSAGE_CHANTIER_STATUT_RELIE] }), // 210
+    chantier_statut_relie: [409, MESSAGE_CHANTIER_STATUT_RELIE], // 210
+    // 213 : la fiche du client.
+    chantier_client_relie: [409, 'Le nom du client vient de sa fiche : change la fiche du client.'],
+    chantier_client_deux_fiches: [400, 'Le client est une seule fiche : une organisation ou une personne.'],
+    chantier_contact_sans_client: [409, 'Un contact n’existe que pour un client qui est une organisation.'],
+    chantier_contact_invalide: [409, 'Ce contact n’est pas une personne de ce client : recharge la fiche.'],
+    fiche_introuvable: [409, 'Cette fiche n’existe pas (ou plus) : recharge la page.'],
+    fiche_archivee: [409, 'Cette fiche est archivée : remets-la avant de la choisir.'] }),
   // A49 : un SIRET tapé a une clé de contrôle.
   creer_fournisseur: Object.freeze({ siret_invalide: [400, 'Ce SIRET n\'est pas valide : vérifie-le chiffre par chiffre.'] }),
   reprendre_suggestion: Object.freeze({
@@ -2014,7 +2024,7 @@ export function creerServiceAchatsBase({ lireConfiguration, ouvrirConnexion, est
     // 044 : un réglage de l'écran (la période des Achats) : jamais par n8n ni par un assistant, avant la base.
     if (def.ecranSeulement && appelant.voie !== 'navigateur') refuser(new ErreurPorte(403, 'reglage_par_ecran', def.messageEcran ?? MESSAGE_REGLAGE_PAR_ECRAN));
     if (def.personne && appelant.voie === 'n8n') refuser(new ErreurPorte(403, 'personne_obligatoire', MESSAGE_PERSONNE));
-    if ((toucheVend(action, d) || toucheSousTraitant(action, d)) && appelant.voie === 'n8n') refuser(new ErreurPorte(403, 'personne_obligatoire', MESSAGE_PERSONNE));   // 110, 211
+    if ((toucheVend(action, d) || toucheSousTraitant(action, d) || toucheFicheClient(action, d)) && appelant.voie === 'n8n') refuser(new ErreurPorte(403, 'personne_obligatoire', MESSAGE_PERSONNE));   // 110, 211, 213
     // A66 : une clé facultative pour la forme ('uuid?') mais obligatoire pour l'action : refus avec son propre code, avant la base.
     if (def.obligatoires) {
       const manquante = Object.keys(def.obligatoires).find((k) => d[k] === undefined || d[k] === null);
