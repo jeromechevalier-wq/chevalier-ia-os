@@ -22,3 +22,20 @@ export const CHANTIERS = () => [
   ligne(6, { chantier: 'Chantier F', client: 'Client 6', vendu_ht: 15400, achats_ht: 6400, statut: 'termine', statut_fr: 'Terminé' }),
   ligne(7, { chantier: 'Chantier G', client: 'Client 7', archive: true }),
 ];
+
+/** L2 : les salariés (vue `v_ouvriers`) et le jeu d'une semaine (98 h, 3 884,00 €). Tout est inventé. */
+export const idPersonne = (n) => `00000000-0000-4000-8000-0000000003${String(n).padStart(2, '0')}`;
+export const ouvrier = (n, nom, taux_ht, x = {}) => ({ personne_id: idPersonne(n), nom, taux_ht, taux_depuis_le: taux_ht === null ? null : '2026-09-01', taux_avant_ht: null, taux_avant_jusqu_au: null, nb_taux: taux_ht === null ? 0 : 1, ...x });
+export const OUVRIERS = () => [
+  ouvrier(3, 'Chef d\'équipe C', 46),
+  ouvrier(1, 'Ouvrier A', 38),
+  ouvrier(2, 'Ouvrier B', 38, { taux_depuis_le: '2026-11-01', taux_avant_ht: 36, taux_avant_jusqu_au: '2026-10-31', nb_taux: 2 }),
+  ouvrier(4, 'Ouvrier D', null),
+];
+const plusJours = (iso, n) => { const d = new Date(`${iso}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+/** Une case saisie : personne (n), chantier (n), jour, heures, taux. */
+export const saisie = (personne, chantier, jour, heures, taux, x = {}) => ({ jour, chantier_id: idDe(chantier), personne_id: idPersonne(personne), personne: { 1: 'Ouvrier A', 2: 'Ouvrier B', 3: 'Chef d\'équipe C', 4: 'Ouvrier D' }[personne], heures, taux_ht: taux, cout_ht: Math.round(heures * taux * 100) / 100, compte: true, ...x });
+export function SEMAINE(lundi) {
+  const lignes = [[1, 1, 38, [8, 8, 8, 4]], [1, 2, 38, [0, 0, 0, 4, 7]], [2, 1, 38, [8, 8]], [2, 3, 38, [0, 0, 8, 8, 7]], [3, 3, 46, [4, 4, 4, 4, 4]]];
+  return lignes.flatMap(([p, c, t, h]) => h.map((v, i) => (v ? saisie(p, c, plusJours(lundi, i), v, t) : null)).filter(Boolean));
+}

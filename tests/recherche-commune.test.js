@@ -279,6 +279,7 @@ const CHAMPS = {
   'js/modules/regles/liste-choix.js': '=le composant, sans comparaison', // la liste de choix unique : chaque écran qui l'ouvre (`ouvrirListe(zone, …)`) compare, et reste vérifié ci-dessous
   'js/modules/rentabilite/envoyer.js': 'Envoyer les achats',
   'js/modules/rentabilite/liste.js': 'Rentabilité chantier',
+  'js/modules/rentabilite/reglages-tiers.js': 'Rentabilité chantier',
   'js/modules/reseauxsociaux/idees-ecran.js': 'Idées de posts',
   'js/modules/reseauxsociaux/inspirations-ecran.js': 'Inspirations',
   'js/modules/reseauxsociaux/posts-ecran.js': 'Posts',

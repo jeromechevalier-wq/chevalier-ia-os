@@ -175,6 +175,19 @@ test('C7 depuis un VRAI clic sur une ligne de la liste : la facture suivante de 
   await capturer(page, 'C7-remis-en-place');
 });
 
+test('C7 (B3, 25/12) : les autres factures de la vue sont finies ou rejetées : après le rejet, la liste « À traiter ou en cours », pas la facture d’à côté', async ({ page }) => {
+  await demarrer(page, { route: 'achatsfactures/examiner/a1', options: { toutesAValider: false } });
+  await attendreFiche(page, 'a1');
+  await faux(page, () => { for (const f of window.__faux.factures) if (f.statut === 'a_valider' && f.id !== 'a1') f.statut = 'acceptee'; window.__faux.avancement = window.__faux.factures.filter((f) => f.id !== 'a1').map((f) => ({ facture_id: f.id, rangees: 2, chantiers_reste: 0, chantiers_montants: 2, chantiers_total_ht: '100.00', chantiers_fait_ht: '100.00',
+    lignes: 2, categories_morceaux: 2, categories_reste: 0, categories_montants: 2, categories_total_ht: '100.00', categories_fait_ht: '100.00' })); });
+  await aller(page, 'achatsfactures/liste/toutes');
+  await expect(page.locator('tbody tr[data-facture]').nth(1)).toBeVisible();
+  await cliquerLigne(page, 'a1');
+  await expect.poll(() => idOuverte(page)).toBe('a1');
+  await rejeter(page, { motif: 'erreur', phrase: 'Montant mal lu.' });
+  await expect(page).toHaveURL(/achatsfactures\/liste\/a-examiner$/);
+});
+
 test('C7 « Annuler » pendant que la liste est à l’écran : la ligne revient sans rechargement ; réponse avec `raison` (l’agence ou le chantier d’avant a disparu) : la phrase C11 et le lien', async ({ page }) => {
   await demarrer(page, { route: 'achatsfactures/liste' });
   await expect(page.locator('tbody tr[data-facture]').first()).toBeVisible();

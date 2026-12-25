@@ -227,6 +227,7 @@ describe('A6 les actions par la porte (Cloud SQL) ou le webhook (Supabase) ; plu
       'regles_lire', 'regles_regler', 'regles_cases_fiabilite', 'regles_exporter', // + A10 (moteur de règles « étoile IA » à l'écran ; porte seulement)
       'changer_vendu_chantier', 'regler_mode_rentabilite', // + 187 (rentabilité d'un chantier ; porte seulement, sans bouton avant l'écran)
       'envois_lire', 'envois_recapitulatif', 'envois_lancer', 'envois_etat', 'envois_verifier', 'envois_historique', 'envois_noter', 'envois_regler_depart', // + 209 (« Envoyer les achats » ; porte seulement, écran seulement)
+      'poser_taux_personne', 'enregistrer_heures_semaine', // + 208 (taux horaire et heures de la semaine ; porte seulement)
       'saisir_facture_main', // + écran « Je la saisis à la main » (facture sans PDF ; porte seulement)
     ]); // + 052 + 053 (voir AN-A1)
   });
