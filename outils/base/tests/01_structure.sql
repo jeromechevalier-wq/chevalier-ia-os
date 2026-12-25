@@ -115,10 +115,15 @@ begin
        -- changement ne doit pas écrire au journal) ; factures_controles_a_refaire non plus (registre technique : chaque écriture de facture est déjà au journal).
        and r.relname not in ('factures_controles', 'factures_controles_a_refaire')
        and r.relname not like 'previsionnel\_%'
+       and r.relname not like 'echeances\_%'   -- 211 : Échéances (données du personnel), aucun journal automatique
        -- 207 (exception nommée) : les miroirs et l'historique du logiciel de chantier (ajout seul) n'ont PAS de journal automatique : des heures, des coûts et des noms s'y verraient.
        and r.relname not in ('chantiers_tiers', 'taches_tiers', 'heures_tiers_jours', 'heures_tiers', 'ouvriers_tiers', 'tiers_echanges')
        and not exists (select 1 from pg_trigger g where g.tgrelid = r.oid and g.tgname = 'zz_socle_journal') then
       raise exception 'Règle 7 : % n''a pas le déclencheur du journal', r.relname;
+    end if;
+    if r.relname like 'echeances\_%'
+       and exists (select 1 from pg_trigger g join pg_proc p on p.oid = g.tgfoid where g.tgrelid = r.oid and p.proname = 'socle_journal') then
+      raise exception 'Règle 7 : la table % (Échéances) ne doit PAS avoir de journal automatique', r.relname;
     end if;
     -- ... et l'exception tient dans les DEUX sens : une table `previsionnel_%` qui reçoit un journal automatique fait échouer le test (fuite de salaires).
     if r.relname like 'previsionnel\_%'
@@ -162,6 +167,8 @@ begin
                                                                                               'tresorerie_echeances', 'tresorerie_soldes', 'tresorerie_historique', 'tresorerie_reglages', 'tresorerie_copies', 'tresorerie_pas_doublons'))
      -- Exception NOMMÉE (081) : une seule autre règle, sur les tables `previsionnel_%` : restrictive, voie écran et rôle porte (le test 51 la lit mot pour mot).
      and not (c.relname like 'previsionnel\_%' and p.polname = 'previsionnel_ecran_seulement' and not p.polpermissive)
+     -- Exception NOMMÉE (211) : les tables `echeances_%` : restrictive, « echeances_voies » (le test 51 la vérifie aussi).
+     and not (c.relname like 'echeances\_%' and p.polname = 'echeances_voies' and not p.polpermissive)
      -- Exception NOMMÉE (207) : les heures et les personnes du logiciel de chantier, réservées à porte et robot_tiers.
      and not (c.relname in ('heures_tiers_jours', 'heures_tiers', 'ouvriers_tiers') and p.polname = 'tiers_lecture_reservee' and not p.polpermissive)
      -- Exceptions NOMMÉES (198) : trois règles de LECTURE restrictives (elles retirent des lignes après « Ce sont deux factures différentes », n'en ouvrent aucune).
@@ -174,6 +181,13 @@ begin
      and not exists (select 1 from pg_policy p where p.polrelid = to_regclass('public.' || t) and p.polname = 'tiers_lecture_reservee' and not p.polpermissive
                         and pg_get_expr(p.polqual, p.polrelid) like '%porte%' and pg_get_expr(p.polqual, p.polrelid) like '%robot_tiers%');
   if v_liste is not null then raise exception 'C2 : règle tiers_lecture_reservee absente : %', v_liste; end if;
+
+  -- 211 : les onze tables du module Échéances ont leur règle restrictive.
+  select string_agg(t, ', ') into v_liste from unnest(array['echeances_familles', 'echeances_documents', 'echeances_fiches', 'echeances_fichiers', 'echeances_objets',
+    'echeances_non_concernes', 'echeances_dossiers', 'echeances_reglages', 'echeances_envois', 'echeances_ouvertures', 'echeances_changements']) t
+   where to_regclass('public.' || t) is not null
+     and not exists (select 1 from pg_policy p where p.polrelid = to_regclass('public.' || t) and p.polname = 'echeances_voies' and not p.polpermissive);
+  if v_liste is not null then raise exception 'C2 : règle echeances_voies absente : %', v_liste; end if;
 
   -- C2 : toutes les vues en security_invoker.
   select string_agg(c.relname, ', ') into v_liste from pg_class c
