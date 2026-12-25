@@ -8,7 +8,7 @@ import { attendreNomsCourts } from '../achatscommun/noms-courts.js';
 import { lireIbansReconnusDuFournisseur, lireIbansReconnusEtat, lirePointsAcquittesEspace, lireBonsAilleurs, lireSansPdf, lireEstSaisie, lireRefusMeme, TABLE_FACTURES, TABLE_CHANTIERS, TABLE_AGENCES, COLONNES_LIGNES_CONTENU, PAQUET_LIGNES } from './donnees.js';
 import { corpsCreationAgence } from './agences.js';
 import { cleNomFournisseur, candidatsContenu, sirenDe, tvaUeDe, memesSaisie, peutAvoirRefusMeme, refusDe } from './controles.js';
-import { marquerAttenteLecture, MARQUE_LECTURE_DIFFEREE, lectureEnEchec } from './logique.js';
+import { marquerAttenteLecture, MARQUE_LECTURE_DIFFEREE, lectureEnEchec, documentNonFacture } from './logique.js';
 import { corpsCreationChantier } from './logique-appli.js';
 import { lireEssais, lireFacturesTest } from '../achatscommun/essai.js';
 import { corpsLiaison, corpsRouverture, construireCorps, corpsChangementChantier, MOTIF_MAX } from './decision.js';
@@ -61,6 +61,8 @@ export function creerDonneesExaminer({ client, actions }) {
     }
     // R13 (194) : saisie à la main dont le PDF joint est illisible : la lecture ne bloque pas, contrôles sur ce qui a été tapé (le PDF reste affiché).
     if (lue.statut === 'a_valider' && lue.fichier_path && lectureEnEchec(lue) && (await lireSansPdf(c, id, false))?.has(id)) lue.sans_pdf = true;
+    // Saisie à la main dont le PDF ne ressemble pas à une facture (relevé, trop gros, illisible, devis…) : la fiche l'avertit en jaune, sans bloquer.
+    if (lue.fichier_path && (lectureEnEchec(lue) || documentNonFacture(lue)) && (await lireEstSaisie(c, id))) lue.saisie_pdf_douteux = true;
     if (lue.statut === 'a_valider' && peutAvoirRefusMeme(lue)) { const refus = refusDe(await lireRefusMeme(c, id), id); if (refus.length) lue.refus_meme = refus; }
     // Non énumérable : la facture garde la même forme qu'avant pour tous ses autres lecteurs.
     return Object.defineProperty(lue, 'etatCorrection', { value: correction, writable: true });

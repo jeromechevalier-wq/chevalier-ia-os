@@ -194,3 +194,25 @@ test('R13-E1 lecture en échec d\'un PDF joint, saisie « à traiter » : les co
   await expect(page.locator('[data-role="zone-pdf"]')).toHaveCount(1);
   await capturer(page, '10-lecture-en-echec');
 });
+
+// « L'humain a le dernier mot » : le PDF joint ne ressemble pas à une facture, la saisie n'est pas bloquée, un bandeau jaune le dit.
+for (const [cas, erreur, motif] of [['un relevé', 'Relevé de factures, pas une facture : rien à saisir.', 'Relevé de factures, pas une facture.'], ['trop gros', 'pdf_trop_gros', 'PDF trop gros : non lu.']]) {
+  for (const comptee of [true, false]) {
+    test(`R13-AV1 PDF joint ${cas}, saisie ${comptee ? 'qui compte' : 'à traiter'} : avertissement jaune (jamais rouge), rien de bloqué`, async ({ page }) => {
+      await ouvrir(page, { comptee, lu: { extraction_erreur: erreur } });
+      const bandeau = page.locator('[data-role="probleme-lecture"]');
+      await expect(bandeau).toHaveClass(/bandeau-meme-a-defaire/);
+      await expect(bandeau).not.toHaveClass(/erreur/);
+      await expect(bandeau).toContainText(motif);
+      await expect(bandeau).toContainText(comptee ? 'compte avec ce que tu as tapé' : 'Elle n’est pas bloquée');
+      await expect(page.locator('[data-role="zone-pdf"]')).toHaveCount(1);
+      await capturer(page, `11-avertissement-${cas === 'trop gros' ? 'trop-gros' : 'releve'}-${comptee ? 'compte' : 'a-traiter'}`);
+    });
+  }
+}
+
+test('R13-AV2 une facture arrivée avec son PDF (pas une saisie) garde son message d\'avant, sans bandeau', async ({ page }) => {
+  await ouvrir(page, { sansSaisie: true, lu: { extraction_erreur: 'pdf_trop_gros' } });
+  await expect(page.locator('[data-role="probleme-lecture"]')).toContainText('PDF trop gros : non lu');
+  await expect(page.locator('.bandeau-meme')).toHaveCount(0);
+});

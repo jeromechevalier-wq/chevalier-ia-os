@@ -223,6 +223,14 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   }
   /** La phrase du haut : un petit rond qui tourne pendant la lecture ; après 5 minutes, le constat et « Vérifier ». */
   function ligneDeLecture(f, probleme) {
+    // « L'humain a le dernier mot » : sur une saisie à la main, un PDF joint douteux ne bloque rien ; bandeau jaune (celui de R9d), jamais rouge, et la personne décide.
+    if (f.saisie_pdf_douteux === true) {
+      if (f.statut === 'refusee') return null;
+      return h('div', { class: 'bandeau-meme bandeau-meme-a-defaire', role: 'status', dataset: { role: 'probleme-lecture' } },
+        h('p', {}, h('b', {}, `${probleme ?? 'Ce PDF ne ressemble pas à une facture'}.`), ' ',
+          f.statut === 'acceptee' ? 'Cette facture compte avec ce que tu as tapé. À toi de voir : garde-la ou rejette-la.'
+            : 'Elle n’est pas bloquée : elle peut compter avec ce que tu as tapé. À toi de voir : compte-la ou rejette-la.'));
+    }
     if (!probleme || f.saisie_sans_pdf === true) return null; // une saisie sans PDF n'a rien à analyser
     const enCours = lecturePasFinie(f)?.etat === 'en_cours';
     if (enCours && lectureLongue) {
