@@ -366,38 +366,19 @@ begin
   perform pg_temp.egal(public.scan_du_oui_a_lire(pg_temp.scan_joint(m)), true, 'R13-B9 : son PDF est à lire');
 end $$;
 
--- ------------------------------------------------------------------ R13-C1 : un PDF à PLUSIEURS factures dont la saisie est la 3e. La règle (le premier document va à la saisie) n'est pas changée :
--- la saisie prend le n° du 1er, la 3e devient une fiche « à traiter » à part, qui peut compter elle aussi (question ouverte, écrite dans la PR).
-create or replace function pg_temp.lire_suivant(p_scan uuid, p_rang int, p_siren text, p_num text, p_ttc numeric, p_ht numeric) returns uuid language plpgsql as $$
-declare v_role text := current_user; v_qui text := current_setting('app.utilisateur', true); v_voie text := current_setting('app.par_ou', true); v_f uuid; v_n uuid;
-begin
-  perform set_config('app.utilisateur', 'robot:lecture', false); perform set_config('app.par_ou', 'robot:lecture', false);
-  set role robot_lecture;
-  insert into public.factures_scans (source_nom, source_ref, fichier_path, piece_jointe, fournisseur, numero, date_facture, montant_ht, montant_tva, montant_ttc, type_document, extraction)
-  select 'lecture:courrier', s.id || '/1/' || p_rang, s.fichier_path, s.piece_jointe, 'Fournisseur lu', p_num, date '2026-12-03', p_ht, p_ttc - p_ht, p_ttc, 'facture',
-         jsonb_build_object('numero', p_num, 'fournisseur', jsonb_build_object('siren', p_siren))
-    from public.factures_scans s where s.id = p_scan returning id into v_n;
-  execute format('set role %I', v_role);
-  perform set_config('app.utilisateur', coalesce(v_qui, ''), false); perform set_config('app.par_ou', coalesce(v_voie, ''), false);
-  select facture_id into v_f from public.factures_scans where id = v_n;
-  return v_f;
-end $$;
-grant execute on function pg_temp.lire_suivant(uuid, int, text, text, numeric, numeric) to public;
+-- ------------------------------------------------------------------ R13-U5 : le PDF joint ne porte qu'UNE facture (contrôle à l'envoi, serveur : R13-U1 ; aucune autre fiche à la lecture : R13-U4).
+-- La saisie garde son montant, prend le n° lu, l'écart de TTC se voit, et aucune autre fiche n'apparaît.
 do $$
-declare m uuid; n uuid; v_scan uuid; s text := pg_temp.siren('7190001'); q text := 'alice-marqa@exemple.test';
+declare m uuid; v_avant int; s text := pg_temp.siren('7190001');
 begin
   perform pg_temp.devant('espace-a');
   m := pg_temp.qui_compte(903.6, 753, null, date '2026-12-03');
-  perform pg_temp.egal(pg_temp.joindre(m), 'ok', 'R13-C1 : joint');
-  v_scan := pg_temp.scan_joint(m);
-  perform pg_temp.lire(v_scan, s, 'REL-1', 111.6, 93);
-  perform pg_temp.lire_suivant(v_scan, 2, s, 'REL-2', 222, 185);
-  n := pg_temp.lire_suivant(v_scan, 3, s, 'REL-3', 903.6, 753);
-  perform pg_temp.egal((select numero || '/' || montant_ttc::numeric(10,1)::text from public.factures where id = m), 'REL-1/903.6', 'R13-C1 : la saisie garde son montant et prend le n° du PREMIER document');
-  perform pg_temp.egal((select count(*)::int from public.v_factures_saisie_ecarts where facture_id = m and champ = 'montant_ttc'), 1, 'R13-C1 : l''écart de TTC existe (vue, lue par l''assistant)');
-  perform pg_temp.egal(n is distinct from m and pg_temp.statut(n) = 'a_valider', true, 'R13-C1 : la 3e est une fiche à part, « à traiter »');
-  perform public.factures_compter(n, pg_temp.id('AG1'), q);
-  perform pg_temp.egal(pg_temp.statut(m) || '/' || pg_temp.statut(n), 'acceptee/acceptee', 'R13-C1 : CONSÉQUENCE : les deux peuvent compter, la même dépense deux fois');
+  v_avant := (select count(*) from public.factures);
+  perform pg_temp.egal(pg_temp.joindre(m), 'ok', 'R13-U5 : joint');
+  perform pg_temp.lire(pg_temp.scan_joint(m), s, 'REL-1', 111.6, 93);
+  perform pg_temp.egal((select numero || '/' || montant_ttc::numeric(10,1)::text from public.factures where id = m), 'REL-1/903.6', 'R13-U5 : la saisie garde son montant et prend le n° lu');
+  perform pg_temp.egal((select count(*)::int from public.v_factures_saisie_ecarts where facture_id = m and champ = 'montant_ttc'), 1, 'R13-U5 : l''écart de TTC existe (vue, lue par l''assistant)');
+  perform pg_temp.egal((select count(*)::int from public.factures), v_avant, 'R13-U5 : aucune autre fiche');
 end $$;
 
 -- ------------------------------------------------------------------ R13-C2 : le PDF porte le SIREN et le n° d'une facture DÉJÀ comptée : la saisie les prend (le contrôle « Doublon » de l'écran s'en sert, e2e R13-E6)

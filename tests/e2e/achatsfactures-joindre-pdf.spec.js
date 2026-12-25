@@ -126,6 +126,21 @@ test('R13-E3 les refus s\'écrivent dans le cadre, qui reste', async ({ page }) 
   await expect(cadre(page).getByRole('button')).toHaveCount(0);
 });
 
+test('R13-U2 un PDF de plusieurs factures : la phrase sous le bouton, et un autre PDF se joint aussitôt', async ({ page }) => {
+  await ouvrir(page);
+  const phrase = 'Ce PDF contient plusieurs factures. Joins le PDF de cette facture seule.';
+  await page.evaluate((message) => { window.__geste.refus = { statut: 422, corps: { code: 'plusieurs_factures', message } }; }, phrase);
+  await choisir(page);
+  await expect(cadre(page).locator('[data-role="refus-pdf-joint"]')).toHaveText(phrase);
+  await expect(etiquette(page)).toHaveText('Facture à réclamer');
+  await expect(cadre(page).getByRole('button', { name: 'Joindre le PDF' })).toBeEnabled();
+  await capturer(page, '9-plusieurs-factures');
+  await page.evaluate(() => { window.__geste.refus = null; });
+  await choisir(page);
+  await expect(cadre(page)).toHaveCount(0);
+  await expect(page.locator('[data-role="zone-pdf"]')).toHaveCount(1);
+});
+
 test('R13-E4 compte lecteur : « Pas encore de PDF. », sans bouton ni dépôt', async ({ page }) => {
   await ouvrir(page, { lecteur: true });
   await deposer(page, 'drop', ['a.pdf']);

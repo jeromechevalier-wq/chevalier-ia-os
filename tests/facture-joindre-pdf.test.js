@@ -3,6 +3,9 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { creerServiceAjout, ACTION_JOINDRE_PDF, REFUS_JOINDRE, ORIGINE_AJOUT_DIRECT } from '../functions/src/base/ajout-facture.js';
+import { compterDocumentsParCode } from '../functions/src/base/lecture-factures/moteur.js';
+import { REGLES_FOURNISSEURS } from '../functions/src/base/lecture-factures/fournisseurs/index.js';
+import { pdf } from './_pdf-essai.js';
 import { validerConfiguration, creerGestionnaireBasePorte, RPC_INTERDITES_N8N, LECTURES_INTERDITES_N8N } from '../functions/src/base/porte-base.js';
 
 const CONFIG = validerConfiguration(JSON.stringify({ instance: 'projet-essai:europe-west9:base', base: 'plan', utilisateur: 'porte_fn', mot_de_passe: 'x', espace: 'esp-a', bucket: 'reserve-essai', cle_liens: 'k'.repeat(48), origines: [] }));
@@ -17,7 +20,7 @@ const question = (plus = {}) => ({ action: ACTION_JOINDRE_PDF, facture_id: F, ta
 const envoi = (plus = {}) => ({ action: ACTION_JOINDRE_PDF, facture_id: F, nom: 'facture.pdf', contenu: PDF.toString('base64'), ...plus });
 const refus = async (p) => { try { await p; } catch (e) { return e; } return assert.fail('un refus était attendu'); };
 
-function monter({ moteur = 'notre_code', installe = true, code = null, scans = [], compte = { heure: 0, jour: 0 }, erreur = null, compteDeja = true } = {}) {
+function monter({ moteur = 'notre_code', installe = true, code = null, scans = [], compte = { heure: 0, jour: 0 }, erreur = null, compteDeja = true, compterDocuments, journal } = {}) {
   const fichiers = new Map(); const joints = []; const sqls = [];
   const stockage = {
     async ecrire(b, nom, contenu) { fichiers.set(nom, Buffer.from(contenu)); },
@@ -40,7 +43,7 @@ function monter({ moteur = 'notre_code', installe = true, code = null, scans = [
     },
     liberer() {},
   };
-  const service = creerServiceAjout({ lireConfiguration: async () => CONFIG, ouvrirConnexion: async () => cx, stockage, lireSecret: async () => 'cle-fausse' });
+  const service = creerServiceAjout({ lireConfiguration: async () => CONFIG, ouvrirConnexion: async () => cx, stockage, lireSecret: async () => 'cle-fausse', ...(compterDocuments ? { compterDocuments } : {}), ...(journal ? { journal } : {}) });
   return { service, cx, stockage, fichiers, joints, sqls };
 }
 
@@ -120,5 +123,57 @@ describe('R13 joindre le PDF d\'une saisie à la main (porte)', () => {
     assert.equal((await appeler({ 'x-porte-cle': 'k'.repeat(40) })).code, 403);
     for (const f of ['factures_joindre_pdf', 'factures_joindre_pdf_refus', 'scans_rattaches_aux_saisies']) assert.ok(RPC_INTERDITES_N8N.includes(f), f);
     assert.ok(LECTURES_INTERDITES_N8N.includes('factures_pdf_joints'));
+  });
+});
+
+// Un PDF à la mise en page d'une règle qui sépare les documents (numéros, articles et noms inventés).
+const SIREN = REGLES_FOURNISSEURS[0].sirens[0];
+const page = (numero, { avoir = false } = {}) => {
+  const s = avoir ? '-' : '';
+  return ['SAS MATERIAUX | FOURNISSEUR INVENTE', `RCS VILLE | ${SIREN} 00011`, `11111 | ${numero} | 30 AVRIL | 2026${avoir ? ' AVOIR' : ''} | 31/05/26 | 1`, 'Ref.art. | Designation | Quantite | UF | Prix net Montant HT Tva',
+    `1001 SAC INVENTE | 1 U | 100,00 | ${s}100,00 | 1`, `TOTAL HT = ${s}100,00 TOTAL HT EC = 0,00`, `11111 | (1) TVA | 20.00%x | ${s}100,00= | ${s}20,00 TVA=${s}20,00`, `${numero} | ${s}120,00 EUR`];
+};
+const CONDITIONS = ['CONDITIONS GENERALES DE VENTE', 'Texte invente sans montant'];
+const BON = ['BON DE LIVRAISON', 'Article invente | 12,00'];
+const fichier = (...pages) => Buffer.from(pdf({ rangees: pages }));
+const envoyer = (m, octets) => m.service.executer(APPELANT, envoi({ contenu: octets.toString('base64') }));
+
+describe('R13 une seule facture par PDF joint', () => {
+  test('R13-U1 deux numéros différents (deux factures, ou facture et avoir) : refusé avec la phrase ; rien de rangé, aucune écriture, aucun appel à l\'IA', async () => {
+    for (const octets of [fichier(page('900000001'), page('900000002')), fichier(page('900000001'), page('900000002', { avoir: true }))]) {
+      const m = monter();
+      const e = await refus(envoyer(m, octets));
+      assert.deepEqual([e.statut, e.code, e.message], [422, 'plusieurs_factures', 'Ce PDF contient plusieurs factures. Joins le PDF de cette facture seule.']);
+      assert.deepEqual([m.fichiers.size, m.joints.length], [0, 0]);
+      assert.equal(m.sqls.some((s) => /insert|update|delete|factures_joindre_pdf\(\$1/i.test(s)), false, m.sqls.join('\n'));
+      // Aussitôt après, un autre PDF passe.
+      assert.equal((await envoyer(m, fichier(page('900000001')))).ok, true);
+      assert.equal(m.joints.length, 1);
+    }
+  });
+
+  test('R13-U3 même numéro répété, pages non reconnues, une seule facture, PDF que le code ne sait pas lire : accepté', async () => {
+    const cas = {
+      repete: fichier(page('900000001'), page('900000001')), pages_en_plus: fichier(page('900000001'), BON, CONDITIONS), une: fichier(page('900000001')),
+      autre_fournisseur: fichier(['Fournisseur Exemple', 'Facture A-1', 'Total 120,00'], ['Fournisseur Exemple', 'Facture A-2', 'Total 120,00']), scan: Buffer.from(pdf({})), abime: PDF,
+    };
+    for (const [nom, octets] of Object.entries(cas)) {
+      const m = monter();
+      assert.equal((await envoyer(m, octets)).ok, true, nom);
+      assert.equal(m.joints.length, 1, nom);
+    }
+    // Le comptage voit bien les documents de ces PDF d'essai (sans quoi ces cas passeraient pour de mauvaises raisons).
+    for (const [nom, n] of [['repete', 1], ['pages_en_plus', 1], ['une', 1], ['autre_fournisseur', 0], ['scan', 0]]) {
+      assert.equal(await compterDocumentsParCode({ octets: new Uint8Array(cas[nom]) }), n, nom);
+    }
+    assert.equal(await compterDocumentsParCode({ octets: new Uint8Array(fichier(page('900000001'), BON, page('900000002'))) }), 2);
+  });
+
+  test('R13-U3 une erreur du comptage ne bloque jamais l\'envoi : elle est journalisée', async () => {
+    const codes = [];
+    const m = monter({ compterDocuments: async () => { throw new Error('panne'); }, journal: (x) => codes.push(x.code) });
+    assert.equal((await envoyer(m, PDF)).ok, true);
+    assert.equal(m.joints.length, 1);
+    assert.ok(codes.includes('documents_non_comptes'), codes.join());
   });
 });

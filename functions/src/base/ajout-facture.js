@@ -11,6 +11,7 @@ import { ErreurConnexionBase } from './cloudsql.js';
 import { SOURCE_NOM_COURRIER } from './achats-pont-courrier.js';
 import { factureDuMemeFichier } from './facture-meme-fichier.js';
 import { nomSecretLecture } from './lecture-courrier.js';
+import { compterDocumentsParCode } from './lecture-factures/moteur.js';
 import { limiteValide } from './lecture-limite.js';
 import { assurerCasesFacture } from './cases-arrivee.js';
 import { REFUS_SAISIE_MAIN, dateExiste } from './achats-base.js';
@@ -48,6 +49,7 @@ export const REFUS_JOINDRE = Object.freeze({
   qui_obligatoire: REFUS_SAISIE_MAIN.qui_obligatoire,
   demande_invalide: [400, 'Demande invalide.'],
   pdf_deja_connu: [409, 'Ce PDF est déjà dans tes factures.'],
+  plusieurs_factures: [422, 'Ce PDF contient plusieurs factures. Joins le PDF de cette facture seule.'],
   pdf_joint_pas_installe: [503, 'Joindre le PDF n’est pas encore installé dans la base de cette maison.'],
 });
 const refusJoindre = (code, details = null) => new ErreurPorte(REFUS_JOINDRE[code][0], code, REFUS_JOINDRE[code][1], details);
@@ -100,7 +102,7 @@ const nomPropre = (nom) => (String(nom ?? '').replace(/[^\p{L}\p{N}._ -]/gu, '')
  * Rend `{ actions, executer(appelant, demande) (route /action, écran seulement), moteur(appelant), ajouter({ appelant, octets, nom }) }`. `appelant` = { voie, utilisateur }.
  * `ajouter` rend { etat: 'n8n' } | { etat: 'doublon', factureId, creeLe } | { etat: 'ajoutee', factureId }.
  */
-export function creerServiceAjout({ lireConfiguration, ouvrirConnexion, stockage, lireSecret, maintenant = Date.now, journal = () => {}, lireLimiteJour = null }) {
+export function creerServiceAjout({ lireConfiguration, ouvrirConnexion, stockage, lireSecret, maintenant = Date.now, journal = () => {}, lireLimiteJour = null, compterDocuments = compterDocumentsParCode }) {
   const acces = creerAccesBase({ ouvrirConnexion, maintenant });
 
   /**
@@ -237,6 +239,13 @@ export function creerServiceAjout({ lireConfiguration, ouvrirConnexion, stockage
     return null;
   };
 
+  /** R13 (25/12/2026) : un PDF joint ne contient qu'UNE facture. Seule la lecture par code sait les séparer (sans IA) ; ce qu'elle ne sait pas lire, ou une panne du comptage, ne bloque jamais l'envoi. */
+  async function refuserPlusieurs(octets) {
+    let n = 0;
+    try { n = await compterDocuments({ octets: new Uint8Array(octets) }); } catch { journal({ action: ACTION_JOINDRE_PDF, statut: 'erreur', code: 'documents_non_comptes' }); }
+    if (n > 1) throw refusJoindre('plusieurs_factures');
+  }
+
   const reponseJointe = async (cx, factureId) => ({ ok: true, facture_id: factureId, lecture: 'en_attente', compte: (await cx.interroger('select public.statut_de_facture($1) = \'acceptee\' as compte', [factureId])).rows[0]?.compte === true });
 
   /** 194 : « Joindre le PDF » : la question `{ action, facture_id, taille, empreinte }` puis l'envoi `{ action, facture_id, nom, contenu }`. */
@@ -266,6 +275,7 @@ export function creerServiceAjout({ lireConfiguration, ouvrirConnexion, stockage
     const avant = await acces.dansTransaction(config, appelant, true, async (cx) => ((await controler(cx))?.dejaJoint ? reponseJointe(cx, factureId) : null));
     if (avant) return avant;
     if (!envoi) return { ok: true, moteur: 'notre_code' };
+    await refuserPlusieurs(octets);   // AVANT de ranger le fichier : rien n'est enregistré
     // Le fichier d'abord, sans remplacer : « existe déjà » = un essai précédent l'avait rangé sans rien rattacher.
     const relatif = `courrier/${ref}`;
     try {
