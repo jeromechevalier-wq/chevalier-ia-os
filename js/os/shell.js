@@ -191,7 +191,7 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
         fiche ? h('div', { class: 'menu-titre-fiche menu-texte', dataset: { fiche } }, fiche) : null,
         titre ? h('div', { class: 'menu-titre-rubrique menu-texte', 'aria-hidden': 'true' }, titre) : null);
       for (const e of liste) {
-        const a = h('a', { class: 'menu-entree', href: lien(e.chemin), dataset: { nom: e.libelle, chemin: e.chemin, ...(e.prefixe ? { prefixe: e.prefixe } : {}) } },
+        const a = h('a', { class: 'menu-entree', href: lien(e.chemin), dataset: { nom: e.nomPage ?? e.libelle, chemin: e.chemin, ...(e.prefixe ? { prefixe: e.prefixe } : {}) } },
           icone(e.icone), h('span', { class: 'menu-texte' }, e.court ?? e.libelle));
         // AM3 : l'adresse d'une liste porte maintenant son état (?tri=…). Cliquer l'entrée de la page où l'on est déjà ne fait rien, comme avant (sinon l'adresse « nue » du lien diffère de l'adresse actuelle et l'écran se remonte).
         a.addEventListener('click', (ev) => resterSurPlace(ev, e.chemin));

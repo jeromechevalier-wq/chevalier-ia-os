@@ -675,7 +675,7 @@ export const GROUPES_MENU = geler([
         { module: 'tresorerie', chemin: 'tresorerie/repetitions', libelle: 'Dépenses qui reviennent', icone: 'refresh-cw' },
       ] },
       { fiche: 'Prévisionnel', titre: null, entrees: [
-        { module: 'previsionnel', chemin: 'previsionnel/tableau', libelle: 'Tableau', icone: 'columns-3', prefixe: 'previsionnel' },
+        { module: 'previsionnel', chemin: 'previsionnel/tableau', libelle: 'Tableau', nomPage: 'Prévisionnel', icone: 'columns-3', prefixe: 'previsionnel' },
       ] },
     ],
   },
