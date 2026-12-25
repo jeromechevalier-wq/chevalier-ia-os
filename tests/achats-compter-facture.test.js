@@ -189,6 +189,11 @@ describe('C16 essayerDeCompter ne compte JAMAIS une facture pas lue ni un contr�
     assert.equal(r.comptee, true);
     assert.equal(b.comptages().length, 1);
   });
+  test('R13-C4 une saisie à la main dont le PDF joint n’est pas encore lu : refus « pas encore lue », factures_compter jamais appelée', async () => {
+    // Après « Joindre le PDF » : la saisie n'est plus à réclamer (sansPdf faux), ses montants tapés sont là, le scan porte le repère « lecture non branchée », sans analyse.
+    const { b, r } = await essayer(contexteDe('a12', { plus: { extraction: null, extraction_erreur: MARQUE_LECTURE_DIFFEREE, numero: null, numero_normalise: null, fichier_path: 'courrier/essai/essai' }, ctx: { sansPdf: false } }));
+    assert.deepEqual([r.comptee, r.raison, r.message, b.comptages().length], [false, 'pas_lue', MESSAGES_PAS_COMPTEE.pas_lue, 0]);
+  });
   test('C16 lecture pas finie : aucun scan lu, lecture différée, lecture en échec : jamais comptée, factures_compter jamais appelée', async () => {
     for (const [nom, plus] of [['aucun scan lu', { extraction: null, extraction_erreur: null }], ['lecture différée', { extraction: null, extraction_erreur: MARQUE_LECTURE_DIFFEREE }],
       ['lecture en échec', { extraction: null, extraction_erreur: 'erreur de lecture' }]]) {

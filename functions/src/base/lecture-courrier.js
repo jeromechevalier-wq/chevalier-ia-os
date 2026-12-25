@@ -29,7 +29,7 @@ import { nomPourNommer } from '../securite/nom-espace.js';
 import { ErreurPorte } from './porte-requetes.js';
 import { ErreurConnexionBase } from './cloudsql.js';
 import { ACTION_LANCER_LECTURE } from './achats-pont-courrier.js';
-import { lireFacture, ErreurIaTransitoire, MODELE_LECTURE_FACTURES, MODELE_SECOURS_FACTURES } from './lecture-factures/moteur.js';
+import { lireFacture, compterDocumentsParCode, ErreurIaTransitoire, MODELE_LECTURE_FACTURES, MODELE_SECOURS_FACTURES } from './lecture-factures/moteur.js';
 import { creerClientIA, STATUTS_REFUS } from './lecture-factures/client-ia.js';
 import { dollarsEnEuros, TAUX_DOLLAR_EN_EURO, TAUX_DOLLAR_EN_EURO_DATE } from './lecture-factures/conversion.js';
 import { relireFacture } from './relecture-facture.js';
@@ -39,6 +39,9 @@ import { identiteDestinataire } from '../../partage/achats-identite.js';
 import { avecIbansConnus } from './ibans-regles-lecture.js';
 import { randomUUID } from 'node:crypto';
 import { lienCoutsInstalle, ajouterCout } from './historique-facture.js';
+
+/** R13 : le nombre de factures que la lecture par code sépare dans un PDF (ni IA ni base). Le moteur n'est appelé que d'ici : « Joindre le PDF » (ajout-facture.js) passe par le service de lecture. */
+export const compterDocumentsDuPdf = ({ octets }) => compterDocumentsParCode({ octets });
 
 export const MESSAGE_ACCES_REFUSE = 'Accès à la base refusé.';
 export const MESSAGE_PAS_BRANCHEE = 'La base n\'est pas encore branchée.';
@@ -152,6 +155,9 @@ const SQL_DEJA_LA = 'select i.id, not exists (select 1 from public.factures f wh
 // 206 : le numéro lu est celui d'une AUTRE fiche, supprimée (elle garde sa clé : la nouvelle ne la reçoit pas, on le dit).
 const SQL_NUMERO_SUPPRIME = 'select exists (select 1 from public.factures_identite i, public.cles_facture($1::jsonb, $2) k where i.fournisseur_siren = k.siren and i.numero_normalise = k.numero_normalise and i.id is distinct from $3::uuid '
   + 'and not exists (select 1 from public.factures f where f.id = i.id)) as supprime';
+// 194 : un PDF joint à une saisie (« Joindre le PDF ») ne crée jamais d'autres fiches. Sans la table (base sans 194), aucun scan n'est joint.
+const SQL_JOINTS_EXISTENT = 'select to_regclass(\'public.factures_pdf_joints\') is not null as installe';
+const SQL_SCAN_JOINT = 'select exists (select 1 from public.factures_pdf_joints j where j.scan_id = $1::uuid) as joint';
 // Le numéro lu est-il déjà porté par une AUTRE facture du même fournisseur, à une autre date ou pour un autre montant ? (lecture seule ; la même facture reçue deux fois n'est pas en cause)
 const SQL_NUMERO_PORTE = 'select exists (select 1 from public.cles_facture($1::jsonb, $2) k join public.factures f on f.fournisseur_siren = k.siren and f.numero_normalise = k.numero_normalise '
   + 'where f.id is distinct from $3::uuid and f.statut <> \'refusee\' and (f.date_facture <> $4::date or abs(abs(f.montant_ttc) - abs($5::numeric)) > 0.02)) as porte';
@@ -406,10 +412,13 @@ export function creerServiceLecture({
 
   /**
    * Les documents 2, 3... d'un même PDF : une fiche chacun, dans la MÊME transaction que le premier (tout ou rien ; rejouée, la lecture est déjà là : rien de doublé).
-   * Un document dont le fournisseur et le numéro sont déjà une facture n'est pas ajouté. Sans la migration 069, aucun n'est ajouté et la première fiche les liste (jamais de perte silencieuse).
+   * Un document dont le fournisseur et le numéro sont déjà une facture n'est pas ajouté. Sans la migration 069, ou pour un PDF joint à une saisie (194), aucun n'est ajouté et la première fiche les liste (jamais de perte silencieuse).
    */
   async function ecrireSuivants(cx, scan, essai, lu) {
-    if (!(await cx.interroger(SQL_PLUSIEURS)).rows[0]?.ok) {
+    // R13 : les trois chemins de lecture passent ici. Un scan joint : aucune autre fiche ; la première les liste, comme sur une base sans 069.
+    const joint = (await cx.interroger(SQL_JOINTS_EXISTENT)).rows[0]?.installe === true
+      && (await cx.interroger(SQL_SCAN_JOINT, [scan.id])).rows[0]?.joint === true;
+    if (joint || !(await cx.interroger(SQL_PLUSIEURS)).rows[0]?.ok) {
       lu.scan.extraction.avertissements = [...(lu.scan.extraction.avertissements ?? []), 'documents_non_saisis'];
       lu.scan.extraction.documents_non_saisis = lu.autres.map(({ scan: d }) => nonSaisi(d));
       return;

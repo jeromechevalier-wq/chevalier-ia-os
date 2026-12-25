@@ -411,8 +411,8 @@ describe('3 ce que chaque voie peut faire', () => {
     }
     assert.ok(!LECTURES_ASSISTANT.includes('v_hausses_surcout_lignes'), '049 ne change pas la décision Q4 de C12');
   });
-  test('3.2, C2.6 et C3-1.8 navigateur : seulement les fonctions de la liste (les 3 d\'origine, les 3 des préférences, 059, liste_unites, C2, unite_reference_impact, C3-1, rentabilite_factures_chantier et rentabilite_mode, 187, rapport_categories_achat, 195, et rapport_categories_factures, 203) ; toute autre → 403', async () => {
-    assert.deepEqual([...RPC_NAVIGATEUR].sort(), ['basculer_favori_os', 'demander_ticket_n8n', 'enregistrer_preference_personne', 'liste_unites', 'lister_favoris_os', 'lister_preferences_personnes', 'rapport_categories_achat' /* 195 */, 'rapport_categories_factures' /* 203 */, 'rentabilite_factures_chantier' /* 187 */, 'rentabilite_mode' /* 187 */, 'rentabilite_parts_chantier' /* 210 */, 'retirer_preference_personne', 'unite_reference_impact']);
+  test('3.2, C2.6 et C3-1.8 navigateur : seulement les fonctions de la liste (les 3 d\'origine, les 3 des préférences, 059, liste_unites, C2, unite_reference_impact, C3-1, rentabilite_factures_chantier et rentabilite_mode, 187, rapport_categories_achat, 195, rapport_categories_factures, 203, facture_meme_a_trancher, 189, et rentabilite_parts_chantier, 210) ; toute autre → 403', async () => {
+    assert.deepEqual([...RPC_NAVIGATEUR].sort(), ['basculer_favori_os', 'demander_ticket_n8n', 'enregistrer_preference_personne', 'facture_meme_a_trancher' /* 189 */, 'liste_unites', 'lister_favoris_os', 'lister_preferences_personnes', 'rapport_categories_achat' /* 195 */, 'rapport_categories_factures' /* 203 */, 'rentabilite_factures_chantier' /* 187 */, 'rentabilite_mode' /* 187 */, 'rentabilite_parts_chantier' /* 210 */, 'retirer_preference_personne', 'unite_reference_impact']);
     const p = porte();
     const r = await appeler(p, 'POST', '/rest/v1/rpc/rouvrir_facture', { entetes: NAV, corps: { p_id: 'u1' } });
     assert.equal(r.statut, 403);
