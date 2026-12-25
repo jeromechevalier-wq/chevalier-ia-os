@@ -166,6 +166,7 @@ export const MESSAGE_SIREN_PAS_INSTALLE = 'Compléter le SIREN d’une fiche n�
 export const MESSAGE_SANS_SIREN_AGENCE = 'Ce fournisseur n\'a pas de SIREN connu : ajoute l\'agence sans SIRET.';
 export const MESSAGES_FICHES = Object.freeze({
   champ_non_modifiable: [409, MESSAGE_CLE_FIGEE],
+  sous_traitant_reserve: [403, 'Cocher « sous-traitant » se fait par une personne, avec le module Échéances.'],   // 211
   champs_invalides: [400, MESSAGE_DEMANDE_INVALIDE],
   nom_obligatoire: [400, 'Le nom est obligatoire.'],
   nom_trop_long: [400, 'Le nom est trop long (200 caractères au maximum).'],
@@ -1001,9 +1002,9 @@ export const RESULTATS_CONTESTATION = Object.freeze(['avoir_obtenu', 'refuse']);
 /** 048 : la note d'un résultat, 20 000 caractères au plus (la base n'a pas de plafond ; la porte en met un). */
 export const NOTE_MAX = 20_000;
 /** `champs` (modifier_fournisseur, modifier_agence) : un objet simple, 1 à 5 clés, valeurs texte (300 caractères au plus) ou null ; A41 : `essai` est un booléen (vrai ou faux, rien d'autre).
- *  La base refait le contrôle (champs permis, longueurs). */
+ *  211 : `sous_traitant` est un booléen aussi. La base refait le contrôle (champs permis, longueurs). */
 const champsPermis = (v) => objetSimple(v) && Object.keys(v).length >= 1 && Object.keys(v).length <= 5
-  && Object.entries(v).every(([k, x]) => /^[a-z][a-z_]{0,39}$/.test(k) && (k === 'essai' ? typeof x === 'boolean' : (x === null || (typeof x === 'string' && x.length <= 300))));
+  && Object.entries(v).every(([k, x]) => /^[a-z][a-z_]{0,39}$/.test(k) && (k === 'essai' || k === 'sous_traitant' ? typeof x === 'boolean' : (x === null || (typeof x === 'string' && x.length <= 300))));
 /** 078 : `champs` de modifier_contact_fournisseur : un objet simple, 1 à 4 clés parmi nom, telephone, email (texte de 300 caractères au plus, ou null) et principal (true
  *  seulement : on désigne un autre principal, on ne retire pas le principal). La base refait le contrôle (formats, doublons). */
 const CHAMPS_CONTACT = Object.freeze(['nom', 'telephone', 'email', 'principal']);
@@ -1014,6 +1015,8 @@ const toucheEssai = (action, d) => action === 'modifier_fournisseur' && objetSim
 /** 110 (spec 13, 16/12/2026) : la demande touche-t-elle « ce que vend le fournisseur » ? Un geste de personne : refusé à n8n avant la base (le reste de modifier_fournisseur,
  *  nom et e-mail, reste ouvert à n8n : on ne pose PAS `personne: true` sur toute l'action). Le cadenas fournisseurs_vend_garde de 090 refuse aussi dans la base. */
 const toucheVend = (action, d) => action === 'modifier_fournisseur' && objetSimple(d.champs) && Object.hasOwn(d.champs, 'vend');
+/** 211 : cocher « sous-traitant » est un geste de personne aussi (refusé à n8n avant la base ; la base le refuse de son côté). */
+const toucheSousTraitant = (action, d) => action === 'modifier_fournisseur' && objetSimple(d.champs) && Object.hasOwn(d.champs, 'sous_traitant');
 /** `champs` de modifier_chantier (A1) : un objet simple, 1 à 10 clés, valeurs texte (500 caractères au plus), nombre fini, booléen ou null. La base dit quels champs sont permis. */
 const champsLibres = (v) => objetSimple(v) && Object.keys(v).length >= 1 && Object.keys(v).length <= 10
   && Object.entries(v).every(([k, x]) => /^[a-z][a-z_]{0,39}$/.test(k)
@@ -1956,7 +1959,7 @@ export function creerServiceAchatsBase({ lireConfiguration, ouvrirConnexion, est
     // 044 : un réglage de l'écran (la période des Achats) : jamais par n8n ni par un assistant, avant la base.
     if (def.ecranSeulement && appelant.voie !== 'navigateur') refuser(new ErreurPorte(403, 'reglage_par_ecran', def.messageEcran ?? MESSAGE_REGLAGE_PAR_ECRAN));
     if (def.personne && appelant.voie === 'n8n') refuser(new ErreurPorte(403, 'personne_obligatoire', MESSAGE_PERSONNE));
-    if (toucheVend(action, d) && appelant.voie === 'n8n') refuser(new ErreurPorte(403, 'personne_obligatoire', MESSAGE_PERSONNE));   // 110
+    if ((toucheVend(action, d) || toucheSousTraitant(action, d)) && appelant.voie === 'n8n') refuser(new ErreurPorte(403, 'personne_obligatoire', MESSAGE_PERSONNE));   // 110, 211
     // A66 : une clé facultative pour la forme ('uuid?') mais obligatoire pour l'action : refus avec son propre code, avant la base.
     if (def.obligatoires) {
       const manquante = Object.keys(def.obligatoires).find((k) => d[k] === undefined || d[k] === null);
