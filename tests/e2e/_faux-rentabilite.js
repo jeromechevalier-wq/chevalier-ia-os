@@ -2,7 +2,7 @@
 // (émulateurs seulement). Aucune vraie base ; données inventées. À poser AVANT `connecter`. `window.__appels` garde les appels reçus ; `window.__faux` l'état (les options se changent en cours de test).
 import { ecrireDocument } from './outils.js';
 
-export { CHANTIERS, idDe, ligne } from './_faux-rentabilite-donnees.js';
+export { CHANTIERS, idDe, ligne, OUVRIERS, SEMAINE, ouvrier, saisie, idPersonne } from './_faux-rentabilite-donnees.js';
 
 export const ID = '00000000-0000-4000-8000-000000000001';
 const https = (hote) => `${['https', ''].join(':')}//${hote}`;
@@ -22,6 +22,7 @@ export const venduLe = (ordre, montant_ht, depuis_le = '2026-12-01', origine = '
  *   panne: ['chiffres' | 'factures' | 'historique'], sansMigration, refus: { statut, code, message },
  *   mode ('autonome' | 'relie' ; `panne: ['mode']`), refusLecture: { statut, code } (la lecture du mode refusée), refusMode: { statut, code, message } (Réglages),
  *   chantiers (la LISTE : des rangées de la vue, voir `ligne` ; sans elle, la liste rend le seul chantier ci-dessus), refusCreation, tronque (la liste n'est jamais finie), sansAcces,
+ *   L2 (heures saisies) : ouvriers (`v_ouvriers`), heures (les cases en vigueur), refusTaux, refusHeures ; panne 'ouvriers' | 'heures' ; sansHeures (base sans la migration 208),
  *   L3 (logiciel de chantier) : tiers { cle_posee, connexion, echanges, heures, aRelier, relies, refusMaj, panne } (sans lui : aucune clé, comme un espace non relié). }.
  */
 export async function poserFauxRentabilite(page, options = {}) {
@@ -90,6 +91,49 @@ export async function poserFauxRentabilite(page, options = {}) {
       if (u.pathname === '/rest/v1/v_rentabilite_heures') return rep((t.heures ?? []).filter((x) => !u.searchParams.get('chantier_id') || u.searchParams.get('chantier_id') === `eq.${x.chantier_id}`));
       if (u.pathname === '/rest/v1/v_chantiers_a_relier') return rep(t.aRelier ?? []);
       if (u.pathname === '/rest/v1/v_chantiers_tiers') return rep(t.relies ?? []);
+      // L2 (migration 208) : les trois vues et les deux gestes, avec les règles de la base (coût figé à la saisie, case à 0 = vidée).
+      const nom208 = /^\/rest\/v1\/(v_ouvriers|v_heures_saisies|v_heures_saisies_personnes)$/.exec(u.pathname)?.[1];
+      if (nom208) {
+        if (o.sansHeures || o.sansMigration) return rep({ code: 'relation_inconnue', message: 'Relation inconnue.' }, 404);
+        if (nom208 === 'v_ouvriers') return panne('ouvriers') ? rep({ message: 'panne' }, 500) : rep(o.ouvriers);
+        if (panne('heures')) return rep({ message: 'panne' }, 500);
+        const filtre = (l) => [...u.searchParams].every(([col, v]) => {
+          const m = /^(eq|gte|lte)\.(.*)$/.exec(v);
+          if (!m || !(col in l)) return true;
+          return m[1] === 'eq' ? String(l[col]) === m[2] : m[1] === 'gte' ? l[col] >= m[2] : l[col] <= m[2];
+        });
+        const cases = o.heures.filter((l) => l.heures > 0);
+        if (nom208 === 'v_heures_saisies') {
+          const desc = /jour\.desc/.test(u.searchParams.get('order') ?? '');
+          return rep(cases.filter(filtre).sort((a, b) => (desc ? -1 : 1) * a.jour.localeCompare(b.jour)));
+        }
+        const sommes = new Map();
+        for (const l of cases.filter((x) => x.compte)) {
+          const k = `${l.chantier_id}|${l.personne_id}`;
+          const s = sommes.get(k) ?? { chantier_id: l.chantier_id, personne_id: l.personne_id, personne: l.personne, heures: 0, cout_ht: 0, premier_jour: l.jour, dernier_jour: l.jour };
+          s.heures += l.heures; s.cout_ht += l.cout_ht; sommes.set(k, s);
+        }
+        return rep([...sommes.values()].filter(filtre).sort((a, b) => a.personne.localeCompare(b.personne)));
+      }
+      const aujourdhui = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris' }).format(new Date());
+      if (u.pathname === '/action/poser_taux_personne') {
+        if (o.refusTaux) return rep({ code: o.refusTaux.code, message: o.refusTaux.message }, o.refusTaux.statut);
+        const p = o.ouvriers.find((x) => x.personne_id === corps.personne_id);
+        if (p.taux_ht === corps.taux_ht) return rep({ ok: true, inchange: true });
+        const hier = new Date(`${aujourdhui}T00:00:00Z`); hier.setUTCDate(hier.getUTCDate() - 1);
+        Object.assign(p, { taux_avant_ht: p.taux_ht, taux_avant_jusqu_au: p.taux_ht === null ? null : hier.toISOString().slice(0, 10), taux_ht: corps.taux_ht, taux_depuis_le: aujourdhui, nb_taux: p.nb_taux + 1 });
+        return rep({ ok: true, id: ID });
+      }
+      if (u.pathname === '/action/enregistrer_heures_semaine') {
+        if (o.refusHeures) return rep({ code: o.refusHeures.code, message: o.refusHeures.message }, o.refusHeures.statut);
+        for (const c of corps.cases) {
+          const p = o.ouvriers.find((x) => x.personne_id === c.personne_id);
+          const i = o.heures.findIndex((x) => x.personne_id === c.personne_id && x.chantier_id === c.chantier_id && x.jour === c.jour);
+          const ligne = { ...c, personne: p.nom, taux_ht: p.taux_ht, cout_ht: Math.round(c.heures * p.taux_ht * 100) / 100, compte: true };
+          if (i === -1) o.heures.push(ligne); else o.heures[i] = ligne;
+        }
+        return rep({ ok: true, ecrites: corps.cases.length, inchangees: 0 });
+      }
       // La LISTE : la vue des chiffres sans filtre.
       if (vue === 'v_rentabilite_chantiers' && demande === null) {
         if (panne('chiffres')) return rep({ message: 'panne' }, 500);
@@ -130,5 +174,5 @@ export async function poserFauxRentabilite(page, options = {}) {
       return rep({ message: 'inconnu' }, 404);
     };
     window.__accesBase = { fetchImpl, jeton: 'jeton-fictif', claims: o.sansAcces ? {} : { role: 'authenticated', espace_base: 'espace-essai' } };
-  }, { ID, o: { factures: FACTURES(), vendus: [venduLe(1, 1000)], chiffres: {}, panne: [], sansMigration: false, refus: null, mode: 'autonome', refusMode: null, modeInchange: false, ...options, chantier: options.chantier === null ? null : { ...CHANTIER, ...options.chantier } } });
+  }, { ID, o: { factures: FACTURES(), vendus: [venduLe(1, 1000)], chiffres: {}, panne: [], sansMigration: false, refus: null, mode: 'autonome', refusMode: null, modeInchange: false, ouvriers: [], heures: [], ...options, chantier: options.chantier === null ? null : { ...CHANTIER, ...options.chantier } } });
 }

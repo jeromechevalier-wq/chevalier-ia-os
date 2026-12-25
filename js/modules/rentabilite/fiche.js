@@ -7,11 +7,11 @@ import { clientBase, actionsBase, verifierAcces } from '../../os/acces-base.js';
 import { titreOnglet } from '../../os/serveur.js';
 import { texteAcces, TEXTE_CHARGEMENT } from '../achatscommun/etat.js';
 import { compteLecteur } from '../achatscommun/compte-lecteur.js';
-import { DUREE_MESSAGE } from '../achatscommun/dates.js';
+import { DUREE_MESSAGE, dateFr } from '../achatscommun/dates.js';
 import { adresseFactureDeChantier } from '../achatscommun/onglet-chantier-liens.js';
 import { creerDonnees, vueAbsenteDeLaBase } from './donnees.js';
 import { fenetreVendu } from './fenetre.js';
-import { BULLES, MAIN_OEUVRE_COMPTEE, TEXTES, cartes, euros, heures, identifiantPossible, lignesFactures, lignesHistorique, nomChantier, nombre, sousTitre, totalQuiCompte } from './fiche-logique.js';
+import { BULLES, TEXTES, cartes, euros, heures, identifiantPossible, lignesFactures, lignesHistorique, nomChantier, nombre, sousTitre, totalQuiCompte } from './fiche-logique.js';
 
 /** Monte la fiche dans `conteneur` ; rend la fonction d'arrêt (une réponse tardive d'une fiche quittée est ignorée). */
 export function rendreFiche(conteneur, { chantierId }) {
@@ -26,6 +26,8 @@ export function rendreFiche(conteneur, { chantierId }) {
   let factures = { etat: 'chargement', lignes: null };
   let historique = { etat: 'chargement', lignes: null };
   let numeroLecture = 0;
+  let personnes = { etat: 'chargement', lignes: null }; // mode autonome : une rangée par personne
+  const jours = new Map(); // personne dépliée -> { etat, lignes }
   let recues; // mode relié : la rangée des heures reçues (null = chantier non relié, undefined = pas lue)
   const donnees = creerDonnees({ client: clientBase, actions: actionsBase });
   const corps = h('div', { class: 'rentabilite-corps', dataset: { role: 'rentabilite-corps' } });
@@ -48,6 +50,7 @@ export function rendreFiche(conteneur, { chantierId }) {
     if (!silencieux) {
       factures = { etat: 'chargement', lignes: null };
       historique = { etat: 'chargement', lignes: null };
+      personnes = { etat: 'chargement', lignes: null };
       finir('chargement');
     }
     let acces = 'illisible';
@@ -73,7 +76,7 @@ export function rendreFiche(conteneur, { chantierId }) {
     }
     finir(chiffres ? 'ok' : 'introuvable');
     if (!chiffres) return;
-    await Promise.all([relireFactures(perimee), relireHistorique(perimee)]);
+    await Promise.all([relireFactures(perimee), relireHistorique(perimee), chiffres.mode === 'relie' ? null : relirePersonnes(perimee)]);
   }
 
   async function relireFactures(perimee) {
@@ -82,6 +85,29 @@ export function rendreFiche(conteneur, { chantierId }) {
     factures = r;
     dessiner();
   }
+  async function relirePersonnes(perimee) {
+    let r;
+    try { r = { etat: 'ok', lignes: await donnees.lirePersonnesDuChantier(id) }; } catch (e) {
+      console.warn('Rentabilité : heures saisies non lues', e?.code ?? e?.message);
+      r = { etat: vueAbsenteDeLaBase(e) ? 'absent' : 'erreur', lignes: null };
+    }
+    if (perimee()) return;
+    personnes = r;
+    dessiner();
+  }
+  /** Un clic sur une personne déplie (ou replie) ses jours, lus à ce moment-là. */
+  async function deplier(personne) {
+    if (jours.has(personne)) { jours.delete(personne); dessiner(); return; }
+    const b = { etat: 'chargement', lignes: null };
+    jours.set(personne, b);
+    dessiner();
+    try { b.lignes = (await donnees.lireJoursDePersonne(id, personne)).filter((x) => x.compte === true); b.etat = 'ok'; } catch (e) {
+      console.warn('Rentabilité : jours non lus', e?.code ?? e?.message);
+      b.etat = 'erreur';
+    }
+    if (jours.get(personne) === b) dessiner();
+  }
+
   async function relireHistorique(perimee) {
     const r = await lireBloc(donnees.lireHistorique, 'historique du vendu');
     if (perimee()) return;
@@ -129,6 +155,7 @@ export function rendreFiche(conteneur, { chantierId }) {
   }
   /** Le contenu d'un bloc lu à part : chargement, en panne (« Réessayer »), ou ce que `dessin` rend. */
   function selonEtat(b, relire, dessin) {
+    if (b.etat === 'absent') return h('p', { class: 'rentabilite-gris', role: 'status', dataset: { etat: 'pas-installe' } }, TEXTES.heuresPasInstallees);
     if (b.etat === 'chargement') return h('p', { class: 'rentabilite-gris', role: 'status', dataset: { etat: 'chargement' } }, TEXTES.chargementBloc);
     if (b.etat === 'erreur') return h('div', { class: 'rentabilite-panne', role: 'status', dataset: { etat: 'erreur' } }, h('p', {}, TEXTES.blocEnPanne), boutonReessayer('reessayer-bloc', reessayerBloc(relire)));
     return dessin(b.lignes);
@@ -181,11 +208,27 @@ export function rendreFiche(conteneur, { chantierId }) {
     document.title = titreOnglet(nomChantier(chiffres));
     const relie = chiffres.mode === 'relie';
     remplir(corps, entete(chiffres), blocCartes(),
-      MAIN_OEUVRE_COMPTEE || relie ? null : h('p', { class: 'rentabilite-avis', dataset: { role: 'avis-main-oeuvre' } }, TEXTES.mainOeuvreNonComptee),
       bloc('factures', TEXTES.factures, selonEtat(factures, relireFactures, tableauFactures)),
       h('div', { class: 'rentabilite-deux' },
-        bloc('main-oeuvre', TEXTES.mainOeuvre, relie ? mainOeuvreRecue() : tableau('main-oeuvre', [{ titre: 'Personne' }, { titre: 'Heures', montant: true }, { titre: 'Coût', montant: true }], [], TEXTES.aucuneHeure)),
+        bloc('main-oeuvre', TEXTES.mainOeuvre, relie ? mainOeuvreRecue() : selonEtat(personnes, relirePersonnes, tableauPersonnes)),
         bloc('vendu', TEXTES.vendu, relie ? venduRecu() : [selonEtat(historique, relireHistorique, tableauVendu), boutonVendu()])));
+  }
+
+  function tableauPersonnes(lignes) {
+    const rangees = lignes.flatMap((p) => {
+      const pid = String(p.personne_id);
+      const b = jours.get(pid);
+      const ouvrir = (e) => { if (e.type === 'click' || (e.key === 'Enter' && e.target === e.currentTarget)) void deplier(pid); };
+      const rangee = h('tr', { class: 'ligne-liste', tabIndex: 0, 'aria-expanded': String(Boolean(b)), dataset: { personne: pid }, onclick: ouvrir, onkeydown: ouvrir },
+        h('td', { class: 'rentabilite-fort' }, icone(b ? 'chevron-down' : 'chevron-right', { taille: 14 }), ' ', p.personne),
+        h('td', { class: 'montant' }, heures(nombre(p.heures) ?? 0)), h('td', { class: 'montant' }, euros(nombre(p.cout_ht) ?? 0)));
+      if (!b) return [rangee];
+      if (b.etat !== 'ok') return [rangee, h('tr', { class: 'rentabilite-jour' }, h('td', { colSpan: 3, role: 'status' }, b.etat === 'erreur' ? TEXTES.blocEnPanne : TEXTES.chargementBloc))];
+      return [rangee, ...b.lignes.map((x) => h('tr', { class: 'rentabilite-jour', dataset: { jour: String(x.jour).slice(0, 10) } },
+        h('td', {}, dateFr(String(x.jour).slice(0, 10))), h('td', { class: 'montant' }, heures(nombre(x.heures) ?? 0)), h('td', { class: 'montant' }, euros(nombre(x.cout_ht) ?? 0))))];
+    });
+    return [tableau('main-oeuvre', [{ titre: 'Personne' }, { titre: 'Heures', montant: true }, { titre: 'Coût', montant: true }], rangees, TEXTES.aucuneHeure),
+      lignes.length ? h('p', { class: 'rentabilite-gris' }, TEXTES.clicPersonne) : null];
   }
 
   function mainOeuvreRecue() {

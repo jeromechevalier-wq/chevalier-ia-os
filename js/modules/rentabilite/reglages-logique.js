@@ -6,7 +6,7 @@ export const ID_SECTION = 'reglages-rentabilite-mode';
 export const TEXTES_MODE = Object.freeze({
   titre: 'D\'où viennent les chiffres',
   autonome: 'Autonome',
-  autonomeDetail: 'Tout se saisit ici : les chantiers et le vendu. Les heures de chaque personne arrivent bientôt.',
+  autonomeDetail: 'Tout se saisit ici : les chantiers, le vendu, les heures de chaque personne.',
   relie: 'Relié à un logiciel de chantier',
   relieDetail: 'Les chantiers, le vendu, les tâches et les heures arrivent du logiciel de chantier. Les achats partent d\'ici.',
   enService: 'En service',

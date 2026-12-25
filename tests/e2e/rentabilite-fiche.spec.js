@@ -48,9 +48,9 @@ test('RC2-E1 les quatre cartes, l’en-tête, les factures de la plus ancienne �
   await expect(detail(page, 'vendu')).toHaveText('saisi ici · depuis le 01/12/2026');
   await expect(valeur(page, 'achats')).toHaveText('300,00 €');
   await expect(detail(page, 'achats')).toHaveText('2 factures · dont sous-traitance 100,00 €');
-  // RC3 : les heures ne se saisissent pas encore : « – ⓘ », jamais « 0,00 € · 0 h ».
-  await expect(valeur(page, 'main-oeuvre').locator('[data-role="donnee-manquante"]')).toHaveCount(1);
-  await expect(detail(page, 'main-oeuvre')).toHaveCount(0);
+  // L2 : la main-d'œuvre est comptée ; sans heure saisie, la base rend 0.
+  await expect(valeur(page, 'main-oeuvre')).toHaveText('0,00 €');
+  await expect(detail(page, 'main-oeuvre')).toHaveText('0 h · saisies ici');
   await expect(valeur(page, 'marge')).toHaveText('700,00 €');
   await expect(detail(page, 'marge')).toHaveText('70,0 % du vendu');
   await expect(page.locator('[data-role="factures"] thead th')).toHaveText(['Date', 'Fournisseur', 'Catégorie', 'Montant sur ce chantier', 'Remarque']);

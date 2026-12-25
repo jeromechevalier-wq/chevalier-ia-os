@@ -17,7 +17,8 @@ import { telechargerCsv } from '../achatscommun/telecharger-csv.js';
 import { creerDonnees, vueAbsenteDeLaBase } from './donnees.js';
 import { dessinerBandeau, lireEtat } from './tiers.js';
 import { TEXTES_TIERS } from './tiers-logique.js';
-import { BULLES, MAIN_OEUVRE_COMPTEE, TEXTES } from './fiche-logique.js';
+import { BULLES, TEXTES } from './fiche-logique.js';
+import { TEXTES_HEURES } from './heures-logique.js';
 import {
   CRITERES_VIDES, ONGLETS, STATUTS, TEXTES_LISTE, TRIS, chantiersCsv, chantiersDeLOnglet, compteursOnglets, filtrer, lireTri, montant, nomFichierCsv, ongletValide, part, rangee, total, trier,
 } from './liste-logique.js';
@@ -167,7 +168,9 @@ export function rendreListe(conteneur) {
   function dessinerOnglets() {
     const n = compteursOnglets(lignes);
     remplir(zoneOnglets, ONGLETS.map((o) => h('button', { type: 'button', role: 'tab', class: `onglet rentabilite-onglet${o.id === onglet ? ' actif' : ''}`, 'aria-selected': String(o.id === onglet), dataset: { onglet: o.id },
-      onclick: () => { onglet = o.id; ecrirePreference(PREF_ONGLET, o.id); dessiner(); } }, o.libelle, ' ', h('span', { class: 'compteur' }, String(n[o.id])))));
+      onclick: () => { onglet = o.id; ecrirePreference(PREF_ONGLET, o.id); dessiner(); } }, o.libelle, ' ', h('span', { class: 'compteur' }, String(n[o.id])))),
+    // « Heures de la semaine » : son propre écran, en mode autonome seulement (mode lu, jamais supposé).
+    mode === 'autonome' && !estRelie() ? h('button', { type: 'button', role: 'tab', class: 'onglet rentabilite-onglet', 'aria-selected': 'false', dataset: { onglet: 'heures' }, onclick: () => naviguer('rentabilite/heures') }, TEXTES_HEURES.onglet) : null);
   }
 
   function pastille(libelle, retirer) {
@@ -209,7 +212,6 @@ export function rendreListe(conteneur) {
     remplir(zone,
       avisMode,
       incomplete ? h('p', { class: 'rentabilite-avis', role: 'status', dataset: { role: 'liste-incomplete' } }, `${TEXTES_LISTE.incomplete}${incomplete}`) : null,
-      MAIN_OEUVRE_COMPTEE || relie ? null : h('p', { class: 'rentabilite-avis', dataset: { role: 'avis-main-oeuvre' } }, TEXTES.mainOeuvreNonComptee),
       affiches.length ? tableau(affiches) : sansRien());
   }
 

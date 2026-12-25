@@ -506,18 +506,19 @@ export const MODULES_DECLARES = geler([
     // Déclaré APRÈS les Achats, et à lister après eux dans `modules` : le premier module d'une maison est son accueil.
     id: 'rentabilite',
     nom: 'Chantier',
-    version: '0.4.0',
+    version: '0.5.0',
     libelleMenu: 'Chantier',
     iconeMenu: 'chart-column',
     prefixe: 'rentabilite',
     seulJerome: true,
     surReglage: true,
-    reglages: { sections: [{ id: 'reglages-rentabilite-mode', libelle: 'D’où viennent les chiffres' }, { id: 'reglages-rentabilite-connexion', libelle: 'Connexion au logiciel de chantier' },
+    reglages: { sections: [{ id: 'reglages-rentabilite-mode', libelle: 'D’où viennent les chiffres' }, { id: 'reglages-rentabilite-taux', libelle: 'Personnes et taux horaires' }, { id: 'reglages-rentabilite-connexion', libelle: 'Connexion au logiciel de chantier' },
       { id: 'reglages-rentabilite-relier', libelle: 'Chantiers à relier' }, { id: 'reglages-rentabilite-historique', libelle: 'Historique de connexion' }] },
     entreeMenu: 'rentabilite/liste',
     ecrans: [
       { route: 'rentabilite/liste', libelle: 'Chantier', icone: 'chart-column' },
       { route: 'rentabilite/chantier', libelle: 'Chantier', icone: 'chart-column' },
+      { route: 'rentabilite/heures', libelle: 'Heures de la semaine', icone: 'clock' },
     ],
     collections: [], // données dans la base de l'espace
     outilsMcp: [], // absent de l'assistant dans cette version
