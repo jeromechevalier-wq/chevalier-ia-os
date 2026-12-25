@@ -19,7 +19,7 @@ const lectures = (page) => page.evaluate(() => window.__lecturesHistorique ?? []
 // La phrase de la fenêtre « Modifier une facture » et le titre du jour, calculés DANS LA PAGE par le code de l'application (le même module que l'écran).
 const resume = (page, e) => page.evaluate(async (x) => (await import('/js/modules/tresorerie/logique-fenetres.js')).resumeHistorique(x), e);
 const titreDuJour = (page, j) => page.evaluate(async (x) => (await import('/js/os/historique-gabarit-logique.js')).titreJour(x), j);
-const bloc = (page) => page.locator('.menu .menu-groupe[data-bloc="tresorerie"]');
+const bloc = (page) => page.locator('.menu .menu-groupe[data-bloc="comptabilite"]');
 
 /** Le jeu du dessin 3, aujourd'hui, du plus ancien au plus récent (l'ordre suit l'heure). L1 s'ouvre sur une vraie échéance du faux tableau. */
 function jeu(echeance) {
