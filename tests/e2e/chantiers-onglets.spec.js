@@ -363,6 +363,38 @@ test('A6 le stylo du nom : la fiche et l’onglet se mettent à jour ; Archiver 
   await expect(fiche.locator('[data-role="chantier-archive"]')).toHaveCount(0);
 });
 
+test('A6b « Réessayer » des factures est grisé pendant qu’une ligne est en saisie : ce qui est tapé reste', async ({ page }) => {
+  await demarrer(page, { facturesEnPanne: true });
+  await versLaListe(page);
+  await carte(page, 'c1').locator('.carte-titre').click();
+  await attendreFiche(page);
+  const fiche = page.locator(FICHE_CH);
+  const reessayer = fiche.locator('[data-action="reessayer-factures"]');
+  await expect(reessayer).toBeEnabled();
+  await fiche.locator('[data-action="modifier-champ"][data-champ="client"]').click();
+  await fiche.locator('input[data-champ="client"]').fill('Client en cours de frappe');
+  await expect(reessayer).toBeDisabled();
+  await capture(page, 'A6b-reessayer-grise-ordinateur');
+  await expect(fiche.locator('input[data-champ="client"]')).toHaveValue('Client en cours de frappe');
+  await fiche.locator('[data-action="annuler-fiche"]').click();
+  await expect(reessayer).toBeEnabled();
+});
+
+test('A6c chantier au statut inconnu : le menu du stylo montre la valeur gardée, pas « En préparation »', async ({ page }) => {
+  await demarrer(page);
+  await page.evaluate(() => { window.__chantiersFaux.find((x) => x.id === 'c1').statut = 'statut_inconnu'; });
+  await versLaListe(page);
+  await enVueListe(page);
+  await ligne(page, 'c1').locator('td').nth(3).click();
+  await attendreFiche(page);
+  const fiche = page.locator(FICHE_CH);
+  await fiche.locator('[data-action="modifier-champ"][data-champ="statut"]').click();
+  const menu = fiche.locator('select[data-champ="statut"]');
+  await expect(menu).toHaveValue('statut_inconnu');
+  await expect(menu.locator('option:checked')).toHaveText('statut_inconnu');
+  await capture(page, 'A6c-statut-inconnu-ordinateur', { clip: { x: 0, y: 0, width: 1280, height: 640 } });
+});
+
 test('A7 la liste montre le niveau en mots à côté du pourcentage quand il est mauvais', async ({ page }) => {
   await demarrer(page);
   await versLaListe(page);
