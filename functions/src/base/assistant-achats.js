@@ -56,7 +56,7 @@ import { PARAMETRES_FACTURES } from '../mcp/outils/liste-factures.js';
 import { decouperPage, resumer, garderChamps, PLAFOND_LECTURE } from '../mcp/outils/parametres-liste.js';
 import { etatFinalDe, MESSAGE_ETAT_FINAL_ILLISIBLE, MESSAGE_ETAT_FINAL_ILLISIBLE_SANS_GARANTIE } from '../mcp/outils/etat-final.js';
 import { identiteDestinataire, IDENTITE_ILLISIBLE } from '../../partage/achats-identite.js';
-import { creerServiceAchatsBase, VOIES_ASSISTANT, MESSAGE_CONTACTS_PAS_INSTALLES, MOTIFS_REJET, REFUS_COMPLETER_SIREN, MESSAGE_SUPPRESSION_PAS_INSTALLEE } from './achats-base.js';
+import { creerServiceAchatsBase, VOIES_ASSISTANT, MESSAGE_CONTACTS_PAS_INSTALLES, MOTIFS_REJET, REFUS_COMPLETER_SIREN, MESSAGE_SUPPRESSION_PAS_INSTALLEE, MESSAGE_CHOIX_BL_PAS_INSTALLE } from './achats-base.js';
 import { lireIbansReconnus } from './ibans-reconnus.js';
 import { SQL_POINTS_ACQUITTES, VUE_POINTS_ACQUITTES, sansValidationActif, lireBonsDeja, VUE_BONS_DEJA, pourquoiSansControles } from './compter-facture.js';
 import { ErreurPorte } from './porte-requetes.js';
@@ -1907,6 +1907,63 @@ export function creerAssistantAchats({
     return { ok: tous, partiel, ecrits, resultats, message, ...fin, avertissement: AVERTISSEMENT };
   }
 
+  // ———————————————————— 222 : le rapprochement des BL (lire ; choisir « BL » ; valider, refuser, défaire, corriger un numéro). Les mêmes portes que l'écran, aucune règle ici.
+
+  const COLONNES_BL_LIGNES = ['rangee', 'ligne_id', 'position', 'bon_lu', 'numero', 'origine', 'ordre_vu', 'fait', 'sens', 'raison_texte', 'alerte_texte'];
+  const COLONNES_BL_BONS = ['sens', 'bon_numero', 'bl_recu_id', 'numero_bl', 'ordre_vu', 'raison_texte', 'alerte_texte', 'recu_le'];
+
+  /** L'état « BL » d'une facture : chaque morceau (ligne, reste, facture sans ligne) et chaque paire bon de la facture / BL reçu. Ni montant, ni désignation, ni fichier. LECTURE SEULE. */
+  async function lireBl({ email, factureId, avecBonsSansFacture = false }) {
+    const e = await controler(email, 'lire');
+    const l = await transaction(e, true, 'lire_bl', async (lire) => {
+      if (!aVue(lire, 'v_bl_lignes', 'facture_id')) return null;
+      const f = await lireUneFacture(lire, factureId, ['id']);
+      const filtre = [['facture_id', `eq.${f.id}`]];
+      const lignes = await lire('v_bl_lignes', { colonnes: COLONNES_BL_LIGNES, filtres: filtre, tri: ['position', 'ligne_id'], compter: true });
+      const bons = await lire('v_bl_rapprochement', { colonnes: COLONNES_BL_BONS, filtres: filtre, tri: ['bon_numero', 'bl_recu_id'], compter: true });
+      const libres = avecBonsSansFacture ? await lire('v_bl_rapprochement', { colonnes: COLONNES_BL_BONS, filtres: [['sens', 'eq.recu_sans_cite']], tri: ['recu_le', 'bl_recu_id'], compter: true }) : null;
+      // L'ordre de la correction du numéro n'est pas celui du lien : il est sur le BL reçu.
+      const ids = [...new Set([...bons.lignes, ...(libres?.lignes ?? [])].map((r) => r.bl_recu_id).filter((x) => UUID.test(String(x ?? ''))))].slice(0, LIMITE_REFERENTIEL);
+      const recus = ids.length ? (await lire('v_bl_recus', { colonnes: ['bl_recu_id', 'ordre_vu'], filtres: [['bl_recu_id', `in.(${ids.join(',')})`]], tri: ['bl_recu_id'], limite: LIMITE_REFERENTIEL })).lignes : [];
+      return { f, lignes, bons, libres, recus };
+    });
+    if (l === null) return { etat: 'absent', message: MESSAGE_CHOIX_BL_PAS_INSTALLE };
+    const ordreDuNumero = new Map(l.recus.map((r) => [r.bl_recu_id, entierSur(r.ordre_vu)]));
+    const paire = (r) => ({
+      numero: r.bon_numero ?? null, blRecuId: r.bl_recu_id ?? null, numeroBl: r.numero_bl ?? null, sens: r.sens, raison: r.raison_texte ?? null, alerte: r.alerte_texte ?? null,
+      fait: r.sens === 'lie', ordre: entierSur(r.ordre_vu), ...(r.bl_recu_id ? { ordreNumero: ordreDuNumero.get(r.bl_recu_id) ?? null } : {}),
+    });
+    const coupe = (r) => !!r && (r.total ?? 0) > r.lignes.length;
+    return {
+      facture: l.f.id,
+      lignes: l.lignes.lignes.map((r) => ({
+        endroit: { type: r.rangee, ...(r.rangee === 'ligne' ? { ligneId: r.ligne_id, position: r.position ?? null } : {}) },
+        numero: r.numero ?? null, ...(r.bon_lu && r.bon_lu !== r.numero ? { numeroLu: r.bon_lu } : {}),
+        origine: r.origine, sens: r.sens ?? null, raison: r.raison_texte ?? null, alerte: r.alerte_texte ?? null, fait: r.fait === true, ordre: entierSur(r.ordre_vu),
+      })),
+      bons: l.bons.lignes.map(paire),
+      ...(l.libres ? { bonsSansFacture: l.libres.lignes.map(paire) } : {}),
+      incomplet: coupe(l.lignes) || coupe(l.bons) || coupe(l.libres),
+      avertissement: AVERTISSEMENT,
+    };
+  }
+
+  /** Une porte, une écriture du plafond : la demande est celle que l'écran envoie (les champs absents ne partent pas). La réponse est la liste blanche de la porte. */
+  async function gesteBl({ email, voie = 'assistant', reserver = async () => {} }, demande) {
+    const e = await controler(email, 'ecrire');
+    const corps = Object.fromEntries(Object.entries(demande).filter(([, v]) => v !== undefined && v !== null && v !== false));
+    const r = await geste(e, voie, reserver, corps, corps.action);
+    return { ...r, avertissement: AVERTISSEMENT };
+  }
+  const choisirBl = ({ factureId, portee, ligneId, bonNumero, choix, numeroChoisi, ordreVu, ...qui }) => gesteBl(qui, portee === 'bon'
+    ? { action: 'choisir_bl_bon', facture_id: factureId, bon_numero: bonNumero, choix, nouveau_numero: numeroChoisi, ordre_vu: ordreVu }
+    : { action: 'choisir_bl', facture_id: factureId, endroit: portee, ligne_id: ligneId, choix, bon_numero: numeroChoisi, ordre_vu: ordreVu });
+  const lienBl = ({ geste: nom, factureId, bonNumero, blRecuId, ordreVu, numeroBlVu, forcer, ...qui }) => gesteBl(qui, {
+    action: `${nom}_lien_bl`, facture_id: factureId, bon_numero: bonNumero, bl_recu_id: blRecuId, ordre_vu: ordreVu,
+    ...(nom === 'valider' ? { numero_bl_vu: numeroBlVu, force: forcer === true } : {}),
+  });
+  const corrigerNumeroBl = ({ blRecuId, numero, ordreVu, ...qui }) => gesteBl(qui, { action: 'corriger_numero_bl', bl_recu_id: blRecuId, numero, ordre_vu: ordreVu });
+
   /**
    * Crée une agence (et son entreprise si elle est nouvelle) : le MÊME chemin que l'écran (Examiner, Fournisseurs) : action `creer_agence` du service des Achats (A1),
    * corps fabriqué par corpsCreationAgence, champs contrôlés par verifierChampsAgence (copies de js/modules/achatsfactures/agences.js). Jamais d'identité dans le corps.
@@ -2891,7 +2948,7 @@ export function creerAssistantAchats({
     choisirAgenceFacture, // 145 : l'outil choisir_agence_facture_achat
     contexteComptage, // 145 : le recalcul des contrôles d'une facture pour la porte des Achats (index.js le donne à serviceAchatsPorte)
     essayerRelireParCode, lancerRelireParCode, lireRelecturesParCode, // 140 : relire par le code toute facture (Jérôme seul)
-    choisirNatureArticle, suggestionsArticles, listerReglagesIa, lireEcartsLecture, changerCauseEcartLecture, lireErreursConnues, creerErreurConnue, rattacherEcartErreur, noterCorrectifErreur, classerErreurSansSuite, rouvrirErreur, acquitterEcartLecture, prendreEnCompteErreur, droitsDe, controler, listerFactures, lireFacture, listerChantiers, listerAgences, refuserFacture, rejeterFacture, changerAgence, annulerRejetFacture, saisirFactureMain, listerMemeFacturePossible, refuserMemeFacture, confirmerMemeFacture, trancherEcartSaisie, defaireMemeFacture, marquerTestFacture, demarquerTestFacture, supprimerPiece, remettrePiece, listerSupprimes, relierChantier, lireAffectation, affecterLignes, creerAgence, completerSirenFournisseur, verifierAjout, deposerFacture, listerHausses, deciderHausse, accepterHausses, listerSurcoutFournisseurs, listerNegociations, noterResultatNegociation,
+    choisirNatureArticle, suggestionsArticles, listerReglagesIa, lireEcartsLecture, changerCauseEcartLecture, lireErreursConnues, creerErreurConnue, rattacherEcartErreur, noterCorrectifErreur, classerErreurSansSuite, rouvrirErreur, acquitterEcartLecture, prendreEnCompteErreur, droitsDe, controler, listerFactures, lireFacture, listerChantiers, listerAgences, refuserFacture, rejeterFacture, changerAgence, annulerRejetFacture, saisirFactureMain, listerMemeFacturePossible, refuserMemeFacture, confirmerMemeFacture, trancherEcartSaisie, defaireMemeFacture, marquerTestFacture, demarquerTestFacture, supprimerPiece, remettrePiece, listerSupprimes, relierChantier, lireAffectation, affecterLignes, lireBl, choisirBl, lienBl, corrigerNumeroBl, creerAgence, completerSirenFournisseur, verifierAjout, deposerFacture, listerHausses, deciderHausse, accepterHausses, listerSurcoutFournisseurs, listerNegociations, noterResultatNegociation,
     mettreANegocierFacture, noterContactNegociation, noterSuiviNegociation, accepterPrixFacture,
     corrigerFacture, corrigerLigne, ajouterLigneFacture, remettreValeurLue, lireCorrections,
     listerContactsFournisseur, ajouterContactFournisseur, modifierContactFournisseur, retirerContactFournisseur,

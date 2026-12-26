@@ -10,8 +10,9 @@ import { validerConfiguration, LECTURES_ASSISTANT, LECTURES_NAVIGATEUR, LECTURES
 import { creerServiceAchatsBase, ACTIONS_ACHATSBASE, REFUS_AFFECTATION, VOIES_ASSISTANT } from '../functions/src/base/achats-base.js';
 import {
   OUTILS_ACHATS, PROFILS_ECRITURE_ACHATS, PROFILS_LECTURE_ACHATS, MESSAGE_ACHATS_PAS_BRANCHES, CATEGORIES_AFFECTATION_OUTIL, lire_affectation_facture_achat, affecter_lignes_facture_achat,
-  lire_facture_achat, relier_facture_achat_chantier, lister_factures_achat,
+  lire_facture_achat, relier_facture_achat_chantier, lister_factures_achat, lire_bl_facture_achat, choisir_bl_achat, lien_bl_achat, corriger_numero_bl_achat,
 } from '../functions/src/mcp/outils/achats.js';
+import { MESSAGE_CHOIX_BL_PAS_INSTALLE, MESSAGE_LIENS_BL_PAS_INSTALLES, REFUS_CHOIX_BL } from '../functions/src/base/achats-base.js';
 import { annotationsDe, outilsAutorises, OUTILS } from '../functions/src/mcp/outils/index.js';
 import { OUTILS_COURRIER } from '../functions/src/mcp/outils/courrier.js';
 import { OUTILS_DEVISBASE } from '../functions/src/mcp/outils/devis-base.js';
@@ -526,7 +527,7 @@ describe('AF6 affecter_lignes_facture_achat', () => {
   });
 
   test('AF6.13 catalogue : 68 outils, les deux noms avant lister_contacts_fournisseur_achat, profils, stricts, noms uniques, annotations', () => {
-    assert.equal(OUTILS_ACHATS.length, 87); // 206 : + supprimer_piece_achat, remettre_piece_achat, lister_supprimes_achat ; 198 (R9d) : + defaire_meme_facture_achat ; 195 : + rapport_categories_achat ; 23/12/2026 : - valider_facture_achat ; 145 (PR B2) : + choisir_agence_facture_achat ; 137 (PR 2b) : + cout_hausses_fournisseurs_achat, regler_reference_negociation_achat ; 159 (AG1b) : + completer_siren_fournisseur_achat ; 143 : + changer_agence_facture_achat ; 140 (B6b) : + les trois outils de la relecture par le code ; B6a : + essayer_refaire_cadres_achat, lancer_refaire_cadres_achat ;
+    assert.equal(OUTILS_ACHATS.length, 91); // 222 : + les quatre outils du rapprochement des BL ; 206 : + supprimer_piece_achat, remettre_piece_achat, lister_supprimes_achat ; 198 (R9d) : + defaire_meme_facture_achat ; 195 : + rapport_categories_achat ; 23/12/2026 : - valider_facture_achat ; 145 (PR B2) : + choisir_agence_facture_achat ; 137 (PR 2b) : + cout_hausses_fournisseurs_achat, regler_reference_negociation_achat ; 159 (AG1b) : + completer_siren_fournisseur_achat ; 143 : + changer_agence_facture_achat ; 140 (B6b) : + les trois outils de la relecture par le code ; B6a : + essayer_refaire_cadres_achat, lancer_refaire_cadres_achat ;
     const noms = OUTILS_ACHATS.map((o) => o.nom);
     const i = noms.indexOf('lire_affectation_facture_achat');
     assert.deepEqual(noms.slice(i, i + 3), ['lire_affectation_facture_achat', 'affecter_lignes_facture_achat', 'lister_contacts_fournisseur_achat']);
@@ -603,5 +604,131 @@ describe('AF6 affecter_lignes_facture_achat', () => {
     assert.ok(!noms(['achatsfactures'], 'lecture').includes('affecter_lignes_facture_achat'));
     for (const p of ['ecriture', 'complet']) for (const n of ['lire_affectation_facture_achat', 'affecter_lignes_facture_achat']) assert.ok(noms(['achatsfactures'], p).includes(n), `${p} ${n}`);
     for (const n of ['lire_affectation_facture_achat', 'affecter_lignes_facture_achat']) assert.ok(!noms(['devis'], 'complet').includes(n), `sans achats ${n}`);
+  });
+});
+
+// ————— 222 (PR 1b) : le rapprochement des BL par l'assistant —————
+const BL1 = id(7301), BL2 = id(7302);
+const TYPES_BL = {
+  choisir_bl: [['p_facture_id', 'uuid'], ['p_endroit', 'text'], ['p_ligne_id', 'uuid'], ['p_choix', 'text'], ['p_bon_numero', 'text'], ['p_ordre_vu', 'int8']],
+  choisir_bl_bon: [['p_facture_id', 'uuid'], ['p_bon_numero', 'text'], ['p_choix', 'text'], ['p_nouveau_numero', 'text'], ['p_ordre_vu', 'int8']],
+  valider_lien_bl: [['p_facture_id', 'uuid'], ['p_bon_numero', 'text'], ['p_bl_recu_id', 'uuid'], ['p_ordre_vu', 'int8'], ['p_numero_bl_vu', 'text'], ['p_force', 'bool']],
+  ...Object.fromEntries(['refuser_lien_bl', 'defaire_lien_bl', 'reprendre_lien_bl'].map((n) => [n, [['p_facture_id', 'uuid'], ['p_bon_numero', 'text'], ['p_bl_recu_id', 'uuid'], ['p_ordre_vu', 'int8']]])),
+  corriger_numero_bl: [['p_bl_recu_id', 'uuid'], ['p_numero', 'text'], ['p_fournisseur', 'text'], ['p_ordre_vu', 'int8'], ['p_remettre', 'bool']],
+};
+const VUES_BL = {
+  v_bl_lignes: ['facture_id', 'rangee', 'ligne_id', 'position', 'bon_lu', 'numero', 'origine', 'ordre_vu', 'fait', 'sens', 'raison_texte', 'alerte_texte', 'montant_ht'],
+  v_bl_rapprochement: ['sens', 'facture_id', 'bon_numero', 'bl_recu_id', 'numero_bl', 'ordre_vu', 'raison_texte', 'alerte_texte', 'recu_le'],
+  v_bl_recus: ['bl_recu_id', 'ordre_vu', 'fichier_path'],
+};
+function donneesBl() {
+  const paire = (x) => ({ facture_id: fid(1), bon_numero: null, bl_recu_id: null, numero_bl: null, ordre_vu: null, raison_texte: null, alerte_texte: null, recu_le: '2026-12-01', ...x });
+  return jeu({
+    factures: [fac(1)],
+    v_bl_lignes: [
+      { facture_id: fid(1), rangee: 'ligne', ligne_id: lid(1, 1), position: 1, bon_lu: 'BL-1', numero: 'BL-1', origine: 'lu', ordre_vu: null, fait: false, sens: 'propose', montant_ht: 100 },
+      { facture_id: fid(1), rangee: 'ligne', ligne_id: lid(1, 2), position: 2, bon_lu: 'BL-2', numero: null, origine: 'pas_de_bl', ordre_vu: '8', fait: true, sens: null, montant_ht: 100 },
+    ],
+    v_bl_rapprochement: [
+      paire({ sens: 'propose', bon_numero: 'BL-1', bl_recu_id: BL1, numero_bl: 'BL-1', ordre_vu: '3' }),
+      paire({ sens: 'recu_sans_cite', facture_id: null, bl_recu_id: BL2, numero_bl: 'BL-9' }),
+    ],
+    v_bl_recus: [{ bl_recu_id: BL1, ordre_vu: '6', fichier_path: 'jamais/rendu.pdf' }, { bl_recu_id: BL2, ordre_vu: null, fichier_path: 'jamais/rendu.pdf' }],
+  });
+}
+function baseBl({ installe = true, refus = null } = {}) {
+  const appels = [];
+  const fonctions = installe ? Object.entries(TYPES_BL).map(([nom, a]) => ({ nom, ensemble: false, composite: false, vide: false, noms: a.map((x) => x[0]), modes: [], types: a.map((x) => x[1]) })) : [];
+  const b = fausseBase({
+    donnees: donneesBl(), colonnesEnPlus: installe ? VUES_BL : {}, fonctions: [...FONCTIONS, ...fonctions],
+    panne: (sql, valeurs) => {
+      if (/to_regprocedure\('public\.(choisir_bl|valider_lien_bl)\(/.test(sql)) return { rows: [{ ok: installe }] };
+      const m = sql.match(/^select (?:\* from )?public\."(choisir_bl|choisir_bl_bon|\w+_lien_bl|corriger_numero_bl)"\((.*)\)/s);
+      if (!m) return null;
+      appels.push({ fonction: m[1], args: Object.fromEntries([...m[2].matchAll(/"(\w+)" => \$(\d+)/g)].map(([, k, n]) => [k, valeurs[Number(n) - 1]])) });
+      if (refus) throw refusBase(refus);
+      return { rows: [{ valeur: { resultat: 'ecrit', ordre: '12', cree_par: 'jamais' } }] };
+    },
+  });
+  b.appels = appels;
+  return b;
+}
+const GESTES_BL = [
+  [choisir_bl_achat, { factureId: fid(1), portee: 'ligne', ligneId: lid(1, 1), choix: 'pas_de_bl' }, 'choisir_bl',
+    { p_facture_id: fid(1), p_endroit: 'ligne', p_ligne_id: lid(1, 1), p_choix: 'pas_de_bl', p_bon_numero: null, p_ordre_vu: null }],
+  [choisir_bl_achat, { factureId: fid(1), portee: 'reste', choix: 'bl', numeroChoisi: 'BL-9', ordreVu: 4 }, 'choisir_bl',
+    { p_facture_id: fid(1), p_endroit: 'reste', p_ligne_id: null, p_choix: 'bl', p_bon_numero: 'BL-9', p_ordre_vu: 4 }],
+  [choisir_bl_achat, { factureId: fid(1), portee: 'bon', bonNumero: 'BL-2', choix: 'defaut', ordreVu: 8 }, 'choisir_bl_bon',
+    { p_facture_id: fid(1), p_bon_numero: 'BL-2', p_choix: 'defaut', p_nouveau_numero: null, p_ordre_vu: 8 }],
+  [lien_bl_achat, { geste: 'valider', factureId: fid(1), bonNumero: 'BL-1', blRecuId: BL1, ordreVu: 3, numeroBlVu: 'BL-1' }, 'valider_lien_bl',
+    { p_facture_id: fid(1), p_bon_numero: 'BL-1', p_bl_recu_id: BL1, p_ordre_vu: 3, p_numero_bl_vu: 'BL-1', p_force: false }],
+  [lien_bl_achat, { geste: 'valider', factureId: fid(1), bonNumero: 'BL-1', blRecuId: BL1, forcer: true }, 'valider_lien_bl',
+    { p_facture_id: fid(1), p_bon_numero: 'BL-1', p_bl_recu_id: BL1, p_ordre_vu: null, p_numero_bl_vu: null, p_force: true }],
+  ...['refuser', 'defaire', 'reprendre'].map((g) => [lien_bl_achat, { geste: g, factureId: fid(1), bonNumero: 'BL-1', blRecuId: BL1, ordreVu: 3, numeroBlVu: 'BL-1', forcer: true }, `${g}_lien_bl`,
+    { p_facture_id: fid(1), p_bon_numero: 'BL-1', p_bl_recu_id: BL1, p_ordre_vu: 3 }]),
+  [corriger_numero_bl_achat, { blRecuId: BL1, numero: 'BL-7', ordreVu: 6 }, 'corriger_numero_bl',
+    { p_bl_recu_id: BL1, p_numero: 'BL-7', p_fournisseur: null, p_ordre_vu: 6, p_remettre: false }],
+];
+
+describe('1b le rapprochement des BL par l’assistant', () => {
+  test('1b.1 chaque outil appelle la même action que l’écran, une seule fois, une écriture du plafond ; réponse en liste blanche', async () => {
+    for (const [outil, args, fonction, attendu] of GESTES_BL) {
+      const b = baseBl();
+      let reservees = 0;
+      const r = await outil.executer(ctx(service({ base: b }).s, args, { reserverEcriture: async () => { reservees += 1; } }));
+      assert.deepEqual([r.ok, r.resultat, r.ordre, r.avertissement, 'cree_par' in r], [true, 'ecrit', 12, AVERTISSEMENT, false], fonction);
+      assert.deepEqual(b.appels, [{ fonction, args: attendu }]);
+      assert.equal(reservees, 1, fonction);
+      assert.ok(ACTIONS_ACHATSBASE.includes(fonction), fonction);
+    }
+  });
+
+  test('1b.1 un refus de la base sort avec sa phrase ; rien d’autre', async () => {
+    await assert.rejects(choisir_bl_achat.executer(ctx(service({ base: baseBl({ refus: 'lien_a_defaire' }) }).s, GESTES_BL[0][1])), { message: REFUS_CHOIX_BL.lien_a_defaire[1] });
+  });
+
+  test('1b.2 la lecture : facture, endroit, numéro, origine, sens, raison, alerte, fait, ordre ; ni montant ni fichier', async () => {
+    const r = await lire_bl_facture_achat.executer(ctx(service({ base: baseBl() }).s, { factureId: fid(1) }));
+    assert.deepEqual(Object.keys(r), ['facture', 'lignes', 'bons', 'incomplet', 'avertissement']);
+    assert.deepEqual(r.lignes[0], { endroit: { type: 'ligne', ligneId: lid(1, 1), position: 1 }, numero: 'BL-1', origine: 'lu', sens: 'propose', raison: null, alerte: null, fait: false, ordre: null });
+    assert.deepEqual(r.lignes[1], { endroit: { type: 'ligne', ligneId: lid(1, 2), position: 2 }, numero: null, numeroLu: 'BL-2', origine: 'pas_de_bl', sens: null, raison: null, alerte: null, fait: true, ordre: 8 });
+    assert.deepEqual(r.bons, [{ numero: 'BL-1', blRecuId: BL1, numeroBl: 'BL-1', sens: 'propose', raison: null, alerte: null, fait: false, ordre: 3, ordreNumero: 6 }]);
+    assert.doesNotMatch(JSON.stringify(r), /montant|jamais\/rendu|designation/);
+    const plus = await lire_bl_facture_achat.executer(ctx(service({ base: baseBl() }).s, { factureId: fid(1), avecBonsSansFacture: true }));
+    assert.deepEqual(plus.bonsSansFacture.map((x) => [x.blRecuId, x.numeroBl, x.sens, x.ordreNumero]), [[BL2, 'BL-9', 'recu_sans_cite', null]]);
+    await assert.rejects(lire_bl_facture_achat.executer(ctx(service({ base: baseBl() }).s, { factureId: fid(99) })), { message: MESSAGE_INTROUVABLE });
+  });
+
+  test('1b.3 n8n refusé : gestes et lectures fermés à n8n ; un compte inconnu ne touche pas la base', async () => {
+    for (const [, , fonction] of GESTES_BL) assert.ok(RPC_INTERDITES_N8N.includes(fonction), fonction);
+    for (const v of Object.keys(VUES_BL)) assert.ok(LECTURES_INTERDITES_N8N.includes(v) && LECTURES_ASSISTANT.includes(v), v);
+    for (const [outil, args] of [[lire_bl_facture_achat, { factureId: fid(1) }], ...GESTES_BL]) {
+      const b = baseBl();
+      await assert.rejects(outil.executer({ ...ctx(service({ base: b }).s, args), email: INTRUS }), { message: MESSAGE_ACCES_REFUSE }, outil.nom);
+      assert.equal(b.journal.length, 0, outil.nom);
+    }
+  });
+
+  test('1b.4 base pas à jour : « pas encore installé », aucun geste envoyé', async () => {
+    const b = baseBl({ installe: false });
+    assert.deepEqual(await lire_bl_facture_achat.executer(ctx(service({ base: b }).s, { factureId: fid(1) })), { etat: 'absent', message: MESSAGE_CHOIX_BL_PAS_INSTALLE });
+    for (const [outil, args, fonction] of GESTES_BL) {
+      const message = fonction.startsWith('choisir') ? MESSAGE_CHOIX_BL_PAS_INSTALLE : MESSAGE_LIENS_BL_PAS_INSTALLES;
+      await assert.rejects(outil.executer(ctx(service({ base: b }).s, args)), { message }, fonction);
+    }
+    assert.equal(b.appels.length, 0);
+  });
+
+  test('1b.5 profils, stricts, annotations ; chez les clients : « pas branchés »', async () => {
+    assert.deepEqual(lire_bl_facture_achat.profils, [...PROFILS_LECTURE_ACHATS]);
+    assert.equal(annotationsDe(lire_bl_facture_achat).readOnlyHint, true);
+    for (const o of [choisir_bl_achat, lien_bl_achat, corriger_numero_bl_achat]) {
+      assert.deepEqual(o.profils, [...PROFILS_ECRITURE_ACHATS], o.nom);
+      assert.equal(annotationsDe(o).readOnlyHint, false, o.nom);
+    }
+    for (const o of [lire_bl_facture_achat, choisir_bl_achat, lien_bl_achat, corriger_numero_bl_achat]) {
+      assert.ok(o.stricte && OUTILS_ACHATS.includes(o), o.nom);
+      await assert.rejects(async () => o.executer({ email: EMAIL, args: {}, achats: () => null }), { message: MESSAGE_ACHATS_PAS_BRANCHES }, o.nom);
+    }
   });
 });

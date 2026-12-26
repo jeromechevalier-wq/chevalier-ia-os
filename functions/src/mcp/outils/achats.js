@@ -559,6 +559,67 @@ export const relier_facture_achat_chantier = {
   executer: (contexte) => service(contexte).relierChantier({ email: contexte.email, voie: voieDeLAssistant(contexte.acteur), factureId: contexte.args.factureId, chantierId: contexte.args.chantierId, reserver: reserver(contexte) }),
 };
 
+/** 222 : le rapprochement des bons de livraison (BL), par les mêmes portes que l'écran. La règle est dans la base ; n8n n'a aucun droit ici. */
+const bonNumero = z.string().min(1).max(80);
+const ordreVu = z.number().int().min(1).optional();
+const A_DEMANDER = 'Seulement après l\'accord de la personne. Si la base répond « a changé », relis avec lire_bl_facture_achat puis recommence.';
+
+export const lire_bl_facture_achat = {
+  nom: 'lire_bl_facture_achat',
+  profils: [...PROFILS_LECTURE_ACHATS],
+  stricte: true,
+  description: `Lit le rapprochement des bons de livraison (BL) d'UNE facture d'achat. lignes : chaque morceau (endroit : une ligne, « reste » = l'écart avec le total, ou « toute_la_facture » sans ligne lue) avec numero (le BL en vigueur), numeroLu (celui lu sur la facture, s'il diffère), origine (lu, choisi, pas_de_bl, a_choisir), sens, raison, alerte, fait (vrai : lien validé ou « Pas de BL »), ordre (à renvoyer en ordreVu à choisir_bl_achat ; null = jamais choisi). bons : chaque BL de la facture : numero (cité sur la facture), blRecuId et numeroBl (le BL reçu ; absents = pas reçu), sens (lie = validé, propose = à valider, cite_sans_recu = pas reçu), ordre (à renvoyer à lien_bl_achat), ordreNumero (à renvoyer à corriger_numero_bl_achat). avecBonsSansFacture : ajoute bonsSansFacture, les BL reçus sur aucune facture (lent : seulement pour en chercher un). Base pas à jour : etat « absent » et sa phrase. Lecture seule. ${CONSIGNE}`,
+  schema: { factureId: uuid.describe('Identifiant de la facture (voir lister_factures_achat).'), avecBonsSansFacture: z.boolean().optional().describe('Vrai pour chercher un BL reçu qui n\'est sur aucune facture.') },
+  executer: (contexte) => service(contexte).lireBl({ email: contexte.email, factureId: contexte.args.factureId, avecBonsSansFacture: contexte.args.avecBonsSansFacture === true }),
+};
+
+export const choisir_bl_achat = {
+  nom: 'choisir_bl_achat',
+  profils: [...PROFILS_ECRITURE_ACHATS],
+  stricte: true,
+  description: `Choisit le BL d'une ligne d'une facture d'achat, comme la liste « BL » de l'écran : un numéro (choix bl, avec numeroChoisi), « Pas de BL » (pas_de_bl), ou revenir au numéro lu (defaut). portee : ligne (ligneId), reste, toute_la_facture, ou bon (bonNumero : toutes ses lignes ; ordreVu = le plus grand ordre des lignes dont numero est ce bon, ou numeroLu pour une ligne en « Pas de BL »). Un choix ne valide jamais le lien avec le BL reçu (lien_bl_achat). Refus « Défais d'abord le lien » : le bon est validé. ${A_DEMANDER} ${NON_ANNULABLE}`,
+  schema: {
+    factureId: uuid.describe('Identifiant de la facture.'),
+    portee: z.enum(['ligne', 'reste', 'toute_la_facture', 'bon']).describe('Où choisir.'),
+    ligneId: uuid.optional().describe('Seulement pour portee « ligne » (endroit.ligneId).'),
+    bonNumero: bonNumero.optional().describe('Seulement pour portee « bon » : le bon dont toutes les lignes changent.'),
+    choix: z.enum(['bl', 'pas_de_bl', 'defaut']).describe('bl, pas_de_bl (« Pas de BL ») ou defaut (revenir).'),
+    numeroChoisi: bonNumero.optional().describe('Seulement avec choix « bl » : un numéro cité sur la facture ou d\'un BL reçu.'),
+    ordreVu: ordreVu.describe('L\'ordre lu avec lire_bl_facture_achat ; absent = jamais choisi.'),
+  },
+  executer: (contexte) => service(contexte).choisirBl({ ...contexte.args, email: contexte.email, voie: voieDeLAssistant(contexte.acteur), reserver: reserver(contexte) }),
+};
+
+export const lien_bl_achat = {
+  nom: 'lien_bl_achat',
+  profils: [...PROFILS_ECRITURE_ACHATS],
+  stricte: true,
+  description: `Le lien entre un bon cité sur une facture et un BL reçu, comme les boutons de l'écran : valider, refuser, defaire (retire un lien validé) ou reprendre (retire un refus). bonNumero, blRecuId et ordreVu viennent de lire_bl_facture_achat (numero, blRecuId, ordre) ; pour valider, numeroBlVu = numeroBl. forcer : seulement pour valider malgré une mise en garde (fournisseur, date), après l'avoir lue à la personne. La réponse peut porter un avertissement (BL déjà sur une autre facture) : dis-le. ${A_DEMANDER} ${NON_ANNULABLE} ${CONSIGNE}`,
+  schema: {
+    geste: z.enum(['valider', 'refuser', 'defaire', 'reprendre']).describe('valider, refuser, defaire ou reprendre.'),
+    factureId: uuid.describe('Identifiant de la facture.'),
+    bonNumero: bonNumero.describe('Le numéro du bon sur la facture.'),
+    blRecuId: uuid.describe('Identifiant du BL reçu.'),
+    ordreVu: ordreVu.describe('L\'ordre lu de cette paire ; absent = aucun geste avant.'),
+    numeroBlVu: bonNumero.optional().describe('Pour valider : le numéro du BL reçu tel que lu (numeroBl).'),
+    forcer: z.boolean().optional().describe('Pour valider : « Lier quand même ».'),
+  },
+  executer: (contexte) => service(contexte).lienBl({ ...contexte.args, email: contexte.email, voie: voieDeLAssistant(contexte.acteur), reserver: reserver(contexte) }),
+};
+
+export const corriger_numero_bl_achat = {
+  nom: 'corriger_numero_bl_achat',
+  profils: [...PROFILS_ECRITURE_ACHATS],
+  stricte: true,
+  description: `Corrige le numéro mal lu d'un BL reçu, comme sur l'écran. Le numéro est celui imprimé sur le BL : ne le devine jamais. ${A_DEMANDER} ${NON_ANNULABLE}`,
+  schema: {
+    blRecuId: uuid.describe('Identifiant du BL reçu (lire_bl_facture_achat).'),
+    numero: bonNumero.describe('Le bon numéro.'),
+    ordreVu: ordreVu.describe('ordreNumero de ce BL ; absent = jamais corrigé.'),
+  },
+  executer: (contexte) => service(contexte).corrigerNumeroBl({ ...contexte.args, email: contexte.email, voie: voieDeLAssistant(contexte.acteur), reserver: reserver(contexte) }),
+};
+
 /**
  * AF6 (18/12/2026) : lire et affecter une facture d'achat (« Où ? » les chantiers, le Stock ou aucun chantier ; « Quoi ? » la catégorie), sur toute la facture, un bon de livraison ou une ligne.
  * La règle est dans la base (fonction affecter_facture) et la porte, la même que l'écran : ces deux outils ne font que lire, appeler la porte et traduire. n8n n'a aucun droit d'écriture ici.
@@ -1346,6 +1407,7 @@ export const OUTILS_ACHATS = [rechercher_achats, // H5 : la recherche commune à
   essayer_ordre_traitee_achat, lancer_ordre_traitee_achat, annuler_ordre_traitee_achat, // 112 : l'ordre en bloc « Traitée » par l'assistant (Jérôme seul) ; placés avant les outils de N1 et N2
   essayer_refaire_cadres_achat, lancer_refaire_cadres_achat, // B6a : refaire les cadres de toute facture (administrateurs seuls, gratuit) ; placés avant les outils de N1 et N2
   essayer_relire_par_code_achat, lancer_relire_par_code_achat, lire_relectures_par_code_achat, // 140 (B6b) : relire par le code toute facture (Jérôme seul) ; placés avant les outils de N1 et N2
+  lire_bl_facture_achat, choisir_bl_achat, lien_bl_achat, corriger_numero_bl_achat, // 222 : le rapprochement des BL
   lire_affectation_facture_achat, affecter_lignes_facture_achat, // AF6 (18/12/2026) : lire et affecter les factures (placés avant les outils de N1 et N2 : leurs tests lisent la fin de la liste)
   lister_contacts_fournisseur_achat, ajouter_contact_fournisseur_achat, modifier_contact_fournisseur_achat, retirer_contact_fournisseur_achat, // 078 (N1) : les contacts d'un fournisseur
   noter_appel_negociation_achat, annuler_contact_negociation_achat]; // 079 (N2) : noter un appel, annuler un contact
