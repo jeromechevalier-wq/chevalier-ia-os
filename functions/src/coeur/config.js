@@ -118,6 +118,12 @@ export async function lireModulesEcran(donnees, { maintenant = Date.now } = {}) 
   return { etat, brut };
 }
 
+/** Les personnes de la maison (`[{ email, nom }]`), lues en lecture seule : « Faite par » du PDF des visites. Illisible ou absentes : liste vide. */
+export async function lirePersonnesEcran(donnees, { maintenant = Date.now } = {}) {
+  const { fiche, connue } = await lireFicheEcran(donnees, maintenant);
+  return connue && Array.isArray(fiche?.personnes) ? fiche.personnes : [];
+}
+
 /** A1 « Accepter ce nom » (22/12/2026) : la fiche Identité légale relue À NEUF (aucun cache), en lecture seule ; la porte des alias rejoue le contrôle « Destinataire » avec elle. */
 export async function lireFicheIdentiteLegale(donnees) {
   return donnees.document(COLLECTION_REGLAGES_MAISON, 'identite');

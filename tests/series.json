@@ -43,6 +43,7 @@
   ],
   "fonctions": [
     "visites-bureau.test.js",
+    "visites-pdf.test.js",
     "pdf-trop-gros.test.js",
     "recherche-commune.test.js",
     "achatsfactures-liste-de-choix.test.js",

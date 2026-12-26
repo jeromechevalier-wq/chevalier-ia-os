@@ -24,6 +24,8 @@ export const MESSAGE_LIEN_IMPOSSIBLE = 'Le lien de la photo n\'a pas pu être fa
 export const ACTIONS_LECTURE_VISITES = Object.freeze(['lister_clients', 'lister_demandes', 'lister_visites', 'lire_visite', 'lire_photo', 'lire_texte_origine']);
 export const ACTIONS_ECRITURE_VISITES = Object.freeze(['envoyer', 'corriger_texte', 'retirer_element', 'marquer_relue', 'modifier_demande', 'changer_demande']);
 export const ACTIONS_VISITES = Object.freeze([...ACTIONS_LECTURE_VISITES, ...ACTIONS_ECRITURE_VISITES]);
+/** La lecture du PDF (chemins des photos, adresse de la fiche du client) : HORS de ACTIONS_VISITES, permise seulement au service créé pour `visitesPdf` (base/visites-pdf.js). */
+export const ACTION_PDF = 'lire_pour_pdf';
 /** Décision 48 (MCP complet) : ce que l'assistant peut faire. `retirer_element` reste fermé (aucune porte ne remet un élément retiré). */
 export const ACTIONS_ASSISTANT_VISITES = Object.freeze([...ACTIONS_LECTURE_VISITES, 'envoyer', 'corriger_texte', 'marquer_relue', 'modifier_demande', 'changer_demande']);
 export const PROFILS_ECRITURE_VISITES = Object.freeze(['ecriture', 'complet']);
@@ -41,6 +43,7 @@ export const CLES_DEMANDE_VISITES = Object.freeze({
   lister_demandes: ['client_genre', 'client_id'],
   lister_visites: ['texte', 'jour_debut', 'jour_fin', 'limite', 'decalage'],
   lire_visite: ['visite_id'],
+  lire_pour_pdf: ['visite_id'],
   lire_photo: ['element_id'],
   lire_texte_origine: ['element_id'],
   envoyer: ['visite_id', 'element_id', 'genre', 'client_genre', 'client_id', 'demande_id', 'adresse', 'texte', 'texte_origine', 'latitude', 'longitude', 'photo'],
@@ -93,6 +96,11 @@ export const SQL_VISITES = Object.freeze({
   // Le texte d'origine (218) : rien pour un élément retiré ni pour une visite archivée.
   texte_origine: 'select e.texte, e.texte_origine from public.visites_elements e join public.visites v on v.espace_id = e.espace_id and v.id = e.visite_id'
     + ` where e.espace_id = ${ESPACE} and e.id = $1::uuid and e.genre = 'texte' and e.archive_le is null and v.archive_le is null`,
+  elements_pdf: 'select e.id as element_id, e.genre, e.texte, e.chemin from public.visites_elements e'
+    + ` where e.espace_id = ${ESPACE} and e.visite_id = $1::uuid and e.archive_le is null and e.genre in ('texte', 'photo') order by e.ordre`,
+  // L'adresse de la fiche du client, pour le cadre « Client » du PDF.
+  adresse_personne: `select adresse, code_postal, ville from public.crmsql_personnes where espace_id = ${ESPACE} and id = $1::uuid`,
+  adresse_organisation: `select adresse, code_postal, ville from public.crmsql_organisations where espace_id = ${ESPACE} and id = $1::uuid`,
   ouvrir_ecriture: 'select public.visites_ouvrir_ecriture($1::text)',
   texte_verrouille: `select texte from public.visites_elements where espace_id = ${ESPACE} and id = $1::uuid and genre = 'texte' and archive_le is null for update`,
   envoyer: 'select public.visite_envoyer($1::uuid, $2::text, $3::uuid, $4::uuid, $5::text, $6::uuid, $7::text, $8::text, $9::numeric, $10::numeric, $11::text, $12::text, $13::integer, $14::text) as r',
@@ -135,7 +143,7 @@ export function controlerDemandeVisites(action, d) {
     case 'lister_clients': return { texte: (texte(d.texte, 100) ?? '').trim(), limite: entier(d.limite, 1, LIMITE_MAX, 20), client_id: idFacultatif(d.client_id) };
     case 'lister_demandes': return { client_genre: parmi(d.client_genre, ['personne', 'organisation']), client_id: id(d.client_id) };
     case 'lister_visites': return { texte: (texte(d.texte, 100) ?? '').trim(), jour_debut: jour(d.jour_debut), jour_fin: jour(d.jour_fin), limite: entier(d.limite, 1, LIMITE_MAX, LIMITE_DEFAUT), decalage: entier(d.decalage, 0, 100_000, 0) };
-    case 'lire_visite': return { visite_id: id(d.visite_id) };
+    case 'lire_visite': case 'lire_pour_pdf': return { visite_id: id(d.visite_id) };
     case 'lire_photo': case 'lire_texte_origine': case 'retirer_element': return { element_id: id(d.element_id) };
     case 'corriger_texte': return { element_id: id(d.element_id), texte: texte(d.texte, TEXTE_MAX), texte_avant: texte(d.texte_avant, TEXTE_MAX) };
     case 'marquer_relue': { if (!absent(d.relue) && typeof d.relue !== 'boolean') throw invalide(); return { visite_id: id(d.visite_id), relue: d.relue !== false }; }
@@ -183,6 +191,13 @@ const PORTES = Object.freeze({
     if (!visite) throw new ErreurVisites('visite_introuvable', REFUS_VISITES.visite_introuvable.message);
     const elements = (await cx.interroger(SQL_VISITES.elements, [a.visite_id])).rows.map(({ cree_le: le, corrige, ...e }) => ({ ...e, ...(corrige === true ? { corrige: true } : {}), le: isoHeure(le) }));
     return { visite, elements };
+  },
+  lire_pour_pdf: async (cx, a) => {
+    const visite = (await cx.interroger(SQL_VISITES.visite, [a.visite_id])).rows[0];
+    if (!visite) throw new ErreurVisites('visite_introuvable', REFUS_VISITES.visite_introuvable.message);
+    const elements = (await cx.interroger(SQL_VISITES.elements_pdf, [a.visite_id])).rows;
+    const sql = visite.client_genre === 'personne' ? SQL_VISITES.adresse_personne : SQL_VISITES.adresse_organisation;
+    return { visite, elements, client: (await cx.interroger(sql, [visite.client_id])).rows[0] ?? null };
   },
   lire_texte_origine: async (cx, a) => {
     const ligne = (await cx.interroger(SQL_VISITES.texte_origine, [a.element_id])).rows[0];
@@ -261,7 +276,7 @@ export function creerVisitesOuvertes({ lireReglageModules, comptesTitulaires, jo
  * estCompteAutorise(email) (voies d'assistant, fermé par défaut), lireConnexion (adresse de la base, pour le lien
  * d'une photo rendu à l'assistant), comptesEssaiABlanc, journal, maintenant. `executer({ voie, email, mentions, profil, aBlanc? }, demande)` : une écriture d'assistant exige le profil.
  */
-export function creerVisitesBase({ lireConfiguration, ouvrirConnexion, moduleAllume = null, stockage = null, lireConnexion = null, estCompteAutorise = null, comptesEssaiABlanc = [], journal = () => {}, maintenant = Date.now }) {
+export function creerVisitesBase({ lireConfiguration, ouvrirConnexion, moduleAllume = null, stockage = null, lireConnexion = null, estCompteAutorise = null, comptesEssaiABlanc = [], journal = () => {}, maintenant = Date.now, actions = ACTIONS_VISITES }) {
   const titulaires = comptesEssaiABlancPropres(comptesEssaiABlanc);
   const acces = creerAccesBase({ ouvrirConnexion, maintenant, comptesEssaiABlanc: titulaires });
   const oui = async (f) => { try { return typeof f === 'function' && (await f()) === true; } catch { return false; } };
@@ -269,7 +284,7 @@ export function creerVisitesBase({ lireConfiguration, ouvrirConnexion, moduleAll
   async function executer(appelant, demande) {
     const debut = maintenant();
     const d = demande !== null && typeof demande === 'object' && !Array.isArray(demande) ? demande : {};
-    const action = ACTIONS_VISITES.includes(d.action) ? d.action : null;
+    const action = actions.includes(d.action) ? d.action : null;
     const noter = (statut, code) => journal({ action: action ?? 'inconnue', statut, ...(code ? { code: String(code).slice(0, 40) } : {}), dureeMs: maintenant() - debut });
     const echouer = (code, message) => { noter('refus', code); throw new ErreurVisites(code, message); };
     if (!VOIES_VISITES.includes(appelant?.voie)) echouer('voie_refusee', MESSAGE_ACCES_REFUSE);
@@ -295,7 +310,7 @@ export function creerVisitesBase({ lireConfiguration, ouvrirConnexion, moduleAll
     const identite = { voie: appelant.voie, utilisateur: email, ...(aBlanc ? { aBlanc: true } : {}) };
     let resultat;
     try {
-      resultat = await acces.dansTransaction(config, identite, ACTIONS_LECTURE_VISITES.includes(action), (cx) => PORTES[action](cx, a, { qui: email, config, stockage, aBlanc, assistant: VOIES_ASSISTANT.includes(appelant.voie), lireConnexion, maintenant }));
+      resultat = await acces.dansTransaction(config, identite, ACTIONS_LECTURE_VISITES.includes(action) || action === ACTION_PDF, (cx) => PORTES[action](cx, a, { qui: email, config, stockage, aBlanc, assistant: VOIES_ASSISTANT.includes(appelant.voie), lireConnexion, maintenant }));
     } catch (e) {
       let t;
       if (e instanceof ErreurVisites) t = { code: e.code, message: e.message, journal: e.code };
