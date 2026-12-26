@@ -563,7 +563,7 @@ async function ouvrirRappel(page, options = {}) {
   await ouvrir(page, 'reglages/echeances', options);
   const bloc = page.locator('[data-role="courriel-echeances"]');
   await expect(bloc).toBeVisible();
-  if ((await bloc.getAttribute('data-ouvert')) !== '1') await bloc.getByRole('button', { name: 'E-mail de rappel' }).click();
+  await expect(bloc).toHaveAttribute('data-ouvert', '1');   // déplié, comme le dessin
   return { bloc, champ: bloc.getByRole('textbox', { name: ADRESSES }), bouton: bloc.getByRole('switch') };
 }
 const reglages = (page) => appels(page, 'regler_courriel');
@@ -620,6 +620,8 @@ test('E4-6 rappel : pas branché (grisé), et on peut éteindre un rappel déjà
   await expect(lignes(page).first()).toBeVisible();
   await page.evaluate(() => { location.hash = '#/reglages/echeances'; });
   await expect(bouton).toHaveAttribute('aria-checked', 'true');
+  await expect(bloc).toContainText('L’envoi n’est pas encore branché dans cet espace.');
+  await expect(bloc).not.toContainText('Il part le lundi');
   await bouton.click();
   await expect(bouton).toHaveAttribute('aria-checked', 'false');
   await expect(bouton).toBeDisabled();
@@ -639,4 +641,28 @@ test('E4-6 rappel : allumé sans adresse (orange), dernier envoi daté, lecture 
   await page.evaluate(() => { window.__faux.panne = []; });
   await bloc.getByRole('button', { name: 'Réessayer' }).click();
   await expect(champ).toHaveValue('a@exemple.fr');
+});
+
+test('E4-6bis rappel : éteindre puis changer les adresses sans attendre ne rallume pas', async ({ page }) => {
+  const { champ, bouton } = await ouvrirRappel(page, { ...reglage({ courriel_actif: true, adresses: ['a@exemple.fr'] }), lent: ['regler_courriel'] });
+  await bouton.click();
+  await champ.fill('b@exemple.fr');
+  await champ.press('Enter');
+  await expect.poll(async () => (await reglages(page)).length).toBe(2);
+  await attendreCalme(page);
+  await expect(bouton).toHaveAttribute('aria-checked', 'false');
+  await expect(champ).toHaveValue('b@exemple.fr');
+  expect((await reglages(page)).map((c) => c.actif)).toEqual([false, false]);
+  await expect.poll(() => page.evaluate(() => window.__faux.courriel)).toMatchObject({ courriel_actif: false, adresses: ['b@exemple.fr'] });
+});
+
+test('E4-6 rappel : éteindre passe même avec une adresse fausse dans le champ', ATTENDUES, async ({ page }) => {
+  const { bloc, champ, bouton } = await ouvrirRappel(page, reglage({ courriel_actif: true, adresses: ['a@exemple.fr'] }));
+  await champ.fill('pas-une-adresse');
+  await bouton.click();
+  await expect(bouton).toHaveAttribute('aria-checked', 'false');
+  await expect(bloc.locator('[data-erreur="adresses-rappel"]')).toHaveText('Vérifie les adresses e-mail (10 au plus).');
+  await expect(champ).toHaveValue('pas-une-adresse');
+  expect((await reglages(page))[0]).toEqual({ actif: false, adresses: ['a@exemple.fr'], confirme: true });
+  expect(await page.evaluate(() => window.__faux.courriel)).toMatchObject({ courriel_actif: false, adresses: ['a@exemple.fr'] });
 });

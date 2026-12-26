@@ -249,6 +249,7 @@ export async function poserFauxEcheances(page, options = {}) {
       window.__appels.push({ methode: init.method, chemin: u.pathname, corps });
       const nom = /^\/action\/echeances_(\w+)$/.exec(u.pathname)?.[1];
       if (nom) {
+        if (o.lent?.includes(nom)) await new Promise((f) => { setTimeout(f, 600); });
         if (o.sansInstall) return refus(503, 'non_installe', 'Pas installé.');
         if (o.panne.includes(nom)) return refus(500, 'panne', 'Panne.');
         if (o.refus[nom]) return refus(o.refus[nom].statut, o.refus[nom].code, o.refus[nom].message);
