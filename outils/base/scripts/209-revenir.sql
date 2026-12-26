@@ -12,6 +12,7 @@ drop function if exists public.envois_ajouter(uuid, text, jsonb, text);
 drop function if exists public.envois_evenement(uuid, text, jsonb);
 drop function if exists public.regler_date_envois(date, text, uuid);
 drop function if exists public.envois_exiger_personne(text);
+drop function if exists public.envois_bons(uuid);
 drop function if exists public.envois_exiger_relie();
 drop function if exists public.envois_verrouiller();
 revoke all on public.envois_lots, public.envois_tiers, public.envois_tiers_parts, public.envois_evenements, public.rentabilite_reglages

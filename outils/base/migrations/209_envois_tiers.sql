@@ -219,13 +219,22 @@ select e.espace_id, e.id as envoi_id, e.ordre, e.lot_id, l.ordre as lot_ordre, l
   ) ev on true;
 comment on view public.v_envois_tiers is 'Chaque envoi avec son état calculé : prepare, non_parti, en_cours, a_verifier, refuse, envoye_verifie ou remplace.';
 
+-- Les bons d'une facture, comme « bons_de_facture » (100) mais déclarée STABLE : la version « volatile » empêchait le filtre sur UNE facture de descendre dans la vue
+-- (1,7 s au lieu de 0,08 s à 100 factures : scripts/209-volume.sql).
+create or replace function public.envois_bons(p_facture_id uuid) returns table(numero text, premiere_ligne integer, derniere_ligne integer, rang integer)
+language plpgsql stable
+set search_path = public, pg_temp as $$
+begin
+  return query select b.numero, b.premiere_ligne, b.derniere_ligne, b.rang from public.bons_de_facture(p_facture_id) b;
+end $$;
+
 -- Une rangée par part pas encore partie (et une par facture dont les contrôles ne sont pas finis). raison vide = elle peut partir.
 -- « Facture qui compte » : statut = 'acceptee' (la règle des Achats, v_td_factures_chantiers) ; v_td_factures écarte déjà les tests.
 -- Jamais : un avoir, une facture rejetée, sans numéro, de test, datée d'avant la date de départ.
 create or replace view public.v_envois_a_envoyer with (security_invoker = true) as
 with depart as (
   select distinct on (r.espace_id) r.espace_id, r.envois_depuis from public.rentabilite_reglages r order by r.espace_id, r.ordre desc
-), f as (
+), f as not materialized (   -- « not materialized » : un filtre sur UNE facture descend jusqu'ici (les verrous la relisent seule)
   select d.espace_id, t.facture_id as objet_id, btrim(t.numero) as numero, t.date_facture as date_objet, t.statut, t.montant_ht as montant_objet,
          t.fournisseur_affiche as fournisseur_nom, coalesce(e.fournisseur_id, fa.fournisseur_id, fs.id) as fournisseur_id
     from depart d
@@ -245,7 +254,7 @@ with depart as (
     from public.v_envois_tiers v join public.envois_tiers_parts p on p.espace_id = v.espace_id and p.envoi_id = v.envoi_id
    where v.etat = 'envoye_verifie'
 ), parts as (
-  select f.*, x.cle, x.ligne_id, coalesce(x.bon_numero, b.numero) as bon, x.ou, x.cible_id, x.categorie, x.sans_categorie, x.illisible, x.montant_ht, x.rang_ligne,
+  select f.*, x.cle, x.ligne_id, x.bon, x.ou, x.cible_id, x.categorie, x.sans_categorie, x.illisible, x.montant_ht, x.rang_ligne,
          coalesce(l.designation, case x.rangee when 'reste' then 'Reste non réparti' else 'Facture entière' end) as designation,
          coalesce(x.quantite, l.quantite, 1) as quantite, x.changee
     from f
@@ -257,15 +266,15 @@ with depart as (
                sum(a.part_montant_ht)::numeric(12,2) as montant_ht, sum(a.part_quantite) as quantite, min(a."position") as rang_ligne
           from (select * from public.v_affectation_lignes v where v.facture_id = f.objet_id offset 0) a
          group by a.ligne_id, a.rangee, a.ou, a.chantier_id
-      )
+      ), bons as materialized (select * from public.envois_bons(f.objet_id))   -- les bons de la facture, lus une fois
       -- R-1 : dès qu'UNE part déjà envoyée ne se retrouve pas à l'identique (même clé, même montant), TOUTE la facture attend : son argent a pu passer sur une autre clé
       -- (autre ligne, « reste:<chantier> »), et le filet du total ne le voit pas quand une part « aucun chantier » laisse de la place.
-      select a.*, exists (select 1 from deja g where g.espace_id = f.espace_id and g.objet_id = f.objet_id
+      select a.*, coalesce(a.bon_numero, (select bl.numero from bons bl where a.ligne_id is not null and a.rang_ligne between bl.premiere_ligne and bl.derniere_ligne order by bl.rang limit 1)) as bon,
+             exists (select 1 from deja g where g.espace_id = f.espace_id and g.objet_id = f.objet_id
                             and not exists (select 1 from actuel a2 where a2.cle = g.cle and a2.montant_ht = g.montant_ht)) as changee
         from actuel a
     ) x
     left join public.lignes_facture_detail l on l.id = x.ligne_id and l.facture_id = f.objet_id
-    left join lateral (select bl.numero from public.bons_de_facture(f.objet_id) bl where l."position" between bl.premiere_ligne and bl.derniere_ligne order by bl.rang limit 1) b on true
    where f.statut = 'acceptee' and x.ou <> 'aucun' and (x.illisible or x.montant_ht <> 0)
      and not exists (select 1 from deja g where g.espace_id = f.espace_id and g.objet_id = f.objet_id and g.cle = x.cle)
 ), tout as (
@@ -337,7 +346,7 @@ create or replace function public.envois_ajouter(p_lot uuid, p_connecteur text, 
 language plpgsql
 set search_path = public, pg_temp as $$
 declare v_espace text := public.espace_obligatoire(); v_objet uuid; v_numero text; v_origine text; v_four uuid; v_remplace uuid; v_ancien record; v_rang integer;
-        v_id uuid := gen_random_uuid(); p jsonb; v_i integer := 0; a record;
+        v_id uuid := gen_random_uuid(); p jsonb; v_i integer := 0;
 begin
   v_objet := (v ->> 'objet_id')::uuid; v_numero := btrim(v ->> 'numero_envoye'); v_origine := btrim(v ->> 'numero_origine');
   v_four := (v ->> 'fournisseur_id')::uuid; v_remplace := (v ->> 'remplace_id')::uuid;
@@ -391,14 +400,16 @@ begin
 
   -- B2 et B7, sur les deux chemins (R-2) : chaque part est revérifiée contre ce qui peut partir MAINTENANT. Un réessai aussi : « refusé » n'est plus un envoi vivant et
   -- « à vérifier » vient d'être clos par « remplace » (annulé avec la transaction si on refuse ici), donc la vue dit l'affectation du jour.
-  for p in select value from jsonb_array_elements(v -> 'parts') loop
-    select * into a from public.v_envois_a_envoyer s where s.espace_id = v_espace and s.objet_id = v_objet and s.cle = p ->> 'cle';
-    if not found or a.raison is not null or a.montant_ht is distinct from (p ->> 'montant_ht')::numeric or a.cible_ref is distinct from (p ->> 'cible_ref')
-       or a.cible_id is distinct from (p ->> 'cible_id')::uuid or a.categorie is distinct from (p ->> 'categorie')
-       or a.numero <> v_origine or a.fournisseur_id <> v_four then
-      raise exception 'Les achats ont changé depuis le récapitulatif : relis-le.' using errcode = 'P0001', detail = 'contenu_change';
-    end if;
-  end loop;
+  -- La vue est lue UNE fois pour la facture, pas une fois par part (elle est lente : délai de 10 s par requête).
+  if exists (
+       with a as materialized (select * from public.v_envois_a_envoyer s where s.espace_id = v_espace and s.objet_id = v_objet)
+       select 1 from jsonb_array_elements(v -> 'parts') x
+         left join a on a.cle = x.value ->> 'cle'
+        where a.cle is null or a.raison is not null or a.montant_ht is distinct from (x.value ->> 'montant_ht')::numeric or a.cible_ref is distinct from (x.value ->> 'cible_ref')
+           or a.cible_id is distinct from (x.value ->> 'cible_id')::uuid or a.categorie is distinct from (x.value ->> 'categorie')
+           or a.numero <> v_origine or a.fournisseur_id <> v_four) then
+    raise exception 'Les achats ont changé depuis le récapitulatif : relis-le.' using errcode = 'P0001', detail = 'contenu_change';
+  end if;
 
   -- B1 : le rang d'essai. Un envoi de ce numéro qui existe encore (ou a réussi) interdit le numéro.
   if exists (select 1 from public.v_envois_tiers t where t.espace_id = v_espace and t.connecteur = p_connecteur and t.fournisseur_id = v_four and t.numero_envoye = v_numero
@@ -522,11 +533,11 @@ grant insert on public.envois_evenements to robot_tiers;
 do $$
 declare f text;
 begin
-  foreach f in array array['envois_garde()', 'envois_verrouiller()', 'envois_exiger_personne(text)', 'envois_exiger_relie()', 'envois_ajouter(uuid, text, jsonb, text)',
+  foreach f in array array['envois_bons(uuid)', 'envois_garde()', 'envois_verrouiller()', 'envois_exiger_personne(text)', 'envois_exiger_relie()', 'envois_ajouter(uuid, text, jsonb, text)',
                            'envois_creer_lot(text, text, text, jsonb, text)', 'envois_noter(text, jsonb, text)', 'envois_evenement(uuid, text, jsonb)', 'regler_date_envois(date, text, uuid)'] loop
     execute format('revoke all on function public.%s from public, porte, indicateurs, robot_reflets, robot_courrier, robot_lecture, robot_tiers', f);
   end loop;
-  foreach f in array array['envois_verrouiller()', 'envois_exiger_personne(text)', 'envois_exiger_relie()', 'envois_ajouter(uuid, text, jsonb, text)',
+  foreach f in array array['envois_bons(uuid)', 'envois_verrouiller()', 'envois_exiger_personne(text)', 'envois_exiger_relie()', 'envois_ajouter(uuid, text, jsonb, text)',
                            'envois_creer_lot(text, text, text, jsonb, text)', 'envois_noter(text, jsonb, text)', 'regler_date_envois(date, text, uuid)'] loop
     execute format('grant execute on function public.%s to porte', f);
   end loop;

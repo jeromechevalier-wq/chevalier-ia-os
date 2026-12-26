@@ -30,6 +30,9 @@ const SQL_A_ENVOYER = `select objet_id, numero, date_objet::text as date_objet, 
 const COLONNES_ENVOI = `envoi_id, lot_id, lot_quand, qui, voie, connecteur, objet_id, numero_origine, numero_envoye, fournisseur_id, fournisseur_nom, date_objet::text as date_objet, etat, parti,
   nb_introuvables, introuvables_ecartes, detail_parti, detail_dernier, dernier_type, montant_ht, nb_parts, verifie_le, contenu`;
 const SQL_ENVOIS = `select ${COLONNES_ENVOI} from public.v_envois_tiers order by lot_ordre desc, ordre limit 1000`;
+// Lus à part : un « à vérifier » ancien, ou un vieux lot demandé, ne disparaît pas derrière les 1 000 derniers envois.
+const SQL_A_VERIFIER = `select ${COLONNES_ENVOI} from public.v_envois_tiers where etat = 'a_verifier' order by lot_ordre desc, ordre`;
+const SQL_DU_LOT = `select ${COLONNES_ENVOI} from public.v_envois_tiers where lot_id = $1 order by ordre`;
 const SQL_ENVOI = `select ${COLONNES_ENVOI} from public.v_envois_tiers where envoi_id = $1`;
 const SQL_PARTS = `select p.envoi_id, p.cle, p.ligne_id, p.cible_id, p.cible_ref, coalesce(c.nom, 'Stock') as cible_nom, c.code as cible_code, p.categorie, p.designation, p.quantite, p.montant_ht
   from public.envois_tiers_parts p left join public.chantiers c on c.id = p.cible_id where p.envoi_id = any ($1::uuid[]) order by p.envoi_id, p.rang`;
@@ -152,10 +155,16 @@ export function creerServiceEnvois({ lireConfiguration, ouvrirConnexion, lireMod
   }
 
   async function ecrireUn(config, e, qui, mots) {
-    await robot(config, (cx) => evenement(cx, e.envoi_id, 'appel_lance'));
     const debut = maintenant();
+    // L'échange d'abord, « appel lancé » ensuite : si l'historique est en panne, l'envoi reste « préparé » (rien n'est parti) et non « à vérifier ».
     const id = await echange(config, 'envoi', qui);
     const detail = { lot: e.lot_id, envoi: e.envoi_id, appel: 'ecrire', essais: 1 };
+    try {
+      await robot(config, (cx) => evenement(cx, e.envoi_id, 'appel_lance'));
+    } catch (err) {
+      await conclure(config, id, debut, { resultat: 'echec', raison: 'base', detail }).catch(() => {});
+      throw err;
+    }
     let r;
     try {
       // Les mots de confirmation : ceux du bouton, le compte, le jour. Jamais un texte libre venu du navigateur.
@@ -206,26 +215,35 @@ export function creerServiceEnvois({ lireConfiguration, ouvrirConnexion, lireMod
       const p = await composer(cx, d);
       if (p.empreinte !== d.empreinte || (d.mots !== undefined && d.mots !== p.mots)) throw new ErreurPorte(409, 'contenu_change', MESSAGE_CONTENU_CHANGE);
       const id = (await cx.interroger(SQL_LOT, [connecteur.code, p.empreinte, p.mots, JSON.stringify(p.envois), qui])).rows[0].id;
-      const crees = (await lignesDe(cx, SQL_ENVOIS)).filter((e) => e.lot_id === id);
+      const crees = await lignesDe(cx, SQL_DU_LOT, [id]);
       const sesParts = await lignesDe(cx, SQL_PARTS, [crees.map((e) => e.envoi_id)]);
       return { lot: id, envois: crees, mots: p.mots, parts: sesParts };
     });
     // 2. L'envoi des données, l'une après l'autre. Au-delà du budget, plus aucune écriture : ce qui n'est pas parti le dit.
     const aRelire = [];
+    // Une panne sur une facture n'arrête jamais le lot : son état se calcule de ce qui a été noté (« pas partie » ou « à vérifier »), jamais de renvoi.
+    const sansArreter = async (envoi, travail) => {
+      try { return await travail(); } catch (err) { journal({ evenement: 'envois_panne', envoi, code: typeof err?.code === 'string' ? err.code : 'autre' }); return undefined; }
+    };
     const marge = connecteur.limites.delaiEcritureMs + connecteur.limites.delaiRelectureMs;
     for (const [i, e] of envois.entries()) {
-      if (maintenant() - debut > Math.max(0, budgetMs - marge)) {
-        await robot(config, (cx) => evenement(cx, e.envoi_id, 'non_parti'));
+      const pause = i > 0 ? connecteur.limites.pauseMs : 0;
+      if (maintenant() - debut + pause > Math.max(0, budgetMs - marge)) {
+        await sansArreter(e.envoi_id, () => robot(config, (cx) => evenement(cx, e.envoi_id, 'non_parti')));
         continue;
       }
-      if (i > 0 && connecteur.limites.pauseMs) await attendre(connecteur.limites.pauseMs);
-      if (await ecrireUn(config, e, qui, mots)) aRelire.push(e.envoi_id);
+      if (pause) await attendre(pause);
+      // En panne après l'appel, on ne sait pas : la relecture tranchera.
+      if ((await sansArreter(e.envoi_id, () => ecrireUn(config, e, qui, mots))) !== false) aRelire.push(e.envoi_id);
     }
-    // 3. La vérification là-bas.
+    // 3. La vérification là-bas : aucune relecture ne commence si elle peut finir après le budget (la porte coupe à 120 secondes).
     for (const envoi of aRelire) {
-      const [e] = await ecran(true, (cx) => lignesDe(cx, SQL_ENVOI, [envoi]));
-      if (maintenant() - debut > budgetMs) await robot(config, (cx) => evenement(cx, envoi, 'a_verifier', { sans_reponse: true }));
-      else await relireUn(config, e, parts.filter((p) => p.envoi_id === envoi), qui);
+      await sansArreter(envoi, async () => {
+        const [e] = await ecran(true, (cx) => lignesDe(cx, SQL_ENVOI, [envoi]));
+        if (!['en_cours', 'a_verifier'].includes(e.etat)) return; // jamais appelé : rien à relire
+        if (maintenant() - debut > Math.max(0, budgetMs - connecteur.limites.delaiRelectureMs)) await robot(config, (cx) => evenement(cx, envoi, 'a_verifier', { sans_reponse: true }));
+        else await relireUn(config, e, parts.filter((p) => p.envoi_id === envoi), qui);
+      });
     }
     return { lot_id: lot };
   }
@@ -240,16 +258,16 @@ export function creerServiceEnvois({ lireConfiguration, ouvrirConnexion, lireMod
     ...(parts ? { parts: parts.filter((p) => p.envoi_id === e.envoi_id).map((p) => ({ ...versPart(p), cible_nom: p.cible_nom, cible_code: p.cible_code })) } : {}),
   });
 
-  async function envoisAvecParts(cx, choisir) {
-    const envois = choisir(await lignesDe(cx, SQL_ENVOIS));
+  async function envoisAvecParts(cx, choisir, sql = SQL_ENVOIS, valeurs = []) {
+    const envois = choisir(await lignesDe(cx, sql, valeurs));
     const parts = envois.length ? await lignesDe(cx, SQL_PARTS, [envois.map((e) => e.envoi_id)]) : [];
     return envois.map((e) => versEnvoi(e, parts));
   }
 
   /** Le lot demandé, sinon le dernier né d'un clic. */
   async function etatDuLot(cx, lot) {
-    const choisir = (tous) => { const id = lot ?? tous.find((e) => e.voie === 'clic')?.lot_id; return tous.filter((e) => e.lot_id === id); };
-    const envois = await envoisAvecParts(cx, choisir);
+    const id = lot ?? (await lignesDe(cx, SQL_ENVOIS)).find((e) => e.voie === 'clic')?.lot_id;
+    const envois = id ? await envoisAvecParts(cx, (tous) => tous, SQL_DU_LOT, [id]) : [];
     if (!envois.length) return { lot_id: null, envois: [], termine: true };
     const reste = (await lireParts(cx)).filter((l) => !l.raison);
     for (const e of envois) {
@@ -269,7 +287,7 @@ export function creerServiceEnvois({ lireConfiguration, ouvrirConnexion, lireMod
         if (mode !== 'relie') return { mode };
         const depart = (await lignesDe(cx, SQL_DEPART))[0]?.jour ?? null;
         const lignes = await lireParts(cx);
-        const aVerifier = await envoisAvecParts(cx, (tous) => tous.filter((e) => e.etat === 'a_verifier'));
+        const aVerifier = await envoisAvecParts(cx, (tous) => tous, SQL_A_VERIFIER);
         const lot = await etatDuLot(cx, null);
         return {
           mode, depart, peut_regler: titulaire, branche: connecteur !== null, libelles: connecteur?.libelles ?? null,

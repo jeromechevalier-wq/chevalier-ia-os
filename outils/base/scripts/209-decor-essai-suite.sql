@@ -123,6 +123,8 @@ reset role; select pg_temp.facture('F-9', array[190], pg_temp.id('A'));
 reset role; select pg_temp.facture('F-10', array[200], pg_temp.id('A'));
 reset role; select pg_temp.facture('F-11', array[210], pg_temp.id('A'));
 reset role; select pg_temp.facture('F-12', array[220], pg_temp.id('A'));
+reset role; select pg_temp.facture('F-14', array[250], pg_temp.id('A'));
+reset role; select pg_temp.facture('F-15', array[260], pg_temp.id('A'));
 -- Une facture dont la seconde ligne est rangée sur « Stock ».
 reset role; select pg_temp.facture('F-13', array[230, 240], pg_temp.id('A'));
 select pg_temp.voie_personne();
