@@ -28,6 +28,11 @@ export const donnees = Object.freeze({
   exporter: () => action('exporter'),
   lireReglagesCourriel: () => action('lire_reglages'),
   reglerCourriel: (actif, adresses) => ecrire('regler_courriel', { actif, adresses }),
+  salaries: () => action('lire_salaries'),
+  dossierSalarie: (personne_id) => action('lire_dossier_salarie', { personne_id }),
+  reglerDossier: (personne_id, champs) => ecrire('regler_dossier', { personne_id, ...champs }),
+  nonConcerne: (document_id, cible_id) => ecrire('poser_non_concerne', { document_id, cible_id }),
+  remettreConcerne: (document_id, cible_id) => ecrire('remettre_concerne', { document_id, cible_id }),
 });
 
 export const TEXTE_PAS_INSTALLE = 'Les échéances ne sont pas encore installées dans cet espace.';
