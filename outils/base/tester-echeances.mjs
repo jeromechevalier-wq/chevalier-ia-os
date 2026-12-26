@@ -68,6 +68,7 @@ try {
   const service = ec.creerServiceEcheances({
     lireConfiguration: configuration, ouvrirConnexion: ouvrir, stockage, estCompteAutorise: async (e) => e === QUI,
     lireReglageModules: async () => ({ etat: 'present', brut: ['echeances'] }), modulesActifs: (b) => b, journal: (e) => journal.push(e),
+    adresseBase: async () => 'https://porte.exemple.test',
   });
   // Le compteur du menu, par la vraie porte des compteurs et la vraie vue des états.
   const cm = await import(pathToFileURL(path.join(RACINE_DEPOT, 'functions/src/base/compteurs-menu.js')));
@@ -200,6 +201,22 @@ try {
     assert.equal(typeof (await appeler('echeances_compteur', {}, assistant)).a_traiter, 'number');
     assert.equal((await appeler('echeances_creer_famille', { nom: 'Par l\'assistant', confirme: true }, assistant)).ecrit, true);
     assert.ok(!JSON.stringify(journal).includes('inventé'));
+  });
+  await verifier('E5-3 : par l\'assistant, « qui » = l\'e-mail et « par où » = la voie de l\'assistant', async () => {
+    const assistant = { voie: 'assistant_claude', email: QUI, profil: 'ecriture' };
+    const { id } = await appeler('echeances_creer_famille', { nom: 'Par Claude', confirme: true }, assistant);
+    const lu = psql('plan', ['-A', '-t', '-c', `select cree_par || '|' || par_ou from public.echeances_familles where id = '${id}'`]).stdout.trim();
+    assert.equal(lu, `${QUI}|assistant:claude`);
+  });
+  await verifier('E5-10 : lien d\'un fichier présent ; retiré, aucun lien et aucune trace d\'ouverture de plus', async () => {
+    const assistant = { voie: 'assistant_claude', email: QUI, profil: 'ecriture' };
+    const [fiche] = (await appeler('echeances_lire_liste')).fiches;
+    const { fichier_id: id } = await ecrire('echeances_joindre_fichier', { fiche_id: fiche.id, nom: 'lien.pdf', contenu: Buffer.concat([PDF, Buffer.from('lien')]).toString('base64') });
+    assert.match((await appeler('echeances_lien_fichier', { fichier_id: id }, assistant)).lien, /token=/);
+    await ecrire('echeances_retirer_fichier', { fichier_id: id });
+    const avant = compter('echeances_ouvertures');
+    await refuse(appeler('echeances_lien_fichier', { fichier_id: id }, assistant), 'fichier_introuvable');
+    assert.equal(compter('echeances_ouvertures'), avant);
   });
   await verifier('la routine de l\'e-mail sur la vraie base : envoi unique par semaine, aucun salarié, des nombres seulement', async () => {
     const mail = await import(pathToFileURL(path.join(RACINE_DEPOT, 'functions/src/base/echeances-courriel.js')));

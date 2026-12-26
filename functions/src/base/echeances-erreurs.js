@@ -66,6 +66,7 @@ export const REFUS_SERVICE_ECHEANCES = Object.freeze({
   non_installe: [503, MESSAGE_PAS_INSTALLE],
   base_injoignable: [503, MESSAGE_SOUCI],
   stockage_en_panne: [503, 'Le rangement des fichiers ne répond pas : réessaie dans un instant. L\'échéance, elle, est bien enregistrée.'],
+  lien_impossible: [503, 'Le lien du fichier n\'a pas pu être fabriqué : ouvre la fiche à l\'écran.'],
   fichier_refuse: [400, 'Ce fichier n\'est pas un PDF lisible.'],
   fichier_trop_gros: [400, 'Ce fichier dépasse 10 Mo.'],
   personne_introuvable: [404, 'Cette personne n\'existe pas.'],
