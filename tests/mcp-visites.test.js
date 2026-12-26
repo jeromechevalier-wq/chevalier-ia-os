@@ -8,7 +8,7 @@ import { creerGestionnaire } from '../functions/src/mcp/gestionnaire.js';
 import { outilsDeLaMaison } from '../functions/src/mcp/outils-maison.js';
 import { OUTILS } from '../functions/src/mcp/outils/index.js';
 import { OUTILS_VISITES } from '../functions/src/mcp/outils/visites.js';
-import { creerVisitesBase, SQL_VISITES } from '../functions/src/base/visites-base.js';
+import { creerVisitesBase, creerVisitesOuvertes, SQL_VISITES } from '../functions/src/base/visites-base.js';
 import { creerAssistantVisites, identifiantPhoto } from '../functions/src/base/visites-assistant.js';
 import { creerGestionnaireDepot, DUREE_DEPOT_MS, ESSAIS_PAR_LIEN, TAILLE_DEPOT_MAX_OCTETS } from '../functions/src/coeur/depot-lien.js';
 import { creerGestionnaireBasePorte, validerConfiguration, jetonLienValide, DOSSIERS } from '../functions/src/base/porte-base.js';
@@ -108,7 +108,7 @@ async function demarrer({ ecran = { modules: ['visites'] }, pg = fausseBase() } 
   let panne = false;
   const stockage = { ecrire: async (b, nom, contenu) => { if (panne) throw new Error('panne'); fichiers.set(nom, contenu); }, lire: async () => null };
   const visitesBase = creerVisitesBase({
-    lireConfiguration: async () => CONFIG, ouvrirConnexion: pg.ouvrir, moduleAllume: async () => true, stockage,
+    lireConfiguration: async () => CONFIG, ouvrirConnexion: pg.ouvrir, moduleAllume: creerVisitesOuvertes({ lireReglageModules: () => lireReglageMaisonEcran(donnees), comptesTitulaires: [TITULAIRE] }), stockage,
     lireConnexion: async () => ({ adresseBase: 'https://base.exemple.test' }), estCompteAutorise: async (e) => [ALICE, TITULAIRE].includes(e),
   });
   const fiches = [];
@@ -276,6 +276,25 @@ describe('Visites par l\'assistant', () => {
     assert.equal(r.isError, true);
     assert.match(r.texte, /Élément introuvable/);
     assert.match(SQL_VISITES.texte_origine, /e\.archive_le is null and v\.archive_le is null/); // visite archivée aussi (vraie base : tester-visites.mjs)
+  });
+
+  test('VA-8 « affaires » réservé : les visites par l\'assistant sont au seul titulaire, aux appels et au dépôt', async () => {
+    const s = await demarrer();
+    const demande = await s.ok('demander_lien_photos_visite', { visite_id: V });
+    const { lien } = await s.oui('demander_lien_photos_visite', demande);
+    Object.assign(s.collections.reglages_maison[0], { modules_jerome_seul: ['affaires'], comptes_jerome_seul: [TITULAIRE] });
+    viderCacheConfigurationMaison();
+    const depot = await s.envoyerPhoto(lien, photo(1));
+    assert.equal(depot.statut, 403);
+    assert.match(depot.corps.erreur, /Accès/);
+    const noms = async (j) => (await s.lister(j)).filter((n) => n.includes('visite'));
+    assert.deepEqual(await noms(ALICE_J), []);
+    assert.equal((await noms(TITULAIRE_J)).length, OUTILS_VISITES.length);
+    const lecture = { action: 'lister_visites' };
+    await assert.rejects(s.assistant.executer({ voie: 'assistant', email: ALICE, profil: 'complet' }, lecture));
+    await s.ok('lister_visites', {}, TITULAIRE_J);
+    const sien = await s.oui('demander_lien_photos_visite', await s.ok('demander_lien_photos_visite', { visite_id: V }, TITULAIRE_J), TITULAIRE_J);
+    assert.equal((await s.envoyerPhoto(sien.lien, photo(1))).statut, 200);
   });
 
   test('VA-6 bis visite existante : récapitulatif tiré de la visite ; client ou demande différents à la confirmation : rien d\'écrit', async () => {
