@@ -113,7 +113,7 @@ export function boutonVue({ nom, groupes = [], courante = null, surChoix, surEnr
  * quand des filtres sont posés. `majCompte(n)` met la pastille à jour ; `petit` donne la version compacte (titre d'un bloc).
  */
 export function boutonFiltres({ auClic, petit = false }) {
-  const element = h('button', { type: 'button', class: `bouton bouton-secondaire${petit ? ' bouton-petit' : ''}`, 'data-action': 'filtres', onclick: auClic });
+  const element = h('button', { type: 'button', class: `bouton bouton-secondaire${petit ? ' bouton-petit' : ''}`, 'data-action': 'filtres', 'aria-haspopup': 'dialog', onclick: auClic });
   function majCompte(n = 0) {
     remplir(element, icone('funnel', { taille: 16 }), 'Filtres', n ? h('span', { class: 'compteur-filtres' }, String(n)) : null);
   }
@@ -127,7 +127,7 @@ export function boutonFiltres({ auClic, petit = false }) {
  */
 export function boutonColonnes({ auClic }) {
   const zoneInfo = h('span', { class: 'bouton-colonnes-info', dataset: { role: 'colonnes-info' } });
-  const bouton = h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'colonnes' }, onclick: () => auClic() }, icone('columns-3', { taille: 16 }), 'Colonnes');
+  const bouton = h('button', { type: 'button', class: 'bouton bouton-secondaire', 'aria-haspopup': 'dialog', dataset: { action: 'colonnes' }, onclick: () => auClic() }, icone('columns-3', { taille: 16 }), 'Colonnes');
   return { element: h('span', { class: 'bouton-colonnes' }, bouton, zoneInfo), bouton, majInfo: (texte) => remplir(zoneInfo, texte ? iconeInfo(texte, 'Colonnes') : null) };
 }
 

@@ -123,7 +123,7 @@ export function cartesTiers(page, { compte = null, lecture = false } = {}) {
     const nomIci = (l) => [l.code, l.nom].filter(Boolean).join(' · ');
     const rangeeLabas = (l) => {
       let choisi = null;
-      const bouton = h('button', { type: 'button', class: 'bouton bouton-secondaire', disabled: true, dataset: { action: 'relier' }, onclick: () => geste(() => donnees.relierChantier(l.chantier_ref, choisi.id), T.relieFait) }, T.relier);
+      const bouton = h('button', { type: 'button', class: 'bouton bouton-secondaire', disabled: true, 'aria-label': `${T.relier} : ${l.nom || l.chantier_ref}`, dataset: { action: 'relier' }, onclick: () => geste(() => donnees.relierChantier(l.chantier_ref, choisi.id), T.relieFait) }, T.relier);
       const champ = champIntelligent({ etiquette: `${T.choisir} : ${l.nom}`, placeholder: T.choisir, ouvrirAuFocus: true,
         fournir: (saisie) => ({ resultats: ici.filter((c) => chantierCorrespond(saisie, c)).map((c) => ({ id: c.chantier_id, libelle: nomIci(c), sousTitre: c.client || undefined })) }),
         surChoix: (c) => { choisi = c; bouton.disabled = !c; } });
@@ -131,7 +131,7 @@ export function cartesTiers(page, { compte = null, lecture = false } = {}) {
         h('td', {}, h('strong', { class: 'rentabilite-nom' }, l.nom || l.chantier_ref), l.client ? h('span', { class: 'rentabilite-numero' }, l.client) : null),
         statut(l),
         h('td', { class: 'rentabilite-choix' }, lecteur ? null : champ.element),
-        h('td', { class: 'rentabilite-gestes' }, lecteur ? null : [bouton, h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'creer-ici' }, onclick: () => geste(() => donnees.creerEtRelier(l.chantier_ref), T.creeFait) }, T.creerIci)])), l);
+        h('td', { class: 'rentabilite-gestes' }, lecteur ? null : [bouton, h('button', { type: 'button', class: 'bouton bouton-secondaire', 'aria-label': `${T.creerIci} : ${l.nom || l.chantier_ref}`, dataset: { action: 'creer-ici' }, onclick: () => geste(() => donnees.creerEtRelier(l.chantier_ref), T.creeFait) }, T.creerIci)])), l);
     };
     const statut = (l) => h('td', { dataset: { role: 'statut' } }, h('span', { class: 'rentabilite-pastille' }, l.statut === 'archive' ? 'Archivé' : STATUTS.find((s) => s.id === l.statut)?.libelle ?? 'Statut inconnu'));
     const filtrables = []; // [rangée, chantier] : la frappe cache des rangées sans rien redessiner (les choix en cours restent)
@@ -160,7 +160,7 @@ export function cartesTiers(page, { compte = null, lecture = false } = {}) {
       relies.length ? h('details', { dataset: { role: 'relies' } }, h('summary', {}, `${T.relies} (${relies.length})`),
         tableau('relies', ['Chantier du logiciel de chantier', 'Chantier d\'ici', ''], relies.map((l) => h('tr', { dataset: { ref: l.chantier_ref } },
           h('td', {}, l.nom || l.chantier_ref), h('td', {}, [l.chantier_code, l.chantier_nom].filter(Boolean).join(' · ')),
-          h('td', { class: 'rentabilite-gestes' }, lecteur ? null : h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'delier' }, onclick: () => geste(() => donnees.delierChantier(l.chantier_ref), T.delieFait) }, T.delier)))))) : null);
+          h('td', { class: 'rentabilite-gestes' }, lecteur ? null : h('button', { type: 'button', class: 'bouton bouton-secondaire', 'aria-label': `${T.delier} : ${l.nom || l.chantier_ref}`, dataset: { action: 'delier' }, onclick: () => geste(() => donnees.delierChantier(l.chantier_ref), T.delieFait) }, T.delier)))))) : null);
     filtrer();
   }
 
@@ -215,7 +215,7 @@ export function cartesTiers(page, { compte = null, lecture = false } = {}) {
       h('td', {}, GENRES[l.genre] ?? l.genre),
       h('td', {}, lanceParFr(l)),
       h('td', { dataset: { role: 'resultat' } }, h('span', { class: l.resultat === 'partiel' ? 'rentabilite-a-faire' : probleme ? 'rentabilite-surligne' : '' }, RESULTATS[l.resultat] ?? l.resultat),
-        probleme ? [' ', h('button', { occupe: false, type: 'button', class: 'bouton bouton-discret bouton-petit', 'aria-expanded': String(ouvert), dataset: { action: 'deplier' }, onclick: basculer }, icone(ouvert ? 'chevron-up' : 'chevron-down', { taille: 14 }), 'Détail')] : null),
+        probleme ? [' ', h('button', { occupe: false, type: 'button', class: 'bouton bouton-discret bouton-petit', 'aria-expanded': String(ouvert), 'aria-label': `Détail : ${GENRES[l.genre] ?? l.genre} du ${quandFr(l.quand)}`, dataset: { action: 'deplier' }, onclick: basculer }, icone(ouvert ? 'chevron-up' : 'chevron-down', { taille: 14 }), 'Détail')] : null),
       h('td', { class: 'montant' }, dureeFr(l.duree_ms)),
       h('td', { class: 'montant' }, l.nb_lus === null || l.nb_lus === undefined ? '' : Number(l.nb_lus).toLocaleString('fr-FR')));
     if (!ouvert) return [tr];

@@ -59,7 +59,7 @@ export function creerCaseFiche({ libelle = '', donnees, surChange, textes = null
   let redessine = false;   // vrai le temps de remplacer la liste (le focusout de la rangée des types ne ferme alors rien)
 
   const saisie = h('input', { type: 'text', class: 'champ champ-intelligent-saisie case-fiche-ecrire', role: 'combobox', 'aria-expanded': 'false', 'aria-controls': `${id}-liste`, 'aria-autocomplete': 'list',
-    'aria-required': obligatoire ? 'true' : null, autocomplete: 'off', maxlength: NOM_MAX, placeholder: T.tapeUnNom, dataset: { role: 'saisie-avec-qui' } });
+    'aria-required': obligatoire ? 'true' : null, 'aria-label': libelle || null, autocomplete: 'off', maxlength: NOM_MAX, placeholder: T.tapeUnNom, dataset: { role: 'saisie-avec-qui' } });
   const marque = h('span', { class: 'case-fiche-pastilles', dataset: { role: 'choisi' }, hidden: true });
   const liste = h('ul', { class: 'suggestions', id: `${id}-liste`, role: 'listbox', hidden: true, dataset: { role: 'liste-avec-qui' } });
   const zoneBloc = h('div', { class: 'pile', dataset: { role: 'zone-creation' } });

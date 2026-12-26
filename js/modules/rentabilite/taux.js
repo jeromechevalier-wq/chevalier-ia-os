@@ -42,7 +42,7 @@ export function carteTaux(page, { compte = null, lecture = false } = {}) {
     // occupe: false : le bouton ouvre une fenêtre et attend la personne
     const nom = `Modifier : ${T.taux.toLowerCase()} de ${r.nom}`;
     const stylo = lecteur || r.taux === null ? null : h('button', { occupe: false, type: 'button', class: 'bouton-icone rentabilite-stylo', 'aria-label': nom, title: T.changer, dataset: { action: 'changer-taux' }, onclick: () => { void changer(r); } }, icone('pencil', { taille: 14 }));
-    const donner = lecteur || r.taux !== null ? null : h('button', { occupe: false, type: 'button', class: 'bouton bouton-principal', dataset: { action: 'donner-taux' }, onclick: () => { void changer(r); } }, T.donner);
+    const donner = lecteur || r.taux !== null ? null : h('button', { occupe: false, type: 'button', class: 'bouton bouton-principal', 'aria-label': `${T.donner} : ${r.nom}`, dataset: { action: 'donner-taux' }, onclick: () => { void changer(r); } }, T.donner);
     return h('tr', { dataset: { personne: r.id } },
       h('td', { class: 'rentabilite-fort' }, r.nom),
       h('td', { class: 'montant' }, h('span', { dataset: { role: 'taux' } }, r.tauxFr || manque(T.taux)), stylo),

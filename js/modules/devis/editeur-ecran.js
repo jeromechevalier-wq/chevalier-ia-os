@@ -1809,7 +1809,7 @@ export function rendreEditeurDevis(conteneur, id, { voir = false } = {}) {
     const titre = h('h3', { class: 'titre-bloc' }, 'Gestion des déchets');
     if (!ouvert) {
       const phrases = lignesDechets();
-      const bouton = h('button', { type: 'button', class: 'bouton-lien', dataset: { action: 'definir-dechets' }, onclick: () => dessinerDechets(true) }, phrases.length ? 'Modifier' : 'Définir');
+      const bouton = h('button', { type: 'button', class: 'bouton-lien', 'aria-label': `${phrases.length ? 'Modifier' : 'Définir'} : gestion des déchets`, dataset: { action: 'definir-dechets' }, onclick: () => dessinerDechets(true) }, phrases.length ? 'Modifier' : 'Définir');
       remplir(bloc, h('div', { class: 'titre-ligne' }, titre, bouton),
         phrases.length
           ? h('div', { class: 'dechets-phrases', dataset: { valeur: 'dechets' } }, phrases.map((l) => h('div', { dataset: { dechetsLigne: '' } }, l)))
