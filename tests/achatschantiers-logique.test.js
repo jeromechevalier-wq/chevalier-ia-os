@@ -503,3 +503,13 @@ describe('verrous du module', () => {
     }
   });
 });
+
+test('fin prévue avant le début : refusée par la fenêtre et par le stylo ; des dates déjà inversées ne bloquent pas un autre champ', async () => {
+  const M = await import('../js/modules/achatscommun/chantiers-logique.js');
+  const base = { ...M.CHAMPS_VIDES, nom: 'Chantier A', date_debut: '2026-12-10', date_fin_prevue: '2026-12-01' };
+  for (const creation of [true, false]) expect(M.verifierChantier(base, creation)).toBe(M.MESSAGE_DATES_INVERSEES);
+  expect(M.verifierChantier({ ...base, date_fin_prevue: '2026-12-10' }, true)).toBe(null);
+  const ancien = { nom: 'Chantier A', statut: 'en_cours', date_debut: '2026-12-10', date_fin_prevue: '2026-12-01' };
+  expect(M.saisieChamp(ancien, { nom: 'Chantier B' }).probleme).toBe(null);
+  expect(M.saisieChamp(ancien, { date_debut: '2026-12-05' }).probleme).toBe(M.MESSAGE_DATES_INVERSEES);
+});

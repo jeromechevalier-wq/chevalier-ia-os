@@ -251,7 +251,7 @@ test('A3 données manquantes : « – ⓘ » avec la bulle, les blocs gardent le
   await expect(cles.locator('[data-chiffre="pct"] [data-role="donnee-manquante"]')).toBeVisible();
   await expect(cles.locator('[data-role="niveau-budget"] [data-role="donnee-manquante"]')).toBeVisible();
   await cles.locator('[data-chiffre="budget"] [data-role="donnee-manquante"]').click(); // la bulle dit pourquoi
-  await expect(page.getByText('Budget non renseigné : saisis-le avec « Modifier ».').first()).toBeVisible();
+  await expect(page.getByText('Budget non renseigné : saisis-le avec son stylo.').first()).toBeVisible();
   await capturerHaut(page, 'A3-donnee-manquante-ordinateur', 620);
   await page.keyboard.press('Escape');
   // aucune facture : le bloc reste, avec sa phrase ; aucune dépense : idem
@@ -336,21 +336,17 @@ test('A5 une facture reliée s’ouvre en sous-onglet partagé', async ({ page }
   expect(await noms(page)).toEqual([TITRE_CHANTIER]);
 });
 
-test('A6 Modifier ouvre la fenêtre existante et la fiche se met à jour ; Archiver garde son geste', async ({ page }) => {
+test('A6 le stylo du nom : la fiche et l’onglet se mettent à jour ; Archiver garde son geste', async ({ page }) => {
   await demarrer(page);
   await versLaListe(page);
   await carte(page, 'c1').locator('.carte-titre').click();
   await attendreFiche(page);
   const fiche = page.locator(FICHE_CH);
-  await fiche.locator('[data-action="modifier-chantier"]').click();
-  const fenetre = page.locator('.voile-dialogue .dialogue');
-  await expect(fenetre).toBeVisible();
-  await expect(fenetre).toContainText('Modifier le chantier');
-  await expect(fenetre.locator('[data-role="chantier-chiffres"]')).toHaveCount(0); // les chiffres sont sur la fiche, plus dans la fenêtre
-  await expect(fenetre.locator('[data-champ="code"]')).toHaveAttribute('readonly', ''); // le code ne se modifie jamais
-  await fenetre.locator('[data-champ="nom"]').fill('Villa Orvaline Sud');
+  await expect(fiche.locator('[data-action="modifier-chantier"]')).toHaveCount(0);
+  await fiche.locator('[data-action="modifier-champ"][data-champ="nom"]').click();
+  await fiche.locator('input[data-champ="nom"]').fill('Villa Orvaline Sud');
   await page.screenshot({ path: `${DOSSIER}A6-modifier-ordinateur.png`, animations: 'disabled', clip: { x: 0, y: 0, width: 1280, height: 800 } });
-  await fenetre.locator('[data-action="enregistrer-chantier"]').click();
+  await fiche.locator('[data-action="enregistrer-fiche"]').click();
   await expect(page.locator('.toast').filter({ hasText: 'Chantier modifié' })).toBeVisible();
   await expect(fiche.locator('[data-role="fiche-titre"]')).toContainText('Villa Orvaline Sud');
   await expect(actif(page)).toHaveAttribute('title', 'Villa Orvaline Sud'); // le nom de l'onglet suit
@@ -431,7 +427,7 @@ test('Q5 un chantier ARCHIVÉ s\'ouvre depuis les Archives : sa fiche dans l\'on
   expect(await hash(page)).toBe('#/achatschantiers/chantier/c4');
   await expect(fiche.locator('[data-role="mention-archive"]')).toContainText('Chantier archivé');
   await expect(fiche.locator('[data-role="chantier-archive"]')).toBeVisible(); // la pastille « Archivé » reste
-  await expect(fiche.locator('[data-action="modifier-chantier"]')).toHaveCount(0); // lecture seule : pas de « Modifier »
+  await expect(fiche.locator('[data-action="modifier-champ"]')).toHaveCount(0); // lecture seule : aucun stylo
   await fiche.locator('[data-action="menu-fiche"]').click();
   await expect(page.getByRole('menuitem')).toHaveText(['Désarchiver']); // seul geste possible
   await page.keyboard.press('Escape');

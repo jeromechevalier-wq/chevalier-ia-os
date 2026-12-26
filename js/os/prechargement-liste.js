@@ -778,6 +778,7 @@ export const PRECHARGEMENT = {
     'js/modules/achatscommun/chantiers-vues.js',
     'js/modules/achatscommun/cles-metier.js',
     'js/modules/achatscommun/clients-chantiers.js',
+    'js/modules/achatscommun/crayon.js',
     'js/modules/achatscommun/csv.js',
     'js/modules/achatscommun/dates.js',
     'js/modules/achatscommun/etat.js',
