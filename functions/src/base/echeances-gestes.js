@@ -5,6 +5,7 @@ import { refus } from './echeances-erreurs.js';
 
 export const MAX_FICHES = 2000;
 const MAX_CIBLES = 100;
+const MAX_FOURNISSEURS = 2000; // une liste coupée cacherait des fournisseurs et ferait créer des doublons
 
 const une = async (cx, sql, valeurs = []) => (await cx.interroger(sql, valeurs)).rows[0] ?? null;
 const toutes = async (cx, sql, valeurs = []) => (await cx.interroger(sql, valeurs)).rows;
@@ -91,7 +92,7 @@ export async function chercherCible(cx, { sorte, texte }) {
     lignes = await toutes(cx, 'select f.id, f.nom, f.siren as detail, f.sous_traitant from public.fournisseurs f where f.archive_le is null order by f.nom, f.id');
   }
   const trouves = lignes.filter((l) => correspondSaisie(texte, [l.nom, l.detail]));
-  return { cibles: trouves.slice(0, MAX_CIBLES).map((l) => ({ id: l.id, nom: l.nom, detail: l.detail ?? null, ...(sorte === 'sous_traitant' ? { sous_traitant: l.sous_traitant === true } : {}) })) };
+  return { cibles: trouves.slice(0, sorte === 'sous_traitant' ? MAX_FOURNISSEURS : MAX_CIBLES).map((l) => ({ id: l.id, nom: l.nom, detail: l.detail ?? null, ...(sorte === 'sous_traitant' ? { sous_traitant: l.sous_traitant === true } : {}) })) };
 }
 
 export async function lireObjets(cx) {

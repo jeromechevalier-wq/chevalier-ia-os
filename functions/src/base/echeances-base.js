@@ -3,7 +3,8 @@
 // L'espace, la personne et la voie ne viennent jamais de la demande. Les règles (états, voies, refus) sont dans la base (migration 211).
 // Le journal du serveur ne porte aucune valeur : ni nom, ni date, ni nom de fichier, ni adresse, ni note.
 import { createHash } from 'node:crypto';
-import { creerAccesBase } from './porte-base.js';
+import { creerAccesBase, jetonLien, DUREE_LIEN_MAX_S } from './porte-base.js';
+import { encoderChemin } from './porte-requetes.js';
 import { modulesActifsMaison, reservesDeLaMaison } from '../mcp/outils-maison.js';
 import { comptesJeromeSeul, emailDans } from '../securite/reglages-maison.js';
 import { refus, traduireErreurEcheances } from './echeances-erreurs.js';
@@ -19,10 +20,10 @@ export const TAILLE_MAX_FICHIER = 10 * 1024 * 1024;
 export const LECTURES_ECHEANCES = Object.freeze(['echeances_lire_liste', 'echeances_lire_fiche', 'echeances_lire_catalogue', 'echeances_chercher_cible', 'echeances_lire_objets',
   'echeances_compteur', 'echeances_lire_salaries', 'echeances_lire_dossier_salarie', 'echeances_alerte_fournisseur', 'echeances_lire_reglages', 'echeances_exporter']);
 export const ECRITURES_ECHEANCES = Object.freeze(['echeances_joindre_fichier', ...Object.keys(G.GESTES)]);
-/** `echeances_lire_fichier` écrit la trace d'ouverture : ce n'est ni une lecture ni un geste à confirmer. */
-export const ACTIONS_ECHEANCES = Object.freeze([...LECTURES_ECHEANCES, 'echeances_lire_fichier', ...ECRITURES_ECHEANCES]);
+/** `echeances_lire_fichier` et `echeances_lien_fichier` écrivent la trace d'ouverture : ni une lecture ni un geste à confirmer. Le lien est réservé aux voies d'assistant. */
+export const ACTIONS_ECHEANCES = Object.freeze([...LECTURES_ECHEANCES, 'echeances_lire_fichier', 'echeances_lien_fichier', ...ECRITURES_ECHEANCES]);
 /** Essai à blanc de la porte : tout, sauf ouvrir un fichier (sa trace serait annulée alors que le contenu sortirait) et en déposer un (le stockage ne s'annule pas). */
-export const ACTIONS_ECHEANCES_REFUSEES_A_BLANC = Object.freeze(['echeances_lire_fichier', 'echeances_joindre_fichier']);
+export const ACTIONS_ECHEANCES_REFUSEES_A_BLANC = Object.freeze(['echeances_lire_fichier', 'echeances_lien_fichier', 'echeances_joindre_fichier']);
 export const ACTIONS_ECHEANCES_A_BLANC = Object.freeze(ACTIONS_ECHEANCES.filter((a) => !ACTIONS_ECHEANCES_REFUSEES_A_BLANC.includes(a)));
 
 // ———————————————————— la forme des demandes (liste fermée de clés et de types)
@@ -55,6 +56,7 @@ export const FORMES_ECHEANCES = Object.freeze({
   echeances_lire_reglages: {},
   echeances_exporter: {},
   echeances_lire_fichier: { fichier_id: o('uuid') },
+  echeances_lien_fichier: { fichier_id: o('uuid') },
   echeances_ajouter: { document_id: o('uuid'), cible_id: f('uuid'), date_fin: f('date'), sans_fin: f('bool', false), rappel_jours: f('entier'), note: f('texte'), test: f('bool', false) },
   echeances_modifier: { fiche_id: o('uuid'), champs: o('champs') },
   echeances_renouveler: { fiche_id: o('uuid'), date_fin: f('date'), sans_fin: f('bool', false), rappel_jours: f('entier'), note: f('texte') },
@@ -117,7 +119,7 @@ class Annulation extends Error {
 }
 
 export function creerServiceEcheances({ lireConfiguration, ouvrirConnexion, stockage, estCompteAutorise = async () => false, lireReglageModules = null,
-  modulesActifs = modulesActifsMaison, modulesReserves = reservesDeLaMaison, comptesTitulaires = comptesJeromeSeul, courrielBranche = async () => false, comptesEssaiABlanc = [], maintenant = Date.now, journal = () => {} }) {
+  modulesActifs = modulesActifsMaison, modulesReserves = reservesDeLaMaison, comptesTitulaires = comptesJeromeSeul, courrielBranche = async () => false, adresseBase = async () => null, comptesEssaiABlanc = [], maintenant = Date.now, journal = () => {} }) {
   const acces = creerAccesBase({ ouvrirConnexion, maintenant, comptesEssaiABlanc });
 
   /** Le module est-il allumé pour ce compte ? Réglage illisible = panne (503), jamais « éteint » à la place. Un module réservé au titulaire est éteint pour les autres
@@ -156,6 +158,8 @@ export function creerServiceEcheances({ lireConfiguration, ouvrirConnexion, stoc
     // 1. La voie, l'action, la personne : AVANT de lire la configuration et d'ouvrir la base.
     if (!VOIES_ECHEANCES.includes(appelant?.voie)) throw refus('voie_refusee');
     if (!action) throw refus('action_inconnue');
+    // Le lien au porteur n'existe que pour l'assistant : l'écran (ouvert par HTTP) lit le fichier avec son compte.
+    if (action === 'echeances_lien_fichier' && appelant.voie === 'navigateur') throw refus('voie_refusee');
     const qui = typeof appelant.email === 'string' ? appelant.email.trim().toLowerCase() : '';
     if (!qui.includes('@')) throw refus('acces_refuse');
     const assistant = appelant.voie !== 'navigateur';
@@ -208,6 +212,7 @@ export function creerServiceEcheances({ lireConfiguration, ouvrirConnexion, stoc
 
     if (action === 'echeances_joindre_fichier') return joindre(d, pdf, config, { essayer, geste, rendre });
     if (action === 'echeances_lire_fichier') return lireFichier(d, config, dans);
+    if (action === 'echeances_lien_fichier') return lienFichier(d, config, dans);
     if (Object.hasOwn(G.GESTES, action)) return rendre(await geste((cx) => G.GESTES[action](cx, d)));
 
     // 3. Les lectures. Les listes de départ se posent « à la première utilisation » (liste et catalogue), dans une écriture à part.
@@ -261,6 +266,20 @@ export function creerServiceEcheances({ lireConfiguration, ouvrirConnexion, stoc
     try { objet = await stockage.lire(config.bucket, ligne.chemin); } catch { throw refus('stockage_en_panne'); }
     if (!objet) throw refus('fichier_introuvable');
     return { nom: ligne.nom, contenu: Buffer.from(objet.contenu).toString('base64') };
+  }
+
+  /** E5 : un lien de 10 minutes vers CE fichier, servi par la route `lien` de la porte. La trace d'ouverture est validée AVANT de fabriquer le lien ; jamais journalisé. */
+  async function lienFichier(d, config, dans) {
+    let base = null;
+    try {
+      const u = new URL(String(await adresseBase() ?? '').trim());
+      if (u.protocol === 'https:' && !u.username && !u.password) base = u.origin;
+    } catch { base = null; }
+    if (!base || !config.cle_liens) throw refus('lien_impossible');
+    const ligne = await dans(false, (cx) => G.noterOuverture(cx, d));
+    if (!ligne) throw refus('fichier_introuvable');
+    const expiration = Math.floor(maintenant() / 1000) + DUREE_LIEN_MAX_S;
+    return { nom: ligne.nom, lien: `${base}/storage/v1/object/sign/${encoderChemin(ligne.chemin)}?token=${jetonLien(config.cle_liens, ligne.chemin, expiration)}`, lienValableMinutes: DUREE_LIEN_MAX_S / 60 };
   }
 
   return { executer, gardeRpc, actions: ACTIONS_ECHEANCES, actionsABlanc: ACTIONS_ECHEANCES_A_BLANC, prefixe: PREFIXE_ECHEANCES, ecranSeulement: true };

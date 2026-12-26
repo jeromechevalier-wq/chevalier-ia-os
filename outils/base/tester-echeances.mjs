@@ -194,6 +194,12 @@ try {
     assert.equal((await appeler('echeances_creer_famille', { nom: 'Par l\'assistant', confirme: true }, assistant)).ecrit, true);
     assert.ok(!JSON.stringify(journal).includes('inventé'));
   });
+  await verifier('E5-3 : par l\'assistant, « qui » = l\'e-mail et « par où » = la voie de l\'assistant', async () => {
+    const assistant = { voie: 'assistant_claude', email: QUI, profil: 'ecriture' };
+    const { id } = await appeler('echeances_creer_famille', { nom: 'Par Claude', confirme: true }, assistant);
+    const lu = psql('plan', ['-A', '-t', '-c', `select cree_par || '|' || par_ou from public.echeances_familles where id = '${id}'`]).stdout.trim();
+    assert.equal(lu, `${QUI}|assistant:claude`);
+  });
   await verifier('compteur du menu : le nombre des lignes « à traiter », puis 0 quand il n\'en reste aucune', async () => {
     const aTraiter = async () => (await appeler('echeances_lire_liste')).fiches.filter((f) => f.a_traiter);
     const lignes = await aTraiter();

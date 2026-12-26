@@ -556,6 +556,29 @@ describe('5 stockage et liens temporaires', () => {
   });
 });
 
+describe('E5 le lien d\'un fichier d\'échéance', () => {
+  const T = 1_800_000_000;
+  const CHEMIN = 'echeances/fiche/empreinte.pdf';
+  test('la route lien le rend avec no-store ; les factures gardent leur en-tête ; signer et déposer refusent `echeances`', async () => {
+    const p = porte({ maintenant: () => T * 1000 });
+    for (const nom of [CHEMIN, 'factures/2026/a.pdf']) p.fichiers.set(`reserve-essai/${nom}`, { contenu: Buffer.from('%PDF-1.4 essai'), contentType: 'application/pdf' });
+    const lire = (chemin) => appeler(p, 'GET', `/storage/v1/object/sign/${chemin}?token=${jetonLien(CONFIG.cle_liens, chemin, T + 600)}`);
+    const echeance = await lire(CHEMIN);
+    assert.equal(echeance.statut, 200);
+    assert.equal(echeance.entetes['Cache-Control'], 'no-store');
+    assert.equal((await lire('factures/2026/a.pdf')).entetes['Cache-Control'], 'private, max-age=60');
+    assert.equal((await appeler(p, 'GET', `/storage/v1/object/sign/echeances/fiche/autre.pdf?token=${jetonLien(CONFIG.cle_liens, CHEMIN, T + 600)}`)).statut, 400);
+    assert.ok(!DOSSIERS.includes('echeances'));
+    for (const entetes of [NAV, N8N]) {
+      assert.notEqual((await appeler(p, 'POST', `/storage/v1/object/sign/${CHEMIN}`, { entetes, corps: {} })).statut, 200);
+      assert.notEqual((await appeler(p, 'POST', `/storage/v1/object/${CHEMIN}`, { entetes: { ...entetes, 'Content-Type': 'application/pdf' }, brut: Buffer.from('%PDF-1.4') })).statut, 200);
+    }
+    assert.equal((await appeler(p, 'POST', `/storage/v1/object/sign/${CHEMIN}`, { entetes: NAV, corps: {} })).statut, 404);
+    assert.equal((await appeler(p, 'POST', '/storage/v1/object/echeances/fiche/b.pdf', { entetes: { ...N8N, 'Content-Type': 'application/pdf' }, brut: Buffer.from('%PDF-1.4') })).statut, 404);
+    assert.equal(p.fichiers.size, 2);
+  });
+});
+
 describe('6 CORS', () => {
   test('6.1 pré-vol : origine de la configuration seulement ; jamais « * » ; x-porte-cle jamais permis au navigateur', async () => {
     const ok = await appeler(porte(), 'OPTIONS', '/rest/v1/factures', { entetes: { Origin: ORIGINE } });
