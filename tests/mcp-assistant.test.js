@@ -438,7 +438,7 @@ describe('Service de lecture : « lecture seule » en dur, liste de vues à part
       'articles.js': ['zod', './noms.js'], 'chercher.js': ['zod', './noms.js'], 'noms.js': ['./erreurs.js'], 'periodes.js': ['./erreurs.js'],
       // PR 2 : les fonctions de lecture des Achats et la recherche, réutilisées sur la transaction « lecture seule » de ce service (creerLecturesAchats ne rend que des lectures).
       'assistant-lecture.js': ['./assistant-achats.js', './recherche-achats.js', './porte-base.js', './porte-requetes.js', './cloudsql.js', '../mcp/assistant/erreurs.js', './assistant-lecture-chantiers.js'],
-      'assistant-lecture-chantiers.js': ['../../partage/achats-fiche-logique.js', '../mcp/assistant/erreurs.js'],
+      'assistant-lecture-chantiers.js': ['../../partage/achats-fiche-logique.js', '../../partage/recherche-texte.js', '../mcp/assistant/erreurs.js'],
       'assistant-branchement.js': ['./mcp/assistant/porte.js', './mcp/assistant/qui-suis-je.js', './mcp/outils-maison.js', '../partage/maison-modules.js', './oauth/routeur.js', './oauth/magasin.js', './oauth/config.js', './coeur/config.js', './securite/maison.js', './securite/reglages-maison.js'],
     };
     for (const f of fichiers) {

@@ -1,6 +1,6 @@
 // Les chantiers des Achats (A42, A43) sur « /assistant » : lecture seule, les chiffres de l'écran. N'importe que les fichiers de ce dossier et zod.
 import { z } from 'zod';
-import { compacter, designer, estReference } from './noms.js';
+import { designer, estReference } from './noms.js';
 
 export const STATUTS = Object.freeze(['tous', 'en_cours', 'en_preparation', 'termine', 'suspendu']);
 export const NIVEAUX = Object.freeze(['depasse', 'a_surveiller', 'sans_budget']);
@@ -29,10 +29,9 @@ export const lister_chantiers = {
   ].join('\n'),
   async executer({ args, email, lire }) {
     const { statut = 'tous', niveau, archives = false, texte, page = 1, limite = 50 } = args;
-    const { lignes, incomplet } = await lire.chantiers(email);
-    const cherche = texte ? compacter(texte) : '';
+    const { lignes, incomplet } = await lire.chantiers(email, texte);
     const trouves = lignes.filter((c) => c.archive === archives && (statut === 'tous' || c.statut === statut)
-      && (!niveau || c.niveau === MOT_DU_NIVEAU[niveau]) && (!cherche || compacter(c.nomChantier).includes(cherche) || compacter(c.clientChantier).includes(cherche)));
+      && (!niveau || c.niveau === MOT_DU_NIVEAU[niveau]));
     const debut = (page - 1) * limite;
     const chantiers = trouves.slice(debut, debut + limite);
     return {
