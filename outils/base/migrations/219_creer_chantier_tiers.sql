@@ -62,6 +62,8 @@ create unique index if not exists creations_tiers_evenements_parti_unique on pub
 create index if not exists creations_tiers_evenements_idx on public.creations_tiers_evenements (espace_id, creation_id, ordre);
 alter table public.creations_tiers_evenements drop constraint if exists creations_tiers_evenements_creation_fk;
 alter table public.creations_tiers_evenements add constraint creations_tiers_evenements_creation_fk foreign key (espace_id, creation_id) references public.creations_tiers (espace_id, id);
+alter table public.creations_tiers_evenements drop constraint if exists creations_tiers_evenements_chantier_fk;
+alter table public.creations_tiers_evenements add constraint creations_tiers_evenements_chantier_fk foreign key (espace_id, chantier_id) references public.chantiers (espace_id, id);
 select public.poser_contrainte_liste('creations_tiers_evenements', 'creations_tiers_evenements_type_liste',
   'type = any (array[''parti'', ''accepte'', ''refuse'', ''sans_reponse'', ''verification_vide'', ''abandonne'', ''cree''])');
 

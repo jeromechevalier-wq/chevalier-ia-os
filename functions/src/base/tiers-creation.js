@@ -100,7 +100,7 @@ export function creerServiceCreations({ lireConfiguration, ouvrirConnexion, lire
   }
   async function fermerEchange(config, reglage, id, transport, raison, rate = null) {
     if (id === null || id === undefined) return;
-    const nettoyer = creerNettoyeur(reglage);
+    const nettoyer = creerNettoyeur(reglage, [reglage.nom]);
     const detail = { appels: rate ? [{ appel: rate.appel ?? null, code: rate.statut ?? null, message: nettoyer(rate.message ?? rate.recu ?? '') }] : [] };
     const raisonConnue = raison === null ? null : (Object.hasOwn(PHRASES_RAISONS, raison) ? raison : 'autre');
     try {
@@ -123,7 +123,8 @@ export function creerServiceCreations({ lireConfiguration, ouvrirConnexion, lire
   const versDemande = (l) => ({
     id: l.creation_id, nom: l.nom, client: l.client, date_debut: l.date_debut, date_fin: l.date_fin, adresse: l.adresse,
     vendu_ht: l.vendu_ht === null ? null : Number(l.vendu_ht), budget_ht: l.budget_ht === null ? null : Number(l.budget_ht), etat: l.etat, parti_le: l.parti_le,
-    accepte: l.accepte === true, chantier_id: l.chantier_id ?? null, chantier_code: l.chantier_code ?? null,
+    accepte: l.accepte === true, chantier: l.chantier_id ?? null, code: l.chantier_code ?? null,
+    vides: Number(l.nb_vides) || 0,
     renvoi_possible: renvoiOuvert && l.etat === 'a_verifier' && l.accepte !== true && Number(l.nb_vides) >= 2,
   });
   const lireDemande = async (config, qui, id) => (await rangs(config, qui, SQL_DEMANDE, [id]))[0] ?? null;

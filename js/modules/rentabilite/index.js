@@ -2,7 +2,7 @@
 // Éteint par défaut (`surReglage`, `seulJerome`, js/os/registre.js) : monté seulement si le champ `modules` de la maison le liste. Les données vivent dans la base de l'espace.
 import { creerEcransDifferes } from '../../os/ecrans-differes.js';
 import { noterCompte, compteLecteur } from '../achatscommun/compte-lecteur.js';
-import { noterModeRelie, modeRelieConnu } from '../../os/badges.js';
+import { noterModeRelie, modeRelieConnu, noterCreationTiers, creationTiersConnue } from '../../os/badges.js';
 
 const E = creerEcransDifferes(() => import('./ecrans.js'));
 export const afficher = E.afficher;
@@ -12,7 +12,7 @@ export const preparerReglages = E.preparerReglages; // la page Réglages l'atten
 export const actionsRapides = []; // rien dans la liste commune à l'espace
 /** « + Nouveau » du menu « Chantier » (L6) : la grande fenêtre d'un chantier. Le module Chantiers propose la même (même `id` : une seule entrée). */
 export const creationsDuModule = [{
-  id: 'chantier', libelle: 'Chantier', icone: 'folder-kanban', visible: () => !compteLecteur() && !modeRelieConnu(), // ni compte lecteur, ni espace relié (comme l'ancien bouton)
+  id: 'chantier', libelle: 'Chantier', icone: 'folder-kanban', visible: () => !compteLecteur() && (!modeRelieConnu() || creationTiersConnue()), // ni compte lecteur, ni espace relié sans création là-bas
   action: () => import('../achatscommun/chantier-creation.js').then((m) => m.creerDepuisLeMenu()),
 }];
 
@@ -20,7 +20,7 @@ export const creationsDuModule = [{
 export function lireVisibiliteMenu() { return import('./visibilite-heures.js').then((m) => m.lireHeuresVisibles()); }
 
 /** Aucune donnée Firebase à écouter : tout se lit dans la base de l'espace, à l'ouverture de l'écran. Le compte est retenu (lecteur ou non). */
-export function demarrer({ compte = null } = {}) { noterCompte(compte); noterModeRelie(false); }
+export function demarrer({ compte = null } = {}) { noterCompte(compte); noterModeRelie(false); noterCreationTiers(false); }
 
 export function arreter() {
   E.charges()?.arreterEcrans(); // l'écran monté ; rien à arrêter si aucun écran n'a été ouvert

@@ -506,7 +506,7 @@ export const MODULES_DECLARES = geler([
     // Déclaré APRÈS les Achats, et à lister après eux dans `modules` : le premier module d'une maison est son accueil.
     id: 'rentabilite',
     nom: 'Chantier : rentabilité',
-    version: '0.6.0',
+    version: '0.7.0',
     libelleMenu: 'Chantier',
     iconeMenu: 'chart-column',
     prefixe: 'rentabilite',

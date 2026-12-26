@@ -3,7 +3,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { lireReglageTiers, nomSecretTiers, ligneDeJournalTiers, plagesDeRangement, CONNECTEURS, MESSAGE_ALERTE_COPIE_CHANTIER } from '../functions/src/base/tiers-copie.js';
-import { APPELS, creerConnecteurCle, traduireStatut } from '../functions/src/base/connecteurs/chantier-cle.js';
+import { APPELS, APPELS_ECRITURE, creerConnecteurCle, traduireStatut } from '../functions/src/base/connecteurs/chantier-cle.js';
 import { ajouterJours } from '../functions/src/base/tiers-outils.js';
 import { nomPourNommer } from '../functions/src/securite/nom-espace.js';
 import { politiqueAttendue, filtreEchec } from '../scripts/maison/alerte-copie-chantier.js';
@@ -122,9 +122,10 @@ describe('L3-B7 et B8 jamais un secret dehors', () => {
 });
 
 describe('L3-B9 à B11 le connecteur à clé', () => {
-  test('B9 trois appels de lecture seulement ; la partie commune ne nomme aucun appel', () => {
+  test('B9 trois appels de lecture et un seul d’écriture ; la partie commune ne nomme aucun appel', () => {
     const source = readFileSync(new URL('../functions/src/base/connecteurs/chantier-cle.js', import.meta.url), 'utf8');
-    assert.deepEqual([...APPELS], ['get-chantiers-list', 'get-taches-by-chantier-id', 'get-lignes-heures']);
+    assert.deepEqual([...APPELS], ['get-chantiers-list', 'get-taches-by-chantier-id', 'get-lignes-heures', 'create-chantier-external']);
+    assert.deepEqual([...APPELS_ECRITURE], ['create-chantier-external']);
     assert.deepEqual([...new Set(source.match(/\b(get|create|update|delete|post|put|import|send)-[a-z-]+/g))].sort(), [...APPELS].sort());
     for (const f of ['tiers-copie.js', 'tiers-outils.js']) {
       const commun = readFileSync(new URL(`../functions/src/base/${f}`, import.meta.url), 'utf8');

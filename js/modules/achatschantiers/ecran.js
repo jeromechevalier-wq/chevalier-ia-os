@@ -21,6 +21,7 @@ import { infoStatut } from '../achatscommun/chantier-entete.js';
 import { titreDesVues, prendreChangementDeVue } from '../achatscommun/chantiers-vues.js';
 import { lesDeuxMontes, rentabiliteMontee, noterModeRelie } from '../achatscommun/module-voisin.js';
 import { compteLecteur } from '../achatscommun/compte-lecteur.js';
+import { peindreCreationTiers } from '../achatscommun/creation-tiers.js';
 import { lireModeChantier, PHRASE_RELIE_CHANTIERS } from '../achatscommun/vendu-chantier.js';
 import { EVENEMENT_CHANTIERS } from '../achatscommun/chantier-creation.js';
 import { groupeMesFavoris, noterFavori } from '../achatscommun/favoris-partages.js';
@@ -167,6 +168,7 @@ export function rendreEcran(conteneur, { seul = null, poste = null, memoire = me
   const avis = h('p', { class: 'aide', role: 'status', hidden: true, dataset: { role: 'chantiers-avis' } });
   const erreurAction = h('p', { class: 'erreur', role: 'alert', hidden: true, dataset: { erreur: 'action' } });
   const phraseRelie = h('p', { class: 'aide', hidden: true, dataset: { role: 'chantiers-relie' } }, PHRASE_RELIE_CHANTIERS);
+  const zoneCreation = h('div', { class: 'creation-zone', hidden: true });
   const zone = h('div', { class: 'zone-affaires', dataset: { role: 'chantiers-zone' } });
   const bascule = h('div', { class: 'zone-bascule' });
   const zonePastilles = h('div', { class: 'pastilles-actives' });
@@ -190,7 +192,7 @@ export function rendreEcran(conteneur, { seul = null, poste = null, memoire = me
   const titre = lesDeuxMontes() && seul === null ? titreDesVues('suivi') : TITRE;
   conteneur.replaceChildren(h('div', { class: 'page page-liste page-achats-chantiers', dataset: { module: 'achats' } },
     enteteListe({ titre, compteur, actions: [boutonExport] }),
-    phraseRelie, barre.element, avis, erreurAction, zone));
+    phraseRelie, zoneCreation, barre.element, avis, erreurAction, zone));
 
   const montrerErreurAction = (message) => { erreurAction.textContent = message ?? ''; erreurAction.hidden = !message; };
 
@@ -362,6 +364,7 @@ export function rendreEcran(conteneur, { seul = null, poste = null, memoire = me
     const pret = etatAcces === 'connecte' && lecture === 'ok';
     // « + Chantier » : jamais pour un compte lecteur, ni en mode relié (les chantiers viennent alors du logiciel de chantier, dit sous l'en-tête).
     phraseRelie.hidden = mode !== 'relie';
+    if (etatAcces === 'connecte') void peindreCreationTiers(zoneCreation, { relie: mode === 'relie', lecteur: compteLecteur(), client: clientBase, chantiers: () => chantiers, apres: () => window.dispatchEvent(new CustomEvent(EVENEMENT_CHANTIERS)) });
     if (mode !== null) noterModeRelie(mode === 'relie');
     barre.element.hidden = !(pret && chantiers.length > 0);
     avis.hidden = !(pret && avertissement) && !(pret && !favorisDispo) && !(pret && relectureRatee);
