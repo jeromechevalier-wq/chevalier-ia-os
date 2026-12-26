@@ -4,6 +4,7 @@ import { h, icone, remplir, toast, ouvrirMenu, valeurManquante, iconeInfo } from
 import { donnees, messageRefus } from './donnees.js';
 import { blocsDe, dateFr, ETATS_DEMANDE } from './logique.js';
 import { nomDe, pastilleEtat, chargement, carteErreur } from './commun.js';
+import { croixPhoto, menuBloc, lignesLocalisation, fenetreChanger } from './gestes.js';
 
 const TYPES_PHOTO = ['image/jpeg', 'image/png', 'image/webp'];
 const PHOTOS_A_LA_FOIS = 4;
@@ -14,6 +15,8 @@ export function rendreVisite(conteneur, { id, poste = null, retour }) {
   let numero = 0;
   let visite = null;
   let champs = []; // les textes du compte rendu, pour enregistrer ce qui ne l'est pas encore en quittant l'écran
+  const images = new Map(); // photos déjà lues : un compte rendu redessiné ne les relit pas
+  let dessin = 0;
   const page = h('div', { class: 'page page-visite', dataset: { module: 'visites' } });
   const tete = h('div', {});
   const garde = h('section', { class: 'carte-section vis-garde', dataset: { role: 'page-de-garde' } });
@@ -26,7 +29,9 @@ export function rendreVisite(conteneur, { id, poste = null, retour }) {
 
   function dessinerTete() {
     const plus = h('button', { type: 'button', class: 'bouton bouton-secondaire', 'aria-label': 'Autres actions', 'aria-haspopup': 'menu', dataset: { action: 'plus' },
-      onclick: () => ouvrirMenu(plus, [{ libelle: 'Marquer comme relue', icone: 'check', desactive: visite.etat === 'relue', titreInfo: visite.etat === 'relue' ? 'Cette visite est déjà relue.' : null, action: () => { void marquerRelue(); } }]) }, icone('ellipsis', { taille: 16 }));
+      onclick: () => ouvrirMenu(plus, [{ libelle: 'Marquer comme relue', icone: 'check', desactive: visite.etat === 'relue', titreInfo: visite.etat === 'relue' ? 'Cette visite est déjà relue.' : null, action: () => { void marquerRelue(); } },
+        { libelle: 'Changer de client', icone: 'user', action: () => fenetreChanger(visite, 'client', () => relire(true)) },
+        { libelle: 'Changer de demande', icone: 'arrow-right-left', action: () => fenetreChanger(visite, 'demande', () => relire(true)) }]) }, icone('ellipsis', { taille: 16 }));
     remplir(tete, boutonRetour(), h('header', { class: 'page-tete' },
       h('div', {}, h('h1', {}, `${visite.client_nom} · visite n° ${visite.numero}`), pastilleEtat(visite.etat)),
       h('div', { class: 'page-actions' }, plus)));
@@ -97,12 +102,15 @@ export function rendreVisite(conteneur, { id, poste = null, retour }) {
   // ———————————————————— les blocs : photos puis texte
 
   async function lirePhoto(element, case_) {
+    const image = (src) => h('img', { src, alt: 'Photo de la visite' });
+    if (images.has(element.element_id)) { remplir(case_, image(images.get(element.element_id))); return; }
     remplir(case_, h('span', { class: 'rond-chargement', role: 'status', 'aria-label': 'Photo en cours de lecture' }));
     try {
       const r = await donnees.photo(element.element_id);
       if (!vivant) return;
       if (!TYPES_PHOTO.includes(r.type_mime)) throw new Error('type de photo inconnu');
-      remplir(case_, h('img', { src: `data:${r.type_mime};base64,${r.photo}`, alt: 'Photo de la visite' }));
+      images.set(element.element_id, `data:${r.type_mime};base64,${r.photo}`);
+      remplir(case_, image(images.get(element.element_id)));
     } catch (e) {
       if (!vivant) return;
       console.warn('Visites : photo illisible', e?.message);
@@ -112,7 +120,8 @@ export function rendreVisite(conteneur, { id, poste = null, retour }) {
 
   /** Quelques photos à la fois : un compte rendu peut en avoir beaucoup. */
   async function lirePhotos(file) {
-    const suivante = async () => { while (vivant && file.length) { const [e, c] = file.shift(); await lirePhoto(e, c); } };
+    const n = dessin;
+    const suivante = async () => { while (vivant && n === dessin && file.length) { const [e, c] = file.shift(); await lirePhoto(e, c); } };
     await Promise.all(Array.from({ length: PHOTOS_A_LA_FOIS }, suivante));
   }
 
@@ -143,19 +152,45 @@ export function rendreVisite(conteneur, { id, poste = null, retour }) {
     zone.addEventListener('input', ajuster);
     zone.addEventListener('blur', () => { if (vivant) enregistrer(); });
     zone.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); zone.value = enregistre; ajuster(); dire(null); zone.blur(); } });
-    champs.push({ enregistrer: () => { if (zone.value.trim()) enregistrer(); }, ajuster });
+    champs.push({ enregistrer: () => { if (zone.value.trim()) enregistrer(); }, ajuster, attendre: () => chaine,
+      // Un texte tapé que la base n'a pas pris : gardé si le compte rendu est redessiné.
+      brouillon: () => (zone.value === enregistre ? null : { id: element.element_id, valeur: zone.value, message: erreur.textContent }),
+      reprendre: (b) => { zone.value = b.valeur; dire(b.message); } });
     return h('div', {}, zone, erreur);
   }
 
   function dessinerBlocs(elements) {
+    dessin += 1;
     champs = [];
     const file = [];
     const liste = blocsDe(elements).map((b) => h('section', { class: 'carte-section vis-bloc', dataset: { role: 'bloc' } },
-      b.photos.length ? h('div', { class: 'vis-photos' }, b.photos.map((p) => { const c = h('div', { class: 'vis-photo', dataset: { id: p.element_id } }); file.push([p, c]); return c; })) : null,
+      menuBloc(b, () => relire()),
+      b.photos.length ? h('div', { class: 'vis-photos' }, b.photos.map((p) => { const c = h('div', { class: 'vis-photo-image' }); file.push([p, c]); return h('div', { class: 'vis-photo', dataset: { id: p.element_id } }, c, croixPhoto(p, () => relire())); })) : null,
       b.texte ? champTexte(b.texte) : null));
-    remplir(blocs, liste.length ? liste : h('div', { class: 'etat-vide carte-section', role: 'status', dataset: { etat: 'vide' } }, h('p', {}, 'Ce compte rendu est vide.')));
+    const lieux = lignesLocalisation(elements);
+    remplir(blocs, liste.length || lieux.length ? [...liste, ...lieux] : h('div', { class: 'etat-vide carte-section', role: 'status', dataset: { etat: 'vide' } }, h('p', {}, 'Ce compte rendu est vide.')));
     champs.forEach((c) => c.ajuster());
     void lirePhotos(file);
+  }
+
+  /** Après un geste : la visite est relue sans vider l'écran (la page ne bouge pas). `tout` : l'en-tête et la page de garde changent aussi. */
+  async function relire(tout = false) {
+    if (!vivant) return;
+    await Promise.all(champs.map((c) => c.attendre()));
+    const n = ++numero;
+    let lue;
+    try { lue = await donnees.visite(id); }
+    catch { if (vivant && n === numero) await charger(); return; }
+    if (!vivant || n !== numero) return;
+    const brouillons = champs.map((c) => c.brouillon()).filter(Boolean);
+    visite = lue.visite;
+    poste?.nommer?.(`${visite.client_nom} · n° ${visite.numero}`);
+    if (tout) { dessinerTete(); dessinerGarde(); }
+    dessinerBlocs(lue.elements);
+    brouillons.forEach((b) => {
+      const i = [...blocs.querySelectorAll('textarea.vis-texte')].findIndex((z) => z.dataset.id === b.id);
+      if (i >= 0) { champs[i].reprendre(b); champs[i].ajuster(); }
+    });
   }
 
   async function charger() {

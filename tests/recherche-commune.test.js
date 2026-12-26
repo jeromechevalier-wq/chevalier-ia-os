@@ -303,6 +303,7 @@ const CHAMPS = {
   'js/modules/tresorerie/ecran-tableau.js': 'Trésorerie',
   'js/modules/veille/ecran.js': 'Veille',
   'js/modules/visites/ecran-liste.js': 'Visites',
+  'js/modules/visites/gestes.js': '=lister_clients (serveur) : la base compare par tresorerie_reprise_nom, sans accents, points ni espaces', // « Changer de client »
   'js/os/feuille-excel.js': '=correspondSaisie dans le fichier',
   'js/os/historique-gabarit.js': 'Historiques',
   'js/os/journal.js': 'Journal',
