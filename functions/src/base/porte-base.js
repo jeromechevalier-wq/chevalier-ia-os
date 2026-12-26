@@ -282,6 +282,8 @@ export const LECTURES_NAVIGATEUR = Object.freeze([
   'v_chantiers_vendu', 'v_chantiers_vendus_historique', 'v_rentabilite_chantiers',
   // 210 (rentabilité) : le statut en vigueur de chaque chantier. Ouverte AVANT l'écran ; pas à l'assistant, jamais n8n.
   'v_chantiers_statut',
+  // 213 (bloc Client) : la fiche du client de chaque chantier relié et son contact. Ouverte AVANT l'écran ; base sans 213 : l'écran garde le nom seul. Pas à l'assistant, jamais n8n.
+  'v_chantiers_fiche_client',
   // 207 (L3) : les chantiers du logiciel relié, ceux qui restent à relier et les heures par chantier. `v_tiers_*` ne se lit que par les actions `tiers_` ; `v_heures` et `v_taches_tiers` : pas encore d'écran.
   'v_chantiers_a_relier', 'v_chantiers_tiers', 'v_rentabilite_heures',
   // 208 (mode autonome) : les salariés et leur taux, les heures saisies. Ouvertes AVANT l'écran (L2-B) ; pas à l'assistant, jamais n8n. Les tables ne s'ouvrent pas.
@@ -450,6 +452,7 @@ export const LECTURES_INTERDITES_N8N = Object.freeze(['factures_pdf_joints', 'fa
   'v_chantiers_lus_factures', // 166 : le chantier lu en tête d'une facture sans bon
   'v_chantiers_vendu', 'v_chantiers_vendus_historique', 'v_rentabilite_chantiers', 'chantiers_vendus', 'rentabilite_modes', // 187 (rentabilité) : vues et tables, jamais n8n
   'v_chantiers_statut', // 210 : le statut en vigueur, jamais n8n
+  'v_chantiers_fiche_client', // 213 : coordonnées du client et du contact, jamais n8n
   'v_chantiers_a_relier', 'v_chantiers_tiers', 'v_rentabilite_heures', 'v_heures', 'v_taches_tiers', 'chantiers_tiers', 'taches_tiers', 'heures_tiers', 'heures_tiers_jours', 'ouvriers_tiers', 'chantiers_correspondances', // 207 (L3) : jamais n8n
   'v_ouvriers', 'v_heures_saisies', 'v_heures_saisies_personnes', 'ouvriers_taux', 'heures_saisies', // 208 : taux, heures et coûts, jamais n8n
   'v_agences_posees', // 175 : qui a posé l'agence d'une facture
