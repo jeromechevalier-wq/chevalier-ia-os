@@ -30,7 +30,7 @@ const MESSAGE_PAR_DEFAUT = 'Une erreur est survenue, réessaie dans un instant.'
  *   entete(barre) (le nœud du haut : titre et boutons ; `barre` est la rangée « boutons de lecture + Modifier » ou « Annuler / Enregistrer », à poser en haut à droite),
  *   bandeau (nœud sous le titre, pleine largeur), gauche (nœuds sous les blocs de lignes), droite (nœuds de la colonne de droite) }.
  *   `uneColonne: true` (NG2, 17/12/2026, fiche fournisseur seulement) : une seule colonne à toute largeur : `haut` (nœuds), la rangée des blocs `groupes` (repliés au départ, côte à côte ; `resume` de chaque groupe =
- *   le rappel gris du bloc replié), puis `bas` (nœuds). `droite` n'est pas lu dans ce mode.
+ *   le rappel gris du bloc replié), puis `bas` (nœuds). `droite` n'est pas lu dans ce mode. `ouverts: true` : ces blocs sont ouverts au départ (fiche d'une échéance).
  *   La fiche garde son `data-role="fiche"` et son `data-mode` : c'est elle qui contient tout, boutons compris.
  * `stylos: true` (règle commune de modification des fiches, validée par Jérôme le 20/12/2026 ; fiche fournisseur) : plus de gros bouton « Modifier » en haut à droite. Chaque ligne modifiable porte
  *   un petit stylo ; le clic met CETTE ligne seule en saisie, sur place, avec « Annuler » et « Enregistrer » sous le champ (Entrée enregistre, Échap annule) ; `surEnregistrer` ne reçoit que
@@ -53,7 +53,7 @@ export function creerFiche({ lignes, surEnregistrer = null, surAnnuler = null, m
   // Disposition à deux colonnes : une liste `dl` par groupe (Résumé, Détails), chacune dans son bloc repliable ; sans disposition, la liste unique d'avant.
   const groupes = disposition ? disposition.groupes.map((g, i) => {
     const liste = h('dl', { class: 'af-fiche-dl' });
-    const bloc = creerBlocRepliable({ ecran: disposition.ecran, cle: g.cle, titre: g.titre, ouvertParDefaut: !disposition.uneColonne, role: `fiche-bloc-${g.cle}`, classe: 'ff-bloc' });
+    const bloc = creerBlocRepliable({ ecran: disposition.ecran, cle: g.cle, titre: g.titre, ouvertParDefaut: !disposition.uneColonne || disposition.ouverts === true, role: `fiche-bloc-${g.cle}`, classe: 'ff-bloc' });
     bloc.mettre({ corps: [liste, i === 0 && note ? h('p', { class: 'aide af-fiche-note ff-note' }, note) : null, g.pied ?? null], ...(g.resume ? { resume: g.resume } : {}) });
     return { ...g, liste, bloc };
   }) : null;

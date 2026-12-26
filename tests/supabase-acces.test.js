@@ -280,6 +280,7 @@ describe('verrou réseau : un appel au réseau n’existe que dans les deux fich
   // Décision prise seul : js/os/pwa.js lit déjà « version.json » (adresse relative, même site) pour détecter une nouvelle version : exception exacte, verrouillée ci-dessous.
   const EXCEPTION_PWA = 'js/os/pwa.js';
   const EXCEPTION_INIT = 'js/os/firebase-init.js'; // chantier 0, navigateur (26/11/2026) : configuration Firebase lue dans /__/firebase/init.json (adresse relative du site)
+  const EXCEPTION_LIBHEIF = 'js/os/libheif-chargement.js'; // photos HEIC (26/12/2026) : le WebAssembly de libheif, rangé dans assets/vendor/libheif/ (même site) : exception exacte, verrouillée ci-dessous.
   const fichiers = (dossier, sortie = []) => {
     for (const nom of readdirSync(dossier)) {
       const chemin = join(dossier, nom);
@@ -289,7 +290,7 @@ describe('verrou réseau : un appel au réseau n’existe que dans les deux fich
     return sortie;
   };
   test('aucun autre fichier de js/ ne contient fetch(, XMLHttpRequest, sendBeacon, WebSocket ou EventSource', () => {
-    const trouves = fichiers(join(racine, 'js')).filter((f) => !AUTORISES.includes(f) && f !== EXCEPTION_PWA && f !== EXCEPTION_INIT && MOTS.test(readFileSync(join(racine, f), 'utf8')));
+    const trouves = fichiers(join(racine, 'js')).filter((f) => !AUTORISES.includes(f) && f !== EXCEPTION_PWA && f !== EXCEPTION_INIT && f !== EXCEPTION_LIBHEIF && MOTS.test(readFileSync(join(racine, f), 'utf8')));
     assert.deepEqual(trouves, []);
   });
   test('exception de pwa.js : un seul fetch( relatif vers version.json, aucun autre mot réseau', () => {
@@ -304,6 +305,18 @@ describe('verrou réseau : un appel au réseau n’existe que dans les deux fich
     assert.match(s, /export const ADRESSE_CONFIG_HEBERGEMENT = '\/__\/firebase\/init\.json';/);
     assert.match(s, /await charger\(ADRESSE_CONFIG_HEBERGEMENT, essai === 0 \? \{ credentials: 'same-origin' \} : \{ cache: 'no-store' \}\)/); // 1er essai ordinaire (servi par le préchargement de index.html), reprises en no-store
     assert.doesNotMatch(s, /XMLHttpRequest|sendBeacon|\bWebSocket\b|\bEventSource\b|https?:\/\//);
+  });
+  test('exception de libheif-chargement.js : un seul fetch(, vers libheif.wasm dans assets/vendor/libheif/, aucun autre mot réseau ni adresse http', () => {
+    const s = readFileSync(join(racine, EXCEPTION_LIBHEIF), 'utf8');
+    assert.equal([...s.matchAll(/\bfetch\s*\(/g)].length, 1);
+    assert.match(s, /const DOSSIER_LIBHEIF = '\.\.\/\.\.\/assets\/vendor\/libheif\/';/);
+    assert.match(s, /const dossier = new URL\(DOSSIER_LIBHEIF, import\.meta\.url\);/);
+    assert.match(s, /fetch\(new URL\('libheif\.wasm', dossier\)\)/);
+    assert.equal([...s.matchAll(/\bchargerScript\s*\(/g)].length, 1);
+    assert.equal([...s.matchAll(/createElement\s*\(/g)].length, 1);
+    assert.match(s, /createElement\('script'\)/);
+    assert.doesNotMatch(s, /['"`]\/\//);
+    assert.doesNotMatch(s, /XMLHttpRequest|sendBeacon|\bWebSocket\b|\bEventSource\b|http/i);
   });
   test('les deux fichiers de la couche ne contiennent aucune adresse en dur (ni http, ni https)', () => {
     for (const f of AUTORISES) assert.doesNotMatch(readFileSync(join(racine, f), 'utf8'), /https?:\/\//, f);

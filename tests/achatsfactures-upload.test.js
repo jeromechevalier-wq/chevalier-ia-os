@@ -11,8 +11,8 @@ const pdf = (taille = 300) => new File(['%PDF-1.4\n' + 'x'.repeat(taille) + '\n%
 describe('verifierMetadonnees', () => {
   test('accepte un PDF normal', () => expect(verifierMetadonnees({ name: 'a.pdf', type: 'application/pdf', size: 5000 })).toBeNull())
   test('accepte un PDF sans type déclaré mais avec le bon nom', () => expect(verifierMetadonnees({ name: 'a.PDF', type: '', size: 5000 })).toBeNull())
-  test('refuse une image avec un message clair', () => expect(verifierMetadonnees({ name: 'a.jpg', type: 'image/jpeg', size: 5000 })).toMatch(/seuls les PDF/))
-  test('refuse un fichier Word', () => expect(verifierMetadonnees({ name: 'a.docx', type: 'application/msword', size: 5000 })).toMatch(/pas un PDF/))
+  test('refuse une image envoyée comme PDF (les photos sont transformées avant : photos-factures.js)', () => expect(verifierMetadonnees({ name: 'a.jpg', type: 'image/jpeg', size: 5000 })).toMatch(/n’est pas accepté/))
+  test('refuse un fichier Word', () => expect(verifierMetadonnees({ name: 'a.docx', type: 'application/msword', size: 5000 })).toMatch(/n’est pas accepté/))
   test('refuse un fichier vide', () => expect(verifierMetadonnees({ name: 'a.pdf', type: 'application/pdf', size: 0 })).toMatch(/vide/))
   test('refuse un fichier minuscule', () => expect(verifierMetadonnees({ name: 'a.pdf', type: 'application/pdf', size: 20 })).toMatch(/trop petit/))
   test('refuse plus de 10 Mo', () => expect(verifierMetadonnees({ name: 'a.pdf', type: 'application/pdf', size: TAILLE_MAX_OCTETS + 1 })).toMatch(/trop gros/))

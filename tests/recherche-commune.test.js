@@ -6,6 +6,7 @@ import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { correspondSaisie, exact } from '../js/modules/crm/recherche-texte.js';
+import * as Echeances from '../js/modules/echeances/logique.js';
 import * as CRM from '../js/modules/crm/logique.js';
 import { filtrerEntrees } from '../js/os/historique-gabarit-logique.js';
 import * as Chantiers from '../js/modules/achatschantiers/logique.js';
@@ -96,6 +97,8 @@ const LISTES = [
   ['Affaires', (n, s) => CRM.filtrerAffaires([{ id: 'a', titre: n, statut: 'ouverte' }], { recherche: s }).length === 1],
   ['Journal', (n, s) => CRM.filtrerJournal([{ acteur: n, lignes: [] }], { texte: s }).length === 1],
   ['Champs à suggestions', (n, s) => CRM.rechercherSuggestions(s, [{ id: 'x', libelle: n }]).resultats.length === 1],
+  ['Échéances', (n, s) => Echeances.filtrer([{ document: { nom: 'Attestation' }, famille: { nom: 'Famille' }, concerne: { sorte: 'sous_traitant', nom: n }, date_fin: null, nb_fichiers: 0 }], Echeances.FILTRES_VIDES, s).length === 1],
+  ['Véhicules et matériel', (n, s) => Echeances.filtrerObjets([{ nom: n, plaque: null, type: 'engin', a_traiter: [] }], Echeances.FILTRES_MATERIEL_VIDES, s).length === 1],
   ['Projets', (n, s) => filtrerProjets([{ id: 'p', titre: n }], { recherche: s }).length === 1],
   ['Historiques', (n, s) => filtrerEntrees([{ n }], { recherche: s }, { texteRecherche: (e) => e.n }).length === 1],
   ['Chantiers (ancienne liste)', (n, s) => Chantiers.chantiersAffiches([chantier(n)], false, s).length === 1],
@@ -268,6 +271,9 @@ const CHAMPS = {
   'js/modules/devisbase/ecran.js': 'Catalogue (Devis 0.2.0)',
   'js/modules/devisbase/fiche-article.js': 'Familles (Devis 0.2.0)',
   'js/modules/devisbase/prix-reels.js': '=lister_references, filtre fait par la base (filtreTexte)',
+  'js/modules/echeances/ecran-liste.js': 'Échéances',
+  'js/modules/echeances/ecran-materiel.js': 'Véhicules et matériel',
+  'js/modules/echeances/fenetres.js': '=correspondSaisie dans le fichier',
   'js/modules/pilotage/filtres-ecran.js': '=correspondSaisie dans le fichier',
   'js/modules/projets/projets.js': 'Projets',
   'js/modules/rdv/creation.js': 'Champs à suggestions',

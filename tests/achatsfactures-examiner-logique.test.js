@@ -81,8 +81,8 @@ describe('« + Facture » : contrôles et envoi', () => {
   const fichier = (o = {}) => ({ name: 'facture.pdf', type: 'application/pdf', size: 5000, ...o });
   test('type, taille et nom', () => {
     expect(verifierMetadonnees(fichier())).toBeNull();
-    expect(verifierMetadonnees(fichier({ name: 'photo.jpg', type: 'image/jpeg' }))).toMatch(/seuls les PDF/);
-    expect(verifierMetadonnees(fichier({ name: 'note.txt', type: 'text/plain' }))).toMatch(/pas un PDF/);
+    expect(verifierMetadonnees(fichier({ name: 'photo.jpg', type: 'image/jpeg' }))).toMatch(/n’est pas accepté/);
+    expect(verifierMetadonnees(fichier({ name: 'note.txt', type: 'text/plain' }))).toMatch(/n’est pas accepté/);
     expect(verifierMetadonnees(fichier({ size: 0 }))).toMatch(/vide/);
     expect(verifierMetadonnees(fichier({ size: TAILLE_MAX_OCTETS + 1 }))).toMatch(/trop gros/);
   });
