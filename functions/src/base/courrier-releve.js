@@ -21,7 +21,7 @@ export const ATTENTE_MAX_MS = 6 * 3600_000;
 export const CORPS_ANALYSE_MAX = 200_000;
 export const IMAGE_DU_CORPS_MAX = 50 * 1024;
 /** Les e-mails de NOS propres envois automatiques (identifiant de message) : une réponse qui les cite n'est jamais lue ni traitée (elle peut citer des montants). Voir base/tresorerie-courriel-envoi.js. */
-export const PREFIXES_ID_ECARTES = Object.freeze(['tresorerie-lundi-']);
+export const PREFIXES_ID_ECARTES = Object.freeze(['tresorerie-lundi-', 'echeances-semaine-']);
 /** L'objet exact de cet e-mail (le même que OBJET_COURRIEL de base/tresorerie-courriel-contenu.js, verrouillé par un test) : second critère, pour une réponse qui a perdu ses en-têtes. */
 export const OBJET_ECARTE = 'Trésorerie, les factures à ne pas oublier';
 const sansRe = (o) => String(o ?? '').replace(/^\s*((re|tr|fw|fwd|rv)\s*:\s*)+/i, '').trim().toLowerCase();
