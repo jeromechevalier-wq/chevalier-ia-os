@@ -44,3 +44,10 @@ test('SUP-ecran-2 base sans 206 : ni « Supprimer » ni « Supprimés »', async
   await expect(entree(page)).toHaveCount(0);
   await expect(page.locator('[data-action="voir-supprimes"]')).toBeHidden();
 });
+
+test('SUP-ecran-3 compte lecteur : le menu « … » ne garde que « Examiner »', async ({ page }) => {
+  await ouvrir(page, { supprimes: [] });
+  await page.evaluate(async () => { (await import('/js/modules/achatscommun/compte-lecteur.js')).noterCompte({ role: 'lecteur' }); });
+  await menu(page);
+  await expect(page.getByRole('menuitem')).toHaveText(['Examiner']);
+});

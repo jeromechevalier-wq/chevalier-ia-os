@@ -18,7 +18,7 @@ export const TEXTES_AVOIR = Object.freeze({
   absente: 'Ce calcul n’est pas encore disponible dans cet espace.',
   panne: 'Ce calcul n’a pas pu être lu : réessaie en rouvrant la fiche.',
   sansReference: 'Aucun prix d’avant la hausse : aucun prix de référence n’est enregistré et aucune ancienne facture ne montre un prix plus bas.',
-  refusee: 'La facture en hausse a été refusée : rien n’a été payé, donc rien à redemander.',
+  refusee: 'La facture en hausse a été rejetée : rien n’a été payé, donc rien à redemander.',
   sansLigne: 'Aucune facture au-dessus du prix d’avant n’a été trouvée depuis la hausse.',
   nonLu: 'Pas de calcul pour cet article : actualise la page.',
   detailIncomplet: 'Le détail ligne par ligne n’a pas pu être lu en entier ; le total, lui, est complet.',

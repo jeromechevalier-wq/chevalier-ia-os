@@ -609,12 +609,12 @@ test('A39-8 un filtre appliqué reste coché dans la fenêtre, un second s’y a
   await ouvrir(page);
   await enListe(page);
   await page.locator('[data-action="filtres"]').click();
-  await fenetre(page).locator('[data-groupe="statut"]').getByRole('checkbox', { name: 'Refusée' }).check();
+  await fenetre(page).locator('[data-groupe="statut"]').getByRole('checkbox', { name: 'Rejetée' }).check();
   await appliquer(page);
   await expect(page.locator('tr[data-facture]')).toHaveCount(2); // h11, h12 (h2 est archivée)
-  await expect(page.locator('.phrase-filtre')).toContainText('Statut = Refusée');
+  await expect(page.locator('.phrase-filtre')).toContainText('Statut = Rejetée');
   await page.locator('[data-action="filtres"]').click();
-  await expect(fenetre(page).locator('[data-groupe="statut"]').getByRole('checkbox', { name: 'Refusée' })).toBeChecked();
+  await expect(fenetre(page).locator('[data-groupe="statut"]').getByRole('checkbox', { name: 'Rejetée' })).toBeChecked();
   await fenetre(page).getByLabel('N° : contient').fill('piege-2');
   await appliquer(page);
   await expect(page.locator('tr[data-facture]')).toHaveCount(1);
@@ -671,6 +671,23 @@ test('A64-3 menu « … » : « Marquer comme test » ; une facture à valider s
   expect(porte.map((a) => [a.nom, a.corps])).toEqual([['marquer_test_facture', { facture_id: 'a1' }], ['demarquer_test_facture', { facture_id: 'a1' }]]);
   expect(porte.every((a) => a.hote === 'base.exemple.test')).toBe(true);
   expect(await appelsActions(page)).toEqual([]);
+});
+
+test('M23-1 compte lecteur : le menu « … » de la liste ne propose pas « Marquer comme test », « + Nouveau » ne propose pas « Facture »', async ({ page }) => {
+  await ouvrirA64(page);
+  // La coque donne le rôle à l'écran (`ctx.compte.role`) et au module (`demarrer`) ; le menu le relit à chaque ouverture.
+  await page.evaluate(async () => {
+    (await import('/js/modules/achatscommun/compte-lecteur.js')).noterCompte({ role: 'lecteur' });
+    (await import('/js/modules/achatsfactures/index.js')).demarrer({ compte: { role: 'lecteur' } });
+  });
+  await ligne(page, 'a1').locator('[data-action="menu-facture"]').click();
+  const entrees = await itemsMenu(page);
+  expect(entrees).toContain('Examiner');
+  expect(entrees).not.toContain('Marquer comme test');
+  await page.keyboard.press('Escape');
+  await page.locator('[data-role="bouton-plus"]').click();
+  await expect(page.getByRole('menuitem', { name: /Bon de livraison/ })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: 'Facture', exact: true })).toHaveCount(0);
 });
 
 test('A64-3 facture acceptée : une fenêtre de confirmation d’abord (elle ne comptera plus dans les chiffres) ; « Annuler » n’envoie rien', async ({ page }, info) => {
