@@ -147,7 +147,7 @@ export async function poserFauxEcheances(page, options = {}) {
         return { ...ligne(x), note: x.note, fichiers: x.fichiers, historique: x.historique.map((h) => ({ id: h.id, date_fin: jour(h.jours), nb_fichiers: h.nb_fichiers, remplace_le: h.remplace_le })) };
       },
       lire_catalogue: () => ({ familles: o.catalogue }),
-      chercher_cible: (c) => ({ ...(c.sorte === 'sous_traitant' ? { archives: propre(c.texte) ? (o.archives ?? []).filter((n) => n.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().includes(propre(c.texte).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase())) : [] } : {}), cibles: (o.cibles[c.sorte] ?? []).map((x) => ({ ...x, detail: null })) }),
+      chercher_cible: (c) => (o.panneRecherche && c.texte ? refus(503, 'souci', 'La base a un souci.') : { ...(c.sorte === 'sous_traitant' ? { archives: propre(c.texte) ? (o.archives ?? []).filter((n) => n.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().includes(propre(c.texte).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase())) : [] } : {}), cibles: (o.cibles[c.sorte] ?? []).map((x) => ({ ...x, detail: null })) }),
       lire_objets: () => ({ objets: o.objets.map((b) => {
         const l = o.fiches.filter((x) => x.cible === b.id && !x.retiree && !x.remplacee).map(ligne);
         const p = [...l].filter((x) => x.date_fin).sort((a, z) => a.date_fin.localeCompare(z.date_fin))[0];

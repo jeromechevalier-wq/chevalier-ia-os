@@ -39,7 +39,7 @@ import { creerServiceAliasClient } from './base/alias-client.js';
 import { creerServiceErreurs } from './base/erreurs-connues.js';
 import { creerServiceSuggestions } from './base/suggestions-articles.js';
 import { creerServicePrevisionnel } from './base/previsionnel-base.js';
-import { creerServiceEcheances } from './base/echeances-base.js';
+import { creerServiceEcheances, creerGardeFournisseurs } from './base/echeances-base.js';
 import { creerOuvreurCloudSql } from './base/cloudsql.js';
 import { creerAssistantAchats } from './base/assistant-achats.js';
 import { creerServiceAchatsBase, ligneDeJournalAchatsBase } from './base/achats-base.js';
@@ -241,6 +241,7 @@ const serviceAchatsPorte = avecRecherche(creerServiceAchatsBase({
   lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
   ouvrirConnexion: ouvreurPorte,
   estCompteAutorise: (email) => emailDans(comptesAutorises, email, 'minuscules'),
+  fournisseursFermes: creerGardeFournisseurs({ lireReglageModules: () => lireReglageMaisonEcran(donnees) }), // Achats réservés au titulaire (modules_jerome_seul)
   chercherEntreprise: creerChercheurEntreprise({ origine: 'saisie' }), // A49 : pré-remplissage de « + Fournisseur » (annuaire officiel ; muet = rien de pré-rempli)
   comptesEssai: COMPTES_BASE, // A41 : la case « fournisseur d'essai » (le compte de Jérôme seul, voie de l'écran)
   journal: (e) => process.stdout.write(`${ligneDeJournalAchatsBase(e)}\n`),

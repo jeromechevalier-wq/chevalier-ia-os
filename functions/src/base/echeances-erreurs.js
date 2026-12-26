@@ -6,6 +6,7 @@ export const MESSAGE_MODULE_ETEINT = 'Le module Échéances n\'est pas allumé d
 export const MESSAGE_PAS_INSTALLE = 'Les échéances ne sont pas encore installées dans cet espace (migration 211).';
 export const MESSAGE_SOUCI = 'La base a un souci, réessaie dans un instant.';
 export const MESSAGE_LECTURE_SEULE = 'Ton accès est en lecture seule.';
+export const MESSAGE_ACHATS_RESERVES = 'Les fournisseurs sont réservés au titulaire de l\'espace.';
 
 /** Les « detail » levés par la migration 211 : [statut HTTP, phrase]. */
 export const REFUS_BASE_ECHEANCES = Object.freeze({
@@ -52,6 +53,7 @@ export const REFUS_BASE_ECHEANCES = Object.freeze({
 /** Les refus propres au service (avant ou hors de la base). */
 export const REFUS_SERVICE_ECHEANCES = Object.freeze({
   voie_refusee: [403, 'Accès à la base refusé.'],
+  achats_reserves: [403, MESSAGE_ACHATS_RESERVES],
   action_inconnue: [404, 'Action inconnue.'],
   demande_invalide: [400, 'Demande invalide.'],
   acces_refuse: [403, 'Accès à la base refusé.'],

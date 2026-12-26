@@ -1,6 +1,6 @@
 // Module « Échéances » : ce que chaque action lit ou fait dans la transaction ouverte. Le SQL est constant : les valeurs passent en paramètres $n.
 // Aucune règle métier ici : la base (migration 211) calcule les états et refuse ; ce fichier appelle ses fonctions et range la réponse.
-import { correspondSaisie } from '../../partage/recherche-texte.js';
+import { correspondSaisie, normaliserNom } from '../../partage/recherche-texte.js';
 import { refus } from './echeances-erreurs.js';
 
 export const MAX_FICHES = 2000;
@@ -91,13 +91,17 @@ export async function chercherCible(cx, { sorte, texte }, { ecran = false } = {}
   } else if (sorte === 'sous_traitant') {
     lignes = await toutes(cx, 'select f.id, f.nom, f.siren as detail, f.sous_traitant from public.fournisseurs f where f.archive_le is null order by f.nom, f.id');
   }
-  const trouves = lignes.filter((l) => correspondSaisie(texte, [l.nom, l.detail]));
+  // Le nom exact passe devant : la coupe ne doit jamais le cacher (sinon l'écran proposerait de le recréer).
+  const exact = normaliserNom(texte);
+  const exactDAbord = (liste) => [...liste].sort((a, b) => Number(normaliserNom(b.nom) === exact) - Number(normaliserNom(a.nom) === exact));
+  const trouves = exactDAbord(lignes.filter((l) => correspondSaisie(texte, [l.nom, l.detail])));
   // La limite large et les archivés sont réservés à la voie écran. Des archivés : les seuls noms qui correspondent au texte tapé (l'écran ne propose pas de les recréer).
   const max = ecran && sorte === 'sous_traitant' ? MAX_FOURNISSEURS : MAX_CIBLES;
   let archives = null;
   if (ecran && sorte === 'sous_traitant') {
     archives = !texte.trim() ? [] : (await toutes(cx, 'select f.nom from public.fournisseurs f where f.archive_le is not null order by f.nom, f.id'))
-      .filter((l) => correspondSaisie(texte, [l.nom])).slice(0, MAX_CIBLES).map((l) => l.nom);
+      .filter((l) => correspondSaisie(texte, [l.nom]));
+    archives = exactDAbord(archives).slice(0, MAX_CIBLES).map((l) => l.nom);
   }
   return { ...(archives ? { archives } : {}), cibles: trouves.slice(0, max).map((l) => ({ id: l.id, nom: l.nom, detail: l.detail ?? null, ...(sorte === 'sous_traitant' ? { sous_traitant: l.sous_traitant === true } : {}) })) };
 }

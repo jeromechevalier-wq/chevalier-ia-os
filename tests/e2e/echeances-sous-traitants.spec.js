@@ -118,6 +118,45 @@ test('E3-1 un fournisseur archivé : pas de « + Créer », le champ le dit ; un
   await expect(creer).toHaveCount(0);
 });
 
+const lignesCreer = (page) => fenetre(page).locator('[data-champ="concerne"] [role="option"]').filter({ hasText: 'Créer' });
+const rechercheTexte = async (page) => (await appels(page, 'chercher_cible')).filter((c) => c.texte);
+
+test('E3-1 la recherche des archivés attend la fin de la frappe : une seule question', async ({ page }) => {
+  await ouvrirAjout(page);
+  await concerne(page).pressSequentially('Autre Nom', { delay: 40 });
+  await expect(lignesCreer(page)).toHaveCount(1);
+  expect((await rechercheTexte(page)).map((c) => c.texte)).toEqual(['Autre Nom']);
+});
+
+test('E3-1 recherche en panne : pas de « + Créer », le champ le dit', erreursAttendues, async ({ page }) => {
+  await ouvrirAjout(page, { panneRecherche: true });
+  await concerne(page).fill('Autre Nom');
+  await expect(fenetre(page).getByText('La recherche n’a pas marché')).toBeVisible();
+  await expect(lignesCreer(page)).toHaveCount(0);
+});
+
+test('E3-1 mode test : l’échéance de test ne coche jamais le vrai fournisseur', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('chevalier-os.modeTest', '1'));
+  await ouvrirAjout(page);
+  await concerne(page).click();
+  await page.getByRole('option', { name: /Fournisseur C/ }).click();
+  await enregistrer(page);
+  expect((await appels(page, 'ajouter'))[0].test).toBe(true);
+  expect(await actions(page, 'modifier_fournisseur')).toEqual([]);
+});
+
+test('salarié, véhicule : « + Créer » reste proposé sans rien taper, comme avant', async ({ page }) => {
+  await ouvrirAjout(page);
+  const document = fenetre(page).locator('[data-champ="document"] input[role="combobox"]');
+  for (const nom of ['Contrôle technique', 'Formation D']) {
+    await document.fill(nom);
+    await page.getByRole('option', { name: new RegExp(nom) }).first().click();
+    await concerne(page).click();
+    await expect(lignesCreer(page)).toHaveCount(1);
+    await concerne(page).blur();
+  }
+});
+
 // ---------------------------------------------------------------- Une facture
 
 const FACTURE = 'a1';

@@ -12,6 +12,7 @@ import { SORTES, TYPES_OBJETS, RAPPELS, lireDateFr, dateFr, ajouterMois, rappelT
 import { champ, direErreur } from './commun.js';
 import { fenetreSalarieNeuf } from './salaries-creer.js';
 
+const ATTENTE_RECHERCHE = 300; // ms sans frappe avant de demander au serveur
 const TEXTE_DATE = 'Cette date n’est pas valide (jj/mm/aaaa).';
 const CHAMP_DU_REFUS = { date_fin_obligatoire: 'date', date_invalide: 'date', rappel_invalide: 'rappel', note_interdite: 'note', note_trop_longue: 'note',
   cible_invalide: 'concerne', cible_introuvable: 'concerne', cible_inactive: 'concerne' };
@@ -220,7 +221,7 @@ export async function fenetreEcheance({ prerempli = {}, renouveler = null } = {}
     if (doc?.sorte !== sorte) return;
     const garde = (saisie) => (c) => correspondSaisie(saisie, [c.nom, c.detail]);
     const creer = async (texte) => {
-      const nom = texte;
+      const nom = texte === '…' ? '' : texte;
       if (sousTraitant) {
         const st = await fenetreSousTraitantNeuf();
         if (!st) return null;
@@ -232,7 +233,7 @@ export async function fenetreEcheance({ prerempli = {}, renouveler = null } = {}
           nomChoisi = lues.find((c) => c.id === st.id)?.nom;
           if (!nomChoisi) { toast('La fiche de ce fournisseur est archivée : il ne peut pas être choisi ici.', { type: 'erreur', duree: 8000 }); return null; }
         }
-        const coche = st.neuf ? await cocher(st.id, caseDite) : connu?.sous_traitant === true;
+        const coche = st.neuf && !test ? await cocher(st.id, caseDite) : connu?.sous_traitant === true; // mode test : la vraie fiche n’est jamais cochée
         cibles = [...cibles.filter((c) => c.id !== st.id), { id: st.id, nom: nomChoisi, detail: connu?.detail ?? null, sous_traitant: coche }];
         return { id: st.id, libelle: nomChoisi };
       }
@@ -240,29 +241,45 @@ export async function fenetreEcheance({ prerempli = {}, renouveler = null } = {}
       if (neuf) cibles = [...cibles, { id: neuf.id, nom: neuf.libelle, detail: null }];
       return neuf;
     };
-    // Sous-traitant : le serveur dit, pour le texte tapé, si un fournisseur archivé porte ce nom (alors pas de « + Créer »). Nom → true, false, ou null tant qu'on attend.
+    // Sous-traitant : le serveur dit, pour le texte tapé, si un fournisseur archivé porte ce nom (alors pas de « + Créer »). Nom → true, false, 'panne', ou null tant qu'on attend.
+    // La question part après une courte pause dans la frappe ; en panne, pas de « + Créer » (un autre texte puis le même refait la question).
     const archives = new Map();
+    let minuterie = null;
+    let aPartir = null; // le nom dont la question n'est pas encore partie
     const archive = (saisie) => {
       const nom = normaliserNom(saisie);
       if (!sousTraitant || !nom) return false;
+      for (const [autre, reponse] of archives) if (autre !== nom && reponse === 'panne') archives.delete(autre);
       if (!archives.has(nom)) {
+        clearTimeout(minuterie);
+        if (aPartir !== null) archives.delete(aPartir);
         archives.set(nom, null);
-        const retenir = (oui) => {
-          archives.set(nom, oui);
+        aPartir = nom;
+        const retenir = (reponse) => {
+          archives.set(nom, reponse);
           const entree = champCible.element.querySelector('input');
           if (document.activeElement === entree && normaliserNom(entree.value) === nom) entree.dispatchEvent(new Event('input')); // la liste ouverte se redessine
         };
-        donnees.cibles(sorte, saisie.trim()).then((lu) => retenir((lu.archives ?? []).some((x) => normaliserNom(x) === nom)), () => retenir(false));
+        minuterie = setTimeout(() => {
+          aPartir = null;
+          donnees.cibles(sorte, saisie.trim()).then((lu) => retenir((lu.archives ?? []).some((x) => normaliserNom(x) === nom)), () => retenir('panne'));
+        }, ATTENTE_RECHERCHE);
       }
       return archives.get(nom);
+    };
+    const messageVide = (saisie) => {
+      const a = archive(saisie);
+      if (a === 'panne') return h('span', { class: 'ech-texte-manque' }, 'La recherche n’a pas marché : réessaie.');
+      return a ? 'Ce fournisseur est archivé.' : a === null ? 'Recherche…' : 'Aucun pour l’instant.';
     };
     const champCible = champIntelligent({
       etiquette: SORTES[sorte], placeholder: 'Tape son nom…', ouvrirAuFocus: true,
       fournir: (saisie) => ({
         ...(sousTraitant ? { groupes: groupesSousTraitants(cibles, garde(saisie)) } : { resultats: cibles.filter(garde(saisie)).map((c) => ({ id: c.id, libelle: c.nom, sousTitre: c.detail ?? undefined })) }),
-        creer: saisie.trim() && archive(saisie) === false ? saisie.trim() : undefined, // rien de tapé, archivé ou pas encore su : pas de « + Créer »
+        // Sous-traitant : rien de tapé, archivé, pas encore su ou recherche en panne = pas de « + Créer ». Les autres : toujours proposé.
+        creer: !sousTraitant ? saisie.trim() || '…' : saisie.trim() && archive(saisie) === false ? saisie.trim() : undefined,
       }),
-      surCreation: creer, messageVide: (saisie) => { const a = archive(saisie); return a ? 'Ce fournisseur est archivé.' : a === null ? 'Recherche…' : 'Aucun pour l’instant.'; },
+      surCreation: creer, creerToujours: !sousTraitant, messageVide,
       surChoix: (c) => { cible = c ? { ...c, sousTraitant: sousTraitant && cibles.find((x) => x.id === c.id)?.sous_traitant === true } : null; pret(); },
     });
     remplir(zoneCible, h('span', { class: 'etiquette' }, SORTES[sorte]), champCible.element);
@@ -327,7 +344,7 @@ export async function fenetreEcheance({ prerempli = {}, renouveler = null } = {}
         ? await donnees.renouveler({ fiche_id: renouveler.id, ...commun })
         : await donnees.ajouter({ document_id: doc.id, cible_id: doc.sorte === 'entreprise' ? null : cible.id, ...commun, test });
       enregistree = r.id;
-      if (!renouveler && doc.sorte === 'sous_traitant' && !cible.sousTraitant) await cocher(cible.id, caseDite);
+      if (!renouveler && !test && doc.sorte === 'sous_traitant' && !cible.sousTraitant) await cocher(cible.id, caseDite);
     } catch (e) {
       const ou = { date: cDate, rappel: cRappel, note: cNote, concerne: cCible }[CHAMP_DU_REFUS[e?.codeServeur]] ?? cDoc;
       (ou.element.hidden ? cDate : ou).dire(messageRefus(e));

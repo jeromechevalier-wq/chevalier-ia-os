@@ -4,8 +4,9 @@ import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  creerServiceEcheances, ACTIONS_ECHEANCES, ACTIONS_ECHEANCES_A_BLANC, ACTIONS_ECHEANCES_REFUSEES_A_BLANC, FORMES_ECHEANCES, TAILLE_MAX_FICHIER,
+  creerServiceEcheances, creerGardeFournisseurs, ACTIONS_ECHEANCES, ACTIONS_ECHEANCES_A_BLANC, ACTIONS_ECHEANCES_REFUSEES_A_BLANC, FORMES_ECHEANCES, TAILLE_MAX_FICHIER,
 } from '../functions/src/base/echeances-base.js';
+import { creerServiceAchatsBase } from '../functions/src/base/achats-base.js';
 import { REFUS_BASE_ECHEANCES } from '../functions/src/base/echeances-erreurs.js';
 
 const ID = '00000000-0000-4000-8000-0000000000e1';
@@ -224,5 +225,42 @@ describe('E1A-S7 la recherche avant création (A25)', () => {
     assert.equal((await p.service.executer(NAV, demande(''))).cibles.length, 150);
     const assistant = await p.service.executer({ voie: 'assistant', email: QUI, profil: 'lecture' }, demande(''));
     assert.deepEqual([Object.keys(assistant), assistant.cibles.length], [['cibles'], 100]);
+  });
+});
+
+describe('Relecture 1532 : nom exact et Achats réservés au titulaire', () => {
+  test('le nom exact passe avant la coupe à 100 (fournisseurs, et archivés)', async () => {
+    const noms = [...Array.from({ length: 150 }, (_, i) => `Maison Zed ${i}`), 'Zed'];
+    const p = monter({ repondre: (sql) => (sql.includes('from public.fournisseurs f') ? noms.map((nom) => ({ id: ID, nom, detail: null, sous_traitant: false })) : []) });
+    const demande = { action: 'echeances_chercher_cible', sorte: 'sous_traitant', texte: 'zed' };
+    const assistant = await p.service.executer({ voie: 'assistant', email: QUI, profil: 'lecture' }, demande);
+    assert.deepEqual([assistant.cibles.length, assistant.cibles[0].nom], [100, 'Zed']);
+    const ecran = await p.service.executer(NAV, demande);
+    assert.deepEqual([ecran.archives.length, ecran.archives[0]], [100, 'Zed']);
+  });
+
+  const DEMANDES = [{ action: 'echeances_chercher_cible', sorte: 'sous_traitant', texte: 'a' }, { action: 'echeances_alerte_fournisseur', fournisseur_id: ID, avec_fiches: true }];
+
+  test('Achats réservés : liste, archivés et alerte refusés à un autre compte (écran et assistant), base jamais ouverte', async () => {
+    const autre = monter({ modules: ['echeances', 'achatsfactures'], reserves: ['achatsfactures'], titulaires: ['titulaire@exemple.fr'] });
+    for (const appelant of [NAV, ASSISTANT]) for (const d of DEMANDES) assert.deepEqual((await refus(autre.service.executer(appelant, d))).slice(0, 2), [403, 'achats_reserves']);
+    assert.equal(autre.ouvertures(), 0);
+    const titulaire = monter({ reserves: ['achatsfactures'], titulaires: [QUI], repondre: (sql) => (sql.includes('from public.fournisseurs') ? [{ sous_traitant: true }] : []) });
+    await titulaire.service.executer(NAV, DEMANDES[0]);
+  });
+
+  test('Achats réservés : créer un fournisseur et cocher « Sous-traitant » refusés côté Achats à un autre compte', async () => {
+    let ouvertures = 0;
+    const garde = creerGardeFournisseurs({ lireReglageModules: async () => ({ etat: 'present' }), modulesReserves: () => ['achatsfactures'], comptesTitulaires: ['titulaire@exemple.fr'] });
+    const achats = (fournisseursFermes) => creerServiceAchatsBase({
+      lireConfiguration: async () => ({ espace: 'esp-a' }), fournisseursFermes,
+      ouvrirConnexion: async () => { ouvertures += 1; return { interroger: async () => ({ rows: [] }), liberer() {} }; },
+    });
+    const gestes = [{ action: 'creer_fournisseur', siren: '500000005', nom: 'Essai' }, { action: 'modifier_fournisseur', id: ID, champs: { sous_traitant: true } }];
+    for (const g of gestes) assert.deepEqual((await refus(achats(garde).executer(NAV, g))).slice(0, 2), [403, 'achats_reserves'], g.action);
+    const panne = async () => { throw new Error('x'); };
+    assert.equal((await refus(achats(panne).executer(NAV, gestes[1])))[0], 503);
+    assert.equal(ouvertures, 0);
+    assert.equal(await garde('titulaire@exemple.fr'), false);
   });
 });

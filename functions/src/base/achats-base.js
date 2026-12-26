@@ -38,6 +38,7 @@ import { ErreurPorte, sqlRpc, resultatRpc, estUniteInconnue, MESSAGE_UNITE_INCON
 export { MESSAGE_UNITE_INCONNUE };
 import { ErreurConnexionBase } from './cloudsql.js';
 import { preparerReconnaissance, lecteurPreparation } from './ibans-reconnus.js';
+import { MESSAGE_ACHATS_RESERVES } from './echeances-erreurs.js';
 import {
   essayerDeCompter, compterApresSaisie, compterEssai, reponseComptage, reponseEssaiComptage, nombresEssaiPourJournal, identiteAttendueEssai, sansValidationActif, comptageInstalle, RefusComptage, agenceRefusee,
   MESSAGES_PAS_COMPTEE, MESSAGE_PAS_COMPTEE, MESSAGE_COMPTAGE_PAS_INSTALLE, MESSAGE_COMPTAGE_PAS_BRANCHE, MESSAGE_REOUVERTURE_RETIREE, MESSAGE_ESSAI_COMPTAGE_RESERVE, MESSAGE_ESSAI_LECTURE_PARTIELLE,
@@ -1953,6 +1954,8 @@ const MESSAGES_RAISON_REMISE = Object.freeze({
   refus_base: [409, MESSAGE_REMISE_IMPOSSIBLE],
 });
 
+const MESSAGE_SOUCI_MODULES = 'La base a un souci, réessaie dans un instant.';
+
 /** A49 : la réponse de l'annuaire, liste blanche de champs et de formes (jamais une valeur inattendue renvoyée à l'écran). */
 export function reponseAnnuaire(r) {
   if (!objetSimple(r) || r.disponible !== true) return { ok: true, disponible: false };
@@ -1978,7 +1981,7 @@ export function reponseAnnuaire(r) {
 // (assistant-achats.js, contexteComptage) et l'identité de l'espace pour l'essai chiffré. Absent : `choisir_agence_facture` et `compter_essai` répondent « pas encore branché »
 // (503), avant la base ; rien d'autre ne change.
 export function creerServiceAchatsBase({ lireConfiguration, ouvrirConnexion, estCompteAutorise = null, chercherEntreprise = null, comptesEssai = [], maintenant = Date.now, journal = () => {},
-  controlesFacture = null }) {
+  controlesFacture = null, fournisseursFermes = null }) {
   const titulairesEssai = Object.freeze((Array.isArray(comptesEssai) ? comptesEssai : []).filter((e) => typeof e === 'string' && e.includes('@')).map((e) => e.trim().toLowerCase()));
   const acces = creerAccesBase({ ouvrirConnexion, maintenant, comptesEssaiABlanc: titulairesEssai });
   const reperesVus = new Set(); // 100 : les bases où la fonction repère a été vue (on ne garde que le « oui »)
@@ -2032,6 +2035,12 @@ export function creerServiceAchatsBase({ lireConfiguration, ouvrirConnexion, est
     else {
       qui = typeof appelant.email === 'string' ? appelant.email.trim().toLowerCase() : '';
       if (!qui || !qui.includes('@')) refuser(new ErreurPorte(403, 'acces_refuse', MESSAGE_ACCES_REFUSE));
+    }
+    // Achats réservés au titulaire : créer un fournisseur et cocher « Sous-traitant » (aussi depuis Échéances) sont refusés aux autres comptes.
+    if (appelant.voie !== 'n8n' && (action === 'creer_fournisseur' || toucheSousTraitant(action, d)) && typeof fournisseursFermes === 'function') {
+      let ferme;
+      try { ferme = await fournisseursFermes(qui); } catch { refuser(new ErreurPorte(503, 'modules_illisibles', MESSAGE_SOUCI_MODULES)); }
+      if (ferme) refuser(new ErreurPorte(403, 'achats_reserves', MESSAGE_ACHATS_RESERVES));
     }
     // A41 : la case « fournisseur d'essai » : voie de l'écran ET compte de Jérôme (liste fermée), sinon refus avant tout (ni plafond consommé, ni base ouverte).
     if (toucheEssai(action, d) && !(appelant.voie === 'navigateur' && titulairesEssai.includes(qui))) refuser(new ErreurPorte(403, 'essai_reserve', MESSAGE_ESSAI_RESERVE));
