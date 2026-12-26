@@ -6,6 +6,8 @@
 // Clients de la plateforme : absent (pas de Cloud SQL).
 import { creerAccesBase, ConfigurationAbsente, essaiABlancPermis, comptesEssaiABlancPropres, MESSAGE_ESSAI_A_BLANC_REFUSE } from './porte-base.js';
 import { traduireRefusCrmsql } from './crmsql-base.js';
+import { visitesAllumees, visitesReservees } from '../mcp/outils-maison.js';
+import { emailDans } from '../securite/reglages-maison.js';
 
 export const MODULE_VISITES = 'visites';
 export const MESSAGE_ACCES_REFUSE = 'Accès à la base refusé.';
@@ -185,7 +187,19 @@ const PORTES = Object.freeze({
 });
 
 /**
- * Le service. Tout est injecté : lireConfiguration, ouvrirConnexion, moduleAllume() (« visites » listé dans les modules de la maison ; FERMÉ par défaut), stockage (photos),
+ * « Les visites sont-elles ouvertes à ce compte ? » : module listé, et, si le répertoire ou les visites sont réservés au titulaire, compte titulaire (comme les Échéances).
+ * Fiche illisible : faux (le service refuse). La liste des titulaires n'est lue que s'il y a une réserve ; illisible = non titulaire.
+ */
+export function creerVisitesOuvertes({ lireReglageModules, comptesTitulaires }) {
+  return async (email) => {
+    const reglage = await lireReglageModules();
+    if (!visitesAllumees(reglage)) return false;
+    return !visitesReservees(reglage) || (await emailDans(comptesTitulaires, email, 'normalisee')) === true;
+  };
+}
+
+/**
+ * Le service. Tout est injecté : lireConfiguration, ouvrirConnexion, moduleAllume(email) (creerVisitesOuvertes ; FERMÉ par défaut), stockage (photos),
  * estCompteAutorise(email) (voies d'assistant, fermé par défaut), comptesEssaiABlanc, journal, maintenant. `executer({ voie, email, mentions, aBlanc? }, demande)`.
  */
 export function creerVisitesBase({ lireConfiguration, ouvrirConnexion, moduleAllume = null, stockage = null, estCompteAutorise = null, comptesEssaiABlanc = [], journal = () => {}, maintenant = Date.now }) {
@@ -207,7 +221,7 @@ export function creerVisitesBase({ lireConfiguration, ouvrirConnexion, moduleAll
       if (!ACTIONS_ASSISTANT_VISITES.includes(action)) echouer('voie_refusee', MESSAGE_ACCES_REFUSE);
       if (!(await oui(estCompteAutorise && (() => estCompteAutorise(email))))) echouer('acces_refuse', MESSAGE_ACCES_REFUSE);
     }
-    if (!(await oui(moduleAllume))) echouer('module_eteint', MESSAGE_MODULE_ETEINT);
+    if (!(await oui(moduleAllume && (() => moduleAllume(email))))) echouer('module_eteint', MESSAGE_MODULE_ETEINT);
     let config;
     try { config = await lireConfiguration(); } catch (e) { echouer(e instanceof ConfigurationAbsente ? 'pas_branchee' : 'pas_branchee_secret', MESSAGE_PAS_BRANCHEE); }
     const aBlanc = appelant.aBlanc === true;

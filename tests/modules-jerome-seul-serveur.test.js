@@ -217,13 +217,14 @@ describe('MJ12 seuls l\'assistant et les compteurs lisent `modules_jerome_seul` 
     const idx = lire('functions/src/index.js');
     assert.match(idx, /const lireModulesActifsCourrier = async \(\) => \{\n  const r = await lireReglageDevisEcran\(donnees\);/);
     assert.match(idx, /lireReglage: \(\) => lireReglageDevisEcran\(donnees\)/);
-    // Deux lecteurs, et eux seuls : les compteurs du menu et les portes « Échéances » (E1-A), qui appliquent la même réserve au titulaire.
-    assert.equal(idx.split('lireReglageMaisonEcran(').length - 1, 2, 'index.js : lireReglageMaisonEcran( deux fois (compteurs du menu et Échéances)');
+    // Trois lecteurs, et eux seuls : les compteurs du menu, les portes « Échéances » (E1-A) et les Visites, qui appliquent la même réserve au titulaire.
+    assert.equal(idx.split('lireReglageMaisonEcran(').length - 1, 3, 'index.js : lireReglageMaisonEcran( trois fois (compteurs du menu, Échéances et Visites)');
     for (const service of ['creerServiceCompteursMenu', 'creerServiceEcheances']) {
       const bloc = new RegExp(`= ${service}\\(\\{([\\s\\S]*?)\\n\\}\\);`).exec(idx);
       assert.ok(bloc, `${service} est branché`);
       assert.match(bloc[1], /lireReglageModules: \(\) => lireReglageMaisonEcran\(donnees\)/, service);
     }
+    assert.match(idx, /moduleAllume: creerVisitesOuvertes\(\{ lireReglageModules: \(\) => lireReglageMaisonEcran\(donnees\), comptesTitulaires: comptesJeromeSeul \}\)/, 'Visites');
   });
 
   /** Les modules allumés, lus EXACTEMENT comme index.js (lireModulesActifsCourrier : verrouillé par le test statique ci-dessus). */

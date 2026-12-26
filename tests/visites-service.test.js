@@ -1,7 +1,8 @@
 // Module « Visites », PR 1 : le service (faux PostgreSQL, faux stockage), et la fonction appelable. Données inventées.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { creerVisitesBase, photoRecue, SQL_VISITES } from '../functions/src/base/visites-base.js';
+import { creerVisitesBase, creerVisitesOuvertes, photoRecue, SQL_VISITES } from '../functions/src/base/visites-base.js';
+import { LECTURES_NAVIGATEUR, LECTURES_ASSISTANT, DOSSIERS } from '../functions/src/base/porte-base.js';
 import { creerAppelVisitesBase } from '../functions/src/visitesbase-appel.js';
 
 const V = '11111111-1111-4111-8111-111111111111';
@@ -78,4 +79,67 @@ test('fonction appelable : compte refusé, puis le refus du service traduit', as
   const auth = (email) => ({ uid: 'u', token: { email, email_verified: true, firebase: { sign_in_provider: 'google.com' }, ...ECRAN.mentions } });
   await assert.rejects(appel({ data: { action: 'lister_visites' } }));
   await assert.rejects(appel({ auth: auth('alice@exemple.test'), data: { action: 'lister_visites' } }), (e) => e.code === 'failed-precondition' && e.details.code === 'module_eteint');
+});
+
+// ------------------------------------------------------------ réserve au titulaire : répertoire réservé = visites réservées (26/12/2026)
+
+const TITULAIRE = 'titulaire@exemple.test';
+const AUTRE = 'alice@exemple.test';
+const PHOTO = [{ chemin: 'visites/essai/v/e.jpg', type_mime: 'image/jpeg' }];
+/** Le vrai service branché sur la vraie règle ; `reglage` : la fiche telle que la rend lireReglageMaisonEcran. Rend aussi ce qui a été touché. */
+function reserve(reglage, { titulaires = async () => [TITULAIRE] } = {}) {
+  const touche = [];
+  const service = creerVisitesBase({
+    lireConfiguration: async () => ({ espace: 'essai', bucket: 'reserve-essai' }),
+    ouvrirConnexion: async () => ({ interroger: async (sql) => { touche.push(sql); return { rows: sql === SQL_VISITES.photo ? PHOTO : [] }; }, liberer: () => {} }),
+    moduleAllume: creerVisitesOuvertes({ lireReglageModules: async () => reglage, comptesTitulaires: titulaires }),
+    stockage: { ecrire: async () => { touche.push('ecrire'); }, lire: async () => { touche.push('lire'); return Buffer.from('x'); } },
+  });
+  return { service, touche, comme: (email, demande) => service.executer({ ...ECRAN, email }, demande) };
+}
+const fiche = (jeromeSeul, brut = ['affaires', 'visites']) => ({ etat: 'present', brut, jeromeSeul });
+// Une demande par porte : répertoire, liste, compte rendu, fichier (photo relue), envoi d'une photo, correction.
+const PORTES_ESSAYEES = [{ action: 'lister_clients' }, { action: 'lister_visites' }, { action: 'lire_visite', visite_id: V }, { action: 'lire_photo', element_id: E },
+  envoi({ genre: 'photo', photo: JPEG }), { action: 'corriger_texte', element_id: E, texte: 'a' }];
+const passe = (p) => p.then(() => true, (e) => e.code !== 'module_eteint');
+
+for (const reserves of [['affaires'], ['visites']]) {
+  test(`réservé (${reserves[0]}) : le titulaire passe par toutes les portes`, async () => {
+    const s = reserve(fiche(reserves));
+    for (const d of PORTES_ESSAYEES) assert.equal(await passe(s.comme(' Titulaire@Exemple.TEST', d)), true, d.action);
+    assert.ok(s.touche.includes(SQL_VISITES.lister_clients) && s.touche.includes('lire'));
+  });
+  test(`réservé (${reserves[0]}) : un autre compte est refusé partout, sans base ni fichier`, async () => {
+    const s = reserve(fiche(reserves));
+    for (const d of PORTES_ESSAYEES) await assert.rejects(s.comme(AUTRE, d), code('module_eteint'), d.action);
+    assert.deepEqual(s.touche, []);
+  });
+}
+
+test('répertoire réservé mais module affaires éteint : fermé quand même aux autres comptes', async () => {
+  await assert.rejects(reserve(fiche(['affaires'], ['visites'])).comme(AUTRE, { action: 'lister_clients' }), code('module_eteint'));
+});
+
+test('liste des titulaires illisible ou vide : personne ne passe ; fiche indisponible : fermé', async () => {
+  for (const titulaires of [async () => { throw new Error('panne'); }, async () => []]) {
+    await assert.rejects(reserve(fiche(['affaires']), { titulaires }).comme(TITULAIRE, { action: 'lister_clients' }), code('module_eteint'));
+  }
+  await assert.rejects(reserve({ etat: 'indisponible', brut: undefined }).comme(TITULAIRE, { action: 'lister_clients' }), code('module_eteint'));
+});
+
+test('réglage éteint (rien de réservé, ou un autre module) : ouvert comme avant, liste des titulaires jamais lue', async () => {
+  for (const jeromeSeul of [undefined, [], ['devis'], 'affaires']) {
+    const s = reserve(fiche(jeromeSeul), { titulaires: async () => { throw new Error('ne doit pas être lue'); } });
+    for (const d of PORTES_ESSAYEES) assert.equal(await passe(s.comme(AUTRE, d)), true, `${JSON.stringify(jeromeSeul)} ${d.action}`);
+  }
+});
+
+test('module Visites éteint : fermé à tous, titulaire compris', async () => {
+  const s = reserve(fiche([], ['affaires']));
+  for (const email of [TITULAIRE, AUTRE]) await assert.rejects(s.comme(email, { action: 'lister_visites' }), code('module_eteint'));
+});
+
+test('aucun autre chemin : ni lecture directe des tables, ni dossier de fichiers servi par la porte', () => {
+  for (const nom of [...LECTURES_NAVIGATEUR, ...LECTURES_ASSISTANT]) assert.doesNotMatch(nom, /visites|crmsql_affaires/);
+  assert.ok(!DOSSIERS.includes('visites'));
 });
