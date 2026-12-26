@@ -35,9 +35,16 @@ begin
   perform public.echeances_poser_listes_de_depart();
   select f.id into v_fam from public.echeances_familles f order by f.ordre limit 1;
   insert into p216 select 'docsal', (public.echeances_creer_document(v_fam, 'Papier inventé salarié', 'salarie') ->> 'id')::uuid;
+  insert into p216 select 'docobj', (public.echeances_creer_document(v_fam, 'Papier inventé véhicule', 'vehicule_engin') ->> 'id')::uuid;
+  insert into p216 select 'docst', (public.echeances_creer_document(v_fam, 'Papier inventé sous-traitant', 'sous_traitant') ->> 'id')::uuid;
+  insert into public.fournisseurs (siren, nom, statut) values ('216000018', 'Sous-traitant A', 'a_verifier');
+  insert into p216 select 'st', f.id from public.fournisseurs f where f.nom = 'Sous-traitant A';
+  perform public.modifier_fournisseur((select id from p216 where nom = 'st'), '{"sous_traitant": true}', 'alice@exemple.test');
   insert into p216 select 'docent', (public.echeances_creer_document(v_fam, 'Papier inventé entreprise', 'entreprise') ->> 'id')::uuid;
 end $$;
 insert into p216 select 'objet', (public.echeances_creer_objet('Utilitaire 1', 'vehicule') ->> 'id')::uuid;
+select public.echeances_ajouter(pg_temp.id('docobj'), pg_temp.id('objet'), public.echeances_jour() + 10);
+select public.echeances_ajouter(pg_temp.id('docst'), pg_temp.id('st'), public.echeances_jour() + 10);
 insert into p216 select 'fsal', (public.echeances_ajouter(pg_temp.id('docsal'), pg_temp.id('sal'), public.echeances_jour() + 10) ->> 'id')::uuid;
 insert into p216 select 'fent', (public.echeances_ajouter(pg_temp.id('docent'), null, public.echeances_jour() + 10) ->> 'id')::uuid;
 
@@ -52,6 +59,13 @@ select pg_temp.egal(pg_temp.nb(), 3, 'EF-1 : plus listée');
 -- EF-2
 select public.echeances_renouveler(pg_temp.id('fsal'), public.echeances_jour() + 400);
 select pg_temp.egal((select count(*)::integer from public.lister_favoris_os() f where f.genre = 'echeance' and f.cle = pg_temp.cle('docsal', 'sal')), 1, 'EF-2 : toujours là après renouvellement');
+select pg_temp.egal(public.basculer_favori_os('echeance', pg_temp.cle('docsal', 'sal')), false, 'EF-2 : se retire après renouvellement');
+select pg_temp.egal(public.basculer_favori_os('echeance', pg_temp.cle('docsal', 'sal')), true, 'EF-2 : se repose');
+-- EF-2 bis : la ligne d'un véhicule et celle d'un sous-traitant
+select pg_temp.egal(public.basculer_favori_os('echeance', pg_temp.cle('docobj', 'objet')), true, 'EF-2 : ligne d''un véhicule');
+select pg_temp.egal(public.basculer_favori_os('echeance', pg_temp.cle('docst', 'st')), true, 'EF-2 : ligne d''un sous-traitant');
+select pg_temp.egal(public.basculer_favori_os('echeance', pg_temp.cle('docobj', 'objet')), false, 'EF-2 : véhicule retirée');
+select pg_temp.egal(public.basculer_favori_os('echeance', pg_temp.cle('docst', 'st')), false, 'EF-2 : sous-traitant retirée');
 -- EF-3
 select pg_temp.devant('echea', 'marc@exemple.test');
 select pg_temp.egal(pg_temp.nb(), 0, 'EF-3 : une autre personne ne les voit pas');
@@ -116,3 +130,27 @@ select pg_temp.doit_echouer(format('select public.basculer_favori_os(%L, %L)', '
 reset role;
 \ir ../migrations/216_etoile_echeances.sql
 select pg_temp.egal(pg_temp.forme(), (select f from avant216), 'EF-8 : réinstallée : comme avant');
+
+-- EF-9 : le salarié part (étiquette retirée) : son étoile se retire quand même, mais ne se repose pas ; par n8n, toujours refusé
+set role porte;
+select pg_temp.devant('echea', 'alice@exemple.test');
+select public.crmsql_poser_etiquettes_personne(pg_temp.id('sal'), array(select e.id from public.crmsql_etiquettes e where e.code = 'client_particulier'), 'alice@exemple.test');
+select pg_temp.devant('echea', 'alice@exemple.test', 'n8n');
+select pg_temp.doit_echouer(format('select public.basculer_favori_os(%L, %L)', 'echeance_salarie', pg_temp.id('sal')), 'favori_cle_inconnue');
+select pg_temp.devant('echea', 'alice@exemple.test');
+select pg_temp.egal(public.basculer_favori_os('echeance_salarie', pg_temp.id('sal')::text), false, 'EF-9 : salarié parti : l''étoile se retire');
+select pg_temp.doit_echouer(format('select public.basculer_favori_os(%L, %L)', 'echeance_salarie', pg_temp.id('sal')), 'favori_cle_inconnue');
+-- EF-10 : rejeu de 005 (les genres du module tombent), puis 174 et 216 : tout revient
+reset role;
+select pg_temp.devant('echea', 'migration');
+\ir ../migrations/005_fonctions_metier.sql
+set role porte;
+select pg_temp.devant('echea', 'alice@exemple.test');
+select pg_temp.doit_echouer(format('select public.basculer_favori_os(%L, %L)', 'echeance_objet', pg_temp.id('objet')), 'favori_genre_inconnu');
+reset role;
+select pg_temp.devant('echea', 'migration');
+\ir ../migrations/174_favoris_articles.sql
+\ir ../migrations/216_etoile_echeances.sql
+set role porte;
+select pg_temp.devant('echea', 'alice@exemple.test');
+select pg_temp.egal(public.basculer_favori_os('echeance_objet', pg_temp.id('objet')::text), true, 'EF-10 : 005 puis 216 : l''étoile revient');

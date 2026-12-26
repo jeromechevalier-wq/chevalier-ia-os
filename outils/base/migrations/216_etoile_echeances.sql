@@ -13,7 +13,7 @@
 -- NE CHANGENT PAS : basculer_favori_os (celui de 174), lister_favoris_os, la table favoris et lister_favoris, les droits existants, les étoiles déjà posées.
 --
 -- MODIFIE DES DONNÉES EXISTANTES : NON. Aucune table ni colonne neuve, aucun « security definer ».
--- Verrou court sur favoris_os. Rejouable. APRÈS UN REJEU DE 005 OU DE 007 : REJOUER 216. Retour arrière : scripts/216-revenir.sql.
+-- Verrou court sur favoris_os. Rejouable. 174 AVANT 216. Pour revenir en arrière sur le module : 216-revenir AVANT 211-revenir (216 appelle une fonction de 211). APRÈS UN REJEU DE 005 OU DE 007 : REJOUER 216. Retour arrière : scripts/216-revenir.sql.
 
 do $$ begin perform set_config('app.utilisateur', 'migration', false); end $$;
 
@@ -38,6 +38,10 @@ language plpgsql stable
 set search_path = public, pg_temp as $$
 declare v_cle text := lower(btrim(coalesce(p_cle, ''))); v_ok boolean := false;
 begin
+  -- Une étoile déjà posée par cette personne se RETIRE toujours, même si sa cible n'est plus valide (salarié parti, par exemple) ; les voies du module restent exigées.
+  if public.echeances_acces_personne() and exists (select 1 from public.favoris_os f where f.utilisateur = public.utilisateur_courant() and f.genre = p_genre and f.cle = v_cle and f.archive_le is null) then
+    return v_cle;
+  end if;
   if p_genre = 'echeance' then
     if v_cle ~ '^([0-9a-f]{32}){1,2}$' then
       v_ok := exists (select 1 from public.echeances_fiches f
