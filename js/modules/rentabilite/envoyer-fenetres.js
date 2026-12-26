@@ -4,6 +4,8 @@ import { euros } from './fiche-logique.js';
 import { CATEGORIES, TEXTES, dateFr, etapes, issue, pluriel, titreResultat, trierResultat } from './envoyer-logique.js';
 
 const message = (e) => (e instanceof Error && e.message ? e.message : 'La base a un souci, réessaie dans un instant.');
+// La couleur de la pastille d'un envoi ; « en cours » et « remplacé » restent neutres.
+const COULEURS = { envoyee: 'envoi-ok', refuse: 'envoi-souci', different: 'envoi-souci', non_parti: 'envoi-souci', sans_reponse: 'envoi-attention', introuvable: 'envoi-attention' };
 const tableau = (colonnes, rangees, role) => h('table', { class: 'table envoi-tableau', dataset: { role } },
   h('thead', {}, h('tr', {}, colonnes.map(([titre, classe]) => h('th', { class: classe }, titre)))), h('tbody', {}, rangees));
 
@@ -52,7 +54,7 @@ function corpsResultat(lot, gestes) {
       h('td', { class: 'montant' }, euros(e.montant_ht)),
       h('td', { dataset: { colonne: 'envoi' } }, e.etat === 'refuse' ? 'refusé' : e.etat === 'non_parti' ? 'pas parti' : 'parti'),
       h('td', { dataset: { colonne: 'verification' } }, VERIFICATION[i.genre] ?? 'pas faite'),
-      h('td', {}, h('span', { class: i.genre === 'envoyee' ? 'envoi-pastille envoi-ok' : 'envoi-pastille envoi-jaune' }, i.etat)),
+      h('td', {}, h('span', { class: `envoi-pastille ${COULEURS[i.genre] ?? 'envoi-neutre'}` }, i.etat)),
       h('td', {}, i.quoi, ['different', 'sans_reponse', 'introuvable'].includes(i.genre) ? h('div', {}, h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'verifier' }, onclick: () => gestes.verifier(e) }, 'Vérifier de nouveau'),
         e.reessayable ? h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'reessayer-envoi' }, onclick: () => gestes.reessayer({ remplace: e.envoi_id }) }, 'Réessayer l’envoi') : null) : null));
   });
@@ -84,9 +86,9 @@ export async function fenetreAvancement({ suivre, verifier, pause = 1500 }) {
         const lot = await suivre.lire();
         if (!ouverte) return;
         if (lot) { dessiner(lot); if (lot.termine) return; }
-        else if (refus) { remplir(zone, h('p', { class: 'envoi-avis', role: 'alert' }, refus)); return; }
+        else if (refus) { remplir(zone, h('p', { class: 'envoi-avis envoi-refus', role: 'alert' }, refus)); return; }
       } catch (e) {
-        if (ouverte && refus) { remplir(zone, h('p', { class: 'envoi-avis', role: 'alert' }, refus)); return; }
+        if (ouverte && refus) { remplir(zone, h('p', { class: 'envoi-avis envoi-refus', role: 'alert' }, refus)); return; }
       }
       await new Promise((r) => setTimeout(r, pause));
     }
@@ -113,7 +115,7 @@ export function fenetreHistorique(envois) {
 
 export async function fenetreDepart({ depart, enregistrer }) {
   const champ = h('input', { class: 'champ', type: 'date', value: depart ?? '', dataset: { champ: 'depart' } });
-  const refus = h('p', { class: 'envoi-avis', role: 'alert', hidden: true });
+  const refus = h('p', { class: 'envoi-avis envoi-refus', role: 'alert', hidden: true });
   const r = await dialogue({
     titre: 'Date de départ des envois', classe: 'dialogue-formulaire',
     contenu: h('div', { class: 'pile' }, h('label', { class: 'bloc-champ' }, h('span', { class: 'etiquette' }, 'Envoyer les achats datés à partir du'), champ), h('p', { class: 'aide' }, 'Les factures plus anciennes ne seront jamais proposées.'), refus),

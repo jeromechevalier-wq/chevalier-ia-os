@@ -56,7 +56,7 @@ test('L5-03 et L5-13 récapitulatif, envoi, puis le résultat avec les problème
   await capturer(page, 'e6-resultat');
 });
 
-test('L5-23 pas branché : bandeau jaune, bouton grisé ; thème sombre', async ({ page }) => {
+test('L5-23 pas branché : bandeau orange, bouton grisé ; thème sombre', async ({ page }) => {
   await ouvrir(page, { lu: { branche: false } }, { theme: 'sombre' });
   await expect(page.locator('[data-role="pas-branche"]')).toContainText('n’est pas branché');
   await expect(bouton(page)).toBeDisabled();

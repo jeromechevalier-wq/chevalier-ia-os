@@ -31,7 +31,7 @@ export function rendreEnvoyer(conteneur, { chantierId = null } = {}) {
     } catch (e) {
       if (!vivant) return;
       console.warn('Envoi des achats : lecture impossible', e?.code ?? e?.message);
-      remplir(zone, h('div', { class: 'envoi-bloc', role: 'alert', dataset: { etat: 'erreur' } }, h('p', {}, e?.code === 'pas_installe' ? message(e) : TEXTES.illisible),
+      remplir(zone, h('div', { class: 'envoi-bloc', role: 'alert', dataset: { etat: 'erreur' } }, h('p', { class: 'envoi-erreur' }, e?.code === 'pas_installe' ? message(e) : TEXTES.illisible),
         h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'relire' }, onclick: () => { void charger(); } }, 'Réessayer')));
       return;
     }
@@ -62,7 +62,7 @@ export function rendreEnvoyer(conteneur, { chantierId = null } = {}) {
     const cochees = f.parts.filter((p) => !decochees.has(clePart(p))).length;
     const rangees = [h('tr', { class: 'envoi-rangee-facture', dataset: { niveau: 'facture', numero: f.numero } }, h('td', {}, caseA(f.parts, nom)),
       h('td', { class: 'envoi-retrait-1' }, fleche(f.cle, nom), h('strong', {}, f.fournisseur), ` · ${f.numero} · ${dateFr(f.date)}`,
-        cochees < f.parts.length || f.deja > 0 ? h('span', { class: 'envoi-pastille envoi-jaune' }, 'en partie') : null),
+        cochees < f.parts.length || f.deja > 0 ? h('span', { class: 'envoi-pastille envoi-attention' }, 'en partie') : null),
       h('td', {}, cochees === f.parts.length ? pluriel(cochees, 'ligne') : `${pluriel(cochees, 'ligne')} sur ${f.parts.length}`), h('td', {}, categorieDe(f.parts)), h('td', { class: 'montant' }, h('strong', {}, montantCoche(f.parts))))];
     if (!ouverts.has(f.cle)) return rangees;
     for (const b of f.bons) {
@@ -146,7 +146,7 @@ export function rendreEnvoyer(conteneur, { chantierId = null } = {}) {
         h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'tout-deplier' }, onclick: () => { for (const c of groupes) { ouverts.add(c.cle); for (const f of c.factures) ouverts.add(f.cle); } dessiner(); } }, 'Tout déplier'),
         h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'tout-cocher' }, onclick: () => { decochees = cocher(decochees, vues, b.nbLignes === 0); dessiner(); } }, b.nbLignes === 0 ? 'Tout cocher' : 'Tout décocher')),
       groupes.length ? groupes.map(chantier) : h('div', { class: 'envoi-bloc', dataset: { etat: 'vide' } }, recherche ? 'Aucun achat ne correspond à la recherche' : TEXTES.vide),
-      toutes.length ? h('div', { class: 'envoi-bandeau', dataset: { role: 'bilan' } }, h('span', {}, phraseBilan(b)), trop ? h('span', {}, `${lu.limites.factures} factures au plus par envoi : décoches-en.`) : null, compteLecteur() ? null : bouton) : null,
+      toutes.length ? h('div', { class: 'envoi-bandeau', dataset: { role: 'bilan' } }, h('span', {}, phraseBilan(b)), trop ? h('span', { class: 'envoi-erreur' }, `${lu.limites.factures} factures au plus par envoi : décoches-en.`) : null, compteLecteur() ? null : bouton) : null,
       blocPasProposees());
   }
 
