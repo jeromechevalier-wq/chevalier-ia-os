@@ -355,6 +355,7 @@ test('VB-13b changer de demande : la sienne n’est pas proposée ; nouvelle dem
   expect(envois).toHaveLength(2);
   expect(envois[1].demande_id).toMatch(/^[0-9a-f-]{36}$/);
   expect(envois[1].demande_id).toBe(envois[0].demande_id); // un nouvel essai ne crée pas une seconde demande
+  expect(envois[1].adresse).toBe('1 rue du Test, Ville'); // même client : la nouvelle demande reprend l'adresse
 });
 
 test('VB-19 localisation : « Localisation, à … » avec « Ouvrir sur la carte », sous les blocs', async ({ page }) => {
@@ -370,4 +371,82 @@ test('VB-19 localisation : « Localisation, à … » avec « Ouvrir sur la cart
   await capturer(page, 'VB-19-localisation');
   await theme(page, 'clair');
   await capturer(page, 'VB-19-localisation-clair');
+});
+
+const ouvrirFenetre = async (page, nom) => {
+  await page.locator('[data-action="plus"]').click();
+  await page.getByRole('menuitem', { name: nom }).click();
+  return page.getByRole('dialog');
+};
+
+test('VB-13b pendant l’envoi, la fenêtre ne se ferme pas et ses boutons sont grisés', async ({ page }) => {
+  const { appels } = await ouvrir(page, { route: `visites/visite/${uid(1)}`, clients: CLIENTS(), demandes: DEMANDES(), retard: { changer_demande: 1500 } });
+  const fenetre = await ouvrirFenetre(page, 'Changer de client');
+  await expect(fenetre.getByText('Client', { exact: true })).toBeVisible();
+  await fenetre.getByRole('radio', { name: 'Client A' }).check();
+  await fenetre.getByRole('radio', { name: 'Nouvelle demande' }).check();
+  await fenetre.getByRole('button', { name: 'Changer', exact: true }).click();
+  await expect(fenetre.getByRole('button', { name: 'Annuler' })).toBeDisabled();
+  await expect(fenetre.getByRole('button', { name: 'Changer', exact: true })).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await fenetre.getByRole('button', { name: 'Fermer' }).click();
+  await expect(fenetre).toBeVisible();
+  await capturer(page, 'VB-13b-envoi-en-cours');
+  await expect(fenetre).toHaveCount(0);
+  await expect(page.locator('.page-visite h1')).toHaveText('Client A · visite n° 1');
+  expect(appelsDe(appels, 'changer_demande')).toHaveLength(1);
+  expect(appelsDe(appels, 'changer_demande')[0].adresse).toBeUndefined(); // autre client : pas l'adresse de l'ancien
+});
+
+test('VB-13b clients puis demandes illisibles : message et « Réessayer » ; aucun client trouvé', ATTENDUES, async ({ page }) => {
+  const { etat } = await ouvrir(page, { route: `visites/visite/${uid(1)}`, clients: CLIENTS(), demandes: DEMANDES(), panne: { lister_clients: true, lister_demandes: true } });
+  const fenetre = await ouvrirFenetre(page, 'Changer de client');
+  await expect(fenetre.locator('[data-role="clients"] [role="alert"]')).toContainText('La demande n’a pas abouti.');
+  delete etat.panne.lister_clients;
+  await fenetre.locator('[data-role="clients"] [data-action="reessayer"]').click();
+  await fenetre.getByRole('radio', { name: 'Client A' }).check();
+  await expect(fenetre.locator('[data-role="demandes"] [role="alert"]')).toContainText('La demande n’a pas abouti.');
+  await expect(fenetre.getByRole('button', { name: 'Changer', exact: true })).toBeDisabled();
+  await capturer(page, 'VB-13b-demandes-illisibles');
+  etat.panne = {};
+  await fenetre.locator('[data-role="demandes"] [data-action="reessayer"]').click();
+  await expect(fenetre.getByRole('radio', { name: 'Nouvelle demande' })).toBeVisible();
+  await fenetre.getByRole('searchbox').fill('zzz');
+  await expect(fenetre.locator('[data-role="clients"]')).toHaveText('Aucun client trouvé.');
+  await expect(fenetre.locator('[data-role="demandes"] label')).toHaveCount(0);
+  await expect(fenetre.getByRole('button', { name: 'Changer', exact: true })).toBeDisabled();
+});
+
+test('VB-11 échec au milieu du retrait d’un bloc : l’écran montre ce qui reste, le texte reste dans son bloc', ATTENDUES, async ({ page }) => {
+  const { appels } = await ouvrir(page, { route: `visites/visite/${uid(1)}`, retraitEnPanne: new Set([uid(907)]) });
+  const blocs = page.locator('[data-role="bloc"]');
+  await blocs.nth(1).locator('[data-action="plus-bloc"]').click();
+  await page.getByRole('menuitem', { name: 'Retirer le bloc' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Retirer' }).click();
+  await expect(page.getByText('Pas retiré.')).toBeVisible();
+  await expect(blocs).toHaveCount(2);
+  await expect(blocs.nth(0).locator('img')).toHaveCount(3);
+  await expect(blocs.nth(1).locator('img')).toHaveCount(1);
+  await expect(texte(page, 1)).toHaveValue('La fenêtre est à remplacer : mesurer avant de commander.');
+  expect(appelsDe(appels, 'retirer_element').map((a) => a.element_id)).toEqual([uid(905), uid(907)]);
+});
+
+test('VB-11 retrait réussi : le texte pas encore enregistré est gardé', ATTENDUES, async ({ page }) => {
+  await ouvrir(page, { route: `visites/visite/${uid(1)}`, panne: { corriger_texte: true } });
+  await texte(page).fill('Mon texte tapé');
+  const photo = page.locator(`.vis-photo[data-id="${uid(905)}"]`);
+  await photo.hover();
+  await photo.locator('[data-action="retirer-photo"]').click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Retirer' }).click();
+  await expect(page.locator('.vis-photo img')).toHaveCount(4);
+  await expect(texte(page)).toHaveValue('Mon texte tapé');
+  await expect(page.locator('[data-erreur="texte"]').first()).toContainText('Pas enregistré.');
+});
+
+test('VB-19 localisation illisible : la ligne sans lien ; seule, le compte rendu n’est pas dit vide', async ({ page }) => {
+  await ouvrir(page, { route: `visites/visite/${uid(1)}`, elements: [{ element_id: uid(906), genre: 'localisation', texte: null, latitude: null, longitude: null, le: null, auteur: JEROME }] });
+  const lieu = page.locator('[data-role="localisation"]');
+  await expect(lieu).toHaveText('Localisation');
+  await expect(lieu.getByRole('link')).toHaveCount(0);
+  await expect(page.locator('[data-etat="vide"]')).toHaveCount(0);
 });

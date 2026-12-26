@@ -54,12 +54,14 @@ export function fenetreChanger(visite, genre, apres) {
   let tourClients = 0;
   let tourDemandes = 0;
   let boutonOk = null;
+  let boutonAnnuler = null;
+  let enCours = false; // pendant l'envoi, la fenêtre ne se ferme pas
   let minuterie = null;
   const zoneClients = h('div', { class: 'vis-choix', dataset: { role: 'clients' } });
   const zoneDemandes = h('div', { class: 'vis-choix', dataset: { role: 'demandes' } });
   const erreur = h('p', { class: 'erreur', role: 'alert', hidden: true, dataset: { erreur: 'changer' } });
   const dire = (t) => { erreur.textContent = t ?? ''; erreur.hidden = !t; };
-  const majBouton = () => { if (boutonOk) boutonOk.disabled = !(client && demande); };
+  const majBouton = () => { if (boutonOk) boutonOk.disabled = enCours || !(client && demande); if (boutonAnnuler) boutonAnnuler.disabled = enCours; };
   const option = (nom, valeur, texte, surChoix) => h('label', { class: 'case' }, h('input', { type: 'radio', name: nom, value: valeur, onchange: surChoix }), h('span', {}, texte));
   const reessayer = (message, relancer) => h('div', {}, h('p', { class: 'erreur', role: 'alert' }, message),
     h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', dataset: { action: 'reessayer' }, onclick: relancer }, 'Réessayer'));
@@ -100,9 +102,16 @@ export function fenetreChanger(visite, genre, apres) {
     oninput: () => { clearTimeout(minuterie); minuterie = setTimeout(() => { void lireClients(chercher.value.trim()); }, 250); } });
 
   async function envoyer() {
+    if (enCours) return false;
     dire(null);
-    try { await donnees.changerDemande({ visite_id: visite.visite_id, client_genre: client.genre, client_id: client.id, demande_id: demande === 'nouvelle' ? nouvelle : demande }); }
+    // Une nouvelle demande du MÊME client reprend l'adresse de la visite.
+    const adresse = demande === 'nouvelle' && !changeClient ? visite.adresse : null;
+    const envoi = { visite_id: visite.visite_id, client_genre: client.genre, client_id: client.id, demande_id: demande === 'nouvelle' ? nouvelle : demande, ...(adresse ? { adresse } : {}) };
+    enCours = true;
+    majBouton();
+    try { await donnees.changerDemande(envoi); }
     catch (e) { dire(`Pas changé. ${messageRefus(e)}`); return false; }
+    finally { enCours = false; majBouton(); }
     return true;
   }
 
@@ -110,10 +119,11 @@ export function fenetreChanger(visite, genre, apres) {
     titre: changeClient ? 'Changer de client' : 'Changer de demande',
     classe: 'dialogue-formulaire',
     contenu: h('div', { class: 'pile' },
-      changeClient ? [chercher, zoneClients] : h('p', {}, `Client : ${visite.client_nom}`),
+      changeClient ? [chercher, h('p', { class: 'etiquette' }, 'Client'), zoneClients] : h('p', {}, `Client : ${visite.client_nom}`),
       zoneDemandes, erreur),
     boutons: [{ libelle: 'Annuler', valeur: false }, { libelle: 'Changer', valeur: true, style: 'principal', desactive: true, avantFermeture: envoyer }],
-    auMontage: ({ boutons }) => { boutonOk = boutons[1]; majBouton(); },
+    auMontage: ({ boutons }) => { [boutonAnnuler, boutonOk] = boutons; majBouton(); },
+    peutFermer: () => !enCours,
   }).then((ok) => { clearTimeout(minuterie); if (ok === true) return apres(); return undefined; });
   if (changeClient) void lireClients('');
   else void lireDemandes();

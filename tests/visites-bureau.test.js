@@ -92,6 +92,8 @@ test('VB-19 localisation : heure de Paris, lien de carte seulement pour un point
   assert.equal(lienCarte(43.5, 5.25), 'https://www.google.com/maps/search/?api=1&query=43.5,5.25');
   assert.equal(lienCarte(null, 5), null);
   assert.equal(lienCarte('1', 2), null);
+  for (const [a, o] of [[91, 0], [-91, 0], [0, 181], [0, -181], [NaN, 0], [0, Infinity]]) assert.equal(lienCarte(a, o), null, `${a},${o}`);
+  assert.ok(lienCarte(-90, 180));
 });
 
 test('VB-11 VB-13b phrases du retrait et des demandes', () => {

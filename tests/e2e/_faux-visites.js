@@ -37,7 +37,7 @@ const COULEURS = [[143, 138, 128], [164, 155, 143], [185, 180, 166]];
  * Rend { appels, etat }.
  */
 export async function poserFauxVisites(page, options = {}) {
-  const etat = { visites: [], elements: ELEMENTS(), clients: [], demandes: {}, panne: {}, photoEnPanne: new Set(), ...options };
+  const etat = { visites: [], elements: ELEMENTS(), clients: [], demandes: {}, retraitEnPanne: new Set(), retard: {}, panne: {}, photoEnPanne: new Set(), ...options };
   const appels = [];
   await page.route('**/visitesBase', async (route) => {
     if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: ENTETES });
@@ -45,6 +45,7 @@ export async function poserFauxVisites(page, options = {}) {
     appels.push(c);
     const ok = (d) => route.fulfill({ status: 200, headers: ENTETES, contentType: 'application/json', body: JSON.stringify({ result: { ok: true, ...d } }) });
     const refus = (status, http, message, code) => route.fulfill({ status: http, headers: ENTETES, contentType: 'application/json', body: JSON.stringify({ error: { status, message, ...(code ? { details: { code } } : {}) } }) });
+    if (etat.retard[c.action]) await new Promise((r) => { setTimeout(r, etat.retard[c.action]); });
     const panne = etat.panne[c.action];
     if (panne) return panne === true ? refus('INTERNAL', 500, 'panne') : refus(panne.status ?? 'FAILED_PRECONDITION', 400, panne.message, panne.code);
     const trouve = () => etat.visites.find((v) => v.visite_id === c.visite_id);
@@ -66,7 +67,7 @@ export async function poserFauxVisites(page, options = {}) {
         for (const v of etat.visites.filter((x) => x.demande_id === c.demande_id)) { if (c.adresse !== undefined) v.adresse = c.adresse || null; if (c.etat) v.demande_etat = c.etat; }
         return ok({ demande_id: c.demande_id });
       }
-      case 'retirer_element': { etat.elements = etat.elements.filter((e) => e.element_id !== c.element_id); return ok({ element_id: c.element_id }); }
+      case 'retirer_element': { if (etat.retraitEnPanne.has(c.element_id)) return refus('INTERNAL', 500, 'panne'); etat.elements = etat.elements.filter((e) => e.element_id !== c.element_id); return ok({ element_id: c.element_id }); }
       case 'lister_clients': return ok({ clients: etat.clients.filter((x) => !c.texte || x.nom.toLowerCase().includes(c.texte.toLowerCase())).slice(0, c.limite ?? 20) });
       case 'lister_demandes': return ok({ demandes: etat.demandes[c.client_id] ?? [] });
       case 'changer_demande': {
