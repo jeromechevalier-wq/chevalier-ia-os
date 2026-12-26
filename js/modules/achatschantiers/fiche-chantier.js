@@ -1,4 +1,5 @@
 // Fiche d'un chantier : le sous-onglet fixe « Fiche chantier » de l'onglet d'un chantier (gabarit « onglets à deux niveaux », rang 2 sur 4, dessins validés le 05/12/2026).
+// Entre « Résumé » et « Détails », quand la base le sait : le bloc « Client » (la fiche du répertoire, bloc-client.js) ; sinon la ligne « Client » reste dans « Détails ».
 // De haut en bas : le titre et ses boutons (Favori, « … »), la ligne des chiffres clés avec le niveau du budget en mots et la barre, puis deux colonnes : à gauche « Résumé » (l'argent) et
 // « Détails » (l'identité du chantier), à droite « Factures reliées » (celles à valider d'abord) et « Dépenses, mois par mois » (replié, le total sur sa ligne sous le titre). Plus de bouton « Modifier » : un stylo par information (nom et statut dans le titre ; budget, client, adresse et dates sur leur ligne).
 // Route : achatschantiers/chantier/<id> (ecrans.js). Les factures s'ouvrent en sous-onglets de l'onglet du chantier (route achatsfactures/chantier/<id>/<facture>, montée par le module Factures).
@@ -23,6 +24,8 @@ import { rentabiliteMontee } from '../achatscommun/module-voisin.js';
 import { enregistrerChampChantier, basculerArchive } from '../achatscommun/chantier-gestes.js';
 import { fournirClients } from '../achatscommun/clients-chantiers.js';
 import { champsDepuis } from '../achatscommun/chantiers-logique.js';
+import { lireFicheClient } from '../achatscommun/chantier-client.js';
+import { creerBlocClient } from './bloc-client.js';
 import { enteteChantier, creerStylosEntete, boutonFavori as creerBoutonFavori, majBoutonFavori, MENTION_ARCHIVE } from '../achatscommun/chantier-entete.js';
 import { noterFavori } from '../achatscommun/favoris-partages.js';
 import { creerMagasinFavoris, GENRE_CHANTIER } from './favoris.js';
@@ -40,6 +43,8 @@ export const TEXTE_LECTURE_IMPOSSIBLE = 'Impossible de charger ce chantier. Vér
 export const TEXTE_CHARGEMENT_FICHE = 'Chargement du chantier…';
 export { MENTION_ARCHIVE };
 const ROUTE_FACTURES = 'achatsfactures/liste';
+/** Les lignes du bloc « Client » (bloc-client.js) : elles ont leur propre saisie. */
+const COLONNE_CLIENT = new Set(['client', 'client-tel', 'client-mail', 'contact', 'contact-tel', 'contact-mail']);
 /** Les lignes à stylo : clé de la ligne → champ du chantier. */
 const COLONNE_DE_LA_LIGNE = { budget: 'budget_ht', client: 'client', adresse: 'adresse', debut: 'date_debut', 'fin-prevue': 'date_fin_prevue' };
 
@@ -57,6 +62,7 @@ export function rendreFicheChantier(conteneur, { chantierId, poste = null } = {}
   let chiffres = null; // Map (identifiant -> ligne de la vue des chiffres) ; null = lecture impossible
   let factures = null; // [{...}] ; null = lecture impossible ou incomplète
   let favorisDispo = false;
+  let ficheClient = { etat: 'absente', ligne: null };
   let numeroLecture = 0;
   let nomPose = null;
   let occupe = false;
@@ -88,7 +94,7 @@ export function rendreFicheChantier(conteneur, { chantierId, poste = null } = {}
     if (acces !== 'connecte') { etat = 'acces'; dessiner(); return; }
     const d = donnees();
     // Le statut en vigueur (mode relié) n'est lu que si la rentabilité est montée ; illisible : notre statut reste, sans message.
-    const [c, ch, fa, fv, st] = await Promise.allSettled([d.chargerChantiers(), d.chargerChiffres(), d.chargerFacturesChantier(id), d.chargerFavoris(), rentabiliteMontee() ? d.chargerStatuts() : Promise.resolve(null)]);
+    const [c, ch, fa, fv, st, cl] = await Promise.allSettled([d.chargerChantiers(), d.chargerChiffres(), d.chargerFacturesChantier(id), d.chargerFavoris(), rentabiliteMontee() ? d.chargerStatuts() : Promise.resolve(null), lireFicheClient(clientBase, id)]);
     if (!vivant || numero !== numeroLecture) return;
     if (c.status !== 'fulfilled') {
       if (c.reason?.code === 'reconnexion') { etatAcces = 'reconnexion'; etat = 'acces'; dessiner(); return; }
@@ -102,6 +108,7 @@ export function rendreFicheChantier(conteneur, { chantierId, poste = null } = {}
     if (ch.status === 'fulfilled') chiffres = ch.value.chiffres; else if (!silencieux) chiffres = null;
     if (fa.status === 'fulfilled' && !fa.value.tronque) factures = facturesReliees(fa.value.lignes); else if (!silencieux || fa.status === 'fulfilled') factures = null;
     if (fv.status === 'fulfilled') { favorisDispo = true; favoris.charger(fv.value); } else if (!silencieux) favorisDispo = false;
+    ficheClient = cl.status === 'fulfilled' ? cl.value : { etat: 'panne', ligne: null };
     etat = chantier ? 'ok' : 'introuvable';
     dessiner();
   }
@@ -252,16 +259,25 @@ export function rendreFicheChantier(conteneur, { chantierId, poste = null } = {}
     nommer(nomChantier(c));
     const ligneChiffres = chiffres?.get(c.id) ?? null;
     const modifiable = !estArchive(c) && !compteLecteur();
-    const lignes = [...lignesDuResume(ligneChiffres), ...lignesDetails(c).map((l) => (l.cle === 'code' && c.code ? { ...l, valeur: h('span', {}, c.code, ' ', bulleCadenas(PHRASE_CODE_CHANTIER, 'Code', 'code')) } : l))]; // le code est gelé : cadenas, comme dans la fenêtre
+    const focus = (cle) => corps.querySelector(`[data-action="modifier-champ"][data-champ="${cle}"]`)?.focus(); // le focus revient au stylo
+    // Le bloc « Client » (base qui sait relier un chantier à une fiche) ; pendant une panne, tout y est en lecture seule.
+    const bloc = ficheClient.etat === 'absente' ? null : creerBlocClient({
+      chantier: c, lecture: ficheClient, modifiable: modifiable && ficheClient.etat === 'lue', client: clientBase, actions: actionsBase,
+      relire: () => charger(true), erreur: (m) => { if (vivant) montrerErreurAction(m); }, focus, saisir: (cle) => { void ficheMontree?.modifierChamp(cle); }, occupe: () => occupe,
+    });
+    const lignes = [...lignesDuResume(ligneChiffres), ...lignesDetails(c).filter((l) => !bloc || l.cle !== 'client').map((l) => (l.cle === 'code' && c.code ? { ...l, valeur: h('span', {}, c.code, ' ', bulleCadenas(PHRASE_CODE_CHANTIER, 'Code', 'code')) } : l))]; // le code est gelé : cadenas, comme dans la fenêtre
+    if (bloc) lignes.push(...bloc.lignes);
     ficheMontree = null;
     const fiche = creerFiche({
       surDessin: () => stylos.repeindre(),
-      lignes: modifiable ? lignes.map((l) => avecStylo(l, c)) : lignes,
+      lignes: modifiable ? lignes.map((l) => (bloc && COLONNE_CLIENT.has(l.cle) ? l : avecStylo(l, c))) : lignes,
       stylos: true,
       surEnregistrer: modifiable ? async (valeurs) => {
         const [[cle, texte]] = Object.entries(valeurs);
+        if (bloc && COLONNE_CLIENT.has(cle)) return bloc.enregistrer(cle, texte);
         await enregistrerChamp({ [COLONNE_DE_LA_LIGNE[cle]]: texte });
-        corps.querySelector(`[data-action="modifier-champ"][data-champ="${cle}"]`)?.focus(); // le focus revient au stylo
+        focus(cle);
+        return true;
       } : null,
       note: NOTE_RESUME,
       actionsLecture: boutonsLecture(c),
@@ -269,7 +285,8 @@ export function rendreFicheChantier(conteneur, { chantierId, poste = null } = {}
         ecran: ECRAN_FICHE_CHANTIER,
         groupes: [
           { cle: 'resume', titre: 'Résumé · l’argent', lignes: ['budget', 'accepte', 'attente', 'reste', 'pct'] },
-          { cle: 'details', titre: 'Détails', lignes: ['client', 'adresse', 'code', 'debut', 'fin-prevue', 'fin-reelle'] },
+          ...(bloc ? [{ cle: 'client', titre: 'Client', lignes: bloc.lignes.map((l) => l.cle), pied: bloc.pied }] : []),
+          { cle: 'details', titre: 'Détails', lignes: [...(bloc ? [] : ['client']), 'adresse', 'code', 'debut', 'fin-prevue', 'fin-reelle'] },
         ],
         entete: (barre) => entete(c, barre),
         bandeau: bandeauChiffres(c, ligneChiffres),
@@ -294,7 +311,7 @@ export function rendreFicheChantier(conteneur, { chantierId, poste = null } = {}
   // Une seule saisie à la fois : tant qu'une ligne est en saisie, les stylos du titre et « … » sont grisés, et inversement (un autre geste redessinerait l'écran et jetterait la saisie).
   let ficheMontree = null;
   const griserLignes = () => {
-    for (const b of corps.querySelectorAll('.af-fiche-ligne button.af-stylo')) b.disabled = occupe || stylos.enSaisie() || Boolean(ficheMontree?.enModification());
+    for (const b of corps.querySelectorAll('.af-fiche-ligne button.af-stylo, button[data-action="relier-fiche"], button[data-action="retirer-contact"]')) b.disabled = occupe || stylos.enSaisie() || Boolean(ficheMontree?.enModification());
     // « Réessayer » (factures illisibles) redessine la fiche : grisé tant qu'une ligne est en saisie (la saisie du titre, elle, survit au dessin).
     for (const b of corps.querySelectorAll('button[data-action="reessayer-factures"]')) b.disabled = Boolean(ficheMontree?.enModification());
   };

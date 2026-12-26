@@ -27,9 +27,6 @@ const typeConnu = (code) => typeof code === 'string' && Object.hasOwn(NOM_DU_TYP
 /** « 3 organismes » / « 1 organisme » : le décompte dit sous la liste quand un filtre est actif. */
 export const compteDuType = (code, n) => `${n} ${n === 1 ? NOM_DU_TYPE[code].toLowerCase() : PLURIEL_DU_TYPE[code]}`;
 
-/** Les mots d'une fenêtre selon son sens : « sortie » (décaissement) = Bénéficiaire ; « entree » (encaissement) = Payeur. */
-export const libelleAvecQui = (sens) => (sens === 'entree' ? T.payeur : T.beneficiaire);
-
 const tableau = (x) => (Array.isArray(x) ? x : []);
 /** Le type d'une ligne (le serveur le rend déjà : { id, nom, couleur, code } ou null) ; un code inconnu n'est pas un type. */
 const typeDeLigne = (t) => (t && typeConnu(t.code) ? { code: t.code, nom: NOM_DU_TYPE[t.code], couleur: typeof t.couleur === 'string' ? t.couleur : null } : null);

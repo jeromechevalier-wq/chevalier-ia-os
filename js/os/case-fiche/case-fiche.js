@@ -35,10 +35,11 @@ export function pastilleDeType(type, { raison = TEXTES_CASE.sansType, libelle = 
  *  - donnees : { choisir(texte, type), lireFiche(genre, id) } ; surChange : appelé à chaque changement ;
  *  - textes : les mots à remplacer (défaut : TEXTES_CASE) ; avecFournisseurs : montrer aussi les fournisseurs des Achats (ils ne sont pas des fiches) ;
  *  - types : les types proposés au filtre et à « + Créer » (défaut : les cinq) ; obligatoire : la case est-elle exigée ;
- *  - choixDepart : la ligne déjà choisie à l'ouverture (forme de `ligneDeFiche`), ou null.
+ *  - choixDepart : la ligne déjà choisie à l'ouverture (forme de `ligneDeFiche`), ou null ; texteDepart : un nom déjà écrit, sans fiche choisie ;
+ *  - annulerCreation : montrer « Annuler » dans le bloc « + Créer » (faux quand l'écran a déjà le sien).
  * Rend { element, etat, montrerDoublon, libelle, saisie }. `etat` : { choix, creation, texte } (lu par l'écran à chaque `surChange`).
  */
-export function creerCaseFiche({ libelle = '', donnees, surChange, textes = null, avecFournisseurs = true, types = TYPES_A_LA_CREATION, obligatoire = true, choixDepart = null }) {
+export function creerCaseFiche({ libelle = '', donnees, surChange, textes = null, avecFournisseurs = true, types = TYPES_A_LA_CREATION, obligatoire = true, choixDepart = null, texteDepart = '', annulerCreation = true }) {
   ajouterFeuilleCaseFiche();
   const T = textes ? { ...TEXTES_CASE, ...textes } : TEXTES_CASE;
   const typesFiltre = TYPES_DU_FILTRE.filter((code) => types.includes(code));
@@ -187,7 +188,7 @@ export function creerCaseFiche({ libelle = '', donnees, surChange, textes = null
       h('label', { class: 'case-fiche-champ' }, h('span', { class: 'case-fiche-champ-libelle' }, T.nom, h('span', { class: 'case-fiche-etoile' }, ' *')), nom),
       h('div', { class: 'case-fiche-champ' }, h('span', { class: 'case-fiche-champ-libelle' }, T.type, h('span', { class: 'case-fiche-etoile' }, ' *'), ` ${T.typeUnSeulChoix}`), types),
       h('p', { class: 'case-fiche-aide' }, T.aideType),
-      h('div', { class: 'case-fiche-actions' }, h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { role: 'creation-annuler' }, onclick: () => { fermerCreation(); saisie.focus(); } }, 'Annuler')));
+      annulerCreation ? h('div', { class: 'case-fiche-actions' }, h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { role: 'creation-annuler' }, onclick: () => { fermerCreation(); saisie.focus(); } }, 'Annuler')) : null);
     zoneBloc.replaceChildren(bloc);
   }
 
@@ -216,7 +217,11 @@ export function creerCaseFiche({ libelle = '', donnees, surChange, textes = null
         const l = ligneDeFiche((await donnees.lireFiche(ficheExistante.genre, ficheExistante.id))?.fiche, { textes: T });
         if (!l) throw new Error('fiche illisible');
         choisirLigne(l);
-      } catch { zoneDoublon.replaceChildren(icone('triangle-alert', { taille: 16 }), h('div', {}, T.fichePerdue)); }
+      } catch (e) {
+        // Un refus qui a sa phrase (ex. : la personne n'est pas chez ce client) s'ajoute : « Créer quand même » reste.
+        if (e?.messageCase) zoneDoublon.append(h('p', { class: 'erreur', role: 'alert' }, e.messageCase));
+        else zoneDoublon.replaceChildren(icone('triangle-alert', { taille: 16 }), h('div', {}, T.fichePerdue));
+      }
     } }, T.utiliserCelleCi) : null;
     zoneDoublon.hidden = false;
     zoneDoublon.replaceChildren(icone('triangle-alert', { taille: 16 }), h('div', { class: 'pile' }, h('strong', {}, T.nomDejaPris),
@@ -224,6 +229,7 @@ export function creerCaseFiche({ libelle = '', donnees, surChange, textes = null
   }
 
   if (choixDepart) { etat.choix = choixDepart; etat.texte = choixDepart.nom; saisie.value = choixDepart.nom; montrerChoix(); }
+  else if (texteDepart) { etat.texte = texteDepart; saisie.value = texteDepart; }
 
-  return { element, etat, montrerDoublon, libelle, saisie };
+  return { element, etat, montrerDoublon, libelle, saisie, choisir: choisirLigne };
 }
